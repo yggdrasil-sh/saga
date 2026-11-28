@@ -804,6 +804,14 @@ async def settings_post(request: Request):
     if bad:
         _flash(request, t("Ungültige Hosts: {list}", list=", ".join(bad[:5])), "err")
         return _go("/settings")
+    # Bugs-DB 2649: der gespeicherte Wetter-Schluessel geht an beide Adressen (leer = Open-Meteo) - nie an eine andere
+    # Gegenstelle. Vor dem Speichern der uebrigen Einstellungen pruefen, damit nichts halb uebernommen wird.
+    wcur, wkey, wclear = auth.settings(fresh=True).get("weather") or {}, _s(f, "weather_api_key", 200), _on(f, "weather_clear_key")
+    weff = lambda b, g: [b or weather.FORECAST_URL, g or weather.GEO_URL]  # noqa: E731
+    if auth.secret_moved(wkey, weff(_s(f, "weather_base_url", 300), _s(f, "weather_geo_url", 300)), wcur.get("api_key"),
+                         weff(wcur.get("base_url"), wcur.get("geo_url")), wclear):
+        _flash(request, t("Wetter: {err}", err=auth.key_moved_msg()), "err")
+        return _go("/settings")
     old_prefix = auth.settings().get("group_prefix")
     home = int(f.get("public_home") or 0) if str(f.get("public_home") or "0").isdigit() else 0
     if home and not any(p["note_id"] == home and p["live"] for p in publish.all_published()):
@@ -831,7 +839,7 @@ async def settings_post(request: Request):
         if err:
             _flash(request, t("Wetter: {err}", err=err), "err")
             return _go("/settings")
-    auth.save_setting("weather", {"enabled": _on(f, "weather_enabled"), **wx, "api_key": _s(f, "weather_api_key", 200)})
+    auth.save_setting("weather", {"enabled": _on(f, "weather_enabled"), **wx, "api_key": wkey}, clear=("api_key",) if wclear else ())
     auth.save_setting("diag", {**(auth.settings(fresh=True).get("diag") or {}), "clientlog": _on(f, "diag_clientlog")})   # 2.5: clientlog1
     def _n(k, lo, hi, dflt):
         try:
@@ -1768,13 +1776,12 @@ async def oidc_post(request: Request):
         _flash(request, t("Zum Einschalten Issuer und Client-ID angeben."), "err")
         return _go("/settings/oidc")
     clear = v.pop("_clear", False)
-    auth.save_setting("oidc", v)
-    if clear:
-        with _db() as c, c:
-            st = json.loads(c.execute("SELECT v FROM setting WHERE k='oidc'").fetchone()[0])
-            st["client_secret"] = ""
-            c.execute("UPDATE setting SET v=? WHERE k='oidc'", (json.dumps(st, ensure_ascii=False),))
-        auth._settings_cache["v"] = None
+    # Bugs-DB 2649: das gespeicherte Client-Secret geht beim Anmelden an den Token-Endpunkt des Issuers - nie an einen neuen
+    if auth.secret_moved(v["client_secret"], [v["issuer"]], cur.get("client_secret"), [cur.get("issuer")], clear) or (
+            not v["client_secret"] and not clear and cur.get("client_secret") and cur.get("verify_tls", True) and not v["verify_tls"]):
+        _flash(request, auth.oidc_moved_msg(), "err")
+        return _go("/settings/oidc")
+    auth.save_setting("oidc", v, clear=("client_secret",) if clear else ())
     print(f"admin: {me['username']} speichert OIDC (aktiv={v['enabled']})", flush=True)
     _flash(request, t("SSO-Einstellungen gespeichert."))
     return _go("/settings/oidc")
@@ -1814,21 +1821,29 @@ async def ldap_post(request: Request):
     if f is None:
         return _go("/settings/ldap")
     v, act = _ldap_from(f), f.get("action")
+    cur, clear = auth.settings(fresh=True)["ldap"], _on(f, "clear_secret")
+    # Bugs-DB 2649: das gespeicherte Bind-Passwort nur an denselben Server und nie schwaecher geschuetzt
+    moved = auth.ldap_pw_moved(v, cur, clear)
+    if act != "test" and moved:
+        _flash(request, auth.ldap_moved_msg(), "err")
+        return _go("/settings/ldap")
+    keep = ("bind_password",) if clear else ()
     if act == "preset":
         v.update(auth.LDAP_PRESETS[v["preset"]])
-        auth.save_setting("ldap", v)
+        auth.save_setting("ldap", v, clear=keep)
         _flash(request, t("Vorlage „{name}“ übernommen – Adresse, Dienstkonto und Suchbasis prüfen.", name=v["preset"]))
         return _go("/settings/ldap")
     if act == "test":
         cfg = dict(v)
-        if not cfg["bind_password"]:
-            cfg["bind_password"] = auth.settings(fresh=True)["ldap"].get("bind_password", "")
+        if not cfg["bind_password"] and not clear and not moved:
+            cfg["bind_password"] = cur.get("bind_password", "")
+        held = [auth.ldap_held_msg()] if auth.ldap_pw_moved(v, cur) else []
         user = _s(f, "test_user", 64)
         try:
             lines = await run_in_threadpool(auth.ldap_test, cfg, user)
         except Exception as ex:  # noqa: BLE001
             lines = [f"✗ {type(ex).__name__}: {ex}"]
-        request.session["ldap_test"] = lines
+        request.session["ldap_test"] = held + list(lines)
         request.session["ldap_test_user"] = user
         return _go("/settings/ldap")
     if v["enabled"] and (not v["url"].lower().startswith(("ldap://", "ldaps://")) or not v["user_base"]):
@@ -1839,7 +1854,7 @@ async def ldap_post(request: Request):
         return _go("/settings/ldap")
     if v["url"].lower().startswith("ldap://") and not v["starttls"]:
         _flash(request, t("Achtung: ldap:// ohne StartTLS überträgt Passwörter unverschlüsselt."), "err")
-    auth.save_setting("ldap", v)
+    auth.save_setting("ldap", v, clear=keep)
     hk.services_changed()
     print(f"admin: {me['username']} speichert LDAP (aktiv={v['enabled']})", flush=True)
     if not request.session.get("flash"):

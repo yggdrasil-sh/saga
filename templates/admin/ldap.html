@@ -20,6 +20,7 @@
     {{ check(_('TLS-Zertifikat prüfen'), 'verify_tls', l.verify_tls, _('eigene CA: als CA_FILE in den Container geben')) }}
     {{ field(_('Dienstkonto (Bind-DN)'), 'bind_dn', l.bind_dn, max=500, ph='uid=svc-saga,cn=sysaccounts,cn=etc,dc=example,dc=org') }}
     {{ field(_('Passwort Dienstkonto'), 'bind_password', '', max=500, secret=true, hint=(_('gespeichert ✓ – leer lassen = behalten') if has_secret else _('noch keins gespeichert'))) }}
+    {% if has_secret %}{{ check(_('Gespeichertes Passwort entfernen'), 'clear_secret', false) }}{% endif %}
   </section>
   <section class="adm-card">
     <h3>{{ _("Benutzer") }}</h3>

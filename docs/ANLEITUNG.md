@@ -667,6 +667,11 @@ Weitere Optionen: **Nur Mitglieder dieser Gruppe** dürfen sich anmelden; Mitgli
 werden Admins. Eigene Zertifizierungsstelle (CA)? Die Datei als `.crt` in den Ordner `certs/` neben der
 `docker-compose.yml` legen und `docker compose restart saga`.
 
+Saga folgt keinen LDAP-Verweisen (Referrals) zu anderen Servern, damit das Dienstkonto-Passwort nur an den
+eingetragenen Server geht. Liegen Benutzer in mehreren Domänen eines AD-Forests, den Global Catalog eintragen
+(`ldaps://dc1.example.org:3269`). Ändert man Server, Port, Schema oder schaltet StartTLS bzw. die
+Zertifikatsprüfung aus, verlangt Saga das Passwort des Dienstkontos neu.
+
 ![Admin: LDAP](screenshots/admin-ldap.png)
 
 ## 8. SSO mit OpenID Connect

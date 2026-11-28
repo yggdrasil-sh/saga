@@ -59,6 +59,7 @@
     {{ field(_('Eigene Open-Meteo-Adresse (Vorhersage)'), 'weather_base_url', st.weather.base_url, max=300, ph='https://api.open-meteo.com/v1/forecast', hint=_('Leer = öffentlicher Dienst. Interne Adressen nur mit Freigabe unter „Freigegebene interne Hosts“.')) }}
     {{ field(_('Eigene Open-Meteo-Adresse (Ortssuche)'), 'weather_geo_url', st.weather.geo_url, max=300, ph='https://geocoding-api.open-meteo.com/v1/search') }}
     {{ field(_('Open-Meteo-API-Schlüssel'), 'weather_api_key', '', max=200, secret=true, hint=(_('gespeichert ✓ – leer lassen = behalten') if st.weather.api_key else _('optional – nur für kommerzielle Zugänge'))) }}
+    {% if st.weather.api_key %}{{ check(_('Gespeicherten Schlüssel löschen'), 'weather_clear_key', false) }}{% endif %}
   </section>
   <section class="adm-card">
     <h3>{{ _("API, Webhooks und MCP") }}</h3>

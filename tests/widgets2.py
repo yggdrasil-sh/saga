@@ -353,6 +353,30 @@ def part_admin():
     form.update(weather_api_key="")
     go("/settings", form)
     ok("Admin: leer lassen behaelt den Schluessel", (auth.settings(fresh=True).get("weather") or {}).get("api_key") == "geheimer-schluessel-123")
+    # Bugs-DB 2649: der gespeicherte Schluessel geht nie an eine geaenderte Gegenstelle (leere Adresse = Open-Meteo)
+    wget = lambda: auth.settings(fresh=True).get("weather") or {}  # noqa: E731
+    form.update(weather_base_url="https://wetter.example.org/v1/forecast", title="W2 halb gespeichert")
+    st, html = go("/settings", form)
+    ok("2649 Wetter: neue Vorhersage-Adresse ohne Schluessel -> abgelehnt, auch sonst nichts gespeichert",
+       wget().get("base_url") == "" and wget().get("api_key") == "geheimer-schluessel-123"
+       and auth.settings(fresh=True).get("title") != "W2 halb gespeichert")
+    form["title"] = keep.get("title", "Saga")
+    form.update(weather_base_url="", weather_geo_url="https://geo.example.org/v1/search")
+    go("/settings", form)
+    ok("2649 Wetter: neue Ortssuche-Adresse ohne Schluessel -> abgelehnt", wget().get("geo_url") == "")
+    form.update(weather_base_url="https://api.open-meteo.com/v2/forecast", weather_geo_url="")
+    go("/settings", form)
+    ok("2649 Wetter: gleiche Gegenstelle, anderer Pfad -> Schluessel bleibt",
+       wget().get("base_url") == "https://api.open-meteo.com/v2/forecast" and wget().get("api_key") == "geheimer-schluessel-123")
+    form.update(weather_base_url="https://wetter.example.org/v1/forecast", weather_api_key="neuer-schluessel-456")
+    go("/settings", form)
+    ok("2649 Wetter: neue Adresse mit neuem Schluessel -> gespeichert",
+       wget().get("base_url") == "https://wetter.example.org/v1/forecast" and wget().get("api_key") == "neuer-schluessel-456")
+    form.update(weather_base_url="", weather_api_key="", weather_clear_key="1")
+    go("/settings", form)
+    ok("2649 Wetter: neue Adresse + Schluessel loeschen -> gespeichert, Schluessel leer",
+       wget().get("base_url") == "" and wget().get("api_key") == "")
+    form.pop("weather_clear_key")
     with connect() as c:
         after = dict(c.execute("SELECT k, v FROM setting").fetchall())
     changed = sorted(k for k in after if k not in ("weather", "mfa", "avatar") and before.get(k, after[k]) != after[k])

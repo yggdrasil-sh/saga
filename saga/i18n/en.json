@@ -6005,5 +6005,9 @@
  "Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.": "Then no recording goes to the server. If your device can't dictate on its own, there's no Dictate button there.",
  "Das Feld ist voll – nicht alles vom Diktat passt hinein.": "The field is full – not all of the dictation fits.",
  "Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.": "New address: please enter the API key again or choose “Delete saved key”.",
- "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Note: New address – the saved key is not sent."
+ "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Note: New address – the saved key is not sent.",
+ "Gespeichertes Passwort entfernen": "Remove saved password",
+ "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "New server or weaker encryption: please enter the service account password again or choose “Remove saved password”.",
+ "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Note: new server or weaker encryption – the saved password is not sent.",
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "New issuer or certificate check turned off: please enter the client secret again or choose “Remove saved secret”."
 }

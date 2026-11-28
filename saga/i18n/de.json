@@ -6005,5 +6005,9 @@
  "Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.": "Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.",
  "Das Feld ist voll – nicht alles vom Diktat passt hinein.": "Das Feld ist voll – nicht alles vom Diktat passt hinein.",
  "Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.": "Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.",
- "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt."
+ "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.",
+ "Gespeichertes Passwort entfernen": "Gespeichertes Passwort entfernen",
+ "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.",
+ "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.",
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen."
 }

@@ -220,6 +220,9 @@ def save_setting(k, v, clear=()):
 # --- Schluessel nur an die gespeicherte Gegenstelle (Bugs-DB 2632) ---------------------------------------------------------
 # KI-Endpunkt, Embeddings und Diktat: leeres Schluesselfeld = bisheriger Schluessel. Das darf nie dazu fuehren, dass der
 # (nie angezeigte) Schluessel an eine im Formular geaenderte Adresse geht - weder beim Verbindungstest noch nach dem Speichern.
+_PORTS = {"http": 80, "https": 443, "ldap": 389, "ldaps": 636}
+
+
 def _origin(url):
     """(schema, host, port) einer Adresse - None, wenn leer/ungueltig. Standard-Port je Schema eingesetzt."""
     try:
@@ -228,9 +231,9 @@ def _origin(url):
     except ValueError:
         return None
     scheme = (pu.scheme or "").lower()
-    if scheme not in ("http", "https") or not pu.hostname:
+    if scheme not in _PORTS or not pu.hostname:
         return None
-    return scheme, pu.hostname.lower().rstrip("."), port or {"http": 80, "https": 443}[scheme]
+    return scheme, pu.hostname.lower().rstrip("."), port or _PORTS[scheme]
 
 
 def same_origin(a, b):
@@ -253,12 +256,49 @@ def key_moved(new_key, new_url, cur, clear=False):
     return bool(not new_key and not clear and new_url and cur.get("api_key") and not same_origin(new_url, cur.get("url")))
 
 
+def secret_moved(new_secret, new_urls, cur_secret, cur_urls, clear=False):
+    """Allgemein (Bugs-DB 2649): wuerde ein leeres Geheimnisfeld (= behalten) den gespeicherten Wert an eine andere
+    Gegenstelle binden? new_urls/cur_urls: gleich lange Listen der Adressen, an die das Geheimnis geht."""
+    if new_secret or clear or not cur_secret:
+        return False
+    return any(n and not same_origin(n, c) for n, c in zip(new_urls, cur_urls))
+
+
+def _ldap_tls(cfg):
+    """(verschluesselt, Zertifikat geprueft) einer LDAP-Konfiguration."""
+    enc = str(cfg.get("url") or "").strip().lower().startswith("ldaps://") or bool(cfg.get("starttls"))
+    return enc, enc and bool(cfg.get("verify_tls", True))
+
+
+def ldap_pw_moved(v, cur, clear=False):
+    """LDAP (Bugs-DB 2649): ginge das gespeicherte Bind-Passwort an einen anderen Server (Schema, Host, Port) oder
+    schwaecher geschuetzt (StartTLS bzw. Zertifikatspruefung neu aus)? Dann nicht mitschicken bzw. Speichern ablehnen."""
+    if v.get("bind_password") or clear or not cur.get("bind_password") or not str(v.get("url") or "").strip():
+        return False
+    if not same_origin(v["url"], cur.get("url")):
+        return True
+    (e0, k0), (e1, k1) = _ldap_tls(cur), _ldap_tls(v)
+    return (e0 and not e1) or (k0 and not k1)
+
+
 def key_moved_msg():
     return t("Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.")
 
 
 def key_held_msg():
     return t("Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.")
+
+
+def ldap_moved_msg():
+    return t("Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.")
+
+
+def ldap_held_msg():
+    return t("Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.")
+
+
+def oidc_moved_msg():
+    return t("Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.")
 
 
 # --- Passwoerter -----------------------------------------------------------------------------
@@ -741,7 +781,9 @@ def _ldap_bind(cfg, dn, pw):
     from ldap3 import AUTO_BIND_NO_TLS, AUTO_BIND_TLS_BEFORE_BIND, Connection
     srv = _ldap_server(cfg)
     starttls = cfg.get("starttls") and not cfg["url"].lower().startswith("ldaps://")
-    return Connection(srv, dn, pw, auto_bind=AUTO_BIND_TLS_BEFORE_BIND if starttls else AUTO_BIND_NO_TLS,
+    # Bugs-DB 2649: keinen Referrals folgen - ldap3 bindet sonst mit Dienstkonto bzw. Benutzer-Passwort an jedem
+    # verwiesenen Host (auch ohne TLS), z. B. nach einer im Admin-Formular geaenderten Suchbasis
+    return Connection(srv, dn, pw, auto_bind=AUTO_BIND_TLS_BEFORE_BIND if starttls else AUTO_BIND_NO_TLS, auto_referrals=False,
                       receive_timeout=10, raise_exceptions=False)
 
 

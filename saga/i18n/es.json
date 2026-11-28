@@ -6005,5 +6005,9 @@
  "Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.": "Así ninguna grabación va al servidor. Si tu dispositivo no puede dictar por sí mismo, no tendrá el botón «Dictar».",
  "Das Feld ist voll – nicht alles vom Diktat passt hinein.": "El campo está lleno – no cabe todo el dictado.",
  "Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.": "Dirección nueva: vuelve a introducir la clave de API o elige «Eliminar la clave guardada».",
- "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Aviso: Dirección nueva – la clave guardada no se envía."
+ "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Aviso: Dirección nueva – la clave guardada no se envía.",
+ "Gespeichertes Passwort entfernen": "Quitar la contraseña guardada",
+ "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "Servidor nuevo o cifrado más débil: vuelve a introducir la contraseña de la cuenta de servicio o elige «Quitar la contraseña guardada».",
+ "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Nota: servidor nuevo o cifrado más débil – la contraseña guardada no se envía.",
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Emisor (issuer) nuevo o comprobación del certificado desactivada: vuelve a introducir el client secret o elige «Quitar el secret guardado»."
 }

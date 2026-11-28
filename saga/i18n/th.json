@@ -6005,5 +6005,9 @@
  "Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.": "เสียงที่บันทึกจะไม่ถูกส่งไปที่เซิร์ฟเวอร์ ถ้าอุปกรณ์ของคุณแปลงเสียงเองไม่ได้ จะไม่มีปุ่ม “พิมพ์ด้วยเสียง”",
  "Das Feld ist voll – nicht alles vom Diktat passt hinein.": "ช่องข้อความเต็มแล้ว – ข้อความที่พิมพ์ด้วยเสียงใส่ได้ไม่ครบ",
  "Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.": "ที่อยู่ใหม่: โปรดป้อนคีย์ API อีกครั้ง หรือเลือก “ลบคีย์ที่บันทึกไว้”",
- "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "หมายเหตุ: ที่อยู่ใหม่ – จะไม่ส่งคีย์ที่บันทึกไว้"
+ "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "หมายเหตุ: ที่อยู่ใหม่ – จะไม่ส่งคีย์ที่บันทึกไว้",
+ "Gespeichertes Passwort entfernen": "นำรหัสผ่านที่บันทึกไว้ออก",
+ "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "เซิร์ฟเวอร์ใหม่หรือการเข้ารหัสที่อ่อนกว่า: โปรดป้อนรหัสผ่านบัญชีบริการอีกครั้ง หรือเลือก “นำรหัสผ่านที่บันทึกไว้ออก”",
+ "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "หมายเหตุ: เซิร์ฟเวอร์ใหม่หรือการเข้ารหัสที่อ่อนกว่า – จะไม่ส่งรหัสผ่านที่บันทึกไว้",
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "ผู้ออก (issuer) ใหม่หรือปิดการตรวจสอบใบรับรอง: โปรดป้อน Client Secret อีกครั้ง หรือเลือก “นำข้อมูลลับที่บันทึกไว้ออก”"
 }

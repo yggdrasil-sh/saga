@@ -6005,5 +6005,9 @@
  "Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.": "Тогда записи не уходят на сервер. Если устройство не умеет распознавать речь само, кнопки «Диктовать» на нём не будет.",
  "Das Feld ist voll – nicht alles vom Diktat passt hinein.": "Поле заполнено – продиктованный текст поместился не целиком.",
  "Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.": "Новый адрес: введи API-ключ заново или выбери «Удалить сохранённый ключ».",
- "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Примечание: новый адрес – сохранённый ключ не отправляется."
+ "Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.": "Примечание: новый адрес – сохранённый ключ не отправляется.",
+ "Gespeichertes Passwort entfernen": "Удалить сохранённый пароль",
+ "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "Новый сервер или более слабое шифрование: введи пароль сервисного аккаунта заново или выбери «Удалить сохранённый пароль».",
+ "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Примечание: новый сервер или более слабое шифрование – сохранённый пароль не отправляется.",
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Новый издатель (issuer) или проверка сертификата выключена: введи Client Secret заново или выбери «Удалить сохранённый секрет»."
 }

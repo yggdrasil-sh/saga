@@ -95,6 +95,29 @@ def main():
     lc.modify(f"cn=st-hk-users,ou=groups,{BASE_DN}", {"member": [(MODIFY_DELETE, [f"uid=st-ldap2,ou=people,{BASE_DN}"])]})
     auth._settings_cache["v"] = None                      # Einstellungen hat der Server geaendert
     ok("Aus Zugangsgruppe entfernt -> Erneuerung verweigert", auth.user_info("st-ldap2", fresh=True) is None)
+    # Bugs-DB 2649: das gespeicherte Bind-Passwort nie an einen anderen Server oder schwaecher geschuetzt
+    pw, lst = os.environ["HK_LDAP_ADMIN_PW"], lambda: auth.settings(fresh=True)["ldap"]  # noqa: E731
+    adm.post("/settings/ldap", dict(ldap, action="test", bind_password="", test_user="st-ldap"))
+    html = adm.req("GET", "/settings/ldap")[2]
+    ok("2649 LDAP-Test unveraendert, Feld leer -> gespeichertes Passwort, Verbindung ok", "✓ Verbindung" in html and "Hinweis: Neuer Server" not in html)
+    adm.post("/settings/ldap", dict(ldap, action="test", bind_password="", starttls="", test_user="st-ldap"))
+    html = adm.req("GET", "/settings/ldap")[2]
+    ok("2649 LDAP-Test ohne StartTLS: Passwort nicht mitgeschickt, Hinweis", "Hinweis: Neuer Server" in html and "✓ Verbindung" not in html)
+    adm.post("/settings/ldap", dict(ldap, action="test", bind_password="", url="ldap://ldap.test:3389", test_user="st-ldap"))
+    html = adm.req("GET", "/settings/ldap")[2]
+    ok("2649 LDAP-Test an anderen Port: Hinweis", "Hinweis: Neuer Server" in html and "✓ Verbindung" not in html)
+    for name, extra in (("anderer Server", {"url": "ldap://ldap-fremd.test"}), ("anderes Schema", {"url": "ldaps://ldap.test"}),
+                        ("StartTLS aus", {"starttls": ""}), ("Vorlage mit anderem Server", {"url": "ldap://ldap-fremd.test", "action": "preset"})):
+        adm.post("/settings/ldap", dict(dict(ldap, action="save", bind_password=""), **extra))
+        ok(f"2649 LDAP speichern ({name}) ohne neues Passwort -> abgelehnt", lst()["url"] == "ldap://ldap.test" and lst()["starttls"]
+           and lst()["bind_password"] == pw)
+    adm.post("/settings/ldap", dict(ldap, action="save", bind_password="", verify_tls="1"))
+    ok("2649 LDAP: staerker geschuetzt (Zertifikat pruefen) -> Passwort bleibt", lst()["verify_tls"] and lst()["bind_password"] == pw)
+    adm.post("/settings/ldap", dict(ldap, action="save", bind_password="", url="ldap://ldap-fremd.test", clear_secret="1"))
+    ok("2649 LDAP: anderer Server + Passwort entfernen -> gespeichert, Passwort leer", lst()["url"] == "ldap://ldap-fremd.test"
+       and lst()["bind_password"] == "")
+    adm.post("/settings/ldap", dict(ldap, action="save"))
+    ok("2649 LDAP: zurueck mit eingegebenem Passwort", lst()["url"] == "ldap://ldap.test" and lst()["bind_password"] == pw)
     adm.post("/settings/ldap", dict(ldap, action="save", bind_password="", enabled=""))
 
     # --- SSO / OIDC ---------------------------------------------------------------------------------
@@ -153,6 +176,17 @@ def main():
     i = auth.user_info("st-ssoldap", fresh=True)
     ok("Erneuerung liest LDAP-Gruppen neu (Gruppe entzogen)", i and "s_st-wiki" not in i["groups"])
     adm.post("/settings/ldap", dict(ldap, action="save", bind_password="", enabled=""))
+    # Bugs-DB 2649: das Client-Secret nie an einen neuen Issuer
+    ost = lambda: auth.settings(fresh=True)["oidc"]  # noqa: E731
+    adm.post("/settings/oidc", dict(oidc, action="save", client_secret="", issuer="http://mockoidc:8081/default"))
+    ok("2649 OIDC: neuer Issuer ohne neues Secret -> abgelehnt", ost()["issuer"] == oidc["issuer"] and ost()["client_secret"] == "test-secret")
+    adm.post("/settings/oidc", dict(oidc, action="save", client_secret="", verify_tls=""))
+    ok("2649 OIDC: Zertifikatspruefung neu aus ohne neues Secret -> abgelehnt", ost()["verify_tls"] and ost()["client_secret"] == "test-secret")
+    adm.post("/settings/oidc", dict(oidc, action="save", client_secret="", issuer=oidc["issuer"] + "/"))
+    ok("2649 OIDC: gleicher Issuer (Schraegstrich) -> Secret bleibt", ost()["client_secret"] == "test-secret")
+    adm.post("/settings/oidc", dict(oidc, action="save", client_secret="", issuer="http://mockoidc:8081/default", clear_secret="1"))
+    ok("2649 OIDC: neuer Issuer + Secret entfernen -> gespeichert, Secret leer",
+       ost()["issuer"] == "http://mockoidc:8081/default" and ost()["client_secret"] == "")
     adm.post("/settings/oidc", dict(oidc, action="save", client_secret="", enabled=""))
     adm.post("/settings", {"title": "Saga", "local_login": "1", "group_prefix": "s_", "default_groups": "", "allowed_hosts": ""})
     ok("SSO aus -> kein Knopf", "/login/sso" not in main_client().req("GET", "/login")[2])

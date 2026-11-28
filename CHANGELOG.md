@@ -712,6 +712,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Sicherheit
 
+- **Gespeicherte Geheimnisse nur an die gespeicherte Gegenstelle** (Bugs-DB 2632, 2649): Ein leeres Feld heißt „bisherigen
+  Wert behalten“. Das ging bisher auch dann, wenn im Formular eine andere Adresse stand: API-Schlüssel (KI, Embeddings,
+  Diktat, Open-Meteo), LDAP-Bind-Passwort und OIDC-Client-Secret konnten so an einen fremden Server gehen, beim LDAP-Test
+  bei `ldap://` ohne StartTLS sogar im Klartext. Jetzt gilt: Test an eine neue Gegenstelle (Schema, Host, Port) ohne das
+  Geheimnis, mit Hinweis; Speichern ohne neues Geheimnis wird abgelehnt. Bei LDAP und OIDC zählt auch schwächerer Schutz
+  (StartTLS bzw. Zertifikatsprüfung neu aus) als neue Gegenstelle. Neue Kästchen „Gespeichertes Passwort entfernen“
+  (LDAP) und „Gespeicherten Schlüssel löschen“ (Wetter). Saga folgt keinen LDAP-Referrals mehr, die sonst mit den
+  Zugangsdaten an jeden verwiesenen Host gebunden hätten (AD-Forest: Global Catalog eintragen).
 - **Ein Datenrahmen für alle KI-Wege** (Bugs-DB 2260, Konzept 2.6 K7): Material aus Seiten, Aufgaben, Kalender, Chats
   und Websuche steht für das Modell zwischen Markern mit einer **Zufallskennung je Anfrage**; jede Schreibweise des
   Markers im Inhalt wird entschärft (Nullbreite, Vollbreite, andere Striche, kombinierende und Tag-Zeichen, Tags
