@@ -1977,13 +1977,7 @@ async def ai_post(request: Request):
         return _go("/settings/ai")
     if clear:
         v["api_key"] = ""
-    auth.save_setting("ai", v)
-    if clear:
-        with _db() as c, c:
-            st = json.loads(c.execute("SELECT v FROM setting WHERE k='ai'").fetchone()[0])
-            st["api_key"] = ""
-            c.execute("UPDATE setting SET v=? WHERE k='ai'", (json.dumps(st, ensure_ascii=False),))
-        auth._settings_cache["v"] = None
+    auth.save_setting("ai", v, clear=("api_key",) if clear else ())
     print(f"admin: {me['username']} speichert KI-Assistent (aktiv={v['enabled']}, Chats={v['chat']}, Websuche={v['web']})", flush=True)
     # Clients blenden die KI ein/aus (Live-Ereignis) - an alle, die sie jetzt oder bisher nutzen durften
     if any(bool(cur.get(k)) != bool(v[k]) for k in ("enabled", "chat", "web")) or sorted(cur.get("groups") or []) != sorted(v["groups"]) \

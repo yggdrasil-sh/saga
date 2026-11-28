@@ -720,9 +720,9 @@ def admin_save(b):
         v["pinned"] = []
     if auth.key_moved(v["api_key"], v["url"], cur, b.get("clear_key") is True):   # Bugs-DB 2632 (nach den Adressregeln)
         return 400, {"error": auth.key_moved_msg()}
-    auth.save_setting("ai_stt", v)
-    if b.get("clear_key") is True:
-        _raw_update(lambda st: st.update(api_key=""))
+    if b.get("clear_key") is True:                    # Loeschen gewinnt (wie beim KI-Endpunkt)
+        v["api_key"] = ""
+    auth.save_setting("ai_stt", v, clear=("api_key",) if b.get("clear_key") is True else ())
     return 200, admin_view()
 
 

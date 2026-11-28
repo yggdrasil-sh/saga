@@ -202,14 +202,15 @@ def settings(fresh=False):
     return out
 
 
-def save_setting(k, v):
-    """Einen Bereich speichern. Leeres Geheimnis = bisheriges behalten."""
+def save_setting(k, v, clear=()):
+    """Einen Bereich speichern. Leeres Geheimnis = bisheriges behalten - ausser das Feld steht in clear (dann leer, im
+    selben Schritt; Bugs-DB 2632: nie kurz den alten Schluessel zur neuen Adresse)."""
     if isinstance(v, dict):
         cur = settings(fresh=True).get(k, {})
         v = dict(v)
         for sec, f in SECRET_FIELDS:
             if sec == k and f in v:
-                v[f] = _enc(v[f]) if v[f] else _enc(cur.get(f, ""))
+                v[f] = _enc(v[f]) if v[f] else _enc("" if f in clear else cur.get(f, ""))
     with _db() as c, c:
         c.execute("INSERT OR REPLACE INTO setting (k, v) VALUES (?, ?)", (k, json.dumps(v, ensure_ascii=False)))
     _settings_cache["v"] = None

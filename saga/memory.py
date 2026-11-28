@@ -2330,13 +2330,9 @@ def admin_save(b):
     clear = b.get("clear_key") is True
     if auth.key_moved(v["api_key"], v["url"], cur, clear):          # Bugs-DB 2632 (nach den Adressregeln)
         return 400, {"error": auth.key_moved_msg()}
-    auth.save_setting("ai_embed", v)
-    if clear:
-        with _db() as c, c:
-            st = json.loads(c.execute("SELECT v FROM setting WHERE k='ai_embed'").fetchone()[0])
-            st["api_key"] = ""
-            c.execute("UPDATE setting SET v=? WHERE k='ai_embed'", (json.dumps(st, ensure_ascii=False),))
-        auth._settings_cache["v"] = None
+    if clear:                                         # Loeschen gewinnt (wie beim KI-Endpunkt)
+        v["api_key"] = ""
+    auth.save_setting("ai_embed", v, clear=("api_key",) if clear else ())
     new = ecfg()
     if model_key(cur) != model_key(new) or cur.get("url") != new.get("url") or cur.get("provider") != new.get("provider"):
         forget()
