@@ -786,8 +786,9 @@ def part_inproc():
     ok("ip_ok: Cloud an + https -> oeffentlich erlaubt, Metadaten/fremder Host nie; Cloud aus -> nie oeffentlich",
        chk("8.8.4.4", "api.openai.com", 443) and not chk("169.254.169.254", "api.openai.com", 443) and not chk("8.8.4.4", "x.example", 443)
        and not chk("10.1.2.3", "api.openai.com", 443) and not chk_off("8.8.8.8", "api.openai.com", 443))
-    # Admin-Regeln beim Speichern (nichts geht raus)
+    # Admin-Regeln beim Speichern (nichts geht raus) - ohne gespeicherten Schluessel (sonst greift 2632 vor 200)
     i18n.set_lang("de")
+    stt_key("")
     n0 = wcount()[0]
     st1, o1 = ai_stt.admin_save(dict(STT0, url="https://8.8.8.8", cloud=False))
     st2, o2 = ai_stt.admin_save(dict(STT0, url="https://8.8.8.8", cloud=True))
@@ -802,6 +803,7 @@ def part_inproc():
     ok(f"Speichern: .../v1/audio/transcriptions wird abgeschnitten, Zugangsdaten 400 ({o5['settings']['url'] if st5 == 200 else o5})",
        st5 == 200 and o5["settings"]["url"] == WURL and o5["settings"]["formats"] == ["ogg", "wav"] and st6 == 400, (o5, o6))
     ok("Speichern prueft nur Namen - Dienst nicht aufgerufen", wcount()[0] == n0)
+    stt_key("sk-stt-123")                # fuer die Ansicht: vorhandener Schluessel erscheint nie im Klartext
     v = ai_stt.admin_view()
     ok("Admin-Ansicht: kein Schluessel, nur has_key", "sk-stt-123" not in json.dumps(v) and v["settings"]["has_key"] is True, v)
 
@@ -939,6 +941,29 @@ def part_admin_http():
     s, d = call("POST", "/api/ai/stt/test", {"url": WURL, "model": "fake"})
     ok(f"Admin Verbindungstest: WAV und Ogg angenommen ({d.get('lines') if isinstance(d, dict) else d})", s == 200 and d.get("ok") is True
        and d.get("formats") == ["ogg", "wav"] and wcount()[0] - n0 == 2, d)
+    # Bugs-DB 2632: gespeicherter Schluessel nie an eine geaenderte Adresse (Test und Speichern)
+    setstt()
+    stt_key("sk-stt-123")
+    with Dns(HOSTNAME_T, "127.0.0.1"):
+        r = ai_stt.admin_test({"url": f"http://{HOSTNAME_T}:{W}", "model": "fake"})
+    last = wf("/_last")
+    ok(f"2632 Test an andere Adresse: Schluessel nicht mitgeschickt, Hinweis ({last.get('auth')})", r.get("ok") and last.get("auth") is None
+       and any("nicht mitgeschickt" in x for x in r.get("lines") or []), (r, last))
+    r = ai_stt.admin_test({"url": WURL, "model": "fake"})
+    ok("2632 Test an gespeicherte Adresse: Schluessel geht mit", r.get("ok") and wf("/_last").get("auth") == "Bearer sk-stt-123"
+       and not any("nicht mitgeschickt" in x for x in r.get("lines") or []), r)
+    moved = f"http://127.0.0.1:{W + 1}"
+    s, d = call("PUT", "/api/ai/stt", {"enabled": True, "url": moved, "model": "fake"})
+    cur = auth.settings(fresh=True)["ai_stt"]
+    ok(f"2632 Speichern: neue Adresse ohne Schluessel -> 400, nichts geaendert ({s})", s == 400 and "erneut eingeben" in str(d.get("error"))
+       and cur["url"] == WURL and cur["api_key"] == "sk-stt-123", d)
+    s, d = call("PUT", "/api/ai/stt", {"enabled": True, "url": moved, "model": "fake", "clear_key": True})
+    cur = auth.settings(fresh=True)["ai_stt"]
+    ok(f"2632 Speichern: neue Adresse + Schluessel loeschen -> 200, ohne Schluessel ({s})", s == 200 and cur["url"] == moved and cur["api_key"] == "", d)
+    stt_key("sk-stt-123")
+    s, d = call("PUT", "/api/ai/stt", {"enabled": True, "url": WURL, "model": "fake", "api_key": "sk-stt-neu"})
+    cur = auth.settings(fresh=True)["ai_stt"]
+    ok(f"2632 Speichern: neue Adresse + neuer Schluessel -> 200 ({s})", s == 200 and cur["url"] == WURL and cur["api_key"] == "sk-stt-neu", d)
     st, html = adm.go("/settings/ai")
     ok("Admin-Seite: Abschnitt Diktat mit Proxy-Hinweis", st == 200 and 'id="diktat"' in html and "proxy_request_buffering off" in html, st)
     setstt()

@@ -2328,6 +2328,8 @@ def admin_save(b):
     else:
         v["pinned"] = []
     clear = b.get("clear_key") is True
+    if auth.key_moved(v["api_key"], v["url"], cur, clear):          # Bugs-DB 2632 (nach den Adressregeln)
+        return 400, {"error": auth.key_moved_msg()}
     auth.save_setting("ai_embed", v)
     if clear:
         with _db() as c, c:
@@ -2351,12 +2353,14 @@ def admin_test(b):
     v, err = admin_values(dict(b or {}, enabled=True), cur)
     if err:
         return {"ok": False, "lines": [f"✗ {err}"]}
-    if not v["api_key"]:
-        v["api_key"] = cur.get("api_key") or ""
+    held = auth.key_moved(v["api_key"], v["url"], cur)
+    v["api_key"] = auth.key_for(v["api_key"], v["url"], cur)        # Bugs-DB 2632: alter Schluessel nur an alte Gegenstelle
     ips, err = ai.resolve(v["url"])
     if err:
         return {"ok": False, "lines": [f"✗ {err}"]}
     lines = [t("✓ {host} aufgelöst: {ips}", host=urlparse(v["url"]).hostname, ips=", ".join(ips[:4]))]
+    if held:
+        lines.append(auth.key_held_msg())
     v["pinned"] = ips
     if where(v) == "internet":
         lines.append(t("Hinweis: Der Endpunkt liegt im Internet – Erinnerungen verlassen dann den Server."))

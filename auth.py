@@ -216,6 +216,50 @@ def save_setting(k, v):
     _ui_cache.clear()
 
 
+# --- Schluessel nur an die gespeicherte Gegenstelle (Bugs-DB 2632) ---------------------------------------------------------
+# KI-Endpunkt, Embeddings und Diktat: leeres Schluesselfeld = bisheriger Schluessel. Das darf nie dazu fuehren, dass der
+# (nie angezeigte) Schluessel an eine im Formular geaenderte Adresse geht - weder beim Verbindungstest noch nach dem Speichern.
+def _origin(url):
+    """(schema, host, port) einer Adresse - None, wenn leer/ungueltig. Standard-Port je Schema eingesetzt."""
+    try:
+        pu = urlparse(str(url or "").strip())
+        port = pu.port
+    except ValueError:
+        return None
+    scheme = (pu.scheme or "").lower()
+    if scheme not in ("http", "https") or not pu.hostname:
+        return None
+    return scheme, pu.hostname.lower().rstrip("."), port or {"http": 80, "https": 443}[scheme]
+
+
+def same_origin(a, b):
+    """Gleiche Gegenstelle (Schema, Host, Port)? Pfad egal. Leer/ungueltig -> False."""
+    oa = _origin(a)
+    return oa is not None and oa == _origin(b)
+
+
+def key_for(new_key, new_url, cur):
+    """Schluessel fuer einen Aufruf mit ungespeicherten Formularwerten: der eingegebene, sonst der gespeicherte -
+    Letzterer nur an dieselbe Gegenstelle wie gespeichert."""
+    if new_key:
+        return new_key
+    return (cur.get("api_key") or "") if same_origin(new_url, cur.get("url")) else ""
+
+
+def key_moved(new_key, new_url, cur, clear=False):
+    """Wuerde Speichern den bisherigen Schluessel (leeres Feld = behalten) an eine andere Gegenstelle binden?
+    True = ablehnen und den Schluessel neu verlangen (key_moved_msg)."""
+    return bool(not new_key and not clear and new_url and cur.get("api_key") and not same_origin(new_url, cur.get("url")))
+
+
+def key_moved_msg():
+    return t("Neue Adresse: den API-Schlüssel bitte erneut eingeben oder „Gespeicherten Schlüssel löschen“ wählen.")
+
+
+def key_held_msg():
+    return t("Hinweis: Neue Adresse – der gespeicherte Schlüssel wird nicht mitgeschickt.")
+
+
 # --- Passwoerter -----------------------------------------------------------------------------
 # scrypt braucht ca. 32 MiB je Aufruf. Ohne Begrenzung koennten viele gleichzeitige Anmeldeversuche (ohne Konto)
 # den Speicher fuellen -> hoechstens KDF_PARALLEL Berechnungen gleichzeitig, weitere warten kurz bzw. bekommen "Busy".

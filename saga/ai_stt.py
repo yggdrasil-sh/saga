@@ -718,6 +718,8 @@ def admin_save(b):
         v["pinned"] = ips
     else:
         v["pinned"] = []
+    if auth.key_moved(v["api_key"], v["url"], cur, b.get("clear_key") is True):   # Bugs-DB 2632 (nach den Adressregeln)
+        return 400, {"error": auth.key_moved_msg()}
     auth.save_setting("ai_stt", v)
     if b.get("clear_key") is True:
         _raw_update(lambda st: st.update(api_key=""))
@@ -794,10 +796,10 @@ def admin_test(b):
     v, err = admin_values(dict(b or {}, enabled=True), cur)
     if err:
         return {"ok": False, "lines": [f"✗ {err}"]}
-    if not v["api_key"]:
-        v["api_key"] = cur.get("api_key") or ""
     if not v["url"]:
         return {"ok": False, "lines": ["✗ " + t("Zum Einschalten die Adresse des Diktat-Dienstes angeben.")]}
+    held = auth.key_moved(v["api_key"], v["url"], cur)
+    v["api_key"] = auth.key_for(v["api_key"], v["url"], cur)        # Bugs-DB 2632: alter Schluessel nur an alte Gegenstelle
     ips, err = check_pins(v)
     if err:
         return {"ok": False, "lines": [f"✗ {err}"]}
@@ -805,6 +807,8 @@ def admin_test(b):
     v["formats"] = list(FORMATS)
     v.pop("left_home", None)
     lines = [t("✓ {host} aufgelöst: {ips}", host=urlparse(v["url"]).hostname, ips=", ".join(ips[:4]))]
+    if held:
+        lines.append(auth.key_held_msg())
     h = hint(v)
     if h and h["net"] == "internet":
         lines.append(t("Hinweis: Der Dienst liegt im Internet – Aufnahmen verlassen dann den Server."))

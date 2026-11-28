@@ -273,6 +273,31 @@ def run():
        and '<option value="fake-x24">' in html and 'list="ai-models"' in html)
     adm.go("/settings/ai", dict(base, url=FAKE + "/v1"))              # leerer Schluessel = behalten
     ok("Admin: leeres Schluessel-Feld behaelt den Schluessel", auth.settings(fresh=True)["ai"]["api_key"] == "sk-test-123")
+    # Bugs-DB 2632: gespeicherter Schluessel nie an eine geaenderte Adresse (Test und Speichern). Zweiter Name fuer den
+    # Fake: in tools/testumgebung per UMG_HOSTS="127.0.0.1 ki-neu.test", sonst SKIP.
+    try:
+        socket.getaddrinfo("ki-neu.test", PORT)
+        neu = True
+    except OSError:
+        neu = False
+    if neu:
+        adm.go("/settings/ai", dict(base, url=f"http://ki-neu.test:{PORT}/v1", action="test"))
+        s, html = adm.go("/settings/ai")
+        lt = fake("GET", "/_last") or {}
+        ok(f"2632 Admin-Test an andere Adresse: erreicht, Schluessel nicht mitgeschickt, Hinweis ({lt.get('auth')})",
+           "✓ Modelle: fake" in html and lt.get("auth") is None and "nicht mitgeschickt" in html)
+    else:
+        print("SKIP 2632 Admin-Test an andere Adresse: ki-neu.test nicht aufloesbar (UMG_HOSTS)", flush=True)
+    adm.go("/settings/ai", dict(base, url=FAKE + "/v1", action="test"))
+    s, html = adm.go("/settings/ai")
+    lt = fake("GET", "/_last") or {}
+    ok(f"2632 Admin-Test an gespeicherte Adresse: Schluessel geht mit ({lt.get('auth')})",
+       "✓ Modelle: fake" in html and lt.get("auth") == "Bearer sk-test-123" and "nicht mitgeschickt" not in html)
+    adm.go("/settings/ai", dict(base, url=f"http://127.0.0.1:{PORT + 1}/v1"))
+    s, html = adm.go("/settings/ai")
+    st = auth.settings(fresh=True)["ai"]
+    ok(f"2632 Admin speichern: neue Adresse ohne Schluessel abgelehnt, nichts geaendert ({st['url']})",
+       "erneut eingeben" in html and st["url"] == FAKE + "/v1" and st["api_key"] == "sk-test-123")
     time.sleep(WAIT)
 
     s, d = req("GET", "/api/ai/status", A)

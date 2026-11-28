@@ -16,6 +16,7 @@ import base64
 import json
 import os
 import secrets
+import socket
 import statistics
 import subprocess
 import sys
@@ -653,7 +654,8 @@ def part_endpoint_errors():
     c1 = auth.settings(fresh=True)["ai_embed"]
     ok("Heimnetz-Name loest oeffentlich auf: Verbindung verweigert, left_home markiert, where internet",
        allowed is False and (c1.get("left_home") or {}).get("ip") == "8.8.8.8" and memory.where(c1) == "internet", (allowed, c1.get("left_home")))
-    st, v = memory.admin_save({"enabled": True, "provider": "openai", "url": f"http://127.0.0.1:{FP}/v1", "model": "fake-embed"})
+    st, v = memory.admin_save({"enabled": True, "provider": "openai", "url": f"http://127.0.0.1:{FP}/v1", "model": "fake-embed",
+                               "clear_key": True})      # andere Gegenstelle als mem-heim.example: ohne Schluessel (Bugs-DB 2632)
     ok("Neu speichern entfernt die Markierung", st == 200 and v["where"] == "home" and "left_home" not in auth.settings(fresh=True)["ai_embed"], v)
     set_embed(wait=False)
 
@@ -721,6 +723,29 @@ def part_admin():
     ok("Admin speichern: keep_alive ungueltig -> 400", st == 400, v)
     st, v = memory.admin_save({"enabled": True, "provider": "openai", "url": "", "model": "fake-embed"})
     ok("Admin speichern: eingeschaltet ohne Adresse -> 400", st == 400, v)
+    # Bugs-DB 2632: gespeicherter Schluessel nie an eine geaenderte Adresse
+    set_embed(model="fake-embed-auth", wait=False, api_key="sk-test-123")
+    real = socket.getaddrinfo
+
+    def gai(h, p, *a, **k):
+        if str(h).lower().rstrip(".") == "emb-neu.example.test":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", p or 80))]
+        return real(h, p, *a, **k)
+    socket.getaddrinfo = gai
+    try:
+        out = memory.admin_test({"provider": "openai", "url": f"http://emb-neu.example.test:{FP}/v1", "model": "fake-embed-auth"})
+    finally:
+        socket.getaddrinfo = real
+    last = fake("/_last")
+    ok(f"2632 Admin-Test an andere Adresse: Schluessel nicht mitgeschickt, Hinweis ({last.get('auth')})",
+       not out["ok"] and last.get("auth") is None and auth.key_held_msg() in out["lines"], (out, last))
+    out = memory.admin_test({"provider": "openai", "url": url + "/v1", "model": "fake-embed-auth"})
+    ok("2632 Admin-Test an gespeicherte Adresse: Schluessel geht mit", out["ok"] and fake("/_last").get("auth") == "Bearer sk-test-123"
+       and auth.key_held_msg() not in out["lines"], out)
+    st, v = memory.admin_save({"enabled": True, "provider": "openai", "url": f"http://127.0.0.1:{FP + 1}/v1", "model": "fake-embed-auth"})
+    cur = auth.settings(fresh=True)["ai_embed"]
+    ok(f"2632 Admin speichern: neue Adresse ohne Schluessel -> 400, nichts geaendert ({st})", st == 400 and v.get("error") == auth.key_moved_msg()
+       and cur["url"] == url + "/v1" and cur["api_key"] == "sk-test-123", v)
     v = memory.admin_view()
     ok("Admin-Ansicht: Statistik (Konten, Zeilen, eingebettet)", v["stats"]["accounts"] >= 1 and v["stats"]["rows"] >= 10, v["stats"])
     set_embed(wait=False)

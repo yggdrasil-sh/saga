@@ -1948,14 +1948,16 @@ async def ai_post(request: Request):
         _flash(request, err, "err")
         return _go("/settings/ai")
     if f.get("action") == "test":
-        cfg = dict(v, api_key=v["api_key"] or cur.get("api_key", ""))
+        # Bugs-DB 2632: den gespeicherten Schluessel nur an die gespeicherte Gegenstelle, nie an eine geaenderte Adresse
+        cfg = dict(v, api_key=auth.key_for(v["api_key"], v["url"], cur))
         if not cfg["url"] or not cfg["model"]:
             request.session["ai_test"] = [t("✗ Adresse und Modell angeben.")]
         else:
+            held = [auth.key_held_msg()] if auth.key_moved(v["api_key"], v["url"], cur) else []
             try:
-                request.session["ai_test"] = await run_in_threadpool(ai.test_connection, cfg)
+                request.session["ai_test"] = held + list(await run_in_threadpool(ai.test_connection, cfg))
             except Exception as ex:  # noqa: BLE001
-                request.session["ai_test"] = [f"✗ {type(ex).__name__}"]
+                request.session["ai_test"] = held + [f"✗ {type(ex).__name__}"]
         return _go("/settings/ai")
     if v["enabled"] and (not v["url"] or not v["model"]):
         _flash(request, t("Zum Einschalten Adresse und Modell angeben."), "err")
@@ -1970,6 +1972,9 @@ async def ai_post(request: Request):
     else:
         v["pinned"] = []
     clear = _on(f, "clear_key")
+    if auth.key_moved(v["api_key"], v["url"], cur, clear):          # Bugs-DB 2632 (nach den Adressregeln)
+        _flash(request, auth.key_moved_msg(), "err")
+        return _go("/settings/ai")
     if clear:
         v["api_key"] = ""
     auth.save_setting("ai", v)
