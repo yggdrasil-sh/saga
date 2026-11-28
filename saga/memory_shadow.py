@@ -443,19 +443,22 @@ def _evaluate(c, uid, x):
         rows[nid] = (f, created, h_, lh)
     elems, plain, lengths, base_rel = [], {}, {}, {}
     proj = x["projekt"]
+    mu, dz = x.get("mu"), x.get("dauer") or {}          # 2679: Spezifitaet und Dauerbrenner wie im recall selbst
     for nid, (f, created, h_, lh) in rows.items():
         if nid in snaps:
             continue
         r0 = cand[nid] if nid in cand else rels.get(nid, 0.0)
         a = akt.get(nid, (0.0, -1, 0))[0] if nid not in sens else 0.0
         rs = min(1.0, max(0.0, r0) + a)
-        fa = memory.factors(rs, now, created, h_, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], proj, f["projekt"], w)
+        fa = memory.factors(rs, now, created, h_, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], proj, f["projekt"], w,
+                            spec=None if mu is None else rs - mu, dauer=dz.get(nid, 0.0))
         g_ = memory.score(fa, w)
         base_rel[nid] = r0
         if nid in scored:
             plain[nid] = memory.is_hit(scored[nid][1], scored[nid][0], w, quelle)
         else:
-            fp = memory.factors(r0, now, created, h_, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], proj, f["projekt"], w)
+            fp = memory.factors(r0, now, created, h_, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], proj, f["projekt"], w,
+                                spec=None if mu is None else r0 - mu, dauer=dz.get(nid, 0.0))
             plain[nid] = memory.is_hit(fp, memory.score(fp, w), w, quelle)
         lengths[nid] = len(f["titel"]) + len(f["inhalt"][:2000])
         if rs >= gate and g_ >= w["score_min"]:

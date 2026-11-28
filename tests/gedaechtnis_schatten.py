@@ -271,6 +271,13 @@ QS = ["tomaten garten beet", "reise wien museum", "kaffee wasser grad", "brot me
       "ceph osd platte", "lied musik abend", "wien strassenbahn kaffee", "basilikum schatten garten", "nachtzug schlafwagen bett"]
 
 
+def _alte_tore(uid):
+    """2679: Die Schatten-Reihe prueft die Mechanik (Spuren, Links, Ausbreitung) mit kleinen Testsaetzen - Spezifitaets-Tor
+    und Abstand zum Besten (docs/MEMORY.md 4.2) sind dafuer aus; die Bewertung selbst prueft tests/gedaechtnis.py."""
+    pg("DELETE FROM user_kv WHERE uid=? AND k='memory.weights'", (uid,))
+    pg("INSERT INTO user_kv (uid, k, v) VALUES (?, 'memory.weights', ?)", (uid, json.dumps({"spec_min": 0, "rel_gap": 1})))
+
+
 def part_setup_off():
     set_embed()
     tk = tok_obj(U)
@@ -278,6 +285,7 @@ def part_setup_off():
     st, d = req("PUT", "/api/account/memory", {"shadow": True}, uid=U)
     ok("Schattenmodus ohne Bindung -> 409 not_bound", st == 409 and d.get("code") == "not_bound", (st, d))
     memory.account_put(U, {"db": dbid})
+    _alte_tore(U)
     ids = {}
     for k, (t_, inh) in enumerate(ROWS):
         st, d = memory.remember(U, {"titel": "Z" + "abcdefghijklmnopqrstuvwxyz"[k], "inhalt": inh, "art": "Fakt", "wichtigkeit": 6}, tk)

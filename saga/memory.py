@@ -32,7 +32,7 @@ import re
 import threading
 import time
 import unicodedata
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -62,15 +62,31 @@ TYPES = {"inhalt": ("text",), "schlagworte": ("multi_select", "text"), "projekt"
          "wichtigkeit": ("number",), "valenz": ("number",), "erregung": ("number",), "datum": ("date",),
          "letzter_abruf": ("date",), "abrufe": ("number",), "sensibel": ("checkbox",)}
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
-           "score_min": 0.375, "half_life_days": 30}
+           "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
+           "dauer_max": 0.5}
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
 # relevante Kosinuswerte liegen meist bei 0,54-0,62; mit 0,50 fand die Bewertung nur 41 % der erwarteten Erinnerungen
 # unter den ersten 5, mit 0,375 95 % bei 0,17 Fehltreffern je Frage und keinem Treffer fuer Fragen ohne Erinnerung
 # (das trennt das Relevanz-Tor rel_min 0,45, bestaetigt). Eigene Werte je Konto: memory.weights.
 _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj": (0, 2), "rel_min": (0, 1),
-            "rel_min_trgm": (0, 1), "score_min": (0, 1), "half_life_days": (1, 3650)}
+            "rel_min_trgm": (0, 1), "score_min": (0, 1), "half_life_days": (1, 3650), "spec_min": (0, 1), "spec_full": (0.01, 1),
+            "rel_gap": (0, 1), "dauer_frei": (0, 1), "dauer_max": (0, 1)}
+# 2679 (docs/MEMORY.md 4.2): Spezifitaet spec = rel - mittlere rel aller Zeilen fuer diese Frage (was "alle" teilen, z. B.
+# "Saga", zaehlt nicht); Tor spec >= spec_min, Zuschlaege (Frische, Haeufigkeit, Wichtigkeit, Projekt) erst ab spec_full voll.
+# rel_gap: Treffer mit rel unter (bester rel - rel_gap) fallen weg (1 = aus). Kalibrierung 2679 (tools/evals/
+# gedaechtnis_kalibrieren.py, 48 Erinnerungen, 63 Fragen, davon 12 mit Projekt und breiten "Fundorten"): vorher Platz 1
+# richtig 78 %, Fehltreffer 0,94 je Frage, Fundorte in 12 Fragen ungefragt dabei; mit spec_min 0,15 / spec_full 0,25 /
+# score_min 0,35 / rel_gap 0,10: Platz 1 92 %, Fehltreffer 0,14, Fundorte in 3 Fragen (Trefferquote@5 0,94 -> 0,90).
+# Dauerbrenner: Anteil der letzten Abrufe, in denen eine Zeile ohne Meldung (recall_used) stand, ueber dauer_frei -> Abzug.
+SPEC_N_MIN = 8                   # darunter ist der Mittelwert zu wackelig: MU_DEFAULT statt Mittel
+MU_DEFAULT = 0.30                # Median irrelevanter Kosinuswerte (bge-m3, Kalibrierung)
+RING = 50                        # letzte Abrufe je Konto im Speicher (Dauerbrenner, recall_used)
+RING_MIN = 10                    # Dauerbrenner-Abzug erst ab so vielen Abrufen
+USED_WINDOW = 7200               # recall_used: Treffer der letzten 2 h
+KURZ_MAX = 160                   # Ueberschriften-Liste: Kurzfassung je Treffer
 PROVIDERS = ("ollama", "openai")
-LIMIT_MAX = 5
+LIMIT_MAX = 10                   # 2679: Ueberschriften - mehr Treffer, voller Inhalt nur mit voll bzw. get_page
+LIMIT_DEF = 5
 TEXT_MAX = 4000                  # Frage (recall), Rest abgeschnitten
 EMBED_TEXT_MAX = 8000            # eingebetteter Text je Zeile
 CONTENT_MAX = 2000               # Inhalt in der Antwort (Text-Spalten haben hoechstens 2000 Zeichen)
@@ -118,8 +134,8 @@ def weights(raw=None):
 
 
 def factors(rel, now, created, hits=0, last_hit=None, letzter_abruf=None, datum=None, wichtigkeit=None,
-            projekt_q=None, projekt_row=None, w=None):
-    """Faktoren einer Zeile (alle 0..1)."""
+            projekt_q=None, projekt_row=None, w=None, spec=None, dauer=0.0):
+    """Faktoren einer Zeile (alle 0..1; spec = rel - Mittel der Frage, kann negativ sein; None = ohne Spezifitaet)."""
     w = w or WEIGHTS
     ref = [x for x in (last_hit, ts_of(letzter_abruf), ts_of(datum)) if x is not None]
     ref = max(ref) if ref else (created or now)
@@ -133,17 +149,28 @@ def factors(rel, now, created, hits=0, last_hit=None, letzter_abruf=None, datum=
     pq = projekt_q.strip().casefold() if isinstance(projekt_q, str) else ""
     pr = projekt_row.strip().casefold() if isinstance(projekt_row, str) else ""
     proj = 1.0 if pq and pq == pr else 0.0
-    return {"rel": max(0.0, float(rel)), "fresh": fresh, "freq": freq, "imp": imp, "proj": proj}
+    f = {"rel": max(0.0, float(rel)), "fresh": fresh, "freq": freq, "imp": imp, "proj": proj}
+    if spec is not None:
+        f["spec"] = float(spec)
+    if dauer:
+        f["dauer"] = max(0.0, min(1.0, float(dauer)))
+    return f
 
 
 def score(f, w=None):
+    """2679: score = (rel*w_rel + g*Zuschlaege) * (1 - dauer), g = clamp(spec / spec_full, 0, 1) (ohne spec: 1)."""
     w = w or WEIGHTS
-    return sum(f[k] * w[k] for k in ("rel", "fresh", "freq", "imp", "proj"))
+    bonus = sum(f[k] * w[k] for k in ("fresh", "freq", "imp", "proj"))
+    sp = f.get("spec")
+    g = 1.0 if sp is None else max(0.0, min(1.0, sp / w["spec_full"]))
+    return (f["rel"] * w["rel"] + g * bonus) * (1.0 - f.get("dauer", 0.0))
 
 
 def is_hit(f, s, w=None, quelle="embeddings"):
     w = w or WEIGHTS
-    return f["rel"] >= (w["rel_min_trgm"] if quelle == "trigramm" else w["rel_min"]) and s >= w["score_min"]
+    sp = f.get("spec")
+    return (f["rel"] >= (w["rel_min_trgm"] if quelle == "trigramm" else w["rel_min"]) and s >= w["score_min"]
+            and (sp is None or sp >= w["spec_min"]))
 
 
 def rank(items, limit):
@@ -681,11 +708,13 @@ def rows_count(uid):
 
 
 def trgm_rel(x, q):
-    """-> {zeilen-index: rel} (nur > 0)."""
+    """-> {zeilen-index: rel} (nur > 0). 2679: Schluesselwoerter nach Seltenheit gewichtet: idf = min(1, ln((N+1)/(df+0,5))
+    / ln((N+1)/1,5)), df = Zeilen mit dem Wort - in hoechstens einer Zeile (oder keiner) 1, in allen nahe 0."""
     kws = keywords(q)
     if not kws:
         return {}
-    acc = {}
+    n = len(x.ids)
+    acc, wsum = {}, 0.0
     for kw in kws:
         a = trigrams(kw)
         cand = set()
@@ -699,9 +728,13 @@ def trgm_rel(x, q):
                 for i in x.word_rows[w]:
                     if sim > best.get(i, 0.0):
                         best[i] = sim
+        idf = 1.0 if n <= 1 else min(1.0, math.log((n + 1) / (len(best) + 0.5)) / math.log((n + 1) / 1.5))
+        wsum += idf
         for i, s in best.items():
-            acc[i] = acc.get(i, 0.0) + s
-    return {i: s / len(kws) for i, s in acc.items()}
+            acc[i] = acc.get(i, 0.0) + idf * s
+    if wsum <= 0:
+        return {}
+    return {i: s / wsum for i, s in acc.items() if s > 0}
 
 
 # --- Schreiben in mem_vec ----------------------------------------------------------------------------------------------
@@ -1107,8 +1140,72 @@ def _missing(c, uid, dbid, model, n):
         (model, uid, dbid, n)).fetchall()]
 
 
-def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True):
-    """-> dict wie docs/MEMORY.md 5 (ohne kontext). Zaehlt die Treffer (count) und spiegelt faellige."""
+def kurz(s, n=KURZ_MAX):
+    """Kurzfassung fuer die Ueberschriften-Liste: Leerraum zusammengefasst, hoechstens n Zeichen, an einer Wortgrenze mit „…“."""
+    s = " ".join((s or "").split())
+    if len(s) <= n:
+        return s
+    cut = s[:n - 1]
+    sp = cut.rfind(" ")
+    return (cut[:sp] if sp >= n // 2 else cut).rstrip(" ,;:–-") + "…"
+
+
+# --- 2679: letzte Abrufe je Konto (im Speicher; nach einem Neustart leer) -------------------------------------------------
+_ring = {}                       # uid -> deque([at, (ids...), set(genutzt)])
+_ring_lock = threading.Lock()
+
+
+def _ring_push(uid, ids, now):
+    with _ring_lock:
+        d = _ring.get(uid)
+        if d is None:
+            d = _ring[uid] = deque(maxlen=RING)
+        d.append([now, tuple(ids), set()])
+
+
+def dauer(uid, w=None, now=None):
+    """-> {id: Abzug 0..dauer_max}: Anteil der letzten Abrufe (hoechstens RING, erst ab RING_MIN), in denen die Zeile unter
+    den Treffern stand, OHNE ueber recall_used gemeldet zu sein - ueber dauer_frei hinaus, linear bis dauer_max (bei 100 %)."""
+    w = w or WEIGHTS
+    with _ring_lock:
+        d = list(_ring.get(uid) or ())
+    if len(d) < RING_MIN:
+        return {}
+    seen = {}
+    for _at, ids, gn in d:
+        for i in ids:
+            if i not in gn:
+                seen[i] = seen.get(i, 0) + 1
+    fr, mx = w["dauer_frei"], w["dauer_max"]
+    out = {}
+    for i, k in seen.items():
+        share = k / len(d)
+        if share > fr and fr < 1:
+            out[i] = round(mx * (share - fr) / (1 - fr), 6)
+    return out
+
+
+def ring_used(uid, ids, now=None):
+    """recall_used: ids, die in einem Abruf der letzten USED_WINDOW s standen -> {id: True wenn neu gemeldet} (je Abruf und
+    id hoechstens einmal); jede Meldung hebt den Dauerbrenner-Abzug fuer diesen Abruf auf."""
+    now = now or time.time()
+    out = {}
+    with _ring_lock:
+        d = _ring.get(uid) or ()
+        for i in ids:
+            for e in reversed(d):
+                if e[0] < now - USED_WINDOW:
+                    break
+                if i in e[1]:
+                    out[i] = i not in e[2]
+                    e[2].add(i)
+                    break
+    return out
+
+
+def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False):
+    """-> dict wie docs/MEMORY.md 5 (ohne kontext). 2679: zaehlt NICHT mehr (das macht recall_used), merkt sich die Treffer
+    (count) fuer Dauerbrenner und recall_used; voll=False -> Ueberschriften (kurz statt inhalt)."""
     t0 = time.perf_counter()
     if not isinstance(text, str) or not text.strip():
         raise Fail(400, t("„text“ fehlt."))
@@ -1117,7 +1214,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True):
     if isinstance(limit, bool):
         raise Fail(400, t("ungültige Angabe") + " (limit)")
     try:
-        limit = LIMIT_MAX if limit is None else int(limit)
+        limit = LIMIT_DEF if limit is None else int(limit)
     except (TypeError, ValueError):
         raise Fail(400, t("ungültige Angabe") + " (limit)")
     if not 1 <= limit <= LIMIT_MAX:
@@ -1183,13 +1280,18 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True):
         ts = time.perf_counter()
         cand = {}
         v = rel = x = rr = None
+        mu = None                                # 2679: mittlere Relevanz aller Zeilen fuer diese Frage (nur Embeddings)
         if qv is not None:
             v = vectors(c, uid, model)
             if len(v.ids) and v.mat.shape[1] == qv.shape[0]:
                 quelle = "embeddings"
                 rel = v.mat @ qv
+                live = np.ones(len(v.ids), dtype=bool)
                 if snaps:                        # 2601: Schnappschuesse vor CAND_MAX ausschliessen
-                    rel[np.isin(v.ids, np.fromiter(snaps, dtype=np.int64, count=len(snaps)))] = -1.0
+                    live = ~np.isin(v.ids, np.fromiter(snaps, dtype=np.int64, count=len(snaps)))
+                    rel[~live] = -1.0
+                nl = int(live.sum())
+                mu = float(rel[live].mean()) if nl >= SPEC_N_MIN else MU_DEFAULT
                 idx = np.nonzero(rel >= w["rel_min"])[0]
                 if len(idx) > CAND_MAX:
                     idx = idx[np.argsort(-rel[idx])[:CAND_MAX]]
@@ -1200,6 +1302,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True):
             best = sorted(((s, i) for i, s in rr.items() if s >= w["rel_min_trgm"]), reverse=True)[:CAND_MAX]
             cand = {x.ids[i]: s for s, i in best}
         items, scored = [], {}
+        dz = dauer(uid, w, now) if cand else {}
         if cand:
             for nid, title, props, created, hits, lh in c.execute(
                     "SELECT n.id, n.title, n.props, n.created, v.hits, v.last_hit FROM note n LEFT JOIN mem_vec v ON v.note_id = n.id "
@@ -1208,26 +1311,18 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True):
                 f = fields_of(cols, title, _json_load(props, {}))
                 h = hits if hits is not None else int(f["abrufe"] or 0)
                 fa = factors(cand[nid], now, created, h, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], projekt,
-                             f["projekt"], w)
+                             f["projekt"], w, spec=None if mu is None else cand[nid] - mu, dauer=dz.get(nid, 0.0))
                 s = score(fa, w)
                 scored[nid] = (s, fa, f, created, h, lh)
                 if is_hit(fa, s, w, quelle):
                     items.append((s, fa["rel"], nid, fa, f, hits is not None))
+        if items and quelle == "embeddings" and w["rel_gap"] < 1:      # 2679: Abstand zum besten Treffer
+            best = max(it[1] for it in items)
+            items = [it for it in items if it[1] >= best - w["rel_gap"]]
         top = rank(items, limit)
         ms["suche"] = (time.perf_counter() - ts) * 1000
-        if count and top:
-            with c:
-                for s, _r, nid, _fa, f, has in top:
-                    if has:
-                        c.execute("UPDATE mem_vec SET hits=hits+1, last_hit=? WHERE note_id=? AND uid=?", (now, nid, uid))
-                    else:
-                        c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated) "
-                                  "VALUES (?,?,'',0,?,'',?,?,?) ON CONFLICT (note_id) DO UPDATE SET hits=mem_vec.hits+1, last_hit=EXCLUDED.last_hit",
-                                  (nid, uid, b"", int(f["abrufe"] or 0) + 1, now, now))
-                due = c.execute("SELECT note_id, hits, last_hit FROM mem_vec WHERE uid=? AND note_id = ANY(?) AND "
-                                "(mirrored IS NULL OR mirrored <= ?)", (uid, [x[2] for x in top], now - MIRROR_GAP)).fetchall()
-                if due:
-                    mirror(c, uid, due, cols, b["db"], now)
+        if count and top:                        # 2679: nur merken - gezaehlt wird erst mit recall_used (count_used)
+            _ring_push(uid, [x_[2] for x_ in top], now)
         # 2.6 (Bugs-DB 2603): Schattenmodus - nach dem Commit der Zaehler, eigenes try/except, Antwort unveraendert
         sh = None
         if count and b.get("shadow"):
@@ -1236,7 +1331,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True):
             sh = memory_shadow.evaluate(c, uid, {
                 "w": w, "quelle": quelle, "now": now, "projekt": projekt, "lim": limit, "text": text, "db": b["db"], "cols": cols,
                 "snaps": snaps, "sens": sens, "cand": cand, "scored": scored, "top": top, "v": v, "rel": rel, "x": x, "rr": rr,
-                "n_rows": rows_count(uid), "t_shadow": tsh})
+                "n_rows": rows_count(uid), "t_shadow": tsh, "mu": mu, "dauer": dz})
             ms["schatten"] = (time.perf_counter() - tsh) * 1000
         # 2.6 (Bugs-DB 2595): offene Graph-Ansichten der Besitzerin lassen die Treffer kurz pulsieren - nach dem Commit,
         # nur an ihre eigenen Verbindungen, nur IDs (nie Titel/Inhalte; docs/MEMORY.md 10); 2603: + "schatten" (nur neu)
@@ -1248,10 +1343,17 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True):
     out = []
     for s, _r, nid, fa, f, _h in top:
         wi = f["wichtigkeit"]
-        out.append({"id": nid, "titel": f["titel"], "inhalt": f["inhalt"][:CONTENT_MAX], "projekt": f["projekt"], "art": f["art"],
-                    "schlagworte": f["schlagworte"], "datum": f["datum"],
-                    "wichtigkeit": (int(wi) if wi is not None and wi == int(wi) else wi),
-                    "score": round(s, 4), "gruende": {k: round(v, 4) for k, v in fa.items()}})
+        e = {"id": nid, "titel": f["titel"]}
+        if voll:
+            e["inhalt"] = f["inhalt"][:CONTENT_MAX]
+        else:
+            e["kurz"] = kurz(f["inhalt"])
+        e.update({"projekt": f["projekt"], "art": f["art"]})
+        if voll:
+            e["schlagworte"] = f["schlagworte"]
+        e.update({"datum": f["datum"], "wichtigkeit": (int(wi) if wi is not None and wi == int(wi) else wi),
+                  "score": round(s, 4), "gruende": {k: round(v, 4) for k, v in fa.items()}})
+        out.append(e)
     ms["gesamt"] = (time.perf_counter() - t0) * 1000
     res = {"quelle": quelle, "modell": model or None, "abgeschnitten": cut, "treffer": out,
            "ms": {k: round(v, 1) for k, v in ms.items()}}
@@ -1813,8 +1915,9 @@ def recall_context(res):
     for n, x in enumerate(res["treffer"], 1):
         meta = " · ".join(str(v) for v in (x.get("projekt"), x.get("art"), x.get("datum")) if v)
         lines.append(f"{n}. {x['titel']}" + (f" [{meta}]" if meta else "") + f" (id {x['id']}, score {x['score']})")
-        if x.get("inhalt"):
-            lines.append("   " + x["inhalt"][:800].replace("\n", "\n   "))
+        body = x.get("inhalt") or x.get("kurz")
+        if body:
+            lines.append("   " + body[:800].replace("\n", "\n   "))
     return frame("\n".join(lines))
 
 
@@ -1937,7 +2040,8 @@ async def v1_recall(request: Request):
         return _resp(400, {"error": t("ungültige Anfrage"), "code": "bad_request"})
     try:
         _rate(tok)
-        d = await run_in_threadpool(recall, tok.uid, b.get("text"), b.get("projekt"), b.get("limit"), tok)
+        d = await run_in_threadpool(recall, tok.uid, b.get("text"), b.get("projekt"), b.get("limit"), tok, None, True,
+                                    _voll(b.get("voll")))
     except Fail as f:
         return _fail(f)
     d["kontext"] = recall_context(d)
@@ -1960,13 +2064,21 @@ async def v1_remember(request: Request):
     return _resp(st, d)
 
 
+def _voll(v):
+    if v is None:
+        return False
+    if not isinstance(v, bool):
+        raise Fail(400, t("ungültige Angabe") + " (voll)")
+    return v
+
+
 # --- MCP (saga/tools.py) ---------------------------------------------------------------------------------------------
 def mcp_recall(tok, a):
     _rate(tok)
     lim = a.get("limit")
     if isinstance(lim, bool):
         raise Fail(400, t("ungültige Angabe") + " (limit)")
-    d = recall(tok.uid, a.get("text"), a.get("projekt"), lim, tok)
+    d = recall(tok.uid, a.get("text"), a.get("projekt"), lim, tok, voll=_voll(a.get("voll")))
     d.pop("ms", None)
     return frame(d)
 
@@ -2040,12 +2152,51 @@ def _check_bound(uid, tok):
             _check(c, tok, uid, b["db"], "view")
 
 
+def count_used(uid, ids, now=None):
+    """2679 (docs/MEMORY.md 4.3): gemeldete Treffer zaehlen - hits + 1, last_hit = jetzt (je Abruf und id einmal), faellige
+    spiegeln. -> (gueltige ids, Anzahl gezaehlt)."""
+    now = now or time.time()
+    got = ring_used(uid, ids, now)
+    new = [i for i, nw in got.items() if nw]
+    n = 0
+    if new:
+        with _db() as c:
+            b = binding(uid, c)
+            st = _db_state(c, uid, b["db"]) if b["db"] else None
+            if st is None:
+                return set(got), 0
+            cols, _info = columns(st[0], b["map"])
+            rows = c.execute("SELECT n.id, n.title, n.props, v.note_id FROM note n LEFT JOIN mem_vec v ON v.note_id = n.id AND v.uid = n.uid "
+                             "WHERE n.uid=? AND n.parent_id=? AND n.id = ANY(?) AND n.deleted_at IS NULL AND n.archived IS NULL "
+                             "AND n.is_template=0", (uid, b["db"], new)).fetchall()
+            with c:
+                for nid, title, props, has in rows:
+                    if has is not None:
+                        c.execute("UPDATE mem_vec SET hits=hits+1, last_hit=? WHERE note_id=? AND uid=?", (now, nid, uid))
+                    else:
+                        f = fields_of(cols, title, _json_load(props, {}))
+                        c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated) "
+                                  "VALUES (?,?,'',0,?,'',?,?,?) ON CONFLICT (note_id) DO UPDATE SET hits=mem_vec.hits+1, last_hit=EXCLUDED.last_hit",
+                                  (nid, uid, b"", int(f["abrufe"] or 0) + 1, now, now))
+                    n += 1
+                due = c.execute("SELECT note_id, hits, last_hit FROM mem_vec WHERE uid=? AND note_id = ANY(?) AND "
+                                "(mirrored IS NULL OR mirrored <= ?)", (uid, [r[0] for r in rows], now - MIRROR_GAP)).fetchall()
+                if due:
+                    mirror(c, uid, due, cols, b["db"], now)
+    return set(got), n
+
+
 def recall_used(uid, ids, tok=None):
-    """recall_used (2603, docs/MEMORY.md 12.4) - Schattenmodus: saga/memory_shadow.py."""
+    """recall_used (2603, docs/MEMORY.md 12.4; 2679: zaehlt jetzt auch die Abrufe, 4.3) - Schattenmodus: saga/memory_shadow.py."""
     ids = _ids_arg(ids)
     _check_bound(uid, tok)
     from saga import memory_shadow
-    return memory_shadow.used(uid, ids)
+    ok, n = count_used(uid, ids)
+    d = memory_shadow.used(uid, ids)
+    sh_ign = set(d.get("ignoriert") or ()) if d.get("schatten") else set(ids)
+    d["ignoriert"] = [i for i in ids if i not in ok and i in sh_ign]
+    d["gezaehlt"] = n
+    return d
 
 
 def shadow_report(uid, tage=None, stichproben=None, tok=None):

@@ -152,7 +152,8 @@ def part_vectors():
     def one(c, w, name):
         i = c["in"]
         fa = memory.factors(i["rel"], i["now"], i["created"], i.get("hits", 0), i.get("last_hit"), i.get("letzter_abruf"),
-                            i.get("datum"), i.get("wichtigkeit"), i.get("projekt_q"), i.get("projekt_row"), w)
+                            i.get("datum"), i.get("wichtigkeit"), i.get("projekt_q"), i.get("projekt_row"), w,
+                            spec=i.get("spec"), dauer=i.get("dauer", 0.0))
         s = memory.score(fa, w)
         hit = memory.is_hit(fa, s, w, i.get("quelle") or "embeddings")
         exp = c["out"]
@@ -303,9 +304,16 @@ def part_recall():
     r = rec(A, q, count=False)
     ok("recall: Embeddings, Treffer Proxmox zuerst, Felder vollstaendig",
        r["quelle"] == "embeddings" and r["modell"] == "fake-embed" and r["treffer"] and r["treffer"][0]["id"] == m[0]
-       and set(r["treffer"][0]) == {"id", "titel", "inhalt", "projekt", "art", "schlagworte", "datum", "wichtigkeit", "score", "gruende"}
-       and r["treffer"][0]["projekt"] == "Homelab" and r["treffer"][0]["schlagworte"] == ["proxmox"] and r["treffer"][0]["wichtigkeit"] == 7
-       and set(r["treffer"][0]["gruende"]) == {"rel", "fresh", "freq", "imp", "proj"}, r)
+       and set(r["treffer"][0]) == {"id", "titel", "kurz", "projekt", "art", "datum", "wichtigkeit", "score", "gruende"}
+       and r["treffer"][0]["projekt"] == "Homelab" and r["treffer"][0]["wichtigkeit"] == 7
+       and set(r["treffer"][0]["gruende"]) == {"rel", "fresh", "freq", "imp", "proj", "spec"}, r)
+    rv = memory.recall(A, q, count=False, voll=True)
+    ok("recall voll: inhalt und schlagworte statt kurz (2679)",
+       set(rv["treffer"][0]) == {"id", "titel", "inhalt", "projekt", "art", "schlagworte", "datum", "wichtigkeit", "score", "gruende"}
+       and rv["treffer"][0]["schlagworte"] == ["proxmox"] and rv["treffer"][0]["inhalt"].startswith("Proxmox"), rv["treffer"][:1])
+    ok("kurz(): Wortgrenze mit Auslassung, kurze Texte unveraendert",
+       memory.kurz("a " * 200).endswith("…") and len(memory.kurz("wort " * 100)) <= memory.KURZ_MAX
+       and memory.kurz("  kurz\n  und gut ") == "kurz und gut", memory.kurz("wort " * 100))
     ok("recall: Relevanz-Tor - Anime/Python fehlen bei Proxmox-Frage", m[1] not in [x["id"] for x in r["treffer"]]
        and m[2] not in [x["id"] for x in r["treffer"]], [x["titel"] for x in r["treffer"]])
     r = rec(A, "Gartenarbeit Tomaten giessen Balkon", count=False)
@@ -332,7 +340,7 @@ def part_recall():
     ok("recall: hoechstens 5, absteigend nach Score (Wichtigkeit 7..3)", [x["id"] for x in r["treffer"]] == sam[::-1][:5], [x["id"] for x in r["treffer"]])
     r3 = rec(A, "gemeinsames testthema sammlung test", limit=2, count=False)
     ok("recall: limit 2", len(r3["treffer"]) == 2)
-    for bad in (0, 6, "x", True):
+    for bad in (0, 11, "x", True):
         try:
             rec(A, "x", limit=bad)
             ok(f"recall limit {bad!r} -> 400", False)
@@ -366,8 +374,15 @@ def part_counters():
     bus.fire = spy
     try:
         r = rec(A, "Proxmox Cluster drei Knoten Ceph Speicher Homelab")
+        h0 = pg("SELECT hits, last_hit FROM mem_vec WHERE note_id=?", (m0,))[0]
+        u = memory.recall_used(A, [m0, 999999999])
     finally:
         bus.fire = orig
+    ok("2679: recall allein zaehlt nicht (hits 0, kein last_hit)", h0 == (0, None), h0)
+    ok("2679: recall_used zaehlt, unbekannte id -> ignoriert", u.get("gezaehlt") == 1 and u["ignoriert"] == [999999999], u)
+    u2 = memory.recall_used(A, [m0])
+    ok("2679: recall_used fuer denselben Abruf ein zweites Mal -> nicht noch einmal gezaehlt", u2.get("gezaehlt") == 0
+       and u2["ignoriert"] == [] and pg("SELECT hits FROM mem_vec WHERE note_id=?", (m0,))[0][0] == 1, u2)
     hit = r["treffer"][0]["id"] == m0
     after = pg("SELECT rev, updated, props FROM note WHERE id=?", (m0,))[0]
     props = json.loads(after[2])
@@ -382,6 +397,7 @@ def part_counters():
     ok("Spiegelung: andere Eigenschaften bleiben", all(json.loads(before[2]).get(k) == props.get(k) for k in json.loads(before[2])
                                                        if k not in (pid["Abrufe"], pid["Letzter Abruf"])))
     rec(A, "Proxmox Cluster drei Knoten Ceph Speicher Homelab")
+    memory.recall_used(A, [m0])
     v2 = pg("SELECT hits FROM mem_vec WHERE note_id=?", (m0,))[0][0]
     p2 = json.loads(pg("SELECT props FROM note WHERE id=?", (m0,))[0][0])
     ok("zweiter Abruf binnen 10 min: hits 2, Spalte bleibt 1 (gebuendelt)", v2 == 2 and p2.get(pid["Abrufe"]) == 1, (v2, p2.get(pid["Abrufe"])))
@@ -400,6 +416,7 @@ def part_counters():
     # bis zu 10 min alten Spiegel-Stand zurueck; geaenderte Zaehler-Spalte (row.changed mit ihr) wird uebernommen
     memory._load_bound()
     rec(A, "Proxmox Cluster drei Knoten Ceph Speicher Homelab")
+    memory.recall_used(A, [m0])
     with memory._cv:
         memory._pending.pop(A, None)
     api_v1.row_update(TA, m0, {"properties": {"Valenz": 0.3}})
@@ -541,7 +558,8 @@ def part_fallback():
     st, d = memory.remember(A, {"titel": "Trigramm neu", "inhalt": "Ohne Endpunkt gemerkt Laterne Leuchtturm"}, TA)
     ok("remember ohne Endpunkt: angelegt, nicht eingebettet", st == 201 and d["eingebettet"] is False)
     r = rec(A, "Laterne Leuchtturm Endpunkt")
-    ok("recall ohne Endpunkt zaehlt trotzdem (mem_vec-Zeile ohne Vektor)", r["treffer"] and pg(
+    memory.recall_used(A, [d["id"]])
+    ok("recall_used ohne Endpunkt zaehlt trotzdem (mem_vec-Zeile ohne Vektor)", r["treffer"] and pg(
         "SELECT hits, dim FROM mem_vec WHERE note_id=?", (d["id"],)) == [(1, 0)], pg("SELECT hits, dim FROM mem_vec WHERE note_id=?", (d["id"],)))
     st, dd = req("GET", "/api/account/memory", uid=A)
     ok("status ohne Endpunkt: source trigramm", dd["status"]["source"] == "trigramm", dd["status"])
@@ -853,11 +871,61 @@ def part_perf():
     set_embed(wait=False)
 
 
+def part_spez():
+    """2679: Dauerbrenner-Abzug (Ring), recall_used hebt ihn auf, IDF bei Trigrammen, Spezifitaets-Tor und rel_gap im recall."""
+    U = 987654321                                        # eigenes Konto nur im Speicher-Ring
+    with memory._ring_lock:
+        memory._ring.pop(U, None)
+    t0 = time.time()
+    for k in range(memory.RING_MIN - 1):
+        memory._ring_push(U, [1, 2], t0 + k)
+    ok("Dauerbrenner: unter RING_MIN Abrufen kein Abzug", memory.dauer(U) == {})
+    for k in range(memory.RING_MIN + 1):
+        memory._ring_push(U, [1] + ([3] if k % 4 == 0 else []), t0 + 100 + k)
+    dz = memory.dauer(U)
+    n = memory.RING_MIN * 2
+    exp1 = round(0.5 * (1.0 - 0.25) / 0.75, 6)
+    ok("Dauerbrenner: id 1 in 100 % -> dauer_max, id 2 knapp ueber dauer_frei, id 3 darunter -> kein Abzug",
+       dz.get(1) == exp1 and 0 < dz.get(2, 0) < 0.5 and 3 not in dz, (dz, n))
+    got = memory.ring_used(U, [1, 4], t0 + 200)
+    ok("ring_used: id im juengsten Abruf -> neu gemeldet, fremde id fehlt", got == {1: True}, got)
+    ok("ring_used: zweite Meldung fuer denselben Abruf -> nicht neu", memory.ring_used(U, [1], t0 + 201) == {1: False})
+    with memory._ring_lock:                             # alle Abrufe mit id 1 als gemeldet markieren
+        for e in memory._ring[U]:
+            e[2].add(1)
+    ok("recall_used hebt den Abzug auf (gemeldet = kein Dauerbrenner)", 1 not in memory.dauer(U), memory.dauer(U))
+    ok("ring_used: aelter als 2 h -> nicht mehr gueltig", memory.ring_used(U, [1], t0 + 200 + memory.USED_WINDOW + 5) == {})
+    with memory._ring_lock:
+        memory._ring.pop(U, None)
+    # IDF: "saga" in allen Zeilen wiegt kaum, "laterne" nur in Zeile 0 entscheidet
+    x = memory._Words()
+    x.ids = list(range(10))
+    rows = [["saga", "laterne"]] + [["saga", f"ding{i}"] for i in range(1, 10)]
+    x.word_rows, x.tri_words, x.wtri = {}, {}, {}
+    for i, ws in enumerate(rows):
+        for w_ in ws:
+            x.word_rows.setdefault(w_, set()).add(i)
+            x.wtri[w_] = memory.trigrams(w_)
+            for g in x.wtri[w_]:
+                x.tri_words.setdefault(g, set()).add(w_)
+    rr = memory.trgm_rel(x, "saga laterne")
+    ok("Trigramme IDF: Zeile mit dem seltenen Wort weit vorn, die anderen (nur saga) klein",
+       rr.get(0, 0) > 0.95 and max(v for i, v in rr.items() if i) < 0.1, rr)
+    # recall: Spezifitaet im Ergebnis, rel_gap schneidet den Abstand zum Besten
+    r = rec(A, "Proxmox Cluster drei Knoten Ceph Speicher Homelab", count=False)
+    best = max(x_["gruende"]["rel"] for x_ in r["treffer"])
+    ok("recall: alle Treffer mit spec >= spec_min und rel >= bester - rel_gap",
+       all(x_["gruende"]["spec"] >= memory.WEIGHTS["spec_min"] and x_["gruende"]["rel"] >= best - memory.WEIGHTS["rel_gap"] - 1e-4
+           for x_ in r["treffer"]), r["treffer"])
+    w9 = memory.weights({"spec_min": 0.99})
+    ok("weights: spec_min 0,99 erlaubt (0..1), rel_gap 1 = aus", w9["spec_min"] == 0.99 and memory.weights({"rel_gap": 1})["rel_gap"] == 1.0)
+
+
 def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_http, part_server_bg, part_model_change,
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_spez, part_http, part_server_bg, part_model_change,
                   part_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()

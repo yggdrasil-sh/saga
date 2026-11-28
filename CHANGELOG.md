@@ -20,6 +20,16 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: recall zweistufig und Spezifität gegen Dauerbrenner (2679, [docs/MEMORY.md](docs/MEMORY.md) §4/§5):**
+  recall liefert jetzt Überschriften (Titel, `kurz` mit höchstens 160 Zeichen, Art, Datum, Score), bis zu 10 statt 5.
+  Den vollen Inhalt holt man gezielt mit `get_page` oder für alle mit `voll: true`. Relevanz zählt relativ zum
+  Durchschnitt aller Erinnerungen für die Frage (`spec`): Was fast jede Erinnerung teilt, etwa das Projekt, hebt keine
+  mehr heraus. Frische, Häufigkeit, Wichtigkeit und Projekt wirken erst bei spezifischer Relevanz, und Treffer weit
+  hinter dem besten fallen weg. Beim Trigramm-Rückfall wiegen seltene Wörter mehr. **Gezählt wird nur noch über
+  `recall_used`**, nicht mehr beim Auftauchen. Erinnerungen, die oft auftauchen, ohne gemeldet zu werden, bekommen einen
+  Abzug. Kalibrierung: richtige Erinnerung auf Platz 1 in 92 % statt 78 % der Fragen, 0,14 statt 0,94 Fehltreffer je Frage.
+  Hooks und MCP-Clients brauchen keine Änderung (`kontext` zeigt die Kurzfassung); wer `inhalt` aus der REST-Antwort liest,
+  setzt `"voll": true`.
 - **Gedächtnis Stufe 3: Schattenmodus Phase 1 – nur messen (2603, `memory2`, [docs/MEMORY.md](docs/MEMORY.md) §12/§13):**
   ab Werk aus; unter Einstellungen › Gedächtnis (`PUT /api/account/memory {"shadow": true}`) eingeschaltet rechnet jeder
   gezählte recall mit, was Verknüpfungen zwischen Erinnerungen am Ergebnis ändern würden – **die Antworten bleiben

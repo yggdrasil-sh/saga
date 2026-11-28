@@ -3,7 +3,9 @@ von saga/memory.py. Aufruf: python3 tools/memory_score_vectors.py > tests/vector
 import json, math
 from datetime import datetime
 W = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
-     "score_min": 0.375, "half_life_days": 30}
+     "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
+     "dauer_max": 0.5}
+# 2679: spec (rel - Mittel der Frage) und dauer (Abzug) kommen als Eingabe; ohne spec gilt die Formel wie bisher
 NOW = 1795000000.0          # 2026-11-17T...Z
 def ts(s):
     if s is None: return None
@@ -21,9 +23,12 @@ def calc(c, w):
     pq, pr = c.get("projekt_q"), c.get("projekt_row")
     proj = 1.0 if pq and pr and pq.strip().casefold() == pr.strip().casefold() else 0.0
     rel = max(0.0, c["rel"])
-    score = w["rel"]*rel + w["fresh"]*fresh + w["freq"]*freq + w["imp"]*imp + w["proj"]*proj
+    sp = c.get("spec")
+    g = 1.0 if sp is None else max(0.0, min(1.0, sp / w["spec_full"]))
+    dauer = max(0.0, min(1.0, c.get("dauer", 0.0)))
+    score = (w["rel"]*rel + g * (w["fresh"]*fresh + w["freq"]*freq + w["imp"]*imp + w["proj"]*proj)) * (1 - dauer)
     rmin = w["rel_min_trgm"] if c.get("quelle") == "trigramm" else w["rel_min"]
-    hit = rel >= rmin and score >= w["score_min"]
+    hit = rel >= rmin and score >= w["score_min"] and (sp is None or sp >= w["spec_min"])
     return {"rel": round(rel, 6), "fresh": round(fresh, 6), "freq": round(freq, 6), "imp": round(imp, 6), "proj": proj,
             "score": round(score, 6), "hit": hit}, score
 D = 86400
@@ -43,12 +48,20 @@ cases = [
  ("Relevanz-Tor: wichtig+frisch, aber rel 0,44", dict(rel=0.44, wichtigkeit=10, last_hit=NOW - 60, hits=20, datum="2026-11-17")),
  ("Relevanz-Tor genau 0,45: Treffer", dict(rel=0.45, wichtigkeit=10, last_hit=NOW - 60, datum="2026-11-17")),
  ("Score-Tor: rel 0,5, alt, unwichtig", dict(rel=0.5, wichtigkeit=0, datum="2025-01-01")),
- ("Score-Tor knapp darunter (0,375)", dict(rel=0.5, wichtigkeit=3, datum="2026-09-15")),
- ("Score-Tor knapp darueber (0,375)", dict(rel=0.5, wichtigkeit=3, datum="2026-10-05")),
+ ("Score-Tor knapp darunter (0,35)", dict(rel=0.5, wichtigkeit=3, datum="2026-08-01")),
+ ("Score-Tor knapp darueber (0,35)", dict(rel=0.5, wichtigkeit=3, datum="2026-08-15")),
  ("negativer Kosinus -> 0", dict(rel=-0.3, wichtigkeit=10)),
  ("Wichtigkeit > 10 begrenzt", dict(rel=0.6, wichtigkeit=14, datum="2026-11-17")),
  ("Trigramm: 0,3 ueber dem Tor 0,25", dict(rel=0.3, quelle="trigramm", wichtigkeit=10, datum="2026-11-17", hits=5)),
  ("Trigramm: 0,24 unter dem Tor", dict(rel=0.24, quelle="trigramm", wichtigkeit=10, datum="2026-11-17")),
+ # 2679: Spezifitaet und Dauerbrenner
+ ("spec voll (>= spec_full): Zuschlaege ganz", dict(rel=0.7, spec=0.3, wichtigkeit=8, datum="2026-11-17")),
+ ("spec 0,2: Zuschlaege zu 80 %", dict(rel=0.6, spec=0.2, wichtigkeit=8, datum="2026-11-17", hits=10, projekt_q="Saga", projekt_row="Saga")),
+ ("spec-Tor: rel 0,5 ueber dem Tor, aber spec 0,14 (Dauerbrenner-Fall)", dict(rel=0.5, spec=0.14, wichtigkeit=10, datum="2026-11-17", hits=20)),
+ ("spec-Tor genau 0,15: Treffer", dict(rel=0.6, spec=0.15, wichtigkeit=8, datum="2026-11-17")),
+ ("spec negativ: keine Zuschlaege, kein Treffer", dict(rel=0.46, spec=-0.05, wichtigkeit=10, datum="2026-11-17")),
+ ("Dauerbrenner-Abzug 0,3", dict(rel=0.7, spec=0.3, wichtigkeit=8, datum="2026-11-17", dauer=0.3)),
+ ("Dauerbrenner-Abzug 0,5 drueckt unter das Score-Tor", dict(rel=0.5, spec=0.2, wichtigkeit=5, datum="2026-11-17", dauer=0.5)),
 ]
 out = {"note": "Bewertung Gedaechtnis (Bugs-DB 2581, docs/MEMORY.md 4) - Referenz unabhaengig von saga/memory.py; Zahlen auf 6 Stellen",
        "weights": W, "now": NOW, "cases": [], "custom": [], "rank": []}

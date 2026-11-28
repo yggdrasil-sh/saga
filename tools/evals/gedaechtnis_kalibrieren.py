@@ -65,7 +65,19 @@ MEMS = [
     (38, "Smart-Home-Regel", "Das Flurlicht geht nachts nur gedimmt auf 10 Prozent an, damit niemand geblendet wird.", "Homelab", ["smarthome"], 4, 75),
     (39, "Englisch lernen", "Jeden Abend zehn Minuten Vokabeln mit Karteikarten, das hält besser als stundenlang am Wochenende.", "Alltag", ["lernen"], 4, 100),
     (40, "Laufen", "Montags und donnerstags fünf Kilometer laufen, bei Regen auf das Laufband ausweichen.", "Alltag", ["sport"], 5, 25),
+    # 2679: Dauerbrenner - breite "Fundorte" eines Projekts (wichtig, frisch, oft abgerufen) neben schmalen Erinnerungen
+    # desselben Projekts. Fragen nennen das Projekt fast immer mit - die Fundorte duerfen sich nicht vordraengen.
+    (41, "Fundort: Saga-Repo, Branches und Worktrees", "Saga-Repo: Server in app.py und saga/, Doku in docs/, Tests in tests/; gearbeitet wird in eigenen Worktrees von main.", "Saga", ["saga"], 8, 1),
+    (42, "Fundort: Saga-Tests", "Saga-Tests laufen auf der Testmaschine in eigenen Netz-Namensräumen, je Reihe ein Skript unter tests/.", "Saga", ["saga", "tests"], 8, 1),
+    (43, "Fundort: Saga-Arbeitsregeln", "Die Arbeitsregeln für Saga stehen auf einer eigenen Seite: Prüfer vor jedem Push, Datenschutz-Prüfung, nur main.", "Saga", ["saga"], 8, 1),
+    (44, "Saga-Kalender: CalDAV-Termine doppelt", "Termine aus CalDAV kamen doppelt, weil die UID mit Groß/Klein verglichen wurde; jetzt normalisiert.", "Saga", ["kalender"], 6, 5),
+    (45, "Saga-Widgets hingen", "Dashboard-Widgets blieben bei drei Punkten hängen: eine Datenbank-Selbstsperre im Seitenbaum-Abgleich.", "Saga", ["datenbank"], 7, 3),
+    (46, "Saga-Diktat in der iOS-App", "Diktat läuft zuerst auf dem Gerät mit SpeechAnalyzer, sonst über den Server; die Info.plist braucht dafür einen Speech-Text.", "Saga", ["ios"], 6, 2),
+    (47, "Saga: LDAP-Passwort leer lassen", "Ein leeres Passwortfeld im LDAP-Formular behält das gespeicherte Geheimnis, statt es zu löschen.", "Saga", ["ldap"], 6, 4),
+    (48, "Saga-Föderation", "Föderierte Seiten werden über signierte Anfragen zwischen Servern geteilt, Adresse name@server.", "Saga", ["foederation"], 6, 6),
 ]
+HITS = {41: 15, 42: 12, 43: 12}                            # Abrufe (Haeufigkeit) - die Fundorte wie im echten Betrieb oft gezaehlt
+DAUER = (41, 42, 43)
 CASES = [
     ("Wie viele Server hat mein Virtualisierungs-Cluster und welcher Speicher läuft darauf?", [1]),
     ("Wo landen eigentlich meine nächtlichen Datensicherungen?", [2]),
@@ -116,6 +128,19 @@ CASES = [
     ("Schreib mir ein Gedicht über den Herbst.", []),
     ("Wer hat die Fußball-WM 1990 gewonnen?", []),
     ("Wie funktioniert eine Wärmepumpe?", []),
+    # 2679: Projekt-Fragen (Projekt "Saga" wie aus dem Hook nach Ordner)
+    ("In Saga kommen Termine aus dem Kalender doppelt, hatten wir das schon?", [44], "Saga"),
+    ("Das Saga-Dashboard hängt wieder, alle Widgets zeigen nur Punkte", [45], "Saga"),
+    ("Die Saga-App stürzt beim Diktieren auf dem iPhone ab", [46], "Saga"),
+    ("Wenn ich in Saga im LDAP-Formular das Passwort leer lasse, ist es dann weg?", [47], "Saga"),
+    ("Wie teile ich in Saga eine Seite mit jemandem auf einem anderen Server?", [48], "Saga"),
+    ("Wo laufen eigentlich die Saga-Tests?", [42], "Saga"),
+    ("Was muss ich vor einem Push in Saga beachten?", [43], "Saga"),
+    ("In welchem Ordner liegt bei Saga die Doku?", [41], "Saga"),
+    ("Leg in Saga ein Ticket für die veralteten Info.plist-Dateien an", [46], "Saga"),
+    ("Schreib in Saga eine Notiz über den Urlaub in Italien", [], "Saga"),
+    ("Mach in Saga eine Einkaufsliste für das Wochenende", [], "Saga"),
+    ("Erklär mir in Saga, wie eine Wärmepumpe funktioniert", [], "Saga"),
 ]
 
 
@@ -158,26 +183,54 @@ def main():
     em = embed(base, a.model, mtexts)
     t_m = time.time() - t0
     t0 = time.time()
-    eq = embed(base, a.model, [q for q, _e in CASES])
+    eq = embed(base, a.model, [c_[0] for c_ in CASES])
     t_q = time.time() - t0
     S = eq @ em.T                                       # Fragen x Erinnerungen
+    MU = S.mean(axis=1)                                 # 2679: mittlere Relevanz je Frage (alle Erinnerungen)
+
+    def top_of(qi, w=None, spec=True, lim=5):
+        w = w or M.WEIGHTS
+        pq = CASES[qi][2] if len(CASES[qi]) > 2 else None
+        items = []
+        for j, (mid, _ti, _inh, pr, _tg, wi, age) in enumerate(MEMS):
+            r = float(S[qi][j])
+            f = M.factors(r, now, now - age * 86400, HITS.get(mid, 0), None, None, None, wi, pq, pr, w,
+                          spec=(r - float(MU[qi])) if spec else None)
+            sc = M.score(f, w)
+            if M.is_hit(f, sc, w):
+                items.append((sc, f["rel"], mid))
+        if spec and items and w["rel_gap"] < 1:
+            best = max(x[1] for x in items)
+            items = [x for x in items if x[1] >= best - w["rel_gap"]]
+        return [x[2] for x in M.rank(items, lim)]
+
+    def judge(w=None, spec=True):
+        h = r1 = fp = negq = dauer = n_e = 0
+        for qi, case in enumerate(CASES):
+            exp = case[1]
+            top = top_of(qi, w, spec)
+            dauer += any(d in top and d not in exp for d in DAUER)
+            if exp:
+                n_e += 1
+                h += all(e in top for e in exp)
+                r1 += bool(top) and top[0] in exp
+                fp += sum(1 for x in top if x not in exp)
+            else:
+                negq += bool(top)
+        return {"trefferquote_at5": round(h / n_e, 3), "platz1": round(r1 / n_e, 3), "fehltreffer_je_frage": round(fp / n_e, 2),
+                "fragen_ohne_erwartung_mit_treffer": negq, "fragen_mit_dauerbrenner": dauer}
     ids = [m[0] for m in MEMS]
     rel_pos, rel_neg = [], []
     hit5_rel = hit5_full = n_exp = 0
     neg_hits_full = 0
     ranks = []
-    for qi, (q, exp) in enumerate(CASES):
+    for qi, case in enumerate(CASES):
+        exp = case[1]
         row = S[qi]
         for j, mid in enumerate(ids):
             (rel_pos if mid in exp else rel_neg).append(float(row[j]))
         top_rel = [ids[j] for j in np.argsort(-row)[:5]]
-        items = []
-        for j, (mid, _ti, _inh, pr, _tg, w, age) in enumerate(MEMS):
-            f = M.factors(float(row[j]), now, now - age * 86400, 0, None, None, None, w, None, pr)
-            s = M.score(f)
-            if M.is_hit(f, s):
-                items.append((s, f["rel"], mid))
-        top_full = [x[2] for x in M.rank(items, 5)]
+        top_full = top_of(qi)
         if exp:
             n_exp += 1
             hit5_rel += all(e in top_rel for e in exp[:5])
@@ -190,34 +243,24 @@ def main():
     for th in np.arange(0.30, 0.751, 0.025):
         rec = float((rel_pos >= th).mean())
         fp_q = float((rel_neg >= th).sum()) / len(CASES)
-        negq = sum(1 for qi, (_q, e) in enumerate(CASES) if not e and (S[qi] >= th).any())
+        negq = sum(1 for qi, case in enumerate(CASES) if not case[1] and (S[qi] >= th).any())
         grid.append({"rel_min": round(float(th), 3), "relevant_gefunden": round(rec, 3), "fehltreffer_je_frage": round(fp_q, 2),
                      "fragen_ohne_erwartung_mit_treffer": negq})
-    sgrid = []                                          # SCORE_MIN bei REL_MIN wie eingestellt: Trefferquote@5 und Fehltreffer
-    for sm in np.arange(0.30, 0.551, 0.025):
-        w = M.weights({"score_min": float(sm)})
-        h = fp = negq = 0
-        for qi, (_q, exp) in enumerate(CASES):
-            items = []
-            for j, (mid, _ti, _inh, pr, _tg, wi, age) in enumerate(MEMS):
-                f = M.factors(float(S[qi][j]), now, now - age * 86400, 0, None, None, None, wi, None, pr, w)
-                sc = M.score(f, w)
-                if M.is_hit(f, sc, w):
-                    items.append((sc, f["rel"], mid))
-            top = [x[2] for x in M.rank(items, 5)]
-            if exp:
-                h += all(e in top for e in exp)
-                fp += sum(1 for x in top if x not in exp)
-            else:
-                negq += bool(top)
-        sgrid.append({"score_min": round(float(sm), 3), "trefferquote_at5": round(h / n_exp, 3),
-                      "fehltreffer_je_frage": round(fp / n_exp, 2), "fragen_ohne_erwartung_mit_treffer": negq})
+    sgrid = []                                          # 2679: spec_min x spec_full x score_min
+    for sp in np.arange(0.0, 0.251, 0.025):
+        for sf in (0.2, 0.25, 0.3):
+            for sm in np.arange(0.30, 0.451, 0.025):
+                for gap in (0.1, 0.15, 1.0):
+                    w = M.weights({"spec_min": float(sp), "spec_full": sf, "score_min": float(sm), "rel_gap": gap})
+                    sgrid.append({"spec_min": round(float(sp), 3), "spec_full": sf, "score_min": round(float(sm), 3),
+                                  "rel_gap": gap, **judge(w)})
+    alt = judge(M.weights({"score_min": 0.375}), spec=False)       # Stand vor 2679
     out = {"modell": a.model, "dim": int(em.shape[1]), "erinnerungen": len(MEMS), "fragen": len(CASES), "mit_erwartung": n_exp,
            "zeit_s": {"erinnerungen": round(t_m, 2), "fragen": round(t_q, 2)},
            "trefferquote_at5_relevanz": round(hit5_rel / n_exp, 3), "trefferquote_at5_bewertung": round(hit5_full / n_exp, 3),
            "rang_median": float(np.median(ranks)), "fragen_ohne_erwartung_mit_treffer_bewertung": neg_hits_full,
            "kosinus_relevant": pct(rel_pos), "kosinus_irrelevant": pct(rel_neg), "kosinus_irrelevant_max": round(float(rel_neg.max()), 3),
-           "raster": grid, "raster_score_min": sgrid}
+           "ohne_spezifitaet": alt, "mit_spezifitaet": judge(), "raster": grid, "raster_spez": sgrid}
     print(json.dumps(out, ensure_ascii=False, indent=1))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:

@@ -251,12 +251,14 @@ _RAW = [
     # 2.6 (Bugs-DB 2581, docs/MEMORY.md): Gedaechtnis - nur mit Bereich "memory", nie fuer die Kollegin. Am Ende der Liste:
     # tools/list ohne Bereich "memory" bleibt byteweise wie bisher (tests/mcp_gold.py)
     ("recall", "memory", "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › "
-     "Gedächtnis): die bis zu 5 passendsten Einträge zu text – nach Bedeutung (Embeddings) bzw. Wortähnlichkeit, gewichtet "
-     "mit Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). Jeder Treffer zählt als Abruf. quelle: embeddings | trigramm. "
-     "Danach mit recall_used melden, was geholfen hat.",
+     "Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung "
+     "(Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). "
+     "Den vollen Inhalt eines Treffers mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. "
+     "Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
      {"text": _s("string", "Worum es geht (Frage, Stichworte oder Gesprächsausschnitt, höchstens 4000 Zeichen)"),
       "projekt": _s("string", "Projekt (passende Einträge bekommen einen Bonus)"),
-      "limit": _s("integer", "Höchstzahl Treffer (1-5)", minimum=1, maximum=5)}, ["text"], True),
+      "limit": _s("integer", "Höchstzahl Treffer (1-10, Standard 5)", minimum=1, maximum=10),
+      "voll": _s("boolean", "true = voller Inhalt und Schlagworte statt Kurzfassung")}, ["text"], True),
     ("remember", "memory", "Neue Erinnerung im eigenen Gedächtnis anlegen (Datum Standard heute). projekt, art und "
      "schlagworte nur mit vorhandenen Auswahl-Werten – Unbekanntes wird gemeldet, nichts angelegt. aehnlich nennt "
      "vorhandene Erinnerungen mit sehr ähnlicher Bedeutung – dann lieber diese ergänzen (update_row). Gib projekt, art, "
@@ -286,7 +288,8 @@ _RAW = [
      "Fäden, letzter Gedanke), der Tagessatz und welche Seiten sich seitdem geändert haben. Zu Beginn eines Gesprächs aufrufen.",
      {}, [], False),
     ("recall_used", "memory", "Nach der Antwort melden, welche Erinnerungen aus recall wirklich geholfen haben (ids aus treffer). "
-     "Nur das stärkt Verknüpfungen im Schattenmodus; ist er aus, hat es keine Wirkung.",
+     "Nur das zählt als Abruf (Häufigkeit, Frische) und hebt den Abzug für Dauerbrenner auf; im Schattenmodus stärkt es "
+     "zusätzlich Verknüpfungen.",
      {"ids": _s("array", "IDs der hilfreichen Treffer (1-10)", items={"type": "integer"}, minItems=1, maxItems=10)}, ["ids"], True),
     ("shadow_report", "memory", "Auswertung des Schattenmodus (Probelauf): verdichtete Zahlen zu Verknüpfungen und Gewichten, "
      "Ausreißer und Stichproben von Erinnerungen, die zusätzlich aufgetaucht wären – mit Relevanz und Gesamtwert. Ändert nichts.",

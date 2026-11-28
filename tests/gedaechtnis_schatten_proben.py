@@ -34,6 +34,15 @@ def state():
     return pg("SELECT note_id, hits, last_hit, mirrored FROM mem_vec WHERE uid=?", (P,))
 
 
+def _ring_restore(r0):
+    """2679: die letzten Abrufe (Dauerbrenner) liegen im Speicher - wie G.restore den Stand vor dem Paar zuruecksetzen."""
+    with memory._ring_lock:
+        if r0 is None:
+            memory._ring.pop(P, None)
+        else:
+            memory._ring[P] = memory.deque(([e[0], e[1], set(e[2])] for e in r0), maxlen=memory.RING)
+
+
 def onoff(qs, variants, label):
     now = time.time()
     sh = pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.shadow'", (P,))[0][0]
@@ -41,12 +50,16 @@ def onoff(qs, variants, label):
     for q in qs:
         for pr, lim in variants:
             st0 = state()
+            with memory._ring_lock:
+                r0 = [list(e) for e in memory._ring.get(P, ())] if P in memory._ring else None
             pg("DELETE FROM user_kv WHERE uid=? AND k='memory.shadow'", (P,))
             a = memory.recall(P, q, projekt=pr, limit=lim, now=now)
             G.restore(P, st0)
+            _ring_restore(r0)
             pg("INSERT INTO user_kv (uid, k, v) VALUES (?, 'memory.shadow', ?)", (P, sh))
             b = memory.recall(P, q, projekt=pr, limit=lim, now=now)
             G.restore(P, st0)
+            _ring_restore(r0)
             n += 1
             ja = json.dumps({k: v for k, v in a.items() if k != "ms"}, ensure_ascii=False, sort_keys=True)
             jb = json.dumps({k: v for k, v in b.items() if k != "ms"}, ensure_ascii=False, sort_keys=True)
@@ -107,11 +120,14 @@ def main():
         # B) Fehler, die den Fragetext tragen
         q = "Zyklotronquartett Beifahrerschnecke sieben"
         st0 = state()
+        with memory._ring_lock:
+            rg0 = [list(e) for e in memory._ring.get(P, ())] if P in memory._ring else None
         sh = pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.shadow'", (P,))[0][0]
         pg("DELETE FROM user_kv WHERE uid=? AND k='memory.shadow'", (P,))
         now = time.time()
         r_off = memory.recall(P, "tomaten garten beet", now=now)
         G.restore(P, st0)
+        _ring_restore(rg0)
         pg("INSERT INTO user_kv (uid, k, v) VALUES (?, 'memory.shadow', ?)", (P, sh))
         for name, fn in (("stichworte", lambda text: (_ for _ in ()).throw(ValueError(text))),
                          ("graph_of", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))),
@@ -124,8 +140,10 @@ def main():
                 with contextlib.redirect_stdout(buf):
                     r1 = memory.recall(P, q)
                     G.restore(P, st0)
+                    _ring_restore(rg0)
                     r2 = memory.recall(P, "tomaten garten beet", now=now)
                 G.restore(P, st0)
+                _ring_restore(rg0)
             finally:
                 setattr(msh, name, orig)
             out = buf.getvalue()

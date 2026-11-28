@@ -226,6 +226,9 @@ def main():
         ok("Ereignis ohne Titel/Inhalt/Frage", "Tomaten" not in raw and "Sonne" not in raw and set((e1 or {}).keys()) == {"ids"}, raw)
         time.sleep(1.5)
         ok("Bert (anderes Konto) bekommt kein memory.recalled", sb.all("memory.recalled") == [], sb.all("memory.recalled"))
+        ok("2679: vor recall_used keine Zaehler im Graph", mrows(graph(CA)) == {}, mrows(graph(CA)))
+        st, r = req("POST", "/api/v1/memory/recall_used", body={"ids": hit}, bearer=ta)     # 2679: erst die Meldung zaehlt
+        ok("recall_used: 200, alle Treffer gezaehlt", st == 200 and r.get("gezaehlt") == len(hit), (st, r))
         d = graph(CA)
         mr = mrows(d)
         t0 = mr.get(ids["Tomaten"])
@@ -237,6 +240,7 @@ def main():
         n1 = len(s1.ev)
         req("POST", "/api/v1/memory/recall", body={"text": "Tomaten Sonne Wasser"}, bearer=ta)
         s1.wait("memory.recalled", since=n1)
+        req("POST", "/api/v1/memory/recall_used", body={"ids": [ids["Tomaten"]]}, bearer=ta)
         pid = {p["name"]: p["id"] for p in json.loads(pg("SELECT schema FROM note WHERE id=?", (mem,))[0][0])["props"]}
         col = json.loads(pg("SELECT props FROM note WHERE id=?", (ids["Tomaten"],))[0][0] or "{}").get(pid["Abrufe"])
         h2 = mrows(graph(CA)).get(ids["Tomaten"])
@@ -253,7 +257,8 @@ def main():
                                           {"text": "Nachtzug Wien Flug"}}}, bearer=tm)
         e = s1.wait("memory.recalled", since=n1)
         ok("MCP recall: memory.recalled mit der Zugfahrt", st == 200 and not r["result"]["isError"] and e and ids["Zugfahrt"] in e["ids"], (st, r, e))
-        ok("MCP recall: Graph zaehlt die Zugfahrt", (mrows(graph(CA)).get(ids["Zugfahrt"]) or [0, 0])[1] == 1)
+        req("POST", "/api/v1/memory/recall_used", body={"ids": [ids["Zugfahrt"]]}, bearer=ta)
+        ok("MCP recall + recall_used: Graph zaehlt die Zugfahrt", (mrows(graph(CA)).get(ids["Zugfahrt"]) or [0, 0])[1] == 1)
         part_shadow(CA, s1, mem, ids, other, ta)
         # Bert: Annas Gedaechtnis-Datenbank freigegeben - Zeilen als Knoten, aber nie Zaehler
         st, r = req("PUT", f"/api/notes/{mem}/shares", CA, {"type": "user", "target": B, "role": "view"})
@@ -275,6 +280,7 @@ def main():
         time.sleep(1.5)
         ok("Berts recall: kein Ereignis an Anna", len(s1.all("memory.recalled")) == nA and len(s2.all("memory.recalled")) == nA,
            s1.all("memory.recalled"))
+        req("POST", "/api/v1/memory/recall_used", body={"ids": [bids["Fahrrad"]]}, bearer=tb)     # 2679: zaehlt erst hier
         d = graph(CB)
         m = d.get("mem") or {}
         ok("Bert: mem nur mit seiner Datenbank und seiner Zeile (Annas Zeilen ohne Zaehler)",

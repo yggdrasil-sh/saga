@@ -1090,7 +1090,7 @@
   "tools": [
    {
     "name": "recall",
-    "description": "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › Gedächtnis): die bis zu 5 passendsten Einträge zu text – nach Bedeutung (Embeddings) bzw. Wortähnlichkeit, gewichtet mit Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). Jeder Treffer zählt als Abruf. quelle: embeddings | trigramm. Danach mit recall_used melden, was geholfen hat.",
+    "description": "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung (Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). Den vollen Inhalt eines Treffers mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1104,9 +1104,13 @@
       },
       "limit": {
        "type": "integer",
-       "description": "Höchstzahl Treffer (1-5)",
+       "description": "Höchstzahl Treffer (1-10, Standard 5)",
        "minimum": 1,
-       "maximum": 5
+       "maximum": 10
+      },
+      "voll": {
+       "type": "boolean",
+       "description": "true = voller Inhalt und Schlagworte statt Kurzfassung"
       }
      },
      "required": [
@@ -1256,7 +1260,7 @@
    },
    {
     "name": "recall_used",
-    "description": "Nach der Antwort melden, welche Erinnerungen aus recall wirklich geholfen haben (ids aus treffer). Nur das stärkt Verknüpfungen im Schattenmodus; ist er aus, hat es keine Wirkung.",
+    "description": "Nach der Antwort melden, welche Erinnerungen aus recall wirklich geholfen haben (ids aus treffer). Nur das zählt als Abruf (Häufigkeit, Frische) und hebt den Abzug für Dauerbrenner auf; im Schattenmodus stärkt es zusätzlich Verknüpfungen.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1309,7 +1313,7 @@
    }
   ],
   "only": {
-   "sha256": "8aaecaede965b6b9376fa62ddca02eaec8abef24eb85695952e0bc6e75b72cd3",
+   "sha256": "368e11e10283be4f6c8be181c4bf9790ac96bd40038aa75396da6e98da235033",
    "names": [
     "recall",
     "remember",
@@ -1320,7 +1324,7 @@
    ]
   },
   "full": {
-   "sha256": "7bac4353fd47143c3688863d237217c6b98670a132aac6c4d6c8e62960bc73ed",
+   "sha256": "16b735ad38debc82c417ea88780fc16a00f0b2a3f445e39043b2f1b8ecc9a848",
    "names": [
     "search_pages",
     "get_page",

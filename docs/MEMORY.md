@@ -147,31 +147,54 @@ Phase 2, bis dahin leer) – wie `mem_vec` ohne Fremdschlüssel auf `note`.
 
 ### 4.1 Faktoren (alle 0…1)
 - `rel` = Kosinus(Frage, Zeile), unter 0 → 0. Rückfall Trigramme: §4.4.
+- `spec` (2679, nur Embeddings) = `rel` − μ, μ = mittlere Relevanz **aller** Zeilen des Kontos (ohne Schnappschüsse) für
+  diese Frage; bei weniger als 8 Zeilen μ = 0,30. Was fast jede Erinnerung teilt (etwa das Projekt „Saga“ in fast jeder
+  Frage), hebt alle gleich und zählt damit nicht. Kann negativ sein; steht in `gruende`.
+- `dauer` (2679) = Abzug für Dauerbrenner, 0 … `dauer_max`: Anteil der letzten Abrufe des Kontos (höchstens 50, erst ab
+  10), in denen die Zeile unter den Treffern stand, **ohne** über `recall_used` gemeldet zu sein; über `dauer_frei`
+  (0,25) linear bis `dauer_max` (0,5) bei 100 %. Gemeldete Abrufe zählen nicht – wer wirklich hilft, darf oft kommen. Die
+  Liste der letzten Abrufe liegt nur im Speicher (nach einem Neustart leer). Steht in `gruende`, wenn > 0.
 - `fresh` = 0,5^(Δt / H), Δt = jetzt − Bezug (nie negativ), **H = 30 Tage**. Bezug = spätester Wert aus
   `last_hit` (mem_vec), Spalte „Letzter Abruf“ und Spalte „Datum“; fehlen alle: Anlage der Zeile.
   Datumswerte: Tag `JJJJ-MM-TT` = 00:00 UTC; Zeitpunkt mit Offset wie gespeichert; Zeitraum `a/b` → `b`.
-- `freq` = min(1, ln(1 + Abrufe) / ln(21)). Abrufe = `mem_vec.hits` (beim ersten Einbetten aus der Spalte übernommen).
+- `freq` = min(1, ln(1 + Abrufe) / ln(21)). Abrufe = `mem_vec.hits` (beim ersten Einbetten aus der Spalte übernommen;
+  seit 2679 nur über `recall_used` gezählt, §4.3).
 - `imp` = Wichtigkeit / 10, auf 0…1 begrenzt (fehlt Spalte oder Wert: 0,5).
 - `proj` = 1, wenn `projekt` übergeben und gleich dem Projekt der Zeile (Leerraum außen und Groß/Klein egal), sonst 0.
 
 ### 4.2 Formel und Schwellen (Standard = `memory.weights`-Schlüssel)
 ```
-score = rel·w_rel + fresh·w_fresh + freq·w_freq + imp·w_imp + proj·w_proj
+score = (rel·w_rel + g·(fresh·w_fresh + freq·w_freq + imp·w_imp + proj·w_proj)) · (1 − dauer)
+        g = min(1, max(0, spec / SPEC_FULL)) (Trigramme: g = 1)
         w_rel 0,55 (rel) · w_fresh 0,15 (fresh) · w_freq 0,10 (freq) · w_imp 0,20 (imp) · w_proj 0,10 (proj)
-Treffer, wenn rel ≥ REL_MIN UND score ≥ SCORE_MIN
-        REL_MIN 0,45 (rel_min, Embeddings) bzw. 0,25 (rel_min_trgm, Trigramme) · SCORE_MIN 0,375 (score_min)
-        H = 30 Tage (half_life_days)
-Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchstens limit (1–5, Standard 5).
+Treffer, wenn rel ≥ REL_MIN UND score ≥ SCORE_MIN UND spec ≥ SPEC_MIN (nur Embeddings)
+        REL_MIN 0,45 (rel_min, Embeddings) bzw. 0,25 (rel_min_trgm, Trigramme) · SCORE_MIN 0,35 (score_min)
+        SPEC_MIN 0,15 (spec_min) · SPEC_FULL 0,25 (spec_full) · H = 30 Tage (half_life_days)
+Abstand zum Besten (nur Embeddings): Treffer mit rel < bester rel − REL_GAP fallen weg, REL_GAP 0,10 (rel_gap; 1 = aus)
+Dauerbrenner: DAUER_FREI 0,25 (dauer_frei) · DAUER_MAX 0,5 (dauer_max)
+Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchstens limit (1–10, Standard 5).
 ```
+**Warum (2679):** Vorher trugen Frische, Häufigkeit, Wichtigkeit und Projekt allein schon bis zu 0,55 zum Score bei – eine
+Erinnerung knapp über dem Relevanz-Tor (rel 0,47) kam so auf 0,74 und vor die passende. Und weil jeder Treffer als Abruf
+zählte, wurden häufige Treffer immer häufiger. Jetzt gibt es Zuschläge erst, wenn eine Erinnerung **spezifisch** passt,
+gezählt wird nur noch über `recall_used`, und Dauerbrenner ohne Meldung verlieren Gewicht.
+
+Kalibrierung 2679 (bge-m3, `tools/evals/gedaechtnis_kalibrieren.py`, 48 Erinnerungen, 63 Fragen, davon 12 mit Projekt
+neben drei breiten, wichtigen, oft abgerufenen „Fundorten“ desselben Projekts): vorher richtige Erinnerung auf Platz 1
+in 78 %, 0,94 Fehltreffer je Frage, Fundorte in 12 Fragen ungefragt dabei; jetzt Platz 1 in 92 %, 0,14 Fehltreffer, Fundorte
+in 3 Fragen. Trefferquote@5 0,94 → 0,90 (Fragen mit drei erwarteten Erinnerungen verlieren die dritte am Abstand zum Besten).
 Kalibrierung (bge-m3, `tools/evals/gedaechtnis_kalibrieren.py`, 40 Erinnerungen, 48 Fragen davon 6 ohne passende
 Erinnerung): Kosinus relevant Median 0,60 (5 % unter 0,46), irrelevant Median 0,29 (95 % unter 0,40). REL_MIN 0,45 findet
 98 % der relevanten Paare, 0,27 Fehlkandidaten je Frage, keine Treffer für Fragen ohne Erinnerung – bleibt. SCORE_MIN
 0,50 (Spec-Startwert) ließ nur 41 % der Erwartungen unter die ersten 5, **0,375: 95 %** (0,17 Fehltreffer je Frage).
-`memory.weights`: Gewichte 0…2, Schwellen 0…1, `half_life_days` 1…3650. Ausgegebene Zahlen auf 4 Stellen gerundet
+`memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `rel_gap`, `dauer_frei`, `dauer_max`; `spec_full` 0,01…1),
+`half_life_days` 1…3650. Ausgegebene Zahlen auf 4 Stellen gerundet
 (sortiert wird ungerundet). Valenz/Erregung fließen (noch) nicht ein.
 
 ### 4.3 Zähler und Spiegelung
-Jeder **zurückgegebene** Treffer zählt: `hits += 1`, `last_hit = jetzt` – sofort in `mem_vec`. In die Spalten
+**Seit 2679 zählt nur `recall_used`** (§5): je gemeldeter id, die in einem recall der letzten 2 h unter den Treffern stand
+(je recall und id höchstens einmal), `hits += 1`, `last_hit = jetzt` – sofort in `mem_vec`. Der recall selbst zählt nicht
+mehr (vorher: jeder zurückgegebene Treffer), sonst würden häufige Treffer durch das Auftauchen immer häufiger. In die Spalten
 „Abrufe“ (Zahl) und „Letzter Abruf“ (Zeitpunkt `JJJJ-MM-TTTHH:MM±hh:mm` in der Server-Zeitzone) schreibt Saga
 **gebündelt, höchstens alle 10 Minuten je Zeile** – als System-Schreibvorgang: kein `rev`-Sprung, „zuletzt geändert“
 (`updated`) bleibt, keine Version, keine Live-Ereignisse, keine Webhooks. Offene Tabellen zeigen den neuen Stand erst
@@ -180,7 +203,9 @@ beim nächsten Laden. (Der recall selbst meldet die Treffer als `memory.recalled
 ### 4.4 Rückfall ohne Endpunkt (Trigramme)
 Schlüsselwörter der Frage (≥ 3 Zeichen, ohne häufige Füllwörter, klein, höchstens 16). Je Schlüsselwort die beste
 Trigramm-Ähnlichkeit (wie `pg_trgm.similarity`: |A∩B| / |A∪B| der Trigramme mit Leerzeichen-Rand) zu einem Wort der
-Zeile, Werte unter 0,5 zählen 0. `rel` = Mittelwert über die Schlüsselwörter. Berechnet im Prozess (geht auch ohne
+Zeile, Werte unter 0,5 zählen 0. `rel` = nach Seltenheit gewichteter Mittelwert über die Schlüsselwörter (2679):
+Gewicht = min(1, ln((N+1)/(df+0,5)) / ln((N+1)/1,5)), N = Zeilen, df = Zeilen mit einem passenden Wort – ein Wort in
+höchstens einer Zeile (oder in keiner) wiegt 1, ein Wort in allen Zeilen fast nichts. Berechnet im Prozess (geht auch ohne
 die Postgres-Erweiterung). Ohne Schlüsselwort: keine Treffer.
 
 ## 5. REST (`/api/v1/memory/…`, Bearer `sga_…` mit Bereich `memory`)
@@ -197,17 +222,22 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
 
 - `GET /api/v1/memory/core` → `{"id", "title", "markdown", "updated", "kontext"}`
   `kontext` = Ich-Kern im `saga-data`-Rahmen (für Hooks, fertig entschärft).
-- `POST /api/v1/memory/recall` `{"text": "…", "projekt"?: "…", "limit"?: 1–5}` →
+- `POST /api/v1/memory/recall` `{"text": "…", "projekt"?: "…", "limit"?: 1–10, "voll"?: false}` →
   ```json
   {"quelle": "embeddings" | "trigramm", "modell": "bge-m3" | null, "abgeschnitten": false,
-   "treffer": [{"id": 77, "titel": "…", "inhalt": "…", "projekt": "Saga" | null, "art": "Erkenntnis" | null,
-                "schlagworte": ["…"], "datum": "2026-11-20" | null, "wichtigkeit": 7 | null, "score": 0.7312,
-                "gruende": {"rel": 0.81, "fresh": 0.93, "freq": 0.23, "imp": 0.7, "proj": 1}}],
+   "treffer": [{"id": 77, "titel": "…", "kurz": "…", "projekt": "Saga" | null, "art": "Erkenntnis" | null,
+                "datum": "2026-11-20" | null, "wichtigkeit": 7 | null, "score": 0.7312,
+                "gruende": {"rel": 0.81, "fresh": 0.93, "freq": 0.23, "imp": 0.7, "proj": 1, "spec": 0.42, "dauer"?: 0.1}}],
    "kontext": "<Rahmen>…</Rahmen>" | "",
    "ms": {"embed": 71.2, "suche": 3.4, "gesamt": 80.1},
    "hinweis"?: "embed_timeout" | "embed_error" | "nachgeholt"}
   ```
-  `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer.
+  **Zweistufig (2679):** Standard sind Überschriften – `kurz` = Inhalt mit zusammengefasstem Leerraum, höchstens 160
+  Zeichen, an einer Wortgrenze mit „…“. Den vollen Inhalt liest man gezielt nur für passende Treffer (MCP `get_page` mit
+  der id) oder für alle mit `"voll": true` (dann `inhalt` bis 2 000 Zeichen und `schlagworte` statt `kurz`, wie vor 2679).
+  Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer nur für `recall_used` und den Dauerbrenner-Abzug.
+  `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
+  Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
   Ratenbegrenzung: 60 recall je Token und Minute (zusätzlich zur allgemeinen) → 429 `rate_limited` + `Retry-After`.
 - `POST /api/v1/memory/remember` `{"titel", "inhalt", "projekt"?, "art"?, "schlagworte"?: [..] | "a, b",
   "wichtigkeit"?: 0–10, "valenz"?: −1…1, "erregung"?: 0…1, "datum"?: "JJJJ-MM-TT"}` → 201
@@ -236,7 +266,9 @@ Stufe 3 (2601/2603):
 - `GET /api/v1/memory/wake` → `{"kern": {"id", "title", "markdown", "updated"} | null, "wake": {…} | null}`; braucht
   `memory.db` **oder** `memory.core` (fehlt beides → 409 `not_bound`; fehlt nur eines, ist dieser Teil `null`).
 - `POST /api/v1/memory/recall_used` `{"ids": [77, 81]}` (schreibend, 1–10 ganze Zahlen) →
-  `{"ok": true, "schatten": bool, "verstaerkt": n, "neu": n, "ignoriert": [ids]}` – §12.4.
+  `{"ok": true, "schatten": bool, "verstaerkt": n, "neu": n, "ignoriert": [ids], "gezaehlt": n}` – zählt die Abrufe
+  (§4.3, auch bei ausgeschaltetem Schattenmodus; `gezaehlt` = neu gezählte ids) und verstärkt im Schattenmodus (§12.4).
+  `ignoriert` = ids, die in keinem recall der letzten 2 h standen (bei an: auch in keiner Spur).
 - `GET /api/v1/memory/shadow?tage=14&stichproben=8` → §13 (`tage` 1–30, `stichproben` 0–20; sonst 400).
 - `POST /recall`: `ms` bekommt `"schatten": 3.1` **nur** bei eingeschaltetem Schattenmodus; `treffer`, `quelle`,
   `hinweis`, `kontext` sind byteweise gleich wie ausgeschaltet (Phase 1, §12.1).
@@ -246,11 +278,11 @@ Stufe 3 (2601/2603):
 
 | Werkzeug | Klasse | Rückgängig | Argumente |
 |---|---|---|---|
-| `recall` | own (schreibt Zähler) | final | `text`, `projekt`?, `limit`? |
+| `recall` | own (merkt sich Treffer) | final | `text`, `projekt`?, `limit`? (1–10), `voll`? (boolean) |
 | `remember` | own | delete_only | wie REST (+ `sensibel`?, boolean); Antwort wie REST samt `fehlt`/`optionen`, Beschreibung bittet, die sechs Felder möglichst immer mitzugeben |
 | `nap` (2601) | own | delete_only | `stimmung`, `gedanke`, `valenz`?, `erregung`?, `faeden`? (array string, ≤ 5), `ort`?, `projekt`? |
 | `wake` (2601) | read | – | – |
-| `recall_used` (2603) | own | final | `ids` (array integer, 1–10) |
+| `recall_used` (2603) | own (schreibt Zähler, 2679) | final | `ids` (array integer, 1–10) |
 | `shadow_report` (2603) | read | – | `tage`? (1–30, Std. 14), `stichproben`? (0–20, Std. 8) |
 
 Antworten im `saga-data`-Rahmen (`source="memory"`), Inhalt = JSON wie REST ohne `kontext`/`ms`. Fehler als
@@ -259,7 +291,7 @@ Die Werkzeuge stehen am Ende von `tools/list`; Listen ohne Bereich `memory` sind
 Stufe 3: alle sechs mit `kollegin=False`, Bereich `memory`, nicht destruktiv, Ziel `memory`; Reihenfolge am Ende von
 `tools/list`: recall, remember, nap, wake, recall_used, shadow_report. Rahmen-Kennung (`source`): `memory` (recall,
 remember, nap, recall_used), `memory:core` (wake), `memory:report` (shadow_report). Inhalt = JSON wie REST.
-`recall` sagt in der Beschreibung zusätzlich „Danach mit recall_used melden, was geholfen hat.“
+`recall` sagt in der Beschreibung zusätzlich „Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.“
 Hinweis: Clients sehen neue Werkzeuge erst nach dem nächsten `tools/list` – die Claude-App ggf. neu verbinden (der
 Bereich `memory` bleibt, keine neue Zustimmung nötig).
 
@@ -473,7 +505,8 @@ Gültige ids = Zeilen der gebundenen Datenbank, die in einer Spur des Kontos der
 (sonst `ignoriert`); jede gültige id wird in der jüngsten passenden Spur unter `genutzt` vermerkt. Je Paar gültiger ids
 (beide nicht sensibel, keine Schnappschüsse): Link vorhanden → `w = w_eff(t)`, `g' = w + 0,2·(1 − w)`,
 `u' = min(0,5, u + 0,05, g')`, treffer + 1, zuletzt = t (`verstaerkt`); kein Link → neu mit Herkunft gemeinsam, g = 0,30,
-u = 0,10, treffer 1 (`neu`). Modus aus: 200 mit `schatten: false`, keine Wirkung. Nur das verstärkt Gewichte.
+u = 0,10, treffer 1 (`neu`). Modus aus: 200 mit `schatten: false`, keine Wirkung auf Verknüpfungen (gezählt wird
+trotzdem, §4.3). Nur das verstärkt Gewichte. Die Ausbreitung (§12.5) rechnet mit `spec` und `dauer` wie der recall.
 **Je Spur und Paar höchstens einmal:** stehen beide ids schon unter `genutzt` ihrer (jüngsten passenden) Spur, wird das
 Paar übersprungen – fünf gleiche Meldungen wirken wie eine; `genutzt` bleibt ohne Doppel. Ein neuer recall mit denselben
 Treffern ist eine neue Spur und darf wieder verstärken.

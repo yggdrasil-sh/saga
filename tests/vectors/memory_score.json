@@ -8,8 +8,13 @@
   "proj": 0.1,
   "rel_min": 0.45,
   "rel_min_trgm": 0.25,
-  "score_min": 0.375,
-  "half_life_days": 30
+  "score_min": 0.35,
+  "half_life_days": 30,
+  "spec_min": 0.15,
+  "spec_full": 0.25,
+  "rel_gap": 0.1,
+  "dauer_frei": 0.25,
+  "dauer_max": 0.5
  },
  "now": 1795000000.0,
  "cases": [
@@ -297,42 +302,42 @@
    }
   },
   {
-   "name": "Score-Tor knapp darunter (0,375)",
+   "name": "Score-Tor knapp darunter (0,35)",
    "in": {
     "now": 1795000000.0,
     "created": 1760440000.0,
     "hits": 0,
     "rel": 0.5,
     "wichtigkeit": 3,
-    "datum": "2026-09-15"
+    "datum": "2026-08-01"
    },
    "out": {
     "rel": 0.5,
-    "fresh": 0.225506,
+    "fresh": 0.079728,
     "freq": 0.0,
     "imp": 0.3,
     "proj": 0.0,
-    "score": 0.368826,
+    "score": 0.346959,
     "hit": false
    }
   },
   {
-   "name": "Score-Tor knapp darueber (0,375)",
+   "name": "Score-Tor knapp darueber (0,35)",
    "in": {
     "now": 1795000000.0,
     "created": 1760440000.0,
     "hits": 0,
     "rel": 0.5,
     "wichtigkeit": 3,
-    "datum": "2026-10-05"
+    "datum": "2026-08-15"
    },
    "out": {
     "rel": 0.5,
-    "fresh": 0.357968,
+    "fresh": 0.110177,
     "freq": 0.0,
     "imp": 0.3,
     "proj": 0.0,
-    "score": 0.388695,
+    "score": 0.351527,
     "hit": true
    }
   },
@@ -416,6 +421,157 @@
     "score": 0.477014,
     "hit": false
    }
+  },
+  {
+   "name": "spec voll (>= spec_full): Zuschlaege ganz",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.7,
+    "spec": 0.3,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17"
+   },
+   "out": {
+    "rel": 0.7,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 0.8,
+    "proj": 0.0,
+    "score": 0.690014,
+    "hit": true
+   }
+  },
+  {
+   "name": "spec 0,2: Zuschlaege zu 80 %",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 10,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17",
+    "projekt_q": "Saga",
+    "projekt_row": "Saga"
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 0.966763,
+    "freq": 0.78761,
+    "imp": 0.8,
+    "proj": 1.0,
+    "score": 0.71702,
+    "hit": true
+   }
+  },
+  {
+   "name": "spec-Tor: rel 0,5 ueber dem Tor, aber spec 0,14 (Dauerbrenner-Fall)",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 20,
+    "rel": 0.5,
+    "spec": 0.14,
+    "wichtigkeit": 10,
+    "datum": "2026-11-17"
+   },
+   "out": {
+    "rel": 0.5,
+    "fresh": 0.966763,
+    "freq": 1.0,
+    "imp": 1.0,
+    "proj": 0.0,
+    "score": 0.524208,
+    "hit": false
+   }
+  },
+  {
+   "name": "spec-Tor genau 0,15: Treffer",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.15,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17"
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 0.8,
+    "proj": 0.0,
+    "score": 0.513009,
+    "hit": true
+   }
+  },
+  {
+   "name": "spec negativ: keine Zuschlaege, kein Treffer",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.46,
+    "spec": -0.05,
+    "wichtigkeit": 10,
+    "datum": "2026-11-17"
+   },
+   "out": {
+    "rel": 0.46,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 1.0,
+    "proj": 0.0,
+    "score": 0.253,
+    "hit": false
+   }
+  },
+  {
+   "name": "Dauerbrenner-Abzug 0,3",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.7,
+    "spec": 0.3,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17",
+    "dauer": 0.3
+   },
+   "out": {
+    "rel": 0.7,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 0.8,
+    "proj": 0.0,
+    "score": 0.48301,
+    "hit": true
+   }
+  },
+  {
+   "name": "Dauerbrenner-Abzug 0,5 drueckt unter das Score-Tor",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.5,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "datum": "2026-11-17",
+    "dauer": 0.5
+   },
+   "out": {
+    "rel": 0.5,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.235506,
+    "hit": false
+   }
   }
  ],
  "custom": [
@@ -430,7 +586,12 @@
     "rel_min": 0.45,
     "rel_min_trgm": 0.25,
     "score_min": 0.4,
-    "half_life_days": 7
+    "half_life_days": 7,
+    "spec_min": 0.15,
+    "spec_full": 0.25,
+    "rel_gap": 0.1,
+    "dauer_frei": 0.25,
+    "dauer_max": 0.5
    },
    "in": {
     "now": 1795000000.0,
