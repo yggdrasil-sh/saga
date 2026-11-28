@@ -195,6 +195,9 @@ def left_home(c):
     return m
 
 
+LOCK_WAIT = "2s"                     # mark_left_home: so lange hoechstens auf Sperren der Einstellung warten (Bugs-DB 2638)
+
+
 def mark_left_home(c, ip, key="ai"):
     """Der Name loest jetzt (auch) oeffentlich auf, festgehalten waren nur private IPs (ai.ip_checker verweigert die
     Verbindung). Markierung in der gespeicherten KI-Einstellung -> endpoint_hint sagt "im Internet", consent() "stale"
@@ -206,6 +209,11 @@ def mark_left_home(c, ip, key="ai"):
         return
     try:
         with _db() as cc, cc:
+            # Bugs-DB 2638: eigene Verbindung, aufgerufen mitten im Verbindungsaufbau (netguard) - haelt die Anfrage selbst
+            # eine Sperre auf dieser Zeile, waere Warten eine Selbstsperre. Heute schreibt kein Aufrufer die Einstellung in
+            # einer offenen Transaktion (save_setting/_raw_update sind kurz und eigen); trotzdem nur kurz warten, dann
+            # Fehler (unten geschluckt, die Verbindung bleibt verweigert, die Markierung kommt beim naechsten Versuch).
+            cc.execute(f"SET LOCAL lock_timeout = '{LOCK_WAIT}'")
             r = cc.execute("SELECT v FROM setting WHERE k=?", (key,)).fetchone()
             st = json.loads(r[0]) if r and r[0] else None
             if not isinstance(st, dict) or st.get("url") != c.get("url") or sorted(_pins(st)) != sorted(_pins(c)) \

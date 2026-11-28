@@ -470,6 +470,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   höchstens 2 s auf andere Sperren. Dazu bleibt die Papierkorb-Frist aus dem Seitenbaum gespeichert (wurde bisher am
   Ende der Anfrage zurückgerollt und deshalb jede Stunde wiederholt) – je Lauf höchstens 500 Seiten in fester
   Reihenfolge (großer Rückstand nach dem Update: der Rest folgt stündlich bzw. über den Papierkorb). Test: `tests/baum_sperre.py`.
+- **Zweite Verbindung wartet nie ewig (2638, Absicherung nach 2636):** Die Markierung „Endpunkt jetzt im Internet“ (KI,
+  Gedächtnis-Embeddings, Diktat; geschrieben beim Verbindungsaufbau) und der stabile Föderations-Handle (beim ersten
+  Aufruf einer anderen Instanz angelegt) schreiben auf einer eigenen Verbindung. Hält eine andere Transaktion die Zeile,
+  warten sie jetzt höchstens 2 s und geben dann auf (Verbindung bleibt verweigert bzw. Anfrage ohne Handle, beides
+  holt der nächste Aufruf nach). Ein Aufrufweg, auf dem die Anfrage sich selbst sperrt, besteht derzeit nicht.
+  Test: `tests/nebenverbindung_sperre.py`.
 - **Ort „Saga“ auf breiten Fenstern (2541):** Gespräch und Aufträge stehen mittig im Platz neben der Seitenleiste statt
   als schmale Spalte am linken Rand – mit und ohne Seitenleiste, beim Ein-/Ausklappen gleitend; Leiste oben und
   Eingabezeile bleiben so breit wie der Verlauf. Die Spaltenbreite bleibt (gut lesbare Zeilen), schmal unverändert.

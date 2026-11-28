@@ -2450,6 +2450,9 @@ def _unavailable():
     return _bad(t("Die andere Saga-Instanz ist gerade nicht erreichbar."), 502)
 
 
+HANDLE_LOCK_WAIT = "2s"              # _home_actor: so lange hoechstens auf eine Sperre in fed_handle warten (Bugs-DB 2638)
+
+
 def _home_actor(c, uid, peer_id):
     """Wer fragt: oeffentlicher Name (Protokoll 2: sonst pseudonymer Handle), Anzeigename und die Gruppen, die die andere
     Instanz als Ziel genannt hat."""
@@ -2463,8 +2466,15 @@ def _home_actor(c, uid, peer_id):
     if "rename" in caps_of(p):              # 2.5: stabiler Handle dazu (die andere Instanz fuehrt Handle und Namen zusammen)
         r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (uid,)).fetchone()
         if not r:
-            with _db() as c2, c2:            # eigene Transaktion (der Aufrufer liest nur - sonst verfiele der neue Handle)
-                own_handle(c2, uid)
+            # eigene Transaktion (der Aufrufer liest nur - sonst verfiele der neue Handle). Bugs-DB 2638: haelt eine noch
+            # offene Transaktion dieser Anfrage (oder eine andere) die Zeile, nicht ewig warten - der Handle ist hier
+            # nur ein Zusatz; ohne ihn geht die Anfrage mit dem Namen weiter, beim naechsten Mal kommt er mit.
+            try:
+                with _db() as c2, c2:
+                    c2.execute(f"SET LOCAL lock_timeout = '{HANDLE_LOCK_WAIT}'")
+                    own_handle(c2, uid)
+            except Exception as ex:  # noqa: BLE001 - lock_timeout o. ae.: ohne Handle weiter
+                print(f"fed: Handle fuer {uid} nicht angelegt ({type(ex).__name__})", flush=True)
             r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (uid,)).fetchone()
         if r:
             out["handle"] = r[0]
