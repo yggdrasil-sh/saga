@@ -383,7 +383,10 @@ def part_counters():
     u2 = memory.recall_used(A, [m0])
     ok("2679: recall_used fuer denselben Abruf ein zweites Mal -> nicht noch einmal gezaehlt", u2.get("gezaehlt") == 0
        and u2["ignoriert"] == [] and pg("SELECT hits FROM mem_vec WHERE note_id=?", (m0,))[0][0] == 1, u2)
-    hit = r["treffer"][0]["id"] == m0
+    ub = memory.recall_used(B, [m0], TB)
+    ok("2679: recall_used eines anderen Kontos mit fremder id -> ignoriert, nichts gezaehlt", ub.get("gezaehlt") == 0
+       and ub["ignoriert"] == [m0] and pg("SELECT hits FROM mem_vec WHERE note_id=?", (m0,))[0][0] == 1, ub)
+    hit =r["treffer"][0]["id"] == m0
     after = pg("SELECT rev, updated, props FROM note WHERE id=?", (m0,))[0]
     props = json.loads(after[2])
     v = pg("SELECT hits, last_hit, mirrored FROM mem_vec WHERE note_id=?", (m0,))[0]
