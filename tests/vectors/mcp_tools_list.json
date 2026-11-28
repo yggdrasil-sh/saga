@@ -1090,7 +1090,7 @@
   "tools": [
    {
     "name": "recall",
-    "description": "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung (Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). Den vollen Inhalt eines Treffers mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
+    "description": "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung (Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). Den vollen Inhalt eines Treffers (samt details) mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1110,7 +1110,7 @@
       },
       "voll": {
        "type": "boolean",
-       "description": "true = voller Inhalt und Schlagworte statt Kurzfassung"
+       "description": "true = voller Inhalt, Schlagworte und details (Seiteninhalt) statt Kurzfassung"
       }
      },
      "required": [
@@ -1125,17 +1125,21 @@
    },
    {
     "name": "remember",
-    "description": "Neue Erinnerung im eigenen Gedächtnis anlegen (Datum Standard heute). projekt, art und schlagworte nur mit vorhandenen Auswahl-Werten – Unbekanntes wird gemeldet, nichts angelegt. aehnlich nennt vorhandene Erinnerungen mit sehr ähnlicher Bedeutung – dann lieber diese ergänzen (update_row). Gib projekt, art, schlagworte, wichtigkeit, valenz und erregung möglichst immer mit; die Antwort nennt fehlende Felder und gültige Optionen.",
+    "description": "Neue Erinnerung im eigenen Gedächtnis anlegen (Datum Standard heute). projekt, art und schlagworte nur mit vorhandenen Auswahl-Werten – Unbekanntes wird gemeldet, nichts angelegt. aehnlich nennt vorhandene Erinnerungen mit sehr ähnlicher Bedeutung – dann lieber diese ergänzen (update_row). Gib projekt, art, schlagworte, wichtigkeit, valenz und erregung möglichst immer mit; die Antwort nennt fehlende Felder und gültige Optionen. inhalt ist die Kurzfassung (1–2 Zeilen), der volle Kontext gehört nach details.",
     "inputSchema": {
      "type": "object",
      "properties": {
       "titel": {
        "type": "string",
-       "description": "Kurzer Titel"
+       "description": "Genauer Titel (mindestens drei aussagekräftige Wörter)"
       },
       "inhalt": {
        "type": "string",
-       "description": "Die Erinnerung selbst (höchstens 2000 Zeichen)"
+       "description": "Kurzfassung in 1–2 Zeilen (höchstens 2000 Zeichen)"
+      },
+      "details": {
+       "type": "string",
+       "description": "Voller Kontext als Markdown (Seiteninhalt der Erinnerung, höchstens 50 000 Zeichen)"
       },
       "projekt": {
        "type": "string",
@@ -1313,7 +1317,7 @@
    }
   ],
   "only": {
-   "sha256": "368e11e10283be4f6c8be181c4bf9790ac96bd40038aa75396da6e98da235033",
+   "sha256": "1bd5060a7dae5e391b8af7c5e7949cb240de7bffecab04b3de0313f22a11ab75",
    "names": [
     "recall",
     "remember",
@@ -1324,7 +1328,7 @@
    ]
   },
   "full": {
-   "sha256": "16b735ad38debc82c417ea88780fc16a00f0b2a3f445e39043b2f1b8ecc9a848",
+   "sha256": "ac6420fee41849ab525414878d52e8142ff14b9f90c410f5aa782c580b10ca19",
    "names": [
     "search_pages",
     "get_page",

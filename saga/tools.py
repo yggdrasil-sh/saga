@@ -253,18 +253,20 @@ _RAW = [
     ("recall", "memory", "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › "
      "Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung "
      "(Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). "
-     "Den vollen Inhalt eines Treffers mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. "
+     "Den vollen Inhalt eines Treffers (samt details) mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. "
      "Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
      {"text": _s("string", "Worum es geht (Frage, Stichworte oder Gesprächsausschnitt, höchstens 4000 Zeichen)"),
       "projekt": _s("string", "Projekt (passende Einträge bekommen einen Bonus)"),
       "limit": _s("integer", "Höchstzahl Treffer (1-10, Standard 5)", minimum=1, maximum=10),
-      "voll": _s("boolean", "true = voller Inhalt und Schlagworte statt Kurzfassung")}, ["text"], True),
+      "voll": _s("boolean", "true = voller Inhalt, Schlagworte und details (Seiteninhalt) statt Kurzfassung")}, ["text"], True),
     ("remember", "memory", "Neue Erinnerung im eigenen Gedächtnis anlegen (Datum Standard heute). projekt, art und "
      "schlagworte nur mit vorhandenen Auswahl-Werten – Unbekanntes wird gemeldet, nichts angelegt. aehnlich nennt "
      "vorhandene Erinnerungen mit sehr ähnlicher Bedeutung – dann lieber diese ergänzen (update_row). Gib projekt, art, "
      "schlagworte, wichtigkeit, valenz und erregung möglichst immer mit; die Antwort nennt fehlende Felder und gültige "
-     "Optionen.",
-     {"titel": _s("string", "Kurzer Titel"), "inhalt": _s("string", "Die Erinnerung selbst (höchstens 2000 Zeichen)"),
+     "Optionen. inhalt ist die Kurzfassung (1–2 Zeilen), der volle Kontext gehört nach details.",
+     {"titel": _s("string", "Genauer Titel (mindestens drei aussagekräftige Wörter)"),
+      "inhalt": _s("string", "Kurzfassung in 1–2 Zeilen (höchstens 2000 Zeichen)"),
+      "details": _s("string", "Voller Kontext als Markdown (Seiteninhalt der Erinnerung, höchstens 50 000 Zeichen)"),
       "projekt": _s("string", "Projekt (vorhandene Option)"), "art": _s("string", "Art (vorhandene Option)"),
       "schlagworte": _s("array", "Schlagworte (vorhandene Optionen)", items={"type": "string"}),
       "wichtigkeit": _s("number", "Wichtigkeit 0-10", minimum=0, maximum=10),

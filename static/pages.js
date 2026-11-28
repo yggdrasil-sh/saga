@@ -4463,7 +4463,8 @@
     }
 
     // Editor-Element fuer einen Wert (Tabellenzelle und Eigenschaften-Bereich einer Zeile)
-    function valueEditor(prop, row, onDone) {
+    // multi (2691): Eigenschaften-Ansicht eines Eintrags - Text bricht um (Textfeld waechst mit), die Tabelle bleibt einzeilig
+    function valueEditor(prop, row, onDone, multi) {
       var v = propValue(prop, row), t = prop.type, wrap = el('div', 'val val-' + t);
       if (ro()) { var dv = valueDisplay(prop, row); wrap.classList.add('val-ro'); wrap.appendChild(dv || el('span', 'val-empty', '–')); return wrap; }
       if (AUTO[t]) { wrap.appendChild(el('span', 'val-auto', stampText(v))); return wrap; }      // automatisch, nur lesbar
@@ -4522,9 +4523,11 @@
       }
       buildInput(); return wrap;
       function buildInput() {
-      var inp = el('input', 'val-in'); inp.setAttribute('aria-label', prop.name);
+      var ta = multi && t === 'text';
+      var inp = el(ta ? 'textarea' : 'input', ta ? 'val-in val-ta' : 'val-in'); inp.setAttribute('aria-label', prop.name);
       // Zahl als Text in der Sprache der Oberflaeche ("1.200,5" de): type=number las "1.200" als 1,2 (BUG-013)
-      inp.type = t === 'date' ? 'date' : t === 'url' ? 'url' : 'text';
+      if (ta) { inp.rows = 1; inp.addEventListener('input', function () { growTitle(inp); }); requestAnimationFrame(function () { growTitle(inp); }); }
+      else inp.type = t === 'date' ? 'date' : t === 'url' ? 'url' : 'text';
       if (t === 'number') inp.inputMode = 'decimal';
       inp.value = v == null ? '' : t === 'number' ? HK.editNum(v) : String(v); inp.placeholder = t === 'url' ? 'https://…' : '';
       function markEmpty() { inp.classList.toggle('is-empty', !inp.value); }
@@ -4540,7 +4543,7 @@
         setProp(row, prop.id, nv === '' ? null : (t === 'number' ? num : nv)).then(onDone);
       }
       inp.addEventListener('change', commit); inp.addEventListener('blur', commit);
-      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } if (e.key === 'Escape') { inp.value = start; inp.blur(); } });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !(ta && e.shiftKey)) { e.preventDefault(); inp.blur(); } if (e.key === 'Escape') { inp.value = start; inp.blur(); } });
       wrap.appendChild(inp);
       if (t === 'url' && v) {
         var a = el('a', 'val-link', '↗'); a.href = v; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = T('Öffnen');
@@ -6476,7 +6479,7 @@
     ((parent.schema || {}).props || []).forEach(function (p) {
       var line = el('div', 'prop-line');
       line.appendChild(withTypeIc('prop-name', p, p.name));
-      line.appendChild(inst.valueEditor(p, row, function () { S.cur.props = row.props; renderProps(parent); }));
+      line.appendChild(inst.valueEditor(p, row, function () { S.cur.props = row.props; renderProps(parent); }, true));
       box.appendChild(line);
     });
     var back = el('button', 'linkbtn prop-back', '← ' + (ti(parent.icon) ? ti(parent.icon) + ' ' : '') + label(parent)); back.type = 'button';

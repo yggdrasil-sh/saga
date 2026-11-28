@@ -5905,6 +5905,8 @@
  "Aufwachen": "Despertar",
  "(gelöscht)": "(eliminado)",
  "Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.": "Completa por favor (update_row): {felder} – los valores válidos están en «optionen».",
+ "„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details.": "«inhalt» es largo – mejor un resumen breve (1–2 líneas) en inhalt y el contexto completo en details.",
+ "Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter) wird besser gefunden.": "El título es muy general – un título más preciso (al menos tres palabras significativas) se encuentra mejor.",
  "Kontrollkästchen: Angehakte Erinnerungen kommen nur, wenn direkt danach gefragt wird – nie über Verknüpfungen.": "Casilla: los recuerdos marcados solo aparecen cuando se pregunta directamente por ellos, nunca a través de vínculos.",
  "Kontrollkästchen": "Casilla",
  "Nickerchen": "Siesta",

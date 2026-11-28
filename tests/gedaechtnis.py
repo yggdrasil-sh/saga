@@ -869,6 +869,17 @@ def part_perf():
         tl.append((time.perf_counter() - t0) * 1000)
     note(f"Leistung Trigramm-Rueckfall 5000 (warm): Median {statistics.median(tl):.1f} ms, max {max(tl):.1f} ms")
     ok("Leistung: Trigramm-Rueckfall <= 150 ms (Median)", statistics.median(tl) <= 150, tl)
+    # 2691: Titel-Pruefung von remember baut den Wortindex hoechstens alle COMMON_TTL s neu - einmal kalt messen
+    with db.connect() as c:
+        b_ = memory.binding(U, c)
+        cols_, _ = memory.columns(memory._db_state(c, U, dbp)[0], b_["map"])
+        with memory._wlock:
+            memory._wcache.pop(U, None)
+        t0 = time.perf_counter()
+        n_, _df = memory.common_words(c, U, dbp, cols_)
+        tw = (time.perf_counter() - t0) * 1000
+    note(f"Leistung Wortindex kalt (Titel-Pruefung remember) 5000: {tw:.0f} ms")
+    ok("Leistung: Wortindex kalt <= 1500 ms bei 5000 Zeilen", n_ == 5000 and tw <= 1500, (n_, tw))
     from saga.userdata import delete_user_data
     delete_user_data(U, drop_user=True)
     set_embed(wait=False)
@@ -924,12 +935,121 @@ def part_spez():
     ok("weights: spec_min 0,99 erlaubt (0..1), rel_gap 1 = aus", w9["spec_min"] == 0.99 and memory.weights({"rel_gap": 1})["rel_gap"] == 1.0)
 
 
+def part_details():
+    """2691: remember details -> Seiteninhalt (normaler Speicherpfad), Hinweise (langer inhalt, allgemeiner Titel),
+    Seiteninhalt im eingebetteten Text und text_hash, Aenderung nur am Seiteninhalt bettet neu ein (Server), recall voll
+    mit details (gekappt), ohne voll keine details."""
+    # Fake-Embedding = Wortbeutel: die Woerter nur im Seiteninhalt stehen mehrfach da, damit sie die Relevanz tragen
+    md = "## Traggas Helium\n\nHangar Friedrichshafen, Traggas Helium.\n\n- Hangar Friedrichshafen\n- Traggas Helium"
+    st, d = memory.remember(A, {"titel": "Zeppelinwerft Bodensee Luftschiffbau", "inhalt": "Kurz: Werft fuer Luftschiffe.",
+                                "details": md, "projekt": "Saga", "art": "Erkenntnis", "schlagworte": ["test"], "wichtigkeit": 4,
+                                "valenz": 0.1, "erregung": 0.1}, TA)
+    nid = d.get("id")
+    row = pg("SELECT format, body, rev FROM note WHERE id=?", (nid,))
+    ok("remember details: 201, eingebettet, Seiteninhalt als Bloecke, rev > 0 (Speicherpfad), kein Hinweis",
+       st == 201 and d["eingebettet"] and row and row[0][0] == "blocks" and "Traggas" in row[0][1] and row[0][2] >= 1
+       and "hinweis" not in d, (d, row))
+    _st, pr = api_v1.page_read(TA, nid, "markdown")
+    ok("remember details: get_page liefert das Markdown (Ueberschrift, Liste)", "## Traggas Helium" in pr["markdown"]
+       and "- Hangar Friedrichshafen" in pr["markdown"], pr.get("markdown"))
+    with db.connect() as c:
+        cols, _ = memory.columns(memory._db_state(c, A, S["db"])[0], memory.binding(A, c)["map"])
+        lr = memory._live_rows(c, A, S["db"], cols, [nid])
+    h = pg("SELECT text_hash FROM mem_vec WHERE note_id=?", (nid,))[0][0]
+    ok("eingebetteter Text: Titel, Inhalt, Schlagworte, Projekt, dann Seiteninhalt; text_hash darueber",
+       lr and lr[0][1].startswith("Zeppelinwerft Bodensee Luftschiffbau\nKurz: Werft fuer Luftschiffe.\ntest\nSaga\n")
+       and "Traggas Helium" in lr[0][1] and h == lr[0][2] == memory.text_hash(lr[0][1]), (lr[:1], h))
+    f0 = {"titel": "T", "inhalt": "I", "schlagworte": [], "projekt": None}
+    ok("embed_text ohne Seiteninhalt unveraendert (alte Hashes bleiben), gekappt auf EMBED_TEXT_MAX",
+       memory.embed_text(f0) == "T\nI" and memory.embed_text(dict(f0, seite="")) == "T\nI"
+       and len(memory.embed_text(dict(f0, seite="x" * 20000))) == memory.EMBED_TEXT_MAX)
+    r = rec(A, "Traggas Helium Hangar Friedrichshafen", count=False)
+    ok("recall findet ueber Woerter nur aus dem Seiteninhalt (Embeddings)", r["treffer"] and r["treffer"][0]["id"] == nid, r["treffer"][:2])
+    ok("recall ohne voll: Ueberschriften ohne details", r["treffer"] and "details" not in r["treffer"][0] and "kurz" in r["treffer"][0])
+    rv = rec(A, "Traggas Helium Hangar Friedrichshafen", count=False, voll=True)
+    ok("recall voll: details = Seiteninhalt als Markdown", rv["treffer"] and rv["treffer"][0]["id"] == nid
+       and rv["treffer"][0].get("details", "").startswith("## Traggas Helium") and "details_abgeschnitten" not in rv["treffer"][0],
+       rv["treffer"][:1])
+    # nur der Seiteninhalt aendert sich (ueber den Server) -> neu eingebettet
+    full = token(A, ["read:pages", "write:pages", "read:db", "write:db"])
+    st2, d2 = req("PATCH", f"/api/v1/pages/{nid}", {"markdown": "Kiesgrube Steinbruch Schotterwerk.\n\nKiesgrube Steinbruch Schotterwerk."}, bearer=full)
+    got = until(lambda: pg("SELECT text_hash FROM mem_vec WHERE note_id=?", (nid,))[0][0] != h, 10)
+    ok("Server: nur Seiteninhalt geaendert -> Vektor neu (page.content, entprellt)", st2 == 200 and got, (st2, d2))
+    r = rec(A, "Kiesgrube Steinbruch Schotterwerk", count=False)
+    ok("recall findet den neuen Seiteninhalt", r["treffer"] and r["treffer"][0]["id"] == nid, r["treffer"][:2])
+    h2 = pg("SELECT text_hash FROM mem_vec WHERE note_id=?", (nid,))[0][0]
+    # langer Seiteninhalt: recall voll kappt
+    big = "\n\n".join(f"Absatz {i} " + "Bodensee " * 20 for i in range(80))
+    req("PATCH", f"/api/v1/pages/{nid}", {"markdown": big}, bearer=full)
+    until(lambda: pg("SELECT text_hash FROM mem_vec WHERE note_id=?", (nid,))[0][0] != h2, 10)
+    det = memory._details_of(A, [nid])
+    rv = rec(A, "Zeppelinwerft Bodensee Luftschiffbau", count=False, voll=True)
+    e = next((x for x in rv["treffer"] if x["id"] == nid), {})
+    ok("recall voll: details gekappt auf DETAILS_OUT_MAX + details_abgeschnitten", len(det.get(nid, "")) > memory.DETAILS_OUT_MAX
+       and len(e.get("details", "")) == memory.DETAILS_OUT_MAX and e.get("details_abgeschnitten") is True, (len(det.get(nid, "")), list(e)))
+    # Pruefungen
+    n0 = pg("SELECT count(*) FROM note WHERE parent_id=?", (S["db"],))[0][0]
+    for bad, why in (({"titel": "Werft Luftschiff Hangar", "inhalt": "y", "details": 5}, "details keine Zeichenkette"),
+                     ({"titel": "Werft Luftschiff Hangar", "inhalt": "y", "details": "x" * (memory.DETAILS_MAX + 1)}, "details zu lang")):
+        try:
+            memory.remember(A, bad, TA)
+            ok(f"remember {why} -> 400", False)
+        except Fail as f:
+            ok(f"remember {why} -> 400, nichts angelegt", f.status == 400
+               and pg("SELECT count(*) FROM note WHERE parent_id=?", (S["db"],))[0][0] == n0, (f.status, f.msg))
+    # Hinweise: langer inhalt ohne details, allgemeiner Titel - blockieren nie
+    lang_ = "Ein langer Inhalt ueber Segelflug Thermik Aufwind. " * 8
+    st, d = memory.remember(A, {"titel": "Segelflug Thermik Aufwind Notiz", "inhalt": lang_}, TA)
+    ok("Hinweis: inhalt > 300 Zeichen ohne details -> Kurzfassung/details (201, angelegt)", st == 201
+       and memory.t("„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details.") in d.get("hinweis", "")
+       and "allgemein" not in d.get("hinweis", ""), d)
+    gone = [d["id"]]
+    st, d = memory.remember(A, {"titel": "Segelflug Thermik Aufwind Details", "inhalt": lang_, "details": "Mehr zum Segelflug."}, TA)
+    ok("Hinweis: langer inhalt MIT details -> kein Kurzfassungs-Hinweis", st == 201 and "Kurzfassung" not in d.get("hinweis", ""), d)
+    gone.append(d["id"])
+    st, d = req("POST", "/api/v1/memory/remember", {"titel": "Notiz", "inhalt": "Kurz und knapp"}, bearer=token(A, ["memory"]))
+    ok("Hinweis (REST): Titel mit einem Wort -> zu allgemein (201, nach dem fehlt-Hinweis)", st == 201
+       and d.get("hinweis", "").startswith(memory.t("Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.",
+                                                    felder=", ".join(d.get("fehlt") or [])))
+       and memory.t("Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter) wird besser gefunden.")
+       in d["hinweis"], (st, d))
+    gone.append(d.get("id"))
+    # Heuristik rein
+    df = {"proxmox": set(range(5)), "ceph": set(range(4)), "cluster": set(range(3)), "laterne": {7}}
+    ok("title_general: < 3 bedeutungstragende Woerter (Fuellwoerter, < 3 Zeichen zaehlen nicht)",
+       memory.title_general("Notiz") and memory.title_general("Die KI und der Server") and not memory.title_general("Ceph Speicher Ausfall"))
+    ok("title_general: alle Woerter haeufig (>= 10 % von >= 20 Zeilen) -> allgemein, ein seltenes Wort reicht",
+       memory.title_general("Proxmox Ceph Cluster", 30, df) and not memory.title_general("Proxmox Ceph Laterne", 30, df)
+       and not memory.title_general("Proxmox Ceph Cluster", 19, df) and not memory.title_general("Proxmox Ceph Cluster", 50, df))
+    with db.connect() as c:
+        x = memory.word_index(c, A, S["db"], cols)
+        n, wr = memory.common_words(c, A, S["db"], cols)
+    ok("Wortindex kennt den Seiteninhalt; common_words liefert Zeilen und Dokumentfrequenz daraus",
+       nid in [x.ids[i] for i in x.word_rows.get("bodensee", ())] and n == len(x.ids) and wr is x.word_rows, (n, len(x.ids)))
+    for i in [nid] + [g for g in gone if g]:
+        api_v1.page_delete(TA, i)
+    memory.sync(A, [nid] + [g for g in gone if g])
+
+
+def part_details_fallback():
+    """2691: Rueckfall (Trigramme) kennt den Seiteninhalt; remember ohne Token (Web-Weg) legt den Seiteninhalt ebenso an."""
+    st, d = memory.remember(A, {"titel": "Leuchtfeuer Kuestenwache Nebelhorn", "inhalt": "Kurzfassung ohne die Suchwoerter",
+                                "details": "Der Wellenbrecher am Molenkopf mit Signalmast."}, None)
+    ok("remember ohne Token mit details: Seiteninhalt angelegt", st == 201 and "Wellenbrecher" in (pg(
+        "SELECT body FROM note WHERE id=?", (d["id"],))[0][0] or ""), d)
+    r = rec(A, "Wellenbrecher Molenkopf Signalmast", count=False)
+    ok("Trigramme: Woerter nur aus dem Seiteninhalt werden gefunden", r["quelle"] == "trigramm" and r["treffer"]
+       and r["treffer"][0]["id"] == d["id"], r)
+    api_v1.page_delete(TA, d["id"])
+    memory.sync(A, [d["id"]])
+
+
 def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_spez, part_http, part_server_bg, part_model_change,
-                  part_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_spez, part_details, part_http, part_server_bg,
+                  part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()
             except Exception as ex:  # noqa: BLE001

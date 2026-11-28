@@ -90,6 +90,13 @@ LIMIT_DEF = 5
 TEXT_MAX = 4000                  # Frage (recall), Rest abgeschnitten
 EMBED_TEXT_MAX = 8000            # eingebetteter Text je Zeile
 CONTENT_MAX = 2000               # Inhalt in der Antwort (Text-Spalten haben hoechstens 2000 Zeichen)
+DETAILS_MAX = 50_000             # 2691: remember details (Markdown -> Seiteninhalt der Zeile)
+DETAILS_OUT_MAX = 8000           # 2691: recall voll - Seiteninhalt (Markdown) je Treffer, Rest abgeschnitten
+INHALT_LANG = 300                # 2691: remember-Hinweis "Kurzfassung in inhalt, Rest in details" ab so vielen Zeichen
+TITEL_WORTE_MIN = 3              # 2691: remember-Hinweis "Titel zu allgemein" unter so vielen bedeutungstragenden Woertern
+COMMON_N_MIN = 20                # 2691: haeufige Woerter erst ab so vielen Zeilen ...
+COMMON_SHARE = 0.10              # ... ein Wort ist haeufig, wenn es in mindestens diesem Anteil der Zeilen steht
+COMMON_TTL = 600                 # 2691: Wortindex fuer die Titel-Pruefung darf so alt sein (s), sonst neu
 SIMILAR = 0.90                   # remember: "aehnlich"
 CAND_MAX = 50                    # Kandidaten (nach Relevanz) fuer die Bewertung
 BATCH = 32
@@ -290,8 +297,18 @@ def fields_of(cols, title, props):
     return out
 
 
+def page_text(fmt, body):
+    """2691: Seiteninhalt einer Zeile als Klartext (Bloecke -> Text wie Suche/Vorschau), gekappt auf EMBED_TEXT_MAX."""
+    if not body:
+        return ""
+    from saga.notes import _note_text
+    return _note_text(fmt, body)[:EMBED_TEXT_MAX].strip()
+
+
 def embed_text(f):
-    parts = [f["titel"].strip(), f["inhalt"].strip(), ", ".join(f["schlagworte"]), (f["projekt"] or "").strip()]
+    """Titel, Inhalt, Schlagworte, Projekt und (2691) Seiteninhalt - leere Teile entfallen, hoechstens EMBED_TEXT_MAX."""
+    parts = [f["titel"].strip(), f["inhalt"].strip(), ", ".join(f["schlagworte"]), (f["projekt"] or "").strip(),
+             (f.get("seite") or "").strip()]
     return "\n".join(p for p in parts if p)[:EMBED_TEXT_MAX]
 
 
@@ -307,6 +324,7 @@ def _db_state(c, uid, dbid):
 
 _ROWS_SQL = ("SELECT id, title, props, created FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL AND archived IS NULL "
              "AND is_template=0")
+_ROWS_BODY_SQL = _ROWS_SQL.replace("props, created", "props, created, format, body", 1)     # 2691: mit Seiteninhalt
 
 
 # --- Embedding-Endpunkt ------------------------------------------------------------------------------------------------
@@ -617,7 +635,7 @@ def keywords(q):
 
 
 class _Words:
-    __slots__ = ("ids", "word_rows", "tri_words", "wtri", "stamp", "pos")
+    __slots__ = ("ids", "word_rows", "tri_words", "wtri", "stamp", "pos", "built")
 
 
 _wcache = OrderedDict()
@@ -639,15 +657,17 @@ def word_index(c, uid, dbid, cols, snap=None):
             _wcache.move_to_end(uid)
             return x
     x = _Words()
-    x.ids, x.word_rows, x.tri_words, x.wtri, x.stamp = [], {}, {}, {}, st
+    x.ids, x.word_rows, x.tri_words, x.wtri, x.stamp, x.built = [], {}, {}, {}, st, time.time()
     art = (cols.get("art") or {}).get("id") if snap else None
-    for nid, title, props, _cr in c.execute(_ROWS_SQL, (uid, dbid)).fetchall():
+    for nid, title, props, _cr, fmt, body in c.execute(_ROWS_BODY_SQL, (uid, dbid)).fetchall():
         pv = _json_load(props, {})
         if art and isinstance(pv, dict) and pv.get(art) == snap:
             continue
         i = len(x.ids)
         x.ids.append(nid)
-        for w in set(words(embed_text(fields_of(cols, title, pv)))):
+        f = fields_of(cols, title, pv)
+        f["seite"] = page_text(fmt, body)        # 2691: Seiteninhalt auch im Rueckfall
+        for w in set(words(embed_text(f))):
             x.word_rows.setdefault(w, set()).add(i)
             if w not in x.wtri:
                 x.wtri[w] = trigrams(w)
@@ -772,13 +792,15 @@ def last_error(uid):
 
 
 def _live_rows(c, uid, dbid, cols, ids=None):
-    sql, args = _ROWS_SQL, [uid, dbid]
+    """-> [(id, eingebetteter Text, text_hash, felder)] - 2691: mit Seiteninhalt (f["seite"]), der Hash aendert sich mit ihm."""
+    sql, args = _ROWS_BODY_SQL, [uid, dbid]
     if ids is not None:
         sql += " AND id = ANY(?)"
         args.append([int(i) for i in ids])
     out = []
-    for nid, title, props, created in c.execute(sql, tuple(args)).fetchall():
+    for nid, title, props, created, fmt, body in c.execute(sql, tuple(args)).fetchall():
         f = fields_of(cols, title, _json_load(props, {}))
+        f["seite"] = page_text(fmt, body)
         txt = embed_text(f)
         out.append((nid, txt, text_hash(txt), f))
     return out
@@ -931,6 +953,16 @@ def _on_tree(c, owner=None, ids=(), op=None, **_):
         _after(c, lambda: schedule(owner, ids))
 
 
+def _on_content(c, owner=None, note_id=None, **_):
+    """2691: nur der Seiteninhalt einer Zeile geaendert (page.content; note.saved meldet dann die Zeile, nicht die
+    Datenbank) -> diese Zeile neu einbetten (der Abgleich vergleicht text_hash, unveraendert = kein Aufruf)."""
+    if not _bound_loaded[0] or owner not in _bound or note_id is None:
+        return
+    r = c.execute("SELECT parent_id FROM note WHERE id=? AND uid=?", (note_id, owner)).fetchone()
+    if r and r[0] is not None and r[0] == _bound.get(owner):
+        _after(c, lambda: schedule(owner, [note_id]))
+
+
 def _on_row_changed(c, owner=None, note_id=None, changed=(), **_):
     """Person aendert "Abrufe"/"Letzter Abruf" selbst -> neuer Zaehlerstand (die Spiegelung feuert kein row.changed)."""
     if not _bound_loaded[0] or owner not in _bound or not changed:
@@ -942,6 +974,7 @@ def _on_row_changed(c, owner=None, note_id=None, changed=(), **_):
 bus.on("note.saved", _on_saved)
 bus.on("notes.tree", _on_tree)
 bus.on("row.changed", _on_row_changed)
+bus.on("page.content", _on_content)
 
 
 def _adopt(uid, ids):
@@ -1203,6 +1236,26 @@ def ring_used(uid, ids, now=None):
     return out
 
 
+def _details_of(uid, ids):
+    """2691: Seiteninhalt der Zeilen als Markdown -> {id: markdown} (nur nicht leere)."""
+    with _db() as c:
+        rows = c.execute("SELECT id, format, body FROM note WHERE uid=? AND id = ANY(?)", (uid, [int(i) for i in ids])).fetchall()
+    out = {}
+    for nid, fmt, body in rows:
+        if not body:
+            continue
+        if fmt == "blocks":
+            try:
+                md = api_v1.blocks_to_markdown(json.loads(body).get("blocks", []))
+            except (ValueError, AttributeError):
+                md = ""
+        else:
+            md = body
+        if md.strip():
+            out[nid] = md.strip()
+    return out
+
+
 def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False):
     """-> dict wie docs/MEMORY.md 5 (ohne kontext). 2679: zaehlt NICHT mehr (das macht recall_used), merkt sich die Treffer
     (count) fuer Dauerbrenner und recall_used; voll=False -> Ueberschriften (kurz statt inhalt)."""
@@ -1340,12 +1393,17 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             if sh and sh["neu"]:
                 data["schatten"] = sh["neu"]
             bus.emit("direct", {"uids": [uid], "typ": "memory.recalled", "data": data})
+    det = _details_of(uid, [x_[2] for x_ in top]) if voll and top else {}
     out = []
     for s, _r, nid, fa, f, _h in top:
         wi = f["wichtigkeit"]
         e = {"id": nid, "titel": f["titel"]}
         if voll:
             e["inhalt"] = f["inhalt"][:CONTENT_MAX]
+            if det.get(nid):                     # 2691: Seiteninhalt (Markdown), gekappt
+                e["details"] = det[nid][:DETAILS_OUT_MAX]
+                if len(det[nid]) > DETAILS_OUT_MAX:
+                    e["details_abgeschnitten"] = True
         else:
             e["kurz"] = kurz(f["inhalt"])
         e.update({"projekt": f["projekt"], "art": f["art"]})
@@ -1402,32 +1460,76 @@ def _opt_names(p):
     return [str(o.get("name") or "") for o in p.get("options") or [] if isinstance(o, dict)][:100]
 
 
-def _create_row(uid, dbid, titel, props, tok=None):
+def _create_row(uid, dbid, titel, props, tok=None, markdown=None):
     """Zeile in der gebundenen Datenbank anlegen (remember, nap) -> id. Mit Token: Bereich "memory" reicht fuer genau diese
-    Zeile (Rechte/roots pruefte _check, die Zeilen-Pruefungen von row_create laufen mit write:db fuer diesen einen Aufruf)."""
+    Zeile (Rechte/roots pruefte _check, die Zeilen-Pruefungen von row_create laufen mit write:db fuer diesen einen Aufruf).
+    2691: markdown = Seiteninhalt - ueber den normalen Speicherpfad (pages._note_update: rev, Versionen, note.saved,
+    page.content) wie create_row/create_page; scheitert er, kommt die halbe Zeile in den Papierkorb."""
     if tok is not None:
         from saga import apitok
         wt = apitok.Tok(tok.id, tok.uid, tok.name, tok.prefix, set(tok.scopes) | {"read:db", "write:db"}, tok.roots, tok.expires,
                         grant_id=getattr(tok, "grant_id", None))
-        _st, d2 = api_v1.row_create(wt, dbid, {"title": titel, "properties": props})
+        b = {"title": titel, "properties": props}
+        if markdown:
+            b["markdown"] = markdown
+        _st, d2 = api_v1.row_create(wt, dbid, b)
         return d2["id"]
-    from saga.pages import note_create
+    from saga.pages import _note_update, _Reply, note_create, note_trash
+    body = json.dumps({"blocks": api_v1.md_to_blocks(markdown)}, ensure_ascii=False) if markdown else None   # vorher pruefen
     r = note_create(uid, {"title": titel, "parent_id": dbid, "props": props})
     dd = json.loads(r.body)
     if r.status_code >= 400:
         raise Fail(r.status_code, dd.get("error") or "error")
+    if body is not None:
+        try:
+            api_v1._relay(_note_update(uid, dd["id"], {"body": body, "format": "blocks"}))
+        except (_Reply, Fail) as ex:
+            note_trash(uid, dd["id"])                 # halbe Zeile nicht stehen lassen
+            if isinstance(ex, Fail):
+                raise
+            api_v1._relay(ex.resp)
+            raise Fail(500, "error")
     return dd["id"]
 
 
 REMEMBER_HINT = ("projekt", "art", "schlagworte", "wichtigkeit", "valenz", "erregung")    # 2601/2603: "fehlt" bei remember
 
 
-def _remember_hint(out):
-    """Hinweis zu fehlenden Feldern an einen vorhandenen Hinweis (aehnlich) anhaengen -> out."""
+def _add_hint(out, h):
+    out["hinweis"] = (out["hinweis"] + " " + h) if out.get("hinweis") else h
+
+
+def _remember_hint(out, more=()):
+    """Hinweis zu fehlenden Feldern an einen vorhandenen Hinweis (aehnlich) anhaengen, dann (2691) die Hinweise zu Inhalt
+    und Titel (more) -> out."""
     if out.get("fehlt"):
-        h = t("Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.", felder=", ".join(out["fehlt"]))
-        out["hinweis"] = (out["hinweis"] + " " + h) if out.get("hinweis") else h
+        _add_hint(out, t("Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.", felder=", ".join(out["fehlt"])))
+    for h in more:
+        _add_hint(out, h)
     return out
+
+
+def common_words(c, uid, dbid, cols, snap=None, now=None):
+    """2691: -> (N, {wort: Zeilen}) aus dem Wortindex (Titel, Inhalt, Schlagworte, Projekt, Seiteninhalt). Fuer die
+    Titel-Pruefung darf er bis COMMON_TTL s alt sein (Dokumentfrequenz aendert sich mit einer Zeile kaum) - sonst neu."""
+    now = now or time.time()
+    with _wlock:
+        x = _wcache.get(uid)
+    if x is None or x.stamp[0] != dbid or now - (getattr(x, "built", None) or 0) > COMMON_TTL:
+        x = word_index(c, uid, dbid, cols, snap)
+    return len(x.ids), x.word_rows
+
+
+def title_general(titel, n=0, df=None):
+    """2691: Titel zu allgemein? -> True bei weniger als TITEL_WORTE_MIN bedeutungstragenden Woertern (ab 3 Zeichen, ohne
+    Fuellwoerter) oder wenn ab COMMON_N_MIN Zeilen jedes dieser Woerter in mindestens COMMON_SHARE der Zeilen steht."""
+    kws = keywords(titel)
+    if len(kws) < TITEL_WORTE_MIN:
+        return True
+    if n < COMMON_N_MIN or not df:
+        return False
+    lim = COMMON_SHARE * n
+    return all(len(df.get(w, ())) >= lim for w in kws)
 
 
 def remember(uid, a, tok=None):
@@ -1443,6 +1545,14 @@ def remember(uid, a, tok=None):
         raise Fail(400, t("„inhalt“ fehlt."))
     if len(inhalt) > CONTENT_MAX:
         raise Fail(400, t("„inhalt“: höchstens {n} Zeichen.", n=CONTENT_MAX))
+    details = a.get("details")                   # 2691: voller Kontext -> Seiteninhalt der Zeile (Markdown)
+    if details is not None and not isinstance(details, str):
+        raise Fail(400, t("ungültige Angabe") + " (details)")
+    details = (details or "").strip()
+    if len(details) > DETAILS_MAX:
+        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="details", n=DETAILS_MAX))
+    if details:
+        api_v1.md_to_blocks(details)             # kaputtes Markdown -> 400, bevor etwas angelegt ist
     with _db() as c:
         b = binding(uid, c)
         if not b["db"]:
@@ -1526,7 +1636,22 @@ def remember(uid, a, tok=None):
     if unknown:
         raise Fail(400, t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen."),
                    "unknown_option", extra={"unbekannt": unknown, "optionen": options})
-    nid = _create_row(uid, b["db"], titel, props, tok)
+    # 2691: Hinweise (blockieren nie) - langer inhalt ohne details, zu allgemeiner Titel (vor dem Anlegen: Woerter des
+    # vorhandenen Bestands)
+    more = []
+    if not details and len(inhalt.strip()) > INHALT_LANG:
+        more.append(t("„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details."))
+    try:
+        if len(keywords(titel)) >= TITEL_WORTE_MIN:
+            with _db() as c:
+                n_rows, df = common_words(c, uid, b["db"], cols, snap_option(cols, b["map"]))
+        else:
+            n_rows, df = 0, None
+        if title_general(titel, n_rows, df):
+            more.append(t("Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter) wird besser gefunden."))
+    except Exception as ex:  # noqa: BLE001 - ein Hinweis darf remember nie stoeren
+        print(f"gedaechtnis: Titel-Pruefung {type(ex).__name__}", flush=True)
+    nid = _create_row(uid, b["db"], titel, props, tok, details or None)
     ec = ecfg()
     model = model_key(ec)
     out = {"id": nid, "eingebettet": False, "aehnlich": []}
@@ -1544,7 +1669,7 @@ def remember(uid, a, tok=None):
     with _db() as c:
         row = _live_rows(c, uid, b["db"], cols, [nid])
     if not row:
-        return 201, _remember_hint(out)
+        return 201, _remember_hint(out, more)
     nid_, txt, h, f = row[0]
     sims = []
     with _db() as c:
@@ -1578,7 +1703,7 @@ def remember(uid, a, tok=None):
             out["hinweis"] = t("Vielleicht lieber eine dieser Erinnerungen ergänzen.")
     if ignored:
         out["ignoriert"] = ignored
-    _remember_hint(out)
+    _remember_hint(out, more)
     if b.get("shadow") and (out["eingebettet"] or not model):     # 2603: Verknuepfungen "aehnlich" zur neuen Zeile
         try:
             from saga import memory_shadow

@@ -5905,6 +5905,8 @@
  "Aufwachen": "Пробуждение",
  "(gelöscht)": "(удалено)",
  "Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.": "Пожалуйста, дополните (update_row): {felder} – допустимые значения указаны в «optionen».",
+ "„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details.": "«inhalt» слишком длинный – лучше краткое изложение (1–2 строки) в inhalt, а полный контекст в details.",
+ "Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter) wird besser gefunden.": "Заголовок слишком общий – более точный заголовок (не менее трёх значимых слов) легче найти.",
  "Kontrollkästchen: Angehakte Erinnerungen kommen nur, wenn direkt danach gefragt wird – nie über Verknüpfungen.": "Флажок: отмеченные воспоминания появляются только при прямом вопросе о них – никогда через связи.",
  "Kontrollkästchen": "Флажок",
  "Nickerchen": "Короткий сон",

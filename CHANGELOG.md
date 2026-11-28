@@ -20,6 +20,13 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: Kurzfassung und voller Kontext getrennt (2691, [docs/MEMORY.md](docs/MEMORY.md) §2/§5):** `remember`
+  nimmt `details` (Markdown, bis 50 000 Zeichen). Daraus wird der Seiteninhalt der Erinnerung, mit Verlauf wie jede
+  Seite, und die Spalte „Inhalt“ bleibt eine Kurzfassung. Der Seiteninhalt wird mit eingebettet und vom Trigramm-Rückfall
+  durchsucht; ändert man nur ihn, wird die Erinnerung neu eingebettet. `recall` mit `voll: true` liefert ihn als
+  `details` (bis 8 000 Zeichen). `remember` gibt Hinweise, blockiert aber nie: bei langem `inhalt` ohne `details` und bei
+  zu allgemeinem Titel (weniger als drei aussagekräftige Wörter oder nur Wörter, die im Gedächtnis ohnehin überall
+  stehen). Im Web brechen lange Text-Eigenschaften in der Eigenschaften-Ansicht eines Eintrags jetzt um.
 - **Gedächtnis: recall zweistufig und Spezifität gegen Dauerbrenner (2679, [docs/MEMORY.md](docs/MEMORY.md) §4/§5):**
   recall liefert jetzt Überschriften (Titel, `kurz` mit höchstens 160 Zeichen, Art, Datum, Score), bis zu 10 statt 5.
   Den vollen Inhalt holt man gezielt mit `get_page` oder für alle mit `voll: true`. Relevanz zählt relativ zum

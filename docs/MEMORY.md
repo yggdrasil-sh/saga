@@ -107,7 +107,7 @@ Web-Endpunkte (Sitzung + `X-Saga: 1`):
 
 | Feld | Standardname | Typ | ohne Spalte |
 |---|---|---|---|
-| `inhalt` | Inhalt | Text | **Pflicht für `remember`**; recall nimmt nur den Titel |
+| `inhalt` | Inhalt | Text | **Pflicht für `remember`**; recall nimmt nur den Titel. Seit 2691 die **Kurzfassung** (1–2 Zeilen); der volle Kontext steht im Seiteninhalt der Zeile (`details`) |
 | `schlagworte` | Schlagworte | Mehrfachauswahl | – |
 | `projekt` | Projekt | Auswahl | Projekt-Bonus 0 |
 | `art` | Art | Auswahl | – |
@@ -124,7 +124,16 @@ Web-Endpunkte (Sitzung + `X-Saga: 1`):
 
 Der Titel ist die Titel-Spalte der Datenbank. Zeilen im Papierkorb, archivierte Zeilen und Eintrags-Vorlagen zählen
 nicht. **Eingebetteter Text** einer Zeile (und Grundlage von `text_hash` = SHA-256, UTF-8):
-`Titel \n Inhalt \n Schlagworte (", "-getrennt) \n Projekt` – leere Teile entfallen, höchstens 8 000 Zeichen.
+`Titel \n Inhalt \n Schlagworte (", "-getrennt) \n Projekt \n Seiteninhalt` – leere Teile entfallen, höchstens 8 000
+Zeichen. Seiteninhalt (2691) = Klartext der Blöcke wie bei Suche und Vorschau. Ohne Seiteninhalt ist der Text wie vor
+2691 (vorhandene Vektoren bleiben gültig); ändert sich nur der Seiteninhalt, ändert sich `text_hash`, und der Abgleich
+bettet die Zeile neu ein (Ereignis `page.content`, entprellt wie §3). Der Wortindex des Rückfalls (§4.4) und die
+Titel-Prüfung von `remember` (§5) kennen den Seiteninhalt ebenfalls.
+
+**Ein Vektor je Erinnerung (bewusste Entscheidung, 2691):** kein Zerlegen in mehrere Vektoren pro Zeile, `mem_vec`
+bleibt ein Vektor je `note_id`. Erinnerungen sind heute kürzer als 2 000 Zeichen, bge-m3 verträgt 8 k Token; längere
+Seiteninhalte werden für das Einbetten auf 8 000 Zeichen gekappt. Das Zerlegen (Abschnitte, mehrere Vektoren, bester
+Abschnitt zählt) kommt mit dem Tagebuch.
 
 ## 3. Vektoren (Migration 42, Tabelle `mem_vec`)
 
@@ -235,6 +244,9 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   **Zweistufig (2679):** Standard sind Überschriften – `kurz` = Inhalt mit zusammengefasstem Leerraum, höchstens 160
   Zeichen, an einer Wortgrenze mit „…“. Den vollen Inhalt liest man gezielt nur für passende Treffer (MCP `get_page` mit
   der id) oder für alle mit `"voll": true` (dann `inhalt` bis 2 000 Zeichen und `schlagworte` statt `kurz`, wie vor 2679).
+  Zweite Stufe also: `get_page` der id oder `voll: true`. Seit 2691 bringt `voll` zusätzlich `"details"` = Seiteninhalt
+  als Markdown (nur wenn nicht leer), höchstens 8 000 Zeichen; ist er länger, steht `"details_abgeschnitten": true` dabei
+  (ganz: `get_page`). `kontext` bleibt ohne details.
   Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer nur für `recall_used` und den Dauerbrenner-Abzug.
   `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
   Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
@@ -257,6 +269,17 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   einen vorhandenen Hinweis). Nur wenn `fehlt` nicht leer ist.
   Zusätzlich (2603) `"sensibel"?: true|false` (Kontrollkästchen, §2; ohne Spalte → `ignoriert`). Im Schattenmodus legt
   remember die Verknüpfungen „ähnlich“ an (§12.2).
+  Zusätzlich (2691) `"details"?: "Markdown"` (höchstens 50 000 Zeichen, sonst 400; keine Zeichenkette → 400) = voller
+  Kontext; wird zum **Seiteninhalt** der neuen Zeile, über den normalen Speicherpfad wie `create_row` mit `markdown`
+  (Revision, Versionen, Live-Ereignisse, Webhooks). `inhalt` ist dann die Kurzfassung. Ohne `details` wie bisher.
+  Hinweise (2691, blockieren nie, an `hinweis` angehängt nach `fehlt`):
+  - `inhalt` länger als 300 Zeichen und kein `details` → „„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in
+    inhalt und den vollen Kontext in details.“
+  - Titel zu allgemein → „Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter)
+    wird besser gefunden.“ Allgemein heißt: weniger als 3 bedeutungstragende Wörter (ab 3 Zeichen, ohne Füllwörter wie
+    beim Rückfall §4.4), **oder** ab 20 Zeilen steht jedes dieser Wörter in mindestens 10 % der Zeilen (Dokumentfrequenz
+    aus dem Wortindex des Kontos – genau dieses Wort, ohne Trigramme; der Index darf für diese Prüfung bis 10 min alt
+    sein).
 
 Stufe 3 (2601/2603):
 - `POST /api/v1/memory/nap` `{"stimmung", "gedanke", "valenz"?, "erregung"?, "faeden"?: [..], "ort"?, "projekt"?}`
@@ -279,7 +302,7 @@ Stufe 3 (2601/2603):
 | Werkzeug | Klasse | Rückgängig | Argumente |
 |---|---|---|---|
 | `recall` | own (merkt sich Treffer) | final | `text`, `projekt`?, `limit`? (1–10), `voll`? (boolean) |
-| `remember` | own | delete_only | wie REST (+ `sensibel`?, boolean); Antwort wie REST samt `fehlt`/`optionen`, Beschreibung bittet, die sechs Felder möglichst immer mitzugeben |
+| `remember` | own | delete_only | wie REST (+ `sensibel`?, boolean, + `details`?, string, 2691); Antwort wie REST samt `fehlt`/`optionen`/Hinweisen, Beschreibung bittet, die sechs Felder möglichst immer mitzugeben, `inhalt` als Kurzfassung und den Kontext in `details` |
 | `nap` (2601) | own | delete_only | `stimmung`, `gedanke`, `valenz`?, `erregung`?, `faeden`? (array string, ≤ 5), `ort`?, `projekt`? |
 | `wake` (2601) | read | – | – |
 | `recall_used` (2603) | own (schreibt Zähler, 2679) | final | `ids` (array integer, 1–10) |
