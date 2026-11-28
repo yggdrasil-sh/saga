@@ -53,6 +53,16 @@ def waiting():
                          "AND wait_event_type='Lock' AND pid <> pg_backend_pid()").fetchall()
 
 
+def lock_timeouts():
+    """lock_timeout aller Verbindungen im Pool (alle gleichzeitig ausgeliehen) - SET LOCAL darf an keiner haengen bleiben."""
+    import db
+    from contextlib import ExitStack
+    n = max(1, db.pool().get_stats().get("pool_size", 1))
+    with ExitStack() as st:
+        cs = [st.enter_context(connect()) for _ in range(n)]
+        return {c.execute("SHOW lock_timeout").fetchone()[0] for c in cs}
+
+
 def setting_ai():
     with connect() as c:
         r = c.execute("SELECT v FROM setting WHERE k='ai'").fetchone()
@@ -128,9 +138,13 @@ def main():
     set_lang("de")
     cleanup()
     old = setting_ai()
+    base = lock_timeouts()
     try:
         part_a()
         part_b()
+        now = lock_timeouts()
+        ok("C1: lock_timeout bleibt an keiner Pool-Verbindung haengen (SET LOCAL endet mit der Transaktion)", now == base,
+           (base, now))
     finally:
         put_ai(old)
         cleanup()
