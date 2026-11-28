@@ -506,7 +506,7 @@ Gültige ids = Zeilen der gebundenen Datenbank, die in einer Spur des Kontos der
 (beide nicht sensibel, keine Schnappschüsse): Link vorhanden → `w = w_eff(t)`, `g' = w + 0,2·(1 − w)`,
 `u' = min(0,5, u + 0,05, g')`, treffer + 1, zuletzt = t (`verstaerkt`); kein Link → neu mit Herkunft gemeinsam, g = 0,30,
 u = 0,10, treffer 1 (`neu`). Modus aus: 200 mit `schatten: false`, keine Wirkung auf Verknüpfungen (gezählt wird
-trotzdem, §4.3). Nur das verstärkt Gewichte. Die Ausbreitung (§12.5) rechnet mit `spec` und `dauer` wie der recall.
+trotzdem, §4.3). Nur das verstärkt Gewichte. Die Ausbreitung (§12.5) rechnet mit `spec` und `dauer` wie der recall, aber ohne den Abstand zum Besten (`rel_gap`): Ein Treffer, den nur dieser Abstand verwirft, zählt im Schatten als „plain“ (`neu_limit` statt `neu`) – nur die Statistik, nie die Antwort.
 **Je Spur und Paar höchstens einmal:** stehen beide ids schon unter `genutzt` ihrer (jüngsten passenden) Spur, wird das
 Paar übersprungen – fünf gleiche Meldungen wirken wie eine; `genutzt` bleibt ohne Doppel. Ein neuer recall mit denselben
 Treffern ist eine neue Spur und darf wieder verstärken.
