@@ -3528,6 +3528,11 @@ PUT /api/chat/privacy
   gültig). Ein Passkey oder eine Authenticator-App, die erst in dieser Sitzung bzw. nach dieser Anmeldung angelegt
   wurde, bestätigt nichts (`403` mit Text); `methods` und `POST /api/account/security/options` bzw.
   `/api/chat/reauth/options` bieten solche Faktoren gar nicht erst an. Ältere Server: kein `403` beim Hinzufügen.
+- **Ein Feld „Passwort oder Code“ (2499):** `POST /api/account/security/confirm` und `POST /api/chat/reauth` nehmen
+  neben `password`, `code` und `passkey` auch `{secret}`: Der Server prüft 6 Ziffern bei einem Konto mit
+  Authenticator-App erst als Code, dann als Passwort, sonst nur als Passwort (wie die OAuth-Zustimmung). Damit geht auch
+  ein Passwort aus 6 Ziffern (z. B. LDAP). Ein falscher Wert zählt bei beiden Sperren je einmal. `code` und `password`
+  verhalten sich unverändert. Ältere Server kennen `secret` nicht (`403`, dann wie bisher `code`/`password` schicken).
 - **Nextcloud-Blöcke:** Im Seiteninhalt (`GET /api/notes/{id}`) und im Status (`GET /api/notes/{id}/nc`) steht als
   `author` fremder Blöcke der Handle; `?a=` beim Abruf und das Zurückspeichern nehmen ihn an. Eigene Blöcke behalten den
   eigenen Namen (Vergleich mit dem eigenen Konto wie bisher).

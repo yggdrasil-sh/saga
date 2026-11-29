@@ -546,25 +546,6 @@ def _form(raw):
         return None
 
 
-def _confirm_secret(request, uid, secret):
-    """N4: Eingabe (6 Ziffern, Konto mit Authenticator-App) erst als Code pruefen, dann als Passwort - ein Passwort aus
-    6 Ziffern bleibt so moeglich. Je Versuch dieselben Zaehler/Sperren wie mfa.confirm. -> Fehlertext oder None."""
-    if not mfa.supported(user_info(uid)):
-        return t("Bitte bestätigen: Passwort, Code oder Passkey.")
-    have = mfa.methods(uid, request)
-    msg = t("Bitte bestätigen: Passwort, Code oder Passkey.")
-    v = secret.strip()
-    # erst der Code (6 Ziffern, Konto mit App): sonst zaehlte jede Bestaetigung per Code als falsches Passwort fuer die
-    # Anmeldesperre (auth.note_fail, Bereich "") - ein falscher Code zaehlt nur im Bereich "mfa"
-    if "totp" in have and re.fullmatch(r"\d{6}", v):
-        msg = mfa.confirm(request, uid, {"code": v})
-        if msg is None:
-            return None
-    if "password" in have:
-        return mfa.confirm(request, uid, {"password": secret})
-    return msg
-
-
 @router.post("/oauth/authorize")
 async def oauth_authorize_post(request: Request):
     """Zustimmung bzw. Ablehnung (Formular der Zustimmungsseite)."""
@@ -590,7 +571,7 @@ async def oauth_authorize_post(request: Request):
         return _error_page(request, t("Diese Anfrage ist abgelaufen oder ungültig. Bitte starte die Verbindung in der App neu."))
     if one.get("action") == "confirm":
         # dieselbe Bestaetigung wie POST /api/account/security/confirm (mfa.confirm, setzt sec_at) - Passwort oder Code
-        msg = await run_in_threadpool(_confirm_secret, request, uid, one.get("secret") or "")
+        msg = await run_in_threadpool(mfa.confirm_secret, request, uid, one.get("secret") or "")
         if msg:
             return _consent(request, rid, err=msg)
         request.session["sec_at"] = int(time.time())

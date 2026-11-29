@@ -133,7 +133,11 @@ function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDat
     await p.waitForSelector('#hk-api-tokens .mfa-confirm input[type=password], #hk-api-tokens .api-newtok', { timeout: 8000 });
     if (await p.$('#hk-api-tokens .mfa-confirm input[type=password]')) {
       await p.fill('#hk-api-tokens .mfa-confirm input[type=password]', PASS);
+      const cfq = p.waitForRequest(r => r.url().endsWith('/api/account/security/confirm'), { timeout: 8000 }).catch(() => null);
       await p.click('#hk-api-tokens .mfa-confirm .btn-primary');
+      // 2499: ein Feld "Passwort oder Code" -> secret (der Server prueft 6 Ziffern erst als Code, dann als Passwort)
+      const cfb = await cfq.then(r => r && r.postDataJSON()).catch(() => null);
+      ok('Bestaetigen schickt secret (nicht 6 Ziffern = Code)', cfb && cfb.secret === PASS && !('code' in cfb) && !('password' in cfb), cfb && Object.keys(cfb));
     }
     await p.waitForSelector('#hk-api-tokens .api-newtok input', { timeout: 8000 });
     const tok = await p.inputValue('#hk-api-tokens .api-newtok input');

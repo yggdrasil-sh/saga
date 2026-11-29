@@ -560,11 +560,33 @@ def confirm(request, uid, b, area="", kind="confirm", key="wa_c"):
             return None
         auth.note_fail(uid, ip, "mfa")
         return t("Der Code stimmt nicht.")
+    if isinstance(b.get("secret"), str) and not b.get("password"):
+        return confirm_secret(request, uid, b["secret"], area=area, kind=kind, key=key)
     pw = b.get("password")
     if not isinstance(pw, str) or not pw or len(pw) > 200:
         return t("Bitte bestätigen: Passwort, Code oder Passkey.")
     user, _err = auth.authenticate(uid, pw, ip, True, area=area)
     return None if user and user["username"] == uid else t("Passwort falsch.")
+
+
+def confirm_secret(request, uid, secret, area="", kind="confirm", key="wa_c"):
+    """Ein Feld "Passwort oder Code" (Bugs-DB 2499, wie die OAuth-Zustimmung seit N4): 6 Ziffern bei einem Konto mit
+    Authenticator-App erst als Code pruefen, dann als Passwort - ein Passwort aus 6 Ziffern (z. B. LDAP) bleibt so
+    moeglich. Jede Pruefung laeuft ueber confirm mit ihren eigenen Zaehlern/Sperren: ein falscher Wert zaehlt einmal
+    als falscher Code (Bereich "mfa") und einmal als falsches Passwort (Anmeldesperre, LDAP-Drossel), nie doppelt im
+    selben Zaehler und nie an einem vorbei. Code zuerst, sonst zaehlte jede Bestaetigung per Code als falsches
+    Passwort. -> Fehlertext oder None."""
+    msg = t("Bitte bestätigen: Passwort, Code oder Passkey.")
+    if not supported(user_info(uid)):
+        return msg
+    have = methods(uid, request)
+    if "totp" in have and re.fullmatch(r"[0-9]{6}", secret.strip()):
+        msg = confirm(request, uid, {"code": secret.strip()}, area=area, kind=kind, key=key)
+        if msg is None:
+            return None
+    if "password" in have:
+        return confirm(request, uid, {"password": secret}, area=area, kind=kind, key=key)
+    return msg
 
 
 def methods(uid, request=None):

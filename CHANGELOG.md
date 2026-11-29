@@ -486,6 +486,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `replace_page_content` sichert jetzt immer, `update_block` ebenso, außer der Aufruf folgt direkt auf die eigene
   letzte Änderung desselben Tokens (dann die übliche Drossel, damit viele Block-Änderungen hintereinander den Verlauf
   nicht mit Zwischenschritten füllen). Die Beschreibungen beider Werkzeuge sagen das jetzt genau.
+- **Bestätigen mit einem Passwort aus 6 Ziffern (2499):** Die Bestätigung vor API-Tokens, Änderungen unter „Anmeldung
+  & Sicherheit“ und „Neu beginnen“ im Chat schickte 6 Ziffern immer als Code der Authenticator-App. Ein Passwort aus
+  6 Ziffern (z. B. LDAP) ging dort nicht. Das Web schickt das Feld jetzt als `secret`, und der Server prüft es wie die
+  OAuth-Zustimmung (eine gemeinsame Funktion): 6 Ziffern bei einem Konto mit Authenticator-App erst als Code, dann als
+  Passwort. Ein falscher Wert zählt bei beiden Sperren je einmal, die bisherigen Sperren gelten weiter; `code` und
+  `password` bleiben unverändert ([docs/APP-API.md](docs/APP-API.md)).
 - **Formel, die eine weiter hinten stehende Formel verwendet, rechnet wieder (2748):** Die Formeln einer Zeile liefen in
   der Reihenfolge der Spalten. Stand die verwendete Formel weiter rechts, war sie noch nicht gerechnet und das Ergebnis
   blieb leer. Jetzt rechnet der Server in der Reihenfolge der Abhängigkeiten.

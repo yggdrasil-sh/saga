@@ -60,7 +60,7 @@
           var v = pw.value.trim();
           if (!v) { pw.focus(); return; }
           ok.disabled = true; status(st, T('Wird geprüft …'));
-          api('POST', '/api/account/security/confirm', /^\d{6}$/.test(v) ? { code: v } : { password: pw.value })
+          api('POST', '/api/account/security/confirm', { secret: pw.value })   // Server: 6 Ziffern erst als Code, dann als Passwort (2499)
             .then(done).catch(function (e) { ok.disabled = false; status(st, e.message, 'err'); pw.select(); });
         }
         ok.addEventListener('click', send);

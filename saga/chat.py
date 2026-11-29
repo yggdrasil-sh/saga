@@ -689,10 +689,11 @@ def _reauth_need(request, uid):
 
 
 def _check_reauth(request, uid, b):
-    """Passwort (password), Code der Authenticator-App (code) oder Passkey (passkey: Antwort auf /api/chat/reauth/options)
-    -> Fehlertext oder None. Mit Passkey/Code klappt es auch ohne Passwort (2.1)."""
+    """Passwort (password), Code der Authenticator-App (code), Passwort oder Code in einem Feld (secret, mfa.confirm_secret)
+    oder Passkey (passkey: Antwort auf /api/chat/reauth/options) -> Fehlertext oder None. Mit Passkey/Code klappt es auch
+    ohne Passwort (2.1)."""
     b = b or {}
-    if not any(b.get(k) for k in ("password", "code", "passkey")):
+    if not any(b.get(k) for k in ("password", "code", "secret", "passkey")):
         return t("Zum Neubeginnen bitte dein Passwort eingeben.")
     return mfa.confirm(request, uid, b, area="chat", kind="chat", key="wa_chat")
 

@@ -453,6 +453,7 @@ def flows():
     auth.save_setting("mfa", {"require": "none", "oidc_mfa": False, "oidc_acr": ""})
 
     m3b()
+    geheim6()
 
     # --- SSO-Konten: kein Saga-2FA ---------------------------------------------------------------------------------
     so = client("zf-sso", login_at=int(time.time()))
@@ -551,6 +552,68 @@ def m3b():
     ok(f"M3b: ... und bestaetigt damit nichts ({s})", s == 403 and "nach dieser Anmeldung" in d.get("error", ""), d)
     with connect() as c, c:
         c.execute("DELETE FROM login_fail WHERE key LIKE '%zf-m3b%'")
+
+
+def geheim6():
+    """Bugs-DB 2499: Bestaetigen mit einem Feld "Passwort oder Code" (secret, wie die OAuth-Zustimmung). 6 Ziffern sind
+    nicht mehr blind ein Code: Konto mit Passwort aus 6 Ziffern (z. B. LDAP; lokal nur per Datenbank, die Richtlinie
+    verlangt mehr) bestaetigt damit, ein Code der Authenticator-App weiterhin. Ein falscher Wert zaehlt je Zaehler
+    genau einmal (Passwort-Sperre und - nur mit App - Bereich "mfa")."""
+    u, six = "zf-six", "314159"
+    auth.create_user(u, PW, "Sechs Ziffern")
+    with connect() as c, c:
+        c.execute("UPDATE users SET password_hash=? WHERE username=?", (auth.hash_password(six), u))
+
+    def fails():
+        with connect() as c:
+            return [c.execute("SELECT COUNT(*) FROM login_fail WHERE key=?", (k,)).fetchone()[0] for k in ("u:" + u, "mfa:u:" + u)]
+
+    now = time.time()
+    a = client(u, since=now, login_at=int(now))
+    s, d = a.api("POST", "/api/account/security/confirm", {"secret": six})
+    ok(f"2499: ohne App: Passwort aus 6 Ziffern bestaetigt ({s})", s == 200 and fails() == [0, 0], [d, fails()])
+    s, d = a.api("POST", "/api/account/security/confirm", {"code": six})
+    ok(f"2499: ... Feld code bleibt Code (alte Clients unveraendert, 403) ({s})", s == 403, d)
+    with connect() as c, c:
+        c.execute("DELETE FROM login_fail WHERE key LIKE ?", ("%" + u + "%",))
+    s, d = a.api("POST", "/api/chat/reauth", {"secret": six})
+    ok(f"2499: Chat \"Neu beginnen\": Passwort aus 6 Ziffern ueber secret ({s})", s == 200 and fails() == [0, 0], [d, fails()])
+    # Authenticator-App einrichten (Ersteinrichtung: frische Anmeldung reicht), dann eine spaetere Sitzung
+    s, d = a.api("POST", "/api/account/totp/setup")
+    sec = base64.b32decode((d.get("secret") or "").replace(" ", ""))
+    used = {"last": step_now() - 2}
+    code, _st = next_code(sec, used)
+    ok("2499: Authenticator-App eingerichtet", a.api("POST", "/api/account/totp/confirm", {"code": code})[0] == 200)
+    time.sleep(0.2)
+    now = time.time()
+    b = client(u, since=now, login_at=int(now))
+    ok("2499: ... spaetere Sitzung bietet Passwort und App an",
+       set(b.api("GET", "/api/account/security")[1].get("methods") or []) >= {"password", "totp"})
+    s, d = b.api("POST", "/api/account/security/confirm", {"secret": next_code(sec, used)[0]})
+    ok(f"2499: mit App: gueltiger Code ueber secret bestaetigt, kein Fehlversuch ({s})", s == 200 and fails() == [0, 0], [d, fails()])
+    s, d = b.api("POST", "/api/account/security/confirm", {"secret": six})
+    ok(f"2499: mit App: Passwort aus 6 Ziffern bestaetigt (erst Code, dann Passwort; der Code-Versuch zaehlt) ({s}, {fails()})",
+       s == 200 and fails() == [0, 1], [d, fails()])
+    with connect() as c, c:
+        c.execute("DELETE FROM login_fail WHERE key LIKE ?", ("%" + u + "%",))
+    st = step_now()
+    near = {totp(sec, x) for x in range(st - 2, st + 3)} | {six}
+    wrong = next(x for x in ("271828", "161803", "141421", "173205") if x not in near)
+    s, d = b.api("POST", "/api/account/security/confirm", {"secret": wrong})
+    ok(f"2499: falsche 6 Ziffern -> 403, je ein Fehlversuch fuer Passwort und Code ({s}, {fails()})", s == 403 and fails() == [1, 1], [d, fails()])
+    s, d = b.api("POST", "/api/account/security/confirm", {"secret": "falsch-falsch-1"})
+    ok(f"2499: falsches Passwort -> 403, nur ein Passwort-Fehlversuch ({s}, {fails()})", s == 403 and fails() == [2, 1], [d, fails()])
+    # bestehende Sperre gilt weiter: Code-Bereich voll -> ein gueltiger Code ueber secret bestaetigt nicht
+    with connect() as c, c:
+        for _ in range(10):
+            c.execute("INSERT INTO login_fail (key, ts) VALUES (?,?)", ("mfa:u:" + u, time.time()))
+    s, d = b.api("POST", "/api/account/security/confirm", {"secret": next_code(sec, used)[0]})
+    ok(f"2499: Code-Sperre voll -> gueltiger Code ueber secret abgewiesen, zaehlt als falsches Passwort ({s}, {fails()})",
+       s == 403 and fails() == [3, 11], [d, fails()])
+    s, d = b.api("POST", "/api/account/security/confirm", {"secret": six})
+    ok(f"2499: ... Passwort aus 6 Ziffern geht weiter ({s}, {fails()})", s == 200 and fails() == [0, 11], [d, fails()])
+    with connect() as c, c:
+        c.execute("DELETE FROM login_fail WHERE key LIKE ?", ("%" + u + "%",))
 
 
 def admin_key(html):
