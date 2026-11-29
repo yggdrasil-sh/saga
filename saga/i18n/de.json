@@ -545,6 +545,7 @@
  "Die Tageszeile gibt es nur in Saga selbst – nicht über API-Schlüssel.": "Die Tageszeile gibt es nur in Saga selbst – nicht über API-Schlüssel.",
  "Diese Seite kannst du nicht öffnen.": "Diese Seite kannst du nicht öffnen.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.",
+ "Du telefonierst gerade schon – beende zuerst das laufende Gespräch, dann kannst du annehmen.": "Du telefonierst gerade schon – beende zuerst das laufende Gespräch, dann kannst du annehmen.",
  "Eingebettetes Bild (data:) nicht übernommen – dem Token fehlt der Bereich „{s}“.": "Eingebettetes Bild (data:) nicht übernommen – dem Token fehlt der Bereich „{s}“.",
  "Eingebettetes Bild nicht übernommen – nur PNG, JPEG, WebP oder GIF (kein SVG).": "Eingebettetes Bild nicht übernommen – nur PNG, JPEG, WebP oder GIF (kein SVG).",
  "Eingebettetes Bild ungültig (Base64 oder Inhalt passt nicht zum Typ).": "Eingebettetes Bild ungültig (Base64 oder Inhalt passt nicht zum Typ).",

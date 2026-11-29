@@ -942,7 +942,10 @@
       c.connT = setTimeout(function () { if (live(c) && !c.connected) iceFailed(c); }, 30000);
     }).catch(function (e) {
       if (!live(c) || e === null) return;
-      fail(c, e.status === 409 ? T('Der Anruf ist schon beendet oder wurde auf einem anderen Gerät angenommen.') : e.message);
+      // 2.6 (Bugs-DB 2376): 409 busy = ich telefoniere schon (anderes Geraet/Tab) - Text des Servers
+      var gone = e.status === 409 && !(e.data && e.data.busy);
+      if (e.status === 409 && e.data && e.data.busy) c.id = null;   // kein /end: der Anruf klopft weiter an (wie dial)
+      fail(c, gone ? T('Der Anruf ist schon beendet oder wurde auf einem anderen Gerät angenommen.') : e.message);
     });
   }
 

@@ -545,6 +545,7 @@
  "Die Tageszeile gibt es nur in Saga selbst – nicht über API-Schlüssel.": "Строка дня доступна только в самой Saga – не через API-ключи.",
  "Diese Seite kannst du nicht öffnen.": "Эту страницу ты открыть не можешь.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "Этот токен может загружать только в разрешённые деревья страниц – укажите page_id.",
+ "Du telefonierst gerade schon – beende zuerst das laufende Gespräch, dann kannst du annehmen.": "Ты уже разговариваешь – сначала заверши текущий звонок, затем можно ответить.",
  "Eingebettetes Bild (data:) nicht übernommen – dem Token fehlt der Bereich „{s}“.": "Встроенное изображение (data:) не перенесено – у токена нет области «{s}».",
  "Eingebettetes Bild nicht übernommen – nur PNG, JPEG, WebP oder GIF (kein SVG).": "Встроенное изображение не перенесено – только PNG, JPEG, WebP или GIF (без SVG).",
  "Eingebettetes Bild ungültig (Base64 oder Inhalt passt nicht zum Typ).": "Встроенное изображение некорректно (Base64 или содержимое не соответствует типу).",

@@ -4270,6 +4270,12 @@ unverändert; erkennbar an `waiting1` in `GET /api/calls/config` → `features`.
   „3 verpasste Anrufe von Ben“).
 - Ausnahme bzw. Wiederholungsanruf während Nicht stören, wenn die Person gerade telefoniert: klopft an (bzw. besetzt mit
   `in_call: "busy"`).
+- **Annehmen nur ohne laufendes Gespräch (2.6, Bugs-DB 2376):** `POST /api/calls/{id}/answer` (bzw. bei 1:1 über Knoten
+  `POST /api/calls/{id}/join` der angerufenen Person) antwortet `409 {ok: false, busy: true, in_call: true, error, call}`,
+  solange die Person ein anderes angenommenes Gespräch hat – auch auf einem anderen eigenen Gerät oder in einem anderen
+  Tab. Der Anruf klingelt bzw. klopft weiter an (Ablehnen geht). Es gibt nie zwei Gespräche parallel: „Beenden und
+  annehmen“ heißt erst `POST /api/calls/{id}/end` des laufenden Gesprächs (bestätigt), dann annehmen. Ein Gerät ohne
+  das laufende Gespräch zeigt beim Anklopfen nur „Ablehnen“.
 
 | Ereignis / Feld | Bedeutung |
 |---|---|
@@ -4278,6 +4284,7 @@ unverändert; erkennbar an `waiting1` in `GET /api/calls/config` → `features`.
 | `waiting: true` (`call.ring`, `call.invite`, Anruf-Objekt) | Anklopfen – nicht klingeln, Hinweis im laufenden Gespräch |
 | `quiet: true` (`call.invite`, Anruf-Objekt) | zurückgehalten bzw. stille Einladung |
 | `again: true` (409 beim Anrufen) | schon angeklopft – besetzt bis zum Ende des Gesprächs |
+| `in_call: true` (409 beim Annehmen) | eigenes anderes Gespräch läuft noch – erst beenden (2.6, Bugs-DB 2376) |
 | `hold` (Chat-Eintrag `kind: "call"`, Glocke `call.missed`) | Grund der Weiche, nur für die angerufene Person (2.6, Bugs-DB 2375) |
 
 **Grund am Chat-Eintrag und an der Glocke (2.6, Bugs-DB 2375):** Der Chat-Eintrag `kind: "call"` (1:1 direkt und 1:1 über

@@ -545,6 +545,7 @@
  "Die Tageszeile gibt es nur in Saga selbst – nicht über API-Schlüssel.": "The daily line is only available in Saga itself – not via API keys.",
  "Diese Seite kannst du nicht öffnen.": "You can't open this page.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "This token may only upload into shared page trees – please specify page_id.",
+ "Du telefonierst gerade schon – beende zuerst das laufende Gespräch, dann kannst du annehmen.": "You are already on a call – end the current call first, then you can answer.",
  "Eingebettetes Bild (data:) nicht übernommen – dem Token fehlt der Bereich „{s}“.": "Embedded image (data:) not imported – the token lacks the scope “{s}”.",
  "Eingebettetes Bild nicht übernommen – nur PNG, JPEG, WebP oder GIF (kein SVG).": "Embedded image not imported – only PNG, JPEG, WebP or GIF (no SVG).",
  "Eingebettetes Bild ungültig (Base64 oder Inhalt passt nicht zum Typ).": "Embedded image invalid (Base64, or content does not match the type).",

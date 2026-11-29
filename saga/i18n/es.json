@@ -545,6 +545,7 @@
  "Die Tageszeile gibt es nur in Saga selbst – nicht über API-Schlüssel.": "La línea del día solo está disponible en Saga, no mediante claves API.",
  "Diese Seite kannst du nicht öffnen.": "No puedes abrir esta página.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "Este token solo puede subir en árboles de páginas autorizados: indica page_id.",
+ "Du telefonierst gerade schon – beende zuerst das laufende Gespräch, dann kannst du annehmen.": "Ya estás en una llamada: termina primero la llamada actual y luego podrás contestar.",
  "Eingebettetes Bild (data:) nicht übernommen – dem Token fehlt der Bereich „{s}“.": "Imagen incrustada (data:) no importada: al token le falta el ámbito «{s}».",
  "Eingebettetes Bild nicht übernommen – nur PNG, JPEG, WebP oder GIF (kein SVG).": "Imagen incrustada no importada: solo PNG, JPEG, WebP o GIF (sin SVG).",
  "Eingebettetes Bild ungültig (Base64 oder Inhalt passt nicht zum Typ).": "Imagen incrustada no válida (Base64 o el contenido no coincide con el tipo).",

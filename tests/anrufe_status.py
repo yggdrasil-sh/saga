@@ -16,7 +16,8 @@ Einladung, kein Push · features waiting1 · klingelnder (noch nicht angenommene
 IN_CALL nur fuer angenommene Anrufe; ring_gate fuer Gruppen, Personen anderer Server und unbekannte Art · Ende zu Ende
 "im Anruf" bei Chat-Partnern (chat.status in_call/available live; mit Online-Status aus kein Ereignis) · eine Uhr: Anruf-
 und Push-Weiche entscheiden mit verstellter Testuhr gleich (Nicht stoeren mit Ende, Wiederholungsanruf, Sammelmeldung).
-Wegwerf-Konten ca-s*; raeumt auf."""
+Annehmen auf einem anderen eigenen Geraet waehrend des Gespraechs (Bugs-DB 2376, /answer und 1:1 ueber Knoten /join): 409
+busy/in_call, kein zweites Gespraech; erst beenden, dann annehmen geht. Wegwerf-Konten ca-s*; raeumt auf."""
 import http.server
 import json
 import os
@@ -39,7 +40,8 @@ CAPS = ["reneg", "want", "bye", "screen2", "multi"]
 WAIT = CAPS + ["waiting1"]
 TOK = {"voip": "e1" * 32, "apns": "e2" * 32}
 USERS = [("ca-sa", "Anna Status"), ("ca-sb", "Ben Status"), ("ca-sc", "Cora Status"), ("ca-sd", "Dora Status"),
-         ("ca-se", "Emil Status"), ("ca-sf", "Frieda Status"), ("ca-sg", "Gabi Status"), ("ca-sh", "Hanna Status")]
+         ("ca-se", "Emil Status"), ("ca-sf", "Frieda Status"), ("ca-sg", "Gabi Status"), ("ca-sh", "Hanna Status"),
+         ("ca-si", "Ida Status"), ("ca-sj", "Jonas Status")]
 CALLS = {"enabled": True, "stun": "stun:stun.example.org:3478", "turn_urls": "", "turn_mode": "rest", "turn_secret": "", "turn_user": "",
          "turn_password": "", "turn_ttl": 43200, "relay_only": False, "ring_s": 45, "horn": False, "horn_on_y": True}
 
@@ -135,7 +137,7 @@ def answer(B, dev, cid, frm):
 
 def run():
     P = {u: A_.Person(u) for u, _ in USERS}
-    A, B, Cc, D, E, F, G, H = (P[u] for u, _ in USERS)
+    A, B, Cc, D, E, F, G, H, I, J = (P[u] for u, _ in USERS)
     apns_setup(B)
     ab, cb, db_, eb, fb, gb, hb = (A_.dm(x, B) for x in (A, Cc, D, E, F, G, H))
     sB, sA = A_.Stream(B.k), A_.Stream(A.k)
@@ -348,6 +350,66 @@ def run():
     status(B, state="available")
     HD.setting(horn=False)
     in_call_part(G, B, Cc, gb)               # Gabi: Anna/Emil/Frieda haben die Paar-Grenze (3/min) schon fast erreicht
+    answer_elsewhere(B, B2, I, J, sB)
+
+
+def answer_elsewhere(B, B2, I, J, sB):
+    """Bugs-DB 2376: Ben telefoniert auf seinem ersten Geraet, Jonas klopft an. Annehmen auf dem zweiten Geraet (bzw. einem
+    anderen Tab) -> 409 busy/in_call mit eigenem Text, kein zweites Gespraech, der Anruf klopft weiter an. "Beenden und
+    annehmen" (erst das Gespraech beenden, dann annehmen - wie Web und Apps) geht wie bisher. Dasselbe fuer 1:1 ueber Knoten
+    (Annehmen = POST /join)."""
+    ib, jb = A_.dm(I, B), A_.dm(J, B)
+    t1, s, _ = A_.call(I, B, ib)
+    s2, _ = answer(B, B.dev, t1, I)
+    R_.caps_put(B, B.dev, WAIT)                  # nach dem Annehmen (answer ohne caps setzt die Faehigkeiten des Geraets)
+    R_.caps_put(B, B2, WAIT)
+    ok(f"2376: Gespraech Ida - Ben auf Bens erstem Geraet ({s}, {s2})", s == 200 and s2 == 200)
+    k1, s, _ = A_.call(J, B, jb)
+    ok(f"... Jonas klopft an ({s}, {hold(k1)})", s == 200 and hold(k1) == ("knock", "ringing", None))
+    mB = sB.mark()
+    s, d = answer(B, B2, k1, J)
+    busy = s == 409 and d.get("busy") is True and d.get("in_call") is True
+    ok(f"... Annehmen auf dem zweiten Geraet: 409 busy + in_call, eigener Text ({s}, {d.get('in_call')}, {d.get('error')})",
+       busy and "beende zuerst" in (d.get("error") or ""))
+    kc = d.get("call") or {}
+    ok(f"... kein zweites Gespraech: Anruf klopft weiter an, das erste laeuft ({hold(k1)}, {hold(t1)}, {kc.get('state')})",
+       hold(k1) == ("knock", "ringing", None) and hold(t1)[1] == "active" and kc.get("state") == "ringing")
+    time.sleep(1.0)
+    ok("... kein call.state active zu Jonas' Anruf",
+       not [e for e in sB.ev[mB:] if e[0] == "call.state" and e[1].get("call_id") == k1 and e[1].get("state") == "active"])
+    s, d = answer(B, B.dev, k1, J)
+    ok(f"... auch vom Geraet des Gespraechs ohne vorheriges Ende: 409 ({s}, {d.get('in_call')})",
+       s == 409 and d.get("in_call") is True)
+    end(B, t1)
+    s, d = answer(B, B2, k1, J)
+    ok(f"... Beenden und annehmen (erst Ende, dann Annehmen): 200, aktiv ({s}, {hold(t1)}, {hold(k1)})",
+       s == 200 and hold(t1)[1] == "ended" and hold(k1)[1] == "active")
+    end(J, k1)
+
+    # 1:1 ueber Knoten: Annehmen = join
+    HD.setting(horn=True, horn_all=True)
+    HD.node(True)
+    t2, s, _ = A_.call(I, B, ib)
+    s2, _ = answer(B, B.dev, t2, I)
+    for dv in (B.dev, B2):
+        HD.caps(B, HD.CAPS + ["waiting1"], dv)
+    HD.caps(J, HD.CAPS)
+    h1, s3, d = HD.hcall(J, jb)
+    dm = (d.get("call") or {}).get("dm")
+    ok(f"... Knoten: Gespraech laeuft, Jonas klopft ueber den Knoten an ({s}, {s2}, {s3}, {dm}, {hold(h1)})",
+       s == 200 and s2 == 200 and s3 == 200 and dm is True and hold(h1)[:2] == ("knock", "ringing"))
+    HD.fresh()
+    s, d = req("POST", f"/api/calls/{h1}/join", B.k, {"device": B2["id"], "role": "member", "caps": HD.CAPS + ["waiting1"]})
+    ok(f"... Annehmen per join auf dem zweiten Geraet: 409 busy + in_call ({s}, {d.get('in_call')}, {d.get('join_block')}, "
+       f"{hold(h1)})", s == 409 and d.get("busy") is True and d.get("in_call") is True and "join_block" not in d
+       and hold(h1)[:2] == ("knock", "ringing"))
+    end(B, t2)
+    HD.fresh()
+    s, d = req("POST", f"/api/calls/{h1}/join", B.k, {"device": B2["id"], "role": "member", "caps": HD.CAPS + ["waiting1"]})
+    ok(f"... nach dem Ende: Annehmen per join geht ({s}, {(d.get('call') or {}).get('state')})",
+       s == 200 and (d.get("call") or {}).get("state") == "active")
+    end(J, h1)
+    HD.setting(horn=False)
 
 
 def in_call_part(A, B, Cc, ab):

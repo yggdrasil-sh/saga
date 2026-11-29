@@ -1556,6 +1556,17 @@ def _talking(c, uid, cid=""):
         "AND k.state='active' AND k.kind='group' AND k.id<>? LIMIT 1", (uid, cid)).fetchone())
 
 
+def talk_block(c, uid, call):
+    """2.6 (Bugs-DB 2376): Annehmen (POST /answer, 1:1 ueber Knoten POST /join), waehrend uid schon spricht (_talking: ein
+    anderes Gespraech, z. B. auf einem anderen Geraet oder in einem anderen Tab) -> 409 {busy, in_call}, der Anruf klingelt
+    weiter (Ablehnen bleibt moeglich). Wie "Beenden und annehmen" im Web und in den Apps: erst das laufende Gespraech mit
+    bestaetigtem Ende auflegen, dann annehmen - es laufen nie zwei Gespraeche parallel. Sonst None."""
+    if not _talking(c, uid, call["id"]):
+        return None
+    msg = t("Du telefonierst gerade schon – beende zuerst das laufende Gespräch, dann kannst du annehmen.")
+    return chat._no_store({"ok": False, "busy": True, "in_call": True, "error": msg, "call": _dict(c, call, uid)}, 409)
+
+
 def _can_wait(c, uid, now=None):
     """Melden ALLE aktiven Chat-Geraete von uid "waiting1" (PUT /api/calls/caps)? Aktiv wie dm_peer_check (Lebenszeichen
     in 30 Tagen; nur alte Geraete: dann alle). Ohne Geraet: nein."""
@@ -1721,6 +1732,9 @@ async def api_answer(cid: str, request: Request):
         if call["state"] != "ringing" or call["created"] + ring_s() < now:
             return chat._no_store({"error": t("Der Anruf ist schon beendet oder wurde auf einem anderen Gerät angenommen."),
                                    "call": _dict(c, call, uid)}, 409)
+        err = talk_block(c, uid, call)                   # 2.6 (Bugs-DB 2376): nie zwei Gespraeche
+        if err:
+            return err
         sig = _sealed_map(b.get("signals"), {call["caller_device"]})
         if sig is None:
             return _bad(t("ungültige Angabe"))
@@ -2019,6 +2033,10 @@ async def api_join(cid: str, request: Request):
             return err
         if not _my_device(c, uid, dev):
             return _bad(t("Dieses Gerät ist für Chats nicht (mehr) angemeldet."), 403)
+        if _dmh(call) and call["callee"] == uid and call["state"] == "ringing":   # Annehmen = join (Bugs-DB 2376)
+            err = talk_block(c, uid, call)
+            if err:
+                return err
         note_caps(c, uid, dev, caps)
         if call.get("lead") is not None and FED is not None:
             sig = _sealed_map(b.get("signals"), most=SIG_TARGETS_MAX) if b.get("signals") else {}

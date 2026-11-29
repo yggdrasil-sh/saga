@@ -545,6 +545,7 @@
  "Die Tageszeile gibt es nur in Saga selbst – nicht über API-Schlüssel.": "บรรทัดประจำวันใช้ได้เฉพาะใน Saga เท่านั้น ไม่ใช่ผ่านคีย์ API",
  "Diese Seite kannst du nicht öffnen.": "คุณเปิดหน้านี้ไม่ได้",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "โทเค็นนี้อัปโหลดได้เฉพาะในแผนผังหน้าที่อนุญาต – โปรดระบุ page_id",
+ "Du telefonierst gerade schon – beende zuerst das laufende Gespräch, dann kannst du annehmen.": "คุณกำลังอยู่ในสายอยู่แล้ว – วางสายปัจจุบันก่อน แล้วจึงรับสายได้",
  "Eingebettetes Bild (data:) nicht übernommen – dem Token fehlt der Bereich „{s}“.": "ไม่ได้นำเข้ารูปที่ฝัง (data:) – โทเค็นไม่มีขอบเขต “{s}”",
  "Eingebettetes Bild nicht übernommen – nur PNG, JPEG, WebP oder GIF (kein SVG).": "ไม่ได้นำเข้ารูปที่ฝัง – รองรับเฉพาะ PNG, JPEG, WebP หรือ GIF (ไม่รองรับ SVG)",
  "Eingebettetes Bild ungültig (Base64 oder Inhalt passt nicht zum Typ).": "รูปที่ฝังไม่ถูกต้อง (Base64 หรือเนื้อหาไม่ตรงกับชนิด)",

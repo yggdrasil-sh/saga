@@ -470,6 +470,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Anrufe: Annehmen auf einem zweiten Gerät während eines Gesprächs (2376):** Klopfte ein Anruf an, während das eigene
+  Gespräch auf einem anderen Gerät oder in einem anderen Tab lief, hätte ein Annehmen dort ein zweites, paralleles
+  Gespräch eröffnet. Der Server lehnt das Annehmen jetzt ab („Du telefonierst gerade schon – beende zuerst das laufende
+  Gespräch …“), der Anruf klopft weiter an; „Beenden und annehmen“ im laufenden Gespräch geht wie bisher. Gilt auch für
+  1:1-Anrufe über einen Knoten.
 - **„Erste Schritte“-Frage drängt sich nicht mehr vor (2406):** Die Frage „Möchtest du eine kurze Einführung?“ erscheint
   nicht mehr über einem offenen Menü (etwa dem Benutzermenü) und nicht mehr gleich in dem Moment, in dem man einen Dialog
   schließt, sondern erst, wenn die Oberfläche kurz frei ist. Wegklicken oder Escape heißt jetzt „später“ für diesen Tab:
