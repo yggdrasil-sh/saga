@@ -2,7 +2,9 @@
 hk-test-a/b ohne Passwort (wie tools/stack-remote.sh), um-anna/um-ben/um-cora/um-dora mit Passwort UMG_PW.
 UMG_ALLOWED = "Freigegebene interne Hosts" (Attrappen). UMG_MESH_MAX=3 senkt die
 Mesh-Grenze (z. B. browser_meeting_gruppe ueber den Knoten: vier Personen > 3 -> Knoten statt Mesh-Rueckfall).
-UMG_FIRST_STEPS (Standard nein): Trigger, der jedem neuen Konto "Erste Schritte" mit Nein beantwortet; "frage" = ohne. Aufruf: PYTHONPATH=. python tools/testumgebung/konten.py <datei>"""
+UMG_FIRST_STEPS (Standard nein): Trigger, der jedem neuen Konto "Erste Schritte" mit Nein beantwortet; "frage" = ohne, dazu
+das frische Konto w0-fs (SAGA_FS_USER, browser_leere_zustaende.js; Bugs-DB 2478).
+Aufruf: PYTHONPATH=. python tools/testumgebung/konten.py <datei>"""
 import base64, json, os, shlex, sys
 from itsdangerous import TimestampSigner
 import auth, db
@@ -20,7 +22,10 @@ for u, n in NAMES:
 with db.connect() as c, c:
     for u in ("hk-test-a", "hk-test-b") + tuple(u for u, _ in NAMES):
         c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, 'first_steps', ?) ON CONFLICT (uid, k) DO NOTHING", (u, json.dumps({"state": "no"})))
-if os.environ.get("UMG_FIRST_STEPS", "nein") != "frage":
+FS = os.environ.get("UMG_FIRST_STEPS", "nein") == "frage"
+if FS:                                     # 2478: frisches Konto ohne Antwort und ohne Seiten (DB des Laufs ist neu)
+    auth.get_user("w0-fs") or auth.create_user("w0-fs", pw, "Frida Frisch")
+else:
     # Bugs-DB 2347: auch Konten, die eine Reihe erst spaeter selbst anlegt (z. B. Browser-Reihen mit eigenen Konten ohne
     # tests/testkonten.py), haben "Nein" schon beantwortet - derselbe Eintrag wie POST /api/first-steps {"answer": "no"}.
     # Nur in der DB dieses Laufs (wird danach geloescht); aus mit UMG_FIRST_STEPS=frage.
@@ -55,6 +60,8 @@ def ck(u):
 out = {"CK": ck("hk-test-a"), "CK2": ck("hk-test-b"), "HANDLE1": core.local_ref("hk-test-a"), "HANDLE2": core.local_ref("hk-test-b"),
        "SAGA_USER": "um-anna", "SAGA_USER2": "um-ben", "SAGA_USER3": "um-cora", "SAGA_USER4": "um-dora",
        "SAGA_NAME2": NAMES[1][1], "SAGA_NAME3": NAMES[2][1], "SAGA_USERS": ",".join(u for u, _ in NAMES)}
+if FS:
+    out["SAGA_FS_USER"] = "w0-fs"
 for k in ("SAGA_PASS", "SAGA_PASS2", "SAGA_PASS3", "SAGA_PASS4"):
     out[k] = pw
 with open(sys.argv[1], "w") as fh:     # Datei statt stdout: db/auth schreiben eigene Hinweise nach stdout

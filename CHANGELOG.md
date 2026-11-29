@@ -470,6 +470,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **„Erste Schritte“-Frage drängt sich nicht mehr vor (2406):** Die Frage „Möchtest du eine kurze Einführung?“ erscheint
+  nicht mehr über einem offenen Menü (etwa dem Benutzermenü) und nicht mehr gleich in dem Moment, in dem man einen Dialog
+  schließt, sondern erst, wenn die Oberfläche kurz frei ist. Wegklicken oder Escape heißt jetzt „später“ für diesen Tab:
+  Die Frage kommt dort nicht nach jedem Neuladen wieder, erst in einem neuen Tab oder Fenster, bis sie beantwortet ist.
 - **MCP: Bilder lassen sich in Seiten einfügen (2569):** Neues Werkzeug `upload_image` (Bereich `write:files`) legt
   ein Bild (Base64; PNG, JPEG, WebP oder GIF, kein SVG) wie der Web-Upload ab – mit derselben Kontingent- und
   Rechteprüfung, der Inhalt muss zum angegebenen Typ passen, höchstens so groß wie im Web. `![Alt](/files/<id>)` wird in

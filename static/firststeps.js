@@ -17,16 +17,27 @@
       return r;
     });
   }
-  // nicht ueber anderen Dialogen, nicht in eingebetteten Ansichten und nie waehrend eines Anrufs (auch klingelnd oder mit
-  // der Leiste "Hierher uebernehmen") - wie die Apps; dann alle 2 s erneut, hoechstens 2 min, sonst beim naechsten Laden
+  // nicht ueber anderen Dialogen oder offenen Menues (Bugs-DB 2406), nicht in eingebetteten Ansichten und nie waehrend
+  // eines Anrufs (auch klingelnd oder mit der Leiste "Hierher uebernehmen") - wie die Apps; dann alle 2 s erneut,
+  // hoechstens 2 min, sonst beim naechsten Laden
   function blocked() {
     var C = window.HKCalls;
     return !!(document.querySelector('.hk-ask, .hk-modal, .cl-win, .cl-run') || document.body.classList.contains('embed')
+      || (HK.menuOpen && HK.menuOpen())
       || (C && ((C.busy && C.busy()) || (C.ringing && C.ringing().length) || (C.held && C.held().length))));   // 2.6: Anklopf-/stille Leiste
   }
+  // 2406: weggeklickt/Escape = "spaeter" fuer diesen Tab (sessionStorage) - sonst kaeme die Frage nach jedem Laden wieder
+  var LATER = 'hk-fs-later';
+  function laterSet() { try { sessionStorage.setItem(LATER, '1'); } catch (e) { /* ohne Speicher: naechstes Laden fragt */ } }
+  function laterGet() { try { return sessionStorage.getItem(LATER) === '1'; } catch (e) { return false; } }
+  // 2406: war die Oberflaeche belegt (Dialog, Menue), erst nach zwei freien Pruefungen fragen - nicht sofort beim
+  // Schliessen, wenn der Fokus gerade zum Ausloeser zurueckkehrt oder gleich der naechste Dialog folgt
+  var busy = false;
   function later(n) {
-    if (asked || !F.st || !F.st.ask || document.body.classList.contains('embed')) return;
-    if (!blocked()) { ask(); return; }
+    if (asked || !F.st || !F.st.ask || laterGet() || document.body.classList.contains('embed')) return;
+    if (blocked()) busy = true;
+    else if (!busy) { ask(); return; }
+    else busy = false;
     if (n < 60) setTimeout(function () { later(n + 1); }, 2000);
   }
   function ask() {
@@ -35,7 +46,7 @@
     HK.ask({ title: T('Möchtest du eine kurze Einführung?'),
       text: T('Saga legt dir eine Seite „Erste Schritte“ mit ein paar Häkchen an: Profilbild, Chats, App, erste Seite und Aufgabe. Was du erledigt hast, hakt Saga selbst ab – und die Seite kannst du jederzeit löschen.'),
       ok: T('Ja, gern'), cancel: T('Nein, danke'), dismiss: null }).then(function (yes) {
-      if (yes === null) return null;                   // weggeklickt/Escape: nichts speichern, beim naechsten Laden wieder
+      if (yes === null) { laterSet(); return null; }   // weggeklickt/Escape: nichts speichern, in einem neuen Tab wieder
       return answer(!!yes).then(function (r) { if (yes && r.page) open(r.page); });
     }).catch(function (e) { HK.toast(e.message); });
   }
