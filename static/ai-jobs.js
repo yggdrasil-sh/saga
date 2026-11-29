@@ -276,12 +276,24 @@
     w.appendChild(el('span', null, text || T('Das wurde seitdem geändert.')));
     if (typeof url === 'string' && url) {
       var b = btn(T('Alte Fassung ansehen'), 'btn-quiet kj-old', function () {
+        // Bugs-DB 2723: zeichnet ein Live-Ereignis das Detail bis zur Antwort neu, haengt dieser Knopf nicht mehr im
+        // Dokument - dann am neuen Knopf derselben Aenderung einfuegen (gesucht ab dem naechsten Vorfahren, der noch haengt)
+        var li = b.closest('.kj-change'), key = li && li.dataset.change, ups = [];
+        for (var n = b.parentNode; n && n.querySelectorAll; n = n.parentNode) ups.push(n);
         api('GET', url).then(function (v) {
+          var at = b, host = null;
+          if (!b.isConnected) {
+            host = ups.filter(function (x) { return x.isConnected; })[0];
+            at = host && key != null ? [].filter.call(host.querySelectorAll('.kj-change .kj-old'), function (x) {
+              return x.closest('.kj-change').dataset.change === key; })[0] : null;
+            if (!at) return;
+          }
           var pre = el('div', 'kj-oldtext'); pre.setAttribute('role', 'region'); pre.setAttribute('aria-label', T('Alte Fassung'));
           if (v.title) pre.appendChild(el('strong', null, v.title));
           pre.appendChild(el('pre', null, v.text || ''));
-          if (b.nextSibling && b.nextSibling.classList && b.nextSibling.classList.contains('kj-oldtext')) b.parentNode.removeChild(b.nextSibling);
-          b.parentNode.insertBefore(pre, b.nextSibling);
+          var nx = at.nextSibling;
+          if (nx && nx.classList && nx.classList.contains('kj-oldtext')) at.parentNode.removeChild(nx);
+          at.parentNode.insertBefore(pre, at.nextSibling);
         }).catch(function (e) { HK.toast(e.message); });
       });
       w.appendChild(b);

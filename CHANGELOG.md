@@ -470,6 +470,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Aufträge: „Alte Fassung ansehen“ zeigt wieder etwas, wenn das Detail neu gezeichnet wird (2723):** Kam
+  zwischen Klick und Antwort ein Live-Ereignis mit neuem Stand, landete die alte Fassung am schon ersetzten Knopf und
+  man sah nichts. Jetzt erscheint sie am neuen Knopf derselben Änderung.
 - **Anruf-Knoten ausgelastet auch beim 1:1-Start (2427):** Ein 1:1-Anruf über Knoten fällt auf direkt zurück, wenn kein
   Knoten frei ist. Waren die Knoten nur ausgelastet, hieß es bisher trotzdem „Anruf-Knoten nicht erreichbar – direkt
   verbunden“. Jetzt meldet der Server das wie beim Beitreten mit `busy: true` (auch im föderierten Direkt-Chat, über

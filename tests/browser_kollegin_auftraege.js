@@ -126,17 +126,41 @@ async function reihe(br) {
   await p.evaluate((id) => document.querySelectorAll('.kj-item').length && [...document.querySelectorAll('.kj-item')].find((i) => /Ben/.test(i.textContent)).click(), conf.job);
   const K = await until(() => p.evaluate(() => { const d = document.querySelector('.kj-detail:not([hidden]) .kj-changed'); return d && d.textContent; }));
   ok('Konflikt: „Das wurde seitdem geändert.“ statt Rückgängig', K && /Das wurde seitdem geändert\./.test(K), K);
-  // 2530: ein Abgleich/Live-Ereignis kurz nach dem Klick zeichnet das Detail neu (Firefox) - die Antwort landet dann am
-  // alten Knopf und der neue zeigt nichts (App-Fehler, Bugs-DB 2723). Auf den Text der alten Fassung warten, sonst
-  // noch einmal klicken - jeder weitere Klick wird als INFO gezaehlt, damit der Fehler sichtbar bleibt.
-  let old = null;
-  for (let i = 0; i < 4 && !old; i++) {
-    if (i) console.log('INFO 2723: „Alte Fassung ansehen“ Klick ' + (i + 1) + ' noetig (Detail neu gezeichnet)');
-    await p.click('.kj-detail .kj-old');
-    old = await until(() => p.evaluate(() => { const o = document.querySelector('.kj-detail .kj-oldtext pre');
-      return o && /Pavillon/.test(o.textContent) && o.closest('.kj-oldtext').textContent; }), 3000);
+  // 2723 (gefunden bei 2530, Firefox): ein Live-Ereignis zeichnet das Detail zwischen Klick auf „Alte Fassung ansehen“
+  // und Antwort neu - gezielt erzeugt: Antwort per route zurueckgehalten, Auftrag mit geaendertem Stand („updated“)
+  // ausgeliefert und „ai.job.changed“ geschickt. Der Text muss trotzdem beim ersten Klick erscheinen (am neuen Knopf).
+  const vurl = new URL((((await api('GET', '/api/ai/jobs/' + conf.job)).d.changes || []).map((c) => c.version_url)
+    .find(Boolean)) || '/-', BASE).href;
+  const jobPath = '/api/ai/jobs/' + conf.job, isVer = (u) => u.href === vurl, isJob = (u) => u.pathname === jobPath;
+  let held = false, release = null; const gate = new Promise((r) => { release = r; });
+  const onVer = async (route) => { held = true; await gate; await route.continue(); };
+  const bump = async (route) => { const r = await route.fetch(); const j = await r.json(); j.updated = (j.updated || 0) + 1;
+    await route.fulfill({ response: r, json: j }); };
+  const changed = () => p.evaluate((id) => document.dispatchEvent(new CustomEvent('hk-live',
+    { detail: { type: 'ai.job.changed', data: { id: id, state: 'erledigt' } } })), conf.job);
+  await p.route(isVer, onVer);
+  await p.evaluate(() => { window.__kjBtn = document.querySelector('.kj-detail .kj-old'); });
+  await p.click('.kj-detail .kj-old');
+  const asked = await until(() => held, 5000);
+  await p.route(isJob, bump); await changed();
+  const redrawn = await until(() => p.evaluate(() => !!window.__kjBtn && !window.__kjBtn.isConnected
+    && !!document.querySelector('.kj-detail .kj-old')), 5000);
+  await p.unroute(isJob, bump); release();
+  const old = await until(() => p.evaluate(() => { const o = document.querySelector('.kj-detail .kj-oldtext pre');
+    return o && /Pavillon/.test(o.textContent) && o.closest('.kj-oldtext').textContent; }), 5000);
+  await p.unroute(isVer, onVer);
+  ok('2723: Detail zwischen Klick und Antwort neu gezeichnet – „Alte Fassung“ zeigt beim 1. Klick den Stand vor Marin',
+    asked && redrawn && old && /Pavillon/.test(old) && !/umgeschrieben/.test(old), { asked, redrawn, old });
+  { // zurueck auf den echten Stand: zeichnet noch einmal neu, die offene „Alte Fassung“ bleibt dabei erhalten
+    await p.evaluate(() => { window.__kjH = document.querySelector('.kj-detail .kj-dtitle');
+      window.__kjOld = document.querySelector('.kj-detail .kj-oldtext'); });
+    await changed();
+    const back = await until(() => p.evaluate(() => !window.__kjH.isConnected
+      && !!document.querySelector('.kj-detail .kj-dtitle')), 5000);
+    const still = await p.evaluate(() => { const o = document.querySelector('.kj-detail .kj-oldtext');
+      return !!o && o === window.__kjOld; });
+    ok('2723: Neuzeichnen bei neuem Stand behält die offene „Alte Fassung“', back && still, { back, still });
   }
-  ok('„Alte Fassung ansehen“ zeigt den Stand vor Marin', old && /Pavillon/.test(old) && !/umgeschrieben/.test(old), old);
   await shot('saga-konflikt-dunkel');
   { // 2515 Pruefer prr2: Abgleich (erstes hello, hello, resync) zeichnet das Detail nicht neu - „Alte Fassung“ bleibt offen
     const gets = []; const onReq = (r) => { if (r.method() === 'GET' && /\/api\/ai\/jobs\/\d+$/.test(r.url())) gets.push(r.url()); };
