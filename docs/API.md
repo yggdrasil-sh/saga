@@ -283,7 +283,10 @@ verschachtelte Blöcke mit `parent` = ID des Toggles/der Spalten bzw. des synchr
 ohne den Schalter bleibt die Antwort wie bisher. `replace_page_content` ersetzt den ganzen Inhalt (`rev` aus `get_page`
 ist Pflicht, Konflikt → „Seite wurde inzwischen geändert (rev …)“), `update_block` und `set_checkbox` arbeiten wie
 `/api/v1/pages/{id}/blocks` bzw. `/checkbox` (oben), `trash_page` legt in den Papierkorb, `archive_page` archiviert bzw.
-holt zurück (beides nur eigene Seiten). Änderungen kommen wie Web-Änderungen bei offenen Editoren an.
+holt zurück (beides nur eigene Seiten). Änderungen kommen wie Web-Änderungen bei offenen Editoren an. Den bisherigen
+Stand sichert `replace_page_content` immer als Version, `update_block` ebenso – folgt ein Aufruf desselben Tokens direkt
+auf dessen eigene letzte Änderung, gilt die übliche 5-Minuten-Drossel des Verlaufs (auf Seiten anderer: eigene
+Zwischenstände höchstens einer je Minute).
 **Datenbanken und Widgets anlegen:** `create_database` (Bereiche `write:db` **und** `write:pages`; `title`, `parent_id` –
 Pflicht bei Tokens mit `roots` –, `icon`, `properties: [{name, type, options?}]`, `views: [{type, name?, group_by?,
 date_by?, end_by?, filters?, sorts?}]`, `title_name`, `embed_in_page`). Typen: `text`, `number` (`format`: `percent`/`euro`), `select`,

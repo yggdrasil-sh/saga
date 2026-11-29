@@ -481,6 +481,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **MCP: `replace_page_content` und `update_block` sichern den alten Stand im Verlauf (2742):** Die 5-Minuten-Drossel
+  des Versionsverlaufs konnte den Stand vor dem Ersetzen verschlucken, obwohl die Werkzeugbeschreibung ihn verspricht.
+  `replace_page_content` sichert jetzt immer, `update_block` ebenso, außer der Aufruf folgt direkt auf die eigene
+  letzte Änderung desselben Tokens (dann die übliche Drossel, damit viele Block-Änderungen hintereinander den Verlauf
+  nicht mit Zwischenschritten füllen). Die Beschreibungen beider Werkzeuge sagen das jetzt genau.
 - **Formel, die eine weiter hinten stehende Formel verwendet, rechnet wieder (2748):** Die Formeln einer Zeile liefen in
   der Reihenfolge der Spalten. Stand die verwendete Formel weiter rechts, war sie noch nicht gerechnet und das Ergebnis
   blieb leer. Jetzt rechnet der Server in der Reihenfolge der Abhängigkeiten.

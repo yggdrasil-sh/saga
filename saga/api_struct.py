@@ -634,18 +634,6 @@ def _templates_plan(owner, dbid, role, schema, hide, b):
     return plan
 
 
-def _keep_version(owner, nid):
-    """markdown ersetzt den Inhalt einer bestehenden Vorlage: den bisherigen Stand vorher immer als Version sichern (sonst
-    greift die 5-Minuten-Drossel von notes._snapshot und ein eben gespeicherter Stand fehlt im Verlauf)."""
-    import time
-    from saga.notes import _snapshot
-    with _db() as c, c:
-        old = c.execute("SELECT title, body, format, rev, locked, updated_by FROM note WHERE id=? AND uid=? AND deleted_at IS NULL",
-                        (int(nid), owner)).fetchone()
-        if old:
-            _snapshot(c, owner, int(nid), old, time.time(), force=True, author=old[5], by=owner)
-
-
 def _templates_apply(tok, dbid, plan):
     """Plan schreiben wie das Web. Scheitert dabei etwas (z. B. ein Personen-Wert, eine Grenze), verwirft das die in diesem
     Aufruf neu angelegten Vorlagen wieder; schon geschriebene Aenderungen an bestehenden Vorlagen und am Schema bleiben."""
@@ -665,10 +653,10 @@ def _templates_apply(tok, dbid, plan):
                     _relay(_note_update(tok.uid, d["id"], {"template": True}, "api"))
                 except _Reply as r:
                     _relay(r.resp)
-            elif "markdown" in req:
-                _keep_version(tok.uid, x["nid"])
             if req:
-                page_update(tok, x["nid"], req)
+                # markdown ersetzt den Inhalt einer bestehenden Vorlage: bisherigen Stand immer als Version sichern (sonst
+                # greift die 5-Minuten-Drossel von notes._snapshot, Bugs-DB 2742)
+                page_update(tok, x["nid"], req, keep_version=x["nid"] not in made and "markdown" in req)
     except Fail:
         for nid in made:
             note_trash(tok.uid, nid, "api")

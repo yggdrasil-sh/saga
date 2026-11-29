@@ -1082,11 +1082,15 @@ def body_checks(c, owner, nid, uid, old_body, old_fmt, body, caps, acc, trusted=
     return body, sync_plan
 
 
-def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, trusted=False):
+def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, trusted=False, keep_version=False, own_rev=None):
     """caps: Faehigkeiten des Clients bzw. der Gegenstelle (client_caps; Foederation: Faehigkeiten des Peers).
     editor/trusted (2.5, nur saga.collab): der Server materialisiert als Eigentuemer uid einen Inhalt, den editor (zuletzt)
     live geschrieben hat - jedes Update wurde schon fuer seine Person geprueft (body_checks trusted); updated_by,
-    Versionen, Erwaehnungen und Ereignisse nennen editor."""
+    Versionen, Erwaehnungen und Ereignisse nennen editor.
+    keep_version (Bugs-DB 2742, MCP replace_page_content/update_block, update_templates): den bisherigen Inhalt vor dem
+    Schreiben immer als Version sichern (ohne 5-Minuten-Drossel; die Drossel fuer Nicht-Eigentuemer bleibt, s. _snapshot)
+    - ausser own_rev ist gesetzt und gleich der aktuellen rev (der Stand stammt vom selben Aufrufer, dann gilt die
+    uebliche Drossel)."""
     by_ = editor or uid
     sets, args, merged, row_changed, sync_plan, sync_res = [], [], None, None, None, None
     with _db() as c, c:
@@ -1366,7 +1370,8 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
             # Speichern ohne rev ueber fremden Stand: die ueberschriebene Fassung bleibt als Version erhalten - mit Autor
             # (erzwungene Sicherungen von Nicht-Eigentuemern gedrosselt, s. _snapshot)
             _snapshot(c, owner, nid, old, now, force=shrink or bool(b.get("overwrite")) or foreign
-                      or bool(merged and (merged["conflicts"] or merged["lost"] or merged.get("title_lost"))), author=old[5], by=by_)
+                      or bool(merged and (merged["conflicts"] or merged["lost"] or merged.get("title_lost")))
+                      or bool(keep_version and (own_rev is None or own_rev != old[3])), author=old[5], by=by_)
         if content:
             sets.append("rev=rev+1")
             sets.append("updated_by=?"); args.append(by_)            # fuer den Konflikt-Hinweis bei anderen

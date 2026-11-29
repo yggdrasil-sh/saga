@@ -28,7 +28,9 @@ import hashlib
 import json
 import re
 import secrets
+import threading
 import unicodedata
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Callable
 
@@ -129,7 +131,8 @@ _RAW = [
     ("replace_page_content", "write:pages", "Den GANZEN Inhalt einer Seite durch Markdown ersetzen (Eigenschaften und Titel "
      "bleiben). rev aus get_page ist Pflicht: wurde die Seite inzwischen geändert, kommt ein Konflikt – dann neu lesen. "
      "Nicht darstellbare Blöcke (Widgets, eingebettete Datenbanken, synchronisierte Blöcke …) gehen dabei verloren; "
-     "für einzelne Stellen update_block nehmen. Der alte Stand bleibt als Version erhalten." + _IMG_DESC,
+     "für einzelne Stellen update_block nehmen. Der alte Stand bleibt als Version erhalten (auf Seiten anderer eigene "
+     "Zwischenstände höchstens einer je Minute)." + _IMG_DESC,
      {"id": _s("integer", "ID der Seite"), "markdown": _s("string", "Neuer Inhalt als Markdown"),
       "rev": _s("integer", "rev aus get_page")}, ["id", "markdown", "rev"], True),
     ("update_block", "write:pages", "Einen Block oder Abschnitt einer Seite gezielt ändern; alle anderen Blöcke bleiben "
@@ -138,8 +141,9 @@ _RAW = [
      "zur nächsten Überschrift gleicher oder höherer Ebene; die Überschrift bleibt, außer das Markdown beginnt mit einer "
      "eigenen Überschrift; Standard bei heading), insert_after (Markdown nach dem Block bzw. am Ende des Abschnitts "
      "einfügen), delete (Block entfernen; per heading den ganzen Abschnitt). Leeres Markdown bei replace_section nur mit "
-     "allow_empty: true (leert den Abschnitt, die Überschrift bleibt) – sonst Fehler. Ohne rev gilt der gerade gelesene Stand."
-     + _IMG_DESC,
+     "allow_empty: true (leert den Abschnitt, die Überschrift bleibt) – sonst Fehler. Ohne rev gilt der gerade gelesene Stand. "
+     "Der alte Stand bleibt als Version erhalten; folgt ein Aufruf direkt auf die eigene letzte Änderung, höchstens alle "
+     "5 Minuten." + _IMG_DESC,
      {"id": _s("integer", "ID der Seite"), "block_id": _s("string", "ID des Blocks"), "heading": _s("string", "Text der Überschrift"),
       "markdown": _s("string", "Ersatz bzw. einzufügender Inhalt als Markdown"),
       "mode": _s("string", "replace_block | replace_section | insert_after | delete",
@@ -506,6 +510,25 @@ def _int(a, k, need=True):
 _IMG_MD = re.compile(r"!\[((?:\\.|[^\]\\]){0,300})\]\(" + r"(?:[^()\s]{0,200}?)/files/([0-9a-f]{24})\b")
 
 
+# Bugs-DB 2742: welche rev ein Token zuletzt selbst per replace_page_content/update_block geschrieben hat. update_block
+# sichert den bisherigen Stand immer als Version, ausser er ist genau dieser eigene Stand (dann die uebliche 5-Minuten-
+# Drossel) - so bleibt jeder Stand von anderen (Web, App, andere Tokens) erhalten, ohne dass eine Folge vieler
+# Block-Aenderungen den Verlauf (hoechstens VERSION_MAX Fassungen) mit Zwischenschritten fuellt. Nur im Speicher: fehlt
+# ein Eintrag (Neustart, verdraengt), wird gesichert; eine fremde Aenderung erhoeht immer die rev, passt also nie.
+_OWN_REV, _OWN_MAX, _OWN_LOCK = OrderedDict(), 4096, threading.Lock()
+
+
+def _own_rev(tok, nid, rev=None):
+    k = (tok.uid, tok.id, int(nid))
+    with _OWN_LOCK:
+        if rev is None:
+            return _OWN_REV.get(k)
+        _OWN_REV[k] = rev
+        _OWN_REV.move_to_end(k)
+        while len(_OWN_REV) > _OWN_MAX:
+            _OWN_REV.popitem(last=False)
+
+
 def _rev(a, need=True):
     v = a.get("rev")
     if v is None and not need:
@@ -605,11 +628,12 @@ def _dispatch(tok, name, a):
         if not isinstance(a.get("markdown"), str):
             raise Fail(400, t("ungültige Angabe"))
         try:
-            _, d = api_v1.page_update(tok, nid, {"markdown": a["markdown"], "rev": _rev(a)})
+            _, d = api_v1.page_update(tok, nid, {"markdown": a["markdown"], "rev": _rev(a)}, keep_version=True)
         except Fail as f:
             if f.status == 409:
                 raise Fail(409, api_v1.conflict_msg(tok, nid))
             raise
+        _own_rev(tok, nid, d.get("rev"))
         out = {"ok": True, "rev": d.get("rev")}
         if d.get("notes"):
             out["notes"] = d["notes"]
@@ -617,7 +641,10 @@ def _dispatch(tok, name, a):
     if name == "update_block":
         b = {k: a[k] for k in ("block_id", "heading", "markdown", "mode", "allow_empty") if a.get(k) is not None}
         b["rev"] = _rev(a, False)
-        _, d = api_v1.block_update(tok, _int(a, "id"), b)
+        nid = _int(a, "id")
+        _, d = api_v1.block_update(tok, nid, b, keep_version=True, own_rev=_own_rev(tok, nid))
+        if d.get("updated") is not None:                # nur nach einem Schreiben (unveraendert: rev ist evtl. fremd)
+            _own_rev(tok, nid, d.get("rev"))
         return json.dumps({k: d.get(k) for k in ("ok", "rev", "mode", "target", "ids", "notes") if k != "notes" or d.get(k)},
                           ensure_ascii=False)
     if name == "set_checkbox":

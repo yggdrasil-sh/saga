@@ -595,6 +595,38 @@ try:
     bl = blocks_of(RM)
     ok("replace_page_content mit rev -> ersetzt, neue rev", not err and json.loads(txt)["rev"] == rv + 1 and len(bl) == 2 and bl[0]["data"]["text"] == "Neu", txt)
 
+    # 2742: replace_page_content sichert den alten Stand immer (die 5-Minuten-Drossel des Verlaufs greift nicht),
+    # update_block ebenso - ausser direkt nach der eigenen letzten Aenderung desselben Tokens (kein Zumuellen)
+    def vtexts(nid):
+        return [call("GET", f"/api/notes/{nid}/versions/{v['id']}", A)[1].get("text") or ""
+                for v in call("GET", f"/api/notes/{nid}/versions", A)[1] or []]
+    VP = call("POST", "/api/notes", A, {"title": "MCP Verlauf", "parent_id": R})[1]["id"]
+    call("PATCH", f"/api/notes/{VP}", A, {"format": "blocks", "body": json.dumps({"blocks": [Pp("v0", "Fassung Eins")]})})
+    vr = meta(T, VP)[1]["rev"]
+    n0 = len(vtexts(VP))
+    e1_, t1_, _ = tool(T, "replace_page_content", id=VP, markdown="Fassung Zwei", rev=vr)
+    e2_, t2_, _ = tool(T, "replace_page_content", id=VP, markdown="Fassung Drei", rev=vr + 1)
+    vt = vtexts(VP)
+    ok("2742 replace_page_content zweimal kurz hintereinander: beide alten Staende im Verlauf", not e1_ and not e2_
+       and any("Fassung Eins" in x for x in vt) and any("Fassung Zwei" in x for x in vt) and len(vt) == n0 + 2
+       and blocks_of(VP)[0]["data"]["text"] == "Fassung Drei", (t1_, t2_, vt))
+    call("PATCH", f"/api/notes/{VP}", A, {"format": "blocks", "body": json.dumps({"blocks": [Pp("v1", "Web Vier"), Pp("v2", "Absatz")]})})
+    e3_, t3_, _ = tool(T, "update_block", id=VP, block_id="v2", markdown="Absatz neu")
+    vt = vtexts(VP)
+    ok("2742 update_block nach einer Aenderung im Web (kurz nach der letzten Version): Web-Stand im Verlauf", not e3_
+       and any("Web Vier" in x and "Absatz" in x and "Absatz neu" not in x for x in vt), (t3_, vt))
+    e4_, t4_, _ = tool(T, "update_block", id=VP, block_id="v2", markdown="Absatz neuer")
+    e5_, t5_, _ = tool(T, "update_block", id=VP, block_id="v1", markdown="Web Vier (KI)")
+    ok("2742 update_block direkt nach eigener Aenderung: keine weiteren Zwischenstaende (uebliche Drossel)", not e4_ and not e5_
+       and len(vtexts(VP)) == len(vt) and [b["data"]["text"] for b in blocks_of(VP)] == ["Web Vier (KI)", "Absatz neuer"], (t4_, t5_))
+    TV2 = call("POST", "/api/account/api-tokens", A, {"name": "MCP Verlauf 2", "scopes": ["mcp", "read:pages", "write:pages"]})[1]["token"]
+    e6_, t6_, _ = tool(TV2, "update_block", id=VP, block_id="v2", markdown="Absatz anderes Token")
+    ok("2742 update_block mit anderem Token direkt danach: Stand des ersten Tokens im Verlauf", not e6_
+       and any("Web Vier (KI)" in x and "Absatz neuer" in x for x in vtexts(VP)), (t6_, vtexts(VP)))
+    tl2 = {x["name"]: x for x in rpc(T, "tools/list")[1]["result"]["tools"]}
+    ok("2742 Beschreibungen nennen die Sicherung", "als Version erhalten" in tl2["replace_page_content"]["description"]
+       and "als Version erhalten" in tl2["update_block"]["description"])
+
     # Rechte: Ansehen/Kommentieren -> Fehler, Bearbeiten -> geht; gesperrt; roots; fremde Seite; Text-Notiz
     BS = call("POST", "/api/notes", X, {"title": "B geteilt"})[1]["id"]
     call("PATCH", f"/api/notes/{BS}", X, {"format": "blocks", "body": json.dumps({"blocks": [H("bh", "Kopf"), CL("bc", [IT("Punkt B")])]})})

@@ -450,7 +450,8 @@ def page_create(tok, b):
     return 201, out
 
 
-def page_update(tok, nid, b):
+def page_update(tok, nid, b, keep_version=False):
+    """keep_version (Bugs-DB 2742): bisherigen Inhalt immer als Version sichern (pages._note_update)."""
     from saga.pages import _Reply, _note_update, note_get
     with _db() as c:
         owner, role = _guard(c, tok, nid, "edit")
@@ -474,7 +475,7 @@ def page_update(tok, nid, b):
     if not req or set(req) == {"rev"}:
         raise Fail(400, t("nichts zu ändern"))
     try:
-        d = _relay(_note_update(tok.uid, int(nid), req, "api"))
+        d = _relay(_note_update(tok.uid, int(nid), req, "api", keep_version=keep_version))
     except _Reply as r:
         _relay(r.resp)
     out = {"ok": True, "rev": d.get("rev"), "updated": d.get("updated")}
@@ -505,11 +506,12 @@ def conflict_msg(tok, nid):
     return t("Seite wurde inzwischen geändert (rev {rev}) – bitte neu lesen (get_page) und erneut versuchen.", rev=page_rev(tok, nid))
 
 
-def blocks_edit(tok, nid, fn, rev=None):
+def blocks_edit(tok, nid, fn, rev=None, keep_version=False, own_rev=None):
     """2.5 (MCP 2023): Bloecke einer Seite gezielt aendern. fn(blocks) aendert die Liste in place (saga.blockedit) und
     liefert ein Ergebnis-dict. Gelesen und geschrieben wird wie im Web (note_get/_note_update, Ursprung "api") mit der
     gelesenen bzw. mitgegebenen Revision - dazwischen geaendert -> 409, nie still ueberschreiben. Kopien synchronisierter
-    Bloecke schreiben nicht ins Original durch (ohne Faehigkeit sync1)."""
+    Bloecke schreiben nicht ins Original durch (ohne Faehigkeit sync1). keep_version/own_rev: wie pages._note_update
+    (Bugs-DB 2742)."""
     from saga import blockedit
     from saga.pages import CLIENT_CAPS, _Reply, _note_update, note_get
     with _db() as c:
@@ -541,7 +543,7 @@ def blocks_edit(tok, nid, fn, rev=None):
     try:
         try:
             d = _relay(_note_update(tok.uid, int(nid), {"body": body, "format": "blocks", "rev": cur.get("rev")}, "api",
-                                    caps=CLIENT_CAPS - {"sync1"}))
+                                    caps=CLIENT_CAPS - {"sync1"}, keep_version=keep_version, own_rev=own_rev))
         except _Reply as r:
             _relay(r.resp)
     except Fail as f:
@@ -551,9 +553,10 @@ def blocks_edit(tok, nid, fn, rev=None):
     return 200, dict(res, ok=True, rev=d.get("rev"), updated=d.get("updated"))
 
 
-def block_update(tok, nid, b):
+def block_update(tok, nid, b, keep_version=False, own_rev=None):
     """Block/Abschnitt ersetzen, einfuegen oder loeschen (saga.blockedit.apply). b: block_id | heading, markdown, mode, rev,
-    allow_empty (2.5: replace_section mit leerem Markdown leert den Abschnitt nur damit - sonst 400 statt still leeren)."""
+    allow_empty (2.5: replace_section mit leerem Markdown leert den Abschnitt nur damit - sonst 400 statt still leeren).
+    keep_version/own_rev: wie pages._note_update (Bugs-DB 2742, MCP update_block)."""
     from saga import blockedit
     mode = b.get("mode")
     md = b.get("markdown")
@@ -574,7 +577,8 @@ def block_update(tok, nid, b):
             owner, _ = _guard(c, tok, nid, "edit")
         files = MdFiles(tok, owner)
     new = md_to_blocks(md, files) if files is not None else []
-    st, out = blocks_edit(tok, nid, lambda blocks: blockedit.apply(blocks, new, mode, bid, head, allow_empty), b.get("rev"))
+    st, out = blocks_edit(tok, nid, lambda blocks: blockedit.apply(blocks, new, mode, bid, head, allow_empty), b.get("rev"),
+                          keep_version, own_rev)
     if files is not None and files.hints():
         out["notes"] = files.hints()
     return st, out
