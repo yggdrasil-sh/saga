@@ -484,13 +484,14 @@
   var SHARED = ['id', 'chat_id', 'media', 'v2', 'local', 'cam', 'screen', 'scrStream', 'mix', 'mic', 'pip', 'pipWin', 'pipUi', 'ui', 'done',
     'ending', 'ready', 'alive', 'statsT', 'wantSent', 'shareStarts', 'seen', 'early', 'call', 'kind', 'companion', 'legs', 'links',
     'ho', 'pend', 'keysBy', 'members', 'spkOut', 'camPaused'];
-  function newLink(R, dev, peer) {
+  // hold: noch nicht in R.links eintragen (2433: incoming() traegt erst bei einem Angebot ein)
+  function newLink(R, dev, peer, hold) {
     var L = newCall({ room: R, peerDevice: dev, role: 'caller', peer: peer || {} });
     SHARED.forEach(function (k) {
       delete L[k];
       Object.defineProperty(L, k, { get: function () { return R[k]; }, set: function (v) { R[k] = v; }, enumerable: true });
     });
-    R.links[dev] = L;
+    if (!hold) R.links[dev] = L;
     return L;
   }
   function roomOf(c) { return c && c.room ? c.room : c; }
@@ -1104,28 +1105,53 @@
     if (!links(R).length) status(R, R.kind === 'group' ? T('Warte auf die anderen …') : T('Verbinde …'));
   }
   // Signal eines Geraets ohne Verbindung: gehoert es zum Anruf (Liste des Servers) und zur Person (signierte Geraeteliste,
-  // TOFU)? Dann Verbindung anlegen; das Angebot beantwortet handle() -> acceptOffer()
+  // TOFU)? Dann oeffnen. 2.6 (Bugs-DB 2433): eine Verbindung legt erst ein Angebot an - vorher eingegangene Mesh-Signale
+  // (ice, state) warten in R.pre auf das Angebot; dtmf/svc-join und Unbekanntes verfallen still (wie in handle()).
+  // Das Angebot beantwortet handle() -> acceptOffer()
   function incoming(R, dev) {
-    R.inc = R.inc || {}; R.bad = R.bad || {};
+    R.inc = R.inc || {}; R.bad = R.bad || {}; R.pre = R.pre || {};
     if (R.inc[dev] || R.bad[dev] || !R.ready || R.done) return;
     R.inc[dev] = true;
-    var x0 = legOf(R, dev);
+    var took = false, x0 = legOf(R, dev);
+    var take = function () { var l = (R.pend[dev] || []).splice(0); delete R.pend[dev]; took = true; return l; };
     (x0 ? Promise.resolve(x0) : api('GET', '/api/calls/' + R.id + '?device=' + q(myDev().id)).then(function (r) {
       rosterIn(R, r.call.legs, r.call); return legOf(R, dev);
     })).then(function (x) {
-      if (!x || !live(R) || linkOf(R, dev)) return;
-      var L = newLink(R, dev, personOf(x));
+      if (!x || !live(R)) return;
+      var E = linkOf(R, dev);                          // inzwischen verbunden (eigenes Angebot, frueherer Lauf)
+      if (E) return sigList(E, take());
+      var L = newLink(R, dev, personOf(x), true);      // 2433: noch keine Verbindung im Raum
       L.role = 'callee';
       // 2.4 (Testrunde W9): Schluessel der Person sind je Raum zwischengespeichert - ein Geraet, das sie WAEHREND des Anrufs
       // gekoppelt hat (Hinzufuegen/Hierher uebernehmen), steht dort noch nicht: dann die Liste einmal neu holen
       return peerKeys(L).then(function () { return L.peerDevs[dev] ? null : peerKeys(L, true); }).then(function () {
         if (!L.peerDevs[dev]) {                        // Geister-Geraet: nicht in der signierten Liste der Person
-          R.bad[dev] = true; dropLink(L, T('Unbekanntes Gerät von {name} abgelehnt.', { name: x.name || '?' })); return;
+          R.bad[dev] = true; delete R.pend[dev]; delete R.pre[dev];
+          dropLink(L, T('Unbekanntes Gerät von {name} abgelehnt.', { name: x.name || '?' })); return;
         }
-        var list = (R.pend[dev] || []).splice(0); delete R.pend[dev];
-        return list.reduce(function (p, d) { return p.then(function () { return openSig(L, d).then(function (b) { if (live(L)) handle(L, b); }); }); }, Promise.resolve());
+        return Promise.all(take().map(function (d) { return openSig(L, d); })).then(function (bs) {
+          if (!live(R) || R.done) return;
+          if (bs.some(function (b) { return !b; })) { delete R.pre[dev]; securityFail(L); return; }
+          var known = bs.filter(function (b) { return typeof b.t === 'string' && MESH_SIG.indexOf(b.t) >= 0; });
+          var all = (R.pre[dev] || []).concat(known);
+          if (!all.some(function (b) { return b.t === 'offer'; })) { if (all.length) R.pre[dev] = all.slice(-80); return; }
+          delete R.pre[dev];
+          var to = linkOf(R, dev);
+          if (!to) { R.links[dev] = L; to = L; }
+          all.forEach(function (b) { if (live(to)) handle(to, b); });
+        });
       });
-    }).catch(function (e) { if (e && e.message) HK.toast(e.message); }).then(function () { delete R.inc[dev]; });
+    }).catch(function (e) { if (e && e.message) HK.toast(e.message); }).then(function () {
+      delete R.inc[dev];
+      // waehrend des Laufs eingegangen (noch ohne Verbindung): jetzt mit pruefen
+      if (took && (R.pend[dev] || []).length && live(R)) incoming(R, dev);
+    });
+  }
+  // Signale nacheinander oeffnen und an die Verbindung geben
+  function sigList(L, list) {
+    return list.reduce(function (p, d) {
+      return p.then(function () { return openSig(L, d).then(function (b) { if (live(L)) handle(L, b); }); });
+    }, Promise.resolve());
   }
   // Angebot eines hinzukommenden Geraets beantworten (ohne Klingeln: die Person ist schon im Anruf bzw. tritt bei)
   function acceptOffer(L, b) {
