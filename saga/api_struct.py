@@ -19,10 +19,11 @@ from datetime import date
 
 from db import connect as _db
 from saga import blockedit, i18n, page_widgets
-from saga.api_v1 import Fail, _guard, _relay, _schema_of, blocks_edit, hidden_props, page_create, schema_out
+from saga.api_v1 import (Fail, _guard, _relay, _schema_of, _template_pick, blocks_edit, hidden_props, md_to_blocks, page_create,
+                         page_update, schema_out, templates_of)
 from saga.apitok import in_roots
-from saga.core import account_lang, t
-from saga.notes import OPT_COLORS, STATUS_GROUPS, VIEW_TYPES
+from saga.core import account_lang, t, user_error
+from saga.notes import OPT_COLORS, STATUS_GROUPS, VIEW_TYPES, _clean_props
 from saga.sharing import Access
 
 PROP_TYPES_IN = ("text", "number", "select", "multi_select", "status", "date", "checkbox", "url", "created", "edited",
@@ -30,6 +31,7 @@ PROP_TYPES_IN = ("text", "number", "select", "multi_select", "status", "date", "
 PROP_REJECT = ("formula", "rollup", "calc")
 COLOR_CYCLE = ("blue", "green", "orange", "purple", "pink", "yellow", "red", "brown", "gray")
 PROPS_MAX, OPTS_MAX, VIEWS_MAX = 30, 50, 10
+TPLS_MAX = 10                                    # 2732: add_templates/update_templates je Aufruf
 
 
 @contextlib.contextmanager
@@ -461,10 +463,13 @@ def database_create(tok, b):
 
 def schema_update(tok, dbid, b):
     """Nur ergaenzen/umbenennen: add_properties, rename_properties [{property, name}], add_options [{property, options}],
-    add_views, update_views [{view, name?, filters?, sorts?, group_by?}], title_name. Nie loeschen (keine Eigenschaft,
-    Option oder Ansicht; update_views ersetzt nur Filter/Sortierung/Gruppierung/Name einer Ansicht)."""
+    add_views, update_views [{view, name?, filters?, sorts?, group_by?}], title_name, (2732) add_templates [{name, icon?,
+    properties?, markdown?}], update_templates [{template, name?, icon?, properties?, markdown?}]. Nie loeschen (keine
+    Eigenschaft, Option, Ansicht oder Vorlage; update_views ersetzt nur Filter/Sortierung/Gruppierung/Name einer Ansicht,
+    update_templates nur die angegebenen Felder einer Vorlage - markdown ersetzt ihren Inhalt, der alte steht im
+    Versionsverlauf)."""
     with _db() as c:
-        owner, _ = _guard(c, tok, dbid, "edit")
+        owner, role = _guard(c, tok, dbid, "edit")
         cur = _schema_of(c, owner, int(dbid))
         hide = hidden_props(c, tok, owner, cur)
     lang = account_lang(owner)
@@ -520,12 +525,140 @@ def schema_update(tok, dbid, b):
     if b.get("title_name"):
         new["title_name"] = _name(b["title_name"], 60, "title_name")
         did.append(t("Titel-Spalte heißt „{name}“", name=new["title_name"]))
+    schema_dirty = bool(did)
+    # 2732: Eintrags-Vorlagen - vor jedem Schreiben gegen das (eben ergaenzte) Schema pruefen, damit eine neue Vorlage
+    # auch eine im selben Aufruf angelegte Eigenschaft oder Option nutzen kann
+    tpl_plan = None
+    if b.get("add_templates") is not None or b.get("update_templates") is not None:
+        tpl_plan = _templates_plan(owner, dbid, role, new, hide, b)
+        did += [x["did"] for x in tpl_plan]
     if not did:
         raise Fail(400, t("nichts zu ändern"))
-    _save_schema(tok, dbid, new)                   # srev aus dem gelesenen Stand: fremde neue Spalten bleiben (BUG-001)
+    if schema_dirty:
+        _save_schema(tok, dbid, new)               # srev aus dem gelesenen Stand: fremde neue Spalten bleiben (BUG-001)
+    if tpl_plan:
+        _templates_apply(tok, dbid, tpl_plan)
     with _db() as c:
-        sch = schema_out(_schema_of(c, owner, int(dbid)))
-    return 200, {"id": int(dbid), "done": did, "schema": sch}
+        out = {"id": int(dbid), "done": did, "schema": schema_out(_schema_of(c, owner, int(dbid)))}
+        if tpl_plan is not None:
+            out["templates"] = templates_of(c, owner, dbid)
+    return 200, out
+
+
+# --- Eintrags-Vorlagen (2732) --------------------------------------------------------------------------------------
+# Gespeichert genau wie im Web ("+ Neue Vorlage" in den Vorlagen einer Datenbank, static/pages.js manageTemplates): eine
+# Zeile der Datenbank anlegen (POST /api/notes mit parent_id), dann template: true (PATCH /api/notes/{id}), danach Symbol,
+# Eigenschaften und Inhalt wie beim Bearbeiten der Vorlage. Vorlagen markieren darf nur der Eigentuemer (OWNER_FIELDS).
+def _tpl_key(v):
+    return " ".join(str(v or "").split()).casefold()
+
+
+def _tpl_props(schema, raw, hide):
+    """Standardwerte per Name oder ID -> {pid: wert}, Auswahl per Optionsname. Typen und Optionen vorab wie beim Speichern
+    (notes._clean_props); Personen, Dateien und Relationen prueft erst das Speichern."""
+    if not isinstance(raw, dict):
+        raise Fail(400, t("ungültige Werte"))
+    props = [p for p in schema.get("props") or [] if isinstance(p, dict)]
+    out = {}
+    for k, v in raw.items():
+        p = _find_prop(props, k)
+        if not p or p.get("id") in hide:
+            raise Fail(400, t("Unbekannte Eigenschaft: {name}", name=str(k)[:60]))
+        if p.get("type") in ("select", "multi_select") and v not in (None, "", []):
+            opts = [o for o in p.get("options") or [] if isinstance(o, dict)]
+            ids = []
+            for x in (v if p["type"] == "multi_select" and isinstance(v, list) else [v]):
+                o = _find_prop(opts, x) if isinstance(x, (str, int)) and not isinstance(x, bool) else None
+                if o is None:
+                    raise Fail(400, t("Unbekannte Option „{v}“ bei „{name}“.", v=str(x)[:40], name=p.get("name")))
+                ids.append(o["id"])
+            v = ids if p["type"] == "multi_select" else ids[0]
+        out[p["id"]] = v
+    try:
+        _clean_props(schema, out)
+    except (ValueError, TypeError, OverflowError) as ex:
+        raise Fail(400, user_error(ex, t("ungültige Werte")))
+    return out
+
+
+def _templates_plan(owner, dbid, role, schema, hide, b):
+    """add_templates [{name, icon?, properties?, markdown?}], update_templates [{template, name?, icon?, properties?,
+    markdown?}] -> geprueft [{nid (None = neu), req, did}]; geschrieben wird hier nichts."""
+    add, upd = b.get("add_templates"), b.get("update_templates")
+    for k, v in (("add_templates", add), ("update_templates", upd)):
+        if v is not None and (not isinstance(v, list) or len(v) > TPLS_MAX):
+            raise Fail(400, t("„{k}“ muss eine Liste sein (höchstens {n}).", k=k, n=TPLS_MAX))
+    if role != "owner":                           # wie im Web: Vorlagen anlegen und aendern nur der Eigentuemer
+        raise Fail(403, t("Das darf nur der Eigentümer der Seite."))
+    with _db() as c:
+        tpls = templates_of(c, owner, dbid)
+    names = {x["id"]: _tpl_key(x["name"]) for x in tpls}
+    plan = []
+
+    def fields(raw, req):
+        if raw.get("icon") is not None:
+            if not isinstance(raw["icon"], str):
+                raise Fail(400, t("ungültige Angabe"))
+            req["icon"] = raw["icon"]
+        if raw.get("properties") is not None:
+            req["properties"] = _tpl_props(schema, raw["properties"], hide)
+        if raw.get("markdown") is not None:
+            md_to_blocks(raw["markdown"])         # kaputtes Markdown: Fehler, bevor etwas geschrieben ist
+            req["markdown"] = raw["markdown"]
+
+    def free(key, name):
+        k = _tpl_key(name)
+        if any(v == k for i, v in names.items() if i != key):
+            raise Fail(400, t("Vorlage „{name}“ gibt es schon.", name=name))
+        names[key] = k
+    for raw in upd or []:
+        if not isinstance(raw, dict):
+            raise Fail(400, t("ungültige Angabe"))
+        nid = _template_pick(tpls, raw.get("template"))
+        old = next(x["name"] for x in tpls if x["id"] == nid)
+        req = {}
+        if raw.get("name") is not None:
+            req["title"] = _name(raw["name"], 200, "name")
+            free(nid, req["title"])
+        fields(raw, req)
+        if not req:
+            raise Fail(400, t("nichts zu ändern"))
+        plan.append({"nid": nid, "req": req, "did": t("Vorlage „{name}“ geändert", name=old or str(nid))})
+    for i, raw in enumerate(add or []):
+        if not isinstance(raw, dict):
+            raise Fail(400, t("ungültige Angabe"))
+        req = {"title": _name(raw.get("name"), 200, "name")}
+        free(("neu", i), req["title"])
+        fields(raw, req)
+        plan.append({"nid": None, "req": req, "did": t("Vorlage „{name}“ angelegt", name=req["title"])})
+    return plan
+
+
+def _templates_apply(tok, dbid, plan):
+    """Plan schreiben wie das Web. Scheitert dabei etwas (z. B. ein Personen-Wert, eine Grenze), verwirft das die in diesem
+    Aufruf neu angelegten Vorlagen wieder; schon geschriebene Aenderungen an bestehenden Vorlagen und am Schema bleiben."""
+    from saga.pages import _Reply, _note_update, note_trash
+    made = []
+    try:
+        for x in plan:
+            req = dict(x["req"])
+            if x["nid"] is None:
+                c_req = {"parent_id": int(dbid), "title": req.pop("title")}
+                if "icon" in req:
+                    c_req["icon"] = req.pop("icon")
+                _, d = page_create(tok, c_req)
+                x["nid"] = d["id"]
+                made.append(d["id"])
+                try:
+                    _relay(_note_update(tok.uid, d["id"], {"template": True}, "api"))
+                except _Reply as r:
+                    _relay(r.resp)
+            if req:
+                page_update(tok, x["nid"], req)
+    except Fail:
+        for nid in made:
+            note_trash(tok.uid, nid, "api")
+        raise
 
 
 # --- Bloecke einfuegen (Widgets, eingebettete Datenbank) -----------------------------------------------------------

@@ -175,6 +175,9 @@ Datenbanken anlegen, Aufgaben anlegen oder abhaken, Kommentare schreiben.
   **gelöscht wird nie**. Formeln und Rollups richtest du weiter im Browser ein.
 - **Widgets** – Fortschritt, Kennzahl, Countdown, Diagramm und andere in Seiten anlegen, ändern und ihre Werte lesen.
 - **Neue Seiten und Einträge** – mit Symbol, Einträge auch aus einer Eintrags-Vorlage.
+- **Eintrags-Vorlagen** – in deinen eigenen Datenbanken neue Vorlagen anlegen (Name, Symbol, Standardwerte und Inhalt)
+  und bestehende ändern, genau wie unter **Vorlagen dieser Datenbank** im Browser. Löschen oder „Keine Vorlage mehr“
+  bleibt beim Browser.
 - **Kalender** (mit **Kalender lesen**/**schreiben**) – Termine auflisten, anlegen, ändern und löschen, in deinen
   verbundenen Kalendern. Serientermine ändert oder löscht die KI nur als ganze Serie und nur, wenn sie das
   ausdrücklich so angibt.

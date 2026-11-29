@@ -175,13 +175,19 @@ _RAW = [
      "add_options [{\"property\": \"Phase\", \"options\": [\"Test\"]}], add_views [{\"type\": \"calendar\", \"date_by\": \"Fällig\"}] "
      "(auch mit filters/sorts wie bei create_database), update_views [{\"view\": \"ID oder Name\", \"name\": \"neuer Name\", "
      "\"filters\": […], \"sorts\": […], \"group_by\": \"Status\"}] – angegebene filters/sorts ERSETZEN die bisherigen ([] = keine), "
-     "title_name. Ansichten mit ihren Filtern zeigt get_database_schema.",
+     "title_name. Ansichten mit ihren Filtern zeigt get_database_schema. Eintrags-Vorlagen für create_row (template): "
+     "add_templates [{\"name\": \"Bug\", \"icon\": \"🐞\", \"properties\": {\"Status\": \"Offen\"}, \"markdown\": "
+     "\"## Gefunden\"}] (Eigenschaften per Name, Auswahl per Optionsname; auch im selben Aufruf ergänzte), update_templates "
+     "[{\"template\": \"ID oder Name\", \"name\": …, \"icon\": …, \"properties\": {…}, \"markdown\": …}] – ändert nur die "
+     "angegebenen Felder, markdown ERSETZT den Inhalt der Vorlage. Vorlagen nur als Eigentümer der Datenbank.",
      {"id": _s("integer", "ID der Datenbank"), "add_properties": _s("array", "neue Eigenschaften", items={"type": "object"}),
       "rename_properties": _s("array", "Umbenennungen", items={"type": "object"}),
       "add_options": _s("array", "neue Auswahl-Optionen", items={"type": "object"}),
       "add_views": _s("array", "neue Ansichten", items={"type": "object"}),
       "update_views": _s("array", "bestehende Ansichten ändern", items={"type": "object"}),
-      "title_name": _s("string", "neuer Name der Titel-Spalte")},
+      "title_name": _s("string", "neuer Name der Titel-Spalte"),
+      "add_templates": _s("array", "neue Eintrags-Vorlagen", items={"type": "object"}),
+      "update_templates": _s("array", "bestehende Eintrags-Vorlagen ändern", items={"type": "object"})},
      ["id"], True),
     ("embed_database", ("write:pages", "read:db"), "Eine Datenbank als Block in eine Seite einbetten (Tabelle/Board direkt auf der Seite).",
      {"page_id": _s("integer", "ID der Seite"), "database_id": _s("integer", "ID der Datenbank"),
@@ -665,7 +671,8 @@ def _dispatch(tok, name, a):
         b["limit"] = min(ROWS_MAX, max(1, int(a.get("limit") or ROWS_MAX)))
         b["offset"] = _int(a, "offset", False) or 0
         _, d = api_v1.database_query(tok, _int(a, "id"), b)
-        rows = [{"id": r["id"], "title": r["title"], "properties": r["properties"]} for r in d["rows"]]
+        # 2732: icon je Zeile (fehlende Symbole finden ohne get_page je Eintrag)
+        rows = [{"id": r["id"], "title": r["title"], "icon": r["icon"], "properties": r["properties"]} for r in d["rows"]]
         out = {"rows": rows, "matched": d.get("matched"), "offset": d["offset"]}
         if d.get("people"):
             out["people"] = d["people"]

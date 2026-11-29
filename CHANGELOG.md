@@ -20,6 +20,10 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **MCP: Eintrags-Vorlagen anlegen und ändern (2732, [docs/API.md](docs/API.md) „MCP-Server“):** `update_database_schema`
+  nimmt `add_templates` (Name, Symbol, Standardwerte per Eigenschaftsname, Markdown-Inhalt) und `update_templates`
+  (Vorlage per ID oder Name, nur angegebene Felder). Gespeichert wird wie mit „+ Neue Vorlage“ im Web, nur als
+  Eigentümer der Datenbank; gelöscht wird nichts. `query_database` nennt je Zeile auch das Symbol (`icon`).
 - **Gedächtnis: Kurzfassung und voller Kontext getrennt (2691, [docs/MEMORY.md](docs/MEMORY.md) §2/§5):** `remember`
   nimmt `details` (Markdown, bis 50 000 Zeichen). Daraus wird der Seiteninhalt der Erinnerung, mit Verlauf wie jede
   Seite, und die Spalte „Inhalt“ bleibt eine Kurzfassung. Der Seiteninhalt wird mit eingebettet und vom Trigramm-Rückfall

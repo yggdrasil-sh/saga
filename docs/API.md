@@ -295,7 +295,17 @@ zusätzlich ein Board danach. Fehlerhafte Angaben legen nichts an. `update_datab
 `add_properties`, `rename_properties: [{property, name}]`, `add_options: [{property, options}]`, `add_views`, `title_name` –,
 ändert mit `update_views: [{view, name?, filters?, sorts?, group_by?}]` bestehende Ansichten (`view` = ID oder eindeutiger
 Name; angegebene `filters`/`sorts` **ersetzen** die bisherigen, `[]` = keine) und löscht nie eine Eigenschaft, Option
-oder Ansicht (Spalten, die inzwischen jemand anderes angelegt hat, bleiben ebenfalls). **Filter und Sortierung von
+oder Ansicht (Spalten, die inzwischen jemand anderes angelegt hat, bleiben ebenfalls). **Eintrags-Vorlagen** (2732, nur
+als Eigentümer der Datenbank, sonst `403`): `add_templates: [{name, icon?, properties?, markdown?}]` legt Vorlagen an
+wie „+ Neue Vorlage“ im Web (Eintrag der Datenbank mit `template: true`); `update_templates: [{template, name?, icon?,
+properties?, markdown?}]` ändert nur die angegebenen Felder einer Vorlage (`template` = ID oder Name wie bei
+`create_row`; `markdown` **ersetzt** den Inhalt, der alte Stand steht im Versionsverlauf). `properties` sind
+Standardwerte per Name oder ID, Auswahl per Optionsname; im selben Aufruf ergänzte Eigenschaften und Optionen gehen
+schon. Höchstens 10 je Liste; Name schon vergeben (Groß-/Kleinschreibung und Leerzeichen egal), unbekannte Eigenschaft
+oder Option oder ein falscher Wert → `400`, bevor etwas geschrieben ist. Die Antwort nennt danach `templates: [{id,
+name, icon}]`. Vorlagen löschen oder „Keine Vorlage mehr“ geht nur im Web. Beispiel: `{"id": 42, "add_templates":
+[{"name": "Bug", "icon": "🐞", "properties": {"Status": "Offen", "Art": "Bug"}, "markdown": "## Gefunden\n\n## Ursache"}]}`.
+**Filter und Sortierung von
 Ansichten** im Format der Abfrage (`[{"property": "Meilenstein", "op": "is", "value": "2.5"}]`, `[{"property": "Fällig",
 "dir": "desc"}]`; Eigenschaft per Name oder ID, `title` = Titel-Spalte, Auswahl-Werte per Optionsname oder -ID,
 höchstens 10 Filter und 3 Sortierstufen). Gespeichert wird wie im Web (das Web zeigt und bearbeitet die Ansicht
@@ -327,7 +337,9 @@ ohne `scope` abgelehnt (wie im Web). Mit `scope: "series"` ändert `update_event
 Serie (Zeiten nicht) und `delete_event` löscht die ganze Serie; einzelne Vorkommen ändert Saga nicht. Externe Kalender
 gehen über das Netz: dieselben Prüfungen wie im Web (nur freigegebene Hosts, Zeit- und Größenlimits).
 **Vorlage und Symbol:** `create_page` und `create_row` nehmen `icon` (Emoji), `create_row` zusätzlich `template` (Name
-oder ID); `get_database_schema` nennt die Vorlagen (`templates: [{id, name, icon}]`, `default_template`).
+oder ID); `get_database_schema` nennt die Vorlagen (`templates: [{id, name, icon}]`, `default_template`),
+`update_database_schema` legt sie an und ändert sie (oben). `query_database` nennt je Zeile `id`, `title`, `icon` (2732)
+und `properties`.
 **Annotationen:** Schreibende Werkzeuge haben `readOnlyHint: false`; was Vorhandenes überschreibt oder löscht,
 zusätzlich `destructiveHint: true` (Clients fragen dann ggf. nach): `replace_page_content`, `update_block`, `trash_page`,
 `update_widget`, `update_row` (Eigenschaften stehen nicht im Versionsverlauf), `update_database_schema` (`update_views`
