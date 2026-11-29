@@ -20,6 +20,12 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Formeln: vorheriger und nächster Eintrag (2373, [docs/APP-API.md](docs/APP-API.md) „Formeln“, Handbuch
+  Datenbanken §6):** `prev(ausdruck, prop("Sortierung"))` und `next(…)` rechnen einen Ausdruck im Nachbar-Eintrag,
+  z. B. Verbrauch eines Zählers mit `prop("HT") - prev(prop("HT"), prop("Ablesedatum"))`. Sortiert wird aufsteigend
+  wie die Tabelle, ohne zweites Argument gilt die Reihenfolge der Tabelle ohne Sortierung; kein Nachbar → leer. Gezählt
+  wird die ganze Datenbank (ohne Filter, Vorlagen, Archiv), mit den Rechten der anfragenden Person. Schema-Feld
+  `rowdep` (vom Server): Das Web lädt die Ansicht nach einer Änderung neu, weil sich auch andere Zeilen ändern können.
 - **MCP: Eintrags-Vorlagen anlegen und ändern (2732, [docs/API.md](docs/API.md) „MCP-Server“):** `update_database_schema`
   nimmt `add_templates` (Name, Symbol, Standardwerte per Eigenschaftsname, Markdown-Inhalt) und `update_templates`
   (Vorlage per ID oder Name, nur angegebene Felder). Gespeichert wird wie mit „+ Neue Vorlage“ im Web, nur als
@@ -474,6 +480,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Formel, die eine weiter hinten stehende Formel verwendet, rechnet wieder (2748):** Die Formeln einer Zeile liefen in
+  der Reihenfolge der Spalten. Stand die verwendete Formel weiter rechts, war sie noch nicht gerechnet und das Ergebnis
+  blieb leer. Jetzt rechnet der Server in der Reihenfolge der Abhängigkeiten.
 - **„Heute“ springt beim Laden nicht mehr nach unten (2604):** Die Lagezeile unter der Begrüßung (Datum, Termine,
   Aufgaben) hatte keine Höhe, bis das Skript sie füllte. Kam das erste Bild vorher, rutschten Schnellaktionen und
   „Weitermachen“ eine Zeile nach unten. Die Zeile hält ihren Platz jetzt von Anfang an.

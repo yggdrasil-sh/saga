@@ -1163,6 +1163,9 @@ Seiten anderer Saga-Instanzen zusätzlich `remote.caps` mit `formula1`. `MIN_APP
 - `rtype` (Ergebnistyp) setzt **der Server**: `number` | `text` | `checkbox` | `date` | `list`. Clients schicken ihn
   nicht (wird ignoriert). Fehlerhafte Formel (z. B. Spalte gelöscht): `rtype: "text"`, Werte kommen als Fehler (s. u.).
 - `expr` enthält **IDs** (`prop("menge")`), nie Namen. `fmt`/`show` wie bei Zahlen (nur für `rtype: "number"` sinnvoll).
+- `rowdep: true` (setzt **der Server**, Ticket 2373): Der Wert hängt von anderen Zeilen ab (`prev()`/`next()`, auch über
+  andere Formeln). Nach einer Änderung an einer Zeile können sich dann auch Werte anderer Zeilen ändern – die
+  `calc`-Antwort des `PATCH` gilt nur für die eigene Zeile, Ansichten also neu laden (das Web tut es gebündelt).
 - Rollup `fn`: `count filled empty pct_filled unique sum avg median min max range checked unchecked pct_checked earliest
   latest` (wie die Fußzeile; gerundet auf 2 Stellen, Prozente ganzzahlig) oder `show` („Original anzeigen“, Liste von
   Texten). `earliest`/`latest` → `rtype: "date"`, `show` → `list`, sonst `number`.
@@ -1187,6 +1190,17 @@ Leerer Wert = Schlüssel fehlt. Laufzeitfehler je Zelle: Wert fehlt, die Zeile h
 `"fx_err": {"<pid>": "<code>"}` (nur wenn es Fehler gibt). Codes: `syntax type num len budget time arg ref date cycle`
 (z. B. `num` = Division durch 0, `ref` = verwendete Spalte gelöscht, `time` = Zeitlimit der Anfrage, Wert nicht
 gerechnet). Anzeige „#Fehler“, Erklärung im Tooltip/Untertitel.
+
+**Vorheriger/nächster Eintrag (`prev`/`next`, Ticket 2373):** `prev(ausdruck)` bzw. `prev(ausdruck, prop("pid"))`
+rechnet `ausdruck` im vorherigen Eintrag (`next`: im nächsten, auch als Methode `ausdruck.prev(prop("pid"))`).
+Reihenfolge: aufsteigend nach der Eigenschaft wie die Tabellen-Sortierung (`dbquery`), bei Gleichstand und ohne
+zweites Argument die Reihenfolge der Tabelle ohne Sortierung (`sort`, `created`, `id`). Mitgezählt werden alle
+Zeilen der Datenbank, die die anfragende Person sehen darf, ohne Vorlagen, Archiv und Papierkorb – unabhängig von
+Filter, Suche und Blättern (`offset`/`limit`) der Anfrage. Zeilen ohne Wert in der Sortier-Eigenschaft (leer, leerer
+Text, Fehler) zählen nicht mit; kein Nachbar → leer (kein Fehler). Die Sortier-Eigenschaft darf keine Liste sein
+(Mehrfachauswahl, Relation, Person, Dateien); sie und alles in `ausdruck` zählt für Ketten/Kreise mit, eine Formel
+kann sich also auch über `prev` nicht selbst verwenden. Beim XLSX-Import entspricht ein Bezug auf die Vorzeile
+(`=B3-B2`) `prop("B") - prev(prop("B"))` (Reihenfolge der Zeilen = Reihenfolge der Tabelle).
 
 **Zeitzone:** `today()`, `now()`, `formatDate` usw. rechnet der Server in `tz` (Query-Parameter von `…/rows`, wie bei
 Datumsfiltern; ohne `tz`: Zeitzone des Servers). **Apps schicken `tz` immer mit** – auch ohne Filter.

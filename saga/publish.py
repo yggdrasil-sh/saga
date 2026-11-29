@@ -858,9 +858,10 @@ def _iso_ts(ts):
         return ""
 
 
-def _fill_public(ctx, schema, rows):
+def _fill_public(ctx, schema, rows, dbid=None):
     """Formeln/Rollups fuer die oeffentliche Seite: Titel verknuepfter Eintraege und Rollup-Ziele nur, soweit sie selbst
-    oeffentlich erreichbar sind (sonst verriete die Tabelle Inhalte nicht veroeffentlichter Seiten)."""
+    oeffentlich erreichbar sind (sonst verriete die Tabelle Inhalte nicht veroeffentlichter Seiten). rows: alle Zeilen
+    der Tabelle; dbid (einzelne Zeile): prev()/next() (2373) suchen unter den oeffentlich erreichbaren Zeilen von dbid."""
     def labels(ids):
         ok = [i for i in ids if ctx.url_for(i)]
         if not ok:
@@ -877,15 +878,29 @@ def _fill_public(ctx, schema, rows):
         trows = []
         tschema = _json_load(d[0], {"props": []})
         for x in ctx.c.execute("SELECT id, title, props, created, updated FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL "
-                               "AND archived IS NULL AND is_template=0 LIMIT ?", (ctx.uid, dbid, DB_ROWS_MAX)).fetchall():
+                               "AND archived IS NULL AND is_template=0 ORDER BY sort NULLS FIRST, created, id LIMIT ?",
+                               (ctx.uid, dbid, DB_ROWS_MAX)).fetchall():
             ctx.seed(x[0], dbid)
             if ctx.url_for(x[0]):
                 trows.append({"id": x[0], "title": x[1] or "", "props": _private_off(tschema, _json_load(x[2], {})), "created": x[3],
                               "updated": x[4]})
         return tschema, trows
-    for r in rows:                              # 2.5: Personen/Dateien auch nicht ueber Formeln/Rollups (Namen) oeffentlich
+    rest = []
+    if dbid is not None and dbcalc.uses_rows(schema):
+        ids = dbcalc.table_ids(ctx.c, ctx.uid, dbid)[:DB_ROWS_MAX]
+        for i in ids:
+            ctx.seed(i, dbid)
+
+        def load(miss):
+            return {x[0]: {"id": x[0], "title": x[1] or "", "props": _json_load(x[2], {}), "created": x[3], "updated": x[4]}
+                    for x in ctx.c.execute("SELECT id, title, props, created, updated FROM note WHERE id = ANY(?) AND uid=?",
+                                           (miss, ctx.uid)).fetchall()}
+        rows, rest = dbcalc.split_rows([i for i in ids if ctx.url_for(i)], rows, load)
+    for r in rows + rest:                       # 2.5: Personen/Dateien auch nicht ueber Formeln/Rollups (Namen) oeffentlich
         r["props"] = _private_off(schema, r["props"])
-    dbcalc.fill_core(schema, rows, tz=TZ, labels=labels, target=target)
+    for part in (rows, rest):
+        if part:
+            dbcalc.fill_core(schema, part, tz=TZ, labels=labels, target=target)
 
 
 def _private_off(schema, pv):
@@ -1079,7 +1094,7 @@ def _database(ctx, dbid, views=None, view_id=None, caption=False):
     cols = _visible_props(schema, view)
     rows = []
     for x in ctx.c.execute("SELECT id, title, props, created, updated FROM note WHERE uid=? AND parent_id=? "
-                           "AND deleted_at IS NULL AND archived IS NULL AND is_template=0 ORDER BY sort NULLS FIRST, created LIMIT ?",
+                           "AND deleted_at IS NULL AND archived IS NULL AND is_template=0 ORDER BY sort NULLS FIRST, created, id LIMIT ?",
                            (ctx.uid, dbid, DB_ROWS_MAX)).fetchall():
         rows.append({"id": x[0], "title": x[1] or "", "props": _json_load(x[2], {}), "created": x[3], "updated": x[4]})
         ctx.seed(x[0], dbid)
@@ -1197,7 +1212,7 @@ def render_page(ctx, row):
             views = schema.get("views") or [{}]
             rowd = {"id": row["id"], "title": row["title"], "props": _json_load(row["props"], {}), "created": row["created"], "updated": row["updated"]}
             if dbcalc.has_calc(schema):
-                _fill_public(ctx, schema, [rowd])
+                _fill_public(ctx, schema, [rowd], row["parent_id"])
             for p in _visible_props(schema, views[0] if isinstance(views[0], dict) else {}):
                 val = _fmt_prop(ctx, p, _prop_value(p, rowd))
                 if val:

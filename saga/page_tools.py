@@ -369,10 +369,21 @@ def _fx_props(rows, row):
         t_ = rows.get(dbid)
         if not t_ or t_[6] != "database":
             return None
-        return _json_load(t_[7], {"props": []}), [{"id": x[0], "title": x[1] or "", "props": _json_load(x[8], {}), "created": x[9],
-                                                   "updated": x[10]} for x in rows.values() if x[3] == dbid]
+        tschema = _json_load(t_[7], {"props": []})
+        trows = [{"id": x[0], "title": x[1] or "", "props": _json_load(x[8], {}), "created": x[9], "updated": x[10]}
+                 for x in rows.values() if x[3] == dbid]
+        if dbcalc.uses_rows(tschema):              # 2373: Ziel mit prev()/next() - Reihenfolge der Tabelle, ohne Vorlagen/Archiv
+            own = c.execute("SELECT uid FROM note WHERE id=?", (dbid,)).fetchone()
+            trows = dbcalc.split_rows(dbcalc.table_ids(c, own[0], dbid) if own else [], trows)[0]
+        return tschema, trows
     with _db() as c:                               # 2.5: Personen in Formeln als Anzeigenamen
-        dbcalc.fill_core(schema, data, tz=TZ, labels=labels, target=target, people=dbcalc.people_source(c))
+        parts = [data]
+        if dbcalc.uses_rows(schema):               # 2373: prev()/next() in der Reihenfolge der Tabelle, ohne Vorlagen/Archiv
+            own = c.execute("SELECT uid FROM note WHERE id=?", (par[0],)).fetchone()
+            parts = dbcalc.split_rows(dbcalc.table_ids(c, own[0], par[0]) if own else [], data)
+        for part in parts:
+            if part:
+                dbcalc.fill_core(schema, part, tz=TZ, labels=labels, target=target, people=dbcalc.people_source(c))
     for d in data:
         memo[d["id"]] = d["props"]
     return memo.get(row[0], {})

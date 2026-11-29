@@ -645,11 +645,13 @@ PROP_TYPE = {"text": S, "url": S, "select": S, "number": N, "calc": N, "checkbox
 
 
 class Ctx:
-    """Zustand einer Auswertung (eine Zeile): Werte der Eigenschaften, Zeitzone, jetzt, Schrittzaehler."""
-    __slots__ = ("vals", "tz", "now", "steps", "lang", "row_id")
+    """Zustand einer Auswertung (eine Zeile): Werte der Eigenschaften, Zeitzone, jetzt, Schrittzaehler.
+    nb/idx (prev/next): Zeilen der Datenbank (saga.dbcalc._Rows) und Platz dieser Zeile darin - ohne: Nachbarn leer."""
+    __slots__ = ("vals", "tz", "now", "steps", "lang", "row_id", "nb", "idx")
 
-    def __init__(self, vals, tz, now, lang="en", row_id=None):
+    def __init__(self, vals, tz, now, lang="en", row_id=None, nb=None, idx=None):
         self.vals, self.tz, self.now, self.steps, self.lang, self.row_id = vals, tz, now, 0, lang, row_id
+        self.nb, self.idx = nb, idx
 
 
 def _step(ctx, n=1):
@@ -704,6 +706,8 @@ FUNCS = {
     "fromTimestamp": (1, 1, ["n"], D), "year": (1, 1, ["d"], N), "month": (1, 1, ["d"], N), "week": (1, 1, ["d"], N),
     "day": (1, 1, ["d"], N), "weekday": (1, 1, ["d"], N), "hour": (1, 1, ["d"], N), "minute": (1, 1, ["d"], N),
     "dateStart": (1, 1, ["d"], D), "dateEnd": (1, 1, ["d"], D), "id": (0, 0, [], S),
+    # Ticket 2373: Wert im vorherigen/naechsten Eintrag (Compiler.neighbor) - Ergebnis = Typ des ersten Arguments
+    "prev": (1, 2, [], None), "next": (1, 2, [], None),
 }
 FUNC_NAMES = sorted(FUNCS)
 
@@ -1025,6 +1029,7 @@ class _Compiler:
         self.ptypes = ptypes          # pid -> statischer Typ
         self.resolve = resolve        # name aus prop("...") -> pid oder None
         self.refs = set()
+        self.nb = False               # prev()/next() benutzt: Wert haengt von anderen Zeilen ab
 
     def c(self, n):
         k, pos = n[0], n[1]
@@ -1117,6 +1122,8 @@ class _Compiler:
         if not lo <= len(args) <= hi:
             raise FxSyntax(t("„{f}“ braucht {a} bis {b} Argumente", f=name, a=lo, b=hi) if lo != hi else
                            t("„{f}“ braucht {a} Argumente", f=name, a=lo), pos)
+        if name in ("prev", "next"):
+            return self.neighbor(n)
         cs = [self.c(a) for a in args]
         tys = [ty for _, ty in cs]
         for i, ty in enumerate(tys):
@@ -1166,6 +1173,43 @@ class _Compiler:
         return call, ty
 
 
+    def neighbor(self, n):
+        """prev(ausdruck[, prop("Sortierung")]) / next(...): ausdruck im vorherigen bzw. naechsten Eintrag der Datenbank.
+        Reihenfolge: aufsteigend nach der Eigenschaft (wie die Tabelle sortiert, Gleichstand: Reihenfolge der Tabelle
+        ohne Sortierung), Eintraege ohne Wert darin zaehlen nicht mit; ohne zweites Argument die Reihenfolge der Tabelle
+        ohne Sortierung. Kein Nachbar -> leer. Die Sortier-Eigenschaft ist ein Verweis wie prop() (Umbenennen/IDs wie
+        dort) und zaehlt fuer Ketten/Kreise mit - eine Formel kann sich auch ueber prev/next nicht selbst verwenden."""
+        name, args = n[2], n[3]
+        key = None
+        if len(args) == 2:
+            k = args[1]
+            if k[0] != "prop":
+                raise FxSyntax(t("„{f}“ braucht als zweites Argument die Eigenschaft, nach der sortiert wird, als prop(…)", f=name),
+                               k[1], "arg")
+            key = self.resolve(k[2])
+            if key is None:
+                raise FxSyntax(t("Eigenschaft „{name}“ gibt es nicht", name=k[2]), k[3], "ref")
+            if is_list(self.ptypes.get(key, A)):
+                raise FxSyntax(t("Nach einer Liste lässt sich nicht sortieren"), k[1], "type")
+            self.refs.add(key)
+        f, ty = self.c(args[0])
+        self.nb = True
+        d = -1 if name == "prev" else 1
+
+        def near(ctx, f=f, key=key, d=d):
+            _step(ctx)
+            nb = ctx.nb
+            j = nb.near(ctx.idx, key, d) if nb is not None and ctx.idx is not None else None
+            if j is None:
+                return None
+            c2 = nb.ctx_at(j, ctx)
+            try:
+                return f(c2)
+            finally:
+                ctx.steps = c2.steps
+        return near, ty
+
+
 def _tname(ty):
     if is_list(ty):
         return t("Liste")
@@ -1178,10 +1222,10 @@ def _kname(kinds):
 
 
 class Compiled:
-    __slots__ = ("fn", "ty", "rtype", "refs", "nodes")
+    __slots__ = ("fn", "ty", "rtype", "refs", "nodes", "nb")
 
-    def __init__(self, fn, ty, refs, nodes):
-        self.fn, self.ty, self.refs, self.nodes = fn, ty, refs, nodes
+    def __init__(self, fn, ty, refs, nodes, nb=False):
+        self.fn, self.ty, self.refs, self.nodes, self.nb = fn, ty, refs, nodes, nb
         self.rtype = rtype_of(ty)
 
 
@@ -1192,7 +1236,7 @@ def compile_expr(src, ptypes, resolve):
         return Compiled(lambda ctx: None, S, set(), 0)
     cm = _Compiler(ptypes, resolve)
     fn, ty = cm.c(tree)
-    return Compiled(fn, ty, cm.refs, nodes)
+    return Compiled(fn, ty, cm.refs, nodes, cm.nb)
 
 
 def out_value(rtype, v):
@@ -1232,8 +1276,9 @@ def rollup_rtype(fn):
 
 
 class Plan:
-    """formulas: {pid: Compiled}, errors: {pid: FxSyntax}, order: [pid] (Abhaengigkeiten zuerst), rtype: {pid: rtype}."""
-    __slots__ = ("formulas", "errors", "order", "rtype")
+    """formulas: {pid: Compiled}, errors: {pid: FxSyntax}, order: [pid] (Abhaengigkeiten zuerst), rtype: {pid: rtype},
+    rowdep: {pid} der Formeln, deren Wert von anderen Zeilen abhaengt (prev/next, auch ueber andere Formeln)."""
+    __slots__ = ("formulas", "errors", "order", "rtype", "rowdep")
 
 
 def _resolver(props, title_name, names):
@@ -1345,6 +1390,10 @@ def _plan_cached(key, lang):
         plan.formulas[pid] = cm
         types[pid] = L(S) if cm.rtype == "list" else cm.rtype
     plan.order = [p for p in ordered if p in plan.formulas]
+    plan.rowdep = set()
+    for pid in plan.order:                                # Abhaengigkeiten zuerst
+        if plan.formulas[pid].nb or any(q in plan.rowdep for q in deps[pid]):
+            plan.rowdep.add(pid)
     for pid in fx:
         plan.rtype[pid] = plan.formulas[pid].rtype if pid in plan.formulas else "text"
     for p in props:
@@ -1394,6 +1443,10 @@ def annotate(props, title_name=None):
     for p in props:
         if p.get("type") in ("formula", "rollup"):
             p["rtype"] = plan.rtype.get(p["id"], "text")
+        if p.get("type") == "formula" and p["id"] in plan.rowdep:     # 2373: Wert haengt von anderen Zeilen ab (prev/next)
+            p["rowdep"] = True
+        else:
+            p.pop("rowdep", None)
     return props
 
 

@@ -308,8 +308,15 @@ class _Fill:
         if rolls:
             for p in rolls:
                 roll_ctx[p["id"]] = self._rollup_ctx(p) if self.rollups else None
+        # Formeln Spalte fuer Spalte in Abhaengigkeits-Reihenfolge (plan.order, dann die fehlerhaften): so sieht eine Formel
+        # verwendete Formeln auch dann, wenn sie im Schema weiter hinten stehen, und prev()/next() die Werte der Nachbarn
+        order = list(self.plan.order)
+        seen = set(order)
+        order += [p["id"] for p in fxs if p["id"] not in seen]
+        nb = _Rows(self, rows) if self.plan.rowdep else None
+        live = []
         timed_out = False
-        for r in rows:
+        for i, r in enumerate(rows):
             pv = r.get("props")
             if not isinstance(pv, dict):
                 pv = r["props"] = {}
@@ -321,6 +328,7 @@ class _Fill:
                     pv.pop(p["id"], None)
                     errs[p["id"]] = "time"
                 r["fx_err"] = errs
+                live.append(None)
                 continue
             vals = {}
             for p in rolls:
@@ -346,17 +354,30 @@ class _Fill:
                     vals[pid] = _rollup_in(self.plan.rtype.get(pid), pv.get(pid), self.tz)
                     continue
                 vals[pid] = _in_value(p, r, src, self.q)
-            ctx = fx.Ctx(vals, self.tz, self.now, self.lang, r.get("id"))
             for p in fxs:
-                pid = p["id"]
-                pv.pop(pid, None)
-                err = self.plan.errors.get(pid)
+                pv.pop(p["id"], None)
+            ctx = fx.Ctx(vals, self.tz, self.now, self.lang, r.get("id"), nb, i)
+            live.append((pv, errs, vals, ctx))
+        if nb is not None:
+            nb.ctxs = [x[3] if x is not None else None for x in live]
+        for pid in order:
+            err = self.plan.errors.get(pid)
+            cm = self.plan.formulas.get(pid)
+            for x in live:
+                if x is None:
+                    continue
+                pv, errs, vals, ctx = x
                 if err is not None:
                     errs[pid] = err.code
                     vals[pid] = None
                     continue
-                cm = self.plan.formulas.get(pid)
                 if cm is None:
+                    continue
+                if not timed_out and time.monotonic() > self.deadline:
+                    timed_out = True
+                if timed_out:
+                    errs[pid] = "time"
+                    vals[pid] = None
                     continue
                 try:
                     v = cm.fn(ctx)
@@ -372,8 +393,11 @@ class _Fill:
                 vals[pid] = v
                 if out is not None:
                     pv[pid] = out
-            if errs:
-                r["fx_err"] = errs
+        for r, x in zip(rows, live):
+            if x is None:
+                continue
+            if x[1]:
+                r["fx_err"] = x[1]
             else:
                 r.pop("fx_err", None)
 
@@ -435,9 +459,78 @@ class _Fill:
         return reduce(fn, vals, show)
 
 
+class _Rows:
+    """prev()/next() (Ticket 2373): die Zeilen, unter denen gesucht wird = alle Zeilen von fill_core in der Reihenfolge der
+    Tabelle ohne Sortierung. Reihenfolge nach einer Eigenschaft: aufsteigend wie die Sortierung der Tabelle (dbquery,
+    stabil - Gleichstand: Reihenfolge der Tabelle), Zeilen ohne Wert darin (leer, leerer Text, Fehler) zaehlen nicht mit.
+    Einmal je Eigenschaft und Anfrage sortiert (O(n log n)), danach jeder Nachbar O(1)."""
+
+    def __init__(self, fill, rows):
+        self.fill, self.rows = fill, rows
+        self.ctxs = []
+        self._ord = {}
+
+    def near(self, i, key, d):
+        if key is None:
+            j = i + d
+        else:
+            o = self._ord.get(key)
+            if o is None:
+                o = self._ord[key] = self._order(key)
+            pos, seq = o
+            k = pos.get(i)
+            if k is None or not 0 <= k + d < len(seq):
+                return None
+            j = seq[k + d]
+        if not 0 <= j < len(self.ctxs) or self.ctxs[j] is None:
+            return None
+        return j
+
+    def _order(self, key):
+        idx = [i for i, c in enumerate(self.ctxs) if c is not None and c.vals.get(key) not in (None, "")]
+        q = dbquery.Query(self.fill.schema, sorts=[{"pid": key, "dir": "asc"}], tz=self.fill.tz)
+        where = {id(self.rows[i]): i for i in idx}
+        seq = [where[id(r)] for r in q.sorted_rows([self.rows[i] for i in idx])]
+        return {i: k for k, i in enumerate(seq)}, seq
+
+    def ctx_at(self, j, ctx):
+        c = self.ctxs[j]
+        c2 = fx.Ctx(c.vals, c.tz, c.now, c.lang, c.row_id, self, j)
+        c2.steps = ctx.steps
+        return c2
+
+
+def uses_rows(schema):
+    """Haengt eine Formel von anderen Zeilen ab (prev/next)? Dann rechnet fill() immer mit allen Zeilen der Datenbank."""
+    return has_calc(schema) and bool(fx.plan_of(schema).rowdep)
+
+
+ORDER_SQL = " ORDER BY sort NULLS FIRST, created, id"
+ROWS_WHERE = "uid=? AND parent_id=? AND deleted_at IS NULL AND is_template=0 AND archived IS NULL"
+
+
+def table_ids(c, owner, dbid):
+    """IDs der Zeilen, unter denen prev()/next() suchen: Reihenfolge der Tabelle ohne Sortierung, ohne Vorlagen, Archiv
+    und Papierkorb (fuer alle Betrachter gleich - Rechte filtert der Aufrufer)."""
+    return [x[0] for x in c.execute("SELECT id FROM note WHERE " + ROWS_WHERE + ORDER_SQL, (owner, dbid)).fetchall()]
+
+
+def split_rows(ids, rows, load=None):
+    """-> (alle Zeilen in der Reihenfolge ids, uebrige Zeilen aus rows). Zeilen aus rows werden wiederverwendet (dort landen
+    die Werte), fehlende liefert load(ids) -> {id: zeile} (ohne load: weggelassen)."""
+    have = {r["id"]: r for r in rows if isinstance(r.get("id"), int) and not isinstance(r.get("id"), bool)}
+    want = set(ids)
+    miss = [i for i in ids if i not in have]
+    got = load(miss) if miss and load else {}
+    full = [have.get(i) or got.get(i) for i in ids]
+    return [r for r in full if r is not None], [r for r in rows if r.get("id") not in want]
+
+
 def fill_core(schema, rows, tz=None, now=None, labels=None, target=None, rollups=True, untitled=None, deadline=None, lang=None,
               people=None):
     """Formeln/Rollups in rows eintragen - ohne Datenbank: labels(ids) -> {id: titel} (nur sichtbare Seiten),
+    rows = alle Zeilen der Datenbank in der Reihenfolge der Tabelle ohne Sortierung, soweit prev()/next() sie sehen sollen
+    (Teilmengen: fill() bzw. split_rows),
     target(db_id) -> (schema, zeilen) der Ziel-Datenbank (nur sichtbare Zeilen) oder None. people(kennungen) ->
     {kennung: anzeigename} (2.5; ohne: Personen zaehlen als leer - z. B. oeffentliche Seiten)."""
     if not has_calc(schema) or not rows:
@@ -494,8 +587,8 @@ def db_source(c, owner, viewer):
             return None
         from saga.core import _json_load
         rows = []
-        for r in c.execute("SELECT id, title, props, updated, created FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL "
-                           "AND is_template=0 AND archived IS NULL", (owner, dbid)).fetchall():
+        for r in c.execute("SELECT id, title, props, updated, created FROM note WHERE " + ROWS_WHERE + ORDER_SQL,
+                           (owner, dbid)).fetchall():
             if v is not None and r[0] not in v:
                 continue
             rows.append({"id": r[0], "title": r[1] or "", "props": _json_load(r[2], {}), "updated": r[3], "created": r[4]})
@@ -507,8 +600,35 @@ def fill(c, owner, schema, rows, viewer=None, tz=None, now=None, rollups=True):
     """Formeln/Rollups einer Datenbank von owner fuer viewer (Standard: owner) in rows eintragen."""
     if not has_calc(schema) or not rows:
         return rows
-    labels, target = db_source(c, owner, owner if viewer is None else viewer)
+    viewer = owner if viewer is None else viewer
+    labels, target = db_source(c, owner, viewer)
+    if uses_rows(schema):                               # 2373: prev()/next() - immer mit allen Zeilen der Datenbank rechnen
+        full, rest = _all_rows(c, owner, viewer, rows)
+        for part in (full, rest):
+            if part:
+                fill_core(schema, part, tz=tz, now=now, labels=labels, target=target, rollups=rollups, people=people_source(c))
+        return rows
     return fill_core(schema, rows, tz=tz, now=now, labels=labels, target=target, rollups=rollups, people=people_source(c))
+
+
+def _all_rows(c, owner, viewer, rows):
+    """Zeilen fuer prev()/next(): alle der Datenbank (table_ids), die viewer sehen darf - auch wenn der Aufrufer nur eine
+    Seite, eine Zeile oder die Vorschau rechnet. -> (alle, uebrige aus rows: Vorlage/archiviert/fremd - ohne Nachbarn)."""
+    ids = [r["id"] for r in rows if isinstance(r.get("id"), int) and not isinstance(r.get("id"), bool)]
+    par = c.execute("SELECT parent_id FROM note WHERE id=? AND uid=?", (ids[0], owner)).fetchone() if ids else None
+    if not par or par[0] is None:
+        return [], rows
+    order = table_ids(c, owner, par[0])
+    vis = _visible(c, owner, viewer)
+    if vis is not None:                                 # Freigabe: nur Zeilen, die viewer sieht (sonst verriete prev sie)
+        order = [i for i in order if i in vis]
+    from saga.core import _json_load
+
+    def load(miss):
+        return {x[0]: {"id": x[0], "title": x[1] or "", "props": _json_load(x[2], {}), "created": x[3], "updated": x[4]}
+                for x in c.execute("SELECT id, title, props, created, updated FROM note WHERE id = ANY(?) AND uid=?",
+                                   (miss, owner)).fetchall()}
+    return split_rows(order, rows, load)
 
 
 def people_source(c):

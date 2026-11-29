@@ -4265,6 +4265,12 @@
       Object.keys(d.calc).forEach(function (k) { var x = d.calc[k]; if (x == null) delete row.props[k]; else row.props[k] = x; });
       row.fx_err = d.fx_err && Object.keys(d.fx_err).length ? d.fx_err : undefined;
       if (DB.schema.props.some(isFx)) setTimeout(function () { refreshRow(row); }, 0);
+      rowDepSoon();
+    }
+    // Ticket 2373: Formeln mit prev()/next() (p.rowdep vom Server) - eine Aenderung kann Werte ANDERER Zeilen aendern
+    // (Nachbarn, Reihenfolge): Ansichten dieser Datenbank gebuendelt neu laden (wartet, solange eine Zelle bearbeitet wird)
+    function rowDepSoon() {
+      if (DB.id > 0 && (DB.schema.props || []).some(function (p) { return p.type === 'formula' && p.rowdep; })) dbLiveReload(DB.id);
     }
     function refreshRow(row) {                     // Zellen der Formeln/Rollups dieser Zeile neu zeichnen
       if (!BOX) return;
@@ -4811,7 +4817,7 @@
           props.appendChild(b);
         });
         help.appendChild(el('span', 'fx-lbl', T('Beispiele:')));
-        ['if(prop("…") > 0, "ja", "nein")', 'formatDate(prop("…"), "dddd")', 'dateBetween(prop("…"), today(), "days")', 'round(prop("…") * 1.19, 2)', 'prop("…").length()'].forEach(function (x) {
+        ['if(prop("…") > 0, "ja", "nein")', 'formatDate(prop("…"), "dddd")', 'dateBetween(prop("…"), today(), "days")', 'round(prop("…") * 1.19, 2)', 'prop("…").length()', 'prop("…") - prev(prop("…"), prop("…"))'].forEach(function (x) {
           var b = el('button', 'fx-chip fx-ex', x); b.type = 'button'; b.addEventListener('click', function () { ins(x); }); help.appendChild(b);
         });
         function ins(x) { var a = ta.selectionStart || 0, e = ta.selectionEnd || 0; ta.value = ta.value.slice(0, a) + x + ta.value.slice(e); ta.focus(); ta.selectionStart = ta.selectionEnd = a + x.length; check(); }
@@ -5086,7 +5092,7 @@
           if (ti.value === start || ro()) return; start = ti.value;
           // sofort lokal uebernehmen: ein gleich folgendes renderDb (naechste Zeile per Enter) zeigt sonst den alten Namen
           var prev = r.title; r.title = ti.value.trim(); var p = byId(r.id); if (p) p.title = r.title;
-          api('PATCH', '/api/notes/' + r.id, { title: ti.value })
+          api('PATCH', '/api/notes/' + r.id, { title: ti.value }).then(rowDepSoon)
             .catch(function (err) { r.title = prev; if (p) p.title = prev; HK.toast(T('Nicht gespeichert: {err}', { err: err.message })); });
         }
         ti.addEventListener('blur', commitTitle);

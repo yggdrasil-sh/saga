@@ -184,6 +184,21 @@ Einige Beispiele:
 Saga kennt viele Rechen-, Text- und Datumsfunktionen (etwa `sum`, `round`, `if`, `contains`, `formatDate`,
 `dateAdd`). Ist eine Formel falsch, steht in der Zelle „Formel fehlerhaft“.
 
+**Vorheriger und nächster Eintrag:** `prev(…)` rechnet einen Ausdruck im vorherigen Eintrag, `next(…)` im nächsten.
+Praktisch für Zählerstände: In einer Datenbank „Stromzähler“ mit den Spalten „HT“ (Zahl) und „Ablesedatum“ (Datum)
+ergibt `prop("HT") - prev(prop("HT"), prop("Ablesedatum"))` den Verbrauch seit der letzten Ablesung.
+
+- Das zweite Argument ist die Eigenschaft, nach der aufsteigend sortiert wird – wie die Tabelle, wenn du sie nach
+  dieser Spalte sortierst. Haben zwei Einträge denselben Wert, zählt die Reihenfolge der Tabelle ohne Sortierung.
+- Ohne zweites Argument (`prev(prop("HT"))`) gilt die Reihenfolge der Tabelle ohne Sortierung, meist die
+  Reihenfolge, in der die Einträge angelegt wurden.
+- Der erste Eintrag hat keinen Vorgänger, der letzte keinen Nachfolger: Die Formel ist dort leer, kein Fehler.
+  Einträge ohne Wert in der Sortier-Spalte (z. B. ohne Ablesedatum) zählen nicht mit und bleiben selbst leer.
+- Gesucht wird immer in der ganzen Datenbank, nicht nur in dem, was ein Filter gerade zeigt. Vorlagen und
+  archivierte Einträge zählen nicht mit.
+- Eine Formel kann sich auch über `prev` nicht selbst verwenden (eine laufende Summe geht so nicht). Andere Formeln
+  darf sie verwenden, auch solche mit `prev`.
+
 **Relation:** verbindet Einträge zweier Datenbanken. Beispiel: In „Rezepte“ eine Relation „Zutaten“ zur
 Datenbank „Einkaufsliste“. In der Zelle wählst du dann die passenden Einträge aus.
 

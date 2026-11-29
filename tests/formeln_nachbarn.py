@@ -1,0 +1,315 @@
+"""Ticket 2373: Formeln mit vorherigem/naechstem Eintrag - prev()/next() (saga/formula.py, saga/dbcalc.py).
+
+1. Sprache und Rechenkern (fill_core, ohne Server): Zaehlerstand-Beispiel (Verbrauch = HT - prev(HT, Ablesedatum)),
+   next, Reihenfolge der Tabelle ohne zweites Argument, Gleichstand stabil, Zeilen ohne Sortierwert, Methoden-
+   schreibweise, Verschachtelung (prev(prev()), prev auf eine Formel mit prev), Sortier-Eigenschaft Formel/Titel/
+   Auswahl/Haekchen, Fehler beim Uebersetzen (Text statt prop, Liste, Selbstbezug, Kreis ueber prev), rowdep im Schema,
+   Formel verwendet eine spaetere Formel (Bugs-DB 2748), 5000 Zeilen in unter 2 s.
+2. HTTP gegen den Server: /rows (auch Blaettern und Filter: Nachbar ausserhalb der Seite bzw. des Filters zaehlt),
+   Einzelzeile, PATCH-Antwort calc, formula/check (Namen <-> IDs, Vorschau, Fehler), Vorlage und Archiv zaehlen nicht,
+   Rechte (nur eine Zeile geteilt -> Nachbar unsichtbar -> leer), Export, Veroeffentlichen (Tabelle und Zeilen-Seite).
+Wegwerf-Konten nb-*, raeumt auf. Umgebung wie tests/formeln.py (HK_TEST_BASE, BASE_URL, SESSION_SECRET)."""
+import base64, http.client, json, os, sys, time, urllib.parse
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from itsdangerous import TimestampSigner
+import auth
+from db import connect
+from saga import dbcalc, formula as fx
+
+B_ = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099"))
+HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc
+S = TimestampSigner(os.environ["SESSION_SECRET"])
+A, BU = "nb-anna", "nb-bert"
+NOW = datetime(2026, 11, 29, 9, 30, tzinfo=timezone.utc)
+BER = ZoneInfo("Europe/Berlin")
+res = []
+
+
+def ok(n, c, detail=None):
+    res.append(bool(c))
+    print(("OK  " if c else "FAIL"), n, flush=True)
+    if not c and detail is not None:
+        print("     ", str(detail)[:1500], flush=True)
+
+
+def ck(u):
+    return S.sign(base64.b64encode(json.dumps({"uid": u, "name": u, "pwc": time.time() + 5}).encode())).decode()
+
+
+def req(m, p, u=None, body=None):
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=60)
+    h = {"Host": HOST, "Accept-Language": "de", "X-Saga": "1"}
+    if u:
+        h["Cookie"] = "saga=" + ck(u)
+    raw = None
+    if body is not None:
+        h["Content-Type"] = "application/json"
+        raw = json.dumps(body)
+    c.request(m, p, body=raw, headers=h)
+    r = c.getresponse()
+    data = r.read()
+    try:
+        return r.status, json.loads(data)
+    except ValueError:
+        return r.status, data.decode("utf-8", "replace")
+
+
+def qs(**kw):
+    return "?" + urllib.parse.urlencode({k: (json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v) for k, v in kw.items()})
+
+
+# =====================================================================================================
+# 1. Sprache und Rechenkern
+# =====================================================================================================
+BASE = [{"id": "ht", "name": "HT", "type": "number"}, {"id": "d", "name": "Ablesedatum", "type": "date"}]
+
+
+def run(fxs, rows, extra=()):
+    s = {"props": BASE + list(extra) + [dict(p, type="formula") for p in fxs]}
+    fx.annotate(s["props"])
+    dbcalc.fill_core(s, rows, tz=BER, now=NOW)
+    return {r["id"]: r for r in rows}, s
+
+
+def zaehler():
+    # Zeilen absichtlich nicht nach Datum angelegt; Zeile 5 ohne Ablesedatum
+    return [{"id": 1, "title": "Maerz", "props": {"ht": 300, "d": "2026-03-01"}},
+            {"id": 2, "title": "Januar", "props": {"ht": 100, "d": "2026-01-01"}},
+            {"id": 5, "title": "ohne Datum", "props": {"ht": 50}},
+            {"id": 4, "title": "Februar", "props": {"ht": 180.5, "d": "2026-02-01"}}]
+
+
+def err(sch, expr, pid="f"):
+    try:
+        fx.check(sch, pid, expr, names=True)
+    except fx.FxSyntax as e:
+        return e
+    return None
+
+
+def core():
+    by, s = run([{"id": "v", "name": "Verbrauch", "expr": 'prop("ht") - prev(prop("ht"), prop("d"))'},
+                 {"id": "n", "name": "Naechster", "expr": 'next(prop("ht"), prop("d")) - prop("ht")'}], zaehler())
+    vals = {i: by[i]["props"].get("v") for i in by}
+    ok("Verbrauch = HT - prev(HT, Ablesedatum): sortiert nach Datum, nicht nach Anlage", vals == {1: 119.5, 2: None, 4: 80.5, 5: None}, vals)
+    ok("Erste Zeile (kein Vorgaenger): leer, kein Fehler", "v" not in by[2]["props"] and "fx_err" not in by[2], by[2])
+    ok("Zeile ohne Sortierwert: selbst leer und zaehlt nicht als Nachbar", "v" not in by[5]["props"] and by[1]["props"]["v"] == 119.5, by[5])
+    nv = {i: by[i]["props"].get("n") for i in by}
+    ok("next(): naechster Eintrag, letzte Zeile leer", nv == {1: None, 2: 80.5, 4: 119.5, 5: None}, nv)
+    ok("Ergebnistyp von prev = Typ des Ausdrucks (Zahl)", next(p for p in s["props"] if p["id"] == "v")["rtype"] == "number")
+
+    by, _ = run([{"id": "v", "name": "V", "expr": 'prop("ht") - prev(prop("ht"))'}, {"id": "t", "name": "T", "expr": 'next(prop("title"))'},
+                 {"id": "i", "name": "I", "expr": 'prev(id())'}], zaehler())
+    ok("Ohne zweites Argument: Reihenfolge der Tabelle ohne Sortierung (= Reihenfolge der Zeilen)",
+       [by[i]["props"].get("v") for i in (1, 2, 5, 4)] == [None, -200, -50, 130.5] and by[5]["props"].get("t") == "Februar"
+       and "t" not in by[4]["props"], [by[i]["props"] for i in (1, 2, 5, 4)])
+    ok("Ausdruck rechnet im Nachbarn: prev(id()) = ID des Vorgaengers", by[2]["props"].get("i") == "1" and "i" not in by[1]["props"], by[2])
+
+    rows = [{"id": 10, "title": "b", "props": {"ht": 1, "d": "2026-05-01"}}, {"id": 11, "title": "a", "props": {"ht": 2, "d": "2026-05-01"}},
+            {"id": 12, "title": "c", "props": {"ht": 3, "d": "2026-04-01"}}]
+    by, _ = run([{"id": "p", "name": "P", "expr": 'prev(prop("ht"), prop("d"))'}], rows)
+    ok("Gleichstand im Sortierwert: Reihenfolge der Tabelle entscheidet (stabil)",
+       [by[i]["props"].get("p") for i in (12, 10, 11)] == [None, 3, 1], [by[i]["props"] for i in (12, 10, 11)])
+
+    by, _ = run([{"id": "a", "name": "A", "expr": 'prev(prop("ht"), prop("d"))'}, {"id": "b", "name": "B", "expr": 'prop("ht").prev(prop("d"))'},
+                 {"id": "c", "name": "C", "expr": 'prev(prev(prop("ht"), prop("d")), prop("d"))'},
+                 {"id": "v", "name": "Verbrauch", "expr": 'prop("ht") - prev(prop("ht"), prop("d"))'},
+                 {"id": "dv", "name": "Mehr als vorher", "expr": 'prop("v") - prev(prop("v"), prop("d"))'}], zaehler())
+    ok("Methodenschreibweise x.prev(prop(…)) = prev(x, prop(…))", all(by[i]["props"].get("a") == by[i]["props"].get("b") for i in by)
+       and by[1]["props"].get("b") == 180.5, [by[i]["props"] for i in by])
+    ok("Verschachtelt: prev(prev(…)) = vorvorheriger Eintrag", by[1]["props"].get("c") == 100 and "c" not in by[4]["props"], by[1]["props"])
+    ok("prev auf eine Formel mit prev (Verbrauch gegen Vormonat)", by[1]["props"].get("dv") == 39 and "dv" not in by[4]["props"], by[1]["props"])
+
+    # Sortier-Eigenschaft: Formel (Datum), Titel (Text wie die Tabelle: ohne Gross/Klein), Auswahl (Optionsreihenfolge), Haekchen
+    extra = [{"id": "s", "name": "Stufe", "type": "select", "options": [{"id": "o3", "name": "hoch"}, {"id": "o1", "name": "niedrig"}]},
+             {"id": "k", "name": "Ok", "type": "checkbox"}]
+    rows = [{"id": 1, "title": "beta", "props": {"ht": 1, "d": "2026-01-03", "s": "o1", "k": True}},
+            {"id": 2, "title": "Alpha", "props": {"ht": 2, "d": "2026-01-01", "s": "o3"}},
+            {"id": 3, "title": "gamma", "props": {"ht": 3, "d": "2026-01-02"}}]
+    by, _ = run([{"id": "fd", "name": "Tag danach", "expr": 'dateAdd(prop("d"), 1, "days")'},
+                 {"id": "pf", "name": "nach Formel", "expr": 'prev(prop("ht"), prop("fd"))'},
+                 {"id": "pt", "name": "nach Titel", "expr": 'prev(prop("ht"), prop("title"))'},
+                 {"id": "ps", "name": "nach Stufe", "expr": 'prev(prop("ht"), prop("s"))'},
+                 {"id": "pk", "name": "nach Ok", "expr": 'next(prop("ht"), prop("k"))'}], rows, extra)
+    got = {k: [by[i]["props"].get(k) for i in (1, 2, 3)] for k in ("pf", "pt", "ps", "pk")}
+    ok("Sortieren nach Formel, Titel, Auswahl, Haekchen wie die Tabelle",
+       got == {"pf": [3, None, 2], "pt": [2, None, 1], "ps": [2, None, None], "pk": [None, 3, 1]}, got)
+
+    sch = {"props": BASE + [{"id": "m", "name": "Mehrfach", "type": "multi_select"},
+                            {"id": "v", "name": "Verbrauch", "type": "formula", "expr": 'prop("ht") - prev(prop("ht"), prop("d"))'},
+                            {"id": "w", "name": "W", "type": "formula", "expr": "1"}]}
+    e = err(sch, 'prev(prop("HT"), "Ablesedatum")')
+    ok("Zweites Argument als Text -> Fehler 'arg' mit Position (Hinweis auf prop)", e is not None and e.code == "arg" and e.pos == 17 and "prop" in e.msg, e and (e.code, e.pos, e.msg))
+    e = err(sch, 'prev(prop("HT"), prop("Mehrfach"))')
+    ok("Sortieren nach einer Liste -> Typfehler", e is not None and e.code == "type", e and e.msg)
+    e = err(sch, 'prev(prop("HT"), prop("Gibtsnicht"))')
+    ok("Unbekannte Sortier-Eigenschaft -> 'ref'", e is not None and e.code == "ref", e and e.msg)
+    e = err(sch, 'prev(prop("HT"), prop("d"), 1)')
+    ok("Drei Argumente -> Fehler", e is not None, e)
+    e = err(sch, 'prop("HT") + prev(prop("Verbrauch"), prop("Ablesedatum"))', pid="v")
+    ok("Selbstbezug ueber prev (laufende Summe) -> 'cycle'", e is not None and e.code == "cycle", e and e.msg)
+    cyc = {"props": BASE + [{"id": "a", "name": "A", "type": "formula", "expr": 'prev(prop("b"))'},
+                            {"id": "b", "name": "B", "type": "formula", "expr": 'next(prop("a"))'}]}
+    rows = [{"id": 1, "title": "", "props": {}}, {"id": 2, "title": "", "props": {}}]
+    dbcalc.fill_core(cyc, rows, tz=BER, now=NOW)
+    ok("Kreis ueber prev/next zweier Formeln -> beide 'cycle'", rows[0].get("fx_err") == {"a": "cycle", "b": "cycle"}, rows[0])
+    e = err(sch, 'prop("HT") - prev(prop("HT"), prop("Ablesedatum"))', pid="neu")
+    ok("Gueltige Formel uebersetzt (Namen -> IDs)", e is None)
+    cm, ids = fx.check(sch, "neu", 'prop("HT") - prev(prop("HT"), prop("Ablesedatum"))', names=True)
+    ok("IDs auch im zweiten Argument; Anzeige wieder mit Namen",
+       ids == 'prop("ht") - prev(prop("ht"), prop("d"))' and fx.to_names(sch, ids) == 'prop("HT") - prev(prop("HT"), prop("Ablesedatum"))', ids)
+
+    props = BASE + [{"id": "v", "name": "V", "type": "formula", "expr": 'prop("ht") - prev(prop("ht"))'},
+                    {"id": "g", "name": "G", "type": "formula", "expr": 'prop("v") * 2'},
+                    {"id": "h", "name": "H", "type": "formula", "expr": 'prop("ht") * 2'}]
+    fx.annotate(props)
+    rd = {p["id"]: p.get("rowdep") for p in props}
+    ok("rowdep: direkt (prev) und ueber andere Formeln, sonst nicht gesetzt", rd == {"ht": None, "d": None, "v": True, "g": True, "h": None}, rd)
+    ok("uses_rows nur mit prev/next", dbcalc.uses_rows({"props": props}) and not dbcalc.uses_rows({"props": props[:2] + props[4:]}))
+
+    # Bugs-DB 2748: Formel verwendet eine im Schema weiter hinten stehende Formel
+    s = {"props": [{"id": "a", "name": "A", "type": "formula", "expr": 'prop("b") + 1'}, {"id": "b", "name": "B", "type": "formula", "expr": "5"}]}
+    fx.annotate(s["props"])
+    rows = [{"id": 1, "title": "", "props": {}}]
+    dbcalc.fill_core(s, rows, tz=BER, now=NOW)
+    ok("Formel verwendet eine spaetere Formel: rechnet (Abhaengigkeits-Reihenfolge)", rows[0]["props"] == {"a": 6, "b": 5}, rows[0])
+
+    # Leistung: 5000 Zeilen, Sortierung nach Datum (umgekehrt angelegt), zwei Formeln mit prev
+    n = 5000
+    rows = [{"id": i, "title": "", "props": {"ht": (n - i) * 10,
+                                             "d": datetime.fromtimestamp(1.6e9 + (n - i) * 86400, timezone.utc).strftime("%Y-%m-%d")}}
+            for i in range(n)]
+    t0 = time.monotonic()
+    by, _ = run([{"id": "v", "name": "V", "expr": 'prop("ht") - prev(prop("ht"), prop("d"))'},
+                 {"id": "w", "name": "W", "expr": 'prop("v") + next(prop("v"), prop("d"))'}], rows)
+    dt = time.monotonic() - t0
+    good = all(by[i]["props"].get("v") == 10 for i in range(n - 1)) and "v" not in by[n - 1]["props"] and by[5]["props"].get("w") == 20
+    ok(f"5000 Zeilen mit prev/next in {dt:.2f} s (< 2 s, je Sortierung einmal sortiert)", good and dt < 2.0, (dt, by[0]["props"], by[n - 1]["props"]))
+
+
+# =====================================================================================================
+# 2. HTTP
+# =====================================================================================================
+def mkdb(u, title, props):
+    s, d = req("POST", "/api/notes", u, {"title": title, "kind": "database"})
+    nid = d["id"]
+    s, d = req("PATCH", f"/api/notes/{nid}", u, {"schema": {"props": props}})
+    return nid, s, d
+
+
+def row(u, db, title, props=None):
+    return req("POST", "/api/notes", u, {"title": title, "parent_id": db, "props": props or {}})[1]["id"]
+
+
+def vmap(d, pid="v"):
+    return {r["id"]: r["props"].get(pid) for r in d["rows"]}
+
+
+def http_part():
+    props = BASE + [{"id": "v", "name": "Verbrauch", "type": "formula", "expr": 'prop("ht") - prev(prop("ht"), prop("d"))'}]
+    db, s, d = mkdb(A, "Stromzaehler", props)
+    ok(f"Schema mit prev gespeichert ({s})", s == 200, d)
+    r_mar = row(A, db, "Maerz", {"ht": 300, "d": "2026-03-01"})
+    r_jan = row(A, db, "Januar", {"ht": 100, "d": "2026-01-01"})
+    r_feb = row(A, db, "Februar", {"ht": 180, "d": "2026-02-01"})
+    r_apr = row(A, db, "April", {"ht": 390, "d": "2026-04-01"})
+    s, d = req("GET", f"/api/notes/{db}/rows?tz=Europe/Berlin", A)
+    p = next(x for x in d["schema"]["props"] if x["id"] == "v")
+    ok("Schema: rtype number, rowdep true (vom Server)", p.get("rtype") == "number" and p.get("rowdep") is True, p)
+    full = vmap(d)
+    ok("/rows: Verbrauch je Monat", full == {r_mar: 120, r_jan: None, r_feb: 80, r_apr: 90}, full)
+    s, d = req("GET", f"/api/notes/{db}/rows?limit=1&offset=2", A)
+    ok("/rows blaettern: Nachbar ausserhalb der Seite zaehlt", s == 200 and vmap(d) == {r_feb: 80}, d)
+    s, d = req("GET", f"/api/notes/{db}/rows" + qs(filters=[{"pid": "d", "op": "after", "value": "2026-02-15"}]), A)
+    ok("/rows mit Filter: prev sieht die ganze Datenbank, nicht nur den Filter", s == 200 and vmap(d) == {r_mar: 120, r_apr: 90}, d)
+    s, d = req("GET", f"/api/notes/{db}/rows" + qs(filters=[{"pid": "v", "op": "gt", "value": "85"}]), A)
+    ok("/rows Filter auf die prev-Formel selbst", s == 200 and sorted(vmap(d)) == sorted([r_mar, r_apr]), d)
+    s, d = req("GET", f"/api/notes/{r_feb}", A)
+    ok(f"Einzelzeile: Wert mit den Nachbarn ({s})", s == 200 and d["props"].get("v") == 80, d.get("props"))
+    s, d = req("PATCH", f"/api/notes/{r_jan}", A, {"props": {"ht": 150}})
+    ok("PATCH-Antwort calc (eigene Zeile, erste: leer)", s == 200 and d.get("calc", {}).get("v") is None and d.get("fx_err") == {}, d)
+    s, d = req("GET", f"/api/notes/{db}/rows", A)
+    ok("Nach Aenderung: Nachbar-Zeile neu gerechnet", vmap(d)[r_feb] == 30, vmap(d))
+    s, d = req("PATCH", f"/api/notes/{r_feb}", A, {"props": {"d": "2026-05-01"}})
+    ok("PATCH Sortierwert: Zeile wandert, calc mit neuem Vorgaenger (April)", s == 200 and d.get("calc", {}).get("v") == -210, d)
+    req("PATCH", f"/api/notes/{r_feb}", A, {"props": {"d": "2026-02-01"}})
+    # Pruef-Endpunkt
+    s, d = req("POST", f"/api/notes/{db}/formula/check", A, {"expr": 'prop("HT") - prev(prop("HT"), prop("Ablesedatum"))', "pid": "neu"})
+    pv = {x["id"]: x["value"] for x in d.get("preview", [])}
+    ok(f"formula/check: Namen -> IDs, Vorschau mit Nachbarn ({s})", s == 200 and d["ok"] and d["expr"] == 'prop("ht") - prev(prop("ht"), prop("d"))'
+       and pv.get(r_mar) == 120 and pv.get(r_feb) == 30, d)
+    s, d = req("POST", f"/api/notes/{db}/formula/check", A, {"expr": 'prev(prop("HT"), "Ablesedatum")', "pid": "neu"})
+    ok("formula/check: Text als Sortierung -> Fehler 'arg' mit Position", s == 200 and d["ok"] is False and d["error"]["code"] == "arg"
+       and d["error"]["pos"] == 17, d)
+    s, d = req("POST", f"/api/notes/{db}/formula/check", A, {"expr": 'prop("HT") - prev(prop("Verbrauch"))', "pid": "v"})
+    ok("formula/check: Selbstbezug ueber prev -> 'cycle'", s == 200 and d["ok"] is False and d["error"]["code"] == "cycle", d)
+    # Vorlage und Archiv zaehlen nicht
+    tpl = row(A, db, "Vorlage", {"ht": 1000, "d": "2026-03-15"})
+    req("PATCH", f"/api/notes/{tpl}", A, {"template": True})
+    arc = row(A, db, "Archiv", {"ht": 2000, "d": "2026-03-20"})
+    with connect() as c, c:
+        c.execute("UPDATE note SET archived=? WHERE id=?", (time.time(), arc))
+    s, d = req("GET", f"/api/notes/{db}/rows", A)
+    m = vmap(d)
+    ok("Vorlage und archivierte Zeile sind keine Nachbarn", m.get(r_apr) == 90 and m.get(r_mar) == 120, m)
+    s, d = req("GET", f"/api/notes/{arc}", A)
+    ok("Archivierte Zeile selbst: ohne Nachbarn leer", s == 200 and "v" not in d.get("props", {}), d.get("props"))
+    # Export
+    s, md = req("GET", f"/api/notes/{db}/export", A)
+    ok("Export (Markdown) mit Verbrauch", isinstance(md, str) and "120" in md and "30" in md, str(md)[:400])
+    return db, r_jan, r_feb, r_mar, r_apr
+
+
+def share_part(db, r_jan, r_feb, r_mar, r_apr):
+    """Bert bekommt nur die Zeile Maerz geteilt: prev darf den (unsichtbaren) Februar nicht verraten."""
+    s, _ = req("PUT", f"/api/notes/{r_mar}/shares", A, {"type": "user", "target": BU, "role": "view"})
+    s, d = req("GET", f"/api/notes/{r_mar}", BU)
+    ok(f"Nur eine Zeile geteilt: Verbrauch leer (Vorgaenger nicht sichtbar) ({s})", s == 200 and "v" not in d.get("props", {}), d.get("props"))
+    s, _ = req("PUT", f"/api/notes/{db}/shares", A, {"type": "user", "target": BU, "role": "view"})
+    s, d = req("GET", f"/api/notes/{r_mar}", BU)
+    ok("Datenbank geteilt: Verbrauch wie fuer die Eigentuemerin", s == 200 and d.get("props", {}).get("v") == 120, d.get("props"))
+    s, d = req("GET", f"/api/notes/{db}/rows?limit=2", BU)
+    ok("Geteilt, geblaettert: gleiche Werte", s == 200 and vmap(d) == {r_mar: 120, r_jan: None}, d)
+
+
+def publish_part(db, r_mar):
+    from saga import publish
+    publish.set_name(A, "nb-anna-pub")
+    s, d = req("PUT", f"/api/notes/{db}/publish", A, {"slug": "zaehler-nb", "children": True})
+    ok(f"Zaehler veroeffentlicht ({s})", s == 200, d)
+    s, html = req("GET", "/@nb-anna-pub/zaehler-nb")
+    ok(f"Oeffentlich: Verbrauch in der Tabelle ({s})", s == 200 and "120" in html, str(html)[:300])
+    s, html = req("GET", f"/@nb-anna-pub/zaehler-nb/{r_mar}")
+    ok(f"Oeffentliche Zeilen-Seite: Verbrauch mit Nachbarn ({s})", s == 200 and "120" in html, str(html)[:300])
+    req("DELETE", f"/api/notes/{db}/publish", A)
+
+
+def cleanup():
+    with connect() as c, c:
+        for u in (A, BU):
+            c.execute("DELETE FROM note_share WHERE owner_uid=?", (u,))
+            for t in ("note_publish", "public_name"):
+                c.execute(f"DELETE FROM {t} WHERE uid=?", (u,))
+            c.execute("DELETE FROM note WHERE uid=?", (u,))
+            c.execute("DELETE FROM users WHERE username=?", (u,))
+
+
+def main():
+    core()
+    cleanup()
+    for u in (A, BU):
+        auth.get_user(u) or auth.create_user(u, None, u)
+    try:
+        db, r_jan, r_feb, r_mar, r_apr = http_part()
+        share_part(db, r_jan, r_feb, r_mar, r_apr)
+        publish_part(db, r_mar)
+    finally:
+        cleanup()
+    n = len(res)
+    print(f"\nFORMELN-NACHBARN {sum(res)}/{n} OK – " + ("ALLES GRUEN" if all(res) else "FEHLER"))
+    sys.exit(0 if all(res) else 1)
+
+
+if __name__ == "__main__":
+    main()
