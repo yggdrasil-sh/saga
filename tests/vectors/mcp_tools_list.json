@@ -1090,7 +1090,7 @@
   "tools": [
    {
     "name": "recall",
-    "description": "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung (Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). Den vollen Inhalt eines Treffers (samt details) mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
+    "description": "Erinnerungen aus dem eigenen Gedächtnis holen (gebundene Datenbank, Einstellungen › Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung (Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). Den vollen Inhalt eines Treffers (samt details) mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. Kein echter Treffer: bis zu 2 Kandidaten mit schwach: true (hinweis schwach) – mit Vorsicht nutzen. Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1317,7 +1317,7 @@
    }
   ],
   "only": {
-   "sha256": "f58d66de4fca95229157b83f78b900e44a304bffe9fb3a1bdd8c1271dd76efdb",
+   "sha256": "371aa1e6935ddcd641f8c5e4da1b49f31ebc65b8f091076d25723b202ae0ef6d",
    "names": [
     "recall",
     "remember",
@@ -1328,7 +1328,7 @@
    ]
   },
   "full": {
-   "sha256": "9ae23e56a81a533f22a5c51db813128f5ddb74a4d953d356aff6088b71bf1c74",
+   "sha256": "14e2b0d05fbf968f7d08dd3f39dc2c34ad8304dc5c4adb2121832cef54b8f222",
    "names": [
     "search_pages",
     "get_page",
