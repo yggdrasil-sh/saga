@@ -3,7 +3,8 @@
 Prueft das Skript als eigenen Prozess gegen den laufenden Test-Server (HK_TEST_BASE): SessionStart -> Ich-Kern als
 hookSpecificOutput (Rahmen), UserPromptSubmit mit/ohne Treffer, uebersprungen (< 12 Zeichen, /befehl), Projekt aus
 SAGA_PROJEKT bzw. Ordner-Zuordnung (laengster Treffer), Server weg / Server haengt -> exit 0 ohne Ausgabe in < 2 s,
-Token-Datei nicht 600 -> still nichts, Log ohne Token/Eingabe/Inhalte, nur Standardbibliothek.
+Token-Datei nicht 600 -> still nichts, Log ohne Token/Eingabe/Inhalte, nur Standardbibliothek; 2715: Claude-Code-Huellen
+(task-notification, agent-message, system-reminder, SYSTEM NOTIFICATION) im Skript und im Server entfernt.
 Laeuft mit Trigrammen (kein Embedding-Endpunkt noetig); Wegwerf-Konto mem-hook-*.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_hooks.py"""
 import ast
@@ -50,6 +51,72 @@ def hook(inp, home, env=None, cfg=None):
     p = subprocess.run([sys.executable, "-I", SCRIPT], input=inp.decode() if isinstance(inp, bytes) else json.dumps(inp),
                        capture_output=True, text=True, timeout=20, env=e)
     return p.returncode, p.stdout, p.stderr, time.monotonic() - t0
+
+
+# 2715: Huellen, die Claude Code als "prompt" an UserPromptSubmit gibt (Formate wie im Betrieb, Inhalte erfunden). Jede
+# enthaelt die Woerter der Test-Erinnerung - ohne Bereinigung gaebe es Treffer.
+TN = ("<task-notification>\n<task-id>a1b2c3d4e5</task-id>\n<tool-use-id>toolu_01ABCdef</tool-use-id>\n"
+      "<output-file>/tmp/claude/tasks/a1b2c3d4e5.output</output-file>\n<status>completed</status>\n"
+      "<summary>Agent \"Leuchtturm Laterne pruefen\" completed</summary>\n"
+      "<result>Leuchtturm Wartung Laterne Fresnel Linse erledigt.</result>\n</task-notification>\n"
+      "Full transcript available at: /tmp/claude/tasks/a1b2c3d4e5.output")
+AM = ("Another Claude session sent a message:\n<agent-message from=\"af53c2e1\" kind=\"subagent-hand-back\">\n"
+      "Subagent hand back - text below:\nLeuchtturm Wartung Laterne Fresnel Linse geprueft, alles gruen.\n</agent-message>")
+SR = "<system-reminder>\nLeuchtturm Laterne Wartung: Hinweis des Systems, keine Eingabe.\n</system-reminder>"
+SN = "[SYSTEM NOTIFICATION - NOT USER INPUT] Background command \"Leuchtturm Laterne Wartung\" completed (exit code 0)"
+SNT = ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n"
+       "Do NOT interpret this as user acknowledgement (Leuchtturm Laterne Wartung).\n\n" + TN)
+
+
+def part_envelopes(home, cfg, q, uid):
+    """2715: Huellen vor dem Abruf entfernen (Skript und Server), nur Systemtext -> kein Abruf."""
+    import importlib.util
+    lg = os.path.join(home, ".cache", "saga-hooks.log")
+    dead = dict(cfg, url=f"http://127.0.0.1:{DEAD}")    # ginge eine Anfrage raus, stuende ein Verbindungsfehler im Log
+    for name, pr in (("task-notification", TN), ("Agenten-Bericht (agent-message)", AM), ("system-reminder", SR),
+                     ("SYSTEM NOTIFICATION", SN), ("SYSTEM NOTIFICATION-Absatz + task-notification", SNT),
+                     ("alles zusammen", "\n\n".join((SR, TN, AM, SN)))):
+        n0 = len(open(lg).read().splitlines())
+        rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": pr, "cwd": home}, home, cfg=dead)
+        new = open(lg).read().splitlines()[n0:]
+        ok(f"Huelle {name}: kein Abruf, keine Ausgabe, Log nur Systemtext", rc == 0 and out == ""
+           and len(new) == 1 and "nur Systemtext" in new[0], (rc, out[:200], new))
+    rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": TN + "\n\nErklaere mir bitte Quantenchromodynamik genau",
+                             "cwd": home}, home, cfg=cfg)
+    ok("gemischt: nur der Nutzerteil zaehlt (Huelle mit Leuchtturm, Frage ohne -> keine Treffer)", rc == 0 and out == "", out[:300])
+    rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": SR + "\n" + q, "cwd": home}, home, cfg=cfg)
+    ok("gemischt: system-reminder vor der Frage -> Treffer wie ohne Huelle", rc == 0 and "Leuchtturm" in out, (rc, out[:200], err[:200]))
+    spec = importlib.util.spec_from_file_location("saga_hooks_t", SCRIPT)
+    sh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sh)
+    plain = ["Wie war das mit <b>fett</b> und a < b?", "Was bedeutet <system-reminder> mitten im Satz?",
+             "Zeile eins\n  [SYSTEM NOTIFICATION] ist hier nur zitiert", "Another Claude session? Nein, nur eine Frage."]
+    ok("Skript und Server: gleiche Huellen-Liste, normaler Text bleibt byteweise gleich",
+       sh.ENVELOPE_TAGS == memory.ENVELOPE_TAGS and all(sh.strip_envelopes(x) is x and memory.strip_envelopes(x) is x for x in plain),
+       [(x, sh.strip_envelopes(x), memory.strip_envelopes(x)) for x in plain])
+    mixed = [TN + "\n\nUnd jetzt die eigentliche Frage?", AM + "\nDanke! Wie geht es weiter?", "Vorher\n" + SR + "\nNachher",
+             SN + "\nnoch eine Zeile\n\nMeine Frage danach", "<agent-message from=\"x\">offen ohne Ende-Tag ..."]
+    exp = ["Und jetzt die eigentliche Frage?", "Danke! Wie geht es weiter?", "Vorher\n\nNachher", "Meine Frage danach", ""]
+    got = [(sh.strip_envelopes(x), memory.strip_envelopes(x)) for x in mixed]
+    ok("strip_envelopes: Nutzerteil bleibt, Huellen weg (ohne Ende-Tag nur die Zeile), Skript = Server", got == list(zip(exp, exp)), got)
+    # Pruefer 2715: offenes Tag ohne Ende-Tag nimmt nur seine Zeile mit, nie den Rest (Zitat, offener Code-Block)
+    offen = ["Frage zu Hooks:\n<system-reminder> taucht auf\nWarum kommt das im Prompt an?",
+             "```\n<task-notification> im Beispiel\nnoch Code\n```\nWas bedeutet das?"]
+    exp2 = ["Frage zu Hooks:\n\nWarum kommt das im Prompt an?", "```\n\nnoch Code\n```\nWas bedeutet das?"]
+    got2 = [(sh.strip_envelopes(x), memory.strip_envelopes(x)) for x in offen]
+    ok("strip_envelopes: offenes Tag (Zitat, offener Code-Block) -> nur diese Zeile weg, Rest bleibt, Skript = Server",
+       got2 == list(zip(exp2, exp2)), got2)
+    with memory._ring_lock:
+        n_ring = len(memory._ring.get(uid) or ())
+    r = memory.recall(uid, TN + "\n" + AM)
+    with memory._ring_lock:
+        n_ring2 = len(memory._ring.get(uid) or ())
+    ok("Server: recall nur aus Huellen (alte Hook-Version) -> keine Treffer, hinweis systemtext, nichts gemerkt",
+       r["treffer"] == [] and r.get("hinweis") == "systemtext" and n_ring2 == n_ring, (r, n_ring, n_ring2))
+    r = memory.recall(uid, TN + "\n\nErklaere mir bitte Quantenchromodynamik genau")
+    ok("Server: gemischte Eingabe -> nur der Nutzerteil (keine Leuchtturm-Treffer aus der Huelle)", r["treffer"] == [], r)
+    r = memory.recall(uid, SR + "\n" + q, count=False)
+    ok("Server: Huelle + passende Frage -> Treffer", any(x["titel"] == "Leuchtturm" for x in r["treffer"]), r)
 
 
 def main():
@@ -121,6 +188,7 @@ def main():
         logl = open(os.path.join(home, ".cache", "saga-hooks.log")).read().splitlines()
         ok("uebersprungen: < 12 Zeichen und /befehl (ohne Anfrage)", rc == rc2 == 0 and out == out2 == ""
            and all("uebersprungen" in x for x in logl[n0:]) and len(logl) == n0 + 2, logl[n0:])
+        part_envelopes(home, cfg, q, U)
         rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": q, "cwd": home}, home,
                                 cfg=dict(cfg, url=f"http://127.0.0.1:{DEAD}"))
         ok("Server weg: exit 0, keine Ausgabe, < 2 s", rc == 0 and out == "" and dt < 2.0, (rc, out, dt))

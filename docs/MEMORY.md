@@ -173,15 +173,20 @@ Phase 2, bis dahin leer) – wie `mem_vec` ohne Fremdschlüssel auf `note`.
 
 ### 4.2 Formel und Schwellen (Standard = `memory.weights`-Schlüssel)
 ```
-score = (rel·w_rel + g·(fresh·w_fresh + freq·w_freq + imp·w_imp + proj·w_proj)) · (1 − dauer)
+score = (rel·w_rel + g·(fresh·w_fresh + freq·w_freq + imp·w_imp + proj·w_proj)) · k · (1 − dauer)
         g = min(1, max(0, spec / SPEC_FULL)) (Trigramme: g = 1)
+        k = 1, wenn spec ≥ SPEC_MIN (Trigramme: k = 1), sonst k = 1 − SPEC_ABZUG · (1 − max(0, spec) / SPEC_MIN)
+            (2715: linear von 1 bei SPEC_MIN bis 1 − SPEC_ABZUG = 0,5 bei spec ≤ 0; SPEC_MIN 0 → k = 1 − SPEC_ABZUG für spec < 0)
         w_rel 0,55 (rel) · w_fresh 0,15 (fresh) · w_freq 0,10 (freq) · w_imp 0,20 (imp) · w_proj 0,10 (proj)
-Treffer, wenn rel ≥ REL_MIN UND score ≥ SCORE_MIN UND spec ≥ SPEC_MIN (nur Embeddings)
+Treffer, wenn rel ≥ REL_MIN UND score ≥ SCORE_MIN (2715: kein eigenes Spezifitäts-Tor mehr)
         REL_MIN 0,45 (rel_min, Embeddings) bzw. 0,25 (rel_min_trgm, Trigramme) · SCORE_MIN 0,35 (score_min)
-        SPEC_MIN 0,15 (spec_min) · SPEC_FULL 0,25 (spec_full) · H = 30 Tage (half_life_days)
+        SPEC_MIN 0,15 (spec_min) · SPEC_ABZUG 0,5 (spec_abzug) · SPEC_FULL 0,25 (spec_full) · H = 30 Tage (half_life_days)
 Abstand zum Besten (nur Embeddings): Treffer mit rel < bester rel − REL_GAP fallen weg, REL_GAP 0,10 (rel_gap; 1 = aus)
+Nachrangig (2715, danach): gibt es einen Treffer mit spec ≥ SPEC_MIN, fallen die Treffer mit spec < SPEC_MIN weg –
+        sie kommen nur, wenn kein spezifischer Treffer da ist (dann echte Treffer, auch im kontext der Hooks)
 Schwach (2701): bleibt kein Treffer, kommen die besten Kandidaten mit spec > 0 (Trigramme: alle Kandidaten),
-        höchstens SCHWACH_MAX = 2 (und limit), mit "schwach": true und hinweis "schwach"
+        höchstens SCHWACH_MAX = 2 (und limit), mit "schwach": true und hinweis "schwach" – seit 2715 nur noch, wenn
+        auch der Score mit Abschlag unter SCORE_MIN bleibt
 Dauerbrenner: DAUER_FREI 0,25 (dauer_frei) · DAUER_MAX 0,5 (dauer_max)
 Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchstens limit (1–10, Standard 5).
 ```
@@ -189,6 +194,21 @@ Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchst
 Erinnerung knapp über dem Relevanz-Tor (rel 0,47) kam so auf 0,74 und vor die passende. Und weil jeder Treffer als Abruf
 zählte, wurden häufige Treffer immer häufiger. Jetzt gibt es Zuschläge erst, wenn eine Erinnerung **spezifisch** passt,
 gezählt wird nur noch über `recall_used`, und Dauerbrenner ohne Meldung verlieren Gewicht.
+
+**Warum weich (2715):** Mit dem harten Tor `spec ≥ 0,15` fielen allgemein gestellte Fragen ganz durch, sobald das
+Gedächtnis überwiegend aus einem Projekt besteht – das Mittel μ steigt, und auch die passende Erinnerung liegt dann oft
+knapp darunter; die Hooks bekamen nichts (schwache Kandidaten fügen sie nie ein). Jetzt kostet fehlende Spezifität
+Score statt alles: unter `spec_min` sinkt der Score linear bis auf die Hälfte bei spec ≤ 0. Weil dort auch die Zuschläge
+fast wegfallen (g klein), kommt eine Zeile mit spec ≤ 0 praktisch nie über SCORE_MIN (rel·0,55·0,5 < 0,35 für jedes rel).
+Und weil solche Treffer nur ohne spezifischen Treffer kommen, drängen sich Fundorte nicht neben eine passende Erinnerung.
+Kalibrierung 2715 (bge-m3, `tools/evals/gedaechtnis_kalibrieren.py`): Satz A (48 Erinnerungen, 60 Fragen) bleibt wie
+mit dem Tor (Platz 1 92 %, 0,14 Fehltreffer je Frage, Trefferquote@5 0,90, Fragen mit Treffer 96 %, Fragen ohne
+Erinnerung mit Treffer 2 von 9, Fundorte ungefragt in 3 Fragen). Satz B = A + 36 Saga-Erinnerungen und 26 Fragen
+(allgemein gestellt bzw. Allerweltseingaben wie aus dem Hook; 44 von 84 Zeilen Saga, näher an einem echten
+Arbeitsgedächtnis): Tor → weich: Platz 1 84 → 87 %, Trefferquote@5 0,86 → 0,88, Fragen mit Treffer 90 → 94 %,
+Fehltreffer 0,25 → 0,26 je Frage, Fundorte ungefragt 1 → 3 Fragen; **Preis:** Fragen ohne passende Erinnerung mit
+Treffer 1 → 5 von 17 (Allerweltsaufträge wie „Mach in Saga eine Einkaufsliste“, deren beste Zeilen knapp unter
+`spec_min` liegen). Strenger je Konto: `spec_abzug` höher (bis 1) bzw. `spec_min` höher.
 
 Kalibrierung 2679 (bge-m3, `tools/evals/gedaechtnis_kalibrieren.py`, 48 Erinnerungen, 63 Fragen, davon 12 mit Projekt
 neben drei breiten, wichtigen, oft abgerufenen „Fundorten“ desselben Projekts): vorher richtige Erinnerung auf Platz 1
@@ -198,7 +218,7 @@ Kalibrierung (bge-m3, `tools/evals/gedaechtnis_kalibrieren.py`, 40 Erinnerungen,
 Erinnerung): Kosinus relevant Median 0,60 (5 % unter 0,46), irrelevant Median 0,29 (95 % unter 0,40). REL_MIN 0,45 findet
 98 % der relevanten Paare, 0,27 Fehlkandidaten je Frage, keine Treffer für Fragen ohne Erinnerung – bleibt. SCORE_MIN
 0,50 (Spec-Startwert) ließ nur 41 % der Erwartungen unter die ersten 5, **0,375: 95 %** (0,17 Fehltreffer je Frage).
-`memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `rel_gap`, `dauer_frei`, `dauer_max`; `spec_full` 0,01…1),
+`memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `spec_abzug`, `rel_gap`, `dauer_frei`, `dauer_max`; `spec_full` 0,01…1),
 `half_life_days` 1…3650. Ausgegebene Zahlen auf 4 Stellen gerundet
 (sortiert wird ungerundet). Valenz/Erregung fließen (noch) nicht ein.
 
@@ -241,13 +261,22 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
                 "gruende": {"rel": 0.81, "fresh": 0.93, "freq": 0.23, "imp": 0.7, "proj": 1, "spec": 0.42, "dauer"?: 0.1}}],
    "kontext": "<Rahmen>…</Rahmen>" | "",
    "ms": {"embed": 71.2, "suche": 3.4, "gesamt": 80.1},
-   "hinweis"?: "embed_timeout" | "embed_error" | "nachgeholt" | "schwach"}
+   "hinweis"?: "embed_timeout" | "embed_error" | "nachgeholt" | "schwach" | "systemtext"}
   ```
   **Schwache Kandidaten (2701):** Scheitern alle Kandidaten an den Toren (§4.2), kommen statt einer stummen leeren Liste
   bis zu 2 Kandidaten über dem Mittel der Frage (`spec` > 0), jeder mit `"schwach": true`; `hinweis` ist dann
-  `"schwach"`, außer ein anderer Hinweis (z. B. `embed_timeout`) steht schon da. Typischer Fall: Fragen aus Wörtern, die
-  im Gedächtnis überall vorkommen. `kontext` bleibt dann leer (Hooks fügen nie Schwaches ein), Schatten und Graph-Puls
-  sehen nur echte Treffer. `recall_used` nimmt auch schwache Treffer an.
+  `"schwach"`, außer ein anderer Hinweis (z. B. `embed_timeout`) steht schon da. Seit 2715 selten: Fragen aus Wörtern,
+  die im Gedächtnis überall vorkommen, bekommen meist echte (nachrangige) Treffer; schwach bleibt, was auch mit dem
+  weichen Abschlag unter `score_min` liegt. `kontext` bleibt dann leer (Hooks fügen nie Schwaches ein), Schatten und
+  Graph-Puls sehen nur echte Treffer. `recall_used` nimmt auch schwache Treffer an.
+  **Systemtext (2715):** Vor der Suche entfernt Saga bekannte Claude-Code-Hüllen aus `text`: je Block ab Zeilenanfang
+  bis zum passenden Ende-Tag (`task-notification`, `agent-message`, `cross-session-message`, `teammate-message`,
+  `system-reminder`, `local-command-stdout|stderr|caveat`, `command-name|message|args`, `bash-input|stdout|stderr`,
+  `user-prompt-submit-hook`); fehlt das Ende-Tag, nur bis zum Zeilenende (echte Hüllen sind immer geschlossen). Dazu
+  die Zeilen „Another Claude session sent a message:“ und „Full transcript available at: …“ sowie „[SYSTEM
+  NOTIFICATION - NOT USER INPUT]“ bis zur nächsten Leerzeile. Gesucht wird in den ersten 64 000 Zeichen, gekappt
+  danach auf 4 000. Text ohne solche Hüllen bleibt unverändert. Bleibt nichts übrig: `treffer: []`,
+  `hinweis: "systemtext"`, kein Abruf gemerkt (Ring, Schatten-Spur).
   **Zweistufig (2679):** Standard sind Überschriften – `kurz` = Inhalt mit zusammengefasstem Leerraum, höchstens 160
   Zeichen, an einer Wortgrenze mit „…“. Den vollen Inhalt liest man gezielt nur für passende Treffer (MCP `get_page` mit
   der id) oder für alle mit `"voll": true` (dann `inhalt` bis 2 000 Zeichen und `schlagworte` statt `kurz`, wie vor 2679).
@@ -299,7 +328,8 @@ Stufe 3 (2601/2603):
   `{"ok": true, "schatten": bool, "verstaerkt": n, "neu": n, "ignoriert": [ids], "gezaehlt": n}` – zählt die Abrufe
   (§4.3, auch bei ausgeschaltetem Schattenmodus; `gezaehlt` = neu gezählte ids) und verstärkt im Schattenmodus (§12.4).
   `ignoriert` = ids, die in keinem recall der letzten 2 h standen (bei an: auch in keiner Spur).
-- `GET /api/v1/memory/shadow?tage=14&stichproben=8` → §13 (`tage` 1–30, `stichproben` 0–20; sonst 400).
+- `GET /api/v1/memory/shadow?tage=14&stichproben=8` → §13 (`tage` 1–30, `stichproben` 0–20; sonst 400). 2715:
+  `stunden` 1–72 (sonst 400) geht vor `tage` – kurzes Zeitfenster, etwa zum Nachmessen nach einer Änderung.
 - `POST /recall`: `ms` bekommt `"schatten": 3.1` **nur** bei eingeschaltetem Schattenmodus; `treffer`, `quelle`,
   `hinweis`, `kontext` sind byteweise gleich wie ausgeschaltet (Phase 1, §12.1).
 - Ratenbegrenzung: `nap` und `recall_used` zählen zum recall-Topf (60/min je Token); `shadow` 6/min je Token.
@@ -313,7 +343,7 @@ Stufe 3 (2601/2603):
 | `nap` (2601) | own | delete_only | `stimmung`, `gedanke`, `valenz`?, `erregung`?, `faeden`? (array string, ≤ 5), `ort`?, `projekt`? |
 | `wake` (2601) | read | – | – |
 | `recall_used` (2603) | own (schreibt Zähler, 2679) | final | `ids` (array integer, 1–10) |
-| `shadow_report` (2603) | read | – | `tage`? (1–30, Std. 14), `stichproben`? (0–20, Std. 8) |
+| `shadow_report` (2603) | read | – | `tage`? (1–30, Std. 14), `stichproben`? (0–20, Std. 8), `stunden`? (1–72, geht vor `tage`, 2715) |
 
 Antworten im `saga-data`-Rahmen (`source="memory"`), Inhalt = JSON wie REST ohne `kontext`/`ms`. Fehler als
 `isError` mit `code: Meldung`. Ohne Bindung: Meldung, wie man unter Einstellungen › Gedächtnis bindet.
@@ -539,7 +569,7 @@ Gültige ids = Zeilen der gebundenen Datenbank, die in einer Spur des Kontos der
 (beide nicht sensibel, keine Schnappschüsse): Link vorhanden → `w = w_eff(t)`, `g' = w + 0,2·(1 − w)`,
 `u' = min(0,5, u + 0,05, g')`, treffer + 1, zuletzt = t (`verstaerkt`); kein Link → neu mit Herkunft gemeinsam, g = 0,30,
 u = 0,10, treffer 1 (`neu`). Modus aus: 200 mit `schatten: false`, keine Wirkung auf Verknüpfungen (gezählt wird
-trotzdem, §4.3). Nur das verstärkt Gewichte. Die Ausbreitung (§12.5) rechnet mit `spec` und `dauer` wie der recall, aber ohne den Abstand zum Besten (`rel_gap`): Ein Treffer, den nur dieser Abstand verwirft, zählt im Schatten als „plain“ (`neu_limit` statt `neu`) – nur die Statistik, nie die Antwort.
+trotzdem, §4.3). Nur das verstärkt Gewichte. Die Ausbreitung (§12.5) rechnet mit `spec` und `dauer` wie der recall, aber ohne den Abstand zum Besten (`rel_gap`) und ohne die Nachrang-Stufe (2715): Ein Treffer, den nur dieser Abstand verwirft, zählt im Schatten als „plain“ (`neu_limit` statt `neu`) – nur die Statistik, nie die Antwort.
 **Je Spur und Paar höchstens einmal:** stehen beide ids schon unter `genutzt` ihrer (jüngsten passenden) Spur, wird das
 Paar übersprungen – fünf gleiche Meldungen wirken wie eine; `genutzt` bleibt ohne Doppel. Ein neuer recall mit denselben
 Treffern ist eine neue Spur und darf wieder verstärken.
@@ -591,7 +621,8 @@ Papierkorb bleiben verknüpft, werden aber ignoriert).
  "stichproben": [{"am": "…", "stichworte": "…", "treffer": [{"id", "titel", "rel", "score"}],
                   "waere": [{"id", "titel", "vorschau", "rel", "akt", "gesamt", "ueber": {"id", "titel"} | null}]}]}
 ```
-- Zeitraum: Spuren der letzten `tage` Tage. `abrufe`: n = Spuren, `mit_treffern` = Spuren mit Basis-Treffern,
+- Zeitraum: Spuren der letzten `tage` Tage, mit `stunden` (2715) der letzten `stunden` Stunden (dann zusätzlich
+  `"stunden": n` im Ergebnis; nur die spurbezogenen Zahlen hängen am Zeitraum, Kanten und Hubs nicht). `abrufe`: n = Spuren, `mit_treffern` = Spuren mit Basis-Treffern,
   `genutzt_gemeldet` = Spuren mit `genutzt`, `quote_genutzt` = genutzt_gemeldet / mit_treffern (0 ohne).
 - `schatten_treffer`: `abrufe_mit_neu` = Spuren mit `neu`; `neu_je_abruf`/`neu_limit_je_abruf` = Summe / n;
   `verdraengt` = Summe; `gekappt` = Spuren, in denen die Obergrenze griff; Median/90 %-Wert von `zeichen` über Spuren mit

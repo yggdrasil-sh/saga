@@ -314,7 +314,8 @@ _RAW = [
     ("shadow_report", "memory", "Auswertung des Schattenmodus (Probelauf): verdichtete Zahlen zu Verknüpfungen und Gewichten, "
      "Ausreißer und Stichproben von Erinnerungen, die zusätzlich aufgetaucht wären – mit Relevanz und Gesamtwert. Ändert nichts.",
      {"tage": _s("integer", "Zeitraum in Tagen (1-30, Standard 14)", minimum=1, maximum=30),
-      "stichproben": _s("integer", "Anzahl Stichproben (0-20, Standard 8)", minimum=0, maximum=20)}, [], False),
+      "stichproben": _s("integer", "Anzahl Stichproben (0-20, Standard 8)", minimum=0, maximum=20),
+      "stunden": _s("integer", "Zeitraum in Stunden (1-72), geht vor tage", minimum=1, maximum=72)}, [], False),
 ]
 
 

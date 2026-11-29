@@ -4,7 +4,7 @@ import json, math
 from datetime import datetime
 W = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
      "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
-     "dauer_max": 0.5}
+     "dauer_max": 0.5, "spec_abzug": 0.5}
 # 2679: spec (rel - Mittel der Frage) und dauer (Abzug) kommen als Eingabe; ohne spec gilt die Formel wie bisher
 NOW = 1795000000.0          # 2026-11-17T...Z
 def ts(s):
@@ -26,9 +26,11 @@ def calc(c, w):
     sp = c.get("spec")
     g = 1.0 if sp is None else max(0.0, min(1.0, sp / w["spec_full"]))
     dauer = max(0.0, min(1.0, c.get("dauer", 0.0)))
-    score = (w["rel"]*rel + g * (w["fresh"]*fresh + w["freq"]*freq + w["imp"]*imp + w["proj"]*proj)) * (1 - dauer)
+    # 2715: Spezifitaet weich - unter spec_min Abschlag k (linear bis 1 - spec_abzug bei spec <= 0), kein Tor mehr
+    k = 1.0 if sp is None or sp >= w["spec_min"] else 1.0 - w["spec_abzug"] * (1.0 - max(0.0, sp) / w["spec_min"])
+    score = (w["rel"]*rel + g * (w["fresh"]*fresh + w["freq"]*freq + w["imp"]*imp + w["proj"]*proj)) * k * (1 - dauer)
     rmin = w["rel_min_trgm"] if c.get("quelle") == "trigramm" else w["rel_min"]
-    hit = rel >= rmin and score >= w["score_min"] and (sp is None or sp >= w["spec_min"])
+    hit = rel >= rmin and score >= w["score_min"]
     return {"rel": round(rel, 6), "fresh": round(fresh, 6), "freq": round(freq, 6), "imp": round(imp, 6), "proj": proj,
             "score": round(score, 6), "hit": hit}, score
 D = 86400
@@ -57,9 +59,13 @@ cases = [
  # 2679: Spezifitaet und Dauerbrenner
  ("spec voll (>= spec_full): Zuschlaege ganz", dict(rel=0.7, spec=0.3, wichtigkeit=8, datum="2026-11-17")),
  ("spec 0,2: Zuschlaege zu 80 %", dict(rel=0.6, spec=0.2, wichtigkeit=8, datum="2026-11-17", hits=10, projekt_q="Saga", projekt_row="Saga")),
- ("spec-Tor: rel 0,5 ueber dem Tor, aber spec 0,14 (Dauerbrenner-Fall)", dict(rel=0.5, spec=0.14, wichtigkeit=10, datum="2026-11-17", hits=20)),
- ("spec-Tor genau 0,15: Treffer", dict(rel=0.6, spec=0.15, wichtigkeit=8, datum="2026-11-17")),
- ("spec negativ: keine Zuschlaege, kein Treffer", dict(rel=0.46, spec=-0.05, wichtigkeit=10, datum="2026-11-17")),
+ ("spec 0,14 knapp unter spec_min: kleiner Abschlag, bleibt Treffer (2715, vorher Tor)", dict(rel=0.5, spec=0.14, wichtigkeit=10, datum="2026-11-17", hits=20)),
+ ("spec genau 0,15: kein Abschlag", dict(rel=0.6, spec=0.15, wichtigkeit=8, datum="2026-11-17")),
+ ("spec negativ: keine Zuschlaege, halber Score, kein Treffer", dict(rel=0.46, spec=-0.05, wichtigkeit=10, datum="2026-11-17")),
+ # 2715: weicher Faktor unter spec_min
+ ("spec 0,10: Abschlag k = 0,833, Treffer", dict(rel=0.55, spec=0.10, wichtigkeit=8, datum="2026-11-17", hits=5, projekt_q="Saga", projekt_row="Saga")),
+ ("spec 0,05: Abschlag k = 0,667 drueckt unter das Score-Tor", dict(rel=0.55, spec=0.05, wichtigkeit=8, datum="2026-11-17", hits=5, projekt_q="Saga", projekt_row="Saga")),
+ ("spec 0: nur rel, halbiert (rel 0,9 -> 0,2475), kein Treffer", dict(rel=0.9, spec=0.0, wichtigkeit=10, datum="2026-11-17", hits=20)),
  ("Dauerbrenner-Abzug 0,3", dict(rel=0.7, spec=0.3, wichtigkeit=8, datum="2026-11-17", dauer=0.3)),
  ("Dauerbrenner-Abzug 0,5 drueckt unter das Score-Tor", dict(rel=0.5, spec=0.2, wichtigkeit=5, datum="2026-11-17", dauer=0.5)),
 ]

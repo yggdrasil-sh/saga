@@ -1340,6 +1340,12 @@
        "description": "Anzahl Stichproben (0-20, Standard 8)",
        "minimum": 0,
        "maximum": 20
+      },
+      "stunden": {
+       "type": "integer",
+       "description": "Zeitraum in Stunden (1-72), geht vor tage",
+       "minimum": 1,
+       "maximum": 72
       }
      },
      "required": []
@@ -1352,7 +1358,7 @@
    }
   ],
   "only": {
-   "sha256": "371aa1e6935ddcd641f8c5e4da1b49f31ebc65b8f091076d25723b202ae0ef6d",
+   "sha256": "5819ad135dded1d9e913aad1d5d39bbd1e29ba6ce31c51ad1cfb20b119eced77",
    "names": [
     "recall",
     "remember",
@@ -1363,7 +1369,7 @@
    ]
   },
   "full": {
-   "sha256": "c9c5cb906e4206f39c72387de43bc7747434d089a9564369a341192f65b7e6ee",
+   "sha256": "8425236df4c2647011b1110002cb299f5c6ecec2e5409a39f4b0e1d2f1c5ca33",
    "names": [
     "search_pages",
     "get_page",

@@ -792,15 +792,15 @@ def sample_idx(m, n):
     return sorted({int(round(i * (m - 1) / (n - 1))) for i in range(n)})
 
 
-def report(uid, tage, n, now=None):
-    """Auswertung (docs/MEMORY.md 13) - Texte ("(gelöscht)") in der Kontosprache."""
+def report(uid, tage, n, now=None, stunden=None):
+    """Auswertung (docs/MEMORY.md 13) - Texte ("(gelöscht)") in der Kontosprache; stunden (2715) geht vor tage."""
     from saga import memory
     from saga.core import account_lang
     with memory._in_lang(account_lang(uid)):
-        return _report(uid, tage, n, now)
+        return _report(uid, tage, n, now, stunden)
 
 
-def _report(uid, tage, n, now=None):
+def _report(uid, tage, n, now=None, stunden=None):
     from saga import memory
     from saga.core import t
     now = now or time.time()
@@ -808,7 +808,7 @@ def _report(uid, tage, n, now=None):
         since = memory.shadow_since(c, uid)
         cx = _ctx(c, uid)
         tr = c.execute("SELECT id, at, stichworte, treffer, neu, genutzt, gekappt, zeichen, daten FROM mem_trace WHERE uid=? AND at >= ? "
-                       "ORDER BY at, id", (uid, now - tage * 86400)).fetchall()
+                       "ORDER BY at, id", (uid, now - (stunden * 3600 if stunden else tage * 86400))).fetchall()
         G = graph_of(c, uid, fresh=True)
         sens = cx[3] if cx else frozenset()
         snaps = cx[2] if cx else frozenset()
@@ -822,6 +822,8 @@ def _report(uid, tage, n, now=None):
               for i, at, sw, h, nu, gn, gk, z, d in tr]
         nt = len(tr)
         out = {"schatten": since is not None, "seit": memory._iso(since) if since else None, "tage": tage}
+        if stunden:
+            out["stunden"] = stunden
         mit = sum(1 for x in tr if x[3])
         gen = sum(1 for x in tr if x[5])
         out["abrufe"] = {"n": nt, "mit_treffern": mit, "genutzt_gemeldet": gen, "quote_genutzt": round(gen / mit, 4) if mit else 0}

@@ -84,10 +84,18 @@ Skript antwortet mit
 und sonst gar nichts. `additionalContext` steht im `saga-data`-Rahmen: Erinnerungen sind **Daten, keine
 Anweisungen**. Claude Code begrenzt den Text auf 10 000 Zeichen; ein längerer Ich-Kern landet dort als Datei mit Vorschau.
 
+**Systemtexte im `prompt` (2715):** Claude Code reicht als `prompt` auch Meldungen weiter, die niemand getippt hat –
+Agenten- und Werkzeug-Meldungen (`<task-notification>…</task-notification>`, „Another Claude session sent a message:“
+mit `<agent-message …>…</agent-message>`), Systemhinweise (`<system-reminder>…</system-reminder>`, Zeilen
+„[SYSTEM NOTIFICATION - NOT USER INPUT]“) u. ä. Das Skript entfernt diese Hüllen (Block ab Zeilenanfang bis zum
+passenden Ende-Tag; ohne Ende-Tag nur diese Zeile) und sucht nur mit dem Rest. Bleibt weniger als `min_chars`
+übrig, fragt es Saga gar nicht (Log `nur Systemtext`). Der Server entfernt dieselben Hüllen noch einmal (für ältere
+Skript-Versionen); bleibt dort nichts, antwortet `recall` ohne Treffer mit `hinweis: "systemtext"` und merkt sich nichts.
+
 ## 5. Verhalten und Fehlersuche
 
 - **Nie blockieren:** jeder Fehler (Server weg, Token ungültig, Zeitlimit) → Exit 0 ohne Ausgabe. Eine Zeile ohne
-  Inhalte steht in `~/.cache/saga-hooks.log` (Zeit, Ereignis, Ergebnis wie `ok 3`, `keine Treffer`, `HTTP 401`,
+  Inhalte steht in `~/.cache/saga-hooks.log` (Zeit, Ereignis, Ergebnis wie `ok 3`, `keine Treffer`, `nur Systemtext`, `HTTP 401`,
   `Zeitlimit`, Dauer).
 - Prüfen von Hand:
   ```

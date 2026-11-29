@@ -63,16 +63,20 @@ TYPES = {"inhalt": ("text",), "schlagworte": ("multi_select", "text"), "projekt"
          "letzter_abruf": ("date",), "abrufe": ("number",), "sensibel": ("checkbox",)}
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
-           "dauer_max": 0.5}
+           "dauer_max": 0.5, "spec_abzug": 0.5}
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
 # relevante Kosinuswerte liegen meist bei 0,54-0,62; mit 0,50 fand die Bewertung nur 41 % der erwarteten Erinnerungen
 # unter den ersten 5, mit 0,375 95 % bei 0,17 Fehltreffern je Frage und keinem Treffer fuer Fragen ohne Erinnerung
 # (das trennt das Relevanz-Tor rel_min 0,45, bestaetigt). Eigene Werte je Konto: memory.weights.
 _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj": (0, 2), "rel_min": (0, 1),
             "rel_min_trgm": (0, 1), "score_min": (0, 1), "half_life_days": (1, 3650), "spec_min": (0, 1), "spec_full": (0.01, 1),
-            "rel_gap": (0, 1), "dauer_frei": (0, 1), "dauer_max": (0, 1)}
+            "rel_gap": (0, 1), "dauer_frei": (0, 1), "dauer_max": (0, 1), "spec_abzug": (0, 1)}
 # 2679 (docs/MEMORY.md 4.2): Spezifitaet spec = rel - mittlere rel aller Zeilen fuer diese Frage (was "alle" teilen, z. B.
-# "Saga", zaehlt nicht); Tor spec >= spec_min, Zuschlaege (Frische, Haeufigkeit, Wichtigkeit, Projekt) erst ab spec_full voll.
+# "Saga", zaehlt nicht); Zuschlaege (Frische, Haeufigkeit, Wichtigkeit, Projekt) erst ab spec_full voll. 2715: statt des
+# Tors spec >= spec_min ein Abschlag k (spec_k) unter spec_min; solche Treffer kommen nur, wenn kein spezifischer da ist.
+# Kalibrierung 2715 (bge-m3, Satz B = 84 Erinnerungen, davon 44 Saga, 86 Fragen): Tor 2679 -> weich gestuft: Platz 1
+# 84 -> 87 %, Fragen mit Treffer 90 -> 94 %, Trefferquote@5 0,86 -> 0,88, Fehltreffer 0,25 -> 0,26; Fragen ohne Erinnerung
+# mit Treffer 1 -> 5 von 17 (Allerweltsfragen "in Saga ..."). Satz A unveraendert (Platz 1 92 %, Fehltreffer 0,14).
 # rel_gap: Treffer mit rel unter (bester rel - rel_gap) fallen weg (1 = aus). Kalibrierung 2679 (tools/evals/
 # gedaechtnis_kalibrieren.py, 48 Erinnerungen, 63 Fragen, davon 12 mit Projekt und breiten "Fundorten"): vorher Platz 1
 # richtig 78 %, Fehltreffer 0,94 je Frage, Fundorte in 12 Fragen ungefragt dabei; mit spec_min 0,15 / spec_full 0,25 /
@@ -88,6 +92,7 @@ PROVIDERS = ("ollama", "openai")
 LIMIT_MAX = 10                   # 2679: Ueberschriften - mehr Treffer, voller Inhalt nur mit voll bzw. get_page
 LIMIT_DEF = 5
 TEXT_MAX = 4000                  # Frage (recall), Rest abgeschnitten
+ENVELOPE_SCAN = 16 * TEXT_MAX    # 2715: so viel Text wird nach Huellen durchsucht (danach erst auf TEXT_MAX gekappt)
 SCHWACH_MAX = 2                  # 2701: kein echter Treffer -> hoechstens so viele schwache Kandidaten (spec > 0)
 EMBED_TEXT_MAX = 8000            # eingebetteter Text je Zeile
 CONTENT_MAX = 2000               # Inhalt in der Antwort (Text-Spalten haben hoechstens 2000 Zeichen)
@@ -165,20 +170,29 @@ def factors(rel, now, created, hits=0, last_hit=None, letzter_abruf=None, datum=
     return f
 
 
+def spec_k(sp, w=None):
+    """2715: weicher Spezifitaets-Faktor statt Tor - 1 ab spec_min, darunter linear bis (1 - spec_abzug) bei spec <= 0."""
+    w = w or WEIGHTS
+    if sp is None or sp >= w["spec_min"]:
+        return 1.0
+    frac = max(0.0, sp) / w["spec_min"] if w["spec_min"] > 0 else 0.0
+    return 1.0 - w["spec_abzug"] * (1.0 - frac)
+
+
 def score(f, w=None):
-    """2679: score = (rel*w_rel + g*Zuschlaege) * (1 - dauer), g = clamp(spec / spec_full, 0, 1) (ohne spec: 1)."""
+    """2679/2715: score = (rel*w_rel + g*Zuschlaege) * k * (1 - dauer), g = clamp(spec / spec_full, 0, 1), k = spec_k(spec)
+    (ohne spec: g = k = 1)."""
     w = w or WEIGHTS
     bonus = sum(f[k] * w[k] for k in ("fresh", "freq", "imp", "proj"))
     sp = f.get("spec")
     g = 1.0 if sp is None else max(0.0, min(1.0, sp / w["spec_full"]))
-    return (f["rel"] * w["rel"] + g * bonus) * (1.0 - f.get("dauer", 0.0))
+    return (f["rel"] * w["rel"] + g * bonus) * spec_k(sp, w) * (1.0 - f.get("dauer", 0.0))
 
 
 def is_hit(f, s, w=None, quelle="embeddings"):
+    """2715: Relevanz- und Score-Tor; die Spezifitaet wirkt nur noch ueber den Score (kein eigenes Tor mehr)."""
     w = w or WEIGHTS
-    sp = f.get("spec")
-    return (f["rel"] >= (w["rel_min_trgm"] if quelle == "trigramm" else w["rel_min"]) and s >= w["score_min"]
-            and (sp is None or sp >= w["spec_min"]))
+    return f["rel"] >= (w["rel_min_trgm"] if quelle == "trigramm" else w["rel_min"]) and s >= w["score_min"]
 
 
 def rank(items, limit):
@@ -1174,6 +1188,27 @@ def _missing(c, uid, dbid, model, n):
         (model, uid, dbid, n)).fetchall()]
 
 
+# 2715: Huellen, die Claude Code als "prompt" an den UserPromptSubmit-Hook gibt (Agenten-/Werkzeug-Meldungen,
+# Systemhinweise) - vor dem recall entfernt, damit sie nicht als Frage gelten. Nur bekannte Huellen: der Block beginnt am
+# Zeilenanfang und reicht bis zum passenden Ende-Tag (fehlt es, nur bis zum Zeilenende); normaler Text bleibt unveraendert.
+# Gleiche Liste in tools/claude-code/saga_hooks.py (strip_envelopes).
+ENVELOPE_TAGS = ("task-notification", "agent-message", "cross-session-message", "teammate-message", "system-reminder",
+                 "local-command-stdout", "local-command-stderr", "local-command-caveat", "command-name", "command-message",
+                 "command-args", "bash-input", "bash-stdout", "bash-stderr", "user-prompt-submit-hook")
+_ENV_BLOCK = re.compile(r"^[ \t]*<(%s)(?:\s[^<>]*)?>(?:.*?</\1\s*>|[^\n]*)" % "|".join(ENVELOPE_TAGS), re.M | re.S)
+_ENV_LINE = re.compile(r"^[ \t]*(?:Another Claude session sent a message:|Full transcript available at:)[^\n]*$", re.M)
+_ENV_NOTE = re.compile(r"^[ \t]*\[SYSTEM NOTIFICATION - NOT USER INPUT\].*?(?:\n[ \t]*\n|\Z)", re.M | re.S)
+
+
+def strip_envelopes(text):
+    """2715: bekannte Claude-Code-Huellen entfernen (s. ENVELOPE_TAGS); ohne Huelle kommt der Text unveraendert zurueck."""
+    if "<" not in text and "[SYSTEM NOTIFICATION" not in text and "Another Claude session" not in text \
+            and "Full transcript" not in text:
+        return text
+    out = _ENV_NOTE.sub("", _ENV_LINE.sub("", _ENV_BLOCK.sub("", text)))
+    return out.strip() if out != text else text
+
+
 def kurz(s, n=KURZ_MAX):
     """Kurzfassung fuer die Ueberschriften-Liste: Leerraum zusammengefasst, hoechstens n Zeichen, an einer Wortgrenze mit „…“."""
     s = " ".join((s or "").split())
@@ -1273,7 +1308,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         raise Fail(400, t("ungültige Angabe") + " (limit)")
     if not 1 <= limit <= LIMIT_MAX:
         raise Fail(400, t("„limit“: 1 bis {n}.", n=LIMIT_MAX))
-    cut = len(text) > TEXT_MAX
+    big = len(text) > ENVELOPE_SCAN
+    text = strip_envelopes(text[:ENVELOPE_SCAN])     # 2715: Huellen weg, auch fuer alte Hook-Versionen
+    cut = big or len(text) > TEXT_MAX
     text = text[:TEXT_MAX]
     now = now or time.time()
     ec = ecfg()
@@ -1297,6 +1334,10 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             fill = _missing(c, uid, b["db"], model, RECALL_FILL + 1)
             more = len(fill) > RECALL_FILL
             fill_rows = _live_rows(c, uid, b["db"], cols, fill[:RECALL_FILL]) if fill else []
+    if not text.strip():                 # 2715: nur Huellen - kein Abruf, keine Spur, nichts gemerkt
+        gs = round((time.perf_counter() - t0) * 1000, 1)
+        return {"quelle": "embeddings" if model else "trigramm", "modell": model or None, "abgeschnitten": False,
+                "treffer": [], "ms": {"embed": 0.0, "suche": 0.0, "gesamt": gs}, "hinweis": "systemtext"}
     w = b["weights"]
     quelle, qv = "trigramm", None
     # Schritt 2 (ohne Datenbank-Verbindung): Frage einbetten - Gesamtfrist query_timeout_ms; danach mit der Restzeit die
@@ -1375,6 +1416,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         if items and quelle == "embeddings" and w["rel_gap"] < 1:      # 2679: Abstand zum besten Treffer
             best = max(it[1] for it in items)
             items = [it for it in items if it[1] >= best - w["rel_gap"]]
+        # 2715: Treffer unter spec_min (weicher Abschlag) kommen nachrangig - nur, wenn kein spezifischer da ist
+        if any(it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] for it in items):
+            items = [it for it in items if it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"]]
         top = rank(items, limit)
         # 2701 (docs/MEMORY.md 4.2): scheitern alle Kandidaten an den Toren, kommen statt einer stummen leeren Liste die
         # besten ueber dem Mittel der Frage als "schwach" - nicht im kontext (Hooks), nicht im Schatten, nicht im Graph-Puls
@@ -2164,7 +2208,7 @@ async def v1_shadow(request: Request):
     try:
         _rate_report(tok)
         q = request.query_params
-        d = await run_in_threadpool(shadow_report, tok.uid, q.get("tage"), q.get("stichproben"), tok)
+        d = await run_in_threadpool(shadow_report, tok.uid, q.get("tage"), q.get("stichproben"), tok, q.get("stunden"))
     except Fail as f:
         return _fail(f)
     return _resp(200, d)
@@ -2246,7 +2290,7 @@ def mcp_recall_used(tok, a):
 
 def mcp_shadow_report(tok, a):
     _rate_report(tok)
-    return frame(shadow_report(tok.uid, a.get("tage"), a.get("stichproben"), tok), "memory:report")
+    return frame(shadow_report(tok.uid, a.get("tage"), a.get("stichproben"), tok, a.get("stunden")), "memory:report")
 
 
 REPORT_RATE = 6                  # Auswertung je Token und Minute
@@ -2340,13 +2384,14 @@ def recall_used(uid, ids, tok=None):
     return d
 
 
-def shadow_report(uid, tage=None, stichproben=None, tok=None):
-    """Auswertung (2603, docs/MEMORY.md 13)."""
+def shadow_report(uid, tage=None, stichproben=None, tok=None, stunden=None):
+    """Auswertung (2603, docs/MEMORY.md 13); 2715: stunden (1-72) geht vor tage (kurzes Zeitfenster)."""
     tage = _int_arg(tage, "tage", 1, 30, 14)
     n = _int_arg(stichproben, "stichproben", 0, 20, 8)
+    stunden = _int_arg(stunden, "stunden", 1, 72, None)
     _check_bound(uid, tok)                       # pruef-mem3: Titel/Vorschau der Zeilen nur mit Recht auf die Datenbank
     from saga import memory_shadow
-    return memory_shadow.report(uid, tage, n)
+    return memory_shadow.report(uid, tage, n, stunden=stunden)
 
 
 # --- Web: Bindung je Konto ---------------------------------------------------------------------------------------------

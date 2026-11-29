@@ -3,8 +3,10 @@
 
 Ein Skript fuer zwei Hooks (nur Standardbibliothek, Python >= 3.9):
 - SessionStart (startup, resume, clear, compact): GET /api/v1/memory/core -> Ich-Kern als additionalContext.
-- UserPromptSubmit: Eingabe aus stdin ("prompt"), uebersprungen bei < 12 Zeichen oder /befehl. POST /api/v1/memory/recall
-  mit dem Projekt aus SAGA_PROJEKT bzw. der Ordner-Zuordnung -> Treffer als additionalContext; ohne Treffer nichts.
+- UserPromptSubmit: Eingabe aus stdin ("prompt") ohne Claude-Code-Huellen (Agenten-/Werkzeug-Meldungen wie
+  <task-notification>, <agent-message>, <system-reminder>; 2715), uebersprungen bei < 12 Zeichen oder /befehl.
+  POST /api/v1/memory/recall mit dem Projekt aus SAGA_PROJEKT bzw. der Ordner-Zuordnung -> Treffer als
+  additionalContext; ohne Treffer nichts.
 Ausgabe: {"hookSpecificOutput": {"hookEventName": ..., "additionalContext": "<saga-data-Rahmen vom Server>"}}.
 
 Nie blockieren: Gesamtzeit hoechstens 1,5 s (Einstellung "timeout"), jeder Fehler -> still exit 0 (eine Zeile ohne Inhalte
@@ -20,6 +22,7 @@ Umgebung: SAGA_PROJEKT (geht vor der Zuordnung), SAGA_URL (geht vor "url"), SAGA
 Aufruf von Hand zum Pruefen: echo '{"hook_event_name":"UserPromptSubmit","prompt":"Wie war das mit ...?"}' | python3 saga_hooks.py"""
 import json
 import os
+import re
 import ssl
 import stat
 import subprocess
@@ -29,13 +32,23 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "1"
+VERSION = "2"
 LOG = os.path.expanduser("~/.cache/saga-hooks.log")
 LOG_MAX = 256 * 1024
 CONFIG = os.path.expanduser(os.environ.get("SAGA_HOOKS_CONFIG") or "~/.config/saga/hooks.json")
 EVENTS = ("SessionStart", "UserPromptSubmit")
 TEXT_MAX = 4000
 _T0 = time.monotonic()
+# 2715: Huellen, die Claude Code als "prompt" uebergibt (Meldungen von Agenten und Werkzeugen, Systemhinweise) - keine
+# Eingabe der Person. Block ab Zeilenanfang bis zum passenden Ende-Tag (fehlt es: nur die Zeile). Gleiche Liste wie
+# saga/memory.py (ENVELOPE_TAGS), der Server bereinigt zusaetzlich.
+ENVELOPE_TAGS = ("task-notification", "agent-message", "cross-session-message", "teammate-message", "system-reminder",
+                 "local-command-stdout", "local-command-stderr", "local-command-caveat", "command-name", "command-message",
+                 "command-args", "bash-input", "bash-stdout", "bash-stderr", "user-prompt-submit-hook")
+_ENV_BLOCK = re.compile(r"^[ \t]*<(%s)(?:\s[^<>]*)?>(?:.*?</\1\s*>|[^\n]*)" % "|".join(ENVELOPE_TAGS), re.M | re.S)
+_ENV_LINE = re.compile(r"^[ \t]*(?:Another Claude session sent a message:|Full transcript available at:)[^\n]*$", re.M)
+_ENV_NOTE = re.compile(r"^[ \t]*\[SYSTEM NOTIFICATION - NOT USER INPUT\].*?(?:\n[ \t]*\n|\Z)", re.M | re.S)
+SCAN_MAX = 16 * TEXT_MAX
 _DONE = threading.Event()                # Ausgabe beginnt: der Waechter beendet nicht mehr mitten im JSON
 
 
@@ -49,6 +62,12 @@ def log(event, what):
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {event or '-'} {what} ({(time.monotonic() - _T0) * 1000:.0f} ms)\n")
     except OSError:
         pass
+
+
+def strip_envelopes(text):
+    """Bekannte Huellen entfernen; was uebrig bleibt, ist die Eingabe der Person (ohne Huelle: Text unveraendert)."""
+    out = _ENV_NOTE.sub("", _ENV_LINE.sub("", _ENV_BLOCK.sub("", text)))
+    return out.strip() if out != text else text
 
 
 def load_config():
@@ -148,8 +167,11 @@ def run(inp):
     budget = lambda: limit - (time.monotonic() - _T0) - 0.05          # noqa: E731
     if ev == "UserPromptSubmit":
         prompt = inp.get("prompt")
-        if not isinstance(prompt, str) or len(prompt.strip()) < int(cfg.get("min_chars") or 12) or prompt.lstrip().startswith("/"):
+        if not isinstance(prompt, str) or prompt.lstrip().startswith("/"):
             return None, ev, "uebersprungen"
+        raw, prompt = prompt, strip_envelopes(prompt[:SCAN_MAX])
+        if len(prompt.strip()) < int(cfg.get("min_chars") or 12):
+            return None, ev, "nur Systemtext" if prompt != raw[:SCAN_MAX] else "uebersprungen"
     tok = token(cfg, budget())
     if ev == "SessionStart":
         d = call(url, tok, "GET", "/api/v1/memory/core", None, budget())

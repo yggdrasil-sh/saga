@@ -14,7 +14,8 @@
   "spec_full": 0.25,
   "rel_gap": 0.1,
   "dauer_frei": 0.25,
-  "dauer_max": 0.5
+  "dauer_max": 0.5,
+  "spec_abzug": 0.5
  },
  "now": 1795000000.0,
  "cases": [
@@ -467,7 +468,7 @@
    }
   },
   {
-   "name": "spec-Tor: rel 0,5 ueber dem Tor, aber spec 0,14 (Dauerbrenner-Fall)",
+   "name": "spec 0,14 knapp unter spec_min: kleiner Abschlag, bleibt Treffer (2715, vorher Tor)",
    "in": {
     "now": 1795000000.0,
     "created": 1760440000.0,
@@ -483,12 +484,12 @@
     "freq": 1.0,
     "imp": 1.0,
     "proj": 0.0,
-    "score": 0.524208,
-    "hit": false
+    "score": 0.506735,
+    "hit": true
    }
   },
   {
-   "name": "spec-Tor genau 0,15: Treffer",
+   "name": "spec genau 0,15: kein Abschlag",
    "in": {
     "now": 1795000000.0,
     "created": 1760440000.0,
@@ -509,7 +510,7 @@
    }
   },
   {
-   "name": "spec negativ: keine Zuschlaege, kein Treffer",
+   "name": "spec negativ: keine Zuschlaege, halber Score, kein Treffer",
    "in": {
     "now": 1795000000.0,
     "created": 1760440000.0,
@@ -525,7 +526,74 @@
     "freq": 0.0,
     "imp": 1.0,
     "proj": 0.0,
-    "score": 0.253,
+    "score": 0.1265,
+    "hit": false
+   }
+  },
+  {
+   "name": "spec 0,10: Abschlag k = 0,833, Treffer",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 5,
+    "rel": 0.55,
+    "spec": 0.1,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17",
+    "projekt_q": "Saga",
+    "projekt_row": "Saga"
+   },
+   "out": {
+    "rel": 0.55,
+    "fresh": 0.966763,
+    "freq": 0.588519,
+    "imp": 0.8,
+    "proj": 1.0,
+    "score": 0.406705,
+    "hit": true
+   }
+  },
+  {
+   "name": "spec 0,05: Abschlag k = 0,667 drueckt unter das Score-Tor",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 5,
+    "rel": 0.55,
+    "spec": 0.05,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17",
+    "projekt_q": "Saga",
+    "projekt_row": "Saga"
+   },
+   "out": {
+    "rel": 0.55,
+    "fresh": 0.966763,
+    "freq": 0.588519,
+    "imp": 0.8,
+    "proj": 1.0,
+    "score": 0.263516,
+    "hit": false
+   }
+  },
+  {
+   "name": "spec 0: nur rel, halbiert (rel 0,9 -> 0,2475), kein Treffer",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 20,
+    "rel": 0.9,
+    "spec": 0.0,
+    "wichtigkeit": 10,
+    "datum": "2026-11-17"
+   },
+   "out": {
+    "rel": 0.9,
+    "fresh": 0.966763,
+    "freq": 1.0,
+    "imp": 1.0,
+    "proj": 0.0,
+    "score": 0.2475,
     "hit": false
    }
   },
@@ -591,7 +659,8 @@
     "spec_full": 0.25,
     "rel_gap": 0.1,
     "dauer_frei": 0.25,
-    "dauer_max": 0.5
+    "dauer_max": 0.5,
+    "spec_abzug": 0.5
    },
    "in": {
     "now": 1795000000.0,

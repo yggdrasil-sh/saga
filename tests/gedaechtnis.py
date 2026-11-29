@@ -318,18 +318,29 @@ def part_recall():
        and m[2] not in [x["id"] for x in r["treffer"]], [x["titel"] for x in r["treffer"]])
     r = rec(A, "Gartenarbeit Tomaten giessen Balkon", count=False)
     ok("recall: unpassende Frage -> keine Treffer", r["treffer"] == [] and r["quelle"] == "embeddings", r)
-    # 2701: alle Kandidaten scheitern am Spezifitaets-Tor -> schwache Kandidaten statt stummer leerer Liste
+    # 2715: Spezifitaet weich - alle Kandidaten unter spec_min bleiben echte Treffer (Abschlag im Score), kontext nicht leer
+    sc0 = {x["id"]: x["score"] for x in rec(A, q, count=False)["treffer"]}
+    spec0 = memory.WEIGHTS["spec_min"]
+    memory.WEIGHTS["spec_min"] = 0.99
+    try:
+        rs = rec(A, q, count=False)
+    finally:
+        memory.WEIGHTS["spec_min"] = spec0
+    ok("recall 2715: alle unter spec_min -> trotzdem echte Treffer (kein schwach), Score mit Abschlag, kontext fuer Hooks",
+       rs["treffer"] and rs["treffer"][0]["id"] == m[0] and all("schwach" not in x for x in rs["treffer"]) and "hinweis" not in rs
+       and all(x["score"] < sc0.get(x["id"], 9) for x in rs["treffer"]) and memory.recall_context(rs) != "", (rs, sc0))
+    # 2701: alle Kandidaten scheitern am Score-Tor -> schwache Kandidaten statt stummer leerer Liste
     import copy
     with memory._ring_lock:
         ring0 = copy.deepcopy(memory._ring.get(A))
-    spec0 = memory.WEIGHTS["spec_min"]
-    memory.WEIGHTS["spec_min"] = 0.99
+    sm0 = memory.WEIGHTS["score_min"]
+    memory.WEIGHTS["score_min"] = 0.99
     try:
         rw = rec(A, q)
         rwv = rec(A, q, count=False, voll=True)
         uw = memory.ring_used(A, [rw["treffer"][0]["id"]]) if rw["treffer"] else None
     finally:
-        memory.WEIGHTS["spec_min"] = spec0
+        memory.WEIGHTS["score_min"] = sm0
         with memory._ring_lock:
             if ring0 is None:
                 memory._ring.pop(A, None)
@@ -954,11 +965,37 @@ def part_spez():
     # recall: Spezifitaet im Ergebnis, rel_gap schneidet den Abstand zum Besten
     r = rec(A, "Proxmox Cluster drei Knoten Ceph Speicher Homelab", count=False)
     best = max(x_["gruende"]["rel"] for x_ in r["treffer"])
-    ok("recall: alle Treffer mit spec >= spec_min und rel >= bester - rel_gap",
+    ok("recall: alle Treffer mit spec >= spec_min (2715: spezifische gehen vor) und rel >= bester - rel_gap",
        all(x_["gruende"]["spec"] >= memory.WEIGHTS["spec_min"] and x_["gruende"]["rel"] >= best - memory.WEIGHTS["rel_gap"] - 1e-4
            for x_ in r["treffer"]), r["treffer"])
     w9 = memory.weights({"spec_min": 0.99})
     ok("weights: spec_min 0,99 erlaubt (0..1), rel_gap 1 = aus", w9["spec_min"] == 0.99 and memory.weights({"rel_gap": 1})["rel_gap"] == 1.0)
+    # 2715 (Pruefer): Huellen nur bis zum Ende-Tag, ein offenes Tag nur bis zum Zeilenende - die Frage danach bleibt
+    q_offen = "Frage zu Hooks:\n<system-reminder> taucht auf\nWarum Proxmox Cluster drei Knoten Ceph Speicher Homelab?"
+    ok("strip_envelopes: offenes Tag nimmt nur seine Zeile mit, Text danach bleibt",
+       memory.strip_envelopes(q_offen) == "Frage zu Hooks:\n\nWarum Proxmox Cluster drei Knoten Ceph Speicher Homelab?"
+       and memory.strip_envelopes("```\n<task-notification> x\n```\nRest") == "```\n\n```\nRest"
+       and memory.strip_envelopes("<system-reminder>\na\n</system-reminder>\nFrage") == "Frage")
+    ro = rec(A, q_offen, count=False)
+    ok("recall: Frage nach offenem Tag findet wie ohne (Proxmox zuerst)", ro["treffer"] and ro["treffer"][0]["id"] == S["m"][0]
+       and "hinweis" not in ro, ro["treffer"][:2])
+    # 2715: weicher Faktor k = 1 - spec_abzug * (1 - max(0, spec) / spec_min) unter spec_min, sonst 1
+    ok("spec_k: 1 ab spec_min, linear darunter, (1 - spec_abzug) bei spec <= 0, ohne spec 1, spec_min 0 ohne Teilung durch 0",
+       memory.spec_k(0.15) == 1.0 and memory.spec_k(0.3) == 1.0 and abs(memory.spec_k(0.075) - 0.75) < 1e-9
+       and memory.spec_k(0.0) == 0.5 and memory.spec_k(-0.2) == 0.5 and memory.spec_k(None) == 1.0
+       and memory.spec_k(-0.1, memory.weights({"spec_min": 0})) == 0.5 and memory.spec_k(0.0, memory.weights({"spec_min": 0})) == 1.0
+       and memory.weights({"spec_abzug": 1})["spec_abzug"] == 1.0 and memory.weights({"spec_abzug": 1.5})["spec_abzug"] == 0.5)
+    # 2715: nachrangig - Treffer unter spec_min nur, wenn kein spezifischer Treffer da ist (Stufe im recall)
+    sp_ = {x_["id"]: x_["gruende"]["spec"] for x_ in r["treffer"]}
+    lo = min(sp_.values()) if sp_ else 0
+    memory.WEIGHTS["spec_min"], spec0 = (lo + max(sp_.values())) / 2 if sp_ else 0.15, memory.WEIGHTS["spec_min"]
+    try:
+        r2 = rec(A, "Proxmox Cluster drei Knoten Ceph Speicher Homelab", count=False)
+    finally:
+        memory.WEIGHTS["spec_min"] = spec0
+    note(f"Stufe: spec der Treffer {sorted(sp_.values())}")
+    ok("recall 2715: mit spezifischem Treffer fallen die unter spec_min weg (nachrangig)", len(sp_) < 2 or (
+       r2["treffer"] and all(x_["gruende"]["spec"] >= (lo + max(sp_.values())) / 2 for x_ in r2["treffer"])), (sp_, r2["treffer"]))
 
 
 def part_details():

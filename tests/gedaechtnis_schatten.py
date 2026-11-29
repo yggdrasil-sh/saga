@@ -687,9 +687,19 @@ def part_report():
        and not any(a_.get("id") == ids[7] or ids[7] in ((a_.get("a") or {}).get("id"), (a_.get("b") or {}).get("id")) for a_ in ds["ausreisser"])
        and any(w["id"] == ids[6] for x in ds["stichproben"] for w in x["waere"]) and ds["sensibel"] == 1, sj[:400])
     ok("Bericht: <= 15 000 Zeichen", len(json.dumps(msh.report(R, 30, 20), ensure_ascii=False)) <= 15000)
-    for a, kw in (("tage", {"tage": 0}), ("tage", {"tage": 31}), ("stichproben", {"stichproben": 21}), ("tage", {"tage": "x"})):
-        f = fail_of(memory.shadow_report, R, kw.get("tage"), kw.get("stichproben"))
+    for a, kw in (("tage", {"tage": 0}), ("tage", {"tage": 31}), ("stichproben", {"stichproben": 21}), ("tage", {"tage": "x"}),
+                  ("stunden", {"stunden": 0}), ("stunden", {"stunden": 73}), ("stunden", {"stunden": True})):
+        f = fail_of(memory.shadow_report, R, kw.get("tage"), kw.get("stichproben"), None, kw.get("stunden"))
         ok(f"Bericht Grenze {kw} -> 400", f and f.status == 400, f and f.msg)
+    # 2715: stunden geht vor tage - eine Spur 3 h alt zaehlt bei stunden=2 nicht, bei stunden=4 und tage=1 schon
+    pg("INSERT INTO mem_trace (uid, at, quelle, frage_hash, stichworte, lim, treffer, neu, genutzt, gekappt, zeichen, daten) "
+       "VALUES (?,?,'embeddings','h','alt3h',5,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,0,0,'{}'::jsonb)", (R, time.time() - 3 * 3600))
+    t_ = time.time()
+    exp = {h: pg("SELECT count(*) FROM mem_trace WHERE uid=? AND at >= ?", (R, t_ - h * 3600))[0][0] for h in (2, 4, 24)}
+    got = {h: msh.report(R, 1, 0, now=t_, stunden=None if h == 24 else h)["abrufe"]["n"] for h in (2, 4, 24)}
+    ok("Bericht stunden (2715): Fenster wie in mem_trace gezaehlt, 3 h alte Spur nur bei stunden=4 und tage=1",
+       got == exp and exp[4] > exp[2] and "stunden" not in msh.report(R, 1, 0) and msh.report(R, 1, 0, stunden=2)["stunden"] == 2,
+       (got, exp))
     tm = token(R, ["mcp", "memory"])
     st, dd = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "shadow_report", "arguments": {"tage": 14}}},
                  bearer=tm)
@@ -698,6 +708,12 @@ def part_report():
        and '"kanten"' in txt, (st, txt[:200]))
     st, dd = req("GET", "/api/v1/memory/shadow?tage=7&stichproben=2", bearer=token(R, ["memory"]))
     ok("REST shadow: 200, tage 7, <= 2 Stichproben", st == 200 and dd["tage"] == 7 and len(dd["stichproben"]) <= 2, (st, str(dd)[:200]))
+    st, dd = req("GET", "/api/v1/memory/shadow?stunden=2&stichproben=0", bearer=token(R, ["memory"]))
+    st2, dd2 = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "shadow_report",
+                   "arguments": {"stunden": 2, "stichproben": 0}}}, bearer=tm)
+    txt2 = (((dd2 or {}).get("result") or {}).get("content") or [{}])[0].get("text", "")
+    ok("REST/MCP shadow mit stunden (2715): 200, stunden 2 im Ergebnis", st == 200 and dd.get("stunden") == 2 and st2 == 200
+       and '"stunden": 2' in txt2, (st, str(dd)[:200], txt2[:200]))
     st, dd = req("GET", "/api/v1/memory/shadow?tage=99", bearer=token(R, ["memory"]))
     ok("REST shadow tage 99 -> 400", st == 400, st)
     tr = apitok.Tok(10 ** 9 + 26097, R, "gx", "sga_gx", apitok.SCOPES, None, None)

@@ -470,6 +470,17 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis: recall findet wieder etwas bei allgemein gestellten Fragen, Hooks suchen nicht mehr mit Systemtexten
+  (2715, [docs/MEMORY.md](docs/MEMORY.md) §4.2/§5/§13):** Seit 2679 fiel jede Erinnerung mit einer Spezifität unter 0,15
+  ganz durch; in einem Gedächtnis, das fast nur aus einem Projekt besteht, traf das auch passende Erinnerungen, und die
+  Hooks bekamen nichts. Die Spezifität ist jetzt ein weicher Faktor: darunter sinkt der Score linear bis auf die Hälfte
+  (`spec_abzug` 0,5, je Konto in `memory.weights`), solche Treffer kommen nachrangig – nur, wenn kein spezifischer
+  Treffer da ist. Kalibrierung mit bge-m3 (Saga-lastiger Satz): Fragen mit Treffer 90 → 94 %, Platz 1 84 → 87 %,
+  Fehltreffer fast gleich (0,25 → 0,26 je Frage), dafür mehr Allerweltsaufträge mit Treffer (1 → 5 von 17). Der
+  Claude-Code-Hook entfernt vor dem Abruf Hüllen wie `<task-notification>`, Agenten-Berichte (`<agent-message>`),
+  `<system-reminder>` und „[SYSTEM NOTIFICATION …]“ und fragt gar nicht, wenn keine echte Eingabe übrig bleibt; der
+  Server bereinigt dieselben Hüllen auch für ältere Hook-Versionen (`hinweis: "systemtext"`, nichts gemerkt).
+  `shadow_report` nimmt zusätzlich `stunden` (1–72) für ein kurzes Messfenster.
 - **Melden: keine Doppelmeldung nach dem Zeitlimit (2341):** Gab der Melde-Dialog (Chat und KI-Antworten) nach 30 s auf,
   obwohl die Meldung auf dem Server doch ankam, legte ein erneutes „Melden“ eine zweite an. Jetzt fasst der Server
   dieselbe Meldung derselben Person (gleiches Ziel, gleicher Grund und Text) innerhalb von 2 Minuten zusammen und
