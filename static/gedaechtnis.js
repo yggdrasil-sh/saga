@@ -178,7 +178,7 @@
       loadPages().then(function () { if (cs.isConnected) fillCore(); });
       cs.addEventListener('change', function () { cs.disabled = true; put({ core: cs.value ? +cs.value : null }, null, cs.id); });
       box.appendChild(el('p', 'hk-hint', T('Diese Seite liest dein Assistent zu Beginn jeder Sitzung – wer er ist und was ihm wichtig ist. Nur eigene Seiten.')));
-      if (d.db) { columns(); state(); nap(); shadow(); }
+      if (d.db) { columns(); required(); state(); nap(); shadow(); }
       box.appendChild(msg);
       refocus(keep);
     }
@@ -207,6 +207,34 @@
       } else {
         box.appendChild(el('p', 'hk-hint', T('Fehlende Spalten sind kein Fehler – sie zählen dann einfach nicht mit. Saga legt keine Spalten an.')));
       }
+    }
+
+    // 2626: Pflichtfelder fuer remember (ab Werk keine). Ohne passende Spalte nicht waehlbar - ein schon gesetztes bleibt
+    // abwaehlbar (es wird dann nicht verlangt).
+    function required() {
+      var all = d.requirable || ['projekt', 'art', 'schlagworte', 'wichtigkeit', 'valenz', 'erregung'];
+      var cur = d.required || [], cols = d.columns || {};
+      box.appendChild(el('h4', null, T('Pflichtfelder')));
+      var p = el('p', 'hk-hint hk-mem-req-intro');
+      p.appendChild(document.createTextNode(T('Fehlt eines der gewählten Felder, legt dein Assistent die Erinnerung nicht an, sondern bekommt die fehlenden Felder und die gültigen Werte genannt – und kann es gleich richtig machen. Ab Werk ist nichts Pflicht.') + ' '));
+      var ri = info([T('Gilt für das Werkzeug remember (MCP und /api/v1/memory). Ein Feld ohne passende Spalte in der Datenbank wird nicht verlangt.')], T('Wann gilt das?'));
+      p.appendChild(ri.btn); box.appendChild(p); box.appendChild(ri.box);
+      var fs = el('fieldset', 'hk-mem-req'); fs.id = 'hk-mem-req';
+      fs.appendChild(el('legend', null, T('Pflicht beim Anlegen')));
+      all.forEach(function (f) {
+        var ci = cols[f] || { name: f, ok: false }, on = cur.indexOf(f) >= 0;
+        var l = el('label', 'hk-check hk-mem-req-f'), cb = el('input'); cb.type = 'checkbox'; cb.id = 'hk-mem-req-' + f; cb.value = f;
+        cb.checked = on; cb.disabled = !ci.ok && !on; l.dataset.f = f;
+        l.appendChild(cb); l.appendChild(document.createTextNode(' ' + (ci.name || f)));
+        if (!ci.ok) l.appendChild(el('span', 'hk-mem-cs', ' ' + (on ? T('Spalte fehlt – wird nicht verlangt') : T('Spalte fehlt'))));
+        cb.addEventListener('change', function () {
+          var next = all.filter(function (x) { return x === f ? cb.checked : cur.indexOf(x) >= 0; });
+          cb.disabled = true;
+          put({ required: next }, next.length ? T('✓ Pflichtfelder gespeichert') : T('✓ Nichts mehr Pflicht'), cb.id);
+        });
+        fs.appendChild(l);
+      });
+      box.appendChild(fs);
     }
 
     // Stand: "n von m Erinnerungen vorbereitet" bzw. Rueckfall ohne Embeddings. Die Teile, die sich beim Nachfragen

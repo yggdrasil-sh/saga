@@ -20,6 +20,13 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: Pflichtfelder für remember (2626, [docs/MEMORY.md](docs/MEMORY.md) §1.2/§5):** Unter
+  Einstellungen › Gedächtnis lässt sich je Konto (für die gebundene Datenbank) festlegen, welche der Felder Projekt,
+  Art, Schlagworte, Wichtigkeit, Valenz und Erregung Pflicht sind. Fehlt eines, legt `remember` (MCP und REST) nichts
+  an und antwortet mit 400 `missing_fields`, den fehlenden Feldern und den gültigen Optionen bzw. Zahlenbereichen.
+  Ab Werk ist nichts Pflicht, bestehende Installationen verhalten sich unverändert; ein Feld ohne passende Spalte wird
+  nicht verlangt. Gespeichert in `user_kv` (`memory.required`), keine Migration; das persönliche Backup trägt die
+  Einstellung mit.
 - **Formeln: vorheriger und nächster Eintrag (2373, [docs/APP-API.md](docs/APP-API.md) „Formeln“, Handbuch
   Datenbanken §6):** `prev(ausdruck, prop("Sortierung"))` und `next(…)` rechnen einen Ausdruck im Nachbar-Eintrag,
   z. B. Verbrauch eines Zählers mit `prop("HT") - prev(prop("HT"), prop("Ablesedatum"))`. Sortiert wird aufsteigend

@@ -63,6 +63,7 @@ Admin-Endpunkte (Admin-Port, Sitzung des Admins; schreibend mit `X-CSRF-Token` w
 | `memory.weights` | JSON `{schlüssel: zahl}` – nur Abweichungen von §4.2 |
 | `memory.map` (2601) | zusätzlich `"schnappschuss": "<Optionsname in Art>"` (Standard „Schnappschuss“, Groß/Klein egal) – keine Spalte, sondern die Option der Spalte „Art“, die einen Schnappschuss kennzeichnet (§11) |
 | `memory.shadow` (2603) | Unix-Sekunden des Einschaltens (Text); fehlt = Schattenmodus aus (ab Werk, §12) |
+| `memory.required` (2626) | JSON-Liste der Pflichtfelder für `remember` aus `projekt`, `art`, `schlagworte`, `wichtigkeit`, `valenz`, `erregung` (feste Reihenfolge); fehlt = nichts Pflicht (ab Werk, §5) |
 
 Web-Endpunkte (Sitzung + `X-Saga: 1`):
 
@@ -78,7 +79,8 @@ Web-Endpunkte (Sitzung + `X-Saga: 1`):
               "model": "bge-m3" | null, "error"?: "Embedding-Endpunkt nicht erreichbar."},
    "databases": [{"id": 12, "title": "Erinnerungen"}, …],
    "snapshot": {"option": "Schnappschuss", "found": true, "count": 12, "latest": "2026-11-28T09:12+01:00" | null},
-   "shadow": {"on": false, "since": null | "2026-11-28T13:40+01:00", "links": 0, "traces": 0, "running": false}}
+   "shadow": {"on": false, "since": null | "2026-11-28T13:40+01:00", "links": 0, "traces": 0, "running": false},
+   "required": [], "requirable": ["projekt", "art", "schlagworte", "wichtigkeit", "valenz", "erregung"]}
   ```
   `columns[x].ok`: Spalte gefunden **und** Typ passt (§2); `found && !ok` = falscher Typ (zählt wie fehlend).
   `status.embedded` = Zeilen mit aktuellem Vektor (Modell und Text gleich) – „n von m eingebettet“ = `embedded`/`rows`.
@@ -100,6 +102,9 @@ Web-Endpunkte (Sitzung + `X-Saga: 1`):
   `shadow: false` löscht nur `memory.shadow` – Links und Spuren bleiben (Spuren laufen nach 30 Tagen ab).
   `forget_traces: true` löscht sofort alle `mem_trace` des Kontos (Links bleiben). `map` nimmt auch `sensibel` und
   `schnappschuss` an.
+  Zusätzlich (2626) `"required": ["projekt", "art", …] | [] | null` = Pflichtfelder für `remember` (nur Werte aus
+  `requirable`, sonst 400 `bad_request`); `[]`/`null` löscht `memory.required` (nichts Pflicht). Gilt für die jeweils
+  gebundene Datenbank des Kontos; ein Pflichtfeld ohne passende Spalte (§2) wird nicht verlangt.
 - `POST /api/account/memory/embed` → `{"ok": true, "queued": n}` (Bestand jetzt abgleichen, z. B. Knopf „Jetzt
   einbetten“). Ohne Bindung 409 `not_bound`.
 
@@ -303,6 +308,11 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   = gültige Optionen der fehlenden Auswahlfelder (Art ohne die Schnappschuss-Option; Schlagworte als Text-Spalte ohne
   Liste); `hinweis` bekommt dann „Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.“ (angehängt an
   einen vorhandenen Hinweis). Nur wenn `fehlt` nicht leer ist.
+  Pflichtfelder (2626, `memory.required`, ab Werk keine): Fehlt ein Pflichtfeld mit passender Spalte (nicht angegeben,
+  leer bzw. leere Liste), wird **nichts angelegt** – 400 `missing_fields` mit `{"fehlt": ["art"], "optionen"?: {"art":
+  […]}, "bereiche"?: {"wichtigkeit": [0, 10]}}` (`optionen` wie bei `fehlt` oben, `bereiche` für fehlende Zahlenfelder).
+  Ein unbekannter Auswahl-Wert zählt nicht als fehlend; kommen beide vor, gilt 400 `unknown_option`, dessen Zusatz dann
+  auch `fehlt` und die Optionen der fehlenden Felder trägt. Ohne Pflichtfelder bleibt alles wie oben.
   Zusätzlich (2603) `"sensibel"?: true|false` (Kontrollkästchen, §2; ohne Spalte → `ignoriert`). Im Schattenmodus legt
   remember die Verknüpfungen „ähnlich“ an (§12.2).
   Zusätzlich (2691) `"details"?: "Markdown"` (höchstens 50 000 Zeichen, sonst 400; keine Zeichenkette → 400) = voller
@@ -339,7 +349,7 @@ Stufe 3 (2601/2603):
 | Werkzeug | Klasse | Rückgängig | Argumente |
 |---|---|---|---|
 | `recall` | own (merkt sich Treffer) | final | `text`, `projekt`?, `limit`? (1–10), `voll`? (boolean) |
-| `remember` | own | delete_only | wie REST (+ `sensibel`?, boolean, + `details`?, string, 2691); Antwort wie REST samt `fehlt`/`optionen`/Hinweisen, Beschreibung bittet, die sechs Felder möglichst immer mitzugeben, `inhalt` als Kurzfassung und den Kontext in `details` |
+| `remember` | own | delete_only | wie REST (+ `sensibel`?, boolean, + `details`?, string, 2691); Antwort wie REST samt `fehlt`/`optionen`/Hinweisen, Beschreibung bittet, die sechs Felder möglichst immer mitzugeben, `inhalt` als Kurzfassung und den Kontext in `details`; 2626: nennt eingestellte Pflichtfelder (`missing_fields`, nichts angelegt) |
 | `nap` (2601) | own | delete_only | `stimmung`, `gedanke`, `valenz`?, `erregung`?, `faeden`? (array string, ≤ 5), `ort`?, `projekt`? |
 | `wake` (2601) | read | – | – |
 | `recall_used` (2603) | own (schreibt Zähler, 2679) | final | `ids` (array integer, 1–10) |
@@ -362,6 +372,7 @@ Bereich `memory` bleibt, keine neue Zustimmung nötig).
 | 400 | `bad_request` | Angabe fehlt/ungültig (z. B. leerer `text`, `wichtigkeit` 11) |
 | 400 | `missing_column` | `remember` ohne Spalte „Inhalt“ (bzw. Zuordnung) |
 | 400 | `unknown_option` | Auswahl-Wert existiert nicht (§5) |
+| 400 | `missing_fields` | `remember`: eingestelltes Pflichtfeld fehlt (2626, §5) |
 | 401 | `unauthorized` / `expired` | Token |
 | 403 | `insufficient_scope` | Bereich `memory` fehlt |
 | 403 | `forbidden` | Bindung an fremde Datenbank/Seite (PUT), Rolle reicht nicht |

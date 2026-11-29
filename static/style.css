@@ -3655,6 +3655,10 @@ a.kb-line-v:hover{text-decoration:underline}
 .hk-mem-napwarn{color:var(--warn)}   /* 2601: Option „Schnappschuss“ fehlt (Hinweis, kein Fehler) */
 .hk-mem-state{margin:.2rem 0;font-size:var(--fs-base)}
 @media (max-width:560px){.hk-mem-cols{grid-template-columns:minmax(0,1fr)}}
+.hk-mem-req{border:1px solid var(--border);border-radius:var(--r-md);padding:.5rem .7rem;margin:.3rem 0 .5rem;display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:.25rem .8rem;min-width:0}   /* 2626: Pflichtfelder fuer remember */
+.hk-mem-req legend{font-size:var(--fs-sm);color:var(--muted);padding:0 .3rem}
+.hk-mem-req-f{min-width:0;overflow-wrap:anywhere}
 @media (pointer:coarse){.hk-mem-ib{min-width:2.75rem;min-height:2.75rem}}
 /* 2.6 (Bugs-DB 2581): Admin > KI-Assistent > Embeddings - aufklappbare Zeitlimits */
 .adm-more{margin-left:14rem;border:1px solid var(--border);border-radius:var(--r-md);padding:.4rem .8rem}

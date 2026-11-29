@@ -73,7 +73,8 @@ MB = backups.MB
 KV_KEYS = ("lang", "notify_off", "push", "ai_history", "fed_directory", "chat_receipts", "chat_online",
            "task_due", "contacts.cc",       # eigene Einstellungen (keine Sicherheitsdaten; 2.4: Gelesen/Online; 2.5: taegliche Zusammenfassung)
            "memory.db", "memory.core", "memory.map", "memory.weights",   # 2.6 (Bugs-DB 2581): Gedaechtnis, IDs beim Einspielen umgeschrieben
-           "memory.shadow")                 # 2.6 (Bugs-DB 2603): Schattenmodus (Links/Spuren gehen nicht mit - abgeleitet bzw. Messdaten)
+           "memory.shadow",                 # 2.6 (Bugs-DB 2603): Schattenmodus (Links/Spuren gehen nicht mit - abgeleitet bzw. Messdaten)
+           "memory.required")               # Bugs-DB 2626: Pflichtfelder fuer remember
 CATS = ("pages", "templates", "archive", "trash", "versions", "files", "comments", "comments_others", "tasks", "bookmarks", "settings")
 CAT_DEFAULT = {k: k != "comments_others" for k in CATS}
 SCHEDULES = ("off", "weekly", "daily")
@@ -1186,7 +1187,8 @@ def _import_memory(c, uid, data, nmap, made):
     """2.6 (Bugs-DB 2581): Gedaechtnis-Bindung einspielen - nur, wenn das Konto noch keine hat. memory.db/memory.core sind
     Seiten-IDs des Backups: sie gelten nur ueber nmap (alte -> neue ID) und nur, wenn genau diese Seite jetzt angelegt
     wurde (eigene Datenbank bzw. Seite aus DIESEM Backup); sonst faellt die ID weg (nie eine fremde oder zufaellig gleiche
-    ID binden). memory.map/memory.weights nur zusammen mit einer so abgebildeten Datenbank, gegen saga.memory geprueft."""
+    ID binden). memory.map/memory.weights/memory.required nur zusammen mit einer so abgebildeten Datenbank, gegen
+    saga.memory geprueft."""
     from saga import memory
     st = data.get("settings") if isinstance(data.get("settings"), dict) else {}
     if not isinstance(st.get("memory.db"), str) or c.execute("SELECT 1 FROM user_kv WHERE uid=? AND k='memory.db'", (uid,)).fetchone():
@@ -1214,6 +1216,10 @@ def _import_memory(c, uid, data, nmap, made):
     w = {k: float(v) for k, v in memory.weights(w).items() if k in w and float(v) != memory.WEIGHTS[k]}
     if w:
         rows["memory.weights"] = json.dumps(w)
+    rq = _json_load(st.get("memory.required"), []) if isinstance(st.get("memory.required"), str) else []
+    rq = memory.required_of(rq)                     # 2626: Pflichtfelder - nur bekannte, feste Reihenfolge
+    if rq:
+        rows["memory.required"] = json.dumps(rq)
     sh = st.get("memory.shadow")                    # 2603: Schalter (Zeitpunkt) - nur mit abgebildeter Datenbank
     try:
         if isinstance(sh, str) and math.isfinite(float(sh)) and float(sh) > 0:

@@ -233,7 +233,16 @@ def binding(uid, c=None):
     except ValueError:
         sh = None
     return {"db": _int_or_none(kv.get("memory.db")), "core": _int_or_none(kv.get("memory.core")), "map": mp, "map_raw": mraw,
-            "weights": weights(wraw), "weights_raw": wraw, "shadow": sh if sh and math.isfinite(sh) else None}
+            "weights": weights(wraw), "weights_raw": wraw, "shadow": sh if sh and math.isfinite(sh) else None,
+            "required": required_of(_json_load(kv.get("memory.required"), []))}
+
+
+def required_of(v):
+    """2626: memory.required (JSON-Liste) -> Pflichtfelder fuer remember in fester Reihenfolge (REMEMBER_HINT). Fehlt der
+    Schluessel oder ist er kaputt: [] = nichts Pflicht (ab Werk)."""
+    if not isinstance(v, list):
+        return []
+    return [f for f in REMEMBER_HINT if f in v]
 
 
 def _load_bound():
@@ -1546,10 +1555,23 @@ def _create_row(uid, dbid, titel, props, tok=None, markdown=None):
 
 
 REMEMBER_HINT = ("projekt", "art", "schlagworte", "wichtigkeit", "valenz", "erregung")    # 2601/2603: "fehlt" bei remember
+NUM_RANGE = {"wichtigkeit": (0, 10), "valenz": (-1, 1), "erregung": (0, 1)}
 
 
 def _add_hint(out, h):
     out["hinweis"] = (out["hinweis"] + " " + h) if out.get("hinweis") else h
+
+
+def _field_options(cols, mp, fields):
+    """2601/2603/2626: gueltige Optionen der Auswahlfelder unter fields (Art ohne die Schnappschuss-Option; Schlagworte als
+    Text-Spalte ohne Liste) -> {feld: [namen]}."""
+    opts = {}
+    so = snap_option(cols, mp) if cols.get("art") else None
+    snap_name = _opt_name(cols["art"], so) if so else None
+    for f in ("projekt", "art", "schlagworte"):
+        if f in fields and cols.get(f) and cols[f]["type"] in ("select", "multi_select"):
+            opts[f] = [n for n in _opt_names(cols[f]) if not (f == "art" and snap_name is not None and n == snap_name)]
+    return opts
 
 
 def _remember_hint(out, more=()):
@@ -1653,7 +1675,7 @@ def remember(uid, a, tok=None):
                 options["schlagworte"] = _opt_names(cols["schlagworte"])
             else:
                 props[cols["schlagworte"]["id"]] = list(dict.fromkeys(ids))
-    for f, lo, hi in (("wichtigkeit", 0, 10), ("valenz", -1, 1), ("erregung", 0, 1)):
+    for f, (lo, hi) in NUM_RANGE.items():
         v = a.get(f)
         if v is None:
             continue
@@ -1686,9 +1708,27 @@ def remember(uid, a, tok=None):
             props[cols["sensibel"]["id"]] = True
     if cols.get("abrufe"):
         props[cols["abrufe"]["id"]] = 0
+    # 2626: Pflichtfelder (Einstellungen > Gedaechtnis, ab Werk keine) - nur Felder mit passender Spalte; ein unbekannter
+    # Auswahl-Wert zaehlt als unbekannt, nicht als fehlend
+    need = [f for f in b["required"] if cols.get(f) and cols[f]["id"] not in props and f not in unknown]
     if unknown:
+        extra = {"unbekannt": unknown, "optionen": options}
+        if need:
+            extra["fehlt"] = need
+            for f, v in _field_options(cols, b["map"], need).items():
+                extra["optionen"].setdefault(f, v)
         raise Fail(400, t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen."),
-                   "unknown_option", extra={"unbekannt": unknown, "optionen": options})
+                   "unknown_option", extra=extra)
+    if need:
+        extra = {"fehlt": need}
+        opts = _field_options(cols, b["map"], need)
+        if opts:
+            extra["optionen"] = opts
+        rng = {f: list(NUM_RANGE[f]) for f in need if f in NUM_RANGE}
+        if rng:
+            extra["bereiche"] = rng
+        raise Fail(400, t("Pflichtfelder fehlen: {felder} – nichts angelegt. Bitte mit diesen Feldern erneut aufrufen (gültige Werte unter „optionen“ bzw. „bereiche“).",
+                          felder=", ".join(need)), "missing_fields", extra=extra)
     # 2691: Hinweise (blockieren nie) - langer inhalt ohne details, zu allgemeiner Titel (vor dem Anlegen: Woerter des
     # vorhandenen Bestands)
     more = []
@@ -1712,11 +1752,7 @@ def remember(uid, a, tok=None):
     fehlt = [f for f in REMEMBER_HINT if cols.get(f) and cols[f]["id"] not in props]
     if fehlt:
         out["fehlt"] = fehlt
-        opts = {}
-        snap_name = _opt_name(cols["art"], snap_option(cols, b["map"])) if cols.get("art") and snap_option(cols, b["map"]) else None
-        for f in ("projekt", "art", "schlagworte"):
-            if f in fehlt and cols[f]["type"] in ("select", "multi_select"):
-                opts[f] = [n for n in _opt_names(cols[f]) if not (f == "art" and snap_name is not None and n == snap_name)]
+        opts = _field_options(cols, b["map"], fehlt)
         if opts:
             out["optionen"] = opts
     with _db() as c:
@@ -2412,7 +2448,8 @@ def account_view(uid):
         out = {"db": {"id": b["db"], "title": st[1]} if st else None,
                "core": {"id": b["core"], "title": _title(c, b["core"])} if core_ok else None,
                "map": b["map"], "columns": info if st else {}, "missing_required": [] if (not st or cols.get("inhalt")) else ["inhalt"],
-               "weights": b["weights"], "weights_default": dict(WEIGHTS), "databases": dbs}
+               "weights": b["weights"], "weights_default": dict(WEIGHTS), "databases": dbs,
+               "required": b["required"], "requirable": list(REMEMBER_HINT)}
         # 2601: Nickerchen-Status (Option in "Art", Anzahl, neuester)
         oname = b["map"].get("schnappschuss") or DEFAULT_MAP["schnappschuss"]
         snap = {"option": oname, "found": False, "count": 0, "latest": None}
@@ -2480,6 +2517,10 @@ def account_put(uid, b):
             if not isinstance(m, dict) or any(k not in MAP_KEYS or not isinstance(v, str) or not v.strip() or len(v) > 100
                                               for k, v in m.items()):
                 return 400, {"error": t("ungültige Angabe") + " (map)", "code": "bad_request"}
+        if "required" in b and b["required"] is not None:
+            rq = b["required"]
+            if not isinstance(rq, list) or len(rq) > len(REMEMBER_HINT) or any(x not in REMEMBER_HINT for x in rq):
+                return 400, {"error": t("ungültige Angabe") + " (required)", "code": "bad_request"}
         for k in ("shadow", "forget_traces"):
             if k in b and not isinstance(b[k], bool):
                 return 400, {"error": t("ungültige Angabe") + f" ({k})", "code": "bad_request"}
@@ -2505,6 +2546,9 @@ def account_put(uid, b):
         if "weights" in b:
             w = {k: float(v) for k, v in (b["weights"] or {}).items() if float(v) != WEIGHTS[k]}
             _set_kv(c, uid, "memory.weights", json.dumps(w) if w else None)
+        if "required" in b:                      # 2626: leer/null = nichts Pflicht (kein Schluessel, wie ab Werk)
+            rq = required_of(b["required"] or [])
+            _set_kv(c, uid, "memory.required", json.dumps(rq) if rq else None)
         # 2603: Schattenmodus (an: Zeitpunkt bleibt beim erneuten Einschalten; aus: Links/Spuren bleiben)
         was_on = shadow_since(c, uid) is not None
         if b.get("shadow") is True and not was_on:
