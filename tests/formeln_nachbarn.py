@@ -10,7 +10,7 @@
    Rechte (nur eine Zeile geteilt -> Nachbar unsichtbar -> leer; API-Token mit roots = eine Zeile -> leer), Export,
    Veroeffentlichen (Tabelle und Zeilen-Seite).
 Wegwerf-Konten nb-*, raeumt auf. Umgebung wie tests/formeln.py (HK_TEST_BASE, BASE_URL, SESSION_SECRET)."""
-import base64, http.client, json, os, sys, time, urllib.parse
+import base64, http.client, json, os, re, sys, time, urllib.parse
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from itsdangerous import TimestampSigner
@@ -312,7 +312,53 @@ def publish_part(db, r_mar):
     ok(f"Oeffentlich: Verbrauch in der Tabelle ({s})", s == 200 and "120" in html, str(html)[:300])
     s, html = req("GET", f"/@nb-anna-pub/zaehler-nb/{r_mar}")
     ok(f"Oeffentliche Zeilen-Seite: Verbrauch mit Nachbarn ({s})", s == 200 and "120" in html, str(html)[:300])
+    ok("Ohne Filter: Februar zaehlt als Vorgaenger (Maerz 120 = 300 - 180)", pub_cells(req("GET", "/@nb-anna-pub/zaehler-nb")[1]).get("Maerz") == "120")
+    # Entscheidung: oeffentliche Ansicht mit Filter - Nachbarn nur unter den gezeigten Zeilen
+    s0, d0 = req("GET", f"/api/notes/{db}/rows?limit=1", A)
+    sch = d0["schema"]
+    sch["views"] = [{"id": "ohnefeb", "name": "Ohne Februar", "type": "table", "filters": [{"pid": "title", "op": "not_contains", "value": "Februar"}]},
+                    {"id": "alle", "name": "Alle", "type": "table"}]
+    s, d = req("PATCH", f"/api/notes/{db}", A, {"schema": sch})
+    ok(f"Ansicht mit Filter (ohne Februar) gespeichert ({s})", s == 200, d)
+    s, html = req("GET", "/@nb-anna-pub/zaehler-nb")
+    cells = pub_cells(html)
+    ok("Oeffentlich gefiltert: kein Wert aus der weggefilterten Zeile (Maerz 150 = 300 - Januar 150, nicht 120)",
+       s == 200 and "Februar" not in cells and cells.get("Maerz") == "150" and cells.get("April") == "90" and not re.search(r">\s*120\s*<", html), cells)
+    s, html = req("GET", f"/@nb-anna-pub/zaehler-nb/{r_mar}")
+    ok("Oeffentliche Zeilen-Seite folgt dem Filter der ersten Ansicht (150, nicht 120)",
+       s == 200 and re.search(r"<dd>\s*150\s*</dd>", html) and not re.search(r"<dd>\s*120\s*</dd>", html), re.findall(r"<dd>.*?</dd>", str(html))[:6])
+    s, d = req("GET", f"/api/notes/{db}/rows" + qs(view="ohnefeb"), A)
+    ok("Eigentuemerin (API) mit derselben Ansicht: Filter spielt keine Rolle (Maerz 120)", s == 200 and vmap(d).get(r_mar) == 120, vmap(d))
+    # Ausnahme: Filter nach der prev-Formel selbst -> alle oeffentlichen Zeilen (sonst Kreis)
+    sch["views"][0]["filters"] = [{"pid": "v", "op": "gt", "value": "85"}]
+    req("PATCH", f"/api/notes/{db}", A, {"schema": sch})
+    s, html = req("GET", "/@nb-anna-pub/zaehler-nb")
+    cells = pub_cells(html)
+    ok("Filter nach der prev-Formel: Nachbarn aus allen oeffentlichen Zeilen (Maerz 120, April 90, Februar 30 weggefiltert)",
+       s == 200 and cells == {"Maerz": "120", "April": "90"}, cells)
+    sch["views"][0]["filters"] = [{"pid": "title", "op": "not_contains", "value": "Februar"}]
+    req("PATCH", f"/api/notes/{db}", A, {"schema": sch})
+    # Oeffentliches Widget (Liste aus der gefilterten Ansicht) auf einer veroeffentlichten Seite
+    from saga import page_widgets
+    with connect() as c:
+        got = page_widgets._rows(c, A, A, db, sch, True, "ohnefeb", None, public=True)
+    wv = {r["title"]: r["props"].get("v") for r in got}
+    ok("Oeffentliches Widget (gefilterte Ansicht): Nachbarn nur unter den gezeigten Zeilen", wv == {"Maerz": 150, "Januar": None, "April": 90}, wv)
+    with connect() as c:
+        got = page_widgets._rows(c, A, A, db, sch, True, "ohnefeb", None, public=False)
+    wv = {r["title"]: r["props"].get("v") for r in got}
+    ok("Gegenprobe Widget nicht oeffentlich: Filter spielt keine Rolle (Maerz 120)", wv.get("Maerz") == 120, wv)
     req("DELETE", f"/api/notes/{db}/publish", A)
+
+
+def pub_cells(html):
+    """Oeffentliche Tabelle -> {Name: Text der letzten Spalte (Verbrauch)}."""
+    out = {}
+    for tr in re.findall(r"<tr>(.*?)</tr>", str(html), re.S):
+        tds = [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        if tds:
+            out[tds[0]] = tds[-1]
+    return out
 
 
 def cleanup():

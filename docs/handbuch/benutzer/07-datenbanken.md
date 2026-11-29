@@ -196,6 +196,9 @@ ergibt `prop("HT") - prev(prop("HT"), prop("Ablesedatum"))` den Verbrauch seit d
   Einträge ohne Wert in der Sortier-Spalte (z. B. ohne Ablesedatum) zählen nicht mit und bleiben selbst leer.
 - Gesucht wird immer in der ganzen Datenbank, nicht nur in dem, was ein Filter gerade zeigt. Vorlagen und
   archivierte Einträge zählen nicht mit.
+- Ausnahme **veröffentlichte Seiten:** Hat die Ansicht dort einen Filter, zählen nur die Einträge, die sie zeigt. So
+  steht in der öffentlichen Tabelle kein Wert, der aus einem ausgeblendeten Eintrag stammt. Filtert die Ansicht nach
+  der Formel mit `prev` selbst (oder einer, die sie verwendet), zählen alle veröffentlichten Einträge.
 - Eine Formel kann sich auch über `prev` nicht selbst verwenden (eine laufende Summe geht so nicht). Andere Formeln
   darf sie verwenden, auch solche mit `prev`.
 

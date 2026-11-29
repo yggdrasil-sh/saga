@@ -858,10 +858,11 @@ def _iso_ts(ts):
         return ""
 
 
-def _fill_public(ctx, schema, rows, dbid=None):
+def _fill_public(ctx, schema, rows, dbid=None, view=None):
     """Formeln/Rollups fuer die oeffentliche Seite: Titel verknuepfter Eintraege und Rollup-Ziele nur, soweit sie selbst
     oeffentlich erreichbar sind (sonst verriete die Tabelle Inhalte nicht veroeffentlichter Seiten). rows: alle Zeilen
-    der Tabelle; dbid (einzelne Zeile): prev()/next() (2373) suchen unter den oeffentlich erreichbaren Zeilen von dbid."""
+    der Tabelle; dbid (einzelne Zeile): prev()/next() (2373) suchen unter den oeffentlich erreichbaren Zeilen von dbid,
+    mit view (erste Ansicht) wie in deren Tabelle nur unter denen, die der Filter durchlaesst (dbcalc.public_subset)."""
     def labels(ids):
         ok = [i for i in ids if ctx.url_for(i)]
         if not ok:
@@ -901,6 +902,21 @@ def _fill_public(ctx, schema, rows, dbid=None):
     for part, nbr in ((rows, True), (rest, False)):
         if part:
             dbcalc.fill_core(schema, part, tz=TZ, labels=labels, target=target, neighbors=nbr)
+    if dbid is not None and view and rows:      # Zeilen-Seite: Werte wie in der gefilterten Tabelle der ersten Ansicht
+        fl = view.get("filters") or []
+        sub = dbcalc.public_subset(schema, rows, fl, lambda rs: _view_passed(schema, fl, rs))
+        if sub:
+            dbcalc.fill_core(schema, sub, tz=TZ, labels=labels, target=target)
+
+
+def _view_passed(schema, filters, rows):
+    """Zeilen, die die Filter einer Ansicht auf der oeffentlichen Seite durchlassen (wie _database)."""
+    by_id = {p["id"]: p for p in schema.get("props") or [] if isinstance(p, dict)}
+    for f in filters:
+        p = {"type": "text"} if f.get("pid") == "title" else by_id.get(f.get("pid"))
+        if p:
+            rows = [x for x in rows if _match(p, f, x)]
+    return rows
 
 
 def _private_off(schema, pv):
@@ -1101,10 +1117,11 @@ def _database(ctx, dbid, views=None, view_id=None, caption=False):
     if dbcalc.has_calc(schema):                 # 2.5: Formeln/Rollups - nur mit oeffentlich erreichbaren Seiten
         _fill_public(ctx, schema, rows)
     by_id = {p["id"]: p for p in schema["props"] if isinstance(p, dict)}
-    for f in view.get("filters") or []:
-        p = {"type": "text"} if f.get("pid") == "title" else by_id.get(f.get("pid"))
-        if p:
-            rows = [x for x in rows if _match(p, f, x)]
+    fl = view.get("filters") or []
+    sub = dbcalc.public_subset(schema, rows, fl, lambda rs: _view_passed(schema, fl, rs)) if dbcalc.has_calc(schema) else None
+    if sub is not None:                         # 2373: prev()/next() nur unter den Zeilen, die die Ansicht zeigt
+        _fill_public(ctx, schema, sub)
+    rows = _view_passed(schema, fl, rows) if sub is None else sub
     for s in reversed(view.get("sorts") or []):
         p = None if s.get("pid") == "title" else by_id.get(s.get("pid"))
         if s.get("pid") != "title" and p is None:
@@ -1145,7 +1162,14 @@ def _db_chart(ctx, dbid, r, schema, view, caption):
             x["props"] = _private_off(schema, x["props"])
     from saga import dbquery
     try:
-        rows, _, _ = dbquery.run(schema, rows, {"view": view.get("id"), "tz": TZ}, labels=_public_labels(ctx), untitled=t("Unbenannt"))
+        args = {"view": view.get("id"), "tz": TZ}
+        fl = dbcalc.view_filters(schema, args)
+        sub = dbcalc.public_subset(schema, rows, fl, lambda rs: dbquery.Query(
+            schema, fl, tz=TZ, labels=_public_labels(ctx), untitled=t("Unbenannt")).filter_rows(rs)) if dbcalc.has_calc(schema) else None
+        if sub is not None:                     # 2373: prev()/next() nur unter den Zeilen, die die Ansicht zeigt
+            _fill_public(ctx, schema, sub)
+            rows = sub
+        rows, _, _ = dbquery.run(schema, rows, args, labels=_public_labels(ctx), untitled=t("Unbenannt"))
         res = dbcalc.chart(schema, rows, view["chart"], labels=_public_labels(ctx), tz=TZ, untitled=t("Unbenannt"))
     except (dbquery.JsError, dbcalc.Fail):
         return ""
@@ -1212,7 +1236,7 @@ def render_page(ctx, row):
             views = schema.get("views") or [{}]
             rowd = {"id": row["id"], "title": row["title"], "props": _json_load(row["props"], {}), "created": row["created"], "updated": row["updated"]}
             if dbcalc.has_calc(schema):
-                _fill_public(ctx, schema, [rowd], row["parent_id"])
+                _fill_public(ctx, schema, [rowd], row["parent_id"], views[0] if isinstance(views[0], dict) else None)
             for p in _visible_props(schema, views[0] if isinstance(views[0], dict) else {}):
                 val = _fmt_prop(ctx, p, _prop_value(p, rowd))
                 if val:

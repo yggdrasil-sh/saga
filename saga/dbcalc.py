@@ -596,13 +596,14 @@ def db_source(c, owner, viewer):
     return labels, target
 
 
-def fill(c, owner, schema, rows, viewer=None, tz=None, now=None, rollups=True):
-    """Formeln/Rollups einer Datenbank von owner fuer viewer (Standard: owner) in rows eintragen."""
+def fill(c, owner, schema, rows, viewer=None, tz=None, now=None, rollups=True, complete=False):
+    """Formeln/Rollups einer Datenbank von owner fuer viewer (Standard: owner) in rows eintragen. complete=True: rows sind
+    schon genau die Zeilen, unter denen prev()/next() suchen (oeffentliche gefilterte Ansicht, public_subset)."""
     if not has_calc(schema) or not rows:
         return rows
     viewer = owner if viewer is None else viewer
     labels, target = db_source(c, owner, viewer)
-    if uses_rows(schema):                               # 2373: prev()/next() - immer mit allen Zeilen der Datenbank rechnen
+    if uses_rows(schema) and not complete:                               # 2373: prev()/next() - immer mit allen Zeilen der Datenbank rechnen
         full, rest = _all_rows(c, owner, viewer, rows)
         for part, nbr in ((full, True), (rest, False)):
             if part:
@@ -610,6 +611,32 @@ def fill(c, owner, schema, rows, viewer=None, tz=None, now=None, rollups=True):
                           neighbors=nbr)
         return rows
     return fill_core(schema, rows, tz=tz, now=now, labels=labels, target=target, rollups=rollups, people=people_source(c))
+
+
+def view_filters(schema, args):
+    """Die Filter, die dbquery.run(schema, rows, args) anwendet (args.filters, sonst die der Ansicht args.view)."""
+    if "filters" in args:
+        return args["filters"] if isinstance(args["filters"], list) else []
+    view = dbquery.view_of(schema, args["view"]) if "view" in args else None
+    return view.get("filters") if view and isinstance(view.get("filters"), list) else []
+
+
+def public_subset(schema, rows, filters, passed):
+    """Oeffentliche Ansicht mit Filter (2373, Entscheidung): prev()/next() sehen dort nur die Zeilen, die der Filter
+    durchlaesst - eine oeffentliche Tabelle zeigt sonst Werte aus weggefilterten (nicht gezeigten) Zeilen. Ausnahme:
+    der Filter nutzt selbst eine Eigenschaft, die von Nachbarn abhaengt (plan.rowdep) - dann blieben die Werte im Kreis
+    (Filter -> Nachbarn -> Werte -> Filter), es zaehlen alle oeffentlichen Zeilen. rows: alle Zeilen (fertig gerechnet,
+    Tabellen-Reihenfolge), passed(rows) -> die durchgelassenen (Filter-Logik des Aufrufers). -> Teilmenge in
+    Tabellen-Reihenfolge zum erneuten Rechnen oder None (nichts zu tun). Die Teilmenge besteht den Filter auch nach dem
+    erneuten Rechnen: er haengt an keiner Eigenschaft, die sich dadurch aendert."""
+    if not filters or not uses_rows(schema):
+        return None
+    dep = fx.plan_of(schema).rowdep
+    if any(isinstance(f, dict) and f.get("pid") in dep for f in filters):
+        return None
+    keep = {id(r) for r in passed(rows)}
+    sub = [r for r in rows if id(r) in keep]
+    return sub if len(sub) < len(rows) else None
 
 
 def _all_rows(c, owner, viewer, rows):

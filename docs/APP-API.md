@@ -1201,6 +1201,12 @@ Text, Fehler) zählen nicht mit; kein Nachbar → leer (kein Fehler). Die Sortie
 (Mehrfachauswahl, Relation, Person, Dateien); sie und alles in `ausdruck` zählt für Ketten/Kreise mit, eine Formel
 kann sich also auch über `prev` nicht selbst verwenden.
 
+**Öffentliche Seiten** (veröffentlichte Tabelle, eingebettete Datenbank, Diagramm, Widget und die Zeilen-Seite mit der
+ersten Ansicht): Hat die Ansicht einen Filter, zählen für `prev`/`next` nur die Zeilen, die er durchlässt – sonst
+zeigte die Tabelle Werte aus Zeilen, die sie gar nicht zeigt. Ausnahme: Der Filter nutzt selbst eine Eigenschaft mit
+`rowdep` (sonst entstünde ein Kreis), dann zählen alle öffentlichen Zeilen. Für Eigentümer, Freigaben und die API
+bleibt es dabei: Filter spielen keine Rolle.
+
 **Zeitzone:** `today()`, `now()`, `formatDate` usw. rechnet der Server in `tz` (Query-Parameter von `…/rows`, wie bei
 Datumsfiltern; ohne `tz`: Zeitzone des Servers). **Apps schicken `tz` immer mit** – auch ohne Filter.
 

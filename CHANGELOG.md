@@ -24,7 +24,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Datenbanken §6):** `prev(ausdruck, prop("Sortierung"))` und `next(…)` rechnen einen Ausdruck im Nachbar-Eintrag,
   z. B. Verbrauch eines Zählers mit `prop("HT") - prev(prop("HT"), prop("Ablesedatum"))`. Sortiert wird aufsteigend
   wie die Tabelle, ohne zweites Argument gilt die Reihenfolge der Tabelle ohne Sortierung; kein Nachbar → leer. Gezählt
-  wird die ganze Datenbank (ohne Filter, Vorlagen, Archiv), mit den Rechten der anfragenden Person. Schema-Feld
+  wird die ganze Datenbank (ohne Filter, Vorlagen, Archiv), mit den Rechten der anfragenden Person; nur auf
+  öffentlichen Seiten zählen bei einer gefilterten Ansicht allein die gezeigten Zeilen. Schema-Feld
   `rowdep` (vom Server): Das Web lädt die Ansicht nach einer Änderung neu, weil sich auch andere Zeilen ändern können.
 - **MCP: Eintrags-Vorlagen anlegen und ändern (2732, [docs/API.md](docs/API.md) „MCP-Server“):** `update_database_schema`
   nimmt `add_templates` (Name, Symbol, Standardwerte per Eigenschaftsname, Markdown-Inhalt) und `update_templates`
