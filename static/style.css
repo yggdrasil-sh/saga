@@ -3561,7 +3561,9 @@ body.hk-shell-on>#mob-tabs{display:none!important}
 .us-exc-add .hk-in{width:100%;box-sizing:border-box}
 .us-exc-res{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);margin:0;padding:.25rem;list-style:none;background:var(--card);border:1px solid var(--border);
   border-radius:var(--r-md);box-shadow:0 8px 24px rgba(0,0,0,.25);max-height:14rem;overflow:auto}
-.us-exc-o{display:flex;align-items:baseline;gap:.5rem;padding:.4rem .55rem;border-radius:var(--r-sm);cursor:pointer}
+.us-exc-o{display:flex;align-items:baseline;flex-wrap:wrap;gap:.1rem .5rem;padding:.4rem .55rem;border-radius:var(--r-sm);
+  cursor:pointer}
+.us-exc-o .us-exc-t,.us-exc-o .us-exc-k{white-space:normal;overflow-wrap:anywhere;min-width:0}
 .us-exc-o:hover,.us-exc-o[aria-selected="true"]{background:var(--card-h)}
 @media (max-width:760px){.us-sel{max-width:55%}.us-opt{min-height:2.75rem}}
 /* 2.6 (Bugs-DB 2027a): Einstellungen > Kontakte (static/contacts.js) */

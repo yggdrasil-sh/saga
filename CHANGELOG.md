@@ -470,6 +470,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Ausnahme-Suche: Kennung direkt eingegeben wie ein Treffer (2405):** Gibt man unter „Erreichbarkeit“ → „Ausnahmen“
+  eine Kennung `~x@server` ein, steht der Server nicht mehr doppelt da („Person auf server (tag)“ und darunter die
+  Kennung), sondern wie bei gefundenen Personen nur in der Unterzeile: „Unbekannte Person (tag)“ · `server`. Dasselbe
+  für den Treffer, den ein verbundener Server zu dieser Kennung liefert („Name (server)“ bzw. Ersatzname). Lange Namen und Hosts
+  (auch IPv6 wie `[2001:db8::1]`) brechen in der Trefferliste um statt abgeschnitten zu werden; Treffer und Einträge
+  zeigen den vollen Text als Tooltip (Web).
 - **Ablauf des eigenen Status kommt sofort an (2407):** Läuft „Nicht stören bis …“ (oder „Beschäftigt bis …“) ab, sehen
   Chat-Partner das jetzt innerhalb von etwa einer Sekunde, und die Sammelmeldung „Während „Nicht stören“: …“ kommt ebenso
   zeitnah – bisher bis zu 30 Sekunden später. Der Server wacht gezielt zum nächsten Ablaufzeitpunkt auf, statt nur im

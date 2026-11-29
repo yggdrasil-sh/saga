@@ -272,12 +272,25 @@
     var h = String(u.handle || '').trim(), tg = String(u.target || '').trim().replace(/^@/, '');
     return HANDLE.test(h) && h.indexOf('@') > 0 ? h : HANDLE.test(tg) && tg.indexOf('@') > 0 ? tg : null;
   }
+  // Bugs-DB 2405: Kennung ohne bekannten Namen ('~x@host', direkte Eingabe) wie ein Treffer - Zeile "Unbekannte Person
+  // (tag)" ohne den Host, der steht in der Unterzeile (sonst "Person auf host (tag)" plus die Kennung: Host doppelt).
+  // -> [Zeile, Unterzeile]
+  function refTitle(ref) {
+    var m = /^~([a-z2-7]{16})(?:@(.+))?$/.exec(String(ref || '').trim());
+    return m ? [T('Unbekannte Person ({tag})', { tag: m[1].slice(-4) }), m[2] || ''] : [String(ref || ''), ''];
+  }
   // Bugs-DB 2393: Treffer anderer Server - Label "Name · host" (ggf. " · Unterscheider") ohne den Host, der steht in der
-  // Unterzeile (sonst doppelt). Steckt der Host anders im Namen ("Person auf host (tag)"), keine Unterzeile. Wie
-  // UserStatusLogic.remoteTitle der Android-App. -> [Zeile, Unterzeile]
-  function remoteTitle(label, host) {
+  // Unterzeile (sonst doppelt). Steckt der Host anders im Namen, keine Unterzeile. Wie UserStatusLogic.remoteTitle der
+  // Android-App. 2405: mit Kennung ref auch der Ersatzname des Servers ("Person auf host (tag)", core.unnamed) und
+  // "Name (host)" (sharing.remote_label, Treffer von REMOTE_SEARCH zu '~x@host') - Host dann ebenfalls in der Unterzeile.
+  // -> [Zeile, Unterzeile]
+  function remoteTitle(label, host, ref) {
     var h = String(host || '').trim(), lb = String(label || '');
     if (!h) return [lb, ''];
+    var rt = ref && lb === HK.personName(ref) ? refTitle(ref) : null;
+    if (rt && rt[1].toLowerCase() === h.toLowerCase()) return [rt[0], h];
+    var suf = ' (' + h.toLowerCase() + ')';
+    if (lb.length > suf.length && lb.toLowerCase().slice(-suf.length) === suf) return [lb.slice(0, -suf.length).trim(), h];
     var rest = lb.split(' · ').filter(function (p) { return p.trim().toLowerCase() !== h.toLowerCase(); }).join(' · ').trim();
     var t = !rest || rest.length === lb.length ? lb : rest;
     return [t, t.toLowerCase().indexOf(h.toLowerCase()) >= 0 ? '' : h];
@@ -371,7 +384,7 @@
       list.forEach(function (x, i) {
         var li = el('li', 'us-exc-i'), nm = x.type === 'group' ? x.name : (x.name || HK.personName(x.ref));
         li.appendChild(el('span', 'us-exc-ic', x.type === 'group' ? '#' : '👤')).setAttribute('aria-hidden', 'true');
-        li.appendChild(el('span', 'us-exc-t', nm));
+        li.appendChild(el('span', 'us-exc-t', nm)).title = nm;     // 2405: abgeschnittener Name (schmale Ansicht) im Tooltip
         if (x.type === 'group') li.appendChild(el('span', 'us-exc-k', T('Gruppe')));
         var rm = el('button', 'icon-btn us-exc-rm', '✕'); rm.type = 'button';
         rm.setAttribute('aria-label', T('„{name}“ entfernen', { name: nm }));
@@ -400,8 +413,10 @@
       put(cur.concat([x]), function () { q.value = ''; hide(); q.focus(); });
     }
     function hide() { res.hidden = true; res.textContent = ''; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant'); }
-    function opt(label, sub, x) {
+    // tip: Tooltip (sonst Zeile · Unterzeile) - lange Namen bzw. Hosts brechen um, der Tooltip zeigt alles (2405)
+    function opt(label, sub, x, tip) {
       var li = el('li', 'us-exc-o'); li.setAttribute('role', 'option'); li.id = 'us-exc-o' + res.children.length; li.tabIndex = -1;
+      li.title = tip || (sub ? label + ' · ' + sub : label);
       li.appendChild(el('span', 'us-exc-t', label)); if (sub) li.appendChild(el('span', 'us-exc-k', sub));
       li.addEventListener('mousedown', function (e) { e.preventDefault(); });
       li.addEventListener('click', function () { add(x); });
@@ -428,10 +443,11 @@
           (d.remote || []).forEach(function (u) {
             var r = remoteRef(u); if (!r || seen[r]) return; seen[r] = 1;
             // label: "Name · host" (bei Gleichnamigen mit Unterscheidung) - Host nur einmal, in der Unterzeile (2393)
-            var tt = remoteTitle(u.label || u.name || HK.personName(r), u.host);
+            var tt = remoteTitle(u.label || u.name || HK.personName(r), u.host, r);
             opt(tt[0], tt[1], { type: 'user', ref: r, name: u.name || '' });
           });
-          if (!res.children.length) direct.forEach(function (x) { opt(x.name, x.ref, x); });
+          // direkte Eingabe (2405): wie ein Treffer, die ganze Kennung steht im Tooltip
+          if (!res.children.length) direct.forEach(function (x) { var tt = refTitle(x.ref); opt(tt[0], tt[1], x, x.ref); });
           if (!res.children.length) { var e = el('li', 'hk-hint us-exc-none', T('Keine Treffer.')); e.setAttribute('role', 'presentation'); res.appendChild(e); }
           res.hidden = false; q.setAttribute('aria-expanded', 'true');
         });

@@ -2,11 +2,12 @@
 // eines verbundenen Servers - Treffer aus dessen Adressbuch waehlbar (Kennung '~x@host'), Eintrag und GET /api/account/status
 // mit Namen samt Herkunft, nach Neuladen gleich; dazu HKPush.remoteRef gegen die Formen von GET /api/share/targets.
 // 2393: Host nur in der Unterzeile (HKPush.remoteTitle), Kennungen mit IPv6-Host in [] (HKPush.handleOk, direkte Eingabe).
+// 2405: direkte Eingabe wie Treffer (Zeile ohne Host, Host in der Unterzeile), nichts abgeschnitten, Tooltip.
 // Startet keine Server: tests/browser_status_fed.py baut die zwei Instanzen und ruft das hier auf.
 //   BASE_A=http://host:port CK_A=<Cookie-Wert> HB=<host von B> FIND=bert FIND_NAME="Bert Gast" [SHOTS=/ordner]
 //   [NUR_BILDER=1 (Vorher-Stand: nur Bilder, keine Pruefungen)] [BR=firefox] [PLAYWRIGHT=..] node tests/browser_status_fed.js
 // Bilder: hell, schmal 390x844 und breit 1440x900 - <tag>-1-suche (Trefferliste), <tag>-2-liste (Eintrag nach Neuladen),
-// breit-3-ipv6 (direkte Eingabe mit IPv6-Host).
+// <tag>-3-ipv6 (direkte Eingabe mit IPv6-Host), <tag>-4-ipv6-liste (deren Eintrag).
 'use strict';
 const pw = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path');
@@ -97,14 +98,20 @@ async function runView(browser, tag, vp) {
        JSON.stringify(R) === JSON.stringify([H, H, H, null, null, H, null, H, null]), R);
     if (!NUR) {
       // Bugs-DB 2393: Zeile/Unterzeile (wie UserStatusLogic.remoteTitle) und IPv6-Hosts wie der Server (contacts._RREF)
-      const T2 = await p.evaluate(() => {
+      const T2 = await p.evaluate(([H, h16]) => {
         const f = window.HKPush && window.HKPush.remoteTitle; if (!f) return null;
         return [f('Anna Berg · b.example', 'b.example'), f('Anna Berg · b.example · anna', 'b.example'),
                 f('Anna Berg · [2001:db8::1]:8443', '[2001:db8::1]:8443'), f('Anna Berg', 'b.example'),
-                f('Person auf b.example (spqz)', 'b.example'), f('Anna Berg', '')];
-      });
-      ok('remoteTitle: Host nur in der Unterzeile (' + JSON.stringify(T2) + ')', JSON.stringify(T2) === JSON.stringify([['Anna Berg', 'b.example'],
-         ['Anna Berg · anna', 'b.example'], ['Anna Berg', '[2001:db8::1]:8443'], ['Anna Berg', 'b.example'], ['Person auf b.example (spqz)', ''], ['Anna Berg', '']]), T2);
+                f('Person auf b.example (spqz)', 'b.example'), f('Anna Berg', ''),
+                // 2405: mit Kennung - Ersatzname des Servers bzw. "Name (host)" (remote_label): Host in die Unterzeile
+                f('Person auf b.example (mnop)', 'b.example', H), f('Bert Gast (b.example)', 'b.example', H),
+                f('Person auf [2001:db8::1]:8443 (mnop)', '[2001:db8::1]:8443', '~' + h16 + '@[2001:db8::1]:8443'),
+                f('Person auf c.example (mnop)', 'b.example', H)];
+      }, [H, h16]);
+      ok('remoteTitle: Host nur in der Unterzeile (' + JSON.stringify(T2) + ')', JSON.stringify(T2) === JSON.stringify([
+         ['Anna Berg', 'b.example'], ['Anna Berg · anna', 'b.example'], ['Anna Berg', '[2001:db8::1]:8443'], ['Anna Berg', 'b.example'],
+         ['Person auf b.example (spqz)', ''], ['Anna Berg', ''], ['Unbekannte Person (mnop)', 'b.example'], ['Bert Gast', 'b.example'],
+         ['Unbekannte Person (mnop)', '[2001:db8::1]:8443'], ['Person auf c.example (mnop)', 'b.example']]), T2);
       const V6 = await p.evaluate(h => {
         const f = window.HKPush && window.HKPush.handleOk; if (!f) return null;
         return ['@[2001:db8::1]', '@[2001:db8::1]:8443', '@[::1]', '@b.example', '', '@[2001:DB8::1]', '@[2001:db8:: 1]', '@[::1]/x', '@a@[::1]', '@']
@@ -113,23 +120,43 @@ async function runView(browser, tag, vp) {
       ok('Kennung: IPv6-Host in [] gueltig wie am Server (' + JSON.stringify(V6) + ')',
          JSON.stringify(V6) === JSON.stringify([true, true, true, true, true, false, false, false, false, false]), V6);
     }
-    {
-      // direkte Eingabe mit IPv6-Host: waehlbar, der Server nimmt sie an
-      await papi(p, 'PUT', '/api/account/status/prefs', { exceptions: [] });
+  }
+  {
+    // direkte Eingabe mit IPv6-Host: waehlbar, der Server nimmt sie an. 2405: Zeile ohne Host ("Unbekannte Person (mnop)"),
+    // Host nur in der Unterzeile wie bei Treffern, nichts abgeschnitten (Umbruch), die ganze Kennung im Tooltip
+    const h16 = 'abcdefghijklmnop';
+    await papi(p, 'PUT', '/api/account/status/prefs', { exceptions: [] });
+    await reach(p);
+    const ref6 = '~' + h16 + '@[2001:db8::1]';
+    await p.fill('#us-exc-q', ref6);
+    const o6 = await until(() => p.evaluate(() => {
+      const r = document.getElementById('us-exc-res'), o = [...document.querySelectorAll('#us-exc-res [role=option]')];
+      const cut = x => x.scrollWidth > x.clientWidth + 1;
+      const txt = (x, s) => (x.querySelector(s) || {}).textContent || '';
+      return o.length ? o.map(x => ({ t: txt(x, '.us-exc-t'), k: txt(x, '.us-exc-k'), tip: x.title || '',
+        cut: cut(r) || cut(x) || [...x.children].some(cut) })) : null;
+    }), NUR ? 4000 : 8000);
+    ok(tag + ': IPv6-Kennung direkt waehlbar (' + JSON.stringify(o6) + ')', o6 && o6.length === 1, o6);
+    ok(tag + ': direkte Eingabe - Zeile ohne Host, Unterzeile Host',
+       o6 && o6[0].t === 'Unbekannte Person (mnop)' && o6[0].k === '[2001:db8::1]', o6);
+    ok(tag + ': direkte Eingabe - nichts abgeschnitten', o6 && !o6[0].cut, o6);
+    ok(tag + ': direkte Eingabe - Kennung im Tooltip', o6 && o6[0].tip.indexOf(ref6) >= 0, o6);
+    await shot(p, tag + '-3-ipv6');
+    if (o6 && !NUR) {
+      const w = p.waitForResponse(r => r.url().indexOf('/api/account/status/prefs') >= 0, { timeout: 8000 });
+      await p.press('#us-exc-q', 'ArrowDown'); await p.press('#us-exc-q', 'Enter');
+      const r = await w.catch(() => null);
+      ok(tag + ': IPv6-Kennung: Speichern 200', r && r.status() === 200, r && r.status());
+      const g6 = await papi(p, 'GET', '/api/account/status');
+      ok(tag + ': IPv6-Kennung: GET /api/account/status', ((g6.d.exceptions || [])[0] || {}).ref === ref6, g6.d.exceptions);
+      await p.waitForTimeout(300);
+      const tip = await p.evaluate(() => [...document.querySelectorAll('#us-reach .us-exc-i .us-exc-t')].map(x => x.title));
+      ok(tag + ': Eintrag mit Tooltip (' + JSON.stringify(tip) + ')', tip.length === 1 && tip[0].length > 0, tip);
+      await shot(p, tag + '-4-ipv6-liste');
+    } else if (NUR) {
+      await papi(p, 'PUT', '/api/account/status/prefs', { exceptions: [{ type: 'user', ref: ref6 }] });
       await reach(p);
-      const ref6 = '~' + h16 + '@[2001:db8::1]';
-      await p.fill('#us-exc-q', ref6);
-      const o6 = await until(() => p.evaluate(() => { const o = [...document.querySelectorAll('#us-exc-res [role=option]')]; return o.length ? o.map(x => x.textContent) : null; }), NUR ? 4000 : 8000);
-      ok('IPv6-Kennung direkt waehlbar (' + JSON.stringify(o6) + ')', o6 && o6.length === 1 && o6[0].indexOf(ref6) >= 0, o6);
-      await shot(p, tag + '-3-ipv6');
-      if (o6) {
-        const w = p.waitForResponse(r => r.url().indexOf('/api/account/status/prefs') >= 0, { timeout: 8000 });
-        await p.press('#us-exc-q', 'ArrowDown'); await p.press('#us-exc-q', 'Enter');
-        const r = await w.catch(() => null);
-        ok('IPv6-Kennung: Speichern 200', r && r.status() === 200, r && r.status());
-        const g6 = await papi(p, 'GET', '/api/account/status');
-        ok('IPv6-Kennung: GET /api/account/status', ((g6.d.exceptions || [])[0] || {}).ref === ref6, g6.d.exceptions);
-      }
+      await shot(p, tag + '-4-ipv6-liste');
     }
   }
   await papi(p, 'PUT', '/api/account/status/prefs', { exceptions: [] });
