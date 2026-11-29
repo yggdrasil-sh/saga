@@ -6,22 +6,28 @@
 // gibt man im Gespräch, der Beispiel-Chip wechselt dorthin); ✓ nur bei „Erledigt“ (2504), Protokoll „Freigegeben“ vor
 // „Läuft“ (2504), Titel beim Eintragen per Knopf = erste Zeile (2504), en „Jobs“ statt „Tasks“ (2505), schmal.
 // Bilder (SHOTS=<ordner>): saga-auftraege-hell/dunkel/schmal, saga-detail-dunkel, saga-konflikt-dunkel, saga-auftraege-leer-dunkel.
-// Voraussetzung wie tests/browser_kollegin_plan.js (fake-plan, Stufe „Pläne“, Seite „Sommerfest“, frisches Konto).
-//   SAGA_BASE=http://127.0.0.1:8900 SAGA_USER=kp-web2 SAGA_PASS=... [SHOTS=/tmp/x] node tests/browser_kollegin_auftraege.js
+// Richtet sich selbst ein (2720): tests/kollegin_wartet_web_rig.py "setup sommerfest" (frisches Konto kj-web mit Seite
+// „Sommerfest“, Einwilligung, Fake-Modell fake-plan auf HK_FAKEAI_PORT, Stufe „Pläne“), am Ende „clean“.
+//   SAGA_BASE=http://127.0.0.1:9041 [HK_FAKEAI_PORT=19067] [BR=firefox] [SHOTS=/tmp/x] \
+//     node tests/browser_kollegin_auftraege.js
 const PW = require(process.env.PLAYWRIGHT || 'playwright');   // BR=firefox: Firefox statt Chromium (Chat 18)
-const E = process.env, BASE = E.SAGA_BASE || 'http://127.0.0.1:8099', USER = E.SAGA_USER, PASS = E.SAGA_PASS, SHOTS = E.SHOTS || '';
-if (!USER || !PASS) { console.error('SAGA_USER, SAGA_PASS setzen'); process.exit(2); }
+const path = require('path');
+const { execFileSync, spawn } = require('child_process');
+const E = process.env, BASE = E.SAGA_BASE || 'http://127.0.0.1:8099', SHOTS = E.SHOTS || '';
+const PORT = E.HK_FAKEAI_PORT || '19067', PY = E.PY || 'python', FF = E.BR === 'firefox';
+const USER = 'kj-web', PASS = E.KW_PASS || 'Kw-Pass-12345-test';
 const R = []; const ok = (n, c, x) => { R.push([n, !!c]); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' ' + JSON.stringify(x === undefined ? '' : x))); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t0 > (ms || 8000)) return v; await sleep(150); } }
+const RIG = path.join(__dirname, 'kollegin_wartet_web_rig.py');
+const RENV = Object.assign({}, E, { KW_USER: USER, KW_PASS: PASS, HK_FAKEAI_PORT: PORT });
+const rig = (...a) => execFileSync(PY, [RIG, ...a], { env: RENV, encoding: 'utf8' }).trim();
 const WORDS = {
   de: ['Wartet auf dich', 'Läuft', 'Fertig', 'Hat nicht geklappt'], en: ['Needs you', 'In progress', 'Finished', "Didn't work"],
   es: ['Te necesita', 'En curso', 'Terminados', 'No ha funcionado'], ru: ['Нужен ты', 'Выполняется', 'Завершено', 'Не получилось'],
   th: ['ต้องการคุณ', 'กำลังทำ', 'เสร็จสิ้น', 'ไม่สำเร็จ'] };
 
-(async () => {
-  const FF = E.BR === 'firefox';
-  const br = await (FF ? PW.firefox : PW.chromium).launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
+async function reihe(br) {
   const ctx = await br.newContext({ viewport: { width: 1440, height: 900 }, locale: 'de-DE', colorScheme: 'dark' });
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
@@ -202,7 +208,24 @@ const WORDS = {
     await api('POST', '/api/ai/consent', { answer: 'no_ideas', version: st.d.intro.version, host: st.d.intro.host }); }
   await api('POST', '/api/ai/jobs/' + wait.job + '/cancel', {});
   ok('keine Skriptfehler', !errs.length, errs);
-  await br.close();
+}
+
+(async () => {
+  const fake = spawn(PY, [path.join(__dirname, 'fakeai.py'), PORT], { stdio: 'ignore' });
+  process.on('exit', () => { try { fake.kill(); } catch (e) { /* schon weg */ } });   // auch bei Abbruch (2530)
+  let br = null;
+  try {
+    console.log('INFO rig ' + rig('setup', 'sommerfest'));
+    await sleep(6000);                                     // Einstellungen 5 s zwischengespeichert
+    br = await (FF ? PW.firefox : PW.chromium).launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
+    await reihe(br);
+  } catch (e) {
+    ok('Abbruch', false, e && e.stack);
+  } finally {
+    if (br) await br.close();
+    try { console.log('INFO ' + rig('clean')); } catch (e) { console.log('INFO rig clean: ' + e.message); }
+    fake.kill();
+  }
   const bad = R.filter((x) => !x[1]).length;
   console.log(`\nKollegin Aufträge (Browser) ${R.length - bad}/${R.length}` + (bad ? ' - FEHLER' : ' - ALLES GRUEN'));
   process.exit(bad ? 1 : 0);

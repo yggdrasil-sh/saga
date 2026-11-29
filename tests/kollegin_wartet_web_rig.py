@@ -1,13 +1,16 @@
-"""Vorbereitung fuer tests/browser_kollegin_wartet.js (Saga 2.6, Bugs-DB 2504, UX R6 "Rechte weg"): KI an mit dem
-Fake-Modell fake-plan (tests/fakeai.py, startet die Reihe selbst auf HK_FAKEAI_PORT; Rezepte rufen es nicht auf), Stufe
-"Plaene", Persona "Marin", Wegwerf-Konto kw-web (Passwort KW_PASS) mit Einwilligung. Dazu Handgriffe, die der Browser
-nicht kann: einen Auftrag direkt nach "Wartet auf dich" setzen und die Freigabe einer Seite des zweiten Kontos kw-owner
-("R6 Liste", Bearbeiten fuer kw-web) wegnehmen/zurueckgeben (Ziel ohne/mit Zugriff). setup gibt deren Kennung aus.
+"""Vorbereitung fuer tests/browser_kollegin_wartet.js (Saga 2.6, Bugs-DB 2504, UX R6 "Rechte weg"), auch fuer
+browser_kollegin_auftraege.js und browser_kollegin_plan.js (2720): KI an mit dem Fake-Modell fake-plan (tests/fakeai.py,
+startet die Reihe selbst auf HK_FAKEAI_PORT; Rezepte rufen es nicht auf), Stufe "Plaene", Persona "Marin", frisches
+Wegwerf-Konto KW_USER (Standard kw-web, Passwort KW_PASS) mit Einwilligung. Dazu Handgriffe, die der Browser nicht kann:
+einen Auftrag direkt nach "Wartet auf dich" setzen und die Freigabe einer Seite des zweiten Kontos kw-owner ("R6 Liste",
+Bearbeiten fuer kw-web) wegnehmen/zurueckgeben (Ziel ohne/mit Zugriff). setup gibt deren Kennung aus; "setup sommerfest"
+legt statt dessen die eigene Seite "Sommerfest" an (ohne kw-owner) und gibt deren Kennung aus.
 Einstellungen sind im Server 5 s zwischengespeichert - die Reihe wartet danach.
-  PYTHONPATH=tests/pgshim:. KW_PASS=... HK_FAKEAI_PORT=19068 python tests/kollegin_wartet_web_rig.py setup
+  PYTHONPATH=tests/pgshim:. KW_PASS=... HK_FAKEAI_PORT=19068 [KW_USER=kw-web] \\
+    python tests/kollegin_wartet_web_rig.py setup [sommerfest]
   PYTHONPATH=tests/pgshim:. python tests/kollegin_wartet_web_rig.py wait <auftrag> [grund]   (Standard kein_zugriff)
   PYTHONPATH=tests/pgshim:. python tests/kollegin_wartet_web_rig.py unshare|share
-  PYTHONPATH=tests/pgshim:. python tests/kollegin_wartet_web_rig.py clean          (Einstellungen zurueck, Konto weg)
+  PYTHONPATH=tests/pgshim:. [KW_USER=...] python tests/kollegin_wartet_web_rig.py clean   (Einstellungen zurueck, Konten weg)
 """
 import json
 import os
@@ -16,11 +19,11 @@ import sys
 import auth
 import db
 
-USER, OWNER = "kw-web", "kw-owner"
-PREV = os.path.join(os.environ.get("STATE_DIR") or "/tmp", "kw-web-prev.json")
+USER, OWNER = os.environ.get("KW_USER") or "kw-web", "kw-owner"
+PREV = os.path.join(os.environ.get("STATE_DIR") or "/tmp", USER + "-prev.json")
 
 
-def setup():
+def setup(mode=""):
     db.wait_ready()
     db.init_schema()
     from saga import ai_plan, ai_saga
@@ -34,22 +37,35 @@ def setup():
                              "pinned": ["127.0.0.1"], "chat": False, "web": False, "caps": {}})
     auth.save_setting(ai_plan.SETTING, {"level": "plans"})
     auth.save_setting("ai_persona", {"name": "Marin"})
-    if not auth.get_user(USER):
-        auth.create_user(USER, os.environ["KW_PASS"], "Kim Wartet")
-    if not auth.get_user(OWNER):
+    from saga.userdata import delete_user_data
+    if auth.get_user(USER):                                # frisch: Reste eines abgebrochenen Laufs (Auftraege, Seiten) weg
+        delete_user_data(USER, drop_user=True)
+    auth.create_user(USER, os.environ["KW_PASS"], "Kim Wartet")
+    if mode != "sommerfest" and not auth.get_user(OWNER):
         auth.create_user(OWNER, os.environ["KW_PASS"] + "-o", "Olli Eigen")
     auth.settings(fresh=True)
     ai_saga.grant(USER)
-    print("rig ok", USER, page(), flush=True)
+    print("rig ok", USER, sommerfest() if mode == "sommerfest" else page(), flush=True)
+
+
+def _tok(uid):
+    from saga import apitok
+    return apitok.Tok(10 ** 9 + 7, uid, "rig", "sga_rig", apitok.SCOPES, None, None)
+
+
+def sommerfest():
+    """Eigene Seite "Sommerfest" von KW_USER (auftraege/plan: Konflikt, "Ich lese dafuer", Rueckfrage) -> Kennung."""
+    from saga import api_v1
+    md = "Pavillon und Grillkohle sind noch offen."
+    return api_v1.page_create(_tok(USER), {"title": "Sommerfest", "markdown": md})[1]["id"]
 
 
 def page():
     """Seite "R6 Liste" von kw-owner (einmal anlegen), fuer kw-web zum Bearbeiten freigegeben -> Kennung."""
-    from saga import api_v1, apitok
+    from saga import api_v1
     with db.connect() as c:
         r = c.execute("SELECT id FROM note WHERE uid=? AND title='R6 Liste' AND deleted_at IS NULL", (OWNER,)).fetchone()
-    nid = r[0] if r else api_v1.page_create(apitok.Tok(10 ** 9 + 7, OWNER, "rig", "sga_rig", apitok.SCOPES, None, None),
-                                            {"title": "R6 Liste", "markdown": "Start"})[1]["id"]
+    nid = r[0] if r else api_v1.page_create(_tok(OWNER), {"title": "R6 Liste", "markdown": "Start"})[1]["id"]
     share(True, nid)
     return nid
 
@@ -101,7 +117,7 @@ def clean():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "setup":
-        setup()
+        setup(sys.argv[2] if len(sys.argv) > 2 else "")
     elif cmd == "wait":
         wait(int(sys.argv[2]), sys.argv[3] if len(sys.argv) > 3 else "kein_zugriff")
     elif cmd in ("share", "unshare"):

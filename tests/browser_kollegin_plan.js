@@ -13,19 +13,24 @@
 // Live-Ereignis nach live.hello; Kontrast der Knöpfe auf der KI-Karte (dunkel/hell, Kante >= 3:1, Text >= 4,5:1);
 // „Verlauf an/aus“ folgt Einstellungen › Saga; KI-Bereich einer Seite -> „… soll sich kümmern …“ -> Ort „Saga“ mit
 // context.note. Bilder dazu: saga-409-stale-dunkel, ki-seite-auftrag-dunkel, saga-seite-auftrag-dunkel.
-// Voraussetzung: KI an mit Fake-Modell fake-plan (tests/fakeai.py), Stufe „Pläne“, Konto mit Seite „Sommerfest“.
-//   SAGA_BASE=http://127.0.0.1:8900 SAGA_USER=kp-web SAGA_PASS=... [SHOTS=/tmp/x] [BR=firefox] node tests/browser_kollegin_plan.js
+// Richtet sich selbst ein (2720): tests/kollegin_wartet_web_rig.py "setup sommerfest" (frisches Konto kp-web mit Seite
+// „Sommerfest“, Einwilligung, Fake-Modell fake-plan auf HK_FAKEAI_PORT, Stufe „Pläne“), am Ende „clean“.
+//   SAGA_BASE=http://127.0.0.1:9041 [HK_FAKEAI_PORT=19069] [SHOTS=/tmp/x] [BR=firefox] node tests/browser_kollegin_plan.js
 const PW = require(process.env.PLAYWRIGHT || 'playwright');
-const E = process.env, BASE = E.SAGA_BASE || 'http://127.0.0.1:8099', USER = E.SAGA_USER, PASS = E.SAGA_PASS, SHOTS = E.SHOTS || '';
+const path = require('path');
+const { execFileSync, spawn } = require('child_process');
+const E = process.env, BASE = E.SAGA_BASE || 'http://127.0.0.1:8099', SHOTS = E.SHOTS || '';
 const FF = E.BR === 'firefox', SFX = FF ? '-firefox' : '';
-if (!USER || !PASS) { console.error('SAGA_USER, SAGA_PASS setzen'); process.exit(2); }
+const PORT = E.HK_FAKEAI_PORT || '19069', PY = E.PY || 'python', USER = 'kp-web', PASS = E.KW_PASS || 'Kw-Pass-12345-test';
+const RIG = path.join(__dirname, 'kollegin_wartet_web_rig.py');
+const RENV = Object.assign({}, E, { KW_USER: USER, KW_PASS: PASS, HK_FAKEAI_PORT: PORT });
+const rig = (...a) => execFileSync(PY, [RIG, ...a], { env: RENV, encoding: 'utf8' }).trim();
 const R = []; const ok = (n, c, x) => { R.push([n, !!c]); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' ' + JSON.stringify(x === undefined ? '' : x))); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t0 > (ms || 8000)) return v; await sleep(150); } }
 const LAST = (sel) => `[...document.querySelectorAll('#sg-feed ${sel}')].pop()`;
 
-(async () => {
-  const br = await (FF ? PW.firefox : PW.chromium).launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
+async function reihe(br) {
   const ctx = await br.newContext({ viewport: { width: 1440, height: 900 }, locale: 'de-DE', colorScheme: 'dark' });
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
@@ -300,7 +305,24 @@ const LAST = (sel) => `[...document.querySelectorAll('#sg-feed ${sel}')].pop()`;
   await p.emulateMedia({ colorScheme: 'light' }); await sleep(300); await shot('saga-plan-schmal-hell'); await p.emulateMedia({ colorScheme: 'dark' });
   await p.locator('#sg-feed .kj-plan .kj-no').last().click(); await sleep(300);
   ok('keine Skriptfehler', !errs.length, errs);
-  await br.close();
+}
+
+(async () => {
+  const fake = spawn(PY, [path.join(__dirname, 'fakeai.py'), PORT], { stdio: 'ignore' });
+  process.on('exit', () => { try { fake.kill(); } catch (e) { /* schon weg */ } });   // auch bei Abbruch (2530)
+  let br = null;
+  try {
+    console.log('INFO rig ' + rig('setup', 'sommerfest'));
+    await sleep(6000);                                     // Einstellungen 5 s zwischengespeichert
+    br = await (FF ? PW.firefox : PW.chromium).launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
+    await reihe(br);
+  } catch (e) {
+    ok('Abbruch', false, e && e.stack);
+  } finally {
+    if (br) await br.close();
+    try { console.log('INFO ' + rig('clean')); } catch (e) { console.log('INFO rig clean: ' + e.message); }
+    fake.kill();
+  }
   const bad = R.filter((x) => !x[1]).length;
   console.log(`\nKollegin Plan-Karte (Browser) ${R.length - bad}/${R.length}` + (bad ? ' - FEHLER' : ' - ALLES GRUEN'));
   process.exit(bad ? 1 : 0);
