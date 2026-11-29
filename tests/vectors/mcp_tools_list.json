@@ -1174,7 +1174,7 @@
    },
    {
     "name": "remember",
-    "description": "Neue Erinnerung im eigenen Gedächtnis anlegen (Datum Standard heute). projekt, art und schlagworte nur mit vorhandenen Auswahl-Werten – Unbekanntes wird gemeldet, nichts angelegt. aehnlich nennt vorhandene Erinnerungen mit sehr ähnlicher Bedeutung – dann lieber diese ergänzen (update_row). Gib projekt, art, schlagworte, wichtigkeit, valenz und erregung möglichst immer mit; die Antwort nennt fehlende Felder und gültige Optionen. inhalt ist die Kurzfassung (1–2 Zeilen), der volle Kontext gehört nach details.",
+    "description": "Neue Erinnerung im eigenen Gedächtnis anlegen (Datum Standard heute). projekt, art und schlagworte nur mit vorhandenen Auswahl-Werten – Unbekanntes wird gemeldet, nichts angelegt. aehnlich nennt vorhandene Erinnerungen mit sehr ähnlicher Bedeutung – dann lieber diese ergänzen (update_row). Gib projekt, art, schlagworte, wichtigkeit, valenz und erregung möglichst immer mit; die Antwort nennt fehlende Felder und gültige Optionen. Sind in den Einstellungen Pflichtfelder gesetzt und fehlt eins, wird nichts angelegt (missing_fields mit fehlt und optionen) – dann mit den Feldern erneut aufrufen. inhalt ist die Kurzfassung (1–2 Zeilen), der volle Kontext gehört nach details.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1372,7 +1372,7 @@
    }
   ],
   "only": {
-   "sha256": "5819ad135dded1d9e913aad1d5d39bbd1e29ba6ce31c51ad1cfb20b119eced77",
+   "sha256": "b5f7ad51f0d04ceb61f6f3841123c6f627d3c780aaf7b5e99454f75774c7d7d2",
    "names": [
     "recall",
     "remember",
@@ -1383,7 +1383,7 @@
    ]
   },
   "full": {
-   "sha256": "fd04446ba350c9c5eba67ab89a908ba8e574795e924d04cd23a2a96ea78487ce",
+   "sha256": "298cac72f79d434354bb5d562eb4cd29a353763fb5dc9d5cf71a659455903780",
    "names": [
     "search_pages",
     "get_page",
