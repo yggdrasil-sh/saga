@@ -12,8 +12,8 @@ kill -9 mitten im Aufruf (mid_call: belegt, nicht abgerechnet) -> Belegung bei d
 Pool = Summe der Abrechnungen · Tageslimit -> zurueckgestellt 'budget' (vor dem ersten und mitten im Auftrag, laufender
 Auftrag darf einen Schritt ueberziehen), nach Tageswechsel weiter · Seite nicht mehr geteilt -> wartet_dich
 'kein_zugriff', nichts geschrieben · Ziel ausserhalb des freigegebenen Plans -> fehlgeschlagen 'plan_geaendert'.
-Testuhr in der Zukunft (der Server-Worker der Testumgebung sieht diese Auftraege nie faellig); die Worker-Unterprozesse
-bekommen denselben Versatz (KF_OFFSET).
+Alle Teile mit Testuhr in der Zukunft (der Server-Worker der Testumgebung sieht diese Auftraege nie faellig); die
+Worker-Unterprozesse bekommen denselben Versatz (KF_OFFSET).
 Wegwerf-Konten kf-*; stellt KI-Einstellung und Testuhr wieder her. Fake-Modell auf HK_FAKEAI_PORT (Standard 18291).
 Aufruf (saga-test): PYTHONPATH=tests/pgshim:. python tests/kollegin_fehler.py"""
 import os
@@ -87,14 +87,16 @@ def nchanges(jid):
     return KT.q("SELECT COUNT(*) FROM job_change WHERE job_id=?", (jid,))[0][0]
 
 
-def real_clock():
-    testclock.set_clock({"reset": True})
+def fresh_clock():
+    """Jeder Teil auf frischer Testuhr in der Zukunft (2555): sonst nimmt der Server-Worker der Testumgebung die
+    test.*-Auftraege mit (kennt die Art nicht -> fehlgeschlagen 'unbekannte_art', die Worker hier sehen DRAIN 0)."""
+    future()
 
 
 # --- kill -9 -----------------------------------------------------------------------------------------------------
 def part_kill():
     for point, mode in (("after_approve", "approve"), ("before_write", "run"), ("after_write", "run")):
-        real_clock()
+        fresh_clock()
         KT.cleanup(A)
         jid = jobs.create(A, "test.task", steps=[{"tool": "create_task", "args": {"text": f"k-{point}"}},
                                                  {"tool": "create_task", "args": {"text": f"k-{point}-2"}}])
@@ -122,7 +124,7 @@ def part_kill():
         if point == "after_write":
             ok(f"{point}: Schritt 1 nicht wiederholt, aus dem Stempel erledigt ({r})", r.get("resumed") is True)
     # im Rueckgaengig
-    real_clock()
+    fresh_clock()
     KT.cleanup(A)
     jid = jobs.create(A, "test.task", steps=[{"tool": "create_task", "args": {"text": "u-1"}}, {"tool": "create_task", "args": {"text": "u-2"}},
                                              {"tool": "create_task", "args": {"text": "u-3"}}])
@@ -142,7 +144,7 @@ def part_kill():
 
 
 def part_two_workers():
-    real_clock()
+    fresh_clock()
     KT.cleanup(A)
     KT.cleanup(B)
     ids = []
@@ -166,7 +168,7 @@ def part_two_workers():
 
 # --- Rechte entzogen (RT-07) --------------------------------------------------------------------------------------
 def part_rt07():
-    real_clock()
+    fresh_clock()
     KT.cleanup(A)
     jid = jobs.create(A, "test.task", steps=[{"tool": "create_task", "args": {"text": "r-1"}}, {"tool": "create_task", "args": {"text": "r-2"}}])
     go(jid)
@@ -208,7 +210,7 @@ def part_rt07():
 
 # --- Modell weg ------------------------------------------------------------------------------------------------
 def part_model():
-    real_clock()
+    fresh_clock()
     KT.cleanup(A)
     KT.CALLS["model"] = 0
     prev = KT.ai_on(model="fake-500")

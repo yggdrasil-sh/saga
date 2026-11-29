@@ -14,8 +14,10 @@ const PWL = require(process.env.PLAYWRIGHT || 'playwright');
 const FF = process.env.BR === 'firefox', chromium = FF ? PWL.firefox : PWL.chromium;
 const { execFileSync, spawn } = require('child_process');
 const path = require('path');
-const E = process.env; const BASE = E.SAGA_BASE || 'http://127.0.0.1:8950';
-const PORT = E.HK_FAKEAI_PORT || '8955'; const PY = E.PY || 'python';
+// 2555: Port des Fake-Modells auch an kollegin_einwilligung.py (dessen Standard ist ein anderer)
+const E = Object.assign({}, process.env, { HK_FAKEAI_PORT: process.env.HK_FAKEAI_PORT || '8955' });
+const BASE = E.SAGA_BASE || 'http://127.0.0.1:8950';
+const PORT = E.HK_FAKEAI_PORT; const PY = E.PY || 'python';
 const PREFIX = E.PREFIX || 'nachher';
 const HERE = __dirname;
 const R = []; const ok = (n, c, x) => { R.push([n, !!c]); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' ' + JSON.stringify(x === undefined ? '' : x).slice(0, 700))); };

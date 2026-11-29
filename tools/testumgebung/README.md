@@ -56,9 +56,15 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `browser_chat_alltag.js` | `SAGA_UNFURL_TEST_PUBLIC=127.0.0.2` (Linkvorschau-Testserver der Reihe); Anzeigename von Konto B aus `SAGA_NAME2` |
   | `browser_raum.js` | `UMG_HORN=0` (`calls.horn_all` aus, sonst meldet die Mesh-Reihe nur `SKIP`; nicht bei Art `knoten`) |
   | `relay_dienst.py` | keine; die Reihe läuft ohne `tests/pgshim` (der Relais-Dienst im Prozess braucht echtes SQLite) |
+  | `push_relais_weg.py` | `SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640` (Fake-Relais der Reihe); **ohne Server** (`UMG_SERVER=0`, s. u.) |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –
   die Reihen lesen sie selbst (z. B. `GAP`, `FR_PORT`, Grenzen).
+
+  **Ohne Server** (`UMG_SERVER=0`, für `push_relais_weg.py` automatisch): nur Schema und Konten in der DB des Laufs, kein
+  Server – für Reihen, die selbst zustellen bzw. Hintergrundarbeit im Testprozess machen und die DB für sich brauchen
+  (Push-Schleife und Anruf-Wächter eines laufenden Servers würden mitarbeiten). Mit Server zeigen `SAGA_SERVER_LOG` und
+  `HK_TEST_LOG` (älterer Name, Log-Kanarien in `kollegin_push.py`/`kollegin_aktion.py`) auf `run/<slot>/server.log`.
 
   Startet der Server nicht, läuft die Reihe nicht: im Log „SERVER NICHT BEREIT“ mit dem Ende von `server.log`, `rc=98`.
 - **Knoten-Binaries:** `UMG_BIN` (Standard `$UMG/bin-<rev>`, `<rev>` = Commit des Worktrees). `lauf` baut sie für
@@ -76,8 +82,8 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   Rolle, wenn mehrere dieselbe Reihe laufen lassen).
 - Variablen: `UMG` (Standard `/srv/saga-test/tmp/umgebung`), `UMG_BIN`, `UMG_GOBIN`, `UMG_PWLIB`, `UMG_NS` (`um`),
   `UMG_DB` (`saga_umg`), `UMG_LIMIT`, `UMG_SENV` (Server), `UMG_BACKUP`, `UMG_HORN` (`1` alle Anrufe über den Knoten, Art
-  `knoten`; `0` „Alle Anrufe über Knoten“ aus, Mesh), `UMG_CALDAV`, `UMG_FIRST_STEPS`, `UMG_PYX`
-  (PYTHONPATH der Reihe), `UMG_MESH_MAX` (Mesh-Grenze
+  `knoten`; `0` „Alle Anrufe über Knoten“ aus, Mesh), `UMG_CALDAV`, `UMG_FIRST_STEPS`, `UMG_SERVER` (`0` ohne Server),
+  `UMG_PYX` (PYTHONPATH der Reihe), `UMG_MESH_MAX` (Mesh-Grenze
   senken, z. B. `3` für `browser_meeting_gruppe.js` über `knoten` – sonst fällt die Vierer-Gruppe oft auf Mesh zurück, solange
   die Chat-Geräte ihre Fähigkeiten noch nicht gemeldet haben); alles andere geht an die Reihe.
 - Abbrechen: den Aufruf beenden, dann `umgebung.sh stop <slot>` – beendet nur die Prozesse im Namensraum

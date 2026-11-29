@@ -18,7 +18,8 @@
 #   UMG_HORN_NAME/UMG_HORN_CERT/UMG_HORN_KEY (Art knoten: Name und Zertifikat des eingebauten Knotens, Standard localhost und
 #   das Zertifikat der Test-CA), UMG_BACKUP=1 (Backups vor Migrationen an; versionen.py automatisch), UMG_CALDAV=0 (kein
 #   Radicale), UMG_FIRST_STEPS=frage ("Erste Schritte" nicht vorab beantworten; erste_schritte.py/browser_leere_zustaende.js/
-#   browser_kollegin_kennenlernen.js automatisch). Server-Variablen einzelner Reihen setzt innen.sh selbst (Liste dort
+#   browser_kollegin_kennenlernen.js automatisch), UMG_SERVER=0 (Arten server/sso/knoten: kein Server, nur Schema +
+#   Konten; push_relais_weg.py automatisch). Server-Variablen einzelner Reihen setzt innen.sh selbst (Liste dort
 #   und in README.md).
 #   Weitere Variablen (z. B. MESH=1) gehen an die Reihe durch.
 set -u
@@ -136,5 +137,5 @@ case ${1:-} in
   lauf) shift; lauf "$@" ;;
   stop) aufraeumen $UMG_NS${2:?slot}; echo "$UMG_NS$2 weg" ;;
   env) echo "UMG=$UMG UMG_BIN=$UMG_BIN UMG_GOBIN=$UMG_GOBIN UMG_PWLIB=$UMG_PWLIB UMG_NS=$UMG_NS UMG_DB=$UMG_DB E0=$E0_REF WT=$WT" ;;
-  *) sed -n 2,22p "$0" ;;
+  *) sed -n 2,24p "$0" ;;
 esac

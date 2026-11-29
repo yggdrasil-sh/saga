@@ -29,7 +29,12 @@ case $RN in
   # 2378: Linkvorschau der Reihe (eigener Testserver auf 127.0.0.2)
   browser_chat_alltag.js) REIHE_ENV=(SAGA_UNFURL_TEST_PUBLIC=127.0.0.2) ;;
   widget_push.py)  REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org SAGA_WIDGET_PUSH_GAP=6) ;;
+  # 2555: Fake-Relais der Reihe (stellt selbst zu, push.run_once im Testprozess) - laeuft ohne Server, s. u.
+  push_relais_weg.py) REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640) ;;
 esac
+# 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
+# ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0
+case $RN in push_relais_weg.py) UMG_SERVER=${UMG_SERVER:-0} ;; esac
 # Backups vor Migrationen: sonst aus (schneller); an fuer Reihen, die sie pruefen (versionen.py) oder mit UMG_BACKUP=1
 case $RN in versionen.py) UMG_BACKUP=${UMG_BACKUP:-1} ;; esac
 if [ "${UMG_BACKUP:-0}" = 1 ]; then unset SAGA_SKIP_BACKUP; else export SAGA_SKIP_BACKUP=1; fi
@@ -97,6 +102,8 @@ if [ $ART = fed ] || [ $ART = fedknoten ]; then
   [ -f $RUN/fed.env ] && . $RUN/fed.env
   grep -E '^(OK|FAIL)' $RUN/fed.log | sed 's/^/  [stacks] /'
   echo "Stacks: A=${SAGA_A:-?} B=${SAGA_B:-?} bereit=${UMG_FED_OK:-0}"
+elif [ "${UMG_SERVER:-1}" = 0 ]; then
+  echo "Server: keiner (UMG_SERVER=0, die Reihe braucht die DB fuer sich)"
 else
   CMD=(python run.py)
   if [ $ART = knoten ]; then
@@ -106,7 +113,8 @@ else
   fi
   env HOST=127.0.0.1 ADMIN_HOST=127.0.0.1 SAGA_FAVICON_TEST_PUBLIC=127.0.0.2,127.0.0.3 "${SENV[@]}" "${CMD[@]}" > $RUN/server.log 2>&1 &
   SRV=$!; PIDS+=($SRV)
-  export SAGA_SERVER_PID=$SRV SAGA_SERVER_LOG=$RUN/server.log
+  # HK_TEST_LOG: aelterer Name derselben Datei (Log-Kanarien in kollegin_push.py/kollegin_aktion.py, Bugs-DB 2555)
+  export SAGA_SERVER_PID=$SRV SAGA_SERVER_LOG=$RUN/server.log HK_TEST_LOG=$RUN/server.log
   up=0; for i in $(seq 120); do curl -sf -o /dev/null $BASE_URL/healthz && { up=1; break; }; kill -0 $SRV 2>/dev/null || break; sleep 0.5; done
   echo "Server pid $SRV auf $P: bereit=$up"
   if [ $up = 0 ]; then              # sonst laeuft die Reihe gegen nichts und meldet nur viele FAIL
