@@ -646,6 +646,11 @@ try:
     c4 = (jbody(txt).get("widget") or {}).get("cfg") or {}
     W4 = jbody(txt).get("block_id")
     ok("2661 add_widget metric: prop ohne agg -> sum", not err and c4.get("agg") == "sum" and c4.get("prop") == SH, c4)
+    tool(T, "update_widget", page_id=DASH, block_id=W4, cfg={"src": "tasks", "agg": "open"})
+    err, txt, _ = tool(T, "update_widget", page_id=DASH, block_id=W4, cfg={"src": "db", "db": NDB, "prop": "Stunden"})
+    c5 = (jbody(txt).get("widget") or {}).get("cfg") or {}
+    ok("2661 update_widget metric: Wechsel src tasks -> db mit prop -> sum (nicht count)", not err and c5.get("agg") == "sum"
+       and c5.get("prop") == SH, txt[:300])
     for b_ in (WC, WU, W1, W2, W4):
         tool(T, "update_block", id=DASH, block_id=b_, mode="delete")
     err, txt, _ = tool(T, "embed_database", page_id=DASH, database_id=D, after_block="dh")
