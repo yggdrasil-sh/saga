@@ -909,7 +909,8 @@ def run():
         c.execute("DELETE FROM chat_report WHERE reporter LIKE 'ki-%'")
 
     # --- Datenschutz: nichts in Logs, Kontoloeschung -----------------------------------------------------------------------------
-    log = os.path.join(os.environ.get("STATE_DIR", "/tmp/hkstage"), "server.log")
+    # 2488: Server-Log der Testumgebung (SAGA_SERVER_LOG, innen.sh), sonst STATE_DIR/server.log (tools/stack-remote.sh)
+    log = os.environ.get("SAGA_SERVER_LOG") or os.path.join(os.environ.get("STATE_DIR", "/tmp/hkstage"), "server.log")
     try:
         txt = open(log, encoding="utf-8", errors="replace").read()
     except OSError:
