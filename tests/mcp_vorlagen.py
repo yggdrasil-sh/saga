@@ -245,6 +245,8 @@ try:
     ok("geteilte Datenbank (Bearbeiten): Vorlage aendern -> Fehler", err is True and tpls(DB_, X).get("Von B", {}).get("icon") == "", txt[:200])
     err, txt = schema_call(T, id=DB_, add_properties=[{"name": "Von A"}])
     ok("geteilte Datenbank (Bearbeiten): Eigenschaft ergaenzen geht weiter", not err, txt[:200])
+    err, txt = schema_call(T, id=DB_, add_properties=[{"name": "Von A2"}], add_templates=[], update_templates=[])
+    ok("geteilte Datenbank (Bearbeiten): leere Vorlagen-Listen = nicht angegeben, Eigenschaft ergaenzen geht", not err, txt[:200])
     call("PUT", f"/api/notes/{DB_}/shares", X, {"type": "user", "target": UA, "role": "view"})
     err, txt = schema_call(T, id=DB_, add_templates=[{"name": "Fremd"}])
     ok("geteilte Datenbank (Ansehen) -> Fehler", err is True and "Fremd" not in tpls(DB_, X), txt[:200])

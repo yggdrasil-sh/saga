@@ -529,7 +529,7 @@ def schema_update(tok, dbid, b):
     # 2732: Eintrags-Vorlagen - vor jedem Schreiben gegen das (eben ergaenzte) Schema pruefen, damit eine neue Vorlage
     # auch eine im selben Aufruf angelegte Eigenschaft oder Option nutzen kann
     tpl_plan = None
-    if b.get("add_templates") is not None or b.get("update_templates") is not None:
+    if any(b.get(k) not in (None, []) for k in ("add_templates", "update_templates")):   # leere Liste = nicht angegeben
         tpl_plan = _templates_plan(owner, dbid, role, new, hide, b)
         did += [x["did"] for x in tpl_plan]
     if not did:
