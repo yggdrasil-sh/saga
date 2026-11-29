@@ -27,13 +27,15 @@
 
     H.register('database', H.fromEditorJs(W.DatabaseTool, {
       known: ['db', 'view', 'views', 'hide_title', 'hide_tabs'],
-      hook: function (inst, notify) { inst.mark = function () { notify(); }; inst.quiet = function () { notify(); }; },
-      // Alte Einbettung ohne eigene Ansichten: makeDbView legt sie nach dem Laden einmal im Block ab (wie in Editor.js) -
-      // das ist kein Bedienschritt, also kein Undo-Schritt und kein Speichern (quiet: geht mit der naechsten Aenderung mit)
-      meta: function (base, out) {
-        if (base.views && base.views.length) return undefined;
-        var same = ['db', 'view', 'hide_title', 'hide_tabs'].every(function (k) { return JSON.stringify(base[k] || null) === JSON.stringify(out[k] || null); });
-        return same ? { history: false, quiet: true } : undefined;
+      // Alte Einbettung ohne eigene Ansichten: makeDbView legt sie nach dem Laden einmal im Block ab (wie in Editor.js,
+      // saveViews(vs, true) -> inst.quiet) - kein Bedienschritt, also kein Undo-Schritt und kein Speichern (quiet: geht
+      // mit der naechsten Aenderung mit). Nur dieser Aufruf ist still. Bugs-DB 2374: vorher galt jede Aenderung, die
+      // nur die Ansichten betrifft (Layout Board -> Tabelle im Reiter-Menue), als Nachtrag, solange der Block keine
+      // gespeicherten Ansichten hatte (Einbettung ueber MCP/Markdown: views fehlt) - live gebunden ging sie nie ins
+      // Dokument, sonst wurde sie nicht gespeichert; Sperren (Neuaufbau) oder Neuladen zeigte wieder die erste Ansicht.
+      hook: function (inst, notify) {
+        inst.mark = function () { notify(null); };
+        inst.quiet = function () { notify({ history: false, quiet: true }); };
       }
     }));
 

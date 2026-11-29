@@ -470,6 +470,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Eingebettete Datenbank behält die Ansicht beim Sperren (2374):** Bei einer eingebetteten Datenbank ohne eigene
+  Ansichten im Block (z. B. über MCP eingebettet) ging eine Änderung, die nur die Ansicht betraf (etwa Board → Tabelle
+  im Reiter-Menü), bei live gebundenen Seiten nicht ins Dokument. Nach dem Sperren der Seite oder dem Neuladen stand
+  wieder die erste Ansicht der Datenbank da. Jetzt bleibt die gewählte Ansicht erhalten und wird gespeichert.
 - **KI: „diese Woche“ nach Richtung (2545):** Fragen nach Kommendem („Was steht diese Woche noch an?“, „what’s due
   this week“) und nach der nächsten Woche bekamen bisher nur die Seiten, die seit Montag bearbeitet wurden; Seiten
   vom Wochenende davor fehlten. Jetzt nimmt „Frag deine Seiten“ dafür die zuletzt bearbeiteten Seiten (7 Tage).
