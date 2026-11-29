@@ -39,7 +39,8 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
 - **„Erste Schritte“** ist für alle Konten des Laufs schon mit „Nein“ beantwortet – auch für Konten, die eine Reihe selbst
   anlegt (Trigger in der DB des Laufs, `konten.py`), sonst liegt der Dialog `.hk-ask` über Anruf-Knöpfen und
   Chat-Einrichtung (z. B. `page.click #ct-call-v` läuft in `browser_horn_knoten.js`/`browser_horn_pegel.js` ab). Nicht bei
-  `erste_schritte.py` und `browser_leere_zustaende.js` (prüfen den Dialog); von Hand aus mit `UMG_FIRST_STEPS=frage`.
+  `erste_schritte.py`, `browser_leere_zustaende.js` und `browser_kollegin_kennenlernen.js` (prüfen den Dialog, Letztere
+  mit KI-Zeile „Marin kennenlernen“); von Hand aus mit `UMG_FIRST_STEPS=frage`.
 - **Variablen je Reihe** setzt `innen.sh` selbst (an Server und Reihe; `UMG_SENV` gewinnt):
 
   | Reihe | Variablen |

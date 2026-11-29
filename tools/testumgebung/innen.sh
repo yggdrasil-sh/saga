@@ -80,7 +80,9 @@ fi
 # Frage "Erste Schritte" (static/firststeps.js) fuer ALLE Konten des Laufs vorab mit "Nein" beantworten - auch fuer Konten,
 # die eine Reihe selbst anlegt (konten.py legt dazu einen Trigger in der DB des Laufs an). Nicht fuer die Reihen, die den
 # Dialog selbst pruefen; von Hand: UMG_FIRST_STEPS=frage.
-case $RN in erste_schritte.py|browser_leere_zustaende.js) UMG_FIRST_STEPS=${UMG_FIRST_STEPS:-frage} ;; esac
+case $RN in erste_schritte.py|browser_leere_zustaende.js|browser_kollegin_kennenlernen.js)
+  UMG_FIRST_STEPS=${UMG_FIRST_STEPS:-frage} ;;
+esac
 export UMG_FIRST_STEPS=${UMG_FIRST_STEPS:-nein}
 echo "Erste Schritte: $UMG_FIRST_STEPS (UMG_FIRST_STEPS)"
 PYTHONPATH=. python "$D/konten.py" $RUN/konten.env && . $RUN/konten.env || echo "Konten fehlgeschlagen"
