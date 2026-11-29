@@ -3277,7 +3277,7 @@ body.heute-page>main.hz{padding:2.6rem 2.4rem 3rem;max-width:var(--hz-w)}
 body.heute-page>main.hz:focus{outline:none}
 .hz-top{margin-bottom:2rem}
 .hz-greet{margin:0;font-size:1.9rem;font-weight:700;line-height:1.2;color:var(--fg);letter-spacing:-.01em}
-.hz-lage{margin:.4rem 0 0;color:var(--muted);font-size:var(--fs-md)}
+.hz-lage{margin:.4rem 0 0;color:var(--muted);font-size:var(--fs-md);min-height:1.5em}   /* 2604: Hoehe schon vor app.js */
 .hz-lage .hz-part{color:var(--fg)}
 .hz-lage .hz-part.alert{color:var(--down);font-weight:600}
 .hz-lage .hz-part.calm{color:var(--muted)}

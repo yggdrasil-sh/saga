@@ -470,6 +470,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **„Heute“ springt beim Laden nicht mehr nach unten (2604):** Die Lagezeile unter der Begrüßung (Datum, Termine,
+  Aufgaben) hatte keine Höhe, bis das Skript sie füllte. Kam das erste Bild vorher, rutschten Schnellaktionen und
+  „Weitermachen“ eine Zeile nach unten. Die Zeile hält ihren Platz jetzt von Anfang an.
 - **Aufträge: „Alte Fassung ansehen“ zeigt wieder etwas, wenn das Detail neu gezeichnet wird (2723):** Kam
   zwischen Klick und Antwort ein Live-Ereignis mit neuem Stand, landete die alte Fassung am schon ersetzten Knopf und
   man sah nichts. Jetzt erscheint sie am neuen Knopf derselben Änderung.

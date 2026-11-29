@@ -28,6 +28,8 @@ case $RN in
   baum_sperre.py)  REIHE_ENV=(SAGA_TEST_HOOKS=1 SAGA_TEST_TOKEN=umg-nur-test-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
   # 2378: Linkvorschau der Reihe (eigener Testserver auf 127.0.0.2)
   browser_chat_alltag.js) REIHE_ENV=(SAGA_UNFURL_TEST_PUBLIC=127.0.0.2) ;;
+  # 2604: kleine Anhang-Grenze - das grosse Testvideo geht dann als saga-file/v2 (fortsetzbarer Upload in Teilen)
+  browser_videos.js) REIHE_ENV=(ATTACH_MAX_MB=2) ;;
   widget_push.py)  REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org SAGA_WIDGET_PUSH_GAP=6) ;;
   # 2555: Fake-Relais der Reihe (stellt selbst zu, push.run_once im Testprozess) - laeuft ohne Server, s. u.
   push_relais_weg.py) REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640) ;;
@@ -80,6 +82,20 @@ if [ $ART = sso ]; then
   for i in $(seq 50); do curl -sf -o /dev/null http://mockoidc:8080/default/.well-known/openid-configuration && \
     python -c "import socket; socket.create_connection(('ldap.test', 389), 1)" 2>/dev/null && break; sleep 0.2; done
   echo "Attrappen: LDAP ldap.test:389 (StartTLS), OIDC http://mockoidc:8080/default"
+fi
+# 2604: Testvideos fuer browser_videos.js (ffmpeg: Testbild + Ton; gross 20 s, ~25 MB = mehrere Teile zu 8 MB), einmal je
+# UMG erzeugt, dann wiederverwendet
+if [ $RN = browser_videos.js ]; then
+  if [ ! -s $UMG/vid20/klein.webm ]; then
+    V=$UMG/vid20.tmp.$SLOT; mkdir -p $V
+    ffmpeg -loglevel error -y -f lavfi -i testsrc=size=1280x720:rate=30 -f lavfi -i sine=f=440 -t 20 -vf noise=alls=30:allf=t \
+      -c:v libvpx -b:v 10M -minrate 10M -maxrate 10M -deadline realtime -cpu-used 8 -c:a libopus $V/gross.webm && \
+      ffmpeg -loglevel error -y -f lavfi -i testsrc=size=320x240:rate=15 -f lavfi -i sine=f=660 -t 3 -c:v libvpx -b:v 200k -c:a libopus $V/klein.webm && \
+      { mkdir -p $UMG/vid20; mv -f $V/gross.webm $UMG/vid20/gross.webm; mv -f $V/klein.webm $UMG/vid20/klein.webm; }
+    rm -rf $V
+  fi
+  export VIDEO_BIG=$UMG/vid20/gross.webm VIDEO_SMALL=$UMG/vid20/klein.webm SAGA_LOG=$RUN/server.log
+  echo "Testvideos: $(stat -c %s $VIDEO_BIG $VIDEO_SMALL 2>/dev/null | tr '\n' ' ')Bytes (VIDEO_BIG, VIDEO_SMALL)"
 fi
 # 2722: browser_raum.js prueft den direkten Weg (Mesh) - mit calls.horn_all (ab Werk an) meldet sie nur SKIP
 case $RN in browser_raum.js) export UMG_HORN=${UMG_HORN:-0} ;; esac

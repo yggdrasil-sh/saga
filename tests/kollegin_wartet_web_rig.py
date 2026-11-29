@@ -5,9 +5,12 @@ Wegwerf-Konto KW_USER (Standard kw-web, Passwort KW_PASS) mit Einwilligung. Dazu
 einen Auftrag direkt nach "Wartet auf dich" setzen und die Freigabe einer Seite des zweiten Kontos kw-owner ("R6 Liste",
 Bearbeiten fuer kw-web) wegnehmen/zurueckgeben (Ziel ohne/mit Zugriff). setup gibt deren Kennung aus; "setup sommerfest"
 legt statt dessen die eigene Seite "Sommerfest" an (ohne kw-owner) und gibt deren Kennung aus.
+"setup leer" (browser_kollegin_say.js, 2604) legt weder Seite noch kw-owner an; "admin" legt dazu den Wegwerf-Admin
+<KW_USER>-adm an und gibt ein Cookie fuer den Admin-Bereich aus (wie tests/ki.py Admin).
 Einstellungen sind im Server 5 s zwischengespeichert - die Reihe wartet danach.
   PYTHONPATH=tests/pgshim:. KW_PASS=... HK_FAKEAI_PORT=19068 [KW_USER=kw-web] \\
-    python tests/kollegin_wartet_web_rig.py setup [sommerfest]
+    python tests/kollegin_wartet_web_rig.py setup [sommerfest|leer]
+  PYTHONPATH=tests/pgshim:. KW_PASS=... [KW_USER=...] python tests/kollegin_wartet_web_rig.py admin
   PYTHONPATH=tests/pgshim:. python tests/kollegin_wartet_web_rig.py wait <auftrag> [grund]   (Standard kein_zugriff)
   PYTHONPATH=tests/pgshim:. python tests/kollegin_wartet_web_rig.py unshare|share
   PYTHONPATH=tests/pgshim:. [KW_USER=...] python tests/kollegin_wartet_web_rig.py clean   (Einstellungen zurueck, Konten weg)
@@ -20,6 +23,7 @@ import auth
 import db
 
 USER, OWNER = os.environ.get("KW_USER") or "kw-web", "kw-owner"
+ADMIN = USER + "-adm"
 PREV = os.path.join(os.environ.get("STATE_DIR") or "/tmp", USER + "-prev.json")
 
 
@@ -41,11 +45,25 @@ def setup(mode=""):
     if auth.get_user(USER):                                # frisch: Reste eines abgebrochenen Laufs (Auftraege, Seiten) weg
         delete_user_data(USER, drop_user=True)
     auth.create_user(USER, os.environ["KW_PASS"], "Kim Wartet")
-    if mode != "sommerfest" and not auth.get_user(OWNER):
+    if mode not in ("sommerfest", "leer") and not auth.get_user(OWNER):
         auth.create_user(OWNER, os.environ["KW_PASS"] + "-o", "Olli Eigen")
     auth.settings(fresh=True)
     ai_saga.grant(USER)
-    print("rig ok", USER, sommerfest() if mode == "sommerfest" else page(), flush=True)
+    print("rig ok", USER, sommerfest() if mode == "sommerfest" else "-" if mode == "leer" else page(), flush=True)
+
+
+def admin():
+    """Wegwerf-Admin ADMIN (frisch) -> Cookie hk_admin (signiert wie die SessionMiddleware von admin.py)."""
+    import base64, hashlib, secrets, time
+    from itsdangerous import TimestampSigner
+    from saga.userdata import delete_user_data
+    db.wait_ready()
+    if auth.get_user(ADMIN):
+        delete_user_data(ADMIN, drop_user=True)
+    auth.create_user(ADMIN, os.environ["KW_PASS"] + "-a", "Ada Admin", is_admin=True)
+    sa = TimestampSigner(hashlib.sha256(("hk-admin|" + auth.SECRET).encode()).hexdigest())
+    d = {"aid": ADMIN, "ep": time.time() + 5, "csrf": "rig-" + secrets.token_hex(6)}
+    print(sa.sign(base64.b64encode(json.dumps(d).encode())).decode(), flush=True)
 
 
 def _tok(uid):
@@ -106,7 +124,7 @@ def clean():
         auth.save_setting("ai_persona", p.get("persona") or {})
         auth.save_setting(ai_plan.SETTING, p.get("plan") or {})
         os.remove(PREV)
-    for u in (USER, OWNER):
+    for u in (USER, OWNER, ADMIN):
         if auth.get_user(u):
             delete_user_data(u, drop_user=True)
     with db.connect() as c, c:
@@ -120,6 +138,8 @@ if __name__ == "__main__":
         setup(sys.argv[2] if len(sys.argv) > 2 else "")
     elif cmd == "wait":
         wait(int(sys.argv[2]), sys.argv[3] if len(sys.argv) > 3 else "kein_zugriff")
+    elif cmd == "admin":
+        admin()
     elif cmd in ("share", "unshare"):
         print(cmd, "ok", share(cmd == "share"))
     elif cmd == "clean":

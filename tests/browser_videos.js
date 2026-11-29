@@ -100,7 +100,11 @@ function servedBytes(fid) {
     }), 120000);
     PERF.senden_gross_ms = Date.now() - t0;
     ok(`A: grosses Video gesendet (${PERF.senden_gross_ms} ms fuer ${(big.length / 1048576).toFixed(1)} MB)`, !!sentFid);
-    ok(`A: Upload nach Abbruch fortgesetzt (${puts} PUT, ${heads} HEAD)`, aborted === 1 && heads >= 1 && puts >= 5, { puts, heads });
+    // 2604: je Teil (upload_part, 8 MiB) ein PUT plus die Wiederholung des abgebrochenen - nicht fest 5 (das Testvideo
+    // aus ffmpeg ist mal knapp unter, mal ueber 24 MiB, also 3 oder 4 Teile)
+    const parts = Math.ceil(big.length / (lim.upload_part || 8 << 20));
+    ok(`A: Upload nach Abbruch fortgesetzt (${puts} PUT fuer ${parts} Teile, ${heads} HEAD)`,
+      aborted === 1 && heads >= 1 && puts >= Math.max(3, parts + 1), { puts, heads, parts });
     await a.unroute('**/api/chat/uploads/*');
     await shot(a, 'a-gesendet');
 

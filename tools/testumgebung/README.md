@@ -55,6 +55,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `widget_push.py` | wie `fakerelay.py`, dazu `SAGA_WIDGET_PUSH_GAP=6` |
   | `browser_chat_alltag.js` | `SAGA_UNFURL_TEST_PUBLIC=127.0.0.2` (Linkvorschau-Testserver der Reihe); Anzeigename von Konto B aus `SAGA_NAME2` |
   | `browser_raum.js` | `UMG_HORN=0` (`calls.horn_all` aus, sonst meldet die Mesh-Reihe nur `SKIP`; nicht bei Art `knoten`) |
+  | `browser_videos.js` | `ATTACH_MAX_MB=2`; Testvideos `VIDEO_BIG`/`VIDEO_SMALL` (ffmpeg, einmal je `UMG` unter `$UMG/vid20/`), `SAGA_LOG` |
   | `relay_dienst.py` | keine; die Reihe läuft ohne `tests/pgshim` (der Relais-Dienst im Prozess braucht echtes SQLite) |
   | `push_relais_weg.py` | `SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640` (Fake-Relais der Reihe); **ohne Server** (`UMG_SERVER=0`, s. u.) |
 
