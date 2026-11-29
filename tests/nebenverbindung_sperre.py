@@ -9,6 +9,8 @@ save_setting/_raw_update kurz und eigen; die Aufrufer von _home_actor lesen nur,
 Anfrage selbst). Geprueft wird die Absicherung: eine fremde Transaktion haelt die Zeile -> beide Stellen geben nach der
 Sperr-Frist (lock_timeout) auf statt zu haengen, die Anfrage geht weiter; ohne Sperre schreiben sie wie bisher.
 Haengt etwas (Gegenprobe auf dem alten Stand), loest die Reihe die Sperre nach HANG s selbst und meldet FAIL.
+Bugs-DB 2695 (Teil D): own_handle auf einer Verbindung, die zurueckgerollt wird, legt den Handle trotzdem dauerhaft an -
+zwei Aufrufe hintereinander ergeben denselben Handle.
 Wegwerf-Werte (setting 'ai' wird gesichert und wiederhergestellt, fed_handle nb-*), raeumt auf.
 Aufruf (saga-test): umgebung.sh lauf server <slot> nebenverbindung_sperre.py"""
 import json, threading, time
@@ -128,6 +130,22 @@ def part_b():
         F.peer_by, F.fed_name, F.caps_of = keep
 
 
+def part_d():
+    """own_handle in einer nur lesenden, zurueckgerollten Anfrage (wie fed_chat.open_remote_page_chat, _home_actor)."""
+    from saga import federation as F
+    uid = "nb-d"
+    with connect() as c:
+        h1 = F.own_handle(c, uid)
+        c.rollback()
+    with connect() as c:
+        row = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (uid,)).fetchone()
+        h2 = F.own_handle(c, uid)
+        c.rollback()
+    ok("D1: Handle nach Rollback des Aufrufers gespeichert", row and row[0] == h1, (row, h1))
+    ok("D2: zweiter Aufruf ergibt denselben Handle", isinstance(h1, str) and h1.startswith("~") and h1 == h2, (h1, h2))
+    ok("D3: niemand wartet mehr auf eine Sperre", not waiting(), waiting())
+
+
 def cleanup():
     with connect() as c, c:
         c.execute("DELETE FROM fed_handle WHERE uid LIKE 'nb-%'")
@@ -142,6 +160,7 @@ def main():
     try:
         part_a()
         part_b()
+        part_d()
         now = lock_timeouts()
         ok("C1: lock_timeout bleibt an keiner Pool-Verbindung haengen (SET LOCAL endet mit der Transaktion)", now == base,
            (base, now))

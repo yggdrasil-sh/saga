@@ -456,10 +456,23 @@ _A32 = "abcdefghijklmnopqrstuvwxyz234567"
 
 def own_handle(c, uid):
     """Stabiler pseudonymer Handle eines lokalen Kontos ('~' + 16 Zeichen, zufaellig; beim ersten Bedarf angelegt).
-    Er aendert sich nie (auch nicht mit dem oeffentlichen Namen) - an ihn binden sich die Chat-Schluessel (saga-chat/v2)."""
+    Er aendert sich nie (auch nicht mit dem oeffentlichen Namen) - an ihn binden sich die Chat-Schluessel (saga-chat/v2).
+    Bugs-DB 2695: ein neuer Handle entsteht in einer eigenen kurzen Transaktion (_handle_durable) - viele Aufrufer lesen
+    nur und rollen am Ende zurueck, sonst verfiele er und beim naechsten Mal kaeme ein anderer. Klappt das nicht (Sperre
+    nach HANDLE_LOCK_WAIT, Pool voll nach bis zu 15 s Wartezeit des Pools), wie bisher in der Transaktion des Aufrufers.
+    Nur unter READ COMMITTED aufrufen: unter REPEATABLE READ saehe c den neuen Handle nicht, und der Rueckfall-Insert
+    braeche mit einem Serialisierungsfehler ab."""
     r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (uid,)).fetchone()
     if r:
         return r[0]
+    if _handle_durable(uid):
+        r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (uid,)).fetchone()
+        if r:
+            return r[0]
+    return _make_handle(c, uid)
+
+
+def _make_handle(c, uid):
     for _ in range(5):
         h = "~" + "".join(secrets.choice(_A32) for _ in range(16))
         c.execute("INSERT INTO fed_handle (uid, handle, created) VALUES (?,?,?) ON CONFLICT DO NOTHING", (uid, h, time.time()))
@@ -467,6 +480,19 @@ def own_handle(c, uid):
         if r:
             return r[0]
     raise FedError("handle")
+
+
+def _handle_durable(uid):
+    """Handle in eigener Transaktion anlegen und bestaetigen -> True, sonst False. Bugs-DB 2638: haelt eine andere offene
+    Transaktion die Zeile, hoechstens HANDLE_LOCK_WAIT warten."""
+    try:
+        with _db() as c2, c2:
+            c2.execute(f"SET LOCAL lock_timeout = '{HANDLE_LOCK_WAIT}'")
+            _make_handle(c2, uid)
+        return True
+    except Exception as ex:  # noqa: BLE001 - lock_timeout, Pool voll o. ae.: der Aufrufer entscheidet
+        print(f"fed: Handle fuer {uid} nicht angelegt ({type(ex).__name__})", flush=True)
+        return False
 
 
 def uid_by_handle(c, h):
@@ -2469,12 +2495,7 @@ def _home_actor(c, uid, peer_id):
             # eigene Transaktion (der Aufrufer liest nur - sonst verfiele der neue Handle). Bugs-DB 2638: haelt eine noch
             # offene Transaktion dieser Anfrage (oder eine andere) die Zeile, nicht ewig warten - der Handle ist hier
             # nur ein Zusatz; ohne ihn geht die Anfrage mit dem Namen weiter, beim naechsten Mal kommt er mit.
-            try:
-                with _db() as c2, c2:
-                    c2.execute(f"SET LOCAL lock_timeout = '{HANDLE_LOCK_WAIT}'")
-                    own_handle(c2, uid)
-            except Exception as ex:  # noqa: BLE001 - lock_timeout o. ae.: ohne Handle weiter
-                print(f"fed: Handle fuer {uid} nicht angelegt ({type(ex).__name__})", flush=True)
+            _handle_durable(uid)
             r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (uid,)).fetchone()
         if r:
             out["handle"] = r[0]
