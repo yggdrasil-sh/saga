@@ -174,8 +174,9 @@ _RAW = [
     ("add_widget", "write:pages", "Widget als Block in eine Seite einfügen (z. B. Dashboard-Seite). kind: clock (cfg tz, h24), "
      "countdown (cfg date JJJJ-MM-TT, time, dir until|since), progress (cfg src fixed: value, max | src db: db, view, mode "
      "checked + prop (Kontrollkästchen) oder sum + prop + goal | src tasks), metric (cfg db, view, agg count|sum|avg|min|max|"
-     "pct_checked, prop, fmt num|pct|eur, goal | src tasks: agg open|due_today|overdue|done_week), quote (cfg items [Texte] | "
-     "src db: db, prop), chart (cfg db, view, type bar|line|pie, x, y), subpages (cfg view list|gallery), habit, upcoming, "
+     "pct_checked, prop, fmt num|pct|eur (pct: 55 = 55 %), goal; prop ohne agg = sum | src tasks: agg open|due_today|overdue|"
+     "done_week), quote (cfg items [Texte] | src db: db, prop), chart (cfg db, view, type bar|line|pie, x, y, agg count|sum|"
+     "avg|min|max, fmt; y ohne agg = sum, count ohne y), subpages (cfg view list|gallery), habit, upcoming, "
      "weather, reading. Eigenschaften und Ansichten per Name oder ID. size s|m|l, style card|plain, accent gray…red. "
      "Position: end (Standard), start oder after_block.",
      {"page_id": _s("integer", "ID der Seite"), "kind": _s("string", "Art des Widgets", enum=list(page_widgets.KINDS)),

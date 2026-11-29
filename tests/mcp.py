@@ -625,7 +625,28 @@ try:
     WU = jbody(txt).get("block_id")
     gw3 = {w["block_id"]: w for w in jbody(tool(TWP, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
     ok("get_widgets upcoming mit Datenbank-Quelle ohne read:db -> no_access", not err and gw3.get(WU, {}).get("value", {}).get("error") == "no_access", gw3.get(WU))
-    for b_ in (WC, WU):
+    # 2661: y (Diagramm) bzw. prop (Kennzahl) per Name ohne agg -> sum statt still count (y/prop gingen verloren)
+    SH = pby["Aufwand"]["id"]                        # umbenannt in "Stunden" (oben)
+    err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="chart", cfg={"db": NDB, "type": "bar", "x": "Bezug", "y": "Stunden"})
+    c1 = (jbody(txt).get("widget") or {}).get("cfg") or {}
+    W1 = jbody(txt).get("block_id")
+    ok("2661 add_widget chart: y per Name ohne agg -> agg sum, y = ID", not err and c1.get("agg") == "sum" and c1.get("y") == SH, txt[:400])
+    err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="chart", cfg={"db": NDB, "type": "bar", "x": "Bezug", "y": "Stunden", "agg": "count"})
+    c2 = (jbody(txt).get("widget") or {}).get("cfg") or {}
+    W2 = jbody(txt).get("block_id")
+    ok("2661 add_widget chart: ausdruecklich agg count bleibt count (ohne y)", not err and c2.get("agg") == "count" and c2.get("y") == "", c2)
+    err, txt, _ = tool(T, "update_widget", page_id=DASH, block_id=WC, cfg={"y": "Stunden"})
+    c3 = (jbody(txt).get("widget") or {}).get("cfg") or {}
+    ok("2661 update_widget: nur y auf Zaehl-Diagramm -> sum, x bleibt", not err and c3.get("agg") == "sum" and c3.get("y") == SH
+       and c3.get("x") == pby["Bezug"]["id"], c3)
+    tool(T, "update_widget", page_id=DASH, block_id=WC, cfg={"agg": "avg"})
+    err, txt, _ = tool(T, "update_widget", page_id=DASH, block_id=WC, cfg={"y": "Stunden"})
+    ok("2661 update_widget: bisheriges agg avg bleibt bei neuem y", ((jbody(txt).get("widget") or {}).get("cfg") or {}).get("agg") == "avg", txt[:300])
+    err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="metric", cfg={"db": NDB, "prop": "Stunden"})
+    c4 = (jbody(txt).get("widget") or {}).get("cfg") or {}
+    W4 = jbody(txt).get("block_id")
+    ok("2661 add_widget metric: prop ohne agg -> sum", not err and c4.get("agg") == "sum" and c4.get("prop") == SH, c4)
+    for b_ in (WC, WU, W1, W2, W4):
         tool(T, "update_block", id=DASH, block_id=b_, mode="delete")
     err, txt, _ = tool(T, "embed_database", page_id=DASH, database_id=D, after_block="dh")
     ids = [b["id"] for b in blocks_of(DASH)]

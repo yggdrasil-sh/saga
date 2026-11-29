@@ -624,6 +624,12 @@ def widget_data(tok, a, base=None):
         raise Fail(400, t("„cfg“ muss ein Objekt sein."))
     cfg = dict(base.get("cfg") or {}) if base.get("kind") == kind else {}
     cfg.update(cfg_in or {})
+    # 2661: y (Diagramm) bzw. prop (Kennzahl) ohne agg -> "sum" statt still "count" (das verwirft y/prop); ein
+    # ausdruecklich angegebenes agg (auch "count") bleibt, ebenso ein bisheriges agg ausser "count"
+    vk = {"chart": "y", "metric": "prop"}.get(kind)
+    if (vk and cfg.get("src") != "tasks" and isinstance((cfg_in or {}).get(vk), str) and (cfg_in or {}).get(vk)
+            and "agg" not in (cfg_in or {}) and cfg.get("agg") in (None, "count")):
+        cfg["agg"] = "sum"
     d["cfg"] = _resolve_cfg(tok, kind, cfg)
     return page_widgets.clean_data(d)
 
