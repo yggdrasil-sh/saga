@@ -4,6 +4,7 @@
 // Speichern legt IDs ins Schema (Namen bleiben im Editor sichtbar), Werte in der Tabelle, #Fehler mit Erklaerung,
 // sofortige Aktualisierung nach Bearbeiten (PATCH-Antwort calc), Board nach Formel (Spalten = Werte, nur lesend, Mo..So),
 // Paritaet: Reihenfolge Web (Tabelle gruppiert + Filter/Sortierung auf Formel) = Server (GET .../rows mit view).
+// Ticket 2373: prev() - Aenderung in einer Zeile zeigt den neuen Wert der Nachbar-Zeile ohne Neuladen (Schema rowdep).
 'use strict';
 const PW = require(process.env.PLAYWRIGHT || 'playwright-core'), ENGINE = process.env.PW_BROWSER || 'chromium';
 const BASE = process.env.SAGA_BASE, USER = process.env.SAGA_USER, PASS = process.env.SAGA_PASS;
@@ -114,6 +115,23 @@ function view(p, D, vid) { return p.evaluate(([D, vid]) => { localStorage.setIte
       const tr = [...document.querySelectorAll('tr.db-row')].find((x) => x.querySelector('.db-title-in').value === 'Zeile 0');
       return tr && /10/.test(tr.textContent) && !tr.querySelector('.fx-err');
     }), await p.evaluate(() => { const tr = [...document.querySelectorAll('tr.db-row')].find((x) => x.querySelector('.db-title-in').value === 'Zeile 0'); return tr && tr.textContent; }));
+
+    // Ticket 2373: prev() - Aenderung in Zeile 0 aendert die Formel in Zeile 1; das Web laedt nach (rowdep), ohne Neuladen
+    sch = (await p.api('GET', '/api/notes/' + D + '/rows?limit=1')).schema;
+    sch.props.push({ id: 'dif', name: 'Differenz', type: 'formula', expr: 'prop("menge") - prev(prop("menge"))' });
+    const sv2 = await p.api('PATCH', '/api/notes/' + D, { schema: sch });
+    ok('Schema mit prev() gespeichert', sv2.ok === true, sv2);
+    await view(p, D, 'tab'); await p.open(D);
+    const rowText = (t) => p.evaluate((t) => { const tr = [...document.querySelectorAll('tr.db-row')].find((x) => x.querySelector('.db-title-in').value === t); return tr ? tr.textContent : ''; }, t);
+    ok('prev(): Zeile 1 zeigt 1 - 4 = -3', /[-−]3(?![\d,])/.test(await rowText('Zeile 1')), await rowText('Zeile 1'));
+    await p.evaluate(() => {
+      const tr = [...document.querySelectorAll('tr.db-row')].find((x) => x.querySelector('.db-title-in').value === 'Zeile 0');
+      const inp = tr.querySelectorAll('td.db-cell input.val-in')[0];
+      inp.focus(); inp.value = '7'; inp.dispatchEvent(new Event('input')); inp.dispatchEvent(new Event('change')); inp.blur();
+    });
+    let six = false;
+    for (const t0 = Date.now(); !six && Date.now() - t0 < 15000; await p.waitForTimeout(200)) six = /[-−]6(?![\d,])/.test(await rowText('Zeile 1'));
+    ok('prev(): Nachbar-Zeile 1 nach Aenderung in Zeile 0 ohne Neuladen neu (1 - 7 = -6)', six, await rowText('Zeile 1'));
 
     // Board nach Formel: Spalten = Wochentage Mo..So, nicht ziehbar
     await view(p, D, 'brd'); await p.open(D);
