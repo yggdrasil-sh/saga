@@ -5509,6 +5509,7 @@
  "Beenden und annehmen": "Beenden und annehmen",
  "Du telefonierst gerade in einem anderen Tab oder auf einem anderen Gerät.": "Du telefonierst gerade in einem anderen Tab oder auf einem anderen Gerät.",
  "Das Gespräch ließ sich nicht sicher beenden – der Anruf wurde nicht angenommen. Bitte erneut versuchen.": "Das Gespräch ließ sich nicht sicher beenden – der Anruf wurde nicht angenommen. Bitte erneut versuchen.",
+ "Das vorige Gespräch ist auf dem Server noch nicht beendet.": "Das vorige Gespräch ist auf dem Server noch nicht beendet.",
  "Suchspeicher: {d} Seiten, etwa {m} MB (Obergrenze {c} Seiten, {x} MB AI_CACHE_MB)": "Suchspeicher: {d} Seiten, etwa {m} MB (Obergrenze {c} Seiten, {x} MB AI_CACHE_MB)",
  "{n} Fragen sahen mehr geteilte Seiten als {k} – durchsucht wurden die zuletzt geänderten (höchstens {h} ausgelassen)": "{n} Fragen sahen mehr geteilte Seiten als {k} – durchsucht wurden die zuletzt geänderten (höchstens {h} ausgelassen)",
  "Bitte mindestens eine Telefonnummer oder E-Mail-Adresse angeben.": "Bitte mindestens eine Telefonnummer oder E-Mail-Adresse angeben.",

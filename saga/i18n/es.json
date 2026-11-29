@@ -5509,6 +5509,7 @@
  "Beenden und annehmen": "Colgar y responder",
  "Du telefonierst gerade in einem anderen Tab oder auf einem anderen Gerät.": "Estás en una llamada en otra pestaña o en otro dispositivo.",
  "Das Gespräch ließ sich nicht sicher beenden – der Anruf wurde nicht angenommen. Bitte erneut versuchen.": "No se pudo colgar la llamada actual con seguridad: la llamada entrante no se ha respondido. Inténtalo de nuevo.",
+ "Das vorige Gespräch ist auf dem Server noch nicht beendet.": "La llamada anterior aún no ha terminado en el servidor.",
  "Suchspeicher: {d} Seiten, etwa {m} MB (Obergrenze {c} Seiten, {x} MB AI_CACHE_MB)": "Caché de búsqueda: {d} páginas, unos {m} MB (límite {c} páginas, {x} MB AI_CACHE_MB)",
  "{n} Fragen sahen mehr geteilte Seiten als {k} – durchsucht wurden die zuletzt geänderten (höchstens {h} ausgelassen)": "{n} preguntas vieron más páginas compartidas que {k}: se buscaron las modificadas más recientemente (como máximo {h} omitidas)",
  "Bitte mindestens eine Telefonnummer oder E-Mail-Adresse angeben.": "Indica al menos un número de teléfono o una dirección de correo.",

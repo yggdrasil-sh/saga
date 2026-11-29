@@ -1622,7 +1622,6 @@
     ch.appendChild(el('span', 'us-chip-t', full));
     ch.title = full; ch.setAttribute('aria-label', T('Status: {state}', { state: full }));
     ch.addEventListener('click', function () { HK.toast(chatName(c) + ': ' + full, null, null, 6000); });
-    ch.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });   // nicht der Kopf-Knopf (Gruppeninfo)
     sub.appendChild(ch);
   }
   // Hinweis vor dem Anruf (Anruf-Knoepfe im Kopf und "Zurueckrufen"): Gegenueber auf "Nicht stoeren" -> Rueckfrage, "Im Anruf"
@@ -4641,16 +4640,20 @@
     ovClean = function () { GI = null; if (prevClean) prevClean(); };
     draw();
   }
-  // Chat-Kopf anklicken (bzw. Enter/Leertaste) -> Gruppeninfo; Direkt-Chat: Mitglieder/Sicherheitsnummer wie bisher
+  // Chat-Kopf anklicken -> Gruppeninfo; Direkt-Chat: Mitglieder/Sicherheitsnummer wie bisher
+  // Bugs-DB 2381: Bedienelement ist der Chat-Name (#ct-title, echter Knopf in der Ueberschrift; Tastatur, Rolle und Name vom
+  // Browser) - nicht mehr der ganze Kopf mit role=button, darin lagen Status-Knopf und "Seite öffnen" (verschachtelt).
+  // Die Maus darf weiter den ganzen Kopfbereich treffen (ohne Rolle, nur Zeiger und Hover).
   (function () {
-    var ht = document.querySelector('#ct-chat .ct-head-t'); if (!ht) return;
-    ht.setAttribute('role', 'button'); ht.tabIndex = 0; ht.classList.add('ct-head-click');
-    // A11Y-30: Name = sichtbarer Chat-Name (vorher ueberschrieb "Infos zum Chat" ihn), der Zweck als Beschreibung
+    var ht = document.querySelector('#ct-chat .ct-head-t'), tb = $('ct-title'); if (!ht || !tb) return;
+    ht.classList.add('ct-head-click');
+    // A11Y-30: Name = sichtbarer Chat-Name, der Zweck als Beschreibung (aria-describedby im Template)
     var hint = el('span', null, T('Infos zum Chat')); hint.id = 'ct-head-hint'; hint.hidden = true; ht.parentNode.appendChild(hint);
-    ht.setAttribute('aria-labelledby', 'ct-title'); ht.setAttribute('aria-describedby', 'ct-head-hint');
-    function go(e) { if (e.target.closest('a, button')) return; if (S.cur) groupInfo(); }
-    ht.addEventListener('click', go);
-    ht.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } });
+    tb.setAttribute('aria-haspopup', 'dialog');
+    ht.addEventListener('click', function (e) {
+      var b = e.target.closest('a, button'); if (b && b !== tb) return;   // andere Knoepfe/Links im Kopf: deren Aufgabe
+      if (S.cur) groupInfo();
+    });
   })();
 
   // --- KI im Chat (2.1, saga/ai_chat.py): nur auf Zuruf -----------------------------------------------------------

@@ -380,7 +380,11 @@ button.ct-tick:hover,button.ct-tick:focus-visible{color:var(--fg)}
 /* Gruppeninfo (2.5): Klick auf den Chat-Kopf; auf dem Handy als Blatt von unten */
 .ct-head-click{cursor:pointer;border-radius:var(--r-sm);padding:.1rem .3rem;margin:-.1rem -.3rem}
 .ct-head-click:hover{background:var(--card-h)}
-.ct-head-click:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* Bugs-DB 2381: Chat-Name als Knopf (#ct-title) - sieht aus wie die Ueberschrift, kuerzt mit ... */
+.ct-title-b{display:block;max-width:100%;margin:0;padding:0;border:0;background:none;font:inherit;color:inherit;
+  letter-spacing:inherit;text-transform:inherit;text-align:start;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-head-t .ct-title{overflow:visible}                 /* 2381: Fokusrahmen des Knopfs nicht abschneiden (kuerzt selbst) */
+.ct-title-b:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:var(--r-sm)}
 .ct-gi-head{display:flex;align-items:center;gap:.8rem;margin:.2rem 0 .4rem}
 .ct-gi-av{width:48px;height:48px;font-size:1.3rem;flex:none}
 .ct-gi-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:.15rem}

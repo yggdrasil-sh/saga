@@ -470,6 +470,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Chat-Kopf für Tastatur und Bildschirmleser, Anrufleisten genauer (2381):** Im Chat-Kopf war bisher der ganze Kopf ein
+  Knopf, in dem weitere Knöpfe lagen (Status, „Seite öffnen“) – Bildschirmleser konnten den Status-Knopf übergehen. Jetzt ist
+  der Chat-Name der Knopf „Infos zum Chat“, Status und Link sind eigene Bedienelemente; die Maus kann weiter den ganzen
+  Kopf anklicken. Die stille Anrufleiste („stumm“) bietet „Annehmen“ nur noch an, wenn sicher kein eigenes Gespräch
+  woanders läuft, und zeigt es nachträglich an, sobald das Gespräch im anderen Tab oder auf dem anderen Gerät endet. Kommt
+  bei „Beenden und annehmen“ das Ende nicht beim Server an, klopft der Anruf weiter an (nur „Ablehnen“) und klingelt
+  normal, sobald das alte Gespräch beendet ist.
 - **Ausnahme-Suche: Kennung direkt eingegeben wie ein Treffer (2405):** Gibt man unter „Erreichbarkeit“ → „Ausnahmen“
   eine Kennung `~x@server` ein, steht der Server nicht mehr doppelt da („Person auf server (tag)“ und darunter die
   Kennung), sondern wie bei gefundenen Personen nur in der Unterzeile: „Unbekannte Person (tag)“ · `server`. Dasselbe

@@ -279,7 +279,7 @@
     if (mode === 'quiet' && !R && elsewhere === undefined) {
       if (HOLDQ[d.call_id]) return;
       HOLDQ[d.call_id] = true;
-      busyElsewhere(d.call_id, ended).then(function (b) { delete HOLDQ[d.call_id]; holdBar(d, mode, b); });
+      busyElsewhere(d.call_id, ended).then(function (b) { delete HOLDQ[d.call_id]; holdBar(d, mode, b, ended); });
       return;
     }
     if (mode === 'wait' && !R) elsewhere = true;        // Anklopfen ohne Gespraech hier: es laeuft woanders
@@ -293,11 +293,11 @@
     if (mode === 'wait') {
       tx.appendChild(el('b', null, lbl));
       tx.appendChild(el('span', null, R ? (video ? T('Videoanruf – dein Gespräch läuft weiter') : T('Anruf – dein Gespräch läuft weiter'))
+        : d.stuck ? T('Das vorige Gespräch ist auf dem Server noch nicht beendet.')   // 2381: holdTake ohne Ende
         : T('Du telefonierst gerade in einem anderen Tab oder auf einem anderen Gerät.')));
     } else {
       tx.appendChild(el('b', null, name));
       tx.appendChild(el('span', null, (video ? T('Videoanruf') : T('Anruf')) + ' · ' + (d.why === 'quiet' ? T('stumm (Ruhezeit)') : T('stumm (Nicht stören)'))));
-      if (!R && elsewhere) tx.appendChild(el('span', 'cl-hold-s', T('Du telefonierst gerade in einem anderen Tab oder auf einem anderen Gerät.')));
     }
     box.appendChild(tx);
     var bar = el('div', 'cl-hold-b');
@@ -305,11 +305,11 @@
     else bar.appendChild(btn(icon('x'), 'cl-mini cl-hold-x', function () { unring(d.call_id); }, T('Hinweis ausblenden')));   // nur hier weg, kein Ablehnen
     if (R) bar.appendChild(btn(T('Beenden und annehmen'), 'cl-pill cl-hold-go', function () { holdTake(d, video); },
                                T('Aktuelles Gespräch beenden und den Anruf von {name} annehmen', { name: name })));
-    else if (mode === 'quiet' && !elsewhere) bar.appendChild(btn(T('Annehmen'), 'cl-pill cl-hold-go', function () { accept(d, video); },
-                                                   T('Anruf von {name} annehmen', { name: name })));
     box.appendChild(bar);
     (R ? R.ui.w : document.body).appendChild(box);
-    RINGS[d.call_id] = { box: box, d: d, loud: false, at: Date.now(), hold: mode };
+    // page: Leiste ausserhalb eines Gespraechs hier (holdCheck); ended: wie bei busyElsewhere
+    RINGS[d.call_id] = { box: box, d: d, loud: false, at: Date.now(), hold: mode, page: !R, ended: ended };
+    if (mode === 'quiet' && !R) quietGo(RINGS[d.call_id], elsewhere);
     if (R && R.ui.say) R.ui.say.textContent = lbl;    // Ansage fuer Bildschirmleser (das Gespraech behaelt den Fokus)
     if (mode === 'wait' && R) knockTone();
     if (R) idleCheck(R);
@@ -321,7 +321,42 @@
         var k = r && r.call; if (!k || !RINGS[d.call_id]) return;
         if (k.state === 'ended' || k.state === 'declined' || k.state === 'active') unring(d.call_id);
       }).catch(function (e) { if (e && e.status === 404) unring(d.call_id); });
+      holdCheck(d.call_id);
     }, 5000);
+  }
+  // Bugs-DB 2381: "Annehmen" der stillen Leiste ausserhalb eines Gespraechs - nur, wenn sicher nichts woanders laeuft
+  // (b === false); b === true: Hinweis "anderer Tab/Geraet"; null (Nachsehen fehlgeschlagen): weder noch
+  function quietGo(r, b) {
+    var d = r.d, box = r.box, bar = box.querySelector('.cl-hold-b'), go = bar.querySelector('.cl-hold-go');
+    var s = box.querySelector('.cl-hold-s'), name = (d.from || {}).name || (d.from || {}).username || '?';
+    if (b === true && !s) {
+      box.querySelector('.cl-hold-t').appendChild(el('span', 'cl-hold-s',
+        T('Du telefonierst gerade in einem anderen Tab oder auf einem anderen Gerät.')));
+    } else if (b !== true && s) s.remove();
+    if (b === false && !go) {
+      bar.appendChild(btn(T('Annehmen'), 'cl-pill cl-hold-go', function () { accept(d, d.media === 'video'); },
+                          T('Anruf von {name} annehmen', { name: name })));
+    } else if (b !== false && go) {
+      if (document.activeElement === go) bar.querySelector('.cl-hold-x').focus({ preventScroll: true });
+      go.remove();
+    }
+  }
+  // Bugs-DB 2381: Leisten ausserhalb eines Gespraechs hier pruefen "woanders im Gespraech?" laufend (Takt der Leiste und
+  // Ende-Ereignisse), nicht nur beim Erscheinen: die stille Leiste bekommt bzw. verliert "Annehmen"; Anklopfen ohne Gespraech
+  // hier wird zum normalen Klingeln, sobald nichts mehr laeuft. Fehlgeschlagenes Nachsehen aendert nichts. Laeuft inzwischen
+  // ein Gespraech in diesem Tab, bleibt die Leiste wie sie ist (busyElsewhere zaehlt C nicht).
+  function holdCheck(id) {
+    var r = RINGS[id]; if (!r || !r.page || r.checking || (C && !C.done)) return;
+    r.checking = true;
+    busyElsewhere(id, r.ended).then(function (b) {
+      r.checking = false;
+      if (RINGS[id] !== r || b === null || (C && !C.done)) return;
+      if (r.hold === 'quiet') { quietGo(r, b); return; }
+      if (b) return;
+      clearTimeout(r.t); clearInterval(r.poll); r.box.remove(); delete RINGS[id];     // ohne GONE: klingelt gleich
+      var left = (r.d.expires_in != null ? r.d.expires_in : r.d.ring_s || 45) - (Date.now() - r.at) / 1000;
+      if (left >= 2) ring(Object.assign({}, r.d, { expires_in: left, freed: true, stuck: false }));
+    });
   }
   // "Beenden und annehmen": laufendes Gespraech auflegen (Fenster sofort zu), dann der normale Annehmen-Weg
   function holdTake(d, video) {
@@ -337,11 +372,20 @@
       HK.toast(T('Das Gespräch ließ sich nicht sicher beenden – der Anruf wurde nicht angenommen. Bitte erneut versuchen.'), null, null, 8000);
       delete GONE[d.call_id];
       var left = (d.expires_in != null ? d.expires_in : d.ring_s || 45) - (Date.now() - at) / 1000;
-      if (left > 2) ring(Object.assign({}, d, { expires_in: left, freed: true }));
+      if (left <= 2) return;
+      // Bugs-DB 2381: der Server haelt das Gespraech evtl. noch fuer aktiv (Ende kam nicht an) - dann kein "Annehmen" (waere
+      // 409 busy), sondern die Leiste "klopft an" mit "Ablehnen", bis es dort vorbei ist (holdCheck klingelt dann normal).
+      // Nachsehen fehlgeschlagen: ebenso (lieber kein Annehmen als ein zweites Gespraech)
+      var d2 = Object.assign({}, d, { expires_in: left, freed: true });
+      busyElsewhere(d.call_id).then(function (b) {
+        if (RINGS[d.call_id] || GONE[d.call_id] || (C && !C.done)) return;
+        if (b === false) ring(d2); else holdBar(Object.assign(d2, { stuck: true }), 'wait');
+      });
     });
   }
   // 2.6 (Pruefer, Bugs-DB 2376): laeuft ein eigenes Gespraech auf einem anderen Geraet bzw. in einem anderen Tab? Dann bietet
-  // die stille Leiste kein "Annehmen" an (/answer prueft nicht auf besetzt - sonst zwei Gespraeche). -> Promise<bool>
+  // die stille Leiste kein "Annehmen" an (seit 2376 lehnt /answer das mit 409 busy ab). -> Promise<bool|null>, null: das
+  // Nachsehen ist fehlgeschlagen (Bugs-DB 2381: nicht als "frei" werten)
   // ended: das gerade hier beendete Gespraech (holdFree) - der Server kann es noch kurz als aktiv melden, samt diesem Geraet.
   // Bugs-DB 2393: es zaehlt nur, solange ein ANDERES eigenes Geraet darin ist (Gruppenanruf, in dem das zweite Geraet weiter
   // spricht; 1:1 mit Begleitgeraet bzw. nach der Uebergabe). Wie HoldFlow.busyElsewhere der Android-App.
@@ -358,7 +402,7 @@
       var dev = '';
       try { dev = (myDev() || {}).id || ''; } catch (e) { /* ohne Chat-Geraet: jedes eigene Geraet zaehlt */ }
       return busyIn(r.calls, id, C ? C.id : null, ended, dev);
-    }, function () { return false; });
+    }, function () { return null; });              // Bugs-DB 2381: unbekannt (nicht "frei") - kein Annehmen anbieten
   }
   // Gespraech in diesem Tab zu Ende (finish): Leisten aus dem Anruffenster neu zeigen - ein wartender Anruf klingelt jetzt
   // normal (bzw. klopft beim naechsten Gespraech an, falls gleich eines beginnt), eine stille Leiste bleibt still
@@ -5560,7 +5604,10 @@
     } else if (t === 'call.state') {
       // Gruppenanruf "aktiv" heisst nur: zwei sind dabei - die anderen klingeln weiter; "declined": eigene Einladung
       if (d.state === 'ended' || d.state === 'declined' || (d.state === 'active' && (d.kind !== 'group' || d.dm))) unring(d.call_id);
-      if (d.state === 'ended') hideRun(d.call_id);
+      if (d.state === 'ended') {
+        hideRun(d.call_id);
+        Object.keys(RINGS).forEach(function (id) { if (id !== d.call_id) holdCheck(id); });   // 2381: anderes Gespraech vorbei
+      }
       runCheck();
       var c = C;
       if (c && c.id === d.call_id) {

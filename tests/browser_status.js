@@ -129,6 +129,9 @@ async function bilder(browser) {
       // B: Liste mit Status, Kopf mit Text
       await b.goto(BASE + '/chats'); await b.waitForTimeout(2500); await shot(b, tag + '-2-chatliste');
       await openChat(b, U1); await b.waitForTimeout(1500); await shot(b, tag + '-3-chatkopf');
+      // Bugs-DB 2381: Fokus per Tastatur auf dem Kopf-Knopf (vorher der ganze Kopf, jetzt der Chat-Name)
+      await b.focus('#ct-sub .us-chip').catch(() => {}); await b.keyboard.press('Shift+Tab'); await shot(b, tag + '-3b-chatkopf-fokus');
+      await b.keyboard.press('Tab'); await shot(b, tag + '-3c-chatkopf-fokus-status');
       // B: Hinweis vor dem Anruf (nur mit dem neuen Web - der alte Stand riefe wirklich an)
       if (await b.evaluate(() => !!(window.HK && HK.userStatus))) {
         await b.evaluate(() => { const x = document.getElementById('ct-call-a'); if (x) { x.hidden = false; x.click(); } });
@@ -213,6 +216,52 @@ async function bilder(browser) {
     const tst = await b.evaluate(() => { const t = document.querySelector('.toast'); return t && !t.hidden ? t.textContent : ''; });
     ok('B: Status-Chip ist ein Knopf - Tippen zeigt den vollen Text (Gruppeninfo bleibt zu)', /Nicht stören bis/.test(tst) && /Im Kundentermin/.test(tst) &&
        await b.evaluate(() => document.querySelector('#ct-sub .us-chip').tagName === 'BUTTON') && !(await b.$('.ct-ov')), tst);
+    // Bugs-DB 2381: keine verschachtelten Bedienelemente im Kopf (axe nested-interactive) - Knopf ist der Chat-Name
+    const IA = 'a[href], button, input, select, textarea, [role=button], [role=link], [tabindex]:not([tabindex="-1"])';
+    const hd = await b.evaluate(ia => {
+      const head = document.querySelector('#ct-chat .ct-head'), t = document.getElementById('ct-title');
+      const ht = head.querySelector('.ct-head-t');
+      const nested = [...head.querySelectorAll(ia)].filter(x => { const p = x.parentElement.closest(ia); return p && head.contains(p); })
+        .map(x => x.className || x.tagName);
+      const ds = (t.getAttribute('aria-describedby') || '').split(' ').map(i => document.getElementById(i)).filter(Boolean);
+      return { nested, tag: t.tagName, inH2: !!t.closest('h2'), name: t.textContent.trim(), htRole: ht.getAttribute('role'),
+               htTab: ht.getAttribute('tabindex'), desc: ds.map(x => x.textContent).join(' '), pop: t.getAttribute('aria-haspopup'),
+               lb: t.getAttribute('aria-labelledby') };
+    }, IA);
+    ok('2381: Chat-Kopf ohne verschachtelte Bedienelemente (Status-Knopf nicht in einem Knopf)',
+       hd.nested.length === 0 && !hd.htRole && hd.htTab === null, hd);
+    ok('2381: Chat-Name ist ein echter Knopf in der Ueberschrift, Name = Chat-Name, Beschreibung "Infos zum Chat"',
+       hd.tag === 'BUTTON' && hd.inH2 && hd.name.length > 0 && hd.desc === 'Infos zum Chat' && hd.pop === 'dialog' && !hd.lb, hd);
+    const nBtn = await b.getByRole('button', { name: hd.name, exact: true }).count();
+    const nH = await b.getByRole('heading', { name: hd.name, exact: true }).count();
+    const nSt = await b.getByRole('button', { name: /^Status: Nicht stören/ }).count();
+    ok('2381: per Rolle auffindbar - Knopf und Ueberschrift mit dem Chat-Namen, Status-Knopf mit eigenem Namen',
+       nBtn === 1 && nH === 1 && nSt === 1, { nBtn, nH, nSt });
+    await b.focus('#ct-sub .us-chip'); await b.keyboard.press('Shift+Tab'); const f1 = await ae(b);
+    await b.keyboard.press('Tab'); const f2 = await b.evaluate(() => document.activeElement.classList.contains('us-chip'));
+    await b.keyboard.press('Shift+Tab'); const f3 = await ae(b);
+    const fv = await b.evaluate(() => document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle !== 'none');
+    ok('2381: Tab-Reihenfolge Chat-Name -> Status-Knopf (getrennt erreichbar, Fokus sichtbar)',
+       f1 === 'ct-title' && f2 && f3 === 'ct-title' && fv, { f1, f2, f3, fv });
+    await shot(b, 'status-2b-kopf-fokus');
+    await b.keyboard.press('Enter');
+    ok('2381: Enter auf dem Chat-Namen oeffnet die Infos zum Chat', !!(await until(() => b.$('.ct-ov'), 3000)));
+    await closeAll(b);
+    await b.evaluate(() => { window.__t2381 = 0; const o = HK.toast; HK.toast = function () { window.__t2381++; return o.apply(this, arguments); }; });
+    await b.focus('#ct-sub .us-chip'); await b.keyboard.press('Enter'); await b.waitForTimeout(300);
+    ok('2381: Enter auf dem Status-Knopf: voller Text (Meldung), keine Infos zum Chat',
+       !(await b.$('.ct-ov')) && await b.evaluate(() => window.__t2381 === 1));
+    // Maus: freie Stelle im Kopfbereich (kein Knopf/Link) oeffnet weiter die Infos
+    const pt = await b.evaluate(() => {
+      const ht = document.querySelector('#ct-chat .ct-head-t'), r = ht.getBoundingClientRect();
+      for (const y of [r.bottom - 3, r.top + 3]) for (let x = r.right - 3; x > r.left; x -= 6) {
+        const e = document.elementFromPoint(x, y); if (e && ht.contains(e) && !e.closest('a, button')) return { x, y };
+      }
+      return null;
+    });
+    if (pt) await b.mouse.click(pt.x, pt.y);
+    ok('2381: Klick auf eine freie Stelle im Kopf oeffnet weiter die Infos (Maus)', pt && !!(await until(() => b.$('.ct-ov'), 3000)), pt);
+    await closeAll(b);
     ok('B: Listeneintrag nennt den Status fuer Bildschirmleser', await b.evaluate(() => { const s = document.querySelector('#ct-list .ct-item .ct-item-n .sr-only'); return !!s && /Nicht stören/.test(s.textContent); }));
     await shot(b, 'status-2-liste-kopf');
 

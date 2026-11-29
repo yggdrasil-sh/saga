@@ -108,9 +108,19 @@ async function closeInfo(p) { await p.keyboard.press('Escape'); await until(asyn
     ok('Name im Blatt umbenannt (verschluesselte title-Nachricht), Kopf aktualisiert', !!g && (await a.textContent('#ct-title')).indexOf('Wandergruppe') >= 0);
     await closeInfo(a);
     // Tastatur + Menue
-    await a.focus('#ct-chat .ct-head-t'); await a.keyboard.press('Enter');
-    ok('Kopf per Tastatur (Enter) oeffnet die Gruppeninfo', !!(await until(() => gi(a), 3000)));
+    // Bugs-DB 2381: Knopf ist der Chat-Name (#ct-title), nicht mehr der ganze Kopf (keine verschachtelten Bedienelemente)
+    await a.focus('#ct-title'); await a.keyboard.press('Enter');
+    ok('Kopf per Tastatur (Enter auf dem Chat-Namen) oeffnet die Gruppeninfo', !!(await until(() => gi(a), 3000)));
     await closeInfo(a);
+    await a.focus('#ct-title'); await a.keyboard.press(' ');
+    ok('... ebenso Leertaste (echter Knopf)', !!(await until(() => gi(a), 3000)));
+    await closeInfo(a);
+    const hk = await a.evaluate(() => {
+      const ht = document.querySelector('#ct-chat .ct-head-t'), t = document.getElementById('ct-title');
+      return { role: ht.getAttribute('role'), tab: ht.getAttribute('tabindex'), tag: t.tagName, h2: !!t.closest('h2') };
+    });
+    ok('2381: Kopfbereich ohne role=button/tabindex, Chat-Name ist <button> in der Ueberschrift',
+       !hk.role && hk.tab === null && hk.tag === 'BUTTON' && hk.h2, hk);
     await a.click('#ct-more'); await a.waitForSelector('.menu .menu-item');
     const items = await a.$$eval('.menu .menu-item', x => x.map(i => i.textContent));
     ok('Menue ⋯ hat "Gruppeninfo …" (statt "Mitglieder")', items.some(t => /Gruppeninfo …/.test(t)) && !items.some(t => /^👥\s*Mitglieder/.test(t)), items);

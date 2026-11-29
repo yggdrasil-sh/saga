@@ -55,7 +55,9 @@
         <div class="ct-head">
           <button type="button" class="icon-btn ct-back" id="ct-back" aria-label="{{ _("Zurück zur Liste") }}">‹</button>
           <div class="ct-head-t">
-            <h2 class="ct-title" id="ct-title"></h2>
+            {# Bugs-DB 2381: der Chat-Name ist der Knopf "Infos zum Chat" (nicht der ganze Kopf mit Status-Knopf/Link) #}
+            <h2 class="ct-title"><button type="button" class="ct-title-b" id="ct-title"
+                aria-describedby="ct-head-hint"></button></h2>
             <div class="ct-sub" id="ct-sub"></div>
           </div>
           <button type="button" class="icon-btn ct-call-b" id="ct-call-a" hidden title="{{ _("Anrufen") }}" aria-label="{{ _("Anrufen") }}">

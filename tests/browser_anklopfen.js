@@ -11,7 +11,9 @@
 // B legt auf -> Leiste weg; B ruft binnen 180 s erneut -> klingelt normal (Wiederholungsanruf); D ruft -> stille Leiste
 // -> "Annehmen" verbindet; A telefoniert im zweiten Tab, C ruft -> im ersten Tab stille Leiste ohne "Annehmen" (Bugs-DB
 // 2376); Chat-Eintrag "Verpasster Anruf (Nicht stören)" nur bei A (Bugs-DB 2375); Entscheidung busyIn nach Gespraechsende
-// (Bugs-DB 2393). Bilder (hell/dunkel, 1440x900 und
+// (Bugs-DB 2393). Bugs-DB 2381: "Beenden und annehmen", dessen Ende nicht ankommt -> kein Annehmen, Leiste "klopft an"
+// bis der Server frei meldet, dann klingelt es normal; stille Leiste bei fehlgeschlagenem /api/calls/active ohne
+// "Annehmen" und laufend nachgesehen (Gespraech im anderen Tab endet -> "Annehmen" kommt). Bilder (hell/dunkel, 1440x900 und
 // 390x844): Anklopf-Leiste, "Klopft an …" beim Anrufer, stille Leiste (auch "anderer Tab"), Chat-Eintrag.
 // VORHER=<Datei>: der Web-Stand vor 2029-5 (calls.js/calls.css aus main e1a874e per Route) - nur Bilder.
 'use strict';
@@ -226,6 +228,41 @@ const noBlink = p => p.evaluate(() => !/📞|ruft an/.test(document.title));
       ok('... B ist draussen (Gespraech beendet)', bEnd);
       ok('... genau ein Anruffenster bei A', await a.evaluate(() => document.querySelectorAll('.cl-win:not(.cl-done)').length === 1));
       await hangup(a); await idle(a); await idle(d);
+
+      // --- 4b. Bugs-DB 2381: "Beenden und annehmen", aber das Ende kommt nicht beim Server an ---------------------------
+      await b.waitForTimeout(3800);
+      await dial(a);
+      const r4 = await until(() => b.$('.cl-ring'), 20000, 200);
+      if (r4) await b.click('.cl-ring .cl-big');
+      const s4a = await connected(a), s4b = await connected(b);
+      ok('2381: A telefoniert wieder mit B', s4a && s4b, { a: !!s4a, b: !!s4b });
+      await dial(c);
+      const h4 = await until(async () => { const h = await held(a); return h.length && h[0]; }, 15000);
+      ok('2381: C klopft an (Leiste im Anruffenster)', h4 && h4.mode === 'wait' && h4.inCall, h4);
+      await a.evaluate(() => {
+        window.__t2381 = []; const o = HK.toast;
+        HK.toast = function (m) { window.__t2381.push(String(m)); return o.apply(this, arguments); };
+      });
+      const END = /\/api\/calls\/[^/?]+\/end(\?.*)?$/;
+      await a.route(END, r => r.abort('failed'));
+      await a.click('.cl-wait .cl-hold-go');
+      const h5 = await until(async () => { const h = await held(a); return h.length && !h[0].inCall && h[0]; }, 8000);
+      const tE = await a.evaluate(() => window.__t2381.some(t => /nicht sicher beenden/.test(t)));
+      ok('2381: Ende nicht bestaetigt -> Hinweis, nicht angenommen, kein Klingel-Dialog', tE && !(await a.$('.cl-ring')) && !(await st(a)),
+         { tE, ring: !!(await a.$('.cl-ring')), st: await st(a) });
+      ok('2381: ... Leiste "klopft an" ohne Gespraech hier: nur "Ablehnen", Grund genannt', h5 && h5.mode === 'wait' && !h5.go
+         && /vorige Gespräch ist auf dem Server noch nicht beendet/.test(h5.note) && !!(await a.$('.cl-wait.cl-hold-page .cl-hold-no')), h5);
+      await a.waitForTimeout(5500);                    // ein Takt der Leiste (holdCheck): Server haelt A-B noch fuer aktiv
+      ok('2381: ... bleibt so, solange der Server das Gespraech fuer aktiv haelt (kein "Annehmen")',
+         !(await a.$('.cl-ring')) && (await held(a)).length === 1 && !(await held(a))[0].go, await held(a));
+      await shot(a, 'ende-nicht-bestaetigt-breit-dunkel');
+      await a.unroute(END);
+      const e4 = await api(a, 'POST', '/api/calls/' + s4a.id + '/end', { reason: 'hangup' });
+      const rg = await until(async () => (await ringing(a)).length === 1 && !(await held(a)).length, 10000, 200);
+      ok('2381: Gespraech auf dem Server beendet -> der wartende Anruf klingelt normal (mit "Annehmen")',
+         e4.ok && rg && !!(await a.$('.cl-ring .cl-big')), { e4: e4.ok || e4, held: await held(a), ringing: await ringing(a) });
+      await a.click('.cl-ring .cl-red').catch(() => {});
+      await idle(c); await idle(b); await idle(a);
     }
     if (OLD) { await hangup(a); await idle(a); await idle(b); await idle(c); }
     await b.waitForTimeout(3800);                      // beendete Fenster schliessen
@@ -296,19 +333,35 @@ const noBlink = p => p.evaluate(() => !/📞|ruft an/.test(document.title));
       const sA3 = await connected(a2), sD3 = await connected(d);
       ok('A telefoniert im zweiten Tab mit D', sA3 && sD3, { a2: !!sA3, d: !!sD3 });
       await c.waitForTimeout(1000);
+      // Bugs-DB 2381: erster Tab erreicht /api/calls/active nicht -> nicht "frei" werten (kein "Annehmen"), spaeter nachsehen
+      const ACT = /\/api\/calls\/active(\?.*)?$/;
+      await a.route(ACT, r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test"}' }));
       await dial(c);
-      const q3 = await until(async () => { const h = await held(a); return h.length && h[0]; }, 15000);
-      ok('erster Tab (ohne Gespraech): stille Leiste ohne "Annehmen", Hinweis "anderer Tab oder anderes Gerät"',
+      const q0 = await until(async () => { const h = await held(a); return h.length && h[0]; }, 15000);
+      ok('2381: Nachsehen fehlgeschlagen -> stille Leiste ohne "Annehmen" (und ohne Hinweis)',
+         q0 && q0.mode === 'quiet' && !q0.inCall && q0.go === false && !/anderen Tab/.test(q0.note) && !(await a.$('.cl-quiet .cl-hold-go')), q0);
+      await a.unroute(ACT);
+      const ELSE = /in einem anderen Tab oder auf einem anderen Gerät/;
+      const q3 = await until(async () => { const h = await held(a); return h.length && ELSE.test(h[0].note) && h[0]; }, 9000);
+      ok('erster Tab (ohne Gespraech): stille Leiste ohne "Annehmen", Hinweis "anderer Tab oder anderes Gerät" (2381: nachgesehen)',
          q3 && q3.mode === 'quiet' && !q3.inCall && q3.go === false && /in einem anderen Tab oder auf einem anderen Gerät/.test(q3.note)
-         && !(await a.$('.cl-quiet .cl-hold-go')) && !!(await a.$('.cl-quiet .cl-hold-x')), q3);
+         && !(await a.$('.cl-quiet .cl-hold-go')) && !!(await a.$('.cl-quiet .cl-hold-x')), q3 || await held(a));
       const q4 = await until(async () => { const h = await held(a2); return h.length && h[0]; }, 8000);
       ok('zweiter Tab (im Gespraech): Leiste im Anruffenster mit "Beenden und annehmen"', q4 && q4.mode === 'quiet' && q4.inCall && q4.go, q4);
       ok('... nichts klingelt in beiden Tabs', !(await a.$('.cl-ring')) && !(await a2.$('.cl-ring')));
       await a.bringToFront();
       await shots4(a, 'stille-leiste-anderer-tab');
+      // Bugs-DB 2381: Gespraech im zweiten Tab endet -> im ersten Tab kommt "Annehmen" nachtraeglich, Hinweis weg
+      await hangup(a2); await idle(a2); await idle(d);
+      const q5 = await until(async () => { const h = await held(a); return h.length && h[0].go && h[0]; }, 9000);
+      ok('2381: Gespraech im anderen Tab beendet -> erster Tab: "Annehmen" erscheint, Hinweis weg',
+         q5 && q5.mode === 'quiet' && !/anderen Tab/.test(q5.note) && !!(await a.$('.cl-quiet .cl-hold-go')), q5 || await held(a));
+      const q6 = await until(async () => { const h = await held(a2); return h.length && h[0].go && h[0]; }, 9000);
+      ok('2381: ... zweiter Tab: stille Leiste mit "Annehmen" (eigenes Gespraech zu Ende)', q6 && q6.mode === 'quiet' && !q6.inCall,
+         q6 || await held(a2));
+      await shot(a, 'stille-leiste-frei-breit-dunkel');
       await hangup(c); await idle(c);
       ok('C legt auf -> Leisten in beiden Tabs weg', await until(async () => !(await held(a)).length && !(await held(a2)).length, 8000));
-      await hangup(a2); await idle(a2); await idle(d);
       await a2.close();
     }
     await api(a, 'PUT', '/api/account/status', { state: 'available', source: 'manual' });
