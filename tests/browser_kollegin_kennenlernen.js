@@ -55,11 +55,15 @@ async function vorher(br, cfg) {          // Stand ohne K-I: dieselben Ansichten
 
 (async () => {
   const fk = spawn(PY, [path.join(HERE, 'fakeai.py'), PORT], { stdio: 'ignore' });
-  await new Promise(r => setTimeout(r, 800));
-  const cfg = py('--browser-setup');
-  await new Promise(r => setTimeout(r, 5600));     // Einstellungen im Server 5 s zwischengespeichert
-  const br = await chromium.launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
+  // 2530: das Fake-Modell nie als Waise liegen lassen - auch nicht bei Abbruch im Setup, process.exit oder Zeitlimit
+  process.on('exit', () => { try { fk.kill(); } catch (e) { /* schon weg */ } });
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(1));
+  let br = null;
   try {
+    await new Promise(r => setTimeout(r, 800));
+    const cfg = py('--browser-setup');
+    await new Promise(r => setTimeout(r, 5600));     // Einstellungen im Server 5 s zwischengespeichert
+    br = await chromium.launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
     if (E.NUR_BILDER) { await vorher(br, cfg); return; }
     // ================= KI an, noch keine Einwilligung =================
     let { ctx, p } = await login(br, cfg.a, cfg.pw, { theme: 'dark' });
@@ -333,7 +337,7 @@ async function vorher(br, cfg) {          // Stand ohne K-I: dieselben Ansichten
   } catch (e) {
     ok('Abbruch', false, e && e.stack);
   } finally {
-    await br.close();
+    if (br) await br.close();
     try { py('--browser-teardown'); } catch (e) { console.log('teardown', e.message); }
     fk.kill();
     if (!E.NUR_BILDER) {

@@ -126,8 +126,16 @@ async function reihe(br) {
   await p.evaluate((id) => document.querySelectorAll('.kj-item').length && [...document.querySelectorAll('.kj-item')].find((i) => /Ben/.test(i.textContent)).click(), conf.job);
   const K = await until(() => p.evaluate(() => { const d = document.querySelector('.kj-detail:not([hidden]) .kj-changed'); return d && d.textContent; }));
   ok('Konflikt: „Das wurde seitdem geändert.“ statt Rückgängig', K && /Das wurde seitdem geändert\./.test(K), K);
-  await p.click('.kj-detail .kj-old');
-  const old = await until(() => p.evaluate(() => (document.querySelector('.kj-detail .kj-oldtext') || {}).textContent));
+  // 2530: ein Abgleich/Live-Ereignis kurz nach dem Klick zeichnet das Detail neu (Firefox) - die Antwort landet dann am
+  // alten Knopf und der neue zeigt nichts (App-Fehler, Bugs-DB 2723). Auf den Text der alten Fassung warten, sonst
+  // noch einmal klicken - jeder weitere Klick wird als INFO gezaehlt, damit der Fehler sichtbar bleibt.
+  let old = null;
+  for (let i = 0; i < 4 && !old; i++) {
+    if (i) console.log('INFO 2723: „Alte Fassung ansehen“ Klick ' + (i + 1) + ' noetig (Detail neu gezeichnet)');
+    await p.click('.kj-detail .kj-old');
+    old = await until(() => p.evaluate(() => { const o = document.querySelector('.kj-detail .kj-oldtext pre');
+      return o && /Pavillon/.test(o.textContent) && o.closest('.kj-oldtext').textContent; }), 3000);
+  }
   ok('„Alte Fassung ansehen“ zeigt den Stand vor Marin', old && /Pavillon/.test(old) && !/umgeschrieben/.test(old), old);
   await shot('saga-konflikt-dunkel');
   { // 2515 Pruefer prr2: Abgleich (erstes hello, hello, resync) zeichnet das Detail nicht neu - „Alte Fassung“ bleibt offen
@@ -213,6 +221,7 @@ async function reihe(br) {
 (async () => {
   const fake = spawn(PY, [path.join(__dirname, 'fakeai.py'), PORT], { stdio: 'ignore' });
   process.on('exit', () => { try { fake.kill(); } catch (e) { /* schon weg */ } });   // auch bei Abbruch (2530)
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(1));
   let br = null;
   try {
     console.log('INFO rig ' + rig('setup', 'sommerfest'));

@@ -310,6 +310,7 @@ async function reihe(br) {
 (async () => {
   const fake = spawn(PY, [path.join(__dirname, 'fakeai.py'), PORT], { stdio: 'ignore' });
   process.on('exit', () => { try { fake.kill(); } catch (e) { /* schon weg */ } });   // auch bei Abbruch (2530)
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(1));
   let br = null;
   try {
     console.log('INFO rig ' + rig('setup', 'sommerfest'));
