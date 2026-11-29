@@ -107,7 +107,9 @@ let R = null;
     ok('REST recall trifft die Zugfahrt', rc.s === 200 && rc.d.treffer.some((x) => x.id === R.rows.Zugfahrt), rc);
     console.log('INFO recall-Treffer (zaehlen ab jetzt als gerade abgerufen): ' + ((rc.d && rc.d.treffer) || []).map((x) => x.titel).join(', '));
     const pl = await until(async () => { const z = await probe(p, 'Zugfahrt'); return z.pz ? z : null; }, 5000);
-    const st1 = await vs(p);
+    // 2597: npulse zaehlt erst das naechste Bild nach dem Puls-Start (pz gesetzt) - darauf warten, solange der Puls
+    // (~1,6 s) noch laeuft; vorher stand hier ein einzelner Blick, der auf langsamer Maschine noch vor dem Bild lag
+    const st1 = (await until(async () => { const v = await vs(p); return v.npulse > 0 && v.raf ? v : null; }, 1200)) || await vs(p);
     ok('Puls: Knoten pulst in der offenen Ansicht (Animation laeuft)', pl && pl.pz > 0 && st1.npulse > 0 && st1.raf, [pl, st1]);
     await sleep(350); await shot(p, 'graph-puls');
     ok('Puls: Zaehler +1 ohne Neuladen', pl && pl.hits === h0 + 1, [h0, pl && pl.hits]);
