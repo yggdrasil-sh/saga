@@ -440,19 +440,20 @@ try:
            and q("SELECT topic FROM push_sub", url=URL2) == [(None,)])
 
         if v25:
-            # Mit 2.5 zurueckgespielt (gegen die Anleitung): klappt (keine Fremdschluessel neuer Tabellen auf alte), laesst
-            # aber die 2.6-Tabellen samt Daten stehen - 2.5 kennt sie nicht. Nochmal mit 2.6 zurueckgespielt: weg.
+            # Mit 2.5 zurueckgespielt (gegen die Anleitung): seit K-C (2270) verweist die 2.6-Tabelle ai_act_token per
+            # Fremdschluessel auf push_sub (2.5) - 2.5 kann push_sub dann nicht ersetzen und bricht ab. restore laeuft in
+            # EINER Transaktion: nichts geaendert, 2.6-Stand samt Daten bleibt (2583/2614). Danach mit 2.6: klappt.
             fill26()
             v25.DATABASE_URL = URL2
             try:
                 v25.restore(bk)
-                okr = True
+                err25 = ""
             except RuntimeError as ex:
-                okr, _ = False, print(str(ex)[:300])
-            stay = left26()
-            print(f"  (mit v2.5.0 zurueckgespielt: stehen geblieben {stay})")
-            ok("Mit 2.5 zurueckgespielt: klappt, Schema-Stand 35 (2.6-Tabellen bleiben stehen - deshalb mit 2.6)",
-               okr and ver() == 35 and stay == list(NEW26))
+                err25 = str(ex)
+            print(f"  (mit v2.5.0 zurueckgespielt: {err25[:200] or 'kein Fehler'})")
+            ok("Mit 2.5 zurueckgespielt: bricht ab, nichts geaendert (Schema-Stand, 2.6-Tabellen und -Daten wie vorher)",
+               "nichts geaendert" in err25 and "push_sub" in err25 and ver() == db.SCHEMA_VERSION and left26() == list(NEW26)
+               and q("SELECT title, updated_actor FROM note WHERE id=1", url=URL2) == [("nach dem Update", "svc:kollegin")])
             db.DATABASE_URL = URL2
             db.restore(bk)
             ok("Danach mit 2.6 zurueckgespielt: 2.6-Tabellen weg, Aufbau wie 2.5", not left26() and shape() == shape25)
