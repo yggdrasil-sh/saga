@@ -199,6 +199,20 @@ try:
        and texts(nb3) == ["Neu"] and nb3.get("template") is True, (txt[:300], texts(nb3)))
     vs = call("GET", f"/api/notes/{BUG}/versions", A)[1]
     ok("alter Inhalt im Versionsverlauf", isinstance(vs, list) and len(vs) >= 1, str(vs)[:200])
+
+    def vtexts(nid):
+        return [call("GET", f"/api/notes/{nid}/versions/{v['id']}", A)[1].get("text") or ""
+                for v in call("GET", f"/api/notes/{nid}/versions", A)[1] or []]
+    ok("alter Inhalt im Versionsverlauf (Text der Fassung)", any("Ursache" in x for x in vtexts(BUG)), vtexts(BUG))
+    # gleich langer Ersatz kurz nach dem letzten Speichern: trotzdem gesichert (5-Minuten-Drossel greift hier nicht)
+    err, txt = schema_call(T, id=D, update_templates=[{"template": BUG, "markdown": "## Alt"}])
+    err2, txt2 = schema_call(T, id=D, update_templates=[{"template": BUG, "markdown": "## Neu"}])
+    ok("zweimal kurz hintereinander ersetzt: beide alten Staende im Verlauf", not err and not err2
+       and any("Alt" in x for x in vtexts(BUG)) and texts(note(BUG)) == ["Neu"], (txt[:200], txt2[:200], vtexts(BUG)))
+    D2_ = jbody(tool(T, "create_database", title="Zweite", parent_id=R, properties=[{"name": "A", "type": "text"}])[1]).get("id")
+    err, txt = schema_call(T, id=D2_, update_templates=[{"template": BUG, "icon": TRANK}])
+    ok("update_templates: Vorlage einer anderen eigenen Datenbank per ID -> Fehler, unveraendert",
+       err is True and note(BUG).get("icon") == "🐞", txt[:200])
     err, txt = schema_call(T, id=D, update_templates=[{"template": "Bug-Bericht", "name": "bug-bericht "}])
     ok("update_templates: eigener Name (anders geschrieben) erlaubt", not err and note(BUG).get("title") == "bug-bericht", txt[:200])
     for why, a in (("Umbenennen auf vorhandenen Namen", [{"template": BUG, "name": "Feature"}]),
