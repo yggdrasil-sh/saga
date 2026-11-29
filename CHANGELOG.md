@@ -27,6 +27,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Ab Werk ist nichts Pflicht, bestehende Installationen verhalten sich unverändert; ein Feld ohne passende Spalte wird
   nicht verlangt. Gespeichert in `user_kv` (`memory.required`), keine Migration; das persönliche Backup trägt die
   Einstellung mit.
+- **Adressbuch im Web: Rückfrage bei ungespeicherten Änderungen (2398):** Wer im Kontakt-Formular etwas geändert hat und
+  es verlässt (Zurück, Abbrechen, „Zum Kontakt“, Escape, ✕ oder Klick neben die Einstellungen, einen anderen Kontakt
+  öffnen, Tab schließen), bekommt erst „Änderungen verwerfen?“ mit „Weiter bearbeiten“ und „Verwerfen“. Ohne echte
+  Änderung (nur Leerzeichen am Rand, Nummer anders geschrieben, leere Zeile, andere Reihenfolge) und nach dem Speichern
+  kommt keine Frage. Der Einstellungsdialog bietet dafür `HKSettings.guard`, die Rückfrage selbst ist `HK.askDiscard`.
 - **Formeln: vorheriger und nächster Eintrag (2373, [docs/APP-API.md](docs/APP-API.md) „Formeln“, Handbuch
   Datenbanken §6):** `prev(ausdruck, prop("Sortierung"))` und `next(…)` rechnen einen Ausdruck im Nachbar-Eintrag,
   z. B. Verbrauch eines Zählers mit `prop("HT") - prev(prop("HT"), prop("Ablesedatum"))`. Sortiert wird aufsteigend

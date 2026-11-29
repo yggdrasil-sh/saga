@@ -105,20 +105,35 @@
     openSettings(m[1]);
   });
 
-  var dlg = null, gearAt = 0, navDrop = null;
+  var dlg = null, gearAt = 0, navDrop = null, guards = [], showPane = null;
   // Kompatibel mit dem Zahnrad im Mitteilungs-Fenster (static/live.js oeffnet die Einstellungen mit 'account')
   document.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.lv-gear')) gearAt = Date.now(); }, true);
-  function closeSettings() { if (dlg) { dlg.remove(); dlg = null; document.removeEventListener('keydown', onKey); btn.focus(); } }
-  function onKey(e) { if (e.key === 'Escape' && !HK.menuOpen()) { e.preventDefault(); closeSettings(); } }
+  function closeSettings() { if (dlg) { dlg.remove(); dlg = null; guards = []; showPane = null; document.removeEventListener('keydown', onKey); btn.focus(); } }
+  // Ungespeicherte Eingaben (Bugs-DB 2398): Bereiche melden sich mit HKSettings.guard('<k>', fn) an, fn() = true solange
+  // beim Schliessen etwas verloren ginge. Schliessen durch die Person (✕, Escape, Klick daneben, erneutes Oeffnen) zeigt
+  // dann diesen Bereich und fragt erst (HK.askDiscard). HKSettings.close() von Programmteilen schliesst ohne Frage.
+  function blocked() {
+    for (var i = 0; i < guards.length; i++) { try { if (guards[i].fn()) return guards[i].k; } catch (e) { /* egal */ } }
+    return null;
+  }
+  function leave(then) {
+    var k = dlg && blocked();
+    if (!k) { then(); return; }
+    if (showPane) showPane(k);
+    HK.askDiscard().then(function (yes) { if (yes) { guards = []; then(); } });
+  }
+  function closeByUser() { leave(function () { closeSettings(); }); }
+  function onKey(e) { if (e.key === 'Escape' && !HK.menuOpen()) { e.preventDefault(); closeByUser(); } }
   function openSettings(focus) {
+    if (dlg && blocked()) { leave(function () { openSettings(focus); }); return false; }
     closeSettings();
     dlg = el('div', 'hk-modal'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', T('Einstellungen'));
     var card = el('div', 'hk-dialog hk-dialog-set'), head = el('div', 'hk-dlg-head');
     head.appendChild(el('h2', null, T('Einstellungen')));
-    var x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.setAttribute('aria-label', T('Schließen')); x.addEventListener('click', closeSettings);
+    var x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.setAttribute('aria-label', T('Schließen')); x.addEventListener('click', closeByUser);
     head.appendChild(x); card.appendChild(head);
     var body = el('div', 'hk-dlg-body'); card.appendChild(body); dlg.appendChild(card);
-    dlg.addEventListener('mousedown', function (e) { if (e.target === dlg) closeSettings(); });
+    dlg.addEventListener('mousedown', function (e) { if (e.target === dlg) closeByUser(); });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(dlg);
     // UX-39: Navigation links (wie Notion/Linear) statt Reiter in zwei Zeilen: Gruppen Konto · Arbeitsbereich ·
@@ -213,6 +228,7 @@
       if (focusHead) { var h = $pane(k); if (h) try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); } }
     }
     function $pane(k) { return document.getElementById('hk-pane-h-' + k); }
+    showPane = function (k) { if (btns[k] && cur !== k) show(k, false); else card.classList.remove('nav-list'); };
     if (focus === 'lang') focusLang = true;                   // Benutzermenue -> Sprache: Konto, Auswahl fokussiert
     // Glocke -> Zahnrad (static/live.js oeffnet 'account' und sucht #hk-notify-set): Mitteilungen zeigen
     if (focus === 'account' && Date.now() - gearAt < 800) focus = 'notify';
@@ -1237,7 +1253,7 @@
   bmLogo.n = 0;
   // Einzelnes Lesezeichen direkt vom Dashboard aus bearbeiten/anlegen (✎ an der Kachel, "+ Lesezeichen")
   function editBookmark(id) {
-    openSettings('bookmarks');
+    if (openSettings('bookmarks') === false) return;              // erst Rueckfrage wegen ungespeicherter Eingaben (2398)
     var box = dlg && dlg.querySelector('.hk-set-bookmarks > div:last-child');
     if (!box) return;
     if (!id) { bmForm(box, null, function () { changed = true; closeSettings(); }); return; }
@@ -1251,5 +1267,6 @@
     _close();
     if (changed && document.getElementById('bm-add')) { changed = false; location.reload(); }
   };
-  window.HKSettings = { open: openSettings, close: closeSettings, editBookmark: editBookmark };
+  window.HKSettings = { open: openSettings, close: closeSettings, editBookmark: editBookmark,
+                        guard: function (k, fn) { if (dlg) guards.push({ k: k, fn: fn }); } };
 })();

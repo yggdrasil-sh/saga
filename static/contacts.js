@@ -5,7 +5,8 @@
 // Ansichten im Bereich: Liste (Suche, "+ Neuer Kontakt", Landesvorwahl) -> Detail (feste Saga-Zeile mit "Nachricht",
 // tel:/mailto:, Anrede, Grussform, Bearbeiten, Loeschen) -> Formular (Name fuer mich, Anrede, Grussform, Nummern/Mails mit
 // Typ; 409: neuer Stand, Eingabe bleibt). Ein Kontakt vergibt keine Rechte; Saga-Adressen kommen nur aus gemeinsamen
-// Chats und sind hier nicht aenderbar. Alle Texte per textContent.
+// Chats und sind hier nicht aenderbar. Alle Texte per textContent. Ungespeicherte Eingaben im Formular (Bugs-DB 2398):
+// Zurueck/Abbrechen/"Zum Kontakt", Schliessen der Einstellungen und Verlassen des Tabs fragen erst (HK.askDiscard).
 (function () {
   'use strict';
   var HK = window.HK; if (!HK || !document.getElementById('hk-user')) return;
@@ -76,9 +77,18 @@
     var sec = el('section', 'hk-set hk-set-contacts'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Kontakte')));
     var box = el('div', 'kb'); sec.appendChild(box);
-    var S = { view: 'list', q: '', list: null, total: 0, cur: null, cc: undefined, seq: 0, dirty: false };
-    var me = { sec: sec, changed: changed };
+    var S = { view: 'list', q: '', list: null, total: 0, cur: null, cc: undefined, seq: 0, unsaved: null };
+    var me = { sec: sec, changed: changed, unsaved: function () { return sec.isConnected && dirty(); },
+               discard: function () { S.unsaved = null; } };
     live.push(me);
+    // Ungespeicherte Eingaben im Formular (Bugs-DB 2398): Schliessen der Einstellungen fragt erst (static/settings.js)
+    if (window.HKSettings && HKSettings.guard) HKSettings.guard('contacts', me.unsaved);
+    function dirty() { return S.view === 'form' && !!S.unsaved && S.unsaved(); }
+    // Formular verlassen (Zurueck, Abbrechen, "Zum Kontakt"): mit Aenderungen erst fragen, "Verwerfen" geht ohne Speichern
+    function leaveForm(go) {
+      if (!dirty()) { go(); return; }
+      HK.askDiscard().then(function (yes) { if (yes) go(); });
+    }
 
     // --- Liste -----------------------------------------------------------------------------------------------------
     var listBox = null, listUl = null, countP = null, qIn = null;
@@ -220,7 +230,7 @@
       li.appendChild(t); return li;
     }
     function drawDetail(c) {
-      S.view = 'detail'; S.cur = c; S.dirty = false; box.textContent = '';
+      S.view = 'detail'; S.cur = c; S.unsaved = null; box.textContent = '';
       box.appendChild(backBtn(T('Alle Kontakte'), function () { showList(true); }));
       box.appendChild(head(c));
       var ul = el('ul', 'kb-lines'); ul.setAttribute('aria-label', T('Adressen'));
@@ -320,9 +330,23 @@
         }).filter(function (a) { return a.value; });
       }, set: function (list) { ul.textContent = ''; list.forEach(row); upd(); } };
     }
+    // Vergleichsstand des Formulars (Bugs-DB 2398): Raender ohne Leerzeichen, Nummern ohne Trenner (Anzeige "+49 170…"),
+    // leere Zeilen weg, Adressen sortiert - nur echte Aenderungen zaehlen, nicht Leerzeichen am Rand oder die Reihenfolge
+    function snap(own, form, sal, addrs) {
+      var a = (addrs || []).map(function (x) {
+        var v = String(x.value || '').trim();
+        if (x.kind === 'e164') v = v.replace(/[\s().\/-]/g, '');
+        return v ? JSON.stringify([x.kind, v, x.type || '']) : '';
+      }).filter(Boolean).sort();
+      return JSON.stringify([String(own || '').trim(), form || '', String(sal || '').trim(), a]);
+    }
+    function snapOf(c) {
+      if (!c) return snap('', '', '', []);
+      return snap(c.own_name, c.form, c.salutation, (c.addrs || []).filter(function (a) { return a.kind === 'e164' || a.kind === 'email'; }));
+    }
     function showForm(c) {
-      var isNew = !c, base = c;
-      S.view = 'form'; S.dirty = false; box.textContent = '';
+      var isNew = !c, base = c, start = snapOf(c);
+      S.view = 'form'; S.unsaved = null; box.textContent = '';
       box.appendChild(backBtn(isNew ? T('Alle Kontakte') : T('Zurück zum Kontakt'), cancel));
       var h = el('h4', 'kb-name kb-form-h', isNew ? T('Neuer Kontakt') : T('{name} bearbeiten', { name: c.name })); h.tabIndex = -1;
       box.appendChild(h);
@@ -350,17 +374,16 @@
       var bar = el('div', 'hk-actions'), sv = el('button', 'btn btn-primary kb-save', isNew ? T('Anlegen') : T('Speichern')), cc = el('button', 'btn kb-cancel', T('Abbrechen'));
       sv.type = 'submit'; cc.type = 'button'; bar.appendChild(sv); bar.appendChild(cc); f.appendChild(bar);
       var st = el('p', 'hk-status kb-err'); st.setAttribute('role', 'alert'); f.appendChild(st);
-      f.addEventListener('input', function () { S.dirty = true; });
-      f.addEventListener('change', function () { S.dirty = true; });
+      S.unsaved = function () { return snap(nm.value, fm.value, sal.value, tels.values().concat(mails.values())) !== start; };
       cc.addEventListener('click', cancel);
-      function cancel() { if (isNew) showList(true); else drawDetail(base); }
+      function cancel() { leaveForm(function () { if (isNew) showList(true); else drawDetail(base); }); }
       function noteText(text, jump) {
         note.textContent = ''; note.className = 'kb-note' + (text ? ' on' : '');
         if (!text) return;
         note.appendChild(el('span', null, text));
         if (jump) {
           var a = el('button', 'linkbtn kb-jump', T('Zum Kontakt')); a.type = 'button';
-          a.addEventListener('click', function () { showDetail(jump, false); }); note.appendChild(document.createTextNode(' ')); note.appendChild(a);
+          a.addEventListener('click', function () { leaveForm(function () { showDetail(jump, false); }); }); note.appendChild(document.createTextNode(' ')); note.appendChild(a);
         }
       }
       f.addEventListener('submit', function (e) {
@@ -374,7 +397,7 @@
         if (!isNew) body.ver = base.ver;
         sv.disabled = true;
         (isNew ? api('POST', '/api/contacts', body) : api('PATCH', '/api/contacts/' + base.id, body)).then(function (r) {
-          S.list = null; S.dirty = false;
+          S.list = null; S.unsaved = null;
           HK.toast(isNew ? T('Kontakt angelegt.') : T('Kontakt gespeichert.'));
           drawDetail(r);
         }).catch(function (err) {
@@ -382,7 +405,7 @@
           var d = err.data || {};
           if (err.status === 409 && d.contact && !isNew) {
             // anderswo geaendert: neuen Stand uebernehmen, Eingabe bleibt stehen - erneut "Speichern" schreibt sie
-            base = d.contact; S.cur = d.contact;
+            base = d.contact; S.cur = d.contact; start = snapOf(base);   // Vergleich mit dem neuen Stand des Servers
             noteText(T('Dieser Kontakt wurde inzwischen anderswo geändert. Der neue Stand ist geladen, deine Eingaben stehen noch hier – prüfe sie und speichere erneut.'));
             return;
           }
@@ -421,6 +444,12 @@
     if (p && p.id) showDetail(p.id, !!p.edit); else showList(false);
   }
 
+  // Tab schliessen, neu laden, wegnavigieren mit ungespeichertem Formular: Rueckfrage des Browsers (Bugs-DB 2398)
+  window.addEventListener('beforeunload', function (e) {
+    if (!live.some(function (x) { return x.unsaved(); })) return;
+    e.preventDefault(); e.returnValue = '';
+  });
+
   document.addEventListener('hk-live', function (e) {
     var t = e.detail && e.detail.type, d = (e.detail && e.detail.data) || {};
     // Neuaufbau des Live-Kanals (live.hello nach Unterbrechung) bzw. resync: Ereignisse koennen gefehlt haben -> neu laden
@@ -432,6 +461,12 @@
   // Kontakt direkt oeffnen (z. B. aus dem Chat): Einstellungen > Kontakte, Detail bzw. Formular
   function open(id, opts) {
     if (!window.HKSettings) return;
+    // offenes Formular mit ungespeicherten Eingaben (2398): erst fragen, nach "Verwerfen" das gewuenschte Ziel oeffnen
+    var busy = live.filter(function (x) { return x.unsaved(); });
+    if (busy.length) {
+      HK.askDiscard().then(function (yes) { if (yes) { busy.forEach(function (x) { x.discard(); }); open(id, opts); } });
+      return;
+    }
     pending = { id: +id || 0, edit: !!(opts && opts.edit) };
     HKSettings.open('contacts');
     pending = null;

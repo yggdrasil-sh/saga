@@ -11,7 +11,11 @@
 // zweites Speichern gewinnt), doppelter Wert (409 mit "Zum Kontakt"), Neuer Kontakt, Loeschen mit Rueckfrage, Live
 // (zweiter Tab: Liste und offenes Detail), "Nachricht" oeffnet den Direkt-Chat, "Kontakt bearbeiten …" im Chat-Dialog,
 // nur textContent (Name mit HTML), keine Anmeldenamen anderer, keine waagerechte Rolle am Handy, keine Seitenfehler.
-// Bilder (SHOTS): schmal 390x844 und breit 1440x900, hell und dunkel - Navigation, Liste, Detail, Bearbeiten, Chat-Menue.
+// Ungespeicherte Eingaben (Bugs-DB 2398): geaendert -> Escape/✕/Klick daneben/Zurueck/Abbrechen/erneutes Oeffnen/"Zum
+// Kontakt"/Tab schliessen fragen ("Weiter bearbeiten" behaelt die Eingabe); ohne echte Aenderung (Raender, Nummer ohne
+// Abstand, leere Zeile, andere Reihenfolge) und nach Speichern keine Rueckfrage.
+// Bilder (SHOTS): schmal 390x844 und breit 1440x900, hell und dunkel - Navigation, Liste, Detail, Bearbeiten, Chat-Menue;
+// breit hell dazu verwerfen-1-geaendert/verwerfen-2-nach-escape (2398, mit NUR_BILDER=1 auch als Vorher-Bild).
 // NUR_BILDER=1: nur Bilder, ohne Pruefungen - laeuft auch gegen einen Stand ohne diese Web-Teile (Vorher-Bilder: Navigation
 // ohne Kontakte, Chat-Menue ohne "Kontakt bearbeiten …"). Kein waitForFunction (CSP ohne eval).
 'use strict';
@@ -197,6 +201,113 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       x = await until(async () => { const y = await pane(A); return y && !y.form && y.name ? y : null; }, 6000);
       ok('Zweites Speichern gewinnt', x && x.facts.indexOf('Servus Ben') >= 0, x && x.facts);
 
+      // --- Ungespeicherte Eingaben (Bugs-DB 2398) -------------------------------------------------------------------
+      const askUp = () => until(async () => !!(await A.$('.hk-ask .btn-destr')), 3000);
+      const noAsk = async () => { await A.waitForTimeout(400); return !(await A.$('.hk-ask')); };
+      const setOpen = async () => !!(await A.$('.hk-dialog-set'));
+      const setGone = async () => await until(async () => !(await setOpen()), 3000) && await noAsk();
+      const formSal = () => A.evaluate(() => (document.querySelector('#hk-pane-contacts .kb-sal') || {}).value);
+      // Tab schliessen: preventDefault im beforeunload-Ereignis = der Browser fragt
+      const bu = () => A.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+      const editB = async () => { await A.click('#hk-pane-contacts .kb-edit'); await A.waitForSelector('#hk-pane-contacts .kb-form'); };
+      const toB = async () => { await openContacts(A); await rowClick(A, 'Benni'); await detailOpen(A); };
+      const keep = '.hk-ask .btn:not(.btn-destr)', drop = '.hk-ask .btn-destr';
+      // ohne echte Aenderung: Leerzeichen am Rand, Nummer ohne Abstand, leere Zeile
+      await editB();
+      await A.fill('#hk-pane-contacts .kb-sal', '  Servus Ben ');
+      await A.fill('#hk-pane-contacts .kb-own', 'Benni ');
+      await A.fill('#hk-pane-contacts .kb-fs-tel .kb-addr-v', '+491701234567');
+      await A.click('#hk-pane-contacts .kb-add-mail');
+      ok('2398 ohne echte Aenderung: Tab schliessen ohne Rueckfrage', !(await bu()));
+      await A.click('#hk-pane-contacts .kb-back');
+      x = await until(async () => { const y = await pane(A); return y && !y.form && y.name ? y : null; }, 3000);
+      ok('2398 ohne echte Aenderung (Raender, Nummer ohne Abstand, leere Zeile): Zurueck ohne Rueckfrage', !!x && await noAsk(), x);
+      await editB();
+      await A.keyboard.press('Escape');
+      ok('2398 ohne Aenderung: Escape schliesst die Einstellungen ohne Rueckfrage', await setGone());
+      // geaendert: Escape fragt, "Weiter bearbeiten" behaelt die Eingabe
+      await toB(); await editB();
+      await A.fill('#hk-pane-contacts .kb-sal', 'Moin Ben');
+      ok('2398 geaendert: Tab schliessen fragt (beforeunload)', await bu());
+      await A.keyboard.press('Escape');
+      let up = await askUp();
+      const askTxt = up ? await A.textContent('.hk-ask') : '';
+      ok('2398 geaendert -> Escape: Rueckfrage mit "Weiter bearbeiten" und "Verwerfen"', up && /Änderungen verwerfen\?/.test(askTxt)
+         && /Weiter bearbeiten/.test(askTxt) && /Verwerfen/.test(askTxt), askTxt);
+      await shot(A, 'verwerfen-frage-breit-hell');
+      const foc = await A.evaluate(() => document.activeElement && document.activeElement.textContent);
+      ok('2398 Fokus in der Rueckfrage auf "Weiter bearbeiten"', foc === 'Weiter bearbeiten', foc);
+      await A.click(keep);
+      ok('2398 Weiter bearbeiten: Einstellungen offen, Eingabe steht noch', await noAsk() && await setOpen() && await formSal() === 'Moin Ben', await formSal());
+      await A.click('.hk-dialog-set .hk-dlg-head button[aria-label="Schließen"]');
+      up = await askUp();
+      await A.keyboard.press('Escape');
+      ok('2398 ✕ fragt, Escape in der Rueckfrage behaelt die Eingabe', up && await noAsk() && await setOpen() && await formSal() === 'Moin Ben');
+      await A.mouse.click(4, 4);                                       // neben den Dialog (Hintergrund der Einstellungen)
+      up = await askUp(); if (up) await A.click(keep);
+      ok('2398 Klick neben die Einstellungen fragt', up && await setOpen() && await formSal() === 'Moin Ben');
+      await A.evaluate(id => HKContacts.open(id), cB.id);             // wie "Kontakt bearbeiten …" im Chat
+      up = await askUp(); if (up) await A.click(keep);
+      ok('2398 erneutes Oeffnen (HKContacts.open) fragt, Eingabe bleibt', up && await formSal() === 'Moin Ben');
+      await A.click('#hk-pane-contacts .kb-back');
+      up = await askUp(); if (up) await A.click(keep);
+      ok('2398 Zurueck fragt, Eingabe bleibt', up && await formSal() === 'Moin Ben');
+      await A.click('#hk-pane-contacts .kb-cancel');
+      up = await askUp(); if (up) await A.click(drop);
+      x = await until(async () => { const y = await pane(A); return y && !y.form && y.name ? y : null; }, 3000);
+      ok('2398 Abbrechen fragt, Verwerfen: alter Stand, nichts gespeichert', up && x && x.facts.indexOf('Servus Ben') >= 0
+         && (await papi(A, 'GET', '/api/contacts/' + cB.id)).d.salutation === 'Servus Ben', x && x.facts);
+      ok('2398 nach Verwerfen: Tab schliessen ohne Rueckfrage', !(await bu()));
+      // nach Speichern keine Rueckfrage (zweite Mail fuer den Reihenfolge-Fall)
+      await editB();
+      await A.click('#hk-pane-contacts .kb-add-mail');
+      await A.fill('#hk-pane-contacts .kb-fs-mail li:nth-child(2) .kb-addr-v', 'ben2@example.org');
+      await A.click('#hk-pane-contacts .kb-save');
+      x = await until(async () => { const y = await pane(A); return y && !y.form && y.name && y.mail.length === 2 ? y : null; }, 6000);
+      ok('2398 geaendert und gespeichert: Tab schliessen ohne Rueckfrage', !!x && !(await bu()), x && x.mail);
+      await A.keyboard.press('Escape');
+      ok('2398 nach Speichern: Escape schliesst ohne Rueckfrage', await setGone());
+      // nur andere Reihenfolge: erste Mail entfernen und am Ende gleich wieder anfuegen
+      await toB(); await editB();
+      await A.click('#hk-pane-contacts .kb-fs-mail li:nth-child(1) .kb-addr-rm');
+      await A.click('#hk-pane-contacts .kb-add-mail');
+      await A.fill('#hk-pane-contacts .kb-fs-mail li:nth-child(2) .kb-addr-v', 'ben@example.org');
+      await A.selectOption('#hk-pane-contacts .kb-fs-mail li:nth-child(2) .kb-addr-t', 'work');
+      ok('2398 nur andere Reihenfolge: Tab schliessen ohne Rueckfrage', !(await bu()));
+      await A.keyboard.press('Escape');
+      ok('2398 nur andere Reihenfolge: Escape ohne Rueckfrage', await setGone());
+      // Neuer Kontakt: leer ohne Rueckfrage, mit Namen fragt Zurueck; Verwerfen legt nichts an
+      await openContacts(A);
+      await A.click('#hk-pane-contacts .kb-new'); await A.waitForSelector('#hk-pane-contacts .kb-form');
+      await A.click('#hk-pane-contacts .kb-back');
+      ok('2398 Neuer Kontakt ohne Eingabe: Zurueck ohne Rueckfrage', await noAsk() && !!(await A.$('#hk-pane-contacts .kb-new')));
+      await A.click('#hk-pane-contacts .kb-new'); await A.waitForSelector('#hk-pane-contacts .kb-form');
+      await A.fill('#hk-pane-contacts .kb-own', 'Nie Gespeichert');
+      await A.click('#hk-pane-contacts .kb-back');
+      up = await askUp(); if (up) await A.click(drop);
+      ok('2398 Neuer Kontakt mit Namen: Zurueck fragt, Verwerfen legt nichts an', up && !!(await until(() => A.$('#hk-pane-contacts .kb-new'), 3000))
+         && !((await papi(A, 'GET', '/api/contacts?q=Gespeichert')).d.contacts || []).length);
+      // echter Browser-Dialog beim Schliessen des Tabs (beforeunload), Abbrechen = Tab bleibt
+      {
+        const P = await A.context().newPage();
+        P.on('pageerror', e => { errs.push('P: ' + e.message); });
+        await P.goto(BASE + '/dashboard'); await P.waitForTimeout(1200);
+        await P.evaluate(() => HKSettings.open('contacts'));
+        await P.waitForSelector('#hk-pane-contacts .kb-item');
+        for (const r of await P.$$('#hk-pane-contacts .kb-item')) if (((await r.textContent()) || '').includes('Benni')) { await r.click(); break; }
+        await P.waitForSelector('#hk-pane-contacts .kb-edit'); await P.click('#hk-pane-contacts .kb-edit');
+        await P.waitForSelector('#hk-pane-contacts .kb-sal');
+        await P.click('#hk-pane-contacts .kb-sal'); await P.keyboard.type(' und Anna');
+        let dt = null;
+        const got = new Promise(res => P.once('dialog', d => { dt = d.type(); d.dismiss().catch(() => {}).then(res); }));
+        await P.close({ runBeforeUnload: true });
+        await Promise.race([got, sleep(4000)]);
+        await P.waitForTimeout(300);
+        ok('2398 Tab schliessen: Browser fragt (beforeunload), Abbrechen behaelt den Tab', dt === 'beforeunload' && !P.isClosed(), [dt, P.isClosed()]);
+        if (!P.isClosed()) await P.close();
+      }
+      await toB();
+
       // --- Landesvorwahl, Neuer Kontakt, doppelter Wert --------------------------------------------------------------
       await A.click('#hk-pane-contacts .kb-back');
       await A.waitForSelector('#hk-pane-contacts .kb-cc-in');
@@ -229,8 +340,10 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       await A.click('#hk-pane-contacts .kb-save');
       await A.waitForSelector('#hk-pane-contacts .kb-jump', { timeout: 5000 }).catch(() => {});
       await A.click('#hk-pane-contacts .kb-jump').catch(() => {});
+      const upJ = await until(async () => !!(await A.$('.hk-ask .btn-destr')), 3000);
+      if (upJ) await A.click('.hk-ask .btn-destr');
       x = await detailOpen(A);
-      ok('"Zum Kontakt" oeffnet den vorhandenen Kontakt', x && x.name === 'Carla Test', x && x.name);
+      ok('"Zum Kontakt" fragt (Eingabe ungespeichert, 2398), nach Verwerfen der vorhandene Kontakt', upJ && x && x.name === 'Carla Test', [upJ, x && x.name]);
 
       // --- nur textContent ------------------------------------------------------------------------------------------
       r = await papi(A, 'POST', '/api/contacts', { own_name: '<img src=x onerror=alert(1)> Xaver', addrs: [{ kind: 'email', value: 'xaver@example.org' }] });
@@ -335,6 +448,9 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
 
     // --- Bilder: schmal/breit, hell/dunkel -----------------------------------------------------------------------------
     if (SHOTS && !FF || NUR) {
+      // Leselimit /api/contacts (60 je Minute und Konto, gleitend): die Pruefungen oben brauchen es fast auf - die Bilder
+      // laden noch ~20 Mal, also erst das Fenster leer laufen lassen
+      if (!NUR && web) { note('Bilder: 61 s Pause wegen des Leselimits'); await sleep(61000); }
       for (const [scheme, narrow] of [['light', false], ['dark', false], ['light', true], ['dark', true]]) {
         const tag = (narrow ? 'schmal' : 'breit') + '-' + (scheme === 'dark' ? 'dunkel' : 'hell');
         const q = await session(browser, U1, E.SAGA_PASS, { scheme, viewport: narrow ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
@@ -356,6 +472,19 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
             await shot(q, 'bearbeiten-unten-' + tag);
           }
           ok((narrow ? 'Handy ' : 'Breit ') + scheme + ': Einstellungen ohne waagerechte Rolle', w[0] <= w[1], w);
+        }
+        if (web && scheme === 'light' && !narrow) {
+          // 2398 Vorher/Nachher: Formular geaendert, dann Escape (vorher: Einstellungen einfach zu, nachher: Rueckfrage)
+          if (!(await q.$('#hk-pane-contacts .kb-form'))) {
+            await openContacts(q); await rowClick(q, NUR ? nB : 'Benni'); await detailOpen(q);
+            await q.click('#hk-pane-contacts .kb-edit'); await q.waitForSelector('#hk-pane-contacts .kb-form');
+          }
+          await q.evaluate(() => { const b = document.querySelector('.hk-dialog-set .hk-dlg-body'); if (b) b.scrollTop = 0; });
+          await q.fill('#hk-pane-contacts .kb-sal', 'Moin Ben');
+          await shot(q, 'verwerfen-1-geaendert-' + tag);
+          await q.keyboard.press('Escape');
+          await shot(q, 'verwerfen-2-nach-escape-' + tag);
+          if (await q.$('.hk-ask .btn-destr')) await q.click('.hk-ask .btn-destr');
         }
         await closeAll(q);
         await chatKeys(q, U1);

@@ -516,6 +516,13 @@
     });
   }
 
+  // Ungespeicherte Eingaben (Bugs-DB 2398): gemeinsame Rueckfrage vor dem Verlassen eines Formulars. true = verwerfen,
+  // false = weiter bearbeiten (auch Escape/Klick daneben). Fokus auf "Weiter bearbeiten" - Enter verliert nichts.
+  function askDiscard(text) {
+    return ask({ title: window.T('Änderungen verwerfen?'), text: text || window.T('Deine Änderungen sind noch nicht gespeichert.'),
+                 ok: window.T('Verwerfen'), cancel: window.T('Weiter bearbeiten'), danger: true });
+  }
+
   // Profilbild der KI (2.1, Persona aus /api/ai/status bzw. /api/ai/persona): neutrales Symbol, darueber das Bild,
   // sobald es geladen ist (404/Fehler = Symbol bleibt). px = Anzeigegroesse.
   function aiAvatar(persona, px, cls) {
@@ -657,7 +664,7 @@
   }
   window.HK = { personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
                 openMenu: openMenu, closeMenu: closeMenu, lastMenuOwner: function () { return lastOwner; }, menuItem: menuItem, menuLabel: menuLabel,
-                menuOpen: function () { return !!menuOwner; }, report: report, empty: emptyState, closeSub: closeSub, ask: ask, urlNode: urlNode, fmtNodes: fmtNodes, fieldMsg: fieldMsg,
+                menuOpen: function () { return !!menuOwner; }, report: report, empty: emptyState, closeSub: closeSub, ask: ask, askDiscard: askDiscard, urlNode: urlNode, fmtNodes: fmtNodes, fieldMsg: fieldMsg,
                 tasks: TS, panelFocus: panelFocus, focusables: focusables,
                 smooth: function () { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; } };   // A11Y-07
   // Hell/Dunkel (static/theme-boot.js): wirksamer Modus statt matchMedia; Aenderungen per Ereignis 'hk-theme' auf window
