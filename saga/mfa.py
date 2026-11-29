@@ -471,11 +471,12 @@ def security_page(request: Request):
     if not uid:                                       # z. B. aus den App-Einstellungen geoeffnet - ohne Sitzung kein Name
         return RedirectResponse("/login?next=/security", status_code=303)
     info = user_info(uid)
-    nxt = request.session.get("mfa_next") or "/"
+    from saga.web_auth import _next                  # hier statt oben: web_auth importiert mfa
+    nxt = _next(request.session.get("mfa_next") or "/")   # dieselbe Pruefung wie beim Anmelden, mit Query (Bugs-DB 2343)
     # ?user=<Anmeldename> (App "Im Browser verwalten"): ist hier ein ANDERES Konto angemeldet, deutlich darauf hinweisen
     want = (request.query_params.get("user") or "").strip()[:100]
     other = want if want and want.lower() != uid.lower() else ""
-    html = tmpl.get_template("security.html").render(title=title(), v=ASSET_V, name=info["name"], nxt=nxt if nxt in ("/", "/notes", "/app/handoff") else "/",
+    html = tmpl.get_template("security.html").render(title=title(), v=ASSET_V, name=info["name"], nxt=nxt,
                                                      need=bool(request.session.get("mfa_setup")) and required(info) and not has_mfa(uid),
                                                      me=uid, other=other, csrf=_csrf_tok(request))
     return HTMLResponse(html, headers=SEC_HEADERS)

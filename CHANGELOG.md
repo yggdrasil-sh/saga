@@ -470,6 +470,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Anmeldung: Ziel samt Query bleibt erhalten (2343):** Wer abgemeldet z. B. `/notes?settings=calendar` öffnet (so öffnen
+  die Apps „Kalender verbinden“), landet nach der Anmeldung wieder genau dort und nicht nur auf „Seiten“. Das gilt jetzt
+  auch, wenn die Richtlinie zuerst die Einrichtung eines zweiten Faktors verlangt: „Weiter“ auf „Anmeldung &
+  Sicherheit“ führt zum ursprünglichen Ziel. Weiterhin nur eigene Pfade mit schlichter Query (kein offener Redirect).
 - **Fehlermeldungen: keine rohen Python-Texte mehr in API-Antworten (2392):** Seit Russisch und Thai im Katalog sind,
   galt jede Meldung mit Leerzeichen als „eigene Meldung“ (die Thai-Aufzählung `{a} {b}` besteht nur aus Platzhaltern).
   So kam z. B. bei `PATCH /api/notes/<id>` mit `parent_id: "x"` wieder `invalid literal for int()` statt

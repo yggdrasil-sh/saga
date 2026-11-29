@@ -2,7 +2,7 @@
 nach der Anmeldung zurueck auf Pfad + Query. Kein offener Redirect: fremde Hosts, //, unbekannte Pfade, Sonderzeichen in der
 Query und /app/handoff mit Query fallen auf "/". Wegwerf-Konto az-*, raeumt auf.
 Umgebung wie die anderen Tests (HK_TEST_BASE, BASE_URL, SESSION_SECRET, Postgres ueber db.py)."""
-import os, sys, urllib.parse
+import html, os, re, sys, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import auth  # noqa: E402
 from db import connect  # noqa: E402
@@ -71,7 +71,24 @@ try:
     # Abmelden mit Sitzung (fetch, X-Saga): Ziel samt Query ebenso codiert
     s, d = w.api("POST", "/logout?next=" + urllib.parse.quote("/notes?a=1&b=2", safe=""))
     ok(f"Abmelden mit Sitzung: Ziel samt Query codiert ({d})", s == 200 and d.get("next") == "/login?bye=1&next=/notes%3Fa%3D1%26b%3D2")
+
+    # --- Erzwungene 2FA-Einrichtung: "Weiter" auf /security fuehrt zum Ziel samt Query (Rest von 2343) -------------------
+    mfa_old = auth.settings(fresh=True).get("mfa")
+    auth.save_setting("mfa", {"require": "all", "oidc_mfa": False, "oidc_acr": ""}); time.sleep(5.5)   # 5 s Zwischenspeicher
+    for path, want in [("/notes?settings=calendar", "/notes?settings=calendar"), ("/dashboard?tab=heute", "/dashboard?tab=heute"),
+                       ("/notes?x=a/b", "/notes")]:
+        w3 = Client(B, HOST)
+        s, loc, _ = w3.req("GET", path)
+        s2, loc2, _ = w3.post("/login", {"username": "az-user", "password": PW}, src=loc)
+        s3, _, body = w3.req("GET", "/security")
+        m = re.search(r'id="sec-next" href="([^"]*)"', body)
+        got = html.unescape(m.group(1)) if m else None
+        ok(f"2FA verlangt: {path} -> /security, Weiter -> {got}", s2 == 303 and loc2 == "/security" and s3 == 200 and got == want)
 finally:
+    try:
+        auth.save_setting("mfa", mfa_old if isinstance(mfa_old, dict) else {"require": "none", "oidc_mfa": False, "oidc_acr": ""})
+    except NameError:
+        pass
     cleanup()
 print(f"{sum(res)}/{len(res)} ok")
 sys.exit(0 if all(res) else 1)
