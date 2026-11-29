@@ -2606,9 +2606,14 @@ async def api_ai_report(request: Request):
     return await asyncio.to_thread(run)
 
 
+_HIST_ON = (True, 1, "1", "true", "on")
+_HIST_OFF = (False, 0, "0", "false", "off")
+
+
 @router.put("/api/ai/settings")
 async def api_ai_settings(request: Request):
-    """Eigener Verlauf an/aus: {history: bool}. Aus = gespeicherter Verlauf wird geloescht.
+    """Eigener Verlauf an/aus: {history: bool}. Aus = gespeicherter Verlauf wird geloescht (nur bei ausdruecklichem false;
+    Body ohne history und ohne sources oder history kein Wahrheitswert -> 400, Bugs-DB 2350).
     2.6 K-A4: {sources: {pages?, tasks?, calendar?, chat?: bool}} - was der Assistent lesen darf (Standard: alles an; nur
     genannte Quellen aendern sich). Nur sources ohne history laesst den Verlauf unberuehrt; Antwort nennt beides, was kam."""
     uid = _api_guard(request)
@@ -2618,8 +2623,14 @@ async def api_ai_settings(request: Request):
     srcs = b.get("sources") if isinstance(b, dict) else None
     if srcs is not None and not ai_ctx.valid(srcs):
         return _bad(t("ungültige Angabe"))
-    touch_hist = srcs is None or "history" in b          # wie bisher: ohne Angabe = Verlauf aus
-    on = _bool(b.get("history"))
+    # Bugs-DB 2350: Verlauf nur bei ausdruecklicher Angabe aendern - ein leerer/anderer Body loeschte ihn frueher
+    touch_hist = isinstance(b, dict) and "history" in b
+    if not touch_hist and srcs is None:
+        return _bad(t("ungültige Angabe"))
+    hv = b.get("history") if touch_hist else None
+    if touch_hist and hv not in _HIST_ON and hv not in _HIST_OFF:
+        return _bad(t("ungültige Angabe"))
+    on = touch_hist and hv in _HIST_ON
 
     def run():
         c = cfg()

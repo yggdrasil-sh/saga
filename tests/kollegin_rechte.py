@@ -253,6 +253,10 @@ def run():
                 {"sources": {f"x{i}": False for i in range(500)}, "history": False}):
         s, d = K.req("PUT", "/api/ai/settings", A, bad)
         ok(f"PUT history aus + falsche sources -> 400, Verlauf NICHT geloescht ({s}, {nhist()})", s == 400 and nhist() == n0)
+    # Bugs-DB 2350: ohne ausdrueckliches history: false wird nichts geloescht
+    for bad in ({}, {"andere": 1}, {"history": None}, {"history": "vielleicht"}, {"history": []}):
+        s, d = K.req("PUT", "/api/ai/settings", A, bad)
+        ok(f"PUT {bad} -> 400, Verlauf NICHT geloescht ({s}, {nhist()})", s == 400 and nhist() == n0)
     s, d = K.req("PUT", "/api/ai/settings", A, {"history": True})
     ok(f"Alte App: PUT {{history: true}} -> genau {{history: true}} ({d})", s == 200 and d == {"history": True} and nhist() == n0)
     s, d = K.req("PUT", "/api/ai/settings", A, {"history": True, "sources": {"calendar": False}})
