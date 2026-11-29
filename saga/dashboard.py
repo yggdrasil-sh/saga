@@ -232,12 +232,18 @@ def _saga_on(uid):
     return ai_saga.side_on(uid)
 
 
+def _login_next(request, path):
+    """Bugs-DB 2343: zur Anmeldung mit Pfad UND Query als Ruecksprungziel (web_auth._next prueft beim Ankommen)."""
+    q = request.url.query
+    return "/login?next=" + quote(path + ("?" + q if q and len(q) <= 400 else ""), safe="/")
+
+
 @router.get("/notes", response_class=HTMLResponse)
 def notes_page(request: Request):
     """Eigene Seite fuer die Notizen (Seitenbaum + Editor im ganzen Fenster)."""
     uid = _session_user(request)
     if not uid:
-        return RedirectResponse("/login?next=/notes", status_code=303)
+        return RedirectResponse(_login_next(request, "/notes"), status_code=303)
     if (go := mfa.setup_redirect(request, uid)) is not None:     # Richtlinie: erst den zweiten Faktor einrichten
         return go
     # ?embed=1: schlanke Ansicht fuer das Peek-Fenster - NUR diese Variante darf eingebettet werden,
@@ -273,9 +279,10 @@ def _dashboard(request, start):
     uid = _session_user(request)
     if not uid:
         if not start:
-            return RedirectResponse("/login?next=/dashboard", status_code=303)
+            return RedirectResponse(_login_next(request, "/dashboard"), status_code=303)
         # Besucher ohne Anmeldung: vom Admin gewaehlte oeffentliche Startseite (sonst wie bisher zur Anmeldung)
-        return publish.home_response(request) or RedirectResponse("/login", status_code=303)
+        return publish.home_response(request) or RedirectResponse(_login_next(request, "/") if request.url.query else "/login",
+                                                                   status_code=303)
     if (go := mfa.setup_redirect(request, uid)) is not None:
         return go
     if start and (sp := start_page(uid)):

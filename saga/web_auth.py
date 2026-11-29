@@ -3,7 +3,7 @@ import os
 import re
 import secrets
 import time
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from fastapi import Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
@@ -30,8 +30,20 @@ _NEXT_OAUTH = re.compile(r"/oauth/authorize\?r=[A-Za-z0-9_-]{20,40}")    # 2.6 (
 _NEXT_SHARE = re.compile(r"/saga\?share=[0-9a-f]{32}")                     # 2.6 (Bugs-DB 2275): PWA-Teilen-Ziel nach der Anmeldung
 
 
+_NEXT_QUERY = re.compile(r"[A-Za-z0-9_.~%=&+-]{1,400}")                    # Bugs-DB 2343: Query eines erlaubten Ziels
+
+
 def _next(v):
-    return v if v in NEXT_ALLOWED or (isinstance(v, str) and (_NEXT_OAUTH.fullmatch(v) or _NEXT_SHARE.fullmatch(v))) else "/"
+    """Ruecksprungziel nach der Anmeldung: nur feste eigene Pfade (kein offener Redirect). Bugs-DB 2343: ein erlaubter Pfad
+    darf eine schlichte Query behalten (/notes?settings=calendar), ausser /app/handoff."""
+    if not isinstance(v, str):
+        return "/"
+    if v in NEXT_ALLOWED or _NEXT_OAUTH.fullmatch(v) or _NEXT_SHARE.fullmatch(v):
+        return v
+    p, sep, q = v.partition("?")
+    if sep and p in NEXT_ALLOWED and p != "/app/handoff" and _NEXT_QUERY.fullmatch(q):
+        return v
+    return "/"
 
 
 PROXY_WARN = {"at": 0.0, "ip": ""}      # zuletzt erkannter, nicht vertrauter Reverse Proxy (Hinweis im Admin-Bereich)
@@ -417,7 +429,7 @@ async def logout_page(request: Request):
     eine Rueckfrage mit Formular (POST + CSRF), ohne Sitzung weiter zur Anmeldung."""
     nxt = _next(request.query_params.get("next"))
     if not request.session.get("uid") and not request.session.get("mfa_u"):
-        return RedirectResponse("/login?bye=1" + ("&next=" + nxt if nxt != "/" else ""), status_code=303)
+        return RedirectResponse("/login?bye=1" + ("&next=" + quote(nxt, safe="/") if nxt != "/" else ""), status_code=303)
     return _auth_page(request, "logout.html", nxt=nxt)
 
 

@@ -1,0 +1,72 @@
+"""Ruecksprungziel nach der Anmeldung (Bugs-DB 2343): /notes?settings=calendar ohne Sitzung -> /login?next=... mit Query,
+nach der Anmeldung zurueck auf Pfad + Query. Kein offener Redirect: fremde Hosts, //, unbekannte Pfade, Sonderzeichen in der
+Query und /app/handoff mit Query fallen auf "/". Wegwerf-Konto az-*, raeumt auf.
+Umgebung wie die anderen Tests (HK_TEST_BASE, BASE_URL, SESSION_SECRET, Postgres ueber db.py)."""
+import os, sys, urllib.parse
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import auth  # noqa: E402
+from db import connect  # noqa: E402
+from standalone import Client  # noqa: E402
+from saga.web_auth import _next  # noqa: E402
+
+B = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099"))
+HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc
+PW = "Anmelde-Ziel-Pass-123"
+res = []
+
+
+def ok(n, c):
+    res.append(bool(c)); print(("OK  " if c else "FAIL"), n, flush=True)
+
+
+def cleanup():
+    with connect() as c, c:
+        c.execute("DELETE FROM users WHERE username LIKE 'az-%'")
+        c.execute("DELETE FROM login_fail WHERE key LIKE '%az-%'")
+
+
+def login_via(path):
+    """Ohne Sitzung path oeffnen, der Umleitung zur Anmeldung folgen, anmelden -> (erste Umleitung, Ziel nach der Anmeldung)."""
+    w = Client(B, HOST)
+    s, loc, _ = w.req("GET", path)
+    if s != 303 or not loc.startswith("/login"):
+        return loc, None
+    s2, loc2, _ = w.post("/login", {"username": "az-user", "password": PW}, src=loc)
+    return loc, (loc2 if s2 == 303 else f"status {s2}")
+
+
+cleanup()
+try:
+    auth.create_user("az-user", PW, "Anmelde-Ziel")
+    # --- Pruefung des Ziels (Einheit) ---------------------------------------------------------------------------------
+    for v, want in [("/notes", "/notes"), ("/notes?settings=calendar", "/notes?settings=calendar"),
+                    ("/dashboard?a=1&b=x-y", "/dashboard?a=1&b=x-y"), ("/chats?c=%C3%A4", "/chats?c=%C3%A4"),
+                    ("//boese.example/notes", "/"), ("https://boese.example/", "/"), ("/notes?x=<script>", "/"),
+                    ("/notes?x=a/b", "/"), ("/notes?x=a?b", "/"), ("/notes?x=a#b", "/"), ("/notes?", "/"),
+                    ("/app/handoff?x=1", "/"), ("/unbekannt?settings=1", "/"), ("/notes?" + "a" * 401, "/"),
+                    ("/notes\\?x=1", "/"), (None, "/"), (["/notes"], "/")]:
+        ok(f"_next({v!r:.50}) -> {want}", _next(v) == want)
+
+    # --- Ablauf im Browser-Stil ---------------------------------------------------------------------------------------
+    loc, dest = login_via("/notes?settings=calendar")
+    ok(f"/notes?settings=calendar ohne Sitzung -> {loc}", loc == "/login?next=/notes%3Fsettings%3Dcalendar")
+    ok(f"... nach der Anmeldung zurueck mit Query ({dest})", dest == "/notes?settings=calendar")
+    loc, dest = login_via("/notes")
+    ok(f"/notes ohne Query wie bisher ({loc} -> {dest})", loc == "/login?next=/notes" and dest == "/notes")
+    loc, dest = login_via("/dashboard?tab=heute")
+    ok(f"/dashboard?tab=heute -> {dest}", dest == "/dashboard?tab=heute")
+    w = Client(B, HOST)
+    s, loc, _ = w.req("GET", "/login?next=" + urllib.parse.quote("//boese.example/x", safe=""))
+    s2, loc2, _ = w.post("/login", {"username": "az-user", "password": PW}, src="/login?next=%2F%2Fboese.example%2Fx")
+    ok(f"fremdes Ziel -> nach der Anmeldung auf / ({loc2})", s2 == 303 and loc2 == "/")
+    # Angemeldet: /login?next=... leitet direkt weiter, auch mit Query
+    s, loc, _ = w.req("GET", "/login?next=" + urllib.parse.quote("/notes?settings=calendar", safe="/"))
+    ok(f"mit Sitzung: /login?next=/notes?settings=calendar -> {loc}", s == 303 and loc == "/notes?settings=calendar")
+    # Abmelden mit Ziel samt Query: next bleibt eine Angabe (kein zusaetzlicher Parameter)
+    w2 = Client(B, HOST)
+    s, loc, _ = w2.req("GET", "/logout?next=" + urllib.parse.quote("/notes?a=1&b=2", safe=""))
+    ok(f"Abmelden ohne Sitzung: Ziel samt Query codiert ({loc})", s == 303 and loc == "/login?bye=1&next=/notes%3Fa%3D1%26b%3D2")
+finally:
+    cleanup()
+print(f"{sum(res)}/{len(res)} ok")
+sys.exit(0 if all(res) else 1)
