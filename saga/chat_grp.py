@@ -38,6 +38,7 @@ REPORT_TEXT_MAX = 2000
 REPORT_MSGS_MAX = 20
 REPORT_RATE_H = 5                  # Meldungen je Konto und Stunde
 REPORT_DAY = 20                    # ... und je Tag (Datenbank, ueberlebt Neustarts)
+REPORT_SAME_S = 120                # Bugs-DB 2341: dieselbe Meldung so lange zusammenfassen (Wiederholung nach Zeitlimit)
 FED_GRP_RATE = 120                 # Auftraege perm/pin je Instanz und Minute
 
 
@@ -678,6 +679,7 @@ def report(uid, b):
         return _bad(t("ungültige Angabe"))
     if any(not isinstance(x, str) or not chat._HEX32.fullmatch(x) for x in ids):
         return _bad(t("ungültige Angabe"))
+    ids = sorted(set(ids))                    # 2341: doppelte Kennung - sonst passten Platzhalter und Werte nicht (500)
     text = F._clean_text(text.replace("\n", " "), REPORT_TEXT_MAX) if text else ""
     now = time.time()
     with _db() as c, c:
@@ -687,11 +689,11 @@ def report(uid, b):
         items = []
         if ids:
             rows = c.execute(f"SELECT id, ts, sender_uid, sender_handle FROM chat_msg WHERE chat_id=? AND kind='msg' AND id IN "
-                             f"({','.join('?' * len(ids))})", (ch["id"], *sorted(set(ids)))).fetchall()
-            if len(rows) != len(set(ids)):
+                             f"({','.join('?' * len(ids))})", (ch["id"], *ids)).fetchall()
+            if len(rows) != len(ids):
                 return _bad("not found", 404)
             ai_msgs = {r[0] for r in c.execute(f"SELECT msg_id FROM chat_ai_reply WHERE chat_id=? AND msg_id IN ({','.join('?' * len(ids))})",
-                                                (ch["id"], *sorted(set(ids)))).fetchall()}
+                                                (ch["id"], *ids)).fetchall()}
             for mid, ts, su, sh in sorted(rows, key=lambda r: r[1]):
                 if su == uid and mid not in ai_msgs:          # 2.6 (2258a): eigene KI-Antworten (Beleg) darf man melden
                     return _bad(t("Eigene Nachrichten lassen sich nicht melden."), 400)
@@ -700,6 +702,10 @@ def report(uid, b):
                     items[-1]["ai"] = True
         elif ch["kind"] != "dm":
             return _bad(t("Bitte mindestens eine Nachricht auswählen."), 400)
+        rid = report_dup(c, uid, ch["id"], ch["kind"], ch.get("ref"), reason, text, items, now)
+        if rid:                                             # 2341: schon da (erneut gesendet) -> idempotent, zaehlt nicht
+            print(f"chat: Meldung {rid} erneut gesendet (zusammengefasst)", flush=True)
+            return chat._no_store({"ok": True, "id": rid})
         if not report_allowed(c, uid, now):                 # erst nach den Pruefungen: Fehlversuche zaehlen nicht (Pruefer K-T)
             return _bad(t("Zu viele Meldungen in kurzer Zeit – bitte später erneut."), 429)
         rid = store_report(c, uid, ch["id"], ch["kind"], ch.get("ref"), reason, text, items, now)
@@ -713,6 +719,31 @@ def report_allowed(c, uid, now=None):
     now = now or time.time()
     return (c.execute("SELECT COUNT(*) FROM chat_report WHERE reporter=? AND created>?", (uid, now - 86400)).fetchone()[0] < REPORT_DAY
             and chat._rate("report", uid, REPORT_RATE_H, 3600))
+
+
+def _item_ids(items):
+    return sorted(str(i.get("id")) for i in items or [] if isinstance(i, dict) and i.get("id"))
+
+
+def report_dup(c, uid, chat_id, kind, ref, reason, text, items, now=None):
+    """Bugs-DB 2341: dieselbe Meldung noch einmal -> id der offenen Meldung von eben, sonst None. Typisch: der Dialog gibt
+    nach 30 s auf, die erste Anfrage lief auf dem Server aber doch durch, und die Person sendet erneut. Gleich heisst:
+    dieselbe Person, dasselbe Ziel (Chat bzw. KI-Stelle, dieselben Nachrichten), derselbe Grund und Text, hoechstens
+    REPORT_SAME_S Sekunden alt. Eine bewusst geaenderte Meldung (anderer Grund oder Text) bleibt eine eigene."""
+    now = now or time.time()
+    ids = _item_ids(items)
+    rows = c.execute("SELECT id, chat_id, chat_kind, chat_ref, items FROM chat_report WHERE reporter=? AND reason=? AND text=? "
+                     "AND state='open' AND created>? ORDER BY id DESC", (uid, reason, text, now - REPORT_SAME_S)).fetchall()
+    for rid, cid, k, rf, it in rows:
+        if cid != chat_id or k != kind or rf != ref:
+            continue
+        try:
+            old = json.loads(it)
+        except ValueError:
+            continue
+        if _item_ids(old if isinstance(old, list) else []) == ids:
+            return rid
+    return None
 
 
 def store_report(c, uid, chat_id, kind, ref, reason, text, items, now=None):

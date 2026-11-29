@@ -5,7 +5,9 @@ Nur fuer Tests, dreifach gesichert (Pruefer K-T): die Endpunkte gibt es nur mit 
 SAGA_TEST_TOKEN (mindestens 32 Zeichen) in der Umgebung; jede Anfrage braucht den Kopf "X-Saga-Test: <token>" (erzwingt
 auch einen Preflight - kein Aufruf aus fremden Webseiten), kommt von 127.0.0.1/::1 und traegt keine Weiterleitungs-Koepfe
 (Forwarded, X-Forwarded-*, X-Real-IP, Via - ein Reverse-Proxy auf demselben Host kommt so nicht durch). Sonst 404 fuer jede
-Methode, als gaebe es sie nicht. Beim Start steht "TESTHAKEN AKTIV" im Log.
+Methode (auch PROPFIND, TRACE ...), als gaebe es sie nicht - dieselbe 404 wie fuer jede unbekannte Adresse der App (Bugs-DB
+2341: ueber die Ausnahme, damit app.py sie wie sonst ausgibt, im Browser die gestaltete Seite). Beim Start steht
+"TESTHAKEN AKTIV" im Log.
 
   GET  /_test/clock                    -> {now, offset, frozen}
   POST /_test/clock {set?: ts, advance?: sekunden, freeze?: bool, reset?: true}
@@ -22,7 +24,8 @@ import threading
 import time
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 router = APIRouter()
 _lock = threading.Lock()
@@ -72,6 +75,11 @@ def _guard(request):
     if any(h in request.headers for h in _FWD):
         return False
     return hmac.compare_digest(request.headers.get("x-saga-test", "").encode(), _token().encode())
+
+
+def _gone():
+    """Wie eine unbekannte Adresse (2341): die normale 404 der App, nicht eine eigene leere Antwort."""
+    raise HTTPException(status_code=404)
 
 
 if enabled():
@@ -130,14 +138,14 @@ def set_clock(b):
 @router.get("/_test/clock")
 def get_clock(request: Request):
     if not _guard(request):
-        return Response(status_code=404)
+        _gone()
     return JSONResponse(_view(), headers={"Cache-Control": "no-store"})
 
 
 @router.post("/_test/clock")
 async def post_clock(request: Request):
     if not _guard(request):
-        return Response(status_code=404)
+        _gone()
     try:
         b = await request.json()
     except Exception:  # noqa: BLE001
@@ -148,18 +156,24 @@ async def post_clock(request: Request):
 @router.post("/_test/tick")
 def post_tick(request: Request):
     if not _guard(request):
-        return Response(status_code=404)
+        _gone()
     return JSONResponse(_run(_TICK), headers={"Cache-Control": "no-store"})
 
 
 @router.post("/_test/flush")
 def post_flush(request: Request):
     if not _guard(request):
-        return Response(status_code=404)
+        _gone()
     return JSONResponse(_run(_FLUSH), headers={"Cache-Control": "no-store"})
 
 
-@router.api_route("/_test/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
-def _nothing(rest: str):
-    """Alles andere unter /_test (auch falsche Methoden): 404 - nie 405, damit nichts verraet, dass es die Pfade gibt."""
-    return Response(status_code=404)
+class _Nothing:
+    """Alles andere unter /_test (auch falsche und seltene Methoden wie PROPFIND oder TRACE): 404 - nie 405, damit nichts
+    verraet, dass es die Pfade gibt. Als ASGI-Endpunkt: nur so bleibt die Methodenliste der Route leer (eine Funktion
+    bekaeme ["GET"]) und die Route passt auf jede Methode; die Routen oben passen dann nur teilweise, diese gewinnt."""
+
+    async def __call__(self, scope, receive, send):
+        _gone()
+
+
+router.add_route("/_test/{rest:path}", _Nothing(), include_in_schema=False)

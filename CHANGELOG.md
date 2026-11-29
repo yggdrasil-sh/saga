@@ -470,6 +470,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Melden: keine Doppelmeldung nach dem Zeitlimit (2341):** Gab der Melde-Dialog (Chat und KI-Antworten) nach 30 s auf,
+  obwohl die Meldung auf dem Server doch ankam, legte ein erneutes „Melden“ eine zweite an. Jetzt fasst der Server
+  dieselbe Meldung derselben Person (gleiches Ziel, gleicher Grund und Text) innerhalb von 2 Minuten zusammen und
+  antwortet mit der ersten – ohne zweite Benachrichtigung der Admins und ohne die Ratenbegrenzung zu belasten. Gilt auch
+  für die Apps (`POST /api/chat/report`, `/api/ai/report`). Dieselbe Nachricht doppelt in `msgs` ergab bisher einen
+  Serverfehler (500) und zählt jetzt einfach einmal.
 - **Chat-Kopf für Tastatur und Bildschirmleser, Anrufleisten genauer (2381):** Im Chat-Kopf war bisher der ganze Kopf ein
   Knopf, in dem weitere Knöpfe lagen (Status, „Seite öffnen“) – Bildschirmleser konnten den Status-Knopf übergehen. Jetzt ist
   der Chat-Name der Knopf „Infos zum Chat“, Status und Link sind eigene Bedienelemente; die Maus kann weiter den ganzen

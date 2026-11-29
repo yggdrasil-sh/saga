@@ -1373,12 +1373,18 @@ def web_step(uid, c, q, emit, stop, context="", start=1, quota=0, own=""):
     except AIError:
         print("ai-web: Entscheidung fehlgeschlagen", flush=True)
         return out
-    queries = ai_web.parse_decision("".join(txt))
-    # RT-04 (Bugs-DB 2260): Suchbegriffe nur aus den Worten der Person - Woerter aus dem Verlauf gehen nicht an die Suchmaschine
-    n0 = len(queries)
-    queries = [x for x in queries if not ai_frame.query_from_context(x, q, context, own)]
-    if len(queries) < n0:
-        print(f"ai-web: {n0 - len(queries)} Suchanfrage(n) mit Woertern aus dem Verlauf verworfen", flush=True)
+    # RT-04 (Bugs-DB 2260): Suchbegriffe nur aus den Worten der Person - Woerter aus dem Verlauf gehen nicht an die
+    # Suchmaschine. 2341: vor der Obergrenze pruefen, sonst verdraengen zwei verworfene Zeilen vorne eine gueltige dahinter
+    dropped = []
+
+    def own_words(x):
+        bad = ai_frame.query_from_context(x, q, context, own)
+        if bad:
+            dropped.append(x)
+        return not bad
+    queries = ai_web.parse_decision("".join(txt), keep=own_words)
+    if dropped:
+        print(f"ai-web: {len(dropped)} Suchanfrage(n) mit Woertern aus dem Verlauf verworfen", flush=True)
     if not queries or stop():
         return out
     if not ai_web.rate_ok(uid):
@@ -2670,13 +2676,17 @@ async def api_ai_report(request: Request):
         with _db() as conn, conn:
             if not allowed(uid, cfg(), conn):
                 return _bad(t("Der KI-Assistent ist für dich nicht eingeschaltet."), 403)
-            if not chat_grp.report_allowed(conn, uid, now):
-                return _bad(t("Zu viele Meldungen in kurzer Zeit – bitte später erneut."), 429)
-            items = [{"ts": now * 1000, "ai": True, "where": where, "sender": {"handle": None, "name": f"{persona_name()} · KI"}}]
             if where == "job" and not conn.execute("SELECT 1 FROM job WHERE id=? AND uid=?", (page, uid)).fetchone():
                 return _bad("not found", 404)
-            rid = chat_grp.store_report(conn, uid, None, "ai", f"page:{page}" if where == "page" else f"job:{page}" if where == "job" else "ask",
-                                        reason, text, items, now)
+            ref = f"page:{page}" if where == "page" else f"job:{page}" if where == "job" else "ask"
+            items = [{"ts": now * 1000, "ai": True, "where": where, "sender": {"handle": None, "name": f"{persona_name()} · KI"}}]
+            rid = chat_grp.report_dup(conn, uid, None, "ai", ref, reason, text, items, now)
+            if rid:                                    # 2341: erneut gesendet (Zeitlimit im Dialog) - zaehlt nicht
+                print(f"ai: Meldung {rid} erneut gesendet (zusammengefasst)", flush=True)
+                return JSONResponse({"ok": True, "id": rid}, headers={"Cache-Control": "no-store"})
+            if not chat_grp.report_allowed(conn, uid, now):
+                return _bad(t("Zu viele Meldungen in kurzer Zeit – bitte später erneut."), 429)
+            rid = chat_grp.store_report(conn, uid, None, "ai", ref, reason, text, items, now)
         print(f"ai: Meldung {rid} ({reason}, {where}, {len(text)} Zeichen)", flush=True)   # nie Inhalte loggen
         return JSONResponse({"ok": True, "id": rid}, headers={"Cache-Control": "no-store"})
     return await asyncio.to_thread(run)

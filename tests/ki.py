@@ -881,12 +881,30 @@ def run():
     ok(f"Melden: Tagesgrenze zaehlt Chat- und KI-Meldungen zusammen -> 429 ({s}, {d})", s == 429 and "Zu viele" in str(d))
     with connect() as c, c:
         c.execute("DELETE FROM chat_report WHERE reporter='ki-a' AND chat_kind='group'")
-    st = [req("POST", "/api/ai/report", A, {"where": "ask", "reason": "other"})[0] for _ in range(4)]
+    st = [req("POST", "/api/ai/report", A, {"where": "ask", "reason": "other", "text": f"Antwort {i}"})[0] for i in range(4)]
     ok(f"Melden: Stundengrenze 5 (2 schon gemeldet) -> 200, 200, 200, 429 ({st})", st == [200, 200, 200, 429])
     with connect() as c:
         nd = [json.loads(r[0]) if isinstance(r[0], str) else r[0] for r in
               c.execute("SELECT data FROM notification WHERE uid='ki-adm' AND kind='chat.report' ORDER BY id DESC LIMIT 1").fetchall()]
     ok(f"Melden: Admin-Benachrichtigung als KI-Meldung ({nd})", nd and nd[0].get("ai") is True)
+    # Bugs-DB 2341: erneut gesendet (Dialog gab nach 30 s auf, die erste Anfrage lief aber durch) -> dieselbe Meldung,
+    # auch an der Stundengrenze (zaehlt nicht mit); alles, was eine neue Meldung waere, stoesst jetzt an die Grenze (429)
+    rq = {"where": "ask", "reason": "other", "text": "Antwort 0"}
+    s1, d1 = req("POST", "/api/ai/report", A, rq)
+    with connect() as c:
+        r0 = c.execute("SELECT id FROM chat_report WHERE reporter='ki-a' AND text='Antwort 0'").fetchall()
+        nn = sum(1 for r in c.execute("SELECT data FROM notification WHERE uid='ki-adm' AND kind='chat.report'").fetchall()
+                 if (json.loads(r[0]) if isinstance(r[0], str) else r[0] or {}).get("report") == (d1 or {}).get("id"))
+    ok(f"2341: gleiche Meldung erneut (an der Grenze) -> 200, dieselbe id, eine Zeile, eine Benachrichtigung ({s1}, {d1}, {r0}, {nn})",
+       s1 == 200 and d1.get("ok") is True and len(r0) == 1 and d1.get("id") == r0[0][0] and nn == 1)
+    other = [req("POST", "/api/ai/report", A, b)[0] for b in (dict(rq, reason="spam"), dict(rq, text="Antwort 0, gekuerzt"),
+                                                               dict(rq, where="page", page=12))]
+    ok(f"2341: anderer Grund, Text oder Ort waere neu -> 429 ({other})", other == [429, 429, 429])
+    with connect() as c, c:                                 # Zeitfenster (120 s) vorbei bzw. schon erledigt -> waere neu
+        c.execute("UPDATE chat_report SET created=created-600 WHERE id=%d" % int(r0[0][0]))
+        c.execute("UPDATE chat_report SET state='done' WHERE reporter='ki-a' AND text='Antwort 1'")
+    late = [req("POST", "/api/ai/report", A, b)[0] for b in (rq, dict(rq, text="Antwort 1"))]
+    ok(f"2341: nach dem Zeitfenster bzw. erledigt -> keine Zusammenfassung ({late})", late == [429, 429])
     with connect() as c, c:
         c.execute("DELETE FROM chat_report WHERE reporter LIKE 'ki-%'")
 

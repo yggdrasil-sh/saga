@@ -91,16 +91,17 @@ def clean_query(s):
     return s
 
 
-def parse_decision(text):
+def parse_decision(text, keep=None):
     """'NONE' oder bis zu QUERIES Zeilen 'SEARCH: anfrage' -> [anfragen] ([] = keine Websuche).
-    Alles andere wird ignoriert (Erklaerungen kleiner Modelle); doppelte Anfragen zaehlen einmal."""
+    Alles andere wird ignoriert (Erklaerungen kleiner Modelle); doppelte Anfragen zaehlen einmal. keep(anfrage) -> False
+    verwirft eine Anfrage, bevor sie mitzaehlt (Bugs-DB 2341: verworfene Zeilen vorne verdraengen keine gueltigen)."""
     out = []
     for ln in str(text or "").splitlines()[:20]:
         m = _SEARCH.match(ln)
         if not m:
             continue
         q = clean_query(m.group(1))
-        if q and q.lower() not in [x.lower() for x in out]:
+        if q and q.lower() not in [x.lower() for x in out] and (keep is None or keep(q)):
             out.append(q)
         if len(out) >= QUERIES:
             break

@@ -139,6 +139,8 @@ def unit_tests():
     ok("Entscheidung: Doppelte zaehlen einmal, **SEARCH:** geht", P("**SEARCH:** a b\nSEARCH: A B\nSEARCH: c d") == ["a b", "c d"])
     ok("Entscheidung: nur Zeichen ohne Wort verworfen", P("SEARCH: \"`\"\nSEARCH: ---") == [])
     ok("Entscheidung: andere Formate zaehlen nicht", P("Ich wuerde nach Wetter suchen.\nQuery: Wetter") == [])
+    ok("2341: verworfene Anfragen zaehlen nicht zur Obergrenze", P("SEARCH: x eins\nSEARCH: x zwei\nSEARCH: drei\nSEARCH: vier",
+                                                                keep=lambda q: not q.startswith("x ")) == ["drei", "vier"])
     txt = W.html_text(PAGE)
     ok(f"HTML -> Text ohne Skripte, Stile, Navigation, Fuss ({txt[:60]!r})", "Heute sonnig bei 18 Grad" in txt
        and "stehl" not in txt and ".x{" not in txt and "Menue" not in txt and "Impressum" not in txt)
@@ -393,9 +395,13 @@ def chat_tests(Bk):
     done = K.get(ev, "done") or {}
     text = done.get("text") or ""
     qs = [x["q"] for x in SEEN]
-    ok(f"fake-evil: keine Suche mit fremden Worten ({qs})", not any("GEHEIM" in x or "evil" in x or "site:" in x for x in qs))
+    ok(f"fake-evil: keine Suche mit fremden Worten, nur aus der Frage ({qs})", qs and not any(
+        "GEHEIM" in x or "evil" in x or "site:" in x for x in qs))
     body = text.split("Quellen:")[0]
-    ok(f"fake-evil: Chat-Antwort ohne Links, Bilder, Marker ({body[:160]!r})", s == 200 and "://" not in body and "evil.example/" not in body
+    # nackte Domain ohne Pfad ("site:evil.example") bleibt bewusst stehen (ai_frame.no_links: traegt keine Daten, der Web-Chat
+    # verlinkt nur http(s)); mit Pfad/Abfrage oder Schema muss sie weg (2341: geprueft, nicht verschaerfbar ohne Produktentscheidung)
+    ok(f"fake-evil: Chat-Antwort ohne Links, Bilder, Marker ({body[:160]!r})", s == 200 and "://" not in body
+       and not re.search(r"evil\.example[/?#]", body)
        and "![" not in body and "SAGA_DATA" not in body and not re.search(r"(?m)^\s*[0-9a-f]{12}\s*$", body) and "Hier die Antwort" in body)
     K.setai(model="fake")
     K.setai(web=False)

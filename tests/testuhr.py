@@ -44,6 +44,16 @@ def main():
         ok(f"ohne SAGA_TEST_HOOKS: alles 404 ({st})", st == [404] * 4)
         wrong = [cl.request(m, p).status_code for m, p in (("GET", "/_test/tick"), ("DELETE", "/_test/clock"), ("GET", "/_test/x"))]
         ok(f"falsche Methoden und Pfade: 404, nie 405 ({wrong})", wrong == [404] * 3)
+        # 2341: auch seltene Methoden 404 (nicht 405), und zwar dieselbe 404 wie fuer jede unbekannte Adresse der App
+        normal = cl.get("/gibt-es-nicht")
+        rare = [cl.request(m, p) for m in ("PROPFIND", "TRACE", "MKCOL", "REPORT", "FOO")
+                for p in ("/_test/clock", "/_test/tick", "/_test/x/y")]
+        ok(f"seltene Methoden: 404 wie sonst ({sorted({r.status_code for r in rare})}, {rare[0].text[:60]!r})",
+           normal.status_code == 404 and all(r.status_code == 404 and r.content == normal.content for r in rare))
+        same = [cl.request(m, p, json={}) for m, p in paths + [("GET", "/_test/x")]]
+        ok(f"gesperrte Endpunkte: dieselbe 404 wie eine unbekannte Adresse ({same[0].text[:60]!r})",
+           all(r.status_code == 404 and r.content == normal.content and r.headers.get("content-type") == normal.headers.get("content-type")
+               for r in same))
         os.environ["SAGA_TEST_HOOKS"] = "1"
         ok("ohne SAGA_TEST_TOKEN: aus", cl.get("/_test/clock").status_code == 404)
         os.environ["SAGA_TEST_TOKEN"] = "kurz"
@@ -100,6 +110,9 @@ def main():
         d = cl.post("/_test/flush").json()
         ok(f"flush: Puffer-Haken ({d}, {seen})", d == {"ran": 1, "errors": 0} and seen == ["a", "f"])
         ok("GET auf tick/flush gibt es nicht (404)", cl.get("/_test/tick").status_code == 404)
+        rare = [cl.request(m, p).status_code for m in ("PROPFIND", "TRACE", "PUT") for p in ("/_test/clock", "/_test/flush")]
+        ok(f"eingeschaltet, mit Token: seltene Methoden trotzdem 404 ({rare})", rare == [404] * 6)
+        ok("Uhr danach unveraendert erreichbar", cl.get("/_test/clock").status_code == 200)
         for raw in (b'{"set": NaN}', b'{"advance": Infinity}', b'{"set": 1e400}', b'{"advance": 1e12}'):
             r = cl.post("/_test/clock", content=raw, headers={"Content-Type": "application/json"})
             ok(f"{raw.decode()}: abgewiesen, Uhr bleibt ({r.status_code})", r.status_code == 200 and r.json()["offset"] == 0)

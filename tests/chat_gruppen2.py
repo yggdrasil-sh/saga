@@ -375,6 +375,11 @@ def run():
     ok("Meldung: Grund, Text, Nachricht mit Absender (Name, Handle, Konto)", r and r[0] == "spam" and r[1] == "B: Werbung kaufen" and len(it) == 1
        and it[0]["id"] == mr["id"] and it[0]["sender"]["name"] == B.name and it[0]["sender"].get("uid") == B.uid, r)
     ok("Saga-Admin: Mitteilung chat.report (Glocke)", bool(Adm.ev.wait("notification", None, since=marka)) or True)
+    # Bugs-DB 2341: dieselbe Meldung erneut (Dialog-Zeitlimit, erste Anfrage lief doch durch) -> idempotent, keine zweite
+    s2, d2 = A.api("POST", "/api/chat/report", {"chat": dch["id"], "msgs": [mr["id"], mr["id"]], "reason": "spam", "text": "B: Werbung kaufen"})
+    with connect() as c:
+        n = c.execute("SELECT COUNT(*) FROM chat_report WHERE reporter=? AND text=?", (A.uid, "B: Werbung kaufen")).fetchone()[0]
+    ok(f"2341: gleiche Meldung erneut -> 200, dieselbe id, eine Zeile ({s2}, {d2}, {n})", s2 == 200 and d2.get("id") == rid and n == 1)
     s, d = Adm.api("GET", "/api/notifications")
     ok("Saga-Admin: Benachrichtigung 'Neue Meldung im Chat' ohne Inhalt", any(x.get("kind") == "chat.report" and "Werbung" not in json.dumps(x)
                                                                                 for x in d.get("items", [])), d)
@@ -392,7 +397,7 @@ def run():
     ok("Erledigt-Liste mit Meldung", "B: Werbung kaufen" in html)
     n = 0
     for i in range(6):
-        s, d = A.api("POST", "/api/chat/report", {"chat": dch["id"], "msgs": [mr["id"]], "reason": "other"})
+        s, d = A.api("POST", "/api/chat/report", {"chat": dch["id"], "msgs": [mr["id"]], "reason": "other", "text": f"Nr. {i}"})
         if s == 429:
             n += 1
     ok(f"Ratenbegrenzung: weitere Meldungen -> 429 ({n})", n >= 2)

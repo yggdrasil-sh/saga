@@ -232,6 +232,8 @@ Ein gemeinsames Melde-Bauteil für Chat-Nachrichten und KI-Antworten: dieselben 
 - **Assistent und Seiten-Hilfen:** `POST /api/ai/report` `{where: "ask"|"page", reason: "spam"|"abuse"|"illegal"|"other",
   text?: "…", page?: <id bei where=page>}` → `{ok, id}`. `text` ist die Antwort der KI, die die Person selbst mitschickt
   (vorbelegt, abwählbar, änderbar; höchstens 2000 Zeichen). Fehler: 400 (Angaben), 403 (Assistent aus), 429 (zu viele).
+  Wiederholen ist sicher (2341): gleiche Stelle (`where`/`page`), gleicher Grund und Text binnen 2 Minuten → `200` mit der
+  `id` der ersten Meldung, nichts Neues (wie im Chat).
 - **KI im Chat:** wie jede Nachricht über `POST /api/chat/report` (Abschnitt Melden in APP-API-CHAT). Neu: die **eigene**
   KI-Antwort (Beleg passt) darf man ebenfalls melden – Menüpunkt „KI-Antwort melden …“; andere eigene Nachrichten weiter
   nicht (400). Im Admin-Bereich steht dann „KI-Antwort“.

@@ -298,8 +298,11 @@ werden.“). Gesperrte erfahren es nicht. In Gruppen klappt der Client ihre Nach
 Direkt-Chat auch leer). `text` (höchstens 2000 Zeichen) ist der **Klartext, den die meldende Person freiwillig mitschickt**
 – der Server kann die Nachrichten nicht lesen; Clients füllen ihn mit den gemeldeten Nachrichten vor und lassen ihn
 ändern/abwählen. Gespeichert werden außerdem Kennung, Zeit und Absender (Handle, Name) der Nachrichten. Ratenbegrenzung:
-5 je Stunde, 20 je Tag (`429`). Antwort `{ok, id}`. Alle Saga-Admins bekommen die Benachrichtigung `chat.report`
-(Glocke + Push-Bereich „Admin“, ohne Inhalt); Admin-Bereich → „Meldungen“ (offen/erledigt, löschen). Kontolöschung der
+5 je Stunde, 20 je Tag (`429`). Antwort `{ok, id}`. **Erneut senden ist sicher (2341):** dieselbe Meldung derselben
+Person (gleicher Chat, gleiche Nachrichten, gleicher Grund und Text) innerhalb von 2 Minuten, solange sie offen ist,
+legt nichts Neues an – Antwort `200 {ok, id}` mit der `id` der ersten, ohne weitere Benachrichtigung und ohne die
+Ratenbegrenzung zu belasten. Clients dürfen nach Zeitlimit oder Netzfehler also einfach wiederholen. Alle Saga-Admins
+bekommen die Benachrichtigung `chat.report` (Glocke + Push-Bereich „Admin“, ohne Inhalt); Admin-Bereich → „Meldungen“ (offen/erledigt, löschen). Kontolöschung der
 meldenden Person: Meldung bleibt anonym.
 
 ## 9. Chat-Alltag (2.5): Stummschalten, Anheften, Ungelesen, Ausblenden, Erwähnungen, Formatierung, Linkvorschau, Medien
