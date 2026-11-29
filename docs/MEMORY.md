@@ -243,7 +243,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
    "ms": {"embed": 71.2, "suche": 3.4, "gesamt": 80.1},
    "hinweis"?: "embed_timeout" | "embed_error" | "nachgeholt" | "schwach"}
   ```
-  **Schwache Kandidaten (2701):** Scheitern alle Kandidaten an den Toren (§4.2), kommt statt einer stummen leeren Liste
+  **Schwache Kandidaten (2701):** Scheitern alle Kandidaten an den Toren (§4.2), kommen statt einer stummen leeren Liste
   bis zu 2 Kandidaten über dem Mittel der Frage (`spec` > 0), jeder mit `"schwach": true`; `hinweis` ist dann
   `"schwach"`, außer ein anderer Hinweis (z. B. `embed_timeout`) steht schon da. Typischer Fall: Fragen aus Wörtern, die
   im Gedächtnis überall vorkommen. `kontext` bleibt dann leer (Hooks fügen nie Schwaches ein), Schatten und Graph-Puls
