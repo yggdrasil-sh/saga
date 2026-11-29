@@ -233,7 +233,8 @@
       function check() {
         if (!pw.value) { pw.focus(); return; }
         busy(go, true, T('Wird geprüft …')); st.className = 'hk-status'; st.textContent = '';
-        api('POST', '/api/chat/reauth', { secret: pw.value })   // Server: 6 Ziffern erst als Code, dann als Passwort (2499).then(function () { pw.value = ''; setupKey(true); })
+        // Server: 6 Ziffern erst als Code, dann als Passwort (2499)
+        api('POST', '/api/chat/reauth', { secret: pw.value }).then(function () { pw.value = ''; setupKey(true); })
           .catch(function (e) { st.className = 'hk-status err'; st.textContent = e.message; busy(go, false, T('Schlüssel erzeugen')); pw.select(); });
       }
       go.addEventListener('click', check);
