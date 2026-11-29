@@ -275,8 +275,8 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   Hinweise (2691, blockieren nie, an `hinweis` angehängt nach `fehlt`):
   - `inhalt` länger als 300 Zeichen und kein `details` → „„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in
     inhalt und den vollen Kontext in details.“
-  - Titel zu allgemein → „Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter)
-    wird besser gefunden.“ Allgemein heißt: weniger als 3 bedeutungstragende Wörter (ab 3 Zeichen, ohne Füllwörter wie
+  - Titel zu allgemein → „Der Titel ist sehr allgemein – ein genauerer Titel (mindestens zwei aussagekräftige Wörter)
+    wird besser gefunden.“ Allgemein heißt: nur ein bedeutungstragendes Wort oder keins (ab 3 Zeichen, ohne Füllwörter wie
     beim Rückfall §4.4), **oder** ab 20 Zeilen steht jedes dieser Wörter in mindestens 10 % der Zeilen (Dokumentfrequenz
     aus dem Wortindex des Kontos – genau dieses Wort, ohne Trigramme; der Index darf für diese Prüfung bis 10 min alt
     sein).

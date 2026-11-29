@@ -1011,13 +1011,13 @@ def part_details():
     ok("Hinweis (REST): Titel mit einem Wort -> zu allgemein (201, nach dem fehlt-Hinweis)", st == 201
        and d.get("hinweis", "").startswith(memory.t("Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.",
                                                     felder=", ".join(d.get("fehlt") or [])))
-       and memory.t("Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter) wird besser gefunden.")
+       and memory.t("Der Titel ist sehr allgemein – ein genauerer Titel (mindestens zwei aussagekräftige Wörter) wird besser gefunden.")
        in d["hinweis"], (st, d))
     gone.append(d.get("id"))
     # Heuristik rein
     df = {"proxmox": set(range(5)), "ceph": set(range(4)), "cluster": set(range(3)), "laterne": {7}}
-    ok("title_general: < 3 bedeutungstragende Woerter (Fuellwoerter, < 3 Zeichen zaehlen nicht)",
-       memory.title_general("Notiz") and memory.title_general("Die KI und der Server") and not memory.title_general("Ceph Speicher Ausfall"))
+    ok("title_general: < 2 bedeutungstragende Woerter (Fuellwoerter, < 3 Zeichen zaehlen nicht)",
+       memory.title_general("Notiz") and memory.title_general("Die KI und der Server") and not memory.title_general("Ceph Speicher"))
     ok("title_general: alle Woerter haeufig (>= 10 % von >= 20 Zeilen) -> allgemein, ein seltenes Wort reicht",
        memory.title_general("Proxmox Ceph Cluster", 30, df) and not memory.title_general("Proxmox Ceph Laterne", 30, df)
        and not memory.title_general("Proxmox Ceph Cluster", 19, df) and not memory.title_general("Proxmox Ceph Cluster", 50, df))

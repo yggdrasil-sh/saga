@@ -25,7 +25,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Seite, und die Spalte „Inhalt“ bleibt eine Kurzfassung. Der Seiteninhalt wird mit eingebettet und vom Trigramm-Rückfall
   durchsucht; ändert man nur ihn, wird die Erinnerung neu eingebettet. `recall` mit `voll: true` liefert ihn als
   `details` (bis 8 000 Zeichen). `remember` gibt Hinweise, blockiert aber nie: bei langem `inhalt` ohne `details` und bei
-  zu allgemeinem Titel (weniger als drei aussagekräftige Wörter oder nur Wörter, die im Gedächtnis ohnehin überall
+  zu allgemeinem Titel (nur ein aussagekräftiges Wort oder nur Wörter, die im Gedächtnis ohnehin überall
   stehen). Im Web brechen lange Text-Eigenschaften in der Eigenschaften-Ansicht eines Eintrags jetzt um.
 - **Gedächtnis: recall zweistufig und Spezifität gegen Dauerbrenner (2679, [docs/MEMORY.md](docs/MEMORY.md) §4/§5):**
   recall liefert jetzt Überschriften (Titel, `kurz` mit höchstens 160 Zeichen, Art, Datum, Score), bis zu 10 statt 5.

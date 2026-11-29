@@ -1131,7 +1131,7 @@
      "properties": {
       "titel": {
        "type": "string",
-       "description": "Genauer Titel (mindestens drei aussagekräftige Wörter)"
+       "description": "Genauer Titel (mindestens zwei aussagekräftige Wörter)"
       },
       "inhalt": {
        "type": "string",
@@ -1317,7 +1317,7 @@
    }
   ],
   "only": {
-   "sha256": "1bd5060a7dae5e391b8af7c5e7949cb240de7bffecab04b3de0313f22a11ab75",
+   "sha256": "f58d66de4fca95229157b83f78b900e44a304bffe9fb3a1bdd8c1271dd76efdb",
    "names": [
     "recall",
     "remember",
@@ -1328,7 +1328,7 @@
    ]
   },
   "full": {
-   "sha256": "ac6420fee41849ab525414878d52e8142ff14b9f90c410f5aa782c580b10ca19",
+   "sha256": "9ae23e56a81a533f22a5c51db813128f5ddb74a4d953d356aff6088b71bf1c74",
    "names": [
     "search_pages",
     "get_page",

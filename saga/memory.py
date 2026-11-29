@@ -93,7 +93,7 @@ CONTENT_MAX = 2000               # Inhalt in der Antwort (Text-Spalten haben hoe
 DETAILS_MAX = 50_000             # 2691: remember details (Markdown -> Seiteninhalt der Zeile)
 DETAILS_OUT_MAX = 8000           # 2691: recall voll - Seiteninhalt (Markdown) je Treffer, Rest abgeschnitten
 INHALT_LANG = 300                # 2691: remember-Hinweis "Kurzfassung in inhalt, Rest in details" ab so vielen Zeichen
-TITEL_WORTE_MIN = 3              # 2691: remember-Hinweis "Titel zu allgemein" unter so vielen bedeutungstragenden Woertern
+TITEL_WORTE_MIN = 2              # 2691: remember-Hinweis "Titel zu allgemein" unter so vielen bedeutungstragenden Woertern
 COMMON_N_MIN = 20                # 2691: haeufige Woerter erst ab so vielen Zeilen ...
 COMMON_SHARE = 0.10              # ... ein Wort ist haeufig, wenn es in mindestens diesem Anteil der Zeilen steht
 COMMON_TTL = 600                 # 2691: Wortindex fuer die Titel-Pruefung darf so alt sein (s), sonst neu
@@ -1648,7 +1648,7 @@ def remember(uid, a, tok=None):
         else:
             n_rows, df = 0, None
         if title_general(titel, n_rows, df):
-            more.append(t("Der Titel ist sehr allgemein – ein genauerer Titel (mindestens drei aussagekräftige Wörter) wird besser gefunden."))
+            more.append(t("Der Titel ist sehr allgemein – ein genauerer Titel (mindestens zwei aussagekräftige Wörter) wird besser gefunden."))
     except Exception as ex:  # noqa: BLE001 - ein Hinweis darf remember nie stoeren
         print(f"gedaechtnis: Titel-Pruefung {type(ex).__name__}", flush=True)
     nid = _create_row(uid, b["db"], titel, props, tok, details or None)
