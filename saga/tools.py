@@ -254,6 +254,7 @@ _RAW = [
      "Gedächtnis): die passendsten Einträge zu text als Überschriften (Titel, kurz, Art, Datum, score) – nach Bedeutung "
      "(Embeddings) bzw. Wortähnlichkeit, gewichtet mit Spezifität, Frische, Häufigkeit, Wichtigkeit und Projekt (gruende). "
      "Den vollen Inhalt eines Treffers (samt details) mit get_page(id) lesen oder voll: true. quelle: embeddings | trigramm. "
+     "Kein echter Treffer: bis zu 2 Kandidaten mit schwach: true (hinweis schwach) – mit Vorsicht nutzen. "
      "Danach mit recall_used melden, was geholfen hat – nur das zählt als Abruf.",
      {"text": _s("string", "Worum es geht (Frage, Stichworte oder Gesprächsausschnitt, höchstens 4000 Zeichen)"),
       "projekt": _s("string", "Projekt (passende Einträge bekommen einen Bonus)"),

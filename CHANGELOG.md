@@ -470,6 +470,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis: recall verstummt nicht mehr bei allgemeinen Fragen (2701, [docs/MEMORY.md](docs/MEMORY.md) §4.2/§5):**
+  Bestand eine Frage aus Wörtern, die im Gedächtnis fast überall vorkommen, scheiterten alle Kandidaten knapp an der
+  Spezifität, und `recall` lieferte eine leere Liste ohne jeden Hinweis. Jetzt kommen in diesem Fall bis zu zwei
+  Kandidaten über dem Mittel der Frage, markiert mit `"schwach": true` und `hinweis: "schwach"`. Die Schwellen bleiben,
+  der `kontext` für Hooks bleibt leer.
 - **Seitenbaum hängt nicht mehr stündlich (2636):** `GET /api/notes?delta=1`/`since=…` räumte in einer Anfrage alte
   Papierkorb-Seiten weg und danach – auf einer zweiten Verbindung – alte Grabsteine des Abgleichs, darunter genau die
   gerade gesperrten dieser Seiten: die Anfrage wartete auf sich selbst („idle in transaction“, stündlich ein neues Paar,

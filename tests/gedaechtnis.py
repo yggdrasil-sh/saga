@@ -318,6 +318,32 @@ def part_recall():
        and m[2] not in [x["id"] for x in r["treffer"]], [x["titel"] for x in r["treffer"]])
     r = rec(A, "Gartenarbeit Tomaten giessen Balkon", count=False)
     ok("recall: unpassende Frage -> keine Treffer", r["treffer"] == [] and r["quelle"] == "embeddings", r)
+    # 2701: alle Kandidaten scheitern am Spezifitaets-Tor -> schwache Kandidaten statt stummer leerer Liste
+    import copy
+    with memory._ring_lock:
+        ring0 = copy.deepcopy(memory._ring.get(A))
+    spec0 = memory.WEIGHTS["spec_min"]
+    memory.WEIGHTS["spec_min"] = 0.99
+    try:
+        rw = rec(A, q)
+        rwv = rec(A, q, count=False, voll=True)
+        uw = memory.ring_used(A, [rw["treffer"][0]["id"]]) if rw["treffer"] else None
+    finally:
+        memory.WEIGHTS["spec_min"] = spec0
+        with memory._ring_lock:
+            if ring0 is None:
+                memory._ring.pop(A, None)
+            else:
+                memory._ring[A] = ring0
+    ok("recall 2701: kein echter Treffer -> hoechstens 2 schwache (spec > 0, Proxmox zuerst), hinweis schwach",
+       rw["treffer"] and len(rw["treffer"]) <= memory.SCHWACH_MAX and rw["treffer"][0]["id"] == m[0]
+       and all(x["schwach"] is True and x["gruende"]["spec"] > 0 for x in rw["treffer"]) and rw.get("hinweis") == "schwach", rw)
+    ok("recall 2701: schwach auch mit voll, kontext (Hooks) leer, recall_used findet den schwachen Treffer im Ring",
+       rwv["treffer"] and rwv["treffer"][0].get("schwach") is True and "inhalt" in rwv["treffer"][0]
+       and memory.recall_context(rw) == "" and uw == {m[0]: True}, (rwv, uw))
+    ok("recall 2701: echte Treffer tragen kein schwach, unpassende Frage bleibt leer",
+       all("schwach" not in x for x in rec(A, q, count=False)["treffer"]) and "hinweis" not in rec(A, q, count=False)
+       and rec(A, "Gartenarbeit Tomaten giessen Balkon", count=False)["treffer"] == [], None)
     # Score-Tor: alt + unwichtig, aber relevant
     st, d = memory.remember(A, {"titel": "Altlast", "inhalt": "Altes Proxmox Cluster Ceph Gedaechtnis", "wichtigkeit": 0,
                                 "datum": "2020-01-01"}, TA)

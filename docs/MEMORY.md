@@ -180,6 +180,8 @@ Treffer, wenn rel ≥ REL_MIN UND score ≥ SCORE_MIN UND spec ≥ SPEC_MIN (nur
         REL_MIN 0,45 (rel_min, Embeddings) bzw. 0,25 (rel_min_trgm, Trigramme) · SCORE_MIN 0,35 (score_min)
         SPEC_MIN 0,15 (spec_min) · SPEC_FULL 0,25 (spec_full) · H = 30 Tage (half_life_days)
 Abstand zum Besten (nur Embeddings): Treffer mit rel < bester rel − REL_GAP fallen weg, REL_GAP 0,10 (rel_gap; 1 = aus)
+Schwach (2701): bleibt kein Treffer, kommen die besten Kandidaten mit spec > 0 (Trigramme: alle Kandidaten),
+        höchstens SCHWACH_MAX = 2 (und limit), mit "schwach": true und hinweis "schwach"
 Dauerbrenner: DAUER_FREI 0,25 (dauer_frei) · DAUER_MAX 0,5 (dauer_max)
 Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchstens limit (1–10, Standard 5).
 ```
@@ -239,8 +241,13 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
                 "gruende": {"rel": 0.81, "fresh": 0.93, "freq": 0.23, "imp": 0.7, "proj": 1, "spec": 0.42, "dauer"?: 0.1}}],
    "kontext": "<Rahmen>…</Rahmen>" | "",
    "ms": {"embed": 71.2, "suche": 3.4, "gesamt": 80.1},
-   "hinweis"?: "embed_timeout" | "embed_error" | "nachgeholt"}
+   "hinweis"?: "embed_timeout" | "embed_error" | "nachgeholt" | "schwach"}
   ```
+  **Schwache Kandidaten (2701):** Scheitern alle Kandidaten an den Toren (§4.2), kommt statt einer stummen leeren Liste
+  bis zu 2 Kandidaten über dem Mittel der Frage (`spec` > 0), jeder mit `"schwach": true`; `hinweis` ist dann
+  `"schwach"`, außer ein anderer Hinweis (z. B. `embed_timeout`) steht schon da. Typischer Fall: Fragen aus Wörtern, die
+  im Gedächtnis überall vorkommen. `kontext` bleibt dann leer (Hooks fügen nie Schwaches ein), Schatten und Graph-Puls
+  sehen nur echte Treffer. `recall_used` nimmt auch schwache Treffer an.
   **Zweistufig (2679):** Standard sind Überschriften – `kurz` = Inhalt mit zusammengefasstem Leerraum, höchstens 160
   Zeichen, an einer Wortgrenze mit „…“. Den vollen Inhalt liest man gezielt nur für passende Treffer (MCP `get_page` mit
   der id) oder für alle mit `"voll": true` (dann `inhalt` bis 2 000 Zeichen und `schlagworte` statt `kurz`, wie vor 2679).

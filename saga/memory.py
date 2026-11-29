@@ -88,6 +88,7 @@ PROVIDERS = ("ollama", "openai")
 LIMIT_MAX = 10                   # 2679: Ueberschriften - mehr Treffer, voller Inhalt nur mit voll bzw. get_page
 LIMIT_DEF = 5
 TEXT_MAX = 4000                  # Frage (recall), Rest abgeschnitten
+SCHWACH_MAX = 2                  # 2701: kein echter Treffer -> hoechstens so viele schwache Kandidaten (spec > 0)
 EMBED_TEXT_MAX = 8000            # eingebetteter Text je Zeile
 CONTENT_MAX = 2000               # Inhalt in der Antwort (Text-Spalten haben hoechstens 2000 Zeichen)
 DETAILS_MAX = 50_000             # 2691: remember details (Markdown -> Seiteninhalt der Zeile)
@@ -1354,7 +1355,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             rr = trgm_rel(x, text)
             best = sorted(((s, i) for i, s in rr.items() if s >= w["rel_min_trgm"]), reverse=True)[:CAND_MAX]
             cand = {x.ids[i]: s for s, i in best}
-        items, scored = [], {}
+        items, scored, weak = [], {}, []
         dz = dauer(uid, w, now) if cand else {}
         if cand:
             for nid, title, props, created, hits, lh in c.execute(
@@ -1369,13 +1370,19 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                 scored[nid] = (s, fa, f, created, h, lh)
                 if is_hit(fa, s, w, quelle):
                     items.append((s, fa["rel"], nid, fa, f, hits is not None))
+                elif fa.get("spec") is None or fa["spec"] > 0:      # 2701: ueber dem Mittel der Frage
+                    weak.append((s, fa["rel"], nid, fa, f, hits is not None))
         if items and quelle == "embeddings" and w["rel_gap"] < 1:      # 2679: Abstand zum besten Treffer
             best = max(it[1] for it in items)
             items = [it for it in items if it[1] >= best - w["rel_gap"]]
         top = rank(items, limit)
+        # 2701 (docs/MEMORY.md 4.2): scheitern alle Kandidaten an den Toren, kommen statt einer stummen leeren Liste die
+        # besten ueber dem Mittel der Frage als "schwach" - nicht im kontext (Hooks), nicht im Schatten, nicht im Graph-Puls
+        shown = top or rank(weak, min(limit, SCHWACH_MAX))
+        is_weak = bool(shown) and not top
         ms["suche"] = (time.perf_counter() - ts) * 1000
-        if count and top:                        # 2679: nur merken - gezaehlt wird erst mit recall_used (count_used)
-            _ring_push(uid, [x_[2] for x_ in top], now)
+        if count and shown:                      # 2679: nur merken - gezaehlt wird erst mit recall_used (count_used)
+            _ring_push(uid, [x_[2] for x_ in shown], now)
         # 2.6 (Bugs-DB 2603): Schattenmodus - nach dem Commit der Zaehler, eigenes try/except, Antwort unveraendert
         sh = None
         if count and b.get("shadow"):
@@ -1393,9 +1400,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             if sh and sh["neu"]:
                 data["schatten"] = sh["neu"]
             bus.emit("direct", {"uids": [uid], "typ": "memory.recalled", "data": data})
-    det = _details_of(uid, [x_[2] for x_ in top]) if voll and top else {}
+    det = _details_of(uid, [x_[2] for x_ in shown]) if voll and shown else {}
     out = []
-    for s, _r, nid, fa, f, _h in top:
+    for s, _r, nid, fa, f, _h in shown:
         wi = f["wichtigkeit"]
         e = {"id": nid, "titel": f["titel"]}
         if voll:
@@ -1411,12 +1418,14 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             e["schlagworte"] = f["schlagworte"]
         e.update({"datum": f["datum"], "wichtigkeit": (int(wi) if wi is not None and wi == int(wi) else wi),
                   "score": round(s, 4), "gruende": {k: round(v, 4) for k, v in fa.items()}})
+        if is_weak:
+            e["schwach"] = True
         out.append(e)
     ms["gesamt"] = (time.perf_counter() - t0) * 1000
     res = {"quelle": quelle, "modell": model or None, "abgeschnitten": cut, "treffer": out,
            "ms": {k: round(v, 1) for k, v in ms.items()}}
-    if hint:
-        res["hinweis"] = hint
+    if hint or is_weak:
+        res["hinweis"] = hint or "schwach"
     return res
 
 
@@ -2033,8 +2042,8 @@ def frame(obj, label="memory"):
 
 
 def recall_context(res):
-    """Treffer als kurzer Text im saga-data-Rahmen ("" ohne Treffer)."""
-    if not res.get("treffer"):
+    """Treffer als kurzer Text im saga-data-Rahmen ("" ohne Treffer; 2701: schwache Kandidaten nie)."""
+    if not res.get("treffer") or any(x.get("schwach") for x in res["treffer"]):
         return ""
     lines = [t("Erinnerungen aus Saga (Gedächtnis), passend zur Eingabe:")]
     for n, x in enumerate(res["treffer"], 1):
