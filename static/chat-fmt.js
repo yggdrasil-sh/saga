@@ -9,7 +9,7 @@
   var MARK = { '*': 'strong', '_': 'em', '~': 's' };
   // Marke nur am Wortrand: davor Anfang/Leerraum/Klammer, danach Ende/Leerraum/Satzzeichen; Inhalt ohne Zeilenumbruch,
   // beginnt und endet nicht mit Leerraum (so bleiben a_b_c, 2*3*4 und Adressen mit ~ unberuehrt)
-  var INL = /(^|[\s(\[{"'])([*_~])([^\s*_~\n](?:[^\n]*?[^\s\n])?)\2(?=$|[\s)\]}"'.,;:!?])/;
+  var INL = /(^|[\s(\[{"'])([*_~])([^\s*_~\n](?:[^\n]*?[^\s\n])??)\2(?=$|[\s)\]}"'.,;:!?])/;
   var CODE = /`([^`\n]+)`/;
 
   function inline(box, s, leaf, depth) {
