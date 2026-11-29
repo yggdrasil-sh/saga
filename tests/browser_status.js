@@ -241,17 +241,16 @@ async function bilder(browser) {
       await hook('/_test/tick');
       note('Testuhr +3601 s, Takt');
     } else {
-      note('keine Testhaken - Ablauf mit kurzer Dauer (60 s, Ablauf-Schleife 30 s)' +
+      note('keine Testhaken - Ablauf mit kurzem Ende (until in 5 s)' +
            (E.SAGA_TEST_TOKEN ? ' - SAGA_TEST_TOKEN gesetzt, aber /_test/clock antwortet nicht (Server mit SAGA_TEST_HOOKS=1? Token >= 32 Zeichen?)' : ''));
-      const t5 = Date.now(), p5 = await papi(a, 'PUT', '/api/account/status', { state: 'dnd', dur: 60, source: 'manual' });
-      await sleep(61000);
-      // Bugs-DB 2394: Nach dem Ende rechnet der Server den Ablauf beim Lesen nur aus (GET/Seite: available, source system,
-      // ver unveraendert) - wirklich ab laeuft er erst mit der Ablauf-Schleife (bis 30 s spaeter). Erst dann kommen
-      // status.changed, die Sammelmeldung und chat.status an B. Darauf warten (ver steigt), sonst haengen die Fenster
-      // der folgenden Pruefungen an der Phase der Schleife.
-      const v5 = await until(async () => { const v = (await papi(a, 'GET', '/api/account/status')).d; return v && p5.d && v.ver > p5.d.ver ? v : null; }, 45000, 250);
-      note('Ablauf auf dem Server nach ' + Math.round((Date.now() - t5) / 1000) + ' s');
-      ok('Server: Status nach Ablauf wirklich abgelaufen (ver steigt)', !!v5, v5 ? '' : 'ver unveraendert nach 45 s');
+      const s5 = (await papi(a, 'GET', '/api/account/status')).d || {};
+      const t5 = Date.now(), p5 = await papi(a, 'PUT', '/api/account/status', { state: 'dnd', until: s5.now + 5, source: 'manual' });
+      // Bugs-DB 2394/2407: Beim Lesen rechnet der Server den Ablauf nur aus (GET/Seite: available, ver unveraendert) -
+      // wirklich ab laeuft er mit der Ablauf-Schleife, die zum fruehesten until aufwacht. Erst dann kommen status.changed,
+      // die Sammelmeldung und chat.status an B. Darauf warten (ver steigt).
+      const v5 = await until(async () => { const v = (await papi(a, 'GET', '/api/account/status')).d; return v && p5.d && v.ver > p5.d.ver ? v : null; }, 12000, 250);
+      note('Ablauf auf dem Server nach ' + ((Date.now() - t5) / 1000).toFixed(1) + ' s (Ende nach 5 s)');
+      ok('Server: Status nach Ablauf wirklich abgelaufen (ver steigt, <= 7 s)', !!v5 && Date.now() - t5 <= 7000, v5 ? '' : 'ver unveraendert nach 12 s');
     }
     const back = await until(async () => { const v = await usView(a); return v && v.state === 'available' ? v : null; }, 8000, 200);
     ok('A: nach Ablauf "Verfügbar" (status.changed), Punkt am Kontoknopf weg', back && back.source === 'system' && !(await a.$('#hk-user .us-me')), back);
@@ -260,6 +259,32 @@ async function bilder(browser) {
     await shot(a, 'status-4-sammelmeldung');
     ok('B: Status von A weg (chat.status)', !!(await until(async () => !(await chip(b)) && !(await badge(b)), 6000)));
     if (clk) await hook('/_test/clock', { reset: true });
+
+    // --- 5b. Ablauf zeitnah ohne Testuhr (Bugs-DB 2407): Ende in N s -> bei A status.changed und Sammelmeldung, bei B
+    //         chat.status spaetestens N + 2 s danach (die Schleife wacht zum fruehesten until auf, nicht im 30-s-Takt) ------
+    {
+      const N = 6, LATE = 2000;
+      await a.evaluate(() => { window.__toasts = []; });
+      const s6 = (await papi(a, 'GET', '/api/account/status')).d || {};
+      const p6 = await papi(a, 'PUT', '/api/account/status', { state: 'dnd', until: s6.now + N, source: 'manual' });
+      const end6 = Date.now() + ((p6.d && p6.d.until ? p6.d.until - p6.d.now : N) * 1000);   // Ende in Ortszeit (grosszuegig)
+      ok('2407: Nicht stören mit Ende in ' + N + ' s gesetzt', p6.status === 200 && p6.d.state === 'dnd', p6);
+      const on6 = await until(async () => { const c = await chip(b); return /Nicht stören/.test(c) ? c : null; }, 3000, 100);
+      await b.fill('#ct-input', 'Noch eine Frage, wenn du wieder da bist.'); await b.press('#ct-input', 'Enter');
+      ok('2407: B sieht "Nicht stören", Nachricht vor dem Ende geschickt', !!on6 && Date.now() < end6 - 500, { rest_ms: end6 - Date.now() });
+      const wait = () => Math.max(1000, end6 + LATE + 3000 - Date.now());
+      const at = {};
+      await Promise.all([
+        until(async () => { const v = await usView(a); return v && v.state === 'available' && v.source === 'system' ? (at.a = Date.now()) : null; }, wait(), 100),
+        until(async () => (await a.evaluate(() => window.__toasts.some(t => /Während „Nicht stören“/.test(t)))) ? (at.dg = Date.now()) : null, wait(), 100),
+        until(async () => !(await chip(b)) && !(await badge(b)) ? (at.b = Date.now()) : null, wait(), 100),
+      ]);
+      const late = k => at[k] ? Math.round(at[k] - end6) : null, inWin = k => at[k] && late(k) >= -1000 && late(k) <= LATE;  // davor: Rest aus 5.
+      note('2407: nach dem Ende - A status.changed ' + late('a') + ' ms, Sammelmeldung ' + late('dg') + ' ms, B chat.status ' + late('b') + ' ms');
+      ok('2407: A "Verfügbar" (status.changed) <= ' + N + ' + 2 s', inWin('a'), late('a'));
+      ok('2407: A Sammelmeldung <= ' + N + ' + 2 s', inWin('dg'), late('dg'));
+      ok('2407: B Status von A weg (chat.status) <= ' + N + ' + 2 s', inWin('b'), late('b'));
+    }
 
     // --- 6. Eigener Online-Status aus: Status des Gegenuebers bleibt sichtbar ------------------------------------------------
     await papi(b, 'PUT', '/api/chat/privacy', { online: false });

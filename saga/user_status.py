@@ -2,10 +2,10 @@
 kurzem Text und Herkunft. Vertrag fuer Apps: docs/APP-API.md ("Eigener Status").
 
 Tabelle user_status (SCHEMA): uid, state available|busy|dnd, until (NULL = bis auf Weiteres; until <= jetzt heisst
-available, die Ablauf-Schleife raeumt alle 30 s auf), text (hoechstens 80 Zeichen, nur bei source manual), source
-manual|focus|system, since (seit wann dieser Zustand), updated, ver (steigt bei jeder Aenderung - Cache und
-409 bei veraltetem Stand), prefs (Einstellungen, JSONB) und exc (Ausnahmen, JSONB). Keine Zeile = available mit
-Standard-Einstellungen.
+available, die Ablauf-Schleife wacht zum fruehesten until auf, sonst alle 30 s; Bugs-DB 2407), text (hoechstens 80
+Zeichen, nur bei source manual), source manual|focus|system, since (seit wann dieser Zustand), updated, ver (steigt bei
+jeder Aenderung - Cache und 409 bei veraltetem Stand), prefs (Einstellungen, JSONB) und exc (Ausnahmen, JSONB). Keine
+Zeile = available mit Standard-Einstellungen.
 
 Endpunkte unter /api/account/status (GET /api/status ist der Dienst-Status des Dashboards, saga/dashboard.py, und bleibt so).
 
@@ -54,7 +54,9 @@ EXC_RESERVED = ("contact", "e164")               # spaeter (Kontakte/Telefonie) 
 UNTIL_MAX = 366 * 86400                          # Ende hoechstens ein Jahr voraus
 DUR_MIN = 60
 REPEAT_MIN, REPEAT_MAX = 30, 3600
-TICK = 30.0                                      # Ablauf-Schleife (Sekunden)
+TICK = 30.0                                      # Ablauf-Schleife: laengste Pause (Sekunden)
+WAKE_MIN = 0.25                                  # ... kuerzeste Pause (faellig, aber noch gesperrt / Testuhr angehalten)
+WAKE_LATE = 0.05                                 # ... knapp nach dem fruehesten until aufwachen (until <= jetzt)
 CACHE_MAX = 5000
 
 # --- Entscheidungsstellen (Standards nach den Empfehlungen, Bugs-DB 2029; je Konto ueber prefs umstellbar) ----------
@@ -448,6 +450,8 @@ def set_status(c, uid, b, now=None):
                   "source=EXCLUDED.source, since=EXCLUDED.since, updated=EXCLUDED.updated, ver=user_status.ver+1",
                   (uid, st, until, text, src, now, now))
     _changed(c, uid)
+    if until is not None:
+        _poke(c)                                  # 2407: Schleife auf das neue Ende einstellen (nach dem Commit)
     return view(c, uid, now), 200
 
 
@@ -639,18 +643,44 @@ async def api_put_prefs(request: Request):
 # =====================================================================================================
 # Ablauf-Schleife
 # =====================================================================================================
+# Bugs-DB 2407: Die Schleife schlaeft nicht stur TICK, sondern bis knapp nach dem fruehesten until (eine Abfrage ueber den
+# Teilindex user_status_until). Ein neues Ende weckt sie nach dem Commit (_poke aus set_status), damit ein kuerzeres
+# Ende als das geplante nicht bis zu 30 s auf den naechsten Durchlauf wartet. Saga laeuft als EIN Prozess (saga/live.py),
+# der Wecker im Speicher genuegt; nach einem Neustart rechnet der erste Durchlauf die Pause aus der Tabelle. Was nicht
+# ueber set_status kommt, sieht die Schleife spaetestens nach TICK.
 _wake = threading.Event()
 _thread = {"t": None, "stop": False}
 
 
+def _poke(c=None):
+    """Ablauf-Schleife neu planen lassen - mit c erst nach dem Commit (vorher saehe sie das neue until noch nicht)."""
+    after = getattr(c, "after_commit", None)
+    if after is None:
+        _wake.set()
+    else:
+        after(_wake.set)
+
+
+def next_wait(now=None):
+    """Pause der Ablauf-Schleife bis zum fruehesten noch offenen until (Sekunden, WAKE_MIN..TICK)."""
+    now = testclock.now() if now is None else now
+    with _db() as c:
+        r = c.execute("SELECT MIN(until) FROM user_status WHERE until IS NOT NULL AND state<>'available'").fetchone()
+    if not r or r[0] is None:
+        return TICK
+    return min(TICK, max(WAKE_MIN, r[0] - now + WAKE_LATE))
+
+
 def _loop():
     while not _thread["stop"]:
+        _wake.clear()                             # vor dem Durchlauf: ein Wecker waehrenddessen zaehlt fuer die Pause
         try:
             expire_once()
+            pause = next_wait()
         except Exception as ex:  # noqa: BLE001 - Datenbank kurz weg: naechster Durchlauf
             print(f"user_status: {type(ex).__name__}", flush=True)
-        _wake.wait(TICK)
-        _wake.clear()
+            pause = TICK
+        _wake.wait(pause)
 
 
 def start():

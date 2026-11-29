@@ -470,6 +470,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Ablauf des eigenen Status kommt sofort an (2407):** Läuft „Nicht stören bis …“ (oder „Beschäftigt bis …“) ab, sehen
+  Chat-Partner das jetzt innerhalb von etwa einer Sekunde, und die Sammelmeldung „Während „Nicht stören“: …“ kommt ebenso
+  zeitnah – bisher bis zu 30 Sekunden später. Der Server wacht gezielt zum nächsten Ablaufzeitpunkt auf, statt nur im
+  festen 30-Sekunden-Takt nachzusehen.
 - **Anrufe: Annehmen auf einem zweiten Gerät während eines Gesprächs (2376):** Klopfte ein Anruf an, während das eigene
   Gespräch auf einem anderen Gerät oder in einem anderen Tab lief, hätte ein Annehmen dort ein zweites, paralleles
   Gespräch eröffnet. Der Server lehnt das Annehmen jetzt ab („Du telefonierst gerade schon – beende zuerst das laufende

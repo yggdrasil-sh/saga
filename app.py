@@ -107,7 +107,7 @@ async def lifespan(_app):
     ai_task.register()                                       # 2.6 (K-A6): Runner ai.task (schon beim Import, hier ausdruecklich)
     ai_notify.register()                                     # 2.6 (K-C 2270): Haken fuer job.* in saga.push
     jobs.start()                                             # 2.6 (K-A2): Auftraege der Kollegin (nicht bei SAGA_RESTORE_TEST)
-    user_status.start()                                      # 2.6 (Bugs-DB 2029): abgelaufene Status zuruecksetzen (30 s)
+    user_status.start()                                      # 2.6 (Bugs-DB 2029): abgelaufene Status zuruecksetzen (2407)
     memory.start()                                           # 2.6 (Bugs-DB 2581): Gedaechtnis einbetten (entprellt), Zaehler spiegeln
     bookorbit.start()                                        # 2.5: BookOrbit-Tokens etwa taeglich erneuern
     await asyncio.to_thread(import_common.on_start)          # 2.5: abgebrochene Importe markieren, alte Uploads weg

@@ -4,14 +4,15 @@ DATABASE_URL, Zeit ueber die Testuhr (testclock.set_clock, angehalten).
 Prueft: Matrix Zustand (available/busy/dnd/abgelaufen/Ruhezeit) x im Anruf x Kanal (call/chat/mention/notify) x
 Anrufende (normal/Ausnahme Person/Ausnahme Gruppe/selbst) -> Reach(route, push, sound, why) · Rangfolge dnd > Ruhezeit >
 in_call > busy > available · until <= jetzt = available, Ablauf ueber expire_once und den Takt-Haken (Testuhr) mit
-Ereignis status.changed · Wiederholungsanruf aus chat_call.hold='dnd' bei 179/180/181 s (Standard 180), Anruf selbst
-zaehlt nicht, andere Person/ohne hold nicht, repeat aus, repeat_s 300 · Ausnahmen (Person, Gruppe, Person anderer
-Servers, hoechstens 100, contact/e164 reserviert, unbekannt, fremde Gruppe, sich selbst, doppelt) · Namen foederierter
-Ausnahmen (fed_directory > chat_contact > fed_person, mit Herkunft, sonst Ersatz "Person auf host"; 2391) · Ruhezeit ueber
-Mitternacht in zwei Zeitzonen, quiet_dnd aus · Weitere Anrufe knock/busy, Anruf selbst zaehlt nicht als "im Anruf",
-shown() mit show_call · Erwaehnungen (mention_break) · Beschaeftigt nur Anzeige / silent · Cache je uid ueber ver
-(eine Abfrage im Treffer, Aenderung von prefs und Ruhezeiten sofort sichtbar) · Kontoloeschung (Zeile weg, aus Ausnahmen
-anderer entfernt) · Backup-Export (Handles, keine Anmeldenamen) und Einspielen · Perf (limits.json "Status: reachability").
+Ereignis status.changed · Wecker der Ablauf-Schleife (next_wait, nach dem Commit; 2407) · Wiederholungsanruf aus
+chat_call.hold='dnd' bei 179/180/181 s (Standard 180), Anruf selbst zaehlt nicht, andere Person/ohne hold nicht, repeat
+aus, repeat_s 300 · Ausnahmen (Person, Gruppe, Person anderer Servers, hoechstens 100, contact/e164 reserviert,
+unbekannt, fremde Gruppe, sich selbst, doppelt) · Namen foederierter Ausnahmen (fed_directory > chat_contact >
+fed_person, mit Herkunft, sonst Ersatz "Person auf host"; 2391) · Ruhezeit ueber Mitternacht in zwei Zeitzonen,
+quiet_dnd aus · Weitere Anrufe knock/busy, Anruf selbst zaehlt nicht als "im Anruf", shown() mit show_call ·
+Erwaehnungen (mention_break) · Beschaeftigt nur Anzeige / silent · Cache je uid ueber ver (eine Abfrage im Treffer,
+Aenderung von prefs und Ruhezeiten sofort sichtbar) · Kontoloeschung (Zeile weg, aus Ausnahmen anderer entfernt) ·
+Backup-Export (Handles, keine Anmeldenamen) und Einspielen · Perf (limits.json "Status: reachability").
 Wegwerf-Konten rs-*, Gruppe rs-team; stellt die Testuhr wieder her.
 Aufruf (saga-test): PYTHONPATH=tests/pgshim:. python tests/reachability.py"""
 import json
@@ -244,6 +245,27 @@ def part_expiry():
     with connect() as c, c:
         c.execute("DELETE FROM user_status WHERE uid LIKE 'rs-x%'")
     ok(f"Ablauf: hoechstens 500 je Lauf ({n1}, dann {n2})", (n1, n2) == (500, 1))
+    reset(A)
+
+
+def part_wake():
+    """Bugs-DB 2407: Ablauf-Schleife wacht zum fruehesten until auf; ein neues Ende weckt sie erst nach dem Commit."""
+    reset(A)
+    clock(T0)
+    US._wake.clear()
+    with connect() as c, c:
+        US.set_status(c, A, {"state": "dnd", "until": T0 + 600})
+        early = US._wake.is_set()
+    ok(f"2407: neues Ende weckt die Ablauf-Schleife erst nach dem Commit (vorher {early}, nachher {US._wake.is_set()})",
+       not early and US._wake.is_set())
+    US._wake.clear()
+    put(A, state="busy")
+    ok("2407: ohne Ende kein Wecker", not US._wake.is_set())
+    put(A, state="dnd", until=T0 + 600)
+    w1, w2, w3 = US.next_wait(T0 + 590), US.next_wait(T0 + 600), US.next_wait(0.0)
+    ok(f"2407: Pause bis knapp nach dem fruehesten Ende ({w1:.2f}), faellig kurz ({w2:.2f}), weit davor TICK ({w3:.2f})",
+       US.WAKE_MIN <= w1 <= 10 + US.WAKE_LATE + 1e-6 and w2 == US.WAKE_MIN and w3 == US.TICK)
+    US._wake.clear()
     reset(A)
 
 
@@ -543,8 +565,8 @@ def main():
     bus.set_sink(lambda kind, payload: EVENTS.append((kind, payload)))
     ok("Haken IN_CALL verdrahtet (calls._talking: nur angenommene Anrufe, 2029-2)", US.IN_CALL is calls._talking)
     try:
-        for part in (part_matrix, part_rank_and_misc, part_expiry, part_repeat, part_exceptions, part_fed_names, part_quiet, part_cache,
-                     part_account, part_perf):
+        for part in (part_matrix, part_rank_and_misc, part_expiry, part_wake, part_repeat, part_exceptions, part_fed_names,
+                     part_quiet, part_cache, part_account, part_perf):
             try:
                 part()
             except Exception as ex:  # noqa: BLE001
