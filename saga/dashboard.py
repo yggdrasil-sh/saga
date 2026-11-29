@@ -234,8 +234,10 @@ def _saga_on(uid):
 
 def _login_next(request, path):
     """Bugs-DB 2343: zur Anmeldung mit Pfad UND Query als Ruecksprungziel (web_auth._next prueft beim Ankommen)."""
+    from saga.web_auth import _NEXT_QUERY                 # spaet: web_auth importiert dashboard
     q = request.url.query
-    return "/login?next=" + quote(path + ("?" + q if q and len(q) <= 400 else ""), safe="/")
+    # Query, die _next ablehnen wuerde, weglassen statt das ganze Ziel zu verlieren (sonst nach der Anmeldung auf "/")
+    return "/login?next=" + quote(path + ("?" + q if q and _NEXT_QUERY.fullmatch(q) else ""), safe="/")
 
 
 @router.get("/notes", response_class=HTMLResponse)

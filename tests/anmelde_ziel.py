@@ -53,6 +53,8 @@ try:
     ok(f"... nach der Anmeldung zurueck mit Query ({dest})", dest == "/notes?settings=calendar")
     loc, dest = login_via("/notes")
     ok(f"/notes ohne Query wie bisher ({loc} -> {dest})", loc == "/login?next=/notes" and dest == "/notes")
+    loc, dest = login_via("/notes?x=a/b")
+    ok(f"/notes mit unpassender Query -> Pfad bleibt ({loc} -> {dest})", loc == "/login?next=/notes" and dest == "/notes")
     loc, dest = login_via("/dashboard?tab=heute")
     ok(f"/dashboard?tab=heute -> {dest}", dest == "/dashboard?tab=heute")
     w = Client(B, HOST)
@@ -66,6 +68,9 @@ try:
     w2 = Client(B, HOST)
     s, loc, _ = w2.req("GET", "/logout?next=" + urllib.parse.quote("/notes?a=1&b=2", safe=""))
     ok(f"Abmelden ohne Sitzung: Ziel samt Query codiert ({loc})", s == 303 and loc == "/login?bye=1&next=/notes%3Fa%3D1%26b%3D2")
+    # Abmelden mit Sitzung (fetch, X-Saga): Ziel samt Query ebenso codiert
+    s, d = w.api("POST", "/logout?next=" + urllib.parse.quote("/notes?a=1&b=2", safe=""))
+    ok(f"Abmelden mit Sitzung: Ziel samt Query codiert ({d})", s == 200 and d.get("next") == "/login?bye=1&next=/notes%3Fa%3D1%26b%3D2")
 finally:
     cleanup()
 print(f"{sum(res)}/{len(res)} ok")

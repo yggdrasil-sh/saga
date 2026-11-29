@@ -471,7 +471,8 @@ async def _logout(request, nxt):
                 q = {"post_logout_redirect_uri": BASE_URL + "/login?bye=1", "client_id": auth.settings()["oidc"]["client_id"],
                      "id_token_hint": id_token}
                 return RedirectResponse(f"{end}?{urlencode(q)}", status_code=303, headers=_BYE)
-    return RedirectResponse("/login?bye=1" + ("&next=" + nxt if nxt != "/" else ""), status_code=303, headers=_BYE)   # z. B. /security
+    return RedirectResponse("/login?bye=1" + ("&next=" + quote(nxt, safe="/") if nxt != "/" else ""), status_code=303,
+                            headers=_BYE)   # z. B. /security
 
 
 # --- Eigenes Konto -----------------------------------------------------------------------------------
