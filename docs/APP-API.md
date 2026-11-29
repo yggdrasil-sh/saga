@@ -2836,7 +2836,9 @@ dafür nichts Neues: sie folgen `horn_dm` wie bisher.
   via: "horn", dev_class?}` **ohne** `signals`. Erfolg: 200 `{call}` wie ein Gruppenanruf über Knoten (`kind: "group"`,
   `topo: "horn"`, `dm: true`, `horn.candidates`); weiter wie in diesem Abschnitt (Knoten verbinden, `fkey`).
 - **Rückfall:** 409 `{fallback: "direct", horn_block, error}` – es ist nichts angelegt. `horn_block`: `off` (Einstellung
-  aus), `caps` (Gerät ohne horn/multi), `node` (kein Knoten bereit), `peer` (Grundsatz Y: **ein** aktives App-Gerät des
+  aus), `caps` (Gerät ohne horn/multi), `node` (kein Knoten bereit; 2.6: zusätzlich `busy: true`, wenn Knoten erreichbar,
+  aber ausgelastet sind – Text „Anruf-Knoten ausgelastet – direkt verbunden“, wie `join_block: "node"` beim Beitreten;
+  Clients prüfen `fallback` **vor** `busy`, denn `busy` allein heißt beim Start „besetzt“), `peer` (Grundsatz Y: **ein** aktives App-Gerät des
 Gegenübers kann es nicht – meldet weder `horn` + `multi` noch `horn_ring`, z. B. App 2.4 – Hinweis „Gegenstelle veraltet“),
 `web` (nur Browser-Geräte des Gegenübers ohne `horn` – nicht veraltet, ohne Hinweis), `none` (Gegenüber hat kein
 Chat-Gerät; der direkte Anruf nennt dann den Grund – ohne Hinweis), `reach` (kein bereiter Knoten, den das eigene Gerät

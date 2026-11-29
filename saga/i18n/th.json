@@ -345,6 +345,7 @@
  "Anruf von {name}": "สายเรียกเข้าจาก {name}",
  "Anruf …": "กำลังโทร …",
  "Anruf-Diagnose": "การวินิจฉัยการโทร",
+ "Anruf-Knoten ausgelastet – direkt verbunden": "โหนดการโทรไม่ว่าง – เชื่อมต่อโดยตรงแล้ว",
  "Anruf-Knoten nicht erreichbar – direkt verbunden": "ไม่สามารถเข้าถึงโหนดการโทร – เชื่อมต่อโดยตรงแล้ว",
  "Anrufe": "การโทร",
  "Anrufe brauchen eine sichere Verbindung (https).": "การโทรต้องใช้การเชื่อมต่อที่ปลอดภัย (https)",

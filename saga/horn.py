@@ -403,12 +403,13 @@ def last_resort(n, ws):
     return ws == "frames" and tunnel_mode(n) and not n.get("udp")
 
 
-def busy(c, ws=False, now=None):
+def busy(c, ws=False, now=None, share=False):
     """2.6 (2263-4): kein Knoten bereit, aber nur weil sie ausgelastet sind - mindestens ein Knoten laeuft (alive), ist fuer
     dieses Geraet erreichbar und hat util >= FULL (bzw. meldet "voll"). Dann ist er erreichbar, nimmt aber gerade keine
-    neuen Beine an (join_block "node" mit busy: true, docs/APP-API.md)."""
+    neuen Beine an (join_block "node" mit busy: true, docs/APP-API.md; Bugs-DB 2427 auch beim 1:1-Start, fallback "node").
+    share: nur mit anderen Servern geteilte Knoten (fed_horn.shared_nodes)."""
     now = now or time.time()
-    return any(alive(n, now) and reachable(n, ws) and util(n) >= FULL for n in nodes(c))
+    return any(alive(n, now) and reachable(n, ws) and util(n) >= FULL and (not share or n.get("share")) for n in nodes(c))
 
 
 def any_ready(c, ws=False):

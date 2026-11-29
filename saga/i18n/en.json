@@ -345,6 +345,7 @@
  "Anruf von {name}": "Call from {name}",
  "Anruf …": "Call …",
  "Anruf-Diagnose": "Call diagnostics",
+ "Anruf-Knoten ausgelastet – direkt verbunden": "Call nodes busy – connected directly",
  "Anruf-Knoten nicht erreichbar – direkt verbunden": "Call node unreachable – connected directly",
  "Anrufe": "Calls",
  "Anrufe brauchen eine sichere Verbindung (https).": "Calls need a secure connection (https).",

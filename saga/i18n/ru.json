@@ -345,6 +345,7 @@
  "Anruf von {name}": "Звонок от {name}",
  "Anruf …": "Звонок …",
  "Anruf-Diagnose": "Диагностика звонков",
+ "Anruf-Knoten ausgelastet – direkt verbunden": "Узлы звонков перегружены – прямое соединение",
  "Anruf-Knoten nicht erreichbar – direkt verbunden": "Узел звонка недоступен – прямое соединение",
  "Anrufe": "Звонки",
  "Anrufe brauchen eine sichere Verbindung (https).": "Для звонков нужно защищённое соединение (https).",

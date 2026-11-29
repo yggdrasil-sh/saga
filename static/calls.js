@@ -1434,7 +1434,9 @@
       R.id = null;
       if (dm && e && e.status === 409 && e.data && e.data.fallback === 'direct') {   // 2.5: wie bisher direkt anrufen
         var hb = e.data.horn_block;                     // Horn-Fix: Grund nennen (kein Knoten bzw. alte Gegenstelle)
-        if (hb === 'node') HK.toast(T('Anruf-Knoten nicht erreichbar – direkt verbunden'), null, null, 8000);
+        // 2.6 (Bugs-DB 2427): busy = Knoten erreichbar, aber ausgelastet (hier nicht "besetzt": fallback geht vor)
+        if (hb === 'node') HK.toast(e.data.busy ? T('Anruf-Knoten ausgelastet – direkt verbunden')
+          : T('Anruf-Knoten nicht erreichbar – direkt verbunden'), null, null, 8000);
         else if (hb === 'old' || hb === 'peer') HK.toast(T('Gegenstelle veraltet – direkt verbunden'), null, null, 8000);
         R.ending = true; finish(R, '', 'info'); closeWin(R); start(chat, video, true); return;
       }

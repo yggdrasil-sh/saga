@@ -5,7 +5,8 @@ Foederierte Anrufe nutzen nur Knoten ohne Tunnel-Betrieb (fed_horn.shared_nodes,
 Server nur einen eingebauten Knoten im Tunnel-Betrieb (Ein Port hinter einem TLS-beendenden Proxy), ist das kein Ausfall:
 Rueckfall direkt mit horn_block "reach" (ohne Hinweis) statt "node" ("Anruf-Knoten nicht erreichbar") - und der Server
 der Gegenstelle wird nicht angeklingelt (kein Auftrag dmhorn). Ohne bereiten Knoten: "node". Mit einem Knoten ohne
-Tunnel: der Auftrag dmhorn geht raus (hier mit 409 off beantwortet -> Rueckfall off). Bugs-DB 2357: mit eingebautem
+Tunnel: der Auftrag dmhorn geht raus (hier mit 409 off beantwortet -> Rueckfall off). Bugs-DB 2427: Knoten nur
+ausgelastet (laeuft, nicht bereit) bzw. dort ausgelastet (node_busy) -> node mit busy: true. Bugs-DB 2357: mit eingebautem
 Knoten im Tunnel-Betrieb UND geteiltem Knoten ohne Tunnel liegt der Anruf auf dem geteilten - auch fuer Geraete mit "ws".
 
 Aufruf: PYTHONPATH=tests/pgshim:. python tests/horn_y_fed_reach.py   (Umgebung env.sh, die Datenbank wird nicht benutzt)"""
@@ -103,6 +104,36 @@ def main():
     s, d = start(["horn", "multi"])
     ok(f"Knoten ohne Tunnel bereit: Auftrag dmhorn geht raus ({SENT}, {s}, {d.get('horn_block')})",
        SENT == ["dmhorn"] and s == 409 and d.get("horn_block") == "off")
+    # Bugs-DB 2427: Knoten laeuft (alive), aber ausgelastet (nicht ready) -> node mit busy (Text "ausgelastet"); weg -> ohne
+    setup([("horn-2", False)])
+    horn._LIVE["horn-2"]["load"] = {"legs": 48, "max_legs": 48}
+    keep = (horn.ready, horn.alive)
+    horn.ready, horn.alive = (lambda n, now=None: False), (lambda n, now=None: True)
+    try:
+        s, d = start(["horn", "multi"])
+        ok(f"2427: Knoten ausgelastet: 409 fallback direct, node, busy, Text 'ausgelastet' ({s}, {d})",
+           s == 409 and d.get("fallback") == "direct" and d.get("horn_block") == "node" and d.get("busy") is True
+           and any(w in d.get("error", "") for w in ("ausgelastet", "busy")) and SENT == [])   # ohne Anfrage: englisch
+        b1 = horn.busy(_C(), share=True)
+        horn.nodes = lambda c: [{"id": "horn-2", "builtin": 0, "name": "horn-2", "share": 0}]
+        ok(f"2427: horn.busy(share=True) nur mit geteilten Knoten ({b1}, {horn.busy(_C(), share=True)})",
+           b1 and not horn.busy(_C(), share=True))
+        horn.alive = lambda n, now=None: False
+        setup([("horn-2", False)])
+        horn.ready = lambda n, now=None: False
+        s, d = start(["horn", "multi"])
+        ok(f"2427: Knoten weg: node ohne busy ({s}, {d})", s == 409 and d.get("horn_block") == "node" and "busy" not in d)
+    finally:
+        horn.ready, horn.alive = keep
+    setup([("horn-2", False)])                         # Knoten dort ausgelastet (op_dmhorn node_busy) -> busy beim Rueckfall
+    X.FC.sync_call = lambda p, body, path=None: (409, {"horn_block": "node", "node_busy": True})
+    s, d = start(["horn", "multi"])
+    ok(f"2427: dort ausgelastet (node_busy) -> 409 fallback node, busy ({s}, {d})",
+       s == 409 and d.get("fallback") == "direct" and d.get("horn_block") == "node" and d.get("busy") is True)
+    X.FC.sync_call = lambda p, body, path=None: (409, {"horn_block": "peer", "node_busy": True})
+    s, d = start(["horn", "multi"])
+    ok(f"2427: node_busy nur bei node ({s}, {d.get('horn_block')}, {d.get('busy')})",
+       s == 409 and d.get("horn_block") == "peer" and "busy" not in d)
     # Bugs-DB 2357: eingebauter Knoten im Tunnel-Betrieb + geteilter Knoten ohne Tunnel (horn-1), anrufendes Geraet mit "ws"
     # (App, Mac-Huelle): der Anruf muss auf horn-1 liegen - das Gegenueber (anderer Server) erreicht nur diesen. Vorher lag
     # er bei gleicher Last auf dem eingebauten (Feld 24.11.: Kaskade eingebauter <- horn-1, Ton fehlte)

@@ -10,7 +10,8 @@ tests/anrufe_y_gruppe.py) - "hl63-tcp" ohne UDP, "hl63-udp" mit UDP. Geprueft:
   bei so einem Anruf nachtraeglich nichts;
 - Admin senkt (horn_video 3): festgehaltene Grenze wird mitgesenkt -> 4. Person 409 join_block full mit limit 3;
 - Knoten ausgelastet (Beine = max_legs) -> 409 join_block node, busy: true, Text "ausgelastet"; Knoten weg (Lastmeldung
-  alt) -> 409 node ohne busy, Text "nicht erreichbar";
+  alt) -> 409 node ohne busy, Text "nicht erreichbar"; ebenso beim 1:1-Start ueber Knoten (Bugs-DB 2427: 409 fallback
+  direct, horn_block node, mit bzw. ohne busy);
 - Admin -> Anrufe: Warnung "HORN_MAX_LEGS (48) ist zu knapp" mit legs_need; mit max_legs 200 keine Warnung; ohne
   Tunnel-Knoten kein Hinweis HORN_MAX_PER_IP; ohne gemeldete Kerne keine Zeile "Geschaetzte Kapazitaet" (Messwerte 2263-9 in CAP_*);
 - Standard an: Altwert horn false ohne Merker = an, mit Merker horn_on_y gilt aus.
@@ -319,6 +320,39 @@ def start_udp(A, B):
     load(NU, legs=0)
 
 
+def dm_busy(A, B):
+    """Bugs-DB 2427: 1:1-Start ueber Knoten (via horn, _dm_horn_start) bei ausgelasteten Knoten -> 409 fallback direct,
+    horn_block node, busy: true und Text "ausgelastet" (wie beim Beitreten); Knoten weg -> node ohne busy wie bisher;
+    nichts angelegt. Der direkte Anruf danach ist Sache des Clients (hier nicht noetig)."""
+    s, d = req("POST", "/api/chats", A.k, {"kind": "dm", "user": B.uid, "device": A.dev["id"]})
+    chat = (d.get("chat") or {}).get("id")
+    ok(f"2427: Direkt-Chat A-B ({s})", s == 200 and chat, d)
+
+    def hcall():
+        cid = secrets.token_hex(16)
+        s, d = req("POST", "/api/calls", A.k, {"id": cid, "chat_id": chat, "media": "audio", "device": A.dev["id"],
+                                                "caps": CAPS, "via": "horn"})
+        with connect() as c:
+            made = bool(c.execute("SELECT 1 FROM chat_call WHERE id=?", (cid,)).fetchone())
+        return s, d, made
+    load(NT, legs=48, max_legs=48)
+    load(NU, legs=47, max_legs=48)                     # 98 % > FULL
+    s, d, made = hcall()
+    ok(f"2427: 1:1 ueber Knoten, Knoten ausgelastet -> 409 fallback direct, horn_block node, busy, Text 'ausgelastet' "
+       f"({s}, {d.get('horn_block')}, {d.get('busy')}, angelegt {made})",
+       s == 409 and d.get("fallback") == "direct" and d.get("horn_block") == "node" and d.get("busy") is True
+       and "ausgelastet" in (d.get("error") or "") and not made, d)
+    load(NT, legs=0, seen=time.time() - 600)
+    load(NU, legs=0, seen=time.time() - 600)
+    s, d, made = hcall()
+    ok(f"2427: Knoten weg -> 409 fallback node ohne busy, alter Text ({s}, {d.get('horn_block')}, {d.get('busy')}, "
+       f"angelegt {made})",
+       s == 409 and d.get("fallback") == "direct" and d.get("horn_block") == "node" and "busy" not in d
+       and "ausgelastet" not in (d.get("error") or "") and not made, d)
+    load(NT, legs=0)
+    load(NU, legs=0)
+
+
 def run():
     units()
     testhaken()
@@ -392,6 +426,7 @@ def run():
     ok(f"wieder frei: D tritt bei ({s})", s == 200, d)
     req("POST", f"/api/calls/{cid}/end", A.k, {"device": A.dev["id"]})
     start_udp(A, B)
+    dm_busy(A, B)
 
     # --- Standard an (2263-4, letzter Commit): Altwert von vor 2.6 ohne Merker = an -----------------------------------
     auth.save_setting("calls", {k: v for k, v in CALLS.items() if k not in ("horn", "horn_on_y")} | {"horn": False})

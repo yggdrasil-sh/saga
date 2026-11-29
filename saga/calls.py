@@ -1326,8 +1326,13 @@ async def api_call(request: Request):
         return chat._no_store({"ok": True, "call": _dict(c, call, uid)})
 
 
-def _fallback(why):
-    """2.5: 1:1 ueber Knoten geht nicht - nichts angelegt, der Client ruft mit derselben id direkt an."""
+def _fallback(why, busy=False):
+    """2.5: 1:1 ueber Knoten geht nicht - nichts angelegt, der Client ruft mit derselben id direkt an. 2.6 (Bugs-DB 2427)
+    busy: bei "node" sind Knoten erreichbar, aber ausgelastet (horn.busy) - busy: true und eigener Text wie beim
+    Beitreten (join_block node); Clients pruefen fallback vor busy (busy allein heisst beim Start "besetzt")."""
+    if why == "node" and busy:
+        return chat._no_store({"error": t("Anruf-Knoten ausgelastet – direkt verbunden"), "fallback": "direct",
+                               "horn_block": why, "busy": True}, 409)
     msg = {"off": t("Anrufe über Knoten sind auf diesem Server nicht eingeschaltet."),
            "caps": t("Dieses Gerät kann keine Anrufe über Knoten."),
            "node": t("Gerade ist kein Knoten bereit."),
@@ -1348,10 +1353,12 @@ def _dm_horn_start(c, uid, ch, peer, cid, media, dev, caps, now, dev_class="desk
     if not horn.any_ready(c, ws=horn.caps_reach(caps)):
         # Grundsatz Y: bereite Knoten gibt es, nur nicht fuer dieses Geraet (Tunnel-Knoten, Browser ohne "frames" bzw. App
         # ohne "ws") - kein Ausfall, also ohne Hinweis direkt ("reach"); sonst kein Knoten bereit ("node", mit Hinweis)
-        return _fallback("reach" if horn.any_ready(c, ws="ws") else "node")
+        if horn.any_ready(c, ws="ws"):
+            return _fallback("reach")
+        return _fallback("node", horn.busy(c, ws=horn.caps_reach(caps)))     # Bugs-DB 2427: ausgelastet statt weg
     why, node = dm_peer_check(c, peer, caps, now)      # Grundsatz Y: jedes aktive Geraet des Gegenuebers muss es koennen
     if why:
-        return _fallback(why)
+        return _fallback(why, why == "node" and horn.busy(c, ws=horn.caps_reach(caps)))
     if c.execute("SELECT 1 FROM chat_call WHERE id=?", (cid,)).fetchone():
         return _bad(t("Diesen Anruf gibt es schon."), 409)
     inc = c.execute("SELECT id FROM chat_call WHERE state='ringing' AND caller=? AND callee=? LIMIT 1", (peer, uid)).fetchone()

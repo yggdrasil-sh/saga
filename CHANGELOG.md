@@ -470,6 +470,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Anruf-Knoten ausgelastet auch beim 1:1-Start (2427):** Ein 1:1-Anruf über Knoten fällt auf direkt zurück, wenn kein
+  Knoten frei ist. Waren die Knoten nur ausgelastet, hieß es bisher trotzdem „Anruf-Knoten nicht erreichbar – direkt
+  verbunden“. Jetzt meldet der Server das wie beim Beitreten mit `busy: true` (auch im föderierten Direkt-Chat, über
+  `node_busy` von der Gegenstelle), und das Web zeigt „Anruf-Knoten ausgelastet – direkt verbunden“. Die Apps zeigen
+  noch ihren eigenen Hinweis.
 - **Föderierter Anruf: beide rufen sich gleichzeitig an (2359):** Rief man jemanden auf einem anderen Server an,
   während dessen Anruf bei einem selbst noch klingelte, kam „Du telefonierst gerade schon“. Jetzt kommt wie lokal
   „{name} ruft dich gerade an – nimm den Anruf an“ mit dem klingelnden Anruf. Drückten beide fast gleichzeitig,

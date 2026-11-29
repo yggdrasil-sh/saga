@@ -431,7 +431,9 @@ def dm_horn_start(uid, ch, cid, media, dev, caps, dev_class="desktop", bill=None
             # Grundsatz Y: foederiert zaehlen nur Knoten ohne Tunnel-Betrieb (any_ready ohne ws, wie fed_horn.shared_nodes) -
             # sind nur Tunnel-Knoten bereit, ist das kein Ausfall: direkt ohne Hinweis ("reach"), sonst "node" (Pruefer:
             # die fruehere Abfrage mit den caps des Geraets nach "node" konnte nie greifen)
-            return calls._fallback("reach" if calls.horn.any_ready(c, ws="ws") else "node")
+            if calls.horn.any_ready(c, ws="ws"):
+                return calls._fallback("reach")
+            return calls._fallback("node", calls.horn.busy(c))     # Bugs-DB 2427: ausgelastet (wie any_ready ohne ws)
         if not FH.fed_ok(c, ch)[0]:
             return calls._fallback("node")
         if c.execute("SELECT 1 FROM chat_call WHERE id=?", (cid,)).fetchone():
@@ -457,7 +459,7 @@ def dm_horn_start(uid, ch, cid, media, dev, caps, dev_class="desktop", bill=None
     if st == 409 and d.get("error") == "request":
         return _bad(t("Anrufe gehen erst, wenn beide die Unterhaltung angenommen haben."), 409)
     if st == 409 and d.get("horn_block") in ("peer", "off", "node", "web", "none"):
-        return calls._fallback(d["horn_block"])
+        return calls._fallback(d["horn_block"], d.get("node_busy") is True)     # Bugs-DB 2427: Knoten dort ausgelastet
     if st == 429:
         return _bad(t("Zu viele Anrufe in kurzer Zeit – bitte kurz warten."), 429)
     if st != 200:
@@ -570,7 +572,7 @@ def dm_horn_lead_start(uid, ch, cid, media, dev, caps, p, bill=None):
     if st == 409 and d.get("error") == "request":
         return _bad(t("Anrufe gehen erst, wenn beide die Unterhaltung angenommen haben."), 409)
     if st == 409 and d.get("horn_block") in ("peer", "off", "node", "web", "none"):
-        return calls._fallback(d["horn_block"])
+        return calls._fallback(d["horn_block"], d.get("node_busy") is True)     # Bugs-DB 2427: Knoten dort ausgelastet
     if st == 429:
         return _bad(t("Zu viele Anrufe in kurzer Zeit – bitte kurz warten."), 429)
     if st != 200:
@@ -1458,7 +1460,9 @@ def op_dmhorn_lead(c, peer, d):
     if not calls.horn_dm_on():
         return 409, {"horn_block": "off"}
     if not FH.may_share(c, peer["id"]):                # Teilen aus/Notaus/kein geteilter Knoten: direkt
-        return 409, {"horn_block": "node"}
+        cfg = FH.share_cfg(c, peer["id"])              # Bugs-DB 2427: geteilte Knoten nur ausgelastet -> node_busy (nicht
+        busy = cfg["allowed"] and not cfg["off"] and horn.busy(c, share=True)   # "busy": das hiesse dort "besetzt")
+        return 409, {"horn_block": "node", **({"node_busy": True} if busy else {})}
     caps = calls.caps_in(d.get("caps"))
     if not (calls._has(caps, "horn") and calls._has(caps, "multi")):
         return 409, {"horn_block": "peer"}

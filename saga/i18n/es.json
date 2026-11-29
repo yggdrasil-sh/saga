@@ -345,6 +345,7 @@
  "Anruf von {name}": "Llamada de {name}",
  "Anruf …": "Llamada …",
  "Anruf-Diagnose": "Diagnóstico de llamadas",
+ "Anruf-Knoten ausgelastet – direkt verbunden": "Nodos de llamada saturados – conectado directamente",
  "Anruf-Knoten nicht erreichbar – direkt verbunden": "Nodo de llamada inaccesible – conectado directamente",
  "Anrufe": "Llamadas",
  "Anrufe brauchen eine sichere Verbindung (https).": "Las llamadas necesitan una conexión segura (https).",
