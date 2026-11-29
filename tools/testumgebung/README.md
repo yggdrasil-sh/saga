@@ -54,6 +54,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `fakerelay.py` | `SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org` (Relais der Reihe im Namensraum) |
   | `widget_push.py` | wie `fakerelay.py`, dazu `SAGA_WIDGET_PUSH_GAP=6` |
   | `browser_chat_alltag.js` | `SAGA_UNFURL_TEST_PUBLIC=127.0.0.2` (Linkvorschau-Testserver der Reihe); Anzeigename von Konto B aus `SAGA_NAME2` |
+  | `browser_raum.js` | `UMG_HORN=0` (`calls.horn_all` aus, sonst meldet die Mesh-Reihe nur `SKIP`; nicht bei Art `knoten`) |
   | `relay_dienst.py` | keine; die Reihe läuft ohne `tests/pgshim` (der Relais-Dienst im Prozess braucht echtes SQLite) |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –
@@ -74,7 +75,8 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   Server-Log/Bilder unter `$UMG/run/<slot>/` (beim nächsten Lauf auf dem Slot gelöscht; eigener `UMG` oder `tag` je
   Rolle, wenn mehrere dieselbe Reihe laufen lassen).
 - Variablen: `UMG` (Standard `/srv/saga-test/tmp/umgebung`), `UMG_BIN`, `UMG_GOBIN`, `UMG_PWLIB`, `UMG_NS` (`um`),
-  `UMG_DB` (`saga_umg`), `UMG_LIMIT`, `UMG_SENV` (Server), `UMG_BACKUP`, `UMG_CALDAV`, `UMG_FIRST_STEPS`, `UMG_PYX`
+  `UMG_DB` (`saga_umg`), `UMG_LIMIT`, `UMG_SENV` (Server), `UMG_BACKUP`, `UMG_HORN` (`1` alle Anrufe über den Knoten, Art
+  `knoten`; `0` „Alle Anrufe über Knoten“ aus, Mesh), `UMG_CALDAV`, `UMG_FIRST_STEPS`, `UMG_PYX`
   (PYTHONPATH der Reihe), `UMG_MESH_MAX` (Mesh-Grenze
   senken, z. B. `3` für `browser_meeting_gruppe.js` über `knoten` – sonst fällt die Vierer-Gruppe oft auf Mesh zurück, solange
   die Chat-Geräte ihre Fähigkeiten noch nicht gemeldet haben); alles andere geht an die Reihe.

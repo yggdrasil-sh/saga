@@ -2,6 +2,7 @@
 hk-test-a/b ohne Passwort (wie tools/stack-remote.sh), um-anna/um-ben/um-cora/um-dora mit Passwort UMG_PW.
 UMG_ALLOWED = "Freigegebene interne Hosts" (Attrappen). UMG_MESH_MAX=3 senkt die
 Mesh-Grenze (z. B. browser_meeting_gruppe ueber den Knoten: vier Personen > 3 -> Knoten statt Mesh-Rueckfall).
+UMG_HORN=1: alle Anrufe ueber den eingebauten Knoten (Art knoten); UMG_HORN=0: calls.horn_all aus (Mesh, browser_raum.js).
 UMG_FIRST_STEPS (Standard nein): Trigger, der jedem neuen Konto "Erste Schritte" mit Nein beantwortet; "frage" = ohne, dazu
 das frische Konto w0-fs (SAGA_FS_USER, browser_leere_zustaende.js; Bugs-DB 2478).
 Aufruf: PYTHONPATH=. python tools/testumgebung/konten.py <datei>"""
@@ -43,6 +44,10 @@ auth.save_setting("allowed_hosts", os.environ.get("UMG_ALLOWED", "127.0.0.1:5232
 if os.environ.get("UMG_HORN") == "1":          # Knoten-Laeufe: alle Anrufe ueber den eingebauten Knoten (calls.horn + horn_all)
     c = dict(auth.settings(fresh=True).get("calls") or {})
     c.update(enabled=True, horn=True, horn_all=True)
+    auth.save_setting("calls", c)
+elif os.environ.get("UMG_HORN") == "0":        # 2722: Mesh-Reihen (browser_raum.js) - "Alle Anrufe ueber Knoten" aus;
+    c = dict(auth.settings(fresh=True).get("calls") or {})   # horn_all ab Werk an, ohne Merker horn_all_y gilt es als an
+    c.update(horn_all=False, horn_all_y=True)
     auth.save_setting("calls", c)
 if os.environ.get("UMG_MESH_MAX"):          # niedrigere Mesh-Grenze (calls.endpoints_video/audio): Gruppen ueber der Grenze laufen ueber
     c = dict(auth.settings(fresh=True).get("calls") or {})   # den Knoten, auch wenn Geraete-caps noch fehlen (_old_members)

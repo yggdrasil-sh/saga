@@ -76,6 +76,8 @@ if [ $ART = sso ]; then
     python -c "import socket; socket.create_connection(('ldap.test', 389), 1)" 2>/dev/null && break; sleep 0.2; done
   echo "Attrappen: LDAP ldap.test:389 (StartTLS), OIDC http://mockoidc:8080/default"
 fi
+# 2722: browser_raum.js prueft den direkten Weg (Mesh) - mit calls.horn_all (ab Werk an) meldet sie nur SKIP
+case $RN in browser_raum.js) export UMG_HORN=${UMG_HORN:-0} ;; esac
 [ $ART = knoten ] && export UMG_HORN=1
 # Frage "Erste Schritte" (static/firststeps.js) fuer ALLE Konten des Laufs vorab mit "Nein" beantworten - auch fuer Konten,
 # die eine Reihe selbst anlegt (konten.py legt dazu einen Trigger in der DB des Laufs an). Nicht fuer die Reihen, die den
