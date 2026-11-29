@@ -4450,9 +4450,16 @@
   function hornAttempt(R, why) {
     var H = R.horn; if (!H || !live(R) || R.done) return;
     H.switching = true;
-    H.bad = {};                                        // neuer Versuch: alle Knoten wieder zulassen
-    var keep = H.rcKeep;
-    hornCands(R, null, hornAvoid(H)).then(function (list) {
+    // Bugs-DB 2360: gescheiterte Knoten bleiben gemieden (H.bad, HORN_BAD_MS) - erst dann nennt der Server andere (im
+    // foederierten 1:1 den Tunnel-Knoten nur, wenn das Geraet den geteilten meidet). Bleibt so kein Kandidat: neuer
+    // Durchgang mit allen Knoten, damit niemand ausgesperrt bleibt (vorher wurde H.bad hier bei jedem Versuch geleert)
+    var keep = H.rcKeep, av = hornAvoid(H);
+    hornCands(R, null, av).then(function (list) {
+      if (list.length || !av.some(function (n) { return hornBad(H, n); }) || !live(R)) return list;
+      hornLog(H, null, 'avoid leer: neuer Durchgang');
+      H.bad = {};
+      return hornCands(R, null, hornAvoid(H));
+    }).then(function (list) {
       if (!live(R)) throw null;
       if (keep) list = H.L.reconnectList(list, keep);
       if (!list.length && keep && H.cur && H.cur.node === keep) list = [H.cur.cand];   // hornTry holt frische Token

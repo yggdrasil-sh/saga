@@ -18,7 +18,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from saga import fed_calls as X, horn  # noqa: E402
+from saga import fed_calls as X, horn, horn_web  # noqa: E402
 
 RES = []
 
@@ -179,6 +179,20 @@ def main():
         # Tunnel-Knoten kommt wieder (Kaskade wie vor Bugs-DB 2357)
         got = names("bert@b.example", both, avoid=("horn-1",))
         ok(f"Kandidaten foederiertes 1:1, horn-1 gemieden: Tunnel-Knoten ({got})", got == ["saga.proxy"])
+        # Bugs-DB 2360: zweiter Schritt des Rueckwegs - das Geraet holt frische Token fuer den Tunnel-Knoten (POST /horn mit
+        # node). Liegt das Gegenueber auf horn-1, darf es den Tunnel-Knoten nur nehmen, wenn es horn-1 weiter in avoid nennt
+        # (static/calls.js hornAttempt leert die gemiedenen Knoten nicht mehr je Versuch); ohne avoid: 409 wie bisher
+        keep_counts = horn_web._counts
+        horn_web._counts = lambda c, cid: {"horn-1": 1}
+        try:
+            names("bert@b.example", both)
+            proxy = {"id": "saga.proxy", "name": "saga.proxy"}
+            ok("2360: Tunnel-Knoten mit horn-1 in avoid nutzbar (may_use)", horn_web.may_use(_C(), "c" * 32, proxy, ("horn-1",)))
+            ok("2360: ohne avoid nicht (Anruf liegt auf horn-1, keine Kaskade im 1:1)", not horn_web.may_use(_C(), "c" * 32, proxy, ()))
+            got = names("bert@b.example", both, avoid=("horn-1",))
+            ok(f"2360: Kandidaten dazu weiter nur der Tunnel-Knoten ({got})", got == ["saga.proxy"])
+        finally:
+            horn_web._counts = keep_counts
         got = names("bert@b.example", [("saga.proxy", True, True)])
         ok(f"Kandidaten foederiertes 1:1, nur Tunnel-Knoten bereit: der bleibt ({got})", got == ["saga.proxy"])
     finally:

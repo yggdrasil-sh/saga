@@ -493,6 +493,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Anrufe über Knoten: gescheiterte Knoten bleiben beim Neuversuch gemieden (2360):** Der Web-Client leerte die Liste
+  der gemiedenen Knoten (`avoid`) vor jedem neuen Versuch und fragte so immer wieder nach demselben unerreichbaren
+  Knoten. Im föderierten 1:1, das dieser Server führt, kam ein eigenes Gerät, dessen Netz nur die Saga-Adresse erreicht,
+  dadurch nie auf den eingebauten Knoten und gab mit „Die Verbindung zum Anruf-Knoten ließ sich nicht
+  wiederherstellen.“ auf. Jetzt bleiben gescheiterte Knoten 60 s gemieden; nennt der Server ohne sie keinen Kandidaten
+  mehr, beginnt ein neuer Durchgang mit allen Knoten, damit niemand ausgesperrt bleibt. Test `tests/horn_avoid_2360.js`.
 - **MCP: `replace_page_content` und `update_block` sichern den alten Stand im Verlauf (2742):** Die 5-Minuten-Drossel
   des Versionsverlaufs konnte den Stand vor dem Ersetzen verschlucken, obwohl die Werkzeugbeschreibung ihn verspricht.
   `replace_page_content` sichert jetzt immer, `update_block` ebenso, außer der Aufruf folgt direkt auf die eigene

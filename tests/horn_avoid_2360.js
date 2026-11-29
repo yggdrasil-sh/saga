@@ -1,0 +1,131 @@
+// Bugs-DB 2360: Wiederaufbau bzw. Beitritt im Knoten-Anruf (static/calls.js hornAttempt/hornRetry/hornStart/hornTry) ohne
+// Browser - gescheiterte Knoten bleiben fuer die naechsten Versuche in avoid (H.bad, HORN_BAD_MS), statt bei jedem
+// Versuch geleert zu werden. Nachgebildet ist das foederierte 1:1, das wir fuehren (saga/calls.py _fed_dmh,
+// horn_web.candidates no_tunnel): der Server nennt den eingebauten Tunnel-Knoten nur, wenn das Geraet den geteilten
+// Knoten (horn-1) meidet. Faelle:
+//   1. horn-1 scheitert (Netz laesst nur die Saga-Adresse zu) -> zweiter Versuch nennt horn-1 in avoid -> Tunnel-Knoten
+//   2. alle Kandidaten gescheitert -> avoid einmal leer, neuer Durchgang mit allen (niemand bleibt ausgesperrt)
+//   3. lokaler Anruf mit nur einem Knoten, der einmal scheitert -> naechster Versuch nimmt ihn wieder (ohne 60 s Warten)
+// Die echten Funktionen laufen im vm; Server, Knoten-Verbindung und Zeitgeber sind Attrappen.
+//   node tests/horn_avoid_2360.js        (CALLS_JS=<pfad> fuer eine Gegenprobe mit einem anderen Stand)
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const SagaHorn = require('../static/horn.js');
+const res = [];
+function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : 'FAIL') + ' ' + name + (cond || info === undefined ? '' : ' -> ' + JSON.stringify(info))); }
+
+const src = fs.readFileSync(process.env.CALLS_JS || path.join(__dirname, '..', 'static', 'calls.js'), 'utf8');
+function cut(from, to) {
+  const a = src.indexOf(from), b = src.indexOf(to, a + 1);
+  if (a < 0 || b < 0) throw new Error('nicht gefunden: ' + from);
+  return src.slice(a, b);
+}
+let code = '';
+try {
+  code = [cut('function hornBad(H, node)', '// --- Anruf-Diagnose'), cut('function hornLog(H, conn, what)', '// --- Verbindung zu einem Knoten'),
+          cut('function hornStart(R, cands, why)', '// Weg waehlen'), cut('function hornAttempt(R, why)', '// Horn-Fix: 30 s ohne Knoten')].join('\n');
+} catch (e) { ok('Ausschnitte aus calls.js', false, e.message); }
+
+// nodes: [{name, tunnel}] - bereite Knoten des Servers; fed: foederiertes 1:1, das wir fuehren (Tunnel-Knoten nur ohne andere)
+function world(nodes, fed, reach) {
+  const log = { req: [], adopted: [], failed: [], timers: [] };
+  const R = { id: 'c1', gone: false, done: false };
+  const cand = n => ({ node: n.name, url: 'https://' + n.name + '.example', udp: true, tcp: true, tokens: { audio: 'a', video: 'v', both: 'b' },
+                       exp: Math.floor(Date.now() / 1000) + 60 });
+  function server(body) {
+    const avoid = body.avoid || [];
+    let ns = nodes.filter(n => avoid.indexOf(n.name) < 0);
+    if (fed) ns = ns.filter(n => !n.tunnel).length ? ns.filter(n => !n.tunnel) : ns;
+    log.req.push({ node: body.node || null, avoid: avoid.slice(), got: ns.map(n => n.name) });
+    return { ok: true, horn: { candidates: ns.map(cand) } };
+  }
+  const box = {
+    window: { SagaHorn }, T: (s, o) => String(s).replace(/\{(\w+)\}/g, (m, k) => (o && k in o ? o[k] : m)),
+    live: x => !!x && !x.gone, myDev: () => ({ id: 'd1' }), mobile: false, HORN_BAD_MS: 60000, HORN_FRESH_MS: 30000,
+    api: (m, url, body) => /\/horn$/.test(url) ? Promise.resolve(server(body)) : Promise.reject({ status: 409, data: { horn_block: 'node_ready' } }),
+    hornMeasure: (R_, cs) => Promise.resolve(Object.fromEntries(cs.map(c => [c.node, { ok: true, rtts: [20, 20, 20], udp: 10 }]))),
+    hornFramesDev: () => false, diagEv: () => {}, hornNote: () => {}, feat: () => false, hornDirect: () => {},
+    hornOpen: (R_, c) => reach[c.node] ? Promise.resolve({ node: c.node, cand: c }) : Promise.reject(new Error('Zeitlimit')),
+    hornAdopt: (R_, conn) => { R_.horn.cur = conn; log.adopted.push(conn.node); },
+    fail: (R_, msg) => { log.failed.push(msg); R_.gone = true; }, remoteEnded: () => { R.gone = true; },
+    setTimeout: (fn, ms) => { log.timers.push(fn); return log.timers.length; }, clearTimeout: () => {},
+  };
+  vm.runInNewContext(code + '\n;this.hornStart = hornStart; this.hornRetry = hornRetry;', box);
+  R.horn = { blk: { candidates: [] }, bad: {}, meas: {}, L: SagaHorn, rcKeep: null, cur: null, log: [], switching: false, rcT: null, rc: null };
+  // Beitritt wie hornGo: Kandidaten aus /join, kein Knoten -> hornRetry('join')
+  function join(first) {
+    R.horn.blk.candidates = first.map(n => cand(nodes.find(x => x.name === n)));
+    return box.hornStart(R, R.horn.blk.candidates, 'join').catch(e => { if (e && e.noNode) box.hornRetry(R, 'join', e); });
+  }
+  // Zeitgeber der Reihe nach ausloesen, bis verbunden, aufgegeben oder max Versuche
+  async function run(max, until) {
+    for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+    for (let n = 0; n < max && !R.gone && !(until ? until() : R.horn.cur); n++) {
+      const fn = log.timers.shift();
+      if (!fn) break;
+      fn();
+      for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+    }
+  }
+  return { R, log, join, run, reach };
+}
+
+(async () => {
+  if (!code) return;
+  const FED = [{ name: 'horn-1', tunnel: false }, { name: 'saga.proxy', tunnel: true }];
+  // 1. horn-1 scheitert, Tunnel-Knoten erreichbar
+  {
+    const w = world(FED, true, { 'horn-1': false, 'saga.proxy': true });
+    await w.join(['horn-1']);
+    await w.run(8);
+    const first = w.log.req[0] || {};
+    ok('1: Versuch nach dem gescheiterten Beitritt nennt horn-1 in avoid', first.avoid && first.avoid.indexOf('horn-1') >= 0, w.log.req);
+    ok('1: Server nennt dann den Tunnel-Knoten (Rueckweg 59ac8cd)', first.got && first.got.join() === 'saga.proxy', w.log.req);
+    ok('1: Geraet verbindet ueber den Tunnel-Knoten, kein Aufgeben', w.log.adopted.join() === 'saga.proxy' && !w.log.failed.length,
+       { adopted: w.log.adopted, failed: w.log.failed, req: w.log.req });
+    ok('1: frische Token fuer den Tunnel-Knoten ebenfalls mit horn-1 in avoid (sonst fehlt er in den Kandidaten)',
+       w.log.req.filter(r => r.node === 'saga.proxy').every(r => r.avoid.indexOf('horn-1') >= 0) && w.log.req.some(r => r.node === 'saga.proxy'), w.log.req);
+  }
+  // 2. beide scheitern -> avoid einmal leer, neuer Durchgang; danach ist horn-1 wieder erreichbar
+  {
+    const w = world(FED, true, { 'horn-1': false, 'saga.proxy': false });
+    await w.join(['horn-1']);
+    await w.run(2, () => w.log.req.some(r => r.got.length === 0));
+    const empty = w.log.req.findIndex(r => r.got.length === 0), next = w.log.req[empty + 1] || {};
+    ok('2: nach horn-1 und dem Tunnel-Knoten meidet der Versuch beide (Server: keiner)',
+       empty >= 0 && w.log.req[empty].avoid.slice().sort().join() === 'horn-1,saga.proxy', w.log.req);
+    ok('2: gleich danach neuer Durchgang mit leerem avoid', empty >= 0 && next.node === null && next.avoid && next.avoid.length === 0 && next.got.join() === 'horn-1', w.log.req);
+    ok('2: Diagnose-Log nennt den neuen Durchgang', w.R.horn.log.some(x => /neuer Durchgang/.test(x[2])), w.R.horn.log);
+    const w2 = world(FED, true, { 'horn-1': false, 'saga.proxy': false });
+    await w2.join(['horn-1']);
+    let n = 0;
+    while (!w2.R.horn.cur && !w2.R.gone && n++ < 12) {         // im dritten Durchgang ist horn-1 wieder da
+      if (w2.log.req.filter(r => r.got.length === 0).length >= 1) w2.reach['horn-1'] = true;
+      await w2.run(1, () => false);
+    }
+    ok('2: horn-1 wieder erreichbar -> verbunden (niemand bleibt ausgesperrt)', w2.log.adopted.join() === 'horn-1' && !w2.log.failed.length,
+       { adopted: w2.log.adopted, req: w2.log.req });
+  }
+  // 3. lokaler Anruf, nur ein Knoten, einmal gescheitert -> naechster Versuch nimmt ihn wieder
+  {
+    const reach = { 'horn-1': false };
+    const w = world([{ name: 'horn-1', tunnel: false }], false, reach);
+    await w.join(['horn-1']);
+    reach['horn-1'] = true;
+    await w.run(1);
+    ok('3: einziger Knoten nach einem Fehlschlag gleich im naechsten Versuch wieder dabei', w.log.adopted.join() === 'horn-1',
+       { adopted: w.log.adopted, req: w.log.req });
+    ok('3: dabei hoechstens eine zusaetzliche Kandidaten-Abfrage (avoid [horn-1] -> leer -> ohne avoid)',
+       w.log.req.filter(r => r.node === null).length <= 2, w.log.req);
+  }
+  // 4. Tunnel-Knoten-Fall ohne Fehler: horn-1 erreichbar -> kein Tunnel-Knoten, keine zusaetzliche Abfrage
+  {
+    const w = world(FED, true, { 'horn-1': true, 'saga.proxy': true });
+    await w.join(['horn-1']);
+    await w.run(3);
+    ok('4: horn-1 erreichbar: Beitritt direkt dort, keine Kandidaten-Abfrage', w.log.adopted.join() === 'horn-1' && w.log.req.length === 0, w.log);
+  }
+})().catch(e => ok('Ablauf', false, e && e.stack)).then(() => {
+  console.log(`\nHORN-AVOID-2360 ${res.filter(Boolean).length}/${res.length}` + (res.length && res.every(Boolean) ? ' - ALLES GRUEN' : ' - FEHLER'));
+  process.exit(res.length && res.every(Boolean) ? 0 : 1);
+});
