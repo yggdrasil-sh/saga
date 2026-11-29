@@ -424,35 +424,110 @@ def terms(q):
     return [s for _w, s in _qwords(q)]
 
 
+# Zeitfenster (Bugs-DB 2545): Zeitraum-Woerter je Sprache; Thai schreibt ohne Leerzeichen -> Teilzeichenketten
+_TW_LAST = set(_words(
+    "letzte letzten letzter vorige vorigen voriger last pasada pasado прошлой прошлую прошлая прошлом прошлый "
+    "прошлого прошлые последней последнюю последний"))
+_TW_NEXT = set(_words(
+    "nächste nächsten nächster naechste naechsten naechster kommende kommenden kommender next próxima próximo "
+    "siguiente следующей следующую следующая следующем следующий следующего будущей будущем"))
+_TW_THIS = set(_words("diese dieser diesen dieses this esta este эта этой эту этом этот"))
+_TW_WEEK = set(_words("woche week semana неделя неделе неделю недели неделей"))
+_TW_MONTH = set(_words("monat month mes месяц месяце месяца месяцем"))
+_TW_RECENT = set(_words("neulich kürzlich recently zuletzt lately recientemente недавно"))
+# Richtung: kommend (was steht noch an, faellig, geplant) oder zurueck (was habe ich gemacht), sonst ganzer Zeitraum
+_TW_AHEAD = set(_words(
+    "noch ansteht anstehen anstehend anstehende anstehenden bevorsteht bevorstehen bevorstehende bevorstehenden "
+    "kommt kommen kommende kommenden geplant geplante fällig fällige fälligen faellig faellige erledigen tun muss "
+    "musst müssen muessen wird werden erwartet coming upcoming ahead due remaining left still planned scheduled "
+    "will need needs must should todo queda quedan pendiente pendientes falta faltan viene vienen planeado planeada "
+    "previsto prevista vence vencen tengo todavía aún haré hará habrá предстоит предстоящие предстоящих "
+    "запланировано запланированы осталось остается остаётся ещё еще будет будут нужно надо срок сроки"))
+_TW_BACK = set(_words(
+    "gemacht getan erledigt gearbeitet bearbeitet geschrieben geändert geaendert passiert geschafft angelegt "
+    "erstellt hatte hatten war waren wurde wurden did done worked changed edited wrote written made finished "
+    "completed happened were had achieved accomplished created added hice hizo hicimos hiciste hecho trabajé "
+    "trabajado cambié cambiado escribí escrito terminé terminado pasó ocurrió fue fueron hubo tuve tenía era сделал "
+    "сделала сделали делал делала делали было был была были успел успела работал работала изменил изменила написал "
+    "написала произошло"))
+_TIME |= _TW_LAST | _TW_NEXT | _TW_THIS | _TW_WEEK | _TW_MONTH | _TW_RECENT   # keine Suchbegriffe
+_TW_TH = {"today": ("วันนี้",), "yesterday": ("เมื่อวาน",), "before": ("เมื่อวานซืน",), "recent": ("เมื่อเร็ว", "ช่วงนี้"),
+          "week": ("สัปดาห์", "อาทิตย์นี้", "อาทิตย์ที่แล้ว", "อาทิตย์ก่อน", "อาทิตย์หน้า"),
+          "month": ("เดือนนี้", "เดือนที่แล้ว", "เดือนก่อน", "เดือนหน้า"),   # nicht "เดือน" allein (Monatsnamen)
+          "last": ("สัปดาห์ที่แล้ว", "สัปดาห์ก่อน", "อาทิตย์ที่แล้ว", "อาทิตย์ก่อน", "เดือนที่แล้ว", "เดือนก่อน"),
+          "next": ("สัปดาห์หน้า", "อาทิตย์หน้า", "เดือนหน้า"), "this": ("สัปดาห์นี้", "อาทิตย์นี้", "เดือนนี้"),
+          "ahead": ("ที่จะถึง", "จะมี", "ต้องทำ", "กำหนด", "เหลือ", "ค้าง", "ยังต้อง"),
+          "back": ("ทำอะไรไป", "ทำไปแล้ว", "ได้ทำ", "ที่ทำไป", "เสร็จแล้ว")}
+
+
 def time_window(q, now=None):
-    """Zeitraum aus der Frage ('heute', 'gestern', 'diese/letzte Woche', 'diesen/letzten Monat', 'neulich') ->
-    (von, bis) als Unix-Zeit oder None."""
+    """Zeitraum aus der Frage ('heute', 'gestern', 'diese/letzte/naechste Woche', 'diesen/letzten/naechsten Monat',
+    'neulich'; de/en/es/ru/th) -> (von, bis) als Unix-Zeit oder None. 'Diese Woche/diesen Monat' nach Richtung
+    (Bugs-DB 2545): Kommendes ('Was steht diese Woche noch an?', 'what's due this week') -> heute bis Wochen-/Monatsende,
+    Rueckblick ('Was habe ich diese Woche gemacht?') -> Anfang bis heute, ohne klare Richtung der ganze Zeitraum."""
     w = set(_words(q))
+    raw = str(q or "").lower()
     now = now or datetime.now(TZ)
     d0 = now.date()
+
+    def th(k):
+        return sum(1 for x in _TW_TH[k] if x in raw)
 
     def span(a, b):
         start = datetime.combine(a, datetime.min.time(), TZ).timestamp()
         return start, datetime.combine(b + timedelta(days=1), datetime.min.time(), TZ).timestamp()
-    last = bool(w & set(_words("letzte letzten letzter vorige vorigen voriger last pasada pasado")))
-    if w & {"heute", "today", "hoy"}:
-        return span(d0, d0)
-    if "vorgestern" in w:
-        return span(d0 - timedelta(days=2), d0 - timedelta(days=2))
-    if w & {"gestern", "yesterday", "ayer"}:
-        return span(d0 - timedelta(days=1), d0 - timedelta(days=1))
-    if w & {"woche", "week", "semana"}:
-        mon = d0 - timedelta(days=d0.weekday())
-        return span(mon - timedelta(days=7), mon - timedelta(days=1)) if last else span(mon, d0)
-    if w & {"monat", "month", "mes"}:
-        first = d0.replace(day=1)
+
+    def pick(a, b, nxt_a, nxt_b, prev_a, prev_b):
         if last:
-            prev = (first - timedelta(days=1)).replace(day=1)
-            return span(prev, first - timedelta(days=1))
-        return span(first, d0)
-    if w & set(_words("neulich kürzlich recently zuletzt lately recientemente")):
+            return span(prev_a, prev_b)
+        if nxt and not this:                        # "naechste Woche"; "diese Woche als naechstes" bleibt diese Woche
+            return span(nxt_a, nxt_b)
+        ahead = len(w & _TW_AHEAD) + th("ahead") + (1 if nxt else 0) + (1 if "an" in w and w & {"steht", "stehen"} else 0)
+        back = len(w & _TW_BACK) + th("back")
+        if ahead > back:
+            return span(d0, b)
+        if back > ahead:
+            return span(a, d0)
+        return span(a, b)                           # ganze Woche/ganzer Monat: fuer Rueckblick wie fuer Kommendes richtig
+    last = bool(w & _TW_LAST) or bool(th("last"))
+    nxt = bool(w & _TW_NEXT) or bool(th("next")) or bool(re.search(r"\b(?:semana|mes) que viene", raw))
+    this = bool(w & _TW_THIS) or bool(th("this"))
+    if w & {"heute", "today", "hoy", "сегодня"} or th("today"):
+        return span(d0, d0)
+    if w & {"vorgestern", "позавчера"} or th("before"):
+        return span(d0 - timedelta(days=2), d0 - timedelta(days=2))
+    if w & {"gestern", "yesterday", "ayer", "вчера"} or th("yesterday"):
+        return span(d0 - timedelta(days=1), d0 - timedelta(days=1))
+    if w & _TW_WEEK or th("week"):
+        mon = d0 - timedelta(days=d0.weekday())
+        sun = mon + timedelta(days=6)
+        wk = timedelta(days=7)
+        return pick(mon, sun, mon + wk, sun + wk, mon - wk, mon - timedelta(days=1))
+    if w & _TW_MONTH or th("month"):
+        first = d0.replace(day=1)
+        end = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        prev = (first - timedelta(days=1)).replace(day=1)
+        nfirst = end + timedelta(days=1)
+        nend = (nfirst + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        return pick(first, end, nfirst, nend, prev, first - timedelta(days=1))
+    if w & _TW_RECENT or th("recent"):
         return span(d0 - timedelta(days=7), d0)
     return None
+
+
+def edit_window(window, now=None):
+    """Bugs-DB 2545: Fenster fuer den Bonus nach Aenderungsdatum in rank() aus dem inhaltlichen Fenster von time_window().
+    Seiten werden nicht in der Zukunft geaendert: reicht das Fenster ab heute ueber heute hinaus (Kommendes, naechste
+    Woche/naechster Monat), zaehlen die zuletzt bearbeiteten Seiten (letzte 7 Tage); sonst das Fenster bis jetzt
+    ('diese Woche' ohne Richtung und Rueckblick wie bisher Montag bis jetzt, 'heute' bleibt heute)."""
+    if not window:
+        return None
+    now = now or datetime.now(TZ)
+    t = now.timestamp()
+    today = datetime.combine(now.date(), datetime.min.time(), TZ)
+    if window[0] >= today.timestamp() and window[1] > (today + timedelta(days=1)).timestamp():
+        return t - 7 * 86400, t
+    return window[0], min(window[1], t)
 
 
 def clean_data(s):
@@ -1075,7 +1150,7 @@ def gather(uid, q, budget):
         docs = visible_docs(c, uid)
     _note_demand(uid, len(docs))
     per, picked, used = {}, [], 0
-    for _sc, _i, d, ch in rank(docs, q, window):
+    for _sc, _i, d, ch in rank(docs, q, edit_window(window)):
         nid, title = d["id"], d.get("title")
         if per.get(nid, 0) >= PER_PAGE:
             continue

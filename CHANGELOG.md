@@ -470,6 +470,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **KI: „diese Woche“ nach Richtung (2545):** Fragen nach Kommendem („Was steht diese Woche noch an?“, „what’s due
+  this week“) und nach der nächsten Woche bekamen bisher nur die Seiten, die seit Montag bearbeitet wurden; Seiten
+  vom Wochenende davor fehlten. Jetzt nimmt „Frag deine Seiten“ dafür die zuletzt bearbeiteten Seiten (7 Tage).
+  Rückblicke („Was habe ich diese Woche gemacht?“) und „diese Woche“ ohne Richtung bleiben bei Montag bis jetzt,
+  entsprechend „diesen Monat“. „Nächste Woche/nächsten Monat“ (auch „la semana que viene“) wird als solche erkannt,
+  Zeitwörter auch auf Russisch und Thai.
 - **Anmeldung: Ziel samt Query bleibt erhalten (2343):** Wer abgemeldet z. B. `/notes?settings=calendar` öffnet (so öffnen
   die Apps „Kalender verbinden“), landet nach der Anmeldung wieder genau dort und nicht nur auf „Seiten“. Das gilt jetzt
   auch, wenn die Richtlinie zuerst die Einrichtung eines zweiten Faktors verlangt: „Weiter“ auf „Anmeldung &

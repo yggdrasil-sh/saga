@@ -650,6 +650,58 @@ def run():
     s, ev, _ = ask(A, "Wie mache ich Kartoffelsalat?")
     ids = [x["id"] for x in (get(ev, "sources") or {}).get("sources") or []]
     ok(f"Suche: Kartoffelsalat findet nicht die Seite mit Kartons ({ids[:3]})", up not in ids)
+    # Bugs-DB 2545: "diese Woche" nach Richtung - Kommendes heute bis Sonntag, Rueckblick Montag bis heute, sonst ganze Woche
+    from datetime import datetime as dt, timedelta as td
+    now = dt(2026, 11, 25, 12, 0, tzinfo=sai.TZ)                    # Mittwoch
+
+    def tw(q, at=now):
+        r = sai.time_window(q, at)
+        return r and (dt.fromtimestamp(r[0], sai.TZ).date().isoformat(),
+                      (dt.fromtimestamp(r[1], sai.TZ) - td(days=1)).date().isoformat())
+    wk_ahead, wk_back, wk_all = ("2026-11-25", "2026-11-29"), ("2026-11-23", "2026-11-25"), ("2026-11-23", "2026-11-29")
+    nwk, lwk = ("2026-11-30", "2026-12-06"), ("2026-11-16", "2026-11-22")
+    cases = [("Was steht diese Woche noch an?", wk_ahead), ("What's coming up this week?", wk_ahead),
+             ("what's due this week", wk_ahead), ("Was ist diese Woche fällig?", wk_ahead),
+             ("¿Qué tengo pendiente esta semana?", wk_ahead), ("Что мне предстоит на этой неделе?", wk_ahead),
+             ("สัปดาห์นี้มีอะไรต้องทำบ้าง", wk_ahead),
+             ("Was habe ich diese Woche gemacht?", wk_back), ("What did I work on this week?", wk_back),
+             ("¿Qué hice esta semana?", wk_back), ("Что я сделал на этой неделе?", wk_back),
+             ("สัปดาห์นี้ฉันทำอะไรไปบ้าง", wk_back),
+             ("Was ist diese Woche los?", wk_all), ("Notizen dieser Woche", wk_all), ("this week", wk_all),
+             ("Was war letzte Woche?", lwk), ("Что было на прошлой неделе?", lwk), ("Was steht nächste Woche an?", nwk),
+             ("next week", nwk), ("¿Qué hay la próxima semana?", nwk), ("สัปดาห์หน้ามีอะไร", nwk),
+             ("Was steht diesen Monat noch an?", ("2026-11-25", "2026-11-30")),
+             ("What did I do this month?", ("2026-11-01", "2026-11-25")),
+             ("Was war letzten Monat?", ("2026-10-01", "2026-10-31")),
+             ("next month", ("2026-12-01", "2026-12-31")), ("Was steht heute an?", ("2026-11-25", "2026-11-25")),
+             ("вчера", ("2026-11-24", "2026-11-24")), ("เมื่อวานซืน", ("2026-11-23", "2026-11-23")),
+             ("Was habe ich neulich gelesen?", ("2026-11-18", "2026-11-25")), ("Was steht im Januar an?", None),
+             ("เดือนมกราคม", None), ("¿Qué pasa la semana que viene?", nwk),
+             ("el mes que viene", ("2026-12-01", "2026-12-31")),
+             ("¿Qué viene esta semana?", wk_ahead)]
+    bad = [(q, tw(q), want) for q, want in cases if tw(q) != want]
+    ok(f"Zeitfenster: Richtung bei 'diese Woche/diesen Monat', naechste/letzte, de/en/es/ru/th ({bad})", not bad)
+    ok("Zeitfenster: Monatsende ueber den Jahreswechsel",
+       tw("Was steht diesen Monat noch an?", dt(2026, 12, 3, tzinfo=sai.TZ)) == ("2026-12-03", "2026-12-31"))
+    tq = sai.terms("Was steht nächste Woche zum Umzug an?")
+    ok(f"Zeitfenster: Zeitwoerter ('naechste Woche') sind keine Suchbegriffe ({tq})", tq == [sai.stem("umzug")])
+    # Wirkung auf das Material (rank): Seiten aendern sich nicht in der Zukunft - Kommendes/naechste Woche nimmt die
+    # zuletzt bearbeiteten Seiten (7 Tage), Rueckblick nur ab Montag, "heute" nur heute
+    ago = {"jetzt": td(hours=1), "gestern": td(days=1), "vor3": td(days=3), "vor10": td(days=10)}
+    tdocs = [{"id": 9_254_500 + i, "title": f"Notiz {k}", "fmt": "md", "body": "Einkauf und Wege.",
+              "updated": (now - a).timestamp()} for i, (k, a) in enumerate(ago.items())]
+    names = {d["id"]: d["title"].split()[1] for d in tdocs}
+
+    def mat(q):
+        return sorted({names[x[2]["id"]] for x in sai.rank(tdocs, q, sai.edit_window(sai.time_window(q, now), now))})
+    got = {q: mat(q) for q in ("Was steht diese Woche noch an?", "Was steht nächste Woche an?",
+                                "Was habe ich diese Woche gemacht?", "Was steht heute an?", "Was war letzte Woche?")}
+    want = {"Was steht diese Woche noch an?": ["gestern", "jetzt", "vor3"],
+            "Was steht nächste Woche an?": ["gestern", "jetzt", "vor3"],
+            "Was habe ich diese Woche gemacht?": ["gestern", "jetzt"], "Was steht heute an?": ["jetzt"],
+            "Was war letzte Woche?": ["vor3"]}
+    ok(f"Zeitfenster: Material nach Aenderungsdatum (Kommendes = letzte 7 Tage, Rueckblick ab Montag) ({got})",
+       got == want)
 
     # --- 2.5: Datenbanken auf einer Seite lesen und Werte zuordnen --------------------------------------------------------------
     edb = req("POST", "/api/notes", A, {"title": "Aufgabenliste Falter", "kind": "database"})[1]["id"]
