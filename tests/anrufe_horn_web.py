@@ -19,7 +19,7 @@ an die Person, remove -> Endpunkt weg (Grund removed), Beitritt gesperrt (join_b
 Browser tests/browser_horn_16.js ist die 16.) und Einschleus-Fall: reservierte dtmf/svc-join aus
 tests/call_signal_reserved.json, versiegelt mit seal_for, an den Browser - still ignoriert (kein Zustand, keine Quittung,
 keine Anzeige, kein bye); Kontrollfaelle state/fkey/fkey-ack wirken. HORN_WEB_NUR=2263: nur dieser Teil, Knoten mit UDP
-(Grenze Video 25 -> Admin 16); im ganzen Lauf seit 2447 ebenso ueber Knoten B (UDP zuerst), die Pruefung nimmt 12 oder 16. BR=firefox, HX_VORHER=1 (nur Bilder),
+(Grenze Video 25 -> Admin 16); im ganzen Lauf seit 2447 ebenso ueber Knoten B (UDP zuerst), geprueft: Grenze 16 und Start auf dem Knoten mit UDP. BR=firefox, HX_VORHER=1 (nur Bilder),
 HX_PREFIX, SHOTS wie im Browser-Skript.
 Wegwerf-Konten ca-w*, ca-x*."""
 import base64
@@ -235,7 +235,7 @@ def run(media, node):
     nur = os.environ.get("HORN_WEB_NUR") == "2263"
     extra = {"HORN_MAX_PER_IP": "40"} if os.environ.get("HORN_PERF") == "1" else {}
     if nur:
-        extra["HORN_UDP"] = "1"                        # 2263: 16 mit Video gehen nur mit UDP (TCP-Grenze 12)
+        extra["HORN_UDP"] = "1"                        # 2263: Knoten mit UDP (seit 2263-4 TCP 16, UDP 25)
     t = K.start(media, node, extra or None)
     ok(f"Instanz laeuft ({t and round(t, 2)} s)", t is not None)
     # Flag calls.horn aus (frisch gestartete Instanz): Gastgeber-Funktionen gibt es nicht
@@ -579,8 +579,13 @@ def t2263():
         s, d = req("POST", "/api/calls", xs[0].k, {"id": cid, "chat_id": gid, "media": "video", "device": xs[0].dev["id"], "caps": CAPS})
         k = d.get("call") or {}
         lim = int(k.get("limit") or 0)
-        ok(f"2263: Gruppenanruf ueber den Knoten, Grenze vom Server {lim} (Admin 16, Weg {'UDP' if lim > 12 else 'TCP'})",
-           s == 200 and k.get("topo") == "horn" and lim in (12, 16), {"s": s, "topo": k.get("topo"), "limit": lim})
+        # 2447: Knoten mit UDP zuerst - im ganzen Lauf Knoten B, mit HORN_WEB_NUR=2263 der eingebaute (dort HORN_UDP=1).
+        # Die Grenze unterscheidet die Wege nicht mehr (seit 2263-4 TCP 16 und UDP 25, Admin 16), deshalb der Knoten selbst
+        want = "localhost" if NB["proc"] is None else B_NAME
+        cu = (((d.get("call") or {}).get("horn") or {}).get("candidates") or [{}])[0]
+        ok(f"2263: Gruppenanruf ueber den Knoten mit UDP ({cu.get('node')}, udp {cu.get('udp')}), Grenze vom Server {lim} (Admin 16)",
+           s == 200 and k.get("topo") == "horn" and lim == 16 and cu.get("node") == want and cu.get("udp") is True,
+           {"s": s, "topo": k.get("topo"), "limit": lim, "nodes": cands_of(d)})
         bad = []
         for p in xs[1:lim - 1]:
             s, d = req("POST", f"/api/calls/{cid}/join", p.k, {"device": p.dev["id"], "role": "member", "caps": CAPS})
