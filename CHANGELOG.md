@@ -470,6 +470,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Fehlermeldungen: keine rohen Python-Texte mehr in API-Antworten (2392):** Seit Russisch und Thai im Katalog sind,
+  galt jede Meldung mit Leerzeichen als „eigene Meldung“ (die Thai-Aufzählung `{a} {b}` besteht nur aus Platzhaltern).
+  So kam z. B. bei `PATCH /api/notes/<id>` mit `parent_id: "x"` wieder `invalid literal for int()` statt
+  „ungültige Angabe“ zurück. Vorlagen ohne eigenen Text zählen jetzt nicht mehr als Meldung.
+  Außerdem wählt die KI eigene Seiten mit gleicher Änderungszeit jetzt in fester Reihenfolge aus (zweite Sortierspalte
+  `id`), sodass `tests/ki_golden.py` nicht mehr von der Reihenfolge in Postgres abhängt.
 - **Gedächtnis: recall verstummt nicht mehr bei allgemeinen Fragen (2701, [docs/MEMORY.md](docs/MEMORY.md) §4.2/§5):**
   Bestand eine Frage aus Wörtern, die im Gedächtnis fast überall vorkommen, scheiterten alle Kandidaten knapp an der
   Spezifität, und `recall` lieferte eine leere Liste ohne jeden Hinweis. Jetzt kommen in diesem Fall bis zu zwei

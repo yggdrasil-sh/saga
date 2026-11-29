@@ -807,8 +807,9 @@ def visible_docs(c, uid):
     None), parent, updated, tags, kind, props_text, path - fremde Inhalte maskiert (Verweise auf Seiten ohne Zugriff).
     Hoechstens SCAN_MAX eigene und SCAN_MAX_SHARED geteilte Seiten (je die zuletzt geaenderten, Bugs-DB 2349)."""
     cols = "id, title, format, body, parent_id, updated, tags, kind, schema, props"
+    # id als zweite Spalte: gleiche Aenderungszeit -> feste Reihenfolge wie bei den geteilten Seiten (Bugs-DB 2392)
     raw = [(r, None) for r in c.execute(f"SELECT {cols} FROM note WHERE uid=? AND deleted_at IS NULL AND archived IS NULL "
-                                       "AND is_template=0 ORDER BY updated DESC LIMIT ?", (uid, SCAN_MAX))]
+                                       "AND is_template=0 ORDER BY updated DESC, id DESC LIMIT ?", (uid, SCAN_MAX))]
     acc = Access(c, uid)
     vis = viewer(acc)
     owners = [o for o in acc.owners() if not is_remote(o)]     # 2.6 K8: nur Seiten dieses Servers (nie foederiert)

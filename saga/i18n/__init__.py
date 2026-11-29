@@ -191,6 +191,8 @@ def t(key, **params):
 
 
 _MSG = {}
+_PLAIN_PH = re.compile(r"\{\w+\}")                       # Platzhalter ohne Pluralformen
+_LETTER = re.compile(r"[^\W\d_]")                       # ein Buchstabe (jede Schrift)
 
 
 def _msg_rx(x):
@@ -213,7 +215,9 @@ def is_message(s):
         for cat in CATALOG.values():
             for k, v in cat.items():
                 for x in {_ctx(k, k), _ctx(v, k)}:
-                    if _ANY.search(x):
+                    if _ANY.search(x) and not _LETTER.search(_PLAIN_PH.sub("", x)):
+                        continue                  # nur Platzhalter und Satzzeichen ("{a} {b}", Thai-Aufzaehlung): passt
+                    if _ANY.search(x):            # auf fast jeden Text, auch rohe Python-Meldungen (Bugs-DB 2392)
                         rx.append(re.compile(_msg_rx(x) + r"\Z", re.S))
                     else:
                         plain.add(x)

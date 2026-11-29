@@ -66,6 +66,10 @@ def catalog_tests():
     ok("Pluralregeln de/en/es unveraendert", [i18n.plural_cat(x, 1) for x in ("de", "en", "es")] == ["one"] * 3
        and i18n.plural_cat("en", 21) == "other" and i18n.plural_cat("ru", 1.5) == "other" and i18n.plural_cat("th", 1) == "other")
     ok("Pluralformen-Text gilt als eigene Meldung", i18n.is_message(i18n.t_lang("ru", "{n} neue Nachrichten", n=4)))
+    # 2392: reine Platzhalter-Vorlagen (Thai-Aufzaehlung "{a} {b}") passten auf jeden Text mit Leerzeichen
+    ok("Rohe Python-Meldung gilt nicht als eigene Meldung (auch mit Thai-Katalog)",
+       not i18n.is_message("invalid literal for int() with base 10: 'x'") and not i18n.is_message("x, y")
+       and i18n.is_message(i18n.t_lang("th", "ungültige Angabe")))
     ok("Ohne Wert bleiben Pluralformen stehen", "{n:" in i18n.fill("{n:a|b|c}", {"x": 1}, "ru"))
     tok = i18n.set_lang("th")
     try:
