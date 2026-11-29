@@ -879,6 +879,23 @@ def forget_device(uid, did=None):
             pass
 
 
+def form_site_ok(request, base=None):
+    """Klassisches HTML-Formular (POST ohne fetch): kommt es nicht von einer fremden Seite? (Bugs-DB 2484)
+    Abgelehnt: Sec-Fetch-Site gesetzt und weder 'same-origin' noch 'none' (cross-site, same-site) sowie jede echte
+    Origin ausser der eigenen (base, Standard BASE_URL; Gross/Klein und Schraegstrich egal). 'Origin: null' schickt
+    Chrome bei Referrer-Policy no-referrer (SEC_HEADERS) auch fuer das eigene Formular - aber ebenso eine fremde Seite
+    aus einem sandbox-iframe. Daher sagt null hier nichts, und es entscheiden die anderen Merkmale: Sec-Fetch-Site (setzt
+    nur der Browser) und das CSRF-Token der Sitzung, das der Aufrufer IMMER zusaetzlich pruefen muss - diese Funktion
+    ersetzt es nicht."""
+    o = request.headers.get("origin")
+    sfs = request.headers.get("sec-fetch-site")
+    if sfs and sfs not in ("same-origin", "none"):
+        return False
+    if o and o != "null" and o.rstrip("/").lower() != (base or BASE_URL).rstrip("/").lower():
+        return False
+    return True
+
+
 def _api_guard(request):
     """Session + Custom-Header (erzwingt CORS-Preflight -> kein Cross-Site-Request)."""
     if request.headers.get("x-saga") != "1" and request.headers.get("x-hlidskjalf") != "1":   # x-hlidskjalf: aeltere Apps

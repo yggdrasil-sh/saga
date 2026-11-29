@@ -853,6 +853,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Sicherheit
 
+- **Formulare und „Origin: null“ durchgesehen** (Bugs-DB 2484): Chrome schickt beim Formular-POST wegen
+  `Referrer-Policy: no-referrer` `Origin: null`. Alle Origin-/CSRF-Prüfungen des Servers sind geprüft: Anmelden,
+  Abmelden, Registrieren und der Admin-Bereich verlassen sich auf das CSRF-Token der Sitzung und lehnen `null` nicht
+  ab; die OAuth-Zustimmung lässt `null` nur zusammen mit passendem `Sec-Fetch-Site` und Token durch. Ihre Regel steht
+  jetzt als gemeinsame Hilfsfunktion `form_site_ok` in `saga/core.py`. Am Verhalten ändert sich nichts. Neue Testreihe
+  `tests/formular_origin.py`.
 - **Gespeicherte Geheimnisse nur an die gespeicherte Gegenstelle** (Bugs-DB 2632, 2649): Ein leeres Feld heißt „bisherigen
   Wert behalten“. Das ging bisher auch dann, wenn im Formular eine andere Adresse stand: API-Schlüssel (KI, Embeddings,
   Diktat, Open-Meteo), LDAP-Bind-Passwort und OIDC-Client-Secret konnten so an einen fremden Server gehen, beim LDAP-Test

@@ -42,7 +42,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
 from saga import apitok, mfa
-from saga.core import ASSET_V, BASE_URL, SEC_HEADERS, _api_guard, _bad, _json_load, _session_user, _tok_hash, t, title, tmpl, user_info
+from saga.core import ASSET_V, BASE_URL, SEC_HEADERS, _api_guard, _bad, _json_load, form_site_ok, _session_user, _tok_hash, t, title, tmpl, user_info
 
 router = APIRouter()
 
@@ -576,11 +576,9 @@ async def oauth_authorize_post(request: Request):
     for k, v in pairs:
         f.setdefault(k, []).append(v)
     one = {k: v[0] for k, v in f.items()}
-    # Schutz gegen fremde Seiten: CSRF-Token der Sitzung, Origin/Sec-Fetch-Site (frame-ancestors 'none' gegen Einrahmen)
-    o = request.headers.get("origin")
-    sfs = request.headers.get("sec-fetch-site")
-    # Origin "null": Chrome bei Referrer-Policy no-referrer (SEC_HEADERS) - dann entscheiden Sec-Fetch-Site und das CSRF-Token
-    if (o and o != "null" and o.rstrip("/").lower() != BASE.lower()) or (sfs and sfs not in ("same-origin", "none")):
+    # Schutz gegen fremde Seiten: CSRF-Token der Sitzung, Origin/Sec-Fetch-Site (frame-ancestors 'none' gegen Einrahmen).
+    # Origin "null" (Chrome bei Referrer-Policy no-referrer) entscheiden Sec-Fetch-Site und das CSRF-Token (core.form_site_ok)
+    if not form_site_ok(request, BASE):
         return _error_page(request, t("Diese Anfrage ist ungültig. Bitte starte die Verbindung in der App neu."), status=403)
     uid = _session_user(request)
     from saga.web_auth import _csrf_ok
