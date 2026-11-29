@@ -748,8 +748,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Adressbuch: eine E-Mail-Adresse ist genau ein Empfänger** (Bugs-DB 2399): Werte mit `,`, `;`, `?`, `&`, `#`, `<`,
   `>`, `"` oder Leer-, Steuer- und unsichtbaren Formatzeichen werden mit „Ungültige E-Mail-Adresse.“ abgelehnt (der Wert
   steht nie in der Meldung); beim Einspielen eines persönlichen Backups werden solche Werte übergangen. Das Web kodiert
-  `mailto:`-Links jetzt je Teil wie die Apps. Ein schon gespeicherter Kontakt mit einer solchen Adresse lässt sich erst wieder speichern, wenn sie
-  entfernt oder korrigiert ist.
+  `mailto:`-Links jetzt je Teil wie die Apps. Eine schon gespeicherte Adresse dieser Art zeigt das Web als Text ohne
+  Link; der Kontakt lässt sich erst wieder speichern, wenn sie entfernt oder korrigiert ist.
 - **Hinweis „Proxy reicht WebSocket nicht durch“ gilt für jeden Reverse Proxy** (Bugs-DB 2462, ohne Migration): Die
   Antwort `426` des Knotens (`text`), Admin › Anrufe (Prüfung, Warnung, Tunnel-Hinweise) und das Handbuch (A05, A06)
   nannten nur den Schalter von Nginx Proxy Manager. Jetzt heißt es allgemein „WebSocket-Unterstützung am Proxy-Host

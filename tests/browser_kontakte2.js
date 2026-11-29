@@ -5,7 +5,8 @@
 //   SAGA_BASE=http://host:port SAGA_USER=a SAGA_PASS=... SAGA_USER2=b SAGA_PASS2=... [BR=firefox] [SHOTS=/ordner]
 //   [NUR_BILDER=1] [PLAYWRIGHT=/pfad/zu/playwright-core] node tests/browser_kontakte2.js
 // Geprueft: Navigation (Eintrag Kontakte unter Arbeitsbereich, ?settings=contacts), Liste (Kontakt aus dem Chat, Suche nach
-// Name und Ziffern), Detail (feste Saga-Zeile mit "Nachricht", tel:/mailto:, mailto: je Teil kodiert), Bearbeiten (Name fuer mich, Anrede,
+// Name und Ziffern), Detail (feste Saga-Zeile mit "Nachricht", tel:/mailto:, mailto: je Teil kodiert, Altwert mit Trenner
+// ohne Link), Bearbeiten (Name fuer mich, Anrede,
 // Grussform, Nummer/Mail mit Typ), nationale Nummer ohne/mit Landesvorwahl, 409 bei veraltetem Stand (Eingabe bleibt,
 // zweites Speichern gewinnt), doppelter Wert (409 mit "Zum Kontakt"), Neuer Kontakt, Loeschen mit Rueckfrage, Live
 // (zweiter Tab: Liste und offenes Detail), "Nachricht" oeffnet den Direkt-Chat, "Kontakt bearbeiten …" im Chat-Dialog,
@@ -253,6 +254,24 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
          && x.mail.length === 1 && x.mail[0][1] === 'max+tag%1@example.org', x && x.mail);
       await A.click('#hk-pane-contacts .kb-back');
       if (mid) await papi(A, 'DELETE', '/api/contacts/' + mid);
+      // Altwert von vor der Server-Pruefung (direkt in der DB): Text ohne Link, keine Seitenfehler
+      if (E.DATABASE_URL) {
+        r = await papi(A, 'POST', '/api/contacts', { own_name: 'Alt Mehrfach', addrs: [{ kind: 'email', value: 'alt@x.example' }] });
+        const aid = r.d && r.d.id;
+        if (aid) {
+          require('child_process').execFileSync('psql', [E.DATABASE_URL, '-qc', "UPDATE contact_addr SET value = "
+            + "'alt@x.example,zwei@y.example' WHERE kind = 'email' AND contact_id = " + (+aid)]);
+          await until(async () => { const y = await pane(A); return y && y.rows.some(w => w.n === 'Alt Mehrfach') ? y : null; }, 5000);
+          await rowClick(A, 'Alt Mehrfach');
+          x = await detailOpen(A);
+          const tx = await A.evaluate(() => [...document.querySelectorAll('#hk-pane-contacts .kb-l-mail .kb-line-v')]
+            .map(e => [e.tagName, e.textContent]));
+          ok('Altwert mit Komma: als Text ohne mailto:-Link', x && x.mail.length === 0 && tx.length === 1 && tx[0][0] === 'SPAN'
+             && tx[0][1] === 'alt@x.example,zwei@y.example', { mail: x && x.mail, tx });
+          await A.click('#hk-pane-contacts .kb-back');
+          await papi(A, 'DELETE', '/api/contacts/' + aid);
+        } else ok('Kontakt fuer Altwert angelegt (' + r.status + ')', false, r.d);
+      } else note('Altwert-Pruefung uebersprungen (ohne DATABASE_URL)');
 
       // --- Live: zweiter Tab -----------------------------------------------------------------------------------------
       const A2 = await A.context().newPage();

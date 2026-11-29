@@ -5,7 +5,8 @@ und unbekannte IDs, 409 bei veraltetem ver (mit aktuellem Kontakt), feste Saga-A
 E.164-Faelle (+49 170 …, 0049 …, 0170 … mit/ohne Landesvorwahl aus Anfrage oder Konto-Einstellung, (0), zu kurz/lang,
 Buchstaben), nationales Praefix je Landesvorwahl (IT/SM/CI/BJ: 0 bleibt, HU: 06 faellt weg, LT Standard, NANP/RU/ES/MX/VA: 0 -> 400;
 Bugs-DB 2400), Mail-Faelle (Trenner , ; ? & # < > Anfuehrungszeichen, Steuer-/Formatzeichen -> 400; 2399), doppelter
-Wert -> 409 nur mit contact_id, Grenzen (10 Nummern/Mails, 2000 manuelle), Suche (Name,
+Wert -> 409 nur mit contact_id, Altwert mit Trenner (lesbar, nur ohne addrs aenderbar), Grenzen (10 Nummern/Mails,
+2000 manuelle), Suche (Name,
 Mail, Ziffern), Name fuer mich nur im Adressbuch (nicht in Chats, nicht bei der Gegenseite), form bleibt nach Chat-Verkehr
 null, DELETE neu blendet den Chat-Kontakt aus (alte Apps: chat.contacts), Live contacts.changed nur an eigene Verbindungen,
 alte API unveraendert + contact_id, Status-Ausnahme {type: contact} weiter 400, kein fed_*-Modul liest das Adressbuch,
@@ -248,6 +249,29 @@ def run():
     ok(f"Mail mit + und % bleibt erlaubt ({s})", s == 201 and vals(d) == ["max+tag%1@example.org"], d)
     if s == 201:
         M2.api("DELETE", f"/api/contacts/{d['id']}")
+    # Altwert (vor der Pruefung gespeichert, keine Migration): Lesen/Liste/Suche gehen, Aendern ohne addrs bleibt moeglich,
+    # mit dem Altwert in addrs -> 400 und nichts geht verloren
+    alt = "alt.a@x.example,alt.b@y.example"
+    SECRETS.extend(["alt.a", "alt.b"])
+    s, d = M2.post(own_name="Altwert", addrs=[mail("alt.a@x.example"), num("+491709990001")])
+    if s == 201:
+        aid = d["id"]
+        with connect() as c, c:
+            c.execute("UPDATE contact_addr SET value=? WHERE contact_id=? AND kind='email'", (alt, aid))
+        s, d = M2.get(aid)
+        ok(f"Altwert mit Komma: GET 200, Wert unveraendert ({s})", s == 200 and alt in vals(d, "email"), d)
+        lst = M2.lst("alt.b")
+        ok("Altwert: Liste/Suche 200", lst is not None and [x["id"] for x in lst["contacts"]] == [aid], lst)
+        s, d = M2.patch(aid, own_name="Altwert neu", ver=d.get("ver"))
+        ok(f"Altwert: PATCH ohne addrs 200, Wert bleibt ({s})", s == 200 and d.get("own_name") == "Altwert neu"
+           and alt in vals(d, "email"), d)
+        s, d2 = M2.patch(aid, addrs=d.get("addrs"), ver=d.get("ver"))
+        s3, d3 = M2.get(aid)
+        ok(f"Altwert in addrs -> 400 'Ungueltige E-Mail-Adresse', nichts verloren ({s})", s == 400
+           and "E-Mail" in (d2.get("error") or "") and "alt." not in json.dumps(d2) and sorted(vals(d3)) == sorted(vals(d)), d2)
+        M2.api("DELETE", f"/api/contacts/{aid}")
+    else:
+        ok(f"Kontakt fuer Altwert angelegt ({s})", False, d)
 
     # --- doppelter Wert, Grenzen ----------------------------------------------------------------------------------------
     s, d = A.post(own_name="Doppelt", addrs=[num("+491701234567")])

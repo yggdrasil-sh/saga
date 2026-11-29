@@ -201,10 +201,13 @@
         say(st, e.status === 404 ? T('Kontakt nicht gefunden.') : T('Nicht geladen: {err}', { err: e.message }));
       });
     }
-    // mailto: je Teil kodiert (wie iOS/Android/Linux, Bugs-DB 2399) - ein Wert bleibt genau ein Empfaenger
+    // mailto: je Teil kodiert (wie iOS/Android/Linux, Bugs-DB 2399) - ein Wert bleibt genau ein Empfaenger. Altwerte von
+    // vor der Server-Pruefung (Trenner, Steuer-/Format-/Leerzeichen, mehr als ein @) bleiben Text ohne Link.
+    var MAIL_BAD = /[,;?&#<>"\s\p{Cc}\p{Cf}\p{Cs}\p{Z}]/u;
     function mailHref(v) {
-      var i = String(v || '').lastIndexOf('@');
-      if (i < 1) return null;
+      v = String(v || '');
+      var i = v.indexOf('@');
+      if (i < 1 || i === v.length - 1 || v.indexOf('@', i + 1) >= 0 || MAIL_BAD.test(v)) return null;
       return 'mailto:' + encodeURIComponent(v.slice(0, i)) + '@' + encodeURIComponent(v.slice(i + 1));
     }
     function line(cls, icon, main, sub, href) {
