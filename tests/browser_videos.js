@@ -76,10 +76,11 @@ function servedBytes(fid) {
     console.log('     optimiert 720p moeglich: ' + (opt || 'nein (kein MP4-Aufnehmen in diesem Browser)'));
 
     // --- 1. grosses Video senden (ein Teil bricht unterwegs ab -> HEAD, fortsetzen) -----------------------------------
-    let puts = 0, aborted = 0, heads = 0;
+    let puts = 0, aborted = 0, heads = 0; const from = [];   // Startbyte je PUT (Content-Range)
     await a.route('**/api/chat/uploads/*', async (route) => {
       const m = route.request().method();
       if (m === 'HEAD') heads++;
+      if (m === 'PUT') from.push(+((route.request().headers()['content-range'] || '').match(/bytes (\d+)-/) || [0, -1])[1]);
       if (m === 'PUT' && ++puts === 2 && !aborted) { aborted++; return route.abort('connectionreset'); }
       return route.continue();
     });
@@ -103,8 +104,11 @@ function servedBytes(fid) {
     // 2604: je Teil (upload_part, 8 MiB) ein PUT plus die Wiederholung des abgebrochenen - nicht fest 5 (das Testvideo
     // aus ffmpeg ist mal knapp unter, mal ueber 24 MiB, also 3 oder 4 Teile)
     const parts = Math.ceil(big.length / (lim.upload_part || 8 << 20));
+    // Fortsetzen statt Neustart: nur der abgebrochene Teil (2. PUT) kommt doppelt, Byte 0 genau einmal
+    const again = from.filter((o, i) => from.indexOf(o) !== i);
     ok(`A: Upload nach Abbruch fortgesetzt (${puts} PUT fuer ${parts} Teile, ${heads} HEAD)`,
-      aborted === 1 && heads >= 1 && puts >= Math.max(3, parts + 1), { puts, heads, parts });
+      aborted === 1 && heads >= 1 && puts >= Math.max(3, parts + 1) && again.length === 1 && again[0] === from[1] && from[1] > 0,
+      { puts, heads, parts, from });
     await a.unroute('**/api/chat/uploads/*');
     await shot(a, 'a-gesendet');
 
