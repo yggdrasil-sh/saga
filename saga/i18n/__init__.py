@@ -193,6 +193,18 @@ def t(key, **params):
 _MSG = {}
 _PLAIN_PH = re.compile(r"\{\w+\}")                       # Platzhalter ohne Pluralformen
 _LETTER = re.compile(r"[^\W\d_]")                       # ein Buchstabe (jede Schrift)
+_OPEN_BOTH = re.compile(r"\{\w+\}.*\{\w+\}\Z", re.S)        # freier Platzhalter am Anfang und am Ende
+_OPEN_MIN = 8                                           # ... dann mindestens so viele eigene Buchstaben (Bugs-DB 2708)
+
+
+def _too_loose(x):
+    """Vorlage, die als Muster auf fast jeden Text passt: ohne eigene Buchstaben ("{a} {b}", Thai-Aufzaehlung, 2392) oder
+    vorn und hinten frei mit wenig Text ("{a} of {b}", "{wert} by {x}" - passten auf "date value out of range",
+    "division by zero", 2708). Das sind Beschriftungen, keine Meldungen; echte haben deutlich mehr eigenen Text."""
+    lit = _PLAIN_PH.sub("", x)
+    if not _LETTER.search(lit):
+        return True
+    return bool(_OPEN_BOTH.match(x)) and len(_LETTER.findall(lit)) < _OPEN_MIN
 
 
 def _msg_rx(x):
@@ -215,9 +227,9 @@ def is_message(s):
         for cat in CATALOG.values():
             for k, v in cat.items():
                 for x in {_ctx(k, k), _ctx(v, k)}:
-                    if _ANY.search(x) and not _LETTER.search(_PLAIN_PH.sub("", x)):
-                        continue                  # nur Platzhalter und Satzzeichen ("{a} {b}", Thai-Aufzaehlung): passt
-                    if _ANY.search(x):            # auf fast jeden Text, auch rohe Python-Meldungen (Bugs-DB 2392)
+                    if _ANY.search(x) and _too_loose(x):
+                        continue                  # passt auf fast jeden Text, auch rohe Python-Meldungen
+                    if _ANY.search(x):
                         rx.append(re.compile(_msg_rx(x) + r"\Z", re.S))
                     else:
                         plain.add(x)

@@ -476,6 +476,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   „ungültige Angabe“ zurück. Vorlagen ohne eigenen Text zählen jetzt nicht mehr als Meldung.
   Außerdem wählt die KI eigene Seiten mit gleicher Änderungszeit jetzt in fester Reihenfolge aus (zweite Sortierspalte
   `id`), sodass `tests/ki_golden.py` nicht mehr von der Reihenfolge in Postgres abhängt.
+  Nachtrag (2708): Auch kurze Beschriftungen mit Platzhalter vorn und hinten (`{a} of {b}`, `{wert} by {x}`) zählen
+  nicht mehr als Meldung. Sie ließen z. B. „division by zero“ oder „date value out of range“ roh durch.
 - **Gedächtnis: recall verstummt nicht mehr bei allgemeinen Fragen (2701, [docs/MEMORY.md](docs/MEMORY.md) §4.2/§5):**
   Bestand eine Frage aus Wörtern, die im Gedächtnis fast überall vorkommen, scheiterten alle Kandidaten knapp an der
   Spezifität, und `recall` lieferte eine leere Liste ohne jeden Hinweis. Jetzt kommen in diesem Fall bis zu zwei

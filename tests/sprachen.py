@@ -70,6 +70,14 @@ def catalog_tests():
     ok("Rohe Python-Meldung gilt nicht als eigene Meldung (auch mit Thai-Katalog)",
        not i18n.is_message("invalid literal for int() with base 10: 'x'") and not i18n.is_message("x, y")
        and i18n.is_message(i18n.t_lang("th", "ungültige Angabe")))
+    # 2708: vorn und hinten frei mit wenig Text ("{a} of {b}", "{wert} by {x}") passte auf typische Python-Meldungen
+    raw = ("division by zero", "date value out of range", "day is out of range for month", "object of type 'int' has no len()",
+           "'<' not supported between instances of 'str' and 'int'", "list index out of range")
+    leak = [x for x in raw if i18n.is_message(x)]
+    ok(f"Typische Python-Meldungen gelten nicht als eigene Meldung {leak or ''}", not leak)
+    ok("Eigene Meldungen mit Platzhaltern vorn und hinten gelten weiter (de/en/th)",
+       all(i18n.is_message(i18n.t_lang(lg, "{where}: Unbekannte Eigenschaft: {name}", where="Status", name="X")) for lg in ("de", "en", "th"))
+       and i18n.is_message(i18n.t_lang("en", "{name} hat deine Rolle geändert: {role}", name="A", role="B")))
     ok("Ohne Wert bleiben Pluralformen stehen", "{n:" in i18n.fill("{n:a|b|c}", {"x": 1}, "ru"))
     tok = i18n.set_lang("th")
     try:
