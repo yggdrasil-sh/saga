@@ -249,6 +249,24 @@ def part_nap():
         ok(f"2627 nap {name}: Schlagwort {'gesetzt' if want else 'leer'}, Optionen unveraendert, Wichtigkeit leer",
            st == 201 and pvx.get(px["Schlagworte"]["id"], None if not want else []) == (tag if want else None)
            and [o["name"] for o in px["Schlagworte"]["options"]] == opts and px["Wichtigkeit"]["id"] not in pvx, (pvx, px["Schlagworte"]))
+    # Kontosprache en: "Nap" vor "Nickerchen"; Text-Spalte "Schlagworte" bleibt unberuehrt
+    score_.set_user_lang(B, "en")
+    try:
+        dbx = mkdb(B, "Nap en", PROPS + [{"name": "Schlagworte", "type": "multi_select", "options": ["Nickerchen", "nap"]}], 1)
+        memory.account_put(B, {"db": dbx})
+        st, d = nap(B, {"stimmung": "x", "gedanke": "y"}, 1)
+        px = pids(dbx)
+        pvx = json.loads(pg("SELECT props FROM note WHERE id=?", (d["id"],))[0][0])
+        want = [o["id"] for o in px["Schlagworte"]["options"] if o["name"] == "nap"]
+        ok("2627 nap Kontosprache en: Option \"nap\" (nicht \"Nickerchen\")", st == 201 and pvx.get(px["Schlagworte"]["id"]) == want, pvx)
+    finally:
+        score_.set_user_lang(B, None)
+    dbx = mkdb(B, "Nap Text", PROPS + [{"name": "Schlagworte", "type": "text"}], 1)
+    memory.account_put(B, {"db": dbx})
+    st, d = nap(B, {"stimmung": "x", "gedanke": "y"}, 1)
+    px = pids(dbx)
+    pvx = json.loads(pg("SELECT props FROM note WHERE id=?", (d["id"],))[0][0])
+    ok("2627 nap Text-Spalte Schlagworte: leer", st == 201 and px["Schlagworte"]["id"] not in pvx, pvx)
     memory.account_put(B, {"db": S["db_b"]})
     st, dv = memory.account_put(B, {})
     ok("Einstellungen ohne Option: snapshot.found false", dv["snapshot"]["found"] is False and dv["snapshot"]["count"] == 0, dv["snapshot"])
