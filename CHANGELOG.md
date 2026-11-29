@@ -908,6 +908,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `tools/testumgebung/innen.sh` setzt für `fakerelay.py` und `widget_push.py` die Relais-Variablen (und
   `SAGA_WIDGET_PUSH_GAP=6`) an Server und Reihe; `tests/mcp_oauth.py` prüft anonyme Autorisierungs-Anfragen mit dem
   Wert des Servers (`SAGA_OAUTH_ANON_PER_IP`, Standard 30 statt fest 20).
+- **Testreihe `anrufe_horn_web.py` folgt „Knoten mit UDP zuerst“** (Bugs-DB 2725, nur für Entwickler): Der Teil ohne
+  Browser erwartet den Start auf dem Knoten mit UDP. Gemieden, geleert und gewechselt wird in der Gegenrichtung, dazu
+  kommt das Leeren des eingebauten über SIGUSR1. Im Browser-Teil meldet der UDP-Knoten eine Last über `PENALTY`, dann
+  zählt UDP nicht mehr. So bleiben Start über ICE-TCP und make-before-break zum UDP-Knoten geprüft. Der Code bleibt
+  unverändert.
 
 ## [2.5.0] – 2026-11-24
 

@@ -10,13 +10,16 @@ P9 (Kaskade): der Knoten des Anrufs zuerst ("hier", Bonus bei der Wahl), dazu an
 des Knotens des Anrufs (Leeren per
 SIGUSR1 -> Lastmeldung draining) oder das Geraet ihn meidet (avoid); danach ist der neue Knoten der des Anrufs (Mehrheit
 unter den bereiten); Beitritt waehrend des Leerens landet auf dem anderen Knoten; Knoten B prueft Saga-Token ohne
-Steuerkanal; Ereigniskanal ueber den Knoten (hello mit peers). Gastgeber: nur wer begonnen hat (403 sonst), mute -> call.mod
+Steuerkanal; Ereigniskanal ueber den Knoten (hello mit peers).
+2.6 (Bugs-DB 2447/2725): Knoten mit UDP zuerst - der Anruf ohne Browser startet auf Knoten B (UDP, ohne Steuerkanal), der
+eingebaute ist der andere Knoten (avoid, Leeren von B per Lastmeldung im Register, danach Leeren des eingebauten per
+SIGUSR1); fuer den Browser-Teil meldet B eine Last ueber PENALTY, dort zaehlt UDP nicht mehr (Start am eingebauten). Gastgeber: nur wer begonnen hat (403 sonst), mute -> call.mod
 an die Person, remove -> Endpunkt weg (Grund removed), Beitritt gesperrt (join_block removed) bis zur neuen Einladung.
 2.6 (Bugs-DB 2263, Teil t2263): Knoten-Anruf mit 16 Teilnehmenden im Web (Admin-Grenze 16; 15 Attrappen ueber die API, der
 Browser tests/browser_horn_16.js ist die 16.) und Einschleus-Fall: reservierte dtmf/svc-join aus
 tests/call_signal_reserved.json, versiegelt mit seal_for, an den Browser - still ignoriert (kein Zustand, keine Quittung,
 keine Anzeige, kein bye); Kontrollfaelle state/fkey/fkey-ack wirken. HORN_WEB_NUR=2263: nur dieser Teil, Knoten mit UDP
-(Grenze Video 25 -> Admin 16); sonst im ganzen Lauf mit der TCP-Grenze (12). BR=firefox, HX_VORHER=1 (nur Bilder),
+(Grenze Video 25 -> Admin 16); im ganzen Lauf seit 2447 ebenso ueber Knoten B (UDP zuerst), die Pruefung nimmt 12 oder 16. BR=firefox, HX_VORHER=1 (nur Bilder),
 HX_PREFIX, SHOTS wie im Browser-Skript.
 Wegwerf-Konten ca-w*, ca-x*."""
 import base64
@@ -85,6 +88,26 @@ def alive_b():
         with connect() as c, c:
             c.execute("UPDATE horn_node SET seen=? WHERE id=? AND state='ok'", (time.time(), NB["id"]))
         time.sleep(2)
+
+
+def b_load(cpu, state="ok"):
+    """Lastmeldung von Knoten B im Register setzen, wie sie der Steuerkanal (P6) eintruege - B hat in dieser Reihe keinen,
+    alive_b haelt nur seen frisch. state "draining" = Leeren (util 1.0, nicht bereit); cpu >= horn.PENALTY = stark belastet
+    (Bugs-DB 2447: dann zaehlt UDP bei der Reihenfolge nicht mehr)."""
+    with connect() as c, c:                            # wie horn._store_load: Zustand auch in der Spalte state
+        c.execute("UPDATE horn_node SET load=CAST(? AS JSONB), state=?, seen=? WHERE id=?",
+                  (json.dumps({"cpu": cpu, "legs": 0, "max_legs": 48, "state": state}), state, time.time(), NB["id"]))
+
+
+def order():
+    """Namen der bereiten Knoten in der Reihenfolge von horn.ready_nodes (wie der Server, aus dem Register)."""
+    with connect() as c:
+        return [n["name"] for n in HN.ready_nodes(c)]
+
+
+def b_ready():
+    with connect() as c:
+        return any(n["id"] == NB["id"] for n in HN.ready_nodes(c))
 
 
 def start_b(node):
@@ -263,61 +286,78 @@ def server_tests():
     gid, cid = d["chat"]["id"], secrets.token_hex(16)
     sa = A_.Stream(A.k)
     sd = A_.Stream(D.k)
+    # Bugs-DB 2447 (Entscheidung 26.11., Frage D): unter PENALTY kommen bereite Knoten mit UDP vor Knoten ohne. Hier hat
+    # Knoten B UDP, der eingebaute (Tunnel-/TCP-Betrieb der Reihe) nicht - ein neuer Anruf startet also auf Knoten B.
+    o = order()
+    ok(f"Reihenfolge der bereiten Knoten: Knoten mit UDP zuerst (2447) ({o})", o == [B_NAME, "localhost"], o)
     s, d = req("POST", "/api/calls", A.k, {"id": cid, "chat_id": gid, "media": "video", "device": A.dev["id"], "caps": CAPS})
     k = d.get("call") or {}
     # Knoten B hat hier keinen Steuerkanal (fester Saga-Schluessel) - keine Kaskade moeglich, also nur der Knoten des Anrufs
-    ok(f"Start: topo horn, nur der Knoten des Anrufs (Knoten B ohne Steuerkanal: keine Kaskade) ({cands_of(d)}), Gastgeberin host",
-       s == 200 and k.get("topo") == "horn" and cands_of(d) == ["localhost"] and k.get("host") is True and k["horn"]["candidates"][0]["here"] is True)
+    ok(f"Start: topo horn, auf Knoten B (UDP zuerst), nur der Knoten des Anrufs (Knoten B ohne Steuerkanal: keine Kaskade) ({cands_of(d)}), Gastgeberin host",
+       s == 200 and k.get("topo") == "horn" and cands_of(d) == [B_NAME] and k.get("host") is True and k["horn"]["candidates"][0]["here"] is True)
     for p in (B, Cc):
         s, d = req("POST", f"/api/calls/{cid}/join", p.k, {"device": p.dev["id"], "role": "member", "caps": CAPS})
-        ok(f"{p.uid}: Beitritt, Knoten des Anrufs zuerst ({cands_of(d)}), nicht Gastgeber", s == 200 and cands_of(d)[:1] == ["localhost"]
+        ok(f"{p.uid}: Beitritt, Knoten des Anrufs zuerst ({cands_of(d)}), nicht Gastgeber", s == 200 and cands_of(d)[:1] == [B_NAME]
            and d["call"].get("host") is False)
     legs = d["call"]["legs"]
-    hpn_ok = all(set(x.get("hpn") or {}) == {"localhost", B_NAME} and x["hpn"]["localhost"] == x["hp"] and x["hpn"][B_NAME] != x["hp"] for x in legs)
-    ok("Teilnehmerliste: hpn je Knoten (eingebauter = hp, Knoten B eigene Kennung)", hpn_ok, legs[0])
-    tok = d["call"]["horn"]["candidates"][0]["peer"]
-    ok("eigene Kennung im Kandidaten = hpn des eigenen Endpunkts", tok == next(x for x in legs if x["device"] == Cc.dev["id"])["hpn"]["localhost"])
-    # P9: ein anderer Knoten nur, wenn eine Kaskade moeglich ist (beide mit Steuerkanal) - Knoten B hat hier keinen
-    s, d = req("POST", f"/api/calls/{cid}/horn", B.k, {"device": B.dev["id"], "node": B_NAME})
-    ok(f"Wechsel auf Knoten B (ohne Steuerkanal, keine Kaskade), solange der des Anrufs bereit ist -> 409 ({s})", s == 409)
-    s, d = req("POST", f"/api/calls/{cid}/horn", B.k, {"device": B.dev["id"], "avoid": ["localhost"]})
-    c0 = (d.get("horn") or {}).get("candidates") or []
-    ok(f"avoid=[localhost]: Kandidat Knoten B, noch nicht 'hier' ({[(c['node'], c['here']) for c in c0]})",
-       s == 200 and [c["node"] for c in c0] == [B_NAME] and c0[0]["here"] is False and c0[0]["url"] == f"https://{B_NAME}:{B_PORT}")
-    pb = K.payload(c0[0]["tokens"]["audio"])
-    pu = K.payload(c0[0]["tokens"].get("both") or "x.e30.x")
-    ok("Knoten B meldet UDP: Kandidat udp, Token fuer den UDP-Weg (both, udp_ok)", c0[0]["udp"] is True and pu.get("role") == "both" and pu.get("udp_ok") is True, pu)
-    ok("Token fuer Knoten B: anderer Knoten, eigene Kennungen", pb["node"] == B_NAME and pb["peer_ref"] == c0[0]["peer"]
-       and pb["peer_ref"] == next(x for x in legs if x["device"] == B.dev["id"])["hpn"][B_NAME])
-    s, x = b_req("POST", "/api/sfu/turn", {"token": c0[0]["tokens"]["video"]})
+    cb = d["call"]["horn"]["candidates"][0]               # Kandidat Knoten B fuer Cc (Token fuer den UDP-Weg, TURN bei B)
+    hpn_ok = all(set(x.get("hpn") or {}) == {"localhost", B_NAME} and x["hpn"][B_NAME] == x["hp"] and x["hpn"]["localhost"] != x["hp"] for x in legs)
+    ok("Teilnehmerliste: hpn je Knoten (Knoten des Anrufs B = hp, eingebauter eigene Kennung)", hpn_ok, legs[0])
+    tok = cb["peer"]
+    ok("eigene Kennung im Kandidaten = hpn des eigenen Endpunkts", tok == next(x for x in legs if x["device"] == Cc.dev["id"])["hpn"][B_NAME])
+    pu = K.payload(cb["tokens"].get("both") or "x.e30.x")
+    ok("Knoten B meldet UDP: Kandidat udp, Token fuer den UDP-Weg (both, udp_ok)", cb["udp"] is True and pu.get("role") == "both" and pu.get("udp_ok") is True, pu)
+    s, x = b_req("POST", "/api/sfu/turn", {"token": cb["tokens"]["video"]})
     ok(f"Knoten B prueft das Saga-Token ohne Steuerkanal (TURN-Zugang {s})", s == 200 and x.get("username"), x)
-    s, d = req("POST", f"/api/calls/{cid}/horn", B.k, {"device": B.dev["id"], "node": B_NAME, "avoid": ["localhost"]})
-    ok(f"mit avoid: Endpunkt auf Knoten B eingetragen ({s})", s == 200 and cands_of(d) == [B_NAME])
+    # P9: ein anderer Knoten nur, wenn eine Kaskade moeglich ist (beide mit Steuerkanal) - Knoten B hat hier keinen
+    s, d = req("POST", f"/api/calls/{cid}/horn", B.k, {"device": B.dev["id"], "node": "localhost"})
+    ok(f"Wechsel auf den eingebauten Knoten (Knoten des Anrufs B ohne Steuerkanal, keine Kaskade), solange B bereit ist -> 409 ({s})", s == 409)
+    s, d = req("POST", f"/api/calls/{cid}/horn", B.k, {"device": B.dev["id"], "avoid": [B_NAME]})
+    c0 = (d.get("horn") or {}).get("candidates") or []
+    ok(f"avoid=[Knoten B]: Kandidat der eingebaute, noch nicht 'hier' ({[(c['node'], c['here']) for c in c0]})",
+       s == 200 and [c["node"] for c in c0] == ["localhost"] and c0[0]["here"] is False and c0[0]["url"] == f"https://localhost:{K.HORN_PORT}")
+    pb = K.payload(c0[0]["tokens"]["audio"])
+    ok("eingebauter ohne UDP: Kandidat ohne udp, kein Token fuer den UDP-Weg", c0[0]["udp"] is False and "both" not in c0[0]["tokens"], c0[0]["tokens"].keys())
+    ok("Token fuer den eingebauten: anderer Knoten, eigene Kennungen", pb["node"] == "localhost" and pb["peer_ref"] == c0[0]["peer"]
+       and pb["peer_ref"] == next(x for x in legs if x["device"] == B.dev["id"])["hpn"]["localhost"])
+    s, d = req("POST", f"/api/calls/{cid}/horn", B.k, {"device": B.dev["id"], "node": "localhost", "avoid": [B_NAME]})
+    ok(f"mit avoid: Endpunkt auf dem eingebauten eingetragen ({s})", s == 200 and cands_of(d) == ["localhost"])
     with connect() as c:
         nodes = dict(c.execute("SELECT device, node FROM chat_call_leg WHERE call_id=? AND state='active'", (cid,)).fetchall())
-    ok("Register: B auf Knoten B, die anderen auf dem eingebauten", nodes[B.dev["id"]] == NB["id"] and nodes[A.dev["id"]] != NB["id"])
+    ok("Register: B auf dem eingebauten, die anderen auf Knoten B", nodes[B.dev["id"]] != NB["id"] and nodes[B.dev["id"]]
+       and nodes[A.dev["id"]] == NB["id"] and nodes[Cc.dev["id"]] == NB["id"], nodes)
     s, d = req("POST", f"/api/calls/{cid}/horn", Cc.k, {"device": Cc.dev["id"]})
-    ok(f"ein Geraet gewechselt: Knoten des Anrufs bleibt der mit den meisten ({cands_of(d)})", cands_of(d)[:1] == ["localhost"])
-    # Leeren des eingebauten Knotens: Saga bietet Knoten B an (dort ist schon jemand -> 'hier')
+    ok(f"ein Geraet gewechselt: Knoten des Anrufs bleibt der mit den meisten ({cands_of(d)})", cands_of(d)[:1] == [B_NAME])
+    # Leeren des Knotens des Anrufs (B): Saga bietet den eingebauten an (dort ist schon jemand -> 'hier'). B hat keinen
+    # Steuerkanal - der Test traegt die Lastmeldung draining ein, wie sie der Steuerkanal eintruege (b_load)
+    b_load(0.2, "draining")
+    ok("Knoten B (Knoten des Anrufs) meldet draining (Register), nicht mehr bereit", not b_ready(), order())
+    s, d = req("POST", f"/api/calls/{cid}/horn", Cc.k, {"device": Cc.dev["id"]})
+    c1 = (d.get("horn") or {}).get("candidates") or []
+    ok(f"waehrend des Leerens: Kandidat der eingebaute, 'hier' ({[(c['node'], c['here']) for c in c1]})",
+       [c["node"] for c in c1] == ["localhost"] and c1[0]["here"] is True)
+    s, d = req("POST", f"/api/calls/{cid}/horn", Cc.k, {"device": Cc.dev["id"], "node": "localhost"})
+    ok(f"Wechsel auf den eingebauten erlaubt ({s})", s == 200)
+    s, d = req("POST", f"/api/calls/{cid}/join", D.k, {"device": D.dev["id"], "role": "member", "caps": CAPS})
+    ok(f"Beitritt waehrend des Leerens: eingebauter Knoten ({cands_of(d)})", s == 200 and cands_of(d) == ["localhost"])
+    s, d = req("POST", f"/api/calls/{cid}/horn", D.k, {"device": D.dev["id"], "node": B_NAME})
+    ok(f"zurueck auf den geleerten Knoten -> 409 ({s})", s == 409)
+    b_load(0.2)
+    ok("Knoten B wieder bereit (Lastmeldung ok)", b_ready(), order())
+    s, d = req("POST", f"/api/calls/{cid}/horn", A.k, {"device": A.dev["id"]})
+    ok(f"nach dem Leeren: Knoten des Anrufs ist jetzt der mit den meisten bereiten Endpunkten (eingebauter: 3 von 4) -> {cands_of(d)}",
+       cands_of(d)[:1] == ["localhost"])
+    # Leeren des eingebauten Knotens (jetzt der des Anrufs) ueber den echten Weg: SIGUSR1 -> Lastmeldung draining im Register
     t0 = time.time()
     a = drain_a(True)
     PERF["leeren_bis_register_ms"] = round((time.time() - t0) * 1000)   # Datenbank (hoechstens alle 10 s); Saga selbst: naechste Lastmeldung
     ok(f"SIGUSR1: eingebauter Knoten meldet draining (im Register nach {PERF['leeren_bis_register_ms']} ms), nicht mehr bereit", a and not a["ready"], a)
     s, d = req("POST", f"/api/calls/{cid}/horn", Cc.k, {"device": Cc.dev["id"]})
-    c1 = (d.get("horn") or {}).get("candidates") or []
-    ok(f"waehrend des Leerens: Kandidat Knoten B, 'hier' ({[(c['node'], c['here']) for c in c1]})",
-       [c["node"] for c in c1] == [B_NAME] and c1[0]["here"] is True)
-    s, d = req("POST", f"/api/calls/{cid}/horn", Cc.k, {"device": Cc.dev["id"], "node": B_NAME})
-    ok(f"Wechsel auf Knoten B erlaubt ({s})", s == 200)
-    s, d = req("POST", f"/api/calls/{cid}/join", D.k, {"device": D.dev["id"], "role": "member", "caps": CAPS})
-    ok(f"Beitritt waehrend des Leerens: Knoten B ({cands_of(d)})", s == 200 and cands_of(d) == [B_NAME])
-    s, d = req("POST", f"/api/calls/{cid}/horn", D.k, {"device": D.dev["id"], "node": "localhost"})
-    ok(f"zurueck auf den geleerten Knoten -> 409 ({s})", s == 409)
+    c2 = (d.get("horn") or {}).get("candidates") or []
+    ok(f"waehrend des Leerens des eingebauten: Kandidat Knoten B, 'hier' (A ist dort) ({[(c['node'], c['here']) for c in c2]})",
+       [c["node"] for c in c2] == [B_NAME] and c2[0]["here"] is True)
     a = drain_a(False)
     ok("SIGUSR2: eingebauter Knoten wieder bereit", a and a["ready"], a)
-    s, d = req("POST", f"/api/calls/{cid}/horn", A.k, {"device": A.dev["id"]})
-    ok(f"nach dem Leeren: Knoten des Anrufs ist jetzt der mit den meisten bereiten Endpunkten (B: 3 von 4) -> {cands_of(d)}",
-       cands_of(d)[:1] == [B_NAME])
     # Horn-Fix: Grenze fuer /horn je Geraet -> 429 mit Retry-After (Header) und retry_after (Body), Vertrag fuer Web/Apps
     n200, st, hdr, body = 0, 0, {}, {}
     for _ in range(40):
@@ -630,6 +670,12 @@ def browser():
         ok("Browser-Test: node und Playwright vorhanden", False)
         return
     users = BUSERS + (PUSERS if os.environ.get("HORN_PERF") == "1" else [])
+    # Der Browser-Teil prueft Start ueber ICE-TCP am eingebauten und make-before-break beim Leeren auf Knoten B ueber UDP.
+    # Bugs-DB 2447: ab PENALTY zaehlt UDP bei der Reihenfolge nicht mehr - Knoten B meldet dafuer eine hohe Last (unter
+    # FULL, also bereit), so startet der Anruf auf dem freien eingebauten Knoten
+    b_load(round(HN.PENALTY + 0.05, 2))
+    o = order()
+    ok(f"Reihenfolge: Knoten B ueber PENALTY ({HN.PENALTY}) -> eingebauter zuerst, B bleibt bereit ({o})", o == ["localhost", B_NAME], o)
     env = dict(os.environ, SAGA_BASE=f"http://127.0.0.1:{K.PORT}", SAGA_USERS=",".join(u for u, _ in users), SAGA_PASS=PW,
                NODE_A_PID=str(node_pid() or ""), NODE_B_PID=str(NB["proc"].pid), NODE_B=B_NAME, PLAYWRIGHT=pw,
                PLAYWRIGHT_BROWSERS_PATH=os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers"), PW_CHANNEL="chromium",

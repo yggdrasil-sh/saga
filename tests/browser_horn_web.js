@@ -2,6 +2,8 @@
 // ueber Knoten, Frame-E2E saga-horn/v1. Laeuft aus tests/anrufe_horn_web.py (eigene Instanz mit saga-media, eingebautem
 // Knoten "localhost" und zweitem Knoten-Prozess NODE_B), geht aber auch allein:
 //   SAGA_BASE=… SAGA_USERS=u1,…,u6 SAGA_PASS=… NODE_A_PID=… NODE_B_PID=… NODE_B=127.0.0.1 node tests/browser_horn_web.js
+// Start am eingebauten: seit Bugs-DB 2447 kommen Knoten mit UDP zuerst - die Reihe meldet fuer Knoten B dazu eine Last ueber
+// horn.PENALTY (dort zaehlt UDP nicht mehr, Bugs-DB 2725); allein gestartet braucht B ebenso eine hohe Last.
 // Je Person ein eigener Chromium; Kamera, Mikrofon und Bildschirm sind Attrappen (Farbe und Ton je Person). Die sechste
 // Person ist ein Handy (390 px, Touch): Last-N 4. Geprueft:
 // - Beitritt: Kandidatenmessung (TLS + WSS-Ping), ICE-TCP, CSRC-Zuordnung vor dem ersten Rahmen (kein "nofrom")
