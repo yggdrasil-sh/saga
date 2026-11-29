@@ -1893,6 +1893,13 @@ def nap(uid, a, tok=None):
         props[cols["datum"]["id"]] = datetime.now(TZ).date().isoformat()
     if cols.get("abrufe"):
         props[cols["abrufe"]["id"]] = 0
+    sw = cols.get("schlagworte")               # 2627: Schlagwort "Nickerchen" nur, wenn es die Option schon gibt (nie anlegen)
+    if sw and sw.get("type") == "multi_select":
+        with _in_lang(lang):
+            nick = t("Nickerchen")
+        tid = _opt_match(sw, nick) or _opt_match(sw, "Nickerchen")
+        if tid:
+            props[sw["id"]] = [tid]
     if unknown:
         raise Fail(400, t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen."),
                    "unknown_option", extra={"unbekannt": unknown, "optionen": options})

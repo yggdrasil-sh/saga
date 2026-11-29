@@ -467,7 +467,8 @@ ohne Vorzeichen); fehlt eine Zahl, fehlt ihr Teil in der Klammer, fehlen beide, 
 
 Zeile: Titel `"<Optionsname> JJJJ-MM-TT HH:MM"` in der Konto-Zeitzone; `art` = Schnappschuss-Option, `inhalt` = Text,
 `valenz`/`erregung` zusätzlich in ihre Spalten (ohne Spalte → `ignoriert`), `projekt` optional, `datum` heute (Server-
-Zeitzone), `abrufe` 0. Kein `aehnlich`, keine Verknüpfung; eingebettet wird im Hintergrund. Antwort 201
+Zeitzone), `abrufe` 0, `schlagworte` = die Option „Nickerchen“ (in der Kontosprache, z. B. „Nap“, sonst deutsch), **nur
+wenn es sie schon gibt** (Auswahl-Spalte; nie angelegt, sonst leer – 2627). Wichtigkeit bleibt leer. Kein `aehnlich`, keine Verknüpfung; eingebettet wird im Hintergrund. Antwort 201
 `{"id", "titel", "zeilen", "zeichen", "ignoriert"?}`.
 
 ### 11.2 Ausschluss

@@ -238,6 +238,18 @@ def part_nap():
     ok("map schnappschuss -> andere Option (Gross/Klein egal): 201, Titel mit Optionsname, Valenz ignoriert",
        st == 201 and d["titel"].startswith("Fakt ") and d.get("ignoriert") == ["valenz"], d)
     memory.account_put(B, {"map": None})
+    # 2627: Schlagwort "Nickerchen" nur, wenn die Option schon existiert (Gross/Klein egal), nie angelegt
+    for name, opts, want in (("Mit Nickerchen", ["Homelab", "nickerchen"], True), ("Ohne Nickerchen", ["Homelab"], False)):
+        dbx = mkdb(B, name, PROPS + [{"name": "Schlagworte", "type": "multi_select", "options": opts}], 1)
+        memory.account_put(B, {"db": dbx})
+        st, d = nap(B, {"stimmung": "x", "gedanke": "y"}, 1)
+        px = pids(dbx)
+        pvx = json.loads(pg("SELECT props FROM note WHERE id=?", (d["id"],))[0][0])
+        tag = [o["id"] for o in px["Schlagworte"]["options"] if o["name"].casefold() == "nickerchen"]
+        ok(f"2627 nap {name}: Schlagwort {'gesetzt' if want else 'leer'}, Optionen unveraendert, Wichtigkeit leer",
+           st == 201 and pvx.get(px["Schlagworte"]["id"], None if not want else []) == (tag if want else None)
+           and [o["name"] for o in px["Schlagworte"]["options"]] == opts and px["Wichtigkeit"]["id"] not in pvx, (pvx, px["Schlagworte"]))
+    memory.account_put(B, {"db": S["db_b"]})
     st, dv = memory.account_put(B, {})
     ok("Einstellungen ohne Option: snapshot.found false", dv["snapshot"]["found"] is False and dv["snapshot"]["count"] == 0, dv["snapshot"])
     S["db_c"] = mkdb(C, "Ohne Art", [{"name": "Inhalt", "type": "text"}], 2)
