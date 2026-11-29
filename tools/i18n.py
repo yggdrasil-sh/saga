@@ -66,6 +66,17 @@ def save(lang, d):
         f.write("\n")
 
 
+def merge_order(ref, cat):
+    """Reihenfolge fuer merge: wie de.json (kleine Diffs); Schluessel ausserhalb davon (neu, noch nicht in de.json oder nur
+    in <lang>.json) sortiert wie in save() vor den ersten Schluessel, der nach ihm kommt. Nichts verwerfen (2498)."""
+    order = [k for k in ref if k in cat]
+    known = set(order)
+    for k in sorted((k for k in cat if k not in known), key=str.lower):
+        i = next((i for i, x in enumerate(order) if x.lower() > k.lower()), len(order))
+        order.insert(i, k)
+    return order
+
+
 def problems():
     keys, out = used_keys(), []
     for lang in LANGS:
@@ -134,9 +145,9 @@ def main():
         for k in bad:
             print("unbekannter Schluessel:", repr(k))
         cat.update({k: v for k, v in new.items() if k in keys and str(v).strip()})
-        order = list(load("de"))                       # Reihenfolge wie de.json (kleine Diffs)
+        order = merge_order(list(load("de")), cat)    # vor dem Schreiben lesen (merge de schreibt dieselbe Datei)
         with open(os.path.join(CAT, lang + ".json"), "w", encoding="utf-8") as f:
-            json.dump({k: cat[k] for k in order if k in cat}, f, ensure_ascii=False, indent=1)
+            json.dump({k: cat[k] for k in order}, f, ensure_ascii=False, indent=1)
             f.write("\n")
         print(f"{len(new) - len(bad)} Eintraege in {lang}.json, {sum(k in cat for k in keys)}/{len(keys)} uebersetzt")
     elif cmd == "scan":
