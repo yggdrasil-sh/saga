@@ -3415,13 +3415,17 @@
       return hornSend(R, b);
     }).then(function () { hornStateOut(R, add); });
   }
+  // Signale, die noch nicht ausgewertet werden koennen (Bibliothek H.X laedt noch, Absender nicht in der Liste): hoechstens
+  // HORN_Q, die aeltesten fallen heraus (2.6, Bugs-DB 2429: vorher wuchs die Warteschlange bis H.X unbegrenzt)
+  var HORN_Q = 200;
+  function hornQ(H, d) { H.q.push(d); if (H.q.length > HORN_Q) H.q.shift(); }
   // Signale im Knoten-Anruf: fkey (Schluessel eines Senders), fkey-ack (ok:false = Nachforderung), state (Mikrofon,
   // Kamera, Bildschirm - fuer Kacheln und Teilnehmerliste)
   function hornSig(R, d) {
     var H = R.horn;
-    if (!H.X) { H.q.push(d); return; }
+    if (!H.X) { hornQ(H, d); return; }
     var x = legOf(R, d.from_device);
-    if (!x) { H.q.push(d); if (H.q.length > 200) H.q.shift(); return; }
+    if (!x) { hornQ(H, d); return; }
     openSig(hornPeer(R, x), d).then(function (b) {
       if (!b || !live(R)) return;
       // 2.6 (Bugs-DB 2263): nur bekannte Typen (SagaHorn.sigKind) - reservierte dtmf/svc-join und alles Unbekannte still

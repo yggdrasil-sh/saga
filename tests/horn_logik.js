@@ -3,6 +3,7 @@
 // hoechstens 3 Wechsel je 10 min), UDP -> TCP bei Verlust, Rueckkehr auf UDP, Rueckweg vom Tunnel-Knoten (Bugs-DB 2201), Schliessen des alten Beins
 // (make-before-break), Kachelansicht (Spalten, Last-N, Sprecheransicht, hoechstens 25), Qualitaetspunkt (30-s-Fenster, Hysterese) und Wegnamen.
 // 2.6 (Bugs-DB 2263): sigKind gegen tests/call_signal_reserved.json - dtmf/svc-join still verworfen, Kontrollfaelle ausgewertet.
+// 2.6 (Bugs-DB 2429): calls.js hornSig() - Warteschlange vor geladenem H.X wie fuer unbekannte Absender auf 200 begrenzt.
 //   node tests/horn_logik.js
 'use strict';
 const H = require('../static/horn.js');
@@ -469,6 +470,27 @@ ok('Weg: udp -> UDP, tcp -> TCP, turn -> TLS', H.pathName('udp') === 'UDP' && H.
   const g2 = hs.indexOf("H.L.sigKind(b, 'horn')"), rest = hs.slice(g2);
   ok('2263: Knoten hornSig(): sigKind vor der Auswertung, danach nur noch kind (kein b.t)', g2 > 0 && hs.indexOf("if (kind === 'unknown') return;") > g2
      && !/b\.t\b/.test(rest) && g2 < hs.indexOf('parseFkey'), { g2, bt: (rest.match(/b\.t\b/g) || []).length });
+}
+
+// --- Bugs-DB 2429: Warteschlange in hornSig() vor geladenem H.X begrenzt (wie fuer unbekannte Absender) -------------------
+{
+  const vm = require('vm'), fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'static', 'calls.js'), 'utf8');
+  const a = src.indexOf('var HORN_Q = '), b = src.indexOf('function hornAck(');
+  const box = { legOf: () => null, openSig: () => { throw new Error('openSig ohne Absender'); } };
+  let err = null;
+  try { vm.runInNewContext(src.slice(a, b) + '\n;this.hornSig = hornSig; this.HORN_Q = HORN_Q;', box); } catch (e) { err = e.message; }
+  ok('2429: hornQ/hornSig aus calls.js ausfuehrbar', a > 0 && b > a && !err && typeof box.hornSig === 'function', err);
+  if (!err && box.hornSig) {
+    const R = { horn: { X: null, q: [] } }, n = 1000;
+    for (let i = 0; i < n; i++) box.hornSig(R, { seq: i, from_device: 'd' + (i % 7) });
+    const q = R.horn.q;
+    ok('2429: ohne H.X hoechstens 200 Signale, die neuesten bleiben (aeltere fallen heraus)',
+       box.HORN_Q === 200 && q.length === 200 && q[0].seq === n - 200 && q[199].seq === n - 1, { len: q.length, first: q[0] && q[0].seq });
+    const R2 = { horn: { X: {}, q: [] } };
+    for (let i = 0; i < 450; i++) box.hornSig(R2, { seq: i, from_device: 'fremd' });
+    ok('2429: unbekannter Absender (H.X geladen) - gleiche Grenze', R2.horn.q.length === 200 && R2.horn.q[199].seq === 449, R2.horn.q.length);
+  }
 }
 
 console.log(`\nHORN-LOGIK ${res.filter(Boolean).length}/${res.length}` + (res.every(Boolean) ? ' - ALLES GRUEN' : ' - FEHLER'));
