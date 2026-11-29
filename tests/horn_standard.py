@@ -1,20 +1,26 @@
 """2.6 (Bugs-DB 2263-4): Gjallarhorn ohne "experimentell" - Admin (Anrufe, Netz, Allgemein, Foederation) und der zentrale
 Schalter horn.horn_on() mit Merker horn_on_y (frueher tests/horn_experimentell.py, 2.5 Vorgabe 10.11.).
 
-Gegen die laufende Instanz (HK_TEST_BASE/HK_TEST_ADMIN), am besten in der Testumgebung mit Knoten:
-  UMG_NS=.. UMG_DB=.. tools/testumgebung/umgebung.sh lauf knoten <slot> horn_standard.py
+Gegen die laufende Instanz (HK_TEST_ADMIN, Datenbank), in der Testumgebung Art server (nicht knoten: der Browser-Teil
+startet einen eigenen eingebauten Knoten, zwei waeren im Register):
+  tools/testumgebung/umgebung.sh lauf server <slot> horn_standard.py
 Geprueft: Admin -> Anrufe in 5 Sprachen ohne Marke "Experimentell" und ohne Hinweis-Kasten ("getestet mit bis zu 4",
 "Groessere Anrufe folgen nach 2.5"), statt dessen die wirksamen Grenzen je Anruf (horn.limits, auch vom Admin gesenkt);
 Netz-Karte, Allgemein und Foederation ohne Marke; Zeile "Geschaetzte Kapazitaet" erscheint ohne Messwerte nicht.
 Merker: horn_flag/horn_on fuer fehlend, Altwert ohne Merker und mit Merker; calls.horn_on, Foederation (CAPS2) und
-/api/calls/config folgen demselben Wert. Ab 2.6 Standard an: fehlend und Altwert ohne Merker = an. Die Anruf-Bilder im Browser
-(Marke im Anrufkopf) gehoeren zu tests/browser_horn_experimentell.js (Web, 2263-5). Wegwerf-Konto um-hs-adm."""
+/api/calls/config folgen demselben Wert. Ab 2.6 Standard an: fehlend und Altwert ohne Merker = an.
+Danach tests/browser_horn_standard.js (2263-5, 2440): Admin -> Anrufe im Browser und ein 1:1-Anruf im Web ohne Marke, ueber
+eine eigene Instanz mit saga-media und eingebautem Knoten (tests/anrufe_horn_knoten.py: Ports 8061/8062/8463, HORN_TLS_SELF,
+Binaries aus SAGA_MEDIA_BIN/GJALLARHORN_BIN oder go build). HS_BROWSER=0 laesst den Browser-Teil aus.
+Wegwerf-Konten um-hs-adm, ca-hs1/ca-hs2."""
 import base64
 import hashlib
 import http.client
 import json
 import os
 import secrets
+import shutil
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -23,6 +29,7 @@ import auth
 import db
 from itsdangerous import TimestampSigner
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 ADM = urllib.parse.urlparse(os.environ.get("HK_TEST_ADMIN", "http://127.0.0.1:8001"))
 ADMIN_ID = "um-hs-adm"
 SATZ = "getestet mit bis zu 4 Personen"
@@ -126,6 +133,80 @@ def admin():
     ok(f"Föderation: Seite lädt, ohne Marke ({s})", s == 200 and TAG not in h)
 
 
+def browser():
+    """tests/browser_horn_standard.js ueber den eingebauten Knoten einer eigenen Instanz (wie tests/anrufe_horn_web.py);
+    Admin-Seiten von der Instanz der Umgebung (HK_TEST_ADMIN, dieselbe Datenbank)."""
+    if os.environ.get("HS_BROWSER") == "0":
+        print("SKIP Browser-Test (HS_BROWSER=0)")
+        return
+    sys.path.insert(0, HERE)
+    import anrufe_horn_knoten as K  # setzt HK_TEST_BASE auf die eigene Instanz (erst hier, nach den Admin-Pruefungen)
+    import anrufe as A_
+    import testkonten as TK
+    from db import connect
+    pw = os.environ.get("PLAYWRIGHT") or "/opt/npm-tools/node_modules/playwright"
+    if not shutil.which("node") or not os.path.exists(pw):
+        ok("Browser-Test: node und Playwright vorhanden", False)
+        return
+    prev = auth.settings(fresh=True)
+    keep = {k: prev.get(k) for k in ("chat_enabled", "share_group_scope")}
+    users = (("ca-hs1", "Hanna Standard"), ("ca-hs2", "Hugo Standard"))
+    A_.cleanup()
+    auth.save_setting("chat_enabled", True)
+    auth.save_setting("share_group_scope", False)
+    for u, n in users:
+        auth.create_user(u, K.PW, n)
+    TK.ohne_einfuehrung(None, [u for u, _ in users])     # Erste Schritte beantwortet (Bugs-DB 2428)
+    media, node = K.build("saga-media", "media", "SAGA_MEDIA_BIN"), K.build("gjallarhorn", "gjallarhorn", "GJALLARHORN_BIN")
+    ok(f"saga-media und gjallarhorn gebaut ({bool(media)}, {bool(node)})", media and node)
+    try:
+        if not (media and node):
+            return
+        K.flag(False)
+        t = K.start(media, node)
+        ok(f"Instanz mit saga-media laeuft ({t and round(t, 2)} s)", t is not None)
+        if t is None:
+            return
+        K.flag(True)                                   # calls.horn an, horn_all ab Werk an: 1:1 ueber den Knoten
+        n = K.wait(K.node_ready, 25)
+        ok("eingebauter Knoten bereit", n is not None)
+        if not n:
+            print(K.log_text()[-4000:])
+            return
+        env = dict(os.environ, SAGA_BASE=f"http://127.0.0.1:{K.PORT}", SAGA_USER=users[0][0], SAGA_PASS=K.PW,
+                   SAGA_USER2=users[1][0], SAGA_PASS2=K.PW, SAGA_ADMIN=f"http://{ADM.hostname}:{ADM.port}",
+                   SAGA_ADMIN_COOKIE=cookie(), HX_TLS_SELF="1", PLAYWRIGHT=pw, PW_CHANNEL="chromium",
+                   PLAYWRIGHT_BROWSERS_PATH=os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers"),
+                   SHOTS=os.environ.get("HX_SHOTS") or os.environ.get("SHOTS") or os.path.join(K.STATE, "shots"))
+        for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+            env.pop(k, None)
+        try:
+            r = subprocess.run(["node", os.path.join(HERE, "browser_horn_standard.js")], env=env, capture_output=True,
+                               text=True, timeout=600)
+            rc, out = r.returncode, r.stdout + r.stderr
+        except subprocess.TimeoutExpired as e:          # Ausgabe bis zum Abbruch zeigen
+            out = e.stdout or ""
+            rc, out = -1, out.decode("utf-8", "replace") if isinstance(out, bytes) else out
+        print("\n".join("  [browser] " + x for x in out.splitlines() if x.strip()), flush=True)
+        ok(f"Browser: Admin- und Anruf-Pruefung ohne Marke (rc {rc})", rc == 0)
+    finally:
+        for x in A_.STREAMS:
+            x.close()
+        K.stop()
+        errs = K.log_text().count("Traceback")
+        ok(f"Instanz mit Knoten: Serverfehler {errs}", errs == 0)
+        if errs:
+            print(K.log_text()[-6000:])
+        for k, v in keep.items():
+            if v is not None:
+                auth.save_setting(k, v)
+        auth._settings_cache["v"] = None
+        A_.cleanup()
+        with connect() as c, c:
+            c.execute("DELETE FROM horn_node WHERE builtin=1 AND name='localhost'")
+        shutil.rmtree(K.STATE, ignore_errors=True)
+
+
 def main():
     db.wait_ready()
     db.init_schema()
@@ -134,6 +215,7 @@ def main():
     try:
         merker()
         admin()
+        browser()
     finally:
         auth.save_setting("calls", keep if keep is not None else {})
         auth._settings_cache["v"] = None

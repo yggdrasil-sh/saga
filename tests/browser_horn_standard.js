@@ -1,8 +1,10 @@
 // 2.6 (Bugs-DB 2263): Gjallarhorn ist nicht mehr "Experimentell" - weder in Web noch im Admin eine Marke, ein Kasten oder
 // der Satz "getestet mit bis zu 4". (2.5, Vorgabe 10.11.: vorher ruhige Marke im Kopf, Satz in der Teilnehmerliste, Marke
-// und Kasten im Admin.) Laeuft aus tests/horn_experimentell.py bzw. dessen Nachfolger tests/horn_standard.py (2263-4,
-// Admin-Cookie) oder in der Testumgebung, Art knoten:
-//   UMG_NS=.. UMG_DB=.. tools/testumgebung/umgebung.sh lauf knoten <slot> horn_standard.py
+// und Kasten im Admin.) Frueher browser_horn_experimentell.js (2440). Laeuft aus tests/horn_standard.py (Admin-Cookie,
+// Konten, eigene Instanz mit saga-media und eingebautem Knoten ueber tests/anrufe_horn_knoten.py, HX_TLS_SELF=1), in der
+// Testumgebung Art server:
+//   tools/testumgebung/umgebung.sh lauf server <slot> horn_standard.py
+// Allein gegen eine Instanz mit eingebautem Knoten (z. B. Art knoten, Zertifikat der Test-CA) ohne HX_TLS_SELF.
 // Geprueft (HX_VORHER=1: nur Bilder, fuer den Vergleich mit dem Stand mit Marke):
 //  - Admin -> Anrufe: keine Marke an "Gjallarhorn"/"Knoten", kein Hinweis-Kasten, Abschnitt da, keine Konsolenfehler,
 //    kein waagrechtes Scrollen bei 390 px; Bilder hell/dunkel (1280) und hell (390) - Admin-Texte kommen aus 2263-4

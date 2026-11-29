@@ -476,7 +476,10 @@ function rendererPid(br) { const t = procTree(brPid(br)).filter(x => x.type === 
       if (inPip) {
         const src = await ps[0].evaluate(() => { const v = document.querySelector('.cl-remote'); return !!(v && v.srcObject && v.srcObject.getVideoTracks()[0]); });
         ok('Bild-im-Bild zeigt das Sprecherbild', src);
-        await ps[0].evaluate(() => window.HKCalls.pip(false));
+        // 2440: Verlassen mit Obergrenze - unter Last hing der Test hier einmal (Abfrage ohne Grenze kehrte nicht zurueck)
+        const left = await capped(ps[0].evaluate(() => Promise.resolve(window.HKCalls.pip(false)).then(() => true))
+          .catch(() => false), 10000);
+        if (left !== true) console.log('  (Bild-im-Bild verlassen: ' + (left === undefined ? 'haengt, weiter' : 'Fehler') + ')');
       } else console.log('  (Bild-im-Bild im kopflosen Browser nicht moeglich)');
     }
 
