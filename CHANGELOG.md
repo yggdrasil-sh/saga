@@ -470,6 +470,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Föderierter Anruf: beide rufen sich gleichzeitig an (2359):** Rief man jemanden auf einem anderen Server an,
+  während dessen Anruf bei einem selbst noch klingelte, kam „Du telefonierst gerade schon“. Jetzt kommt wie lokal
+  „{name} ruft dich gerade an – nimm den Anruf an“ mit dem klingelnden Anruf. Drückten beide fast gleichzeitig,
+  klingelte es bisher bei beiden. Jetzt entscheiden beide Server gleich: Ein Anruf klingelt, der andere Versuch bekommt
+  denselben Hinweis. Mit einem älteren Server auf der Gegenseite kann es wie bisher bei beiden klingeln.
 - **Aufträge, die auf dich warten: „Nochmal“ und „Als Aufgabe anlegen“ (2504):** Wartet ein Auftrag, weil Rechte
   fehlen (Seite nicht mehr geteilt, KI oder Einwilligung weg), gab es bisher nur „Auftrag abbrechen“. Jetzt stehen unter
   dem Grund drei Knöpfe. „Nochmal“ setzt denselben freigegebenen Plan ab dem offenen Schritt fort; Erledigtes wird nicht

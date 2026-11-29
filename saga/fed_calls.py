@@ -20,6 +20,7 @@
   Zielgeraets, synchron und ohne Ausgangskorb, versiegelt je Zielgeraet (kein Server liest etwas). Mit 2.3-Servern (nur
   calls2) bleibt alles 1:1 mit einem Geraet je Seite; Gruppenanrufe gibt es dann in dem Chat nicht."""
 import json
+import threading
 import time
 
 from fastapi import Request
@@ -64,11 +65,21 @@ def _remote_of(call):
 # Eigene Konten (aus saga.calls)
 # =====================================================================================================
 def start(uid, ch, cid, media, dev, sig, caps="[]"):
-    """POST /api/calls in einem foederierten Direkt-Chat: beim Server des Gegenuebers klingeln lassen (synchron)."""
+    """POST /api/calls in einem foederierten Direkt-Chat: beim Server des Gegenuebers klingeln lassen (synchron).
+    Bugs-DB 2359: der Anrufversuch steht bis zum Eintrag hier in _DIAL (beide rufen sich gleichzeitig an, _dial_begin)."""
+    with _db() as c:
+        other = next((u for u in chat.members(c, ch["id"]) if sharing.is_remote(u)), None)
+    try:
+        return _start(uid, ch, cid, media, dev, sig, caps, other)
+    finally:
+        if other:
+            _dial_end(uid, other, cid)
+
+
+def _start(uid, ch, cid, media, dev, sig, caps, other):
     now = testclock.now()
     with _db() as c, c:
         m = chat._member(c, ch["id"], uid)
-        other = next((u for u in chat.members(c, ch["id"]) if sharing.is_remote(u)), None)
         ro = FC._ro_error(c, ch)
         if ro:
             return _bad(ro, 403)
@@ -80,6 +91,12 @@ def start(uid, ch, cid, media, dev, sig, caps="[]"):
             return _bad(t("Anrufe mit {host} sind gerade nicht möglich.", host=p["host"] if p else "?"), 403)
         if c.execute("SELECT 1 FROM chat_call WHERE id=?", (cid,)).fetchone():
             return _bad(t("Diesen Anruf gibt es schon."), 409)
+        won = _dial_begin(uid, other, cid)             # Bugs-DB 2359: zuerst eintragen, dann die Kopien pruefen (_incoming)
+        if won:
+            return _incoming_resp(FC.label_of(c, other)["name"], won)
+        inc = _incoming(c, uid, other)                 # Rueckruf, waehrend der Anruf des Gegenuebers klingelt (wie lokal)
+        if inc:
+            return inc
         if calls._busy(c, uid):
             return _bad(t("Du telefonierst gerade schon."), 409)
         if not calls.rate_call(uid, other, direct=True):    # Bugs-DB 2356: Rueckfall nach Knoten-Versuch zaehlt nicht nochmal
@@ -97,6 +114,8 @@ def start(uid, ch, cid, media, dev, sig, caps="[]"):
     if st == 409 and isinstance(d, dict) and isinstance(d.get("devices"), list):
         return chat._no_store({"error": t("Die Geräte des Gegenübers haben sich geändert – bitte erneut anrufen."), "devices": d["devices"],
                                "handle": h}, 409)
+    if st == 409 and isinstance(d, dict) and isinstance(d.get("incoming"), str) and FC._HEX32.fullmatch(d["incoming"]):
+        return _incoming_resp(name, d["incoming"])    # Bugs-DB 2359: dort ruft das Gegenueber gerade uns an (op_ring, Glare)
     if st == 409 and isinstance(d, dict) and d.get("busy"):
         with _db() as c, c:
             c.execute("INSERT INTO chat_call (id, chat_id, caller, callee, caller_device, media, state, created, seen_a, peer_id) "
@@ -116,6 +135,73 @@ def start(uid, ch, cid, media, dev, sig, caps="[]"):
         call = calls._load(c, cid)
         print(f"call: {cid[:8]} klingelt bei {p['host']} ({media}, Chat {ch['id']}, {len(sig)} Geraet(e))", flush=True)
         return chat._no_store({"ok": True, "call": calls._dict(c, call, uid)})
+
+
+# Bugs-DB 2359: beide rufen sich gleichzeitig an (Glare). start prueft vor dem Klingeln dort, eingetragen wird erst nach
+# der Antwort - in diesem Umlauf steht die Kopie des Anrufs der Gegenseite noch nicht in der Datenbank, beide Pruefungen
+# gehen durch und es klingelt bei beiden. Darum unter einer Sperre je Paar (eigenes Konto, Prinzipal dort): laufende
+# eigene Anrufversuche (_DIAL, bis zum Eintrag) und gerade angenommene Anrufe von dort (_RING_IN, bis zum Commit der
+# Kopie). Treffen sich beide, gewinnt auf beiden Servern derselbe Anruf (kleinere id), der andere endet in 409 incoming.
+# Ein Prozess (wie calls._OWN); Eintraege verfallen nach GLARE_S (Rollback, Abbruch).
+_GLARE = threading.Lock()
+_DIAL = {}
+_RING_IN = {}
+GLARE_S = 30
+
+
+def _glare_get(m, k, now):
+    v = m.get(k)
+    if v and now - v[1] > GLARE_S:
+        m.pop(k, None)
+        return None
+    return v[0] if v else None
+
+
+def _glare_put(m, k, cid, now):
+    if len(m) > 5000:
+        for x in [x for x, v in m.items() if now - v[1] > GLARE_S]:
+            m.pop(x, None)
+    m[k] = (cid, now)
+
+
+def _dial_begin(uid, other, cid):
+    """start: Anrufversuch uid -> other eintragen. -> None bzw. id des Anrufs von other, den wir eben angenommen haben
+    (klingelt gleich hier: dieser Versuch verliert)."""
+    now = time.time()
+    with _GLARE:
+        inc = _glare_get(_RING_IN, (uid, other), now)
+        if inc:
+            return inc
+        _glare_put(_DIAL, (uid, other), cid, now)
+    return None
+
+
+def _dial_end(uid, other, cid):
+    with _GLARE:
+        if (_DIAL.get((uid, other)) or (None,))[0] == cid:
+            _DIAL.pop((uid, other), None)
+
+
+def _ring_in(c, callee, other, cid):
+    """op_ring: Anruf cid von other an callee. -> None (klingeln; eingetragen bis zum Commit der Kopie) bzw. id des
+    laufenden Anrufversuchs callee -> other, der gewinnt (kleinere id - der Server dort entscheidet genauso)."""
+    now = time.time()
+    with _GLARE:
+        d = _glare_get(_DIAL, (callee, other), now)
+        if d and d < cid:
+            return d
+        _glare_put(_RING_IN, (callee, other), cid, now)
+
+    def done():
+        with _GLARE:
+            if (_RING_IN.get((callee, other)) or (None,))[0] == cid:
+                _RING_IN.pop((callee, other), None)
+    c.after_commit(done)
+    return None
+
+
+def _incoming_resp(name, cid):
+    return chat._no_store({"error": t("{name} ruft dich gerade an – nimm den Anruf an.", name=name), "incoming": cid}, 409)
 
 
 def _busy(d, name):
@@ -444,8 +530,7 @@ def _incoming(c, uid, other):
     inc = c.execute("SELECT id FROM chat_call WHERE state='ringing' AND caller=? AND callee=? LIMIT 1", (other, uid)).fetchone()
     if not inc:
         return None
-    return chat._no_store({"error": t("{name} ruft dich gerade an – nimm den Anruf an.", name=FC.label_of(c, other)["name"]),
-                           "incoming": inc[0]}, 409)
+    return _incoming_resp(FC.label_of(c, other)["name"], inc[0])
 
 
 def dm_horn_lead_start(uid, ch, cid, media, dev, caps, p, bill=None):
@@ -828,6 +913,9 @@ def op_ring(c, peer, d):
         return 429, {"error": "too many calls"}
     if c.execute("SELECT 1 FROM chat_call WHERE id=?", (cid,)).fetchone():
         return 409, {"error": "duplicate id"}
+    won = _ring_in(c, callee, p_, cid)                 # Bugs-DB 2359: callee ruft p_ gerade selbst an - nur einer klingelt
+    if won:
+        return 409, {"error": "incoming", "incoming": won}     # aeltere Server dort: "nicht erreichbar"
     now = testclock.now()
     caps = calls.caps_in(d.get("caps"))
     c.execute("INSERT INTO chat_call (id, chat_id, caller, callee, caller_device, media, state, created, seen_a, seen_b, peer_id, caps_a, v, lead) "

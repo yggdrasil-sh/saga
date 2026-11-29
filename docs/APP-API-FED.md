@@ -307,7 +307,12 @@ versiegelt wird `{"v":2,"body":body,"sig":B64(sig)}` für das Zielgerät (Web: `
 
 - Anrufen: `POST /api/calls` mit `signals` für **alle aktiven Geräte des Gegenübers aus den geprüften v2-Schlüsseln**
   (Geräte-IDs ohne Host); 409 mit `devices` → Schlüssel frisch holen. Weitere Antworten wie v1 (busy, 409 „erst
-  annehmen“, 502 nicht erreichbar).
+  annehmen“, 502 nicht erreichbar, 409 `incoming` – das Gegenüber ruft gerade an, wie lokal).
+- Beide rufen sich gleichzeitig an (2.6, Bugs-DB 2359): Jeder Server merkt sich laufende eigene Anrufversuche je Paar,
+  bis sie eingetragen sind. Kommt in dieser Zeit `ring` vom Gegenüber, gewinnt auf beiden Servern derselbe Anruf (die
+  kleinere `id`): Der Server antwortet auf `ring` mit 409 `{error: "incoming", incoming: <id des eigenen Versuchs>}`
+  (nichts angelegt), der anrufende Server gibt das als 409 `{error: "… ruft dich gerade an …", incoming}` an seinen
+  Client weiter. Ältere Server behandeln die Antwort wie „nicht erreichbar“.
 - Annehmen, Ablehnen, Signale, Auflegen, Lebenszeichen wie v1. Der Server der anrufenden Person führt den Zustand, die
   Signalisierung läuft synchron über die Föderation (keine Warteschlange).
 - ICE/TURN: jede Seite holt ihre Server wie bisher über `GET /api/calls/config` beim **eigenen** Server.

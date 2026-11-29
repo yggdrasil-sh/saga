@@ -7,7 +7,7 @@ Warteschlange beim Absender -> spaeter zugestellt, Wiederholung/Duplikat (msg_id
 (beim Heim nachgeholt), Ketten-Epoche nach "Backup zurueckgespielt", Totmann (eine abgewiesene Zeile blockiert den Ausgangskorb
 nicht), Anhaenge (beim Absender, Vorschau vorab, Abruf bei Bedarf), Loeschen (Nachricht, Chat fuer alle), Frist ueber das Heim,
 KI standardmaessig aus, Sperren je Person/Instanz, aeltere Apps (Hinweis statt kaputt), signierte Geraete-Liste, Anrufe
-(saga-call/v2: Klingeln, Annehmen, Signale, Auflegen, Anfrage klingelt nicht, Besetzt), Kontoloeschung, Trennen (schreibgeschuetzt,
+(saga-call/v2: Klingeln, Annehmen, Signale, Auflegen, Anfrage klingelt nicht, Besetzt, beide rufen sich an), Kontoloeschung, Trennen (schreibgeschuetzt,
 Anrufe enden). Kompatibilitaet: FED_B_APP=<Saga 2.1/2.2> -> keine Chats ueber Servergrenzen, sinnvolle Fehlermeldung, keine
 Serverfehler. Raeumt auf (Datenbanken geloescht)."""
 import http.client, json, os, sys, threading, time, urllib.parse
@@ -605,6 +605,8 @@ def part_calls(A, B, pa, pb, anna, bert, ch, bc):
     # gefaelschtes Ende von B fuer einen fremden Anruf
     s, d = signed_post("a", own_priv("b"), "b", "/fed/v2/call", {"op": "end", "id": C.hexid(), "actor": bert.handle})
     ok("A: Ende fuer unbekannten Anruf -> folgenlos", s == 200)
+    if not B23:
+        part_calls_glare(bert)
     # laufender Anruf + Trennen
     b3 = ring_body(anna, anna.keys([bert.handle], fresh=True)[bert.handle])
     s, d = api("a", "fa-anna", "POST", "/api/calls", b3)
@@ -634,6 +636,78 @@ def part_calls_dnd(anna, bert, ch, bc):
     ok("A: auch dort beendet (nichts haengt)", wait(lambda: api("a", "fa-anna", "GET", f"/api/calls/{cid}")[1]["call"]["state"] == "ended", 10))
     s, v = api("a", "fa-anna", "PUT", "/api/account/status", {"state": "available"})
     ok(f"A: Anna wieder verfuegbar ({s})", s == 200)
+
+
+def part_calls_glare(bert):
+    """Bugs-DB 2359: beide rufen sich an (direkter foederierter 1:1-Anruf, fed_calls.start). Eigenes Paar Lisa (A) - Bert (B),
+    damit die Paar-Grenze (3/min) reicht. Rueckruf, waehrend der Anruf des Gegenuebers klingelt: 409 "ruft dich gerade
+    an" + incoming wie lokal (vorher "Du telefonierst gerade schon"), nichts angelegt. Gleichzeitig (beide Anfragen
+    zugleich, zwei Runden): genau ein Anruf klingelt - auf beiden Servern derselbe (vorher klingelte es bei beiden)."""
+    lisa = User("a", "fa-lisa")
+    s, d = api("a", "fa-lisa", "POST", "/api/chats", {"kind": "dm", "handle": bert.handle})
+    lc = d.get("chat") or {}
+    bl = wait(lambda: bert.chat(lc.get("ref")), 10)
+    s2, _ = api("b", "fb-bert", "POST", f"/api/chats/{(bl or {}).get('id')}/request", {"action": "accept"})
+    ok(f"Glare: Chat Lisa (A) - Bert (B) angenommen ({s}, {s2})", s == 200 and s2 == 200 and wait(
+        lambda: sql("a", "SELECT state FROM chat_member WHERE chat_id=? AND uid LIKE '@%'", (lc["id"],)) == [["ok"]], 10))
+
+    def body(caller, callee, chat_id, cid):
+        e = caller.keys([callee.handle], fresh=True)[callee.handle]
+        sig = {x["id"]: C.seal_signal_v2(cid, caller.handle, caller.dev, callee.handle, x["id"], C.unb64(x["enc_pub"], 32),
+                                         json.dumps({"t": "offer"})) for x in e["devices"] if not x["revoked"]}
+        return {"id": cid, "chat_id": chat_id, "media": "audio", "device": caller.dev["id"], "signals": sig}
+
+    def state(k, cid):
+        r = sql(k, "SELECT state FROM chat_call WHERE id=?", (cid,))
+        return r[0][0] if r else None
+
+    def end_both(k, uid, cid):
+        api(k, uid, "POST", f"/api/calls/{cid}/end", {"reason": "cancelled"})
+        return wait(lambda: state("a", cid) == "ended" and state("b", cid) == "ended", 10)
+    # Rueckruf, waehrend Lisas Anruf bei Bert klingelt
+    bl1 = body(lisa, bert, lc["id"], C.hexid())
+    s, d = api("a", "fa-lisa", "POST", "/api/calls", bl1)
+    ok(f"Glare: Lisa ruft Bert an ({s})", s == 200 and d["call"]["state"] == "ringing")
+    ok("Glare: klingelt bei Bert", wait(lambda: state("b", bl1["id"]) == "ringing", 10))
+    bb1 = body(bert, lisa, bl["id"], C.hexid())
+    s, d = api("b", "fb-bert", "POST", "/api/calls", bb1)
+    ok(f"Glare: Bert ruft zurueck -> 409 'ruft dich gerade an' + incoming wie lokal ({s}, {d})",
+       s == 409 and d.get("incoming") == bl1["id"] and "ruft dich gerade an" in (d.get("error") or ""))
+    ok("Glare: fuer Berts Rueckruf nichts angelegt (A und B)", state("a", bb1["id"]) is None and state("b", bb1["id"]) is None)
+    ok("Glare: Lisa bricht ab -> auf beiden Servern beendet", end_both("a", "fa-lisa", bl1["id"]))
+    # gleichzeitig: zwei Runden (einmal Lisas, einmal Berts id kleiner - beide Richtungen der Entscheidung)
+    for rnd in range(2):
+        lo, hi = sorted([C.hexid(), C.hexid()])
+        la = body(lisa, bert, lc["id"], lo if rnd == 0 else hi)
+        be = body(bert, lisa, bl["id"], hi if rnd == 0 else lo)
+        res, bar = {}, threading.Barrier(2)
+
+        def go(key, k, uid, b):
+            bar.wait()
+            res[key] = api(k, uid, "POST", "/api/calls", b)
+        th = [threading.Thread(target=go, args=("lisa", "a", "fa-lisa", la)), threading.Thread(target=go, args=("bert", "b", "fb-bert", be))]
+        for x in th:
+            x.start()
+        for x in th:
+            x.join(30)
+        (sl, dl), (sb, db_) = res.get("lisa", (None, {})), res.get("bert", (None, {}))
+        wins = [w for w, s_ in (("lisa", sl), ("bert", sb)) if s_ == 200]
+        print(f"   Glare Runde {rnd + 1}: Lisa {sl} {dl.get('incoming') or dl.get('error') or ''} / Bert {sb} "
+              f"{db_.get('incoming') or db_.get('error') or ''}", flush=True)
+        ok(f"Glare Runde {rnd + 1}: genau ein Anruf geht durch ({sl}, {sb})", len(wins) == 1)
+        if len(wins) != 1:
+            for k_, u_, b_ in (("a", "fa-lisa", la), ("b", "fb-bert", be)):
+                api(k_, u_, "POST", f"/api/calls/{b_['id']}/end", {"reason": "cancelled"})
+            continue
+        win, lose = (la, be) if wins[0] == "lisa" else (be, la)
+        dlose = db_ if wins[0] == "lisa" else dl
+        ok(f"Glare Runde {rnd + 1}: der andere bekommt 409 'ruft dich gerade an' mit incoming = gewinnender Anruf "
+           f"(bzw. besetzt) ({dlose})", (dlose.get("incoming") == win["id"] and "ruft dich gerade an" in (dlose.get("error") or ""))
+           or dlose.get("busy") is True)
+        ok(f"Glare Runde {rnd + 1}: der gewinnende Anruf klingelt auf beiden Servern, der andere nirgends",
+           wait(lambda: state("a", win["id"]) == "ringing" and state("b", win["id"]) == "ringing", 10)
+           and state("a", lose["id"]) in (None, "ended") and state("b", lose["id"]) in (None, "ended"))
+        ok(f"Glare Runde {rnd + 1}: aufgelegt", end_both("a" if win is la else "b", "fa-lisa" if win is la else "fb-bert", win["id"]))
 
 
 def part_gone(A, B, pa, pb, anna, bert, ch, bc, carl, olga, ringing):
