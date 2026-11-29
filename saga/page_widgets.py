@@ -352,9 +352,8 @@ def _rows(c, uid, owner, dbid, schema, shared, view, tz, filters=None, public=Fa
             sub = dbcalc.public_subset(schema, data, fl, lambda rs: dbquery.Query(
                 schema, fl, tz=tz, labels=_labels_fn(c, uid, owner), untitled=t("Unbenannt"), people=pm,
                 me=people.to_ref(c, uid)).filter_rows(rs))
-            if sub is not None:
-                dbcalc.fill(c, owner, schema, sub, viewer=uid, tz=tz, complete=True)
-                data = sub
+            if sub is not None:                     # rechnet die Zeilen in data neu (gleiche dicts); data bleibt ganz,
+                dbcalc.fill(c, owner, schema, sub, viewer=uid, tz=tz, complete=True)    # view.sub braucht weggefilterte Eltern
         page, _, _ = dbquery.run(schema, data, args, labels=_labels_fn(c, uid, owner), untitled=t("Unbenannt"), people=pm,
                                  me=people.to_ref(c, uid))
     except dbquery.JsError:

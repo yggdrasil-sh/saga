@@ -1166,9 +1166,8 @@ def _db_chart(ctx, dbid, r, schema, view, caption):
         fl = dbcalc.view_filters(schema, args)
         sub = dbcalc.public_subset(schema, rows, fl, lambda rs: dbquery.Query(
             schema, fl, tz=TZ, labels=_public_labels(ctx), untitled=t("Unbenannt")).filter_rows(rs)) if dbcalc.has_calc(schema) else None
-        if sub is not None:                     # 2373: prev()/next() nur unter den Zeilen, die die Ansicht zeigt
-            _fill_public(ctx, schema, sub)
-            rows = sub
+        if sub is not None:                     # 2373: prev()/next() nur unter den Zeilen, die die Ansicht zeigt (rechnet die
+            _fill_public(ctx, schema, sub)      # dicts in rows neu; rows bleibt ganz - view.sub braucht weggefilterte Eltern)
         rows, _, _ = dbquery.run(schema, rows, args, labels=_public_labels(ctx), untitled=t("Unbenannt"))
         res = dbcalc.chart(schema, rows, view["chart"], labels=_public_labels(ctx), tz=TZ, untitled=t("Unbenannt"))
     except (dbquery.JsError, dbcalc.Fail):

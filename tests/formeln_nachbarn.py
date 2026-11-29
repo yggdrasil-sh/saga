@@ -348,6 +348,32 @@ def publish_part(db, r_mar):
         got = page_widgets._rows(c, A, A, db, sch, True, "ohnefeb", None, public=False)
     wv = {r["title"]: r["props"].get("v") for r in got}
     ok("Gegenprobe Widget nicht oeffentlich: Filter spielt keine Rolle (Maerz 120)", wv.get("Maerz") == 120, wv)
+    # Pruefung: Unteraufgaben (view.sub) brauchen auch weggefilterte Eltern - Auswahl der Zeilen wie ohne prev/next
+    ids = {r["title"]: r["id"] for r in got}
+    sch["props"].append({"id": "par", "name": "Oberaufgabe", "type": "relation", "target": db, "role": "parent"})
+    s, d = req("PATCH", f"/api/notes/{db}", A, {"schema": sch})
+    r_feb = next(x["id"] for x in req("GET", f"/api/notes/{db}/rows", A)[1]["rows"] if x["title"] == "Februar")
+    s2, _ = req("PATCH", f"/api/notes/{ids['Januar']}", A, {"props": {"par": [r_feb]}})
+    ok(f"Selbst-Relation Oberaufgabe, Januar unter Februar ({s}/{s2})", s == 200 and s2 == 200, d)
+    sch = req("GET", f"/api/notes/{db}/rows?limit=1", A)[1]["schema"]
+    sch["views"][0]["sub"] = {"parent": "par", "mode": "parents_only"}
+    with connect() as c:
+        got = page_widgets._rows(c, A, A, db, sch, True, "ohnefeb", None, public=True)
+    wv = {r["title"]: r["props"].get("v") for r in got}
+    ok("Oeffentliches Widget, nur Oberaufgaben: Januar (Eltern weggefiltert) bleibt draussen, Maerz 150", wv == {"Maerz": 150, "April": 90}, wv)
+    sch["views"][0]["sub"]["mode"] = "nested"
+    with connect() as c:
+        got = page_widgets._rows(c, A, A, db, sch, True, "ohnefeb", None, public=True)
+    ok("Oeffentliches Widget, verschachtelt: Eltern-Kette (Februar) bleibt sichtbar",
+       sorted(r["title"] for r in got) == ["April", "Februar", "Januar", "Maerz"], [r["title"] for r in got])
+    # Diagramm als erste Ansicht der veroeffentlichten Datenbank (publish._db_chart)
+    sch["views"][0] = {"id": "ohnefeb", "name": "Ohne Februar", "type": "chart", "filters": [{"pid": "title", "op": "not_contains", "value": "Februar"}],
+                       "chart": {"type": "bar", "x": "title", "agg": "sum", "y": "v"}}
+    s, d = req("PATCH", f"/api/notes/{db}", A, {"schema": sch})
+    s, html = req("GET", "/@nb-anna-pub/zaehler-nb")
+    ok("Oeffentliches Diagramm mit Filter: Maerz 150 (nicht 120)",
+       s == 200 and "pub-chart" in str(html) and re.search(r"<title>Maerz: 150</title>", str(html)) and not re.search(r"Maerz: 120<", str(html)),
+       re.findall(r"<title>[^<]*</title>", str(html))[:8])
     req("DELETE", f"/api/notes/{db}/publish", A)
 
 
