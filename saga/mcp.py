@@ -17,7 +17,10 @@ Zeichen) und werden mit Hinweis gekuerzt.
 
 Bilder (2.5): get_page nennt die Bild-Dateien der Seite (Feld "images"), get_image liefert eines als MCP-Bild-Inhalt
 (type "image", base64) - verkleinert (laengste Kante 1568 px), ohne EXIF/GPS, erstes Bild bei Animationen, nur PNG/JPEG/GIF/
-WebP (am Inhalt erkannt, kein SVG). Rechte wie /files/<id> im Web (api_v1.image_get), zusaetzlich roots des Tokens."""
+WebP (am Inhalt erkannt, kein SVG). Rechte wie /files/<id> im Web (api_v1.image_get), zusaetzlich roots des Tokens.
+2.6 (Bugs-DB 2569): upload_image legt ein Bild (Base64, Bereich write:files) wie der Web-Upload ab; im Markdown der
+Schreibwerkzeuge werden ![Alt](/files/<id>) und data:image/...;base64 zu Bild-Bloecken (api_v1.MdFiles), externe Bilder
+bleiben Links (kein Nachladen, SSRF) - was nicht uebernommen wird, nennt die Antwort als Hinweis."""
 import json
 import re
 

@@ -126,6 +126,17 @@ und Aufgaben `- [ ]`), Zitate, Callouts (`> [!note]`), Codeblöcke, Tabellen, Tr
 dieselbe Umwandlung wie beim Export. Markdown-Eingaben (`markdown`, `append_markdown`) haben höchstens
 100 000 Zeichen (sonst `413`).
 
+**Bilder im Markdown** (2.6): `![Alt](/files/<id>)` in einer eigenen Zeile wird ein Bild-Block (auch `files/<id>` und
+die volle Adresse dieses Servers, wie `format=markdown` sie liefert – Bilder überstehen also Lesen und Zurückschreiben),
+der Alternativtext die Bildunterschrift. Die Datei muss dem Eigentümer der Zielseite gehören und für den Token sichtbar
+sein (Datei auf einer sichtbaren Seite; mit `read:files`/`write:files` auch eigene Dateien ohne Seitenbäume und frisch
+hochgeladene, die noch an keiner Seite stehen).
+`data:image/png|jpeg|webp|gif;base64,…` wird in den Dateispeicher übernommen (Bereich `write:files`, Inhalt muss zum
+Typ passen, kein SVG, Kontingent des Eigentümers). Praktisch begrenzt die Markdown-Grenze von 100 000 Zeichen solche
+Bilder auf etwa 70 KB je Aufruf – größere Bilder vorher hochladen (MCP `upload_image`, REST `POST /api/v1/files`).
+Externe Bild-Adressen lädt Saga nie (SSRF) – sie bleiben Links.
+Was nicht übernommen wird, bleibt Alternativtext bzw. Link; die Antwort nennt es dann in `notes` (Liste von Texten).
+
 ### Datenbanken (`read:db` / `write:db`)
 
 | Methode | Pfad | |
@@ -244,7 +255,7 @@ bei jeder Zustellung geprüft (Schutz gegen DNS-Rebinding).
 Saga bringt einen MCP-Server mit (Model Context Protocol, Transport „Streamable HTTP“): `POST https://saga.example.org/mcp`.
 Nötig ist ein Token mit dem Bereich **`mcp`** und den Datenbereichen, die die KI nutzen soll.
 
-**Werkzeuge** (es erscheinen nur die, die der Token darf): `search_pages`, `get_page`, `get_image`, `create_page`, `append_to_page`,
+**Werkzeuge** (es erscheinen nur die, die der Token darf): `search_pages`, `get_page`, `get_image`, `upload_image`, `create_page`, `append_to_page`,
 `update_page_title`, `replace_page_content`, `update_block`, `set_checkbox`, `trash_page`, `archive_page`, `create_database`,
 `update_database_schema`, `embed_database`, `add_widget`, `update_widget`, `get_widgets`, `list_calendars`, `list_events`,
 `create_event`, `update_event`, `delete_event`, `list_databases`,
@@ -256,6 +267,15 @@ Abfrage, Seiten bis 100.000 Zeichen – darüber gekürzt mit Hinweis). `get_pag
 verkleinert auf höchstens 1568 px, ohne EXIF, nur PNG/JPEG/GIF/WebP. Rechte wie `/files/<id>` im Browser (eigene Datei
 oder Datei auf einer sichtbaren Seite, mit `roots` nur innerhalb der Bäume); eigene Dateien ohne Seite nur mit
 `read:files` und ohne `roots`.
+
+**Bilder einfügen** (2.6): `upload_image` (Bereich `write:files`; Eingabe `filename`, `mime`, `data` = Base64, auch als
+`data:image/…;base64,…`, optional `page_id`) legt ein Bild wie der Web-Upload ab und liefert `{file, url: "/files/<id>",
+name, size, markdown}`. Nur PNG, JPEG, WebP und GIF, kein SVG; der Inhalt (Magic Bytes) muss zu `mime` passen. Größe
+höchstens wie beim Web-Upload (`ATTACH_MAX_MB`) und so, dass die Base64-Daten in eine Anfrage passen (`REQUEST_MAX_MB`,
+Standard: etwa 1,4 MB). Mit `page_id` gehört die Datei dem Eigentümer dieser Seite (Rolle „Bearbeiten“), mit `roots` ist
+`page_id` Pflicht. Danach `![Alt](/files/<id>)` als eigene Zeile mit `create_page`, `append_to_page`,
+`replace_page_content` oder `update_block` einfügen (Regeln wie unter „Bilder im Markdown“, Hinweise stehen in der
+Antwort). Bilder, die an keiner Seite stehen, löscht Saga nach einem Tag.
 
 **Seiteninhalt ändern** (`write:pages`): `get_page` mit `blocks: true` liefert zusätzlich die Gliederung `outline:
 [{id, type, text, level?, style?, items?: [{index, text, checked?}], parent?, col?, synced?, in_copy?}]` (flach;

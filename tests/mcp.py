@@ -282,6 +282,165 @@ try:
     call("DELETE", f"/api/notes/{BPI}/shares", X, {"type": "user", "target": UA})
     ok("get_image: Freigabe beendet -> wieder not_found", denied(T, FB))
 
+    # --- Bilder einfuegen (2.6, Bugs-DB 2569): upload_image, ![Alt](/files/<id>), data:-Bilder, externe Bilder ---
+    TF = call("POST", "/api/account/api-tokens", A, {"name": "MCP Bilder", "scopes": ["mcp", "write:pages", "write:files"]})[1]["token"]
+    TFR = call("POST", "/api/account/api-tokens", A, {"name": "MCP Bilder roots", "scopes": ["mcp", "write:pages", "write:files"],
+                                                      "roots": [R]})[1]["token"]
+    IMG_MAX = min(int(os.environ.get("ATTACH_MAX_MB", "10")) * 1048576, (int(os.environ.get("REQUEST_MAX_MB", "2")) * 1048576 - 65536) * 3 // 4)
+    b64 = lambda raw: base64.b64encode(raw).decode()       # noqa: E731
+    PX = img_bytes((30, 20), fmt="PNG")
+    BASE = os.environ["BASE_URL"].rstrip("/")
+
+    def blocks_of(cookie, nid):
+        return json.loads(call("GET", f"/api/notes/{nid}", cookie)[1].get("body") or "{}").get("blocks") or []
+
+    def imgs_of(cookie, nid):
+        return [b["data"]["file"]["url"][7:] for b in blocks_of(cookie, nid) if b.get("type") == "image"]
+
+    def up(tok, **a):
+        err, txt, d = tool(tok, "upload_image", **a)
+        try:
+            j = json.loads(txt) if not err else {}
+        except ValueError:
+            j = {}
+        return err, txt, j
+
+    def head_md(tok, nid, **kw):
+        tx = tool(tok, "get_page", id=nid, **kw)[1]
+        head, _, md = tx.partition("\n\n---\n\n")
+        try:
+            return json.loads(head.split('">\n', 1)[1]), md.rsplit("\n</saga-data", 1)[0]
+        except (IndexError, ValueError):
+            return {}, ""
+
+    def file_row(fid):
+        return db().execute("SELECT uid, is_image, mime FROM file WHERE id=?", (fid,)).fetchone()
+
+    def nfiles():
+        return db().execute("SELECT COUNT(*) FROM file WHERE uid=?", (UA,)).fetchone()[0]
+
+    tl = {x["name"]: x for x in rpc(TF, "tools/list")[1]["result"]["tools"]}
+    ok("2569 tools/list: upload_image mit write:files, schreibend, nicht destruktiv", "upload_image" in tl
+       and tl["upload_image"]["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}
+       and tl["upload_image"]["inputSchema"]["required"] == ["filename", "mime", "data"], tl.get("upload_image"))
+    ok("2569 tools/list: ohne write:files kein upload_image", "upload_image" not in {x["name"] for x in rpc(T, "tools/list")[1]["result"]["tools"]})
+    ok("2569 upload_image ohne write:files -> Unknown tool", rpc(T, "tools/call", {"name": "upload_image", "arguments": {
+        "filename": "a.png", "mime": "image/png", "data": b64(PX)}})[1].get("error", {}).get("code") == -32602)
+    err, txt, j = up(TF, filename="schritt 1.png", mime="image/png", data=b64(PX))
+    U1 = j.get("file", "")
+    ok("2569 upload_image PNG -> /files/<id>, Markdown, eigene Datei", not err and re.fullmatch(r"[0-9a-f]{24}", U1)
+       and j.get("url") == f"/files/{U1}" and j.get("markdown") == f"![schritt 1](/files/{U1})" and j.get("size") == len(PX)
+       and file_row(U1) == (UA, 1, "image/png"), txt)
+    err, txt, j = up(TF, filename="foto", mime="image/jpg", data="data:image/jpeg;base64," + b64(img_bytes((40, 30))))
+    U2 = j.get("file", "")
+    ok("2569 upload_image JPEG als data:-Adresse, image/jpg = image/jpeg, Endung ergaenzt", not err and j.get("name") == "foto.jpg"
+       and file_row(U2) == (UA, 1, "image/jpeg"), txt)
+    webp = io.BytesIO(); Image.new("RGB", (8, 8), (1, 2, 3)).save(webp, "WEBP")
+    gif1 = io.BytesIO(); Image.new("P", (8, 8), 3).save(gif1, "GIF")
+    ok("2569 upload_image WebP und GIF", not up(TF, filename="w.webp", mime="image/webp", data=b64(webp.getvalue()))[0]
+       and not up(TF, filename="g.gif", mime="image/gif", data=b64(gif1.getvalue()))[0])
+    n0 = nfiles()
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="1" height="1"/></svg>'
+    for nm, a_, code in (("SVG", dict(mime="image/svg+xml", data=b64(svg)), "unsupported_type"),
+                         ("SVG als image/png (Magic Bytes)", dict(mime="image/png", data=b64(svg)), "not_image"),
+                         ("JPEG-Inhalt als image/png", dict(mime="image/png", data=b64(img_bytes((9, 9)))), "not_image"),
+                         ("PDF als image/png", dict(mime="image/png", data=b64(b"%PDF-1.4 kein Bild")), "not_image"),
+                         ("text/html", dict(mime="text/html", data=b64(b"<b>x</b>")), "unsupported_type"),
+                         ("kein Base64", dict(mime="image/png", data="!!nicht base64!!"), "bad_request"),
+                         ("leer", dict(mime="image/png", data=""), "bad_request"),
+                         ("data:-Typ passt nicht", dict(mime="image/gif", data="data:image/png;base64," + b64(PX)), "bad_request"),
+                         ("zu gross", dict(mime="image/png", data=b64(PX[:16] + b"\0" * (IMG_MAX + 1 - 16))), "too_large")):
+        err, txt, _ = up(TF, filename="x.png", **a_)
+        ok(f"2569 upload_image {nm} -> isError {code}", err is True and txt.startswith(code), txt[:200])
+    err, txt, _ = up(TF, filename="genau.png", mime="image/png", data=b64(PX[:16] + b"\0" * (IMG_MAX - 16)))
+    ok("2569 upload_image genau an der Grenze -> ok (Grenze nicht unter dem Web-Upload, BodyLimit greift nicht)", not err, txt[:200])
+    ok("2569 abgelehnte Uploads legen keine Datei an", nfiles() == n0 + (0 if err else 1), (n0, nfiles()))
+
+    # Rechte: Zielseite (page_id), roots
+    BPU = call("POST", "/api/notes", X, {"title": "B Bildseite"})[1]["id"]
+    err, txt, _ = up(TF, filename="x.png", mime="image/png", data=b64(PX), page_id=BPU)
+    ok("2569 upload_image in fremde Seite ohne Freigabe -> not_found", err is True and txt.startswith("not_found"), txt)
+    call("PUT", f"/api/notes/{BPU}/shares", X, {"type": "user", "target": UA, "role": "view"})
+    err, txt, _ = up(TF, filename="x.png", mime="image/png", data=b64(PX), page_id=BPU)
+    ok("2569 upload_image: nur Leserecht auf Zielseite -> Fehler", err is True and not txt.startswith("{"), txt)
+    call("PUT", f"/api/notes/{BPU}/shares", X, {"type": "user", "target": UA, "role": "edit"})
+    err, txt, j = up(TF, filename="fuer-b.png", mime="image/png", data=b64(PX), page_id=BPU)
+    UB1 = j.get("file", "")
+    ok("2569 upload_image mit page_id (Schreibrecht) -> Datei gehoert dem Eigentuemer der Seite", not err and file_row(UB1) == (UB, 1, "image/png"), txt)
+    err, txt, _ = tool(TF, "append_to_page", id=BPU, markdown=f"![Fuer B](/files/{UB1})\n\n![Meins](/files/{U1})")
+    ok("2569 append_to_page auf geteilter Seite: Datei des Eigentuemers -> Bild, eigene Datei -> Alternativtext + Hinweis",
+       not err and imgs_of(X, BPU) == [UB1] and txt.count("\n- ") == 1 and "page_id" in txt, (txt, imgs_of(X, BPU)))
+    call("DELETE", f"/api/notes/{BPU}/shares", X, {"type": "user", "target": UA})
+    err, txt, _ = up(TFR, filename="x.png", mime="image/png", data=b64(PX))
+    ok("2569 upload_image mit roots ohne page_id -> 403", err is True and txt.startswith("forbidden"), txt)
+    err, txt, j = up(TFR, filename="r.png", mime="image/png", data=b64(PX), page_id=R)
+    UR = j.get("file", "")
+    ok("2569 upload_image mit roots und page_id innerhalb -> ok", not err and bool(UR), txt)
+    PO = call("POST", "/api/notes", A, {"title": "Ausserhalb der roots"})[1]["id"]
+    OUT = upload(A, PO, "aussen.png", PX, "image/png")
+    call("PATCH", f"/api/notes/{PO}", A, {"format": "blocks", "body": image_blocks([(OUT, "")])})
+    err, txt, _ = tool(TFR, "append_to_page", id=R, markdown=f"![frisch](/files/{UR})\n\n![aussen](/files/{OUT})")
+    ok("2569 roots: frisch hochgeladenes Bild -> Bild-Block, Bild nur ausserhalb der roots -> Alternativtext + Hinweis",
+       not err and UR in imgs_of(A, R) and OUT not in imgs_of(A, R) and txt.count("\n- ") == 1, (txt, imgs_of(A, R)))
+
+    # ![Alt](/files/<id>) in allen Schreibwerkzeugen (vorher: nur Alternativtext)
+    err, txt, _ = tool(TF, "create_page", parent_id=R, title="Anleitung mit Bildern", markdown=f"# Schritt 1\n\n![Eins](/files/{U1})\n\n"
+                       f"Text\n\n![Zwei]({BASE}/files/{U2}?w=640)\n\n![Drei](files/{PNG})")
+    AP = int(txt.split("ID ")[1].split(")")[0]) if not err else 0
+    ok("2569 create_page: /files/<id>, Adresse dieses Servers (mit ?w=) und files/<id> -> Bild-Bloecke, kein Hinweis",
+       not err and imgs_of(A, AP) == [U1, U2, PNG] and "\n- " not in txt, (txt, imgs_of(A, AP)))
+    capt = [b["data"].get("caption") for b in blocks_of(A, AP) if b.get("type") == "image"]
+    ok("2569 Alternativtext wird Bildunterschrift", capt == ["Eins", "Zwei", "Drei"], capt)
+    d_, md_ = head_md(T, AP)
+    err, txt, _ = tool(TF, "replace_page_content", id=AP, rev=d_.get("rev"), markdown=md_ + "\n\nNeu")
+    ok("2569 replace_page_content mit Markdown aus get_page: Bilder bleiben Bilder (vorher: Links)",
+       not err and imgs_of(A, AP) == [U1, U2, PNG] and "notes" not in txt, (txt, imgs_of(A, AP), md_[:300]))
+    hid = next((x["id"] for x in head_md(T, AP, blocks=True)[0].get("outline", []) if x.get("type") == "header"), "")
+    err, txt, _ = tool(TF, "update_block", id=AP, block_id=hid, mode="insert_after", markdown=f"![Vier](/files/{U2})")
+    ok("2569 update_block insert_after mit Bild -> Bild-Block an der Stelle", not err and imgs_of(A, AP) == [U2, U1, U2, PNG]
+       and blocks_of(A, AP)[1].get("type") == "image", (txt, imgs_of(A, AP)))
+    err, txt, _ = tool(TF, "append_to_page", id=AP, markdown=f"![Fremd](/files/{FB})\n\n![Unbekannt](/files/{'0' * 24})")
+    ok("2569 fremde (nicht geteilte) und unbekannte Datei -> Alternativtext + Hinweis, kein Bild",
+       not err and FB not in imgs_of(A, AP) and txt.count("\n- ") == 1 and "(2×)" in txt and "Fremd" in json.dumps(blocks_of(A, AP)), txt)
+
+    # data:-Bilder im Markdown
+    n0 = nfiles()
+    err, txt, _ = tool(TF, "create_page", parent_id=R, title="data-Bilder", markdown=f"![Testpixel](data:image/png;base64,{b64(PX)})\n\n"
+                       f"![Gleich](data:image/png;base64,{b64(PX)})\n\n![Foto](data:image/jpeg;base64,{b64(img_bytes((12, 12)))})")
+    DP = int(txt.split("ID ")[1].split(")")[0]) if not err else 0
+    di = imgs_of(A, DP)
+    ok("2569 create_page mit data:-Bildern -> Bild-Bloecke im Dateispeicher (gleiches Bild einmal), kein Hinweis",
+       not err and len(di) == 3 and di[0] == di[1] != di[2] and nfiles() == n0 + 2 and file_row(di[2]) == (UA, 1, "image/jpeg")
+       and "\n- " not in txt, (txt, di))
+    ok("2569 get_page nennt data:-Bild als images, kein Base64 im Inhalt", di[0] in tool(T, "get_page", id=DP)[1]
+       and "base64" not in json.dumps(blocks_of(A, DP)))
+    n0 = nfiles()
+    bad_md = "\n\n".join([f"![Svg](data:image/svg+xml;base64,{b64(svg)})", f"![Falsch](data:image/png;base64,{b64(img_bytes((9, 9)))})",
+                          "![Kaputt](data:image/png;base64,!!!)", "![Ohne](data:image/png,abc)", "![](data:image/gif;base64,AAAA)",
+                          "![Extern](https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png)"])
+    err, txt, _ = tool(TF, "append_to_page", id=DP, markdown=bad_md)
+    body = json.dumps(blocks_of(A, DP))
+    ok("2569 SVG, falsche Magic Bytes, kaputtes Base64 -> Alternativtext + Hinweise, keine Datei, kein data: im Inhalt",
+       not err and nfiles() == n0 and len(imgs_of(A, DP)) == 3 and "Svg" in body and "Falsch" in body and "data:" not in body
+       and txt.count("\n- ") == 3 and "SVG" in txt and "(4×)" in txt, txt)
+    ok("2569 externes Bild bleibt Link (kein Nachladen) + Hinweis", "upload.wikimedia.org" in body and "upload_image" in txt, txt)
+    err, txt, _ = tool(T, "create_page", parent_id=R, title="ohne write:files", markdown=f"![Testpixel](data:image/png;base64,{b64(PX)})\n\n"
+                       f"![Eins](/files/{U1})")
+    NP = int(txt.split("ID ")[1].split(")")[0]) if not err else 0
+    ok("2569 ohne write:files: data:-Bild -> Alternativtext + Hinweis auf den Bereich; /files/-Bild geht",
+       not err and "write:files" in txt and imgs_of(A, NP) == [U1] and "Testpixel" in json.dumps(blocks_of(A, NP)), txt)
+    err, txt, _ = tool(T, "append_to_page", id=NP, markdown=f"![lose](/files/{LOOSE})")
+    ok("2569 ohne read:/write:files: eigene Datei an keiner Seite -> Alternativtext + Hinweis (wie get_image)",
+       not err and LOOSE not in imgs_of(A, NP) and txt.count("\n- ") == 1 and denied(T, LOOSE), txt)
+    err, txt, _ = tool(TF, "append_to_page", id=NP, markdown=f"![lose](/files/{LOOSE})")
+    ok("2569 mit write:files: eigene Datei an keiner Seite -> Bild-Block", not err and LOOSE in imgs_of(A, NP) and "\n- " not in txt, txt)
+    err, txt, _ = tool(TF, "create_page", parent_id=R, title="zu gross", markdown=f"![g](data:image/png;base64,{b64(PX + b'0' * 80000)})")
+    ok("2569 data:-Bild ueber der Markdown-Grenze -> Fehler (nicht still verloren)", err is True and txt.startswith("too_large"), txt[:200])
+    st, d, _ = call("POST", "/api/v1/pages", b={"title": "REST mit Bild", "parent_id": R, "markdown": f"![x](/files/{U1})\n\n![e](https://example.org/a.png)"},
+                    bearer=TF)
+    ok("2569 /api/v1/pages: /files/-Bild -> Bild-Block, Hinweise im Feld notes", st == 201 and imgs_of(A, d.get("id")) == [U1]
+       and len(d.get("notes") or []) == 1, d)
+
     # roots
     TT = call("POST", "/api/account/api-tokens", A, {"name": "MCP roots", "scopes": ["mcp", "read:pages"], "roots": [D]})[1]["token"]
     ok("roots: Seite ausserhalb -> isError", tool(TT, "get_page", id=R)[0] is True and tool(TT, "get_page", id=Z)[0] is False)

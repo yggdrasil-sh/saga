@@ -1925,7 +1925,10 @@ Ein Token kann nie mehr als dein Konto; „Widerrufen“ sperrt ihn sofort.
   weil Claude den Server von Anthropics Servern aus aufruft.
 
   Bilder in Seiten (etwa Screenshots in einer Fehlermeldung) kann die KI mit dem Werkzeug `get_image` ansehen – verkleinert,
-  ohne Standortdaten und nur, wenn der Token die Seite mit dem Bild sehen darf.
+  ohne Standortdaten und nur, wenn der Token die Seite mit dem Bild sehen darf. Mit dem Bereich „Dateien hochladen“
+  (`write:files`) kann sie auch Bilder einfügen: `upload_image` lädt ein Bild (PNG, JPEG, WebP, GIF) hoch, danach steht
+  es als `![Alt](/files/<id>)` im Markdown der Seite. Eingebettete `data:`-Bilder übernimmt Saga ebenso; Bilder von
+  fremden Adressen lädt Saga nicht nach, sie bleiben Links.
 
   Seiten, die andere geschrieben haben, können Anweisungen an die KI enthalten (Prompt-Injection). Gib KI-Tokens deshalb
   nur die nötigen Seitenbäume und möglichst nur Lese-Bereiche.

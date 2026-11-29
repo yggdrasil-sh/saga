@@ -9,6 +9,8 @@ Fehler: {"error": text, "code": kurz} mit passendem Status. Doku: docs/API.md.
 
 Die Funktionen unten (search, page_read, page_create, ...) nehmen (tok, ...) und liefern (status, dict) - saga.mcp ruft
 dieselben auf, damit API und MCP-Server dieselben Regeln haben."""
+import base64
+import hashlib
 import json
 import os
 import re
@@ -20,8 +22,8 @@ from starlette.concurrency import run_in_threadpool
 from db import connect as _db
 from saga import md2blocks
 from saga.apitok import authed, in_roots, node_role
-from saga.core import BASE_URL, _body, _json_load, local_ref, t
-from saga.notes import FILES_DIR
+from saga.core import BASE_URL, REQUEST_MAX, _body, _json_load, local_ref, t
+from saga.notes import FILE_MAX, FILES_DIR
 from saga.sharing import Access
 
 router = APIRouter()
@@ -82,8 +84,9 @@ def _who(p, uid):
 
 
 # --- Markdown <-> Bloecke ----------------------------------------------------------------------------------------
-def md_to_blocks(md):
-    """Markdown -> Editor.js-Bloecke. Seitenverweise: [Text](/notes#123), [Text](page:123) oder Saga-Adresse."""
+def md_to_blocks(md, files=None):
+    """Markdown -> Editor.js-Bloecke. Seitenverweise: [Text](/notes#123), [Text](page:123) oder Saga-Adresse.
+    files (MdFiles, 2.6 Bugs-DB 2569): Bilder/Dateien aus dem Dateispeicher und data:-Bilder - ohne bleibt alles Text."""
     if not isinstance(md, str):
         raise Fail(400, t("ungültige Angabe"))
     if len(md) > MD_MAX:
@@ -91,11 +94,219 @@ def md_to_blocks(md):
 
     def resolve(target, wiki):
         m = _PAGE_LINK.match((target or "").strip())
-        return ("page", m.group(1)) if m and not wiki else None
+        if m and not wiki:
+            return ("page", m.group(1))
+        return files.resolve(target) if files is not None and not wiki else None
+
+    def report(code, **p):
+        if files is not None and code == "ext_image":
+            files.note("ext_image")
     try:
-        return md2blocks.parse(md, md2blocks.Ctx(resolve))
+        return md2blocks.parse(md, md2blocks.Ctx(resolve, report))
     except RecursionError:                       # Sicherheitsnetz (Tiefen sind in md2blocks begrenzt)
         raise Fail(400, t("zu tief verschachtelt"))
+
+
+# --- Bilder: upload_image und Bilder im Markdown (2.6, Bugs-DB 2569) ---------------------------------------------
+# Groesse hoechstens wie beim Web-Upload (FILE_MAX) und so, dass Base64 samt JSON-Huelle in eine Anfrage passt
+# (REQUEST_MAX: BodyLimit in app.py gilt auch fuer /mcp und /api/v1) - nie mehr als im Web. Nur Bilder, die Saga
+# anzeigt (am Inhalt erkannt wie files._sniff_image), kein SVG (Skript im Bild).
+IMAGE_MAX = min(FILE_MAX, (REQUEST_MAX - 64 * 1024) * 3 // 4)
+IMAGE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+MD_FILES_MAX = 200               # verschiedene /files/-Verweise je Markdown (je eine Rechte-Abfrage)
+MD_DATA_MAX = 50                 # data:-Bilder je Markdown
+_FID = re.compile(r"[0-9a-f]{24}")
+_FILE_PATH = re.compile(r"/files/([0-9a-f]{24})(?:\?[\w=&.-]{0,40})?")
+
+
+def file_ref(v, bare=True):
+    """Datei-ID (nur mit bare), "/files/<id>" (auch "files/<id>", mit ?w=...) oder die volle Adresse dieses Servers
+    -> ID, sonst None."""
+    if not isinstance(v, str) or len(v) > 300:
+        return None
+    v = v.strip()
+    if _FID.fullmatch(v):
+        return v if bare else None
+    base = BASE_URL.rstrip("/")
+    if v.lower().startswith(("http://", "https://")):
+        if not v.lower().startswith(base.lower() + "/"):
+            return None
+        v = v[len(base):]
+    elif not v.startswith("/"):
+        v = "/" + v
+    m = _FILE_PATH.fullmatch(v)
+    return m.group(1) if m else None
+
+
+def image_in(mime, raw):
+    """Bild aus Base64 pruefen -> (bytes, mime). Typ nur aus IMAGE_TYPES, Inhalt (Magic Bytes) muss dazu passen - der
+    Angabe allein wird nicht geglaubt. Fail 415 (Typ, code unsupported_type | Inhalt, code not_image), 413, 400."""
+    from saga.files import _sniff_image
+    m = _mime_norm(mime)
+    if m not in IMAGE_TYPES:
+        raise Fail(415, t("Nur Bilder als PNG, JPEG, WebP oder GIF (kein SVG)."), "unsupported_type")
+    if not isinstance(raw, str) or not raw.strip():
+        raise Fail(400, t("Bilddaten fehlen (Base64)."))
+    s = re.sub(r"\s+", "", raw)
+    if len(s) > (IMAGE_MAX + 2) // 3 * 4:
+        raise Fail(413, t("Bild zu groß (max. {n} KB)", n=IMAGE_MAX // 1024))
+    try:
+        data = base64.b64decode(s, validate=True)
+    except ValueError:                           # binascii.Error
+        raise Fail(400, t("Bilddaten sind kein gültiges Base64."))
+    if not data:
+        raise Fail(400, t("leere Datei"))
+    if len(data) > IMAGE_MAX:
+        raise Fail(413, t("Bild zu groß (max. {n} KB)", n=IMAGE_MAX // 1024))
+    if _sniff_image(data[:16]) != m:
+        raise Fail(415, t("Der Inhalt ist kein Bild vom Typ {mime}.", mime=m), "not_image")
+    return data, m
+
+
+def _store_image(owner, name, data, mime):
+    """Wie der Web-Upload (files.store_upload: Kontingent des Eigentuemers, gleiche Ablage) -> Datei-dict."""
+    from saga.files import store_upload
+    name = re.sub(r"[\x00-\x1f/\\\\]", "_", os.path.basename(name if isinstance(name, str) else ""))[:120].strip()
+    ext = IMAGE_TYPES[mime]
+    if not name:
+        name = "bild." + ext
+    elif "." not in name:
+        name += "." + ext
+    out, err = store_upload(owner, name, data, mime)
+    if err is not None:
+        d = json.loads(err.body)
+        raise Fail(err.status_code, d.get("error") or "error")
+    return out["file"]
+
+
+def image_upload(tok, b):
+    """MCP upload_image: Bild (Base64) in den Dateispeicher. page_id: Datei gehoert dem Eigentuemer dieser Seite (Rolle
+    'edit', wie POST /api/v1/files?page=); mit roots ist page_id Pflicht. -> {url, name, size}. Bereich write:files
+    prueft der Aufrufer (Werkzeug-Bereich)."""
+    owner = tok.uid
+    page = b.get("page_id")
+    if page is None and tok.roots is not None:
+        raise Fail(403, t("Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben."))
+    if page is not None:
+        if isinstance(page, bool) or not isinstance(page, (int, str)):
+            raise Fail(400, t("ungültige Angabe"))
+        with _db() as c:
+            owner, _ = _guard(c, tok, int(page), "edit")
+    raw, mime = b.get("data"), b.get("mime")
+    if isinstance(raw, str) and raw[:5].lower() == "data:":       # auch als data:-Adresse; Typ muss zur Angabe passen
+        dm, raw = _data_url(raw)
+        if mime is None:
+            mime = dm
+        elif dm != _mime_norm(mime):
+            raise Fail(400, t("Der Typ in der data:-Adresse passt nicht zu mime."))
+    data, mime = image_in(mime, raw)
+    f = _store_image(owner, b.get("filename"), data, mime)
+    return 201, {"url": f["url"], "name": f["name"], "size": f["size"], "mime": mime}
+
+
+def _mime_norm(m):
+    m = m.strip().lower() if isinstance(m, str) else ""
+    return "image/jpeg" if m in ("image/jpg", "image/pjpeg") else m
+
+
+def _data_url(v):
+    """'data:<typ>[;...];base64,<daten>' -> (typ, base64-text | None ohne ;base64)."""
+    head, sep, rest = v[5:].partition(",")
+    parts = [x.strip().lower() for x in head.split(";")]
+    return _mime_norm(parts[0]), (rest if sep and parts[-1] == "base64" else None)
+
+
+class MdFiles:
+    """Bilder im Markdown von /api/v1 und MCP (2.6, Bugs-DB 2569). ![Alt](/files/<id>) (auch files/<id> und die
+    Adresse dieses Servers, wie get_page sie liefert) wird ein Bild-/Datei-Block, wenn der Token die Datei sehen darf
+    (auf einer sichtbaren Seite wie get_image; mit read:/write:files auch eigene ohne roots oder noch an keiner Seite,
+    z. B. frisch hochgeladen) und sie
+    dem Eigentuemer der Zielseite gehoert (sonst lehnt notes._check_file_refs ab). data:image/...;base64 wird wie
+    upload_image hochgeladen (Bereich write:files, gleiche Pruefung und Grenzen, Kontingent des Eigentuemers).
+    Was nicht geht, bleibt wie bisher Alternativtext - mit Hinweis (hints) statt still. Externe Bilder laedt Saga nie
+    (SSRF): sie bleiben Links, ebenfalls mit Hinweis."""
+
+    def __init__(self, tok, owner):
+        self.tok, self.owner = tok, owner
+        self.files, self.data, self.counts = {}, {}, {}
+
+    def note(self, code):
+        self.counts[code] = self.counts.get(code, 0) + 1
+
+    def resolve(self, target):
+        v = (target or "").strip()
+        if v[:5].lower() == "data:":
+            return self._data(v)
+        fid = file_ref(v, bare=False)
+        return self._file(fid) if fid else None
+
+    def _file(self, fid):
+        from saga.files import file_pages
+        if fid in self.files:
+            return self.files[fid]
+        if len(self.files) >= MD_FILES_MAX:
+            self.note("file_many")
+            return None
+        tok, out = self.tok, None
+        # Dateien ohne sichtbare Seite nur mit einem Datei-Bereich (wie image_get: sonst liesse sich eine bekannte eigene
+        # Datei mit nur read/write:pages einbetten und per get_image lesen)
+        fs = tok.has("read:files") or tok.has("write:files")
+        with _db() as c:
+            r = c.execute("SELECT name, is_image, uid FROM file WHERE id=?", (fid,)).fetchone()
+            seen = bool(r) and (file_seen(c, tok, r[2], fid) or fs and (
+                (r[2] == tok.uid and tok.roots is None) or (r[2] == self.owner and not file_pages(c, r[2], fid))))
+        if not seen or not os.path.isfile(os.path.join(FILES_DIR, fid)):
+            self.note("file_unknown")
+        elif r[2] != self.owner:
+            self.note("file_owner")
+        else:
+            out = ("file", f"/files/{fid}", r[0], bool(r[1]))
+        self.files[fid] = out
+        return out
+
+    def _data(self, v):
+        key = hashlib.sha256(v.encode("utf-8", "replace")).hexdigest()
+        if key in self.data:
+            return self.data[key]
+        out = None
+        if len(self.data) >= MD_DATA_MAX:
+            self.note("data_many")
+            return None
+        mime, raw = _data_url(v)
+        if not self.tok.has("write:files"):
+            self.note("data_scope")
+        else:
+            try:
+                data, mime = image_in(mime, raw)
+                f = _store_image(self.owner, "", data, mime)
+                out = ("file", f["url"], f["name"], True)
+            except Fail as f:
+                self.note({413: "data_big", 507: "data_quota"}.get(f.status)
+                          or ("data_type" if f.code == "unsupported_type" else "data_bad"))
+        self.data[key] = out
+        return out
+
+    def hints(self):
+        """Hinweise fuer die Antwort (Reihenfolge des ersten Auftretens, je Art mit Anzahl)."""
+        up = t("Bild mit upload_image hochladen und als ![Alt](/files/<id>) einfügen.")
+        alt = t("Nur der Alternativtext bleibt.")
+        txt = {
+            "ext_image": t("Externe Bilder werden nicht übernommen (bleiben Links) – Saga lädt keine Bilder aus dem Netz.")
+            + " " + up,
+            "file_unknown": t("Bild/Datei unbekannt oder nicht zugänglich.") + " " + alt,
+            "file_owner": t("Die Datei gehört nicht dem Eigentümer der Seite.") + " " + alt + " "
+            + t("Mit upload_image und page_id hochladen."),
+            "file_many": t("Zu viele Datei-Verweise in einem Aufruf (höchstens {n}).", n=MD_FILES_MAX) + " " + alt,
+            "data_scope": t("Eingebettetes Bild (data:) nicht übernommen – dem Token fehlt der Bereich „{s}“.",
+                            s="write:files"),
+            "data_type": t("Eingebettetes Bild nicht übernommen – nur PNG, JPEG, WebP oder GIF (kein SVG)."),
+            "data_bad": t("Eingebettetes Bild ungültig (Base64 oder Inhalt passt nicht zum Typ).") + " " + alt,
+            "data_big": t("Eingebettetes Bild zu groß für einen Aufruf.") + " " + alt + " " + up,
+            "data_quota": t("Speicherplatz voll – eingebettetes Bild nicht übernommen."),
+            "data_many": t("Zu viele eingebettete Bilder in einem Aufruf (höchstens {n}).", n=MD_DATA_MAX)
+            + " " + alt + " " + up,
+        }
+        return [txt[k] + (f" ({n}×)" if n > 1 else "") for k, n in self.counts.items()]
 
 
 def blocks_to_markdown(blocks):
@@ -103,10 +314,10 @@ def blocks_to_markdown(blocks):
     return blocks_to_md(blocks or [], lambda h: BASE_URL + h if h.startswith("/") else h)
 
 
-def _body_in(b):
+def _body_in(b, files=None):
     """Inhalt aus der Anfrage: markdown (Text) oder blocks (Liste) -> JSON-Text fuer pages oder None."""
     if b.get("markdown") is not None:
-        return json.dumps({"blocks": md_to_blocks(b["markdown"])}, ensure_ascii=False)
+        return json.dumps({"blocks": md_to_blocks(b["markdown"], files)}, ensure_ascii=False)
     if b.get("blocks") is not None:
         if not isinstance(b["blocks"], list):
             raise Fail(400, t("ungültige Angabe"))
@@ -205,14 +416,16 @@ def page_create(tok, b):
     parent = b.get("parent_id")
     if parent is None and tok.roots is not None:          # 2.6 (RT-27): auch roots=[] (Auftrag ohne Ziel)
         raise Fail(403, t("Dieser Token darf nur in freigegebenen Seitenbäumen anlegen – bitte parent_id angeben."))
+    owner = tok.uid
     if parent is not None:
         with _db() as c:
-            _guard(c, tok, parent, "edit")
+            owner, _ = _guard(c, tok, parent, "edit")
             if not tok.has("write:db") and c.execute("SELECT 1 FROM note WHERE id=? AND kind='database'", (int(parent),)).fetchone():
                 raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s="write:db"), "insufficient_scope")
     if b.get("properties") is not None and not tok.has("write:db"):
         raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s="write:db"), "insufficient_scope")
-    body = _body_in(b)                                  # vorher pruefen: kaputtes Markdown legt keine leere Seite an
+    files = MdFiles(tok, owner)                         # 2.6 (Bugs-DB 2569): Bilder im Markdown
+    body = _body_in(b, files)                           # vorher pruefen: kaputtes Markdown legt keine leere Seite an
     req = {k: b[k] for k in ("title", "icon", "tags") if k in b}
     req["parent_id"] = parent
     if b.get("kind") == "database":
@@ -231,7 +444,10 @@ def page_create(tok, b):
             if isinstance(ex, Fail):
                 raise
             _relay(ex.resp)
-    return 201, {"id": nid, "updated": d.get("updated")}
+    out = {"id": nid, "updated": d.get("updated")}
+    if files.hints():
+        out["notes"] = files.hints()
+    return 201, out
 
 
 def page_update(tok, nid, b):
@@ -239,12 +455,13 @@ def page_update(tok, nid, b):
     with _db() as c:
         owner, role = _guard(c, tok, nid, "edit")
     req = {k: b[k] for k in ("title", "icon", "tags", "rev") if k in b}
-    body = _body_in(b)
+    files = MdFiles(tok, owner)                         # 2.6 (Bugs-DB 2569): Bilder im Markdown
+    body = _body_in(b, files)
     if b.get("append_markdown") is not None:
         cur = _relay(note_get(tok.uid, int(nid)))
         if cur.get("format") != "blocks":
             raise Fail(400, t("ungültige Angabe"))
-        blocks = (_json_load(cur.get("body"), {}).get("blocks") or []) + md_to_blocks(b["append_markdown"])
+        blocks = (_json_load(cur.get("body"), {}).get("blocks") or []) + md_to_blocks(b["append_markdown"], files)
         body = json.dumps({"blocks": blocks}, ensure_ascii=False)
         req.setdefault("rev", cur.get("rev"))           # dazwischen geaendert -> 409 statt still ueberschreiben
     if body is not None:
@@ -263,6 +480,8 @@ def page_update(tok, nid, b):
     out = {"ok": True, "rev": d.get("rev"), "updated": d.get("updated")}
     if d.get("calc") and tok.roots is None:                 # roots: berechnete Werte koennten fremde Seitenbaeume zeigen
         out["calc"] = d["calc"]
+    if files.hints():
+        out["notes"] = files.hints()
     return 200, out
 
 
@@ -345,12 +564,20 @@ def block_update(tok, nid, b):
         raise Fail(400, t("ungültige Angabe"))
     if mode != "delete" and md is None and mode != "replace_section":
         raise Fail(400, t("Markdown fehlt (zum Entfernen mode „delete“)."))
-    new = md_to_blocks(md) if md not in (None, "") else []
     bid = b.get("block_id")
     head = b.get("heading")
     if bid is not None and not isinstance(bid, str) or head is not None and not isinstance(head, str):
         raise Fail(400, t("ungültige Angabe"))
-    return blocks_edit(tok, nid, lambda blocks: blockedit.apply(blocks, new, mode, bid, head, allow_empty), b.get("rev"))
+    files = None
+    if md not in (None, ""):
+        with _db() as c:                                # Eigentuemer fuer Bilder im Markdown (2.6, Bugs-DB 2569)
+            owner, _ = _guard(c, tok, nid, "edit")
+        files = MdFiles(tok, owner)
+    new = md_to_blocks(md, files) if files is not None else []
+    st, out = blocks_edit(tok, nid, lambda blocks: blockedit.apply(blocks, new, mode, bid, head, allow_empty), b.get("rev"))
+    if files is not None and files.hints():
+        out["notes"] = files.hints()
+    return st, out
 
 
 def checkbox_set(tok, nid, b):

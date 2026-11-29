@@ -470,6 +470,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **MCP: Bilder lassen sich in Seiten einfügen (2569):** Neues Werkzeug `upload_image` (Bereich `write:files`) legt
+  ein Bild (Base64; PNG, JPEG, WebP oder GIF, kein SVG) wie der Web-Upload ab – mit derselben Kontingent- und
+  Rechteprüfung, der Inhalt muss zum angegebenen Typ passen, höchstens so groß wie im Web. `![Alt](/files/<id>)` wird in
+  `create_page`, `append_to_page`, `replace_page_content` und `update_block` (und `/api/v1`) jetzt ein Bild-Block statt
+  nur Alternativtext; damit überstehen Bilder auch Lesen mit `get_page` und Zurückschreiben, vorher wurden sie dabei zu
+  Links. `data:image/…;base64`-Bilder im Markdown landen im Dateispeicher. Externe Bilder lädt Saga weiterhin nicht
+  nach (bleiben Links); was nicht übernommen wird, nennt die Antwort jetzt als Hinweis statt es still zu verlieren.
 - **Eingebettete Datenbank behält die Ansicht beim Sperren (2374):** Bei einer eingebetteten Datenbank ohne eigene
   Ansichten im Block (z. B. über MCP eingebettet) ging eine Änderung, die nur die Ansicht betraf (etwa Board → Tabelle
   im Reiter-Menü), bei live gebundenen Seiten nicht ins Dokument. Nach dem Sperren der Seite oder dem Neuladen stand

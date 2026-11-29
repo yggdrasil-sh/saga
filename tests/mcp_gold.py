@@ -114,7 +114,7 @@ def dump(g):
 # --- HTTP gegen den laufenden Test-Server ---------------------------------------------------------------------
 def http_check(gold, ok):
     from itsdangerous import TimestampSigner
-    B = os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8080")
+    B = os.environ["HK_TEST_BASE"]
     S = TimestampSigner(os.environ["SESSION_SECRET"]); HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc
     A = S.sign(base64.b64encode(json.dumps({"uid": "hk-test-a", "sec_at": int(time.time())}).encode())).decode()
 
@@ -183,7 +183,10 @@ def main():
             with open(GOLD, encoding="utf-8") as f:
                 g = json.load(f)
             compare(g, ok)
-        http_check(g, ok)
+        if os.environ.get("HK_TEST_BASE"):
+            http_check(g, ok)
+        else:                                       # nie gegen einen fremden Dienst auf dem Standard-Port
+            print("HINWEIS HTTP-Teil uebersprungen: HK_TEST_BASE nicht gesetzt (umgebung.sh setzt es)", flush=True)
     finally:
         try:
             import sqlite3

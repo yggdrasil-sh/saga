@@ -811,4 +811,6 @@ def _media(ln, ctx):
         ctx.report("ext_image", target=target)
         return _p(ctx, f'<a href="{escape(target, quote=True)}">{escape(alt or target, quote=False)}</a>')
     ctx.report("link_missing", target=target)
+    if target[:5].lower() == "data:":            # 2.6 (Bugs-DB 2569): eingebettete Daten nie als Text in die Seite
+        return _p(ctx, escape(alt, quote=False))
     return _p(ctx, escape(alt or target, quote=False))

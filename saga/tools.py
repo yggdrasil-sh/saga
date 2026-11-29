@@ -91,6 +91,10 @@ class Tool:
         return list(self.targets(args)) if self.targets else []
 
 
+# 2.6 (Bugs-DB 2569): Bilder im Markdown der Schreibwerkzeuge (api_v1.MdFiles)
+_IMG_DESC = (" Bilder: ![Alt](/files/<id>) in eigener Zeile (Datei aus upload_image oder get_page); data:image/png|jpeg|webp|"
+             "gif;base64,… wird übernommen (braucht write:files); externe Bild-Adressen bleiben Links.")
+
 # Werkzeug-Rohdaten: (name, noetiger Bereich, Beschreibung, Eingabeschema, Pflichtfelder, schreibend) - Texte und Schemas
 # byteweise wie bis 2.5 in saga/mcp.py (Goldvorlage); Reihenfolge = tools/list
 _RAW = [
@@ -104,17 +108,28 @@ _RAW = [
     ("get_image", "read:pages", "Ein Bild aus einer Seite ansehen (z. B. Screenshot in einer Fehlermeldung). file = Datei-ID aus "
      "get_page (images) oder die /files/…-Adresse aus dem Markdown. Liefert das Bild verkleinert (höchstens 1568 px).",
      {"file": _s("string", "Datei-ID (24 Zeichen) oder Adresse …/files/<id>")}, ["file"], False),
-    ("create_page", "write:pages", "Neue Seite anlegen (Inhalt als Markdown). Mit parent_id als Unterseite, icon = Emoji oder Saga-Siegel.",
+    ("upload_image", "write:files", "Ein Bild in Saga hochladen (z. B. Screenshot für eine Anleitung oder Fehlermeldung): "
+     "PNG, JPEG, WebP oder GIF, kein SVG; der Inhalt muss zu mime passen. Größe wie beim Hochladen im Web begrenzt und so, "
+     "dass die Base64-Daten in eine Anfrage passen (die Fehlermeldung nennt die Grenze). page_id = Seite, in die das Bild "
+     "soll – die Datei gehört dann deren Eigentümer (nötig für Seiten anderer und bei Tokens mit freigegebenen Seitenbäumen). "
+     "Liefert url = /files/<id>: als ![Alt](/files/<id>) in eigener Zeile mit append_to_page, update_block, create_page "
+     "oder replace_page_content einfügen. Nicht eingefügte Bilder löscht Saga nach einem Tag.",
+     {"filename": _s("string", "Dateiname, z. B. schritt-1.png"),
+      "mime": _s("string", "image/png | image/jpeg | image/webp | image/gif"),
+      "data": _s("string", "Bilddaten als Base64 (auch als data:image/…;base64,…)"),
+      "page_id": _s("integer", "ID der Seite, in die das Bild soll (optional)")}, ["filename", "mime", "data"], True),
+    ("create_page", "write:pages", "Neue Seite anlegen (Inhalt als Markdown). Mit parent_id als Unterseite, icon = Emoji oder Saga-Siegel."
+     + _IMG_DESC,
      {"parent_id": _s("integer", "ID der Elternseite (leer = oberste Ebene)"), "title": _s("string", "Titel"),
       "markdown": _s("string", "Inhalt als Markdown"), "icon": _s("string", _ICON_DESC)}, ["title"], True),
-    ("append_to_page", "write:pages", "Markdown am Ende einer Seite anfügen.",
+    ("append_to_page", "write:pages", "Markdown am Ende einer Seite anfügen." + _IMG_DESC,
      {"id": _s("integer", "ID der Seite"), "markdown": _s("string", "Anzufügender Inhalt als Markdown")}, ["id", "markdown"], True),
     ("update_page_title", "write:pages", "Titel einer Seite ändern.",
      {"id": _s("integer", "ID der Seite"), "title": _s("string", "Neuer Titel")}, ["id", "title"], True),
     ("replace_page_content", "write:pages", "Den GANZEN Inhalt einer Seite durch Markdown ersetzen (Eigenschaften und Titel "
      "bleiben). rev aus get_page ist Pflicht: wurde die Seite inzwischen geändert, kommt ein Konflikt – dann neu lesen. "
      "Nicht darstellbare Blöcke (Widgets, eingebettete Datenbanken, synchronisierte Blöcke …) gehen dabei verloren; "
-     "für einzelne Stellen update_block nehmen. Der alte Stand bleibt als Version erhalten.",
+     "für einzelne Stellen update_block nehmen. Der alte Stand bleibt als Version erhalten." + _IMG_DESC,
      {"id": _s("integer", "ID der Seite"), "markdown": _s("string", "Neuer Inhalt als Markdown"),
       "rev": _s("integer", "rev aus get_page")}, ["id", "markdown", "rev"], True),
     ("update_block", "write:pages", "Einen Block oder Abschnitt einer Seite gezielt ändern; alle anderen Blöcke bleiben "
@@ -123,7 +138,8 @@ _RAW = [
      "zur nächsten Überschrift gleicher oder höherer Ebene; die Überschrift bleibt, außer das Markdown beginnt mit einer "
      "eigenen Überschrift; Standard bei heading), insert_after (Markdown nach dem Block bzw. am Ende des Abschnitts "
      "einfügen), delete (Block entfernen; per heading den ganzen Abschnitt). Leeres Markdown bei replace_section nur mit "
-     "allow_empty: true (leert den Abschnitt, die Überschrift bleibt) – sonst Fehler. Ohne rev gilt der gerade gelesene Stand.",
+     "allow_empty: true (leert den Abschnitt, die Überschrift bleibt) – sonst Fehler. Ohne rev gilt der gerade gelesene Stand."
+     + _IMG_DESC,
      {"id": _s("integer", "ID der Seite"), "block_id": _s("string", "ID des Blocks"), "heading": _s("string", "Text der Überschrift"),
       "markdown": _s("string", "Ersatz bzw. einzufügender Inhalt als Markdown"),
       "mode": _s("string", "replace_block | replace_section | insert_after | delete",
@@ -342,6 +358,8 @@ _META = {
     "search_pages": ("read", None, True, _fixed("search")),
     "get_page": ("read", None, True, _id("id")),
     "get_image": ("read", None, False, None),
+    # 2.6 (Bugs-DB 2569): neue Datei, nur loeschbar (Aufraeumen nach einem Tag, wenn an keiner Seite); nie die Kollegin
+    "upload_image": ("own", "delete_only", False, _id("page_id")),
     "create_page": ("own", "delete_only", True, _id("parent_id")),
     "append_to_page": ("own", "undo", True, _id("id")),
     "update_page_title": ("own", "undo", True, _id("id")),
@@ -478,8 +496,6 @@ def _int(a, k, need=True):
     return v
 
 
-_FID = re.compile(r"[0-9a-f]{24}")
-_FILE_PATH = re.compile(r"/files/([0-9a-f]{24})(?:\?[\w=&.-]{0,40})?")
 _IMG_MD = re.compile(r"!\[((?:\\.|[^\]\\]){0,300})\]\(" + r"(?:[^()\s]{0,200}?)/files/([0-9a-f]{24})\b")
 
 
@@ -496,23 +512,17 @@ def _rev(a, need=True):
 
 
 def _file_id(v):
-    """Datei-ID, "/files/<id>" (auch "files/<id>", mit ?w=…) oder die volle Adresse dieses Servers -> ID. Sonst 404."""
-    if not isinstance(v, str) or len(v) > 300:
+    """Datei-ID, "/files/<id>" (auch "files/<id>", mit ?w=…) oder die volle Adresse dieses Servers -> ID. Sonst 404.
+    2.6 (Bugs-DB 2569): gleiche Regel wie Bilder im Markdown (api_v1.file_ref)."""
+    fid = api_v1.file_ref(v)
+    if not fid:
         raise Fail(404, "not found")
-    v = v.strip()
-    if _FID.fullmatch(v):
-        return v
-    base = BASE_URL.rstrip("/")
-    if v.lower().startswith(("http://", "https://")):
-        if not v.lower().startswith(base.lower() + "/"):
-            raise Fail(404, "not found")
-        v = v[len(base):]
-    elif not v.startswith("/"):
-        v = "/" + v
-    m = _FILE_PATH.fullmatch(v)
-    if not m:
-        raise Fail(404, "not found")
-    return m.group(1)
+    return fid
+
+
+def _notes(txt, d):
+    """Text-Antwort + Hinweise aus api_v1.MdFiles (2.6, Bugs-DB 2569: z. B. Bild nicht uebernommen)."""
+    return txt + "".join("\n- " + n for n in d.get("notes") or [])
 
 
 def _page_images(md):
@@ -559,16 +569,25 @@ def _dispatch(tok, name, a):
             info["sent"] = f"{w}x{h}"
         return [{"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": mime},
                 {"type": "text", "text": _data(info, "image")}]
+    if name == "upload_image":                   # 2.6 (Bugs-DB 2569)
+        b = {k: a.get(k) for k in ("filename", "mime", "data")}
+        b["page_id"] = _int(a, "page_id", False)
+        _, d = api_v1.image_upload(tok, b)
+        alt = re.sub(r"[\[\]\\]", "", d["name"].rsplit(".", 1)[0])[:80] or "Bild"
+        hint = t("Als eigene Zeile mit append_to_page, update_block, create_page oder replace_page_content einfügen.")
+        return json.dumps({"ok": True, "file": d["url"].rsplit("/", 1)[-1], "url": d["url"], "name": d["name"],
+                           "size": d["size"], "markdown": f"![{alt}]({d['url']})",
+                           "hint": hint + " " + t("Bilder an keiner Seite löscht Saga nach einem Tag.")}, ensure_ascii=False)
     if name == "create_page":
         b = {"title": a.get("title"), "markdown": a.get("markdown") or ""}
         if a.get("icon"):
             b["icon"] = a["icon"]
         b["parent_id"] = _int(a, "parent_id", False)
         _, d = api_v1.page_create(tok, b)
-        return t("Seite angelegt (ID {id}).", id=d["id"])
+        return _notes(t("Seite angelegt (ID {id}).", id=d["id"]), d)
     if name == "append_to_page":
-        api_v1.page_update(tok, _int(a, "id"), {"append_markdown": a.get("markdown")})
-        return t("Inhalt angefügt.")
+        _, d = api_v1.page_update(tok, _int(a, "id"), {"append_markdown": a.get("markdown")})
+        return _notes(t("Inhalt angefügt."), d)
     if name == "update_page_title":
         api_v1.page_update(tok, _int(a, "id"), {"title": a.get("title")})
         return t("Titel geändert.")
@@ -584,12 +603,16 @@ def _dispatch(tok, name, a):
             if f.status == 409:
                 raise Fail(409, api_v1.conflict_msg(tok, nid))
             raise
-        return json.dumps({"ok": True, "rev": d.get("rev")}, ensure_ascii=False)
+        out = {"ok": True, "rev": d.get("rev")}
+        if d.get("notes"):
+            out["notes"] = d["notes"]
+        return json.dumps(out, ensure_ascii=False)
     if name == "update_block":
         b = {k: a[k] for k in ("block_id", "heading", "markdown", "mode", "allow_empty") if a.get(k) is not None}
         b["rev"] = _rev(a, False)
         _, d = api_v1.block_update(tok, _int(a, "id"), b)
-        return json.dumps({k: d.get(k) for k in ("ok", "rev", "mode", "target", "ids")}, ensure_ascii=False)
+        return json.dumps({k: d.get(k) for k in ("ok", "rev", "mode", "target", "ids", "notes") if k != "notes" or d.get(k)},
+                          ensure_ascii=False)
     if name == "set_checkbox":
         b = {k: a.get(k) for k in ("block_id", "item", "text", "checked")}
         b["rev"] = _rev(a, False)

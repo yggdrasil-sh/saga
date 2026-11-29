@@ -99,9 +99,9 @@ def part_registry():
     kol = {x.name for x in tools.for_kollegin()}
     ok("Kollegin-Liste genau laut Plan K-A3", kol == KOLLEGIN, sorted(kol ^ KOLLEGIN))
     ok("Kollegin ∩ DESTRUCTIVE = nur update_row (Befund 4)", kol & mcp.DESTRUCTIVE == {"update_row"}, kol & mcp.DESTRUCTIVE)
-    ok("gesperrt: Papierkorb, Archiv, Ersetzen, Bloecke, Widget, Schema, Termine aendern/loeschen, Kommentar, Bild",
+    ok("gesperrt: Papierkorb, Archiv, Ersetzen, Bloecke, Widget, Schema, Termine aendern/loeschen, Kommentar, Bild, Hochladen",
        not kol & {"trash_page", "archive_page", "replace_page_content", "update_block", "update_widget", "update_database_schema",
-                  "update_event", "delete_event", "add_comment", "get_image"})
+                  "update_event", "delete_event", "add_comment", "get_image", "upload_image"})
     # recall (2581), recall_used (2603) = Gedaechtnis: genau diese Namen ausgenommen (nicht jedes "...recall...")
     bad = [x.name for x in tools.REGISTRY if x.name not in ("recall", "recall_used") and re.search(r"share|invite|role|call|tel", x.name)]
     ok("RT-01: kein Werkzeug share|invite|role|call|tel (recall/recall_used = Gedaechtnis)", not bad, bad)
