@@ -7,7 +7,8 @@
    Formel verwendet eine spaetere Formel (Bugs-DB 2748), 5000 Zeilen in unter 2 s.
 2. HTTP gegen den Server: /rows (auch Blaettern und Filter: Nachbar ausserhalb der Seite bzw. des Filters zaehlt),
    Einzelzeile, PATCH-Antwort calc, formula/check (Namen <-> IDs, Vorschau, Fehler), Vorlage und Archiv zaehlen nicht,
-   Rechte (nur eine Zeile geteilt -> Nachbar unsichtbar -> leer), Export, Veroeffentlichen (Tabelle und Zeilen-Seite).
+   Rechte (nur eine Zeile geteilt -> Nachbar unsichtbar -> leer; API-Token mit roots = eine Zeile -> leer), Export,
+   Veroeffentlichen (Tabelle und Zeilen-Seite).
 Wegwerf-Konten nb-*, raeumt auf. Umgebung wie tests/formeln.py (HK_TEST_BASE, BASE_URL, SESSION_SECRET)."""
 import base64, http.client, json, os, sys, time, urllib.parse
 from datetime import datetime, timezone
@@ -34,7 +35,8 @@ def ok(n, c, detail=None):
 
 
 def ck(u):
-    return S.sign(base64.b64encode(json.dumps({"uid": u, "name": u, "pwc": time.time() + 5}).encode())).decode()
+    return S.sign(base64.b64encode(json.dumps({"uid": u, "name": u, "pwc": time.time() + 5,
+                                                  "sec_at": int(time.time())}).encode())).decode()   # sec_at: API-Token anlegen
 
 
 def req(m, p, u=None, body=None):
@@ -255,6 +257,15 @@ def http_part():
     ok("Vorlage und archivierte Zeile sind keine Nachbarn", m.get(r_apr) == 90 and m.get(r_mar) == 120, m)
     s, d = req("GET", f"/api/notes/{arc}", A)
     ok("Archivierte Zeile selbst: ohne Nachbarn leer", s == 200 and "v" not in d.get("props", {}), d.get("props"))
+    arc2 = row(A, db, "Archiv 2", {"ht": 2500, "d": "2026-03-25"})
+    with connect() as c, c:
+        c.execute("UPDATE note SET archived=? WHERE id=?", (time.time(), arc2))
+    s, d = req("GET", f"/api/notes/{db}/rows", A)
+    m = vmap(d)
+    ok("Zwei archivierte Zeilen in /rows: auch untereinander keine Nachbarn", arc in m and arc2 in m and m[arc] is None
+       and m[arc2] is None and m.get(r_apr) == 90, m)
+    with connect() as c, c:                     # danach wieder heraus (Export/Teilen unten wie bisher)
+        c.execute("UPDATE note SET deleted_at=? WHERE id=?", (time.time(), arc2))
     # Export
     s, md = req("GET", f"/api/notes/{db}/export", A)
     ok("Export (Markdown) mit Verbrauch", isinstance(md, str) and "120" in md and "30" in md, str(md)[:400])
@@ -273,6 +284,25 @@ def share_part(db, r_jan, r_feb, r_mar, r_apr):
     ok("Geteilt, geblaettert: gleiche Werte", s == 200 and vmap(d) == {r_mar: 120, r_jan: None}, d)
 
 
+def token_part(db, r_mar):
+    """API-Token mit roots = nur die Zeile Maerz: prev darf keine Werte der Zeilen ausserhalb der roots liefern."""
+    s, d = req("POST", "/api/account/api-tokens", A, {"name": "nb", "scopes": ["read:pages", "read:db"], "roots": [r_mar]})
+    ok(f"Token mit roots = eine Zeile ({s})", s == 200 and d.get("token"), d)
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=60)
+    c.request("GET", f"/api/v1/pages/{r_mar}", headers={"Host": HOST, "Authorization": "Bearer " + d.get("token", "")})
+    r = c.getresponse()
+    out = json.loads(r.read() or b"{}")
+    pr = out.get("properties") or {}
+    ok(f"roots-Token: Zeile lesbar, prev-Formel ohne Wert (Nachbar ausserhalb der roots) ({r.status})",
+       r.status == 200 and "ht" in pr and "v" not in pr, out)
+    s, d = req("POST", "/api/account/api-tokens", A, {"name": "nb-db", "scopes": ["read:pages", "read:db"], "roots": [db]})
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=60)
+    c.request("GET", f"/api/v1/pages/{r_mar}", headers={"Host": HOST, "Authorization": "Bearer " + d.get("token", "")})
+    r = c.getresponse()
+    pr = json.loads(r.read() or b"{}").get("properties") or {}
+    ok(f"roots-Token auf die Datenbank: prev-Formel mit Wert ({r.status})", r.status == 200 and pr.get("v") == 120, pr)
+
+
 def publish_part(db, r_mar):
     from saga import publish
     publish.set_name(A, "nb-anna-pub")
@@ -289,6 +319,7 @@ def cleanup():
     with connect() as c, c:
         for u in (A, BU):
             c.execute("DELETE FROM note_share WHERE owner_uid=?", (u,))
+            c.execute("DELETE FROM api_token WHERE uid=?", (u,))
             for t in ("note_publish", "public_name"):
                 c.execute(f"DELETE FROM {t} WHERE uid=?", (u,))
             c.execute("DELETE FROM note WHERE uid=?", (u,))
@@ -303,6 +334,7 @@ def main():
     try:
         db, r_jan, r_feb, r_mar, r_apr = http_part()
         share_part(db, r_jan, r_feb, r_mar, r_apr)
+        token_part(db, r_mar)
         publish_part(db, r_mar)
     finally:
         cleanup()

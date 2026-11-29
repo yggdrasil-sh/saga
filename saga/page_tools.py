@@ -381,9 +381,10 @@ def _fx_props(rows, row):
         if dbcalc.uses_rows(schema):               # 2373: prev()/next() in der Reihenfolge der Tabelle, ohne Vorlagen/Archiv
             own = c.execute("SELECT uid FROM note WHERE id=?", (par[0],)).fetchone()
             parts = dbcalc.split_rows(dbcalc.table_ids(c, own[0], par[0]) if own else [], data)
-        for part in parts:
+        for k, part in enumerate(parts):           # parts[1]: Vorlagen/Archiv - ohne Nachbarn
             if part:
-                dbcalc.fill_core(schema, part, tz=TZ, labels=labels, target=target, people=dbcalc.people_source(c))
+                dbcalc.fill_core(schema, part, tz=TZ, labels=labels, target=target, people=dbcalc.people_source(c),
+                                 neighbors=k == 0)
     for d in data:
         memo[d["id"]] = d["props"]
     return memo.get(row[0], {})

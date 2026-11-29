@@ -1199,8 +1199,7 @@ Zeilen der Datenbank, die die anfragende Person sehen darf, ohne Vorlagen, Archi
 Filter, Suche und Blättern (`offset`/`limit`) der Anfrage. Zeilen ohne Wert in der Sortier-Eigenschaft (leer, leerer
 Text, Fehler) zählen nicht mit; kein Nachbar → leer (kein Fehler). Die Sortier-Eigenschaft darf keine Liste sein
 (Mehrfachauswahl, Relation, Person, Dateien); sie und alles in `ausdruck` zählt für Ketten/Kreise mit, eine Formel
-kann sich also auch über `prev` nicht selbst verwenden. Beim XLSX-Import entspricht ein Bezug auf die Vorzeile
-(`=B3-B2`) `prop("B") - prev(prop("B"))` (Reihenfolge der Zeilen = Reihenfolge der Tabelle).
+kann sich also auch über `prev` nicht selbst verwenden.
 
 **Zeitzone:** `today()`, `now()`, `formatDate` usw. rechnet der Server in `tz` (Query-Parameter von `…/rows`, wie bei
 Datumsfiltern; ohne `tz`: Zeitzone des Servers). **Apps schicken `tz` immer mit** – auch ohne Filter.

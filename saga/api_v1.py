@@ -375,7 +375,7 @@ def page_read(tok, nid, fmt="blocks"):
         if par is not None:
             with _db() as c:
                 po = Access(c, tok.uid).owner(par)
-                hide = hidden_props(c, tok, po, _schema_of(c, po, par)) if po else set()
+                hide = hidden_props(c, tok, po, _schema_of(c, po, par), par) if po else set()
             out["properties"] = {k: v for k, v in d["props"].items() if k not in hide}
         if d.get("people"):
             out["people"] = d["people"]
@@ -721,9 +721,10 @@ def _value_out(p, v):
     return v
 
 
-def hidden_props(c, tok, owner, schema):
+def hidden_props(c, tok, owner, schema, dbid=None):
     """Token mit roots: Relationen auf Datenbanken ausserhalb der roots, Rollups darueber und (vorsichtshalber) alle
-    Formeln liefern nichts - sonst kaemen Titel/Werte fremder Seitenbaeume ueber die Zeile heraus."""
+    Formeln liefern nichts - sonst kaemen Titel/Werte fremder Seitenbaeume ueber die Zeile heraus. dbid (Datenbank der
+    Zeile) ausserhalb der roots: auch Formeln mit prev()/next() (2373) nicht - sie zeigen Werte anderer Zeilen."""
     if tok.roots is None:
         return set()
     props = [p for p in (schema or {}).get("props") or [] if isinstance(p, dict)]
@@ -738,6 +739,9 @@ def hidden_props(c, tok, owner, schema):
                 out.add(p.get("id"))
     if out:
         out |= {p.get("id") for p in props if p.get("type") == "formula" or (p.get("type") == "rollup" and p.get("rel") in out)}
+    from saga import dbcalc, formula as fx
+    if dbid is not None and dbcalc.uses_rows(schema) and not in_roots(c, tok, owner, dbid):
+        out |= set(fx.plan_of(schema).rowdep)
     return out
 
 

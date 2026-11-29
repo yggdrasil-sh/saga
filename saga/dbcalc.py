@@ -274,9 +274,9 @@ def _rollup_in(rtype, out, tz):
 
 
 class _Fill:
-    def __init__(self, schema, src, tz, now, lang, rollups, deadline):
+    def __init__(self, schema, src, tz, now, lang, rollups, deadline, neighbors=True):
         self.schema, self.src, self.tz, self.now, self.lang = schema, src, tz, now, lang
-        self.rollups, self.deadline = rollups, deadline
+        self.rollups, self.deadline, self.neighbors = rollups, deadline, neighbors
         self.props = _props_of(schema)
         self.by_id = {p.get("id"): p for p in self.props}
         self.plan = fx.plan_of(schema)
@@ -313,7 +313,7 @@ class _Fill:
         order = list(self.plan.order)
         seen = set(order)
         order += [p["id"] for p in fxs if p["id"] not in seen]
-        nb = _Rows(self, rows) if self.plan.rowdep else None
+        nb = _Rows(self, rows) if self.plan.rowdep and self.neighbors else None
         live = []
         timed_out = False
         for i, r in enumerate(rows):
@@ -527,10 +527,10 @@ def split_rows(ids, rows, load=None):
 
 
 def fill_core(schema, rows, tz=None, now=None, labels=None, target=None, rollups=True, untitled=None, deadline=None, lang=None,
-              people=None):
+              people=None, neighbors=True):
     """Formeln/Rollups in rows eintragen - ohne Datenbank: labels(ids) -> {id: titel} (nur sichtbare Seiten),
     rows = alle Zeilen der Datenbank in der Reihenfolge der Tabelle ohne Sortierung, soweit prev()/next() sie sehen sollen
-    (Teilmengen: fill() bzw. split_rows),
+    (Teilmengen: fill() bzw. split_rows; neighbors=False: prev()/next() leer - Zeilen ausserhalb davon wie Archiv/Vorlagen),
     target(db_id) -> (schema, zeilen) der Ziel-Datenbank (nur sichtbare Zeilen) oder None. people(kennungen) ->
     {kennung: anzeigename} (2.5; ohne: Personen zaehlen als leer - z. B. oeffentliche Seiten)."""
     if not has_calc(schema) or not rows:
@@ -542,7 +542,7 @@ def fill_core(schema, rows, tz=None, now=None, labels=None, target=None, rollups
     src = _Source(labels, target, people)
     src.untitled = untitled or t("Unbenannt")
     _Fill(schema, src, tz, now, lang or get_lang(), rollups,
-          deadline if deadline is not None else time.monotonic() + FILL_BUDGET).run(rows)
+          deadline if deadline is not None else time.monotonic() + FILL_BUDGET, neighbors).run(rows)
     return rows
 
 
@@ -604,9 +604,10 @@ def fill(c, owner, schema, rows, viewer=None, tz=None, now=None, rollups=True):
     labels, target = db_source(c, owner, viewer)
     if uses_rows(schema):                               # 2373: prev()/next() - immer mit allen Zeilen der Datenbank rechnen
         full, rest = _all_rows(c, owner, viewer, rows)
-        for part in (full, rest):
+        for part, nbr in ((full, True), (rest, False)):
             if part:
-                fill_core(schema, part, tz=tz, now=now, labels=labels, target=target, rollups=rollups, people=people_source(c))
+                fill_core(schema, part, tz=tz, now=now, labels=labels, target=target, rollups=rollups, people=people_source(c),
+                          neighbors=nbr)
         return rows
     return fill_core(schema, rows, tz=tz, now=now, labels=labels, target=target, rollups=rollups, people=people_source(c))
 

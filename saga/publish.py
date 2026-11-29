@@ -898,9 +898,9 @@ def _fill_public(ctx, schema, rows, dbid=None):
         rows, rest = dbcalc.split_rows([i for i in ids if ctx.url_for(i)], rows, load)
     for r in rows + rest:                       # 2.5: Personen/Dateien auch nicht ueber Formeln/Rollups (Namen) oeffentlich
         r["props"] = _private_off(schema, r["props"])
-    for part in (rows, rest):
+    for part, nbr in ((rows, True), (rest, False)):
         if part:
-            dbcalc.fill_core(schema, part, tz=TZ, labels=labels, target=target)
+            dbcalc.fill_core(schema, part, tz=TZ, labels=labels, target=target, neighbors=nbr)
 
 
 def _private_off(schema, pv):
