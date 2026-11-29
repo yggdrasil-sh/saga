@@ -26,6 +26,8 @@ case $RN in
   fakerelay.py)    REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org) ;;
   # 2636: Testuhr (Drossel von Papierkorb-Frist und Grabstein-Aufraeumen eine Stunde vorstellen)
   baum_sperre.py)  REIHE_ENV=(SAGA_TEST_HOOKS=1 SAGA_TEST_TOKEN=umg-nur-test-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
+  # 2378: Linkvorschau der Reihe (eigener Testserver auf 127.0.0.2)
+  browser_chat_alltag.js) REIHE_ENV=(SAGA_UNFURL_TEST_PUBLIC=127.0.0.2) ;;
   widget_push.py)  REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org SAGA_WIDGET_PUSH_GAP=6) ;;
 esac
 # Backups vor Migrationen: sonst aus (schneller); an fuer Reihen, die sie pruefen (versionen.py) oder mit UMG_BACKUP=1

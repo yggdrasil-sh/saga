@@ -1,7 +1,7 @@
 // Browser-Ende-zu-Ende fuer den Chat-Alltag (2.5, static/chat.js, static/chat-fmt.js; saga/chat_prefs.py) - zwei
 // Playwright-Kontexte (zwei Konten) im headless Chrome:
 //   SAGA_BASE=... SAGA_USER=konto-a SAGA_PASS=... SAGA_USER2=konto-b SAGA_PASS2=... [SHOTS=/pfad] node tests/browser_chat_alltag.js
-//   (Konto B braucht den Anzeigenamen "Bruno Web"; Linkvorschau: Server mit SAGA_UNFURL_TEST_PUBLIC=127.0.0.2)
+//   (Anzeigename von Konto B aus SAGA_NAME2, sonst "Bruno Web"; Linkvorschau: Server mit SAGA_UNFURL_TEST_PUBLIC=127.0.0.2)
 // Geprueft: Formatierung (fett/kursiv/durch/code/Block/Liste/Zitat) als Elemente, HTML/Skript im Text bleibt Text (kein
 // Element, kein Alert, keine Seitenfehler); @-Menue mit Mitglied, Token <@kennung> im verschluesselten Text, Hervorhebung
 // beim Erwaehnten, mentions an den Server (nie Anmeldename); Entwurf bleibt beim Chatwechsel und nach Neuladen, nach dem
@@ -13,6 +13,8 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS || !E.SAGA_USER2 || !E.SAGA_PASS2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
+// Anzeigename von Konto B (tools/testumgebung/konten.py exportiert SAGA_NAME2, Bugs-DB 2378)
+const NB = E.SAGA_NAME2 || 'Bruno Web', NBX = NB.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SHOTS = E.SHOTS || '', PRE = E.SHOT_PREFIX || 'alltag-';
 const res = [], errs = [];
 function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : 'FAIL') + ' ' + name + (cond || info === undefined ? '' : ' -> ' + JSON.stringify(info))); }
@@ -74,7 +76,7 @@ function testServer() {
     await chatKeys(a, U1); await chatKeys(b, U2);
     ok('Chat-Schluessel in beiden Browsern bereit', !(await a.$('.ct-ov')) && !(await b.$('.ct-ov')));
     // Direkt-Chat A -> B, zweiter Chat (Seiten-Chat) fuer den Entwurfswechsel
-    // genau nach dem Anmeldenamen suchen: der Anzeigename "Bruno Web" kann in einer Test-DB mehrfach vorkommen (dann traf
+    // genau nach dem Anmeldenamen suchen: der Anzeigename von B kann in einer Test-DB mehrfach vorkommen (dann traf
     // der erste Treffer ein fremdes Konto, B sah den Chat nicht - "Empfaenger: Nachricht hervorgehoben" scheiterte)
     const ppl = await api(a, 'GET', '/api/chat/people?q=' + encodeURIComponent(U2));
     const bref = ((ppl.d.users || [])[0] || {}).username;
@@ -97,20 +99,20 @@ function testServer() {
     await shot(a, 'format');
 
     // --- @-Menue + Erwaehnung ---
-    await a.fill('#ct-input', ''); await a.type('#ct-input', 'Hallo @Bru');
+    await a.fill('#ct-input', ''); await a.type('#ct-input', 'Hallo @' + NB.slice(0, 3));
     const pick = await until(() => a.evaluate(() => { const x = document.querySelector('#ct-picker:not([hidden]) .ct-pick-p'); return x ? x.textContent : null; }), 6000);
-    ok('@-Menue zeigt das Mitglied', pick && pick.includes('Bruno Web'), pick);
+    ok('@-Menue zeigt das Mitglied', pick && pick.includes(NB), pick);
     await shot(a, 'at-menu');
     await a.keyboard.press('Enter');
     const val = await a.inputValue('#ct-input');
-    ok('Auswahl setzt "@Bruno Web "', val === 'Hallo @Bruno Web ', val);
+    ok('Auswahl setzt "@' + NB + ' "', val === 'Hallo @' + NB + ' ', val);
     let sentBody = null;
     a.on('request', rq => { if (rq.method() === 'POST' && /\/api\/chats\/\d+\/messages$/.test(rq.url())) { try { sentBody = JSON.parse(rq.postData()); } catch (e) { /* egal */ } } });
     await a.type('#ct-input', 'schau mal');
     const r3 = await send(a, await a.inputValue('#ct-input'));
     ok('mentions an den Server: genau eine Kennung (Handle), kein Anmeldename', sentBody && Array.isArray(sentBody.mentions) && sentBody.mentions.length === 1
        && /^~[a-z2-7]{16}/.test(sentBody.mentions[0]) && !JSON.stringify(sentBody.mentions).includes(U2), sentBody && sentBody.mentions);
-    ok('Absender sieht "@Bruno Web" als Erwaehnung', r3 && /class="ct-mention"[^>]*>@Bruno Web</.test(r3.html), r3 && r3.html);
+    ok('Absender sieht "@' + NB + '" als Erwaehnung', r3 && new RegExp('class="ct-mention"[^>]*>@' + NBX + '<').test(r3.html), r3 && r3.html);
     await b.goto(BASE + '/chats#c' + dmId); await b.waitForSelector('#ct-chat:not([hidden])');
     const rb = await until(async () => { const r = await lastRow(b); return r && r.id === r3.id ? r : null; });
     ok('Empfaenger: Nachricht hervorgehoben (ct-ment, ct-mention-me)', rb && rb.ment && /ct-mention-me/.test(rb.html), rb);
