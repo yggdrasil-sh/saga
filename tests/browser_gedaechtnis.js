@@ -10,6 +10,7 @@
 // Neuaufbau. Ohne Skriptfehler, hell/dunkel, breit/schmal (390 px, kein waagrechtes Scrollen). Chromium und Firefox (BR=firefox).
 // Stufe 3 (2601/2603): Spalte „Sensibel“ (fehlt, ⓘ), Nickerchen-Stand (Hinweis ohne Option „Schnappschuss“, danach Zahl
 // und letzter), Schattenmodus-Schalter (an/aus, Server), Stand „n Verknüpfungen · m Spuren“, „Spuren löschen“ mit Rückfrage.
+// 2626: Pflichtfelder für remember (ab Werk keins, ohne Spalte gesperrt, an-/abwählen speichert, Fokus bleibt, schmal/dunkel).
 // Voraussetzung: tests/gedaechtnis_web_rig.py setup; tests/fakeai.py laeuft auf FAKE_PORT; auf DEAD_PORT lauscht nichts.
 //   SAGA_BASE=http://127.0.0.1:8910 SAGA_ADMIN=http://127.0.0.1:8911 SAGA_ADMIN_COOKIE=... SAGA_USER=gw-web SAGA_PASS=...
 //   FAKE_PORT=8915 DEAD_PORT=8919 [SHOTS=/tmp/x] [PRE=nachher] [VORHER=1] [BR=firefox] node tests/browser_gedaechtnis.js
@@ -415,8 +416,51 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
     return !/Embedding|Vektor|einbett|eingebettet/i.test(pane.textContent);
   }));
 
+  // --- 11. Pflichtfelder fuer remember (2626): ab Werk nichts, ohne Spalte nicht waehlbar, speichern/abwaehlen ----------------
+  await openSet(p, 'memory');
+  await until(() => p.evaluate(() => !!document.getElementById('hk-mem-req')), 8000);
+  const rq = (pg) => (pg || p).evaluate(() => {
+    const o = {}; document.querySelectorAll('#hk-mem-req .hk-mem-req-f').forEach((l) => { const cb = l.querySelector('input');
+      o[l.dataset.f] = { on: cb.checked, dis: cb.disabled, t: l.textContent.trim() }; });
+    return { o, legend: (document.querySelector('#hk-mem-req legend') || {}).textContent, h4: [...document.querySelectorAll('#hk-pane-memory h4')].map((h) => h.textContent),
+      focus: document.activeElement && document.activeElement.id };
+  });
+  const r0 = await rq();
+  ok('Pflichtfelder (2626): Abschnitt nach den Spalten, vor „Stand“, Legende „Pflicht beim Anlegen“', r0.h4[1] === 'Pflichtfelder' && r0.h4[2] === 'Stand'
+     && r0.legend === 'Pflicht beim Anlegen', r0);
+  ok('Pflichtfelder ab Werk: sechs Felder, keins angehakt; Valenz/Erregung ohne Spalte gesperrt („Spalte fehlt“)',
+     Object.keys(r0.o).join() === 'projekt,art,schlagworte,wichtigkeit,valenz,erregung' && Object.values(r0.o).every((x) => !x.on)
+     && r0.o.valenz.dis && r0.o.erregung.dis && /Spalte fehlt$/.test(r0.o.valenz.t) && !r0.o.projekt.dis && r0.o.projekt.t === 'Projekt' && !r0.o.art.dis, r0.o);
+  await p.click('label[data-f=art]');
+  ok('Art anhaken: „✓ Pflichtfelder gespeichert“', !!await until(async () => /✓ Pflichtfelder gespeichert/.test(await msgOf()), 6000), await msgOf());
+  await until(async () => ((await api(p, 'GET', '/api/account/memory')).d.required || []).join() === 'art', 6000);
+  await until(() => p.evaluate(() => { const x = document.getElementById('hk-mem-req-projekt'); return x && !x.disabled; }), 4000);
+  await p.click('label[data-f=projekt]');
+  await until(async () => ((await api(p, 'GET', '/api/account/memory')).d.required || []).length === 2, 6000);
+  await sleep(300);
+  const r1 = await rq(), q1 = (await api(p, 'GET', '/api/account/memory')).d;
+  ok('Projekt + Art: Server required [projekt, art], beide angehakt, Fokus bleibt am Kästchen', q1.required.join() === 'projekt,art' && r1.o.projekt.on && r1.o.art.on
+     && !r1.o.schlagworte.on && r1.focus === 'hk-mem-req-projekt', [q1.required, r1]);
+  await shot(p, 'einstellungen-gedaechtnis-pflicht-hell', { el: '#hk-pane-memory' });
+  {
+    const c = await ctxFor({ narrow: true, dark: true }), q = await login(c);
+    await openSet(q, 'memory');
+    await until(() => q.evaluate(() => !!document.getElementById('hk-mem-req')), 8000);
+    const rn = await rq(q);
+    ok('Pflichtfelder schmal (390 px, dunkel): angehakt wie gespeichert, kein waagrechtes Scrollen', rn.o.projekt.on && rn.o.art.on && await hscroll(q) <= 0, rn.o);
+    await q.evaluate(() => document.getElementById('hk-mem-req').scrollIntoView());
+    await shot(q, 'einstellungen-gedaechtnis-pflicht-schmal-dunkel');
+    await c.close();
+  }
+  await p.click('label[data-f=art]');
+  await until(async () => ((await api(p, 'GET', '/api/account/memory')).d.required || []).join() === 'projekt', 6000);
+  await until(() => p.evaluate(() => { const x = document.getElementById('hk-mem-req-projekt'); return x && !x.disabled; }), 4000);
+  await p.click('label[data-f=projekt]');
+  ok('Alles abgewählt: „✓ Nichts mehr Pflicht“, Server required []', !!await until(async () => /✓ Nichts mehr Pflicht/.test(await msgOf()), 6000)
+     && (await api(p, 'GET', '/api/account/memory')).d.required.length === 0, await msgOf());
+
   // --- Aufraeumen der Bindung ------------------------------------------------------------------------------------------------
-  await api(p, 'PUT', '/api/account/memory', { db: null, core: null });
+  await api(p, 'PUT', '/api/account/memory', { db: null, core: null, required: null });
   ok('Keine Skriptfehler', !errs.length, errs);
   await br.close();
   const n = R.filter(Boolean).length;
