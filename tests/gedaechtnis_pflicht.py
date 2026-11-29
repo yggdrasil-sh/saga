@@ -223,6 +223,17 @@ def part_more_fields():
     ok("Konto B mit projekt -> 201 (Pflichtfelder ohne Spalte blockieren nicht)", st == 201, (st, d))
     req("PUT", "/api/account/memory", {"db": None, "required": []}, uid=B)
     ok("Konto B required [] -> Schluessel weg", kv(B) is None, kv(B))
+    # Schnappschuss (nap) scheitert nie an Pflichtfeldern - auch wenn alle sechs Pflicht sind
+    st, d = req("PUT", "/api/account/memory", {"required": ALL6}, uid=A)
+    ok("PUT required alle sechs -> 200", st == 200 and d.get("required") == ALL6, (st, d))
+    n0 = rows(S["db"])
+    try:
+        st, d = memory.nap(A, {"stimmung": "ruhig", "gedanke": "Morgen weiter am Leuchtturm."}, TA)
+    except Fail as f:
+        st, d = f.status, {"code": f.code, "extra": f.extra}
+    ok("nap mit allen Pflichtfeldern gesetzt -> 201 (Schnappschuss ohne Pflichtpruefung)", st == 201 and rows(S["db"]) == n0 + 1, (st, d))
+    if st == 201:
+        gone(d["id"])
     # wieder aus -> wie ab Werk
     st, d = req("PUT", "/api/account/memory", {"required": []}, uid=A)
     ok("PUT required [] -> 200, required [], Schluessel weg", st == 200 and d.get("required") == [] and kv(A) is None, (st, d, kv(A)))
@@ -249,6 +260,17 @@ def part_backup():
         v = pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.required'", (U,))
         ok("Backup einspielen: memory.required geprueft (Unbekanntes weg, feste Reihenfolge)",
            r1 is True and v and json.loads(v[0][0]) == ["projekt", "art"], v)
+        # kaputte/fremde Werte: Einspielen klappt, Schluessel faellt weg (nichts Pflicht)
+        for bad in ("kaputt{", json.dumps({"art": True}), json.dumps("art"), json.dumps([{"x": 1}, None, 3]), 123, ["art"]):
+            pg("DELETE FROM user_kv WHERE uid=? AND k LIKE 'memory.%'", (U,))
+            data = {"settings": {"memory.db": "111", "memory.required": bad}}
+            try:
+                with db.connect() as c, c:
+                    r2 = userbackup._import_memory(c, U, data, {111: new_db}, {new_db})
+                v = pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.required'", (U,))
+                ok(f"Backup mit memory.required {str(bad)[:30]!r}: eingespielt, kein Schluessel", r2 is True and not v, (r2, v))
+            except Exception as ex:  # noqa: BLE001
+                ok(f"Backup mit memory.required {str(bad)[:30]!r}: keine Ausnahme", False, repr(ex))
     finally:
         from saga.userdata import delete_user_data
         delete_user_data(U, drop_user=True)
