@@ -456,6 +456,7 @@
         var stw = el('p', 'kj-dstate'); stw.appendChild(el('strong', null, d.state_text));
         if (d.reason_text) stw.appendChild(document.createTextNode(' – ' + d.reason_text));
         detailEl.appendChild(stw);
+        if (d.state === 'wartet_dich') detailEl.appendChild(waitBar(id, d));   // 2504 (R6): gleich unter dem Grund
         if (d.state === 'wartet_ok' && d.plan && d.plan.steps) {
           detailEl.appendChild(planCard(d.plan, { live: live, onDone: function (s, job) { onDone(s, job); open(job, true); } }));
         } else {
@@ -496,11 +497,41 @@
         var back2 = actK && detailEl.querySelector('.kj-change[data-change="' + actK[0] + '"] .' + actK[1]);
         if (back2 && !focusIt) { try { back2.focus(); } catch (e) { /* egal */ } }
         else if (keep) { try { h.focus(); } catch (e) { /* egal */ } }
-        if (d.actions.indexOf('cancel') >= 0 && d.state !== 'wartet_ok') {
+        if (d.actions.indexOf('cancel') >= 0 && d.state !== 'wartet_ok' && d.state !== 'wartet_dich') {
           detailEl.appendChild(btn(T('Auftrag abbrechen'), 'kj-cancel', function () {
             api('POST', '/api/ai/jobs/' + id + '/cancel', {}).then(function (r) { say(live, r.text || r.state_text); open(id); refresh(); }).catch(function (e) { HK.toast(e.message); });
           }));
         }
+    }
+    // "Wartet auf dich" (2504, R6 "Rechte weg"): Nochmal (der Server prueft die Rechte neu; fehlen sie noch, bleibt der
+    // Auftrag und die Antwort sagt warum) · Als Aufgabe anlegen (wie bei der Absage: Plan-Karte, die Freigabe ersetzt
+    // diesen Auftrag - "Lieber nicht" laesst ihn stehen) · Auftrag abbrechen
+    function waitBar(id, d) {
+      var wrap = el('div', 'kj-waitbox'), bar = el('div', 'kj-actions kj-waitbar'), err = el('p', 'kj-err');
+      err.setAttribute('role', 'alert'); err.hidden = true;
+      if (d.actions.indexOf('retry') >= 0) {
+        var again = btn(T('Nochmal'), 'btn-primary kj-retry', function () {
+          again.disabled = true; err.hidden = true;
+          api('POST', '/api/ai/jobs/' + id + '/retry', {}).then(function (r) { watch[id] = 1; say(live, r.say || r.state_text); open(id, true); refresh(); })
+            .catch(function (e) { again.disabled = false; err.hidden = false; err.textContent = e.message; if (e.status === 409) reopen(); });
+        });
+        bar.appendChild(again);
+      }
+      var alt = d.alternative;
+      if (alt && d.actions.indexOf('as_task') >= 0) {
+        bar.appendChild(btn(alt.label || T('Als Aufgabe anlegen'), 'kj-astask', function () {
+          var extra = { recipe: alt.recipe, fields: alt.fields, replaces: alt.replaces };
+          if (opts.giveAlt) { opts.giveAlt(d.request || '', extra, alt.label || T('Als Aufgabe anlegen')); return; }
+          close(); give(d.request || ' ', extra);
+        }));
+      }
+      if (d.actions.indexOf('cancel') >= 0) {
+        bar.appendChild(btn(T('Auftrag abbrechen'), 'btn-quiet kj-cancel', function () {
+          api('POST', '/api/ai/jobs/' + id + '/cancel', {}).then(function (r) { say(live, r.text || r.state_text); open(id); refresh(); }).catch(function (e) { HK.toast(e.message); });
+        }));
+      }
+      wrap.appendChild(bar); wrap.appendChild(err);
+      return wrap;
     }
     function close() {
       var last = openId;

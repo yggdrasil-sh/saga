@@ -7,6 +7,7 @@ Einen Pfad je Endpunkt, nur unter /api/ai/jobs/... (damit die Schluesselregeln u
   PUT  /api/ai/jobs/{id}/plan            "Aendern": {plan_v, edits: [{n, args}]} -> neuer plan_v/plan_hash
   POST /api/ai/jobs/{id}/approve         "Passt, los": {plan_v, plan_hash} (sig kommt mit K-E, Schritte nach aussen)
   POST /api/ai/jobs/{id}/cancel          "Lieber nicht" / "Auftrag abbrechen"
+  POST /api/ai/jobs/{id}/retry           "Nochmal" aus "Wartet auf dich" (Rechte wieder da - der Server prueft neu, 2504)
   POST /api/ai/jobs/{id}/undo            Rueckgaengig: {change?} - Konflikt 409 {code: changed, version_url}
   GET  /api/ai/jobs/{id}/changes/{c}/before   "alte Fassung holen"
 Schluessel: Sitzung (Web, Apps nach /app/resume mit hkd_) mit Kopf X-Saga: 1; hk_ (Widget) nur GET der Liste;
@@ -32,6 +33,9 @@ LIST_MAX = 200
 DONE_DAYS = 30                       # "Fertig" zeigt Auftraege der letzten 30 Tage
 GROUP_ORDER = ("wartet_auf_dich", "laeuft", "fertig", "nicht_geklappt")
 UNDO_WAIT = 3.0                      # s: so lange wartet undo auf den Worker (danach Antwort mit dem Zwischenstand)
+# "Nochmal" (2504, UX R6 "Rechte weg"): nur, wenn der Auftrag wegen fehlender Rechte wartet - Zugriff auf ein Ziel, KI bzw.
+# Schritte nach aussen fuer die Person, Einwilligung. Konflikt/abgemeldet/Konto bleiben "Neu geben" bzw. "Abbrechen".
+RETRY_REASONS = ("kein_zugriff", "ai", "ai_act", "einwilligung")
 
 
 def state_text(st):
@@ -61,6 +65,7 @@ def reason_text(state, sub, reason):
          "konto_gesperrt": t("Das Konto ist gesperrt."), "konto_weg": t("Das Konto gibt es nicht mehr."),
          "modell": t("{name} war zu lange nicht erreichbar.", name=name),
          "plan_geaendert": t("Der Plan wurde verändert – nichts wurde ausgeführt."),
+         "ersetzt": t("Stattdessen als Aufgabe angelegt."),
          "abgelaufen": t("Nicht freigegeben – der Vorschlag ist verfallen."),
          "ungueltig": t("Das hat nicht geklappt – die Angaben passten nicht."),
          "werkzeug": t("Das hat nicht geklappt."), "intern": t("Das hat nicht geklappt."), "versuche": t("Das hat nicht geklappt."),
@@ -149,6 +154,8 @@ def _event_text(kind, d, labels):
         return t("Plan geändert – bitte neu freigeben")
     if kind == "approve":
         return t("Freigegeben") + (f" · {d['dev']}" if d.get("dev") else "")
+    if kind == "retry":
+        return t("Nochmal gestartet") + (f" · {d['dev']}" if d.get("dev") else "")
     if kind == "undo":
         if d.get("requested"):
             return t("Rückgängig angestoßen")
@@ -208,12 +215,30 @@ def detail(uid, job_id):
     acts = []
     if r[2] == "wartet_ok":
         acts += ["approve", "edit", "cancel"]
-    elif r[2] in ("laeuft", "wartet_dich"):
+    elif r[2] == "wartet_dich":                                  # 2504 (R6): Nochmal / Als Aufgabe anlegen / Abbrechen
+        alt = _as_task(r[0], r[1], pj)
+        acts += (["retry"] if r[4] in RETRY_REASONS else []) + (["as_task"] if alt else []) + ["cancel"]
+        if alt:
+            out["alternative"] = alt
+    elif r[2] == "laeuft":
         acts.append("cancel")
     elif r[2] == "erledigt" and any(x["can_undo"] for x in changes):
         acts.append("undo")
     out["actions"] = acts
     return out
+
+
+def _as_task(job_id, title, pj):
+    """2504: "Als Aufgabe anlegen" fuer einen wartenden Auftrag - wie refuse.alternative ({recipe, fields: {text}, label}),
+    dazu replaces: POST /api/ai/jobs mit diesem Rezept legt einen Plan an, der den Auftrag mit seiner Freigabe ersetzt
+    (jobs.approve). Text wie bei der Absage aus der Bitte (ai_plan._alt_text), sonst der Titel; nur mit eingeschaltetem
+    Rezept "aufgabe"."""
+    if not any(x.get("id") == "aufgabe" for x in ai_plan.recipes()):
+        return None
+    text = ai_plan._alt_text(pj.get("request") or "") or ai_plan._alt_text(title or "")
+    if not text:
+        return None
+    return {"recipe": "aufgabe", "fields": {"text": text[:200]}, "label": t("Als Aufgabe anlegen"), "replaces": job_id}
 
 
 def _done_word(target):
@@ -338,12 +363,13 @@ def to_thread(uid, text, choice, recipe, res, shared=None):
 
 
 def plan_job(uid, text, *, note=None, choice=None, recipe=None, fields=None, source="saga", emit_status=None, stop=None,
-             into_thread=False, shared=None, input="text"):
+             into_thread=False, shared=None, input="text", replaces=None):
     """Planen (ai_plan.plan) und - aus dem Gespraech - die Zuege anlegen -> Ergebnis (dict). Die Zuege entstehen immer,
     sobald es einen Auftrag gibt, auch wenn die Verbindung inzwischen gerissen ist (pweb 4: sonst ein verwaister Auftrag
     ohne Zug im Verlauf); genau einmal je Bitte - nur hier, nie beim Laden des Gespraechs."""
     res = dict(ai_plan.plan(uid, text, note=note, choice=choice, recipe=recipe, fields=fields, source=source,
-                            emit_status=emit_status, stop=stop, shared=shared, dictated=input == "dictation"))
+                            emit_status=emit_status, stop=stop, shared=shared, dictated=input == "dictation",
+                            replaces=replaces))
     if into_thread:
         to_thread(uid, text, choice, recipe, res, shared=shared)
     return res
@@ -352,8 +378,10 @@ def plan_job(uid, text, *, note=None, choice=None, recipe=None, fields=None, sou
 @router.post("/api/ai/jobs")
 async def api_jobs_create(request: Request):
     """{text, source?, context?: {note}, choice?, thread?, shared?, input?} oder {recipe: <kennung>, fields: {...}} (Rezept direkt,
-    ohne Modell - z. B. "Als Aufgabe anlegen"). thread: true = aus dem Gespraech im Ort "Saga" (Zuege im Verlauf,
-    to_thread). source "share" + shared {text, url, title, from} = Teilen -> Auftrag (K-G 2275, parse_shared): geteilter
+    ohne Modell - z. B. "Als Aufgabe anlegen"; replaces: <auftrag> nur mit recipe "aufgabe" und nur fuer einen eigenen
+    Auftrag in "Wartet auf dich" - der neue Plan ersetzt ihn mit seiner Freigabe, 2504). thread: true = aus dem Gespraech
+    im Ort "Saga" (Zuege im Verlauf, to_thread).
+    source "share" + shared {text, url, title, from} = Teilen -> Auftrag (K-G 2275, parse_shared): geteilter
     Inhalt nur als Daten (ai_plan), nur mit Faehigkeit ai_act (RT-17), eigene Worte in text duerfen leer sein.
     Antwort text/event-stream: status {phase}, dann plan | ask | refuse | error (mit thread zusaetzlich turn)."""
     uid, err = _who(request)
@@ -379,6 +407,10 @@ async def api_jobs_create(request: Request):
         return JSONResponse({"error": ai_stt.message("input"), "code": "input"}, status_code=400)
     if recipe is None and not text.strip() and shared is None:
         return _bad(t("Bitte sag mir, was ich tun soll."))
+    replaces = b.get("replaces")                                     # 2504: "Als Aufgabe anlegen" aus "Wartet auf dich"
+    if replaces is not None and (isinstance(replaces, bool) or not isinstance(replaces, int) or not 0 < replaces < 2 ** 63
+                                 or recipe != "aufgabe" or shared is not None):
+        return _bad(t("ungültige Angabe"))
     ctxb = b.get("context") if isinstance(b.get("context"), dict) else {}
     note = ctxb.get("note")
     choice = b.get("choice") if isinstance(b.get("choice"), str) and len(b["choice"]) <= 200 else None
@@ -392,6 +424,13 @@ async def api_jobs_create(request: Request):
     from saga import ai_saga                                          # K-I (2269, K19/RT-36): Planen erst nach der Einwilligung
     if not await asyncio.to_thread(ai_saga.consent_ok, uid):
         return ai_saga.consent_needed()
+    if replaces is not None:
+        old = await asyncio.to_thread(jobs.state_of, replaces)
+        if not old or old["uid"] != uid or old["kind"] != ai_plan.KIND:
+            return _bad("not found", 404)
+        if old["state"] != "wartet_dich":
+            return JSONResponse({"error": t("Dieser Auftrag wartet nicht mehr auf dich."), "code": "state", "state": old["state"],
+                                 "state_text": state_text(old["state"])}, status_code=409, headers=NO_STORE)
     c, gerr = await ai._gate(uid)                                     # eine Anfrage je Person (Fragen-Spur)
     if gerr is not None:
         return gerr
@@ -416,7 +455,7 @@ async def api_jobs_create(request: Request):
         try:
             res = plan_job(uid, text, note=note, choice=choice, recipe=recipe, fields=fields, source=source,
                            emit_status=lambda d: put(("status", d)), stop=halt.is_set, into_thread=into_thread, shared=shared,
-                           input=inp)
+                           input=inp, replaces=replaces)
             put(("res", res))
         except Exception as ex:  # noqa: BLE001 - nie Inhalte loggen
             print(f"ai_jobs: {type(ex).__name__}: {ex}", flush=True)
@@ -548,6 +587,53 @@ async def api_jobs_cancel(jid: str, request: Request):
         return 200, {"ok": True, "state": "abgebrochen", "state_text": state_text("abgebrochen"),
                      "text": t("Abgebrochen – nichts ist passiert.") if r[0] == "wartet_ok" else t("Abgebrochen.")}
     st, out = await asyncio.to_thread(run)
+    return JSONResponse(out, status_code=st, headers=NO_STORE)
+
+
+def _retry(uid, i, dev):
+    """ "Nochmal" (2504): Rechte fuer die offenen Schritte neu pruefen (jobs._precheck wie vor jedem Schritt, dazu
+    tools.check_plan wie beim Planen: Ziele noch da und erlaubt), dann derselbe Plan ab dem offenen Schritt weiter."""
+    with _db() as c:
+        r = c.execute("SELECT state, reason, plan FROM job WHERE id=? AND uid=? AND kind=?", (i, uid, ai_plan.KIND)).fetchone()
+        if not r:
+            return 404, {"error": "not found"}
+        if r[0] != "wartet_dich":
+            return 409, {"error": t("Dieser Auftrag wartet nicht mehr auf dich."), "code": "state", "state": r[0],
+                         "state_text": state_text(r[0])}
+        if r[1] not in RETRY_REASONS:
+            return 409, {"error": t("Das lässt sich so nicht noch einmal starten – gib den Auftrag bitte neu."),
+                         "code": "reason", "reason": r[1]}
+        steps = c.execute("SELECT tool, klass, args FROM job_step WHERE job_id=? AND state IN ('offen','laeuft','wartet') "
+                          "ORDER BY n", (i,)).fetchall()
+        why = jobs._precheck(c, uid, "out" if any(x[1] == "out" for x in steps) else "own")
+    if why is None and steps:
+        pj = r[2] if isinstance(r[2], dict) else {}
+        if ai_plan.rights(uid, [{"tool": x[0], "args": x[2] or {}} for x in steps], pj.get("reads") or []):
+            why = "kein_zugriff"
+    if why is not None:                                      # Auftrag bleibt, wie er ist (Wartet auf dich)
+        msg = t("Darauf darf ich immer noch nicht zugreifen – nichts wurde geändert.") if why == "kein_zugriff" \
+            else reason_text("wartet_dich", None, why) or t("Dafür fehlt dir die Berechtigung.")
+        return 409, {"error": msg, "code": "rights", "reason": why, "state": "wartet_dich"}
+    if not jobs.resume(i, uid, reasons=RETRY_REASONS, dev=dev or ""):
+        s = jobs.state_of(i) or {}
+        return 409, {"error": t("Dieser Auftrag wartet nicht mehr auf dich."), "code": "state", "state": s.get("state")}
+    return 200, {"ok": True, "state": "laeuft", "state_text": state_text("laeuft"), "say": ai_plan.say("start", uid=uid)}
+
+
+@router.post("/api/ai/jobs/{jid}/retry")
+async def api_jobs_retry(jid: str, request: Request):
+    uid, err = _who(request)
+    if err is not None:
+        return err
+    i = _jid(jid)
+    if not i:
+        return _bad("not found", 404)
+    if not await asyncio.to_thread(_allowed, uid):
+        return _bad(t("Der KI-Assistent ist für dich nicht eingeschaltet."), 403)
+    from saga import ai_saga                                          # K-I (2269): Nochmal erst nach der Einwilligung
+    if not await asyncio.to_thread(ai_saga.consent_ok, uid):
+        return ai_saga.consent_needed()
+    st, out = await asyncio.to_thread(_retry, uid, i, _device(request))
     return JSONResponse(out, status_code=st, headers=NO_STORE)
 
 

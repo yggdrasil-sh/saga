@@ -402,15 +402,41 @@ def approve(job_id, uid, plan_v, plan_hash_, dev=None):
                 return False
             _event(c, job_id, "approve", t, dev=dev, plan_v=plan_v)
         ok = _to(c, job_id, "wartet_ok", "laeuft", t, where=" AND uid=? AND plan_v=? AND plan_hash=?", args=(uid, plan_v, plan_hash_))
+        if ok:
+            _replaced(c, job_id, uid, t)
     if ok:
         _crash("after_approve")
     return ok
 
 
-def resume(job_id, uid):
-    """wartet_dich -> laeuft (die Person hat nachgebessert); fehlt weiter etwas, landet er beim naechsten Schritt wieder dort."""
+def _replaced(c, job_id, uid, t):
+    """Bugs-DB 2504: ein Plan mit plan.replaces ("Als Aufgabe anlegen" aus "Wartet auf dich") ersetzt mit seiner Freigabe
+    den wartenden Auftrag - in derselben Transaktion. Laeuft der inzwischen wieder ("Nochmal") oder ist er beendet,
+    bleibt er, wie er ist; "Lieber nicht" auf dem neuen Plan laesst ihn ebenso stehen."""
+    r = c.execute("SELECT plan->>'replaces' FROM job WHERE id=?", (job_id,)).fetchone()
+    old = int(r[0]) if r and r[0] and str(r[0]).isdigit() and len(str(r[0])) < 19 else None
+    if old is None or old == job_id:
+        return False
+    if not c.execute("SELECT 1 FROM job WHERE id=? AND uid=? AND state='wartet_dich' FOR UPDATE", (old, uid)).fetchone():
+        return False
+    c.execute("DELETE FROM job_wait WHERE job_id=?", (old,))
+    return _to(c, old, "wartet_dich", "abgebrochen", t, reason="ersetzt", where=" AND uid=?", args=(uid,))
+
+
+def resume(job_id, uid, reasons=None, dev=None):
+    """wartet_dich -> laeuft (die Person hat nachgebessert); fehlt weiter etwas, landet er beim naechsten Schritt wieder dort.
+    reasons: nur bei einem dieser Gruende; dev (Knopf "Nochmal", saga/ai_jobs.py, 2504): Ereignis "retry" {dev, reason}
+    in derselben Transaktion VOR dem Zustandswechsel (wie approve). Der Zustandswechsel zaehlt als neue Freigabe
+    (approved_at) - derselbe Plan (plan_v/plan_hash) laeuft ab dem offenen Schritt weiter, Erledigtes wird nicht wiederholt."""
+    t = now()
     with acting(None), _db() as c, c:
-        return _to(c, job_id, "wartet_dich", "laeuft", now(), where=" AND uid=?", args=(uid,))
+        if reasons is not None or dev is not None:
+            r = c.execute("SELECT state, reason FROM job WHERE id=? AND uid=? FOR UPDATE", (job_id, uid)).fetchone()
+            if not r or r[0] != "wartet_dich" or (reasons is not None and r[1] not in reasons):
+                return False
+            if dev is not None:
+                _event(c, job_id, "retry", t, dev=dev, reason=r[1])
+        return _to(c, job_id, "wartet_dich", "laeuft", t, where=" AND uid=?", args=(uid,))
 
 
 def cancel(job_id, uid, reason="person"):

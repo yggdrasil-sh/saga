@@ -327,11 +327,13 @@ Pfaden unter `/api/ai/jobs` `403`, nie `2xx` (RT-42) – auch auf Pfaden, die es
 |---|---|
 | `POST /api/ai/jobs` (SSE) `{text, context?: {note}, choice?, source?, thread?}` | Auftrag geben. Ereignisse: `status {phase, text}` (zuerst), dann genau eines von `plan`, `ask {question, choices[]}`, `refuse {zug, case, text, alternative?}`, `error {status, error}`. `thread: true` = aus dem Gespräch im Ort „Saga“ (Abschnitt 11.7): Bitte und Ergebnis stehen als Züge im Verlauf, das Ereignis trägt zusätzlich `turn` |
 | `POST /api/ai/jobs` `{recipe: "aufgabe", fields: {text}, text?}` | Rezept direkt, ohne Modell (Knopf „Als Aufgabe anlegen“ aus `refuse.alternative`). Nur die Kennung eines eingeschalteten Rezepts – ein Rezept-Objekt ist 400. `alternative.fields.text` ist ein kurzer Titel (erste Zeile/erster Satz, höchstens 80 Zeichen, Befehlsform bleibt – 2509); die ganze Bitte als `text` mitschicken, sie steht dann im Detail als `request` (Aufgaben haben kein Beschreibungsfeld) |
+| `POST /api/ai/jobs` `{recipe: "aufgabe", fields, text, replaces: <id>}` | „Als Aufgabe anlegen“ aus „Wartet auf dich“ (2504): Felder aus `detail.alternative`. Ergebnis wie oben (Plan-Karte); erst die Freigabe dieses Plans bricht den wartenden Auftrag ab (`reason` `ersetzt`, „Stattdessen als Aufgabe angelegt.“), „Lieber nicht“ lässt ihn stehen. `replaces` nur mit Rezept `aufgabe` (sonst 400), fremder Auftrag 404, Auftrag wartet nicht mehr 409 `code: state` |
 | `GET /api/ai/jobs[?group=wartet_auf_dich|laeuft|fertig|nicht_geklappt]` | Liste: `{groups: [{key, label, items: [{id, title, state, state_text, sub, group, line, created, updated, plan_v}]}], counts}` – immer die 4 Gruppen in dieser Reihenfolge, „Fertig“ = letzte 30 Tage |
-| `GET /api/ai/jobs/{id}` | Detail: `state`/`state_text` (genaues Wort), `reason_text`, `plan` (wie Ereignis `plan`), `edited` (wie `plan.edited`), `request` (die Bitte im Wortlaut), `approved {at, device}`, `changes[]`, `report` (bei Erledigt/Zurückgenommen), `events[] {at, kind, text}` (Protokoll), `actions[]` |
+| `GET /api/ai/jobs/{id}` | Detail: `state`/`state_text` (genaues Wort), `reason_text`, `plan` (wie Ereignis `plan`), `edited` (wie `plan.edited`), `request` (die Bitte im Wortlaut), `approved {at, device}`, `changes[]`, `report` (bei Erledigt/Zurückgenommen), `events[] {at, kind, text}` (Protokoll), `actions[]`, bei „Wartet auf dich“ `alternative` |
 | `PUT /api/ai/jobs/{id}/plan` `{plan_v, edits: [{n, args}]}` | „Ändern“: nur die Felder aus `steps[].edit`. Antwort = neuer Plan (`plan_v`+1, neuer `plan_hash`, `edited: true`); die alte Freigabe gilt nicht mehr. 409 = veraltet, 400 = Text mit Adresse/Erwähnung oder festes Feld |
 | `POST /api/ai/jobs/{id}/approve` `{plan_v, plan_hash}` | „Passt, los“ → `{state: "laeuft", say}`. 409 `code: stale` (Plan geändert) bzw. `code: state` (schon freigegeben/abgebrochen). Zweimal gleichzeitig = genau eine Freigabe |
 | `POST /api/ai/jobs/{id}/cancel` | „Lieber nicht“ / „Auftrag abbrechen“ → `{state: "abgebrochen", text}` |
+| `POST /api/ai/jobs/{id}/retry` | „Nochmal“ aus „Wartet auf dich“ (2504) → `{state: "laeuft", say}`. Nur bei fehlenden Rechten (`reason` `kein_zugriff`, `ai`, `ai_act`, `einwilligung`); der Server prüft die Rechte für die offenen Schritte neu. 409 `code: rights` `{reason, error}` = fehlen noch (Auftrag wartet weiter, `error` zeigen), `code: reason` = anderer Grund (neu geben oder abbrechen), `code: state` = wartet nicht mehr. 403 wie bei `approve` (KI aus, Einwilligung fehlt) |
 | `POST /api/ai/jobs/{id}/undo` `{change?}` | Rückgängig – ganz oder eine Änderung. 409 `{code: "changed", why, why_text, version_url}` = das Ziel wurde seitdem geändert (nie still überschreiben); `version_url` ist `null`, wenn es keine alte Fassung gibt (Aufgaben, Termine, neue Seiten). Einen Termin, den es nicht mehr gibt (von Hand gelöscht), zählt der Server als zurückgenommen: `200 {ok, already: true, text: "Schon erledigt – …"}` statt 409 |
 | `GET /api/ai/jobs/{id}/changes/{c}/before` | „Alte Fassung holen“: `{target, title, text}` (Klartext 30 Tage nach Ende) |
 
@@ -369,6 +371,18 @@ für Aufgaben, Termine und neu angelegte Seiten ist er `null` (vorher zeigte der
 `version_url` in den 409-Antworten von `…/undo`.
 
 **Live:** `ai.job.changed {id, state, sub, plan_v}` an die Besitzerin (nur Kennungen) – Liste/Detail neu laden.
+
+**`actions[]`** (Knöpfe im Detail): `wartet_ok` → `approve`, `edit`, `cancel`; `laeuft` → `cancel`; `erledigt` mit
+zurücknehmbarer Änderung → `undo`; **`wartet_dich`** (2504, UX R6) → `retry` („Nochmal“, nur bei fehlenden Rechten),
+`as_task` („Als Aufgabe anlegen“), `cancel` – in dieser Reihenfolge, direkt unter `reason_text`, je ≥ 44 pt. Zu `as_task`
+gehört `alternative {recipe: "aufgabe", fields: {text}, label, replaces}` (wie `refuse.alternative`; fehlt, wenn das
+Rezept ausgeschaltet ist). „Nochmal“ läuft mit demselben freigegebenen Plan (`plan_v`/`plan_hash` unverändert) ab dem
+offenen Schritt weiter – Erledigtes wird nicht wiederholt; im Protokoll steht „Nochmal gestartet · Gerät“. Fehlt beim
+nächsten Schritt doch wieder etwas, wartet der Auftrag erneut. Ältere Server kennen `retry`/`as_task` nicht – Apps zeigen
+dann nur „Auftrag abbrechen“.
+
+**Rückfrage** (`ask.question`): Modelltext, läuft wie die übrigen Modelltexte durch den Stilprüfer (Abschnitt 9, Zug
+`ask`); verwirft er sie, kommt die neutrale Frage „Was davon meinst du?“ (Systemtext) – `choices` bleiben unverändert.
 
 **Protokoll und Titel** (web-saga): Das Ereignis „Freigegeben“ steht vor „Läuft“ (beide in derselben Transaktion).
 Ohne Titel des Modells nimmt der Server den Text des ersten Schritts, beim Eintragen die erste Zeile des Wortlauts,

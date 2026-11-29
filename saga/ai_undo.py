@@ -304,7 +304,9 @@ def compensate(c, job, change):
 
 def _restore_note(uid, nid, b, rev_after, target, job_id, cid):
     """Alten Stand ueber die Versionen wiederherstellen (wie "Version wiederherstellen" im Web): erst den Vorher-Stand
-    als Version ablegen, dann zurueckholen - der jetzige Stand bleibt im Verlauf."""
+    als Version ablegen, dann zurueckholen - der jetzige Stand bleibt im Verlauf. rev-Pruefung, Vorher-Stand und
+    Zurueckholen in EINER Transaktion unter der Zeilensperre (Bugs-DB 2504: kein Speichern dazwischen); klappt das
+    Zurueckholen nicht, wird auch der Vorher-Stand nicht abgelegt."""
     from saga import page_tools
     from saga.notes import _insert_version
     with _db() as c, c:
@@ -313,9 +315,9 @@ def _restore_note(uid, nid, b, rev_after, target, job_id, cid):
             raise jobs.UndoConflict(target, old_url(job_id, cid, b), "changed")
         _insert_version(c, r[0], nid, (b.get("title"), b.get("body"), b.get("format")), time.time(), uid)
         vid = c.execute("SELECT MAX(id) FROM note_version WHERE uid=? AND note_id=?", (r[0], nid)).fetchone()[0]
-    res = page_tools.version_restore(uid, nid, vid)
-    if getattr(res, "status_code", 200) != 200:
-        raise jobs.UndoConflict(target, old_url(job_id, cid, b), "no_access")
+        res = page_tools.version_restore(uid, nid, vid, conn=c)
+        if getattr(res, "status_code", 200) != 200:          # Ausnahme im with -> Rollback (auch der Vorher-Stand)
+            raise jobs.UndoConflict(target, old_url(job_id, cid, b), "no_access")
 
 
 def _restore_props(uid, rid, b, target, job_id, cid):

@@ -89,6 +89,9 @@
 .kj-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.15rem;font-size:14px}
 .kj-time{color:var(--muted);margin-right:.3rem}
 .kj-cancel{align-self:flex-start}
+/* 2504 (R6): "Wartet auf dich" - Nochmal · Als Aufgabe anlegen · Auftrag abbrechen gleich unter dem Grund */
+.kj-waitbox{display:flex;flex-direction:column;gap:.4rem}
+.kj-waitbar .btn{min-height:44px}
 @media (max-width:760px){.kj-actions .kj-go{flex:1 1 100%;min-height:44px}.kj-actions .kj-no{margin-left:0}.kj-card .btn,.kj-chip{min-height:44px}}
 .ai-jobs{flex:1;min-height:0;display:flex;flex-direction:column}
 /* 2.6 (Bugs-DB 2275 K-G): Herkunft eines Plans aus geteiltem Inhalt; Warnung mit Symbol und Text (nie nur Farbe) */

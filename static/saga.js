@@ -582,7 +582,9 @@
     if (k === 'jobs') {
       if (!G.jobs) G.jobs = HKJobs.mount($('sg-jobs'), { form: false, give: function (text) {
         tab('talk', false); if (!consentOk() || dictBusy()) return;   // ohne Einwilligung: nur die Kennenlernen-Karte, nichts ans Modell
-        setMode('job'); dictText(text); submit(); } });
+        setMode('job'); dictText(text); submit(); },
+        // 2504: "Als Aufgabe anlegen" aus "Wartet auf dich" - wie der Knopf der Absage (Rezept, replaces), Plan-Karte im Gespraech
+        giveAlt: function (text, extra, said) { tab('talk', false); if (!consentOk() || dictBusy()) return; giveJob(text || ' ', extra, said); } });
       else G.jobs.refresh();
     }
     try { history.replaceState(null, '', k === 'jobs' ? '/saga?tab=jobs' : '/saga'); } catch (e) { /* egal */ }

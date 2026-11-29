@@ -246,6 +246,23 @@ def say(zug, fields=None, lang=None, uid=None, job_id=None):
     return _neutral(zug, fields)
 
 
+def ask_text(uid, question, material=(), lang=None):
+    """Rueckfrage des Modells (Bugs-DB 2504): nach der Link-/Laengenpruefung in check() durch denselben Stilpruefer wie die
+    uebrigen Modelltexte (saga.ai_say.check_gap, Zug ask, Luecke question: P1-P13; P10 Fakten-Anker gegen material =
+    Bitte, Auswahl, Seitentitel). Bereinigt (P7 Format, P9 Ausrufe/Emoji) -> der bereinigte Text; verworfen -> neutraler
+    Systemtext, die Auswahl (Chips) bleibt und traegt die Frage. Ohne saga.ai_say (Rolle kh) unveraendert."""
+    m = _ai_say()
+    if m is None or not hasattr(m, "check_gap"):
+        return question
+    try:
+        out, _rules = m.check_gap("ask", "question", question, lang or i18n.get_lang(), _persona(m, uid),
+                                  {"material": [x for x in material if isinstance(x, str) and x]}, "card")
+    except Exception as ex:  # noqa: BLE001 - nie wegen eines Satzes scheitern; dann der neutrale Satz
+        print(f"ai_plan: ask {type(ex).__name__}", flush=True)
+        out = None
+    return out.strip() if isinstance(out, str) and out.strip() else t("Was davon meinst du?")
+
+
 # --- Texte pruefen ------------------------------------------------------------------------------------------------
 def _bad_text(s, wiki=True):
     """Adresse, Link, Bild, HTML, Seitenverweis [[…]], Erwaehnung/Mail-Adresse oder Steuer-/Richtungszeichen im Text?
@@ -910,14 +927,16 @@ def _ask_model(uid, c, msgs, schema, emit_status, stop):
 
 
 def plan(uid, q, *, note=None, choice=None, recipe=None, fields=None, source="saga", emit_status=None, stop=None, cfg=None,
-         shared=None, dictated=False):
+         shared=None, dictated=False, replaces=None):
     """Bitte -> Result. recipe/fields: Rezept direkt (ohne Modell, z. B. "Als Aufgabe anlegen"); sonst Kontext waehlen,
     Modell fragen (Schema, Rueckfall Zeilenformat), pruefen, hoechstens einmal reparieren, Auftrag anlegen.
     shared (K-G 2275, geprueft von ai_jobs.parse_shared): geteilter Inhalt {text, url, title, from} - fremder Inhalt (K17):
     nur im Datenrahmen, Kontext nur ueber die eigenen Worte und den Titel (K7/RT-04), eigene Worte leer -> Systembitte;
     gespeichert als plan.shared + plan.origin (Warnung aus ai_origin ohne Modell), reads + SHARE_REF erst nach rights().
     dictated (K-F 2274, input "dictation"): die Bitte bleibt die Bitte der Person (kein Datenrahmen), plan.origin
-    {kind: dictation, warn} - warn nur bei ai_origin strong/exfil (eine Anrede allein warnt beim Diktat nicht)."""
+    {kind: dictation, warn} - warn nur bei ai_origin strong/exfil (eine Anrede allein warnt beim Diktat nicht).
+    replaces (2504, nur mit recipe; geprueft von saga/ai_jobs.py): wartender Auftrag, den dieser Plan mit der Freigabe
+    ersetzt ("Als Aufgabe anlegen" aus "Wartet auf dich") - plan.replaces, jobs.approve bricht ihn dann ab."""
     pc = settings_raw() if cfg is None else cfg
     lvl = level(pc)
     if lvl == "answers":
@@ -939,7 +958,7 @@ def plan(uid, q, *, note=None, choice=None, recipe=None, fields=None, source="sa
         probs = rights(uid, res["steps"], reads)
         if probs:
             return Result(type="error", status=403, error=t("Dafür fehlt dir die Berechtigung."), problems=probs)
-        return _store(uid, res, reads, lvl, q or res["title"], source)
+        return _store(uid, res, reads, lvl, q or res["title"], source, replaces=replaces)
     if not q:
         return Result(type="error", status=400, error=t("Bitte sag mir, was ich tun soll."))
     c = ai.cfg()
@@ -982,7 +1001,10 @@ def plan(uid, q, *, note=None, choice=None, recipe=None, fields=None, source="sa
     except ai.AIError:
         return _refuse("down", "model", uid=uid)
     if kind == "ask":
-        return Result(type="ask", question=res["question"], choices=res["choices"], zug="ask")
+        mat = [q, own, choice or ""] + list(res["choices"]) + [tt for _i, tt in cands]
+        if shared is not None:
+            mat += [shared.get("title") or "", (shared.get("text") or "")[:SHARE_TO_MODEL]]
+        return Result(type="ask", question=ask_text(uid, res["question"], mat), choices=res["choices"], zug="ask")
     if kind == "refuse":
         return _refuse("cant", "model", alt, uid=uid)
     if shared is not None:
@@ -997,9 +1019,9 @@ def dictation_origin(q):
     return {"kind": "dictation", "warn": bool({"strong", "exfil"} & set(why))}
 
 
-def _store(uid, res, reads, lvl, q, source, shared=None, dictated=False):
+def _store(uid, res, reads, lvl, q, source, shared=None, dictated=False, replaces=None):
     """Gepruefter Plan -> Auftrag (wartet_ok) -> Result(type=plan, ...). shared (K-G 2275): plan.shared/plan.origin,
-    reads + SHARE_REF (nach rights() - check_plan kennt die Kennung nicht)."""
+    reads + SHARE_REF (nach rights() - check_plan kennt die Kennung nicht). replaces (2504): plan.replaces."""
     steps = res["steps"]
     reads = list(dict.fromkeys(list(reads) + [r for s in steps if tools.get(s["tool"]).klass == "read"
                                               for r in tools.get(s["tool"]).refs(s["args"])]))[:tools.PLAN_READS]
@@ -1018,6 +1040,8 @@ def _store(uid, res, reads, lvl, q, source, shared=None, dictated=False):
                  "origin": {"kind": "share", "host": host, "from": shared.get("from") or "app", "warn": bool(warn)}}
     elif dictated:
         extra = {"origin": dictation_origin(q)}
+    if replaces is not None:
+        extra["replaces"] = int(replaces)
     first = steps[0]["args"] if steps else {}
     sv = {"recipe": res.get("recipe"), "item": res["title"], "deadline": first.get("due") or first.get("start")}
     pj = {"v": 1, "level": lvl, "recipe": res.get("recipe"), "reads": reads, "labels": labels, "title": res["title"],

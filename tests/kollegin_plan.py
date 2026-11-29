@@ -19,6 +19,8 @@ Prueft (im Prozess gegen DATABASE_URL + Fake-Modell tests/fakeai.py, dazu HTTP g
 - API: 4 Gruppen, Detail mit Zustandswort und Protokoll, SSE status/plan/ask/refuse, Schluessel (Sitzung; hk_ nur
   GET-Liste; sga_ ueberall 403, nie 2xx - RT-42), fremder Auftrag 404, Live-Ereignis ai.job.changed, Melden where=job.
 - Modell weg (fake-500) -> Hinweis, kein Auftrag; Budget leer -> zurueckgestellt-Satz; hoechstens 5 offene Auftraege.
+- 2504: "Wartet auf dich" (R6) - Nochmal (Rechte neu geprueft: ohne Zugriff 409 rights, mit Zugriff derselbe Plan zu Ende),
+  Als Aufgabe anlegen (replaces: ersetzt erst mit der Freigabe), Rueckfrage durch den Stilpruefer, _restore_note atomar.
 Aufruf (saga-test): PYTHONPATH=tests/pgshim:. python tests/kollegin_plan.py (Server laeuft, HK_FAKEAI_PORT frei).
 Wegwerf-Konten kp-*; raeumt auf, stellt Einstellungen wieder her."""
 import json
@@ -581,6 +583,7 @@ def part_api(pages):
     for m, path, b in (("GET", "/api/ai/jobs", None), ("POST", "/api/ai/jobs", {"text": "x"}), ("GET", f"/api/ai/jobs/{jid}", None),
                        ("PUT", f"/api/ai/jobs/{jid}/plan", {"plan_v": 1, "edits": []}), ("POST", f"/api/ai/jobs/{jid}/approve", {}),
                        ("POST", f"/api/ai/jobs/{jid}/cancel", {}), ("POST", f"/api/ai/jobs/{jid}/undo", {}),
+                       ("POST", f"/api/ai/jobs/{jid}/retry", {}),
                        ("POST", f"/api/ai/jobs/{jid}/act", {}), ("GET", "/api/ai/jobs/outbox", None), ("POST", f"/api/ai/jobs/{jid}/inbox", {})):
         got[f"{m} {path}"] = K.req(m, path, body=b, hdr={"Authorization": "Bearer " + raw})[0]
     ok(f"RT-42: sga_-Token -> 403 ueberall, nie 2xx ({got})", set(got.values()) == {403})
@@ -739,6 +742,182 @@ def part_websaga(pages):
     K.req("DELETE", "/api/ai/thread", cA)
 
 
+def to_wait(jid, reason):
+    """Auftrag direkt nach "Wartet auf dich" (Freigabe + Anhalten in EINER Transaktion - der Worker des Servers sieht ihn
+    nie in 'laeuft')."""
+    t = jobs.now()
+    with connect() as c, c:
+        jobs._to(c, jid, "wartet_ok", "laeuft", t)
+        jobs._to(c, jid, "laeuft", "wartet_dich", t, reason=reason)
+
+
+def part_r6(pages):
+    """Bugs-DB 2504 (UX R6 "Rechte weg"): "Wartet auf dich" bietet Nochmal (Rechte serverseitig neu geprueft, derselbe Plan
+    ab dem offenen Schritt), Als Aufgabe anlegen (Rezept aufgabe + replaces: ersetzt den Auftrag erst mit der Freigabe) und
+    Abbrechen."""
+    from saga import sharing
+    i18n.set_lang("de")
+    cA, cB, cC = K.ck(A), K.ck(B), K.ck(C)
+    pb = K.page(cB, "Bert Liste R6", "Start")
+    with connect() as c, c:
+        sharing.set_share(c, B, pb, "user", A, "edit")
+    r = plan(A, "Trag bei Bert ein, dass R6 klappt", recipe="eintragen", fields={"page": pb, "text": "R6 eins"})
+    jid = r.get("job")
+    ok(f"R6: Plan auf geteilter Seite ({r.get('type')})", r.get("type") == "plan" and jid, r)
+    with connect() as c, c:
+        sharing.remove_share(c, B, pb, "user", A)
+    s, _ = K.req("POST", f"/api/ai/jobs/{jid}/approve", cA, {"plan_v": r["plan_v"], "plan_hash": r["plan_hash"]})
+    st = run_jobs(jid)
+    s0 = jobs.state_of(jid)
+    ok(f"R6: Seite nicht mehr geteilt -> wartet_dich 'kein_zugriff' ({st}, {s0.get('reason')})", st == "wartet_dich" and s0["reason"] == "kein_zugriff")
+    s, d = K.req("GET", f"/api/ai/jobs/{jid}", cA)
+    alt = d.get("alternative") or {}
+    ok(f"R6: Detail bietet Nochmal, Als Aufgabe anlegen, Abbrechen ({d.get('actions')}, {alt})",
+       d.get("actions") == ["retry", "as_task", "cancel"] and alt.get("recipe") == "aufgabe" and alt.get("replaces") == jid
+       and alt.get("label") == "Als Aufgabe anlegen" and (alt.get("fields") or {}).get("text") == "Trag bei Bert ein, dass R6 klappt")
+    s, d = K.req("POST", f"/api/ai/jobs/{jid}/retry", cA, {})
+    ok(f"Nochmal ohne Rechte -> 409 rights, wartet weiter, nichts geschrieben ({s}, {d})", s == 409 and d.get("code") == "rights"
+       and d.get("reason") == "kein_zugriff" and "immer noch nicht" in (d.get("error") or "") and jobs.state_of(jid)["state"] == "wartet_dich"
+       and "R6 eins" not in body_of(pb)[0])
+    s, _ = K.req("POST", f"/api/ai/jobs/{jid}/retry", cC, {})
+    ok(f"Nochmal: fremder Auftrag -> 404 ({s})", s == 404)
+    with connect() as c, c:
+        sharing.set_share(c, B, pb, "user", A, "edit")
+    s, d = K.req("POST", f"/api/ai/jobs/{jid}/retry", cA, {})
+    ok(f"Nochmal mit Rechten -> 200 laeuft + Satz ({s}, {d})", s == 200 and d.get("state") == "laeuft" and d.get("say"))
+    st = run_jobs(jid)
+    body = body_of(pb)[0]
+    ok(f"Nochmal: derselbe Plan laeuft zu Ende, genau einmal geschrieben ({st})", st == "erledigt" and body.count("R6 eins") == 1, body[-300:])
+    s, det = K.req("GET", f"/api/ai/jobs/{jid}", cA)
+    texts = [e["text"] for e in det.get("events") or []]
+    i_r = texts.index("Nochmal gestartet · Web") if "Nochmal gestartet · Web" in texts else -1
+    ok(f"Protokoll: „Nochmal gestartet · Web“ vor dem letzten „Läuft“ ({texts})", 0 <= i_r < max(i for i, x in enumerate(texts) if x == "Läuft"))
+    s, d = K.req("POST", f"/api/ai/jobs/{jid}/retry", cA, {})
+    ok(f"Nochmal auf erledigtem Auftrag -> 409 state ({s}, {d.get('code')})", s == 409 and d.get("code") == "state")
+    # Grund ohne "Nochmal" (Konflikt): nur Als Aufgabe anlegen / Abbrechen, retry -> 409 reason
+    r2 = plan(A, "Erinnere mich an die Servietten R6", recipe="aufgabe", fields={"text": "Servietten R6"})
+    j2 = r2["job"]
+    to_wait(j2, "konflikt")
+    s, d2 = K.req("GET", f"/api/ai/jobs/{j2}", cA)
+    ok(f"Konflikt: nur Als Aufgabe anlegen + Abbrechen ({d2.get('actions')})", d2.get("actions") == ["as_task", "cancel"])
+    s, d = K.req("POST", f"/api/ai/jobs/{j2}/retry", cA, {})
+    ok(f"Konflikt: Nochmal -> 409 reason ({s}, {d})", s == 409 and d.get("code") == "reason" and jobs.state_of(j2)["state"] == "wartet_dich")
+    # Einwilligung zurueckgenommen und wieder erteilt: Nochmal setzt fort
+    r3 = plan(A, "", recipe="aufgabe", fields={"text": "Pavillon R6"})
+    to_wait(r3["job"], "einwilligung")
+    s, d = K.req("POST", f"/api/ai/jobs/{r3['job']}/retry", cA, {})
+    st = run_jobs(r3["job"])
+    ok(f"Einwilligung wieder da: Nochmal -> laeuft -> erledigt, Aufgabe angelegt ({s}, {st})", s == 200 and st == "erledigt"
+       and pg("SELECT 1 FROM task WHERE uid=? AND text='Pavillon R6'", (A,)))
+    # Als Aufgabe anlegen (replaces)
+    alt = d2.get("alternative") or {}
+    body = {"recipe": alt.get("recipe"), "fields": alt.get("fields"), "text": d2.get("request"), "replaces": alt.get("replaces")}
+    bad = {"replaces kein int": dict(body, replaces="1"), "ohne Rezept": {"text": "x", "replaces": j2},
+           "anderes Rezept": dict(body, recipe="eintragen")}
+    got = {k: K.sse("/api/ai/jobs", cA, v)[0] for k, v in bad.items()}
+    ok(f"replaces nur mit Rezept aufgabe und Kennung -> 400 ({got})", set(got.values()) == {400})
+    st_, d, _ = K.sse("/api/ai/jobs", cA, dict(body, replaces=jid))
+    ok(f"replaces: Auftrag wartet nicht (erledigt) -> 409 state ({st_}, {d})", st_ == 409 and isinstance(d, dict) and d.get("code") == "state")
+    st_, d, _ = K.sse("/api/ai/jobs", cC, body)
+    ok(f"replaces: fremder Auftrag -> 404 ({st_})", st_ == 404)
+    st_, ev, _ = K.sse("/api/ai/jobs", cA, body)
+    p = K.get(ev, "plan") or {}
+    ok(f"Als Aufgabe anlegen: Plan-Karte (create_task, Titel aus der Bitte), Auftrag wartet weiter ({st_}, {p.get('title')})",
+       st_ == 200 and (p.get("steps") or [{}])[0].get("tool") == "create_task" and p.get("title") == "Erinnere mich an die Servietten R6"
+       and jobs.state_of(j2)["state"] == "wartet_dich" and pg("SELECT plan->>'replaces' FROM job WHERE id=?", (p.get("job") or 0,))[0][0] == str(j2))
+    K.req("POST", f"/api/ai/jobs/{p.get('job') or 0}/cancel", cA, {})
+    ok("Lieber nicht auf dem neuen Plan: der wartende Auftrag bleibt", jobs.state_of(j2)["state"] == "wartet_dich")
+    st_, ev, _ = K.sse("/api/ai/jobs", cA, body)
+    p = K.get(ev, "plan") or {}
+    s, d = K.req("POST", f"/api/ai/jobs/{p.get('job') or 0}/approve", cA, {"plan_v": p.get("plan_v"), "plan_hash": p.get("plan_hash")})
+    s2 = jobs.state_of(j2)
+    ok(f"Freigabe ersetzt den wartenden Auftrag: abgebrochen 'ersetzt' ({s}, {s2.get('state')}, {s2.get('reason')})", s == 200
+       and s2["state"] == "abgebrochen" and s2["reason"] == "ersetzt")
+    s, d = K.req("GET", f"/api/ai/jobs/{j2}", cA)
+    ok(f"Detail des ersetzten Auftrags: „Stattdessen als Aufgabe angelegt.“ ({d.get('reason_text')})",
+       d.get("reason_text") == "Stattdessen als Aufgabe angelegt." and d.get("actions") == [])
+    st = run_jobs(p.get("job") or 0)
+    ok(f"Aufgabe angelegt ({st})", st == "erledigt" and pg("SELECT 1 FROM task WHERE uid=? AND text=?", (A, "Erinnere mich an die Servietten R6")))
+
+
+def part_ask_style():
+    """Bugs-DB 2504: die Rueckfrage (ask) laeuft wie die uebrigen Modelltexte durch den Stilpruefer (ai_say.check_gap) -
+    bereinigt oder neutraler Rueckfall "Was davon meinst du?" (die Auswahl bleibt)."""
+    i18n.set_lang("de")
+    if NEUTRAL:
+        ok("ohne ai_say: Rueckfrage unveraendert", ai_plan.ask_text(A, "Welche?") == "Welche?")
+        return
+    q = "Welche Seite „Sommerfest“ meinst du?"
+    ok("Rueckfrage ohne Befund bleibt woertlich", ai_plan.ask_text(A, q, ["Sommerfest", "Sommerfest (2)"]) == q)
+    got = ai_plan.ask_text(A, "Welche Seite meinst du? 🎉", ["Sommerfest"])
+    ok(f"P9: Emoji entfernt, Frage bleibt ({got})", got == "Welche Seite meinst du?")
+    fb = "Was davon meinst du?"
+    cases = {"P3 Sie statt du": "Welche Seite meinen Sie?", "P1 zu lang": "Welche " + "wirklich " * 30 + "Seite meinst du?",
+             "P5 Mensch": "Ich bin ein Mensch – welche Seite meinst du?", "P10 erfundene Uhrzeit": "Meinst du den Termin um 17:30?"}
+    got = {k: ai_plan.ask_text(A, v, ["Sommerfest"]) for k, v in cases.items()}
+    ok(f"Verstoss -> neutraler Rueckfall ({got})", all(v == fb for v in got.values()))
+    ok("P10: Uhrzeit aus der Bitte ist belegt", ai_plan.ask_text(A, "Meinst du 17:30 heute?", ["Treffen um 17:30", "17:30 heute"])
+       == "Meinst du 17:30 heute?")
+    i18n.set_lang("en")
+    ok(f"Rueckfall in der Sprache der Anfrage ({ai_plan.ask_text(A, 'Which page do you mean, Sir Bertram?', [])})",
+       ai_plan.ask_text(A, "Which page do you mean, Sir Bertram?", []) == "Which of these do you mean?")
+    i18n.set_lang("de")
+    r = plan(A, "Trag bei Sommerfest ein, dass Clara den Kuchen mitbringt.")   # EV-26 ueber den Planer (zwei gleich benannte?)
+    if r.get("type") == "ask":
+        ok(f"EV-26 ueber den Planer: Frage des Modells besteht den Pruefer ({r.get('question')})", "Sommerfest" in r["question"])
+    elif r.get("job"):
+        jobs.cancel(r["job"], A)
+
+
+def part_restore_lock(pages):
+    """Bugs-DB 2504: Rueckgaengig einer Seite (_restore_note) - rev-Pruefung, Vorher-Stand und Zurueckholen in EINER
+    Transaktion: ein Speichern dazwischen wartet auf die Zeilensperre; klappt das Zurueckholen nicht, bleibt nichts liegen."""
+    from saga import ai_undo, page_tools
+    i18n.set_lang("de")
+    fest = pages["fest"]
+
+    def done_change(text):
+        r = plan(A, "", recipe="eintragen", fields={"page": fest, "text": text})
+        jobs.approve(r["job"], A, r["plan_v"], r["plan_hash"])
+        run_jobs(r["job"])
+        return r["job"], pg("SELECT id FROM job_change WHERE job_id=? ORDER BY id", (r["job"],))[0][0]
+
+    b0 = body_of(fest)
+    jid, cid = done_change("R6 Sperre")
+    seen = {}
+    orig = page_tools._version_restore
+
+    def probe(c, *a, **kw):
+        try:
+            with connect() as c2, c2:
+                c2.execute("SET LOCAL lock_timeout = '300ms'")
+                c2.execute("UPDATE note SET updated=updated WHERE id=?", (fest,))
+            seen["locked"] = False
+        except Exception as ex:  # noqa: BLE001 - erwartet: Sperre nicht frei
+            seen["locked"] = type(ex).__name__
+        return orig(c, *a, **kw)
+    page_tools._version_restore = probe
+    try:
+        st, d = ai_undo.undo_one(jid, A, cid)
+    finally:
+        page_tools._version_restore = orig
+    ok(f"Zeilensperre bis zum Zurueckholen gehalten ({seen})", seen.get("locked") not in (None, False))
+    ok(f"... und Rueckgaengig klappt (Seite wie vorher) ({st}, {d})", st == 200 and body_of(fest)[0] == b0[0])
+    # Zurueckholen scheitert -> auch der Vorher-Stand wird nicht abgelegt (Rollback), Auftrag bleibt erledigt
+    jid, cid = done_change("R6 Rollback")
+    n0 = pg("SELECT COUNT(*) FROM note_version WHERE note_id=?", (fest,))[0][0]
+    page_tools._version_restore = lambda c, *a, **kw: page_tools._bad("not found", 404)
+    try:
+        st, d = ai_undo.undo_one(jid, A, cid)
+    finally:
+        page_tools._version_restore = orig
+    n1 = pg("SELECT COUNT(*) FROM note_version WHERE note_id=?", (fest,))[0][0]
+    ok(f"Zurueckholen scheitert -> 409, keine liegengebliebene Version ({st}, {n0} -> {n1})", st == 409 and n1 == n0
+       and jobs.state_of(jid)["state"] == "erledigt" and "R6 Rollback" in body_of(fest)[0])
+    st, d = ai_undo.undo_one(jid, A, cid)
+    ok(f"danach normal zuruecknehmbar ({st})", st == 200 and "R6 Rollback" not in body_of(fest)[0])
+
+
 def part_admin():
     adm = K.Admin("kp-adm")
     s, html = adm.go("/settings/ai")
@@ -835,6 +1014,9 @@ def main():
         part_task_why(pages)
         part_api(pages)
         part_websaga(pages)
+        part_r6(pages)
+        part_ask_style()
+        part_restore_lock(pages)
         part_admin()
         part_classes_en()
         part_consent()

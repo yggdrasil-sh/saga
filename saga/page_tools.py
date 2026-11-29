@@ -179,44 +179,52 @@ def api_version_restore(nid: int, vid: int, request: Request):
     return version_restore(uid, nid, vid, origin_of(request))
 
 
-def version_restore(uid, nid, vid, origin=None):
+def version_restore(uid, nid, vid, origin=None, conn=None):
+    """Version vid zurueckholen. conn: in DIESER Transaktion (saga/ai_undo.py: Rueckgaengig prueft rev unter Zeilensperre
+    und legt den Vorher-Stand ab, beides mit dem Zurueckholen atomar - Bugs-DB 2504); eine Fehlerantwort schreibt nichts."""
+    if conn is not None:
+        return _version_restore(conn, uid, nid, vid, origin)
     with _db() as c, c:
-        owner, role, err = access(c, uid, nid, VERSION_ROLE)
-        if err is not None:
-            return err
-        cur = c.execute("SELECT title, body, format, updated_by, locked FROM note WHERE id=? AND uid=? AND deleted_at IS NULL", (nid, owner)).fetchone()
-        v = c.execute("SELECT title, body, format FROM note_version WHERE id=? AND note_id=? AND uid=?", (vid, nid, owner)).fetchone() \
-            if 0 < vid < 2 ** 63 else None
-        if not cur or not v:
-            return _bad("not found", 404)
-        if cur[4] and role != "owner":                  # gesperrte Seite: nur der Eigentuemer
-            return JSONResponse({"error": t("Seite ist gesperrt – erst entsperren")}, status_code=423)
-        now = time.time()
-        lv = _latest(c, owner, nid)
-        known = lv and (tuple(lv[:3]) == tuple(cur[:3]) or c.execute(   # aktueller Stand bleibt IMMER erhalten: steht er
-            "SELECT 1 FROM note_version WHERE uid=? AND note_id=? AND title IS NOT DISTINCT FROM ? AND body IS NOT DISTINCT FROM ? AND format IS NOT DISTINCT FROM ? LIMIT 1",
-            (owner, nid, cur[0], cur[1], cur[2])).fetchone())          # schon im Verlauf (z. B. frueher wiederhergestellt), keine Kopie
-        if not known:
-            mine = c.execute("SELECT id FROM note_version WHERE uid=? AND note_id=? AND author=? ORDER BY created DESC LIMIT 1",
-                             (owner, nid, uid)).fetchone() if _forced_throttled(c, owner, nid, cur[3], uid, now) else None
-            if mine:                                     # Drossel fuer Nicht-Eigentuemer (wie _snapshot): statt einer neuen
-                c.execute("UPDATE note_version v SET title=?, body=?, format=?, created=?, "   # Version die eigene
-                          "actor_kind=CASE WHEN n.updated_actor IS NULL THEN NULL ELSE 'service' END, actor=n.updated_actor, "
-                          "on_behalf_of=CASE WHEN n.updated_actor IS NULL THEN NULL ELSE n.updated_by END "
-                          "FROM note n WHERE v.id=? AND n.id=? AND n.uid=?",          # juengste ersetzen - der Verlauf
-                          (cur[0], cur[1], cur[2], now, mine[0], nid, owner))         # waechst nicht (2.6: mit Akteur)
-            else:
-                _insert_version(c, owner, nid, cur[:3], now, cur[3])
-        body = nextcloud.limit_restore(uid, nid, cur[1], cur[2], v[1], v[2])     # Nextcloud: fremde Schalter nicht wieder oeffnen
-        c.execute("UPDATE note SET title=?, body=?, format=?, updated=?, rev=rev+1, updated_by=?, updated_actor=? WHERE id=? AND uid=?",
-                  (v[0], body, v[2], now, uid, actor.note_actor(), nid, owner))
-        rev = c.execute("SELECT rev FROM note WHERE id=? AND uid=?", (nid, owner)).fetchone()[0]
-        # 2.5 (P3): wiederhergestellter Stand als Basis fuer das Zusammenfuehren (sonst 409 statt Merge bei Clients,
-        # die noch auf der vorherigen Revision stehen bzw. danach mit der neuen rev speichern)
-        keep_base(c, nid, rev, v[0], body, v[2], now, (rev - 1, cur[0], cur[1], cur[2]))
-        announce_tree(c, owner, nid, [nid], uid, now, False, rev, origin=origin)       # Live: Version zurueck (BUG-033)
-        if v[0] != cur[0]:
-            tree_changed(c, owner, [nid], "updated", origin)                      # anderer Titel im Baum
+        return _version_restore(c, uid, nid, vid, origin)
+
+
+def _version_restore(c, uid, nid, vid, origin):
+    owner, role, err = access(c, uid, nid, VERSION_ROLE)
+    if err is not None:
+        return err
+    cur = c.execute("SELECT title, body, format, updated_by, locked FROM note WHERE id=? AND uid=? AND deleted_at IS NULL", (nid, owner)).fetchone()
+    v = c.execute("SELECT title, body, format FROM note_version WHERE id=? AND note_id=? AND uid=?", (vid, nid, owner)).fetchone() \
+        if 0 < vid < 2 ** 63 else None
+    if not cur or not v:
+        return _bad("not found", 404)
+    if cur[4] and role != "owner":                  # gesperrte Seite: nur der Eigentuemer
+        return JSONResponse({"error": t("Seite ist gesperrt – erst entsperren")}, status_code=423)
+    now = time.time()
+    lv = _latest(c, owner, nid)
+    known = lv and (tuple(lv[:3]) == tuple(cur[:3]) or c.execute(   # aktueller Stand bleibt IMMER erhalten: steht er
+        "SELECT 1 FROM note_version WHERE uid=? AND note_id=? AND title IS NOT DISTINCT FROM ? AND body IS NOT DISTINCT FROM ? AND format IS NOT DISTINCT FROM ? LIMIT 1",
+        (owner, nid, cur[0], cur[1], cur[2])).fetchone())          # schon im Verlauf (z. B. frueher wiederhergestellt), keine Kopie
+    if not known:
+        mine = c.execute("SELECT id FROM note_version WHERE uid=? AND note_id=? AND author=? ORDER BY created DESC LIMIT 1",
+                         (owner, nid, uid)).fetchone() if _forced_throttled(c, owner, nid, cur[3], uid, now) else None
+        if mine:                                     # Drossel fuer Nicht-Eigentuemer (wie _snapshot): statt einer neuen
+            c.execute("UPDATE note_version v SET title=?, body=?, format=?, created=?, "   # Version die eigene
+                      "actor_kind=CASE WHEN n.updated_actor IS NULL THEN NULL ELSE 'service' END, actor=n.updated_actor, "
+                      "on_behalf_of=CASE WHEN n.updated_actor IS NULL THEN NULL ELSE n.updated_by END "
+                      "FROM note n WHERE v.id=? AND n.id=? AND n.uid=?",          # juengste ersetzen - der Verlauf
+                      (cur[0], cur[1], cur[2], now, mine[0], nid, owner))         # waechst nicht (2.6: mit Akteur)
+        else:
+            _insert_version(c, owner, nid, cur[:3], now, cur[3])
+    body = nextcloud.limit_restore(uid, nid, cur[1], cur[2], v[1], v[2])     # Nextcloud: fremde Schalter nicht wieder oeffnen
+    c.execute("UPDATE note SET title=?, body=?, format=?, updated=?, rev=rev+1, updated_by=?, updated_actor=? WHERE id=? AND uid=?",
+              (v[0], body, v[2], now, uid, actor.note_actor(), nid, owner))
+    rev = c.execute("SELECT rev FROM note WHERE id=? AND uid=?", (nid, owner)).fetchone()[0]
+    # 2.5 (P3): wiederhergestellter Stand als Basis fuer das Zusammenfuehren (sonst 409 statt Merge bei Clients,
+    # die noch auf der vorherigen Revision stehen bzw. danach mit der neuen rev speichern)
+    keep_base(c, nid, rev, v[0], body, v[2], now, (rev - 1, cur[0], cur[1], cur[2]))
+    announce_tree(c, owner, nid, [nid], uid, now, False, rev, origin=origin)       # Live: Version zurueck (BUG-033)
+    if v[0] != cur[0]:
+        tree_changed(c, owner, [nid], "updated", origin)                      # anderer Titel im Baum
     return JSONResponse({"ok": True, "updated": now, "rev": rev})
 
 

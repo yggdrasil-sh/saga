@@ -200,6 +200,11 @@ in deine Seiten ein; Nachrichten an andere schreibt sie noch nicht.
 5. **Ansehen** öffnet den Auftrag im Reiter **Aufträge**: Dort stehen alle Aufträge in vier Gruppen – **Wartet auf
    dich**, **Läuft**, **Fertig**, **Hat nicht geklappt** – mit genauem Stand, Plan, was Marin gelesen hat, und einem
    Protokoll.
+6. Wartet ein Auftrag auf dich, weil ein Recht fehlt (z. B. ist die Seite nicht mehr mit dir geteilt oder du hast die
+   Einwilligung zurückgenommen), stehen unter dem Grund **Nochmal**, **Als Aufgabe anlegen** und **Auftrag
+   abbrechen**. **Nochmal** macht mit demselben Plan dort weiter, wo er stehen geblieben ist – Saga prüft vorher, ob die
+   Rechte wieder da sind, und sagt dir sonst, was noch fehlt. **Als Aufgabe anlegen** zeigt einen Plan für eine
+   Aufgabe; erst mit **Passt, los** ersetzt sie den wartenden Auftrag.
 
 Weiß Marin nicht, welche Seite du meinst, fragt sie einmal nach. Kann sie etwas nicht (z. B. im Onlineshop
 bestellen), sagt sie es und bietet **Als Aufgabe anlegen** an. Den Reiter „Aufträge“ gab es vorher im KI-Bereich der

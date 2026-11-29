@@ -470,6 +470,17 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Aufträge, die auf dich warten: „Nochmal“ und „Als Aufgabe anlegen“ (2504):** Wartet ein Auftrag, weil Rechte
+  fehlen (Seite nicht mehr geteilt, KI oder Einwilligung weg), gab es bisher nur „Auftrag abbrechen“. Jetzt stehen unter
+  dem Grund drei Knöpfe. „Nochmal“ setzt denselben freigegebenen Plan ab dem offenen Schritt fort; Erledigtes wird nicht
+  wiederholt. Vorher prüft der Server die Rechte neu. Fehlen sie noch, bleibt der Auftrag stehen und das Detail sagt
+  warum. „Als Aufgabe anlegen“ zeigt wie bei einer Absage eine Plan-Karte. Erst „Passt, los“ ersetzt den wartenden
+  Auftrag („Stattdessen als Aufgabe angelegt.“); „Lieber nicht“ lässt ihn stehen. Neu für Apps: `POST
+  /api/ai/jobs/{id}/retry`, `replaces` beim Anlegen, `actions` `retry`/`as_task` und `alternative` im Detail
+  ([docs/APP-API-KI.md](docs/APP-API-KI.md) Abschnitt 10). Rückfragen der KI laufen jetzt durch denselben Stilprüfer wie
+  ihre übrigen Sätze; fällt eine durch, fragt sie neutral „Was davon meinst du?“ und die Auswahl bleibt. Rückgängig auf
+  einer Seite prüft den Stand und holt die alte Fassung in einem Schritt zurück, damit kein Speichern mehr
+  dazwischenkommt.
 - **Gedächtnis: recall findet wieder etwas bei allgemein gestellten Fragen, Hooks suchen nicht mehr mit Systemtexten
   (2715, [docs/MEMORY.md](docs/MEMORY.md) §4.2/§5/§13):** Seit 2679 fiel jede Erinnerung mit einer Spezifität unter 0,15
   ganz durch; in einem Gedächtnis, das fast nur aus einem Projekt besteht, traf das auch passende Erinnerungen, und die
