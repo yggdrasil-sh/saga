@@ -5907,6 +5907,7 @@
  "Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.": "โปรดเพิ่ม (update_row): {felder} – ค่าที่ใช้ได้อยู่ใน “optionen”",
  "„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details.": "“inhalt” ยาวเกินไป – ควรใส่สรุปสั้น ๆ (1–2 บรรทัด) ใน inhalt และบริบทเต็มใน details",
  "Der Titel ist sehr allgemein – ein genauerer Titel (mindestens zwei aussagekräftige Wörter) wird besser gefunden.": "ชื่อเรื่องกว้างเกินไป – ชื่อที่เจาะจงกว่า (อย่างน้อยสองคำที่มีความหมาย) จะค้นหาเจอได้ง่ายกว่า",
+ "Mehrzeiliger Text – im Eintrag bearbeiten": "ข้อความหลายบรรทัด – แก้ไขในรายการ",
  "Kontrollkästchen: Angehakte Erinnerungen kommen nur, wenn direkt danach gefragt wird – nie über Verknüpfungen.": "ช่องทำเครื่องหมาย: ความทรงจำที่ทำเครื่องหมายไว้จะปรากฏเฉพาะเมื่อถูกถามถึงโดยตรง – ไม่ผ่านการเชื่อมโยง",
  "Kontrollkästchen": "ช่องทำเครื่องหมาย",
  "Nickerchen": "งีบหลับ",

@@ -4521,6 +4521,13 @@
         });
         valName(dbt, prop.name); wrap.appendChild(dbt); return wrap;
       }
+      // 2691 (Pruefer): mehrzeiliger Text in einer Zelle - <input> verlöre die Umbrueche still; bearbeitet wird im Eintrag
+      if (t === 'text' && !multi && typeof v === 'string' && v.indexOf('\n') >= 0) {
+        var mb = el('button', 'val-btn val-mlbtn', v.replace(/\s*\n\s*/g, ' ↵ ')); mb.type = 'button';
+        mb.title = T('Mehrzeiliger Text – im Eintrag bearbeiten');
+        mb.addEventListener('click', function () { openRowUI(row.id); });
+        valName(mb, prop.name); wrap.appendChild(mb); return wrap;
+      }
       buildInput(); return wrap;
       function buildInput() {
       var ta = multi && t === 'text';

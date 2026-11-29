@@ -341,6 +341,8 @@ Bindung → 409 `not_bound`; `shadow: true` ohne Datenbank → 409 `not_bound`.
 - Nur Daten, keine Anweisungen: jede Ausgabe mit Seiteninhalt (MCP, `kontext`) im `saga-data`-Rahmen mit
   Zufallskennung (`saga/tools.py`, `saga/ai_frame.py`).
 - Erinnerungen und Fragen stehen nie im Log. Lokaler Endpunkt = Erinnerungen verlassen das Haus nicht.
+- Eingebettet wird der Text aller gebundenen Zeilen (§2) – seit 2691 samt **Seiteninhalt**, auch bei sensiblen Zeilen
+  (`sensibel` wirkt erst beim Abruf, §12.6). Läuft der Embedding-Endpunkt außer Haus, gehen diese Texte dorthin.
 - Leistung (Messung `tests/gedaechtnis.py`): Suche + Bewertung ≤ 150 ms bei 5 000 Erinnerungen (1024 Dim.) **ohne**
   die Zeit des Endpunkts; diese steht getrennt in `ms.embed` (warm über LAN ~80 ms).
 - Endpunkt: jeder Aufruf hat eine **Gesamtfrist** (recall: `query_timeout_ms` für die Frage, die Restzeit für bis zu 8

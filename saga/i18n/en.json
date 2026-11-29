@@ -5907,6 +5907,7 @@
  "Bitte ergänzen (update_row): {felder} – gültige Werte unter „optionen“.": "Please add (update_row): {felder} – valid values are listed under “optionen”.",
  "„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details.": "“inhalt” is long – better put a short summary (1–2 lines) in inhalt and the full context in details.",
  "Der Titel ist sehr allgemein – ein genauerer Titel (mindestens zwei aussagekräftige Wörter) wird besser gefunden.": "The title is very general – a more specific title (at least two meaningful words) is found more easily.",
+ "Mehrzeiliger Text – im Eintrag bearbeiten": "Multi-line text – edit in the entry",
  "Kontrollkästchen: Angehakte Erinnerungen kommen nur, wenn direkt danach gefragt wird – nie über Verknüpfungen.": "Checkbox: ticked memories only come up when asked about directly – never through links.",
  "Kontrollkästchen": "Checkbox",
  "Nickerchen": "Nap",

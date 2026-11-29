@@ -698,9 +698,10 @@ body.notes-page #pg-full{display:none}
 .val-date .val-in.is-empty:not(:focus){color:transparent}
 .prop-line .val-checkbox{justify-content:flex-start;padding-left:.6rem}
 /* 2691: lange Text-Eigenschaften brechen in der Eigenschaften-Ansicht um (Tabelle bleibt einzeilig) */
-.val-ta{resize:none;overflow:hidden;display:block;line-height:1.4;field-sizing:content;white-space:pre-wrap;overflow-wrap:break-word}
+.val-ta{resize:none;overflow:auto;display:block;line-height:1.4;field-sizing:content;white-space:pre-wrap;overflow-wrap:break-word}
 .prop-line:has(.val-ta){align-items:start}
 .props .dv-text{white-space:pre-wrap;overflow-wrap:break-word}
+.val-mlbtn{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font:inherit;color:inherit}
 
 /* Datenbank-Ansichten, Filter, Board ------------------------------------------ */
 .db-bar{flex-wrap:wrap}
