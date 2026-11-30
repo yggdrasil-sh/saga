@@ -1083,6 +1083,7 @@
         : T('{name} ({dev}) hat den Anruf verlassen', { name: old[d].name || '?', dev: old[d].dev_name || T('Gerät') }));
     });
     links(R).forEach(function (L) { if (L.peerDevice && !now[L.peerDevice] && L.established) dropLink(L, ''); });
+    if (R.pre) Object.keys(R.pre).forEach(function (d) { if (!now[d]) delete R.pre[d]; });   // 2433: gewartete Signale eines gegangenen Geraets verwerfen
     if (R.horn) { hornKeys(R); hornMap(R); var q0 = R.horn.X ? R.horn.q.splice(0) : []; q0.forEach(function (d) { hornSig(R, d); }); hornRunes(R); hornList(R); }
     drawTiles(R); drawCtl(R); drawInfo(R);
   }
@@ -1098,6 +1099,7 @@
         scrTr: null, scrMode: '', rates: {}, peerTracks: {}, rmid: {}, pcFixed: null, remoteIce: [], outIce: [], gotState: false,
         remoteState: { mic: true, cam: false, screen: false, pip: false, want: 'large', path: '' } });
     } else { L.gone = true; if (R.links[L.peerDevice] === L) delete R.links[L.peerDevice]; }
+    if (R.pre && L.peerDevice) delete R.pre[L.peerDevice];   // 2433
     if (msg) HK.toast(msg);
     if (!live(R)) return;
     if (R.ui) { R.ui.ra.srcObject = null; R.ui.rv.srcObject = null; R.ui.rv2.srcObject = null; }

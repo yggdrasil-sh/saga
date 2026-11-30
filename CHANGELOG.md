@@ -496,6 +496,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Föderierter Knoten-Anruf mit einem Saga-2.5-Server (2439):** Hat die Gegenstelle mehr als 10 Geräte im Anruf, lehnt Saga 2.5 das
   gebündelte Signal (Frame-Schlüssel) mit 400 ab – dort kam kein Schlüssel an, der Client bekam 502. Bei 400 und mehr als 10 Zielen
   sendet Saga jetzt in Teilen zu je 10 erneut (nur die Ziele dieser Instanz, nichts doppelt) und merkt sich die Instanz eine Stunde lang.
+- **Mesh-Anruf (Web): gewartete Signale gegangener Geräte verfallen (2433):** `R.pre` wird beim Abgang eines Geräts (Teilnehmerliste, `dropLink`) geleert.
 - **Föderiertes 1:1 (Web): Wiederaufbau nach Netzwechsel (2759):** Der verlorene Knoten (horn-1) wird beim Wiederaufbau nur so lange nicht gemieden, bis er selbst gescheitert ist. Danach steht er in `avoid`, der Server nennt den Tunnel-Knoten, und das Gerät verbindet sich, statt nach 2 min aufzugeben. Test: `tests/horn_avoid_2360.js` (Fall 6).
 - **Anruf (Web): angefragter Knoten nie selbst in `avoid` (2759, Nachtrag):** Der Server antwortet mit 409, wenn der angefragte Knoten in `avoid` steht. `hornFresh` nimmt ihn deshalb heraus (Draining-Rückfall auf den einzigen Knoten, Knoten aus `H.bad`, Wiederaufbau zu `rcKeep`). Test: `tests/horn_avoid_2360.js` (Fall 7).
 - **Anrufe über Knoten: gescheiterte Knoten bleiben beim Neuversuch gemieden (2360):** Der Web-Client leerte die Liste
