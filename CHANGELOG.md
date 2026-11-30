@@ -20,6 +20,9 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: remember-Hinweis zu Ansichten (2817):** Die Werkzeugbeschreibung von `remember` bittet, Ansichten und Vorlieben
+  einer Person als Ansicht mit Datum festzuhalten („X meint …“), nicht als Tatsache, samt abweichender eigener Einschätzung.
+  Nur Text, keine neuen Parameter; neue Beschreibung nach dem Neuverbinden (`/mcp`).
 - **Gedächtnis: Messwerkzeug `recall_eval` (2816):** Neues MCP-Werkzeug (Bereich `memory`, nie für die Kollegin), das die Fälle
   einer eigenen Datenbank (Frage, Erwartet, Veraltet, Leer erwartet, Mindestens eins, Fähigkeit, Projekt) über `recall` laufen lässt und
   recall@k, MRR, Enthaltung, Veraltet-vor-neu und Dauerbrenner-Anteil liefert – gesamt und je Fähigkeit. Es zählt nichts und merkt

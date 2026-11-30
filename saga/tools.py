@@ -293,7 +293,8 @@ _RAW = [
      "schlagworte, wichtigkeit, valenz und erregung möglichst immer mit; die Antwort nennt fehlende Felder und gültige "
      "Optionen. Sind in den Einstellungen Pflichtfelder gesetzt und fehlt eins, wird nichts angelegt (missing_fields mit "
      "fehlt und optionen) – dann mit den Feldern erneut aufrufen. inhalt ist die Kurzfassung (1–2 Zeilen), der volle "
-     "Kontext gehört nach details.",
+     "Kontext gehört nach details. Ansichten und Vorlieben einer Person als Ansicht mit Datum festhalten („X meint …“), "
+     "nicht als Tatsache; eine abweichende eigene Einschätzung samt Begründung gehört dazu.",
      {"titel": _s("string", "Genauer Titel (mindestens zwei aussagekräftige Wörter)"),
       "inhalt": _s("string", "Kurzfassung in 1–2 Zeilen (höchstens 2000 Zeichen)"),
       "details": _s("string", "Voller Kontext als Markdown (Seiteninhalt der Erinnerung, höchstens 50 000 Zeichen)"),
