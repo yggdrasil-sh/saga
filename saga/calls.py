@@ -129,6 +129,7 @@ RING_SILENT = 8                        # Gruppen mit mehr Mitgliedern: kein Klin
 ROSTER_EVERY = 60                      # Server, der einen Gruppenanruf fuehrt: Teilnehmerliste so oft an die anderen Server
 MIRROR_GAP = 150                       # Kopie eines Gruppenanrufs ohne Nachricht vom fuehrenden Server -> beendet
 CAPS_MAX, _CAP = 16, re.compile(r"[a-z0-9_]{1,16}")
+SIG_RETRY_MAX = 10                     # 2437: Budget-429 nennt retry_after nur, wenn die Wartezeit so kurz ist (Sekunden)
 SIG_RATE = 240                         # je Geraet und Minute
 CALL_RATE, CALL_RATE_H = 6, 40         # neue Anrufe je Konto: je Minute / je Stunde
 HANDOVER_S = 15                        # Uebernahme darf so lange dauern (config limits.handover_s)
@@ -410,6 +411,46 @@ def _rate(kind, key, n, per=60.0):
     if len(_hits) > 20000:
         _hits.clear()
     return True
+
+
+def _rate_wait(kind, key, n, per=60.0):
+    """2437: Sekunden, bis _rate(kind, key, n, per) wieder erlaubt (gleitendes Fenster; abgelehnte Aufrufe zaehlen nicht mit)."""
+    now = time.time()
+    h = [x for x in _hits.get((kind, key), []) if now - x < per]
+    if len(h) < n:
+        return 1
+    return max(1, min(int(per), int(h[len(h) - n] + per - now) + 1))
+
+
+def _sig_429(wait=None):
+    """2437: 429 auf /signal. Mit wait (ganze Sekunden, tatsaechlich greifende Grenze) kommen retry_after im Body und der Kopf
+    Retry-After wie bei /horn - die Apps/das Web senden fkey/state dann nach dieser Zeit erneut. Ohne wait (Budget erholt sich
+    in diesem Anruf nicht rechtzeitig) bleibt beides weg."""
+    body = {"error": t("Zu viele Signale – bitte kurz warten.")}
+    if not wait:
+        return JSONResponse(body, status_code=429, headers={"Cache-Control": "no-store"})
+    body["retry_after"] = wait
+    return JSONResponse(body, status_code=429, headers={"Retry-After": str(wait), "Cache-Control": "no-store"})
+
+
+def _sig_limit(call, dev, need, budget, now):
+    """2437: Signal-Budget und Rate je Geraet pruefen. budget(t) = erlaubte Gesamtzahl zum Zeitpunkt t. -> None (erlaubt, gezaehlt)
+    oder die 429-Antwort. Budget: erholt sich nur ueber SIG_PER_MIN je Gespraechsminute (erst nach Annahme, bis SIGNALS_HARD);
+    reicht es an einer der naechsten zwei Minutengrenzen und liegt die hoechstens SIG_RETRY_MAX s entfernt, kommt retry_after,
+    sonst keins (Wiederholen waere sinnlos, z. B. harte Obergrenze oder Gesamtbudget pairs_budget, Ticket 2436)."""
+    if call["nsig"] + need > budget(now):
+        ans = call.get("answered")
+        if ans:
+            m = int((now - ans) // 60) + 1
+            for k in range(1, 3):
+                tk = ans + (m + k - 1) * 60
+                if call["nsig"] + need <= budget(tk):
+                    w = int(tk - now) + 1
+                    return _sig_429(w if w <= SIG_RETRY_MAX else None)
+        return _sig_429()
+    if not _rate("sig", dev, SIG_RATE):
+        return _sig_429(_rate_wait("sig", dev, SIG_RATE))
+    return None
 
 
 _BACK = {}                                             # Bugs-DB 2356: Paar -> Zeit (Versuch ueber Knoten abgebucht, endete in fallback)
@@ -1887,16 +1928,18 @@ async def api_signal(cid: str, request: Request):
                 fsig = _sealed_map(b.get("signals"), allowed if uid != call["caller"] or call["callee_device"] else None)
                 if fsig is None:
                     return _bad(t("ungültige Angabe"))
-                if call["nsig"] + len(fsig) > sig_budget(call, now) or not _rate("sig", dev, SIG_RATE):
-                    return _bad(t("Zu viele Signale – bitte kurz warten."), 429)
+                lim = _sig_limit(call, dev, len(fsig), lambda x: sig_budget(call, x), now)
+                if lim:
+                    return lim
                 fed = call
             else:
                 fed = None
                 sig = _sealed_map(b.get("signals"), allowed)
                 if sig is None:
                     return _bad(t("ungültige Angabe"))
-                if call["nsig"] + len(sig) > sig_budget(call, now) or not _rate("sig", dev, SIG_RATE):
-                    return _bad(t("Zu viele Signale – bitte kurz warten."), 429)
+                lim = _sig_limit(call, dev, len(sig), lambda x: sig_budget(call, x), now)
+                if lim:
+                    return lim
             out = []
             for k, v in sorted(sig.items()) if fed is None else ():
                 seq = c.execute("INSERT INTO chat_call_signal (call_id, from_device, to_device, sealed, created) VALUES (?,?,?,?,?) RETURNING seq",
@@ -1944,8 +1987,9 @@ def _room_signal(c, call, who, dev, signals, legs, now, peer_id=None):
     if sig is None:
         return _bad(t("ungültige Angabe"))
     nall = c.execute("SELECT COUNT(*) FROM chat_call_leg WHERE call_id=?", (call["id"],)).fetchone()[0]
-    if call["nsig"] + len(sig) > pairs_budget(call, nall, now) or not _rate("sig", dev, SIG_RATE):
-        return _bad(t("Zu viele Signale – bitte kurz warten."), 429)
+    lim = _sig_limit(call, dev, len(sig), lambda x: pairs_budget(call, nall, x), now)
+    if lim:
+        return lim
     fwd, n = _route(c, call, dev, sig, legs, now)
     c.execute("UPDATE chat_call SET nsig=nsig+? WHERE id=?", (len(sig), call["id"]))
     if peer_id is None:

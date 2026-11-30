@@ -46,6 +46,24 @@ def post_sig(frm, dev, cid, to, to_dev, b):
     return req("POST", f"/api/calls/{cid}/signal", frm.k, {"device": dev["id"], "signals": sig(frm, dev, cid, to, to_dev, b)})
 
 
+def post_sig_raw(frm, dev, cid, to, to_dev, b):
+    """2437: wie post_sig, mit Kopfzeilen -> (Status, {kopf: wert}, Body-dict)"""
+    import http.client
+    import urllib.parse
+    u = urllib.parse.urlparse(os.environ["HK_TEST_BASE"])
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=30)
+    c.request("POST", f"/api/calls/{cid}/signal", body=json.dumps({"device": dev["id"], "signals": sig(frm, dev, cid, to, to_dev, b)}),
+              headers={"Host": A_.HOST, "Accept-Language": "de", "Cookie": "saga=" + frm.k, "X-Saga": "1", "Content-Type": "application/json"})
+    r = c.getresponse()
+    raw = r.read()
+    c.close()
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        d = {}
+    return r.status, {k.lower(): v for k, v in r.getheaders()}, d if isinstance(d, dict) else {}
+
+
 def fetch(me, dev, cid, frm, frm_dev, after=0):
     """-> [(seq, body-dict)] fuer mein Geraet (geoeffnet und geprueft wie ein Client)"""
     s, d = req("GET", f"/api/calls/{cid}?device={dev['id']}&after={after}", me.k)
@@ -241,6 +259,16 @@ def run():
         c.execute("UPDATE chat_call SET nsig=? WHERE id=?", (CL.SIGNALS_MAX + 6 * CL.SIG_PER_MIN, cid))
     s = post_sig(A, A.dev, cid, B, B.dev, json.dumps({"t": "ice", "pc": pc_ab, "c": []}))[0]
     ok(f"... Budget erschoepft -> 429 ({s})", s == 429)
+    ice = json.dumps({"t": "ice", "pc": pc_ab, "c": []})
+    s, h, d = post_sig_raw(A, A.dev, cid, B, B.dev, ice)
+    ok(f"2437: Budget erst in ~60 s wieder da -> 429 ohne retry_after/Retry-After ({s}, {h.get('retry-after')!r}, {d.get('retry_after')!r})",
+       s == 429 and "retry_after" not in d and "retry-after" not in h and "warten" in (d.get("error") or ""))
+    with connect() as c, c:
+        c.execute("UPDATE chat_call SET nsig=?, answered=? WHERE id=?", (CL.SIGNALS_MAX + 6 * CL.SIG_PER_MIN, time.time() - 5 * 60 - 55, cid))
+    s, h, d = post_sig_raw(A, A.dev, cid, B, B.dev, ice)
+    ok(f"2437: Budget erholt sich in wenigen Sekunden -> 429 mit retry_after = Retry-After ({s}, {h.get('retry-after')!r}, {d.get('retry_after')!r})",
+       s == 429 and isinstance(d.get("retry_after"), int) and 1 <= d["retry_after"] <= CL.SIG_RETRY_MAX and h.get("retry-after") == str(d["retry_after"])
+       and "no-store" in h.get("cache-control", ""))
     with connect() as c, c:
         c.execute("UPDATE chat_call SET nsig=?, answered=? WHERE id=?", (CL.SIGNALS_HARD, now - 6 * 3600, cid))
     s = post_sig(B, B.dev, cid, A, A.dev, json.dumps({"t": "ice", "pc": pc_ab, "c": []}))[0]
@@ -252,6 +280,10 @@ def run():
     codes = [post_sig(A, A.dev, cid, B, B.dev, json.dumps({"t": "ice", "pc": pc_ab, "c": []}))[0] for _ in range(CL.SIG_RATE + 3)]
     ok(f"Rate je Geraet bleibt ({CL.SIG_RATE}/min) -> danach 429 ({codes.count(200)}x 200, {codes.count(429)}x 429)",
        codes.count(200) <= CL.SIG_RATE and codes[-1] == 429)
+    s, h, d = post_sig_raw(A, A.dev, cid, B, B.dev, json.dumps({"t": "ice", "pc": pc_ab, "c": []}))
+    ok(f"2437: Rate je Geraet -> 429 mit retry_after (ganze Sekunden 1-60) und Retry-After ({s}, {h.get('retry-after')!r}, {d.get('retry_after')!r})",
+       s == 429 and isinstance(d.get("retry_after"), int) and 1 <= d["retry_after"] <= 60 and h.get("retry-after") == str(d["retry_after"])
+       and "no-store" in h.get("cache-control", "") and "warten" in (d.get("error") or ""))
     ok("Fremdes Geraet kann nicht signalisieren (403)", post_sig(A, B.dev, cid, B, B.dev, json.dumps({"t": "ice"}))[0] == 403)
     end(A, cid)
     ok("Nach dem Ende: keine Neuverhandlung mehr (409)", post_sig(B, B.dev, cid, A, A.dev, body("offer", 20, pc_ab))[0] == 409)

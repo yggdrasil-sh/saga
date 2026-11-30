@@ -493,6 +493,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Frame-Schlüssel und Zustand gehen bei 429 auf /signal nicht mehr still verloren (2437):** Server: Die 429-Antwort von
+  `POST /api/calls/{id}/signal` nennt jetzt `retry_after` (ganze Sekunden, aus der tatsächlich greifenden Grenze) im Body und
+  im Kopf `Retry-After`, wie bei `/horn`. Greift die Rate je Gerät, ist es die Zeit bis zum nächsten freien Platz; beim Budget
+  nur, wenn es sich in höchstens 10 s erholt (nächste Gesprächsminute) – bei der harten Obergrenze und vor der Annahme bleibt
+  das Feld weg (Wiederholen wäre sinnlos). Nur zusätzliche Felder, nichts bricht. Web: fkey und state werden nach `retry_after`
+  (sonst 1/2/4 s, 0,5–10 s, bis 25 % Streuung) höchstens 3-mal erneut gesendet, je Ziel nur der neueste Stand, nicht mehr nach
+  Anrufende oder wenn das Ziel gegangen ist; wie in den Apps.
 - **Föderierter Knoten-Anruf mit einem Saga-2.5-Server (2439):** Hat die Gegenstelle mehr als 10 Geräte im Anruf, lehnt Saga 2.5 das
   gebündelte Signal (Frame-Schlüssel) mit 400 ab – dort kam kein Schlüssel an, der Client bekam 502. Bei 400 und mehr als 10 Zielen
   sendet Saga jetzt in Teilen zu je 10 erneut (nur die Ziele dieser Instanz, nichts doppelt) und merkt sich die Instanz eine Stunde lang.
