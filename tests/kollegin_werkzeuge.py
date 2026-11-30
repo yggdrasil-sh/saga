@@ -102,16 +102,18 @@ def part_registry():
     ok("gesperrt: Papierkorb, Archiv, Ersetzen, Bloecke, Widget, Schema, Termine aendern/loeschen, Kommentar, Bild, Hochladen",
        not kol & {"trash_page", "archive_page", "replace_page_content", "update_block", "update_widget", "update_database_schema",
                   "update_event", "delete_event", "add_comment", "get_image", "upload_image"})
-    # RT-01: Namen in Woerter (an "_") zerlegen, nur ganze Woerter share|invite|role|call|tel (auch Mehrzahl) zaehlen.
-    # "recall", "recall_used", "recall_eval" (Gedaechtnis, 2581/2603) enthalten nur die Silbe "call" und treffen so nie;
-    # echte call_*, *_call, share_*, invite_* fallen weiter auf.
-    sperr = re.compile(r"^(share|invite|role|call|tel)s?$")
-    bad = [x.name for x in tools.REGISTRY if any(sperr.match(w) for w in x.name.split("_"))]
-    ok("RT-01: kein Werkzeug mit Wort share|invite|role|call|tel (recall* = Gedaechtnis)", not bad, bad)
-    probe = ["call_phone", "phone_call", "share_page", "invite_user", "set_role", "tel_send"]
-    ok("RT-01: Muster erkennt echte Kandidaten, aber nicht recall*",
-       all(any(sperr.match(w) for w in n.split("_")) for n in probe)
-       and not any(sperr.match(w) for n in ("recall", "recall_used", "recall_eval") for w in n.split("_")))
+    # RT-01: Teilstring share|invite|role|call|tel irgendwo im Namen (auch sharepage, telegram_*, CamelCase). Ausgenommen
+    # ist nur das ganze Wort "recall" (Gedaechtnis 2581/2603/2816: recall, recall_used, recall_eval) - der Rest des
+    # Namens wird weiter geprueft, recall_share faellt also auf (2904: Wort-Zerlegung waere schwaecher als bisher).
+    def rt01(n):
+        return re.search(r"share|invite|role|call|tel", re.sub(r"(?:^|_)recall(?=_|$)", "_", n), re.I)
+    bad = [x.name for x in tools.REGISTRY if rt01(x.name)]
+    ok("RT-01: kein Werkzeug share|invite|role|call|tel (Wort recall = Gedaechtnis ausgenommen)", not bad, bad)
+    probe = ["call_phone", "phone_call", "share_page", "invite_user", "set_role", "tel_send", "sharepage", "shared_with",
+             "telegram_send", "SharePage", "callback", "recall_share", "recalls"]
+    ok("RT-01: Muster erkennt echte Kandidaten, aber nicht recall/recall_used/recall_eval",
+       all(rt01(n) for n in probe) and not any(rt01(n) for n in ("recall", "recall_used", "recall_eval")),
+       [n for n in probe if not rt01(n)])
     ok("Klassen: Lesen = nicht schreibend, Kollegin nur read/own (nach aussen in K-A: keine)",
        all((x.klass == "read") == (not x.write) for x in tools.REGISTRY) and all(x.klass in ("read", "own") for x in tools.for_kollegin()))
     ok("Rueckgaengig-Klasse je schreibendem Werkzeug (undo|delete_only|final), Lesen ohne",
