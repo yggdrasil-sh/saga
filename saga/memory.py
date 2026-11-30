@@ -752,7 +752,7 @@ def wants_snaps(text, mp):
     if _SNAP_WORDS.search(text):
         return True
     oname = str(mp.get("schnappschuss") or DEFAULT_MAP["schnappschuss"]).strip().casefold()
-    return bool(oname) and oname in text.casefold()
+    return bool(oname) and re.search(r"(?<!\w)" + re.escape(oname) + r"(?!\w)", text.casefold()) is not None
 
 
 def rows_count(uid):

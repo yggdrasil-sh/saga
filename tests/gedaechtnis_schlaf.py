@@ -349,6 +349,9 @@ def part_exclusion():
        all(memory.wants_snaps(q, mp) for q in ("Zeig den letzten Schnappschuss", "Schnappschüsse von gestern", "mein Nickerchen",
                                                  "nap Fäden", "Was stand im Nap?"))
        and not any(memory.wants_snaps(q, mp) for q in (Q, "Napoleon Wartung", "snapshot restore", "Kanapee")))
+    ok("wants_snaps: eigener Optionsname nur als ganzes Wort (Fakt: nicht in Faktor/Artefakt)",
+       memory.wants_snaps("der letzte Fakt", {"schnappschuss": "Fakt"})
+       and not any(memory.wants_snaps(q, {"schnappschuss": "Fakt"}) for q in ("Faktor zwei", "ein Artefakt")))
     wk0 = memory.wake(A)["schnappschuss"]["id"]
     for emb in (True, False):
         set_embed(enabled=emb)
