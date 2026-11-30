@@ -20,6 +20,11 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: Messwerkzeug `recall_eval` (2816):** Neues MCP-Werkzeug (Bereich `memory`, nie für die Kollegin), das die Fälle
+  einer eigenen Datenbank (Frage, Erwartet, Veraltet, Leer erwartet, Mindestens eins, Fähigkeit, Projekt) über `recall` laufen lässt und
+  recall@k, MRR, Enthaltung, Veraltet-vor-neu und Dauerbrenner-Anteil liefert – gesamt und je Fähigkeit. Es zählt nichts und merkt
+  nichts (kein Dauerbrenner-Ring, kein Schattenmodus, kein Graph-Puls, keine Zähler); `gewichte` und `ohne_dauer` erlauben
+  Vorher/Nachher-Vergleiche. **Neues Werkzeug: in der Claude-App bzw. mit `/mcp` neu verbinden.** Siehe docs/MEMORY.md 14.
 - **Gedächtnis: Schnappschüsse nur auf ausdrückliche Anfrage in recall (2807):** Schnappschüsse bleiben wie bisher aus
   recall und dem Hook-Kontext ausgeschlossen. Nennt eine Anfrage über das MCP-Werkzeug recall „Schnappschuss“, „Nickerchen“ oder „nap“ (oder den
   eingestellten Optionsnamen), sind sie ausnahmsweise Treffer; dann zählt der Abruf nicht und der Schattenmodus bleibt

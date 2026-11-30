@@ -552,7 +552,8 @@ def part_http():
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, bearer=tm)
     names = [x["name"] for x in d["result"]["tools"]]
     ok("MCP tools/list mit memory: Gedaechtnis-Werkzeuge am Ende (2581: recall, remember; 2601/2603: nap, wake, recall_used, "
-       "shadow_report)", st == 200 and names[-6:] == ["recall", "remember", "nap", "wake", "recall_used", "shadow_report"], names)
+       "shadow_report; 2816: recall_eval)", st == 200
+       and names[-7:] == ["recall", "remember", "nap", "wake", "recall_used", "shadow_report", "recall_eval"], names)
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, bearer=t2)
     ok("MCP tools/list ohne memory: keine Gedaechtnis-Werkzeuge", "recall" not in [x["name"] for x in d["result"]["tools"]])
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "recall", "arguments":
@@ -850,7 +851,7 @@ def part_admin():
 
 def part_kollegin_cli_schema():
     kol = {x.name for x in tools.for_kollegin()}
-    MEM_TOOLS = ("recall", "remember", "nap", "wake", "recall_used", "shadow_report")
+    MEM_TOOLS = ("recall", "remember", "nap", "wake", "recall_used", "shadow_report", "recall_eval")
     ok("Kollegin: Gedaechtnis-Werkzeuge nie (kollegin=False, 2581/2601/2603)", not kol & set(MEM_TOOLS))
     for nm in MEM_TOOLS:
         try:
@@ -859,12 +860,12 @@ def part_kollegin_cli_schema():
         except ValueError:
             ok(f"job_tok mit {nm} -> ValueError", True)
     want = {"recall": ("own", "final"), "remember": ("own", "delete_only"), "nap": ("own", "delete_only"), "wake": ("read", None),
-            "recall_used": ("own", "final"), "shadow_report": ("read", None)}
+            "recall_used": ("own", "final"), "shadow_report": ("read", None), "recall_eval": ("read", None)}
     ok("Registry: Klassen/Rueckgaengig (recall own/final, remember/nap own/delete_only, wake/shadow_report read, recall_used own/final), "
        "Bereich memory, nicht destruktiv, Ziel memory, am Ende der Liste",
        all((tools.get(n).klass, tools.get(n).undo) == want[n] and tools.get(n).scope == "memory" and not tools.get(n).destructive
            and tools.get(n).refs({}) == ["memory"] for n in MEM_TOOLS)
-       and [x.name for x in tools.for_mcp()][-6:] == list(MEM_TOOLS) and "memory" not in apitok.JOB_SCOPES)
+       and [x.name for x in tools.for_mcp()][-7:] == list(MEM_TOOLS) and "memory" not in apitok.JOB_SCOPES)
     ok("Schema 43, Tabellen mem_vec, mem_link, mem_trace, mem_link_log", db.SCHEMA_VERSION == 43
        and all(pg(f"SELECT to_regclass('public.{t}') IS NOT NULL")[0][0] for t in ("mem_vec", "mem_link", "mem_trace", "mem_link_log")))
     p = subprocess.run([sys.executable, "run.py", "gedaechtnis", "einbetten", "--konto", A], capture_output=True, text=True, timeout=120,

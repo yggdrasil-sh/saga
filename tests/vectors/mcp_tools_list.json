@@ -1369,21 +1369,57 @@
      "destructiveHint": false,
      "openWorldHint": false
     }
+   },
+   {
+    "name": "recall_eval",
+    "description": "Messlauf für recall (Phase 1 Gold-Testset): liest die Fälle aus einer eigenen Datenbank (Titel = Frage; Spalten Erwartet, Veraltet = Zeilen-IDs, Leer erwartet, Mindestens eins, Fähigkeit, Projekt; höchstens 200 Zeilen) und gibt Kennzahlen (recall_at_k, mrr, enthaltung, veraltet_vor_neu, dauerbrenner_anteil) gesamt und je Fähigkeit zurück. Zählt nichts und merkt nichts (kein Ring, kein Schatten, kein Graph-Puls, keine Zähler) – misst also den unveränderten Zustand. gewichte überschreibt Gewichte nur für diesen Lauf, ohne_dauer rechnet ohne Dauerbrenner-Abzug.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "database_id": {
+       "type": "integer",
+       "description": "ID der Fall-Datenbank (eigene, nicht die Gedächtnis-Datenbank)"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "k: Treffer je Fall (1-10, Standard 5)",
+       "minimum": 1,
+       "maximum": 10
+      },
+      "gewichte": {
+       "type": "object",
+       "description": "Gewichte/Schwellen nur für diesen Lauf (z. B. {\"dauer_max\": 0.3}); Schlüssel wie in den Gedächtnis-Einstellungen"
+      },
+      "ohne_dauer": {
+       "type": "boolean",
+       "description": "true = Dauerbrenner-Abzug mit {} rechnen (unabhängig vom flüchtigen Ring)"
+      }
+     },
+     "required": [
+      "database_id"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false
+    }
    }
   ],
   "only": {
-   "sha256": "b5f7ad51f0d04ceb61f6f3841123c6f627d3c780aaf7b5e99454f75774c7d7d2",
+   "sha256": "e82d136f89c14f7dae75366f98a1be84b497fc7e1c62e73755757a625cff16c2",
    "names": [
     "recall",
     "remember",
     "nap",
     "wake",
     "recall_used",
-    "shadow_report"
+    "shadow_report",
+    "recall_eval"
    ]
   },
   "full": {
-   "sha256": "298cac72f79d434354bb5d562eb4cd29a353763fb5dc9d5cf71a659455903780",
+   "sha256": "4edaf026318c4a79370352e3566cdcfcfacae58814bd4886428458c28da91212",
    "names": [
     "search_pages",
     "get_page",
@@ -1422,7 +1458,8 @@
     "nap",
     "wake",
     "recall_used",
-    "shadow_report"
+    "shadow_report",
+    "recall_eval"
    ]
   }
  },

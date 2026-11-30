@@ -10,7 +10,7 @@ Geprueft wird im Prozess (mcp.handle, alle 729 Kombinationen) und ueber HTTP geg
 sga_-Tokens: Antwort-Bytes == im Prozess gerendert == Vorlage).
 
 2.6 (Bugs-DB 2581, Gedaechtnis): Abschnitt "memory" - die Gedaechtnis-Werkzeuge nur mit Bereich "memory", am Ende der
-  Liste (2581: recall/remember; 2601/2603: + nap, wake, recall_used, shadow_report - neu erzeugt nur dieser Abschnitt).
+  Liste (2581: recall/remember; 2601/2603: + nap, wake, recall_used, shadow_report; 2816: + recall_eval - neu erzeugt nur dieser Abschnitt).
   tools  die Gedaechtnis-Werkzeuge (lesbar); only {sha256, names} von tools/list mit ["mcp", "memory"];
   full   {sha256, names} mit allen Datenbereichen + "memory" (= full + tools, byteweise).
   Die 729 Kombinationen ohne "memory" bleiben unveraendert (Beleg: neue Werkzeuge aendern bestehende Listen nicht).

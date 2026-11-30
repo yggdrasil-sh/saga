@@ -1,0 +1,287 @@
+"""Gedaechtnis: Messwerkzeug recall_eval (2.6, Bugs-DB 2816, docs/MEMORY.md "Messlauf").
+
+Prueft an einem kleinen, erfundenen Satz mit bekannten Ergebnissen (Trigramm-Modus, kein Embedding-Endpunkt noetig):
+Kennzahlen gesamt und je Faehigkeit (Rang 1/2/fehlend, Leer-Fall mit und ohne Treffer, Veraltet vor neu, Mindestens eins,
+Dauerbrenner); KEINE Nebenwirkung (Ring, abrufe/letzter_abruf, mem_vec-Zaehler, Schatten-Spuren/-Links, Graph-Puls) auch bei
+eingeschaltetem Schattenmodus - mit Gegenprobe (ein echter recall veraendert das alles); 400 bei Gedaechtnis-DB als Quelle,
+fremder/unbekannter DB, unbekanntem Gewicht, falschen Typen; ohne_dauer wirkt; gewichte wirkt nur im Lauf; recall ohne die
+neuen Parameter liefert dasselbe; Ratenbegrenzung einmal je Aufruf; MCP-Werkzeug nur mit Bereich "memory".
+Wegwerf-Konten ev-*, erfundene Daten.
+Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_eval.py"""
+import json
+import re
+import secrets
+import sys
+import time
+
+import db
+
+db.wait_ready()
+import auth  # noqa: E402
+from saga import api_struct, api_v1, apitok, bus, mcp, memory  # noqa: E402
+from saga.api_v1 import Fail  # noqa: E402
+from saga.core import set_user_lang  # noqa: E402
+
+res = []
+
+
+def ok(n, c, info=""):
+    res.append(bool(c))
+    print(("OK  " if c else "FAIL"), n, "" if c else str(info)[:700], flush=True)
+
+
+def pg(sql, args=()):
+    with db.connect() as c, c:
+        return c.execute(sql, args).fetchall()
+
+
+def fail_of(fn, *a, **kw):
+    try:
+        fn(*a, **kw)
+        return None
+    except Fail as f:
+        return f
+
+
+def tok_of(uid, n, scopes=None):
+    return apitok.Tok(10 ** 9 + 2816 + n, uid, "mem", "sga_mem", scopes or apitok.SCOPES, None, None)
+
+
+MEM_PROPS = [{"name": "Inhalt", "type": "text"}, {"name": "Projekt", "type": "select", "options": ["Saga", "Garten"]},
+             {"name": "Art", "type": "select", "options": ["Fakt", "Schnappschuss"]}, {"name": "Wichtigkeit", "type": "number"},
+             {"name": "Datum", "type": "date"}, {"name": "Letzter Abruf", "type": "date"}, {"name": "Abrufe", "type": "number"}]
+FAEHIG = ["Abruf", "Sitzungsübergreifend", "Wissens-Update", "Zeitlich", "Enthaltung", "Prozess"]
+CASE_PROPS = [{"name": "Erwartet", "type": "text"}, {"name": "Veraltet", "type": "text"},
+              {"name": "Leer erwartet", "type": "checkbox"}, {"name": "Mindestens eins", "type": "checkbox"},
+              {"name": "Fähigkeit", "type": "select", "options": FAEHIG}, {"name": "Projekt", "type": "text"}]
+
+
+def snapshot(uid, ids):
+    """Alles, was recall (count) sonst verandert: Ring, Zaehler in Spalten und mem_vec, Schatten, Seiten-Stand."""
+    with memory._ring_lock:
+        ring = [(e[0], e[1], sorted(e[2])) for e in (memory._ring.get(uid) or ())]
+    return {"ring": ring,
+            "props": pg("SELECT id, props, updated, rev FROM note WHERE uid=? AND id = ANY(?) ORDER BY id", (uid, ids)),
+            "vec": pg("SELECT note_id, hits, last_hit, updated FROM mem_vec WHERE uid=? ORDER BY note_id", (uid,)),
+            "trace": pg("SELECT count(*) FROM mem_trace WHERE uid=?", (uid,)),
+            "link": pg("SELECT a, b, gewicht, treffer, zuletzt FROM mem_link WHERE uid=? ORDER BY a, b", (uid,)),
+            "kv": pg("SELECT k, v FROM user_kv WHERE uid=? AND k LIKE 'memory.%' ORDER BY k", (uid,))}
+
+
+def main():
+    U, V = "ev-uli-" + secrets.token_hex(3), "ev-vera-" + secrets.token_hex(3)
+    for u in (U, V):
+        auth.create_user(u, None, u)
+        set_user_lang(u, "de")
+    tu, tv = tok_of(U, 1), tok_of(V, 2)
+    ev = []
+    sink_set = False
+    try:
+        auth.save_setting("ai_embed", dict(auth.DEFAULTS["ai_embed"]))          # Trigramme
+        dbm = api_struct.database_create(tu, {"title": "Eval-Gedaechtnis", "properties": MEM_PROPS})[1]["id"]
+        memory.account_put(U, {"db": dbm})
+        mem = {}
+        for key, ti, inh in (("m1", "Leuchtturm Wartung", "Leuchtturm Wartung Laterne Fresnel Linse"),
+                             ("m2", "Kompost Anlage", "Kompost Anlage Garten Beet Mulch Schicht"),
+                             ("m3", "Teeanbau Hochland alt", "Teeanbau Hochland Ernte Pfluecken Blatt alte Regel"),
+                             ("m4", "Teeanbau Hochland neu", "Teeanbau Hochland Ernte Pfluecken Blatt neue Regel"),
+                             ("m5", "Segelboot Winterlager", "Segelboot Winterlager Persenning Mast")):
+            mem[key] = memory.remember(U, {"titel": ti, "inhalt": inh, "wichtigkeit": 5}, tu)[1]["id"]
+        ids = list(mem.values())
+        dbc = api_struct.database_create(tu, {"title": "Eval-Faelle", "properties": CASE_PROPS})[1]["id"]
+        S = lambda *k: ", ".join(str(mem[x]) for x in k)             # noqa: E731
+        CASES = [  # Frage, Erwartet, Veraltet, leer, mind, Faehigkeit
+            ("Leuchtturm Wartung Laterne", S("m1"), "", False, False, "Abruf"),
+            ("Teeanbau Hochland Ernte Pfluecken Blatt alte Regel", S("m4"), S("m3"), False, False, "Wissens-Update"),
+            ("Kompost Beet Mulch Anlage", S("m5", "m2"), "", False, False, "Abruf"),
+            ("Kompost Beet Mulch Anlage", S("m5", "m2"), "", False, True, "Prozess"),
+            ("Leuchtturm Laterne", S("m2"), "", False, False, "Prozess"),
+            ("Quantenchromodynamik Teilchenbeschleuniger Detektor", "", "", True, False, "Enthaltung"),
+            ("Leuchtturm Wartung Laterne Fresnel", "", "", True, False, "Enthaltung"),
+        ]
+        cid = []
+        for fr, er, ve, le, mi, fa in CASES:
+            pr = {"Erwartet": er, "Veraltet": ve, "Leer erwartet": le, "Mindestens eins": mi, "Fähigkeit": fa}
+            cid.append(api_v1.row_create(tu, dbc, {"title": fr, "properties": pr})[1]["id"])
+        # archivierte Zeile: darf nicht zaehlen
+        arch = api_v1.row_create(tu, dbc, {"title": "Archivierte Frage Leuchtturm", "properties": {"Erwartet": S("m1")}})[1]["id"]
+        pg("UPDATE note SET archived=? WHERE id=?", (time.time(), arch))
+        W = {"score_min": 0.0, "rel_min_trgm": 0.05, "rel_gap": 1, "spec_min": 0.0, "dauer_max": 0.0}
+        rate_n = [0]
+        orig_rate = memory._rate
+        memory._rate = lambda tok: (rate_n.__setitem__(0, rate_n[0] + 1), orig_rate(tok))[1]
+        try:
+            d = memory.recall_eval(U, {"database_id": dbc, "limit": 5, "gewichte": W}, tu)
+            mcp_out = memory.mcp_recall_eval(tu, {"database_id": dbc, "limit": 5, "gewichte": W})
+        finally:
+            memory._rate = orig_rate
+        ok("Ratenbegrenzung: einmal je Aufruf", rate_n[0] == 2, rate_n)
+        ok("Faelle: 7 gemessen (archivierte Zeile uebersprungen), Reihenfolge nach Zeilen-ID",
+           d["faelle_gemessen"] == 7 and d["faelle_gesamt"] == 7 and [f["id"] for f in d["faelle"]] == cid, d["faelle_gemessen"])
+        rk = {f["id"]: {g["id"]: g["rang"] for g in f["gefunden"]} for f in d["faelle"]}
+        ok("Rang 1 (A), Veraltet auf 1 und Neu auf 2 (B), Teil gefunden (C), fehlend (E)",
+           rk[cid[0]] == {mem["m1"]: 1} and rk[cid[1]] == {mem["m4"]: 2} and rk[cid[2]] == {mem["m2"]: 1}
+           and rk[cid[4]] == {}, {c: rk[c] for c in cid})
+        kg = d["kennzahlen"]["gesamt"]
+        ok("Gesamt: recall_at_k 0,7 und mrr 0,7 (Mindestens eins zaehlt 1)", kg["recall_at_k"] == 0.7 and kg["mrr"] == 0.7
+           and kg["n"] == 7 and kg["n_erwartet"] == 5 and kg["n_leer"] == 2, kg)
+        ok("Veraltet vor neu: genau ein Fall (B)", kg["veraltet_vor_neu"] == 1 and kg["n_veraltet"] == 1, kg)
+        kf = d["kennzahlen"]["faehigkeit"]
+        ok("je Faehigkeit: Abruf 0,75/1, Wissens-Update 1/0,5, Prozess 0,5/0,5, Enthaltung n 2",
+           (kf["Abruf"]["recall_at_k"], kf["Abruf"]["mrr"]) == (0.75, 1.0)
+           and (kf["Wissens-Update"]["recall_at_k"], kf["Wissens-Update"]["mrr"], kf["Wissens-Update"]["veraltet_vor_neu"]) == (1.0, 0.5, 1)
+           and (kf["Prozess"]["recall_at_k"], kf["Prozess"]["mrr"]) == (0.5, 0.5) and kf["Enthaltung"]["n"] == 2
+           and kf["Abruf"]["veraltet_vor_neu"] == 0 and kf["Abruf"]["enthaltung"] is None, kf)
+        ok("Enthaltung: Leer-Fall ohne Treffer ja, mit Treffer nein -> 0,5; schwach_gezeigt 0",
+           kf["Enthaltung"]["enthaltung"] == 0.5 and kf["Enthaltung"]["enthaltung_schwach_gezeigt"] == 0.0
+           and kg["enthaltung"] == 0.5, kf["Enthaltung"])
+        # Dauerbrenner aus den Top-k nachrechnen
+        n_all = len(d["faelle"])
+        cnt = {}
+        for f in d["faelle"]:
+            for i in set(f["top"]):
+                cnt[i] = cnt.get(i, 0) + 1
+        dau = {i for i, n in cnt.items() if n / n_all > 0.2}
+        slots = sum(len(f["top"]) for f in d["faelle"])
+        want = round(sum(1 for f in d["faelle"] for i in f["top"] if i in dau) / slots, 4)
+        ok("dauerbrenner_anteil nachgerechnet; Liste mit Titel und Anteil", kg["dauerbrenner_anteil"] == want and dau
+           and {x["id"] for x in d["kennzahlen"]["dauerbrenner"]} == dau
+           and all(x["titel"] and 0.2 < x["anteil"] <= 1 for x in d["kennzahlen"]["dauerbrenner"]), (kg, d["kennzahlen"]["dauerbrenner"]))
+        ok("Kopf: quelle trigramm, k, ohne_dauer, ring, Gewichte (mit Ueberschreibung), version, ms",
+           d["quelle"] == "trigramm" and d["quellen"] == {"trigramm": 7} and d["k"] == 5 and d["ohne_dauer"] is False
+           and d["ring"] == 0 and d["gewichte"]["score_min"] == 0.0 and d["gewichte"]["rel"] == memory.WEIGHTS["rel"]
+           and isinstance(d["version"], str) and d["version"] and d["ms"] >= 0 and d["abgeschnitten"] is False, {k: d[k] for k in d if k != "faelle"})
+        ok("Faelle: Frage gekuerzt, top-IDs, schwach-Flag", all(len(f["frage"]) <= 80 and isinstance(f["top"], list)
+                                                           and isinstance(f["schwach"], bool) for f in d["faelle"]), d["faelle"][0])
+        ok("MCP-Ausgabe im Daten-Rahmen memory:eval", 'source="memory:eval"' in mcp_out and "recall_at_k" in mcp_out, mcp_out[:200])
+
+        # --- keine Nebenwirkung, Schattenmodus an -----------------------------------------------------------------
+        pg("INSERT INTO user_kv (uid, k, v) VALUES (?, 'memory.shadow', ?)", (U, str(int(time.time()))))
+        memory.sync(U)
+        from saga import memory_shadow
+        memory_shadow.backfill(U)
+        for q in ("Leuchtturm Wartung Laterne", "Kompost Beet Mulch", "Teeanbau Hochland Ernte"):    # echte Abrufe: Ring, Spuren
+            for _ in range(4):
+                memory.recall(U, q, now=time.time())
+        bus.set_sink(lambda kind, payload: ev.append((kind, payload)))
+        sink_set = True
+        s0 = snapshot(U, ids)
+        ok("Vorbedingung: Ring gefuellt, Schatten an (Spuren da)", len(s0["ring"]) == 12 and s0["trace"][0][0] > 0, (len(s0["ring"]), s0["trace"]))
+        ev.clear()
+        for kw in ({}, {"ohne_dauer": True}, {"gewichte": W}, {"limit": 10}):
+            memory.recall_eval(U, dict({"database_id": dbc}, **kw), tu)
+        memory.mcp_recall_eval(tu, {"database_id": dbc})
+        s1 = snapshot(U, ids)
+        bad = [k for k in s0 if s0[k] != s1[k]]
+        ok("recall_eval (5 Laeufe, Schatten an): Ring, Spalten, Zaehler, Spuren, Links, Einstellungen unveraendert", not bad, bad)
+        ok("recall_eval: kein Graph-Puls (kein bus-Ereignis memory.recalled)", not [e for e in ev if e[0] == "direct"], ev[:2])
+        memory.recall(U, "Leuchtturm Wartung Laterne", now=time.time())
+        s2 = snapshot(U, ids)
+        ok("Gegenprobe: ein echter recall veraendert Ring, Spuren und sendet den Puls (die Pruefung ist empfindlich)",
+           len(s2["ring"]) == 13 and s2["trace"] != s1["trace"] and any(e[0] == "direct" for e in ev), (len(s2["ring"]), s1["trace"], s2["trace"], ev[:1]))
+        ev.clear()
+        memory.recall(U, "Leuchtturm Wartung Laterne", count=False)
+        s3 = snapshot(U, ids)
+        ok("recall count=False: Ring, Spuren, Zaehler, Puls unveraendert", s3 == snapshot(U, ids) and s3["ring"] == s2["ring"]
+           and s3["trace"] == s2["trace"] and s3["props"] == s2["props"] and s3["vec"] == s2["vec"] and not ev, (len(s3["ring"]), ev[:1]))
+
+        # --- ohne_dauer / gewichte -------------------------------------------------------------------------------
+        for _ in range(45):                    # Dauerbrenner: Leuchtturm-Zeile steht immer ohne Meldung im Ring
+            memory.recall(U, "Leuchtturm Wartung Laterne", now=time.time())
+        wd = {"dauer_max": 1.0, "score_min": 0.2, "rel_min_trgm": 0.05}
+        sn = snapshot(U, ids)
+        a1 = memory.recall_eval(U, {"database_id": dbc, "gewichte": wd}, tu)
+        a2 = memory.recall_eval(U, {"database_id": dbc, "gewichte": wd, "ohne_dauer": True}, tu)
+        ok("ohne_dauer wirkt: mit Abzug wird die Dauerbrenner-Zeile zum schwachen Kandidaten, ohne Abzug ein echter Treffer",
+           a1["faelle"][0]["schwach"] is True and a2["faelle"][0]["schwach"] is False and a2["ohne_dauer"] is True
+           and a1["faelle"][0]["top"][0] == a2["faelle"][0]["top"][0] == mem["m1"], (a1["faelle"][0], a2["faelle"][0]))
+        ok("Ring bleibt im Bericht und ungeaendert", a1["ring"] == a2["ring"] == len(snapshot(U, ids)["ring"]) == len(sn["ring"]), a1["ring"])
+        r_def = memory.recall(U, "Kompost Beet Mulch Anlage", count=False)
+        ok("gewichte gilt nur im Lauf: danach gleiche Antwort wie vorher, Konto-Gewichte unveraendert",
+           memory.binding(U)["weights_raw"] == {} and memory.recall(U, "Kompost Beet Mulch Anlage", count=False)["treffer"] == r_def["treffer"], r_def)
+        ok("gewichte: Werte werden begrenzt (dauer_max 5 -> 1, rel_min -3 -> 0), Basis = Konto-Gewichte",
+           memory.recall_eval(U, {"database_id": dbc, "gewichte": {"dauer_max": 5, "rel_min": -3}}, tu)["gewichte"]["dauer_max"] == 1.0
+           and memory.recall_eval(U, {"database_id": dbc, "gewichte": {"rel_min": -3}}, tu)["gewichte"]["rel_min"] == 0.0)
+
+        # --- recall ohne neue Parameter: wie vorher ----------------------------------------------------------------
+        for q in ("Leuchtturm Wartung Laterne", "Kompost Beet", "Segelboot Winterlager Mast", "Quantenchromodynamik"):
+            x = memory.recall(U, q, count=False, voll=True)
+            y = memory.recall(U, q, count=False, voll=True, _w=None, _ohne_dauer=False, _lesen=False)
+            z = memory.recall(U, q, count=False, voll=True, _w=memory.binding(U)["weights"])
+            for r in (x, y, z):
+                r.pop("ms")
+            ok(f"recall ohne/mit leeren neuen Parametern und mit Konto-Gewichten gleich ({q[:12]})", x == y == z, (x, y))
+
+        # --- robustes Lesen der Fall-Zeilen (fehlende/leere Eigenschaften, ID-Schreibweisen) --------------------------
+        ok("IDs lesen: Komma, Leerzeichen, Schraegstrich, #, Zeilenumbruch, Doppelte; leer/None/Zahl -> keine",
+           memory._eval_ids("2573/2587") == [2573, 2587] and memory._eval_ids("#12, 13  14\n15;12") == [12, 13, 14, 15]
+           and memory._eval_ids("") == [] and memory._eval_ids(None) == [] and memory._eval_ids(5) == [] and memory._eval_ids("kein id") == [],
+           memory._eval_ids("2573/2587"))
+        dbr = api_struct.database_create(tu, {"title": "Eval-Faelle roh", "properties": CASE_PROPS})[1]["id"]
+        r1 = api_v1.row_create(tu, dbr, {"title": "Leuchtturm Wartung Laterne"})[1]["id"]       # keine Eigenschaft gesetzt
+        r2 = api_v1.row_create(tu, dbr, {"title": "Kompost Beet Mulch Anlage", "properties": {
+            "Erwartet": f"{mem['m2']}/{mem['m5']}", "Veraltet": "", "Leer erwartet": False, "Mindestens eins": True,
+            "Fähigkeit": "Zeitlich", "Projekt": ""}})[1]["id"]
+        with db.connect() as c, c:                       # false-Kaestchen fehlen in der Praxis ganz (Schluessel entfernt)
+            c.execute("UPDATE note SET props='{}' WHERE id=?", (r1,))
+        e = memory.recall_eval(U, {"database_id": dbr, "gewichte": W}, tu)
+        f1, f2 = {f["id"]: f for f in e["faelle"]}[r1], {f["id"]: f for f in e["faelle"]}[r2]
+        ok("Zeile ganz ohne Eigenschaften: gemessen, keine IDs, Kaestchen false, Faehigkeit '-', kein Absturz",
+           e["faelle_gemessen"] == 2 and f1["erwartet"] == [] and f1["faehigkeit"] == "-" and f1["gefunden"] == []
+           and e["kennzahlen"]["gesamt"]["n_leer"] == 0 and e["kennzahlen"]["gesamt"]["n_erwartet"] == 1, e["kennzahlen"]["gesamt"])
+        ok("2573/2587-Schreibweise = zwei IDs; leere Texte/false-Kaestchen = nichts; Mindestens eins gilt",
+           f2["erwartet"] == [mem["m2"], mem["m5"]] and f2["faehigkeit"] == "Zeitlich" and f2["gefunden"] == [{"id": mem["m2"], "rang": 1}]
+           and e["kennzahlen"]["gesamt"]["recall_at_k"] == 1.0, f2)
+
+        # --- 400er -----------------------------------------------------------------------------------------------
+        for name, a, st in (("Gedaechtnis-DB als Quelle", {"database_id": dbm}, 400),
+                            ("unbekannte DB", {"database_id": 999999999}, 400),
+                            ("ID fehlt", {}, 400), ("ID bool", {"database_id": True}, 400), ("ID Text", {"database_id": "x"}, 400),
+                            ("unbekanntes Gewicht", {"database_id": dbc, "gewichte": {"quatsch": 1}}, 400),
+                            ("Gewicht kein Zahlenwert", {"database_id": dbc, "gewichte": {"rel": "hoch"}}, 400),
+                            ("Gewicht bool", {"database_id": dbc, "gewichte": {"rel": True}}, 400),
+                            ("Gewicht NaN", {"database_id": dbc, "gewichte": {"rel": float("nan")}}, 400),
+                            ("gewichte kein Objekt", {"database_id": dbc, "gewichte": [1]}, 400),
+                            ("limit 0", {"database_id": dbc, "limit": 0}, 400), ("limit 11", {"database_id": dbc, "limit": 11}, 400),
+                            ("ohne_dauer kein bool", {"database_id": dbc, "ohne_dauer": "ja"}, 400)):
+            f = fail_of(memory.recall_eval, U, a, tu)
+            ok(f"400: {name}", f is not None and f.status == st, f and (f.status, str(f)))
+        dbf = api_struct.database_create(tv, {"title": "Fremde Faelle", "properties": CASE_PROPS})[1]["id"]
+        f = fail_of(memory.recall_eval, U, {"database_id": dbf}, tu)
+        ok("400: fremde Datenbank (kein Hinweis auf ihre Existenz)", f is not None and f.status == 400, f and f.status)
+        f = fail_of(memory.recall_eval, V, {"database_id": dbf}, tv)
+        ok("Konto ohne Gedaechtnis-Bindung: 409", f is not None and f.status == 409, f and f.status)
+        ok("nach allen Fehlern weiter unveraendert (Ring/Zaehler)", snapshot(U, ids)["props"] == sn["props"], None)
+
+        # --- MCP-Anbindung ---------------------------------------------------------------------------------------
+        def tools_of(scopes):
+            tk = apitok.Tok(1, U, "x", "sga_x", scopes, None, None)
+            r = mcp.handle(tk, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+            return [x["name"] for x in r["result"]["tools"]]
+        ok("tools/list: recall_eval nur mit Bereich memory, am Ende", "recall_eval" not in tools_of(["mcp", "read:pages"])
+           and tools_of(["mcp", "memory"])[-1] == "recall_eval", tools_of(["mcp", "memory"]))
+        tk = apitok.Tok(3, U, "x", "sga_x", ["mcp", "memory"], None, None)
+        r = mcp.handle(tk, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                            "params": {"name": "recall_eval", "arguments": {"database_id": dbc, "gewichte": W}}})
+        txt = r["result"]["content"][0]["text"]
+        m = re.search(r">\s*(\{.*\})\s*<", txt, re.S)
+        ok("tools/call recall_eval: Rahmen und gleiche Kennzahlen", not r["result"].get("isError") and m
+           and json.loads(m.group(1))["kennzahlen"]["gesamt"]["recall_at_k"] == 0.7, txt[:300])
+        r = mcp.handle(tk, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                            "params": {"name": "recall_eval", "arguments": {"database_id": dbm}}})
+        ok("tools/call mit Gedaechtnis-DB: Fehler", r["result"].get("isError") is True or "error" in r, r)
+    finally:
+        if sink_set:
+            bus.set_sink(None)
+        from saga.userdata import delete_user_data
+        for u in (U, V):
+            try:
+                delete_user_data(u, drop_user=True)
+            except Exception as ex:  # noqa: BLE001
+                print("Aufraeumen:", ex)
+    print(f"\nGedaechtnis-Eval {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    return 0 if res and all(res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

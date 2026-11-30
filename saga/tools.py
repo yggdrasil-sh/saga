@@ -328,6 +328,18 @@ _RAW = [
      {"tage": _s("integer", "Zeitraum in Tagen (1-30, Standard 14)", minimum=1, maximum=30),
       "stichproben": _s("integer", "Anzahl Stichproben (0-20, Standard 8)", minimum=0, maximum=20),
       "stunden": _s("integer", "Zeitraum in Stunden (1-72), geht vor tage", minimum=1, maximum=72)}, [], False),
+    # 2816: Messwerkzeug - zaehlt nichts (kein Dauerbrenner-Ring, kein Schatten, kein Graph-Puls, keine Zähler)
+    ("recall_eval", "memory", "Messlauf für recall (Phase 1 Gold-Testset): liest die Fälle aus einer eigenen Datenbank "
+     "(Titel = Frage; Spalten Erwartet, Veraltet = Zeilen-IDs, Leer erwartet, Mindestens eins, Fähigkeit, Projekt; höchstens 200 "
+     "Zeilen) und gibt Kennzahlen (recall_at_k, mrr, enthaltung, veraltet_vor_neu, dauerbrenner_anteil) gesamt und je Fähigkeit "
+     "zurück. Zählt nichts und merkt nichts (kein Ring, kein Schatten, kein Graph-Puls, keine Zähler) – misst also den "
+     "unveränderten Zustand. gewichte überschreibt Gewichte nur für diesen Lauf, ohne_dauer rechnet ohne Dauerbrenner-Abzug.",
+     {"database_id": _s("integer", "ID der Fall-Datenbank (eigene, nicht die Gedächtnis-Datenbank)"),
+      "limit": _s("integer", "k: Treffer je Fall (1-10, Standard 5)", minimum=1, maximum=10),
+      "gewichte": _s("object", "Gewichte/Schwellen nur für diesen Lauf (z. B. {\"dauer_max\": 0.3}); Schlüssel wie in den "
+                     "Gedächtnis-Einstellungen"),
+      "ohne_dauer": _s("boolean", "true = Dauerbrenner-Abzug mit {} rechnen (unabhängig vom flüchtigen Ring)")},
+     ["database_id"], False),
 ]
 
 
@@ -410,6 +422,7 @@ _META = {
     "wake": ("read", None, False, _fixed("memory")),
     "recall_used": ("own", "final", False, _fixed("memory")),
     "shadow_report": ("read", None, False, _fixed("memory")),
+    "recall_eval": ("read", None, False, _fixed("memory")),       # 2816: Messwerkzeug
 }
 
 REGISTRY = []
@@ -763,7 +776,7 @@ def _dispatch(tok, name, a):
     if name == "remember":
         from saga import memory
         return memory.mcp_remember(tok, a)
-    if name in ("nap", "wake", "recall_used", "shadow_report"):     # 2.6 (Bugs-DB 2601/2603)
+    if name in ("nap", "wake", "recall_used", "shadow_report", "recall_eval"):     # 2.6 (Bugs-DB 2601/2603), 2816
         from saga import memory
         return getattr(memory, "mcp_" + name)(tok, a)
     if name == "add_comment":

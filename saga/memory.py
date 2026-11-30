@@ -1322,9 +1322,13 @@ def _details_of(uid, ids):
     return out
 
 
-def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False, allow_snaps=False):
+def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False, allow_snaps=False,
+           _w=None, _ohne_dauer=False, _lesen=False):
     """-> dict wie docs/MEMORY.md 5 (ohne kontext). 2679: zaehlt NICHT mehr (das macht recall_used), merkt sich die Treffer
-    (count) fuer Dauerbrenner und recall_used; voll=False -> Ueberschriften (kurz statt inhalt)."""
+    (count) fuer Dauerbrenner und recall_used; voll=False -> Ueberschriften (kurz statt inhalt).
+    2816 (nur recall_eval, docs/MEMORY.md): _w = volle Gewichte statt der des Kontos, _ohne_dauer = Dauerbrenner-Abzug mit {}
+    gerechnet, _lesen = rein lesend (kein Nachholen fehlender Vektoren, kein Hintergrund-Abgleich). Ohne diese Angaben
+    ist alles wie vorher."""
     t0 = time.perf_counter()
     if not isinstance(text, str) or not text.strip():
         raise Fail(400, t("„text“ fehlt."))
@@ -1364,7 +1368,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         # Dann bleiben Schatten und Zaehler aussen vor (snaps_in): "snaps" bleibt die echte Menge, damit keine Kante entsteht.
         snaps_in = allow_snaps and bool(snaps or sums) and wants_snaps(text, b["map"])
         fill_rows, more = [], False
-        if model:
+        if model and not _lesen:
             fill = _missing(c, uid, b["db"], model, RECALL_FILL + 1)
             more = len(fill) > RECALL_FILL
             fill_rows = _live_rows(c, uid, b["db"], cols, fill[:RECALL_FILL]) if fill else []
@@ -1372,7 +1376,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         gs = round((time.perf_counter() - t0) * 1000, 1)
         return {"quelle": "embeddings" if model else "trigramm", "modell": model or None, "abgeschnitten": False,
                 "treffer": [], "ms": {"embed": 0.0, "suche": 0.0, "gesamt": gs}, "hinweis": "systemtext"}
-    w = b["weights"]
+    w = b["weights"] if _w is None else _w
     quelle, qv = "trigramm", None
     # Schritt 2 (ohne Datenbank-Verbindung): Frage einbetten - Gesamtfrist query_timeout_ms; danach mit der Restzeit die
     # bis zu RECALL_FILL Zeilen ohne Vektor (scheitert das, holt sie der Hintergrund)
@@ -1432,7 +1436,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             best = sorted(((s, i) for i, s in rr.items() if s >= w["rel_min_trgm"]), reverse=True)[:CAND_MAX]
             cand = {x.ids[i]: s for s, i in best}
         items, scored, weak = [], {}, []
-        dz = dauer(uid, w, now) if cand else {}
+        dz = dauer(uid, w, now) if cand and not _ohne_dauer else {}
         if cand:
             for nid, title, props, created, hits, lh in c.execute(
                     "SELECT n.id, n.title, n.props, n.created, v.hits, v.last_hit FROM note n LEFT JOIN mem_vec v ON v.note_id = n.id "
@@ -2684,6 +2688,195 @@ def _check_bound(uid, tok):
         b = binding(uid, c)
         if b["db"]:
             _check(c, tok, uid, b["db"], "view")
+
+
+# --- 2816: Messwerkzeug recall_eval (docs/MEMORY.md) -----------------------------------------------------------------------
+EVAL_MAX = 200                   # Faelle je Lauf
+EVAL_KURZ = 80                   # Frage im Ergebnis gekuerzt
+EVAL_DAUER_ANTEIL = 0.20         # Dauerbrenner: ID unter den Top-k in mehr als so vielen Faellen
+EVAL_FAEHIGKEITEN = ("Abruf", "Sitzungsübergreifend", "Wissens-Update", "Zeitlich", "Enthaltung", "Prozess")
+_EVAL_COLS = {"erwartet": ("erwartet",), "veraltet": ("veraltet",), "leer": ("leer erwartet",), "mind": ("mindestens eins",),
+              "faehig": ("fähigkeit", "faehigkeit"), "projekt": ("projekt",)}
+_EVAL_TYPES = {"erwartet": ("text",), "veraltet": ("text",), "leer": ("checkbox",), "mind": ("checkbox",),
+               "faehig": ("select", "text"), "projekt": ("select", "text")}
+
+
+def _eval_gewichte(raw, basis):
+    """gewichte (Objekt) -> volle Gewichte: Basis (Gewichte des Kontos) + Abweichungen, auf _W_RANGE begrenzt.
+    Unbekannter Schluessel oder keine Zahl -> 400."""
+    if raw is None:
+        return dict(basis)
+    if not isinstance(raw, dict):
+        raise Fail(400, t("ungültige Angabe") + " (gewichte)")
+    w = dict(basis)
+    for k, v in raw.items():
+        if k not in _W_RANGE:
+            raise Fail(400, t("Unbekanntes Gewicht: {name}", name=str(k)[:40]))
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise Fail(400, t("ungültige Angabe") + f" (gewichte.{str(k)[:40]})")
+        lo, hi = _W_RANGE[k]
+        w[k] = float(min(hi, max(lo, v)))
+    return w
+
+
+def _eval_ids(v):
+    """Text mit IDs (Komma/Leerzeichen/Zeilenumbruch) -> Liste ganzer Zahlen ohne Doppelte."""
+    if not isinstance(v, str):
+        return []
+    return list(dict.fromkeys(int(x) for x in re.findall(r"\d{1,18}", v)))
+
+
+def _eval_cases(c, uid, dbid, schema):
+    """Fall-Datenbank -> ([Faelle], Gesamtzahl der Zeilen). Spalten nach Namen, fehlende optionale Spalten sind erlaubt."""
+    props = [p for p in (schema or {}).get("props") or [] if isinstance(p, dict)]
+    col = {}
+    for key, names in _EVAL_COLS.items():
+        col[key] = next((p for p in props if str(p.get("name") or "").strip().casefold() in names
+                         and p.get("type") in _EVAL_TYPES[key]), None)
+    rows = c.execute(_ROWS_SQL + " ORDER BY id", (uid, dbid)).fetchall()
+
+    def val(p, pr):
+        return pr.get(p["id"]) if p else None
+
+    def txt(key, pr):
+        p, v = col[key], val(col[key], pr)
+        if p and p.get("type") == "select":
+            return _opt_name(p, v) if v else None
+        return str(v).strip() if isinstance(v, str) and v.strip() else None
+    out = []
+    for nid, title, pr, _created in rows[:EVAL_MAX]:
+        pr = _json_load(pr, {})
+        pr = pr if isinstance(pr, dict) else {}
+        out.append({"id": nid, "frage": str(title or "").strip(), "erwartet": _eval_ids(val(col["erwartet"], pr)),
+                    "veraltet": _eval_ids(val(col["veraltet"], pr)), "leer": val(col["leer"], pr) is True,
+                    "mind": val(col["mind"], pr) is True, "faehig": txt("faehig", pr) or "-", "projekt": txt("projekt", pr)})
+    return out, len(rows)
+
+
+def _eval_warm(ec, model, fragen):
+    """Fragen in Paketen einbetten und in den Frage-Zwischenspeicher legen (nur Speicher; scheitert es, holt recall je Frage selbst)."""
+    if not model:
+        return
+    texts = []
+    for q in fragen:
+        x = strip_envelopes(q[:ENVELOPE_SCAN])[:TEXT_MAX]
+        if x.strip() and _qget((model, x)) is None and x not in texts:
+            texts.append(x)
+    for i in range(0, len(texts), BATCH):
+        part = texts[i:i + BATCH]
+        try:
+            mat = embed(part, ec, timeout=max(2.0, min(30.0, int(ec.get("query_timeout_ms") or 1200) / 1000 * 4)))
+        except EmbedError:
+            return
+        for x, v in zip(part, mat):
+            _qput((model, x), v)
+
+
+def _eval_group(fl, dauer_ids):
+    """Kennzahlen einer Gruppe von Fall-Ergebnissen (siehe recall_eval)."""
+    n = len(fl)
+    ex = [f for f in fl if f["erwartet"] and not f["leer"]]
+    leer = [f for f in fl if f["leer"]]
+    rec = [(1.0 if f["gefunden"] else 0.0) if f["mind"] else len(f["gefunden"]) / len(f["erwartet"]) for f in ex]
+    mrr = [1.0 / min(g["rang"] for g in f["gefunden"]) if f["gefunden"] else 0.0 for f in ex]
+    ver = [f for f in fl if f["veraltet"]]
+    vor = [f for f in ver if f["_veraltet_vor_neu"]]
+    slots = sum(len(f["top"]) for f in fl)
+    dslots = sum(1 for f in fl for i in f["top"] if i in dauer_ids)
+
+    def r(x):
+        return round(x, 4)
+    return {"n": n, "n_erwartet": len(ex), "n_leer": len(leer),
+            "recall_at_k": r(sum(rec) / len(rec)) if rec else None, "mrr": r(sum(mrr) / len(mrr)) if mrr else None,
+            "enthaltung": r(sum(1 for f in leer if not f["_echt"]) / len(leer)) if leer else None,
+            "enthaltung_schwach_gezeigt": r(sum(1 for f in leer if f["schwach"]) / len(leer)) if leer else None,
+            "veraltet_vor_neu": len(vor), "n_veraltet": len(ver),
+            "dauerbrenner_anteil": r(dslots / slots) if slots else None}
+
+
+def recall_eval(uid, a, tok=None):
+    """2816 (docs/MEMORY.md): Messlauf ueber die Faelle einer EIGENEN Datenbank - rein lesend (count=False, _lesen: kein Ring,
+    kein Schatten, kein Graph-Puls, keine Zaehler, kein Nachholen von Vektoren). -> dict (Kennzahlen, Faelle)."""
+    t0 = time.perf_counter()
+    _rate(tok)                                   # einmal je Aufruf
+    k = _int_arg(a.get("limit"), "limit", 1, LIMIT_MAX, LIMIT_DEF)
+    od = a.get("ohne_dauer")
+    if od is not None and not isinstance(od, bool):
+        raise Fail(400, t("ungültige Angabe") + " (ohne_dauer)")
+    dbid = a.get("database_id")
+    if isinstance(dbid, bool) or not isinstance(dbid, int) or not 0 < dbid < 2 ** 63:
+        raise Fail(400, t("ungültige Angabe") + " (database_id)")
+    ec = ecfg()
+    model = model_key(ec)
+    with _db() as c:
+        b = binding(uid, c)
+        if not b["db"]:
+            raise _not_bound()
+        _check(c, tok, uid, b["db"], "view")
+        w = _eval_gewichte(a.get("gewichte"), b["weights"])
+        if dbid == b["db"]:
+            raise Fail(400, t("Die Gedächtnis-Datenbank selbst kann nicht als Fall-Datenbank dienen."))
+        try:
+            _check(c, tok, uid, dbid, "view")
+        except Fail:
+            raise Fail(400, t("Keine eigene Datenbank mit dieser ID."))
+        st = _db_state(c, uid, dbid)
+        if st is None:
+            raise Fail(400, t("Keine eigene Datenbank mit dieser ID."))
+        cases, total = _eval_cases(c, uid, dbid, st[0])
+        n_miss = len(_missing(c, uid, b["db"], model, 10000)) if model else 0
+    cases = [x for x in cases if x["frage"]]
+    _eval_warm(ec, model, [x["frage"] for x in cases])
+    now = time.time()
+    quellen, fl = {}, []
+    for cs in cases:
+        try:
+            r = recall(uid, cs["frage"], cs["projekt"], k, tok, now=now, count=False, allow_snaps=True,
+                       _w=w, _ohne_dauer=bool(od), _lesen=True)
+        except Fail as f:
+            if f.status != 400:
+                raise
+            continue
+        tr = r["treffer"]
+        ids = [x["id"] for x in tr]
+        rang = {i: n for n, i in reversed(list(enumerate(ids, 1)))}
+        gef = [{"id": i, "rang": rang[i]} for i in cs["erwartet"] if i in rang]
+        first = min((g["rang"] for g in gef), default=None)
+        vr = [rang[i] for i in cs["veraltet"] if i in rang]
+        quellen[r["quelle"]] = quellen.get(r["quelle"], 0) + 1
+        weak = any(x.get("schwach") for x in tr)
+        fl.append({"id": cs["id"], "frage": kurz(cs["frage"], EVAL_KURZ), "faehigkeit": cs["faehig"], "erwartet": cs["erwartet"],
+                   "veraltet": cs["veraltet"], "leer": cs["leer"], "mind": cs["mind"], "gefunden": gef, "top": ids,
+                   "titel": {x["id"]: x["titel"] for x in tr}, "schwach": weak, "quelle": r["quelle"],
+                   "_echt": bool(tr) and not weak,
+                   "_veraltet_vor_neu": bool(vr) and (first is None or min(vr) < first)})
+    nf = len(fl)
+    cnt = {}
+    for f in fl:
+        for i in set(f["top"]):
+            cnt[i] = cnt.get(i, 0) + 1
+    dau = {i for i, n in cnt.items() if nf and n / nf > EVAL_DAUER_ANTEIL}
+    titel = {i: x for f in fl for i, x in f["titel"].items()}
+    kennz = {"gesamt": _eval_group(fl, dau), "faehigkeit": {}}
+    for fh in sorted({f["faehigkeit"] for f in fl}):
+        kennz["faehigkeit"][fh] = _eval_group([f for f in fl if f["faehigkeit"] == fh], dau)
+    kennz["dauerbrenner"] = sorted(({"id": i, "titel": titel.get(i, ""), "anteil": round(cnt[i] / nf, 4)} for i in dau),
+                                   key=lambda x: (-x["anteil"], x["id"]))
+    with _ring_lock:
+        ring = len(_ring.get(uid) or ())
+    from version import VERSION_LABEL
+    qs = set(quellen)
+    return {"version": VERSION_LABEL, "k": k, "quelle": ("gemischt" if len(qs) > 1 else next(iter(qs))) if qs else None,
+            "quellen": quellen, "modell": model or None, "ohne_vektor": n_miss, "ohne_dauer": bool(od), "ring": ring,
+            "gewichte": {x: w[x] for x in WEIGHTS}, "faelle_gesamt": total, "faelle_gemessen": nf,
+            "abgeschnitten": total > EVAL_MAX, "kennzahlen": kennz,
+            "faelle": [{x: f[x] for x in ("id", "frage", "faehigkeit", "erwartet", "gefunden", "top", "schwach", "quelle")}
+                       for f in fl],
+            "ms": round((time.perf_counter() - t0) * 1000, 1)}
+
+
+def mcp_recall_eval(tok, a):
+    return frame(recall_eval(tok.uid, a, tok), "memory:eval")
 
 
 def count_used(uid, ids, now=None):

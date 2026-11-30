@@ -358,6 +358,7 @@ Stufe 3 (2601/2603):
 | `wake` (2601) | read | – | – |
 | `recall_used` (2603) | own (schreibt Zähler, 2679) | final | `ids` (array integer, 1–10) |
 | `shadow_report` (2603) | read | – | `tage`? (1–30, Std. 14), `stichproben`? (0–20, Std. 8), `stunden`? (1–72, geht vor `tage`, 2715) |
+| `recall_eval` (2816) | read | – | `database_id`, `limit`? (1–10, Std. 5), `gewichte`? (Objekt), `ohne_dauer`? (boolean) – siehe 14 |
 
 Antworten im `saga-data`-Rahmen (`source="memory"`), Inhalt = JSON wie REST ohne `kontext`/`ms`. Fehler als
 `isError` mit `code: Meldung`. Ohne Bindung: Meldung, wie man unter Einstellungen › Gedächtnis bindet.
@@ -659,3 +660,27 @@ Papierkorb bleiben verknüpft, werden aber ignoriert).
   n = 1 → die erste), älteste zuerst, deterministisch. Titel und Vorschau (120 Zeichen) kommen live aus der Datenbank,
   gelöschte Zeilen heißen „(gelöscht)“. Die ganze Ausgabe ≤ 15 000 Zeichen (sonst fallen hintere Stichproben weg).
 - Modus aus und keine Spuren: alle Zahlen 0, Listen leer, `schatten: false` – kein Fehler.
+
+## 14. Messlauf (`recall_eval`, Bugs-DB 2816)
+
+Messwerkzeug für das Gold-Testset (nur MCP, Bereich `memory`): liest Fälle aus einer **eigenen** Datenbank (nicht der
+Gedächtnis-Datenbank, sonst 400; fremde/unbekannte Datenbank ebenfalls 400) und lässt `recall` darüber laufen – mit
+den echten Embeddings des Servers, aber **ohne Nebenwirkung**: `count=False` plus ein rein lesender Weg (kein Dauerbrenner-Ring,
+kein Schattenmodus, kein Graph-Puls, keine Zähler `abrufe`/`letzter_abruf`, kein Nachholen fehlender Vektoren). Ein
+Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal je Aufruf.
+
+- **Spalten** (nach Namen, Groß/Klein egal; fehlende Spalten sind erlaubt): Titel = Frage; „Erwartet“, „Veraltet“ (Text mit
+  Zeilen-IDs, getrennt durch Komma, Leerzeichen, `/` …); „Leer erwartet“, „Mindestens eins“ (Kontrollkästchen, fehlend = aus);
+  „Fähigkeit“ (Auswahl: Abruf, Sitzungsübergreifend, Wissens-Update, Zeitlich, Enthaltung, Prozess); „Projekt“ (Text oder
+  Auswahl, geht als `projekt` an recall). Archivierte Zeilen zählen nicht, höchstens 200 Fälle (`abgeschnitten`).
+- **Parameter:** `limit` = k; `gewichte` überschreibt Gewichte/Schwellen (Schlüssel wie `WEIGHTS`) nur für den Lauf auf Basis der
+  Gewichte des Kontos, Werte werden auf die Bereiche begrenzt, Unbekanntes/Nicht-Zahl = 400; `ohne_dauer` rechnet den
+  Dauerbrenner-Abzug mit `{}`.
+- **Kennzahlen** (`kennzahlen.gesamt` und `.faehigkeit.<Name>`): `n`, `recall_at_k` (Anteil der erwarteten IDs in den Top-k, bei
+  „Mindestens eins“ 1/0), `mrr` (1/Rang der ersten erwarteten ID, sonst 0), `enthaltung` (Leer-Fälle ohne echten Treffer),
+  `enthaltung_schwach_gezeigt` (Leer-Fälle mit schwachem Kandidaten), `veraltet_vor_neu` (Fälle, in denen eine Veraltet-ID vor der
+  ersten erwarteten steht oder statt ihrer gezeigt wird), `dauerbrenner_anteil` (Anteil der belegten Top-k-Plätze mit IDs, die in
+  mehr als 20 % der Fälle unter den Top-k stehen; Liste `kennzahlen.dauerbrenner` mit Titel und Anteil). Recall und MRR zählen
+  auch schwache Kandidaten (`faelle[].schwach`).
+- Dazu `quelle` (`embeddings`, `trigramm` oder `gemischt`), `quellen`, `ohne_vektor`, `ms`, `gewichte`, `ohne_dauer`, `ring`, `version`
+  und `faelle` (Zeilen-ID, gekürzte Frage, erwartet, gefunden mit Rang, `top`, `schwach`).
