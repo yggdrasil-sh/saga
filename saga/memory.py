@@ -744,6 +744,17 @@ def excluded(c, uid, dbid, cols, mp):
     return sn, se
 
 
+_SNAP_WORDS = re.compile(r"(?<!\w)(?:schnappsch\w*|nickerchen\w*|naps?)(?!\w)", re.I)
+
+
+def wants_snaps(text, mp):
+    """2807 B1: zielt die Anfrage ausdruecklich auf Schnappschuesse (Stichwort Schnappschuss/Nickerchen/nap oder Optionsname)?"""
+    if _SNAP_WORDS.search(text):
+        return True
+    oname = str(mp.get("schnappschuss") or DEFAULT_MAP["schnappschuss"]).strip().casefold()
+    return bool(oname) and oname in text.casefold()
+
+
 def rows_count(uid):
     """Lebende Zeilen (mit Schnappschuessen) aus dem Stempel von excluded() - None, wenn nicht zwischengespeichert."""
     with _xlock:
@@ -1338,6 +1349,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         cols, _info = columns(st[0], b["map"])
         snaps, sens = excluded(c, uid, b["db"], cols, b["map"])
         snap_oid = snap_option(cols, b["map"])
+        # 2807 B1: Schnappschuesse sonst immer aus der Suche; nur auf ausdrueckliche Anfrage (Stichwort) sind sie Treffer.
+        # Dann bleiben Schatten und Zaehler aussen vor (snaps_in): "snaps" bleibt die echte Menge, damit keine Kante entsteht.
+        snaps_in = bool(snaps) and wants_snaps(text, b["map"])
         fill_rows, more = [], False
         if model:
             fill = _missing(c, uid, b["db"], model, RECALL_FILL + 1)
@@ -1391,7 +1405,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                 quelle = "embeddings"
                 rel = v.mat @ qv
                 live = np.ones(len(v.ids), dtype=bool)
-                if snaps:                        # 2601: Schnappschuesse vor CAND_MAX ausschliessen
+                if snaps and not snaps_in:       # 2601: Schnappschuesse vor CAND_MAX ausschliessen
                     live = ~np.isin(v.ids, np.fromiter(snaps, dtype=np.int64, count=len(snaps)))
                     rel[~live] = -1.0
                 nl = int(live.sum())
@@ -1401,7 +1415,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                     idx = idx[np.argsort(-rel[idx])[:CAND_MAX]]
                 cand = {int(v.ids[i]): float(rel[i]) for i in idx}
         if quelle == "trigramm":
-            x = word_index(c, uid, b["db"], cols, snap_oid)
+            x = word_index(c, uid, b["db"], cols, None if snaps_in else snap_oid)
             rr = trgm_rel(x, text)
             best = sorted(((s, i) for i, s in rr.items() if s >= w["rel_min_trgm"]), reverse=True)[:CAND_MAX]
             cand = {x.ids[i]: s for s, i in best}
@@ -1434,11 +1448,11 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         shown = top or rank(weak, min(limit, SCHWACH_MAX))
         is_weak = bool(shown) and not top
         ms["suche"] = (time.perf_counter() - ts) * 1000
-        if count and shown:                      # 2679: nur merken - gezaehlt wird erst mit recall_used (count_used)
+        if count and shown and not snaps_in:     # 2679: nur merken - gezaehlt wird erst mit recall_used (count_used)
             _ring_push(uid, [x_[2] for x_ in shown], now)
         # 2.6 (Bugs-DB 2603): Schattenmodus - nach dem Commit der Zaehler, eigenes try/except, Antwort unveraendert
         sh = None
-        if count and b.get("shadow"):
+        if count and b.get("shadow") and not snaps_in:
             from saga import memory_shadow
             tsh = time.perf_counter()
             sh = memory_shadow.evaluate(c, uid, {

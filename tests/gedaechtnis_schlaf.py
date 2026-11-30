@@ -343,6 +343,26 @@ def part_exclusion():
     ok("Art geaendert (Schnappschuss -> Fakt): nicht mehr ausgeschlossen", one not in sn and len(sn) == 60
        and json.loads(pg("SELECT props FROM note WHERE id=?", (one,))[0][0]).get(p["Art"]["id"]) == fakt, len(sn))
     api_v1.row_update(tk, one, {"properties": {"Art": "Schnappschuss"}})
+    # 2807 B1: ausdrueckliche Anfrage auf Schnappschuesse -> sie sind Treffer (Embeddings und Trigramme), sonst nie
+    mp = {}
+    ok("wants_snaps: Stichworte Schnappschuss/Nickerchen/nap, nicht Napoleon/Snapshot-lose Texte",
+       all(memory.wants_snaps(q, mp) for q in ("Zeig den letzten Schnappschuss", "Schnappschüsse von gestern", "mein Nickerchen",
+                                                 "nap Fäden", "Was stand im Nap?"))
+       and not any(memory.wants_snaps(q, mp) for q in (Q, "Napoleon Wartung", "snapshot restore", "Kanapee")))
+    wk0 = memory.wake(A)["schnappschuss"]["id"]
+    for emb in (True, False):
+        set_embed(enabled=emb)
+        r0 = memory.recall(A, Q, count=False)
+        r1 = memory.recall(A, Q + " Schnappschuss", count=False)
+        h0, h1 = {x["id"] for x in r0["treffer"]}, {x["id"] for x in r1["treffer"]}
+        ok(f"{'Embeddings' if emb else 'Trigramme'}: ohne Stichwort kein Schnappschuss, mit „Schnappschuss“ kommen welche",
+           not h0 & set(S["snaps"]) and h1 & set(S["snaps"]), (sorted(h0), sorted(h1)))
+        ctx = memory.recall_context(r1)       # schwache Treffer (fake-embed) gehen nie in den Hook-Kontext
+        weak = any(x.get("schwach") for x in r1["treffer"])
+        ok(f"{'Embeddings' if emb else 'Trigramme'}: recall_context nennt Schnappschuesse nur bei Stichwort",
+           ("Schnappschuss" in ctx or weak) and "Schnappschuss" not in memory.recall_context(r0), (ctx[:80], weak))
+    set_embed(enabled=True)
+    ok("wake liefert weiter den neuesten Schnappschuss", memory.wake(A)["schnappschuss"]["id"] == wk0 and wk0 in S["snaps"], wk0)
     # ohne Option: nichts ausgeschlossen
     ok("DB ohne Option: nichts ausgeschlossen", excl(B, S["db_b"]) == (frozenset(), frozenset()))
 
