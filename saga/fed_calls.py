@@ -736,8 +736,37 @@ def forward(call, who, dev, fwd, leg):
         if not peer_ok(p):
             good = False
             continue
-        st, d = FC.sync_call(p, dict(body, signals=sig), path="/fed/v2/call")
-        good = good and st == 200
+        good = _sig_send(p, body, sig) and good
+    return good
+
+
+# 2439: Saga 2.5 lehnt je Anfrage mehr als chat.DEVICES_MAX (10) Ziele ganz ab (400); 2.6 nimmt bis calls.SIG_TARGETS_MAX.
+# Eine Gegenstelle, die so geantwortet hat, bekommt grosse Buendel eine Stunde lang gleich in Teilen (je Instanz gemerkt).
+SIG_CHUNK = chat.DEVICES_MAX
+_SMALL = {}                                        # peer_id -> bis wann gleich in Teilen senden (monotonic)
+_SMALL_TTL = 3600
+
+
+def _sig_send(p, body, sig):
+    """Signal-Buendel an eine Instanz -> alle angekommen? Bis SIG_CHUNK Ziele in einer Anfrage. Mehr: in einer Anfrage,
+    und nur bei 400 (die alte Gegenstelle hat dann NICHTS angenommen, also nichts doppelt) einmal in Teilen zu SIG_CHUNK;
+    danach gleich in Teilen. Ein Teil, der scheitert, wird nicht wiederholt (hoechstens ceil(n/10) Anfragen je Aufruf)."""
+    path = "/fed/v2/call"
+    if len(sig) <= SIG_CHUNK:
+        return FC.sync_call(p, dict(body, signals=sig), path=path)[0] == 200
+    if _SMALL.get(p["id"], 0) <= time.monotonic():
+        st = FC.sync_call(p, dict(body, signals=sig), path=path)[0]
+        if st != 400:
+            return st == 200
+        if len(_SMALL) > 1000:
+            _SMALL.clear()
+        _SMALL[p["id"]] = time.monotonic() + _SMALL_TTL
+        print(f"call: {body['id'][:8]} {p['host']} lehnt {len(sig)} Ziele ab - sende in Teilen zu {SIG_CHUNK}", flush=True)
+    keys = sorted(sig)
+    good = True
+    for i in range(0, len(keys), SIG_CHUNK):
+        part = {k: sig[k] for k in keys[i:i + SIG_CHUNK]}
+        good = (FC.sync_call(p, dict(body, signals=part), path=path)[0] == 200) and good
     return good
 
 
