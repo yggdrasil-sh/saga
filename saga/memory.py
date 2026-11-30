@@ -2087,7 +2087,196 @@ def nap(uid, a, tok=None):
     out = {"id": nid, "titel": titel, "zeilen": n_lines, "zeichen": len(txt)}
     if ignored:
         out["ignoriert"] = ignored
+    try:                                       # 2807 B2: fruehere Tage verdichten - ein Fehler hier laesst nap nie scheitern
+        condense_days(uid, tok)
+    except Exception as ex:  # noqa: BLE001
+        print(f"gedaechtnis: Verdichten {type(ex).__name__}", flush=True)
     return 201, out
+
+
+# --- Schnappschuesse verdichten (2807 B2): je frueherem Tag eine Zusammenfassung, Originale archiviert ------------------
+CONDENSE_DAYS = 7                # hoechstens so viele Tage je nap (Altbestand wird ueber mehrere nap abgebaut)
+CONDENSE_FADEN = 12              # Faeden in der Zusammenfassung
+CONDENSE_MOOD = 6                # Stimmungen im Verlauf
+CONDENSE_TITLE = "Tageszusammenfassung"      # Titel "Tageszusammenfassung JJJJ-MM-TT" = Kennung (Idempotenz), nicht uebersetzt
+CONDENSE_ART = "Episode"         # vorhandene Art-Option (nie angelegt); kein Schnappschuss, damit wake sie nicht nimmt
+FADEN_SIM = 0.85
+
+
+def _after_colon(line):
+    return line.split(": ", 1)[1].strip() if ": " in line else line.strip()
+
+
+def parse_nap_text(txt):
+    """Schnappschuss-Text (nap_text, jede Sprache) -> {"stimmung", "ort", "faeden", "gedanke"}. Rein nach Aufbau: erste Zeile
+    Stimmung, letzte Gedanke, dazwischen optional Ort, dann Ueberschrift und "- "-Faeden."""
+    lines = [x.strip() for x in str(txt or "").split("\n") if x.strip()]
+    out = {"stimmung": "", "ort": "", "faeden": [], "gedanke": ""}
+    if not lines:
+        return out
+    out["stimmung"] = _after_colon(lines[0])
+    if len(lines) < 2:
+        return out
+    out["gedanke"] = _after_colon(lines[-1])
+    mid = lines[1:-1]
+    out["faeden"] = [x[2:].strip() for x in mid if x.startswith("- ") and x[2:].strip()]
+    rest = [x for x in mid if not x.startswith("- ")]
+    if len(rest) > (1 if out["faeden"] else 0):
+        out["ort"] = _after_colon(rest[0])
+    return out
+
+
+def _faden_key(s_):
+    return " ".join(re.sub(r"[^\w]+", " ", str(s_).casefold()).split())
+
+
+def _faden_similar(a, b):
+    ka, kb = _faden_key(a), _faden_key(b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    if re.findall(r"\d+", ka) != re.findall(r"\d+", kb):         # andere Zahl = anderer Faden (Migration 43 / 44)
+        return False
+    if min(len(ka), len(kb)) >= 12 and (ka in kb or kb in ka):
+        return True
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, ka, kb).ratio() >= FADEN_SIM
+
+
+def dedup_faeden(listen):
+    """Faeden mehrerer Schnappschuesse (aelteste zuerst) -> Liste ohne (fast) gleiche Zeilen; die letzte Fassung gewinnt
+    und steht an der Stelle ihres letzten Auftretens."""
+    out = []
+    for fd in listen:
+        out = [x for x in out if not _faden_similar(x, fd)]
+        out.append(fd)
+    return out
+
+
+def condense_text(parts, ids, day, lang):
+    """parts: geparste Schnappschuesse (aelteste zuerst) -> Text der Tageszusammenfassung in der Sprache lang (hoechstens 2000)."""
+    faeden = dedup_faeden([f for p in parts for f in p["faeden"]])
+    moods = []
+    for p in parts:
+        m = p["stimmung"][:60]
+        if m and (not moods or moods[-1] != m):
+            moods.append(m)
+    if len(moods) > CONDENSE_MOOD:
+        moods = moods[:1] + moods[-(CONDENSE_MOOD - 1):]
+    orte = []
+    for p in parts:
+        if p["ort"] and p["ort"] not in orte:
+            orte.append(p["ort"])
+    gedanke = next((p["gedanke"] for p in reversed(parts) if p["gedanke"]), "")
+    with _in_lang(lang):
+        keep = faeden[-CONDENSE_FADEN:]
+        while True:
+            lines = [t("Tageszusammenfassung {d} (aus {n} Nickerchen)", d=day, n=len(ids))]
+            if moods:
+                lines.append(t("Stimmungsverlauf: {s}", s=" → ".join(moods)))
+            if orte:
+                lines.append(t("Orte: {s}", s=", ".join(orte)))
+            if keep:
+                lines.append(t("Offene Fäden:"))
+                lines += ["- " + x for x in keep]
+                if len(keep) < len(faeden):
+                    lines.append(t("(+{n} weitere Fäden in den Originalen)", n=len(faeden) - len(keep)))
+            if gedanke:
+                lines.append(t("Letzter Gedanke: {s}", s=gedanke))
+            lines.append(t("Originale: {ids}", ids=", ".join(str(i) for i in ids)))
+            txt = "\n".join(lines)
+            if len(txt) <= CONTENT_MAX - 100 or not keep:
+                return txt[:CONTENT_MAX]
+            keep = keep[1:]
+
+
+def condense_days(uid, tok=None, now=None, max_days=CONDENSE_DAYS):
+    """2807 B2: Schnappschuesse frueherer Tage (Konto-Zeitzone) verdichten -> Zahl der verdichteten Tage. Je Tag mit mindestens
+    zwei nicht archivierten Schnappschuessen und ohne vorhandene "Tageszusammenfassung <Tag>": Zusammenfassung anlegen (Art
+    Episode, falls es die Option gibt - nie ein Schnappschuss), danach alle Originale ausser dem neuesten des Tages archivieren.
+    Der neueste Schnappschuss insgesamt (wake) bleibt immer. Nichts wird geloescht; zweiter Lauf aendert nichts. Hoechstens
+    max_days Tage je Aufruf (aelteste zuerst)."""
+    now = time.time() if now is None else now
+    with _db() as c:
+        b = binding(uid, c)
+        if not b["db"]:
+            return 0
+        st = _db_state(c, uid, b["db"])
+        if st is None:
+            return 0
+        lang, zone = _acct(c, uid)
+        cols, _info = columns(st[0], b["map"])
+        if not cols.get("art") or not cols.get("inhalt"):
+            return 0
+        snaps, _sens = excluded(c, uid, b["db"], cols, b["map"])
+        if len(snaps) < 2:
+            return 0
+        rows = c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?) ORDER BY created, id",
+                         (uid, sorted(snaps))).fetchall()
+        have = {r[0] for r in c.execute("SELECT title FROM note WHERE uid=? AND parent_id=? AND title LIKE ?",
+                                        (uid, b["db"], CONDENSE_TITLE + " %")).fetchall()}
+    newest = rows[-1][0]
+    today = datetime.fromtimestamp(now, zone).date()
+    days = OrderedDict()
+    for r in rows:
+        d = datetime.fromtimestamp(float(r[3] or 0), zone).date()
+        if d < today:
+            days.setdefault(d, []).append(r)
+    done = 0
+    for d, day in days.items():
+        if done >= max_days:
+            break
+        title = f"{CONDENSE_TITLE} {d.isoformat()}"
+        if len(day) < 2 or title in have:
+            continue
+        try:
+            _condense_day(uid, tok, b, cols, lang, d, title, day, newest)
+            done += 1
+        except Exception as ex:  # noqa: BLE001 - dieser Tag; die anderen laufen weiter
+            print(f"gedaechtnis: Verdichten Tag {type(ex).__name__}", flush=True)
+    return done
+
+
+def _condense_day(uid, tok, b, cols, lang, d, title, day, newest):
+    parts = [parse_nap_text(fields_of(cols, r[1], _json_load(r[2], {}))["inhalt"]) for r in day]
+    ids = [r[0] for r in day]
+    pv = [_json_load(r[2], {}) for r in day]
+    props = {cols["inhalt"]["id"]: condense_text(parts, ids, d.isoformat(), lang)}
+    art = _opt_match(cols["art"], CONDENSE_ART)
+    if art is not None:
+        props[cols["art"]["id"]] = art
+    if cols.get("projekt"):
+        pj = [v.get(cols["projekt"]["id"]) for v in pv if v.get(cols["projekt"]["id"])]
+        if pj:                                 # haeufigster Wert, bei Gleichstand der juengste
+            props[cols["projekt"]["id"]] = max(dict.fromkeys(pj), key=lambda x: (pj.count(x), len(pj) - pj[::-1].index(x)))
+    sw = cols.get("schlagworte")
+    if sw and sw.get("type") == "multi_select":
+        tags = list(dict.fromkeys(x for v in pv for x in (v.get(sw["id"]) or []) if isinstance(v.get(sw["id"]), list)))
+        if tags:
+            props[sw["id"]] = tags
+    elif sw:
+        tags = list(dict.fromkeys(x for r in day for x in fields_of(cols, r[1], _json_load(r[2], {}))["schlagworte"]))
+        if tags:
+            props[sw["id"]] = ", ".join(tags)
+    if cols.get("sensibel") and any(v.get(cols["sensibel"]["id"]) is True for v in pv):
+        props[cols["sensibel"]["id"]] = True      # ein sensibler Schnappschuss macht die Zusammenfassung sensibel
+    if cols.get("datum"):
+        props[cols["datum"]["id"]] = d.isoformat()
+    if cols.get("abrufe"):
+        props[cols["abrufe"]["id"]] = 0
+    nid = _create_row(uid, b["db"], title, props, tok)
+    schedule(uid, [nid])
+    from saga.pages import note_archive
+    keep = day[-1][0]
+    for r in day:
+        if r[0] in (keep, newest):
+            continue
+        try:
+            note_archive(uid, r[0], True)
+        except Exception as ex:  # noqa: BLE001 - dieses Original bleibt sichtbar
+            print(f"gedaechtnis: Verdichten Archiv {type(ex).__name__}", flush=True)
+    print(f"gedaechtnis: Konto {_uh(uid)}: Tag {d.isoformat()} verdichtet ({len(day)} Schnappschuesse)", flush=True)
 
 
 def ago_text(sec, lang):

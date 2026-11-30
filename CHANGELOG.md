@@ -29,6 +29,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   ein neues anzulegen (`update_database_schema` mit `add_options`, `neu_anlegen`). Hat eine neue Erinnerung keine oder nur
   sehr allgemeine Schlagworte (Projektname, in ≥ 10 % der Zeilen), liefert die Antwort `schlagwort_vorschlaege` aus den
   ähnlichsten Erinnerungen und einen Hinweis; es wird nichts umgetaggt. Keine neuen Parameter.
+- **Gedächtnis: Schnappschüsse früherer Tage werden verdichtet (2807):** Beim nächsten `nap` legt Saga für jeden früheren
+  Tag (Zeitzone des Kontos) mit mindestens zwei Schnappschüssen eine Erinnerung „Tageszusammenfassung JJJJ-MM-TT“ an
+  (Art „Episode“, falls es die Option gibt, nie ein Schnappschuss): offene Fäden ohne (fast) gleiche Zeilen, letzter
+  Gedanke, Stimmungsverlauf, Orte, Verweis auf die Original-IDs; Projekt und Schlagworte stammen aus den Originalen.
+  Die Originale des Tages werden archiviert (nie gelöscht), nur der neueste des Tages bleibt sichtbar; der neueste
+  Schnappschuss insgesamt, den `wake` zeigt, wird nie archiviert. Ohne Sprachmodell, ein zweiter Lauf ändert nichts,
+  höchstens 7 Tage je `nap` (Altbestand wird nach und nach abgebaut), ein Fehler hier lässt `nap` nie scheitern. Keine
+  Migration, keine neuen Parameter. Die Zahl „anzahl“ in `wake` sinkt dadurch, weil archivierte Schnappschüsse nicht mehr zählen.
 - **Gedächtnis: Pflichtfelder für remember (2626, [docs/MEMORY.md](docs/MEMORY.md) §1.2/§5):** Unter
   Einstellungen › Gedächtnis lässt sich je Konto (für die gebundene Datenbank) festlegen, welche der Felder Projekt,
   Art, Schlagworte, Wichtigkeit, Valenz und Erregung Pflicht sind. Fehlt eines, legt `remember` (MCP und REST) nichts

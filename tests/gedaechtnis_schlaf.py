@@ -6,7 +6,7 @@ Datum/Abrufe in ihren Spalten, ignoriert, unknown_option ohne Anlage, missing_co
 recall-Topf); Ausschluss der Schnappschuesse (Embeddings vor CAND_MAX: 60 sehr aehnliche Schnappschuesse + 1 echte
 Erinnerung -> die echte wird gefunden; Trigramme; aehnlich bei remember; ohne Option nichts ausgeschlossen; Art spaeter
 geaendert); wake (neuester nach created, Gleichstand groessere id, unabhaengig von "Datum", null ohne Schnappschuss,
-Hinweis ohne Option, geaenderte Seiten positiv/negativ, heute mit/ohne Faehigkeit "ai", Kontosprache en);
+Hinweis ohne Option, geaenderte Seiten positiv/negativ, Verdichten (2807 B2: Tageszusammenfassung, Archiv, Idempotenz, Fehler), heute mit/ohne Faehigkeit "ai", Kontosprache en);
 GET /api/v1/memory/core mit wake + kontext (Aufwachen), GET /api/v1/memory/wake (409 ohne Bindung, nur Kern), REST nap,
 MCP nap/wake (Rahmen memory:core), Einstellungen snapshot-Status, 8 Schnappschuesse bleiben alle; Log ohne Inhalte.
 Wegwerf-Konten gs-*, erfundene Testdaten, Fake-Embedding tests/fakeai.py (MEM_FAKE_PORT, Standard 8905).
@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import db
 
@@ -470,6 +470,145 @@ def part_wake():
        and d.get("hinweis", "").startswith("Please add (update_row): projekt, art"), d)
 
 
+# --- 4b. Verdichten (2807 B2) -----------------------------------------------------------------------------------------
+def part_verdichten():
+    """Tageszusammenfassung je frueherem Tag, Originale archiviert ausser dem neuesten des Tages, wake unveraendert,
+    idempotent, hoechstens 7 Tage je nap, Fehler in der Verdichtung lassen nap nie scheitern."""
+    from datetime import time as dtime
+    from saga import ai_today
+    U = S["verd"] = f"gs-dora-{SUF}"
+    auth.create_user(U, "Gs-Pass-12345", U)
+    score_.set_user_lang(U, "de")
+    dbv = mkdb(U, "Verdichten", PROPS + [{"name": "Schlagworte", "type": "multi_select", "options": ["Homelab", "Nickerchen"]}], 5)
+    memory.account_put(U, {"db": dbv})
+    p = pids(dbv)
+    with db.connect() as c:
+        z = ai_today._zone(c, U, None)
+    today = datetime.now(z).date()
+
+    def mk(tage, hh, mm, a):
+        """Schnappschuss anlegen und auf Tag (vor `tage` Tagen) hh:mm datieren -> id."""
+        orig_cd = memory.condense_days
+        memory.condense_days = lambda *x, **k: 0         # Aufbau: nap soll hier noch nicht verdichten
+        try:
+            st, d = nap(U, dict({"stimmung": "ruhig", "gedanke": "g"}, projekt="saga", **a), 5)
+        finally:
+            memory.condense_days = orig_cd
+        t_ = datetime.combine(today - timedelta(days=tage), dtime(hh, mm), tzinfo=z).timestamp()
+        pg("UPDATE note SET created=? WHERE id=?", (t_, d["id"]))
+        return d["id"]
+
+    def summaries():
+        return {r[0]: r[1] for r in pg("SELECT title, id FROM note WHERE parent_id=? AND title LIKE 'Tageszusammenfassung %'", (dbv,))}
+
+    def arch(i):
+        return pg("SELECT archived FROM note WHERE id=?", (i,))[0][0] is not None
+    # Tag -3: drei Schnappschuesse mit (fast) gleichen Faeden, Tag -2: zwei, Tag -1: einer
+    s1 = mk(3, 12, 0, {"stimmung": "neugierig", "ort": "Kueche", "faeden": ["Migration 43 prüfen", "Gold neu erzeugen"], "gedanke": "erster"})
+    s2 = mk(3, 12, 10, {"stimmung": "müde", "ort": "Kueche", "faeden": ["Migration 43 pruefen!", "Test schreiben"], "gedanke": "zweiter"})
+    s3 = mk(3, 12, 20, {"stimmung": "müde", "ort": "Büro", "faeden": ["Gold neu erzeugen", "Test schreiben"], "gedanke": "dritter"})
+    q1 = mk(2, 9, 0, {"gedanke": "q1", "faeden": ["Zeitung lesen"]})
+    q2 = mk(2, 9, 30, {"gedanke": "q2", "faeden": []})
+    y1 = mk(1, 20, 0, {"gedanke": "gestern allein"})
+    ok("Verdichten: alle Anlagen am heutigen Tag verdichten nichts (nur fruehere Tage)", not summaries(), summaries())
+    st, d = nap(U, {"stimmung": "wach", "gedanke": "heute eins", "ort": "Keller"}, 5)
+    t1 = d["id"]
+    d3, d2, d1 = (today - timedelta(days=k) for k in (3, 2, 1))
+    sm = summaries()
+    ok("Verdichten: nap heute -> genau eine Zusammenfassung fuer Tag -3 und Tag -2, keine fuer Tag -1 (nur ein Schnappschuss)",
+       st == 201 and set(sm) == {f"Tageszusammenfassung {d3}", f"Tageszusammenfassung {d2}"}, (st, sm))
+    ok("Verdichten: Originale archiviert ausser dem neuesten je Tag; Einzel-Tag und heute unberuehrt",
+       arch(s1) and arch(s2) and not arch(s3) and arch(q1) and not arch(q2) and not arch(y1) and not arch(t1),
+       [arch(i) for i in (s1, s2, s3, q1, q2, y1, t1)])
+    row = pg("SELECT props FROM note WHERE id=?", (sm[f"Tageszusammenfassung {d3}"],))[0]
+    pv = json.loads(row[0])
+    txt = pv.get(p["Inhalt"]["id"], "")
+    ok("Zusammenfassung: Art Episode (kein Schnappschuss), Projekt Saga, Schlagwort Nickerchen, Datum = Tag, Abrufe 0",
+       pv.get(p["Art"]["id"]) == next(o["id"] for o in p["Art"]["options"] if o["name"] == "Episode")
+       and pv.get(p["Projekt"]["id"]) == next(o["id"] for o in p["Projekt"]["options"] if o["name"] == "Saga")
+       and pv.get(p["Schlagworte"]["id"]) == [o["id"] for o in p["Schlagworte"]["options"] if o["name"] == "Nickerchen"]
+       and pv.get(p["Datum"]["id"]) == d3.isoformat() and pv.get(p["Abrufe"]["id"]) == 0, pv)
+    fz = [x for x in txt.split("\n") if x.startswith("- ")]
+    ok("Zusammenfassung: Faeden dedupliziert (letzte Fassung gewinnt, gleiche/fast gleiche nur einmal)",
+       fz == ["- Migration 43 pruefen!", "- Gold neu erzeugen", "- Test schreiben"], fz)
+    ok("Zusammenfassung: letzter Gedanke des Tages, Stimmungsverlauf, Orte, Verweis auf die Original-IDs",
+       "Letzter Gedanke: dritter" in txt and "Stimmungsverlauf: neugierig → müde" in txt and "Orte: Kueche, Büro" in txt
+       and f"Originale: {s1}, {s2}, {s3}" in txt and "(aus 3 Nickerchen)" in txt.replace("\n", " ") and len(txt) <= 2000, txt)
+    w = memory.wake(U, tok_obj(U, 5))
+    snaps, _ = excl(U, dbv)
+    ok("wake zeigt weiter den neuesten Schnappschuss (nicht die Zusammenfassung); Zusammenfassungen sind keine Schnappschuesse",
+       w["schnappschuss"]["id"] == t1 and not (set(sm.values()) & set(snaps)) and set(snaps) == {s3, q2, y1, t1}, (w["schnappschuss"], snaps))
+    # Idempotenz
+    n0 = pg("SELECT count(*), max(updated) FROM note WHERE parent_id=?", (dbv,))[0]
+    ok("Idempotent: zweiter Lauf verdichtet nichts", memory.condense_days(U, tok_obj(U, 5)) == 0)
+    st, d = nap(U, {"stimmung": "x", "gedanke": "zweites heute"}, 5)
+    n1 = pg("SELECT count(*) FROM note WHERE parent_id=?", (dbv,))[0][0]
+    ok("Idempotent: weiteres nap legt nur den Schnappschuss an (keine zweite Zusammenfassung, nichts mehr archiviert)",
+       st == 201 and n1 == n0[0] + 1 and summaries() == sm and not arch(s3) and not arch(t1), (n0, n1))
+    # Fehler: nap bleibt ok, nichts archiviert
+    e1 = mk(5, 10, 0, {"gedanke": "e1"})
+    e2 = mk(5, 10, 5, {"gedanke": "e2"})
+    orig, orig_day = memory.condense_days, memory._condense_day
+    try:
+        memory.condense_days = lambda *a, **k: 1 // 0
+        st, d = nap(U, {"stimmung": "x", "gedanke": "nap trotz Fehler 1"}, 5)
+        ok("Fehler in condense_days: nap 201 und Schnappschuss angelegt, nichts archiviert",
+           st == 201 and pg("SELECT 1 FROM note WHERE id=?", (d["id"],)) and not arch(e1) and not arch(e2), (st, d))
+    finally:
+        memory.condense_days = orig
+    try:
+        memory._condense_day = lambda *a, **k: 1 // 0
+        st, d = nap(U, {"stimmung": "x", "gedanke": "nap trotz Fehler 2"}, 5)
+        ok("Fehler beim Verdichten eines Tages: nap 201, nichts archiviert, keine Zusammenfassung",
+           st == 201 and not arch(e1) and not arch(e2) and f"Tageszusammenfassung {today - timedelta(days=5)}" not in summaries(), st)
+    finally:
+        memory._condense_day = orig_day
+    st, d = nap(U, {"stimmung": "x", "gedanke": "nap danach"}, 5)
+    ok("Nach dem Fehler holt das naechste nap die Verdichtung nach", st == 201 and arch(e1) and not arch(e2)
+       and f"Tageszusammenfassung {today - timedelta(days=5)}" in summaries())
+    # Begrenzung: 9 Tage mit je 2 Schnappschuessen -> 7 je Aufruf, aelteste zuerst
+    for k in range(10, 19):
+        mk(k, 8, 0, {"gedanke": f"a{k}"})
+        mk(k, 8, 5, {"gedanke": f"b{k}"})
+    r1 = memory.condense_days(U, tok_obj(U, 5))
+    have = set(summaries())
+    want7 = {f"Tageszusammenfassung {today - timedelta(days=k)}" for k in range(12, 19)}
+    ok("Begrenzung: hoechstens 7 Tage je Aufruf, aelteste zuerst", r1 == 7 and want7 <= have
+       and not ({f"Tageszusammenfassung {today - timedelta(days=k)}" for k in (10, 11)} & have), (r1, sorted(have)))
+    r2, r3 = memory.condense_days(U, tok_obj(U, 5)), memory.condense_days(U, tok_obj(U, 5))
+    ok("Begrenzung: der Rest folgt im naechsten Aufruf, danach nichts mehr", r2 == 2 and r3 == 0, (r2, r3))
+    # Text: andere Sprache, Parser
+    en = memory.nap_text(memory.nap_fields({"stimmung": "calm", "gedanke": "end", "ort": "Home", "faeden": ["a thing", "b thing"],
+                                            "valenz": 0.2}), "en")
+    pr = memory.parse_nap_text(en)
+    ok("parse_nap_text: en-Text -> Stimmung/Ort/Faeden/Gedanke; ohne Ort und Faeden", pr["ort"] == "Home" and pr["faeden"] == ["a thing", "b thing"]
+       and pr["gedanke"] == "end" and pr["stimmung"].startswith("calm")
+       and memory.parse_nap_text(memory.nap_text(memory.nap_fields({"stimmung": "s", "gedanke": "g"}), "de"))
+       == {"stimmung": "s", "ort": "", "faeden": [], "gedanke": "g"}, pr)
+    ok("dedup_faeden: keine Gleichsetzung verschiedener Faeden", memory.dedup_faeden(["Migration 43", "Migration 44", "migration 43."])
+       == ["Migration 44", "migration 43."])
+    # Datenbank ohne Option "Episode": Zusammenfassung ohne Art (nie ein neuer Wert, nie Schnappschuss)
+    U2 = S["verd2"] = f"gs-erik-{SUF}"
+    auth.create_user(U2, "Gs-Pass-12345", U2)
+    d2_ = mkdb(U2, "Ohne Episode", [x for x in PROPS if x["name"] != "Art"] + [{"name": "Art", "type": "select", "options": ["Fakt", "Schnappschuss"]}], 6)
+    memory.account_put(U2, {"db": d2_})
+    ids = []
+    for hh in (9, 10):
+        memory.condense_days, orig_cd = (lambda *x, **k: 0), memory.condense_days
+        try:
+            st, d = nap(U2, {"stimmung": "x", "gedanke": f"g{hh}"}, 6)
+        finally:
+            memory.condense_days = orig_cd
+        pg("UPDATE note SET created=? WHERE id=?", (datetime.combine(today - timedelta(days=2), dtime(hh, 0), tzinfo=z).timestamp(), d["id"]))
+        ids.append(d["id"])
+    nap(U2, {"stimmung": "x", "gedanke": "heute"}, 6)
+    p2 = pids(d2_)
+    r = pg("SELECT props FROM note WHERE parent_id=? AND title LIKE 'Tageszusammenfassung %'", (d2_,))
+    ok("Ohne Option Episode: Zusammenfassung ohne Art (Optionen unveraendert), Original verdichtet",
+       len(r) == 1 and p2["Art"]["id"] not in json.loads(r[0][0]) and [o["name"] for o in p2["Art"]["options"]] == ["Fakt", "Schnappschuss"]
+       and pg("SELECT archived FROM note WHERE id=?", (ids[0],))[0][0] is not None, r)
+
+
 # --- 5. REST / MCP / 8 Schnappschuesse --------------------------------------------------------------------------------
 def part_http():
     score_.set_user_lang(A, "de")
@@ -488,7 +627,9 @@ def part_http():
     memory.account_put(U, {"db": None, "core": api_v1.page_create(tok_obj(U, 3), {"title": "Kern", "markdown": "k"})[1]["id"]})
     st, d = req("GET", "/api/v1/memory/wake", bearer=token(U, ["memory"]))
     ok("GET /wake nur mit Ich-Kern: kern da, wake null", st == 200 and d["kern"] and d["wake"] is None, (st, d))
-    n0 = pg("SELECT count(*) FROM note WHERE parent_id=?", (S["db"],))[0][0]
+    # 2807 B2: das erste nap verdichtet die 10 Tage alten Schnappschuesse (eine Zusammenfassung) - die zaehlt hier nicht mit
+    cnt = "SELECT count(*) FROM note WHERE parent_id=? AND title NOT LIKE 'Tageszusammenfassung %'"
+    n0 = pg(cnt, (S["db"],))[0][0]
     st, d = req("POST", "/api/v1/memory/nap", {"stimmung": "wach", "gedanke": "REST geht."}, bearer=ta)
     ok("REST nap: 201", st == 201 and d.get("titel", "").startswith("Schnappschuss ") and d["zeilen"] == 2, (st, d))
     st, d = req("POST", "/api/v1/memory/nap", {"stimmung": "wach"}, bearer=ta)
@@ -507,10 +648,14 @@ def part_http():
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "nap", "arguments":
                                  {"stimmung": "x" * 41, "gedanke": "y"}}}, bearer=tm)
     ok("MCP nap zu lang: isError", st == 200 and d["result"].get("isError"), d)
-    n1 = pg("SELECT count(*) FROM note WHERE parent_id=?", (S["db"],))[0][0]
+    n1 = pg(cnt, (S["db"],))[0][0]
     ok("REST/MCP nap: genau 2 Zeilen mehr", n1 == n0 + 2, (n0, n1))
+    ok("2807 B2: Altbestand (60 Schnappschuesse an einem 10 Tage alten Tag) -> Tageszusammenfassung, Originale archiviert",
+       pg("SELECT count(*) FROM note WHERE parent_id=? AND title = ?", (S["db"], "Tageszusammenfassung " + (
+           datetime.now(score_.TZ).date() - timedelta(days=10)).isoformat()))[0][0] == 1
+       and pg("SELECT count(*) FROM note WHERE id = ANY(?) AND archived IS NOT NULL", (S["snaps"],))[0][0] >= 50)
     st, d = req("GET", "/api/account/memory", uid=A)
-    ok("GET /api/account/memory: snapshot count/latest", st == 200 and d["snapshot"]["found"] and d["snapshot"]["count"] >= 63
+    ok("GET /api/account/memory: snapshot count/latest", st == 200 and d["snapshot"]["found"] and d["snapshot"]["count"] >= 3     # 2807 B2: frueher >= 63, die alten Tage sind verdichtet (archiviert)
        and d["snapshot"]["latest"], (st, d.get("snapshot") or str(d)[:200]))
     # 8 Schnappschuesse bleiben alle (nichts geloescht)
     U2 = f"gs-acht-{SUF}"
@@ -542,7 +687,7 @@ def part_log():
 
 def cleanup():
     from saga.userdata import delete_user_data
-    for u in (A, B, C, E, S.get("leer"), S.get("acht")):
+    for u in (A, B, C, E, S.get("leer"), S.get("acht"), S.get("verd"), S.get("verd2")):
         if u and auth.get_user(u):
             delete_user_data(u, drop_user=True)
 
@@ -567,7 +712,7 @@ def main():
             auth.create_user(u, "Gs-Pass-12345", u)
         score_.set_user_lang(A, "de")
         set_embed(wait=True)
-        for p in (part_vectors, part_nap, part_exclusion, part_wake, part_http, part_log):
+        for p in (part_vectors, part_nap, part_exclusion, part_wake, part_verdichten, part_http, part_log):
             try:
                 p()
             except Exception as ex:  # noqa: BLE001
