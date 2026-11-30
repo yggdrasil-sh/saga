@@ -467,26 +467,45 @@
     });
     return out;
   }
-  // Wartende (wegen 429 zurueckgestellte) Bodies je Ziel: neuerer Body fuer dasselbe Ziel ersetzt den wartenden (park), eine
-  // frische Sendung verdraengt wartende aeltere (supersede); due liefert nach der Wartezeit nur, was nicht ersetzt wurde, der
-  // Anruf noch laeuft (active) und das Ziel noch in der Liste steht (live = Liste der Ziele) und nicht das eigene Geraet ist.
-  function RateQueue() { this.m = {}; this.n = 0; }
-  RateQueue.prototype.park = function (bodies) {
-    var t = ++this.n, m = this.m;
-    Object.keys(bodies).forEach(function (d) { m[d] = { body: bodies[d], token: t }; });
+  // Wartende (wegen 429 zurueckgestellte) Bodies je Ziel UND Art (fkey/state): eine neuere Sendung derselben Art an dasselbe
+  // Ziel ersetzt die wartende (ein fkey-ack oder state verdraengt kein wartendes fkey). supersede(bodies) vor jeder frischen
+  // Sendung liefert deren Marke; park(bodies, since) stellt nichts zurueck, wenn seit dieser Marke schon eine neuere Sendung
+  // derselben Art an dieses Ziel ging (spaete 429 - sonst ueberschriebe der alte Schluessel den neueren). due liefert nach der
+  // Wartezeit nur, was nicht ersetzt wurde, der Anruf noch laeuft (active) und das Ziel noch in der Liste steht (live) und
+  // nicht das eigene Geraet ist. Gleich wie die Apps (SignalBundle.RateQueue / CallRoomLogic).
+  function rateKind(b) {
+    try { var o = JSON.parse(b); return o && typeof o === 'object' && (o.t === 'fkey' || o.t === 'state') ? o.t : null; } catch (e) { return null; }
+  }
+  function RateQueue() { this.m = Object.create(null); this.last = Object.create(null); this.n = 0; }
+  RateQueue.prototype.park = function (bodies, since) {
+    var t = ++this.n, m = this.m, last = this.last;
+    since = +since || 0;
+    Object.keys(bodies || {}).forEach(function (d) {
+      var k = rateKind(bodies[d]); if (!k) return;
+      var key = d + '\n' + k;
+      if ((last[key] || 0) <= since) m[key] = { d: d, body: bodies[d], token: t };
+    });
     return t;
   };
-  RateQueue.prototype.supersede = function (devs) { var m = this.m; devs.forEach(function (d) { delete m[d]; }); };
+  RateQueue.prototype.supersede = function (bodies) {
+    var t = ++this.n, m = this.m, last = this.last;
+    Object.keys(bodies || {}).forEach(function (d) {
+      var k = rateKind(bodies[d]); if (!k) return;
+      var key = d + '\n' + k;
+      delete m[key]; last[key] = t;
+    });
+    return t;
+  };
   RateQueue.prototype.due = function (token, live, here, active) {
     var m = this.m, out = {};
-    Object.keys(m).forEach(function (d) {
-      if (m[d].token !== token) return;
-      if (active && live.indexOf(d) >= 0 && d !== here) out[d] = m[d].body;
-      delete m[d];
+    Object.keys(m).forEach(function (key) {
+      var x = m[key]; if (x.token !== token) return;
+      if (active && live.indexOf(x.d) >= 0 && x.d !== here) out[x.d] = x.body;
+      delete m[key];
     });
     return out;
   };
-  RateQueue.prototype.clear = function () { this.m = {}; };
+  RateQueue.prototype.clear = function () { this.m = Object.create(null); this.last = Object.create(null); };
 
   // 2.5 Y (Pruefer pruef-yg F2): die Probe des schnellen UDP-Beitritts (hornStart "join", UDP sofort, Probe parallel)
   // gehoert zu genau einem Knoten. Ein Wiederaufbau binnen der Probezeit (anderer Knoten, noch ohne eigene Messung) nimmt

@@ -578,24 +578,26 @@
       return peerKeys(c, true).then(go);
     }).catch(function () { return null; });
   }
-  function sendSignal(c, body, rateTry) {
+  function sendSignal(c, body, rateTry, stateN) {
     if (!c.id || c.ending) return Promise.resolve();
     var devs = targets(c); if (!devs.length) return Promise.resolve();
     rateTry = rateTry || 0;
     if (!rateTry) c.sent[body.t] = (c.sent[body.t] || 0) + 1;
     var me_ = myDev().id;
-    // 2437: ein neuer state ersetzt einen wegen 429 wartenden (die Liste der Ziele ist im 1:1/Mesh je Verbindung eine)
-    if (body.t === 'state' && !rateTry && c.rateQ) c.rateQ.supersede(['*']);
+    // 2437: ein neuer state ersetzt einen wegen 429 wartenden, auch eine spaete 429 fuer einen aelteren (Nummer je Sendung;
+    // die Liste der Ziele ist im 1:1/Mesh je Verbindung eine)
+    if (body.t === 'state' && !rateTry) stateN = c.stateN = (c.stateN || 0) + 1;
     return api('POST', '/api/calls/' + c.id + '/signal', { device: me_, signals: sealAll(c, devs, function (id) {
       return JSON.stringify(Object.assign({}, body, { pc: c.pcFixed || pair(me_, id) }));
     }) }).catch(function (e) {
       if (e.status === 409) remoteEnded(c, { reason: 'gone' });
-      else if (e.status === 429 && body.t === 'state') {
+      else if (e.status === 429 && body.t === 'state' && c.stateN === stateN) {
         // horn.js wird im 1:1 nicht vorab geladen - fuer die Wiederholung nachladen (Fehler: nicht wiederholen)
         hornScript(HORN_LOGIC, function () { return !!window.SagaHorn; }).then(function () {
-          var L = window.SagaHorn; if (!L || c.ending) return;
-          rateRetry(L, c.rateQ || (c.rateQ = new L.RateQueue()), { '*': JSON.stringify(body) }, e, rateTry, function () { return !c.ending && !!c.id; },
-                    function () { return ['*']; }, '', function () { sendSignal(c, body, rateTry + 1); });
+          var L = window.SagaHorn; if (!L || c.ending || c.stateN !== stateN) return;
+          rateRetry(L, c.rateQ || (c.rateQ = new L.RateQueue()), { '*': JSON.stringify(body) }, e, rateTry, 0,
+                    function () { return !c.ending && !!c.id && c.stateN === stateN; },
+                    function () { return ['*']; }, '', function () { sendSignal(c, body, rateTry + 1, stateN); });
         }).catch(function () {});
       }
     });
@@ -3404,8 +3406,8 @@
   }
   // Ein POST /signal an mehrere Geraete: {geraet: body}
   // 2437: bei 429 (Ratenbegrenzung) fkey/state nach retry_after erneut (SagaHorn.rateDelay u. a.), hoechstens 3 mal
-  function hornSend(R, bodies, rateTry) {
-    var devs = Object.keys(bodies), H = R.horn, L = window.SagaHorn;
+  function hornSend(R, bodies, rateTry, rateSince) {
+    var devs = Object.keys(bodies), H = R.horn, L = window.SagaHorn, since = rateSince || 0;
     rateTry = rateTry || 0;
     if (!devs.length || !R.id || R.ending) return Promise.resolve();
     return Promise.all(devs.map(function (d) {
@@ -3417,7 +3419,9 @@
     })).then(function (list) {
       var sig = {}; list.forEach(function (x) { if (x) sig[x[0]] = x[1]; });
       if (!Object.keys(sig).length || !live(R)) return;
-      if (L && H && !rateTry) (H.rateQ || (H.rateQ = new L.RateQueue())).supersede(Object.keys(sig));   // frische Sendung ersetzt wartende aeltere
+      var sent = {}; Object.keys(sig).forEach(function (d) { sent[d] = bodies[d]; });
+      // frische Sendung ersetzt wartende aeltere derselben Art (Marke: spaete 429 stellt nichts Neueres zurueck)
+      if (L && H && !rateTry) since = (H.rateQ || (H.rateQ = new L.RateQueue())).supersede(sent);
       return api('POST', '/api/calls/' + R.id + '/signal', { device: myDev().id, signals: sig }).then(function (r) {
         // 2.5 (Uebergabe): Ziele, die kein Endpunkt mehr sind, verwirft der Server einzeln (dropped) - Liste ist veraltet
         if (r && Array.isArray(r.dropped) && r.dropped.length && H && Date.now() - (H.rosterT || 0) > 2000) {
@@ -3427,19 +3431,18 @@
       }, function (e) {
         if (e.status === 409) remoteEnded(R, { reason: 'gone' });
         else if (e.status === 429 && L && H) {
-          var sent = {}; Object.keys(sig).forEach(function (d) { sent[d] = bodies[d]; });
-          rateRetry(L, H.rateQ || (H.rateQ = new L.RateQueue()), sent, e, rateTry, function () { return live(R) && !R.ending; },
+          rateRetry(L, H.rateQ || (H.rateQ = new L.RateQueue()), sent, e, rateTry, since, function () { return live(R) && !R.ending && R.horn === H; },
                     function () { return (R.legs || []).map(function (x) { return x.device; }); }, myDev().id,
-                    function (b) { return hornSend(R, b, rateTry + 1); });
+                    function (b) { return hornSend(R, b, rateTry + 1, since); });
         }
       });
     }).then(function () { if (H && !rateTry) H.sent = (H.sent || 0) + devs.length; });
   }
   // 2437: nur fkey/state, nach Wartezeit, ohne Ersetztes/Beendetes/Gegangenes; send(bodies) sendet erneut (Versuch + 1)
-  function rateRetry(L, Q, sent, e, tried, active, legs, here, send) {
+  function rateRetry(L, Q, sent, e, tried, since, active, legs, here, send) {
     var x = L.resendable(sent); if (!Object.keys(x).length) return;
     var ms = L.rateDelay(L.rateRetryAfter(e), tried, Math.random()); if (ms == null) return;
-    var tok = Q.park(x);
+    var tok = Q.park(x, since);
     setTimeout(function () {
       var b = Q.due(tok, legs(), here, active());
       if (Object.keys(b).length) send(b);

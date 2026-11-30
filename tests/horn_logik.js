@@ -527,20 +527,31 @@ ok('Weg: udp -> UDP, tcp -> TCP, turn -> TLS', H.pathName('udp') === 'UDP' && H.
   const fk = JSON.stringify({ t: 'fkey', n: 1 }), st = JSON.stringify({ t: 'state', mic: true });
   const rs = H.resendable({ a: fk, b: JSON.stringify({ t: 'offer' }), c: JSON.stringify({ t: 'ice' }), d: st, e: 'kein json', f: 'null' });
   ok('2437: nur fkey und state sind wiederholbar', Object.keys(rs).sort().join() === 'a,d', rs);
-  const q = new H.RateQueue(), t1 = q.park({ a: fk, b: st }), t2 = q.park({ a: JSON.stringify({ t: 'fkey', n: 2 }) });
+  const q = new H.RateQueue(), b1 = { a: fk, b: st }, t1 = q.park(b1, q.supersede(b1));
+  const k2 = { a: JSON.stringify({ t: 'fkey', n: 2 }) }, t2 = q.park(k2, q.supersede(k2));
   const live = ['a', 'b'];
-  ok('2437: neuerer Body fuer dasselbe Ziel ersetzt den wartenden', JSON.stringify(Object.keys(q.due(t1, live, 'me', true))) === '["b"]'
+  ok('2437: neuerer Body derselben Art fuer dasselbe Ziel ersetzt den wartenden', JSON.stringify(Object.keys(q.due(t1, live, 'me', true))) === '["b"]'
      && JSON.parse(q.due(t2, live, 'me', true).a).n === 2);
   ok('2437: nur einmal', Object.keys(q.due(t2, live, 'me', true)).length === 0);
-  const t3 = q.park({ a: st, b: st });
-  q.supersede(['a']);
-  ok('2437: frische Sendung verdraengt wartende aeltere', Object.keys(q.due(t3, live, 'me', true)).join() === 'b');
-  const t4 = q.park({ a: fk, gone: fk, me: fk });
+  const b3 = { a: st, b: st }, t3 = q.park(b3, q.supersede(b3));
+  q.supersede({ a: JSON.stringify({ t: 'state', mic: false }) });
+  ok('2437: frische Sendung derselben Art verdraengt wartende aeltere', Object.keys(q.due(t3, live, 'me', true)).join() === 'b');
+  const k5 = { a: JSON.stringify({ t: 'fkey', n: 3 }) }, t5a = q.park(k5, q.supersede(k5));
+  q.supersede({ a: JSON.stringify({ t: 'fkey-ack', n: 1, s: 'x', ok: true }) });
+  q.supersede({ a: st });
+  ok('2437: fkey-ack/state an dasselbe Ziel verdraengen das wartende fkey nicht', JSON.parse(q.due(t5a, live, 'me', true).a || 'null').n === 3);
+  const old = { a: fk, b: fk }, s1 = q.supersede(old);
+  q.supersede({ a: JSON.stringify({ t: 'fkey', n: 2 }) });                         // neuere Sendung an a, kommt an
+  const t7 = q.park(old, s1);                                                      // erst jetzt 429 fuer die alte
+  ok('2437: spaete 429 stellt den alten Schluessel nicht ueber den neueren', Object.keys(q.due(t7, live, 'me', true)).join() === 'b');
+  const k4 = { a: fk, gone: fk, me: fk }, t4 = q.park(k4, q.supersede(k4));
   ok('2437: Ziel nicht mehr in der Liste und eigenes Geraet fallen weg', Object.keys(q.due(t4, ['a', 'me'], 'me', true)).join() === 'a');
-  const t5 = q.park({ a: fk });
+  const t5 = q.park({ a: fk }, q.supersede({ a: fk }));
   ok('2437: Anruf beendet -> nichts', Object.keys(q.due(t5, live, 'me', false)).length === 0);
-  const t6 = q.park({ a: fk }); q.clear();
+  const t6 = q.park({ a: fk }, q.supersede({ a: fk })); q.clear();
   ok('2437: clear', Object.keys(q.due(t6, live, 'me', true)).length === 0);
+  const t8 = q.park({ a: JSON.stringify({ t: 'offer' }) }, 0);
+  ok('2437: nur fkey/state werden zurueckgestellt', Object.keys(q.due(t8, live, 'me', true)).length === 0);
 }
 
 console.log(`\nHORN-LOGIK ${res.filter(Boolean).length}/${res.length}` + (res.every(Boolean) ? ' - ALLES GRUEN' : ' - FEHLER'));
