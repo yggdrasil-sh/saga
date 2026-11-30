@@ -1206,11 +1206,13 @@ CREATE INDEX IF NOT EXISTS user_status_until ON user_status (until) WHERE until 
 -- des Endpunkts (anderes Modell = veraltet). hits/last_hit = Abruf-Zaehler (Wahrheit; in die Spalten "Abrufe"/"Letzter
 -- Abruf" gebuendelt gespiegelt, mirrored = letzte Spiegelung). Nur Ableitung - fehlt sie, rechnet Saga neu. Ohne
 -- Fremdschluessel auf note (Rueckweg: eine aeltere Version muss das Backup trotz neuer Tabelle zurueckspielen koennen,
--- tests/sicherung.py) - verwaiste Zeilen raeumt der Abgleich (saga.memory.sync) auf.
+-- tests/sicherung.py) - verwaiste Zeilen raeumt der Abgleich (saga.memory.sync) auf. 2807 B3 (Migration 44): ein_ew/gen_ew =
+-- abklingende Zaehler gezeigt/genutzt (Halbwertszeit = Gewicht dauer_half_life_days), ew_at = letzte Fortschreibung.
 CREATE TABLE IF NOT EXISTS mem_vec (
     note_id BIGINT PRIMARY KEY, uid TEXT NOT NULL, model TEXT NOT NULL,
     dim INTEGER NOT NULL, vec BYTEA NOT NULL, text_hash TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
-    last_hit DOUBLE PRECISION, mirrored DOUBLE PRECISION, updated DOUBLE PRECISION NOT NULL);
+    last_hit DOUBLE PRECISION, mirrored DOUBLE PRECISION, updated DOUBLE PRECISION NOT NULL,
+    ein_ew DOUBLE PRECISION NOT NULL DEFAULT 0, gen_ew DOUBLE PRECISION NOT NULL DEFAULT 0, ew_at DOUBLE PRECISION);
 CREATE INDEX IF NOT EXISTS mem_vec_uid ON mem_vec (uid);
 -- Gedaechtnis Stufe 3 (2.6, Bugs-DB 2603, saga/memory_shadow.py, docs/MEMORY.md 12): Schattenmodus Phase 1 - Verknuepfungen
 -- zwischen Zeilen der Gedaechtnis-Datenbank (mem_link, a < b, Gewicht klingt lazy bis zur Untergrenze ab, nie geloescht
@@ -1658,10 +1660,37 @@ CREATE TABLE IF NOT EXISTS mem_link_log (
 CREATE INDEX IF NOT EXISTS mem_link_log_uid ON mem_link_log (uid, at);
 SELECT 1 FROM mem_link, mem_trace, mem_link_log LIMIT 0;
 """,
+    # 2.6 (Bugs-DB 2807 B3, saga/memory.py, docs/MEMORY.md 4.5): dauerhafte, abklingende Zaehler je Gedaechtnis-Zeile fuer den
+    # Dauerbrenner-Abzug - ein_ew (gezeigt), gen_ew (genutzt), ew_at (letzte Fortschreibung). Rein additiv (Standard 0/NULL):
+    # aeltere Versionen lesen die Spalten nicht, der Rueckweg ist das Backup von vor dieser Migration (tests/sicherung.py).
+    # Anfangswerte einmalig aus den Schatten-Spuren der letzten 30 Tage (nur wo der Schattenmodus an war), abgeklungen mit
+    # der Standard-Halbwertszeit 14 Tage auf jetzt; dazu je Konto die abklingende Zahl der Abrufe (user_kv memory.abrufe_ew).
+    # Nur Zeilen ohne ew_at bzw. Konten ohne Schluessel - beliebig oft ausfuehrbar.
+    44: """
+ALTER TABLE mem_vec ADD COLUMN IF NOT EXISTS ein_ew DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE mem_vec ADD COLUMN IF NOT EXISTS gen_ew DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE mem_vec ADD COLUMN IF NOT EXISTS ew_at DOUBLE PRECISION;
+CREATE TEMP TABLE mig44_spur ON COMMIT DROP AS
+    SELECT s.uid, s.treffer, s.genutzt, s.at, j.t, power(0.5, greatest(0, j.t - s.at) / 1209600.0) AS g
+    FROM mem_trace s, (SELECT extract(epoch FROM now())::float8 AS t) j WHERE s.at >= j.t - 2592000;
+UPDATE mem_vec v SET ein_ew = x.ein, gen_ew = x.gen, ew_at = x.t
+FROM (SELECT uid, nid, sum(ein) AS ein, sum(gen) AS gen, max(t) AS t FROM (
+        SELECT sp.uid, e.x::bigint AS nid, sp.g AS ein, 0::float8 AS gen, sp.t FROM mig44_spur sp,
+            jsonb_array_elements_text(CASE WHEN jsonb_typeof(sp.treffer) = 'array' THEN sp.treffer ELSE '[]'::jsonb END) AS e(x)
+            WHERE e.x ~ '^[0-9]{1,18}$'
+        UNION ALL
+        SELECT sp.uid, e.x::bigint, 0::float8, sp.g, sp.t FROM mig44_spur sp,
+            jsonb_array_elements_text(CASE WHEN jsonb_typeof(sp.genutzt) = 'array' THEN sp.genutzt ELSE '[]'::jsonb END) AS e(x)
+            WHERE e.x ~ '^[0-9]{1,18}$') q GROUP BY uid, nid) x
+WHERE v.uid = x.uid AND v.note_id = x.nid AND v.ew_at IS NULL;
+INSERT INTO user_kv (uid, k, v)
+    SELECT uid, 'memory.abrufe_ew', json_build_object('n', round(sum(g)::numeric, 6), 'at', max(t))::text FROM mig44_spur GROUP BY uid
+    ON CONFLICT (uid, k) DO NOTHING;
+SELECT 1 FROM mem_vec WHERE ein_ew < 0 OR gen_ew < 0 LIMIT 0;
+""",
     # 2.6 (Bugs-DB 2881, saga/appver.py): App-Plattform, App-Version und Zeitpunkt der letzten Meldung je Geraete-Anmeldung (nur
     # Admin-Anzeige, "alte App" vor mfa_strict). Nur drei neue, leere Spalten (NULL = nie gemeldet); nichts wird nachgetragen.
-    # Die Nummer 44 gehoert einem parallelen Zweig und fehlt hier absichtlich (init_schema ueberspringt Luecken). Beliebig oft
-    # ausfuehrbar; aeltere Versionen ignorieren die Spalten (alle Zugriffe benennen ihre Spalten).
+    # Beliebig oft ausfuehrbar; aeltere Versionen ignorieren die Spalten (alle Zugriffe benennen ihre Spalten).
     45: """
 ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_platform TEXT;
 ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_version TEXT;
@@ -1669,7 +1698,7 @@ ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_seen DOUBLE PRECISION;
 """,
     # 2.6 (Bugs-DB 2351): Eigenschafts-Revision einer Zeile (props_rev), nur fuer die rev-Vorpruefung von MCP/Kollegin:
     # steigt bei jeder echten Aenderung der Eigenschaften, rev (Inhalt/Titel) bleibt unberuehrt. Rein additiv, Bestand 0.
-    # Beliebig oft ausfuehrbar. (Nummern 44/45 liegen in anderen Zweigen: init_schema ueberspringt Luecken.)
+    # Beliebig oft ausfuehrbar.
     46: """
 ALTER TABLE note ADD COLUMN IF NOT EXISTS props_rev INTEGER NOT NULL DEFAULT 0;
 """,

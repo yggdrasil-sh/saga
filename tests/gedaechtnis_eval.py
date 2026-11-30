@@ -62,7 +62,7 @@ def snapshot(uid, ids):
         ring = [(e[0], e[1], sorted(e[2])) for e in (memory._ring.get(uid) or ())]
     return {"ring": ring,
             "props": pg("SELECT id, props, updated, rev FROM note WHERE uid=? AND id = ANY(?) ORDER BY id", (uid, ids)),
-            "vec": pg("SELECT note_id, hits, last_hit, updated FROM mem_vec WHERE uid=? ORDER BY note_id", (uid,)),
+            "vec": pg("SELECT note_id, hits, last_hit, updated, ein_ew, gen_ew, ew_at FROM mem_vec WHERE uid=? ORDER BY note_id", (uid,)),
             "trace": pg("SELECT count(*) FROM mem_trace WHERE uid=?", (uid,)),
             "link": pg("SELECT a, b, gewicht, treffer, zuletzt FROM mem_link WHERE uid=? ORDER BY a, b", (uid,)),
             "kv": pg("SELECT k, v FROM user_kv WHERE uid=? AND k LIKE 'memory.%' ORDER BY k", (uid,))}
@@ -137,26 +137,10 @@ def main():
         ok("Enthaltung: Leer-Fall ohne Treffer ja, mit Treffer nein -> 0,5; schwach_gezeigt 0",
            kf["Enthaltung"]["enthaltung"] == 0.5 and kf["Enthaltung"]["enthaltung_schwach_gezeigt"] == 0.0
            and kg["enthaltung"] == 0.5, kf["Enthaltung"])
-        # Dauerbrenner aus den Top-k nachrechnen
-        n_all = len(d["faelle"])
-        cnt = {}
-        for f in d["faelle"]:
-            for i in set(f["top"]):
-                cnt[i] = cnt.get(i, 0) + 1
-        dau = {i for i, n in cnt.items() if n / n_all > 0.2}
-        slots = sum(len(f["top"]) for f in d["faelle"])
-        want = round(sum(1 for f in d["faelle"] for i in f["top"] if i in dau) / slots, 4)
-        ok("dauerbrenner_anteil nachgerechnet; Liste mit Titel und Anteil", kg["dauerbrenner_anteil"] == want and dau
-           and {x["id"] for x in d["kennzahlen"]["dauerbrenner"]} == dau
-           and all(x["titel"] and 0.2 < x["anteil"] <= 1 for x in d["kennzahlen"]["dauerbrenner"]), (kg, d["kennzahlen"]["dauerbrenner"]))
-        slots_un = sum(1 for f in d["faelle"] for i in f["top"] if i in dau and i not in f["erwartet"])
-        want_un = round(slots_un / slots, 4)
-        un_ids = {x["id"]: x["unerwartet"] for x in d["kennzahlen"]["dauerbrenner"]}
-        want_ids = {i: sum(1 for f in d["faelle"] if i in f["top"] and i not in f["erwartet"]) for i in dau}
-        ok("dauerbrenner_unerwartet_anteil: nur Plaetze von Dauerbrenner-IDs in Faellen, in denen sie nicht erwartet waren; "
-           "Liste mit unerwartet je ID", kg["dauerbrenner_unerwartet_anteil"] == want_un and 0 < want_un < kg["dauerbrenner_anteil"]
-           and un_ids == want_ids and all(v.get("dauerbrenner_unerwartet_anteil") is not None for v in d["kennzahlen"]["faehigkeit"].values()),
-           (kg, un_ids, want_ids))
+        # 2807 B3: Dauerbrenner nach den dauerhaften Zaehlern - noch kein gezaehlter Abruf -> keiner
+        ok("dauerbrenner ohne gezaehlte Abrufe: Anteil 0, Liste leer, abrufe_ew 0",
+           kg["dauerbrenner_anteil"] == 0.0 and kg["dauerbrenner_unerwartet_anteil"] == 0.0 and d["kennzahlen"]["dauerbrenner"] == []
+           and d["abrufe_ew"] == 0, (kg, d["kennzahlen"]["dauerbrenner"]))
         ok("Kopf: quelle trigramm, k, ohne_dauer, ring, Gewichte (mit Ueberschreibung), version, ms",
            d["quelle"] == "trigramm" and d["quellen"] == {"trigramm": 7} and d["k"] == 5 and d["ohne_dauer"] is False
            and d["ring"] == 0 and d["gewichte"]["score_min"] == 0.0 and d["gewichte"]["rel"] == memory.WEIGHTS["rel"]
@@ -205,6 +189,25 @@ def main():
         ok("ohne_dauer wirkt: mit Abzug wird die Dauerbrenner-Zeile zum schwachen Kandidaten, ohne Abzug ein echter Treffer",
            a1["faelle"][0]["schwach"] is True and a2["faelle"][0]["schwach"] is False and a2["ohne_dauer"] is True
            and a1["faelle"][0]["top"][0] == a2["faelle"][0]["top"][0] == mem["m1"], (a1["faelle"][0], a2["faelle"][0]))
+        # 2807 B3: dauerbrenner_anteil ueber die dauerhaften Zaehler (ein_ew >= dauer_ein_min, ein_ew / Abrufe > dauer_notbremse)
+        nk = json.loads(pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.abrufe_ew'", (U,))[0][0])["n"]
+        ein = dict(pg("SELECT note_id, ein_ew FROM mem_vec WHERE uid=? AND ein_ew > 0", (U,)))
+        dau = {i for i, e in ein.items() if e >= 5 and e / nk > 0.2}
+        dl = a1["kennzahlen"]["dauerbrenner"]
+        ok("dauerbrenner nach Zaehlern: Leuchtturm-Zeile dabei, Liste = Zaehler-Auswahl mit ein_ew/gen_ew/anteil_abrufe/Titel",
+           mem["m1"] in dau and {x["id"] for x in dl} == dau and abs(a1["abrufe_ew"] - nk) < 0.05
+           and all(x["titel"] and x["ein_ew"] >= 5 and x["gen_ew"] == 0 and 0.2 < x["anteil_abrufe"] <= 1 for x in dl), (dl, ein, nk))
+        slots = sum(len(f["top"]) for f in a1["faelle"])
+        want = round(sum(1 for f in a1["faelle"] for i in f["top"] if i in dau) / slots, 4)
+        want_un = round(sum(1 for f in a1["faelle"] for i in f["top"] if i in dau and i not in f["erwartet"]) / slots, 4)
+        g1_ = a1["kennzahlen"]["gesamt"]
+        ok("dauerbrenner_anteil/_unerwartet_anteil nachgerechnet (Plaetze der Zaehler-Dauerbrenner in den Top-k)",
+           g1_["dauerbrenner_anteil"] == want and g1_["dauerbrenner_unerwartet_anteil"] == want_un and want > 0
+           and {x["id"]: x["unerwartet"] for x in dl} == {i: sum(1 for f in a1["faelle"] if i in f["top"] and i not in f["erwartet"]) for i in dau},
+           (g1_, want, want_un))
+        ok("dauerbrenner: Schwellen aus den Gewichten des Laufs (dauer_notbremse 0,99 -> keiner)",
+           memory.recall_eval(U, {"database_id": dbc, "gewichte": dict(wd, dauer_notbremse=0.99)}, tu)["kennzahlen"]["dauerbrenner"] == [])
+
         def nachrechnen(e, mit_schwach):
             rc, mr = [], []
             for f in e["faelle"]:

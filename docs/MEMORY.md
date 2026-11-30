@@ -176,6 +176,9 @@ Einbetten: beim Binden, bei Modell-/Adresswechsel und mit `python run.py gedaech
 Löschen/Archiv/andere Datenbank → Vektor weg. Beim recall werden bis zu 8 Zeilen ohne Vektor zusammen mit der Frage
 eingebettet, der Rest im Hintergrund. Vektoren eines anderen Modells zählen als veraltet.
 
+2807 B3 (Migration 44): dazu `ein_ew`, `gen_ew` (abklingende Zähler gezeigt/genutzt, Standard 0) und `ew_at` (letzte
+Fortschreibung) – §4.5.
+
 Stufe 3 (Migration 43): `mem_link(a, b, uid, gewicht, untergrenze, treffer, zuletzt, angelegt, herkunft, gepinnt)`
 (a < b, Herkunft `aehnlich`|`gemeinsam`|`hand`), `mem_trace` (Spuren §12.7, 30 Tage) und `mem_link_log` (Handeingriffe,
 Phase 2, bis dahin leer) – wie `mem_vec` ohne Fremdschlüssel auf `note`.
@@ -266,6 +269,23 @@ Zeile, Werte unter 0,5 zählen 0. `rel` = nach Seltenheit gewichteter Mittelwert
 Gewicht = min(1, ln((N+1)/(df+0,5)) / ln((N+1)/1,5)), N = Zeilen, df = Zeilen mit einem passenden Wort – ein Wort in
 höchstens einer Zeile (oder in keiner) wiegt 1, ein Wort in allen Zeilen fast nichts. Berechnet im Prozess (geht auch ohne
 die Postgres-Erweiterung). Ohne Schlüsselwort: keine Treffer.
+
+### 4.5 Dauerbrenner-Zähler (2807 B3, Migration 44)
+Dauerhaft und abklingend (Halbwertszeit `dauer_half_life_days`, Standard 14 Tage), damit der Dauerbrenner-Abzug einen
+Neustart übersteht:
+- je Zeile in `mem_vec`: `ein_ew` (gezeigt), `gen_ew` (genutzt), `ew_at` (letzte Fortschreibung). Vor jeder Fortschreibung
+  klingen beide auf jetzt ab (Faktor 0,5^(Δt / H), ein früherer Zeitpunkt als `ew_at` klingt nicht an).
+- je Konto in `user_kv` `memory.abrufe_ew` = `{"n", "at"}`: abklingende Zahl der gezählten Abrufe.
+- **gezählter recall** (nicht `count=False`, nicht `recall_eval`, keine ausdrücklich angefragten Schnappschüsse, nicht nur
+  Hüllen): Konto `n + 1` (auch ohne Treffer, wie `abrufe.n` im Schatten-Bericht); je gezeigter Zeile (auch schwache Kandidaten)
+  `ein_ew + 1`. Zeilen ohne `mem_vec` (Trigramme, noch kein Vektor) bekommen einen Platzhalter wie bei `recall_used`.
+  Scheitert das Schreiben, bleibt die Antwort unverändert (nur Log).
+- **`recall_used`**: je neu gemeldeter id (wie `hits`, §4.3) `gen_ew + 1`.
+- **Anfangswerte** (einmalig in Migration 44): aus `mem_trace` der letzten 30 Tage, abgeklungen mit 14 Tagen –
+  `treffer` → `ein_ew`, `genutzt` → `gen_ew`, Zahl der Spuren → `n`. Spuren gibt es nur, wo der Schattenmodus an war
+  (§12.7); sonst beginnen die Zähler bei 0.
+- **Dauerbrenner** (Messung `recall_eval`, §14): `ein_ew ≥ dauer_ein_min` (5) und `ein_ew / n > dauer_notbremse` (0,20).
+- Ein neues Binden an eine andere Datenbank setzt `n` zurück; die Zähler der Zeilen gehen mit ihrem `mem_vec`-Eintrag.
 
 ## 5. REST (`/api/v1/memory/…`, Bearer `sga_…` mit Bereich `memory`)
 
@@ -690,7 +710,7 @@ Papierkorb bleiben verknüpft, werden aber ignoriert).
 Messwerkzeug für das Gold-Testset (nur MCP, Bereich `memory`): liest Fälle aus einer **eigenen** Datenbank (nicht der
 Gedächtnis-Datenbank, sonst 400; fremde/unbekannte Datenbank ebenfalls 400) und lässt `recall` darüber laufen – mit
 den echten Embeddings des Servers, aber **ohne Nebenwirkung**: `count=False` plus ein rein lesender Weg (kein Dauerbrenner-Ring,
-kein Schattenmodus, kein Graph-Puls, keine Zähler `abrufe`/`letzter_abruf`, kein Nachholen fehlender Vektoren). Ein
+kein Schattenmodus, kein Graph-Puls, keine Zähler `abrufe`/`letzter_abruf`/`ein_ew`/`gen_ew`, kein Nachholen fehlender Vektoren). Ein
 Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal je Aufruf.
 
 - **Spalten** (nach Namen, Groß/Klein egal; fehlende Spalten sind erlaubt): Titel = Frage; „Erwartet“, „Veraltet“ (Text mit
@@ -704,10 +724,13 @@ Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal 
   „Mindestens eins“ 1/0; nur echte Treffer), `mrr` (1/Rang der ersten erwarteten ID, sonst 0; nur echte Treffer),
   `recall_at_k_mit_schwach` und `mrr_mit_schwach` (dasselbe, schwache Kandidaten mitgezählt wie in der MCP-Antwort), `enthaltung` (Leer-Fälle ohne echten Treffer),
   `enthaltung_schwach_gezeigt` (Leer-Fälle mit schwachem Kandidaten), `veraltet_vor_neu` (Fälle, in denen eine Veraltet-ID vor der
-  ersten erwarteten steht oder statt ihrer gezeigt wird), `dauerbrenner_anteil` (Anteil der belegten Top-k-Plätze mit IDs, die in
-  mehr als 20 % der Fälle unter den Top-k stehen; Liste `kennzahlen.dauerbrenner` mit Titel und Anteil). Die Hooks zeigen schwache
+  ersten erwarteten steht oder statt ihrer gezeigt wird), `dauerbrenner_anteil` (Anteil der belegten Top-k-Plätze mit
+  Dauerbrennern nach den dauerhaften Zählern, §4.5 – seit 2807 B3 statt der Häufigkeit im Lauf selbst; Schwellen aus den
+  Gewichten des Laufs; Liste `kennzahlen.dauerbrenner` (höchstens 20) mit Titel, `anteil` (Anteil der Fälle mit der Zeile
+  unter den Top-k, auch 0), `unerwartet`, `ein_ew`, `gen_ew` und `anteil_abrufe` = `ein_ew / n`). Die Hooks zeigen schwache
   Kandidaten nie, darum zählen `recall_at_k`/`mrr` sie nicht (`faelle[].schwach`).
-- Dazu `quelle` (`embeddings`, `trigramm` oder `gemischt`), `quellen`, `ohne_vektor`, `ms`, `gewichte`, `ohne_dauer`, `ring`, `version`
+- Dazu `quelle` (`embeddings`, `trigramm` oder `gemischt`), `quellen`, `ohne_vektor`, `ms`, `gewichte`, `ohne_dauer`, `ring`,
+  `abrufe_ew` (`n` des Kontos, §4.5), `version`
   und `faelle` (Zeilen-ID, gekürzte Frage, erwartet, gefunden mit Rang, `top`, `schwach`).
 - `dauerbrenner_unerwartet_anteil`: Anteil der belegten Top-k-Plätze mit Dauerbrenner-IDs in Fällen, in denen die ID nicht erwartet
   war; in `kennzahlen.dauerbrenner` zählt `unerwartet` die Fälle je ID.

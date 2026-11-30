@@ -4,7 +4,7 @@ import json, math
 from datetime import datetime
 W = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
      "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
-     "dauer_max": 0.5, "spec_abzug": 0.5}
+     "dauer_max": 0.5, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20}
 # 2679: spec (rel - Mittel der Frage) und dauer (Abzug) kommen als Eingabe; ohne spec gilt die Formel wie bisher
 NOW = 1795000000.0          # 2026-11-17T...Z
 def ts(s):

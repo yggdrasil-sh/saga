@@ -72,14 +72,15 @@ HERKUNFT_FREMD = ("Werkzeugausgabe", "Webinhalt", "Sub-Agent")
 HERKUNFT_STD = "Marin"
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
-           "dauer_max": 0.5, "spec_abzug": 0.5}
+           "dauer_max": 0.5, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20}
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
 # relevante Kosinuswerte liegen meist bei 0,54-0,62; mit 0,50 fand die Bewertung nur 41 % der erwarteten Erinnerungen
 # unter den ersten 5, mit 0,375 95 % bei 0,17 Fehltreffern je Frage und keinem Treffer fuer Fragen ohne Erinnerung
 # (das trennt das Relevanz-Tor rel_min 0,45, bestaetigt). Eigene Werte je Konto: memory.weights.
 _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj": (0, 2), "rel_min": (0, 1),
             "rel_min_trgm": (0, 1), "score_min": (0, 1), "half_life_days": (1, 3650), "spec_min": (0, 1), "spec_full": (0.01, 1),
-            "rel_gap": (0, 1), "dauer_frei": (0, 1), "dauer_max": (0, 1), "spec_abzug": (0, 1)}
+            "rel_gap": (0, 1), "dauer_frei": (0, 1), "dauer_max": (0, 1), "spec_abzug": (0, 1), "dauer_half_life_days": (1, 3650),
+            "dauer_ein_min": (0, 10000), "dauer_notbremse": (0, 1)}
 # 2679 (docs/MEMORY.md 4.2): Spezifitaet spec = rel - mittlere rel aller Zeilen fuer diese Frage (was "alle" teilen, z. B.
 # "Saga", zaehlt nicht); Zuschlaege (Frische, Haeufigkeit, Wichtigkeit, Projekt) erst ab spec_full voll. 2715: statt des
 # Tors spec >= spec_min ein Abschlag k (spec_k) unter spec_min; solche Treffer kommen nur, wenn kein spezifischer da ist.
@@ -91,6 +92,10 @@ _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj
 # richtig 78 %, Fehltreffer 0,94 je Frage, Fundorte in 12 Fragen ungefragt dabei; mit spec_min 0,15 / spec_full 0,25 /
 # score_min 0,35 / rel_gap 0,10: Platz 1 92 %, Fehltreffer 0,14, Fundorte in 3 Fragen (Trefferquote@5 0,94 -> 0,90).
 # Dauerbrenner: Anteil der letzten Abrufe, in denen eine Zeile ohne Meldung (recall_used) stand, ueber dauer_frei -> Abzug.
+# 2807 B3 (docs/MEMORY.md 4.5): dauerhafte, abklingende Zaehler je Zeile in mem_vec - ein_ew (gezeigt, je gezaehltem recall),
+# gen_ew (genutzt, je neuer Meldung ueber recall_used), ew_at (letzte Fortschreibung); Halbwertszeit dauer_half_life_days.
+# Dazu je Konto die abklingende Zahl der gezaehlten Abrufe (user_kv memory.abrufe_ew). Dauerbrenner in der Messung
+# (recall_eval): ein_ew >= dauer_ein_min und ein_ew / Abrufe > dauer_notbremse.
 SPEC_N_MIN = 8                   # darunter ist der Mittelwert zu wackelig: MU_DEFAULT statt Mittel
 MU_DEFAULT = 0.30                # Median irrelevanter Kosinuswerte (bge-m3, Kalibrierung)
 RING = 50                        # letzte Abrufe je Konto im Speicher (Dauerbrenner, recall_used)
@@ -1325,6 +1330,92 @@ def ring_used(uid, ids, now=None):
     return out
 
 
+# --- 2807 B3: dauerhafte, abklingende Zaehler (mem_vec.ein_ew/gen_ew/ew_at, user_kv memory.abrufe_ew) ------------------
+EW_KV = "memory.abrufe_ew"
+# Abklingen auf "jetzt" in SQL (Parameter: now, now, Halbwertszeit in s) - ein spaeterer Zeitpunkt (Uhr, Tests) klingt nicht an
+_EW_F = "power(0.5, greatest(0, ? - COALESCE(ew_at, ?)) / ?)"
+
+
+def _hl_s(w):
+    return max(1.0, float((w or WEIGHTS)["dauer_half_life_days"])) * 86400
+
+
+def ew_decay(at, now, w=None):
+    """Faktor, um einen Zaehler vom Stand at auf now abklingen zu lassen (at None -> 1, Zaehler ist dann 0)."""
+    return 1.0 if at is None else 0.5 ** (max(0.0, now - float(at)) / _hl_s(w))
+
+
+def _ew_kv_read(c, uid, now, w, lock=False):
+    """-> (n, at) - abklingende Zahl der gezaehlten Abrufe des Kontos, auf now gerechnet (fehlt/kaputt -> (0, None))."""
+    r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?" + (" FOR UPDATE" if lock else ""), (uid, EW_KV)).fetchone()
+    d = _json_load(r[0], {}) if r else {}
+    try:
+        n, at = float(d.get("n") or 0), d.get("at")
+        at = float(at) if at is not None else None
+    except (TypeError, ValueError, AttributeError):
+        return 0.0, None
+    if not (math.isfinite(n) and n > 0) or (at is not None and not math.isfinite(at)):
+        return 0.0, None
+    return n * ew_decay(at, now, w), at
+
+
+def ew_abrufe(c, uid, now, w=None):
+    """Abklingende Zahl der gezaehlten Abrufe des Kontos auf now (nur lesen)."""
+    return _ew_kv_read(c, uid, now, w)[0]
+
+
+def _ew_recall(c, uid, shown, now, w):
+    """Ein gezaehlter recall: Konto-Zaehler + 1, je gezeigter Zeile ein_ew + 1 (gen_ew klingt nur ab); vorher alles auf now
+    abklingen lassen. shown = [(id, abrufe, hat_mem_vec)] - Zeilen ohne mem_vec (Trigramme, noch kein Vektor) bekommen
+    einen Platzhalter wie in count_used (hits aus "Abrufe"). Eigene Transaktion; Fehler nur ins Log (recall bleibt heil)."""
+    hl = _hl_s(w)
+    try:
+        with c:
+            n, _at = _ew_kv_read(c, uid, now, w, lock=True)
+            c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, ?, ?)",
+                      (uid, EW_KV, json.dumps({"n": round(n + 1, 6), "at": now})))
+            have = [i for i, _ab, hv in shown if hv]
+            if have:
+                c.execute(f"UPDATE mem_vec SET ein_ew = ein_ew * {_EW_F} + 1, gen_ew = gen_ew * {_EW_F}, "
+                          "ew_at = greatest(COALESCE(ew_at, ?), ?) WHERE uid=? AND note_id = ANY(?)",
+                          (now, now, hl, now, now, hl, now, now, uid, have))
+            for i, ab, hv in shown:
+                if not hv:
+                    c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated, ein_ew, gen_ew, ew_at) "
+                              "VALUES (?,?,'',0,?,'',?,NULL,?,1,0,?) ON CONFLICT (note_id) DO UPDATE SET "
+                              f"ein_ew = mem_vec.ein_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')} + 1, "
+                              f"gen_ew = mem_vec.gen_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')}, "
+                              "ew_at = greatest(COALESCE(mem_vec.ew_at, EXCLUDED.ew_at), EXCLUDED.ew_at) WHERE mem_vec.uid = EXCLUDED.uid",
+                              (i, uid, b"", max(0, int(ab or 0)), now, now, now, now, hl, now, now, hl))
+    except Exception as ex:  # noqa: BLE001 - Zaehler duerfen recall nie stoeren
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"gedaechtnis: Zaehler {type(ex).__name__}", flush=True)
+
+
+def ew_stand(c, uid, dbid, now, w=None):
+    """-> (abrufe, {id: (ein, gen)}) - abklingende Zaehler auf now, nur lebende Zeilen der Gedaechtnis-Datenbank mit ein_ew > 0
+    (nur lesen)."""
+    rows = c.execute("SELECT v.note_id, v.ein_ew, v.gen_ew, v.ew_at FROM mem_vec v JOIN note n ON n.id = v.note_id AND n.uid = v.uid "
+                     "WHERE v.uid=? AND v.ein_ew > 0 AND n.parent_id=? AND n.deleted_at IS NULL AND n.archived IS NULL "
+                     "AND n.is_template=0", (uid, dbid)).fetchall()
+    out = {}
+    for nid, ein, gen, at in rows:
+        f = ew_decay(at, now, w)
+        out[nid] = (float(ein or 0) * f, float(gen or 0) * f)
+    return ew_abrufe(c, uid, now, w), out
+
+
+def ew_dauerbrenner(n, stand, w=None):
+    """{id: (ein, gen)} + Abrufe des Kontos -> Menge der Dauerbrenner: ein >= dauer_ein_min und ein / Abrufe > dauer_notbremse."""
+    w = w or WEIGHTS
+    if n <= 0:
+        return set()
+    return {i for i, (ein, _gen) in stand.items() if ein >= w["dauer_ein_min"] and ein / n > w["dauer_notbremse"]}
+
+
 def _details_of(uid, ids):
     """2691: Seiteninhalt der Zeilen als Markdown -> {id: markdown} (nur nicht leere)."""
     with _db() as c:
@@ -1489,6 +1580,8 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         ms["suche"] = (time.perf_counter() - ts) * 1000
         if count and shown and not snaps_in:     # 2679: nur merken - gezaehlt wird erst mit recall_used (count_used)
             _ring_push(uid, [x_[2] for x_ in shown], now)
+        if count and not snaps_in:               # 2807 B3: dauerhafte Zaehler (Abrufe des Kontos, gezeigte Zeilen)
+            _ew_recall(c, uid, [(x_[2], x_[4]["abrufe"], x_[5]) for x_ in shown], now, w)
         # 2.6 (Bugs-DB 2603): Schattenmodus - nach dem Commit der Zaehler, eigenes try/except, Antwort unveraendert
         sh = None
         if count and b.get("shadow") and not snaps_in:
@@ -2768,7 +2861,7 @@ def _check_bound(uid, tok):
 # --- 2816: Messwerkzeug recall_eval (docs/MEMORY.md) -----------------------------------------------------------------------
 EVAL_MAX = 200                   # Faelle je Lauf
 EVAL_KURZ = 80                   # Frage im Ergebnis gekuerzt
-EVAL_DAUER_ANTEIL = 0.20         # Dauerbrenner: ID unter den Top-k in mehr als so vielen Faellen
+EVAL_DAUER_MAX = 20              # 2807 B3: Dauerbrenner (nach den Zaehlern) in der Liste hoechstens
 EVAL_FAEHIGKEITEN = ("Abruf", "Sitzungsübergreifend", "Wissens-Update", "Zeitlich", "Enthaltung", "Prozess")
 _EVAL_COLS = {"erwartet": ("erwartet",), "veraltet": ("veraltet",), "leer": ("leer erwartet",), "mind": ("mindestens eins",),
               "faehig": ("fähigkeit", "faehigkeit"), "projekt": ("projekt",)}
@@ -2911,9 +3004,14 @@ def recall_eval(uid, a, tok=None):
             raise Fail(400, t("Keine eigene Datenbank mit dieser ID."))
         cases, total = _eval_cases(c, uid, dbid, st[0])
         n_miss = len(_missing(c, uid, b["db"], model, 10000)) if model else 0
+        now = time.time()
+        # 2807 B3: Dauerbrenner aus den dauerhaften Zaehlern (nur lesen), Schwellen aus den Gewichten dieses Laufs
+        ew_n, ew = ew_stand(c, uid, b["db"], now, w)
+        dau = ew_dauerbrenner(ew_n, ew, w)
+        dau_titel = {r[0]: r[1] or "" for r in c.execute("SELECT id, title FROM note WHERE uid=? AND id = ANY(?)",
+                                                          (uid, sorted(dau)))} if dau else {}
     cases = [x for x in cases if x["frage"]]
     _eval_warm(ec, model, [x["frage"] for x in cases])
-    now = time.time()
     quellen, fl = {}, []
     for cs in cases:
         try:
@@ -2944,21 +3042,23 @@ def recall_eval(uid, a, tok=None):
     for f in fl:
         for i in set(f["top"]):
             cnt[i] = cnt.get(i, 0) + 1
-    dau = {i for i, n in cnt.items() if nf and n / nf > EVAL_DAUER_ANTEIL}
-    titel = {i: x for f in fl for i, x in f["titel"].items()}
     kennz = {"gesamt": _eval_group(fl, dau), "faehigkeit": {}}
     for fh in sorted({f["faehigkeit"] for f in fl}):
         kennz["faehigkeit"][fh] = _eval_group([f for f in fl if f["faehigkeit"] == fh], dau)
     un = {i: sum(1 for f in fl if i in f["top"] and i not in f["erwartet"]) for i in dau}
-    kennz["dauerbrenner"] = sorted(({"id": i, "titel": titel.get(i, ""), "anteil": round(cnt[i] / nf, 4), "unerwartet": un[i]}
-                                    for i in dau),
-                                   key=lambda x: (-x["anteil"], x["id"]))
+    # 2807 B3: alle Dauerbrenner nach den Zaehlern - anteil = Anteil der Faelle mit der Zeile unter den Top-k (auch 0),
+    # anteil_abrufe = ein_ew / Abrufe des Kontos
+    kennz["dauerbrenner"] = sorted(({"id": i, "titel": dau_titel.get(i, ""), "anteil": round(cnt.get(i, 0) / nf, 4) if nf else 0.0,
+                                     "unerwartet": un[i], "ein_ew": round(ew[i][0], 2), "gen_ew": round(ew[i][1], 2),
+                                     "anteil_abrufe": round(ew[i][0] / ew_n, 4)} for i in dau),
+                                   key=lambda x: (-x["anteil_abrufe"], x["id"]))[:EVAL_DAUER_MAX]
     with _ring_lock:
         ring = len(_ring.get(uid) or ())
     from version import VERSION_LABEL
     qs = set(quellen)
     return {"version": VERSION_LABEL, "k": k, "quelle": ("gemischt" if len(qs) > 1 else next(iter(qs))) if qs else None,
             "quellen": quellen, "modell": model or None, "ohne_vektor": n_miss, "ohne_dauer": bool(od), "ring": ring,
+            "abrufe_ew": round(ew_n, 2),
             "gewichte": {x: w[x] for x in WEIGHTS}, "faelle_gesamt": total, "faelle_gemessen": nf,
             "abgeschnitten": total > EVAL_MAX, "kennzahlen": kennz,
             "faelle": [{x: f[x] for x in ("id", "frage", "faehigkeit", "erwartet", "gefunden", "top", "schwach", "quelle")}
@@ -2987,15 +3087,22 @@ def count_used(uid, ids, now=None):
             rows = c.execute("SELECT n.id, n.title, n.props, v.note_id FROM note n LEFT JOIN mem_vec v ON v.note_id = n.id AND v.uid = n.uid "
                              "WHERE n.uid=? AND n.parent_id=? AND n.id = ANY(?) AND n.deleted_at IS NULL AND n.archived IS NULL "
                              "AND n.is_template=0", (uid, b["db"], new)).fetchall()
+            hl = _hl_s(b["weights"])
             with c:
                 for nid, title, props, has in rows:
+                    # 2807 B3: gen_ew + 1, ein_ew klingt nur ab (beide vorher auf now)
                     if has is not None:
-                        c.execute("UPDATE mem_vec SET hits=hits+1, last_hit=? WHERE note_id=? AND uid=?", (now, nid, uid))
+                        c.execute(f"UPDATE mem_vec SET hits=hits+1, last_hit=?, gen_ew = gen_ew * {_EW_F} + 1, "
+                                  f"ein_ew = ein_ew * {_EW_F}, ew_at = greatest(COALESCE(ew_at, ?), ?) WHERE note_id=? AND uid=?",
+                                  (now, now, now, hl, now, now, hl, now, now, nid, uid))
                     else:
                         f = fields_of(cols, title, _json_load(props, {}))
-                        c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated) "
-                                  "VALUES (?,?,'',0,?,'',?,?,?) ON CONFLICT (note_id) DO UPDATE SET hits=mem_vec.hits+1, last_hit=EXCLUDED.last_hit",
-                                  (nid, uid, b"", int(f["abrufe"] or 0) + 1, now, now))
+                        c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated, ein_ew, gen_ew, ew_at) "
+                                  "VALUES (?,?,'',0,?,'',?,?,?,1,1,?) ON CONFLICT (note_id) DO UPDATE SET hits=mem_vec.hits+1, "
+                                  f"last_hit=EXCLUDED.last_hit, gen_ew = mem_vec.gen_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')} + 1, "
+                                  f"ein_ew = mem_vec.ein_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')}, "
+                                  "ew_at = greatest(COALESCE(mem_vec.ew_at, EXCLUDED.ew_at), EXCLUDED.ew_at)",
+                                  (nid, uid, b"", int(f["abrufe"] or 0) + 1, now, now, now, now, now, hl, now, now, hl))
                     n += 1
                 due = c.execute("SELECT note_id, hits, last_hit FROM mem_vec WHERE uid=? AND note_id = ANY(?) AND "
                                 "(mirrored IS NULL OR mirrored <= ?)", (uid, [r[0] for r in rows], now - MIRROR_GAP)).fetchall()
@@ -3134,6 +3241,8 @@ def account_put(uid, b):
         if "db" in b:
             _set_kv(c, uid, "memory.db", None if b["db"] is None else str(int(b["db"])))
             rebind = (b["db"] or None) != old["db"]
+            if rebind:                           # 2807 B3: Abrufe des Kontos gehoeren zur alten Datenbank
+                _set_kv(c, uid, EW_KV, None)
         if "core" in b:
             _set_kv(c, uid, "memory.core", None if b["core"] is None else str(int(b["core"])))
         if "map" in b:

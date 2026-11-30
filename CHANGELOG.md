@@ -47,6 +47,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   neue Aufgabe, Seite öffnen); Position wie bei `add_widget`. Aktionen mit Ziel-Datenbank brauchen `write:db` und Schreibrecht
   auf die Datenbank, Aufgaben `write:tasks`; beim Klick gelten die Rechte der klickenden Person. Nicht in der Kollegin-Liste.
   Nach dem Update den MCP-Connector neu verbinden (Werkzeugliste neu laden).
+- **Gedächtnis: dauerhafte Dauerbrenner-Zähler (2807 B3, Migration 44):** `mem_vec` bekommt drei Spalten (`ein_ew` gezeigt,
+  `gen_ew` genutzt, `ew_at`), dazu je Konto die Zahl der gezählten Abrufe (`user_kv` `memory.abrufe_ew`). Beide klingen mit
+  einer Halbwertszeit von 14 Tagen ab (Gewicht `dauer_half_life_days`) und überstehen anders als der Ring im Speicher jeden
+  Neustart. Fortgeschrieben bei jedem gezählten recall bzw. `recall_used`; Anfangswerte einmalig aus den Schatten-Spuren der
+  letzten 30 Tage (nur wo der Schattenmodus an war). `recall_eval` misst `dauerbrenner_anteil` jetzt über diese Zähler
+  (neue Gewichte `dauer_ein_min` 5, `dauer_notbremse` 0,20) und listet je Dauerbrenner `ein_ew`, `gen_ew`, `anteil_abrufe`.
+  Migration rein additiv, vorher Backup; Rückweg auf eine ältere Version nur über dieses Backup. Siehe docs/MEMORY.md 4.5.
 - **Gedächtnis: Herkunft und Vertrauensstufe je Erinnerung (2819):** `remember` hat den neuen Parameter `herkunft` (Person, Marin,
   Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; Standard Marin) für die optionale Auswahl-Spalte „Herkunft“; dazu schreibt
   der Server beim Anlegen den Kanal (Weg und Token) in die optionale Text-Spalte „Kanal“. recall-Treffer (MCP, REST) tragen

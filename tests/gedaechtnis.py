@@ -850,6 +850,111 @@ def part_admin():
     set_embed(wait=False)
 
 
+def part_ew():
+    """2807 B3 (Commit 1): dauerhafte, abklingende Zaehler - recall (gezaehlt) schreibt ein_ew der gezeigten Zeilen und die
+    Abrufe des Kontos, recall_used gen_ew; Abklingen mit dauer_half_life_days; count=False schreibt nichts; kaputter
+    Konto-Wert stoert nicht; Platzhalter fuer Zeilen ohne mem_vec; Neu-Einbetten behaelt die Zaehler; Migration 44 (Anfangswerte
+    aus mem_trace, beliebig oft)."""
+    m = S["m"]
+    q = "Proxmox Cluster drei Knoten Ceph Speicher Homelab"
+    D = 86400.0
+    pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
+    pg("DELETE FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
+    with memory._ring_lock:                                # Abrufe mit Zeitpunkten in der Zukunft danach wieder weg
+        ring0 = [list(e) for e in memory._ring.get(A, ())] if A in memory._ring else None
+    try:
+        _part_ew(m, q, D)
+    finally:
+        with memory._ring_lock:
+            if ring0 is None:
+                memory._ring.pop(A, None)
+            else:
+                memory._ring[A] = memory.deque(([e[0], e[1], set(e[2])] for e in ring0), maxlen=memory.RING)
+
+
+def _part_ew(m, q, D):
+    import psycopg
+
+    def ew(i):
+        return pg("SELECT ein_ew, gen_ew, ew_at FROM mem_vec WHERE note_id=?", (i,))[0]
+
+    def kv():
+        r = pg("SELECT v FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
+        return json.loads(r[0][0]) if r else None
+    T0 = time.time()
+    r = rec(A, q, now=T0)
+    shown = [x["id"] for x in r["treffer"]]
+    rest = [i for i in m if i not in shown]
+    ok("recall gezaehlt: gezeigte Zeilen ein_ew 1, gen_ew 0, ew_at = jetzt; Konto-Abrufe 1",
+       shown and all(ew(i) == (1.0, 0.0, T0) for i in shown) and kv() == {"n": 1.0, "at": T0}, ([ew(i) for i in shown], kv()))
+    ok("nicht gezeigte Zeilen bleiben 0/NULL", rest and all(ew(i) == (0.0, 0.0, None) for i in rest), [ew(i) for i in rest])
+    rec(A, q, now=T0 + 1, count=False)
+    ok("count=False: nichts fortgeschrieben", all(ew(i) == (1.0, 0.0, T0) for i in shown) and kv()["n"] == 1.0)
+    rec(A, "Gartenarbeit Tomaten giessen Balkon", now=T0 + 2)
+    ok("gezaehlter recall ohne Treffer: nur die Konto-Abrufe zaehlen (Nenner wie im Schatten-Bericht)",
+       abs(kv()["n"] - 2.0) < 1e-4 and all(ew(i)[0] == 1.0 for i in shown), kv())
+    T1 = T0 + 14 * D                                       # eine Halbwertszeit spaeter
+    rec(A, q, now=T1)
+    e = ew(shown[0])
+    ok("14 Tage spaeter: ein_ew 1 -> 0,5 + 1 = 1,5, Konto 2 -> 1 + 1 = 2", abs(e[0] - 1.5) < 1e-4 and e[1] == 0 and e[2] == T1
+       and abs(kv()["n"] - 2.0) < 1e-3, (e, kv()))
+    got = memory.count_used(A, [shown[0]], now=T1 + 60)
+    e = ew(shown[0])
+    ok("recall_used: gen_ew + 1, ein_ew klingt nur ab, ew_at = jetzt", got[1] == 1 and abs(e[1] - 1.0) < 1e-9
+       and abs(e[0] - 1.5) < 1e-3 and e[0] < 1.5 and e[2] == T1 + 60, (got, e))
+    got = memory.count_used(A, [shown[0]], now=T1 + 61)
+    ok("recall_used zweimal fuer denselben Abruf: gen_ew bleibt", got[1] == 0 and abs(ew(shown[0])[1] - 1.0) < 1e-9, (got, ew(shown[0])))
+    rec(A, q, now=T0 + 5)                                  # Zeitpunkt vor ew_at (Uhr/Tests): kein Anstieg durch "negatives" Abklingen
+    e = ew(shown[0])
+    ok("Zeitpunkt vor ew_at: Faktor 1 (kein Wachsen), ew_at bleibt der spaetere", abs(e[0] - 2.5) < 1e-3 and e[2] == T1 + 60, e)
+    ok("ew_decay: Halbwertszeit aus den Gewichten (14 Tage Standard, eigene 7 Tage)",
+       abs(memory.ew_decay(T0, T0 + 14 * D) - 0.5) < 1e-9 and abs(memory.ew_decay(T0, T0 + 7 * D, memory.weights({"dauer_half_life_days": 7})) - 0.5) < 1e-9
+       and memory.ew_decay(None, T0) == 1.0 and memory.ew_decay(T0 + 9, T0) == 1.0)
+    st = {1: (10.0, 0.0), 2: (4.0, 0.0), 3: (30.0, 20.0), 4: (5.0, 5.0), 5: (6.0, 0.0)}
+    ok("ew_dauerbrenner: ein >= dauer_ein_min und ein / Abrufe > dauer_notbremse (genutzt zaehlt hier nicht)",
+       memory.ew_dauerbrenner(15, st) == {1, 3, 4, 5} and memory.ew_dauerbrenner(0, st) == set()
+       and memory.ew_dauerbrenner(15, st, memory.weights({"dauer_ein_min": 3})) == {1, 2, 3, 4, 5}
+       and memory.ew_dauerbrenner(15, st, memory.weights({"dauer_notbremse": 0.35})) == {1, 3, 5}, memory.ew_dauerbrenner(15, st))
+    pg("UPDATE user_kv SET v='kaputt' WHERE uid=? AND k=?", (A, memory.EW_KV))
+    r2 = rec(A, q, now=T1 + 100)
+    ok("kaputter Konto-Wert: recall laeuft, Wert neu (1)", r2["treffer"] and kv() == {"n": 1.0, "at": T1 + 100}, kv())
+    # Platzhalter: Zeile ohne mem_vec (wie Trigramme / noch kein Vektor) - hits aus "Abrufe", danach Neu-Einbetten behaelt die Zaehler
+    mx = m[0]
+    h0 = pg("SELECT hits FROM mem_vec WHERE note_id=?", (mx,))[0][0]      # spaetere Teile erwarten den Zaehlerstand
+    pg("DELETE FROM mem_vec WHERE note_id=?", (mx,))
+    with db.connect() as c:
+        memory._ew_recall(c, A, [(mx, h0, False)], T1 + 200, memory.WEIGHTS)
+    pv = pg("SELECT model, dim, hits, ein_ew, gen_ew, ew_at FROM mem_vec WHERE note_id=?", (mx,))
+    ok("Platzhalter: model '', dim 0, hits aus Abrufe, ein_ew 1", pv == [("", 0, h0, 1.0, 0.0, T1 + 200)], (pv, h0))
+    memory.sync(A, [mx])
+    pv = pg("SELECT model, dim > 0, ein_ew, ew_at FROM mem_vec WHERE note_id=?", (mx,))
+    ok("Neu-Einbetten (sync) behaelt ein_ew/ew_at", pv == [("fake-embed", True, 1.0, T1 + 200)], pv)
+    # Migration 44: Anfangswerte aus mem_trace (30 Tage, abgeklungen mit 14 Tagen), nur ew_at NULL / Konto ohne Schluessel
+    pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
+    pg("DELETE FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
+    a, b_ = m[0], m[1]
+    now = time.time()
+    ids = []
+    for age, tr, gn in ((1, [a, b_], [a]), (15, [a], []), (40, [a, b_], [a, b_]), (3, [], [])):
+        with db.connect() as c, c:
+            ids.append(c.execute("INSERT INTO mem_trace (uid, at, quelle, frage_hash, lim, treffer, genutzt) VALUES (?,?,'embeddings','x',5,"
+                                 "CAST(? AS JSONB),CAST(? AS JSONB)) RETURNING id", (A, now - age * D, json.dumps(tr), json.dumps(gn))).lastrowid)
+    try:
+        for k in range(2):
+            with psycopg.connect(db.DATABASE_URL) as cx:
+                cx.execute(db.MIGRATIONS[44])
+        g = lambda d_: 0.5 ** (d_ / 14)            # noqa: E731
+        ea, eb, kk = ew(a), ew(b_), kv()
+        ok("Migration 44 (zweimal): ein/gen aus den Spuren der letzten 30 Tage, abgeklungen; Konto-Abrufe inkl. leerer Spur",
+           abs(ea[0] - (g(1) + g(15))) < 1e-3 and abs(ea[1] - g(1)) < 1e-3 and abs(eb[0] - g(1)) < 1e-3 and eb[1] == 0
+           and ea[2] and abs(ea[2] - time.time()) < 60 and kk and abs(kk["n"] - (g(1) + g(15) + g(3))) < 1e-3, (ea, eb, kk))
+        ok("Migration 44: Zeilen ohne Spur bleiben 0/NULL", all(ew(i) == (0.0, 0.0, None) for i in m if i not in (a, b_)))
+    finally:
+        pg("DELETE FROM mem_trace WHERE id = ANY(?)", (ids,))
+        pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
+
+
 def part_kollegin_cli_schema():
     kol = {x.name for x in tools.for_kollegin()}
     MEM_TOOLS = ("recall", "remember", "nap", "wake", "recall_used", "shadow_report", "recall_eval")
@@ -867,7 +972,7 @@ def part_kollegin_cli_schema():
        all((tools.get(n).klass, tools.get(n).undo) == want[n] and tools.get(n).scope == "memory" and not tools.get(n).destructive
            and tools.get(n).refs({}) == ["memory"] for n in MEM_TOOLS)
        and [x.name for x in tools.for_mcp()][-7:] == list(MEM_TOOLS) and "memory" not in apitok.JOB_SCOPES)
-    ok("Schema 43, Tabellen mem_vec, mem_link, mem_trace, mem_link_log", db.SCHEMA_VERSION == 43
+    ok("Schema 44, Tabellen mem_vec, mem_link, mem_trace, mem_link_log", db.SCHEMA_VERSION == 44
        and all(pg(f"SELECT to_regclass('public.{t}') IS NOT NULL")[0][0] for t in ("mem_vec", "mem_link", "mem_trace", "mem_link_log")))
     p = subprocess.run([sys.executable, "run.py", "gedaechtnis", "einbetten", "--konto", A], capture_output=True, text=True, timeout=120,
                        cwd=os.path.dirname(HERE), env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)))
@@ -1323,7 +1428,7 @@ def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_spez, part_details, part_herkunft, part_http, part_server_bg,
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_spez, part_details, part_herkunft, part_http, part_server_bg,
                   part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()

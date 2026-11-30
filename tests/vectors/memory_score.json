@@ -15,7 +15,10 @@
   "rel_gap": 0.1,
   "dauer_frei": 0.25,
   "dauer_max": 0.5,
-  "spec_abzug": 0.5
+  "spec_abzug": 0.5,
+  "dauer_half_life_days": 14,
+  "dauer_ein_min": 5,
+  "dauer_notbremse": 0.2
  },
  "now": 1795000000.0,
  "cases": [
@@ -660,7 +663,10 @@
     "rel_gap": 0.1,
     "dauer_frei": 0.25,
     "dauer_max": 0.5,
-    "spec_abzug": 0.5
+    "spec_abzug": 0.5,
+    "dauer_half_life_days": 14,
+    "dauer_ein_min": 5,
+    "dauer_notbremse": 0.2
    },
    "in": {
     "now": 1795000000.0,
