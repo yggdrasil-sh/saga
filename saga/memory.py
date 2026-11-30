@@ -1686,6 +1686,8 @@ def _tag_suggestions(c, uid, dbid, cols, used, projekt, near_ids):
     score = {}
     for rank, i in enumerate(near_ids):
         r = next((f for _i, _t, _h, f in _live_rows(c, uid, dbid, cols, [i])), None)
+        if r and vertrauen(r["herkunft"]) == "fremd":     # 2819: Schlagworte fremder Nachbarn werden nie vorgeschlagen
+            continue
         for x in (r["schlagworte"] if r else []):
             if x.casefold() not in have and not general(x):
                 score[x] = score.get(x, 0) + 1.0 / (rank + 1)

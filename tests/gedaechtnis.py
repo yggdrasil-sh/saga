@@ -1293,8 +1293,17 @@ def _herkunft_mit_spalte(d2):
     ok("2819 Verdichten: fremde Schnappschuesse nie archiviert und nicht in der Zusammenfassung",
        arch[sw] is None and arch[sf] is None and len(sums) <= 1 and all("fremd" not in (x[1] or "") and "Web" not in (x[1] or "") for x in sums),
        (n, arch, sums))
+    ok("2819 Verdichten: die zwei eigenen Schnappschuesse werden verdichtet (aelterer archiviert, neuester bleibt)",
+       n == 1 and len(sums) == 1 and arch[sn] is not None and arch[sn2] is None, (n, arch, len(sums)))
     nw = pg("SELECT count(*) FROM note WHERE id IN (?,?) AND archived IS NULL", (sw, sf))[0][0]
     ok("2819 Verdichten: beide fremden Zeilen bleiben unveraendert sichtbar", nw == 2, nw)
+    # Schlagwort-Vorschlaege (2807) nie aus fremden Nachbarn
+    gz = "Gezeitenkalender Hafenmole Leuchtturmwaerter Nebelboje"
+    st, d = memory.remember(A, {"titel": "Gezeiten Hafenmole Web", "inhalt": gz, "schlagworte": ["anime"], "herkunft": "Webinhalt"}, TA)
+    st, d = memory.remember(A, {"titel": "Gezeiten Hafenmole eigen", "inhalt": gz, "schlagworte": ["python"]}, TA)
+    st, d = memory.remember(A, {"titel": "Gezeiten Hafenmole neu", "inhalt": gz}, TA)
+    sug = d.get("schlagwort_vorschlaege", [])
+    ok("2819 Schlagwort-Vorschlaege: aus eigenem Nachbarn ja, aus fremdem nie", st == 201 and "python" in sug and "anime" not in sug, d)
 
 
 def part_details_fallback():
