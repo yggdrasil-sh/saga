@@ -896,6 +896,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Sicherheit
 
+- **OAuth: offene Anfragen je Konto begrenzt, Bindungs-Cookie immer neu (2500):** Ein angemeldetes Konto kann nicht mehr
+  den ganzen Speicher offener Autorisierungs-Anfragen füllen (bisher 2000 frische in 60 s → 429 für alle): je Konto
+  bleiben höchstens 20 offen, weitere verdrängen die ältesten **eigenen** Anfragen, andere Konten merken nichts. Der
+  Bindungs-Cookie `saga_oab` wird bei jeder Anfrage serverseitig neu erzeugt; ein vom Client mitgebrachter Wert wird nie
+  übernommen (keine Fixierung mit eingeschleustem Cookie). Zwei gleichzeitig offene Verbindungen im selben Browser: die
+  ältere muss dann neu gestartet werden.
 - **Formulare und „Origin: null“ durchgesehen** (Bugs-DB 2484): Chrome schickt beim Formular-POST wegen
   `Referrer-Policy: no-referrer` `Origin: null`. Alle Origin-/CSRF-Prüfungen des Servers sind geprüft: Anmelden,
   Abmelden, Registrieren und der Admin-Bereich verlassen sich auf das CSRF-Token der Sitzung und lehnen `null` nicht

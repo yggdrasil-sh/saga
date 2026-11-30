@@ -352,8 +352,8 @@ def part_cookie(cid):
     j = jar_for(m.U)
     j.more["saga_oab"] = fixed
     st, _, _, hd = req("GET", m.authorize_url(cid, ch, ru=RU), jar=j)
-    print(f"INFO N3-Cookie: mitgebrachter Wert wird {'uebernommen' if fixed in (hd.get('set-cookie') or '') else 'ersetzt'} "
-          "(Fixierung nur mit Cookie-Einschleusen, z. B. Nachbar-Subdomain)", flush=True)
+    ok("N3-Cookie: mitgebrachter Wert wird ersetzt, nie uebernommen (2500)", fixed not in (hd.get("set-cookie") or "")
+       and "saga_oab=" in (hd.get("set-cookie") or ""), hd.get("set-cookie"))
 
 
 def _lock_probe(name, fn):

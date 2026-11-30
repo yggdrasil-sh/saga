@@ -245,6 +245,49 @@ def part_n3(cid):
         oauth._pending.update(saved)
 
 
+def jar_for(uid):
+    return Jar(session(uid, CSRF))
+
+
+def part_2500(cid):
+    """2500: offene Anfragen je Konto begrenzt (ein Konto kann den Speicher nicht fuer alle fuellen), Bindungs-Cookie immer neu
+    vom Server."""
+    # --- 2500: Cookie nie vom Client uebernehmen ---
+    ver, ch = pkce()
+    j = jar_for(U)
+    j.more["saga_oab"] = "A" * 32
+    st, _, _, hd = req("GET", authorize_url(cid, ch), jar=j)
+    ok("2500: mitgebrachter Bindungs-Cookie wird nicht uebernommen (neuer Wert vom Server)",
+       st == 303 and "saga_oab=" in (hd.get("set-cookie") or "") and "A" * 32 not in (hd.get("set-cookie") or ""), hd.get("set-cookie"))
+    # --- 2500: Grenze je Konto ---
+    ja, jb = jar_for(U), jar_for(U2)
+    first = req("GET", authorize_url(cid, ch), jar=ja)[3].get("location") or ""
+    n = oauth.PENDING_PER_UID + 5
+    for _ in range(n):
+        last = req("GET", authorize_url(cid, ch), jar=ja)[3].get("location") or ""
+    ok("2500: Konto A kann ueber die Grenze hinaus weiter anfragen (kein 429), ...", last.startswith("/oauth/authorize?r="), last)
+    ok("2500: ... aber seine aelteste offene Anfrage ist verdraengt", req("GET", first, jar=Jar(ja.c))[0] == 400 or
+       req("GET", first, jar=ja)[0] == 400)
+    ok("2500: ... die neueste gilt noch", req("GET", last, jar=ja)[0] == 200)
+    st, _, _, hd = req("GET", authorize_url(cid, ch), jar=jb)
+    ok("2500: anderes Konto B davon unberuehrt", st == 303 and (hd.get("location") or "").startswith("/oauth/authorize?r="), st)
+    # Einheit: Konto A kann die globale Grenze nicht aufbrauchen
+    saved, old_max = dict(oauth._pending), oauth.PENDING_MAX
+    try:
+        oauth._pending.clear()
+        oauth.PENDING_MAX = 50
+        now = time.time()
+        for _ in range(200):
+            oauth.add_pending({"bind": "x", "uid": "wer-a"}, now=now)
+        mine = sum(1 for v in oauth._pending.values() if v.get("uid") == "wer-a")
+        ok(f"2500: je Konto hoechstens {oauth.PENDING_PER_UID} offene ({mine}), ein anderes Konto bekommt noch Platz",
+           mine == oauth.PENDING_PER_UID and oauth.add_pending({"bind": "x", "uid": "wer-b"}, now=now) is not None, mine)
+    finally:
+        oauth.PENDING_MAX = old_max
+        oauth._pending.clear()
+        oauth._pending.update(saved)
+
+
 def part_n4(cid):
     """N4: Passwort aus 6 Ziffern zaehlt als Passwort, Code der Authenticator-App weiter; Konto ohne Passwort und Code:
     kein Passwortfeld."""
@@ -867,6 +910,7 @@ def main():
         part_grace(cid)
         part_n3(cid)
         part_n4(cid)
+        part_2500(cid)
         part_errors(cid)
         part_revoke(cid)
         cacc, cref, conf_c = part_confidential()

@@ -71,6 +71,7 @@ REG_PER_HOUR = max(int(os.environ.get("SAGA_OAUTH_REG_PER_HOUR") or 100), REG_PE
 CLIENTS_MAX = 2000
 UNUSED_MAX = 300
 PENDING_MAX = 2000
+PENDING_PER_UID = 20                        # offene Anfragen je angemeldetem Konto (2500) - mehr verdraengt nur die eigenen aeltesten
 PENDING_FRESH = 60                          # juenger: wird bei vollem Speicher nie verdraengt (N3)
 ANON_PER_IP = int(os.environ.get("SAGA_OAUTH_ANON_PER_IP") or 30)   # GET /oauth/authorize ohne Anmeldung je IP (/64) und 10 min
 REFRESH_GRACE = 30                          # M1: Wiederholung desselben Refresh-Tokens kurz nach der Rotation ohne Sperre
@@ -456,12 +457,11 @@ def oauth_authorize(request: Request):
         from saga.web_auth import _ip
         if _rate_anon(_ip(request)):
             return _error_page(request, t("Zu viele Anfragen – bitte kurz warten."), status=429)
-    # N3: die offene Anfrage gehoert zu diesem Browser (eigener Cookie, ueberlebt die Anmeldung - die Sitzung nicht)
-    bind = request.cookies.get(BIND_COOKIE) or ""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{22,64}", bind):
-        bind = secrets.token_urlsafe(24)
+    # N3: die offene Anfrage gehoert zu diesem Browser (eigener Cookie, ueberlebt die Anmeldung - die Sitzung nicht).
+    # 2500: der Wert entsteht immer hier neu - ein vom Client mitgebrachter (eingeschleuster) Cookie wird nie uebernommen
+    bind = secrets.token_urlsafe(24)
     rid = add_pending({"client_id": cl["id"], "redirect_uri": ru, "challenge": ch, "scopes": scopes, "state": state,
-                       "bind": _tok_hash(bind)})
+                       "bind": _tok_hash(bind), "uid": None if anon else _session_user(request)})
     if rid is None:
         return _error_page(request, t("Zu viele Anfragen – bitte kurz warten."), status=429)
     nxt = "/oauth/authorize?r=" + rid
@@ -476,6 +476,11 @@ def add_pending(entry, now=None):
     now = time.time() if now is None else now
     rid = secrets.token_urlsafe(18)
     with _lock:
+        uid = entry.get("uid")
+        if uid:                                   # 2500: je Konto begrenzt - ueberzaehlige eigene aelteste weichen, fremde nie
+            own = sorted((k for k, v in _pending.items() if v.get("uid") == uid), key=lambda k: _pending[k]["at"])
+            for k in own[:max(0, len(own) - PENDING_PER_UID + 1)]:
+                _pending.pop(k, None)
         if len(_pending) >= PENDING_MAX:
             for k in [k for k, v in _pending.items() if now - v["at"] > PENDING_TTL]:
                 _pending.pop(k, None)
