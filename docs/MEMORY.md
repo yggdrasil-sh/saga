@@ -517,6 +517,9 @@ Zeilen mit Art = Schnappschuss-Option sind aus allem ausgeschlossen, **bevor** d
 werden: recall (Embeddings: Maske auf den Kosinus-Werten; Trigramme: nicht im Wortindex), `aehnlich` bei remember,
 Verknüpfungen, Ausbreitung und die Hub-Zählung N (§12). Ohne Spalte „Art“ oder ohne die Option ist nichts
 ausgeschlossen. Schnappschüsse werden trotzdem eingebettet („n von m eingebettet“ zählt sie mit).
+Ausnahme (2807): Nennt der recall-Text „Schnappschuss“, „Nickerchen“, „nap“ oder den eingestellten Optionsnamen (als
+ganzes Wort), sind Schnappschüsse in diesem recall Treffer; dann merkt er sich keine Treffer für `recall_used` und der
+Schattenmodus wertet ihn nicht aus. `wake` ist davon unberührt.
 
 ### 11.3 `wake`
 ```json
