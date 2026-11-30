@@ -1855,7 +1855,7 @@ def remember(uid, a, tok=None):
                 rel = v.mat @ mat[0]
                 allr = sorted(((float(rel[i]), int(v.ids[i])) for i in range(len(v.ids))
                                if int(v.ids[i]) != nid and int(v.ids[i]) not in snaps), key=lambda z: (-z[0], z[1]))
-                near = [i for r, i in allr[:TAG_SUGGEST_MAX] if r >= 0.5]
+                near = [i for r, i in allr if r >= 0.5 and i not in _sens][:TAG_SUGGEST_MAX]     # nie aus sensiblen Zeilen
                 sims = [z for z in allr if z[0] >= SIMILAR]
         except EmbedError as ex:
             print(f"gedaechtnis: Konto {_uh(uid)}: Einbetten neuer Erinnerung gescheitert ({ex.code})", flush=True)
@@ -1866,7 +1866,7 @@ def remember(uid, a, tok=None):
             x = word_index(c, uid, b["db"], cols, snap_option(cols, b["map"]))
         allr = sorted(((s, x.ids[i]) for i, s in trgm_rel(x, txt).items() if x.ids[i] != nid and x.ids[i] not in snaps),
                       key=lambda z: (-z[0], z[1]))
-        near = [i for r, i in allr[:TAG_SUGGEST_MAX] if r >= 0.2]
+        near = [i for r, i in allr if r >= 0.2 and i not in _sens][:TAG_SUGGEST_MAX]
         sims = [z for z in allr if z[0] >= SIMILAR]
     sims = sorted(sims, key=lambda z: (-z[0], z[1]))[:5]
     if sims:

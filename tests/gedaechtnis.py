@@ -279,6 +279,17 @@ def part_remember():
            and (soll or "test" not in d.get("schlagwort_vorschlaege", [])) and "proxmox" not in str(json.loads(r).get(S["pid"]["Schlagworte"]) or ""), (d, r))
         api_v1.page_delete(TA, d["id"])
         memory.sync(A, [d["id"]])
+    # 2807: Schlagworte sensibler Nachbarn werden nie vorgeschlagen (Proxmox-Zeile als sensibel)
+    orig_ex = memory.excluded
+    memory.excluded = lambda *x: (orig_ex(*x)[0], orig_ex(*x)[1] | {S["m"][0]})
+    try:
+        st, d = memory.remember(A, dict(px, schlagworte=[]), TA)
+    finally:
+        memory.excluded = orig_ex
+    ok("remember ohne Schlagworte, naechster Nachbar sensibel: kein Vorschlag aus ihm",
+       st == 201 and "proxmox" not in d.get("schlagwort_vorschlaege", []), d)
+    api_v1.page_delete(TA, d["id"])
+    memory.sync(A, [d["id"]])
     for bad in ({"titel": "X", "inhalt": "y", "wichtigkeit": 11}, {"titel": "X", "inhalt": ""}, {"inhalt": "y"},
                 {"titel": "X", "inhalt": "y", "datum": "gestern"}, {"titel": "X", "inhalt": "y", "valenz": "sehr"}):
         try:
