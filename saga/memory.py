@@ -2777,8 +2777,12 @@ def _eval_group(fl, dauer_ids):
     n = len(fl)
     ex = [f for f in fl if f["erwartet"] and not f["leer"]]
     leer = [f for f in fl if f["leer"]]
-    rec = [(1.0 if f["gefunden"] else 0.0) if f["mind"] else len(f["gefunden"]) / len(f["erwartet"]) for f in ex]
-    mrr = [1.0 / min(g["rang"] for g in f["gefunden"]) if f["gefunden"] else 0.0 for f in ex]
+
+    def rec_mrr(f, mit_schwach):
+        g = f["gefunden"] if mit_schwach or not f["schwach"] else []
+        rc = (1.0 if g else 0.0) if f["mind"] else len(g) / len(f["erwartet"])
+        return rc, (1.0 / min(x["rang"] for x in g) if g else 0.0)
+    echt, alle = [rec_mrr(f, False) for f in ex], [rec_mrr(f, True) for f in ex]
     ver = [f for f in fl if f["veraltet"]]
     vor = [f for f in ver if f["_veraltet_vor_neu"]]
     slots = sum(len(f["top"]) for f in fl)
@@ -2787,7 +2791,10 @@ def _eval_group(fl, dauer_ids):
     def r(x):
         return round(x, 4)
     return {"n": n, "n_erwartet": len(ex), "n_leer": len(leer),
-            "recall_at_k": r(sum(rec) / len(rec)) if rec else None, "mrr": r(sum(mrr) / len(mrr)) if mrr else None,
+            "recall_at_k": r(sum(x[0] for x in echt) / len(echt)) if ex else None,
+            "mrr": r(sum(x[1] for x in echt) / len(echt)) if ex else None,
+            "recall_at_k_mit_schwach": r(sum(x[0] for x in alle) / len(alle)) if ex else None,
+            "mrr_mit_schwach": r(sum(x[1] for x in alle) / len(alle)) if ex else None,
             "enthaltung": r(sum(1 for f in leer if not f["_echt"]) / len(leer)) if leer else None,
             "enthaltung_schwach_gezeigt": r(sum(1 for f in leer if f["schwach"]) / len(leer)) if leer else None,
             "veraltet_vor_neu": len(vor), "n_veraltet": len(ver),

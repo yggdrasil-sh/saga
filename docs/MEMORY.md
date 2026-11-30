@@ -677,10 +677,11 @@ Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal 
   Gewichte des Kontos, Werte werden auf die Bereiche begrenzt, Unbekanntes/Nicht-Zahl = 400; `ohne_dauer` rechnet den
   Dauerbrenner-Abzug mit `{}`.
 - **Kennzahlen** (`kennzahlen.gesamt` und `.faehigkeit.<Name>`): `n`, `recall_at_k` (Anteil der erwarteten IDs in den Top-k, bei
-  „Mindestens eins“ 1/0), `mrr` (1/Rang der ersten erwarteten ID, sonst 0), `enthaltung` (Leer-Fälle ohne echten Treffer),
+  „Mindestens eins“ 1/0; nur echte Treffer), `mrr` (1/Rang der ersten erwarteten ID, sonst 0; nur echte Treffer),
+  `recall_at_k_mit_schwach` und `mrr_mit_schwach` (dasselbe, schwache Kandidaten mitgezählt wie in der MCP-Antwort), `enthaltung` (Leer-Fälle ohne echten Treffer),
   `enthaltung_schwach_gezeigt` (Leer-Fälle mit schwachem Kandidaten), `veraltet_vor_neu` (Fälle, in denen eine Veraltet-ID vor der
   ersten erwarteten steht oder statt ihrer gezeigt wird), `dauerbrenner_anteil` (Anteil der belegten Top-k-Plätze mit IDs, die in
-  mehr als 20 % der Fälle unter den Top-k stehen; Liste `kennzahlen.dauerbrenner` mit Titel und Anteil). Recall und MRR zählen
-  auch schwache Kandidaten (`faelle[].schwach`).
+  mehr als 20 % der Fälle unter den Top-k stehen; Liste `kennzahlen.dauerbrenner` mit Titel und Anteil). Die Hooks zeigen schwache
+  Kandidaten nie, darum zählen `recall_at_k`/`mrr` sie nicht (`faelle[].schwach`).
 - Dazu `quelle` (`embeddings`, `trigramm` oder `gemischt`), `quellen`, `ohne_vektor`, `ms`, `gewichte`, `ohne_dauer`, `ring`, `version`
   und `faelle` (Zeilen-ID, gekürzte Frage, erwartet, gefunden mit Rang, `top`, `schwach`).

@@ -125,6 +125,8 @@ def main():
         kg = d["kennzahlen"]["gesamt"]
         ok("Gesamt: recall_at_k 0,7 und mrr 0,7 (Mindestens eins zaehlt 1)", kg["recall_at_k"] == 0.7 and kg["mrr"] == 0.7
            and kg["n"] == 7 and kg["n_erwartet"] == 5 and kg["n_leer"] == 2, kg)
+        ok("ohne schwache Kandidaten: recall_at_k/mrr = ..._mit_schwach", kg["recall_at_k_mit_schwach"] == 0.7
+           and kg["mrr_mit_schwach"] == 0.7 and not any(f["schwach"] for f in d["faelle"]), kg)
         ok("Veraltet vor neu: genau ein Fall (B)", kg["veraltet_vor_neu"] == 1 and kg["n_veraltet"] == 1, kg)
         kf = d["kennzahlen"]["faehigkeit"]
         ok("je Faehigkeit: Abruf 0,75/1, Wissens-Update 1/0,5, Prozess 0,5/0,5, Enthaltung n 2",
@@ -195,6 +197,21 @@ def main():
         ok("ohne_dauer wirkt: mit Abzug wird die Dauerbrenner-Zeile zum schwachen Kandidaten, ohne Abzug ein echter Treffer",
            a1["faelle"][0]["schwach"] is True and a2["faelle"][0]["schwach"] is False and a2["ohne_dauer"] is True
            and a1["faelle"][0]["top"][0] == a2["faelle"][0]["top"][0] == mem["m1"], (a1["faelle"][0], a2["faelle"][0]))
+        def nachrechnen(e, mit_schwach):
+            rc, mr = [], []
+            for f in e["faelle"]:
+                if not f["erwartet"] or f["id"] in (cid[5], cid[6]):
+                    continue
+                g = f["gefunden"] if mit_schwach or not f["schwach"] else []
+                rc.append((1.0 if g else 0.0) if f["id"] == cid[3] else len(g) / len(f["erwartet"]))
+                mr.append(1.0 / min(x["rang"] for x in g) if g else 0.0)
+            return round(sum(rc) / len(rc), 4), round(sum(mr) / len(mr), 4)
+        g1, g2 = a1["kennzahlen"]["gesamt"], a2["kennzahlen"]["gesamt"]
+        ok("schwache Kandidaten: recall_at_k/mrr nur echte Treffer, ..._mit_schwach auch schwache (nachgerechnet)",
+           (g1["recall_at_k"], g1["mrr"]) == nachrechnen(a1, False)
+           and (g1["recall_at_k_mit_schwach"], g1["mrr_mit_schwach"]) == nachrechnen(a1, True)
+           and g1["recall_at_k"] < g1["recall_at_k_mit_schwach"] and g1["mrr"] < g1["mrr_mit_schwach"]
+           and (g2["recall_at_k"], g2["mrr"]) == nachrechnen(a2, False), (g1, g2))
         ok("Ring bleibt im Bericht und ungeaendert", a1["ring"] == a2["ring"] == len(snapshot(U, ids)["ring"]) == len(sn["ring"]), a1["ring"])
         r_def = memory.recall(U, "Kompost Beet Mulch Anlage", count=False)
         ok("gewichte gilt nur im Lauf: danach gleiche Antwort wie vorher, Konto-Gewichte unveraendert",
