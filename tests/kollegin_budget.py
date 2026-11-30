@@ -232,13 +232,10 @@ def run():
     s, seen = abort_after_delta(A, "Was weiss ich ueber Zitronenfalter?")
     est_ab = math.ceil(msgs_chars() / 4) + ai.MAX_TOKENS
     t0, st2, ev2 = time.monotonic(), None, []
-    while time.monotonic() - t0 < 20:                    # fake-hang: naechstes Stueck erst nach 8 s
-        st2, ev2, _ = K.ask(A, "Zitronenfalter nach dem Abbruch?")
-        if st2 != 409:
-            break
-        time.sleep(0.5)
+    time.sleep(0.3)                                      # 2355: der Server merkt den Abbruch sofort (nicht erst nach Stueck/Ping)
+    st2, ev2, _ = K.ask(A, "Zitronenfalter nach dem Abbruch?")
     dt = time.monotonic() - t0
-    ok(f"Abbruch durch den Client: Platz wieder frei ({s}, Stueck gesehen {seen}, danach {st2} nach {dt:.1f} s)",
+    ok(f"Abbruch durch den Client: Platz SOFORT wieder frei, kein 409 ({s}, Stueck gesehen {seen}, danach {st2})",
        s == 200 and seen and st2 == 200, (s, seen, st2, dt))
     cost2 = U.cost(msgs_chars(), len(K.text_of(ev2)))
     for _ in range(40):                                  # Abrechnung im Modell-Thread (nach dem naechsten Stueck)
