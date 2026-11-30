@@ -254,8 +254,18 @@ def run():
        codes[-1] == 429 and codes.count(200) >= cap // len(tg) - 3 and isinstance(ra, int) and 1 <= ra <= CL.SIG_WAIT_MAX)
     s, d = send(frm, fdev, cid, sealed(frm, fdev, cid, tg[:1], fkey(5)))
     ok(f"... wenige Ziele passen nach kurzer Zeit wieder bzw. 429 mit retry_after ({s})", s in (200, 429))
+    # 2783: ein Geraet, das gerade erst beigetreten ist, bringt beim Gehen kein Guthaben (Gehen-und-Kommen-Schleife)
+    lp0, ldv0 = next(x for x in joined[1:] if x[1]["id"] != fdev["id"])
+    s, d = req("POST", f"/api/calls/{cid}/leave", lp0.k, {"device": ldv0["id"]})
+    tg1 = [x for x in tg if x[1]["id"] != ldv0["id"]]
+    sf, _ = send(frm, fdev, cid, sealed(frm, fdev, cid, tg1, fkey(8)))
+    ok(f"... Abgang kurz nach dem Beitritt: kein Guthaben, fkey an {len(tg1)} -> 429 ({s}, {sf})", s == 200 and sf == 429)
+    joined = [x for x in joined if x[1]["id"] != ldv0["id"]]
+    tg = tg1
     # Abgang: ein anderes Geraet geht - der Schluesselwechsel (fkey + fkey-ack an alle Verbliebenen) ist gratis
     lp, ldv = next(x for x in joined[1:] if x[1]["id"] != fdev["id"])
+    with connect() as c, c:                            # war schon laenger im Anruf (Beitritt > SIG_LEAVE_JOIN_S zurueck)
+        c.execute("UPDATE chat_call_leg SET joined=joined-? WHERE call_id=? AND device=?", (CL.SIG_LEAVE_JOIN_S + 60, cid, ldv["id"]))
     s, d = req("POST", f"/api/calls/{cid}/leave", lp.k, {"device": ldv["id"]})
     ok(f"... ein Geraet verlaesst den Anruf ({s}, {d})", s == 200 and d.get("ok") and not d.get("already"))
     tg2 = [x for x in tg if x[1]["id"] != ldv["id"]]

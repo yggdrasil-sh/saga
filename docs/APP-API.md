@@ -1783,6 +1783,10 @@ Zusätzliche Felder (ältere Server liefern sie nicht – dann gilt: keine v3-Fu
   fkey/state wie bisher nach `retry_after` erneut (2437). Dazu als Sicherheitsnetz höchstens `sig_req_rate` Anfragen je
   Gerät und Minute (ebenfalls `429` mit `retry_after`). Werte in `limits`: `sig_burst` 240, `sig_burst_peer` 8,
   `sig_fill` 240, `sig_fill_peer` 6, `sig_token_b` 4096, `sig_req_rate` 600 (nur Auskunft, ältere Server liefern sie nicht).
+  2783: Das Guthaben gibt es nur für einen Abgang, dem **kein Beitritt desselben Geräts in diesem Anruf in den letzten 60 s**
+  vorausging (sonst kostet der Schlüsselwechsel normal aus dem Topf). Der Server löscht Raum- und 1:1-Signale nach 10 min
+  (auch im laufenden Anruf); wer sie später mit `GET /api/calls/{id}?after=` holt, bekommt sie nicht mehr – ein Gerät ohne
+  Lebenszeichen ist dann ohnehin aus dem Anruf (45 s).
 - `POST /api/calls` und `POST /api/calls/{id}/answer` nehmen optional `caps: ["reneg","want","bye"]` (Liste kurzer Namen
   `[a-z0-9_]{1,16}`, höchstens 16; Ungültiges fällt weg). Das ist **nur ein Hinweis** für Oberfläche und Server;
   maßgeblich sind die signierten `caps` im Body. Anruf-Objekte (`POST /api/calls`, `GET /api/calls/{id}`,
@@ -2062,7 +2066,7 @@ der signierten SDP – E2E wie bisher, der Server sieht keine SDP. Signatur und 
 | Endpunkt | Body | Antwort / Fehler |
 |---|---|---|
 | `POST /api/calls` (Gruppen-, freier, Seiten-Chat) | `{id, chat_id, media, device, caps}` – **ohne** `signals` | `{ok, call}` (`kind: group`, `state: ringing`, nur der eigene Endpunkt). `409 {running}` = läuft schon → beitreten; `409` ohne `multi` bzw. Server ohne `calls3` |
-| `POST /api/calls/{id}/join` | `{device, role, replaces?, caps, signals: {geraet: versiegeltes offer}}` | `{ok, call}`. `409 {join_block, error, legs?, limit?}`; `409 {legs}` ohne `join_block` = Liste veraltet → neu anbieten; `403` fremdes Gerät; `429` |
+| `POST /api/calls/{id}/join` | `{device, role, replaces?, caps, signals: {geraet: versiegeltes offer}}` | `{ok, call}`. `409 {join_block, error, legs?, limit?}`; `409 {legs}` ohne `join_block` = Liste veraltet → neu anbieten; `403` fremdes Gerät; `429 {error, retry_after}` (Kopf `Retry-After`: je Konto höchstens 6 Beitritte je Minute, `role: handover` 20) |
 | `POST /api/calls/{id}/leave` | `{device, reason?: "hangup"\|"handover", by?, gen?}` | `{ok}`; nur eigene Geräte (auch ein anderes eigenes). 2.5: mit `by`/`gen` bedingt → `{ok, stale}` (Abschnitt „Geräte-Übergabe hin und her“) |
 | `POST /api/calls/{id}/invite` | `{uids: [benutzername \| Prinzipal \| Handle]}` | `{ok, n}` – Gruppe: Mitglieder erneut klingeln lassen. 2.5 (L7): zusätzlich `invites`, `invites_more`, `rv`, `now`; `403 {error, removed: true}` (entfernte Person, nicht Gastgeber); `409 {error, full: true, seats}` (voll, Bugs-DB 2154); `429` – siehe „Anrufe: Erneut klingeln und Nicht dabei“ |
 | `POST /api/calls/{id}/add` | `{uids, confirm_page?, role?}` | 2.5 (L8, Feature `call_add`): Mitglieder klingeln, andere werden Chat-Mitglied und klingeln – siehe „Anrufe: Personen hinzufügen“ |

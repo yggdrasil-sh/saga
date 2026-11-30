@@ -145,6 +145,12 @@ SIG_TOKEN_B = 4096
 SIG_BURST, SIG_BURST_PEER = 240, 8
 SIG_FILL, SIG_FILL_PEER = 240, 6
 SIG_LEAVE_S, SIG_LEAVE_PAD, SIG_LEAVE_FREE = 30, 4, 12
+# 2783: gratis ist nur ein Abgang, dem kein Beitritt desselben Geraets in diesem Anruf in den letzten SIG_LEAVE_JOIN_S s
+# vorausging (Gehen-und-Kommen-Schleife erschleicht sich sonst das Guthaben); die Beitrittsrate selbst (je Konto CALL_RATE,
+# Uebernahmen HO_RATE) gibt es schon. Signale im laufenden Anruf werden nach SIG_KEEP_S weggeraeumt (Abholung nach `after`
+# und Live-Ereignis liegen weit darunter; ein Geraet ohne Lebenszeichen verlaesst den Anruf nach ALIVE_GAP), alle SIG_CLEAN_S s.
+SIG_LEAVE_JOIN_S = 60
+SIG_KEEP_S, SIG_CLEAN_S, SIG_CLEAN_BATCH = 600, 30, 20000
 SIG_WAIT_MAX = 60                      # retry_after im Raum hoechstens so viele Sekunden
 SIG_REQ_RATE = 600                     # Sicherheitsnetz im Raum: Anfragen je Geraet und Minute (Beitrittssturm Ton 100 ~300)
 CALL_RATE, CALL_RATE_H = 6, 40         # neue Anrufe je Konto: je Minute / je Stunde
@@ -521,9 +527,12 @@ def sig_take(key, cost, others, now, mult=1):
     return True, 0
 
 
-def sig_leave(call_id, devs, now):
+def sig_leave(call_id, devs, now, joined=None):
     """Abgang im Raum (calls._leave, auch foederiert): allen verbliebenen Endpunkten devs einen Schluesselwechsel gutschreiben -
-    hoechstens SIG_LEAVE_FREE Abgaenge je Anruf und Minute. -> True, wenn gutgeschrieben."""
+    hoechstens SIG_LEAVE_FREE Abgaenge je Anruf und Minute. joined: Beitrittszeit des gehenden Geraets in diesem Anruf; liegt
+    sie weniger als SIG_LEAVE_JOIN_S zurueck, gibt es nichts gratis (2783). -> True, wenn gutgeschrieben."""
+    if joined and 0 <= now - joined < SIG_LEAVE_JOIN_S:
+        return False
     h = [x for x in _SIGL.get(call_id, []) if 0 <= now - x < 60]
     if len(h) >= SIG_LEAVE_FREE:
         _SIGL[call_id] = h
@@ -2291,8 +2300,11 @@ def join_local(c, call, who, dev, role, rep, caps, signals, now, peer_id=None, n
         return _bad(t("ungültige Angabe"))
     if not need <= set(sig):
         return chat._no_store({"error": t("Die Teilnehmenden haben sich geändert – bitte erneut beitreten."), "legs": roster(c, call, who, legs)}, 409)
-    if not (_rate("handover", who, HO_RATE) if role == "handover" else _rate("call", who, CALL_RATE)):   # L5: eigener Topf
-        return _bad(t("Zu viele Anrufe in kurzer Zeit – bitte kurz warten."), 429)
+    jk, jn = ("handover", HO_RATE) if role == "handover" else ("call", CALL_RATE)
+    if not _rate(jk, who, jn):                         # L5: eigener Topf; 2783: 429 mit retry_after (Clients warten so lange)
+        w = _rate_wait(jk, who, jn)
+        return JSONResponse({"error": t("Zu viele Anrufe in kurzer Zeit – bitte kurz warten."), "retry_after": w}, status_code=429,
+                            headers={"Retry-After": str(w), "Cache-Control": "no-store"})
     if cur is not None:                                # L5 Wiedereintritt: altes Bein beenden (alte Generation), Liste ohne es
         c.execute("UPDATE chat_call_leg SET state='left', left_at=?, reason='rejoin' WHERE call_id=? AND device=?", (now, call["id"], dev))
         if hn:
@@ -2302,7 +2314,7 @@ def join_local(c, call, who, dev, role, rep, caps, signals, now, peer_id=None, n
         now = max(now, (cur["joined"] or 0) + 0.002)  # neue Generation
         rl = _legs(c, call["id"])
         if call.get("v") == 3:                         # 2436: fuer die Clients ein Abgang (Schluesselwechsel) - gratis
-            sig_leave(call["id"], [x["device"] for x in rl], now)
+            sig_leave(call["id"], [x["device"] for x in rl], now, cur["joined"])
         emit_roster(c, call, rl)                       # Clients trennen die alte Verbindung (Mesh), dann neu
     _leg_put(c, call["id"], dev, who, role, peer_id, caps, rep, name=name, now=now)
     if node is not None:
@@ -2541,7 +2553,7 @@ def _leave(c, call, dev, now, reason="hangup", by=None):
         horn.kick(c, call["id"], dev, leg.get("node"), horn.gen_of(leg["joined"]))
     legs = _legs(c, call["id"])
     if call.get("v") == 3:                             # 2436: Abgang gratis - der Schluesselwechsel der Verbliebenen
-        sig_leave(call["id"], [x["device"] for x in legs], now)
+        sig_leave(call["id"], [x["device"] for x in legs], now, leg["joined"])
     promoted = None
     if call["kind"] == "group":
         people = {x["who"] for x in legs}
@@ -2870,6 +2882,7 @@ def tick(now=None):
             _OWN.discard(call["id"])
         n += _tick_rooms(c, now, rs)
         _tick_invites(c, now, rs)
+        sig_clean(c, now)
         c.execute("DELETE FROM chat_call WHERE state='ended' AND ended<?", (now - KEEP_S,))
         if len(_OWN) > 5000:
             _OWN.clear()
@@ -2922,6 +2935,18 @@ def _tick_rooms(c, now, rs):
 
 
 _XLAST = [0.0]
+_CLEAN = [0.0]
+
+
+def sig_clean(c, now, force=False):
+    """2783: Signale, die aelter als SIG_KEEP_S sind, auch im laufenden Anruf loeschen (sonst waechst chat_call_signal bei
+    einem Anruf bis MAX_S ohne Grenze; beendete Anrufe raeumt KEEP_S per CASCADE). Hoechstens alle SIG_CLEAN_S s, je Lauf
+    SIG_CLEAN_BATCH Zeilen (Index chat_call_signal_created). -> Zahl geloeschter Zeilen."""
+    if not force and 0 <= now - _CLEAN[0] < SIG_CLEAN_S:
+        return 0
+    _CLEAN[0] = now
+    return c.execute("DELETE FROM chat_call_signal WHERE seq IN (SELECT seq FROM chat_call_signal WHERE created<? LIMIT ?)",
+                     (now - SIG_KEEP_S, SIG_CLEAN_BATCH)).rowcount
 
 
 def _tick_invites(c, now, rs):

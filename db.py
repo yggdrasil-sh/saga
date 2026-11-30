@@ -552,6 +552,7 @@ CREATE TABLE IF NOT EXISTS chat_call_signal (
     seq BIGSERIAL PRIMARY KEY, call_id TEXT NOT NULL REFERENCES chat_call(id) ON DELETE CASCADE,
     from_device TEXT NOT NULL, to_device TEXT NOT NULL, sealed TEXT NOT NULL, created DOUBLE PRECISION NOT NULL);
 CREATE INDEX IF NOT EXISTS chat_call_signal_to ON chat_call_signal (call_id, to_device, seq);
+CREATE INDEX IF NOT EXISTS chat_call_signal_created ON chat_call_signal (created);
 -- Raum-Modell (2.4 E4/E5, saga/calls.py): ein Endpunkt je Geraet (1:1 = zwei Endpunkte, dazu Begleit-/Uebernahme-Geraete,
 -- Gruppenanrufe als Mesh) und die Einladungen eines Gruppenanrufs. Nur Metadaten (wer, welches Geraet, wann); beendete
 -- Anrufe verschwinden samt Endpunkten nach KEEP_S. Spalten von chat_call (lead) kommen mit Migration 12.

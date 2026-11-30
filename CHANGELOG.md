@@ -496,6 +496,17 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **OAuth-Zustimmung: Abstand bei der Passkey-Bestätigung (2771):** Auf dem Bestätigungsschritt klebte die Beschriftung
   „Passwort oder Code aus der Authenticator-App“ direkt unter dem Passkey-Knopf. Wie auf der Anmeldeseite trennt jetzt die
   Linie „oder“ beide Wege (nur wenn es einen Passkey gibt und auch Passwort oder Code gelten).
+- **Raum-Signale: Bereinigung im laufenden Anruf, Abgangs-Guthaben nur ohne frischen Beitritt (2783):** Seit dem
+  Token-Topf (2436) gab es keine Obergrenze mehr für die Gesamtzahl der Signale je Anruf, und die Tabelle `chat_call_signal`
+  wurde erst nach dem Anruf geleert (bei einem Anruf bis 12 h wuchs sie so lange). Jetzt löscht der Server Signale, die
+  älter als 10 Minuten sind, auch im laufenden Anruf (alle 30 s, höchstens 20 000 Zeilen je Lauf, neuer Index
+  `chat_call_signal_created`); Abholung (`GET …?after=`) und Live-Ereignis liegen weit darunter, ein Gerät ohne
+  Lebenszeichen verlässt den Anruf nach 45 s. Das Abgangs-Guthaben (2436) gibt es nur noch für Abgänge, denen kein Beitritt
+  desselben Geräts in diesem Anruf in den letzten 60 s vorausging – eine Gehen-und-Kommen-Schleife erschleicht sich so
+  keine freien Schlüsselwechsel mehr (der Wechsel kostet dann aus dem Topf). Eine eigene Beitrittsrate je Gerät braucht es
+  nicht: `/join` ist lokal schon je Konto auf 6 Beitritte je Minute (Übernahmen: 20) begrenzt; das 429 nennt jetzt wie im
+  Raum `retry_after` und `Retry-After`. Tests `tests/anrufe_signal_deckel.py` (neu), `tests/anrufe_signal_ziele.py`
+  (Abgang kurz nach Beitritt).
 - **Große Knoten-Anrufe: Signal-Grenze als Token-Topf je Gerät, Abgänge gratis (2436, 2449,
   [docs/APP-API.md](docs/APP-API.md) „Signal-Budget“):** Bisher hatte ein Raum-Anruf ein Gesamtbudget über die ganze
   Dauer (nach etwa 60 Abgängen bei 50 Teilnehmenden, 30 bei 100, bekam jeder für den Rest des Anrufs 429 und keine neuen
