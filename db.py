@@ -1667,6 +1667,12 @@ ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_platform TEXT;
 ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_version TEXT;
 ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_seen DOUBLE PRECISION;
 """,
+    # 2.6 (Bugs-DB 2351): Eigenschafts-Revision einer Zeile (props_rev), nur fuer die rev-Vorpruefung von MCP/Kollegin:
+    # steigt bei jeder echten Aenderung der Eigenschaften, rev (Inhalt/Titel) bleibt unberuehrt. Rein additiv, Bestand 0.
+    # Beliebig oft ausfuehrbar. (Nummern 44/45 liegen in anderen Zweigen: init_schema ueberspringt Luecken.)
+    46: """
+ALTER TABLE note ADD COLUMN IF NOT EXISTS props_rev INTEGER NOT NULL DEFAULT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

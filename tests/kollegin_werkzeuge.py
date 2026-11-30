@@ -249,7 +249,27 @@ def part_rt27():
     api_v1.page_update(FULL_A, row, {"title": "Grillkohle (2 Saecke)"})          # Person aendert dazwischen den Titel
     ok("update_row: Person hat dazwischen den Titel geaendert -> 409",
        status(tools.call, t, "update_row", {"id": row, "rev": rev, "properties": {"Erledigt": False}})[0] == 409)
-    offen("update_row: dazwischen nur Eigenschaften geaendert erhoeht rev nicht - erkennt erst der Vorher-Stand (K-B)")
+    # Bugs-DB 2351: nur Eigenschaften geaendert -> props_rev (rev bleibt); Plan haelt rev + props_rev fest
+    d0 = api_v1.page_read(FULL_A, row)[1]
+    api_v1.row_update(FULL_A, row, {"properties": {"Erledigt": True}})          # Person aendert dazwischen nur eine Eigenschaft
+    d1 = api_v1.page_read(FULL_A, row)[1]
+    ok("2351: Eigenschaft geaendert -> props_rev+1, rev gleich", d1["props_rev"] == d0["props_rev"] + 1 and d1["rev"] == d0["rev"], (d0, d1))
+    ok("2351: update_row: dazwischen nur Eigenschaften geaendert -> 409",
+       status(tools.call, t, "update_row", {"id": row, "rev": d0["rev"], "props_rev": d0["props_rev"], "properties": {"Erledigt": False}})[0] == 409)
+    ok("2351: alter Plan ohne props_rev prueft nur rev (wie bisher)",
+       status(tools.call, t, "update_row", {"id": row, "rev": d1["rev"], "properties": {"Erledigt": False}})[0] == 200)
+    # zwei Schritte eines Auftrags auf dieselbe Zeile: beide mit dem Stand vor Schritt 1
+    d2 = api_v1.page_read(FULL_A, row)[1]
+    a2 = {"id": row, "rev": d2["rev"], "props_rev": d2["props_rev"]}
+    s1 = status(tools.call, t, "update_row", dict(a2, properties={"Erledigt": True}))
+    s2 = status(tools.call, t, "update_row", dict(a2, properties={"Erledigt": False}))
+    ok("2351: zwei update_row nacheinander auf dieselbe Zeile (eigene Aenderung) klappen", s1[0] == 200 and s2[0] == 200, (s1, s2))
+    ok("2351: Antwort nennt props_rev", '"props_rev"' in s1[1], s1)
+    d3 = api_v1.page_read(FULL_A, row)[1]
+    api_v1.row_update(FULL_A, row, {"properties": {"Erledigt": True}})          # fremde Aenderung zwischen Schritt 2 und 3
+    ok("2351: fremde Aenderung nach den eigenen Schritten -> 409",
+       status(tools.call, t, "update_row", dict(a2, properties={"Erledigt": False}))[0] == 409)
+    ok("2351: MCP get_page nennt props_rev der Zeile", '"props_rev"' in tools.call(FULL_A, "get_page", {"id": row}))
     ok("MCP update_row (API-Token) weiter ohne rev", status(tools.call, FULL_A, "update_row", {"id": row, "properties": {"Erledigt": False}})[0] == 200)
 
     # Akteur: Schreiben ueber den JobTok traegt svc:kollegin (K-A1-Spalten), MCP nicht

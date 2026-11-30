@@ -380,7 +380,8 @@ async def api_app_row_check(nid: int, request: Request):
             return _bad(t("kein Häkchen-Feld"))
         merged = _clean_props(schema, {pid: bool(b.get("value"))}, _json_load(ps[1], {}))
         now = time.time()
-        c.execute("UPDATE note SET props=?, updated=? WHERE id=? AND uid=?", (json.dumps(merged, ensure_ascii=False), now, nid, uid))
+        c.execute("UPDATE note SET props=?, updated=?, props_rev=props_rev+(CASE WHEN props IS DISTINCT FROM ? THEN 1 ELSE 0 END) WHERE id=? AND uid=?",
+                  (json.dumps(merged, ensure_ascii=False), now, json.dumps(merged, ensure_ascii=False), nid, uid))   # 2351
         announce_row(c, uid, nid, uid, now)       # 2.6 (2188): offene Tabellen und Widgets anderer Geraete (widget_push)
     return JSONResponse({"ok": True})
 

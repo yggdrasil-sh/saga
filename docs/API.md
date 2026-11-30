@@ -95,7 +95,8 @@ Alle Antworten sind JSON. IDs sind Zahlen. **Personen** erscheinen nur als Handl
 | `POST` | `/api/v1/pages/{id}/archive` | archivieren `{archived: true}` (Standard) bzw. zurückholen `{archived: false}` (nur der Eigentümer, mit Unterseiten) |
 
 Lesen liefert `{id, title, icon, kind, parent_id, created, updated, rev, tags, archived, locked, role, owner, updated_by,
-blocks | markdown}`, bei Datenbank-Einträgen zusätzlich `properties` (Werte nach Eigenschafts-ID) und bei Datenbanken
+blocks | markdown}`, bei Datenbank-Einträgen zusätzlich `properties` (Werte nach Eigenschafts-ID) und `props_rev` (zählt nur Änderungen der
+Eigenschaften; `rev` bleibt Inhalt/Titel, die Kollegin prüft beides) und bei Datenbanken
 `schema`.
 
 **Konflikte:** Wer `rev` mitschickt (aus dem letzten Lesen), überschreibt keine Änderung, die inzwischen jemand anderes
@@ -146,7 +147,7 @@ Was nicht übernommen wird, bleibt Alternativtext bzw. Link; die Antwort nennt e
 | `GET` | `/api/v1/databases/{id}` | Schema: `{properties: [{id, name, type, options?, target?, rtype?}], views: [{id, name, type, group_by?, date_by?, filters?, sorts?}], title_name}` (Filter/Sortierung der Ansichten im Format der Abfrage unten, Eigenschaft per Name, Titel-Spalte `title`) |
 | `POST` | `/api/v1/databases/{id}/query` | Einträge abfragen |
 | `POST` | `/api/v1/databases/{id}/rows` | neuer Eintrag `{title, properties?, markdown?, icon?, template?}` → `201 {id}` (`template`: Name oder ID einer Eintrags-Vorlage der Datenbank – Inhalt, Symbol und Eigenschaften wie „+ Neu“ im Web; `markdown` wird angefügt, `properties`/`icon` überschreiben) |
-| `PATCH` | `/api/v1/rows/{id}` | Eintrag ändern `{title?, properties?, markdown?}` → `{ok, rev, calc?}` |
+| `PATCH` | `/api/v1/rows/{id}` | Eintrag ändern `{title?, properties?, markdown?}` → `{ok, rev, props_rev?, calc?}` |
 
 **Eigenschaften per Name oder ID:** `{"Status": "Erledigt", "Punkte": 3, "Fällig": "2026-12-24", "Wer": ["~abcd…"]}`.
 Auswahl-Werte gehen per Optionsname oder Options-ID. Formeln, Rollups, „Erstellt“ und „Bearbeitet“ rechnet Saga –

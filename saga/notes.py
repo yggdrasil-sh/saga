@@ -998,7 +998,7 @@ def _rel_mirror_set(c, uid, target_db, row_id, pid, other_id, add):
         props[pid] = vals
     else:
         props.pop(pid, None)
-    c.execute("UPDATE note SET props=? WHERE id=? AND uid=?", (json.dumps(props, ensure_ascii=False), row_id, uid))
+    c.execute("UPDATE note SET props=?, props_rev=props_rev+1 WHERE id=? AND uid=?", (json.dumps(props, ensure_ascii=False), row_id, uid))   # 2351
 
 
 def _rel_sync(c, uid, schema, row_id, old_props, new_props, may=None):
@@ -1095,7 +1095,7 @@ def _self_rel_backfill(c, uid, dbid, a, b):
                     d[a] = vals
                 else:
                     d.pop(a, None)
-                c.execute("UPDATE note SET props=? WHERE id=? AND uid=?", (json.dumps(d, ensure_ascii=False), row_id, uid))
+                c.execute("UPDATE note SET props=?, props_rev=props_rev+1 WHERE id=? AND uid=?", (json.dumps(d, ensure_ascii=False), row_id, uid))
         for tid in vals:
             if pb.get("role") == "parent":           # Kind hat schon einen Elterneintrag: der erste gewinnt
                 if tid in taken:
@@ -1138,7 +1138,7 @@ def _rel_unlink(c, uid, nid, target, mpid, delete):
             d = _json_load(pr, {})
             if mpid in d:
                 d.pop(mpid)
-                c.execute("UPDATE note SET props=? WHERE id=? AND uid=?", (json.dumps(d, ensure_ascii=False), row_id, uid))
+                c.execute("UPDATE note SET props=?, props_rev=props_rev+1 WHERE id=? AND uid=?", (json.dumps(d, ensure_ascii=False), row_id, uid))
     else:
         mp.pop("pair", None)
     c.execute("UPDATE note SET schema=? WHERE id=? AND uid=?",

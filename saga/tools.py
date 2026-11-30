@@ -551,6 +551,23 @@ def _own_rev(tok, nid, rev=None):
             _OWN_REV.popitem(last=False)
 
 
+_OWN_ROW, _OWN_ROW_MAX = OrderedDict(), 4096
+
+
+def _own_row(tok, nid, state=None):
+    """Bugs-DB 2351: Stand (rev, props_rev) einer Zeile nach dem letzten eigenen update_row dieses Auftrags - ein zweiter
+    Schritt auf dieselbe Zeile (Plan hielt den Stand vor Schritt 1 fest) gilt dann nicht als fremd geaendert. Nur im
+    Speicher (nach Neustart entscheidet der Plan-Stand, im Zweifel 409)."""
+    k = (tok.job_id, int(nid))
+    with _OWN_LOCK:
+        if state is None:
+            return _OWN_ROW.get(k)
+        _OWN_ROW[k] = state
+        _OWN_ROW.move_to_end(k)
+        while len(_OWN_ROW) > _OWN_ROW_MAX:
+            _OWN_ROW.popitem(last=False)
+
+
 def _rev(a, need=True):
     v = a.get("rev")
     if v is None and not need:
@@ -754,16 +771,25 @@ def _dispatch(tok, name, a):
         b = {k: a[k] for k in ("title", "properties", "icon") if a.get(k) is not None}   # 2.6 (Bugs-DB 2448): auch icon
         if isinstance(tok, apitok.JobTok):
             # Kollegin: nur auf den gelesenen Stand (dazwischen geaendert -> 409). _note_update prueft rev nur bei
-            # Titel/Inhalt - Eigenschaften allein erhoehen rev nicht; daher hier vorab (Rest: Vorher-Stand mit K-B)
+            # Titel/Inhalt; Eigenschaften zaehlt props_rev (Bugs-DB 2351), das der Plan mit rev festhaelt. Eigene
+            # Schreibvorgaenge desselben Auftrags (zweiter Schritt auf dieselbe Zeile) gelten nicht als fremd.
             rid, want = _int(a, "id"), _rev(a)
+            want_p = a.get("props_rev")
             with _db() as c:
                 api_v1._guard(c, tok, rid, "edit")
-                cur = c.execute("SELECT rev FROM note WHERE id=? AND deleted_at IS NULL", (rid,)).fetchone()
-            if not cur or cur[0] != want:
+                cur = c.execute("SELECT rev, props_rev FROM note WHERE id=? AND deleted_at IS NULL", (rid,)).fetchone()
+            if not cur:
                 raise Fail(409, api_v1.conflict_msg(tok, rid))
-            b["rev"] = want
+            same = cur[0] == want and (want_p is None or cur[1] == want_p)       # ohne props_rev (alter Plan): nur rev
+            if not same and _own_row(tok, rid) != (cur[0], cur[1]):
+                raise Fail(409, api_v1.conflict_msg(tok, rid))
+            b["rev"] = cur[0]
         _, d = api_v1.row_update(tok, _int(a, "id"), b)
+        if isinstance(tok, apitok.JobTok) and d.get("rev") is not None and d.get("props_rev") is not None:
+            _own_row(tok, _int(a, "id"), (d["rev"], d["props_rev"]))
         out = {"ok": True}
+        if d.get("props_rev") is not None:       # Stand der Eigenschaften nach dem Schreiben (fuer die naechste Vorpruefung)
+            out["props_rev"] = d["props_rev"]
         if d.get("calc"):                        # Formel-/Rollup-Werte koennen Text anderer Eintraege enthalten
             out["calc"] = d["calc"]
             return _data(out, f"row:{d.get('id') or ''}")

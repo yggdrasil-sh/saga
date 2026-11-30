@@ -31,6 +31,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   keine Betriebssystem-Version, kein User-Agent, keine IP; nur im Admin-Bereich sichtbar, nie über die Föderation, nur Anzeige und
   nie Grundlage eines Zugriffs. Das Verhalten von `mfa_strict` bleibt unverändert. Update auf diese Version: Rückweg auf eine ältere
   Version nur über das Backup (Schema 45 ist dort unbekannt).
+- **Eigenschafts-Revision `props_rev` für Datenbank-Zeilen (2351, Schema 46):** Wer nur die Eigenschaften einer Zeile ändert,
+  erhöht `rev` (Inhalt/Titel) bewusst nicht, damit Apps und Web keine neuen Konflikte bekommen. Dafür zählt jetzt die neue
+  Spalte `props_rev` jede echte Änderung der Eigenschaften (Web, App-Häkchen, REST, MCP, Gegenseite einer Relation). Sie
+  steht bei Zeilen in `get_page` und `GET /api/v1/pages/{id}` sowie in der Antwort auf `update_row` / `PATCH /rows/{id}`.
+  Die Kollegin hält sie mit `rev` im Plan fest: Änderte jemand die Zeile nur in den Eigenschaften, schlägt `update_row` mit
+  409 fehl statt still zu überschreiben; zwei Schritte desselben Auftrags auf dieselbe Zeile klappen weiter. Keine neuen
+  Parameter, `/mcp` muss nicht neu verbunden werden. Migration 46 ist rein additiv (`ADD COLUMN IF NOT EXISTS`).
 - **Gedächtnis: Herkunft und Vertrauensstufe je Erinnerung (2819):** `remember` hat den neuen Parameter `herkunft` (Person, Marin,
   Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; Standard Marin) für die optionale Auswahl-Spalte „Herkunft“; dazu schreibt
   der Server beim Anlegen den Kanal (Weg und Token) in die optionale Text-Spalte „Kanal“. recall-Treffer (MCP, REST) tragen

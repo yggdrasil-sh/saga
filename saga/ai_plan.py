@@ -590,7 +590,7 @@ def check_args(x, args, n, cands, uid, direct=False):
         return {}, [_p("args", n)]
     out = {}
     for k, v in args.items():
-        if x.name == "update_row" and k == "rev":       # den gelesenen Stand setzt der Server
+        if x.name == "update_row" and k in ("rev", "props_rev"):       # den gelesenen Stand setzt der Server
             continue
         if k not in x.props:
             probs.append(_p("args", n))
@@ -652,9 +652,10 @@ def check_args(x, args, n, cands, uid, direct=False):
             probs.append(_p("calendar", n))
     if x.name == "update_row" and "id" in out:
         with _db() as c:
-            r = c.execute("SELECT rev FROM note WHERE id=? AND deleted_at IS NULL", (out["id"],)).fetchone()
+            r = c.execute("SELECT rev, props_rev FROM note WHERE id=? AND deleted_at IS NULL", (out["id"],)).fetchone()
         if r:
-            out["rev"] = r[0]                    # gelesener Stand: dazwischen geaendert -> 409 beim Ausfuehren
+            out["rev"] = r[0]
+            out["props_rev"] = r[1]                    # gelesener Stand: dazwischen geaendert -> 409 beim Ausfuehren
     return out, probs
 
 

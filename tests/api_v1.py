@@ -214,6 +214,22 @@ try:
     ok("Personen nur als Handle (kein Anmeldename)", UB not in raw and (bref or "~") in raw and "people" in d, raw[:400])
     st, d, _, _ = call("PATCH", f"/api/v1/rows/{Z1}", bearer=T, b={"properties": {"Punkte": 7}})
     ok("Zeile aendern: Formel in calc", st == 200 and (d.get("calc") or {}).get("fx") == 14, d)
+    # Bugs-DB 2351: props_rev = Eigenschafts-Revision; rev (Inhalt/Titel) bleibt bei Eigenschafts-Aenderungen gleich
+    rv0 = call("GET", f"/api/v1/pages/{Z1}", bearer=T)[1]
+    ok("2351: Zeile liefert props_rev", isinstance(rv0.get("props_rev"), int), rv0)
+    st, d, _, _ = call("PATCH", f"/api/v1/rows/{Z1}", bearer=T, b={"properties": {"Punkte": 8}})
+    rv1 = call("GET", f"/api/v1/pages/{Z1}", bearer=T)[1]
+    ok("2351: Eigenschaft per REST -> props_rev+1, rev gleich, Antwort nennt props_rev",
+       st == 200 and rv1["props_rev"] == rv0["props_rev"] + 1 and rv1["rev"] == rv0["rev"] and d.get("props_rev") == rv1["props_rev"], (rv0, rv1, d))
+    call("PATCH", f"/api/v1/rows/{Z1}", bearer=T, b={"properties": {"Punkte": 8}})
+    ok("2351: gleiche Werte nochmal -> props_rev bleibt", call("GET", f"/api/v1/pages/{Z1}", bearer=T)[1]["props_rev"] == rv1["props_rev"])
+    st, d, _, _ = call("PATCH", f"/api/notes/{Z1}", A, {"props": {"pkt": 9}})
+    rv2 = call("GET", f"/api/v1/pages/{Z1}", bearer=T)[1]
+    ok("2351: Eigenschaft per Web-PATCH -> props_rev+1, rev gleich (Web/Apps sehen keinen neuen Inhalts-Stand)",
+       st == 200 and d.get("rev") == rv1["rev"] and rv2["props_rev"] == rv1["props_rev"] + 1 and rv2["rev"] == rv1["rev"], (d, rv2))
+    st, d, _, _ = call("PATCH", f"/api/v1/pages/{Z1}", bearer=T, b={"markdown": "neu", "rev": rv1["rev"]})
+    ok("2351: rev-Schreiben nach reiner Eigenschafts-Aenderung klappt weiter (kein neuer 409)", st == 200, d)
+    call("PATCH", f"/api/v1/rows/{Z1}", bearer=T, b={"properties": {"Punkte": 7}})          # Ausgangswert fuer die folgenden Proben
     # Pruefung integ-h: write:pages allein schreibt keine Datenbank-Werte; roots: Relation/Rollup/Formel auf Ziele ausserhalb
     TP = mk(["write:pages"], "Nur Seiten")[1]["token"]
     ok("write:pages ohne write:db: Zeile anlegen -> 403", call("POST", "/api/v1/pages", bearer=TP, b={"title": "z", "parent_id": D})[0] == 403)

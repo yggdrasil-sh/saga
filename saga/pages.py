@@ -1102,8 +1102,9 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
             return _bad(t("Das darf nur der Eigentümer der Seite."), 403)
         # 2.5 (P3): Titel/Inhalt - Zeile bis zum Ende der Transaktion sperren: gleichzeitige Speichervorgaenge derselben
         # Seite laufen nacheinander, der zweite sieht den neuen Stand und fuehrt zusammen (statt 409 aus dem Wettlauf)
-        lock = " FOR UPDATE" if ("body" in b or "title" in b) else ""
-        old = c.execute("SELECT title, body, format, rev, locked, updated_by FROM note WHERE id=? AND uid=? AND deleted_at IS NULL" + lock,
+        # Bugs-DB 2351: auch bei Eigenschaften (props_rev der Antwort muss zum geschriebenen Stand passen)
+        lock = " FOR UPDATE" if ("body" in b or "title" in b or "props" in b) else ""
+        old = c.execute("SELECT title, body, format, rev, locked, updated_by, props_rev FROM note WHERE id=? AND uid=? AND deleted_at IS NULL" + lock,
                         (nid, owner)).fetchone()
         if not old:
             return _bad("not found", 404)
@@ -1372,6 +1373,10 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
             _snapshot(c, owner, nid, old, now, force=shrink or bool(b.get("overwrite")) or foreign
                       or bool(merged and (merged["conflicts"] or merged["lost"] or merged.get("title_lost")))
                       or bool(keep_version and (own_rev is None or own_rev != old[3])), author=old[5], by=by_)
+        # Bugs-DB 2351: geaenderte Eigenschaften erhoehen NUR props_rev (rev bleibt: Apps/Web sehen keinen neuen Stand)
+        props_bump = bool(row_changed)
+        if props_bump:
+            sets.append("props_rev=props_rev+1")
         if content:
             sets.append("rev=rev+1")
             sets.append("updated_by=?"); args.append(by_)            # fuer den Konflikt-Hinweis bei anderen
@@ -1428,6 +1433,8 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
             tree_changed(c, owner, [nid], "moved" if "parent_id" in b else "updated", origin, before=moved_from)
         rc = row_calc(c, owner, uid, nid) if ("props" in b or "title" in b) else None      # 2.5: Formeln/Rollups der Zeile
     out = {"ok": True, "updated": now, "rev": old[3] + (1 if content else 0)}
+    if row_changed is not None:               # Bugs-DB 2351: nur bei Zeilen mit Eigenschaften im Aufruf (neue Antwortfeld, additiv)
+        out["props_rev"] = old[6] + (1 if props_bump else 0)
     if rc is not None:
         out.update(rc)
     if merged is not None:                   # 2.5 (P3): zusammengefuehrt - der Client uebernimmt Inhalt und Titel

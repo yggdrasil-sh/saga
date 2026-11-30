@@ -361,6 +361,8 @@ def page_read(tok, nid, fmt="blocks"):
     d = _relay(note_get(tok.uid, int(nid)))
     out = {k: d.get(k) for k in ("id", "title", "icon", "kind", "parent_id", "updated", "created", "rev", "tags", "archived", "locked")}
     out["role"] = role
+    if _parent_db(nid) is not None:                     # Bugs-DB 2351: Eigenschafts-Revision einer Datenbank-Zeile (rev bleibt Inhalt/Titel)
+        out["props_rev"] = props_rev_of(nid)
     out["owner"] = _who(d.get("owner"), tok.uid)
     out["updated_by"] = _who(d.get("updated_by"), tok.uid)
     if out["parent_id"] is not None:
@@ -479,6 +481,8 @@ def page_update(tok, nid, b, keep_version=False):
     except _Reply as r:
         _relay(r.resp)
     out = {"ok": True, "rev": d.get("rev"), "updated": d.get("updated")}
+    if d.get("props_rev") is not None:                      # Bugs-DB 2351: Stand der Eigenschaften nach diesem Schreiben
+        out["props_rev"] = d["props_rev"]
     if d.get("calc") and tok.roots is None:                 # roots: berechnete Werte koennten fremde Seitenbaeume zeigen
         out["calc"] = d["calc"]
     if files.hints():
@@ -492,6 +496,13 @@ def page_delete(tok, nid):
         _guard(c, tok, nid, "view")
     d = _relay(note_trash(tok.uid, int(nid), "api"))
     return 200, {"ok": True, "trashed": d.get("deleted", 0)}
+
+
+def props_rev_of(nid):
+    """Bugs-DB 2351: Eigenschafts-Revision (props_rev) einer Zeile; steigt nur bei geaenderten Eigenschaften (rev bleibt)."""
+    with _db() as c:
+        r = c.execute("SELECT props_rev FROM note WHERE id=? AND deleted_at IS NULL", (int(nid),)).fetchone()
+    return r[0] if r else None
 
 
 def page_rev(tok, nid):
