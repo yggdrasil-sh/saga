@@ -655,6 +655,27 @@ def bg_limits_held(lim):
         ok(f"2794: ueber der Obergrenze (3) die aeltesten verworfen: mfa_hold_overflow ({st})",
            st[0] == ("dropped", 0, "mfa_hold_overflow") and st[1] == ("dropped", 0, "mfa_hold_overflow")
            and all(x[0] == "pending" and x[1] == 0 and not x[2] for x in st[2:]), st)
+        # Protokoll bleibt kurz, auch ohne Versand: eigener Hook mit alten verworfenen Eintraegen, LOG_KEEP klein
+        now = time.time()
+        with connect() as c, c:
+            h2 = c.execute("INSERT INTO webhook (uid, url, secret_enc, events, created) VALUES ('zs-plain', 'https://zs-ziel.invalid/trim', ?, "
+                           "'[\"page.updated\"]', ?) RETURNING id", (auth._enc("zs-geheim"), now)).fetchone()[0]
+            for _ in range(3):
+                c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, created, next_try, status, done) VALUES (?,?, 'ping', ?, ?, "
+                          "'dropped', ?)", (h2, "evt_zt" + secrets.token_hex(8), now - 100, now - 100, now - 100))
+            exp = c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, created, next_try) VALUES (?,?, 'ping', ?, ?) RETURNING id",
+                            (h2, "evt_zt" + secrets.token_hex(8), now - 8 * 86400, now + 3600)).fetchone()[0]
+            keep = c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, created, next_try) VALUES (?,?, 'ping', ?, ?) RETURNING id",
+                             (h2, "evt_zt" + secrets.token_hex(8), now, now + 3600)).fetchone()[0]
+        lk, webhooks.LOG_KEEP = webhooks.LOG_KEEP, 2
+        try:
+            webhooks.deliver(exp)
+        finally:
+            webhooks.LOG_KEEP = lk
+        with connect() as c:
+            left = [tuple(r) for r in c.execute("SELECT id, status FROM webhook_delivery WHERE hook_id=? ORDER BY id", (h2,)).fetchall()]
+        ok(f"2794: Protokoll wird auch beim Verwerfen im Zurueckhalten gekuerzt ({left})",
+           left == [(exp, "dropped"), (keep, "pending")], left)
     finally:
         auth.save_setting("api", snap)
 

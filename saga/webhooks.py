@@ -59,8 +59,8 @@ READ_MAX = 1024
 PARALLEL = 4
 LOG_KEEP = 50
 HOLD = 60.0                     # 2787: Konto ohne verlangten zweiten Faktor (Schalter mfa_strict) - so oft erneut nachsehen
-MFA_HOLD_MAX_AGE = float(E.get("SAGA_WEBHOOK_MFA_HOLD_MAX_AGE", str(86400 * 7)))   # 2794: aelter (wie letzte RETRY-Stufe, 7 Tage) -> verwerfen
-MFA_HOLD_MAX_PER_HOOK = int(E.get("SAGA_WEBHOOK_MFA_HOLD_MAX", "100"))              # 2794: je Hook hoechstens so viele zurueckgehaltene
+MFA_HOLD_MAX_AGE = max(HOLD, float(E.get("SAGA_WEBHOOK_MFA_HOLD_MAX_AGE") or 86400 * 7))   # 2794: aelter (7 Tage) -> verwerfen
+MFA_HOLD_MAX_PER_HOOK = max(1, int(E.get("SAGA_WEBHOOK_MFA_HOLD_MAX") or 100))              # 2794: je Hook hoechstens so viele zurueckgehaltene
 TREE_MAX = 50                                                   # Teilbaum in den Papierkorb: hoechstens so viele Meldungen
 
 
@@ -482,11 +482,14 @@ def deliver(did):
             if now - d[7] > MFA_HOLD_MAX_AGE:
                 c.execute("UPDATE webhook_delivery SET status='dropped', last_error='mfa_hold_expired', done=?, locked_until=NULL WHERE id=?",
                           (now, did))
+                _trim(c, h["id"])
                 return
-            c.execute("UPDATE webhook_delivery SET status='dropped', last_error='mfa_hold_overflow', done=?, locked_until=NULL "
-                      "WHERE hook_id=? AND status='pending' AND attempts=0 AND (locked_until IS NULL OR id=?) AND id < "
-                      "(SELECT MIN(id) FROM (SELECT id FROM webhook_delivery WHERE hook_id=? AND status='pending' AND attempts=0 "
-                      "ORDER BY id DESC LIMIT ?) x)", (now, h["id"], did, h["id"], MFA_HOLD_MAX_PER_HOOK))
+            n = c.execute("UPDATE webhook_delivery SET status='dropped', last_error='mfa_hold_overflow', done=?, locked_until=NULL "
+                          "WHERE hook_id=? AND status='pending' AND attempts=0 AND (locked_until IS NULL OR id=?) AND id < "
+                          "(SELECT MIN(id) FROM (SELECT id FROM webhook_delivery WHERE hook_id=? AND status='pending' AND attempts=0 "
+                          "ORDER BY id DESC LIMIT ?) x)", (now, h["id"], did, h["id"], MFA_HOLD_MAX_PER_HOOK)).rowcount
+            if n:
+                _trim(c, h["id"])   # 2794: verworfene sonst ohne Ende im Protokoll (gekuerzt wird nur nach einem Versand)
             c.execute("UPDATE webhook_delivery SET next_try=?, locked_until=NULL WHERE id=? AND status='pending'", (now + HOLD, did))
             return
         body, reason = (None, why) if why else _payload(c, d[:8], h["uid"], h["roots"])
@@ -515,9 +518,13 @@ def deliver(did):
                 if n:
                     notify.create(c, h["uid"], "webhook.disabled", None, None, data={"hook": h["id"]})
                     print(f"webhooks: Hook {h['id']} nach {FAIL_OFF} Fehlschlaegen abgeschaltet", flush=True)
-        # Protokoll kurz halten
-        c.execute("DELETE FROM webhook_delivery WHERE hook_id=? AND status<>'pending' AND id NOT IN "
-                  "(SELECT id FROM webhook_delivery WHERE hook_id=? ORDER BY id DESC LIMIT ?)", (h["id"], h["id"], LOG_KEEP))
+        _trim(c, h["id"])
+
+
+def _trim(c, hid):
+    """Protokoll kurz halten: erledigte Zustellungen ausserhalb der letzten LOG_KEEP je Hook loeschen."""
+    c.execute("DELETE FROM webhook_delivery WHERE hook_id=? AND status<>'pending' AND id NOT IN "
+              "(SELECT id FROM webhook_delivery WHERE hook_id=? ORDER BY id DESC LIMIT ?)", (hid, hid, LOG_KEEP))
 
 
 def claim(n=20):
