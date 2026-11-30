@@ -664,7 +664,41 @@ def off_phase(kp, ka):
     walk_off([("Sitzung", cp), ("hkd_", {"Authorization": "Bearer " + kp["hkd"]}), ("sgo_", {"Authorization": "Bearer " + kp["sgo"]})])
 
 
+def gate_offline():
+    """Einstellungen nicht lesbar (Datenbank weg, Zwischenspeicher leer): die Erlaubnisliste (/healthz fuer den
+    Docker-HEALTHCHECK) kommt trotzdem durch - wie vor 2777; alles andere scheitert wie bisher am Lesen."""
+    import asyncio
+    from saga import mfa_gate
+    rs = [r for r, _ in all_routes()]
+    route = next(r for r in rs if getattr(r, "path", "") == "/healthz")
+    other = next(r for r in rs if getattr(r, "path", "") == "/api/notes" and "GET" in getattr(r, "methods", ()))
+
+    class _C:
+        def __init__(self, r):
+            self.scope = {"type": "http", "method": "GET", "route": r, "query_string": b"", "headers": []}
+
+    def boom():
+        raise RuntimeError("db weg")
+    saved = mfa_gate._active_now, mfa_gate.active
+    mfa_gate._active_now, mfa_gate.active = (lambda: None), boom
+    try:
+        try:
+            asyncio.run(mfa_gate.gate(_C(route)))
+            h = True
+        except Exception:  # noqa: BLE001
+            h = False
+        try:
+            asyncio.run(mfa_gate.gate(_C(other)))
+            o = False
+        except RuntimeError:
+            o = True
+    finally:
+        mfa_gate._active_now, mfa_gate.active = saved
+    ok(f"Einstellungen nicht lesbar: /healthz kommt durch ({h}), andere Routen scheitern wie bisher am Lesen ({o})", h and o)
+
+
 def main():
+    gate_offline()
     cleanup()
     auth.create_user("zs-plain", PW, "Sperre ohne Faktor")
     auth.create_user("zs-adm", PW, "Sperre Admin", is_admin=True)

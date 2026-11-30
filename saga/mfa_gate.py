@@ -252,14 +252,15 @@ def allowed(scope):
 
 async def gate(conn: HTTPConnection):
     """Abhaengigkeit jeder Route (app.py): Konto mit offener Pflicht-Einrichtung -> SetupRequired (ausser Erlaubnisliste).
-    Schalter aus oder Richtlinie "niemand": sofort durch."""
+    Schalter aus oder Richtlinie "niemand": sofort durch. Die Erlaubnisliste zuerst (ohne Datenbank): /healthz, Anmelden
+    und Einrichtung haengen so nie am Lesen der Einstellungen (Datenbank weg -> /healthz wie vor 2777, Docker-HEALTHCHECK)."""
+    scope = conn.scope
+    if allowed(scope):
+        return
     on = _active_now()
     if on is None:
         on = await asyncio.to_thread(active)
     if not on:
-        return
-    scope = conn.scope
-    if allowed(scope):
         return
     uid = await asyncio.to_thread(blocked_uid, scope)
     if uid:
