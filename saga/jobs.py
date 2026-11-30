@@ -58,7 +58,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from db import clean_line, connect as _db
-from saga import bus, testclock
+from saga import bus, mfa_gate, testclock
 from saga.actor import SERVICES, Actor, acting
 from saga.ai_units import NoBudget, next_day
 from saga.core import RESTORE_TEST
@@ -622,6 +622,17 @@ def _release(j, t):
         c.execute("UPDATE job SET next_at=NULL, lease_until=NULL, updated=? WHERE id=? AND tries=?", (t, j.id, j.tries))
 
 
+HOLD = 60                        # 2787: Auftrag eines Kontos ohne verlangten zweiten Faktor - so oft erneut nachsehen
+
+
+def _hold(j, t):
+    """Auftrag ruht (Konto ohne verlangten zweiten Faktor): kein Schritt, kein Modellaufruf, die Uebernahme zaehlt nicht
+    als Versuch (MAX_RETRIES); nach der Einrichtung laeuft er beim naechsten Nachsehen weiter."""
+    with _db() as c, c:
+        c.execute("UPDATE job SET next_at=?, lease_until=NULL, retries=GREATEST(retries-1, 0) WHERE id=? AND tries=?",
+                  (t + HOLD, j.id, j.tries))
+
+
 def _end(j, new, reason, t, step=None, step_state=None):
     """laeuft -> new mit eigener Lease (Schritt-Zustand optional mit)."""
     with _db() as c, c:
@@ -642,6 +653,8 @@ def _run_job(j):
         return _compensate(j, t)
     if j.state != "laeuft":
         return _release(j, t)
+    if mfa_gate.pending(j.uid):                  # 2787 (Schalter mfa_strict): zweiter Faktor verlangt - ruhen, nicht scheitern
+        return _hold(j, t)
     if j.sub == "wartet_modell" and j.wait_since is not None and t - j.wait_since >= MODEL_GIVEUP:
         return _end(j, "fehlgeschlagen", "modell", t)
     if j.retries > MAX_RETRIES:

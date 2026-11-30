@@ -591,6 +591,7 @@
       return JSON.stringify(Object.assign({}, body, { pc: c.pcFixed || pair(me_, id) }));
     }) }).catch(function (e) {
       if (e.status === 409) remoteEnded(c, { reason: 'gone' });
+      else if (e.status === 403 && e.data && e.data.code === 'mfa_setup_required') { if (c.rateQ) c.rateQ.halt(); }   // 2777
       else if (e.status === 429 && body.t === 'state' && c.stateN === stateN) {
         // horn.js wird im 1:1 nicht vorab geladen - fuer die Wiederholung nachladen (Fehler: nicht wiederholen)
         hornScript(HORN_LOGIC, function () { return !!window.SagaHorn; }).then(function () {
@@ -2370,7 +2371,7 @@
       api('POST', '/api/calls/' + c.id + '/alive', { device: myDev().id }).then(function (r) {
         if (r.state === 'ended') remoteEnded(c, { reason: r.reason });
         else if (r.leg === 'left' && !c.done) finish(c, T('Dieses Gerät ist nicht mehr im Anruf.'), 'info');
-      }).catch(function () {});
+      }).catch(function (e) { if (HK.mfaBlocked || (e && e.status === 403 && e.data && e.data.code === 'mfa_setup_required')) clearInterval(c.alive); });   // 2777
     }, ((cfg && cfg.alive_s) || 15) * 1000);
   }
 
@@ -3430,6 +3431,7 @@
         }
       }, function (e) {
         if (e.status === 409) remoteEnded(R, { reason: 'gone' });
+        else if (L && L.mfaBlocked && L.mfaBlocked(e)) { if (H && H.rateQ) H.rateQ.halt(); }      // 2777: nie wiederholen
         else if (e.status === 429 && L && H) {
           rateRetry(L, H.rateQ || (H.rateQ = new L.RateQueue()), sent, e, rateTry, since, function () { return live(R) && !R.ending && R.horn === H; },
                     function () { return (R.legs || []).map(function (x) { return x.device; }); }, myDev().id,
@@ -3439,11 +3441,15 @@
     }).then(function () { if (H && !rateTry) H.sent = (H.sent || 0) + devs.length; });
   }
   // 2437: nur fkey/state, nach Wartezeit, ohne Ersetztes/Beendetes/Gegangenes; send(bodies) sendet erneut (Versuch + 1)
+  // 2777: 403 mfa_setup_required (Server-Schalter mfa_strict) nie wiederholen - L.rateStep liefert dann null, die
+  // Warteschlange haelt an (Q.halt) und bleibt still, auch fuer schon wartende Bodies (HK.mfaBlocked, static/common.js)
   function rateRetry(L, Q, sent, e, tried, since, active, legs, here, send) {
+    if (L.mfaBlocked && L.mfaBlocked(e)) { Q.halt(); return; }
     var x = L.resendable(sent); if (!Object.keys(x).length) return;
-    var ms = L.rateDelay(L.rateRetryAfter(e), tried, Math.random()); if (ms == null) return;
+    var ms = L.rateStep ? L.rateStep(e, tried, Math.random()) : L.rateDelay(L.rateRetryAfter(e), tried, Math.random()); if (ms == null) return;
     var tok = Q.park(x, since);
     setTimeout(function () {
+      if (HK.mfaBlocked) { Q.halt(); return; }
       var b = Q.due(tok, legs(), here, active());
       if (Object.keys(b).length) send(b);
     }, ms);
@@ -4531,7 +4537,7 @@
   // Naechsten Versuch planen: Backoff 1/2/4/8/15 s (+-20 %), Retry-After (429) beachten, nach 2 min aufgeben.
   // Ein schon geplanter Versuch bleibt stehen (kein Abbrechen und Neuplanen).
   function hornRetry(R, why, e) {
-    var H = R.horn; if (!H || !live(R) || H.rcT) return;
+    var H = R.horn; if (!H || !live(R) || H.rcT || HK.mfaBlocked) return;     // 2777: zweiter Faktor verlangt - kein neuer Versuch
     H.rc = H.rc || new H.L.Reconnect();
     var now = Date.now(), ra = Math.max(H.L.retryAfterMs(e), (H.raUntil || 0) - now, 0);
     // 2157: fetch ohne Antwort (TypeError, kein Status) - das Netz des Geraets fehlt gerade, nicht der Server

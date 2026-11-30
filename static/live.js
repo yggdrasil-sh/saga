@@ -388,6 +388,11 @@
   // Live-Kanal (SSE) mit Rueckfall auf Abfrage
   // =========================================================================================================
   var L = { es: null, hello: false, down: false, fails: 0, pollT: null, retryT: null, polls: 0, stopped: false };
+  // 2777: irgendeine Anfrage meldete mfa_setup_required (static/common.js) - Kanal zu, keine Abfragen, kein Neuaufbau
+  document.addEventListener('hk-mfa-setup', function () {
+    L.stopped = true; stopPoll(); clearTimeout(L.retryT);
+    if (L.es) { L.es.close(); L.es = null; }
+  });
   function parse(e) { try { return JSON.parse(e.data || '{}'); } catch (x) { return {}; } }
   function on(es, name, fn) {
     es.addEventListener(name, function (e) {
@@ -397,7 +402,7 @@
   }
   function connect() {
     clearTimeout(L.retryT);
-    if (L.stopped) return;
+    if (L.stopped || HK.mfaBlocked) return;
     if (!window.EventSource) { startPoll(); return; }
     if (L.es) { L.es.close(); L.es = null; }
     var qs = (HK.tab ? '&tab=' + encodeURIComponent(HK.tab) : '') + (L.lastId ? '&last=' + encodeURIComponent(L.lastId) : '');
@@ -454,6 +459,8 @@
     on(es, 'bye', function (d) {
       es.close(); if (L.es === es) L.es = null;
       if (d.reason === 'account') { L.stopped = true; stopPoll(); return; }
+      // 2777: zweiter Faktor verlangt (Server-Schalter mfa_strict) - nicht neu verbinden, nicht abfragen, zur Einrichtung
+      if (d.reason === 'mfa') { L.stopped = true; stopPoll(); HK.mfaSetup(); return; }
       // refresh: Verbindung ist eine Stunde alt (Sitzung wird beim Neuaufbau frisch geprueft) - gleich wieder verbinden.
       // auth (z. B. Passwort in diesem Tab geaendert, neue Sitzung): neu versuchen; ist die Sitzung wirklich weg, endet
       // es mit 401 -> Abfrage -> 401 -> Schluss.
@@ -477,7 +484,7 @@
     L.retryT = setTimeout(connect, why === 'limit' ? 10 * 60000 : why === 'closed' ? 5000 : 5 * 60000);   // spaeter wieder mit SSE versuchen
   }
   function startPoll() {
-    if (L.pollT || L.stopped) return;
+    if (L.pollT || L.stopped || HK.mfaBlocked) return;
     L.pollT = setInterval(pollOnce, POLL);
     pollOnce();
   }
@@ -490,7 +497,7 @@
       if (grew && N.open) load();
       var k = K();
       if (k && (grew || L.polls % 3 === 0)) { k.reloadList(); if (window.HKComments && k.cur()) HKComments.live(); }
-    }).catch(function (err) { if (err.status === 401) { L.stopped = true; stopPoll(); } });
+    }).catch(function (err) { if (err.status === 401 || err.code === HK.MFA_CODE) { L.stopped = true; stopPoll(); } });   // 2777: mfa
   }
   // Neues/entferntes Profilbild einer Person (2.1, Bughunt 2): alle ihre Bilder auf der Seite austauschen - die Adresse
   // ohne Version (path) ist je Person fest, die Groesse (s=) bleibt

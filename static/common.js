@@ -80,6 +80,16 @@
   var leaving = false, leaveT = null;
   // Grenze gilt in Bytes: Umlaute/Emoji/CJK sind in UTF-8 2-4 Bytes - sonst lehnt fetch die keepalive-Anfrage ab
   function utf8Len(s) { return s.length < 15000 ? s.length * 3 : (window.TextEncoder ? new TextEncoder().encode(s).length : s.length * 3); }
+  // 2777 (Server-Schalter mfa_strict): Admin verlangt einen zweiten Faktor, das Konto hat keinen - der Server lehnt alles
+  // ausser der Einrichtung ab (403 code mfa_setup_required, Live-Kanal bye mfa, WebSocket 4430). Einmal: HK.mfaBlocked an
+  // (Live-Kanal, Abfragen, Wiederholungen und Wiederverbinden halten an), Ereignis 'hk-mfa-setup', weiter zur Einrichtung.
+  var MFA_CODE = 'mfa_setup_required';
+  function mfaSetup() {
+    var hk = window.HK; if (!hk || hk.mfaBlocked) return;
+    hk.mfaBlocked = true;
+    try { document.dispatchEvent(new CustomEvent('hk-mfa-setup')); } catch (e) { /* alter Browser */ }
+    if (location.pathname !== '/security') location.assign('/security');
+  }
   function api(method, url, body) {
     var h = Object.assign({}, H), data = body !== undefined ? JSON.stringify(body) : undefined;
     if (body !== undefined) h['Content-Type'] = 'application/json';
@@ -87,7 +97,11 @@
                         keepalive: leaving && method !== 'GET' && (!data || utf8Len(data) < 60000) })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (d) {
-          if (!r.ok) { var e = new Error(d.error || ('HTTP ' + r.status)); e.status = r.status; e.data = d; throw e; }   // Konflikt: e.data.by
+          if (!r.ok) {
+            var e = new Error(d.error || ('HTTP ' + r.status)); e.status = r.status; e.data = d;   // Konflikt: e.data.by
+            if (r.status === 403 && d && d.code === MFA_CODE) { e.code = MFA_CODE; mfaSetup(); }    // 2777
+            throw e;
+          }
           if (method !== 'GET' && window.HK && window.HK.host) try { window.HK.host._changed(method, url); } catch (x) { /* Bruecke (static/host.js) */ }
           return d;
         });
@@ -665,7 +679,7 @@
   window.HK = { personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
                 openMenu: openMenu, closeMenu: closeMenu, lastMenuOwner: function () { return lastOwner; }, menuItem: menuItem, menuLabel: menuLabel,
                 menuOpen: function () { return !!menuOwner; }, report: report, empty: emptyState, closeSub: closeSub, ask: ask, askDiscard: askDiscard, urlNode: urlNode, fmtNodes: fmtNodes, fieldMsg: fieldMsg,
-                tasks: TS, panelFocus: panelFocus, focusables: focusables,
+                tasks: TS, panelFocus: panelFocus, focusables: focusables, mfaSetup: mfaSetup, MFA_CODE: MFA_CODE, mfaBlocked: false,
                 smooth: function () { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; } };   // A11Y-07
   // Hell/Dunkel (static/theme-boot.js): wirksamer Modus statt matchMedia; Aenderungen per Ereignis 'hk-theme' auf window
   window.HK.theme = window.SagaTheme || { get: function () { return 'auto'; }, set: function () {}, toggle: function () {},

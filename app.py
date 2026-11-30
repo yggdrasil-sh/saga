@@ -99,6 +99,7 @@ async def lifespan(_app):
     push_stream.start()                                      # 2.5: eigene Push-Verbindung der Apps (/api/push/stream)
     federation.start()                                       # Foederation: Ausgangskorb (Ereignisse an andere Instanzen)
     calls.start()                                            # Anrufe: Klingeldauer, verlorene Verbindungen (2.1)
+    mfa_gate.start()                                         # 2777: offene Verbindungen gesperrter Konten schliessen (Schalter)
     pageindex.start()                                        # Suchtext/Verweise/Vorschaubilder abgleichen (2.2)
     backups.start()                                          # verschluesselte Backups auf WebDAV/Nextcloud (2.3, Zeitplan)
     userbackup.start()                                       # persoenliche Backups je Konto (2.3, Zeitplan)
@@ -164,6 +165,7 @@ async def lifespan(_app):
     userbackup.stop()
     pageindex.stop()
     calls.stop()
+    mfa_gate.stop()
     push_stream.stop()
     push.stop()
     live.stop()
@@ -307,7 +309,8 @@ def api_version():
     return JSONResponse({"name": "Saga", "version": VERSION, "build": BUILD, "channel": channel(), "api": API_LEVEL,
                          "min_app": MIN_APP, "schema": db.SCHEMA_VERSION,
                          "features": list(FEATURES) + ([LIVE_FEATURE] if collab.enabled() else [])
-                                     + (["unfurl1"] if chat_unfurl.enabled() else []) + calldiag.features() + pmdiag.features() + clientlog.features()},
+                                     + (["unfurl1"] if chat_unfurl.enabled() else []) + calldiag.features() + pmdiag.features() + clientlog.features()
+                                     + mfa_gate.features()},
                         headers={"Cache-Control": "no-store"})
 
 

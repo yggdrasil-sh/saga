@@ -933,8 +933,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Sicherheit
 
-- **Verlangter zweiter Faktor: strenge Sperre als Erlaubnisliste (2777):** Verlangt die Richtlinie einen zweiten
-  Faktor und hat ein Konto noch keinen, erreicht es jetzt nur noch die Einrichtung (`/security` und ihre APIs),
+- **Verlangter zweiter Faktor: strenge Sperre als Erlaubnisliste (2777, 2787):** Neuer Server-Schalter „Strenge
+  Sperre bis zur Einrichtung“ (Admin-Bereich › Allgemein › Zweiter Faktor, `python run.py einstellen mfa_strict=1`),
+  **Standard aus** – ausgeschaltet bleibt alles wie bisher. Erst einschalten, wenn die Apps aktualisiert sind.
+  Eingeschaltet gilt: Verlangt die Richtlinie einen zweiten
+  Faktor und hat ein Konto noch keinen, erreicht es nur noch die Einrichtung (`/security` und ihre APIs),
   Abmelden, Anmelden und das Nötigste für diese Seiten – mit jedem Zugang: Sitzung, Geräte- und App-Schlüssel,
   API- und OAuth-Token (MCP), Medien-Token, WebSockets. Alles andere lehnt eine zentrale Abhängigkeit jeder Route ab
   (`saga/mfa_gate.py`): im Browser Weiterleitung zur Einrichtung mit „Weiter“ zum ursprünglichen Ziel, sonst 403 mit
@@ -942,8 +945,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   bleibt gültig). Neue Endpunkte sind damit automatisch gesperrt; ein Test geht alle registrierten Routen durch
   (`tests/zweifaktor_sperre.py`). **Geändert:** Sitzungen, gekoppelte Geräte und Schlüssel von vor dem Einschalten
   der Richtlinie bleiben nicht mehr unberührt, und im Admin-Bereich wird eine bestehende Admin-Sitzung ohne Faktor
-  zum Einrichtungs-Schritt. SSO-Konten, Föderation und Konten mit Faktor ändern sich nicht. Nach der Einrichtung gilt
-  alles sofort wieder. Für Apps: `docs/APP-API.md` „Verlangter zweiter Faktor: strenge Sperre“ (`mfagate1`).
+  zum Einrichtungs-Schritt. Schon offene Verbindungen enden (Live-Kanal `bye` mit Grund `mfa`, WebSockets 4430),
+  laufende Anrufe ebenso – beim Einschalten, beim Verschärfen der Richtlinie und nach dem Zurücksetzen eines Faktors.
+  Auch Hintergrundarbeit ruht bis zur Einrichtung: ausgehende Webhooks werden zurückgehalten (nicht verworfen),
+  Mitteilungen gehen nicht mehr an schon registrierte Push-Abos, Aufträge der Kollegin halten an. Der Web-Client
+  wiederholt `mfa_setup_required` nicht (auch nicht in der 429-Warteschlange der Anrufe), hält Live-Kanal und Abfragen
+  an und führt zur Einrichtung. SSO-Konten, Föderation und Konten mit Faktor ändern sich nicht. Nach der Einrichtung
+  läuft alles von selbst wieder an. Für Apps: `docs/APP-API.md` „Verlangter zweiter Faktor: strenge Sperre“
+  (`mfagate1`, nur bei eingeschaltetem Schalter gemeldet).
 - **Verlangter zweiter Faktor: weitere Wege geschlossen (2710):** Ein Konto, dem die Richtlinie einen zweiten Faktor
   abverlangt und das noch keinen hat, bekam über die Zustimmungsseite von `/oauth/authorize` nur eine Fehlerseite statt
   der Einrichtung, und `POST /api/settings/tokens` stellte noch App-Schlüssel (`hk_`) aus. Jetzt leitet OAuth wie

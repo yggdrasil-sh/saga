@@ -4497,7 +4497,14 @@ ignorieren.
   id)`. Die Status-Ausnahmen `{type: "contact"}` und `{type: "e164"}` sind reserviert und bleiben bis dahin `400`
   (`user_status.EXC_RESERVED`); wer sie freischaltet, löst sie über `contact_for()` auf.
 
-## Verlangter zweiter Faktor: strenge Sperre (2.6, Bugs-DB 2777, `mfagate1`)
+## Verlangter zweiter Faktor: strenge Sperre (2.6, Bugs-DB 2777/2787, `mfagate1`)
+
+**Server-Schalter, Standard AUS:** Alles in diesem Abschnitt gilt nur, wenn der Admin „Strenge Sperre bis zur
+Einrichtung“ einschaltet (Admin-Bereich › Allgemein › Zweiter Faktor, bzw. `python run.py einstellen mfa_strict=1`;
+Notausgang `mfa_strict=0`). Aus = Verhalten wie vor 2777: Sitzungen, Geräte und Schlüssel von vor der Richtlinie
+bleiben, nur neue App-Anmeldungen sind gesperrt (2710, ohne `code`). Eingeschaltet wird erst, wenn die Apps die
+Antworten unten kennen (Bugs-DB 2786). `mfagate1` steht nur bei eingeschaltetem Schalter in `features` von
+`GET /api/version`.
 
 Verlangt die Richtlinie (Admin-Bereich › Allgemein › „2FA verlangen“: Admins bzw. alle) für ein Konto einen zweiten
 Faktor und hat das Konto noch keinen Passkey und keine Authenticator-App, erreicht **jeder** Zugang dieses Kontos nur
@@ -4519,13 +4526,24 @@ schon vor dem Einschalten bestanden. SSO-Konten sind nie betroffen (den Faktor p
 | API, Apps, MCP, `/api/v1`, OAuth-Zugriffstoken, Medien-Token | `403 {"error": "<Text>", "code": "mfa_setup_required", "mfa_setup": true, "url": "<BASE_URL>/security"}` |
 | `POST /app/resume` (Geräte-Schlüssel im Körper) | dieselbe `403`; der Geräte-Schlüssel bleibt gültig |
 | WebSocket-Routen (z. B. `/api/horn/ctl`) | Ablehnung vor dem Aufbau (HTTP 403) |
-| WebSocket `/api/collab`, `/api/push/stream` | nach dem Aufbau Schließcode `4430`; eine laufende Verbindung endet bei der Nachprüfung (`/api/collab`) bzw. beim nächsten Lebenszeichen-Check (`/api/push/stream`) ebenfalls mit `4430` |
+| WebSocket `/api/collab`, `/api/push/stream` | nach dem Aufbau Schließcode `4430` |
+| schon offene Verbindungen | Live-Kanal `/api/events`: `bye {"reason": "mfa", "code": "mfa_setup_required"}`; `/api/push/stream` und `/api/collab` (dort vorher `bye {reason: "mfa"}` je Seite): Schließcode `4430` – binnen etwa 30 Sekunden |
+| laufende und klingelnde Anrufe | enden (`call.state` mit `reason: "gone"`, wie bei einem abgemeldeten Gerät); `/alive` und `/signal` antworten mit der `403` |
+
+Das gilt für jeden Auslöser: Schalter eingeschaltet, Richtlinie verschärft („niemand“ → Admins/alle) oder Faktor vom
+Admin zurückgesetzt.
+
+**Hintergrund (Bugs-DB 2787):** Solange die Sperre für ein Konto gilt, ruht auch, was der Server von sich aus tut:
+ausgehende Webhooks werden zurückgehalten (nicht verworfen, kein Fehlversuch), Mitteilungen gehen auch an schon
+registrierte Push-Abos nicht hinaus (APNs/FCM/UnifiedPush/Web Push/Push-Verbindung; kein Ersatz-Hinweis), Aufträge der
+Kollegin machen keinen Schritt und keinen Modellaufruf. Nach der Einrichtung läuft alles von selbst weiter (Webhooks
+und Aufträge binnen einer Minute); verpasste Mitteilungen werden nicht nachgeschickt.
 
 `/app/exchange`, `/app/pair`, `/app/device`, `POST /api/settings/tokens` und die OAuth-Zustimmung antworteten schon
-vorher so (Bugs-DB 2710) und tragen jetzt ebenfalls `code: "mfa_setup_required"`. Server-zu-Server-Wege
+vorher so (Bugs-DB 2710) und tragen bei eingeschaltetem Schalter ebenfalls `code: "mfa_setup_required"`. Server-zu-Server-Wege
 (Föderation, `/internal/…`, Knoten) bringen keine Kennung einer Person mit und bleiben offen. Nach der Einrichtung
 gilt der Zugang sofort wieder (dieselbe Sitzung, dieselben Schlüssel); setzt ein Admin die Faktoren zurück, greift die
-Sperre nach höchstens 10 Sekunden. `mfagate1` steht in `features` von `GET /api/version`.
+Sperre nach höchstens 10 Sekunden.
 
 **Was Apps tun sollen (iOS, Android, Linux, Mac):**
 - `403` mit `code == "mfa_setup_required"` (bzw. `mfa_setup: true`) ist **kein** Rechte- oder Anmeldefehler: nichts
@@ -4535,7 +4553,9 @@ Sperre nach höchstens 10 Sekunden. `mfagate1` steht in `features` von `GET /api
   Einstellungen › Sicherheit), dazu „Abmelden“ (`POST /app/forget`).
 - Auch `POST /app/resume` kann diese `403` liefern – dann den Geräte-Schlüssel **behalten** (bisher löschen alle Apps
   ihn bei 401/403 und melden ab).
-- WebSocket-Schließcode `4430` (Push-Verbindung, Live-Bearbeiten): nicht neu verbinden, denselben Zustand zeigen.
+- WebSocket-Schließcode `4430` (Push-Verbindung, Live-Bearbeiten) bzw. Live-Kanal `bye` mit `reason: "mfa"`: nicht
+  neu verbinden, Hintergrund-Sync anhalten, denselben Zustand zeigen. Wiederholungs-Warteschlangen (z. B. 429 auf
+  `/signal`, Bugs-DB 2437) wiederholen `403 mfa_setup_required` nie und verwerfen, was noch wartet.
 - Zurück aus dem Browser (App wieder im Vordergrund) bzw. auf „Erneut prüfen“: `POST /app/resume` bzw. die
   abgewiesene Anfrage wiederholen – `200` heißt eingerichtet, dann normal weitermachen (Push-Verbindung neu
   aufbauen); wieder `403 mfa_setup_required` heißt noch offen. Mit gültiger Sitzung zeigt auch

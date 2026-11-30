@@ -24,6 +24,10 @@ LOG = os.path.join(SD, "server.log")
 S = TimestampSigner(os.environ["SESSION_SECRET"])
 PW = "Zweifaktor-Pass-123"
 res = []
+# 2777: Server-Schalter mfa_strict (Standard aus; Lauf mit UMG_MFA_STRICT=1 setzt ihn vorab, tools/testumgebung/konten.py).
+# Aus: Bestandssitzungen, Geraete und Admin-Sitzungen ohne Faktor bleiben wie vor 2777; an: nur noch die Einrichtung.
+STRICT = auth.settings(fresh=True).get("mfa_strict") is True
+print(f"Schalter mfa_strict: {'an' if STRICT else 'aus'}")
 
 
 def ok(n, c, info=None):
@@ -384,17 +388,23 @@ def flows():
     ok(f"?user= ohne Sitzung: nur Anmeldeseite, kein Name ({loc})", s == 303 and loc == "/login?next=/security" and "zf-adm" not in (html or ""))
     s, loc, _ = client("zf-user").post("/logout", {"next": "/security"}, src="/logout")
     ok(f"POST /logout next=/security -> Anmeldung mit Ziel /security ({loc})", s == 303 and loc == "/login?bye=1&next=/security")
-    s, d = wn.api("GET", "/api/notes")
-    ok(f"2777: nicht ausgesperrt, aber bis zur Einrichtung nur die Erlaubnisliste (API 403 mfa_setup_required, {s})",
-       s == 403 and d.get("code") == "mfa_setup_required" and wn.api("GET", "/api/account/security")[0] == 200, d)
-    s, d = oldsess.api("GET", "/api/notes")
-    ok(f"2777: bestehende Sitzung von vor der Richtlinie ebenso gesperrt ({s}, / -> {oldsess.req('GET', '/')[1]})",
-       s == 403 and d.get("code") == "mfa_setup_required" and oldsess.req("GET", "/")[1] == "/security", d)
-    s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-alt-geraet"})
-    with connect() as c:
-        nd = c.execute("SELECT COUNT(*) FROM device_login WHERE uid='zf-adm' AND prefix='hkd_alt'").fetchone()[0]
-    ok(f"2777: gekoppeltes Geraet bekommt erst nach der Einrichtung eine Sitzung (/app/resume 403, bleibt gekoppelt) ({s})",
-       s == 403 and json.loads(raw).get("code") == "mfa_setup_required" and nd == 1, raw[:200])
+    if not STRICT:                     # wie vor 2777 (Schalter aus)
+        ok("... nicht ausgesperrt (API geht)", wn.api("GET", "/api/notes")[0] == 200)
+        ok("Upgrade-Pfad: bestehende Sitzung bleibt gueltig", oldsess.api("GET", "/api/notes")[0] == 200 and oldsess.req("GET", "/")[0] == 200)
+        s, _, _ = Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-alt-geraet"})
+        ok("Upgrade-Pfad: gekoppeltes Geraet bleibt angemeldet (/app/resume)", s == 200)
+    else:
+        s, d = wn.api("GET", "/api/notes")
+        ok(f"2777: nicht ausgesperrt, aber bis zur Einrichtung nur die Erlaubnisliste (API 403 mfa_setup_required, {s})",
+           s == 403 and d.get("code") == "mfa_setup_required" and wn.api("GET", "/api/account/security")[0] == 200, d)
+        s, d = oldsess.api("GET", "/api/notes")
+        ok(f"2777: bestehende Sitzung von vor der Richtlinie ebenso gesperrt ({s}, / -> {oldsess.req('GET', '/')[1]})",
+           s == 403 and d.get("code") == "mfa_setup_required" and oldsess.req("GET", "/")[1] == "/security", d)
+        s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-alt-geraet"})
+        with connect() as c:
+            nd = c.execute("SELECT COUNT(*) FROM device_login WHERE uid='zf-adm' AND prefix='hkd_alt'").fetchone()[0]
+        ok(f"2777: gekoppeltes Geraet bekommt erst nach der Einrichtung eine Sitzung (/app/resume 403, bleibt gekoppelt) ({s})",
+           s == 403 and json.loads(raw).get("code") == "mfa_setup_required" and nd == 1, raw[:200])
     ok("... und das App-Geraet von oben auch", Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": dtok})[0] == 200)
     s, d = wn.api("POST", "/api/account/totp/setup")
     asec = base64.b32decode(d["secret"].replace(" ", ""))
@@ -403,8 +413,9 @@ def flows():
     ok("Admin richtet Authenticator ein -> Codes", s == 200 and len(d.get("recovery") or []) == 10)
     s, loc, _ = wn.req("GET", "/")
     ok("Danach: Dashboard ohne Umweg", s == 200)
-    ok("2777: danach sofort frei - alte Sitzung und gekoppeltes Geraet", oldsess.api("GET", "/api/notes")[0] == 200
-       and Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-alt-geraet"})[0] == 200)
+    if STRICT:
+        ok("2777: danach sofort frei - alte Sitzung und gekoppeltes Geraet", oldsess.api("GET", "/api/notes")[0] == 200
+           and Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-alt-geraet"})[0] == 200)
     s, d = wn.api("GET", "/api/account/security")
     ok(f"M3b: in dieser Sitzung angelegte Authenticator-App wird nicht zum Bestaetigen angeboten ({d.get('methods')})",
        s == 200 and d.get("totp") and d.get("methods") == ["password"])
@@ -640,8 +651,8 @@ def app_handoff_start(c):
 
 def policy_everywhere():
     """Richtlinie gilt konsequent (Bughunt 2, 2777): Admin-Bereich (Einrichtung dort, nicht ausgesperrt), neue App-Anmeldungen
-    bei "alle"; bestehende Admin-Sitzungen, Geraete und Sitzungen ohne Faktor erreichen nur noch die Einrichtung
-    (tests/zweifaktor_sperre.py). Standard "niemand" aendert nichts. Notfall per CLI."""
+    bei "alle"; bestehende Admin-Sitzungen, Geraete und Sitzungen bleiben - mit Schalter mfa_strict erreichen sie ohne
+    Faktor nur noch die Einrichtung (tests/zweifaktor_sperre.py). Standard "niemand" aendert nichts. Notfall per CLI."""
     auth.save_setting("mfa", {"require": "none", "oidc_mfa": False, "oidc_acr": ""}); settings_wait()
     # --- Standard (niemand): wie bisher -------------------------------------------------------------------------
     a0 = Client(A2, f"localhost:{PA}")
@@ -658,10 +669,13 @@ def policy_everywhere():
 
     # --- "nur Admins" ---------------------------------------------------------------------------------------------
     auth.save_setting("mfa", {"require": "admins", "oidc_mfa": False, "oidc_acr": ""}); settings_wait()
-    s, loc, _ = a0.req("GET", "/users")
-    s2, loc2, _ = a0.req("GET", "/login")
-    ok(f"Admins (2777): bestehende Admin-Sitzung ohne Faktor -> Einrichtung im Admin-Bereich ({loc}, {loc2})",
-       s == 303 and loc == "/login" and s2 == 303 and loc2 == "/login/2fa/setup")
+    if not STRICT:
+        ok("Admins: bestehende Admin-Sitzung bleibt gueltig", a0.req("GET", "/users")[0] == 200)
+    else:
+        s, loc, _ = a0.req("GET", "/users")
+        s2, loc2, _ = a0.req("GET", "/login")
+        ok(f"Admins (2777): bestehende Admin-Sitzung ohne Faktor -> Einrichtung im Admin-Bereich ({loc}, {loc2})",
+           s == 303 and loc == "/login" and s2 == 303 and loc2 == "/login/2fa/setup")
     ad = Client(A2, f"localhost:{PA}")
     s, loc, _ = ad.post("/login", {"username": "zf-adm2", "password": PW})
     ok(f"Admins: Admin ohne Faktor -> Einrichtung im Admin-Bereich ({loc})", s == 303 and loc == "/login/2fa/setup")
@@ -698,11 +712,16 @@ def policy_everywhere():
         c.execute("INSERT INTO device_login (uid, uname, name, hash, prefix, created) VALUES ('zf-plain','zf-plain','alt',?, 'hkd_plain', ?)",
                   (hashlib.sha256(b"hkd_zf-plain-geraet").hexdigest(), time.time()))
     auth.save_setting("mfa", {"require": "all", "oidc_mfa": False, "oidc_acr": ""}); settings_wait()
-    s, d = pl.api("GET", "/api/notes")
-    ok(f"Alle (2777): bestehende Sitzung ohne Faktor -> API 403 mfa_setup_required ({s})", s == 403 and d.get("code") == "mfa_setup_required", d)
-    s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-plain-geraet"})
-    ok(f"Alle (2777): gekoppeltes Geraet ohne Faktor -> /app/resume 403 mfa_setup_required ({s})",
-       s == 403 and json.loads(raw).get("code") == "mfa_setup_required", raw[:200])
+    if not STRICT:
+        ok("Alle: bestehende Sitzung ohne Faktor -> API geht weiter", pl.api("GET", "/api/notes")[0] == 200)
+        ok("Alle: gekoppeltes Geraet ohne Faktor bleibt (/app/resume)",
+           Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-plain-geraet"})[0] == 200)
+    else:
+        s, d = pl.api("GET", "/api/notes")
+        ok(f"Alle (2777): bestehende Sitzung ohne Faktor -> API 403 mfa_setup_required ({s})", s == 403 and d.get("code") == "mfa_setup_required", d)
+        s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-plain-geraet"})
+        ok(f"Alle (2777): gekoppeltes Geraet ohne Faktor -> /app/resume 403 mfa_setup_required ({s})",
+           s == 403 and json.loads(raw).get("code") == "mfa_setup_required", raw[:200])
     s, d = pl.api("POST", "/api/settings/pair")
     ok(f"Alle: QR-Kopplung erzeugen ohne Faktor -> 403 mit Hinweis ({str(d.get('error'))[:50]}…)", s == 403 and d.get("mfa_setup") is True
        and "/security" in d.get("url", ""))

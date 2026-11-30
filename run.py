@@ -123,10 +123,13 @@ def mfa_policy(value):
         cur["require"] = value
         auth.save_setting("mfa", cur)
     print(f"2FA verlangen: {cur.get('require') or 'none'}" + (" (gespeichert, gilt im laufenden Saga nach spätestens 5 Sekunden)" if value else ""))
+    # 2777: strenge Sperre (nur Einrichtung erreichbar) - eigener Schalter, Notausgang: python run.py einstellen mfa_strict=0
+    print(f"Strenge Sperre (mfa_strict): {'an' if auth.settings(fresh=True).get('mfa_strict') is True else 'aus'}")
 
 
 _SETTABLE = {"calls.horn": bool, "calls.horn_all": bool, "calls.horn_builtin": bool, "calls.horn_from": int,
-             "chat_v3": bool, "chat_unfurl": bool}
+             "chat_v3": bool, "chat_unfurl": bool,
+             "mfa_strict": bool}                          # 2777: strenge 2FA-Sperre (erst nach dem App-Update einschalten)
 
 
 def set_settings(args):

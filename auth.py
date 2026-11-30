@@ -97,6 +97,10 @@ DEFAULTS = {
     # Anmeldung zur Einrichtung gefuehrt); oidc_mfa = SSO-Anmeldung nur mit Mehr-Faktor beim Anbieter (amr/acr),
     # oidc_acr = zusaetzlich akzeptierte acr-Werte (Komma-getrennt, werden auch als acr_values angefragt)
     "mfa": {"require": "none", "oidc_mfa": False, "oidc_acr": ""},
+    # Strenge 2FA-Sperre (2.6, Bugs-DB 2777/2787, saga/mfa_gate.py): an = wer verlangt wird und keinen Faktor hat, erreicht
+    # nur noch die Einrichtung (auch bestehende Sitzungen, Geraete, Schluessel, Hintergrundarbeit). Erst einschalten, wenn
+    # die Apps aktualisiert sind (403 mfa_setup_required, WebSocket 4430). Eigener Schluessel: "mfa" speichern laesst ihn stehen
+    "mfa_strict": False,
     # Profilbilder (2.1, saga/avatars.py): Gravatar (vom Server abgeholt und zwischengespeichert, je Person abschaltbar),
     # Bild aus dem Anmeldedienst (OIDC-Claim "picture", LDAP jpegPhoto/thumbnailPhoto)
     "avatar": {"gravatar": True, "oidc_picture": False, "ldap_photo": False},

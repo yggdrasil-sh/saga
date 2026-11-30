@@ -4,7 +4,8 @@ UMG_ALLOWED = "Freigegebene interne Hosts" (Attrappen). UMG_MESH_MAX=3 senkt die
 Mesh-Grenze (z. B. browser_meeting_gruppe ueber den Knoten: vier Personen > 3 -> Knoten statt Mesh-Rueckfall).
 UMG_HORN=1: alle Anrufe ueber den eingebauten Knoten (Art knoten); UMG_HORN=0: calls.horn_all aus (Mesh, browser_raum.js).
 UMG_FIRST_STEPS (Standard nein): Trigger, der jedem neuen Konto "Erste Schritte" mit Nein beantwortet; "frage" = ohne, dazu
-das frische Konto w0-fs (SAGA_FS_USER, browser_leere_zustaende.js; Bugs-DB 2478).
+das frische Konto w0-fs (SAGA_FS_USER, browser_leere_zustaende.js; Bugs-DB 2478). UMG_MFA_STRICT=1: strenge 2FA-Sperre
+(Server-Schalter mfa_strict, Bugs-DB 2777) an.
 Aufruf: PYTHONPATH=. python tools/testumgebung/konten.py <datei>"""
 import base64, json, os, shlex, sys
 from itsdangerous import TimestampSigner
@@ -49,6 +50,8 @@ elif os.environ.get("UMG_HORN") == "0":        # 2722: Mesh-Reihen (browser_raum
     c = dict(auth.settings(fresh=True).get("calls") or {})   # horn_all ab Werk an, ohne Merker horn_all_y gilt es als an
     c.update(horn_all=False, horn_all_y=True)
     auth.save_setting("calls", c)
+if os.environ.get("UMG_MFA_STRICT") == "1":    # 2777: strenge 2FA-Sperre (Server-Schalter mfa_strict) fuer diesen Lauf an
+    auth.save_setting("mfa_strict", True)
 if os.environ.get("UMG_MESH_MAX"):          # niedrigere Mesh-Grenze (calls.endpoints_video/audio): Gruppen ueber der Grenze laufen ueber
     c = dict(auth.settings(fresh=True).get("calls") or {})   # den Knoten, auch wenn Geraete-caps noch fehlen (_old_members)
     n = int(os.environ["UMG_MESH_MAX"])

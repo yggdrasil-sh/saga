@@ -39,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 
 import auth
 from db import clean_line, connect as _db
-from saga import apitok, bus, netguard, notify
+from saga import apitok, bus, mfa_gate, netguard, notify
 from saga.core import E, RESTORE_TEST, _api_guard, _bad, _body, _json_load, local_ref, t, user_info
 from saga.sharing import Access, is_remote, names
 from version import VERSION
@@ -58,6 +58,7 @@ TIMEOUT = 5.0
 READ_MAX = 1024
 PARALLEL = 4
 LOG_KEEP = 50
+HOLD = 60.0                     # 2787: Konto ohne verlangten zweiten Faktor (Schalter mfa_strict) - so oft erneut nachsehen
 TREE_MAX = 50                                                   # Teilbaum in den Papierkorb: hoechstens so viele Meldungen
 
 
@@ -473,6 +474,10 @@ def deliver(did):
     with _db() as c, c:
         why = None if h["active"] else "inactive"
         why = why or _hook_ok(c, h)
+        if not why and mfa_gate.pending(h["uid"]):
+            # 2787: zurueckhalten, nicht verwerfen - kein Versuch, kein Fehler; nach der Einrichtung geht es weiter
+            c.execute("UPDATE webhook_delivery SET next_try=?, locked_until=NULL WHERE id=?", (now + HOLD, did))
+            return
         body, reason = (None, why) if why else _payload(c, d[:8], h["uid"], h["roots"])
         if body is None:
             c.execute("UPDATE webhook_delivery SET status='dropped', last_error=?, done=?, locked_until=NULL WHERE id=?", (reason or "", now, did))

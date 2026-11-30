@@ -28,7 +28,8 @@ Ereignisse (event: ..., data: JSON) - die Rechte werden beim VERSAND geprueft (s
                    fremder Seiten erneut geprueft, sonst {full} ohne IDs. Ausschluss je Tab (?tab= / X-Saga-Tab) bzw. Geraet
   presence         {note_id, users:[{username, name, editing, block, color}]}   block/color: 2.5 (P3), fokussierter Block
   reset            {}                                  Wiederaufnahme nicht moeglich (Neustart/zu alt): alles neu laden
-  bye              {reason: limit|auth|account|shutdown}   Server beendet die Verbindung
+  bye              {reason: limit|auth|account|shutdown|refresh|mfa, code?}   Server beendet die Verbindung; mfa (2777,
+                   nur mit Server-Schalter mfa_strict): zweiter Faktor verlangt, code mfa_setup_required - nicht neu verbinden
   chat.message     {chat_id, seq, id, sender}          Chat (1.5), an die Mitglieder - nie Inhalt
   chat.deleted     {chat_id, id, seq} · chat.read {chat_id, seq} (eigene Tabs) · chat.typing {chat_id, user}
   chat.changed     {chat_id} (Mitglieder/Name/Frist) · chat.link {id, approved?, gone?} · chat.device {id, revoked}
@@ -518,6 +519,17 @@ def _resolve(kind, p, aud, pres):
     return out
 
 
+def open_uids():
+    """Konten mit offener Verbindung (saga.mfa_gate.sweep, in der Event-Schleife)."""
+    return list(_clients)
+
+
+def close_user(uid, reason):
+    """Alle Verbindungen eines Kontos mit bye {reason} schliessen (Event-Schleife; 2777: reason "mfa")."""
+    for cl in list(_clients.get(uid, ())):
+        cl.close(reason)
+
+
 def _drop_user(uid):
     """Konto geloescht: Verbindungen schliessen, Anwesenheit und Puffer weg."""
     if not uid:
@@ -717,7 +729,8 @@ async def api_events(request: Request):
                 except asyncio.TimeoutError:
                     msg = ""
                 if msg is None:
-                    yield _fmt("bye", {"reason": cl.bye or "closed"})
+                    # 2777: mfa = zweiter Faktor verlangt (saga.mfa_gate.sweep) - mit Code wie die 403-Antworten
+                    yield _fmt("bye", {"reason": cl.bye or "closed"} | ({"code": "mfa_setup_required"} if cl.bye == "mfa" else {}))
                     return
                 if msg:
                     yield msg

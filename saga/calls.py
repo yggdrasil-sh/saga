@@ -102,7 +102,7 @@ from fastapi.responses import JSONResponse
 
 import auth
 from db import connect as _db
-from saga import bus, chat, clientos, horn, horn_bridge, horn_web, notify
+from saga import bus, chat, clientos, horn, horn_bridge, horn_web, mfa_gate, notify
 from saga.core import SECRET, _bad, _body, local_ref, t
 from saga import sharing, testclock, user_status
 from saga.sharing import names
@@ -2886,6 +2886,39 @@ def tick(now=None):
         c.execute("DELETE FROM chat_call WHERE state='ended' AND ended<?", (now - KEEP_S,))
         if len(_OWN) > 5000:
             _OWN.clear()
+    if mfa_gate.active():
+        n += _tick_mfa(now)
+    return n
+
+
+def _tick_mfa(now):
+    """2777 (Schalter mfa_strict): Konto ohne verlangten zweiten Faktor (Schalter eben an, Richtlinie verschaerft, Faktor
+    zurueckgesetzt) - laufende und klingelnde Anrufe dieses Servers wie bei einem abgemeldeten Geraet beenden ("gone"):
+    1:1 ganz, im Gruppenanruf verlassen die Endpunkte dieser Person (Knoten: horn.kick in _leave). Anrufe, die ein anderer
+    Server fuehrt, enden dort ueber die fehlenden Lebenszeichen (/alive ist gesperrt). -> Anzahl beendeter Anrufe."""
+    with _db() as c:
+        who = {u for (u,) in c.execute(
+            "SELECT caller FROM chat_call WHERE state<>'ended' AND kind='dm' UNION SELECT callee FROM chat_call WHERE state<>'ended' "
+            "AND kind='dm' UNION SELECT l.who FROM chat_call_leg l JOIN chat_call k ON k.id=l.call_id WHERE l.state='active' "
+            "AND k.state<>'ended' AND k.kind='group' AND k.lead IS NULL").fetchall() if u}
+    bad = [u for u in who if mfa_gate.pending(u)]
+    if not bad:
+        return 0
+    n = 0
+    with _db() as c, c:
+        for call in [_row(r) for r in c.execute(
+                f"SELECT {C_COLS} FROM chat_call WHERE state<>'ended' AND kind='dm' AND (caller = ANY(?) OR callee = ANY(?)) "
+                "FOR UPDATE SKIP LOCKED", (bad, bad)).fetchall()]:
+            call["_connected"] = call["state"] == "active"
+            n += bool(_finish(c, call, "gone", now))
+            _OWN.discard(call["id"])
+        for cid, dev in c.execute(
+                "SELECT l.call_id, l.device FROM chat_call_leg l JOIN chat_call k ON k.id=l.call_id WHERE l.state='active' "
+                "AND k.state<>'ended' AND k.kind='group' AND k.lead IS NULL AND l.who = ANY(?)", (bad,)).fetchall():
+            call = _load(c, cid, lock=True)
+            if call and call["state"] != "ended":
+                n += bool(_leave(c, call, dev, now, "gone")) and _load(c, cid)["state"] == "ended"
+    print(f"call: Anrufe von {len(bad)} Konto/Konten ohne verlangten zweiten Faktor beendet bzw. verlassen ({n} beendet)", flush=True)
     return n
 
 

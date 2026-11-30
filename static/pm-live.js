@@ -23,7 +23,7 @@
   var REMOTE = 'hk-remote';                           // Herkunft eingehender Updates (nicht senden, nicht ins Undo)
   var KIND = { HELLO: 1, SUB: 2, UNSUB: 3, SYNC1: 4, SYNC2: 5, UPDATE: 6, AW: 7, REJECT: 8, BYE: 9, ERROR: 10, PING: 11, PONG: 12, ACK: 13 };
   var PALETTE = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
-  var PERMANENT = { 4403: 'off', 4400: 'origin', 4426: 'proto' };
+  var PERMANENT = { 4403: 'off', 4400: 'origin', 4426: 'proto', 4430: 'mfa' };   // 4430: zweiter Faktor verlangt (2777)
   var X = null, YB = null, Y = null;                 // Bausteine des Kern-Editors, window.SagaY, SagaY.Y
   var FEAT = { live: null, at: 0 };                  // GET /api/version -> features enthaelt live1
   var W = { ws: null, open: false, fails: 0, off: false, delay: 1000, timer: null, ping: null, pong: null, hello: null, hold: 0 };
@@ -149,9 +149,10 @@
     clearTimeout(W.ping); clearTimeout(W.pong);
     if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; }
     log('zu', code);
-    if (PERMANENT[code]) {
+    if (PERMANENT[code] || (window.HK && HK.mfaBlocked)) {
       W.off = true; FEAT.live = null;                  // erst nach neuem GET /api/version wieder versuchen
       if (PG) toStufe1('closed-' + code, true);
+      if (code === 4430 && window.HK && HK.mfaSetup) HK.mfaSetup();   // 2777: zur Einrichtung, nicht neu verbinden
       return;
     }
     if (PG) toStufe1('closed-' + code, false);
@@ -159,6 +160,7 @@
   }
   function failed(code) {
     W.fails++;
+    if (window.HK && HK.mfaBlocked) return;            // 2777: zweiter Faktor verlangt - kein Wiederverbinden
     var d = code === 4429 ? 5000 + Math.random() * 25000 : code === 1012 ? 1000 + Math.random() * 4000 : W.delay;
     W.delay = Math.min(30000, W.delay * 2);
     if (!PG || !PG.want) return;                       // ohne offene Seite erst beim naechsten Oeffnen

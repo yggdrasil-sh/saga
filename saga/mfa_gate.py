@@ -24,8 +24,19 @@ Ausserhalb des Routings (eigene ASGI-Wege) rufen dieselbe Pruefung pending(): We
 /app/device, /api/settings/tokens, Code-Tausch) bleiben als zweite Linie. Der Admin-Bereich (eigener Port, admin.py)
 nutzt pending() fuer bestehende Admin-Sitzungen.
 
-Kosten: Richtlinie "niemand" (Standard) = ein Blick in den Einstellungs-Zwischenspeicher je Anfrage, keine Datenbank.
-Sonst Erlaubnisliste zuerst, dann die Kennungen (im Thread); "hat einen Faktor" merkt sich OK_TTL Sekunden."""
+Server-Schalter (Entscheidung 30.11. abends): Die Sperre wirkt nur, wenn die Einstellung "mfa_strict" an ist (Standard
+AUS; Admin-Bereich > Allgemein > Zweiter Faktor bzw. "python run.py einstellen mfa_strict=1"). Aus = alles wie vor 2777:
+pending() ist immer False, gate() laesst alles durch, die Einzelpruefungen aus 2710 antworten wie bisher (ohne code).
+Erst einschalten, wenn die Apps mfa_setup_required/4430 kennen (Bugs-DB 2786).
+
+Hintergrund (Bugs-DB 2787, gleicher Schalter): solange pending(uid) gilt, halten saga.webhooks (Zustellung zurueckgestellt,
+nicht verworfen), saga.push (keine Mitteilungen, auch nicht an alte Abos) und saga.jobs (Auftraege der Kollegin ruhen)
+an; nach der Einrichtung laufen sie von selbst wieder an. Schon offene Verbindungen schliesst sweep() (Live-Kanal mit
+bye {reason: "mfa", code}, /api/push/stream mit 4430; /api/collab prueft selbst nach), laufende Anrufe beendet
+saga.calls.tick - gleich, ob der Schalter, die Richtlinie oder ein zurueckgesetzter Faktor den Ausschlag gab.
+
+Kosten: Schalter aus oder Richtlinie "niemand" (Standard) = ein Blick in den Einstellungs-Zwischenspeicher je Anfrage,
+keine Datenbank. Sonst Erlaubnisliste zuerst, dann die Kennungen (im Thread); "hat einen Faktor" merkt sich OK_TTL Sekunden."""
 import asyncio
 import json
 import time
@@ -44,6 +55,8 @@ CODE = "mfa_setup_required"
 SETUP = "/security"
 WS_CLOSE = 4430                      # WebSocket: Einrichtung verlangt (nicht neu verbinden, bis die Person handelt)
 OK_TTL = 10.0                        # "Konto hat einen Faktor" so lange merken (Zuruecksetzen durch den Admin wirkt danach)
+SWEEP = 15.0                         # offene Verbindungen gesperrter Konten so oft suchen (sweep)
+FEATURE = "mfagate1"                 # in /api/version nur bei eingeschaltetem Schalter (app.py)
 
 
 def _oauth_start(scope):
@@ -103,14 +116,39 @@ class SetupRequired(Exception):
         self.uid = uid
 
 
+# --- Schalter ------------------------------------------------------------------------------------------------------
+def strict():
+    """Server-Schalter "strenge Sperre" (Einstellung mfa_strict, Standard aus)."""
+    return auth.settings().get("mfa_strict") is True
+
+
+def active():
+    """Sperre wirksam: Schalter an und die Richtlinie verlangt einen Faktor (admins/all)."""
+    return strict() and mfa.policy().get("require") != "none"
+
+
+def features():
+    """Feature-Eintrag fuer /api/version: nur, solange der Schalter an ist (Apps erwarten dann code/4430)."""
+    return [FEATURE] if strict() else []
+
+
+def _active_now():
+    """active() ohne Datenbank, wenn die Einstellungen gerade zwischengespeichert sind (sonst None)."""
+    c = auth._settings_cache
+    if c.get("v") is not None and time.time() - c.get("t", 0) < 5:
+        return active()
+    return None
+
+
 # --- Wer ist gesperrt? ---------------------------------------------------------------------------------------------
 _ok = {}                             # uid -> Zeitpunkt, zu dem das Konto einen Faktor hatte
 
 
 def pending(uid):
-    """Verlangt die Richtlinie fuer uid einen zweiten Faktor, den das Konto noch nicht hat? (wie mfa.setup_needed,
-    mit kurzem Gedaechtnis fuer "hat einen Faktor"; "keinen" wird nie gemerkt - nach der Einrichtung gilt sie sofort)."""
-    if not uid:
+    """Schalter an und die Richtlinie verlangt fuer uid einen zweiten Faktor, den das Konto noch nicht hat? (wie
+    mfa.setup_needed, mit kurzem Gedaechtnis fuer "hat einen Faktor"; "keinen" wird nie gemerkt - nach der Einrichtung
+    gilt sie sofort). Schalter aus: immer False."""
+    if not uid or not strict():
         return False
     info = user_info(uid)
     if not info or not mfa.required(info):
@@ -212,20 +250,13 @@ def allowed(scope):
     return ent[1] is None or bool(ent[1](scope))
 
 
-def _require_now():
-    """Richtlinie ohne Datenbank, wenn die Einstellungen gerade zwischengespeichert sind (sonst None)."""
-    c = auth._settings_cache
-    if c.get("v") is not None and time.time() - c.get("t", 0) < 5:
-        return mfa.policy().get("require")
-    return None
-
-
 async def gate(conn: HTTPConnection):
-    """Abhaengigkeit jeder Route (app.py): Konto mit offener Pflicht-Einrichtung -> SetupRequired (ausser Erlaubnisliste)."""
-    req = _require_now()
-    if req is None:
-        req = (await asyncio.to_thread(mfa.policy)).get("require")
-    if req == "none":
+    """Abhaengigkeit jeder Route (app.py): Konto mit offener Pflicht-Einrichtung -> SetupRequired (ausser Erlaubnisliste).
+    Schalter aus oder Richtlinie "niemand": sofort durch."""
+    on = _active_now()
+    if on is None:
+        on = await asyncio.to_thread(active)
+    if not on:
         return
     scope = conn.scope
     if allowed(scope):
@@ -282,3 +313,52 @@ async def handler(conn, exc):
                 ses["mfa_next"] = _target(conn)
         return RedirectResponse(SETUP, status_code=303, headers={"Cache-Control": "no-store"})
     return block_json()
+
+
+# --- Schon offene Verbindungen (Schalter an, Richtlinie verschaerft, Faktor zurueckgesetzt) -------------------------
+def _open_uids():
+    """Konten mit offener Verbindung in diesem Prozess (Live-Kanal, /api/push/stream). In der Event-Schleife."""
+    from saga import live, push_stream       # hier: beide importieren dieses Modul
+    return set(live.open_uids()) | set(push_stream.open_uids())
+
+
+async def sweep():
+    """Offene Verbindungen gesperrter Konten schliessen -> Anzahl Konten. Live-Kanal: bye {reason: "mfa", code};
+    /api/push/stream: 4430 (ueber push_stream._forget -> _still_ok). /api/collab prueft bei jeder Nachpruefung selbst
+    (pending in check), laufende Anrufe beendet saga.calls.tick."""
+    if not await asyncio.to_thread(active):
+        return 0
+    uids = _open_uids()
+    if not uids:
+        return 0
+    bad = await asyncio.to_thread(lambda: [u for u in uids if pending(u)])
+    if bad:
+        from saga import live, push_stream
+        for u in bad:
+            live.close_user(u, "mfa")
+            push_stream._forget(u)
+        print(f"mfa-gate: offene Verbindungen von {len(bad)} Konto/Konten ohne verlangten zweiten Faktor geschlossen", flush=True)
+    return len(bad)
+
+
+_S = {"task": None}
+
+
+async def _loop():
+    while True:
+        await asyncio.sleep(SWEEP)
+        try:
+            await sweep()
+        except Exception as ex:  # noqa: BLE001 - Datenbank kurz weg: naechster Durchlauf
+            print(f"mfa-gate: {type(ex).__name__}: {ex}", flush=True)
+
+
+def start():
+    if _S["task"] is None:
+        _S["task"] = asyncio.create_task(_loop())
+
+
+def stop():
+    if _S["task"] is not None:
+        _S["task"].cancel()
+        _S["task"] = None

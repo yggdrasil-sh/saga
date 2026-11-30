@@ -874,6 +874,10 @@ async def settings_post(request: Request):
     req = f.get("mfa_require") if f.get("mfa_require") in ("none", "admins", "all") else "none"
     acr = ", ".join(a for a in (x.strip() for x in _s(f, "mfa_oidc_acr", 300).split(",")) if re.fullmatch(r"[\w.:/#-]{1,100}", a))
     auth.save_setting("mfa", {"require": req, "oidc_mfa": _on(f, "mfa_oidc"), "oidc_acr": acr})
+    strict_was = auth.settings().get("mfa_strict") is True
+    auth.save_setting("mfa_strict", _on(f, "mfa_strict"))                  # 2777: strenge Sperre (Standard aus)
+    if strict_was != _on(f, "mfa_strict"):
+        print(f"admin: {me['username']} strenge 2FA-Sperre {'an' if _on(f, 'mfa_strict') else 'aus'}", flush=True)
     av_old = dict(auth.settings(fresh=True).get("avatar") or {})
     av_new = {"gravatar": _on(f, "avatar_gravatar"), "oidc_picture": _on(f, "avatar_oidc"), "ldap_photo": _on(f, "avatar_ldap")}
     auth.save_setting("avatar", av_new)

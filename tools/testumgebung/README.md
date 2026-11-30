@@ -86,7 +86,8 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   `knoten`; `0` „Alle Anrufe über Knoten“ aus, Mesh), `UMG_CALDAV`, `UMG_FIRST_STEPS`, `UMG_SERVER` (`0` ohne Server),
   `UMG_PYX` (PYTHONPATH der Reihe), `UMG_MESH_MAX` (Mesh-Grenze
   senken, z. B. `3` für `browser_meeting_gruppe.js` über `knoten` – sonst fällt die Vierer-Gruppe oft auf Mesh zurück, solange
-  die Chat-Geräte ihre Fähigkeiten noch nicht gemeldet haben); alles andere geht an die Reihe.
+  die Chat-Geräte ihre Fähigkeiten noch nicht gemeldet haben), `UMG_MFA_STRICT` (`1` strenge 2FA-Sperre `mfa_strict` an,
+  für Läufe in beiden Schalterzuständen, z. B. `zweifaktor.py`); alles andere geht an die Reihe.
 - Abbrechen: den Aufruf beenden, dann `umgebung.sh stop <slot>` – beendet nur die Prozesse im Namensraum
   (auch `timeout`/Chromium in eigenen Prozessgruppen); ein neuer Lauf auf demselben Slot räumt ebenso vorher auf.
 - Weitere Reihen mit den Werkzeugen von saga-test: `backup_extern.py`/`backup_persoenlich.py` (`age` aus `UMG_GOBIN`

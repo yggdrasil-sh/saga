@@ -18,9 +18,13 @@ router = APIRouter()
 
 
 def _mfa_block():
-    """Neue App-Anmeldung (QR-Kopplung, Code-Tausch) bzw. Erneuerung (/app/resume), solange die Richtlinie einen Faktor
-    verlangt, den das Konto nicht hat: 403 mit code mfa_setup_required (2777, wie die zentrale Sperre saga.mfa_gate)."""
-    return mfa_gate.block_json()
+    """Neue App-Anmeldung (QR-Kopplung), solange die Richtlinie einen Faktor verlangt, den das Konto nicht hat.
+    Schalter mfa_strict aus: bestehende Geraete-Anmeldungen (/app/resume) und Sitzungen bleiben davon unberuehrt (wie bisher).
+    Schalter an (2777): auch /app/resume, Antwort mit code mfa_setup_required wie die zentrale Sperre saga.mfa_gate."""
+    if mfa_gate.strict():
+        return mfa_gate.block_json()
+    return JSONResponse({"error": t("Dein Admin verlangt einen zweiten Faktor – bitte richte zuerst im Browser unter „Anmeldung & Sicherheit“ einen Passkey oder eine Authenticator-App ein."),
+                         "mfa_setup": True, "url": BASE_URL + "/security"}, status_code=403, headers={"Cache-Control": "no-store"})
 
 
 # =====================================================================================
@@ -275,8 +279,8 @@ async def app_resume(request: Request):
         with _db() as c, c:
             _drop_devices(c, r[1], [r[0]])
         return _bad(t("Kein Zugriff"), 403)
-    if mfa_gate.pending(r[1]):                    # 2777: Geraet bleibt angemeldet, bekommt aber erst nach der Einrichtung
-        return _mfa_block()                       # wieder eine Sitzung (Schluessel steht im Koerper - die Sperre sieht ihn nicht)
+    if mfa_gate.pending(r[1]):                    # 2777 (nur mit Schalter): Geraet bleibt angemeldet, bekommt aber erst nach
+        return _mfa_block()                       # der Einrichtung wieder eine Sitzung (Schluessel im Koerper - die Sperre sieht ihn nicht)
     with _db() as c, c:
         c.execute("UPDATE device_login SET last_used=? WHERE id=?", (time.time(), r[0]))
         if key.startswith("hk_") and len(key) <= 120:      # die App nennt ihren Widget-Schluessel -> dem Geraet zuordnen

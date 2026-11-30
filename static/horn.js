@@ -457,6 +457,18 @@
     var j = Math.min(1, Math.max(0, +jitter || 0));
     return Math.floor(base * (1 + 0.25 * j));
   }
+  // 2777 (Server-Schalter mfa_strict): Admin verlangt einen zweiten Faktor, das Konto hat keinen - 403 code
+  // mfa_setup_required. Nie wiederholen: die Warteschlange haelt an (RateQueue.halt), die Seite geht zur Einrichtung.
+  var MFA_CODE = 'mfa_setup_required';
+  function mfaBlocked(e) {
+    return !!(e && e.status === 403 && ((e.data && e.data.code) || e.code) === MFA_CODE);
+  }
+  // Entscheidung nach einem Fehler auf POST /signal: Wartezeit in ms bis zur Wiederholung oder null (nie: 403
+  // mfa_setup_required und alles ausser 429; sonst rateDelay mit retry_after)
+  function rateStep(e, attempt, jitter) {
+    if (!e || mfaBlocked(e) || e.status !== 429) return null;
+    return rateDelay(rateRetryAfter(e), attempt, jitter);
+  }
   // Nur Schluessel (fkey) und Zustand (state) lohnen eine Wiederholung; bodies = {ziel: JSON-Text}
   function resendable(bodies) {
     var out = {};
@@ -479,6 +491,7 @@
   function RateQueue() { this.m = Object.create(null); this.last = Object.create(null); this.n = 0; }
   RateQueue.prototype.park = function (bodies, since) {
     var t = ++this.n, m = this.m, last = this.last;
+    if (this.off) return t;
     since = +since || 0;
     Object.keys(bodies || {}).forEach(function (d) {
       var k = rateKind(bodies[d]); if (!k) return;
@@ -498,6 +511,7 @@
   };
   RateQueue.prototype.due = function (token, live, here, active) {
     var m = this.m, out = {};
+    if (this.off) return out;
     Object.keys(m).forEach(function (key) {
       var x = m[key]; if (x.token !== token) return;
       if (active && live.indexOf(x.d) >= 0 && x.d !== here) out[x.d] = x.body;
@@ -506,6 +520,8 @@
     return out;
   };
   RateQueue.prototype.clear = function () { this.m = Object.create(null); this.last = Object.create(null); };
+  // 2777: zweiter Faktor verlangt - nichts mehr zurueckstellen und nichts mehr faellig (bis die Seite neu geladen ist)
+  RateQueue.prototype.halt = function () { this.off = true; this.clear(); };
 
   // 2441 (Entscheidung 30.11.): Antworten auf Nachforderungen (fkey-ack ok:false) - der Sender sammelt sie RESEND.MS plus
   // Streuung 0 ... RESEND.JIT ms und schickt den neuesten Schluessel an alle Anfragenden in EINER Anfrage (100 Empfaenger,
@@ -563,6 +579,7 @@
               TxGov: TxGov, txPlan: txPlan, RC: RC, Reconnect: Reconnect, reconnectList: reconnectList, retryAfterMs: retryAfterMs,
               fastProbe: fastProbe, curRtts: curRtts, cpuHold: cpuHold, SIG: SIG, sigKind: sigKind,
               RATE: RATE, rateRetryAfter: rateRetryAfter, rateDelay: rateDelay, resendable: resendable, RateQueue: RateQueue,
+              MFA_CODE: MFA_CODE, mfaBlocked: mfaBlocked, rateStep: rateStep,
               RESEND: RESEND, ResendQueue: ResendQueue };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SagaHorn = api;

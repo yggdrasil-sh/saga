@@ -50,7 +50,7 @@ from fastapi.responses import JSONResponse, Response
 
 import auth
 from db import connect as _db
-from saga import bus, i18n, netguard, notify, push_relay, push_stream, testclock, user_status
+from saga import bus, i18n, mfa_gate, netguard, notify, push_relay, push_stream, testclock, user_status
 from saga.core import ASSET_V, BASE_URL, HERE, RESTORE_TEST, TZ, _api_guard, _bad, _body, _json_load, _tok_hash, account_lang, t, title
 from saga.netguard import Blocked, guarded_client, is_public
 
@@ -649,6 +649,8 @@ def enqueue(c, uid, kind, actor=None, ref=None, data=None, replaces=None, delay=
     info = auth.user_info(uid)
     if info is None:
         return 0
+    if mfa_gate.pending(uid):
+        return 0                          # 2787 (Schalter mfa_strict): zweiter Faktor verlangt - keine Mitteilungen bis zur Einrichtung
     subs = _route(c, _subs(c, uid, info.get("epoch"), srv), kind)
     if not subs or c.execute("SELECT COUNT(*) FROM push_queue WHERE uid=?", (uid,)).fetchone()[0] >= QUEUE_MAX:
         return 0
@@ -1328,6 +1330,8 @@ def run_once(limit=20):
             with _db() as c:
                 row = c.execute(f"SELECT {SUB_COLS}, lang, caps, device_id FROM push_sub WHERE id=? AND uid=?", (sid, uid)).fetchone()
                 sub = tuple(row[:8]) if row else None
+                if sub and mfa_gate.pending(uid):
+                    sub = None            # 2787: vorgemerkt, bevor die Pflicht galt - verwerfen (auch nichts an alte Abos)
                 msg = message(c, uid, kind, ref, actor, _json_load(data, {}), sub[2], bool(sub[4]), created, lang=row[8],
                               sub=sub_info(row) if kind in JOB_KINDS or kind == JOB_UPDATE else None) if sub else None
             verdict, detail = send(sub, msg) if msg else ("drop", "")

@@ -255,6 +255,11 @@ def _forget(uid, did=None):
         pass
 
 
+def open_uids():
+    """Konten mit offener Verbindung (saga.mfa_gate.sweep, in der Event-Schleife)."""
+    return {cl.uid for cl in _conns.values()}
+
+
 def drop_sub(sid):
     """Abo entfernt (Abmelden, Geraeteliste, "gone"): Verbindung mit 4404 schliessen. Aus jedem Thread."""
     loop = _S["loop"]

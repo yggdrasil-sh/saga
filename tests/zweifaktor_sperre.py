@@ -9,8 +9,14 @@ und das noch keinen hat, erreicht nur die Einrichtung, Abmelden/Anmelden und das
   /api/push/stream), Adress-Tricks (//, %xx, Schraegstrich, HEAD, OPTIONS), Umgehungswege aus 2710 (OAuth-Zustimmung,
   /app/handoff, /app/device, App-Schluessel, /app/resume), Admin-Bereich, Richtlinie "niemand"/"Admins", SSO-Konto,
   Einrichtung und sofortige Freigabe danach.
+- Server-Schalter mfa_strict (Entscheidung 30.11. abends, Standard AUS): erst AUS - dann gilt nichts davon (alle
+  GET-Routen offen, /app/resume, WebSockets, Admin-Sitzung, Antworten ohne code, kein mfagate1), dann AN.
+- Schon offene Verbindungen beim Einschalten (Schalter an, Richtlinie verschaerft, Faktor zurueckgesetzt): Live-Kanal
+  bye mfa, /api/collab 4430, laufender Anruf endet (gone).
+- Hintergrund (Bugs-DB 2787): Webhook-Zustellung zurueckgehalten (nicht verworfen), Push an alte Abos verworfen ohne
+  Versand, Auftrag der Kollegin ruht ohne Fehlversuch - nach der Einrichtung geht es weiter.
 Wegwerf-Konten zs-*, raeumt auf. Umgebung: HK_TEST_BASE, HK_TEST_ADMIN, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
-import base64, hashlib, hmac, http.client, json, os, re, secrets, socket, struct, sys, time, urllib.parse
+import base64, hashlib, hmac, http.client, json, os, re, secrets, socket, struct, sys, threading, time, urllib.parse
 from itsdangerous import TimestampSigner
 import auth
 from db import connect
@@ -35,9 +41,9 @@ def ck(u, **extra):
     return S.sign(base64.b64encode(json.dumps(d).encode())).decode()
 
 
-def req(m, p, headers=None, body=None, base=B):
+def req(m, p, headers=None, body=None, base=B, timeout=30):
     """Rohe Anfrage (Pfad unveraendert, keine Normalisierung) -> (status, kopfzeilen, text)."""
-    c = http.client.HTTPConnection(base.hostname, base.port, timeout=30)
+    c = http.client.HTTPConnection(base.hostname, base.port, timeout=timeout)
     h = {"Host": base.netloc, "Accept-Language": "de"}
     h.update(headers or {})
     c.request(m, p, body=body, headers=h)
@@ -79,14 +85,20 @@ def policy(v):
     settings_wait()
 
 
+def strict(on):
+    auth.save_setting("mfa_strict", bool(on))
+    settings_wait()
+
+
 def cleanup():
     with connect() as c, c:
         for t in ("device_login", "app_token", "api_token", "user_kv", "app_code", "mfa_passkey", "mfa_totp", "mfa_recovery",
-                  "mfa_challenge", "note", "notification", "pair_code", "push_sub"):
+                  "mfa_challenge", "note", "notification", "pair_code", "push_queue", "push_sub", "webhook", "job"):
             try:
                 c.execute(f"DELETE FROM {t} WHERE uid LIKE 'zs-%'")
             except Exception as ex:  # noqa: BLE001 - Tabelle fehlt (aeltere DB)
                 print("cleanup", t, type(ex).__name__)
+        c.execute("DELETE FROM chat WHERE dm_key LIKE 'zs-%'")
         c.execute("DELETE FROM users WHERE username LIKE 'zs-%'")
         c.execute("DELETE FROM login_fail WHERE key LIKE '%zs-%'")
     auth.save_setting("mfa", {"require": "none", "oidc_mfa": False, "oidc_acr": ""})
@@ -184,6 +196,26 @@ def walk(who_sets):
                     leak.append(f"{m} {p} -> {s} {str(d)[:80]}")
         ok(f"Alle Routen mit {name}: {n} Anfragen, nur die Erlaubnisliste kommt durch ({len(leak)} durchgelassen)", not leak, leak[:12])
         ok(f"... Erlaubnisliste mit {name} nicht gesperrt ({len(wrong)})", not wrong, wrong[:8])
+
+
+def walk_off(who_sets):
+    """Schalter AUS: keine GET-Route (ohne /logout) ist gesperrt, keine Antwort traegt den Code (wie vor 2777). Nur GET -
+    andere Methoden wirken ohne Sperre wirklich (Loeschen, Abmelden ...). Ausgang offen (Stream) = nicht gesperrt."""
+    from fastapi.routing import APIRoute
+    rs = [r for r, _ in all_routes() if isinstance(r, APIRoute) and "GET" in r.methods and r.path not in ("/logout", "/api/events")]
+    for name, who in who_sets:
+        bad, n = [], 0
+        for r in rs:
+            p = fill(r.path)
+            n += 1
+            try:
+                st, hd, raw = req("GET", p, dict({"X-Saga": "1"}, **who), timeout=5)
+            except (socket.timeout, TimeoutError, OSError):
+                continue                           # Stream o. ae. - offen, also nicht gesperrt
+            d = jget(raw)
+            if blocked(st, d) or (isinstance(d, dict) and d.get("code") == CODE) or (st == 303 and hd.get("location") == "/security"):
+                bad.append(f"GET {p} -> {st}")
+        ok(f"AUS: alle {n} GET-Routen mit {name} ohne Sperre ({len(bad)} gesperrt)", not bad, bad[:10])
 
 
 # --- WebSocket (roh, ohne Bibliothek) ------------------------------------------------------------------------------
@@ -346,6 +378,292 @@ def flows(kp):
     ok(f"... /api/collab ohne 4430 ({st}, {code})", st == 101 and code != 4430, (st, code))
 
 
+# --- Schon offene Verbindungen -------------------------------------------------------------------------------------
+class Sse:
+    """GET /api/events im Hintergrund lesen (roh) -> .hello, .bye (Daten des bye-Ereignisses) bzw. .status."""
+
+    def __init__(self, cookie):
+        self.hello, self.bye, self.status, self.err = False, None, None, None
+        self.sk = socket.create_connection((B.hostname, B.port), timeout=90)
+        self.sk.sendall((f"GET /api/events HTTP/1.1\r\nHost: {B.netloc}\r\nCookie: {cookie}\r\nAccept: text/event-stream\r\n\r\n").encode())
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        buf, ev = b"", None
+        try:
+            while True:
+                x = self.sk.recv(4096)
+                if not x:
+                    return
+                buf += x
+                if self.status is None and b"\r\n" in buf:
+                    try:
+                        self.status = int(buf.split(b" ", 2)[1])
+                    except (IndexError, ValueError):
+                        self.status = 0
+                while b"\n" in buf:
+                    line, _, buf = buf.partition(b"\n")
+                    line = line.strip().decode("utf-8", "replace")
+                    if line.startswith("event:"):
+                        ev = line[6:].strip()
+                        self.hello = self.hello or ev == "hello"
+                    elif line.startswith("data:") and ev == "bye":
+                        self.bye = jget(line[5:].strip()) or {"raw": line}
+                        return
+        except OSError as ex:
+            self.err = type(ex).__name__
+
+    def wait(self, what, secs):
+        end = time.time() + secs
+        while time.time() < end and not getattr(self, what):
+            time.sleep(0.25)
+        return getattr(self, what)
+
+    def close(self):
+        try:
+            self.sk.close()
+        except OSError:
+            pass
+
+
+class Ws:
+    """WebSocket im Hintergrund offen halten -> .code (Schliesscode des Servers) bzw. .status (HTTP beim Aufbau)."""
+
+    def __init__(self, path, headers):
+        self.status, self.code = None, None
+        self.sk = socket.create_connection((B.hostname, B.port), timeout=90)
+        key = base64.b64encode(os.urandom(16)).decode()
+        lines = [f"GET {path} HTTP/1.1", f"Host: {B.netloc}", "Upgrade: websocket", "Connection: Upgrade",
+                 f"Sec-WebSocket-Key: {key}", "Sec-WebSocket-Version: 13"] + [f"{k}: {v}" for k, v in headers.items()]
+        self.sk.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        buf = b""
+        try:
+            while b"\r\n\r\n" not in buf:
+                x = self.sk.recv(4096)
+                if not x:
+                    return
+                buf += x
+            head, _, buf = buf.partition(b"\r\n\r\n")
+            self.status = int(head.split(b" ", 2)[1])
+            while True:                            # Rahmen des Servers (unmaskiert) lesen, bis Close kommt
+                while len(buf) < 2:
+                    x = self.sk.recv(4096)
+                    if not x:
+                        return
+                    buf += x
+                op, ln, off = buf[0] & 0x0F, buf[1] & 0x7F, 2
+                if ln == 126:
+                    ln, off = None, 4
+                elif ln == 127:
+                    ln, off = None, 10
+                while len(buf) < off:
+                    buf += self.sk.recv(4096)
+                if ln is None:
+                    ln = int.from_bytes(buf[2:off], "big")
+                while len(buf) < off + ln:
+                    x = self.sk.recv(65536)
+                    if not x:
+                        return
+                    buf += x
+                pl, buf = buf[off:off + ln], buf[off + ln:]
+                if op == 8:
+                    self.code = struct.unpack(">H", pl[:2])[0] if len(pl) >= 2 else 1005
+                    return
+        except (OSError, ValueError, IndexError):
+            return
+
+    def wait(self, secs):
+        end = time.time() + secs
+        while time.time() < end and self.code is None:
+            time.sleep(0.25)
+        return self.code
+
+    def close(self):
+        try:
+            self.sk.close()
+        except OSError:
+            pass
+
+
+def fake_call(a, b):
+    """Laufender 1:1-Anruf a -> b direkt in der DB (der Takt des Servers entscheidet) -> call_id."""
+    cid, now = secrets.token_hex(16), time.time()
+    with connect() as c, c:
+        ch = c.execute("INSERT INTO chat (kind, dm_key, created_by, created) VALUES ('dm', ?, ?, ?) RETURNING id",
+                       ("|".join(sorted((a, b))), a, now)).fetchone()[0]
+        for u in (a, b):
+            c.execute("INSERT INTO chat_member (chat_id, uid, joined) VALUES (?,?,?)", (ch, u, now))
+        c.execute("INSERT INTO chat_call (id, chat_id, caller, callee, caller_device, callee_device, media, state, created, answered, "
+                  "seen_a, seen_b) VALUES (?,?,?,?,?,?,'audio','active',?,?,?,?)", (cid, ch, a, b, "a" * 32, "b" * 32, now, now, now, now))
+    return cid
+
+
+def call_state(cid):
+    with connect() as c:
+        r = c.execute("SELECT state, reason FROM chat_call WHERE id=?", (cid,)).fetchone()
+    return tuple(r) if r else (None, None)
+
+
+def keep_call(cid):
+    """Lebenszeichen beider Seiten (sonst beendet der Takt den Anruf nach 45 s als "lost")."""
+    with connect() as c, c:
+        c.execute("UPDATE chat_call SET seen_a=?, seen_b=? WHERE id=?", (time.time(), time.time(), cid))
+
+
+def open_connections(kp):
+    """Schalter AUS, Richtlinie alle: Live-Kanal, /api/collab und ein Anruf laufen ungestoert. -> (sse, ws, call_id)"""
+    cookie = "saga=" + ck("zs-plain")
+    sse = Sse(cookie)
+    ws = Ws("/api/collab", {"Cookie": cookie, "Origin": BASE})
+    cid = fake_call("zs-plain", "zs-ok")
+    ok(f"AUS: Live-Kanal steht ({sse.status})", sse.wait("hello", 15) and sse.status == 200, (sse.status, sse.err))
+    time.sleep(6)
+    keep_call(cid)
+    ok(f"AUS: /api/collab steht, laufender Anruf bleibt ({ws.status}, {ws.code}, {call_state(cid)})",
+       ws.status == 101 and ws.code is None and call_state(cid)[0] == "active", (ws.status, ws.code, call_state(cid)))
+    return sse, ws, cid
+
+
+def check_closed(sse, ws, cid):
+    """Nach dem Einschalten: offene Verbindungen enden mit dem eigenen Grund, der Anruf endet (gone)."""
+    t0 = time.time()
+    bye = sse.wait("bye", 40)
+    ok(f"AN: offener Live-Kanal endet mit bye mfa + Code ({bye}, {time.time() - t0:.0f} s)",
+       isinstance(bye, dict) and bye.get("reason") == "mfa" and bye.get("code") == CODE, bye)
+    st = None
+    for _ in range(40):
+        st = call_state(cid)
+        if st[0] == "ended":
+            break
+        keep_call(cid)
+        time.sleep(0.5)
+    ok(f"AN: laufender Anruf endet (Takt, {st})", st == ("ended", "gone"), st)
+    code = ws.wait(40)
+    ok(f"AN: offenes /api/collab endet mit 4430 ({code}, {time.time() - t0:.0f} s)", code == 4430, code)
+    sse.close()
+    ws.close()
+
+
+def trigger_sse(uid, act, label):
+    """Weitere Ausloeser bei eingeschaltetem Schalter: Live-Kanal von uid steht, act() -> bye mfa."""
+    sse = Sse("saga=" + ck(uid))
+    up = sse.wait("hello", 15)
+    act()
+    bye = sse.wait("bye", 45)
+    ok(f"AN, {label}: offener Live-Kanal endet mit bye mfa ({up}, {bye})", up and isinstance(bye, dict) and bye.get("reason") == "mfa", (sse.status, bye))
+    sse.close()
+
+
+# --- Hintergrund (Bugs-DB 2787) -----------------------------------------------------------------------------------
+def bg_setup():
+    """Webhook-Zustellung, Push-Auftrag und Auftrag der Kollegin fuer zs-plain direkt in der DB (faellig erst in einer
+    Stunde, damit nur dieser Prozess sie anfasst) -> ids."""
+    now = time.time()
+    with connect() as c, c:
+        hid = c.execute("INSERT INTO webhook (uid, url, secret_enc, events, created) VALUES ('zs-plain', 'https://zs-ziel.invalid/hook', ?, "
+                        "'[\"page.updated\"]', ?) RETURNING id", (auth._enc("zs-geheim"), now)).fetchone()[0]
+        did = c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, created, next_try) VALUES (?,?, 'ping', ?, ?) RETURNING id",
+                        (hid, "evt_zs" + secrets.token_hex(8), now, now + 3600)).fetchone()[0]
+        sid = c.execute("INSERT INTO push_sub (uid, kind, endpoint, name, created) VALUES ('zs-plain', 'webpush', ?, 'zs', ?) RETURNING id",
+                        ("https://zs-push.invalid/" + secrets.token_hex(8), now)).fetchone()[0]
+        qid = c.execute("INSERT INTO push_queue (uid, sub_id, kind, data, created, next_at) VALUES ('zs-plain', ?, 'chat.message', "
+                        "'{\"chat\": 1}', ?, ?) RETURNING id", (sid, now, now + 3600)).fetchone()[0]
+        jid = c.execute("INSERT INTO job (uid, kind, state, title, next_at, created, updated) VALUES ('zs-plain', 'zs.probe', 'laeuft', "
+                        "'zs', ?, ?, ?) RETURNING id", (now + 3600, now, now)).fetchone()[0]
+        c.execute("INSERT INTO job_step (job_id, n, tool, klass) VALUES (?, 0, 'zs.tool', 'read')", (jid,))
+    return {"hook": hid, "delivery": did, "sub": sid, "queue": qid, "job": jid}
+
+
+RUNS = []
+
+
+def _run_job(jid):
+    from saga import jobs
+    jobs.register("zs.probe", lambda ctx, job, step: (RUNS.append(step["n"]), jobs.Outcome.done({}))[1])
+    t = jobs.now()
+    with connect() as c, c:
+        r = c.execute(f"UPDATE job SET lease_until=?, next_at=?, tries=tries+1, retries=retries+1 WHERE id=? RETURNING {jobs._JOB_COLS}",
+                      (t + 60, t + 60, jid)).fetchone()
+    jobs._run_job(jobs._Job(*r))
+    with connect() as c:
+        return c.execute("SELECT state, next_at, retries, reason FROM job WHERE id=?", (jid,)).fetchone()
+
+
+def bg_held(ids):
+    """Konto gesperrt (Schalter an, Richtlinie alle, kein Faktor): alles ruht, nichts wird verworfen bzw. gesendet."""
+    from saga import push, webhooks
+    snap = dict(auth.settings(fresh=True).get("api") or {})
+    auth.save_setting("api", dict(snap, enabled=True, webhooks=True, group=""))
+    try:
+        t0 = time.time()
+        webhooks.deliver(ids["delivery"])
+        with connect() as c:
+            d = c.execute("SELECT status, attempts, next_try, last_error FROM webhook_delivery WHERE id=?", (ids["delivery"],)).fetchone()
+            fs = c.execute("SELECT fail_streak FROM webhook WHERE id=?", (ids["hook"],)).fetchone()[0]
+        ok(f"2787: Webhook-Zustellung zurueckgehalten, nicht verworfen, kein Fehlversuch ({d}, streak {fs})",
+           d and d[0] == "pending" and d[1] == 0 and d[2] >= t0 + 50 and not d[3] and fs == 0, (d, fs))
+    finally:
+        auth.save_setting("api", snap)
+    with connect() as c, c:
+        c.execute("UPDATE push_queue SET next_at=? WHERE id=?", (time.time() - 1, ids["queue"]))
+    push.run_once()
+    with connect() as c:
+        q = c.execute("SELECT COUNT(*) FROM push_queue WHERE id=?", (ids["queue"],)).fetchone()[0]
+        sb = c.execute("SELECT last_ok, last_err, fails FROM push_sub WHERE id=?", (ids["sub"],)).fetchone()
+    ok(f"2787: Push an altes Abo verworfen, ohne Versand ({q}, {sb})", q == 0 and tuple(sb) == (None, None, 0), (q, sb))
+    st = _run_job(ids["job"])
+    ok(f"2787: Auftrag der Kollegin ruht (laeuft, spaeter erneut, kein Fehlversuch, Runner nicht gerufen) ({st}, {RUNS})",
+       st[0] == "laeuft" and st[1] >= time.time() + 50 and st[2] == 0 and not RUNS, st)
+
+
+def bg_resumed(ids):
+    """Nach der Einrichtung laeuft es wieder an."""
+    from saga import mfa_gate, webhooks
+    mfa_gate._ok.clear()
+    snap = dict(auth.settings(fresh=True).get("api") or {})
+    auth.save_setting("api", dict(snap, enabled=True, webhooks=True, group=""))
+    try:
+        webhooks.deliver(ids["delivery"])
+        with connect() as c:
+            d = c.execute("SELECT status, attempts, last_error FROM webhook_delivery WHERE id=?", (ids["delivery"],)).fetchone()
+        ok(f"2787: nach der Einrichtung geht die Webhook-Zustellung hinaus ({d})", d and not (d[0] == "pending" and d[1] == 0), d)
+    finally:
+        auth.save_setting("api", snap)
+    st = _run_job(ids["job"])
+    ok(f"2787: nach der Einrichtung laeuft der Auftrag weiter ({st}, Runner {RUNS})", st[0] != "laeuft" or RUNS, st)
+
+
+def off_phase(kp, ka):
+    """Schalter AUS bei Richtlinie "alle": alles wie vor 2777 (alte Erwartungen aus tests/zweifaktor.py)."""
+    cp = {"Cookie": "saga=" + ck("zs-plain")}
+    s, d, _ = api("GET", "/api/version", {})
+    ok(f"AUS: /api/version ohne mfagate1 ({s})", s == 200 and "mfagate1" not in d.get("features", []))
+    s, d, _ = api("GET", "/api/notes", cp)
+    s2, d2, _ = api("GET", "/api/notes", {"Authorization": "Bearer " + ka["hkd"]})
+    ok(f"AUS: bestehende Sitzung und Admin-Geraet ohne Faktor wie bisher ({s}, {s2})", s == 200 and not blocked(s2, d2), (d, d2))
+    s, d, _ = api("POST", "/app/resume", {}, {"device_token": kp["hkd"]})
+    ok(f"AUS: /app/resume ohne Faktor wie bisher ({s})", s == 200, d)
+    s, d, _ = api("POST", "/api/settings/pair", cp)
+    ok(f"AUS: QR-Kopplung ohne Faktor -> 403 wie bisher, ohne code ({s}, {sorted(d)})",
+       s == 403 and d.get("mfa_setup") is True and "code" not in d, d)
+    st, code = ws_open("/api/collab", {"Cookie": cp["Cookie"], "Origin": BASE})
+    ok(f"AUS: /api/collab ohne 4430 ({st}, {code})", st == 101 and code != 4430, (st, code))
+    st, code = ws_open("/api/push/stream", {"Authorization": "Bearer " + kp["hkd"]})
+    ok(f"AUS: /api/push/stream ohne 4430 ({st}, {code})", code != 4430, (st, code))
+    st, code = ws_open("/api/horn/ctl", {"Cookie": cp["Cookie"]})
+    ok(f"AUS: /api/horn/ctl nicht von der Sperre abgelehnt ({st}, {code})", code != 4430, (st, code))
+    acook = {"Cookie": "hk_admin=" + SA.sign(base64.b64encode(json.dumps({"aid": "zs-adm", "ep": time.time() + 5}).encode())).decode()}
+    s, hd, _ = req("GET", "/users", acook, base=AD)
+    ok(f"AUS: bestehende Admin-Sitzung ohne Faktor bleibt ({s})", s == 200, hd.get("location"))
+    nav = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "none", "Accept": "text/html"}
+    s, hd, _ = req("GET", "/notes", dict(nav, **cp))
+    ok(f"AUS: Browser ohne Umweg zur Einrichtung ({s} {hd.get('location')})", hd.get("location") != "/security", s)
+    walk_off([("Sitzung", cp), ("hkd_", {"Authorization": "Bearer " + kp["hkd"]}), ("sgo_", {"Authorization": "Bearer " + kp["sgo"]})])
+
+
 def main():
     cleanup()
     auth.create_user("zs-plain", PW, "Sperre ohne Faktor")
@@ -355,7 +673,22 @@ def main():
     give_totp("zs-ok")
     kp, ka, ko = keys_for("zs-plain"), keys_for("zs-adm"), keys_for("zs-ok")
     snap_notes = dict(auth.settings(fresh=True).get("notes") or {})
+    snap_strict = auth.settings(fresh=True).get("mfa_strict") is True
     try:
+        ok("Schalter mfa_strict: Standard aus", auth.DEFAULTS.get("mfa_strict") is False)
+        auth.save_setting("notes", {**snap_notes, "live": True})
+        # --- Schalter AUS: alles wie vor 2777 -----------------------------------------------------------------------
+        strict(False)
+        policy("all")
+        off_phase(kp, ka)
+        ids = bg_setup()
+        sse, ws, cid = open_connections(kp)
+        # --- Schalter AN ----------------------------------------------------------------------------------------------
+        strict(True)
+        check_closed(sse, ws, cid)
+        s, d, _ = api("GET", "/api/version", {})
+        ok(f"AN: /api/version meldet mfagate1 ({s})", s == 200 and "mfagate1" in d.get("features", []))
+        bg_held(ids)
         # Standard "niemand": nichts gesperrt
         policy("none")
         s, d, _ = api("GET", "/api/notes", {"Cookie": "saga=" + ck("zs-plain")})
@@ -379,8 +712,15 @@ def main():
               ("X-API-Key sga_", {"X-API-Key": kp["sga"]}), ("sgo_", {"Authorization": "Bearer " + kp["sgo"]}),
               ("Admin-Sitzung", {"Cookie": "saga=" + ck("zs-adm")})])
         flows(kp)
+        bg_resumed(ids)
+        # weitere Ausloeser bei eingeschaltetem Schalter: Richtlinie verschaerft, Faktor vom Admin zurueckgesetzt
+        policy("none")
+        trigger_sse("zs-adm", lambda: auth.save_setting("mfa", {"require": "admins", "oidc_mfa": False, "oidc_acr": ""}), "Richtlinie verschaerft")
+        policy("all")
+        trigger_sse("zs-ok", lambda: auth.clear_mfa("zs-ok", "zs-test"), "Faktor zurueckgesetzt")
     finally:
         auth.save_setting("notes", snap_notes)
+        auth.save_setting("mfa_strict", snap_strict)
         cleanup()
 
 
