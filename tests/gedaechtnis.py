@@ -251,6 +251,34 @@ def part_remember():
            f.status == 400 and f.code == "unknown_option" and f.extra["unbekannt"] == {"projekt": ["Unbekannt"], "schlagworte": ["neu"]}
            and "Saga" in f.extra["optionen"]["projekt"] and pg("SELECT count(*) FROM note WHERE parent_id=?", (S["db"],))[0][0] == n0,
            (f.status, f.code, f.extra))
+    # 2807: unbekanntes Schlagwort -> aehnlichster vorhandener Wert + Weg zum Anlegen, weiter nichts angelegt
+    n1 = pg("SELECT count(*) FROM note WHERE parent_id=?", (S["db"],))[0][0]
+    try:
+        memory.remember(A, {"titel": "X", "inhalt": "y", "projekt": "Hmelab", "schlagworte": ["proxmx", "Qwrtzu"]}, TA)
+        ok("remember Tippfehler-Schlagwort -> 400", False)
+    except Fail as f:
+        e = f.extra
+        ok("remember unbekanntes Schlagwort/Projekt: aehnlichste vorhandene Werte, Hinweis auf update_database_schema/add_options, nichts angelegt",
+           f.code == "unknown_option" and e["aehnlichste"] == {"projekt": {"Hmelab": ["Homelab"]}, "schlagworte": {"proxmx": ["proxmox"]}}
+           and e["neu_anlegen"]["parameter"] == "add_options" and "add_options" in f.msg and "proxmox" in f.msg
+           and e["unbekannt"] == {"projekt": ["Hmelab"], "schlagworte": ["proxmx", "Qwrtzu"]}
+           and pg("SELECT count(*) FROM note WHERE parent_id=?", (S["db"],))[0][0] == n1, (f.code, f.extra, f.msg))
+    try:
+        memory.remember(A, {"titel": "X", "inhalt": "y", "art": "Ereignix"}, TA)
+    except Fail as f:
+        ok("remember unbekannte Art: aehnlichste, aber kein Schlagwort-Anlegehinweis",
+           f.extra["aehnlichste"] == {"art": {"Ereignix": ["Ereignis"]}} and "neu_anlegen" not in f.extra and "add_options" not in f.msg, (f.extra, f.msg))
+    # 2807: keine (oder nur allgemeine: Projektname / >= 10 % der Zeilen) Schlagworte -> schlagwort_vorschlaege aus aehnlichen Erinnerungen, nichts umgetaggt
+    px = {"titel": "Proxmox Cluster Notiz", "inhalt": "Proxmox Cluster mit drei Knoten und Ceph Speicher", "projekt": "Homelab"}
+    for tg, soll in (([], True), (["test"], False)):
+        st, d = memory.remember(A, dict(px, schlagworte=tg), TA)
+        r = pg("SELECT props FROM note WHERE id=?", (d["id"],))[0][0]
+        ok(f"remember Schlagworte {tg}: " + ("Vorschlag proxmox, Hinweis, nichts umgetaggt" if soll else "kein Vorschlag"),
+           st == 201 and (("proxmox" in d.get("schlagwort_vorschlaege", [])) if soll else "schlagwort_vorschlaege" not in d)
+           and (not soll or "proxmox" in d["hinweis"])
+           and (soll or "test" not in d.get("schlagwort_vorschlaege", [])) and "proxmox" not in str(json.loads(r).get(S["pid"]["Schlagworte"]) or ""), (d, r))
+        api_v1.page_delete(TA, d["id"])
+        memory.sync(A, [d["id"]])
     for bad in ({"titel": "X", "inhalt": "y", "wichtigkeit": 11}, {"titel": "X", "inhalt": ""}, {"inhalt": "y"},
                 {"titel": "X", "inhalt": "y", "datum": "gestern"}, {"titel": "X", "inhalt": "y", "valenz": "sehr"}):
         try:

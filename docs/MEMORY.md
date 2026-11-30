@@ -302,6 +302,10 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   keine Zusammenführung). `ignoriert` = angegebene Felder ohne passende Spalte. Auswahl-Werte (Projekt, Art,
   Schlagworte) müssen als Option existieren – sonst **nichts angelegt**, 400 `unknown_option` mit
   `{"unbekannt": {"projekt": ["X"]}, "optionen": {"projekt": ["Saga", …]}}`.
+  Zusätzlich (2807) `"aehnlichste": {"schlagworte": {"proxmx": ["proxmox"]}}` (ähnlichste vorhandene Werte, Trigramm) und bei
+  Schlagworten `"neu_anlegen": {"tool": "update_database_schema", "parameter": "add_options", "eigenschaft": "…"}`. Bei einer
+  Anlage ohne oder nur mit sehr allgemeinen Schlagworten (Projektname, in ≥ 10 % der Zeilen; ab 20 Zeilen) steht
+  `"schlagwort_vorschlaege": […]` (Schlagworte der ähnlichsten Erinnerungen, höchstens 5) in der Antwort; nichts wird gesetzt.
   Zusätzlich (2601/2603, abwärtskompatibel, nichts wird abgelehnt): `"fehlt"?: ["projekt", "art", …]` = Felder aus
   projekt, art, schlagworte, wichtigkeit, valenz, erregung (in dieser Reihenfolge), für die eine passende Spalte existiert,
   die aber nicht angegeben wurden (nicht sensibel/datum); `"optionen"?: {"projekt": […], "art": […], "schlagworte": […]}`

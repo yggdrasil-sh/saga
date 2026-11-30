@@ -1598,6 +1598,59 @@ def _remember_hint(out, more=()):
     return out
 
 
+OPT_SIM_MIN = 0.25               # 2807: Wortaehnlichkeit (Trigramm), ab der ein vorhandener Wert als Vorschlag gilt
+TAG_GENERAL_SHARE = 0.10         # 2807: Schlagwort ist "sehr allgemein", wenn es in so vielen Zeilen steht (ab COMMON_N_MIN Zeilen)
+TAG_SUGGEST_MAX = 5
+
+
+def _opt_similar(v, names, n=3):
+    """2807: die aehnlichsten vorhandenen Optionsnamen zu v (Trigramm-Jaccard, Enthaltensein zaehlt mindestens 0,6)."""
+    a = str(v or "").strip().casefold()
+    if not a:
+        return []
+    ta, out = trigrams(a), []
+    for nm in names:
+        b = str(nm).strip().casefold()
+        if not b or b == a:
+            continue
+        tb = trigrams(b)
+        r = len(ta & tb) / len(ta | tb)
+        if len(a) >= 3 and len(b) >= 3 and (a in b or b in a):
+            r = max(r, 0.6)
+        if r >= OPT_SIM_MIN:
+            out.append((-r, nm))
+    return [nm for _r, nm in sorted(out)[:n]]
+
+
+def _tag_suggestions(c, uid, dbid, cols, used, projekt, near_ids):
+    """2807: Schlagwort-Vorschlaege fuer eine Erinnerung mit keinen oder nur sehr allgemeinen Schlagworten: die Schlagworte der
+    aehnlichsten vorhandenen Erinnerungen (near_ids, beste zuerst), ohne bereits gesetzte und ohne sehr allgemeine.
+    -> (allgemein?, [namen]). Nichts wird gesetzt."""
+    if not cols.get("schlagworte"):
+        return False, []
+    rows = [fields_of(cols, ti, _json_load(pr, {})) for _i, ti, pr, _cr in c.execute(_ROWS_SQL, (uid, dbid)).fetchall()]
+    cnt = {}
+    for f in rows:
+        for x in set(f["schlagworte"]):
+            cnt[x.casefold()] = cnt.get(x.casefold(), 0) + 1
+    big = len(rows) >= COMMON_N_MIN
+
+    def general(x):
+        k = x.casefold()
+        return (projekt and k == str(projekt).casefold()) or (big and cnt.get(k, 0) >= TAG_GENERAL_SHARE * len(rows))
+    used = [x for x in used if x.strip()]
+    if used and not all(general(x) for x in used):
+        return False, []
+    have = {x.casefold() for x in used}
+    score = {}
+    for rank, i in enumerate(near_ids):
+        r = next((f for _i, _t, _h, f in _live_rows(c, uid, dbid, cols, [i])), None)
+        for x in (r["schlagworte"] if r else []):
+            if x.casefold() not in have and not general(x):
+                score[x] = score.get(x, 0) + 1.0 / (rank + 1)
+    return True, [x for x, _s in sorted(score.items(), key=lambda z: (-z[1], z[0]))[:TAG_SUGGEST_MAX]]
+
+
 def common_words(c, uid, dbid, cols, snap=None, now=None):
     """2691: -> (N, {wort: Zeilen}) aus dem Wortindex (Titel, Inhalt, Schlagworte, Projekt, Seiteninhalt). Fuer die
     Titel-Pruefung darf er bis COMMON_TTL s alt sein (Dokumentfrequenz aendert sich mit einer Zeile kaum) - sonst neu."""
@@ -1731,8 +1784,21 @@ def remember(uid, a, tok=None):
             extra["fehlt"] = need
             for f, v in _field_options(cols, b["map"], need).items():
                 extra["optionen"].setdefault(f, v)
-        raise Fail(400, t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen."),
-                   "unknown_option", extra=extra)
+        # 2807: aehnlichster vorhandener Wert je unbekanntem Wert + Weg, ein neues Schlagwort anzulegen
+        sim = {f: {v: _opt_similar(v, options.get(f) or []) for v in vs} for f, vs in unknown.items()}
+        sim = {f: {v: m for v, m in d.items() if m} for f, d in sim.items()}
+        sim = {f: d for f, d in sim.items() if d}
+        if sim:
+            extra["aehnlichste"] = sim
+        msg = t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen.")
+        if sim:
+            msg += " " + t("Ähnlichster vorhandener Wert: {liste}.", liste="; ".join(f"{f}: {v} → {', '.join(m)}"
+                                                                                   for f, d in sim.items() for v, m in d.items()))
+        if "schlagworte" in unknown:
+            msg += " " + t("Ein neues Schlagwort legt man vorher an: update_database_schema mit add_options für die Eigenschaft „{name}“.",
+                           name=b["map"]["schlagworte"])
+            extra["neu_anlegen"] = {"tool": "update_database_schema", "parameter": "add_options", "eigenschaft": b["map"]["schlagworte"]}
+        raise Fail(400, msg, "unknown_option", extra=extra)
     if need:
         extra = {"fehlt": need}
         opts = _field_options(cols, b["map"], need)
@@ -1774,7 +1840,7 @@ def remember(uid, a, tok=None):
     if not row:
         return 201, _remember_hint(out, more)
     nid_, txt, h, f = row[0]
-    sims = []
+    sims, near = [], []                          # near (2807): naechste Erinnerungen ohne Schwelle, fuer Schlagwort-Vorschlaege
     with _db() as c:
         snaps, _sens = excluded(c, uid, b["db"], cols, b["map"])
     if model:
@@ -1787,8 +1853,10 @@ def remember(uid, a, tok=None):
                 v = vectors(c, uid, model)
             if len(v.ids) and v.mat.shape[1] == mat.shape[1]:
                 rel = v.mat @ mat[0]
-                sims = [(float(rel[i]), int(v.ids[i])) for i in np.nonzero(rel >= SIMILAR)[0]
-                        if int(v.ids[i]) != nid and int(v.ids[i]) not in snaps]
+                allr = sorted(((float(rel[i]), int(v.ids[i])) for i in range(len(v.ids))
+                               if int(v.ids[i]) != nid and int(v.ids[i]) not in snaps), key=lambda z: (-z[0], z[1]))
+                near = [i for r, i in allr[:TAG_SUGGEST_MAX] if r >= 0.5]
+                sims = [z for z in allr if z[0] >= SIMILAR]
         except EmbedError as ex:
             print(f"gedaechtnis: Konto {_uh(uid)}: Einbetten neuer Erinnerung gescheitert ({ex.code})", flush=True)
             _note_error(uid, ex)
@@ -1796,7 +1864,10 @@ def remember(uid, a, tok=None):
     else:
         with _db() as c:
             x = word_index(c, uid, b["db"], cols, snap_option(cols, b["map"]))
-        sims = [(s, x.ids[i]) for i, s in trgm_rel(x, txt).items() if s >= SIMILAR and x.ids[i] != nid]
+        allr = sorted(((s, x.ids[i]) for i, s in trgm_rel(x, txt).items() if x.ids[i] != nid and x.ids[i] not in snaps),
+                      key=lambda z: (-z[0], z[1]))
+        near = [i for r, i in allr[:TAG_SUGGEST_MAX] if r >= 0.2]
+        sims = [z for z in allr if z[0] >= SIMILAR]
     sims = sorted(sims, key=lambda z: (-z[0], z[1]))[:5]
     if sims:
         with _db() as c:
@@ -1806,6 +1877,18 @@ def remember(uid, a, tok=None):
             out["hinweis"] = t("Vielleicht lieber eine dieser Erinnerungen ergänzen.")
     if ignored:
         out["ignoriert"] = ignored
+    try:                                         # 2807: nur allgemeine/keine Schlagworte -> Vorschlaege (nichts wird umgetaggt)
+        if cols.get("schlagworte"):
+            used = [x.strip() for x in (a.get("schlagworte") if isinstance(a.get("schlagworte"), list)
+                                        else str(a.get("schlagworte") or "").split(",")) if isinstance(x, str) and x.strip()]
+            with _db() as c:
+                allg, sug = _tag_suggestions(c, uid, b["db"], cols, used, a.get("projekt"), near)
+            if allg and sug:
+                out["schlagwort_vorschlaege"] = sug
+                more.append(t("Wenig aussagekräftige Schlagworte – passender wären etwa: {liste} (mit update_row ergänzen).",
+                              liste=", ".join(sug)))
+    except Exception as ex:  # noqa: BLE001 - ein Hinweis darf remember nie stoeren
+        print(f"gedaechtnis: Schlagwort-Vorschlaege {type(ex).__name__}", flush=True)
     _remember_hint(out, more)
     if b.get("shadow") and (out["eingebettet"] or not model):     # 2603: Verknuepfungen "aehnlich" zur neuen Zeile
         try:

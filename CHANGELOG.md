@@ -24,6 +24,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   recall und dem Hook-Kontext ausgeschlossen. Nennt eine Anfrage über das MCP-Werkzeug recall „Schnappschuss“, „Nickerchen“ oder „nap“ (oder den
   eingestellten Optionsnamen), sind sie ausnahmsweise Treffer; dann zählt der Abruf nicht und der Schattenmodus bleibt
   außen vor. REST und Hooks kennen die Ausnahme nicht. wake ist unverändert.
+- **Gedächtnis: remember hilft bei Schlagworten (2807):** Ein unbekanntes Schlagwort (oder Projekt/Art) wird weiter nicht
+  angelegt, die 400-Antwort nennt jetzt aber den ähnlichsten vorhandenen Wert (`aehnlichste`) und bei Schlagworten den Weg,
+  ein neues anzulegen (`update_database_schema` mit `add_options`, `neu_anlegen`). Hat eine neue Erinnerung keine oder nur
+  sehr allgemeine Schlagworte (Projektname, in ≥ 10 % der Zeilen), liefert die Antwort `schlagwort_vorschlaege` aus den
+  ähnlichsten Erinnerungen und einen Hinweis; es wird nichts umgetaggt. Keine neuen Parameter.
 - **Gedächtnis: Pflichtfelder für remember (2626, [docs/MEMORY.md](docs/MEMORY.md) §1.2/§5):** Unter
   Einstellungen › Gedächtnis lässt sich je Konto (für die gebundene Datenbank) festlegen, welche der Felder Projekt,
   Art, Schlagworte, Wichtigkeit, Valenz und Erregung Pflicht sind. Fehlt eines, legt `remember` (MCP und REST) nichts
