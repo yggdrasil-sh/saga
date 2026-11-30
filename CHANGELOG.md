@@ -530,7 +530,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Behoben
 - **Folgeaufgaben wiederkehrender Aufgaben lösen `task.created` aus (2821):** Beim Abhaken einer wiederkehrenden Aufgabe (Web,
   Apps/Widget, `/api/v1`, MCP `complete_task` – alle über denselben Weg) feuerte Saga nur `task.completed` für die alte Aufgabe;
-  Webhooks, Aufträge und Widgets sahen die Folgeaufgabe nicht. Sie meldet sich jetzt mit genau einem `task.created`. Im Webhook
+  Webhooks sahen die Folgeaufgabe nicht (Widgets und „Heute“ frischten schon über `task.completed` auf). Sie meldet sich jetzt mit genau einem `task.created`. Im Webhook
   steht dafür `data.recurring: true` (nur bei Folgeaufgaben, sonst fehlt das Feld), damit Empfänger sie herausfiltern können.
   Keine Migration. Kalender/CalDAV legen keine Aufgaben an.
 - **Aufgabe aus der App anlegen löst jetzt `task.created` aus (2354):** Das Teilen/Kurzbefehl-Ziel `POST /api/app/capture`
