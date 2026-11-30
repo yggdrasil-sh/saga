@@ -292,6 +292,8 @@ async def app_device(request: Request):
     uid = _api_guard(request)
     if not uid:
         return _bad(t("Bitte anmelden"), 401)
+    if mfa.setup_needed(uid):                     # 2710: neuer Geraete-Schluessel (hkd_, ggf. hk_) erst nach der Einrichtung
+        return _mfa_block()
     b = await _body(request) or {}
     out = _mint_device(uid, request.session.get("name") or uid, b)
     if not out:

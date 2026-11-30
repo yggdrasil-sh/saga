@@ -696,6 +696,11 @@ def policy_everywhere():
     with connect() as c:
         n = c.execute("SELECT COUNT(*) FROM app_token WHERE uid='zf-plain'").fetchone()[0]
     ok("... und kein Schluessel angelegt", n == 0, n)
+    s, d = pl.api("POST", "/app/device", {"device": "zf-neu", "app_key": True})
+    with connect() as c:
+        n = c.execute("SELECT COUNT(*) FROM device_login WHERE uid='zf-plain'").fetchone()[0]
+    ok(f"Alle (2710): Geraete-Schluessel (hkd_) per /app/device ohne Faktor -> 403, kein Geraet ({s}, {n})",
+       s == 403 and d.get("mfa_setup") is True and "device_token" not in d and n == 1, d)
     s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/pair", js={"code": "zf-pair-vorher-0123456789abcdef", "device": "zf-Tablet"})
     ok("Alle: alter Kopplungs-Code (vor der Richtlinie) -> 403, kein Geraet", s == 403 and "hkd_" not in raw)
     hb = client("zf-plain")
