@@ -366,7 +366,9 @@ v2-Schlüssel). Für Server-Entwickler:
   Endpunkte der getrennten Instanz aus Gruppenanrufen, die wir führen.
 - **Prüfung:** `actor` muss zum anfragenden Server gehören (außer bei Signalen vom führenden Server), Endpunkte nur für
   Mitglieder des Chats bzw. die beiden Personen des 1:1, Geräte eigener Konten nur, wenn sie wirklich zu ihnen gehören.
-  Grenzen wie lokal (`SIGNALS_MAX` je Endpunkt-Paar, `SIG_RATE` je Gerät, `CALL_RATE` auch für `join`).
+  Grenzen wie lokal (`CALL_RATE` auch für `join`; Signale im Raum seit 2.6 mit dem Token-Topf je Gerät aus
+  `docs/APP-API.md` „Signal-Budget“, 2436 – der führende Server prüft wie lokal, ein folgender Server mit doppeltem
+  Spielraum; 1:1 ohne Raum weiter `SIGNALS_MAX`/`SIG_RATE`).
 
 Tests: `tests/foederation_anrufe_raum.py` (drei Server, B und C nur mit A verbunden; Laufzeit eines Signals B → A → C;
 `FED_B_23=1` mit 2.3-Server B), Browser über drei Server mit `BJS=1`.

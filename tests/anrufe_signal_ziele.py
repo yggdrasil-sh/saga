@@ -12,7 +12,8 @@ Geprueft:
   Geraet ausserhalb des Anrufs -> dropped (wie 2.5). Groesse der Anfrage (PERF).
 - Formfehler weiter 400: mehr Ziele als SIG_TARGETS_MAX, leere Liste, Kennung kein Hex, Wert kein B64 bzw. zu kurz,
   kein einziges gueltiges Ziel.
-- Budget greift weiter: pairs_budget fast erschoepft -> 429 fuer 49 Ziele, 200 fuer wenige.
+- Token-Topf je Geraet (2436/2449): fkey an 49 Ziele wiederholt -> nach der Fassung 429 mit retry_after (1 ... 60 s);
+  ein Abgang schreibt den Schluesselwechsel gut (fkey + fkey-ack an alle Verbliebenen frei), danach wieder 429.
 - Mesh-Raum (ohne horn): Signal an 3 Endpunkte + 8 fremde Kennungen (11 Ziele) -> 200, dropped 8 (vorher 400).
 - 1:1 ohne Raum: Anrufstart mit 11 Zielen -> 400 (Geraete einer Person, unveraendert).
 Wegwerf-Konten ca-sz*; raeumt auf."""
@@ -143,7 +144,7 @@ def unit():
     r2, _ = CL._room_sealed(mover, set(mover))
     ok(f"Raum (_room_sealed): {top} Ziele -> alle, {top + 1} -> Formfehler",
        r1 == mtop and d1 == [] and r2 is None)
-    PERF["pairs_budget"] = {str(n): CL.pairs_budget({"answered": None}, n) for n in (17, 51, 101)}
+    PERF["sig_topf"] = {str(n): {"fassung": CL.sig_cap(n - 1), "je_min": CL.sig_fill(n - 1)} for n in (17, 50, 100)}
     PERF["fkey_sturm_gehen"] = {str(n): 2 * (n - 1) * (n - 2) for n in (16, 50, 100)}
 
 
@@ -236,20 +237,36 @@ def run():
     s, _ = send(frm, fdev, cid, {secrets.token_hex(16): v for _ in range(20)})
     ok(f"20 Ziele, keines im Anruf -> 400 ({s})", s == 400)
 
-    # --- Budget greift weiter -------------------------------------------------------------------------------------
-    with connect() as c, c:
-        call = CL._load(c, cid)
-        nall = c.execute("SELECT COUNT(*) FROM chat_call_leg WHERE call_id=?", (cid,)).fetchone()[0]
-        bud = CL.pairs_budget(call, nall)
-        old = call["nsig"]
-        c.execute("UPDATE chat_call SET nsig=? WHERE id=?", (bud - 10, cid))
-    PERF["budget51"] = bud
-    s, _ = send(frm, fdev, cid, sealed(frm, fdev, cid, tg, fkey(4)))
-    ok(f"Budget fast erschoepft ({bud}, {nall} Endpunkte): {len(tg)} Ziele -> 429 ({s})", s == 429)
-    s, d = send(frm, fdev, cid, sealed(frm, fdev, cid, tg[:5], fkey(5)))
-    ok(f"... 5 Ziele passen noch -> 200 ({s}, {d.get('n') if isinstance(d, dict) else d})", s == 200 and d.get("n") == 5)
-    with connect() as c, c:
-        c.execute("UPDATE chat_call SET nsig=? WHERE id=?", (old, cid))
+    # --- Token-Topf je Geraet (2436/2449) --------------------------------------------------------------------------
+    # Fassung bei 49 anderen Endpunkten: SIG_BURST + 49 * SIG_BURST_PEER Tokens (je kleines Ziel 1) - fkey an 49 Ziele
+    # mehrmals, bis der Topf leer ist (Nachwachsen waehrend der Schleife: wenige Tokens je Sekunde)
+    cap = CL.sig_cap(len(tg))
+    sig4 = sealed(frm, fdev, cid, tg, fkey(4))
+    codes, d = [], {}
+    for _ in range(cap // len(tg) + 4):
+        s, d = send(frm, fdev, cid, sig4)
+        codes.append(s)
+        if s == 429:
+            break
+    ra = d.get("retry_after") if isinstance(d, dict) else None
+    PERF["topf_bis_429"] = len(codes)
+    ok(f"fkey an {len(tg)} Ziele wiederholt: nach {codes.count(200)} Anfragen 429 (Fassung {cap} Tokens, retry_after {ra})",
+       codes[-1] == 429 and codes.count(200) >= cap // len(tg) - 3 and isinstance(ra, int) and 1 <= ra <= CL.SIG_WAIT_MAX)
+    s, d = send(frm, fdev, cid, sealed(frm, fdev, cid, tg[:1], fkey(5)))
+    ok(f"... wenige Ziele passen nach kurzer Zeit wieder bzw. 429 mit retry_after ({s})", s in (200, 429))
+    # Abgang: ein anderes Geraet geht - der Schluesselwechsel (fkey + fkey-ack an alle Verbliebenen) ist gratis
+    lp, ldv = next(x for x in joined[1:] if x[1]["id"] != fdev["id"])
+    s, d = req("POST", f"/api/calls/{cid}/leave", lp.k, {"device": ldv["id"]})
+    ok(f"... ein Geraet verlaesst den Anruf ({s}, {d})", s == 200 and d.get("ok") and not d.get("already"))
+    tg2 = [x for x in tg if x[1]["id"] != ldv["id"]]
+    s1, d1 = send(frm, fdev, cid, sealed(frm, fdev, cid, tg2, fkey(6)))
+    ack = json.dumps({"t": "fkey-ack", "n": 6, "s": "0123456789abcdef", "ok": True}, separators=(",", ":"))
+    s2, d2 = send(frm, fdev, cid, sealed(frm, fdev, cid, tg2, ack))
+    ok(f"Abgang gratis: fkey an {len(tg2)} Verbliebene und fkey-ack an alle trotz leerem Topf -> 200, 200 ({s1}, {s2}, {d1})",
+       s1 == 200 and s2 == 200 and d1.get("n") == len(tg2))
+    s3, _ = send(frm, fdev, cid, sealed(frm, fdev, cid, tg2, fkey(7)))
+    ok(f"... danach wieder 429 (Guthaben nur fuer einen Wechsel) ({s3})", s3 == 429)
+    joined = [x for x in joined if x[1]["id"] != ldv["id"]]
     req("POST", f"/api/calls/{cid}/end", A.k, {"device": A.dev["id"], "reason": "hangup"})
     for p, dv in joined[1:]:
         req("POST", f"/api/calls/{cid}/leave", p.k, {"device": dv["id"]})

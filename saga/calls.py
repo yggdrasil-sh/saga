@@ -91,6 +91,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import time
@@ -114,7 +115,7 @@ SEALED_MAX = 24 * 1024                 # versiegelte Signal-Nachricht (B64) - SD
 # anderen Endpunkte in EINER Anfrage - die Grenze folgt der groessten Anruf-Obergrenze ueber Knoten (horn.LIMITS_TOP, nicht
 # doppelt gepflegt), vorher chat.DEVICES_MAX (10, Geraete je Konto): ab 11 Zielen 400 fuer alles, kein Frame-Schluessel.
 # Die eigentliche Grenze ist die Liste der Endpunkte (allowed), die beim Beitreten an climit haengt; Missbrauch bremsen
-# pairs_budget/SIG_RATE/SEALED_MAX und REQUEST_MAX. 1:1 (Geraete einer Person) bleibt bei chat.DEVICES_MAX.
+# der Token-Topf je Geraet (SIG_BURST ff., 2436), SEALED_MAX und REQUEST_MAX. 1:1 (Geraete einer Person) bleibt bei chat.DEVICES_MAX.
 SIG_TARGETS_MAX = horn.LIMITS_TOP                # 2263 Grenzwerte: Obergrenze des Testhakens (100), nicht LIMITS (50)
 SIGNALS_MAX = 600                      # Signal-Nachrichten je Anruf (Grundbudget bis zur Annahme und in der ersten Minute)
 SIG_PER_MIN = 60                       # 2.4: + so viele je angefangener Gespraechsminute (Neuverhandlung, ICE-Restart, Zustand)
@@ -130,7 +131,22 @@ ROSTER_EVERY = 60                      # Server, der einen Gruppenanruf fuehrt: 
 MIRROR_GAP = 150                       # Kopie eines Gruppenanrufs ohne Nachricht vom fuehrenden Server -> beendet
 CAPS_MAX, _CAP = 16, re.compile(r"[a-z0-9_]{1,16}")
 SIG_RETRY_MAX = 10                     # 2437: Budget-429 nennt retry_after nur, wenn die Wartezeit so kurz ist (Sekunden)
-SIG_RATE = 240                         # je Geraet und Minute
+SIG_RATE = 240                         # je Geraet und Minute (1:1 ohne Raum; der Raum hat den Topf unten)
+# 2436/2449 (Entscheidung 30.11.): Signal-Grenze im Raum (v3: Gruppe, Knoten, 1:1 ueber Knoten) als Token-Topf je Geraet
+# statt Gesamtbudget je Anruf und Anfragen je Minute. Gezaehlt werden ZIELE, nach Groesse gewichtet: je angefangene
+# SIG_TOKEN_B Zeichen (B64) ein Token je Ziel - fkey/fkey-ack/state = 1, SDP mit Video ~2, SEALED_MAX = 6. Damit ist der Topf
+# zugleich die Byte-Grenze. Fassung und Nachwachsen haengen an der Zahl der anderen aktiven Endpunkte (o):
+#   Fassung = SIG_BURST + SIG_BURST_PEER * o,  Nachwachsen je Minute = SIG_FILL + SIG_FILL_PEER * o (gleichmaessig).
+# Abgaenge sind gratis: jeder Abgang schreibt allen verbliebenen Endpunkten fuer SIG_LEAVE_S ein Guthaben von einem
+# Schluesselwechsel gut (fkey an alle + fkey-ack an alle = 2 * o, dazu SIG_LEAVE_PAD), das zuerst verbraucht wird. Guthaben
+# stapelt sich nicht (hoechstens ein Wechsel je Geraet), und hoechstens SIG_LEAVE_FREE Abgaenge je Anruf und Minute sind
+# gratis - darueber kosten Wechsel normal aus dem Topf (staendiges Kommen/Gehen bleibt so begrenzt).
+SIG_TOKEN_B = 4096
+SIG_BURST, SIG_BURST_PEER = 240, 8
+SIG_FILL, SIG_FILL_PEER = 240, 6
+SIG_LEAVE_S, SIG_LEAVE_PAD, SIG_LEAVE_FREE = 30, 4, 12
+SIG_WAIT_MAX = 60                      # retry_after im Raum hoechstens so viele Sekunden
+SIG_REQ_RATE = 600                     # Sicherheitsnetz im Raum: Anfragen je Geraet und Minute (Beitrittssturm Ton 100 ~300)
 CALL_RATE, CALL_RATE_H = 6, 40         # neue Anrufe je Konto: je Minute / je Stunde
 HANDOVER_S = 15                        # Uebernahme darf so lange dauern (config limits.handover_s)
 HORN_RATE = 30                         # 2.5: Kandidaten-Abrufe (/horn) je Geraet und Minute (Datenbank) - Wiederaufbau mit Backoff
@@ -437,7 +453,7 @@ def _sig_limit(call, dev, need, budget, now):
     """2437: Signal-Budget und Rate je Geraet pruefen. budget(t) = erlaubte Gesamtzahl zum Zeitpunkt t. -> None (erlaubt, gezaehlt)
     oder die 429-Antwort. Budget: erholt sich nur ueber SIG_PER_MIN je Gespraechsminute (erst nach Annahme, bis SIGNALS_HARD);
     reicht es an einer der naechsten zwei Minutengrenzen und liegt die hoechstens SIG_RETRY_MAX s entfernt, kommt retry_after,
-    sonst keins (Wiederholen waere sinnlos, z. B. harte Obergrenze oder Gesamtbudget pairs_budget, Ticket 2436)."""
+    sonst keins (Wiederholen waere sinnlos, z. B. harte Obergrenze). Nur 1:1 ohne Raum; der Raum hat room_sig_ok (2436)."""
     if call["nsig"] + need > budget(now):
         ans = call.get("answered")
         if ans:
@@ -450,6 +466,94 @@ def _sig_limit(call, dev, need, budget, now):
         return _sig_429()
     if not _rate("sig", dev, SIG_RATE):
         return _sig_429(_rate_wait("sig", dev, SIG_RATE))
+    return None
+
+
+# --- 2436/2449: Token-Topf je Geraet im Raum ------------------------------------------------------------------------
+_SIGB = {}                                             # (call_id, geraet) -> {"u": verbraucht, "t": Zeit, "c": Guthaben, "ct": Zeit}
+_SIGL = {}                                             # call_id -> Zeiten der gutgeschriebenen Abgaenge (letzte Minute)
+
+
+def sig_cost(sig):
+    """Kosten einer Signal-Anfrage im Raum: je Ziel 1 Token je angefangene SIG_TOKEN_B Zeichen (versiegelt, B64)."""
+    return sum(1 + max(0, len(v) - 1) // SIG_TOKEN_B for v in sig.values())
+
+
+def sig_cap(others):
+    return SIG_BURST + SIG_BURST_PEER * max(0, others)
+
+
+def sig_fill(others):
+    """Nachwachsen je Minute."""
+    return SIG_FILL + SIG_FILL_PEER * max(0, others)
+
+
+def _sigb_prune(now):
+    """Nach spaetestens sig_cap/sig_fill (< 1,4 min) ist jeder Topf wieder voll und jedes Guthaben abgelaufen - Eintraege,
+    die laenger ruhen, sind gleichwertig mit einem neuen und duerfen weg (verlustfrei)."""
+    for k, b in list(_SIGB.items()):                  # list(): Abzug in einem Schritt (Threads der Foederation)
+        if now - b["t"] > 300:
+            _SIGB.pop(k, None)
+    for k, v in list(_SIGL.items()):
+        if not v or now - v[-1] > 60:
+            _SIGL.pop(k, None)
+
+
+def sig_take(key, cost, others, now, mult=1):
+    """Topf key (call_id, geraet) um cost Tokens belasten. -> (True, 0) erlaubt und abgebucht; (False, s) erst in s Sekunden
+    (ganze Zahl >= 1); (False, None) passt nie (mehr als die Fassung). mult: Spielraum (Ziele von einem anderen Server)."""
+    cap, fill = sig_cap(others) * mult, sig_fill(others) * mult / 60.0
+    b = _SIGB.get(key)
+    if b is None:
+        if len(_SIGB) > 5000:
+            _sigb_prune(now)
+        b = _SIGB[key] = {"u": 0.0, "t": now, "c": 0, "ct": 0.0}
+    u = max(0.0, b["u"] - fill * max(0.0, now - b["t"]))
+    c = b["c"] if 0 <= now - b["ct"] < SIG_LEAVE_S else 0
+    use = min(c, cost)
+    rest = cost - use
+    b["u"], b["t"] = u, max(now, b["t"])
+    if u + rest > cap:
+        return False, (None if rest > cap else max(1, int(math.ceil((u + rest - cap) / fill))))
+    b["u"], b["c"] = u + rest, c - use
+    return True, 0
+
+
+def sig_leave(call_id, devs, now):
+    """Abgang im Raum (calls._leave, auch foederiert): allen verbliebenen Endpunkten devs einen Schluesselwechsel gutschreiben -
+    hoechstens SIG_LEAVE_FREE Abgaenge je Anruf und Minute. -> True, wenn gutgeschrieben."""
+    h = [x for x in _SIGL.get(call_id, []) if 0 <= now - x < 60]
+    if len(h) >= SIG_LEAVE_FREE:
+        _SIGL[call_id] = h
+        return False
+    _SIGL[call_id] = h + [now]
+    o = max(0, len(devs) - 1)
+    credit = 2 * o + SIG_LEAVE_PAD
+    for d in devs:
+        k = (call_id, d)
+        b = _SIGB.get(k)
+        if b is None:
+            continue                                   # noch nichts gesendet: Topf ist ohnehin voll
+        c = b["c"] if 0 <= now - b["ct"] < SIG_LEAVE_S else 0
+        b["c"], b["ct"] = max(c, credit), now          # kein Stapeln: hoechstens ein Wechsel gut
+    return True
+
+
+def room_sig_ok(call, dev, sig, others, now, mult=1):
+    """Raum-Signal pruefen und abbuchen -> None (erlaubt) oder Wartezeit in s bzw. 0 (passt nie). Dazu das Sicherheitsnetz
+    SIG_REQ_RATE Anfragen je Geraet und Minute (viele winzige Anfragen kosten Sperre und Transaktion je Anfrage);
+    abgelehnte Anfragen zaehlen in keinem der beiden."""
+    t0, k, lim = time.time(), ("sigr", dev), SIG_REQ_RATE * mult
+    h = [x for x in _hits.get(k, []) if t0 - x < 60]
+    if len(h) >= lim:
+        _hits[k] = h
+        return max(1, min(60, int(h[len(h) - lim] + 60 - t0) + 1))
+    okk, wait = sig_take((call["id"], dev), sig_cost(sig), others, now, mult)
+    if not okk:
+        return wait or 0
+    _hits[k] = h + [t0]
+    if len(_hits) > 20000:
+        _hits.clear()
     return None
 
 
@@ -1165,6 +1269,8 @@ def api_config(request: Request):
                                                                                    "horn_dm_fed": FED is not None} if horn_on() else {}),
                            "limits": {"endpoints_video": limit("video"), "endpoints_audio": limit("audio"), "signals_max": SIGNALS_MAX,
                                       "signals_per_min": SIG_PER_MIN, "signals_hard": SIGNALS_HARD, "sig_rate": SIG_RATE,
+                                      "sig_burst": SIG_BURST, "sig_burst_peer": SIG_BURST_PEER, "sig_fill": SIG_FILL,
+                                      "sig_fill_peer": SIG_FILL_PEER, "sig_token_b": SIG_TOKEN_B, "sig_req_rate": SIG_REQ_RATE,
                                       "sealed_max": SEALED_MAX, "caps_max": CAPS_MAX, "ring_silent": RING_SILENT, "handover_s": HANDOVER_S,
                                       **(_horn_limits() if horn_on() else {})}})
 
@@ -1961,12 +2067,6 @@ async def api_signal(cid: str, request: Request):
     return chat._no_store({"ok": True, "n": len(out)})
 
 
-def pairs_budget(call, nlegs, now=None):
-    """Signal-Budget eines Raums: je Endpunkt-Paar das Budget eines 1:1-Anrufs (Konzept §5.4)."""
-    n = max(2, nlegs)
-    return min(SIGNALS_HARD * (n - 1), sig_budget(call, now) * (n * (n - 1) // 2))
-
-
 def _room_signal(c, call, who, dev, signals, legs, now, peer_id=None):
     """Signale eines Endpunkts im Raum pruefen und verteilen (lokal: speichern + Live-Ereignis; fremd: sammeln).
     -> {"n": lokal zugestellt, "fwd": {peer_id: {geraet: versiegelt}}, "leg": Endpunkt des Absenders} oder Fehler-Antwort.
@@ -1986,10 +2086,10 @@ def _room_signal(c, call, who, dev, signals, legs, now, peer_id=None):
     sig, dropped = _room_sealed(signals, allowed, most=chat.DEVICES_MAX if ringing_dm else None)
     if sig is None:
         return _bad(t("ungültige Angabe"))
-    nall = c.execute("SELECT COUNT(*) FROM chat_call_leg WHERE call_id=?", (call["id"],)).fetchone()[0]
-    lim = _sig_limit(call, dev, len(sig), lambda x: pairs_budget(call, nall, x), now)
-    if lim:
-        return lim
+    # 2436/2449: Token-Topf je Geraet (Ziele, nach Groesse), kein Gesamtbudget je Anruf mehr
+    wait = room_sig_ok(call, dev, sig, len(allowed) if allowed is not None else len(sig), now)
+    if wait is not None:
+        return _sig_429(min(wait, SIG_WAIT_MAX) or None)
     fwd, n = _route(c, call, dev, sig, legs, now)
     c.execute("UPDATE chat_call SET nsig=nsig+? WHERE id=?", (len(sig), call["id"]))
     if peer_id is None:
@@ -2198,7 +2298,10 @@ def join_local(c, call, who, dev, role, rep, caps, signals, now, peer_id=None, n
         if cur["role"] == "member" or dev in (call["caller_device"], call["callee_device"]):
             role, rep = "member", None                 # war noch Hauptgeraet: bleibt es (das andere Geraet gibt wieder ab)
         now = max(now, (cur["joined"] or 0) + 0.002)  # neue Generation
-        emit_roster(c, call, _legs(c, call["id"]))     # Clients trennen die alte Verbindung (Mesh), dann neu
+        rl = _legs(c, call["id"])
+        if call.get("v") == 3:                         # 2436: fuer die Clients ein Abgang (Schluesselwechsel) - gratis
+            sig_leave(call["id"], [x["device"] for x in rl], now)
+        emit_roster(c, call, rl)                       # Clients trennen die alte Verbindung (Mesh), dann neu
     _leg_put(c, call["id"], dev, who, role, peer_id, caps, rep, name=name, now=now)
     if node is not None:
         horn.set_leg_node(c, call["id"], dev, node["id"])
@@ -2435,6 +2538,8 @@ def _leave(c, call, dev, now, reason="hangup", by=None):
     if is_horn(call):                                  # 2.5: Beine am Knoten sofort beenden - nur diese Generation (L1)
         horn.kick(c, call["id"], dev, leg.get("node"), horn.gen_of(leg["joined"]))
     legs = _legs(c, call["id"])
+    if call.get("v") == 3:                             # 2436: Abgang gratis - der Schluesselwechsel der Verbliebenen
+        sig_leave(call["id"], [x["device"] for x in legs], now)
     promoted = None
     if call["kind"] == "group":
         people = {x["who"] for x in legs}

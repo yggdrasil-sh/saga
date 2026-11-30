@@ -496,6 +496,21 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **OAuth-Zustimmung: Abstand bei der Passkey-Bestätigung (2771):** Auf dem Bestätigungsschritt klebte die Beschriftung
   „Passwort oder Code aus der Authenticator-App“ direkt unter dem Passkey-Knopf. Wie auf der Anmeldeseite trennt jetzt die
   Linie „oder“ beide Wege (nur wenn es einen Passkey gibt und auch Passwort oder Code gelten).
+- **Große Knoten-Anrufe: Signal-Grenze als Token-Topf je Gerät, Abgänge gratis (2436, 2449,
+  [docs/APP-API.md](docs/APP-API.md) „Signal-Budget“):** Bisher hatte ein Raum-Anruf ein Gesamtbudget über die ganze
+  Dauer (nach etwa 60 Abgängen bei 50 Teilnehmenden, 30 bei 100, bekam jeder für den Rest des Anrufs 429 und keine neuen
+  Frame-Schlüssel mehr) und je Gerät 240 Anfragen je Minute (im Beitrittssturm mit Ton 100 63–66× 429). Jetzt hat jedes
+  Gerät einen Topf, der gleichmäßig nachwächst: Fassung 240 + 8 je anderem Endpunkt, Nachwachsen 240 + 6 je anderem
+  Endpunkt und Minute. Gezählt werden **Ziele**, nach Größe gewichtet (je angefangene 4096 Zeichen ein Token – fkey,
+  fkey-ack und state kosten 1, ein volles Signal 6); damit ist der Topf zugleich die Byte-Grenze (bei 100 Endpunkten
+  höchstens rund 7,6 MB in der ersten und 3,4 MB in jeder weiteren Minute je Gerät statt bisher bis zu 480 MB). Ein Abgang
+  schreibt allen Verbliebenen den folgenden Schlüsselwechsel (fkey und fkey-ack an alle) gut, stapelt nicht und gilt für
+  höchstens 12 Abgänge je Anruf und Minute. Als Sicherheitsnetz gegen Fluten winziger Anfragen bleiben höchstens 600
+  Anfragen je Gerät und Minute (ein Beitrittssturm braucht rund 300). 429 nennt im Raum immer `retry_after` (bis 60 s),
+  außer eine Anfrage passt nie. Gilt auch für Signale anderer Server (`saga/fed_calls.py`: der führende Server prüft
+  wie lokal, ein folgender mit doppeltem Spielraum, beide ohne Gesamtbudget). `GET /api/calls/config` meldet die Werte in `limits` (`sig_burst`, `sig_burst_peer`,
+  `sig_fill`, `sig_fill_peer`, `sig_token_b`, `sig_req_rate`). 1:1 ohne Raum bleibt unverändert. Tests `tests/anrufe_signal_topf.py`,
+  `tests/anrufe_signal_ziele.py`.
 - **Frame-Schlüssel und Zustand gehen bei 429 auf /signal nicht mehr still verloren (2437):** Server: Die 429-Antwort von
   `POST /api/calls/{id}/signal` nennt jetzt `retry_after` (ganze Sekunden, aus der tatsächlich greifenden Grenze) im Body und
   im Kopf `Retry-After`, wie bei `/horn`. Greift die Rate je Gerät, ist es die Zeit bis zum nächsten freien Platz; beim Budget

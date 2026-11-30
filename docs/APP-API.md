@@ -1758,7 +1758,8 @@ Zusätzliche Felder (ältere Server liefern sie nicht – dann gilt: keine v3-Fu
 ```json
 {"enabled": true, "format": "saga-call/v1", "body_v": 3, "features": ["reneg", "pip_hint", "screen2", "multi", "group"],
  "limits": {"endpoints_video": 4, "endpoints_audio": 6, "signals_max": 600, "signals_per_min": 60,
-            "signals_hard": 6000, "sig_rate": 240, "sealed_max": 24576, "caps_max": 16, "ring_silent": 8, "handover_s": 15}, "…": "…"}
+            "signals_hard": 6000, "sig_rate": 240, "sig_burst": 240, "sig_burst_peer": 8, "sig_fill": 240, "sig_fill_peer": 6,
+            "sig_token_b": 4096, "sig_req_rate": 600, "sealed_max": 24576, "caps_max": 16, "ring_silent": 8, "handover_s": 15}, "…": "…"}
 ```
 
 - `features`: `reneg` = der Server reicht offer/answer während des Gesprächs weiter (Budget unten), `pip_hint` = `want`
@@ -1769,9 +1770,19 @@ Zusätzliche Felder (ältere Server liefern sie nicht – dann gilt: keine v3-Fu
 - `limits.endpoints_*`: Geräte je Anruf (Mesh: 4 mit Video, 6 nur Ton; eigene Zusatzgeräte zählen mit; der Admin kann
   nur senken). E0-Server meldeten 2. Diese Grenzen gelten **nur für Mesh-Anrufe**; Knoten-Anrufe haben `limits.horn`
   (Abschnitt „Anrufe über Gjallarhorn-Knoten“, Grenzen).
-- Signal-Budget je Anruf: `signals_max` + `signals_per_min` je **angefangener** Minute seit der Annahme, höchstens
-  `signals_hard`; darüber und über `sig_rate` je Gerät und Minute → `429`. Ein versiegeltes Signal darf `sealed_max`
-  Zeichen (B64) haben.
+- Signal-Budget je Anruf (1:1 ohne Raum, v1/v2): `signals_max` + `signals_per_min` je **angefangener** Minute seit der
+  Annahme, höchstens `signals_hard`; darüber und über `sig_rate` je Gerät und Minute → `429`. Ein versiegeltes Signal darf
+  `sealed_max` Zeichen (B64) haben.
+- 2.6 (Bugs-DB 2436/2449): **Raum** (v3: Gruppe, Knoten, 1:1 über Knoten) – statt Gesamtbudget und `sig_rate` ein
+  Token-Topf je Gerät. Kosten einer Anfrage = Summe über die Ziele von `1 + ⌊(Länge − 1) / sig_token_b⌋` (Länge des
+  versiegelten Werts; fkey/fkey-ack/state = 1). Mit `o` = Zahl der anderen aktiven Endpunkte: Fassung
+  `sig_burst + sig_burst_peer · o`, Nachwachsen `sig_fill + sig_fill_peer · o` je Minute, gleichmäßig. Ein Abgang (auch
+  Wiedereintritt und Übergabe) schreibt jedem verbliebenen Gerät 30 s lang `2 · o + 4` Tokens gut (fkey + fkey-ack an
+  alle), nicht stapelbar, höchstens 12 Abgänge je Anruf und Minute. Reicht der Topf nicht → `429` mit `retry_after`
+  (1 … 60 s, Kopf `Retry-After`), passt die Anfrage nie (mehr als die Fassung) → `429` ohne `retry_after`. Clients senden
+  fkey/state wie bisher nach `retry_after` erneut (2437). Dazu als Sicherheitsnetz höchstens `sig_req_rate` Anfragen je
+  Gerät und Minute (ebenfalls `429` mit `retry_after`). Werte in `limits`: `sig_burst` 240, `sig_burst_peer` 8,
+  `sig_fill` 240, `sig_fill_peer` 6, `sig_token_b` 4096, `sig_req_rate` 600 (nur Auskunft, ältere Server liefern sie nicht).
 - `POST /api/calls` und `POST /api/calls/{id}/answer` nehmen optional `caps: ["reneg","want","bye"]` (Liste kurzer Namen
   `[a-z0-9_]{1,16}`, höchstens 16; Ungültiges fällt weg). Das ist **nur ein Hinweis** für Oberfläche und Server;
   maßgeblich sind die signierten `caps` im Body. Anruf-Objekte (`POST /api/calls`, `GET /api/calls/{id}`,

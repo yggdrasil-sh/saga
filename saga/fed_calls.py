@@ -1374,7 +1374,9 @@ def _room_signal_in(c, peer, d, call):
         sig, dropped = calls._room_sealed(d.get("signals"), local)   # 2.5: veraltete Ziele einzeln verwerfen (Uebergabe)
         if sig is None:
             return 400, {"error": "bad signals"}
-        if call["nsig"] + len(sig) > calls.pairs_budget(call, len(legs) + 1, now) * 2 or not F._rate.allow("csig:" + dev, calls.SIG_RATE):
+        # 2436/2449: Token-Topf je Absender-Geraet wie lokal (Ziele, nach Groesse), doppelter Spielraum - der fuehrende
+        # Server hat schon begrenzt; kein Gesamtbudget je Anruf mehr (Anfragen-Netz SIG_REQ_RATE x 2 in room_sig_ok)
+        if calls.room_sig_ok(call, dev, sig, len(legs) - 1, now, mult=2) is not None:
             return 429, {"error": "too many signals"}
         fwd, n = calls._route(c, call, dev, sig, legs, now)
         c.execute("UPDATE chat_call SET nsig=nsig+?" + (", seen_b=?" if call["kind"] == "group" else "") + " WHERE id=?",
@@ -1389,9 +1391,7 @@ def _room_signal_in(c, peer, d, call):
     if not x or x["peer_id"] != peer["id"] or x["who"] != p_:
         F.log(c, "call.forged", peer, "signal", throttle=(peer["id"], "csig3"))
         return 403, {"error": "device"}
-    if not F._rate.allow("csig:" + dev, calls.SIG_RATE):
-        return 429, {"error": "too many signals"}
-    r = calls._room_signal(c, call, p_, dev, d.get("signals"), legs, now, peer_id=peer["id"])
+    r = calls._room_signal(c, call, p_, dev, d.get("signals"), legs, now, peer_id=peer["id"])   # 2436: Token-Topf dort
     if not isinstance(r, dict):
         return _resp(r)
     c.execute("UPDATE chat_call_leg SET seen=? WHERE call_id=? AND device=?", (now, call["id"], dev))
