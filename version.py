@@ -25,6 +25,9 @@ VERSION_LABEL = f"{VERSION} ({BUILD})" if BUILD else VERSION
 API_LEVEL = 1
 # Aeltere Apps bekommen den Hinweis "bitte aktualisieren" (alles darunter kann wichtige Funktionen nicht).
 MIN_APP = "1.0.0"
+# 2777: erste App-Version, die die strenge 2FA-Sperre (Schalter mfa_strict, 403 mfa_setup_required) versteht, ohne Daten zu
+# verlieren (Bugs-DB 2786/2790). None = die Apps gibt es noch nicht; sobald ausgeliefert, hier eintragen (Warnung im Admin-Bereich).
+MFA_STRICT_MIN_APP = None
 # Funktionen dieses Servers fuer die Apps (/api/version "features"): Editoren/Anzeigen nur zeigen, wenn gemeldet.
 # formula1 = Formel-Eigenschaften (Werte fertig in props, rtype im Schema, fx_err je Zeile, POST .../formula/check),
 # rollup1 = Rollup-Eigenschaften (wie Formeln), dbgroup1 = Gruppieren nach Formel/Rollup (groups mit value),

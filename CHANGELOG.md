@@ -953,6 +953,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   an und führt zur Einrichtung. SSO-Konten, Föderation und Konten mit Faktor ändern sich nicht. Nach der Einrichtung
   läuft alles von selbst wieder an. Für Apps: `docs/APP-API.md` „Verlangter zweiter Faktor: strenge Sperre“
   (`mfagate1`, nur bei eingeschaltetem Schalter gemeldet).
+- **Strenge 2FA-Sperre: Warnung und Bestätigung im Admin-Bereich (2777):** Am Schalter „Strenge Sperre bis zur
+  Einrichtung“ steht jetzt eine auffällige Warnung: Einschalten, solange noch Apps ohne Unterstützung im Einsatz sind,
+  führt zu **Datenverlust** (Android verliert bei der Neuanmeldung die Chat-Schlüssel, alle Apps verwerfen nicht
+  gesendete Offline-Änderungen). Die Mindestversion kommt aus `MFA_STRICT_MIN_APP` in `version.py` (noch nicht gesetzt:
+  „alle Apps vor dem nächsten App-Update“). Zum Einschalten (AUS → AN) muss „Ich habe die Apps aktualisiert“ angekreuzt
+  sein; das prüft der Server, nicht nur der Browser – sonst bleibt der Schalter aus und eine Meldung erscheint.
+  Ausschalten geht ohne Bestätigung. `python run.py einstellen mfa_strict=1` gibt die Warnung aus, sperrt aber nicht
+  (Notausgang).
 - **Verlangter zweiter Faktor: weitere Wege geschlossen (2710):** Ein Konto, dem die Richtlinie einen zweiten Faktor
   abverlangt und das noch keinen hat, bekam über die Zustimmungsseite von `/oauth/authorize` nur eine Fehlerseite statt
   der Einrichtung, und `POST /api/settings/tokens` stellte noch App-Schlüssel (`hk_`) aus. Jetzt leitet OAuth wie

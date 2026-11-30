@@ -28,7 +28,10 @@
         <option value="{{ k }}"{% if k == (st.mfa.require or 'none') %} selected{% endif %}>{{ n }}</option>{% endfor %}
       </select>
       <small>{{ _("Wer betroffen ist und noch keinen zweiten Faktor hat, wird nach der Anmeldung zur Einrichtung geführt – niemand wird ausgesperrt. Angemeldete Apps bleiben angemeldet.") }}</small></label>
+    {% set strict_who = _('Apps älter als {v}', v=strict_min_app) if strict_min_app else _('alle Apps vor dem nächsten App-Update') %}
+    <p class="adm-note" role="alert" id="mfa-strict-warn">{{ _("<b>Achtung, Datenverlust:</b> Die strenge Sperre einzuschalten, solange noch Apps ohne Unterstützung im Einsatz sind ({who}), führt zu <b>Datenverlust</b>. Android verliert bei der Neuanmeldung die Chat-Schlüssel – ohne Wiederherstellungsschlüssel ist der Verlauf weg. Alle Apps verwerfen nicht gesendete Offline-Änderungen.", who=strict_who)|safe }}</p>
     {{ check(_('Strenge Sperre bis zur Einrichtung'), 'mfa_strict', st.mfa_strict, _('Wer betroffen ist und noch keinen zweiten Faktor hat, erreicht nur noch die Einrichtung und das Abmelden – auch mit bestehender Sitzung, gekoppelten Apps und Schlüsseln. Webhooks, Mitteilungen und Aufträge der Kollegin ruhen bis dahin, offene Verbindungen und Anrufe enden. Erst einschalten, wenn die Apps aktualisiert sind.')) }}
+    {% if not st.mfa_strict %}{{ check(_('Ich habe die Apps aktualisiert'), 'mfa_strict_ok', False, _('Zum Einschalten nötig. Ohne dieses Häkchen bleibt die strenge Sperre aus. Die Konsole (python run.py einstellen mfa_strict=1) fragt nicht nach.')) }}{% endif %}
     {{ check(_('Bei SSO einen zweiten Faktor verlangen'), 'mfa_oidc', st.mfa.oidc_mfa, _('SSO-Konten machen 2FA beim Anmeldedienst. Ein: Saga lässt SSO-Anmeldungen nur zu, wenn der Anbieter einen zweiten Faktor meldet (amr enthält z. B. mfa, otp oder hwk) – oder einen der acr-Werte unten.')) }}
     {{ field(_('Erlaubte acr-Werte (optional)'), 'mfa_oidc_acr', st.mfa.oidc_acr, max=300, ph='gold, urn:example:mfa', hint=_('Komma-getrennt. Werden beim Anbieter auch angefragt (acr_values), z. B. bei Keycloak die Stufe mit zweitem Faktor.')) }}
   </section>

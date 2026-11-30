@@ -468,6 +468,31 @@ def flows():
         ok(f"Admin: Richtlinie speichern (admins, acr gefiltert: {st_.get('oidc_acr')!r})", s == 303 and st_["require"] == "admins" and st_["oidc_acr"] == "gold")
         s, _, html = ad.req("GET", "/settings")
         ok("Admin: Einstellungsseite zeigt die Richtlinie", s == 200 and 'name="mfa_require"' in html and '<option value="admins" selected' in html)
+        # 2777: Warnung und Bestaetigung am Schalter "Strenge Sperre" (serverseitig, auch ohne JavaScript)
+        form = {"mfa_require": "none", "title": cur["title"], "local_login": "1", "publish_enabled": "1", "share_enabled": "1",
+                "chat_enabled": "1", "group_prefix": cur["group_prefix"], "allowed_hosts": cur["allowed_hosts"]}
+        strict_now = lambda: auth.settings(fresh=True).get("mfa_strict") is True  # noqa: E731
+        auth.save_setting("mfa_strict", False)
+        s, _, html = ad.req("GET", "/settings")
+        ok("Strenge Sperre aus: Warnung (Datenverlust, Android-Chat-Schluessel, Offline-Aenderungen) im HTML",
+           s == 200 and 'id="mfa-strict-warn"' in html and 'role="alert"' in html and "Datenverlust" in html
+           and "Chat-Schlüssel" in html and "Offline-Änderungen" in html)
+        ok("Strenge Sperre aus: ohne Mindestversion 'alle Apps vor dem naechsten App-Update', Bestaetigungs-Kaestchen da",
+           "alle Apps vor dem nächsten App-Update" in html and 'name="mfa_strict_ok"' in html and "Ich habe die Apps aktualisiert" in html)
+        s, loc, _ = ad.post("/settings", {**form, "mfa_strict": "1"})
+        ok(f"Strenge Sperre AUS -> AN ohne Bestaetigung: bleibt AUS, Meldung ({s} {loc})", s == 303 and not strict_now())
+        s, _, html = ad.req("GET", "/settings")
+        ok("... Meldung 'bleibt aus' sichtbar", "bleibt aus" in html and "Ich habe die Apps aktualisiert" in html)
+        s, loc, _ = ad.post("/settings", {**form, "mfa_strict": "1", "mfa_strict_ok": "1"})
+        ok(f"Strenge Sperre AUS -> AN mit Bestaetigung: AN ({s})", s == 303 and strict_now())
+        s, _, html = ad.req("GET", "/settings")
+        ok("Strenge Sperre an: Warnung bleibt, Bestaetigungs-Kaestchen weg", 'id="mfa-strict-warn"' in html and 'name="mfa_strict_ok"' not in html)
+        s, loc, _ = ad.post("/settings", {**form, "mfa_strict": "1"})
+        ok(f"Strenge Sperre bleibt AN ohne Kaestchen (kein Wechsel, nichts zu bestaetigen) ({s})", s == 303 and strict_now())
+        s, loc, _ = ad.post("/settings", dict(form))
+        ok(f"Strenge Sperre AN -> AUS ohne Bestaetigung: AUS ({s})", s == 303 and not strict_now())
+        ok("Notausgang: CLI-Schalter ohne Bestaetigung (auth.save_setting) bleibt moeglich", (auth.save_setting("mfa_strict", True), strict_now())[1])
+        auth.save_setting("mfa_strict", False)
     finally:
         restore_settings(snap)
     auth.save_setting("mfa", {"require": "none", "oidc_mfa": False, "oidc_acr": ""})

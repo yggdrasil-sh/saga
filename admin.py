@@ -33,7 +33,7 @@ from db import clean_line, connect as _db
 from saga import ai, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, sharing, userbackup, weather
 from saga.core import HSTS, RESTORE_TEST, TZ, BodyLimit, LangMiddleware, SecHeaders, install_lang_ui, lang_switch_response
 from saga.i18n import t
-from version import REPO, VERSION, VERSION_LABEL, channel, newer
+from version import MFA_STRICT_MIN_APP, REPO, VERSION, VERSION_LABEL, channel, newer
 
 E = os.environ
 ADMIN_URL = hk.ADMIN_URL
@@ -784,7 +784,7 @@ def settings_page(request: Request):
         return _go("/login")
     return _page(request, "settings.html", me, st=auth.settings(fresh=True), langs=i18n.NAMES, published=publish.all_published(),
                  live_n=live.count(), chat_quota_default=chat.QUOTA_MB_DEFAULT, chat_video_default=chat.VIDEO_MAX_MB_DEFAULT,
-                 chat_attach_mb=chat.FILE_MAX // 1048576, oauth_n=_oauth_counts())
+                 chat_attach_mb=chat.FILE_MAX // 1048576, oauth_n=_oauth_counts(), strict_min_app=MFA_STRICT_MIN_APP)
 
 
 def _oauth_counts():
@@ -874,10 +874,15 @@ async def settings_post(request: Request):
     req = f.get("mfa_require") if f.get("mfa_require") in ("none", "admins", "all") else "none"
     acr = ", ".join(a for a in (x.strip() for x in _s(f, "mfa_oidc_acr", 300).split(",")) if re.fullmatch(r"[\w.:/#-]{1,100}", a))
     auth.save_setting("mfa", {"require": req, "oidc_mfa": _on(f, "mfa_oidc"), "oidc_acr": acr})
-    strict_was = auth.settings().get("mfa_strict") is True
-    auth.save_setting("mfa_strict", _on(f, "mfa_strict"))                  # 2777: strenge Sperre (Standard aus)
-    if strict_was != _on(f, "mfa_strict"):
-        print(f"admin: {me['username']} strenge 2FA-Sperre {'an' if _on(f, 'mfa_strict') else 'aus'}", flush=True)
+    strict_was = auth.settings(fresh=True).get("mfa_strict") is True
+    strict_now, strict_refused = _on(f, "mfa_strict"), False
+    if strict_now and not strict_was and not _on(f, "mfa_strict_ok"):
+        strict_now, strict_refused = False, True                           # 2777: AUS->AN nur mit Bestaetigung (serverseitig, auch ohne JS)
+    auth.save_setting("mfa_strict", strict_now)                            # 2777: strenge Sperre (Standard aus)
+    if strict_was != strict_now:
+        print(f"admin: {me['username']} strenge 2FA-Sperre {'an' if strict_now else 'aus'}", flush=True)
+    elif strict_refused:
+        print(f"admin: {me['username']} strenge 2FA-Sperre bleibt aus (Bestaetigung der App-Aktualisierung fehlt)", flush=True)
     av_old = dict(auth.settings(fresh=True).get("avatar") or {})
     av_new = {"gravatar": _on(f, "avatar_gravatar"), "oidc_picture": _on(f, "avatar_oidc"), "ldap_photo": _on(f, "avatar_ldap")}
     auth.save_setting("avatar", av_new)
@@ -887,6 +892,9 @@ async def settings_post(request: Request):
             c.execute("UPDATE avatar SET ver=ver+1 WHERE uid NOT LIKE '@%'")
     hk.services_changed()
     print(f"admin: {me['username']} speichert Allgemein (2FA verlangt: {req})", flush=True)
+    if strict_refused:
+        _flash(request, t("Gespeichert, aber die strenge Sperre bleibt aus: Bitte „Ich habe die Apps aktualisiert“ ankreuzen, um sie einzuschalten (Datenverlust bei alten Apps)."), "err")
+        return _go("/settings#mfa")
     _flash(request, t("Gespeichert.") + (" " + t("Hinweis: Mit der neuen Gruppen-Kennung gelten neue Zugangsgruppen – Favoriten der Dienste müssen neu gesetzt werden.")
                                          if old_prefix != prefix else ""))
     return _go("/settings")

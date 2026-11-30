@@ -154,6 +154,12 @@ def set_settings(args):
             except ValueError:
                 sys.exit(f"{k}: Zahl erwartet")
     s = auth.settings(fresh=True)
+    if want.get("mfa_strict") and s.get("mfa_strict") is not True:
+        from version import MFA_STRICT_MIN_APP           # 2777: nur Warnung - die Konsole ist der Notausgang und sperrt nicht
+        who = f"Apps älter als {MFA_STRICT_MIN_APP}" if MFA_STRICT_MIN_APP else "alle Apps vor dem nächsten App-Update"
+        print(f"ACHTUNG, Datenverlust: Strenge Sperre mit Apps ohne Unterstützung ({who}): Android verliert bei der Neuanmeldung "
+              "die Chat-Schlüssel (ohne Wiederherstellungsschlüssel ist der Verlauf weg), alle Apps verwerfen nicht gesendete "
+              "Offline-Änderungen. Ausschalten: python run.py einstellen mfa_strict=0", file=sys.stderr)
     calls = dict(s.get("calls") or {})
     for k, v in want.items():
         if k.startswith("calls."):
