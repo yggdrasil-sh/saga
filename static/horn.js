@@ -512,7 +512,7 @@
   // die ihn gleichzeitig verlieren, kosten eine Anfrage statt 100). Je Empfaenger hoechstens eine Antwort je RESEND.EVERY:
   // ein kaputter oder boeser Empfaenger erzwingt so keinen Strom von fkey (der Empfaenger selbst fragt hoechstens alle 5 s).
   // add(d, now, rnd) -> Wartezeit in ms, wenn jetzt ein Termin noetig ist; 0 = schon vorgemerkt; null = zu frueh, verworfen.
-  // take(now) -> Liste der Anfragenden (merkt die Antwortzeit). Gleich wie die Apps (docs/HORN-E2E.md §4).
+  // take(now) -> Liste der Anfragenden (merkt die Antwortzeit). Vertrag docs/HORN-E2E.md §4 (die Apps ziehen nach, Bugs-DB 2784).
   var RESEND = { MS: 250, JIT: 250, EVERY: 2000 };
   function ResendQueue() { this.q = Object.create(null); this.at = Object.create(null); this.due = false; }
   ResendQueue.prototype.add = function (d, now, rnd) {
