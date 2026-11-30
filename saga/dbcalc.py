@@ -469,6 +469,7 @@ class _Rows:
         self.fill, self.rows = fill, rows
         self.ctxs = []
         self._ord = {}
+        self._cum = {}
 
     def near(self, i, key, d):
         if key is None:
@@ -498,6 +499,41 @@ class _Rows:
         c2 = fx.Ctx(c.vals, c.tz, c.now, c.lang, c.row_id, self, j)
         c2.steps = ctx.steps
         return c2
+
+    def cum(self, i, key, f):
+        """cumsum() (Ticket 2751): Summe von f ueber alle Zeilen bis einschliesslich Zeile i in der Reihenfolge von key. Die
+        Summen-Reihe entsteht einmal je (Ausdruck, Eigenschaft) und Anfrage; jede Zeile rechnet f mit eigenem Schrittzaehler.
+        Fehler in f: ab dieser Zeile (in der Reihenfolge) derselbe Fehler. -> Zahl oder None (Zeile ohne Sortierwert; noch keine Zahl
+        in der Reihe: leer wie beim Rollup Summe)."""
+        ent = self._cum.get((id(f), key))
+        if ent is None:
+            if key is None:
+                seq = [j for j, c in enumerate(self.ctxs) if c is not None]
+                pos = {j: k for k, j in enumerate(seq)}
+            else:
+                o = self._ord.get(key)
+                if o is None:
+                    o = self._ord[key] = self._order(key)
+                pos, seq = o
+            pre, bad, s = [], None, None
+            for j in seq:
+                if bad is None:
+                    c = self.ctxs[j]
+                    try:
+                        for x in _nums([f(fx.Ctx(c.vals, c.tz, c.now, c.lang, c.row_id, self, j))]):
+                            s = x if s is None else s + x
+                    except fx.FxError as e:
+                        bad = e
+                pre.append(bad if bad is not None else s)
+            ent = self._cum[(id(f), key)] = (pos, pre)
+        pos, pre = ent
+        k = pos.get(i)
+        if k is None:
+            return None
+        v = pre[k]
+        if isinstance(v, Exception):
+            raise v
+        return None if v is None else fx.fin(v)
 
 
 def uses_rows(schema):

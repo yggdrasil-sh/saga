@@ -1211,6 +1211,13 @@ Text, Fehler) zählen nicht mit; kein Nachbar → leer (kein Fehler). Die Sortie
 (Mehrfachauswahl, Relation, Person, Dateien); sie und alles in `ausdruck` zählt für Ketten/Kreise mit, eine Formel
 kann sich also auch über `prev` nicht selbst verwenden.
 
+**Laufende Summe (`cumsum`, Ticket 2751):** `cumsum(ausdruck[, prop("pid")])` = Summe von `ausdruck` über alle Zeilen bis
+einschließlich der eigenen, in derselben Reihenfolge wie `prev`/`next` (auch Methode `ausdruck.cumsum(prop("pid"))`).
+Gleiche Regeln für Sichtbarkeit, Archiv/Vorlagen, öffentliche Seiten, `rowdep` und Ketten/Kreise. Zeilen ohne Wert in der
+Sortier-Eigenschaft: leer. Leere Werte und Nicht-Zahlen zählen nicht (wie Rollup `sum`, Zahlen als Text zählen); bis zur
+ersten Zahl leer. Ergebnistyp `number`, ungerundet. Ein Fehler in `ausdruck` pflanzt sich auf die Folgezeilen fort.
+Je Eigenschaft und Anfrage wird die Summen-Reihe einmal gerechnet (O(n log n) + O(n)).
+
 **Öffentliche Seiten** (veröffentlichte Tabelle, eingebettete Datenbank, Diagramm, Widget und die Zeilen-Seite mit der
 ersten Ansicht): Hat die Ansicht einen Filter, zählen für `prev`/`next` nur die Zeilen, die er durchlässt – sonst
 zeigte die Tabelle Werte aus Zeilen, die sie gar nicht zeigt. Ausnahme: Der Filter nutzt selbst eine Eigenschaft mit

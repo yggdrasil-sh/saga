@@ -4267,7 +4267,7 @@
       if (DB.schema.props.some(isFx)) setTimeout(function () { refreshRow(row); }, 0);
       rowDepSoon();
     }
-    // Ticket 2373: Formeln mit prev()/next() (p.rowdep vom Server) - eine Aenderung kann Werte ANDERER Zeilen aendern
+    // Ticket 2373/2751: Formeln mit prev()/next()/cumsum() (p.rowdep vom Server) - eine Aenderung kann Werte ANDERER Zeilen aendern
     // (Nachbarn, Reihenfolge): Ansichten dieser Datenbank gebuendelt neu laden (wartet, solange eine Zelle bearbeitet wird)
     function rowDepSoon() {
       if (DB.id > 0 && (DB.schema.props || []).some(function (p) { return p.type === 'formula' && p.rowdep; })) dbLiveReload(DB.id);
@@ -4817,7 +4817,7 @@
           props.appendChild(b);
         });
         help.appendChild(el('span', 'fx-lbl', T('Beispiele:')));
-        ['if(prop("…") > 0, "ja", "nein")', 'formatDate(prop("…"), "dddd")', 'dateBetween(prop("…"), today(), "days")', 'round(prop("…") * 1.19, 2)', 'prop("…").length()', 'prop("…") - prev(prop("…"), prop("…"))'].forEach(function (x) {
+        ['if(prop("…") > 0, "ja", "nein")', 'formatDate(prop("…"), "dddd")', 'dateBetween(prop("…"), today(), "days")', 'round(prop("…") * 1.19, 2)', 'prop("…").length()', 'prop("…") - prev(prop("…"), prop("…"))', 'cumsum(prop("…"), prop("…"))'].forEach(function (x) {
           var b = el('button', 'fx-chip fx-ex', x); b.type = 'button'; b.addEventListener('click', function () { ins(x); }); help.appendChild(b);
         });
         function ins(x) { var a = ta.selectionStart || 0, e = ta.selectionEnd || 0; ta.value = ta.value.slice(0, a) + x + ta.value.slice(e); ta.focus(); ta.selectionStart = ta.selectionEnd = a + x.length; check(); }

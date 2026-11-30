@@ -38,6 +38,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Die Kollegin hält sie mit `rev` im Plan fest: Änderte jemand die Zeile nur in den Eigenschaften, schlägt `update_row` mit
   409 fehl statt still zu überschreiben; zwei Schritte desselben Auftrags auf dieselbe Zeile klappen weiter. Keine neuen
   Parameter, `/mcp` muss nicht neu verbunden werden. Migration 46 ist rein additiv (`ADD COLUMN IF NOT EXISTS`).
+- **Formeln: laufende Summe `cumsum(wert, prop("Sortierung"))` (2751):** Summe über alle Einträge bis einschließlich diesen, in der
+  Reihenfolge wie bei `prev`/`next` (Gleichstand stabil, ohne Sortierwert leer, kein Archiv/keine Vorlagen, Rechte und öffentliche
+  Ansichten wie dort). Leere Werte und Nicht-Zahlen zählen nicht (wie der Rollup „Summe“). Je Anfrage einmal gerechnet, keine
+  Neuberechnung je Zeile; Änderungen in früheren Zeilen laden die Ansicht neu (`rowdep`).
 - **Gedächtnis: Herkunft und Vertrauensstufe je Erinnerung (2819):** `remember` hat den neuen Parameter `herkunft` (Person, Marin,
   Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; Standard Marin) für die optionale Auswahl-Spalte „Herkunft“; dazu schreibt
   der Server beim Anlegen den Kanal (Weg und Token) in die optionale Text-Spalte „Kanal“. recall-Treffer (MCP, REST) tragen

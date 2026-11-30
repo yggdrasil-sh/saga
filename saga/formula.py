@@ -708,6 +708,8 @@ FUNCS = {
     "dateStart": (1, 1, ["d"], D), "dateEnd": (1, 1, ["d"], D), "id": (0, 0, [], S),
     # Ticket 2373: Wert im vorherigen/naechsten Eintrag (Compiler.neighbor) - Ergebnis = Typ des ersten Arguments
     "prev": (1, 2, [], None), "next": (1, 2, [], None),
+    # Ticket 2751: laufende Summe ueber die Eintraege bis einschliesslich diesen (Compiler.neighbor, wie prev/next)
+    "cumsum": (1, 2, [], N),
 }
 FUNC_NAMES = sorted(FUNCS)
 
@@ -1122,7 +1124,7 @@ class _Compiler:
         if not lo <= len(args) <= hi:
             raise FxSyntax(t("„{f}“ braucht {a} bis {b} Argumente", f=name, a=lo, b=hi) if lo != hi else
                            t("„{f}“ braucht {a} Argumente", f=name, a=lo), pos)
-        if name in ("prev", "next"):
+        if name in ("prev", "next", "cumsum"):
             return self.neighbor(n)
         cs = [self.c(a) for a in args]
         tys = [ty for _, ty in cs]
@@ -1194,6 +1196,17 @@ class _Compiler:
             self.refs.add(key)
         f, ty = self.c(args[0])
         self.nb = True
+        if name == "cumsum":
+            # Ticket 2751: laufende Summe von ausdruck ueber alle Eintraege bis einschliesslich diesen (gleiche Reihenfolge
+            # wie prev/next). Leere Werte und Nicht-Zahlen zaehlen nicht (wie der Rollup "Summe"; Zahlen als Text zaehlen).
+            # Eintrag ohne Sortierwert: leer. Je Eigenschaft/Ausdruck und Anfrage einmal gerechnet (Summen-Reihe), danach O(1).
+            def cum(ctx, f=f, key=key):
+                _step(ctx)
+                nb = ctx.nb
+                if nb is None or ctx.idx is None:
+                    return None
+                return nb.cum(ctx.idx, key, f)
+            return cum, N
         d = -1 if name == "prev" else 1
 
         def near(ctx, f=f, key=key, d=d):

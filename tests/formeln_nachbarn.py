@@ -1,4 +1,4 @@
-"""Ticket 2373: Formeln mit vorherigem/naechstem Eintrag - prev()/next() (saga/formula.py, saga/dbcalc.py).
+"""Ticket 2373: Formeln mit vorherigem/naechstem Eintrag - prev()/next() und cumsum() Ticket 2751 (saga/formula.py, saga/dbcalc.py).
 
 1. Sprache und Rechenkern (fill_core, ohne Server): Zaehlerstand-Beispiel (Verbrauch = HT - prev(HT, Ablesedatum)),
    next, Reihenfolge der Tabelle ohne zweites Argument, Gleichstand stabil, Zeilen ohne Sortierwert, Methoden-
@@ -177,6 +177,52 @@ def core():
     dbcalc.fill_core(s, rows, tz=BER, now=NOW)
     ok("Formel verwendet eine spaetere Formel: rechnet (Abhaengigkeits-Reihenfolge)", rows[0]["props"] == {"a": 6, "b": 5}, rows[0])
 
+    # Ticket 2751: cumsum(wert, prop(Sortierung)) - laufende Summe
+    by, cs = run([{"id": "c", "name": "Summe", "expr": 'cumsum(prop("ht"), prop("d"))'},
+                  {"id": "m", "name": "Methode", "expr": 'prop("ht").cumsum(prop("d"))'},
+                  {"id": "t", "name": "Tabelle", "expr": 'cumsum(prop("ht"))'},
+                  {"id": "w", "name": "Verbrauch", "expr": 'prop("ht") - prev(prop("ht"), prop("d"))'},
+                  {"id": "cw", "name": "Summe Verbrauch", "expr": 'cumsum(prop("w"), prop("d"))'}], zaehler())
+    cv = {i: by[i]["props"].get("c") for i in by}
+    ok("cumsum: sortiert nach Datum (nicht nach Anlage), bis einschliesslich der Zeile", cv == {1: 580.5, 2: 100, 4: 280.5, 5: None}, cv)
+    ok("cumsum: Zeile ohne Sortierwert leer, zaehlt nicht mit, kein Fehler", "c" not in by[5]["props"] and "fx_err" not in by[5], by[5])
+    ok("cumsum: Methodenschreibweise = Funktion", all(by[i]["props"].get("m") == by[i]["props"].get("c") for i in by), [by[i]["props"] for i in by])
+    ok("cumsum ohne zweites Argument: Reihenfolge der Tabelle (300, 400, 450, 630.5)",
+       [by[i]["props"].get("t") for i in (1, 2, 5, 4)] == [300, 400, 450, 630.5], [by[i]["props"].get("t") for i in (1, 2, 5, 4)])
+    ok("cumsum auf Formel mit prev: erste Zeile leer, dann Summe der Verbrauchswerte",
+       by[1]["props"].get("cw") == 119.5 + 80.5 and by[4]["props"].get("cw") == 80.5 and "cw" not in by[2]["props"], [by[i]["props"] for i in by])
+    ok("cumsum: Ergebnistyp Zahl, rowdep gesetzt", next(p for p in cs["props"] if p["id"] == "c")["rtype"] == "number"
+       and next(p for p in cs["props"] if p["id"] == "c").get("rowdep") is True)
+    rows = [{"id": 10, "title": "b", "props": {"ht": 1, "d": "2026-05-01"}}, {"id": 11, "title": "a", "props": {"ht": 2, "d": "2026-05-01"}},
+            {"id": 12, "title": "c", "props": {"ht": 3, "d": "2026-04-01"}}]
+    by, _ = run([{"id": "c", "name": "C", "expr": 'cumsum(prop("ht"), prop("d"))'}], rows)
+    ok("cumsum: Gleichstand stabil (Reihenfolge der Tabelle)", [by[i]["props"].get("c") for i in (12, 10, 11)] == [3, 4, 6], [by[i]["props"] for i in (12, 10, 11)])
+    # leere / Nicht-Zahl-Werte wie Rollup Summe: uebersprungen, Zahl als Text zaehlt, bis zur ersten Zahl leer
+    rows = [{"id": 1, "title": "x", "props": {"d": "2026-01-01"}}, {"id": 2, "title": "5", "props": {"ht": 2, "d": "2026-01-02"}},
+            {"id": 3, "title": "abc", "props": {"d": "2026-01-03"}}, {"id": 4, "title": "", "props": {"ht": 4, "d": "2026-01-04"}}]
+    by, _ = run([{"id": "c", "name": "C", "expr": 'cumsum(prop("ht"), prop("d"))'}, {"id": "e", "name": "E", "expr": 'cumsum(prop("title"), prop("d"))'}], rows)
+    ok("cumsum: leere Werte uebersprungen, vor der ersten Zahl leer", [by[i]["props"].get("c") for i in (1, 2, 3, 4)] == [None, 2, 2, 6], [by[i]["props"] for i in by])
+    ok("cumsum: Text, der eine Zahl ist, zaehlt; sonstiger Text nicht (wie Rollup Summe)", [by[i]["props"].get("e") for i in (1, 2, 3, 4)] == [None, 5, 5, 5],
+       [by[i]["props"] for i in by])
+    by, _ = run([{"id": "q", "name": "Q", "expr": '10 / prop("ht")'}, {"id": "c", "name": "C", "expr": 'cumsum(prop("q"), prop("d"))'}],
+                [{"id": 1, "title": "", "props": {"ht": 2, "d": "2026-01-01"}}, {"id": 2, "title": "", "props": {"ht": 0, "d": "2026-01-02"}},
+                 {"id": 3, "title": "", "props": {"ht": 5, "d": "2026-01-03"}}])
+    ok("cumsum: Fehler in einer Zeile setzt sich auf die folgenden fort, davor nicht",
+       by[1]["props"].get("c") == 5 and by[2].get("fx_err", {}).get("c") == "num" and by[3].get("fx_err", {}).get("c") == "num", [by[i] for i in by])
+    e = err(sch, 'cumsum(prop("HT"), "Ablesedatum")')
+    ok("cumsum: Text als Sortierung -> Fehler 'arg'", e is not None and e.code == "arg", e)
+    e = err(sch, 'prop("HT") + cumsum(prop("Verbrauch"), prop("Ablesedatum"))', pid="v")
+    ok("cumsum: Selbstbezug -> 'cycle'", e is not None and e.code == "cycle", e and e.msg)
+    e = err(sch, 'cumsum()')
+    ok("cumsum ohne Argument -> Fehler", e is not None, e)
+    n = 20000
+    rows = [{"id": i, "title": "", "props": {"ht": 1, "d": datetime.fromtimestamp(1.6e9 + (n - i) * 86400, timezone.utc).strftime("%Y-%m-%d")}}
+            for i in range(n)]
+    t0 = time.monotonic()
+    by, _ = run([{"id": "c", "name": "C", "expr": 'cumsum(prop("ht"), prop("d"))'}, {"id": "c2", "name": "C2", "expr": 'cumsum(prop("ht") * 2, prop("d"))'}], rows)
+    dt = time.monotonic() - t0
+    ok(f"20000 Zeilen mit cumsum in {dt:.2f} s (< 4 s, kein n^2)", by[n - 1]["props"].get("c") == 1 and by[0]["props"].get("c") == n and by[0]["props"].get("c2") == 2 * n and dt < 4.0, dt)
+
     # Leistung: 5000 Zeilen, Sortierung nach Datum (umgekehrt angelegt), zwei Formeln mit prev
     n = 5000
     rows = [{"id": i, "title": "", "props": {"ht": (n - i) * 10,
@@ -270,6 +316,38 @@ def http_part():
     s, md = req("GET", f"/api/notes/{db}/export", A)
     ok("Export (Markdown) mit Verbrauch", isinstance(md, str) and "120" in md and "30" in md, str(md)[:400])
     return db, r_jan, r_feb, r_mar, r_apr
+
+
+def cumsum_part():
+    """Ticket 2751: cumsum ueber HTTP - Summen-Reihe, Aenderung in frueherer Zeile, Blaettern/Filter, Vorlage/Archiv, Teilen."""
+    props = BASE + [{"id": "s", "name": "Summe", "type": "formula", "expr": 'cumsum(prop("ht"), prop("d"))'}]
+    db, st, d = mkdb(A, "Summen", props)
+    ok(f"Schema mit cumsum gespeichert ({st})", st == 200, d)
+    r3 = row(A, db, "Maerz", {"ht": 30, "d": "2026-03-01"})
+    r1 = row(A, db, "Januar", {"ht": 10, "d": "2026-01-01"})
+    r2 = row(A, db, "Februar", {"ht": 20, "d": "2026-02-01"})
+    s, d = req("GET", f"/api/notes/{db}/rows", A)
+    p = next(x for x in d["schema"]["props"] if x["id"] == "s")
+    ok("cumsum: rtype number, rowdep true", p.get("rtype") == "number" and p.get("rowdep") is True, p)
+    ok("/rows: laufende Summe nach Datum", vmap(d, "s") == {r1: 10, r2: 30, r3: 60}, vmap(d, "s"))
+    s, d = req("GET", f"/api/notes/{db}/rows?limit=1&offset=2", A)
+    ok("/rows blaettern: Summe enthaelt Zeilen ausserhalb der Seite", vmap(d, "s") in ({r3: 60}, {r2: 30}, {r1: 10}) and len(d["rows"]) == 1, vmap(d, "s"))
+    s, d = req("GET", f"/api/notes/{db}/rows" + qs(filters=[{"pid": "d", "op": "after", "value": "2026-02-15"}]), A)
+    ok("/rows mit Filter: Summe ueber die ganze Datenbank", s == 200 and vmap(d, "s") == {r3: 60}, d)
+    s, d = req("PATCH", f"/api/notes/{r1}", A, {"props": {"ht": 15}})
+    s, d = req("GET", f"/api/notes/{db}/rows", A)
+    ok("Aenderung in frueherer Zeile zieht die spaeteren nach", vmap(d, "s") == {r1: 15, r2: 35, r3: 65}, vmap(d, "s"))
+    tpl = row(A, db, "Vorlage", {"ht": 1000, "d": "2026-01-15"})
+    req("PATCH", f"/api/notes/{tpl}", A, {"template": True})
+    arc = row(A, db, "Archiv", {"ht": 2000, "d": "2026-01-20"})
+    with connect() as c, c:
+        c.execute("UPDATE note SET archived=? WHERE id=?", (time.time(), arc))
+    s, d = req("GET", f"/api/notes/{db}/rows", A)
+    m = vmap(d, "s")
+    ok("Vorlage und Archiv zaehlen nicht in die Summe", m.get(r3) == 65 and m.get(r2) == 35, m)
+    s, _ = req("PUT", f"/api/notes/{r3}/shares", A, {"type": "user", "target": BU, "role": "view"})
+    s, d = req("GET", f"/api/notes/{r3}", BU)
+    ok("Nur eine Zeile geteilt: Summe nur ueber sichtbare Zeilen", s == 200 and d.get("props", {}).get("s") == 30, d.get("props"))
 
 
 def share_part(db, r_jan, r_feb, r_mar, r_apr):
@@ -405,6 +483,7 @@ def main():
         auth.get_user(u) or auth.create_user(u, None, u)
     try:
         db, r_jan, r_feb, r_mar, r_apr = http_part()
+        cumsum_part()
         share_part(db, r_jan, r_feb, r_mar, r_apr)
         token_part(db, r_mar)
         publish_part(db, r_mar)

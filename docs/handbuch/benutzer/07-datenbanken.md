@@ -199,8 +199,19 @@ ergibt `prop("HT") - prev(prop("HT"), prop("Ablesedatum"))` den Verbrauch seit d
 - Ausnahme **veröffentlichte Seiten:** Hat die Ansicht dort einen Filter, zählen nur die Einträge, die sie zeigt. So
   steht in der öffentlichen Tabelle kein Wert, der aus einem ausgeblendeten Eintrag stammt. Filtert die Ansicht nach
   der Formel mit `prev` selbst (oder einer, die sie verwendet), zählen alle veröffentlichten Einträge.
-- Eine Formel kann sich auch über `prev` nicht selbst verwenden (eine laufende Summe geht so nicht). Andere Formeln
+- Eine Formel kann sich auch über `prev` nicht selbst verwenden (für eine laufende Summe gibt es `cumsum`, siehe unten). Andere Formeln
   darf sie verwenden, auch solche mit `prev`.
+
+**Laufende Summe:** `cumsum(wert, prop("Sortierung"))` addiert `wert` über alle Einträge bis einschließlich dieses, in
+der Reihenfolge der Sortier-Spalte. Beispiel: `cumsum(prop("Verbrauch"), prop("Ablesedatum"))` zeigt in jeder Zeile den
+Gesamtverbrauch seit der ersten Ablesung (in Excel `=C2+B3`).
+
+- Die Reihenfolge ist dieselbe wie bei `prev`/`next` (aufsteigend wie die Tabelle, bei Gleichstand die Reihenfolge der
+  Tabelle ohne Sortierung; ohne zweites Argument diese Reihenfolge). Einträge ohne Sortierwert zählen nicht mit und
+  bleiben selbst leer. Vorlagen und Archiv zählen nie mit; Filter, Rechte und öffentliche Seiten gelten wie bei `prev`.
+- Leere Werte und Nicht-Zahlen werden übersprungen, wie beim Rollup „Summe“ (Zahlen als Text zählen mit). Solange noch
+  keine Zahl vorkam, ist die Zelle leer. Ein Fehler in `wert` (z. B. Division durch 0) setzt sich ab dieser Zeile fort.
+- Wie `prev` greift `cumsum` nicht auf sich selbst zurück: `wert` darf keine Formel sein, die von `cumsum` abhängt.
 
 **Relation:** verbindet Einträge zweier Datenbanken. Beispiel: In „Rezepte“ eine Relation „Zutaten“ zur
 Datenbank „Einkaufsliste“. In der Zelle wählst du dann die passenden Einträge aus.
