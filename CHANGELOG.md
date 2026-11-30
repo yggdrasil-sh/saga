@@ -37,6 +37,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Schnappschuss insgesamt, den `wake` zeigt, wird nie archiviert. Ohne Sprachmodell, ein zweiter Lauf ändert nichts,
   höchstens 7 Tage je `nap` (Altbestand wird nach und nach abgebaut), ein Fehler hier lässt `nap` nie scheitern. Keine
   Migration, keine neuen Parameter. Die Zahl „anzahl“ in `wake` sinkt dadurch, weil archivierte Schnappschüsse nicht mehr zählen.
+  Tageszusammenfassungen kommen wie Schnappschüsse nicht in `recall` (nur das MCP-Werkzeug auf ausdrückliche Anfrage).
 - **Gedächtnis: Pflichtfelder für remember (2626, [docs/MEMORY.md](docs/MEMORY.md) §1.2/§5):** Unter
   Einstellungen › Gedächtnis lässt sich je Konto (für die gebundene Datenbank) festlegen, welche der Felder Projekt,
   Art, Schlagworte, Wichtigkeit, Valenz und Erregung Pflicht sind. Fehlt eines, legt `remember` (MCP und REST) nichts
