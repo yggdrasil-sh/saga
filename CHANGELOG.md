@@ -494,6 +494,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Behoben
 - **Föderiertes 1:1 (Web): Wiederaufbau nach Netzwechsel (2759):** Der verlorene Knoten (horn-1) wird beim Wiederaufbau nur so lange nicht gemieden, bis er selbst gescheitert ist. Danach steht er in `avoid`, der Server nennt den Tunnel-Knoten, und das Gerät verbindet sich, statt nach 2 min aufzugeben. Test: `tests/horn_avoid_2360.js` (Fall 6).
+- **Anruf (Web): angefragter Knoten nie selbst in `avoid` (2759, Nachtrag):** Der Server antwortet mit 409, wenn der angefragte Knoten in `avoid` steht. `hornFresh` nimmt ihn deshalb heraus (Draining-Rückfall auf den einzigen Knoten, Knoten aus `H.bad`, Wiederaufbau zu `rcKeep`). Test: `tests/horn_avoid_2360.js` (Fall 7).
 - **Anrufe über Knoten: gescheiterte Knoten bleiben beim Neuversuch gemieden (2360):** Der Web-Client leerte die Liste
   der gemiedenen Knoten (`avoid`) vor jedem neuen Versuch und fragte so immer wieder nach demselben unerreichbaren
   Knoten. Im föderierten 1:1, das dieser Server führt, kam ein eigenes Gerät, dessen Netz nur die Saga-Adresse erreicht,

@@ -36,13 +36,15 @@ function world(nodes, fed, reach) {
     const avoid = body.avoid || [];
     let ns = nodes.filter(n => avoid.indexOf(n.name) < 0);
     if (fed) ns = ns.filter(n => !n.tunnel).length ? ns.filter(n => !n.tunnel) : ns;
+    // wie saga/calls.py (may_use): der angefragte Knoten selbst in avoid -> 409
+    if (body.node && avoid.indexOf(body.node) >= 0) { log.req.push({ node: body.node, avoid: avoid.slice(), got: [], t: Date.now(), r409: true }); return null; }
     log.req.push({ node: body.node || null, avoid: avoid.slice(), got: ns.map(n => n.name), t: Date.now() });
     return { ok: true, horn: { candidates: ns.map(cand) } };
   }
   const box = {
     window: { SagaHorn }, T: (s, o) => String(s).replace(/\{(\w+)\}/g, (m, k) => (o && k in o ? o[k] : m)),
     live: x => !!x && !x.gone, myDev: () => ({ id: 'd1' }), mobile: false, HORN_BAD_MS: 60000, HORN_FRESH_MS: 30000,
-    api: (m, url, body) => /\/horn$/.test(url) ? Promise.resolve(server(body)) : Promise.reject({ status: 409, data: { horn_block: 'node_ready' } }),
+    api: (m, url, body) => /\/horn$/.test(url) ? (r => r ? Promise.resolve(r) : Promise.reject({ status: 409, data: { error: 'ungueltig' } }))(server(body)) : Promise.reject({ status: 409, data: { horn_block: 'node_ready' } }),
     hornMeasure: (R_, cs) => Promise.resolve(Object.fromEntries(cs.map(c => [c.node, { ok: true, rtts: [20, 20, 20], udp: 10 }]))),
     hornFramesDev: () => false, diagEv: () => {}, hornNote: () => {}, feat: () => false, hornDirect: () => {},
     hornOpen: (R_, c) => reach[c.node] ? Promise.resolve({ node: c.node, cand: c }) : Promise.reject(new Error('Zeitlimit')),
@@ -68,7 +70,7 @@ function world(nodes, fed, reach) {
       for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
     }
   }
-  return { R, log, join, run, reach, hornLost: box.hornLost };
+  return { R, log, join, run, reach, hornLost: box.hornLost, hornStart: box.hornStart, cand };
 }
 
 (async () => {
@@ -180,6 +182,19 @@ function world(nodes, fed, reach) {
     await w.run(20, () => w.log.adopted.length);
     ok('6b: cur bleibt gesetzt -> Tunnel-Knoten uebernommen, kein Aufgeben', w.log.adopted.join() === 'saga.proxy' && !w.log.failed.length,
        { adopted: w.log.adopted, failed: w.log.failed, req: w.log.req });
+  }
+  // 7. (Bugs-DB 2759, Nachtrag) angefragter Knoten steht selbst in avoid -> Server antwortet 409 (may_use); der Client nimmt ihn heraus
+  {
+    // 7a: einziger Knoten, in H.bad (spaeter Kandidat / rcKeep nach eigenem Scheitern)
+    const w = world([{ name: 'horn-1', tunnel: false }], false, { 'horn-1': true });
+    w.R.horn.bad['horn-1'] = Date.now() + 30000;
+    await w.hornStart(w.R, [w.cand({ name: 'horn-1' })], 'retry').catch(() => {});
+    ok('7a: einziger Knoten in H.bad: kein 409, Verbindung klappt', w.log.adopted.join() === 'horn-1' && !w.log.req.some(r => r.r409), w.log.req);
+    // 7b: Draining-Rueckfall auf den aktuellen (einzigen) Knoten: steht in H.leaving und damit in avoid
+    const w2 = world([{ name: 'horn-1', tunnel: false }], false, { 'horn-1': true });
+    w2.R.horn.leaving = { node: 'horn-1', until: Date.now() + 60000 };
+    await w2.hornStart(w2.R, [w2.cand({ name: 'horn-1' })], 'draining').catch(() => {});
+    ok('7b: Draining-Rueckfall auf den einzigen Knoten: kein 409, Verbindung klappt', w2.log.adopted.join() === 'horn-1' && !w2.log.req.some(r => r.r409), w2.log.req);
   }
 })().catch(e => ok('Ablauf', false, e && e.stack)).then(() => {
   console.log(`\nHORN-AVOID-2360 ${res.filter(Boolean).length}/${res.length}` + (res.length && res.every(Boolean) ? ' - ALLES GRUEN' : ' - FEHLER'));

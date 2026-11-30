@@ -3737,8 +3737,10 @@
       return (r.horn && r.horn.candidates) || [];
     });
   }
+  // Der Server antwortet mit 409, wenn der angefragte Knoten selbst in avoid steht (may_use): ihn hier herausnehmen
+  // (Draining-Rueckfall auf den einzigen Knoten, spaete Kandidaten aus H.bad, Wiederaufbau zu rcKeep - Bugs-DB 2759)
   function hornFresh(R, cand, avoid) {
-    return hornCands(R, cand.node, avoid).then(function (l) {
+    return hornCands(R, cand.node, (avoid || []).filter(function (n) { return n !== cand.node; })).then(function (l) {
       var c = l.filter(function (x) { return x.node === cand.node; })[0];
       if (!c) throw hornNoNode();
       return c;
