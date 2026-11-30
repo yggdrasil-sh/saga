@@ -23,7 +23,7 @@ function cut(from, to) {
 let code = '';
 try {
   code = [cut('function hornBad(H, node)', '// --- Anruf-Diagnose'), cut('function hornLog(H, conn, what)', '// --- Verbindung zu einem Knoten'),
-          cut('function hornStart(R, cands, why)', '// Weg waehlen'), cut('function hornAttempt(R, why)', '// Horn-Fix: 30 s ohne Knoten')].join('\n');
+          cut('function hornStart(R, cands, why)', '// Weg waehlen'), cut('function hornLost(R)', 'function hornAttempt(R, why)'), cut('function hornAttempt(R, why)', '// Horn-Fix: 30 s ohne Knoten')].join('\n');
 } catch (e) { ok('Ausschnitte aus calls.js', false, e.message); }
 
 // nodes: [{name, tunnel}] - bereite Knoten des Servers; fed: foederiertes 1:1, das wir fuehren (Tunnel-Knoten nur ohne andere)
@@ -51,7 +51,7 @@ function world(nodes, fed, reach) {
     setTimeout: (fn, ms) => { fn.ms = ms; log.timers.push(fn); return log.timers.length; }, clearTimeout: () => {},
     Date,                                               // dieselbe (fuer Fall 5 verstellbare) Uhr wie horn.js
   };
-  vm.runInNewContext(code + '\n;this.hornStart = hornStart; this.hornRetry = hornRetry;', box);
+  vm.runInNewContext(code + '\n;this.hornStart = hornStart; this.hornRetry = hornRetry; this.hornLost = hornLost;', box);
   R.horn = { blk: { candidates: [] }, bad: {}, meas: {}, L: SagaHorn, rcKeep: null, cur: null, log: [], switching: false, rcT: null, rc: null };
   // Beitritt wie hornGo: Kandidaten aus /join, kein Knoten -> hornRetry('join')
   function join(first) {
@@ -68,7 +68,7 @@ function world(nodes, fed, reach) {
       for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
     }
   }
-  return { R, log, join, run, reach };
+  return { R, log, join, run, reach, hornLost: box.hornLost };
 }
 
 (async () => {
@@ -152,6 +152,34 @@ function world(nodes, fed, reach) {
       ok('5: hoechstens 30 /horn-Abrufe je Minute (Server-Grenze HORN_RATE)', maxMin <= 30, { maxMin, total: w.log.req.length });
       ok('5: nach dem Aufgeben kein weiterer Versuch geplant', !w.log.timers.length, w.log.timers.length);
     } finally { Date.now = now0; }
+  }
+  // 6. (Bugs-DB 2759) Verbindung zu horn-1 verloren (hornLost, rcKeep = horn-1), Netz erreicht nur die Saga-Adresse:
+  //    horn-1 scheitert im Wiederaufbau -> danach steht er in avoid, der Server nennt den Tunnel-Knoten, Geraet verbindet
+  {
+    const w = world(FED, true, { 'horn-1': false, 'saga.proxy': true });
+    const H = w.R.horn;
+    H.cur = { node: 'horn-1', cand: { node: 'horn-1', url: 'https://horn-1.example', tokens: {}, exp: 0 } };
+    H.bad['horn-1'] = Date.now() + 30000;              // Altlast von vor dem Verlust: zaehlt nicht
+    w.hornLost(w.R);
+    H.cur = null;                                       // Verbindung ist weg
+    await w.run(8);
+    ok('6: erster Wiederaufbau-Abruf meidet horn-1 noch nicht (rcKeep)', w.log.req[0] && w.log.req[0].avoid.indexOf('horn-1') < 0, w.log.req);
+    const later = w.log.req.filter(r => r.node === null).slice(1);
+    ok('6: nach dem Scheitern von horn-1 steht er in avoid, der Server nennt den Tunnel-Knoten',
+       later.length && later[0].avoid.indexOf('horn-1') >= 0 && later[0].got.join() === 'saga.proxy', w.log.req);
+    ok('6: Geraet verbindet ueber den Tunnel-Knoten, kein Aufgeben', w.log.adopted.join() === 'saga.proxy' && !w.log.failed.length,
+       { adopted: w.log.adopted, failed: w.log.failed, req: w.log.req });
+  }
+  // 6b. (Pruefer) wie Fall 6, aber H.cur bleibt auf der toten Verbindung stehen (hornLost leert es nicht; hornAdopt ersetzt es)
+  {
+    const w = world(FED, true, { 'horn-1': false, 'saga.proxy': true });
+    const H = w.R.horn;
+    H.cur = { node: 'horn-1', cand: { node: 'horn-1', url: 'https://horn-1.example', tokens: {}, exp: 0 } };
+    H.bad['horn-1'] = Date.now() + 30000;
+    w.hornLost(w.R);
+    await w.run(20, () => w.log.adopted.length);
+    ok('6b: cur bleibt gesetzt -> Tunnel-Knoten uebernommen, kein Aufgeben', w.log.adopted.join() === 'saga.proxy' && !w.log.failed.length,
+       { adopted: w.log.adopted, failed: w.log.failed, req: w.log.req });
   }
 })().catch(e => ok('Ablauf', false, e && e.stack)).then(() => {
   console.log(`\nHORN-AVOID-2360 ${res.filter(Boolean).length}/${res.length}` + (res.length && res.every(Boolean) ? ' - ALLES GRUEN' : ' - FEHLER'));

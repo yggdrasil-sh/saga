@@ -3566,7 +3566,9 @@
     var a = Object.keys(H.bad).filter(function (n) { return hornBad(H, n); });
     if (H.leaving && H.leaving.until > Date.now() && a.indexOf(H.leaving.node) < 0) a.push(H.leaving.node);
     (extra || []).forEach(function (n) { if (a.indexOf(n) < 0) a.push(n); });
-    if (H.rcKeep) a = a.filter(function (n) { return n !== H.rcKeep; });   // Horn-Fix: den verlorenen Knoten nie meiden
+    // Horn-Fix: den verlorenen Knoten nicht meiden - aber nur, bis er im Wiederaufbau selbst gescheitert ist (H.bad, Bugs-DB 2759);
+    // sonst bietet der Server im foederierten 1:1 nie den Tunnel-Knoten an
+    if (H.rcKeep && !hornBad(H, H.rcKeep)) a = a.filter(function (n) { return n !== H.rcKeep; });
     return a;
   }
   // --- Anruf-Diagnose (2.5, POST /api/calls/diag, Feature calldiag1; Vertrag docs/APP-API.md "Anruf-Diagnose") ---------
@@ -4441,6 +4443,7 @@
     H.rc = H.rc || new H.L.Reconnect();
     hornLog(H, cur, 'switch lost');
     H.rcKeep = cur ? cur.node : null;
+    if (cur) delete H.bad[cur.node];                   // frischer Start: ein Fehler von vor dem Verlust zaehlt nicht
     H.leaving = null;
     if (cur) (H.tried = H.tried || {})[cur.node] = true;
     hornNote(R, T('Verbindung wird wiederhergestellt …'));
