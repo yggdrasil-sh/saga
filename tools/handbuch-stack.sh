@@ -3,7 +3,7 @@
 # eigener Netz-Namensraum, eigene DB) und darin tools/screens-handbuch.py (Demo-Welt + Attrappen + Playwright).
 #   tools/handbuch-stack.sh [--nur a06-02,b13-07,...]     ohne --nur: alle Bilder, die screens-handbuch.py kennt
 #   tools/handbuch-stack.sh --liste                       Bilder mit Welt (familie|verein) und Art (server|knoten)
-# Ergebnis: PNG unter $HB_OUT (Standard $HB_DIR/bilder), Log unter $UMG/log/screens-handbuch.py.<UMG_NS><slot>-<welt>-<art>.log (eigener Name je Namensraum).
+# Ergebnis: PNG unter $HB_OUT (Standard $HB_DIR/bilder), Log unter $UMG/log/<slot>/screens-handbuch.py.<UMG_NS><slot>-<welt>-<art>.log (eigener Name je Namensraum).
 # Variablen: HB_SLOT (Slot der Testumgebung, Standard 6 -> Ports 9061..9069, Hilfsports 19061..19069), UMG_NS (Standard hb),
 #   UMG_DB (Standard saga_hb), UMG_BIN (gjallarhorn/saga-media fuer die Art knoten; ohne: wie im Image gebaut), HB_DIR (Arbeitsordner),
 #   HB_FONTS (Zusatzschriften; Noto Sans Runic fuer das Runensiegel wird beim ersten Lauf dorthin geladen), HB_PYLIB
@@ -81,7 +81,7 @@ while read -r WELT ART NAMES; do
     UMG_HORN_NAME=$([ $WELT = verein ] && [ -s "$HCERT.pem" ] && echo knoten.verein.example) \
     UMG_HORN_CERT=$([ $WELT = verein ] && [ -s "$HCERT.pem" ] && echo "$HCERT.pem") UMG_HORN_KEY=$([ $WELT = verein ] && [ -s "$HCERT.pem" ] && echo "$HCERT.key") \
     HB_WELT=$WELT HB_ART=$ART HB_NUR=$NAMES HB_TLS_CERT=$TCERT.pem HB_TLS_KEY=$TCERT.key bash "$D/testumgebung/umgebung.sh" lauf "$UART" "$SLOT" "$D/screens-handbuch.py" "$UMG_NS$SLOT-$WELT-$ART" || RC=1
-  L=${UMG:-/srv/saga-test/tmp/umgebung}/log/screens-handbuch.py.$UMG_NS$SLOT-$WELT-$ART.log
+  L=${UMG:-/srv/saga-test/tmp/umgebung}/log/$SLOT/screens-handbuch.py.$UMG_NS$SLOT-$WELT-$ART.log
   grep -E '^(OK|FAIL|BILD|Bilder:|FEHLER|PNG )|bereit=' "$L" | sed 's/^/  /'
 done <<< "$GRUPPEN"
 find "$HB_OUT" -maxdepth 1 -name '*.png' | wc -l | sed 's/^/Bilder im Ordner: /'

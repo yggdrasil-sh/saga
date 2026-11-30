@@ -78,7 +78,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   CA nur mit `HOME=$UMG/home`), ldaptor/twisted unter `$UMG/pylib`, `calls.js` aus E0 (`cfac8b11`) und v2.3.0 (voller
   Klon nötig), Ton-Datei, gjallarhorn/saga-media aus dem Worktree (`$UMG/bin-<rev>`); prüft `age`
   (`UMG_GOBIN`), Python-Playwright (`UMG_PWLIB`) und `pg_trgm` (Paket `postgresql16-contrib`).
-- Ergebnis je Lauf: `$UMG/log/<reihe>[.<tag>].log`, Zeile in `$UMG/ergebnis.tsv` (rc, ok, fail, skip, Tracebacks, Dauer),
+- Ergebnis je Lauf: `$UMG/log/<slot>/<reihe>[.<tag>].log` (je Slot, gleiche Reihe in zwei Slots ueberschreibt sich nicht; die Zahlen kommen nur aus dem eigenen Log), Zeile in `$UMG/ergebnis.tsv` (Reihe, Art, Slot, rc, ok, fail, skip, Tracebacks, Dauer, Uhrzeit, Log-Pfad als letzte Spalte),
   Server-Log/Bilder unter `$UMG/run/<slot>/` (beim nächsten Lauf auf dem Slot gelöscht; eigener `UMG` oder `tag` je
   Rolle, wenn mehrere dieselbe Reihe laufen lassen).
 - Variablen: `UMG` (Standard `/srv/saga-test/tmp/umgebung`), `UMG_BIN`, `UMG_GOBIN`, `UMG_PWLIB`, `UMG_NS` (`um`),

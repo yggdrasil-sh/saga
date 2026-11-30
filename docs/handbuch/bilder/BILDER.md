@@ -19,7 +19,7 @@ tools/handbuch-stack.sh                              # alle bekannten Bilder
   saga-media mit eingebautem Knoten; ohne `UMG_BIN` baut das Skript gjallarhorn und saga-media wie im Image mit der
   Version aus `VERSION`) und darin `tools/screens-handbuch.py`. Der eingebaute Knoten des Gartenvereins heißt
   `knoten.verein.example` (Zertifikat der Test-CA, nur im Lauf). Log je Lauf:
-  `$UMG/log/screens-handbuch.py.<UMG_NS><slot>-<welt>-<art>.log`.
+  `$UMG/log/<slot>/screens-handbuch.py.<UMG_NS><slot>-<welt>-<art>.log`.
 - `tools/handbuch-demo.py` legt die Demo-Welt an (Konten, Profilbilder, Seiten, Datenbanken, Aufgaben, Dienste,
   Verbindungen) – per DB und HTTP-API wie ein Browser.
 - `tools/handbuch-fakes/fakes.py`: Weiterleitung der Anzeige-Hosts (`saga.example`, `admin.saga.example`,

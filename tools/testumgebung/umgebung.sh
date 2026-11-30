@@ -103,8 +103,8 @@ lauf() {
   exec 8>$UMG/run/.slot-$SLOT.lock 7>/run/lock/saga-umgebung-db-${UMG_DB}_$SLOT.lock
   flock -n 8 && flock -n 7 || { echo "Slot $SLOT: $UMG/run/$SLOT bzw. DB ${UMG_DB}_$SLOT gehoert einem anderen Lauf - anderen Slot nehmen"; exit 3; }
   case $ART in knoten|fedknoten) bauen || { echo "ohne gjallarhorn/saga-media kein Lauf der Art $ART (UMG_BIN=$UMG_BIN)"; exit 2; } ;; esac
-  local RUN=$UMG/run/$SLOT LOG=$UMG/log/$NAME.log
-  mkdir -p $UMG/log
+  local RUN=$UMG/run/$SLOT LOG=$UMG/log/$SLOT/$NAME.log     # je Slot: dieselbe Reihe in zwei Slots ueberschreibt sich nicht (Bugs-DB 2810)
+  mkdir -p $UMG/log/$SLOT
   local T0=$(date +%s)
   {
     echo "== $NAME art=$ART slot=$SLOT ns=$NS db=${UMG_DB}_$SLOT rev=$REV bin=$UMG_BIN $(date '+%F %T')"
@@ -129,7 +129,7 @@ lauf() {
   local NOK=$(grep -cE '^ *OK ' "$LOG") NF=$(grep -cE '^ *FAIL' "$LOG") NS_=$(grep -cE '^ *SKIP' "$LOG") TB=-
   local SL=$(ls $RUN/server.log $RUN/fed/*/server.log 2>/dev/null)
   [ -n "$SL" ] && TB=$(cat $SL | grep -a -c Traceback)
-  printf '%s\t%s\t%s\trc=%s\tok=%s\tfail=%s\tskip=%s\ttb=%s\t%ss\t%s\n' "$NAME" "$ART" "$SLOT" "${RC:-?}" "$NOK" "$NF" "$NS_" "$TB" "$(($(date +%s)-T0))" "$(date +%T)" | tee -a $UMG/ergebnis.tsv
+  printf '%s\t%s\t%s\trc=%s\tok=%s\tfail=%s\tskip=%s\ttb=%s\t%ss\t%s\t%s\n' "$NAME" "$ART" "$SLOT" "${RC:-?}" "$NOK" "$NF" "$NS_" "$TB" "$(($(date +%s)-T0))" "$(date +%T)" "$LOG" | tee -a $UMG/ergebnis.tsv
 }
 
 case ${1:-} in
