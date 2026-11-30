@@ -356,7 +356,7 @@ def _on_comment(c, note_id, owner, author=None, **_):
 
 
 def _on_task(kind):
-    def fn(c, uid, task_id, **_):
+    def fn(c, uid, task_id, recurring=False, **_):
         if not conf().get("webhooks"):
             return
         now = time.time()
@@ -364,7 +364,7 @@ def _on_task(kind):
             if huid == uid:
                 eid = "evt_" + uuid.uuid4().hex
                 c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, note_id, actor, changed, created, next_try) "
-                          "VALUES (?,?,?,?,?,?,?,?)", (hid, eid, kind, task_id, uid, "[]", now, now))
+                          "VALUES (?,?,?,?,?,?,?,?)", (hid, eid, kind, task_id, uid, '["recurring"]' if recurring else "[]", now, now))
                 c.after_commit(_wake.set)
     fn.__name__ = "_on_" + kind.replace(".", "_")
     fn.__qualname__ = fn.__name__
@@ -410,6 +410,8 @@ def _payload(c, d, hook_uid, roots):
             data["changed"] = _json_load(changed, [])
     elif kind.startswith("task."):
         data["task_id"] = nid
+        if "recurring" in _json_load(changed, []):      # 2821: Folgeaufgabe einer wiederkehrenden Aufgabe
+            data["recurring"] = True
     if actor:
         nm = names(c, [actor])
         data["actor"] = {"handle": actor if is_remote(actor) else local_ref(actor), "name": nm.get(actor) or ""}

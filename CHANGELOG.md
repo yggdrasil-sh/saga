@@ -528,9 +528,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Folgeaufgaben wiederkehrender Aufgaben lösen `task.created` aus (2821):** Beim Abhaken einer wiederkehrenden Aufgabe (Web,
+  Apps/Widget, `/api/v1`, MCP `complete_task` – alle über denselben Weg) feuerte Saga nur `task.completed` für die alte Aufgabe;
+  Webhooks, Aufträge und Widgets sahen die Folgeaufgabe nicht. Sie meldet sich jetzt mit genau einem `task.created`. Im Webhook
+  steht dafür `data.recurring: true` (nur bei Folgeaufgaben, sonst fehlt das Feld), damit Empfänger sie herausfiltern können.
+  Keine Migration. Kalender/CalDAV legen keine Aufgaben an.
 - **Aufgabe aus der App anlegen löst jetzt `task.created` aus (2354):** Das Teilen/Kurzbefehl-Ziel `POST /api/app/capture`
   (und `/api/capture` der PWA) legte Aufgaben an, ohne das Ereignis zu senden – Webhooks, wartende Aufträge und
-  Heute-Widgets sahen sie nicht. Web, App, PWA und `/api/v1` senden es nun genau einmal (Folgeaufgaben wiederkehrender Aufgaben weiterhin nicht).
+  Heute-Widgets sahen sie nicht. Web, App, PWA und `/api/v1` senden es nun genau einmal (Folgeaufgaben wiederkehrender Aufgaben: siehe 2821).
 - **Webhooks bei offener 2FA-Pflicht: Ablauf und Obergrenze (2794):** Bei eingeschaltetem „Strenge Sperre bis zur Einrichtung“
   hält Saga Webhook-Meldungen eines Kontos ohne zweiten Faktor zurück. Das ging bisher unbegrenzt: der Ausgangskorb wuchs, und
   nach der Einrichtung kam eine Flut alter Meldungen. Jetzt werden zurückgehaltene Meldungen nach 7 Tagen als verworfen

@@ -223,6 +223,9 @@ abgeschaltet, wenn der Token widerrufen wird.
           "actor": {"handle": "~abcd…", "name": "Anna"}}}
 ```
 
+`task.created` einer **Folgeaufgabe** (entstanden beim Abhaken einer wiederkehrenden Aufgabe) trägt zusätzlich `"recurring": true`
+in `data` (bei anderen Aufgaben fehlt das Feld); `data` hat sonst nur `task_id` und `actor`.
+
 `changed` = IDs der geänderten Eigenschaften (`title`, `body` für Titel/Inhalt). Speichert jemand in kurzer Folge
 (Autosave), fasst Saga die Meldungen derselben Seite zusammen (etwa 10 Sekunden).
 

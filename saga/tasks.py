@@ -180,6 +180,8 @@ def _task_done(c, uid, tid, want, done, text, due, prio, rep, anchor, next_id, t
                                 (uid, text, nd, prio, rep, anchor, time.time())).lastrowid
         c.execute("UPDATE task SET done=1, done_at=? WHERE id=? AND uid=?", (time.time(), tid, uid))
         bus.fire("task.completed", c, uid=uid, task_id=tid)      # Webhooks, wartende Auftraege (saga.jobs) - auch Widget (2.6)
+        if rep:   # 2821: auch die Folgeaufgabe meldet sich (ein Ereignis je Weg, alle laufen ueber _task_done); recurring = Merkmal
+            bus.fire("task.created", c, uid=uid, task_id=next_id, recurring=True)
     else:
         if next_id:  # Haken zurueckgenommen: noch offene, automatisch erzeugte Folgeaufgabe entfernen
             c.execute("DELETE FROM task WHERE id=? AND uid=? AND done=0", (next_id, uid))

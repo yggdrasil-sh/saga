@@ -188,6 +188,31 @@ try:
         n = len([x for x in GOT if of("task.created", i)(x)])
         ok(f"task.created ({weg}) genau einmal ({n})", n == 1)
 
+    # 2821: Folgeaufgabe einer wiederkehrenden Aufgabe -> task.created mit recurring: true, je Abhaken-Weg genau einmal
+    # (Web/PATCH, App-Widget /api/app/tasks/{id}/done; /api/v1 und MCP complete_task laufen ueber task_update wie das Web)
+    for weg in ("web", "app"):
+        GOT.clear()
+        rt = call("POST", "/api/tasks", A, {"text": "Serie " + weg, "due": "2030-01-01", "repeat": "daily"})[1]["id"]
+        time.sleep(1.0)
+        n0 = [x for x in GOT if of("task.created", rt)(x)]
+        ok(f"2821 neue wiederkehrende Aufgabe ({weg}) ohne recurring", len(n0) == 1 and "recurring" not in ev(n0[0])["data"], [ev(x) for x in GOT])
+        GOT.clear()
+        if weg == "web":
+            st, d, _ = call("PATCH", f"/api/tasks/{rt}", A, {"done": True, "today": "2030-01-01"})
+        else:
+            st, d, _ = call("POST", f"/api/app/tasks/{rt}/done", bearer=tkn, b={"done": True, "today": "2030-01-01"})
+        nxt = db().execute("SELECT id FROM task WHERE uid=(SELECT uid FROM task WHERE id=?) AND repeat='daily' AND done=0 AND text=? ORDER BY id DESC LIMIT 1",
+                           (rt, "Serie " + weg)).fetchone()
+        nxt = nxt[0] if nxt else None
+        ok(f"2821 Folgeaufgabe ({weg}) angelegt ({st})", st == 200 and nxt and nxt != rt, d)
+        ok(f"2821 task.created der Folgeaufgabe ({weg}) kommt mit recurring: true",
+           bool(nxt) and bool(wait(of("task.created", nxt))) and ev(wait(of("task.created", nxt))[0])["data"].get("recurring") is True, [ev(x) for x in GOT])
+        ok(f"2821 task.completed der alten Aufgabe ({weg}) ohne recurring", bool(wait(of("task.completed", rt)))
+           and "recurring" not in ev(wait(of("task.completed", rt))[0])["data"])
+        time.sleep(2.5)
+        ok(f"2821 je genau ein task.created/completed ({weg})", len([x for x in GOT if of("task.created", nxt)(x)]) == 1
+           and len([x for x in GOT if of("task.created", rt)(x)]) == 0 and len([x for x in GOT if of("task.completed", rt)(x)]) == 1, [ev(x) for x in GOT])
+
     # 2.5 Wechselwirkungen: Bloecke verschieben (beide Seiten), Aufgabenquelle (Zeile abhaken/anlegen -> row.*, kein task.*)
     PM = call("POST", "/api/notes", A, {"title": "Hook-Ziel"})[1]["id"]
     time.sleep(1.5); GOT.clear()
