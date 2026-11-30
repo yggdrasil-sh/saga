@@ -712,6 +712,8 @@ def token_code(cl, f):
             why = ("invalid_target", "resource must be " + RESOURCE)
         elif not _user_ok(g[0]):
             why = ("invalid_grant", "account not allowed")
+        elif mfa.setup_needed(g[0]):              # 2710: Richtlinie zwischen Zustimmung und Tausch eingeschaltet (nur lesend, eigene Verbindung)
+            why = ("invalid_grant", "two-factor setup required")
         if why:
             _revoke_grant(c, gid, "code_failed", now)
             return _oerr(*why)

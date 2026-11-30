@@ -289,12 +289,20 @@ def part_2500_2710(cid):
         oauth._pending.clear()
         oauth._pending.update(saved)
     # --- 2710 ---
+    ver0, ch0 = pkce()
+    code0, _ = code_for(cid, ver0, ch0)                # Code noch ohne Richtlinie ausgestellt
     pol = dict(auth.settings(fresh=True).get("mfa") or {})
     auth.save_setting("mfa", {"require": "all", "oidc_mfa": False, "oidc_acr": ""})
     time.sleep(5.5)
     try:
         ok("2710: Vorbedingung - U ohne Faktor braucht Einrichtung, U4 (Authenticator) nicht",
            mfa.setup_needed(U) and not mfa.setup_needed(U4))
+        st, d, _, _ = exchange(cid, code0, ver0)
+        with db.connect() as c:
+            g = c.execute("SELECT g.revoked FROM oauth_code k JOIN oauth_grant g ON g.id=k.grant_id WHERE k.hash=?",
+                          (hashlib.sha256(str(code0).encode()).hexdigest(),)).fetchone()
+        ok("2710: Code vor der Richtlinie, Tausch danach -> invalid_grant, kein Token, Verbindung gesperrt",
+           bool(code0) and st == 400 and d.get("error") == "invalid_grant" and "access_token" not in d and g and g[0] is not None, (st, d, g))
         j = jar_for(U)
         nxt = req("GET", authorize_url(cid, ch), jar=j)[3].get("location") or ""
         st, _, raw, hd = req("GET", nxt, jar=j)
