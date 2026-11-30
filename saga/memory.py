@@ -2191,7 +2191,21 @@ def condense_text(parts, ids, day, lang):
             keep = keep[1:]
 
 
+_condense_lock = threading.Lock()    # 2807 B2 Pruefung: zwei gleichzeitige nap legten je Tag zwei Zusammenfassungen an
+
+
 def condense_days(uid, tok=None, now=None, max_days=CONDENSE_DAYS):
+    """Nacheinander (eine Sperre je Prozess): der zweite Lauf sieht danach die Zusammenfassungen des ersten. Wartet
+    hoechstens 10 s, sonst verdichtet erst das naechste nap."""
+    if not _condense_lock.acquire(timeout=10):
+        return 0
+    try:
+        return _condense_days(uid, tok, now, max_days)
+    finally:
+        _condense_lock.release()
+
+
+def _condense_days(uid, tok=None, now=None, max_days=CONDENSE_DAYS):
     """2807 B2: Schnappschuesse frueherer Tage (Konto-Zeitzone) verdichten -> Zahl der verdichteten Tage. Je Tag mit mindestens
     zwei nicht archivierten Schnappschuessen und ohne vorhandene "Tageszusammenfassung <Tag>": Zusammenfassung anlegen (Art
     Episode, falls es die Option gibt - nie ein Schnappschuss), danach alle Originale ausser dem neuesten des Tages archivieren.

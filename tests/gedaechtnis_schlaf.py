@@ -577,6 +577,24 @@ def part_verdichten():
        and not ({f"Tageszusammenfassung {today - timedelta(days=k)}" for k in (10, 11)} & have), (r1, sorted(have)))
     r2, r3 = memory.condense_days(U, tok_obj(U, 5)), memory.condense_days(U, tok_obj(U, 5))
     ok("Begrenzung: der Rest folgt im naechsten Aufruf, danach nichts mehr", r2 == 2 and r3 == 0, (r2, r3))
+    # Wettlauf (Pruefung): zwei gleichzeitige Laeufe -> je Tag genau eine Zusammenfassung
+    import threading
+    for k in (30, 31):
+        mk(k, 8, 0, {"gedanke": f"w{k}a"})
+        mk(k, 8, 5, {"gedanke": f"w{k}b"})
+    bar, got = threading.Barrier(2), []
+
+    def lauf():
+        bar.wait()
+        got.append(memory.condense_days(U, tok_obj(U, 5)))
+    th = [threading.Thread(target=lauf) for _ in range(2)]
+    for x in th:
+        x.start()
+    for x in th:
+        x.join()
+    tw = [f"Tageszusammenfassung {today - timedelta(days=k)}" for k in (30, 31)]
+    nw = [pg("SELECT count(*) FROM note WHERE parent_id=? AND title=?", (dbv, x))[0][0] for x in tw]
+    ok("Wettlauf: zwei gleichzeitige Laeufe -> je Tag genau eine Zusammenfassung", nw == [1, 1] and sorted(got) == [0, 2], (nw, got))
     # Text: andere Sprache, Parser
     en = memory.nap_text(memory.nap_fields({"stimmung": "calm", "gedanke": "end", "ort": "Home", "faeden": ["a thing", "b thing"],
                                             "valenz": 0.2}), "en")
