@@ -17,6 +17,7 @@
   var K = {
     PROBE_MS: 800,          // Messung beim Beitritt hoechstens so lange (parallel fuer alle Kandidaten)
     PINGS: 5,               // WSS-Pings je Kandidat
+    MIN_PINGS: 3,           // Bugs-DB 2345: weniger gueltige Pings (unter Last kommen oft nur 1-3 an) = Messung unsicher, kein 'besser'-Kandidat
     NO_UDP_MS: 15,          // Abzug, wenn der Kandidat (oder das Geraet) kein UDP hat
     HERE_MS: 25,            // Bonus "Anruf laeuft schon auf diesem Knoten"
     // 2.5 B2 (Pruefer F1b): Abzug, wenn der Kandidat fuer dieses Geraet NUR ueber den Rahmen-Weg (saga-frames.1, TCP/WebSocket)
@@ -84,11 +85,15 @@
     if (framesOnly(cand, udp, devFrames)) s += K.FRAMES_ONLY_MS;
     return Math.round(s * 10) / 10;
   }
+  // Bugs-DB 2345: Punktzahl nur, wenn die Messung genug Pings hat; sonst Infinity (zaehlt nicht als "besser", beim Beitritt zuletzt)
+  function scoreSure(m, cand, devUdp, devFrames) {
+    return m && m.rtts && m.rtts.length >= K.MIN_PINGS ? score(m, cand, devUdp, devFrames) : Infinity;
+  }
   // Kandidaten nach Punktzahl (unerreichbare zuletzt, bei Gleichstand die Reihenfolge des Servers)
   function rank(cands, meas, devUdp, devFrames) {
     return cands.map(function (c, i) {
       var m = meas[c.node];
-      return { cand: c, m: m || null, score: score(m, c, devUdp, devFrames), i: i };
+      return { cand: c, m: m || null, score: scoreSure(m, c, devUdp, devFrames), i: i };
     }).sort(function (a, b) { return a.score === b.score ? a.i - b.i : a.score - b.score; });
   }
   function better(cur, other) {
@@ -440,7 +445,7 @@
   // frischen Probe wie die anderen (fresh = Messung dieser Runde), nur ohne sie mit den eigenen WebSocket-Pings (own).
   // Vorher: eigene 10 WS-Pings (unter CPU-Last aufgeblaeht) gegen frische 5-Ping-Proben der anderen.
   function curRtts(fresh, own) {
-    return fresh && fresh.ok && fresh.rtts && fresh.rtts.length ? fresh.rtts : own || [];
+    return fresh && fresh.ok && fresh.rtts && fresh.rtts.length >= K.MIN_PINGS ? fresh.rtts : (own && own.length ? own : (fresh && fresh.rtts) || []);
   }
   // Kein "besser"-Wechsel, solange die CPU-Grenze gilt bzw. bis CPU_HOLD nach der letzten Meldung (cpuAt in ms, now in ms)
   function cpuHold(cpuAt, now) { return !!cpuAt && now - cpuAt < K.CPU_HOLD; }
@@ -459,7 +464,7 @@
     return typeof t === 'string' && known.indexOf(t) >= 0 ? t : 'unknown';
   }
 
-  var api = { K: K, median: median, jitter: jitter, loadMs: loadMs, score: score, rank: rank, better: better, back: back, backBetter: backBetter, Switcher: Switcher,
+  var api = { K: K, median: median, jitter: jitter, loadMs: loadMs, score: score, scoreSure: scoreSure, rank: rank, better: better, back: back, backBetter: backBetter, Switcher: Switcher,
               closeOld: closeOld, cols: cols, tiles: tiles, lastN: lastN, quality: quality, hyst: hyst, QualityWin: QualityWin, pathName: pathName, bend: bend, bendable: bendable, ways: ways, streamPath: streamPath,
               TxGov: TxGov, txPlan: txPlan, RC: RC, Reconnect: Reconnect, reconnectList: reconnectList, retryAfterMs: retryAfterMs,
               fastProbe: fastProbe, curRtts: curRtts, cpuHold: cpuHold, SIG: SIG, sigKind: sigKind };

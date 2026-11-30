@@ -26,6 +26,20 @@ function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : '
 }
 
 // --- Punktzahl -----------------------------------------------------------------------------------------------------
+// --- Bugs-DB 2345: Mindestzahl gueltiger Pings fuer einen 'besser'-Kandidaten -------------------------------------------
+{
+  const c = { udp: false, here: false, load: 0 }, thin = { ok: true, rtts: [10, 10] }, full = { ok: true, rtts: [10, 10, 10, 10, 10] };
+  ok('2345: MIN_PINGS gesetzt', H.K.MIN_PINGS >= 2 && H.K.MIN_PINGS <= H.K.PINGS);
+  ok('2345: 2 Pings = keine sichere Punktzahl', H.scoreSure(thin, c) === Infinity && H.scoreSure(full, c) === H.score(full, c));
+  const cur = H.score({ ok: true, rtts: [100, 100, 100] }, { udp: true, here: true, load: 0 });
+  ok('2345: duenne Probe zaehlt nicht als besser, volle schon', !H.better(cur, H.scoreSure(thin, c)) && H.better(cur, H.scoreSure(full, c)));
+  const r = H.rank([{ node: 'a' }, { node: 'b' }], { a: thin, b: { ok: true, rtts: [30, 30, 30] } }, true, false);
+  ok('2345: Beitritt: Knoten mit duenner Probe hinten', r[0].cand.node === 'b' && r[1].cand.node === 'a', r.map(x => x.cand.node));
+  const S = new H.Switcher({ node: 'cur', now: 0 });
+  ok('2345: Switcher wechselt nicht auf duenne Probe', S.observe(100000, cur, [{ node: 'a', score: H.scoreSure(thin, c) }]) === null && S.observe(130000, cur, [{ node: 'a', score: H.scoreSure(thin, c) }]) === null);
+  ok('2345: curRtts: duenne frische Probe -> eigene Pings', H.curRtts(thin, [20, 21, 20, 22]).length === 4);
+}
+
 const m = (rtts, udp) => ({ ok: true, rtts, udp: udp === undefined ? null : udp });
 ok('Median und Jitter', H.median([5, 1, 3]) === 3 && H.median([1, 2, 3, 4]) === 2.5 && H.jitter([10, 20, 10]) === 10 && H.jitter([7]) === 0);
 const sTcp = H.score(m([20, 20, 20, 20, 20]), { udp: false, here: false, load: 0 });
