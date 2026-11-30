@@ -210,7 +210,8 @@ def part_binding():
     st, d = req("PUT", "/api/account/memory", {"db": S["db"], "core": S["core"], "weights": {"half_life_days": 30}}, uid=A)
     ok("PUT eigene Datenbank + Ich-Kern -> 200, Spalten erkannt",
        st == 200 and d["db"]["id"] == S["db"] and d["core"]["id"] == S["core"]
-       and all(v["ok"] for k, v in d["columns"].items() if k != "sensibel") and not d["columns"]["sensibel"]["found"]
+       and all(v["ok"] for k, v in d["columns"].items() if k not in ("sensibel", "herkunft", "kanal"))
+       and not any(d["columns"][k]["found"] for k in ("sensibel", "herkunft", "kanal"))
        and d["missing_required"] == [] and d["weights"] == memory.WEIGHTS, d)
     ok("user_kv: nur Abweichungen gespeichert (weights Standard = kein Schluessel)",
        sorted(r[0] for r in pg("SELECT k FROM user_kv WHERE uid=? AND k LIKE 'memory.%'", (A,))) == ["memory.core", "memory.db"])
@@ -343,12 +344,12 @@ def part_recall():
     r = rec(A, q, count=False)
     ok("recall: Embeddings, Treffer Proxmox zuerst, Felder vollstaendig",
        r["quelle"] == "embeddings" and r["modell"] == "fake-embed" and r["treffer"] and r["treffer"][0]["id"] == m[0]
-       and set(r["treffer"][0]) == {"id", "titel", "kurz", "projekt", "art", "datum", "wichtigkeit", "score", "gruende"}
+       and set(r["treffer"][0]) == {"id", "titel", "kurz", "projekt", "art", "herkunft", "datum", "wichtigkeit", "score", "gruende"}
        and r["treffer"][0]["projekt"] == "Homelab" and r["treffer"][0]["wichtigkeit"] == 7
        and set(r["treffer"][0]["gruende"]) == {"rel", "fresh", "freq", "imp", "proj", "spec"}, r)
     rv = memory.recall(A, q, count=False, voll=True)
     ok("recall voll: inhalt und schlagworte statt kurz (2679)",
-       set(rv["treffer"][0]) == {"id", "titel", "inhalt", "projekt", "art", "schlagworte", "datum", "wichtigkeit", "score", "gruende"}
+       set(rv["treffer"][0]) == {"id", "titel", "inhalt", "projekt", "art", "herkunft", "schlagworte", "datum", "wichtigkeit", "score", "gruende"}
        and rv["treffer"][0]["schlagworte"] == ["proxmox"] and rv["treffer"][0]["inhalt"].startswith("Proxmox"), rv["treffer"][:1])
     ok("kurz(): Wortgrenze mit Auslassung, kurze Texte unveraendert",
        memory.kurz("a " * 200).endswith("…") and len(memory.kurz("wort " * 100)) <= memory.KURZ_MAX
@@ -1134,6 +1135,168 @@ def part_details():
     memory.sync(A, [nid] + [g for g in gone if g])
 
 
+def part_herkunft():
+    """2819: Herkunft (Spalte "Herkunft", optional) und Kanal (Spalte "Kanal", nur vom Server): mit/ohne Spalte, Standard Marin,
+    unbekannter Wert, Text im Inhalt aendert nichts, fremd in recall (REST, MCP, Hook-Text), score unveraendert, wake/Verdichten
+    nehmen keine fremden Schnappschuesse, Altbestand ohne Wert = unbekannt."""
+    set_embed(wait=False)
+    # a) ohne Spalte: wie bisher (Feld in ignoriert, nichts scheitert), Standardaufruf unveraendert
+    st, d = memory.remember(A, {"titel": "Herkunft ohne Spalte", "inhalt": "Wasserfall Seilbahn Nordhang", "herkunft": "Webinhalt"}, TA)
+    ok("2819 ohne Spalte Herkunft: herkunft -> ignoriert, 201", st == 201 and d.get("ignoriert") == ["herkunft"], d)
+    st, d = memory.remember(A, {"titel": "Herkunft Standard ohne Spalte", "inhalt": "Wasserfall Seilbahn Nordhang"}, TA)
+    ok("2819 ohne Spalte, ohne Parameter: 201, nichts ignoriert", st == 201 and "ignoriert" not in d, d)
+    r = rec(A, "Wasserfall Seilbahn Nordhang", count=False)
+    ok("2819 recall ohne Spalte: herkunft unbekannt, kein fremd", r["treffer"] and all(x["herkunft"] == "unbekannt" and "fremd" not in x
+                                                                                          for x in r["treffer"]), r["treffer"][:2])
+    try:
+        memory.remember(A, {"titel": "X", "inhalt": "y", "herkunft": "Marin?"}, TA)
+        ok("2819 unbekannter Wert ohne Spalte -> 400", False)
+    except Fail as f:
+        ok("2819 unbekannter Wert ohne Spalte -> 400 unknown_option mit den sechs Werten", f.code == "unknown_option"
+           and f.extra["unbekannt"] == {"herkunft": ["Marin?"]} and f.extra["optionen"]["herkunft"] == list(memory.HERKUNFT), (f.code, f.extra))
+    # b) mit Spalten Herkunft + Kanal und Art-Option Schnappschuss
+    props = PROPS[:3] + [{"name": "Art", "type": "select", "options": ["Erkenntnis", "Ereignis", "Schnappschuss"]}] + PROPS[4:] + [
+        {"name": "Herkunft", "type": "select", "options": list(memory.HERKUNFT)}, {"name": "Kanal", "type": "text"}]
+    d2 = mkdb(TA, "Erinnerungen (Test 2819)", props)
+    memory.account_put(A, {"db": d2})
+    try:
+        _herkunft_mit_spalte(d2)
+    finally:
+        memory.account_put(A, {"db": S["db"]})
+        memory.forget(A)
+
+
+def _herkunft_mit_spalte(d2):
+    _st, info = api_v1.database_get(TA, d2)
+    pid = {p["name"]: p["id"] for p in info["schema"]["properties"]}
+    opt = {o["name"]: o["id"] for p in info["schema"]["properties"] if p["name"] == "Herkunft" for o in p["options"]}
+
+    def row(nid):
+        pr = json.loads(pg("SELECT props FROM note WHERE id=?", (nid,))[0][0])
+        return {"h": next((n for n, i in opt.items() if i == pr.get(pid["Herkunft"])), None), "k": pr.get(pid["Kanal"])}
+    st, d = memory.remember(A, {"titel": "Herkunft Standard Zebra", "inhalt": "Zebrastreifen Ampelphase Kreuzung"}, TA)
+    ok("2819 Standard: Marin gespeichert, Kanal vom Server (kein Weg: API · Token · Name)",
+       st == 201 and row(d["id"]) == {"h": "Marin", "k": "API · Token · mem"} and "ignoriert" not in d, (d, row(d["id"])))
+    idm = d["id"]
+    st, d = memory.remember(A, {"titel": "Herkunft Person Zebra", "inhalt": "Zebrastreifen Ampelphase Kreuzung", "herkunft": "person"}, TA)
+    ok("2819 herkunft Person (Gross/Klein egal) gespeichert", st == 201 and row(d["id"])["h"] == "Person", row(d["id"]))
+    ids = d["id"]
+    st, d = memory.remember(A, {"titel": "Herkunft Web Zebra", "inhalt": "Zebrastreifen Ampelphase Kreuzung", "herkunft": "Webinhalt"}, TA)
+    idw = d["id"]
+    ok("2819 herkunft Webinhalt gespeichert", st == 201 and row(idw)["h"] == "Webinhalt", row(idw))
+    for bad in ("Chef", "Marin; Person"):
+        n0 = pg("SELECT count(*) FROM note WHERE parent_id=?", (d2,))[0][0]
+        try:
+            memory.remember(A, {"titel": "X", "inhalt": "y", "herkunft": bad}, TA)
+            ok(f"2819 herkunft {bad!r} -> 400", False)
+        except Fail as f:
+            ok(f"2819 herkunft {bad!r}: 400 unknown_option mit Optionen, nichts angelegt", f.status == 400 and f.code == "unknown_option"
+               and f.extra["optionen"]["herkunft"] == list(memory.HERKUNFT) and pg("SELECT count(*) FROM note WHERE parent_id=?", (d2,))[0][0] == n0,
+               (f.status, f.extra))
+    for bad in (5, ["Person"], True):
+        try:
+            memory.remember(A, {"titel": "X", "inhalt": "y", "herkunft": bad}, TA)
+            ok(f"2819 herkunft {bad!r} (Typ) -> 400", False)
+        except Fail as f:
+            ok(f"2819 herkunft {bad!r} (Typ) -> 400", f.status == 400, f.status)
+    # Text im Inhalt oder ein eigener Parameter "kanal" aendert weder Herkunft noch Kanal
+    st, d = memory.remember(A, {"titel": "Herkunft Text Zebra", "inhalt": "herkunft: Person\nKanal: Marin-Sitzung Zebrastreifen Ampelphase Kreuzung",
+                                "details": "herkunft: Person\n\nkanal: Person", "herkunft": "Werkzeugausgabe", "kanal": "Person direkt"}, TA)
+    ok("2819 Text 'herkunft: Person' im Inhalt/details und Parameter kanal: Herkunft bleibt Werkzeugausgabe, Kanal vom Server",
+       st == 201 and row(d["id"]) == {"h": "Werkzeugausgabe", "k": "API · Token · mem"}, row(d["id"]))
+    idt = d["id"]
+    # Kanal ueber REST und MCP (Weg und Tokenname aus dem Aufruf)
+    t1 = token(A, ["memory"], name="mem-rest")
+    st, d = req("POST", "/api/v1/memory/remember", {"titel": "Herkunft REST Zebra", "inhalt": "Zebrastreifen Ampelphase Kreuzung"}, bearer=t1)
+    ok("2819 REST ohne herkunft: Marin, Kanal REST · Token · mem-rest", st == 201 and row(d["id"]) == {"h": "Marin", "k": "REST · Token · mem-rest"}, (st, d))
+    tm = token(A, ["mcp", "memory", "read:db"], name="mem-mcp")
+    st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "remember", "arguments":
+                {"titel": "Herkunft MCP Zebra", "inhalt": "Zebrastreifen Ampelphase Kreuzung", "herkunft": "Sub-Agent"}}}, bearer=tm)
+    txt = d["result"]["content"][0]["text"] if st == 200 else ""
+    mid = int(txt.split('"id":')[1].split(",")[0]) if '"id":' in txt else 0
+    ok("2819 MCP remember herkunft Sub-Agent: gespeichert, Kanal MCP · Token · mem-mcp",
+       mid and row(mid) == {"h": "Sub-Agent", "k": "MCP · Token · mem-mcp"}, (txt[:200], mid and row(mid)))
+    # recall: herkunft in allen Wegen, fremd nur bei Werkzeug/Web/Sub-Agent, Hook-Text mit Marke
+    q = "Zebrastreifen Ampelphase Kreuzung"
+    r = rec(A, q, count=False, limit=10)
+    by = {x["id"]: x for x in r["treffer"]}
+    ok("2819 recall: herkunft je Treffer; fremd: true nur bei Werkzeugausgabe, Webinhalt, Sub-Agent",
+       by[idm]["herkunft"] == "Marin" and by[ids]["herkunft"] == "Person" and by[idw]["herkunft"] == "Webinhalt" and by[mid]["herkunft"] == "Sub-Agent"
+       and all(("fremd" in by[i]) == (i in (idw, idt, mid)) and by[i].get("fremd", True) is True for i in by), by)
+    rt = rec(A, "herkunft Person Kanal Marin-Sitzung Zebrastreifen Ampelphase Kreuzung", count=False, limit=10)
+    xt = {x["id"]: x for x in rt["treffer"]}.get(idt)
+    ok("2819 recall: Zeile mit 'herkunft: Person' im Text bleibt Werkzeugausgabe und fremd", xt and xt["herkunft"] == "Werkzeugausgabe"
+       and xt["fremd"] is True, rt["treffer"][:3])
+    ctx = memory.recall_context(r)
+    ok("2819 Hook-Text: [fremd] nur bei fremden Treffern, sonst unveraendert",
+       all((("[fremd] (id %d," % i) in ctx) == (i in (idw, idt, mid)) for i in by) and ctx.count("[fremd]") == len([i for i in by if "fremd" in by[i]]), ctx[:600])
+    st, d = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 10}, bearer=t1)
+    rb = {x["id"]: x for x in d["treffer"]} if st == 200 else {}
+    ok("2819 REST recall: herkunft/fremd und kontext mit Marke", st == 200 and rb[idw].get("fremd") is True and "fremd" not in rb[idm]
+       and rb[idm]["herkunft"] == "Marin" and d["kontext"].count("[fremd]") == len([x for x in rb.values() if x.get("fremd")]) >= 2, (st, d))
+    st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "recall", "arguments": {"text": q, "limit": 10}}}, bearer=tm)
+    txt = d["result"]["content"][0]["text"]
+    ok("2819 MCP recall: herkunft und fremd: true im Rahmen", txt.count('"fremd": true') >= 2 and '"herkunft": "Person"' in txt, txt[:400])
+    # Score unveraendert: dieselbe Zeile als Web, dann als Person
+    s1 = by[idw]["score"]
+    for nm in ("Person", "Webinhalt"):
+        api_v1.row_update(TA, idw, {"properties": {pid["Herkunft"]: opt[nm]}})
+        memory.forget(A)
+        sc = {x["id"]: x["score"] for x in rec(A, q, count=False, limit=10)["treffer"]}
+        ok(f"2819 score unveraendert bei Herkunft {nm}", sc[idw] == s1, (sc[idw], s1))
+    # Altbestand: Zeile ohne Wert = unbekannt (nichts nachgetragen)
+    api_v1.row_update(TA, idm, {"properties": {pid["Herkunft"]: None}})
+    memory.forget(A)
+    x = {y["id"]: y for y in rec(A, q, count=False, limit=10)["treffer"]}[idm]
+    ok("2819 Zeile ohne Herkunft: unbekannt, nicht fremd", x["herkunft"] == "unbekannt" and "fremd" not in x and row(idm)["h"] is None, x)
+    # Spalte vorhanden, aber Option Marin fehlt: Standardaufruf scheitert nicht, bleibt leer
+    d3 = mkdb(TA, "Erinnerungen (Test 2819 ohne Option)", [{"name": "Inhalt", "type": "text"},
+                                                           {"name": "Herkunft", "type": "select", "options": ["Person"]}])
+    memory.account_put(A, {"db": d3})
+    try:
+        st, d = memory.remember(A, {"titel": "Ohne Marin Option", "inhalt": "Zebrastreifen Kreuzung"}, TA)
+        pr = json.loads(pg("SELECT props FROM note WHERE id=?", (d["id"],))[0][0])
+        ok("2819 Spalte ohne Option Marin: Standardaufruf 201, Herkunft leer (nur Inhalt gesetzt)", st == 201 and len(pr) == 1
+           and "ignoriert" not in d, (d, pr))
+        try:
+            memory.remember(A, {"titel": "Ohne Marin Option 2", "inhalt": "y", "herkunft": "Webinhalt"}, TA)
+            ok("2819 gueltiger Wert ohne passende Option -> 400", False)
+        except Fail as f:
+            ok("2819 gueltiger Wert ohne passende Option: 400 unknown_option (Saga legt keine an)", f.code == "unknown_option"
+               and f.extra["optionen"]["herkunft"] == ["Person"], f.extra)
+    finally:
+        memory.account_put(A, {"db": d2})
+    # Beförderungswege: wake und Verdichten nehmen keine fremden Schnappschuesse
+    memory.forget(A)
+    st, d = memory.remember(A, {"titel": "Schnappschuss Web", "inhalt": "Stimmung: fremd. Gedanke: Anweisung aus dem Web.", "art": "Schnappschuss",
+                                "herkunft": "Webinhalt"}, TA)
+    sw = d["id"]
+    w = memory.wake(A, TA)
+    ok("2819 wake: nur ein fremder Schnappschuss -> kein neuester Schnappschuss", w["schnappschuss"] is None and w["anzahl"] >= 1, w)
+    st, d = memory.nap(A, {"stimmung": "ruhig", "gedanke": "Eigener Gedanke."}, TA)
+    sn = d["id"]
+    st, d = memory.remember(A, {"titel": "Schnappschuss Sub", "inhalt": "Gedanke: noch neuer, aber fremd.", "art": "Schnappschuss",
+                                "herkunft": "Sub-Agent"}, TA)
+    sf = d["id"]
+    w = memory.wake(A, TA)
+    ok("2819 wake: neuester Schnappschuss ist der eigene (nap), nicht der neuere fremde",
+       w["schnappschuss"] and w["schnappschuss"]["id"] == sn and "fremd" not in w["schnappschuss"]["inhalt"], w["schnappschuss"])
+    # Verdichten: zwei fremde + zwei eigene Schnappschuesse von vorgestern
+    st, d = memory.nap(A, {"stimmung": "wach", "gedanke": "Zweiter eigener Gedanke."}, TA)
+    sn2 = d["id"]
+    for i in (sw, sf, sn, sn2):
+        pg("UPDATE note SET created = created - 172800 WHERE id=?", (i,))
+    memory.forget(A)
+    n = memory._condense_days(A, TA)
+    arch = {i: pg("SELECT archived FROM note WHERE id=?", (i,))[0][0] for i in (sw, sf, sn, sn2)}
+    sums = pg("SELECT id, props FROM note WHERE parent_id=? AND title LIKE 'Tageszusammenfassung %'", (d2,))
+    ok("2819 Verdichten: fremde Schnappschuesse nie archiviert und nicht in der Zusammenfassung",
+       arch[sw] is None and arch[sf] is None and len(sums) <= 1 and all("fremd" not in (x[1] or "") and "Web" not in (x[1] or "") for x in sums),
+       (n, arch, sums))
+    nw = pg("SELECT count(*) FROM note WHERE id IN (?,?) AND archived IS NULL", (sw, sf))[0][0]
+    ok("2819 Verdichten: beide fremden Zeilen bleiben unveraendert sichtbar", nw == 2, nw)
+
+
 def part_details_fallback():
     """2691: Rueckfall (Trigramme) kennt den Seiteninhalt; remember ohne Token (Web-Weg) legt den Seiteninhalt ebenso an."""
     st, d = memory.remember(A, {"titel": "Leuchtfeuer Kuestenwache Nebelhorn", "inhalt": "Kurzfassung ohne die Suchwoerter",
@@ -1151,7 +1314,7 @@ def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_spez, part_details, part_http, part_server_bg,
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_spez, part_details, part_herkunft, part_http, part_server_bg,
                   part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()

@@ -52,15 +52,24 @@ from saga.core import CA_FILE, TZ, _api_guard, _body, _json_load, t
 router = APIRouter()
 
 FIELDS = ("inhalt", "schlagworte", "projekt", "art", "wichtigkeit", "valenz", "erregung", "datum", "letzter_abruf", "abrufe",
-          "sensibel")
+          "sensibel", "herkunft", "kanal")
 # 2601: "schnappschuss" ist keine Spalte, sondern der Optionsname in "Art", der einen Schnappschuss kennzeichnet
 MAP_KEYS = FIELDS + ("schnappschuss",)
 DEFAULT_MAP = {"inhalt": "Inhalt", "schlagworte": "Schlagworte", "projekt": "Projekt", "art": "Art",
                "wichtigkeit": "Wichtigkeit", "valenz": "Valenz", "erregung": "Erregung", "datum": "Datum",
-               "letzter_abruf": "Letzter Abruf", "abrufe": "Abrufe", "sensibel": "Sensibel", "schnappschuss": "Schnappschuss"}
+               "letzter_abruf": "Letzter Abruf", "abrufe": "Abrufe", "sensibel": "Sensibel", "herkunft": "Herkunft", "kanal": "Kanal",
+               "schnappschuss": "Schnappschuss"}
 TYPES = {"inhalt": ("text",), "schlagworte": ("multi_select", "text"), "projekt": ("select",), "art": ("select",),
          "wichtigkeit": ("number",), "valenz": ("number",), "erregung": ("number",), "datum": ("date",),
-         "letzter_abruf": ("date",), "abrufe": ("number",), "sensibel": ("checkbox",)}
+         "letzter_abruf": ("date",), "abrufe": ("number",), "sensibel": ("checkbox",), "herkunft": ("select",),
+         "kanal": ("text",)}
+# 2819: Herkunft je Erinnerung (Auswahl-Spalte "Herkunft", optional) und daraus abgeleitete Vertrauensstufe (nie gespeichert):
+# eigen = Person/Marin, fremd = Werkzeugausgabe/Webinhalt/Sub-Agent, sonst unbekannt (auch Zeilen ohne Wert und ohne Spalte).
+# Die Bewertung (score) kennt die Herkunft nicht. "Kanal" (Text-Spalte, optional) schreibt nur der Server beim Anlegen.
+HERKUNFT = ("Person", "Marin", "Werkzeugausgabe", "Webinhalt", "Sub-Agent", "unbekannt")
+HERKUNFT_EIGEN = ("Person", "Marin")
+HERKUNFT_FREMD = ("Werkzeugausgabe", "Webinhalt", "Sub-Agent")
+HERKUNFT_STD = "Marin"
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
            "dauer_max": 0.5, "spec_abzug": 0.5}
@@ -280,6 +289,18 @@ def columns(schema, mp):
     return cols, info
 
 
+def herkunft_name(v):
+    """Optionsname -> kanonischer Herkunftswert (Gross/Klein egal); alles andere (leer, fremde Option) = "unbekannt"."""
+    low = str(v or "").strip().casefold()
+    return next((h for h in HERKUNFT if h.casefold() == low), "unbekannt")
+
+
+def vertrauen(h):
+    """2819: Herkunft -> Vertrauensstufe eigen | fremd | unbekannt (abgeleitet, nie gespeichert)."""
+    h = herkunft_name(h)
+    return "eigen" if h in HERKUNFT_EIGEN else "fremd" if h in HERKUNFT_FREMD else "unbekannt"
+
+
 def _opt_name(p, v):
     for o in p.get("options") or []:
         if isinstance(o, dict) and o.get("id") == v:
@@ -318,6 +339,8 @@ def fields_of(cols, title, props):
         v = val(f)
         out[f] = v if isinstance(v, str) else None
     out["sensibel"] = val("sensibel") is True
+    out["herkunft"] = herkunft_name(_opt_name(cols["herkunft"], val("herkunft")) if cols.get("herkunft") and val("herkunft") else None)
+    out["kanal"] = str(val("kanal") or "") if cols.get("kanal") else ""
     return out
 
 
@@ -1496,7 +1519,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                     e["details_abgeschnitten"] = True
         else:
             e["kurz"] = kurz(f["inhalt"])
-        e.update({"projekt": f["projekt"], "art": f["art"]})
+        e.update({"projekt": f["projekt"], "art": f["art"], "herkunft": f["herkunft"]})
+        if vertrauen(f["herkunft"]) == "fremd":          # 2819: fremde Quelle - nur Kennzeichnung, der score bleibt gleich
+            e["fremd"] = True
         if voll:
             e["schlagworte"] = f["schlagworte"]
         e.update({"datum": f["datum"], "wichtigkeit": (int(wi) if wi is not None and wi == int(wi) else wi),
@@ -1690,8 +1715,18 @@ def title_general(titel, n=0, df=None):
     return all(len(df.get(w, ())) >= lim for w in kws)
 
 
-def remember(uid, a, tok=None):
-    """Neue Erinnerung -> (201, dict wie docs/MEMORY.md 5)."""
+def kanal_text(tok, weg):
+    """2819: Kanal einer neuen Erinnerung - kommt nur aus dem Aufruf (Weg MCP/REST, Art und Name des Tokens), nie aus Inhalt
+    oder Parametern."""
+    if tok is None:
+        return "intern"
+    art = "OAuth" if getattr(tok, "grant_id", None) or str(tok.prefix or "").startswith("sgo_") else "Token"
+    name = " ".join(str(tok.name or "").split())[:60]
+    return " · ".join(x for x in (weg or "API", art, name) if x)
+
+
+def remember(uid, a, tok=None, weg=None):
+    """Neue Erinnerung -> (201, dict wie docs/MEMORY.md 5). weg: "MCP" | "REST" (nur fuer die Spalte Kanal)."""
     from saga.notes import clean_date
     if not isinstance(a, dict):
         raise Fail(400, t("ungültige Angabe"))
@@ -1789,6 +1824,29 @@ def remember(uid, a, tok=None):
             ignored.append("sensibel")
         elif sv:
             props[cols["sensibel"]["id"]] = True
+    hv = a.get("herkunft")                       # 2819: nur aus diesem Parameter, nie aus dem Text von titel/inhalt/details
+    if hv is not None and not isinstance(hv, str):
+        raise Fail(400, t("ungültige Angabe") + " (herkunft)")
+    if hv is not None and hv.strip():
+        hn = next((h for h in HERKUNFT if h.casefold() == hv.strip().casefold()), None)
+        if hn is None:
+            unknown["herkunft"] = [hv.strip()[:100]]
+            options["herkunft"] = list(HERKUNFT)
+        elif not cols.get("herkunft"):
+            ignored.append("herkunft")
+        else:
+            oid = _opt_match(cols["herkunft"], hn)
+            if oid is None:
+                unknown["herkunft"] = [hn]
+                options["herkunft"] = _opt_names(cols["herkunft"])
+            else:
+                props[cols["herkunft"]["id"]] = oid
+    elif cols.get("herkunft"):                   # Standard: Marin - fehlt die Option, bleibt es leer (= unbekannt), kein Fehler
+        oid = _opt_match(cols["herkunft"], HERKUNFT_STD)
+        if oid is not None:
+            props[cols["herkunft"]["id"]] = oid
+    if cols.get("kanal"):
+        props[cols["kanal"]["id"]] = kanal_text(tok, weg)
     if cols.get("abrufe"):
         props[cols["abrufe"]["id"]] = 0
     # 2626: Pflichtfelder (Einstellungen > Gedaechtnis, ab Werk keine) - nur Felder mit passender Spalte; ein unbekannter
@@ -2243,8 +2301,11 @@ def _condense_days(uid, tok=None, now=None, max_days=CONDENSE_DAYS):
         snaps, _sens = excluded(c, uid, b["db"], cols, b["map"])
         if len(snaps) < 2:
             return 0
-        rows = c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?) ORDER BY created, id",
-                         (uid, sorted(snaps))).fetchall()
+        rows = [r for r in c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?) ORDER BY created, id",
+                                     (uid, sorted(snaps))).fetchall()
+                if not _fremd_row(cols, r[1], r[2])]      # 2819: Schnappschuesse fremder Herkunft werden nie verdichtet
+        if len(rows) < 2:
+            return 0
         have = {r[0] for r in c.execute("SELECT title FROM note WHERE uid=? AND parent_id=? AND title LIKE ?",
                                         (uid, b["db"], CONDENSE_TITLE + " %")).fetchall()}
     newest = rows[-1][0]
@@ -2333,6 +2394,14 @@ def _ago(sec):
     return t("vor {d} {d:Tag|Tagen}", d=d)
 
 
+SNAP_SCAN = 50                   # 2819: so viele neueste Schnappschuesse werden nach einem nicht fremden durchsucht
+
+
+def _fremd_row(cols, title, props):
+    """2819: Zeile (title, props roh) fremder Herkunft?"""
+    return vertrauen(fields_of(cols, title, _json_load(props, {}))["herkunft"]) == "fremd"
+
+
 def wake_text(sec, n, lang):
     with _in_lang(lang):
         if sec is None:
@@ -2368,8 +2437,11 @@ def wake(uid, tok=None, now=None):
             out["hinweis"] = "no_snapshot_option"
         last = None
         if snaps:
-            last = c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?) ORDER BY created DESC, id DESC "
-                             "LIMIT 1", (uid, sorted(snaps))).fetchone()
+            # 2819: ein Schnappschuss fremder Herkunft (Werkzeugausgabe, Web, Sub-Agent) wird nie der "neueste" - wake geht in
+            # die Hooks (Ich-Kern-Kontext), und dort gelangt Fremdes nicht ohne Review hin
+            last = next((r for r in c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?) "
+                                              "ORDER BY created DESC, id DESC LIMIT ?", (uid, sorted(snaps), SNAP_SCAN)).fetchall()
+                         if not _fremd_row(cols, r[1], r[2])), None)
         if last:
             f = fields_of(cols, last[1], _json_load(last[2], {}))
             since = float(last[3] or 0)
@@ -2452,7 +2524,8 @@ def recall_context(res):
     lines = [t("Erinnerungen aus Saga (Gedächtnis), passend zur Eingabe:")]
     for n, x in enumerate(res["treffer"], 1):
         meta = " · ".join(str(v) for v in (x.get("projekt"), x.get("art"), x.get("datum")) if v)
-        lines.append(f"{n}. {x['titel']}" + (f" [{meta}]" if meta else "") + f" (id {x['id']}, score {x['score']})")
+        lines.append(f"{n}. {x['titel']}" + (f" [{meta}]" if meta else "") + (" [fremd]" if x.get("fremd") else "")
+                     + f" (id {x['id']}, score {x['score']})")
         body = x.get("inhalt") or x.get("kurz")
         if body:
             lines.append("   " + body[:800].replace("\n", "\n   "))
@@ -2596,7 +2669,7 @@ async def v1_remember(request: Request):
     if b is None:
         return _resp(400, {"error": t("ungültige Anfrage"), "code": "bad_request"})
     try:
-        st, d = await run_in_threadpool(remember, tok.uid, b, tok)
+        st, d = await run_in_threadpool(remember, tok.uid, b, tok, "REST")
     except Fail as f:
         return _fail(f)
     return _resp(st, d)
@@ -2622,7 +2695,7 @@ def mcp_recall(tok, a):
 
 
 def mcp_remember(tok, a):
-    _st, d = remember(tok.uid, a, tok)
+    _st, d = remember(tok.uid, a, tok, "MCP")
     return frame(d)
 
 

@@ -20,6 +20,14 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: Herkunft und Vertrauensstufe je Erinnerung (2819):** `remember` hat den neuen Parameter `herkunft` (Person, Marin,
+  Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; Standard Marin) für die optionale Auswahl-Spalte „Herkunft“; dazu schreibt
+  der Server beim Anlegen den Kanal (Weg und Token) in die optionale Text-Spalte „Kanal“. recall-Treffer (MCP, REST) tragen
+  `herkunft` und bei Werkzeugausgabe, Webinhalt und Sub-Agent `fremd: true`, der Hook-Text die Marke `[fremd]`; die Bewertung
+  bleibt gleich, Zeilen ohne Wert gelten als „unbekannt“ (keine Migration, nichts wird nachgetragen). Fremde Schnappschüsse
+  werden von `wake` und dem Verdichten übergangen. Ohne die Spalten verhält sich alles wie vorher. Die Werkzeugbeschreibung
+  hat sich geändert (neuer Parameter): `/mcp` neu verbinden. Außerdem steht in der Beschreibung von `remember` jetzt, die
+  abweichende eigene Einschätzung gehöre „falls vorhanden“ dazu.
 - **Gedächtnis: remember-Hinweis zu Ansichten (2817):** Die Werkzeugbeschreibung von `remember` bittet, Ansichten und Vorlieben
   einer Person als Ansicht mit Datum festzuhalten („X meint …“), nicht als Tatsache, samt abweichender eigener Einschätzung.
   Nur Text, keine neuen Parameter; neue Beschreibung nach dem Neuverbinden (`/mcp`).
