@@ -180,9 +180,10 @@ def main():
            and s3["trace"] == s2["trace"] and s3["props"] == s2["props"] and s3["vec"] == s2["vec"] and not ev, (len(s3["ring"]), ev[:1]))
 
         # --- ohne_dauer / gewichte -------------------------------------------------------------------------------
-        for _ in range(45):                    # Dauerbrenner: Leuchtturm-Zeile steht immer ohne Meldung im Ring
+        for _ in range(45):                    # Dauerbrenner: Leuchtturm-Zeile steht immer ohne Meldung in den Zaehlern
             memory.recall(U, "Leuchtturm Wartung Laterne", now=time.time())
-        wd = {"dauer_max": 1.0, "score_min": 0.2, "rel_min_trgm": 0.05}
+        # 2807 B3: dauer_rel_frei 1 = keine Ausnahme (Titel/Trigramm-rel trifft die Leuchtturm-Zeile sonst ausdruecklich)
+        wd = {"dauer_max": 1.0, "score_min": 0.2, "rel_min_trgm": 0.05, "dauer_rel_frei": 1}
         sn = snapshot(U, ids)
         a1 = memory.recall_eval(U, {"database_id": dbc, "gewichte": wd}, tu)
         a2 = memory.recall_eval(U, {"database_id": dbc, "gewichte": wd, "ohne_dauer": True}, tu)

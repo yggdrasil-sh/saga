@@ -71,16 +71,22 @@ HERKUNFT_EIGEN = ("Person", "Marin")
 HERKUNFT_FREMD = ("Werkzeugausgabe", "Webinhalt", "Sub-Agent")
 HERKUNFT_STD = "Marin"
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
-           "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10, "dauer_frei": 0.25,
-           "dauer_max": 0.5, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20}
+           "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
+           "dauer_max": 0.5, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
+           "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
+           "dauer_bester_frei": 1}
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
 # relevante Kosinuswerte liegen meist bei 0,54-0,62; mit 0,50 fand die Bewertung nur 41 % der erwarteten Erinnerungen
 # unter den ersten 5, mit 0,375 95 % bei 0,17 Fehltreffern je Frage und keinem Treffer fuer Fragen ohne Erinnerung
 # (das trennt das Relevanz-Tor rel_min 0,45, bestaetigt). Eigene Werte je Konto: memory.weights.
 _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj": (0, 2), "rel_min": (0, 1),
             "rel_min_trgm": (0, 1), "score_min": (0, 1), "half_life_days": (1, 3650), "spec_min": (0, 1), "spec_full": (0.01, 1),
-            "rel_gap": (0, 1), "dauer_frei": (0, 1), "dauer_max": (0, 1), "spec_abzug": (0, 1), "dauer_half_life_days": (1, 3650),
-            "dauer_ein_min": (0, 10000), "dauer_notbremse": (0, 1)}
+            "rel_gap": (0, 1), "dauer_max": (0, 1), "spec_abzug": (0, 1), "dauer_half_life_days": (1, 3650),
+            "dauer_ein_min": (0, 10000), "dauer_notbremse": (0, 1), "dauer_q_frei": (0, 10000), "dauer_q_voll": (0, 10000),
+            "dauer_notbremse_nutzen": (0, 1), "dauer_rel_frei": (0, 1),
+            "dauer_bester_frei": (0, 1)}
+# 2807 B3: frueher gueltige Schluessel ohne Wirkung - gespeichert/uebergeben still ignoriert statt 400 (dauer_frei: Ring-Abzug)
+_W_ALT = ("dauer_frei",)
 # 2679 (docs/MEMORY.md 4.2): Spezifitaet spec = rel - mittlere rel aller Zeilen fuer diese Frage (was "alle" teilen, z. B.
 # "Saga", zaehlt nicht); Zuschlaege (Frische, Haeufigkeit, Wichtigkeit, Projekt) erst ab spec_full voll. 2715: statt des
 # Tors spec >= spec_min ein Abschlag k (spec_k) unter spec_min; solche Treffer kommen nur, wenn kein spezifischer da ist.
@@ -91,15 +97,17 @@ _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj
 # gedaechtnis_kalibrieren.py, 48 Erinnerungen, 63 Fragen, davon 12 mit Projekt und breiten "Fundorten"): vorher Platz 1
 # richtig 78 %, Fehltreffer 0,94 je Frage, Fundorte in 12 Fragen ungefragt dabei; mit spec_min 0,15 / spec_full 0,25 /
 # score_min 0,35 / rel_gap 0,10: Platz 1 92 %, Fehltreffer 0,14, Fundorte in 3 Fragen (Trefferquote@5 0,94 -> 0,90).
-# Dauerbrenner: Anteil der letzten Abrufe, in denen eine Zeile ohne Meldung (recall_used) stand, ueber dauer_frei -> Abzug.
 # 2807 B3 (docs/MEMORY.md 4.5): dauerhafte, abklingende Zaehler je Zeile in mem_vec - ein_ew (gezeigt, je gezaehltem recall),
 # gen_ew (genutzt, je neuer Meldung ueber recall_used), ew_at (letzte Fortschreibung); Halbwertszeit dauer_half_life_days.
-# Dazu je Konto die abklingende Zahl der gezaehlten Abrufe (user_kv memory.abrufe_ew). Dauerbrenner in der Messung
-# (recall_eval): ein_ew >= dauer_ein_min und ein_ew / Abrufe > dauer_notbremse.
+# Dazu je Konto die abklingende Zahl der gezaehlten Abrufe (user_kv memory.abrufe_ew). Nutzlos-Malus (dauer_malus, ersetzt
+# den Ring-Abzug von 2679): q = ein_ew / (gen_ew + 1), ab ein_ew >= dauer_ein_min linear von dauer_q_frei bis dauer_q_voll
+# auf dauer_max; Notbremse: ein_ew / Abrufe > dauer_notbremse und gen_ew / ein_ew < dauer_notbremse_nutzen -> dauer_max;
+# kein Abzug, wenn die Frage die Zeile ausdruecklich trifft (rel >= dauer_rel_frei oder Titel in der Frage; 1 = aus).
+# Dauerbrenner in der Messung (recall_eval): ein_ew >= dauer_ein_min und ein_ew / Abrufe > dauer_notbremse.
 SPEC_N_MIN = 8                   # darunter ist der Mittelwert zu wackelig: MU_DEFAULT statt Mittel
 MU_DEFAULT = 0.30                # Median irrelevanter Kosinuswerte (bge-m3, Kalibrierung)
-RING = 50                        # letzte Abrufe je Konto im Speicher (Dauerbrenner, recall_used)
-RING_MIN = 10                    # Dauerbrenner-Abzug erst ab so vielen Abrufen
+RING = 50                        # letzte Abrufe je Konto im Speicher (recall_used: welcher Abruf, je Abruf und id einmal)
+TITEL_FREI_MIN = 8               # 2807 B3: Titel-Treffer (Ausnahme vom Malus) erst ab so vielen Zeichen des Titels
 USED_WINDOW = 7200               # recall_used: Treffer der letzten 2 h
 KURZ_MAX = 160                   # Ueberschriften-Liste: Kurzfassung je Treffer
 PROVIDERS = ("ollama", "openai")
@@ -1277,7 +1285,7 @@ def kurz(s, n=KURZ_MAX):
     return (cut[:sp] if sp >= n // 2 else cut).rstrip(" ,;:–-") + "…"
 
 
-# --- 2679: letzte Abrufe je Konto (im Speicher; nach einem Neustart leer) -------------------------------------------------
+# --- 2679: letzte Abrufe je Konto (im Speicher; nach einem Neustart leer) - 2807 B3: nur noch fuer recall_used ----------
 _ring = {}                       # uid -> deque([at, (ids...), set(genutzt)])
 _ring_lock = threading.Lock()
 
@@ -1290,31 +1298,9 @@ def _ring_push(uid, ids, now):
         d.append([now, tuple(ids), set()])
 
 
-def dauer(uid, w=None, now=None):
-    """-> {id: Abzug 0..dauer_max}: Anteil der letzten Abrufe (hoechstens RING, erst ab RING_MIN), in denen die Zeile unter
-    den Treffern stand, OHNE ueber recall_used gemeldet zu sein - ueber dauer_frei hinaus, linear bis dauer_max (bei 100 %)."""
-    w = w or WEIGHTS
-    with _ring_lock:
-        d = list(_ring.get(uid) or ())
-    if len(d) < RING_MIN:
-        return {}
-    seen = {}
-    for _at, ids, gn in d:
-        for i in ids:
-            if i not in gn:
-                seen[i] = seen.get(i, 0) + 1
-    fr, mx = w["dauer_frei"], w["dauer_max"]
-    out = {}
-    for i, k in seen.items():
-        share = k / len(d)
-        if share > fr and fr < 1:
-            out[i] = round(mx * (share - fr) / (1 - fr), 6)
-    return out
-
-
 def ring_used(uid, ids, now=None):
     """recall_used: ids, die in einem Abruf der letzten USED_WINDOW s standen -> {id: True wenn neu gemeldet} (je Abruf und
-    id hoechstens einmal); jede Meldung hebt den Dauerbrenner-Abzug fuer diesen Abruf auf."""
+    id hoechstens einmal). 2807 B3: der Ring dient nur noch dieser Zuordnung (hits, gen_ew), der Abzug kommt aus den Zaehlern."""
     now = now or time.time()
     out = {}
     with _ring_lock:
@@ -1406,6 +1392,36 @@ def ew_stand(c, uid, dbid, now, w=None):
         f = ew_decay(at, now, w)
         out[nid] = (float(ein or 0) * f, float(gen or 0) * f)
     return ew_abrufe(c, uid, now, w), out
+
+
+def _norm_titel(x):
+    return " ".join(re.sub(r"[^\w]+", " ", (x or "").casefold()).split())
+
+
+def titel_trifft(frage, titel):
+    """2807 B3: Die Frage nennt den Titel der Zeile ausdruecklich (ohne Gross/Klein und Satzzeichen, Titel >= TITEL_FREI_MIN
+    Zeichen, als ganze Woerter)."""
+    t_ = _norm_titel(titel)
+    return len(t_) >= TITEL_FREI_MIN and f" {t_} " in f" {_norm_titel(frage)} "
+
+
+def dauer_malus(ein, gen, n, rel, w=None, titel=False, bester=False):
+    """2807 B3 (docs/MEMORY.md 4.1): Nutzlos-Abzug 0..dauer_max aus den abklingenden Zaehlern einer Zeile (ein, gen) und den
+    Abrufen des Kontos (n). Keiner, wenn die Frage die Zeile ausdruecklich trifft (rel >= dauer_rel_frei, titel, oder - bei
+    dauer_bester_frei >= 0,5 - bester = hoechste rel unter den Kandidaten der Frage; alles aus bei dauer_rel_frei >= 1) oder
+    ein < dauer_ein_min."""
+    w = w or WEIGHTS
+    if w["dauer_rel_frei"] < 1 and (titel or rel >= w["dauer_rel_frei"] or (bester and w["dauer_bester_frei"] >= 0.5)):
+        return 0.0
+    ein, gen = max(0.0, float(ein or 0)), max(0.0, float(gen or 0))
+    if ein <= 0 or ein < w["dauer_ein_min"]:
+        return 0.0
+    q = ein / (gen + 1)
+    qf, qv = w["dauer_q_frei"], w["dauer_q_voll"]
+    frac = max(0.0, min(1.0, (q - qf) / (qv - qf))) if qv > qf else (1.0 if q > qf else 0.0)
+    if n > 0 and ein / n > w["dauer_notbremse"] and gen / ein < w["dauer_notbremse_nutzen"]:
+        frac = 1.0                               # Notbremse
+    return round(w["dauer_max"] * frac, 6)
 
 
 def ew_dauerbrenner(n, stand, w=None):
@@ -1550,14 +1566,24 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             best = sorted(((s, i) for i, s in rr.items() if s >= w["rel_min_trgm"]), reverse=True)[:CAND_MAX]
             cand = {x.ids[i]: s for s, i in best}
         items, scored, weak = [], {}, []
-        dz = dauer(uid, w, now) if cand and not _ohne_dauer else {}
+        dz = {}                                  # 2807 B3: Nutzlos-Abzug je Kandidat (auch fuer den Schatten)
+        ew_n = ew_abrufe(c, uid, now, w) if cand and not _ohne_dauer else 0.0
         if cand:
-            for nid, title, props, created, hits, lh in c.execute(
-                    "SELECT n.id, n.title, n.props, n.created, v.hits, v.last_hit FROM note n LEFT JOIN mem_vec v ON v.note_id = n.id "
-                    "AND v.uid = n.uid WHERE n.uid=? AND n.parent_id=? AND n.id = ANY(?) AND n.deleted_at IS NULL "
-                    "AND n.archived IS NULL AND n.is_template=0", (uid, b["db"], list(cand))).fetchall():
+            rows_ = c.execute(
+                "SELECT n.id, n.title, n.props, n.created, v.hits, v.last_hit, v.ein_ew, v.gen_ew, v.ew_at FROM note n "
+                "LEFT JOIN mem_vec v ON v.note_id = n.id "
+                "AND v.uid = n.uid WHERE n.uid=? AND n.parent_id=? AND n.id = ANY(?) AND n.deleted_at IS NULL "
+                "AND n.archived IS NULL AND n.is_template=0", (uid, b["db"], list(cand))).fetchall()
+            rmax = max((cand[r_[0]] for r_ in rows_), default=0.0)      # 2807 B3: beste rel der Frage (Ausnahme vom Abzug)
+            for nid, title, props, created, hits, lh, ein, gen, eat in rows_:
                 f = fields_of(cols, title, _json_load(props, {}))
                 h = hits if hits is not None else int(f["abrufe"] or 0)
+                if not _ohne_dauer and ein:
+                    k_ = ew_decay(eat, now, w)
+                    m_ = dauer_malus(ein * k_, (gen or 0) * k_, ew_n, cand[nid], w, titel_trifft(text, f["titel"]),
+                                     cand[nid] >= rmax)
+                    if m_:
+                        dz[nid] = m_
                 fa = factors(cand[nid], now, created, h, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], projekt,
                              f["projekt"], w, spec=None if mu is None else cand[nid] - mu, dauer=dz.get(nid, 0.0))
                 s = score(fa, w)
@@ -2878,6 +2904,8 @@ def _eval_gewichte(raw, basis):
         raise Fail(400, t("ungültige Angabe") + " (gewichte)")
     w = dict(basis)
     for k, v in raw.items():
+        if k in _W_ALT:                          # 2807 B3: frueher gueltig, ohne Wirkung
+            continue
         if k not in _W_RANGE:
             raise Fail(400, t("Unbekanntes Gewicht: {name}", name=str(k)[:40]))
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
@@ -3229,6 +3257,8 @@ def account_put(uid, b):
             if k in b and not isinstance(b[k], bool):
                 return 400, {"error": t("ungültige Angabe") + f" ({k})", "code": "bad_request"}
         if "weights" in b and b["weights"] is not None:
+            if isinstance(b["weights"], dict):   # 2807 B3: frueher gueltige Schluessel (_W_ALT) still weglassen
+                b = dict(b, weights={k: v for k, v in b["weights"].items() if k not in _W_ALT})
             w = b["weights"]
             if not isinstance(w, dict) or any(k not in _W_RANGE or isinstance(v, bool) or not isinstance(v, (int, float))
                                               or not math.isfinite(v) or not _W_RANGE[k][0] <= v <= _W_RANGE[k][1]

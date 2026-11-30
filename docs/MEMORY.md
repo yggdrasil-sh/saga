@@ -190,10 +190,14 @@ Phase 2, bis dahin leer) – wie `mem_vec` ohne Fremdschlüssel auf `note`.
 - `spec` (2679, nur Embeddings) = `rel` − μ, μ = mittlere Relevanz **aller** Zeilen des Kontos (ohne Schnappschüsse) für
   diese Frage; bei weniger als 8 Zeilen μ = 0,30. Was fast jede Erinnerung teilt (etwa das Projekt „Saga“ in fast jeder
   Frage), hebt alle gleich und zählt damit nicht. Kann negativ sein; steht in `gruende`.
-- `dauer` (2679) = Abzug für Dauerbrenner, 0 … `dauer_max`: Anteil der letzten Abrufe des Kontos (höchstens 50, erst ab
-  10), in denen die Zeile unter den Treffern stand, **ohne** über `recall_used` gemeldet zu sein; über `dauer_frei`
-  (0,25) linear bis `dauer_max` (0,5) bei 100 %. Gemeldete Abrufe zählen nicht – wer wirklich hilft, darf oft kommen. Die
-  Liste der letzten Abrufe liegt nur im Speicher (nach einem Neustart leer). Steht in `gruende`, wenn > 0.
+- `dauer` (2807 B3, ersetzt den Ring-Abzug von 2679) = Nutzlos-Abzug für Dauerbrenner, 0 … `dauer_max`, aus den dauerhaften
+  Zählern der Zeile (§4.5, auf jetzt abgeklungen): `q = ein_ew / (gen_ew + 1)` (Einblendungen je Nutzung), ab
+  `ein_ew ≥ dauer_ein_min` linear von `dauer_q_frei` (3) bis `dauer_q_voll` (12) auf `dauer_max` (0,5). **Notbremse:** steht die
+  Zeile in mehr als `dauer_notbremse` (20 %) der abklingenden Abrufe des Kontos und ist `gen_ew / ein_ew < dauer_notbremse_nutzen`
+  (0,1), gilt der volle Abzug. **Ausnahme:** kein Abzug, wenn die Frage die Zeile ausdrücklich trifft – `rel ≥ dauer_rel_frei`
+  (0,75), der Titel (ab 8 Zeichen, ohne Groß/Klein und Satzzeichen, als ganze Wörter) steht in der Frage, oder die Zeile hat
+  die höchste `rel` unter den Kandidaten der Frage (`dauer_bester_frei` 1; 0 = aus) – mit bge-m3 liegen gefragte Fundorte bei
+  rel 0,55–0,70, also fast nie über 0,75, aber vorn. `dauer_rel_frei` 1 schaltet alle Ausnahmen ab. Wer wirklich hilft und gemeldet wird, darf oft kommen. Steht in `gruende`, wenn > 0.
 - `fresh` = 0,5^(Δt / H), Δt = jetzt − Bezug (nie negativ), **H = 30 Tage**. Bezug = spätester Wert aus
   `last_hit` (mem_vec), Spalte „Letzter Abruf“ und Spalte „Datum“; fehlen alle: Anlage der Zeile.
   Datumswerte: Tag `JJJJ-MM-TT` = 00:00 UTC; Zeitpunkt mit Offset wie gespeichert; Zeitraum `a/b` → `b`.
@@ -218,7 +222,9 @@ Nachrangig (2715, danach): gibt es einen Treffer mit spec ≥ SPEC_MIN, fallen d
 Schwach (2701): bleibt kein Treffer, kommen die besten Kandidaten mit spec > 0 (Trigramme: alle Kandidaten),
         höchstens SCHWACH_MAX = 2 (und limit), mit "schwach": true und hinweis "schwach" – seit 2715 nur noch, wenn
         auch der Score mit Abschlag unter SCORE_MIN bleibt
-Dauerbrenner: DAUER_FREI 0,25 (dauer_frei) · DAUER_MAX 0,5 (dauer_max)
+Dauerbrenner (2807 B3, §4.1/§4.5): DAUER_MAX 0,5 (dauer_max) · Q_FREI 3 (dauer_q_frei) · Q_VOLL 12 (dauer_q_voll)
+        · EIN_MIN 5 (dauer_ein_min) · Notbremse 0,20 (dauer_notbremse) mit Nutzen < 0,10 (dauer_notbremse_nutzen)
+        · Ausnahme ab rel 0,75 (dauer_rel_frei; 1 = aus) oder beste rel der Frage (dauer_bester_frei 1) · Halbwertszeit der Zähler 14 Tage (dauer_half_life_days)
 Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchstens limit (1–10, Standard 5).
 ```
 **Warum (2679):** Vorher trugen Frische, Häufigkeit, Wichtigkeit und Projekt allein schon bis zu 0,55 zum Score bei – eine
@@ -249,8 +255,9 @@ Kalibrierung (bge-m3, `tools/evals/gedaechtnis_kalibrieren.py`, 40 Erinnerungen,
 Erinnerung): Kosinus relevant Median 0,60 (5 % unter 0,46), irrelevant Median 0,29 (95 % unter 0,40). REL_MIN 0,45 findet
 98 % der relevanten Paare, 0,27 Fehlkandidaten je Frage, keine Treffer für Fragen ohne Erinnerung – bleibt. SCORE_MIN
 0,50 (Spec-Startwert) ließ nur 41 % der Erwartungen unter die ersten 5, **0,375: 95 %** (0,17 Fehltreffer je Frage).
-`memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `spec_abzug`, `rel_gap`, `dauer_frei`, `dauer_max`; `spec_full` 0,01…1),
-`half_life_days` 1…3650. Ausgegebene Zahlen auf 4 Stellen gerundet
+`memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `spec_abzug`, `rel_gap`, `dauer_max`, `dauer_notbremse`,
+`dauer_notbremse_nutzen`, `dauer_rel_frei`, `dauer_bester_frei` (ab 0,5 = an); `spec_full` 0,01…1), `half_life_days` und `dauer_half_life_days` 1…3650,
+`dauer_q_frei`, `dauer_q_voll`, `dauer_ein_min` 0…10000. Das frühere `dauer_frei` (Ring-Abzug bis 2807 B3) wird still ignoriert. Ausgegebene Zahlen auf 4 Stellen gerundet
 (sortiert wird ungerundet). Valenz/Erregung fließen (noch) nicht ein.
 
 ### 4.3 Zähler und Spiegelung
@@ -284,7 +291,11 @@ Neustart übersteht:
 - **Anfangswerte** (einmalig in Migration 44): aus `mem_trace` der letzten 30 Tage, abgeklungen mit 14 Tagen –
   `treffer` → `ein_ew`, `genutzt` → `gen_ew`, Zahl der Spuren → `n`. Spuren gibt es nur, wo der Schattenmodus an war
   (§12.7); sonst beginnen die Zähler bei 0.
+- **Abzug** im recall: §4.1 (`dauer`). Der Ring der letzten 50 Abrufe im Speicher dient nur noch `recall_used` (welcher
+  Abruf, je Abruf und id einmal).
 - **Dauerbrenner** (Messung `recall_eval`, §14): `ein_ew ≥ dauer_ein_min` (5) und `ein_ew / n > dauer_notbremse` (0,20).
+- Der Schattenmodus (§12.5) rechnet den Abzug nur für die Kandidaten des recall mit, nicht für Zeilen, die erst die
+  Ausbreitung erreicht.
 - Ein neues Binden an eine andere Datenbank setzt `n` zurück; die Zähler der Zeilen gehen mit ihrem `mem_vec`-Eintrag.
 
 ## 5. REST (`/api/v1/memory/…`, Bearer `sga_…` mit Bereich `memory`)
@@ -331,7 +342,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   Zweite Stufe also: `get_page` der id oder `voll: true`. Seit 2691 bringt `voll` zusätzlich `"details"` = Seiteninhalt
   als Markdown (nur wenn nicht leer), höchstens 8 000 Zeichen; ist er länger, steht `"details_abgeschnitten": true` dabei
   (ganz: `get_page`). `kontext` bleibt ohne details.
-  Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer nur für `recall_used` und den Dauerbrenner-Abzug.
+  Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer für `recall_used` und schreibt die Dauerbrenner-Zähler (§4.5).
   `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
   Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
   Ratenbegrenzung: 60 recall je Token und Minute (zusätzlich zur allgemeinen) → 429 `rate_limited` + `Retry-After`.
@@ -709,7 +720,7 @@ Papierkorb bleiben verknüpft, werden aber ignoriert).
 
 Messwerkzeug für das Gold-Testset (nur MCP, Bereich `memory`): liest Fälle aus einer **eigenen** Datenbank (nicht der
 Gedächtnis-Datenbank, sonst 400; fremde/unbekannte Datenbank ebenfalls 400) und lässt `recall` darüber laufen – mit
-den echten Embeddings des Servers, aber **ohne Nebenwirkung**: `count=False` plus ein rein lesender Weg (kein Dauerbrenner-Ring,
+den echten Embeddings des Servers, aber **ohne Nebenwirkung**: `count=False` plus ein rein lesender Weg (kein Ring,
 kein Schattenmodus, kein Graph-Puls, keine Zähler `abrufe`/`letzter_abruf`/`ein_ew`/`gen_ew`, kein Nachholen fehlender Vektoren). Ein
 Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal je Aufruf.
 

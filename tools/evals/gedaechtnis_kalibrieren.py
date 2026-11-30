@@ -11,6 +11,10 @@ ohne passende Erinnerung (erwartet: nichts). Gemessen:
 denen MINDESTENS EINE der erwarteten Erinnerungen reicht, und Allerweltseingaben wie aus dem Hook, erwartet nichts); je Satz
 vor_2679 (ohne Spezifitaet), hart_2679 (Tor spec >= spec_min), weich_2715 (Abschlag) und weich_gestuft (Abschlag + unter
 spec_min nur ohne spezifischen Treffer = recall) sowie ein Raster spec_abzug x spec_min x score_min.
+2807 B3 (CLAUDE.md: Kalibriersatz mit Dauerbrennern): SIM = simulierte dauerhafte Zaehler (Fundorte 41-43 in 40 % der
+Abrufe, kaum genutzt; 52 oft gezeigt und oft genutzt; 65 maessig, nie gemeldet) - dauer_ohne / dauer_mit (weich_gestuft
+ohne/mit Nutzlos-Abzug) und raster_dauer (dauer_rel_frei x dauer_bester_frei x dauer_max); fundort_gefragt_platz1 = Fragen, die einen Fundort
+erwarten, mit ihm auf Platz 1; dauerbrenner_anteil = Anteil der Top-5-Plaetze mit Fundorten.
 Endpunkt NUR aus der Umgebung UMG_EMBED_URL (Basis, z. B. http://<host>:11434; nie im Repo), Modell --model
 (Standard bge-m3). Prueft vorher GET <basis>/api/tags (Ollama) - fehlt das Modell, Abbruch ohne Laden (kein pull).
 Aufruf (saga-test): PYTHONPATH=. python tools/evals/gedaechtnis_kalibrieren.py [--model bge-m3] [--json /tmp/kal.json]
@@ -153,6 +157,11 @@ CASES_B = [
 ]
 HITS = {41: 15, 42: 12, 43: 12}                            # Abrufe (Haeufigkeit) - die Fundorte wie im echten Betrieb oft gezaehlt
 DAUER = (41, 42, 43)
+# 2807 B3: simulierte Verteilung der dauerhaften Zaehler (abgeklungen) - SIM_N gezaehlte Abrufe des Kontos; die Fundorte
+# standen in 40 % davon und wurden kaum genutzt; 52 ist oft gezeigt UND oft genutzt (darf keinen Abzug bekommen);
+# 65 maessig oft gezeigt, nie gemeldet (Teil-Abzug ueber q). Alle anderen Zeilen: unter dauer_ein_min.
+SIM_N = 200.0
+SIM = {41: (80.0, 2.0), 42: (80.0, 2.0), 43: (80.0, 2.0), 52: (40.0, 15.0), 65: (8.0, 0.0)}
 CASES = [
     ("Wie viele Server hat mein Virtualisierungs-Cluster und welcher Speicher läuft darauf?", [1]),
     ("Wo landen eigentlich meine nächtlichen Datensicherungen?", [2]),
@@ -278,16 +287,21 @@ def evaluate(mems, cases, em, eq, now, any_from):
     MU = S.mean(axis=1)                                 # 2679: mittlere Relevanz je Frage (alle Erinnerungen)
     ids = [m[0] for m in mems]
 
-    def top_of(qi, w=None, spec=True, hard=False, lim=5, stufe=False):
+    def top_of(qi, w=None, spec=True, hard=False, lim=5, stufe=False, malus=False):
         """hard = Tor wie 2679 (spec >= spec_min, ohne Abschlag); sonst 2715: Spezifitaet weich ueber den Score;
-        stufe = Treffer unter spec_min nur, wenn kein Treffer mit spec >= spec_min da ist."""
+        stufe = Treffer unter spec_min nur, wenn kein Treffer mit spec >= spec_min da ist;
+        malus = 2807 B3 Nutzlos-Abzug aus der simulierten Verteilung SIM (wie recall: M.dauer_malus)."""
         w = w or M.WEIGHTS
         pq = cases[qi][2] if len(cases[qi]) > 2 else None
         items = []
-        for j, (mid, _ti, _inh, pr, _tg, wi, age) in enumerate(mems):
+        rmax = max(float(x) for x in S[qi])
+        for j, (mid, ti, _inh, pr, _tg, wi, age) in enumerate(mems):
             r = float(S[qi][j])
+            dz = 0.0
+            if malus and mid in SIM:
+                dz = M.dauer_malus(SIM[mid][0], SIM[mid][1], SIM_N, r, w, M.titel_trifft(cases[qi][0], ti), r >= rmax)
             f = M.factors(r, now, now - age * 86400, HITS.get(mid, 0), None, None, None, wi, pq, pr, w,
-                          spec=(r - float(MU[qi])) if spec else None)
+                          spec=(r - float(MU[qi])) if spec else None, dauer=dz)
             sc = M.score(f, w)
             if M.is_hit(f, sc, w) and not (hard and f["spec"] < w["spec_min"]):
                 items.append((sc, f["rel"], mid, f.get("spec", 1.0)))
@@ -298,12 +312,17 @@ def evaluate(mems, cases, em, eq, now, any_from):
             items = [x for x in items if x[3] >= w["spec_min"]]
         return [x[2] for x in M.rank(items, lim)]
 
-    def judge(w=None, spec=True, hard=False, stufe=False):
-        h = r1 = fp = negq = dauer = n_e = n_neg = mit = 0
+    def judge(w=None, spec=True, hard=False, stufe=False, malus=False):
+        h = r1 = fp = negq = dauer = n_e = n_neg = mit = f_n = f_r1 = slots = d_slots = 0
         for qi, case in enumerate(cases):
             exp = case[1]
-            top = top_of(qi, w, spec, hard, stufe=stufe)
+            top = top_of(qi, w, spec, hard, stufe=stufe, malus=malus)
             dauer += any(d in top and d not in exp for d in DAUER)
+            slots += len(top)
+            d_slots += sum(1 for x in top if x in DAUER)
+            if any(d in exp for d in DAUER):             # 2807 B3: der Fundort ist gefragt - muss vorn bleiben
+                f_n += 1
+                f_r1 += bool(top) and top[0] in exp
             if exp:
                 n_e += 1
                 mit += bool(top)
@@ -315,7 +334,8 @@ def evaluate(mems, cases, em, eq, now, any_from):
                 negq += bool(top)
         return {"trefferquote_at5": round(h / n_e, 3), "platz1": round(r1 / n_e, 3), "fehltreffer_je_frage": round(fp / n_e, 2),
                 "fragen_ohne_erwartung_mit_treffer": f"{negq}/{n_neg}", "anteil_mit_treffer": round(mit / n_e, 3),
-                "fragen_mit_dauerbrenner": dauer}
+                "fragen_mit_dauerbrenner": dauer, "fundort_gefragt_platz1": f"{f_r1}/{f_n}",
+                "dauerbrenner_anteil": round(d_slots / slots, 3) if slots else 0.0}
     rel_pos, rel_neg, spec_pos = [], [], []
     for qi, case in enumerate(cases):
         exp = case[1]
@@ -335,7 +355,17 @@ def evaluate(mems, cases, em, eq, now, any_from):
             "kosinus_relevant": pct(rel_pos), "kosinus_irrelevant": pct(rel_neg), "spec_relevant": pct(np.array(spec_pos)),
             "vor_2679": judge(M.weights({"score_min": 0.375}), spec=False),
             "hart_2679": judge(M.weights({"spec_abzug": 0}), hard=True),
-            "weich_2715": judge(), "weich_gestuft": judge(stufe=True), "raster_weich": sgrid}
+            "weich_2715": judge(), "weich_gestuft": judge(stufe=True), "raster_weich": sgrid,
+            # 2807 B3: Dauerbrenner-Fall - recall wie heute (weich_gestuft) ohne und mit Nutzlos-Abzug, Raster der Ausnahme
+            "dauer_ohne": judge(stufe=True), "dauer_mit": judge(stufe=True, malus=True),
+            "raster_dauer": [{"dauer_rel_frei": rf, "dauer_bester_frei": bf, "dauer_max": dm,
+                              **judge(M.weights({"dauer_rel_frei": rf, "dauer_bester_frei": bf, "dauer_max": dm}), stufe=True, malus=True)}
+                             for rf in (0.60, 0.75, 1.0) for bf in (0, 1) for dm in (0.3, 0.5)],
+            # rel (und spec) der Fundorte: in Fragen, die sie erwarten, und in den anderen, in denen sie ohne Abzug in den Top-5 stehen
+            "fundort_rel_gefragt": sorted(round(float(S[qi][ids.index(d)]), 3) for qi, c_ in enumerate(cases) for d in DAUER
+                                          if d in c_[1] and d in ids),
+            "fundort_rel_ungefragt": sorted(round(float(S[qi][ids.index(d)]), 3) for qi, c_ in enumerate(cases) for d in DAUER
+                                            if d not in c_[1] and d in ids and d in top_of(qi, stufe=True))}
 
 
 if __name__ == "__main__":

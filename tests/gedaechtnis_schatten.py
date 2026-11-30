@@ -349,13 +349,20 @@ def part_on():
 
 
 def recall_state(uid):
-    return pg("SELECT note_id, hits, last_hit, mirrored FROM mem_vec WHERE uid=?", (uid,))
+    # 2807 B3: auch die Dauerbrenner-Zaehler (ein_ew/gen_ew/ew_at, Konto memory.abrufe_ew) - ein gezaehlter recall aendert sie
+    return (pg("SELECT note_id, hits, last_hit, mirrored, ein_ew, gen_ew, ew_at FROM mem_vec WHERE uid=?", (uid,)),
+            pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.abrufe_ew'", (uid,)))
 
 
-def restore(uid, rows):
+def restore(uid, st):
+    rows, kv = st
     with db.connect() as c, c:
-        for nid, h, lh, mi in rows:
-            c.execute("UPDATE mem_vec SET hits=?, last_hit=?, mirrored=? WHERE note_id=? AND uid=?", (h, lh, mi, nid, uid))
+        for nid, h, lh, mi, ein, gen, eat in rows:
+            c.execute("UPDATE mem_vec SET hits=?, last_hit=?, mirrored=?, ein_ew=?, gen_ew=?, ew_at=? WHERE note_id=? AND uid=?",
+                      (h, lh, mi, ein, gen, eat, nid, uid))
+        c.execute("DELETE FROM user_kv WHERE uid=? AND k='memory.abrufe_ew'", (uid,))
+        if kv:
+            c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, 'memory.abrufe_ew', ?)", (uid, kv[0][0]))
 
 
 def part_same():

@@ -181,6 +181,19 @@ def part_vectors():
     ok("Vektoren: Reihenfolge, Begrenzung, Gleichstand (id)", not bad, bad)
     ok("weights(): Ungueltiges faellt weg", memory.weights({"rel": 5, "x": 1, "score_min": True, "half_life_days": 7})
        == dict(memory.WEIGHTS, half_life_days=7.0))
+    bad = []
+    for c in V["malus"]:                                 # 2807 B3: Nutzlos-Abzug
+        i = c["in"]
+        w = memory.weights({k: v for k, v in c["weights"].items() if v != memory.WEIGHTS[k]})
+        got = memory.dauer_malus(i["ein"], i["gen"], i["n"], i["rel"], w, i.get("titel", False), i.get("bester", False))
+        if abs(got - c["out"]) > 1e-6:
+            bad.append((c["name"], got, c["out"]))
+    ok(f"Vektoren: {len(V['malus'])} Faelle Nutzlos-Abzug (q, Notbremse, Ausnahmen, eigene Werte)", V["malus"] and not bad, bad)
+    ok("titel_trifft: ganze Woerter ohne Gross/Klein und Satzzeichen, Titel ab 8 Zeichen",
+       memory.titel_trifft("Was steht in Fundort: Saga-Tests?", "Fundort: Saga-Tests") and not memory.titel_trifft("Saga-Tests", "Fundort: Saga-Tests")
+       and not memory.titel_trifft("Wo ist Saga?", "Saga") and not memory.titel_trifft("Saga-Testsuite", "Saga-Test")
+       and memory.titel_trifft("saga repo, branches", "Saga-Repo / Branches") and not memory.titel_trifft("x", ""))
+    ok("weights(): frueheres dauer_frei faellt still weg", "dauer_frei" not in memory.weights({"dauer_frei": 0.3}))
 
 
 # --- 2. Bindung ------------------------------------------------------------------------------------------------------
@@ -955,6 +968,98 @@ def _part_ew(m, q, D):
         pg("DELETE FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
 
 
+def part_malus():
+    """2807 B3 (Commit 2): Nutzlos-Abzug im recall aus den Zaehlern - q, Notbremse, Ausnahmen (rel, Titel), ohne_dauer, Abklingen,
+    eigene Gewichte; frueheres dauer_frei in PUT weights still ignoriert."""
+    m0 = S["m"][0]
+    q = "Ceph Speicher drei Knoten Cluster Proxmox Homelab"      # ohne den Titel "Proxmox Cluster" am Stueck
+    q_titel = "Proxmox Cluster drei Knoten Ceph Speicher Homelab"
+    raw0 = memory.binding(A)["weights_raw"]
+    now = time.time()
+
+    def setz(ein, gen, n, at=None):
+        pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
+        pg("UPDATE mem_vec SET ein_ew=?, gen_ew=?, ew_at=? WHERE note_id=?", (ein, gen, at or now, m0))
+        pg("DELETE FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
+        pg("INSERT INTO user_kv (uid, k, v) VALUES (?,?,?)", (A, memory.EW_KV, json.dumps({"n": n, "at": at or now})))
+
+    def m0_of(r):
+        return next((x for x in r["treffer"] if x["id"] == m0), None)
+
+    def wset(**kw):
+        st_, d_ = memory.account_put(A, {"weights": dict({"dauer_bester_frei": 0}, **kw)})    # Ausnahme "beste rel" eigens unten
+        assert st_ == 200, d_
+    try:
+        setz(50, 0, 100)
+        wset(dauer_rel_frei=0.99)
+        r0 = rec(A, q, count=False, _ohne_dauer=True)
+        r1 = rec(A, q, count=False)
+        a, b_ = m0_of(r0), m0_of(r1)
+        ok("Abzug: 50x gezeigt, nie genutzt -> dauer 0,5 in gruende, Score halbiert (ohne_dauer: kein Abzug)",
+           a and "dauer" not in a["gruende"] and (b_ is None or (b_["gruende"].get("dauer") == 0.5 and abs(b_["score"] - a["score"] / 2) < 2e-4)),
+           (a, b_))
+        rel0 = a["gruende"]["rel"]
+        wset(dauer_rel_frei=max(0.0, rel0 - 0.01))
+        b_ = m0_of(rec(A, q, count=False))
+        ok(f"Ausnahme rel >= dauer_rel_frei ({rel0}): kein Abzug", b_ and "dauer" not in b_["gruende"], b_)
+        wset(dauer_rel_frei=0.99)
+        b_ = m0_of(rec(A, q_titel, count=False))
+        ok("Ausnahme Titel in der Frage: kein Abzug", b_ and "dauer" not in b_["gruende"]
+           and memory.titel_trifft(q_titel, b_["titel"]) and not memory.titel_trifft(q, b_["titel"]), b_)
+        wset(dauer_rel_frei=1)
+        b_ = m0_of(rec(A, q_titel, count=False))
+        ok("dauer_rel_frei 1: auch der Titel-Treffer bekommt den Abzug", b_ is None or b_["gruende"].get("dauer") == 0.5, b_)
+        wset(dauer_rel_frei=0.99)
+        setz(50, 49, 1000)
+        b_ = m0_of(rec(A, q, count=False))
+        ok("oft genutzt (q ~1), 5 % der Abrufe: kein Abzug", b_ and "dauer" not in b_["gruende"], b_)
+        setz(4, 0, 10)
+        b_ = m0_of(rec(A, q, count=False))
+        ok("unter dauer_ein_min: kein Abzug", b_ and "dauer" not in b_["gruende"], b_)
+        setz(8, 0.5, 1000)
+        b_ = m0_of(rec(A, q, count=False))
+        ok("q 5,3 (zwischen q_frei und q_voll): Teil-Abzug 0,5 * 2,33 / 9", b_ and abs(b_["gruende"].get("dauer", 0) - 0.1296) < 1e-3, b_)
+        setz(8, 0.5, 20)
+        b_ = m0_of(rec(A, q, count=False))
+        ok("Notbremse (40 % der Abrufe, gen/ein 0,06): voller Abzug", b_ is None or b_["gruende"].get("dauer") == 0.5, b_)
+        setz(50, 0, 100, at=now - 140 * 86400)
+        b_ = m0_of(rec(A, q, count=False))
+        ok("abgeklungen (10 Halbwertszeiten): kein Abzug mehr", b_ and "dauer" not in b_["gruende"], b_)
+        setz(50, 0, 100)
+        wset(dauer_rel_frei=0.99, dauer_max=0.2)
+        b_ = m0_of(rec(A, q, count=False))
+        ok("eigene Gewichte (dauer_max 0,2)", b_ and b_["gruende"].get("dauer") == 0.2, b_)
+        # Ausnahme beste rel der Frage (Voreinstellung dauer_bester_frei 1): alle Zeilen gleich oft gezeigt, nie genutzt -
+        # nur die Zeile mit der hoechsten rel unter den Kandidaten bleibt ohne Abzug (Aufrufe von dauer_malus mitgeschrieben)
+        wset(dauer_rel_frei=0.99, dauer_bester_frei=1)
+        pg("UPDATE mem_vec SET ein_ew=50, gen_ew=0, ew_at=? WHERE uid=?", (now, A))
+        calls, orig_dm = [], memory.dauer_malus
+
+        def spy(*a_, **k_):
+            r_ = orig_dm(*a_, **k_)
+            calls.append((a_[3], a_[6] if len(a_) > 6 else k_.get("bester", False), r_))
+            return r_
+        memory.dauer_malus = spy
+        try:
+            b_ = m0_of(rec(A, q, count=False))
+        finally:
+            memory.dauer_malus = orig_dm
+        rmax = max((x[0] for x in calls), default=None)
+        ok(f"Ausnahme beste rel: nur die Zeile mit der hoechsten rel ohne Abzug ({len(calls)} Kandidaten)",
+           len(calls) >= 2 and b_ and "dauer" not in b_["gruende"] and b_["gruende"]["rel"] == round(rmax, 4)
+           and all((x[1] == (x[0] >= rmax)) and ((x[2] == 0) == x[1]) for x in calls), (calls, b_))
+        wset(dauer_rel_frei=0.99, dauer_bester_frei=0)
+        b_ = m0_of(rec(A, q, count=False))
+        ok("dauer_bester_frei 0: auch die beste Zeile bekommt den Abzug", b_ is None or b_["gruende"].get("dauer") == 0.5, b_)
+        st_, d_ = memory.account_put(A, {"weights": {"dauer_frei": 0.3, "dauer_max": 0.4}})
+        ok("PUT weights mit frueherem dauer_frei: 200, still weggelassen", st_ == 200 and "dauer_frei" not in memory.binding(A)["weights_raw"]
+           and memory.binding(A)["weights"]["dauer_max"] == 0.4, (st_, d_, memory.binding(A)["weights_raw"]))
+    finally:
+        memory.account_put(A, {"weights": raw0})
+        pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
+
+
 def part_kollegin_cli_schema():
     kol = {x.name for x in tools.for_kollegin()}
     MEM_TOOLS = ("recall", "remember", "nap", "wake", "recall_used", "shadow_report", "recall_eval")
@@ -1069,28 +1174,18 @@ def part_perf():
 
 
 def part_spez():
-    """2679: Dauerbrenner-Abzug (Ring), recall_used hebt ihn auf, IDF bei Trigrammen, Spezifitaets-Tor und rel_gap im recall."""
+    """2679: recall_used ueber den Ring (2807 B3: der Abzug kommt aus den Zaehlern, part_malus), IDF bei Trigrammen,
+    Spezifitaets-Tor und rel_gap im recall."""
     U = 987654321                                        # eigenes Konto nur im Speicher-Ring
     with memory._ring_lock:
         memory._ring.pop(U, None)
     t0 = time.time()
-    for k in range(memory.RING_MIN - 1):
-        memory._ring_push(U, [1, 2], t0 + k)
-    ok("Dauerbrenner: unter RING_MIN Abrufen kein Abzug", memory.dauer(U) == {})
-    for k in range(memory.RING_MIN + 1):
+    for k in range(12):
         memory._ring_push(U, [1] + ([3] if k % 4 == 0 else []), t0 + 100 + k)
-    dz = memory.dauer(U)
-    n = memory.RING_MIN * 2
-    exp1 = round(0.5 * (1.0 - 0.25) / 0.75, 6)
-    ok("Dauerbrenner: id 1 in 100 % -> dauer_max, id 2 knapp ueber dauer_frei, id 3 darunter -> kein Abzug",
-       dz.get(1) == exp1 and 0 < dz.get(2, 0) < 0.5 and 3 not in dz, (dz, n))
+    ok("2807 B3: kein Ring-Abzug mehr (dauer/RING_MIN weg)", not hasattr(memory, "dauer") and not hasattr(memory, "RING_MIN"))
     got = memory.ring_used(U, [1, 4], t0 + 200)
     ok("ring_used: id im juengsten Abruf -> neu gemeldet, fremde id fehlt", got == {1: True}, got)
     ok("ring_used: zweite Meldung fuer denselben Abruf -> nicht neu", memory.ring_used(U, [1], t0 + 201) == {1: False})
-    with memory._ring_lock:                             # alle Abrufe mit id 1 als gemeldet markieren
-        for e in memory._ring[U]:
-            e[2].add(1)
-    ok("recall_used hebt den Abzug auf (gemeldet = kein Dauerbrenner)", 1 not in memory.dauer(U), memory.dauer(U))
     ok("ring_used: aelter als 2 h -> nicht mehr gueltig", memory.ring_used(U, [1], t0 + 200 + memory.USED_WINDOW + 5) == {})
     with memory._ring_lock:
         memory._ring.pop(U, None)
@@ -1428,7 +1523,7 @@ def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_spez, part_details, part_herkunft, part_http, part_server_bg,
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_spez, part_details, part_herkunft, part_http, part_server_bg,
                   part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()

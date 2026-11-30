@@ -24,8 +24,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   App-Version und letztem Kontakt; Versionen unter `MFA_STRICT_MIN_APP` (sonst `MIN_APP`) sind hervorgehoben, dazu die
   Zusammenfassung „N Geräte (M Konten) mit alter App, aktiv in den letzten 30 Tagen“ und ein Filter. Die Apps melden sich mit dem
   Kopf `X-Saga-App: <plattform>/<version>` (ersatzweise aus dem User-Agent; docs/APP-API.md); die Linux-App sendet nun ihre echte
-  Version statt fest 1.0. Migration 45: drei neue, leere Spalten an `device_login` (`app_platform`, `app_version`, `app_seen`;
-  Nummer 44 gehört einem anderen Zweig). Geschrieben wird höchstens einmal pro Stunde je Gerät. **Ausnahme vom `clientos`-Grundsatz**
+  Version statt fest 1.0. Migration 45: drei neue, leere Spalten an `device_login` (`app_platform`, `app_version`, `app_seen`).
+  Geschrieben wird höchstens einmal pro Stunde je Gerät. **Ausnahme vom `clientos`-Grundsatz**
   (keine Versionen speichern): Vor dem Einschalten von `mfa_strict` muss der Admin sehen, ob auch Geräte außerhalb einer
   Geräteverwaltung (Android, Teile von Linux) aktualisiert sind. Deshalb nur Plattform, Version und Zeitpunkt – kein Gerätemodell,
   keine Betriebssystem-Version, kein User-Agent, keine IP; nur im Admin-Bereich sichtbar, nie über die Föderation, nur Anzeige und
@@ -47,6 +47,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   neue Aufgabe, Seite öffnen); Position wie bei `add_widget`. Aktionen mit Ziel-Datenbank brauchen `write:db` und Schreibrecht
   auf die Datenbank, Aufgaben `write:tasks`; beim Klick gelten die Rechte der klickenden Person. Nicht in der Kollegin-Liste.
   Nach dem Update den MCP-Connector neu verbinden (Werkzeugliste neu laden).
+- **Gedächtnis: Nutzlos-Abzug für Dauerbrenner (2807 B3):** Der Abzug `dauer` im recall kommt jetzt aus den dauerhaften
+  Zählern statt aus dem Ring im Speicher: `q = ein_ew / (gen_ew + 1)` (Einblendungen je Nutzung), ab 5 Einblendungen linear von
+  q 3 bis q 12 auf höchstens 0,5; Notbremse (voller Abzug), wenn eine Zeile in mehr als 20 % der Abrufe steht und kaum genutzt
+  wird (unter 10 %). Kein Abzug, wenn die Frage die Zeile ausdrücklich trifft (Relevanz ab 0,75, Titel in der Frage oder
+  höchste Relevanz unter den Kandidaten der Frage). Alle Werte als Gewichte (`dauer_q_frei`, `dauer_q_voll`, `dauer_ein_min`,
+  `dauer_notbremse`, `dauer_notbremse_nutzen`, `dauer_rel_frei`, `dauer_bester_frei`), damit `recall_eval(gewichte=…)` sie durchprobieren kann; `ohne_dauer` rechnet weiter ohne Abzug. Das
+  frühere Gewicht `dauer_frei` entfällt (gespeichert oder übergeben: still ignoriert). Der Ring dient nur noch `recall_used`.
 - **Gedächtnis: dauerhafte Dauerbrenner-Zähler (2807 B3, Migration 44):** `mem_vec` bekommt drei Spalten (`ein_ew` gezeigt,
   `gen_ew` genutzt, `ew_at`), dazu je Konto die Zahl der gezählten Abrufe (`user_kv` `memory.abrufe_ew`). Beide klingen mit
   einer Halbwertszeit von 14 Tagen ab (Gewicht `dauer_half_life_days`) und überstehen anders als der Ring im Speicher jeden

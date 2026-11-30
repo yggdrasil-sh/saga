@@ -31,7 +31,7 @@ PROPS = G.PROPS + [{"name": "Projekt", "type": "select", "options": ["Garten", "
 
 
 def state():
-    return pg("SELECT note_id, hits, last_hit, mirrored FROM mem_vec WHERE uid=?", (P,))
+    return G.recall_state(P)          # 2807 B3: samt Dauerbrenner-Zaehlern (G.restore setzt sie zurueck)
 
 
 def _ring_restore(r0):
