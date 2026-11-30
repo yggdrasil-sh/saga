@@ -20,6 +20,17 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Admin: Geräte & Apps – App-Version je Gerät und letzter Kontakt (2881):** Neue Admin-Seite mit Konto, Gerät, Plattform,
+  App-Version und letztem Kontakt; Versionen unter `MFA_STRICT_MIN_APP` (sonst `MIN_APP`) sind hervorgehoben, dazu die
+  Zusammenfassung „N Geräte (M Konten) mit alter App, aktiv in den letzten 30 Tagen“ und ein Filter. Die Apps melden sich mit dem
+  Kopf `X-Saga-App: <plattform>/<version>` (ersatzweise aus dem User-Agent; docs/APP-API.md); die Linux-App sendet nun ihre echte
+  Version statt fest 1.0. Migration 45: drei neue, leere Spalten an `device_login` (`app_platform`, `app_version`, `app_seen`;
+  Nummer 44 gehört einem anderen Zweig). Geschrieben wird höchstens einmal pro Stunde je Gerät. **Ausnahme vom `clientos`-Grundsatz**
+  (keine Versionen speichern): Vor dem Einschalten von `mfa_strict` muss der Admin sehen, ob auch Geräte außerhalb einer
+  Geräteverwaltung (Android, Teile von Linux) aktualisiert sind. Deshalb nur Plattform, Version und Zeitpunkt – kein Gerätemodell,
+  keine Betriebssystem-Version, kein User-Agent, keine IP; nur im Admin-Bereich sichtbar, nie über die Föderation, nur Anzeige und
+  nie Grundlage eines Zugriffs. Das Verhalten von `mfa_strict` bleibt unverändert. Update auf diese Version: Rückweg auf eine ältere
+  Version nur über das Backup (Schema 45 ist dort unbekannt).
 - **Gedächtnis: Herkunft und Vertrauensstufe je Erinnerung (2819):** `remember` hat den neuen Parameter `herkunft` (Person, Marin,
   Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; Standard Marin) für die optionale Auswahl-Spalte „Herkunft“; dazu schreibt
   der Server beim Anlegen den Kanal (Weg und Token) in die optionale Text-Spalte „Kanal“. recall-Treffer (MCP, REST) tragen

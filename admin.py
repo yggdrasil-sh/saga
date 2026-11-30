@@ -30,10 +30,10 @@ from starlette.middleware.sessions import SessionMiddleware
 import app as hk
 import auth
 from db import clean_line, connect as _db
-from saga import ai, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, sharing, userbackup, weather
+from saga import ai, appver, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, sharing, userbackup, weather
 from saga.core import HSTS, RESTORE_TEST, TZ, BodyLimit, LangMiddleware, SecHeaders, install_lang_ui, lang_switch_response
 from saga.i18n import t
-from version import MFA_STRICT_MIN_APP, REPO, VERSION, VERSION_LABEL, channel, newer
+from version import MFA_STRICT_MIN_APP, MIN_APP, REPO, VERSION, VERSION_LABEL, channel, newer
 
 E = os.environ
 ADMIN_URL = hk.ADMIN_URL
@@ -1574,6 +1574,20 @@ async def api_federation_peer(pid: int, request: Request):
 NET_STREAMS = {"n": 0}
 NET_STREAMS_MAX = 20
 NET_STREAM_AGE = 900
+
+
+@admin.get("/apps")
+def apps_page(request: Request, alt: str = ""):
+    """2881: Geraete mit Plattform, App-Version und letztem Kontakt (nur Admin) - vor mfa_strict: sind alle aktualisiert?"""
+    me = _me(request)
+    if not me:
+        return _go("/login")
+    floor = MFA_STRICT_MIN_APP or MIN_APP
+    ov = appver.overview(floor)
+    only_old = alt == "1"
+    rows = [r for r in ov["rows"] if r["old"]] if only_old else ov["rows"]
+    return _page(request, "apps.html", me, ov=ov, rows=rows[:2000], floor=floor, strict=bool(MFA_STRICT_MIN_APP), only_old=only_old,
+                 platforms={"ios": "iOS", "android": "Android", "mac": "macOS", "windows": "Windows", "linux": "Linux"})
 
 
 @admin.get("/net")

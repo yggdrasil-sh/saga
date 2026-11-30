@@ -1658,6 +1658,15 @@ CREATE TABLE IF NOT EXISTS mem_link_log (
 CREATE INDEX IF NOT EXISTS mem_link_log_uid ON mem_link_log (uid, at);
 SELECT 1 FROM mem_link, mem_trace, mem_link_log LIMIT 0;
 """,
+    # 2.6 (Bugs-DB 2881, saga/appver.py): App-Plattform, App-Version und Zeitpunkt der letzten Meldung je Geraete-Anmeldung (nur
+    # Admin-Anzeige, "alte App" vor mfa_strict). Nur drei neue, leere Spalten (NULL = nie gemeldet); nichts wird nachgetragen.
+    # Die Nummer 44 gehoert einem parallelen Zweig und fehlt hier absichtlich (init_schema ueberspringt Luecken). Beliebig oft
+    # ausfuehrbar; aeltere Versionen ignorieren die Spalten (alle Zugriffe benennen ihre Spalten).
+    45: """
+ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_platform TEXT;
+ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_version TEXT;
+ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_seen DOUBLE PRECISION;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

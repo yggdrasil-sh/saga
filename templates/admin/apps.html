@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ts with context %}
+{% block pagetitle %}{{ _('Geräte & Apps') }}{% endblock %}
+{% block content %}
+{# 2881: App-Version je Geraet (saga/appver.py). Nur Plattform, Version und letzter Kontakt - nie Geraetemodell oder Betriebssystem-Version.
+   Die Angabe kommt von der App selbst und ist nur eine Anzeige (kein Zugriffsentscheid). #}
+<h2>{{ _("Geräte & Apps") }}</h2>
+<p class="hk-hint">{{ _("Welche App-Version meldet jedes angemeldete Gerät? Die Apps melden Plattform und Version bei Anmeldung und Erneuerung der Sitzung; mehr wird nicht gespeichert (kein Gerätemodell, keine Betriebssystem-Version). Die Angabe kommt von der App selbst und dient nur der Übersicht. Geräte, die sich noch nie mit einer neuen App gemeldet haben, zeigen „unbekannt“.") }}</p>
+<section class="adm-card">
+  <h3>{{ _("Zusammenfassung") }}</h3>
+  <p id="apps-sum">{{ _("{n} Geräte ({m} Konten) mit alter App, aktiv in den letzten {d} Tagen", n=ov.old_devices, m=ov.old_accounts, d=ov.active_days) }}</p>
+  <p class="hk-hint">{{ _("Als alt gilt: älter als {v}.", v=floor) }}
+    {% if strict %}{{ _("(Schwelle der strengen 2FA-Sperre, MFA_STRICT_MIN_APP)") }}{% else %}{{ _("(Mindestversion der Apps, MIN_APP; die Schwelle der strengen 2FA-Sperre ist noch nicht festgelegt)") }}{% endif %}</p>
+  <p class="hk-hint">{{ _("{n} aktive Geräte ohne Versionsangabe (zählen hier nicht als alt).", n=ov.unknown_devices) }} · {{ _("{n} Geräte insgesamt", n=ov.total) }}</p>
+  <p>{% if only_old %}<a href="/apps">{{ _("Alle Geräte zeigen") }}</a>{% else %}<a href="/apps?alt=1">{{ _("Nur Geräte mit alter App zeigen") }}</a>{% endif %}</p>
+</section>
+<section class="adm-card">
+  <h3>{{ _("Geräte") }}</h3>
+  {% if rows %}
+  <table class="adm-table">
+    <thead><tr><th>{{ _("Konto") }}</th><th>{{ _("Gerät") }}</th><th>{{ _("Plattform") }}</th><th>{{ _("App-Version") }}</th><th>{{ _("Letzter Kontakt") }}</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr{% if r.old %} class="apps-old"{% endif %}>
+        <td>{{ r.uid }}</td><td>{{ r.name }}</td>
+        <td>{{ platforms.get(r.platform, '–') if r.platform else '–' }}</td>
+        <td>{% if r.version %}{{ r.version }}{% if r.old %} <strong>({{ _("alt") }})</strong>{% endif %}{% else %}<em>{{ _("unbekannt") }}</em>{% endif %}</td>
+        <td>{{ ts(r.seen) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hk-hint">{{ _("Keine Geräte.") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

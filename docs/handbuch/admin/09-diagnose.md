@@ -147,6 +147,22 @@ Die Seite **Diagnose** gibt es nur im Admin-Bereich im Browser. **Diagnose sende
 und in den Apps (siehe [B19 Hilfe](../benutzer/19-hilfe.md)); die Meldungen der Apps erscheinen hier mit App und Version
 unter **Client**.
 
+
+## Geräte und App-Versionen
+
+Die Seite **Geräte & Apps** zeigt jedes angemeldete Gerät mit Konto, Gerätename (wie bei der Anmeldung vergeben), Plattform,
+App-Version und letztem Kontakt. Versionen unter der Schwelle sind als „alt“ markiert; die Schwelle ist `MFA_STRICT_MIN_APP`,
+solange sie gesetzt ist, sonst `MIN_APP`. Die Zusammenfassung nennt, wie viele Geräte (und Konten) mit alter App in den letzten
+30 Tagen aktiv waren – das sollte vor dem Einschalten der strengen 2FA-Sperre bei null liegen. „Nur Geräte mit alter App zeigen“
+filtert die Liste. Geräte, die noch nie eine Version gemeldet haben (ältere Apps, iOS ohne Kopf), stehen als „unbekannt“ da und
+zählen nicht als alt. Die Angabe stammt von der App selbst und ist nur eine Anzeige.
+
+Gespeichert werden nur Plattform, Version und Zeitpunkt (höchstens einmal pro Stunde je Gerät) – bewusst kein Gerätemodell und keine
+Betriebssystem-Version. Das ist eine Ausnahme vom Grundsatz der Netz-Karte, Versionen nicht zu speichern (Fingerabdruck): Ohne
+sie ließe sich vor `mfa_strict` nicht prüfen, ob Android- und Linux-Geräte, die nicht über eine Geräteverwaltung aktualisiert
+werden, wirklich auf dem neuen Stand sind. Die Werte sind nur für Admins sichtbar, gehen nicht an verbundene Server und tauchen in keiner
+Ansicht normaler Konten auf; mit dem Gerät (Abmelden, Konto löschen) verschwinden sie.
+
 ---
 
 [← Übersicht](../README.md) · [Weiter: A10 Updates und Release-Kanal →](10-updates.md)

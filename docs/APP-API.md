@@ -111,6 +111,16 @@ selbst als veraltet, das Web erzeugt beim nächsten Öffnen ein neues Bild. Ohne
 Veröffentlichen: Mathe als MathML vom Server (`latex2mathml`, Positivliste ohne `href`/`maction`/Farben), Mermaid aus
 `render.png` (veraltet oder fehlt → Code-Block).
 
+### App-Version melden (`X-Saga-App`)
+
+Apps senden bei `/app/resume`, `/app/device`, `/app/exchange` und `/app/pair` den Kopf `X-Saga-App: <plattform>/<version>`
+(`plattform` = `ios`, `android`, `mac`, `windows` oder `linux`; `version` z. B. `2.6.1`, nur Ziffern, Buchstaben, `.+-`, höchstens
+32 Zeichen). Ohne gültigen Kopf liest der Server die Version aus dem User-Agent, soweit er eine trägt (`Saga-Android/<v>`,
+`SagaApp/<v> (…)`, `Hlidskjalf-Linux/<v>`; iOS nur die Build-Nummer als `b<nr>`). Der Server speichert je Geräte-Anmeldung nur
+Plattform, Version und den Zeitpunkt der letzten Meldung (höchstens einmal pro Stunde je Gerät, bei geänderter Version sofort) und
+zeigt sie ausschließlich im Admin-Bereich (Seite „Geräte & Apps“); sie ist nie Grundlage einer Zugriffsentscheidung. Kein Gerätemodell,
+keine Betriebssystem-Version. Die Linux-App sendet seit 2881 ihre echte Version (vorher fest `Hlidskjalf-Linux/1.0`).
+
 ### Fähigkeiten und Schutz älterer Clients (`X-Saga-Caps`)
 
 Apps melden beim Speichern (`PATCH /api/notes/{id}`), was sie verstehen: Kopf `X-Saga-Caps: inline2,cols6,merge1`

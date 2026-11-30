@@ -11,7 +11,7 @@ from db import clean_line, connect as _db
 from fastapi import APIRouter
 from saga.core import (APP_TOKEN_MAX, ASSET_V, BASE_URL, SEC_HEADERS, _api_guard, _bad, _body, _session_user, _set_session, _tok_db,
                        _tok_hash, forget_device, t, title, tmpl, user_info)
-from saga import mfa, mfa_gate
+from saga import appver, mfa, mfa_gate
 from saga.web_auth import _auth_page
 
 router = APIRouter()
@@ -202,13 +202,13 @@ async def app_exchange(request: Request):
         return _mfa_block()
     _set_session(request, r[0], r[1])
     out = {"ok": True, "name": r[1]}
-    out.update(_mint_device(r[0], r[1], b))
+    out.update(_mint_device(r[0], r[1], b, request))
     if out.get("_did"):
         request.session["did"] = out.pop("_did")      # Geraet dieser Sitzung (Passwortwechsel meldet es nicht ab)
     return JSONResponse(out)
 
 
-def _mint_device(uid, uname, b):
+def _mint_device(uid, uname, b, request=None):
     """Geraete-Anmeldung anlegen (Sitzung spaeter ohne Anmeldefenster erneuern), optional zugleich App-Schluessel."""
     out = {}
     dev = re.sub(r"\s+", " ", clean_line(b.get("device") if isinstance(b.get("device"), str) else "")).strip()[:60]
@@ -235,6 +235,8 @@ def _mint_device(uid, uname, b):
                 c.execute("INSERT INTO app_token (uid, name, hash, prefix, created, device_id) VALUES (?,?,?,?,?,?)",
                           (uid, f"{dev} (automatisch)", _tok_hash(key), key[:9], time.time(), did))
                 out["app_key"] = key
+    if request is not None:                       # 2881: erst nach dem Commit (eigene Verbindung); nur Anzeige im Admin-Bereich
+        appver.record(did, request)
     return out
 
 
@@ -276,6 +278,7 @@ async def app_resume(request: Request):
         with _db() as c, c:
             _drop_devices(c, r[1], [r[0]])
         return _bad(t("Kein Zugriff"), 403)
+    appver.record(r[0], request)                  # 2881: gedrosselt (hoechstens stuendlich je Geraet); auch fuer gesperrte Geraete
     if mfa_gate.pending(r[1]):                    # 2777 (nur mit Schalter): Geraet bleibt angemeldet, bekommt aber erst nach
         return _mfa_block()                       # der Einrichtung wieder eine Sitzung (Schluessel im Koerper - die Sperre sieht ihn nicht)
     with _db() as c, c:
@@ -297,7 +300,7 @@ async def app_device(request: Request):
     if mfa.setup_needed(uid):                     # 2710: neuer Geraete-Schluessel (hkd_, ggf. hk_) erst nach der Einrichtung
         return _mfa_block()
     b = await _body(request) or {}
-    out = _mint_device(uid, request.session.get("name") or uid, b)
+    out = _mint_device(uid, request.session.get("name") or uid, b, request)
     if not out:
         return _bad(t("Geraetename fehlt"))
     request.session["did"] = out.pop("_did")
@@ -374,7 +377,7 @@ async def app_pair(request: Request):
         return _mfa_block()
     _set_session(request, r[0], r[1])
     out = {"ok": True, "name": r[1], "server": BASE_URL}
-    out.update(_mint_device(r[0], r[1], dict(b, device=dev)))
+    out.update(_mint_device(r[0], r[1], dict(b, device=dev), request))
     if out.get("_did"):
         request.session["did"] = out.pop("_did")
     print(f"app-pair: {r[0]} -> {dev}", flush=True)

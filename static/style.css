@@ -3671,3 +3671,4 @@ a.kb-line-v:hover{text-decoration:underline}
 .hk-mem-col.wrong .hk-mem-cs,.hk-mem-col.wrong .hk-mem-mk{color:var(--down)}   /* 2.6 (2581): Spalte da, aber falscher Typ */
 .adm-indent{padding-left:14rem}   /* 2.6 (2581): Zeile unter den Feldern, buendig mit Haken und Knoepfen */
 @media (max-width:720px){.adm-indent{padding-left:0}}
+.adm-table tr.apps-old td{background:color-mix(in srgb,var(--danger,#c0392b) 12%,transparent)}
