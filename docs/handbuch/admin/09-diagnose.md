@@ -154,8 +154,10 @@ Die Seite **Geräte & Apps** zeigt jedes angemeldete Gerät mit Konto, Gerätena
 App-Version und letztem Kontakt. Versionen unter der Schwelle sind als „alt“ markiert; die Schwelle ist `MFA_STRICT_MIN_APP`,
 solange sie gesetzt ist, sonst `MIN_APP`. Die Zusammenfassung nennt, wie viele Geräte (und Konten) mit alter App in den letzten
 30 Tagen aktiv waren – das sollte vor dem Einschalten der strengen 2FA-Sperre bei null liegen. „Nur Geräte mit alter App zeigen“
-filtert die Liste. Geräte, die noch nie eine Version gemeldet haben (ältere Apps, iOS ohne Kopf), stehen als „unbekannt“ da und
-zählen nicht als alt. Die Angabe stammt von der App selbst und ist nur eine Anzeige.
+filtert die Liste. Geräte, die noch nie eine Version gemeldet haben (z. B. ältere Linux-Apps), stehen als „unbekannt“ da und
+zählen nicht als alt. iOS- und macOS-Apps ohne den Kopf zeigen nur ihre Build-Nummer (z. B. „b250“, Plattform iOS); auch sie
+wird nicht mit der Schwelle verglichen und zählt weder als alt noch als unbekannt. Die Angabe stammt von der App selbst und ist
+nur eine Anzeige.
 
 Gespeichert werden nur Plattform, Version und Zeitpunkt (höchstens einmal pro Stunde je Gerät) – bewusst kein Gerätemodell und keine
 Betriebssystem-Version. Das ist eine Ausnahme vom Grundsatz der Netz-Karte, Versionen nicht zu speichern (Fingerabdruck): Ohne

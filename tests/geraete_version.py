@@ -175,6 +175,22 @@ def run(A, Bk, ADMIN):
     s, _ = req("POST", "/app/resume", None, {"device_token": tok}, {"User-Agent": "Mozilla/5.0 (X11)"})
     r4 = row("Resume")
     ok("Resume ohne Version (Browser-UA) laesst die Angabe stehen", s == 200 and r4[1] == "2.7.0")
+    # Fehler beim Schreiben (z. B. Datenbank weg) duerfen die Anmeldung nie stoeren: record faengt alles ab (Pruefer 2881)
+    from saga import appver
+
+    class _Req:
+        headers = {"x-saga-app": "linux/2.6.1"}
+
+    def _kaputt():
+        raise RuntimeError("db weg")
+    alt_db, appver._db = appver._db, _kaputt
+    try:
+        appver.record(r4[3], _Req())
+        ok("record: Datenbankfehler wird abgefangen (keine Ausnahme)", True)
+    except Exception as ex:  # noqa: BLE001
+        ok(f"record: Datenbankfehler wird abgefangen ({type(ex).__name__})", False)
+    finally:
+        appver._db = alt_db
 
     # --- Admin-Seite ------------------------------------------------------------------------------------------------
     s, page, loc = admin("/apps", ADMIN)
