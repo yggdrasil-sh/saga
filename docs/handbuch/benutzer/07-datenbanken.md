@@ -210,7 +210,7 @@ Gesamtverbrauch seit der ersten Ablesung (in Excel `=C2+B3`).
   Tabelle ohne Sortierung; ohne zweites Argument diese Reihenfolge). Einträge ohne Sortierwert zählen nicht mit und
   bleiben selbst leer. Vorlagen und Archiv zählen nie mit; Filter, Rechte und öffentliche Seiten gelten wie bei `prev`.
 - Leere Werte und Nicht-Zahlen werden übersprungen, wie beim Rollup „Summe“ (Zahlen als Text zählen mit). Solange noch
-  keine Zahl vorkam, ist die Zelle leer. Ein Fehler in `wert` (z. B. Division durch 0) setzt sich ab dieser Zeile fort.
+  keine Zahl vorkam, ist die Zelle leer. Rechnet der Ausdruck in `wert` selbst in einer Zeile falsch (z. B. Division durch 0), setzt sich der Fehler ab dieser Zeile fort; eine andere Formel-Spalte mit Fehler zählt dagegen wie leer.
 - Wie `prev` greift `cumsum` nicht auf sich selbst zurück: `wert` darf keine Formel sein, die von `cumsum` abhängt.
 
 **Relation:** verbindet Einträge zweier Datenbanken. Beispiel: In „Rezepte“ eine Relation „Zutaten“ zur

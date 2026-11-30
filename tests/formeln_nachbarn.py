@@ -204,11 +204,13 @@ def core():
     ok("cumsum: leere Werte uebersprungen, vor der ersten Zahl leer", [by[i]["props"].get("c") for i in (1, 2, 3, 4)] == [None, 2, 2, 6], [by[i]["props"] for i in by])
     ok("cumsum: Text, der eine Zahl ist, zaehlt; sonstiger Text nicht (wie Rollup Summe)", [by[i]["props"].get("e") for i in (1, 2, 3, 4)] == [None, 5, 5, 5],
        [by[i]["props"] for i in by])
-    by, _ = run([{"id": "q", "name": "Q", "expr": '10 / prop("ht")'}, {"id": "c", "name": "C", "expr": 'cumsum(prop("q"), prop("d"))'}],
+    by, _ = run([{"id": "q", "name": "Q", "expr": '10 / prop("ht")'}, {"id": "c", "name": "C", "expr": 'cumsum(10 / prop("ht"), prop("d"))'},
+                 {"id": "e", "name": "E", "expr": 'cumsum(prop("q"), prop("d"))'}],
                 [{"id": 1, "title": "", "props": {"ht": 2, "d": "2026-01-01"}}, {"id": 2, "title": "", "props": {"ht": 0, "d": "2026-01-02"}},
                  {"id": 3, "title": "", "props": {"ht": 5, "d": "2026-01-03"}}])
     ok("cumsum: Fehler in einer Zeile setzt sich auf die folgenden fort, davor nicht",
        by[1]["props"].get("c") == 5 and by[2].get("fx_err", {}).get("c") == "num" and by[3].get("fx_err", {}).get("c") == "num", [by[i] for i in by])
+    ok("cumsum auf eine Formel-Spalte mit Fehler: Fehlerzeile zaehlt wie leer (Rollup-Verhalten)", [by[i]["props"].get("e") for i in (1, 2, 3)] == [5, 5, 7], [by[i]["props"] for i in by])
     e = err(sch, 'cumsum(prop("HT"), "Ablesedatum")')
     ok("cumsum: Text als Sortierung -> Fehler 'arg'", e is not None and e.code == "arg", e)
     e = err(sch, 'prop("HT") + cumsum(prop("Verbrauch"), prop("Ablesedatum"))', pid="v")

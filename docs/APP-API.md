@@ -1215,7 +1215,7 @@ kann sich also auch über `prev` nicht selbst verwenden.
 einschließlich der eigenen, in derselben Reihenfolge wie `prev`/`next` (auch Methode `ausdruck.cumsum(prop("pid"))`).
 Gleiche Regeln für Sichtbarkeit, Archiv/Vorlagen, öffentliche Seiten, `rowdep` und Ketten/Kreise. Zeilen ohne Wert in der
 Sortier-Eigenschaft: leer. Leere Werte und Nicht-Zahlen zählen nicht (wie Rollup `sum`, Zahlen als Text zählen); bis zur
-ersten Zahl leer. Ergebnistyp `number`, ungerundet. Ein Fehler in `ausdruck` pflanzt sich auf die Folgezeilen fort.
+ersten Zahl leer. Ergebnistyp `number`, ungerundet. Ein Fehler beim Rechnen von `ausdruck` selbst pflanzt sich auf die Folgezeilen fort; eine andere Formel-Spalte mit Fehler zählt wie leer.
 Je Eigenschaft und Anfrage wird die Summen-Reihe einmal gerechnet (O(n log n) + O(n)).
 
 **Öffentliche Seiten** (veröffentlichte Tabelle, eingebettete Datenbank, Diagramm, Widget und die Zeilen-Seite mit der
