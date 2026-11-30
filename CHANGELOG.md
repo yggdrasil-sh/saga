@@ -36,6 +36,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   recall@k, MRR, Enthaltung, Veraltet-vor-neu und Dauerbrenner-Anteil liefert – gesamt und je Fähigkeit. Es zählt nichts und merkt
   nichts (kein Dauerbrenner-Ring, kein Schattenmodus, kein Graph-Puls, keine Zähler); `gewichte` und `ohne_dauer` erlauben
   Vorher/Nachher-Vergleiche. **Neues Werkzeug: in der Claude-App bzw. mit `/mcp` neu verbinden.** Siehe docs/MEMORY.md 14.
+- **`/api/version` meldet `min_app_strict` (2882):** Neues Feld mit der ersten App-Version, die die strenge 2FA-Sperre versteht (`MFA_STRICT_MIN_APP`, sonst `null`), unabhängig vom Schalter `mfa_strict`. Apps zeigen damit rechtzeitig einen deutlichen Update-Hinweis, statt hinter der Sperre „Server nicht erreichbar“ zu melden. Alte Apps ignorieren das Feld.
 - **Gedächtnis: Schnappschüsse nur auf ausdrückliche Anfrage in recall (2807):** Schnappschüsse bleiben wie bisher aus
   recall und dem Hook-Kontext ausgeschlossen. Nennt eine Anfrage über das MCP-Werkzeug recall „Schnappschuss“, „Nickerchen“ oder „nap“ (oder den
   eingestellten Optionsnamen), sind sie ausnahmsweise Treffer; dann zählt der Abruf nicht und der Schattenmodus bleibt

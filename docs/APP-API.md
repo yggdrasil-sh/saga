@@ -4539,6 +4539,12 @@ registrierte Push-Abos nicht hinaus (APNs/FCM/UnifiedPush/Web Push/Push-Verbindu
 Kollegin machen keinen Schritt und keinen Modellaufruf. Nach der Einrichtung läuft alles von selbst weiter (Webhooks
 und Aufträge binnen einer Minute); verpasste Mitteilungen werden nicht nachgeschickt.
 
+**Alte Apps erkennen (2882):** `/api/version` liefert neben `min_app` das Feld `min_app_strict` (Zeichenkette oder `null`): die erste
+App-Version, die diese Sperre versteht (`MFA_STRICT_MIN_APP` in `version.py`), auch solange der Schalter noch aus ist. Eine App
+rechnet `noetig = max(min_app, min_app_strict)` und zeigt bei kleinerer eigener Version einen deutlichen, nicht wegklickbaren
+Update-Hinweis. Bei `403`/`503` mit `code: mfa_setup_required` oder Schließcode `4430` holt sie `/api/version` neu (höchstens einmal je
+Minute), statt „Server nicht erreichbar“ zu melden. Unlesbare Versionen lösen keinen Hinweis aus.
+
 `/app/exchange`, `/app/pair`, `/app/device`, `POST /api/settings/tokens` und die OAuth-Zustimmung antworteten schon
 vorher so (Bugs-DB 2710) und tragen bei eingeschaltetem Schalter ebenfalls `code: "mfa_setup_required"`. Server-zu-Server-Wege
 (Föderation, `/internal/…`, Knoten) bringen keine Kennung einer Person mit und bleiben offen. Nach der Einrichtung

@@ -46,6 +46,17 @@ try:
        and version.channel("2.2.0-rc") == "rc" and version.channel("2.2.0-testing.ab12cd3") == "testing")
     ok("/api/version: build und channel", d.get("build") == version.BUILD and d.get("channel") == version.channel()
        and "+" not in d["version"] and version.VERSION_LABEL.startswith(d["version"]))
+    # 2882: min_app_strict = MFA_STRICT_MIN_APP (ohne Wert null); mit Wert genau dieser (im Prozess gesetzt)
+    import app as _app
+    ok("/api/version: min_app_strict da, ohne Wert null", "min_app_strict" in d and d["min_app_strict"] == version.MFA_STRICT_MIN_APP)
+    _old = _app.MFA_STRICT_MIN_APP
+    try:
+        _app.MFA_STRICT_MIN_APP = "2.6.0"
+        ok("api_version: min_app_strict mit Wert", json.loads(_app.api_version().body)["min_app_strict"] == "2.6.0")
+        _app.MFA_STRICT_MIN_APP = None
+        ok("api_version: min_app_strict None -> null", json.loads(_app.api_version().body)["min_app_strict"] is None)
+    finally:
+        _app.MFA_STRICT_MIN_APP = _old
     ok("Datenbank auf aktuellem Stand", db.schema_version() == db.SCHEMA_VERSION)
     p = db.backup("test")
     ok("Backup anlegen (pg_dump)", os.path.getsize(p) > 1000 and os.path.basename(p) in backups())
