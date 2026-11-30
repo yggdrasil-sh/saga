@@ -495,7 +495,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Behoben
 - **Aufgabe aus der App anlegen löst jetzt `task.created` aus (2354):** Das Teilen/Kurzbefehl-Ziel `POST /api/app/capture`
   (und `/api/capture` der PWA) legte Aufgaben an, ohne das Ereignis zu senden – Webhooks, wartende Aufträge und
-  Heute-Widgets sahen sie nicht. Alle Anlegewege (Web, App, PWA, `/api/v1`) senden es nun genau einmal.
+  Heute-Widgets sahen sie nicht. Web, App, PWA und `/api/v1` senden es nun genau einmal (Folgeaufgaben wiederkehrender Aufgaben weiterhin nicht).
 - **OAuth-Zustimmung: Abstand bei der Passkey-Bestätigung (2771):** Auf dem Bestätigungsschritt klebte die Beschriftung
   „Passwort oder Code aus der Authenticator-App“ direkt unter dem Passkey-Knopf. Wie auf der Anmeldeseite trennt jetzt die
   Linie „oder“ beide Wege (nur wenn es einen Passkey gibt und auch Passwort oder Code gelten).
