@@ -119,11 +119,22 @@ def run():
         with connect() as c, c:
             g = CL.sig_clean(c, t, force=True)
         ok(f"sig_clean: je Lauf hoechstens SIG_CLEAN_BATCH Zeilen ({g} von 25 alten)", g == 10)
+        gs = []
+        for i in range(1, 20):                         # Rueckstand (Batch voll): naechster tick raeumt gleich weiter
+            with connect() as c, c:
+                gs.append(CL.sig_clean(c, t + i))
+            if gs[-1] < CL.SIG_CLEAN_BATCH:
+                break
+        ok(f"... Batch voll: naechster tick raeumt weiter, bis kein Rueckstand ({gs})", len(gs) >= 2 and gs[0] == 10 and gs[-1] < 10)
         with connect() as c, c:
-            g2 = CL.sig_clean(c, t + 1)
-        ok("... innerhalb von SIG_CLEAN_S s kein weiterer Lauf", g2 == 0)
+            g2 = CL.sig_clean(c, t + len(gs) + 1)
+        ok(f"... ohne Rueckstand innerhalb von SIG_CLEAN_S s kein weiterer Lauf ({g2})", g2 == 0)
     finally:
         CL.SIG_CLEAN_BATCH = keep[0]
+    with connect() as c, c:                            # wieder ein paar alte fuer den Lauf ueber tick
+        for i in range(3):
+            c.execute("INSERT INTO chat_call_signal (call_id, from_device, to_device, sealed, created) VALUES (?,?,?,?,?)",
+                      (cid, B.dev["id"], A.dev["id"], "x", t - CL.SIG_KEEP_S - 30 - i))
     CL._CLEAN[0] = 0.0
     CL.tick(t)
     with connect() as c:

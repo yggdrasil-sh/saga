@@ -2941,12 +2941,16 @@ _CLEAN = [0.0]
 def sig_clean(c, now, force=False):
     """2783: Signale, die aelter als SIG_KEEP_S sind, auch im laufenden Anruf loeschen (sonst waechst chat_call_signal bei
     einem Anruf bis MAX_S ohne Grenze; beendete Anrufe raeumt KEEP_S per CASCADE). Hoechstens alle SIG_CLEAN_S s, je Lauf
-    SIG_CLEAN_BATCH Zeilen (Index chat_call_signal_created). -> Zahl geloeschter Zeilen."""
+    SIG_CLEAN_BATCH Zeilen (Index chat_call_signal_created); war der Lauf voll, gleich beim naechsten tick weiter (sonst
+    raeumt er hoechstens 40 000 Zeilen je Minute, ein grosser Anruf kann mehr schreiben). -> Zahl geloeschter Zeilen."""
     if not force and 0 <= now - _CLEAN[0] < SIG_CLEAN_S:
         return 0
     _CLEAN[0] = now
-    return c.execute("DELETE FROM chat_call_signal WHERE seq IN (SELECT seq FROM chat_call_signal WHERE created<? LIMIT ?)",
-                     (now - SIG_KEEP_S, SIG_CLEAN_BATCH)).rowcount
+    n = c.execute("DELETE FROM chat_call_signal WHERE seq IN (SELECT seq FROM chat_call_signal WHERE created<? LIMIT ?)",
+                  (now - SIG_KEEP_S, SIG_CLEAN_BATCH)).rowcount
+    if n >= SIG_CLEAN_BATCH:                           # Rueckstand (Zufluss > Batch je SIG_CLEAN_S): beim naechsten tick weiter
+        _CLEAN[0] = now - SIG_CLEAN_S
+    return n
 
 
 def _tick_invites(c, now, rs):
