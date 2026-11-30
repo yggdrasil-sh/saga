@@ -21,9 +21,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Neu
 - **Gedächtnis: Schnappschüsse nur auf ausdrückliche Anfrage in recall (2807):** Schnappschüsse bleiben wie bisher aus
-  recall und dem Hook-Kontext ausgeschlossen. Nennt die Anfrage „Schnappschuss“, „Nickerchen“ oder „nap“ (oder den
+  recall und dem Hook-Kontext ausgeschlossen. Nennt eine Anfrage über das MCP-Werkzeug recall „Schnappschuss“, „Nickerchen“ oder „nap“ (oder den
   eingestellten Optionsnamen), sind sie ausnahmsweise Treffer; dann zählt der Abruf nicht und der Schattenmodus bleibt
-  außen vor. wake ist unverändert.
+  außen vor. REST und Hooks kennen die Ausnahme nicht. wake ist unverändert.
 - **Gedächtnis: Pflichtfelder für remember (2626, [docs/MEMORY.md](docs/MEMORY.md) §1.2/§5):** Unter
   Einstellungen › Gedächtnis lässt sich je Konto (für die gebundene Datenbank) festlegen, welche der Felder Projekt,
   Art, Schlagworte, Wichtigkeit, Valenz und Erregung Pflicht sind. Fehlt eines, legt `remember` (MCP und REST) nichts

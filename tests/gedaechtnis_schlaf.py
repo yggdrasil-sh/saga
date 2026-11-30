@@ -356,10 +356,13 @@ def part_exclusion():
     for emb in (True, False):
         set_embed(enabled=emb)
         r0 = memory.recall(A, Q, count=False)
-        r1 = memory.recall(A, Q + " Schnappschuss", count=False)
+        r1 = memory.recall(A, Q + " Schnappschuss", count=False, allow_snaps=True)
+        r2 = memory.recall(A, Q + " Schnappschuss nap Nickerchen", count=False)     # Hook-/REST-Weg
         h0, h1 = {x["id"] for x in r0["treffer"]}, {x["id"] for x in r1["treffer"]}
         ok(f"{'Embeddings' if emb else 'Trigramme'}: ohne Stichwort kein Schnappschuss, mit „Schnappschuss“ kommen welche",
            not h0 & set(S["snaps"]) and h1 & set(S["snaps"]), (sorted(h0), sorted(h1)))
+        ok(f"{'Embeddings' if emb else 'Trigramme'}: Hook-/REST-Weg (ohne allow_snaps) ignoriert Stichworte",
+           not {x["id"] for x in r2["treffer"]} & set(S["snaps"]), [x["id"] for x in r2["treffer"]])
         ctx = memory.recall_context(r1)       # schwache Treffer (fake-embed) gehen nie in den Hook-Kontext
         weak = any(x.get("schwach") for x in r1["treffer"])
         ok(f"{'Embeddings' if emb else 'Trigramme'}: recall_context nennt Schnappschuesse nur bei Stichwort",

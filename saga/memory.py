@@ -1312,7 +1312,7 @@ def _details_of(uid, ids):
     return out
 
 
-def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False):
+def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False, allow_snaps=False):
     """-> dict wie docs/MEMORY.md 5 (ohne kontext). 2679: zaehlt NICHT mehr (das macht recall_used), merkt sich die Treffer
     (count) fuer Dauerbrenner und recall_used; voll=False -> Ueberschriften (kurz statt inhalt)."""
     t0 = time.perf_counter()
@@ -1351,7 +1351,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         snap_oid = snap_option(cols, b["map"])
         # 2807 B1: Schnappschuesse sonst immer aus der Suche; nur auf ausdrueckliche Anfrage (Stichwort) sind sie Treffer.
         # Dann bleiben Schatten und Zaehler aussen vor (snaps_in): "snaps" bleibt die echte Menge, damit keine Kante entsteht.
-        snaps_in = bool(snaps) and wants_snaps(text, b["map"])
+        snaps_in = allow_snaps and bool(snaps) and wants_snaps(text, b["map"])
         fill_rows, more = [], False
         if model:
             fill = _missing(c, uid, b["db"], model, RECALL_FILL + 1)
@@ -2313,7 +2313,7 @@ def mcp_recall(tok, a):
     lim = a.get("limit")
     if isinstance(lim, bool):
         raise Fail(400, t("ungültige Angabe") + " (limit)")
-    d = recall(tok.uid, a.get("text"), a.get("projekt"), lim, tok, voll=_voll(a.get("voll")))
+    d = recall(tok.uid, a.get("text"), a.get("projekt"), lim, tok, voll=_voll(a.get("voll")), allow_snaps=True)   # nur MCP, nie Hooks/REST
     d.pop("ms", None)
     return frame(d)
 
