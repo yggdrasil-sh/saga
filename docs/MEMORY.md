@@ -685,3 +685,8 @@ Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal 
   Kandidaten nie, darum zählen `recall_at_k`/`mrr` sie nicht (`faelle[].schwach`).
 - Dazu `quelle` (`embeddings`, `trigramm` oder `gemischt`), `quellen`, `ohne_vektor`, `ms`, `gewichte`, `ohne_dauer`, `ring`, `version`
   und `faelle` (Zeilen-ID, gekürzte Frage, erwartet, gefunden mit Rang, `top`, `schwach`).
+- `dauerbrenner_unerwartet_anteil`: Anteil der belegten Top-k-Plätze mit Dauerbrenner-IDs in Fällen, in denen die ID nicht erwartet
+  war; in `kennzahlen.dauerbrenner` zählt `unerwartet` die Fälle je ID.
+- **Embedding eingerichtet, aber nicht erreichbar** (Vorab-Einbetten der Fragen scheitert oder der Dienst fällt im Lauf aus):
+  Abbruch mit 503 (`embed_unavailable`), nie eine gemischte Messung. Ohne eingerichtetes Embedding läuft der Lauf mit
+  `quelle: "trigramm"`.

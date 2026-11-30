@@ -149,6 +149,14 @@ def main():
         ok("dauerbrenner_anteil nachgerechnet; Liste mit Titel und Anteil", kg["dauerbrenner_anteil"] == want and dau
            and {x["id"] for x in d["kennzahlen"]["dauerbrenner"]} == dau
            and all(x["titel"] and 0.2 < x["anteil"] <= 1 for x in d["kennzahlen"]["dauerbrenner"]), (kg, d["kennzahlen"]["dauerbrenner"]))
+        slots_un = sum(1 for f in d["faelle"] for i in f["top"] if i in dau and i not in f["erwartet"])
+        want_un = round(slots_un / slots, 4)
+        un_ids = {x["id"]: x["unerwartet"] for x in d["kennzahlen"]["dauerbrenner"]}
+        want_ids = {i: sum(1 for f in d["faelle"] if i in f["top"] and i not in f["erwartet"]) for i in dau}
+        ok("dauerbrenner_unerwartet_anteil: nur Plaetze von Dauerbrenner-IDs in Faellen, in denen sie nicht erwartet waren; "
+           "Liste mit unerwartet je ID", kg["dauerbrenner_unerwartet_anteil"] == want_un and 0 < want_un < kg["dauerbrenner_anteil"]
+           and un_ids == want_ids and all(v.get("dauerbrenner_unerwartet_anteil") is not None for v in d["kennzahlen"]["faehigkeit"].values()),
+           (kg, un_ids, want_ids))
         ok("Kopf: quelle trigramm, k, ohne_dauer, ring, Gewichte (mit Ueberschreibung), version, ms",
            d["quelle"] == "trigramm" and d["quellen"] == {"trigramm": 7} and d["k"] == 5 and d["ohne_dauer"] is False
            and d["ring"] == 0 and d["gewichte"]["score_min"] == 0.0 and d["gewichte"]["rel"] == memory.WEIGHTS["rel"]
@@ -249,6 +257,26 @@ def main():
         ok("2573/2587-Schreibweise = zwei IDs; leere Texte/false-Kaestchen = nichts; Mindestens eins gilt",
            f2["erwartet"] == [mem["m2"], mem["m5"]] and f2["faehigkeit"] == "Zeitlich" and f2["gefunden"] == [{"id": mem["m2"], "rang": 1}]
            and e["kennzahlen"]["gesamt"]["recall_at_k"] == 1.0, f2)
+
+        # --- Embedding eingerichtet, aber weg -> 503; nicht eingerichtet -> Trigramme ---------------------------------
+        auth.save_setting("ai_embed", {"enabled": True, "provider": "openai", "url": "http://127.0.0.1:8909/v1", "model": "fake-embed",
+                                       "api_key": "", "keep_alive": "30m", "timeout": 5, "query_timeout_ms": 500, "pinned": ["127.0.0.1"]})
+        memory.forget()
+        memory._qcache.clear()
+        time.sleep(5.4)
+        sn_e = snapshot(U, ids)
+        f = fail_of(memory.recall_eval, U, {"database_id": dbc}, tu)
+        ok("Embedding eingerichtet, Dienst weg: 503 mit klarer Meldung, keine gemischte Messung",
+           f is not None and f.status == 503 and "mbedding" in str(f) and getattr(f, "code", None) == "embed_unavailable",
+           f and (f.status, str(f)))
+        ok("nach dem 503: nichts veraendert", snapshot(U, ids) == sn_e)
+        auth.save_setting("ai_embed", dict(auth.DEFAULTS["ai_embed"]))          # nicht eingerichtet
+        memory.forget()
+        memory._qcache.clear()
+        time.sleep(5.4)
+        e0 = memory.recall_eval(U, {"database_id": dbc}, tu)
+        ok("Embedding nicht eingerichtet: Messung laeuft mit quelle trigramm (kein 503)",
+           e0["quelle"] == "trigramm" and e0["quellen"] == {"trigramm": 7} and e0["modell"] is None, {k: e0[k] for k in ("quelle", "quellen", "modell")})
 
         # --- 400er -----------------------------------------------------------------------------------------------
         for name, a, st in (("Gedaechtnis-DB als Quelle", {"database_id": dbm}, 400),

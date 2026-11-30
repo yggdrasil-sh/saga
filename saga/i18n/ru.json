@@ -545,6 +545,7 @@
  "Das lässt sich so nicht noch einmal starten – gib den Auftrag bitte neu.": "Так запустить снова нельзя — дай поручение заново.",
  "Deine Bitte": "Твоя просьба",
  "Deine Änderungen sind noch nicht gespeichert.": "Ваши изменения ещё не сохранены.",
+ "Der Embedding-Dienst ist nicht erreichbar – Messlauf abgebrochen (keine gemischte Messung).": "Сервис эмбеддингов недоступен – измерение прервано (без смешанного измерения).",
  "Der Inhalt ist kein Bild vom Typ {mime}.": "Содержимое не является изображением типа {mime}.",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "Тип в адресе data: не совпадает с mime.",
  "Die Aufgabe gibt es nicht mehr.": "Этой задачи больше нет.",

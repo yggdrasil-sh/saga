@@ -545,6 +545,7 @@
  "Das lässt sich so nicht noch einmal starten – gib den Auftrag bitte neu.": "Esto no se puede volver a iniciar así: vuelve a dar el encargo.",
  "Deine Bitte": "Tu petición",
  "Deine Änderungen sind noch nicht gespeichert.": "Tus cambios aún no se han guardado.",
+ "Der Embedding-Dienst ist nicht erreichbar – Messlauf abgebrochen (keine gemischte Messung).": "El servicio de embeddings no está disponible: medición cancelada (sin medición mixta).",
  "Der Inhalt ist kein Bild vom Typ {mime}.": "El contenido no es una imagen de tipo {mime}.",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "El tipo de la dirección data: no coincide con mime.",
  "Die Aufgabe gibt es nicht mehr.": "La tarea ya no existe.",

@@ -2754,7 +2754,8 @@ def _eval_cases(c, uid, dbid, schema):
 
 
 def _eval_warm(ec, model, fragen):
-    """Fragen in Paketen einbetten und in den Frage-Zwischenspeicher legen (nur Speicher; scheitert es, holt recall je Frage selbst)."""
+    """Fragen in Paketen einbetten und in den Frage-Zwischenspeicher legen (nur Speicher). Eingerichtet, aber der Dienst
+    scheitert -> 503 (keine gemischte Messung); ohne Embedding (model leer) laeuft die Messung mit Trigrammen."""
     if not model:
         return
     texts = []
@@ -2767,7 +2768,8 @@ def _eval_warm(ec, model, fragen):
         try:
             mat = embed(part, ec, timeout=max(2.0, min(30.0, int(ec.get("query_timeout_ms") or 1200) / 1000 * 4)))
         except EmbedError:
-            return
+            raise Fail(503, t("Der Embedding-Dienst ist nicht erreichbar – Messlauf abgebrochen (keine gemischte Messung)."),
+                       "embed_unavailable")
         for x, v in zip(part, mat):
             _qput((model, x), v)
 
@@ -2787,6 +2789,7 @@ def _eval_group(fl, dauer_ids):
     vor = [f for f in ver if f["_veraltet_vor_neu"]]
     slots = sum(len(f["top"]) for f in fl)
     dslots = sum(1 for f in fl for i in f["top"] if i in dauer_ids)
+    dun = sum(1 for f in fl for i in f["top"] if i in dauer_ids and i not in f["erwartet"])
 
     def r(x):
         return round(x, 4)
@@ -2798,7 +2801,8 @@ def _eval_group(fl, dauer_ids):
             "enthaltung": r(sum(1 for f in leer if not f["_echt"]) / len(leer)) if leer else None,
             "enthaltung_schwach_gezeigt": r(sum(1 for f in leer if f["schwach"]) / len(leer)) if leer else None,
             "veraltet_vor_neu": len(vor), "n_veraltet": len(ver),
-            "dauerbrenner_anteil": r(dslots / slots) if slots else None}
+            "dauerbrenner_anteil": r(dslots / slots) if slots else None,
+            "dauerbrenner_unerwartet_anteil": r(dun / slots) if slots else None}
 
 
 def recall_eval(uid, a, tok=None):
@@ -2844,6 +2848,9 @@ def recall_eval(uid, a, tok=None):
             if f.status != 400:
                 raise
             continue
+        if r.get("hinweis") in ("embed_timeout", "embed_error"):      # Dienst faellt waehrend des Laufs aus: nicht mischen
+            raise Fail(503, t("Der Embedding-Dienst ist nicht erreichbar – Messlauf abgebrochen (keine gemischte Messung)."),
+                       "embed_unavailable")
         tr = r["treffer"]
         ids = [x["id"] for x in tr]
         rang = {i: n for n, i in reversed(list(enumerate(ids, 1)))}
@@ -2867,7 +2874,9 @@ def recall_eval(uid, a, tok=None):
     kennz = {"gesamt": _eval_group(fl, dau), "faehigkeit": {}}
     for fh in sorted({f["faehigkeit"] for f in fl}):
         kennz["faehigkeit"][fh] = _eval_group([f for f in fl if f["faehigkeit"] == fh], dau)
-    kennz["dauerbrenner"] = sorted(({"id": i, "titel": titel.get(i, ""), "anteil": round(cnt[i] / nf, 4)} for i in dau),
+    un = {i: sum(1 for f in fl if i in f["top"] and i not in f["erwartet"]) for i in dau}
+    kennz["dauerbrenner"] = sorted(({"id": i, "titel": titel.get(i, ""), "anteil": round(cnt[i] / nf, 4), "unerwartet": un[i]}
+                                    for i in dau),
                                    key=lambda x: (-x["anteil"], x["id"]))
     with _ring_lock:
         ring = len(_ring.get(uid) or ())

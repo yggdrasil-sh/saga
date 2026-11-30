@@ -545,6 +545,7 @@
  "Das lässt sich so nicht noch einmal starten – gib den Auftrag bitte neu.": "เริ่มใหม่แบบนี้ไม่ได้ – โปรดสั่งงานใหม่",
  "Deine Bitte": "คำขอของคุณ",
  "Deine Änderungen sind noch nicht gespeichert.": "การเปลี่ยนแปลงของคุณยังไม่ได้บันทึก",
+ "Der Embedding-Dienst ist nicht erreichbar – Messlauf abgebrochen (keine gemischte Messung).": "ไม่สามารถเข้าถึงบริการ embedding – ยกเลิกการวัดแล้ว (ไม่วัดแบบผสม)",
  "Der Inhalt ist kein Bild vom Typ {mime}.": "เนื้อหาไม่ใช่รูปภาพชนิด {mime}",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "ชนิดในที่อยู่ data: ไม่ตรงกับ mime",
  "Die Aufgabe gibt es nicht mehr.": "งานนี้ไม่มีอยู่แล้ว",

@@ -545,6 +545,7 @@
  "Das lässt sich so nicht noch einmal starten – gib den Auftrag bitte neu.": "Das lässt sich so nicht noch einmal starten – gib den Auftrag bitte neu.",
  "Deine Bitte": "Deine Bitte",
  "Deine Änderungen sind noch nicht gespeichert.": "Deine Änderungen sind noch nicht gespeichert.",
+ "Der Embedding-Dienst ist nicht erreichbar – Messlauf abgebrochen (keine gemischte Messung).": "Der Embedding-Dienst ist nicht erreichbar – Messlauf abgebrochen (keine gemischte Messung).",
  "Der Inhalt ist kein Bild vom Typ {mime}.": "Der Inhalt ist kein Bild vom Typ {mime}.",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "Der Typ in der data:-Adresse passt nicht zu mime.",
  "Die Aufgabe gibt es nicht mehr.": "Die Aufgabe gibt es nicht mehr.",
