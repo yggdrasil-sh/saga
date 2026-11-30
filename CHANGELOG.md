@@ -493,6 +493,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **OAuth-Zustimmung: Abstand bei der Passkey-Bestätigung (2771):** Auf dem Bestätigungsschritt klebte die Beschriftung
+  „Passwort oder Code aus der Authenticator-App“ direkt unter dem Passkey-Knopf. Wie auf der Anmeldeseite trennt jetzt die
+  Linie „oder“ beide Wege (nur wenn es einen Passkey gibt und auch Passwort oder Code gelten).
 - **Frame-Schlüssel und Zustand gehen bei 429 auf /signal nicht mehr still verloren (2437):** Server: Die 429-Antwort von
   `POST /api/calls/{id}/signal` nennt jetzt `retry_after` (ganze Sekunden, aus der tatsächlich greifenden Grenze) im Body und
   im Kopf `Retry-After`, wie bei `/horn`. Greift die Rate je Gerät, ist es die Zeit bis zum nächsten freien Platz; beim Budget

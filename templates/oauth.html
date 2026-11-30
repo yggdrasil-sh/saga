@@ -56,6 +56,7 @@
 {% if pk_only %}<noscript><p class="auth-err">{{ _("Dieser Browser kann keine Passkeys verwenden.") }}</p></noscript>{% endif %}
 {% endif %}
 {% if not pk_only %}
+{% if passkey %}<div class="auth-or"><span>{{ _("oder") }}</span></div>{% endif %}
 <form method="post" action="/oauth/authorize" class="auth-form oa-form" autocomplete="off">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="r" value="{{ rid }}">
