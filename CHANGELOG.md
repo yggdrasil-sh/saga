@@ -896,6 +896,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Sicherheit
 
+- **Verlangter zweiter Faktor: weitere Wege geschlossen (2710):** Ein Konto, dem die Richtlinie einen zweiten Faktor
+  abverlangt und das noch keinen hat, bekam über die Zustimmungsseite von `/oauth/authorize` nur eine Fehlerseite statt
+  der Einrichtung, und `POST /api/settings/tokens` stellte noch App-Schlüssel (`hk_`) aus. Jetzt leitet OAuth wie
+  `/app/handoff` zur Einrichtung um (danach weiter zur Zustimmung, kein Code vorher), und der App-Schlüssel kommt wie
+  QR-Kopplung, App-Anmeldung und API-Token erst nach der Einrichtung (403 mit `mfa_setup`). Konten mit Faktor, schon
+  gekoppelte Geräte und bestehende Sitzungen bleiben unverändert.
 - **OAuth: offene Anfragen je Konto begrenzt, Bindungs-Cookie immer neu (2500):** Ein angemeldetes Konto kann nicht mehr
   den ganzen Speicher offener Autorisierungs-Anfragen füllen (bisher 2000 frische in 60 s → 429 für alle): je Konto
   bleiben höchstens 20 offen, weitere verdrängen die ältesten **eigenen** Anfragen, andere Konten merken nichts. Der

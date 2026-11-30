@@ -525,8 +525,9 @@ def _consent(request, rid, err=None):
     if not apitok.allowed_for(info):
         return _error_page(request, t("Die API ist auf diesem Server für dein Konto nicht freigegeben."), back=deny_url, status=403)
     if mfa.setup_needed(uid):
-        return _error_page(request, t("Dein Admin verlangt einen zweiten Faktor – bitte richte zuerst im Browser unter „Anmeldung & Sicherheit“ einen Passkey oder eine Authenticator-App ein."),
-                           back=deny_url, status=403)
+        # 2710: wie /app/handoff - erst einrichten (die Sitzung bleibt), danach fuehrt "Weiter" hierher zurueck
+        request.session.update(mfa_setup=1, mfa_next="/oauth/authorize?r=" + rid)
+        return RedirectResponse("/security", status_code=303, headers={"Cache-Control": "no-store"})
     if not apitok._confirmed(request, uid):
         # wie beim Anlegen eines sga_-Tokens (apitok._confirmed): frische Bestaetigung (Passwort oder Code, hoechstens
         # mfa.FRESH_SEC alt); SSO-Konten: Anmeldung hoechstens so alt -> erst bestaetigen, dann die Rechte
@@ -588,7 +589,7 @@ async def oauth_authorize_post(request: Request):
         print("oauth: Zustimmung abgelehnt", flush=True)
         return _redirect(p["redirect_uri"], error="access_denied", error_description="the person declined", state=p["state"], iss=BASE)
     if not enabled() or not apitok.allowed_for(user_info(uid)) or mfa.setup_needed(uid) or not apitok._confirmed(request, uid):
-        return _consent(request, rid)
+        return _consent(request, rid)               # bei offener Einrichtung (2710) -> Umleitung zur Einrichtung
     chosen = set(f.get("scope", [])) & set(p["scopes"])
     if not chosen - {"mcp"}:
         return _consent(request, rid, err=t("Mindestens einen Bereich wählen."))

@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse
 from db import connect as _db
 from fastapi import APIRouter
-from saga import covers, dbcalc, dbquery, dbvals, people, siegel
+from saga import covers, dbcalc, dbquery, dbvals, mfa, people, siegel
 from saga.calendars import _cal_collect
 from saga.core import APP_CAPTURE_MAX, APP_TOKEN_MAX, TZ, _api_guard, _bad, _body, _json_load, _tok_db, _tok_hash, mark_authed, t, t_account, user_info
 from saga.databases import _first_image
@@ -59,6 +59,9 @@ async def api_tok_add(request: Request):
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
+    if mfa.setup_needed(uid):                     # 2710: wie QR-Kopplung/App-Anmeldung - erst den verlangten zweiten Faktor einrichten
+        from saga.app_login import _mfa_block
+        return _mfa_block()
     b = await _body(request) or {}
     name = re.sub(r"\s+", " ", str(b.get("name") or "")).strip()[:60] or "iPhone"
     tok = "hk_" + secrets.token_urlsafe(32)

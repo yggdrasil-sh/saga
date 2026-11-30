@@ -691,6 +691,11 @@ def policy_everywhere():
     s, d = pl.api("POST", "/api/settings/pair")
     ok(f"Alle: QR-Kopplung erzeugen ohne Faktor -> 403 mit Hinweis ({str(d.get('error'))[:50]}…)", s == 403 and d.get("mfa_setup") is True
        and "/security" in d.get("url", ""))
+    s, d = pl.api("POST", "/api/settings/tokens", {"name": "zf-schluessel"})
+    ok(f"Alle (2710): App-Schluessel (hk_) ohne Faktor -> 403 mit Hinweis ({s})", s == 403 and d.get("mfa_setup") is True and "token" not in d, d)
+    with connect() as c:
+        n = c.execute("SELECT COUNT(*) FROM app_token WHERE uid='zf-plain'").fetchone()[0]
+    ok("... und kein Schluessel angelegt", n == 0, n)
     s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/pair", js={"code": "zf-pair-vorher-0123456789abcdef", "device": "zf-Tablet"})
     ok("Alle: alter Kopplungs-Code (vor der Richtlinie) -> 403, kein Geraet", s == 403 and "hkd_" not in raw)
     hb = client("zf-plain")

@@ -249,9 +249,11 @@ def jar_for(uid):
     return Jar(session(uid, CSRF))
 
 
-def part_2500(cid):
+def part_2500_2710(cid):
     """2500: offene Anfragen je Konto begrenzt (ein Konto kann den Speicher nicht fuer alle fuellen), Bindungs-Cookie immer neu
-    vom Server."""
+    vom Server. 2710: verlangte, noch nicht eingerichtete 2FA -> Zustimmung leitet zur Einrichtung um (kein Code, kein
+    Schluessel); Konto mit Faktor unveraendert."""
+    from saga import mfa
     # --- 2500: Cookie nie vom Client uebernehmen ---
     ver, ch = pkce()
     j = jar_for(U)
@@ -286,6 +288,34 @@ def part_2500(cid):
         oauth.PENDING_MAX = old_max
         oauth._pending.clear()
         oauth._pending.update(saved)
+    # --- 2710 ---
+    pol = dict(auth.settings(fresh=True).get("mfa") or {})
+    auth.save_setting("mfa", {"require": "all", "oidc_mfa": False, "oidc_acr": ""})
+    time.sleep(5.5)
+    try:
+        ok("2710: Vorbedingung - U ohne Faktor braucht Einrichtung, U4 (Authenticator) nicht",
+           mfa.setup_needed(U) and not mfa.setup_needed(U4))
+        j = jar_for(U)
+        nxt = req("GET", authorize_url(cid, ch), jar=j)[3].get("location") or ""
+        st, _, raw, hd = req("GET", nxt, jar=j)
+        ok("2710: /oauth/authorize ohne Faktor -> Umleitung zur Einrichtung", st == 303 and hd.get("location") == "/security", (st, hd.get("location")))
+        st, _, _, hd = req("POST", "/oauth/authorize", form={"csrf": CSRF, "r": nxt.split("r=", 1)[-1], "action": "allow",
+                                                              "scope": ["mcp", "read:pages"]}, jar=j, headers={"Origin": BASE})
+        ok("2710: Zustimmung ohne Faktor -> kein Code", "code=" not in (hd.get("location") or "") and st == 303, (st, hd.get("location")))
+        st, d, _, _ = req("POST", "/api/settings/tokens", {"name": "x"}, jar=jar_for(U), headers={"X-Saga": "1"})
+        ok("2710: App-Schluessel (hk_) ohne Faktor -> 403 mit Hinweis", st == 403 and d.get("mfa_setup") is True and "token" not in d, (st, d))
+        st, d, _, _ = req("POST", "/api/account/api-tokens", {"name": "x", "scopes": ["read:pages"]}, jar=jar_for(U), headers={"X-Saga": "1"})
+        ok("2710: API-Token (sga_) ohne Faktor -> 403", st == 403 and "token" not in d, (st, d))
+        # Konto mit Faktor: unveraendert
+        j4 = Jar(session(U4, CSRF, sec_at=int(time.time())))
+        nxt = req("GET", authorize_url(cid, ch), jar=j4)[3].get("location") or ""
+        st, _, raw, _ = req("GET", nxt, jar=j4)
+        ok("2710: Konto mit Faktor -> Zustimmungsseite wie bisher", st == 200 and 'name="scope"' in raw, st)
+        st, d, _, _ = req("POST", "/api/settings/tokens", {"name": "ok"}, jar=Jar(session(U4, CSRF)), headers={"X-Saga": "1"})
+        ok("2710: Konto mit Faktor -> App-Schluessel wie bisher", st == 200 and str(d.get("token", "")).startswith("hk_"), (st, d))
+    finally:
+        auth.save_setting("mfa", pol or {"require": "none", "oidc_mfa": False, "oidc_acr": ""})
+        time.sleep(5.5)
 
 
 def part_n4(cid):
@@ -910,7 +940,7 @@ def main():
         part_grace(cid)
         part_n3(cid)
         part_n4(cid)
-        part_2500(cid)
+        part_2500_2710(cid)
         part_errors(cid)
         part_revoke(cid)
         cacc, cref, conf_c = part_confidential()
