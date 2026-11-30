@@ -966,10 +966,7 @@ APP_TOKEN_MAX, APP_CAPTURE_MAX = 10, 20000
 
 
 def _tok_db(c):
-    c.execute("""CREATE TABLE IF NOT EXISTS app_token (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
-        prefix TEXT NOT NULL, created REAL NOT NULL, last_used REAL)""")
-    c.execute("CREATE TABLE IF NOT EXISTS user_kv (uid TEXT NOT NULL, k TEXT NOT NULL, v TEXT, PRIMARY KEY (uid, k))")
+    """Altlast: das Schema legt db.init_schema() an (SCHEMA); Conn.execute lehnt DDL ab (2477). Bleibt als No-op, damit die Aufrufer unveraendert bleiben."""
 
 
 def _tok_hash(tok):

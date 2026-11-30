@@ -72,9 +72,7 @@ def _immich_ip_ok(ip, netloc):
 
 
 def _immich_db(c):
-    c.execute("CREATE TABLE IF NOT EXISTS immich_key (uid TEXT PRIMARY KEY, secret TEXT NOT NULL, name TEXT, created REAL)")
-    if "base_url" not in [r[1] for r in c.execute("PRAGMA table_info(immich_key)")]:
-        c.execute("ALTER TABLE immich_key ADD COLUMN base_url TEXT")
+    """Altlast: das Schema legt db.init_schema() an (SCHEMA); Conn.execute lehnt DDL ab (2477). Bleibt als No-op, damit die Aufrufer unveraendert bleiben."""
 
 
 def _immich_key(uid):

@@ -5,8 +5,9 @@
         cur = c.execute("INSERT INTO note (...) VALUES (?,?)", (...)); cur.lastrowid
 
 Uebersetzt wird einmal pro SQL-Text: ? -> %s, instr() -> strpos(), INSERT OR REPLACE -> ON CONFLICT,
-INSERT in Tabellen mit id -> RETURNING id. Schema-Befehle (CREATE/ALTER/PRAGMA) aus dem alten Code sind
-wirkungslos: das Schema legt init_schema() beim Start an.
+INSERT in Tabellen mit id -> RETURNING id. Schema-Befehle (CREATE/ALTER/PRAGMA/DROP INDEX) gehen NICHT ueber
+diese Schicht: Conn.execute lehnt sie mit einer Ausnahme ab (2477). Neue Tabellen gehoeren in SCHEMA, Aenderungen in
+MIGRATIONS (init_schema legt beides beim Start an); Ausnahmefaelle ueber c.pg.execute oder eine eigene psycopg-Verbindung.
 """
 import atexit
 import os
@@ -72,7 +73,7 @@ def wait_ready(seconds=90):
             time.sleep(1.5)
 
 
-_SKIP = re.compile(r"^\s*(CREATE\s|ALTER\s|PRAGMA\s|DROP\s+INDEX)", re.I)
+_DDL = re.compile(r"^\s*(CREATE\s|ALTER\s|PRAGMA\s|DROP\s+INDEX)", re.I)
 _UPSERT = re.compile(r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+(\w+)\s*\(([^)]*)\)", re.I)
 _IGNORE = re.compile(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", re.I)
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.I)
@@ -80,8 +81,9 @@ _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.I)
 
 @lru_cache(maxsize=2048)
 def translate(sql):
-    """-> (pg_sql, skip, returning_id)"""
-    if _SKIP.match(sql):
+    """-> (pg_sql, skip, returning_id). skip=True: Schema-Befehl, nicht ausfuehrbar - Conn.execute lehnt ihn ab (2477);
+    nur tests/pgshim (sqlite3-Attrappe fuer Alt-Tests) nutzt das Ueberspringen noch bewusst."""
+    if _DDL.match(sql):
         return "", True, False
     s = sql
     s = re.sub(r"\binstr\(", "strpos(", s, flags=re.I)
@@ -103,6 +105,12 @@ def translate(sql):
         returning = True
     s = s.replace("%", "%%").replace("?", "%s")
     return s, False, returning
+
+
+def _ddl_error(sql):
+    return ValueError("Schema-Befehl (CREATE/ALTER/PRAGMA/DROP INDEX) ueber db.Conn.execute: bliebe ohne Wirkung. "
+                      "Neue Tabellen gehoeren in SCHEMA, Aenderungen in MIGRATIONS (db.py); Ausnahmen ueber c.pg.execute: "
+                      + sql.strip()[:80])
 
 
 def _fix(v):
@@ -201,7 +209,7 @@ class Conn:
     def execute(self, sql, args=()):
         q, skip, returning = translate(sql)
         if skip:
-            return Cursor()
+            raise _ddl_error(sql)
         cur = self.pg.cursor()
         cur.execute(q, tuple(_arg(a) for a in args))
         if returning:
@@ -214,7 +222,7 @@ class Conn:
     def executemany(self, sql, seq):
         q, skip, returning = translate(sql)
         if skip:
-            return Cursor()
+            raise _ddl_error(sql)
         if returning:
             q = q[: -len(" RETURNING id")]
         cur = self.pg.cursor()

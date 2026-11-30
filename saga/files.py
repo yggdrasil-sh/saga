@@ -43,11 +43,6 @@ def files_init():
         tempfile.tempdir = UPLOAD_TMP
     except OSError as ex:
         print(f"saga: {UPLOAD_TMP} nicht nutzbar ({ex}) - Zwischendateien bleiben in {tempfile.gettempdir()}", flush=True)
-    with _db() as c, c:
-        c.execute("""CREATE TABLE IF NOT EXISTS file (
-            id TEXT PRIMARY KEY, uid TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL,
-            size INTEGER NOT NULL, is_image INTEGER NOT NULL, created REAL NOT NULL)""")
-        c.execute("CREATE INDEX IF NOT EXISTS file_uid ON file (uid)")
 
 
 def tmp_cleanup(max_age=3600):

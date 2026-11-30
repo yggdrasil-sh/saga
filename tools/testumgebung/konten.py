@@ -31,7 +31,7 @@ else:
     # Bugs-DB 2347: auch Konten, die eine Reihe erst spaeter selbst anlegt (z. B. Browser-Reihen mit eigenen Konten ohne
     # tests/testkonten.py), haben "Nein" schon beantwortet - derselbe Eintrag wie POST /api/first-steps {"answer": "no"}.
     # Nur in der DB dieses Laufs (wird danach geloescht); aus mit UMG_FIRST_STEPS=frage.
-    with db.connect() as c, c:                 # c.pg: db.translate ueberspringt CREATE/ALTER (SQLite-Erbe)
+    with db.connect() as c, c:                 # c.pg: db.Conn.execute lehnt CREATE/ALTER ab (2477)
         c.pg.execute("""CREATE OR REPLACE FUNCTION umg_first_steps_no() RETURNS trigger LANGUAGE plpgsql AS $f$
             BEGIN
                 INSERT INTO user_kv (uid, k, v) VALUES (NEW.username, 'first_steps', '{"state": "no"}') ON CONFLICT (uid, k) DO NOTHING;

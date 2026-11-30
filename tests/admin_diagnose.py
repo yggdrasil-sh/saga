@@ -350,7 +350,7 @@ def run():
 
     # --- Datenbankfehler beim Schreiben bricht die Anfrage nicht ab ---------------------------------------------------------
     n0 = len(logtxt() or "")
-    with psycopg.connect(db.DATABASE_URL, autocommit=True) as c:      # db.Conn ueberspringt ALTER
+    with psycopg.connect(db.DATABASE_URL, autocommit=True) as c:      # db.Conn lehnt ALTER ab (2477)
         c.execute("ALTER TABLE diag_event ADD CONSTRAINT diag_event_probe CHECK (kind <> 'clientdiag') NOT VALID")
     try:
         t0 = time.time()

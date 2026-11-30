@@ -90,9 +90,7 @@ def _cal_fernet():
 
 
 def _cal_db(c):
-    c.execute("""CREATE TABLE IF NOT EXISTS cal_account (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, label TEXT, base_url TEXT NOT NULL,
-        username TEXT NOT NULL, secret TEXT NOT NULL, calendars TEXT NOT NULL DEFAULT '[]', created REAL, updated REAL)""")
+    """Altlast: das Schema legt db.init_schema() an (SCHEMA); Conn.execute lehnt DDL ab (2477). Bleibt als No-op, damit die Aufrufer unveraendert bleiben."""
 
 
 def _cal_public(r):
