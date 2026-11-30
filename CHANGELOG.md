@@ -42,6 +42,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Reihenfolge wie bei `prev`/`next` (Gleichstand stabil, ohne Sortierwert leer, kein Archiv/keine Vorlagen, Rechte und öffentliche
   Ansichten wie dort). Leere Werte und Nicht-Zahlen zählen nicht (wie der Rollup „Summe“). Je Anfrage einmal gerechnet, keine
   Neuberechnung je Zeile; Änderungen in früheren Zeilen laden die Ansicht neu (`rowdep`).
+- **MCP: Schaltflächen-Blöcke anlegen und ändern (2371):** neue Werkzeuge `add_button` und `update_button` (`write:pages`) setzen
+  und ändern Schaltflächen im selben Blockformat wie das Web (neuer Eintrag in Datenbank mit Vorlage, Titel und Seitenansicht,
+  neue Aufgabe, Seite öffnen); Position wie bei `add_widget`. Aktionen mit Ziel-Datenbank brauchen `write:db` und Schreibrecht
+  auf die Datenbank, Aufgaben `write:tasks`; beim Klick gelten die Rechte der klickenden Person. Nicht in der Kollegin-Liste.
+  Nach dem Update den MCP-Connector neu verbinden (Werkzeugliste neu laden).
 - **Gedächtnis: Herkunft und Vertrauensstufe je Erinnerung (2819):** `remember` hat den neuen Parameter `herkunft` (Person, Marin,
   Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; Standard Marin) für die optionale Auswahl-Spalte „Herkunft“; dazu schreibt
   der Server beim Anlegen den Kanal (Weg und Token) in die optionale Text-Spalte „Kanal“. recall-Treffer (MCP, REST) tragen

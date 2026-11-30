@@ -6098,5 +6098,12 @@
  "Gespeichertes Passwort entfernen": "Удалить сохранённый пароль",
  "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "Новый сервер или более слабое шифрование: введи пароль сервисного аккаунта заново или выбери «Удалить сохранённый пароль».",
  "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Примечание: новый сервер или более слабое шифрование – сохранённый пароль не отправляется.",
- "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Новый издатель (issuer) или проверка сертификата выключена: введи Client Secret заново или выбери «Удалить сохранённый секрет»."
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Новый издатель (issuer) или проверка сертификата выключена: введи Client Secret заново или выбери «Удалить сохранённый секрет».",
+ "„{k}“ muss Text sein.": "«{k}» должно быть текстом.",
+ "action: db (neuer Eintrag in Datenbank), task (neue Aufgabe) oder page (Seite öffnen)": "action: db (новая запись в базе данных), task (новая задача) или page (открыть страницу)",
+ "open: side, left oder center (leer = ganze Seite)": "open: side, left или center (пусто = вся страница)",
+ "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "Кнопки с шаблоном работают только на ваших собственных страницах.",
+ "Der Block ist keine Schaltflächen-Leiste.": "Этот блок не является панелью кнопок.",
+ "Höchstens {n} Schaltflächen je Leiste.": "Не более {n} кнопок на панели.",
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "Кнопки {n} нет (нумерация с 0)."
 }

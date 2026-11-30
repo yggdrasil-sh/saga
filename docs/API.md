@@ -262,7 +262,7 @@ Nötig ist ein Token mit dem Bereich **`mcp`** und den Datenbereichen, die die K
 
 **Werkzeuge** (es erscheinen nur die, die der Token darf): `search_pages`, `get_page`, `get_image`, `upload_image`, `create_page`, `append_to_page`,
 `update_page_title`, `replace_page_content`, `update_block`, `set_checkbox`, `trash_page`, `archive_page`, `create_database`,
-`update_database_schema`, `embed_database`, `add_widget`, `update_widget`, `get_widgets`, `list_calendars`, `list_events`,
+`update_database_schema`, `embed_database`, `add_widget`, `update_widget`, `add_button`, `update_button`, `get_widgets`, `list_calendars`, `list_events`,
 `create_event`, `update_event`, `delete_event`, `list_databases`,
 `get_database_schema`, `query_database`, `create_row`, `update_row` (2.6: auch `icon`), `list_tasks`, `create_task`, `complete_task`,
 `add_comment`. Eigenschaften gehen per Name. Ausgaben sind begrenzt (50 Einträge je
@@ -324,7 +324,12 @@ Operator, der nicht zum Typ passt, oder ein fehlender/falscher Wert (Datum `JJJJ
 + `read:db`) setzt einen Datenbank-Block in eine Seite. `add_widget`/`update_widget` (`write:pages`) setzen Widget-Blöcke
 (Arten und `cfg` wie in `docs/APP-API.md` „Widgets in Seiten“; Eigenschaften und Ansichten per Name oder ID; Position
 `end`, `start` oder `after_block`); eine Datenbank als Quelle braucht `read:db` (und liegt in den `roots`), Saga-Aufgaben
-`read:tasks`. `get_widgets` (`read:pages`) liefert die berechneten Werte unter denselben Bedingungen (sonst `no_access`);
+`read:tasks`. `add_button`/`update_button` (`write:pages`, 2371) setzen und ändern Schaltflächen-Blöcke im selben Format wie das Web
+(`label`, `icon`, `action` `db` = neuer Eintrag in `target` mit optional `template`, `title` (`{datum}`) und `open`, `task`, `page`;
+mit `block_id` wird eine Leiste ergänzt, `update_button` ändert per `index` oder entfernt mit `remove`). `db` braucht `write:db`,
+`task` `write:tasks`; die Ziel-Datenbank muss der Token bearbeiten dürfen (Rolle, `roots`). Eine Vorlage nur aus den
+Vorlagen der Ziel-Datenbank und nur auf einer eigenen Seite (der Server signiert sie beim Speichern wie im Web). Beim Klick
+gelten die Rechte der klickenden Person. Nicht für die Kollegin. `get_widgets` (`read:pages`) liefert die berechneten Werte unter denselben Bedingungen (sonst `no_access`);
 persönliche Arten (`upcoming`, `reading`) nur für Tokens ohne `roots` mit `read:tasks` (`upcoming` mit Datenbank-Quellen
 zusätzlich `read:db`); mit `roots` liefern Widgets über eine Relation auf Datenbanken außerhalb `no_access` (wie `query_database`). Die Startseite des Kontos stellt
 MCP nicht um.
@@ -350,7 +355,7 @@ oder ID); `get_database_schema` nennt die Vorlagen (`templates: [{id, name, icon
 und `properties`.
 **Annotationen:** Schreibende Werkzeuge haben `readOnlyHint: false`; was Vorhandenes überschreibt oder löscht,
 zusätzlich `destructiveHint: true` (Clients fragen dann ggf. nach): `replace_page_content`, `update_block`, `trash_page`,
-`update_widget`, `update_row` (Eigenschaften stehen nicht im Versionsverlauf), `update_database_schema` (`update_views`
+`update_widget`, `update_button`, `update_row` (Eigenschaften stehen nicht im Versionsverlauf), `update_database_schema` (`update_views`
 ersetzt Filter/Sortierung), `update_event`, `delete_event`. Nicht: Anlegen/Anfügen/Einbetten, Titel, Kästchen,
 Archivieren, Aufgabe abhaken (ein Feld, mit einem Aufruf zurückzusetzen).
 Nach einem Update mit neuen Werkzeugen: im Client den Connector neu verbinden (Werkzeugliste neu laden) – neue Bereiche

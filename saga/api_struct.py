@@ -833,6 +833,156 @@ def widgets_get(tok, nid, tz=None):
     return 200, {"widgets": out}
 
 
+# --- Schaltflaechen (2371): gleicher Block wie im Web (type buttons, data.buttons[{label, icon, action, target, tpl, title,
+# open}]); die Signatur einer Vorlagen-Schaltflaeche setzt wie dort der Server beim Speichern (databases.sign_buttons).
+BTN_ACTIONS = ("db", "task", "page")
+BTN_OPEN = ("", "side", "left", "center")
+BTN_MAX = 20                                     # Schaltflaechen je Leiste
+
+
+def _btn_scope(tok, scope):
+    if not tok.has(scope):
+        raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s=scope), "insufficient_scope")
+
+
+def _btn_text(v, n, what):
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        raise Fail(400, t("„{k}“ muss Text sein.", k=what))
+    return " ".join(v.split())[:n]
+
+
+def button_data(tok, nid, a, base=None):
+    """Eingabe -> eine Schaltflaeche (wie im Web gespeichert). base: bisherige Schaltflaeche (update_button, Felder
+    ergaenzen). Rechte: Ziel-Datenbank bzw. Aufgabenquelle brauchen Schreibrecht (Rolle edit, roots) und den
+    Datenbereich write:db bzw. write:tasks; Zielseite Lesen. Vorlage: nur aus den Vorlagen der Ziel-Datenbank und nur auf
+    einer Seite des Tokens selbst (auf fremden Seiten verwirft der Server die Vorlage - dann lieber ein klarer Fehler)."""
+    cur = {k: (base or {}).get(k) for k in ("label", "icon", "action", "target", "tpl", "title", "open")}
+    for k, n in (("label", 40), ("icon", 8), ("title", 80)):
+        if k in a:
+            cur[k] = _btn_text(a[k], n, k)
+    if "action" in a:
+        if a["action"] != cur.get("action"):                    # wie im Web: andere Aktion = Ziel und Vorlage neu
+            cur["target"] = cur["tpl"] = None
+            cur["open"] = ""
+        cur["action"] = a["action"]
+    if "target" in a:
+        cur["target"] = a["target"]
+        if "template" not in a:
+            cur["tpl"] = None
+    if "open" in a:
+        cur["open"] = a["open"] or ""
+    act = cur.get("action")
+    if act not in BTN_ACTIONS:
+        raise Fail(400, t("action: db (neuer Eintrag in Datenbank), task (neue Aufgabe) oder page (Seite öffnen)"))
+    if not (cur.get("label") or "").strip():
+        raise Fail(400, t("„{k}“ fehlt.", k="label"))
+    if cur.get("open") not in BTN_OPEN:
+        raise Fail(400, t("open: side, left oder center (leer = ganze Seite)"))
+    tgt = cur.get("target")
+    if tgt is not None and (isinstance(tgt, bool) or not isinstance(tgt, (int, str)) or not str(tgt).strip().isdigit()):
+        raise Fail(400, t("ungültige Angabe"))
+    tgt = int(tgt) if tgt is not None else None
+    out = {"label": cur["label"], "icon": cur.get("icon") or "", "action": act, "target": None, "tpl": None,
+           "title": "", "open": ""}
+    if act == "db":
+        _btn_scope(tok, "write:db")
+        if not tgt:
+            raise Fail(400, t("„{k}“ fehlt.", k="target"))
+        with _db() as c:
+            owner, _r = _guard(c, tok, tgt, "edit")
+            _schema_of(c, owner, tgt)                           # 404, wenn keine Datenbank
+            page_owner, _r = _guard(c, tok, nid, "edit")
+            tpls = templates_of(c, owner, tgt)
+        out["target"] = tgt
+        out["title"] = cur.get("title") or ""
+        out["open"] = cur.get("open") or ""
+        tv = a["template"] if "template" in a else cur.get("tpl")
+        if tv not in (None, "", 0):
+            if page_owner != tok.uid and tv != (base or {}).get("tpl"):
+                raise Fail(400, t("Vorlagen-Schaltflächen gehen nur auf eigenen Seiten."))
+            out["tpl"] = _template_pick(tpls, tv)
+    elif act == "task":
+        _btn_scope(tok, "write:tasks")
+        if tgt:
+            with _db() as c:
+                owner, _r = _guard(c, tok, tgt, "edit")
+                _schema_of(c, owner, tgt)
+            out["target"] = tgt
+    else:
+        if not tgt:
+            raise Fail(400, t("„{k}“ fehlt.", k="target"))
+        with _db() as c:
+            _guard(c, tok, tgt, "view")
+        out["target"] = tgt
+        out["open"] = cur.get("open") or ""
+    return out
+
+
+def _btn_out(b):
+    return {k: v for k, v in b.items() if k != "sig"}
+
+
+def button_add(tok, nid, a):
+    btn = button_data(tok, nid, a)
+    res = {}
+
+    def fn(blocks):
+        bid = a.get("block_id")
+        if bid is not None:
+            b = blockedit.find_block(blocks, bid)[0]
+            if b.get("type") != "buttons":
+                raise blockedit.EditError(400, t("Der Block ist keine Schaltflächen-Leiste."))
+            d = b.get("data") if isinstance(b.get("data"), dict) else {}
+            b["data"] = d
+            lst = d["buttons"] = d.get("buttons") if isinstance(d.get("buttons"), list) else []
+            if len(lst) >= BTN_MAX:
+                raise blockedit.EditError(400, t("Höchstens {n} Schaltflächen je Leiste.", n=BTN_MAX))
+            lst.append(btn)
+            res["index"] = len(lst) - 1
+            return {"block_id": b.get("id")}
+        pos, after = a.get("position"), a.get("after_block")
+        if after is not None and not isinstance(after, str):
+            raise blockedit.EditError(400, t("ungültige Angabe"))
+        res["index"] = 0
+        return _insert(blocks, {"type": "buttons", "data": {"buttons": [btn]}}, pos, after)
+    _, d = blocks_edit(tok, nid, fn, a.get("rev"))
+    return 200, {"ok": True, "rev": d.get("rev"), "block_id": d.get("block_id"), "index": res.get("index"), "button": _btn_out(btn)}
+
+
+def button_update(tok, nid, a):
+    res = {}
+    idx = a.get("index", 0)
+    if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0:
+        raise Fail(400, t("ungültige Angabe"))
+    if a.get("remove") not in (None, True, False):
+        raise Fail(400, t("ungültige Angabe"))
+
+    def fn(blocks):
+        b, lst, i, _ch = blockedit.find_block(blocks, a.get("block_id"))
+        if b.get("type") != "buttons":
+            raise blockedit.EditError(400, t("Der Block ist keine Schaltflächen-Leiste."))
+        bts = (b.get("data") or {}).get("buttons")
+        if not isinstance(bts, list) or idx >= len(bts) or not isinstance(bts[idx], dict):
+            raise blockedit.EditError(404, t("Schaltfläche {n} gibt es nicht (Zählung ab 0).", n=idx))
+        if a.get("remove"):
+            bts.pop(idx)
+            if not bts:                                          # leere Leiste: Block entfernen
+                lst.pop(i)
+            res["removed"] = True
+            return {"block_id": b.get("id")}
+        res["button"] = bts[idx] = button_data(tok, nid, a, bts[idx])
+        return {"block_id": b.get("id")}
+    _, d = blocks_edit(tok, nid, fn, a.get("rev"))
+    out = {"ok": True, "rev": d.get("rev"), "block_id": d.get("block_id")}
+    if res.get("removed"):
+        out["removed"] = True
+    else:
+        out["button"] = _btn_out(res["button"])
+    return 200, out
+
+
 def database_embed(tok, nid, a):
     dbid, _o, _s = _db_target(tok, a.get("database_id"))
     blk = {"type": "database", "data": {"db": dbid}}

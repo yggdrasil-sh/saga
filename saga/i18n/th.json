@@ -6098,5 +6098,12 @@
  "Gespeichertes Passwort entfernen": "นำรหัสผ่านที่บันทึกไว้ออก",
  "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "เซิร์ฟเวอร์ใหม่หรือการเข้ารหัสที่อ่อนกว่า: โปรดป้อนรหัสผ่านบัญชีบริการอีกครั้ง หรือเลือก “นำรหัสผ่านที่บันทึกไว้ออก”",
  "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "หมายเหตุ: เซิร์ฟเวอร์ใหม่หรือการเข้ารหัสที่อ่อนกว่า – จะไม่ส่งรหัสผ่านที่บันทึกไว้",
- "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "ผู้ออก (issuer) ใหม่หรือปิดการตรวจสอบใบรับรอง: โปรดป้อน Client Secret อีกครั้ง หรือเลือก “นำข้อมูลลับที่บันทึกไว้ออก”"
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "ผู้ออก (issuer) ใหม่หรือปิดการตรวจสอบใบรับรอง: โปรดป้อน Client Secret อีกครั้ง หรือเลือก “นำข้อมูลลับที่บันทึกไว้ออก”",
+ "„{k}“ muss Text sein.": "“{k}” ต้องเป็นข้อความ",
+ "action: db (neuer Eintrag in Datenbank), task (neue Aufgabe) oder page (Seite öffnen)": "action: db (รายการใหม่ในฐานข้อมูล), task (งานใหม่) หรือ page (เปิดหน้า)",
+ "open: side, left oder center (leer = ganze Seite)": "open: side, left หรือ center (ว่าง = ทั้งหน้า)",
+ "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "ปุ่มที่ใช้เทมเพลตใช้ได้เฉพาะในหน้าของคุณเอง",
+ "Der Block ist keine Schaltflächen-Leiste.": "บล็อกนี้ไม่ใช่แถบปุ่ม",
+ "Höchstens {n} Schaltflächen je Leiste.": "สูงสุด {n} ปุ่มต่อแถบ",
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "ไม่มีปุ่ม {n} (นับจาก 0)"
 }

@@ -215,6 +215,29 @@ _RAW = [
      {"page_id": _s("integer", "ID der Seite"), "block_id": _s("string", "ID des Widget-Blocks"), "kind": _s("string", "neue Art (optional)"),
       "title": _s("string", "Titel"), "size": _s("string", "s, m oder l"), "style": _s("string", "card oder plain"),
       "accent": _s("string", "Farbe"), "cfg": _s("object", "Einstellungen (werden ergänzt)")}, ["page_id", "block_id"], True),
+    ("add_button", "write:pages", "Schaltfläche als Block in eine Seite einfügen (wie „/Schaltflächen“ im Web). action: db "
+     "(neuer Eintrag in der Datenbank target; optional template = Name oder ID einer Eintrags-Vorlage dieser Datenbank, "
+     "title = Titel des Eintrags, {datum} wird beim Klick durch das heutige Datum ersetzt, open side|left|center = "
+     "Seitenansicht statt ganzer Seite), task (neue Aufgabe; optional target = Datenbank, die Aufgabenquelle ist) oder "
+     "page (Seite target öffnen). action db braucht write:db, task write:tasks; die Ziel-Datenbank muss der Token "
+     "bearbeiten dürfen. Beim Klick gelten die Rechte der klickenden Person. Mit block_id wird eine bestehende "
+     "Schaltflächen-Leiste ergänzt, sonst ein neuer Block gesetzt. Position: end (Standard), start oder after_block.",
+     {"page_id": _s("integer", "ID der Seite"), "label": _s("string", "Beschriftung (bis 40 Zeichen)"),
+      "icon": _s("string", "Symbol, z. B. ein Emoji"), "action": _s("string", "db, task oder page", enum=list(api_struct.BTN_ACTIONS)),
+      "target": _s("integer", "ID der Datenbank bzw. Zielseite"), "template": _s("string", "Eintrags-Vorlage (Name oder ID, nur action db)"),
+      "title": _s("string", "Titel neuer Einträge (nur action db)"), "open": _s("string", "side, left oder center", enum=["side", "left", "center"]),
+      "block_id": _s("string", "ID einer bestehenden Schaltflächen-Leiste (ergänzen)"),
+      "position": _s("string", "end oder start", enum=["end", "start"]), "after_block": _s("string", "Block-ID, nach der eingefügt wird")},
+     ["page_id", "label", "action"], True),
+    ("update_button", "write:pages", "Schaltfläche in einer Schaltflächen-Leiste ändern oder entfernen: angegebene Felder "
+     "ersetzen (Wechsel der action setzt Ziel und Vorlage zurück), mit remove: true entfernen. block_id aus get_page "
+     "(blocks: true), index = Platz in der Leiste ab 0 (Standard 0). Es gelten dieselben Rechte wie bei add_button.",
+     {"page_id": _s("integer", "ID der Seite"), "block_id": _s("string", "ID der Schaltflächen-Leiste"),
+      "index": _s("integer", "Platz in der Leiste ab 0", minimum=0), "label": _s("string", "Beschriftung"),
+      "icon": _s("string", "Symbol"), "action": _s("string", "db, task oder page", enum=list(api_struct.BTN_ACTIONS)),
+      "target": _s("integer", "ID der Datenbank bzw. Zielseite"), "template": _s("string", "Eintrags-Vorlage (Name oder ID)"),
+      "title": _s("string", "Titel neuer Einträge"), "open": _s("string", "side, left, center (leer = ganze Seite)"),
+      "remove": _s("boolean", "true = Schaltfläche entfernen")}, ["page_id", "block_id"], True),
     ("get_widgets", "read:pages", "Widgets einer Seite mit ihren aktuellen Werten (Fortschritt, Kennzahl …).",
      {"page_id": _s("integer", "ID der Seite"), "timezone": _s("string", "Zeitzone (IANA, z. B. Europe/Berlin) für „heute“")},
      ["page_id"], False),
@@ -379,7 +402,7 @@ def _cal(a):
 # Ansicht, ebenfalls ohne Verlauf). Nicht: Titel, Kaestchen, Archiv, Aufgabe abhaken (ein Feld, mit einem Aufruf
 # zurueckzusetzen), Anlegen/Anfuegen/Einbetten (nur ergaenzend).
 _DESTRUCTIVE = {"replace_page_content", "update_block", "trash_page", "update_event", "delete_event", "update_widget",
-                "update_row", "update_database_schema"}
+                "update_button", "update_row", "update_database_schema"}
 
 # Kollegin-Felder je Werkzeug: (klass, undo, kollegin, targets). K5 (Plan K-A3): Lesen search_pages, get_page,
 # list_databases, get_database_schema, query_database, get_widgets, list_tasks, list_calendars, list_events; Eigenes
@@ -405,6 +428,8 @@ _META = {
     "embed_database": ("own", "undo", False, _id("page_id", "database_id")),
     "add_widget": ("own", "undo", False, _id("page_id")),
     "update_widget": ("own", "undo", False, _id("page_id")),
+    "add_button": ("own", "undo", False, _id("page_id")),
+    "update_button": ("own", "undo", False, _id("page_id")),
     "get_widgets": ("read", None, True, _id("page_id")),
     "list_databases": ("read", None, True, _fixed("databases")),
     "get_database_schema": ("read", None, True, _id("id")),
@@ -717,6 +742,12 @@ def _dispatch(tok, name, a):
         return _data(d, f"page:{a.get('page_id')}")
     if name == "update_widget":
         _, d = api_struct.widget_update(tok, _int(a, "page_id"), dict(a, rev=_rev(a, False)))
+        return _data(d, f"page:{a.get('page_id')}")
+    if name == "add_button":
+        _, d = api_struct.button_add(tok, _int(a, "page_id"), dict(a, rev=_rev(a, False)))
+        return _data(d, f"page:{a.get('page_id')}")
+    if name == "update_button":
+        _, d = api_struct.button_update(tok, _int(a, "page_id"), dict(a, rev=_rev(a, False)))
         return _data(d, f"page:{a.get('page_id')}")
     if name == "get_widgets":
         tz = a.get("timezone")

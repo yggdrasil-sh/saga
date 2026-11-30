@@ -859,6 +859,75 @@ try:
     err, txt, _ = tool(T, "get_database_schema", id=D)
     tp = jbody(txt).get("templates") or []
     ok("get_database_schema nennt Vorlagen (id, name, icon)", {"id": TPL, "name": "Bug-Vorlage", "icon": "🔥"} in tp and any(x["id"] == TPL2 for x in tp), tp)
+    # --- Schaltflaechen (2371): add_button / update_button, gleicher Block wie im Web ---
+    BTP = call("POST", "/api/notes", A, {"title": "MCP Knoepfe", "parent_id": R})[1]["id"]
+    call("PATCH", f"/api/notes/{BTP}", A, {"format": "blocks", "body": json.dumps({"blocks": [H("kh", "Knoepfe"), Pp("kp", "Text")]})})
+    err, txt, _ = tool(T, "add_button", page_id=BTP, label="Neue Ablesung", icon="⚡", action="db", target=D, template="bug-vorlage",
+                       title="Lauf {datum}", open="side", after_block="kh")
+    BB = jbody(txt).get("block_id")
+    bk = blocks_of(BTP)
+    bt0 = (bk[1].get("data") or {}).get("buttons", [{}])[0] if len(bk) > 1 else {}
+    ok("2371 add_button db mit Vorlage: Block type buttons nach Block, Felder wie im Web, Server-Signatur gesetzt",
+       not err and bk[1]["id"] == BB and bk[1]["type"] == "buttons" and bk[0]["id"] == "kh"
+       and {k: bt0.get(k) for k in ("label", "icon", "action", "target", "tpl", "title", "open")}
+       == {"label": "Neue Ablesung", "icon": "⚡", "action": "db", "target": D, "tpl": TPL, "title": "Lauf {datum}", "open": "side"}
+       and len(bt0.get("sig") or "") == 32 and "sig" not in (jbody(txt).get("button") or {}), (txt[:300], bk[:2]))
+    st_, dup_, _ = call("POST", f"/api/notes/{TPL}/duplicate", A, {"parent_id": D, "title": "Lauf heute", "via": BTP})
+    ok("2371 Klick wie im Web: Eintrag aus der Vorlage in der Datenbank angelegt (Rechte der klickenden Person)",
+       st_ == 200 and dup_.get("id") and call("GET", f"/api/notes/{dup_['id']}", A)[1].get("parent_id") == D, (st_, dup_))
+    err, txt, _ = tool(T, "add_button", page_id=BTP, label="Aufgabe", action="task", block_id=BB)
+    bt1 = (blocks_of(BTP)[1]["data"]["buttons"] + [{}, {}])[1]
+    ok("2371 add_button mit block_id: ergaenzt die Leiste (Index 1), task ohne Ziel", not err and jbody(txt).get("index") == 1
+       and bt1.get("action") == "task" and bt1.get("target") is None and len(blocks_of(BTP)[1]["data"]["buttons"]) == 2, txt[:300])
+    err, txt, _ = tool(T, "add_button", page_id=BTP, label="Zur Datenbank", action="page", target=D, position="start")
+    ok("2371 add_button page am Anfang", not err and blocks_of(BTP)[0]["type"] == "buttons" and blocks_of(BTP)[0]["data"]["buttons"][0]["target"] == D, txt[:300])
+    err, txt, _ = tool(T, "update_button", page_id=BTP, block_id=BB, label="Ablesung neu", template="")
+    b_ = blocks_of(BTP)[2]["data"]["buttons"][0] if blocks_of(BTP)[2]["id"] == BB else {}
+    ok("2371 update_button: Beschriftung geaendert, Vorlage entfernt (Signatur weg), Ziel bleibt", not err and b_.get("label") == "Ablesung neu"
+       and b_.get("target") == D and not b_.get("tpl") and "sig" not in b_, (txt[:300], b_))
+    err, txt, _ = tool(T, "update_button", page_id=BTP, block_id=BB, index=1, action="db")
+    ok("2371 update_button: action ohne target -> Fehler, nichts geaendert", err is True and blocks_of(BTP)[2]["data"]["buttons"][1]["action"] == "task", txt[:200])
+    err, txt, _ = tool(T, "update_button", page_id=BTP, block_id=BB, index=1, remove=True)
+    ok("2371 update_button remove: Schaltflaeche weg, Leiste bleibt", not err and len(blocks_of(BTP)[2]["data"]["buttons"]) == 1, txt[:200])
+    ok("2371 update_button: kein Schaltflaechen-Block / Index zu gross -> Fehler", tool(T, "update_button", page_id=BTP, block_id="kh", label="x")[0] is True
+       and tool(T, "update_button", page_id=BTP, block_id=BB, index=5, label="x")[0] is True)
+    ok("2371 add_button: unbekannte Aktion / fehlendes Ziel / Beschriftung -> Fehler", tool(T, "add_button", page_id=BTP, label="x", action="boese")[0] is True
+       and tool(T, "add_button", page_id=BTP, label="x", action="db")[0] is True and tool(T, "add_button", page_id=BTP, label=" ", action="task")[0] is True)
+    ok("2371 add_button: Vorlage aus fremder Datenbank -> Fehler", tool(T, "add_button", page_id=BTP, label="x", action="db", target=NDB, template=str(TPL))[0] is True)
+    n_bk = len(blocks_of(BTP))
+    ok("2371 add_button db: fremde Datenbank (nicht sichtbar) -> not_found, nichts gesetzt", tool(T, "add_button", page_id=BTP, label="x", action="db", target=BP)[1].startswith("not_found")
+       and len(blocks_of(BTP)) == n_bk)
+    ok("2371 add_button db: Zielseite keine Datenbank -> Fehler", tool(T, "add_button", page_id=BTP, label="x", action="db", target=BTP)[0] is True and len(blocks_of(BTP)) == n_bk)
+    ok("2371 add_button db ohne write:db -> insufficient_scope", "insufficient_scope" in tool(TWP, "add_button", page_id=BTP, label="x", action="db", target=D)[1])
+    ok("2371 add_button task ohne write:tasks -> insufficient_scope", "insufficient_scope" in tool(TRD, "add_button", page_id=DASH, label="x", action="task")[1])
+    ok("2371 add_button page braucht nur write:pages", not tool(TWP, "add_button", page_id=BTP, label="Seite", action="page", target=D)[0])
+    ok("2371 add_button/update_button erscheinen nur mit write:pages", {"add_button", "update_button"} <= {x["name"] for x in rpc(T, "tools/list")[1]["result"]["tools"]}
+       and not {"add_button", "update_button"} & {x["name"] for x in rpc(TDB, "tools/list")[1]["result"]["tools"]})
+    tl3 = {x["name"]: x for x in rpc(T, "tools/list")[1]["result"]["tools"]}
+    ok("2371 update_button destruktiv, add_button nicht", tl3["update_button"]["annotations"]["destructiveHint"] is True
+       and tl3["add_button"]["annotations"].get("destructiveHint") is not True, tl3["add_button"].get("annotations"))
+    # roots: Ziel-Datenbank ausserhalb der roots -> not_found; innerhalb geht
+    ok("2371 roots: Ziel-Datenbank ausserhalb -> not_found", tool(TRD, "add_button", page_id=DASH, label="x", action="db", target=D)[1].startswith("not_found"))
+    ok("2371 roots: Ziel-Datenbank im Baum geht", not tool(TRD, "add_button", page_id=DASH, label="Neu", action="db", target=NDB)[0])
+    # fremde Seite / fremde Datenbank mit Rolle: nur Ansehen auf der Datenbank -> forbidden
+    TXB = call("POST", "/api/account/api-tokens", X, {"name": "B Knoepfe", "scopes": ["mcp", "write:pages", "write:db", "write:tasks"]})[1]["token"]
+    BDB = jbody(tool(TXB, "create_database", title="B Datenbank", properties=[{"name": "Notiz"}])[1]).get("id")
+    call("PUT", f"/api/notes/{BDB}/shares", X, {"type": "user", "target": UA, "role": "view"})
+    e_ = tool(T, "add_button", page_id=BTP, label="x", action="db", target=BDB)
+    ok("2371 add_button db: Datenbank nur zum Ansehen geteilt -> forbidden, nichts gesetzt", e_[0] is True and e_[1].startswith("forbidden") and len(blocks_of(BTP)) == n_bk + 1, e_[1][:200])
+    call("PUT", f"/api/notes/{BDB}/shares", X, {"type": "user", "target": UA, "role": "edit"})
+    ok("2371 add_button db: Datenbank mit Bearbeiten geteilt geht", not tool(T, "add_button", page_id=BTP, label="B", action="db", target=BDB)[0])
+    call("DELETE", f"/api/notes/{BDB}/shares", X, {"type": "user", "target": UA})
+    # Seite nur zum Ansehen -> forbidden
+    BPV = call("POST", "/api/notes", X, {"title": "B Knopfseite"})[1]["id"]
+    call("PATCH", f"/api/notes/{BPV}", X, {"format": "blocks", "body": json.dumps({"blocks": [Pp("bv", "x")]})})
+    call("PUT", f"/api/notes/{BPV}/shares", X, {"type": "user", "target": UA, "role": "view"})
+    ok("2371 add_button auf Seite nur zum Ansehen -> forbidden", tool(T, "add_button", page_id=BPV, label="x", action="page", target=BPV)[1].startswith("forbidden"))
+    call("PUT", f"/api/notes/{BPV}/shares", X, {"type": "user", "target": UA, "role": "edit"})
+    ok("2371 Vorlage auf fremder (bearbeitbarer) Seite -> Fehler", tool(T, "add_button", page_id=BPV, label="x", action="db", target=D, template=str(TPL))[0] is True)
+    ok("2371 ohne Vorlage auf fremder bearbeitbarer Seite geht", not tool(T, "add_button", page_id=BPV, label="x", action="db", target=D)[0])
+    call("DELETE", f"/api/notes/{BPV}/shares", X, {"type": "user", "target": UA})
+
     err, txt, _ = tool(T, "create_row", database_id=D, title="Absturz beim Speichern", template="bug-vorlage", markdown="Ergänzung", properties={"Status": DONE})
     RW = int(txt.split("ID ")[1].split(")")[0]) if "ID " in txt else 0
     rw = call("GET", f"/api/notes/{RW}", A)[1] if RW else {}

@@ -6098,5 +6098,12 @@
  "Gespeichertes Passwort entfernen": "Gespeichertes Passwort entfernen",
  "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.",
  "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.",
- "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen."
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.",
+ "„{k}“ muss Text sein.": "„{k}“ muss Text sein.",
+ "action: db (neuer Eintrag in Datenbank), task (neue Aufgabe) oder page (Seite öffnen)": "action: db (neuer Eintrag in Datenbank), task (neue Aufgabe) oder page (Seite öffnen)",
+ "open: side, left oder center (leer = ganze Seite)": "open: side, left oder center (leer = ganze Seite)",
+ "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.",
+ "Der Block ist keine Schaltflächen-Leiste.": "Der Block ist keine Schaltflächen-Leiste.",
+ "Höchstens {n} Schaltflächen je Leiste.": "Höchstens {n} Schaltflächen je Leiste.",
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "Schaltfläche {n} gibt es nicht (Zählung ab 0)."
 }

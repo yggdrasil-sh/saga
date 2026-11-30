@@ -6098,5 +6098,12 @@
  "Gespeichertes Passwort entfernen": "Quitar la contraseña guardada",
  "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "Servidor nuevo o cifrado más débil: vuelve a introducir la contraseña de la cuenta de servicio o elige «Quitar la contraseña guardada».",
  "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Nota: servidor nuevo o cifrado más débil – la contraseña guardada no se envía.",
- "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Emisor (issuer) nuevo o comprobación del certificado desactivada: vuelve a introducir el client secret o elige «Quitar el secret guardado»."
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "Emisor (issuer) nuevo o comprobación del certificado desactivada: vuelve a introducir el client secret o elige «Quitar el secret guardado».",
+ "„{k}“ muss Text sein.": "«{k}» debe ser texto.",
+ "action: db (neuer Eintrag in Datenbank), task (neue Aufgabe) oder page (Seite öffnen)": "action: db (nueva entrada en una base de datos), task (nueva tarea) o page (abrir una página)",
+ "open: side, left oder center (leer = ganze Seite)": "open: side, left o center (vacío = página completa)",
+ "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "Los botones con plantilla solo funcionan en tus propias páginas.",
+ "Der Block ist keine Schaltflächen-Leiste.": "El bloque no es una barra de botones.",
+ "Höchstens {n} Schaltflächen je Leiste.": "Como máximo {n} botones por barra.",
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "No existe el botón {n} (se cuenta desde 0)."
 }

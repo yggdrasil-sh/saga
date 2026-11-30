@@ -83,7 +83,7 @@ KOLLEGIN = {"search_pages", "get_page", "list_databases", "get_database_schema",
             "list_calendars", "list_events", "create_page", "append_to_page", "update_page_title", "set_checkbox", "create_row",
             "update_row", "create_task", "complete_task", "create_event"}
 OLD_DESTRUCTIVE = {"replace_page_content", "update_block", "trash_page", "update_event", "delete_event", "update_widget",
-                   "update_row", "update_database_schema"}
+                   "update_button", "update_row", "update_database_schema"}
 
 
 def part_registry():
@@ -100,7 +100,7 @@ def part_registry():
     ok("Kollegin-Liste genau laut Plan K-A3", kol == KOLLEGIN, sorted(kol ^ KOLLEGIN))
     ok("Kollegin ∩ DESTRUCTIVE = nur update_row (Befund 4)", kol & mcp.DESTRUCTIVE == {"update_row"}, kol & mcp.DESTRUCTIVE)
     ok("gesperrt: Papierkorb, Archiv, Ersetzen, Bloecke, Widget, Schema, Termine aendern/loeschen, Kommentar, Bild, Hochladen",
-       not kol & {"trash_page", "archive_page", "replace_page_content", "update_block", "update_widget", "update_database_schema",
+       not kol & {"trash_page", "archive_page", "replace_page_content", "update_block", "update_widget", "add_button", "update_button", "update_database_schema",
                   "update_event", "delete_event", "add_comment", "get_image", "upload_image"})
     # RT-01: Teilstring share|invite|role|call|tel irgendwo im Namen (auch sharepage, telegram_*, CamelCase). Ausgenommen
     # ist nur das ganze Wort "recall" (Gedaechtnis 2581/2603/2816: recall, recall_used, recall_eval) - der Rest des

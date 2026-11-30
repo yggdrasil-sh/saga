@@ -6098,5 +6098,12 @@
  "Gespeichertes Passwort entfernen": "Remove saved password",
  "Neuer Server oder schwächere Verschlüsselung: das Passwort des Dienstkontos bitte erneut eingeben oder „Gespeichertes Passwort entfernen“ wählen.": "New server or weaker encryption: please enter the service account password again or choose “Remove saved password”.",
  "Hinweis: Neuer Server oder schwächere Verschlüsselung – das gespeicherte Passwort wird nicht mitgeschickt.": "Note: new server or weaker encryption – the saved password is not sent.",
- "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "New issuer or certificate check turned off: please enter the client secret again or choose “Remove saved secret”."
+ "Neuer Aussteller (Issuer) oder Zertifikatsprüfung aus: das Client-Secret bitte erneut eingeben oder „Gespeichertes Secret entfernen“ wählen.": "New issuer or certificate check turned off: please enter the client secret again or choose “Remove saved secret”.",
+ "„{k}“ muss Text sein.": "\"{k}\" must be text.",
+ "action: db (neuer Eintrag in Datenbank), task (neue Aufgabe) oder page (Seite öffnen)": "action: db (new entry in a database), task (new task) or page (open a page)",
+ "open: side, left oder center (leer = ganze Seite)": "open: side, left or center (empty = full page)",
+ "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "Template buttons only work on your own pages.",
+ "Der Block ist keine Schaltflächen-Leiste.": "The block is not a button bar.",
+ "Höchstens {n} Schaltflächen je Leiste.": "At most {n} buttons per bar.",
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "There is no button {n} (counting from 0)."
 }
