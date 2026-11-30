@@ -3516,7 +3516,7 @@
         H.X.peer(d.from_device, k.n, k.key, k.s).then(function (okk) { if (okk) hornAck(R, d.from_device, k.n, k.s, true); });
       } else if (kind === 'fkey-ack') {
         var a = F.parseFkeyAck(b);
-        if (a && !a.ok) H.X.ownKeys().then(function (ks) { if (ks[0]) { var o = {}; o[d.from_device] = hornFkey(H, ks[0]); hornSend(R, o); } });
+        if (a && !a.ok) hornResend(R, d.from_device);   // 2441: gesammelt, je Empfaenger gedrosselt
       } else if (kind === 'state') {
         // "Hierher uebernehmen" im Knoten-Anruf: das neue eigene Geraet meldet ready + replaces = dieses Geraet
         if (b.ready && b.replaces === myDev().id && x.me) { handoverOut(R, d.from_device); return; }
@@ -3529,6 +3529,22 @@
         hornDraw(R); hornList(R);
       }
     });
+  }
+  // 2441: Nachforderung (fkey-ack ok:false) beantworten - SagaHorn.ResendQueue sammelt die Anfragenden kurz und gedrosselt,
+  // dann geht der NEUESTE eigene Schluessel an alle in einer Anfrage (nie ein aelterer, docs/HORN-E2E.md §4)
+  function hornResend(R, dev) {
+    var H = R.horn; if (!H || !H.L || !H.L.ResendQueue) return;
+    var Q = H.resendQ || (H.resendQ = new H.L.ResendQueue()), ms = Q.add(dev, Date.now(), Math.random);
+    if (!ms) return;
+    setTimeout(function () {
+      if (!live(R) || R.horn !== H) return;
+      var devs = Q.take(Date.now()).filter(function (x) { return !!legOf(R, x); });
+      if (!devs.length) return;
+      H.X.ownKeys().then(function (ks) {
+        if (!ks[0] || !live(R) || R.horn !== H) return;
+        var o = {}; devs.forEach(function (x) { o[x] = hornFkey(H, ks[0]); }); hornSend(R, o);
+      });
+    }, ms);
   }
   function hornAck(R, to, n, s, okk) {
     var H = R.horn; if (!H) return;

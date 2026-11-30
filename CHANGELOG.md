@@ -511,6 +511,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   wie lokal, ein folgender mit doppeltem Spielraum, beide ohne Gesamtbudget). `GET /api/calls/config` meldet die Werte in `limits` (`sig_burst`, `sig_burst_peer`,
   `sig_fill`, `sig_fill_peer`, `sig_token_b`, `sig_req_rate`). 1:1 ohne Raum bleibt unverändert. Tests `tests/anrufe_signal_topf.py`,
   `tests/anrufe_signal_ziele.py`.
+- **Knoten-Anruf (Web): Schlüssel bei Entschlüsselungsfehler gedrosselt nachfordern (2441, [docs/HORN-E2E.md](docs/HORN-E2E.md)
+  §4):** Laufen in kurzer Zeit 16 oder mehr Schlüssel-Generationen eines Senders durch, hält ein Empfänger einen alten
+  Schlüssel mit derselben Nummer (kid) und meldet `auth` statt „kein Schlüssel“. Der Empfänger fordert nun bei `nokey` und
+  `auth` nach, auch für einen Sender ganz ohne fkey (`n: -1`, Sitzung `0000000000000000`), höchstens einmal je Sender und
+  Fenster: erste Anforderung nach 2 s plus 0–1 s Streuung, ohne Erfolg 5, 10, 20, dann alle 30 s. Der Sender sammelt
+  Nachforderungen 250–500 ms und schickt seinen neuesten Schlüssel an alle Anfragenden in einer Anfrage, je Empfänger
+  höchstens einmal je 2 s. Ein größerer kid-Raum bräuchte eine Versionsaushandlung (2.5-Clients und FrameCryptor mit
+  `keyRingSize` 16 verwerfen kid ≥ 16) und kommt deshalb nicht in diesem Schritt. Test `tests/horn_nachfordern.js`.
 - **Frame-Schlüssel und Zustand gehen bei 429 auf /signal nicht mehr still verloren (2437):** Server: Die 429-Antwort von
   `POST /api/calls/{id}/signal` nennt jetzt `retry_after` (ganze Sekunden, aus der tatsächlich greifenden Grenze) im Body und
   im Kopf `Retry-After`, wie bei `/horn`. Greift die Rate je Gerät, ist es die Zeit bis zum nächsten freien Platz; beim Budget

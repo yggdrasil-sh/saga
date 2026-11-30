@@ -507,6 +507,29 @@
   };
   RateQueue.prototype.clear = function () { this.m = Object.create(null); this.last = Object.create(null); };
 
+  // 2441 (Entscheidung 30.11.): Antworten auf Nachforderungen (fkey-ack ok:false) - der Sender sammelt sie RESEND.MS plus
+  // Streuung 0 ... RESEND.JIT ms und schickt den neuesten Schluessel an alle Anfragenden in EINER Anfrage (100 Empfaenger,
+  // die ihn gleichzeitig verlieren, kosten eine Anfrage statt 100). Je Empfaenger hoechstens eine Antwort je RESEND.EVERY:
+  // ein kaputter oder boeser Empfaenger erzwingt so keinen Strom von fkey (der Empfaenger selbst fragt hoechstens alle 5 s).
+  // add(d, now, rnd) -> Wartezeit in ms, wenn jetzt ein Termin noetig ist; 0 = schon vorgemerkt; null = zu frueh, verworfen.
+  // take(now) -> Liste der Anfragenden (merkt die Antwortzeit). Gleich wie die Apps (docs/HORN-E2E.md §4).
+  var RESEND = { MS: 250, JIT: 250, EVERY: 2000 };
+  function ResendQueue() { this.q = Object.create(null); this.at = Object.create(null); this.due = false; }
+  ResendQueue.prototype.add = function (d, now, rnd) {
+    if (typeof d !== 'string' || !d) return null;
+    if (this.at[d] !== undefined && now - this.at[d] < RESEND.EVERY) return null;
+    this.q[d] = true;
+    if (this.due) return 0;
+    this.due = true;
+    return RESEND.MS + Math.floor(Math.min(0.999, Math.max(0, +(rnd ? rnd() : Math.random()) || 0)) * RESEND.JIT);
+  };
+  ResendQueue.prototype.take = function (now) {
+    var out = Object.keys(this.q), at = this.at;
+    out.forEach(function (d) { at[d] = now; });
+    this.q = Object.create(null); this.due = false;
+    return out;
+  };
+
   // 2.5 Y (Pruefer pruef-yg F2): die Probe des schnellen UDP-Beitritts (hornStart "join", UDP sofort, Probe parallel)
   // gehoert zu genau einem Knoten. Ein Wiederaufbau binnen der Probezeit (anderer Knoten, noch ohne eigene Messung) nimmt
   // sie nicht - sonst setzte die fremde Probe die UDP-Frist auf 0 (UDP sofort aufgegeben) bzw. liesse auf sie warten.
@@ -539,7 +562,8 @@
               closeOld: closeOld, cols: cols, tiles: tiles, lastN: lastN, quality: quality, hyst: hyst, QualityWin: QualityWin, pathName: pathName, bend: bend, bendable: bendable, ways: ways, streamPath: streamPath,
               TxGov: TxGov, txPlan: txPlan, RC: RC, Reconnect: Reconnect, reconnectList: reconnectList, retryAfterMs: retryAfterMs,
               fastProbe: fastProbe, curRtts: curRtts, cpuHold: cpuHold, SIG: SIG, sigKind: sigKind,
-              RATE: RATE, rateRetryAfter: rateRetryAfter, rateDelay: rateDelay, resendable: resendable, RateQueue: RateQueue };
+              RATE: RATE, rateRetryAfter: rateRetryAfter, rateDelay: rateDelay, resendable: resendable, RateQueue: RateQueue,
+              RESEND: RESEND, ResendQueue: ResendQueue };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SagaHorn = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -13,7 +13,7 @@
   var FRAME_SALT = enc.encode('saga-horn/v1/frame'), RATCHET_SALT = enc.encode('saga-horn-ratchet');
   var INFO0 = new Uint8Array(128), EMPTY = new Uint8Array(0);
   var C = { IV: 12, TAG: 16, TRAILER: 14, RING: 16, WINDOW: 128, AHEAD: 4, SWITCH_MS: 1500, GRACE_MS: 3000, NEED_MS: 2000, NEED_EVERY: 5000,
-            KEEP: 3, MAX_N: 0x7fffffff };
+            NEED_JIT: 1000, NEED_MAX: 30000, KEEP: 3, MAX_N: 0x7fffffff };
 
   // --- Hilfen -------------------------------------------------------------------------------------------------------
   function hex(u) { var s = ''; for (var i = 0; i < u.length; i++) s += (u[i] < 16 ? '0' : '') + u[i].toString(16); return s; }
@@ -132,6 +132,7 @@
 
   // --- Signale fkey / fkey-ack (Body im versiegelten saga-call-Signal) ---------------------------------------------
   var SID = /^[0-9a-f]{16}$/, KEY64 = /^[A-Za-z0-9+/]{43}=$/;          // 32 Byte, Standard-Base64 mit Padding
+  var NO_SID = "0000000000000000";                         // fkey-ack ok:false ohne bekannte Sitzung des Senders (n = -1)
   function fkeyBody(o) { return JSON.stringify({ t: 'fkey', n: o.n, kid: o.n % C.RING, key: b64(o.key), s: o.s }); }
   function fkeyAckBody(n, s, ok) { return JSON.stringify({ t: 'fkey-ack', n: n, s: s, ok: !!ok }); }
   // -> {n, key, s} oder null (ungueltig: ignorieren)
@@ -145,6 +146,24 @@
   function parseFkeyAck(b) {
     if (!b || b.t !== 'fkey-ack' || typeof b.n !== 'number' || b.n % 1 || b.n < -1 || b.n > C.MAX_N || typeof b.s !== 'string' || !SID.test(b.s)) return null;
     return { n: b.n, s: b.s, ok: b.ok === true };
+  }
+
+  // --- Nachforderung (fkey-ack ok:false), docs/HORN-E2E.md §4 ----------------------------------------------------------
+  // 2441 (Entscheidung 30.11.): liefert ein Sender seit NEED_MS nur Unlesbares - nokey ODER auth (kid-Ueberlauf: ein alter
+  // Schluessel mit gleichem kid) -, fordert der Empfaenger den Schluessel nach, gedrosselt: je Sender hoechstens eine
+  // Anforderung je Fenster; das Fenster verdoppelt sich ohne Erfolg (NEED_EVERY 5 s -> 10 -> 20 -> NEED_MAX 30 s, z. B. ein
+  // Sender mit wirklich falschem Schluessel), Frist und Fenster bekommen je Anforderung eine neue Streuung 0 ... NEED_JIT ms
+  // (100 Empfaenger, die denselben Sender gleichzeitig verlieren, fragen nicht im selben Augenblick). Ein lesbarer Rahmen setzt
+  // alles zurueck. p = Zustand des Senders (Horn.peers), now in ms, rnd() in [0, 1). -> true = jetzt anfordern.
+  function needDue(p, now, rnd) {
+    var r = rnd || Math.random;
+    if (!p.bad) p.bad = now;
+    if (p.needJ === undefined) p.needJ = Math.floor(r() * C.NEED_JIT);
+    var since = Math.max(p.ok || 0, p.bad), every = Math.min(C.NEED_MAX, C.NEED_EVERY * Math.pow(2, Math.max(0, (p.needN || 0) - 1)));
+    if (now - since < C.NEED_MS + p.needJ) return false;
+    if (p.needAt && now - p.needAt < every + p.needJ) return false;
+    p.needAt = now; p.needN = (p.needN || 0) + 1; p.needJ = Math.floor(r() * C.NEED_JIT);
+    return true;
   }
 
   // --- Schluesselplan eines Geraets (eigener Sendeschluessel + Schluessel der anderen Sender) -------------------------
@@ -196,7 +215,7 @@
 
   Horn.prototype._peer = function (from) {
     var p = this.peers.get(from);
-    if (!p) { p = { s: null, keys: new Map(), newest: -1, active: -1, cand: new Map(), ok: 0, bad: 0, needAt: 0 }; this.peers.set(from, p); }
+    if (!p) { p = { s: null, keys: new Map(), newest: -1, active: -1, cand: new Map(), ok: 0, bad: 0, needAt: 0, needN: 0 }; this.peers.set(from, p); }
     return p;
   };
   // fkey eines anderen Senders einsetzen -> true (eingesetzt) | false (veraltet/ungueltig)
@@ -226,7 +245,7 @@
     if (!codecOk(kind, mime)) return 'codec';
     var f = parseFrame(data, h);
     if (typeof f === 'string') return f;
-    if (!p || p.newest < 0) return this._fail(from, p, 'nokey', now);
+    if (!p || p.newest < 0) return this._fail(from, p || this._peer(from), 'nokey', now);   // 2449: auch ganz ohne fkey nachfordern
     this._trim(p, now);
     var k = null, kn = -1, cand = false;
     p.keys.forEach(function (x, m) { if (m % C.RING === f.kid) { k = x; kn = m; } });
@@ -254,15 +273,11 @@
       p.active = kn;
       p.keys.forEach(function (x, m) { if (m < kn && x.until === Infinity) x.until = now + C.GRACE_MS; });
     }
-    p.ok = now; p.bad = 0;
+    p.ok = now; p.bad = 0; p.needN = 0;
     return out;
   };
   Horn.prototype._fail = function (from, p, why, now) {
-    if (p) {
-      if (!p.bad) p.bad = now;
-      var since = Math.max(p.ok || 0, p.bad);
-      if (now - since >= C.NEED_MS && now - p.needAt >= C.NEED_EVERY && this.o.onNeed) { p.needAt = now; this.o.onNeed(from, p.newest, p.s); }
-    }
+    if (p && this.o.onNeed && needDue(p, now, this.o.rnd)) this.o.onNeed(from, p.newest, p.s || NO_SID);   // nokey und auth (2441)
     return why;
   };
 
@@ -332,7 +347,7 @@
   var core = { C: C, headerLen: headerLen, codecOk: codecOk, frameKey: frameKey, frameKeyRaw: frameKeyRaw, ratchet: ratchet,
                encryptFrame: encryptFrame, parseFrame: parseFrame, decryptFrame: decryptFrame, ReplayWindow: ReplayWindow, runes: runes,
                RUNES: RUNES, RUNE_NAMES: RUNE_NAMES, fkeyBody: fkeyBody, fkeyAckBody: fkeyAckBody, parseFkey: parseFkey,
-               parseFkeyAck: parseFkeyAck, Horn: Horn, selftest: selftest, bench: bench, hex: hex, unhex: unhex, b64: b64, unb64: unb64 };
+               parseFkeyAck: parseFkeyAck, Horn: Horn, needDue: needDue, selftest: selftest, bench: bench, hex: hex, unhex: unhex, b64: b64, unb64: unb64 };
 
   // --- Rolle 1: Node -------------------------------------------------------------------------------------------------
   if (typeof module === 'object' && module.exports) { module.exports = core; return; }

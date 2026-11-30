@@ -125,15 +125,25 @@ Knoten bekommt nie ein Signal.
 | mehrere Abgänge kurz hintereinander | Abgänge innerhalb von 0,5 s lösen **einen** Wechsel aus | – |
 | Schlüssel 6 h in Gebrauch | wie Verlassen | – |
 | Neustart des Senders | neue `s`, `n = 0`, wie Start | neue `s` ⇒ alten Zustand des Senders verwerfen |
-| Nachforderung | auf `fkey-ack ok:false` den **neuesten** Schlüssel (nie einen älteren, der vor dem Beitritt des Anfragenden galt) an diesen Empfänger | sendet `ok:false` (mit neuestem bekannten `n`, sonst `-1`), wenn ein Sender seit 2 s nur Unlesbares liefert, höchstens alle 5 s |
+| Nachforderung | auf `fkey-ack ok:false` den **neuesten** Schlüssel (nie einen älteren, der vor dem Beitritt des Anfragenden galt) an diesen Empfänger; Anfragen 250 ms + 0–250 ms Streuung sammeln und in **einer** Anfrage beantworten, je Empfänger höchstens einmal je 2 s | sendet `ok:false` (mit neuestem bekannten `n`, sonst `-1` und Sitzung `0000000000000000`), wenn ein Sender seit 2 s + Streuung nur Unlesbares liefert (`nokey` **oder** `auth`); je Sender höchstens eine Anforderung je Fenster, Fenster ohne Erfolg 5 → 10 → 20 → 30 s (dann bleibt es bei 30 s), Streuung 0–1 s je Anforderung neu; ein lesbarer Rahmen setzt zurück |
 
 Ein Neuer kann nichts Vergangenes lesen, weil HKDF nicht umkehrbar ist. Wer geht, kann nach dem Umschalten nichts
 mehr lesen; in den 1,5 s bis zum Umschalten ist der Ton noch mit dem alten Schlüssel verschlüsselt (bewusst, damit
 niemand eine Lücke hört).
 
 Signale je Ereignis bei `N` Geräten: Start `N(N−1)` über den ganzen Aufbau, Beitritt `2(N−1)`, Verlassen
-`(N−1)(N−2)`. Das passt in das Raum-Budget von 2.4 (`pairs_budget`, `sig_rate`), weil jedes Gerät in **einer**
-Anfrage an alle sendet.
+`(N−1)(N−2)` (dazu je eine Bestätigung). Seit 2.6 (Bugs-DB 2436/2449) begrenzt der Server je Gerät mit einem
+Token-Topf, der Ziele zählt und je Minute nachwächst (`docs/APP-API.md` „Signal-Budget“); den Schlüsselwechsel nach
+einem Abgang schreibt er den Verbliebenen gut. Jedes Gerät sendet an alle in **einer** Anfrage.
+
+**Nachforderung bei `auth` (2.6, Bugs-DB 2441):** Kommen in kurzer Zeit 16 oder mehr Generationen eines Senders
+(Beitrittssturm), während ein Empfänger ihn noch nicht sieht, passt ein alter gehaltener Schlüssel auf denselben `kid`
+(`n mod 16`) – der Rahmen geht mit `auth` statt `nokey` verloren. Deshalb fordert der Empfänger bei beiden nach (Tabelle
+oben), gedrosselt gegen Stürme: 100 Empfänger, die denselben Sender gleichzeitig verlieren, fragen gestreut über rund
+1 s, und der Sender antwortet gesammelt. Ist der Schlüssel wirklich falsch (kaputter oder böser Sender), bleibt es bei
+höchstens einer Anforderung je 30 s und Empfänger; die Rahmen werden weiter verworfen. Ein größerer `kid`-Raum (z. B.
+`n mod 64`) wäre nicht abwärtskompatibel: Empfänger bis 2.6 verwerfen `kid ≥ 16` (`format`), FrameCryptor in den Apps
+hat `keyRingSize` 16. Er bräuchte eine eigene Fähigkeit in `caps`, die nur gilt, wenn **alle** Endpunkte sie melden.
 
 ## 5. Runensiegel
 
@@ -211,7 +221,7 @@ genauso versiegelt über denselben Weg wie alle Signale; sie ändern keine Schl�
   `fkey` für denselben `kid` überschreibt sie.
 - **Ablauf:** FrameCryptor kann Schlüssel nicht löschen. 3 s nach dem Ereignis, das `newest` erhöht hat (Beitritt bzw.
   erster Rahmen nach `fkey`, ersatzweise Erhalt + 1,5 s), überschreibt die App den Platz der älteren Generation mit 32
-  Zufallsbytes. `need` kommt aus dem Beobachter (`MissingKey`/`DecryptionFailed` länger als 2 s).
+  Zufallsbytes. `need` kommt aus dem Beobachter (`MissingKey`/`DecryptionFailed` länger als 2 s), gedrosselt und gestreut wie in §4 „Nachforderung“.
 - **Wiederholungsschutz** fehlt in FrameCryptor (Unterschied 5 unten). Die Apps bekommen ihn erst mit einem eigenen
   Transformer. Bis dahin ist das ein bekanntes Restrisiko (Knoten könnte alte Rahmen derselben Generation einspielen).
 
