@@ -251,11 +251,11 @@ def part_rt27():
        status(tools.call, t, "update_row", {"id": row, "rev": rev, "properties": {"Erledigt": False}})[0] == 409)
     # Bugs-DB 2351: nur Eigenschaften geaendert -> props_rev (rev bleibt); Plan haelt rev + props_rev fest
     d0 = api_v1.page_read(FULL_A, row)[1]
-    api_v1.row_update(FULL_A, row, {"properties": {"Erledigt": True}})          # Person aendert dazwischen nur eine Eigenschaft
+    api_v1.row_update(FULL_A, row, {"properties": {"Erledigt": False}})         # Person aendert dazwischen nur eine Eigenschaft (war True)
     d1 = api_v1.page_read(FULL_A, row)[1]
     ok("2351: Eigenschaft geaendert -> props_rev+1, rev gleich", d1["props_rev"] == d0["props_rev"] + 1 and d1["rev"] == d0["rev"], (d0, d1))
     ok("2351: update_row: dazwischen nur Eigenschaften geaendert -> 409",
-       status(tools.call, t, "update_row", {"id": row, "rev": d0["rev"], "props_rev": d0["props_rev"], "properties": {"Erledigt": False}})[0] == 409)
+       status(tools.call, t, "update_row", {"id": row, "rev": d0["rev"], "props_rev": d0["props_rev"], "properties": {"Erledigt": True}})[0] == 409)
     ok("2351: alter Plan ohne props_rev prueft nur rev (wie bisher)",
        status(tools.call, t, "update_row", {"id": row, "rev": d1["rev"], "properties": {"Erledigt": False}})[0] == 200)
     # zwei Schritte eines Auftrags auf dieselbe Zeile: beide mit dem Stand vor Schritt 1
@@ -266,7 +266,7 @@ def part_rt27():
     ok("2351: zwei update_row nacheinander auf dieselbe Zeile (eigene Aenderung) klappen", s1[0] == 200 and s2[0] == 200, (s1, s2))
     ok("2351: Antwort nennt props_rev", '"props_rev"' in s1[1], s1)
     d3 = api_v1.page_read(FULL_A, row)[1]
-    api_v1.row_update(FULL_A, row, {"properties": {"Erledigt": True}})          # fremde Aenderung zwischen Schritt 2 und 3
+    api_v1.row_update(FULL_A, row, {"properties": {"Erledigt": True}})          # fremde Aenderung zwischen Schritt 2 und 3 (Stand war False)
     ok("2351: fremde Aenderung nach den eigenen Schritten -> 409",
        status(tools.call, t, "update_row", dict(a2, properties={"Erledigt": False}))[0] == 409)
     ok("2351: MCP get_page nennt props_rev der Zeile", '"props_rev"' in tools.call(FULL_A, "get_page", {"id": row}))
