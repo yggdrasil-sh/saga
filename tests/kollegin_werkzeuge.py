@@ -102,9 +102,16 @@ def part_registry():
     ok("gesperrt: Papierkorb, Archiv, Ersetzen, Bloecke, Widget, Schema, Termine aendern/loeschen, Kommentar, Bild, Hochladen",
        not kol & {"trash_page", "archive_page", "replace_page_content", "update_block", "update_widget", "update_database_schema",
                   "update_event", "delete_event", "add_comment", "get_image", "upload_image"})
-    # recall (2581), recall_used (2603) = Gedaechtnis: genau diese Namen ausgenommen (nicht jedes "...recall...")
-    bad = [x.name for x in tools.REGISTRY if x.name not in ("recall", "recall_used") and re.search(r"share|invite|role|call|tel", x.name)]
-    ok("RT-01: kein Werkzeug share|invite|role|call|tel (recall/recall_used = Gedaechtnis)", not bad, bad)
+    # RT-01: Namen in Woerter (an "_") zerlegen, nur ganze Woerter share|invite|role|call|tel (auch Mehrzahl) zaehlen.
+    # "recall", "recall_used", "recall_eval" (Gedaechtnis, 2581/2603) enthalten nur die Silbe "call" und treffen so nie;
+    # echte call_*, *_call, share_*, invite_* fallen weiter auf.
+    sperr = re.compile(r"^(share|invite|role|call|tel)s?$")
+    bad = [x.name for x in tools.REGISTRY if any(sperr.match(w) for w in x.name.split("_"))]
+    ok("RT-01: kein Werkzeug mit Wort share|invite|role|call|tel (recall* = Gedaechtnis)", not bad, bad)
+    probe = ["call_phone", "phone_call", "share_page", "invite_user", "set_role", "tel_send"]
+    ok("RT-01: Muster erkennt echte Kandidaten, aber nicht recall*",
+       all(any(sperr.match(w) for w in n.split("_")) for n in probe)
+       and not any(sperr.match(w) for n in ("recall", "recall_used", "recall_eval") for w in n.split("_")))
     ok("Klassen: Lesen = nicht schreibend, Kollegin nur read/own (nach aussen in K-A: keine)",
        all((x.klass == "read") == (not x.write) for x in tools.REGISTRY) and all(x.klass in ("read", "own") for x in tools.for_kollegin()))
     ok("Rueckgaengig-Klasse je schreibendem Werkzeug (undo|delete_only|final), Lesen ohne",

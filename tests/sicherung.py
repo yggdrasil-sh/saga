@@ -315,8 +315,8 @@ try:
             spec = importlib.util.spec_from_file_location("db_v250", v25_src)
             v25 = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(v25)
-    NEW26 = ("contact", "contact_addr", "job", "job_step", "job_wait", "job_event", "job_change", "user_status", "ai_units", "mem_vec",
-             "mem_link", "mem_trace", "mem_link_log")                       # 2.6 (Bugs-DB 2603): Schattenmodus
+    NEW26 = ("ai_act_token", "ai_turn", "contact", "contact_addr", "job", "job_step", "job_wait", "job_event", "job_change", "user_status", "ai_units", "mem_vec",
+             "mem_link", "mem_trace", "mem_link_log")                       # 2.6 (Bugs-DB 2603): Schattenmodus; ai_turn/ai_act_token (2904) haengen per Fremdschluessel an job
     COL26 = (("note", "updated_actor"), ("note_version", "actor_kind"), ("note_version", "actor"),
              ("note_version", "on_behalf_of"), ("notification", "actor_kind"), ("notification", "actor"),
              ("notification", "on_behalf_of"), ("chat_call", "hold"), ("push_sub", "topic"), ("chat_call", "lim"))
