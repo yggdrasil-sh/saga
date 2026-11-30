@@ -38,6 +38,12 @@ function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : '
   const S = new H.Switcher({ node: 'cur', now: 0 });
   ok('2345: Switcher wechselt nicht auf duenne Probe', S.observe(100000, cur, [{ node: 'a', score: H.scoreSure(thin, c) }]) === null && S.observe(130000, cur, [{ node: 'a', score: H.scoreSure(thin, c) }]) === null);
   ok('2345: curRtts: duenne frische Probe -> eigene Pings', H.curRtts(thin, [20, 21, 20, 22]).length === 4);
+  // Pruefer: alle duenn (hohe Last) -> nach roher Punktzahl, unerreichbare trotzdem zuletzt (sonst kostet hornTry erst eine Frist)
+  const r2 = H.rank([{ node: 'x' }, { node: 'a' }, { node: 'b' }], { x: { ok: false, rtts: [] }, a: { ok: true, rtts: [40] }, b: { ok: true, rtts: [20, 20] } }, true, false);
+  ok('2345: alle duenn: b (20) vor a (40) vor unerreichbarem x', r2.map(x => x.cand.node).join() === 'b,a,x', r2.map(x => x.cand.node));
+  // Pruefer: der Rueckweg auf UDP (2201, back) bleibt bei duenner Probe moeglich (calls.js hornMon: back -> score statt scoreSure)
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'static', 'calls.js'), 'utf8');
+  ok('2345: calls.js: Rueckweg-Kandidat mit score, sonst scoreSure', /score: bk \? H\.L\.score\(m\[c\.node\], c, true, fd\) : H\.L\.scoreSure\(/.test(src));
 }
 
 const m = (rtts, udp) => ({ ok: true, rtts, udp: udp === undefined ? null : udp });

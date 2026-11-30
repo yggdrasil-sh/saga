@@ -4655,7 +4655,9 @@
                                      tcp: cc.tcp, tls: cc.tls, ws: cc.ws, frames: cc.frames }, true, fd);
           // Bugs-DB 2201: Rueckweg vom Knoten ohne UDP (Tunnel/Rahmen-Weg) zu einem Knoten mit UDP-Antwort (horn.js back)
           var x = H.sw.observe(Date.now(), curScore, others.map(function (c) {
-            return { node: c.node, score: H.L.scoreSure(m[c.node], c, true, fd), back: !!(H.L.back && H.L.back(cur.path, cc, c, m[c.node], true)) };
+            // 2345: Mindestzahl Pings nur fuer 'besser'; der Rueckweg auf UDP (2201) bleibt wie bisher (unter Last oft duenne Probe)
+            var bk = !!(H.L.back && H.L.back(cur.path, cc, c, m[c.node], true));
+            return { node: c.node, score: bk ? H.L.score(m[c.node], c, true, fd) : H.L.scoreSure(m[c.node], c, true, fd), back: bk };
           }).filter(function (o) { return !cpuHold || o.back; }));
           if (x) hornSwitch(R, 'better', { to: x.to });
         });

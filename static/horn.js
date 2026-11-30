@@ -90,11 +90,14 @@
     return m && m.rtts && m.rtts.length >= K.MIN_PINGS ? score(m, cand, devUdp, devFrames) : Infinity;
   }
   // Kandidaten nach Punktzahl (unerreichbare zuletzt, bei Gleichstand die Reihenfolge des Servers)
+  // 2345: duenn gemessene (score sicher = Infinity) nach den sicheren, untereinander nach roher Punktzahl, vor den unerreichbaren
   function rank(cands, meas, devUdp, devFrames) {
     return cands.map(function (c, i) {
       var m = meas[c.node];
-      return { cand: c, m: m || null, score: scoreSure(m, c, devUdp, devFrames), i: i };
-    }).sort(function (a, b) { return a.score === b.score ? a.i - b.i : a.score - b.score; });
+      return { cand: c, m: m || null, score: scoreSure(m, c, devUdp, devFrames), raw: score(m, c, devUdp, devFrames), i: i };
+    }).sort(function (a, b) {
+      return a.score !== b.score ? a.score - b.score : a.raw !== b.raw ? a.raw - b.raw : a.i - b.i;
+    });
   }
   function better(cur, other) {
     if (!isFinite(other)) return false;
