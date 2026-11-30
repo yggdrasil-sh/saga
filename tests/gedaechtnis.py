@@ -931,6 +931,31 @@ def _part_ew(m, q, D):
     pg("UPDATE user_kv SET v='kaputt' WHERE uid=? AND k=?", (A, memory.EW_KV))
     r2 = rec(A, q, now=T1 + 100)
     ok("kaputter Konto-Wert: recall laeuft, Wert neu (1)", r2["treffer"] and kv() == {"n": 1.0, "at": T1 + 100}, kv())
+    # Pruefung 2807 B3: gleichzeitige gezaehlte recalls (mehrere Sitzungen/Hooks) - keine verlorenen Updates, kein Deadlock
+    import threading
+    pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
+    pg("UPDATE user_kv SET v=? WHERE uid=? AND k=?", (json.dumps({"n": 0, "at": T1 + 150}), A, memory.EW_KV))
+    errs, NP = [], 8
+
+    def par():
+        try:
+            rec(A, q, now=T1 + 150)
+        except Exception as ex:  # noqa: BLE001
+            errs.append(repr(ex))
+    th = [threading.Thread(target=par) for _ in range(NP)]
+    for t_ in th:
+        t_.start()
+    for t_ in th:
+        t_.join(60)
+    ok(f"{NP} gleichzeitige recalls: Konto-Abrufe {NP}, gezeigte Zeilen ein_ew {NP} (keine verlorenen Updates)",
+       not errs and abs(kv()["n"] - NP) < 1e-6 and all(abs(ew(i)[0] - NP) < 1e-6 for i in shown), (errs, kv(), [ew(i) for i in shown]))
+    dt = []
+    with db.connect() as c:
+        for k in range(20):
+            t_ = time.perf_counter()
+            memory._ew_recall(c, A, [(i, 0, True) for i in shown], T1 + 150 + k, memory.WEIGHTS)
+            dt.append((time.perf_counter() - t_) * 1000)
+    note(f"Leistung Zaehler je gezaehltem recall ({len(shown)} Zeilen): Median {statistics.median(dt):.1f} ms, max {max(dt):.1f} ms")
     # Platzhalter: Zeile ohne mem_vec (wie Trigramme / noch kein Vektor) - hits aus "Abrufe", danach Neu-Einbetten behaelt die Zaehler
     mx = m[0]
     h0 = pg("SELECT hits FROM mem_vec WHERE note_id=?", (mx,))[0][0]      # spaetere Teile erwarten den Zaehlerstand
