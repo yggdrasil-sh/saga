@@ -893,6 +893,8 @@ try:
        and tool(T, "update_button", page_id=BTP, block_id=BB, index=5, label="x")[0] is True)
     ok("2371 add_button: unbekannte Aktion / fehlendes Ziel / Beschriftung -> Fehler", tool(T, "add_button", page_id=BTP, label="x", action="boese")[0] is True
        and tool(T, "add_button", page_id=BTP, label="x", action="db")[0] is True and tool(T, "add_button", page_id=BTP, label=" ", action="task")[0] is True)
+    st_, d_, _ = rpc(T, "tools/call", {"name": "add_button", "arguments": {"page_id": BTP, "label": "x", "action": "page", "target": "²"}})
+    ok("2371 add_button: Ziel \"²\" -> Eingabefehler statt Serverfehler", st_ == 200 and (d_.get("result") or {}).get("isError") is True, (st_, str(d_)[:200]))
     ok("2371 add_button: Vorlage aus fremder Datenbank -> Fehler", tool(T, "add_button", page_id=BTP, label="x", action="db", target=NDB, template=str(TPL))[0] is True)
     n_bk = len(blocks_of(BTP))
     ok("2371 add_button db: fremde Datenbank (nicht sichtbar) -> not_found, nichts gesetzt", tool(T, "add_button", page_id=BTP, label="x", action="db", target=BP)[1].startswith("not_found")

@@ -881,7 +881,7 @@ def button_data(tok, nid, a, base=None):
     if cur.get("open") not in BTN_OPEN:
         raise Fail(400, t("open: side, left oder center (leer = ganze Seite)"))
     tgt = cur.get("target")
-    if tgt is not None and (isinstance(tgt, bool) or not isinstance(tgt, (int, str)) or not str(tgt).strip().isdigit()):
+    if tgt is not None and (isinstance(tgt, bool) or not isinstance(tgt, (int, str)) or not str(tgt).strip().isdecimal()):   # isdigit: "²" -> int() ValueError
         raise Fail(400, t("ungültige Angabe"))
     tgt = int(tgt) if tgt is not None else None
     out = {"label": cur["label"], "icon": cur.get("icon") or "", "action": act, "target": None, "tpl": None,
