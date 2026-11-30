@@ -30,7 +30,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import app as hk
 import auth
 from db import clean_line, connect as _db
-from saga import ai, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, netmap, publish, push, push_relay, push_stream, sharing, userbackup, weather
+from saga import ai, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, sharing, userbackup, weather
 from saga.core import HSTS, RESTORE_TEST, TZ, BodyLimit, LangMiddleware, SecHeaders, install_lang_ui, lang_switch_response
 from saga.i18n import t
 from version import REPO, VERSION, VERSION_LABEL, channel, newer
@@ -75,6 +75,13 @@ def _me(request):
     info = auth.user_info(uid)
     if not info or not info["is_admin"] or info["epoch"] > float(request.session.get("ep") or 0):
         request.session.clear()
+        return None
+    if mfa_gate.pending(uid):
+        # 2777: Richtlinie verlangt einen zweiten Faktor, das Konto hat (noch) keinen - z. B. gerade eingeschaltet: aus der
+        # Admin-Sitzung wird der Einrichtungs-Schritt wie nach der Anmeldung (15 Minuten, keine Admin-Rechte)
+        request.session.clear()
+        request.session.update(amfs_u=uid, amfs_at=int(time.time()), amfs_auto=1)
+        print(f"admin: {uid} ohne verlangten zweiten Faktor -> Einrichtung", flush=True)
         return None
     return info
 
@@ -204,6 +211,8 @@ def lang_switch(request: Request):
 def login(request: Request):
     if _me(request):
         return _go("/")
+    if request.session.get("amfs_auto") and _setup_pending(request):      # 2777: Sitzung eben zur Einrichtung umgestellt
+        return _go("/login/2fa/setup")
     return _page(request, "login.html")
 
 

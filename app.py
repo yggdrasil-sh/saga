@@ -16,7 +16,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
@@ -26,6 +26,7 @@ from version import API_LEVEL, BUILD, FEATURES, LIVE_FEATURE, MIN_APP, VERSION, 
 
 from saga import app_api, app_login, bookorbit, bookorbit_pages, calendars, comments, csv_export, dashboard, databases, files, immich, links, page_tools, page_widgets, pages, publish, sharing, tasks, web_auth
 from saga import ai, ai_chat, avatars, calls, chat, chat_files, federation, horn, horn_ops, i18n, live, mfa, notify, push, push_stream
+from saga import mfa_gate                   # 2777: strenge 2FA-Sperre (Erlaubnisliste) als Abhaengigkeit jeder Route
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
 from saga import fed_collab                 # 2.5 (P3-E7): live mitschreiben ueber Servergrenzen (collab1)
@@ -171,7 +172,10 @@ async def lifespan(_app):
     gc_task.cancel()
 
 
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+# 2777: Konto mit offener Pflicht-Einrichtung des zweiten Faktors erreicht nur die Erlaubnisliste (saga/mfa_gate.py) -
+# als Abhaengigkeit JEDER Route (auch kuenftiger), geprueft nach dem Routing (Route statt Adress-Praefix)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(mfa_gate.gate)])
+app.add_exception_handler(mfa_gate.SetupRequired, mfa_gate.handler)
 # 2.5 (P3 Stufe 2): WebSocket /api/collab - innerhalb der SessionMiddleware (Cookie-Anmeldung), ohne FastAPI-Routing
 app.add_middleware(collab.Front)
 app.add_middleware(LangMiddleware, session_key="uid")      # vor SessionMiddleware registriert = laeuft danach (kennt die Sitzung)

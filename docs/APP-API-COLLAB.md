@@ -39,6 +39,7 @@ alle 25 s erneut (sonst `bye` und Schließen).
 |---|---|---|
 | 4403 | Live ist aus (`notes.live`) | Stufe 1, erst nach Neuladen von `/api/version` wieder versuchen |
 | 4401 | nicht angemeldet / Sitzung bzw. Gerät ungültig | neu anmelden, bis dahin Stufe 1 |
+| 4430 | Admin verlangt einen zweiten Faktor, das Konto hat keinen (2777) | nicht neu verbinden; Hinweis „Im Browser einrichten“ (docs/APP-API.md, `mfagate1`) |
 | 4400 | `Origin` falsch (Web) | Fehler im Client – Stufe 1 |
 | 4426 | Protokollfehler (Textrahmen, kaputter Rahmen) | Fehler im Client – Stufe 1 |
 | 4429 | zu viele Verbindungen bzw. Puffer voll (langsamer Client) | nach 5–30 s (zufällig) neu verbinden |

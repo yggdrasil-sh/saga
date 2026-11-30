@@ -24,6 +24,7 @@ Anmeldung: 'Authorization: Bearer hkd_...' (Geraete-Schluessel der App). Schlies
   4404 kein Abo "stream" fuer dieses Geraet / Weg abgeschaltet   -> Abo neu anlegen (POST /api/push/subscriptions)
   4409 eine neuere Verbindung desselben Geraets hat uebernommen   -> nicht sofort zurueckdraengen
   4429 zu viele Verbindungsaufbauten                              -> spaeter
+  4430 Admin verlangt einen zweiten Faktor, das Konto hat keinen   -> nicht neu verbinden, Hinweis "im Browser einrichten"
   1012 Server startet neu                                         -> mit kurzer, zufaelliger Wartezeit neu verbinden
 Laeuft im Saga-Prozess (asyncio, uvicorn). Mit saga-media davor wird die Verbindung nur durchgereicht."""
 import asyncio
@@ -34,7 +35,7 @@ import time
 
 import auth
 from db import connect as _db
-from saga import clientos, core
+from saga import clientos, core, mfa_gate
 
 PATH = "/api/push/stream"
 KEEP = 100                            # unbestaetigte Mitteilungen je Abo (darueber: die aeltesten weg)
@@ -44,6 +45,7 @@ MAX_TOTAL = max(10, int(os.environ.get("PUSH_STREAM_MAX", "20000")))
 F_MSG, F_ACK, F_PING, F_PONG = 1, 2, 3, 4
 PONG = bytes([F_PONG])
 C_AUTH, C_NOSUB, C_REPLACED, C_RATE, C_RESTART = 4401, 4404, 4409, 4429, 1012
+C_MFA = 4430                          # 2777: Einrichtung des zweiten Faktors verlangt (saga.mfa_gate.WS_CLOSE)
 FRAME_MAX = 16384                       # groesster Rahmen der App (Lebenszeichen, Bestaetigungen)
 
 _S = {"loop": None}
@@ -188,6 +190,8 @@ def _still_ok(uid, did, sid):
     """Beim Ping (hoechstens alle CHECK s): Geraet, Konto und Abo gibt es noch?"""
     if auth.user_info(uid) is None:
         return C_AUTH
+    if mfa_gate.pending(uid):
+        return C_MFA
     with _db() as c:
         if not c.execute("SELECT 1 FROM device_login WHERE id=? AND uid=?", (did, uid)).fetchone():
             return C_AUTH
@@ -316,6 +320,9 @@ async def _serve(scope, receive, send):
     from saga import push                     # hier: push importiert dieses Modul
     if not uid:
         await ws.close(C_AUTH)
+        return
+    if await asyncio.to_thread(mfa_gate.pending, uid):       # 2777: Einrichtung des zweiten Faktors verlangt (ganz aussen,
+        await ws.close(C_MFA)                                 # ohne Routing - dieselbe Pruefung wie saga.mfa_gate)
         return
     if not _rate_ok(did) or (len(_conns) >= MAX_TOTAL and sid not in _conns):
         await ws.close(C_RATE)

@@ -3689,7 +3689,9 @@ Kopf `Authorization: Bearer hkd_…`. Danach nur Binär-Rahmen, das erste Byte i
 - **Schließen (Code nach dem Aufbau):** `4401` Anmeldung ungültig (Gerät abgemeldet, Konto gesperrt) – nicht neu
   verbinden; `4404` kein `stream`-Abo bzw. Weg abgeschaltet – `GET /api/push` prüfen, ggf. neu anmelden; `4409` eine
   neuere Verbindung desselben Geräts hat übernommen – nicht zurückdrängen; `4429` zu viele Aufbauten (mehr als 12 je
-  Minute) – mit Wartezeit; `1012` Server startet neu – nach kurzer, zufälliger Wartezeit neu verbinden.
+  Minute) – mit Wartezeit; `1012` Server startet neu – nach kurzer, zufälliger Wartezeit neu verbinden; `4430` (2777)
+  der Admin verlangt einen zweiten Faktor, das Konto hat keinen – nicht neu verbinden, Hinweis zeigen (Abschnitt
+  „Verlangter zweiter Faktor: strenge Sperre“).
 - Hinter `saga-media` (Container) wird die Verbindung als schlanker Tunnel durchgereicht; ein Reverse Proxy davor muss
   ruhende WebSocket-Verbindungen mindestens 30 min offen lassen (Anleitung, Abschnitt Reverse Proxy).
 
@@ -4494,3 +4496,50 @@ ignorieren.
   `contacts.contact_for(c, uid, kind, value)` (Wert schon normalisiert, z. B. E.164) bzw. `contacts.addresses(c, uid,
   id)`. Die Status-Ausnahmen `{type: "contact"}` und `{type: "e164"}` sind reserviert und bleiben bis dahin `400`
   (`user_status.EXC_RESERVED`); wer sie freischaltet, löst sie über `contact_for()` auf.
+
+## Verlangter zweiter Faktor: strenge Sperre (2.6, Bugs-DB 2777, `mfagate1`)
+
+Verlangt die Richtlinie (Admin-Bereich › Allgemein › „2FA verlangen“: Admins bzw. alle) für ein Konto einen zweiten
+Faktor und hat das Konto noch keinen Passkey und keine Authenticator-App, erreicht **jeder** Zugang dieses Kontos nur
+noch eine feste Erlaubnisliste (`saga/mfa_gate.py`, `ALLOW`). Das gilt auch für Sitzungen, Geräte und Schlüssel, die
+schon vor dem Einschalten bestanden. SSO-Konten sind nie betroffen (den Faktor prüft der Anbieter).
+
+**Erlaubt:** Einrichtung (`GET /security`, `GET /api/account/security`, `POST /api/account/security/options|confirm`,
+`POST /api/account/passkeys/options`, `POST /api/account/passkeys`, `PATCH|DELETE /api/account/passkeys/{id}`,
+`POST /api/account/totp/setup|confirm`, `DELETE /api/account/totp`, `POST /api/account/recovery`), Abmelden
+(`GET|POST /logout`, `POST /app/forget`), Anmelden bzw. Konto wechseln (`/login…`, `/login/sso`, `/auth/callback`,
+`GET /app/login`, der erste Schritt von `GET /oauth/authorize` ohne `r=`), dazu `/static/…`, `/i18n/{lang}.js`,
+`/manifest.webmanifest`, `/lang`, `/healthz`, `/api/version` und `POST /api/client/log`.
+
+**Alles andere** (auch künftige Endpunkte) lehnt der Server an einer Stelle ab:
+
+| Weg | Antwort |
+|---|---|
+| Browser-Navigation (GET/HEAD bzw. Formular-POST ohne `X-Saga`, ohne `Authorization`) | `303` nach `/security`; das Ziel bleibt als sicheres „Weiter“ erhalten (gleiche Regeln wie nach der Anmeldung) |
+| API, Apps, MCP, `/api/v1`, OAuth-Zugriffstoken, Medien-Token | `403 {"error": "<Text>", "code": "mfa_setup_required", "mfa_setup": true, "url": "<BASE_URL>/security"}` |
+| `POST /app/resume` (Geräte-Schlüssel im Körper) | dieselbe `403`; der Geräte-Schlüssel bleibt gültig |
+| WebSocket-Routen (z. B. `/api/horn/ctl`) | Ablehnung vor dem Aufbau (HTTP 403) |
+| WebSocket `/api/collab`, `/api/push/stream` | nach dem Aufbau Schließcode `4430`; eine laufende Verbindung von `/api/collab` endet bei der Nachprüfung mit `4401`, `/api/push/stream` beim nächsten Lebenszeichen-Check mit `4430` |
+
+`/app/exchange`, `/app/pair`, `/app/device`, `POST /api/settings/tokens` und die OAuth-Zustimmung antworteten schon
+vorher so (Bugs-DB 2710) und tragen jetzt ebenfalls `code: "mfa_setup_required"`. Server-zu-Server-Wege
+(Föderation, `/internal/…`, Knoten) bringen keine Kennung einer Person mit und bleiben offen. Nach der Einrichtung
+gilt der Zugang sofort wieder (dieselbe Sitzung, dieselben Schlüssel); setzt ein Admin die Faktoren zurück, greift die
+Sperre nach höchstens 10 Sekunden. `mfagate1` steht in `features` von `GET /api/version`.
+
+**Was Apps tun sollen (iOS, Android, Linux, Mac):**
+- `403` mit `code == "mfa_setup_required"` (bzw. `mfa_setup: true`) ist **kein** Rechte- oder Anmeldefehler: nichts
+  löschen (keinen Geräte-Schlüssel, keinen App-Schlüssel, keine Zwischenspeicher, Chat nicht abschalten), nicht
+  `/app/resume` versuchen, nicht wiederholen. Stattdessen einen eigenen Zustand „Zweiter Faktor nötig“ zeigen:
+  `error` als Text, Knopf „Im Browser einrichten“ öffnet `url` (am besten mit `?user=<Anmeldename>`, siehe
+  Einstellungen › Sicherheit), dazu „Abmelden“ (`POST /app/forget`).
+- Auch `POST /app/resume` kann diese `403` liefern – dann den Geräte-Schlüssel **behalten** (bisher löschen alle Apps
+  ihn bei 401/403 und melden ab).
+- WebSocket-Schließcode `4430` (Push-Verbindung, Live-Bearbeiten): nicht neu verbinden, denselben Zustand zeigen.
+- Zurück aus dem Browser (App wieder im Vordergrund) bzw. auf „Erneut prüfen“: `POST /app/resume` bzw. die
+  abgewiesene Anfrage wiederholen – `200` heißt eingerichtet, dann normal weitermachen (Push-Verbindung neu
+  aufbauen); wieder `403 mfa_setup_required` heißt noch offen. Mit gültiger Sitzung zeigt auch
+  `GET /api/account/security` den Stand (`required`, `enabled`).
+- Ältere Server: kein `code`, nur `mfa_setup: true` an einzelnen Endpunkten (2710) – gleich behandeln.
+- Ältere Apps: `/app/resume` mit `403` lässt sie wie bisher abmelden; die neue Anmeldung im Browser führt dann über
+  die Einrichtung zurück in die App.

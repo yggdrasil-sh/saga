@@ -57,6 +57,7 @@ einstellbar). Darüber: `429` mit `Retry-After` (Sekunden).
 | 400 | `bad_request` | Eingabe ungültig (Meldung sagt, was) |
 | 401 | `unauthorized`, `expired` | Token fehlt, ist falsch, widerrufen oder abgelaufen |
 | 403 | `insufficient_scope`, `forbidden`, `api_disabled` | Bereich fehlt, Rolle reicht nicht, API für das Konto aus |
+| 403 | `mfa_setup_required` | der Admin verlangt einen zweiten Faktor, das Konto hat noch keinen – erst im Browser unter `url` (`/security`) einrichten; gilt für `sga_` und OAuth-Zugriffstoken (MCP) gleichermaßen |
 | 404 | `not_found` | gibt es nicht oder nicht für diesen Token |
 | 409 | `conflict` | Seite wurde inzwischen geändert (`rev`) bzw. Höchstzahl erreicht |
 | 413 | `too_large` | Inhalt oder Datei zu groß |

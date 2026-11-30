@@ -1,0 +1,282 @@
+"""Strenge 2FA-Sperre als Erlaubnisliste (Bugs-DB 2777, Entscheidung 30.11.).
+
+Verlangt die Richtlinie (Admin-Bereich > Allgemein > "2FA verlangen") fuer ein Konto einen zweiten Faktor und hat das
+Konto noch keinen, erreicht jede Anfrage dieses Kontos nur noch die Erlaubnisliste ALLOW: die Einrichtung selbst
+(/security und ihre APIs), Abmelden, Anmelden (Konto wechseln) und das Noetigste fuer diese Seiten. Alles andere lehnt
+EINE Stelle ab - die Abhaengigkeit gate(), die app.py fuer jede Route setzt (FastAPI(dependencies=...)):
+  - Navigation im Browser (HTML): 303 auf /security; das Ziel bleibt als sicheres mfa_next erhalten (web_auth._next,
+    Bugs-DB 2343), "Weiter" fuehrt nach der Einrichtung dorthin.
+  - API, Apps, MCP, OAuth-Zugriffstoken: 403 {"error", "code": "mfa_setup_required", "mfa_setup": true, "url"}.
+  - WebSocket-Routen: Schliessen vor dem Aufbau (HTTP 403) mit Code WS_CLOSE.
+
+Geprueft wird die Route, die der Router gewaehlt hat (scope["route"]: Pfad-Schablone, Methode und Modul des Endpunkts),
+nie ein Praefix der rohen Adresse - //, %2e, Schraegstriche am Ende, HEAD/OPTIONS fuehren hoechstens zu einer anderen
+(gesperrten) oder keiner Route. Neue Endpunkte sind automatisch gesperrt (tests/zweifaktor_sperre.py geht alle Routen
+durch).
+
+Wer ist die Anfrage? Jede Kennung, die eine Person mitbringt, zaehlt - ist eine davon gesperrt, gilt die Sperre:
+Sitzungs-Cookie (Web, Apps nach /app/resume), Authorization: Bearer hkd_ (Geraet), hk_ (App-Schluessel), sga_ (API,
+auch X-API-Key/X-Saga-Token), sgo_ (OAuth-Zugriffstoken fuer MCP) und X-Saga-Media-Token. Server-zu-Server
+(Foederation mit Signatur, /internal/ mit internem Schluessel, Knoten) bringt keine dieser Kennungen mit und bleibt offen.
+
+Ausserhalb des Routings (eigene ASGI-Wege) rufen dieselbe Pruefung pending(): WebSocket /api/collab (saga.collab) und
+/api/push/stream (saga.push_stream). Die frueheren Einzelpruefungen (Bugs-DB 2710: /oauth/authorize, /app/handoff,
+/app/device, /api/settings/tokens, Code-Tausch) bleiben als zweite Linie. Der Admin-Bereich (eigener Port, admin.py)
+nutzt pending() fuer bestehende Admin-Sitzungen.
+
+Kosten: Richtlinie "niemand" (Standard) = ein Blick in den Einstellungs-Zwischenspeicher je Anfrage, keine Datenbank.
+Sonst Erlaubnisliste zuerst, dann die Kennungen (im Thread); "hat einen Faktor" merkt sich OK_TTL Sekunden."""
+import asyncio
+import json
+import time
+
+from fastapi.requests import HTTPConnection
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.datastructures import Headers
+
+import auth
+from db import connect as _db
+from saga import mfa
+from saga.core import BASE_URL, _navigation, _tok_hash, t, user_info
+
+CODE = "mfa_setup_required"
+SETUP = "/security"
+WS_CLOSE = 4430                      # WebSocket: Einrichtung verlangt (nicht neu verbinden, bis die Person handelt)
+OK_TTL = 10.0                        # "Konto hat einen Faktor" so lange merken (Zuruecksetzen durch den Admin wirkt danach)
+
+
+def _oauth_start(scope):
+    """GET /oauth/authorize mit den Parametern des Clients legt nur die offene Anfrage an und leitet auf ?r=<id> weiter
+    (gibt nichts heraus). Die Zustimmung (?r=) bleibt gesperrt - deren Ziel ist ein sicheres mfa_next (Bugs-DB 2264)."""
+    q = (scope.get("query_string") or b"").decode("latin-1")
+    return not any(p.split("=", 1)[0] == "r" for p in q.split("&"))
+
+
+# Erlaubnisliste: (Methode, Pfad-Schablone der Route) -> (Modul des Endpunkts, Zusatzbedingung oder None).
+# HEAD zaehlt wie GET (derselbe Endpunkt). Neue Eintraege nur fuer die Einrichtung, Anmelden/Abmelden und Oeffentliches.
+ALLOW = {
+    # Einrichtung (static/security.js, Einstellungen der Apps lesen den Stand)
+    ("GET", "/security"): ("saga.mfa", None),
+    ("GET", "/api/account/security"): ("saga.mfa", None),
+    ("POST", "/api/account/security/options"): ("saga.mfa", None),
+    ("POST", "/api/account/security/confirm"): ("saga.mfa", None),
+    ("POST", "/api/account/passkeys/options"): ("saga.mfa", None),
+    ("POST", "/api/account/passkeys"): ("saga.mfa", None),
+    ("PATCH", "/api/account/passkeys/{pid}"): ("saga.mfa", None),
+    ("DELETE", "/api/account/passkeys/{pid}"): ("saga.mfa", None),
+    ("POST", "/api/account/totp/setup"): ("saga.mfa", None),
+    ("POST", "/api/account/totp/confirm"): ("saga.mfa", None),
+    ("DELETE", "/api/account/totp"): ("saga.mfa", None),
+    ("POST", "/api/account/recovery"): ("saga.mfa", None),
+    # Abmelden (Web, Apps)
+    ("GET", "/logout"): ("saga.web_auth", None),
+    ("POST", "/logout"): ("saga.web_auth", None),
+    ("POST", "/app/forget"): ("saga.app_login", None),
+    # Anmelden bzw. Konto wechseln (eine neue Anmeldung ersetzt die Sitzung; die Pflicht gilt danach wieder)
+    ("GET", "/login"): ("saga.web_auth", None),
+    ("POST", "/login"): ("saga.web_auth", None),
+    ("GET", "/login/2fa"): ("saga.web_auth", None),
+    ("POST", "/login/2fa"): ("saga.web_auth", None),
+    ("POST", "/login/passkey/options"): ("saga.web_auth", None),
+    ("POST", "/login/passkey"): ("saga.web_auth", None),
+    ("GET", "/login/sso"): ("saga.web_auth", None),
+    ("GET", "/auth/callback"): ("saga.web_auth", None),
+    ("GET", "/app/login"): ("saga.app_login", None),
+    ("GET", "/oauth/authorize"): ("saga.oauth", _oauth_start),
+    # Noetigstes fuer diese Seiten (statische Dateien unter /static sind ein Mount ohne Abhaengigkeit)
+    ("GET", "/healthz"): ("app", None),
+    ("GET", "/api/version"): ("app", None),
+    ("GET", "/i18n/{lang}.js"): ("app", None),
+    ("GET", "/manifest.webmanifest"): ("app", None),
+    ("GET", "/lang"): ("saga.web_auth", None),
+    ("POST", "/api/client/log"): ("saga.clientlog", None),       # Fehlerberichte der Einrichtungsseite
+}
+
+
+class SetupRequired(Exception):
+    """Anfrage eines Kontos mit offener Pflicht-Einrichtung ausserhalb der Erlaubnisliste (-> handler)."""
+
+    def __init__(self, uid):
+        super().__init__(uid)
+        self.uid = uid
+
+
+# --- Wer ist gesperrt? ---------------------------------------------------------------------------------------------
+_ok = {}                             # uid -> Zeitpunkt, zu dem das Konto einen Faktor hatte
+
+
+def pending(uid):
+    """Verlangt die Richtlinie fuer uid einen zweiten Faktor, den das Konto noch nicht hat? (wie mfa.setup_needed,
+    mit kurzem Gedaechtnis fuer "hat einen Faktor"; "keinen" wird nie gemerkt - nach der Einrichtung gilt sie sofort)."""
+    if not uid:
+        return False
+    info = user_info(uid)
+    if not info or not mfa.required(info):
+        return False
+    now = time.time()
+    if now - _ok.get(uid, 0) < OK_TTL:
+        return False
+    if mfa.has_mfa(uid):
+        if len(_ok) > 5000:
+            _ok.clear()
+        _ok[uid] = now
+        return False
+    return True
+
+
+def _session_uid(scope):
+    """Angemeldetes Konto der Sitzung (wie core._session_user, ohne die Sitzung anzufassen) oder None."""
+    ses = scope.get("session") or {}
+    uid = ses.get("uid")
+    if not isinstance(uid, str) or not uid:
+        return None
+    info = user_info(uid)
+    try:
+        pwc = float(ses.get("pwc") or 0)
+    except (TypeError, ValueError):
+        return None
+    return uid if info is not None and info["epoch"] <= pwc else None
+
+
+def _token_uid(raw):
+    """Klartext eines Schluessels -> Konto (nur nachsehen: kein "zuletzt benutzt", keine Ratenbegrenzung)."""
+    if not raw or len(raw) > 200:
+        return None
+    if raw.startswith("hkd_"):
+        q = "SELECT uid FROM device_login WHERE hash=?"
+    elif raw.startswith("hk_"):
+        q = "SELECT uid FROM app_token WHERE hash=?"
+    elif raw.startswith(("sga_", "sgo_")):
+        q = "SELECT uid FROM api_token WHERE hash=? AND revoked IS NULL"
+    else:
+        return None
+    with _db() as c:
+        r = c.execute(q, (_tok_hash(raw),)).fetchone()
+    return r[0] if r else None
+
+
+def _media_uid(tok):
+    """X-Saga-Media-Token (saga.chat_files, 15 Minuten) -> Konto, das ihn erzeugt hat, oder None."""
+    if not tok or len(tok) > 600:
+        return None
+    from saga import chat_files                 # hier: chat_files zieht den Chat nach sich
+    try:
+        payload = chat_files._token_payload(tok)
+        uid = json.loads(payload)[1] if payload is not None else None
+    except (ValueError, TypeError, IndexError):
+        return None
+    return uid if isinstance(uid, str) else None
+
+
+def identities(scope):
+    """Alle Konten, als die diese Anfrage auftritt (Sitzung, Bearer-Schluessel, Ausweich-Koepfe, Medien-Token)."""
+    out = []
+    uid = _session_uid(scope)
+    if uid:
+        out.append(uid)
+    h = Headers(scope=scope)
+    hdr = (h.get("authorization") or "").strip()
+    raws = [hdr[7:].strip()] if hdr[:7].lower() == "bearer " else []
+    raws += [(h.get("x-api-key") or "").strip(), (h.get("x-saga-token") or "").strip()]
+    for raw in raws:
+        u = _token_uid(raw)
+        if u and u not in out:
+            out.append(u)
+    u = _media_uid((h.get("x-saga-media-token") or "").strip())
+    if u and u not in out:
+        out.append(u)
+    return out
+
+
+def blocked_uid(scope):
+    """Erstes Konto dieser Anfrage mit offener Pflicht-Einrichtung oder None."""
+    for uid in identities(scope):
+        if pending(uid):
+            return uid
+    return None
+
+
+# --- Erlaubnisliste ------------------------------------------------------------------------------------------------
+def allowed(scope):
+    """Gehoert die Route, die der Router fuer diese Anfrage gewaehlt hat, zur Erlaubnisliste?"""
+    route = scope.get("route")
+    if route is None:
+        return False
+    meth = "WS" if scope.get("type") == "websocket" else scope.get("method", "")
+    meth = "GET" if meth == "HEAD" else meth
+    ent = ALLOW.get((meth, getattr(route, "path_format", None) or getattr(route, "path", "")))
+    if ent is None or getattr(getattr(route, "endpoint", None), "__module__", "") != ent[0]:
+        return False
+    return ent[1] is None or bool(ent[1](scope))
+
+
+def _require_now():
+    """Richtlinie ohne Datenbank, wenn die Einstellungen gerade zwischengespeichert sind (sonst None)."""
+    c = auth._settings_cache
+    if c.get("v") is not None and time.time() - c.get("t", 0) < 5:
+        return mfa.policy().get("require")
+    return None
+
+
+async def gate(conn: HTTPConnection):
+    """Abhaengigkeit jeder Route (app.py): Konto mit offener Pflicht-Einrichtung -> SetupRequired (ausser Erlaubnisliste)."""
+    req = _require_now()
+    if req is None:
+        req = (await asyncio.to_thread(mfa.policy)).get("require")
+    if req == "none":
+        return
+    scope = conn.scope
+    if allowed(scope):
+        return
+    uid = await asyncio.to_thread(blocked_uid, scope)
+    if uid:
+        raise SetupRequired(uid)
+
+
+# --- Antworten -----------------------------------------------------------------------------------------------------
+def block_json():
+    """403 fuer API, Apps, MCP und OAuth (auch die Einzelpruefungen in saga.app_login nutzen diese Antwort)."""
+    return JSONResponse({"error": t("Dein Admin verlangt einen zweiten Faktor – bitte richte zuerst im Browser unter „Anmeldung & Sicherheit“ einen Passkey oder eine Authenticator-App ein."),
+                         "code": CODE, "mfa_setup": True, "url": BASE_URL + SETUP},
+                        status_code=403, headers={"Cache-Control": "no-store"})
+
+
+_NO_PAGE = ("/api/", "/mcp", "/fed/", "/internal/", "/.well-known/", "/i18n/", "/static/", "/_test/")
+
+
+def _page_wanted(request):
+    """Browser-Navigation (Seite bzw. klassisches Formular), keine API/App: dann Weiterleitung statt JSON."""
+    h = request.headers
+    if h.get("x-saga") or h.get("x-hlidskjalf") or h.get("authorization") or h.get("x-api-key") or h.get("x-saga-token"):
+        return False
+    if request.url.path.startswith(_NO_PAGE) or not _navigation(request):
+        return False
+    if request.method in ("GET", "HEAD"):
+        return True
+    ct = (h.get("content-type") or "").split(";")[0].strip().lower()
+    return request.method == "POST" and ct in ("application/x-www-form-urlencoded", "multipart/form-data")
+
+
+def _target(request):
+    """Ziel fuer "Weiter" nach der Einrichtung: dieselbe Pruefung wie beim Anmelden (kein offener Redirect), notfalls
+    nur der Pfad (z. B. /app/handoff ohne den Einmal-Code)."""
+    from saga.web_auth import _next             # hier: web_auth zieht viel nach sich
+    path = request.url.path
+    q = request.url.query
+    nxt = _next(path + ("?" + q if q else "")) if len(q) < 1000 else "/"
+    return _next(path) if nxt == "/" else nxt
+
+
+async def handler(conn, exc):
+    """Ausnahme-Behandlung fuer SetupRequired (app.py): WebSocket schliessen, Browser umleiten, sonst 403 JSON."""
+    if conn.scope.get("type") == "websocket":
+        await conn.close(code=WS_CLOSE)
+        return None
+    ses = conn.scope.get("session")
+    if _page_wanted(conn):
+        if isinstance(ses, dict):
+            ses["mfa_setup"] = 1
+            if conn.method == "GET":
+                ses["mfa_next"] = _target(conn)
+        return RedirectResponse(SETUP, status_code=303, headers={"Cache-Control": "no-store"})
+    return block_json()

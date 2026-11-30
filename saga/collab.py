@@ -34,7 +34,7 @@ from pycrdt import Doc, get_update
 
 import auth
 from db import connect as _db
-from saga import bus, collab_model as model
+from saga import bus, collab_model as model, mfa_gate
 from saga.core import E, _session_user, _tok_hash, device_alive, local_ref, origin_of, t, unnamed, user_info
 from saga.notes import NOTE_TITLE_MAX
 from saga.sharing import RANK, Access, is_remote, names
@@ -1332,10 +1332,18 @@ async def serve(scope, receive, send):
     if not who:
         await _close(send, C_AUTH)
         return
-    uid, kind, check, origin = who
+    uid, kind, check0, origin = who
     if kind == "web" and not _origin_ok(scope):
         await _close(send, C_ORIGIN)
         return
+    # 2777: eigener ASGI-Weg ohne Routing - dieselbe Pruefung wie die zentrale Sperre (saga.mfa_gate), beim Aufbau und
+    # bei jeder Nachpruefung (Richtlinie eingeschaltet, waehrend die Verbindung steht -> wie abgemeldet)
+    if await asyncio.to_thread(mfa_gate.pending, uid):
+        await _close(send, mfa_gate.WS_CLOSE)
+        return
+
+    def check():
+        return check0() and not mfa_gate.pending(uid)
     if sum(len(v) for v in _conns.values()) >= MAX_TOTAL:
         await _close(send, C_LIMIT)
         return

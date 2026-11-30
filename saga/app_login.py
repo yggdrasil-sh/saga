@@ -11,17 +11,16 @@ from db import clean_line, connect as _db
 from fastapi import APIRouter
 from saga.core import (APP_TOKEN_MAX, ASSET_V, BASE_URL, SEC_HEADERS, _api_guard, _bad, _body, _session_user, _set_session, _tok_db,
                        _tok_hash, forget_device, t, title, tmpl, user_info)
-from saga import mfa
+from saga import mfa, mfa_gate
 from saga.web_auth import _auth_page
 
 router = APIRouter()
 
 
 def _mfa_block():
-    """Neue App-Anmeldung (QR-Kopplung), solange die Richtlinie einen Faktor verlangt, den das Konto nicht hat.
-    Bestehende Geraete-Anmeldungen (/app/resume) und Sitzungen bleiben davon unberuehrt."""
-    return JSONResponse({"error": t("Dein Admin verlangt einen zweiten Faktor – bitte richte zuerst im Browser unter „Anmeldung & Sicherheit“ einen Passkey oder eine Authenticator-App ein."),
-                         "mfa_setup": True, "url": BASE_URL + "/security"}, status_code=403, headers={"Cache-Control": "no-store"})
+    """Neue App-Anmeldung (QR-Kopplung, Code-Tausch) bzw. Erneuerung (/app/resume), solange die Richtlinie einen Faktor
+    verlangt, den das Konto nicht hat: 403 mit code mfa_setup_required (2777, wie die zentrale Sperre saga.mfa_gate)."""
+    return mfa_gate.block_json()
 
 
 # =====================================================================================
@@ -276,6 +275,8 @@ async def app_resume(request: Request):
         with _db() as c, c:
             _drop_devices(c, r[1], [r[0]])
         return _bad(t("Kein Zugriff"), 403)
+    if mfa_gate.pending(r[1]):                    # 2777: Geraet bleibt angemeldet, bekommt aber erst nach der Einrichtung
+        return _mfa_block()                       # wieder eine Sitzung (Schluessel steht im Koerper - die Sperre sieht ihn nicht)
     with _db() as c, c:
         c.execute("UPDATE device_login SET last_used=? WHERE id=?", (time.time(), r[0]))
         if key.startswith("hk_") and len(key) <= 120:      # die App nennt ihren Widget-Schluessel -> dem Geraet zuordnen
