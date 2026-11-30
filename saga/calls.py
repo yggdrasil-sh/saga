@@ -513,7 +513,9 @@ def sig_take(key, cost, others, now, mult=1):
     use = min(c, cost)
     rest = cost - use
     b["u"], b["t"] = u, max(now, b["t"])
-    if u + rest > cap:
+    # rest 0 (ganz aus dem Abgangs-Guthaben) passt immer: mit dem Abgang schrumpft die Fassung um SIG_BURST_PEER, ein fast
+    # leerer Topf laege sonst ueber der neuen Fassung und der freie Schluesselwechsel bekaeme doch 429 (Wackler 2436)
+    if rest and u + rest > cap:
         return False, (None if rest > cap else max(1, int(math.ceil((u + rest - cap) / fill))))
     b["u"], b["c"] = u + rest, c - use
     return True, 0

@@ -77,6 +77,14 @@ def main():
     ok("... fkey an 48 frei", CL.sig_take(k, o, o, T0 + 0.7) == (True, 0))
     ok("... fkey-ack an 48 frei", CL.sig_take(k, o, o, T0 + 0.8) == (True, 0))
     ok("... danach wieder normal (429)", CL.sig_take(k, o, o, T0 + 0.9)[0] is False)
+    # Fassung schrumpft mit dem Abgang (o 49 -> 48): ein bis zur alten Fassung geleerter Topf liegt ueber der neuen - der
+    # Wechsel aus dem Guthaben muss trotzdem durchgehen (Wackler in anrufe_signal_ziele.py: 429 mit retry_after 1)
+    k2 = ("c3b", devs[0])
+    CL.sig_take(k2, CL.sig_cap(o + 1), o + 1, T0)
+    CL.sig_leave("c3b", devs, T0 + 0.2)
+    ok("Abgang bei voll genutzter alter Fassung: fkey und fkey-ack an 48 trotzdem frei",
+       CL.sig_take(k2, o, o, T0 + 0.3) == (True, 0) and CL.sig_take(k2, o, o, T0 + 0.4) == (True, 0))
+    ok("... danach wieder 429", CL.sig_take(k2, o, o, T0 + 0.5)[0] is False)
     CL.sig_leave("c3", devs, T0 + 1)
     CL.sig_leave("c3", devs, T0 + 1.1)
     got = sum(CL.sig_take(k, o, o, T0 + 1.2 + i * 0.01)[0] for i in range(4))
