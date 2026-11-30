@@ -543,7 +543,7 @@ def _ctx(c, uid):
         return None
     cols, _ = memory.columns(st[0], b["map"])
     snaps, sens = memory.excluded(c, uid, b["db"], cols, b["map"])
-    return b, cols, snaps, sens
+    return b, cols, snaps | memory.day_sums(c, uid, b["db"]), sens      # 2807 B2: Tageszusammenfassungen wie Schnappschuesse
 
 
 def _pairs_vectors(v, src_ids, bad):

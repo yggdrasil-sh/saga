@@ -672,9 +672,9 @@ def _rows_stamp(c, uid, dbid):
     return (dbid, int(r[0]), float(r[1]))
 
 
-def word_index(c, uid, dbid, cols, snap=None):
+def word_index(c, uid, dbid, cols, snap=None, sums=True):
     """Trigramm-Index der lebenden Zeilen - ohne Schnappschuesse (snap = Options-ID in "Art", 2601: vor CAND_MAX)."""
-    st = _rows_stamp(c, uid, dbid) + (json.dumps({k: (v or {}).get("id") for k, v in cols.items()}), snap)
+    st = _rows_stamp(c, uid, dbid) + (json.dumps({k: (v or {}).get("id") for k, v in cols.items()}), snap, sums)
     with _wlock:
         x = _wcache.get(uid)
         if x is not None and x.stamp == st:
@@ -686,6 +686,8 @@ def word_index(c, uid, dbid, cols, snap=None):
     for nid, title, props, _cr, fmt, body in c.execute(_ROWS_BODY_SQL, (uid, dbid)).fetchall():
         pv = _json_load(props, {})
         if art and isinstance(pv, dict) and pv.get(art) == snap:
+            continue
+        if sums and str(title or "").startswith(CONDENSE_TITLE + " "):      # 2807 B2: Tageszusammenfassungen
             continue
         i = len(x.ids)
         x.ids.append(nid)
@@ -744,7 +746,15 @@ def excluded(c, uid, dbid, cols, mp):
     return sn, se
 
 
-_SNAP_WORDS = re.compile(r"(?<!\w)(?:schnappsch\w*|nickerchen\w*|naps?)(?!\w)", re.I)
+_SNAP_WORDS = re.compile(r"(?<!\w)(?:schnappsch\w*|nickerchen\w*|naps?|tageszusammenfass\w*)(?!\w)", re.I)
+
+
+def day_sums(c, uid, dbid):
+    """2807 B2: ids der lebenden Tageszusammenfassungen (Titel "Tageszusammenfassung JJJJ-MM-TT", s. condense_days). Kein
+    Schnappschuss (wake nimmt sie nie), aber wie Schnappschuesse aus recall, Schatten und aehnlich/Vorschlaegen heraus."""
+    return frozenset(r[0] for r in c.execute(
+        "SELECT id FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL AND archived IS NULL AND is_template=0 "
+        "AND title LIKE ?", (uid, dbid, CONDENSE_TITLE + " %")).fetchall())
 
 
 def wants_snaps(text, mp):
@@ -1348,10 +1358,11 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             raise _db_gone()
         cols, _info = columns(st[0], b["map"])
         snaps, sens = excluded(c, uid, b["db"], cols, b["map"])
+        sums = day_sums(c, uid, b["db"])          # 2807 B2: wie Schnappschuesse, aber nicht in "snaps" (wake/Art bleiben unberuehrt)
         snap_oid = snap_option(cols, b["map"])
         # 2807 B1: Schnappschuesse sonst immer aus der Suche; nur auf ausdrueckliche Anfrage (Stichwort) sind sie Treffer.
         # Dann bleiben Schatten und Zaehler aussen vor (snaps_in): "snaps" bleibt die echte Menge, damit keine Kante entsteht.
-        snaps_in = allow_snaps and bool(snaps) and wants_snaps(text, b["map"])
+        snaps_in = allow_snaps and bool(snaps or sums) and wants_snaps(text, b["map"])
         fill_rows, more = [], False
         if model:
             fill = _missing(c, uid, b["db"], model, RECALL_FILL + 1)
@@ -1405,8 +1416,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                 quelle = "embeddings"
                 rel = v.mat @ qv
                 live = np.ones(len(v.ids), dtype=bool)
-                if snaps and not snaps_in:       # 2601: Schnappschuesse vor CAND_MAX ausschliessen
-                    live = ~np.isin(v.ids, np.fromiter(snaps, dtype=np.int64, count=len(snaps)))
+                if (snaps or sums) and not snaps_in:       # 2601: Schnappschuesse (+ 2807 B2 Tageszusammenfassungen) vor CAND_MAX
+                    gone = snaps | sums
+                    live = ~np.isin(v.ids, np.fromiter(gone, dtype=np.int64, count=len(gone)))
                     rel[~live] = -1.0
                 nl = int(live.sum())
                 mu = float(rel[live].mean()) if nl >= SPEC_N_MIN else MU_DEFAULT
@@ -1415,7 +1427,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                     idx = idx[np.argsort(-rel[idx])[:CAND_MAX]]
                 cand = {int(v.ids[i]): float(rel[i]) for i in idx}
         if quelle == "trigramm":
-            x = word_index(c, uid, b["db"], cols, None if snaps_in else snap_oid)
+            x = word_index(c, uid, b["db"], cols, None if snaps_in else snap_oid, sums=not snaps_in)
             rr = trgm_rel(x, text)
             best = sorted(((s, i) for i, s in rr.items() if s >= w["rel_min_trgm"]), reverse=True)[:CAND_MAX]
             cand = {x.ids[i]: s for s, i in best}
@@ -1457,7 +1469,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             tsh = time.perf_counter()
             sh = memory_shadow.evaluate(c, uid, {
                 "w": w, "quelle": quelle, "now": now, "projekt": projekt, "lim": limit, "text": text, "db": b["db"], "cols": cols,
-                "snaps": snaps, "sens": sens, "cand": cand, "scored": scored, "top": top, "v": v, "rel": rel, "x": x, "rr": rr,
+                "snaps": snaps | sums, "sens": sens, "cand": cand, "scored": scored, "top": top, "v": v, "rel": rel, "x": x, "rr": rr,
                 "n_rows": rows_count(uid), "t_shadow": tsh, "mu": mu, "dauer": dz})
             ms["schatten"] = (time.perf_counter() - tsh) * 1000
         # 2.6 (Bugs-DB 2595): offene Graph-Ansichten der Besitzerin lassen die Treffer kurz pulsieren - nach dem Commit,
@@ -1843,6 +1855,7 @@ def remember(uid, a, tok=None):
     sims, near = [], []                          # near (2807): naechste Erinnerungen ohne Schwelle, fuer Schlagwort-Vorschlaege
     with _db() as c:
         snaps, _sens = excluded(c, uid, b["db"], cols, b["map"])
+        snaps = snaps | day_sums(c, uid, b["db"])          # 2807 B2: Tageszusammenfassungen sind keine Nachbarn
     if model:
         try:
             mat = embed([txt], ec)

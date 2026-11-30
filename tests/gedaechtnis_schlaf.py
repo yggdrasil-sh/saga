@@ -538,6 +538,27 @@ def part_verdichten():
     snaps, _ = excl(U, dbv)
     ok("wake zeigt weiter den neuesten Schnappschuss (nicht die Zusammenfassung); Zusammenfassungen sind keine Schnappschuesse",
        w["schnappschuss"]["id"] == t1 and not (set(sm.values()) & set(snaps)) and set(snaps) == {s3, q2, y1, t1}, (w["schnappschuss"], snaps))
+    # recall: Tageszusammenfassungen wie Schnappschuesse - nur MCP mit Stichwort (allow_snaps), nie sonst (Trigramm und Embeddings)
+    sid = set(sm.values())
+    qtxt = "Gold neu erzeugen Migration pruefen Test schreiben"
+    qex = txt + " Tageszusammenfassung"
+    set_embed(False)
+    h0 = {x["id"] for x in memory.recall(U, qtxt, count=False)["treffer"]}
+    r1 = memory.recall(U, qex, count=False, allow_snaps=True)
+    h1 = {x["id"] for x in r1["treffer"]}
+    h2 = {x["id"] for x in memory.recall(U, qex, count=False)["treffer"]}
+    ok("recall Trigramm: normal keine Tageszusammenfassung; MCP mit Stichwort schon; ohne allow_snaps (REST/Hooks) nie",
+       r1["quelle"] == "trigramm" and not h0 & sid and h1 & sid and not h2 & sid, (r1["quelle"], h0, h1, h2, sid))
+    set_embed(True)
+    memory.sync(U)
+    r0 = memory.recall(U, txt, count=False)
+    e1 = memory.recall(U, txt + " Tageszusammenfassung", count=False, allow_snaps=True)
+    ok("recall Embeddings: normal keine Tageszusammenfassung; MCP mit Stichwort schon",
+       r0["quelle"] == "embeddings" and not {x["id"] for x in r0["treffer"]} & sid and {x["id"] for x in e1["treffer"]} & sid,
+       (r0["quelle"], [x["id"] for x in r0["treffer"]], [x["id"] for x in e1["treffer"]], sid))
+    st_, rm = memory.remember(U, {"titel": "Nachbar", "inhalt": txt, "art": "Fakt"}, tok_obj(U, 5))
+    ok("remember: aehnlich und Schlagwort-Vorschlaege nehmen keine Tageszusammenfassung", st_ == 201
+       and not {x["id"] for x in rm.get("aehnlich", [])} & sid, rm)
     # Idempotenz
     n0 = pg("SELECT count(*), max(updated) FROM note WHERE parent_id=?", (dbv,))[0]
     ok("Idempotent: zweiter Lauf verdichtet nichts", memory.condense_days(U, tok_obj(U, 5)) == 0)
