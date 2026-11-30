@@ -36,7 +36,7 @@ function world(nodes, fed, reach) {
     const avoid = body.avoid || [];
     let ns = nodes.filter(n => avoid.indexOf(n.name) < 0);
     if (fed) ns = ns.filter(n => !n.tunnel).length ? ns.filter(n => !n.tunnel) : ns;
-    log.req.push({ node: body.node || null, avoid: avoid.slice(), got: ns.map(n => n.name) });
+    log.req.push({ node: body.node || null, avoid: avoid.slice(), got: ns.map(n => n.name), t: Date.now() });
     return { ok: true, horn: { candidates: ns.map(cand) } };
   }
   const box = {
@@ -48,7 +48,8 @@ function world(nodes, fed, reach) {
     hornOpen: (R_, c) => reach[c.node] ? Promise.resolve({ node: c.node, cand: c }) : Promise.reject(new Error('Zeitlimit')),
     hornAdopt: (R_, conn) => { R_.horn.cur = conn; log.adopted.push(conn.node); },
     fail: (R_, msg) => { log.failed.push(msg); R_.gone = true; }, remoteEnded: () => { R.gone = true; },
-    setTimeout: (fn, ms) => { log.timers.push(fn); return log.timers.length; }, clearTimeout: () => {},
+    setTimeout: (fn, ms) => { fn.ms = ms; log.timers.push(fn); return log.timers.length; }, clearTimeout: () => {},
+    Date,                                               // dieselbe (fuer Fall 5 verstellbare) Uhr wie horn.js
   };
   vm.runInNewContext(code + '\n;this.hornStart = hornStart; this.hornRetry = hornRetry;', box);
   R.horn = { blk: { candidates: [] }, bad: {}, meas: {}, L: SagaHorn, rcKeep: null, cur: null, log: [], switching: false, rcT: null, rc: null };
@@ -124,6 +125,33 @@ function world(nodes, fed, reach) {
     await w.join(['horn-1']);
     await w.run(3);
     ok('4: horn-1 erreichbar: Beitritt direkt dort, keine Kandidaten-Abfrage', w.log.adopted.join() === 'horn-1' && w.log.req.length === 0, w.log);
+  }
+  // 5. (Pruefer) alle Knoten dauerhaft unerreichbar: kein Sturm gegen /horn, Backoff und 2-min-Grenze greifen weiter,
+  //    am Ende die bisherige Meldung. Uhr verstellt: jeder geplante Versuch laeuft nach seiner Wartezeit.
+  {
+    const now0 = Date.now, t0 = now0.call(Date);
+    let clock = t0;
+    Date.now = () => clock;
+    try {
+      const w = world(FED, true, { 'horn-1': false, 'saga.proxy': false });
+      await w.join(['horn-1']);
+      for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+      let fired = 0;
+      while (!w.R.gone && fired < 200) {
+        const fn = w.log.timers.shift();
+        if (!fn) break;
+        clock += fn.ms || 0; fired++;
+        fn();
+        for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+      }
+      const msg = 'Die Verbindung zum Anruf-Knoten ließ sich nicht wiederherstellen.';
+      ok('5: alle Knoten tot: am Ende die bisherige Meldung', w.log.failed.length === 1 && w.log.failed[0] === msg, { failed: w.log.failed, fired });
+      ok('5: Aufgeben nach ~2 min (Backoff-Grenze), nicht frueher', clock - t0 >= 110000 && clock - t0 <= 125000, { s: (clock - t0) / 1000 });
+      ok('5: begrenzte Zahl geplanter Versuche (Backoff, keine Schleife)', fired > 3 && fired <= 20, { fired });
+      const maxMin = Math.max(...w.log.req.map(r => w.log.req.filter(x => x.t >= r.t && x.t < r.t + 60000).length));
+      ok('5: hoechstens 30 /horn-Abrufe je Minute (Server-Grenze HORN_RATE)', maxMin <= 30, { maxMin, total: w.log.req.length });
+      ok('5: nach dem Aufgeben kein weiterer Versuch geplant', !w.log.timers.length, w.log.timers.length);
+    } finally { Date.now = now0; }
   }
 })().catch(e => ok('Ablauf', false, e && e.stack)).then(() => {
   console.log(`\nHORN-AVOID-2360 ${res.filter(Boolean).length}/${res.length}` + (res.length && res.every(Boolean) ? ' - ALLES GRUEN' : ' - FEHLER'));
