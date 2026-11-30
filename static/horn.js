@@ -439,6 +439,55 @@
     return Math.max(1, Math.min(300, s || 5)) * 1000;
   }
 
+  // 2437: 429 (Ratenbegrenzung) auf POST /signal - fkey/state spaeter erneut senden, statt still zu verlieren. Gleiche Regeln wie
+  // die Apps (SignalBundle/CallRoom): nur fkey/state, Wartezeit retry_after (Sekunden, Body), sonst 1/2/4 s, geklammert auf
+  // 0,5-10 s plus bis 25 % Streuung, hoechstens RATE.MAX Wiederholungen, je Ziel nur der neueste Body.
+  var RATE = { MAX: 3, MIN_MS: 500, MAX_MS: 10000 };
+  // retry_after (Sekunden) eines 429-Fehlers (e.status, e.data = Body); null = fehlt oder ungueltig
+  function rateRetryAfter(e) {
+    if (!e || e.status !== 429 || !e.data) return null;
+    var v = e.data.retry_after;
+    return typeof v === 'number' && isFinite(v) && v > 0 ? v : null;
+  }
+  // Wartezeit in ms vor der naechsten Wiederholung; null = keine mehr. attempt = bisherige Wiederholungen (0 = erste).
+  function rateDelay(retryAfter, attempt, jitter) {
+    if (!(attempt >= 0) || attempt >= RATE.MAX) return null;
+    var base = retryAfter != null ? retryAfter * 1000 : 1000 * Math.pow(2, attempt);
+    base = Math.min(RATE.MAX_MS, Math.max(RATE.MIN_MS, base));
+    var j = Math.min(1, Math.max(0, +jitter || 0));
+    return Math.floor(base * (1 + 0.25 * j));
+  }
+  // Nur Schluessel (fkey) und Zustand (state) lohnen eine Wiederholung; bodies = {ziel: JSON-Text}
+  function resendable(bodies) {
+    var out = {};
+    Object.keys(bodies || {}).forEach(function (d) {
+      var t = null;
+      try { var o = JSON.parse(bodies[d]); t = o && typeof o === 'object' ? o.t : null; } catch (e) { t = null; }
+      if (t === 'fkey' || t === 'state') out[d] = bodies[d];
+    });
+    return out;
+  }
+  // Wartende (wegen 429 zurueckgestellte) Bodies je Ziel: neuerer Body fuer dasselbe Ziel ersetzt den wartenden (park), eine
+  // frische Sendung verdraengt wartende aeltere (supersede); due liefert nach der Wartezeit nur, was nicht ersetzt wurde, der
+  // Anruf noch laeuft (active) und das Ziel noch in der Liste steht (live = Liste der Ziele) und nicht das eigene Geraet ist.
+  function RateQueue() { this.m = {}; this.n = 0; }
+  RateQueue.prototype.park = function (bodies) {
+    var t = ++this.n, m = this.m;
+    Object.keys(bodies).forEach(function (d) { m[d] = { body: bodies[d], token: t }; });
+    return t;
+  };
+  RateQueue.prototype.supersede = function (devs) { var m = this.m; devs.forEach(function (d) { delete m[d]; }); };
+  RateQueue.prototype.due = function (token, live, here, active) {
+    var m = this.m, out = {};
+    Object.keys(m).forEach(function (d) {
+      if (m[d].token !== token) return;
+      if (active && live.indexOf(d) >= 0 && d !== here) out[d] = m[d].body;
+      delete m[d];
+    });
+    return out;
+  };
+  RateQueue.prototype.clear = function () { this.m = {}; };
+
   // 2.5 Y (Pruefer pruef-yg F2): die Probe des schnellen UDP-Beitritts (hornStart "join", UDP sofort, Probe parallel)
   // gehoert zu genau einem Knoten. Ein Wiederaufbau binnen der Probezeit (anderer Knoten, noch ohne eigene Messung) nimmt
   // sie nicht - sonst setzte die fremde Probe die UDP-Frist auf 0 (UDP sofort aufgegeben) bzw. liesse auf sie warten.
@@ -470,7 +519,8 @@
   var api = { K: K, median: median, jitter: jitter, loadMs: loadMs, score: score, scoreSure: scoreSure, rank: rank, better: better, back: back, backBetter: backBetter, Switcher: Switcher,
               closeOld: closeOld, cols: cols, tiles: tiles, lastN: lastN, quality: quality, hyst: hyst, QualityWin: QualityWin, pathName: pathName, bend: bend, bendable: bendable, ways: ways, streamPath: streamPath,
               TxGov: TxGov, txPlan: txPlan, RC: RC, Reconnect: Reconnect, reconnectList: reconnectList, retryAfterMs: retryAfterMs,
-              fastProbe: fastProbe, curRtts: curRtts, cpuHold: cpuHold, SIG: SIG, sigKind: sigKind };
+              fastProbe: fastProbe, curRtts: curRtts, cpuHold: cpuHold, SIG: SIG, sigKind: sigKind,
+              RATE: RATE, rateRetryAfter: rateRetryAfter, rateDelay: rateDelay, resendable: resendable, RateQueue: RateQueue };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SagaHorn = api;
 })(typeof self !== 'undefined' ? self : this);

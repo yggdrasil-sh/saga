@@ -513,5 +513,35 @@ ok('Weg: udp -> UDP, tcp -> TCP, turn -> TLS', H.pathName('udp') === 'UDP' && H.
   }
 }
 
+// --- Bugs-DB 2437: 429 auf /signal - fkey/state erneut senden (gleiche Regeln wie die Apps) ----------------------------------
+{
+  const e429 = (d) => ({ status: 429, data: d });
+  ok('2437: retry_after aus dem Body', H.rateRetryAfter(e429({ retry_after: 3 })) === 3 && H.rateRetryAfter(e429({ retry_after: 1.5 })) === 1.5);
+  ok('2437: retry_after fehlt/ungueltig/kein 429 -> null', H.rateRetryAfter(e429({ error: 'x' })) === null && H.rateRetryAfter(e429({ retry_after: 'abc' })) === null
+     && H.rateRetryAfter(e429({ retry_after: 0 })) === null && H.rateRetryAfter(e429(null)) === null && H.rateRetryAfter({ status: 400, data: { retry_after: 3 } }) === null
+     && H.rateRetryAfter(null) === null);
+  ok('2437: Wartezeit aus retry_after, 0,5-10 s geklammert', H.rateDelay(2, 0, 0) === 2000 && H.rateDelay(0.1, 0, 0) === 500 && H.rateDelay(60, 0, 0) === 10000);
+  ok('2437: ohne retry_after 1/2/4 s', H.rateDelay(null, 0, 0) === 1000 && H.rateDelay(null, 1, 0) === 2000 && H.rateDelay(null, 2, 0) === 4000);
+  ok('2437: Streuung bis +25 %', H.rateDelay(2, 0, 1) === 2500 && H.rateDelay(2, 0, -5) === 2000 && H.rateDelay(2, 0, 9) === 2500);
+  ok('2437: hoechstens 3 Wiederholungen', H.RATE.MAX === 3 && H.rateDelay(1, 2, 0) !== null && H.rateDelay(1, 3, 0) === null && H.rateDelay(null, 3, 0) === null && H.rateDelay(1, -1, 0) === null);
+  const fk = JSON.stringify({ t: 'fkey', n: 1 }), st = JSON.stringify({ t: 'state', mic: true });
+  const rs = H.resendable({ a: fk, b: JSON.stringify({ t: 'offer' }), c: JSON.stringify({ t: 'ice' }), d: st, e: 'kein json', f: 'null' });
+  ok('2437: nur fkey und state sind wiederholbar', Object.keys(rs).sort().join() === 'a,d', rs);
+  const q = new H.RateQueue(), t1 = q.park({ a: fk, b: st }), t2 = q.park({ a: JSON.stringify({ t: 'fkey', n: 2 }) });
+  const live = ['a', 'b'];
+  ok('2437: neuerer Body fuer dasselbe Ziel ersetzt den wartenden', JSON.stringify(Object.keys(q.due(t1, live, 'me', true))) === '["b"]'
+     && JSON.parse(q.due(t2, live, 'me', true).a).n === 2);
+  ok('2437: nur einmal', Object.keys(q.due(t2, live, 'me', true)).length === 0);
+  const t3 = q.park({ a: st, b: st });
+  q.supersede(['a']);
+  ok('2437: frische Sendung verdraengt wartende aeltere', Object.keys(q.due(t3, live, 'me', true)).join() === 'b');
+  const t4 = q.park({ a: fk, gone: fk, me: fk });
+  ok('2437: Ziel nicht mehr in der Liste und eigenes Geraet fallen weg', Object.keys(q.due(t4, ['a', 'me'], 'me', true)).join() === 'a');
+  const t5 = q.park({ a: fk });
+  ok('2437: Anruf beendet -> nichts', Object.keys(q.due(t5, live, 'me', false)).length === 0);
+  const t6 = q.park({ a: fk }); q.clear();
+  ok('2437: clear', Object.keys(q.due(t6, live, 'me', true)).length === 0);
+}
+
 console.log(`\nHORN-LOGIK ${res.filter(Boolean).length}/${res.length}` + (res.every(Boolean) ? ' - ALLES GRUEN' : ' - FEHLER'));
 process.exit(res.every(Boolean) ? 0 : 1);
