@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse
 from db import connect as _db
 from fastapi import APIRouter
-from saga import covers, dbcalc, dbquery, dbvals, mfa, people, siegel
+from saga import bus, covers, dbcalc, dbquery, dbvals, mfa, people, siegel
 from saga.calendars import _cal_collect
 from saga.core import APP_CAPTURE_MAX, APP_TOKEN_MAX, TZ, _api_guard, _bad, _body, _json_load, _tok_db, _tok_hash, mark_authed, t, t_account, user_info
 from saga.databases import _first_image
@@ -151,6 +151,7 @@ async def _capture(request, uid):
         with _db() as c, c:
             cur = c.execute("INSERT INTO task (uid, text, due, prio, repeat, rep_anchor, created) VALUES (?,?,?,?,?,?,?)",
                             (uid, txt[:TASK_MAX_LEN], due, 2, None, None, time.time()))
+            bus.fire("task.created", c, uid=uid, task_id=cur.lastrowid)      # wie tasks.task_add (2354): Webhooks, Auftraege, Widgets
         return JSONResponse({"ok": True, "kind": "task", "id": cur.lastrowid})
     esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     blocks = []

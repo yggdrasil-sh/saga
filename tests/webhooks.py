@@ -175,6 +175,18 @@ try:
     tk = call("POST", "/api/tasks", A, {"text": "Hook-Aufgabe"})[1]["id"]
     call("PATCH", f"/api/tasks/{tk}", A, {"done": True})
     ok("task.created/task.completed", bool(wait(of("task.created", tk))) and bool(wait(of("task.completed", tk))))
+    # 2354: jeder Anlegeweg feuert task.created genau einmal (Web, Teilen-Ziel der Apps /api/app/capture, PWA /api/capture, /api/v1)
+    tkn = call("POST", "/api/settings/tokens", A, {"name": "Hook-Teilen"})[1].get("token", "")
+    GOT.clear()
+    ids = {"web": call("POST", "/api/tasks", A, {"text": "Weg Web"})[1]["id"],
+           "app": call("POST", "/api/app/capture", bearer=tkn, b={"kind": "task", "title": "Weg App"})[1].get("id"),
+           "pwa": call("POST", "/api/capture", A, {"kind": "task", "title": "Weg PWA"})[1].get("id")}
+    for weg, i in ids.items():
+        ok(f"task.created ({weg}) kommt an", bool(i) and bool(wait(of("task.created", i))), [ev(x) for x in GOT])
+    time.sleep(2.5)
+    for weg, i in ids.items():
+        n = len([x for x in GOT if of("task.created", i)(x)])
+        ok(f"task.created ({weg}) genau einmal ({n})", n == 1)
 
     # 2.5 Wechselwirkungen: Bloecke verschieben (beide Seiten), Aufgabenquelle (Zeile abhaken/anlegen -> row.*, kein task.*)
     PM = call("POST", "/api/notes", A, {"title": "Hook-Ziel"})[1]["id"]
