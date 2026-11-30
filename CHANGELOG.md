@@ -958,9 +958,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   führt zu **Datenverlust** (Android verliert bei der Neuanmeldung die Chat-Schlüssel, alle Apps verwerfen nicht
   gesendete Offline-Änderungen). Die Mindestversion kommt aus `MFA_STRICT_MIN_APP` in `version.py` (noch nicht gesetzt:
   „alle Apps vor dem nächsten App-Update“). Zum Einschalten (AUS → AN) muss „Ich habe die Apps aktualisiert“ angekreuzt
-  sein; das prüft der Server, nicht nur der Browser – sonst bleibt der Schalter aus und eine Meldung erscheint.
-  Ausschalten geht ohne Bestätigung. `python run.py einstellen mfa_strict=1` gibt die Warnung aus, sperrt aber nicht
-  (Notausgang).
+  sein; das prüft der Server, nicht nur der Browser – sonst bleibt der Schalter aus, die übrigen Einstellungen werden
+  gespeichert und die Meldung steht direkt am Schalter. Ausschalten geht ohne Bestätigung.
+  `python run.py einstellen mfa_strict=1` gibt die Warnung aus, sperrt aber nicht (Notausgang).
 - **Verlangter zweiter Faktor: weitere Wege geschlossen (2710):** Ein Konto, dem die Richtlinie einen zweiten Faktor
   abverlangt und das noch keinen hat, bekam über die Zustimmungsseite von `/oauth/authorize` nur eine Fehlerseite statt
   der Einrichtung, und `POST /api/settings/tokens` stellte noch App-Schlüssel (`hk_`) aus. Jetzt leitet OAuth wie

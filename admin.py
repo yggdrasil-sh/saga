@@ -784,7 +784,8 @@ def settings_page(request: Request):
         return _go("/login")
     return _page(request, "settings.html", me, st=auth.settings(fresh=True), langs=i18n.NAMES, published=publish.all_published(),
                  live_n=live.count(), chat_quota_default=chat.QUOTA_MB_DEFAULT, chat_video_default=chat.VIDEO_MAX_MB_DEFAULT,
-                 chat_attach_mb=chat.FILE_MAX // 1048576, oauth_n=_oauth_counts(), strict_min_app=MFA_STRICT_MIN_APP)
+                 chat_attach_mb=chat.FILE_MAX // 1048576, oauth_n=_oauth_counts(), strict_min_app=MFA_STRICT_MIN_APP,
+                 strict_refused=bool(request.session.pop("mfa_strict_refused", None)))     # 2777: Meldung direkt am Schalter
 
 
 def _oauth_counts():
@@ -892,11 +893,11 @@ async def settings_post(request: Request):
             c.execute("UPDATE avatar SET ver=ver+1 WHERE uid NOT LIKE '@%'")
     hk.services_changed()
     print(f"admin: {me['username']} speichert Allgemein (2FA verlangt: {req})", flush=True)
-    if strict_refused:
-        _flash(request, t("Gespeichert, aber die strenge Sperre bleibt aus: Bitte „Ich habe die Apps aktualisiert“ ankreuzen, um sie einzuschalten (Datenverlust bei alten Apps)."), "err")
-        return _go("/settings#mfa")
     _flash(request, t("Gespeichert.") + (" " + t("Hinweis: Mit der neuen Gruppen-Kennung gelten neue Zugangsgruppen – Favoriten der Dienste müssen neu gesetzt werden.")
                                          if old_prefix != prefix else ""))
+    if strict_refused:                     # 2777: oben "Gespeichert." (die uebrigen Felder sind uebernommen), die Ablehnung am Schalter selbst
+        request.session["mfa_strict_refused"] = 1
+        return _go("/settings#mfa")
     return _go("/settings")
 
 

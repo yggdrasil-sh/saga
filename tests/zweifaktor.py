@@ -479,10 +479,15 @@ def flows():
            and "Chat-Schlüssel" in html and "Offline-Änderungen" in html)
         ok("Strenge Sperre aus: ohne Mindestversion 'alle Apps vor dem naechsten App-Update', Bestaetigungs-Kaestchen da",
            "alle Apps vor dem nächsten App-Update" in html and 'name="mfa_strict_ok"' in html and "Ich habe die Apps aktualisiert" in html)
-        s, loc, _ = ad.post("/settings", {**form, "mfa_strict": "1"})
-        ok(f"Strenge Sperre AUS -> AN ohne Bestaetigung: bleibt AUS, Meldung ({s} {loc})", s == 303 and not strict_now())
+        s, loc, _ = ad.post("/settings", {**form, "mfa_strict": "1", "title": "zf-abgelehnt"})
+        ok(f"Strenge Sperre AUS -> AN ohne Bestaetigung: bleibt AUS, Meldung ({s} {loc})", s == 303 and not strict_now() and loc.endswith("#mfa"))
+        ok("... die uebrigen Felder sind trotzdem gespeichert", auth.settings(fresh=True).get("title") == "zf-abgelehnt")
         s, _, html = ad.req("GET", "/settings")
-        ok("... Meldung 'bleibt aus' sichtbar", "bleibt aus" in html and "Ich habe die Apps aktualisiert" in html)
+        sec = html.split('id="mfa"', 1)[-1].split("</section>", 1)[0]
+        ok("... Meldung 'bleibt aus' direkt am Schalter (Abschnitt #mfa), oben nur 'Gespeichert.'",
+           'id="mfa-strict-refused"' in sec and "bleibt aus" in sec and "Ich habe die Apps aktualisiert" in sec
+           and 'class="adm-flash ok" role="status">Gespeichert.<' in html)
+        ok("... Meldung nur einmal (beim naechsten Aufruf weg)", 'id="mfa-strict-refused"' not in ad.req("GET", "/settings")[2])
         s, loc, _ = ad.post("/settings", {**form, "mfa_strict": "1", "mfa_strict_ok": "1"})
         ok(f"Strenge Sperre AUS -> AN mit Bestaetigung: AN ({s})", s == 303 and strict_now())
         s, _, html = ad.req("GET", "/settings")
