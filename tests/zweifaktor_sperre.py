@@ -258,6 +258,9 @@ def flows(kp):
     ok("Einrichtungsseite erreichbar, Hinweis + Weiter zum Ziel", s == 200 and 'data-need="1"' in html and 'href="/notes?settings=calendar"' in html, s)
     s, hd, _ = req("GET", "/oauth/authorize?client_id=zs-unbekannt&response_type=code", dict(nav, **cp))
     ok(f"OAuth: erster Schritt (Parameter des Clients) ist keine Freigabe und laeuft durch ({s})", s != 303 or hd.get("location") != "/security")
+    from saga import mfa_gate
+    st = [q for q in (b"r=x", b"%72=x", b"a=1&%72=x", b"r", b"r=x&r=y", b"x=1&r=") if mfa_gate._oauth_start({"query_string": q})]
+    ok(f"OAuth: Zustimmung (r=, auch kodiert %72=) zaehlt nie als erster Schritt ({st})", not st and mfa_gate._oauth_start({"query_string": b"client_id=a&R=1"}))
     s, hd, _ = req("POST", "/oauth/authorize", dict(nav, **cp, **{"Content-Type": "application/x-www-form-urlencoded"}), "r=x&action=allow")
     ok(f"OAuth: Zustimmung (Formular) -> Einrichtung, kein Code ({s})", s == 303 and hd.get("location") == "/security", (s, hd.get("location")))
 

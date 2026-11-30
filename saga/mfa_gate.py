@@ -29,6 +29,7 @@ Sonst Erlaubnisliste zuerst, dann die Kennungen (im Thread); "hat einen Faktor" 
 import asyncio
 import json
 import time
+from urllib.parse import parse_qsl
 
 from fastapi.requests import HTTPConnection
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -49,7 +50,8 @@ def _oauth_start(scope):
     """GET /oauth/authorize mit den Parametern des Clients legt nur die offene Anfrage an und leitet auf ?r=<id> weiter
     (gibt nichts heraus). Die Zustimmung (?r=) bleibt gesperrt - deren Ziel ist ein sicheres mfa_next (Bugs-DB 2264)."""
     q = (scope.get("query_string") or b"").decode("latin-1")
-    return not any(p.split("=", 1)[0] == "r" for p in q.split("&"))
+    # wie Starlette (QueryParams) zerlegen - sonst kaeme ?%72=<id> (= r) als "erster Schritt" an der Sperre vorbei
+    return not any(k == "r" for k, _ in parse_qsl(q, keep_blank_values=True))
 
 
 # Erlaubnisliste: (Methode, Pfad-Schablone der Route) -> (Modul des Endpunkts, Zusatzbedingung oder None).
