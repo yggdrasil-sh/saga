@@ -1374,7 +1374,12 @@ async def serve(scope, receive, send):
             if not ok or not await asyncio.to_thread(enabled):
                 for s in list(conn.subs.values()):
                     conn.send(frame(T_BYE, s.nid, {"reason": "auth" if not ok else "off"}))
-                conn.kill(C_AUTH if not ok else C_OFF)
+                # 2777: offene Pflicht-Einrichtung -> 4430 wie beim Aufbau (4401 liesse Apps neu anmelden bzw. abmelden)
+                try:
+                    mfa = not ok and await asyncio.to_thread(check0)    # Anmeldung an sich gueltig -> nur die Einrichtung fehlt
+                except Exception:  # noqa: BLE001
+                    mfa = False
+                conn.kill(mfa_gate.WS_CLOSE if mfa else C_AUTH if not ok else C_OFF)
                 return
             await recheck(uids={uid})
 

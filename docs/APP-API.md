@@ -4519,7 +4519,7 @@ schon vor dem Einschalten bestanden. SSO-Konten sind nie betroffen (den Faktor p
 | API, Apps, MCP, `/api/v1`, OAuth-Zugriffstoken, Medien-Token | `403 {"error": "<Text>", "code": "mfa_setup_required", "mfa_setup": true, "url": "<BASE_URL>/security"}` |
 | `POST /app/resume` (Geräte-Schlüssel im Körper) | dieselbe `403`; der Geräte-Schlüssel bleibt gültig |
 | WebSocket-Routen (z. B. `/api/horn/ctl`) | Ablehnung vor dem Aufbau (HTTP 403) |
-| WebSocket `/api/collab`, `/api/push/stream` | nach dem Aufbau Schließcode `4430`; eine laufende Verbindung von `/api/collab` endet bei der Nachprüfung mit `4401`, `/api/push/stream` beim nächsten Lebenszeichen-Check mit `4430` |
+| WebSocket `/api/collab`, `/api/push/stream` | nach dem Aufbau Schließcode `4430`; eine laufende Verbindung endet bei der Nachprüfung (`/api/collab`) bzw. beim nächsten Lebenszeichen-Check (`/api/push/stream`) ebenfalls mit `4430` |
 
 `/app/exchange`, `/app/pair`, `/app/device`, `POST /api/settings/tokens` und die OAuth-Zustimmung antworteten schon
 vorher so (Bugs-DB 2710) und tragen jetzt ebenfalls `code: "mfa_setup_required"`. Server-zu-Server-Wege
