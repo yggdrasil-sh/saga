@@ -111,7 +111,7 @@ def aussen(nur):
     print("== Szenen", nur, "Slot", slot, "Ausgabe", out, flush=True)
     rc = subprocess.run(["bash", os.path.join(HERE, "testumgebung", "umgebung.sh"), "lauf", "knoten", slot, os.path.abspath(__file__), tag],
                         env=env).returncode
-    log = os.path.join(umg, "log", f"promo-szenen.py.{tag}.log")
+    log = os.path.join(umg, "log", slot, f"promo-szenen.py.{tag}.log")     # je Slot (Bugs-DB 2810)
     if os.path.exists(log):
         for ln in open(log, errors="replace"):
             if ln.startswith(("OK", "FAIL", "SZENE", "Szenen:", "FEHLER")) or "bereit=" in ln:
