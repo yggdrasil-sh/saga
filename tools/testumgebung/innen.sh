@@ -20,7 +20,7 @@ case $RN in
   ki_web.py)       REIHE_ENV=(SEARXNG_URL=http://127.0.0.1:18292 SEARXNG_SECRET=umg-nur-test-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
   webhooks.py)     REIHE_ENV=(SAGA_WEBHOOK_DEBOUNCE=1 SAGA_WEBHOOK_RETRY_SCALE=0.02) ;;
   # 2.6 (2264, 2505): Registrierungen 40 je IP (die Reihe registriert viele Clients von 127.0.0.1); anonyme Anfragen mit
-  # dem Server-Standard (SAGA_OAUTH_ANON_PER_IP 30, die Reihe liest saga.oauth.ANON_PER_IP)
+  # dem Server-Standard (SAGA_OAUTH_ANON_PER_IP 30, SAGA_OAUTH_ANON_PER_NET 100, die Reihe liest saga.oauth)
   mcp_oauth.py|mcp_oauth_proben.py) REIHE_ENV=(SAGA_OAUTH_REG_PER_IP=40 SAGA_OAUTH_REG_PER_HOUR=1000) ;;
   # 2.6 (2516): Push-Relais der Reihe (Durchreicher 18630 im Namensraum, Domain-Nachweis mit saga.example.org)
   fakerelay.py)    REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org) ;;

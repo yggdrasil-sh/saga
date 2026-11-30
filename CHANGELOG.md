@@ -905,6 +905,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `/app/handoff` zur Einrichtung um (danach weiter zur Zustimmung, kein Code vorher), und der App-Schlüssel kommt wie
   QR-Kopplung, App-Anmeldung und API-Token erst nach der Einrichtung (403 mit `mfa_setup`). Konten mit Faktor, schon
   gekoppelte Geräte und bestehende Sitzungen bleiben unverändert.
+- **OAuth: anonyme Anfragen können Angemeldete nicht mehr verdrängen (2770):** Anonyme `GET /oauth/authorize` waren nur
+  je IPv6-/64 begrenzt (30 in 10 min); wer ein /48 (65 536 /64-Netze) hatte, konnte die 2000 Plätze für offene Anfragen
+  füllen, bis alle 429 bekamen. Jetzt gilt zusätzlich eine gröbere Stufe je IPv6-/48 bzw. IPv4-/24 (100 in 10 min,
+  `SAGA_OAUTH_ANON_PER_NET`), und offene Anfragen ohne Anmeldung haben einen eigenen, kleineren Topf (höchstens 400
+  gleichzeitig, `ANON_PENDING_MAX`): voll mit frischen heißt 429 nur für weitere Anonyme, Angemeldete behalten ihren
+  Platz. Viele Nutzer hinter derselben Adresse (CGNAT/Firmen-NAT) teilen sich die Stufe je /24; bei Bedarf
+  `SAGA_OAUTH_ANON_PER_NET` erhöhen.
 - **OAuth: offene Anfragen je Konto begrenzt, Bindungs-Cookie immer neu (2500):** Ein angemeldetes Konto kann nicht mehr
   den ganzen Speicher offener Autorisierungs-Anfragen füllen (bisher 2000 frische in 60 s → 429 für alle): je Konto
   bleiben höchstens 20 offen, weitere verdrängen die ältesten **eigenen** Anfragen, andere Konten merken nichts. Der

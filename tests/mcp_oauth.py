@@ -243,6 +243,62 @@ def part_n3(cid):
         oauth.PENDING_MAX = old_max
         oauth._pending.clear()
         oauth._pending.update(saved)
+    part_2770(cid, ch)
+
+
+def part_2770(cid, ch):
+    """2770: anonyme Anfragen - groebere Stufe je IPv6-/48 bzw. IPv4-/24 und eigener kleinerer Topf neben dem der Angemeldeten."""
+    ok("2770: net_key: IPv6 je /48, IPv4 je /24, gemappte IPv4 wie IPv4",
+       oauth.net_key("2001:db8:5:1::1") == oauth.net_key("2001:db8:5:ffff:aa::2") != oauth.net_key("2001:db8:6:1::1")
+       and oauth.net_key("198.51.100.1") == oauth.net_key("198.51.100.250") != oauth.net_key("198.51.101.1")
+       and oauth.net_key("::ffff:198.51.100.9") == oauth.net_key("198.51.100.9"))
+    lim = oauth.ANON_PER_NET
+    # HTTP: viele /64 eines /48 (jedes einzeln unter ANON_PER_IP) -> ab ANON_PER_NET 429, anderes /48 weiter
+    sts = [req("GET", authorize_url(cid, ch), headers={"X-Forwarded-For": f"2001:db8:48:{i + 1:x}::1"})[0] for i in range(lim + 1)]
+    ok(f"2770: {lim} /64 eines IPv6-/48 ohne Anmeldung, dann 429", sts[:lim] == [303] * lim and sts[-1] == 429, sts[-3:])
+    ok("2770: anderes /48 ohne Anmeldung weiter",
+       req("GET", authorize_url(cid, ch), headers={"X-Forwarded-For": "2001:db8:49:1::1"})[0] == 303)
+    ok("2770: angemeldet vom gesperrten /48 nicht begrenzt",
+       req("GET", authorize_url(cid, ch), jar=JAR, headers={"X-Forwarded-For": "2001:db8:48:1::1"})[0] == 303)
+    # IPv4-/24 (Einheit, ohne den Server mit 100 weiteren Anfragen zu belasten)
+    res = [oauth._rate_anon(f"192.0.2.{i + 1}") for i in range(lim + 1)]
+    ok(f"2770: {lim} Adressen eines IPv4-/24, dann gesperrt; anderes /24 frei",
+       res[:lim] == [0] * lim and res[-1] > 0 and oauth._rate_anon("192.0.3.1") == 0, res[-2:])
+    # Topf-Trennung (Einheit)
+    saved, old_cap = dict(oauth._pending), oauth.ANON_PENDING_MAX
+    try:
+        oauth._pending.clear()
+        oauth.ANON_PENDING_MAX = 5
+        now = time.time()
+        for _ in range(5):
+            oauth.add_pending({"bind": "x"}, now=now)
+        ok("2770: anonymer Topf voll mit frischen -> weitere anonyme abgelehnt",
+           oauth.add_pending({"bind": "x"}, now=now + 1) is None)
+        ok("2770: ... aber Angemeldete bekommen weiter Platz (Topf getrennt)",
+           all(oauth.add_pending({"bind": "x", "uid": f"u{i}"}, now=now + 1) is not None for i in range(10)))
+        old_first = min((k for k, v in oauth._pending.items() if not v.get("uid")), key=lambda k: oauth._pending[k]["at"])
+        r = oauth.add_pending({"bind": "x"}, now=now + oauth.PENDING_FRESH + 5)
+        ok("2770: nach PENDING_FRESH weicht die aelteste anonyme, Angemeldete bleiben",
+           r is not None and old_first not in oauth._pending
+           and sum(1 for v in oauth._pending.values() if v.get("uid")) == 10
+           and sum(1 for v in oauth._pending.values() if not v.get("uid")) == 5)
+        # Angemeldete verdraengen sich nie durch Anonyme: auch bei vollem Gesamtspeicher bleibt ihr Platz
+        oauth._pending.clear()
+        old_max = oauth.PENDING_MAX
+        oauth.PENDING_MAX = 20
+        oauth.ANON_PENDING_MAX = 5
+        for i in range(10):
+            oauth.add_pending({"bind": "x", "uid": f"v{i}"}, now=now)
+        for _ in range(50):
+            oauth.add_pending({"bind": "x"}, now=now)
+        ok("2770: 50 anonyme Anfragen fuellen hoechstens ihren Topf, Angemeldete weiter annehmbar",
+           sum(1 for v in oauth._pending.values() if not v.get("uid")) == 5
+           and oauth.add_pending({"bind": "x", "uid": "v-neu"}, now=now) is not None)
+        oauth.PENDING_MAX = old_max
+    finally:
+        oauth.ANON_PENDING_MAX = old_cap
+        oauth._pending.clear()
+        oauth._pending.update(saved)
 
 
 def jar_for(uid):

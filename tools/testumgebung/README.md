@@ -50,7 +50,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `ki_web.py` | `SEARXNG_URL=http://127.0.0.1:18292` (Attrappe der Reihe) und ein Test-`SEARXNG_SECRET` – ohne Secret startet der Server nicht |
   | `webhooks.py` | `SAGA_WEBHOOK_DEBOUNCE=1 SAGA_WEBHOOK_RETRY_SCALE=0.02` |
   | `versionen.py` | Backups vor Migrationen an (sonst immer `SAGA_SKIP_BACKUP=1`; von Hand `UMG_BACKUP=1`) |
-  | `mcp_oauth.py`, `mcp_oauth_proben.py` | `SAGA_OAUTH_REG_PER_IP=40 SAGA_OAUTH_REG_PER_HOUR=1000`; anonyme Anfragen mit dem Server-Standard (`SAGA_OAUTH_ANON_PER_IP` 30) |
+  | `mcp_oauth.py`, `mcp_oauth_proben.py` | `SAGA_OAUTH_REG_PER_IP=40 SAGA_OAUTH_REG_PER_HOUR=1000`; anonyme Anfragen mit dem Server-Standard (`SAGA_OAUTH_ANON_PER_IP` 30, `SAGA_OAUTH_ANON_PER_NET` 100) |
   | `fakerelay.py` | `SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org` (Relais der Reihe im Namensraum) |
   | `widget_push.py` | wie `fakerelay.py`, dazu `SAGA_WIDGET_PUSH_GAP=6` |
   | `browser_chat_alltag.js` | `SAGA_UNFURL_TEST_PUBLIC=127.0.0.2` (Linkvorschau-Testserver der Reihe); Anzeigename von Konto B aus `SAGA_NAME2` |
