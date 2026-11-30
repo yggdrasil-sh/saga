@@ -224,6 +224,18 @@ def core():
     by, _ = run([{"id": "c", "name": "C", "expr": 'cumsum(prop("ht"), prop("d"))'}, {"id": "c2", "name": "C2", "expr": 'cumsum(prop("ht") * 2, prop("d"))'}], rows)
     dt = time.monotonic() - t0
     ok(f"20000 Zeilen mit cumsum in {dt:.2f} s (< 4 s, kein n^2)", by[n - 1]["props"].get("c") == 1 and by[0]["props"].get("c") == n and by[0]["props"].get("c2") == 2 * n and dt < 4.0, dt)
+    # Pruefung 2751: Zeitbudget gilt auch beim Aufbau der Summen-Reihe (die erste Zeile rechnet die ganze Reihe)
+    n = 50000
+    s = {"props": BASE + [{"id": "c", "name": "C", "type": "formula",
+                           "expr": "cumsum(" + " + ".join(['length(lower(prop("title")))'] * 60) + ', prop("d"))'}]}
+    fx.annotate(s["props"])
+    rows = [{"id": i, "title": "abcdefghij" * 5, "props": {"d": "2026-01-%02d" % (1 + i % 28)}} for i in range(n)]
+    t0 = time.monotonic()
+    dbcalc.fill_core(s, rows, tz=BER, now=NOW, deadline=time.monotonic() + 0.3)
+    dt = time.monotonic() - t0
+    codes = {(r.get("fx_err") or {}).get("c") for r in rows}
+    ok(f"cumsum: Zeitbudget auch innerhalb der Summen-Reihe ({dt:.2f} s, Fehler 'time')", dt < 1.5 and codes <= {None, "time"} and "time" in codes,
+       (dt, codes))
 
     # Leistung: 5000 Zeilen, Sortierung nach Datum (umgekehrt angelegt), zwei Formeln mit prev
     n = 5000

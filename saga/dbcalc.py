@@ -516,14 +516,21 @@ class _Rows:
                     o = self._ord[key] = self._order(key)
                 pos, seq = o
             pre, bad, s = [], None, None
+            dl = self.fill.deadline
             for j in seq:
                 if bad is None:
+                    if time.monotonic() > dl:            # Zeitbudget auch innerhalb der Reihe (sonst ohne Grenze)
+                        bad = fx.FxError("time")
+                        pre.append(bad)
+                        continue
                     c = self.ctxs[j]
                     try:
                         for x in _nums([f(fx.Ctx(c.vals, c.tz, c.now, c.lang, c.row_id, self, j))]):
                             s = x if s is None else s + x
                     except fx.FxError as e:
                         bad = e
+                    except (RecursionError, MemoryError, OverflowError, ValueError, TypeError, ZeroDivisionError):
+                        bad = fx.FxError("num")          # wie fill(); sonst baute jede Zeile die Reihe neu (n^2)
                 pre.append(bad if bad is not None else s)
             ent = self._cum[(id(f), key)] = (pos, pre)
         pos, pre = ent
