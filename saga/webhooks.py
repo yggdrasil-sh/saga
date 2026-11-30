@@ -59,6 +59,8 @@ READ_MAX = 1024
 PARALLEL = 4
 LOG_KEEP = 50
 HOLD = 60.0                     # 2787: Konto ohne verlangten zweiten Faktor (Schalter mfa_strict) - so oft erneut nachsehen
+MFA_HOLD_MAX_AGE = float(E.get("SAGA_WEBHOOK_MFA_HOLD_MAX_AGE", str(86400 * 7)))   # 2794: aelter (wie letzte RETRY-Stufe, 7 Tage) -> verwerfen
+MFA_HOLD_MAX_PER_HOOK = int(E.get("SAGA_WEBHOOK_MFA_HOLD_MAX", "100"))              # 2794: je Hook hoechstens so viele zurueckgehaltene
 TREE_MAX = 50                                                   # Teilbaum in den Papierkorb: hoechstens so viele Meldungen
 
 
@@ -476,7 +478,16 @@ def deliver(did):
         why = why or _hook_ok(c, h)
         if not why and mfa_gate.pending(h["uid"]):
             # 2787: zurueckhalten, nicht verwerfen - kein Versuch, kein Fehler; nach der Einrichtung geht es weiter
-            c.execute("UPDATE webhook_delivery SET next_try=?, locked_until=NULL WHERE id=?", (now + HOLD, did))
+            # 2794: aber nicht unbegrenzt - zu alte und ueberzaehlige (aelteste zuerst) enden als dropped, sichtbar im Protokoll
+            if now - d[7] > MFA_HOLD_MAX_AGE:
+                c.execute("UPDATE webhook_delivery SET status='dropped', last_error='mfa_hold_expired', done=?, locked_until=NULL WHERE id=?",
+                          (now, did))
+                return
+            c.execute("UPDATE webhook_delivery SET status='dropped', last_error='mfa_hold_overflow', done=?, locked_until=NULL "
+                      "WHERE hook_id=? AND status='pending' AND attempts=0 AND (locked_until IS NULL OR id=?) AND id < "
+                      "(SELECT MIN(id) FROM (SELECT id FROM webhook_delivery WHERE hook_id=? AND status='pending' AND attempts=0 "
+                      "ORDER BY id DESC LIMIT ?) x)", (now, h["id"], did, h["id"], MFA_HOLD_MAX_PER_HOOK))
+            c.execute("UPDATE webhook_delivery SET next_try=?, locked_until=NULL WHERE id=? AND status='pending'", (now + HOLD, did))
             return
         body, reason = (None, why) if why else _payload(c, d[:8], h["uid"], h["roots"])
         if body is None:

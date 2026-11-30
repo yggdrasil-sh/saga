@@ -14,7 +14,8 @@ und das noch keinen hat, erreicht nur die Einrichtung, Abmelden/Anmelden und das
 - Schon offene Verbindungen beim Einschalten (Schalter an, Richtlinie verschaerft, Faktor zurueckgesetzt): Live-Kanal
   bye mfa, /api/collab 4430, laufender Anruf endet (gone).
 - Hintergrund (Bugs-DB 2787): Webhook-Zustellung zurueckgehalten (nicht verworfen), Push an alte Abos verworfen ohne
-  Versand, Auftrag der Kollegin ruht ohne Fehlversuch - nach der Einrichtung geht es weiter.
+  Versand, Auftrag der Kollegin ruht ohne Fehlversuch - nach der Einrichtung geht es weiter. 2794: zurueckgehaltene
+  Webhooks verfallen nach 7 Tagen (dropped mfa_hold_expired), je Hook hoechstens N (aelteste: mfa_hold_overflow).
 Wegwerf-Konten zs-*, raeumt auf. Umgebung: HK_TEST_BASE, HK_TEST_ADMIN, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
 import base64, hashlib, hmac, http.client, json, os, re, secrets, socket, struct, sys, threading, time, urllib.parse
 from itsdangerous import TimestampSigner
@@ -619,6 +620,61 @@ def bg_held(ids):
        st[0] == "laeuft" and st[1] >= time.time() + 50 and st[2] == 0 and not RUNS, st)
 
 
+def bg_limits_setup():
+    """2794: eigener Hook mit einer abgelaufenen und fuenf frischen Zustellungen (alle erst in einer Stunde faellig)."""
+    now = time.time()
+    with connect() as c, c:
+        hid = c.execute("INSERT INTO webhook (uid, url, secret_enc, events, created) VALUES ('zs-plain', 'https://zs-ziel.invalid/limit', ?, "
+                        "'[\"page.updated\"]', ?) RETURNING id", (auth._enc("zs-geheim"), now)).fetchone()[0]
+
+        def add(created):
+            return c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, created, next_try) VALUES (?,?, 'ping', ?, ?) RETURNING id",
+                             (hid, "evt_zl" + secrets.token_hex(8), created, now + 3600)).fetchone()[0]
+        old = add(now - 8 * 86400)
+        fresh = [add(now - 50 + i) for i in range(5)]
+    return {"hook": hid, "old": old, "fresh": fresh}
+
+
+def _dl(i):
+    with connect() as c:
+        return tuple(c.execute("SELECT status, attempts, last_error FROM webhook_delivery WHERE id=?", (i,)).fetchone())
+
+
+def bg_limits_held(lim):
+    """2794: Frist und Obergrenze beim Zurueckhalten."""
+    from saga import webhooks
+    snap = dict(auth.settings(fresh=True).get("api") or {})
+    auth.save_setting("api", dict(snap, enabled=True, webhooks=True, group=""))
+    webhooks.MFA_HOLD_MAX_PER_HOOK = 3
+    try:
+        webhooks.deliver(lim["old"])
+        d = _dl(lim["old"])
+        ok(f"2794: nach 7 Tagen zurueckgehaltene Zustellung -> dropped mfa_hold_expired ({d})", d == ("dropped", 0, "mfa_hold_expired"), d)
+        webhooks.deliver(lim["fresh"][4])
+        st = [_dl(i) for i in lim["fresh"]]
+        ok(f"2794: ueber der Obergrenze (3) die aeltesten verworfen: mfa_hold_overflow ({st})",
+           st[0] == ("dropped", 0, "mfa_hold_overflow") and st[1] == ("dropped", 0, "mfa_hold_overflow")
+           and all(x[0] == "pending" and x[1] == 0 and not x[2] for x in st[2:]), st)
+    finally:
+        auth.save_setting("api", snap)
+
+
+def bg_limits_resumed(lim):
+    """2794: nach der Einrichtung gehen nur die juengeren hinaus, die verworfenen bleiben verworfen."""
+    from saga import webhooks
+    snap = dict(auth.settings(fresh=True).get("api") or {})
+    auth.save_setting("api", dict(snap, enabled=True, webhooks=True, group=""))
+    try:
+        for i in lim["fresh"]:
+            if _dl(i)[0] == "pending":
+                webhooks.deliver(i)
+        st = [_dl(i) for i in lim["fresh"]]
+        ok(f"2794: nach der Einrichtung nur die 3 juengeren zugestellt (versucht), die aelteren bleiben dropped ({st})",
+           [x[0] for x in st[:2]] == ["dropped", "dropped"] and all(x[1] >= 1 for x in st[2:]), st)
+    finally:
+        auth.save_setting("api", snap)
+
+
 def bg_resumed(ids):
     """Nach der Einrichtung laeuft es wieder an."""
     from saga import mfa_gate, webhooks
@@ -723,6 +779,8 @@ def main():
         s, d, _ = api("GET", "/api/version", {})
         ok(f"AN: /api/version meldet mfagate1 ({s})", s == 200 and "mfagate1" in d.get("features", []))
         bg_held(ids)
+        lim = bg_limits_setup()
+        bg_limits_held(lim)
         # Standard "niemand": nichts gesperrt
         policy("none")
         s, d, _ = api("GET", "/api/notes", {"Cookie": "saga=" + ck("zs-plain")})
@@ -747,6 +805,7 @@ def main():
               ("Admin-Sitzung", {"Cookie": "saga=" + ck("zs-adm")})])
         flows(kp)
         bg_resumed(ids)
+        bg_limits_resumed(lim)
         # weitere Ausloeser bei eingeschaltetem Schalter: Richtlinie verschaerft, Faktor vom Admin zurueckgesetzt
         policy("none")
         trigger_sse("zs-adm", lambda: auth.save_setting("mfa", {"require": "admins", "oidc_mfa": False, "oidc_acr": ""}), "Richtlinie verschaerft")

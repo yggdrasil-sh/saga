@@ -496,6 +496,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Aufgabe aus der App anlegen löst jetzt `task.created` aus (2354):** Das Teilen/Kurzbefehl-Ziel `POST /api/app/capture`
   (und `/api/capture` der PWA) legte Aufgaben an, ohne das Ereignis zu senden – Webhooks, wartende Aufträge und
   Heute-Widgets sahen sie nicht. Web, App, PWA und `/api/v1` senden es nun genau einmal (Folgeaufgaben wiederkehrender Aufgaben weiterhin nicht).
+- **Webhooks bei offener 2FA-Pflicht: Ablauf und Obergrenze (2794):** Bei eingeschaltetem „Strenge Sperre bis zur Einrichtung“
+  hält Saga Webhook-Meldungen eines Kontos ohne zweiten Faktor zurück. Das ging bisher unbegrenzt: der Ausgangskorb wuchs, und
+  nach der Einrichtung kam eine Flut alter Meldungen. Jetzt werden zurückgehaltene Meldungen nach 7 Tagen als verworfen
+  beendet (Grund `mfa_hold_expired`), und je Hook bleiben höchstens 100 zurückgehaltene, darüber fallen die ältesten weg
+  (`mfa_hold_overflow`). Beides steht im Webhook-Protokoll. Keine Migration; Standard der Sperre bleibt aus.
 - **OAuth-Zustimmung: Abstand bei der Passkey-Bestätigung (2771):** Auf dem Bestätigungsschritt klebte die Beschriftung
   „Passwort oder Code aus der Authenticator-App“ direkt unter dem Passkey-Knopf. Wie auf der Anmeldeseite trennt jetzt die
   Linie „oder“ beide Wege (nur wenn es einen Passkey gibt und auch Passwort oder Code gelten).
