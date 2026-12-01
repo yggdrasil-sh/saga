@@ -435,12 +435,21 @@ def run():
        s2 == 409 and not note(r_o)["deleted"], d2)
     s, d, _ = eintrag(t1, l_fam, "Mit Unterseite")
     tok_u2, r_u2 = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
-    s, d, _ = call("POST", "/api/notes", BB, {"parent_id": r_u2, "title": "Unterseite der Eigentuemerin"})
+    # ohne Verweis im Inhalt (link: false) bleibt die Zeile selbst unveraendert - nur die Unterseite haelt das Loeschen auf
+    s, d, _ = call("POST", "/api/notes", BB, {"parent_id": r_u2, "title": "Unterseite der Eigentuemerin", "link": False})
     sub = d.get("id")
     s, d, _ = undo(t1, tok_u2)
-    ok(f"fremde Liste: Zeile hat aktive Unterseite -> Rueckfall auf Abhaken, nichts geloescht ({s}, {d.get('wirkung')})",
+    ok(f"fremde Liste: Zeile hat aktive Unterseite (ohne Verweis) -> Rueckfall auf Abhaken, nichts geloescht ({s}, {d.get('wirkung')})",
        s == 200 and d.get("wirkung") == "abgehakt" and not note(r_u2)["deleted"] and not note(sub)["deleted"]
        and note(r_u2)["props"].get("ok") is True, d)
+    s, d, _ = eintrag(t1, l_fam, "Mit verlinkter Unterseite")
+    tok_u3, r_u3 = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    s, d, _ = call("POST", "/api/notes", BB, {"parent_id": r_u3, "title": "Unterseite mit Verweis"})
+    sub3 = d.get("id")
+    s, d, _ = undo(t1, tok_u3)
+    ok(f"fremde Liste: Unterseite mit Verweis im Inhalt (Zeile geaendert) -> 409, nichts geloescht, nicht abgehakt ({s})",
+       s == 409 and code(d) == RD.CODE_KONFLIKT and not note(r_u3)["deleted"] and not note(sub3)["deleted"]
+       and note(r_u3)["props"].get("ok") is not True, d)
     s, d, _ = eintrag(t1, l_fam, f"Frisch {MARK}")
     tok_fr, r_fr = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
     t_fr = time.time()
