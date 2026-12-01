@@ -73,7 +73,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `raum_hoeren_nicht_eingerichtet`; sonst wie beim Diktat. Der Schalter steht in `raum_device.einstellungen`
   (`whisper_rueckfall`, andere Einträge bleiben unberührt); Besitzer lesen und setzen ihn über
   `/api/settings/raum/{id}/hoeren`, die Antwort bringt den Hinweis „Audio verlässt dann das Tablet …“ für die
-  Einstellungsseite mit. Hinter nginx gilt `proxy_request_buffering off` jetzt auch für diesen Pfad (Anleitung).
+  Einstellungsseite mit. Die Zustimmung gilt dem Ziel, das beim Einschalten galt (`whisper_ziel`): Wechselt der Admin
+  den Diktat-Dienst oder zeigt dessen Name jetzt ins Internet, antwortet das Display mit 403 `raum_hoeren_ziel_neu`,
+  ohne Ton zu lesen oder zu senden, bis der Besitzer den neuen Hinweis bestätigt. Hinter nginx gilt
+  `proxy_request_buffering off` jetzt auch für diesen Pfad (Anleitung, Upgrade-Hinweis, Admin › KI-Assistent ›
+  „Diktat“, wo jetzt auch steht, dass Raumdisplays den Dienst unabhängig von der KI-Gruppe nutzen können).
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

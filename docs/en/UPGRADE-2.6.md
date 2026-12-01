@@ -58,7 +58,8 @@ Admin › Calls › **"Does the proxy pass WebSocket through?" → Check now** �
 `/api/sfu/ws` answers 426; details and troubleshooting in [UPGRADE-2.5.md, section 3](UPGRADE-2.5.md#3-reverse-proxy).
 
 **New only if you set up dictation through the server** (Admin › AI assistant › "Dictation"): behind **nginx**, set
-`proxy_request_buffering off` for `/api/ai/transcribe`, otherwise nginx briefly writes recordings to `client_body_temp`
+`proxy_request_buffering off` for `/api/ai/transcribe` and `/api/raum/v1/hoeren` (room displays whose owner turns on
+speech recognition via Saga per display – regardless of the AI group), otherwise nginx briefly writes recordings to `client_body_temp`
 on disk – block in the [guide](GUIDE.md), reverse proxy section ("Dictation"). Caddy/Traefik: nothing to do.
 
 ## 5. Federation

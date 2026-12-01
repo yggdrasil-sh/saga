@@ -1093,12 +1093,13 @@ POST /api/raum/v1/hoeren?lang=de       Authorization: Bearer sgr_…   (kein X-S
 Content-Type: audio/ogg | audio/wav
 <rohe Bytes, höchstens 2 097 152>
 → 200 {"text": "…", "dur": 4.2, "lang": "de", "cut": false}
-GET /api/raum/v1/hoeren → {"an": true, "verfuegbar": true, "formate": ["ogg", "wav"], "max_s": 60, "max_bytes": 2097152,
-                           "sprachen": ["de", "en", "es", "ru", "th"]}      (formate leer, solange an/verfuegbar nicht beide true)
+GET /api/raum/v1/hoeren → {"an": true, "verfuegbar": true, "ziel_neu": false, "formate": ["ogg", "wav"], "max_s": 60, "max_bytes": 2097152,
+                           "sprachen": ["de", "en", "es", "ru", "th"]}      (formate nur bei an, verfuegbar und nicht ziel_neu)
 ```
 
 Reihenfolge: Zugang des Displays (401/403 `raum_…` wie bei allen Raum-Routen) → Schalter aus: 403
-`raum_hoeren_aus` → Diktat nicht eingerichtet: 503 `raum_hoeren_nicht_eingerichtet` → `lang` (Query, sonst Sprache des
+`raum_hoeren_aus` → Diktat nicht eingerichtet: 503 `raum_hoeren_nicht_eingerichtet` → Ziel seit der Zustimmung
+geändert: 403 `raum_hoeren_ziel_neu` (s. u.) → `lang` (Query, sonst Sprache des
 Displays `einstellungen.sprache`, Admin, Sprache des Besitzerkontos; ungültig 400 `lang`) → ab `Content-Type` genau wie
 15.1 (`format`, `empty`, `too_long`, `too_big`, `slow`, `busy`, `full`, `rate`, `blocked`, `timeout`, `upstream`). Grenzen
 und Messwert gelten für den **Besitzer**: Sein Web-Diktat und alle seine Displays teilen sich 1 gleichzeitig, 30/h und
@@ -1106,10 +1107,18 @@ und Messwert gelten für den **Besitzer**: Sein Web-Diktat und alle seine Displa
 Raumdisplays plus der Schalter je Display. Der Text geht danach vom Display an den Sprach-Endpunkt; Saga speichert
 weder Ton noch Text.
 
-Schalter (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/hoeren` → `{an, verfuegbar, hinweis}`,
-`PUT … {"an": true|false}` → dasselbe; fremdes Display 404. `hinweis` ist der fertige Text für die Einstellungsseite
-(„Audio verlässt dann das Tablet: …“, mit Ziel des Diktat-Dienstes). Gespeichert in `raum_device.einstellungen`
-als `whisper_rueckfall`.
+Schalter (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/hoeren` → `{an, verfuegbar, ziel_neu, ziel, hinweis}`,
+`PUT … {"an": true|false, "ziel"?: {…}}` → dasselbe; fremdes Display 404. `hinweis` ist der fertige Text für die
+Einstellungsseite („Audio verlässt dann das Tablet: …“, mit Ziel des Diktat-Dienstes). Gespeichert in
+`raum_device.einstellungen` als `whisper_rueckfall` und `whisper_ziel`.
+
+**Zustimmung an das Ziel gebunden** (wie der Hinweis im Web je Gerät, Weg und Ziel): Einschalten speichert das aktuelle
+Ziel `{host, net}` (Host[:Port] des Diktat-Dienstes, `home`/`internet`). Wechselt der Admin den Dienst oder zeigt der
+Name jetzt ins Internet, antwortet `POST /api/raum/v1/hoeren` mit 403 `raum_hoeren_ziel_neu`, bevor Ton gelesen oder
+gesendet wird; `GET /api/raum/v1/hoeren` meldet `ziel_neu: true` (`formate` leer), die Settings-API `ziel_neu`, das neue
+`ziel` und den neuen `hinweis`. Der Besitzer bestätigt mit `PUT {"an": true, "ziel": <ziel aus GET>}`; ist das
+mitgeschickte `ziel` inzwischen veraltet → 409 `raum_hoeren_ziel_neu` mit der neuen Ansicht, nichts gespeichert. Ein
+Schalter ohne gespeichertes Ziel gilt ebenfalls als „neu bestätigen“.
 
 ### 15.8 Admin und Betrieb (Kurzfassung)
 

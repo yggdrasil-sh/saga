@@ -26,7 +26,17 @@ jeder Anfrage in raum.raum_device, dazu der Schalter des Besitzers je Display):
 Schalter: raum_device.einstellungen["whisper_rueckfall"] (true/false; fehlt = aus). Setzen nur ueber die Einstellungen
 des Besitzers (Sitzung + X-Saga, GET/PUT /api/settings/raum/{id}/hoeren, fremdes Display 404, sgr_ dort 403 raum_scope
 durch raum.Sperre). Geschrieben wird in EINER Anweisung mit jsonb || - andere Schluessel (Freigaben aus saga.raum_daten,
-Assistentenname ...) bleiben unberuehrt. GET /api/raum/v1/hoeren sagt dem Display, ob es Audio schicken soll."""
+Assistentenname ...) bleiben unberuehrt. GET /api/raum/v1/hoeren sagt dem Display, ob es Audio schicken soll.
+
+Zustimmung an das Ziel gebunden (wie der Hinweis im Web "je Geraet, Weg und Ziel", static/saga.js dictKey): Beim
+Einschalten speichert Saga in derselben Anweisung einstellungen["whisper_ziel"] = {"host", "net"} des Diktat-Dienstes
+(host = Host[:Port] ohne Zugangsdaten, net = "home" | "internet" wie im Hinweis, ai_saga.endpoint_hint). Weicht das
+aktuelle Ziel ab - der Admin hat den Dienst gewechselt, der Name zeigt jetzt ins Internet (left_home) o. ae. -, antwortet
+POST /api/raum/v1/hoeren 403 raum_hoeren_ziel_neu, bevor Ton gelesen oder gesendet wird, bis der Besitzer neu
+bestaetigt (PUT {an: true}). Schalter ohne gespeichertes Ziel (vor dieser Regel eingeschaltet) gelten ebenso als "neu
+bestaetigen". PUT darf das gesehene Ziel mitschicken ({an: true, ziel: {...}} aus GET); stimmt es nicht mehr, wird
+nichts gespeichert (409 raum_hoeren_ziel_neu mit der neuen Ansicht) - so bestaetigt niemand ein Ziel, das er nie gesehen
+hat."""
 import json
 
 from fastapi import APIRouter, Depends, Request
@@ -43,6 +53,8 @@ router = APIRouter()
 SCHLUESSEL = "whisper_rueckfall"           # in raum_device.einstellungen
 CODE_AUS = "raum_hoeren_aus"               # 403: Schalter des Displays aus (Standard)
 CODE_NICHT_EINGERICHTET = "raum_hoeren_nicht_eingerichtet"   # 503: Diktat-Dienst vom Admin nicht eingerichtet
+CODE_ZIEL_NEU = "raum_hoeren_ziel_neu"     # 403 (POST) / 409 (PUT mit veraltetem ziel): Ziel geaendert, neu bestaetigen
+ZIEL = "whisper_ziel"                      # in raum_device.einstellungen: {"host", "net"} beim Einschalten
 NO_STORE = ai_stt.NO_STORE
 LOG_TAG = " raum"                          # Zusatz an den Logzeilen von ai_stt (nur Zahlen davor)
 
@@ -50,6 +62,22 @@ LOG_TAG = " raum"                          # Zusatz an den Logzeilen von ai_stt 
 def an(dev):
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
     return e.get(SCHLUESSEL) is True
+
+
+def ziel(c=None):
+    """Aktuelles Ziel des Diktat-Dienstes -> {"host", "net"} oder None (nicht eingerichtet)."""
+    c = c if c is not None else ai_stt.cfg()
+    h = ai_stt.hint(c) if ai_stt.configured(c) else None
+    return {"host": h.get("host") or "", "net": h.get("net") or ""} if h else None
+
+
+def ziel_neu(e, c=None):
+    """Schalter an, aber die Zustimmung galt einem anderen (oder keinem gespeicherten) Ziel?"""
+    if not isinstance(e, dict) or e.get(SCHLUESSEL) is not True:
+        return False
+    jetzt = ziel(c)
+    alt = e.get(ZIEL)
+    return jetzt is not None and not (isinstance(alt, dict) and alt.get("host") == jetzt["host"] and alt.get("net") == jetzt["net"])
 
 
 def verfuegbar(c=None):
@@ -93,10 +121,12 @@ def _sprache(request, dev, c):
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.get("/api/raum/v1/hoeren")
 async def api_hoeren_status(dev: dict = Depends(raum_device)):
-    """-> {an, verfuegbar, formate, max_s, max_bytes, sprachen}: Soll das Display Audio statt Text schicken?"""
+    """-> {an, verfuegbar, ziel_neu, formate, max_s, max_bytes, sprachen}: Soll das Display Audio statt Text schicken?
+    formate nur, wenn an, verfuegbar und nicht ziel_neu."""
     c = await run_in_threadpool(ai_stt.cfg)
-    ok = an(dev) and verfuegbar(c)
-    return JSONResponse({"an": an(dev), "verfuegbar": verfuegbar(c), "formate": ai_stt.formats_of(c) if ok else [],
+    neu = ziel_neu(dev.get("einstellungen"), c)
+    ok = an(dev) and verfuegbar(c) and not neu
+    return JSONResponse({"an": an(dev), "verfuegbar": verfuegbar(c), "ziel_neu": neu, "formate": ai_stt.formats_of(c) if ok else [],
                          "max_s": ai_stt.MAX_S, "max_bytes": ai_stt.MAX_BYTES, "sprachen": list(ai_stt.LANGS)},
                         headers=NO_STORE)
 
@@ -110,6 +140,8 @@ async def api_hoeren(request: Request, dev: dict = Depends(raum_device)):
     c = await run_in_threadpool(ai_stt.cfg)
     if not ai_stt.configured(c):
         return _fehler(503, CODE_NICHT_EINGERICHTET, t("Spracherkennung über Saga ist auf diesem Server nicht eingerichtet."))
+    if ziel_neu(dev.get("einstellungen"), c):                   # vor jedem Lesen des Koerpers: nichts geht raus
+        return _fehler(403, CODE_ZIEL_NEU, t("Der Diktat-Dienst hat sich geändert – die Spracherkennung über Saga muss in den Einstellungen des Raumdisplays neu bestätigt werden."))
     lang = _sprache(request, dev, c)
     if lang is None:
         return ai_stt._err(400, "lang")
@@ -126,21 +158,29 @@ def _einstellungen(uid, did):
     return r[0] if isinstance(r[0], dict) else (_json_load(r[0], {}) or {})
 
 
-def setzen(uid, did, wert):
-    """Schalter setzen -> True, wenn es das Display (von uid) gibt. Nur dieser Schluessel, in einer Anweisung."""
+def setzen(uid, did, wert, z=None):
+    """Schalter setzen -> True, wenn es das Display (von uid) gibt. Einschalten bindet die Zustimmung an das Ziel z
+    (Standard: das aktuelle; None, wenn nicht eingerichtet - gilt dann spaeter als "neu bestaetigen"). Nur diese
+    Schluessel, in einer Anweisung (jsonb ||)."""
+    teil = {SCHLUESSEL: bool(wert)}
+    if wert:
+        teil[ZIEL] = z if z is not None else ziel()
     with _db() as c, c:
         return bool(c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
-                              "WHERE id=? AND uid=?", (json.dumps({SCHLUESSEL: bool(wert)}), did, uid)).rowcount)
+                              "WHERE id=? AND uid=?", (json.dumps(teil), did, uid)).rowcount)
 
 
 def _ansicht(e):
+    """-> {an, verfuegbar, ziel_neu, ziel, hinweis}: hinweis beschreibt immer das aktuelle Ziel (ziel, None = nicht
+    eingerichtet); ziel_neu = Schalter an, Zustimmung galt einem anderen Ziel."""
     c = ai_stt.cfg()
-    return {"an": e.get(SCHLUESSEL) is True, "verfuegbar": verfuegbar(c), "hinweis": hinweis(c)}
+    return {"an": e.get(SCHLUESSEL) is True, "verfuegbar": verfuegbar(c), "ziel_neu": ziel_neu(e, c), "ziel": ziel(c),
+            "hinweis": hinweis(c)}
 
 
 @router.get("/api/settings/raum/{did}/hoeren")
 def api_settings_get(did: int, request: Request):
-    """-> {an, verfuegbar, hinweis}"""
+    """-> {an, verfuegbar, ziel_neu, ziel, hinweis}"""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
@@ -152,14 +192,25 @@ def api_settings_get(did: int, request: Request):
 
 @router.put("/api/settings/raum/{did}/hoeren")
 async def api_settings_put(did: int, request: Request):
-    """{an: true|false} -> wie GET. Andere Schluessel in einstellungen bleiben."""
+    """{an: true|false, ziel?: {host, net} aus GET} -> wie GET. Einschalten bindet an das aktuelle Ziel; ein
+    mitgeschicktes, inzwischen veraltetes ziel -> 409 raum_hoeren_ziel_neu mit der neuen Ansicht, nichts gespeichert.
+    Andere Schluessel in einstellungen bleiben."""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
     b = await _body(request)
-    if not isinstance(b, dict) or set(b) != {"an"} or not isinstance(b["an"], bool):
+    if (not isinstance(b, dict) or "an" not in b or not set(b) <= {"an", "ziel"} or not isinstance(b["an"], bool)
+            or ("ziel" in b and not isinstance(b["ziel"], dict))):
         return _bad(t("ungültige Anfrage"))
-    if not await run_in_threadpool(setzen, uid, did, b["an"]):
+    e = await run_in_threadpool(_einstellungen, uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    jetzt = await run_in_threadpool(ziel)
+    if b["an"] and "ziel" in b and (jetzt is None or b["ziel"].get("host") != jetzt["host"] or b["ziel"].get("net") != jetzt["net"]):
+        d = dict(await run_in_threadpool(_ansicht, e), code=CODE_ZIEL_NEU,
+                 error=t("Der Diktat-Dienst hat sich geändert – bitte den neuen Hinweis lesen und erneut bestätigen."))
+        return JSONResponse(d, status_code=409, headers=NO_STORE)
+    if not await run_in_threadpool(setzen, uid, did, b["an"], jetzt):
         return _bad("not found", 404)
     e = await run_in_threadpool(_einstellungen, uid, did)
     if e is None:

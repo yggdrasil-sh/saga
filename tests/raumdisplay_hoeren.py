@@ -11,6 +11,10 @@ Prueft (HTTP gegen HK_TEST_BASE + Fake-Diktat tests/fakewhisper.py, dazu im Proz
   401, sgr_ 403 raum.CODE_SCOPE, falscher Koerper 400; andere Schluessel in einstellungen bleiben beim Umschalten.
   Schalter und Freigaben (raum_daten) gleichzeitig geschrieben: beide bleiben (jsonb || in einer Anweisung).
 - sgr_ an /api/ai/transcribe -> weiterhin 403 raum.CODE_SCOPE, nichts gesendet.
+- Zustimmung an das Ziel gebunden (whisper_ziel {host, net}): Admin wechselt den Dienst bzw. der Name zeigt ins Internet
+  -> 403 raum_hoeren_ziel_neu ohne Aufruf beim Fake-Dienst (auch nicht beim neuen Ziel), GET meldet ziel_neu, formate
+  leer, Settings zeigt den neuen Hinweis; PUT mit veraltetem ziel -> 409, nichts gespeichert; neu bestaetigt -> 200 beim
+  neuen Ziel; Schalter ohne gespeichertes Ziel (Altbestand) -> neu bestaetigen; andere Schluessel bleiben.
 - Grenzen teilen sich Web-Diktat des Besitzers und seine Displays: busy in beide Richtungen und zwischen zwei Displays,
   30/h gemeinsam (429 rate), serverweit 2 (503 full); Messwert im Pool stt des Besitzers.
 - Zu gross: Content-Length 2 MiB + 1 -> 413 too_big vom Endpunkt (BodyLimit-Ausnahme in app.py wie /api/ai/transcribe),
@@ -378,6 +382,74 @@ def part_nicht_eingerichtet(did, tok, cA):
     ok(f"wieder eingerichtet -> 200 ({s})", s == 200, d)
 
 
+def wzaehler():
+    d = json.loads(urlget(WURL + "/_count"))
+    return d["n"], d["redirect"]
+
+
+def part_ziel(did, tok, cA):
+    W2 = f"127.0.0.1:{W + 1}"                    # zweiter Port des Fake-Dienstes (zaehlt dort unter "redirect")
+    e0 = einst(did)
+    ok(f"Einschalten speichert das Ziel ({e0.get('whisper_ziel')})", e0.get("whisper_ziel") == {"host": f"127.0.0.1:{W}", "net": "home"}, e0)
+    setstt(url=f"http://{W2}")
+    wait()
+    z0 = wzaehler()
+    s, d, _ = hoeren(tok)
+    ok(f"Admin wechselt den Dienst -> 403 raum_hoeren_ziel_neu, weder alter noch neuer Dienst aufgerufen ({s}, {code_of(d)})",
+       s == 403 and code_of(d) == raum_hoeren.CODE_ZIEL_NEU and wzaehler() == z0, (d, z0, wzaehler()))
+    s, d = K.req("GET", HOEREN, hdr=bearer(tok))
+    ok(f"GET hoeren (Display): ziel_neu true, formate leer ({d})", s == 200 and d.get("an") is True and d.get("ziel_neu") is True
+       and d.get("formate") == [], d)
+    s, d = settings("GET", did, cA)
+    ok(f"Settings GET: ziel_neu true, neues Ziel und neuer Hinweis ({d})", s == 200 and d.get("ziel_neu") is True
+       and d.get("ziel") == {"host": W2, "net": "home"} and W2 in d.get("hinweis", ""), d)
+    neu = d.get("ziel")
+    s, d = settings("PUT", did, cA, {"an": True, "ziel": {"host": f"127.0.0.1:{W}", "net": "home"}})
+    ok(f"PUT mit veraltetem ziel -> 409 raum_hoeren_ziel_neu, nichts gespeichert ({s}, {code_of(d)})",
+       s == 409 and code_of(d) == raum_hoeren.CODE_ZIEL_NEU and d.get("ziel") == neu and einst(did) == e0, (d, einst(did)))
+    s, d = settings("PUT", did, cA, {"an": True, "ziel": neu})
+    e = einst(did)
+    ok(f"neu bestaetigt -> ziel_neu false, Ziel gespeichert, andere Schluessel bleiben ({e})",
+       s == 200 and d.get("ziel_neu") is False and e.get("whisper_ziel") == neu and e.get("listen") == e0.get("listen")
+       and e.get("kalender") == e0.get("kalender") and e.get("assistent") == e0.get("assistent") and e.get("sprache") == e0.get("sprache"), (d, e))
+    s, d, _ = hoeren(tok)
+    ok(f"danach -> 200, gesendet an das neue Ziel ({s})", s == 200 and wzaehler() == (z0[0], z0[1] + 1), (d, wzaehler()))
+    setstt()                                     # zurueck zum ersten Dienst
+    wait()
+    s, d, _ = hoeren(tok)
+    ok(f"zurueck zum alten Dienst -> wieder neu bestaetigen ({s}, {code_of(d)})", s == 403 and code_of(d) == raum_hoeren.CODE_ZIEL_NEU, d)
+    s, d = settings("PUT", did, cA, {"an": True})
+    s2, d2, _ = hoeren(tok)
+    ok(f"PUT an: true bestaetigt das aktuelle Ziel -> 200 ({s}, {s2})", s == 200 and d.get("ziel_neu") is False and s2 == 200, (d, d2))
+    # Name zeigt jetzt ins Internet (left_home, Cloud aus): net wechselt -> neu bestaetigen statt Ton lesen
+    setstt(left_home={"url": WURL, "pinned": ["127.0.0.1"], "ip": "8.8.8.8", "at": time.time()})
+    wait()
+    z0 = wzaehler()
+    s, d, _ = hoeren(tok)
+    s2, d2 = settings("GET", did, cA)
+    ok(f"Heimnetz -> Internet: 403 raum_hoeren_ziel_neu, nichts gesendet, Hinweis Internet ({s}, {code_of(d)})",
+       s == 403 and code_of(d) == raum_hoeren.CODE_ZIEL_NEU and wzaehler() == z0 and d2.get("ziel_neu") is True
+       and (d2.get("ziel") or {}).get("net") == "internet" and "übers Internet" in d2.get("hinweis", ""), (d, d2))
+    setstt()
+    wait()
+    s, d, _ = hoeren(tok)
+    ok(f"wieder im Heimnetz (gleiches Ziel wie bestaetigt) -> 200 ({s})", s == 200, d)
+    # Altbestand: Schalter an, aber kein gespeichertes Ziel
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = einstellungen - 'whisper_ziel' WHERE id=?", (did,))
+    z0 = wzaehler()
+    s, d, _ = hoeren(tok)
+    s2, d2 = settings("GET", did, cA)
+    ok(f"Schalter ohne gespeichertes Ziel -> 403 raum_hoeren_ziel_neu, nichts gesendet ({s}, {d2.get('ziel_neu')})",
+       s == 403 and code_of(d) == raum_hoeren.CODE_ZIEL_NEU and wzaehler() == z0 and d2.get("ziel_neu") is True, (d, d2))
+    s, d = settings("PUT", did, cA, {"an": True})
+    s2, d2, _ = hoeren(tok)
+    ok(f"neu bestaetigt -> 200 ({s}, {s2})", s == 200 and s2 == 200, (d, d2))
+    for bad in ({"an": True, "ziel": "x"}, {"ziel": {}}):
+        s, d = settings("PUT", did, cA, bad)
+        ok(f"PUT {bad} -> 400 ({s})", s == 400, d)
+
+
 def part_grenzen(tok_a, tok_a2, tok_b, tok_n, tok_r):
     cA = K.ck(A)
     head = ogg(1.0)[:200]
@@ -637,6 +709,7 @@ def main():
         _, tok_n = part_besitzer_ohne_ki()
         part_zugang(did, tok)
         part_nicht_eingerichtet(did, tok, cA)
+        part_ziel(did, tok, cA)
         part_grenzen(tok, tok2, tok_b, tok_n, tok_r)
         part_gross(tok)
         part_platte(did, tok)
