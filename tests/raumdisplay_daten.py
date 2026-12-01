@@ -372,6 +372,42 @@ def run():
     s2, d2, _ = abhaken(t1, l_putz, r_bad)
     ok(f"Zuordnung entfernt: fehlt im Zustand, Abhaken 403 ({s2})", liste_in(d, l_putz) is None and s2 == 403 and code(d2) == RD.CODE_ENTZOGEN, d2)
 
+    # --- Papierkorb, Archiv, Herabstufung auf Ansicht, Freigabe am Display entzogen (Pruefung 2959) ---------------------
+    l_tr = mkdb(A, "Papierkorb-Liste", CB)
+    r_tr = mkrow(A, l_tr, "Im Papierkorb")
+    l_ar = mkdb(A, "Archiv-Liste", CB)
+    mkrow(A, l_ar, "Im Archiv")
+    l_dn = mkdb(BB, "Herabgestuft", CB)
+    r_dn = mkrow(BB, l_dn, "Salz")
+    share(BB, l_dn, A, "edit")
+    did5, t5 = raum.anlegen(A, "Pruefung")
+    s, d, _ = fg_put(A, did5, {"listen": [l_ein, l_tr, l_ar, l_dn]})
+    ok(f"Pruefung: vier Listen freigegeben ({s})", s == 200 and d.get("listen") == [l_ein, l_tr, l_ar, l_dn], d)
+    s, d, _ = eintrag(t5, l_ein, "Vor dem Abwaehlen")
+    tok5, r5 = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    s, d, _ = abhaken(t5, l_dn, r_dn)
+    tok_dn = d.get("rueckgaengig")
+    s1, _, _ = call("DELETE", f"/api/notes/{l_tr}", A)
+    s2, _, _ = call("POST", f"/api/notes/{l_ar}/archive", A, {"archived": True})
+    share(BB, l_dn, A, "view")
+    s, d, _ = zustand(t5)
+    ok(f"Papierkorb/Archiv: Listen fehlen im Zustand, herabgestufte Liste nur lesen ({s1}, {s2}, {[x['id'] for x in d.get('listen') or []]})",
+       s1 == 200 and s2 == 200 and s == 200 and liste_in(d, l_tr) is None and liste_in(d, l_ar) is None
+       and liste_in(d, l_dn) is not None and liste_in(d, l_dn)["bearbeiten"] is False, d.get("listen"))
+    for name, lid, cd in (("Papierkorb", l_tr, RD.CODE_ENTZOGEN), ("Archiv", l_ar, RD.CODE_ENTZOGEN), ("herabgestuft", l_dn, RD.CODE_NUR_LESEN)):
+        s, d, _ = eintrag(t5, lid, "Nein")
+        ok(f"{name}: Eintrag -> 403 {cd} ({s}, {code(d)})", s == 403 and code(d) == cd, d)
+    s, d, _ = abhaken(t5, l_tr, r_tr)
+    ok(f"Papierkorb: Abhaken -> 403 ({s})", s == 403 and note(r_tr)["props"].get("ok") is not True, d)
+    s, d, _ = undo(t5, tok_dn)
+    ok(f"herabgestuft: Rueckgaengig -> 403 {RD.CODE_NUR_LESEN}, bleibt erledigt ({s})", s == 403 and code(d) == RD.CODE_NUR_LESEN
+       and note(r_dn)["props"].get("ok") is True, d)
+    fg_put(A, did5, {"listen": [l_dn]})
+    s, d, _ = undo(t5, tok5)
+    ok(f"Liste am Display abgewaehlt: Rueckgaengig -> 403 {RD.CODE_NICHT_FREIGEGEBEN}, Eintrag bleibt ({s})",
+       s == 403 and code(d) == RD.CODE_NICHT_FREIGEGEBEN and r5 and not note(r5)["deleted"], d)
+    ok("... Liste weg im Zustand", liste_in(zustand(t5)[1], l_ein) is None)
+
     # --- Gesperrt, Rate-Limit -------------------------------------------------------------------------------------
     raum.sperren(A, did4, True)
     s, d, _ = zustand(t4)
