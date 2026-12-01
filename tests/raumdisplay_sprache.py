@@ -901,6 +901,7 @@ def part_datenschutz_fehler(l_ein):
            and m not in cap and "RuntimeError" in cap, (tr, cap[-400:]))
     finally:
         raum_daten._offen = alt_offen
+    ok("SDK-Logger (auf DEBUG gedreht) nach einem Modellaufruf wieder auf WARNING", logging.getLogger("anthropic").level == logging.WARNING)
     alt_lage = raum_ki.lage
 
     def lage_kaputt(dv):
@@ -913,7 +914,6 @@ def part_datenschutz_fehler(l_ein):
            s == 500 and code(d) == raum_ki.CODE_FEHLER and m not in cap and m not in json.dumps(d) and "RuntimeError" in cap, (d, cap[-400:]))
     finally:
         raum_ki.lage = alt_lage
-    ok("SDK-Logger nach dem Aufruf wieder auf WARNING", logging.getLogger("anthropic").level == logging.WARNING)
     # dieselben Fehler ueber HTTP gegen das Server-Log
     for name, sk, _ in faelle:
         reset()
