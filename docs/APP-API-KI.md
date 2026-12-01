@@ -1135,6 +1135,64 @@ mit einem **neuen** Token. Das erste ist damit ungültig (401 `raum_entkoppelt`)
 Token. Danach (erster Aufruf mit Token, Frist vorbei, Display gesperrt, entkoppelt oder nicht mehr freigegeben) wieder
 `{"status": "abgeholt"}` ohne Token. Falsche Nachweise bleiben die einheitliche Ablehnung (kein Orakel).
 
+### 15.7c Raumdisplay – Sprach-Endpunkt `POST /api/raum/v1/sprache` (Bugs-DB 2961)
+
+Das Display schickt den erkannten Text (eigene Erkennung oder 15.7a) und spricht `sagen` aus. Saga fragt dafür ein
+Claude-Modell über die Anthropic-Messages-API (offizielles SDK, eigene Werkzeug-Schleife). Schlüssel, Modell (Standard
+`claude-haiku-5-5`) und Kontingent stehen **nur** in Admin › KI-Assistent › „Raumdisplay-KI“ (Einstellung `raum`), nie
+in der allgemeinen KI-Einstellung.
+
+```
+POST /api/raum/v1/sprache      Authorization: Bearer sgr_…   (kein X-Saga, keine Sitzung)
+{"text": "Setz Milch auf die Einkaufsliste", "sprache": "de", "gespraech": "gs_…"}      (sprache, gespraech optional)
+→ 200 {"sagen": "Milch steht drauf.", "sprache": "de",
+       "karten": [{"art": "eintrag", "liste": {"id": 12, "titel": "Einkauf"}, "eintrag": {"id": 99, "text": "Milch"},
+                   "rueckgaengig": "rg_…", "gueltig": 60}],
+       "client_actions": [], "weiter_zuhoeren": false, "gespraech": "gs_…"}
+```
+
+- `sprache`: `de`, `en`, `es`, `ru`, `th` (sonst 400 `raum_sprache`); ohne Angabe die Sprache des Displays
+  (`einstellungen.sprache`), sonst die des Besitzerkontos. `sagen` kommt in dieser Sprache. `text` höchstens 500 Zeichen
+  (leer, zu lang oder kein Text → 400 `raum_text`).
+- `karten[]`: `liste` (`liste`, `eintraege[{id, text}]`, `mehr`), `eintrag` und `abgehakt` (je mit `rueckgaengig`-Token für
+  `POST /api/raum/v1/rueckgaengig`, 60 s), `termine` (`von`, `bis`, `termine[{titel, start, ende, ganztag}]`), `aktion`
+  (`name`). `client_actions[]`: `{"art": "timer", "name": "Nudeln", "sekunden": 480}` – den Timer führt das Tablet aus.
+- `weiter_zuhoeren`: `true`, wenn die Antwort eine Rückfrage ist (endet mit `?`) – das Display hört dann ohne Weckwort
+  weiter und schickt die nächste Äußerung mit derselben `gespraech`.
+- `gespraech`: kurzer Verlauf, **nur im Arbeitsspeicher**, höchstens 90 s ab der letzten Nutzung, an dieses Display
+  gebunden (eine fremde ID ergibt einfach einen neuen Verlauf), höchstens 2 je Display; Sperren, Entkoppeln und
+  „überall abmelden“ löschen ihn. `null`, wenn der Zug nicht abgeschlossen wurde (Ablehnung, Abbruch, Fehler).
+
+Werkzeuge des Modells – nur, was dieses Display gerade darf (Freigaben aus 2959 **und** aktuelles Recht des Besitzers):
+`liste_lesen`, `liste_hinzufuegen`, `liste_abhaken` (freigegebene Listen; schreiben nur mit Bearbeiten-Recht), `termine`
+(nur lesen, freigegebene Kalender, nächste 7 Tage), `timer` (nur `client_actions`), `ha_aktion` (nur freigegebene Aktionen
+des Displays und nur mit eingerichteter Home-Assistant-Anbindung, Ticket 5/7; Schlösser, Alarmanlage, Kameras,
+Home Assistant/Supervisor selbst, Updates, Neustart-/Reload-Dienste und Tore – `cover` mit `device_class` garage/gate bzw.
+ohne `device_class` mit „Garage“/„Tor“/„gate“/„Einfahrt“ im Namen – sind fest gesperrt). Listen- und Termininhalte gibt Saga dem
+Modell als gekennzeichnete Daten. Nach dem Lesen von Listen oder Terminen im selben Gespräch – oder wenn eine geteilte
+Liste eines anderen Kontos freigegeben ist – führt Saga `ha_aktion` nur aus, wenn die Person die Aktion in ihrer
+Äußerung selbst nennt.
+
+Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Displays):
+
+| Status | `code` | Bedeutung |
+|---|---|---|
+| 401/403 | `raum_…` | Zugang des Displays wie bei allen Raum-Routen (gesperrt, entkoppelt, nicht erlaubt) |
+| 400 | `raum_text`, `raum_sprache`, `raum_anfrage` | Eingabe ungültig |
+| 503 | `raum_ki_aus` | kein Schlüssel eingetragen – „Der Sprachassistent ist nicht eingerichtet.“ |
+| 409 | `raum_ki_beschaeftigt` | dieses Display hat schon eine Anfrage laufen |
+| 429 | `raum_zu_viele` | mehr als 10 Anfragen je Minute bzw. 120 je Stunde von diesem Display (`Retry-After`) |
+| 429 | `raum_ki_kontingent` | Anfragen je Person und Tag (alle Displays des Besitzers) bzw. Monats-Notbremse (Tokens aller Raumdisplays) erschöpft |
+| 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `dienst`, `verbindung`, `zeit`; `sagen` neutral |
+
+Lehnt das Modell ab (`refusal`), wird die Antwort zu lang oder braucht es mehr als 5 Modellaufrufe, kommt 200 mit einer
+freundlichen Standardantwort. Der erkannte Text steht nie im Log und nie in der Datenbank – außer dem Listeneintrag, den
+die Person wollte. Gezählt wird nur in Zahlen (`ai_units`, Pool `raum`: Anfragen und Tokens).
+
+Assistentenname und Tonfall je Display (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/assistent` →
+`{name, tonfall, standard_name, grenzen}`, `PUT … {"name"?: "…", "tonfall"?: "…"}` (je eine Zeile, höchstens 30 bzw.
+200 Zeichen, leerer Name = „Saga“), gespeichert in `raum_device.einstellungen` als `assistent` und `tonfall`.
+
 ### 15.8 Admin und Betrieb (Kurzfassung)
 
 Admin › KI-Assistent › „Diktat“ (Einstellung `ai_stt`, JSON `GET/PUT /api/ai/stt`, `POST /api/ai/stt/test` auf dem

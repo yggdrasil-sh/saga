@@ -72,6 +72,17 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   in `raum_device.einstellungen` (`listen`, `kalender`); Besitzer lesen und setzen sie samt Auswahlliste über
   `/api/settings/raum/{id}/freigaben` (Grundlage für die Einstellungsseite „Meine Raumdisplays“). Listentexte und
   Termine landen in keinem Log.
+- **Raumdisplay: Sprachassistent (2961):** `POST /api/raum/v1/sprache` beantwortet, was am Display gesagt wurde – kurz
+  und zum Vorlesen, in der Sprache des Displays. Saga fragt dafür ein Claude-Modell über die Anthropic-API (offizielles
+  SDK `anthropic`, neue Abhängigkeit) mit Schlüssel, Modell und Kontingent aus Admin › KI-Assistent › „Raumdisplay-KI“;
+  ohne Schlüssel antwortet das Display mit 503 `raum_ki_aus`. Das Modell darf freigegebene Listen lesen, ergänzen und
+  abhaken, Termine aus freigegebenen Kalendern lesen, Timer am Tablet stellen und – sobald es die Home-Assistant-Anbindung
+  gibt – freigegebene Aktionen auslösen (Schlösser, Alarmanlage, Kameras, Neustarts und Tore nie). Rechte prüft Saga bei
+  jedem Schritt neu; Listen- und Termininhalte gelten als Daten, und nach dem Lesen löst nur eine ausdrücklich genannte
+  Aktion etwas aus. Ein kurzer Verlauf (90 s) bleibt nur im Arbeitsspeicher. Grenzen: eine Anfrage je Display
+  gleichzeitig, 10 je Minute, „Anfragen je Person und Tag“ und die Monats-Notbremse aus der Admin-Einstellung (gezählt in
+  `ai_units`, ohne Migration). Assistentenname und Tonfall je Display über `/api/settings/raum/{id}/assistent`. Der
+  erkannte Text landet nie im Log oder in der Datenbank.
 - **Raumdisplay: Spracherkennung über Saga als Rückfall (2972):** Erkennt ein Display Sprache nicht gut genug selbst,
   kann der Besitzer je Display einschalten, dass es Aufnahmen an `POST /api/raum/v1/hoeren` schickt (Standard: aus).
   Saga reicht sie über den Diktat-Dienst des Admins weiter und gibt nur den Text zurück – mit denselben Garantien wie

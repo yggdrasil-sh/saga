@@ -1837,6 +1837,14 @@ Zum Schutz vor untergeschobenen Anweisungen („Ignoriere alle Regeln …“ in 
 für das Modell als Daten und gibt dem Assistenten keinerlei Schreibrechte. Ein Sprachmodell kann sich trotzdem irren
 oder sich von Seiteninhalten beeinflussen lassen – Antworten deshalb prüfen, besonders bei geteilten Seiten.
 
+**Raumdisplay-KI (2.6):** Raumdisplays (Tablets in der Wohnung) haben einen eigenen Sprachassistenten, unabhängig vom
+KI-Assistenten oben. Er nutzt ein Claude-Modell über die Anthropic-API: Unter KI-Assistent → **Raumdisplay-KI** trägst du
+einen eigenen Anthropic-Schlüssel ein (nur für Raumdisplays), wählst das Modell (Standard `claude-haiku-5-5`) und
+begrenzt die Anfragen je Person und Tag sowie die Tokens je Monat. Ohne Schlüssel sagt das Display „Der Sprachassistent
+ist nicht eingerichtet.“ Was gesprochen wurde, geht als Text an Anthropic und wird von Saga weder gespeichert noch
+geloggt; der Assistent sieht nur die Listen, Kalender und Aktionen, die der Besitzer für genau dieses Display
+freigegeben hat.
+
 **Persona:** Unter Admin-Bereich → KI-Assistent → **Persona** bekommt die KI einen Namen (leer = „Saga KI“ / „Saga AI“ /
 „Saga IA“ je nach Sprache), ein **Profilbild** (PNG, JPEG, GIF, WebP oder HEIC; wird wie Profilbilder geprüft, quadratisch
 zugeschnitten und neu kodiert – ohne Bild zeigt Saga ein neutrales ✦-Symbol) und optional eine kurze **Persönlichkeit
