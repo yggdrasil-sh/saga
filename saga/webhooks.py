@@ -39,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 
 import auth
 from db import clean_line, connect as _db
-from saga import apitok, bus, mfa_gate, netguard, notify
+from saga import apitok, bus, mfa_gate, netguard, notify, sandbox
 from saga.core import E, RESTORE_TEST, _api_guard, _bad, _body, _json_load, local_ref, t, user_info
 from saga.sharing import Access, is_remote, names
 from version import VERSION
@@ -498,6 +498,14 @@ def deliver(did):
         if body is None:
             c.execute("UPDATE webhook_delivery SET status='dropped', last_error=?, done=?, locked_until=NULL WHERE id=?", (reason or "", now, did))
             return
+    if not sandbox.url_ok(h["url"], "webhook"):
+        # 2915: Sandbox - zurueckhalten (kein Versuch, kein fail_streak, Hook bleibt an); geht auch nach einem Start ohne
+        # Sandbox nicht von selbst hinaus (python run.py sandbox freigeben|verwerfen). Protokoll wie sonst gekuerzt.
+        with _db() as c, c:
+            c.execute("UPDATE webhook_delivery SET status=?, last_error=?, next_try=NULL, locked_until=NULL WHERE id=? AND status='pending'",
+                      (sandbox.HELD, sandbox.HELD, did))
+            _trim(c, h["id"])
+        return
     ts = int(time.time())
     headers = {"Content-Type": "application/json", "User-Agent": f"Saga-Webhooks/{VERSION}", "Saga-Event": d[2], "Saga-Delivery": d[1],
                "Saga-Signature": f"t={ts},v1={sign(h['secret'], ts, body)}"}

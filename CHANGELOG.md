@@ -20,6 +20,20 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
+  technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
+  `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine
+  DNS-Anfrage für fremde Namen). Erlaubt sind Loopback, Unix-Sockets, die Datenbank und `SAGA_SANDBOX_ALLOW=host:port,…`.
+  Gesperrtes landet gedrosselt im Log (Art, Ziel, Modul; nie Inhalte). Ausgangskörbe halten zurück statt zu senden:
+  Föderation und Webhooks mit der Marke `sandbox` (kein Fehlversuch, kein Abschalten), Mitteilungen verfallen, Abos bleiben
+  unberührt. Zurückgehaltenes geht auch nach einem Start ohne Sandbox nicht von selbst hinaus – `python run.py sandbox
+  freigeben|verwerfen`. Sichtbar im Admin-Banner, als `"sandbox": true` in `/api/version` und `X-Saga-Sandbox: 1` bei
+  `/healthz`; ein nicht freigegebener Embedding-Dienst (recall nur mit Trigrammen) wird laut gemeldet. saga-media lädt
+  Föderations-Anhänge nur von erlaubten Zielen und startet den eingebauten Knoten im Sandbox-Modus nicht (außer
+  `SAGA_SANDBOX_HORN=1` in isolierten Netzen). Nur `1`/`0`/leer sind gültig, alles andere bricht den Start ab. Die
+  Testumgebung (`tools/testumgebung`) setzt den Modus ab Werk (`UMG_SANDBOX=0` schaltet ihn ab). Anlass: Ein Klon mit
+  migrierten Produktivdaten hatte sofort eine Föderationsnachricht an den echten Partner eingereiht. Neue Reihe
+  `tests/sandbox_sperre.py`. Keine Migration.
 - **Admin: Geräte & Apps – App-Version je Gerät und letzter Kontakt (2881):** Neue Admin-Seite mit Konto, Gerät, Plattform,
   App-Version und letztem Kontakt; Versionen unter `MFA_STRICT_MIN_APP` (sonst `MIN_APP`) sind hervorgehoben, dazu die
   Zusammenfassung „N Geräte (M Konten) mit alter App, aktiv in den letzten 30 Tagen“ und ein Filter. Die Apps melden sich mit dem

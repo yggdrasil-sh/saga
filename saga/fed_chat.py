@@ -37,7 +37,7 @@ from starlette.concurrency import run_in_threadpool
 
 import auth
 from db import connect as _db
-from saga import avatars, bus, chat, chat_prefs as CP, chat_v2 as V, contacts, fed_keys as FK, federation as F, fedsig, netguard, notify, sharing
+from saga import avatars, bus, chat, chat_prefs as CP, chat_v2 as V, contacts, fed_keys as FK, federation as F, fedsig, netguard, notify, sandbox, sharing
 from saga.core import HANDLE_RE, MEDIA_FRONT, MEDIA_KEY, _bad, _body, is_raw_ref, resolve_input, t, unnamed
 from saga.notes import FILE_MAX
 
@@ -1449,7 +1449,7 @@ def plan(fid, a, b, limit=2 * PART_MAX):
     miss = _missing(have, size, a, b) if a <= b else []
     if not miss:
         return out
-    if F.RESTORE_TEST:
+    if F.RESTORE_TEST or not sandbox.url_ok(p["base_url"], "federation"):      # 2915: Sandbox - saga-media laedt nichts
         return None
     priv, _ = F.own_key()
     netloc = urlparse(p["base_url"]).netloc

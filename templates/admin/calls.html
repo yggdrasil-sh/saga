@@ -27,6 +27,7 @@
   {%- elif bi.reason == 'start' %}<br><small class="horn-bi-why">{{ _("Das Programm gjallarhorn lässt sich nicht starten.") }}</small>
   {%- elif bi.reason == 'exit' %}<br><small class="horn-bi-why">{{ _("Bricht beim Start ab: {detail}", detail=bi.detail or '–') }}</small>
   {%- elif bi.reason == 'disabled' %}<br><small class="horn-bi-why">{{ _("Abgeschaltet mit SAGA_HORN=off.") }}</small>
+  {%- elif bi.reason == 'sandbox' %}<br><small class="horn-bi-why">{{ _("Sandbox-Modus (SAGA_SANDBOX=1): Der eingebaute Knoten startet nicht, weil er eigene Verbindungen nach außen aufbaut.") }}</small>
   {%- elif bi.reason == 'nobin' %}<br><small class="horn-bi-why">{{ _("Das Programm gjallarhorn fehlt in dieser Installation.") }}</small>
   {%- elif bi.reason == 'portcfg' %}<br><small class="horn-bi-why">{{ _("HORN_PORT ist ungültig.") }}</small>
   {%- elif bi.reason == 'nomedia' %}<br><small class="horn-bi-why">{{ _("Läuft nur mit saga-media (Docker-Image) – so gestartet, startet Saga ihn nicht.") }}</small>

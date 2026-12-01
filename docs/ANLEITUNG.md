@@ -2240,6 +2240,39 @@ der Dienste auf der Startseite laufen weiter. Erlaubt bleibt nur das *Lesen* vom
 Kommandozeile (`backup-holen`, `restore --schluessel`, `backup-pruefen`): ausschließlich zu dessen Adresse und nur
 lesend (WebDAV GET/PROPFIND, S3 GET/Auflisten) – Hochladen, Löschen und Aufräumen im Ziel bleiben gesperrt.
 
+**Sandbox-Modus (`SAGA_SANDBOX=1`).** Strenger als `SAGA_RESTORE_TEST`: Für Tests mit einer Kopie echter Daten (Klon,
+Health-Check, Testmaschine) sperrt Saga **jeden** ausgehenden Verkehr technisch, nicht je Funktion. Die Sperre sitzt im
+Saga-Prozess auf Socket-Ebene und greift beim Start vor allem anderen – für Server, Admin-Bereich, Hintergrundarbeiten und
+`run.py` auf der Kommandozeile, auch für Bibliotheken wie LDAP, OIDC, KI, CalDAV, Immich, Avatare, Wetter und Websuche.
+
+- **Erlaubt** sind nur Loopback (`127.0.0.0/8`, `::1`), Unix-Sockets, die Datenbank und die Liste
+  `SAGA_SANDBOX_ALLOW=host:port,…` (Name oder IP, IPv6 in `[]`, Port als Zahl oder `*`), etwa für einen Ollama mit bge-m3 im
+  eigenen Netz. Namen werden nur aufgelöst, wenn sie in dieser Liste oder in `/etc/hosts` stehen; sonst geht nicht einmal
+  eine DNS-Anfrage hinaus.
+- **Statt zu senden** schreibt Saga eine Zeile ins Log (höchstens eine je Minute und Ziel), z. B.
+  `sandbox: gesperrt federation partner.example:443 (saga.federation:_send)` – mit Art, Ziel und aufrufendem Modul, nie mit
+  Inhalten oder Zugangsdaten.
+- **Ausgangskörbe** stellen an gesperrte Ziele nicht zu, sondern halten zurück: Föderations-Ereignisse und Webhook-Zustellungen
+  bleiben mit der Marke `sandbox` liegen (kein Fehlversuch, Webhooks werden nicht abgeschaltet, Partner bleiben verbunden).
+  Mitteilungen aufs Handy verfallen (eine Mitteilung Stunden später wäre falsch; Glocke und Chat behalten alles), die Abos
+  bleiben unberührt. **Auch nach einem späteren Start ohne Sandbox geht Zurückgehaltenes nicht von selbst hinaus.** Der
+  Admin-Bereich zeigt dann einen Hinweis; `python run.py sandbox freigeben` stellt es doch noch zu, `python run.py sandbox
+  verwerfen` verwirft es (`python run.py sandbox` zeigt den Stand). Föderations-Ereignisse verfallen sonst wie unzustellbare nach
+  drei Tagen.
+- **Sichtbar:** Banner auf jeder Seite des Admin-Bereichs, `"sandbox": true` in `/api/version`, Kopf `X-Saga-Sandbox: 1` bei
+  `/healthz`, laute Zeilen im Log beim Start. Steht ein eingerichteter Embedding-Dienst (Gedächtnis) nicht in der Liste,
+  warnt Saga ausdrücklich: `recall` nutzt dann nur Trigramme, Messungen sind nicht vergleichbar.
+- **Go-Teile:** `saga-media` liest `SAGA_SANDBOX` selbst und lädt Föderations-Anhänge nur von erlaubten Zielen. Den eingebauten
+  Gjallarhorn-Knoten startet es im Sandbox-Modus nicht, denn er baut eigene Verbindungen auf (ACME, Kaskade, TURN, Update), die
+  die Sperre nicht erfasst. Nur in Netzen ohne Weg nach außen (z. B. Test-Namensräume) startet er mit `SAGA_SANDBOX_HORN=1`
+  trotzdem. `SAGA_TLS=1` braucht den Knoten und bricht im Sandbox-Modus ohne diese Variable den Start ab.
+- **Nicht erfasst:** der Browser der Nutzer (lädt selbst, z. B. eingebettete Bilder) und eigenständige Dienste außerhalb des
+  Containers (Push-Relais, externe Knoten). Andere Kindprozesse von Saga (`pg_dump`, `psql`, `age`, `tar`, Bildverarbeitung)
+  haben kein eigenes Netz außer der Datenbank.
+- `SAGA_SANDBOX`: leer oder `0` = aus (Standard), `1` = an. Jeder andere Wert (auch `true` oder `yes`) bricht den Start mit
+  einer Meldung ab, ebenso ein ungültiger Eintrag in `SAGA_SANDBOX_ALLOW`. So lähmt ein Tippfehler nie still einen Server
+  und schaltet die Sperre nie still ab.
+
 Arbeitsordner: Während eines Laufs liegen die Teile (vor dem Verschlüsseln kurz auch `db.dump` im Klartext) unter
 `/data/backups/extern-tmp/` – Lauf und `backup-pruefen` je in einem eigenen Unterordner; Reste eines abgebrochenen
 Laufs löscht Saga beim nächsten Start.
@@ -2395,7 +2428,7 @@ Reverse Proxy für den Live-Kanal prüfen (Abschnitt 3). Alles Weitere steht im 
    (Föderation: Upload-Grenze, Zustellung, Raten, Zwischenspeicher für Chat-Anhänge), `SAGA_BACKUP_DIRS` (Wurzeln für
    das Ordner-Ziel) und `SAGA_BACKUP_*` (nur zum Wiederherstellen auf einem frischen Server), `BACKUP_VERIFY_MB`,
    `BACKUP_CHUNK_MB`, `USER_BACKUP_*` (persönliche Backups), `NC_*` (Nextcloud-Dateien), `SAGA_RESTORE_TEST`
-   (Testwiederherstellung), `GZIP_LEVEL`/`GZIP_MIN_BYTES`, `NOTE_ROW_MAX_COUNT`, `SAGA_ORJSON`.
+   (Testwiederherstellung), `SAGA_SANDBOX*` (Sandbox-Modus), `GZIP_LEVEL`/`GZIP_MIN_BYTES`, `NOTE_ROW_MAX_COUNT`, `SAGA_ORJSON`.
 6. **Apps:** Apps 2.3 empfohlen ([Saga-Apps](https://github.com/yggdrasil-sh/saga-apps/releases)) – mit
    Föderations-Chats und -Anrufen, Teilen über Servergrenzen und „Mein Backup“. Apps 2.1 laufen weiter, nur ohne diese
    Funktionen; Chats mit Personen anderer Server zeigen sie mit „bitte App aktualisieren“.
@@ -2645,6 +2678,9 @@ offene Tabs mit demselben Konto schalten die ältesten auf Abfrage um.
 | `SAGA_BACKUP_S3_ENDPOINT` / `_BUCKET` / `_ACCESS_KEY` / `_SECRET_KEY` / `_REGION` / `_PREFIX` / `_STYLE` | – | Ebenso für ein S3-Ziel (Abschnitt 11, „Wiederherstellen mit Saga“) |
 | `SAGA_BACKUP_PATH` | – | Ebenso für ein Ordner-Ziel (z. B. `/backup`) |
 | `SAGA_RESTORE_TEST` | – | `1` = Testwiederherstellung: keine ausgehenden Verbindungen (Föderation, Mitteilungen, Backups, Versionshinweis, Kalender, KI, Immich, Websuche, Avatare); nur Lesen vom Backup-Ziel per Kommandozeile erlaubt |
+| `SAGA_SANDBOX` | aus | `1` = Sandbox-Modus: jeder ausgehende Verkehr gesperrt, Ausgangskörbe halten zurück (Abschnitt 11, „Sandbox-Modus“); nur `1`/`0`/leer, sonst Startabbruch |
+| `SAGA_SANDBOX_ALLOW` | – | Im Sandbox-Modus erlaubte Ziele `host:port,…` (IPv6 in `[]`, Port `*` = jeder), z. B. `ollama.lan:11434` |
+| `SAGA_SANDBOX_HORN` | aus | `1` = eingebauten Gjallarhorn-Knoten trotz Sandbox starten (nur in Netzen ohne Weg nach außen) |
 | `SAGA_UPDATE_CHECK` | `1` | `0` = nie bei GitHub nach neuen Versionen fragen (auch im Admin-Bereich abschaltbar) |
 | `ADMIN_SESSION_HOURS` | `4` | Gültigkeit einer Sitzung im Admin-Bereich |
 | `TIMEZONE` | `Europe/Berlin` | Zeitzone für Exporte |

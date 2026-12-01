@@ -24,7 +24,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 import auth
 from db import connect as _db
-from saga import fedsig, notify
+from saga import fedsig, notify, sandbox
 from saga.core import ADMIN_URL, BASE_URL, E, RESTORE_TEST, SECRET, _json_load, t
 
 DEFAULT_URL = ""                     # leer bis der Name des oeffentlichen Relais feststeht -> Relais aus
@@ -300,7 +300,7 @@ def _set(state=None, err=None, **more):
 def tick():
     """Aus der Push-Schleife (alle paar Sekunden): Admin-Glocke auch dann, wenn gerade nichts gesendet wird; stuendlich
     /v1/info und /v1/servers/me."""
-    if not enabled():
+    if not enabled() or not sandbox.url_ok(url()):   # 2915: Sandbox - kein Abgleich, keine Stoerungs-Glocke
         return
     d = state()
     if d.get("state") in ("down", "auth") and not d.get("alerted") and time.time() - float(d.get("since") or time.time()) >= ALERT_AFTER:
@@ -395,6 +395,8 @@ def ensure_registered(force=False):
         return None
     if cfg.get("server_id") and cfg.get("url") == base and not force:
         return cfg["server_id"]
+    if not sandbox.url_ok(base, "push-relay"):       # 2915: Sandbox - nicht anmelden (kein Zustand "down", keine Glocke)
+        return None
     now = time.time()
     if not force and now - _tries["reg"] < REG_GAP:
         return None

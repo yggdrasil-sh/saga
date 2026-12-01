@@ -33,7 +33,7 @@ from starlette.convertors import Convertor, register_url_convertor
 
 import auth
 from db import clean_line, connect as _db
-from saga import avatars, bus, comments, covers, fed_dbx, fedsig, i18n, netguard, notify, pages, people, sharing, siegel
+from saga import avatars, bus, comments, covers, fed_dbx, fedsig, i18n, netguard, notify, pages, people, sandbox, sharing, siegel
 from saga.core import BASE_URL, E, HANDLE_RE, RESTORE_TEST, SECRET, STATE_DIR, _api_guard, _bad, _body, _session_user, local_ref, parse_json, resolve_ref, t, title
 from saga.files import _thumb, _thumb_mime, _thumb_w
 from saga.notes import BLOCK_ID_RE, FILE_MAX, FILES_DIR, _disposition, _iter_blocks
@@ -693,6 +693,8 @@ def _send(method, url, headers, body, limit, timeout=TIMEOUT):
     # einen Arbeits-Thread. Daher zusaetzlich eine Gesamtfrist (Dateien bekommen mehr Zeit).
     if RESTORE_TEST:                                      # Testwiederherstellung: nie nach aussen (saga/backups.py)
         raise FedError("SAGA_RESTORE_TEST")
+    if not sandbox.url_ok(url, "federation"):             # 2915: Sandbox - ohne DNS und ohne Verbindungsversuch
+        raise FedError("SAGA_SANDBOX: Ziel nicht freigegeben")
     deadline = time.monotonic() + (timeout * 3 if limit <= RESP_MAX else max(60.0, timeout * 6))
     try:
         with _client(timeout) as cl:
@@ -779,7 +781,9 @@ def _touch(c, peer, err=None):
     elif not peer.get("last_seen") or now - peer["last_seen"] > 60 or peer.get("last_error"):
         c.execute("UPDATE fed_peer SET last_seen=?, last_error=NULL WHERE id=?", (now, peer["id"]))
         if peer.get("last_error"):           # wieder erreichbar: Wartendes gleich zustellen statt beim naechsten Termin (BUG-089)
-            if c.execute("UPDATE fed_outbox SET next_try=0 WHERE peer_id=? AND next_try>?", (peer["id"], now)).rowcount:
+            # 2915: aus einem Sandbox-Lauf zurueckgehaltene Zeilen bleiben liegen (nur python run.py sandbox freigeben)
+            if c.execute("UPDATE fed_outbox SET next_try=0 WHERE peer_id=? AND next_try>? AND last_error IS DISTINCT FROM ?",
+                         (peer["id"], now, sandbox.HELD)).rowcount:
                 c.after_commit(_wake.set)
 
 
@@ -1962,6 +1966,10 @@ def _express_one(peer_id, oid):
     if not feature(p, "express") or backoff_until(peer_id):
         _wake.set()
         return False
+    if _sandboxed(p):                        # 2915: zurueckhalten statt senden (kein Fehlversuch, kein Fehler an der Instanz)
+        with _db() as c, c:
+            _hold(c, [oid])
+        return False
     with _db() as c, c:
         r = c.execute("UPDATE fed_outbox o SET locked_until=? WHERE id=? AND locked_until<? AND (chain IS NULL OR NOT EXISTS "
                       "(SELECT 1 FROM fed_outbox o2 WHERE o2.peer_id=o.peer_id AND o2.chain=o.chain AND o2.id<o.id)) RETURNING payload",
@@ -2237,6 +2245,20 @@ def _row_failed(c, p, r, err, now):
         log(c, "event.stuck", p, (f"chain={r[5]} " if r[5] else "") + err)
 
 
+def _sandboxed(p):
+    """2915: Sandbox-Modus und die Instanz ist kein freigegebenes Ziel (Log-Zeile wie bei der Socket-Sperre)."""
+    return sandbox.ON and not sandbox.url_ok(p["base_url"], "federation")
+
+
+def _hold(c, ids):
+    """2915: Zeilen zurueckhalten (Marke sandbox.HELD, next_try weit in der Zukunft): kein Fehlversuch, keine Wiederholung,
+    auch nach einem Start ohne Sandbox nicht von selbst - freigeben/verwerfen mit python run.py sandbox. Bleiben sie
+    liegen, verwirft sie housekeeping nach OUTBOX_KEEP wie unzustellbare (Kette laeuft dann mit Luecke weiter)."""
+    if ids:
+        c.execute(f"UPDATE fed_outbox SET next_try=?, locked_until=0, last_error=? WHERE id IN ({','.join('?' * len(ids))})",
+                  (sandbox.HOLD_UNTIL, sandbox.HELD, *ids))
+
+
 _out_pool = ThreadPoolExecutor(max_workers=max(2, int(E.get("FED_OUT_WORKERS", "4"))), thread_name_prefix="saga-fed-out")
 _out_busy, _out_lock = set(), threading.Lock()
 
@@ -2292,6 +2314,10 @@ def _deliver_peer(pid, lst, now):
     if not p or p["status"] != "active":
         with _db() as c, c:
             c.execute(f"DELETE FROM fed_outbox WHERE id IN ({','.join('?' * len(lst))})", tuple(r[0] for r in lst))
+        return 0
+    if _sandboxed(p):                            # 2915: Sandbox - alle Zeilen fuer diese Instanz zurueckhalten
+        with _db() as c, c:
+            _hold(c, [r[0] for r in lst])
         return 0
     down, held = None, set()
     queue = [lst[k:k + EVENTS_MAX] for k in range(0, len(lst), EVENTS_MAX)]
@@ -2363,6 +2389,10 @@ def housekeeping():
         c.execute("DELETE FROM fed_invite WHERE expires < ? AND used_at IS NULL", (now - 7 * 86400,))
         c.execute("DELETE FROM fed_log WHERE ts < ?", (now - 180 * 86400,))
         c.execute("DELETE FROM fed_event_seen WHERE ts < ?", (now - SEEN_KEEP,))
+        # 2915: zurueckgehaltene Zeilen (Sandbox) nach OUTBOX_KEEP verwerfen wie unzustellbare - sonst stuende ihre Kette
+        n = c.execute("DELETE FROM fed_outbox WHERE last_error=? AND created < ?", (sandbox.HELD, now - OUTBOX_KEEP)).rowcount
+        if n:
+            log(c, "event.dropped", None, f"sandbox n={n}")
 
 
 def _hello_due():

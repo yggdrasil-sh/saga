@@ -142,6 +142,19 @@ func main() {
 		logf("Konfiguration: %v", err)
 		os.Exit(2)
 	}
+	if sandbox, err = loadSandbox(); err != nil { // 2915: Sandbox-Modus (sandbox.go)
+		logf("Konfiguration: %v - saga-media startet nicht", err)
+		os.Exit(2)
+	}
+	if sandbox.on {
+		logf("sandbox: SAGA_SANDBOX=1 - saga-media verbindet sich nur mit Saga (lokal), Loopback und SAGA_SANDBOX_ALLOW (%s)",
+			strings.Join(sandbox.list, ", "))
+		if c.tlsOn && !sandbox.horn {
+			logf("SAGA_SANDBOX=1 mit SAGA_TLS=1: der TLS-Eingang braucht den eingebauten Knoten, der im Sandbox-Modus nicht " +
+				"startet - SAGA_TLS weglassen oder (nur in isolierten Netzen) SAGA_SANDBOX_HORN=1 setzen")
+			os.Exit(2)
+		}
+	}
 	var child *exec.Cmd
 	hornKey := ""
 	if len(args) > 0 {

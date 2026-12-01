@@ -9,6 +9,7 @@ INSERT in Tabellen mit id -> RETURNING id. Schema-Befehle (CREATE/ALTER/PRAGMA/D
 diese Schicht: Conn.execute lehnt sie mit einer Ausnahme ab (2477). Neue Tabellen gehoeren in SCHEMA, Aenderungen in
 MIGRATIONS (init_schema legt beides beim Start an); Ausnahmefaelle ueber c.pg.execute oder eine eigene psycopg-Verbindung.
 """
+from saga import sandbox as _sandbox  # 2915: Sandbox-Sperre auch fuer Werkzeuge, die nur db importieren
 import atexit
 import os
 import re
@@ -20,6 +21,8 @@ from functools import lru_cache
 
 import psycopg
 from psycopg_pool import ConnectionPool
+
+_sandbox.install()                    # (idempotent; schon beim Import gesetzt)
 
 DATABASE_URL = os.environ.get("DATABASE_URL") or (
     "postgresql://{u}:{p}@{h}:{port}/{d}".format(

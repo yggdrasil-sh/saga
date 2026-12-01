@@ -6,6 +6,7 @@ jede Adresse geprueft und genau mit der gepruefften IP verbunden ("Pinning"). TL
 gegen den Namen aus der URL. Keine Abhaengigkeit von anderen Saga-Modulen (hkcal nutzt es ebenfalls).
 """
 import concurrent.futures
+from saga import sandbox
 import ipaddress
 import os
 import socket
@@ -89,6 +90,7 @@ def _submit(fn, *args, **kw):
 def resolve(host, port, timeout=DNS_TIMEOUT):
     """getaddrinfo(host, port, SOCK_STREAM) mit Zeitlimit -> Liste wie getaddrinfo.
     OSError/UnicodeError wie getaddrinfo; Zeitueberschreitung: httpcore.ConnectTimeout."""
+    sandbox.precheck_name(host, port)                     # 2915: im Thread des Aufrufers (Log nennt ihn), ohne DNS
     fut = _submit(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM)
     try:
         return fut.result(timeout=timeout)
@@ -102,6 +104,7 @@ def lookup(host, port=None, timeout=None, **kw):
     EAI_AGAIN - die Aufrufer fangen OSError bzw. gaierror wie bei "nicht aufloesbar"). Bughunt 3: ai, immich, calendars,
     push, nextcloud, fed_chat, fed_horn und horn_ops loesten ohne Zeitlimit auf."""
     timeout = DNS_TIMEOUT if timeout is None else timeout
+    sandbox.precheck_name(host, port)                     # 2915: wie resolve
     fut = _submit(socket.getaddrinfo, host, port, **kw)
     try:
         return fut.result(timeout=timeout)

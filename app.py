@@ -9,6 +9,7 @@ Gruppe <Gruppen-Kennung><slug> ist (Standard: s_<slug>), in einer der Zusatzgrup
 Jeder Benutzer verwaltet seinen Bereich selbst: Seiten, Aufgaben, Lesezeichen, Kalender (CalDAV),
 Immich, App-Schluessel. Daten: PostgreSQL (db.py), Dateien in STATE_DIR.
 """
+from saga import sandbox  # 2915: Sandbox-Modus (SAGA_SANDBOX=1) - Sperre vor allen anderen Importen
 import asyncio
 import json
 import os
@@ -89,6 +90,7 @@ async def lifespan(_app):
     await asyncio.to_thread(db.wait_ready)
     await asyncio.to_thread(db.init_schema)
     await asyncio.to_thread(auth.bootstrap_admin)
+    await asyncio.to_thread(sandbox.start_report)            # 2915: Sandbox-Modus bzw. Zurueckgehaltenes laut melden
     files_init()
     gallery.load()                                           # 2.5: Vorlagengalerie (gallery/ bzw. SAGA_GALLERY_DIR)
     task = asyncio.create_task(_status_loop())
@@ -298,7 +300,8 @@ async def _html_404(request: Request, exc):
 # --- Routes -----------------------------------------------------------------
 @app.get("/healthz", response_class=PlainTextResponse)
 def healthz():
-    return "ok"
+    # 2915: Sandbox-Modus sichtbar fuer Monitoring (Text bleibt "ok" fuer bestehende Pruefungen)
+    return PlainTextResponse("ok", headers={"X-Saga-Sandbox": "1"}) if sandbox.ON else "ok"
 
 
 @app.get("/api/version")
@@ -310,7 +313,8 @@ def api_version():
                          "min_app": MIN_APP, "min_app_strict": MFA_STRICT_MIN_APP, "schema": db.SCHEMA_VERSION,
                          "features": list(FEATURES) + ([LIVE_FEATURE] if collab.enabled() else [])
                                      + (["unfurl1"] if chat_unfurl.enabled() else []) + calldiag.features() + pmdiag.features() + clientlog.features()
-                                     + mfa_gate.features()},
+                                     + mfa_gate.features(),
+                         "sandbox": sandbox.ON},          # 2915: SAGA_SANDBOX=1 - dieser Server sendet nichts nach aussen
                         headers={"Cache-Control": "no-store"})
 
 

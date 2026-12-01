@@ -77,7 +77,7 @@ type horn struct {
 // hornState: Meldung an Saga (POST /internal/horn/state). Keine Pfade, keine Geheimnisse.
 type hornState struct {
 	State  string `json:"state"`            // run | wait | off | none
-	Reason string `json:"reason,omitempty"` // nocert | port | portperm | exit | start; bei none: disabled | nobin | portcfg
+	Reason string `json:"reason,omitempty"` // nocert | port | portperm | exit | start; bei none: disabled | sandbox | nobin | portcfg
 	Detail string `json:"detail,omitempty"`
 	Fails  int    `json:"fails"`
 	Next   int64  `json:"next,omitempty"`  // Unix-Sekunden des naechsten Versuchs (wait)
@@ -88,10 +88,17 @@ type hornState struct {
 	Einport *einportInfo `json:"einport,omitempty"`
 }
 
-// newHorn -> nil und Grund, wenn der Knoten hier nie laufen soll (SAGA_HORN=off, kein Binaer, HORN_PORT ungueltig).
+// newHorn -> nil und Grund, wenn der Knoten hier nie laufen soll (SAGA_HORN=off, Sandbox, kein Binaer, HORN_PORT ungueltig).
 func newHorn(m *media, key string) (*horn, string) {
 	if strings.EqualFold(os.Getenv("SAGA_HORN"), "off") {
 		return nil, "disabled"
+	}
+	if sandbox.on && !sandbox.horn { // 2915: der Knoten verbindet sich selbst nach aussen (ACME, Kaskade, TURN, Update)
+		logf("sandbox: eingebauter Gjallarhorn-Knoten startet nicht (SAGA_SANDBOX=1; nur in isolierten Netzen: SAGA_SANDBOX_HORN=1)")
+		return nil, "sandbox"
+	}
+	if sandbox.on {
+		logf("sandbox: ACHTUNG SAGA_SANDBOX_HORN=1 - der eingebaute Knoten laeuft ohne Sperre (eigene Verbindungen nach aussen)")
 	}
 	bin := envStr("GJALLARHORN_BIN", "")
 	if bin == "" {

@@ -2490,6 +2490,9 @@ abiertas con la misma cuenta también pasan las más antiguas a consulta periód
 | `SAGA_BACKUP_S3_ENDPOINT` / `_BUCKET` / `_ACCESS_KEY` / `_SECRET_KEY` / `_REGION` / `_PREFIX` / `_STYLE` | – | Lo mismo para un destino S3 (sección 11, «Restaurar con Saga») |
 | `SAGA_BACKUP_PATH` | – | Lo mismo para un destino de carpeta (p. ej. `/backup`) |
 | `SAGA_RESTORE_TEST` | – | `1` = restauración de prueba: sin conexiones salientes (federación, notificaciones, copias, aviso de versiones, calendarios, IA, Immich, búsqueda web, avatares); solo se permite leer del destino de copias desde la línea de comandos |
+| `SAGA_SANDBOX` | desactivado | `1` = modo sandbox: todo el tráfico saliente bloqueado, las colas de salida retienen (guía alemana, sección 11 «Sandbox-Modus»); solo `1`/`0`/vacío, cualquier otro valor aborta el arranque |
+| `SAGA_SANDBOX_ALLOW` | – | Destinos permitidos en modo sandbox `host:port,…` (IPv6 entre `[]`, puerto `*` = cualquiera), p. ej. `ollama.lan:11434` |
+| `SAGA_SANDBOX_HORN` | desactivado | `1` = arrancar el nodo Gjallarhorn integrado pese al sandbox (solo en redes sin salida) |
 | `SAGA_UPDATE_CHECK` | `1` | `0` = no preguntar nunca a GitHub por versiones nuevas (también desactivable en el área de administración) |
 | `ADMIN_SESSION_HOURS` | `4` | Duración de una sesión en el área de administración |
 | `TIMEZONE` | `Europe/Berlin` | Zona horaria para exportaciones |

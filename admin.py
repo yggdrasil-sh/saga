@@ -30,7 +30,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import app as hk
 import auth
 from db import clean_line, connect as _db
-from saga import ai, appver, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, sharing, userbackup, weather
+from saga import ai, appver, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, sandbox, sharing, userbackup, weather
 from saga.core import HSTS, RESTORE_TEST, TZ, BodyLimit, LangMiddleware, SecHeaders, install_lang_ui, lang_switch_response
 from saga.i18n import t
 from version import MFA_STRICT_MIN_APP, MIN_APP, REPO, VERSION, VERSION_LABEL, channel, newer
@@ -115,7 +115,7 @@ _upd = {"at": 0.0, "latest": None, "url": "", "busy": False}
 
 def _update_info():
     """-> {'version': '1.2.0', 'url': ...} wenn es eine neuere Version gibt, sonst None. Blockiert nie."""
-    if RESTORE_TEST or not auth.settings().get("update_check", True):
+    if RESTORE_TEST or sandbox.ON or not auth.settings().get("update_check", True):     # 2915: Sandbox - nie nach aussen
         return None
     if time.time() - _upd["at"] > 12 * 3600 and not _upd["busy"]:
         _upd["busy"] = True
@@ -138,6 +138,25 @@ def _update_info():
     return None
 
 
+_sbx = {"at": 0.0, "d": None}
+
+
+def _sandbox_banner():
+    """2915: Banner im Admin-Bereich - Sandbox an (immer) bzw. aus, aber Zurueckgehaltenes wartet. Hoechstens alle 10 s
+    neu gezaehlt. -> dict oder None."""
+    if time.time() - _sbx["at"] > 10:
+        try:
+            with _db() as c:
+                d = sandbox.info(c)
+        except Exception:  # noqa: BLE001 - Datenbank kurz weg: Banner nur aus dem Prozesszustand
+            d = sandbox.info()
+        held = d.get("held") or {}
+        d["held_n"] = int(held.get("fed") or 0) + int(held.get("webhook") or 0)
+        _sbx.update(at=time.time(), d=d)
+    d = _sbx["d"]
+    return d if d and (d["on"] or d["held_n"]) else None
+
+
 def _page(request, name, me=None, status=200, connect=None, **kw):
     flash = request.session.pop("flash", None)
     if me and not flash and time.time() - hk.PROXY_WARN["at"] < 86400:
@@ -149,7 +168,8 @@ def _page(request, name, me=None, status=200, connect=None, **kw):
     html = tmpl.get_template(name).render(title=hk.title(), v=hk.ASSET_V, csrf=_csrf(request), me=me, flash=flash,
                                           base_url=hk.BASE_URL, path=request.url.path, version=VERSION,
                                           version_label=VERSION_LABEL, channel=channel(),
-                                          update=_update_info() if me else None, **kw)
+                                          update=_update_info() if me else None,
+                                          sandbox=_sandbox_banner() if me else None, **kw)
     hd = HEADERS
     if connect:                                        # 2.5 A3: Pruefung "Proxy reicht WebSocket durch?" (Saga-Adresse)
         hd = dict(HEADERS, **{"Content-Security-Policy": HEADERS["Content-Security-Policy"].replace(

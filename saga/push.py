@@ -50,7 +50,7 @@ from fastapi.responses import JSONResponse, Response
 
 import auth
 from db import connect as _db
-from saga import bus, i18n, mfa_gate, netguard, notify, push_relay, push_stream, testclock, user_status
+from saga import bus, i18n, mfa_gate, netguard, notify, push_relay, push_stream, sandbox, testclock, user_status
 from saga.core import ASSET_V, BASE_URL, HERE, RESTORE_TEST, TZ, _api_guard, _bad, _body, _json_load, _tok_hash, account_lang, t, title
 from saga.netguard import Blocked, guarded_client, is_public
 
@@ -1087,6 +1087,26 @@ def _ntfy_split(url):
     return f"{pu.scheme}://{pu.netloc}{base}", topic
 
 
+def _sandbox_target(sub):
+    """2915: Adresse, an die eine Mitteilung fuer dieses Abo ginge (None = nur lokal: eigene Push-Verbindung der App bzw.
+    APNs ohne Weg). Gleiche Wegwahl wie _send_apns."""
+    sid, uid, kind, endpoint, p256dh, auth_s, secret, *more = sub
+    if kind == "stream":
+        return None
+    if kind in ("apns", "apns-voip"):
+        cfg = apns_cfg()
+        route = _apns_route(p256dh, auth_s, more[0] if more else None, cfg)
+        if route == "relay":
+            return push_relay.url() or ""
+        if route == "direct":
+            env = (endpoint.split(":", 2) + ["", ""])[1]
+            return cfg.get("url") or APNS_HOSTS.get(env) or APNS_HOSTS["production"]
+        return None
+    if kind == "ntfy":
+        return _ntfy_split(endpoint)[0]
+    return endpoint
+
+
 def _is_job(msg):
     return msg.get("kind") in JOB_KINDS or msg.get("kind") == JOB_UPDATE
 
@@ -1108,6 +1128,10 @@ def send(sub, msg):
     sid, uid, kind, endpoint, p256dh, auth_s, secret, *more = sub
     if RESTORE_TEST:                                      # Testwiederherstellung: nichts nach aussen (saga/backups.py)
         return "fail", "SAGA_RESTORE_TEST"
+    if sandbox.ON:                                        # 2915: Sandbox - nicht senden, Abo bleibt unberuehrt (run_once)
+        tgt = _sandbox_target(sub)
+        if tgt is not None and not sandbox.url_ok(tgt, "push"):
+            return "sandbox", "SAGA_SANDBOX"
     if kind in ("apns", "apns-voip"):
         return _send_apns(endpoint, msg, voip=kind == "apns-voip", keys=(p256dh, auth_s), topic=more[0] if more else None)
     raw = json.dumps(msg, ensure_ascii=False, separators=(",", ":")).encode()
@@ -1351,7 +1375,9 @@ def run_once(limit=20):
                 c.execute("UPDATE push_queue SET next_at=? WHERE id=?", (now + BACKOFF[tries - 1], jid))
             else:
                 c.execute("DELETE FROM push_queue WHERE id=?", (jid,))
-            if sub and verdict != "drop":
+            # 2915: "sandbox" - Auftrag weg (eine Mitteilung Stunden spaeter waere falsch; Glocke und Chat behalten alles),
+            # das Abo bleibt schuldlos (kein Fehler, kein Entfernen nach FAIL_MAX)
+            if sub and verdict not in ("drop", "sandbox"):
                 _record(c, sid, verdict, detail, now)
     return len(jobs)
 
@@ -1737,8 +1763,9 @@ def test_send(uid, sid):
     if sub[2] == "apns-voip":                       # jede VoIP-Mitteilung muss in CallKit ein Anruf werden - Test per Anruf
         return "fail", "VoIP: mit einem Testanruf pruefen"
     verdict, detail = send(sub, msg)
-    with _db() as c, c:
-        _record(c, sid, verdict, detail, time.time())
+    if verdict != "sandbox":                        # 2915: Sandbox - nichts gesendet, das Abo bleibt unberuehrt
+        with _db() as c, c:
+            _record(c, sid, verdict, detail, time.time())
     return verdict, detail
 
 

@@ -1365,7 +1365,7 @@ def internal_conf(request: Request):
 BUILTIN_STALE = 90                      # aelter = saga-media meldet sich nicht mehr (Meldung sonst alle 30 s)
 _BI = {}
 _BI_STATES = ("run", "wait", "off", "none")
-_BI_REASONS = ("nocert", "port", "portperm", "exit", "start", "disabled", "nobin", "portcfg")
+_BI_REASONS = ("nocert", "port", "portperm", "exit", "start", "disabled", "nobin", "portcfg", "sandbox")   # 2915: sandbox
 _BI_PATH = re.compile(r"(^|[\s\"'(=\[])(?:/[^\s/:,;()'\"\[\]]+)+/?")      # Pfad am Wortanfang (URLs bleiben)
 _BI_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{24,}")
 _BI_NAME = re.compile(r"[A-Za-z0-9.-]{1,253}")

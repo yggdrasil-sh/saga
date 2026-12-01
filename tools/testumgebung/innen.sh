@@ -10,6 +10,17 @@ python "$D/pgfwd.py" 55432 $PGSOCK & PIDS+=($!)       # POSTGRES_HOST=127.0.0.1 
 export DATABASE_URL="postgresql://saga@/$DBN?host=/tmp&port=55432" STATE_DIR=$RUN HK_TEST_DB=$RUN/test.db
 export PORT=$P ADMIN_PORT=$AP BASE_URL=http://127.0.0.1:$P HK_TEST_BASE=http://127.0.0.1:$P HK_TEST_ADMIN=http://127.0.0.1:$AP
 export SAGA_BASE=http://127.0.0.1:$P SAGA_UPDATE_CHECK=0 NO_PROXY='*' no_proxy='*'
+# 2915: Sandbox-Modus fuer alle Saga-Prozesse des Laufs (Server, Stacks der Reihen, Werkzeuge): nichts ausser Loopback und
+# UMG_SANDBOX_ALLOW. Die Attrappen der Reihen liegen alle auf Loopback (127.0.0.1/.2/.3, localhost, ldap.test, mockoidc ueber
+# /etc/hosts) und brauchen keine Freigabe; um0 (10.78.<slot>.1) ist "aussen" (Senken von sandbox_sperre.py). Der Namensraum
+# hat ohnehin keinen Weg nach aussen - daher darf der eingebaute Knoten hier trotzdem laufen (SAGA_SANDBOX_HORN=1).
+# Aus mit UMG_SANDBOX=0.
+if [ "${UMG_SANDBOX:-1}" = 1 ]; then
+  export SAGA_SANDBOX=1 SAGA_SANDBOX_HORN=1 SAGA_SANDBOX_ALLOW=${UMG_SANDBOX_ALLOW:-}
+else
+  unset SAGA_SANDBOX SAGA_SANDBOX_HORN SAGA_SANDBOX_ALLOW
+fi
+echo "Sandbox: ${SAGA_SANDBOX:-aus}${SAGA_SANDBOX_ALLOW:+ (frei: $SAGA_SANDBOX_ALLOW)} (UMG_SANDBOX, UMG_SANDBOX_ALLOW)"
 RN=$(basename "$F")
 # Server-Variablen je Reihe (gehen an den Server UND an die Reihe; UMG_SENV kommt danach und gewinnt). Ohne sie warten
 # die Reihen zu lange bzw. startet der Server nicht (ki_web.py: SEARXNG_URL ohne SEARXNG_SECRET -> "fehlende Konfiguration").

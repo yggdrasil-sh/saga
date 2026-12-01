@@ -266,6 +266,11 @@ func (m *media) transportFor(u *url.URL, dial []string) *http.Transport {
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			var last error = errors.New("keine erlaubte Adresse")
 			for _, a := range addrs {
+				if !sandbox.dialOK(a) { // 2915: Sandbox - nur Loopback und SAGA_SANDBOX_ALLOW
+					sandboxNote("fed", a)
+					last = errors.New("SAGA_SANDBOX: Ziel nicht freigegeben")
+					continue
+				}
 				c, err := d.DialContext(ctx, "tcp", a)
 				if err == nil {
 					return c, nil

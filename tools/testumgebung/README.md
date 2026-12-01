@@ -32,6 +32,12 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   `browser_kollegin_kennenlernen.js` (KI-Einstellung, Persona, „Erste Schritte“; Server-Einstellungen sind 5 s
   zwischengespeichert), ebenso die `kollegin_*.py`-Reihen untereinander (KI-Einstellung `ai`). Über `umgebung.sh lauf`
   hat jeder Slot eine eigene DB – dort parallel auf **verschiedenen Slots**; von Hand gegen eine gemeinsame DB nacheinander.
+- **Sandbox-Modus ab Werk (Bugs-DB 2915):** `innen.sh` setzt für alle Saga-Prozesse des Laufs (Server, Stacks der Reihen,
+  Werkzeuge) `SAGA_SANDBOX=1` – erlaubt sind Loopback und `UMG_SANDBOX_ALLOW` (→ `SAGA_SANDBOX_ALLOW`). Die Attrappen der
+  Reihen liegen alle auf Loopback und brauchen keine Freigabe; `um0` (`10.78.<slot>.1`) gilt als „außen“ (Senken von
+  `sandbox_sperre.py`). Weil der Namensraum keinen Weg nach außen hat, darf der eingebaute Knoten trotzdem laufen
+  (`SAGA_SANDBOX_HORN=1`). Aus mit `UMG_SANDBOX=0`. Probe: `umgebung.sh lauf server <slot> sandbox_sperre.py` (root,
+  braucht `um0`; mit `SAGA_MEDIA_BIN`/`GJALLARHORN_BIN` auch die Go-Proben).
 - In allen Arten läuft **Radicale** (CalDAV) im Namensraum auf `127.0.0.1:5232` (Konto `test`, nur Test-Passwort wie in
   den Reihen), `HK_TEST_CALDAV` ist gesetzt; dann sind fehlende Kalender in `mcp.py`/`mcp_nach.py` ein Fehler, ohne
   `HK_TEST_CALDAV` nur `SKIP`. Aus mit `UMG_CALDAV=0`. Braucht Radicale im System-Python (`/usr/bin/python3 -m radicale`; anderes mit

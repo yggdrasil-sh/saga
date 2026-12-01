@@ -1,12 +1,15 @@
 """Startet Saga: Hauptseite (PORT, Standard 8080) und Admin-Bereich (ADMIN_PORT, Standard 8081)
 in einem Prozess - beide teilen sich Datenbank-Pool und Zwischenspeicher (z. B. wirkt "Konto sperren"
 im Admin-Bereich sofort auf der Hauptseite)."""
+from saga import sandbox  # 2915: SAGA_SANDBOX=1 sperrt den Verkehr nach aussen - vor allem anderen (setzt sich beim Import)
 import asyncio
 import logging
 import os
 import re
 
 import uvicorn
+
+sandbox.install()                                  # (idempotent; schon beim Import gesetzt)
 
 
 class _HideSecrets(logging.Filter):
@@ -337,6 +340,29 @@ def do_backup_check(args):
     _backups().check_cmd(key, args[0] if args else None)
 
 
+def sandbox_cmd(args):
+    """python run.py sandbox [status|freigeben|verwerfen]  - Sandbox-Modus (2915): Zustand und zurueckgehaltene Zustellungen.
+    freigeben: zurueckgehaltene Foederations-/Webhook-Zustellungen wieder in den Ausgangskorb (nur ohne SAGA_SANDBOX=1);
+    verwerfen: sie endgueltig verwerfen (Foederation geloescht, Webhooks als dropped im Protokoll)."""
+    import db
+    what = args[0] if args else "status"
+    if what not in ("status", "freigeben", "verwerfen") or len(args) > 1:
+        sys.exit("Aufruf: python run.py sandbox [status|freigeben|verwerfen]")
+    db.wait_ready(30)
+    db.init_schema()
+    with db.connect() as c, c:
+        if what == "status":
+            d = sandbox.info(c)
+            print(f"Sandbox-Modus: {'an' if d['on'] else 'aus'}" + (f" (SAGA_SANDBOX_ALLOW: {', '.join(d['allow'])})" if d["allow"] else ""))
+            print(f"Zurueckgehalten: {d['held']['fed']} Foederation, {d['held']['webhook']} Webhook")
+            return
+        if what == "freigeben" and sandbox.ON:
+            sys.exit("Freigeben nur ohne SAGA_SANDBOX=1 (im Sandbox-Modus wuerde alles sofort wieder zurueckgehalten)")
+        n = sandbox.release(c) if what == "freigeben" else sandbox.discard(c)
+    print(f"{'Freigegeben' if what == 'freigeben' else 'Verworfen'}: {n['fed']} Foederation, {n['webhook']} Webhook"
+          + (" (gilt im laufenden Saga sofort; Foederation beim naechsten Durchlauf)" if what == "freigeben" else ""))
+
+
 if __name__ == "__main__":
     import sys
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -377,11 +403,13 @@ if __name__ == "__main__":
         db.wait_ready()
         from saga import memory
         memory.cli(sys.argv[2:])
+    elif cmd == "sandbox":                         # 2915: Sandbox-Modus, zurueckgehaltene Zustellungen
+        sandbox_cmd(sys.argv[2:])
     elif cmd in ("version", "--version"):
         from version import VERSION_LABEL
         import db
         print(f"Saga {VERSION_LABEL} (Datenbank-Schema {db.SCHEMA_VERSION})")
     elif cmd:
-        sys.exit(f"Unbekannter Befehl: {cmd} (moeglich: admin-passwort, 2fa-zuruecksetzen, 2fa-richtlinie, backup, restore, backup-extern, backup-holen, backup-pruefen, einstellen, benutzer-anlegen, horn-koppeln, gedaechtnis, version)")
+        sys.exit(f"Unbekannter Befehl: {cmd} (moeglich: admin-passwort, 2fa-zuruecksetzen, 2fa-richtlinie, backup, restore, backup-extern, backup-holen, backup-pruefen, einstellen, benutzer-anlegen, horn-koppeln, gedaechtnis, sandbox, version)")
     else:
         asyncio.run(main())
