@@ -12,12 +12,12 @@ Freigaben je Display in raum_device.einstellungen (JSONB, andere Schluessel blei
 Rechte bei JEDER Display-Anfrage: Freigabe des Displays UND das aktuelle Recht des Besitzers (sharing.Access ueber
 tasksrc._db_row): Lesen ab 'view', Eintrag/Abhaken/Rueckgaengig ab 'edit'. Entzieht jemand dem Besitzer eine geteilte
 Liste, verliert das Display sie sofort (Zustand ohne die Liste, Schreiben 403 raum_entzogen). Antworten:
-  - Liste nicht freigegeben, Besitzer hat aber Zugriff -> 403 raum_nicht_freigegeben
+  - Liste nicht freigegeben, ist aber eine Aufgabenquelle mit Zugriff des Besitzers -> 403 raum_nicht_freigegeben
   - freigegeben, Besitzer hat keinen Zugriff mehr (bzw. keine Aufgabenquelle mehr, Papierkorb, archiviert) -> 403
     raum_entzogen
   - freigegeben, Besitzer darf nur lesen -> 403 raum_nur_lesen (Schreiben)
-  - weder freigegeben noch Zugriff (fremde/unbekannte ID), Eintrag nicht in dieser Liste -> 404 raum_nicht_gefunden
-    (gleiche Antwort fuer "gibt es nicht" und "fremd")
+  - sonst nicht freigegeben (fremde/unbekannte ID, andere Seite oder Datenbank ohne Zuordnung des Besitzers), Eintrag
+    nicht in dieser Liste -> 404 raum_nicht_gefunden (byte-gleiche Antwort fuer "gibt es nicht", "fremd" und "andere Seite")
 Schreiben laeuft ueber die vorhandenen Wege (tasksrc.add_row / patch_row -> pages.note_create/_note_update: Versionen,
 Live-Kanal, Webhooks, row_done) mit dem Besitzer als Handelndem; Herkunft "raum:<id>" (kein Client hat sie - alle
 Tabs/Geraete des Besitzers bekommen die Aenderung live).
@@ -35,7 +35,8 @@ je Besitzer/Kalenderauswahl (KAL_CACHE_S), damit Displays, die alle 30 s fragen,
 Kalender gerade nicht antwortet. Fehler eines Kalenders kippen den Zustand nicht (Kalender "erreichbar": false).
 
 Datenschutz: keine Listentexte, Termine oder Tokens in Logs (Fehler nur mit Typ). Rate-Limit je Display fuer
-schreibende Aufrufe (RATE_N je Minute, RATE_H je Stunde; Schutz gegen Schleifen) -> 429 raum_zu_viele."""
+schreibende Aufrufe (RATE_N je Minute, RATE_H je Stunde; Schutz gegen Schleifen) -> 429 raum_zu_viele; eigenes
+Lese-Limit fuer /zustand (LESEN_N je Minute, 429 mit Retry-After), Lesen zaehlt beim Schreib-Limit nicht mit."""
 import json
 import re
 import secrets
@@ -68,6 +69,7 @@ UNDO_S = 60
 UNDO_MAX = 2000
 RATE_N, RATE_S = 60, 60.0            # schreibende Aufrufe je Display (eine Minute) ...
 RATE_H, RATE_HS = 600, 3600.0       # ... und je Stunde (Schleife, die knapp unter der Minutengrenze bleibt)
+LESEN_N, LESEN_S = 30, 60.0          # GET /zustand je Display (das Display fragt alle 30 s; eigenes Limit)
 AUSWAHL_MAX = 200                    # moegliche Listen in der Auswahl
 
 CODE_NICHT_FREIGEGEBEN = "raum_nicht_freigegeben"
@@ -130,7 +132,9 @@ def _liste(c, dev, lid, schreiben):
     """Freigabe des Displays + aktuelles Recht des Besitzers -> (eigentuemer, rolle, Mapping) oder Abgelehnt."""
     acc = Access(c, dev["uid"])
     if lid not in freigaben(dev)["listen"]:
-        if acc.role(lid):
+        # 403 nur fuer Listen, die der Besitzer freigeben koennte (Aufgabenquelle mit Zugriff); jede andere Seite - auch
+        # eine, auf die er Zugriff hat - antwortet wie fremd/unbekannt (kein Orakel ueber seine Seiten)
+        if _quelle(c, acc, lid) is not None:
             raise Abgelehnt(403, CODE_NICHT_FREIGEGEBEN, t("Diese Liste ist für dieses Raumdisplay nicht freigegeben."))
         raise _nicht_gefunden()
     q = _quelle(c, acc, lid)
@@ -322,6 +326,25 @@ def _bremse(dev):
                 _rate.pop(k, None)
 
 
+_lesen = {}
+
+
+def _lese_bremse(dev):
+    """Lese-Limit fuer /zustand (getrennt vom Limit der schreibenden Aufrufe) -> 0 oder Sekunden bis zum naechsten Abruf."""
+    now = time.time()
+    with _rate_lock:
+        q = _lesen.setdefault(dev["id"], deque())
+        while q and q[0] <= now - LESEN_S:
+            q.popleft()
+        if len(q) >= LESEN_N:
+            return max(1, int(q[0] + LESEN_S - now + 0.999))
+        q.append(now)
+        if len(_lesen) > 5000:
+            for k in [k for k, v in _lesen.items() if not v or v[-1] <= now - LESEN_S]:
+                _lesen.pop(k, None)
+    return 0
+
+
 # --- Kalender (nur lesen) ------------------------------------------------------------------------------------------
 _kal_cache = {}                                  # (uid, kennungen, tag) -> (zeit, (termine, fehler))
 _kal_lock = threading.Lock()
@@ -414,7 +437,11 @@ def zustand(dev):
 @router.get("/api/raum/v1/zustand")
 async def api_zustand(dev: dict = Depends(raum_device)):
     """Alles fuer den Ruhezustand: Zeit, Termine (7 Tage, freigegebene Kalender), offene Eintraege der freigegebenen
-    Listen, Platz fuer HA-Anzeigen/Szenen."""
+    Listen, Platz fuer HA-Anzeigen/Szenen. Mehr als LESEN_N Abrufe je Minute -> 429 raum_zu_viele mit Retry-After."""
+    wait = _lese_bremse(dev)
+    if wait:
+        return JSONResponse({"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_ZU_VIELE}, status_code=429,
+                            headers=dict(_NO_STORE, **{"Retry-After": str(wait)}))
     return JSONResponse(await run_in_threadpool(zustand, dev), headers=_NO_STORE)
 
 

@@ -69,6 +69,18 @@ def call(m, p, who=None, body=None, xsaga=True):
     return r.status, d if isinstance(d, dict) else {"_": d}, raw
 
 
+def req_hdr(m, p, tok):
+    """Wie call, aber -> (status, kopfzeilen klein, text)."""
+    c = http.client.HTTPConnection(B.hostname, B.port, timeout=60)
+    c.request(m, p, headers={"Host": urllib.parse.urlparse(os.environ["BASE_URL"]).netloc, "Accept-Language": "de",
+                             "X-Saga": "1", "Authorization": "Bearer " + tok})
+    r = c.getresponse()
+    raw = r.read().decode("utf-8", "replace")
+    hd = {k.lower(): v for k, v in r.getheaders()}
+    c.close()
+    return r.status, hd, raw
+
+
 def code(d):
     return d.get("code") if isinstance(d, dict) else None
 
@@ -280,6 +292,26 @@ def run():
     ok(f"fremde Liste und unbekannte ID -> 404 {RD.CODE_NICHT_GEFUNDEN}, gleiche Antwort ({s}, {s2})",
        s == 404 and s2 == 404 and code(d) == RD.CODE_NICHT_GEFUNDEN and raw1 == raw2, (raw1, raw2))
     ok("... fremde Liste unveraendert", rows_of(l_fremd) == {"Fremder Eintrag": r_fremd}, rows_of(l_fremd))
+    # Kein Orakel ueber die Seiten des Besitzers: nur eine freigebbare Liste (Aufgabenquelle mit Zugriff) bekommt 403,
+    # jede andere Seite (normale Seite, Datenbank ohne Zuordnung) dieselbe 404 wie eine unbekannte ID - byte-gleich
+    s, d, _ = call("POST", "/api/notes", A, {"title": "Tagebuch"})
+    p_a = d.get("id")
+    for name, lid in (("normale Seite des Besitzers", p_a), ("eigene Datenbank ohne Zuordnung", l_plain), ("Zeile des Besitzers", r_milch)):
+        s, d, raw = eintrag(t2, lid, "Nein")
+        ok(f"Eintrag: {name} -> 404, byte-gleich zu unbekannt ({s})", s == 404 and raw == raw2, (raw, raw2))
+        s, d, raw = abhaken(t2, lid, r_milch)
+        s9, _, raw9 = abhaken(t2, 987654321, r_milch)
+        ok(f"Abhaken: {name} -> 404, byte-gleich zu unbekannt ({s})", s == 404 and s9 == 404 and raw == raw9 == raw2, (raw, raw9))
+    ok("... Milch unveraendert offen", note(r_milch)["props"].get("ok") is not True)
+    l_x = mkdb(A, "Wird abgewaehlt", CB)
+    fg_put(A, did2, {"listen": [l_ein, l_x]})
+    s, d, _ = eintrag(t2, l_x, "Wird bleiben")
+    tok_x, r_x = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    call("PATCH", f"/api/notes/{l_x}", A, {"schema": dict(CB, tasks=None)})
+    fg_put(A, did2, {"listen": [l_ein]})
+    s, d, raw = undo(t2, tok_x)
+    ok(f"Rueckgaengig: Liste abgewaehlt und keine Aufgabenquelle mehr -> 404, byte-gleich zu unbekannt ({s})",
+       s == 404 and raw == raw2 and r_x and not note(r_x)["deleted"], (raw, raw2))
     s, d, _ = eintrag(t1, l_lesen, "Nein")
     ok(f"nur Ansichtsrecht -> Eintrag 403 {RD.CODE_NUR_LESEN} ({s})", s == 403 and code(d) == RD.CODE_NUR_LESEN, d)
     ok("... nichts angelegt", set(rows_of(l_lesen)) == {"Zucker"}, rows_of(l_lesen))
@@ -423,6 +455,16 @@ def run():
     s, d, _ = zustand(t3)
     s2, _, _ = eintrag(t1, l_ein, "Andere Bremse")
     ok(f"... Lesen und andere Displays nicht betroffen ({s}, {s2})", s == 200 and s2 == 200)
+    _, t6 = raum.anlegen(A, "Lesebremse")
+    codes = [zustand(t6)[0] for _ in range(RD.LESEN_N)]
+    s, hd, raw = req_hdr("GET", "/api/raum/v1/zustand", t6)
+    ra = hd.get("retry-after") or ""
+    ok(f"Lese-Limit: {RD.LESEN_N} Abrufe von zustand gehen, der naechste -> 429 {RD.CODE_ZU_VIELE} mit Retry-After ({set(codes)}, {s}, {ra})",
+       set(codes) == {200} and s == 429 and code(json.loads(raw or "{}")) == RD.CODE_ZU_VIELE and ra.isdigit() and 1 <= int(ra) <= 60, raw)
+    s, d, _ = eintrag(t6, l_nf, "x")
+    s2, _, _ = zustand(t2)
+    ok(f"... Schreiben (eigenes Limit) und andere Displays nicht betroffen ({s}, {s2})", s == 403 and code(d) == RD.CODE_NICHT_FREIGEGEBEN
+       and s2 == 200, d)
 
     # --- Abgelaufen (60 s) ----------------------------------------------------------------------------------------
     wait = 61.5 - (time.time() - t_exp_start)
