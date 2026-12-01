@@ -4,7 +4,8 @@ Prueft das Skript als eigenen Prozess gegen den laufenden Test-Server (HK_TEST_B
 hookSpecificOutput (Rahmen), UserPromptSubmit mit/ohne Treffer, uebersprungen (< 12 Zeichen, /befehl), Projekt aus
 SAGA_PROJEKT bzw. Ordner-Zuordnung (laengster Treffer), Server weg / Server haengt -> exit 0 ohne Ausgabe in < 2 s,
 Token-Datei nicht 600 -> still nichts, Log ohne Token/Eingabe/Inhalte, nur Standardbibliothek; 2715: Claude-Code-Huellen
-(task-notification, agent-message, system-reminder, SYSTEM NOTIFICATION) im Skript und im Server entfernt.
+(task-notification, agent-message, system-reminder, SYSTEM NOTIFICATION) im Skript und im Server entfernt; 2918: Hook 3
+sendet "einblendung": true (User-Agent saga-hooks/3), der Server zaehlt das als Einblendung (hook_ew), nicht als gezeigt.
 Laeuft mit Trigrammen (kein Embedding-Endpunkt noetig); Wegwerf-Konto mem-hook-*.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_hooks.py"""
 import ast
@@ -119,6 +120,49 @@ def part_envelopes(home, cfg, q, uid):
     ok("Server: Huelle + passende Frage -> Treffer", any(x["titel"] == "Leuchtturm" for x in r["treffer"]), r)
 
 
+def part_einblendung(home, cfg, q, uid):
+    """2918: Das Skript (Version 3) sendet "einblendung": true und den User-Agent saga-hooks/3; der Server schreibt dafuer
+    hook_ew/memory.einblendungen_ew statt ein_ew/memory.abrufe_ew; Ausgabe des Hooks unveraendert (Treffer im Rahmen)."""
+    import http.server
+    import threading
+    got = []
+
+    class _Fang(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            got.append((self.path, self.headers.get("User-Agent"), json.loads(self.rfile.read(n) or b"{}")))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"kontext": "", "treffer": []}')
+
+        def log_message(self, *_a):
+            pass
+    fs = http.server.HTTPServer(("127.0.0.1", 0), _Fang)
+    threading.Thread(target=fs.serve_forever, daemon=True).start()
+    try:
+        rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": q, "cwd": home}, home,
+                                cfg=dict(cfg, url=f"http://127.0.0.1:{fs.server_address[1]}"))
+    finally:
+        fs.shutdown()
+    b = got[0][2] if got else {}
+    ok("Hook 3: POST /api/v1/memory/recall mit einblendung: true, User-Agent saga-hooks/3, sonst wie bisher (text, limit)",
+       rc == 0 and len(got) == 1 and got[0][0] == "/api/v1/memory/recall" and got[0][1] == "saga-hooks/3"
+       and b.get("einblendung") is True and b.get("text") == q and b.get("limit") == 5, (rc, got, err[-200:]))
+    with open(os.path.join(home, ".config", "saga", "hooks.json"), "w", encoding="utf-8") as f:
+        json.dump(cfg, f)
+    pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (uid,))
+    pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (uid, memory.EW_KV, memory.EINBL_KV))
+    rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": q, "cwd": home}, home)
+    rows = pg("SELECT note_id, ein_ew, hook_ew FROM mem_vec WHERE uid=? AND (ein_ew > 0 OR hook_ew > 0)", (uid,))
+    kvs = dict(pg("SELECT k, v FROM user_kv WHERE uid=? AND k IN (?, ?)", (uid, memory.EW_KV, memory.EINBL_KV)))
+    eb = json.loads(kvs.get(memory.EINBL_KV) or "{}").get("n")
+    ok("Hook 3 gegen den Server: Treffer im Rahmen wie bisher; eingeblendete Zeilen hook_ew 1, ein_ew 0; einblendungen_ew 1, "
+       "abrufe_ew nicht angelegt",
+       rc == 0 and "Leuchtturm" in out and rows and all(r[1] == 0 and abs(r[2] - 1) < 1e-6 for r in rows)
+       and eb is not None and abs(eb - 1) < 1e-6 and memory.EW_KV not in kvs, (rc, out[:200], rows, kvs))
+
+
 def main():
     U = "mem-hook-" + secrets.token_hex(3)
     auth.create_user(U, None, U)
@@ -194,6 +238,7 @@ def main():
         ok("uebersprungen: < 12 Zeichen und /befehl (ohne Anfrage)", rc == rc2 == 0 and out == out2 == ""
            and all("uebersprungen" in x for x in logl[n0:]) and len(logl) == n0 + 2, logl[n0:])
         part_envelopes(home, cfg, q, U)
+        part_einblendung(home, cfg, q, U)
         rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": q, "cwd": home}, home,
                                 cfg=dict(cfg, url=f"http://127.0.0.1:{DEAD}"))
         ok("Server weg: exit 0, keine Ausgabe, < 2 s", rc == 0 and out == "" and dt < 2.0, (rc, out, dt))

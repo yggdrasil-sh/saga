@@ -102,7 +102,13 @@ Skript-Versionen); bleibt dort nichts, antwortet `recall` ohne Treffer mit `hinw
   echo '{"hook_event_name":"UserPromptSubmit","prompt":"Wie war das mit dem Proxmox-Cluster?","cwd":"'"$PWD"'"}' \
     | python3 ~/.config/saga/saga_hooks.py
   ```
-- Jeder gezeigte Treffer zählt als Abruf (Spalten „Abrufe“/„Letzter Abruf“, gebündelt höchstens alle 10 Minuten).
+- Eingeblendete Treffer zählen nicht als Abruf: die Spalten „Abrufe“/„Letzter Abruf“ steigen nur, wenn das Modell einen
+  Treffer mit `recall_used` als genutzt meldet (seit 2679, MEMORY.md §4.3).
+- **Einblendung statt „gezeigt“ (2918):** Das Skript sendet ab Version 3 `"einblendung": true`. Der Server zählt solche
+  Abrufe getrennt (`hook_ew`, MEMORY.md §4.5), damit Erinnerungen, die der Hook bei vielen Eingaben mitbringt, nicht als
+  ungenutzte Dauerbrenner abgewertet werden. Den installierten Hook bis Version 2 erkennt der Server am User-Agent
+  `saga-hooks/…` – ein Update des Skripts ist dafür nicht nötig. Reihenfolge egal: Ein Server vor 2918 ignoriert das
+  neue Feld (unbekannte Felder im Body lehnt er nicht ab) und zählt wie bisher; ein neuer Server erkennt auch das alte Skript.
 - In claude.ai-Chats gibt es keine Hooks – dort ruft das Modell `recall` über den MCP-Connector auf. Dafür beim
   Verbinden auf der Zustimmungsseite **„Gedächtnis“ anhaken** (nicht vorausgewählt; eine bestehende Verbindung einmal
   trennen und neu verbinden) – oder ein `sga_`-Token mit `mcp` + `memory`.

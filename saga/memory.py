@@ -72,7 +72,7 @@ HERKUNFT_FREMD = ("Werkzeugausgabe", "Webinhalt", "Sub-Agent")
 HERKUNFT_STD = "Marin"
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
-           "dauer_max": 0.5, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
+           "dauer_max": 0.25, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
            "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
            "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.48, "enth_spec": 0.0}
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
@@ -104,6 +104,10 @@ _W_ALT = ("dauer_frei",)
 # auf dauer_max; Notbremse: ein_ew / Abrufe > dauer_notbremse und gen_ew / ein_ew < dauer_notbremse_nutzen -> dauer_max;
 # kein Abzug, wenn die Frage die Zeile ausdruecklich trifft (rel >= dauer_rel_frei oder Titel in der Frage; 1 = aus).
 # Dauerbrenner in der Messung (recall_eval): ein_ew >= dauer_ein_min und ein_ew / Abrufe > dauer_notbremse.
+# 2918 (docs/MEMORY.md 4.5): Einblendungen des UserPromptSubmit-Hooks (REST mit "einblendung": true oder User-Agent
+# saga-hooks/...) zaehlen nicht als "gezeigt" - eigener Zaehler mem_vec.hook_ew bzw. user_kv memory.einblendungen_ew, ein_ew
+# und memory.abrufe_ew bleiben unberuehrt. Uebergang: dauer_max 0,5 -> 0,25 (alte ein_ew enthalten noch Hook-Anteile, die
+# erst mit der Halbwertszeit abklingen).
 SPEC_N_MIN = 8                   # darunter ist der Mittelwert zu wackelig: MU_DEFAULT statt Mittel
 MU_DEFAULT = 0.30                # Median irrelevanter Kosinuswerte (bge-m3, Kalibrierung)
 RING = 50                        # letzte Abrufe je Konto im Speicher (recall_used: welcher Abruf, je Abruf und id einmal)
@@ -1331,6 +1335,10 @@ def ring_used(uid, ids, now=None):
 
 # --- 2807 B3: dauerhafte, abklingende Zaehler (mem_vec.ein_ew/gen_ew/ew_at, user_kv memory.abrufe_ew) ------------------
 EW_KV = "memory.abrufe_ew"
+# 2918: Einblendungen des Hooks getrennt (mem_vec.hook_ew, user_kv memory.einblendungen_ew) - klingen mit ein_ew/gen_ew ueber
+# dasselbe ew_at ab (jede Fortschreibung einer Zeile laesst alle drei auf jetzt abklingen, sonst stimmt die Zeitbasis nicht)
+EINBL_KV = "memory.einblendungen_ew"
+HOOK_UA = "saga-hooks/"                  # User-Agent von tools/claude-code/saga_hooks.py (alle Versionen)
 # Abklingen auf "jetzt" in SQL (Parameter: now, now, Halbwertszeit in s) - ein spaeterer Zeitpunkt (Uhr, Tests) klingt nicht an
 _EW_F = "power(0.5, greatest(0, ? - COALESCE(ew_at, ?)) / ?)"
 
@@ -1344,9 +1352,10 @@ def ew_decay(at, now, w=None):
     return 1.0 if at is None else 0.5 ** (max(0.0, now - float(at)) / _hl_s(w))
 
 
-def _ew_kv_read(c, uid, now, w, lock=False):
-    """-> (n, at) - abklingende Zahl der gezaehlten Abrufe des Kontos, auf now gerechnet (fehlt/kaputt -> (0, None))."""
-    r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?" + (" FOR UPDATE" if lock else ""), (uid, EW_KV)).fetchone()
+def _ew_kv_read(c, uid, now, w, lock=False, k=EW_KV):
+    """-> (n, at) - abklingende Zahl der gezaehlten Abrufe (k = EW_KV) bzw. Einblendungen (k = EINBL_KV, 2918) des Kontos,
+    auf now gerechnet (fehlt/kaputt -> (0, None))."""
+    r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?" + (" FOR UPDATE" if lock else ""), (uid, k)).fetchone()
     d = _json_load(r[0], {}) if r else {}
     try:
         n, at = float(d.get("n") or 0), d.get("at")
@@ -1363,29 +1372,49 @@ def ew_abrufe(c, uid, now, w=None):
     return _ew_kv_read(c, uid, now, w)[0]
 
 
-def _ew_recall(c, uid, shown, now, w):
-    """Ein gezaehlter recall: Konto-Zaehler + 1, je gezeigter Zeile ein_ew + 1 (gen_ew klingt nur ab); vorher alles auf now
-    abklingen lassen. shown = [(id, abrufe, hat_mem_vec)] - Zeilen ohne mem_vec (Trigramme, noch kein Vektor) bekommen
-    einen Platzhalter wie in count_used (hits aus "Abrufe"). Eigene Transaktion; Fehler nur ins Log (recall bleibt heil)."""
+def ew_einblendungen(c, uid, now, w=None):
+    """2918: Abklingende Zahl der Hook-Einblendungen des Kontos auf now (nur lesen)."""
+    return _ew_kv_read(c, uid, now, w, k=EINBL_KV)[0]
+
+
+def einblendung_of(v, ua):
+    """2918: REST-recall als Hook-Einblendung? Feld "einblendung" (true/false/fehlt, anderer Typ -> 400) oder User-Agent
+    saga-hooks/... (der installierte Hook bis Version 2 sendet das Feld nicht). Ausdrueckliches false gegen den Hook-UA
+    gewinnt nicht: die Einblendung ist dann trotzdem eine (Vorgabe: Feld ODER UA)."""
+    if v is not None and not isinstance(v, bool):
+        raise Fail(400, t("ungültige Angabe") + " (einblendung)")
+    return v is True or (ua or "").startswith(HOOK_UA)
+
+
+def _ew_recall(c, uid, shown, now, w, einblendung=False):
+    """Ein gezaehlter recall: Konto-Zaehler + 1, je gezeigter Zeile ein_ew + 1 (gen_ew, hook_ew klingen nur ab); vorher alles
+    auf now abklingen lassen. 2918: einblendung (Hook) -> statt dessen memory.einblendungen_ew + 1 und hook_ew + 1, ein_ew
+    und memory.abrufe_ew bleiben (bis aufs Abklingen der Zeile) unberuehrt. shown = [(id, abrufe, hat_mem_vec)] - Zeilen
+    ohne mem_vec (Trigramme, noch kein Vektor) bekommen einen Platzhalter wie in count_used (hits aus "Abrufe"). Eigene
+    Transaktion; Fehler nur ins Log (recall bleibt heil)."""
     hl = _hl_s(w)
+    kk = EINBL_KV if einblendung else EW_KV
+    pe, ph = (0, 1) if einblendung else (1, 0)           # + je Zeile: ein_ew, hook_ew
+    fm = _EW_F.replace('ew_at', 'mem_vec.ew_at')
     try:
         with c:
-            n, _at = _ew_kv_read(c, uid, now, w, lock=True)
+            n, _at = _ew_kv_read(c, uid, now, w, lock=True, k=kk)
             c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, ?, ?)",
-                      (uid, EW_KV, json.dumps({"n": round(n + 1, 6), "at": now})))
+                      (uid, kk, json.dumps({"n": round(n + 1, 6), "at": now})))
             have = [i for i, _ab, hv in shown if hv]
             if have:
-                c.execute(f"UPDATE mem_vec SET ein_ew = ein_ew * {_EW_F} + 1, gen_ew = gen_ew * {_EW_F}, "
+                c.execute(f"UPDATE mem_vec SET ein_ew = ein_ew * {_EW_F} + {pe}, gen_ew = gen_ew * {_EW_F}, "
+                          f"hook_ew = hook_ew * {_EW_F} + {ph}, "
                           "ew_at = greatest(COALESCE(ew_at, ?), ?) WHERE uid=? AND note_id = ANY(?)",
-                          (now, now, hl, now, now, hl, now, now, uid, have))
+                          (now, now, hl, now, now, hl, now, now, hl, now, now, uid, have))
             for i, ab, hv in shown:
                 if not hv:
-                    c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated, ein_ew, gen_ew, ew_at) "
-                              "VALUES (?,?,'',0,?,'',?,NULL,?,1,0,?) ON CONFLICT (note_id) DO UPDATE SET "
-                              f"ein_ew = mem_vec.ein_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')} + 1, "
-                              f"gen_ew = mem_vec.gen_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')}, "
+                    c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated, ein_ew, gen_ew, "
+                              f"hook_ew, ew_at) VALUES (?,?,'',0,?,'',?,NULL,?,{pe},0,{ph},?) ON CONFLICT (note_id) DO UPDATE SET "
+                              f"ein_ew = mem_vec.ein_ew * {fm} + {pe}, gen_ew = mem_vec.gen_ew * {fm}, "
+                              f"hook_ew = mem_vec.hook_ew * {fm} + {ph}, "
                               "ew_at = greatest(COALESCE(mem_vec.ew_at, EXCLUDED.ew_at), EXCLUDED.ew_at) WHERE mem_vec.uid = EXCLUDED.uid",
-                              (i, uid, b"", max(0, int(ab or 0)), now, now, now, now, hl, now, now, hl))
+                              (i, uid, b"", max(0, int(ab or 0)), now, now, now, now, hl, now, now, hl, now, now, hl))
     except Exception as ex:  # noqa: BLE001 - Zaehler duerfen recall nie stoeren
         try:
             c.rollback()
@@ -1395,15 +1424,15 @@ def _ew_recall(c, uid, shown, now, w):
 
 
 def ew_stand(c, uid, dbid, now, w=None):
-    """-> (abrufe, {id: (ein, gen)}) - abklingende Zaehler auf now, nur lebende Zeilen der Gedaechtnis-Datenbank mit ein_ew > 0
-    (nur lesen)."""
-    rows = c.execute("SELECT v.note_id, v.ein_ew, v.gen_ew, v.ew_at FROM mem_vec v JOIN note n ON n.id = v.note_id AND n.uid = v.uid "
+    """-> (abrufe, {id: (ein, gen, hook)}) - abklingende Zaehler auf now, nur lebende Zeilen der Gedaechtnis-Datenbank mit
+    ein_ew > 0 (nur lesen; 2918: hook = hook_ew, nur zur Anzeige)."""
+    rows = c.execute("SELECT v.note_id, v.ein_ew, v.gen_ew, v.ew_at, v.hook_ew FROM mem_vec v JOIN note n ON n.id = v.note_id AND n.uid = v.uid "
                      "WHERE v.uid=? AND v.ein_ew > 0 AND n.parent_id=? AND n.deleted_at IS NULL AND n.archived IS NULL "
                      "AND n.is_template=0", (uid, dbid)).fetchall()
     out = {}
-    for nid, ein, gen, at in rows:
+    for nid, ein, gen, at, hk in rows:
         f = ew_decay(at, now, w)
-        out[nid] = (float(ein or 0) * f, float(gen or 0) * f)
+        out[nid] = (float(ein or 0) * f, float(gen or 0) * f, float(hk or 0) * f)
     return ew_abrufe(c, uid, now, w), out
 
 
@@ -1438,11 +1467,12 @@ def dauer_malus(ein, gen, n, rel, w=None, titel=False, bester=False):
 
 
 def ew_dauerbrenner(n, stand, w=None):
-    """{id: (ein, gen)} + Abrufe des Kontos -> Menge der Dauerbrenner: ein >= dauer_ein_min und ein / Abrufe > dauer_notbremse."""
+    """{id: (ein, gen[, hook])} + Abrufe des Kontos -> Menge der Dauerbrenner: ein >= dauer_ein_min und ein / Abrufe >
+    dauer_notbremse (2918: Einblendungen des Hooks zaehlen hier nicht)."""
     w = w or WEIGHTS
     if n <= 0:
         return set()
-    return {i for i, (ein, _gen) in stand.items() if ein >= w["dauer_ein_min"] and ein / n > w["dauer_notbremse"]}
+    return {i for i, v in stand.items() if v[0] >= w["dauer_ein_min"] and v[0] / n > w["dauer_notbremse"]}
 
 
 def _details_of(uid, ids):
@@ -1466,12 +1496,13 @@ def _details_of(uid, ids):
 
 
 def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False, allow_snaps=False,
-           _w=None, _ohne_dauer=False, _lesen=False):
+           _w=None, _ohne_dauer=False, _lesen=False, einblendung=False):
     """-> dict wie docs/MEMORY.md 5 (ohne kontext). 2679: zaehlt NICHT mehr (das macht recall_used), merkt sich die Treffer
     (count) fuer Dauerbrenner und recall_used; voll=False -> Ueberschriften (kurz statt inhalt).
     2816 (nur recall_eval, docs/MEMORY.md): _w = volle Gewichte statt der des Kontos, _ohne_dauer = Dauerbrenner-Abzug mit {}
     gerechnet, _lesen = rein lesend (kein Nachholen fehlender Vektoren, kein Hintergrund-Abgleich). Ohne diese Angaben
-    ist alles wie vorher."""
+    ist alles wie vorher. 2918: einblendung = Hook-Einblendung (nur REST, v1_recall) - schreibt statt ein_ew/abrufe_ew die
+    Zaehler hook_ew/einblendungen_ew; Ring (recall_used), Schatten, Graph-Puls und Antwort bleiben gleich."""
     t0 = time.perf_counter()
     if not isinstance(text, str) or not text.strip():
         raise Fail(400, t("„text“ fehlt."))
@@ -1624,8 +1655,8 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         ms["suche"] = (time.perf_counter() - ts) * 1000
         if count and shown and not snaps_in:     # 2679: nur merken - gezaehlt wird erst mit recall_used (count_used)
             _ring_push(uid, [x_[2] for x_ in shown], now)
-        if count and not snaps_in:               # 2807 B3: dauerhafte Zaehler (Abrufe des Kontos, gezeigte Zeilen)
-            _ew_recall(c, uid, [(x_[2], x_[4]["abrufe"], x_[5]) for x_ in shown], now, w)
+        if count and not snaps_in:               # 2807 B3: dauerhafte Zaehler (Abrufe des Kontos, gezeigte Zeilen); 2918: Hook getrennt
+            _ew_recall(c, uid, [(x_[2], x_[4]["abrufe"], x_[5]) for x_ in shown], now, w, einblendung=bool(einblendung))
         # 2.6 (Bugs-DB 2603): Schattenmodus - nach dem Commit der Zaehler, eigenes try/except, Antwort unveraendert
         sh = None
         if count and b.get("shadow") and not snaps_in:
@@ -2790,8 +2821,9 @@ async def v1_recall(request: Request):
         return _resp(400, {"error": t("ungültige Anfrage"), "code": "bad_request"})
     try:
         _rate(tok)
+        eb = einblendung_of(b.get("einblendung"), request.headers.get("user-agent"))      # 2918: Hook-Einblendung
         d = await run_in_threadpool(recall, tok.uid, b.get("text"), b.get("projekt"), b.get("limit"), tok, None, True,
-                                    _voll(b.get("voll")))
+                                    _voll(b.get("voll")), einblendung=eb)
     except Fail as f:
         return _fail(f)
     d["kontext"] = recall_context(d)
@@ -3053,6 +3085,7 @@ def recall_eval(uid, a, tok=None):
         now = time.time()
         # 2807 B3: Dauerbrenner aus den dauerhaften Zaehlern (nur lesen), Schwellen aus den Gewichten dieses Laufs
         ew_n, ew = ew_stand(c, uid, b["db"], now, w)
+        ew_h = ew_einblendungen(c, uid, now, w)                  # 2918: Hook-Einblendungen (nur Anzeige)
         dau = ew_dauerbrenner(ew_n, ew, w)
         dau_titel = {r[0]: r[1] or "" for r in c.execute("SELECT id, title FROM note WHERE uid=? AND id = ANY(?)",
                                                           (uid, sorted(dau)))} if dau else {}
@@ -3096,7 +3129,7 @@ def recall_eval(uid, a, tok=None):
     # anteil_abrufe = ein_ew / Abrufe des Kontos
     kennz["dauerbrenner"] = sorted(({"id": i, "titel": dau_titel.get(i, ""), "anteil": round(cnt.get(i, 0) / nf, 4) if nf else 0.0,
                                      "unerwartet": un[i], "ein_ew": round(ew[i][0], 2), "gen_ew": round(ew[i][1], 2),
-                                     "anteil_abrufe": round(ew[i][0] / ew_n, 4)} for i in dau),
+                                     "hook_ew": round(ew[i][2], 2), "anteil_abrufe": round(ew[i][0] / ew_n, 4)} for i in dau),
                                    key=lambda x: (-x["anteil_abrufe"], x["id"]))[:EVAL_DAUER_MAX]
     with _ring_lock:
         ring = len(_ring.get(uid) or ())
@@ -3104,7 +3137,7 @@ def recall_eval(uid, a, tok=None):
     qs = set(quellen)
     return {"version": VERSION_LABEL, "k": k, "quelle": ("gemischt" if len(qs) > 1 else next(iter(qs))) if qs else None,
             "quellen": quellen, "modell": model or None, "ohne_vektor": n_miss, "ohne_dauer": bool(od), "ring": ring,
-            "abrufe_ew": round(ew_n, 2),
+            "abrufe_ew": round(ew_n, 2), "einblendungen_ew": round(ew_h, 2),
             "gewichte": {x: w[x] for x in WEIGHTS}, "faelle_gesamt": total, "faelle_gemessen": nf,
             "abgeschnitten": total > EVAL_MAX, "kennzahlen": kennz,
             "faelle": [{x: f[x] for x in ("id", "frage", "faehigkeit", "erwartet", "gefunden", "top", "schwach", "quelle")}
@@ -3136,19 +3169,21 @@ def count_used(uid, ids, now=None):
             hl = _hl_s(b["weights"])
             with c:
                 for nid, title, props, has in rows:
-                    # 2807 B3: gen_ew + 1, ein_ew klingt nur ab (beide vorher auf now)
+                    # 2807 B3: gen_ew + 1, ein_ew klingt nur ab (beide vorher auf now); 2918: hook_ew klingt mit ab
                     if has is not None:
                         c.execute(f"UPDATE mem_vec SET hits=hits+1, last_hit=?, gen_ew = gen_ew * {_EW_F} + 1, "
-                                  f"ein_ew = ein_ew * {_EW_F}, ew_at = greatest(COALESCE(ew_at, ?), ?) WHERE note_id=? AND uid=?",
-                                  (now, now, now, hl, now, now, hl, now, now, nid, uid))
+                                  f"ein_ew = ein_ew * {_EW_F}, hook_ew = hook_ew * {_EW_F}, "
+                                  "ew_at = greatest(COALESCE(ew_at, ?), ?) WHERE note_id=? AND uid=?",
+                                  (now, now, now, hl, now, now, hl, now, now, hl, now, now, nid, uid))
                     else:
                         f = fields_of(cols, title, _json_load(props, {}))
+                        fm = _EW_F.replace('ew_at', 'mem_vec.ew_at')
                         c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, updated, ein_ew, gen_ew, ew_at) "
                                   "VALUES (?,?,'',0,?,'',?,?,?,1,1,?) ON CONFLICT (note_id) DO UPDATE SET hits=mem_vec.hits+1, "
-                                  f"last_hit=EXCLUDED.last_hit, gen_ew = mem_vec.gen_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')} + 1, "
-                                  f"ein_ew = mem_vec.ein_ew * {_EW_F.replace('ew_at', 'mem_vec.ew_at')}, "
+                                  f"last_hit=EXCLUDED.last_hit, gen_ew = mem_vec.gen_ew * {fm} + 1, "
+                                  f"ein_ew = mem_vec.ein_ew * {fm}, hook_ew = mem_vec.hook_ew * {fm}, "
                                   "ew_at = greatest(COALESCE(mem_vec.ew_at, EXCLUDED.ew_at), EXCLUDED.ew_at)",
-                                  (nid, uid, b"", int(f["abrufe"] or 0) + 1, now, now, now, now, now, hl, now, now, hl))
+                                  (nid, uid, b"", int(f["abrufe"] or 0) + 1, now, now, now, now, now, hl, now, now, hl, now, now, hl))
                     n += 1
                 due = c.execute("SELECT note_id, hits, last_hit FROM mem_vec WHERE uid=? AND note_id = ANY(?) AND "
                                 "(mirrored IS NULL OR mirrored <= ?)", (uid, [r[0] for r in rows], now - MIRROR_GAP)).fetchall()
@@ -3289,8 +3324,9 @@ def account_put(uid, b):
         if "db" in b:
             _set_kv(c, uid, "memory.db", None if b["db"] is None else str(int(b["db"])))
             rebind = (b["db"] or None) != old["db"]
-            if rebind:                           # 2807 B3: Abrufe des Kontos gehoeren zur alten Datenbank
+            if rebind:                           # 2807 B3: Abrufe des Kontos gehoeren zur alten Datenbank (2918: Einblendungen auch)
                 _set_kv(c, uid, EW_KV, None)
+                _set_kv(c, uid, EINBL_KV, None)
         if "core" in b:
             _set_kv(c, uid, "memory.core", None if b["core"] is None else str(int(b["core"])))
         if "map" in b:

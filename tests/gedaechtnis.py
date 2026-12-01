@@ -65,8 +65,10 @@ def cookie(uid):
     return s.sign(base64.b64encode(json.dumps({"uid": uid, "sec_at": int(time.time())}).encode())).decode()
 
 
-def req(m, p, b=None, uid=None, bearer=None, base=None, raw=False):
+def req(m, p, b=None, uid=None, bearer=None, base=None, raw=False, ua=None):
     h = {"Content-Type": "application/json", "Accept": "application/json"}
+    if ua:
+        h["User-Agent"] = ua
     if HOST:
         h["Host"] = HOST
     if uid:
@@ -1025,6 +1027,7 @@ def part_malus():
     q_titel = "Proxmox Cluster drei Knoten Ceph Speicher Homelab"
     raw0 = memory.binding(A)["weights_raw"]
     now = time.time()
+    DM = memory.WEIGHTS["dauer_max"]                       # 2918: Standard 0,25 (vorher 0,5)
 
     def setz(ein, gen, n, at=None):
         pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
@@ -1044,9 +1047,9 @@ def part_malus():
         r0 = rec(A, q, count=False, _ohne_dauer=True)
         r1 = rec(A, q, count=False)
         a, b_ = m0_of(r0), m0_of(r1)
-        ok("Abzug: 50x gezeigt, nie genutzt -> dauer 0,5 in gruende, Score halbiert (ohne_dauer: kein Abzug)",
-           a and "dauer" not in a["gruende"] and (b_ is None or (b_["gruende"].get("dauer") == 0.5 and abs(b_["score"] - a["score"] / 2) < 2e-4)),
-           (a, b_))
+        ok(f"Abzug: 50x gezeigt, nie genutzt -> dauer {DM} (dauer_max) in gruende, Score * (1 - {DM}) (ohne_dauer: kein Abzug)",
+           DM == 0.25 and a and "dauer" not in a["gruende"]
+           and (b_ is None or (b_["gruende"].get("dauer") == DM and abs(b_["score"] - a["score"] * (1 - DM)) < 2e-4)), (a, b_))
         rel0 = a["gruende"]["rel"]
         wset(dauer_rel_frei=max(0.0, rel0 - 0.01))
         b_ = m0_of(rec(A, q, count=False))
@@ -1057,7 +1060,7 @@ def part_malus():
            and memory.titel_trifft(q_titel, b_["titel"]) and not memory.titel_trifft(q, b_["titel"]), b_)
         wset(dauer_rel_frei=1)
         b_ = m0_of(rec(A, q_titel, count=False))
-        ok("dauer_rel_frei 1: auch der Titel-Treffer bekommt den Abzug", b_ is None or b_["gruende"].get("dauer") == 0.5, b_)
+        ok("dauer_rel_frei 1: auch der Titel-Treffer bekommt den Abzug", b_ is None or b_["gruende"].get("dauer") == DM, b_)
         wset(dauer_rel_frei=0.99)
         setz(50, 49, 1000)
         b_ = m0_of(rec(A, q, count=False))
@@ -1067,10 +1070,10 @@ def part_malus():
         ok("unter dauer_ein_min: kein Abzug", b_ and "dauer" not in b_["gruende"], b_)
         setz(8, 0.5, 1000)
         b_ = m0_of(rec(A, q, count=False))
-        ok("q 5,3 (zwischen q_frei und q_voll): Teil-Abzug 0,5 * 2,33 / 9", b_ and abs(b_["gruende"].get("dauer", 0) - 0.1296) < 1e-3, b_)
+        ok("q 5,3 (zwischen q_frei und q_voll): Teil-Abzug dauer_max * 2,33 / 9", b_ and abs(b_["gruende"].get("dauer", 0) - DM * (8 / 1.5 - 3) / 9) < 1e-3, b_)
         setz(8, 0.5, 20)
         b_ = m0_of(rec(A, q, count=False))
-        ok("Notbremse (40 % der Abrufe, gen/ein 0,06): voller Abzug", b_ is None or b_["gruende"].get("dauer") == 0.5, b_)
+        ok("Notbremse (40 % der Abrufe, gen/ein 0,06): voller Abzug", b_ is None or b_["gruende"].get("dauer") == DM, b_)
         setz(50, 0, 100, at=now - 140 * 86400)
         b_ = m0_of(rec(A, q, count=False))
         ok("abgeklungen (10 Halbwertszeiten): kein Abzug mehr", b_ and "dauer" not in b_["gruende"], b_)
@@ -1099,7 +1102,7 @@ def part_malus():
            and all((x[1] == (x[0] >= rmax)) and ((x[2] == 0) == x[1]) for x in calls), (calls, b_))
         wset(dauer_rel_frei=0.99, dauer_bester_frei=0)
         b_ = m0_of(rec(A, q, count=False))
-        ok("dauer_bester_frei 0: auch die beste Zeile bekommt den Abzug", b_ is None or b_["gruende"].get("dauer") == 0.5, b_)
+        ok("dauer_bester_frei 0: auch die beste Zeile bekommt den Abzug", b_ is None or b_["gruende"].get("dauer") == DM, b_)
         st_, d_ = memory.account_put(A, {"weights": {"dauer_frei": 0.3, "dauer_max": 0.4}})
         ok("PUT weights mit frueherem dauer_frei: 200, still weggelassen", st_ == 200 and "dauer_frei" not in memory.binding(A)["weights_raw"]
            and memory.binding(A)["weights"]["dauer_max"] == 0.4, (st_, d_, memory.binding(A)["weights_raw"]))
@@ -1107,6 +1110,166 @@ def part_malus():
         memory.account_put(A, {"weights": raw0})
         pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
         pg("DELETE FROM user_kv WHERE uid=? AND k=?", (A, memory.EW_KV))
+
+
+def part_einblendung():
+    """2918: Hook-Einblendungen (REST mit "einblendung": true oder User-Agent saga-hooks/...) zaehlen nicht als gezeigt -
+    hook_ew/memory.einblendungen_ew statt ein_ew/memory.abrufe_ew; MCP (auch mit Hook-User-Agent) und REST ohne Einblendung
+    wie bisher; Antwortformat gleich; recall_used nach einer Einblendung erhoeht gen_ew; Abklingen gemeinsam ueber ew_at;
+    ungueltiges "einblendung" -> 400 ohne Zaehler; Migration 47 auf vorhandenen Daten (Werte bleiben, beliebig oft)."""
+    with memory._ring_lock:                                # Abrufe mit Zeitpunkten in der Zukunft danach wieder weg
+        ring0 = [list(e) for e in memory._ring.get(A, ())] if A in memory._ring else None
+    try:
+        _part_einblendung()
+    finally:
+        with memory._ring_lock:
+            if ring0 is None:
+                memory._ring.pop(A, None)
+            else:
+                memory._ring[A] = memory.deque(([e[0], e[1], set(e[2])] for e in ring0), maxlen=memory.RING)
+        pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, memory.EW_KV, memory.EINBL_KV))
+
+
+def _part_einblendung():
+    import psycopg
+    import re
+    q = "Proxmox Cluster drei Knoten Ceph Speicher Homelab"
+    D = 86400.0
+    EW, EB = memory.EW_KV, memory.EINBL_KV
+
+    def ew(i):
+        return pg("SELECT ein_ew, gen_ew, hook_ew, ew_at FROM mem_vec WHERE note_id=?", (i,))[0]
+
+    def kv(k):
+        r = pg("SELECT v FROM user_kv WHERE uid=? AND k=?", (A, k))
+        return json.loads(r[0][0]) if r else None
+
+    def n_of(k):
+        return (kv(k) or {}).get("n", 0.0)
+
+    def reset():
+        pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, EW, EB))
+
+    def near(a, b, eps=1e-4):
+        return abs(a - b) < eps
+    tok = token(A, ["memory"], name="mem-einbl")
+    tm = token(A, ["mcp", "memory", "read:db"], name="mem-einbl-mcp")
+    reset()
+    st, d = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3}, bearer=tok, ua="saga-hooks/2")
+    shown = [x["id"] for x in d.get("treffer", [])] if st == 200 else []
+    ok("alter Hook (User-Agent saga-hooks/2, ohne Feld): 200 mit Treffern und kontext; je Zeile ein_ew 0, hook_ew 1; "
+       "Konto einblendungen_ew 1, abrufe_ew nicht angelegt",
+       st == 200 and shown and d["kontext"] and all(ew(i)[0] == 0 and near(ew(i)[2], 1) and ew(i)[3] for i in shown)
+       and near(n_of(EB), 1) and kv(EW) is None, (st, d, [ew(i) for i in shown], kv(EB), kv(EW)))
+    st, d2 = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "einblendung": True}, bearer=tok)
+    ok("neuer Hook (Feld einblendung: true, anderer User-Agent): hook_ew 2, einblendungen_ew 2, ein_ew 0, abrufe_ew fehlt; "
+       "gleiche Treffer und Felder",
+       st == 200 and [x["id"] for x in d2["treffer"]] == shown and set(d2) == set(d)
+       and all(ew(i)[0] == 0 and near(ew(i)[2], 2) for i in shown) and near(n_of(EB), 2) and kv(EW) is None,
+       (st, d2, [ew(i) for i in shown], kv(EB)))
+    st, d3 = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3}, bearer=tok)
+    ok("REST ohne Einblendung (ausdruecklich): ein_ew 1, abrufe_ew 1 wie bisher; hook_ew und einblendungen_ew bleiben; gleiche Felder",
+       st == 200 and [x["id"] for x in d3["treffer"]] == shown and set(d3) == set(d)
+       and all(near(ew(i)[0], 1) and near(ew(i)[2], 2) for i in shown) and near(n_of(EW), 1) and near(n_of(EB), 2),
+       (st, [ew(i) for i in shown], kv(EW), kv(EB)))
+    st, _d = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "einblendung": False}, bearer=tok)
+    ok("REST mit einblendung: false: ausdruecklich (ein_ew 2, abrufe_ew 2)",
+       st == 200 and all(near(ew(i)[0], 2) and near(ew(i)[2], 2) for i in shown) and near(n_of(EW), 2) and near(n_of(EB), 2),
+       (st, [ew(i) for i in shown], kv(EW), kv(EB)))
+    st, dm = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "recall", "arguments":
+                 {"text": q, "limit": 3, "einblendung": True}}}, bearer=tm, ua="saga-hooks/2")
+    txt = dm["result"]["content"][0]["text"] if st == 200 and "result" in dm else ""
+    mids = [int(x) for x in re.findall(r'"id": (\d+)', txt)]
+    ok("MCP recall ist immer ausdruecklich (auch mit User-Agent saga-hooks/2 und einblendung im Argument): ein_ew 3, abrufe_ew 3, "
+       "hook_ew/einblendungen_ew unveraendert",
+       mids == shown and all(near(ew(i)[0], 3) and near(ew(i)[2], 2) for i in shown) and near(n_of(EW), 3) and near(n_of(EB), 2),
+       (st, txt[:300], mids, [ew(i) for i in shown], kv(EW), kv(EB)))
+    snap = ([ew(i) for i in shown], kv(EW), kv(EB))
+    bad = []
+    for v, ua in (("ja", None), (1, None), ([], None), ({}, None), ("true", "saga-hooks/2")):
+        st, dx = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "einblendung": v}, bearer=tok, ua=ua)
+        if st != 400 or "einblendung" not in (dx.get("error") or ""):
+            bad.append((v, ua, st, dx))
+    ok("ungueltiges einblendung (Text, Zahl, Liste, Objekt; auch mit Hook-User-Agent) -> 400 mit Feldname, nichts gezaehlt",
+       not bad and ([ew(i) for i in shown], kv(EW), kv(EB)) == snap, (bad, snap))
+    # recall_used nach einer Einblendung (Ring im Server): Nutzung zaehlt (gen_ew + 1), gezeigt nicht
+    reset()
+    st, d = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "einblendung": True}, bearer=tok)
+    i0 = d["treffer"][0]["id"] if st == 200 and d["treffer"] else None
+    st, du = req("POST", "/api/v1/memory/recall_used", {"ids": [i0]}, bearer=tok)
+    e = ew(i0) if i0 else None
+    ok("recall_used nach einer Einblendung: gezaehlt 1, gen_ew 1, ein_ew 0, hook_ew 1 -> kein Abzug (ein < dauer_ein_min, q = 0)",
+       st == 200 and du.get("gezaehlt") == 1 and e and near(e[1], 1) and e[0] == 0 and near(e[2], 1)
+       and memory.dauer_malus(e[0], e[1], 1, 0.5) == 0.0, (st, du, e))
+    # Abklingen gemeinsam ueber ew_at (im Prozess, Zeitpunkte gesetzt)
+    reset()
+    T0 = time.time()
+    i0 = rec(A, q, now=T0, einblendung=True)["treffer"][0]["id"]
+    e0 = ew(i0)
+    T1 = T0 + 14 * D
+    rec(A, q, now=T1)                                       # ausdruecklich: hook_ew klingt mit ab
+    e1 = ew(i0)
+    T2 = T1 + 14 * D
+    rec(A, q, now=T2, einblendung=True)                     # Einblendung: ein_ew klingt mit ab
+    e2 = ew(i0)
+    got = memory.count_used(A, [i0], now=T2 + 60)           # recall_used: beide klingen mit ab
+    e3 = ew(i0)
+    f60 = memory.ew_decay(T2, T2 + 60)
+    ok("Abklingen gemeinsam (14 Tage): Einblendung hook 1 -> ausdruecklich ein 1/hook 0,5 -> Einblendung ein 0,5/hook 1,25 -> "
+       "recall_used gen 1, ein/hook um 60 s abgeklungen; ew_at jeweils jetzt",
+       e0[0] == 0 and near(e0[2], 1) and e0[3] == T0 and near(e1[0], 1) and near(e1[2], 0.5) and e1[3] == T1
+       and near(e2[0], 0.5) and near(e2[2], 1.25) and e2[3] == T2 and got[1] == 1 and near(e3[1], 1)
+       and near(e3[0], 0.5 * f60, 1e-6) and near(e3[2], 1.25 * f60, 1e-6) and e3[2] < 1.25 and e3[3] == T2 + 60,
+       (e0, e1, e2, e3, got))
+    ok("Konto-Zaehler getrennt und abgeklungen: einblendungen_ew 0,25 + 1 = 1,25 (at T2), abrufe_ew 1 (at T1)",
+       near(n_of(EB), 1.25) and kv(EB)["at"] == T2 and near(n_of(EW), 1) and kv(EW)["at"] == T1, (kv(EB), kv(EW)))
+    with db.connect() as c:
+        en = memory.ew_einblendungen(c, A, T2 + 14 * D)
+        _n, stv = memory.ew_stand(c, A, memory.binding(A)["db"], T2 + 14 * D)
+    ok("ew_einblendungen/ew_stand: auf jetzt abgeklungen, ew_stand mit hook_ew als drittem Wert",
+       near(en, 0.625) and i0 in stv and near(stv[i0][2], e3[2] * memory.ew_decay(T2 + 60, T2 + 14 * D), 1e-6), (en, stv.get(i0)))
+    # Platzhalter (Zeile ohne mem_vec, wie Trigramme / noch kein Vektor) bei einer Einblendung
+    mx = S["m"][0]
+    rowx = pg("SELECT model, dim, vec, text_hash, hits, last_hit, mirrored, updated, ein_ew, gen_ew, ew_at, hook_ew FROM mem_vec WHERE note_id=?", (mx,))
+    pg("DELETE FROM mem_vec WHERE note_id=?", (mx,))
+    try:
+        with db.connect() as c:
+            memory._ew_recall(c, A, [(mx, 3, False)], T2 + 100, memory.WEIGHTS, einblendung=True)
+        pv = pg("SELECT model, dim, hits, ein_ew, gen_ew, hook_ew, ew_at FROM mem_vec WHERE note_id=?", (mx,))
+        ok("Platzhalter bei Einblendung: ein_ew 0, hook_ew 1, hits aus Abrufe", pv == [("", 0, 3, 0.0, 0.0, 1.0, T2 + 100)], pv)
+    finally:
+        pg("DELETE FROM mem_vec WHERE note_id=?", (mx,))
+        if rowx:
+            pg("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, hits, last_hit, mirrored, updated, ein_ew, gen_ew, ew_at, hook_ew) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (mx, A, *rowx[0]))
+    # Migration 47 auf vorhandenen Daten: Werte bleiben (zweimal), und auf einem Stand ohne die Spalte (in einer Transaktion
+    # nachgestellt und zurueckgerollt) kommt hook_ew mit 0 dazu, ein_ew/gen_ew/ew_at/hits bleiben
+    m = S["m"]
+    for k, i in enumerate(m[:3]):
+        pg("UPDATE mem_vec SET ein_ew=?, gen_ew=?, hook_ew=?, ew_at=? WHERE note_id=?", (3.5 + k, 1.25, 7.0 + k, T0 + k, i))
+    before = pg("SELECT note_id, hits, last_hit, ein_ew, gen_ew, hook_ew, ew_at FROM mem_vec WHERE uid=? ORDER BY note_id", (A,))
+    kv0 = (kv(EW), kv(EB))
+    for _ in range(2):
+        with psycopg.connect(db.DATABASE_URL) as cx:
+            cx.execute(db.MIGRATIONS[47])
+    after = pg("SELECT note_id, hits, last_hit, ein_ew, gen_ew, hook_ew, ew_at FROM mem_vec WHERE uid=? ORDER BY note_id", (A,))
+    ok("Migration 47 zweimal auf vorhandenen Daten: alle Zaehler (auch hook_ew) und Konto-Werte unveraendert",
+       before == after and len(before) >= 3 and (kv(EW), kv(EB)) == kv0, (before[:3], after[:3]))
+    with psycopg.connect(db.DATABASE_URL) as cx:
+        cx.execute("SET LOCAL lock_timeout = '10s'")
+        cx.execute("LOCK TABLE mem_vec IN ACCESS EXCLUSIVE MODE")         # nichts aendert sich zwischen vorher/nachher
+        old = cx.execute("SELECT note_id, hits, last_hit, ein_ew, gen_ew, ew_at FROM mem_vec ORDER BY note_id").fetchall()
+        cx.execute("ALTER TABLE mem_vec DROP COLUMN hook_ew")            # Stand 46
+        cx.execute(db.MIGRATIONS[47])
+        new = cx.execute("SELECT note_id, hits, last_hit, ein_ew, gen_ew, ew_at FROM mem_vec ORDER BY note_id").fetchall()
+        hk = cx.execute("SELECT count(*), count(*) FILTER (WHERE hook_ew = 0) FROM mem_vec").fetchone()
+        cx.rollback()
+    ok("Migration 47 auf Stand 46 (ohne Spalte): hook_ew neu mit 0 fuer alle Zeilen, ein_ew/gen_ew/ew_at/hits unveraendert",
+       old == new and len(old) >= 3 and hk[0] == hk[1] == len(old), (hk, len(old)))
+    ok("Schema >= 47 mit Migration 47 und Spalte hook_ew", db.SCHEMA_VERSION >= 47 and 47 in db.MIGRATIONS
+       and pg("SELECT count(*) FROM information_schema.columns WHERE table_name='mem_vec' AND column_name='hook_ew'")[0][0] == 1)
 
 
 def part_kollegin_cli_schema():
@@ -1572,7 +1735,7 @@ def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_spez, part_details, part_herkunft, part_http, part_server_bg,
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_einblendung, part_spez, part_details, part_herkunft, part_http, part_server_bg,
                   part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()

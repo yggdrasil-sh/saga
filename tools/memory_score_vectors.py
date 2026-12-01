@@ -4,7 +4,7 @@ import json, math
 from datetime import datetime
 W = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
      "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
-     "dauer_max": 0.5, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
+     "dauer_max": 0.25, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
      "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
      "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.48, "enth_spec": 0.0}
 # 2679: spec (rel - Mittel der Frage) und dauer (Abzug) kommen als Eingabe; ohne spec gilt die Formel wie bisher
@@ -116,7 +116,7 @@ out["malus"] = []
 for name, c, w in [
  ("unter ein_min: kein Abzug", dict(ein=4.9, gen=0, n=1000, rel=0.6), W),
  ("q = 3 (q_frei): kein Abzug", dict(ein=9, gen=2, n=1000, rel=0.6), W),
- ("q = 7,5: halber Weg -> 0,25", dict(ein=15, gen=1, n=1000, rel=0.6), W),
+ ("q = 7,5: halber Weg -> dauer_max / 2", dict(ein=15, gen=1, n=1000, rel=0.6), W),
  ("q >= q_voll: dauer_max", dict(ein=24, gen=1, n=1000, rel=0.6), W),
  ("oft genutzt: q 1 -> kein Abzug", dict(ein=40, gen=39, n=100, rel=0.6), W),
  ("Notbremse: 40 % der Abrufe, gen/ein 0,0625 < 0,1 -> dauer_max trotz q 5,3", dict(ein=8, gen=0.5, n=20, rel=0.6), W),

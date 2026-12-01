@@ -13,7 +13,7 @@
   "spec_min": 0.15,
   "spec_full": 0.25,
   "rel_gap": 0.1,
-  "dauer_max": 0.5,
+  "dauer_max": 0.25,
   "spec_abzug": 0.5,
   "dauer_half_life_days": 14,
   "dauer_ein_min": 5,
@@ -668,7 +668,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1107,7 +1107,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1144,7 +1144,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1161,7 +1161,7 @@
    "out": 0.0
   },
   {
-   "name": "q = 7,5: halber Weg -> 0,25",
+   "name": "q = 7,5: halber Weg -> dauer_max / 2",
    "in": {
     "ein": 15,
     "gen": 1,
@@ -1181,7 +1181,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1195,7 +1195,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.25
+   "out": 0.125
   },
   {
    "name": "q >= q_voll: dauer_max",
@@ -1218,7 +1218,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1232,7 +1232,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.5
+   "out": 0.25
   },
   {
    "name": "oft genutzt: q 1 -> kein Abzug",
@@ -1255,7 +1255,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1292,7 +1292,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1306,7 +1306,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.5
+   "out": 0.25
   },
   {
    "name": "keine Notbremse (dauer_notbremse_nutzen 0,05): nur q 5,3",
@@ -1329,7 +1329,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1343,7 +1343,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.12963
+   "out": 0.064815
   },
   {
    "name": "keine Notbremse: 15 % der Abrufe -> nur q 10",
@@ -1366,7 +1366,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1380,7 +1380,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.388889
+   "out": 0.194444
   },
   {
    "name": "rel >= dauer_rel_frei: kein Abzug",
@@ -1403,7 +1403,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1441,7 +1441,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1479,7 +1479,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1493,7 +1493,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.5
+   "out": 0.25
   },
   {
    "name": "beste rel der Frage: kein Abzug",
@@ -1517,7 +1517,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1555,7 +1555,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1569,7 +1569,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.5
+   "out": 0.25
   },
   {
    "name": "beste rel, dauer_rel_frei 1: Abzug",
@@ -1593,7 +1593,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1607,7 +1607,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.5
+   "out": 0.25
   },
   {
    "name": "q_voll <= q_frei: Stufe",
@@ -1630,7 +1630,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.5,
+    "dauer_max": 0.25,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1644,7 +1644,7 @@
     "enth_rel": 0.48,
     "enth_spec": 0.0
    },
-   "out": 0.5
+   "out": 0.25
   },
   {
    "name": "eigene Werte: dauer_max 0,3, q 4..8",

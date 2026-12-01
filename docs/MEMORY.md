@@ -177,7 +177,7 @@ Löschen/Archiv/andere Datenbank → Vektor weg. Beim recall werden bis zu 8 Zei
 eingebettet, der Rest im Hintergrund. Vektoren eines anderen Modells zählen als veraltet.
 
 2807 B3 (Migration 44): dazu `ein_ew`, `gen_ew` (abklingende Zähler gezeigt/genutzt, Standard 0) und `ew_at` (letzte
-Fortschreibung) – §4.5.
+Fortschreibung) – §4.5. 2918 (Migration 47): dazu `hook_ew` (abklingende Einblendungen des Hooks, Standard 0) – §4.5.
 
 Stufe 3 (Migration 43): `mem_link(a, b, uid, gewicht, untergrenze, treffer, zuletzt, angelegt, herkunft, gepinnt)`
 (a < b, Herkunft `aehnlich`|`gemeinsam`|`hand`), `mem_trace` (Spuren §12.7, 30 Tage) und `mem_link_log` (Handeingriffe,
@@ -192,7 +192,7 @@ Phase 2, bis dahin leer) – wie `mem_vec` ohne Fremdschlüssel auf `note`.
   Frage), hebt alle gleich und zählt damit nicht. Kann negativ sein; steht in `gruende`.
 - `dauer` (2807 B3, ersetzt den Ring-Abzug von 2679) = Nutzlos-Abzug für Dauerbrenner, 0 … `dauer_max`, aus den dauerhaften
   Zählern der Zeile (§4.5, auf jetzt abgeklungen): `q = ein_ew / (gen_ew + 1)` (Einblendungen je Nutzung), ab
-  `ein_ew ≥ dauer_ein_min` linear von `dauer_q_frei` (3) bis `dauer_q_voll` (12) auf `dauer_max` (0,5). **Notbremse:** steht die
+  `ein_ew ≥ dauer_ein_min` linear von `dauer_q_frei` (3) bis `dauer_q_voll` (12) auf `dauer_max` (0,25; bis 2918 0,5). **Notbremse:** steht die
   Zeile in mehr als `dauer_notbremse` (20 %) der abklingenden Abrufe des Kontos und ist `gen_ew / ein_ew < dauer_notbremse_nutzen`
   (0,1), gilt der volle Abzug. **Ausnahme:** kein Abzug, wenn die Frage die Zeile ausdrücklich trifft – `rel ≥ dauer_rel_frei`
   (0,75), der Titel (ab 8 Zeichen, ohne Groß/Klein und Satzzeichen, als ganze Wörter) steht in der Frage, oder die Zeile hat
@@ -222,7 +222,7 @@ Nachrangig (2715, danach): gibt es einen Treffer mit spec ≥ SPEC_MIN, fallen d
 Schwach (2701): bleibt kein Treffer, kommen die besten Kandidaten mit spec > 0 (Trigramme: alle Kandidaten),
         höchstens SCHWACH_MAX = 2 (und limit), mit "schwach": true und hinweis "schwach" – seit 2715 nur noch, wenn
         auch der Score mit Abschlag unter SCORE_MIN bleibt
-Dauerbrenner (2807 B3, §4.1/§4.5): DAUER_MAX 0,5 (dauer_max) · Q_FREI 3 (dauer_q_frei) · Q_VOLL 12 (dauer_q_voll)
+Dauerbrenner (2807 B3, §4.1/§4.5): DAUER_MAX 0,25 (dauer_max; 2918, vorher 0,5) · Q_FREI 3 (dauer_q_frei) · Q_VOLL 12 (dauer_q_voll)
         · EIN_MIN 5 (dauer_ein_min) · Notbremse 0,20 (dauer_notbremse) mit Nutzen < 0,10 (dauer_notbremse_nutzen)
         · Ausnahme ab rel 0,75 (dauer_rel_frei; 1 = aus) oder beste rel der Frage (dauer_bester_frei 1) · Halbwertszeit der Zähler 14 Tage (dauer_half_life_days)
 Enthaltung (2914): kein Treffer mit rel >= ENTH_REL 0,48 (enth_rel) bzw. score >= enth_score bzw. spec >= enth_spec
@@ -290,6 +290,19 @@ Neustart übersteht:
   Hüllen): Konto `n + 1` (auch ohne Treffer, wie `abrufe.n` im Schatten-Bericht); je gezeigter Zeile (auch schwache Kandidaten)
   `ein_ew + 1`. Zeilen ohne `mem_vec` (Trigramme, noch kein Vektor) bekommen einen Platzhalter wie bei `recall_used`.
   Scheitert das Schreiben, bleibt die Antwort unverändert (nur Log).
+- **Einblendung des Hooks** (2918, Migration 47): REST-recall mit `"einblendung": true` (Hook ab Version 3) **oder** mit
+  einem User-Agent, der mit `saga-hooks/` beginnt (der installierte Hook bis Version 2 sendet das Feld nicht; ein
+  ausdrückliches `false` ändert daran nichts). Sie zählt **nicht** als „gezeigt“: `ein_ew` und `memory.abrufe_ew` bleiben
+  (bis aufs Abklingen) unberührt, statt dessen je gezeigter Zeile `hook_ew + 1` und je Konto `memory.einblendungen_ew`
+  (`{"n", "at"}`) `+ 1`. `hook_ew` klingt mit `ein_ew`/`gen_ew` über dasselbe `ew_at` ab (jede Fortschreibung der Zeile lässt
+  alle drei auf jetzt abklingen). Der Ring für `recall_used`, Schatten, Graph-Puls, Antwort und `kontext` bleiben gleich –
+  meldet `recall_used` einen eingeblendeten Treffer, steigt also `gen_ew` (die Nutzung zählt), `ein_ew` nicht; `q` sinkt,
+  der Abzug wird kleiner. Der Abzug (§4.1) und die Dauerbrenner-Auswahl bleiben ein-basiert, `hook_ew` dient nur der
+  Anzeige (`recall_eval`). MCP-recall ist immer ausdrücklich (auch mit Hook-User-Agent). `einblendung` muss boolean sein,
+  sonst 400. **Warum:** Der Hook ruft recall bei jeder Eingabe; die so eingeblendeten Zeilen bekamen den Nutzlos-Abzug,
+  obwohl niemand nach ihnen gefragt hatte. **Übergang:** Alte `ein_ew`-Werte (mit Hook-Anteil) werden nicht
+  zurückgerechnet, sie klingen mit der Halbwertszeit ab (nach 2 Halbwertszeiten = 28 Tagen noch 25 %); bis dahin dämpft
+  `dauer_max` 0,25 statt 0,5 den Abzug.
 - **`recall_used`**: je neu gemeldeter id (wie `hits`, §4.3) `gen_ew + 1`.
 - **Anfangswerte** (einmalig in Migration 44): aus `mem_trace` der letzten 30 Tage, abgeklungen mit 14 Tagen –
   `treffer` → `ein_ew`, `genutzt` → `gen_ew`, Zahl der Spuren → `n`. Spuren gibt es nur, wo der Schattenmodus an war
@@ -299,7 +312,7 @@ Neustart übersteht:
 - **Dauerbrenner** (Messung `recall_eval`, §14): `ein_ew ≥ dauer_ein_min` (5) und `ein_ew / n > dauer_notbremse` (0,20).
 - Der Schattenmodus (§12.5) rechnet den Abzug nur für die Kandidaten des recall mit, nicht für Zeilen, die erst die
   Ausbreitung erreicht.
-- Ein neues Binden an eine andere Datenbank setzt `n` zurück; die Zähler der Zeilen gehen mit ihrem `mem_vec`-Eintrag.
+- Ein neues Binden an eine andere Datenbank setzt `n` (beider Konto-Zähler) zurück; die Zähler der Zeilen gehen mit ihrem `mem_vec`-Eintrag.
 
 ## 5. REST (`/api/v1/memory/…`, Bearer `sga_…` mit Bereich `memory`)
 
@@ -315,7 +328,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
 
 - `GET /api/v1/memory/core` → `{"id", "title", "markdown", "updated", "kontext"}`
   `kontext` = Ich-Kern im `saga-data`-Rahmen (für Hooks, fertig entschärft).
-- `POST /api/v1/memory/recall` `{"text": "…", "projekt"?: "…", "limit"?: 1–10, "voll"?: false}` →
+- `POST /api/v1/memory/recall` `{"text": "…", "projekt"?: "…", "limit"?: 1–10, "voll"?: false, "einblendung"?: false}` →
   ```json
   {"quelle": "embeddings" | "trigramm", "modell": "bge-m3" | null, "abgeschnitten": false,
    "treffer": [{"id": 77, "titel": "…", "kurz": "…", "projekt": "Saga" | null, "art": "Erkenntnis" | null,
@@ -346,6 +359,8 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   als Markdown (nur wenn nicht leer), höchstens 8 000 Zeichen; ist er länger, steht `"details_abgeschnitten": true` dabei
   (ganz: `get_page`). `kontext` bleibt ohne details.
   Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer für `recall_used` und schreibt die Dauerbrenner-Zähler (§4.5).
+  `einblendung` (2918, boolean, sonst 400): `true` = Einblendung des Hooks – zählt als `hook_ew` statt als gezeigt (§4.5);
+  ebenso jeder Aufruf mit User-Agent `saga-hooks/…`. Antwort gleich. Ältere Server ignorieren das Feld.
   `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
   Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
   Ratenbegrenzung: 60 recall je Token und Minute (zusätzlich zur allgemeinen) → 429 `rate_limited` + `Retry-After`.
@@ -724,7 +739,7 @@ Papierkorb bleiben verknüpft, werden aber ignoriert).
 Messwerkzeug für das Gold-Testset (nur MCP, Bereich `memory`): liest Fälle aus einer **eigenen** Datenbank (nicht der
 Gedächtnis-Datenbank, sonst 400; fremde/unbekannte Datenbank ebenfalls 400) und lässt `recall` darüber laufen – mit
 den echten Embeddings des Servers, aber **ohne Nebenwirkung**: `count=False` plus ein rein lesender Weg (kein Ring,
-kein Schattenmodus, kein Graph-Puls, keine Zähler `abrufe`/`letzter_abruf`/`ein_ew`/`gen_ew`, kein Nachholen fehlender Vektoren). Ein
+kein Schattenmodus, kein Graph-Puls, keine Zähler `abrufe`/`letzter_abruf`/`ein_ew`/`gen_ew`/`hook_ew`, kein Nachholen fehlender Vektoren). Ein
 Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal je Aufruf.
 
 - **Spalten** (nach Namen, Groß/Klein egal; fehlende Spalten sind erlaubt): Titel = Frage; „Erwartet“, „Veraltet“ (Text mit
@@ -741,10 +756,11 @@ Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal 
   ersten erwarteten steht oder statt ihrer gezeigt wird), `dauerbrenner_anteil` (Anteil der belegten Top-k-Plätze mit
   Dauerbrennern nach den dauerhaften Zählern, §4.5 – seit 2807 B3 statt der Häufigkeit im Lauf selbst; Schwellen aus den
   Gewichten des Laufs; Liste `kennzahlen.dauerbrenner` (höchstens 20) mit Titel, `anteil` (Anteil der Fälle mit der Zeile
-  unter den Top-k, auch 0), `unerwartet`, `ein_ew`, `gen_ew` und `anteil_abrufe` = `ein_ew / n`). Die Hooks zeigen schwache
+  unter den Top-k, auch 0), `unerwartet`, `ein_ew`, `gen_ew`, `hook_ew` (2918, nur Anzeige; die Auswahl bleibt ein-basiert) und
+  `anteil_abrufe` = `ein_ew / n`). Die Hooks zeigen schwache
   Kandidaten nie, darum zählen `recall_at_k`/`mrr` sie nicht (`faelle[].schwach`).
 - Dazu `quelle` (`embeddings`, `trigramm` oder `gemischt`), `quellen`, `ohne_vektor`, `ms`, `gewichte`, `ohne_dauer`, `ring`,
-  `abrufe_ew` (`n` des Kontos, §4.5), `version`
+  `abrufe_ew` (`n` des Kontos, §4.5), `einblendungen_ew` (2918: `n` der Hook-Einblendungen, §4.5), `version`
   und `faelle` (Zeilen-ID, gekürzte Frage, erwartet, gefunden mit Rang, `top`, `schwach`).
 - `dauerbrenner_unerwartet_anteil`: Anteil der belegten Top-k-Plätze mit Dauerbrenner-IDs in Fällen, in denen die ID nicht erwartet
   war; in `kennzahlen.dauerbrenner` zählt `unerwartet` die Fälle je ID.

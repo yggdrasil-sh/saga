@@ -6,7 +6,8 @@ Ein Skript fuer zwei Hooks (nur Standardbibliothek, Python >= 3.9):
 - UserPromptSubmit: Eingabe aus stdin ("prompt") ohne Claude-Code-Huellen (Agenten-/Werkzeug-Meldungen wie
   <task-notification>, <agent-message>, <system-reminder>; 2715), uebersprungen bei < 12 Zeichen oder /befehl.
   POST /api/v1/memory/recall mit dem Projekt aus SAGA_PROJEKT bzw. der Ordner-Zuordnung -> Treffer als
-  additionalContext; ohne Treffer nichts.
+  additionalContext; ohne Treffer nichts. Ab Version 3 (2918) mit "einblendung": true - der Server zaehlt das nicht als
+  ausdruecklichen Abruf (Dauerbrenner-Abzug); aeltere Server ignorieren das Feld und zaehlen wie bisher.
 Ausgabe: {"hookSpecificOutput": {"hookEventName": ..., "additionalContext": "<saga-data-Rahmen vom Server>"}}.
 
 Nie blockieren: Gesamtzeit hoechstens 1,5 s (Einstellung "timeout"), jeder Fehler -> still exit 0 (eine Zeile ohne Inhalte
@@ -32,7 +33,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "2"
+VERSION = "3"
 LOG = os.path.expanduser("~/.cache/saga-hooks.log")
 LOG_MAX = 256 * 1024
 CONFIG = os.path.expanduser(os.environ.get("SAGA_HOOKS_CONFIG") or "~/.config/saga/hooks.json")
@@ -176,7 +177,7 @@ def run(inp):
     if ev == "SessionStart":
         d = call(url, tok, "GET", "/api/v1/memory/core", None, budget())
     else:
-        b = {"text": prompt.strip()[:TEXT_MAX], "limit": max(1, min(5, int(cfg.get("limit") or 5)))}
+        b = {"text": prompt.strip()[:TEXT_MAX], "limit": max(1, min(5, int(cfg.get("limit") or 5))), "einblendung": True}
         pj = project(cfg, inp.get("cwd") or os.getcwd())
         if pj:
             b["projekt"] = pj

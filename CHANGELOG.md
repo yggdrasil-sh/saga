@@ -47,6 +47,17 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   neue Aufgabe, Seite öffnen); Position wie bei `add_widget`. Aktionen mit Ziel-Datenbank brauchen `write:db` und Schreibrecht
   auf die Datenbank, Aufgaben `write:tasks`; beim Klick gelten die Rechte der klickenden Person. Nicht in der Kollegin-Liste.
   Nach dem Update den MCP-Connector neu verbinden (Werkzeugliste neu laden).
+- **Gedächtnis: Hook-Einblendungen zählen nicht mehr als „gezeigt“ (2918, Migration 47):** Der UserPromptSubmit-Hook ruft
+  recall bei jeder Eingabe; die so eingeblendeten Erinnerungen bekamen bisher den Nutzlos-Abzug für Dauerbrenner, obwohl
+  niemand nach ihnen gefragt hatte. Ein REST-recall mit `"einblendung": true` (Hook ab Version 3) oder mit User-Agent
+  `saga-hooks/…` (auch der installierte Hook Version 2, ohne Update) zählt jetzt getrennt: neue Spalte `mem_vec.hook_ew` und je
+  Konto `memory.einblendungen_ew`; `ein_ew` und `memory.abrufe_ew` bleiben unberührt. `recall_used` auf einen eingeblendeten
+  Treffer zählt weiter als Nutzung (`gen_ew`). Antwort, `kontext`, Schatten und Graph-Puls unverändert, MCP-recall bleibt
+  ausdrücklich. `einblendung` muss boolean sein (sonst 400). `recall_eval` zeigt je Dauerbrenner `hook_ew` und im Kopf
+  `einblendungen_ew`; die Auswahl bleibt ein-basiert. **Übergang:** Standard `dauer_max` 0,5 → 0,25, weil die alten
+  `ein_ew`-Werte noch Hook-Anteile enthalten (sie werden nicht zurückgesetzt und klingen mit 14 Tagen Halbwertszeit ab).
+  Reihenfolge Server/Hook egal: ältere Server ignorieren das neue Feld. Migration rein additiv (eine Spalte, Standard 0), vorher
+  Backup. Siehe docs/MEMORY.md 4.5, docs/CLAUDE-CODE-HOOKS.md.
 - **Gedächtnis: recall enthält sich, wenn nichts wirklich passt (2914):** Erreicht kein Treffer die Enthaltungs-Schwelle, gibt
   `recall` keine echten Treffer zurück, höchstens die bisherigen `schwach`-Kandidaten (hinweis `schwach`, bei den Hooks
   kein Kontext). Neue Gewichte (für `recall_eval(gewichte=…)` und die Konto-Einstellungen, 0 = aus): `enth_rel` (beste `rel`

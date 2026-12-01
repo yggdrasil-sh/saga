@@ -380,7 +380,7 @@ def evaluate(mems, cases, em, eq, now, any_from):
             "dauer_ohne": judge(stufe=True), "dauer_mit": judge(stufe=True, malus=True),
             "raster_dauer": [{"dauer_rel_frei": rf, "dauer_bester_frei": bf, "dauer_max": dm,
                               **judge(M.weights({"dauer_rel_frei": rf, "dauer_bester_frei": bf, "dauer_max": dm}), stufe=True, malus=True)}
-                             for rf in (0.60, 0.75, 1.0) for bf in (0, 1) for dm in (0.3, 0.5)],
+                             for rf in (0.60, 0.75, 1.0) for bf in (0, 1) for dm in (0.25, 0.3, 0.5)],
             # 2914: Enthaltung - recall wie heute mit Nutzlos-Abzug (Dauerbrenner in 40 % der Abrufe) und je eine Schwelle
             "raster_enthaltung": [{"enth_score": es, "enth_rel": er, "enth_spec": ep,
                                    **judge(M.weights({"enth_score": es, "enth_rel": er, "enth_spec": ep}), stufe=True, malus=True, enth=True)}

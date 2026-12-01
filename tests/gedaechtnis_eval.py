@@ -62,7 +62,7 @@ def snapshot(uid, ids):
         ring = [(e[0], e[1], sorted(e[2])) for e in (memory._ring.get(uid) or ())]
     return {"ring": ring,
             "props": pg("SELECT id, props, updated, rev FROM note WHERE uid=? AND id = ANY(?) ORDER BY id", (uid, ids)),
-            "vec": pg("SELECT note_id, hits, last_hit, updated, ein_ew, gen_ew, ew_at FROM mem_vec WHERE uid=? ORDER BY note_id", (uid,)),
+            "vec": pg("SELECT note_id, hits, last_hit, updated, ein_ew, gen_ew, ew_at, hook_ew FROM mem_vec WHERE uid=? ORDER BY note_id", (uid,)),
             "trace": pg("SELECT count(*) FROM mem_trace WHERE uid=?", (uid,)),
             "link": pg("SELECT a, b, gewicht, treffer, zuletzt FROM mem_link WHERE uid=? ORDER BY a, b", (uid,)),
             "kv": pg("SELECT k, v FROM user_kv WHERE uid=? AND k LIKE 'memory.%' ORDER BY k", (uid,))}
@@ -145,9 +145,9 @@ def main():
            and d["gewichte"]["enth_rel"] == 0.48 and d["gewichte"]["enth_score"] == 0.0 and d["gewichte"]["enth_spec"] == 0.0,
            (d2["gewichte"], d["gewichte"]))
         # 2807 B3: Dauerbrenner nach den dauerhaften Zaehlern - noch kein gezaehlter Abruf -> keiner
-        ok("dauerbrenner ohne gezaehlte Abrufe: Anteil 0, Liste leer, abrufe_ew 0",
+        ok("dauerbrenner ohne gezaehlte Abrufe: Anteil 0, Liste leer, abrufe_ew 0, einblendungen_ew 0 (2918)",
            kg["dauerbrenner_anteil"] == 0.0 and kg["dauerbrenner_unerwartet_anteil"] == 0.0 and d["kennzahlen"]["dauerbrenner"] == []
-           and d["abrufe_ew"] == 0, (kg, d["kennzahlen"]["dauerbrenner"]))
+           and d["abrufe_ew"] == 0 and d["einblendungen_ew"] == 0, (kg, d["kennzahlen"]["dauerbrenner"]))
         ok("Kopf: quelle trigramm, k, ohne_dauer, ring, Gewichte (mit Ueberschreibung), version, ms",
            d["quelle"] == "trigramm" and d["quellen"] == {"trigramm": 7} and d["k"] == 5 and d["ohne_dauer"] is False
            and d["ring"] == 0 and d["gewichte"]["score_min"] == 0.0 and d["gewichte"]["rel"] == memory.WEIGHTS["rel"]
@@ -232,6 +232,18 @@ def main():
            and g1["recall_at_k"] < g1["recall_at_k_mit_schwach"] and g1["mrr"] < g1["mrr_mit_schwach"]
            and (g2["recall_at_k"], g2["mrr"]) == nachrechnen(a2, False), (g1, g2))
         ok("Ring bleibt im Bericht und ungeaendert", a1["ring"] == a2["ring"] == len(snapshot(U, ids)["ring"]) == len(sn["ring"]), a1["ring"])
+        # 2918: Einblendungen des Hooks - in der Liste je Dauerbrenner hook_ew, im Kopf einblendungen_ew; die Auswahl bleibt
+        # ein-basiert (Einblendungen machen keinen Dauerbrenner und aendern ein_ew/abrufe_ew/anteil_abrufe nicht)
+        for _ in range(6):
+            memory.recall(U, "Leuchtturm Wartung Laterne", now=time.time(), einblendung=True)
+        b1 = memory.recall_eval(U, {"database_id": dbc, "gewichte": wd}, tu)
+        hk = dict(pg("SELECT note_id, hook_ew FROM mem_vec WHERE uid=? AND hook_ew > 0", (U,)))
+        dl2 = {x["id"]: x for x in b1["kennzahlen"]["dauerbrenner"]}
+        ok("2918: recall_eval zeigt hook_ew je Dauerbrenner und einblendungen_ew gesamt; Auswahl, ein_ew, abrufe_ew, anteil_abrufe wie ohne",
+           set(dl2) == {x["id"] for x in dl} and mem["m1"] in dl2 and abs(dl2[mem["m1"]]["hook_ew"] - 6) < 0.05
+           and abs(hk.get(mem["m1"], 0) - 6) < 0.05 and abs(b1["einblendungen_ew"] - 6) < 0.05 and abs(b1["abrufe_ew"] - a1["abrufe_ew"]) < 0.05
+           and all(abs(dl2[x["id"]]["ein_ew"] - x["ein_ew"]) < 0.05 and abs(dl2[x["id"]]["anteil_abrufe"] - x["anteil_abrufe"]) < 0.01
+                   and "hook_ew" in x for x in dl), (dl, b1["kennzahlen"]["dauerbrenner"], hk, b1["einblendungen_ew"]))
         r_def = memory.recall(U, "Kompost Beet Mulch Anlage", count=False)
         ok("gewichte gilt nur im Lauf: danach gleiche Antwort wie vorher, Konto-Gewichte unveraendert",
            memory.binding(U)["weights_raw"] == {} and memory.recall(U, "Kompost Beet Mulch Anlage", count=False)["treffer"] == r_def["treffer"], r_def)

@@ -1208,11 +1208,13 @@ CREATE INDEX IF NOT EXISTS user_status_until ON user_status (until) WHERE until 
 -- Fremdschluessel auf note (Rueckweg: eine aeltere Version muss das Backup trotz neuer Tabelle zurueckspielen koennen,
 -- tests/sicherung.py) - verwaiste Zeilen raeumt der Abgleich (saga.memory.sync) auf. 2807 B3 (Migration 44): ein_ew/gen_ew =
 -- abklingende Zaehler gezeigt/genutzt (Halbwertszeit = Gewicht dauer_half_life_days), ew_at = letzte Fortschreibung.
+-- 2918 (Migration 47): hook_ew = abklingende Einblendungen des Hooks (zaehlen nicht als gezeigt), gleiche Zeitbasis ew_at.
 CREATE TABLE IF NOT EXISTS mem_vec (
     note_id BIGINT PRIMARY KEY, uid TEXT NOT NULL, model TEXT NOT NULL,
     dim INTEGER NOT NULL, vec BYTEA NOT NULL, text_hash TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
     last_hit DOUBLE PRECISION, mirrored DOUBLE PRECISION, updated DOUBLE PRECISION NOT NULL,
-    ein_ew DOUBLE PRECISION NOT NULL DEFAULT 0, gen_ew DOUBLE PRECISION NOT NULL DEFAULT 0, ew_at DOUBLE PRECISION);
+    ein_ew DOUBLE PRECISION NOT NULL DEFAULT 0, gen_ew DOUBLE PRECISION NOT NULL DEFAULT 0, ew_at DOUBLE PRECISION,
+    hook_ew DOUBLE PRECISION NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS mem_vec_uid ON mem_vec (uid);
 -- Gedaechtnis Stufe 3 (2.6, Bugs-DB 2603, saga/memory_shadow.py, docs/MEMORY.md 12): Schattenmodus Phase 1 - Verknuepfungen
 -- zwischen Zeilen der Gedaechtnis-Datenbank (mem_link, a < b, Gewicht klingt lazy bis zur Untergrenze ab, nie geloescht
@@ -1701,6 +1703,15 @@ ALTER TABLE device_login ADD COLUMN IF NOT EXISTS app_seen DOUBLE PRECISION;
     # Beliebig oft ausfuehrbar.
     46: """
 ALTER TABLE note ADD COLUMN IF NOT EXISTS props_rev INTEGER NOT NULL DEFAULT 0;
+""",
+    # 2.6 (Bugs-DB 2918, saga/memory.py, docs/MEMORY.md 4.5): Einblendungen des UserPromptSubmit-Hooks getrennt von "gezeigt" -
+    # mem_vec.hook_ew (abklingend, gleiche Zeitbasis ew_at wie ein_ew/gen_ew; die Konto-Zahl steht in user_kv
+    # memory.einblendungen_ew und entsteht erst beim ersten Hook-Abruf). Nur eine neue Spalte mit Standard 0: ein_ew, gen_ew,
+    # ew_at und memory.abrufe_ew bleiben wie sie sind (alte Hook-Anteile darin klingen mit der Halbwertszeit ab, nichts wird
+    # zurueckgerechnet). Beliebig oft ausfuehrbar; aeltere Versionen ignorieren die Spalte (alle Zugriffe benennen ihre Spalten).
+    47: """
+ALTER TABLE mem_vec ADD COLUMN IF NOT EXISTS hook_ew DOUBLE PRECISION NOT NULL DEFAULT 0;
+SELECT 1 FROM mem_vec WHERE hook_ew < 0 LIMIT 0;
 """,
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
