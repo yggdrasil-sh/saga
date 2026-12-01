@@ -384,8 +384,11 @@ FREE_USER_IP, FREE_IP, DELAY_MAX = 8, 30, 900
 LOCK_FAILS, LOCK_IPS, LOCK_WINDOW, LOCK_TTL = 100, 10, 3600, 3600
 # Eigene Zaehler je Bereich: Admin-Port, zweiter Faktor (Hauptseite / Admin-Port). Beim zweiten Faktor ist das Passwort
 # schon richtig - dort strengere Grenzen (6-stellige Codes: wenige Versuche je Viertelstunde).
-AREA_PREFIX = {"admin": "adm:", "mfa": "mfa:", "admin-mfa": "amfa:"}
-AREA_LIMITS = {"mfa": (5, 10, 30), "admin-mfa": (5, 10, 30)}
+# raum_pair (2.6, Bugs-DB 2957, saga/raum_koppeln.py): Kopplungs-Codes eines Raumdisplays einloesen bzw. ansehen - der
+# Fehlversuch ist ein unbekannter, abgelaufener oder schon benutzter Code (6 Zeichen, 10 Minuten gueltig): feste Grenzen
+# je Konto+Adresse, Konto und Adresse, ohne harte Sperre des Kontos.
+AREA_PREFIX = {"admin": "adm:", "mfa": "mfa:", "admin-mfa": "amfa:", "raum_pair": "rp:"}
+AREA_LIMITS = {"mfa": (5, 10, 30), "admin-mfa": (5, 10, 30), "raum_pair": (10, 20, 30)}
 
 
 # Admin-Port: zusaetzlich eine feste Grenze je Konto ueber alle Adressen (wie bis 2.3): ab ADMIN_MAX_USER Fehlversuchen

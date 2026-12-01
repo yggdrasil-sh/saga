@@ -1,0 +1,46 @@
+{% extends "_auth_base.html" %}
+{#- 2.6 (Bugs-DB 2957): Raumdisplay koppeln (saga/raum_koppeln.py). Einloesen per API mit X-Saga (static/raum_koppeln.js),
+    Texte fuer das Skript in data-t-*. Die Symbole kommen aus dem gespeicherten Schluessel des Displays. #}
+{% block pagetitle %}{{ _("Raumdisplay koppeln") }}{% endblock %}
+{% block content %}
+<h2 class="auth-h">{{ _("Raumdisplay koppeln") }}</h2>
+{% if mode == "pair" %}
+<p class="oa-lead">{{ _("Zeigt das Display genau diese vier Symbole?") }}</p>
+<ul class="rk-siegel" aria-label="{{ _('Vergleichssymbole') }}">
+  {% for s in symbole %}<li><img src="{{ s.pfad }}" alt="" width="72" height="72"><span>{{ s.name }}</span></li>
+  {% endfor %}
+</ul>
+<dl class="oa-facts">
+  <dt>{{ _("Code") }}</dt><dd><code class="rk-code">{{ code_anzeige }}</code></dd>
+  <dt>{{ _("Angemeldet als") }}</dt><dd>{{ user }}</dd>
+</dl>
+<p class="auth-note oa-warn">{{ _("Koppel nur, wenn alle vier Symbole und ihre Reihenfolge mit dem Display übereinstimmen. Sonst gehört der Code zu einem anderen Gerät.") }}</p>
+<form id="rk-form" class="auth-form" autocomplete="off" data-code="{{ code }}"
+      data-t-fail="{{ _('Koppeln hat nicht geklappt – bitte noch einmal versuchen.') }}"
+      data-t-done="{{ _('Gekoppelt. Das Display zeigt gleich „Gekoppelt mit {name}“.', name=user) }}">
+  <label class="hk-field"><span>{{ _("Name des Displays") }}</span>
+    <input class="hk-in" id="rk-name" type="text" maxlength="60" placeholder="{{ _('z. B. Küche') }}" autofocus></label>
+  <label class="hk-field"><span>{{ _("Raum") }}</span>
+    <input class="hk-in" id="rk-raum" type="text" maxlength="60" placeholder="{{ _('z. B. Erdgeschoss') }}"></label>
+  <p class="auth-err" id="rk-err" role="alert" hidden></p>
+  <button class="btn btn-primary auth-btn" type="submit">{{ _("Symbole stimmen – koppeln") }}</button>
+  <a class="btn auth-btn" href="/">{{ _("Abbrechen") }}</a>
+</form>
+<p class="auth-note" id="rk-done" role="status" hidden></p>
+<noscript><p class="auth-err">{{ _("Zum Koppeln bitte JavaScript einschalten.") }}</p></noscript>
+<p class="auth-foot">{{ _("Der Code gilt noch etwa {n} Minuten und nur einmal.", n=minutes) }}</p>
+<script src="/static/raum_koppeln.js?v={{ v }}"></script>
+{% elif mode == "code" %}
+<p class="auth-note">{{ _("Gib den Code ein, den das Raumdisplay zeigt – oder scanne den QR-Code mit der Kamera.") }}</p>
+{% if err %}<p class="auth-err" role="alert" id="rk-cerr">{{ err }}</p>{% endif %}
+<form method="get" action="/raum/koppeln" class="auth-form" autocomplete="off">
+  <label class="hk-field"><span>{{ _("Code") }}</span>
+    <input class="hk-in rk-code" type="text" name="c" maxlength="20" placeholder="K7Q-4MX" value="{{ value or '' }}" autocapitalize="characters" spellcheck="false" autofocus{% if err %} aria-invalid="true" aria-describedby="rk-cerr"{% endif %}></label>
+  <button class="btn btn-primary auth-btn" type="submit">{{ _("Weiter") }}</button>
+</form>
+{% else %}
+<p class="auth-err" role="alert">{{ msg }}</p>
+{% if why %}<a class="btn auth-btn" href="/raum/koppeln">{{ _("Anderen Code eingeben") }}</a>{% endif %}
+<p class="auth-foot"><a href="/">{{ _("Zur Startseite") }}</a></p>
+{% endif %}
+{% endblock %}

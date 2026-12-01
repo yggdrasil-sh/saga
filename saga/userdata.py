@@ -28,7 +28,8 @@ USER_TABLES = ("mem_vec",                                    # 2.6 (Bugs-DB 2581
                "user_status",                      # 2.6 (Bugs-DB 2029): eigener Status; aus Ausnahmen anderer: user_status.drop_account
                "contact_addr", "contact",          # 2.6 (Bugs-DB 2027a): Adressbuch (bei anderen: contacts.drop_account)
                "ai_turn", "ai_thread", "ai_consent",   # 2.6 (Bugs-DB 2269 K-I): Gespraech im Ort "Saga", Einwilligungen
-               "raum_device")                      # 2.6 (Bugs-DB 2956): Raumdisplays des Kontos (saga/raum.py)
+               "raum_device",                      # 2.6 (Bugs-DB 2956): Raumdisplays des Kontos (saga/raum.py)
+               "raum_pair")                        # 2.6 (Bugs-DB 2957): eingeloeste, noch nicht abgeholte Kopplungen
 
 
 def delete_user_data(uid, drop_user=False):

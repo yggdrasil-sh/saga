@@ -8,11 +8,13 @@
   /api/push/stream, /api/collab, Profilbilder, Auftraege der Kollegin); WebSockets, /static, unbekannte Pfade,
   Adress-Tricks, Admin-Bereich.
 - Zweite Linie (im Prozess): jede Route traegt raum.gate; die Abhaengigkeit sperrt sgr_ an jeder Nicht-Raum-Route.
-- Positivfall POST /api/raum/v1/hallo, gesperrt -> 403 raum_gesperrt, entkoppelt -> 401, Besitzerkonto gesperrt oder
-  geloescht -> 401, strenge 2FA-Sperre -> 403 mfa_setup_required, Einstellungen des Besitzers (fremdes Display 404),
+- Positivfall POST /api/raum/v1/hallo, gesperrt -> 403 raum_gesperrt, entkoppelt -> 401 raum_entkoppelt, ohne sgr_ -> 401
+  raum_anmeldung_fehlt, Besitzerkonto gesperrt -> 403 raum_konto_gesperrt (entsperrt wieder 200 mit demselben Token),
+  geloescht bzw. nie da -> 401 raum_entkoppelt (Fehlercodes Bugs-DB 2957), strenge 2FA-Sperre -> 403 mfa_setup_required, Einstellungen des Besitzers (fremdes Display 404),
   Hooks (on_forget), darf_koppeln, Admin-Einstellung "raum" (Schluessel verschluesselt, nie in der Seite).
 - Sperren statt loeschen (Bugs-DB 2975): eigener Passwortwechsel, Admin "ueberall abmelden", Admin setzt Passwort mit
-  Abmelden, Admin sperrt das Konto -> 403 raum_gesperrt (Grund "abgemeldet", Display bleibt gekoppelt), Entsperren in den
+  Abmelden -> 403 raum_gesperrt (Grund "abgemeldet", Display bleibt gekoppelt); Admin sperrt das Konto -> 403
+  raum_konto_gesperrt, danach raum_gesperrt (abgemeldet); Entsperren in den
   Einstellungen -> 200 mit demselben Token; schon selbst gesperrte behalten ihren Grund; andere Konten unberuehrt.
   Admin-Schalter aus bzw. Gruppe entzogen -> 403 raum_nicht_erlaubt, wieder erlaubt -> 200 ohne neue Einrichtung, eine
   eigene Sperre bleibt dabei bestehen. Meldungen und Endpunkt in der Sprache des Besitzerkontos (async Abhaengigkeit);
@@ -170,6 +172,8 @@ def walk(tok, cookie):
     for name, who in sets:
         leak, wrong, n = [], [], 0
         for r, _ in api_routes:
+            if r.path == "/api/raum/v1/entkoppeln":
+                continue            # 2957: entkoppelt das Display des Durchlaufs (eigene Faelle in tests/raumdisplay_koppeln.py)
             for m in sorted(r.methods):
                 if m == "HEAD":
                     continue
@@ -347,19 +351,22 @@ def flows():
     r = row(did)
     ok(f"hallo schreibt last_seen und app_version ({r[3]})", r[2] and time.time() - r[2] < 30 and r[3] == "1.2.3-test", r)
     s, d, _ = api("POST", "/api/raum/v1/hallo", {"Cookie": "saga=" + ca})
-    ok(f"hallo mit Sitzung des Besitzers (ohne sgr_) -> 401 raum_ungueltig ({s})", s == 401 and d.get("code") == "raum_ungueltig", d)
+    ok(f"hallo mit Sitzung des Besitzers (ohne sgr_) -> 401 raum_anmeldung_fehlt ({s})", s == 401
+       and d.get("code") == "raum_anmeldung_fehlt", d)
     s, d, _ = api("POST", "/api/raum/v1/hallo", {})
-    ok(f"hallo ohne alles -> 401 ({s})", s == 401 and d.get("code") == "raum_ungueltig", d)
+    ok(f"hallo ohne alles -> 401 raum_anmeldung_fehlt ({s})", s == 401 and d.get("code") == "raum_anmeldung_fehlt", d)
     s, d, _ = api("POST", "/api/raum/v1/hallo", {"X-API-Key": tok})
-    ok(f"hallo mit sgr_ nur als X-API-Key -> 401 (nur Bearer zaehlt) ({s})", s == 401, d)
+    ok(f"hallo mit sgr_ nur als X-API-Key -> 401 raum_anmeldung_fehlt (nur Bearer zaehlt) ({s})", s == 401
+       and d.get("code") == "raum_anmeldung_fehlt", d)
     s, d, _ = hallo("sgr_" + secrets.token_urlsafe(32))
-    ok(f"hallo mit unbekanntem sgr_ -> 401 ({s})", s == 401 and d.get("code") == "raum_ungueltig", d)
+    ok(f"hallo mit unbekanntem sgr_ -> 401 raum_entkoppelt ({s})", s == 401 and d.get("code") == "raum_entkoppelt", d)
     with connect() as c:
         hkd = "hkd_" + secrets.token_urlsafe(32)
         c.execute("INSERT INTO device_login (uid, uname, name, hash, prefix, created) VALUES (?,?,?,?,?,?)",
                   ("rd-a", "rd-a", "rd-geraet", hashlib.sha256(hkd.encode()).hexdigest(), hkd[:10], time.time()))
     s, d, _ = hallo(hkd)
-    ok(f"hallo mit hkd_ des Besitzers -> 401 (kein Raumdisplay) ({s})", s == 401, d)
+    ok(f"hallo mit hkd_ des Besitzers -> 401 raum_anmeldung_fehlt (kein Raumdisplay) ({s})", s == 401
+       and d.get("code") == "raum_anmeldung_fehlt", d)
     # Einstellungen des Besitzers
     s, d, raw = api("GET", "/api/settings/raum", {"Cookie": "saga=" + ca})
     ds = d.get("displays") or []
@@ -407,7 +414,7 @@ def flows():
     # Entkoppeln
     s, d, _ = api("DELETE", f"/api/settings/raum/{did}", {"Cookie": "saga=" + ca})
     s2, d2, _ = hallo(tok)
-    ok(f"Entkoppeln -> 200, danach hallo 401 raum_ungueltig ({s}, {s2})", s == 200 and s2 == 401 and d2.get("code") == "raum_ungueltig", (d, d2))
+    ok(f"Entkoppeln -> 200, danach hallo 401 raum_entkoppelt ({s}, {s2})", s == 200 and s2 == 401 and d2.get("code") == "raum_entkoppelt", (d, d2))
     s, d, _ = api("DELETE", f"/api/settings/raum/{did}", {"Cookie": "saga=" + ca})
     ok(f"... zweites Entkoppeln -> 404 ({s})", s == 404)
     s, d, _ = api("GET", "/api/notes", bearer(tok))
@@ -424,17 +431,25 @@ def flows():
         n = c.execute("SELECT COUNT(*) FROM raum_device WHERE uid='rd-del'").fetchone()[0]
     ok(f"Konto loeschen: Displays weg, Hook (uid, None, konto) ({n}, {seen[-1]})", n == 0 and seen[-1] == ("rd-del", None, "konto"), seen)
     s, d, _ = hallo(tok3)
-    ok(f"... hallo danach 401 ({s})", s == 401, d)
+    ok(f"... hallo danach 401 raum_entkoppelt ({s})", s == 401 and d.get("code") == "raum_entkoppelt", d)
     # Besitzerkonto gesperrt bzw. ohne Konto (frisches Konto, der Server hat es noch nie zwischengespeichert)
     auth.create_user("rd-gesp", PW, "Raum Gesperrt")
     _, tok4 = raum.anlegen("rd-gesp", "Wohnzimmer")
     with connect() as c, c:
         c.execute("UPDATE users SET disabled=1 WHERE username='rd-gesp'")
     s, d, _ = hallo(tok4)
-    ok(f"Besitzerkonto gesperrt -> 401 raum_ungueltig ({s})", s == 401 and d.get("code") == "raum_ungueltig", d)
+    ok(f"Besitzerkonto gesperrt -> 403 raum_konto_gesperrt ({s}, {d.get('code')})", s == 403 and d.get("code") == "raum_konto_gesperrt", d)
+    s, d, _ = api("GET", "/api/notes", bearer(tok4))
+    ok(f"... ausserhalb weiter raum_scope ({s})", scoped(s, d), d)
+    with connect() as c, c:
+        c.execute("UPDATE users SET disabled=0 WHERE username='rd-gesp'")
+    s, d, _ = hallo(tok4)
+    ok(f"Besitzerkonto entsperrt -> hallo 200 mit demselben Token, ohne neue Kopplung ({s})", s == 200, d)
+    with connect() as c, c:
+        c.execute("UPDATE users SET disabled=1 WHERE username='rd-gesp'")     # fuer admin_cfg (darf_koppeln: gesperrt nein)
     _, tok5 = raum.anlegen("rd-niemand", "Dachboden")
     s, d, _ = hallo(tok5)
-    ok(f"Besitzerkonto gibt es nicht -> 401 ({s})", s == 401 and d.get("code") == "raum_ungueltig", d)
+    ok(f"Besitzerkonto gibt es nicht -> 401 raum_entkoppelt ({s})", s == 401 and d.get("code") == "raum_entkoppelt", d)
     return hkd
 
 
@@ -498,10 +513,12 @@ def widerruf():
     ok(f"Admin setzt Passwort mit Abmelden -> 303 ({s})", s == 303)
     locked_as(tok_q, "rd-q", did_q, "abgemeldet", "Admin Passwort mit Abmelden")
     unlock_ok(tok_q, "rd-q", did_q, "Admin Passwort mit Abmelden")
-    # (4) Admin sperrt das Konto: solange gesperrt 401 (Konto), danach gesperrt (abgemeldet) bis zum Entsperren
+    # (4) Admin sperrt das Konto: solange gesperrt 403 raum_konto_gesperrt (Token behalten), danach gesperrt (abgemeldet)
+    # bis zum Entsperren
     s = admin_form(f"/users/{qid}", {"action": "save", "name": "Raum Q", "disabled": "1"})
     s2, d2, _ = hallo(tok_q)
-    ok(f"Admin sperrt das Konto -> hallo 401 raum_ungueltig ({s}, {s2})", s == 303 and s2 == 401 and d2.get("code") == "raum_ungueltig", d2)
+    ok(f"Admin sperrt das Konto -> hallo 403 raum_konto_gesperrt ({s}, {s2}, {d2.get('code')})", s == 303 and s2 == 403
+       and d2.get("code") == "raum_konto_gesperrt", d2)
     with connect() as c:
         r = c.execute("SELECT gesperrt, sperrgrund FROM raum_device WHERE id=?", (did_q,)).fetchone()
     ok(f"... Display bleibt gekoppelt, gesperrt mit Grund abgemeldet ({r})", r is not None and r[0] is True and r[1] == "abgemeldet", r)

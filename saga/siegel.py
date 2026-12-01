@@ -73,6 +73,11 @@ def label(v):
     return f"{_namen()[p[1]]} ({_farben()[p[0]]})" if p else ""
 
 
+def motiv_label(m):
+    """Name eines Motivs in der Kontosprache ('Rabe'), sonst '' (Vergleichssymbole der Raumdisplay-Kopplung)."""
+    return _namen().get(m, "")
+
+
 def listing():
     nm = _namen()
     return {"colors": [{"id": f, "label": lb} for f, lb in _farben().items()],

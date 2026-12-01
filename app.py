@@ -29,6 +29,7 @@ from saga import app_api, app_login, bookorbit, bookorbit_pages, calendars, comm
 from saga import ai, ai_chat, avatars, calls, chat, chat_files, federation, horn, horn_ops, i18n, live, mfa, notify, push, push_stream
 from saga import mfa_gate                   # 2777: strenge 2FA-Sperre (Erlaubnisliste) als Abhaengigkeit jeder Route
 from saga import raum                       # 2956: Raumdisplay (sgr_) - zentrale Sperre ausserhalb /api/raum/v1/
+from saga import raum_koppeln               # 2957: Raumdisplay koppeln (QR mit Vergleichssymbolen)
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
 from saga import fed_collab                 # 2.5 (P3-E7): live mitschreiben ueber Servergrenzen (collab1)
@@ -431,4 +432,5 @@ app.include_router(webhooks.router)          # 2.5 (Paket 1 E6): /api/v1/webhook
 app.include_router(mcp.router)               # 2.5 (Paket 1 E7): MCP-Server POST /mcp (Streamable HTTP, Bearer-Token)
 app.include_router(memory.router)            # 2.6 (Bugs-DB 2581): /api/v1/memory/{core,recall,remember}, /api/account/memory
 app.include_router(oauth.router)             # 2.6 (Bugs-DB 2264): OAuth fuer MCP-Clients, /api/account/oauth-apps
+app.include_router(raum_koppeln.router)      # 2.6 (Bugs-DB 2957): Kopplung /api/raum/v1/koppeln/*, /raum/koppeln, /api/settings/raum/koppeln
 app.include_router(raum.router)              # 2.6 (Bugs-DB 2956): Raumdisplay /api/raum/v1/... (nur sgr_), /api/settings/raum...

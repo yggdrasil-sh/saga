@@ -39,6 +39,18 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   jedes Display des Kontos mit 403 `raum_nicht_erlaubt`, ohne dass etwas umgeschrieben wird: Wieder erlaubt, laufen die
   Displays sofort weiter, und eine eigene Sperre des Besitzers bleibt bestehen. Meldungen an das Display kommen in der
   Sprache des Besitzerkontos.
+- **Raumdisplay: Kopplung per QR mit Vergleichssymbolen (2957):** Ein Raumdisplay startet die Kopplung ohne Anmeldung
+  (`POST /api/raum/v1/koppeln/start` mit seinem Ed25519-Schlüssel, Grenze je Adresse) und zeigt einen QR-Code
+  (`/raum/koppeln?c=…`, ohne Geheimnis), einen Code wie `K7Q-4MX` (10 Minuten, einmal) und vier Saga-Siegel. Die Seite am
+  Handy (angemeldet, mit zweitem Faktor, wo verlangt) zeigt dieselben Symbole aus dem gespeicherten Schlüssel; erst
+  „Symbole stimmen – koppeln“ löst den Code ein (Grenze je Konto und Adresse, Konto und Gruppen frisch geprüft). Das
+  Display holt sein `sgr_`-Token genau einmal ab (`…/koppeln/status` mit Abhol-Geheimnis und Signatur über eine
+  Server-Herausforderung); erst dann entsteht der Eintrag, das Token steht nie im Klartext in der Datenbank (neue Tabelle
+  `raum_pair`, Migration 50). Mit `POST /api/raum/v1/entkoppeln` trennt sich ein Display selbst („Das bin ich nicht“).
+  Fehlercodes für Displays jetzt eindeutig: `raum_entkoppelt` (401, statt `raum_ungueltig`) nur, wenn das Token wirklich
+  weg ist; ein gesperrtes Besitzerkonto antwortet mit 403 `raum_konto_gesperrt` und läuft nach dem Entsperren mit
+  demselben Token weiter; fehlt das Token ganz, kommt 401 `raum_anmeldung_fehlt`. Die Berechnung der Symbole steht als
+  Spezifikation in `saga/raum_koppeln.py`.
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

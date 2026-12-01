@@ -1503,6 +1503,11 @@ time.hk-date::before{content:"@";opacity:.55}
 .oa-info summary{cursor:pointer;color:var(--accent);font-size:var(--fs-base)}
 .oa-info p{margin:.4rem 0 0}
 .oa-app .oa-host{font-size:var(--fs-sm);color:var(--muted)}
+/* Raumdisplay koppeln (2.6, Bugs-DB 2957, templates/raum_koppeln.html): vier Vergleichssymbole nebeneinander */
+.rk-siegel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;list-style:none;margin:0 0 .9rem;padding:0}
+.rk-siegel li{display:flex;flex-direction:column;align-items:center;gap:.25rem;font-size:var(--fs-sm);color:var(--muted);text-align:center;overflow-wrap:anywhere}
+.rk-siegel img{width:100%;max-width:4.5rem;height:auto}
+.rk-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
 .mfa{margin-top:1.4rem;border-top:1px solid var(--border);padding-top:.4rem}
 .mfa h5{margin:1.1rem 0 .3rem;font-size:var(--fs-base)}
 .mfa-block{margin-top:.4rem}

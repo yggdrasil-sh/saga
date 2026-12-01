@@ -22,7 +22,8 @@ router = APIRouter()
 # --- Anmeldung, Registrierung, Abmeldung -------------------------------------------------------------
 # Erlaubte Ruecksprungziele nach dem Login - feste Positivliste statt beliebiger Pfade
 # (verhindert Open-Redirect ueber praeparierte Login-Links)
-NEXT_ALLOWED = {"/", "/notes", "/app/handoff", "/security", "/chats", "/dashboard", "/saga"}
+# /raum/koppeln (2.6, Bugs-DB 2957): QR-Code eines Raumdisplays, mit ?c=<Code> (schlichte Query, _NEXT_QUERY)
+NEXT_ALLOWED = {"/", "/notes", "/app/handoff", "/security", "/chats", "/dashboard", "/saga", "/raum/koppeln"}
 EMAIL_RE = re.compile(r"[^@\s]{1,100}@[^@\s]{1,150}\.[^@\s]{2,40}")
 
 
