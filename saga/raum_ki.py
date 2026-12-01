@@ -58,6 +58,7 @@ str(ex)), nie in der Datenbank ausser dem Listeneintrag, den die Person will. SD
 ANTHROPIC_LOG gesetzt ist), OpenTelemetry des SDK aus. Keine Antwort enthaelt den Schluessel."""
 import asyncio
 import hashlib
+import importlib.util
 import json
 import logging
 import os
@@ -773,9 +774,7 @@ async def sprechen(dev, b):
            "sagen": _in_sprache(sprache, lambda: t("Der Sprachassistent ist nicht eingerichtet.")), "sprache": sprache}
     if cfg.get("enabled") is not True or not key:
         return _antwort(503, aus)
-    try:
-        import anthropic  # noqa: F401 - nur pruefen, ob das SDK da ist
-    except ImportError:
+    if importlib.util.find_spec("anthropic") is None:
         print("raum_ki: Paket anthropic fehlt", flush=True)
         return _antwort(503, aus)
     with _rate_lock:

@@ -64,6 +64,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `browser_videos.js` | `ATTACH_MAX_MB=2`; Testvideos `VIDEO_BIG`/`VIDEO_SMALL` (ffmpeg, einmal je `UMG` unter `$UMG/vid20/`), `SAGA_LOG` |
   | `relay_dienst.py` | keine; die Reihe läuft ohne `tests/pgshim` (der Relais-Dienst im Prozess braucht echtes SQLite) |
   | `push_relais_weg.py` | `SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640` (Fake-Relais der Reihe); **ohne Server** (`UMG_SERVER=0`, s. u.) |
+  | `raumdisplay_sprache.py` | `SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298` (Attrappe der Anthropic-API, startet die Reihe); das Paket `anthropic` muss im venv liegen oder über `UMG_PYX` (Reihe) und `UMG_SENV="PYTHONPATH=…"` (Server) kommen |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –
   die Reihen lesen sie selbst (z. B. `GAP`, `FR_PORT`, Grenzen).
