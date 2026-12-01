@@ -27,7 +27,8 @@ USER_TABLES = ("mem_vec",                                    # 2.6 (Bugs-DB 2581
                "api_token", "webhook", "job",      # 2.6: job_step/job_wait/job_event/job_change gehen mit (ON DELETE CASCADE)
                "user_status",                      # 2.6 (Bugs-DB 2029): eigener Status; aus Ausnahmen anderer: user_status.drop_account
                "contact_addr", "contact",          # 2.6 (Bugs-DB 2027a): Adressbuch (bei anderen: contacts.drop_account)
-               "ai_turn", "ai_thread", "ai_consent")   # 2.6 (Bugs-DB 2269 K-I): Gespraech im Ort "Saga", Einwilligungen
+               "ai_turn", "ai_thread", "ai_consent",   # 2.6 (Bugs-DB 2269 K-I): Gespraech im Ort "Saga", Einwilligungen
+               "raum_device")                      # 2.6 (Bugs-DB 2956): Raumdisplays des Kontos (saga/raum.py)
 
 
 def delete_user_data(uid, drop_user=False):
@@ -79,6 +80,8 @@ def delete_user_data(uid, drop_user=False):
             pass
         _drop_thumbs(fid)
     _cal_cache_drop(uid)
+    from saga import raum                     # 2956: Hooks der Raumdisplays (offene Verbindungen schliessen)
+    raum.konto_weg(uid)
     counts["file"] = len(fids)
     return counts
 

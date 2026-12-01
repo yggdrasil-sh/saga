@@ -28,6 +28,7 @@ from version import API_LEVEL, BUILD, FEATURES, LIVE_FEATURE, MFA_STRICT_MIN_APP
 from saga import app_api, app_login, bookorbit, bookorbit_pages, calendars, comments, csv_export, dashboard, databases, files, immich, links, page_tools, page_widgets, pages, publish, sharing, tasks, web_auth
 from saga import ai, ai_chat, avatars, calls, chat, chat_files, federation, horn, horn_ops, i18n, live, mfa, notify, push, push_stream
 from saga import mfa_gate                   # 2777: strenge 2FA-Sperre (Erlaubnisliste) als Abhaengigkeit jeder Route
+from saga import raum                       # 2956: Raumdisplay (sgr_) - zentrale Sperre ausserhalb /api/raum/v1/
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
 from saga import fed_collab                 # 2.5 (P3-E7): live mitschreiben ueber Servergrenzen (collab1)
@@ -177,9 +178,13 @@ async def lifespan(_app):
 
 
 # 2777: Konto mit offener Pflicht-Einrichtung des zweiten Faktors erreicht nur die Erlaubnisliste (saga/mfa_gate.py) -
-# als Abhaengigkeit JEDER Route (auch kuenftiger), geprueft nach dem Routing (Route statt Adress-Praefix)
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(mfa_gate.gate)])
+# als Abhaengigkeit JEDER Route (auch kuenftiger), geprueft nach dem Routing (Route statt Adress-Praefix).
+# 2956: davor raum.gate - ein Raumdisplay-Token (sgr_) erreicht nur Raum-Routen unter /api/raum/v1/ (zweite Linie hinter
+# der Middleware raum.Sperre ganz aussen, s. u.)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
+              dependencies=[Depends(raum.gate), Depends(mfa_gate.gate)])
 app.add_exception_handler(mfa_gate.SetupRequired, mfa_gate.handler)
+app.add_exception_handler(raum.Abgelehnt, raum.handler)
 # 2.5 (P3 Stufe 2): WebSocket /api/collab - innerhalb der SessionMiddleware (Cookie-Anmeldung), ohne FastAPI-Routing
 app.add_middleware(collab.Front)
 app.add_middleware(LangMiddleware, session_key="uid")      # vor SessionMiddleware registriert = laeuft danach (kennt die Sitzung)
@@ -277,6 +282,10 @@ app.add_middleware(BodyLimit, default=REQUEST_MAX,
 # 2.5: eigene Push-Verbindung der Apps (WebSocket /api/push/stream) - als letzte registriert = ganz aussen, ohne die
 # Middlewares und das Routing darunter (spart Speicher je ruhender Verbindung, saga.push_stream.Front)
 app.add_middleware(push_stream.Front)
+# 2956: Raumdisplay-Token (sgr_, in jedem Kopf ausser Cookie oder in der Abfrage) ausserhalb /api/raum/v1/ -> 403
+# raum_scope, WebSocket 4403 - ganz aussen (nach push_stream.Front registriert): vor allen eigenen ASGI-Wegen
+# (/api/push/stream, /api/collab), /static und jeder kuenftigen Route, ohne Datenbank (saga/raum.py)
+app.add_middleware(raum.Sperre)
 
 
 # Bughunt D11: unbekannte Adressen im Browser bekommen die gestaltete 404 statt rohem JSON (API und Apps unveraendert)
@@ -422,3 +431,4 @@ app.include_router(webhooks.router)          # 2.5 (Paket 1 E6): /api/v1/webhook
 app.include_router(mcp.router)               # 2.5 (Paket 1 E7): MCP-Server POST /mcp (Streamable HTTP, Bearer-Token)
 app.include_router(memory.router)            # 2.6 (Bugs-DB 2581): /api/v1/memory/{core,recall,remember}, /api/account/memory
 app.include_router(oauth.router)             # 2.6 (Bugs-DB 2264): OAuth fuer MCP-Clients, /api/account/oauth-apps
+app.include_router(raum.router)              # 2.6 (Bugs-DB 2956): Raumdisplay /api/raum/v1/... (nur sgr_), /api/settings/raum...

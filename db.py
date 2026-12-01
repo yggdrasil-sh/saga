@@ -38,7 +38,7 @@ ID_TABLES = {"task", "note", "note_version", "device_login", "cal_account", "app
              "service", "bookmark", "note_share", "note_comment", "notification", "chat",
              "push_sub", "push_queue", "push_stream_msg", "ai_history", "fed_invite", "fed_log", "fed_outbox", "backup_run",
              "user_backup_run", "import_run", "api_token", "webhook", "webhook_delivery", "job", "job_event", "job_change",
-             "contact", "contact_addr", "oauth_grant"}
+             "contact", "contact_addr", "oauth_grant", "raum_device"}
 # INSERT OR REPLACE: Konfliktspalten je Tabelle
 UPSERT_KEYS = {"immich_key": ("uid",), "bookorbit_link": ("uid",), "user_kv": ("uid", "k"), "fav": ("uid", "grp"), "setting": ("k",),
                "note_share": ("note_id", "target_type", "target"), "note_comment_seen": ("uid", "thread_id"),
@@ -1246,6 +1246,16 @@ CREATE TABLE IF NOT EXISTS mem_link_log (
     aktion TEXT NOT NULL, vorher JSONB, nachher JSONB, wer TEXT NOT NULL,
     CHECK (aktion IN ('anlegen', 'pinnen', 'loesen', 'staerken', 'schwaechen')));
 CREATE INDEX IF NOT EXISTS mem_link_log_uid ON mem_link_log (uid, at);
+-- Raumdisplay (2.6, Bugs-DB 2956, saga/raum.py): eng begrenzter Geraetezugang (Kuechentablet o. ae.) eines Kontos (uid =
+-- Besitzer). Token "sgr_..." nur als SHA-256 (token_hash, UNIQUE = Index), prefix fuer die Anzeige, pubkey = oeffentlicher
+-- Ed25519-Schluessel des Displays (Base64, Kopplung Bugs-DB 2957), gesperrt = Kopplung bleibt, jede Anfrage 403
+-- raum_gesperrt; Entkoppeln loescht die Zeile. einstellungen = Freigaben/Sprache des Displays (spaetere Tickets).
+CREATE TABLE IF NOT EXISTS raum_device (
+    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, name TEXT NOT NULL, raum TEXT NOT NULL DEFAULT '',
+    pubkey TEXT NOT NULL DEFAULT '', token_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL,
+    created DOUBLE PRECISION NOT NULL, last_seen DOUBLE PRECISION, app_version TEXT NOT NULL DEFAULT '',
+    gesperrt BOOLEAN NOT NULL DEFAULT FALSE, einstellungen JSONB NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS raum_device_uid ON raum_device (uid);
 -- Bestand (erster Start, Backup von vor 2.2 zurueckgespielt): alles ohne abgeleitete Daten zum Abgleich vormerken
 INSERT INTO note_stale (note_id, uid) SELECT n.id, n.uid FROM note n
  WHERE NOT EXISTS (SELECT 1 FROM note_derived d WHERE d.note_id = n.id) ON CONFLICT (note_id) DO NOTHING;

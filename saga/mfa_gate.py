@@ -16,7 +16,8 @@ durch).
 
 Wer ist die Anfrage? Jede Kennung, die eine Person mitbringt, zaehlt - ist eine davon gesperrt, gilt die Sperre:
 Sitzungs-Cookie (Web, Apps nach /app/resume), Authorization: Bearer hkd_ (Geraet), hk_ (App-Schluessel), sga_ (API,
-auch X-API-Key/X-Saga-Token), sgo_ (OAuth-Zugriffstoken fuer MCP) und X-Saga-Media-Token. Server-zu-Server
+auch X-API-Key/X-Saga-Token), sgo_ (OAuth-Zugriffstoken fuer MCP), sgr_ (Raumdisplay, Bugs-DB 2956 - erreicht ohnehin nur
+/api/raum/v1/, saga.raum) und X-Saga-Media-Token. Server-zu-Server
 (Foederation mit Signatur, /internal/ mit internem Schluessel, Knoten) bringt keine dieser Kennungen mit und bleibt offen.
 
 Ausserhalb des Routings (eigene ASGI-Wege) rufen dieselbe Pruefung pending(): WebSocket /api/collab (saga.collab) und
@@ -188,6 +189,8 @@ def _token_uid(raw):
         q = "SELECT uid FROM app_token WHERE hash=?"
     elif raw.startswith(("sga_", "sgo_")):
         q = "SELECT uid FROM api_token WHERE hash=? AND revoked IS NULL"
+    elif raw.startswith("sgr_"):                 # 2956: Raumdisplay = Zugang seines Besitzers (auch gesperrt)
+        q = "SELECT uid FROM raum_device WHERE token_hash=?"
     else:
         return None
     with _db() as c:

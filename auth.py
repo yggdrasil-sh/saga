@@ -91,6 +91,11 @@ DEFAULTS = {
     # Verbindungstest; note = Zusatzsatz zum Hinweis; timeout = Sekunden (5-60)
     "ai_stt": {"enabled": False, "url": "", "model": "whisper-1", "api_key": "", "language": "", "cloud": False,
                "timeout": 30, "formats": ["ogg", "wav"], "pinned": [], "note": ""},
+    # Raumdisplays (2.6, Bugs-DB 2956, saga/raum.py; Admin > KI-Assistent > "Raumdisplay-KI"): enabled + groups = wer ein
+    # Display koppeln darf (groups leer = alle Konten, raum.darf_koppeln); model/api_key = eigener Anthropic-Zugang fuer den
+    # Sprach-Endpunkt (getrennt von "ai"), quota_day = Anfragen je Person und Tag, quota_month_tokens = Notbremse in Tokens
+    # je Monat (0 = keine). Sprach-Endpunkt und Kontingent kommen mit eigenen Tickets.
+    "raum": {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "api_key": "", "quota_day": 200, "quota_month_tokens": 0},
     # Persona der KI (2.1): Name (leer = "Saga KI"), Tonfall als Stil-Zusatz im System-Prompt; das Bild liegt in avatar_img
     "ai_persona": {"name": "", "tone": ""},
     # Zweiter Faktor (2.1, saga/mfa.py): require = none | admins | all (wer verlangt wird und keinen hat, wird nach der
@@ -152,7 +157,7 @@ DEFAULTS = {
 SECRET_FIELDS = {("oidc", "client_secret"), ("ldap", "bind_password"), ("apns", "p8"), ("ai", "api_key"), ("calls", "turn_secret"),
                  ("calls", "turn_password"), ("backup", "password"), ("backup", "webhook"), ("backup", "s3_key"),
                  ("backup", "s3_secret"), ("horn", "sign_sk"), ("horn_cf", "token"),
-                 ("weather", "api_key"), ("ai_embed", "api_key"), ("ai_stt", "api_key")}
+                 ("weather", "api_key"), ("ai_embed", "api_key"), ("ai_stt", "api_key"), ("raum", "api_key")}
 LDAP_PRESETS = {
     "freeipa": {"user_filter": "(&(objectClass=person)(uid={username})(!(nsAccountLock=TRUE)))", "attr_username": "uid", "attr_name": "cn",
                 "attr_mail": "mail", "group_mode": "memberof", "group_filter": "(member={dn})", "group_name_attr": "cn"},

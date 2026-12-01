@@ -137,6 +137,25 @@
   </section>
 </form>
 {% endif %}
+{# 2.6 (Bugs-DB 2956): Raumdisplays (saga/raum.py) - wer koppeln darf, eigener Anthropic-Zugang und Kontingent fuer den
+   Sprach-Endpunkt (kommt mit eigenen Tickets). Schluessel nie sichtbar, leer = behalten. #}
+<form method="post" action="/settings/ai/raum" class="adm-form" id="raumdisplay">
+  {{ csrf_field() }}
+  <section class="adm-card">
+    <h3>{{ _("Raumdisplay-KI") }}</h3>
+    <p class="hk-hint">{{ _("Raumdisplays sind Tablets in der Wohnung (z. B. in der Küche), die Personen mit ihrem Konto koppeln. Ein Display erreicht nur seine eigene, eng begrenzte Schnittstelle – keine Seiten, Chats, Gedächtnis oder Einstellungen. Du siehst hier keine Displays der Personen.") }}</p>
+    {{ check(_('Raumdisplays erlauben'), 'enabled', rd.enabled, _('Standard: aus. Ohne Haken kann niemand ein Display koppeln.')) }}
+    {{ field(_('Nur für diese Gruppen'), 'groups', rd.groups_text, max=1000, hint=_('Komma-getrennt, z. B. saga-ki – leer = alle Konten')) }}
+    {{ field(_('Modell'), 'model', rd.model, max=100, ph='claude-haiku-5-5') }}
+    {{ field(_('API-Schlüssel'), 'api_key', '', max=500, secret=true, hint=(_('gespeichert ✓ – leer lassen = behalten') if rd.has_key else _('Eigener Anthropic-Schlüssel nur für Raumdisplays (getrennt vom KI-Assistenten oben).'))) }}
+    {% if rd.has_key %}{{ check(_('Gespeicherten Schlüssel löschen'), 'clear_key', false) }}{% endif %}
+    {{ field(_('Anfragen je Person und Tag'), 'quota_day', rd.quota_day, type='number', max=6, hint=_('0 = unbegrenzt')) }}
+    {{ field(_('Notbremse: Tokens je Monat'), 'quota_month_tokens', rd.quota_month_tokens, type='number', max=13, hint=_('0 = keine Grenze')) }}
+  </section>
+  <div class="adm-actions">
+    <button class="btn btn-primary" type="submit">{{ _("Speichern") }}</button>
+  </div>
+</form>
 {# 2.6 (Bugs-DB 2267 K-B): Auftraege der KI - Faehigkeitsstufe, Rezepte, Selbsttest (saga/ai_plan.py) #}
 <form method="post" action="/settings/ai/plan" class="adm-form" id="auftraege">
   {{ csrf_field() }}

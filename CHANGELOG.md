@@ -20,6 +20,13 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay, Stufe 1 Fundament (2956):** Neuer Gerätetyp für Tablets in der Wohnung mit eigenem Token `sgr_` (nur
+  als Hash gespeichert, Tabelle `raum_device`). Eine zentrale Sperre lässt ein solches Token nur an `/api/raum/v1/…`
+  durch; überall sonst – auch bei WebSockets, im Admin-Bereich und bei künftigen Routen – antwortet Saga mit 403
+  `raum_scope`. Die strenge 2FA-Sperre zählt das Display als Zugang seines Besitzers. Besitzer sehen, benennen, sperren
+  und entkoppeln ihre Displays über `/api/settings/raum…`; `POST /api/raum/v1/hallo` ist das Lebenszeichen. Im
+  Admin-Bereich (KI-Assistent → „Raumdisplay-KI“) stehen Schalter, Gruppen, Modell, eigener API-Schlüssel und
+  Kontingent bereit. Kopplung, Daten- und Sprach-Endpunkte folgen.
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

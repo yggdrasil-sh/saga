@@ -30,7 +30,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import app as hk
 import auth
 from db import clean_line, connect as _db
-from saga import ai, appver, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, sandbox, sharing, userbackup, weather
+from saga import ai, appver, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, raum, sandbox, sharing, userbackup, weather
 from saga.core import HSTS, RESTORE_TEST, TZ, BodyLimit, LangMiddleware, SecHeaders, install_lang_ui, lang_switch_response
 from saga.i18n import t
 from version import MFA_STRICT_MIN_APP, MIN_APP, REPO, VERSION, VERSION_LABEL, channel, newer
@@ -54,6 +54,8 @@ admin.add_middleware(BodyLimit, default=1024 * 1024,      # nur Formulare: 1 MB 
                             ("POST", re.compile(r"/covers/upload"), COVER_BODY_MAX)])                     # Titelbild-Galerie
 # Bughunt Sicherheit V2/V3: dieselben Kopfzeilen wie die App (HSTS nur, wenn auch der Admin-Bereich per https laeuft)
 admin.add_middleware(SecHeaders, hsts=HSTS and ADMIN_URL.startswith("https://"), frame_paths=())
+# 2956: ein Raumdisplay-Token (sgr_) hat im Admin-Bereich nie etwas zu suchen - ganz aussen, 403 raum_scope (saga/raum.py)
+admin.add_middleware(raum.Sperre, frei=False)
 admin.mount("/static", StaticFiles(directory=os.path.join(hk.HERE, "static")), name="static")
 tmpl = Environment(loader=FileSystemLoader(os.path.join(hk.HERE, "templates", "admin")), autoescape=select_autoescape(["html"]))
 i18n.install(tmpl)
@@ -1933,7 +1935,15 @@ def ai_page(request: Request):
                  models=ai.LAST_MODELS["list"][:300], web_ok=ai.ai_web.available(), **_persona_ctx(), **_plan_ctx(),
                  hint=_ai_hint(a),       # 2.6 (K-I 2269, M4): Anbieter-Hinweis, wie ihn die Personen sehen
                  emb=_emb_view(),        # 2.6 (Bugs-DB 2581): Embeddings fuer das Gedaechtnis (docs/MEMORY.md 1.1)
-                 stt=_stt_view())        # 2.6 (Bugs-DB 2274 K-F): Diktat (docs/APP-API-KI.md 15.8)
+                 stt=_stt_view(),        # 2.6 (Bugs-DB 2274 K-F): Diktat (docs/APP-API-KI.md 15.8)
+                 rd=_raum_view())        # 2.6 (Bugs-DB 2956): Raumdisplay-KI (saga/raum.py)
+
+
+def _raum_view():
+    """Einstellung "raum" fuer das Formular - ohne den Schluessel (nur, ob einer gespeichert ist)."""
+    r = dict(auth.settings(fresh=True).get("raum") or {})
+    has_key = bool(r.pop("api_key", ""))
+    return dict(r, has_key=has_key, groups_text=", ".join(r.get("groups") or []))
 
 
 def _stt_view():
@@ -2060,6 +2070,33 @@ async def ai_post(request: Request):
 
 
 # --- Auftraege der KI (2.6, Bugs-DB 2267 K-B): Faehigkeitsstufe, Rezepte, Selbsttest ---------------------------------
+@admin.post("/settings/ai/raum")
+async def ai_raum_post(request: Request):
+    """Raumdisplay-KI (2.6, Bugs-DB 2956): enabled/groups = wer koppeln darf, model, api_key (leer = behalten,
+    clear_key = loeschen), quota_day, quota_month_tokens. Sprach-Endpunkt und Kontingent kommen mit eigenen Tickets."""
+    me = _me(request)
+    if not me:
+        return _go("/login")
+    f = await _form(request)
+    if f is None:
+        return _go("/settings/ai#raumdisplay")
+    cur, dflt = auth.settings(fresh=True).get("raum") or {}, auth.DEFAULTS["raum"]
+
+    def num(k, hi):
+        try:
+            return max(0, min(hi, int(str(f.get(k) if f.get(k) not in (None, "") else cur.get(k, dflt[k])).strip())))
+        except ValueError:
+            return int(cur.get(k, dflt[k]) or 0)
+    clear = _on(f, "clear_key")
+    v = {"enabled": _on(f, "enabled"), "groups": _groups_list(_s(f, "groups", 1000)),
+         "model": _s(f, "model", 100) or dflt["model"], "api_key": "" if clear else _s(f, "api_key", 500),
+         "quota_day": num("quota_day", 100000), "quota_month_tokens": num("quota_month_tokens", 10 ** 12)}
+    auth.save_setting("raum", v, clear=("api_key",) if clear else ())
+    print(f"admin: {me['username']} speichert Raumdisplay-KI (aktiv={v['enabled']}, Gruppen={len(v['groups'])})", flush=True)
+    _flash(request, t("Einstellungen für Raumdisplays gespeichert."))
+    return _go("/settings/ai#raumdisplay")
+
+
 @admin.post("/settings/ai/plan")
 async def ai_plan_post(request: Request):
     """Formular: level (plans|recipes|answers), on_<rezept> (eingebaute an/aus), recipes (JSON-Liste eigener Rezepte)."""
