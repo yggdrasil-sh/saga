@@ -9,6 +9,7 @@ Prueft (HTTP gegen HK_TEST_BASE + Fake-Diktat tests/fakewhisper.py, dazu im Proz
   Besitzer ohne Faehigkeit ai / ohne Einwilligung der Kollegin: geht trotzdem (Entscheidung, raum_hoeren-Docstring).
 - Settings-API GET/PUT /api/settings/raum/{id}/hoeren: {an, verfuegbar, hinweis}; fremdes Display 404, ohne Sitzung
   401, sgr_ 403 raum.CODE_SCOPE, falscher Koerper 400; andere Schluessel in einstellungen bleiben beim Umschalten.
+  Schalter und Freigaben (raum_daten) gleichzeitig geschrieben: beide bleiben (jsonb || in einer Anweisung).
 - sgr_ an /api/ai/transcribe -> weiterhin 403 raum.CODE_SCOPE, nichts gesendet.
 - Grenzen teilen sich Web-Diktat des Besitzers und seine Displays: busy in beide Richtungen und zwischen zwei Displays,
   30/h gemeinsam (429 rate), serverweit 2 (503 full); Messwert im Pool stt des Besitzers.
@@ -569,6 +570,38 @@ def part_aus_wieder(did, tok, cA):
        and wcount() == n0, (d, e, d2))
 
 
+def part_wettlauf(did):
+    """Pruefer 2972: Schalter und Freigaben (saga.raum_daten) gleichzeitig schreiben - keiner verliert den anderen."""
+    import threading
+    from saga import raum_daten
+    fehler = []
+
+    def schalter():
+        try:
+            for i in range(40):
+                raum_hoeren.setzen(A, did, i % 2 == 1)                  # endet mit True
+        except Exception as ex:  # noqa: BLE001
+            fehler.append(repr(ex))
+
+    def freigaben():
+        try:
+            for _ in range(40):
+                r = raum_daten.freigaben_setzen(A, did, {"listen": []})   # vorher [7, 9]
+                if r.status_code != 200:
+                    fehler.append(r.status_code)
+        except Exception as ex:  # noqa: BLE001
+            fehler.append(repr(ex))
+    th = [threading.Thread(target=schalter), threading.Thread(target=freigaben)]
+    for x in th:
+        x.start()
+    for x in th:
+        x.join(60)
+    e = einst(did)
+    ok(f"gleichzeitig Schalter und Freigaben schreiben: beide letzten Werte bleiben, andere Schluessel unberuehrt ({e}, {fehler[:3]})",
+       not fehler and e.get("whisper_rueckfall") is True and e.get("listen") == [] and e.get("kalender") == ["k1-ab"]
+       and e.get("assistent") == "Saga", (e, fehler))
+
+
 def main():
     prev = auth.settings(fresh=True)
     pv = {"ai": dict(prev["ai"]), "ai_stt": dict(prev.get("ai_stt") or {}), "raum": dict(prev.get("raum") or {})}
@@ -609,6 +642,7 @@ def main():
         part_platte(did, tok)
         part_prozess(did, tok)
         part_aus_wieder(did, tok, cA)
+        part_wettlauf(did)
     finally:
         proc.terminate()
         auth.save_setting("ai", pv["ai"])
