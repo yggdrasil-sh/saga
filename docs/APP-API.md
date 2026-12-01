@@ -121,6 +121,13 @@ Plattform, Version und den Zeitpunkt der letzten Meldung (höchstens einmal pro 
 zeigt sie ausschließlich im Admin-Bereich (Seite „Geräte & Apps“); sie ist nie Grundlage einer Zugriffsentscheidung. Kein Gerätemodell,
 keine Betriebssystem-Version. Die Linux-App sendet seit 2881 ihre echte Version (vorher fest `Hlidskjalf-Linux/1.0`).
 
+### Sandbox-Modus erkennen (2915)
+
+`/api/version` trägt `"sandbox": true`, wenn der Server mit `SAGA_SANDBOX=1` läuft (Test mit kopierten Daten: nichts geht nach
+außen), sonst `false`; `/healthz` antwortet dann mit dem Kopf `X-Saga-Sandbox: 1`. Mitteilungen aufs Gerät kommen in diesem Modus
+nicht an. Apps müssen nichts tun; sie dürfen den Zustand anzeigen (z. B. in der Serverinfo). Ältere Server senden das Feld nicht
+(= aus).
+
 ### Fähigkeiten und Schutz älterer Clients (`X-Saga-Caps`)
 
 Apps melden beim Speichern (`PATCH /api/notes/{id}`), was sie verstehen: Kopf `X-Saga-Caps: inline2,cols6,merge1`
