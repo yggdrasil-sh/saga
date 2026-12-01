@@ -3,8 +3,9 @@
 - Spezifikation: Symbol-Testvektor (RFC-8032-Schluessel, Code K7Q4MX), feste Motiv-Reihenfolge, Code-Alphabet ohne
   verwechselbare Zeichen, Normalisierung der Eingabe.
 - Start (ohne Anmeldung): Pflichtfelder, ungueltige Schluessel, Antwort-Form, QR-Link ohne Geheimnis/pid/Herausforderung,
-  in der Datenbank nur Hashes; Grenze je Adresse (IPv4 und IPv6-/64 ueber X-Forwarded-For vom vertrauten Test-Proxy),
-  andere Adressen unberuehrt; Admin-Schalter aus -> 403 raum_nicht_erlaubt.
+  in der Datenbank nur Hashes, keine Symbole in der Antwort (das Display berechnet sie selbst); Grenze je Adresse (IPv4
+  und IPv6-/64) und je IPv6-/48 (50, verteilt auf viele /64) ueber X-Forwarded-For vom vertrauten Test-Proxy, andere
+  Adressen/Netze unberuehrt, IPv4 ohne Netzgrenze; Admin-Schalter aus -> 403 raum_nicht_erlaubt.
 - Status: wartet; Herausforderung gilt einmal; falsche Signatur, fremder Schluessel, Signatur ohne Domaenen-Praefix,
   falsches Geheimnis, unbekannte pid -> dieselbe Ablehnung (Status, Code, Meldung, Felder); falsches Geheimnis dreht die
   Herausforderung nicht weiter; Token genau einmal (auch bei zwei gleichzeitigen Abholungen), danach "abgeholt";
@@ -235,8 +236,8 @@ def start():
         ok(f"Start mit pubkey {name} -> 400 ({s})", s == 400 and d.get("code") == "raum_anfrage_ungueltig", d)
     x = Disp()
     d = x.d
-    ok(f"Start -> 200 mit pid, code, abhol_geheimnis, challenge, symbole ({x.s})", x.s == 200 and all(
-        d.get(k) for k in ("pid", "code", "code_anzeige", "link", "abhol_geheimnis", "challenge", "symbole", "signatur")), x.raw[:200])
+    ok(f"Start -> 200 mit pid, code, abhol_geheimnis, challenge ({x.s})", x.s == 200 and all(
+        d.get(k) for k in ("pid", "code", "code_anzeige", "link", "abhol_geheimnis", "challenge", "signatur")), x.raw[:200])
     from saga import raum_koppeln as rk
     ok(f"Code: 6 Zeichen aus dem Alphabet, Anzeige mit Bindestrich ({d.get('code')}, {d.get('code_anzeige')})",
        len(d["code"]) == 6 and set(d["code"]) <= set(rk.ALPHABET) and d["code_anzeige"] == d["code"][:3] + "-" + d["code"][3:])
@@ -244,9 +245,8 @@ def start():
        d["link"] == f"{BASE}/raum/koppeln?c={d['code']}" and x.geheim not in d["link"] and x.pid not in d["link"] and x.ch not in d["link"])
     ok(f"Gueltig 10 Minuten ({d.get('expires_in')}), Signaturvorlage", d.get("expires_in") == 600 and abs(d["expires_at"] - time.time() - 600) < 30
        and d["signatur"] == {"alg": "ed25519", "text": "saga-raum-koppeln|v1|{pid}|{challenge}"}, d)
-    want = rk.symbole(x.pub, x.code)
-    ok(f"Symbole der Antwort = Berechnung aus pubkey und Code ({[s['id'] for s in d['symbole']]})",
-       [s["id"] for s in d["symbole"]] == want and all(s["pfad"] == f"/siegel/smaragd/{s['id']}.svg" and s["name"] for s in d["symbole"]), d["symbole"])
+    ok("Start liefert keine Symbole (das Display berechnet sie selbst aus seinem Schluessel)",
+       "symbole" not in d and "/siegel/" not in x.raw, d)
     ok("Keine Zwischenspeicherung (no-store)", "no-store" in (x.hd.get("cache-control") or ""))
     row = pair_row(x.pid)
     flat = " ".join(str(v) for v in (row or []))
@@ -268,6 +268,18 @@ def start_limit():
     x = Disp(ip="2001:db8:0:7::ffff")
     ok(f"IPv6: Adressen im selben /64 zaehlen zusammen ({got.count(200)}, {x.s})", got == [200] * 10 and x.s == 429, (got, x.d))
     ok(f"... anderes /64 unberuehrt ({Disp(ip='2001:db8:0:8::1').s})", Disp(ip="2001:db8:0:8::2").s == 200)
+    # IPv6-/48: hoechstens 50 Starts im Fenster, auch verteilt auf viele /64 (je /64 unter der Grenze von 10)
+    from saga import raum_koppeln as rk
+    ok("net48: IPv6 -> /48, IPv4 und IPv4-mapped -> '' (nur je Adresse)", rk.net48("2001:db8:5:1::1") == "2001:db8:5::/48"
+       and rk.net48("2001:db8:5:ffff:1:2:3:4") == "2001:db8:5::/48" and rk.net48("203.0.113.5") == ""
+       and rk.net48("::ffff:203.0.113.5") == "" and rk.net48("kaputt") == "" and rk.net48(None) == "")
+    got = [Disp(ip=f"2001:db8:5:{n + 1:x}::{i + 1:x}").s for n in range(5) for i in range(10)]
+    x = Disp(ip="2001:db8:5:99::1")
+    ok(f"IPv6-/48: 50 Starts aus 5 /64 gehen, der 51. aus einem neuen /64 im selben /48 -> 429 ({got.count(200)}, {x.s})",
+       got == [200] * 50 and x.s == 429 and x.d.get("code") == "raum_zu_viele" and int(x.hd.get("retry-after") or 0) > 0, (got[-3:], x.d))
+    ok(f"... anderes /48 unberuehrt ({Disp(ip='2001:db8:6:1::1').s})", Disp(ip="2001:db8:6:1::2").s == 200)
+    got = [Disp(ip=f"198.51.100.{200 + i}").s for i in range(12)]
+    ok(f"IPv4: keine Netzgrenze, 12 Adressen nebeneinander gehen ({got.count(200)})", got == [200] * 12, got)
 
 
 # --- Status, Einloesen, Abholen --------------------------------------------------------------------------------------
@@ -312,7 +324,8 @@ def status_flow(x):
        web_auth._next(f"/raum/koppeln?c={x.code}") == f"/raum/koppeln?c={x.code}" and web_auth._next("//raum/koppeln?c=X") == "/"
        and web_auth._next("/raum/koppeln/../x") == "/")
     s, hd, html = page("rk-a", x.d["code_anzeige"].lower())
-    want = [f'/siegel/smaragd/{y["id"]}.svg' for y in x.d["symbole"]]
+    from saga import raum_koppeln as rk
+    want = [f'/siegel/smaragd/{m}.svg' for m in rk.symbole(x.pub, x.code)]     # wie das Display sie selbst berechnet
     pos = [html.find(w) for w in want]
     ok(f"Seite angemeldet -> 200, vier Symbole in Reihenfolge, Code, Knopf ({s})", s == 200 and all(p > 0 for p in pos) and pos == sorted(pos)
        and x.d["code_anzeige"] in html and "Symbole stimmen – koppeln" in html and "/static/raum_koppeln.js" in html, html[:300])
@@ -652,9 +665,9 @@ def routen():
 
 
 # --- Migration 50 ----------------------------------------------------------------------------------------------------
-PAIR_COLS = ["pid", "code_hash", "geheimnis_hash", "pubkey", "app_version", "ip_key", "challenge", "created", "expires", "uid", "name",
-             "raum", "eingeloest", "abgeholt", "device_id"]
-PAIR_IDX = ["raum_pair_code_hash_key", "raum_pair_expires", "raum_pair_ip", "raum_pair_pkey"]
+PAIR_COLS = ["pid", "code_hash", "geheimnis_hash", "pubkey", "app_version", "ip_key", "net_key", "challenge", "created", "expires",
+             "uid", "name", "raum", "eingeloest", "abgeholt", "device_id"]
+PAIR_IDX = ["raum_pair_code_hash_key", "raum_pair_expires", "raum_pair_ip", "raum_pair_net", "raum_pair_pkey"]
 _MIG_CODE = """import json, sys, db
 if len(sys.argv) > 1:
     db.SCHEMA_VERSION = int(sys.argv[1])

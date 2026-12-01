@@ -1752,17 +1752,20 @@ SELECT sperrgrund FROM raum_device LIMIT 0;
     # 2.6 (Bugs-DB 2957, saga/raum_koppeln.py): offene Kopplungen von Raumdisplays (QR mit Vergleichssymbolen). Je Zeile ein
     # Start des Displays: pid (Kennung fuer die Abfrage), code_hash (HMAC des Codes - der Klartext steht nur im QR und auf
     # dem Display), geheimnis_hash (SHA-256 des abhol_geheimnis), pubkey (Ed25519 des Displays, Base64), challenge (aktuelle
-    # Server-Herausforderung fuer die Signatur), ip_key (HMAC der Adresse, nur fuer die Grenze je Adresse). Einloesen setzt
+    # Server-Herausforderung fuer die Signatur), ip_key/net_key (HMAC der Adresse bzw. des IPv6-/48, '' bei IPv4 - nur fuer
+    # die Grenzen beim Start). Einloesen setzt
     # uid/name/raum/eingeloest, Abholen abgeholt/device_id - das sgr_-Token entsteht erst beim Abholen und steht nie hier.
     # Zeilen verfallen eine Stunde nach Ablauf (raum_koppeln.starten raeumt auf). Nur eine neue Tabelle, nichts an
     # bestehenden. Beliebig oft ausfuehrbar.
     50: """
 CREATE TABLE IF NOT EXISTS raum_pair (
     pid TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, geheimnis_hash TEXT NOT NULL, pubkey TEXT NOT NULL,
-    app_version TEXT NOT NULL DEFAULT '', ip_key TEXT NOT NULL DEFAULT '', challenge TEXT NOT NULL,
+    app_version TEXT NOT NULL DEFAULT '', ip_key TEXT NOT NULL DEFAULT '', net_key TEXT NOT NULL DEFAULT '',
+    challenge TEXT NOT NULL,
     created DOUBLE PRECISION NOT NULL, expires DOUBLE PRECISION NOT NULL, uid TEXT, name TEXT NOT NULL DEFAULT '',
     raum TEXT NOT NULL DEFAULT '', eingeloest DOUBLE PRECISION, abgeholt DOUBLE PRECISION, device_id BIGINT);
 CREATE INDEX IF NOT EXISTS raum_pair_ip ON raum_pair (ip_key, created);
+CREATE INDEX IF NOT EXISTS raum_pair_net ON raum_pair (net_key, created);
 CREATE INDEX IF NOT EXISTS raum_pair_expires ON raum_pair (expires);
 SELECT 1 FROM raum_pair LIMIT 0;
 """,

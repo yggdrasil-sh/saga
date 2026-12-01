@@ -2,10 +2,14 @@
 
 Ablauf
   1. Das Display erzeugt ein Ed25519-Schluesselpaar (der private Schluessel bleibt auf dem Geraet) und ruft ohne Anmeldung
-     POST /api/raum/v1/koppeln/start {pubkey, app_version} auf (Grenze je Adresse, START_PER_IP in START_WINDOW s).
-     Antwort: pid, code (6 Zeichen, TTL s gueltig, einmal einloesbar), abhol_geheimnis, challenge, symbole, link.
+     POST /api/raum/v1/koppeln/start {pubkey, app_version} auf (Grenzen: START_PER_IP je Adresse - IPv6 je /64 - und
+     START_PER_NET je IPv6-/48, beide in START_WINDOW s). Antwort: pid, code (6 Zeichen, TTL s gueltig, einmal
+     einloesbar), abhol_geheimnis, challenge, link - bewusst OHNE Symbole (siehe 2.).
      Der QR-Code zeigt nur link = <BASE_URL>/raum/koppeln?c=<code> - kein Geheimnis.
-  2. Display und Server berechnen dieselben 4 Vergleichssymbole aus pubkey und code (Spezifikation unten).
+  2. Display und Server berechnen die 4 Vergleichssymbole UNABHAENGIG voneinander aus pubkey und code (Spezifikation
+     unten). PFLICHT fuer den Display-Client: die Symbole selbst aus dem EIGENEN Schluessel (dem, dessen privaten Teil es
+     haelt) und dem Code aus der Antwort berechnen - nie vom Server uebernehmen. Nur so faellt am Handy auf, wenn auf dem
+     Weg ein anderer pubkey eingesetzt wurde.
   3. Das Handy (Web, angemeldet, ggf. mit zweitem Faktor) oeffnet den Link: GET /raum/koppeln zeigt die Symbole aus dem
      GESPEICHERTEN pubkey sowie Name und Raum. Erst "Symbole stimmen - koppeln" loest den Code ein:
      POST /api/settings/raum/koppeln {code, name, raum} (Sitzung + X-Saga, Grenze auth.too_many Bereich raum_pair).
@@ -18,7 +22,7 @@ Ablauf
      schon benutzt".
 
 Gespeichert (Tabelle raum_pair, Migration 50): code nur als HMAC (code_hash, Schluessel aus SECRET_KEY), abhol_geheimnis
-nur als SHA-256, die Adresse nur als HMAC (ip_key, fuer die Grenze). Zeilen verfallen KEEP s nach Ablauf.
+nur als SHA-256, die Adresse nur als HMAC (ip_key bzw. net_key fuer das IPv6-/48, nur fuer die Grenzen). Zeilen verfallen KEEP s nach Ablauf.
 
 Spezifikation fuer den Display-Client (saga-apps/raum, Ticket 10) - Version v1
   pubkey     Ed25519, die rohen 32 Byte des oeffentlichen Schluessels (RFC 8032), im JSON als Base64 (Standard oder URL-sicher,
@@ -39,6 +43,9 @@ Spezifikation fuer den Display-Client (saga-apps/raum, Ticket 10) - Version v1
              Symbole terminal, krone, welle, schild.
              Der Server waehlt den Code erst NACH dem pubkey: ein Angreifer, der den Start abfaengt und seinen Schluessel
              einsetzt, kann keinen Schluessel mit denselben Symbolen suchen.
+             PFLICHT: Das Display berechnet die Symbole selbst aus seinem eigenen pubkey und dem Code; start liefert keine
+             Symbole mit (Bugs-DB 2957, Pruefer). Uebernaehme der Client Symbole vom Server bzw. aus einer abgefangenen
+             Antwort, zeigten Display und Handy auch bei vertauschtem pubkey dieselben.
   Signatur   Ed25519 ueber die UTF-8-Bytes von  "saga-raum-koppeln|v1|" + pid + "|" + challenge  (SIG_PREFIX), im JSON als
              Base64 (64 Byte). challenge kommt aus der letzten Antwort von start bzw. status (jede Antwort von status, auch
              die Ablehnung, bringt eine neue mit; eine Herausforderung gilt einmal).
@@ -53,6 +60,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import time
 from urllib.parse import quote
@@ -76,6 +84,8 @@ TTL = 600                    # Code gilt 10 Minuten
 ABHOL_TTL = 300              # nach dem Einloesen so lange abholbar
 KEEP = 3600                  # Zeilen so lange nach Ablauf behalten ("abgelaufen" / "schon benutzt" statt "unbekannt")
 START_PER_IP, START_WINDOW = 10, 600     # Starts je Adresse (IPv6: /64) und Zeitfenster
+START_PER_NET = 50           # Starts je IPv6-/48 im selben Zeitfenster (ein Anschluss hat oft ein /48 mit vielen /64);
+                             # IPv4 nur je Adresse
 START_MAX_OPEN = 2000        # offene Kopplungen insgesamt (Schutz der Tabelle)
 POLL_S = 3                   # empfohlener Abstand der Abfragen
 FARBE = "smaragd"            # Farbe der Vergleichssymbole (ohne Bedeutung)
@@ -119,6 +129,22 @@ def _code_hash(code):
 
 def _ip_key(ip):
     return _hm("ip", auth.ip_bucket(ip))[:32]
+
+
+def net48(ip):
+    """IPv6 -> das /48-Netz als Text ('2001:db8:5::/48'); IPv4 (auch IPv4-mapped) und Unlesbares -> ''."""
+    try:
+        a = ipaddress.ip_address(str(ip or "").split("%")[0])
+    except ValueError:
+        return ""
+    if a.version != 6 or a.ipv4_mapped:
+        return ""
+    return str(ipaddress.ip_network(f"{a}/48", strict=False))
+
+
+def _net_key(ip):
+    n = net48(ip)
+    return _hm("net", n)[:32] if n else ""
 
 
 def b64_bytes(v, n):
@@ -187,21 +213,26 @@ def starten(b, ip):
     if pub is None:
         return 400, {"error": t("ungültige Anfrage"), "code": CODE_ANFRAGE}
     ver = raum._line(b.get("app_version"), raum.VER_MAX)
-    now, ipk = time.time(), _ip_key(ip)
+    now, ipk, netk = time.time(), _ip_key(ip), _net_key(ip)
     with _db() as c, c:
         c.execute("DELETE FROM raum_pair WHERE expires < ?", (now - KEEP,))
-        first = c.execute("SELECT created FROM raum_pair WHERE ip_key=? AND created>? ORDER BY created LIMIT 1 OFFSET ?",
-                          (ipk, now - START_WINDOW, START_PER_IP - 1)).fetchone()
+        # die START_PER_IP-juengste Zeile der Adresse bzw. die START_PER_NET-juengste des /48 im Fenster: gibt es sie,
+        # ist die Grenze erreicht (Wartezeit bis sie aus dem Fenster faellt)
+        hit = [r[0] for r in (
+            c.execute("SELECT created FROM raum_pair WHERE ip_key=? AND created>? ORDER BY created DESC LIMIT 1 OFFSET ?",
+                      (ipk, now - START_WINDOW, START_PER_IP - 1)).fetchone(),
+            c.execute("SELECT created FROM raum_pair WHERE net_key=? AND created>? ORDER BY created DESC LIMIT 1 OFFSET ?",
+                      (netk, now - START_WINDOW, START_PER_NET - 1)).fetchone() if netk else None) if r]
         busy = c.execute("SELECT COUNT(*) FROM raum_pair WHERE eingeloest IS NULL AND expires>?", (now,)).fetchone()[0]
-        if first or busy >= START_MAX_OPEN:
-            wait = max(1, int(first[0] + START_WINDOW - now) + 1) if first else 60
+        if hit or busy >= START_MAX_OPEN:
+            wait = max(1, int(max(hit) + START_WINDOW - now) + 1) if hit else 60
             return 429, {"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_ZU_VIELE, "retry_s": wait}
         pid, geheim, ch = secrets.token_urlsafe(18), secrets.token_urlsafe(32), secrets.token_urlsafe(24)
         for _ in range(8):                  # Code-Kollision (auch mit noch aufbewahrten Zeilen): neu wuerfeln
             code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LEN))
-            n = c.execute("INSERT INTO raum_pair (pid, code_hash, geheimnis_hash, pubkey, app_version, ip_key, challenge, created, "
-                          "expires) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-                          (pid, _code_hash(code), _tok_hash(geheim), base64.b64encode(pub).decode(), ver, ipk, ch, now,
+            n = c.execute("INSERT INTO raum_pair (pid, code_hash, geheimnis_hash, pubkey, app_version, ip_key, net_key, challenge, "
+                          "created, expires) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                          (pid, _code_hash(code), _tok_hash(geheim), base64.b64encode(pub).decode(), ver, ipk, netk, ch, now,
                            now + TTL)).rowcount
             if n:
                 break
@@ -209,7 +240,7 @@ def starten(b, ip):
             return 503, {"error": t("Gerade nicht möglich – bitte gleich noch einmal versuchen."), "code": CODE_ZU_VIELE, "retry_s": 5}
     return 200, {"pid": pid, "code": code, "code_anzeige": anzeige(code), "link": link(code), "abhol_geheimnis": geheim,
                  "challenge": ch, "expires_in": TTL, "expires_at": now + TTL, "poll_s": POLL_S,
-                 "symbole": symbole_view(pub, code), "signatur": {"alg": "ed25519", "text": SIG_PREFIX + "{pid}|{challenge}"}}
+                 "signatur": {"alg": "ed25519", "text": SIG_PREFIX + "{pid}|{challenge}"}}
 
 
 @router.post("/api/raum/v1/koppeln/start")

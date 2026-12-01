@@ -40,8 +40,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Displays sofort weiter, und eine eigene Sperre des Besitzers bleibt bestehen. Meldungen an das Display kommen in der
   Sprache des Besitzerkontos.
 - **Raumdisplay: Kopplung per QR mit Vergleichssymbolen (2957):** Ein Raumdisplay startet die Kopplung ohne Anmeldung
-  (`POST /api/raum/v1/koppeln/start` mit seinem Ed25519-Schlüssel, Grenze je Adresse) und zeigt einen QR-Code
-  (`/raum/koppeln?c=…`, ohne Geheimnis), einen Code wie `K7Q-4MX` (10 Minuten, einmal) und vier Saga-Siegel. Die Seite am
+  (`POST /api/raum/v1/koppeln/start` mit seinem Ed25519-Schlüssel, Grenze je Adresse und je IPv6-/48) und zeigt einen
+  QR-Code (`/raum/koppeln?c=…`, ohne Geheimnis), einen Code wie `K7Q-4MX` (10 Minuten, einmal) und vier Saga-Siegel, die
+  es selbst aus seinem Schlüssel und dem Code berechnet (der Server schickt sie bewusst nicht mit). Die Seite am
   Handy (angemeldet, mit zweitem Faktor, wo verlangt) zeigt dieselben Symbole aus dem gespeicherten Schlüssel; erst
   „Symbole stimmen – koppeln“ löst den Code ein (Grenze je Konto und Adresse, Konto und Gruppen frisch geprüft). Das
   Display holt sein `sgr_`-Token genau einmal ab (`…/koppeln/status` mit Abhol-Geheimnis und Signatur über eine
