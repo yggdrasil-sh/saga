@@ -445,6 +445,20 @@ def part_ziel(did, tok, cA):
     s, d = settings("PUT", did, cA, {"an": True})
     s2, d2, _ = hoeren(tok)
     ok(f"neu bestaetigt -> 200 ({s}, {s2})", s == 200 and s2 == 200, (d, d2))
+    # Pruefer 2972: Admin wechselt den Dienst WAEHREND des Hochladens -> frische Pruefung vor dem Senden, kein Aufruf
+    body = ogg(1.0)
+    h = open_post(HOEREN, bearer(tok), chunked=True)
+    send_part(h, body[:200], True)
+    time.sleep(0.8)
+    setstt(url=f"http://{W2}")
+    wait()
+    z0 = wzaehler()
+    send_part(h, body[200:], True)
+    s, d, _ = finish(h, True)
+    ok(f"Dienst waehrend des Hochladens gewechselt -> 403 raum_hoeren_ziel_neu, weder alter noch neuer Dienst aufgerufen ({s}, {code_of(d)})",
+       s == 403 and code_of(d) == raum_hoeren.CODE_ZIEL_NEU and wzaehler() == z0, (d, z0, wzaehler()))
+    setstt()
+    wait()
     for bad in ({"an": True, "ziel": "x"}, {"ziel": {}}):
         s, d = settings("PUT", did, cA, bad)
         ok(f"PUT {bad} -> 400 ({s})", s == 400, d)

@@ -138,14 +138,25 @@ async def api_hoeren(request: Request, dev: dict = Depends(raum_device)):
     if not an(dev):
         return _fehler(403, CODE_AUS, t("Spracherkennung über Saga ist für dieses Raumdisplay ausgeschaltet."))
     c = await run_in_threadpool(ai_stt.cfg)
-    if not ai_stt.configured(c):
-        return _fehler(503, CODE_NICHT_EINGERICHTET, t("Spracherkennung über Saga ist auf diesem Server nicht eingerichtet."))
-    if ziel_neu(dev.get("einstellungen"), c):                   # vor jedem Lesen des Koerpers: nichts geht raus
-        return _fehler(403, CODE_ZIEL_NEU, t("Der Diktat-Dienst hat sich geändert – die Spracherkennung über Saga muss in den Einstellungen des Raumdisplays neu bestätigt werden."))
+    e = dev.get("einstellungen")
+    r = _gebunden(e, c)                                         # vor jedem Lesen des Koerpers: nichts geht raus
+    if r is not None:
+        return r
     lang = _sprache(request, dev, c)
     if lang is None:
         return ai_stt._err(400, "lang")
-    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG)
+    # pruefe: dieselbe Pruefung noch einmal mit der frischen Einstellung direkt vor dem Senden - wechselt der Admin den
+    # Dienst waehrend des Hochladens, geht der Ton nicht an das unbestaetigte neue Ziel (Pruefer 2972)
+    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG, pruefe=lambda frisch: _gebunden(e, frisch))
+
+
+def _gebunden(e, c):
+    """-> None (eingerichtet, Ziel wie bestaetigt) oder Fehlerantwort (503 nicht eingerichtet, 403 Ziel neu)."""
+    if not ai_stt.configured(c):
+        return _fehler(503, CODE_NICHT_EINGERICHTET, t("Spracherkennung über Saga ist auf diesem Server nicht eingerichtet."))
+    if ziel_neu(e, c):
+        return _fehler(403, CODE_ZIEL_NEU, t("Der Diktat-Dienst hat sich geändert – die Spracherkennung über Saga muss in den Einstellungen des Raumdisplays neu bestätigt werden."))
+    return None
 
 
 # --- Einstellungen des Besitzers (Sitzung + X-Saga; Oberflaeche: Ticket 3) ----------------------------------------

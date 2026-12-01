@@ -582,14 +582,16 @@ async def api_transcribe(request: Request):
     return await durchreichen(request, uid, lang, c)
 
 
-async def durchreichen(request, uid, lang, c, tag=""):
+async def durchreichen(request, uid, lang, c, tag="", pruefe=None):
     """Kern von POST /api/ai/transcribe und POST /api/raum/v1/hoeren (saga.raum_hoeren, Bugs-DB 2972) - beide Wege
     mit denselben Garantien: Content-Type -> Content-Length > 2 MiB (too_big) -> Grenzen je uid/Server (rate, busy,
     full) -> Koerper per request.stream() mit Deckel und Gesamtfrist (too_big, slow; nie request.form(), keine
     Temp-Datei) -> check_audio -> blocked_now (frische Einstellung) -> send (netguard, festgehaltene IPs, Frist) ->
     clean_text -> Messwert im Pool stt. Ton und Text nie im Log; der Puffer wird am Ende ueberschrieben.
     uid = wessen Kontingent (Web: die Person, Raumdisplay: der Besitzer). Rechte, Einrichtung und Sprache prueft der
-    Aufrufer vorher. tag: Zusatz am Ende der Logzeilen (nur feste Woerter, z. B. " raum")."""
+    Aufrufer vorher. tag: Zusatz am Ende der Logzeilen (nur feste Woerter, z. B. " raum"). pruefe(c) -> None oder Antwort:
+    letzte Pruefung des Aufrufers mit der frischen Einstellung direkt vor dem Senden (Raumdisplay: Ziel noch das
+    bestaetigte, Pruefer 2972)."""
     fmt = CTYPES.get((request.headers.get("content-type") or "").split(";")[0].strip().lower())
     if fmt is None:
         return _err(400, "format")
@@ -634,6 +636,11 @@ async def durchreichen(request, uid, lang, c, tag=""):
         if blocked_now(c):
             print(f"stt: 502 blocked (Ziel nicht erlaubt, nichts gesendet){tag}", flush=True)
             return _err(502, "blocked")
+        if pruefe is not None:
+            r = pruefe(c)
+            if r is not None:
+                print(f"stt: {r.status_code} Ziel nicht bestaetigt (nichts gesendet){tag}", flush=True)
+                return r
         kb = round(len(buf) / 1024)
         note_sent(uid)
         data = bytes(buf)
