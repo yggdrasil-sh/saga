@@ -14,6 +14,7 @@ Grundsaetze (Einzelheiten: docs/ANLEITUNG.md, Abschnitt Foederation):
 - Keine Inhalte in Logs; Pruefprotokoll (fed_log) nur mit Kennungen."""
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -687,13 +688,37 @@ def _client(timeout=TIMEOUT):
     return netguard.guarded_client(_ip_ok, timeout=timeout, follow_redirects=False)
 
 
+ADDR_REFUSED = "Adresse nicht erlaubt (interne Adresse – im Admin unter „Freigegebene interne Hosts“ eintragen)"
+
+
+def _literal_refused(url):
+    """Ziel ist eine IP-Adresse, die die SSRF-Pruefung (_ip_ok) ohnehin abweist? - ohne DNS (2915: Reihenfolge der Meldungen)."""
+    try:
+        u = urlparse(url)
+        host, port = u.hostname or "", u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        return False
+    return _is_ip(host) and not _ip_ok(host, host, port)
+
+
+def _is_ip(host):
+    try:
+        ipaddress.ip_address(str(host).split("%")[0])
+        return True
+    except ValueError:
+        return False
+
+
 def _send(method, url, headers, body, limit, timeout=TIMEOUT):
     """-> (status, kopfzeilen (klein), bytes). Bricht bei mehr als limit Bytes ab. FedError bei Netzfehlern."""
     # Zeitlimit von httpx gilt je Lesevorgang - eine Gegenseite, die Byte fuer Byte traeufelt, haette sonst unbegrenzt
     # einen Arbeits-Thread. Daher zusaetzlich eine Gesamtfrist (Dateien bekommen mehr Zeit).
     if RESTORE_TEST:                                      # Testwiederherstellung: nie nach aussen (saga/backups.py)
         raise FedError("SAGA_RESTORE_TEST")
-    if not sandbox.url_ok(url, "federation"):             # 2915: Sandbox - ohne DNS und ohne Verbindungsversuch
+    if sandbox.ON and not sandbox.url_ok(url):            # 2915: Sandbox - ohne DNS und ohne Verbindungsversuch
+        if _literal_refused(url):                         # ohnehin abgewiesen: gewohnte Meldung (SSRF-Pruefung zuerst)
+            raise FedError(ADDR_REFUSED)
+        sandbox.url_ok(url, "federation")                 # ins Log
         raise FedError("SAGA_SANDBOX: Ziel nicht freigegeben")
     deadline = time.monotonic() + (timeout * 3 if limit <= RESP_MAX else max(60.0, timeout * 6))
     try:
@@ -711,7 +736,7 @@ def _send(method, url, headers, body, limit, timeout=TIMEOUT):
         raise FedError("Zeitueberschreitung")
     except (httpx.HTTPError, netguard.Blocked) as ex:
         if isinstance(ex, netguard.Blocked) or isinstance(ex.__cause__, netguard.Blocked) or "nicht freigegeben" in str(ex):
-            raise FedError("Adresse nicht erlaubt (interne Adresse – im Admin unter „Freigegebene interne Hosts“ eintragen)")
+            raise FedError(ADDR_REFUSED)
         raise FedError(f"nicht erreichbar ({netguard.net_why(ex)})")
 
 
