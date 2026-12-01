@@ -51,7 +51,14 @@ Spezifikation fuer den Display-Client (saga-apps/raum, Ticket 10) - Version v1
              die Ablehnung, bringt eine neue mit; eine Herausforderung gilt einmal).
   status     200 {status: "wartet" | "gekoppelt" | "abgeholt" | "abgelaufen" | "abgelehnt", challenge, ...} nur mit
              richtigem Geheimnis, gueltiger Herausforderung und Signatur. "gekoppelt" (einmal) bringt token (sgr_...),
-             besitzer_name, name, raum; danach "abgeholt" ohne Token. "abgelehnt": das einloesende Konto darf gerade kein
+             besitzer_name, name, raum; danach "abgeholt" ohne Token.
+             Verlorene Antwort (2965): Hat sich das Display seit dem Abholen NOCH NIE gemeldet (kein einziger
+             Aufruf unter /api/raum/v1/ mit dem Token, der last_seen setzt: hallo und jede Anfrage mit raum_device),
+             bringt die naechste gueltige Abfrage (gleiche Nachweise) innerhalb von ABHOL_TTL (300 s) nach dem
+             Abholen wieder {status: "gekoppelt", token, besitzer_name, name, raum, challenge} - mit einem NEUEN Token;
+             das erste ist damit ungueltig (401 raum_entkoppelt). Das Display ersetzt sein gespeichertes Token durch
+             das neue. Nach dem ersten Aufruf mit Token, nach Ablauf der Frist, bei gesperrtem, entkoppeltem oder nicht
+             mehr freigegebenem Display gilt wieder "abgeholt" ohne Token. "abgelehnt": das einloesende Konto darf gerade kein
              Display koppeln (gesperrt, Admin-Schalter, Gruppe) - neu starten. Sonst 401 {code: "raum_koppeln_abgelehnt",
              challenge} - gleich fuer unbekannte pid, falsches Geheimnis, alte Herausforderung und falsche Signatur (kein
              Orakel). Ablauf am Display: einmal mit der neuen challenge wiederholen; erneut abgelehnt -> neu starten.
@@ -267,8 +274,8 @@ def abholen(b):
         return _abgelehnt()
     pid, geheim, ch, sig = vals
     with _db() as c:
-        r = c.execute("SELECT geheimnis_hash, pubkey, challenge, expires, uid, name, raum, eingeloest, abgeholt, app_version "
-                      "FROM raum_pair WHERE pid=?", (pid,)).fetchone()
+        r = c.execute("SELECT geheimnis_hash, pubkey, challenge, expires, uid, name, raum, eingeloest, abgeholt, app_version, "
+                      "device_id FROM raum_pair WHERE pid=?", (pid,)).fetchone()
     if not r or not hmac.compare_digest(r[0], _tok_hash(geheim)):
         return _abgelehnt()                     # zufaellige, nicht gespeicherte Herausforderung
     good = hmac.compare_digest(r[2].encode(), ch.encode()) and _verify(r[1], b64_bytes(sig, 64), sig_text(pid, ch))
@@ -283,7 +290,7 @@ def abholen(b):
         return _abgelehnt(neu)
     now = time.time()
     if r[8] is not None:
-        return 200, {"status": "abgeholt", "challenge": neu}
+        return _nochmal(r, now, neu)
     if r[7] is None:
         if r[3] <= now:
             return 200, {"status": "abgelaufen", "challenge": neu}
@@ -302,6 +309,28 @@ def abholen(b):
     print(f"raum: Display {did} gekoppelt", flush=True)
     return 200, {"status": "gekoppelt", "token": tok, "besitzer_name": info.get("name") or uid, "name": raum._line(r[5], raum.NAME_MAX)
                  or "Raumdisplay", "raum": r[6], "challenge": neu}
+
+
+def _nochmal(r, now, neu):
+    """Schon abgeholt (2965): Ging die Antwort mit dem Token verloren, bekommt das Display, das sich NOCH NIE gemeldet hat
+    (raum_device.last_seen leer), innerhalb von ABHOL_TTL nach dem Abholen ein NEUES Token (Rotation, dieselbe Antwortform
+    wie beim ersten Mal); das erste wird ungueltig. Die Nachweise (Geheimnis, Herausforderung, Signatur) hat abholen()
+    schon geprueft. Gesperrte, entkoppelte oder nicht mehr freigegebene Displays: nie - dann wie bisher "abgeholt"."""
+    ende = {"status": "abgeholt", "challenge": neu}
+    if r[10] is None or now > r[8] + ABHOL_TTL:
+        return 200, ende
+    uid = r[4]
+    info = user_info(uid)
+    if info is None or not raum.darf_koppeln(uid):
+        return 200, ende
+    with _db() as c, c:
+        tok = raum._rotieren(c, r[10], uid)
+        if tok is None:
+            return 200, ende
+        d = c.execute("SELECT name, raum FROM raum_device WHERE id=?", (r[10],)).fetchone()
+    print(f"raum: Display {r[10]} erneut abgeholt (Token erneuert)", flush=True)
+    return 200, {"status": "gekoppelt", "token": tok, "besitzer_name": info.get("name") or uid, "name": d[0] or "Raumdisplay",
+                 "raum": d[1], "challenge": neu}
 
 
 @router.post("/api/raum/v1/koppeln/status")

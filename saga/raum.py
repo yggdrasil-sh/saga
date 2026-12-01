@@ -191,6 +191,16 @@ def _anlegen(c, uid, name, raum="", pubkey="", app_version=""):
     return did, tok
 
 
+def _rotieren(c, did, uid):
+    """In der Transaktion c (2965, verlorene Antwort beim Abholen): neues Token fuer ein Display, das sich noch nie gemeldet
+    hat (last_seen leer), nicht gesperrt und noch vorhanden ist -> Klartext oder None. Ein Schritt (eine UPDATE-Zeile): das
+    erste Token wird sofort ungueltig, gleichzeitige Aufrufe oder ein gleichzeitiges hallo gewinnen nie beide."""
+    tok = PREFIX + secrets.token_urlsafe(32)
+    n = c.execute("UPDATE raum_device SET token_hash=?, prefix=? WHERE id=? AND uid=? AND last_seen IS NULL AND NOT gesperrt",
+                  (_tok_hash(tok), tok[:10], did, uid)).rowcount
+    return tok if n else None
+
+
 def _zeile(raw):
     """Klartext -> Zeile (dict) oder None; ohne Pruefung von Konto, Freigabe und Sperre."""
     if not isinstance(raw, str) or not raw.startswith(PREFIX) or len(raw) > TOKEN_MAX:

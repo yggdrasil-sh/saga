@@ -1120,6 +1120,16 @@ gesendet wird; `GET /api/raum/v1/hoeren` meldet `ziel_neu: true` (`formate` leer
 mitgeschickte `ziel` inzwischen veraltet → 409 `raum_hoeren_ziel_neu` mit der neuen Ansicht, nichts gespeichert. Ein
 Schalter ohne gespeichertes Ziel gilt ebenfalls als „neu bestätigen“.
 
+### 15.7b Raumdisplay – Kopplung: verlorene Abhol-Antwort (Bugs-DB 2965)
+
+`POST /api/raum/v1/koppeln/status` liefert das `sgr_`-Token einmal. Ging die Antwort unterwegs verloren und hat sich das
+Display seither **nie** gemeldet (kein Aufruf unter `/api/raum/v1/` mit dem Token – `hallo` und jede Anfrage, die
+`last_seen` setzt), bekommt es mit denselben Nachweisen (Abhol-Geheimnis, aktuelle Herausforderung, Signatur) innerhalb von
+300 Sekunden nach dem Abholen erneut `{"status": "gekoppelt", "token", "besitzer_name", "name", "raum", "challenge"}` –
+mit einem **neuen** Token. Das erste ist damit ungültig (401 `raum_entkoppelt`); das Display ersetzt sein gespeichertes
+Token. Danach (erster Aufruf mit Token, Frist vorbei, Display gesperrt, entkoppelt oder nicht mehr freigegeben) wieder
+`{"status": "abgeholt"}` ohne Token. Falsche Nachweise bleiben die einheitliche Ablehnung (kein Orakel).
+
 ### 15.8 Admin und Betrieb (Kurzfassung)
 
 Admin › KI-Assistent › „Diktat“ (Einstellung `ai_stt`, JSON `GET/PUT /api/ai/stt`, `POST /api/ai/stt/test` auf dem

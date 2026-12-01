@@ -39,6 +39,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   jedes Display des Kontos mit 403 `raum_nicht_erlaubt`, ohne dass etwas umgeschrieben wird: Wieder erlaubt, laufen die
   Displays sofort weiter, und eine eigene Sperre des Besitzers bleibt bestehen. Meldungen an das Display kommen in der
   Sprache des Besitzerkontos.
+- **Raumdisplay: Token-Erneuerung bei verlorener Abhol-Antwort (2965):** Ging die Antwort von `…/koppeln/status` mit dem
+  `sgr_`-Token verloren, bekommt ein Display, das sich seither noch nie gemeldet hat, innerhalb von 5 Minuten nach dem
+  Abholen mit denselben Nachweisen ein neues Token (gleiche Antwortform `gekoppelt`); das erste wird ungültig. Danach
+  wieder `abgeholt` ohne Token. Gesperrte und entkoppelte Displays bekommen nie ein neues Token.
 - **Raumdisplay: Kopplung per QR mit Vergleichssymbolen (2957):** Ein Raumdisplay startet die Kopplung ohne Anmeldung
   (`POST /api/raum/v1/koppeln/start` mit seinem Ed25519-Schlüssel, Grenze je Adresse und je IPv6-/48) und zeigt einen
   QR-Code (`/raum/koppeln?c=…`, ohne Geheimnis), einen Code wie `K7Q-4MX` (10 Minuten, einmal) und vier Saga-Siegel, die

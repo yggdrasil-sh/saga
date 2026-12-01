@@ -362,8 +362,9 @@ def status_flow(x):
     ok(f"Abholen -> 200 gekoppelt, sgr_-Token, Kontoname, Name, Raum ({s}, {d.get('status')})", s == 200 and d.get("status") == "gekoppelt"
        and tok.startswith("sgr_") and len(tok) == 47 and d.get("besitzer_name") == "Raum Koppel A" and d.get("name") == "Kueche Nord"
        and d.get("raum") == "EG", d)
+    s, d = hallo(tok)                            # erst nach dem ersten Aufruf mit Token gilt "abgeholt" (2965: sonst Rotation)
     s, d = x.status()
-    ok(f"Zweiter Abruf -> 200 abgeholt, ohne Token ({s}, {d})", s == 200 and d.get("status") == "abgeholt" and "token" not in d, d)
+    ok(f"Zweiter Abruf (nach dem ersten hallo) -> 200 abgeholt, ohne Token ({s}, {d})", s == 200 and d.get("status") == "abgeholt" and "token" not in d, d)
     row = pair_row(x.pid)
     flat = " ".join(str(v) for v in row)
     with connect() as c:
@@ -581,6 +582,108 @@ def selbst(tok, did):
     ok(f"... Hook 'entkoppelt' feuert ({r.status_code}, {seen})", r.status_code == 200 and seen[-1:] == [("rk-a", did3, "entkoppelt")], seen)
 
 
+def abholen_neu(x=None, name="Rot"):
+    """Display koppeln und abholen -> (Display, Token)."""
+    x = x or Disp()
+    einloesen("rk-a", x.code, name=name)
+    s, d = x.status()
+    return x, d.get("token") or ""
+
+
+def dev_row(tok):
+    with connect() as c:
+        r = c.execute("SELECT id, token_hash, prefix, last_seen FROM raum_device WHERE token_hash=?", (hashlib.sha256(tok.encode()).hexdigest(),)).fetchone()
+    return r
+
+
+def rotation():
+    """Bugs-DB 2965: verlorene Abhol-Antwort -> neues Token, solange sich das Display noch nie gemeldet hat."""
+    from saga import raum
+    x, tok1 = abholen_neu(name="Rot1")
+    ok("Rotation: erstes Abholen bringt ein Token", tok1.startswith("sgr_"))
+    # falsche Nachweise: keine Rotation, kein Orakel
+    a = x.status(key=keypair()[0], adopt=False)
+    x.ch = a[1]["challenge"]
+    b = x.status(geheim=secrets.token_urlsafe(32), adopt=False)
+    ok(f"Rotation: falsche Signatur/falsches Geheimnis -> Ablehnung ohne Token ({a[0]}, {b[0]})", same_rejection(a, b)
+       and "token" not in a[1] and "token" not in b[1], (a, b))
+    s, d = x.status(ch=x.ch, adopt=False)
+    x.ch = d.get("challenge") or x.ch
+    ok(f"Rotation: Herausforderung nach falscher Abfrage weiter gueltig, bringt das neue Token ({s}, {d.get('status')})", s == 200
+       and d.get("status") == "gekoppelt" and d.get("token", "").startswith("sgr_") and d["token"] != tok1, d)
+    tok2 = d.get("token", "")
+    ok("... gleiche Antwortform wie beim ersten Abholen", set(d) == {"status", "token", "besitzer_name", "name", "raum", "challenge"}
+       and d["besitzer_name"] == "Raum Koppel A" and d["name"] == "Rot1" and d["raum"] == "EG", d)
+    s1, d1 = hallo(tok1)
+    ok(f"... altes Token -> 401 raum_entkoppelt ({s1})", s1 == 401 and d1.get("code") == "raum_entkoppelt", d1)
+    r2 = dev_row(tok2)
+    ok("... in der Datenbank nur das neue (Hash, Praefix), eine Zeile", r2 is not None and r2[2] == tok2[:10] and dev_row(tok1) is None, r2)
+    with connect() as c:
+        n = c.execute("SELECT COUNT(*) FROM raum_device WHERE uid='rk-a' AND name='Rot1'").fetchone()[0]
+    ok(f"... genau ein Geraet ({n})", n == 1)
+    s, d = x.status()
+    ok(f"Zweite Rotation vor dem ersten hallo geht (nur das letzte Token gilt) ({s}, {d.get('status')})", s == 200 and d.get("status") == "gekoppelt"
+       and hallo(tok2)[0] == 401, d)
+    tok3 = d.get("token", "")
+    s, d = hallo(tok3)
+    ok(f"Neuestes Token geht ({s})", s == 200, d)
+    s, d = x.status()
+    ok(f"Nach dem ersten hallo keine Rotation mehr -> abgeholt ohne Token ({s}, {d})", s == 200 and d.get("status") == "abgeholt" and "token" not in d, d)
+    ok("... und das Token bleibt gueltig", hallo(tok3)[0] == 200)
+    # nach ABHOL_TTL
+    y, tok = abholen_neu(name="Rot2")
+    with connect() as c, c:
+        c.execute("UPDATE raum_pair SET abgeholt=abgeholt-400, eingeloest=eingeloest-400 WHERE pid=?", (y.pid,))
+    s, d = y.status()
+    ok(f"Nach ABHOL_TTL keine Rotation ({s}, {d.get('status')})", s == 200 and d.get("status") in ("abgeholt", "abgelaufen") and "token" not in d, d)
+    ok("... Token unveraendert gueltig", hallo(tok)[0] == 200)
+    # gesperrt / entkoppelt
+    z, tok = abholen_neu(name="Rot3")
+    did = dev_row(tok)[0]
+    raum.sperren("rk-a", did, True)
+    s, d = z.status()
+    ok(f"Gesperrtes Display: keine Rotation ({s}, {d.get('status')})", d.get("status") == "abgeholt" and "token" not in d, d)
+    raum.sperren("rk-a", did, False)
+    ok("... Token unveraendert", dev_row(tok) is not None)
+    raum.entkoppeln("rk-a", did)
+    s, d = z.status()
+    with connect() as c:
+        n = c.execute("SELECT COUNT(*) FROM raum_device WHERE uid='rk-a' AND name='Rot3'").fetchone()[0]
+    ok(f"Entkoppeltes Display: keine Rotation, kein neues Geraet ({s}, {d.get('status')}, {n})", d.get("status") == "abgeholt" and "token" not in d and n == 0, d)
+    # gleichzeitige Abholungen: genau ein gueltiges Token
+    w, tok1 = abholen_neu(name="Rot4")
+    ch = w.ch
+    out = []
+    th = [threading.Thread(target=lambda: out.append(w.status(ch=ch, adopt=False))) for _ in range(6)]
+    [t.start() for t in th]
+    [t.join() for t in th]
+    toks = [d["token"] for s, d in out if d.get("token")]
+    live = [t for t in [tok1] + toks if hallo(t)[0] == 200]
+    ok(f"6 gleichzeitige Abholungen nach Verlust: genau ein neues Token, genau eins gueltig ({len(toks)}, {len(live)})", len(toks) == 1 and live == toks, out)
+    # Wettlauf Rotation gegen erstes hallo des alten Tokens: danach gilt genau eins
+    bad = []
+    for i in range(6):
+        v, t1 = abholen_neu(name=f"Wett{i}")
+        bar = threading.Barrier(2)
+        res_ = {}
+
+        def rot():
+            bar.wait()
+            res_["r"] = v.status()
+
+        def hal():
+            bar.wait()
+            res_["h"] = hallo(t1)
+        th = [threading.Thread(target=rot), threading.Thread(target=hal)]
+        [t.start() for t in th]
+        [t.join() for t in th]
+        t2 = res_["r"][1].get("token")
+        alive = [t for t in (t1, t2) if t and dev_row(t)]
+        if len(alive) != 1:
+            bad.append((i, res_))
+    ok(f"Rotation gegen gleichzeitiges hallo: nie zwei oder kein gueltiges Token ({len(bad)} von 6)", not bad, bad)
+
+
 def codes():
     """Jeder Zustand liefert genau seinen Code; Konto sperren/entsperren ohne neue Kopplung."""
     from saga import raum
@@ -757,6 +860,7 @@ def main():
         recht()
         mfa_noetig()
         selbst(tok, did)
+        rotation()
         codes()
         routen()
         start_limit()
