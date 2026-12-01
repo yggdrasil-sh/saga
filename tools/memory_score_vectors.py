@@ -4,7 +4,7 @@ import json, math
 from datetime import datetime
 W = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
      "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
-     "dauer_max": 0.25, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
+     "dauer_max": 0.0, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
      "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
      "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.48, "enth_spec": 0.0}
 # 2679: spec (rel - Mittel der Frage) und dauer (Abzug) kommen als Eingabe; ohne spec gilt die Formel wie bisher
@@ -113,23 +113,25 @@ def malus(ein, gen, n, rel, w, titel=False, bester=False):
         fr = 1.0
     return round(w["dauer_max"] * fr, 6)
 out["malus"] = []
+WM = dict(W, dauer_max=0.25)    # 2921: Standard dauer_max 0 (aus) - die Mechanik mit eigenem dauer_max wie bis 2918
 for name, c, w in [
- ("unter ein_min: kein Abzug", dict(ein=4.9, gen=0, n=1000, rel=0.6), W),
- ("q = 3 (q_frei): kein Abzug", dict(ein=9, gen=2, n=1000, rel=0.6), W),
- ("q = 7,5: halber Weg -> dauer_max / 2", dict(ein=15, gen=1, n=1000, rel=0.6), W),
- ("q >= q_voll: dauer_max", dict(ein=24, gen=1, n=1000, rel=0.6), W),
- ("oft genutzt: q 1 -> kein Abzug", dict(ein=40, gen=39, n=100, rel=0.6), W),
- ("Notbremse: 40 % der Abrufe, gen/ein 0,0625 < 0,1 -> dauer_max trotz q 5,3", dict(ein=8, gen=0.5, n=20, rel=0.6), W),
- ("keine Notbremse (dauer_notbremse_nutzen 0,05): nur q 5,3", dict(ein=8, gen=0.5, n=20, rel=0.6), dict(W, dauer_notbremse_nutzen=0.05)),
- ("keine Notbremse: 15 % der Abrufe -> nur q 10", dict(ein=15, gen=0.5, n=100, rel=0.6), W),
- ("rel >= dauer_rel_frei: kein Abzug", dict(ein=80, gen=0, n=100, rel=0.75), W),
- ("Titel-Treffer: kein Abzug", dict(ein=80, gen=0, n=100, rel=0.5, titel=True), W),
- ("dauer_rel_frei 1: Ausnahmen aus (auch Titel)", dict(ein=80, gen=0, n=100, rel=0.99, titel=True), dict(W, dauer_rel_frei=1)),
- ("beste rel der Frage: kein Abzug", dict(ein=80, gen=0, n=100, rel=0.5, bester=True), W),
- ("beste rel, dauer_bester_frei 0: Abzug", dict(ein=80, gen=0, n=100, rel=0.5, bester=True), dict(W, dauer_bester_frei=0)),
- ("beste rel, dauer_rel_frei 1: Abzug", dict(ein=80, gen=0, n=100, rel=0.5, bester=True), dict(W, dauer_rel_frei=1)),
- ("q_voll <= q_frei: Stufe", dict(ein=10, gen=1, n=1000, rel=0.6), dict(W, dauer_q_voll=3)),
- ("eigene Werte: dauer_max 0,3, q 4..8", dict(ein=12, gen=1, n=1000, rel=0.6), dict(W, dauer_max=0.3, dauer_q_frei=4, dauer_q_voll=8)),
+ ("Standard dauer_max 0 (2921): kein Abzug trotz q >= q_voll", dict(ein=24, gen=1, n=1000, rel=0.6), W),
+ ("unter ein_min: kein Abzug", dict(ein=4.9, gen=0, n=1000, rel=0.6), WM),
+ ("q = 3 (q_frei): kein Abzug", dict(ein=9, gen=2, n=1000, rel=0.6), WM),
+ ("q = 7,5: halber Weg -> dauer_max / 2", dict(ein=15, gen=1, n=1000, rel=0.6), WM),
+ ("q >= q_voll: dauer_max", dict(ein=24, gen=1, n=1000, rel=0.6), WM),
+ ("oft genutzt: q 1 -> kein Abzug", dict(ein=40, gen=39, n=100, rel=0.6), WM),
+ ("Notbremse: 40 % der Abrufe, gen/ein 0,0625 < 0,1 -> dauer_max trotz q 5,3", dict(ein=8, gen=0.5, n=20, rel=0.6), WM),
+ ("keine Notbremse (dauer_notbremse_nutzen 0,05): nur q 5,3", dict(ein=8, gen=0.5, n=20, rel=0.6), dict(WM, dauer_notbremse_nutzen=0.05)),
+ ("keine Notbremse: 15 % der Abrufe -> nur q 10", dict(ein=15, gen=0.5, n=100, rel=0.6), WM),
+ ("rel >= dauer_rel_frei: kein Abzug", dict(ein=80, gen=0, n=100, rel=0.75), WM),
+ ("Titel-Treffer: kein Abzug", dict(ein=80, gen=0, n=100, rel=0.5, titel=True), WM),
+ ("dauer_rel_frei 1: Ausnahmen aus (auch Titel)", dict(ein=80, gen=0, n=100, rel=0.99, titel=True), dict(WM, dauer_rel_frei=1)),
+ ("beste rel der Frage: kein Abzug", dict(ein=80, gen=0, n=100, rel=0.5, bester=True), WM),
+ ("beste rel, dauer_bester_frei 0: Abzug", dict(ein=80, gen=0, n=100, rel=0.5, bester=True), dict(WM, dauer_bester_frei=0)),
+ ("beste rel, dauer_rel_frei 1: Abzug", dict(ein=80, gen=0, n=100, rel=0.5, bester=True), dict(WM, dauer_rel_frei=1)),
+ ("q_voll <= q_frei: Stufe", dict(ein=10, gen=1, n=1000, rel=0.6), dict(WM, dauer_q_voll=3)),
+ ("eigene Werte: dauer_max 0,3, q 4..8", dict(ein=12, gen=1, n=1000, rel=0.6), dict(WM, dauer_max=0.3, dauer_q_frei=4, dauer_q_voll=8)),
 ]:
     out["malus"].append({"name": name, "in": c, "weights": w, "out": malus(c["ein"], c["gen"], c["n"], c["rel"], w, c.get("titel", False),
                                                                                    c.get("bester", False))})

@@ -13,7 +13,7 @@
   "spec_min": 0.15,
   "spec_full": 0.25,
   "rel_gap": 0.1,
-  "dauer_max": 0.25,
+  "dauer_max": 0.0,
   "spec_abzug": 0.5,
   "dauer_half_life_days": 14,
   "dauer_ein_min": 5,
@@ -668,7 +668,7 @@
     "spec_min": 0.15,
     "spec_full": 0.25,
     "rel_gap": 0.1,
-    "dauer_max": 0.25,
+    "dauer_max": 0.0,
     "spec_abzug": 0.5,
     "dauer_half_life_days": 14,
     "dauer_ein_min": 5,
@@ -1086,6 +1086,43 @@
   }
  ],
  "malus": [
+  {
+   "name": "Standard dauer_max 0 (2921): kein Abzug trotz q >= q_voll",
+   "in": {
+    "ein": 24,
+    "gen": 1,
+    "n": 1000,
+    "rel": 0.6
+   },
+   "weights": {
+    "rel": 0.55,
+    "fresh": 0.15,
+    "freq": 0.1,
+    "imp": 0.2,
+    "proj": 0.1,
+    "rel_min": 0.45,
+    "rel_min_trgm": 0.25,
+    "score_min": 0.35,
+    "half_life_days": 30,
+    "spec_min": 0.15,
+    "spec_full": 0.25,
+    "rel_gap": 0.1,
+    "dauer_max": 0.0,
+    "spec_abzug": 0.5,
+    "dauer_half_life_days": 14,
+    "dauer_ein_min": 5,
+    "dauer_notbremse": 0.2,
+    "dauer_q_frei": 3,
+    "dauer_q_voll": 12,
+    "dauer_notbremse_nutzen": 0.1,
+    "dauer_rel_frei": 0.75,
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
+   },
+   "out": 0.0
+  },
   {
    "name": "unter ein_min: kein Abzug",
    "in": {
