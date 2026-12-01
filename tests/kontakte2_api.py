@@ -126,6 +126,8 @@ def run():
     d = A.lst()
     ok("Anfangs leer {contacts: [], total: 0}", d == {"contacts": [], "total": 0}, d)
     ok("Cache-Control: no-store", (CT.req.last_headers.get("cache-control") or "") == "no-store")
+    s, d = CT.req("GET", "/api/contacts", A.k, hdr={"X-Saga": "0"})
+    ok("401 mit Cache-Control: no-store (2396)", s == 401 and (CT.req.last_headers.get("cache-control") or "") == "no-store")
 
     # --- Anlegen --------------------------------------------------------------------------------------------------------
     sa, sb = CT.Stream(A.k), CT.Stream(B.k)
@@ -438,6 +440,45 @@ def run():
     ok(f"Schreiben: 429 nach 30 je Minute ({st.count(200)}x 200)", st[-1] == 429 and st.count(200) <= 30, st[-5:])
     s, d = A.api("GET", "/api/contacts/settings")
     ok("429-Text uebersetzbar, ohne Werte", s == 429 and d.get("error"))
+
+    deadlock_test(mk)
+
+
+def deadlock_test(mk):
+    """2396: Kontakt-DELETE und Loeschen genau dieses Kontos gleichzeitig -> keine Verklemmung (gleiche Sperrreihenfolge)."""
+    import threading
+    from saga import contact_book as CB, contacts as CO
+    X, Y = mk(), mk()
+    with connect() as c, c:
+        for u in (X, Y):
+            auth.create_user(u, None, u)
+    errs, rounds, left = [], 40, 0
+    for i in range(rounds):
+        with connect() as c, c:
+            c.execute("INSERT INTO chat_contact (uid, ref, name, avatar, first_at, last_at, hidden) VALUES (?,?,?,?,?,?,0) "
+                      "ON CONFLICT (uid, ref) DO UPDATE SET hidden=0", (X, local_ref(Y), "", None, 1.0, 1.0))
+            CO.book_ensure(c, [(X, local_ref(Y))])
+            cid = c.execute("SELECT contact_id FROM contact_addr WHERE uid=? AND value=?", (X, local_ref(Y))).fetchone()[0]
+            c.execute("UPDATE contact SET own_name='Dl' WHERE id=?", (cid,))
+            for n in range(3):
+                c.execute("INSERT INTO contact_addr (contact_id, uid, kind, value, type, fixed, pos, created) VALUES (?,?,?,?,NULL,0,?,1)",
+                          (cid, X, "email", f"d{i}x{n}@ex.test", n + 1))
+        bar = threading.Barrier(2)
+
+        def run_one(fn):
+            try:
+                bar.wait(5)
+                with connect() as c, c:
+                    fn(c)
+            except Exception as ex:                                  # noqa: BLE001
+                errs.append(f"{type(ex).__name__}: {str(ex)[:120]}")
+        ts = [threading.Thread(target=run_one, args=(f,)) for f in (lambda c: CB.delete(c, X, cid), lambda c: CO.drop_account(c, Y))]
+        [t.start() for t in ts]
+        [t.join(30) for t in ts]
+    with connect() as c:
+        left = c.execute("SELECT COUNT(*) FROM contact_addr WHERE uid=? AND fixed=1", (X,)).fetchone()[0]
+    ok(f"DELETE Kontakt gegen Konto loeschen, {rounds}x gleichzeitig: keine Verklemmung/Fehler", not errs, errs[:3])
+    ok("... danach keine feste Adresse auf das geloeschte Konto", left == 0, left)
 
 
 if __name__ == "__main__":

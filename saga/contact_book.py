@@ -376,7 +376,8 @@ def delete(c, uid, cid):
     if not c.execute("SELECT 1 FROM contact WHERE id=? AND uid=?", (cid, uid)).fetchone():
         raise Bad(t("Kontakt nicht gefunden."), 404)
     refs = [r[0] for r in c.execute("SELECT value FROM contact_addr WHERE contact_id=? AND uid=? AND fixed=1", (cid, uid))]
-    c.execute("DELETE FROM contact WHERE id=? AND uid=?", (cid, uid))
+    c.execute("DELETE FROM contact_addr WHERE contact_id=? AND uid=?", (cid, uid))   # Reihenfolge Adressen -> Kontakt wie
+    c.execute("DELETE FROM contact WHERE id=? AND uid=?", (cid, uid))               # drop_account/_drop_fixed (2396)
     for ref in refs:
         if c.execute("UPDATE chat_contact SET hidden=1 WHERE uid=? AND ref=? AND hidden=0", (uid, ref)).rowcount:
             bus.emit_after(c, "direct", {"uids": [uid], "typ": "chat.contacts", "data": {"ref": ref, "hidden": True}})
@@ -424,7 +425,7 @@ def _guard(request, write):
     """-> (uid, fehler)"""
     uid = _api_guard(request)
     if not uid:
-        return None, _bad("unauthorized", 401)
+        return None, _no_store({"error": "unauthorized"}, 401)
     if not _rate("contacts.w" if write else "contacts.r", uid, RATE_WRITE if write else RATE_READ):
         return None, _no_store({"error": t("zu schnell")}, 429)
     return uid, None

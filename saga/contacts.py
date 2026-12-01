@@ -181,7 +181,9 @@ def describe(c, refs, cache=None):
 
 def _describe(c, refs, cache):
     refs = list(dict.fromkeys(r for r in refs if r))
-    loc = {r: local_uid(c, r) for r in refs if not is_remote_ref(r)}
+    lr = [r for r in refs if not is_remote_ref(r)]
+    um = _umap(c) if lr else {}                            # einmal je Aufruf (nicht je Kennung eine Abfrage, 2396)
+    loc = {r: (um.get(r) if HANDLE_RE.fullmatch(r or "") else None) for r in lr}
     us = [u for u in loc.values() if u]
     st = {}
     if us:
@@ -254,7 +256,8 @@ def hide(c, uid, ref):
 def drop_account(c, uid):
     """Kontoloeschung: eigene Kontakte (auch das Adressbuch) und das Konto als Kontakt bei allen anderen weg. Kontakte
     anderer mit eigenen Feldern bleiben ohne die Saga-Adresse (origin manual)."""
-    c.execute("DELETE FROM contact WHERE uid=?", (uid,))               # contact_addr: ON DELETE CASCADE
+    c.execute("DELETE FROM contact_addr WHERE uid=?", (uid,))          # erst Adressen, dann Kontakte (wie _drop_fixed und
+    c.execute("DELETE FROM contact WHERE uid=?", (uid,))               # contacts.delete: gleiche Sperrreihenfolge, 2396)
     _drop_fixed(c, "value=?", (local_ref(uid),), "saga")
     return c.execute("DELETE FROM chat_contact WHERE uid=? OR ref=?", (uid, local_ref(uid))).rowcount
 
