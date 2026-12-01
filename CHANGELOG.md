@@ -85,7 +85,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   den Diktat-Dienst oder zeigt dessen Name jetzt ins Internet, antwortet das Display mit 403 `raum_hoeren_ziel_neu`,
   ohne Ton zu lesen oder zu senden, bis der Besitzer den neuen Hinweis bestätigt. Hinter nginx gilt
   `proxy_request_buffering off` jetzt auch für diesen Pfad (Anleitung, Upgrade-Hinweis, Admin › KI-Assistent ›
-  „Diktat“, wo jetzt auch steht, dass Raumdisplays den Dienst unabhängig von der KI-Gruppe nutzen können).
+  „Diktat“, wo jetzt auch steht, dass Raumdisplays den Dienst nur für Besitzer in der KI-Gruppe nutzen können).
 - **Raumdisplay: Rückgängig löscht den selbst angelegten Eintrag auch in einer fremden geteilten Liste (2989):** Hat das
   Display einen Eintrag in einer Liste angelegt, die einem anderen Konto gehört (Bearbeitungsrecht), landet er bei
   „Rückgängig“ innerhalb der 60 Sekunden im Papierkorb der Listen-Eigentümerin (wiederherstellbar, Live-Aktualisierung
@@ -93,6 +93,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   selben Display, unverändert seit dem Anlegen (sonst 409), das Bearbeitungsrecht gilt zur Zeit des Rückgängigmachens
   noch; hat die Zeile inzwischen Unterseiten, wird sie wie bisher nur abgehakt. Das Löschen im Web bleibt dem Eigentümer
   vorbehalten, es gibt keinen allgemeinen Löschweg für Displays (`pages.note_trash_raum_zeile`, nur von diesem Weg).
+- **Raumdisplay: Spracherkennung über Saga gilt zusätzlich zur KI-Gruppe und zu „Diktat nur auf dem Gerät“ (2990):** Der
+  Rückfall läuft nur noch, wenn der Besitzer die Fähigkeit `ai` hat (KI-Gruppe des Admins) und „Diktat nur auf dem Gerät“
+  nicht eingeschaltet hat; sonst antwortet `POST /api/raum/v1/hoeren` mit 403 `raum_hoeren_keine_ki` bzw.
+  `raum_hoeren_nur_geraet`, ohne Ton zu lesen. Beides wird auch direkt vor dem Senden noch einmal geprüft – ändert sich
+  etwas während des Hochladens, geht nichts an den Diktat-Dienst. `GET /api/raum/v1/hoeren` und
+  `/api/settings/raum/{id}/hoeren` melden den Grund (`grund`, `grund_hinweis`, `grund_einstellung`; `verfuegbar` ist dann
+  false), die Einstellungsseite zeigt ihn beim Einschalten. Die Einwilligung je KI-Ziel des Web-Diktats gilt weiter nicht
+  (die Zielbindung je Display ersetzt sie).
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

@@ -75,7 +75,7 @@ WebSocket antwortet `/api/sfu/ws` mit 426; Einzelheiten und Fehlersuche in
 
 **Neu nur, wenn du Diktat über den Server einrichtest** (Admin › KI-Assistent › „Diktat“): hinter **nginx** für
 `/api/ai/transcribe` und `/api/raum/v1/hoeren` (Raumdisplays, deren Besitzer die Spracherkennung über Saga je Display
-einschaltet – unabhängig von der KI-Gruppe) `proxy_request_buffering off` setzen, sonst legt nginx die Aufnahmen kurz in `client_body_temp`
+einschaltet – das geht nur für Besitzer in der KI-Gruppe, die „Diktat nur auf dem Gerät“ nicht eingeschaltet haben) `proxy_request_buffering off` setzen, sonst legt nginx die Aufnahmen kurz in `client_body_temp`
 auf der Platte ab – Block in der [Anleitung](ANLEITUNG.md), Abschnitt Reverse-Proxy („Diktat“). Caddy/Traefik: nichts zu tun.
 
 ## 5. Föderation

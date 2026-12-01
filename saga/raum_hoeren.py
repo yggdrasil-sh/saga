@@ -14,14 +14,17 @@ mehrere Displays -, 2 serverweit, 30/h, 120/Tag; Messwert im Pool stt des Besitz
 (format, empty, too_long, too_big, busy, full, rate, slow, blocked, timeout, upstream). Ton und Text landen nie auf der
 Platte, in der Datenbank oder im Log.
 
-Was von ai_stt._precheck NICHT gilt (die Freigabe fuer Displays ist der Admin-Schalter "raum" samt Gruppen, geprueft bei
-jeder Anfrage in raum.raum_device, dazu der Schalter des Besitzers je Display):
-  - Faehigkeit "ai" (KI-Assistent eingerichtet + Gruppe): betrifft das Sprachmodell der Kollegin, nicht den
-    Diktat-Dienst; der Sprach-Endpunkt der Displays bekommt eine eigene "Raumdisplay-KI" (Plan 5.5).
-  - Einwilligung der Kollegin (ai_saga.consent_ok): gilt dem KI-Endpunkt (Host gebunden), nicht dem Diktat-Dienst. Die
-    Einwilligung fuer diesen Weg ist der Schalter je Display mit dem Hinweis "Audio verlaesst dann das Tablet".
-  - ai_prefs.dictation = "device": Einstellung fuer die Diktat-Knoepfe in Web und Apps; der Schalter je Display ist die
-    genauere, ausdrueckliche Wahl fuer genau dieses Geraet.
+Zusaetzlich zur Freigabe fuer Displays (Admin-Schalter "raum" samt Gruppen, geprueft bei jeder Anfrage in
+raum.raum_device) und dem Schalter des Besitzers je Display gelten fuer den Besitzer (Ticket 2990, Entscheidung 01.12.):
+  - Faehigkeit "ai" (caps.can: KI-Gruppe des Admins) - ohne sie 403 raum_hoeren_keine_ki, verfuegbar false;
+  - ai_prefs.dictation = "device" ("Diktat nur auf dem Geraet" in Einstellungen > Saga): dann geht keine Aufnahme an den
+    Server, auch nicht ueber ein Display -> 403 raum_hoeren_nur_geraet, verfuegbar false.
+Beide Pruefungen laufen vor dem Lesen des Koerpers UND direkt vor dem Senden (Haken pruefe in ai_stt.durchreichen): Wird
+waehrend des Hochladens die Gruppe entzogen oder "nur auf dem Geraet" eingeschaltet, geht nichts an den Dienst. GET
+/api/raum/v1/hoeren und die Settings-API melden den Grund ("grund", dazu "grund_hinweis" in der Sprache der Anfrage und
+"grund_einstellung" - die Stelle, an der der Besitzer es aendert; nur_geraet: "ai_dictation", keine_ki: null = Admin).
+NICHT gilt weiter: die Einwilligung pro KI-Ziel (ai_saga.consent_ok) aus ai_stt._precheck - sie gilt dem KI-Endpunkt,
+nicht dem Diktat-Dienst; an ihrer Stelle bindet die Zielbindung (unten) die Zustimmung je Display an den Dienst.
 
 Schalter: raum_device.einstellungen["whisper_rueckfall"] (true/false; fehlt = aus). Setzen nur ueber die Einstellungen
 des Besitzers (Sitzung + X-Saga, GET/PUT /api/settings/raum/{id}/hoeren, fremdes Display 404, sgr_ dort 403 raum_scope
@@ -54,6 +57,8 @@ SCHLUESSEL = "whisper_rueckfall"           # in raum_device.einstellungen
 CODE_AUS = "raum_hoeren_aus"               # 403: Schalter des Displays aus (Standard)
 CODE_NICHT_EINGERICHTET = "raum_hoeren_nicht_eingerichtet"   # 503: Diktat-Dienst vom Admin nicht eingerichtet
 CODE_ZIEL_NEU = "raum_hoeren_ziel_neu"     # 403 (POST) / 409 (PUT mit veraltetem ziel): Ziel geaendert, neu bestaetigen
+CODE_KEINE_KI = "raum_hoeren_keine_ki"     # 403: Besitzer hat die Faehigkeit "ai" (KI-Gruppe des Admins) nicht
+CODE_NUR_GERAET = "raum_hoeren_nur_geraet"  # 403: Besitzer hat "Diktat nur auf dem Geraet" (ai_prefs.dictation=device) an
 ZIEL = "whisper_ziel"                      # in raum_device.einstellungen: {"host", "net"} beim Einschalten
 NO_STORE = ai_stt.NO_STORE
 LOG_TAG = " raum"                          # Zusatz an den Logzeilen von ai_stt (nur Zahlen davor)
@@ -80,10 +85,40 @@ def ziel_neu(e, c=None):
     return jetzt is not None and not (isinstance(alt, dict) and alt.get("host") == jetzt["host"] and alt.get("net") == jetzt["net"])
 
 
-def verfuegbar(c=None):
-    """Diktat eingerichtet, Ziel gerade erlaubt und mindestens ein Format angenommen (wie status.stt.on)."""
+def verfuegbar(c=None, g=None):
+    """Diktat eingerichtet, Ziel gerade erlaubt und mindestens ein Format angenommen (wie status.stt.on); g = grund()
+    des Besitzers - mit Grund nie verfuegbar."""
     c = c if c is not None else ai_stt.cfg()
-    return ai_stt.configured(c) and not ai_stt.blocked_now(c) and bool(ai_stt.formats_of(c))
+    return g is None and ai_stt.configured(c) and not ai_stt.blocked_now(c) and bool(ai_stt.formats_of(c))
+
+
+def grund(uid):
+    """Gilt fuer den Besitzer etwas, das den Rueckfall sperrt? -> None | CODE_KEINE_KI | CODE_NUR_GERAET (blockierend,
+    Datenbank - nicht im Event-Loop aufrufen)."""
+    from saga import ai_saga, caps
+    if not caps.can(uid, "ai"):
+        return CODE_KEINE_KI
+    with _db() as c:
+        if ai_saga._load_prefs(c, uid)["dictation"] == "device":
+            return CODE_NUR_GERAET
+    return None
+
+
+def grund_text(g):
+    if g == CODE_KEINE_KI:
+        return t("Dein Konto darf den KI-Assistenten nicht nutzen (KI-Gruppe des Admins) – damit geht auch die Spracherkennung über Saga für Raumdisplays nicht. Bitte den Admin fragen.")
+    if g == CODE_NUR_GERAET:
+        return t("„Diktat nur auf dem Gerät“ ist in deinen Einstellungen (Saga) eingeschaltet – dann geht keine Aufnahme an den Server, auch nicht von einem Raumdisplay. Schalte es dort aus, wenn die Spracherkennung über Saga laufen soll.")
+    return ""
+
+
+def grund_einstellung(g):
+    """Wo der Besitzer es aendern kann: "ai_dictation" = Einstellungen > Saga > "Diktat nur auf dem Geraet"; None = beim Admin."""
+    return "ai_dictation" if g == CODE_NUR_GERAET else None
+
+
+def _grund_fehler(g):
+    return _fehler(403, g, grund_text(g))
 
 
 def hinweis(c=None):
@@ -121,12 +156,16 @@ def _sprache(request, dev, c):
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.get("/api/raum/v1/hoeren")
 async def api_hoeren_status(dev: dict = Depends(raum_device)):
-    """-> {an, verfuegbar, ziel_neu, formate, max_s, max_bytes, sprachen}: Soll das Display Audio statt Text schicken?
+    """-> {an, verfuegbar, grund, grund_hinweis, grund_einstellung, ziel_neu, formate, max_s, max_bytes, sprachen}: Soll das
+    Display Audio statt Text schicken? grund: null | raum_hoeren_keine_ki | raum_hoeren_nur_geraet (dann verfuegbar false).
     formate nur, wenn an, verfuegbar und nicht ziel_neu."""
     c = await run_in_threadpool(ai_stt.cfg)
+    g = await run_in_threadpool(grund, dev["uid"])
     neu = ziel_neu(dev.get("einstellungen"), c)
-    ok = an(dev) and verfuegbar(c) and not neu
-    return JSONResponse({"an": an(dev), "verfuegbar": verfuegbar(c), "ziel_neu": neu, "formate": ai_stt.formats_of(c) if ok else [],
+    ok = an(dev) and verfuegbar(c, g) and not neu
+    return JSONResponse({"an": an(dev), "verfuegbar": verfuegbar(c, g), "grund": g, "grund_hinweis": grund_text(g) or None,
+                         "grund_einstellung": grund_einstellung(g), "ziel_neu": neu,
+                         "formate": ai_stt.formats_of(c) if ok else [],
                          "max_s": ai_stt.MAX_S, "max_bytes": ai_stt.MAX_BYTES, "sprachen": list(ai_stt.LANGS)},
                         headers=NO_STORE)
 
@@ -142,12 +181,23 @@ async def api_hoeren(request: Request, dev: dict = Depends(raum_device)):
     r = _gebunden(e, c)                                         # vor jedem Lesen des Koerpers: nichts geht raus
     if r is not None:
         return r
+    g = await run_in_threadpool(grund, dev["uid"])               # Faehigkeit ai / "Diktat nur auf dem Geraet" des Besitzers
+    if g is not None:
+        return _grund_fehler(g)
     lang = _sprache(request, dev, c)
     if lang is None:
         return ai_stt._err(400, "lang")
-    # pruefe: dieselbe Pruefung noch einmal mit der frischen Einstellung direkt vor dem Senden - wechselt der Admin den
-    # Dienst waehrend des Hochladens, geht der Ton nicht an das unbestaetigte neue Ziel (Pruefer 2972)
-    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG, pruefe=lambda frisch: _gebunden(e, frisch))
+
+    async def frisch_pruefen(frisch):
+        r = _gebunden(e, frisch)
+        if r is None:
+            g2 = await run_in_threadpool(grund, dev["uid"])
+            r = _grund_fehler(g2) if g2 is not None else None
+        return r
+    # pruefe: dieselben Pruefungen noch einmal mit frischer Einstellung direkt vor dem Senden - wechselt der Admin den
+    # Dienst, wird dem Besitzer die KI-Gruppe entzogen oder schaltet er "Diktat nur auf dem Geraet" ein, waehrend die
+    # Aufnahme hochgeladen wird, geht nichts an den Dienst (Pruefer 2972, Ticket 2990)
+    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG, pruefe=frisch_pruefen)
 
 
 def _gebunden(e, c):
@@ -181,24 +231,27 @@ def setzen(uid, did, wert, z=None):
                               "WHERE id=? AND uid=?", (json.dumps(teil), did, uid)).rowcount)
 
 
-def _ansicht(e):
-    """-> {an, verfuegbar, ziel_neu, ziel, hinweis}: hinweis beschreibt immer das aktuelle Ziel (ziel, None = nicht
-    eingerichtet); ziel_neu = Schalter an, Zustimmung galt einem anderen Ziel."""
+def _ansicht(e, uid):
+    """-> {an, verfuegbar, grund, grund_hinweis, grund_einstellung, ziel_neu, ziel, hinweis}: hinweis beschreibt immer das
+    aktuelle Ziel (ziel, None = nicht eingerichtet); ziel_neu = Schalter an, Zustimmung galt einem anderen Ziel; grund =
+    Sperre beim Besitzer (keine KI-Faehigkeit / Diktat nur auf dem Geraet), dann ist verfuegbar false - die Oberflaeche
+    zeigt beim Einschalten grund_hinweis (Einschalten wird trotzdem gespeichert, wirkt aber erst ohne Grund)."""
     c = ai_stt.cfg()
-    return {"an": e.get(SCHLUESSEL) is True, "verfuegbar": verfuegbar(c), "ziel_neu": ziel_neu(e, c), "ziel": ziel(c),
-            "hinweis": hinweis(c)}
+    g = grund(uid)
+    return {"an": e.get(SCHLUESSEL) is True, "verfuegbar": verfuegbar(c, g), "grund": g, "grund_hinweis": grund_text(g) or None,
+            "grund_einstellung": grund_einstellung(g), "ziel_neu": ziel_neu(e, c), "ziel": ziel(c), "hinweis": hinweis(c)}
 
 
 @router.get("/api/settings/raum/{did}/hoeren")
 def api_settings_get(did: int, request: Request):
-    """-> {an, verfuegbar, ziel_neu, ziel, hinweis}"""
+    """-> {an, verfuegbar, grund, grund_hinweis, grund_einstellung, ziel_neu, ziel, hinweis}"""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
     e = _einstellungen(uid, did)
     if e is None:
         return _bad("not found", 404)
-    return JSONResponse(_ansicht(e), headers=NO_STORE)
+    return JSONResponse(_ansicht(e, uid), headers=NO_STORE)
 
 
 @router.put("/api/settings/raum/{did}/hoeren")
@@ -218,7 +271,7 @@ async def api_settings_put(did: int, request: Request):
         return _bad("not found", 404)
     jetzt = await run_in_threadpool(ziel)
     if b["an"] and "ziel" in b and (jetzt is None or b["ziel"].get("host") != jetzt["host"] or b["ziel"].get("net") != jetzt["net"]):
-        d = dict(await run_in_threadpool(_ansicht, e), code=CODE_ZIEL_NEU,
+        d = dict(await run_in_threadpool(_ansicht, e, uid), code=CODE_ZIEL_NEU,
                  error=t("Der Diktat-Dienst hat sich geändert – bitte den neuen Hinweis lesen und erneut bestätigen."))
         return JSONResponse(d, status_code=409, headers=NO_STORE)
     if not await run_in_threadpool(setzen, uid, did, b["an"], jetzt):
@@ -226,4 +279,4 @@ async def api_settings_put(did: int, request: Request):
     e = await run_in_threadpool(_einstellungen, uid, did)
     if e is None:
         return _bad("not found", 404)
-    return JSONResponse(await run_in_threadpool(_ansicht, e), headers=NO_STORE)
+    return JSONResponse(await run_in_threadpool(_ansicht, e, uid), headers=NO_STORE)

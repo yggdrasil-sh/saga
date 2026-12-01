@@ -591,7 +591,8 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None):
     uid = wessen Kontingent (Web: die Person, Raumdisplay: der Besitzer). Rechte, Einrichtung und Sprache prueft der
     Aufrufer vorher. tag: Zusatz am Ende der Logzeilen (nur feste Woerter, z. B. " raum"). pruefe(c) -> None oder Antwort:
     letzte Pruefung des Aufrufers mit der frischen Einstellung direkt vor dem Senden (Raumdisplay: Ziel noch das
-    bestaetigte, Pruefer 2972)."""
+    bestaetigte, Pruefer 2972; ausserdem Faehigkeit ai und Diktat-nur-auf-dem-Geraet des Besitzers, 2990). Darf
+    ein Coroutine-Ergebnis liefern."""
     fmt = CTYPES.get((request.headers.get("content-type") or "").split(";")[0].strip().lower())
     if fmt is None:
         return _err(400, "format")
@@ -638,8 +639,10 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None):
             return _err(502, "blocked")
         if pruefe is not None:
             r = pruefe(c)
+            if asyncio.iscoroutine(r):                                  # Aufrufer mit Datenbank-Pruefung (nicht im Event-Loop)
+                r = await r
             if r is not None:
-                print(f"stt: {r.status_code} Ziel nicht bestaetigt (nichts gesendet){tag}", flush=True)
+                print(f"stt: {r.status_code} Pruefung des Aufrufers (nichts gesendet){tag}", flush=True)
                 return r
         kb = round(len(buf) / 1024)
         note_sent(uid)

@@ -6,7 +6,8 @@ Prueft (HTTP gegen HK_TEST_BASE + Fake-Diktat tests/fakewhisper.py, dazu im Proz
   GET /api/raum/v1/hoeren sagt dem Display an/verfuegbar/formate.
 - Zugang ueber raum.raum_device: gesperrt -> 403 raum.CODE_GESPERRT, Admin-Schalter Raumdisplays aus -> 403
   raum.CODE_NICHT_ERLAUBT (je nichts gesendet). Diktat nicht eingerichtet -> 503 raum_hoeren_nicht_eingerichtet.
-  Besitzer ohne Faehigkeit ai / ohne Einwilligung der Kollegin: geht trotzdem (Entscheidung, raum_hoeren-Docstring).
+  Besitzer ohne Faehigkeit ai -> 403 raum_hoeren_keine_ki, dictation=device -> 403 raum_hoeren_nur_geraet (2990; Grund in GET
+  und Settings-API, auch waehrend des Hochladens, nichts an den Dienst); Einwilligung der Kollegin gilt weiter nicht.
 - Settings-API GET/PUT /api/settings/raum/{id}/hoeren: {an, verfuegbar, hinweis}; fremdes Display 404, ohne Sitzung
   401, sgr_ 403 raum.CODE_SCOPE, falscher Koerper 400; andere Schluessel in einstellungen bleiben beim Umschalten.
   Schalter und Freigaben (raum_daten) gleichzeitig geschrieben: beide bleiben (jsonb || in einer Anweisung).
@@ -323,14 +324,82 @@ def part_ok(did, tok, cA):
 
 
 def part_besitzer_ohne_ki():
-    """Entscheidung: Faehigkeit ai / Einwilligung der Kollegin gelten nicht fuer den Display-Weg (Freigabe = raum)."""
+    """2990: Faehigkeit ai des Besitzers gilt zusaetzlich (KI-Gruppe des Admins); Einwilligung der Kollegin weiter nicht."""
     did, tok = raum.anlegen(N, "Flur N")
     raum_hoeren.setzen(N, did, True)
+    n0 = wcount()
     s, d, _ = web(K.ck(N))
     s2, d2, _ = hoeren(tok)
-    ok(f"Besitzer ohne Faehigkeit ai und ohne Einwilligung: Web 403 ai, Display 200 ({s}, {s2})",
-       s == 403 and code_of(d) == "ai" and s2 == 200 and d2.get("text") == want_text("de"), (d, d2))
+    ok(f"Besitzer ohne Faehigkeit ai: Web 403 ai, Display 403 raum_hoeren_keine_ki, nichts gesendet ({s}, {s2})",
+       s == 403 and code_of(d) == "ai" and s2 == 403 and code_of(d2) == raum_hoeren.CODE_KEINE_KI and wcount() == n0, (d, d2))
+    s, d = K.req("GET", HOEREN, hdr=bearer(tok))
+    ok(f"GET hoeren (Display): an true, verfuegbar false, grund raum_hoeren_keine_ki, keine Formate ({d})",
+       s == 200 and d.get("an") is True and d.get("verfuegbar") is False and d.get("grund") == raum_hoeren.CODE_KEINE_KI
+       and d.get("formate") == [] and d.get("grund_hinweis"), d)
+    s, d = settings("GET", did, K.ck(N))
+    ok(f"Settings GET: verfuegbar false, grund und Hinweis ({d.get('grund')})", s == 200 and d.get("verfuegbar") is False
+       and d.get("grund") == raum_hoeren.CODE_KEINE_KI and "KI" in (d.get("grund_hinweis") or "") and d.get("grund_einstellung") is None, d)
+    s, d = settings("PUT", did, K.ck(N), {"an": True})
+    ok(f"Settings PUT an: gespeichert, Antwort nennt den Grund ({s})", s == 200 and d.get("an") is True and d.get("verfuegbar") is False
+       and d.get("grund") == raum_hoeren.CODE_KEINE_KI, d)
     return did, tok
+
+
+def part_besitzer_grund(did, tok, cP):
+    """2990: "Diktat nur auf dem Geraet" und Entzug der KI-Gruppe gelten - vor dem Lesen und waehrend des Hochladens."""
+    ok_s, ok_d, _ = hoeren(tok)
+    ok(f"Ausgangslage: Besitzer mit ai, dictation server -> 200 ({ok_s})", ok_s == 200, ok_d)
+    s, d = K.req("GET", HOEREN, hdr=bearer(tok))
+    ok(f"GET hoeren: verfuegbar true, grund null ({d.get('verfuegbar')}, {d.get('grund')})", d.get("verfuegbar") is True and d.get("grund") is None, d)
+
+    def pref(v):
+        with connect() as c, c:
+            ai_saga._set_prefs(c, P, {"dictation": v})
+    pref("device")
+    n0 = wcount()
+    s, d, _ = hoeren(tok)
+    s2, d2 = K.req("GET", HOEREN, hdr=bearer(tok))
+    s3, d3 = settings("GET", did, cP)
+    s4, d4 = settings("PUT", did, cP, {"an": True})
+    ok(f"dictation=device: Display 403 raum_hoeren_nur_geraet, nichts gesendet ({s}, {code_of(d)})",
+       s == 403 and code_of(d) == raum_hoeren.CODE_NUR_GERAET and wcount() == n0, d)
+    ok(f"... GET hoeren meldet den Grund, verfuegbar false, keine Formate ({d2.get('grund')})", d2.get("grund") == raum_hoeren.CODE_NUR_GERAET
+       and d2.get("verfuegbar") is False and d2.get("formate") == [] and "Gerät" in (d2.get("grund_hinweis") or ""), d2)
+    ok(f"... Settings-API (GET und PUT an) meldet den Grund und die Stelle der Einstellung ({s3}, {s4})",
+       d3.get("grund") == raum_hoeren.CODE_NUR_GERAET and d3.get("verfuegbar") is False and d3.get("grund_einstellung") == "ai_dictation"
+       and s4 == 200 and d4.get("grund") == raum_hoeren.CODE_NUR_GERAET and d4.get("an") is True, (d3, d4))
+    sw, dw, _ = web(cP)
+    ok(f"... Web-Diktat unveraendert: 409 device_only ({sw}, {code_of(dw)})", sw == 409 and code_of(dw) == "device_only", dw)
+    # waehrend des Hochladens umschalten: device wird eingeschaltet, nachdem der Anfang angekommen ist
+    pref("server")
+    body = ogg(1.0)
+    h = open_post(HOEREN, bearer(tok), chunked=True)
+    send_part(h, body[:200], True)
+    time.sleep(0.8)
+    pref("device")
+    n0 = wcount()
+    send_part(h, body[200:], True)
+    s, d, _ = finish(h, True)
+    ok(f"dictation=device waehrend des Hochladens eingeschaltet -> 403 raum_hoeren_nur_geraet, nichts gesendet ({s}, {code_of(d)})",
+       s == 403 and code_of(d) == raum_hoeren.CODE_NUR_GERAET and wcount() == n0, d)
+    pref("server")
+    s, d, _ = hoeren(tok)
+    ok(f"wieder server -> 200 ({s})", s == 200, d)
+    # KI-Gruppe waehrend des Hochladens entzogen
+    gid = auth.get_user(P)["id"]
+    h = open_post(HOEREN, bearer(tok), chunked=True)
+    send_part(h, body[:200], True)
+    time.sleep(0.8)
+    auth.set_user_groups(gid, [])
+    n0 = wcount()
+    send_part(h, body[200:], True)
+    s, d, _ = finish(h, True)
+    s2, d2, _ = hoeren(tok)
+    ok(f"KI-Gruppe waehrend des Hochladens entzogen -> 403 raum_hoeren_keine_ki, nichts gesendet ({s}, {code_of(d)}); danach auch vorab ({s2})",
+       s == 403 and code_of(d) == raum_hoeren.CODE_KEINE_KI and wcount() == n0 and s2 == 403 and code_of(d2) == raum_hoeren.CODE_KEINE_KI, (d, d2))
+    auth.set_user_groups(gid, [GROUP])
+    s, d, _ = hoeren(tok)
+    ok(f"KI-Gruppe zurueck -> 200 ({s})", s == 200, d)
 
 
 def part_zugang(did, tok):
@@ -464,7 +533,7 @@ def part_ziel(did, tok, cA):
         ok(f"PUT {bad} -> 400 ({s})", s == 400, d)
 
 
-def part_grenzen(tok_a, tok_a2, tok_b, tok_n, tok_r):
+def part_grenzen(tok_a, tok_a2, tok_b, tok_p, tok_r):
     cA = K.ck(A)
     head = ogg(1.0)[:200]
     # Web-Diktat des Besitzers haelt den Platz -> Display busy
@@ -489,7 +558,7 @@ def part_grenzen(tok_a, tok_a2, tok_b, tok_n, tok_r):
     h2 = open_post(HOEREN, bearer(tok_b), chunked=True)
     send_part(h2, head, True)
     time.sleep(0.8)
-    s, d, hd = hoeren(tok_n)
+    s, d, hd = hoeren(tok_p)
     ok(f"zwei laufen serverweit -> drittes Display 503 full mit Retry-After ({s}, {code_of(d)})",
        s == 503 and code_of(d) == "full" and hd.get("retry-after") == str(ai_stt.FULL_RETRY) and wcount() == n0, d)
     h.close()
@@ -714,17 +783,19 @@ def main():
         did2, tok2 = raum.anlegen(A, "Bad A")
         did_b, tok_b = raum.anlegen(B, "Kueche B")
         did_r, tok_r = raum.anlegen(R, "Kueche R")
-        for u, d in ((A, did2), (B, did_b), (R, did_r)):
+        did_p, tok_p = raum.anlegen(P, "Kueche P")
+        for u, d in ((A, did2), (B, did_b), (R, did_r), (P, did_p)):
             raum_hoeren.setzen(u, d, True)
         wait()
         cA = K.ck(A)
         part_schalter(did, tok, cA)
         part_ok(did, tok, cA)
         _, tok_n = part_besitzer_ohne_ki()
+        part_besitzer_grund(did_p, tok_p, K.ck(P))
         part_zugang(did, tok)
         part_nicht_eingerichtet(did, tok, cA)
         part_ziel(did, tok, cA)
-        part_grenzen(tok, tok2, tok_b, tok_n, tok_r)
+        part_grenzen(tok, tok2, tok_b, tok_p, tok_r)
         part_gross(tok)
         part_platte(did, tok)
         part_prozess(did, tok)

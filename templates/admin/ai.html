@@ -107,7 +107,7 @@
   <section class="adm-card">
     <h3>{{ _("Diktat") }}</h3>
     <p class="hk-hint">{{ _("Sprechen statt tippen im Ort „Saga“. Apps erkennen Sprache zuerst auf dem Gerät; wo das nicht geht (Browser, ältere Geräte), kann Saga die Aufnahme an einen Whisper-kompatiblen Dienst weiterreichen, den du hier einträgst – z. B. faster-whisper oder whisper.cpp im eigenen Netz. Saga speichert die Aufnahme nicht; höchstens 60 Sekunden je Diktat.") }}</p>
-    <p class="hk-hint">{{ _("Raumdisplays können diesen Dienst ebenfalls nutzen, wenn ihr Besitzer das je Display einschaltet – unabhängig von der KI-Gruppe; es zählen Grenzen und Messwert des Besitzers.") }}</p>
+    <p class="hk-hint">{{ _("Raumdisplays können diesen Dienst ebenfalls nutzen, wenn ihr Besitzer das je Display einschaltet – aber nur, wenn er zur KI-Gruppe gehört und „Diktat nur auf dem Gerät“ nicht eingeschaltet hat; es zählen Grenzen und Messwert des Besitzers.") }}</p>
     <p class="adm-flash warn" role="note">{{ _("Hinter nginx: für /api/ai/transcribe und /api/raum/v1/hoeren „proxy_request_buffering off“ setzen, sonst legt nginx größere Aufnahmen kurz auf der Platte ab (Anleitung, Abschnitt Reverse-Proxy). Was der Diktat-Dienst selbst speichert, liegt bei ihm.") }}</p>
     <p class="adm-flash err" id="stt-blocked" role="note"{% if not stt.blocked %} hidden{% endif %}>{{ _("Gesperrt: Der Name des Dienstes zeigt jetzt ins Internet, „Cloud erlauben“ ist aus. Es geht nichts raus, bis du die Adresse prüfst und neu speicherst.") }}</p>
     {{ check(_('Diktat über den Server anbieten'), 'enabled', ss.enabled, _('Standard: aus. Ohne Haken gibt es Diktat nur auf Geräten, die es selbst können.')) }}
