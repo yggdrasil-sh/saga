@@ -1102,7 +1102,7 @@ def part_kollegin_cli_schema():
        all((tools.get(n).klass, tools.get(n).undo) == want[n] and tools.get(n).scope == "memory" and not tools.get(n).destructive
            and tools.get(n).refs({}) == ["memory"] for n in MEM_TOOLS)
        and [x.name for x in tools.for_mcp()][-7:] == list(MEM_TOOLS) and "memory" not in apitok.JOB_SCOPES)
-    ok("Schema 44, Tabellen mem_vec, mem_link, mem_trace, mem_link_log", db.SCHEMA_VERSION == 44
+    ok("Schema >= 44 mit Migration 44, Tabellen mem_vec, mem_link, mem_trace, mem_link_log", db.SCHEMA_VERSION >= 44 and 44 in db.MIGRATIONS
        and all(pg(f"SELECT to_regclass('public.{t}') IS NOT NULL")[0][0] for t in ("mem_vec", "mem_link", "mem_trace", "mem_link_log")))
     p = subprocess.run([sys.executable, "run.py", "gedaechtnis", "einbetten", "--konto", A], capture_output=True, text=True, timeout=120,
                        cwd=os.path.dirname(HERE), env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)))
