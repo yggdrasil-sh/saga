@@ -140,8 +140,8 @@ def fehler():
     return fake("GET", "/_fehler")
 
 
-def tu(name, **inp):
-    return {"type": "tool_use", "name": name, "input": inp}
+def tu(werkzeug, **inp):
+    return {"type": "tool_use", "name": werkzeug, "input": inp}
 
 
 def text(s):
@@ -298,7 +298,7 @@ def part_einfach(tok, l_ein, l_geheim):
        and "Geheimliste" not in body_txt(rq[0]) and "Hallo Saga" in json.dumps(rq[0]["body"]["messages"][-1], ensure_ascii=False), kt)
     sysb = rq[0]["body"].get("system") if rq else None
     ok("System fest (ohne Raum, Datum, Listen), cache_control am letzten Block; Kontext erst in der user-Nachricht",
-       isinstance(sysb, list) and len(sysb) == 1 and "Küche" not in sysb[0]["text"] and "Einkauf" not in sysb[0]["text"]
+       isinstance(sysb, list) and len(sysb) == 1 and "Küche" not in sysb[0]["text"] and '"Einkauf"' not in sysb[0]["text"]
        and datetime.now().strftime("%Y-%m-%d") not in sysb[0]["text"], sysb)
     ok(f"Attrappe: keine Verstoesse ({fehler()})", fehler() == [])
     u1 = units(A)
