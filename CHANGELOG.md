@@ -57,7 +57,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `einblendungen_ew`; die Auswahl bleibt ein-basiert. **Übergang:** Standard `dauer_max` 0,5 → 0,25, weil die alten
   `ein_ew`-Werte noch Hook-Anteile enthalten (sie werden nicht zurückgesetzt und klingen mit 14 Tagen Halbwertszeit ab, nach
   28 Tagen auf 25 %). Kalibrierung (bge-m3, Dauerbrenner-Fall): Trefferquote@5 und Platz 1 unverändert, ausdrückliche
-  Dauerbrenner kommen etwas öfter ungefragt (Satz B: Anteil der Plätze 0,049 → 0,076).
+  Dauerbrenner kommen öfter ungefragt (Satz B: Anteil der Plätze 0,049 → 0,076; Satz A: 0,093 → 0,140, so viel wie ganz
+  ohne Abzug). Deshalb nur als Übergang: nach dem Abklingen der alten Hook-Anteile `dauer_max` wieder auf 0,5 prüfen.
   Reihenfolge Server/Hook egal: ältere Server ignorieren das neue Feld. Migration rein additiv (eine Spalte, Standard 0), vorher
   Backup. Siehe docs/MEMORY.md 4.5, docs/CLAUDE-CODE-HOOKS.md.
 - **Gedächtnis: recall enthält sich, wenn nichts wirklich passt (2914):** Erreicht kein Treffer die Enthaltungs-Schwelle, gibt
