@@ -42,7 +42,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Raumdisplay: Selbst-Trennen auch bei strenger 2FA-Sperre (2991):** Fehlt dem Besitzer bei eingeschalteter strenger Sperre
   der zweite Faktor, konnte sich sein Raumdisplay nicht mehr selbst trennen („Das bin ich nicht“). Jetzt erlaubt die Sperre
   genau `POST /api/raum/v1/entkoppeln` mit einem `sgr_`-Token (löscht nur das Display, verringert also nur den Zugriff);
-  alle anderen Raum-Routen bleiben gesperrt, Abwandlungen der Adresse bekommen die Ausnahme nicht.
+  alle anderen Raum-Routen bleiben gesperrt, Adressen, die zu einer anderen Route führen, bekommen die Ausnahme nicht.
 - **Raumdisplay: Token-Erneuerung bei verlorener Abhol-Antwort (2965):** Ging die Antwort von `…/koppeln/status` mit dem
   `sgr_`-Token verloren, bekommt ein Display, das sich seither noch nie gemeldet hat, innerhalb von 5 Minuten nach dem
   Abholen mit denselben Nachweisen ein neues Token (gleiche Antwortform `gekoppelt`); das erste wird ungültig. Danach
