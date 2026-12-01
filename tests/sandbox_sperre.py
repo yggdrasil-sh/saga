@@ -519,6 +519,8 @@ def server_probe():
         st, page, _ = req(port + 1, "GET", "/", admin=adm_ck("sbx-adm"))
         ok("Admin-Bereich: Banner Sandbox-Modus mit Zurueckgehaltenem", st == 200 and "Sandbox-Modus (SAGA_SANDBOX=1)" in page
            and "Zurückgehalten: 1 Föderation, 1 Webhooks." in page and "Embedding-Dienst ist nicht freigegeben" in page, page[:400])
+        ok("Admin-Banner ist keine .adm-flash (Aktionsmeldungen bleiben die erste .adm-flash, Reihen lesen sie so)",
+           'class="adm-flash' not in page and 'class="adm-sandbox"' in page, re.findall(r'class="adm-[a-z]+[^"]*"', page)[:8])
         st, page, _ = req(port + 1, "GET", "/calls", admin=adm_ck("sbx-adm"))
         ok("Admin-Bereich ohne Serverfehler (Anrufe)", st == 200, st)
         r = run_py(server_env(dburl, state, port, True), ("sandbox", "freigeben"))

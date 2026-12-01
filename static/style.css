@@ -1588,6 +1588,8 @@ opacity:0;transition:opacity .15s;padding:2px 4px;line-height:1}
 .adm-flash{border:1px solid var(--up);background:color-mix(in srgb,var(--up) 12%,var(--card));border-radius:var(--r-md);padding:.6rem .8rem}
 .adm-flash.err{border-color:var(--down);background:var(--critbg)}
 .adm-flash.warn{border-color:var(--warn);background:var(--warnbg)}
+/* 2915: Sandbox-Banner - bewusst nicht adm-flash (Meldungen der Aktionen bleiben die erste .adm-flash) */
+.adm-sandbox{border:1px solid var(--down);background:var(--critbg);border-radius:var(--r-md);padding:.6rem .8rem}
 .adm-test{background:var(--card);border:1px solid var(--border);border-radius:var(--r-md);padding:.8rem 1rem;white-space:pre-wrap;font-size:var(--fs-base)}
 .adm-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.8rem}
 .adm-stats>*{background:var(--card);border:1px solid var(--border);border-radius:var(--r-md);padding:.8rem 1rem;text-decoration:none;color:inherit}

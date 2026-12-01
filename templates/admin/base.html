@@ -30,14 +30,14 @@
 </header>
 {% endif %}
 <main class="adm-main">
-  {% if sandbox and sandbox.on %}<div class="adm-flash err adm-sandbox" role="status"><strong>🧪 {{ _("Sandbox-Modus (SAGA_SANDBOX=1): Dieser Server sendet nichts nach außen.") }}</strong>
+  {% if sandbox and sandbox.on %}<div class="adm-sandbox" role="status"><strong>🧪 {{ _("Sandbox-Modus (SAGA_SANDBOX=1): Dieser Server sendet nichts nach außen.") }}</strong>
     {{ _("Föderation, Webhooks und Mitteilungen werden zurückgehalten, alle anderen Verbindungen außer Loopback sind gesperrt.") }}
     {% if sandbox.allow %}<br>{{ _("Freigegeben (SAGA_SANDBOX_ALLOW):") }} <code>{{ sandbox.allow | join(", ") }}</code>{% endif %}
     {% if sandbox.held %}<br>{{ _("Zurückgehalten: {fed} Föderation, {hook} Webhooks.", fed=sandbox.held.fed, hook=sandbox.held.webhook) }}{% endif %}
     {% if sandbox.blocked %}<br>{{ _("Gesperrte Verbindungen seit dem Start: {n} (zuletzt {target}).", n=sandbox.blocked, target=sandbox.last.target if sandbox.last else "-") }}{% endif %}
     {% if sandbox.embed_blocked %}<br>{{ _("Gedächtnis: Der Embedding-Dienst ist nicht freigegeben – recall nutzt nur Trigramme.") }}{% endif %}
     {% if sandbox.horn %}<br>{{ _("Der eingebaute Gjallarhorn-Knoten läuft trotz Sandbox (SAGA_SANDBOX_HORN=1) und verbindet sich selbst nach außen.") }}{% endif %}</div>
-  {% elif sandbox %}<p class="adm-flash err adm-sandbox" role="status">🧪 {{ _("Aus einem Sandbox-Lauf werden {fed} Föderations- und {hook} Webhook-Zustellungen zurückgehalten und nicht gesendet. Freigeben oder verwerfen auf der Kommandozeile:", fed=sandbox.held.fed, hook=sandbox.held.webhook) }}
+  {% elif sandbox %}<p class="adm-sandbox" role="status">🧪 {{ _("Aus einem Sandbox-Lauf werden {fed} Föderations- und {hook} Webhook-Zustellungen zurückgehalten und nicht gesendet. Freigeben oder verwerfen auf der Kommandozeile:", fed=sandbox.held.fed, hook=sandbox.held.webhook) }}
     <code>python run.py sandbox freigeben</code> · <code>python run.py sandbox verwerfen</code></p>{% endif %}
   {% if update %}<p class="adm-flash" role="status">🎉 {{ _("Saga {new} ist erschienen (installiert: {cur})", new=update.version, cur=version_label) }} –
     <a href="{{ update.url }}" target="_blank" rel="noopener">{{ _("Was ist neu?") }}</a> · {{ _("Aktualisieren:") }} <code>docker compose pull &amp;&amp; docker compose up -d</code></p>{% endif %}
