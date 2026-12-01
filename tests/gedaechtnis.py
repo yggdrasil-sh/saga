@@ -25,7 +25,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-import db
+# 2915: im Sandbox-Modus (Testumgebung ab Werk) prueft netguard Namen vor der DNS-Attrappe (2632) - deren Namen freigeben
+# (loest nur hier im Prozess auf 127.0.0.1 auf); alles andere bleibt gesperrt
+if os.environ.get("SAGA_SANDBOX", "").strip() == "1":
+    os.environ["SAGA_SANDBOX_ALLOW"] = ",".join([x for x in [os.environ.get("SAGA_SANDBOX_ALLOW", "").strip()] if x]
+                                                + ["emb-neu.example.test:*"])
+
+import db  # noqa: E402
 
 db.wait_ready()
 import auth  # noqa: E402

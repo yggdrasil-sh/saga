@@ -23,6 +23,11 @@ import base64, http.client, io, json, os, re, struct, sys, threading, time, urll
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 os.environ["SAGA_FAVICON_TEST_PUBLIC"] = "127.0.0.2,127.0.0.3,127.0.0.1,10.0.0.1"   # 127.0.0.1/10.x muessen ignoriert werden
+# 2915: im Sandbox-Modus (Testumgebung ab Werk) prueft netguard Namen vor der DNS-Attrappe - deren Namen freigeben (haengt
+# nur hier im Prozess, ohne Netz); alles andere bleibt gesperrt
+if os.environ.get("SAGA_SANDBOX", "").strip() == "1":
+    os.environ["SAGA_SANDBOX_ALLOW"] = ",".join([x for x in [os.environ.get("SAGA_SANDBOX_ALLOW", "").strip()] if x]
+                                                + ["haengt.invalid:*"])
 from itsdangerous import TimestampSigner  # noqa: E402
 from PIL import Image  # noqa: E402
 import auth  # noqa: E402

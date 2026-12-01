@@ -14,6 +14,12 @@ import sys
 import threading
 import time
 
+# 2915: im Sandbox-Modus (Testumgebung ab Werk) prueft netguard Namen vor der Attrappe - deren Namen freigeben (sie loesen
+# nur hier im Prozess auf, ohne Netz); alles andere bleibt gesperrt. Gilt auch fuer den Kindprozess (Interpreter-Ende).
+if os.environ.get("SAGA_SANDBOX", "").strip() == "1":
+    _fakes = [f"{a}.{z}.example:*" for a in "abcx" for z in ("haengt", "schnell", "intern")]
+    os.environ["SAGA_SANDBOX_ALLOW"] = ",".join([x for x in [os.environ.get("SAGA_SANDBOX_ALLOW", "").strip()] if x] + _fakes)
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from saga import netguard  # noqa: E402
 
