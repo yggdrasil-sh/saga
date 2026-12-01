@@ -30,6 +30,7 @@ from saga import ai, ai_chat, avatars, calls, chat, chat_files, federation, horn
 from saga import mfa_gate                   # 2777: strenge 2FA-Sperre (Erlaubnisliste) als Abhaengigkeit jeder Route
 from saga import raum                       # 2956: Raumdisplay (sgr_) - zentrale Sperre ausserhalb /api/raum/v1/
 from saga import raum_koppeln               # 2957: Raumdisplay koppeln (QR mit Vergleichssymbolen)
+from saga import raum_daten                # 2959: Raumdisplay - Zustand, Listen, Kalender, Rueckgaengig, Freigaben
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
 from saga import fed_collab                 # 2.5 (P3-E7): live mitschreiben ueber Servergrenzen (collab1)
@@ -434,3 +435,4 @@ app.include_router(memory.router)            # 2.6 (Bugs-DB 2581): /api/v1/memor
 app.include_router(oauth.router)             # 2.6 (Bugs-DB 2264): OAuth fuer MCP-Clients, /api/account/oauth-apps
 app.include_router(raum_koppeln.router)      # 2.6 (Bugs-DB 2957): Kopplung /api/raum/v1/koppeln/*, /raum/koppeln, /api/settings/raum/koppeln
 app.include_router(raum.router)              # 2.6 (Bugs-DB 2956): Raumdisplay /api/raum/v1/... (nur sgr_), /api/settings/raum...
+app.include_router(raum_daten.router)        # 2.6 (Bugs-DB 2959): /api/raum/v1/{zustand,liste/...,rueckgaengig}, /api/settings/raum/{id}/freigaben

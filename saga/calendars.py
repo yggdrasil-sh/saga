@@ -255,9 +255,11 @@ def api_cal_delete(aid: int, request: Request):
     return JSONResponse({"ok": True}) if n else _bad("not found", 404)
 
 
-def _cal_collect(uid, d0, d1, fresh=False):
+def _cal_collect(uid, d0, d1, fresh=False, only=None):
     """Termine aller angezeigten Kalender des Benutzers in [d0, d1) - fuer Kalender-API und App-Widget.
-    Kalender werden GLEICHZEITIG abgefragt (vorher nacheinander: ~4 s bei mailcow)."""
+    Kalender werden GLEICHZEITIG abgefragt (vorher nacheinander: ~4 s bei mailcow).
+    only (Raumdisplay, Bugs-DB 2959): Menge {(zugang, kalender-adresse)} - genau diese Kalender, ob angezeigt oder nicht
+    (gleicher Zwischenspeicher)."""
     start, end = d0.isoformat(), d1.isoformat()      # fuer den Cache-Schluessel
     t0, t1 = datetime.combine(d0, datetime.min.time(), TZ), datetime.combine(d1, datetime.min.time(), TZ)
     with _db() as c:
@@ -271,7 +273,7 @@ def _cal_collect(uid, d0, d1, fresh=False):
         except (LookupError, hkcal.CalError) as ex:
             errors.append({"account": aid, "error": str(ex) or t("nicht lesbar")}); continue
         for cal in acc["calendars"]:
-            if cal.get("show"):
+            if (cal.get("show") if only is None else (aid, cal.get("href")) in only):
                 jobs.append((aid, acc, pw, cal))
 
     def load(job, key):

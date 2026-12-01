@@ -1,0 +1,569 @@
+"""Raumdisplay: Daten-Endpunkte (Bugs-DB 2959, Plan "Raumdisplay Stufe 1" Abschnitte 1.5 und 3).
+
+Freigaben je Display in raum_device.einstellungen (JSONB, andere Schluessel bleiben unberuehrt):
+  {"listen": [<db-id>, ...], "kalender": ["<zugang>-<kennung>", ...]}
+  - listen: Saga-Datenbanken als Aufgabenquelle (saga.tasksrc, Zuordnung von Text = Titel und Erledigt). Nur
+    Datenbanken mit Zuordnung, auf die der Besitzer beim Speichern Zugriff hat (eigene oder geteilte, ab 'view').
+  - kalender: Kalender der CalDAV-Zugaenge des Besitzers, Kennung wie saga.api_calendar (_cal_key: Zugang + Hash der
+    Kalender-Adresse - die Adresse selbst steht nicht darin).
+  Schreiben nur ueber die Einstellungen des Besitzers (Sitzung + X-Saga, /api/settings/raum/{id}/freigaben); das
+  Zusammenfuehren mit anderen Schluesseln macht Postgres in EINER Anweisung (jsonb ||).
+
+Rechte bei JEDER Display-Anfrage: Freigabe des Displays UND das aktuelle Recht des Besitzers (sharing.Access ueber
+tasksrc._db_row): Lesen ab 'view', Eintrag/Abhaken/Rueckgaengig ab 'edit'. Entzieht jemand dem Besitzer eine geteilte
+Liste, verliert das Display sie sofort (Zustand ohne die Liste, Schreiben 403 raum_entzogen). Antworten:
+  - Liste nicht freigegeben, Besitzer hat aber Zugriff -> 403 raum_nicht_freigegeben
+  - freigegeben, Besitzer hat keinen Zugriff mehr (bzw. keine Aufgabenquelle mehr, Papierkorb, archiviert) -> 403
+    raum_entzogen
+  - freigegeben, Besitzer darf nur lesen -> 403 raum_nur_lesen (Schreiben)
+  - weder freigegeben noch Zugriff (fremde/unbekannte ID), Eintrag nicht in dieser Liste -> 404 raum_nicht_gefunden
+    (gleiche Antwort fuer "gibt es nicht" und "fremd")
+Schreiben laeuft ueber die vorhandenen Wege (tasksrc.add_row / patch_row -> pages.note_create/_note_update: Versionen,
+Live-Kanal, Webhooks, row_done) mit dem Besitzer als Handelndem; Herkunft "raum:<id>" (kein Client hat sie - alle
+Tabs/Geraete des Besitzers bekommen die Aenderung live).
+
+Rueckgaengig: Eintrag/Abhaken liefern ein Token (60 s, einmal, nur fuer dasselbe Display). Saga laeuft in EINEM
+Prozess (run.py: Hauptseite und Admin-Bereich in einem Prozess, docker/entrypoint.sh startet ihn einmal) - die Tokens
+liegen daher im Arbeitsspeicher (ein Neustart verwirft sie, nach 60 s waeren sie ohnehin weg). Vor dem Zuruecknehmen
+gelten Freigabe und Recht erneut; wurde der Eintrag inzwischen geaendert -> 409 raum_konflikt (nie still
+ueberschreiben). Neuer Eintrag: eigene Datenbank -> Papierkorb (pages.note_trash, nur der Eigentuemer darf loeschen);
+geteilte Datenbank mit 'edit' -> als erledigt markieren (loeschen darf dort nur der Eigentuemer der Datenbank).
+
+Kalender nur lesen (Stufe 1), Termine der naechsten 7 Tage ueber saga.calendars._cal_collect (Zwischenspeicher je
+Kalender und Zeitraum, 90 s frisch, bis 30 Min. sofort mit Nachladen im Hintergrund) - dazu hier ein kleiner Speicher
+je Besitzer/Kalenderauswahl (KAL_CACHE_S), damit Displays, die alle 30 s fragen, CalDAV nicht treiben, auch wenn ein
+Kalender gerade nicht antwortet. Fehler eines Kalenders kippen den Zustand nicht (Kalender "erreichbar": false).
+
+Datenschutz: keine Listentexte, Termine oder Tokens in Logs (Fehler nur mit Typ). Rate-Limit je Display fuer
+schreibende Aufrufe (RATE_N je Minute, RATE_H je Stunde; Schutz gegen Schleifen) -> 429 raum_zu_viele."""
+import json
+import re
+import secrets
+import threading
+import time
+from collections import deque
+from datetime import date, datetime, timedelta
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+from db import clean_line, connect as _db
+from saga import tasksrc
+from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
+from saga.raum import Abgelehnt, raum_device
+from saga.sharing import RANK, Access
+
+router = APIRouter()
+
+LISTEN_MAX, KAL_MAX = 10, 10         # Freigaben je Display
+EINTRAEGE_MAX = 50                   # offene Eintraege je Liste im Zustand (darueber: "mehr": true)
+TEXT_MAX = 200                       # Eintrag: Zeichen (laenger -> 400, nicht still kuerzen)
+TITEL_MAX = 120                      # Termin-/Listentitel in der Antwort
+TERMINE_MAX = 40
+TAGE = 7
+KAL_CACHE_S = 60                     # Termine je Besitzer/Kalenderauswahl (auch Fehler) so lange wiederverwenden
+KAL_CACHE_MAX = 200
+UNDO_S = 60
+UNDO_MAX = 2000
+RATE_N, RATE_S = 60, 60.0            # schreibende Aufrufe je Display (eine Minute) ...
+RATE_H, RATE_HS = 600, 3600.0       # ... und je Stunde (Schleife, die knapp unter der Minutengrenze bleibt)
+AUSWAHL_MAX = 200                    # moegliche Listen in der Auswahl
+
+CODE_NICHT_FREIGEGEBEN = "raum_nicht_freigegeben"
+CODE_ENTZOGEN = "raum_entzogen"
+CODE_NUR_LESEN = "raum_nur_lesen"
+CODE_NICHT_GEFUNDEN = "raum_nicht_gefunden"
+CODE_TEXT = "raum_text"
+CODE_ABGELAUFEN = "raum_rueckgaengig_abgelaufen"
+CODE_KONFLIKT = "raum_konflikt"
+CODE_ZU_VIELE = "raum_zu_viele"
+CODE_FREIGABE = "raum_freigabe_ungueltig"
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+def _origin(dev):
+    return f"raum:{dev['id']}"
+
+
+def _nicht_gefunden():
+    return Abgelehnt(404, CODE_NICHT_GEFUNDEN, "not found")
+
+
+# --- Freigaben lesen -----------------------------------------------------------------------------------------------
+def _ints(v):
+    """Gespeicherte Listen-IDs (nur positive Ganzzahlen, ohne Doppelte, hoechstens LISTEN_MAX)."""
+    out = []
+    for x in v if isinstance(v, list) else []:
+        if isinstance(x, int) and not isinstance(x, bool) and 0 < x < 2 ** 63 and x not in out:
+            out.append(x)
+    return out[:LISTEN_MAX]
+
+
+def _keys(v):
+    out = []
+    for x in v if isinstance(v, list) else []:
+        if isinstance(x, str) and 0 < len(x) <= 40 and x not in out:
+            out.append(x)
+    return out[:KAL_MAX]
+
+
+def freigaben(dev):
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    return {"listen": _ints(e.get("listen")), "kalender": _keys(e.get("kalender"))}
+
+
+# --- Listen ----------------------------------------------------------------------------------------------------------
+def _quelle(c, acc, db_id):
+    """-> (eigentuemer, rolle, titel, icon, Mapping) einer aktiven Aufgabenquelle, auf die acc Zugriff hat, sonst None."""
+    d = tasksrc._db_row(c, acc, db_id)
+    if d is None:
+        return None
+    owner, role, title, icon, schema, active = d
+    tm = tasksrc.task_map(schema)
+    if not tm or not active:
+        return None
+    return owner, role, title, icon, tasksrc.Mapping(schema, tm)
+
+
+def _liste(c, dev, lid, schreiben):
+    """Freigabe des Displays + aktuelles Recht des Besitzers -> (eigentuemer, rolle, Mapping) oder Abgelehnt."""
+    acc = Access(c, dev["uid"])
+    if lid not in freigaben(dev)["listen"]:
+        if acc.role(lid):
+            raise Abgelehnt(403, CODE_NICHT_FREIGEGEBEN, t("Diese Liste ist für dieses Raumdisplay nicht freigegeben."))
+        raise _nicht_gefunden()
+    q = _quelle(c, acc, lid)
+    if q is None:
+        raise Abgelehnt(403, CODE_ENTZOGEN, t("Diese Liste steht dem Raumdisplay nicht mehr zur Verfügung."))
+    owner, role, _, _, m = q
+    if schreiben and RANK.get(role, 0) < RANK["edit"]:
+        raise Abgelehnt(403, CODE_NUR_LESEN, t("Diese Liste darf das Raumdisplay nur lesen."))
+    return owner, role, m
+
+
+def _offen(c, owner, db_id, m, n):
+    """Bis zu n offene Zeilen (id, titel) in der Reihenfolge der Datenbank - Erledigt in Postgres ausgewertet; Zeilen
+    mit kaputtem JSON: dann der gewohnte Weg ueber tasksrc._rows."""
+    base = ("SELECT id, title FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL AND archived IS NULL "
+            "AND is_template=0 AND ")
+    if m.kind == "checkbox":
+        done, args = "COALESCE(props::jsonb -> ?, 'null'::jsonb) <> 'true'::jsonb", [m.dp["id"]]
+    else:
+        done, args = "COALESCE(props::jsonb ->> ?, '') <> ALL(?)", [m.dp["id"], list(m.done_ids)]
+    try:
+        with c.savepoint():
+            return c.execute(base + done + " ORDER BY sort NULLS FIRST, created, id LIMIT ?", (owner, db_id, *args, n)).fetchall()
+    except Exception:  # noqa: BLE001 - Eigenschaften ohne gueltiges JSON
+        out = []
+        for rid, title, raw, _ in tasksrc._rows(c, owner, db_id, m, "all", owner):
+            pv = raw if isinstance(raw, dict) else _json_load(raw, {})
+            if isinstance(pv, dict) and not m.is_done(pv):
+                out.append((rid, title))
+                if len(out) >= n:
+                    break
+        return out
+
+
+def _listen_zustand(dev):
+    out = []
+    with _db() as c:
+        acc = Access(c, dev["uid"])
+        for lid in freigaben(dev)["listen"]:
+            q = _quelle(c, acc, lid)
+            if q is None:                       # entzogen, keine Aufgabenquelle mehr, Papierkorb: nicht zeigen
+                continue
+            owner, role, title, icon, m = q
+            rows = _offen(c, owner, lid, m, EINTRAEGE_MAX + 1)
+            out.append({"id": lid, "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
+                        "bearbeiten": RANK.get(role, 0) >= RANK["edit"],
+                        "eintraege": [{"id": r[0], "text": (r[1] or "").strip()[:TEXT_MAX] or t("Unbenannt")}
+                                      for r in rows[:EINTRAEGE_MAX]],
+                        "mehr": len(rows) > EINTRAEGE_MAX})
+    return out
+
+
+def _text(v):
+    if not isinstance(v, str):
+        raise Abgelehnt(400, CODE_TEXT, t("leere Aufgabe"))
+    s = re.sub(r"\s+", " ", clean_line(v)).strip()
+    if not s:
+        raise Abgelehnt(400, CODE_TEXT, t("leere Aufgabe"))
+    if len(s) > TEXT_MAX:
+        raise Abgelehnt(400, CODE_TEXT, t("Text zu lang"))
+    return s
+
+
+def _zeile(c, owner, lid, rid):
+    """Aktive Zeile rid der Liste lid -> (props, titel) oder None."""
+    if isinstance(rid, bool) or not isinstance(rid, int) or not 0 < rid < 2 ** 63:
+        return None
+    r = c.execute("SELECT props, title FROM note WHERE id=? AND uid=? AND parent_id=? AND deleted_at IS NULL "
+                  "AND archived IS NULL AND is_template=0", (rid, owner, lid)).fetchone()
+    return (_json_load(r[0], {}), r[1] or "") if r else None
+
+
+def _ok_or(res):
+    """Antwort der vorhandenen Wege: 200 -> Inhalt, sonst die Antwort selbst (Rechte/Fehler wie im Web)."""
+    if getattr(res, "status_code", 500) != 200:
+        return None, res
+    return json.loads(res.body), None
+
+
+def eintrag(dev, lid, b):
+    text = _text(b.get("text"))
+    with _db() as c:
+        _liste(c, dev, lid, True)
+    d, err = _ok_or(tasksrc.add_row(dev["uid"], lid, {"text": text}, _origin(dev)))
+    if err is not None:
+        return err
+    rid = d["id"]
+    tok = _undo_put(dev, {"art": "eintrag", "liste": lid, "eintrag": rid, "text": text})
+    return JSONResponse({"ok": True, "eintrag": {"id": rid, "text": text}, "rueckgaengig": tok, "gueltig": UNDO_S},
+                        headers=_NO_STORE)
+
+
+def abhaken(dev, lid, b):
+    rid = b.get("eintrag")
+    with _db() as c:
+        owner, _, m = _liste(c, dev, lid, True)
+        z = _zeile(c, owner, lid, rid)
+    if z is None:
+        raise _nicht_gefunden()
+    if m.is_done(z[0]):                         # schon erledigt (Doppel-Tipp): nichts zu tun, nichts zurueckzunehmen
+        return JSONResponse({"ok": True, "schon_erledigt": True, "rueckgaengig": None}, headers=_NO_STORE)
+    d, err = _ok_or(tasksrc.patch_row(dev["uid"], rid, {"done": True}, _origin(dev)))
+    if err is not None:
+        return err
+    tok = _undo_put(dev, {"art": "abhaken", "liste": lid, "eintrag": rid, "prev": d.get("prev"), "wert": d.get("done_value")})
+    return JSONResponse({"ok": True, "rueckgaengig": tok, "gueltig": UNDO_S}, headers=_NO_STORE)
+
+
+# --- Rueckgaengig (Arbeitsspeicher: ein Prozess) -----------------------------------------------------------------
+_undo = {}                                       # token -> (ablauf, display-id, uid, aktion)
+_undo_lock = threading.Lock()
+
+
+def _undo_put(dev, aktion):
+    tok = "rg_" + secrets.token_urlsafe(18)
+    now = time.time()
+    with _undo_lock:
+        for k in [k for k, v in _undo.items() if v[0] <= now]:
+            del _undo[k]
+        if len(_undo) >= UNDO_MAX:              # Notbremse: aelteste zuerst
+            for k, _ in sorted(_undo.items(), key=lambda kv: kv[1][0])[:UNDO_MAX // 4]:
+                del _undo[k]
+        _undo[tok] = (now + UNDO_S, dev["id"], dev["uid"], aktion)
+    return tok
+
+
+def _undo_take(dev, tok):
+    """Token einloesen (genau einmal, nur dasselbe Display, nur innerhalb UNDO_S) -> Aktion oder None. Ein fremdes
+    Display verbraucht das Token nicht."""
+    if not isinstance(tok, str) or not tok.startswith("rg_") or len(tok) > 64:
+        return None
+    with _undo_lock:
+        v = _undo.get(tok)
+        if v is None or v[1] != dev["id"] or v[2] != dev["uid"]:
+            return None
+        del _undo[tok]
+    return v[3] if v[0] > time.time() else None
+
+
+def rueckgaengig(dev, b):
+    a = _undo_take(dev, b.get("token"))
+    if a is None:
+        raise Abgelehnt(410, CODE_ABGELAUFEN, t("Rückgängig ist nicht mehr möglich."))
+    lid, rid = a["liste"], a["eintrag"]
+    with _db() as c:
+        owner, _, m = _liste(c, dev, lid, True)
+        z = _zeile(c, owner, lid, rid)
+    konflikt = Abgelehnt(409, CODE_KONFLIKT, t("Der Eintrag wurde inzwischen geändert – Rückgängig ist nicht mehr möglich."))
+    if z is None:
+        raise konflikt
+    props, title = z
+    if a["art"] == "abhaken":
+        if props.get(m.dp["id"]) != a["wert"]:
+            raise konflikt
+        _, err = _ok_or(tasksrc.patch_row(dev["uid"], rid, {"done": False, "value": a.get("prev")}, _origin(dev)))
+        wirkung = "wieder_offen"
+    else:
+        if title.strip() != a["text"] or m.is_done(props):
+            raise konflikt
+        if owner == dev["uid"]:
+            from saga.pages import note_trash
+            _, err = _ok_or(note_trash(dev["uid"], rid, _origin(dev)))
+            wirkung = "entfernt"
+        else:                                   # geteilte Datenbank: loeschen darf nur ihr Eigentuemer
+            _, err = _ok_or(tasksrc.patch_row(dev["uid"], rid, {"done": True}, _origin(dev)))
+            wirkung = "abgehakt"
+    if err is not None:
+        return err
+    return JSONResponse({"ok": True, "wirkung": wirkung}, headers=_NO_STORE)
+
+
+# --- Rate-Limit (schreibende Aufrufe je Display) -------------------------------------------------------------------
+_rate = {}
+_rate_lock = threading.Lock()
+
+
+def _bremse(dev):
+    now = time.time()
+    with _rate_lock:
+        q = _rate.setdefault(dev["id"], deque())
+        while q and q[0] <= now - RATE_HS:
+            q.popleft()
+        minute = sum(1 for x in reversed(q) if x > now - RATE_S) if len(q) >= RATE_N else len(q)
+        if minute >= RATE_N or len(q) >= RATE_H:
+            raise Abgelehnt(429, CODE_ZU_VIELE, t("Zu viele Anfragen – bitte kurz warten."))
+        q.append(now)
+        if len(_rate) > 5000:                   # verwaiste Displays (lange still) entfernen
+            for k in [k for k, v in _rate.items() if not v or v[-1] <= now - RATE_HS]:
+                _rate.pop(k, None)
+
+
+# --- Kalender (nur lesen) ------------------------------------------------------------------------------------------
+_kal_cache = {}                                  # (uid, kennungen, tag) -> (zeit, (termine, fehler))
+_kal_lock = threading.Lock()
+
+
+def _kalender_des(uid):
+    """{kennung: (zugang, kalender, zugangsname)} aller Kalender der Zugaenge von uid (ohne Passwort)."""
+    from saga import api_calendar
+    out = {}
+    for aid, label, cals in api_calendar._accounts(uid):
+        for cal in cals:
+            if isinstance(cal, dict) and cal.get("href"):
+                out[api_calendar._cal_key(aid, cal["href"])] = (aid, cal, label)
+    return out
+
+
+def _sammeln(uid, want, today):
+    from saga import calendars as C
+    key = (uid, tuple(sorted(want)), today.isoformat())
+    now = time.time()
+    with _kal_lock:
+        hit = _kal_cache.get(key)
+    if hit and now - hit[0] < KAL_CACHE_S:
+        return hit[1]
+    only = {(aid, cal["href"]) for aid, cal, _ in want.values()}
+    try:
+        evs, errors = C._cal_collect(uid, today, today + timedelta(days=TAGE + 1), only=only)
+    except Exception as ex:  # noqa: BLE001 - ein Kalender darf den Zustand nicht kippen
+        print(f"raum: Kalender {type(ex).__name__}", flush=True)
+        evs, errors = [], [{"account": aid, "error": "x"} for aid, _, _ in want.values()]
+    with _kal_lock:
+        if len(_kal_cache) >= KAL_CACHE_MAX:
+            for k, _ in sorted(_kal_cache.items(), key=lambda kv: kv[1][0])[:KAL_CACHE_MAX // 4]:
+                _kal_cache.pop(k, None)
+        _kal_cache[key] = (now, (evs, errors))
+    return evs, errors
+
+
+def _kalender_zustand(dev):
+    from saga import api_calendar
+    keys = freigaben(dev)["kalender"]
+    if not keys:
+        return [], [], False
+    alle = _kalender_des(dev["uid"])
+    want = {k: alle[k] for k in keys if k in alle}     # Zugang entfernt / Kalender abgewaehlt: faellt still weg
+    if not want:
+        return [], [], False
+    now = datetime.now(TZ)
+    today = now.date()
+    evs, errors = _sammeln(dev["uid"], want, today)
+    kal = []
+    for k, (aid, cal, _) in want.items():
+        bad = any(e.get("account") == aid and (not e.get("calendar") or e.get("calendar") == cal.get("name")) for e in errors)
+        kal.append({"id": k, "name": (cal.get("name") or "")[:TITEL_MAX], "farbe": cal.get("color") or "", "erreichbar": not bad})
+    lo, hi = now, now + timedelta(days=TAGE)
+    d0, d1 = today, today + timedelta(days=TAGE)
+    out, mehr = [], False
+    for e in evs:
+        try:
+            if e.get("allday"):
+                s, en = date.fromisoformat(e["start"][:10]), date.fromisoformat(e["end"][:10])
+                if not (s < d1 and en > d0):
+                    continue
+                start, ende = s.isoformat(), en.isoformat()
+            else:
+                s, en = datetime.fromisoformat(e["start"]).astimezone(TZ), datetime.fromisoformat(e["end"]).astimezone(TZ)
+                if not (s < hi and en > lo):
+                    continue
+                start, ende = s.isoformat(), en.isoformat()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(out) >= TERMINE_MAX:
+            mehr = True
+            break
+        out.append({"titel": (e.get("summary") or "").strip()[:TITEL_MAX], "start": start, "ende": ende,
+                    "ganztag": bool(e.get("allday")), "kalender": api_calendar._cal_key(e["account"], e["cal"])})
+    return out, kal, mehr
+
+
+def zustand(dev):
+    termine, kal, mehr = _kalender_zustand(dev)
+    return {"zeit": round(time.time(), 3), "zeitzone": str(getattr(TZ, "key", "UTC")),
+            "heute": datetime.now(TZ).date().isoformat(),
+            "termine": termine, "termine_mehr": mehr, "kalender": kal,
+            "listen": _listen_zustand(dev),
+            "ha_anzeigen": [], "aktionen": []}     # Ticket 5/7 (Home Assistant)
+
+
+# --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
+@router.get("/api/raum/v1/zustand")
+async def api_zustand(dev: dict = Depends(raum_device)):
+    """Alles fuer den Ruhezustand: Zeit, Termine (7 Tage, freigegebene Kalender), offene Eintraege der freigegebenen
+    Listen, Platz fuer HA-Anzeigen/Szenen."""
+    return JSONResponse(await run_in_threadpool(zustand, dev), headers=_NO_STORE)
+
+
+async def _schreiben(request, dev, fn, *args):
+    _bremse(dev)
+    b = await _body(request)
+    if b is None:
+        return JSONResponse({"error": t("ungültige Anfrage"), "code": "raum_anfrage"}, status_code=400, headers=_NO_STORE)
+    return await run_in_threadpool(fn, dev, *args, b)
+
+
+@router.post("/api/raum/v1/liste/{lid}/eintrag")
+async def api_eintrag(lid: int, request: Request, dev: dict = Depends(raum_device)):
+    """{text} -> {ok, eintrag: {id, text}, rueckgaengig, gueltig}"""
+    return await _schreiben(request, dev, eintrag, lid)
+
+
+@router.post("/api/raum/v1/liste/{lid}/abhaken")
+async def api_abhaken(lid: int, request: Request, dev: dict = Depends(raum_device)):
+    """{eintrag: <id>} -> {ok, rueckgaengig, gueltig} bzw. {ok, schon_erledigt: true, rueckgaengig: null}"""
+    return await _schreiben(request, dev, abhaken, lid)
+
+
+@router.post("/api/raum/v1/rueckgaengig")
+async def api_rueckgaengig(request: Request, dev: dict = Depends(raum_device)):
+    """{token} -> {ok, wirkung: wieder_offen | entfernt | abgehakt}"""
+    return await _schreiben(request, dev, rueckgaengig)
+
+
+# --- Einstellungen des Besitzers (Sitzung + X-Saga; Oberflaeche: Ticket 3) ----------------------------------------
+def _eigenes(uid, did):
+    with _db() as c:
+        r = c.execute("SELECT id, uid, einstellungen FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
+    if not r:
+        return None
+    return {"id": r[0], "uid": r[1], "einstellungen": r[2] if isinstance(r[2], dict) else _json_load(r[2], {})}
+
+
+def listen_auswahl(uid):
+    """Moegliche Listen: aktive Datenbanken mit Aufgaben-Zuordnung, eigene und geteilte (ab 'view')."""
+    out = []
+    with _db() as c:
+        acc = Access(c, uid)
+        sql = ("SELECT id FROM note WHERE uid=? AND kind='database' AND deleted_at IS NULL AND archived IS NULL "
+               "AND is_template=0 AND schema LIKE '%\"tasks\"%'")
+        cand = [r[0] for r in c.execute(sql + " ORDER BY updated DESC LIMIT 1000", (uid,)).fetchall()]
+        for o in acc.owners():
+            ids = list(acc.tree(o))
+            if ids:
+                cand += [r[0] for r in c.execute(sql + " AND id = ANY(?)", (o, ids)).fetchall()]
+        for i in cand:
+            q = _quelle(c, acc, i)
+            if q is None:
+                continue
+            owner, role, title, icon, _ = q
+            out.append({"id": i, "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
+                        "eigene": owner == uid, "bearbeiten": RANK.get(role, 0) >= RANK["edit"]})
+            if len(out) >= AUSWAHL_MAX:
+                break
+    return out
+
+
+def kalender_auswahl(uid):
+    return [{"id": k, "name": (cal.get("name") or "")[:TITEL_MAX], "farbe": cal.get("color") or "", "zugang": label or ""}
+            for k, (_, cal, label) in _kalender_des(uid).items()]
+
+
+def _ansicht(uid, dev):
+    fr = freigaben(dev)
+    la, ka = listen_auswahl(uid), kalender_auswahl(uid)
+    lids, kids = {x["id"] for x in la}, {x["id"] for x in ka}
+    return {"listen": fr["listen"], "kalender": fr["kalender"],
+            "auswahl": {"listen": la, "kalender": ka},
+            # gespeichert, aber gerade nicht verfuegbar (Freigabe entzogen, Zugang entfernt ...) - das Display sieht sie nicht
+            "nicht_verfuegbar": {"listen": [i for i in fr["listen"] if i not in lids],
+                                 "kalender": [k for k in fr["kalender"] if k not in kids]},
+            "grenzen": {"listen": LISTEN_MAX, "kalender": KAL_MAX}}
+
+
+def _pruefen(uid, b):
+    """PUT-Koerper -> {schluessel: werte} (nur listen/kalender) oder Fehlerantwort. Jede ID muss jetzt in der Auswahl
+    des Besitzers stehen (fremde, unbekannte, ohne Aufgaben-Zuordnung -> 400)."""
+    bad = JSONResponse({"error": t("Unbekannte oder nicht verfügbare Freigabe."), "code": CODE_FREIGABE}, status_code=400)
+    if not b or any(k not in ("listen", "kalender") for k in b):
+        return None, _bad(t("ungültige Angabe"))
+    teil = {}
+    if "listen" in b:
+        v = b["listen"]
+        if not isinstance(v, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in v):
+            return None, _bad(t("ungültige Angabe"))
+        v = list(dict.fromkeys(v))
+        if len(v) > LISTEN_MAX:
+            return None, _bad(t("Höchstens {n} Freigaben je Display.", n=LISTEN_MAX))
+        with _db() as c:                        # jede ID einzeln (die Auswahl ist auf AUSWAHL_MAX begrenzt)
+            acc = Access(c, uid)
+            if any(not 0 < x < 2 ** 63 or _quelle(c, acc, x) is None for x in v):
+                return None, bad
+        teil["listen"] = v
+    if "kalender" in b:
+        v = b["kalender"]
+        if not isinstance(v, list) or any(not isinstance(x, str) or not 0 < len(x) <= 40 for x in v):
+            return None, _bad(t("ungültige Angabe"))
+        v = list(dict.fromkeys(v))
+        if len(v) > KAL_MAX:
+            return None, _bad(t("Höchstens {n} Freigaben je Display.", n=KAL_MAX))
+        ok = set(_kalender_des(uid)) if v else set()
+        if any(x not in ok for x in v):
+            return None, bad
+        teil["kalender"] = v
+    return teil, None
+
+
+def freigaben_setzen(uid, did, b):
+    teil, err = _pruefen(uid, b)
+    if err is not None:
+        return err
+    with _db() as c, c:
+        # Zusammenfuehren in Postgres: andere Schluessel (Assistentenname, HA-Freigaben ...) bleiben, auch wenn sie
+        # gleichzeitig jemand anderes schreibt
+        n = c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                      "WHERE id=? AND uid=?", (json.dumps(teil), did, uid)).rowcount
+    dev = _eigenes(uid, did) if n else None
+    if dev is None:
+        return _bad("not found", 404)
+    return JSONResponse(_ansicht(uid, dev), headers=_NO_STORE)
+
+
+@router.get("/api/settings/raum/{did}/freigaben")
+def api_freigaben_get(did: int, request: Request):
+    """-> {listen, kalender, auswahl: {listen: [{id, titel, icon, eigene, bearbeiten}], kalender: [{id, name, farbe,
+    zugang}]}, nicht_verfuegbar: {listen, kalender}, grenzen}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    dev = _eigenes(uid, did)
+    if dev is None:
+        return _bad("not found", 404)
+    return JSONResponse(_ansicht(uid, dev), headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/freigaben")
+async def api_freigaben_put(did: int, request: Request):
+    """{listen?: [db-id], kalender?: [kennung]} - nur die genannten Schluessel werden ersetzt -> wie GET."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if b is None:
+        return _bad(t("ungültige Anfrage"))
+    if await run_in_threadpool(_eigenes, uid, did) is None:
+        return _bad("not found", 404)
+    return await run_in_threadpool(freigaben_setzen, uid, did, b)

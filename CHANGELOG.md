@@ -52,6 +52,18 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   weg ist; ein gesperrtes Besitzerkonto antwortet mit 403 `raum_konto_gesperrt` und läuft nach dem Entsperren mit
   demselben Token weiter; fehlt das Token ganz, kommt 401 `raum_anmeldung_fehlt`. Die Berechnung der Symbole steht als
   Spezifikation in `saga/raum_koppeln.py`.
+- **Raumdisplay: Daten-Endpunkte (2959):** `GET /api/raum/v1/zustand` liefert in einem Abruf Serverzeit und Zeitzone,
+  die Termine der nächsten 7 Tage aus den freigegebenen Kalendern (nur lesen; ein nicht erreichbarer Kalender wird als
+  solcher markiert, statt den Zustand zu kippen; CalDAV wird über den vorhandenen Zwischenspeicher und einen kleinen
+  Speicher je Besitzer geschont) und die offenen Einträge der freigegebenen Listen. Listen sind Saga-Datenbanken mit
+  Aufgaben-Zuordnung; `POST …/liste/{id}/eintrag` und `…/abhaken` schreiben über die üblichen Wege (Versionen,
+  Live-Aktualisierung) mit dem Besitzer als Handelndem und geben ein `rueckgaengig`-Token zurück, das
+  `POST …/rueckgaengig` 60 Sekunden lang genau einmal und nur vom selben Display einlöst. Jede Anfrage prüft die
+  Freigabe des Displays und das aktuelle Recht des Besitzers: Wird ihm eine geteilte Liste entzogen, verliert das
+  Display sie sofort (403), fremde IDs geben 404. Schreibende Aufrufe sind je Display begrenzt. Die Freigaben stehen
+  in `raum_device.einstellungen` (`listen`, `kalender`); Besitzer lesen und setzen sie samt Auswahlliste über
+  `/api/settings/raum/{id}/freigaben` (Grundlage für die Einstellungsseite „Meine Raumdisplays“). Listentexte und
+  Termine landen in keinem Log.
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine
