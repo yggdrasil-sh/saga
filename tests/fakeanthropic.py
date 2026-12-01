@@ -8,6 +8,7 @@ Skript: end_turn "OK.". Eintraege:
       eine; vor den Inhalt setzt die Attrappe immer einen thinking-Block (leer wie display "omitted", mit Signatur), ausser
       "ohne_denken": true
   {"status": 429|500|401|529, "retry_after": "0", "nicht_wiederholen": bool}        Fehler im API-Format (x-should-retry: false)
+      dazu optional "typ" (error.type) und "nachricht" (error.message, z. B. eine Meldung, die Teile der Anfrage zitiert)
   {"warten": 3.5}                                                                     vorher warten (Zeitlimit)
 Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
   - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
@@ -175,7 +176,8 @@ class H(BaseHTTPRequestHandler):
             kopf = {"retry-after": str(item.get("retry_after", "0"))}
             if item.get("nicht_wiederholen"):
                 kopf["x-should-retry"] = "false"
-            return self._json(st, {"type": "error", "error": {"type": typ, "message": "Attrappe"}}, kopf)
+            typ = item.get("typ") or typ
+            return self._json(st, {"type": "error", "error": {"type": typ, "message": item.get("nachricht") or "Attrappe"}}, kopf)
         content = []
         if not item.get("ohne_denken"):
             content.append({"type": "thinking", "thinking": "", "signature": "sig-" + secrets.token_hex(12)})

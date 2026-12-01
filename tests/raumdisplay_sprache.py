@@ -811,6 +811,130 @@ def part_inproc_gespraech(l_ein):
         raum_ki.UHR = alt_uhr
 
 
+def part_datenschutz_fehler(l_ein):
+    """Pruefer (2961): Fehlerpfade mit Marker in der Aeusserung und in einem Listeneintrag - weder in stdout/stderr noch
+    in einem Log-Eintrag (auch nicht, wenn jemand den SDK-Logger auf DEBUG stellt), noch in der Antwort ausser dem
+    eigenen Werkzeug-Ergebnis. HTTP-Teil: dieselben Faelle gegen das Server-Log."""
+    import contextlib
+    import io
+    import logging
+    from starlette.requests import Request
+    from saga import raum, raum_daten, raum_ki
+    m = "rsf" + secrets.token_hex(4)
+    did, tok = display(A, "DS-Fehler", [l_ein])
+    m_ref = "rsg" + secrets.token_hex(4)          # Vergleich: derselbe Weg ohne Sprach-Endpunkt
+    mkrow(A, l_ein, f"Fehlereintrag {m}")
+    mkrow(A, l_ein, f"Vergleichseintrag {m_ref}")
+    dev, _, _ = raum.aufloesen(tok)
+
+    class Fang(logging.Handler):
+        def __init__(self):
+            super().__init__(logging.DEBUG)
+            self.zeilen = []
+
+        def emit(self, rec):
+            try:
+                self.zeilen.append(rec.getMessage() + " " + (logging.Formatter().formatException(rec.exc_info) if rec.exc_info else ""))
+            except Exception:  # noqa: BLE001
+                self.zeilen.append(repr(rec.msg) + repr(rec.args))
+
+    def gefangen(fn):
+        fang, out, err = Fang(), io.StringIO(), io.StringIO()
+        root = logging.getLogger()
+        alt = root.level
+        root.addHandler(fang)
+        root.setLevel(logging.DEBUG)
+        logging.getLogger("anthropic").setLevel(logging.DEBUG)       # jemand dreht den SDK-Logger auf - _client stellt zurueck
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                r = fn()
+        finally:
+            root.removeHandler(fang)
+            root.setLevel(alt)
+        return r, out.getvalue() + err.getvalue() + "\n".join(fang.zeilen)
+
+    def api(b):
+        body = json.dumps(b).encode()
+
+        async def receive():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        async def run():
+            req = Request({"type": "http", "method": "POST", "path": "/api/raum/v1/sprache", "headers": [(b"content-type", b"application/json")],
+                           "query_string": b""}, receive)
+            return await raum_ki.api_sprache(req, dict(dev))
+        r = asyncio.run(run())
+        return r.status_code, json.loads(r.body)
+
+    faelle = [("API 500", [{"status": 500, "nicht_wiederholen": True}], 502),
+              ("API 400 mit zitierter Anfrage", [{"status": 400, "typ": "invalid_request_error",
+                                                   "nachricht": f"messages.0.content.1.text: Die Person sagt: {m} ungueltig"}], 502)]
+    for name, sk, want in faelle:
+        reset()
+        skript(*sk)
+        (s, d), cap = gefangen(lambda: inproc(dev, {"text": f"Sag mal {m} bitte"}))
+        ok(f"Fehlerpfad {name} (im Prozess): {want}, Marker weder in Ausgabe/Log noch in der Antwort ({s})",
+           s == want and m not in cap and m not in json.dumps(d, ensure_ascii=False) and "Traceback" not in cap, (d, cap[-400:]))
+    alt_t = raum_ki.TIMEOUT_S
+    raum_ki.TIMEOUT_S = 1.0
+    try:
+        reset()
+        skript({"warten": 2.5}, {"warten": 2.5})
+        (s, d), cap = gefangen(lambda: inproc(dev, {"text": f"Langsam {m}"}))
+        ok(f"Fehlerpfad Zeitlimit (im Prozess): 502 zeit, Marker nicht in Ausgabe/Log ({s}, {d.get('grund')})",
+           s == 502 and d.get("grund") == "zeit" and m not in cap, cap[-400:])
+    finally:
+        raum_ki.TIMEOUT_S = alt_t
+    alt_offen = raum_daten._offen
+
+    def kaputt(*a, **k):
+        raise RuntimeError(f"kaputt {m}")
+    raum_daten._offen = kaputt
+    try:
+        reset()
+        skript(msg(tu("liste_lesen", liste="Einkauf"), stop="tool_use"), msg(text("Ging nicht.")))
+        (s, d), cap = gefangen(lambda: inproc(dev, {"text": f"Lies vor {m}"}))
+        rq = anfragen()
+        tr = tool_results(rq[1]) if len(rq) > 1 else []
+        ok(f"Ausnahme im Werkzeug (Meldung mit Marker): is_error ohne Meldung, Log nur Typ und Zeile ({s})",
+           s == 200 and tr and tr[0].get("is_error") is True and m not in json.dumps(tr, ensure_ascii=False)
+           and m not in cap and "RuntimeError" in cap, (tr, cap[-400:]))
+    finally:
+        raum_daten._offen = alt_offen
+    alt_lage = raum_ki.lage
+
+    def lage_kaputt(dv):
+        raise RuntimeError(f"lage {m}")
+    raum_ki.lage = lage_kaputt
+    try:
+        reset()
+        (s, d), cap = gefangen(lambda: api({"text": f"Hallo {m}"}))
+        ok(f"Ausnahme bis zum Endpunkt: 500 raum_ki_fehler, Log nur Typ und Zeile ({s})",
+           s == 500 and code(d) == raum_ki.CODE_FEHLER and m not in cap and m not in json.dumps(d) and "RuntimeError" in cap, (d, cap[-400:]))
+    finally:
+        raum_ki.lage = alt_lage
+    ok("SDK-Logger nach dem Aufruf wieder auf WARNING", logging.getLogger("anthropic").level == logging.WARNING)
+    # dieselben Fehler ueber HTTP gegen das Server-Log
+    for name, sk, _ in faelle:
+        reset()
+        skript(*sk)
+        sprich(tok, f"Sag mal {m} bitte")
+    reset()
+    skript(msg(tu("liste_lesen", liste="Einkauf"), stop="tool_use"), msg(text("Gelesen.")))
+    sprich(tok, "Was steht auf der Einkaufsliste")
+    time.sleep(1)
+    logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
+    if logf and os.path.exists(logf):
+        log = open(logf, encoding="utf-8", errors="replace").read()
+        ok(f"Server-Log nach Fehlerpfaden ohne Marker ({log.count(m)})", m not in log and "Traceback" not in log,
+           [ln for ln in log.splitlines() if m in ln][:3])
+    else:
+        skip("Server-Log nach Fehlerpfaden: kein SAGA_SERVER_LOG")
+    h, h_ref = table_hits(m), table_hits(m_ref)
+    ok(f"Marker der Fehlerpfade nur, wo auch ein gleich angelegter Eintrag steht ({sorted(h)} <= {sorted(h_ref)})",
+       set(h) <= set(h_ref) and all(h[k] <= h_ref[k] for k in h), (h, h_ref))
+
+
 def _url_mit(u):
     from saga import raum_ki
     alt = os.environ.get(raum_ki.TEST_URL_ENV)
@@ -947,6 +1071,7 @@ def main():
         part_datenschutz(tok_d, l_ein)
         part_ha(l_ein, l_fam)
         part_inproc_gespraech(l_ein)
+        part_datenschutz_fehler(l_ein)
         ok(f"Attrappe: insgesamt keine Verstoesse ({fehler()})", fehler() == [])
     finally:
         proc.terminate()
