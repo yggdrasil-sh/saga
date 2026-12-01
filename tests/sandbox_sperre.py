@@ -338,6 +338,47 @@ def proben():
 
 
 # =====================================================================================================================
+# 2b. Datenbank per Name (Docker Compose: POSTGRES_HOST=db) - psycopg loest den Namen mit socket.getaddrinfo auf
+# =====================================================================================================================
+DBNAME_PROBE = r"""
+import json, socket
+from saga import sandbox
+calls = {"n": 0}
+real = sandbox._REAL["getaddrinfo"]
+def counting(*a, **k):
+    calls["n"] += 1
+    raise socket.gaierror(socket.EAI_NONAME, "Attrappe")
+sandbox._REAL["getaddrinfo"] = counting
+out = {}
+for h, p in (("sbx-db.example", 6543), ("sbx-db.example", 443), ("partner.sbx.example", 6543)):
+    n0 = calls["n"]
+    try:
+        socket.getaddrinfo(h, p)
+    except socket.gaierror as e:
+        pass
+    out[f"{h}:{p}"] = calls["n"] - n0
+print(json.dumps(out))
+"""
+
+
+def db_name():
+    def run(extra):
+        e = dict(child_env(True), **extra)
+        r = subprocess.run([sys.executable, "-c", DBNAME_PROBE], cwd=APP, env=e, capture_output=True, text=True, timeout=60)
+        lines = [x for x in r.stdout.splitlines() if x.startswith("{")]
+        return (json.loads(lines[-1]) if lines else {"fehler": r.stderr[-300:]}), r.stderr
+    d, log = run({"DATABASE_URL": "postgresql://saga@sbx-db.example:6543/saga"})
+    ok("DB-Name aus DATABASE_URL: aufloesbar (nur Port der DB), andere Namen weiter ohne DNS",
+       d.get("sbx-db.example:6543") == 1 and d.get("sbx-db.example:443") == 0 and d.get("partner.sbx.example:6543") == 0, (d, log[-300:]))
+    e = {"POSTGRES_HOST": "sbx-db.example", "POSTGRES_PORT": "6543"}
+    d, log = run(dict(e, DATABASE_URL=""))
+    ok("DB-Name aus POSTGRES_HOST/PORT (ohne DATABASE_URL): aufloesbar", d.get("sbx-db.example:6543") == 1
+       and d.get("partner.sbx.example:6543") == 0, (d, log[-300:]))
+    d, log = run({"DATABASE_URL": "postgresql://saga@/saga?host=/tmp&port=6543"})
+    ok("Unix-Socket in DATABASE_URL: kein Name freigegeben", d.get("sbx-db.example:6543") == 0, (d, log[-300:]))
+
+
+# =====================================================================================================================
 # 3. Server mit Foederationspartner, Push-Abo, Webhook, CalDAV-Konto, Embedding-Dienst
 # =====================================================================================================================
 def secret():
@@ -634,6 +675,7 @@ def kindprozesse():
 try:
     startpruefung()
     proben()
+    db_name()
     server_probe()
     kindprozesse()
 finally:

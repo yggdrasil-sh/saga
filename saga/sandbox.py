@@ -91,6 +91,37 @@ _ALLOW_NAME = {}                         # name -> {port|None}
 for _h, _p in ALLOW:
     _a = _ip(_h)
     (_ALLOW_IP.setdefault(_a, set()) if _a is not None else _ALLOW_NAME.setdefault(_h, set())).add(_p)
+
+
+def _db_names():
+    """Namen der Datenbank-Hosts (DATABASE_URL bzw. POSTGRES_HOST/PORT wie db.py) -> [(name, port)]. psycopg loest sie
+    selbst mit socket.getaddrinfo auf (z. B. 'db' in Docker Compose ueber den Docker-DNS) - ohne Freigabe faende Saga im
+    Sandbox-Modus die Datenbank nicht. IP-Literale und Unix-Sockets brauchen keine Freigabe (libpq verbindet in C)."""
+    url = os.environ.get("DATABASE_URL")
+    try:
+        if url:
+            from psycopg.conninfo import conninfo_to_dict
+            d = conninfo_to_dict(url)
+            hosts = str(d.get("host") or os.environ.get("PGHOST") or "")
+            ports = str(d.get("port") or os.environ.get("PGPORT") or "")
+        else:
+            hosts, ports = os.environ.get("POSTGRES_HOST", "db"), os.environ.get("POSTGRES_PORT", "5432")
+    except Exception:  # noqa: BLE001 - unlesbare Adresse: db.py meldet den Fehler selbst
+        return []
+    pl = [p.strip() for p in ports.split(",")] if ports else []
+    out = []
+    for i, h in enumerate(x.strip() for x in hosts.split(",")):
+        n = h.lower().rstrip(".")
+        if not n or n.startswith("/") or n.startswith("@") or n[1:2] == ":" or _ip(n) is not None:
+            continue
+        p = pl[i] if i < len(pl) else (pl[0] if len(pl) == 1 else "")
+        out.append((n, int(p) if p.isdigit() else 5432))
+    return out
+
+
+if ON:                                   # 2915 Pruefung: Datenbank per Name (Docker Compose: POSTGRES_HOST=db) erreichbar
+    for _h, _p in _db_names():
+        _ALLOW_NAME.setdefault(_h, set()).add(_p)
 _RESOLVED = {}                           # IP eines erlaubten Namens -> {port|None} (aus getaddrinfo)
 _lock = threading.Lock()
 STATS = {"since": time.time(), "blocked": 0, "kinds": {}, "last": None, "suppressed": 0}
