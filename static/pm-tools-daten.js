@@ -26,7 +26,7 @@
     if (!H || !W || !W.DatabaseTool) return false;
 
     H.register('database', H.fromEditorJs(W.DatabaseTool, {
-      known: ['db', 'view', 'views', 'hide_title', 'hide_tabs'],
+      known: ['db', 'view', 'views', 'hide_title', 'hide_tabs', 'fresh'],   // 2686: fresh nicht per Regel 0 halten - save() laesst es nach dem ersten Laden weg
       // Alte Einbettung ohne eigene Ansichten: makeDbView legt sie nach dem Laden einmal im Block ab (wie in Editor.js,
       // saveViews(vs, true) -> inst.quiet) - kein Bedienschritt, also kein Undo-Schritt und kein Speichern (quiet: geht
       // mit der naechsten Aenderung mit). Nur dieser Aufruf ist still. Bugs-DB 2374: vorher galt jede Aenderung, die

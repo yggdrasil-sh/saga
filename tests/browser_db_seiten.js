@@ -94,6 +94,17 @@ const N = 37;
   await until(async () => (await titles(E1)).includes(''));
   ok('D: + Neu: neue (leere) Zeile ist sichtbar, Leiste "Seite 4 von 4" (38 Zeilen)', (await titles(E1)).includes('') && /Seite 4 von 4/.test(await txt(E1 + ' .db-pager')) && /von 38/.test(await txt(E1 + ' .db-pager')), await txt(E1 + ' .db-pager'));
 
+  // E: Marke fresh wird verbraucht - nach der naechsten echten Block-Aenderung (Titel ausblenden) stehen im Block die Ansicht
+  // mit page_size 10 und KEIN fresh mehr (beide Editoren; Tiptap: Regel 0 haelt unbekannte Felder, fresh muss "known" sein)
+  await p.click(E1 + ' .db-gear');
+  const hcb = p.locator('.vs-row.vs-check', { hasText: 'Datenbanktitel anzeigen' }).locator('input');
+  await hcb.waitFor({ timeout: 5000 }); await hcb.uncheck(); await p.keyboard.press('Escape');
+  const e1d = await until(async () => {
+    const b = JSON.parse((await api('GET', '/api/notes/' + pg)).body || '{}').blocks || [];
+    const d = (b.find((x) => x.id === 'e1') || {}).data || {}; return d.hide_title ? d : null;
+  }, 10000);
+  ok('E: Marke verbraucht: Block hat Ansicht mit page_size 10, kein fresh', !!e1d && Array.isArray(e1d.views) && e1d.views[0] && e1d.views[0].page_size === 10 && !('fresh' in e1d), e1d);
+
   // Vollansicht: Einstellung im Menue
   await p.goto(BASE + '/notes?t=' + Date.now() + '#' + db);
   await p.waitForSelector('.db-row', { timeout: 15000 });

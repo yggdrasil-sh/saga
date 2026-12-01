@@ -4928,11 +4928,12 @@
     // ids = Zeilen-IDs in Anzeigereihenfolge -> { a, b } (Zeilenbereich der Seite) oder null (nicht blaettern); setzt pagerNode
     function paging(ids) {
       pagerNode = null; pagerInfo = null;
+      var go = DB.goRow; DB.goRow = null;               // nur beim naechsten Zeichnen gueltig (sonst springt spaeter eine alte Zeile)
       var size = pageSize(); if (!size) return null;
       var v = curView(), sig = JSON.stringify([v.id, v.type, v.filters || [], v.sorts || [], v.group || '', v.group_status || '', v.sub || '', size, DB.q || '']);
       if (sig !== PG.sig) { PG.sig = sig; PG.page = 0; }
       var n = ids.length, pages = Math.max(1, Math.ceil(n / size));
-      if (DB.goRow != null) { var k = ids.indexOf(DB.goRow); if (k >= 0) PG.page = Math.floor(k / size); DB.goRow = null; }   // neue Zeile: ihre Seite zeigen
+      if (go != null) { var k = ids.indexOf(go); if (k >= 0) PG.page = Math.floor(k / size); }   // neue Zeile: ihre Seite zeigen
       PG.page = Math.max(0, Math.min(PG.page, pages - 1));
       var a = PG.page * size, b = Math.min(n, a + size);
       pagerInfo = { page: PG.page, pages: pages, total: n };
