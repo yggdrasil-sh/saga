@@ -39,6 +39,12 @@ import sys
 import tempfile
 import time
 
+# 2915: im Sandbox-Modus (Testumgebung ab Werk) prueft netguard Namen vor der DNS-Attrappe (Dns) - deren Namen freigeben
+# (loesen nur hier im Prozess auf); alles andere bleibt gesperrt
+if os.environ.get("SAGA_SANDBOX", "").strip() == "1":
+    os.environ["SAGA_SANDBOX_ALLOW"] = ",".join([x for x in [os.environ.get("SAGA_SANDBOX_ALLOW", "").strip()] if x]
+                                                + [f"{n}.example.test:*" for n in ("whisper", "meta", "meta6")])
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ki as K  # noqa: E402
 

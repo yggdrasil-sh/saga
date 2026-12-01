@@ -33,10 +33,16 @@ import sys
 import time
 import urllib.parse
 
-from itsdangerous import TimestampSigner
+# 2915: im Sandbox-Modus (Testumgebung ab Werk) prueft netguard Namen vor der DNS-Attrappe (2494) - deren Namen freigeben
+# (loest nur hier im Prozess auf; Verbindungen zu den Attrappen-IPs bleiben gesperrt); alles andere bleibt gesperrt
+if os.environ.get("SAGA_SANDBOX", "").strip() == "1":
+    os.environ["SAGA_SANDBOX_ALLOW"] = ",".join([x for x in [os.environ.get("SAGA_SANDBOX_ALLOW", "").strip()] if x]
+                                                + ["modell.example.test:*"])
 
-import auth
-import db
+from itsdangerous import TimestampSigner  # noqa: E402
+
+import auth  # noqa: E402
+import db  # noqa: E402
 
 db.wait_ready()
 from db import connect  # noqa: E402
