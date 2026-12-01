@@ -284,6 +284,29 @@ def raum_trennen():
     ok(f"2991: POST /api/raum/v1/entkoppeln mit sgr_ ohne zweiten Faktor -> 200, Eintrag weg ({st})", st == 200 and jget(raw) == {"ok": True} and gone(did), raw)
     st, hd, raw = tr(tok)
     ok(f"... nochmal: Token weg -> 401 raum_entkoppelt, nicht gesperrt ({st})", st == 401 and jget(raw).get("code") == "raum_entkoppelt", raw)
+    # Pruefung 2991: sgr_ zusammen mit der Sitzung des gesperrten Kontos passiert die Sperre - geloescht wird nur das
+    # Display dieses Tokens, die Sitzung bleibt unberuehrt (kein Set-Cookie) und weiter gesperrt
+    da, ta = raum.anlegen("zs-plain", "Sperre-Ses-A")
+    db_, tb = raum.anlegen("zs-plain", "Sperre-Ses-B")
+    ses = {"Cookie": "saga=" + ck("zs-plain"), "X-Saga": "1"}
+    st, hd, raw = tr(ta, extra=ses)
+
+    def ses_of(cookies):
+        """Inhalt der zurueckgesetzten Sitzung (SessionMiddleware signiert sie bei jeder Antwort neu) oder None."""
+        for v in cookies:
+            if v.startswith("saga="):
+                return json.loads(base64.b64decode(S.unsign(v[5:].split(";")[0])))
+        return None
+    sd = ses_of(hd["_cookies"])
+    ok(f"2991: sgr_ + gesperrte Sitzung -> 200, nur dieses Display weg, Sitzung unveraendert ({st})", st == 200 and gone(da)
+       and not gone(db_) and (sd is None or (sd.get("uid") == "zs-plain" and not {"mfa_setup", "mfa_next"} & set(sd))),
+       (raw, sd))
+    st, hd, raw = tr("sgr_" + secrets.token_urlsafe(32), extra=ses)
+    ok(f"... unbekanntes sgr_ + gesperrte Sitzung -> 401 raum_entkoppelt, anderes Display bleibt ({st})", st == 401
+       and jget(raw).get("code") == "raum_entkoppelt" and not gone(db_), raw)
+    st, hd, raw = req("GET", "/api/raum/v1/zustand", dict(ses, Authorization="Bearer " + tb))
+    ok(f"... andere Raum-Route mit sgr_ + gesperrter Sitzung weiter gesperrt ({st})", blocked(st, jget(raw)), raw)
+    raum.entkoppeln("zs-plain", db_)
     # gesperrtes Display, gesperrtes Konto, Admin-Schalter aus: trotzdem
     did2, tok2 = raum.anlegen("zs-plain", "Sperre-Raum2")
     raum.sperren("zs-plain", did2, True)
