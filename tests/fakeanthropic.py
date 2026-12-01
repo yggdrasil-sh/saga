@@ -7,7 +7,7 @@ Skript: end_turn "OK.". Eintraege:
   {"content": [...], "stop_reason": "end_turn"|"tool_use"|"max_tokens"|"refusal"}   Nachricht; tool_use ohne id bekommt
       eine; vor den Inhalt setzt die Attrappe immer einen thinking-Block (leer wie display "omitted", mit Signatur), ausser
       "ohne_denken": true
-  {"status": 429|500|401|529, "retry_after": "0"}                                   Fehler im API-Format
+  {"status": 429|500|401|529, "retry_after": "0", "nicht_wiederholen": bool}        Fehler im API-Format (x-should-retry: false)
   {"warten": 3.5}                                                                     vorher warten (Zeitlimit)
 Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
   - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
@@ -172,8 +172,10 @@ class H(BaseHTTPRequestHandler):
         if item.get("status"):
             st = int(item["status"])
             typ = {429: "rate_limit_error", 401: "authentication_error", 529: "overloaded_error"}.get(st, "api_error")
-            return self._json(st, {"type": "error", "error": {"type": typ, "message": "Attrappe"}},
-                              {"retry-after": str(item.get("retry_after", "0")), "x-should-retry": "false" if item.get("nicht_wiederholen") else "true"})
+            kopf = {"retry-after": str(item.get("retry_after", "0"))}
+            if item.get("nicht_wiederholen"):
+                kopf["x-should-retry"] = "false"
+            return self._json(st, {"type": "error", "error": {"type": typ, "message": "Attrappe"}}, kopf)
         content = []
         if not item.get("ohne_denken"):
             content.append({"type": "thinking", "thinking": "", "signature": "sig-" + secrets.token_hex(12)})

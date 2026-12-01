@@ -601,16 +601,17 @@ def table_hits(mark):
 
 def part_datenschutz(tok, l_ein):
     m_ref, m_eintrag, m_nur = ("rsr" + secrets.token_hex(4), "rse" + secrets.token_hex(4), "rsn" + secrets.token_hex(4))
-    s, d, _, _ = call("POST", f"/api/raum/v1/liste/{l_ein}/eintrag", tok, {"text": f"Referenz {m_ref}"})
-    erlaubt = set(table_hits(m_ref))           # so sieht ein normaler Eintrag des Displays aus (gleicher Weg wie das Werkzeug)
-    ok(f"Referenz-Eintrag ueber /api/raum/v1/liste/.../eintrag ({s}, {sorted(erlaubt)})", s == 200 and "note" in erlaubt, d)
+    # so sieht ein normaler Eintrag des Displays aus (gleicher Weg wie das Werkzeug; abgeleitete Daten entstehen spaeter)
+    s0, d0, _, _ = call("POST", f"/api/raum/v1/liste/{l_ein}/eintrag", tok, {"text": f"Referenz {m_ref}"})
     reset()
     skript(msg(tu("liste_hinzufuegen", liste="Einkauf", eintraege=[f"Hafermilch {m_eintrag}"]), stop="tool_use"), msg(text("Ist drauf.")))
     s, d, _, _ = sprich(tok, f"Bitte setz Hafermilch {m_eintrag} auf die Einkaufsliste")
     reset()
     skript(msg(text("Es ist spät.")))
     s2, _, _, _ = sprich(tok, f"Wie spät ist es {m_nur} eigentlich")
-    time.sleep(0.5)
+    time.sleep(3)
+    erlaubt = set(table_hits(m_ref))
+    ok(f"Referenz-Eintrag ueber /api/raum/v1/liste/.../eintrag ({s0}, {sorted(erlaubt)})", s0 == 200 and "note" in erlaubt, d0)
     h_e, h_n = table_hits(m_eintrag), table_hits(m_nur)
     ok(f"Marker gesprochen ({s}, {s2}); gewollter Eintrag nur in den Tabellen eines normalen Eintrags ({sorted(h_e)} <= {sorted(erlaubt)})",
        s == 200 and s2 == 200 and h_e and set(h_e) <= erlaubt, (h_e, erlaubt))
@@ -774,15 +775,20 @@ def part_inproc_gespraech(l_ein):
            and g3 not in raum_ki._gespraeche)
         did, tok = display(A, "Grenzen", [l_ein])
         dev, _, _ = raum.aufloesen(tok)
-        ids = [inproc(dev, {"text": f"Neu {i}"})[1].get("gespraech") for i in range(4)]
+        ids = []
+        for i in range(4):
+            jetzt[0] += 1
+            ids.append(inproc(dev, {"text": f"Neu {i}"})[1].get("gespraech"))
         ok(f"hoechstens {raum_ki.GESPRAECHE_JE_DISPLAY} Verlaeufe je Display ({raum_ki.anzahl_gespraeche(did)})",
            raum_ki.anzahl_gespraeche(did) == raum_ki.GESPRAECHE_JE_DISPLAY and ids[-1] in raum_ki._gespraeche and ids[0] not in raum_ki._gespraeche)
         g = ids[-1]
         for i in range(raum_ki.NACHRICHTEN_MAX):
+            jetzt[0] += 1
             _, d = inproc(dev, {"text": f"Weiter {i}", "gespraech": g})
             if d.get("gespraech") != g:
                 break
-        ok(f"Verlauf mit mehr als {raum_ki.NACHRICHTEN_MAX} Nachrichten wird nicht weitergefuehrt (Schritt {i})", d.get("gespraech") != g, d)
+        ok(f"Verlauf mit mehr als {raum_ki.NACHRICHTEN_MAX} Nachrichten wird nicht weitergefuehrt (Schritt {i})",
+           d.get("gespraech") != g and i == (raum_ki.NACHRICHTEN_MAX - 2) // 2, d)
         raum.sperren(A, did, True)
         ok("Sperren loescht die Verlaeufe", raum_ki.anzahl_gespraeche(did) == 0)
         raum.sperren(A, did, False)
