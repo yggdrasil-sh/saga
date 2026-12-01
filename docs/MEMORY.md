@@ -302,7 +302,12 @@ Neustart übersteht:
   sonst 400. **Warum:** Der Hook ruft recall bei jeder Eingabe; die so eingeblendeten Zeilen bekamen den Nutzlos-Abzug,
   obwohl niemand nach ihnen gefragt hatte. **Übergang:** Alte `ein_ew`-Werte (mit Hook-Anteil) werden nicht
   zurückgerechnet, sie klingen mit der Halbwertszeit ab (nach 2 Halbwertszeiten = 28 Tagen noch 25 %); bis dahin dämpft
-  `dauer_max` 0,25 statt 0,5 den Abzug.
+  `dauer_max` 0,25 statt 0,5 den Abzug. Ganz ohne Abzug ist eine alte Zeile erst, wenn `ein_ew` unter `dauer_ein_min` fällt
+  (bei `ein_ew` 80 nach gut 4 Halbwertszeiten, rund 56 Tagen), solange keine neuen ausdrücklichen Abrufe dazukommen.
+  Kalibrierung (bge-m3, `tools/evals/gedaechtnis_kalibrieren.py`, simulierte Dauerbrenner in 40 % der Abrufe):
+  `dauer_max` 0,5 → 0,25 lässt Trefferquote@5 und Platz 1 gleich (A 0,902/0,941, B 0,884/0,870), die Fundorte kommen
+  aber öfter ungefragt (Anteil der Plätze A 0,093 → 0,140 = wie ohne Abzug, B 0,049 → 0,076; Fehltreffer je Frage A
+  0,08 → 0,14). Der Preis des Übergangs; nach dem Abklingen kann `dauer_max` wieder steigen (je Konto `memory.weights`).
 - **`recall_used`**: je neu gemeldeter id (wie `hits`, §4.3) `gen_ew + 1`.
 - **Anfangswerte** (einmalig in Migration 44): aus `mem_trace` der letzten 30 Tage, abgeklungen mit 14 Tagen –
   `treffer` → `ein_ew`, `genutzt` → `gen_ew`, Zahl der Spuren → `n`. Spuren gibt es nur, wo der Schattenmodus an war
