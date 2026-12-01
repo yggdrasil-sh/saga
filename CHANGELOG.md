@@ -86,6 +86,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   ohne Ton zu lesen oder zu senden, bis der Besitzer den neuen Hinweis bestätigt. Hinter nginx gilt
   `proxy_request_buffering off` jetzt auch für diesen Pfad (Anleitung, Upgrade-Hinweis, Admin › KI-Assistent ›
   „Diktat“, wo jetzt auch steht, dass Raumdisplays den Dienst unabhängig von der KI-Gruppe nutzen können).
+- **Raumdisplay: Rückgängig löscht den selbst angelegten Eintrag auch in einer fremden geteilten Liste (2989):** Hat das
+  Display einen Eintrag in einer Liste angelegt, die einem anderen Konto gehört (Bearbeitungsrecht), landet er bei
+  „Rückgängig“ innerhalb der 60 Sekunden im Papierkorb der Listen-Eigentümerin (wiederherstellbar, Live-Aktualisierung
+  wie beim normalen Löschen) statt nur abgehakt zu werden. Bedingungen: nur genau diese Zeile aus dem Token und vom
+  selben Display, unverändert seit dem Anlegen (sonst 409), das Bearbeitungsrecht gilt zur Zeit des Rückgängigmachens
+  noch; hat die Zeile inzwischen Unterseiten, wird sie wie bisher nur abgehakt. Das Löschen im Web bleibt dem Eigentümer
+  vorbehalten, es gibt keinen allgemeinen Löschweg für Displays (`pages.note_trash_raum_zeile`, nur von diesem Weg).
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

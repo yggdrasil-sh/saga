@@ -1611,6 +1611,26 @@ def note_trash(uid, nid, origin=None):
     return JSONResponse({"deleted": len(ids), "trash": True})
 
 
+def note_trash_raum_zeile(by, owner, lid, nid, pruefe, origin=None):
+    """ENGE Ausnahme nur fuer Rueckgaengig des Raumdisplays (saga.raum_daten): eine vom Display selbst angelegte Zeile der
+    Liste lid (Eigentuemer owner, by hat dort Bearbeitungsrecht - prueft der Aufrufer) in den Papierkorb des Eigentuemers.
+    Kein allgemeiner Loeschweg, note_trash bleibt dem Eigentuemer vorbehalten. pruefe(props, titel) laeuft in der
+    Transaktion unter Zeilensperre (kein Zeitfenster zu einer Aenderung). -> "ok" | "konflikt" (Zeile weg/geaendert)
+    | "nein" (hat aktive Unterseiten: fremde Inhalte werden nie mitgeloescht)."""
+    with _db() as c, c:
+        r = c.execute("SELECT props, title FROM note WHERE id=? AND uid=? AND parent_id=? AND deleted_at IS NULL "
+                      "AND archived IS NULL AND is_template=0 FOR UPDATE", (nid, owner, lid)).fetchone()
+        if r is None or not pruefe(_json_load(r[0], {}), r[1] or ""):
+            return "konflikt"
+        if c.execute("SELECT 1 FROM note WHERE parent_id=? AND uid=? AND deleted_at IS NULL LIMIT 1", (nid, owner)).fetchone():
+            return "nein"
+        now = time.time()
+        c.execute("UPDATE note SET deleted_at=? WHERE id=? AND uid=?", (now, nid, owner))
+        announce_tree(c, owner, nid, [nid], by, now, True, origin=origin)
+        tree_changed(c, owner, [nid], "trashed", origin)
+    return "ok"
+
+
 @router.post("/api/notes/search")
 async def api_note_search(request: Request):
     """Volltextsuche in Titel, Tags und Inhalt (POST: Suchbegriff landet nicht im Log).

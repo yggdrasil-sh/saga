@@ -26,8 +26,9 @@ Rueckgaengig: Eintrag/Abhaken liefern ein Token (60 s, einmal, nur fuer dasselbe
 Prozess (run.py: Hauptseite und Admin-Bereich in einem Prozess, docker/entrypoint.sh startet ihn einmal) - die Tokens
 liegen daher im Arbeitsspeicher (ein Neustart verwirft sie, nach 60 s waeren sie ohnehin weg). Vor dem Zuruecknehmen
 gelten Freigabe und Recht erneut; wurde der Eintrag inzwischen geaendert -> 409 raum_konflikt (nie still
-ueberschreiben). Neuer Eintrag: eigene Datenbank -> Papierkorb (pages.note_trash, nur der Eigentuemer darf loeschen);
-geteilte Datenbank mit 'edit' -> als erledigt markieren (loeschen darf dort nur der Eigentuemer der Datenbank).
+ueberschreiben). Neuer Eintrag: eigene Datenbank -> Papierkorb (pages.note_trash); geteilte Datenbank mit 'edit' -> genau diese
+unveraenderte Zeile in den Papierkorb des Eigentuemers (pages.note_trash_raum_zeile, enge Ausnahme nur hierfuer; das
+Web-note_trash bleibt dem Eigentuemer vorbehalten), nur wenn die Zeile aktive Unterseiten hat: als erledigt markieren.
 
 Kalender nur lesen (Stufe 1), Termine der naechsten 7 Tage ueber saga.calendars._cal_collect (Zwischenspeicher je
 Kalender und Zeitraum, 90 s frisch, bis 30 Min. sofort mit Nachladen im Hintergrund) - dazu hier ein kleiner Speicher
@@ -298,9 +299,20 @@ def rueckgaengig(dev, b):
             from saga.pages import note_trash
             _, err = _ok_or(note_trash(dev["uid"], rid, _origin(dev)))
             wirkung = "entfernt"
-        else:                                   # geteilte Datenbank: loeschen darf nur ihr Eigentuemer
-            _, err = _ok_or(tasksrc.patch_row(dev["uid"], rid, {"done": True}, _origin(dev)))
-            wirkung = "abgehakt"
+        else:
+            # fremde geteilte Liste (Bearbeitungsrecht eben geprueft): die selbst angelegte, unveraenderte Zeile darf das
+            # Display innerhalb der 60 s wirklich loeschen (Papierkorb des Eigentuemers, wiederherstellbar). Nur diese eine
+            # Zeile, kein allgemeiner Loeschweg. Rueckfall auf Abhaken nur, wenn das Loeschen aus anderem Grund nicht geht.
+            from saga.pages import note_trash_raum_zeile
+            res = note_trash_raum_zeile(dev["uid"], owner, lid, rid,
+                                        lambda p, t_: t_.strip() == a["text"] and not m.is_done(p), _origin(dev))
+            if res == "konflikt":
+                raise konflikt
+            if res == "ok":
+                err, wirkung = None, "entfernt"
+            else:
+                _, err = _ok_or(tasksrc.patch_row(dev["uid"], rid, {"done": True}, _origin(dev)))
+                wirkung = "abgehakt"
     if err is not None:
         return err
     return JSONResponse({"ok": True, "wirkung": wirkung}, headers=_NO_STORE)

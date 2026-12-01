@@ -9,8 +9,8 @@
 - Eintrag/Abhaken wirken in der Datenbank (Besitzer als Handelnder, Live-Kanal ueber die normalen Wege); Text-Grenzen;
   nicht freigegeben -> 403 raum_nicht_freigegeben; fremde/unbekannte Liste, fremder Eintrag -> 404 (gleiche Antwort);
   nur Ansichtsrecht -> 403 raum_nur_lesen; Freigabe dem Besitzer entzogen -> 403 raum_entzogen.
-- Rueckgaengig: innerhalb 60 s (Abhaken -> vorheriger Wert, eigener Eintrag -> Papierkorb, Eintrag in geteilter Liste ->
-  abgehakt), zweimal, von einem anderen Display (verbraucht nichts), abgelaufen, Konflikt nach fremder Aenderung,
+- Rueckgaengig: innerhalb 60 s (Abhaken -> vorheriger Wert, eigener Eintrag -> Papierkorb, selbst angelegter Eintrag in fremder geteilter
+  Liste -> ebenfalls Papierkorb des Eigentuemers, nur ohne Unterseiten, sonst abgehakt), zweimal, von einem anderen Display (verbraucht nichts), abgelaufen, Konflikt nach fremder Aenderung,
   Rechte zur Zeit des Zuruecknehmens.
 - Gesperrtes Display -> 403 raum.CODE_GESPERRT; Rate-Limit schreibender Aufrufe -> 429 raum_zu_viele.
 - Kalender (Radicale der Testumgebung, HK_TEST_CALDAV): nur freigegebene Kalender erscheinen (auch ein in Saga
@@ -361,8 +361,14 @@ def run():
     s, d, _ = zustand(t1)
     ok("... fehlt im Zustand", f"Butter {MARK}" not in (texte(d, l_ein) or []), texte(d, l_ein))
     s, d, _ = undo(t1, tok_fam)
-    ok(f"Rueckgaengig Eintrag in geteilter Liste (nur Bearbeiten) -> abgehakt ({s}, {d.get('wirkung')})",
-       s == 200 and d.get("wirkung") == "abgehakt" and note(fam_rid)["props"].get("ok") is True and not note(fam_rid)["deleted"], d)
+    ok(f"Rueckgaengig Eintrag in geteilter Liste (nur Bearbeiten) -> wirklich entfernt ({s}, {d.get('wirkung')})",
+       s == 200 and d.get("wirkung") == "entfernt" and note(fam_rid)["deleted"] and note(fam_rid)["props"].get("ok") is not True, d)
+    s, d, raw = call("GET", "/api/trash", BB)
+    ok(f"... liegt im Papierkorb der Eigentuemerin (wiederherstellbar), nicht im Papierkorb des Displays-Besitzers ({s})",
+       s == 200 and fam_rid in [x.get("id") for x in d.get("_") or []] and call("GET", "/api/trash", A)[1].get("_") is not None
+       and fam_rid not in [x.get("id") for x in call("GET", "/api/trash", A)[1].get("_") or []], raw[:300])
+    s, d, _ = call("POST", f"/api/trash/{fam_rid}/restore", BB)
+    ok(f"... Eigentuemerin kann die Zeile wiederherstellen ({s})", s == 200 and not note(fam_rid)["deleted"], d)
     for name, body in (("unbekanntes Token", {"token": "rg_" + secrets.token_urlsafe(18)}), ("kein Token", {}), ("Zahl", {"token": 5})):
         s, d, _ = call("POST", "/api/raum/v1/rueckgaengig", t2, body)
         ok(f"Rueckgaengig {name} -> 410 ({s})", s == 410 and code(d) == RD.CODE_ABGELAUFEN, d)
@@ -378,6 +384,50 @@ def run():
     call("PATCH", f"/api/notes/{r_u}", A, {"title": "Anders"})
     s, d, _ = undo(t1, tok_u)
     ok(f"Rueckgaengig Eintrag nach Umbenennen -> 409, Zeile bleibt ({s})", s == 409 and not note(r_u)["deleted"], d)
+
+    # --- Rueckgaengig in fremder geteilter Liste: enge Bedingungen -------------------------------------------------
+    s, d, _ = eintrag(t1, l_fam, "Geaendert")
+    tok_g, r_g = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    call("PATCH", f"/api/notes/{r_g}", BB, {"title": "Anders (BB)"})
+    s, d, _ = undo(t1, tok_g)
+    ok(f"fremde Liste: Zeile geaendert -> 409 {RD.CODE_KONFLIKT}, nicht geloescht, nicht abgehakt ({s})",
+       s == 409 and code(d) == RD.CODE_KONFLIKT and not note(r_g)["deleted"] and note(r_g)["props"].get("ok") is not True, d)
+    s, d, _ = eintrag(t1, l_fam, "Schon erledigt")
+    tok_e, r_e = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    call("PATCH", f"/api/notes/{r_e}", BB, {"props": {"ok": True}})
+    s, d, _ = undo(t1, tok_e)
+    ok(f"fremde Liste: Zeile inzwischen erledigt -> 409, nicht geloescht ({s})", s == 409 and not note(r_e)["deleted"], d)
+    s, d, _ = eintrag(t1, l_fam, "Herabgestuft")
+    tok_h, r_h = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    share(BB, l_fam, A, "view")
+    s, d, _ = undo(t1, tok_h)
+    ok(f"fremde Liste: Recht auf 'nur lesen' herabgestuft -> 403 {RD.CODE_NUR_LESEN}, nichts geloescht ({s})",
+       s == 403 and code(d) == RD.CODE_NUR_LESEN and not note(r_h)["deleted"] and note(r_h)["props"].get("ok") is not True, d)
+    s, d, _ = call("DELETE", f"/api/notes/{r_h}", A)
+    ok(f"fremde Liste: Web-Loeschen (note_trash) durch Nicht-Eigentuemer bleibt verboten ({s})", s in (403, 404) and not note(r_h)["deleted"], d)
+    share(BB, l_fam, A, "edit")
+    s, d, _ = call("DELETE", f"/api/notes/{r_h}", A)
+    ok(f"... auch mit Bearbeitungsrecht ({s})", s in (403, 404) and not note(r_h)["deleted"], d)
+    s, d, _ = eintrag(t1, l_fam, "Anderes Display")
+    tok_o, r_o = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    s, d, _ = undo(t2, tok_o)
+    ok(f"fremde Liste: Rueckgaengig von einem anderen Display -> 410, nichts geloescht ({s})",
+       s == 410 and not note(r_o)["deleted"], d)
+    s, d, _ = abhaken(t1, l_fam, r_o)
+    s2, d2, _ = undo(t1, tok_o)
+    ok(f"fremde Liste: zwischenzeitlich abgehakt -> Rueckgaengig 409, nicht geloescht ({s}, {s2})",
+       s2 == 409 and not note(r_o)["deleted"], d2)
+    s, d, _ = eintrag(t1, l_fam, "Mit Unterseite")
+    tok_u2, r_u2 = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    s, d, _ = call("POST", "/api/notes", BB, {"parent_id": r_u2, "title": "Unterseite der Eigentuemerin"})
+    sub = d.get("id")
+    s, d, _ = undo(t1, tok_u2)
+    ok(f"fremde Liste: Zeile hat aktive Unterseite -> Rueckfall auf Abhaken, nichts geloescht ({s}, {d.get('wirkung')})",
+       s == 200 and d.get("wirkung") == "abgehakt" and not note(r_u2)["deleted"] and not note(sub)["deleted"]
+       and note(r_u2)["props"].get("ok") is True, d)
+    s, d, _ = eintrag(t1, l_fam, f"Frisch {MARK}")
+    tok_fr, r_fr = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    t_fr = time.time()
 
     # --- Freigabe dem Besitzer entzogen -----------------------------------------------------------------------------
     s, d, _ = eintrag(t1, l_fam, "Vor dem Entzug")
@@ -471,6 +521,13 @@ def run():
     if wait > 0:
         print(f"... warte {wait:.0f} s auf das Ablaufen des Rueckgaengig-Tokens", flush=True)
         time.sleep(wait)
+    w2 = 61.5 - (time.time() - t_fr)
+    if w2 > 0:
+        time.sleep(w2)
+    n_fr = note(r_fr)
+    s, d, _ = undo(t1, tok_fr)
+    ok(f"fremde Liste: Rueckgaengig nach 60 s -> 410, Zeile bleibt ({s})", s == 410 and code(d) == RD.CODE_ABGELAUFEN
+       and n_fr and not note(r_fr)["deleted"] and note(r_fr)["props"].get("ok") is not True, d)
     n_before = note(rows_of(l_ein).get("x" * 200, 0) or 0)
     s, d, _ = undo(t1, tok_200)
     ok(f"Rueckgaengig nach 60 s -> 410 {RD.CODE_ABGELAUFEN}, Eintrag bleibt ({s})", s == 410 and code(d) == RD.CODE_ABGELAUFEN
