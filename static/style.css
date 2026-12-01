@@ -3672,3 +3672,8 @@ a.kb-line-v:hover{text-decoration:underline}
 .adm-indent{padding-left:14rem}   /* 2.6 (2581): Zeile unter den Feldern, buendig mit Haken und Knoepfen */
 @media (max-width:720px){.adm-indent{padding-left:0}}
 .adm-table tr.apps-old td{background:color-mix(in srgb,var(--danger,#c0392b) 12%,transparent)}
+/* 2686: Blaettern in Datenbank-Ansichten */
+.db-pager{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.5rem .6rem;color:var(--muted);font-size:var(--fs-sm,.85rem)}
+.db-pager .db-pg-pos{color:var(--fg)}
+.db-pager .db-pg-range{margin-left:auto}
+.db-pager .db-pg-btn:disabled{opacity:.45;cursor:default}

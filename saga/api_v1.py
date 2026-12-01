@@ -668,6 +668,8 @@ def _view_out(v, s):
           if isinstance(x, dict) and (x.get("pid") == "title" or x.get("pid") in byid)]
     if so:
         out["sorts"] = so
+    if v.get("page_size"):                       # 2686: Eintraege pro Seite (nur Anzeige; query_database nutzt es nicht als Standard-limit)
+        out["page_size"] = v["page_size"]
     return out
 
 

@@ -61,6 +61,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   letzten 30 Tage (nur wo der Schattenmodus an war). `recall_eval` misst `dauerbrenner_anteil` jetzt über diese Zähler
   (neue Gewichte `dauer_ein_min` 5, `dauer_notbremse` 0,20) und listet je Dauerbrenner `ein_ew`, `gen_ew`, `anteil_abrufe`.
   Migration rein additiv, vorher Backup; Rückweg auf eine ältere Version nur über dieses Backup. Siehe docs/MEMORY.md 4.5.
+- **Datenbank-Ansichten blättern (2686, Web):** In **⚙ Ansicht** gibt es für Tabelle, Liste und Galerie die Einstellung **Einträge pro Seite**
+  (Alle, 10, 25, 50, 100; je Ansicht, Server-Feld `page_size` in der Ansichts-Konfiguration, keine Migration). Unter der Ansicht
+  steht eine Leiste „‹ Zurück · Seite 2 von 14 · Weiter ›“ mit „11–20 von 137“; Filter, Sortierung, Suche und Gruppierung setzen auf
+  Seite 1 zurück, eine neu angelegte Zeile springt auf ihre Seite. Die Rechenzeile (Summen) und Formeln mit `prev`/`next` rechnen
+  weiter über alle gefilterten bzw. alle Zeilen. Bestehende Ansichten bleiben unverändert auf „Alle“; nur **neu eingebettete**
+  Datenbank-Blöcke starten mit 10 pro Seite (Marke `fresh` im Block, wird beim ersten Öffnen verbraucht). `/rows` liefert
+  weiter alle Zeilen (Apps nutzen `limit`/`offset`), die API v1 nennt `page_size` je Ansicht; `query_database` bleibt unverändert
+  (die Einstellung ist dort kein Standard-`limit`). Ältere Apps ignorieren das Feld.
 - **Gedächtnis: Herkunft und Vertrauensstufe je Erinnerung (2819):** `remember` hat den neuen Parameter `herkunft` (Person, Marin,
   Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; Standard Marin) für die optionale Auswahl-Spalte „Herkunft“; dazu schreibt
   der Server beim Anlegen den Kanal (Weg und Token) in die optionale Text-Spalte „Kanal“. recall-Treffer (MCP, REST) tragen

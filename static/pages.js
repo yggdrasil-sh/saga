@@ -4218,7 +4218,11 @@
       if (stored && stored.length) return cleanViews(JSON.parse(JSON.stringify(stored)));
       // Erste Einbettung / alte Einbettung: nur die Ansicht uebernehmen, die der Block gerade zeigt
       var cur = OPTS.getView && OPTS.getView(), base = DB.schema.views.find(function (v) { return v.id === cur; }) || DB.schema.views[0];
-      return [JSON.parse(JSON.stringify(base))];
+      var nv = JSON.parse(JSON.stringify(base));
+      // 2686: frisch eingebettete Datenbank (Marke fresh, nur beim Einbetten gesetzt): Tabelle/Liste/Galerie mit 10 Eintraegen pro Seite.
+      // Alte Einbettungen ohne Ansichten im Block und die Datenbank selbst bleiben unveraendert.
+      if (OPTS.isFresh && OPTS.isFresh() && (nv.type === 'table' || nv.type === 'list' || nv.type === 'gallery') && !nv.page_size) nv.page_size = 10;
+      return [nv];
     }
     function lockedHint() { HK.toast(T('🔒 Die Datenbank ist gesperrt – unter „⚙ Ansicht“ entsperren.')); }
     function setLocked(on) { DB.schema.locked = on || undefined; if (!on) delete DB.schema.locked; saveSchema().then(renderDb); HK.toast(on ? T('🔒 Datenbank gesperrt') : T('🔓 Datenbank entsperrt')); }
@@ -4912,6 +4916,54 @@
     // Enter im Namen der letzten Zeile legt die naechste an. Was bis dahin weitergetippt wird, sammelt typeAhead
     // und landet danach im neuen Namen (sonst ging es verloren bzw. haengte sich an die alte Zeile).
     var typeAhead = null, tableV = null, FRESH = {};
+    // 2686: Blaettern (view.page_size: 10/25/50/100, fehlt = alle). Der Browser hat alle Zeilen und alle Formelwerte (der Server
+    // rechnet prev/next/cumsum ueber die ganze Menge) - hier wird nur der Ausschnitt der gefilterten, sortierten Liste gezeigt.
+    // Die Rechenzeile (Summen) bleibt bei allen gefilterten Zeilen. Filter/Sortierung/Suche/Gruppierung aendern -> Seite 1.
+    var PG = { sig: '', page: 0 }, pagerNode = null, pagerInfo = null;
+    var PAGE_SIZES = [10, 25, 50, 100];
+    function pageSize() {
+      var v = curView();
+      return (v.type === 'table' || v.type === 'list' || v.type === 'gallery') && PAGE_SIZES.indexOf(v.page_size) >= 0 ? v.page_size : 0;
+    }
+    // ids = Zeilen-IDs in Anzeigereihenfolge -> { a, b } (Zeilenbereich der Seite) oder null (nicht blaettern); setzt pagerNode
+    function paging(ids) {
+      pagerNode = null; pagerInfo = null;
+      var size = pageSize(); if (!size) return null;
+      var v = curView(), sig = JSON.stringify([v.id, v.type, v.filters || [], v.sorts || [], v.group || '', v.group_status || '', v.sub || '', size, DB.q || '']);
+      if (sig !== PG.sig) { PG.sig = sig; PG.page = 0; }
+      var n = ids.length, pages = Math.max(1, Math.ceil(n / size));
+      if (DB.goRow != null) { var k = ids.indexOf(DB.goRow); if (k >= 0) PG.page = Math.floor(k / size); DB.goRow = null; }   // neue Zeile: ihre Seite zeigen
+      PG.page = Math.max(0, Math.min(PG.page, pages - 1));
+      var a = PG.page * size, b = Math.min(n, a + size);
+      pagerInfo = { page: PG.page, pages: pages, total: n };
+      if (pages > 1) pagerNode = pagerBar(PG.page, pages, a, b, n);
+      return { a: a, b: b };
+    }
+    function goPage(p) { PG.page = p; renderDb(); }
+    function pagerBar(page, pages, a, b, n) {
+      var bar = el('nav', 'db-pager'); bar.setAttribute('aria-label', T('Seiten'));
+      function btn(txt, to, dis) {
+        var x = el('button', 'btn btn-sm db-pg-btn', txt); x.type = 'button'; x.disabled = dis;
+        x.addEventListener('click', function () { goPage(to); }); return x;
+      }
+      bar.appendChild(btn(T('‹ Zurück'), page - 1, page <= 0));
+      var pos = el('span', 'db-pg-pos', T('Seite {n} von {m}', { n: page + 1, m: pages })); pos.setAttribute('aria-live', 'polite'); bar.appendChild(pos);
+      bar.appendChild(btn(T('Weiter ›'), page + 1, page >= pages - 1));
+      bar.appendChild(el('span', 'db-pg-range', T('{a}–{b} von {n}', { a: a + 1, b: b, n: n })));
+      return bar;
+    }
+    // Eintraege (Gruppenkopf | Zeile) auf den Zeilenbereich der Seite kuerzen; ein Gruppenkopf bleibt, wenn eine Zeile der Gruppe auf der Seite steht
+    function pageItems(all) {
+      var ids = all.filter(function (it) { return it.r; }).map(function (it) { return it.r.id; });
+      var pr = paging(ids); if (!pr) return all;
+      var out = [], head = null, i = 0;
+      all.forEach(function (it) {
+        if (!it.r) { head = it; return; }
+        if (i >= pr.a && i < pr.b) { if (head) { out.push(head); head = null; } out.push(it); }
+        i++;
+      });
+      return out;
+    }
     // Nr. 148: Esc im leeren Namen einer gerade angelegten, noch leeren Zeile nimmt sie wieder weg (Papierkorb)
     function dropFresh(r) {
       delete FRESH[r.id];
@@ -4948,7 +5000,7 @@
       if (bi) { typeAhead = null; bi.focus(); return Promise.resolve(); }
       return api('POST', '/api/notes', { parent_id: DB.id, title: '', props: props || undefined }).then(function (d) {
         DB.rows.push({ id: d.id, title: '', icon: '', props: props || {}, updated: d.updated, created: d.updated });
-        FRESH[d.id] = true; wgSoon();
+        FRESH[d.id] = true; wgSoon(); DB.goRow = d.id;
         renderDb();
         var inp = BOX.querySelector('tr[data-id="' + d.id + '"] .db-title-in');
         if (!inp && tableV) {                // lange Tabelle: neue Zeile ausserhalb des Ausschnitts -> einsetzen und hinscrollen
@@ -4987,14 +5039,14 @@
     }
 
     function renderDb() {
-      var box = BOX; box.textContent = ''; box.classList.toggle('db-ro', ro()); tableV = null; renderGen++;
+      var box = BOX; box.textContent = ''; box.classList.toggle('db-ro', ro()); tableV = null; pagerNode = null; pagerInfo = null; renderGen++;
       if (OPTS.embedded && headOn('title')) box.appendChild(embedHead());
       if (OPTS.embedded) { box.setAttribute('role', 'region'); box.setAttribute('aria-label', label(byId(DB.id) || {})); }   // D09: Name auch ohne sichtbaren Titel
       box.appendChild(viewBar());
       var vt = curView().type;
       if (vt === 'board') { box.appendChild(renderBoard()); return; }
-      if (vt === 'list') { var L = renderList(); box.appendChild(L); if (L.vlist) L.vlist.update(); return; }
-      if (vt === 'gallery') { box.appendChild(renderGallery()); return; }
+      if (vt === 'list') { var L = renderList(); box.appendChild(L); if (pagerNode) box.appendChild(pagerNode); if (L.vlist) L.vlist.update(); return; }
+      if (vt === 'gallery') { box.appendChild(renderGallery()); if (pagerNode) box.appendChild(pagerNode); return; }
       if (vt === 'calendar') { box.appendChild(renderCalendar()); return; }
       if (vt === 'chart') { box.appendChild(renderChart()); return; }
       if (vt === 'timeline') { box.appendChild(renderTimeline()); return; }
@@ -5074,9 +5126,10 @@
       var add = el('th', 'db-th db-th-add'); var ab = el('button', 'db-add-col', '+'); ab.type = 'button'; ab.title = T('Spalte hinzufügen');
       ab.setAttribute('aria-label', T('Spalte hinzufügen')); ab.addEventListener('click', function () { addColumn(ab); }); if (!locked() && !ro()) add.appendChild(ab); hr.appendChild(add);
       thead.appendChild(hr); tb.appendChild(thead);
-      var body = el('tbody'), items = [], V = null;
+      var body = el('tbody'), items = [], V = null, all = [];
       // Eintraege (Gruppenkopf | Zeile) erst sammeln: kurze Tabellen setzen alle ein, lange nur den Ausschnitt (vlist)
-      eachGrouped(sortedRows(), function (o, n, g) { items.push({ o: o, n: n, g: g }); }, function (r) { items.push({ r: r }); });
+      eachGrouped(sortedRows(), function (o, n, g) { all.push({ o: o, n: n, g: g }); }, function (r) { all.push({ r: r }); });
+      items = pageItems(all);
       function mkHead(it) {
         var gr = el('tr', 'db-grow'), gd = el('td'); gd.colSpan = vis.length + 2;
         gd.appendChild(it.o ? groupChip(it.o, it.g) : el('span', 'board-none', T('Ohne {name}', { name: it.g.name }))); gd.appendChild(el('span', 'board-n', String(it.n)));
@@ -5111,6 +5164,9 @@
           else { var rows = [].slice.call(body.querySelectorAll('tr.db-row')); nx = rows[rows.indexOf(tr) + 1]; }
           var ni = nx && nx.querySelector('.db-title-in');
           if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); return; }
+          if (pagerInfo && pagerInfo.page < pagerInfo.pages - 1) {      // 2686: letzte Zeile der Seite -> naechste Seite, erste Zeile
+            goPage(pagerInfo.page + 1); var f1 = BOX.querySelector('.db-title-in'); if (f1) f1.focus(); return;
+          }
           if (!ti.value.trim()) return;                          // leere letzte Zeile: einfach stehen bleiben
           typeAhead = ''; newRow();
         });
@@ -5161,7 +5217,7 @@
       var tf = el('tfoot'), fr = el('tr'), fd = el('td'); fd.colSpan = vis.length + 2;
       var nr = el('button', 'db-new-row', T('+ Neu')); nr.type = 'button'; nr.addEventListener('click', newRow); nr.hidden = ro();
       fd.appendChild(nr); fr.appendChild(fd); tf.appendChild(fr); tf.appendChild(calcRow(vis, tv)); tb.appendChild(tf);
-      scroll.appendChild(tb); box.appendChild(scroll); scrollHints(scroll);
+      scroll.appendChild(tb); box.appendChild(scroll); scrollHints(scroll); if (pagerNode) box.appendChild(pagerNode);
       if (V) V.update();
       if (freeze) tb.hkStick();
     }
@@ -5332,6 +5388,10 @@
           if (v.type === 'table' || v.type === 'list' || v.type === 'timeline') row(T('Gruppieren'), sel([['', T('nicht gruppieren')]].concat(sels), v.group, function (x) { if (x) v.group = x; else delete v.group; commit(); }));
           row(T('Öffnen als'), sel([['side', '◨ ' + T('Seitenansicht rechts')], ['left', '◧ ' + T('Seitenansicht links')], ['center', '▣ ' + T('Mittig')], ['page', '▭ ' + T('Ganze Seite')]], v.open || 'side',
             function (x) { if (x === 'side') delete v.open; else v.open = x; commit(); }));
+          if (v.type === 'table' || v.type === 'list' || v.type === 'gallery') {           // 2686: Blaettern
+            row(T('Einträge pro Seite'), sel([['', T('Alle')]].concat(PAGE_SIZES.map(function (n) { return [String(n), String(n)]; })), v.page_size ? String(v.page_size) : '',
+              function (x) { if (x) v.page_size = +x; else delete v.page_size; commit(); }));
+          }
           if (v.type === 'calendar') {
             var dps = DB.schema.props.filter(function (p) { return p.type === 'date' || AUTO[p.type]; }).map(function (p) { return [p.id, p.name]; });
             row(T('Datum aus'), sel(dps.length ? dps : [['', T('– keine Datumsspalte –')]], v.date_by, function (x) { if (x) v.date_by = x; commit(); }));
@@ -5860,8 +5920,9 @@
     }
     function openRow(r) { return function () { openRowUI(r.id); }; }
     function renderList() {
-      var wrap = el('div', 'dbl'), items = [], vp = visibleProps();
-      eachGrouped(sortedRows(), function (o, n, g) { items.push({ o: o, n: n, g: g }); }, function (r) { items.push({ r: r }); });
+      var wrap = el('div', 'dbl'), items = [], all = [], vp = visibleProps();
+      eachGrouped(sortedRows(), function (o, n, g) { all.push({ o: o, n: n, g: g }); }, function (r) { all.push({ r: r }); });
+      items = pageItems(all);
       function mk(i) {
         var it = items[i], r = it.r;
         if (!r) {
@@ -5894,7 +5955,9 @@
     function renderGallery() {
       var g = el('div', 'dbg' + (curView().card ? ' dbg-' + curView().card : ''));
       var nb = el('button', 'dbg-new', T('+ Neu')); nb.type = 'button'; nb.addEventListener('click', function () { newRow(); }); g.appendChild(nb);
-      chunked(sortedRows(), function (r) {
+      var grows = sortedRows(), gpr = paging(grows.map(function (r) { return r.id; }));
+      if (gpr) grows = grows.slice(gpr.a, gpr.b);
+      chunked(grows, function (r) {
         var c = tint(el('div', 'dbg-card'), r); c.dataset.id = r.id; c.tabIndex = 0; c.setAttribute('role', 'button');
         var pv = el('div', 'dbg-prev');
         if (r.preview) { var im = el('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = thumb(r.preview, 640); im.alt = ''; pv.appendChild(im); }
@@ -6828,7 +6891,7 @@
   // hide_title / hide_tabs (2.5): Kopf des Blocks ausblendbar (wie Notion "Datenbanktitel / Ansichts-Reiter anzeigen")
   function DatabaseTool(o) {
     var d = o.data || {};
-    this.data = { db: d.db || null, view: d.view || null, views: Array.isArray(d.views) ? d.views : null, hide_title: !!d.hide_title, hide_tabs: !!d.hide_tabs };
+    this.data = { db: d.db || null, view: d.view || null, views: Array.isArray(d.views) ? d.views : null, hide_title: !!d.hide_title, hide_tabs: !!d.hide_tabs, fresh: !!d.fresh };
   }
   DatabaseTool.toolbox = { title: T('Datenbank'),
     icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>' };
@@ -6849,11 +6912,11 @@
       var sel = el('select', 'flt-val'); sel.setAttribute('aria-label', T('Datenbank wählen'));
       var o0 = el('option', null, dbs.length ? T('– bestehende wählen –') : T('noch keine Datenbank')); o0.value = ''; sel.appendChild(o0);
       dbs.forEach(function (p) { var o = el('option', null, (ti(p.icon) || '🗃️') + ' ' + label(p)); o.value = p.id; sel.appendChild(o); });
-      sel.addEventListener('change', function () { if (!sel.value) return; self.data.db = +sel.value; self.data.view = null; self.mark(); self.draw(); });
+      sel.addEventListener('change', function () { if (!sel.value) return; self.data.db = +sel.value; self.data.view = null; self.data.views = null; self.data.fresh = true; self.mark(); self.draw(); });
       var nb = el('button', 'btn', T('+ Neue Datenbank hier')); nb.type = 'button';
       nb.addEventListener('click', function () {
         api('POST', '/api/notes', { kind: 'database', title: T('Neue Datenbank'), icon: '🗃️', parent_id: S.cur ? S.cur.id : null, link: false })
-          .then(function (d) { return loadList().then(function () { self.data.db = d.id; self.mark(); self.draw(); }); })
+          .then(function (d) { return loadList().then(function () { self.data.db = d.id; self.data.fresh = true; self.mark(); self.draw(); }); })
           .catch(function (err) { HK.toast(T('Datenbank nicht angelegt: {err}', { err: err.message })); });
       });
       pick.appendChild(sel); pick.appendChild(nb); w.appendChild(pick); return;
@@ -6863,13 +6926,15 @@
       getView: function () { return self.data.view; },
       setView: function (v) { self.data.view = v; self.mark(); },
       getViews: function () { return self.data.views; },
-      saveViews: function (vs, initial) { self.data.views = JSON.parse(JSON.stringify(vs)); if (initial) { if (self.quiet) self.quiet(); } else self.mark(); },
+      isFresh: function () { return !!self.data.fresh; },
+      saveViews: function (vs, initial) { self.data.views = JSON.parse(JSON.stringify(vs)); delete self.data.fresh; if (initial) { if (self.quiet) self.quiet(); } else self.mark(); },
       getHead: function () { return { title: !self.data.hide_title, tabs: !self.data.hide_tabs }; },
       setHead: canEdit() ? function (k, on) { self.data[k === 'title' ? 'hide_title' : 'hide_tabs'] = !on; self.mark(); } : null });
     this.inst.load(this.data.db);
   };
   DatabaseTool.prototype.save = function () {
     var o = { db: this.data.db, view: this.data.view, views: this.data.views };
+    if (this.data.fresh && !(this.data.views || []).length) o.fresh = true;     // 2686: noch nie geoeffnet -> erste Ansicht mit 10 pro Seite
     if (this.data.hide_title) o.hide_title = true;
     if (this.data.hide_tabs) o.hide_tabs = true;
     return o;

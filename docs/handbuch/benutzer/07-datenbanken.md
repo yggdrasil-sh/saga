@@ -107,6 +107,13 @@ wechselst du das **Layout**:
 **Spalten fixieren** (Name und bis zu zwei weitere Spalten bleiben beim Scrollen stehen) ein. Unter jeder Spalte
 wählst du bei **Berechnen** eine Summe, einen Durchschnitt, die Anzahl und mehr.
 
+**Blättern:** Bei Tabelle, Liste und Galerie stellst du in **⚙ Ansicht** unter **Einträge pro Seite** *Alle*, 10, 25, 50
+oder 100 ein (je Ansicht). Dann steht unter der Ansicht eine Leiste mit **‹ Zurück**, „Seite 2 von 14“, **Weiter ›** und
+„11–20 von 137“. Ändern sich Filter, Sortierung, Suche oder Gruppierung, beginnt die Anzeige wieder auf Seite 1. Die
+Zeile **Berechnen** (Summen und Co.) rechnet weiter über alle gefilterten Einträge, nicht nur über die sichtbare Seite,
+und Formeln mit dem vorherigen oder nächsten Eintrag sehen ebenfalls alle Zeilen. Bestehende Ansichten bleiben auf
+*Alle*; **neu eingebettete** Datenbanken (auf einer Seite oder einem Dashboard) starten mit 10 pro Seite.
+
 **Board** – Karten in Spalten nach einer Auswahl oder einem Status. Zieh eine Karte in eine andere Spalte, um den
 Wert zu ändern. Bei einem Status gruppiert das Board auf Wunsch **nach Status-Gruppe (Zu erledigen / In Arbeit /
 Erledigt)**.

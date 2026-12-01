@@ -1441,6 +1441,7 @@ korrekt, die Vorlage hat keine Einträge).
 | `wrap: true` | Zeilenumbruch in allen Zellen (sonst einzeilig, abgeschnitten) |
 | `wrap_cols: ["title", "<pid>", …]` | Umbruch nur in diesen Spalten |
 | `freeze: 1..3` | so viele Spalten ab links fixiert (1 = Name) – beim waagrechten Scrollen stehen sie |
+| `page_size: 10\|25\|50\|100` | „Einträge pro Seite“ (Tabelle, Liste, Galerie; 2686). Fehlt = alle Zeilen. Der Server hält nur diese vier Werte, anderes fällt weg. Steht im `schema.views[]` von `GET /api/notes/{db}` und `/rows` sowie in `views[]` der API v1 (`get_database_schema`). `/rows` liefert weiter alle Zeilen; wer blättern will, nutzt `limit`/`offset` (Formelwerte mit `prev`/`next` bleiben über die ganze Menge gerechnet). Ältere Apps ignorieren das Feld und zeigen wie bisher alles. Apps: Seitenleiste oder „Mehr laden“ in Seitengröße |
 | `range: "week"` | nur Kalender: Wochenansicht Mo–So (ohne Feld = Monat); Web: Umschalter Woche/Monat + „Heute“ |
 | `colors` | bedingte Farbe (wie bisher) – färbt Tabellenzeilen, Listeneinträge, Kalendereinträge **und** Board-/Galerie-Karten (Fläche + Streifen oben) |
 

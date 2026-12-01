@@ -621,6 +621,7 @@ FILTER_OPS = {"contains", "not_contains", "is", "is_not", "eq", "gt", "lt", "bef
 STATUS_GROUPS = ("todo", "doing", "done")
 REL_ROLES = {"parent": "children", "children": "parent", "blocked_by": "blocking", "blocking": "blocked_by"}   # 2.5: Selbst-Relationen
 SUB_MODES = ("nested", "flat", "parents_only")
+PAGE_SIZES = (10, 25, 50, 100)                          # 2686: erlaubte "Eintraege pro Seite"
 
 
 def _groupable(p):
@@ -687,6 +688,9 @@ def _clean_views(raw, props):
             order = list(dict.fromkeys(x for x in v["order"] if x in pids))
             if order:
                 view["order"] = order
+        ps = v.get("page_size")                              # 2686: Eintraege pro Seite (Tabelle/Liste/Galerie); fehlt = alle
+        if isinstance(ps, int) and not isinstance(ps, bool) and ps in PAGE_SIZES:
+            view["page_size"] = ps
         if v.get("wrap") is True:
             view["wrap"] = True
         if isinstance(v.get("wrap_cols"), list):              # 2.5: Zeilenumbruch nur in diesen Spalten
