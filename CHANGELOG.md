@@ -27,6 +27,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   und entkoppeln ihre Displays über `/api/settings/raum…`; `POST /api/raum/v1/hallo` ist das Lebenszeichen. Im
   Admin-Bereich (KI-Assistent → „Raumdisplay-KI“) stehen Schalter, Gruppen, Modell, eigener API-Schlüssel und
   Kontingent bereit. Kopplung, Daten- und Sprach-Endpunkte folgen.
+- **Datenbank: neue Tabellen nur noch als nummerierte Migration (2976):** Die Tabelle `raum_device` entsteht jetzt in
+  Migration 48 (Schema 48) statt beim Start ohne eigene Nummer. Server, die sie mit dem vorigen Stand schon angelegt
+  haben, behalten sie unverändert (`IF NOT EXISTS`); frische Installationen und Datenbanken ohne Tabelle bekommen sie
+  hier. Damit kennt die Schemanummer jede neue Tabelle: Eine ältere Saga startet auf dieser Datenbank nicht mehr
+  (Rückweg wie immer über das Backup vor dem Update). Künftige Tabellen kommen ebenso als Migration.
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

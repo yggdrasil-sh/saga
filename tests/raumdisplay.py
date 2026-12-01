@@ -11,10 +11,17 @@
 - Positivfall POST /api/raum/v1/hallo, gesperrt -> 403 raum_gesperrt, entkoppelt -> 401, Besitzerkonto gesperrt oder
   geloescht -> 401, strenge 2FA-Sperre -> 403 mfa_setup_required, Einstellungen des Besitzers (fremdes Display 404),
   Hooks (on_forget), darf_koppeln, Admin-Einstellung "raum" (Schluessel verschluesselt, nie in der Seite).
+- Migration 48 (Bugs-DB 2976, Wegwerf-Datenbanken, nur init_schema in eigenem Prozess, Sandbox an): frische Datenbank,
+  Stand 47 ohne Tabelle (87fc576a), Stand 47 mit Tabelle (89af3d04, Zeile bleibt) -> aktueller Stand mit Tabelle und
+  Index; Migration beliebig oft ausfuehrbar; eine Version mit Stand 47 startet auf der neuen Datenbank nicht
+  (SchemaTooNew); raum_device steht in der Liste fuer das Zurueckspielen.
 Wegwerf-Konten rd-*, raeumt auf. Umgebung: HK_TEST_BASE, HK_TEST_ADMIN, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
-import asyncio, base64, hashlib, http.client, json, os, re, secrets, socket, struct, sys, time, urllib.parse
+import asyncio, base64, hashlib, http.client, json, os, re, secrets, socket, struct, subprocess, sys, time, urllib.parse
 from itsdangerous import TimestampSigner
+import psycopg
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 import auth
+import db
 from db import connect
 
 B = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099"))
@@ -24,6 +31,7 @@ SECRET = os.environ["SESSION_SECRET"]
 S = TimestampSigner(SECRET)
 SA = TimestampSigner(hashlib.sha256(("hk-admin|" + SECRET).encode()).hexdigest())
 PW = "Raum-Pass-123"
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCOPE = "raum_scope"
 res = []
 
@@ -471,6 +479,93 @@ def admin_cfg():
         auth.save_setting("raum", snap or dict(auth.DEFAULTS["raum"]), clear=() if snap.get("api_key") else ("api_key",))
 
 
+# --- Migration 48 (Bugs-DB 2976): eigene Wegwerf-Datenbanken, nur init_schema in einem eigenen Prozess (Sandbox an) ---
+# raum_device so, wie 89af3d04 sie per SCHEMA angelegt hat (Schema 47 mit Tabelle) - wortgleich, nicht aus db.py
+RAUM_47_DDL = """CREATE TABLE IF NOT EXISTS raum_device (
+    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, name TEXT NOT NULL, raum TEXT NOT NULL DEFAULT '',
+    pubkey TEXT NOT NULL DEFAULT '', token_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL,
+    created DOUBLE PRECISION NOT NULL, last_seen DOUBLE PRECISION, app_version TEXT NOT NULL DEFAULT '',
+    gesperrt BOOLEAN NOT NULL DEFAULT FALSE, einstellungen JSONB NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS raum_device_uid ON raum_device (uid);"""
+RAUM_COLS = ["id", "uid", "name", "raum", "pubkey", "token_hash", "prefix", "created", "last_seen", "app_version", "gesperrt",
+             "einstellungen"]
+RAUM_IDX = ["raum_device_pkey", "raum_device_token_hash_key", "raum_device_uid"]
+_MIG_CODE = """import json, sys, db
+if len(sys.argv) > 1:
+    db.SCHEMA_VERSION = int(sys.argv[1])          # aeltere Version vortaeuschen (nur fuer SchemaTooNew)
+try:
+    db.init_schema()
+except db.SchemaTooNew:
+    print(json.dumps("SchemaTooNew")); sys.exit(0)
+c = db.psycopg.connect(db.DATABASE_URL)
+cols = [r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_schema='public' "
+                                "AND table_name='raum_device' ORDER BY ordinal_position")]
+idx = sorted(r[0] for r in c.execute("SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='raum_device'"))
+rows = [list(r) for r in c.execute("SELECT uid, name FROM raum_device ORDER BY id")] if cols else None
+print(json.dumps([db.schema_version(c), cols, idx, rows]))
+"""
+
+
+def _mig_run(url, *args):
+    """init_schema gegen url in einem eigenen Prozess (Pool dieses Prozesses bleibt bei der Test-Datenbank) -> (json, stderr)."""
+    env = dict(os.environ, DATABASE_URL=url, SAGA_SKIP_BACKUP="1", SAGA_SANDBOX="1", PYTHONPATH=HERE)
+    r = subprocess.run([sys.executable, "-c", _MIG_CODE, *args], cwd=HERE, env=env, capture_output=True, text=True, timeout=300)
+    try:
+        return json.loads((r.stdout.strip().splitlines() or ["null"])[-1]), r.stderr[-400:]
+    except ValueError:
+        return None, (r.stdout[-200:] + r.stderr[-400:])
+
+
+def migration():
+    real = db.DATABASE_URL
+    base = conninfo_to_dict(real).get("dbname") or "saga"
+    rid = secrets.token_hex(3)
+    names = {k: f"{base}_rd48{k}_{rid}" for k in ("neu", "ohne", "mit")}
+    url = {k: make_conninfo(real, dbname=n) for k, n in names.items()}
+    want = [db.SCHEMA_VERSION, RAUM_COLS, RAUM_IDX]
+    ok(f"Migration 48 legt raum_device an, SCHEMA nicht mehr (Stand {db.SCHEMA_VERSION})",
+       db.SCHEMA_VERSION >= 48 and "raum_device" in db.MIGRATIONS[48] and "raum_device (" not in db.SCHEMA)
+    ok("raum_device in der Liste fuer das Zurueckspielen (aus MIGRATIONS)", "raum_device" in db._restore_tables())
+    try:
+        with psycopg.connect(real, autocommit=True) as c:
+            for n in names.values():
+                c.execute(f'DROP DATABASE IF EXISTS "{n}"')
+                c.execute(f'CREATE DATABASE "{n}"')
+        out, err = _mig_run(url["neu"])
+        ok(f"Frische Datenbank -> Stand {db.SCHEMA_VERSION}, raum_device mit Spalten und Indizes ({out} {err if not out else ''})",
+           out is not None and out[:3] == want and out[3] == [], (out, err))
+        # Stand 47 ohne Tabelle (87fc576a): aktueller Aufbau ohne raum_device und ohne die Nummern ab 48
+        for k in ("ohne", "mit"):
+            _mig_run(url[k])
+            with psycopg.connect(url[k], autocommit=True) as c:
+                c.execute("DROP TABLE raum_device")
+                c.execute("DELETE FROM schema_version WHERE v >= 48")
+                if k == "mit":          # Stand 47 mit Tabelle (89af3d04) und einer Zeile
+                    c.execute(RAUM_47_DDL)
+                    c.execute("INSERT INTO raum_device (uid, name, token_hash, prefix, created) VALUES "
+                              "('rd-mig', 'Kueche', 'h-rd-mig', 'sgr_x', 1)")
+                v = c.execute("SELECT max(v) FROM schema_version").fetchone()[0]
+                have = c.execute("SELECT to_regclass('public.raum_device') IS NOT NULL").fetchone()[0]
+            ok(f"Stand 47 {k} Tabelle nachgebaut ({v}, Tabelle {have})", v == 47 and have == (k == "mit"))
+            out, err = _mig_run(url[k])
+            ok(f"Stand 47 {k} Tabelle -> {db.SCHEMA_VERSION} ohne Fehler ({out} {err if not out else ''})",
+               out is not None and out[:3] == want and out[3] == ([["rd-mig", "Kueche"]] if k == "mit" else []), (out, err))
+        with psycopg.connect(url["mit"], autocommit=True) as c:
+            c.execute(db.MIGRATIONS[48])
+            c.execute(db.MIGRATIONS[48])
+            n = c.execute("SELECT count(*) FROM schema_version WHERE v = 48").fetchone()[0]
+            rows = c.execute("SELECT count(*) FROM raum_device").fetchone()[0]
+        ok(f"Migration 48 beliebig oft ausfuehrbar, genau einmal eingetragen, Zeile bleibt ({n}, {rows})", n == 1 and rows == 1)
+        out, err = _mig_run(url["mit"])
+        ok(f"Zweiter Start: nichts mehr zu tun ({out})", out is not None and out[:3] == want, (out, err))
+        out, err = _mig_run(url["neu"], "47")
+        ok(f"Version mit Stand 47 startet auf der neuen Datenbank nicht (SchemaTooNew) ({out})", out == "SchemaTooNew", (out, err))
+    finally:
+        with psycopg.connect(real, autocommit=True) as c:
+            for n in names.values():
+                c.execute(f'DROP DATABASE IF EXISTS "{n}"')
+
+
 def main():
     cleanup()
     auth.create_user("rd-a", PW, "Raum A")
@@ -486,6 +581,7 @@ def main():
         walk(tok, ck("rd-w"))
         mfa_strict(tok)
         admin_cfg()
+        migration()
     finally:
         cleanup()
 

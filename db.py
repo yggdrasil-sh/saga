@@ -6,8 +6,9 @@
 
 Uebersetzt wird einmal pro SQL-Text: ? -> %s, instr() -> strpos(), INSERT OR REPLACE -> ON CONFLICT,
 INSERT in Tabellen mit id -> RETURNING id. Schema-Befehle (CREATE/ALTER/PRAGMA/DROP INDEX) gehen NICHT ueber
-diese Schicht: Conn.execute lehnt sie mit einer Ausnahme ab (2477). Neue Tabellen gehoeren in SCHEMA, Aenderungen in
-MIGRATIONS (init_schema legt beides beim Start an); Ausnahmefaelle ueber c.pg.execute oder eine eigene psycopg-Verbindung.
+diese Schicht: Conn.execute lehnt sie mit einer Ausnahme ab (2477). Neue Tabellen und Aenderungen am Bestand kommen als
+nummerierte Migration in MIGRATIONS (init_schema fuehrt sie beim Start aus, Bugs-DB 2976); SCHEMA ist der Bestand bis dahin.
+Ausnahmefaelle ueber c.pg.execute oder eine eigene psycopg-Verbindung.
 """
 from saga import sandbox as _sandbox  # 2915: Sandbox-Sperre auch fuer Werkzeuge, die nur db importieren
 import atexit
@@ -112,7 +113,8 @@ def translate(sql):
 
 def _ddl_error(sql):
     return ValueError("Schema-Befehl (CREATE/ALTER/PRAGMA/DROP INDEX) ueber db.Conn.execute: bliebe ohne Wirkung. "
-                      "Neue Tabellen gehoeren in SCHEMA, Aenderungen in MIGRATIONS (db.py); Ausnahmen ueber c.pg.execute: "
+                      "Neue Tabellen und Aenderungen gehoeren als nummerierte Migration in MIGRATIONS (db.py); "
+                      "Ausnahmen ueber c.pg.execute: "
                       + sql.strip()[:80])
 
 
@@ -1246,25 +1248,20 @@ CREATE TABLE IF NOT EXISTS mem_link_log (
     aktion TEXT NOT NULL, vorher JSONB, nachher JSONB, wer TEXT NOT NULL,
     CHECK (aktion IN ('anlegen', 'pinnen', 'loesen', 'staerken', 'schwaechen')));
 CREATE INDEX IF NOT EXISTS mem_link_log_uid ON mem_link_log (uid, at);
--- Raumdisplay (2.6, Bugs-DB 2956, saga/raum.py): eng begrenzter Geraetezugang (Kuechentablet o. ae.) eines Kontos (uid =
--- Besitzer). Token "sgr_..." nur als SHA-256 (token_hash, UNIQUE = Index), prefix fuer die Anzeige, pubkey = oeffentlicher
--- Ed25519-Schluessel des Displays (Base64, Kopplung Bugs-DB 2957), gesperrt = Kopplung bleibt, jede Anfrage 403
--- raum_gesperrt; Entkoppeln loescht die Zeile. einstellungen = Freigaben/Sprache des Displays (spaetere Tickets).
-CREATE TABLE IF NOT EXISTS raum_device (
-    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, name TEXT NOT NULL, raum TEXT NOT NULL DEFAULT '',
-    pubkey TEXT NOT NULL DEFAULT '', token_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL,
-    created DOUBLE PRECISION NOT NULL, last_seen DOUBLE PRECISION, app_version TEXT NOT NULL DEFAULT '',
-    gesperrt BOOLEAN NOT NULL DEFAULT FALSE, einstellungen JSONB NOT NULL DEFAULT '{}');
-CREATE INDEX IF NOT EXISTS raum_device_uid ON raum_device (uid);
+-- Raumdisplay (raum_device): Migration 48 (Bugs-DB 2976) - neue Tabellen stehen ab 2.6 nur noch in MIGRATIONS
 -- Bestand (erster Start, Backup von vor 2.2 zurueckgespielt): alles ohne abgeleitete Daten zum Abgleich vormerken
 INSERT INTO note_stale (note_id, uid) SELECT n.id, n.uid FROM note n
  WHERE NOT EXISTS (SELECT 1 FROM note_derived d WHERE d.note_id = n.id) ON CONFLICT (note_id) DO NOTHING;
 """
 # --- Schema-Versionen und Migrationen ----------------------------------------------------------------
-# SCHEMA oben ist Stand 1 (plus neue Tabellen mit CREATE TABLE IF NOT EXISTS). Alles, was bestehende
-# Tabellen oder Daten aendert, kommt als nummerierte Migration hierher - SCHEMA_VERSION mit erhoehen.
-# Jede Migration laeuft genau einmal, in einer Transaktion, vorher legt Saga ein Backup an.
-# Frische Installation: Stand 1 anlegen, dann alle Migrationen (ohne Backup - es gibt noch nichts).
+# SCHEMA oben ist Stand 1 plus die Tabellen, die bis 2.6 dort mit CREATE TABLE IF NOT EXISTS dazukamen (ohne eigene
+# Nummer). Ab Bugs-DB 2976 kommt alles Neue als nummerierte Migration hierher - neue Tabellen (CREATE TABLE IF NOT EXISTS,
+# Indizes mit IF NOT EXISTS) genauso wie Aenderungen an bestehenden Tabellen oder Daten -, damit der Schema-Stand jede
+# Aenderung kennt (aeltere Versionen starten danach nicht mehr: SchemaTooNew). SCHEMA_VERSION ergibt sich aus der hoechsten
+# Nummer. Jede Migration laeuft genau einmal, in einer Transaktion, vorher legt Saga ein Backup an; sie muss trotzdem
+# beliebig oft ausfuehrbar sein (IF NOT EXISTS). Frische Installation: SCHEMA anlegen, dann alle Migrationen der Reihe
+# nach (ohne Backup - es gibt noch nichts). Neue Tabellen hier stehen automatisch in der Liste fuer das Zurueckspielen
+# (_restore_tables liest MIGRATIONS mit).
 MIGRATIONS = {
     # 1.0.0: App-Schluessel gehoert zu einer Geraete-Anmeldung (Widget/Teilen); aeltere automatische
     # Schluessel ("<Geraet> (automatisch)") ihrem Geraet zuordnen
@@ -1725,6 +1722,22 @@ ALTER TABLE note ADD COLUMN IF NOT EXISTS props_rev INTEGER NOT NULL DEFAULT 0;
     47: """
 ALTER TABLE mem_vec ADD COLUMN IF NOT EXISTS hook_ew DOUBLE PRECISION NOT NULL DEFAULT 0;
 SELECT 1 FROM mem_vec WHERE hook_ew < 0 LIMIT 0;
+""",
+    # 2.6 (Bugs-DB 2956/2976, saga/raum.py): Raumdisplay - eng begrenzter Geraetezugang (Kuechentablet o. ae.) eines Kontos
+    # (uid = Besitzer). Token "sgr_..." nur als SHA-256 (token_hash, UNIQUE = Index), prefix fuer die Anzeige, pubkey =
+    # oeffentlicher Ed25519-Schluessel des Displays (Base64, Kopplung Bugs-DB 2957), gesperrt = Kopplung bleibt, jede Anfrage
+    # 403 raum_gesperrt; Entkoppeln loescht die Zeile. einstellungen = Freigaben/Sprache des Displays (spaetere Tickets).
+    # Die Tabelle stand mit 89af3d04 (Schema 47) zuerst in SCHEMA - Server mit diesem Stand haben sie schon, dann aendert
+    # die Migration nichts (IF NOT EXISTS, gleiche Spalten). Frische Installationen und Stand 47 ohne Tabelle bekommen sie
+    # hier. Nichts an bestehenden Tabellen. Beliebig oft ausfuehrbar.
+    48: """
+CREATE TABLE IF NOT EXISTS raum_device (
+    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, name TEXT NOT NULL, raum TEXT NOT NULL DEFAULT '',
+    pubkey TEXT NOT NULL DEFAULT '', token_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL,
+    created DOUBLE PRECISION NOT NULL, last_seen DOUBLE PRECISION, app_version TEXT NOT NULL DEFAULT '',
+    gesperrt BOOLEAN NOT NULL DEFAULT FALSE, einstellungen JSONB NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS raum_device_uid ON raum_device (uid);
+SELECT 1 FROM raum_device LIMIT 0;
 """,
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
