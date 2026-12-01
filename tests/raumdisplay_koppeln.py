@@ -382,6 +382,33 @@ def parallel():
     ok(f"... genau ein Geraet ({n})", n == 1)
 
 
+def wettlauf():
+    """Pruefung 2957: zwei Konten loesen denselben Code gleichzeitig ein - genau eins gewinnt, das Display landet bei diesem;
+    der Anzeigename des Kontos erscheint auf der Seite nur maskiert."""
+    x = Disp()
+    out = {}
+
+    def go(u):
+        out[u] = einloesen(u, x.code, name="Wettlauf")
+    th = [threading.Thread(target=go, args=(u,)) for u in ("rk-a", "rk-b")]
+    [t.start() for t in th]
+    [t.join() for t in th]
+    win = [u for u, (s, _) in out.items() if s == 200]
+    lose = [d.get("code") for s, d in out.values() if s != 200]
+    ok(f"Zwei Konten gleichzeitig: genau eins 200, das andere 409 raum_code_benutzt ({ {u: s for u, (s, _) in out.items()} })",
+       len(win) == 1 and lose == ["raum_code_benutzt"], out)
+    s, d = x.status()
+    with connect() as c:
+        owners = [r[0] for r in c.execute("SELECT uid FROM raum_device WHERE uid LIKE 'rk-%' AND name='Wettlauf'").fetchall()]
+    names = {"rk-a": "Raum Koppel A", "rk-b": "Raum Koppel B"}
+    ok(f"... Display beim Gewinner, Kontoname passt ({owners}, {d.get('besitzer_name')})", d.get("status") == "gekoppelt"
+       and win and owners == win and d.get("besitzer_name") == names[win[0]], d)
+    auth.create_user("rk-xss", PW, '<img src=x onerror="alert(1)">')
+    y = Disp()
+    s, _, html = page("rk-xss", y.code)
+    ok(f"Anzeigename auf der Seite maskiert ({s})", s == 200 and "<img src=x" not in html and "&lt;img src=x" in html)
+
+
 def abgelaufen():
     x = Disp()
     with connect() as c, c:
@@ -710,6 +737,7 @@ def main():
         x = start()
         tok, did = status_flow(x)
         parallel()
+        wettlauf()
         abgelaufen()
         pair_limit()
         konto_gesperrt()
