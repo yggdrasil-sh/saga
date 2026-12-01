@@ -610,7 +610,7 @@ def kindprozesse():
     r = subprocess.run([media, "--", sys.executable, "-c", "import time; time.sleep(5)"], env=env, capture_output=True, text=True, timeout=30)
     ok("saga-media: SAGA_SANDBOX=yes -> Startabbruch", r.returncode == 2 and "SAGA_SANDBOX" in (r.stdout + r.stderr), (r.returncode, r.stderr[-300:]))
     env["SAGA_SANDBOX"] = "1"
-    r = subprocess.run([media, "--", sys.executable, "-c", "import time; time.sleep(5)"], env=dict(env, SAGA_TLS="1"), capture_output=True,
+    r = subprocess.run([media, "--", sys.executable, "-c", "import time; time.sleep(5)"], env=dict(env, SAGA_TLS="1", BASE_URL="https://sbx.test"), capture_output=True,
                        text=True, timeout=30)
     ok("saga-media: Sandbox mit SAGA_TLS=1 ohne SAGA_SANDBOX_HORN -> Startabbruch", r.returncode == 2 and "SAGA_SANDBOX_HORN" in (r.stdout + r.stderr),
        (r.returncode, r.stderr[-300:]))
