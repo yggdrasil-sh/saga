@@ -677,7 +677,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "in": {
     "now": 1795000000.0,
@@ -1113,7 +1116,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.0
   },
@@ -1147,7 +1153,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.0
   },
@@ -1181,7 +1190,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.25
   },
@@ -1215,7 +1227,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.5
   },
@@ -1249,7 +1264,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.0
   },
@@ -1283,7 +1301,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.5
   },
@@ -1317,7 +1338,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.05,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.12963
   },
@@ -1351,7 +1375,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.388889
   },
@@ -1385,7 +1412,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.0
   },
@@ -1420,7 +1450,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.0
   },
@@ -1455,7 +1488,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 1,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.5
   },
@@ -1490,7 +1526,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.0
   },
@@ -1525,7 +1564,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 0
+    "dauer_bester_frei": 0,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.5
   },
@@ -1560,7 +1602,10 @@
     "dauer_q_voll": 12,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 1,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.5
   },
@@ -1594,7 +1639,10 @@
     "dauer_q_voll": 3,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.5
   },
@@ -1628,7 +1676,10 @@
     "dauer_q_voll": 8,
     "dauer_notbremse_nutzen": 0.1,
     "dauer_rel_frei": 0.75,
-    "dauer_bester_frei": 1
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.48,
+    "enth_spec": 0.0
    },
    "out": 0.15
   }
