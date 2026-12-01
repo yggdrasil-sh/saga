@@ -1,0 +1,202 @@
+"""Attrappe der Anthropic-Messages-API fuer tests/raumdisplay_sprache.py (Bugs-DB 2961, saga/raum_ki.py). Lauscht nur auf
+127.0.0.1 (Port argv[1], Standard 18298), Schluessel argv[2] (x-api-key oder Authorization: Bearer). Speichert nichts auf
+der Platte.
+
+POST /v1/messages spielt geskriptete Antworten (Warteschlange, POST /_skript {"antworten": [...]}, ersetzt sie) - ohne
+Skript: end_turn "OK.". Eintraege:
+  {"content": [...], "stop_reason": "end_turn"|"tool_use"|"max_tokens"|"refusal"}   Nachricht; tool_use ohne id bekommt
+      eine; vor den Inhalt setzt die Attrappe immer einen thinking-Block (leer wie display "omitted", mit Signatur), ausser
+      "ohne_denken": true
+  {"status": 429|500|401|529, "retry_after": "0"}                                   Fehler im API-Format
+  {"warten": 3.5}                                                                     vorher warten (Zeitlimit)
+Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
+  - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
+    tool_choice fehlt oder auto; max_tokens >= 1024; anthropic-version gesetzt; Schluessel stimmt (sonst 401)
+  - tools: strict true auf oberster Ebene, input_schema object mit additionalProperties false und required = alle
+    Eigenschaften (auch verschachtelt); Namen eindeutig
+  - system: Liste, cache_control ephemeral am letzten Block
+  - messages: beginnt mit user, endet mit user (keine Prefill-Nachricht); auf jede assistant-Nachricht mit tool_use folgt
+    EINE user-Nachricht, die fuer jede tool_use-ID ein tool_result hat (tool_result-Bloecke zuerst), keine verwaisten
+    tool_result
+  - jede assistant-Nachricht im Verlauf ist byte-gleich (JSON) eine, die die Attrappe vorher geliefert hat - auch die
+    thinking-Bloecke mit Signatur (nichts herausgeschnitten, nichts umgeschrieben)
+GET /_anfragen -> [{body, kopf: {x-api-key: bool, authorization: bool, anthropic-version}}]; POST /_reset."""
+import json
+import secrets
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18298
+KEY = sys.argv[2] if len(sys.argv) > 2 else "sk-ant-test"
+STATE = {"skript": [], "anfragen": [], "fehler": [], "geliefert": set(), "n": 0}
+LOCK = threading.Lock()
+
+
+def _norm(x):
+    return json.dumps(x, sort_keys=True, ensure_ascii=False)
+
+
+def _schema_ok(s, pfad, fehler):
+    if not isinstance(s, dict):
+        fehler.append(f"{pfad}: Schema kein Objekt")
+        return
+    if s.get("type") == "object":
+        props = s.get("properties") or {}
+        if s.get("additionalProperties") is not False:
+            fehler.append(f"{pfad}: additionalProperties nicht false")
+        if sorted(s.get("required") or []) != sorted(props):
+            fehler.append(f"{pfad}: required unvollstaendig")
+        for k, v in props.items():
+            _schema_ok(v, f"{pfad}.{k}", fehler)
+    elif s.get("type") == "array":
+        _schema_ok(s.get("items"), pfad + "[]", fehler)
+
+
+def pruefen(body, hdr):
+    f = []
+    if not isinstance(body.get("model"), str) or not body["model"]:
+        f.append("model fehlt")
+    if body.get("output_config") != {"effort": "low"}:
+        f.append(f"output_config {body.get('output_config')!r}")
+    if "thinking" in body:
+        f.append(f"thinking gesetzt {body['thinking']!r}")
+    if "tool_choice" in body and body["tool_choice"] != {"type": "auto"}:
+        f.append(f"tool_choice {body['tool_choice']!r}")
+    if not isinstance(body.get("max_tokens"), int) or body["max_tokens"] < 1024:
+        f.append(f"max_tokens {body.get('max_tokens')!r}")
+    for k in ("temperature", "top_p", "top_k"):
+        if k in body:
+            f.append(f"{k} gesetzt")
+    if not hdr.get("anthropic-version"):
+        f.append("anthropic-version fehlt")
+    names = []
+    for tl in body.get("tools") or []:
+        names.append(tl.get("name"))
+        if tl.get("strict") is not True:
+            f.append(f"Werkzeug {tl.get('name')}: strict fehlt")
+        sch = tl.get("input_schema") or {}
+        if sch.get("type") != "object":
+            f.append(f"Werkzeug {tl.get('name')}: input_schema kein object")
+        _schema_ok(sch, f"Werkzeug {tl.get('name')}", f)
+    if len(names) != len(set(names)):
+        f.append("Werkzeugnamen doppelt")
+    sysb = body.get("system")
+    if not isinstance(sysb, list) or not sysb or (sysb[-1] or {}).get("cache_control") != {"type": "ephemeral"}:
+        f.append("system ohne cache_control am letzten Block")
+    msgs = body.get("messages") or []
+    if not msgs or msgs[0].get("role") != "user":
+        f.append("messages beginnt nicht mit user")
+    if msgs and msgs[-1].get("role") != "user":
+        f.append("letzte Nachricht nicht user (Prefill)")
+    offen = None
+    for i, m in enumerate(msgs):
+        c = m.get("content")
+        blocks = c if isinstance(c, list) else [{"type": "text", "text": c}]
+        if m.get("role") == "assistant":
+            if offen:
+                f.append(f"messages[{i}]: tool_use ohne tool_result davor")
+            if _norm(blocks) not in STATE["geliefert"]:
+                f.append(f"messages[{i}]: assistant-Nachricht nicht wie geliefert (veraendert/gekuerzt)")
+            ids = [b.get("id") for b in blocks if b.get("type") == "tool_use"]
+            offen = ids or None
+        else:
+            res = [b for b in blocks if b.get("type") == "tool_result"]
+            if offen:
+                if sorted(b.get("tool_use_id") for b in res) != sorted(offen):
+                    f.append(f"messages[{i}]: tool_result passen nicht zu tool_use")
+                if blocks[:len(res)] != res:
+                    f.append(f"messages[{i}]: tool_result nicht zuerst")
+            elif res:
+                f.append(f"messages[{i}]: tool_result ohne tool_use")
+            offen = None
+    if offen:
+        f.append("letztes tool_use ohne tool_result")
+    return f
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, code, obj, extra=None):
+        data = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        with LOCK:
+            if self.path == "/_anfragen":
+                return self._json(200, STATE["anfragen"])
+            if self.path == "/_fehler":
+                return self._json(200, STATE["fehler"])
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        if self.path == "/_reset":
+            with LOCK:
+                STATE.update(skript=[], anfragen=[], fehler=[], geliefert=set(), n=0)
+            return self._json(200, {"ok": True})
+        if self.path == "/_skript":
+            with LOCK:
+                STATE["skript"] = list(json.loads(raw or b"{}").get("antworten") or [])
+            return self._json(200, {"ok": True})
+        if self.path != "/v1/messages":
+            return self._json(404, {"type": "error", "error": {"type": "not_found_error", "message": "not found"}})
+        hdr = {k.lower(): v for k, v in self.headers.items()}
+        auth_ok = hdr.get("x-api-key") == KEY or hdr.get("authorization") == "Bearer " + KEY
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "json"}})
+        with LOCK:
+            STATE["n"] += 1
+            nr = STATE["n"]
+            STATE["anfragen"].append({"body": body, "kopf": {"x-api-key": "x-api-key" in hdr, "authorization": "authorization" in hdr,
+                                                             "anthropic-version": hdr.get("anthropic-version")}})
+            for x in pruefen(body, hdr):
+                STATE["fehler"].append(f"#{nr}: {x}")
+            item = STATE["skript"].pop(0) if STATE["skript"] else {"content": [{"type": "text", "text": "OK."}], "stop_reason": "end_turn"}
+        if not auth_ok:
+            return self._json(401, {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}})
+        if item.get("warten"):
+            time.sleep(float(item["warten"]))
+        if item.get("status"):
+            st = int(item["status"])
+            typ = {429: "rate_limit_error", 401: "authentication_error", 529: "overloaded_error"}.get(st, "api_error")
+            return self._json(st, {"type": "error", "error": {"type": typ, "message": "Attrappe"}},
+                              {"retry-after": str(item.get("retry_after", "0")), "x-should-retry": "false" if item.get("nicht_wiederholen") else "true"})
+        content = []
+        if not item.get("ohne_denken"):
+            content.append({"type": "thinking", "thinking": "", "signature": "sig-" + secrets.token_hex(12)})
+        for b in item.get("content") or []:
+            b = dict(b)
+            if b.get("type") == "tool_use" and not b.get("id"):
+                b["id"] = "toolu_" + secrets.token_hex(8)
+            if b.get("type") == "text":
+                b.setdefault("citations", None)
+            content.append(b)
+        with LOCK:
+            STATE["geliefert"].add(_norm(content))
+        msg = {"id": "msg_" + secrets.token_hex(8), "type": "message", "role": "assistant", "model": body.get("model"),
+               "content": content, "stop_reason": item.get("stop_reason", "end_turn"), "stop_sequence": None,
+               "usage": {"input_tokens": 120, "output_tokens": 30, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
+        if msg["stop_reason"] == "refusal":
+            msg["stop_details"] = {"type": "refusal", "category": None, "explanation": None}
+        self._json(200, msg)
+
+
+def main():
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

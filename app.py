@@ -32,6 +32,7 @@ from saga import raum                       # 2956: Raumdisplay (sgr_) - zentral
 from saga import raum_koppeln               # 2957: Raumdisplay koppeln (QR mit Vergleichssymbolen)
 from saga import raum_daten                # 2959: Raumdisplay - Zustand, Listen, Kalender, Rueckgaengig, Freigaben
 from saga import raum_hoeren                # 2972: Raumdisplay - Spracherkennung ueber Saga (Rueckfall, Standard aus)
+from saga import raum_ki                    # 2961: Raumdisplay - Sprach-Endpunkt (Anthropic, Werkzeug-Schleife)
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
 from saga import fed_collab                 # 2.5 (P3-E7): live mitschreiben ueber Servergrenzen (collab1)
@@ -439,3 +440,4 @@ app.include_router(raum_koppeln.router)      # 2.6 (Bugs-DB 2957): Kopplung /api
 app.include_router(raum.router)              # 2.6 (Bugs-DB 2956): Raumdisplay /api/raum/v1/... (nur sgr_), /api/settings/raum...
 app.include_router(raum_daten.router)        # 2.6 (Bugs-DB 2959): /api/raum/v1/{zustand,liste/...,rueckgaengig}, /api/settings/raum/{id}/freigaben
 app.include_router(raum_hoeren.router)       # 2.6 (Bugs-DB 2972): /api/raum/v1/hoeren, /api/settings/raum/{id}/hoeren
+app.include_router(raum_ki.router)           # 2.6 (Bugs-DB 2961): /api/raum/v1/sprache, /api/settings/raum/{id}/assistent

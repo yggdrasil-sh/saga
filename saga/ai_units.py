@@ -17,6 +17,8 @@ Uebergang ohne Bruch (Abweichung c): die Frage-Spur bleibt beim Anfragen-Zaehler
   (K-A6: Belegung und ihr job_event 'units' zusammen, damit ein Server-Ende sie nicht doppelt belegt oder freigibt).
   Ein laufender Auftrag (job_running=True) darf den Tagespool um genau einen Schritt ueberziehen, damit er nicht mitten
   im Plan haengt: der Schritt geht noch, solange der Pool nicht voll ist, der naechste nicht mehr.
+Raumdisplays (2961, saga.raum_ki): eigener Pool "raum" (units = Anfragen, real_in/real_out = Tokens), zaehlt nicht in
+  Budgets, left() oder admin_view().
 Tabelle ai_units(uid, day, pool, units, real_in, real_out): NUR Zahlen, keine Inhalte. 90 Tage, Kontoloeschung ueber
   USER_TABLES. Admin (M8): admin_view() - Server mit weniger als 5 aktiven Konten zeigen nur Summen, sonst nur Anzahlen
   je Ampelfarbe (gruen/gelb/rot) aus den begrenzten Pools, nie Kennungen oder Einzelwerte. Stellgroesse bleibt "Anfragen/Tag", Einheiten sind ein kleiner Messwert.
@@ -233,6 +235,8 @@ def admin_view(cfg=None, accounts=None):
         if pool in MEASURED:                         # K-F (2274): Diktat getrennt (units/total/Ampel bleiben wie bisher)
             m = meas[pool]
             m["units"], m["seconds"] = m["units"] + int(u), m["seconds"] + int(ri)
+            continue
+        if pool not in PCT:                          # eigene Zaehler anderer Bereiche (2961: "raum" = saga.raum_ki)
             continue
         sums[pool] = sums.get(pool, 0) + int(u)
         per[uid] = per.get(uid, 0) + int(u)

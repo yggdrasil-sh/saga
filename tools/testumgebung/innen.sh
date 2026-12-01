@@ -44,6 +44,9 @@ case $RN in
   widget_push.py)  REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org SAGA_WIDGET_PUSH_GAP=6) ;;
   # 2555: Fake-Relais der Reihe (stellt selbst zu, push.run_once im Testprozess) - laeuft ohne Server, s. u.
   push_relais_weg.py) REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640) ;;
+  # 2961: Attrappe der Anthropic-API (tests/fakeanthropic.py, startet die Reihe) - nur Loopback wird angenommen;
+  # das Paket anthropic kommt ueber UMG_PYX (Reihe) und UMG_SENV=PYTHONPATH=... (Server), wenn es nicht im venv liegt
+  raumdisplay_sprache.py) REIHE_ENV=(SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298) ;;
 esac
 # 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
 # ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0
