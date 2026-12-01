@@ -64,6 +64,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   in `raum_device.einstellungen` (`listen`, `kalender`); Besitzer lesen und setzen sie samt Auswahlliste über
   `/api/settings/raum/{id}/freigaben` (Grundlage für die Einstellungsseite „Meine Raumdisplays“). Listentexte und
   Termine landen in keinem Log.
+- **Raumdisplay: Spracherkennung über Saga als Rückfall (2972):** Erkennt ein Display Sprache nicht gut genug selbst,
+  kann der Besitzer je Display einschalten, dass es Aufnahmen an `POST /api/raum/v1/hoeren` schickt (Standard: aus).
+  Saga reicht sie über den Diktat-Dienst des Admins weiter und gibt nur den Text zurück – mit denselben Garantien wie
+  das Diktat im Web (gemeinsamer Kern in `saga/ai_stt.py`): Ton nur im Speicher, nie auf der Platte, in der Datenbank
+  oder im Log, feste Ziel-Adresse, Fristen und Grenzen. Grenzen und Messwert zählen für den Besitzer, Web-Diktat und
+  Displays teilen sie sich. Eigene Fehlercodes: Schalter aus → 403 `raum_hoeren_aus`, Diktat nicht eingerichtet → 503
+  `raum_hoeren_nicht_eingerichtet`; sonst wie beim Diktat. Der Schalter steht in `raum_device.einstellungen`
+  (`whisper_rueckfall`, andere Einträge bleiben unberührt); Besitzer lesen und setzen ihn über
+  `/api/settings/raum/{id}/hoeren`, die Antwort bringt den Hinweis „Audio verlässt dann das Tablet …“ für die
+  Einstellungsseite mit. Hinter nginx gilt `proxy_request_buffering off` jetzt auch für diesen Pfad (Anleitung).
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

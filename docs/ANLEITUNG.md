@@ -190,12 +190,12 @@ Heartbeat-Zeile, damit Leerlauf-Timeouts nicht greifen.
   kommt an, nur später.
 
 **Diktat (2.6):** Richtet der Admin unter KI-Assistent › „Diktat“ einen Whisper-kompatiblen Dienst ein, schicken Browser
-und Apps kurze Aufnahmen (höchstens 60 s, 2 MB) an `POST /api/ai/transcribe`. Saga behält sie nur im Speicher und
-speichert sie nie – nginx dagegen puffert Anfragen über 8–16 KB ab Werk in `client_body_temp` auf der Platte. Für diesen
-Pfad das Puffern abschalten (eigener Block im `server { … }`):
+und Apps kurze Aufnahmen (höchstens 60 s, 2 MB) an `POST /api/ai/transcribe` (Raumdisplays mit eingeschaltetem Rückfall an `POST /api/raum/v1/hoeren`). Saga behält sie nur im Speicher und
+speichert sie nie – nginx dagegen puffert Anfragen über 8–16 KB ab Werk in `client_body_temp` auf der Platte. Für diese
+Pfade das Puffern abschalten (eigener Block im `server { … }`):
 
 ```nginx
-    location /api/ai/transcribe {          # Diktat: Aufnahme nicht auf die Platte puffern
+    location ~ ^/api/(ai/transcribe|raum/v1/hoeren)$ {   # Diktat, Raumdisplay: Aufnahme nicht auf die Platte puffern
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

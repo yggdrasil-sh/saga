@@ -191,12 +191,12 @@ línea de latido para que no salten los tiempos de inactividad.
   llega, solo que más tarde.
 
 **Dictado (2.6):** Si el administrador configura un servicio compatible con Whisper en Asistente de IA › «Dictado», los
-navegadores y las apps envían grabaciones cortas (como máximo 60 s, 2 MB) a `POST /api/ai/transcribe`. Saga solo las
+navegadores y las apps envían grabaciones cortas (como máximo 60 s, 2 MB) a `POST /api/ai/transcribe` (las pantallas de sala con la alternativa activada, a `POST /api/raum/v1/hoeren`). Saga solo las
 mantiene en memoria y nunca las guarda; nginx, en cambio, guarda por defecto en disco (`client_body_temp`) las peticiones
-de más de 8–16 KB. Desactiva el búfer para esta ruta (bloque propio dentro de `server { … }`):
+de más de 8–16 KB. Desactiva el búfer para estas rutas (bloque propio dentro de `server { … }`):
 
 ```nginx
-    location /api/ai/transcribe {          # dictado: no guardar la grabación en disco
+    location ~ ^/api/(ai/transcribe|raum/v1/hoeren)$ {   # dictado, pantalla de sala: no guardar la grabación en disco
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

@@ -579,6 +579,17 @@ async def api_transcribe(request: Request):
     lang = _lang(request, c)
     if lang is None:
         return _err(400, "lang")
+    return await durchreichen(request, uid, lang, c)
+
+
+async def durchreichen(request, uid, lang, c, tag=""):
+    """Kern von POST /api/ai/transcribe und POST /api/raum/v1/hoeren (saga.raum_hoeren, Bugs-DB 2972) - beide Wege
+    mit denselben Garantien: Content-Type -> Content-Length > 2 MiB (too_big) -> Grenzen je uid/Server (rate, busy,
+    full) -> Koerper per request.stream() mit Deckel und Gesamtfrist (too_big, slow; nie request.form(), keine
+    Temp-Datei) -> check_audio -> blocked_now (frische Einstellung) -> send (netguard, festgehaltene IPs, Frist) ->
+    clean_text -> Messwert im Pool stt. Ton und Text nie im Log; der Puffer wird am Ende ueberschrieben.
+    uid = wessen Kontingent (Web: die Person, Raumdisplay: der Besitzer). Rechte, Einrichtung und Sprache prueft der
+    Aufrufer vorher. tag: Zusatz am Ende der Logzeilen (nur feste Woerter, z. B. " raum")."""
     fmt = CTYPES.get((request.headers.get("content-type") or "").split(";")[0].strip().lower())
     if fmt is None:
         return _err(400, "format")
@@ -611,7 +622,7 @@ async def api_transcribe(request: Request):
         except asyncio.TimeoutError:
             read_end = True
             note_sent(uid)                                          # zaehlt wie ein Versuch (30/h, 120/Tag): kein Dauerblockieren
-            print(f"stt: 408 slow {round(len(buf) / 1024)} KB in {limit:.0f} s", flush=True)
+            print(f"stt: 408 slow {round(len(buf) / 1024)} KB in {limit:.0f} s{tag}", flush=True)
             return _err(408, "slow", headers={"Connection": "close"})
         if not whole:
             return _err(413, "too_big")
@@ -621,7 +632,7 @@ async def api_transcribe(request: Request):
             return _err(400, ex.code, **ex.kw)
         c = cfg()                                                       # frisch: left_home kann sich geaendert haben
         if blocked_now(c):
-            print("stt: 502 blocked (Ziel nicht erlaubt, nichts gesendet)", flush=True)
+            print(f"stt: 502 blocked (Ziel nicht erlaubt, nichts gesendet){tag}", flush=True)
             return _err(502, "blocked")
         kb = round(len(buf) / 1024)
         note_sent(uid)
@@ -631,13 +642,13 @@ async def api_transcribe(request: Request):
         except Fail as ex:
             st = {"blocked": 502, "timeout": 504}.get(ex.code, 502)
             print(f"stt: {st} {ex.code}{' ' + str(ex.status) if ex.status else ''} {secs:.1f} s {kb} KB "
-                  f"{int((time.perf_counter() - t0) * 1000)} ms", flush=True)
+                  f"{int((time.perf_counter() - t0) * 1000)} ms{tag}", flush=True)
             return _err(st, ex.code)
         finally:
             data = None
         text, cut = clean_text(raw)
         raw = None
-        print(f"stt: 200 {secs:.1f} s {kb} KB {int((time.perf_counter() - t0) * 1000)} ms", flush=True)
+        print(f"stt: 200 {secs:.1f} s {kb} KB {int((time.perf_counter() - t0) * 1000)} ms{tag}", flush=True)
         await asyncio.to_thread(_measure, uid, text, secs)
         return JSONResponse({"text": text, "dur": round(secs, 1), "lang": lang, "cut": cut}, headers=NO_STORE)
     except Exception as ex:  # noqa: BLE001 - nie Inhalte loggen
@@ -645,7 +656,7 @@ async def api_transcribe(request: Request):
             return _err(413, "too_big")
         if type(ex).__name__ == "ClientDisconnect":                     # Verbindung weg: niemand liest die Antwort
             return JSONResponse({"error": "disconnected"}, status_code=400, headers=NO_STORE)
-        print(f"stt: 500 {type(ex).__name__}", flush=True)
+        print(f"stt: 500 {type(ex).__name__}{tag}", flush=True)
         return JSONResponse({"error": message("upstream"), "code": "upstream"}, status_code=500, headers=NO_STORE)
     finally:
         if not read_end:                    # Abbruch beim Lesen (Verbindung weg, Cancel, Ausnahme) zaehlt wie 408 slow -

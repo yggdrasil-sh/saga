@@ -1083,6 +1083,34 @@ Clients zeigen ihn unter Einstellungen › Saga als Schalter `ui.setting` („Di
 mit `ui.setting_hint`. `device` → `decide` liefert ohne Geräte-Weg `none`, und der Server lehnt `transcribe` mit 409
 `device_only` ab. Der Schalter erscheint nur mit `aistt1` (ohne Server-Weg ändert er nichts).
 
+### 15.7a Raumdisplay – `POST /api/raum/v1/hoeren` (Rückfall, Bugs-DB 2972)
+
+Ein Raumdisplay (Token `sgr_`, nur `/api/raum/v1/…`) erkennt Sprache normalerweise selbst. Hat der Besitzer am Display
+„Spracherkennung über Saga“ eingeschaltet (Standard aus), schickt es die Aufnahme roh wie in 15.1:
+
+```
+POST /api/raum/v1/hoeren?lang=de       Authorization: Bearer sgr_…   (kein X-Saga, keine Sitzung)
+Content-Type: audio/ogg | audio/wav
+<rohe Bytes, höchstens 2 097 152>
+→ 200 {"text": "…", "dur": 4.2, "lang": "de", "cut": false}
+GET /api/raum/v1/hoeren → {"an": true, "verfuegbar": true, "formate": ["ogg", "wav"], "max_s": 60, "max_bytes": 2097152,
+                           "sprachen": ["de", "en", "es", "ru", "th"]}      (formate leer, solange an/verfuegbar nicht beide true)
+```
+
+Reihenfolge: Zugang des Displays (401/403 `raum_…` wie bei allen Raum-Routen) → Schalter aus: 403
+`raum_hoeren_aus` → Diktat nicht eingerichtet: 503 `raum_hoeren_nicht_eingerichtet` → `lang` (Query, sonst Sprache des
+Displays `einstellungen.sprache`, Admin, Sprache des Besitzerkontos; ungültig 400 `lang`) → ab `Content-Type` genau wie
+15.1 (`format`, `empty`, `too_long`, `too_big`, `slow`, `busy`, `full`, `rate`, `blocked`, `timeout`, `upstream`). Grenzen
+und Messwert gelten für den **Besitzer**: Sein Web-Diktat und alle seine Displays teilen sich 1 gleichzeitig, 30/h und
+120/Tag. Fähigkeit `ai`, Einwilligung und `ai_prefs.dictation` gelten hier nicht – die Freigabe ist der Admin-Schalter
+Raumdisplays plus der Schalter je Display. Der Text geht danach vom Display an den Sprach-Endpunkt; Saga speichert
+weder Ton noch Text.
+
+Schalter (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/hoeren` → `{an, verfuegbar, hinweis}`,
+`PUT … {"an": true|false}` → dasselbe; fremdes Display 404. `hinweis` ist der fertige Text für die Einstellungsseite
+(„Audio verlässt dann das Tablet: …“, mit Ziel des Diktat-Dienstes). Gespeichert in `raum_device.einstellungen`
+als `whisper_rueckfall`.
+
 ### 15.8 Admin und Betrieb (Kurzfassung)
 
 Admin › KI-Assistent › „Diktat“ (Einstellung `ai_stt`, JSON `GET/PUT /api/ai/stt`, `POST /api/ai/stt/test` auf dem

@@ -189,12 +189,12 @@ don't kick in.
   or drops the connection, Saga switches to polling every 60 seconds on its own: everything still arrives, just later.
 
 **Dictation (2.6):** If the admin sets up a Whisper-compatible service under AI assistant › "Dictation", browsers and
-apps send short recordings (at most 60 s, 2 MB) to `POST /api/ai/transcribe`. Saga only keeps them in memory and never
+apps send short recordings (at most 60 s, 2 MB) to `POST /api/ai/transcribe` (room displays with the fallback turned on to `POST /api/raum/v1/hoeren`). Saga only keeps them in memory and never
 stores them – nginx, however, buffers requests above 8–16 KB to disk in `client_body_temp` by default. Turn buffering off
-for this path (its own block inside `server { … }`):
+for these paths (its own block inside `server { … }`):
 
 ```nginx
-    location /api/ai/transcribe {          # dictation: don't buffer the recording to disk
+    location ~ ^/api/(ai/transcribe|raum/v1/hoeren)$ {   # dictation, room display: don't buffer the recording to disk
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

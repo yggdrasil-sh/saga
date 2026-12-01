@@ -31,6 +31,7 @@ from saga import mfa_gate                   # 2777: strenge 2FA-Sperre (Erlaubni
 from saga import raum                       # 2956: Raumdisplay (sgr_) - zentrale Sperre ausserhalb /api/raum/v1/
 from saga import raum_koppeln               # 2957: Raumdisplay koppeln (QR mit Vergleichssymbolen)
 from saga import raum_daten                # 2959: Raumdisplay - Zustand, Listen, Kalender, Rueckgaengig, Freigaben
+from saga import raum_hoeren                # 2972: Raumdisplay - Spracherkennung ueber Saga (Rueckfall, Standard aus)
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
 from saga import fed_collab                 # 2.5 (P3-E7): live mitschreiben ueber Servergrenzen (collab1)
@@ -280,7 +281,8 @@ app.add_middleware(BodyLimit, default=REQUEST_MAX,
                           ("PUT", re.compile(r"/api/account/avatar"), max(REQUEST_MAX, avatars.UPLOAD_MAX + 64 * 1024)),
                           ("POST", re.compile(r"/api/account/backup/restore/upload"), userbackup.HARD_MAX_MB * 1024 * 1024 + 1024 * 1024),
                           ("POST", re.compile(r"/api/import/upload"), import_common.IMPORT_MAX + 1024 * 1024),
-                          ("POST", re.compile(r"/api/ai/transcribe"), ai_stt.BODY_LIMIT)])        # 2.6 (K-F 2274): Diktat 2 MiB
+                          ("POST", re.compile(r"/api/ai/transcribe"), ai_stt.BODY_LIMIT),         # 2.6 (K-F 2274): Diktat 2 MiB
+                          ("POST", re.compile(r"/api/raum/v1/hoeren"), ai_stt.BODY_LIMIT)])       # 2972: Raumdisplay, wie Diktat
 # 2.5: eigene Push-Verbindung der Apps (WebSocket /api/push/stream) - als letzte registriert = ganz aussen, ohne die
 # Middlewares und das Routing darunter (spart Speicher je ruhender Verbindung, saga.push_stream.Front)
 app.add_middleware(push_stream.Front)
@@ -436,3 +438,4 @@ app.include_router(oauth.router)             # 2.6 (Bugs-DB 2264): OAuth fuer MC
 app.include_router(raum_koppeln.router)      # 2.6 (Bugs-DB 2957): Kopplung /api/raum/v1/koppeln/*, /raum/koppeln, /api/settings/raum/koppeln
 app.include_router(raum.router)              # 2.6 (Bugs-DB 2956): Raumdisplay /api/raum/v1/... (nur sgr_), /api/settings/raum...
 app.include_router(raum_daten.router)        # 2.6 (Bugs-DB 2959): /api/raum/v1/{zustand,liste/...,rueckgaengig}, /api/settings/raum/{id}/freigaben
+app.include_router(raum_hoeren.router)       # 2.6 (Bugs-DB 2972): /api/raum/v1/hoeren, /api/settings/raum/{id}/hoeren
