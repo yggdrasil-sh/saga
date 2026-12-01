@@ -1099,12 +1099,17 @@ GET /api/raum/v1/hoeren → {"an": true, "verfuegbar": true, "ziel_neu": false, 
 
 Reihenfolge: Zugang des Displays (401/403 `raum_…` wie bei allen Raum-Routen) → Schalter aus: 403
 `raum_hoeren_aus` → Diktat nicht eingerichtet: 503 `raum_hoeren_nicht_eingerichtet` → Ziel seit der Zustimmung
-geändert: 403 `raum_hoeren_ziel_neu` (s. u.) → `lang` (Query, sonst Sprache des
+geändert: 403 `raum_hoeren_ziel_neu` (s. u.) → Besitzer ohne Fähigkeit `ai` (KI-Gruppe des Admins): 403
+`raum_hoeren_keine_ki`; Besitzer mit „Diktat nur auf dem Gerät“ (`ai_prefs.dictation = "device"`): 403
+`raum_hoeren_nur_geraet` (beides ohne Ton zu lesen, Bugs-DB 2990) → `lang` (Query, sonst Sprache des
 Displays `einstellungen.sprache`, Admin, Sprache des Besitzerkontos; ungültig 400 `lang`) → ab `Content-Type` genau wie
 15.1 (`format`, `empty`, `too_long`, `too_big`, `slow`, `busy`, `full`, `rate`, `blocked`, `timeout`, `upstream`). Grenzen
 und Messwert gelten für den **Besitzer**: Sein Web-Diktat und alle seine Displays teilen sich 1 gleichzeitig, 30/h und
-120/Tag. Fähigkeit `ai`, Einwilligung und `ai_prefs.dictation` gelten hier nicht – die Freigabe ist der Admin-Schalter
-Raumdisplays plus der Schalter je Display. Der Text geht danach vom Display an den Sprach-Endpunkt; Saga speichert
+120/Tag. Freigabe: Admin-Schalter Raumdisplays plus der Schalter je Display, zusätzlich Fähigkeit `ai` und
+`ai_prefs.dictation` des Besitzers (2990; beides auch direkt vor dem Senden noch einmal geprüft). Die Einwilligung je
+KI-Ziel gilt hier nicht – an ihrer Stelle steht die Zielbindung (unten). `GET /api/raum/v1/hoeren` und die Settings-API
+melden zusätzlich `grund` (`null` | `raum_hoeren_keine_ki` | `raum_hoeren_nur_geraet`, dann `verfuegbar: false`),
+`grund_hinweis` (Text) und `grund_einstellung` (`"ai_dictation"` oder `null` = beim Admin). Der Text geht danach vom Display an den Sprach-Endpunkt; Saga speichert
 weder Ton noch Text.
 
 Schalter (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/hoeren` → `{an, verfuegbar, ziel_neu, ziel, hinweis}`,
