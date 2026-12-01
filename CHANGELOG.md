@@ -99,7 +99,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `raum_hoeren_nur_geraet`, ohne Ton zu lesen. Beides wird auch direkt vor dem Senden noch einmal geprüft – ändert sich
   etwas während des Hochladens, geht nichts an den Diktat-Dienst. `GET /api/raum/v1/hoeren` und
   `/api/settings/raum/{id}/hoeren` melden den Grund (`grund`, `grund_hinweis`, `grund_einstellung`; `verfuegbar` ist dann
-  false), die Einstellungsseite zeigt ihn beim Einschalten. Die Einwilligung je KI-Ziel des Web-Diktats gilt weiter nicht
+  false), damit die Oberfläche ihn beim Einschalten zeigen kann. Die Einwilligung je KI-Ziel des Web-Diktats gilt weiter nicht
   (die Zielbindung je Display ersetzt sie).
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,

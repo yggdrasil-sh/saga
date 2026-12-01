@@ -1611,16 +1611,17 @@ def note_trash(uid, nid, origin=None):
     return JSONResponse({"deleted": len(ids), "trash": True})
 
 
-def note_trash_raum_zeile(by, owner, lid, nid, pruefe, origin=None):
+def note_trash_raum_zeile(by, owner, lid, nid, pruefe, origin=None, stand=None):
     """ENGE Ausnahme nur fuer Rueckgaengig des Raumdisplays (saga.raum_daten): eine vom Display selbst angelegte Zeile der
     Liste lid (Eigentuemer owner, by hat dort Bearbeitungsrecht - prueft der Aufrufer) in den Papierkorb des Eigentuemers.
     Kein allgemeiner Loeschweg, note_trash bleibt dem Eigentuemer vorbehalten. pruefe(props, titel) laeuft in der
-    Transaktion unter Zeilensperre (kein Zeitfenster zu einer Aenderung). -> "ok" | "konflikt" (Zeile weg/geaendert)
-    | "nein" (hat aktive Unterseiten: fremde Inhalte werden nie mitgeloescht)."""
+    Transaktion unter Zeilensperre (kein Zeitfenster zu einer Aenderung); stand = [rev, props_rev] direkt nach dem Anlegen:
+    jede Aenderung an Inhalt oder Eigenschaften seitdem -> "konflikt" (Pruefung 2989). -> "ok" | "konflikt" (Zeile
+    weg/geaendert) | "nein" (hat aktive Unterseiten: fremde Inhalte werden nie mitgeloescht)."""
     with _db() as c, c:
-        r = c.execute("SELECT props, title FROM note WHERE id=? AND uid=? AND parent_id=? AND deleted_at IS NULL "
+        r = c.execute("SELECT props, title, rev, props_rev FROM note WHERE id=? AND uid=? AND parent_id=? AND deleted_at IS NULL "
                       "AND archived IS NULL AND is_template=0 FOR UPDATE", (nid, owner, lid)).fetchone()
-        if r is None or not pruefe(_json_load(r[0], {}), r[1] or ""):
+        if r is None or not pruefe(_json_load(r[0], {}), r[1] or "") or (stand is not None and list(stand) != [r[2], r[3]]):
             return "konflikt"
         if c.execute("SELECT 1 FROM note WHERE parent_id=? AND uid=? AND deleted_at IS NULL LIMIT 1", (nid, owner)).fetchone():
             return "nein"

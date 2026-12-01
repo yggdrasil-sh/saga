@@ -392,6 +392,22 @@ def run():
     s, d, _ = undo(t1, tok_g)
     ok(f"fremde Liste: Zeile geaendert -> 409 {RD.CODE_KONFLIKT}, nicht geloescht, nicht abgehakt ({s})",
        s == 409 and code(d) == RD.CODE_KONFLIKT and not note(r_g)["deleted"] and note(r_g)["props"].get("ok") is not True, d)
+    # Pruefung 2989: "unveraendert" heisst auch Inhalt und Eigenschaften (nicht nur Titel/Erledigt)
+    s, d, _ = eintrag(t1, l_fam, "Mit Notiz")
+    tok_n2, r_n2 = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    s0, d0, _ = call("PATCH", f"/api/notes/{r_n2}", BB, {"format": "blocks", "body": json.dumps(
+        {"blocks": [{"type": "paragraph", "data": {"text": "Notiz der Eigentuemerin"}}]})})
+    s, d, _ = undo(t1, tok_n2)
+    ok(f"fremde Liste: Inhalt von der Eigentuemerin ergaenzt (Titel gleich) -> 409, nicht geloescht ({s0}, {s})",
+       s0 == 200 and s == 409 and code(d) == RD.CODE_KONFLIKT and not note(r_n2)["deleted"], d)
+    s, d, _ = eintrag(t1, l_fam, "Mit Eigenschaft")
+    tok_p2, r_p2 = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
+    call("PATCH", f"/api/notes/{l_fam}", BB, {"schema": dict(CB, props=CB["props"] + [{"id": "wo", "name": "Wo", "type": "text"}])})
+    s0, d0, _ = call("PATCH", f"/api/notes/{r_p2}", BB, {"props": {"wo": "Markt"}})
+    s, d, _ = undo(t1, tok_p2)
+    ok(f"fremde Liste: Eigenschaft von der Eigentuemerin gesetzt (nicht erledigt) -> 409, nicht geloescht ({s0}, {s})",
+       s0 == 200 and s == 409 and not note(r_p2)["deleted"] and note(r_p2)["props"].get("wo") == "Markt", d)
+    call("PATCH", f"/api/notes/{l_fam}", BB, {"schema": CB})
     s, d, _ = eintrag(t1, l_fam, "Schon erledigt")
     tok_e, r_e = d.get("rueckgaengig"), (d.get("eintrag") or {}).get("id")
     call("PATCH", f"/api/notes/{r_e}", BB, {"props": {"ok": True}})

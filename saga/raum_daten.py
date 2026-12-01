@@ -223,7 +223,9 @@ def eintrag(dev, lid, b):
     if err is not None:
         return err
     rid = d["id"]
-    tok = _undo_put(dev, {"art": "eintrag", "liste": lid, "eintrag": rid, "text": text})
+    with _db() as c:                             # Stand direkt nach dem Anlegen: Rueckgaengig nur, wenn seitdem unveraendert
+        st = c.execute("SELECT rev, props_rev FROM note WHERE id=?", (rid,)).fetchone()
+    tok = _undo_put(dev, {"art": "eintrag", "liste": lid, "eintrag": rid, "text": text, "stand": list(st) if st else None})
     return JSONResponse({"ok": True, "eintrag": {"id": rid, "text": text}, "rueckgaengig": tok, "gueltig": UNDO_S},
                         headers=_NO_STORE)
 
@@ -305,7 +307,8 @@ def rueckgaengig(dev, b):
             # Zeile, kein allgemeiner Loeschweg. Rueckfall auf Abhaken nur, wenn das Loeschen aus anderem Grund nicht geht.
             from saga.pages import note_trash_raum_zeile
             res = note_trash_raum_zeile(dev["uid"], owner, lid, rid,
-                                        lambda p, t_: t_.strip() == a["text"] and not m.is_done(p), _origin(dev))
+                                        lambda p, t_: t_.strip() == a["text"] and not m.is_done(p), _origin(dev),
+                                        stand=a.get("stand") or [-1, -1])
             if res == "konflikt":
                 raise konflikt
             if res == "ok":
