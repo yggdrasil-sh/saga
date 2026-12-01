@@ -17,7 +17,8 @@ durch).
 Wer ist die Anfrage? Jede Kennung, die eine Person mitbringt, zaehlt - ist eine davon gesperrt, gilt die Sperre:
 Sitzungs-Cookie (Web, Apps nach /app/resume), Authorization: Bearer hkd_ (Geraet), hk_ (App-Schluessel), sga_ (API,
 auch X-API-Key/X-Saga-Token), sgo_ (OAuth-Zugriffstoken fuer MCP), sgr_ (Raumdisplay, Bugs-DB 2956 - erreicht ohnehin nur
-/api/raum/v1/, saga.raum) und X-Saga-Media-Token. Server-zu-Server
+/api/raum/v1/, saga.raum; einzige Ausnahme in ALLOW: POST /api/raum/v1/entkoppeln mit sgr_-Token, 2991 - das Selbst-Trennen
+verringert nur den Zugriff) und X-Saga-Media-Token. Server-zu-Server
 (Foederation mit Signatur, /internal/ mit internem Schluessel, Knoten) bringt keine dieser Kennungen mit und bleibt offen.
 
 Ausserhalb des Routings (eigene ASGI-Wege) rufen dieselbe Pruefung pending(): WebSocket /api/collab (saga.collab) und
@@ -68,6 +69,13 @@ def _oauth_start(scope):
     return not any(k == "r" for k, _ in parse_qsl(q, keep_blank_values=True))
 
 
+def _raum_trennen(scope):
+    """Selbst-Trennen eines Raumdisplays (2991): nur mit einem sgr_-Token im Authorization-Kopf. Der Endpunkt loescht nur das
+    Display dieses Tokens (verringert Zugriff), liest nichts und nimmt keine Sitzung an."""
+    hdr = (Headers(scope=scope).get("authorization") or "").strip() if scope.get("headers") else ""
+    return hdr[:7].lower() == "bearer " and hdr[7:].strip().startswith("sgr_")
+
+
 # Erlaubnisliste: (Methode, Pfad-Schablone der Route) -> (Modul des Endpunkts, Zusatzbedingung oder None).
 # HEAD zaehlt wie GET (derselbe Endpunkt). Neue Eintraege nur fuer die Einrichtung, Anmelden/Abmelden und Oeffentliches.
 ALLOW = {
@@ -106,6 +114,8 @@ ALLOW = {
     ("GET", "/manifest.webmanifest"): ("app", None),
     ("GET", "/lang"): ("saga.web_auth", None),
     ("POST", "/api/client/log"): ("saga.clientlog", None),       # Fehlerberichte der Einrichtungsseite
+    # Raumdisplay trennt sich selbst (2991): Zugriff nur verringern, auch wenn dem Besitzer der zweite Faktor fehlt
+    ("POST", "/api/raum/v1/entkoppeln"): ("saga.raum", _raum_trennen),
 }
 
 

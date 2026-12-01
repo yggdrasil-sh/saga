@@ -31,6 +31,7 @@ SA = TimestampSigner(hashlib.sha256(("hk-admin|" + SECRET).encode()).hexdigest()
 PW = "Sperre-Pass-123"
 CODE = "mfa_setup_required"
 res = []
+KP = {}
 
 
 def ok(n, c, info=None):
@@ -100,6 +101,7 @@ def cleanup():
             except Exception as ex:  # noqa: BLE001 - Tabelle fehlt (aeltere DB)
                 print("cleanup", t, type(ex).__name__)
         c.execute("DELETE FROM chat WHERE dm_key LIKE 'zs-%'")
+        c.execute("DELETE FROM raum_device WHERE uid LIKE 'zs-%'")
         c.execute("DELETE FROM users WHERE username LIKE 'zs-%'")
         c.execute("DELETE FROM login_fail WHERE key LIKE '%zs-%'")
     auth.save_setting("mfa", {"require": "none", "oidc_mfa": False, "oidc_acr": ""})
@@ -217,6 +219,97 @@ def walk_off(who_sets):
             if blocked(st, d) or (isinstance(d, dict) and d.get("code") == CODE) or (st == 303 and hd.get("location") == "/security"):
                 bad.append(f"GET {p} -> {st}")
         ok(f"AUS: alle {n} GET-Routen mit {name} ohne Sperre ({len(bad)} gesperrt)", not bad, bad[:10])
+
+
+def raum_trennen():
+    """Bugs-DB 2991: Ein Raumdisplay darf sich bei strenger Sperre selbst trennen (nur POST /api/raum/v1/entkoppeln mit sgr_),
+    alle anderen Raum-Routen bleiben gesperrt, Abwandlungen der Adresse bekommen die Ausnahme nicht."""
+    from saga import raum
+    from fastapi.routing import APIRoute
+    # Hooks laufen im Server-Prozess - ihr Feuern prueft raumdisplay_koppeln.py; hier die Wirkung in der Datenbank
+    def gone(did):
+        with connect() as c:
+            return c.execute("SELECT COUNT(*) FROM raum_device WHERE id=?", (did,)).fetchone()[0] == 0
+
+    def tr(tok, m="POST", p="/api/raum/v1/entkoppeln", extra=None):
+        return req(m, p, dict({"Authorization": "Bearer " + tok}, **(extra or {})), "{}" if m in ("POST", "PUT", "PATCH") else None)
+
+    did, tok = raum.anlegen("zs-plain", "Sperre-Raum")
+    # alle anderen Raum-Routen mit sgr_: gesperrt
+    routes = [r for r, _ in all_routes() if isinstance(r, APIRoute) and r.path.startswith("/api/raum/v1/") and r.path != "/api/raum/v1/entkoppeln"]
+    leak = []
+    for r in routes:
+        for m in sorted(r.methods - {"HEAD"}):
+            st, hd, raw = tr(tok, m, r.path)
+            if not blocked(st, jget(raw)):
+                leak.append(f"{m} {r.path} {st}")
+    ok(f"2991: alle {len(routes)} anderen Raum-Routen mit sgr_ bei strenger Sperre gesperrt ({len(leak)} offen)", routes and not leak, leak)
+    # Abwandlungen der Route: je Variante ein frisches Display. Geprueft wird die Route, die der Router waehlt (nicht die
+    # rohe Adresse): was der Server zur selben Route aufloest (%2F, %6e = dekodiert), ist genau diese Route und darf trennen;
+    # alles andere (Schraegstrich am Ende, //, ., Gross/Klein, andere Methode, anderes Token) darf es nicht.
+    bad = []
+    same = ("%2f im Pfad", "Prozent-kodiert")
+    for name, m, p, extra in (("Schraegstrich am Ende", "POST", "/api/raum/v1/entkoppeln/", None),
+                              ("Grossbuchstaben", "POST", "/api/RAUM/v1/entkoppeln", None),
+                              ("%2F am Ende", "POST", "/api/raum/v1/entkoppeln%2F", None),
+                              ("%2f im Pfad", "POST", "/api/raum%2Fv1/entkoppeln", None),
+                              ("doppelter Schraegstrich", "POST", "/api/raum/v1//entkoppeln", None),
+                              ("doppelter Schraegstrich vorn", "POST", "//api/raum/v1/entkoppeln", None),
+                              ("Punkt-Segment", "POST", "/api/raum/v1/./entkoppeln", None),
+                              ("Prozent-kodiert", "POST", "/api/raum/v1/entkoppel%6e", None),
+                              ("Semikolon", "POST", "/api/raum/v1/entkoppeln;x=1", None),
+                              ("GET", "GET", "/api/raum/v1/entkoppeln", None), ("HEAD", "HEAD", "/api/raum/v1/entkoppeln", None),
+                              ("PUT", "PUT", "/api/raum/v1/entkoppeln", None), ("DELETE", "DELETE", "/api/raum/v1/entkoppeln", None),
+                              ("OPTIONS", "OPTIONS", "/api/raum/v1/entkoppeln", None),
+                              ("ohne sgr_ (hkd_)", "POST", "/api/raum/v1/entkoppeln", "hkd"),
+                              ("Sitzung statt Token", "POST", "/api/raum/v1/entkoppeln", "ses")):
+        vd, vt = raum.anlegen("zs-plain", "Sperre-Variante")
+        if extra == "hkd":
+            st, hd, raw = req("POST", p, {"Authorization": "Bearer " + KP["hkd"], "Content-Type": "application/json"}, "{}")
+        elif extra == "ses":
+            st, hd, raw = req("POST", p, {"Cookie": "saga=" + ck("zs-plain"), "X-Saga": "1", "Content-Type": "application/json"}, "{}")
+        else:
+            st, hd, raw = tr(vt, m, p)
+        weg = gone(vd)
+        if name in same:
+            if not (st == 200 and weg):
+                bad.append(f"{name}: {m} {p} {st} (soll dieselbe Route sein)")
+        elif st == 200 or weg:
+            bad.append(f"{name}: {m} {p} {st} geloescht={weg}")
+        if not weg:
+            raum.entkoppeln("zs-plain", vd)
+    ok(f"2991: Abwandlungen (Pfad, Methode, Kennung) bekommen die Ausnahme nicht, Display bleibt ({len(bad)} Abweichungen)", not bad, bad)
+    # Selbst-Trennen geht (Query = dieselbe Route, ist erlaubt)
+    st, hd, raw = tr(tok, "POST", "/api/raum/v1/entkoppeln?x=1")
+    ok(f"2991: POST /api/raum/v1/entkoppeln mit sgr_ ohne zweiten Faktor -> 200, Eintrag weg ({st})", st == 200 and jget(raw) == {"ok": True} and gone(did), raw)
+    st, hd, raw = tr(tok)
+    ok(f"... nochmal: Token weg -> 401 raum_entkoppelt, nicht gesperrt ({st})", st == 401 and jget(raw).get("code") == "raum_entkoppelt", raw)
+    # gesperrtes Display, gesperrtes Konto, Admin-Schalter aus: trotzdem
+    did2, tok2 = raum.anlegen("zs-plain", "Sperre-Raum2")
+    raum.sperren("zs-plain", did2, True)
+    st, hd, raw = tr(tok2)
+    ok(f"2991: gesperrtes Display kann sich trennen ({st})", st == 200 and gone(did2), raw)
+    did3, tok3 = raum.anlegen("zs-plain", "Sperre-Raum3")
+    with connect() as c, c:
+        c.execute("UPDATE users SET disabled=1 WHERE username='zs-plain'")
+    time.sleep(0.2)
+    st, hd, raw = tr(tok3)
+    ok(f"2991: Konto gesperrt: Display kann sich trennen ({st})", st == 200 and gone(did3), raw)
+    with connect() as c, c:
+        c.execute("UPDATE users SET disabled=0 WHERE username='zs-plain'")
+    did4, tok4 = raum.anlegen("zs-plain", "Sperre-Raum4")
+    cur = dict(auth.settings(fresh=True).get("raum") or auth.DEFAULTS["raum"])
+    snap = dict(cur)
+    try:
+        cur["api_key"] = ""
+        auth.save_setting("raum", dict(cur, enabled=False))
+        settings_wait()
+        st, hd, raw = tr(tok4)
+        ok(f"2991: Admin-Schalter aus: Display kann sich trennen ({st})", st == 200 and gone(did4), raw)
+    finally:
+        snap["api_key"] = ""
+        auth.save_setting("raum", snap)
+        settings_wait()
 
 
 # --- WebSocket (roh, ohne Bibliothek) ------------------------------------------------------------------------------
@@ -824,6 +917,8 @@ def main():
               ("hk_", {"Authorization": "Bearer " + kp["hk"]}), ("sga_", {"Authorization": "Bearer " + kp["sga"]}),
               ("X-API-Key sga_", {"X-API-Key": kp["sga"]}), ("sgo_", {"Authorization": "Bearer " + kp["sgo"]}),
               ("Admin-Sitzung", {"Cookie": "saga=" + ck("zs-adm")})])
+        KP.update(kp)
+        raum_trennen()
         flows(kp)
         bg_resumed(ids)
         bg_limits_resumed(lim)

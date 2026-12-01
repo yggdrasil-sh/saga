@@ -39,6 +39,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   jedes Display des Kontos mit 403 `raum_nicht_erlaubt`, ohne dass etwas umgeschrieben wird: Wieder erlaubt, laufen die
   Displays sofort weiter, und eine eigene Sperre des Besitzers bleibt bestehen. Meldungen an das Display kommen in der
   Sprache des Besitzerkontos.
+- **Raumdisplay: Selbst-Trennen auch bei strenger 2FA-Sperre (2991):** Fehlt dem Besitzer bei eingeschalteter strenger Sperre
+  der zweite Faktor, konnte sich sein Raumdisplay nicht mehr selbst trennen („Das bin ich nicht“). Jetzt erlaubt die Sperre
+  genau `POST /api/raum/v1/entkoppeln` mit einem `sgr_`-Token (löscht nur das Display, verringert also nur den Zugriff);
+  alle anderen Raum-Routen bleiben gesperrt, Abwandlungen der Adresse bekommen die Ausnahme nicht.
 - **Raumdisplay: Token-Erneuerung bei verlorener Abhol-Antwort (2965):** Ging die Antwort von `…/koppeln/status` mit dem
   `sgr_`-Token verloren, bekommt ein Display, das sich seither noch nie gemeldet hat, innerhalb von 5 Minuten nach dem
   Abholen mit denselben Nachweisen ein neues Token (gleiche Antwortform `gekoppelt`); das erste wird ungültig. Danach
