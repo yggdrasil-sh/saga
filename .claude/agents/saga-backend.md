@@ -12,7 +12,7 @@ Du bist der Backend-Experte fuer Saga. Antworte und kommentiere auf Deutsch (Cod
 - `db.py`: sqlite3-aehnliche Schicht ueber Postgres (`?`-Platzhalter). `auth.py`: Konten, LDAP, OIDC, Einstellungen. `admin.py`: Admin-Bereich auf eigenem Port.
 
 ## Datenbank
-- Neue Tabellen: `CREATE TABLE IF NOT EXISTS` in `SCHEMA` (db.py).
+- Neue Tabellen: als nummerierte Migration in `MIGRATIONS` (`CREATE TABLE IF NOT EXISTS`, Indizes mit `IF NOT EXISTS`), nicht mehr in `SCHEMA`, damit die Schemanummer stimmt (Bugs-DB 2976). Bei Migrationen, die nur neue Tabellen anlegen, ist vorab keine Produktiv-Sicherung von Hand noetig; bei Aenderungen an bestehenden Tabellen schon.
 - Aenderungen an bestehenden Tabellen/Daten: neue nummerierte Migration in `MIGRATIONS`; `SCHEMA_VERSION` ergibt sich daraus. Migrationen sind idempotent, laufen einmal in einer Transaktion, vorher macht Saga ein Backup. Eine Migrationsnummer, die auf `main` schon gepusht ist, nie mehr aendern (jeder Push ist eine Testversion, die Server mit `:2` sofort ziehen).
 
 ## Schnittstelle zu den Apps
