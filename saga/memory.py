@@ -72,7 +72,7 @@ HERKUNFT_FREMD = ("Werkzeugausgabe", "Webinhalt", "Sub-Agent")
 HERKUNFT_STD = "Marin"
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
-           "dauer_max": 0.25, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
+           "dauer_max": 0.0, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
            "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
            "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.48, "enth_spec": 0.0}
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
@@ -107,7 +107,9 @@ _W_ALT = ("dauer_frei",)
 # 2918 (docs/MEMORY.md 4.5): Einblendungen des UserPromptSubmit-Hooks (REST mit "einblendung": true oder User-Agent
 # saga-hooks/...) zaehlen nicht als "gezeigt" - eigener Zaehler mem_vec.hook_ew bzw. user_kv memory.einblendungen_ew, ein_ew
 # und memory.abrufe_ew bleiben unberuehrt. Uebergang: dauer_max 0,5 -> 0,25 (alte ein_ew enthalten noch Hook-Anteile, die
-# erst mit der Halbwertszeit abklingen).
+# erst mit der Halbwertszeit abklingen). 2921: Standard dauer_max 0 (Abzug aus), bis die Zaehler sauber sind - die Hook-
+# Anteile lassen sich aus mem_trace nicht herausrechnen (keine Quelle je Spur, schwache Treffer ohne Spur); eigene Werte je
+# Konto (memory.weights) gelten weiter, die Zaehler laufen weiter mit. Goldsatz 2825: 0,25 -> 0: recall@5 0,744 -> 0,778.
 SPEC_N_MIN = 8                   # darunter ist der Mittelwert zu wackelig: MU_DEFAULT statt Mittel
 MU_DEFAULT = 0.30                # Median irrelevanter Kosinuswerte (bge-m3, Kalibrierung)
 RING = 50                        # letzte Abrufe je Konto im Speicher (recall_used: welcher Abruf, je Abruf und id einmal)

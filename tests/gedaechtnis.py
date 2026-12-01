@@ -1033,7 +1033,7 @@ def part_malus():
     q_titel = "Proxmox Cluster drei Knoten Ceph Speicher Homelab"
     raw0 = memory.binding(A)["weights_raw"]
     now = time.time()
-    DM = memory.WEIGHTS["dauer_max"]                       # 2918: Standard 0,25 (vorher 0,5)
+    DM = 0.5                                               # 2921: Standard 0 (aus) - die Mechanik mit eigenem dauer_max
 
     def setz(ein, gen, n, at=None):
         pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, ew_at=NULL WHERE uid=?", (A,))
@@ -1045,16 +1045,20 @@ def part_malus():
         return next((x for x in r["treffer"] if x["id"] == m0), None)
 
     def wset(**kw):
-        st_, d_ = memory.account_put(A, {"weights": dict({"dauer_bester_frei": 0}, **kw)})    # Ausnahme "beste rel" eigens unten
+        st_, d_ = memory.account_put(A, {"weights": dict({"dauer_bester_frei": 0, "dauer_max": DM}, **kw)})  # "beste rel" eigens unten
         assert st_ == 200, d_
     try:
         setz(50, 0, 100)
+        st_, d_ = memory.account_put(A, {"weights": {"dauer_bester_frei": 0, "dauer_rel_frei": 0.99}})
+        b_ = m0_of(rec(A, q, count=False))
+        ok("2921: Standard dauer_max 0 - Dauerbrenner (50x gezeigt, nie genutzt) ohne Abzug",
+           st_ == 200 and memory.WEIGHTS["dauer_max"] == 0 and b_ and "dauer" not in b_["gruende"], (st_, b_))
         wset(dauer_rel_frei=0.99)
         r0 = rec(A, q, count=False, _ohne_dauer=True)
         r1 = rec(A, q, count=False)
         a, b_ = m0_of(r0), m0_of(r1)
         ok(f"Abzug: 50x gezeigt, nie genutzt -> dauer {DM} (dauer_max) in gruende, Score * (1 - {DM}) (ohne_dauer: kein Abzug)",
-           DM == 0.25 and a and "dauer" not in a["gruende"]
+           a and "dauer" not in a["gruende"]
            and (b_ is None or (b_["gruende"].get("dauer") == DM and abs(b_["score"] - a["score"] * (1 - DM)) < 2e-4)), (a, b_))
         rel0 = a["gruende"]["rel"]
         wset(dauer_rel_frei=max(0.0, rel0 - 0.01))

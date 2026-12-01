@@ -72,7 +72,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `ein_ew`-Werte noch Hook-Anteile enthalten (sie werden nicht zurückgesetzt und klingen mit 14 Tagen Halbwertszeit ab, nach
   28 Tagen auf 25 %). Kalibrierung (bge-m3, Dauerbrenner-Fall): Trefferquote@5 und Platz 1 unverändert, ausdrückliche
   Dauerbrenner kommen öfter ungefragt (Satz B: Anteil der Plätze 0,049 → 0,076; Satz A: 0,093 → 0,140, so viel wie ganz
-  ohne Abzug). Deshalb nur als Übergang: nach dem Abklingen der alten Hook-Anteile `dauer_max` wieder auf 0,5 prüfen.
+  ohne Abzug). Deshalb nur als Übergang: nach dem Abklingen der alten Hook-Anteile `dauer_max` wieder auf 0,5 prüfen. **Nachtrag
+  (2921):** Standard `dauer_max` jetzt 0 (Nutzlos-Abzug aus), bis die Zähler sauber sind. Die Hook-Anteile lassen sich aus
+  den Schatten-Spuren nicht herausrechnen (keine Quelle je Spur). Die Zähler laufen weiter, eigene Werte je Konto
+  (`memory.weights`) gelten weiter. Goldsatz: Trefferquote@5 0,744 → 0,778, Enthaltung unverändert.
   Reihenfolge Server/Hook egal: ältere Server ignorieren das neue Feld. Migration rein additiv (eine Spalte, Standard 0), vorher
   Backup. Siehe docs/MEMORY.md 4.5, docs/CLAUDE-CODE-HOOKS.md.
 - **Gedächtnis: recall enthält sich, wenn nichts wirklich passt (2914):** Erreicht kein Treffer die Enthaltungs-Schwelle, gibt

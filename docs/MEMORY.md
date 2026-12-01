@@ -192,7 +192,7 @@ Phase 2, bis dahin leer) – wie `mem_vec` ohne Fremdschlüssel auf `note`.
   Frage), hebt alle gleich und zählt damit nicht. Kann negativ sein; steht in `gruende`.
 - `dauer` (2807 B3, ersetzt den Ring-Abzug von 2679) = Nutzlos-Abzug für Dauerbrenner, 0 … `dauer_max`, aus den dauerhaften
   Zählern der Zeile (§4.5, auf jetzt abgeklungen): `q = ein_ew / (gen_ew + 1)` (Einblendungen je Nutzung), ab
-  `ein_ew ≥ dauer_ein_min` linear von `dauer_q_frei` (3) bis `dauer_q_voll` (12) auf `dauer_max` (0,25; bis 2918 0,5). **Notbremse:** steht die
+  `ein_ew ≥ dauer_ein_min` linear von `dauer_q_frei` (3) bis `dauer_q_voll` (12) auf `dauer_max` (Standard 0 = aus seit 2921; 2918: 0,25; davor 0,5). **Notbremse:** steht die
   Zeile in mehr als `dauer_notbremse` (20 %) der abklingenden Abrufe des Kontos und ist `gen_ew / ein_ew < dauer_notbremse_nutzen`
   (0,1), gilt der volle Abzug. **Ausnahme:** kein Abzug, wenn die Frage die Zeile ausdrücklich trifft – `rel ≥ dauer_rel_frei`
   (0,75), der Titel (ab 8 Zeichen, ohne Groß/Klein und Satzzeichen, als ganze Wörter) steht in der Frage, oder die Zeile hat
@@ -222,7 +222,7 @@ Nachrangig (2715, danach): gibt es einen Treffer mit spec ≥ SPEC_MIN, fallen d
 Schwach (2701): bleibt kein Treffer, kommen die besten Kandidaten mit spec > 0 (Trigramme: alle Kandidaten),
         höchstens SCHWACH_MAX = 2 (und limit), mit "schwach": true und hinweis "schwach" – seit 2715 nur noch, wenn
         auch der Score mit Abschlag unter SCORE_MIN bleibt
-Dauerbrenner (2807 B3, §4.1/§4.5): DAUER_MAX 0,25 (dauer_max; 2918, vorher 0,5) · Q_FREI 3 (dauer_q_frei) · Q_VOLL 12 (dauer_q_voll)
+Dauerbrenner (2807 B3, §4.1/§4.5): DAUER_MAX 0 = aus (dauer_max; 2921, davor 0,25 und 0,5) · Q_FREI 3 (dauer_q_frei) · Q_VOLL 12 (dauer_q_voll)
         · EIN_MIN 5 (dauer_ein_min) · Notbremse 0,20 (dauer_notbremse) mit Nutzen < 0,10 (dauer_notbremse_nutzen)
         · Ausnahme ab rel 0,75 (dauer_rel_frei; 1 = aus) oder beste rel der Frage (dauer_bester_frei 1) · Halbwertszeit der Zähler 14 Tage (dauer_half_life_days)
 Enthaltung (2914): kein Treffer mit rel >= ENTH_REL 0,48 (enth_rel) bzw. score >= enth_score bzw. spec >= enth_spec
@@ -308,6 +308,13 @@ Neustart übersteht:
   `dauer_max` 0,5 → 0,25 lässt Trefferquote@5 und Platz 1 gleich (A 0,902/0,941, B 0,884/0,870), die Fundorte kommen
   aber öfter ungefragt (Anteil der Plätze A 0,093 → 0,140 = wie ohne Abzug, B 0,049 → 0,076; Fehltreffer je Frage A
   0,08 → 0,14). Der Preis des Übergangs; nach dem Abklingen kann `dauer_max` wieder steigen (je Konto `memory.weights`).
+  **2921 (01.12.2026): Standard `dauer_max` 0 (Abzug aus), bis die Zähler sauber sind.** Die Hook-Anteile lassen sich aus
+  `mem_trace` nicht herausrechnen: Eine Spur kennt ihre Quelle nicht (Hook und MCP schicken beide `limit` 5 und meist ein
+  Projekt), und schwache Treffer zählen in `ein_ew`, stehen aber nicht in der Spur. Eine Zuordnung über Zeitstempel aus dem
+  Hook-Protokoll des Rechners oder aus Zugriffsprotokollen wäre nur eine Schätzung. Die Zähler laufen weiter (ab 2918 ohne
+  Hook-Anteil), `recall_eval` zeigt die Dauerbrenner weiter, eigene Werte je Konto gelten. Goldsatz 2825 (Produktion):
+  0,25 → 0 hebt Trefferquote@5 0,744 → 0,778 und MRR 0,765 → 0,770, Enthaltung gleich (0,625). Frühestens ab 12.01.2027,
+  wenn die alten Anteile auf rund 12 % abgeklungen sind, wieder messen und `dauer_max` neu entscheiden.
 - **`recall_used`**: je neu gemeldeter id (wie `hits`, §4.3) `gen_ew + 1`.
 - **Anfangswerte** (einmalig in Migration 44): aus `mem_trace` der letzten 30 Tage, abgeklungen mit 14 Tagen –
   `treffer` → `ein_ew`, `genutzt` → `gen_ew`, Zahl der Spuren → `n`. Spuren gibt es nur, wo der Schattenmodus an war
