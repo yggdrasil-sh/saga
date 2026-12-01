@@ -445,40 +445,48 @@ def run():
 
 
 def deadlock_test(mk):
-    """2396: Kontakt-DELETE und Loeschen genau dieses Kontos gleichzeitig -> keine Verklemmung (gleiche Sperrreihenfolge)."""
+    """2396: Kontakt-DELETE (neu) bzw. "Aus Kontakten entfernen" (alt, hide) und Loeschen genau dieses Kontos gleichzeitig
+    -> keine Verklemmung (gleiche Sperrreihenfolge: feste Adresse, dann Kontakt/chat_contact)."""
     import threading
     from saga import contact_book as CB, contacts as CO
     X, Y = mk(), mk()
     with connect() as c, c:
         for u in (X, Y):
             auth.create_user(u, None, u)
-    errs, rounds, left = [], 40, 0
-    for i in range(rounds):
-        with connect() as c, c:
-            c.execute("INSERT INTO chat_contact (uid, ref, name, avatar, first_at, last_at, hidden) VALUES (?,?,?,?,?,?,0) "
-                      "ON CONFLICT (uid, ref) DO UPDATE SET hidden=0", (X, local_ref(Y), "", None, 1.0, 1.0))
-            CO.book_ensure(c, [(X, local_ref(Y))])
-            cid = c.execute("SELECT contact_id FROM contact_addr WHERE uid=? AND value=?", (X, local_ref(Y))).fetchone()[0]
-            c.execute("UPDATE contact SET own_name='Dl' WHERE id=?", (cid,))
-            for n in range(3):
-                c.execute("INSERT INTO contact_addr (contact_id, uid, kind, value, type, fixed, pos, created) VALUES (?,?,?,?,NULL,0,?,1)",
-                          (cid, X, "email", f"d{i}x{n}@ex.test", n + 1))
-        bar = threading.Barrier(2)
+    rounds = 40
 
-        def run_one(fn):
-            try:
-                bar.wait(5)
-                with connect() as c, c:
-                    fn(c)
-            except Exception as ex:                                  # noqa: BLE001
-                errs.append(f"{type(ex).__name__}: {str(ex)[:120]}")
-        ts = [threading.Thread(target=run_one, args=(f,)) for f in (lambda c: CB.delete(c, X, cid), lambda c: CO.drop_account(c, Y))]
-        [t.start() for t in ts]
-        [t.join(30) for t in ts]
-    with connect() as c:
-        left = c.execute("SELECT COUNT(*) FROM contact_addr WHERE uid=? AND fixed=1", (X,)).fetchone()[0]
-    ok(f"DELETE Kontakt gegen Konto loeschen, {rounds}x gleichzeitig: keine Verklemmung/Fehler", not errs, errs[:3])
-    ok("... danach keine feste Adresse auf das geloeschte Konto", left == 0, left)
+    def race(label, fn, own, mails):
+        errs = []
+        for i in range(rounds):
+            with connect() as c, c:
+                c.execute("INSERT INTO chat_contact (uid, ref, name, avatar, first_at, last_at, hidden) VALUES (?,?,?,?,?,?,0) "
+                          "ON CONFLICT (uid, ref) DO UPDATE SET hidden=0", (X, local_ref(Y), "", None, 1.0, 1.0))
+                CO.book_ensure(c, [(X, local_ref(Y))])
+                cid = c.execute("SELECT contact_id FROM contact_addr WHERE uid=? AND value=?", (X, local_ref(Y))).fetchone()[0]
+                if own:
+                    c.execute("UPDATE contact SET own_name=? WHERE id=?", (own, cid))
+                for n in range(mails):
+                    c.execute("INSERT INTO contact_addr (contact_id, uid, kind, value, type, fixed, pos, created) VALUES (?,?,?,?,NULL,0,?,1)",
+                              (cid, X, "email", f"d{label}{i}x{n}@ex.test", n + 1))
+            bar = threading.Barrier(2)
+
+            def run_one(f):
+                try:
+                    bar.wait(5)
+                    with connect() as c, c:
+                        f(c)
+                except Exception as ex:                                  # noqa: BLE001
+                    errs.append(f"{type(ex).__name__}: {str(ex)[:120]}")
+            ts = [threading.Thread(target=run_one, args=(f,)) for f in (lambda c: fn(c, cid), lambda c: CO.drop_account(c, Y))]
+            [t.start() for t in ts]
+            [t.join(30) for t in ts]
+        with connect() as c:
+            left = c.execute("SELECT COUNT(*) FROM contact_addr WHERE uid=? AND fixed=1", (X,)).fetchone()[0]
+        ok(f"{label} gegen Konto loeschen, {rounds}x gleichzeitig: keine Verklemmung/Fehler", not errs, errs[:3])
+        ok(f"... {label}: danach keine feste Adresse auf das geloeschte Konto", left == 0, left)
+
+    race("DELETE Kontakt", lambda c, cid: CB.delete(c, X, cid), "Dl", 3)
+    race("hide (alte API)", lambda c, cid: CO.hide(c, X, local_ref(Y)), None, 0)      # leerer Kontakt: hide loescht ihn
 
 
 if __name__ == "__main__":

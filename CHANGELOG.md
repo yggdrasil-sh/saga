@@ -583,7 +583,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   steht dafür `data.recurring: true` (nur bei Folgeaufgaben, sonst fehlt das Feld), damit Empfänger sie herausfiltern können.
   Keine Migration. Kalender/CalDAV legen keine Aufgaben an.
 - **Adressbuch: Verklemmung, Suche, 401 (2396):** Ein Kontakt-DELETE und das Löschen genau dieses Kontos sperren jetzt in gleicher
-  Reihenfolge (erst Adressen, dann Kontakt), die seltene Postgres-Verklemmung (500) entfällt. Die Suche `GET /api/contacts?q=`
+  Reihenfolge (erst Adressen, dann Kontakt), ebenso „Aus Kontakten entfernen“ der alten API
+  (`DELETE /api/chat/contacts/…`); die seltene Postgres-Verklemmung (500) entfällt. Die Suche `GET /api/contacts?q=`
   fragt die Konten-Zuordnung einmal statt je Kennung ab (Ergebnis und Sichtbarkeit unverändert). Die 401-Antwort trägt
   `Cache-Control: no-store`.
 - **Aufgabe aus der App anlegen löst jetzt `task.created` aus (2354):** Das Teilen/Kurzbefehl-Ziel `POST /api/app/capture`

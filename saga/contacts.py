@@ -243,10 +243,11 @@ def hide(c, uid, ref):
     """"Aus Kontakten entfernen" (alte API, contacts1): raus aus den Chat-Vorschlaegen. 2.6 (2027a): der Kontakt im
     Adressbuch geht nur mit, wenn er leer ist (keine eigenen Felder, keine Nummern/Mails) - sonst bleibt er dort."""
     lock(c, [uid])
+    # erst die feste Adresse sperren, dann chat_contact/Kontakt - wie drop_account/_drop_fixed (sonst Verklemmung, 2396)
+    r = c.execute("SELECT contact_id FROM contact_addr WHERE uid=? AND kind=? AND value=? AND fixed=1 FOR UPDATE",
+                  (uid, addr_kind(ref), ref)).fetchone()
     n = c.execute("UPDATE chat_contact SET hidden=1 WHERE uid=? AND ref=? AND hidden=0", (uid, ref)).rowcount
     if n:
-        r = c.execute("SELECT contact_id FROM contact_addr WHERE uid=? AND kind=? AND value=? AND fixed=1",
-                      (uid, addr_kind(ref), ref)).fetchone()
         if r and _empty(c, r[0]):
             c.execute("DELETE FROM contact WHERE id=? AND uid=?", (r[0], uid))
             changed(c, uid, r[0], deleted=True)
