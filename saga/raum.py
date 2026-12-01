@@ -16,8 +16,18 @@ Zentrale Sperre, Ablehnen als Standard - zwei Linien, beide in app.py eingebaut:
      Pfad-Umwandlern ab, die eine Adresse unter /api/raum/v1/ zufaellig auch treffen koennten.
 
 Wer ist das Display? raum_device() (Abhaengigkeit fuer Routen unter /api/raum/v1/): nur Authorization: Bearer sgr_...
--> Geraet. Unbekannt/entkoppelt oder Besitzerkonto gesperrt/geloescht -> 401 raum_ungueltig, gesperrt -> 403
-raum_gesperrt. Die strenge 2FA-Sperre (saga.mfa_gate) zaehlt sgr_ als Zugang des Besitzers.
+-> Geraet. Reihenfolge: unbekannt/entkoppelt oder Besitzerkonto gesperrt/geloescht -> 401 raum_ungueltig; Raumdisplays
+fuer den Besitzer nicht erlaubt (darf_koppeln: Admin-Schalter "raum" aus oder Gruppe entzogen) -> 403
+raum_nicht_erlaubt; gesperrt -> 403 raum_gesperrt. Die strenge 2FA-Sperre (saga.mfa_gate) zaehlt sgr_ als Zugang des
+Besitzers. raum_device ist async: die Sprache des Besitzerkontos (Konto-Einstellung) gilt so fuer die Meldungen und den
+ganzen Endpunkt (eine synchrone Abhaengigkeit liefe im Threadpool - ihre ContextVar kaeme nicht an).
+
+Gesperrt (Kopplung bleibt, Entsperren per Tipp in den Einstellungen, ohne neue Kopplung; Bugs-DB 2975), Grund in
+sperrgrund: "besitzer" = selbst gesperrt (Einstellungen), "abgemeldet" = alle Zugaenge des Kontos widerrufen
+(userdata.revoke_user_logins: "ueberall abmelden" im Admin-Bereich, Passwortwechsel mit Abmelden der Geraete - eigener
+oder durch den Admin -, Konto durch den Admin gesperrt). Admin-Schalter aus oder Gruppe entzogen schreibt NICHT in
+gesperrt: das wird bei jeder Anfrage aus darf_koppeln() berechnet - wieder erlaubt, laufen die Displays ohne neue
+Einrichtung weiter, und eine eigene Sperre des Besitzers bleibt bestehen.
 
 Sperren/Entsperren/Entkoppeln: Einstellungen des Besitzers (/api/settings/raum..., Sitzung + X-Saga). Danach laufen die
 mit on_forget() angemeldeten Hooks (spaeter: offene Verbindungen des Displays schliessen). Eigene Hooks statt
@@ -25,7 +35,7 @@ core.on_forget_device: dort ist did die ID einer Geraete-Anmeldung (device_login
 fremdes Geraet gelesen (push_stream schloesse z. B. die Verbindung des Geraets mit derselben Nummer).
 
 Admin-Bereich: Einstellung "raum" (auth.DEFAULTS, Admin > KI-Assistent > Raumdisplay-KI): enabled/groups = wer koppeln
-darf (darf_koppeln), model/api_key/quota_* fuer den Sprach-Endpunkt (spaetere Tickets)."""
+und ein Display benutzen darf (darf_koppeln), model/api_key/quota_* fuer den Sprach-Endpunkt (spaetere Tickets)."""
 import re
 import secrets
 import time
@@ -34,10 +44,12 @@ from urllib.parse import unquote_plus
 from fastapi import APIRouter, Depends, Request
 from fastapi.requests import HTTPConnection
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 import auth
 from db import clean_line, connect as _db
-from saga.core import _api_guard, _bad, _body, _tok_hash, mark_authed, t, user_info
+from saga import i18n
+from saga.core import _api_guard, _bad, _body, _tok_hash, mark_authed, t, user_info, user_lang
 
 router = APIRouter()
 
@@ -47,6 +59,9 @@ MODULE = "saga.raum"                 # Endpunkte fuer sgr_ nur aus saga.raum bzw
 CODE_SCOPE = "raum_scope"            # sgr_ ausserhalb SCOPE (403)
 CODE_GESPERRT = "raum_gesperrt"      # Display gesperrt (403, Kopplung bleibt)
 CODE_UNGUELTIG = "raum_ungueltig"    # unbekannt, entkoppelt, Besitzerkonto gesperrt/geloescht (401)
+CODE_NICHT_ERLAUBT = "raum_nicht_erlaubt"   # Admin-Schalter aus oder Gruppe entzogen (403, berechnet, Kopplung bleibt)
+GRUND_BESITZER = "besitzer"          # sperrgrund: selbst gesperrt (Einstellungen)
+GRUND_ABGEMELDET = "abgemeldet"      # sperrgrund: alle Zugaenge des Kontos widerrufen (userdata.revoke_user_logins)
 WS_CLOSE = 4403                      # WebSocket mit sgr_ ausserhalb SCOPE: vor dem Aufbau schliessen (HTTP 403)
 TOKEN_MAX = 100                      # "sgr_" + 43 Zeichen; laengere Werte sind nie ein Token
 SEEN_GAP = 60.0                      # last_seen hoechstens so oft schreiben (app_version-Wechsel sofort)
@@ -131,13 +146,13 @@ async def gate(conn: HTTPConnection):
 
 
 # --- Geraete -------------------------------------------------------------------------------------------------------
-_COLS = "id, uid, name, raum, pubkey, prefix, created, last_seen, app_version, gesperrt, einstellungen"
+_COLS = "id, uid, name, raum, pubkey, prefix, created, last_seen, app_version, gesperrt, einstellungen, sperrgrund"
 
 
 def _row(r):
     return {"id": r[0], "uid": r[1], "name": r[2], "raum": r[3], "pubkey": r[4], "prefix": r[5], "created": r[6],
             "last_seen": r[7], "app_version": r[8], "gesperrt": bool(r[9]),
-            "einstellungen": r[10] if isinstance(r[10], dict) else {}}
+            "einstellungen": r[10] if isinstance(r[10], dict) else {}, "sperrgrund": (r[11] or "") if r[9] else ""}
 
 
 def _line(v, n):
@@ -156,30 +171,36 @@ def anlegen(uid, name, raum="", pubkey="", app_version=""):
     return did, tok
 
 
-def nachsehen(raw):
-    """Klartext -> (uid, id) ohne weitere Pruefung (fuer mfa_gate: Zugang des Besitzers) oder None."""
-    if not isinstance(raw, str) or not raw.startswith(PREFIX) or len(raw) > TOKEN_MAX:
-        return None
-    with _db() as c:
-        r = c.execute("SELECT uid, id FROM raum_device WHERE token_hash=?", (_tok_hash(raw),)).fetchone()
-    return (r[0], r[1]) if r else None
-
-
 def aufloesen(raw):
-    """Klartext -> (geraet, None) oder (None, Abgelehnt). Besitzerkonto gesperrt/geloescht = ungueltig."""
-    bad = Abgelehnt(401, CODE_UNGUELTIG, t("Dieses Raumdisplay ist nicht mehr gekoppelt."))
+    """Klartext -> (geraet|None, code|None, sprache). Synchron (Datenbank). code None = in Ordnung; sonst CODE_UNGUELTIG
+    (unbekannt/entkoppelt, Besitzerkonto gesperrt/geloescht), CODE_NICHT_ERLAUBT (darf_koppeln nein) oder CODE_GESPERRT.
+    sprache = im Besitzerkonto gewaehlte Sprache ('' = automatisch bzw. kein Besitzer)."""
     if not isinstance(raw, str) or not raw.startswith(PREFIX) or len(raw) > TOKEN_MAX:
-        return None, bad
+        return None, CODE_UNGUELTIG, ""
     with _db() as c:
         r = c.execute(f"SELECT {_COLS} FROM raum_device WHERE token_hash=?", (_tok_hash(raw),)).fetchone()
     if not r:
-        return None, bad
+        return None, CODE_UNGUELTIG, ""
     dev = _row(r)
     if user_info(dev["uid"]) is None:
-        return None, bad
+        return None, CODE_UNGUELTIG, ""
+    try:
+        lang = user_lang(dev["uid"])
+    except Exception:  # noqa: BLE001 - Datenbank gerade weg: Sprache der Anfrage reicht
+        lang = ""
+    if not darf_koppeln(dev["uid"]):
+        return dev, CODE_NICHT_ERLAUBT, lang
     if dev["gesperrt"]:
-        return None, Abgelehnt(403, CODE_GESPERRT, t("Dieses Raumdisplay ist gesperrt."))
-    return dev, None
+        return dev, CODE_GESPERRT, lang
+    return dev, None, lang
+
+
+def _meldung(code):
+    if code == CODE_GESPERRT:
+        return t("Dieses Raumdisplay ist gesperrt.")
+    if code == CODE_NICHT_ERLAUBT:
+        return t("Raumdisplays sind für dieses Konto gerade nicht freigegeben.")
+    return t("Dieses Raumdisplay ist nicht mehr gekoppelt.")
 
 
 def gesehen(dev, app_version=None, force=False):
@@ -204,17 +225,31 @@ def _bearer(conn):
     return hdr[7:].strip() if hdr[:7].lower() == "bearer " else ""
 
 
-def raum_device(conn: HTTPConnection):
-    """Abhaengigkeit fuer Routen unter /api/raum/v1/: Authorization: Bearer sgr_... -> Geraet (dict) oder Abgelehnt.
-    Synchron (FastAPI fuehrt sie im Thread aus). Antworten danach in der Sprache des Besitzerkontos."""
-    dev, err = aufloesen(_bearer(conn))
-    if err is not None:
-        raise err
-    from saga.apitok import use_account_lang       # hier: apitok zieht viel nach sich
-    use_account_lang(dev["uid"])
+async def _geraet(conn):
+    dev, code, lang = await run_in_threadpool(aufloesen, _bearer(conn))
+    if lang:
+        # Hier im Ablauf der Anfrage (nicht im Threadpool): gilt fuer die Meldung unten und fuer den ganzen Endpunkt -
+        # auch fuer synchrone Endpunkte, ihr Thread bekommt eine Kopie dieses Kontexts (LangMiddleware setzt danach zurueck)
+        i18n.set_lang(lang)
+    if code is not None:
+        raise Abgelehnt(401 if code == CODE_UNGUELTIG else 403, code, _meldung(code))
     mark_authed(conn)
-    gesehen(dev)                                    # gedrosselt
     return dev
+
+
+async def raum_device(conn: HTTPConnection):
+    """Abhaengigkeit fuer Routen unter /api/raum/v1/: Authorization: Bearer sgr_... -> Geraet (dict) oder Abgelehnt.
+    Async (die Datenbank im Threadpool), damit die Sprache des Besitzerkontos fuer Meldungen und Endpunkt gilt.
+    Schreibt last_seen (gedrosselt, SEEN_GAP)."""
+    dev = await _geraet(conn)
+    await run_in_threadpool(gesehen, dev)
+    return dev
+
+
+async def raum_device_still(conn: HTTPConnection):
+    """Wie raum_device, schreibt aber last_seen nicht - fuer Endpunkte, die das selbst tun (hallo: mit app_version, ein
+    Schreiben je Anfrage)."""
+    return await _geraet(conn)
 
 
 # --- Sperren, Entsperren, Entkoppeln -------------------------------------------------------------------------------
@@ -222,8 +257,9 @@ _hooks = []
 
 
 def on_forget(fn):
-    """fn(uid, device_id, grund) nach Sperren ("gesperrt"), Entkoppeln ("entkoppelt") und Konto loeschen ("konto",
-    device_id None = alle Displays des Kontos) - z. B. offene Verbindungen des Displays schliessen."""
+    """fn(uid, device_id, grund) nach Sperren ("gesperrt"), Entkoppeln ("entkoppelt"), Konto loeschen ("konto") und dem
+    Widerruf aller Zugaenge ("abgemeldet") - device_id None = alle Displays des Kontos. Z. B. offene Verbindungen des
+    Displays schliessen. Admin-Schalter aus/Gruppe entzogen ruft keinen Hook (berechnet bei jeder Anfrage)."""
     if fn not in _hooks:
         _hooks.append(fn)
 
@@ -237,13 +273,27 @@ def _fire(uid, did, grund):
 
 
 def sperren(uid, did, an=True):
-    """Display von uid sperren bzw. entsperren -> True, wenn es das Display gibt."""
+    """Display von uid sperren (Grund "besitzer") bzw. entsperren (jeder Grund) -> True, wenn es das Display gibt."""
     with _db() as c, c:
         # Literal statt Platzhalter: db.py reicht bool als Ganzzahl weiter (SMALLINT-Spalten), gesperrt ist BOOLEAN
-        n = c.execute(f"UPDATE raum_device SET gesperrt={'TRUE' if an else 'FALSE'} WHERE id=? AND uid=?", (did, uid)).rowcount
+        n = c.execute(f"UPDATE raum_device SET gesperrt={'TRUE' if an else 'FALSE'}, sperrgrund=? WHERE id=? AND uid=?",
+                      (GRUND_BESITZER if an else "", did, uid)).rowcount
     if n and an:
         _fire(uid, did, "gesperrt")
     return bool(n)
+
+
+def alle_sperren(c, uid):
+    """In der Transaktion c (userdata.revoke_user_logins - alle Zugaenge des Kontos widerrufen): alle offenen Displays von
+    uid sperren, Grund "abgemeldet". Nicht loeschen: Entsperren geht per Tipp in den Einstellungen, ohne neue Kopplung.
+    Schon gesperrte behalten ihren Grund. -> Anzahl; danach (nach dem Commit) abgemeldet(uid) fuer die Hooks."""
+    return c.execute("UPDATE raum_device SET gesperrt=TRUE, sperrgrund=? WHERE uid=? AND NOT gesperrt",
+                     (GRUND_ABGEMELDET, uid)).rowcount
+
+
+def abgemeldet(uid):
+    """Hooks nach alle_sperren (uid, None, "abgemeldet")."""
+    _fire(uid, None, GRUND_ABGEMELDET)
 
 
 def entkoppeln(uid, did):
@@ -291,7 +341,8 @@ def cfg():
 
 
 def darf_koppeln(uid):
-    """Raumdisplays eingeschaltet und uid in einer der Gruppen (leer = alle Konten)?"""
+    """Raumdisplays eingeschaltet und uid in einer der Gruppen (leer = alle Konten)? Gilt fuers Koppeln und fuer jede
+    Anfrage eines gekoppelten Displays (nein -> 403 raum_nicht_erlaubt, gesperrt bleibt unveraendert)."""
     c = cfg()
     if c.get("enabled") is not True:
         return False
@@ -304,7 +355,8 @@ def darf_koppeln(uid):
 
 # --- Einstellungen des Besitzers (Sitzung + X-Saga) ----------------------------------------------------------------
 def _view(d):
-    """Fuer den Besitzer: alles ausser uid (und nie token_hash, den liest liste() gar nicht)."""
+    """Fuer den Besitzer: alles ausser uid (und nie token_hash, den liest liste() gar nicht). sperrgrund: "" (nicht
+    gesperrt), "besitzer" oder "abgemeldet"; ob der Admin Raumdisplays gerade erlaubt, steht fuers Konto in darf_koppeln."""
     return {k: v for k, v in d.items() if k != "uid"}
 
 
@@ -349,16 +401,14 @@ async def api_patch(did: int, request: Request):
     b = await _body(request)
     if b is None:
         return _bad(t("ungültige Anfrage"))
-    from starlette.concurrency import run_in_threadpool
     dev, err = await run_in_threadpool(umbenennen, uid, did, b)
     return err if err is not None else JSONResponse(_view(dev))
 
 
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.post("/api/raum/v1/hallo")
-async def api_hallo(request: Request, dev: dict = Depends(raum_device)):
-    """Lebenszeichen {app_version} -> {name, raum, besitzer_name}; schreibt last_seen/app_version."""
-    from starlette.concurrency import run_in_threadpool
+async def api_hallo(request: Request, dev: dict = Depends(raum_device_still)):
+    """Lebenszeichen {app_version} -> {name, raum, besitzer_name}; schreibt last_seen/app_version (einmal, ungedrosselt)."""
     b = await _body(request) or {}
     ver = b.get("app_version") if isinstance(b.get("app_version"), str) else None
     await run_in_threadpool(gesehen, dev, ver, True)

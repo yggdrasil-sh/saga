@@ -1739,6 +1739,16 @@ CREATE TABLE IF NOT EXISTS raum_device (
 CREATE INDEX IF NOT EXISTS raum_device_uid ON raum_device (uid);
 SELECT 1 FROM raum_device LIMIT 0;
 """,
+    # 2.6 (Bugs-DB 2975, saga/raum.py): Grund der Sperre eines Raumdisplays - '' = nicht gesperrt, 'besitzer' = selbst
+    # gesperrt (Einstellungen), 'abgemeldet' = alle Zugaenge des Kontos widerrufen (userdata.revoke_user_logins: "ueberall
+    # abmelden", Passwortwechsel mit Abmelden, Konto gesperrt). Bestand: gesperrte Zeilen bekommen 'besitzer' (bis hierher
+    # konnte nur der Besitzer sperren), sonst ''. Beliebig oft ausfuehrbar; aeltere Versionen ignorieren die Spalte (alle
+    # Zugriffe benennen ihre Spalten).
+    49: """
+ALTER TABLE raum_device ADD COLUMN IF NOT EXISTS sperrgrund TEXT NOT NULL DEFAULT '';
+UPDATE raum_device SET sperrgrund = 'besitzer' WHERE gesperrt AND sperrgrund = '';
+SELECT sperrgrund FROM raum_device LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

@@ -11,10 +11,17 @@
 - Positivfall POST /api/raum/v1/hallo, gesperrt -> 403 raum_gesperrt, entkoppelt -> 401, Besitzerkonto gesperrt oder
   geloescht -> 401, strenge 2FA-Sperre -> 403 mfa_setup_required, Einstellungen des Besitzers (fremdes Display 404),
   Hooks (on_forget), darf_koppeln, Admin-Einstellung "raum" (Schluessel verschluesselt, nie in der Seite).
-- Migration 48 (Bugs-DB 2976, Wegwerf-Datenbanken, nur init_schema in eigenem Prozess, Sandbox an): frische Datenbank,
-  Stand 47 ohne Tabelle (87fc576a), Stand 47 mit Tabelle (89af3d04, Zeile bleibt) -> aktueller Stand mit Tabelle und
-  Index; Migration beliebig oft ausfuehrbar; eine Version mit Stand 47 startet auf der neuen Datenbank nicht
-  (SchemaTooNew); raum_device steht in der Liste fuer das Zurueckspielen.
+- Sperren statt loeschen (Bugs-DB 2975): eigener Passwortwechsel, Admin "ueberall abmelden", Admin setzt Passwort mit
+  Abmelden, Admin sperrt das Konto -> 403 raum_gesperrt (Grund "abgemeldet", Display bleibt gekoppelt), Entsperren in den
+  Einstellungen -> 200 mit demselben Token; schon selbst gesperrte behalten ihren Grund; andere Konten unberuehrt.
+  Admin-Schalter aus bzw. Gruppe entzogen -> 403 raum_nicht_erlaubt, wieder erlaubt -> 200 ohne neue Einrichtung, eine
+  eigene Sperre bleibt dabei bestehen. Meldungen und Endpunkt in der Sprache des Besitzerkontos (async Abhaengigkeit);
+  hallo schreibt last_seen genau einmal.
+- Migrationen 48/49 (Bugs-DB 2976/2975, Wegwerf-Datenbanken, nur init_schema in eigenem Prozess, Sandbox an): frische
+  Datenbank, Stand 47 ohne Tabelle (87fc576a), Stand 47 mit Tabelle (89af3d04, Zeilen bleiben, gesperrte bekommen den
+  Grund "besitzer"), Stand 48 ohne sperrgrund -> aktueller Stand mit Tabelle und Index; Migrationen beliebig oft
+  ausfuehrbar; eine Version mit Stand 47 startet auf der neuen Datenbank nicht (SchemaTooNew); raum_device steht in der
+  Liste fuer das Zurueckspielen.
 Wegwerf-Konten rd-*, raeumt auf. Umgebung: HK_TEST_BASE, HK_TEST_ADMIN, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
 import asyncio, base64, hashlib, http.client, json, os, re, secrets, socket, struct, subprocess, sys, time, urllib.parse
 from itsdangerous import TimestampSigner
@@ -85,6 +92,28 @@ def bearer(tok):
 
 def settings_wait():
     time.sleep(5.5)          # Einstellungen werden im Server 5 s zwischengespeichert
+
+
+def admin_cookie():
+    csrf = secrets.token_hex(8)
+    return "hk_admin=" + SA.sign(base64.b64encode(json.dumps({"aid": "rd-adm", "ep": time.time() + 5, "csrf": csrf}).encode())).decode(), csrf
+
+
+def admin_form(path, fields):
+    """Formular im Admin-Bereich (CSRF wie im Browser) -> Status (303 = gespeichert/weitergeleitet)."""
+    acook, csrf = admin_cookie()
+    body = urllib.parse.urlencode(dict(fields, csrf=csrf), doseq=True)
+    s, _, _ = req("POST", path, {"Cookie": acook, "Content-Type": "application/x-www-form-urlencoded"}, body, base=AD)
+    return s
+
+
+def raum_cfg(**kw):
+    """Admin-Einstellung "raum" setzen (Schluessel unberuehrt) und warten, bis der Server sie sieht."""
+    cur = dict(auth.settings(fresh=True).get("raum") or auth.DEFAULTS["raum"])
+    cur["api_key"] = ""                        # leer = gespeicherten Schluessel behalten
+    auth.save_setting("raum", dict(cur, **kw))
+    auth.settings(fresh=True)
+    settings_wait()
 
 
 def cleanup():
@@ -297,7 +326,7 @@ def hallo(tok, ver=None, extra=None):
 
 def row(did):
     with connect() as c:
-        return c.execute("SELECT name, raum, last_seen, app_version, gesperrt FROM raum_device WHERE id=?", (did,)).fetchone()
+        return c.execute("SELECT name, raum, last_seen, app_version, gesperrt, sperrgrund FROM raum_device WHERE id=?", (did,)).fetchone()
 
 
 def flows():
@@ -337,7 +366,8 @@ def flows():
     ok(f"GET /api/settings/raum: eigene Displays ohne token_hash/uid ({[x.get('name') for x in ds]})",
        s == 200 and [x["id"] for x in ds] == [did] and all("token_hash" not in x and "uid" not in x for x in ds)
        and tok not in raw and hashlib.sha256(tok.encode()).hexdigest() not in raw and ds[0]["prefix"] == tok[:10]
-       and ds[0]["gesperrt"] is False and ds[0]["app_version"] == "1.2.3-test" and d.get("darf_koppeln") is False, d)
+       and ds[0]["gesperrt"] is False and ds[0]["sperrgrund"] == "" and ds[0]["app_version"] == "1.2.3-test"
+       and d.get("darf_koppeln") is True, d)
     s, d, _ = api("GET", "/api/settings/raum", {"Cookie": "saga=" + cb})
     ok(f"Andere Person sieht nur ihr Display ({s})", s == 200 and [x["id"] for x in d.get("displays") or []] == [did_b], d)
     s, _, _ = req("GET", "/api/settings/raum", {"Cookie": "saga=" + ca})
@@ -362,7 +392,8 @@ def flows():
     s, d, _ = api("GET", "/api/notes", bearer(tok))
     ok(f"Gesperrt: ausserhalb weiter 403 raum_scope ({s})", scoped(s, d), d)
     s, d, _ = api("GET", "/api/settings/raum", {"Cookie": "saga=" + ca})
-    ok("Einstellungen zeigen gesperrt", s == 200 and d["displays"][0]["gesperrt"] is True, d)
+    ok("Einstellungen zeigen gesperrt, Grund besitzer", s == 200 and d["displays"][0]["gesperrt"] is True
+       and d["displays"][0]["sperrgrund"] == "besitzer", d)
     s, d, _ = api("POST", f"/api/settings/raum/{did}/entsperren", {"Cookie": "saga=" + ca})
     s2, d2, _ = hallo(tok)
     ok(f"Entsperren -> hallo wieder 200 ({s}, {s2})", s == 200 and s2 == 200, (d, d2))
@@ -405,6 +436,188 @@ def flows():
     s, d, _ = hallo(tok5)
     ok(f"Besitzerkonto gibt es nicht -> 401 ({s})", s == 401 and d.get("code") == "raum_ungueltig", d)
     return hkd
+
+
+# --- Sperren statt loeschen (Bugs-DB 2975) -------------------------------------------------------------------------
+def disp(uid, did):
+    """Display aus GET /api/settings/raum des Besitzers (frische Sitzung) oder None."""
+    s, d, _ = api("GET", "/api/settings/raum", {"Cookie": "saga=" + ck(uid)})
+    return next((x for x in d.get("displays") or [] if x.get("id") == did), None) if s == 200 else None
+
+
+def locked_as(tok, uid, did, grund, name):
+    s, d, _ = hallo(tok)
+    x = disp(uid, did) or {}
+    ok(f"{name}: hallo -> 403 raum_gesperrt, Display noch gekoppelt, Grund {grund} ({s}, {d.get('code')}, {x.get('sperrgrund')})",
+       s == 403 and d.get("code") == "raum_gesperrt" and x.get("gesperrt") is True and x.get("sperrgrund") == grund, (s, d, x))
+
+
+def unlock_ok(tok, uid, did, name):
+    s, d, _ = api("POST", f"/api/settings/raum/{did}/entsperren", {"Cookie": "saga=" + ck(uid)})
+    s2, d2, _ = hallo(tok)
+    x = disp(uid, did) or {}
+    ok(f"{name}: Entsperren per Tipp -> hallo 200 mit demselben Token, Grund leer ({s}, {s2})",
+       s == 200 and s2 == 200 and x.get("gesperrt") is False and x.get("sperrgrund") == "", (d, d2, x))
+
+
+def widerruf():
+    """Alle Wege, die alle Zugaenge eines Kontos widerrufen (userdata.revoke_user_logins): Displays gesperrt, nicht weg."""
+    from saga import raum, userdata
+    for u, n in (("rd-p", "Raum P"), ("rd-q", "Raum Q"), ("rd-o", "Raum O")):
+        auth.create_user(u, PW, n)
+    did_o, tok_o = raum.anlegen("rd-o", "Andere")
+    # (1) eigener Passwortwechsel (Standard: Apps und Geraete abmelden)
+    did_p, tok_p = raum.anlegen("rd-p", "Kueche P")
+    s, d, _ = hallo(tok_p)
+    ok(f"Vorher: hallo 200 ({s})", s == 200, d)
+    s, d, _ = api("POST", "/api/account/password", {"Cookie": "saga=" + ck("rd-p")}, {"old": PW, "new": "Raum-Pass-456"})
+    ok(f"Passwortwechsel -> 200 ({s}, {d})", s == 200 and d.get("ok") is True, d)
+    locked_as(tok_p, "rd-p", did_p, "abgemeldet", "Passwortwechsel")
+    unlock_ok(tok_p, "rd-p", did_p, "Passwortwechsel")
+    s, d, _ = api("POST", "/api/account/password", {"Cookie": "saga=" + ck("rd-p")},
+                  {"old": "Raum-Pass-456", "new": "Raum-Pass-789", "logout_devices": False})
+    s2, d2, _ = hallo(tok_p)
+    ok(f"Passwortwechsel mit logout_devices false -> Display laeuft weiter wie die Apps ({s}, {s2})", s == 200 and s2 == 200, (d, d2))
+    # (2) Admin: "ueberall abmelden"; ein schon selbst gesperrtes Display behaelt seinen Grund
+    did_q, tok_q = raum.anlegen("rd-q", "Kueche Q")
+    did_q2, tok_q2 = raum.anlegen("rd-q", "Bad Q")
+    raum.sperren("rd-q", did_q2, True)
+    qid = auth.get_user("rd-q")["id"]
+    s = admin_form(f"/users/{qid}", {"action": "logout"})
+    ok(f"Admin: ueberall abmelden -> 303 ({s})", s == 303)
+    locked_as(tok_q, "rd-q", did_q, "abgemeldet", "Admin ueberall abmelden")
+    x = disp("rd-q", did_q2) or {}
+    ok(f"... schon selbst gesperrtes Display behaelt Grund besitzer ({x.get('sperrgrund')})", x.get("gesperrt") is True
+       and x.get("sperrgrund") == "besitzer", x)
+    unlock_ok(tok_q, "rd-q", did_q, "Admin ueberall abmelden")
+    # (3) Admin setzt ein Passwort: mit Abmelden gesperrt, ohne (Apps bleiben) nicht
+    s = admin_form(f"/users/{qid}", {"action": "password", "password": "Raum-Pass-Adm-1"})
+    s2, d2, _ = hallo(tok_q)
+    ok(f"Admin setzt Passwort ohne Abmelden -> Display laeuft weiter wie die Apps ({s}, {s2})", s == 303 and s2 == 200, d2)
+    s = admin_form(f"/users/{qid}", {"action": "password", "password": "Raum-Pass-Adm-2", "revoke": "1"})
+    ok(f"Admin setzt Passwort mit Abmelden -> 303 ({s})", s == 303)
+    locked_as(tok_q, "rd-q", did_q, "abgemeldet", "Admin Passwort mit Abmelden")
+    unlock_ok(tok_q, "rd-q", did_q, "Admin Passwort mit Abmelden")
+    # (4) Admin sperrt das Konto: solange gesperrt 401 (Konto), danach gesperrt (abgemeldet) bis zum Entsperren
+    s = admin_form(f"/users/{qid}", {"action": "save", "name": "Raum Q", "disabled": "1"})
+    s2, d2, _ = hallo(tok_q)
+    ok(f"Admin sperrt das Konto -> hallo 401 raum_ungueltig ({s}, {s2})", s == 303 and s2 == 401 and d2.get("code") == "raum_ungueltig", d2)
+    with connect() as c:
+        r = c.execute("SELECT gesperrt, sperrgrund FROM raum_device WHERE id=?", (did_q,)).fetchone()
+    ok(f"... Display bleibt gekoppelt, gesperrt mit Grund abgemeldet ({r})", r is not None and r[0] is True and r[1] == "abgemeldet", r)
+    s = admin_form(f"/users/{qid}", {"action": "save", "name": "Raum Q"})
+    ok(f"Admin entsperrt das Konto -> 303 ({s})", s == 303)
+    locked_as(tok_q, "rd-q", did_q, "abgemeldet", "Konto wieder entsperrt")
+    unlock_ok(tok_q, "rd-q", did_q, "Konto wieder entsperrt")
+    # Andere Konten unberuehrt
+    s, d, _ = hallo(tok_o)
+    r = row(did_o)
+    ok(f"Andere Konten: Display laeuft weiter, nie gesperrt ({s}, {r[4]}, {r[5]!r})", s == 200 and r[4] is False and r[5] == "", (d, r))
+    # Hooks und keep_device (im Prozess): revoke_user_logins sperrt auch mit keep_device, Hook (uid, None, abgemeldet)
+    seen = []
+    raum.on_forget(lambda u, i, g: seen.append((u, i, g)))
+    n = userdata.revoke_user_logins("rd-p", keep_device=999999999)
+    r = row(did_p)
+    ok(f"revoke_user_logins(keep_device=...) sperrt die Displays, Hook (uid, None, abgemeldet), Zaehler ohne Displays ({n}, {seen})",
+       r[4] is True and r[5] == "abgemeldet" and seen == [("rd-p", None, "abgemeldet")] and n == 0, (r, seen, n))
+    userdata.revoke_user_logins("rd-p")
+    ok(f"... nichts mehr offen -> kein weiterer Hook ({seen})", seen == [("rd-p", None, "abgemeldet")], seen)
+    raum.sperren("rd-p", did_p, False)
+
+
+def erlaubt():
+    """Admin-Schalter und Gruppen: berechnet bei jeder Anfrage, gesperrt bleibt unveraendert."""
+    from saga import raum
+    auth.create_user("rd-g", PW, "Raum G", groups=["rd-kueche"])
+    did_g, tok_g = raum.anlegen("rd-g", "Kueche G")
+    did_s, tok_s = raum.anlegen("rd-g", "Flur G")
+    raum.sperren("rd-g", did_s, True)                       # eigene Sperre
+    s, d, _ = hallo(tok_g)
+    ok(f"Raumdisplays an: hallo 200 ({s})", s == 200, d)
+    # Admin aus -> 403 raum_nicht_erlaubt, gesperrt bleibt in der Datenbank wie es war
+    raum_cfg(enabled=False)
+    s, d, _ = hallo(tok_g)
+    s2, d2, _ = hallo(tok_s)
+    rg, rs = row(did_g), row(did_s)
+    ok(f"Admin aus: hallo -> 403 raum_nicht_erlaubt (auch das selbst gesperrte) ({s} {d.get('code')}, {s2} {d2.get('code')})",
+       s == 403 and d.get("code") == "raum_nicht_erlaubt" and s2 == 403 and d2.get("code") == "raum_nicht_erlaubt", (d, d2))
+    ok(f"... gesperrt unveraendert (offen bleibt offen, eigene Sperre bleibt) ({rg[4]}, {rs[4]} {rs[5]})",
+       rg[4] is False and rg[5] == "" and rs[4] is True and rs[5] == "besitzer", (rg, rs))
+    s, d, _ = api("GET", "/api/settings/raum", {"Cookie": "saga=" + ck("rd-g")})
+    ok(f"... Einstellungen: darf_koppeln false, Displays noch da ({d.get('darf_koppeln')})",
+       s == 200 and d.get("darf_koppeln") is False and len(d.get("displays") or []) == 2, d)
+    s, d, _ = api("GET", "/api/notes", bearer(tok_g))
+    ok(f"... ausserhalb weiter raum_scope ({s})", scoped(s, d), d)
+    # Wieder an -> laeuft ohne neue Einrichtung; die eigene Sperre bleibt
+    raum_cfg(enabled=True)
+    s, d, _ = hallo(tok_g)
+    s2, d2, _ = hallo(tok_s)
+    ok(f"Admin wieder an: hallo 200 ohne neue Einrichtung ({s})", s == 200, d)
+    ok(f"... eigene Sperre bleibt bestehen: 403 raum_gesperrt ({s2}, {d2.get('code')})", s2 == 403 and d2.get("code") == "raum_gesperrt", d2)
+    # Gruppe entzogen (Admin-Formular, wirkt sofort) -> 403, zurueck -> 200
+    raum_cfg(groups=["rd-kueche"])
+    s, d, _ = hallo(tok_g)
+    ok(f"Nur Gruppe rd-kueche, rd-g ist Mitglied: hallo 200 ({s})", s == 200, d)
+    gid = auth.get_user("rd-g")["id"]
+    s0 = admin_form(f"/users/{gid}", {"action": "save", "name": "Raum G"})
+    s, d, _ = hallo(tok_g)
+    ok(f"Gruppe entzogen: hallo -> 403 raum_nicht_erlaubt ({s0}, {s}, {d.get('code')})", s0 == 303 and s == 403
+       and d.get("code") == "raum_nicht_erlaubt", d)
+    s0 = admin_form(f"/users/{gid}", {"action": "save", "name": "Raum G", "groups": ["rd-kueche"]})
+    s, d, _ = hallo(tok_g)
+    ok(f"Gruppe zurueck: hallo 200 ohne neue Einrichtung ({s0}, {s})", s0 == 303 and s == 200, d)
+    s2, d2, _ = hallo(tok_s)
+    ok(f"... eigene Sperre bleibt auch hier ({s2}, {d2.get('code')})", s2 == 403 and d2.get("code") == "raum_gesperrt", d2)
+    raum_cfg(groups=[])
+
+
+def sprache():
+    """Meldungen und Endpunkt in der Sprache des Besitzerkontos (async Abhaengigkeit statt Threadpool)."""
+    from saga import i18n, raum
+    auth.create_user("rd-l", PW, "Raum L")
+    with connect() as c, c:
+        c.execute("INSERT INTO user_kv (uid, k, v) VALUES ('rd-l', 'lang', 'es')")
+    did, tok = raum.anlegen("rd-l", "Cocina")
+    raum.sperren("rd-l", did, True)
+    s, d, _ = hallo(tok)
+    ok(f"Gesperrt, Konto auf Spanisch, Anfrage auf Deutsch: Meldung spanisch ({s}, {d.get('error')})",
+       s == 403 and d.get("code") == "raum_gesperrt" and d.get("error") == i18n.t_lang("es", "Dieses Raumdisplay ist gesperrt.")
+       and d.get("error") != "Dieses Raumdisplay ist gesperrt.", d)
+    raum.sperren("rd-l", did, False)
+    s, d, _ = hallo("sgr_" + secrets.token_urlsafe(32))
+    ok(f"Unbekanntes Token: Sprache der Anfrage (deutsch) ({d.get('error')})", s == 401 and d.get("error") == "Dieses Raumdisplay ist nicht mehr gekoppelt.", d)
+    # Im Prozess: die Sprache kommt bis in den Endpunkt (sync im Threadpool und async), hallo schreibt genau einmal
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+    mini = FastAPI()
+
+    @mini.get("/api/raum/v1/sync")
+    def ep_sync(dev: dict = Depends(raum.raum_device)):
+        return {"lang": i18n.get_lang(), "t": t_es()}
+
+    @mini.get("/api/raum/v1/async")
+    async def ep_async(dev: dict = Depends(raum.raum_device)):
+        return {"lang": i18n.get_lang(), "t": t_es()}
+
+    def t_es():
+        return i18n.t("Dieses Raumdisplay ist gesperrt.")
+    mini.include_router(raum.router)
+    calls = []
+    orig = raum.gesehen
+    raum.gesehen = lambda *a, **k: (calls.append(a[1:] if len(a) > 1 else ()), orig(*a, **k))[1]
+    try:
+        with TestClient(mini) as tc:
+            want = i18n.t_lang("es", "Dieses Raumdisplay ist gesperrt.")
+            for p in ("/api/raum/v1/sync", "/api/raum/v1/async"):
+                r = tc.get(p, headers=bearer(tok))
+                ok(f"Endpunkt {p.rsplit('/', 1)[1]}: Sprache des Kontos im Endpunkt ({r.status_code}, {r.text[:80]})",
+                   r.status_code == 200 and r.json() == {"lang": "es", "t": want}, r.text)
+            calls.clear()
+            r = tc.post("/api/raum/v1/hallo", headers=bearer(tok), json={"app_version": "9.9-rd"})
+            ok(f"hallo: gesehen genau einmal, mit app_version ({r.status_code}, {calls})", r.status_code == 200 and calls == [("9.9-rd", True)]
+               and row(did)[3] == "9.9-rd", (r.text, calls))
+    finally:
+        raum.gesehen = orig
 
 
 def mfa_strict(tok_owner):
@@ -488,7 +701,7 @@ RAUM_47_DDL = """CREATE TABLE IF NOT EXISTS raum_device (
     gesperrt BOOLEAN NOT NULL DEFAULT FALSE, einstellungen JSONB NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS raum_device_uid ON raum_device (uid);"""
 RAUM_COLS = ["id", "uid", "name", "raum", "pubkey", "token_hash", "prefix", "created", "last_seen", "app_version", "gesperrt",
-             "einstellungen"]
+             "einstellungen", "sperrgrund"]
 RAUM_IDX = ["raum_device_pkey", "raum_device_token_hash_key", "raum_device_uid"]
 _MIG_CODE = """import json, sys, db
 if len(sys.argv) > 1:
@@ -501,7 +714,7 @@ c = db.psycopg.connect(db.DATABASE_URL)
 cols = [r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_schema='public' "
                                 "AND table_name='raum_device' ORDER BY ordinal_position")]
 idx = sorted(r[0] for r in c.execute("SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='raum_device'"))
-rows = [list(r) for r in c.execute("SELECT uid, name FROM raum_device ORDER BY id")] if cols else None
+rows = [list(r) for r in c.execute("SELECT uid, name, gesperrt, sperrgrund FROM raum_device ORDER BY id")] if cols else None
 print(json.dumps([db.schema_version(c), cols, idx, rows]))
 """
 
@@ -523,8 +736,9 @@ def migration():
     names = {k: f"{base}_rd48{k}_{rid}" for k in ("neu", "ohne", "mit")}
     url = {k: make_conninfo(real, dbname=n) for k, n in names.items()}
     want = [db.SCHEMA_VERSION, RAUM_COLS, RAUM_IDX]
-    ok(f"Migration 48 legt raum_device an, SCHEMA nicht mehr (Stand {db.SCHEMA_VERSION})",
-       db.SCHEMA_VERSION >= 48 and "raum_device" in db.MIGRATIONS[48] and "raum_device (" not in db.SCHEMA)
+    ok(f"Migration 48 legt raum_device an, SCHEMA nicht mehr, 49 die Spalte sperrgrund (Stand {db.SCHEMA_VERSION})",
+       db.SCHEMA_VERSION >= 49 and "raum_device" in db.MIGRATIONS[48] and "raum_device (" not in db.SCHEMA
+       and "sperrgrund" in db.MIGRATIONS[49])
     ok("raum_device in der Liste fuer das Zurueckspielen (aus MIGRATIONS)", "raum_device" in db._restore_tables())
     try:
         with psycopg.connect(real, autocommit=True) as c:
@@ -540,22 +754,32 @@ def migration():
             with psycopg.connect(url[k], autocommit=True) as c:
                 c.execute("DROP TABLE raum_device")
                 c.execute("DELETE FROM schema_version WHERE v >= 48")
-                if k == "mit":          # Stand 47 mit Tabelle (89af3d04) und einer Zeile
+                if k == "mit":          # Stand 47 mit Tabelle (89af3d04), eine offene und eine gesperrte Zeile
                     c.execute(RAUM_47_DDL)
                     c.execute("INSERT INTO raum_device (uid, name, token_hash, prefix, created) VALUES "
                               "('rd-mig', 'Kueche', 'h-rd-mig', 'sgr_x', 1)")
+                    c.execute("INSERT INTO raum_device (uid, name, token_hash, prefix, created, gesperrt) VALUES "
+                              "('rd-mig', 'Bad', 'h-rd-mig2', 'sgr_y', 2, TRUE)")
                 v = c.execute("SELECT max(v) FROM schema_version").fetchone()[0]
                 have = c.execute("SELECT to_regclass('public.raum_device') IS NOT NULL").fetchone()[0]
             ok(f"Stand 47 {k} Tabelle nachgebaut ({v}, Tabelle {have})", v == 47 and have == (k == "mit"))
             out, err = _mig_run(url[k])
             ok(f"Stand 47 {k} Tabelle -> {db.SCHEMA_VERSION} ohne Fehler ({out} {err if not out else ''})",
-               out is not None and out[:3] == want and out[3] == ([["rd-mig", "Kueche"]] if k == "mit" else []), (out, err))
+               out is not None and out[:3] == want
+               and out[3] == ([["rd-mig", "Kueche", False, ""], ["rd-mig", "Bad", True, "besitzer"]] if k == "mit" else []), (out, err))
         with psycopg.connect(url["mit"], autocommit=True) as c:
-            c.execute(db.MIGRATIONS[48])
-            c.execute(db.MIGRATIONS[48])
-            n = c.execute("SELECT count(*) FROM schema_version WHERE v = 48").fetchone()[0]
+            for v in (48, 49, 48, 49):
+                c.execute(db.MIGRATIONS[v])
+            n = [c.execute("SELECT count(*) FROM schema_version WHERE v = %s", (v,)).fetchone()[0] for v in (48, 49)]
             rows = c.execute("SELECT count(*) FROM raum_device").fetchone()[0]
-        ok(f"Migration 48 beliebig oft ausfuehrbar, genau einmal eingetragen, Zeile bleibt ({n}, {rows})", n == 1 and rows == 1)
+        ok(f"Migrationen 48/49 beliebig oft ausfuehrbar, je genau einmal eingetragen, Zeilen bleiben ({n}, {rows})", n == [1, 1] and rows == 2)
+        # Stand 48 ohne Spalte (nur die Tabelle aus 2976)
+        with psycopg.connect(url["mit"], autocommit=True) as c:
+            c.execute("ALTER TABLE raum_device DROP COLUMN sperrgrund")
+            c.execute("DELETE FROM schema_version WHERE v >= 49")
+        out, err = _mig_run(url["mit"])
+        ok(f"Stand 48 ohne sperrgrund -> {db.SCHEMA_VERSION}, gesperrte Zeile Grund besitzer ({out} {err if not out else ''})",
+           out is not None and out[:3] == want and out[3] == [["rd-mig", "Kueche", False, ""], ["rd-mig", "Bad", True, "besitzer"]], (out, err))
         out, err = _mig_run(url["mit"])
         ok(f"Zweiter Start: nichts mehr zu tun ({out})", out is not None and out[:3] == want, (out, err))
         out, err = _mig_run(url["neu"], "47")
@@ -568,6 +792,8 @@ def migration():
 
 def main():
     cleanup()
+    snap = dict(auth.settings(fresh=True).get("raum") or {})
+    raum_cfg(enabled=True, groups=[])          # 2975: ohne Freigabe des Admins antwortet jedes Display 403 raum_nicht_erlaubt
     auth.create_user("rd-a", PW, "Raum A")
     auth.create_user("rd-b", PW, "Raum B", groups=["rd-kueche"])
     auth.create_user("rd-adm", PW, "Raum Admin", is_admin=True)
@@ -577,6 +803,9 @@ def main():
     try:
         gate_inproc(tok)
         hkd = flows()
+        widerruf()
+        erlaubt()
+        sprache()
         named(tok, ck("rd-w"), hkd)
         walk(tok, ck("rd-w"))
         mfa_strict(tok)
@@ -584,6 +813,7 @@ def main():
         migration()
     finally:
         cleanup()
+        auth.save_setting("raum", snap or dict(auth.DEFAULTS["raum"]), clear=() if snap.get("api_key") else ("api_key",))
 
 
 if __name__ == "__main__":

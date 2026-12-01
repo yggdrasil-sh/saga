@@ -32,6 +32,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   haben, behalten sie unverändert (`IF NOT EXISTS`); frische Installationen und Datenbanken ohne Tabelle bekommen sie
   hier. Damit kennt die Schemanummer jede neue Tabelle: Eine ältere Saga startet auf dieser Datenbank nicht mehr
   (Rückweg wie immer über das Backup vor dem Update). Künftige Tabellen kommen ebenso als Migration.
+- **Raumdisplay: sperren statt löschen (2975):** „Überall abmelden“, ein Passwortwechsel mit Abmelden der Geräte (selbst
+  oder durch den Admin) und das Sperren des Kontos durch den Admin sperren jetzt auch alle Raumdisplays des Kontos. Sie
+  bleiben gekoppelt (Grund `abgemeldet`, neue Spalte `raum_device.sperrgrund`, Migration 49) und laufen nach einem Tipp
+  auf „Entsperren“ ohne neue Kopplung weiter. Schaltet der Admin Raumdisplays aus oder entzieht er die Gruppe, antwortet
+  jedes Display des Kontos mit 403 `raum_nicht_erlaubt`, ohne dass etwas umgeschrieben wird: Wieder erlaubt, laufen die
+  Displays sofort weiter, und eine eigene Sperre des Besitzers bleibt bestehen. Meldungen an das Display kommen in der
+  Sprache des Besitzerkontos.
 - **Sandbox-Modus `SAGA_SANDBOX=1` (2915):** Für Tests mit einer Kopie echter Daten sperrt Saga jeden ausgehenden Verkehr
   technisch – zentral auf Socket-Ebene, gesetzt beim Start vor allem anderen (Server, Admin, Hintergrundarbeiten,
   `run.py`), für alle Bibliotheken (httpx, urllib, ldap3, smtplib, asyncio, uvloop) und für die Namensauflösung (keine

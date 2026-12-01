@@ -110,8 +110,9 @@ def _api_counts(c, uid):
 
 
 def revoke_user_logins(uid, keep_device=None):
-    """Alle App-Anmeldungen und App-Schluessel widerrufen (Browser-Sitzungen enden ueber pw_changed).
-    keep_device: diese Geraete-Anmeldung samt ihrem Widget-/Teilen-Schluessel behalten (eigene Passwortaenderung in der App)."""
+    """Alle App-Anmeldungen und App-Schluessel widerrufen (Browser-Sitzungen enden ueber pw_changed), Raumdisplays sperren.
+    keep_device: diese Geraete-Anmeldung samt ihrem Widget-/Teilen-Schluessel behalten (eigene Passwortaenderung in der App).
+    -> Anzahl widerrufener Anmeldungen/Schluessel (gesperrte Raumdisplays zaehlen nicht mit, sie bleiben gekoppelt)."""
     with _db() as c, c:
         if keep_device:
             a = c.execute("DELETE FROM device_login WHERE uid=? AND id<>?", (uid, keep_device)).rowcount
@@ -125,7 +126,13 @@ def revoke_user_logins(uid, keep_device=None):
         # 2.5 (Paket 1): API-Tokens (sga_) gelten ab sofort nicht mehr; Webhooks dieser Tokens ruhen
         b += c.execute("UPDATE api_token SET revoked=? WHERE uid=? AND revoked IS NULL", (time.time(), uid)).rowcount
         c.execute("UPDATE webhook SET active=0, last_error='token revoked' WHERE uid=? AND token_id IS NOT NULL AND active=1", (uid,))
+        # 2.6 (Bugs-DB 2975): Raumdisplays werden gesperrt, nicht geloescht (Grund "abgemeldet") - der Besitzer entsperrt
+        # sie per Tipp in den Einstellungen, ohne neue Kopplung. Auch bei keep_device (das ist eine Geraete-Anmeldung).
+        from saga import raum
+        n_raum = raum.alle_sperren(c, uid)
     forget_device(uid)                   # Sitzungen der abgemeldeten Geraete enden sofort (BUG-002)
+    if n_raum:
+        raum.abgemeldet(uid)             # Hooks der Raumdisplays (offene Verbindungen schliessen)
     # 2.6 (Bugs-DB 2266 K-A6): laufende Auftraege der Kollegin halten an (wartet_dich 'abgemeldet') - ein Schritt, der
     # gerade laeuft, schreibt nicht mehr (Stempel). Unabhaengig von pw_changed/logout_at, die hier nicht gesetzt werden.
     from saga import jobs
