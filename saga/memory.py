@@ -74,7 +74,7 @@ WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, 
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
            "dauer_max": 0.5, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
            "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
-           "dauer_bester_frei": 1}
+           "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.48, "enth_spec": 0.0}
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
 # relevante Kosinuswerte liegen meist bei 0,54-0,62; mit 0,50 fand die Bewertung nur 41 % der erwarteten Erinnerungen
 # unter den ersten 5, mit 0,375 95 % bei 0,17 Fehltreffern je Frage und keinem Treffer fuer Fragen ohne Erinnerung
@@ -84,7 +84,7 @@ _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj
             "rel_gap": (0, 1), "dauer_max": (0, 1), "spec_abzug": (0, 1), "dauer_half_life_days": (1, 3650),
             "dauer_ein_min": (0, 10000), "dauer_notbremse": (0, 1), "dauer_q_frei": (0, 10000), "dauer_q_voll": (0, 10000),
             "dauer_notbremse_nutzen": (0, 1), "dauer_rel_frei": (0, 1),
-            "dauer_bester_frei": (0, 1)}
+            "dauer_bester_frei": (0, 1), "enth_score": (0, 1), "enth_rel": (0, 1), "enth_spec": (0, 1)}
 # 2807 B3: frueher gueltige Schluessel ohne Wirkung - gespeichert/uebergeben still ignoriert statt 400 (dauer_frei: Ring-Abzug)
 _W_ALT = ("dauer_frei",)
 # 2679 (docs/MEMORY.md 4.2): Spezifitaet spec = rel - mittlere rel aller Zeilen fuer diese Frage (was "alle" teilen, z. B.
@@ -215,6 +215,19 @@ def is_hit(f, s, w=None, quelle="embeddings"):
     """2715: Relevanz- und Score-Tor; die Spezifitaet wirkt nur noch ueber den Score (kein eigenes Tor mehr)."""
     w = w or WEIGHTS
     return f["rel"] >= (w["rel_min_trgm"] if quelle == "trigramm" else w["rel_min"]) and s >= w["score_min"]
+
+
+def enthaelt_sich(items, w=None):
+    """2914: True, wenn kein Treffer (score, rel, id, f, ...) "wirklich passt": ueberschreitet keiner die jeweilige Schwelle
+    (0 = aus) - enth_score (Score), enth_rel (rel) oder enth_spec (Spezifitaet = Abstand zum Mittel der Frage), gilt die Frage
+    als ohne passende Erinnerung. Leere Liste -> False (es gibt nichts zu verwerfen)."""
+    w = w or WEIGHTS
+    if not items:
+        return False
+    best_sp = max((it[3]["spec"] for it in items if it[3].get("spec") is not None), default=None)
+    return bool((w["enth_score"] and max(it[0] for it in items) < w["enth_score"])
+                or (w["enth_rel"] and max(it[3]["rel"] for it in items) < w["enth_rel"])
+                or (w["enth_spec"] and best_sp is not None and best_sp < w["enth_spec"]))
 
 
 def rank(items, limit):
@@ -1599,6 +1612,11 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         if any(it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] for it in items):
             items = [it for it in items if it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"]]
         top = rank(items, limit)
+        # 2914: Enthaltung - passt selbst der beste Treffer nicht "wirklich" (score, rel oder Abstand zum Mittel der Frage unter
+        # der Schwelle), gibt es keinen echten Treffer: die verworfenen Zeilen (ueber dem Mittel) werden schwache Kandidaten
+        if top and quelle == "embeddings" and enthaelt_sich(items, w):
+            weak += [it for it in items if it[3].get("spec") is None or it[3]["spec"] > 0]
+            top = []
         # 2701 (docs/MEMORY.md 4.2): scheitern alle Kandidaten an den Toren, kommen statt einer stummen leeren Liste die
         # besten ueber dem Mittel der Frage als "schwach" - nicht im kontext (Hooks), nicht im Schatten, nicht im Graph-Puls
         shown = top or rank(weak, min(limit, SCHWACH_MAX))

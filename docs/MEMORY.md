@@ -225,6 +225,9 @@ Schwach (2701): bleibt kein Treffer, kommen die besten Kandidaten mit spec > 0 (
 Dauerbrenner (2807 B3, §4.1/§4.5): DAUER_MAX 0,5 (dauer_max) · Q_FREI 3 (dauer_q_frei) · Q_VOLL 12 (dauer_q_voll)
         · EIN_MIN 5 (dauer_ein_min) · Notbremse 0,20 (dauer_notbremse) mit Nutzen < 0,10 (dauer_notbremse_nutzen)
         · Ausnahme ab rel 0,75 (dauer_rel_frei; 1 = aus) oder beste rel der Frage (dauer_bester_frei 1) · Halbwertszeit der Zähler 14 Tage (dauer_half_life_days)
+Enthaltung (2914): kein Treffer mit rel >= ENTH_REL 0,48 (enth_rel) bzw. score >= enth_score bzw. spec >= enth_spec
+        (Standard 0 = aus) -> keine echten Treffer, die verworfenen Zeilen mit spec > 0 kommen als schwach (wie 2701);
+        nur mit Embeddings (Trigramme: aus); die Hooks fügen dann nichts ein
 Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchstens limit (1–10, Standard 5).
 ```
 **Warum (2679):** Vorher trugen Frische, Häufigkeit, Wichtigkeit und Projekt allein schon bis zu 0,55 zum Score bei – eine
@@ -256,7 +259,7 @@ Erinnerung): Kosinus relevant Median 0,60 (5 % unter 0,46), irrelevant Median 0,
 98 % der relevanten Paare, 0,27 Fehlkandidaten je Frage, keine Treffer für Fragen ohne Erinnerung – bleibt. SCORE_MIN
 0,50 (Spec-Startwert) ließ nur 41 % der Erwartungen unter die ersten 5, **0,375: 95 %** (0,17 Fehltreffer je Frage).
 `memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `spec_abzug`, `rel_gap`, `dauer_max`, `dauer_notbremse`,
-`dauer_notbremse_nutzen`, `dauer_rel_frei`, `dauer_bester_frei` (ab 0,5 = an); `spec_full` 0,01…1), `half_life_days` und `dauer_half_life_days` 1…3650,
+`dauer_notbremse_nutzen`, `dauer_rel_frei`, `dauer_bester_frei` (ab 0,5 = an), `enth_rel`, `enth_score`, `enth_spec`; `spec_full` 0,01…1), `half_life_days` und `dauer_half_life_days` 1…3650,
 `dauer_q_frei`, `dauer_q_voll`, `dauer_ein_min` 0…10000. Das frühere `dauer_frei` (Ring-Abzug bis 2807 B3) wird still ignoriert. Ausgegebene Zahlen auf 4 Stellen gerundet
 (sortiert wird ungerundet). Valenz/Erregung fließen (noch) nicht ein.
 

@@ -172,6 +172,11 @@ def main():
         first = ctx.split("\n1. ", 1)[-1][:200] if "\n1. " in ctx else ""
         ok("UserPromptSubmit mit Treffer: additionalContext im Rahmen, Projekt aus Ordner (laengster Treffer ~/src/saga -> Saga zuerst)",
            rc == 0 and hs.get("hookEventName") == "UserPromptSubmit" and "Leuchtturm" in ctx and "[Saga" in first, (rc, ctx[-500:], err))
+        # 2914: Enthaltung gilt nur fuer Embeddings (rel-Massstab); mit Trigrammen bleiben die Treffer (und der Hook-Kontext) echt
+        wt = memory.weights({"enth_rel": 0.99, "enth_score": 0.99, "enth_spec": 0.99})
+        rt = memory.recall(U, q, "Saga", 5, tu, count=False, _w=wt)
+        ok("2914: Trigramm-Quelle ohne Enthaltung - echte Treffer, kein schwach, Hook-Kontext nicht leer", rt["quelle"] == "trigramm"
+           and rt["treffer"] and all("schwach" not in x for x in rt["treffer"]) and memory.recall_context(rt) != "", rt)
         os.makedirs(os.path.join(home, "src", "anderes"), exist_ok=True)
         rc, out, err, dt = hook({"hook_event_name": "UserPromptSubmit", "prompt": q, "cwd": os.path.join(home, "src", "anderes")}, home)
         ctx = ((json.loads(out) if out.strip() else {}).get("hookSpecificOutput") or {}).get("additionalContext", "")

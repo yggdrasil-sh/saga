@@ -154,6 +154,12 @@ CASES_B = [
     ("Lies dir die Datei durch und sag mir, was drinsteht", [], "Saga"),
     ("Schreib mir ein Gedicht über den Herbst.", [], "Saga"),
     ("Wie wird das Wetter morgen?", [], "Saga"),
+    # 2914: nah am Thema, aber ohne passende Erinnerung (das Gedaechtnis hat dazu nichts) - Fundorte duerfen nicht einspringen
+    ("Welche Grafana-Dashboards ueberwachen den Server in Saga?", [], "Saga"),
+    ("Wie hoch ist die Testabdeckung der Saga-Tests in Prozent?", [], "Saga"),
+    ("Welche Terraform-Module bauen die virtuellen Maschinen im Homelab?", [], "Saga"),
+    ("Laeuft fuer die Anime-Sammlung Jellyfin oder Plex?", [], "Saga"),
+    ("Welche RAID-Stufe faehrt das NAS und wann lief der letzte Scrub?", [], "Saga"),
 ]
 HITS = {41: 15, 42: 12, 43: 12}                            # Abrufe (Haeufigkeit) - die Fundorte wie im echten Betrieb oft gezaehlt
 DAUER = (41, 42, 43)
@@ -228,6 +234,11 @@ CASES = [
 ]
 
 
+# 2914: Enthaltungs-Raster (enth_score, enth_rel, enth_spec); 0 = aus
+ENTH_RASTER = [(0, 0, 0)] + [(0, r, 0) for r in (0.46, 0.48, 0.49, 0.50, 0.51, 0.52, 0.54)] + \
+    [(sc, 0, 0) for sc in (0.40, 0.46, 0.50)] + [(0, 0, 0.12), (0, 0, 0.15), (0, 0.50, 0.15), (0.46, 0.50, 0)]
+
+
 def post(url, body, timeout=120):
     rq = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(rq, timeout=timeout) as r:
@@ -287,10 +298,11 @@ def evaluate(mems, cases, em, eq, now, any_from):
     MU = S.mean(axis=1)                                 # 2679: mittlere Relevanz je Frage (alle Erinnerungen)
     ids = [m[0] for m in mems]
 
-    def top_of(qi, w=None, spec=True, hard=False, lim=5, stufe=False, malus=False):
+    def top_of(qi, w=None, spec=True, hard=False, lim=5, stufe=False, malus=False, enth=False):
         """hard = Tor wie 2679 (spec >= spec_min, ohne Abschlag); sonst 2715: Spezifitaet weich ueber den Score;
         stufe = Treffer unter spec_min nur, wenn kein Treffer mit spec >= spec_min da ist;
-        malus = 2807 B3 Nutzlos-Abzug aus der simulierten Verteilung SIM (wie recall: M.dauer_malus)."""
+        malus = 2807 B3 Nutzlos-Abzug aus der simulierten Verteilung SIM (wie recall: M.dauer_malus);
+        enth = 2914 Enthaltungs-Schwellen der Gewichte anwenden (nur das Raster raster_enthaltung; sonst ohne)."""
         w = w or M.WEIGHTS
         pq = cases[qi][2] if len(cases[qi]) > 2 else None
         items = []
@@ -304,19 +316,26 @@ def evaluate(mems, cases, em, eq, now, any_from):
                           spec=(r - float(MU[qi])) if spec else None, dauer=dz)
             sc = M.score(f, w)
             if M.is_hit(f, sc, w) and not (hard and f["spec"] < w["spec_min"]):
-                items.append((sc, f["rel"], mid, f.get("spec", 1.0)))
+                items.append((sc, f["rel"], mid, f.get("spec", 1.0), f))
         if spec and items and w["rel_gap"] < 1:
             best = max(x[1] for x in items)
             items = [x for x in items if x[1] >= best - w["rel_gap"]]
         if stufe and any(x[3] >= w["spec_min"] for x in items):
             items = [x for x in items if x[3] >= w["spec_min"]]
+        if items and enth:                              # 2914: Enthaltung wie in recall (M.enthaelt_sich ueber alle Treffer)
+            if M.enthaelt_sich([(x[0], x[1], x[2], x[4]) for x in items], w):
+                return []
         return [x[2] for x in M.rank(items, lim)]
 
-    def judge(w=None, spec=True, hard=False, stufe=False, malus=False):
-        h = r1 = fp = negq = dauer = n_e = n_neg = mit = f_n = f_r1 = slots = d_slots = 0
+    def judge(w=None, spec=True, hard=False, stufe=False, malus=False, enth=False):
+        h = r1 = fp = negq = dauer = n_e = n_neg = mit = f_n = f_r1 = slots = d_slots = verschluckt = 0
         for qi, case in enumerate(cases):
             exp = case[1]
-            top = top_of(qi, w, spec, hard, stufe=stufe, malus=malus)
+            top = top_of(qi, w, spec, hard, stufe=stufe, malus=malus, enth=enth)
+            top0 = top_of(qi, w, spec, hard, stufe=stufe, malus=malus, enth=False)     # 2914: ohne Enthaltung
+            if exp and top0 != top:                     # verschluckt = vorher gefunden (je nach Satz alle/eine), jetzt nicht mehr
+                gut = (any if qi >= any_from else all)
+                verschluckt += gut(e in top0 for e in exp) and not gut(e in top for e in exp)
             dauer += any(d in top and d not in exp for d in DAUER)
             slots += len(top)
             d_slots += sum(1 for x in top if x in DAUER)
@@ -335,7 +354,8 @@ def evaluate(mems, cases, em, eq, now, any_from):
         return {"trefferquote_at5": round(h / n_e, 3), "platz1": round(r1 / n_e, 3), "fehltreffer_je_frage": round(fp / n_e, 2),
                 "fragen_ohne_erwartung_mit_treffer": f"{negq}/{n_neg}", "anteil_mit_treffer": round(mit / n_e, 3),
                 "fragen_mit_dauerbrenner": dauer, "fundort_gefragt_platz1": f"{f_r1}/{f_n}",
-                "dauerbrenner_anteil": round(d_slots / slots, 3) if slots else 0.0}
+                "dauerbrenner_anteil": round(d_slots / slots, 3) if slots else 0.0,
+                "enthaltung": f"{n_neg - negq}/{n_neg}", "verschluckt": verschluckt}
     rel_pos, rel_neg, spec_pos = [], [], []
     for qi, case in enumerate(cases):
         exp = case[1]
@@ -361,6 +381,10 @@ def evaluate(mems, cases, em, eq, now, any_from):
             "raster_dauer": [{"dauer_rel_frei": rf, "dauer_bester_frei": bf, "dauer_max": dm,
                               **judge(M.weights({"dauer_rel_frei": rf, "dauer_bester_frei": bf, "dauer_max": dm}), stufe=True, malus=True)}
                              for rf in (0.60, 0.75, 1.0) for bf in (0, 1) for dm in (0.3, 0.5)],
+            # 2914: Enthaltung - recall wie heute mit Nutzlos-Abzug (Dauerbrenner in 40 % der Abrufe) und je eine Schwelle
+            "raster_enthaltung": [{"enth_score": es, "enth_rel": er, "enth_spec": ep,
+                                   **judge(M.weights({"enth_score": es, "enth_rel": er, "enth_spec": ep}), stufe=True, malus=True, enth=True)}
+                                  for es, er, ep in ENTH_RASTER],
             # rel (und spec) der Fundorte: in Fragen, die sie erwarten, und in den anderen, in denen sie ohne Abzug in den Top-5 stehen
             "fundort_rel_gefragt": sorted(round(float(S[qi][ids.index(d)]), 3) for qi, c_ in enumerate(cases) for d in DAUER
                                           if d in c_[1] and d in ids),

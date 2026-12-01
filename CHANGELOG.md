@@ -47,6 +47,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   neue Aufgabe, Seite öffnen); Position wie bei `add_widget`. Aktionen mit Ziel-Datenbank brauchen `write:db` und Schreibrecht
   auf die Datenbank, Aufgaben `write:tasks`; beim Klick gelten die Rechte der klickenden Person. Nicht in der Kollegin-Liste.
   Nach dem Update den MCP-Connector neu verbinden (Werkzeugliste neu laden).
+- **Gedächtnis: recall enthält sich, wenn nichts wirklich passt (2914):** Erreicht kein Treffer die Enthaltungs-Schwelle, gibt
+  `recall` keine echten Treffer zurück, höchstens die bisherigen `schwach`-Kandidaten (hinweis `schwach`, bei den Hooks
+  kein Kontext). Neue Gewichte (für `recall_eval(gewichte=…)` und die Konto-Einstellungen, 0 = aus): `enth_rel` (beste `rel`
+  unter den Treffern, Standard 0,48), `enth_score` und `enth_spec` (Abstand zum Mittel der Frage; beide Standard 0).
+  Gilt nur mit Embeddings, nicht mit Trigrammen. Gold-Kopie (bge-m3): Enthaltung 0,375 → 0,625, recall@5 und MRR
+  unverändert. Kein neuer MCP-Parameter, keine Migration.
 - **Gedächtnis: Nutzlos-Abzug für Dauerbrenner (2807 B3):** Der Abzug `dauer` im recall kommt jetzt aus den dauerhaften
   Zählern statt aus dem Ring im Speicher: `q = ein_ew / (gen_ew + 1)` (Einblendungen je Nutzung), ab 5 Einblendungen linear von
   q 3 bis q 12 auf höchstens 0,5; Notbremse (voller Abzug), wenn eine Zeile in mehr als 20 % der Abrufe steht und kaum genutzt
