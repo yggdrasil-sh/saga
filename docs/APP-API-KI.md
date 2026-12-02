@@ -1138,7 +1138,8 @@ Token. Danach (erster Aufruf mit Token, Frist vorbei, Display gesperrt, entkoppe
 ### 15.7c Raumdisplay – Sprach-Endpunkt `POST /api/raum/v1/sprache` (Bugs-DB 2961)
 
 Das Display schickt den erkannten Text (eigene Erkennung oder 15.7a) und spricht `sagen` aus. Saga fragt dafür ein
-Claude-Modell über die Anthropic-Messages-API (offizielles SDK, eigene Werkzeug-Schleife). Schlüssel, Modell (Standard
+Claude-Modell über die Anthropic-Messages-API (offizielles SDK `anthropic` 2.x, API-Version `2026-10-21`, Schlüssel als
+`Authorization: Bearer`; eigene Werkzeug-Schleife, 3004). Schlüssel, Modell (Standard
 `claude-haiku-5-5`) und Kontingent stehen **nur** in Admin › KI-Assistent › „Raumdisplay-KI“ (Einstellung `raum`), nie
 in der allgemeinen KI-Einstellung.
 

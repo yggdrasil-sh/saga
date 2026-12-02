@@ -21,6 +21,9 @@ unveraendert - und meldet Verstoesse unter /_fehler):
 - Schnellweg ohne KI (2964): Trefferliste und Gegenbeispiele (im Prozess), ohne Schluessel, mit Schluessel ohne
   Workspace (400) und bei leerem Kontingent: Listen, Uhrzeit, Timer ohne Modellaufruf und ohne Kontingent-Einheit;
   nicht freigegebene Liste nicht erreichbar, Ansichtsrecht nur lesen, Rate-Limit gilt, Verlauf fuer den Folgesatz.
+- SDK 2.x (3004): Pin = installiertes Paket, Schluessel als Bearer ohne x-api-key, anthropic-version 2026-10-21 (die
+  Attrappe prueft das bei jeder Anfrage, dazu document/citations nach 2026-10-21), Cache-Tokens in den Nutzungszahlen,
+  "ohne Workspace" ueber api_message bzw. body.
 - Datenschutz: Marker sprechen -> weder im Server-Log noch in einer Tabelle (ausser dem gewollten Listeneintrag, in
   denselben Tabellen wie ein normaler Eintrag); Schluessel nie in Antworten oder Log.
 Aufruf (Testumgebung): UMG_PYX=<pylib mit anthropic> UMG_SENV="PYTHONPATH=<pylib>" \\
@@ -291,9 +294,10 @@ def part_einfach(tok, l_ein, l_geheim):
        s == 200 and d.get("sagen") == "Hallo, ich bin da." and d.get("sprache") == "de" and d.get("karten") == []
        and d.get("client_actions") == [] and d.get("weiter_zuhoeren") is False and str(d.get("gespraech") or "").startswith("gs_")
        and d.get("ki") is True and hd.get("cache-control") == "no-store", d)
-    ok(f"eine Anfrage, Modell aus der Einstellung, Schluessel als x-api-key, anthropic-version ({len(rq)})",
-       len(rq) == 1 and rq[0]["body"]["model"] == "claude-haiku-5-5" and rq[0]["kopf"]["x-api-key"]
-       and rq[0]["kopf"]["anthropic-version"], rq[:1])
+    # 3004: SDK 2.x - Schluessel als Authorization: Bearer (kein x-api-key daneben), API-Version 2026-10-21
+    ok(f"eine Anfrage, Modell aus der Einstellung, Schluessel als Bearer (ohne x-api-key), anthropic-version 2026-10-21 ({len(rq)})",
+       len(rq) == 1 and rq[0]["body"]["model"] == "claude-haiku-5-5" and rq[0]["kopf"]["bearer"]
+       and not rq[0]["kopf"]["x-api-key"] and rq[0]["kopf"]["anthropic-version"] == "2026-10-21" and rq[0]["schluessel"] == 0, rq[:1])
     names = werkzeugnamen(rq[0]) if rq else []
     ok(f"Werkzeuge nur mit Freigaben (Liste mit Bearbeiten, kein Kalender, kein HA) ({names})",
        names == ["liste_lesen", "liste_hinzufuegen", "liste_abhaken", "timer"], names)
@@ -313,6 +317,41 @@ def part_einfach(tok, l_ein, l_geheim):
     ok("Pool raum zaehlt nicht in den Admin-Summen der KI-Einheiten", "raum" not in v["units"], v)
     ok("Schluessel in keiner Antwort", KEY not in txt)
     return d.get("gespraech")
+
+
+def part_sdk():
+    """3004: installiertes SDK = Pin in requirements.txt (2.x), Erkennung "ohne Workspace" ueber api_message (2.x) und
+    ueber body (Rueckfall), jede andere Form defensiv False."""
+    import types
+    import anthropic
+    from saga import raum_ki
+    with open(os.path.join(HERE, "..", "requirements.txt")) as f:
+        pin = next((ln.split("==", 1)[1].split()[0] for ln in f if ln.startswith("anthropic==")), None)
+    ok(f"SDK wie in requirements.txt gepinnt, 2.x ({anthropic.__version__}, Pin {pin})",
+       pin is not None and anthropic.__version__ == pin and pin.startswith("2."))
+    ws = "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header"
+    ns = types.SimpleNamespace
+    ok("ohne Workspace: api_message (2.x), body (Rueckfall), sonst False",
+       raum_ki._ohne_workspace(ns(api_message=ws, body=None)) and raum_ki._ohne_workspace(ns(body={"error": {"message": ws}}))
+       and not raum_ki._ohne_workspace(ns(api_message="messages: Eingabe ungueltig", body={"error": {"message": ws}}))
+       and not raum_ki._ohne_workspace(ns(body="kaputt")) and not raum_ki._ohne_workspace(ns(api_message=None, body=None)))
+
+
+def part_cache(tok):
+    """3004: Nutzungszahlen mit Prompt-Cache (SDK 2.x, usage) - Eingabe = input + cache_creation + cache_read, Ausgabe =
+    output_tokens; zwei Runden (Werkzeug + Antwort) zaehlen beide, die Einheit nur einmal."""
+    reset()
+    u0 = units(A)
+    skript({"content": [tu("timer", name="Tee", sekunden=180)], "stop_reason": "tool_use",
+            "usage": {"input_tokens": 7, "output_tokens": 11, "cache_creation_input_tokens": 300, "cache_read_input_tokens": 0}},
+           {"content": [text("Timer läuft.")], "stop_reason": "end_turn",
+            "usage": {"input_tokens": 5, "output_tokens": 4, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2000}})
+    s, d, _, _ = sprich(tok, "Tee drei Minuten")
+    u1 = units(A)
+    ok(f"Kontingent: Cache-Tokens zaehlen zur Eingabe, zwei Runden, eine Einheit ({u0} -> {u1})",
+       s == 200 and d.get("sagen") == "Timer läuft." and u1["units"] == u0["units"] + 1
+       and u1["real_in"] == u0["real_in"] + 2312 and u1["real_out"] == u0["real_out"] + 15, (s, d, u0, u1))
+    ok(f"Attrappe: keine Verstoesse ({fehler()})", fehler() == [])
 
 
 def part_liste(tok, l_ein):
@@ -1520,6 +1559,7 @@ def main():
         kal = kalender_einrichten()
         did_k, tok_k = display(A, "Kalender", [], [kal[0]] if kal and kal[0] else [])
         wait()
+        part_sdk()
         part_aus(tok1)
         part_schnell_muster()
         part_theme_muster()
@@ -1532,6 +1572,8 @@ def main():
         wait()
         part_eingaben(tok3)
         part_einfach(tok1, l_ein, l_geheim)
+        _, tok_cache = display(A, "Cache", [l_ein])
+        part_cache(tok_cache)
         part_liste(tok1, l_ein)
         part_nicht_freigegeben(tok3, l_geheim)
         part_kalender(did_k, tok_k, kal)

@@ -196,6 +196,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   gleichzeitig, 10 je Minute, „Anfragen je Person und Tag“ und die Monats-Notbremse aus der Admin-Einstellung (gezählt in
   `ai_units`, ohne Migration). Assistentenname und Tonfall je Display über `/api/settings/raum/{id}/assistent`. Der
   erkannte Text landet nie im Log oder in der Datenbank.
+- **Raumdisplay-KI: Anthropic-SDK 2.x (3004):** Der Sprach-Endpunkt nutzt `anthropic==2.16.0` (vorher 1.17.0). Damit
+  spricht Saga die API-Version `2026-10-21` und schickt den Schlüssel als `Authorization: Bearer` statt `x-api-key`;
+  ein SDK-Client hält genau einen Zugang (nie zusätzlich `ANTHROPIC_AUTH_TOKEN` aus der Umgebung). Anfrage und Antwort
+  bleiben gleich (keine Sampling-Parameter, Werkzeuge mit `strict`, `output_config.effort` „low“, Nutzungszahlen samt
+  Cache-Tokens fürs Kontingent); die Erkennung „Schlüssel ohne Workspace“ liest die Fehlermeldung über das neue
+  `api_message`. Das SDK steht ab 2.0 unter Apache-2.0 (vorher MIT). Keine Migration, keine Einstellung.
 - **Raumdisplay: Spracherkennung über Saga als Rückfall (2972):** Erkennt ein Display Sprache nicht gut genug selbst,
   kann der Besitzer je Display einschalten, dass es Aufnahmen an `POST /api/raum/v1/hoeren` schickt (Standard: aus).
   Saga reicht sie über den Diktat-Dienst des Admins weiter und gibt nur den Text zurück – mit denselben Garantien wie

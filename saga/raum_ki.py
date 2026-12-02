@@ -7,8 +7,12 @@ darauf stuetzt sich der Folgemodus des Displays (fehlt das Feld: aelterer Server
 2FA-Sperre greifen vorher). Das Display schickt den erkannten Text (eigene Erkennung oder /api/raum/v1/hoeren) und
 spricht "sagen" aus.
 
-Modell: offizielles SDK "anthropic" (requirements.txt, exakt gepinnt), Messages-API mit eigener Werkzeug-Schleife
-(kein Tool-Runner, keine Managed Agents, kein OpenAI-Weg). Schluessel, Modell und Kontingent NUR aus der Admin-Einstellung
+Modell: offizielles SDK "anthropic" (requirements.txt, exakt gepinnt, 2.x seit 3004), Messages-API mit eigener
+Werkzeug-Schleife (kein Tool-Runner, keine Managed Agents, kein OpenAI-Weg). SDK 2.x sendet die API-Version 2026-10-21
+(keine temperature/top_p/top_k - sendet Saga ohnehin nicht -, kein document-Block in assistant-, keine citations in
+user-Nachrichten) und den Schluessel als Authorization: Bearer statt x-api-key; ein Client haelt genau EINEN Zugang (der
+uebergebene api_key, nie zusaetzlich ANTHROPIC_AUTH_TOKEN aus der Umgebung). Nachrichten sind dict-Literale (MessageParam
+ist in 2.x eine Union je Rolle; dict-Literale brauchen nichts). Schluessel, Modell und Kontingent NUR aus der Admin-Einstellung
 "raum" (Admin > KI-Assistent > Raumdisplay-KI) - nie aus der allgemeinen KI-Einstellung "ai". Ohne Schluessel ->
 503 raum_ki_aus (das Display sagt "nicht eingerichtet"). Ziel fest https://api.anthropic.com; nur Tests duerfen es ueber
 SAGA_RAUM_KI_TEST_URL auf eine Loopback-Adresse umbiegen (tests/fakeanthropic.py) - jede andere Adresse wird ignoriert.
@@ -798,7 +802,8 @@ CLIENTS_MAX, CLIENT_RUHE_S = 16, 300.0        # je Event-Loop; unbenutzte Client
 @contextlib.asynccontextmanager
 async def _client(key):
     """AsyncAnthropic je (Schluessel, Ziel, Event-Loop) - wiederverwendet (Verbindungen), nie mit dem httpx-Paket.
-    Explizit api_key und base_url: das SDK liest dann weder ANTHROPIC_API_KEY/Profile noch ANTHROPIC_BASE_URL.
+    Explizit api_key und base_url: das SDK liest dann weder ANTHROPIC_API_KEY/ANTHROPIC_AUTH_TOKEN/Profile noch
+    ANTHROPIC_BASE_URL (SDK 2.x: genau ein Zugang je Client, gesendet als Authorization: Bearer).
     Mehrere Schluessel gleichzeitig (eigene Schluessel der Konten, 2963): je Schluessel ein Client mit Nutzungszaehler.
     N6 (Pruefung 2961): Clients, die CLIENT_RUHE_S unbenutzt sind (z. B. nach einem Schluesselwechsel) oder ueber
     CLIENTS_MAX hinaus am laengsten ruhen, werden geschlossen (close) - nie einer, der gerade benutzt wird."""
@@ -841,11 +846,15 @@ async def _clients_aufraeumen(je):
 
 def _ohne_workspace(ex):
     """400 der API, weil der Schluessel keinem Workspace zugeordnet ist (Meldung nennt workspace und anthropic-workspace-id).
-    Nur die Fehlerform lesen, defensiv; der Text wird weder gespeichert noch geloggt."""
-    try:
-        m = ex.body["error"]["message"]
-    except Exception:  # noqa: BLE001 - body fehlt oder hat andere Form
-        return False
+    Nur die Fehlerform lesen, defensiv; der Text wird weder gespeichert noch geloggt. SDK 2.x legt error.message als
+    api_message ab (der Wortlaut kann sich aendern; einen stabilen error.details.error_code fuer diesen Fall gibt es in
+    2.16 nicht) - sonst wie in 1.x aus body["error"]["message"]."""
+    m = getattr(ex, "api_message", None)
+    if not isinstance(m, str):
+        try:
+            m = ex.body["error"]["message"]
+        except Exception:  # noqa: BLE001 - body fehlt oder hat andere Form
+            return False
     if not isinstance(m, str):
         return False
     m = m.lower()
@@ -874,7 +883,8 @@ def _abrechnung(ex):
 
 
 def _grund(ex):
-    """SDK-Fehler -> grund (Kette: spezifisch zuerst)."""
+    """SDK-Fehler -> grund (Kette: spezifisch zuerst). SDK 2.x: 503/529 (ServiceUnavailableError, OverloadedError) sind
+    Unterklassen von InternalServerError, 402 hat PaymentRequiredError - alle weiter APIStatusError, die Kette bleibt."""
     import anthropic
     if isinstance(ex, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
         return "anmeldung"

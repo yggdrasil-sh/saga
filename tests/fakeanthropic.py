@@ -1,19 +1,20 @@
 """Attrappe der Anthropic-Messages-API fuer tests/raumdisplay_sprache.py (Bugs-DB 2961, saga/raum_ki.py). Lauscht nur auf
 127.0.0.1 (Port argv[1], Standard 18298), Schluessel argv[2] (x-api-key oder Authorization: Bearer; mehrere mit Komma
-getrennt, 2963). Speichert nichts auf der Platte.
+getrennt, 2963). Speichert nichts auf der Platte. Erwartete API-Version VERSION (2026-10-21, SDK 2.x seit 3004).
 
 POST /v1/messages spielt geskriptete Antworten (Warteschlange, POST /_skript {"antworten": [...]}, ersetzt sie) - ohne
 Skript: end_turn "OK.". Eintraege:
   {"content": [...], "stop_reason": "end_turn"|"tool_use"|"max_tokens"|"refusal"}   Nachricht; tool_use ohne id bekommt
       eine; vor den Inhalt setzt die Attrappe immer einen thinking-Block (leer wie display "omitted", mit Signatur), ausser
-      "ohne_denken": true
+      "ohne_denken": true; "usage": {...} ersetzt einzelne Nutzungszahlen (Standard 120 ein, 30 aus, Cache 0)
   {"status": 429|500|401|529, "retry_after": "0", "nicht_wiederholen": bool}        Fehler im API-Format (x-should-retry: false)
       dazu optional "typ" (error.type), "nachricht" (error.message, z. B. eine Meldung, die Teile der Anfrage zitiert) und
       "error_code" (error.details.error_code, z. B. enforced_spend_limit_reached)
   {"warten": 3.5}                                                                     vorher warten (Zeitlimit)
 Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
   - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
-    tool_choice fehlt oder auto; max_tokens >= 1024; anthropic-version gesetzt; Schluessel stimmt (sonst 401)
+    tool_choice fehlt oder auto; max_tokens >= 1024; anthropic-version == VERSION; Schluessel stimmt (sonst 401); genau
+    EIN Zugang (nie x-api-key und Authorization zugleich, 3004); keine temperature/top_p/top_k (2026-10-21: immer 400)
   - tools: strict true auf oberster Ebene, input_schema object mit additionalProperties false und required = alle
     Eigenschaften (auch verschachtelt); Namen eindeutig
   - system: Liste, cache_control ephemeral am letzten Block
@@ -22,8 +23,10 @@ Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
     tool_result
   - jede assistant-Nachricht im Verlauf ist byte-gleich (JSON) eine, die die Attrappe vorher geliefert hat - auch die
     thinking-Bloecke mit Signatur (nichts herausgeschnitten, nichts umgeschrieben)
-GET /_anfragen -> [{body, kopf: {x-api-key: bool, authorization: bool, anthropic-version}, schluessel: Nummer in argv[2]
-oder null}]; POST /_reset.
+  - 2026-10-21 (3004): kein document-Block direkt in einer assistant-Nachricht, kein text-Block mit nicht leeren
+    citations in einer user-Nachricht (auch in tool_result/search_result) - die echte API antwortet darauf mit 400
+GET /_anfragen -> [{body, kopf: {x-api-key: bool, authorization: bool, bearer: bool, anthropic-version}, schluessel:
+Nummer in argv[2] oder null}]; POST /_reset.
 POST /_bekannt {"content": [...]} meldet eine assistant-Nachricht an, die der Server selbst in den Verlauf legt
 (Schnellweg ohne Modell, Bugs-DB 2964)."""
 import json
@@ -35,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18298
 KEYS = (sys.argv[2] if len(sys.argv) > 2 else "sk-ant-test").split(",")     # mehrere mit Komma (2963: eigene Schluessel)
+VERSION = "2026-10-21"                                                        # anthropic-version des SDK 2.x (3004)
 STATE = {"skript": [], "anfragen": [], "fehler": [], "geliefert": set(), "n": 0}
 LOCK = threading.Lock()
 
@@ -59,6 +63,18 @@ def _schema_ok(s, pfad, fehler):
         _schema_ok(s.get("items"), pfad + "[]", fehler)
 
 
+def _zitiert(blocks):
+    """text-Bloecke mit nicht leeren citations, auch in tool_result- und search_result-Inhalten (2026-10-21: 400)."""
+    for b in blocks if isinstance(blocks, list) else []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text" and b.get("citations"):
+            return True
+        if b.get("type") in ("tool_result", "search_result") and _zitiert(b.get("content")):
+            return True
+    return False
+
+
 def pruefen(body, hdr):
     f = []
     if not isinstance(body.get("model"), str) or not body["model"]:
@@ -74,8 +90,12 @@ def pruefen(body, hdr):
     for k in ("temperature", "top_p", "top_k"):
         if k in body:
             f.append(f"{k} gesetzt")
-    if not hdr.get("anthropic-version"):
-        f.append("anthropic-version fehlt")
+    if hdr.get("anthropic-version") != VERSION:
+        f.append(f"anthropic-version {hdr.get('anthropic-version')!r} statt {VERSION}")
+    if "x-api-key" in hdr and "authorization" in hdr:
+        f.append("zwei Zugaenge (x-api-key und Authorization)")
+    if "authorization" in hdr and not hdr["authorization"].startswith("Bearer "):
+        f.append("Authorization ohne Bearer")
     names = []
     for tl in body.get("tools") or []:
         names.append(tl.get("name"))
@@ -99,6 +119,10 @@ def pruefen(body, hdr):
     for i, m in enumerate(msgs):
         c = m.get("content")
         blocks = c if isinstance(c, list) else [{"type": "text", "text": c}]
+        if m.get("role") == "assistant" and any(b.get("type") == "document" for b in blocks if isinstance(b, dict)):
+            f.append(f"messages[{i}]: document-Block in assistant-Nachricht")
+        if m.get("role") == "user" and _zitiert(blocks):
+            f.append(f"messages[{i}]: citations in user-Nachricht")
         if m.get("role") == "assistant":
             if offen:
                 f.append(f"messages[{i}]: tool_use ohne tool_result davor")
@@ -173,6 +197,7 @@ class H(BaseHTTPRequestHandler):
             STATE["n"] += 1
             nr = STATE["n"]
             STATE["anfragen"].append({"body": body, "kopf": {"x-api-key": "x-api-key" in hdr, "authorization": "authorization" in hdr,
+                                                             "bearer": hdr.get("authorization", "").startswith("Bearer "),
                                                              "anthropic-version": hdr.get("anthropic-version")},
                                      "schluessel": nr_key})
             for x in pruefen(body, hdr):
@@ -192,7 +217,7 @@ class H(BaseHTTPRequestHandler):
             fe = {"type": typ, "message": item.get("nachricht") or "Attrappe"}
             if item.get("error_code"):
                 fe["details"] = {"error_code": item["error_code"]}         # Ausgabengrenze (3032): error.details.error_code
-            return self._json(st, {"type": "error", "error": fe}, kopf)
+            return self._json(st, {"type": "error", "error": fe, "request_id": "req_" + secrets.token_hex(8)}, kopf)
         content = []
         if not item.get("ohne_denken"):
             content.append({"type": "thinking", "thinking": "", "signature": "sig-" + secrets.token_hex(12)})
@@ -207,7 +232,8 @@ class H(BaseHTTPRequestHandler):
             STATE["geliefert"].add(_norm(content))
         msg = {"id": "msg_" + secrets.token_hex(8), "type": "message", "role": "assistant", "model": body.get("model"),
                "content": content, "stop_reason": item.get("stop_reason", "end_turn"), "stop_sequence": None,
-               "usage": {"input_tokens": 120, "output_tokens": 30, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
+               "usage": dict({"input_tokens": 120, "output_tokens": 30, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+                             **(item.get("usage") or {}))}
         if msg["stop_reason"] == "refusal":
             msg["stop_details"] = {"type": "refusal", "category": None, "explanation": None}
         self._json(200, msg)
