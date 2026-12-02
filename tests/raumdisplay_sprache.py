@@ -790,6 +790,146 @@ def part_schnell_muster():
     ok("Sprache: nur Deutsch (andere Sprachen gehen an die KI)", raum_schnell.erkennen("What time is it?") is None)
 
 
+# --- Theme per Sprache (3049) --------------------------------------------------------------------------------------------
+TH_TREFFER = [
+    ("Mach Sayuri an", "sayuri", False), ("Mach Sayuri an.", "sayuri", False), ("Mach bitte Sayuri an", "sayuri", False),
+    ("Schalte Sayuri ein", "sayuri", False), ("Mach das Pergament-Theme an", "pergament", False),
+    ("Theme Pergament", "pergament", False), ("Theme auf Dunkel", "dunkel", False), ("Theme Sayuri bitte", "sayuri", False),
+    ("Zurück auf Hell", "hell", False), ("Zurueck auf Hell", "hell", False), ("Zurück zum hellen Theme", "hell", False),
+    ("Saga-Theme", "saga", False), ("Sayuri Theme", "sayuri", False), ("Stell das Saga-Theme ein", "saga", False),
+    ("Stell das Theme auf Sayuri", "sayuri", False), ("Wechsle zu Pergament", "pergament", False),
+    ("Wechsle zum Sayuri-Theme", "sayuri", False), ("Stell auf Dunkel", "dunkel", False), ("Dunkelmodus", "dunkel", False),
+    ("Dark Mode an", "dunkel", False), ("Hellmodus", "hell", False), ("Mach das Display dunkel", "dunkel", False),
+    ("Mach es dunkel", "dunkel", True), ("Mach es wieder hell", "hell", True), ("Mach alles dunkel", "dunkel", True),
+]
+TH_UNBEKANNT = ["Theme Blau", "Setz das Theme auf Neon", "Stell das Design auf Wald", "Rosa-Theme", "Theme Tiefsee dunkel"]
+TH_AN_DIE_KI = [
+    "Ich mag Sayuri", "Wer ist Sayuri?", "Was ist das Sayuri-Theme?", "Welches Theme ist gerade an?", "Erzähl mir etwas über Sayuri",
+    "Mach Sayuri nicht an", "Sayuri", "Pergament", "Mach das Licht an", "Mach Licht an", "Mach das Licht dunkel",
+    "Mach es dunkel im Wohnzimmer", "Mach es heller", "Mach es dunkel, wenn ich im Bett bin", "Mach Sayuri an und sag mir die Uhrzeit",
+    "Mach Sayuri an?", "Ich hätte gern das Theme Sayuri", "Das Theme gefällt mir nicht", "Neues Design", "Mein Theme",
+    "Theme mal anders", "Spiel Sayuri", "Dunkel", "Hell",
+]
+
+
+def part_theme_muster():
+    from saga import raum_schnell, raum_einst
+    falsch = [(x, raum_schnell.erkennen(x)) for x, th, v in TH_TREFFER
+              if raum_schnell.erkennen(x) != {"art": "theme", "theme": th, "vage": v}]
+    ok(f"Theme: {len(TH_TREFFER)} Saetze erkannt, 'Mach es dunkel' als vage ({falsch})", not falsch, falsch)
+    falsch = [(x, raum_schnell.erkennen(x)) for x in TH_UNBEKANNT if raum_schnell.erkennen(x) != {"art": "theme", "theme": None, "vage": False}]
+    ok(f"Theme: {len(TH_UNBEKANNT)} unbekannte Namen mit Stichwort -> Hinweis (theme None) ({falsch})", not falsch, falsch)
+    falsch = [(x, raum_schnell.erkennen(x)) for x in TH_AN_DIE_KI if (raum_schnell.erkennen(x) or {}).get("art") == "theme"]
+    ok(f"Theme: {len(TH_AN_DIE_KI)} Gegenbeispiele sind kein Theme-Wechsel ({falsch})", not falsch, falsch)
+    e1, e2 = raum_schnell.erkennen("Setz Sayuri auf die Einkaufsliste"), raum_schnell.erkennen("Setz Theme auf die Einkaufsliste")
+    ok(f"Theme: Listen mit Theme-Namen bleiben Listen ({e1}, {e2})",
+       e1 == {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Sayuri"]}
+       and e2 == {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Theme"]})
+    ok("Theme: eine Liste der Namen fuer Einstellungen und Sprache, Anzeigenamen vollstaendig",
+       raum_einst.THEMES == raum_schnell.THEMES and sorted(raum_schnell.THEME_NAMEN) == sorted(raum_schnell.THEMES)
+       and raum_schnell.erkennen("What is the dark theme?") is None)
+
+
+def part_theme_ha():
+    """Vage Saetze ("Mach es dunkel") gehen an die KI, wenn das Display Home-Assistant-Aktionen hat (koennte Licht meinen)."""
+    from saga import raum_ki, raum_schnell
+    ha_an, ha_fr = raum_ki._ha_an, raum_ki.ha_freigaben
+    did, tok = display(A, "ThemeHA")
+    dev = {"id": did, "uid": A, "einstellungen": einst(did), "gesperrt": False}
+    try:
+        raum_ki._ha_an, raum_ki.ha_freigaben = (lambda uid: True), (lambda dev: [{"name": "Wohnzimmerlicht"}])
+        r_vage = raum_ki.schnell_ausfuehren(dev, raum_schnell.erkennen("Mach es dunkel"), {"aktionen": []})
+        st = {"aktionen": []}
+        r_klar = raum_ki.schnell_ausfuehren(dev, raum_schnell.erkennen("Mach das Display dunkel"), st)
+        raum_ki._ha_an, raum_ki.ha_freigaben = (lambda uid: False), (lambda dev: [])
+        r_ohne = raum_ki.schnell_ausfuehren(dict(dev, einstellungen=einst(did)), raum_schnell.erkennen("Mach es dunkel"), {"aktionen": []})
+    finally:
+        raum_ki._ha_an, raum_ki.ha_freigaben = ha_an, ha_fr
+    ok(f"Theme: 'Mach es dunkel' mit Home-Assistant-Aktionen -> KI (None); 'Mach das Display dunkel' bleibt Theme; ohne Aktionen Theme "
+       f"({r_vage}, {(r_klar or [''])[0]}, {(r_ohne or [''])[0]})",
+       r_vage is None and r_klar and r_klar[0] == "Das Theme Dunkel ist an." and r_ohne and r_ohne[0] == "Das Theme Dunkel ist schon an.", (r_vage, r_klar, r_ohne))
+    with connect() as c, c:
+        c.execute("DELETE FROM raum_device WHERE id=?", (did,))
+
+
+def part_theme_http(tok1, did1, tok2, did2, tok_fremd, did_fremd, l_ein, key_da):
+    """Ueber HTTP: nur das eigene Display, gesperrt nicht, unbekannter Name, ki false, zustand_neu, /zustand und Besitzer-API."""
+    from saga import raum, raum_ki, raum_schnell
+    reset()
+    u0 = units(A)
+    e1_vor, e2_vor, ef_vor = einst(did1), einst(did2), einst(did_fremd)
+    s, d, txt, hd = sprich(tok1, "Mach Sayuri an")
+    ok(f"Theme per Sprache: 200 schnellweg, Satz kurz, ki false, kein Folge-Zuhoeren, zustand_neu true, keine Karten/Aktionen ({s}, {d})",
+       s == 200 and d.get("schnellweg") is True and d.get("sagen") == "Das Theme Sayuri ist an." and d.get("ki") is False
+       and d.get("weiter_zuhoeren") is False and d.get("zustand_neu") is True and d.get("karten") == []
+       and d.get("client_actions") == [] and hd.get("cache-control") == "no-store", d)
+    e1 = einst(did1)
+    ok(f"... nur dieses Display: theme sayuri, Freigaben/Listen unveraendert, zweites Display und fremdes Display unberuehrt ({e1.get('theme')})",
+       e1.get("theme") == "sayuri" and {k: v for k, v in e1.items() if k != "theme"} == e1_vor
+       and einst(did2) == e2_vor and einst(did_fremd) == ef_vor, (e1, einst(did2), einst(did_fremd)))
+    ok(f"... ohne Kontingent-Einheit und ohne Modell (units {u0['units']} -> {units(A)['units']}, Anfragen {len(anfragen())})",
+       units(A)["units"] == u0["units"] and anfragen() == [])
+    z1 = call("GET", "/api/raum/v1/zustand", tok1)
+    z2 = call("GET", "/api/raum/v1/zustand", tok2)
+    zf = call("GET", "/api/raum/v1/zustand", tok_fremd)
+    ok(f"/zustand: Display 1 liefert sayuri, Display 2 hell, fremdes hell ({z1[1].get('theme')}, {z2[1].get('theme')}, {zf[1].get('theme')})",
+       z1[0] == z2[0] == zf[0] == 200 and z1[1].get("theme") == "sayuri" and z2[1].get("theme") == "hell" and zf[1].get("theme") == "hell", (z1, z2, zf))
+    sg, dg, _, _ = call("GET", f"/api/settings/raum/{did1}/theme", A)
+    sf, df, _, _ = call("GET", f"/api/settings/raum/{did1}/theme", C)
+    ok(f"Besitzer sieht es in den Einstellungen (GET .../theme: sayuri), ein fremdes Konto bekommt 404 ({sg}, {sf})",
+       sg == 200 and dg.get("theme") == "sayuri" and sf == 404, (dg, df))
+    # schon an: nichts schreiben, kein zustand_neu
+    s, d, _, _ = sprich(tok1, "Mach Sayuri an")
+    ok(f"zweimal dasselbe: 'schon an', kein zustand_neu ({s}, {d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Das Theme Sayuri ist schon an." and "zustand_neu" not in d and d.get("ki") is False, d)
+    # fremdes Display spricht: nur sein eigenes Theme aendert sich
+    s, d, _, _ = sprich(tok_fremd, "Theme Pergament")
+    ok(f"fremdes Display (anderes Konto) aendert nur sich selbst ({s}, {einst(did_fremd).get('theme')}, {einst(did1).get('theme')}, "
+       f"{einst(did2).get('theme')})",
+       s == 200 and einst(did_fremd).get("theme") == "pergament" and einst(did1).get("theme") == "sayuri"
+       and einst(did2).get("theme") is None, d)
+    # zurueck auf Hell; "Mach es dunkel" ohne Home Assistant
+    s, d, _, _ = sprich(tok1, "Zurück auf Hell")
+    ok(f"'Zurück auf Hell' -> hell gespeichert ({s}, {d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Das Theme Hell ist an." and einst(did1).get("theme") == "hell" and d.get("zustand_neu") is True, d)
+    s, d, _, _ = sprich(tok1, "Mach es dunkel")
+    ok(f"'Mach es dunkel' (Display ohne Home Assistant) -> dunkel ({s}, {d.get('sagen')})",
+       s == 200 and einst(did1).get("theme") == "dunkel" and d.get("schnellweg") is True, d)
+    # unbekannter Name: Hinweis mit den Namen, nichts geschrieben, ohne KI
+    vor = einst(did1)
+    s, d, _, _ = sprich(tok1, "Theme Blau")
+    namen = ", ".join(raum_schnell.THEME_NAMEN[x] for x in raum_schnell.THEMES[:-1]) + " und " + raum_schnell.THEME_NAMEN[raum_schnell.THEMES[-1]]
+    ok(f"unbekannter Name: freundlicher Hinweis mit allen Namen, nichts geaendert, ki false, kein zustand_neu ({s}, {d.get('sagen')})",
+       s == 200 and d.get("sagen") == f"Das Theme kenne ich nicht. Es gibt {namen}." and einst(did1) == vor and d.get("ki") is False
+       and "zustand_neu" not in d and d.get("schnellweg") is True and "Blau" not in (d.get("sagen") or ""), d)
+    # Gesperrt: Anfrage 403, nichts geschrieben; Wettlauf (Sperre nach dem Auflösen) schreibt auch nicht
+    dev, _, _ = raum.aufloesen(tok2)
+    raum.sperren(A, did2, True)
+    s, d, _, _ = sprich(tok2, "Mach Pergament an")
+    absicht = raum_schnell.erkennen("Mach Pergament an")
+    r = raum_ki.schnell_ausfuehren(dev, absicht, {"aktionen": []})
+    ok(f"gesperrtes Display: 403 raum_gesperrt, Theme bleibt; auch der veraltete dev (Sperre nach dem Auflösen) schreibt nichts "
+       f"({s}, {r and r[0]}, {einst(did2).get('theme')})",
+       s == 403 and code(d) == raum.CODE_GESPERRT and einst(did2).get("theme") is None and r and r[1] == "fehler", (d, r))
+    raum.sperren(A, did2, False)
+    s, d, _, _ = sprich(tok2, "Mach Pergament an")
+    ok(f"entsperrt geht es wieder ({s}, {einst(did2).get('theme')})", s == 200 and einst(did2).get("theme") == "pergament", d)
+    # Eingabe waehlt nie ein anderes Display: Ids oder Namen im Satz aendern nichts
+    vor1 = einst(did1)
+    s, d, _, _ = sprich(tok2, f"Theme {did1} Sayuri")
+    ok(f"Satz mit fremder Display-Nummer: kein Wechsel am anderen Display ({s}, {d.get('sagen')})", einst(did1) == vor1, d)
+    if key_da:
+        reset()
+        s, d, _, _ = sprich(tok2, "Mach Sayuri an")
+        ok(f"mit Schluessel genauso ohne Modellaufruf ({s}, {einst(did2).get('theme')}, Anfragen {len(anfragen())})",
+           s == 200 and d.get("schnellweg") is True and einst(did2).get("theme") == "sayuri" and anfragen() == [], d)
+    else:
+        s, d, _, _ = sprich(tok1, "Ich mag Sayuri")
+        ok(f"ohne Schluessel: 'Ich mag Sayuri' geht an die KI (503 raum_ki_aus), Theme unveraendert ({s})",
+           s == 503 and code(d) == raum_ki.CODE_AUS and einst(did1) == vor, d)
+
+
+
 def part_schnell_ohne_schluessel(tok, l_ein, l_geheim):
     """Kein Schluessel eingetragen: Schnellweg geht, alles andere 503 raum_ki_aus (2964)."""
     from saga import raum_ki
@@ -1315,7 +1455,12 @@ def main():
         wait()
         part_aus(tok1)
         part_schnell_muster()
+        part_theme_muster()
         part_schnell_ohne_schluessel(tok_s0, l_ein, l_geheim)
+        did_t1, tok_t1 = display(A, "Theme1", [l_ein])
+        did_t2, tok_t2 = display(A, "Theme2", [l_ein])
+        did_tf, tok_tf = display(C, "ThemeFremd")
+        part_theme_http(tok_t1, did_t1, tok_t2, did_t2, tok_tf, did_tf, l_ein, False)
         raum_cfg(api_key=KEY)
         wait()
         part_eingaben(tok3)
@@ -1325,6 +1470,7 @@ def main():
         part_kalender(did_k, tok_k, kal)
         part_entzogen(tok2, l_fam, l_ein)
         part_schnell_nur_lesen(tok2, l_fam)
+        part_theme_ha()
         part_zugang(did3, tok3)
         did_g, tok_g = display(A, "Gespraech", [l_ein])
         part_gespraech(did_g, tok_g, tok_c)

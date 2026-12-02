@@ -67,10 +67,13 @@ zurueck: 502 raum_ki_fehler mit quelle "eigen" und dem Satz fuer Einrichtungsfeh
 Einstellungsseite in raum_konto (fehler), ein erfolgreicher Aufruf loescht ihn. Clients je Schluessel mit
 Nutzungszaehler; ruhende werden geschlossen (N6).
 
-Schnellweg (2964, saga.raum_schnell): eindeutige deutsche Listen-, Uhrzeit- und Timer-Saetze ohne Modell, vor Schluessel,
+Schnellweg (2964, saga.raum_schnell): eindeutige deutsche Listen-, Uhrzeit-, Timer- und Theme-Saetze ohne Modell, vor Schluessel,
 SDK und Kontingent (keine Einheit; Rate-Limit und eine Anfrage je Display gelten). Ausgefuehrt mit denselben w_*-Funktionen,
 Freigaben frisch nach dem Generationszaehler; der Treffer kommt als Paar (Aeusserung + gerahmtes Ergebnis, gesagter Text)
 in den Verlauf. Alles Unklare geht an die KI.
+Theme per Sprache (3049): "Mach Sayuri an" setzt NUR einstellungen["theme"] des sprechenden Displays (dev["id"], dev["uid"]; ein
+gesperrtes schreibt nicht), keine Migration. Die Antwort traegt dann "zustand_neu": true - das Display holt /zustand sofort
+(sonst erst nach 30 s). Fehlt das Feld (aelterer Server), bleibt es beim normalen Takt.
 
 Datenschutz: der erkannte Text steht nie im Log (auch nicht in Fehlermeldungen: Fehler nur mit Typ und Zeile, nie mit
 str(ex)), nie in der Datenbank ausser dem Listeneintrag, den die Person will. SDK-Logging fest auf WARNING (auch wenn
@@ -1100,6 +1103,29 @@ def _auf_der(titel):
     return f"der {titel}" if _norm(titel).replace(" ", "").endswith("liste") else f"der Liste {titel}"
 
 
+def _theme_setzen(dev, absicht, st):
+    """Theme (3049): nur das eigene Display (id und uid aus dem Token, nie aus dem Text), nur ein Schluessel (jsonb ||), nur wenn
+    es nicht gesperrt ist. -> (sagen, werkzeug, ergebnis) oder None (vage "Mach es dunkel" bei Display mit Home-Assistant-Aktionen:
+    die KI darf Licht meinen)."""
+    namen = [raum_schnell.THEME_NAMEN[x] for x in raum_schnell.THEMES]
+    th = absicht["theme"]
+    if th is None:
+        return f"Das Theme kenne ich nicht. Es gibt {_aufzaehlung(namen)}.", "theme", {"fehler": "unbekannt", "themen": namen}
+    if absicht.get("vage") and _ha_an(dev["uid"]) and ha_freigaben(dev):
+        return None
+    name = raum_schnell.THEME_NAMEN[th]
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    if e.get("theme") == th or (th == "hell" and e.get("theme") not in raum_schnell.THEMES):
+        return f"Das Theme {name} ist schon an.", "theme", {"theme": th, "geaendert": False}
+    with _db() as c, c:
+        n = c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                      "WHERE id=? AND uid=? AND NOT gesperrt", (json.dumps({"theme": th}), dev["id"], dev["uid"])).rowcount
+    if not n:
+        return "Das hat gerade nicht geklappt.", "fehler", {"fehler": "gesperrt"}
+    st["zustand_neu"] = True
+    return f"Das Theme {name} ist an.", "theme", {"theme": th, "geaendert": True}
+
+
 def schnell_ausfuehren(dev, absicht, st):
     """Absicht aus raum_schnell.erkennen ausfuehren - mit denselben Werkzeug-Funktionen wie die KI (Freigaben, Rechte,
     Bremse, Rueckgaengig). -> (sagen, werkzeug, ergebnis) oder None (Liste unbekannt/mehrdeutig, Eintrag nicht eindeutig:
@@ -1109,6 +1135,8 @@ def schnell_ausfuehren(dev, absicht, st):
         now = datetime.now(TZ)
         sagen = f"Es ist {now.hour} Uhr" + (f" {now.minute}." if now.minute else ".")
         return sagen, "uhrzeit", {"jetzt": now.strftime("%Y-%m-%d %H:%M"), "zeitzone": str(getattr(TZ, "key", "UTC"))}
+    if art == "theme":
+        return _theme_setzen(dev, absicht, st)
     if art == "timer":
         try:
             res = w_timer(dev, None, {"name": absicht["name"], "sekunden": absicht["sekunden"]}, st)
@@ -1193,7 +1221,8 @@ async def _schnellweg(dev, text, sprache, gid_in, absicht):
            {"role": "assistant", "content": [{"type": "text", "text": sagen}]}]
     gid = gespraech_speichern(dev, gid, verlauf + neu, gelesen or st["gelesen"], gen)
     return _antwort(200, {"sagen": sagen, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
-                          "weiter_zuhoeren": False, "gespraech": gid, "schnellweg": True, "ki": False})
+                          "weiter_zuhoeren": False, "gespraech": gid, "schnellweg": True, "ki": False,
+                          **({"zustand_neu": True} if st.get("zustand_neu") else {})})
 
 
 # --- Endpunkt fuer das Display (nur sgr_) ------------------------------------------------------------------------------

@@ -21,6 +21,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Neu
 - **Raumdisplay: Freigabe der Spracherkennung über Saga greift binnen 30 Sekunden (3046):** `GET /api/raum/v1/zustand` liefert zusätzlich `hoeren` (wahr, wenn `POST /api/raum/v1/hoeren` jetzt angenommen würde: Schalter an, Diktat-Dienst eingerichtet und bestätigt, Besitzer darf). Feld und Endpunkt rechnen mit derselben Funktion. Bisher fragte das Display die Freigabe nur alle 10 Minuten.
+- **Raumdisplay: Theme per Sprache (3049):** „Mach Sayuri an“, „Theme Pergament“, „Zurück auf Hell“, „Saga-Theme“, „Mach
+  es dunkel“ (auch „Dunkelmodus“, „Stell das Theme auf Sayuri“) wechseln das Theme über den Schnellweg ohne KI und ohne
+  Kontingent-Einheit; nur Deutsch. Es ändert sich ausschließlich das Theme des Displays, das den Satz gehört hat (Display
+  und Konto kommen aus dem Token, ein gesperrtes Display schreibt nie); andere Displays bleiben unberührt. Die Antwort ist
+  kurz („Das Theme Sayuri ist an.“), ohne Folge-Zuhören (`ki: false`). Gespeichert wie in den Einstellungen als `theme`
+  (keine Migration), der Besitzer sieht es in Meine Raumdisplays. Die Antwort trägt `zustand_neu: true`, damit das Display
+  `/zustand` sofort holt und das Theme nicht erst nach 30 Sekunden wechselt. Die Erkennung ist eng: Der Name muss ein
+  bekanntes Theme sein („Ich mag Sayuri“, Fragen, „Mach das Licht an“ gehen an die KI); ein unbekannter Name mit dem Wort
+  Theme/Design („Theme Blau“) wird mit den vorhandenen Namen beantwortet. „Mach es dunkel“ geht an die KI, wenn das Display
+  Home-Assistant-Aktionen hat (könnte Licht meinen).
 - **Raumdisplay: Folgemodus (3045):** Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort
   weiter zu (sichtbar als ablaufender Ring); nach Schnellweg-Antworten (Listen, Uhrzeit, Timer) und Fehlern nicht. Je
   Display abschaltbar (Einstellungen › Verbindungen › Raumdisplays › Assistent, Standard an), gespeichert als `folgemodus`

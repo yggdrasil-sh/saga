@@ -28,14 +28,14 @@ from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
 from saga.core import _api_guard, _bad, _body, _json_load, t
-from saga import raum_daten, raum_ki
+from saga import raum_daten, raum_ki, raum_schnell
 from saga.raum import raum_device
 from saga.raum_ki import LANGS, NAME_MAX, STANDARD_NAME, _line
 
 router = APIRouter()
 
 WAKE_MAX = 40
-THEMES = ("hell", "dunkel", "saga", "sayuri", "pergament")
+THEMES = raum_schnell.THEMES            # 3049: eine Liste fuer Einstellungen und Sprachbefehl
 _NO_STORE = {"Cache-Control": "no-store"}
 
 

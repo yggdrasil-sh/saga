@@ -1197,6 +1197,7 @@ Kontingent-Einheit kostet ein Treffer nicht. Die Antwort hat dieselbe Form wie o
 | „Streich Milch von der Einkaufsliste“, „Hak Milch ab“ | wie `liste_abhaken`, nur bei genau einem gleichlautenden offenen Eintrag |
 | „Wie spät ist es?“, „Wie viel Uhr ist es?“ | Uhrzeit in der Zeitzone des Servers (`TIMEZONE`, wie im KI-Kontext) |
 | „Stell einen Timer auf eine Minute“, „Timer 5 Minuten für Nudeln“, „Timer auf anderthalb Stunden“, „Fünf-Minuten-Timer“ | wie `timer`: `client_actions` `{"art": "timer", "name", "sekunden"}` (ohne Namen `""`, das Display sagt dann „Dein Timer ist abgelaufen“), 1 s bis 24 h |
+| „Mach Sayuri an“, „Theme Pergament“, „Zurück auf Hell“, „Saga-Theme“, „Mach es dunkel“ (3049) | setzt `theme` dieses Displays (hell, dunkel, saga, sayuri, pergament; sonst nichts, nie ein anderes Display, nie bei gesperrtem Display); Antwort „Das Theme Sayuri ist an.“ mit `zustand_neu: true` (das Display holt `/zustand` sofort), `ki: false`. Unbekannter Name mit „Theme“/„Design“: Hinweis mit den Namen. „Mach es dunkel/hell“ geht an die KI, wenn das Display Home-Assistant-Aktionen hat |
 
 Die Liste wird nur unter den Freigaben dieses Displays gesucht (genauer Name, sonst „Einkaufsliste“ → „Einkauf“;
 „die Liste“ nur bei genau einer freigegebenen Liste); Rechte, Freigaben und Rückgängig sind dieselben wie bei den
@@ -1259,7 +1260,7 @@ Schnellweg `schnellweg: true`, nicht bei Standardsätzen für Ablehnung/zu viele
 verhält sich das Display wie bisher (nur bei einer Frage mit „?“, `weiter_zuhoeren`). Ist der Folgemodus an, hört das Display nach einer KI-Antwort etwa 5 s ohne
 Aktivierungswort weiter zu; `weiter_zuhoeren` (Antwort endet mit „?“) bleibt für ältere Displays unverändert.
 `ki` ist auch `false`, wenn die Antwort einen Timer über `client_actions` stellt (kein Folge-Zuhören nach einem Timer, auch nicht bei
-einer Modellantwort).
+einer Modellantwort). Seit 3049 trägt die Schnellweg-Antwort nach einem Theme-Wechsel `zustand_neu: true`; das Display holt dann `/zustand` sofort.
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
 Seit 3044 gibt es neben `listen` (Datenbanken) und `kalender` den Freigabe-Schlüssel `seiten`: Seiten mit Checklisten

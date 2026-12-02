@@ -11,13 +11,24 @@ erkennen(text) -> Absicht oder None (None = an die KI):
   {"art": "uhrzeit"}                                                         Wie spaet ist es?, Wie viel Uhr ist es?
   {"art": "timer", "name": "...", "sekunden": n}                             Stell einen Timer auf 5 Minuten (fuer Nudeln), Timer
                                                                              anderthalb Stunden, Fuenf-Minuten-Timer
+  {"art": "theme", "theme": "<id>"|None, "vage": bool}                       Mach Sayuri an, Theme Pergament, Zurueck auf Hell,
+                                                                             Saga-Theme, Mach es dunkel (3049)
 Grundsatz: lieber ein Satz zu viel an die KI als ein falscher Treffer. Jedes Muster muss den GANZEN Satz abdecken;
 Nebensaetze, zweite Bitten ("und sag mir ..."), Pronomen statt Eintraegen, unbekannte Zahlwoerter -> None. Die Liste wird
 erst in raum_ki unter den Freigaben des Displays aufgeloest (liste_finden); unbekannt oder mehrdeutig -> ebenfalls KI.
+Theme (3049): Namen nur aus THEMES. Ein unbekannter Name geht nur dann an die Antwort "kenne ich nicht" (theme None), wenn
+das Wort Theme/Design/Darstellung/Farbschema im Satz steht ("Theme Blau"); sonst an die KI ("Mach Licht an" ist kein Theme).
+"Mach es hell/dunkel" ist vage (Licht?): raum_ki gibt es an die KI, wenn das Display Home-Assistant-Aktionen hat.
 Nur Deutsch (sprache "de"); andere Sprachen gehen immer an die KI."""
 import re
 import unicodedata
 
+THEMES = ("hell", "dunkel", "saga", "sayuri", "pergament")      # wie raum_einst.THEMES (raum_einst importiert von hier)
+THEME_NAMEN = {"hell": "Hell", "dunkel": "Dunkel", "saga": "Saga", "sayuri": "Sayuri", "pergament": "Pergament"}
+_THEME_WORT = {"hell": "hell", "hellen": "hell", "helles": "hell", "helle": "hell", "standard": "hell", "dunkel": "dunkel",
+               "dunklen": "dunkel", "dunkles": "dunkel", "dunkle": "dunkel", "saga": "saga", "sayuri": "sayuri",
+               "pergament": "pergament"}
+_TN = "|".join(sorted(_THEME_WORT, key=len, reverse=True))
 EINTRAEGE_MAX = 10          # wie raum_ki.EINTRAEGE_MAX
 EINTRAG_WOERTER = 4         # laengere "Eintraege" sind eher Saetze
 NAME_WOERTER = 3            # Timer-Name
@@ -153,6 +164,71 @@ _TIMER = [
 ]
 
 
+# --- Theme (3049) ------------------------------------------------------------------------------------------------------
+_TH_ART = r"(?:(?:das|den|die|dein|mein|zum|zur|auf|zu|wieder|zurück|zurueck)\s+)*"
+_TH_MARK = r"(?:theme|design|darstellung|farbschema)"
+_TH_VERB = (r"(?:wechsle|wechsel|stell|stelle|setz|setze|ändere|aendere|schalte|schalt|mach|mache|nimm|nutze|nutz|verwende|"
+            r"wähle|waehle|geh|gehe)")
+_TH_NAME2 = r"[^\s,?]+(?:\s+[^\s,?]+)?"
+_THEME = [
+    # Name bekannt + an/ein: "Mach Sayuri an", "Schalte das Dunkel ein"
+    (re.compile(rf"^{_BITTE}(?:mach|mache|schalte|schalt|stell|stelle|aktiviere|aktivier)\s+{_FUELL}(?:(?:das|den|die)\s+)?"
+                rf"(?P<n>{_TN})(?:[\s-]+(?:theme|design))?\s+(?:an|ein)$", re.I), False),
+    # "Aktiviere Sayuri", "Nimm das Pergament-Theme"
+    (re.compile(rf"^{_BITTE}(?:aktiviere|aktivier|nimm|nutze|nutz|verwende)\s+{_FUELL}(?:(?:das|den|die|dein|mein)\s+)?"
+                rf"(?P<n>{_TN})(?:[\s-]+(?:theme|design))?$", re.I), False),
+    # "Wechsle zu Sayuri", "Stell auf Dunkel"
+    (re.compile(rf"^{_BITTE}(?:wechsle|wechsel|schalte|schalt|geh|gehe|stell|stelle)\s+{_FUELL}(?:auf|zu|zum|zur|nach)\s+"
+                rf"(?:(?:das|den|die)\s+)?(?P<n>{_TN})(?:[\s-]+(?:theme|design|modus))?$", re.I), False),
+    # "Zurueck auf Hell", "Zurueck zum hellen Theme"
+    (re.compile(rf"^{_BITTE}(?:(?:schalte?|stell|stelle|wechsle?|geh|gehe|setz|setze|mach|mache)\s+{_FUELL})?"
+                rf"(?:zurück|zurueck|wieder)\s+(?:auf|zu|zum|zur)\s+(?:(?:das|den|die)\s+)?(?P<n>{_TN})"
+                r"(?:[\s-]+(?:theme|design|modus))?$", re.I), False),
+    # Dunkelmodus, Dark Mode, Hellmodus, Light Mode
+    (re.compile(rf"^{_BITTE}(?:(?:schalte?|mach|mache|aktiviere)\s+{_FUELL})?(?:(?:den|die|das)\s+)?"
+                r"(?:(?P<n>dunkel|hell)[\s-]?modus|(?P<m>dark|light)[\s-]?mode)(?:\s+(?:an|ein|aktivieren))?$", re.I), False),
+    # "Mach es dunkel", "Mach es wieder hell" (vage: koennte Licht meinen)
+    (re.compile(rf"^{_BITTE}(?:mach|mache|stell|stelle|schalte|schalt)\s+{_FUELL}(?:es|alles|das)\s+(?:wieder\s+)?"
+                r"(?P<n>hell|dunkel)$", re.I), True),
+    (re.compile(rf"^{_BITTE}(?:mach|mache|stell|stelle|schalte|schalt)\s+{_FUELL}(?:den\s+bildschirm|die\s+anzeige|"
+                r"das\s+display)\s+(?:wieder\s+)?(?P<n>hell|dunkel)$", re.I), False),
+    # Mit Stichwort darf der Name auch unbekannt sein: "Theme Pergament", "Stell das Theme auf Sayuri", "Saga-Theme"
+    (re.compile(rf"^{_BITTE}{_TH_MARK}\s+(?:(?:auf|zu|zum|zur|nach)\s+)?(?P<u>{_TH_NAME2})$", re.I), False),
+    (re.compile(rf"^{_BITTE}{_TH_VERB}\s+{_FUELL}{_TH_ART}{_TH_MARK}\s+(?:(?:auf|zu|zum|zur|nach)\s+)?(?P<u>{_TH_NAME2})$",
+                re.I), False),
+    (re.compile(rf"^{_BITTE}(?:{_TH_VERB}\s+{_FUELL}{_TH_ART})?(?P<u>[^\s,?]+)[\s-]+(?:theme|design)(?:\s+(?:an|ein))?$",
+                re.I), False),
+]
+_TH_FUELLER = frozenset("mal doch auch noch schnell anders neu neues nochmal bitte mein meine dein deine unser unsere".split())
+
+
+def _theme_name(roh):
+    """Frei gesagter Name (mit Stichwort) -> Theme-id, "" (unbekannt, aber ein Name) oder None (kein Name: weiter/KI)."""
+    w = [x for x in _woerter(roh) if x not in _NUR_ARTIKEL and x != "theme"]
+    if not w or len(w) > 2 or len(roh) > 30 or any(x in _STOPP or x in _TH_FUELLER or "liste" in x for x in w):
+        return None
+    return _THEME_WORT.get(w[0], "") if len(w) == 1 else ""
+
+
+def _theme_erkennen(s):
+    s = re.sub(r"\s+bitte$", "", s, flags=re.I)
+    for rx, vage in _THEME:
+        m = rx.match(s)
+        if not m:
+            continue
+        g = m.groupdict()
+        if g.get("u") is not None:
+            th = _theme_name(g["u"])
+            if th is None:
+                continue
+            return {"art": "theme", "theme": th or None, "vage": False}
+        n = (g.get("n") or {"dark": "dunkel", "light": "hell"}.get((g.get("m") or "").casefold(), "")).casefold()
+        th = _THEME_WORT.get(n)
+        if th:
+            return {"art": "theme", "theme": th, "vage": vage}
+    return None
+
+
 def _eintrag(s):
     """Ein Eintrag wie gesagt (Artikel/Fuellwoerter vorn weg) oder None, wenn er nach Satz oder Pronomen aussieht."""
     s = _ARTIKEL.sub("", s.strip(" ,")).strip(" ,")
@@ -203,6 +279,10 @@ def erkennen(text):
             return {"art": "lesen", "liste": liste} if liste else None
     if frage:
         return None                             # eine Frage ist keine Bitte zum Schreiben/Timer
+    # Theme (3049) vor Timer und Listen: "Setz das Theme auf Sayuri" passt sonst auf das Listenmuster (Liste "Sayuri")
+    th = _theme_erkennen(s)
+    if th:
+        return th
     # Timer vor den Listen: "Setz einen Timer auf 5 Minuten" passt sonst auf das Listenmuster (Liste "5 Minuten")
     for rx in _TIMER:
         m = rx.match(s)
