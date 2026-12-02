@@ -25,9 +25,12 @@ import unicodedata
 
 THEMES = ("hell", "dunkel", "saga", "sayuri", "pergament")      # wie raum_einst.THEMES (raum_einst importiert von hier)
 THEME_NAMEN = {"hell": "Hell", "dunkel": "Dunkel", "saga": "Saga", "sayuri": "Sayuri", "pergament": "Pergament"}
+# Schreibweisen, die Whisper fuer "Sayuri" liefert (3049, Nachtrag): hier einfach ergaenzen, sobald am Geraet eine neue auftaucht
+_SAYURI_WHISPER = ("sajuri", "sayori", "sayury")
 _THEME_WORT = {"hell": "hell", "hellen": "hell", "helles": "hell", "helle": "hell", "standard": "hell", "dunkel": "dunkel",
                "dunklen": "dunkel", "dunkles": "dunkel", "dunkle": "dunkel", "saga": "saga", "sayuri": "sayuri",
                "pergament": "pergament"}
+_THEME_WORT.update({x: "sayuri" for x in _SAYURI_WHISPER})
 _TN = "|".join(sorted(_THEME_WORT, key=len, reverse=True))
 EINTRAEGE_MAX = 10          # wie raum_ki.EINTRAEGE_MAX
 EINTRAG_WOERTER = 4         # laengere "Eintraege" sind eher Saetze
@@ -178,8 +181,8 @@ _THEME = [
     (re.compile(rf"^{_BITTE}(?:aktiviere|aktivier|nimm|nutze|nutz|verwende)\s+{_FUELL}(?:(?:das|den|die|dein|mein)\s+)?"
                 rf"(?P<n>{_TN})(?:[\s-]+(?:theme|design))?$", re.I), False),
     # "Wechsle zu Sayuri", "Stell auf Dunkel"
-    (re.compile(rf"^{_BITTE}(?:wechsle|wechsel|schalte|schalt|geh|gehe|stell|stelle)\s+{_FUELL}(?:auf|zu|zum|zur|nach)\s+"
-                rf"(?:(?:das|den|die)\s+)?(?P<n>{_TN})(?:[\s-]+(?:theme|design|modus))?$", re.I), False),
+    (re.compile(rf"^{_BITTE}(?:wechsle|wechsel|schalte|schalt|geh|gehe|stell|stelle)\s+{_FUELL}(?:um\s+)?(?:auf|zu|zum|zur|nach)\s+"
+                rf"(?:(?:das|den|die)\s+)?(?P<n>{_TN})(?:[\s-]+(?:theme|design|modus))?(?:\s+um)?$", re.I), False),
     # "Zurueck auf Hell", "Zurueck zum hellen Theme"
     (re.compile(rf"^{_BITTE}(?:(?:schalte?|stell|stelle|wechsle?|geh|gehe|setz|setze|mach|mache)\s+{_FUELL})?"
                 rf"(?:zurück|zurueck|wieder)\s+(?:auf|zu|zum|zur)\s+(?:(?:das|den|die)\s+)?(?P<n>{_TN})"
@@ -193,10 +196,10 @@ _THEME = [
     (re.compile(rf"^{_BITTE}(?:mach|mache|stell|stelle|schalte|schalt)\s+{_FUELL}(?:den\s+bildschirm|die\s+anzeige|"
                 r"das\s+display)\s+(?:wieder\s+)?(?P<n>hell|dunkel)$", re.I), False),
     # Mit Stichwort darf der Name auch unbekannt sein: "Theme Pergament", "Stell das Theme auf Sayuri", "Saga-Theme"
-    (re.compile(rf"^{_BITTE}{_TH_MARK}\s+(?:(?:auf|zu|zum|zur|nach)\s+)?(?P<u>{_TH_NAME2})$", re.I), False),
+    (re.compile(rf"^{_BITTE}{_TH_MARK}(?:\s*:\s*|\s+)(?:(?:auf|zu|zum|zur|nach)\s+)?(?P<u>{_TH_NAME2})$", re.I), False),
     (re.compile(rf"^{_BITTE}{_TH_VERB}\s+{_FUELL}{_TH_ART}{_TH_MARK}\s+(?:(?:auf|zu|zum|zur|nach)\s+)?(?P<u>{_TH_NAME2})$",
                 re.I), False),
-    (re.compile(rf"^{_BITTE}(?:{_TH_VERB}\s+{_FUELL}{_TH_ART})?(?P<u>[^\s,?]+)[\s-]+(?:theme|design)(?:\s+(?:an|ein))?$",
+    (re.compile(rf"^{_BITTE}(?:{_TH_VERB}\s+{_FUELL}{_TH_ART}|(?:das|dein|mein)\s+)?(?P<u>[^\s,?]+)[\s-]+(?:theme|design)(?:\s+(?:an|ein))?$",
                 re.I), False),
 ]
 _TH_FUELLER = frozenset("mal doch auch noch schnell anders neu neues nochmal bitte mein meine dein deine unser unsere".split())
@@ -269,6 +272,10 @@ def erkennen(text):
         return None
     frage = s.endswith("?") or s.endswith("？")
     s = s.rstrip("?？ ").strip()
+    # Hoeflichkeit am Satzende ("..., bitte." / "... bitte") gilt fuer alle Muster gleich: weg. Whisper setzt gern ein Komma;
+    # auch "Bitte, ..." vorn wie ohne Komma. Ein "bitte" mitten im Satz bleibt (die Muster kennen es dort).
+    s = re.sub(r"(?<=\S)[\s,]+bitte$", "", s, flags=re.I)
+    s = re.sub(r"^bitte\s*,\s*(?=\S)", "bitte ", s, flags=re.I)
     if not s:
         return None
     for rx in _UHR:

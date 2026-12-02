@@ -832,6 +832,27 @@ TH_TREFFER = [
     ("Dark Mode an", "dunkel", False), ("Hellmodus", "hell", False), ("Mach das Display dunkel", "dunkel", False),
     ("Stell das Theme auf Sayuri um", "sayuri", False), ("Theme Sayuri an", "sayuri", False),
     ("Mach es dunkel", "dunkel", True), ("Mach es wieder hell", "hell", True), ("Mach alles dunkel", "dunkel", True),
+    # Nachtrag 3049: Whisper-Schreibweisen von Sayuri, Komma vor "bitte", Doppelpunkt, "um", "Das Saga-Theme"
+    ("Mach Sajuri an", "sayuri", False), ("Mach Sayori an", "sayuri", False), ("Schalte Sayury ein", "sayuri", False),
+    ("Theme Sajuri", "sayuri", False), ("Sayori-Theme", "sayuri", False), ("Wechsle zu Sayury", "sayuri", False),
+    ("Mach Sayuri an, bitte.", "sayuri", False), ("Mach Sayuri an, bitte", "sayuri", False), ("Theme Pergament, bitte.", "pergament", False),
+    ("Dunkelmodus, bitte.", "dunkel", False), ("Zurück auf Hell, bitte.", "hell", False), ("Bitte, mach Sayuri an", "sayuri", False),
+    ("Theme: Pergament", "pergament", False), ("Theme: Pergament.", "pergament", False), ("Design: Dunkel", "dunkel", False),
+    ("Theme:Sayuri", "sayuri", False), ("Theme: Pergament, bitte.", "pergament", False),
+    ("Schalte auf Sayuri um", "sayuri", False), ("Schalte um auf Sayuri", "sayuri", False), ("Wechsle auf Pergament um", "pergament", False),
+    ("Stell auf Dunkel um", "dunkel", False), ("Das Saga-Theme", "saga", False), ("Das Pergament-Theme", "pergament", False),
+    ("Das Saga-Theme, bitte.", "saga", False),
+]
+# Komma vor "bitte" gilt fuer alle Schnellweg-Muster gleich (Nachtrag 3049)
+BITTE_KOMMA = [
+    ("Setz Milch auf die Einkaufsliste, bitte.", {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Milch"]}),
+    ("Setz Milch und Eier auf die Einkaufsliste, bitte", {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Milch", "Eier"]}),
+    ("Was steht auf der Einkaufsliste, bitte?", {"art": "lesen", "liste": "Einkaufsliste"}),
+    ("Lies mir die Einkaufsliste vor, bitte.", {"art": "lesen", "liste": "Einkaufsliste"}),
+    ("Streich Milch von der Einkaufsliste, bitte.", {"art": "abhaken", "liste": "Einkaufsliste", "eintrag": "Milch"}),
+    ("Stell einen Timer auf zehn Minuten, bitte.", {"art": "timer", "name": "", "sekunden": 600}),
+    ("Timer fuenf Minuten, bitte", {"art": "timer", "name": "", "sekunden": 300}),
+    ("Wie spät ist es, bitte?", {"art": "uhrzeit"}), ("Wie viel Uhr haben wir, bitte.", {"art": "uhrzeit"}),
 ]
 TH_UNBEKANNT = ["Theme Blau", "Setz das Theme auf Neon", "Stell das Design auf Wald", "Rosa-Theme", "Theme Tiefsee dunkel",
                 "Stell das Theme auf Blau um"]
@@ -841,6 +862,10 @@ TH_AN_DIE_KI = [
     "Mach es dunkel im Wohnzimmer", "Mach es heller", "Mach es dunkel, wenn ich im Bett bin", "Mach Sayuri an und sag mir die Uhrzeit",
     "Mach Sayuri an?", "Ich hätte gern das Theme Sayuri", "Das Theme gefällt mir nicht", "Neues Design", "Mein Theme",
     "Theme mal anders", "Spiel Sayuri", "Dunkel", "Hell",
+    "Ich mag Sajuri", "Ich mag Sayori, bitte", "Sajuri", "Sayury, bitte", "Wer ist Sayori, bitte?", "Mach Sajuri an, bitte?",
+    "Mach Sayuri an, bitte und sag mir die Uhrzeit", "Theme: Pergament und die Uhrzeit", "Theme:", "Bitte", "Bitte, bitte",
+    "Das Saga-Theme?", "Das Saga-Theme gefällt mir", "Das Design", "Das Theme", "Schalte auf Sayuri um und mach das Licht an",
+    "Was ist das Saga-Theme, bitte?", "Schalte um", "Schalte auf Sayuri um?",
 ]
 
 
@@ -853,7 +878,12 @@ def part_theme_muster():
     ok(f"Theme: {len(TH_UNBEKANNT)} unbekannte Namen mit Stichwort -> Hinweis (theme None) ({falsch})", not falsch, falsch)
     falsch = [(x, raum_schnell.erkennen(x)) for x in TH_AN_DIE_KI if (raum_schnell.erkennen(x) or {}).get("art") == "theme"]
     ok(f"Theme: {len(TH_AN_DIE_KI)} Gegenbeispiele sind kein Theme-Wechsel ({falsch})", not falsch, falsch)
+    falsch = [(x, raum_schnell.erkennen(x)) for x, soll in BITTE_KOMMA if raum_schnell.erkennen(x) != soll]
+    ok(f"Schnellweg: Komma vor 'bitte' am Satzende bei Listen, Timer und Uhrzeit ({falsch})", not falsch, falsch)
     e1, e2 = raum_schnell.erkennen("Setz Sayuri auf die Einkaufsliste"), raum_schnell.erkennen("Setz Theme auf die Einkaufsliste")
+    e3 = raum_schnell.erkennen("Setz Sajuri auf die Einkaufsliste, bitte")
+    ok(f"Theme: Listen mit Whisper-Schreibweisen bleiben Listen ({e3})",
+       e3 == {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Sajuri"]})
     ok(f"Theme: Listen mit Theme-Namen bleiben Listen ({e1}, {e2})",
        e1 == {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Sayuri"]}
        and e2 == {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Theme"]})

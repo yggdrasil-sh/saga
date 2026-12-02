@@ -802,6 +802,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Raumdisplay: Schnellweg erkennt mehr Schreibweisen (3049, Nachtrag):** „Sajuri“, „Sayori“ und „Sayury“ (so schreibt Whisper
+  den Namen gern) gelten wie „Sayuri“; ein Komma vor „bitte“ am Satzende („Mach Sayuri an, bitte.“) stört bei keinem Muster mehr
+  (Theme, Listen, Uhrzeit, Timer); dazu „Theme: Pergament“, „Schalte auf Sayuri um“ und „Das Saga-Theme“. Fragen („Ist das
+  Saga-Theme schön?“) und Sätze mit mehr Inhalt („Ich mag Sayuri“) gehen weiter an die KI. Weitere Schreibweisen stehen in
+  `_SAYURI_WHISPER` in `saga/raum_schnell.py`. Keine Migration.
 - **Raumdisplay: „zu viele Anfragen“ und interne Fehler in der Sprache des Displays (3029):** `POST /api/raum/v1/sprache` liefert
   bei 429 `raum_zu_viele` und 500 jetzt `sagen` und `sprache` (Sprache des Displays) wie bei allen anderen Fehlern; `error` bleibt in
   der Sprache des Kontos. Bisher las das Display den Text in der Kontosprache mit der Stimme der Display-Sprache vor. Keine Migration.
