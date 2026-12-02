@@ -583,6 +583,7 @@
  "Der Inhalt ist kein Bild vom Typ {mime}.": "El contenido no es una imagen de tipo {mime}.",
  "Der Name darf nicht leer sein.": "El nombre no puede estar vacío.",
  "Der Schalter wird trotzdem gespeichert und wirkt, sobald das nicht mehr im Weg steht.": "El interruptor se guarda igualmente y surte efecto en cuanto esto deje de estorbar.",
+ "Der Sprachassistent ist gerade nicht richtig eingerichtet.": "El asistente de voz no está bien configurado ahora mismo.",
  "Der Sprachassistent ist nicht eingerichtet.": "El asistente de voz no está configurado.",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "El tipo de la dirección data: no coincide con mime.",
  "Die Aufgabe gibt es nicht mehr.": "La tarea ya no existe.",

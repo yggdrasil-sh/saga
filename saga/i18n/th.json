@@ -583,6 +583,7 @@
  "Der Inhalt ist kein Bild vom Typ {mime}.": "เนื้อหาไม่ใช่รูปภาพชนิด {mime}",
  "Der Name darf nicht leer sein.": "ชื่อต้องไม่ว่างเปล่า",
  "Der Schalter wird trotzdem gespeichert und wirkt, sobald das nicht mehr im Weg steht.": "สวิตช์จะถูกบันทึกไว้ และมีผลทันทีที่ไม่มีอะไรขวางอีก",
+ "Der Sprachassistent ist gerade nicht richtig eingerichtet.": "ตอนนี้ผู้ช่วยเสียงตั้งค่าไม่ถูกต้อง",
  "Der Sprachassistent ist nicht eingerichtet.": "ยังไม่ได้ตั้งค่าผู้ช่วยเสียง",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "ชนิดในที่อยู่ data: ไม่ตรงกับ mime",
  "Die Aufgabe gibt es nicht mehr.": "งานนี้ไม่มีอยู่แล้ว",

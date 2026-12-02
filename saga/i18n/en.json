@@ -583,6 +583,7 @@
  "Der Inhalt ist kein Bild vom Typ {mime}.": "The content is not an image of type {mime}.",
  "Der Name darf nicht leer sein.": "The name must not be empty.",
  "Der Schalter wird trotzdem gespeichert und wirkt, sobald das nicht mehr im Weg steht.": "The switch is saved anyway and takes effect as soon as this is no longer in the way.",
+ "Der Sprachassistent ist gerade nicht richtig eingerichtet.": "The voice assistant is not set up correctly right now.",
  "Der Sprachassistent ist nicht eingerichtet.": "The voice assistant is not set up.",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "The type in the data: URL does not match mime.",
  "Die Aufgabe gibt es nicht mehr.": "The task no longer exists.",

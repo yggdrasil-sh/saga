@@ -717,6 +717,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Raumdisplay-KI: Schlüssel ohne Workspace wird erkannt (3017):** Ist der in der Verwaltung hinterlegte Anthropic-Schlüssel
+  keinem Workspace zugeordnet, antwortet die API jedes Mal mit 400; im Log stand nur „BadRequestError 400 (dienst)“. Saga erkennt
+  das jetzt (`grund: "schluessel"` in `raum_ki_fehler`), schreibt eine verständliche Logzeile („Schlüssel ohne Workspace – in
+  Admin › Raumdisplay-KI einen Workspace-Schlüssel eintragen“, ohne Inhalte und ohne Schlüssel) und lässt das Display sagen „Der
+  Sprachassistent ist gerade nicht richtig eingerichtet.“ Das Kontingent wird wie bei anderen Fehlern zurückgebucht. Andere 400er
+  bleiben `dienst`. Keine Migration.
 - **Folgeaufgaben wiederkehrender Aufgaben lösen `task.created` aus (2821):** Beim Abhaken einer wiederkehrenden Aufgabe (Web,
   Apps/Widget, `/api/v1`, MCP `complete_task` – alle über denselben Weg) feuerte Saga nur `task.completed` für die alte Aufgabe;
   Webhooks sahen die Folgeaufgabe nicht (Widgets und „Heute“ frischten schon über `task.completed` auf). Sie meldet sich jetzt mit genau einem `task.created`. Im Webhook

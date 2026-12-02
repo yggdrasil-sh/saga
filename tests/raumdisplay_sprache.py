@@ -532,6 +532,22 @@ def part_fehler(tok):
            s == 502 and code(d) == raum_ki.CODE_FEHLER and d.get("grund") == grund
            and d.get("sagen") == "Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal." and KEY not in txt, d)
     ok(f"... Kontingent zurueckgegeben ({u0} -> {units(A)['units']})", units(A)["units"] == u0)
+    # 3017: Schluessel ohne Workspace (400 invalid_request_error) -> grund schluessel, eigener Satz, anderer 400 bleibt dienst
+    ws = ("This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header "
+          "SECRETTEXT")
+    reset()
+    skript({"status": 400, "typ": "invalid_request_error", "nachricht": ws})
+    s, d, txt, _ = sprich(tok, "Hallo")
+    ok(f"API 400 ohne Workspace -> 502 raum_ki_fehler, grund schluessel, eigener Satz ohne Interna ({s}, {d.get('grund')})",
+       s == 502 and code(d) == raum_ki.CODE_FEHLER and d.get("grund") == "schluessel"
+       and d.get("sagen") == "Der Sprachassistent ist gerade nicht richtig eingerichtet." and KEY not in txt
+       and "workspace" not in txt.lower() and "SECRETTEXT" not in txt, d)
+    ok(f"... Kontingent zurueckgegeben ({u0} -> {units(A)['units']})", units(A)["units"] == u0)
+    reset()
+    skript({"status": 400, "typ": "invalid_request_error", "nachricht": "messages: Eingabe ungueltig"})
+    s, d, _, _ = sprich(tok, "Hallo")
+    ok(f"anderer API 400 bleibt grund dienst ({s}, {d.get('grund')})", s == 502 and d.get("grund") == "dienst", d)
+    ok(f"... Kontingent zurueckgegeben ({u0} -> {units(A)['units']})", units(A)["units"] == u0)
     reset()
     skript(msg(text("Teil"), stop="refusal"))
     s, d, _, _ = sprich(tok, "Hallo")

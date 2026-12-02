@@ -110,7 +110,7 @@ HA_MAX = 20                                 # freigegebene Aktionen je Display (
 STANDARD_NAME = "Saga"
 
 CODE_AUS = "raum_ki_aus"                    # 503: kein Schluessel / ausgeschaltet / SDK fehlt
-CODE_FEHLER = "raum_ki_fehler"              # 502: Fehler beim Modell (grund: anmeldung|ausgelastet|dienst|verbindung|zeit|antwort)
+CODE_FEHLER = "raum_ki_fehler"              # 502: Fehler beim Modell (grund: anmeldung|ausgelastet|schluessel|dienst|verbindung|zeit|antwort)
 CODE_KONTINGENT = "raum_ki_kontingent"      # 429: Tages- bzw. Monatskontingent erschoepft
 CODE_BESCHAEFTIGT = "raum_ki_beschaeftigt"  # 409: dieses Display hat schon eine Anfrage laufen
 CODE_TEXT = raum_daten.CODE_TEXT            # 400: Text leer, zu lang, kein String
@@ -737,6 +737,19 @@ def _client(key):
     return c
 
 
+def _ohne_workspace(ex):
+    """400 der API, weil der Schluessel keinem Workspace zugeordnet ist (Meldung nennt workspace und anthropic-workspace-id).
+    Nur die Fehlerform lesen, defensiv; der Text wird weder gespeichert noch geloggt."""
+    try:
+        m = ex.body["error"]["message"]
+    except Exception:  # noqa: BLE001 - body fehlt oder hat andere Form
+        return False
+    if not isinstance(m, str):
+        return False
+    m = m.lower()
+    return "workspace" in m and "anthropic-workspace-id" in m
+
+
 def _grund(ex):
     """SDK-Fehler -> grund (Kette: spezifisch zuerst)."""
     import anthropic
@@ -744,6 +757,8 @@ def _grund(ex):
         return "anmeldung"
     if isinstance(ex, anthropic.RateLimitError):
         return "ausgelastet"
+    if isinstance(ex, anthropic.BadRequestError) and _ohne_workspace(ex):
+        return "schluessel"
     if isinstance(ex, anthropic.APIStatusError):
         return "ausgelastet" if getattr(ex, "status_code", 0) in (503, 529) else "dienst"
     if isinstance(ex, anthropic.APITimeoutError):
@@ -871,15 +886,22 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg):
     except Exception as ex:  # noqa: BLE001 - SDK-Fehler als Kette in _grund; nie str(ex) (koennte Text enthalten)
         grund = _grund(ex) if not isinstance(ex, TimeoutError) else "zeit"
         status = getattr(ex, "status_code", None)
-        print(f"raum_ki: Display {dev['id']} Modell {type(ex).__name__}{f' {status}' if status else ''} ({grund})", flush=True)
+        if grund == "schluessel":
+            print(f"raum_ki: Display {dev['id']} Schluessel ohne Workspace - in Admin > Raumdisplay-KI einen Workspace-Schluessel eintragen", flush=True)
+        else:
+            print(f"raum_ki: Display {dev['id']} Modell {type(ex).__name__}{f' {status}' if status else ''} ({grund})", flush=True)
         if grund == "antwort":
             print(f"raum_ki: Display {dev['id']} {_fehlerort(ex)}", flush=True)
         if not antworten:
             await run_in_threadpool(kontingent_zurueck, dev["uid"], day)
-        return _antwort(502, {"error": t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal."), "code": CODE_FEHLER,
+        # Einrichtungsfehler (Schluessel ohne Workspace): eigener Satz, kein Hinweis auf Schluessel/Interna
+        if grund == "schluessel":
+            fehl = lambda: t("Der Sprachassistent ist gerade nicht richtig eingerichtet.")  # noqa: E731
+        else:
+            fehl = lambda: t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal.")  # noqa: E731
+        return _antwort(502, {"error": fehl(), "code": CODE_FEHLER,
                               "grund": grund, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
-                              "weiter_zuhoeren": False, "gespraech": gid,
-                              "sagen": _in_sprache(sprache, lambda: t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal."))})
+                              "weiter_zuhoeren": False, "gespraech": gid, "sagen": _in_sprache(sprache, fehl)})
     if ende == "ok":
         gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"], gen)
     else:

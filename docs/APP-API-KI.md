@@ -1183,7 +1183,7 @@ Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Di
 | 409 | `raum_ki_beschaeftigt` | dieses Display hat schon eine Anfrage laufen |
 | 429 | `raum_zu_viele` | mehr als 10 Anfragen je Minute bzw. 120 je Stunde von diesem Display (`Retry-After`) |
 | 429 | `raum_ki_kontingent` | Anfragen je Person und Tag (alle Displays des Besitzers) bzw. Monats-Notbremse (Tokens aller Raumdisplays) erschöpft |
-| 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `dienst`, `verbindung`, `zeit`; `sagen` neutral |
+| 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `schluessel`, `dienst`, `verbindung`, `zeit`; `sagen` neutral, bei `schluessel` („Der Sprachassistent ist gerade nicht richtig eingerichtet.“) ist der Schlüssel des Admins keinem Workspace zugeordnet – nur der Admin kann das beheben |
 
 Lehnt das Modell ab (`refusal`), wird die Antwort zu lang oder braucht es mehr als 5 Modellaufrufe, kommt 200 mit einer
 freundlichen Standardantwort. Der erkannte Text steht nie im Log und nie in der Datenbank – außer dem Listeneintrag, den

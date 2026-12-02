@@ -583,6 +583,7 @@
  "Der Inhalt ist kein Bild vom Typ {mime}.": "Содержимое не является изображением типа {mime}.",
  "Der Name darf nicht leer sein.": "Имя не должно быть пустым.",
  "Der Schalter wird trotzdem gespeichert und wirkt, sobald das nicht mehr im Weg steht.": "Переключатель всё равно сохраняется и начнёт действовать, как только это препятствие исчезнет.",
+ "Der Sprachassistent ist gerade nicht richtig eingerichtet.": "Голосовой помощник сейчас настроен неправильно.",
  "Der Sprachassistent ist nicht eingerichtet.": "Голосовой помощник не настроен.",
  "Der Typ in der data:-Adresse passt nicht zu mime.": "Тип в адресе data: не совпадает с mime.",
  "Die Aufgabe gibt es nicht mehr.": "Этой задачи больше нет.",
