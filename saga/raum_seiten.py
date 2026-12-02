@@ -111,7 +111,7 @@ def laden(c, owner, pid):
     if not r[0]:
         return [], r[2], bool(r[3])
     d = _json_load(ensure_ids(r[0], "blocks", pid), {})
-    if not isinstance(d.get("blocks"), list):
+    if not isinstance(d, dict) or not isinstance(d.get("blocks"), list):
         raise Fehler("entzogen")
     return d["blocks"], r[2], bool(r[3])
 
