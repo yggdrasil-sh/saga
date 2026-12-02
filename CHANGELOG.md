@@ -802,6 +802,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Raumdisplay-KI: fehlendes Guthaben und Ausgabengrenze werden als Einrichtungsfehler gemeldet (3032):** Die API meldet
+  fehlende Abrechnung als 402 und eine erreichte Ausgabengrenze als 429 mit `error.details.error_code`
+  (`enforced_`/`contract_`/`linked_organization_spend_limit_reached`). Saga machte daraus „Bitte versuch es gleich noch
+  einmal“ bzw. „ausgelastet“, obwohl Warten nichts hilft. Jetzt kommt `grund: "abrechnung"` und der Satz „Der Sprachassistent
+  ist gerade nicht richtig eingerichtet.“; das Kontingent wird zurückgebucht. Im Log steht eine klare Zeile (ohne Meldungstext
+  der API, ohne Schlüssel). Beim eigenen Schlüssel zeigt Einstellungen › Raumdisplays den Grund (`fehler: "abrechnung"`) bis
+  zum nächsten erfolgreichen Aufruf. Andere 429 bleiben `ausgelastet`. Keine Migration.
 - **Raumdisplay-KI: Schlüssel ohne Workspace wird erkannt (3017):** Ist der in der Verwaltung hinterlegte Anthropic-Schlüssel
   keinem Workspace zugeordnet, antwortet die API jedes Mal mit 400; im Log stand nur „BadRequestError 400 (dienst)“. Saga erkennt
   das jetzt (`grund: "schluessel"` in `raum_ki_fehler`), schreibt eine verständliche Logzeile („Schlüssel ohne Workspace – in

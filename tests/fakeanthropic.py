@@ -8,7 +8,8 @@ Skript: end_turn "OK.". Eintraege:
       eine; vor den Inhalt setzt die Attrappe immer einen thinking-Block (leer wie display "omitted", mit Signatur), ausser
       "ohne_denken": true
   {"status": 429|500|401|529, "retry_after": "0", "nicht_wiederholen": bool}        Fehler im API-Format (x-should-retry: false)
-      dazu optional "typ" (error.type) und "nachricht" (error.message, z. B. eine Meldung, die Teile der Anfrage zitiert)
+      dazu optional "typ" (error.type), "nachricht" (error.message, z. B. eine Meldung, die Teile der Anfrage zitiert) und
+      "error_code" (error.details.error_code, z. B. enforced_spend_limit_reached)
   {"warten": 3.5}                                                                     vorher warten (Zeitlimit)
 Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
   - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
@@ -188,7 +189,10 @@ class H(BaseHTTPRequestHandler):
             if item.get("nicht_wiederholen"):
                 kopf["x-should-retry"] = "false"
             typ = item.get("typ") or typ
-            return self._json(st, {"type": "error", "error": {"type": typ, "message": item.get("nachricht") or "Attrappe"}}, kopf)
+            fe = {"type": typ, "message": item.get("nachricht") or "Attrappe"}
+            if item.get("error_code"):
+                fe["details"] = {"error_code": item["error_code"]}         # Ausgabengrenze (3032): error.details.error_code
+            return self._json(st, {"type": "error", "error": fe}, kopf)
         content = []
         if not item.get("ohne_denken"):
             content.append({"type": "thinking", "thinking": "", "signature": "sig-" + secrets.token_hex(12)})

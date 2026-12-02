@@ -248,6 +248,13 @@ def part_kaputt(tok_k):
        and schluessel_nr() == [2], d)
     ok("... Settings-API meldet fehler schluessel", ki(A)[1]["schluessel"]["fehler"] == "schluessel")
     reset()
+    skript({"status": 402, "typ": "billing_error", "nachricht": "kein Guthaben", "nicht_wiederholen": True})
+    s, d, txt, _ = sprich(tok_k, "Noch einmal")
+    ok(f"eigener Schluessel 402 -> 502 grund abrechnung quelle eigen, Satz wie 3017 ({s}, {d.get('grund')})",
+       s == 502 and d.get("grund") == "abrechnung" and d.get("quelle") == "eigen"
+       and d.get("sagen") == "Der Sprachassistent ist gerade nicht richtig eingerichtet." and "Guthaben" not in txt, d)
+    ok("... Settings-API meldet fehler abrechnung", ki(A)[1]["schluessel"]["fehler"] == "abrechnung")
+    reset()
     s, d, _, _ = sprich(tok_k, "Und jetzt bitte")
     ok(f"... naechster Aufruf gelingt -> Fehler geloescht ({s})", s == 200 and ki(A)[1]["schluessel"]["fehler"] is None, d)
     # unlesbar (z. B. SECRET_KEY gewechselt)

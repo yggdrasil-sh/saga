@@ -56,6 +56,7 @@ A, BB, C, R = "rs-anna", "rs-bert", "rs-cora", "rs-rita"
 USERS = (A, BB, C, R)
 GROUP = "rs-gruppe"
 MARK = "rsm" + secrets.token_hex(3)          # Listentexte (duerfen nicht ins Log)
+ABR_MARK = "rsa" + secrets.token_hex(3)      # Meldungstext der API bei 402/Ausgabengrenze (nie ins Log, 3032)
 WS_MARK = "rsw" + secrets.token_hex(3)       # Meldungstext der API bei Schluessel ohne Workspace (nie ins Log, 3017)
 RAD = os.environ.get("HK_TEST_CALDAV", "")
 RAD_AUTH = ("test", "geheim-app-pw-123")
@@ -522,6 +523,29 @@ def part_gespraech(did, tok, tok_c):
     ok("... eine Anfrage danach legt wieder einen Verlauf an", str(dn.get("gespraech") or "").startswith("gs_"), dn)
 
 
+def part_abrechnung(tok):
+    """3032 (eigenes Display: das Rate-Limit je Display ist sonst in part_fehler schon fast aufgebraucht)."""
+    from saga import raum_ki
+    u0 = units(A)["units"]
+    # 3032: 402 billing_error und 429 mit Ausgabengrenze -> grund abrechnung (Einrichtungsfehler); gewoehnlicher 429 bleibt ausgelastet
+    for fall, item in (("402", {"status": 402, "typ": "billing_error"}),
+                       ("429 enforced_spend_limit_reached", {"status": 429, "typ": "rate_limit_error", "error_code": "enforced_spend_limit_reached"}),
+                       ("429 contract_spend_limit_reached", {"status": 429, "typ": "rate_limit_error", "error_code": "contract_spend_limit_reached"}),
+                       ("429 linked_organization_spend_limit_reached",
+                        {"status": 429, "typ": "rate_limit_error", "error_code": "linked_organization_spend_limit_reached"})):
+        reset()
+        skript(dict(item, nachricht="Konto hat kein Guthaben " + ABR_MARK, nicht_wiederholen=True))
+        s, d, txt, _ = sprich(tok, "Hallo")
+        ok(f"API {fall} -> 502 raum_ki_fehler, grund abrechnung, Satz 'nicht richtig eingerichtet' ohne Meldungstext ({s}, {d.get('grund')})",
+           s == 502 and code(d) == raum_ki.CODE_FEHLER and d.get("grund") == "abrechnung"
+           and d.get("sagen") == "Der Sprachassistent ist gerade nicht richtig eingerichtet." and ABR_MARK not in txt and KEY not in txt, d)
+        ok(f"... Kontingent zurueckgegeben ({u0} -> {units(A)['units']})", units(A)["units"] == u0)
+    reset()
+    skript({"status": 429, "typ": "rate_limit_error", "error_code": "irgendein_anderer_code", "nicht_wiederholen": True})
+    s, d, _, _ = sprich(tok, "Hallo")
+    ok(f"429 mit anderem error_code bleibt grund ausgelastet ({s}, {d.get('grund')})", s == 502 and d.get("grund") == "ausgelastet", d)
+
+
 def part_fehler(tok):
     from saga import raum_ki
     u0 = units(A)["units"]
@@ -721,13 +745,15 @@ def part_datenschutz(tok, l_ein):
     logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
     if logf and os.path.exists(logf):
         log = open(logf, encoding="utf-8", errors="replace").read()
-        bad = [x for x in (m_eintrag, m_nur, MARK, KEY, "Hafermilch", "Geheimeintrag", WS_MARK, "anthropic-workspace-id") if x in log]
+        bad = [x for x in (m_eintrag, m_nur, MARK, KEY, "Hafermilch", "Geheimeintrag", WS_MARK, ABR_MARK, "anthropic-workspace-id") if x in log]
         ok(f"Server-Log ohne Marker, Listentexte und Schluessel ({bad})", not bad, [ln for ln in log.splitlines() if any(b in ln for b in bad)][:3])
         lines = [ln for ln in log.splitlines() if ln.startswith("raum_ki:")]
         ok(f"Logzeilen raum_ki nur mit Kennzahlen ({lines[-3:]})", all(m_eintrag not in ln and "Hallo" not in ln for ln in lines))
         ok(f"keine Tracebacks im Server-Log ({log.count('Traceback')})", "Traceback" not in log)
         ok("Schluessel ohne Workspace: eigene Logzeile ohne Meldungstext (3017)",
            any(ln.startswith("raum_ki:") and "Schluessel ohne Workspace" in ln for ln in log.splitlines()))
+        ok("Abrechnung/Ausgabengrenze: eigene Logzeile ohne Meldungstext (3032)",
+           any(ln.startswith("raum_ki:") and "Ausgabengrenze erreicht" in ln for ln in log.splitlines()))
     else:
         skip("Server-Log: kein SAGA_SERVER_LOG")
     with connect() as c:
@@ -1478,6 +1504,8 @@ def main():
         part_gespraech(did_g, tok_g, tok_c)
         _, tok_f = display(A, "Fehler", [l_ein])
         part_fehler(tok_f)
+        _, tok_ab = display(A, "Abrechnung", [l_ein])
+        part_abrechnung(tok_ab)
         _, tok_k = display(A, "Ki", [l_ein])
         part_ki(tok_k)
         _, tok_s = display(A, "Schnell", [l_ein])

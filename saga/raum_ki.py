@@ -133,7 +133,7 @@ HA_MAX = 20                                 # freigegebene Aktionen je Display (
 STANDARD_NAME = "Saga"
 
 CODE_AUS = "raum_ki_aus"                    # 503: kein Schluessel / ausgeschaltet / SDK fehlt
-CODE_FEHLER = "raum_ki_fehler"              # 502: Fehler beim Modell (grund: anmeldung|ausgelastet|schluessel|dienst|verbindung|zeit|antwort)
+CODE_FEHLER = "raum_ki_fehler"              # 502: Fehler beim Modell (grund: anmeldung|ausgelastet|schluessel|abrechnung|dienst|verbindung|zeit|antwort)
 CODE_KONTINGENT = "raum_ki_kontingent"      # 429: Tages- bzw. Monatskontingent erschoepft
 CODE_BESCHAEFTIGT = "raum_ki_beschaeftigt"  # 409: dieses Display hat schon eine Anfrage laufen
 CODE_TEXT = raum_daten.CODE_TEXT            # 400: Text leer, zu lang, kein String
@@ -852,11 +852,34 @@ def _ohne_workspace(ex):
     return "workspace" in m and "anthropic-workspace-id" in m
 
 
+# 429 mit diesen error_code: Ausgabengrenze erreicht - Warten hilft nicht, nur Guthaben bzw. Grenze beim Anthropic-Konto (3032)
+_GRENZE_CODES = ("enforced_spend_limit_reached", "contract_spend_limit_reached", "linked_organization_spend_limit_reached")
+
+
+def _abrechnung(ex):
+    """402 billing_error bzw. 429 mit Ausgabengrenze (error.details.error_code). Nur die Codes lesen, defensiv
+    (SDK 2.x: ex.error_code, sonst aus ex.body); die Meldung der API wird weder gespeichert noch geloggt."""
+    import anthropic
+    if isinstance(ex, anthropic.APIStatusError) and getattr(ex, "status_code", 0) == 402:
+        return True
+    if not isinstance(ex, anthropic.RateLimitError):
+        return False
+    code = getattr(ex, "error_code", None)
+    if not isinstance(code, str):
+        try:
+            code = ex.body["error"]["details"]["error_code"]
+        except Exception:  # noqa: BLE001 - body fehlt oder hat andere Form
+            return False
+    return code in _GRENZE_CODES
+
+
 def _grund(ex):
     """SDK-Fehler -> grund (Kette: spezifisch zuerst)."""
     import anthropic
     if isinstance(ex, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
         return "anmeldung"
+    if _abrechnung(ex):
+        return "abrechnung"
     if isinstance(ex, anthropic.RateLimitError):
         return "ausgelastet"
     if isinstance(ex, anthropic.BadRequestError) and _ohne_workspace(ex):
@@ -950,9 +973,9 @@ async def sprechen(dev, b):
 
 
 def _fehler_antwort(grund, quelle, sprache, karten, aktionen, gid):
-    """502 raum_ki_fehler. Einrichtungsfehler (Schluessel ohne Workspace; beim eigenen Schluessel auch abgelehnt oder
+    """502 raum_ki_fehler. Einrichtungsfehler (Schluessel ohne Workspace, Abrechnung/Ausgabengrenze; beim eigenen Schluessel auch abgelehnt oder
     unlesbar): eigener Satz ohne Hinweis auf Schluessel/Interna - beheben kann es nur der Admin bzw. der Besitzer."""
-    if grund == "schluessel" or (quelle == "eigen" and grund == "anmeldung"):
+    if grund in ("schluessel", "abrechnung") or (quelle == "eigen" and grund == "anmeldung"):
         fehl = lambda: t("Der Sprachassistent ist gerade nicht richtig eingerichtet.")  # noqa: E731
     else:
         fehl = lambda: t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal.")  # noqa: E731
@@ -1051,10 +1074,14 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
     except Exception as ex:  # noqa: BLE001 - SDK-Fehler als Kette in _grund; nie str(ex) (koennte Text enthalten)
         grund = _grund(ex) if not isinstance(ex, TimeoutError) else "zeit"
         status = getattr(ex, "status_code", None)
-        if eigen and grund in ("anmeldung", "schluessel"):
-            print(f"raum_ki: Display {dev['id']} eigener Schluessel des Besitzers {'ohne Workspace' if grund == 'schluessel' else 'abgelehnt'}"
+        if eigen and grund in ("anmeldung", "schluessel", "abrechnung"):
+            was = {"schluessel": "ohne Workspace", "abrechnung": "ohne Guthaben bzw. Ausgabengrenze erreicht"}.get(grund, "abgelehnt")
+            print(f"raum_ki: Display {dev['id']} eigener Schluessel des Besitzers {was}"
                   f"{f' {status}' if status else ''} - in Einstellungen > Raumdisplays pruefen", flush=True)
             await run_in_threadpool(raum_konto.fehler_merken, uid, roh, grund)
+        elif grund == "abrechnung":
+            print(f"raum_ki: Display {dev['id']} Anthropic-Konto ohne Guthaben bzw. Ausgabengrenze erreicht{f' {status}' if status else ''}"
+                  " - Abrechnung und Grenzen in der Anthropic-Konsole pruefen", flush=True)
         elif grund == "schluessel":
             print(f"raum_ki: Display {dev['id']} Schluessel ohne Workspace - in Admin > Raumdisplay-KI einen Workspace-Schluessel eintragen", flush=True)
         else:

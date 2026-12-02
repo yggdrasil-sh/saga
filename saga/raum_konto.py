@@ -5,7 +5,8 @@ Eigener Schluessel (nur schreibbar): user_kv k=KV, v = JSON {enc, am, fehler, fe
   enc        Fernet-Token (eigene Ableitung FERNET_SALT + SECRET_KEY, wie die Kalender- und Einstellungs-Geheimnisse);
              der Klartext steht nie in der Datenbank, nie in einer Antwort, nie im Log
   am         gesetzt um (Sekunden seit 1970) - einzige Anzeige neben "gesetzt"
-  fehler     null | "anmeldung" (401/403 der API) | "schluessel" (Schluessel ohne Workspace, wie 3017) - zuletzt beim
+  fehler     null | "anmeldung" (401/403 der API) | "schluessel" (Schluessel ohne Workspace, wie 3017) | "abrechnung" (402 bzw.
+             Ausgabengrenze, 3032) - zuletzt beim
              Benutzen gesehen; ein erfolgreicher Aufruf loescht ihn. Geschrieben nur, solange derselbe Schluessel
              gespeichert ist (Vergleich auf den ganzen gespeicherten Wert): ein spaeter Fehler des alten Schluessels
              markiert nie den neuen.
@@ -38,7 +39,7 @@ KV = "raum.ki_schluessel"
 FERNET_SALT = "hk-raum-ki|"
 POOL = "raum"                               # Sagas Schluessel (Kontingent, Notbremse) - wie raum_ki.POOL
 POOL_EIGEN = "raum_eigen"                   # eigener Schluessel: nur gezaehlt (Anzeige), nie begrenzt
-FEHLER = ("anmeldung", "schluessel")
+FEHLER = ("anmeldung", "schluessel", "abrechnung")
 _KEY_RE = re.compile(r"^[\x21-\x7e]{20,300}$")      # druckbares ASCII ohne Leerzeichen
 _NO_STORE = {"Cache-Control": "no-store"}
 

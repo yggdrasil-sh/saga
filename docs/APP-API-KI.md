@@ -1183,7 +1183,7 @@ Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Di
 | 409 | `raum_ki_beschaeftigt` | dieses Display hat schon eine Anfrage laufen |
 | 429 | `raum_zu_viele` | mehr als 10 Anfragen je Minute bzw. 120 je Stunde von diesem Display (`Retry-After`) |
 | 429 | `raum_ki_kontingent` | `grund` `tag`: Anfragen je Person und Tag (alle Displays des Besitzers) erschöpft; `monat`: Monats-Notbremse (Tokens aller Raumdisplays über Sagas Schlüssel). `sagen` z. B. „Mein Kontingent für heute ist aufgebraucht. Listen, Uhrzeit und Timer gehen trotzdem.“ (der Zusatz nur auf Deutsch – nur dort gibt es den Schnellweg) |
-| 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `schluessel`, `dienst`, `verbindung`, `zeit`; `quelle`: `saga` (Admin-Schlüssel) oder `eigen` (Schlüssel des Besitzers, 2963); `sagen` neutral, bei `schluessel` („Der Sprachassistent ist gerade nicht richtig eingerichtet.“) ist der Schlüssel keinem Workspace zugeordnet bzw. (nur `eigen`) nicht mehr lesbar – beheben kann es der Admin bzw. der Besitzer; mit `quelle` `eigen` kommt derselbe Satz auch bei `anmeldung` |
+| 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `schluessel`, `abrechnung`, `dienst`, `verbindung`, `zeit`; `quelle`: `saga` (Admin-Schlüssel) oder `eigen` (Schlüssel des Besitzers, 2963); `sagen` neutral, bei `schluessel` und `abrechnung` (402 bzw. Ausgabengrenze erreicht) („Der Sprachassistent ist gerade nicht richtig eingerichtet.“) ist der Schlüssel keinem Workspace zugeordnet bzw. (nur `eigen`) nicht mehr lesbar – beheben kann es der Admin bzw. der Besitzer; mit `quelle` `eigen` kommt derselbe Satz auch bei `anmeldung` |
 
 **Schnellweg ohne KI (2964):** Einige eindeutige deutsche Sätze (nur bei `sprache` `de`) beantwortet Saga per Muster
 ohne Modellaufruf – vor Schlüssel, SDK und Kontingent, also auch ohne (gültigen) Schlüssel und bei leerem
@@ -1232,7 +1232,7 @@ PUT    /api/settings/raum/ki/schluessel   {"api_key": "sk-ant-…"}   → wie GE
 DELETE /api/settings/raum/ki/schluessel                            → wie GET
 ```
 
-`fehler`: `null`, `anmeldung` (zuletzt abgelehnt), `schluessel` (ohne Workspace) oder `unlesbar`; ein erfolgreicher
+`fehler`: `null`, `anmeldung` (zuletzt abgelehnt), `schluessel` (ohne Workspace), `abrechnung` (kein Guthaben bzw. Ausgabengrenze) oder `unlesbar`; ein erfolgreicher
 Aufruf löscht ihn, ein neuer Schlüssel beginnt ohne. `PUT`: 20–300 druckbare Zeichen ohne Leerzeichen (Leerraum an den
 Enden wird entfernt), sonst 400 `raum_schluessel_ungueltig`; nur wenn das Konto Raumdisplays nutzen darf (sonst 403
 `raum_nicht_erlaubt`). Gespeichert in `user_kv` (`raum.ki_schluessel`, Fernet mit eigener Ableitung aus `SECRET_KEY`),
