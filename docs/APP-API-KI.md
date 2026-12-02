@@ -1260,6 +1260,15 @@ verhält sich das Display wie bisher (nur bei einer Frage mit „?“, `weiter_z
 Aktivierungswort weiter zu; `weiter_zuhoeren` (Antwort endet mit „?“) bleibt für ältere Displays unverändert.
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
+Seit 3044 gibt es neben `listen` (Datenbanken) und `kalender` den Freigabe-Schlüssel `seiten`: Seiten mit Checklisten
+(`GET/PUT /api/settings/raum/{id}/freigaben` mit `seiten: [id]`, Auswahl unter `auswahl.seiten`, höchstens 10). Nur die
+Seite selbst (keine Unterseiten, kein Datenbank-Eintrag), nur mit Schreibrecht, nie im oder unter einem Gedächtnis/Ich-Kern.
+`/zustand` liefert sie nach den Datenbanken unter `listen` mit `art: "seite"`, `eintraege` (offene Punkte flach, Ganzzahl-IDs
+– Kennungen der Punkte, nicht des Checklisten-Blocks), `gruppen: [{titel, eintraege}]` je Überschrift und `rev`. Abhaken,
+Eintrag (`{text, rubrik?}`; ohne passende Rubrik unter „Sonstiges“) und Rückgängig wie bei Listen; ein Punkt, den es im
+frischen Stand der Seite nicht mehr gibt (Text geändert, gelöscht), ergibt 409 `raum_konflikt`, eine gesperrte Seite 403
+`raum_nur_lesen`, eine Seite mit 2000 Punkten 400 `raum_seite_voll`. Im Sprach-Endpunkt hat `liste_hinzufuegen` dann das
+Pflichtfeld `rubrik` (leer = „Sonstiges“), der Kontext nennt je Seite ihre `rubriken`.
 
 ### 15.8 Admin und Betrieb (Kurzfassung)
 

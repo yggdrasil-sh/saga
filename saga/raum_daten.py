@@ -1,9 +1,14 @@
 """Raumdisplay: Daten-Endpunkte (Bugs-DB 2959, Plan "Raumdisplay Stufe 1" Abschnitte 1.5 und 3).
 
 Freigaben je Display in raum_device.einstellungen (JSONB, andere Schluessel bleiben unberuehrt):
-  {"listen": [<db-id>, ...], "kalender": ["<zugang>-<kennung>", ...]}
+  {"listen": [<db-id>, ...], "seiten": [<seiten-id>, ...], "kalender": ["<zugang>-<kennung>", ...]}
   - listen: Saga-Datenbanken als Aufgabenquelle (saga.tasksrc, Zuordnung von Text = Titel und Erledigt). Nur
     Datenbanken mit Zuordnung, auf die der Besitzer beim Speichern Zugriff hat (eigene oder geteilte, ab 'view').
+  - seiten (3044): Checklisten-Seiten (saga.raum_seiten: nur die Seite selbst, Schreibrecht noetig, nie in einem
+    Gedaechtnis). Fuer das Display sind sie Listen wie die Datenbanken: im Zustand unter "listen" (nach den Datenbanken,
+    mit art "seite" und zusaetzlich "gruppen" je Ueberschrift; "eintraege" bleibt die flache Liste fuer aeltere Displays),
+    dieselben Endpunkte /liste/{id}/eintrag|abhaken und /rueckgaengig. Eintrag-IDs sind Kennungen der Punkte
+    (raum_seiten._kennung). Ein Punkt, den es im frischen Stand der Seite nicht mehr gibt -> 409 raum_konflikt.
   - kalender: Kalender der CalDAV-Zugaenge des Besitzers, Kennung wie saga.api_calendar (_cal_key: Zugang + Hash der
     Kalender-Adresse - die Adresse selbst steht nicht darin).
   Schreiben nur ueber die Einstellungen des Besitzers (Sitzung + X-Saga, /api/settings/raum/{id}/freigaben); das
@@ -51,7 +56,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
-from saga import memory, tasksrc
+from saga import memory, raum_seiten, tasksrc
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
 from saga.raum import Abgelehnt, freigaben_geaendert, raum_device
 from saga.sharing import RANK, Access
@@ -59,6 +64,7 @@ from saga.sharing import RANK, Access
 router = APIRouter()
 
 LISTEN_MAX, KAL_MAX = 10, 10         # Freigaben je Display
+SEITEN_MAX = 10                      # Checklisten-Seiten je Display (3044)
 EINTRAEGE_MAX = 50                   # offene Eintraege je Liste im Zustand (darueber: "mehr": true)
 TEXT_MAX = 200                       # Eintrag: Zeichen (laenger -> 400, nicht still kuerzen)
 TITEL_MAX = 120                      # Termin-/Listentitel in der Antwort
@@ -72,6 +78,7 @@ RATE_N, RATE_S = 60, 60.0            # schreibende Aufrufe je Display (eine Minu
 RATE_H, RATE_HS = 600, 3600.0       # ... und je Stunde (Schleife, die knapp unter der Minutengrenze bleibt)
 LESEN_N, LESEN_S = 30, 60.0          # GET /zustand je Display (das Display fragt alle 30 s; eigenes Limit)
 AUSWAHL_MAX = 200                    # moegliche Listen in der Auswahl
+SEITEN_KANDIDATEN = 300              # Checklisten-Seiten: so viele Kandidaten je Konto pruefen (Inhalt lesen)
 
 CODE_NICHT_FREIGEGEBEN = "raum_nicht_freigegeben"
 CODE_ENTZOGEN = "raum_entzogen"
@@ -82,6 +89,7 @@ CODE_ABGELAUFEN = "raum_rueckgaengig_abgelaufen"
 CODE_KONFLIKT = "raum_konflikt"
 CODE_ZU_VIELE = "raum_zu_viele"
 CODE_FREIGABE = "raum_freigabe_ungueltig"
+CODE_VOLL = "raum_seite_voll"         # Checklisten-Seite mit raum_seiten.PUNKTE_MAX Punkten (3044)
 _NO_STORE = {"Cache-Control": "no-store"}
 
 
@@ -94,13 +102,13 @@ def _nicht_gefunden():
 
 
 # --- Freigaben lesen -----------------------------------------------------------------------------------------------
-def _ints(v):
-    """Gespeicherte Listen-IDs (nur positive Ganzzahlen, ohne Doppelte, hoechstens LISTEN_MAX)."""
+def _ints(v, n=LISTEN_MAX):
+    """Gespeicherte Listen-/Seiten-IDs (nur positive Ganzzahlen, ohne Doppelte, hoechstens n)."""
     out = []
     for x in v if isinstance(v, list) else []:
         if isinstance(x, int) and not isinstance(x, bool) and 0 < x < 2 ** 63 and x not in out:
             out.append(x)
-    return out[:LISTEN_MAX]
+    return out[:n]
 
 
 def _keys(v):
@@ -113,11 +121,10 @@ def _keys(v):
 
 def freigaben(dev):
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
-    return {"listen": _ints(e.get("listen")), "kalender": _keys(e.get("kalender"))}
+    return {"listen": _ints(e.get("listen")), "seiten": _ints(e.get("seiten"), SEITEN_MAX), "kalender": _keys(e.get("kalender"))}
 
 
 # --- Listen ----------------------------------------------------------------------------------------------------------
-UP_MAX = 30                         # Ebenen aufwaerts bei der Gedaechtnis-Pruefung
 _GEDAECHTNIS_FELDER = ("inhalt", "wichtigkeit", "valenz", "erregung")
 
 
@@ -129,11 +136,9 @@ def gedaechtnis(c, owner, db_id, schema):
     (Inhalt, Wichtigkeit, Valenz, Erregung mit den Standardnamen oder der Zuordnung ihres Besitzers) - dann auch ohne Bindung
     (z. B. ein eingespielter Sicherungsstand)."""
     # eine gebundene Seite (memory.core) oder Datenbank (memory.db) ist es selbst oder jeder Nachfahre unter ihr (z. B. die
-    # Datenbank "Kern-Aenderungen" unter der Ich-Kern-Seite): von db_id aufwaerts, hoechstens UP_MAX Ebenen (eine Abfrage)
-    if c.execute("WITH RECURSIVE up(id, parent_id, d) AS (SELECT id, parent_id, 0 FROM note WHERE id=? UNION ALL "
-                 "SELECT n.id, n.parent_id, up.d + 1 FROM note n JOIN up ON n.id = up.parent_id WHERE up.d < ?) "
-                 "SELECT 1 FROM up WHERE CAST(id AS TEXT) IN (SELECT v FROM user_kv WHERE k IN ('memory.db', 'memory.core')) LIMIT 1",
-                 (db_id, UP_MAX)).fetchone():
+    # Datenbank "Kern-Aenderungen" unter der Ich-Kern-Seite): von db_id aufwaerts, hoechstens UP_MAX Ebenen (eine Abfrage;
+    # dieselbe Pruefung gilt fuer Checklisten-Seiten, raum_seiten.unter_gedaechtnis)
+    if raum_seiten.unter_gedaechtnis(c, db_id):
         return True
     for mp in (memory.DEFAULT_MAP, memory.binding(owner, c)["map"]):
         cols, _ = memory.columns(schema, mp)
@@ -160,7 +165,8 @@ def _liste(c, dev, lid, schreiben):
     acc = Access(c, dev["uid"])
     if lid not in freigaben(dev)["listen"]:
         # 403 nur fuer Listen, die der Besitzer freigeben koennte (Aufgabenquelle mit Zugriff); jede andere Seite - auch
-        # eine, auf die er Zugriff hat - antwortet wie fremd/unbekannt (kein Orakel ueber seine Seiten)
+        # eine, auf die er Zugriff hat - antwortet wie fremd/unbekannt (kein Orakel ueber seine Seiten); auch eine nicht
+        # freigegebene Checklisten-Seite (3044): 404 wie unbekannt
         if _quelle(c, acc, lid) is not None:
             raise Abgelehnt(403, CODE_NICHT_FREIGEGEBEN, t("Diese Liste ist für dieses Raumdisplay nicht freigegeben."))
         raise _nicht_gefunden()
@@ -211,6 +217,23 @@ def _listen_zustand(dev):
                         "eintraege": [{"id": r[0], "text": (r[1] or "").strip()[:TEXT_MAX] or t("Unbenannt")}
                                       for r in rows[:EINTRAEGE_MAX]],
                         "mehr": len(rows) > EINTRAEGE_MAX})
+        for pid in freigaben(dev)["seiten"]:
+            try:
+                q = raum_seiten.quelle(c, acc, pid)
+                if q is None:                   # entzogen, nur noch lesen, Papierkorb, Gedaechtnis: nicht zeigen
+                    continue
+                owner, _, title, icon, gesperrt = q
+                ps, rev = raum_seiten.offen(c, owner, pid)
+            except raum_seiten.Fehler:
+                continue
+            except Exception as ex:  # noqa: BLE001 - eine kaputte Seite kippt den Zustand nicht (nur Typ ins Log)
+                print(f"raum: Seite im Zustand {type(ex).__name__}", flush=True)
+                continue
+            vorn = ps[:EINTRAEGE_MAX]
+            out.append({"id": pid, "art": "seite", "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
+                        "bearbeiten": not gesperrt,
+                        "eintraege": [{"id": p["id"], "text": p["text"]} for p in vorn],
+                        "gruppen": raum_seiten.gruppen(vorn), "mehr": len(ps) > EINTRAEGE_MAX, "rev": rev})
     return out
 
 
@@ -241,7 +264,104 @@ def _ok_or(res):
     return json.loads(res.body), None
 
 
+# --- Checklisten-Seiten (3044, saga.raum_seiten) --------------------------------------------------------------------
+def ist_seite(dev, lid):
+    return lid in freigaben(dev)["seiten"]
+
+
+def _seite(c, dev, pid, schreiben):
+    """Freigabe des Displays + aktuelles Recht (Schreibrecht, sonst ist die Seite entzogen) -> (eigentuemer, titel)."""
+    if pid not in freigaben(dev)["seiten"]:
+        raise _nicht_gefunden()
+    q = raum_seiten.quelle(c, Access(c, dev["uid"]), pid)
+    if q is None:
+        raise Abgelehnt(403, CODE_ENTZOGEN, t("Diese Liste steht dem Raumdisplay nicht mehr zur Verfügung."))
+    if schreiben and q[4]:
+        raise Abgelehnt(403, CODE_NUR_LESEN, t("Diese Liste darf das Raumdisplay nur lesen."))
+    return q[0], q[2]
+
+
+def _seite_fehler(ex):
+    if ex.art == "nur_lesen":
+        return Abgelehnt(403, CODE_NUR_LESEN, t("Diese Liste darf das Raumdisplay nur lesen."))
+    if ex.art == "entzogen":
+        return Abgelehnt(403, CODE_ENTZOGEN, t("Diese Liste steht dem Raumdisplay nicht mehr zur Verfügung."))
+    if ex.art == "voll":
+        return Abgelehnt(400, CODE_VOLL, t("Diese Liste ist voll."))
+    return Abgelehnt(409, CODE_KONFLIKT, t("Die Liste wurde inzwischen geändert – bitte noch einmal versuchen."))
+
+
+def offene(c, dev, lid, schreiben, n):
+    """Offene Eintraege einer freigegebenen Liste (Datenbank oder Checklisten-Seite) -> [(id, text, rubrik)] (rubrik
+    None bei Datenbanken) oder Abgelehnt - fuer raum_ki (Vorlesen, Abhaken per Text)."""
+    if ist_seite(dev, lid):
+        owner, _ = _seite(c, dev, lid, schreiben)
+        try:
+            ps, _ = raum_seiten.offen(c, owner, lid)
+        except raum_seiten.Fehler as ex:
+            raise _seite_fehler(ex) from None
+        return [(p["id"], p["text"], p["rubrik"]) for p in ps[:n]]
+    owner, _, m = _liste(c, dev, lid, schreiben)
+    return [(r[0], r[1], None) for r in _offen(c, owner, lid, m, n)]
+
+
+def _rubrik(v):
+    return re.sub(r"\s+", " ", clean_line(v)).strip()[:raum_seiten.RUBRIK_MAX] if isinstance(v, str) else ""
+
+
+def seite_eintrag(dev, pid, b):
+    text = _text(b.get("text"))
+    with _db() as c:
+        owner, _ = _seite(c, dev, pid, True)
+    try:
+        r = raum_seiten.hinzufuegen(dev["uid"], owner, pid, text, _rubrik(b.get("rubrik")), _origin(dev))
+    except raum_seiten.Fehler as ex:
+        raise _seite_fehler(ex) from None
+    tok = _undo_put(dev, {"art": "seite_eintrag", "liste": pid, "kennung": r["id"], "block": r["block"],
+                          "neu_block": r["neu_block"], "neu_kopf": r["neu_kopf"]})
+    return JSONResponse({"ok": True, "eintrag": {"id": r["id"], "text": r["text"]}, "rubrik": r["rubrik"],
+                         "rueckgaengig": tok, "gueltig": UNDO_S}, headers=_NO_STORE)
+
+
+def seite_abhaken(dev, pid, b):
+    rid = b.get("eintrag")
+    with _db() as c:
+        owner, _ = _seite(c, dev, pid, True)
+    if isinstance(rid, bool) or not isinstance(rid, int) or not 0 < rid < 2 ** 63:
+        raise _nicht_gefunden()
+    try:
+        r = raum_seiten.haken(dev["uid"], owner, pid, rid, True, _origin(dev))
+    except raum_seiten.Fehler as ex:
+        raise _seite_fehler(ex) from None
+    if r.get("schon"):
+        return JSONResponse({"ok": True, "schon_erledigt": True, "rueckgaengig": None}, headers=_NO_STORE)
+    tok = _undo_put(dev, {"art": "seite_abhaken", "liste": pid, "kennung": rid})
+    return JSONResponse({"ok": True, "rueckgaengig": tok, "gueltig": UNDO_S}, headers=_NO_STORE)
+
+
+def _seite_zurueck(dev, a):
+    pid = a["liste"]
+    with _db() as c:
+        if not ist_seite(dev, pid):             # Freigabe inzwischen entfernt
+            raise Abgelehnt(403, CODE_ENTZOGEN, t("Diese Liste steht dem Raumdisplay nicht mehr zur Verfügung."))
+        owner, _ = _seite(c, dev, pid, True)
+    try:
+        if a["art"] == "seite_abhaken":
+            raum_seiten.haken(dev["uid"], owner, pid, a["kennung"], False, _origin(dev), streng=True)
+            wirkung = "wieder_offen"
+        else:
+            raum_seiten.entfernen(dev["uid"], owner, pid, a, _origin(dev))
+            wirkung = "entfernt"
+    except raum_seiten.Fehler as ex:
+        if ex.art == "konflikt":
+            raise Abgelehnt(409, CODE_KONFLIKT, t("Der Eintrag wurde inzwischen geändert – Rückgängig ist nicht mehr möglich.")) from None
+        raise _seite_fehler(ex) from None
+    return JSONResponse({"ok": True, "wirkung": wirkung}, headers=_NO_STORE)
+
+
 def eintrag(dev, lid, b):
+    if ist_seite(dev, lid):
+        return seite_eintrag(dev, lid, b)
     text = _text(b.get("text"))
     with _db() as c:
         _liste(c, dev, lid, True)
@@ -257,6 +377,8 @@ def eintrag(dev, lid, b):
 
 
 def abhaken(dev, lid, b):
+    if ist_seite(dev, lid):
+        return seite_abhaken(dev, lid, b)
     rid = b.get("eintrag")
     with _db() as c:
         owner, _, m = _liste(c, dev, lid, True)
@@ -307,6 +429,8 @@ def rueckgaengig(dev, b):
     a = _undo_take(dev, b.get("token"))
     if a is None:
         raise Abgelehnt(410, CODE_ABGELAUFEN, t("Rückgängig ist nicht mehr möglich."))
+    if a["art"].startswith("seite_"):
+        return _seite_zurueck(dev, a)
     lid, rid = a["liste"], a["eintrag"]
     with _db() as c:
         owner, _, m = _liste(c, dev, lid, True)
@@ -558,6 +682,34 @@ def listen_auswahl(uid):
     return out
 
 
+def seiten_auswahl(uid):
+    """Moegliche Checklisten-Seiten (3044): eigene und geteilte mit Schreibrecht, die raum_seiten.quelle(auswahl=True)
+    besteht. Vorauswahl in Postgres (Block-Seite, keine Vorlage, kein Datenbank-Eintrag, Inhalt nennt "checklist"),
+    hoechstens SEITEN_KANDIDATEN je Konto, zuletzt geaenderte zuerst."""
+    out = []
+    sql = ("SELECT n.id FROM note n WHERE n.uid=? AND n.kind='page' AND n.format='blocks' AND n.deleted_at IS NULL "
+           "AND n.archived IS NULL AND n.is_template=0 AND n.body LIKE '%\"checklist\"%' AND NOT EXISTS "
+           "(SELECT 1 FROM note p WHERE p.id=n.parent_id AND p.kind='database')")
+    with _db() as c:
+        acc = Access(c, uid)
+        cand = [r[0] for r in c.execute(sql + " ORDER BY n.updated DESC LIMIT ?", (uid, SEITEN_KANDIDATEN)).fetchall()]
+        for o in acc.owners():
+            ids = [i for i, r in acc.tree(o).items() if RANK.get(r, 0) >= RANK["edit"]]
+            if ids:
+                cand += [r[0] for r in c.execute(sql + " AND n.id = ANY(?) ORDER BY n.updated DESC LIMIT ?",
+                                                 (o, ids, SEITEN_KANDIDATEN)).fetchall()]
+        for i in cand:
+            q = raum_seiten.quelle(c, acc, i, auswahl=True)
+            if q is None:
+                continue
+            owner, _, title, icon, gesperrt = q
+            out.append({"id": i, "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
+                        "eigene": owner == uid, "bearbeiten": not gesperrt})
+            if len(out) >= AUSWAHL_MAX:
+                break
+    return out
+
+
 def kalender_auswahl(uid):
     return [{"id": k, "name": (cal.get("name") or "")[:TITEL_MAX], "farbe": cal.get("color") or "", "zugang": label or ""}
             for k, (_, cal, label) in _kalender_des(uid).items()]
@@ -565,23 +717,42 @@ def kalender_auswahl(uid):
 
 def _ansicht(uid, dev):
     fr = freigaben(dev)
-    la, ka = listen_auswahl(uid), kalender_auswahl(uid)
+    la, sa, ka = listen_auswahl(uid), seiten_auswahl(uid), kalender_auswahl(uid)
     lids, kids = {x["id"] for x in la}, {x["id"] for x in ka}
-    return {"listen": fr["listen"], "kalender": fr["kalender"],
-            "auswahl": {"listen": la, "kalender": ka},
+    # eine schon freigegebene Seite bleibt verfuegbar, solange das Display sie sieht (auch ohne Checkliste oder jenseits
+    # der Kandidaten-Grenze der Auswahl)
+    with _db() as c:
+        acc = Access(c, uid)
+        sids = {x["id"] for x in sa} | {i for i in fr["seiten"] if raum_seiten.quelle(c, acc, i) is not None}
+    return {"listen": fr["listen"], "seiten": fr["seiten"], "kalender": fr["kalender"],
+            "auswahl": {"listen": la, "seiten": sa, "kalender": ka},
             # gespeichert, aber gerade nicht verfuegbar (Freigabe entzogen, Zugang entfernt ...) - das Display sieht sie nicht
             "nicht_verfuegbar": {"listen": [i for i in fr["listen"] if i not in lids],
+                                 "seiten": [i for i in fr["seiten"] if i not in sids],
                                  "kalender": [k for k in fr["kalender"] if k not in kids]},
-            "grenzen": {"listen": LISTEN_MAX, "kalender": KAL_MAX}}
+            "grenzen": {"listen": LISTEN_MAX, "seiten": SEITEN_MAX, "kalender": KAL_MAX}}
 
 
 def _pruefen(uid, b):
-    """PUT-Koerper -> {schluessel: werte} (nur listen/kalender) oder Fehlerantwort. Jede ID muss jetzt in der Auswahl
-    des Besitzers stehen (fremde, unbekannte, ohne Aufgaben-Zuordnung -> 400)."""
+    """PUT-Koerper -> {schluessel: werte} (nur listen/seiten/kalender) oder Fehlerantwort. Jede ID muss jetzt in der
+    Auswahl des Besitzers stehen (fremde, unbekannte, ohne Aufgaben-Zuordnung, Seite ohne Schreibrecht oder Checkliste,
+    Gedaechtnis -> 400)."""
     bad = JSONResponse({"error": t("Unbekannte oder nicht verfügbare Freigabe."), "code": CODE_FREIGABE}, status_code=400)
-    if not b or any(k not in ("listen", "kalender") for k in b):
+    if not b or any(k not in ("listen", "seiten", "kalender") for k in b):
         return None, _bad(t("ungültige Angabe"))
     teil = {}
+    if "seiten" in b:
+        v = b["seiten"]
+        if not isinstance(v, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in v):
+            return None, _bad(t("ungültige Angabe"))
+        v = list(dict.fromkeys(v))
+        if len(v) > SEITEN_MAX:
+            return None, _bad(t("Höchstens {n} Freigaben je Display.", n=SEITEN_MAX))
+        with _db() as c:
+            acc = Access(c, uid)
+            if any(not 0 < x < 2 ** 63 or raum_seiten.quelle(c, acc, x, auswahl=True) is None for x in v):
+                return None, bad
+        teil["seiten"] = v
     if "listen" in b:
         v = b["listen"]
         if not isinstance(v, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in v):
@@ -627,8 +798,8 @@ def freigaben_setzen(uid, did, b):
 
 @router.get("/api/settings/raum/{did}/freigaben")
 def api_freigaben_get(did: int, request: Request):
-    """-> {listen, kalender, auswahl: {listen: [{id, titel, icon, eigene, bearbeiten}], kalender: [{id, name, farbe,
-    zugang}]}, nicht_verfuegbar: {listen, kalender}, grenzen}"""
+    """-> {listen, seiten, kalender, auswahl: {listen: [{id, titel, icon, eigene, bearbeiten}], seiten: [wie listen],
+    kalender: [{id, name, farbe, zugang}]}, nicht_verfuegbar: {listen, seiten, kalender}, grenzen}"""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
@@ -640,7 +811,7 @@ def api_freigaben_get(did: int, request: Request):
 
 @router.put("/api/settings/raum/{did}/freigaben")
 async def api_freigaben_put(did: int, request: Request):
-    """{listen?: [db-id], kalender?: [kennung]} - nur die genannten Schluessel werden ersetzt -> wie GET."""
+    """{listen?: [db-id], seiten?: [seiten-id], kalender?: [kennung]} - nur die genannten Schluessel werden ersetzt -> wie GET."""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)

@@ -27,7 +27,9 @@ Werkzeuge (nur angeboten, was dieses Display gerade freigegeben hat; Rechte bei 
 Freigabe des Displays UND aktuelles Recht des Besitzers):
   liste_lesen(liste), liste_hinzufuegen(liste, eintraege[]), liste_abhaken(liste, eintrag) - freigegebene Listen; die
     schreibenden nur mit 'edit' auf mindestens einer Liste. Listen werden nur unter den Freigaben aufgeloest - eine nicht
-    freigegebene Liste ist fuer das Modell nicht adressierbar.
+    freigegebene Liste ist fuer das Modell nicht adressierbar. Checklisten-Seiten (3044, raum_seiten) sind Listen mit
+    Rubriken (Ueberschriften, im Kontext unter "rubriken"); ist eine davon beschreibbar, hat liste_hinzufuegen zusaetzlich
+    rubrik (vorhandene Rubrik genau mit Namen, sonst leer = "Sonstiges").
   termine(von, bis) - nur lesen, freigegebene Kalender, die naechsten 7 Tage (raum_daten._kalender_zustand).
   timer(name, sekunden) - nur als client_action ans Tablet.
   ha_aktion(name) - nur freigegebene Aktionen dieses Displays UND ein eingerichtetes Backend (HA, Standard: nicht
@@ -95,7 +97,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
-from saga import ai_units, i18n, raum, raum_daten, raum_konto, raum_schnell
+from saga import ai_units, i18n, raum, raum_daten, raum_konto, raum_schnell, raum_seiten
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
 from saga.raum import Abgelehnt, raum_device
 from saga.sharing import RANK, Access
@@ -286,6 +288,7 @@ Werkzeuge:
 - ha_aktion nutzt du nur, wenn die Person in ihrer letzten Äußerung selbst ausdrücklich darum bittet.
 - Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um.
 - Termine kannst du nur lesen, nicht anlegen, verschieben oder löschen. Du siehst nur die nächsten sieben Tage.
+- Manche Listen haben Rubriken (Feld "rubriken" im Kontext). Fügst du dort etwas hinzu, wähl als rubrik die passende Rubrik genau mit ihrem Namen aus dem Kontext; passt keine, lass rubrik leer.
 - Meldet ein Werkzeug einen Fehler, sag kurz, was nicht ging. Rate keine Inhalte.
 - Gibt es für eine Bitte kein Werkzeug, sag kurz, dass du das hier nicht kannst.
 
@@ -317,6 +320,14 @@ TOOLS = {
 }
 TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "ha_aktion")
 TOOLS = {k: _sortiert(v) for k, v in TOOLS.items()}
+# 3044: dieselbe Funktion mit Rubrik - nur angeboten, wenn eine beschreibbare Checklisten-Seite freigegeben ist (strict:
+# alle Felder Pflicht, fuer Datenbank-Listen leer)
+TOOL_HINZU_RUBRIK = _sortiert(_tool(
+    "liste_hinzufuegen", "Fügt einer freigegebenen Liste einen oder mehrere Einträge hinzu.",
+    {"liste": _LISTE, "eintraege": {"type": "array", "items": {"type": "string"},
+                                    "description": "Texte der neuen Einträge, je ein kurzer Eintrag"},
+     "rubrik": {"type": "string", "description": "Nur bei Listen mit Rubriken: passende Rubrik genau wie im Kontext, "
+                                                 "sonst leer (dann landet es unter Sonstiges)"}}))
 
 
 # --- Lage des Displays (Freigaben + aktuelle Rechte) -----------------------------------------------------------------
@@ -333,6 +344,17 @@ def lage(dev):
             owner, role, title, _, _ = q
             listen.append({"id": lid, "titel": (title or "").strip()[:raum_daten.TITEL_MAX] or t("Unbenannt"),
                            "bearbeiten": RANK.get(role, 0) >= RANK["edit"], "fremd": owner != dev["uid"]})
+        for pid in raum_daten.freigaben(dev)["seiten"]:            # 3044: Checklisten-Seiten (nur mit Schreibrecht)
+            q = raum_seiten.quelle(c, acc, pid)
+            if q is None:
+                continue
+            owner, _, title, _, gesperrt = q
+            try:
+                rub = raum_seiten.rubriken(raum_seiten.laden(c, owner, pid)[0])
+            except raum_seiten.Fehler:
+                continue
+            listen.append({"id": pid, "titel": (title or "").strip()[:raum_daten.TITEL_MAX] or t("Unbenannt"),
+                           "bearbeiten": not gesperrt, "fremd": owner != dev["uid"], "art": "seite", "rubriken": rub})
     aktionen = ha_freigaben(dev) if _ha_an(dev["uid"]) else []
     return {"listen": listen, "kalender": bool(raum_daten.freigaben(dev)["kalender"]), "aktionen": aktionen}
 
@@ -356,7 +378,8 @@ def werkzeuge(lg):
         an.add("termine")
     if lg["aktionen"]:
         an.add("ha_aktion")
-    return [TOOLS[k] for k in TOOL_ORDER if k in an]
+    rubrik = any(x.get("art") == "seite" and x["bearbeiten"] for x in lg["listen"])
+    return [TOOL_HINZU_RUBRIK if k == "liste_hinzufuegen" and rubrik else TOOLS[k] for k in TOOL_ORDER if k in an]
 
 
 def _einst(dev):
@@ -376,7 +399,8 @@ def kontext(dev, lg, sprache, rid):
         "assistent": name, "tonfall": ton, "raum": dev.get("raum") or "", "display": dev.get("name") or "",
         "jetzt": now.strftime("%Y-%m-%d %H:%M"), "wochentag": now.strftime("%A"), "zeitzone": str(getattr(TZ, "key", "UTC")),
         "sprache": sprache,
-        "listen": [{"name": x["titel"], "bearbeiten": x["bearbeiten"]} for x in lg["listen"]],
+        "listen": [dict({"name": x["titel"], "bearbeiten": x["bearbeiten"]}, **({"rubriken": x["rubriken"]} if "rubriken" in x else {}))
+                   for x in lg["listen"]],
         "kalender": lg["kalender"], "aktionen": [x["name"] for x in lg["aktionen"]]})
 
 
@@ -403,6 +427,10 @@ def _abgelehnt(ex):
         return _Fehler("Gerade zu viele Änderungen – bitte kurz warten.")
     if ex.code == raum_daten.CODE_TEXT:
         return _Fehler("Der Eintrag ist leer oder zu lang (höchstens 200 Zeichen).")
+    if ex.code == raum_daten.CODE_KONFLIKT:
+        return _Fehler("Die Liste wurde gerade geändert. Bitte noch einmal versuchen.")
+    if ex.code == raum_daten.CODE_VOLL:
+        return _Fehler("Diese Liste ist voll.")
     return _Fehler("Diese Liste steht hier gerade nicht zur Verfügung.")
 
 
@@ -417,16 +445,21 @@ def w_liste_lesen(dev, lg, inp, st):
     x = _liste_von(lg, inp.get("liste"))
     try:
         with _db() as c:
-            owner, _, m = raum_daten._liste(c, dev, x["id"], False)
-            rows = raum_daten._offen(c, owner, x["id"], m, LESEN_MAX + 1)
+            rows = raum_daten.offene(c, dev, x["id"], False, LESEN_MAX + 1)
     except Abgelehnt as ex:
         raise _abgelehnt(ex) from None
     st["gelesen"] = True
     eintraege = [{"id": r[0], "text": (r[1] or "").strip()[:raum_daten.TEXT_MAX] or t("Unbenannt")} for r in rows[:LESEN_MAX]]
     st["karten"].append({"art": "liste", "liste": {"id": x["id"], "titel": x["titel"]}, "eintraege": eintraege,
                          "mehr": len(rows) > LESEN_MAX})
-    return {"liste": x["titel"], "offen": [e["text"] for e in eintraege], "anzahl": len(eintraege),
-            "mehr": len(rows) > LESEN_MAX}
+    out = {"liste": x["titel"], "offen": [e["text"] for e in eintraege], "anzahl": len(eintraege),
+           "mehr": len(rows) > LESEN_MAX}
+    if x.get("art") == "seite":                 # 3044: nur offene Punkte, je Rubrik
+        rub = {}
+        for r, e in zip(rows, eintraege):
+            rub.setdefault(r[2] or "", []).append(e["text"])
+        out["nach_rubrik"] = [{"rubrik": k, "offen": v} for k, v in rub.items()]
+    return out
 
 
 def w_liste_hinzufuegen(dev, lg, inp, st):
@@ -436,11 +469,12 @@ def w_liste_hinzufuegen(dev, lg, inp, st):
         raise _Fehler("Keine Einträge angegeben.")
     if len(texte) > EINTRAEGE_MAX:
         raise _Fehler(f"Höchstens {EINTRAEGE_MAX} Einträge auf einmal.")
-    ok, fehler = [], []
+    rubrik = inp.get("rubrik") if isinstance(inp.get("rubrik"), str) else ""
+    ok, fehler, wo = [], [], []
     for tx in texte:
         try:
             raum_daten._bremse(dev)                 # schreibende Aufrufe zaehlen beim Limit des Displays mit
-            r = raum_daten.eintrag(dev, x["id"], {"text": tx})
+            r = raum_daten.eintrag(dev, x["id"], {"text": tx, "rubrik": rubrik})
         except Abgelehnt as ex:
             fehler.append(str(_abgelehnt(ex)))
             continue
@@ -450,11 +484,16 @@ def w_liste_hinzufuegen(dev, lg, inp, st):
             continue
         e = d.get("eintrag") or {}
         ok.append(e.get("text") or "")
+        if d.get("rubrik") and d["rubrik"] not in wo:
+            wo.append(d["rubrik"])
         st["karten"].append({"art": "eintrag", "liste": {"id": x["id"], "titel": x["titel"]}, "eintrag": e,
                              "rueckgaengig": d.get("rueckgaengig"), "gueltig": d.get("gueltig")})
     if not ok:
         raise _Fehler(fehler[0] if fehler else "Nichts hinzugefügt.")
-    return {"liste": x["titel"], "hinzugefuegt": ok, "fehler": fehler}
+    out = {"liste": x["titel"], "hinzugefuegt": ok, "fehler": fehler}
+    if wo:
+        out["rubrik"] = wo[0] if len(wo) == 1 else wo
+    return out
 
 
 def w_liste_abhaken(dev, lg, inp, st):
@@ -464,8 +503,7 @@ def w_liste_abhaken(dev, lg, inp, st):
         raise _Fehler("Kein Eintrag angegeben.")
     try:
         with _db() as c:
-            owner, _, m = raum_daten._liste(c, dev, x["id"], True)
-            rows = raum_daten._offen(c, owner, x["id"], m, 500)
+            rows = raum_daten.offene(c, dev, x["id"], True, 500)
     except Abgelehnt as ex:
         raise _abgelehnt(ex) from None
     gleich = [r for r in rows if _norm(r[1]) == want]
@@ -1111,8 +1149,7 @@ def schnell_ausfuehren(dev, absicht, st):
             want = _norm(absicht["eintrag"])
             try:
                 with _db() as c:
-                    owner, _, m = raum_daten._liste(c, dev, x["id"], True)
-                    rows = raum_daten._offen(c, owner, x["id"], m, 500)
+                    rows = raum_daten.offene(c, dev, x["id"], True, 500)
             except Abgelehnt as ex:
                 raise _abgelehnt(ex) from None
             gleich = [r for r in rows if _norm(r[1]) == want]

@@ -4,6 +4,7 @@ Ein Konto mit zwei Raumdisplays (eins gesperrt), drei Listen (eigene, geteilt mi
 Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat nur auf dem Geraet":
 - Eintrag in der Gruppe Verbindungen, Hinweistext (Notizen/Datenbanken/Chats/Gedaechtnis nie freigebbar), je Display Status,
   zuletzt gesehen, App-Version, Raum; Gedaechtnis-Datenbank fehlt in der Auswahl; "nur lesen" und "geteilt" stehen dabei.
+- Checklisten-Seiten (3044): nur die Seite mit Checkliste in der Auswahl, die ohne fehlt; mit den Listen gespeichert.
 - Freigaben speichern (Haken, Speichern -> in der Datenbank), Name/Raum, Assistent mit Aktivierungswort und Sprache (Thai),
   Sperren/Entsperren, Entkoppeln mit Rueckfrage (Abbrechen aendert nichts), Schalter Spracherkennung ueber Saga: Rueckfrage mit
   Hinweis, grund_hinweis mit Knopf zu Einstellungen > Saga (Fokus auf #hk-saga-dict).
@@ -57,6 +58,14 @@ def mkdb(who, title):
     s, d2 = req("PATCH", f"/api/notes/{d['id']}", who, {"schema": {
         "props": [{"id": "ok", "name": "Erledigt", "type": "checkbox"}], "views": [{"id": "a", "name": "A", "type": "table"}],
         "tasks": {"done": "ok"}}})
+    assert s == 200, d2
+    return d["id"]
+
+
+def mkpage(who, title, blocks):
+    s, d = req("POST", "/api/notes", who, {"title": title})
+    assert s == 200, d
+    s, d2 = req("PATCH", f"/api/notes/{d['id']}", who, {"body": json.dumps({"blocks": blocks}), "format": "blocks"})
     assert s == 200, d2
     return d["id"]
 
@@ -132,6 +141,10 @@ def run(raum):
     l_fam = mkdb(BB, "Familienliste")
     l_lesen = mkdb(BB, "Vorratsliste")
     l_mem = mkdb(A, "Erinnerungen")
+    p_zettel = mkpage(A, "Einkaufszettel", [{"id": "k1", "type": "header", "data": {"text": "Obst", "level": 2}},
+                                            {"id": "c1", "type": "list", "data": {"style": "checklist", "meta": {}, "items": [
+                                                {"content": "Äpfel", "meta": {"checked": False}, "items": []}]}}])
+    mkpage(A, "Ohne Haken", [{"id": "p1", "type": "paragraph", "data": {"text": "nur Text"}}])
     share(BB, l_fam, A, "edit")
     share(BB, l_lesen, A, "view")
     with connect() as c, c:
@@ -168,7 +181,7 @@ def run(raum):
                 pg.wait_for_selector(".hk-rd-card", timeout=10000)
                 pg.wait_for_selector(".hk-rd-opt", timeout=10000)
                 if scheme == "light" and wide:                  # die ganze Szene einmal (sie veraendert die Daten)
-                    szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem)
+                    szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel)
                 elif not wide and scheme == "light":
                     szene_schmal(pg)
                 shot(pg, f"{tag}-nachher")
@@ -186,7 +199,7 @@ def run(raum):
     ok(f"keine Fehler in der Browser-Konsole ({errs[:3]})", not errs, errs)
 
 
-def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem):
+def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     nav = pg.evaluate("() => { const b = document.querySelector('#hk-tab-raumdisplay'); const g = b && b.closest('.hk-setnav-g');"
                       " return { has: !!b, group: g && g.querySelector('.hk-setnav-h').textContent, cur: b && b.getAttribute('aria-current'), label: b && b.textContent }; }")
     ok(f"Eintrag 'Raumdisplays' in der Gruppe Verbindungen, geoeffnet ({nav})", nav["has"] and nav["group"] == "Verbindungen" and nav["cur"] == "page", nav)
@@ -197,7 +210,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem):
     c1, c2 = cards.nth(0).inner_text(), cards.nth(1).inner_text()
     ok("Display 1: Name, Raum, Aktiv, zuletzt gesehen, App-Version", "Küche" in c1 and "Erdgeschoss" in c1 and "Aktiv" in c1 and "0.3.1" in c1 and "vor" in c1, c1)
     ok("Display 2: Gesperrt, Entsperren-Knopf, vor 3 Tagen", "Gesperrt" in c2 and "Entsperren" in c2 and "Flur" in c2 and "vor 3 Tagen" in c2, c2)
-    opts = pg.locator(".hk-rd-card").first.locator(".hk-rd-opt")
+    opts = pg.locator(".hk-rd-card").first.locator(".hk-rd-opts[aria-label='Listen'] .hk-rd-opt")
     names = [o.inner_text() for o in opts.all()]
     ok(f"Auswahl: drei Listen, Gedaechtnis-Datenbank fehlt ({names})", len(names) == 3 and not any("Erinnerungen" in n for n in names)
        and any("Einkaufsliste" in n for n in names) and any("Familienliste" in n and "geteilt" in n for n in names)
@@ -207,10 +220,15 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem):
     opts.nth(0).locator("input").check()
     fam = [o for o in opts.all() if "Familienliste" in o.inner_text()][0]
     fam.locator("input").check()
+    sopts = pg.locator(".hk-rd-card").first.locator(".hk-rd-opts[aria-label='Checklisten-Seiten'] .hk-rd-opt")
+    snames = [o.inner_text() for o in sopts.all()]
+    ok(f"Checklisten-Seiten: nur die Seite mit Checkliste ({snames})", len(snames) == 1 and "Einkaufszettel" in snames[0], snames)
+    sopts.nth(0).locator("input").check()
     cards.first.locator(".hk-rd-blk").nth(0).get_by_role("button", name="Speichern").click()
     pg.wait_for_selector(".hk-rd-card .hk-status.ok", timeout=8000)
     e, *_ = einst(did1)
-    ok(f"Freigaben gespeichert (Listen {e.get('listen')})", sorted(e.get("listen") or []) == sorted([l_ein, l_fam]) and l_mem not in (e.get("listen") or []), e)
+    ok(f"Freigaben gespeichert (Listen {e.get('listen')}, Seiten {e.get('seiten')})", sorted(e.get("listen") or []) == sorted([l_ein, l_fam])
+       and l_mem not in (e.get("listen") or []) and e.get("seiten") == [p_zettel], e)
     # Name und Raum
     blk = cards.first.locator(".hk-rd-blk").nth(3)
     blk.locator("summary").click()

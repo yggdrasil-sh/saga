@@ -1,0 +1,368 @@
+"""Raumdisplay: Checklisten-Seiten als Display-Liste (Bugs-DB 3044).
+
+Freigabe je Display in raum_device.einstellungen["seiten"] (JSONB-Schluessel neben "listen" und "kalender", keine
+Migration; Lesen, Pruefen und Speichern in saga.raum_daten). Freigebbar ist eine Seite, wenn
+  - sie eine normale Seite ist: kind 'page', Format Bloecke, kein Datenbank-Eintrag, keine Vorlage, nicht archiviert oder
+    im Papierkorb,
+  - das Konto des Displays Schreibrecht hat (eigene Seite oder geteilt mit 'edit'; nur lesen -> nicht freigebbar),
+  - sie nicht in einem Gedaechtnis liegt (als memory.db/memory.core gebundene Seite selbst oder darunter, egal welches
+    Konto sie gebunden hat - dieselbe Sperre wie fuer Datenbanken, raum_daten.gedaechtnis),
+  - und (nur fuer Auswahl und Speichern) mindestens eine Checkliste ausserhalb synchronisierter Kopien hat.
+Nur diese eine Seite: Unterseiten, eingebettete Datenbanken und Kopien synchronisierter Bloecke (Inhalt einer anderen
+Seite) werden weder gelesen noch geaendert. Chats sind keine Seiten und ueber diesen Weg nicht erreichbar.
+
+Punkte: alle Checklisten-Punkte (Block "checklist" bzw. "list" mit style "checklist", auch verschachtelt) in
+Lesereihenfolge, je mit der letzten Ueberschrift davor (header oder Toggle-Ueberschrift; in Spalten und Toggles nur
+innerhalb des Behaelters) als Rubrik. Kennung: Zahl aus sha256(Seite, Block-ID, normalisierter Text, n-tes Vorkommen
+dieses Textes im Block), 48 Bit - aeltere Displays behandeln sie wie Datenbank-Zeilen als Ganzzahl. Der Haken gehoert
+nicht dazu (Abhaken aendert die Kennung nicht). Aendert jemand den Text oder verschiebt den Punkt in einen anderen Block,
+ist es fuer das Display ein anderer Punkt.
+
+Schreiben (Abhaken, Hinzufuegen, Rueckgaengig) ueber _aendern: gespeicherten Inhalt mit Revision frisch lesen, genau den
+einen Punkt per Kennung suchen und aendern, mit der eben gelesenen Revision ueber pages._note_update speichern (Rechte,
+Sperre, Versionen, Live-Kanal, Zusammenfuehren mit einer Live-Sitzung, Apps - wie jede Bearbeitung). Aendert sich die
+Seite zwischen Lesen und Speichern (409), beginnt es mit dem neuen Stand von vorn (hoechstens VERSUCHE mal); nie wird ein
+alter oder unvollstaendig gelesener Stand gespeichert. Gibt es den Punkt im frischen Stand nicht mehr -> Fehler
+"konflikt", nichts wird geschrieben. Andere Bloecke bleiben dieselben Objekte (nur die Liste des Punkts aendert sich,
+beim Hinzufuegen hoechstens ein neuer Checklisten-Block und die Ueberschrift "Sonstiges").
+
+Hinzufuegen: unter der Rubrik (Ueberschrift mit genau diesem Text, eindeutig), sonst unter "Sonstiges" (letzte
+Ueberschrift dieses Namens; fehlt sie, kommt sie ans Ende der Seite, Ebene wie die letzte Ueberschrift der Seite). Der
+Punkt landet am Ende der letzten Checkliste direkt unter der Ueberschrift (vor der naechsten Ueberschrift), sonst in
+einer neuen Checkliste dort."""
+import hashlib
+import html
+import json
+import re
+
+from db import connect as _db
+from saga import blockedit
+from saga.blockedit import heading_level, heading_text, is_checklist, is_copy, norm
+from saga.core import _json_load, t
+from saga.notes import CONTAINERS, MAX_NEST, _new_block_id, _strip_tags, ensure_ids
+from saga.sharing import RANK
+
+TEXT_MAX = 200                  # wie raum_daten.TEXT_MAX
+RUBRIK_MAX = 120
+RUBRIKEN_MAX = 40               # Rubriken fuer die KI (Kontext)
+PUNKTE_MAX = 2000               # Checklisten-Punkte je Seite: darueber kein Hinzufuegen mehr
+UP_MAX = 30                     # Ebenen aufwaerts bei der Gedaechtnis-Pruefung
+VERSUCHE = 4                    # Lesen + Speichern, wenn die Seite dazwischen geaendert wurde
+
+
+class Fehler(Exception):
+    """art: entzogen | nur_lesen | konflikt | voll - raum_daten macht daraus die Antworten."""
+
+    def __init__(self, art):
+        super().__init__(art)
+        self.art = art
+
+
+def unter_gedaechtnis(c, nid):
+    """Ist nid eine als memory.db/memory.core gebundene Seite (irgendeines Kontos) oder liegt darunter (beliebig tief,
+    hoechstens UP_MAX Ebenen; eine Abfrage)?"""
+    return bool(c.execute(
+        "WITH RECURSIVE up(id, parent_id, d) AS (SELECT id, parent_id, 0 FROM note WHERE id=? UNION ALL "
+        "SELECT n.id, n.parent_id, up.d + 1 FROM note n JOIN up ON n.id = up.parent_id WHERE up.d < ?) "
+        "SELECT 1 FROM up WHERE CAST(id AS TEXT) IN (SELECT v FROM user_kv WHERE k IN ('memory.db', 'memory.core')) LIMIT 1",
+        (nid, UP_MAX)).fetchone())
+
+
+def _klar(s, n=TEXT_MAX):
+    """Text eines Punkts bzw. einer Ueberschrift ohne Formatierung, Leerraum zusammengefasst."""
+    return re.sub(r"\s+", " ", _strip_tags(str(s or ""))).strip()[:n]
+
+
+def quelle(c, acc, pid, auswahl=False):
+    """-> (eigentuemer, rolle, titel, icon, gesperrt) einer freigebbaren Seite fuer acc, sonst None. auswahl: zusaetzlich
+    mindestens eine Checkliste (Auswahl und Speichern der Freigabe; das Display zeigt eine Seite ohne Punkte als leer)."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or not 0 < pid < 2 ** 63:
+        return None
+    role = acc.role(pid)
+    if RANK.get(role, 0) < RANK["edit"]:
+        return None
+    owner = acc.owner(pid)
+    r = c.execute("SELECT n.kind, n.format, n.is_template, n.archived, n.title, n.icon, n.locked, p.kind FROM note n "
+                  "LEFT JOIN note p ON p.id = n.parent_id AND p.uid = n.uid WHERE n.id=? AND n.uid=? AND n.deleted_at IS NULL",
+                  (pid, owner)).fetchone()
+    if not r or r[0] != "page" or r[1] != "blocks" or r[2] or r[3] is not None or r[7] == "database":
+        return None
+    if unter_gedaechtnis(c, pid):
+        return None
+    if auswahl:
+        blocks, _, _ = laden(c, owner, pid)
+        if not any(is_checklist(b) for b, _l, _i, chain, _c in blockedit.walk(blocks)
+                   if not any(is_copy(a) for a in chain + (b,))):
+            return None
+    return owner, role, r[4] or "", r[5] or "", bool(r[6])
+
+
+def laden(c, owner, pid):
+    """Gespeicherter Inhalt -> (bloecke, rev, gesperrt). Fehlt die Seite oder ist sie keine Block-Seite -> Fehler."""
+    r = c.execute("SELECT body, format, rev, locked FROM note WHERE id=? AND uid=? AND deleted_at IS NULL",
+                  (pid, owner)).fetchone()
+    if not r or r[1] != "blocks":
+        raise Fehler("entzogen")
+    d = _json_load(ensure_ids(r[0], "blocks", pid) or '{"blocks": []}', {})
+    blocks = d.get("blocks") if isinstance(d, dict) and isinstance(d.get("blocks"), list) else []
+    return blocks, r[2], bool(r[3])
+
+
+def _kennung(pid, bid, key, n):
+    h = hashlib.sha256(f"saga-raum-punkt/{pid}/{bid}/{key}/{n}".encode()).digest()
+    return int.from_bytes(h[:6], "big") % (2 ** 48 - 1) + 1
+
+
+def punkte(pid, blocks):
+    """Alle Checklisten-Punkte ausserhalb synchronisierter Kopien -> [{id, text, erledigt, rubrik, block, liste, pos}]
+    (liste/pos: die Python-Liste, in der der Punkt steht - zum Aendern in place)."""
+    out = []
+
+    def gehen(lst, erbe, depth, kopie):
+        if depth > MAX_NEST or not isinstance(lst, list):
+            return
+        cur = erbe
+        for b in lst:
+            if not isinstance(b, dict):
+                continue
+            k = kopie or is_copy(b)
+            if not k and heading_level(b) is not None:
+                cur = _klar(heading_text(b), RUBRIK_MAX)
+            if not k and is_checklist(b):
+                n = {}
+                for _idx, it, il, pos in blockedit._check_items(b):
+                    txt = blockedit._item_text(b, it)
+                    key = norm(txt)
+                    n[key] = n.get(key, 0) + 1
+                    out.append({"id": _kennung(pid, b.get("id"), key, n[key]), "text": _klar(txt),
+                                "erledigt": blockedit._item_checked(b, it), "rubrik": cur, "block": b, "liste": il, "pos": pos})
+            d = b.get("data") if isinstance(b.get("data"), dict) else {}
+            if b.get("type") == "columns" and isinstance(d.get("cols"), list):
+                for col in d["cols"]:
+                    if isinstance(col, dict):
+                        gehen(col.get("blocks"), cur, depth + 1, k)
+            elif b.get("type") in CONTAINERS:
+                gehen(d.get("blocks"), cur, depth + 1, k)
+    gehen(blocks, "", 0, False)
+    return out
+
+
+def offen(c, owner, pid):
+    """Offene Punkte mit Text (leere Punkte - z. B. die leere letzte Zeile aus dem Editor - fehlen) und die Revision."""
+    blocks, rev, _ = laden(c, owner, pid)
+    return [p for p in punkte(pid, blocks) if not p["erledigt"] and p["text"]], rev
+
+
+def gruppen(ps):
+    """Offene Punkte -> [{titel, eintraege: [{id, text}]}] je Rubrik in der Reihenfolge des ersten Auftretens
+    (gleichnamige Rubriken zusammen; titel "" = Punkte vor der ersten Ueberschrift)."""
+    out, idx = [], {}
+    for p in ps:
+        r = p["rubrik"]
+        if r not in idx:
+            idx[r] = len(out)
+            out.append({"titel": r, "eintraege": []})
+        out[idx[r]]["eintraege"].append({"id": p["id"], "text": p["text"]})
+    return out
+
+
+def _koepfe(blocks):
+    """Ueberschriften ausserhalb von Kopien -> [(block, liste, index)] in Lesereihenfolge."""
+    return [(b, lst, i) for b, lst, i, chain, _c in blockedit.walk(blocks)
+            if heading_level(b) is not None and not any(is_copy(a) for a in chain + (b,))]
+
+
+def rubriken(blocks):
+    """Namen der Ueberschriften (fuer die KI), ohne Doppelte, hoechstens RUBRIKEN_MAX."""
+    out = []
+    for b, _l, _i in _koepfe(blocks):
+        s = _klar(heading_text(b), RUBRIK_MAX)
+        if s and s not in out:
+            out.append(s)
+            if len(out) >= RUBRIKEN_MAX:
+                break
+    return out
+
+
+# --- Schreiben -------------------------------------------------------------------------------------------------------
+def _aendern(uid, owner, pid, origin, fn):
+    """fn(bloecke) aendert in place und liefert ein dict (mit "unveraendert": True -> nichts speichern). Frisch gelesen,
+    mit genau dieser Revision gespeichert; 409 dazwischen -> mit neuem Stand von vorn."""
+    from saga.pages import CLIENT_CAPS, _note_update, _Reply
+    for _ in range(VERSUCHE):
+        with _db() as c:
+            blocks, rev, gesperrt = laden(c, owner, pid)
+        if gesperrt:
+            raise Fehler("nur_lesen")
+        res = fn(blocks)
+        if res.pop("unveraendert", False):
+            return res
+        body = json.dumps({"blocks": blocks}, ensure_ascii=False)
+        try:
+            r = _note_update(uid, pid, {"body": body, "format": "blocks", "rev": rev}, origin, caps=CLIENT_CAPS - {"sync1"})
+        except _Reply as ex:
+            r = ex.resp
+        st = getattr(r, "status_code", 500)
+        if st == 409:
+            continue
+        if st == 200:
+            try:
+                res["rev"] = json.loads(r.body).get("rev")
+            except (ValueError, AttributeError):
+                pass
+            return res
+        if st == 423:
+            raise Fehler("nur_lesen")
+        if st == 413:
+            raise Fehler("voll")
+        if st in (403, 404):
+            raise Fehler("entzogen")
+        print(f"raum_seiten: Seite speichern {st}", flush=True)
+        raise Fehler("konflikt")
+    raise Fehler("konflikt")
+
+
+def _finden(pid, blocks, kennung):
+    if isinstance(kennung, bool) or not isinstance(kennung, int):
+        return None
+    return next((p for p in punkte(pid, blocks) if p["id"] == kennung), None)
+
+
+def _haken(p, an):
+    b, il, pos = p["block"], p["liste"], p["pos"]
+    it = il[pos]
+    if b.get("type") == "checklist":
+        if not isinstance(it, dict):
+            it = il[pos] = {"text": str(it), "checked": False}
+        it["checked"] = an
+    else:
+        if not isinstance(it, dict):
+            it = il[pos] = {"content": str(it), "meta": {}, "items": []}
+        meta = it.get("meta") if isinstance(it.get("meta"), dict) else {}
+        meta["checked"] = an
+        it["meta"] = meta
+
+
+def haken(uid, owner, pid, kennung, an, origin, streng=False):
+    """Punkt abhaken (an=True) bzw. wieder oeffnen. streng (Rueckgaengig): der Punkt muss noch im Gegenteil stehen, sonst
+    "konflikt"; sonst ist ein schon gesetzter Haken kein Fehler (-> schon: True, nichts gespeichert)."""
+    def fn(blocks):
+        p = _finden(pid, blocks, kennung)
+        if p is None:
+            raise Fehler("konflikt")
+        if p["erledigt"] == an:
+            if streng:
+                raise Fehler("konflikt")
+            return {"text": p["text"], "schon": True, "unveraendert": True}
+        _haken(p, an)
+        return {"text": p["text"], "schon": False}
+    return _aendern(uid, owner, pid, origin, fn)
+
+
+def _sonstiges():
+    return {norm(t("Sonstiges")), "sonstiges"}
+
+
+def _ziel(blocks, rubrik):
+    """Ueberschrift fuer einen neuen Punkt -> (block, liste, index, rubrik-text) oder None (Sonstiges fehlt)."""
+    kp = _koepfe(blocks)
+    w = norm(rubrik) if isinstance(rubrik, str) else ""
+    if w:
+        hit = [x for x in kp if norm(heading_text(x[0])) == w]
+        if len(hit) == 1:
+            return hit[0] + (_klar(heading_text(hit[0][0]), RUBRIK_MAX),)
+    so = [x for x in kp if norm(heading_text(x[0])) in _sonstiges()]
+    return so[-1] + (_klar(heading_text(so[-1][0]), RUBRIK_MAX),) if so else None
+
+
+def _bereich(b, lst, i):
+    """Bloecke direkt unter der Ueberschrift: (liste, start, ende) - bis zur naechsten Ueberschrift beliebiger Ebene."""
+    if b.get("type") == "toggle":
+        if not isinstance(b.get("data"), dict):
+            b["data"] = {}
+        d = b["data"]
+        if not isinstance(d.get("blocks"), list):
+            d["blocks"] = []
+        inner = d["blocks"]
+        j = next((k for k, x in enumerate(inner) if isinstance(x, dict) and heading_level(x) is not None), len(inner))
+        return inner, 0, j
+    j = next((k for k in range(i + 1, len(lst)) if isinstance(lst[k], dict) and heading_level(lst[k]) is not None), len(lst))
+    return lst, i + 1, j
+
+
+def _neue_id(used):
+    bid = _new_block_id()
+    while bid in used:
+        bid = _new_block_id()
+    used.add(bid)
+    return bid
+
+
+def hinzufuegen(uid, owner, pid, text, rubrik, origin):
+    """Neuer offener Punkt (text schon geprueft, raum_daten._text) -> {id, text, rubrik, block, neu_block, neu_kopf, rev}."""
+    esc = html.escape(text, quote=False)
+
+    def fn(blocks):
+        if len(punkte(pid, blocks)) >= PUNKTE_MAX:
+            raise Fehler("voll")
+        used = blockedit.used_ids(blocks)
+        z = _ziel(blocks, rubrik)
+        neu_kopf = neu_block = None
+        if z is None:
+            ebene = next((heading_level(b) for b in reversed(blocks) if isinstance(b, dict) and b.get("type") == "header"), 2)
+            name = t("Sonstiges")
+            kopf = {"id": _neue_id(used), "type": "header", "data": {"text": html.escape(name, quote=False), "level": ebene}}
+            blocks.append(kopf)
+            neu_kopf, ziel_rubrik = kopf["id"], name
+            lst, start, ende = blocks, len(blocks), len(blocks)
+        else:
+            b, l0, i, ziel_rubrik = z
+            lst, start, ende = _bereich(b, l0, i)
+        ck = next((x for x in reversed(lst[start:ende]) if isinstance(x, dict) and is_checklist(x) and not is_copy(x)), None)
+        if ck is None:
+            ck = {"id": _neue_id(used), "type": "list", "data": {"style": "checklist", "meta": {}, "items": []}}
+            lst.insert(ende, ck)
+            neu_block = ck["id"]
+        if not isinstance(ck.get("data"), dict):
+            ck["data"] = {}
+        d = ck["data"]
+        if not isinstance(d.get("items"), list):
+            d["items"] = []
+        d["items"].append({"text": esc, "checked": False} if ck.get("type") == "checklist"
+                          else {"content": esc, "meta": {"checked": False}, "items": []})
+        key = norm(esc)
+        n = sum(1 for _i, it, _l, _p in blockedit._check_items(ck) if norm(blockedit._item_text(ck, it)) == key)
+        return {"id": _kennung(pid, ck.get("id"), key, n), "text": _klar(esc), "rubrik": ziel_rubrik, "block": ck.get("id"),
+                "neu_block": neu_block, "neu_kopf": neu_kopf}
+    return _aendern(uid, owner, pid, origin, fn)
+
+
+def entfernen(uid, owner, pid, a, origin):
+    """Rueckgaengig fuer hinzufuegen: genau diesen Punkt entfernen, wenn er noch offen, unveraendert und ohne Unterpunkte
+    im selben Block steht; eine dafuer neu angelegte Checkliste bzw. Ueberschrift "Sonstiges" nur, wenn sie danach leer
+    ist. Sonst "konflikt"."""
+    def fn(blocks):
+        p = _finden(pid, blocks, a.get("kennung"))
+        if p is None or p["erledigt"] or p["block"].get("id") != a.get("block"):
+            raise Fehler("konflikt")
+        it = p["liste"][p["pos"]]
+        if isinstance(it, dict) and it.get("items"):
+            raise Fehler("konflikt")
+        del p["liste"][p["pos"]]
+        if a.get("neu_block"):
+            try:
+                b, lst, i, _ = blockedit.find_block(blocks, a["neu_block"])
+                if not blockedit._check_items(b):
+                    del lst[i]
+            except blockedit.EditError:
+                pass
+        if a.get("neu_kopf"):
+            try:
+                b, lst, i, _ = blockedit.find_block(blocks, a["neu_kopf"])
+                if (heading_level(b) is not None and norm(heading_text(b)) in _sonstiges()
+                        and blockedit.section_end(lst, i) == i + 1):
+                    del lst[i]
+            except blockedit.EditError:
+                pass
+        return {}
+    return _aendern(uid, owner, pid, origin, fn)

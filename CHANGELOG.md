@@ -26,6 +26,19 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   in den Display-Einstellungen (keine Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/folgemodus`; `/zustand`
   und `/einstellungen` liefern `folgemodus` (fehlt es: an). `POST /api/raum/v1/sprache` meldet mit `ki` (true nur bei einer
   echten Modellantwort), woran das Display die KI-Antwort erkennt; `weiter_zuhoeren` (Frage mit „?“) bleibt für ältere Displays.
+- **Raumdisplay: Checklisten-Seiten als Display-Liste (3044):** Unter Einstellungen › Verbindungen › Raumdisplays lassen
+  sich je Display auch normale **Seiten mit Checklisten** freigeben (z. B. eine Einkaufsliste mit Überschriften wie
+  „Obst & Gemüse“, „Backwaren“). Nur die Seite selbst, keine Unterseiten, keine Datenbank-Einträge, nur mit
+  Schreibrecht (eigene oder mit „Bearbeiten“ geteilte Seiten); Gedächtnis und Ich-Kern (und alles darunter) bleiben
+  gesperrt wie bei den Datenbanken. Gespeichert als `seiten` in den Display-Einstellungen (keine Migration),
+  `GET/PUT /api/settings/raum/{id}/freigaben` mit `seiten`. Das Display bekommt die Seite in `/zustand` als Liste mit
+  `art: "seite"`, den offenen Punkten flach in `eintraege` (Ganzzahl-IDs, ältere Displays funktionieren unverändert) und
+  zusätzlich `gruppen` je Überschrift; Abhaken, Hinzufügen und Rückgängig laufen über dieselben Endpunkte. Ein neuer
+  Punkt landet unter „Sonstiges“ (fehlt die Überschrift, entsteht sie am Ende der Seite); die KI wählt über
+  `liste_hinzufuegen` mit `rubrik` eine vorhandene Überschrift. Vorlesen liest nur offene Punkte. Jede Änderung liest
+  die Seite frisch und ändert genau den einen Punkt über den normalen Speicherweg (Revision, Versionen, Live-Abgleich,
+  Apps); wurde die Seite dazwischen geändert, beginnt sie mit dem neuen Stand von vorn, ein inzwischen geänderter
+  Punkt ergibt 409 `raum_konflikt` – nie wird eine ganze Seite aus einem alten Stand zurückgeschrieben.
 - **Raumdisplay: Theme je Display (3027):** Einstellungen › Verbindungen › Raumdisplays hat je Display das Feld
   „Darstellung“ (Hell, Dunkel, Saga, Sayuri, Pergament). Gespeichert als `theme` in den Display-Einstellungen (keine
   Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/theme`; `GET /api/raum/v1/zustand` und `/einstellungen`

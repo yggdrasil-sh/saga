@@ -1,5 +1,6 @@
 // Saga 2.6 (Bugs-DB 2958): Einstellungen > Verbindungen > Raumdisplays - die Displays des Kontos (Tablets in der Wohnung),
-// ihr Status, Name/Raum, Sperren/Entkoppeln, Freigaben (Listen = Datenbanken als Aufgabenquelle, Kalender nur lesen),
+// ihr Status, Name/Raum, Sperren/Entkoppeln, Freigaben (Listen = Datenbanken als Aufgabenquelle, Checklisten-Seiten (3044),
+// Kalender nur lesen),
 // Assistent (Name, Tonfall, Aktivierungswort, Sprache) und der Schalter "Spracherkennung ueber Saga".
 // APIs: GET /api/settings/raum, PATCH/DELETE /api/settings/raum/{id}, POST .../{id}/sperren|entsperren,
 // GET/PUT .../{id}/freigaben|assistent|sprache|hoeren (saga/raum*.py), GET /api/settings/raum/ki und PUT/DELETE
@@ -55,7 +56,7 @@
     }
     function render() {
       box.textContent = '';
-      var ls = d.auswahl.listen, ks = d.auswahl.kalender;
+      var ls = d.auswahl.listen, ss = d.auswahl.seiten || [], ks = d.auswahl.kalender;
       box.appendChild(el('h5', null, T('Listen')));
       box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die offenen Einträge und kann neue anlegen und abhaken. Zur Auswahl stehen deine Datenbanken, die als Aufgabenquelle eingerichtet sind (in der Datenbank: „Als Aufgabenquelle verwenden …“), auch geteilte.')));
       var lw = el('div', 'hk-rd-opts'); lw.setAttribute('role', 'group'); lw.setAttribute('aria-label', T('Listen'));
@@ -67,19 +68,31 @@
         if (!x.bearbeiten) sub.push(T('nur lesen – Abhaken und Anlegen geht hier nicht'));
         lw.appendChild(opt(x.id, x.titel, sub.join(' · '), d.listen.indexOf(x.id) >= 0));
       });
+      // 3044: Seiten mit Checklisten (nur die Seite selbst, ohne Unterseiten)
+      box.appendChild(el('h5', null, T('Checklisten-Seiten')));
+      box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die offenen Punkte nach Überschriften, hakt sie ab und legt neue unter „Sonstiges“ an. Zur Auswahl stehen Seiten mit Checklisten, die du bearbeiten darfst – nur die Seite selbst, keine Unterseiten.')));
+      var sw = el('div', 'hk-rd-opts'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', T('Checklisten-Seiten'));
+      box.appendChild(sw);
+      if (!ss.length) sw.appendChild(el('p', 'hk-hint', T('Keine Seite mit Checkliste gefunden.')));
+      ss.forEach(function (x) {
+        var sub = [];
+        if (!x.eigene) sub.push(T('geteilt'));
+        if (!x.bearbeiten) sub.push(T('gesperrt – Abhaken und Anlegen geht hier nicht'));
+        sw.appendChild(opt(x.id, x.titel, sub.join(' · '), (d.seiten || []).indexOf(x.id) >= 0));
+      });
       box.appendChild(el('h5', null, T('Kalender')));
       box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die Termine der nächsten Tage – es kann nichts ändern. Alle, die vor dem Display stehen, sehen sie.')));
       var kw = el('div', 'hk-rd-opts'); kw.setAttribute('role', 'group'); kw.setAttribute('aria-label', T('Kalender'));
       box.appendChild(kw);
       if (!ks.length) kw.appendChild(el('p', 'hk-hint', T('Kein Kalender verbunden (Einstellungen › Kalender).')));
       ks.forEach(function (x) { kw.appendChild(opt(x.id, x.name || T('Unbenannt'), x.zugang, d.kalender.indexOf(x.id) >= 0, x.farbe)); });
-      var gone = d.nicht_verfuegbar.listen.length + d.nicht_verfuegbar.kalender.length;
+      var gone = d.nicht_verfuegbar.listen.length + (d.nicht_verfuegbar.seiten || []).length + d.nicht_verfuegbar.kalender.length;
       if (gone) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('{n} gespeicherte {n:Freigabe|Freigaben} gerade nicht verfügbar (Zugriff entzogen oder Kalender entfernt). Das Display sieht sie nicht; beim Speichern werden sie entfernt.', { n: gone })));
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
         function ids(w, num) { return Array.prototype.map.call(w.querySelectorAll('input:checked'), function (c) { return num ? +c.value : c.value; }); }
         sv.disabled = true; status(msg, '');
-        api('PUT', '/api/settings/raum/' + did + '/freigaben', { listen: ids(lw, true), kalender: ids(kw, false) }).then(function (x) {
+        api('PUT', '/api/settings/raum/' + did + '/freigaben', { listen: ids(lw, true), seiten: ids(sw, true), kalender: ids(kw, false) }).then(function (x) {
           d = x; render(); status(msg, T('✓ Gespeichert'), 'ok');
         }, function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
       });
@@ -310,7 +323,7 @@
     var sec = el('section', 'hk-set hk-set-raumdisplay'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Raumdisplays')));
     sec.appendChild(el('p', 'hk-hint', T('Raumdisplays sind Tablets in der Wohnung, z. B. in der Küche: Sie zeigen Listen und Termine und hören auf ein Aktivierungswort. Hier legst du fest, was jedes Display sehen und tun darf.')));
-    var note = el('p', 'hk-rd-note', T('Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar. Die einzige Ausnahme sind Listen: Datenbanken, die als Aufgabenquelle eingerichtet sind.'));
+    var note = el('p', 'hk-rd-note', T('Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar. Ausnahmen sind nur Listen: Datenbanken, die als Aufgabenquelle eingerichtet sind, und einzelne Seiten mit Checklisten (ohne ihre Unterseiten). Gedächtnis und Ich-Kern bleiben immer gesperrt.'));
     sec.appendChild(note);
     var box = el('div', 'hk-rd'); sec.appendChild(box);
     var gen = 0;
