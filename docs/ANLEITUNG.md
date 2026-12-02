@@ -1845,6 +1845,15 @@ ist nicht eingerichtet.“ Was gesprochen wurde, geht als Text an Anthropic und 
 geloggt; der Assistent sieht nur die Listen, Kalender und Aktionen, die der Besitzer für genau dieses Display
 freigegeben hat.
 
+**Raumdisplays verwalten (2.6):** Unter Einstellungen › Verbindungen › **Raumdisplays** siehst du deine gekoppelten Displays
+mit Status, letzter Meldung und App-Version. Dort legst du Name und Raum fest, sperrst, entsperrst oder entkoppelst ein
+Display (Entkoppeln fragt nach) und gibst frei, was es zeigen darf: **Listen** (deine Datenbanken, die als Aufgabenquelle
+eingerichtet sind, auch geteilte; abhaken und anlegen geht nur mit Bearbeiten-Recht) und **Kalender** (nur lesen).
+Notizen, Datenbanken, Chats und das Gedächtnis lassen sich nie freigeben; eine als Gedächtnis gebundene Datenbank fehlt
+deshalb in der Auswahl. Dazu kommen Assistentenname, Tonfall, Aktivierungswort („Hey Saga“ ab Werk) und Sprache sowie der
+Schalter **Spracherkennung über Saga** (ab Werk aus; er wirkt nicht, solange „Diktat nur auf dem Gerät“ in Einstellungen ›
+Saga eingeschaltet ist). Ein neues Display koppelst du über den Knopf **Display koppeln** (QR-Code des Displays scannen).
+
 **Persona:** Unter Admin-Bereich → KI-Assistent → **Persona** bekommt die KI einen Namen (leer = „Saga KI“ / „Saga AI“ /
 „Saga IA“ je nach Sprache), ein **Profilbild** (PNG, JPEG, GIF, WebP oder HEIC; wird wie Profilbilder geprüft, quadratisch
 zugeschnitten und neu kodiert – ohne Bild zeigt Saga ein neutrales ✦-Symbol) und optional eine kurze **Persönlichkeit

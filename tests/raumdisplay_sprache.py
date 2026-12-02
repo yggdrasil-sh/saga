@@ -477,6 +477,29 @@ def part_gespraech(did, tok, tok_c):
     reset()
     s, d6, _, _ = sprich(tok, "Hallo", gespraech="gs_" + "x" * 30)
     ok("unbekannte ID -> neuer Verlauf", s == 200 and d6.get("gespraech", "").startswith("gs_") and len(anfragen()[0]["body"]["messages"]) == 1)
+    # 2958 (N5): Freigaben speichern verwirft den laufenden Verlauf dieses Displays (er kennt schon gelesene Inhalte), den anderer
+    # Displays nicht; Assistent speichern laesst ihn bestehen
+    reset()
+    skript(msg(text("Was möchtest du?")), msg(text("Was möchtest du?")))
+    _, da, _, _ = sprich(tok, "Hallo")
+    _, dc, _, _ = sprich(tok_c, "Hallo")
+    ga, gc = da.get("gespraech"), dc.get("gespraech")
+    sa, _, _, _ = call("PUT", f"/api/settings/raum/{did}/assistent", A, {"name": "Saga"})
+    reset()
+    skript(msg(text("Gut.")))
+    _, d7, _, _ = sprich(tok, "Weiter", gespraech=ga)
+    ok(f"Assistent speichern: Verlauf bleibt ({sa})", sa == 200 and d7.get("gespraech") == ga and len(anfragen()[0]["body"]["messages"]) == 3, d7)
+    sf, _, _, _ = call("PUT", f"/api/settings/raum/{did}/freigaben", A, {"listen": []})
+    reset()
+    skript(msg(text("Gut.")))
+    _, d8, _, _ = sprich(tok, "Weiter", gespraech=ga)
+    rq = anfragen()
+    ok(f"Freigaben speichern: Verlauf dieses Displays weg, neue ID, nur eine Nachricht ({sf})",
+       sf == 200 and d8.get("gespraech") not in (None, ga) and len(rq) == 1 and len(rq[0]["body"]["messages"]) == 1, d8)
+    reset()
+    skript(msg(text("Gut.")))
+    _, d9, _, _ = sprich(tok_c, "Weiter", gespraech=gc)
+    ok("... der Verlauf eines anderen Displays bleibt", d9.get("gespraech") == gc and len(anfragen()[0]["body"]["messages"]) == 3, d9)
 
 
 def part_fehler(tok):

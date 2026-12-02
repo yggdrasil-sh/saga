@@ -51,9 +51,9 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
-from saga import tasksrc
+from saga import memory, tasksrc
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
-from saga.raum import Abgelehnt, raum_device
+from saga.raum import Abgelehnt, freigaben_geaendert, raum_device
 from saga.sharing import RANK, Access
 
 router = APIRouter()
@@ -117,14 +117,33 @@ def freigaben(dev):
 
 
 # --- Listen ----------------------------------------------------------------------------------------------------------
+_GEDAECHTNIS_FELDER = ("inhalt", "wichtigkeit", "valenz", "erregung")
+
+
+def gedaechtnis(c, owner, db_id, schema):
+    """Ist diese Datenbank ein Gedaechtnis (nie fuer ein Display freigebbar, auch wenn sie als Aufgabenquelle taugt)?
+    Ja, wenn irgendein Konto sie als memory.db bzw. memory.core gebunden hat (nicht nur der Besitzer des Displays: eine
+    geteilte Gedaechtnis-Datenbank ist es fuer den Empfaenger genauso) oder wenn ihre Spalten die eines Gedaechtnisses sind
+    (Inhalt, Wichtigkeit, Valenz, Erregung mit den Standardnamen oder der Zuordnung ihres Besitzers) - dann auch ohne Bindung
+    (z. B. ein eingespielter Sicherungsstand)."""
+    if c.execute("SELECT 1 FROM user_kv WHERE k IN ('memory.db', 'memory.core') AND v=? LIMIT 1", (str(db_id),)).fetchone():
+        return True
+    for mp in (memory.DEFAULT_MAP, memory.binding(owner, c)["map"]):
+        cols, _ = memory.columns(schema, mp)
+        if all(cols.get(f) is not None for f in _GEDAECHTNIS_FELDER):
+            return True
+    return False
+
+
 def _quelle(c, acc, db_id):
-    """-> (eigentuemer, rolle, titel, icon, Mapping) einer aktiven Aufgabenquelle, auf die acc Zugriff hat, sonst None."""
+    """-> (eigentuemer, rolle, titel, icon, Mapping) einer aktiven Aufgabenquelle, auf die acc Zugriff hat, sonst None.
+    Gedaechtnis-Datenbanken sind nie eine Quelle fuer Displays (Auswahl, Speichern, jede Display-Anfrage)."""
     d = tasksrc._db_row(c, acc, db_id)
     if d is None:
         return None
     owner, role, title, icon, schema, active = d
     tm = tasksrc.task_map(schema)
-    if not tm or not active:
+    if not tm or not active or gedaechtnis(c, owner, db_id, schema):
         return None
     return owner, role, title, icon, tasksrc.Mapping(schema, tm)
 
@@ -581,6 +600,8 @@ def freigaben_setzen(uid, did, b):
     dev = _eigenes(uid, did) if n else None
     if dev is None:
         return _bad("not found", 404)
+    # N5 (2958): ein laufender Sprach-Verlauf kennt schon gelesene Inhalte der alten Freigaben - verwerfen (Hook raum_ki)
+    freigaben_geaendert(uid, did)
     return JSONResponse(_ansicht(uid, dev), headers=_NO_STORE)
 
 

@@ -1,0 +1,272 @@
+// Saga 2.6 (Bugs-DB 2958): Einstellungen > Verbindungen > Raumdisplays - die Displays des Kontos (Tablets in der Wohnung),
+// ihr Status, Name/Raum, Sperren/Entkoppeln, Freigaben (Listen = Datenbanken als Aufgabenquelle, Kalender nur lesen),
+// Assistent (Name, Tonfall, Aktivierungswort, Sprache) und der Schalter "Spracherkennung ueber Saga".
+// APIs: GET /api/settings/raum, PATCH/DELETE /api/settings/raum/{id}, POST .../{id}/sperren|entsperren,
+// GET/PUT .../{id}/freigaben|assistent|sprache|hoeren (saga/raum*.py). Koppeln: der vorhandene Weg /raum/koppeln
+// (saga/raum_koppeln.py, static/raum_koppeln.js) - das Display zeigt den QR-Code, hier steht nur der Link.
+// static/settings.js ruft HKRaum.section(body, drop) auf; drop(k) nimmt den Eintrag aus der Navigation, wenn es hier nichts
+// zu tun gibt (Raumdisplays fuers Konto aus und keins gekoppelt). Alle Texte per textContent.
+(function () {
+  'use strict';
+  var HK = window.HK; if (!HK || !document.getElementById('hk-user')) return;
+  var el = HK.el, api = HK.api, T = window.T;
+  var seq = 0;
+  var LANG_NAME = { de: 'Deutsch', th: 'ภาษาไทย', en: 'English', es: 'Español', ru: 'Русский' };
+
+  function status(box, txt, cls) { box.textContent = txt || ''; box.className = 'hk-status' + (cls ? ' ' + cls : ''); }
+  function errText(e) { return (e && e.message) || T('Fehler'); }
+  function field(label, input) {
+    var l = el('label', 'hk-field'); input.id = input.id || 'hk-rd-f' + (++seq); l.htmlFor = input.id;
+    l.appendChild(el('span', null, label)); l.appendChild(input); return l;
+  }
+  function text(id, val, max, ph) {
+    var i = el('input', 'hk-in'); i.type = 'text'; i.id = id; i.value = val || ''; i.maxLength = max; i.autocomplete = 'off';
+    if (ph) i.placeholder = ph; return i;
+  }
+  function when(sec) {                                // letzte Meldung: "vor 3 Minuten" (Sekunden seit 1970)
+    if (!sec) return T('noch nie');
+    return HK.relTime ? HK.relTime(sec - Date.now() / 1000) : new Date(sec * 1000).toLocaleString();
+  }
+  // aufklappbarer Block (details/summary: mit Tastatur und Screenreader bedienbar); onOpen laedt beim ersten Aufklappen
+  function block(title, open, onOpen) {
+    var d = el('details', 'hk-rd-blk'), s = el('summary', null, title), body = el('div', 'hk-rd-blk-body');
+    d.appendChild(s); d.appendChild(body);
+    var loaded = false;
+    function go() { if (d.open && !loaded) { loaded = true; onOpen(body); } }
+    d.addEventListener('toggle', go);
+    if (open) { d.open = true; setTimeout(go, 0); }
+    return { el: d, body: body };
+  }
+  function actions() { return el('div', 'hk-actions hk-rd-act'); }
+  function saveBtn(label) { var b = el('button', 'btn btn-primary', label || T('Speichern')); b.type = 'button'; return b; }
+
+  // --- Freigaben: Listen (Aufgabenquellen) und Kalender (nur lesen) --------------------------------------------------
+  function freigaben(box, did) {
+    var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    var d = null;
+    function opt(id, name, sub, on, color) {
+      var l = el('label', 'hk-rd-opt'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.value = id;
+      l.appendChild(c);
+      if (color) { var dot = el('span', 'hk-rd-dot'); dot.style.background = color; dot.setAttribute('aria-hidden', 'true'); l.appendChild(dot); }
+      var t = el('span', 'hk-rd-opt-t'); t.appendChild(el('span', null, name));
+      if (sub) t.appendChild(el('small', null, sub));
+      l.appendChild(t); return l;
+    }
+    function render() {
+      box.textContent = '';
+      var ls = d.auswahl.listen, ks = d.auswahl.kalender;
+      box.appendChild(el('h5', null, T('Listen')));
+      box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die offenen Einträge und kann neue anlegen und abhaken. Zur Auswahl stehen deine Datenbanken, die als Aufgabenquelle eingerichtet sind (in der Datenbank: „Als Aufgabenquelle verwenden …“), auch geteilte.')));
+      var lw = el('div', 'hk-rd-opts'); lw.setAttribute('role', 'group'); lw.setAttribute('aria-label', T('Listen'));
+      box.appendChild(lw);
+      if (!ls.length) lw.appendChild(el('p', 'hk-hint', T('Noch keine Datenbank als Aufgabenquelle eingerichtet.')));
+      ls.forEach(function (x) {
+        var sub = [];
+        if (!x.eigene) sub.push(T('geteilt'));
+        if (!x.bearbeiten) sub.push(T('nur lesen – Abhaken und Anlegen geht hier nicht'));
+        lw.appendChild(opt(x.id, x.titel, sub.join(' · '), d.listen.indexOf(x.id) >= 0));
+      });
+      box.appendChild(el('h5', null, T('Kalender')));
+      box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die Termine der nächsten Tage – es kann nichts ändern. Alle, die vor dem Display stehen, sehen sie.')));
+      var kw = el('div', 'hk-rd-opts'); kw.setAttribute('role', 'group'); kw.setAttribute('aria-label', T('Kalender'));
+      box.appendChild(kw);
+      if (!ks.length) kw.appendChild(el('p', 'hk-hint', T('Kein Kalender verbunden (Einstellungen › Kalender).')));
+      ks.forEach(function (x) { kw.appendChild(opt(x.id, x.name || T('Unbenannt'), x.zugang, d.kalender.indexOf(x.id) >= 0, x.farbe)); });
+      var gone = d.nicht_verfuegbar.listen.length + d.nicht_verfuegbar.kalender.length;
+      if (gone) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('{n} gespeicherte {n:Freigabe|Freigaben} gerade nicht verfügbar (Zugriff entzogen oder Kalender entfernt). Das Display sieht sie nicht; beim Speichern werden sie entfernt.', { n: gone })));
+      var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
+      sv.addEventListener('click', function () {
+        function ids(w, num) { return Array.prototype.map.call(w.querySelectorAll('input:checked'), function (c) { return num ? +c.value : c.value; }); }
+        sv.disabled = true; status(msg, '');
+        api('PUT', '/api/settings/raum/' + did + '/freigaben', { listen: ids(lw, true), kalender: ids(kw, false) }).then(function (x) {
+          d = x; render(); status(msg, T('✓ Gespeichert'), 'ok');
+        }, function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
+      });
+    }
+    box.textContent = T('Lädt …');
+    api('GET', '/api/settings/raum/' + did + '/freigaben').then(function (x) { d = x; render(); },
+      function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
+  }
+
+  // --- Assistent: Name, Tonfall, Aktivierungswort, Sprache ------------------------------------------------------------
+  function assistent(box, did) {
+    var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    box.textContent = T('Lädt …');
+    Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache')]).then(function (r) {
+      var a = r[0], s = r[1];
+      box.textContent = '';
+      box.appendChild(el('p', 'hk-hint', T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
+      var pre = 'hk-rd-' + did + '-';
+      var name = text(pre + 'an', a.name === a.standard_name ? '' : a.name, a.grenzen.name, a.standard_name);
+      var ton = el('textarea', 'hk-in'); ton.id = pre + 'ton'; ton.rows = 2; ton.maxLength = a.grenzen.tonfall; ton.value = a.tonfall || '';
+      ton.placeholder = T('z. B. freundlich und kurz');
+      var wake = text(pre + 'wake', s.wake_word, s.grenzen.wake_word, s.wake_word_standard);
+      var sel = el('select', 'hk-in'); sel.id = pre + 'sp';
+      function o(v, tx) { var op = el('option', null, tx); op.value = v; sel.appendChild(op); }
+      o('', T('Automatisch (Sprache deines Kontos)'));
+      s.sprachen.forEach(function (c) { if (c === 'de' || c === 'th' || c === s.sprache) o(c, LANG_NAME[c] || c); });
+      sel.value = s.sprache || '';
+      name.addEventListener('input', function () { wake.placeholder = 'Hey ' + (name.value.trim() || a.standard_name); });
+      box.appendChild(field(T('Name'), name));
+      box.appendChild(field(T('Tonfall'), ton));
+      box.appendChild(field(T('Aktivierungswort'), wake));
+      box.appendChild(field(T('Sprache'), sel));
+      var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
+      sv.addEventListener('click', function () {
+        sv.disabled = true; status(msg, '');
+        Promise.all([
+          api('PUT', '/api/settings/raum/' + did + '/assistent', { name: name.value, tonfall: ton.value }),
+          api('PUT', '/api/settings/raum/' + did + '/sprache', { sprache: sel.value, wake_word: wake.value })
+        ]).then(function () { sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok'); },
+          function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
+      });
+    }, function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
+  }
+
+  // --- Spracherkennung ueber Saga (Rueckfall, Standard aus) ------------------------------------------------------------
+  function hoeren(box, did) {
+    var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    var d = null;
+    function put(an) {
+      var b = { an: an };
+      if (an && d.ziel) b.ziel = d.ziel;
+      return api('PUT', '/api/settings/raum/' + did + '/hoeren', b).then(function (x) { d = x; render(); status(msg, T('✓ Gespeichert'), 'ok'); },
+        function (e) {
+          if (e.status === 409 && e.data && e.data.hinweis) { d = e.data; render(); status(msg, e.message, 'err'); return; }
+          render(); status(msg, errText(e), 'err');
+        });
+    }
+    function bestaetigen(an) {
+      return HK.ask({ title: T('Spracherkennung über Saga einschalten?'), text: d.hinweis, ok: T('Einschalten') }).then(function (yes) {
+        if (yes) return put(an);
+        render();
+      });
+    }
+    function render() {
+      box.textContent = '';
+      box.appendChild(el('p', 'hk-hint', T('Ab Werk aus: Das Display erkennt Sprache allein, nichts verlässt das Tablet. Ist das Tablet dafür zu langsam, kann es kurze Aufnahmen an Saga schicken.')));
+      var l = el('label', 'hk-avset-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch');
+      sw.id = 'hk-rd-' + did + '-hoeren'; sw.checked = !!d.an; l.htmlFor = sw.id;
+      l.appendChild(el('span', null, T('Spracherkennung über Saga'))); l.appendChild(sw); box.appendChild(l);
+      sw.addEventListener('change', function () {
+        sw.disabled = true; status(msg, '');
+        if (sw.checked) bestaetigen(true); else put(false);
+      });
+      if (d.an) box.appendChild(el('p', 'hk-hint', d.hinweis));
+      if (d.an && d.ziel_neu) {
+        var w = el('div', 'hk-rd-note hk-rd-warn'); w.appendChild(el('p', null, T('Der Diktat-Dienst hat sich geändert. Bitte den Hinweis lesen und erneut bestätigen – bis dahin geht keine Aufnahme an Saga.')));
+        var rb = el('button', 'btn', T('Erneut bestätigen')); rb.type = 'button'; w.appendChild(rb); box.appendChild(w);
+        rb.addEventListener('click', function () { rb.disabled = true; bestaetigen(true); });
+      }
+      if (d.grund_hinweis) {
+        var g = el('div', 'hk-rd-note hk-rd-warn'); g.appendChild(el('p', null, d.grund_hinweis));
+        g.appendChild(el('p', 'hk-hint', T('Der Schalter wird trotzdem gespeichert und wirkt, sobald das nicht mehr im Weg steht.')));
+        if (d.grund_einstellung === 'ai_dictation') {
+          var gb = el('button', 'btn', T('Einstellungen › Saga öffnen')); gb.type = 'button'; g.appendChild(gb);
+          gb.addEventListener('click', function () {      // baut die Einstellungen neu auf (dieser Bereich geht zu), dann zum Schalter
+            if (!window.HKSettings) return;
+            window.HKSettings.open('saga');
+            var n = 0, tm = setInterval(function () {
+              var t = document.getElementById('hk-saga-dict');
+              if (t || ++n > 30) { clearInterval(tm); if (t) { t.scrollIntoView({ block: 'center' }); try { t.focus(); } catch (e) { /* egal */ } } }
+            }, 100);
+          });
+        }
+        box.appendChild(g);
+      } else if (!d.verfuegbar && !d.ziel) {
+        box.appendChild(el('p', 'hk-hint', T('Auf diesem Server ist keine Spracherkennung eingerichtet – der Schalter wirkt erst, wenn der Admin sie einrichtet.')));
+      }
+      box.appendChild(msg);
+    }
+    box.textContent = T('Lädt …');
+    api('GET', '/api/settings/raum/' + did + '/hoeren').then(function (x) { d = x; render(); },
+      function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
+  }
+
+  // --- ein Display -----------------------------------------------------------------------------------------------------
+  function card(dev, reload, first) {
+    var c = el('article', 'hk-rd-card'); c.setAttribute('aria-label', dev.name);
+    var head = el('div', 'hk-rd-head'), tt = el('div', 'hk-rd-title'), h = el('h4', null, dev.name), pill = el('span', 'hk-rd-pill');
+    tt.appendChild(h); head.appendChild(tt); head.appendChild(pill); c.appendChild(head);
+    var meta = el('dl', 'hk-rd-meta');
+    function row(k) { var w = el('div'); w.appendChild(el('dt', null, k)); var dd = el('dd'); w.appendChild(dd); meta.appendChild(w); return dd; }
+    var ddRoom = row(T('Raum')), ddSeen = row(T('Zuletzt gesehen')), ddVer = row(T('App-Version'));
+    c.appendChild(meta);
+    var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    var act = actions(), lock = el('button', 'btn'), un = el('button', 'btn btn-danger', T('Entkoppeln'));
+    lock.type = 'button'; un.type = 'button'; act.appendChild(lock); act.appendChild(un); c.appendChild(act); c.appendChild(msg);
+    function paint() {
+      h.textContent = dev.name; c.setAttribute('aria-label', dev.name);
+      ddRoom.textContent = dev.raum || '–'; ddSeen.textContent = when(dev.last_seen); ddVer.textContent = dev.app_version || '–';
+      pill.textContent = dev.gesperrt ? T('Gesperrt') : T('Aktiv'); pill.className = 'hk-rd-pill ' + (dev.gesperrt ? 'off' : 'on');
+      lock.textContent = dev.gesperrt ? T('Entsperren') : T('Sperren');
+      pill.title = dev.gesperrt && dev.sperrgrund === 'abgemeldet' ? T('Gesperrt, weil alle Anmeldungen deines Kontos widerrufen wurden.') : '';
+    }
+    paint();
+    lock.addEventListener('click', function () {
+      lock.disabled = true; status(msg, '');
+      api('POST', '/api/settings/raum/' + dev.id + (dev.gesperrt ? '/entsperren' : '/sperren')).then(function () { reload(); },
+        function (e) { lock.disabled = false; status(msg, errText(e), 'err'); });
+    });
+    un.addEventListener('click', function () {
+      HK.ask({ title: T('Raumdisplay entkoppeln?'), danger: true, ok: T('Entkoppeln'),
+               text: T('„{name}“ verliert sofort jeden Zugriff und muss neu gekoppelt werden, um es wieder zu benutzen.', { name: dev.name }) }).then(function (yes) {
+        if (!yes) return;
+        un.disabled = true;
+        api('DELETE', '/api/settings/raum/' + dev.id).then(function () { reload(); },
+          function (e) { un.disabled = false; status(msg, errText(e), 'err'); });
+      });
+    });
+    // Name und Raum
+    var nm = block(T('Name und Raum'), false, function (b) {
+      var nmI = text('hk-rd-' + dev.id + '-name', dev.name, 60), rmI = text('hk-rd-' + dev.id + '-raum', dev.raum, 60, T('z. B. Küche'));
+      var m2 = el('div', 'hk-status'); m2.setAttribute('role', 'status');
+      b.appendChild(field(T('Name'), nmI)); b.appendChild(field(T('Raum'), rmI));
+      var a2 = actions(), sv = saveBtn(); a2.appendChild(sv); b.appendChild(a2); b.appendChild(m2);
+      sv.addEventListener('click', function () {
+        if (!nmI.value.trim()) { status(m2, T('Der Name darf nicht leer sein.'), 'err'); nmI.focus(); return; }
+        sv.disabled = true; status(m2, '');
+        api('PATCH', '/api/settings/raum/' + dev.id, { name: nmI.value, raum: rmI.value }).then(function (x) {
+          dev = x; paint(); nmI.value = x.name; rmI.value = x.raum; sv.disabled = false; status(m2, T('✓ Gespeichert'), 'ok');
+        }, function (e) { sv.disabled = false; status(m2, errText(e), 'err'); });
+      });
+    });
+    var fr = block(T('Freigaben'), first, function (b) { freigaben(b, dev.id); });
+    var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id); });
+    var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id); });
+    [fr, as, ho, nm].forEach(function (x) { c.appendChild(x.el); });
+    return c;
+  }
+
+  function section(body, drop) {
+    var sec = el('section', 'hk-set hk-set-raumdisplay'); body.appendChild(sec);
+    sec.appendChild(el('h3', null, T('Raumdisplays')));
+    sec.appendChild(el('p', 'hk-hint', T('Raumdisplays sind Tablets in der Wohnung, z. B. in der Küche: Sie zeigen Listen und Termine und hören auf ein Aktivierungswort. Hier legst du fest, was jedes Display sehen und tun darf.')));
+    var note = el('p', 'hk-rd-note', T('Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar. Die einzige Ausnahme sind Listen: Datenbanken, die als Aufgabenquelle eingerichtet sind.'));
+    sec.appendChild(note);
+    var box = el('div', 'hk-rd'); sec.appendChild(box);
+    var gen = 0;
+    function load() {
+      var my = ++gen;
+      return api('GET', '/api/settings/raum').then(function (d) {
+        if (my !== gen) return;
+        if (!d.displays.length && !d.darf_koppeln) { sec.hidden = true; sec.classList.add('hk-set-off'); if (drop) drop('raumdisplay'); return; }
+        box.textContent = '';
+        if (!d.darf_koppeln) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Raumdisplays sind für dein Konto gerade nicht freigegeben (Admin). Die gekoppelten Displays arbeiten erst wieder, wenn er sie freigibt.')));
+        d.displays.forEach(function (x, i) { box.appendChild(card(x, load, i === 0)); });
+        if (!d.displays.length) box.appendChild(el('p', 'hk-hint', T('Noch kein Raumdisplay gekoppelt.')));
+        if (d.darf_koppeln) {
+          var act = actions(), a = el('a', 'btn btn-primary', T('Display koppeln')); a.href = '/raum/koppeln';
+          act.appendChild(a); box.appendChild(act);
+          box.appendChild(el('p', 'hk-hint', T('Das Display zeigt beim Einrichten einen QR-Code und einen Code. Scanne den QR-Code mit dem Handy oder gib den Code auf der nächsten Seite ein; dort vergleichst du die Symbole auf beiden Bildschirmen.')));
+        }
+      }, function (e) {
+        if (e.status === 404 || e.status === 405) { sec.hidden = true; sec.classList.add('hk-set-off'); if (drop) drop('raumdisplay'); return; }
+        box.textContent = T('Nicht geladen: {err}', { err: errText(e) });
+      });
+    }
+    load();
+  }
+
+  window.HKRaum = { section: section };
+})();

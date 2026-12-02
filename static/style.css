@@ -3684,3 +3684,37 @@ a.kb-line-v:hover{text-decoration:underline}
 .db-pager .db-pg-pos{color:var(--fg)}
 .db-pager .db-pg-range{margin-left:auto}
 .db-pager .db-pg-btn:disabled{opacity:.45;cursor:default}
+/* 2.6 (Bugs-DB 2958): Einstellungen > Verbindungen > Raumdisplays (static/raumdisplay.js) */
+.hk-rd-note{margin:.4rem 0 .8rem;padding:.5rem .75rem;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--card));border-radius:0 var(--r-md) var(--r-md) 0;font-size:var(--fs-base);line-height:1.4}
+.hk-rd-note.hk-rd-warn,.hk-rd-warn.hk-rd-note{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 8%,var(--card))}
+.hk-rd-note p{margin:.2rem 0}
+p.hk-rd-warn{color:var(--warn)}
+.hk-rd-card{border:1px solid var(--border);border-radius:var(--r-md);padding:.7rem .85rem;margin:.6rem 0;background:var(--card);min-width:0}
+.hk-rd-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.hk-rd-title{min-width:0}
+.hk-rd-title h4{margin:0;font-size:var(--fs-lg);overflow-wrap:anywhere}
+.hk-rd-pill{flex:none;font-size:var(--fs-sm);font-weight:600;padding:.12rem .6rem;border-radius:var(--r-pill);border:1px solid currentColor}
+.hk-rd-pill.on{color:var(--ok)}
+.hk-rd-pill.off{color:var(--down)}
+.hk-rd-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.3rem .9rem;margin:.55rem 0 .3rem}
+.hk-rd-meta>div{min-width:0}
+.hk-rd-meta dt{font-size:var(--fs-sm);color:var(--muted)}
+.hk-rd-meta dd{margin:0;overflow-wrap:anywhere}
+.hk-rd-act{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0}
+.hk-rd-blk{border-top:1px solid color-mix(in srgb,var(--border) 70%,transparent);margin-top:.5rem;padding-top:.4rem}
+.hk-rd-blk>summary{cursor:pointer;font-weight:600;padding:.35rem 0;min-height:1.6rem;list-style:none}
+.hk-rd-blk>summary::-webkit-details-marker{display:none}
+.hk-rd-blk>summary::before{content:'▸';display:inline-block;width:1.1rem;color:var(--muted);transition:transform .12s}
+.hk-rd-blk[open]>summary::before{transform:rotate(90deg)}
+.hk-rd-blk-body{padding:.2rem 0 .4rem}
+.hk-rd-blk-body h5{margin:.6rem 0 .1rem;font-size:var(--fs-base)}
+.hk-rd-opts{display:flex;flex-direction:column}
+.hk-rd-opt{display:flex;align-items:flex-start;gap:.6rem;padding:.45rem 0;min-height:2.75rem;cursor:pointer;border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent)}
+.hk-rd-opt input{flex:none;margin:.2rem 0 0;width:1.15rem;height:1.15rem;accent-color:var(--accent)}
+.hk-rd-opt-t{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.hk-rd-opt-t small{color:var(--muted);font-size:var(--fs-sm)}
+.hk-rd-dot{flex:none;width:.8rem;height:.8rem;border-radius:50%;margin-top:.3rem}
+.hk-rd textarea.hk-in{resize:vertical;min-height:3.2rem;font:inherit}
+@media (max-width:760px),(pointer:coarse){.hk-rd .btn,.hk-rd-blk>summary{min-height:2.75rem;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+  .hk-rd-blk>summary{display:flex;justify-content:flex-start}}
+@media (max-width:560px){.hk-rd-act .btn,.hk-rd-blk-body .hk-actions .btn{flex:1 1 9rem;text-align:center}}

@@ -20,6 +20,15 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplays verwalten (2958):** Neuer Bereich Einstellungen › Verbindungen › „Raumdisplays“ (auch am Handy
+  bedienbar): je Display Status (aktiv/gesperrt), zuletzt gesehen, App-Version, Name und Raum, Sperren/Entsperren,
+  Entkoppeln mit Rückfrage; Freigaben (Listen = deine Datenbanken als Aufgabenquelle, auch geteilte; Kalender nur
+  lesen), Assistentenname, Tonfall, Aktivierungswort und Sprache sowie der Schalter „Spracherkennung über Saga“
+  (ab Werk aus, mit Hinweis und Weg zu Einstellungen › Saga › „Diktat nur auf dem Gerät“). Gekoppelt wird weiter über
+  `/raum/koppeln`. Neu: `GET/PUT /api/settings/raum/{id}/sprache` (Sprache, Aktivierungswort) und
+  `GET /api/raum/v1/einstellungen` für das Display. Eine Gedächtnis-Datenbank (an irgendein Konto gebunden oder mit
+  den Spalten eines Gedächtnisses) lässt sich nie für ein Display freigeben, auch wenn sie als Aufgabenquelle taugt.
+  Speichert der Besitzer die Freigaben, verwirft Saga den laufenden Sprach-Verlauf dieses Displays.
 - **Raumdisplay, Stufe 1 Fundament (2956):** Neuer Gerätetyp für Tablets in der Wohnung mit eigenem Token `sgr_` (nur
   als Hash gespeichert, Tabelle `raum_device`). Eine zentrale Sperre lässt ein solches Token nur an `/api/raum/v1/…`
   durch; überall sonst – auch bei WebSockets, im Admin-Bereich und bei künftigen Routen – antwortet Saga mit 403

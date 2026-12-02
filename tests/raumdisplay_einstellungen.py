@@ -1,0 +1,331 @@
+"""Raumdisplay: Einstellungen "Meine Raumdisplays" (Bugs-DB 2958, saga/raum_einst.py, Gedaechtnis-Sperre in saga/raum_daten.py).
+
+Prueft (HTTP gegen HK_TEST_BASE, dazu im Prozess gegen DATABASE_URL):
+- Gedaechtnis nie freigebbar, auch serverseitig: eine als memory.db gebundene Datenbank, die als Aufgabenquelle taugt, fehlt
+  in der Auswahl, PUT .../freigaben -> 400 raum_freigabe_ungueltig; ebenso eine fremde, mit dem Besitzer geteilte
+  Gedaechtnis-Datenbank (gebunden bei dem anderen Konto), eine ungebundene mit Gedaechtnis-Spalten (Inhalt, Wichtigkeit,
+  Valenz, Erregung), die Ich-Kern-Seite und eine Seite ohne Datenbank. Wird eine schon freigegebene Liste spaeter als Gedaechtnis
+  gebunden, verschwindet sie sofort aus dem Zustand des Displays und Eintrag -> 403 raum_entzogen. Gewoehnliche Listen bleiben.
+- Konten: GET /api/settings/raum zeigt nur die eigenen Displays; fremdes Display -> 404 bei allen Settings-Routen (Freigaben,
+  Assistent, Sprache, Hoeren, PATCH, Sperren, Entsperren, Entkoppeln); in der Auswahl keine Datenbank, auf die der Besitzer
+  keinen Zugriff (mehr) hat - nach Entzug steht sie unter nicht_verfuegbar und das Display sieht sie nicht.
+- Gesperrtes Display: Freigaben/Assistent/Sprache bleiben les- und aenderbar (Vorbereiten), das Display selbst bekommt 403
+  raum_gesperrt; Entkoppeln -> 401 raum_entkoppelt und die Settings-Routen 404.
+- Sprache und Aktivierungswort (/api/settings/raum/{id}/sprache, GET /api/raum/v1/einstellungen): Standard leer, Speichern,
+  ungueltige Sprache/Typen/zu lang/unbekannte Schluessel -> 400, Standard "Hey <Name>" folgt dem Assistentennamen, Name/Raum
+  per PATCH (leer -> 400), ohne X-Saga 401, sgr_ -> 403 raum_scope.
+- Gleichzeitiges Schreiben von Freigaben, Assistent, Sprache und Hoeren-Schalter geht nicht verloren (jsonb || in einer Anweisung).
+Wegwerf-Konten rde-*, raeumt auf. Umgebung: HK_TEST_BASE, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
+import base64, http.client, json, os, secrets, sys, threading, time, urllib.parse
+from itsdangerous import TimestampSigner
+import auth
+from db import connect
+
+B = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099"))
+S = TimestampSigner(os.environ["SESSION_SECRET"])
+PW = "Raum-Einst-123"
+A, BB, C = "rde-a", "rde-b", "rde-c"
+res = []
+
+
+def ok(n, c, info=None):
+    res.append(bool(c)); print(("OK  " if c else "FAIL"), n + ("" if c or info is None else f" -> {str(info)[:400]}"), flush=True)
+
+
+def ck(u):
+    d = {"uid": u, "name": u, "pwc": time.time() + 5, "lo": secrets.token_hex(6)}
+    return S.sign(base64.b64encode(json.dumps(d).encode())).decode()
+
+
+def call(m, p, who=None, body=None, xsaga=True):
+    c = http.client.HTTPConnection(B.hostname, B.port, timeout=60)
+    h = {"Host": urllib.parse.urlparse(os.environ["BASE_URL"]).netloc, "Accept-Language": "de"}
+    if xsaga:
+        h["X-Saga"] = "1"
+    if isinstance(who, str) and who.startswith("sgr_"):
+        h["Authorization"] = "Bearer " + who
+    elif who:
+        h["Cookie"] = "saga=" + ck(who)
+    data = None
+    if body is not None or m in ("POST", "PUT", "PATCH"):
+        data, h["Content-Type"] = json.dumps({} if body is None else body).encode(), "application/json"
+    c.request(m, p, body=data, headers=h)
+    r = c.getresponse()
+    raw = r.read().decode("utf-8", "replace")
+    c.close()
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        d = {}
+    return r.status, d if isinstance(d, dict) else {"_": d}, raw
+
+
+def code(d):
+    return d.get("code") if isinstance(d, dict) else None
+
+
+def mkdb(u, title, schema):
+    s, d, _ = call("POST", "/api/notes", u, {"kind": "database", "title": title})
+    assert s == 200, d
+    s2, d2, _ = call("PATCH", f"/api/notes/{d['id']}", u, {"schema": schema})
+    assert s2 == 200, d2
+    return d["id"]
+
+
+def mkrow(u, db, title, props=None):
+    s, d, _ = call("POST", "/api/notes", u, {"parent_id": db, "title": title, "props": props or {}})
+    assert s == 200, d
+    return d["id"]
+
+
+def share(owner, nid, target, role):
+    from saga.core import local_ref
+    s, d, _ = call("PUT", f"/api/notes/{nid}/shares", owner, {"type": "user", "target": local_ref(target), "role": role})
+    assert s == 200, d
+
+
+def unshare(owner, nid, target):
+    from saga.core import local_ref
+    s, d, _ = call("DELETE", f"/api/notes/{nid}/shares", owner, {"type": "user", "target": local_ref(target)})
+    assert s == 200, d
+
+
+def bind_memory(uid, db=None, core=None):
+    """Gedaechtnis binden wie die Einstellungen (Zeilen in user_kv); None = Schluessel entfernen."""
+    with connect() as c, c:
+        for k, v in (("memory.db", db), ("memory.core", core)):
+            c.execute("DELETE FROM user_kv WHERE uid=? AND k=?", (uid, k))
+            if v:
+                c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?,?,?)", (uid, k, str(v)))
+
+
+CB = {"props": [{"id": "ok", "name": "Erledigt", "type": "checkbox"}], "views": [{"id": "a", "name": "A", "type": "table"}],
+      "tasks": {"done": "ok"}}
+# Gedaechtnis-Spalten (Standardnamen) plus Aufgaben-Zuordnung: taugt "zufaellig" als Aufgabenquelle
+MEM = {"props": [{"id": "ok", "name": "Erledigt", "type": "checkbox"}, {"id": "in", "name": "Inhalt", "type": "text"},
+                 {"id": "wi", "name": "Wichtigkeit", "type": "number"}, {"id": "va", "name": "Valenz", "type": "number"},
+                 {"id": "er", "name": "Erregung", "type": "number"}],
+       "views": [{"id": "a", "name": "A", "type": "table"}], "tasks": {"done": "ok"}}
+
+
+def fg_put(u, did, body):
+    return call("PUT", f"/api/settings/raum/{did}/freigaben", u, body)
+
+
+def auswahl_ids(u, did):
+    s, d, _ = call("GET", f"/api/settings/raum/{did}/freigaben", u)
+    return s, {x["id"] for x in (d.get("auswahl") or {}).get("listen") or []}, d
+
+
+def cleanup():
+    from saga.userdata import delete_user_data
+    with connect() as c:
+        us = [r[0] for r in c.execute("SELECT username FROM users WHERE username LIKE 'rde-%'").fetchall()]
+    for u in us:
+        delete_user_data(u, drop_user=True)
+    with connect() as c, c:
+        for tb in ("note", "raum_device", "user_kv"):
+            c.execute(f"DELETE FROM {tb} WHERE uid LIKE 'rde-%'")
+
+
+def einst_of(did):
+    with connect() as c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=?", (did,)).fetchone()
+    return (r[0] if isinstance(r[0], dict) else json.loads(r[0] or "{}")) if r else None
+
+
+def run():
+    from saga import raum
+    l_ein = mkdb(A, "Einkauf", CB)
+    l_mem = mkdb(A, "Erinnerungen", CB)                 # wird als Gedaechtnis gebunden
+    l_mem2 = mkdb(A, "Erinnerungen ohne Bindung", MEM)  # nur die Spalten verraten es
+    l_bmem = mkdb(BB, "Gedaechtnis von B", CB)          # bei B gebunden, mit A geteilt
+    l_fam = mkdb(BB, "Familie", CB)
+    l_page = call("POST", "/api/notes", A, {"title": "Ich-Kern"})[1]["id"]
+    mkrow(A, l_ein, "Milch")
+    share(BB, l_bmem, A, "edit")
+    share(BB, l_fam, A, "edit")
+    bind_memory(A, db=l_mem, core=l_page)
+    bind_memory(BB, db=l_bmem)
+    did1, t1 = raum.anlegen(A, "Kueche", "Raum K")
+    did2, t2 = raum.anlegen(A, "Flur")
+    didc, tc = raum.anlegen(C, "Fremdes Display")
+
+    # --- Gedaechtnis nie freigebbar (Frage 1) ----------------------------------------------------------------------
+    s, ids, d = auswahl_ids(A, did1)
+    ok(f"Auswahl: gewoehnliche Liste da, Gedaechtnis (gebunden, fremd gebunden, nur Spalten) nicht ({s}, {sorted(ids)})",
+       s == 200 and {l_ein, l_fam} <= ids and not ({l_mem, l_mem2, l_bmem} & ids), d)
+    for lid, name in ((l_mem, "eigene gebundene Gedaechtnis-Datenbank"), (l_bmem, "bei einem anderen Konto gebundene, geteilte"),
+                      (l_mem2, "ungebundene mit Gedaechtnis-Spalten"), (l_page, "Ich-Kern-Seite (keine Datenbank)")):
+        s, d, _ = fg_put(A, did1, {"listen": [lid]})
+        ok(f"PUT freigaben mit {name} -> 400 raum_freigabe_ungueltig ({s}, {code(d)})", s == 400 and code(d) == "raum_freigabe_ungueltig", d)
+    ok("... nichts gespeichert", einst_of(did1).get("listen") in (None, []), einst_of(did1))
+    s, d, _ = fg_put(A, did1, {"listen": [l_ein, l_fam]})
+    ok(f"gewoehnliche Listen (eigene und geteilte) lassen sich freigeben ({s})", s == 200 and d.get("listen") == [l_ein, l_fam], d)
+    # schon freigegeben, danach als Gedaechtnis gebunden: sofort weg, Schreiben abgelehnt
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    vor = {x["id"] for x in z.get("listen") or []}
+    bind_memory(A, db=l_ein)
+    s2, z2, _ = call("GET", "/api/raum/v1/zustand", t1)
+    nach = {x["id"] for x in z2.get("listen") or []}
+    s3, d3, _ = call("POST", f"/api/raum/v1/liste/{l_ein}/eintrag", t1, {"text": "Brot"})
+    ok(f"als Gedaechtnis gebunden: Liste verschwindet aus dem Zustand, Eintrag -> 403 raum_entzogen ({s}, {s2}, {s3}, {code(d3)})",
+       s == 200 and l_ein in vor and s2 == 200 and l_ein not in nach and l_fam in nach and s3 == 403 and code(d3) == "raum_entzogen", (vor, nach, d3))
+    s4, ids4, d4 = auswahl_ids(A, did1)
+    ok("... und gehoert nicht mehr zur Auswahl, steht unter nicht_verfuegbar", s4 == 200 and l_ein not in ids4
+       and l_ein in (d4.get("nicht_verfuegbar") or {}).get("listen", []), d4)
+    bind_memory(A, db=l_mem, core=l_page)
+    s5, ids5, _ = auswahl_ids(A, did1)
+    ok("Bindung wieder geloest: die Liste ist wieder waehlbar", s5 == 200 and l_ein in ids5)
+
+    # --- Konten: nur eigene Displays, Zugriff (Frage 2) --------------------------------------------------------------
+    s, d, _ = call("GET", "/api/settings/raum", A)
+    ok(f"GET /api/settings/raum: nur die eigenen Displays, ohne uid und Token ({s}, {[x['name'] for x in d.get('displays', [])]})",
+       s == 200 and [x["name"] for x in d["displays"]] == ["Kueche", "Flur"] and d.get("darf_koppeln") is True
+       and all("uid" not in x and "token_hash" not in x and "token" not in x for x in d["displays"]), d)
+    s, d, _ = call("GET", "/api/settings/raum", BB)
+    ok("anderes Konto sieht keins", s == 200 and d["displays"] == [], d)
+    fremd = []
+    for m, p, b in (("GET", "freigaben", None), ("PUT", "freigaben", {"listen": []}), ("GET", "assistent", None),
+                    ("PUT", "assistent", {"name": "X"}), ("GET", "sprache", None), ("PUT", "sprache", {"sprache": "th"}),
+                    ("GET", "hoeren", None), ("PUT", "hoeren", {"an": True}), ("POST", "sperren", {}), ("POST", "entsperren", {})):
+        fremd.append((p, call(m, f"/api/settings/raum/{did1}/{p}", C, b)[0]))
+    fremd.append(("PATCH", call("PATCH", f"/api/settings/raum/{did1}", C, {"name": "X"})[0]))
+    fremd.append(("DELETE", call("DELETE", f"/api/settings/raum/{did1}", C)[0]))
+    ok(f"Display eines anderen Kontos: jede Settings-Route 404 ({fremd})", all(st == 404 for _, st in fremd), fremd)
+    e = einst_of(did1)
+    with connect() as c:
+        still = c.execute("SELECT name, gesperrt FROM raum_device WHERE id=?", (did1,)).fetchone()
+    ok("... und nichts davon hat etwas veraendert", still[0] == "Kueche" and not still[1] and "sprache" not in e and e.get("assistent") != "X", (still, e))
+    # Zugriff entzogen: Datenbank von B, mit A geteilt, freigegeben, dann Teilen aufgehoben
+    s, d, _ = fg_put(A, did1, {"listen": [l_fam]})
+    unshare(BB, l_fam, A)
+    s2, ids2, d2 = auswahl_ids(A, did1)
+    s3, z3, _ = call("GET", "/api/raum/v1/zustand", t1)
+    ok(f"Teilen aufgehoben: nicht mehr in der Auswahl, unter nicht_verfuegbar, Display sieht sie nicht ({s}, {s2}, {s3})",
+       s == 200 and s2 == 200 and l_fam not in ids2 and l_fam in (d2.get("nicht_verfuegbar") or {}).get("listen", [])
+       and s3 == 200 and l_fam not in {x["id"] for x in z3.get("listen") or []}, d2)
+    s4, d4, _ = fg_put(A, did1, {"listen": [l_fam]})
+    ok(f"... und erneut freigeben geht nicht (400) ({s4})", s4 == 400 and code(d4) == "raum_freigabe_ungueltig", d4)
+    s5, d5, _ = fg_put(A, did1, {"listen": []})
+    ok("Speichern entfernt die nicht mehr verfuegbare Freigabe", s5 == 200 and d5.get("listen") == [] and d5["nicht_verfuegbar"]["listen"] == [], d5)
+
+    # --- Sprache, Aktivierungswort, Name/Raum ---------------------------------------------------------------------------
+    s, d, _ = call("GET", f"/api/settings/raum/{did1}/sprache", A)
+    ok(f"sprache GET: Standard leer, Standard-Aktivierungswort 'Hey Saga' ({s}, {d})",
+       s == 200 and d.get("sprache") == "" and d.get("wake_word") == "" and d.get("wake_word_standard") == "Hey Saga"
+       and "th" in d.get("sprachen", []), d)
+    s, d, _ = call("PUT", f"/api/settings/raum/{did1}/assistent", A, {"name": "Marin", "tonfall": "locker"})
+    s2, d2, _ = call("PUT", f"/api/settings/raum/{did1}/sprache", A, {"sprache": "th", "wake_word": "  Hey   Marin  "})
+    ok(f"sprache PUT speichert, Leerraum bereinigt, Standard folgt dem Namen ({s}, {s2})",
+       s == 200 and s2 == 200 and d2.get("sprache") == "th" and d2.get("wake_word") == "Hey Marin" and d2.get("wake_word_standard") == "Hey Marin", d2)
+    e = einst_of(did1)
+    ok("... assistent/tonfall bleiben daneben erhalten", e.get("assistent") == "Marin" and e.get("tonfall") == "locker" and e.get("sprache") == "th", e)
+    s, d, _ = call("GET", "/api/raum/v1/einstellungen", t1)
+    ok(f"Display: GET /api/raum/v1/einstellungen ({s}, {d})",
+       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th"}, d)
+    bad = [("Sprache unbekannt", {"sprache": "fr"}), ("kein String", {"sprache": 5}), ("Wake Word zu lang", {"wake_word": "x" * 41}),
+           ("unbekannter Schluessel", {"sprache": "de", "foo": "x"}), ("leer", {})]
+    st = [(n, call("PUT", f"/api/settings/raum/{did1}/sprache", A, b)[0]) for n, b in bad]
+    ok(f"ungueltige Angaben -> 400 ({st})", all(x == 400 for _, x in st), st)
+    s, d, _ = call("PUT", f"/api/settings/raum/{did1}/sprache", A, {"sprache": "", "wake_word": ""})
+    ok("leer = automatisch / Standard", s == 200 and d.get("sprache") == "" and d.get("wake_word") == "", d)
+    s, _, _ = call("PUT", f"/api/settings/raum/{did1}/sprache", A, {"sprache": "th"}, xsaga=False)
+    s2, d2, _ = call("GET", f"/api/settings/raum/{did1}/sprache", t1)
+    s3, d3, _ = call("PUT", f"/api/settings/raum/{did1}/sprache", t1, {"sprache": "de"})
+    ok(f"ohne X-Saga 401, sgr_ an der Settings-Route 403 raum_scope ({s}, {s2}, {s3})",
+       s == 401 and s2 == 403 and s3 == 403 and code(d2) == code(d3) == raum.CODE_SCOPE, (d2, d3))
+    s, d, _ = call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "Kueche oben", "raum": "Erdgeschoss"})
+    s2, d2, _ = call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "  "})
+    s3, d3, _ = call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "N" * 100})
+    ok(f"PATCH Name/Raum: speichert, leerer Name 400, zu langer Name gekuerzt ({s}, {s2}, {s3})",
+       s == 200 and d.get("name") == "Kueche oben" and d.get("raum") == "Erdgeschoss" and s2 == 400 and s3 == 200 and len(d3.get("name", "")) == 60, (d, d3))
+    call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "Kueche", "raum": "Raum K"})
+
+    # --- gesperrtes Display (Frage 3) ----------------------------------------------------------------------------------
+    s, _, _ = call("POST", f"/api/settings/raum/{did2}/sperren", A, {})
+    s2, d2, _ = call("GET", f"/api/settings/raum/{did2}/freigaben", A)
+    s3, d3, _ = fg_put(A, did2, {"listen": [l_ein]})
+    s4, d4, _ = call("PUT", f"/api/settings/raum/{did2}/sprache", A, {"sprache": "de"})
+    s5, d5, _ = call("GET", "/api/raum/v1/zustand", t2)
+    s6, d6, _ = call("GET", "/api/settings/raum", A)
+    ok(f"gesperrt: Freigaben/Sprache les- und aenderbar ({s2}, {s3}, {s4}), Display selbst 403 raum_gesperrt ({s5}), Status gesperrt",
+       s == 200 and s2 == 200 and s3 == 200 and d3.get("listen") == [l_ein] and s4 == 200 and s5 == 403 and code(d5) == raum.CODE_GESPERRT
+       and [x["gesperrt"] for x in d6["displays"] if x["id"] == did2] == [True], (d3, d5, d6))
+    s, _, _ = call("POST", f"/api/settings/raum/{did2}/entsperren", A, {})
+    s2, d2, _ = call("GET", "/api/raum/v1/zustand", t2)
+    ok(f"entsperrt: Display geht wieder, Freigabe unveraendert ({s}, {s2})", s == 200 and s2 == 200 and l_ein in {x["id"] for x in d2.get("listen") or []}, d2)
+    s, _, _ = call("DELETE", f"/api/settings/raum/{did2}", A)
+    s2, d2, _ = call("GET", "/api/raum/v1/zustand", t2)
+    s3, _, _ = call("GET", f"/api/settings/raum/{did2}/freigaben", A)
+    ok(f"entkoppelt: Display 401 raum_entkoppelt, Settings 404 ({s}, {s2}, {s3})", s == 200 and s2 == 401 and code(d2) == raum.CODE_ENTKOPPELT and s3 == 404, d2)
+
+    # --- gleichzeitiges Schreiben (Frage 4) -------------------------------------------------------------------------------
+    s, _, _ = fg_put(A, did1, {"listen": [], "kalender": []})
+    errs = []
+    N = 25
+
+    def w_fg():
+        for i in range(N):
+            r = fg_put(A, did1, {"listen": [l_ein] if i % 2 == 0 else []})
+            if r[0] != 200:
+                errs.append(("freigaben", r[0]))
+
+    def w_as():
+        for i in range(N):
+            r = call("PUT", f"/api/settings/raum/{did1}/assistent", A, {"name": f"Name{i}", "tonfall": f"Ton{i}"})
+            if r[0] != 200:
+                errs.append(("assistent", r[0]))
+
+    def w_sp():
+        for i in range(N):
+            r = call("PUT", f"/api/settings/raum/{did1}/sprache", A, {"sprache": "th" if i % 2 else "de", "wake_word": f"Hey W{i}"})
+            if r[0] != 200:
+                errs.append(("sprache", r[0]))
+
+    def w_ho():
+        for i in range(N):
+            r = call("PUT", f"/api/settings/raum/{did1}/hoeren", A, {"an": i % 2 == 0})
+            if r[0] != 200:
+                errs.append(("hoeren", r[0]))
+    ths = [threading.Thread(target=f) for f in (w_fg, w_as, w_sp, w_ho)]
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join()
+    e = einst_of(did1)
+    last = N - 1                               # i = 24: gerade -> freigaben [l_ein], hoeren an; sprache de (24 % 2 == 0)
+    ok(f"4 Schreiber gleichzeitig ({N} Runden): keine Fehler, kein Schluessel ueberschrieben ({errs}, {sorted(e)})",
+       not errs and e.get("listen") == [l_ein] and e.get("assistent") == f"Name{last}" and e.get("tonfall") == f"Ton{last}"
+       and e.get("sprache") == "de" and e.get("wake_word") == f"Hey W{last}" and e.get("whisper_rueckfall") is True, e)
+
+
+def main():
+    cleanup()
+    snap_raum = dict(auth.settings(fresh=True).get("raum") or {})
+    keep_share = auth.settings(fresh=True).get("share_enabled")
+    cur = dict(snap_raum or auth.DEFAULTS["raum"])
+    cur["api_key"] = ""
+    auth.save_setting("raum", dict(cur, enabled=True, groups=[]))
+    auth.save_setting("share_enabled", True)
+    for u, n in ((A, "Raum Einst A"), (BB, "Raum Einst B"), (C, "Raum Einst C")):
+        auth.create_user(u, PW, n)
+    time.sleep(5.6)                              # Einstellungen sind 5 s zwischengespeichert
+    try:
+        run()
+    finally:
+        cleanup()
+        auth.save_setting("raum", snap_raum or dict(auth.DEFAULTS["raum"]), clear=() if snap_raum.get("api_key") else ("api_key",))
+        if keep_share is not None:
+            auth.save_setting("share_enabled", keep_share)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        res.append(False)
+    print(f"\nRAUMDISPLAY-EINSTELLUNGEN {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    sys.exit(0 if res and all(res) else 1)

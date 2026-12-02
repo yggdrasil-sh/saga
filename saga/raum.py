@@ -310,8 +310,9 @@ _hooks = []
 
 
 def on_forget(fn):
-    """fn(uid, device_id, grund) nach Sperren ("gesperrt"), Entkoppeln ("entkoppelt"), Konto loeschen ("konto") und dem
-    Widerruf aller Zugaenge ("abgemeldet") - device_id None = alle Displays des Kontos. Z. B. offene Verbindungen des
+    """fn(uid, device_id, grund) nach Sperren ("gesperrt"), Entkoppeln ("entkoppelt"), Konto loeschen ("konto"), dem
+    Widerruf aller Zugaenge ("abgemeldet") und dem Speichern der Freigaben ("freigaben") - device_id None = alle Displays
+    des Kontos. Z. B. offene Verbindungen des
     Displays schliessen. Admin-Schalter aus/Gruppe entzogen ruft keinen Hook (berechnet bei jeder Anfrage)."""
     if fn not in _hooks:
         _hooks.append(fn)
@@ -356,6 +357,12 @@ def entkoppeln(uid, did):
     if n:
         _fire(uid, did, "entkoppelt")
     return bool(n)
+
+
+def freigaben_geaendert(uid, did):
+    """Der Besitzer hat die Freigaben eines Displays gespeichert (2958, N5): Hooks mit Grund "freigaben" - raum_ki verwirft
+    den laufenden Sprach-Verlauf dieses Displays (er kennt Inhalte der alten Freigaben)."""
+    _fire(uid, did, "freigaben")
 
 
 def konto_weg(uid):

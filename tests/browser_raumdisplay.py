@@ -1,0 +1,321 @@
+"""Browser: Einstellungen > Verbindungen > Raumdisplays (Bugs-DB 2958, static/raumdisplay.js).
+
+Ein Konto mit zwei Raumdisplays (eins gesperrt), drei Listen (eigene, geteilt mit Bearbeiten, geteilt nur lesen), einer als
+Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat nur auf dem Geraet":
+- Eintrag in der Gruppe Verbindungen, Hinweistext (Notizen/Datenbanken/Chats/Gedaechtnis nie freigebbar), je Display Status,
+  zuletzt gesehen, App-Version, Raum; Gedaechtnis-Datenbank fehlt in der Auswahl; "nur lesen" und "geteilt" stehen dabei.
+- Freigaben speichern (Haken, Speichern -> in der Datenbank), Name/Raum, Assistent mit Aktivierungswort und Sprache (Thai),
+  Sperren/Entsperren, Entkoppeln mit Rueckfrage (Abbrechen aendert nichts), Schalter Spracherkennung ueber Saga: Rueckfrage mit
+  Hinweis, grund_hinweis mit Knopf zu Einstellungen > Saga (Fokus auf #hk-saga-dict).
+- Schmale Ansicht (390 px): kein waagerechtes Scrollen, Ziele mindestens 40 px hoch. Fehlerfrei in der Konsole.
+- SHOTS=<ordner>: Bilder hell/dunkel, breit/schmal (raumdisplay-<breit|schmal>-<hell|dunkel>-<nachher|vorher>.png);
+  VORHER=1: nur die Einstellungsseite ohne den neuen Bereich (Stand vor 2958) fuer die Vorher-Bilder.
+Python-Playwright (Chromium). Wegwerf-Konten rdw-*; raeumt auf. Umgebung wie die anderen Tests."""
+import base64, http.client, json, os, sys, time, urllib.parse
+from itsdangerous import TimestampSigner
+from playwright.sync_api import sync_playwright
+import auth
+from db import connect
+
+BASE = os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099")
+B_ = urllib.parse.urlparse(BASE)
+HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc
+S = TimestampSigner(os.environ["SESSION_SECRET"])
+A, BB = "rdw-a", "rdw-b"
+SHOTS = os.environ.get("SHOTS", "")
+VORHER = bool(os.environ.get("VORHER"))
+res = []
+
+
+def ok(n, c, info=""):
+    res.append(bool(c)); print(("OK  " if c else "FAIL"), n, "" if c else str(info)[:400], flush=True)
+
+
+def ck(u):
+    return S.sign(base64.b64encode(json.dumps({"uid": u, "name": u, "pwc": time.time() + 600, "lo": "x"}).encode())).decode()
+
+
+def req(m, p, who=A, body=None):
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=30)
+    h = {"Host": HOST, "Accept-Language": "de", "Cookie": "saga=" + ck(who), "X-Saga": "1"}
+    raw = json.dumps(body) if body is not None else None
+    if raw:
+        h["Content-Type"] = "application/json"
+    c.request(m, p, body=raw, headers=h)
+    r = c.getresponse(); data = r.read(); c.close()
+    try:
+        return r.status, json.loads(data)
+    except ValueError:
+        return r.status, data
+
+
+def mkdb(who, title):
+    s, d = req("POST", "/api/notes", who, {"kind": "database", "title": title})
+    assert s == 200, d
+    s, d2 = req("PATCH", f"/api/notes/{d['id']}", who, {"schema": {
+        "props": [{"id": "ok", "name": "Erledigt", "type": "checkbox"}], "views": [{"id": "a", "name": "A", "type": "table"}],
+        "tasks": {"done": "ok"}}})
+    assert s == 200, d2
+    return d["id"]
+
+
+def share(owner, nid, target, role):
+    from saga.core import local_ref
+    s, d = req("PUT", f"/api/notes/{nid}/shares", owner, {"type": "user", "target": local_ref(target), "role": role})
+    assert s == 200, d
+
+
+def einst(did):
+    with connect() as c:
+        r = c.execute("SELECT einstellungen, name, raum, gesperrt FROM raum_device WHERE id=?", (did,)).fetchone()
+    e = r[0] if isinstance(r[0], dict) else json.loads(r[0] or "{}")
+    return e, r[1], r[2], bool(r[3])
+
+
+def cleanup():
+    from saga.userdata import delete_user_data
+    with connect() as c:
+        us = [r[0] for r in c.execute("SELECT username FROM users WHERE username LIKE 'rdw-%'").fetchall()]
+    for u in us:
+        delete_user_data(u, drop_user=True)
+    with connect() as c, c:
+        for tb in ("note", "raum_device", "user_kv"):
+            c.execute(f"DELETE FROM {tb} WHERE uid LIKE 'rdw-%'")
+
+
+def shot(pg, name):
+    if SHOTS:
+        os.makedirs(SHOTS, exist_ok=True)
+        pg.screenshot(path=os.path.join(SHOTS, f"raumdisplay-{name}.png"))
+
+
+def open_settings(pg, key):
+    pg.goto(BASE + f"/dashboard?settings={key}")
+    pg.wait_for_selector(".hk-dialog-set", timeout=15000)
+    pg.wait_for_timeout(500)
+
+
+def main():
+    from saga import raum
+    cleanup()
+    snap = dict(auth.settings(fresh=True).get("raum") or {})
+    keep_share = auth.settings(fresh=True).get("share_enabled")
+    cur = dict(snap or auth.DEFAULTS["raum"])
+    cur["api_key"] = ""
+    auth.save_setting("raum", dict(cur, enabled=True, groups=[]))
+    auth.save_setting("share_enabled", True)
+    prev_ai = dict(auth.settings(fresh=True)["ai"])
+    # KI-Assistent eingerichtet (Faehigkeit ai fuer den Besitzer; das Modell wird hier nie aufgerufen) - sonst ist der Grund
+    # "keine KI" und es gibt keinen Weg zu Einstellungen > Saga
+    auth.save_setting("ai", {"enabled": True, "provider": "openai", "url": "http://127.0.0.1:9/v1", "model": "fake-plan", "api_key": "",
+                             "groups": [], "timeout": 10, "quota": 0, "context": 8000, "history": False,
+                             "pinned": ["127.0.0.1"], "chat": False, "web": False, "caps": {}})
+    auth.create_user(A, "Raum-Web-123", "Test Person A")
+    auth.create_user(BB, "Raum-Web-123", "Test Person B")
+    time.sleep(5.6)
+    try:
+        run(raum)
+    finally:
+        cleanup()
+        auth.save_setting("ai", prev_ai)
+        auth.save_setting("raum", snap or dict(auth.DEFAULTS["raum"]), clear=() if snap.get("api_key") else ("api_key",))
+        if keep_share is not None:
+            auth.save_setting("share_enabled", keep_share)
+    print(f"\nBROWSER-RAUMDISPLAY {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    sys.exit(0 if res and all(res) else 1)
+
+
+def run(raum):
+    l_ein = mkdb(A, "Einkaufsliste")
+    l_fam = mkdb(BB, "Familienliste")
+    l_lesen = mkdb(BB, "Vorratsliste")
+    l_mem = mkdb(A, "Erinnerungen")
+    share(BB, l_fam, A, "edit")
+    share(BB, l_lesen, A, "view")
+    with connect() as c, c:
+        c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?,?,?)", (A, "memory.db", str(l_mem)))
+    did1, _ = raum.anlegen(A, "Küche", "Erdgeschoss", app_version="0.3.1")
+    did2, _ = raum.anlegen(A, "Flur", "Obergeschoss", app_version="0.3.0")
+    now = time.time()
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET last_seen=? WHERE id=?", (now - 150, did1))
+        c.execute("UPDATE raum_device SET last_seen=?, gesperrt=TRUE, sperrgrund='besitzer' WHERE id=?", (now - 86400 * 3, did2))
+    from saga import ai_saga
+    with connect() as c, c:
+        ai_saga._set_prefs(c, A, {"dictation": "device"})
+    errs = []
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        for scheme in ("light", "dark"):
+            for wide in (True, False):
+                vp = {"width": 1300, "height": 900} if wide else {"width": 390, "height": 844}
+                ctx = b.new_context(locale="de-DE", viewport=vp, color_scheme=scheme, is_mobile=not wide, has_touch=not wide)
+                ctx.add_cookies([{"name": "saga", "value": ck(A), "url": BASE}])
+                pg = ctx.new_page()
+                pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "favicon" not in m.text else None)
+                tag = f"{'breit' if wide else 'schmal'}-{'hell' if scheme == 'light' else 'dunkel'}"
+                if VORHER:
+                    open_settings(pg, "apps")
+                    shot(pg, f"{tag}-vorher")
+                    if wide:
+                        ok("Vorher: kein Eintrag Raumdisplays", pg.locator("#hk-tab-raumdisplay").count() == 0)
+                    ctx.close()
+                    continue
+                open_settings(pg, "raumdisplay")
+                pg.wait_for_selector(".hk-rd-card", timeout=10000)
+                pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+                if scheme == "light" and wide:                  # die ganze Szene einmal (sie veraendert die Daten)
+                    szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem)
+                elif not wide and scheme == "light":
+                    szene_schmal(pg)
+                shot(pg, f"{tag}-nachher")
+                if scheme == "light" and wide:
+                    for d in pg.locator(".hk-rd-blk").all():
+                        d.evaluate("e => e.open = true")
+                    pg.evaluate("""() => { const d = document.querySelector('.hk-dialog-set'); d.style.maxHeight = 'none'; d.style.height = 'auto';
+                        for (const e of d.querySelectorAll('.hk-dlg-body, .hk-set-main')) { e.style.maxHeight = 'none'; e.style.overflow = 'visible'; e.style.height = 'auto'; } }""")
+                    pg.set_viewport_size({"width": 1300, "height": 2300})
+                    pg.wait_for_timeout(800)
+                    if SHOTS:
+                        pg.locator(".hk-dialog-set").screenshot(path=os.path.join(SHOTS, "raumdisplay-breit-hell-nachher-alle-offen.png"))
+                ctx.close()
+        b.close()
+    ok(f"keine Fehler in der Browser-Konsole ({errs[:3]})", not errs, errs)
+
+
+def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem):
+    nav = pg.evaluate("() => { const b = document.querySelector('#hk-tab-raumdisplay'); const g = b && b.closest('.hk-setnav-g');"
+                      " return { has: !!b, group: g && g.querySelector('.hk-setnav-h').textContent, cur: b && b.getAttribute('aria-current'), label: b && b.textContent }; }")
+    ok(f"Eintrag 'Raumdisplays' in der Gruppe Verbindungen, geoeffnet ({nav})", nav["has"] and nav["group"] == "Verbindungen" and nav["cur"] == "page", nav)
+    txt = pg.locator(".hk-set-raumdisplay").inner_text()
+    ok("fester Hinweis: Notizen, Datenbanken, Chats und Gedaechtnis nie freigebbar", "Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar" in txt, txt[:300])
+    cards = pg.locator(".hk-rd-card")
+    ok("zwei Displays", cards.count() == 2, cards.count())
+    c1, c2 = cards.nth(0).inner_text(), cards.nth(1).inner_text()
+    ok("Display 1: Name, Raum, Aktiv, zuletzt gesehen, App-Version", "Küche" in c1 and "Erdgeschoss" in c1 and "Aktiv" in c1 and "0.3.1" in c1 and "vor" in c1, c1)
+    ok("Display 2: Gesperrt, Entsperren-Knopf, vor 3 Tagen", "Gesperrt" in c2 and "Entsperren" in c2 and "Flur" in c2 and "vor 3 Tagen" in c2, c2)
+    opts = pg.locator(".hk-rd-card").first.locator(".hk-rd-opt")
+    names = [o.inner_text() for o in opts.all()]
+    ok(f"Auswahl: drei Listen, Gedaechtnis-Datenbank fehlt ({names})", len(names) == 3 and not any("Erinnerungen" in n for n in names)
+       and any("Einkaufsliste" in n for n in names) and any("Familienliste" in n and "geteilt" in n for n in names)
+       and any("Vorratsliste" in n and "nur lesen" in n for n in names), names)
+    ok("kein Kalender verbunden: Hinweis", "Kein Kalender verbunden" in cards.first.inner_text(), cards.first.inner_text()[-300:])
+    # Freigaben speichern
+    opts.nth(0).locator("input").check()
+    fam = [o for o in opts.all() if "Familienliste" in o.inner_text()][0]
+    fam.locator("input").check()
+    cards.first.locator(".hk-rd-blk").nth(0).get_by_role("button", name="Speichern").click()
+    pg.wait_for_selector(".hk-rd-card .hk-status.ok", timeout=8000)
+    e, *_ = einst(did1)
+    ok(f"Freigaben gespeichert (Listen {e.get('listen')})", sorted(e.get("listen") or []) == sorted([l_ein, l_fam]) and l_mem not in (e.get("listen") or []), e)
+    # Name und Raum
+    blk = cards.first.locator(".hk-rd-blk").nth(3)
+    blk.locator("summary").click()
+    blk.get_by_label("Name").fill("Küche unten")
+    blk.get_by_label("Raum").fill("Wohnküche")
+    blk.get_by_role("button", name="Speichern").click()
+    pg.wait_for_function("() => document.querySelector('.hk-rd-card h4').textContent === 'Küche unten'", timeout=8000)
+    _, name, raum_, _ = einst(did1)
+    ok(f"Name und Raum gespeichert, Titel aktualisiert ({name}, {raum_})", name == "Küche unten" and raum_ == "Wohnküche")
+    blk.get_by_label("Name").fill("")
+    blk.get_by_role("button", name="Speichern").click()
+    ok("leerer Name: Meldung, nichts gespeichert", "darf nicht leer" in blk.inner_text() and einst(did1)[1] == "Küche unten")
+    # Assistent
+    blk = cards.first.locator(".hk-rd-blk").nth(1)
+    blk.locator("summary").click()
+    blk.get_by_label("Aktivierungswort").wait_for(timeout=8000)
+    ph0 = blk.get_by_label("Aktivierungswort").get_attribute("placeholder")
+    blk.get_by_label("Name", exact=True).fill("Marin")
+    ph1 = blk.get_by_label("Aktivierungswort").get_attribute("placeholder")
+    ok(f"Platzhalter des Aktivierungsworts folgt dem Namen ({ph0} -> {ph1})", ph0 == "Hey Saga" and ph1 == "Hey Marin")
+    blk.get_by_label("Tonfall").fill("freundlich und kurz")
+    blk.get_by_label("Aktivierungswort").fill("Hey Marin")
+    blk.get_by_label("Sprache").select_option("th")
+    blk.get_by_role("button", name="Speichern").click()
+    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+    e, *_ = einst(did1)
+    ok(f"Assistent gespeichert (Name, Tonfall, Aktivierungswort, Sprache Thai) ({e})",
+       e.get("assistent") == "Marin" and e.get("tonfall") == "freundlich und kurz" and e.get("wake_word") == "Hey Marin" and e.get("sprache") == "th"
+       and sorted(e.get("listen") or []) == sorted([l_ein, l_fam]), e)
+    # Spracherkennung ueber Saga
+    blk = cards.first.locator(".hk-rd-blk").nth(2)
+    blk.locator("summary").click()
+    sw = blk.locator("input[role=switch]")
+    sw.wait_for(timeout=8000)
+    t2 = blk.inner_text()
+    ok("Schalter aus (Standard), grund_hinweis 'Diktat nur auf dem Gerät' und Knopf zu Einstellungen > Saga",
+       not sw.is_checked() and "Diktat nur auf dem Gerät" in t2 and "Einstellungen › Saga öffnen" in t2, t2)
+    sw.check()
+    pg.wait_for_selector(".hk-ask", timeout=5000)
+    ask = pg.locator(".hk-ask").inner_text()
+    ok("Einschalten fragt mit dem Hinweis nach (Audio verlaesst das Tablet)", "Audio verlässt dann das Tablet" in ask, ask)
+    pg.locator(".hk-ask .btn:not(.btn-primary)").click()
+    pg.wait_for_timeout(400)
+    ok("Abbrechen: bleibt aus", not blk.locator("input[role=switch]").is_checked() and einst(did1)[0].get("whisper_rueckfall") is not True)
+    blk.locator("input[role=switch]").check()
+    pg.wait_for_selector(".hk-ask", timeout=5000)
+    pg.locator(".hk-ask .btn-primary").click()
+    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+    e, *_ = einst(did1)
+    ok("Bestaetigen: an, Zustimmung gespeichert, andere Schluessel bleiben", e.get("whisper_rueckfall") is True and e.get("assistent") == "Marin"
+       and sorted(e.get("listen") or []) == sorted([l_ein, l_fam]), e)
+    shot(pg, "breit-zwischen")
+    # Sperren / Entsperren
+    lock = cards.first.get_by_role("button", name="Sperren", exact=True)
+    lock.click()
+    pg.wait_for_function("() => document.querySelector('.hk-rd-card .hk-rd-pill').textContent === 'Gesperrt'", timeout=8000)
+    ok("Sperren: Status Gesperrt, in der Datenbank", einst(did1)[3] is True)
+    pg.get_by_role("button", name="Entsperren").first.click()
+    pg.wait_for_function("() => document.querySelector('.hk-rd-card .hk-rd-pill').textContent === 'Aktiv'", timeout=8000)
+    ok("Entsperren: wieder Aktiv", einst(did1)[3] is False)
+    # Entkoppeln mit Rueckfrage
+    cards = pg.locator(".hk-rd-card")
+    cards.nth(1).get_by_role("button", name="Entkoppeln").click()
+    pg.wait_for_selector(".hk-ask", timeout=5000)
+    ok("Entkoppeln fragt nach, mit Namen des Displays", "Flur" in pg.locator(".hk-ask").inner_text())
+    pg.locator(".hk-ask .btn:not(.btn-destr)").click()
+    pg.wait_for_timeout(400)
+    ok("Abbrechen: Display bleibt", pg.locator(".hk-rd-card").count() == 2 and einst(did2) is not None)
+    cards.nth(1).get_by_role("button", name="Entkoppeln").click()
+    pg.wait_for_selector(".hk-ask", timeout=5000)
+    pg.locator(".hk-ask .btn-destr").click()
+    pg.wait_for_function("() => document.querySelectorAll('.hk-rd-card').length === 1", timeout=8000)
+    with connect() as c:
+        n = c.execute("SELECT count(*) FROM raum_device WHERE id=?", (did2,)).fetchone()[0]
+    ok("Bestaetigen: Display entkoppelt (Eintrag weg)", n == 0)
+    ok("Koppeln-Knopf fuehrt zum vorhandenen Weg /raum/koppeln", pg.locator("a.btn-primary[href='/raum/koppeln']").count() == 1)
+    # Weg zu Einstellungen > Saga
+    pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(2).locator("summary").click()      # nach dem Neuladen wieder zu
+    pg.get_by_role("button", name="Einstellungen › Saga öffnen").click()
+    pg.wait_for_function("() => document.activeElement && document.activeElement.id === 'hk-saga-dict'", timeout=8000)
+    ok("grund_hinweis-Knopf: Einstellungen > Saga offen, Fokus auf 'Diktat nur auf dem Gerät' (#hk-saga-dict)", True)
+    # fuer die Bilder wieder den alten Stand herstellen: ein zweites Display, Freigaben und Aktivierungswort bleiben
+    raum.anlegen(A, "Flur", "Obergeschoss", app_version="0.3.0")
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET last_seen=?, gesperrt=TRUE, sperrgrund='besitzer' WHERE uid=? AND name='Flur'", (time.time() - 86400 * 3, A))
+    open_settings(pg, "raumdisplay")
+    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+
+
+def szene_schmal(pg):
+    ok("schmal: Bereich Raumdisplays offen", pg.locator(".hk-set-raumdisplay:not([hidden])").count() == 1)
+    ov = pg.evaluate("() => { const d = document.querySelector('.hk-dialog-set .hk-dlg-body'); return { sw: d.scrollWidth, cw: d.clientWidth, doc: document.documentElement.scrollWidth, vw: innerWidth }; }")
+    ok(f"schmal: kein waagerechtes Scrollen ({ov})", ov["sw"] <= ov["cw"] + 1 and ov["doc"] <= ov["vw"] + 1, ov)
+    small = pg.evaluate("""() => [...document.querySelectorAll('.hk-set-raumdisplay .hk-rd-opt, .hk-set-raumdisplay .hk-rd-act .btn, .hk-set-raumdisplay summary')]
+        .map(e => [e.textContent.trim().slice(0, 20), Math.round(e.getBoundingClientRect().height)]).filter(x => x[1] < 40)""")
+    ok(f"schmal: Haken-Zeilen, Knoepfe und Bloecke mindestens 40 px hoch ({small})", not small, small)
+    pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1).locator("summary").click()
+    pg.wait_for_selector(".hk-rd-blk[open] input[type=text]", timeout=8000)
+    ov = pg.evaluate("() => { const d = document.querySelector('.hk-dialog-set .hk-dlg-body'); return d.scrollWidth <= d.clientWidth + 1; }")
+    ok("schmal: auch mit offenem Assistenten-Block kein waagerechtes Scrollen", ov)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        print("\nBROWSER-RAUMDISPLAY FEHLER")
+        sys.exit(1)

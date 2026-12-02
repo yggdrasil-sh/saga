@@ -1193,6 +1193,13 @@ Assistentenname und Tonfall je Display (Besitzer, Sitzung + `X-Saga`): `GET /api
 `{name, tonfall, standard_name, grenzen}`, `PUT … {"name"?: "…", "tonfall"?: "…"}` (je eine Zeile, höchstens 30 bzw.
 200 Zeichen, leerer Name = „Saga“), gespeichert in `raum_device.einstellungen` als `assistent` und `tonfall`.
 
+Sprache und Aktivierungswort je Display (2958, Besitzer): `GET /api/settings/raum/{id}/sprache` → `{sprache, wake_word,
+wake_word_standard, sprachen, grenzen}`, `PUT … {"sprache"?: ""|"de"|"en"|"es"|"ru"|"th", "wake_word"?: "…"}` (leer =
+automatisch bzw. „Hey <Name>“, Aktivierungswort höchstens 40 Zeichen), gespeichert als `sprache` und `wake_word`. Das
+Display liest sie mit `GET /api/raum/v1/einstellungen` → `{assistent, wake_word, wake_word_standard, sprache}`.
+Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
+`raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
+
 ### 15.8 Admin und Betrieb (Kurzfassung)
 
 Admin › KI-Assistent › „Diktat“ (Einstellung `ai_stt`, JSON `GET/PUT /api/ai/stt`, `POST /api/ai/stt/test` auf dem

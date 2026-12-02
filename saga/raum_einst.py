@@ -1,0 +1,92 @@
+"""Raumdisplay: Sprache und Aktivierungswort je Display (Bugs-DB 2958, Plan "Raumdisplay Stufe 1" Abschnitt 1.3).
+
+In raum_device.einstellungen (JSONB, Schreiben nur mit Zusammenfuehren in Postgres - andere Schluessel wie Freigaben,
+Assistentenname, Schalter bleiben, auch bei gleichzeitigen Speichern):
+  sprache    "" (automatisch: Sprache des Besitzerkontos) oder eine Sprache aus raum_ki.LANGS; wirkt auf Sprach-Endpunkt
+             (raum_ki._sprache) und Spracherkennung (raum_hoeren._sprache), beides las diesen Schluessel schon
+  wake_word  Aktivierungswort, hoechstens WAKE_MAX Zeichen; leer = "Hey <Assistentenname>" (Standard). Das Display
+             erkennt es lokal (openWakeWord) - Saga speichert und liefert nur den Wunsch.
+
+Besitzer (Sitzung + X-Saga): GET/PUT /api/settings/raum/{id}/sprache. Display (nur sgr_): GET /api/raum/v1/einstellungen
+-> {assistent, wake_word, wake_word_standard, sprache} (sprache: "" = automatisch) - was das Display lokal braucht."""
+import json
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+from db import connect as _db
+from saga.core import _api_guard, _bad, _body, _json_load, t
+from saga.raum import raum_device
+from saga.raum_ki import LANGS, NAME_MAX, STANDARD_NAME, _line
+
+router = APIRouter()
+
+WAKE_MAX = 40
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+def _einst(uid, did):
+    with _db() as c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
+    if not r:
+        return None
+    return r[0] if isinstance(r[0], dict) else (_json_load(r[0], {}) or {})
+
+
+def _ansicht(e):
+    name = _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME
+    sp = e.get("sprache") if e.get("sprache") in LANGS else ""
+    return {"sprache": sp, "wake_word": _line(e.get("wake_word"), WAKE_MAX), "wake_word_standard": f"Hey {name}",
+            "sprachen": list(LANGS), "grenzen": {"wake_word": WAKE_MAX}}
+
+
+@router.get("/api/settings/raum/{did}/sprache")
+def api_get(did: int, request: Request):
+    """-> {sprache, wake_word, wake_word_standard, sprachen, grenzen}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse(_ansicht(e), headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/sprache")
+async def api_put(did: int, request: Request):
+    """{sprache?: ""|de|en|es|ru|th, wake_word?: Text (leer = Standard)} -> wie GET. Nur die genannten Schluessel, in einer
+    Anweisung (jsonb ||)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if not b or not set(b) <= {"sprache", "wake_word"} or any(not isinstance(v, str) for v in b.values()):
+        return _bad(t("ungültige Anfrage"))
+    teil = {}
+    if "sprache" in b:
+        if b["sprache"] and b["sprache"] not in LANGS:
+            return _bad(t("ungültige Anfrage"))
+        teil["sprache"] = b["sprache"]
+    if "wake_word" in b:
+        w = _line(b["wake_word"], WAKE_MAX + 1)
+        if len(w) > WAKE_MAX:
+            return _bad(t("Text zu lang"))
+        teil["wake_word"] = w
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps(teil), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse(_ansicht(await run_in_threadpool(_einst, uid, did) or {}), headers=_NO_STORE)
+
+
+@router.get("/api/raum/v1/einstellungen")
+async def api_display(dev: dict = Depends(raum_device)):
+    """Fuer das Display: {assistent, wake_word (leer = Standard), wake_word_standard, sprache ("" = automatisch)}."""
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    a = _ansicht(e)
+    return JSONResponse({"assistent": _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME, "wake_word": a["wake_word"],
+                         "wake_word_standard": a["wake_word_standard"], "sprache": a["sprache"]}, headers=_NO_STORE)
