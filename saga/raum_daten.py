@@ -9,6 +9,8 @@ Freigaben je Display in raum_device.einstellungen (JSONB, andere Schluessel blei
     mit art "seite" und zusaetzlich "gruppen" je Ueberschrift; "eintraege" bleibt die flache Liste fuer aeltere Displays),
     dieselben Endpunkte /liste/{id}/eintrag|abhaken und /rueckgaengig. Eintrag-IDs sind Kennungen der Punkte
     (raum_seiten._kennung). Ein Punkt, den es im frischen Stand der Seite nicht mehr gibt -> 409 raum_konflikt.
+  - aufraeumen (3060): Teilmenge von seiten (nur eigene Seiten) - abgehakte Punkte wandern morgens in die Ablage
+    (saga.raum_aufraeumen). seiten ohne aufraeumen im PUT kuerzt aufraeumen auf die neuen seiten.
   - kalender: Kalender der CalDAV-Zugaenge des Besitzers, Kennung wie saga.api_calendar (_cal_key: Zugang + Hash der
     Kalender-Adresse - die Adresse selbst steht nicht darin).
   Schreiben nur ueber die Einstellungen des Besitzers (Sitzung + X-Saga, /api/settings/raum/{id}/freigaben); das
@@ -121,8 +123,12 @@ def _keys(v):
 
 
 def freigaben(dev):
+    """aufraeumen (3060): Checklisten-Seiten, deren abgehakte Punkte saga.raum_aufraeumen morgens in die Ablage verschiebt -
+    nur, solange sie auch unter seiten freigegeben sind."""
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
-    return {"listen": _ints(e.get("listen")), "seiten": _ints(e.get("seiten"), SEITEN_MAX), "kalender": _keys(e.get("kalender"))}
+    seiten = _ints(e.get("seiten"), SEITEN_MAX)
+    return {"listen": _ints(e.get("listen")), "seiten": seiten, "kalender": _keys(e.get("kalender")),
+            "aufraeumen": [i for i in _ints(e.get("aufraeumen"), SEITEN_MAX) if i in seiten]}
 
 
 # --- Listen ----------------------------------------------------------------------------------------------------------
@@ -213,7 +219,8 @@ def _erledigt(dev, pid, alle, freigegeben):
     alt = raum_seiten.seit_lesen(e, pid)
     seit = raum_seiten.seit_abgleich(alt, ids, jetzt)
     stale = isinstance(e.get("erledigt_seit"), dict) and any(k not in {str(i) for i in freigegeben} for k in e["erledigt_seit"])
-    if seit != alt or stale:
+    # 3060: Beginn der Beobachtung fehlt (erster Blick oder Stand vor 3060) -> mit schreiben (raum_aufraeumen braucht ihn)
+    if seit != alt or stale or raum_seiten.beob_lesen(e, pid) is None:
         seit = raum_seiten.seit_speichern(dev["id"], pid, ids, jetzt, freigegeben)
     return raum_seiten.erledigt_sichtbar(alle, seit, raum_seiten.erledigt_min(e), jetzt)
 
@@ -266,6 +273,8 @@ def _listen_zustand(dev):
     # "gerade erledigt" (Schwall). Ohne Eintrag gilt wieder der erste Blick (alles 0 = ausgeblendet).
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
     weg = [k for k in (e.get("erledigt_seit") or {}) if k not in gezeigt] if isinstance(e.get("erledigt_seit"), dict) else []
+    if isinstance(e.get("erledigt_beob"), dict):  # 3060: Beginn der Beobachtung faellt mit dem Eintrag weg
+        weg += [k for k in e["erledigt_beob"] if k not in gezeigt and k not in weg]
     if weg:
         try:
             raum_seiten.seit_vergessen(dev["id"], weg)
@@ -792,8 +801,9 @@ def seiten_auswahl(uid):
             if q is None:
                 continue
             owner, _, title, icon, gesperrt = q
+            # aufraeumen (3060): nur eigene Seiten (geteilte gehoeren jemand anderem - der hat es nicht eingeschaltet)
             out.append({"id": i, "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
-                        "eigene": owner == uid, "bearbeiten": not gesperrt})
+                        "eigene": owner == uid, "bearbeiten": not gesperrt, "aufraeumen": owner == uid})
             if len(out) >= AUSWAHL_MAX:
                 break
     return out
@@ -813,7 +823,8 @@ def _ansicht(uid, dev):
     with _db() as c:
         acc = Access(c, uid)
         sids = {x["id"] for x in sa} | {i for i in fr["seiten"] if raum_seiten.quelle(c, acc, i) is not None}
-    return {"listen": fr["listen"], "seiten": fr["seiten"], "kalender": fr["kalender"],
+    return {"listen": fr["listen"], "seiten": fr["seiten"], "kalender": fr["kalender"], "aufraeumen": fr["aufraeumen"],
+            "aufraeumen_regel": {"uhr": raum_seiten.AUFRAEUMEN_UHR, "frist_h": raum_seiten.AUFRAEUMEN_FRIST_H},
             "auswahl": {"listen": la, "seiten": sa, "kalender": ka},
             # gespeichert, aber gerade nicht verfuegbar (Freigabe entzogen, Zugang entfernt ...) - das Display sieht sie nicht
             "nicht_verfuegbar": {"listen": [i for i in fr["listen"] if i not in lids],
@@ -822,12 +833,14 @@ def _ansicht(uid, dev):
             "grenzen": {"listen": LISTEN_MAX, "seiten": SEITEN_MAX, "kalender": KAL_MAX}}
 
 
-def _pruefen(uid, b):
-    """PUT-Koerper -> {schluessel: werte} (nur listen/seiten/kalender) oder Fehlerantwort. Jede ID muss jetzt in der
-    Auswahl des Besitzers stehen (fremde, unbekannte, ohne Aufgaben-Zuordnung, Seite ohne Schreibrecht oder Checkliste,
-    Gedaechtnis -> 400)."""
+def _pruefen(uid, b, dev):
+    """PUT-Koerper -> {schluessel: werte} (nur listen/seiten/kalender/aufraeumen) oder Fehlerantwort. Jede ID muss jetzt in
+    der Auswahl des Besitzers stehen (fremde, unbekannte, ohne Aufgaben-Zuordnung, Seite ohne Schreibrecht oder Checkliste,
+    Gedaechtnis -> 400). aufraeumen (3060): nur eigene Seiten, die (mit diesem PUT bzw. schon) unter seiten stehen.
+    Aendert der PUT seiten ohne aufraeumen, faellt aus aufraeumen weg, was nicht mehr freigegeben ist (sonst schaltete
+    eine spaetere Wiederfreigabe das Aufraeumen unbemerkt wieder ein)."""
     bad = JSONResponse({"error": t("Unbekannte oder nicht verfügbare Freigabe."), "code": CODE_FREIGABE}, status_code=400)
-    if not b or any(k not in ("listen", "seiten", "kalender") for k in b):
+    if not b or any(k not in ("listen", "seiten", "kalender", "aufraeumen") for k in b):
         return None, _bad(t("ungültige Angabe"))
     teil = {}
     if "seiten" in b:
@@ -865,11 +878,33 @@ def _pruefen(uid, b):
         if any(x not in ok for x in v):
             return None, bad
         teil["kalender"] = v
+    seiten = teil["seiten"] if "seiten" in teil else freigaben(dev)["seiten"]
+    if "aufraeumen" in b:
+        v = b["aufraeumen"]
+        if not isinstance(v, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in v):
+            return None, _bad(t("ungültige Angabe"))
+        v = list(dict.fromkeys(v))
+        if len(v) > SEITEN_MAX:
+            return None, _bad(t("Höchstens {n} Freigaben je Display.", n=SEITEN_MAX))
+        with _db() as c:
+            acc = Access(c, uid)
+            for x in v:
+                q = raum_seiten.quelle(c, acc, x, auswahl=True) if 0 < x < 2 ** 63 and x in seiten else None
+                if q is None or q[0] != uid:
+                    return None, bad
+        teil["aufraeumen"] = v
+    elif "seiten" in teil:
+        alt = _ints((dev.get("einstellungen") or {}).get("aufraeumen"), SEITEN_MAX)
+        if alt:
+            teil["aufraeumen"] = [x for x in alt if x in seiten]
     return teil, None
 
 
 def freigaben_setzen(uid, did, b):
-    teil, err = _pruefen(uid, b)
+    dev0 = _eigenes(uid, did)
+    if dev0 is None:
+        return _bad("not found", 404)
+    teil, err = _pruefen(uid, b, dev0)
     if err is not None:
         return err
     with _db() as c, c:
@@ -887,8 +922,9 @@ def freigaben_setzen(uid, did, b):
 
 @router.get("/api/settings/raum/{did}/freigaben")
 def api_freigaben_get(did: int, request: Request):
-    """-> {listen, seiten, kalender, auswahl: {listen: [{id, titel, icon, eigene, bearbeiten}], seiten: [wie listen],
-    kalender: [{id, name, farbe, zugang}]}, nicht_verfuegbar: {listen, seiten, kalender}, grenzen}"""
+    """-> {listen, seiten, kalender, aufraeumen, aufraeumen_regel: {uhr, frist_h}, auswahl: {listen: [{id, titel, icon,
+    eigene, bearbeiten}], seiten: [wie listen, dazu aufraeumen: bool], kalender: [{id, name, farbe, zugang}]},
+    nicht_verfuegbar: {listen, seiten, kalender}, grenzen}"""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
@@ -900,7 +936,8 @@ def api_freigaben_get(did: int, request: Request):
 
 @router.put("/api/settings/raum/{did}/freigaben")
 async def api_freigaben_put(did: int, request: Request):
-    """{listen?: [db-id], seiten?: [seiten-id], kalender?: [kennung]} - nur die genannten Schluessel werden ersetzt -> wie GET."""
+    """{listen?: [db-id], seiten?: [seiten-id], kalender?: [kennung], aufraeumen?: [seiten-id]} - nur die genannten Schluessel
+    werden ersetzt (seiten ohne aufraeumen kuerzt aufraeumen auf die neuen seiten) -> wie GET."""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)

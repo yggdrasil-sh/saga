@@ -43,7 +43,11 @@ abgehakt wurde:
 Wieder aufgehakte oder verschwundene Punkte fallen aus dem Eintrag (aufhaken -> sofort wieder normal). Geschrieben wird
 nur bei einer Aenderung, hoechstens SEIT_MAX Punkte je Seite (darueber hinaus ungemerkt = ausgeblendet). Die Kennung haengt
 am Text: wer den Text eines abgehakten Punkts aendert (oder ihn in einen anderen Block schiebt), hat fuer das Display
-einen neu abgehakten Punkt - er erscheint noch einmal fuer die Dauer."""
+einen neu abgehakten Punkt - er erscheint noch einmal fuer die Dauer.
+3060: einstellungen["erledigt_beob"] = {<seite>: <zeit>} haelt fest, seit wann das Display die Seite beobachtet (erster
+Blick; Eintraege von vor 3060 bekommen "ab jetzt") - Punkte mit Wert 0 gelten fuer saga.raum_aufraeumen erst ab diesem
+Zeitpunkt als abgehakt. Er faellt mit dem Eintrag weg. Die Ablage "Aus ... entfernt" (user_kv raum.ablage.<id>) ist nie
+freigebbar (quelle)."""
 import hashlib
 import html
 import json
@@ -67,6 +71,8 @@ ERLEDIGT_MIN_MAX = 1440
 ERLEDIGT_ANZEIGE_MAX = 30       # sichtbare erledigte Punkte je Seite im Zustand
 SEIT_MAX = 500                  # gemerkte abgehakte Punkte je Seite und Display
 VERSUCHE = 4                    # Lesen + Speichern, wenn die Seite dazwischen geaendert wurde
+AUFRAEUMEN_UHR = 5              # 3060: abgehakte Punkte markierter Seiten taeglich ab 5:00 Ortszeit des Kontos aufraeumen ...
+AUFRAEUMEN_FRIST_H = 8          # ... wenn sie mindestens so viele Stunden abgehakt sind (saga.raum_aufraeumen)
 
 
 class Fehler(Exception):
@@ -85,6 +91,16 @@ def unter_gedaechtnis(c, nid):
         "SELECT n.id, n.parent_id, up.d + 1 FROM note n JOIN up ON n.id = up.parent_id WHERE up.d < ?) "
         "SELECT 1 FROM up WHERE CAST(id AS TEXT) IN (SELECT v FROM user_kv WHERE k IN ('memory.db', 'memory.core')) LIMIT 1",
         (nid, UP_MAX)).fetchone())
+
+
+def ablage_merker(nid):
+    """user_kv-Schluessel, der eine Seite als Ablage "Aus ... entfernt" kennzeichnet (3060, saga.raum_aufraeumen)."""
+    return f"raum.ablage.{nid}"
+
+
+def ist_ablage(c, owner, nid):
+    """Ist nid eine Ablage abgehakter Punkte (3060)? Sie wird nie als Display-Liste angeboten und nie aufgeraeumt."""
+    return bool(c.execute("SELECT 1 FROM user_kv WHERE uid=? AND k=?", (owner, ablage_merker(nid))).fetchone())
 
 
 def _klar(s, n=TEXT_MAX):
@@ -107,6 +123,8 @@ def quelle(c, acc, pid, auswahl=False):
     if not r or r[0] != "page" or r[1] != "blocks" or r[2] or r[3] is not None or r[7] == "database":
         return None
     if unter_gedaechtnis(c, pid):
+        return None
+    if ist_ablage(c, owner, pid):               # 3060: Ablage "Aus ... entfernt" nie als Display-Liste
         return None
     if auswahl:
         try:
@@ -258,10 +276,19 @@ def seit_lesen(e, pid):
     return x if isinstance(x, dict) else None
 
 
+def beob_lesen(e, pid):
+    """-> Zeitpunkt, seit dem dieses Display die Seite beobachtet (einstellungen["erledigt_beob"], 3060), oder None."""
+    d = e.get("erledigt_beob") if isinstance(e, dict) else None
+    v = d.get(str(pid)) if isinstance(d, dict) else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
 def seit_speichern(did, pid, ids, jetzt, freigegeben):
     """Eintrag der Seite neu berechnen und nur bei Aenderung schreiben (eine Zeile gesperrt: gleichzeitige /zustand
     desselben Displays gehen nicht verloren, andere Schluessel bleiben - jsonb in einer Anweisung). Eintraege von
-    Seiten ohne Freigabe fallen weg. -> der gueltige Eintrag."""
+    Seiten ohne Freigabe fallen weg. -> der gueltige Eintrag.
+    3060: dazu einstellungen["erledigt_beob"][seite] = Beginn der Beobachtung (erster Blick; fehlt er bei einem schon
+    vorhandenen Eintrag - Stand vor 3060 -, gilt ab jetzt). Er faellt mit dem Eintrag weg (seit_vergessen, ohne Freigabe)."""
     with _db() as c, c:
         r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? FOR UPDATE", (did,)).fetchone()
         if not r:
@@ -270,21 +297,34 @@ def seit_speichern(did, pid, ids, jetzt, freigegeben):
         alt = seit_lesen(e, pid)
         neu = seit_abgleich(alt, ids, jetzt)
         alle_seit = e.get("erledigt_seit") if isinstance(e.get("erledigt_seit"), dict) else {}
-        weg = [k for k in alle_seit if k not in {str(i) for i in freigegeben}]
+        alle_beob = e.get("erledigt_beob") if isinstance(e.get("erledigt_beob"), dict) else {}
+        frei = {str(i) for i in freigegeben}
+        weg = [k for k in alle_seit if k not in frei]
+        beob_weg = [k for k in alle_beob if k not in frei]
+        beob_neu = {} if beob_lesen(e, pid) is not None else {str(pid): int(jetzt)}
         if alt != neu or weg:
             c.execute("UPDATE raum_device SET einstellungen = jsonb_set(COALESCE(einstellungen, '{}'::jsonb), '{erledigt_seit}', "
                       "((COALESCE(einstellungen->'erledigt_seit', '{}'::jsonb) || ?::jsonb) - ?::text[]), true) WHERE id=?",
                       (json.dumps({str(pid): neu}), weg, did))
+        if beob_neu or beob_weg:
+            c.execute("UPDATE raum_device SET einstellungen = jsonb_set(COALESCE(einstellungen, '{}'::jsonb), '{erledigt_beob}', "
+                      "((CASE WHEN jsonb_typeof(einstellungen->'erledigt_beob') = 'object' THEN einstellungen->'erledigt_beob' "
+                      "ELSE '{}'::jsonb END || ?::jsonb) - ?::text[]), true) WHERE id=?",
+                      (json.dumps(beob_neu), beob_weg, did))
         return neu
 
 
 def seit_vergessen(did, seiten):
-    """Eintraege dieser Seiten (Kennungen als Text) aus einstellungen["erledigt_seit"] entfernen (eine Anweisung, andere
-    Schluessel bleiben)."""
+    """Eintraege dieser Seiten (Kennungen als Text) aus einstellungen["erledigt_seit"] und den Beginn ihrer Beobachtung
+    (erledigt_beob, 3060) entfernen (je eine Anweisung, andere Schluessel bleiben)."""
+    weg = [str(x) for x in seiten]
     with _db() as c, c:
         c.execute("UPDATE raum_device SET einstellungen = jsonb_set(einstellungen, '{erledigt_seit}', "
                   "(einstellungen->'erledigt_seit') - ?::text[]) WHERE id=? AND jsonb_typeof(einstellungen->'erledigt_seit') = 'object'",
-                  ([str(x) for x in seiten], did))
+                  (weg, did))
+        c.execute("UPDATE raum_device SET einstellungen = jsonb_set(einstellungen, '{erledigt_beob}', "
+                  "(einstellungen->'erledigt_beob') - ?::text[]) WHERE id=? AND jsonb_typeof(einstellungen->'erledigt_beob') = 'object'",
+                  (weg, did))
 
 
 def haken_gemerkt(did, pid, kennung, jetzt):
@@ -373,9 +413,10 @@ def rubriken(blocks):
 
 
 # --- Schreiben -------------------------------------------------------------------------------------------------------
-def _aendern(uid, owner, pid, origin, fn):
+def _aendern(uid, owner, pid, origin, fn, keep_version=False):
     """fn(bloecke) aendert in place und liefert ein dict (mit "unveraendert": True -> nichts speichern). Frisch gelesen,
-    mit genau dieser Revision gespeichert; 409 dazwischen -> mit neuem Stand von vorn."""
+    mit genau dieser Revision gespeichert; 409 dazwischen -> mit neuem Stand von vorn. keep_version (3060, Aufraeumen):
+    den Stand davor immer als Version sichern (ohne 5-Minuten-Drossel)."""
     from saga.pages import CLIENT_CAPS, _note_update, _Reply
     for _ in range(VERSUCHE):
         with _db() as c:
@@ -387,7 +428,8 @@ def _aendern(uid, owner, pid, origin, fn):
             return res
         body = json.dumps({"blocks": blocks}, ensure_ascii=False)
         try:
-            r = _note_update(uid, pid, {"body": body, "format": "blocks", "rev": rev}, origin, caps=CLIENT_CAPS - {"sync1"})
+            r = _note_update(uid, pid, {"body": body, "format": "blocks", "rev": rev}, origin, caps=CLIENT_CAPS - {"sync1"},
+                             keep_version=keep_version)
         except _Reply as ex:
             r = ex.resp
         st = getattr(r, "status_code", 500)

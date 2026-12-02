@@ -47,6 +47,8 @@ case $RN in
   # 2961: Attrappe der Anthropic-API (tests/fakeanthropic.py, startet die Reihe) - nur Loopback wird angenommen;
   # das Paket anthropic kommt ueber UMG_PYX (Reihe) und UMG_SENV=PYTHONPATH=... (Server), wenn es nicht im venv liegt
   raumdisplay_sprache.py|raumdisplay_kontingent.py) REIHE_ENV=(SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298) ;;
+  # 3060: die Reihe loest das Aufraeumen selbst aus (gestellte Uhr) - der Takt des Servers bleibt aus
+  raumdisplay_aufraeumen.py) REIHE_ENV=(SAGA_RAUM_AUFRAEUMEN=0) ;;
 esac
 # 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
 # ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0

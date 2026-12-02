@@ -6267,6 +6267,10 @@
  "4 Stunden": "4 horas",
  "12 Stunden": "12 horas",
  "Erledigte Punkte zeigen für": "Mostrar elementos completados durante",
- "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert.": "Los elementos marcados de las páginas de lista siguen visibles, tachados, durante este tiempo y luego se desvanecen. La página en sí nunca se modifica.",
- "Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.": "Anthropic indica que esta clave no tiene saldo o ha alcanzado un límite de gasto. Revisa la facturación y los límites en la consola de Anthropic; hasta entonces el asistente de voz no responderá."
+ "Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.": "Anthropic indica que esta clave no tiene saldo o ha alcanzado un límite de gasto. Revisa la facturación y los límites en la consola de Anthropic; hasta entonces el asistente de voz no responderá.",
+ "Aus {titel} entfernt": "Quitado de {titel}",
+ "Entfernt am {datum}": "Quitado el {datum}",
+ "Abgehakte Punkte morgens aufräumen": "Quitar por la mañana los puntos marcados",
+ "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.": "Los puntos marcados se mueven a «{ablage}» (una subpágina) por la mañana a las {uhr}:00 si llevan al menos {h} horas marcados. Los puntos abiertos y los encabezados se quedan.",
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Los puntos marcados de las páginas con listas de verificación siguen visibles tachados durante este tiempo y luego desaparecen. Esto no cambia la página; solo «Quitar por la mañana los puntos marcados» en Usos compartidos los mueve."
 }

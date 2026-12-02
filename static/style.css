@@ -3713,6 +3713,8 @@ p.hk-rd-warn{color:var(--warn)}
 .hk-rd-opt input{flex:none;margin:.2rem 0 0;width:1.15rem;height:1.15rem;accent-color:var(--accent)}
 .hk-rd-opt-t{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .hk-rd-opt-t small{color:var(--muted);font-size:var(--fs-sm)}
+.hk-rd-auf{padding-left:1.75rem;min-height:2.75rem;border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent)}
+.hk-rd-auf:has(input:disabled){opacity:.6;cursor:default}
 .hk-rd-dot{flex:none;width:.8rem;height:.8rem;border-radius:50%;margin-top:.3rem}
 .hk-rd textarea.hk-in{resize:vertical;min-height:3.2rem;font:inherit}
 @media (max-width:760px),(pointer:coarse){.hk-rd .btn,.hk-rd-blk>summary{min-height:2.75rem;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}

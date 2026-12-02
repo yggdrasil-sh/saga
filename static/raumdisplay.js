@@ -74,11 +74,23 @@
       var sw = el('div', 'hk-rd-opts'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', T('Checklisten-Seiten'));
       box.appendChild(sw);
       if (!ss.length) sw.appendChild(el('p', 'hk-hint', T('Keine Seite mit Checkliste gefunden.')));
+      var regel = d.aufraeumen_regel || { uhr: 5, frist_h: 8 };
       ss.forEach(function (x) {
         var sub = [];
         if (!x.eigene) sub.push(T('geteilt'));
         if (!x.bearbeiten) sub.push(T('gesperrt – Abhaken und Anlegen geht hier nicht'));
-        sw.appendChild(opt(x.id, x.titel, sub.join(' · '), (d.seiten || []).indexOf(x.id) >= 0));
+        var an = (d.seiten || []).indexOf(x.id) >= 0, o = opt(x.id, x.titel, sub.join(' · '), an);
+        sw.appendChild(o);
+        if (!x.aufraeumen) return;                      // 3060: nur eigene Seiten (Schalter je Seite, Standard aus)
+        var row = el('label', 'hk-avset-row hk-rd-auf'), cb = el('input', 'hk-switch hk-rd-auf-sw');
+        cb.type = 'checkbox'; cb.setAttribute('role', 'switch'); cb.id = 'hk-rd-auf-' + did + '-' + x.id; row.htmlFor = cb.id;
+        cb.dataset.seite = x.id; cb.checked = an && (d.aufraeumen || []).indexOf(x.id) >= 0; cb.disabled = !an;
+        var tx = el('span', 'hk-rd-opt-t');
+        tx.appendChild(el('span', null, T('Abgehakte Punkte morgens aufräumen')));
+        tx.appendChild(el('small', null, T('Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.',
+          { uhr: regel.uhr, h: regel.frist_h, ablage: T('Aus {titel} entfernt', { titel: x.titel }) })));
+        row.appendChild(tx); row.appendChild(cb); sw.appendChild(row);
+        o.querySelector('input').addEventListener('change', function () { cb.disabled = !this.checked; if (!this.checked) cb.checked = false; });
       });
       box.appendChild(el('h5', null, T('Kalender')));
       box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die Termine der nächsten Tage – es kann nichts ändern. Alle, die vor dem Display stehen, sehen sie.')));
@@ -90,9 +102,10 @@
       if (gone) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('{n} gespeicherte {n:Freigabe|Freigaben} gerade nicht verfügbar (Zugriff entzogen oder Kalender entfernt). Das Display sieht sie nicht; beim Speichern werden sie entfernt.', { n: gone })));
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
-        function ids(w, num) { return Array.prototype.map.call(w.querySelectorAll('input:checked'), function (c) { return num ? +c.value : c.value; }); }
+        function ids(w, num) { return Array.prototype.map.call(w.querySelectorAll('.hk-rd-opt > input:checked'), function (c) { return num ? +c.value : c.value; }); }
+        var auf = Array.prototype.map.call(sw.querySelectorAll('input.hk-rd-auf-sw:checked'), function (c) { return +c.dataset.seite; });
         sv.disabled = true; status(msg, '');
-        api('PUT', '/api/settings/raum/' + did + '/freigaben', { listen: ids(lw, true), seiten: ids(sw, true), kalender: ids(kw, false) }).then(function (x) {
+        api('PUT', '/api/settings/raum/' + did + '/freigaben', { listen: ids(lw, true), seiten: ids(sw, true), kalender: ids(kw, false), aufraeumen: auf }).then(function (x) {
           d = x; render(); status(msg, T('✓ Gespeichert'), 'ok');
         }, function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
       });
@@ -144,7 +157,7 @@
       EO.forEach(function (x) { var op = el('option', null, x[1]); op.value = x[0]; esel.appendChild(op); });
       esel.value = er.erledigt_min;
       box.appendChild(field(T('Erledigte Punkte zeigen für'), esel));
-      box.appendChild(el('p', 'hk-hint', T('Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert.')));
+      box.appendChild(el('p', 'hk-hint', T('Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.')));
       var fl = el('label', 'hk-avset-row'), fsw = el('input', 'hk-switch'); fsw.type = 'checkbox'; fsw.setAttribute('role', 'switch');
       fsw.id = pre + 'folge'; fsw.checked = !!fm.folgemodus; fl.htmlFor = fsw.id;
       fl.appendChild(el('span', null, T('Nach einer Antwort weiter zuhören'))); fl.appendChild(fsw); box.appendChild(fl);

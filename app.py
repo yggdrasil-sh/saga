@@ -35,6 +35,7 @@ from saga import raum_hoeren                # 2972: Raumdisplay - Spracherkennun
 from saga import raum_ki                    # 2961: Raumdisplay - Sprach-Endpunkt (Anthropic, Werkzeug-Schleife)
 from saga import raum_einst                 # 2958: Raumdisplay - Sprache und Aktivierungswort je Display
 from saga import raum_konto                 # 2963: Raumdisplay - KI-Verbrauch und eigener Anthropic-Schluessel je Konto
+from saga import raum_aufraeumen            # 3060: Raumdisplay - abgehakte Punkte markierter Seiten morgens in die Ablage
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
 from saga import fed_collab                 # 2.5 (P3-E7): live mitschreiben ueber Servergrenzen (collab1)
@@ -113,6 +114,7 @@ async def lifespan(_app):
     backups.start()                                          # verschluesselte Backups auf WebDAV/Nextcloud (2.3, Zeitplan)
     userbackup.start()                                       # persoenliche Backups je Konto (2.3, Zeitplan)
     tasksrc.start()                                          # 2.5 (Paket 7): taegliche Zusammenfassung task.due
+    raum_aufraeumen.register()                               # 3060: am selben Takt - Raumdisplay-Listen morgens aufraeumen
     webhooks.start()                                         # 2.5: Webhook-Zustellung (Ausgangskorb webhook_delivery)
     mentions.start()                                         # 2.5 (P6-5): Erwaehnungen entprellt mitteilen
     ai_task.register()                                       # 2.6 (K-A6): Runner ai.task (schon beim Import, hier ausdruecklich)

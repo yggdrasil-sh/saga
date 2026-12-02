@@ -100,7 +100,6 @@
  "Abgebrochen – es wurde kein Passkey angelegt.": "Отменено – ключ доступа не создан.",
  "Abgebrochen – nichts ist passiert.": "Отменено — ничего не произошло.",
  "Abgebrochen.": "Отменено.",
- "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert.": "Отмеченные пункты страниц-чек-листов остаются видны зачёркнутыми на это время, затем исчезают. Сама страница при этом не меняется.",
  "abgelaufen": "истёк",
  "Abgelaufen – bei Bedarf einen neuen Code erzeugen.": "Срок истёк – при необходимости создай новый код.",
  "Abgelaufen – bitte neu erzeugen.": "Срок истёк — создайте заново.",
@@ -6268,5 +6267,10 @@
  "Der Block ist keine Schaltflächen-Leiste.": "Этот блок не является панелью кнопок.",
  "Höchstens {n} Schaltflächen je Leiste.": "Не более {n} кнопок на панели.",
  "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "Кнопки {n} нет (нумерация с 0).",
- "Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.": "Anthropic сообщает, что на этом ключе нет средств или достигнут лимит расходов. Проверьте оплату и лимиты в консоли Anthropic – до тех пор голосовой помощник не отвечает."
+ "Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.": "Anthropic сообщает, что на этом ключе нет средств или достигнут лимит расходов. Проверьте оплату и лимиты в консоли Anthropic – до тех пор голосовой помощник не отвечает.",
+ "Aus {titel} entfernt": "Удалено из {titel}",
+ "Entfernt am {datum}": "Удалено {datum}",
+ "Abgehakte Punkte morgens aufräumen": "Убирать отмеченные пункты по утрам",
+ "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.": "Отмеченные пункты утром в {uhr}:00 переносятся в «{ablage}» (подстраница), если они отмечены не менее {h} часов. Открытые пункты и заголовки остаются.",
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Отмеченные пункты страниц с чек-листами остаются видимыми зачёркнутыми столько времени, а затем исчезают. Сама страница при этом не меняется – переносит их только «Убирать отмеченные пункты по утрам» в разделе «Общий доступ»."
 }

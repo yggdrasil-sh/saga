@@ -20,6 +20,18 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: abgehakte Punkte morgens wirklich von der Liste nehmen (3060):** Je Checklisten-Seite lässt sich in
+  Einstellungen › Raumdisplays › Freigaben „Abgehakte Punkte morgens aufräumen“ einschalten (Standard aus, nur eigene Seiten;
+  geteilte, gesperrte, Gedächtnis- und Papierkorb-Seiten nie). Dann verschiebt Saga täglich ab 5:00 Ortszeit des Kontos alle
+  Punkte, die seit mindestens 8 Stunden abgehakt sind, in die Unterseite „Aus <Titel> entfernt“ (unter einer Datumsüberschrift
+  und den Rubriken der Liste). Erst gesichert, dann entfernt: Die Punkte werden zuerst an die Ablage angehängt, danach wird die
+  Liste frisch gelesen und nur genau diese, weiterhin abgehakten, unveränderten Punkte werden entfernt (Seitenstand `rev`,
+  Version des Stands davor, `updated_by` = Konto). Ein inzwischen wieder geöffneter Punkt bleibt immer stehen; scheitert der
+  zweite Schritt, steht ein Punkt höchstens doppelt. Punkte mit offenen Unterpunkten bleiben, Überschriften auch. Den
+  Zeitpunkt des Abhakens kennt Saga aus der Beobachtung der aktiven Displays; ohne Display, das die Seite gerade beobachtet,
+  wird nichts aufgeräumt. Ein verpasster Lauf (Server um 5:00 aus) wird nachgeholt; mehrere Worker räumen nicht doppelt
+  (Sperre, Merker je Seite und Tag). Wiederherstellen: zurückverschieben oder per Sprache neu auf die Liste setzen. Keine
+  Migration (Schalter und Beobachtungsbeginn in den Display-Einstellungen, Merker in `user_kv`).
 - **Raumdisplay: Einträge nicht doppelt anlegen (3044, Befund Küchentest):** Per Sprache (Schnellweg und KI-Werkzeug
   `liste_hinzufuegen`) und über `POST /api/raum/v1/liste/{id}/eintrag` prüft Saga vor dem Anlegen, ob der Eintrag schon
   **offen** auf der Liste steht (Groß/Klein, Satzzeichen, Leerraum, Umlaut und einfache Pluralendungen: „Eier“ = „Ei“,

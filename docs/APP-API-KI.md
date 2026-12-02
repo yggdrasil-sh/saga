@@ -1281,6 +1281,12 @@ Sekunden, Seitenreihenfolge, höchstens 30) und `rubriken_folge` (Rubriken in Se
 Die Dauer je Display steht in `erledigt_min` der Display-Einstellungen (Standard 60, 0 bis 1440, `GET/PUT
 /api/settings/raum/{id}/erledigt`). `POST /api/raum/v1/liste/{id}/oeffnen` mit `{eintrag}` macht einen abgehakten Punkt wieder offen
 (`{ok, schon_offen}`; nur Checklisten-Seiten, sonst 404). Die Seite wird durch `/zustand` nie geschrieben.
+Aufräumen (3060): Freigabe-Schlüssel `aufraeumen: [id]` (nur eigene Seiten, die auch unter `seiten` stehen, sonst 400
+`raum_freigabe_ungueltig`; `seiten` ohne `aufraeumen` kürzt `aufraeumen` auf die neuen `seiten`). Die Antwort trägt
+`aufraeumen`, `aufraeumen_regel: {uhr: 5, frist_h: 8}` und je Auswahl-Seite `aufraeumen` (true = eigene Seite). Der Server
+verschiebt dann täglich ab 5:00 Ortszeit des Kontos Punkte, die seit mindestens 8 h abgehakt sind (Zeitpunkt aus der Beobachtung
+der aktiven Displays; `erledigt_beob` = Beginn der Beobachtung je Seite), in die Unterseite „Aus <Titel> entfernt“ – eine normale
+Seitenbearbeitung (Version, `rev`, Live-Kanal); die Apps bekommen sie wie jede andere Änderung. Für Displays ändert sich nichts.
 
 ### 15.8 Admin und Betrieb (Kurzfassung)
 

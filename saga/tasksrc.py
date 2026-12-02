@@ -829,6 +829,9 @@ def _render(c, uid, item, d):
 notify.RENDER[DIGEST_KIND] = _render
 
 _thread = {"t": None, "stop": False, "ev": threading.Event()}
+# Weitere taegliche Aufgaben nach Ortszeit des Kontos haengen sich an diesen Takt (fn() ohne Argumente, eigener try je
+# Aufgabe; Bereiche darueber registrieren sich beim Import - z. B. saga.raum_aufraeumen, Bugs-DB 3060)
+TAKT = []
 
 
 def _loop():
@@ -837,6 +840,13 @@ def _loop():
             digest_run()
         except Exception as ex:  # noqa: BLE001 - Datenbank kurz weg
             print(f"task.due: {type(ex).__name__}: {ex}", flush=True)
+        for fn in list(TAKT):
+            if _thread["stop"]:
+                break
+            try:
+                fn()
+            except Exception as ex:  # noqa: BLE001 - eine Aufgabe haelt die anderen nicht auf
+                print(f"takt {getattr(fn, '__module__', '?')}: {type(ex).__name__}", flush=True)
         _thread["ev"].wait(TICK)
 
 

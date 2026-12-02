@@ -5,6 +5,7 @@ Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat n
 - Eintrag in der Gruppe Verbindungen, Hinweistext (Notizen/Datenbanken/Chats/Gedaechtnis nie freigebbar), je Display Status,
   zuletzt gesehen, App-Version, Raum; Gedaechtnis-Datenbank fehlt in der Auswahl; "nur lesen" und "geteilt" stehen dabei.
 - Checklisten-Seiten (3044): nur die Seite mit Checkliste in der Auswahl, die ohne fehlt; mit den Listen gespeichert.
+  Schalter "Abgehakte Punkte morgens aufraeumen" (3060): aus und gesperrt, bis die Seite freigegeben ist; gespeichert.
 - Freigaben speichern (Haken, Speichern -> in der Datenbank), Name/Raum, Assistent mit Aktivierungswort und Sprache (Thai),
   Sperren/Entsperren, Entkoppeln mit Rueckfrage (Abbrechen aendert nichts), Schalter Spracherkennung ueber Saga: Rueckfrage mit
   Hinweis, grund_hinweis mit Knopf zu Einstellungen > Saga (Fokus auf #hk-saga-dict).
@@ -223,12 +224,23 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     sopts = pg.locator(".hk-rd-card").first.locator(".hk-rd-opts[aria-label='Checklisten-Seiten'] .hk-rd-opt")
     snames = [o.inner_text() for o in sopts.all()]
     ok(f"Checklisten-Seiten: nur die Seite mit Checkliste ({snames})", len(snames) == 1 and "Einkaufszettel" in snames[0], snames)
+    # 3060: Schalter "morgens aufraeumen" je eigener Seite - erst nach dem Haken bei der Seite bedienbar, Standard aus
+    auf = cards.first.locator(".hk-rd-opts[aria-label='Checklisten-Seiten'] .hk-rd-auf input")
+    ok(f"Aufraeumen-Schalter: einer, aus und gesperrt, solange die Seite nicht freigegeben ist ({auf.count()})",
+       auf.count() == 1 and not auf.is_checked() and auf.is_disabled())
+    hinweis = cards.first.locator(".hk-rd-auf").inner_text()
+    ok("... Hinweis nennt 5 Uhr und die Ablage", "um 5 Uhr" in hinweis and "„Aus Einkaufszettel entfernt“" in hinweis, hinweis)
     sopts.nth(0).locator("input").check()
+    ok("... nach dem Haken bei der Seite bedienbar", auf.is_enabled() and not auf.is_checked())
+    auf.check()
     cards.first.locator(".hk-rd-blk").nth(0).get_by_role("button", name="Speichern").click()
     pg.wait_for_selector(".hk-rd-card .hk-status.ok", timeout=8000)
     e, *_ = einst(did1)
-    ok(f"Freigaben gespeichert (Listen {e.get('listen')}, Seiten {e.get('seiten')})", sorted(e.get("listen") or []) == sorted([l_ein, l_fam])
-       and l_mem not in (e.get("listen") or []) and e.get("seiten") == [p_zettel], e)
+    ok(f"Freigaben gespeichert (Listen {e.get('listen')}, Seiten {e.get('seiten')}, aufraeumen {e.get('aufraeumen')})",
+       sorted(e.get("listen") or []) == sorted([l_ein, l_fam]) and l_mem not in (e.get("listen") or []) and e.get("seiten") == [p_zettel]
+       and e.get("aufraeumen") == [p_zettel], e)
+    auf = cards.first.locator(".hk-rd-opts[aria-label='Checklisten-Seiten'] .hk-rd-auf input")
+    ok("... nach dem Speichern weiter eingeschaltet", auf.is_checked() and auf.is_enabled())
     # Name und Raum
     blk = cards.first.locator(".hk-rd-blk").nth(3)
     blk.locator("summary").click()

@@ -6267,6 +6267,10 @@
  "4 Stunden": "4 hours",
  "12 Stunden": "12 hours",
  "Erledigte Punkte zeigen für": "Show completed items for",
- "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert.": "Checked items from checklist pages stay visible, crossed out, for this long and then fade away. The page itself is never changed.",
- "Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.": "Anthropic reports no credit or a spend limit reached for this key. Please check billing and limits in the Anthropic Console – until then the voice assistant won't answer."
+ "Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.": "Anthropic reports no credit or a spend limit reached for this key. Please check billing and limits in the Anthropic Console – until then the voice assistant won't answer.",
+ "Aus {titel} entfernt": "Removed from {titel}",
+ "Entfernt am {datum}": "Removed on {datum}",
+ "Abgehakte Punkte morgens aufräumen": "Clear checked items in the morning",
+ "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.": "Checked items are moved to “{ablage}” (a subpage) at {uhr}:00 in the morning once they have been checked for at least {h} hours. Open items and headings stay.",
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Checked items on checklist pages stay visible, struck through, for this long and then fade out. This does not change the page itself – only “Clear checked items in the morning” under Shares moves them."
 }
