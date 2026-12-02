@@ -53,6 +53,7 @@ A, BB, C, R = "rs-anna", "rs-bert", "rs-cora", "rs-rita"
 USERS = (A, BB, C, R)
 GROUP = "rs-gruppe"
 MARK = "rsm" + secrets.token_hex(3)          # Listentexte (duerfen nicht ins Log)
+WS_MARK = "rsw" + secrets.token_hex(3)       # Meldungstext der API bei Schluessel ohne Workspace (nie ins Log, 3017)
 RAD = os.environ.get("HK_TEST_CALDAV", "")
 RAD_AUTH = ("test", "geheim-app-pw-123")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -534,14 +535,14 @@ def part_fehler(tok):
     ok(f"... Kontingent zurueckgegeben ({u0} -> {units(A)['units']})", units(A)["units"] == u0)
     # 3017: Schluessel ohne Workspace (400 invalid_request_error) -> grund schluessel, eigener Satz, anderer 400 bleibt dienst
     ws = ("This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header "
-          "SECRETTEXT")
+          + WS_MARK)
     reset()
     skript({"status": 400, "typ": "invalid_request_error", "nachricht": ws})
     s, d, txt, _ = sprich(tok, "Hallo")
     ok(f"API 400 ohne Workspace -> 502 raum_ki_fehler, grund schluessel, eigener Satz ohne Interna ({s}, {d.get('grund')})",
        s == 502 and code(d) == raum_ki.CODE_FEHLER and d.get("grund") == "schluessel"
        and d.get("sagen") == "Der Sprachassistent ist gerade nicht richtig eingerichtet." and KEY not in txt
-       and "workspace" not in txt.lower() and "SECRETTEXT" not in txt, d)
+       and "workspace" not in txt.lower() and WS_MARK not in txt, d)
     ok(f"... Kontingent zurueckgegeben ({u0} -> {units(A)['units']})", units(A)["units"] == u0)
     reset()
     skript({"status": 400, "typ": "invalid_request_error", "nachricht": "messages: Eingabe ungueltig"})
@@ -677,11 +678,13 @@ def part_datenschutz(tok, l_ein):
     logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
     if logf and os.path.exists(logf):
         log = open(logf, encoding="utf-8", errors="replace").read()
-        bad = [x for x in (m_eintrag, m_nur, MARK, KEY, "Hafermilch", "Geheimeintrag") if x in log]
+        bad = [x for x in (m_eintrag, m_nur, MARK, KEY, "Hafermilch", "Geheimeintrag", WS_MARK, "anthropic-workspace-id") if x in log]
         ok(f"Server-Log ohne Marker, Listentexte und Schluessel ({bad})", not bad, [ln for ln in log.splitlines() if any(b in ln for b in bad)][:3])
         lines = [ln for ln in log.splitlines() if ln.startswith("raum_ki:")]
         ok(f"Logzeilen raum_ki nur mit Kennzahlen ({lines[-3:]})", all(m_eintrag not in ln and "Hallo" not in ln for ln in lines))
         ok(f"keine Tracebacks im Server-Log ({log.count('Traceback')})", "Traceback" not in log)
+        ok("Schluessel ohne Workspace: eigene Logzeile ohne Meldungstext (3017)",
+           any(ln.startswith("raum_ki:") and "Schluessel ohne Workspace" in ln for ln in log.splitlines()))
     else:
         skip("Server-Log: kein SAGA_SERVER_LOG")
     with connect() as c:
