@@ -545,6 +545,36 @@ def teil_rechte(did, tok, p, tok_c, did_c):
        s0 == 200 and liste_in(d, pid) is None and s2 == 404 and code(r2) == RD.CODE_NICHT_GEFUNDEN and s3 == 404, (r2, r3))
 
 
+def teil_kaputt():
+    """Unlesbarer gespeicherter Inhalt (z. B. beschaedigte Wiederherstellung): nie aus einem leeren Stand schreiben -
+    weder Abhaken noch Hinzufuegen ("Sonstiges" anlegen) ersetzt die Seite; Zustand und Auswahl laufen weiter (kein 500)."""
+    from saga import raum, raum_seiten as RS
+    pid = mkpage(A, "Kaputt", [kopf("Obst"), liste(("Kiwi", False))])
+    roh = ('{"blocks": [{"id": "k1", "type": "paragraph", "data": {"text": "Rest bleibt"}}, '
+           '{"id": "k2", "type": "list", "data": {"style": "checklist", "items": [')          # abgeschnitten
+    with connect() as c, c:
+        c.execute("UPDATE note SET body=? WHERE id=?", (roh, pid))
+
+    def body():
+        with connect() as c:
+            return c.execute("SELECT body FROM note WHERE id=?", (pid,)).fetchone()[0]
+    did_k, tok_k = raum.anlegen(A, "Kaputt")
+    einst_setzen(did_k, {"seiten": [pid]})
+    s, d, _ = zustand(tok_k)
+    s2, r2, _ = eintrag(tok_k, pid, f"Birne {MARK}")
+    ok(f"unlesbarer Inhalt: Zustand ohne die Seite, Eintrag abgelehnt, Inhalt unveraendert ({s}, {s2})",
+       s == 200 and liste_in(d, pid) is None and s2 != 200 and body() == roh, (s2, r2, body()[:200]))
+    try:
+        RS.hinzufuegen(A, A, pid, "Birne", "", "raum:test")
+        art = None
+    except RS.Fehler as ex:
+        art = ex.art
+    ok(f"... raum_seiten.hinzufuegen -> Fehler, nichts geschrieben ({art})", art is not None and body() == roh, body()[:200])
+    s3, d3, _ = call("GET", f"/api/settings/raum/{did_k}/freigaben", A)
+    ok(f"... Einstellungen: Auswahl ohne die Seite, kein 500 ({s3})",
+       s3 == 200 and pid not in [x["id"] for x in (d3.get("auswahl") or {}).get("seiten") or []], d3)
+
+
 def teil_sprache(tok, pid):
     """Schnellweg ohne Schluessel ueber HTTP (nur diese Seite freigegeben)."""
     def sprich(text):
@@ -632,6 +662,7 @@ def run():
     teil_abhaken(tok, p, d)
     teil_konflikte(tok, p)
     teil_hinzufuegen(tok, p)
+    teil_kaputt()
     did_s, tok_s = raum.anlegen(A, "Sprache")
     einst_setzen(did_s, {"seiten": [p["ein"]]})
     teil_sprache(tok_s, p["ein"])

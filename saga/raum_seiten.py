@@ -90,7 +90,10 @@ def quelle(c, acc, pid, auswahl=False):
     if unter_gedaechtnis(c, pid):
         return None
     if auswahl:
-        blocks, _, _ = laden(c, owner, pid)
+        try:
+            blocks, _, _ = laden(c, owner, pid)
+        except Fehler:
+            return None
         if not any(is_checklist(b) for b, _l, _i, chain, _c in blockedit.walk(blocks)
                    if not any(is_copy(a) for a in chain + (b,))):
             return None
@@ -98,14 +101,19 @@ def quelle(c, acc, pid, auswahl=False):
 
 
 def laden(c, owner, pid):
-    """Gespeicherter Inhalt -> (bloecke, rev, gesperrt). Fehlt die Seite oder ist sie keine Block-Seite -> Fehler."""
+    """Gespeicherter Inhalt -> (bloecke, rev, gesperrt). Fehlt die Seite oder ist sie keine Block-Seite -> Fehler.
+    Unlesbarer Inhalt (kein Block-Dokument) -> Fehler statt leerer Liste: sonst schriebe hinzufuegen die Seite als
+    "Sonstiges" + Punkt neu (Datenverlust). Nur ein wirklich leerer Inhalt ist eine leere Seite."""
     r = c.execute("SELECT body, format, rev, locked FROM note WHERE id=? AND uid=? AND deleted_at IS NULL",
                   (pid, owner)).fetchone()
     if not r or r[1] != "blocks":
         raise Fehler("entzogen")
-    d = _json_load(ensure_ids(r[0], "blocks", pid) or '{"blocks": []}', {})
-    blocks = d.get("blocks") if isinstance(d, dict) and isinstance(d.get("blocks"), list) else []
-    return blocks, r[2], bool(r[3])
+    if not r[0]:
+        return [], r[2], bool(r[3])
+    d = _json_load(ensure_ids(r[0], "blocks", pid), {})
+    if not isinstance(d.get("blocks"), list):
+        raise Fehler("entzogen")
+    return d["blocks"], r[2], bool(r[3])
 
 
 def _kennung(pid, bid, key, n):
