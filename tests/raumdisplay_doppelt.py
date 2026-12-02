@@ -26,7 +26,10 @@ POS = [("Milch", "milch"), ("Milch", " Milch  "), ("Milch", "Milch."), ("Milch",
 NEG = [("Milch", "Hafermilch"), ("Milch", "Milchreis"), ("Ei", "Eis"), ("Eis", "Eier"), ("Reis", "Rei"), ("Brot", "Brötchen"),
        ("Hack", "Hackbraten"), ("Tee", "Te"), ("Milch", "Milch fettarm"), ("Butter", "Butterkeks"), ("Salz", "Salat"),
        ("Nudel", "Nudeln Penne"), ("Kiwi", "Kiwi Gold"), ("Apfel", "Apfelsaft"), ("rote Tomaten", "Tomaten"),
-       ("Zucker", "Puderzucker"), ("Ofen", "Of"), ("Mais", "Mai"), ("", ""), ("Milch", "")]
+       ("Zucker", "Puderzucker"), ("Ofen", "Of"), ("Mais", "Mai"), ("", ""), ("Milch", ""),
+       ("Kohl", "Kohle"), ("Kohl", "Kohlen"), ("Kraut", "Kräuter"), ("Kirsch", "Kirschen"), ("Korn", "Körner"),
+       ("Hack", "Hacke"), ("Schal", "Schale"), ("Butt", "Butter"), ("Wien", "Wiener"), ("Weck", "Wecker"),
+       ("Rahm", "Rahmen"), ("Mus", "Muse"), ("Reis", "Reise"), ("Kuchen", "Küche")]
 
 
 def teil_vergleich():
@@ -110,6 +113,23 @@ def teil_seite(did, tok, pid):
     txt = [i.get("content") for b in seite(pid)["blocks"] for i in (b.get("data") or {}).get("items", [])]
     ok(f"zweimal Quark -> einmal angelegt, zweites vorhanden ({r1.get('status')}, {r2.get('status')})",
        r1.get("status") == "neu" and r2.get("status") == "vorhanden" and txt.count("Quark") == 1 and "quark" not in txt, txt)
+
+
+def teil_mehrfach(tok, pid):
+    """Mehrere abgehakte Treffer: genau der erste in Seitenreihenfolge wird aufgehakt; Kohl hakt Kohle nicht auf."""
+    g, v = liste(("Kohle", True), ("Pesto", True)), liste(("Pesto", True))
+    handy(A, pid, lambda bl: bl.extend([kopf("Grill"), g, kopf("Vorrat"), v]))
+    vor = seite(pid)
+    s, r, _ = eintrag(tok, pid, "Pesto")
+    erw = copy.deepcopy(vor["blocks"])
+    next(b for b in erw if b["id"] == g["id"])["data"]["items"][1]["meta"]["checked"] = False
+    ok(f"zwei abgehakte 'Pesto' -> nur der erste (Rubrik Grill) wieder offen ({s}, {r.get('status')}, {r.get('rubrik')})",
+       s == 200 and r.get("status") == "wieder" and r.get("rubrik") == "Grill" and gleich(seite(pid)["blocks"], erw), r)
+    vor = seite(pid)
+    s, r, _ = eintrag(tok, pid, "Kohl")
+    kohle = next(b for b in seite(pid)["blocks"] if b["id"] == g["id"])["data"]["items"][0]
+    ok(f"'Kohl' hakt 'Kohle' nicht auf: neuer Punkt ({s}, {r.get('status')})",
+       s == 200 and r.get("status") == "neu" and kohle["meta"]["checked"] is True and seite(pid)["rev"] == vor["rev"] + 1, r)
 
 
 def liste_offen(d, pid):
@@ -264,6 +284,7 @@ def run():
     handy(A, pid, lambda bl: setze(bl, "Eier", True))
     teil_seite(did, tok, pid)
     teil_konflikte(tok, pid)
+    teil_mehrfach(tok, pid)
     did_s, tok_s = raum.anlegen(A, "Sprache")
     einst_setzen(did_s, {"seiten": [pid]})
     teil_sprache(tok_s, pid)

@@ -177,6 +177,10 @@ def punkte(pid, blocks):
 # --- Unscharfer Vergleich fuer "steht schon drauf" (3044) -------------------------------------------------------------
 _UMLAUT = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
 _VOKALE = "aeiou"
+# Kurze Staemme, deren "Plural" ein anderer Einkaufsartikel ist (gefaltet): nur genau gleich, nie per Pluralregel
+# (Kohl/Kohle, Kraut/Kraeuter, Kirsch/Kirsche, Korn/Koerner, Hack/Hacke, Schal/Schale, Butt/Butter, Wien/Wiener,
+# Weck/Wecker, Rahm/Rahmen, Mus/Muse, Reis/Reise, Kuchen/Kueche). Lieber doppelt als ein anderer Punkt aufgehakt.
+_NUR_GENAU = frozenset("kohl kraut kirsch korn hack schal butt wien weck rahm mus reis kuche".split())
 
 
 def _wort_falten(w):
@@ -197,7 +201,7 @@ def _wort_gleich(a, b):
         return True
     k, g = (a, b) if len(a) < len(b) else (b, a)
     suf = g[len(k):] if g.startswith(k) else None
-    if not suf:
+    if not suf or k in _NUR_GENAU:
         return False
     if suf == "er":
         return len(k) >= 2
