@@ -255,6 +255,9 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     fsw = blk.get_by_label("Nach einer Antwort weiter zuhören")        # 3045: Folgemodus, Standard an
     ok("Folgemodus-Schalter: Standard an", fsw.is_checked())
     fsw.uncheck()
+    rsw = blk.get_by_label("Bewegung reduzieren")                       # 3039: Schalter je Display, Standard aus
+    ok("Bewegung-reduzieren-Schalter: Standard aus, Feld heisst Erscheinungsbild", not rsw.is_checked() and blk.get_by_label("Erscheinungsbild").count() == 1)
+    rsw.check()
     esel = blk.get_by_label("Erledigte Punkte zeigen für")             # 3044 (Nachtrag): Dauer abgehakter Punkte, Standard 1 Stunde
     ok("Erledigt-Auswahl: Standard 1 Stunde", esel.input_value() == "60", esel.input_value())
     esel.select_option("120")
@@ -264,6 +267,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     blk.locator(".hk-status.ok").wait_for(timeout=8000)
     e, *_ = einst(did1)
     ok(f"Folgemodus aus gespeichert ({e.get('folgemodus')})", e.get("folgemodus") is False, e)
+    ok(f"Bewegung reduzieren gespeichert ({e.get('ruhig')})", e.get("ruhig") is True, e)
     ok(f"Erledigt-Dauer 2 Stunden gespeichert ({e.get('erledigt_min')})", e.get("erledigt_min") == 120, e)
     ok(f"Assistent gespeichert (Name, Tonfall, Aktivierungswort, Sprache Thai) ({e})",
        e.get("assistent") == "Marin" and e.get("tonfall") == "freundlich und kurz" and e.get("wake_word") == "Hey Marin" and e.get("sprache") == "th"

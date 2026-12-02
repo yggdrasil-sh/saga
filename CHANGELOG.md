@@ -30,6 +30,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Überschreiben; sein Zeitpunkt in `erledigt_seit` fällt weg); Rückgängig hakt ihn wieder ab, löscht ihn nicht. Mehrere Punkte
   in einem Satz werden je Punkt entschieden, die Antwort fasst zusammen. Datenbank-Listen: nur die Prüfung auf offene
   Zeilen; eine erledigte Zeile wird dort nicht wieder geöffnet. Keine Migration.
+- **Raumdisplay: „Bewegung reduzieren“ je Display (3039):** Einstellungen › Verbindungen › Raumdisplays › Assistent hat den
+  Schalter „Bewegung reduzieren“ (Standard aus): Das Display schaltet dann die Animationen seines Erscheinungsbilds ab (wie
+  die Systemvorgabe „weniger Bewegung“), nützlich auf schwachen Geräten. Gespeichert als `ruhig` in den Display-Einstellungen
+  (keine Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/ruhig`; `/zustand` und `/einstellungen` liefern `ruhig`
+  (fehlt es: aus). Das Feld „Darstellung“ heißt dort jetzt „Erscheinungsbild“ (en „Appearance“), „Pergament“ ist übersetzt.
 - **Raumdisplay: abgehakte Punkte bleiben eine Weile sichtbar (3044, Nachtrag):** Auf dem Display bleiben abgehakte Punkte
   einer Checklisten-Seite durchgestrichen und blasser stehen (Standard 60 Minuten, je Display 0 bis 24 Stunden, Einstellungen
   › Verbindungen › Raumdisplays › Assistent, `GET/PUT /api/settings/raum/{id}/erledigt`, gespeichert als `erledigt_min`,

@@ -107,8 +107,9 @@
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     box.textContent = T('Lädt …');
     Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache'),
-      api('GET', '/api/settings/raum/' + did + '/theme'), api('GET', '/api/settings/raum/' + did + '/folgemodus'), api('GET', '/api/settings/raum/' + did + '/erledigt')]).then(function (r) {
-      var a = r[0], s = r[1], th = r[2], fm = r[3], er = r[4];
+      api('GET', '/api/settings/raum/' + did + '/theme'), api('GET', '/api/settings/raum/' + did + '/folgemodus'), api('GET', '/api/settings/raum/' + did + '/erledigt'),
+      api('GET', '/api/settings/raum/' + did + '/ruhig')]).then(function (r) {
+      var a = r[0], s = r[1], th = r[2], fm = r[3], er = r[4], ru = r[5];
       box.textContent = '';
       box.appendChild(el('p', 'hk-hint', T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
       var pre = 'hk-rd-' + did + '-';
@@ -122,7 +123,7 @@
       s.sprachen.forEach(function (c) { if (c === 'de' || c === 'th' || c === s.sprache) o(c, LANG_NAME[c] || c); });
       sel.value = s.sprache || '';
       var tsel = el('select', 'hk-in'); tsel.id = pre + 'theme';
-      var TN = { hell: T('Hell'), dunkel: T('Dunkel'), saga: 'Saga', sayuri: 'Sayuri', pergament: 'Pergament' };
+      var TN = { hell: T('Hell'), dunkel: T('Dunkel'), saga: 'Saga', sayuri: 'Sayuri', pergament: T('Pergament') };
       th.themes.forEach(function (c) { var op = el('option', null, TN[c] || c); op.value = c; tsel.appendChild(op); });
       tsel.value = th.theme;
       name.addEventListener('input', function () { wake.placeholder = 'Hey ' + (name.value.trim() || a.standard_name); });
@@ -131,7 +132,11 @@
       box.appendChild(field(T('Aktivierungswort'), wake));
       box.appendChild(el('p', 'hk-hint', T('Das Display erkennt nur Aktivierungswörter, für die es ein trainiertes Modell hat (vorgesehen sind „Hey Saga“ und „Hey Marin“). Jedes andere Wort wird gespeichert, aber nicht erkannt.')));
       box.appendChild(field(T('Sprache'), sel));
-      box.appendChild(field(T('Darstellung'), tsel));
+      box.appendChild(field(T('Erscheinungsbild'), tsel));
+      var rl = el('label', 'hk-avset-row'), rsw = el('input', 'hk-switch'); rsw.type = 'checkbox'; rsw.setAttribute('role', 'switch');   // 3039
+      rsw.id = pre + 'ruhig'; rsw.checked = !!ru.ruhig; rl.htmlFor = rsw.id;
+      rl.appendChild(el('span', null, T('Bewegung reduzieren'))); rl.appendChild(rsw); box.appendChild(rl);
+      box.appendChild(el('p', 'hk-hint', T('Schaltet die Animationen des Erscheinungsbilds ab (Schimmer, Leuchten, Blütenblätter). Spart Strom und Rechenleistung auf schwachen Displays.')));
       var esel = el('select', 'hk-in'); esel.id = pre + 'erledigt';       // 3044: wie lange abgehakte Punkte sichtbar bleiben
       var EO = [[0, T('Sofort ausblenden')], [15, T('15 Minuten')], [30, T('30 Minuten')], [60, T('1 Stunde')], [120, T('2 Stunden')],
         [240, T('4 Stunden')], [720, T('12 Stunden')], [1440, T('24 Stunden')]];
@@ -152,7 +157,8 @@
           api('PUT', '/api/settings/raum/' + did + '/sprache', { sprache: sel.value, wake_word: wake.value }),
           api('PUT', '/api/settings/raum/' + did + '/theme', { theme: tsel.value }),
           api('PUT', '/api/settings/raum/' + did + '/erledigt', { erledigt_min: +esel.value }),
-          api('PUT', '/api/settings/raum/' + did + '/folgemodus', { folgemodus: fsw.checked })
+          api('PUT', '/api/settings/raum/' + did + '/folgemodus', { folgemodus: fsw.checked }),
+          api('PUT', '/api/settings/raum/' + did + '/ruhig', { ruhig: rsw.checked })
         ]).then(function () { sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok'); },
           function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
       });

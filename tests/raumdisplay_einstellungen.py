@@ -15,6 +15,7 @@ Prueft (HTTP gegen HK_TEST_BASE, dazu im Prozess gegen DATABASE_URL):
   ungueltige Sprache/Typen/zu lang/unbekannte Schluessel -> 400, Standard "Hey <Name>" folgt dem Assistentennamen, Name/Raum
   per PATCH (leer -> 400), ohne X-Saga 401, sgr_ -> 403 raum_scope.
 - Folgemodus (3045): /api/settings/raum/{id}/folgemodus, Standard true in /zustand und /einstellungen, ungueltig 400, fremd 404.
+- Bewegung reduzieren (3039): /api/settings/raum/{id}/ruhig, Standard false in /zustand und /einstellungen, ungueltig 400, fremd 404.
 - Theme (3027): /api/settings/raum/{id}/theme, Standard hell in /zustand und /einstellungen, ungueltig 400, fremd 404, andere Schluessel bleiben.
 - /zustand (Bugs-DB 3018): sprache (wirksam: eingestellt > Kontosprache > Anfrage, nie leer) und assistent.
 - Gleichzeitiges Schreiben von Freigaben, Assistent, Sprache und Hoeren-Schalter geht nicht verloren (jsonb || in einer Anweisung).
@@ -247,7 +248,7 @@ def run():
     ok("... assistent/tonfall bleiben daneben erhalten", e.get("assistent") == "Marin" and e.get("tonfall") == "locker" and e.get("sprache") == "th", e)
     s, d, _ = call("GET", "/api/raum/v1/einstellungen", t1)
     ok(f"Display: GET /api/raum/v1/einstellungen ({s}, {d})",
-       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th", "theme": "hell", "folgemodus": True}, d)
+       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th", "theme": "hell", "folgemodus": True, "ruhig": False}, d)
     s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
     ok(f"Display: /zustand liefert sprache und assistent (3018) ({s}, {z.get('sprache')}, {z.get('assistent')})",
        s == 200 and z.get("sprache") == "th" and z.get("assistent") == "Marin" and "listen" in z and "termine" in z, z)
@@ -299,6 +300,33 @@ def run():
     ok("folgemodus wieder an", s == 200 and einst_of(did1).get("folgemodus") is True)
     s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
     ok("/zustand: folgemodus wieder true", z.get("folgemodus") is True, z)
+    # --- Bewegung reduzieren (3039) -------------------------------------------------------------------------------------
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    ok(f"/zustand: ruhig Standard false ({z.get('ruhig')})", z.get("ruhig") is False, z)
+    s, d, _ = call("GET", f"/api/settings/raum/{did1}/ruhig", A)
+    ok(f"ruhig GET: Standard false ({s}, {d})", s == 200 and d == {"ruhig": False}, d)
+    s, d, _ = call("PUT", f"/api/settings/raum/{did1}/ruhig", A, {"ruhig": True})
+    e = einst_of(did1)
+    ok(f"ruhig PUT true speichert, andere Schluessel bleiben ({s}, {d})",
+       s == 200 and d == {"ruhig": True} and e.get("ruhig") is True and e.get("theme") == "hell" and e.get("sprache") == "de"
+       and e.get("assistent") == "Marin" and e.get("folgemodus") is True, e)
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    s2, d2, _ = call("GET", "/api/raum/v1/einstellungen", t1)
+    ok(f"/zustand und /einstellungen liefern ruhig true ({s}, {s2})", z.get("ruhig") is True and d2.get("ruhig") is True, (z, d2))
+    call("PUT", f"/api/settings/raum/{did1}/theme", A, {"theme": "sayuri"})
+    call("PUT", f"/api/settings/raum/{did1}/folgemodus", A, {"folgemodus": False})
+    ok("theme/folgemodus speichern laesst ruhig stehen", einst_of(did1).get("ruhig") is True, einst_of(did1))
+    call("PUT", f"/api/settings/raum/{did1}/theme", A, {"theme": "hell"})
+    call("PUT", f"/api/settings/raum/{did1}/folgemodus", A, {"folgemodus": True})
+    bt = [call("PUT", f"/api/settings/raum/{did1}/ruhig", A, b)[0] for b in ({"ruhig": "ja"}, {"ruhig": 1}, {"ruhig": None}, {"ruhig": True, "x": 1}, {})]
+    ok(f"ruhig PUT ungueltig -> 400, Wert bleibt ({bt})", bt == [400] * 5 and einst_of(did1).get("ruhig") is True, bt)
+    s, _, _ = call("GET", f"/api/settings/raum/{did1}/ruhig", BB)
+    s2, _, _ = call("PUT", f"/api/settings/raum/{did1}/ruhig", BB, {"ruhig": False})
+    s3, _, _ = call("PUT", f"/api/settings/raum/{did1}/ruhig", A, {"ruhig": False}, xsaga=False)
+    ok(f"ruhig: fremdes Display 404, ohne X-Saga 401 ({s}, {s2}, {s3}), Wert unveraendert", s == 404 and s2 == 404 and s3 == 401 and einst_of(did1).get("ruhig") is True)
+    s, _, _ = call("PUT", f"/api/settings/raum/{did1}/ruhig", A, {"ruhig": False})
+    s2, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    ok("ruhig wieder aus, /zustand false", s == 200 and einst_of(did1).get("ruhig") is False and z.get("ruhig") is False, z)
     bad = [("Sprache unbekannt", {"sprache": "fr"}), ("kein String", {"sprache": 5}), ("Wake Word zu lang", {"wake_word": "x" * 41}),
            ("unbekannter Schluessel", {"sprache": "de", "foo": "x"}), ("leer", {})]
     st = [(n, call("PUT", f"/api/settings/raum/{did1}/sprache", A, b)[0]) for n, b in bad]

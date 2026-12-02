@@ -1261,6 +1261,9 @@ verhält sich das Display wie bisher (nur bei einer Frage mit „?“, `weiter_z
 Aktivierungswort weiter zu; `weiter_zuhoeren` (Antwort endet mit „?“) bleibt für ältere Displays unverändert.
 `ki` ist auch `false`, wenn die Antwort einen Timer über `client_actions` stellt (kein Folge-Zuhören nach einem Timer, auch nicht bei
 einer Modellantwort). Seit 3049 trägt die Schnellweg-Antwort nach einem Theme-Wechsel `zustand_neu: true`; das Display holt dann `/zustand` sofort.
+Seit 3039 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `ruhig` (bool, Standard und bei fehlendem/ungültigem Wert
+`false`): „Bewegung reduzieren“, das Display schaltet die Animationen seiner Darstellung ab. Besitzer: `GET/PUT /api/settings/raum/{id}/ruhig`
+→ `{ruhig}` (`PUT {"ruhig": true|false}`, anderes → 400, fremdes Display → 404).
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
 Seit 3044 gibt es neben `listen` (Datenbanken) und `kalender` den Freigabe-Schlüssel `seiten`: Seiten mit Checklisten
