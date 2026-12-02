@@ -16,7 +16,10 @@ GET /api/raum/v1/zustand (alle 30 s, raum_daten) traegt dazu (Bugs-DB 3018) die 
              ein und schickt sie bei POST /sprache mit; fehlt das Feld (aelterer Server), gilt seine raum.toml.
   assistent  Name des Assistenten (Standard STANDARD_NAME).
   theme      (3027) Darstellung des Displays: eine aus THEMES, Standard "hell"; fehlt/ungueltig -> "hell". Gespeichert als
-             einstellungen["theme"] (keine Migration), Besitzer: GET/PUT /api/settings/raum/{id}/theme -> {theme, themes}."""
+             einstellungen["theme"] (keine Migration), Besitzer: GET/PUT /api/settings/raum/{id}/theme -> {theme, themes}.
+  folgemodus (3045) bool, Standard true: das Display hoert nach einer KI-Antwort ca. 5 s ohne Aktivierungswort weiter zu.
+             Gespeichert als einstellungen["folgemodus"] (keine Migration), fehlt/ungueltig -> true. Besitzer:
+             GET/PUT /api/settings/raum/{id}/folgemodus -> {folgemodus}."""
 import json
 
 from fastapi import APIRouter, Depends, Request
@@ -47,6 +50,11 @@ def _einst(uid, did):
 def _theme(e):
     th = e.get("theme") if isinstance(e, dict) else None
     return th if th in THEMES else "hell"
+
+
+def _folge(e):
+    v = e.get("folgemodus") if isinstance(e, dict) else None
+    return v if isinstance(v, bool) else True
 
 
 def _ansicht(e):
@@ -129,6 +137,37 @@ async def api_theme_put(did: int, request: Request):
     return JSONResponse({"theme": b["theme"], "themes": list(THEMES)}, headers=_NO_STORE)
 
 
+@router.get("/api/settings/raum/{did}/folgemodus")
+def api_folge_get(did: int, request: Request):
+    """-> {folgemodus}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse({"folgemodus": _folge(e)}, headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/folgemodus")
+async def api_folge_put(did: int, request: Request):
+    """{folgemodus: bool} -> wie GET. Nur dieser Schluessel (jsonb ||)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if not b or set(b) != {"folgemodus"} or not isinstance(b["folgemodus"], bool):
+        return _bad(t("ungültige Anfrage"))
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps({"folgemodus": b["folgemodus"]}), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse({"folgemodus": b["folgemodus"]}, headers=_NO_STORE)
+
+
 @router.get("/api/raum/v1/einstellungen")
 async def api_display(dev: dict = Depends(raum_device)):
     """Fuer das Display: {assistent, wake_word (leer = Standard), wake_word_standard, sprache ("" = automatisch)}."""
@@ -136,13 +175,14 @@ async def api_display(dev: dict = Depends(raum_device)):
     a = _ansicht(e)
     return JSONResponse({"assistent": _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME, "wake_word": a["wake_word"],
                          "wake_word_standard": a["wake_word_standard"], "sprache": a["sprache"],
-                         "theme": a["theme"]}, headers=_NO_STORE)
+                         "theme": a["theme"], "folgemodus": _folge(e)}, headers=_NO_STORE)
 
 
 def _zustand(dev):
     """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent."""
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
-    return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0], "theme": _theme(e)}
+    return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0], "theme": _theme(e),
+            "folgemodus": _folge(e)}
 
 
 raum_daten.zustand_zusatz(_zustand)

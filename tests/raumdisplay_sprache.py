@@ -289,7 +289,7 @@ def part_einfach(tok, l_ein, l_geheim):
     ok(f"einfacher Text -> 200 {{sagen, sprache, karten, client_actions, weiter_zuhoeren, gespraech}} ({s}, {d})",
        s == 200 and d.get("sagen") == "Hallo, ich bin da." and d.get("sprache") == "de" and d.get("karten") == []
        and d.get("client_actions") == [] and d.get("weiter_zuhoeren") is False and str(d.get("gespraech") or "").startswith("gs_")
-       and hd.get("cache-control") == "no-store", d)
+       and d.get("ki") is True and hd.get("cache-control") == "no-store", d)
     ok(f"eine Anfrage, Modell aus der Einstellung, Schluessel als x-api-key, anthropic-version ({len(rq)})",
        len(rq) == 1 and rq[0]["body"]["model"] == "claude-haiku-5-5" and rq[0]["kopf"]["x-api-key"]
        and rq[0]["kopf"]["anthropic-version"], rq[:1])
@@ -556,11 +556,11 @@ def part_fehler(tok):
     skript(msg(text("Teil"), stop="refusal"))
     s, d, _, _ = sprich(tok, "Hallo")
     ok(f"refusal -> 200, freundliche Standardantwort, kein Verlauf ({d})", s == 200 and d.get("sagen") == "Dabei kann ich leider nicht helfen."
-       and d.get("gespraech") is None, d)
+       and d.get("gespraech") is None and d.get("ki") is False, d)
     reset()
     skript(msg(text("Das ist ein sehr langer"), stop="max_tokens"))
     s, d, _, _ = sprich(tok, "Erzähl was")
-    ok(f"max_tokens -> 200 mit dem Text bis dahin ({d.get('sagen')})", s == 200 and d.get("sagen") == "Das ist ein sehr langer", d)
+    ok(f"max_tokens -> 200 mit dem Text bis dahin ({d.get('sagen')})", s == 200 and d.get("sagen") == "Das ist ein sehr langer" and d.get("ki") is True, d)
     reset()
     skript(*[msg(tu("timer", name=f"T{i}", sekunden=60), stop="tool_use") for i in range(8)])
     s, d, _, _ = sprich(tok, "Mach ganz viele Timer")
@@ -767,7 +767,7 @@ def part_schnell_ohne_schluessel(tok, l_ein, l_geheim):
        s == 200 and d.get("schnellweg") is True and f"Quark {MARK}" in rows and f"Senf {MARK}" in rows and len(kk) == 2
        and all(k.get("rueckgaengig") for k in kk) and d.get("sagen") == f"Quark {MARK} und Senf {MARK} stehen jetzt auf der Liste Einkauf."
        and d.get("client_actions") == [] and d.get("weiter_zuhoeren") is False and str(d.get("gespraech") or "").startswith("gs_")
-       and hd.get("cache-control") == "no-store", d)
+       and d.get("ki") is False and hd.get("cache-control") == "no-store", d)
     s2, d2, _, _ = call("POST", "/api/raum/v1/rueckgaengig", tok, {"token": kk[1]["rueckgaengig"] if len(kk) > 1 else None})
     ok(f"... Rueckgaengig wirkt wie bei der KI ({s2}, {d2})", s2 == 200 and d2.get("wirkung") == "entfernt"
        and f"Senf {MARK}" not in rows_of(l_ein), d2)

@@ -668,6 +668,8 @@
  "Mit eigenem Schlüssel": "Со своим ключом",
  "Mit upload_image und page_id hochladen.": "Загрузите через upload_image с page_id.",
  "männlich (er)": "мужская (он)",
+ "Nach einer Antwort weiter zuhören": "Продолжать слушать после ответа",
+ "Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.": "После каждого ответа ИИ дисплей ещё около 5 секунд слушает без слова активации. Кольцо показывает оставшееся время. После списков, времени, таймеров и ошибок — нет.",
  "Name des Displays": "Название дисплея",
  "Name und Raum": "Имя и комната",
  "Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.": "Имя и тон определяют, как отвечает ассистент; слово активации дисплей распознаёт сам.",

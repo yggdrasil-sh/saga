@@ -20,6 +20,12 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Folgemodus (3045):** Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort
+  weiter zu (sichtbar als ablaufender Ring); nach Schnellweg-Antworten (Listen, Uhrzeit, Timer) und Fehlern nicht. Je
+  Display abschaltbar (Einstellungen › Verbindungen › Raumdisplays › Assistent, Standard an), gespeichert als `folgemodus`
+  in den Display-Einstellungen (keine Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/folgemodus`; `/zustand`
+  und `/einstellungen` liefern `folgemodus` (fehlt es: an). `POST /api/raum/v1/sprache` meldet mit `ki` (true nur bei einer
+  echten Modellantwort), woran das Display die KI-Antwort erkennt; `weiter_zuhoeren` (Frage mit „?“) bleibt für ältere Displays.
 - **Raumdisplay: Theme je Display (3027):** Einstellungen › Verbindungen › Raumdisplays hat je Display das Feld
   „Darstellung“ (Hell, Dunkel, Saga, Sayuri, Pergament). Gespeichert als `theme` in den Display-Einstellungen (keine
   Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/theme`; `GET /api/raum/v1/zustand` und `/einstellungen`

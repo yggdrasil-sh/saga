@@ -234,9 +234,13 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem):
     blk.get_by_label("Tonfall").fill("freundlich und kurz")
     blk.get_by_label("Aktivierungswort").fill("Hey Marin")
     blk.get_by_label("Sprache").select_option("th")
+    fsw = blk.get_by_label("Nach einer Antwort weiter zuhören")        # 3045: Folgemodus, Standard an
+    ok("Folgemodus-Schalter: Standard an", fsw.is_checked())
+    fsw.uncheck()
     blk.get_by_role("button", name="Speichern").click()
     blk.locator(".hk-status.ok").wait_for(timeout=8000)
     e, *_ = einst(did1)
+    ok(f"Folgemodus aus gespeichert ({e.get('folgemodus')})", e.get("folgemodus") is False, e)
     ok(f"Assistent gespeichert (Name, Tonfall, Aktivierungswort, Sprache Thai) ({e})",
        e.get("assistent") == "Marin" and e.get("tonfall") == "freundlich und kurz" and e.get("wake_word") == "Hey Marin" and e.get("sprache") == "th"
        and sorted(e.get("listen") or []) == sorted([l_ein, l_fam]), e)

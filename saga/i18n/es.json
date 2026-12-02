@@ -668,6 +668,8 @@
  "Mit eigenem Schlüssel": "Con clave propia",
  "Mit upload_image und page_id hochladen.": "Súbelo con upload_image y page_id.",
  "männlich (er)": "masculina (él)",
+ "Nach einer Antwort weiter zuhören": "Seguir escuchando tras una respuesta",
+ "Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.": "Tras cada respuesta de la IA, la pantalla sigue escuchando unos 5 segundos sin la palabra de activación. Un anillo muestra el tiempo. No después de listas, la hora, temporizadores ni errores.",
  "Name des Displays": "Nombre de la pantalla",
  "Name und Raum": "Nombre y sala",
  "Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.": "El nombre y el tono determinan cómo responde el asistente; la pantalla reconoce la palabra de activación por sí misma.",

@@ -94,8 +94,8 @@
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     box.textContent = T('Lädt …');
     Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache'),
-      api('GET', '/api/settings/raum/' + did + '/theme')]).then(function (r) {
-      var a = r[0], s = r[1], th = r[2];
+      api('GET', '/api/settings/raum/' + did + '/theme'), api('GET', '/api/settings/raum/' + did + '/folgemodus')]).then(function (r) {
+      var a = r[0], s = r[1], th = r[2], fm = r[3];
       box.textContent = '';
       box.appendChild(el('p', 'hk-hint', T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
       var pre = 'hk-rd-' + did + '-';
@@ -119,13 +119,18 @@
       box.appendChild(el('p', 'hk-hint', T('Das Display erkennt nur Aktivierungswörter, für die es ein trainiertes Modell hat (vorgesehen sind „Hey Saga“ und „Hey Marin“). Jedes andere Wort wird gespeichert, aber nicht erkannt.')));
       box.appendChild(field(T('Sprache'), sel));
       box.appendChild(field(T('Darstellung'), tsel));
+      var fl = el('label', 'hk-avset-row'), fsw = el('input', 'hk-switch'); fsw.type = 'checkbox'; fsw.setAttribute('role', 'switch');
+      fsw.id = pre + 'folge'; fsw.checked = !!fm.folgemodus; fl.htmlFor = fsw.id;
+      fl.appendChild(el('span', null, T('Nach einer Antwort weiter zuhören'))); fl.appendChild(fsw); box.appendChild(fl);
+      box.appendChild(el('p', 'hk-hint', T('Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.')));
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
         sv.disabled = true; status(msg, '');
         Promise.all([
           api('PUT', '/api/settings/raum/' + did + '/assistent', { name: name.value, tonfall: ton.value }),
           api('PUT', '/api/settings/raum/' + did + '/sprache', { sprache: sel.value, wake_word: wake.value }),
-          api('PUT', '/api/settings/raum/' + did + '/theme', { theme: tsel.value })
+          api('PUT', '/api/settings/raum/' + did + '/theme', { theme: tsel.value }),
+          api('PUT', '/api/settings/raum/' + did + '/folgemodus', { folgemodus: fsw.checked })
         ]).then(function () { sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok'); },
           function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
       });

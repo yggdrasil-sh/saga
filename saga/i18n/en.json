@@ -668,6 +668,8 @@
  "Mit eigenem Schlüssel": "With your own key",
  "Mit upload_image und page_id hochladen.": "Upload it with upload_image and page_id.",
  "männlich (er)": "male (he)",
+ "Nach einer Antwort weiter zuhören": "Keep listening after an answer",
+ "Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.": "After every AI answer the display keeps listening for about 5 seconds without the wake word. A ring shows the remaining time. Not after lists, the time, timers or errors.",
  "Name des Displays": "Display name",
  "Name und Raum": "Name and room",
  "Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.": "Name and tone determine how the assistant answers; the display recognises the wake word itself.",

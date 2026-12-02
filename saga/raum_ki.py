@@ -1,7 +1,8 @@
 """Raumdisplay: Sprach-Endpunkt mit Anthropic-Tool-Use (Bugs-DB 2961, Plan "Raumdisplay Stufe 1" Abschnitt 5).
 
 POST /api/raum/v1/sprache {text, sprache?, gespraech?} -> {sagen, sprache, karten[], client_actions[], weiter_zuhoeren,
-gespraech}. Nur sgr_ (raum.raum_device: Sperren, Entkoppeln, Admin-Schalter "raum" samt Gruppen und die strenge
+gespraech, ki}. "ki" (3045): true nur bei einer echten Modellantwort (nicht Schnellweg, nicht Fehler- oder Standardsatz);
+darauf stuetzt sich der Folgemodus des Displays (fehlt das Feld: aelterer Server). Nur sgr_ (raum.raum_device: Sperren, Entkoppeln, Admin-Schalter "raum" samt Gruppen und die strenge
 2FA-Sperre greifen vorher). Das Display schickt den erkannten Text (eigene Erkennung oder /api/raum/v1/hoeren) und
 spricht "sagen" aus.
 
@@ -1019,6 +1020,9 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
             else:
                 await run_in_threadpool(kontingent_zurueck, uid, day)
         return _antwort(502, _fehler_antwort(grund, quelle, sprache, st["karten"], st["aktionen"], gid))
+    # 3045: "ki" = eine echte Modellantwort (nicht Schnellweg, nicht Standardsatz bei refusal/runden/leer ohne Ergebnis);
+    # nur dann hoert das Display im Folgemodus weiter zu
+    ki = ende in ("ok", "lang") or (ende == "leer" and bool(st["karten"] or st["aktionen"]))
     if ende == "ok":
         gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"], gen)
     else:
@@ -1031,7 +1035,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
             sagen = (_in_sprache(sprache, lambda: t("Erledigt.")) if st["karten"] or st["aktionen"]
                      else _in_sprache(sprache, lambda: t("Das habe ich leider nicht verstanden.")))
     return _antwort(200, {"sagen": sagen, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
-                          "weiter_zuhoeren": ende == "ok" and sagen.rstrip().endswith(("?", "？")), "gespraech": gid})
+                          "weiter_zuhoeren": ende == "ok" and sagen.rstrip().endswith(("?", "？")), "gespraech": gid, "ki": ki})
 
 
 # --- Schnellweg ohne Modell (2964) -------------------------------------------------------------------------------------
@@ -1149,7 +1153,7 @@ async def _schnellweg(dev, text, sprache, gid_in, absicht):
            {"role": "assistant", "content": [{"type": "text", "text": sagen}]}]
     gid = gespraech_speichern(dev, gid, verlauf + neu, gelesen or st["gelesen"], gen)
     return _antwort(200, {"sagen": sagen, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
-                          "weiter_zuhoeren": False, "gespraech": gid, "schnellweg": True})
+                          "weiter_zuhoeren": False, "gespraech": gid, "schnellweg": True, "ki": False})
 
 
 # --- Endpunkt fuer das Display (nur sgr_) ------------------------------------------------------------------------------

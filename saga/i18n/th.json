@@ -668,6 +668,8 @@
  "Mit eigenem Schlüssel": "ด้วยคีย์ของคุณเอง",
  "Mit upload_image und page_id hochladen.": "อัปโหลดด้วย upload_image พร้อม page_id",
  "männlich (er)": "ผู้ชาย (ครับ)",
+ "Nach einer Antwort weiter zuhören": "ฟังต่อหลังตอบ",
+ "Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.": "หลังจาก AI ตอบทุกครั้ง หน้าจอจะฟังต่ออีกประมาณ 5 วินาทีโดยไม่ต้องใช้คำปลุก วงแหวนแสดงเวลาที่เหลือ ไม่ฟังต่อหลังรายการ เวลา ตัวจับเวลา หรือข้อผิดพลาด",
  "Name des Displays": "ชื่อจอแสดงผล",
  "Name und Raum": "ชื่อและห้อง",
  "Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.": "ชื่อและน้ำเสียงกำหนดวิธีที่ผู้ช่วยตอบ ส่วนคำปลุกนั้นจอจะตรวจจับเอง",
