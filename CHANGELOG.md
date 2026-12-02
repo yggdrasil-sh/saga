@@ -20,6 +20,7 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Freigabe der Spracherkennung über Saga greift binnen 30 Sekunden (3046):** `GET /api/raum/v1/zustand` liefert zusätzlich `hoeren` (wahr, wenn `POST /api/raum/v1/hoeren` jetzt angenommen würde: Schalter an, Diktat-Dienst eingerichtet und bestätigt, Besitzer darf). Feld und Endpunkt rechnen mit derselben Funktion. Bisher fragte das Display die Freigabe nur alle 10 Minuten.
 - **Raumdisplay: Folgemodus (3045):** Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort
   weiter zu (sichtbar als ablaufender Ring); nach Schnellweg-Antworten (Listen, Uhrzeit, Timer) und Fehlern nicht. Je
   Display abschaltbar (Einstellungen › Verbindungen › Raumdisplays › Assistent, Standard an), gespeichert als `folgemodus`

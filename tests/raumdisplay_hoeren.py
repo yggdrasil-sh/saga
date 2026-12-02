@@ -725,6 +725,48 @@ def part_aus_wieder(did, tok, cA):
        and wcount() == n0, (d, e, d2))
 
 
+def zhoeren(tok):
+    """GET /zustand -> Feld hoeren (3046)."""
+    st, d = K.req("GET", "/api/raum/v1/zustand", hdr=bearer(tok))
+    return d.get("hoeren") if st == 200 else ("zustand", st)
+
+
+def part_zustand(did, tok, cA):
+    """3046: /zustand traegt hoeren; es ist dieselbe Wahrheit wie POST /hoeren (an, eingerichtet, Ziel, Besitzer). Ausschalten
+    wirkt sofort: naechster /zustand sagt false, POST wird abgelehnt, nichts geht an den Dienst."""
+    n0 = wcount()
+    s, d, _ = hoeren(tok)
+    ok(f"zustand aus: hoeren false, POST 403 raum_hoeren_aus ({zhoeren(tok)}, {s})",
+       zhoeren(tok) is False and s == 403 and code_of(d) == raum_hoeren.CODE_AUS and wcount() == n0, d)
+    settings("PUT", did, cA, {"an": True})
+    s, d, _ = hoeren(tok)
+    ok(f"zustand an: hoeren true, POST 200 ({zhoeren(tok)}, {s})", zhoeren(tok) is True and s == 200, d)
+    # Freigabe zurueckgenommen: sofort false, POST abgelehnt, nichts gesendet
+    n1 = wcount()
+    settings("PUT", did, cA, {"an": False})
+    s, d, _ = hoeren(tok)
+    ok(f"Freigabe zurueck: hoeren false im naechsten zustand, POST 403, nichts gesendet ({zhoeren(tok)}, {s})",
+       zhoeren(tok) is False and s == 403 and code_of(d) == raum_hoeren.CODE_AUS and wcount() == n1, d)
+    settings("PUT", did, cA, {"an": True})
+    # Besitzer: Diktat nur auf dem Geraet -> false, POST 403
+    with connect() as c, c:
+        ai_saga._set_prefs(c, A, {"dictation": "device"})
+    s, d, _ = hoeren(tok)
+    ok(f"dictation=device: hoeren false, POST 403 ({zhoeren(tok)}, {s})", zhoeren(tok) is False and s == 403, d)
+    with connect() as c, c:
+        ai_saga._set_prefs(c, A, {"dictation": "server"})
+    # Diktat nicht eingerichtet -> false, POST 503
+    setstt(enabled=False)
+    wait()
+    s, d, _ = hoeren(tok)
+    ok(f"Diktat nicht eingerichtet: hoeren false, POST 503 ({zhoeren(tok)}, {s})", zhoeren(tok) is False and s == 503, d)
+    setstt()
+    wait()
+    s, d, _ = hoeren(tok)
+    ok(f"wieder eingerichtet: hoeren true, POST 200 ({zhoeren(tok)}, {s})", zhoeren(tok) is True and s == 200, d)
+    settings("PUT", did, cA, {"an": False})
+
+
 def part_wettlauf(did):
     """Pruefer 2972: Schalter und Freigaben (saga.raum_daten) gleichzeitig schreiben - keiner verliert den anderen."""
     import threading
@@ -800,6 +842,7 @@ def main():
         part_platte(did, tok)
         part_prozess(did, tok)
         part_aus_wieder(did, tok, cA)
+        part_zustand(did, tok, cA)
         part_wettlauf(did)
     finally:
         proc.terminate()

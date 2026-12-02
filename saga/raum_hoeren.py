@@ -49,6 +49,7 @@ from starlette.concurrency import run_in_threadpool
 from db import connect as _db
 from saga import ai_stt, i18n
 from saga.core import _api_guard, _bad, _body, _json_load, t
+from saga import raum_daten
 from saga.raum import raum_device
 
 router = APIRouter()
@@ -153,6 +154,29 @@ def _sprache(request, dev, c):
     return cur if cur in ai_stt.LANGS else "en"
 
 
+def sperre(dev, c=None):
+    """Die eine Wahrheit fuer "darf dieses Display jetzt Audio an Saga schicken?" -> None (ja) oder Fehlerantwort:
+    Schalter aus (403), Dienst nicht eingerichtet (503), Ziel neu (403), Besitzer ohne ai / nur Geraet (403). POST /hoeren
+    und das Feld hoeren in /zustand rechnen beide hiermit (blockierend: Datenbank)."""
+    if not an(dev):
+        return _fehler(403, CODE_AUS, t("Spracherkennung über Saga ist für dieses Raumdisplay ausgeschaltet."))
+    c = c if c is not None else ai_stt.cfg()
+    r = _gebunden(dev.get("einstellungen"), c)
+    if r is not None:
+        return r
+    g = grund(dev["uid"])
+    return _grund_fehler(g) if g is not None else None
+
+
+def _zustand(dev):
+    """Feld fuer /zustand (3046): hoeren = POST /hoeren wuerde jetzt angenommen (Schalter an, Dienst eingerichtet, Ziel
+    bestaetigt, Besitzer darf). Das Display liest es alle zustand_s statt GET /hoeren alle 10 Minuten."""
+    return {"hoeren": sperre(dev) is None}
+
+
+raum_daten.zustand_zusatz(_zustand)
+
+
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.get("/api/raum/v1/hoeren")
 async def api_hoeren_status(dev: dict = Depends(raum_device)):
@@ -174,16 +198,11 @@ async def api_hoeren_status(dev: dict = Depends(raum_device)):
 async def api_hoeren(request: Request, dev: dict = Depends(raum_device)):
     """Rohe Aufnahme (audio/ogg | audio/wav, Query lang) -> {text, dur, lang, cut} - wie POST /api/ai/transcribe,
     Kontingent des Besitzers."""
-    if not an(dev):
-        return _fehler(403, CODE_AUS, t("Spracherkennung über Saga ist für dieses Raumdisplay ausgeschaltet."))
     c = await run_in_threadpool(ai_stt.cfg)
     e = dev.get("einstellungen")
-    r = _gebunden(e, c)                                         # vor jedem Lesen des Koerpers: nichts geht raus
+    r = await run_in_threadpool(sperre, dev, c)                  # vor jedem Lesen des Koerpers: nichts geht raus
     if r is not None:
         return r
-    g = await run_in_threadpool(grund, dev["uid"])               # Faehigkeit ai / "Diktat nur auf dem Geraet" des Besitzers
-    if g is not None:
-        return _grund_fehler(g)
     lang = _sprache(request, dev, c)
     if lang is None:
         return ai_stt._err(400, "lang")
