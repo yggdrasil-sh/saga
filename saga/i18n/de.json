@@ -6255,5 +6255,13 @@
  "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.",
  "Der Block ist keine Schaltflächen-Leiste.": "Der Block ist keine Schaltflächen-Leiste.",
  "Höchstens {n} Schaltflächen je Leiste.": "Höchstens {n} Schaltflächen je Leiste.",
- "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "Schaltfläche {n} gibt es nicht (Zählung ab 0)."
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "Schaltfläche {n} gibt es nicht (Zählung ab 0).",
+ "Sofort ausblenden": "Sofort ausblenden",
+ "15 Minuten": "15 Minuten",
+ "30 Minuten": "30 Minuten",
+ "2 Stunden": "2 Stunden",
+ "4 Stunden": "4 Stunden",
+ "12 Stunden": "12 Stunden",
+ "Erledigte Punkte zeigen für": "Erledigte Punkte zeigen für",
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert.": "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert."
 }

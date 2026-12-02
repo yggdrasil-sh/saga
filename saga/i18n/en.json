@@ -6255,5 +6255,13 @@
  "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "Template buttons only work on your own pages.",
  "Der Block ist keine Schaltflächen-Leiste.": "The block is not a button bar.",
  "Höchstens {n} Schaltflächen je Leiste.": "At most {n} buttons per bar.",
- "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "There is no button {n} (counting from 0)."
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "There is no button {n} (counting from 0).",
+ "Sofort ausblenden": "Hide immediately",
+ "15 Minuten": "15 minutes",
+ "30 Minuten": "30 minutes",
+ "2 Stunden": "2 hours",
+ "4 Stunden": "4 hours",
+ "12 Stunden": "12 hours",
+ "Erledigte Punkte zeigen für": "Show completed items for",
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert.": "Checked items from checklist pages stay visible, crossed out, for this long and then fade away. The page itself is never changed."
 }

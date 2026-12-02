@@ -19,7 +19,11 @@ GET /api/raum/v1/zustand (alle 30 s, raum_daten) traegt dazu (Bugs-DB 3018) die 
              einstellungen["theme"] (keine Migration), Besitzer: GET/PUT /api/settings/raum/{id}/theme -> {theme, themes}.
   folgemodus (3045) bool, Standard true: das Display hoert nach einer KI-Antwort ca. 5 s ohne Aktivierungswort weiter zu.
              Gespeichert als einstellungen["folgemodus"] (keine Migration), fehlt/ungueltig -> true. Besitzer:
-             GET/PUT /api/settings/raum/{id}/folgemodus -> {folgemodus}."""
+             GET/PUT /api/settings/raum/{id}/folgemodus -> {folgemodus}.
+  erledigt_min (3044) Minuten, die abgehakte Punkte einer Checklisten-Seite auf dem Display sichtbar bleiben (0 = sofort
+             weg, Standard 60, hoechstens 1440). Gespeichert als einstellungen["erledigt_min"] (keine Migration), Besitzer:
+             GET/PUT /api/settings/raum/{id}/erledigt -> {erledigt_min, max}. Das Display bekommt je Liste fertige
+             Restzeiten (raum_daten, "erledigt"), braucht den Wert selbst nicht."""
 import json
 
 from fastapi import APIRouter, Depends, Request
@@ -28,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
 from saga.core import _api_guard, _bad, _body, _json_load, t
-from saga import raum_daten, raum_ki, raum_schnell
+from saga import raum_daten, raum_ki, raum_schnell, raum_seiten
 from saga.raum import raum_device
 from saga.raum_ki import LANGS, NAME_MAX, STANDARD_NAME, _line
 
@@ -166,6 +170,42 @@ async def api_folge_put(did: int, request: Request):
     if not await run_in_threadpool(schreiben):
         return _bad("not found", 404)
     return JSONResponse({"folgemodus": b["folgemodus"]}, headers=_NO_STORE)
+
+
+def _erledigt_antwort(e):
+    return {"erledigt_min": raum_seiten.erledigt_min(e), "max": raum_seiten.ERLEDIGT_MIN_MAX}
+
+
+@router.get("/api/settings/raum/{did}/erledigt")
+def api_erledigt_get(did: int, request: Request):
+    """-> {erledigt_min, max}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse(_erledigt_antwort(e), headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/erledigt")
+async def api_erledigt_put(did: int, request: Request):
+    """{erledigt_min: 0..1440} -> wie GET. Nur dieser Schluessel (jsonb ||)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    v = b.get("erledigt_min") if isinstance(b, dict) else None
+    if not b or set(b) != {"erledigt_min"} or isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= raum_seiten.ERLEDIGT_MIN_MAX:
+        return _bad(t("ungültige Anfrage"))
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps({"erledigt_min": v}), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse(_erledigt_antwort({"erledigt_min": v}), headers=_NO_STORE)
 
 
 @router.get("/api/raum/v1/einstellungen")

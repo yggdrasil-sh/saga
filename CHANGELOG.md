@@ -20,6 +20,16 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: abgehakte Punkte bleiben eine Weile sichtbar (3044, Nachtrag):** Auf dem Display bleiben abgehakte Punkte
+  einer Checklisten-Seite durchgestrichen und blasser stehen (Standard 60 Minuten, je Display 0 bis 24 Stunden, Einstellungen
+  › Verbindungen › Raumdisplays › Assistent, `GET/PUT /api/settings/raum/{id}/erledigt`, gespeichert als `erledigt_min`,
+  keine Migration) und verblassen dann. Wieder aufgehakt ist ein Punkt sofort normal offen; ein Tipp auf einen erledigten Punkt am
+  Display macht ihn wieder offen (`POST /api/raum/v1/liste/{id}/oeffnen`). Die Seite selbst wird dafür nie geändert. Den
+  Zeitpunkt des Abhakens merkt der Server je Display (`erledigt_seit`, nur Kennungen und Zeiten): am Display exakt, sonst
+  beim ersten Blick in `/zustand` (etwa 30 s genau); beim allerersten Blick schon abgehakte Punkte sind sofort ausgeblendet. `/zustand`
+  liefert sie je Seite im neuen Feld `erledigt` (`id`, `text`, `rubrik`, `rest_s`) und `rubriken_folge`, nie in `eintraege`
+  oder `gruppen` (ältere Displays zeigen dort alles als offen). Ändert jemand den Text eines abgehakten Punkts, gilt er als
+  neu abgehakt.
 - **Raumdisplay: Freigabe der Spracherkennung über Saga greift binnen 30 Sekunden (3046):** `GET /api/raum/v1/zustand` liefert zusätzlich `hoeren` (wahr, wenn `POST /api/raum/v1/hoeren` jetzt angenommen würde: Schalter an, Diktat-Dienst eingerichtet und bestätigt, Besitzer darf). Feld und Endpunkt rechnen mit derselben Funktion. Bisher fragte das Display die Freigabe nur alle 10 Minuten.
 - **Raumdisplay: Theme per Sprache (3049):** „Mach Sayuri an“, „Theme Pergament“, „Zurück auf Hell“, „Saga-Theme“, „Mach
   es dunkel“ (auch „Dunkelmodus“, „Stell das Theme auf Sayuri“) wechseln das Theme über den Schnellweg ohne KI und ohne

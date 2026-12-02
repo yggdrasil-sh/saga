@@ -202,6 +202,21 @@ def _offen(c, owner, db_id, m, n):
         return out
 
 
+def _erledigt(dev, pid, alle, freigegeben):
+    """Abgehakte Punkte einer Seite, die das Display noch zeigt (raum_seiten, Nachtrag 3044): nie in "eintraege"/"gruppen"
+    (aeltere Displays zeigen jeden Eintrag dort als offen), sondern in "erledigt" mit Restzeit. Der Zeitpunkt wird
+    beobachtet und nur bei einer Aenderung gespeichert."""
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    jetzt = time.time()
+    ids = [p["id"] for p in alle if p["erledigt"]]
+    alt = raum_seiten.seit_lesen(e, pid)
+    seit = raum_seiten.seit_abgleich(alt, ids, jetzt)
+    stale = isinstance(e.get("erledigt_seit"), dict) and any(k not in {str(i) for i in freigegeben} for k in e["erledigt_seit"])
+    if seit != alt or stale:
+        seit = raum_seiten.seit_speichern(dev["id"], pid, ids, jetzt, freigegeben)
+    return raum_seiten.erledigt_sichtbar(alle, seit, raum_seiten.erledigt_min(e), jetzt)
+
+
 def _listen_zustand(dev):
     out = []
     with _db() as c:
@@ -217,20 +232,23 @@ def _listen_zustand(dev):
                         "eintraege": [{"id": r[0], "text": (r[1] or "").strip()[:TEXT_MAX] or t("Unbenannt")}
                                       for r in rows[:EINTRAEGE_MAX]],
                         "mehr": len(rows) > EINTRAEGE_MAX})
-        for pid in freigaben(dev)["seiten"]:
+        fr = freigaben(dev)
+        for pid in fr["seiten"]:
             try:
                 q = raum_seiten.quelle(c, acc, pid)
                 if q is None:                   # entzogen, nur noch lesen, Papierkorb, Gedaechtnis: nicht zeigen
                     continue
                 owner, _, title, icon, gesperrt = q
-                ps, rev = raum_seiten.offen(c, owner, pid)
+                alle, rev = raum_seiten.alle(c, owner, pid)
+                ps = [p for p in alle if not p["erledigt"]]
+                erl = _erledigt(dev, pid, alle, fr["seiten"])
             except raum_seiten.Fehler:
                 continue
             except Exception as ex:  # noqa: BLE001 - eine kaputte Seite kippt den Zustand nicht (nur Typ ins Log)
                 print(f"raum: Seite im Zustand {type(ex).__name__}", flush=True)
                 continue
             vorn = ps[:EINTRAEGE_MAX]
-            out.append({"id": pid, "art": "seite", "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
+            out.append({"id": pid, "erledigt": erl, "rubriken_folge": raum_seiten.rubriken_folge(vorn + erl), "art": "seite", "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
                         "bearbeiten": not gesperrt,
                         "eintraege": [{"id": p["id"], "text": p["text"]} for p in vorn],
                         "gruppen": raum_seiten.gruppen(vorn), "mehr": len(ps) > EINTRAEGE_MAX, "rev": rev})
@@ -335,8 +353,32 @@ def seite_abhaken(dev, pid, b):
         raise _seite_fehler(ex) from None
     if r.get("schon"):
         return JSONResponse({"ok": True, "schon_erledigt": True, "rueckgaengig": None}, headers=_NO_STORE)
+    try:
+        raum_seiten.haken_gemerkt(dev["id"], pid, rid, time.time())    # genauer Zeitpunkt fuer "erledigt" (Nachtrag 3044)
+    except Exception as ex:  # noqa: BLE001 - Abhaken gelang; sonst beobachtet /zustand den Punkt spaeter
+        print(f"raum: Zeitpunkt merken {type(ex).__name__}", flush=True)
     tok = _undo_put(dev, {"art": "seite_abhaken", "liste": pid, "kennung": rid})
     return JSONResponse({"ok": True, "rueckgaengig": tok, "gueltig": UNDO_S}, headers=_NO_STORE)
+
+
+def seite_oeffnen(dev, pid, b):
+    """Abgehakten Punkt am Display wieder aufhaken (Tipp auf den durchgestrichenen Punkt): sofort wieder offen."""
+    rid = b.get("eintrag")
+    with _db() as c:
+        owner, _ = _seite(c, dev, pid, True)
+    if isinstance(rid, bool) or not isinstance(rid, int) or not 0 < rid < 2 ** 63:
+        raise _nicht_gefunden()
+    try:
+        r = raum_seiten.haken(dev["uid"], owner, pid, rid, False, _origin(dev))
+    except raum_seiten.Fehler as ex:
+        raise _seite_fehler(ex) from None
+    return JSONResponse({"ok": True, "schon_offen": bool(r.get("schon"))}, headers=_NO_STORE)
+
+
+def oeffnen(dev, lid, b):
+    if not ist_seite(dev, lid):
+        raise _nicht_gefunden()
+    return seite_oeffnen(dev, lid, b)
 
 
 def _seite_zurueck(dev, a):
@@ -641,6 +683,12 @@ async def api_eintrag(lid: int, request: Request, dev: dict = Depends(raum_devic
 async def api_abhaken(lid: int, request: Request, dev: dict = Depends(raum_device)):
     """{eintrag: <id>} -> {ok, rueckgaengig, gueltig} bzw. {ok, schon_erledigt: true, rueckgaengig: null}"""
     return await _schreiben(request, dev, abhaken, lid)
+
+
+@router.post("/api/raum/v1/liste/{lid}/oeffnen")
+async def api_oeffnen(lid: int, request: Request, dev: dict = Depends(raum_device)):
+    """Nur Checklisten-Seiten: {eintrag: <id>} -> {ok, schon_offen} - macht einen abgehakten Punkt wieder offen."""
+    return await _schreiben(request, dev, oeffnen, lid)
 
 
 @router.post("/api/raum/v1/rueckgaengig")

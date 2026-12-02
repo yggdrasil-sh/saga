@@ -1272,6 +1272,12 @@ Eintrag (`{text, rubrik?}`; ohne passende Rubrik unter „Sonstiges“) und Rüc
 frischen Stand der Seite nicht mehr gibt (Text geändert, gelöscht), ergibt 409 `raum_konflikt`, eine gesperrte Seite 403
 `raum_nur_lesen`, eine Seite mit 2000 Punkten 400 `raum_seite_voll`. Im Sprach-Endpunkt hat `liste_hinzufuegen` dann das
 Pflichtfeld `rubrik` (leer = „Sonstiges“), der Kontext nennt je Seite ihre `rubriken`.
+Abgehakte Punkte (3044, Nachtrag): Sie stehen nie in `eintraege` oder `gruppen` (ältere Displays zeigen jeden Eintrag dort als offen),
+sondern je Seite in `erledigt: [{id, text, rubrik, rest_s}]` (nur Punkte, die noch gezeigt werden sollen; `rest_s` = Restzeit in
+Sekunden, Seitenreihenfolge, höchstens 30) und `rubriken_folge` (Rubriken in Seitenreihenfolge, auch solche ohne offene Punkte).
+Die Dauer je Display steht in `erledigt_min` der Display-Einstellungen (Standard 60, 0 bis 1440, `GET/PUT
+/api/settings/raum/{id}/erledigt`). `POST /api/raum/v1/liste/{id}/oeffnen` mit `{eintrag}` macht einen abgehakten Punkt wieder offen
+(`{ok, schon_offen}`; nur Checklisten-Seiten, sonst 404). Die Seite wird durch `/zustand` nie geschrieben.
 
 ### 15.8 Admin und Betrieb (Kurzfassung)
 

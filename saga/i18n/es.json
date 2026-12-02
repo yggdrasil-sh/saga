@@ -6255,5 +6255,13 @@
  "Vorlagen-Schaltflächen gehen nur auf eigenen Seiten.": "Los botones con plantilla solo funcionan en tus propias páginas.",
  "Der Block ist keine Schaltflächen-Leiste.": "El bloque no es una barra de botones.",
  "Höchstens {n} Schaltflächen je Leiste.": "Como máximo {n} botones por barra.",
- "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "No existe el botón {n} (se cuenta desde 0)."
+ "Schaltfläche {n} gibt es nicht (Zählung ab 0).": "No existe el botón {n} (se cuenta desde 0).",
+ "Sofort ausblenden": "Ocultar enseguida",
+ "15 Minuten": "15 minutos",
+ "30 Minuten": "30 minutos",
+ "2 Stunden": "2 horas",
+ "4 Stunden": "4 horas",
+ "12 Stunden": "12 horas",
+ "Erledigte Punkte zeigen für": "Mostrar elementos completados durante",
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst wird dabei nie geändert.": "Los elementos marcados de las páginas de lista siguen visibles, tachados, durante este tiempo y luego se desvanecen. La página en sí nunca se modifica."
 }

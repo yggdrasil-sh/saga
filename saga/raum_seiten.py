@@ -29,7 +29,21 @@ beim Hinzufuegen hoechstens ein neuer Checklisten-Block und die Ueberschrift "So
 Hinzufuegen: unter der Rubrik (Ueberschrift mit genau diesem Text, eindeutig), sonst unter "Sonstiges" (letzte
 Ueberschrift dieses Namens; fehlt sie, kommt sie ans Ende der Seite, Ebene wie die letzte Ueberschrift der Seite). Der
 Punkt landet am Ende der letzten Checkliste direkt unter der Ueberschrift (vor der naechsten Ueberschrift), sonst in
-einer neuen Checkliste dort."""
+einer neuen Checkliste dort.
+
+Erledigte Punkte auf dem Display (3044, Nachtrag): Abgehakte Punkte bleiben dort ERLEDIGT_MIN_STANDARD Minuten sichtbar
+(je Display einstellbar, einstellungen["erledigt_min"], 0 = sofort weg) und verschwinden dann. Die Seite selbst bleibt
+unveraendert - sie wird dafuer nie geschrieben. Den Zeitpunkt des Abhakens gibt es in einer Checkliste nicht; der Server
+merkt ihn sich je Display in einstellungen["erledigt_seit"] = {<seite>: {<kennung>: <zeit>}} (ohne Migration), egal wo
+abgehakt wurde:
+  - beim Abhaken am Display: genau (haken_gemerkt),
+  - sonst beobachtet: in /zustand (alle 30 s) gilt der Zeitpunkt, an dem der Punkt zum ersten Mal abgehakt gesehen wurde
+    (Genauigkeit etwa 30 s). Beim allerersten Blick auf eine Seite (noch kein Eintrag) gilt jeder schon abgehakte Punkt als
+    "Zeitpunkt unbekannt" (Wert 0) und ist sofort ausgeblendet.
+Wieder aufgehakte oder verschwundene Punkte fallen aus dem Eintrag (aufhaken -> sofort wieder normal). Geschrieben wird
+nur bei einer Aenderung, hoechstens SEIT_MAX Punkte je Seite (darueber hinaus ungemerkt = ausgeblendet). Die Kennung haengt
+am Text: wer den Text eines abgehakten Punkts aendert (oder ihn in einen anderen Block schiebt), hat fuer das Display
+einen neu abgehakten Punkt - er erscheint noch einmal fuer die Dauer."""
 import hashlib
 import html
 import json
@@ -47,6 +61,10 @@ RUBRIK_MAX = 120
 RUBRIKEN_MAX = 40               # Rubriken fuer die KI (Kontext)
 PUNKTE_MAX = 2000               # Checklisten-Punkte je Seite: darueber kein Hinzufuegen mehr
 UP_MAX = 30                     # Ebenen aufwaerts bei der Gedaechtnis-Pruefung
+ERLEDIGT_MIN_STANDARD = 60      # Minuten, die ein abgehakter Punkt sichtbar bleibt
+ERLEDIGT_MIN_MAX = 1440
+ERLEDIGT_ANZEIGE_MAX = 30       # sichtbare erledigte Punkte je Seite im Zustand
+SEIT_MAX = 500                  # gemerkte abgehakte Punkte je Seite und Display
 VERSUCHE = 4                    # Lesen + Speichern, wenn die Seite dazwischen geaendert wurde
 
 
@@ -159,6 +177,99 @@ def offen(c, owner, pid):
     """Offene Punkte mit Text (leere Punkte - z. B. die leere letzte Zeile aus dem Editor - fehlen) und die Revision."""
     blocks, rev, _ = laden(c, owner, pid)
     return [p for p in punkte(pid, blocks) if not p["erledigt"] and p["text"]], rev
+
+
+def alle(c, owner, pid):
+    """Alle Punkte mit Text (offene und abgehakte) in Seitenreihenfolge und die Revision - nur lesen."""
+    blocks, rev, _ = laden(c, owner, pid)
+    return [p for p in punkte(pid, blocks) if p["text"]], rev
+
+
+def erledigt_min(e):
+    """Anzeigedauer abgehakter Punkte in Minuten aus den Display-Einstellungen (fehlt/ungueltig -> Standard)."""
+    v = e.get("erledigt_min") if isinstance(e, dict) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= ERLEDIGT_MIN_MAX else ERLEDIGT_MIN_STANDARD
+
+
+def seit_abgleich(alt, ids, jetzt):
+    """alt: bisheriger Eintrag der Seite ({kennung(str): zeit}) oder None (erster Blick); ids: Kennungen der jetzt
+    abgehakten Punkte -> neuer Eintrag. Erster Blick: alle 0 (unbekannt). Sonst: schon gemerkte behalten, neue = jetzt,
+    nicht mehr abgehakte fallen weg."""
+    neu = {}
+    for i in ids:
+        k = str(i)
+        if alt is not None and isinstance(alt.get(k), int) and not isinstance(alt.get(k), bool):
+            neu[k] = alt[k]
+        elif len(neu) < SEIT_MAX:
+            neu[k] = 0 if alt is None else int(jetzt)
+    return neu
+
+
+def seit_lesen(e, pid):
+    """-> Eintrag der Seite aus den Einstellungen oder None (noch nie gesehen)."""
+    d = e.get("erledigt_seit") if isinstance(e, dict) else None
+    x = d.get(str(pid)) if isinstance(d, dict) else None
+    return x if isinstance(x, dict) else None
+
+
+def seit_speichern(did, pid, ids, jetzt, freigegeben):
+    """Eintrag der Seite neu berechnen und nur bei Aenderung schreiben (eine Zeile gesperrt: gleichzeitige /zustand
+    desselben Displays gehen nicht verloren, andere Schluessel bleiben - jsonb in einer Anweisung). Eintraege von
+    Seiten ohne Freigabe fallen weg. -> der gueltige Eintrag."""
+    with _db() as c, c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? FOR UPDATE", (did,)).fetchone()
+        if not r:
+            return {}
+        e = r[0] if isinstance(r[0], dict) else _json_load(r[0], {}) or {}
+        alt = seit_lesen(e, pid)
+        neu = seit_abgleich(alt, ids, jetzt)
+        alle_seit = e.get("erledigt_seit") if isinstance(e.get("erledigt_seit"), dict) else {}
+        weg = [k for k in alle_seit if k not in {str(i) for i in freigegeben}]
+        if alt != neu or weg:
+            c.execute("UPDATE raum_device SET einstellungen = jsonb_set(COALESCE(einstellungen, '{}'::jsonb), '{erledigt_seit}', "
+                      "((COALESCE(einstellungen->'erledigt_seit', '{}'::jsonb) || ?::jsonb) - ?::text[]), true) WHERE id=?",
+                      (json.dumps({str(pid): neu}), weg, did))
+        return neu
+
+
+def haken_gemerkt(did, pid, kennung, jetzt):
+    """Am Display abgehakt: genauen Zeitpunkt merken - nur, wenn die Seite schon einen Eintrag hat (das Display zeigt sie
+    nur nach einem /zustand, der ihn anlegt)."""
+    with _db() as c, c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? FOR UPDATE", (did,)).fetchone()
+        e = r[0] if r and isinstance(r[0], dict) else {}
+        x = seit_lesen(e, pid)
+        if x is None or (len(x) >= SEIT_MAX and str(kennung) not in x):
+            return
+        x[str(kennung)] = int(jetzt)
+        c.execute("UPDATE raum_device SET einstellungen = jsonb_set(einstellungen, '{erledigt_seit}', "
+                  "(einstellungen->'erledigt_seit' || ?::jsonb), true) WHERE id=?", (json.dumps({str(pid): x}), did))
+
+
+def erledigt_sichtbar(ps, seit, dauer_min, jetzt):
+    """Abgehakte Punkte, die noch gezeigt werden -> [{id, text, rubrik, rest_s}] in Seitenreihenfolge, hoechstens
+    ERLEDIGT_ANZEIGE_MAX (bei mehr bleiben die frischesten)."""
+    out = []
+    for p in ps:
+        if not p["erledigt"]:
+            continue
+        ts = seit.get(str(p["id"]), 0)
+        rest = int(dauer_min * 60 - (jetzt - ts)) if isinstance(ts, int) and ts > 0 else 0
+        if rest > 0:
+            out.append({"id": p["id"], "text": p["text"], "rubrik": p["rubrik"], "rest_s": rest})
+    if len(out) > ERLEDIGT_ANZEIGE_MAX:
+        grenze = sorted((x["rest_s"] for x in out), reverse=True)[ERLEDIGT_ANZEIGE_MAX - 1]
+        out = [x for x in out if x["rest_s"] >= grenze][:ERLEDIGT_ANZEIGE_MAX]
+    return out
+
+
+def rubriken_folge(ps):
+    """Rubriken in Seitenreihenfolge (ohne Doppelte) fuer Punkte ps."""
+    out = []
+    for p in ps:
+        if p["rubrik"] not in out:
+            out.append(p["rubrik"])
+    return out
 
 
 def gruppen(ps):
