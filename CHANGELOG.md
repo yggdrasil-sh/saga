@@ -802,6 +802,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Raumdisplay: „zu viele Anfragen“ und interne Fehler in der Sprache des Displays (3029):** `POST /api/raum/v1/sprache` liefert
+  bei 429 `raum_zu_viele` und 500 jetzt `sagen` und `sprache` (Sprache des Displays) wie bei allen anderen Fehlern; `error` bleibt in
+  der Sprache des Kontos. Bisher las das Display den Text in der Kontosprache mit der Stimme der Display-Sprache vor. Keine Migration.
 - **Raumdisplay-KI: fehlendes Guthaben und Ausgabengrenze werden als Einrichtungsfehler gemeldet (3032):** Die API meldet
   fehlende Abrechnung als 402 und eine erreichte Ausgabengrenze als 429 mit `error.details.error_code`
   (`enforced_`/`contract_`/`linked_organization_spend_limit_reached`). Saga machte daraus „Bitte versuch es gleich noch

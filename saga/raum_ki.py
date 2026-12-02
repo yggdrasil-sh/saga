@@ -905,6 +905,11 @@ def _sprache(dev, b):
     return cur if cur in LANGS else "de"
 
 
+def _sprache_des_displays(dev, b):
+    """Sprache fuer Fehlerantworten vor/neben sprechen(): wie _sprache, ungueltige Angabe -> Einstellung des Displays."""
+    return _sprache(dev, b) or _sprache(dev, {})
+
+
 def _antwort(status, d, extra_headers=None):
     h = dict(_NO_STORE, **(extra_headers or {}))
     return JSONResponse(d, status_code=status, headers=h)
@@ -1272,7 +1277,10 @@ async def api_sprache(request: Request, dev: dict = Depends(raum_device)):
     """{text, sprache?, gespraech?} -> {sagen, sprache, karten[], client_actions[], weiter_zuhoeren, gespraech}"""
     wait = _bremse(dev)
     if wait:
-        return _antwort(429, {"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_ZU_VIELE}, {"Retry-After": str(wait)})
+        # 3029: "error" kommt in der Sprache des Kontos - "sagen" in der des Displays (die Stimme liest nur "sagen" mit "sprache")
+        sp = _sprache_des_displays(dev, {})
+        return _antwort(429, {"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_ZU_VIELE, "sprache": sp,
+                              "sagen": _in_sprache(sp, lambda: t("Zu viele Anfragen – bitte kurz warten."))}, {"Retry-After": str(wait)})
     b = await _body(request)
     if b is None:
         return _antwort(400, {"error": t("ungültige Anfrage"), "code": "raum_anfrage"})
@@ -1280,8 +1288,13 @@ async def api_sprache(request: Request, dev: dict = Depends(raum_device)):
         return await sprechen(dev, b)
     except Exception as ex:  # noqa: BLE001 - nie Text ins Log (kein Traceback mit Meldung), nur Typ und Zeile
         print(f"raum_ki: Display {dev['id']} {_fehlerort(ex)}", flush=True)
+        try:
+            sp = _sprache_des_displays(dev, b)
+        except Exception:  # noqa: BLE001 - auch das Lesen der Einstellung kann der Grund des Fehlers sein
+            sp = "de"
         return _antwort(500, {"error": t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal."), "code": CODE_FEHLER,
-                              "grund": "intern"})
+                              "grund": "intern", "sprache": sp,
+                              "sagen": _in_sprache(sp, lambda: t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal."))})
 
 
 # --- Einstellungen des Besitzers (Sitzung + X-Saga; Oberflaeche: Ticket 3) ----------------------------------------

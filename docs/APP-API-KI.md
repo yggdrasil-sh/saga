@@ -1181,7 +1181,7 @@ Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Di
 | 400 | `raum_text`, `raum_sprache`, `raum_anfrage` | Eingabe ungültig |
 | 503 | `raum_ki_aus` | Raumdisplay-KI aus bzw. weder Admin- noch eigener Schlüssel eingetragen – „Der Sprachassistent ist nicht eingerichtet.“ |
 | 409 | `raum_ki_beschaeftigt` | dieses Display hat schon eine Anfrage laufen |
-| 429 | `raum_zu_viele` | mehr als 10 Anfragen je Minute bzw. 120 je Stunde von diesem Display (`Retry-After`) |
+| 429 | `raum_zu_viele` | mehr als 10 Anfragen je Minute bzw. 120 je Stunde von diesem Display (`Retry-After`); `sagen` + `sprache` in der Sprache des Displays, `error` in der des Kontos |
 | 429 | `raum_ki_kontingent` | `grund` `tag`: Anfragen je Person und Tag (alle Displays des Besitzers) erschöpft; `monat`: Monats-Notbremse (Tokens aller Raumdisplays über Sagas Schlüssel). `sagen` z. B. „Mein Kontingent für heute ist aufgebraucht. Listen, Uhrzeit und Timer gehen trotzdem.“ (der Zusatz nur auf Deutsch – nur dort gibt es den Schnellweg) |
 | 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `schluessel`, `abrechnung`, `dienst`, `verbindung`, `zeit`; `quelle`: `saga` (Admin-Schlüssel) oder `eigen` (Schlüssel des Besitzers, 2963); `sagen` neutral, bei `schluessel` und `abrechnung` (402 bzw. Ausgabengrenze erreicht) („Der Sprachassistent ist gerade nicht richtig eingerichtet.“) ist der Schlüssel keinem Workspace zugeordnet bzw. (nur `eigen`) nicht mehr lesbar – beheben kann es der Admin bzw. der Besitzer; mit `quelle` `eigen` kommt derselbe Satz auch bei `anmeldung` |
 

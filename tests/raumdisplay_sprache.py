@@ -645,6 +645,10 @@ def part_grenzen(tok_r, tok_b):
        and len(anfragen()) == raum_ki.RATE_N, (st, d))
     s, d, _, _ = sprich(tok_b, "Wie spät ist es?")
     ok(f"Rate-Limit gilt auch fuer den Schnellweg ({s})", s == 429 and code(d) == "raum_zu_viele", d)
+    # 3029: "error" in der Kontosprache (de), "sagen" + "sprache" in der des Displays (en) - nie fremde Sprache mit der Stimme des Displays
+    ok(f"Rate-Limit: error Deutsch, sagen Englisch mit sprache en ({d.get('error')} | {d.get('sagen')} | {d.get('sprache')})",
+       d.get("error") == "Zu viele Anfragen – bitte kurz warten." and d.get("sagen") == "Too many requests – please wait a moment."
+       and d.get("sprache") == "en", d)
     # eine Anfrage je Display gleichzeitig
     reset()
     skript({"warten": 2.5, "content": [text("Langsam.")], "stop_reason": "end_turn"})
@@ -1342,6 +1346,11 @@ def part_datenschutz_fehler(l_ein):
         (s, d), cap = gefangen(lambda: api({"text": f"Hallo {m}"}))
         ok(f"Ausnahme bis zum Endpunkt: 500 raum_ki_fehler, Log nur Typ und Zeile ({s})",
            s == 500 and code(d) == raum_ki.CODE_FEHLER and m not in cap and m not in json.dumps(d) and "RuntimeError" in cap, (d, cap[-400:]))
+        # 3029: auch die 500er-Antwort traegt sagen + sprache (Sprache der Anfrage, sonst des Displays); error bleibt in der Kontosprache
+        (s, d), _ = gefangen(lambda: api({"text": f"Hallo {m}", "sprache": "en"}))
+        ok(f"500: sagen Englisch mit sprache en nach Angabe der Anfrage ({s}, {d.get('sprache')}, {d.get('sagen')})",
+           s == 500 and d.get("sprache") == "en" and d.get("sagen") == "That didn't work just now. Please try again in a moment."
+           and isinstance(d.get("error"), str) and d["error"], d)
     finally:
         raum_ki.lage = alt_lage
     # dieselben Fehler ueber HTTP gegen das Server-Log
@@ -1477,7 +1486,7 @@ def main():
         _, tok_s0 = display(A, "Schnell-ohne", [l_ein])
         _, tok_c = display(C, "Fremd")
         _, tok_r = display(R, "Rita")
-        _, tok_b = display(R, "Rita-Bremse")
+        _, tok_b = display(R, "Rita-Bremse", sprache="en")
         kal = kalender_einrichten()
         did_k, tok_k = display(A, "Kalender", [], [kal[0]] if kal and kal[0] else [])
         wait()
