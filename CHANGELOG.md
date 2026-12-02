@@ -27,6 +27,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   in den Display-Einstellungen (keine Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/folgemodus`; `/zustand`
   und `/einstellungen` liefern `folgemodus` (fehlt es: an). `POST /api/raum/v1/sprache` meldet mit `ki` (true nur bei einer
   echten Modellantwort), woran das Display die KI-Antwort erkennt; `weiter_zuhoeren` (Frage mit „?“) bleibt für ältere Displays.
+  Stellt die KI einen Timer (z. B. in anderen Sprachen), ist `ki` ebenfalls `false`: kein Folge-Zuhören nach einem Timer.
 - **Raumdisplay: Checklisten-Seiten als Display-Liste (3044):** Unter Einstellungen › Verbindungen › Raumdisplays lassen
   sich je Display auch normale **Seiten mit Checklisten** freigeben (z. B. eine Einkaufsliste mit Überschriften wie
   „Obst & Gemüse“, „Backwaren“). Nur die Seite selbst, keine Unterseiten, keine Datenbank-Einträge, nur mit

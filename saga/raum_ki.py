@@ -1,7 +1,8 @@
 """Raumdisplay: Sprach-Endpunkt mit Anthropic-Tool-Use (Bugs-DB 2961, Plan "Raumdisplay Stufe 1" Abschnitt 5).
 
 POST /api/raum/v1/sprache {text, sprache?, gespraech?} -> {sagen, sprache, karten[], client_actions[], weiter_zuhoeren,
-gespraech, ki}. "ki" (3045): true nur bei einer echten Modellantwort (nicht Schnellweg, nicht Fehler- oder Standardsatz);
+gespraech, ki}. "ki" (3045): true nur bei einer echten Modellantwort (nicht Schnellweg, nicht Fehler- oder Standardsatz,
+nie nach einem gestellten Timer);
 darauf stuetzt sich der Folgemodus des Displays (fehlt das Feld: aelterer Server). Nur sgr_ (raum.raum_device: Sperren, Entkoppeln, Admin-Schalter "raum" samt Gruppen und die strenge
 2FA-Sperre greifen vorher). Das Display schickt den erkannten Text (eigene Erkennung oder /api/raum/v1/hoeren) und
 spricht "sagen" aus.
@@ -1061,6 +1062,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
     # 3045: "ki" = eine echte Modellantwort (nicht Schnellweg, nicht Standardsatz bei refusal/runden/leer ohne Ergebnis);
     # nur dann hoert das Display im Folgemodus weiter zu
     ki = ende in ("ok", "lang") or (ende == "leer" and bool(st["karten"] or st["aktionen"]))
+    if any(a.get("art") == "timer" for a in st["aktionen"]):
+        ki = False                              # Nachtrag 3045: nach einem gestellten Timer (auch von der KI) kein Folge-Zuhoeren
     if ende == "ok":
         gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"], gen)
     else:

@@ -1258,6 +1258,8 @@ fremdes Display → 404). `POST /api/raum/v1/sprache` antwortet zusätzlich mit 
 Schnellweg `schnellweg: true`, nicht bei Standardsätzen für Ablehnung/zu viele Runden, nicht bei Fehlern); fehlt das Feld (älterer Server),
 verhält sich das Display wie bisher (nur bei einer Frage mit „?“, `weiter_zuhoeren`). Ist der Folgemodus an, hört das Display nach einer KI-Antwort etwa 5 s ohne
 Aktivierungswort weiter zu; `weiter_zuhoeren` (Antwort endet mit „?“) bleibt für ältere Displays unverändert.
+`ki` ist auch `false`, wenn die Antwort einen Timer über `client_actions` stellt (kein Folge-Zuhören nach einem Timer, auch nicht bei
+einer Modellantwort).
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
 Seit 3044 gibt es neben `listen` (Datenbanken) und `kalender` den Freigabe-Schlüssel `seiten`: Seiten mit Checklisten

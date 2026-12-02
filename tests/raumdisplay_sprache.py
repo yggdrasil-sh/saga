@@ -567,13 +567,48 @@ def part_fehler(tok):
     n = len(anfragen())
     ok(f"zu viele Runden -> nach {raum_ki.RUNDEN_MAX} Aufrufen Schluss, Standardantwort ({n}, {d.get('sagen')})",
        s == 200 and n == raum_ki.RUNDEN_MAX and d.get("sagen") == "Das war mir zu viel auf einmal. Bitte sag es kürzer."
-       and d.get("gespraech") is None and fehler() == [], (d, fehler()))
+       and d.get("gespraech") is None and d.get("ki") is False and fehler() == [], (d, fehler()))
     reset()
     skript(msg(text("ฉันช่วยเรื่องนี้ไม่ได้"), stop="refusal"))
     s, d, _, _ = sprich(tok, "สวัสดี", sprache="th")
     rq = anfragen()
     ok(f"Sprache th: Kontext sprache th, Standardantwort auf Thai ({d.get('sagen')})", s == 200 and d.get("sprache") == "th"
        and '"sprache": "th"' in kontext_text(rq[0]) and d.get("sagen") not in ("", "Dabei kann ich leider nicht helfen."), d)
+
+
+def part_ki(tok):
+    """3045 Nachtrag: ki nur bei einer echten Modellantwort - und nie nach einem gestellten Timer (hoechstens 10 Anfragen/Minute)."""
+    reset()
+    skript(msg(tu("liste_hinzufuegen", liste="Einkauf", eintraege=[f"Kiwi {MARK}"]), stop="tool_use"), msg(stop="end_turn"))
+    s, d, _, _ = sprich(tok, "Kiwi auf die Liste")
+    ok(f"leer mit Karten -> 'Erledigt.', ki true (Modell hat gehandelt), weiter_zuhoeren false ({s}, {d.get('sagen')}, {d.get('ki')})",
+       s == 200 and d.get("sagen") == "Erledigt." and d.get("karten") and d.get("ki") is True and d.get("weiter_zuhoeren") is False, d)
+    reset()
+    skript(msg(stop="end_turn"))
+    s, d, _, _ = sprich(tok, "Murmel")
+    ok(f"leer ohne Karten -> Standardsatz, ki false ({s}, {d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Das habe ich leider nicht verstanden." and d.get("karten") == [] and d.get("ki") is False, d)
+    reset()
+    skript(msg(tu("timer", name="Tee", sekunden=180), stop="tool_use"), msg(text("Der Tee-Timer läuft.")))
+    s, d, _, _ = sprich(tok, "Set a timer for three minutes for tea", sprache="en")
+    ok(f"Timer ueber die KI (andere Sprache) -> client_action da, ki false ({s}, {d.get('ki')}, {d.get('client_actions')})",
+       s == 200 and d.get("client_actions") == [{"art": "timer", "name": "Tee", "sekunden": 180}] and d.get("ki") is False
+       and d.get("sagen") == "Der Tee-Timer läuft.", d)
+    reset()
+    skript(msg(tu("timer", name="Tee", sekunden=180), stop="tool_use"), msg(stop="end_turn"))
+    s, d, _, _ = sprich(tok, "Tee in drei Minuten, aber kürzer gesagt")
+    ok(f"Timer, Modell sagt nichts ('Erledigt.') -> ki false ({s}, {d.get('sagen')}, {d.get('ki')})",
+       s == 200 and d.get("sagen") == "Erledigt." and d.get("client_actions") and d.get("ki") is False, d)
+    reset()
+    skript(msg(tu("liste_hinzufuegen", liste="Einkauf", eintraege=[f"Lauch {MARK}"]), tu("timer", sekunden=60), stop="tool_use"),
+           msg(text("Lauch steht drauf, Timer läuft.")))
+    s, d, _, _ = sprich(tok, "Lauch auf die Liste und eine Minute Timer, aber ohne Schnellweg")
+    ok(f"Liste und Timer in einer Antwort -> ki false (der Timer gewinnt) ({s}, {d.get('ki')})",
+       s == 200 and d.get("karten") and d.get("client_actions") and d.get("ki") is False, d)
+    reset()
+    skript(msg(tu("liste_hinzufuegen", liste="Einkauf", eintraege=[f"Kohl {MARK}"]), stop="tool_use"), msg(text("Kohl steht drauf.")))
+    s, d, _, _ = sprich(tok, "Kohl auf die Liste, aber ohne Schnellweg bitte")
+    ok(f"Liste ohne Timer bleibt ki true ({s}, {d.get('ki')})", s == 200 and d.get("karten") and d.get("ki") is True, d)
 
 
 def part_grenzen(tok_r, tok_b):
@@ -1295,6 +1330,8 @@ def main():
         part_gespraech(did_g, tok_g, tok_c)
         _, tok_f = display(A, "Fehler", [l_ein])
         part_fehler(tok_f)
+        _, tok_k = display(A, "Ki", [l_ein])
+        part_ki(tok_k)
         _, tok_s = display(A, "Schnell", [l_ein])
         part_schnell_mit_schluessel(tok_s, l_ein)
         part_grenzen(tok_r, tok_b)
