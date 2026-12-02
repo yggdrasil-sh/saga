@@ -14,7 +14,9 @@ GET /api/raum/v1/zustand (alle 30 s, raum_daten) traegt dazu (Bugs-DB 3018) die 
   sprache    immer eine aus LANGS: eingestellt, sonst Sprache des Besitzerkontos, sonst "de" - genau wie der
              Sprach-Endpunkt sie ohne Angabe waehlt (raum_ki._sprache). Das Display stellt danach Erkennung und Stimme
              ein und schickt sie bei POST /sprache mit; fehlt das Feld (aelterer Server), gilt seine raum.toml.
-  assistent  Name des Assistenten (Standard STANDARD_NAME)."""
+  assistent  Name des Assistenten (Standard STANDARD_NAME).
+  theme      (3027) Darstellung des Displays: eine aus THEMES, Standard "hell"; fehlt/ungueltig -> "hell". Gespeichert als
+             einstellungen["theme"] (keine Migration), Besitzer: GET/PUT /api/settings/raum/{id}/theme -> {theme, themes}."""
 import json
 
 from fastapi import APIRouter, Depends, Request
@@ -30,6 +32,7 @@ from saga.raum_ki import LANGS, NAME_MAX, STANDARD_NAME, _line
 router = APIRouter()
 
 WAKE_MAX = 40
+THEMES = ("hell", "dunkel", "saga", "sayuri", "pergament")
 _NO_STORE = {"Cache-Control": "no-store"}
 
 
@@ -41,10 +44,15 @@ def _einst(uid, did):
     return r[0] if isinstance(r[0], dict) else (_json_load(r[0], {}) or {})
 
 
+def _theme(e):
+    th = e.get("theme") if isinstance(e, dict) else None
+    return th if th in THEMES else "hell"
+
+
 def _ansicht(e):
     name = _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME
     sp = e.get("sprache") if e.get("sprache") in LANGS else ""
-    return {"sprache": sp, "wake_word": _line(e.get("wake_word"), WAKE_MAX), "wake_word_standard": f"Hey {name}",
+    return {"sprache": sp, "theme": _theme(e), "wake_word": _line(e.get("wake_word"), WAKE_MAX), "wake_word_standard": f"Hey {name}",
             "sprachen": list(LANGS), "grenzen": {"wake_word": WAKE_MAX}}
 
 
@@ -90,18 +98,51 @@ async def api_put(did: int, request: Request):
     return JSONResponse(_ansicht(await run_in_threadpool(_einst, uid, did) or {}), headers=_NO_STORE)
 
 
+@router.get("/api/settings/raum/{did}/theme")
+def api_theme_get(did: int, request: Request):
+    """-> {theme, themes}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse({"theme": _theme(e), "themes": list(THEMES)}, headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/theme")
+async def api_theme_put(did: int, request: Request):
+    """{theme: hell|dunkel|saga|sayuri|pergament} -> wie GET. Nur dieser Schluessel (jsonb ||)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if not b or set(b) != {"theme"} or b["theme"] not in THEMES:
+        return _bad(t("ungültige Anfrage"))
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps({"theme": b["theme"]}), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse({"theme": b["theme"], "themes": list(THEMES)}, headers=_NO_STORE)
+
+
 @router.get("/api/raum/v1/einstellungen")
 async def api_display(dev: dict = Depends(raum_device)):
     """Fuer das Display: {assistent, wake_word (leer = Standard), wake_word_standard, sprache ("" = automatisch)}."""
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
     a = _ansicht(e)
     return JSONResponse({"assistent": _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME, "wake_word": a["wake_word"],
-                         "wake_word_standard": a["wake_word_standard"], "sprache": a["sprache"]}, headers=_NO_STORE)
+                         "wake_word_standard": a["wake_word_standard"], "sprache": a["sprache"],
+                         "theme": a["theme"]}, headers=_NO_STORE)
 
 
 def _zustand(dev):
     """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent."""
-    return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0]}
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0], "theme": _theme(e)}
 
 
 raum_daten.zustand_zusatz(_zustand)

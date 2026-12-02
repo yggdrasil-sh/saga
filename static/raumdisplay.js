@@ -93,8 +93,9 @@
   function assistent(box, did) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     box.textContent = T('Lädt …');
-    Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache')]).then(function (r) {
-      var a = r[0], s = r[1];
+    Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache'),
+      api('GET', '/api/settings/raum/' + did + '/theme')]).then(function (r) {
+      var a = r[0], s = r[1], th = r[2];
       box.textContent = '';
       box.appendChild(el('p', 'hk-hint', T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
       var pre = 'hk-rd-' + did + '-';
@@ -107,18 +108,24 @@
       o('', T('Automatisch (Sprache deines Kontos)'));
       s.sprachen.forEach(function (c) { if (c === 'de' || c === 'th' || c === s.sprache) o(c, LANG_NAME[c] || c); });
       sel.value = s.sprache || '';
+      var tsel = el('select', 'hk-in'); tsel.id = pre + 'theme';
+      var TN = { hell: T('Hell'), dunkel: T('Dunkel'), saga: 'Saga', sayuri: 'Sayuri', pergament: 'Pergament' };
+      th.themes.forEach(function (c) { var op = el('option', null, TN[c] || c); op.value = c; tsel.appendChild(op); });
+      tsel.value = th.theme;
       name.addEventListener('input', function () { wake.placeholder = 'Hey ' + (name.value.trim() || a.standard_name); });
       box.appendChild(field(T('Name'), name));
       box.appendChild(field(T('Tonfall'), ton));
       box.appendChild(field(T('Aktivierungswort'), wake));
       box.appendChild(el('p', 'hk-hint', T('Das Display erkennt nur Aktivierungswörter, für die es ein trainiertes Modell hat (vorgesehen sind „Hey Saga“ und „Hey Marin“). Jedes andere Wort wird gespeichert, aber nicht erkannt.')));
       box.appendChild(field(T('Sprache'), sel));
+      box.appendChild(field(T('Darstellung'), tsel));
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
         sv.disabled = true; status(msg, '');
         Promise.all([
           api('PUT', '/api/settings/raum/' + did + '/assistent', { name: name.value, tonfall: ton.value }),
-          api('PUT', '/api/settings/raum/' + did + '/sprache', { sprache: sel.value, wake_word: wake.value })
+          api('PUT', '/api/settings/raum/' + did + '/sprache', { sprache: sel.value, wake_word: wake.value }),
+          api('PUT', '/api/settings/raum/' + did + '/theme', { theme: tsel.value })
         ]).then(function () { sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok'); },
           function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
       });

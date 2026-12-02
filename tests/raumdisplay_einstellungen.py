@@ -14,6 +14,7 @@ Prueft (HTTP gegen HK_TEST_BASE, dazu im Prozess gegen DATABASE_URL):
 - Sprache und Aktivierungswort (/api/settings/raum/{id}/sprache, GET /api/raum/v1/einstellungen): Standard leer, Speichern,
   ungueltige Sprache/Typen/zu lang/unbekannte Schluessel -> 400, Standard "Hey <Name>" folgt dem Assistentennamen, Name/Raum
   per PATCH (leer -> 400), ohne X-Saga 401, sgr_ -> 403 raum_scope.
+- Theme (3027): /api/settings/raum/{id}/theme, Standard hell in /zustand und /einstellungen, ungueltig 400, fremd 404, andere Schluessel bleiben.
 - /zustand (Bugs-DB 3018): sprache (wirksam: eingestellt > Kontosprache > Anfrage, nie leer) und assistent.
 - Gleichzeitiges Schreiben von Freigaben, Assistent, Sprache und Hoeren-Schalter geht nicht verloren (jsonb || in einer Anweisung).
 Wegwerf-Konten rde-*, raeumt auf. Umgebung: HK_TEST_BASE, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
@@ -245,10 +246,31 @@ def run():
     ok("... assistent/tonfall bleiben daneben erhalten", e.get("assistent") == "Marin" and e.get("tonfall") == "locker" and e.get("sprache") == "th", e)
     s, d, _ = call("GET", "/api/raum/v1/einstellungen", t1)
     ok(f"Display: GET /api/raum/v1/einstellungen ({s}, {d})",
-       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th"}, d)
+       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th", "theme": "hell"}, d)
     s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
     ok(f"Display: /zustand liefert sprache und assistent (3018) ({s}, {z.get('sprache')}, {z.get('assistent')})",
        s == 200 and z.get("sprache") == "th" and z.get("assistent") == "Marin" and "listen" in z and "termine" in z, z)
+    # --- Theme (3027) ---------------------------------------------------------------------------------------------------
+    ok(f"/zustand: theme Standard hell ({z.get('theme')})", z.get("theme") == "hell", z)
+    s, d, _ = call("GET", f"/api/settings/raum/{did1}/theme", A)
+    ok(f"theme GET: Standard hell, Liste ({s}, {d})", s == 200 and d == {"theme": "hell", "themes": ["hell", "dunkel", "saga", "sayuri", "pergament"]}, d)
+    s, d, _ = call("PUT", f"/api/settings/raum/{did1}/theme", A, {"theme": "sayuri"})
+    e = einst_of(did1)
+    ok(f"theme PUT gueltig speichert, sprache/assistent/tonfall bleiben ({s}, {d})",
+       s == 200 and d.get("theme") == "sayuri" and e.get("theme") == "sayuri" and e.get("sprache") == "th" and e.get("assistent") == "Marin"
+       and e.get("tonfall") == "locker" and e.get("wake_word") == "Hey Marin", e)
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    s2, d2, _ = call("GET", "/api/raum/v1/einstellungen", t1)
+    ok(f"/zustand und /einstellungen liefern theme sayuri ({s}, {s2})", z.get("theme") == "sayuri" and d2.get("theme") == "sayuri", (z, d2))
+    call("PUT", f"/api/settings/raum/{did1}/sprache", A, {"sprache": "de"})
+    ok("Sprache speichern laesst theme stehen", einst_of(did1).get("theme") == "sayuri", einst_of(did1))
+    bt = [call("PUT", f"/api/settings/raum/{did1}/theme", A, b)[0] for b in ({"theme": "neon"}, {"theme": 5}, {"theme": "hell", "x": 1}, {}, {"theme": ""})]
+    ok(f"theme PUT ungueltig -> 400, Wert bleibt ({bt})", bt == [400] * 5 and einst_of(did1).get("theme") == "sayuri", bt)
+    s, _, _ = call("GET", f"/api/settings/raum/{did1}/theme", BB)
+    s2, _, _ = call("PUT", f"/api/settings/raum/{did1}/theme", BB, {"theme": "dunkel"})
+    s3, _, _ = call("PUT", f"/api/settings/raum/{did1}/theme", A, {"theme": "x"}, xsaga=False)
+    ok(f"fremdes Display 404, ohne X-Saga 401 ({s}, {s2}, {s3}), Wert unveraendert", s == 404 and s2 == 404 and s3 == 401 and einst_of(did1).get("theme") == "sayuri")
+    call("PUT", f"/api/settings/raum/{did1}/theme", A, {"theme": "hell"})
     bad = [("Sprache unbekannt", {"sprache": "fr"}), ("kein String", {"sprache": 5}), ("Wake Word zu lang", {"wake_word": "x" * 41}),
            ("unbekannter Schluessel", {"sprache": "de", "foo": "x"}), ("leer", {})]
     st = [(n, call("PUT", f"/api/settings/raum/{did1}/sprache", A, b)[0]) for n, b in bad]

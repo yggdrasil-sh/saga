@@ -20,6 +20,10 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Theme je Display (3027):** Einstellungen › Verbindungen › Raumdisplays hat je Display das Feld
+  „Darstellung“ (Hell, Dunkel, Saga, Sayuri, Pergament). Gespeichert als `theme` in den Display-Einstellungen (keine
+  Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/theme`; `GET /api/raum/v1/zustand` und `/einstellungen`
+  liefern `theme` (Standard und bei ungültigem Wert `hell`, ein Display ohne Auswahl verhält sich wie bisher).
 - **Raumdisplay: KI-Kontingent und eigener Anthropic-Schlüssel (2963):** In Einstellungen › Verbindungen ›
   Raumdisplays steht je Konto der Block „Sprachassistent“: Verbrauch diesen Monat (Anfragen und Tokens über Saga bzw.
   mit eigenem Schlüssel, heute x von y Anfragen) und optional ein **eigener Anthropic-Schlüssel**. Er ist nur

@@ -1249,6 +1249,9 @@ Dazu bringt `GET /api/raum/v1/zustand` (alle 30 s) seit 3018 die Felder `sprache
 **wirksame** Sprache (eingestellt, sonst die des Besitzerkontos, sonst `de` – nie leer, genau wie `POST /sprache` ohne
 Angabe wählt) und `assistent` der Name. Das Display stellt damit Erkennung und Stimme ein und schickt die Sprache bei
 `POST /sprache` mit; fehlen die Felder (älterer Server), gilt `[sprache] sprache` aus seiner `raum.toml`.
+Seit 3027 liefert `/zustand` (und `GET /api/raum/v1/einstellungen`) außerdem `theme`: eines von `hell`, `dunkel`, `saga`,
+`sayuri`, `pergament`, Standard und bei fehlendem/ungültigem Wert `hell`. Besitzer: `GET/PUT /api/settings/raum/{id}/theme`
+→ `{theme, themes}` (`PUT {"theme": "…"}`, anderes → 400, fremdes Display → 404); nur dieser Schlüssel wird geschrieben.
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
 
