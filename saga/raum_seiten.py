@@ -232,6 +232,15 @@ def seit_speichern(did, pid, ids, jetzt, freigegeben):
         return neu
 
 
+def seit_vergessen(did, seiten):
+    """Eintraege dieser Seiten (Kennungen als Text) aus einstellungen["erledigt_seit"] entfernen (eine Anweisung, andere
+    Schluessel bleiben)."""
+    with _db() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = jsonb_set(einstellungen, '{erledigt_seit}', "
+                  "(einstellungen->'erledigt_seit') - ?::text[]) WHERE id=? AND jsonb_typeof(einstellungen->'erledigt_seit') = 'object'",
+                  ([str(x) for x in seiten], did))
+
+
 def haken_gemerkt(did, pid, kennung, jetzt):
     """Am Display abgehakt: genauen Zeitpunkt merken - nur, wenn die Seite schon einen Eintrag hat (das Display zeigt sie
     nur nach einem /zustand, der ihn anlegt)."""

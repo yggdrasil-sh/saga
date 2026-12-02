@@ -356,6 +356,91 @@ def run():
     ok(f"... Einstellungen klein ({sz} Byte)", sz < 2000, sz)
     # Kein Punkttext im Log (Gemerkt werden nur Kennungen)
     ok("... gemerkt werden nur Kennungen und Zeiten, kein Text", MARK not in json.dumps(einst_of(did)))
+    # --- Pruefung: Rubrik nur mit erledigten Punkten bleibt an ihrem Platz ----------------------------------------------
+    p2 = mkpage(A, "Zweite Liste", [kopf("Obst"), liste(("Kiwi", False)), kopf("Backwaren"), liste(("Mehl", False), ("Hefe", False))])
+    e = einst_of(did)
+    e["seiten"] = [pid, p2]
+    einst_setzen(did, e)
+    zustand(tok)
+    handy(A, p2, lambda bl: setze(bl, "Kiwi", True))
+    s, d, _ = zustand(tok)
+    x = liste_in(d, p2)
+    ok(f"Rubrik nur noch mit erledigten Punkten: rubriken_folge in Seitenreihenfolge ({x.get('rubriken_folge')})",
+       x.get("rubriken_folge") == ["Obst", "Backwaren"] and list(erl(d, p2)) == ["Kiwi"], x)
+    # --- Pruefung: kein Schwall nach Entzug der (letzten) Freigabe ------------------------------------------------------
+    e = einst_of(did)
+    e["seiten"] = []
+    einst_setzen(did, e)
+    zustand(tok)
+    ok(f"letzte Seiten-Freigabe entzogen -> Eintraege vergessen ({einst_of(did).get('erledigt_seit')})",
+       not (einst_of(did).get("erledigt_seit") or {}), einst_of(did).get("erledigt_seit"))
+    handy(A, p2, lambda bl: setze(bl, "Mehl", True))
+    e = einst_of(did)
+    e["seiten"] = [p2]
+    einst_setzen(did, e)
+    s, d, _ = zustand(tok)
+    ok(f"... spaeter wieder freigegeben: inzwischen Abgehaktes nicht als 'gerade erledigt' ({list(erl(d, p2))})",
+       erl(d, p2) == {} and offen(d, p2) == ["Hefe"], liste_in(d, p2))
+    # --- Pruefung: kein Schwall nach Papierkorb + Wiederherstellen; oeffnen dort 403 ----------------------------------------
+    kiwi = kennung(p2, "Kiwi")
+    call("DELETE", f"/api/notes/{p2}", A)
+    s, d, _ = zustand(tok)
+    s2, r2, _ = call("POST", f"/api/raum/v1/liste/{p2}/oeffnen", tok, {"eintrag": kiwi})
+    ok(f"Papierkorb: nicht im Zustand, Eintrag vergessen, oeffnen 403 ({s2}, {code(r2)})",
+       liste_in(d, p2) is None and str(p2) not in (einst_of(did).get("erledigt_seit") or {}) and s2 == 403, r2)
+    st = seite(p2)
+    bl = copy.deepcopy(st["blocks"])
+    setze(bl, "Hefe", True)
+    with connect() as c, c:
+        c.execute("UPDATE note SET body=?, deleted_at=NULL WHERE id=?", (json.dumps({"blocks": bl}), p2))
+    s, d, _ = zustand(tok)
+    ok(f"... wiederhergestellt: waehrenddessen Abgehaktes nicht als 'gerade erledigt' ({list(erl(d, p2))})",
+       liste_in(d, p2) is not None and erl(d, p2) == {} and offen(d, p2) == [], liste_in(d, p2))
+    # --- Pruefung: oeffnen auf gesperrter Seite und mit Leserecht -------------------------------------------------------
+    call("PATCH", f"/api/notes/{p2}", A, {"locked": True})
+    rev = seite(p2)["rev"]
+    s2, r2, _ = call("POST", f"/api/raum/v1/liste/{p2}/oeffnen", tok, {"eintrag": kiwi})
+    ok(f"gesperrte Seite: oeffnen 403 nur_lesen, Seite unveraendert ({s2}, {code(r2)})",
+       s2 == 403 and code(r2) == "raum_nur_lesen" and seite(p2)["rev"] == rev, r2)
+    call("PATCH", f"/api/notes/{p2}", A, {"locked": False})
+    pb = mkpage(BB, "Fremde Liste", [liste(("Salz", True))])
+    share(BB, pb, A, "view")
+    e = einst_of(did)
+    e["seiten"] = [p2, pb]
+    einst_setzen(did, e)
+    salz = kennung(pb, "Salz")
+    rev = seite(pb)["rev"]
+    s2, r2, _ = call("POST", f"/api/raum/v1/liste/{pb}/oeffnen", tok, {"eintrag": salz})
+    ok(f"nur Leserecht: oeffnen 403 entzogen, Seite unveraendert ({s2}, {code(r2)})",
+       s2 == 403 and code(r2) == "raum_entzogen" and seite(pb)["rev"] == rev and punkt_pfade(seite(pb)["blocks"])["Salz"]["meta"]["checked"] is True, r2)
+    # --- Pruefung: gleichzeitige Schreiber auf einstellungen verlieren nichts ---------------------------------------------
+    import threading
+    fehler = []
+    zustand(tok)
+
+    def merken():
+        try:
+            for i in range(40):
+                RS.seit_speichern(did, p2, [1000 + i, 2000 + (i % 3)], time.time(), [p2, pb])
+                RS.haken_gemerkt(did, p2, 3000 + i, time.time())
+        except Exception as ex:  # noqa: BLE001
+            fehler.append(repr(ex))
+
+    def besitzer():
+        try:
+            for i in range(40):
+                with connect() as c, c:
+                    c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
+                              (json.dumps({"theme": ("hell", "dunkel")[i % 2], "zaehler": i}), did))
+        except Exception as ex:  # noqa: BLE001
+            fehler.append(repr(ex))
+    th = [threading.Thread(target=f) for f in (merken, merken, besitzer)]
+    [x.start() for x in th]
+    [x.join(120) for x in th]
+    e = einst_of(did)
+    ok(f"gleichzeitig /zustand-Speicher und Besitzer-PUT: kein Wert verloren ({fehler}, {e.get('zaehler')}, {e.get('theme')})",
+       not fehler and e.get("zaehler") == 39 and e.get("theme") == "dunkel" and e.get("seiten") == [p2, pb]
+       and isinstance(e.get("erledigt_seit", {}).get(str(p2)), dict) and e.get("erledigt_min") == 60, e)
 
 
 def main():

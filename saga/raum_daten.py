@@ -233,6 +233,7 @@ def _listen_zustand(dev):
                                       for r in rows[:EINTRAEGE_MAX]],
                         "mehr": len(rows) > EINTRAEGE_MAX})
         fr = freigaben(dev)
+        gezeigt = set()                         # Seiten mit gueltigem erledigt_seit-Eintrag (Nachtrag 3044)
         for pid in fr["seiten"]:
             try:
                 q = raum_seiten.quelle(c, acc, pid)
@@ -241,17 +242,34 @@ def _listen_zustand(dev):
                 owner, _, title, icon, gesperrt = q
                 alle, rev = raum_seiten.alle(c, owner, pid)
                 ps = [p for p in alle if not p["erledigt"]]
-                erl = _erledigt(dev, pid, alle, fr["seiten"])
             except raum_seiten.Fehler:
                 continue
             except Exception as ex:  # noqa: BLE001 - eine kaputte Seite kippt den Zustand nicht (nur Typ ins Log)
                 print(f"raum: Seite im Zustand {type(ex).__name__}", flush=True)
                 continue
+            try:
+                erl = _erledigt(dev, pid, alle, fr["seiten"])
+                gezeigt.add(str(pid))
+            except Exception as ex:  # noqa: BLE001 - die Anzeige erledigter Punkte kippt die offenen Punkte nicht
+                print(f"raum: erledigt im Zustand {type(ex).__name__}", flush=True)
+                erl = []
             vorn = ps[:EINTRAEGE_MAX]
-            out.append({"id": pid, "erledigt": erl, "rubriken_folge": raum_seiten.rubriken_folge(vorn + erl), "art": "seite", "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
+            sichtbar = {p["id"] for p in vorn} | {x["id"] for x in erl}
+            out.append({"id": pid, "erledigt": erl, "art": "seite",
+                        "rubriken_folge": raum_seiten.rubriken_folge([p for p in alle if p["id"] in sichtbar]), "titel": (title or "").strip()[:TITEL_MAX] or t("Unbenannt"), "icon": icon or "",
                         "bearbeiten": not gesperrt,
                         "eintraege": [{"id": p["id"], "text": p["text"]} for p in vorn],
                         "gruppen": raum_seiten.gruppen(vorn), "mehr": len(ps) > EINTRAEGE_MAX, "rev": rev})
+    # Eintraege von Seiten, die gerade nicht gezeigt werden (Freigabe entfernt - auch die letzte -, Papierkorb, Recht
+    # entzogen, unlesbar), vergessen: sonst kaemen beim spaeteren Wiederauftauchen alle inzwischen abgehakten Punkte als
+    # "gerade erledigt" (Schwall). Ohne Eintrag gilt wieder der erste Blick (alles 0 = ausgeblendet).
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    weg = [k for k in (e.get("erledigt_seit") or {}) if k not in gezeigt] if isinstance(e.get("erledigt_seit"), dict) else []
+    if weg:
+        try:
+            raum_seiten.seit_vergessen(dev["id"], weg)
+        except Exception as ex:  # noqa: BLE001
+            print(f"raum: erledigt vergessen {type(ex).__name__}", flush=True)
     return out
 
 
