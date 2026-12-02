@@ -21,7 +21,9 @@ Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
     tool_result
   - jede assistant-Nachricht im Verlauf ist byte-gleich (JSON) eine, die die Attrappe vorher geliefert hat - auch die
     thinking-Bloecke mit Signatur (nichts herausgeschnitten, nichts umgeschrieben)
-GET /_anfragen -> [{body, kopf: {x-api-key: bool, authorization: bool, anthropic-version}}]; POST /_reset."""
+GET /_anfragen -> [{body, kopf: {x-api-key: bool, authorization: bool, anthropic-version}}]; POST /_reset.
+POST /_bekannt {"content": [...]} meldet eine assistant-Nachricht an, die der Server selbst in den Verlauf legt
+(Schnellweg ohne Modell, Bugs-DB 2964)."""
 import json
 import secrets
 import sys
@@ -145,6 +147,12 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/_reset":
             with LOCK:
                 STATE.update(skript=[], anfragen=[], fehler=[], geliefert=set(), n=0)
+            return self._json(200, {"ok": True})
+        if self.path == "/_bekannt":
+            # Schnellweg (2964): der Server legt seine Antwort ohne Modell als reine Text-Nachricht in den Verlauf - der
+            # Test meldet genau diese Bloecke vorher an, damit die Byte-Pruefung fuer alles andere streng bleibt
+            with LOCK:
+                STATE["geliefert"].add(_norm(json.loads(raw or b"{}").get("content")))
             return self._json(200, {"ok": True})
         if self.path == "/_skript":
             with LOCK:

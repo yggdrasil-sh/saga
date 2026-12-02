@@ -20,6 +20,17 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Schnellweg ohne KI (2964):** Eindeutige deutsche Sätze beantwortet `POST /api/raum/v1/sprache` ohne
+  Modellaufruf – Listen („Setz Milch und Eier auf die Einkaufsliste“, „Füg Tomaten zur Einkaufsliste hinzu“, „Was steht
+  auf der Einkaufsliste?“, „Lies mir die Einkaufsliste vor“, „Streich Milch von der Einkaufsliste“, „Hak Milch ab“),
+  Uhrzeit („Wie spät ist es?“, „Wie viel Uhr ist es?“, Zeitzone des Servers wie im KI-Kontext) und Timer („Stell einen
+  Timer auf eine Minute“, „Timer 5 Minuten für Nudeln“, „Timer auf anderthalb Stunden“, Zahlwörter bis 99, halbe und
+  Viertelstunde). Das geht auch ohne gültigen Schlüssel und bei leerem Tageskontingent und kostet keine Einheit; das
+  Rate-Limit je Display gilt weiter. Dieselben Werkzeuge wie bei der KI: nur freigegebene Listen, Schreiben nur mit
+  Bearbeiten-Recht, Karten mit Rückgängig, Timer als `client_actions`. Unklare Sätze (unbekannte oder mehrdeutige Liste,
+  Nebensätze, zweite Bitte, nicht genau passender Eintrag beim Abhaken, andere Sprachen) gehen wie bisher an die KI. Die
+  Antwort hat dieselbe Form wie eine KI-Antwort, dazu `"schnellweg": true`; der Treffer kommt in den 90-s-Verlauf, damit
+  ein Folgesatz an die KI („und Salz auch“) den Zusammenhang kennt.
 - **Raumdisplays verwalten (2958):** Neuer Bereich Einstellungen › Verbindungen › „Raumdisplays“ (auch am Handy
   bedienbar): je Display Status (aktiv/gesperrt), zuletzt gesehen, App-Version, Name und Raum, Sperren/Entsperren,
   Entkoppeln mit Rückfrage; Freigaben (Listen = deine Datenbanken als Aufgabenquelle, auch geteilte; Kalender nur

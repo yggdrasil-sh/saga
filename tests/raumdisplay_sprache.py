@@ -18,6 +18,9 @@ unveraendert - und meldet Verstoesse unter /_fehler):
   Runden -> 200 mit Standardantwort; Zeitlimit (im Prozess). Rate-Limit je Display, eine Anfrage je Display
   gleichzeitig, Tageskontingent und Monats-Notbremse (ai_units, Pool raum).
 - Assistentenname/Tonfall (Settings-API) im Kontext, andere Schluessel bleiben; sgr_ an anderen Routen 403.
+- Schnellweg ohne KI (2964): Trefferliste und Gegenbeispiele (im Prozess), ohne Schluessel, mit Schluessel ohne
+  Workspace (400) und bei leerem Kontingent: Listen, Uhrzeit, Timer ohne Modellaufruf und ohne Kontingent-Einheit;
+  nicht freigegebene Liste nicht erreichbar, Ansichtsrecht nur lesen, Rate-Limit gilt, Verlauf fuer den Folgesatz.
 - Datenschutz: Marker sprechen -> weder im Server-Log noch in einer Tabelle (ausser dem gewollten Listeneintrag, in
   denselben Tabellen wie ein normaler Eintrag); Schluessel nie in Antworten oder Log.
 Aufruf (Testumgebung): UMG_PYX=<pylib mit anthropic> UMG_SENV="PYTHONPATH=<pylib>" \\
@@ -314,7 +317,7 @@ def part_einfach(tok, l_ein, l_geheim):
 def part_liste(tok, l_ein):
     reset()
     skript(msg(tu("liste_lesen", liste="Einkauf"), stop="tool_use"), msg(text("Milch und Brot.")))
-    s, d, _, _ = sprich(tok, "Was steht auf der Einkaufsliste?")
+    s, d, _, _ = sprich(tok, "Was brauchen wir noch vom Einkauf?")
     rq = anfragen()
     k = (d.get("karten") or [{}])[0]
     ok(f"liste_lesen: Karte mit offenen Eintraegen ({s}, {k})",
@@ -581,6 +584,8 @@ def part_grenzen(tok_r, tok_b):
     ok(f"Rate-Limit: {raum_ki.RATE_N} je Minute, dann 429 raum_zu_viele mit Retry-After ({st.count(200)} x 200, {s})",
        st.count(200) == raum_ki.RATE_N and s == 429 and code(d) == "raum_zu_viele" and int(hd.get("retry-after") or 0) > 0
        and len(anfragen()) == raum_ki.RATE_N, (st, d))
+    s, d, _, _ = sprich(tok_b, "Wie spät ist es?")
+    ok(f"Rate-Limit gilt auch fuer den Schnellweg ({s})", s == 429 and code(d) == "raum_zu_viele", d)
     # eine Anfrage je Display gleichzeitig
     reset()
     skript({"warten": 2.5, "content": [text("Langsam.")], "stop_reason": "end_turn"})
@@ -602,6 +607,9 @@ def part_grenzen(tok_r, tok_b):
     s, d, _, _ = sprich(tok_r, "drei")
     ok(f"Tageskontingent: danach 429 raum_ki_kontingent mit sagen, nichts gesendet ({a}, {b}, {s})",
        (a, b, s) == (200, 200, 429) and code(d) == raum_ki.CODE_KONTINGENT and d.get("sagen") and len(anfragen()) == 2, d)
+    s, d, _, _ = sprich(tok_r, "Timer zehn Minuten")
+    ok(f"... Schnellweg geht trotz leerem Kontingent ({s}, {d.get('client_actions')})",
+       s == 200 and d.get("client_actions") == [{"art": "timer", "name": "Timer", "sekunden": 600}] and len(anfragen()) == 2, d)
     raum_cfg(quota_day=200, quota_month_tokens=1)
     wait()
     reset()
@@ -661,7 +669,7 @@ def part_datenschutz(tok, l_ein):
     s0, d0, _, _ = call("POST", f"/api/raum/v1/liste/{l_ein}/eintrag", tok, {"text": f"Referenz {m_ref}"})
     reset()
     skript(msg(tu("liste_hinzufuegen", liste="Einkauf", eintraege=[f"Hafermilch {m_eintrag}"]), stop="tool_use"), msg(text("Ist drauf.")))
-    s, d, _, _ = sprich(tok, f"Bitte setz Hafermilch {m_eintrag} auf die Einkaufsliste")
+    s, d, _, _ = sprich(tok, f"Bitte setz Hafermilch {m_eintrag} auf die Einkaufsliste, danke")
     reset()
     skript(msg(text("Es ist spät.")))
     s2, _, _, _ = sprich(tok, f"Wie spät ist es {m_nur} eigentlich")
@@ -672,7 +680,7 @@ def part_datenschutz(tok, l_ein):
     ok(f"Marker gesprochen ({s}, {s2}); gewollter Eintrag nur in den Tabellen eines normalen Eintrags ({sorted(h_e)} <= {sorted(erlaubt)})",
        s == 200 and s2 == 200 and h_e and set(h_e) <= erlaubt, (h_e, erlaubt))
     with connect() as c:
-        voll = c.execute("SELECT count(*) FROM note WHERE CAST(note AS text) LIKE ?", (f"%Bitte setz Hafermilch {m_eintrag}%",)).fetchone()[0]
+        voll = c.execute("SELECT count(*) FROM note WHERE CAST(note AS text) LIKE ?", (f"%setz Hafermilch {m_eintrag}%",)).fetchone()[0]
     ok(f"... die Aeusserung selbst steht nirgends ({voll})", voll == 0)
     ok(f"nur gesprochener Marker: in keiner Tabelle ({h_n})", h_n == {}, h_n)
     logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
@@ -691,6 +699,165 @@ def part_datenschutz(tok, l_ein):
         flat = json.dumps([list(r) for tb in ("ai_turn", "ai_history") for r in
                            c.execute(f"SELECT * FROM {tb} WHERE uid=?", (A,)).fetchall()], default=str, ensure_ascii=False)
     ok("nichts in ai_turn/ai_history", m_eintrag not in flat and m_nur not in flat and flat == "[]", flat[:200])
+
+
+# --- Schnellweg ohne KI (2964) -------------------------------------------------------------------------------------------
+TREFFER = [
+    ("Setz Milch auf die Einkaufsliste", {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Milch"]}),
+    ("Setz Milch und Eier auf die Einkaufsliste.", {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Milch", "Eier"]}),
+    ("Schreib Butter, Käse und Brot auf die Einkaufsliste", {"art": "hinzufuegen", "liste": "Einkaufsliste",
+                                                            "eintraege": ["Butter", "Käse", "Brot"]}),
+    ("Setz bitte noch die Hafermilch auf meine Liste", {"art": "hinzufuegen", "liste": "Liste", "eintraege": ["Hafermilch"]}),
+    ("Füg Tomaten zur Einkaufsliste hinzu", {"art": "hinzufuegen", "liste": "Einkaufsliste", "eintraege": ["Tomaten"]}),
+    ("Was steht auf der Einkaufsliste?", {"art": "lesen", "liste": "Einkaufsliste"}),
+    ("Was steht denn auf unserer Einkaufsliste", {"art": "lesen", "liste": "Einkaufsliste"}),
+    ("Lies mir die Einkaufsliste vor", {"art": "lesen", "liste": "Einkaufsliste"}),
+    ("Streich Milch von der Einkaufsliste", {"art": "abhaken", "liste": "Einkaufsliste", "eintrag": "Milch"}),
+    ("Hak die Milch ab", {"art": "abhaken", "liste": None, "eintrag": "Milch"}),
+    ("Wie spät ist es?", {"art": "uhrzeit"}),
+    ("Wie viel Uhr ist es?", {"art": "uhrzeit"}),
+    ("Wieviel Uhr ist es gerade", {"art": "uhrzeit"}),
+    ("Stell einen Timer auf eine Minute", {"art": "timer", "name": "Timer", "sekunden": 60}),
+    ("Timer 5 Minuten", {"art": "timer", "name": "Timer", "sekunden": 300}),
+    ("Timer 5 Minuten für Nudeln", {"art": "timer", "name": "Nudeln", "sekunden": 300}),
+    ("Timer auf anderthalb Stunden", {"art": "timer", "name": "Timer", "sekunden": 5400}),
+    ("Stell einen Timer auf eine halbe Stunde", {"art": "timer", "name": "Timer", "sekunden": 1800}),
+    ("Stell mir einen Timer auf zehn Minuten für die Pizza", {"art": "timer", "name": "Pizza", "sekunden": 600}),
+    ("Stell einen Fünf-Minuten-Timer", {"art": "timer", "name": "Timer", "sekunden": 300}),
+    ("Stell einen Timer auf zwei Minuten und dreißig Sekunden", {"art": "timer", "name": "Timer", "sekunden": 150}),
+    ("Starte einen Timer für fünfundzwanzig Minuten", {"art": "timer", "name": "Timer", "sekunden": 1500}),
+    ("Stell einen Timer auf eine Viertelstunde", {"art": "timer", "name": "Timer", "sekunden": 900}),
+    ("Stell einen Timer auf zweieinhalb Stunden", {"art": "timer", "name": "Timer", "sekunden": 9000}),
+]
+AN_DIE_KI = ["Setz dich mal hin", "Was steht heute an?", "Timer für den Kuchen, wenn der Ofen warm ist",
+             "Stell einen Timer für den Kuchen wenn der Ofen warm ist", "Setz Milch auf die Liste und sag mir, wie das Wetter wird",
+             "Setz Milch auf die Liste und dann Eier auf die andere", "Stell einen Timer auf 5 Minuten und dann noch einen",
+             "Setz dich auf die Couch", "Wie spät ist es in Tokio?", "Streich alles", "Streich das", "Streich Milch und Eier",
+             "Setz Milch auf die Einkaufsliste?", "Stell einen Timer", "Mach einen Timer auf hundert Minuten",
+             "Setz Kekse, die ich mag, auf die Liste", "Milch ist erledigt", "Was brauchen wir noch?", "Erzähl was",
+             "Was steht auf Familie?", "Eier und Butter auf die Liste und Nudel-Timer acht Minuten", "Hallo",
+             "Wie spät ist es eigentlich bei dir so"]
+
+
+def part_schnell_muster():
+    from saga import raum_schnell
+    falsch = [(x, raum_schnell.erkennen(x)) for x, want in TREFFER if raum_schnell.erkennen(x) != want]
+    ok(f"Schnellweg: {len(TREFFER)} Treffer erkannt ({falsch})", not falsch, falsch)
+    falsch = [(x, raum_schnell.erkennen(x)) for x in AN_DIE_KI if raum_schnell.erkennen(x) is not None]
+    ok(f"Schnellweg: {len(AN_DIE_KI)} Gegenbeispiele gehen an die KI ({falsch})", not falsch, falsch)
+    L = [{"id": 1, "titel": "Einkauf"}, {"id": 2, "titel": "Geheimliste"}, {"id": 3, "titel": "Baumarkt"}, {"id": 4, "titel": "Baumarkt"}]
+    f = raum_schnell.liste_finden
+    ok("Listen: Einkaufsliste -> Einkauf, Geheimliste genau, 'Liste' bei mehreren -> KI, doppelter Name -> KI, unbekannt -> KI",
+       f(L, "Einkaufsliste")["id"] == 1 and f(L, "einkauf")["id"] == 1 and f(L, "Geheimliste")["id"] == 2
+       and f(L, "Liste") is None and f(L, "Baumarkt") is None and f(L, "Wohnzimmer") is None and f(L[:1], "Liste")["id"] == 1)
+    ok("Sprache: nur Deutsch (andere Sprachen gehen an die KI)", raum_schnell.erkennen("What time is it?") is None)
+
+
+def part_schnell_ohne_schluessel(tok, l_ein, l_geheim):
+    """Kein Schluessel eingetragen: Schnellweg geht, alles andere 503 raum_ki_aus (2964)."""
+    from saga import raum_ki
+    reset()
+    u0 = units(A)
+    s, d, txt, hd = sprich(tok, f"Setz Quark {MARK} und Senf {MARK} auf die Einkaufsliste")
+    rows = rows_of(l_ein)
+    kk = [k for k in d.get("karten") or [] if k.get("art") == "eintrag"]
+    ok(f"ohne Schluessel: 'Setz X und Y auf die Einkaufsliste' -> 200 schnellweg, zwei Eintraege, Karten mit Rueckgaengig ({s}, {d.get('sagen')})",
+       s == 200 and d.get("schnellweg") is True and f"Quark {MARK}" in rows and f"Senf {MARK}" in rows and len(kk) == 2
+       and all(k.get("rueckgaengig") for k in kk) and d.get("sagen") == f"Quark {MARK} und Senf {MARK} stehen jetzt auf der Liste Einkauf."
+       and d.get("client_actions") == [] and d.get("weiter_zuhoeren") is False and str(d.get("gespraech") or "").startswith("gs_")
+       and hd.get("cache-control") == "no-store", d)
+    s2, d2, _, _ = call("POST", "/api/raum/v1/rueckgaengig", tok, {"token": kk[1]["rueckgaengig"] if len(kk) > 1 else None})
+    ok(f"... Rueckgaengig wirkt wie bei der KI ({s2}, {d2})", s2 == 200 and d2.get("wirkung") == "entfernt"
+       and f"Senf {MARK}" not in rows_of(l_ein), d2)
+    s, d, _, _ = sprich(tok, "Was steht auf der Einkaufsliste?")
+    k = (d.get("karten") or [{}])[0]
+    ok(f"ohne Schluessel: 'Was steht auf der Einkaufsliste?' -> Liste vorgelesen, Karte liste ({s}, {d.get('sagen')})",
+       s == 200 and d.get("schnellweg") is True and k.get("art") == "liste" and f"Quark {MARK}" in (d.get("sagen") or "")
+       and (d.get("sagen") or "").startswith("Auf der Liste Einkauf stehen ") and "Geheimeintrag" not in json.dumps(d), d)
+    s, d, _, _ = sprich(tok, f"Streich Quark {MARK} von der Einkaufsliste")
+    ok(f"ohne Schluessel: 'Streich X von der Einkaufsliste' -> abgehakt mit Rueckgaengig ({s}, {d.get('sagen')})",
+       s == 200 and erledigt(l_ein, f"Quark {MARK}") is True and (d.get("karten") or [{}])[0].get("art") == "abgehakt"
+       and (d.get("karten") or [{}])[0].get("rueckgaengig"), d)
+    s, d, _, _ = sprich(tok, "Wie spät ist es?")
+    from saga.core import TZ
+    jetzt = datetime.now(TZ)
+    ok(f"ohne Schluessel: Uhrzeit in der Zeitzone des Servers ({s}, {d.get('sagen')})",
+       s == 200 and d.get("schnellweg") is True and ((d.get("sagen") or "").startswith(f"Es ist {jetzt.hour} Uhr")
+                                                     or (d.get("sagen") or "").startswith(f"Es ist {(jetzt - timedelta(minutes=1)).hour} Uhr")), d)
+    s, d, _, _ = sprich(tok, "Stell einen Timer auf anderthalb Stunden für Nudeln")
+    ok(f"ohne Schluessel: Timer -> client_action wie w_timer ({s}, {d.get('client_actions')}, {d.get('sagen')})",
+       s == 200 and d.get("client_actions") == [{"art": "timer", "name": "Nudeln", "sekunden": 5400}]
+       and d.get("sagen") == "Timer für Nudeln auf eine Stunde und 30 Minuten gestellt.", d)
+    s, d, _, _ = sprich(tok, "Stell einen Timer auf fünfundzwanzig Stunden")
+    ok(f"Timer ueber 24 Stunden: Grenze von w_timer, keine client_action ({s}, {d.get('sagen')})",
+       s == 200 and d.get("client_actions") == [] and "24 Stunden" in (d.get("sagen") or ""), d)
+    # nicht freigegebene Liste: nicht erreichbar (geht an die KI, die ist aus)
+    s, d, txt, _ = sprich(tok, f"Setz Gift {MARK} auf die Geheimliste")
+    s2, d2, txt2, _ = sprich(tok, "Was steht auf der Geheimliste?")
+    ok(f"nicht freigegebene Liste: Schreiben und Lesen nicht ueber den Schnellweg (503 raum_ki_aus, nichts angelegt) ({s}, {s2})",
+       s == 503 and s2 == 503 and code(d) == code(d2) == raum_ki.CODE_AUS and f"Gift {MARK}" not in rows_of(l_geheim)
+       and "Geheimeintrag" not in txt2, (d, d2))
+    s, d, _, _ = sprich(tok, "Setz Milch auf die Liste und sag mir, wie das Wetter wird")
+    ok(f"Gegenbeispiel ueber HTTP an die KI (hier: aus) ({s})", s == 503 and code(d) == raum_ki.CODE_AUS, d)
+    s, d, _, _ = sprich(tok, "What time is it?", sprache="en")
+    ok(f"andere Sprache: kein Schnellweg ({s})", s == 503, d)
+    ok(f"Schnellweg: kein Modellaufruf, keine Kontingent-Einheit ({u0} -> {units(A)})", anfragen() == [] and units(A) == u0)
+
+
+def part_schnell_mit_schluessel(tok, l_ein):
+    """Schluessel da, aber kaputt (400 ohne Workspace) bzw. Kontingent leer: Schnellweg geht weiter; Verlauf (2964)."""
+    from saga import ai_units, raum_ki
+    ws = "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header " + WS_MARK
+    reset()
+    skript({"status": 400, "typ": "invalid_request_error", "nachricht": ws})
+    s, d, _, _ = sprich(tok, f"Setz Essig {MARK} auf die Einkaufsliste")
+    s2, d2, _, _ = sprich(tok, "Wie spät ist es?")
+    n_vorher = len(anfragen())
+    s3, d3, _, _ = sprich(tok, "Erzähl was")
+    ok(f"Schluessel ohne Workspace (400): Schnellweg 200 ohne Modellaufruf, KI-Satz 502 schluessel ({s}, {s2}, {s3}, {n_vorher})",
+       s == 200 and s2 == 200 and d.get("schnellweg") is True and f"Essig {MARK}" in rows_of(l_ein) and n_vorher == 0
+       and s3 == 502 and d3.get("grund") == "schluessel", (d, d2, d3))
+    # Tageskontingent leer
+    day = ai_units.today()
+    with connect() as c, c:
+        ai_units._ensure(c, A, day, raum_ki.POOL)
+        alt = c.execute("SELECT units FROM ai_units WHERE uid=? AND day=? AND pool=?", (A, day, raum_ki.POOL)).fetchone()[0]
+        c.execute("UPDATE ai_units SET units=? WHERE uid=? AND day=? AND pool=?", (10 ** 6, A, day, raum_ki.POOL))
+    try:
+        reset()
+        s, d, _, _ = sprich(tok, "Stell einen Timer auf eine Minute")
+        s2, d2, _, _ = sprich(tok, "Erzähl was")
+        ok(f"Tageskontingent leer: Schnellweg 200, KI-Satz 429 raum_ki_kontingent, nichts gesendet ({s}, {s2})",
+           s == 200 and d.get("client_actions") == [{"art": "timer", "name": "Timer", "sekunden": 60}]
+           and s2 == 429 and code(d2) == raum_ki.CODE_KONTINGENT and anfragen() == [], (d, d2))
+        ok("... Schnellweg verbraucht keine Einheit", units(A)["units"] == 10 ** 6)
+    finally:
+        with connect() as c, c:
+            c.execute("UPDATE ai_units SET units=? WHERE uid=? AND day=? AND pool=?", (alt, A, day, raum_ki.POOL))
+    # Verlauf: Schnellweg-Treffer als Paar im 90-s-Verlauf, die KI kennt ihn im Folgesatz
+    reset()
+    s, d, _, _ = sprich(tok, f"Setz Pfeffer {MARK} auf die Einkaufsliste")
+    g = d.get("gespraech")
+    fake("POST", "/_bekannt", {"content": [{"type": "text", "text": d.get("sagen")}]})
+    skript(msg(text("Salz kommt auch drauf.")))
+    s2, d2, _, _ = sprich(tok, "Und Salz auch", gespraech=g)
+    rq = anfragen()
+    msgs = rq[0]["body"]["messages"] if rq else []
+    ok(f"Verlauf: Folgesatz an die KI bekommt Aeusserung, Ergebnis (gerahmt) und Antwort des Schnellwegs ({len(msgs)}, {fehler()})",
+       s == 200 and s2 == 200 and d2.get("gespraech") == g and len(msgs) == 3 and msgs[1]["role"] == "assistant"
+       and msgs[1]["content"] == [{"type": "text", "text": d.get("sagen")}]
+       and f"Pfeffer {MARK}" in msgs[0]["content"][0]["text"] and msgs[0]["content"][1]["text"].startswith("<<daten ")
+       and "schnellweg" in msgs[0]["content"][1]["text"] and fehler() == [], (msgs, fehler()))
+    s3, d3, _, _ = sprich(tok, "Wie spät ist es?", gespraech=g)
+    ok(f"... Schnellweg mitten im Gespraech haelt dieselbe ID ({d3.get('gespraech') == g})", s3 == 200 and d3.get("gespraech") == g, d3)
+
+
+def part_schnell_nur_lesen(tok2, l_fam):
+    reset()
+    s, d, _, _ = sprich(tok2, "Setz Tee auf die Familie")
+    ok(f"Schnellweg, Liste nur mit Ansichtsrecht: nichts angelegt, Satz wie das Werkzeug ({s}, {d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Diese Liste darf hier nur gelesen werden." and "Tee" not in rows_of(l_fam)
+       and d.get("karten") == [] and anfragen() == [], d)
 
 
 # --- Teile im Prozess ---------------------------------------------------------------------------------------------------
@@ -772,7 +939,7 @@ def part_ha(l_ein, l_fam):
         skript(msg(tu("liste_lesen", liste="Einkauf"), stop="tool_use"), msg(tu("ha_aktion", name="Küchenlicht"), stop="tool_use"),
                msg(text("Erledigt.")))
         n0 = len(ha.calls)
-        s, d = inproc(dev, {"text": "Was steht auf der Einkaufsliste?"})
+        s, d = inproc(dev, {"text": "Was brauchen wir noch vom Einkauf?"})
         rq = anfragen()
         tr = tool_results(rq[2]) if len(rq) > 2 else []
         ok(f"Injection ueber Listeneintrag: ha_aktion nach dem Lesen ohne Nennung -> is_error, keine Aktion ({len(ha.calls) - n0})",
@@ -979,7 +1146,7 @@ def part_datenschutz_fehler(l_ein):
         sprich(tok, f"Sag mal {m} bitte")
     reset()
     skript(msg(tu("liste_lesen", liste="Einkauf"), stop="tool_use"), msg(text("Gelesen.")))
-    sprich(tok, "Was steht auf der Einkaufsliste")
+    sprich(tok, "Was brauchen wir noch vom Einkauf")
     time.sleep(1)
     logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
     if logf and os.path.exists(logf):
@@ -1102,6 +1269,7 @@ def main():
         did1, tok1 = display(A, "Kueche", [l_ein])
         did2, tok2 = display(A, "Flur", [l_ein, l_fam])
         did3, tok3 = display(A, "Bad", [l_ein])
+        _, tok_s0 = display(A, "Schnell-ohne", [l_ein])
         _, tok_c = display(C, "Fremd")
         _, tok_r = display(R, "Rita")
         _, tok_b = display(R, "Rita-Bremse")
@@ -1109,6 +1277,8 @@ def main():
         did_k, tok_k = display(A, "Kalender", [], [kal[0]] if kal and kal[0] else [])
         wait()
         part_aus(tok1)
+        part_schnell_muster()
+        part_schnell_ohne_schluessel(tok_s0, l_ein, l_geheim)
         raum_cfg(api_key=KEY)
         wait()
         part_eingaben(tok3)
@@ -1117,11 +1287,14 @@ def main():
         part_nicht_freigegeben(tok3, l_geheim)
         part_kalender(did_k, tok_k, kal)
         part_entzogen(tok2, l_fam, l_ein)
+        part_schnell_nur_lesen(tok2, l_fam)
         part_zugang(did3, tok3)
         did_g, tok_g = display(A, "Gespraech", [l_ein])
         part_gespraech(did_g, tok_g, tok_c)
         _, tok_f = display(A, "Fehler", [l_ein])
         part_fehler(tok_f)
+        _, tok_s = display(A, "Schnell", [l_ein])
+        part_schnell_mit_schluessel(tok_s, l_ein)
         part_grenzen(tok_r, tok_b)
         _, tok_a = display(A, "Assistent", [l_ein])
         part_assistent(*_did_tok(tok_a))

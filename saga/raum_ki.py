@@ -53,6 +53,11 @@ Kontingent (Admin "raum"): quota_day = Anfragen je Besitzer und Tag (alle seine 
 Notbremse fuer den ganzen Server (Tokens aller Raumdisplays im Kalendermonat) -> 429 raum_ki_kontingent. Gezaehlt in
 ai_units (Pool "raum": units = Anfragen, real_in/real_out = Tokens laut API) - nur Zahlen, keine Inhalte, keine Migration.
 
+Schnellweg (2964, saga.raum_schnell): eindeutige deutsche Listen-, Uhrzeit- und Timer-Saetze ohne Modell, vor Schluessel,
+SDK und Kontingent (keine Einheit; Rate-Limit und eine Anfrage je Display gelten). Ausgefuehrt mit denselben w_*-Funktionen,
+Freigaben frisch nach dem Generationszaehler; der Treffer kommt als Paar (Aeusserung + gerahmtes Ergebnis, gesagter Text)
+in den Verlauf. Alles Unklare geht an die KI.
+
 Datenschutz: der erkannte Text steht nie im Log (auch nicht in Fehlermeldungen: Fehler nur mit Typ und Zeile, nie mit
 str(ex)), nie in der Datenbank ausser dem Listeneintrag, den die Person will. SDK-Logging fest auf WARNING (auch wenn
 ANTHROPIC_LOG gesetzt ist), OpenTelemetry des SDK aus. Keine Antwort enthaelt den Schluessel."""
@@ -78,7 +83,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
-from saga import ai_units, i18n, raum, raum_daten
+from saga import ai_units, i18n, raum, raum_daten, raum_schnell
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
 from saga.raum import Abgelehnt, raum_device
 from saga.sharing import RANK, Access
@@ -801,6 +806,22 @@ async def sprechen(dev, b):
     if sprache is None:
         return _antwort(400, {"error": t("ungültige Angabe"), "code": CODE_SPRACHE})
     gid_in = b.get("gespraech")
+    # Schnellweg (2964): eindeutige Listen-, Uhrzeit- und Timer-Saetze ohne Modell - vor Schluessel, SDK und Kontingent,
+    # also auch ohne gueltigen Schluessel und bei leerem Tageskontingent. Rate-Limit und Zugang galten schon vorher.
+    absicht = raum_schnell.erkennen(text) if sprache == "de" else None
+    if absicht is not None:
+        with _rate_lock:
+            if dev["id"] in _laeuft:
+                return _antwort(409, {"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_BESCHAEFTIGT,
+                                      "sagen": _in_sprache(sprache, lambda: t("Einen Moment, ich bin noch bei der letzten Anfrage.")), "sprache": sprache})
+            _laeuft.add(dev["id"])
+        try:
+            r = await _schnellweg(dev, text, sprache, gid_in, absicht)
+        finally:
+            with _rate_lock:
+                _laeuft.discard(dev["id"])
+        if r is not None:
+            return r
     cfg = raum.cfg()
     key, model = cfg.get("api_key") or "", _line(cfg.get("model"), 100) or "claude-haiku-5-5"
     aus = {"error": t("Der Sprachassistent ist nicht eingerichtet."), "code": CODE_AUS,
@@ -915,6 +936,124 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg):
                      else _in_sprache(sprache, lambda: t("Das habe ich leider nicht verstanden.")))
     return _antwort(200, {"sagen": sagen, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
                           "weiter_zuhoeren": ende == "ok" and sagen.rstrip().endswith(("?", "？")), "gespraech": gid})
+
+
+# --- Schnellweg ohne Modell (2964) -------------------------------------------------------------------------------------
+def _dauer_text(sek):
+    """5400 -> '1 Stunde und 30 Minuten' (Einsen als Wort, damit die Sprachausgabe nicht 'eins Stunde' sagt)."""
+    teile = []
+    for n, ein, mehr in ((sek // 3600, "eine Stunde", "Stunden"), (sek % 3600 // 60, "eine Minute", "Minuten"),
+                         (sek % 60, "eine Sekunde", "Sekunden")):
+        if n:
+            teile.append(ein if n == 1 else f"{n} {mehr}")
+    return " und ".join(teile) if len(teile) <= 2 else ", ".join(teile[:-1]) + " und " + teile[-1]
+
+
+def _aufzaehlung(xs):
+    xs = [x for x in xs if x]
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " und " + xs[-1]
+
+
+def _auf_der(titel):
+    """'Einkaufsliste' -> 'der Einkaufsliste', 'Einkauf' -> 'der Liste Einkauf'."""
+    return f"der {titel}" if _norm(titel).replace(" ", "").endswith("liste") else f"der Liste {titel}"
+
+
+def schnell_ausfuehren(dev, absicht, st):
+    """Absicht aus raum_schnell.erkennen ausfuehren - mit denselben Werkzeug-Funktionen wie die KI (Freigaben, Rechte,
+    Bremse, Rueckgaengig). -> (sagen, werkzeug, ergebnis) oder None (Liste unbekannt/mehrdeutig, Eintrag nicht eindeutig:
+    an die KI). Fehler der Werkzeuge (nur lesen, zu viele Aenderungen) -> ihr Satz als Antwort, ohne KI."""
+    art = absicht["art"]
+    if art == "uhrzeit":
+        now = datetime.now(TZ)
+        sagen = f"Es ist {now.hour} Uhr" + (f" {now.minute}." if now.minute else ".")
+        return sagen, "uhrzeit", {"jetzt": now.strftime("%Y-%m-%d %H:%M"), "zeitzone": str(getattr(TZ, "key", "UTC"))}
+    if art == "timer":
+        try:
+            res = w_timer(dev, None, {"name": absicht["name"], "sekunden": absicht["sekunden"]}, st)
+        except _Fehler as ex:
+            return str(ex), "timer", {"fehler": str(ex)}
+        name = res["name"]
+        wofuer = f" für {name}" if name and name != "Timer" else ""
+        return f"Timer{wofuer} auf {_dauer_text(res['sekunden'])} gestellt.", "timer", res
+    lg = lage(dev)
+    if absicht.get("liste") is None:
+        x = lg["listen"][0] if len(lg["listen"]) == 1 else None       # "Hak Milch ab": nur bei genau einer Liste
+    else:
+        x = raum_schnell.liste_finden(lg["listen"], absicht["liste"])
+    if x is None:
+        return None
+    ziel = {"liste": x["titel"]}
+    try:
+        if art == "lesen":
+            res = w_liste_lesen(dev, lg, ziel, st)
+            n, offen = res["anzahl"], res["offen"]
+            if not n:
+                return f"Auf {_auf_der(x['titel'])} steht gerade nichts.", "liste_lesen", res
+            if n == 1:
+                return f"Auf {_auf_der(x['titel'])} steht {offen[0]}.", "liste_lesen", res
+            if n <= 5:
+                return f"Auf {_auf_der(x['titel'])} stehen {_aufzaehlung(offen)}.", "liste_lesen", res
+            zahl = f"mehr als {n}" if res["mehr"] else str(n)
+            return (f"Auf {_auf_der(x['titel'])} stehen {zahl} Einträge, zuerst {_aufzaehlung(offen[:5])}.",
+                    "liste_lesen", res)
+        if not x["bearbeiten"]:
+            return "Diese Liste darf hier nur gelesen werden.", "fehler", {"fehler": "nur lesen"}
+        if art == "hinzufuegen":
+            res = w_liste_hinzufuegen(dev, lg, dict(ziel, eintraege=absicht["eintraege"]), st)
+            ok = res["hinzugefuegt"]
+            sagen = f"{_aufzaehlung(ok)} {'steht' if len(ok) == 1 else 'stehen'} jetzt auf {_auf_der(x['titel'])}."
+            if res["fehler"]:
+                sagen += " Nicht alles hat geklappt: " + res["fehler"][0]
+            return sagen, "liste_hinzufuegen", res
+        if art == "abhaken":
+            # nur ein GENAU passender offener Eintrag; Teiltreffer oder mehrere gleiche gehen an die KI (die fragt nach)
+            want = _norm(absicht["eintrag"])
+            try:
+                with _db() as c:
+                    owner, _, m = raum_daten._liste(c, dev, x["id"], True)
+                    rows = raum_daten._offen(c, owner, x["id"], m, 500)
+            except Abgelehnt as ex:
+                raise _abgelehnt(ex) from None
+            gleich = [r for r in rows if _norm(r[1]) == want]
+            if len(gleich) != 1:
+                return None
+            res = w_liste_abhaken(dev, lg, dict(ziel, eintrag=gleich[0][1] or ""), st)
+            return f"{res['abgehakt']} ist abgehakt.", "liste_abhaken", res
+    except _Fehler as ex:
+        msg = str(ex)
+        if msg.startswith("<<daten "):
+            return None                         # mehrdeutig (Daten aus der Liste): die KI fragt nach
+        return msg, "fehler", {"fehler": msg}
+    return None
+
+
+async def _schnellweg(dev, text, sprache, gid_in, absicht):
+    """Schnellweg-Treffer -> JSONResponse in derselben Form wie eine KI-Antwort (plus "schnellweg": true), sonst None.
+    Kein Modellaufruf, keine Kontingent-Einheit (gezaehlt wird, was Geld kostet: Modellaufrufe), Rate-Limit je Display
+    galt schon. Wie im KI-Weg: Generationszaehler zuerst, dann die Freigaben frisch lesen (2958 N5).
+    Verlauf: ein Treffer wird als Paar in den 90-s-Verlauf gelegt - user (Aeusserung + Ergebnis als gerahmte Daten) und
+    assistant (nur der gesagte Text) -, damit ein Folgesatz an die KI ("und Eier auch") den Zusammenhang kennt. Gelesene
+    Listen zaehlen dort als gelesene Daten (ha_aktion nur, wenn die Person die Aktion nennt)."""
+    gen = generation(dev)
+    e = await run_in_threadpool(_eigene_einst, dev["uid"], dev["id"])
+    if e is None:
+        return None
+    dev = dict(dev, einstellungen=e)
+    rid = secrets.token_hex(4)
+    st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": False, "n_werkzeuge": 0}
+    r = await run_in_threadpool(schnell_ausfuehren, dev, absicht, st)
+    if r is None:
+        return None
+    sagen, werkzeug, ergebnis = r
+    gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
+    neu = [{"role": "user", "content": [{"type": "text", "text": "Die Person sagt: " + _maske(text)},
+                                        {"type": "text", "text": _rahmen(rid, "schnellweg", {"ohne_ki": werkzeug,
+                                                                                             "ergebnis": ergebnis})}]},
+           {"role": "assistant", "content": [{"type": "text", "text": sagen}]}]
+    gid = gespraech_speichern(dev, gid, verlauf + neu, gelesen or st["gelesen"], gen)
+    return _antwort(200, {"sagen": sagen, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
+                          "weiter_zuhoeren": False, "gespraech": gid, "schnellweg": True})
 
 
 # --- Endpunkt fuer das Display (nur sgr_) ------------------------------------------------------------------------------

@@ -1185,6 +1185,26 @@ Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Di
 | 429 | `raum_ki_kontingent` | Anfragen je Person und Tag (alle Displays des Besitzers) bzw. Monats-Notbremse (Tokens aller Raumdisplays) erschöpft |
 | 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `schluessel`, `dienst`, `verbindung`, `zeit`; `sagen` neutral, bei `schluessel` („Der Sprachassistent ist gerade nicht richtig eingerichtet.“) ist der Schlüssel des Admins keinem Workspace zugeordnet – nur der Admin kann das beheben |
 
+**Schnellweg ohne KI (2964):** Einige eindeutige deutsche Sätze (nur bei `sprache` `de`) beantwortet Saga per Muster
+ohne Modellaufruf – vor Schlüssel, SDK und Kontingent, also auch ohne (gültigen) Schlüssel und bei leerem
+Tageskontingent; das Rate-Limit je Display (`raum_zu_viele`) und `raum_ki_beschaeftigt` gelten weiter, eine
+Kontingent-Einheit kostet ein Treffer nicht. Die Antwort hat dieselbe Form wie oben, dazu `"schnellweg": true`:
+
+| Satz (Beispiele) | Wirkung |
+|---|---|
+| „Setz Milch (und Eier) auf die Einkaufsliste“, „Schreib Butter, Käse und Brot auf die Einkaufsliste“, „Füg Tomaten zur Einkaufsliste hinzu“ | wie `liste_hinzufuegen` (bis 10 Einträge, Karten `eintrag` mit Rückgängig) |
+| „Was steht auf der Einkaufsliste?“, „Lies mir die Einkaufsliste vor“ | wie `liste_lesen` (Karte `liste`, vorgelesen werden höchstens 5 Einträge und die Anzahl) |
+| „Streich Milch von der Einkaufsliste“, „Hak Milch ab“ | wie `liste_abhaken`, nur bei genau einem gleichlautenden offenen Eintrag |
+| „Wie spät ist es?“, „Wie viel Uhr ist es?“ | Uhrzeit in der Zeitzone des Servers (`TIMEZONE`, wie im KI-Kontext) |
+| „Stell einen Timer auf eine Minute“, „Timer 5 Minuten für Nudeln“, „Timer auf anderthalb Stunden“, „Fünf-Minuten-Timer“ | wie `timer`: `client_actions` `{"art": "timer", "name", "sekunden"}` (ohne Namen `"Timer"`), 1 s bis 24 h |
+
+Die Liste wird nur unter den Freigaben dieses Displays gesucht (genauer Name, sonst „Einkaufsliste“ → „Einkauf“;
+„die Liste“ nur bei genau einer freigegebenen Liste); Rechte, Freigaben und Rückgängig sind dieselben wie bei den
+Werkzeugen. Alles Unklare geht an das Modell: unbekannte oder mehrdeutige Liste, Nebensätze („…, wenn der Ofen warm
+ist“), zweite Bitten („… und sag mir, wie das Wetter wird“), Pronomen („Streich das“), nicht genau passender Eintrag
+beim Abhaken, andere Sprachen. Ein Treffer kommt als Paar in den 90-s-Verlauf (Äußerung mit dem Ergebnis als
+gekennzeichnete Daten, danach der gesagte Text), damit ein Folgesatz an das Modell den Zusammenhang kennt.
+
 Lehnt das Modell ab (`refusal`), wird die Antwort zu lang oder braucht es mehr als 5 Modellaufrufe, kommt 200 mit einer
 freundlichen Standardantwort. Der erkannte Text steht nie im Log und nie in der Datenbank – außer dem Listeneintrag, den
 die Person wollte. Gezählt wird nur in Zahlen (`ai_units`, Pool `raum`: Anfragen und Tokens).
