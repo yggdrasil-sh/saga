@@ -1,6 +1,6 @@
 """Attrappe der Anthropic-Messages-API fuer tests/raumdisplay_sprache.py (Bugs-DB 2961, saga/raum_ki.py). Lauscht nur auf
-127.0.0.1 (Port argv[1], Standard 18298), Schluessel argv[2] (x-api-key oder Authorization: Bearer). Speichert nichts auf
-der Platte.
+127.0.0.1 (Port argv[1], Standard 18298), Schluessel argv[2] (x-api-key oder Authorization: Bearer; mehrere mit Komma
+getrennt, 2963). Speichert nichts auf der Platte.
 
 POST /v1/messages spielt geskriptete Antworten (Warteschlange, POST /_skript {"antworten": [...]}, ersetzt sie) - ohne
 Skript: end_turn "OK.". Eintraege:
@@ -21,7 +21,8 @@ Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
     tool_result
   - jede assistant-Nachricht im Verlauf ist byte-gleich (JSON) eine, die die Attrappe vorher geliefert hat - auch die
     thinking-Bloecke mit Signatur (nichts herausgeschnitten, nichts umgeschrieben)
-GET /_anfragen -> [{body, kopf: {x-api-key: bool, authorization: bool, anthropic-version}}]; POST /_reset.
+GET /_anfragen -> [{body, kopf: {x-api-key: bool, authorization: bool, anthropic-version}, schluessel: Nummer in argv[2]
+oder null}]; POST /_reset.
 POST /_bekannt {"content": [...]} meldet eine assistant-Nachricht an, die der Server selbst in den Verlauf legt
 (Schnellweg ohne Modell, Bugs-DB 2964)."""
 import json
@@ -32,7 +33,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18298
-KEY = sys.argv[2] if len(sys.argv) > 2 else "sk-ant-test"
+KEYS = (sys.argv[2] if len(sys.argv) > 2 else "sk-ant-test").split(",")     # mehrere mit Komma (2963: eigene Schluessel)
 STATE = {"skript": [], "anfragen": [], "fehler": [], "geliefert": set(), "n": 0}
 LOCK = threading.Lock()
 
@@ -161,7 +162,8 @@ class H(BaseHTTPRequestHandler):
         if self.path != "/v1/messages":
             return self._json(404, {"type": "error", "error": {"type": "not_found_error", "message": "not found"}})
         hdr = {k.lower(): v for k, v in self.headers.items()}
-        auth_ok = hdr.get("x-api-key") == KEY or hdr.get("authorization") == "Bearer " + KEY
+        nr_key = next((i for i, k in enumerate(KEYS) if hdr.get("x-api-key") == k or hdr.get("authorization") == "Bearer " + k), None)
+        auth_ok = nr_key is not None
         try:
             body = json.loads(raw)
         except ValueError:
@@ -170,7 +172,8 @@ class H(BaseHTTPRequestHandler):
             STATE["n"] += 1
             nr = STATE["n"]
             STATE["anfragen"].append({"body": body, "kopf": {"x-api-key": "x-api-key" in hdr, "authorization": "authorization" in hdr,
-                                                             "anthropic-version": hdr.get("anthropic-version")}})
+                                                             "anthropic-version": hdr.get("anthropic-version")},
+                                     "schluessel": nr_key})
             for x in pruefen(body, hdr):
                 STATE["fehler"].append(f"#{nr}: {x}")
             item = STATE["skript"].pop(0) if STATE["skript"] else {"content": [{"type": "text", "text": "OK."}], "stop_reason": "end_turn"}

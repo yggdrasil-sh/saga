@@ -50,8 +50,18 @@ Grenzen: eine Anfrage je Display gleichzeitig (409 raum_ki_beschaeftigt), RATE_N
 Display (429 raum_zu_viele mit Retry-After), RUNDEN_MAX Modellaufrufe und WERKZEUGE_MAX Werkzeugaufrufe je Anfrage,
 TEXT_MAX Zeichen Aeusserung (laenger -> 400 raum_text), max_tokens MAX_TOKENS, kurze Fristen und 1 Wiederholung.
 Kontingent (Admin "raum"): quota_day = Anfragen je Besitzer und Tag (alle seine Displays zusammen), quota_month_tokens =
-Notbremse fuer den ganzen Server (Tokens aller Raumdisplays im Kalendermonat) -> 429 raum_ki_kontingent. Gezaehlt in
-ai_units (Pool "raum": units = Anfragen, real_in/real_out = Tokens laut API) - nur Zahlen, keine Inhalte, keine Migration.
+Notbremse fuer den ganzen Server (Tokens aller Raumdisplays im Kalendermonat) -> 429 raum_ki_kontingent (grund tag|monat,
+freundliches sagen mit Hinweis auf den Schnellweg). Gezaehlt in ai_units (Pool "raum": units = Anfragen, real_in/real_out =
+Tokens laut API) - nur Zahlen, keine Inhalte, keine Migration. Scheitert die Vorbereitung nach der Belegung, kommt die
+Einheit zurueck; bei einem Zeitlimit ohne Antwort bleibt sie, und die geschaetzten Eingabe-Tokens zaehlen zur Notbremse.
+GESAMT_S ist eine harte Grenze (asyncio.wait_for um jeden Modellaufruf, auch ueber die SDK-Wiederholung).
+
+Eigener Schluessel des Besitzers (2963, saga.raum_konto): geht vor Sagas Schluessel und ersetzt Sagas Kontingent (Tag und
+Notbremse; gezaehlt nur zur Anzeige im Pool "raum_eigen"), Rate-Limit und eine Anfrage je Display bleiben. Ist er
+gesetzt, aber abgelehnt (401/403), ohne Workspace oder nicht lesbar, faellt Saga NIE still auf den Admin-Schluessel
+zurueck: 502 raum_ki_fehler mit quelle "eigen" und dem Satz fuer Einrichtungsfehler; der Grund steht fuer die
+Einstellungsseite in raum_konto (fehler), ein erfolgreicher Aufruf loescht ihn. Clients je Schluessel mit
+Nutzungszaehler; ruhende werden geschlossen (N6).
 
 Schnellweg (2964, saga.raum_schnell): eindeutige deutsche Listen-, Uhrzeit- und Timer-Saetze ohne Modell, vor Schluessel,
 SDK und Kontingent (keine Einheit; Rate-Limit und eine Anfrage je Display gelten). Ausgefuehrt mit denselben w_*-Funktionen,
@@ -62,6 +72,7 @@ Datenschutz: der erkannte Text steht nie im Log (auch nicht in Fehlermeldungen: 
 str(ex)), nie in der Datenbank ausser dem Listeneintrag, den die Person will. SDK-Logging fest auf WARNING (auch wenn
 ANTHROPIC_LOG gesetzt ist), OpenTelemetry des SDK aus. Keine Antwort enthaelt den Schluessel."""
 import asyncio
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -83,7 +94,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
-from saga import ai_units, i18n, raum, raum_daten, raum_schnell
+from saga import ai_units, i18n, raum, raum_daten, raum_konto, raum_schnell
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
 from saga.raum import Abgelehnt, raum_device
 from saga.sharing import RANK, Access
@@ -674,7 +685,8 @@ def _bremse(dev):
 
 # --- Kontingent (ai_units, Pool "raum") -----------------------------------------------------------------------------
 def kontingent_nehmen(uid, cfg):
-    """Eine Anfrage fuer heute belegen -> Tag (fuer Abrechnung/Rueckgabe) oder None (Tages- bzw. Monatskontingent voll)."""
+    """Eine Anfrage fuer heute belegen -> (Tag, None) fuer Abrechnung/Rueckgabe oder (None, "tag" | "monat"): Tageskontingent
+    des Besitzers bzw. Monats-Notbremse des Servers voll."""
     cap = int(cfg.get("quota_day") or 0)
     lim = int(cfg.get("quota_month_tokens") or 0)
     day = ai_units.today()
@@ -683,19 +695,27 @@ def kontingent_nehmen(uid, cfg):
             n = c.execute("SELECT COALESCE(SUM(real_in + real_out), 0) FROM ai_units WHERE pool=? AND day>=?",
                           (POOL, day[:8] + "01")).fetchone()[0]
             if int(n or 0) >= lim:
-                return None
+                return None, "monat"
         ai_units._ensure(c, uid, day, POOL)
         if cap > 0:
             r = c.execute("UPDATE ai_units SET units = units + 1 WHERE uid=? AND day=? AND pool=? AND units < ? RETURNING units",
                           (uid, day, POOL, cap)).fetchone()
-            return day if r is not None else None
+            return (day, None) if r is not None else (None, "tag")
         c.execute("UPDATE ai_units SET units = units + 1 WHERE uid=? AND day=? AND pool=?", (uid, day, POOL))
-    return day
+    return day, None
 
 
 def kontingent_zurueck(uid, day):
     with _db() as c, c:
         c.execute("UPDATE ai_units SET units = GREATEST(0, units - 1) WHERE uid=? AND day=? AND pool=?", (uid, day, POOL))
+
+
+def tokens_schaetzen(uid, day, ein):
+    """N4 (Pruefung 2961): Zeitlimit ohne Antwort - die API hat die Eingabe womoeglich schon verarbeitet. Geschaetzte
+    Eingabe-Tokens (Zeichen/4) zaehlen zur Monats-Notbremse, damit wiederholte Zeitlimits sie nicht umgehen."""
+    if ein > 0:
+        with _db() as c, c:
+            c.execute("UPDATE ai_units SET real_in = real_in + ? WHERE uid=? AND day=? AND pool=?", (int(ein), uid, day, POOL))
 
 
 def tokens_buchen(uid, day, usage):
@@ -721,25 +741,52 @@ def basis_url():
     return API_URL
 
 
-_clients = weakref.WeakKeyDictionary()        # Event-Loop -> {(Schluessel-Hash, Ziel, Frist): AsyncAnthropic}
+_clients = weakref.WeakKeyDictionary()        # Event-Loop -> {(Schluessel-Hash, Ziel, Frist): [AsyncAnthropic, in Benutzung, zuletzt]}
+CLIENTS_MAX, CLIENT_RUHE_S = 16, 300.0        # je Event-Loop; unbenutzte Clients danach geschlossen
 
 
-def _client(key):
+@contextlib.asynccontextmanager
+async def _client(key):
     """AsyncAnthropic je (Schluessel, Ziel, Event-Loop) - wiederverwendet (Verbindungen), nie mit dem httpx-Paket.
-    Explizit api_key und base_url: das SDK liest dann weder ANTHROPIC_API_KEY/Profile noch ANTHROPIC_BASE_URL."""
+    Explizit api_key und base_url: das SDK liest dann weder ANTHROPIC_API_KEY/Profile noch ANTHROPIC_BASE_URL.
+    Mehrere Schluessel gleichzeitig (eigene Schluessel der Konten, 2963): je Schluessel ein Client mit Nutzungszaehler.
+    N6 (Pruefung 2961): Clients, die CLIENT_RUHE_S unbenutzt sind (z. B. nach einem Schluesselwechsel) oder ueber
+    CLIENTS_MAX hinaus am laengsten ruhen, werden geschlossen (close) - nie einer, der gerade benutzt wird."""
     import anthropic
     base = basis_url()
     je = _clients.setdefault(asyncio.get_running_loop(), {})
     sig = (hashlib.sha256(key.encode()).hexdigest(), base, TIMEOUT_S)
-    c = je.get(sig)
-    if c is None:
-        je.clear()                              # Schluessel/Ziel gewechselt: alten Client nicht weiter halten
-        c = anthropic.AsyncAnthropic(api_key=key, base_url=base, max_retries=RETRIES, open_telemetry=False,
-                                     timeout=anthropic.Timeout(TIMEOUT_S, connect=CONNECT_S))
-        je[sig] = c
-    for lg in ("anthropic", "httpx2", "httpcore2"):
-        logging.getLogger(lg).setLevel(logging.WARNING)       # nach dem Import (setup_logging liest ANTHROPIC_LOG)
-    return c
+    e = je.get(sig)
+    if e is None:
+        e = je[sig] = [anthropic.AsyncAnthropic(api_key=key, base_url=base, max_retries=RETRIES, open_telemetry=False,
+                                                timeout=anthropic.Timeout(TIMEOUT_S, connect=CONNECT_S)), 0, UHR()]
+    e[1] += 1
+    try:
+        await _clients_aufraeumen(je)           # ruhende (z. B. alter Schluessel) schon jetzt schliessen, nie diesen
+        for lg in ("anthropic", "httpx2", "httpcore2"):
+            logging.getLogger(lg).setLevel(logging.WARNING)   # nach dem Import (setup_logging liest ANTHROPIC_LOG)
+        yield e[0]
+    finally:
+        e[1] -= 1
+        e[2] = UHR()
+        await _clients_aufraeumen(je)
+
+
+async def _clients_aufraeumen(je):
+    now = UHR()
+    ruhend = sorted((v[2], k) for k, v in je.items() if v[1] <= 0)
+    weg = [k for t_, k in ruhend if now - t_ > CLIENT_RUHE_S]
+    zu_viele = len(je) - len(weg) - CLIENTS_MAX
+    weg += [k for t_, k in ruhend if k not in weg][:max(0, zu_viele)]
+    for k in weg:
+        v = je.get(k)
+        if v is None or v[1] > 0:               # inzwischen wieder benutzt (zwischen zwei close())
+            continue
+        je.pop(k, None)
+        try:
+            await v[0].close()
+        except Exception as ex:  # noqa: BLE001 - Aufraeumen darf die Antwort nie stoeren
+            print(f"raum_ki: Client schliessen {type(ex).__name__}", flush=True)
 
 
 def _ohne_workspace(ex):
@@ -823,106 +870,155 @@ async def sprechen(dev, b):
         if r is not None:
             return r
     cfg = raum.cfg()
-    key, model = cfg.get("api_key") or "", _line(cfg.get("model"), 100) or "claude-haiku-5-5"
+    model = _line(cfg.get("model"), 100) or "claude-haiku-5-5"
     aus = {"error": t("Der Sprachassistent ist nicht eingerichtet."), "code": CODE_AUS,
            "sagen": _in_sprache(sprache, lambda: t("Der Sprachassistent ist nicht eingerichtet.")), "sprache": sprache}
-    if cfg.get("enabled") is not True or not key:
+    if cfg.get("enabled") is not True:
+        return _antwort(503, aus)
+    # Schluessel (2963): eigener des Besitzers vor Sagas - ein gesetzter, aber kaputter eigener faellt nie auf Sagas zurueck
+    zustand, eigen_key, roh = await run_in_threadpool(raum_konto.lesen, dev["uid"])
+    quelle = "saga" if zustand == "keiner" else "eigen"
+    key = eigen_key if quelle == "eigen" else (cfg.get("api_key") or "")
+    if quelle == "saga" and not key:
         return _antwort(503, aus)
     if importlib.util.find_spec("anthropic") is None:
         print("raum_ki: Paket anthropic fehlt", flush=True)
         return _antwort(503, aus)
+    if zustand == "unlesbar":
+        print(f"raum_ki: Display {dev['id']} eigener Schluessel des Besitzers nicht lesbar (SECRET_KEY gewechselt?) - neu eintragen", flush=True)
+        return _antwort(502, _fehler_antwort("schluessel", "eigen", sprache, [], [], None))
     with _rate_lock:
         if dev["id"] in _laeuft:
             return _antwort(409, {"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_BESCHAEFTIGT,
                                   "sagen": _in_sprache(sprache, lambda: t("Einen Moment, ich bin noch bei der letzten Anfrage.")), "sprache": sprache})
         _laeuft.add(dev["id"])
     try:
-        return await _sprechen(dev, text, sprache, gid_in, key, model, cfg)
+        return await _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle, roh)
     finally:
         with _rate_lock:
             _laeuft.discard(dev["id"])
 
 
-async def _sprechen(dev, text, sprache, gid_in, key, model, cfg):
-    day = await run_in_threadpool(kontingent_nehmen, dev["uid"], cfg)
-    if day is None:
-        return _antwort(429, {"error": t("Für heute sind keine Anfragen mehr frei."), "code": CODE_KONTINGENT,
-                              "sagen": _in_sprache(sprache, lambda: t("Für heute sind keine Anfragen mehr frei.")), "sprache": sprache})
-    gen = generation(dev)                       # vor dem Lesen von Verlauf und Freigaben (N5)
-    # Freigaben erst nach dem Zaehler frisch lesen: dev stammt vom Anfang der Anfrage, ein Speichern dazwischen
-    # wuerde sonst mit alten Freigaben unter der neuen Generation abgelegt
-    e = await run_in_threadpool(_eigene_einst, dev["uid"], dev["id"])
-    if e is not None:
-        dev = dict(dev, einstellungen=e)
-    gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
-    lg = await run_in_threadpool(lage, dev)
-    tools = werkzeuge(lg)
-    angeboten = {x["name"] for x in tools}
-    rid = secrets.token_hex(4)
-    # Namen geteilter Listen (von anderen Personen) stehen im Kontext - zaehlt fuer ha_aktion wie gelesene Daten
-    gelesen = gelesen or any(x["fremd"] for x in lg["listen"])
-    st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": gelesen, "n_werkzeuge": 0}
-    neu = [{"role": "user", "content": [{"type": "text", "text": kontext(dev, lg, sprache, rid)},
-                                        {"type": "text", "text": "Die Person sagt: " + _maske(text)}]}]
+def _fehler_antwort(grund, quelle, sprache, karten, aktionen, gid):
+    """502 raum_ki_fehler. Einrichtungsfehler (Schluessel ohne Workspace; beim eigenen Schluessel auch abgelehnt oder
+    unlesbar): eigener Satz ohne Hinweis auf Schluessel/Interna - beheben kann es nur der Admin bzw. der Besitzer."""
+    if grund == "schluessel" or (quelle == "eigen" and grund == "anmeldung"):
+        fehl = lambda: t("Der Sprachassistent ist gerade nicht richtig eingerichtet.")  # noqa: E731
+    else:
+        fehl = lambda: t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal.")  # noqa: E731
+    return {"error": fehl(), "code": CODE_FEHLER, "grund": grund, "quelle": quelle, "sprache": sprache, "karten": karten,
+            "client_actions": aktionen, "weiter_zuhoeren": False, "gespraech": gid, "sagen": _in_sprache(sprache, fehl)}
+
+
+def _kontingent_leer(grund, sprache):
+    """429 raum_ki_kontingent - freundlich, mit Hinweis auf den Schnellweg (nur Deutsch: nur dort gibt es ihn)."""
+    def sagen():
+        s = (t("Mein Kontingent für diesen Monat ist aufgebraucht.") if grund == "monat"
+             else t("Mein Kontingent für heute ist aufgebraucht."))
+        return s + " " + t("Listen, Uhrzeit und Timer gehen trotzdem.") if sprache == "de" else s
+    err = t("Für heute sind keine Anfragen mehr frei.") if grund == "tag" else t("Mein Kontingent für diesen Monat ist aufgebraucht.")
+    return _antwort(429, {"error": err, "code": CODE_KONTINGENT, "grund": grund, "sagen": _in_sprache(sprache, sagen),
+                          "sprache": sprache})
+
+
+async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", roh=None):
+    uid, eigen = dev["uid"], quelle == "eigen"
+    if eigen:
+        day = None                              # eigener Schluessel: kein Kontingent, nur gezaehlt (raum_konto.POOL_EIGEN)
+        await run_in_threadpool(raum_konto.eigen_zaehlen, uid, None, True)
+    else:
+        day, voll = await run_in_threadpool(kontingent_nehmen, uid, cfg)
+        if day is None:
+            return _kontingent_leer(voll, sprache)
+    try:
+        gen = generation(dev)                   # vor dem Lesen von Verlauf und Freigaben (N5)
+        # Freigaben erst nach dem Zaehler frisch lesen: dev stammt vom Anfang der Anfrage, ein Speichern dazwischen
+        # wuerde sonst mit alten Freigaben unter der neuen Generation abgelegt
+        e = await run_in_threadpool(_eigene_einst, uid, dev["id"])
+        if e is not None:
+            dev = dict(dev, einstellungen=e)
+        gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
+        lg = await run_in_threadpool(lage, dev)
+        tools = werkzeuge(lg)
+        angeboten = {x["name"] for x in tools}
+        rid = secrets.token_hex(4)
+        # Namen geteilter Listen (von anderen Personen) stehen im Kontext - zaehlt fuer ha_aktion wie gelesene Daten
+        gelesen = gelesen or any(x["fremd"] for x in lg["listen"])
+        st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": gelesen, "n_werkzeuge": 0}
+        neu = [{"role": "user", "content": [{"type": "text", "text": kontext(dev, lg, sprache, rid)},
+                                            {"type": "text", "text": "Die Person sagt: " + _maske(text)}]}]
+    except Exception:
+        # N4 (Pruefung 2961): scheitert die Vorbereitung nach der Belegung, kommt die Einheit zurueck (Fehler -> 500 intern)
+        if not eigen:
+            await run_in_threadpool(kontingent_zurueck, uid, day)
+        raise
     system = [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}]
-    client = _client(key)
     t0, antworten, sagen, ende = UHR(), 0, "", None
     try:
-        for runde in range(RUNDEN_MAX):
-            rest = GESAMT_S - (UHR() - t0)
-            if rest < 3:
-                raise TimeoutError
-            resp = await client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system, tools=tools,
-                                                messages=verlauf + neu, output_config={"effort": "low"},
-                                                timeout=min(TIMEOUT_S, rest))
-            antworten += 1
-            await run_in_threadpool(tokens_buchen, dev["uid"], day, getattr(resp, "usage", None))
-            content = [blk.to_dict(mode="json") for blk in resp.content]
-            sr = resp.stop_reason
-            if sr == "tool_use":
-                calls = [blk for blk in content if blk.get("type") == "tool_use"]
-                if not calls:
-                    ende = "leer"
+        async with _client(key) as client:
+            for runde in range(RUNDEN_MAX):
+                rest = GESAMT_S - (UHR() - t0)
+                if rest < 3:
+                    raise TimeoutError
+                # N3 (Pruefung 2961): wait_for macht GESAMT_S zur harten Grenze, auch ueber die Wiederholung des SDK hinweg
+                resp = await asyncio.wait_for(client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system, tools=tools,
+                                                                     messages=verlauf + neu, output_config={"effort": "low"},
+                                                                     timeout=min(TIMEOUT_S, rest)), timeout=rest)
+                antworten += 1
+                if eigen:
+                    await run_in_threadpool(raum_konto.eigen_zaehlen, uid, getattr(resp, "usage", None))
+                    if antworten == 1:
+                        await run_in_threadpool(raum_konto.fehler_merken, uid, roh, None)   # Schluessel geht wieder
+                else:
+                    await run_in_threadpool(tokens_buchen, uid, day, getattr(resp, "usage", None))
+                content = [blk.to_dict(mode="json") for blk in resp.content]
+                sr = resp.stop_reason
+                if sr == "tool_use":
+                    calls = [blk for blk in content if blk.get("type") == "tool_use"]
+                    if not calls:
+                        ende = "leer"
+                        break
+                    if runde == RUNDEN_MAX - 1:
+                        ende = "runden"
+                        break
+                    neu.append({"role": "assistant", "content": content})
+                    st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
+                    ergebnisse = await run_in_threadpool(ausfuehren, dev, lg, angeboten, calls, st)
+                    st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
+                    neu.append({"role": "user", "content": ergebnisse})
+                    continue
+                if sr == "end_turn":
+                    neu.append({"role": "assistant", "content": content})
+                    sagen = _text_von(content)
+                    ende = "ok" if sagen else "leer"
                     break
-                if runde == RUNDEN_MAX - 1:
-                    ende = "runden"
+                if sr == "max_tokens":
+                    sagen = _text_von(content)
+                    ende = "lang"
                     break
-                neu.append({"role": "assistant", "content": content})
-                st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
-                ergebnisse = await run_in_threadpool(ausfuehren, dev, lg, angeboten, calls, st)
-                st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
-                neu.append({"role": "user", "content": ergebnisse})
-                continue
-            if sr == "end_turn":
-                neu.append({"role": "assistant", "content": content})
-                sagen = _text_von(content)
-                ende = "ok" if sagen else "leer"
+                ende = "refusal" if sr == "refusal" else "anders"
                 break
-            if sr == "max_tokens":
-                sagen = _text_von(content)
-                ende = "lang"
-                break
-            ende = "refusal" if sr == "refusal" else "anders"
-            break
     except Exception as ex:  # noqa: BLE001 - SDK-Fehler als Kette in _grund; nie str(ex) (koennte Text enthalten)
         grund = _grund(ex) if not isinstance(ex, TimeoutError) else "zeit"
         status = getattr(ex, "status_code", None)
-        if grund == "schluessel":
+        if eigen and grund in ("anmeldung", "schluessel"):
+            print(f"raum_ki: Display {dev['id']} eigener Schluessel des Besitzers {'ohne Workspace' if grund == 'schluessel' else 'abgelehnt'}"
+                  f"{f' {status}' if status else ''} - in Einstellungen > Raumdisplays pruefen", flush=True)
+            await run_in_threadpool(raum_konto.fehler_merken, uid, roh, grund)
+        elif grund == "schluessel":
             print(f"raum_ki: Display {dev['id']} Schluessel ohne Workspace - in Admin > Raumdisplay-KI einen Workspace-Schluessel eintragen", flush=True)
         else:
             print(f"raum_ki: Display {dev['id']} Modell {type(ex).__name__}{f' {status}' if status else ''} ({grund})", flush=True)
         if grund == "antwort":
             print(f"raum_ki: Display {dev['id']} {_fehlerort(ex)}", flush=True)
-        if not antworten:
-            await run_in_threadpool(kontingent_zurueck, dev["uid"], day)
-        # Einrichtungsfehler (Schluessel ohne Workspace): eigener Satz, kein Hinweis auf Schluessel/Interna
-        if grund == "schluessel":
-            fehl = lambda: t("Der Sprachassistent ist gerade nicht richtig eingerichtet.")  # noqa: E731
-        else:
-            fehl = lambda: t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal.")  # noqa: E731
-        return _antwort(502, {"error": fehl(), "code": CODE_FEHLER,
-                              "grund": grund, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
-                              "weiter_zuhoeren": False, "gespraech": gid, "sagen": _in_sprache(sprache, fehl)})
+        if not antworten and not eigen:
+            if grund == "zeit":
+                # N4: die API kann die Eingabe schon verarbeitet haben - Einheit bleibt, geschaetzte Tokens zur Notbremse
+                ein = len(json.dumps([system, tools, verlauf + neu], ensure_ascii=False)) // 4
+                await run_in_threadpool(tokens_schaetzen, uid, day, ein)
+            else:
+                await run_in_threadpool(kontingent_zurueck, uid, day)
+        return _antwort(502, _fehler_antwort(grund, quelle, sprache, st["karten"], st["aktionen"], gid))
     if ende == "ok":
         gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"], gen)
     else:

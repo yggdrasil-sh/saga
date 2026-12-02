@@ -1179,11 +1179,11 @@ Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Di
 |---|---|---|
 | 401/403 | `raum_…` | Zugang des Displays wie bei allen Raum-Routen (gesperrt, entkoppelt, nicht erlaubt) |
 | 400 | `raum_text`, `raum_sprache`, `raum_anfrage` | Eingabe ungültig |
-| 503 | `raum_ki_aus` | kein Schlüssel eingetragen – „Der Sprachassistent ist nicht eingerichtet.“ |
+| 503 | `raum_ki_aus` | Raumdisplay-KI aus bzw. weder Admin- noch eigener Schlüssel eingetragen – „Der Sprachassistent ist nicht eingerichtet.“ |
 | 409 | `raum_ki_beschaeftigt` | dieses Display hat schon eine Anfrage laufen |
 | 429 | `raum_zu_viele` | mehr als 10 Anfragen je Minute bzw. 120 je Stunde von diesem Display (`Retry-After`) |
-| 429 | `raum_ki_kontingent` | Anfragen je Person und Tag (alle Displays des Besitzers) bzw. Monats-Notbremse (Tokens aller Raumdisplays) erschöpft |
-| 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `schluessel`, `dienst`, `verbindung`, `zeit`; `sagen` neutral, bei `schluessel` („Der Sprachassistent ist gerade nicht richtig eingerichtet.“) ist der Schlüssel des Admins keinem Workspace zugeordnet – nur der Admin kann das beheben |
+| 429 | `raum_ki_kontingent` | `grund` `tag`: Anfragen je Person und Tag (alle Displays des Besitzers) erschöpft; `monat`: Monats-Notbremse (Tokens aller Raumdisplays über Sagas Schlüssel). `sagen` z. B. „Mein Kontingent für heute ist aufgebraucht. Listen, Uhrzeit und Timer gehen trotzdem.“ (der Zusatz nur auf Deutsch – nur dort gibt es den Schnellweg) |
+| 502 | `raum_ki_fehler` | Fehler beim Modell; `grund`: `anmeldung`, `ausgelastet`, `schluessel`, `dienst`, `verbindung`, `zeit`; `quelle`: `saga` (Admin-Schlüssel) oder `eigen` (Schlüssel des Besitzers, 2963); `sagen` neutral, bei `schluessel` („Der Sprachassistent ist gerade nicht richtig eingerichtet.“) ist der Schlüssel keinem Workspace zugeordnet bzw. (nur `eigen`) nicht mehr lesbar – beheben kann es der Admin bzw. der Besitzer; mit `quelle` `eigen` kommt derselbe Satz auch bei `anmeldung` |
 
 **Schnellweg ohne KI (2964):** Einige eindeutige deutsche Sätze (nur bei `sprache` `de`) beantwortet Saga per Muster
 ohne Modellaufruf – vor Schlüssel, SDK und Kontingent, also auch ohne (gültigen) Schlüssel und bei leerem
@@ -1208,6 +1208,34 @@ gekennzeichnete Daten, danach der gesagte Text), damit ein Folgesatz an das Mode
 Lehnt das Modell ab (`refusal`), wird die Antwort zu lang oder braucht es mehr als 5 Modellaufrufe, kommt 200 mit einer
 freundlichen Standardantwort. Der erkannte Text steht nie im Log und nie in der Datenbank – außer dem Listeneintrag, den
 die Person wollte. Gezählt wird nur in Zahlen (`ai_units`, Pool `raum`: Anfragen und Tokens).
+
+**Kontingent und eigener Schlüssel (2963):** Über Sagas Schlüssel zählt jede Anfrage an das Modell eine Einheit im
+Tageskontingent des Besitzers (Admin „Anfragen je Person und Tag“, Standard 200; scheitert die Vorbereitung vor dem
+ersten Modellaufruf oder antwortet die API mit einem Fehler, kommt sie zurück; bei einem Zeitlimit bleibt sie, und die
+geschätzten Eingabe-Tokens zählen zur Notbremse). Die Monats-Notbremse (Admin, Tokens aller Raumdisplays im
+Kalendermonat, 0 = aus) gilt für den ganzen Server. Die ganze Anfrage hat höchstens 45 s (hart, auch über die
+Wiederholung des SDK). Hat der Besitzer einen **eigenen Anthropic-Schlüssel** hinterlegt, nimmt Saga nur diesen: kein
+Tageskontingent, keine Notbremse (gezählt nur zur Anzeige im Pool `raum_eigen`), das Rate-Limit je Display bleibt. Ist
+er abgelehnt (401/403), keinem Workspace zugeordnet oder nach einem Wechsel von `SECRET_KEY` nicht mehr lesbar, kommt
+502 mit `quelle: "eigen"` – **kein Rückfall** auf Sagas Schlüssel (sonst bliebe ein kaputter Schlüssel unbemerkt und
+Sagas Kontingent würde unvorhersehbar belastet). Einstellungen (Besitzer, Sitzung + `X-Saga`):
+
+```
+GET    /api/settings/raum/ki
+→ {"schluessel": {"gesetzt": true, "am": 1796200000.0, "fehler": null, "fehler_am": null},
+   "verbrauch": {"monat": "2026-12", "saga": {"anfragen": 12, "tokens_ein": 36000, "tokens_aus": 1800},
+                 "eigen": {"anfragen": 0, "tokens_ein": 0, "tokens_aus": 0}, "heute": 3, "grenze_tag": 200,
+                 "monat_voll": false},
+   "darf": true}
+PUT    /api/settings/raum/ki/schluessel   {"api_key": "sk-ant-…"}   → wie GET
+DELETE /api/settings/raum/ki/schluessel                            → wie GET
+```
+
+`fehler`: `null`, `anmeldung` (zuletzt abgelehnt), `schluessel` (ohne Workspace) oder `unlesbar`; ein erfolgreicher
+Aufruf löscht ihn, ein neuer Schlüssel beginnt ohne. `PUT`: 20–300 druckbare Zeichen ohne Leerzeichen (Leerraum an den
+Enden wird entfernt), sonst 400 `raum_schluessel_ungueltig`; nur wenn das Konto Raumdisplays nutzen darf (sonst 403
+`raum_nicht_erlaubt`). Gespeichert in `user_kv` (`raum.ki_schluessel`, Fernet mit eigener Ableitung aus `SECRET_KEY`),
+nie zurückgegeben – auch nicht die letzten Zeichen –, nicht im persönlichen Backup, mit dem Konto gelöscht.
 
 Assistentenname und Tonfall je Display (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/assistent` →
 `{name, tonfall, standard_name, grenzen}`, `PUT … {"name"?: "…", "tonfall"?: "…"}` (je eine Zeile, höchstens 30 bzw.

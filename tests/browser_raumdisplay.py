@@ -7,6 +7,8 @@ Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat n
 - Freigaben speichern (Haken, Speichern -> in der Datenbank), Name/Raum, Assistent mit Aktivierungswort und Sprache (Thai),
   Sperren/Entsperren, Entkoppeln mit Rueckfrage (Abbrechen aendert nichts), Schalter Spracherkennung ueber Saga: Rueckfrage mit
   Hinweis, grund_hinweis mit Knopf zu Einstellungen > Saga (Fokus auf #hk-saga-dict).
+- Sprachassistent fuers Konto (2963): Verbrauch, eigener Schluessel speichern (Feld danach leer, Wert nie auf der Seite)
+  und loeschen mit Rueckfrage.
 - Schmale Ansicht (390 px): kein waagerechtes Scrollen, Ziele mindestens 40 px hoch. Fehlerfrei in der Konsole.
 - SHOTS=<ordner>: Bilder hell/dunkel, breit/schmal (raumdisplay-<breit|schmal>-<hell|dunkel>-<nachher|vorher>.png);
   VORHER=1: nur die Einstellungsseite ohne den neuen Bereich (Stand vor 2958) fuer die Vorher-Bilder.
@@ -296,6 +298,26 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem):
         c.execute("UPDATE raum_device SET last_seen=?, gesperrt=TRUE, sperrgrund='besitzer' WHERE uid=? AND name='Flur'", (time.time() - 86400 * 3, A))
     open_settings(pg, "raumdisplay")
     pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+    # 2963: Sprachassistent fuers Konto - Verbrauch und eigener Schluessel (nur schreibbar), Loeschen mit Rueckfrage
+    from saga import raum_konto
+    ki = pg.locator(".hk-rd-ki")
+    ki.wait_for(timeout=8000)
+    kt = ki.inner_text()
+    ok("Sprachassistent: Verbrauch diesen Monat und eigener Schluessel, ohne Schluessel", "Verbrauch diesen Monat" in kt
+       and "Eigener Anthropic-Schlüssel" in kt and "Kein eigener Schlüssel hinterlegt" in kt and ki.count() == 1, kt[:400])
+    probe = "sk-ant-browsertest-0123456789abcdef"
+    pg.fill("#hk-rd-ki-key", probe)
+    ki.get_by_role("button", name="Speichern").click()
+    pg.wait_for_selector(".hk-rd-ki .hk-status.ok", timeout=8000)
+    kt = ki.inner_text()
+    ok("eigener Schluessel gespeichert: Feld leer, nur 'Hinterlegt am', Wert nirgends auf der Seite",
+       raum_konto.lesen(A)[:2] == ("ok", probe) and pg.input_value("#hk-rd-ki-key") == "" and "Hinterlegt am" in kt
+       and probe not in pg.content() and probe[-4:] not in kt, kt[:300])
+    ki.get_by_role("button", name="Schlüssel löschen").click()
+    pg.wait_for_selector(".hk-ask", timeout=5000)
+    pg.locator(".hk-ask .btn-destr").click()
+    pg.wait_for_function("() => document.querySelector('.hk-rd-ki').textContent.includes('Kein eigener Schlüssel hinterlegt')", timeout=8000)
+    ok("Loeschen mit Rueckfrage: Schluessel weg", raum_konto.lesen(A)[0] == "keiner")
 
 
 def szene_schmal(pg):

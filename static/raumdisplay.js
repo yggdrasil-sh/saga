@@ -2,7 +2,8 @@
 // ihr Status, Name/Raum, Sperren/Entkoppeln, Freigaben (Listen = Datenbanken als Aufgabenquelle, Kalender nur lesen),
 // Assistent (Name, Tonfall, Aktivierungswort, Sprache) und der Schalter "Spracherkennung ueber Saga".
 // APIs: GET /api/settings/raum, PATCH/DELETE /api/settings/raum/{id}, POST .../{id}/sperren|entsperren,
-// GET/PUT .../{id}/freigaben|assistent|sprache|hoeren (saga/raum*.py). Koppeln: der vorhandene Weg /raum/koppeln
+// GET/PUT .../{id}/freigaben|assistent|sprache|hoeren (saga/raum*.py), GET /api/settings/raum/ki und PUT/DELETE
+// /api/settings/raum/ki/schluessel (2963: Verbrauch, eigener Schluessel - nur schreibbar, saga/raum_konto.py). Koppeln: der vorhandene Weg /raum/koppeln
 // (saga/raum_koppeln.py, static/raum_koppeln.js) - das Display zeigt den QR-Code, hier steht nur der Link.
 // static/settings.js ruft HKRaum.section(body, drop) auf; drop(k) nimmt den Eintrag aus der Navigation, wenn es hier nichts
 // zu tun gibt (Raumdisplays fuers Konto aus und keins gekoppelt). Alle Texte per textContent.
@@ -184,6 +185,60 @@
       function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
   }
 
+  // --- Sprachassistent fuers Konto (2963): Verbrauch diesen Monat und eigener Anthropic-Schluessel (nur schreibbar) ----
+  function num(n) { return Number(n || 0).toLocaleString(); }
+  function konto(card) {
+    var box = el('div', 'hk-rd-blk-body'), msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    card.appendChild(el('h4', null, T('Sprachassistent'))); card.appendChild(box); card.appendChild(msg);
+    function render(d) {
+      box.textContent = '';
+      var v = d.verbrauch, k = d.schluessel;
+      box.appendChild(el('h5', null, T('Verbrauch diesen Monat')));
+      var meta = el('dl', 'hk-rd-meta');
+      function row(key, val) { var w = el('div'); w.appendChild(el('dt', null, key)); w.appendChild(el('dd', null, val)); meta.appendChild(w); }
+      row(T('Über Saga'), T('{n} {n:Anfrage|Anfragen}', { n: v.saga.anfragen }) + ' · ' + T('{t} Tokens', { t: num(v.saga.tokens_ein + v.saga.tokens_aus) }));
+      if (v.grenze_tag) row(T('Heute'), T('{n} von {max} Anfragen', { n: v.heute, max: v.grenze_tag }));
+      if (k.gesetzt || v.eigen.anfragen) row(T('Mit eigenem Schlüssel'), T('{n} {n:Anfrage|Anfragen}', { n: v.eigen.anfragen }) + ' · ' + T('{t} Tokens', { t: num(v.eigen.tokens_ein + v.eigen.tokens_aus) }));
+      box.appendChild(meta);
+      if (v.monat_voll && !k.gesetzt) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Die Monatsgrenze des Servers ist erreicht. Bis zum Monatsende gehen nur noch einfache Listen-Sätze, Uhrzeit und Timer – oder du hinterlegst einen eigenen Schlüssel.')));
+      box.appendChild(el('h5', null, T('Eigener Anthropic-Schlüssel')));
+      box.appendChild(el('p', 'hk-hint', T('Optional. Mit eigenem Schlüssel bezahlt dein Anthropic-Konto die Anfragen deiner Displays, und Sagas Kontingent gilt für dich nicht mehr. Saga speichert ihn verschlüsselt und zeigt ihn nie wieder an.')));
+      box.appendChild(el('p', null, k.gesetzt ? T('Hinterlegt am {datum}', { datum: k.am ? new Date(k.am * 1000).toLocaleDateString() : '–' }) : T('Kein eigener Schlüssel hinterlegt – es gilt Sagas Kontingent.')));
+      var warn = { anmeldung: T('Anthropic hat den Schlüssel zuletzt abgelehnt. Bitte prüfe ihn oder trage einen neuen ein – bis dahin antwortet der Sprachassistent nicht (Sagas Schlüssel springt nicht ein).'),
+                   schluessel: T('Der Schlüssel gehört zu keinem Workspace. Lege in der Anthropic-Konsole einen Schlüssel in einem Workspace an und trage ihn hier ein.'),
+                   unlesbar: T('Der gespeicherte Schlüssel lässt sich nicht mehr entschlüsseln (Server-Schlüssel geändert). Bitte trage ihn neu ein.') }[k.fehler];
+      if (warn) { var w = el('div', 'hk-rd-note hk-rd-warn'); w.appendChild(el('p', null, warn)); box.appendChild(w); }
+      var inp = el('input', 'hk-in'); inp.type = 'password'; inp.id = 'hk-rd-ki-key'; inp.autocomplete = 'new-password'; inp.maxLength = 300;
+      inp.spellcheck = false; inp.placeholder = k.gesetzt ? T('Neuen Schlüssel eintragen') : 'sk-ant-…';
+      if (d.darf) box.appendChild(field(T('API-Schlüssel'), inp));
+      var act = actions(), sv = saveBtn(), del = el('button', 'btn btn-danger', T('Schlüssel löschen')); del.type = 'button';
+      if (d.darf) act.appendChild(sv);
+      if (k.gesetzt) act.appendChild(del);
+      if (act.firstChild) box.appendChild(act);
+      sv.addEventListener('click', function () {
+        if (!inp.value.trim()) { status(msg, T('Bitte einen Schlüssel eintragen.'), 'err'); inp.focus(); return; }
+        sv.disabled = true; status(msg, '');
+        api('PUT', '/api/settings/raum/ki/schluessel', { api_key: inp.value }).then(function (x) {
+          inp.value = ''; render(x); status(msg, T('✓ Gespeichert'), 'ok');
+        }, function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
+      });
+      del.addEventListener('click', function () {
+        HK.ask({ title: T('Eigenen Schlüssel löschen?'), danger: true, ok: T('Löschen'),
+                 text: T('Danach gilt wieder Sagas Kontingent für deine Displays.') }).then(function (yes) {
+          if (!yes) return;
+          del.disabled = true; status(msg, '');
+          api('DELETE', '/api/settings/raum/ki/schluessel').then(function (x) { render(x); status(msg, T('✓ Gelöscht'), 'ok'); },
+            function (e) { del.disabled = false; status(msg, errText(e), 'err'); });
+        });
+      });
+    }
+    box.textContent = T('Lädt …');
+    api('GET', '/api/settings/raum/ki').then(render, function (e) {
+      if (e.status === 404 || e.status === 405) { card.hidden = true; return; }
+      box.textContent = T('Nicht geladen: {err}', { err: errText(e) });
+    });
+  }
+
   // --- ein Display -----------------------------------------------------------------------------------------------------
   function card(dev, reload, first) {
     var c = el('article', 'hk-rd-card'); c.setAttribute('aria-label', dev.name);
@@ -255,6 +310,7 @@
         box.textContent = '';
         if (!d.darf_koppeln) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Raumdisplays sind für dein Konto gerade nicht freigegeben (Admin). Die gekoppelten Displays arbeiten erst wieder, wenn er sie freigibt.')));
         d.displays.forEach(function (x, i) { box.appendChild(card(x, load, i === 0)); });
+        var kc = el('section', 'hk-rd-ki'); kc.setAttribute('aria-label', T('Sprachassistent')); box.appendChild(kc); konto(kc);
         if (!d.displays.length) box.appendChild(el('p', 'hk-hint', T('Noch kein Raumdisplay gekoppelt.')));
         if (d.darf_koppeln) {
           var act = actions(), a = el('a', 'btn btn-primary', T('Display koppeln')); a.href = '/raum/koppeln';

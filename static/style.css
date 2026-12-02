@@ -3689,7 +3689,7 @@ a.kb-line-v:hover{text-decoration:underline}
 .hk-rd-note.hk-rd-warn,.hk-rd-warn.hk-rd-note{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 8%,var(--card))}
 .hk-rd-note p{margin:.2rem 0}
 p.hk-rd-warn{color:var(--warn)}
-.hk-rd-card{border:1px solid var(--border);border-radius:var(--r-md);padding:.7rem .85rem;margin:.6rem 0;background:var(--card);min-width:0}
+.hk-rd-card,.hk-rd-ki{border:1px solid var(--border);border-radius:var(--r-md);padding:.7rem .85rem;margin:.6rem 0;background:var(--card);min-width:0}
 .hk-rd-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 .hk-rd-title{min-width:0}
 .hk-rd-title h4{margin:0;font-size:var(--fs-lg);overflow-wrap:anywhere}

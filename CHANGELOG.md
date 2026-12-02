@@ -20,6 +20,21 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: KI-Kontingent und eigener Anthropic-Schlüssel (2963):** In Einstellungen › Verbindungen ›
+  Raumdisplays steht je Konto der Block „Sprachassistent“: Verbrauch diesen Monat (Anfragen und Tokens über Saga bzw.
+  mit eigenem Schlüssel, heute x von y Anfragen) und optional ein **eigener Anthropic-Schlüssel**. Er ist nur
+  schreibbar (Saga zeigt nur „hinterlegt am …“, nie den Wert oder Teile davon), liegt mit Fernet verschlüsselt in
+  `user_kv` (keine Migration), steht in keinem Log, keiner Antwort, keiner Admin-Ansicht und nicht im persönlichen
+  Backup und lässt sich löschen. Mit eigenem Schlüssel gelten Sagas Tageskontingent und die Monats-Notbremse für das
+  Konto nicht (gezählt wird nur zur Anzeige im Pool `raum_eigen`); das Rate-Limit je Display bleibt. Ein abgelehnter,
+  workspace-loser oder nicht mehr lesbarer eigener Schlüssel fällt **nie** still auf Sagas Schlüssel zurück: 502
+  `raum_ki_fehler` mit `quelle: "eigen"` und dem Satz für Einrichtungsfehler, der Grund erscheint in den
+  Einstellungen. Leeres Kontingent: 429 mit `grund` (`tag`/`monat`) und freundlicher Ansage („Mein Kontingent für
+  heute ist aufgebraucht. Listen, Uhrzeit und Timer gehen trotzdem.“), der Schnellweg geht weiter. API:
+  `GET /api/settings/raum/ki`, `PUT`/`DELETE /api/settings/raum/ki/schluessel`. Dazu aus der Prüfung von 2961: die
+  Einheit kommt zurück, wenn die Vorbereitung nach der Belegung scheitert; bei einem Zeitlimit bleibt sie und die
+  geschätzten Eingabe-Tokens zählen zur Notbremse; die Gesamtfrist von 45 s ist jetzt hart (auch über die
+  Wiederholung des SDK); ruhende SDK-Clients (z. B. nach einem Schlüsselwechsel) werden geschlossen.
 - **Raumdisplay: Schnellweg ohne KI (2964):** Eindeutige deutsche Sätze beantwortet `POST /api/raum/v1/sprache` ohne
   Modellaufruf – Listen („Setz Milch und Eier auf die Einkaufsliste“, „Füg Tomaten zur Einkaufsliste hinzu“, „Was steht
   auf der Einkaufsliste?“, „Lies mir die Einkaufsliste vor“, „Streich Milch von der Einkaufsliste“, „Hak Milch ab“),
