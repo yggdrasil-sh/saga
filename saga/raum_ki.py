@@ -474,7 +474,7 @@ def w_liste_hinzufuegen(dev, lg, inp, st):
     if len(texte) > EINTRAEGE_MAX:
         raise _Fehler(f"Höchstens {EINTRAEGE_MAX} Einträge auf einmal.")
     rubrik = inp.get("rubrik") if isinstance(inp.get("rubrik"), str) else ""
-    ok, fehler, wo = [], [], []
+    ok, fehler, wo, schon, wieder = [], [], [], [], []
     for tx in texte:
         try:
             raum_daten._bremse(dev)                 # schreibende Aufrufe zaehlen beim Limit des Displays mit
@@ -487,14 +487,21 @@ def w_liste_hinzufuegen(dev, lg, inp, st):
             fehler.append("Der Eintrag ließ sich nicht speichern.")
             continue
         e = d.get("eintrag") or {}
-        ok.append(e.get("text") or "")
+        if d.get("status") == "vorhanden":          # 3044: steht schon offen drauf, nichts angelegt
+            schon.append(e.get("text") or "")
+            continue
+        (wieder if d.get("status") == "wieder" else ok).append(e.get("text") or "")
         if d.get("rubrik") and d["rubrik"] not in wo:
             wo.append(d["rubrik"])
         st["karten"].append({"art": "eintrag", "liste": {"id": x["id"], "titel": x["titel"]}, "eintrag": e,
                              "rueckgaengig": d.get("rueckgaengig"), "gueltig": d.get("gueltig")})
-    if not ok:
+    if not (ok or schon or wieder):
         raise _Fehler(fehler[0] if fehler else "Nichts hinzugefügt.")
     out = {"liste": x["titel"], "hinzugefuegt": ok, "fehler": fehler}
+    if schon:
+        out["schon_drauf"] = schon
+    if wieder:
+        out["wieder_aufgehakt"] = wieder
     if wo:
         out["rubrik"] = wo[0] if len(wo) == 1 else wo
     return out
@@ -1170,8 +1177,15 @@ def schnell_ausfuehren(dev, absicht, st):
             return "Diese Liste darf hier nur gelesen werden.", "fehler", {"fehler": "nur lesen"}
         if art == "hinzufuegen":
             res = w_liste_hinzufuegen(dev, lg, dict(ziel, eintraege=absicht["eintraege"]), st)
-            ok = res["hinzugefuegt"]
-            sagen = f"{_aufzaehlung(ok)} {'steht' if len(ok) == 1 else 'stehen'} jetzt auf {_auf_der(x['titel'])}."
+            ok, schon, wieder = res["hinzugefuegt"], res.get("schon_drauf", []), res.get("wieder_aufgehakt", [])
+            teile = []
+            if ok:
+                teile.append(f"{_aufzaehlung(ok)} {'steht' if len(ok) == 1 else 'stehen'} jetzt auf {_auf_der(x['titel'])}.")
+            if wieder:
+                teile.append(f"{_aufzaehlung(wieder)} {'ist' if len(wieder) == 1 else 'sind'} wieder auf {_auf_der(x['titel'])}.")
+            if schon:
+                teile.append(f"{_aufzaehlung(schon)} {'steht' if len(schon) == 1 else 'stehen'} schon drauf.")
+            sagen = " ".join(teile)
             if res["fehler"]:
                 sagen += " Nicht alles hat geklappt: " + res["fehler"][0]
             return sagen, "liste_hinzufuegen", res

@@ -85,6 +85,7 @@ CODE_ENTZOGEN = "raum_entzogen"
 CODE_NUR_LESEN = "raum_nur_lesen"
 CODE_NICHT_GEFUNDEN = "raum_nicht_gefunden"
 CODE_TEXT = "raum_text"
+DOPPEL_SUCHE = 500                    # offene Zeilen, die "steht schon drauf" je Hinzufuegen durchsucht (Datenbank-Listen)
 CODE_ABGELAUFEN = "raum_rueckgaengig_abgelaufen"
 CODE_KONFLIKT = "raum_konflikt"
 CODE_ZU_VIELE = "raum_zu_viele"
@@ -353,10 +354,20 @@ def seite_eintrag(dev, pid, b):
         r = raum_seiten.hinzufuegen(dev["uid"], owner, pid, text, _rubrik(b.get("rubrik")), _origin(dev))
     except raum_seiten.Fehler as ex:
         raise _seite_fehler(ex) from None
+    st = r.get("status", "neu")
+    out = {"ok": True, "eintrag": {"id": r["id"], "text": r["text"]}, "rubrik": r["rubrik"], "status": st}
+    if st == "vorhanden":                        # steht schon offen drauf: nichts geschrieben, nichts zurueckzunehmen
+        return JSONResponse(dict(out, rueckgaengig=None), headers=_NO_STORE)
+    if st == "wieder":                           # war abgehakt: wieder aufgehakt; Rueckgaengig hakt wieder ab
+        try:
+            raum_seiten.seit_entfernen(dev["id"], pid, r["id"])
+        except Exception as ex:  # noqa: BLE001 - Aufhaken gelang; /zustand raeumt den Eintrag spaetestens beim naechsten Blick
+            print(f"raum: Zeitpunkt entfernen {type(ex).__name__}", flush=True)
+        tok = _undo_put(dev, {"art": "seite_aufhaken", "liste": pid, "kennung": r["id"]})
+        return JSONResponse(dict(out, rueckgaengig=tok, gueltig=UNDO_S), headers=_NO_STORE)
     tok = _undo_put(dev, {"art": "seite_eintrag", "liste": pid, "kennung": r["id"], "block": r["block"],
                           "neu_block": r["neu_block"], "neu_kopf": r["neu_kopf"]})
-    return JSONResponse({"ok": True, "eintrag": {"id": r["id"], "text": r["text"]}, "rubrik": r["rubrik"],
-                         "rueckgaengig": tok, "gueltig": UNDO_S}, headers=_NO_STORE)
+    return JSONResponse(dict(out, rueckgaengig=tok, gueltig=UNDO_S), headers=_NO_STORE)
 
 
 def seite_abhaken(dev, pid, b):
@@ -409,6 +420,13 @@ def _seite_zurueck(dev, a):
         if a["art"] == "seite_abhaken":
             raum_seiten.haken(dev["uid"], owner, pid, a["kennung"], False, _origin(dev), streng=True)
             wirkung = "wieder_offen"
+        elif a["art"] == "seite_aufhaken":      # Rueckgaengig zu "wieder auf der Liste": den Punkt wieder abhaken
+            raum_seiten.haken(dev["uid"], owner, pid, a["kennung"], True, _origin(dev), streng=True)
+            try:
+                raum_seiten.haken_gemerkt(dev["id"], pid, a["kennung"], time.time())
+            except Exception as ex:  # noqa: BLE001
+                print(f"raum: Zeitpunkt merken {type(ex).__name__}", flush=True)
+            wirkung = "abgehakt"
         else:
             raum_seiten.entfernen(dev["uid"], owner, pid, a, _origin(dev))
             wirkung = "entfernt"
@@ -424,7 +442,12 @@ def eintrag(dev, lid, b):
         return seite_eintrag(dev, lid, b)
     text = _text(b.get("text"))
     with _db() as c:
-        _liste(c, dev, lid, True)
+        owner, _, m = _liste(c, dev, lid, True)
+        da = next((r for r in _offen(c, owner, lid, m, DOPPEL_SUCHE)
+                   if raum_seiten.gleich(text, r[1] or "")), None)
+    if da is not None:                           # steht schon offen drauf (3044): nichts anlegen
+        return JSONResponse({"ok": True, "eintrag": {"id": da[0], "text": (da[1] or "").strip()}, "status": "vorhanden",
+                             "rueckgaengig": None}, headers=_NO_STORE)
     d, err = _ok_or(tasksrc.add_row(dev["uid"], lid, {"text": text}, _origin(dev)))
     if err is not None:
         return err
@@ -432,7 +455,7 @@ def eintrag(dev, lid, b):
     with _db() as c:                             # Stand direkt nach dem Anlegen: Rueckgaengig nur, wenn seitdem unveraendert
         st = c.execute("SELECT rev, props_rev FROM note WHERE id=?", (rid,)).fetchone()
     tok = _undo_put(dev, {"art": "eintrag", "liste": lid, "eintrag": rid, "text": text, "stand": list(st) if st else None})
-    return JSONResponse({"ok": True, "eintrag": {"id": rid, "text": text}, "rueckgaengig": tok, "gueltig": UNDO_S},
+    return JSONResponse({"ok": True, "eintrag": {"id": rid, "text": text}, "status": "neu", "rueckgaengig": tok, "gueltig": UNDO_S},
                         headers=_NO_STORE)
 
 

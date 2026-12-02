@@ -1192,7 +1192,7 @@ Kontingent-Einheit kostet ein Treffer nicht. Die Antwort hat dieselbe Form wie o
 
 | Satz (Beispiele) | Wirkung |
 |---|---|
-| „Setz Milch (und Eier) auf die Einkaufsliste“, „Schreib Butter, Käse und Brot auf die Einkaufsliste“, „Füg Tomaten zur Einkaufsliste hinzu“ | wie `liste_hinzufuegen` (bis 10 Einträge, Karten `eintrag` mit Rückgängig) |
+| „Setz Milch (und Eier) auf die Einkaufsliste“, „Schreib Butter, Käse und Brot auf die Einkaufsliste“, „Füg Tomaten zur Einkaufsliste hinzu“ | wie `liste_hinzufuegen` (bis 10 Einträge, Karten `eintrag` mit Rückgängig); schon offen stehende Einträge werden nicht doppelt angelegt („Milch steht schon drauf.“), abgehakte auf Checklisten-Seiten wieder aufgehakt („Milch ist wieder auf der Einkaufsliste.“, Rückgängig hakt wieder ab); Ergebnis `schon_drauf` und `wieder_aufgehakt` |
 | „Was steht auf der Einkaufsliste?“, „Lies mir die Einkaufsliste vor“ | wie `liste_lesen` (Karte `liste`, vorgelesen werden höchstens 5 Einträge und die Anzahl) |
 | „Streich Milch von der Einkaufsliste“, „Hak Milch ab“ | wie `liste_abhaken`, nur bei genau einem gleichlautenden offenen Eintrag |
 | „Wie spät ist es?“, „Wie viel Uhr ist es?“ | Uhrzeit in der Zeitzone des Servers (`TIMEZONE`, wie im KI-Kontext) |

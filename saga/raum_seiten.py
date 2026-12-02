@@ -48,6 +48,7 @@ import hashlib
 import html
 import json
 import re
+import unicodedata
 
 from db import connect as _db
 from saga import blockedit
@@ -173,6 +174,47 @@ def punkte(pid, blocks):
     return out
 
 
+# --- Unscharfer Vergleich fuer "steht schon drauf" (3044) -------------------------------------------------------------
+_UMLAUT = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
+_VOKALE = "aeiou"
+
+
+def _wort_falten(w):
+    """Kleinbuchstaben, Umlaute und ae/oe/ue auf den Grundvokal (Apfel = Aepfel = Äpfel)."""
+    w = w.translate(_UMLAUT)
+    return re.sub(r"([aou])e", r"\1", w)
+
+
+def _woerter(s):
+    s = unicodedata.normalize("NFKC", _klar(s, 400)).casefold()
+    return [_wort_falten(w) for w in re.sub(r"[^\w\s]|_", " ", s).split()]
+
+
+def _wort_gleich(a, b):
+    """Gleiches Wort bis auf eine kleine deutsche Pluralendung. Vorsichtig: Kurzwoerter und Mengenwoerter bleiben
+    verschieden (Ei/Eis, Milch/Hafermilch)."""
+    if a == b:
+        return True
+    k, g = (a, b) if len(a) < len(b) else (b, a)
+    suf = g[len(k):] if g.startswith(k) else None
+    if not suf:
+        return False
+    if suf == "er":
+        return len(k) >= 2
+    if suf in ("e", "n", "en"):
+        return len(k) >= 3
+    if suf == "s":
+        return len(k) >= 4 and k[-1] in _VOKALE
+    return False
+
+
+def gleich(a, b):
+    """Meinen a und b denselben Listenpunkt? Gross/Klein, Satzzeichen, Leerraum, Umlaut und einfache Pluralendungen
+    (e/n/en/er/s) sind egal, gleiche Wortzahl Pflicht. Keine KI; im Zweifel verschieden (lieber doppelt als falsch)."""
+    wa, wb = _woerter(a), _woerter(b)
+    return bool(wa) and len(wa) == len(wb) and all(_wort_gleich(x, y) for x, y in zip(wa, wb))
+
+
 def offen(c, owner, pid):
     """Offene Punkte mit Text (leere Punkte - z. B. die leere letzte Zeile aus dem Editor - fehlen) und die Revision."""
     blocks, rev, _ = laden(c, owner, pid)
@@ -251,6 +293,20 @@ def haken_gemerkt(did, pid, kennung, jetzt):
         if x is None or (len(x) >= SEIT_MAX and str(kennung) not in x):
             return
         x[str(kennung)] = int(jetzt)
+        c.execute("UPDATE raum_device SET einstellungen = jsonb_set(einstellungen, '{erledigt_seit}', "
+                  "(einstellungen->'erledigt_seit' || ?::jsonb), true) WHERE id=?", (json.dumps({str(pid): x}), did))
+
+
+def seit_entfernen(did, pid, kennung):
+    """Punkt wieder offen: sein Zeitpunkt in einstellungen["erledigt_seit"] faellt sofort weg (sonst bliebe er bis zum
+    naechsten /zustand stehen und ein erneutes Abhaken erbte die alte Zeit)."""
+    with _db() as c, c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? FOR UPDATE", (did,)).fetchone()
+        e = r[0] if r and isinstance(r[0], dict) else {}
+        x = seit_lesen(e, pid)
+        if x is None or str(kennung) not in x:
+            return
+        del x[str(kennung)]
         c.execute("UPDATE raum_device SET einstellungen = jsonb_set(einstellungen, '{erledigt_seit}', "
                   "(einstellungen->'erledigt_seit' || ?::jsonb), true) WHERE id=?", (json.dumps({str(pid): x}), did))
 
@@ -431,7 +487,15 @@ def hinzufuegen(uid, owner, pid, text, rubrik, origin):
     esc = html.escape(text, quote=False)
 
     def fn(blocks):
-        if len(punkte(pid, blocks)) >= PUNKTE_MAX:
+        alle_p = punkte(pid, blocks)
+        treffer = [p for p in alle_p if p["text"] and gleich(text, p["text"])]
+        da = next((p for p in treffer if not p["erledigt"]), None)
+        if da is not None:                      # steht schon offen drauf: nichts schreiben
+            return {"status": "vorhanden", "id": da["id"], "text": da["text"], "rubrik": da["rubrik"], "unveraendert": True}
+        if treffer:                             # abgehakt: nur diesen einen Punkt wieder aufhaken
+            _haken(treffer[0], False)
+            return {"status": "wieder", "id": treffer[0]["id"], "text": treffer[0]["text"], "rubrik": treffer[0]["rubrik"]}
+        if len(alle_p) >= PUNKTE_MAX:
             raise Fehler("voll")
         used = blockedit.used_ids(blocks)
         z = _ziel(blocks, rubrik)
@@ -460,7 +524,7 @@ def hinzufuegen(uid, owner, pid, text, rubrik, origin):
                           else {"content": esc, "meta": {"checked": False}, "items": []})
         key = norm(esc)
         n = sum(1 for _i, it, _l, _p in blockedit._check_items(ck) if norm(blockedit._item_text(ck, it)) == key)
-        return {"id": _kennung(pid, ck.get("id"), key, n), "text": _klar(esc), "rubrik": ziel_rubrik, "block": ck.get("id"),
+        return {"status": "neu", "id": _kennung(pid, ck.get("id"), key, n), "text": _klar(esc), "rubrik": ziel_rubrik, "block": ck.get("id"),
                 "neu_block": neu_block, "neu_kopf": neu_kopf}
     return _aendern(uid, owner, pid, origin, fn)
 

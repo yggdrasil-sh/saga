@@ -20,6 +20,16 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Einträge nicht doppelt anlegen (3044, Befund Küchentest):** Per Sprache (Schnellweg und KI-Werkzeug
+  `liste_hinzufuegen`) und über `POST /api/raum/v1/liste/{id}/eintrag` prüft Saga vor dem Anlegen, ob der Eintrag schon
+  **offen** auf der Liste steht (Groß/Klein, Satzzeichen, Leerraum, Umlaut und einfache Pluralendungen: „Eier“ = „Ei“,
+  „Tomate“ = „Tomaten“, „Apfel“ = „Äpfel“/„Aepfel“; „Milch“ bleibt ungleich „Hafermilch“, „Ei“ ungleich „Eis“; ohne KI).
+  Steht er schon offen da, wird nichts geschrieben („Milch steht schon drauf.“, Antwort `status: "vorhanden"`, ohne
+  Rückgängig). Steht er **abgehakt** auf einer Checklisten-Seite, wird genau dieser Punkt wieder aufgehakt statt neu angelegt
+  („Milch ist wieder auf der Einkaufsliste.“, `status: "wieder"`, sicher wie sonst: frisch lesen, Seitenstand `rev`, 409 statt
+  Überschreiben; sein Zeitpunkt in `erledigt_seit` fällt weg); Rückgängig hakt ihn wieder ab, löscht ihn nicht. Mehrere Punkte
+  in einem Satz werden je Punkt entschieden, die Antwort fasst zusammen. Datenbank-Listen: nur die Prüfung auf offene
+  Zeilen; eine erledigte Zeile wird dort nicht wieder geöffnet. Keine Migration.
 - **Raumdisplay: abgehakte Punkte bleiben eine Weile sichtbar (3044, Nachtrag):** Auf dem Display bleiben abgehakte Punkte
   einer Checklisten-Seite durchgestrichen und blasser stehen (Standard 60 Minuten, je Display 0 bis 24 Stunden, Einstellungen
   › Verbindungen › Raumdisplays › Assistent, `GET/PUT /api/settings/raum/{id}/erledigt`, gespeichert als `erledigt_min`,
