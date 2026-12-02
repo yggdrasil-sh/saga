@@ -813,6 +813,11 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg):
         return _antwort(429, {"error": t("Für heute sind keine Anfragen mehr frei."), "code": CODE_KONTINGENT,
                               "sagen": _in_sprache(sprache, lambda: t("Für heute sind keine Anfragen mehr frei.")), "sprache": sprache})
     gen = generation(dev)                       # vor dem Lesen von Verlauf und Freigaben (N5)
+    # Freigaben erst nach dem Zaehler frisch lesen: dev stammt vom Anfang der Anfrage, ein Speichern dazwischen
+    # wuerde sonst mit alten Freigaben unter der neuen Generation abgelegt
+    e = await run_in_threadpool(_eigene_einst, dev["uid"], dev["id"])
+    if e is not None:
+        dev = dict(dev, einstellungen=e)
     gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
     lg = await run_in_threadpool(lage, dev)
     tools = werkzeuge(lg)
