@@ -500,6 +500,22 @@ def part_gespraech(did, tok, tok_c):
     skript(msg(text("Gut.")))
     _, d9, _, _ = sprich(tok_c, "Weiter", gespraech=gc)
     ok("... der Verlauf eines anderen Displays bleibt", d9.get("gespraech") == gc and len(anfragen()[0]["body"]["messages"]) == 3, d9)
+    # 2958 (N5-Randfall): Freigaben werden gespeichert, WAEHREND eine Anfrage laeuft -> ihr Verlauf wird nicht mehr abgelegt
+    reset()
+    skript({"warten": 2.5, "content": [text("Langsam.")], "stop_reason": "end_turn"})
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault("a", sprich(tok, "Langsame Frage")))
+    th.start()
+    time.sleep(1.0)
+    sg, _, _, _ = call("PUT", f"/api/settings/raum/{did}/freigaben", A, {"listen": []})
+    th.join(30)
+    sl, dl = out.get("a", (None, {}))[:2]
+    ok(f"Freigaben waehrend einer laufenden Anfrage gespeichert: Antwort kommt (200), Verlauf wird nicht abgelegt ({sg}, {sl}, {dl.get('gespraech')})",
+       sg == 200 and sl == 200 and dl.get("sagen") == "Langsam." and dl.get("gespraech") is None, dl)
+    reset()
+    skript(msg(text("Gut.")))
+    _, dn, _, _ = sprich(tok, "Danach")
+    ok("... eine Anfrage danach legt wieder einen Verlauf an", str(dn.get("gespraech") or "").startswith("gs_"), dn)
 
 
 def part_fehler(tok):

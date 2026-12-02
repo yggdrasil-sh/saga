@@ -64,8 +64,8 @@ def code(d):
     return d.get("code") if isinstance(d, dict) else None
 
 
-def mkdb(u, title, schema):
-    s, d, _ = call("POST", "/api/notes", u, {"kind": "database", "title": title})
+def mkdb(u, title, schema, parent=None):
+    s, d, _ = call("POST", "/api/notes", u, dict({"kind": "database", "title": title}, **({"parent_id": parent} if parent else {})))
     assert s == 200, d
     s2, d2, _ = call("PATCH", f"/api/notes/{d['id']}", u, {"schema": schema})
     assert s2 == 200, d2
@@ -145,6 +145,12 @@ def run():
     mkrow(A, l_ein, "Milch")
     share(BB, l_bmem, A, "edit")
     share(BB, l_fam, A, "edit")
+    sub = call("POST", "/api/notes", A, {"title": "Unterseite", "parent_id": l_page})[1]["id"]
+    l_kern = mkdb(A, "Kern-Aenderungen", CB, parent=l_page)            # direkt unter der Ich-Kern-Seite
+    l_tief = mkdb(A, "Tief unter dem Kern", CB, parent=sub)            # Nachfahre, nicht direktes Kind
+    l_frei = mkdb(A, "Putzliste", CB)
+    sub2 = call("POST", "/api/notes", A, {"title": "Spaeter gebunden"})[1]["id"]
+    l_spaet = mkdb(A, "Spaeter unter Kern", CB, parent=sub2)
     bind_memory(A, db=l_mem, core=l_page)
     bind_memory(BB, db=l_bmem)
     did1, t1 = raum.anlegen(A, "Kueche", "Raum K")
@@ -162,6 +168,21 @@ def run():
     ok("... nichts gespeichert", einst_of(did1).get("listen") in (None, []), einst_of(did1))
     s, d, _ = fg_put(A, did1, {"listen": [l_ein, l_fam]})
     ok(f"gewoehnliche Listen (eigene und geteilte) lassen sich freigeben ({s})", s == 200 and d.get("listen") == [l_ein, l_fam], d)
+    s, ids, d = auswahl_ids(A, did1)
+    ok(f"unter der gebundenen Ich-Kern-Seite (Kind und Nachfahre) nicht in der Auswahl, andere Liste schon ({s}, {sorted(ids)})",
+       s == 200 and not ({l_kern, l_tief} & ids) and {l_frei, l_spaet} <= ids, d)
+    for lid, name in ((l_kern, "Datenbank direkt unter der Kern-Seite"), (l_tief, "Datenbank tief unter der Kern-Seite")):
+        s, d, _ = fg_put(A, did1, {"listen": [lid]})
+        ok(f"PUT freigaben mit {name} -> 400 ({s}, {code(d)})", s == 400 and code(d) == "raum_freigabe_ungueltig", d)
+    # nachtraeglich: eine freigegebene Liste liegt unter einer Seite, die danach als Kern gebunden wird
+    s, d, _ = fg_put(A, did1, {"listen": [l_spaet]})
+    bind_memory(A, db=l_mem, core=sub2)
+    s2, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    s3, d3, _ = call("POST", f"/api/raum/v1/liste/{l_spaet}/eintrag", t1, {"text": "x"})
+    ok(f"nachtraeglich unter gebundenen Kern gelegt: weg aus dem Zustand, Eintrag 403 raum_entzogen ({s}, {s2}, {s3}, {code(d3)})",
+       s == 200 and s2 == 200 and l_spaet not in {x["id"] for x in z.get("listen") or []} and s3 == 403 and code(d3) == "raum_entzogen", (z, d3))
+    bind_memory(A, db=l_mem, core=l_page)
+    fg_put(A, did1, {"listen": [l_ein, l_fam]})
     # schon freigegeben, danach als Gedaechtnis gebunden: sofort weg, Schreiben abgelehnt
     s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
     vor = {x["id"] for x in z.get("listen") or []}

@@ -570,6 +570,14 @@ def ausfuehren(dev, lg, angeboten, blocks, st):
 # --- Gespraeche (Arbeitsspeicher, nie gespeichert) ------------------------------------------------------------------
 _gespraeche = {}            # id -> {"dev", "uid", "zeit", "nachrichten", "gelesen"}
 _g_lock = threading.Lock()
+# 2958 (N5): Generationszaehler je Display (und je Konto fuer "alle Displays"): jedes vergessen() erhoeht ihn. Eine Anfrage, die
+# waehrend des Vergessens (z. B. Freigaben gespeichert) lief, legt ihren Verlauf nicht mehr ab - er kennt den alten Stand
+_gen_dev, _gen_uid = {}, {}
+
+
+def generation(dev):
+    with _g_lock:
+        return _gen_dev.get(dev["id"], 0), _gen_uid.get(dev["uid"], 0)
 
 
 def _aufraeumen(now):
@@ -589,14 +597,20 @@ def gespraech_holen(dev, gid):
     return None, [], False
 
 
-def gespraech_speichern(dev, gid, nachrichten, gelesen):
-    """Verlauf ablegen (neu oder ersetzt) -> id oder None (zu gross / zu lang: nicht behalten)."""
+def gespraech_speichern(dev, gid, nachrichten, gelesen, gen=None):
+    """Verlauf ablegen (neu oder ersetzt) -> id oder None (zu gross / zu lang / seit gen vergessen: nicht behalten)."""
+    if gen is not None and gen != generation(dev):
+        with _g_lock:
+            _gespraeche.pop(gid, None)
+        return None
     if len(nachrichten) > NACHRICHTEN_MAX or len(json.dumps(nachrichten, ensure_ascii=False)) > GROESSE_MAX:
         with _g_lock:
             _gespraeche.pop(gid, None)
         return None
     now = UHR()
     with _g_lock:
+        if gen is not None and gen != (_gen_dev.get(dev["id"], 0), _gen_uid.get(dev["uid"], 0)):
+            return None
         _aufraeumen(now)
         if gid is None or gid not in _gespraeche:
             gid = "gs_" + secrets.token_urlsafe(18)
@@ -613,6 +627,10 @@ def gespraech_speichern(dev, gid, nachrichten, gelesen):
 def vergessen(uid, did, grund=None):
     """raum.on_forget: Verlaeufe des Displays (did None: aller Displays von uid) loeschen."""
     with _g_lock:
+        if did is None:
+            _gen_uid[uid] = _gen_uid.get(uid, 0) + 1
+        else:
+            _gen_dev[did] = _gen_dev.get(did, 0) + 1
         for k in [k for k, v in _gespraeche.items() if v["uid"] == uid and (did is None or v["dev"] == did)]:
             del _gespraeche[k]
 
@@ -794,6 +812,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg):
     if day is None:
         return _antwort(429, {"error": t("Für heute sind keine Anfragen mehr frei."), "code": CODE_KONTINGENT,
                               "sagen": _in_sprache(sprache, lambda: t("Für heute sind keine Anfragen mehr frei.")), "sprache": sprache})
+    gen = generation(dev)                       # vor dem Lesen von Verlauf und Freigaben (N5)
     gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
     lg = await run_in_threadpool(lage, dev)
     tools = werkzeuge(lg)
@@ -857,7 +876,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg):
                               "weiter_zuhoeren": False, "gespraech": gid,
                               "sagen": _in_sprache(sprache, lambda: t("Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal."))})
     if ende == "ok":
-        gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"])
+        gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"], gen)
     else:
         print(f"raum_ki: Display {dev['id']} Ende {ende}", flush=True)
         if ende == "refusal":

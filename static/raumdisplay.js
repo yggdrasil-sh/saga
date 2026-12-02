@@ -110,6 +110,7 @@
       box.appendChild(field(T('Name'), name));
       box.appendChild(field(T('Tonfall'), ton));
       box.appendChild(field(T('Aktivierungswort'), wake));
+      box.appendChild(el('p', 'hk-hint', T('Das Display erkennt nur Aktivierungswörter, für die es ein trainiertes Modell hat (vorgesehen sind „Hey Saga“ und „Hey Marin“). Jedes andere Wort wird gespeichert, aber nicht erkannt.')));
       box.appendChild(field(T('Sprache'), sel));
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {

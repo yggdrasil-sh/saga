@@ -27,8 +27,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   (ab Werk aus, mit Hinweis und Weg zu Einstellungen › Saga › „Diktat nur auf dem Gerät“). Gekoppelt wird weiter über
   `/raum/koppeln`. Neu: `GET/PUT /api/settings/raum/{id}/sprache` (Sprache, Aktivierungswort) und
   `GET /api/raum/v1/einstellungen` für das Display. Eine Gedächtnis-Datenbank (an irgendein Konto gebunden oder mit
-  den Spalten eines Gedächtnisses) lässt sich nie für ein Display freigeben, auch wenn sie als Aufgabenquelle taugt.
-  Speichert der Besitzer die Freigaben, verwirft Saga den laufenden Sprach-Verlauf dieses Displays.
+  den Spalten eines Gedächtnisses oder irgendwo unter einer gebundenen Gedächtnis-Seite, z. B. unter der Ich-Kern-Seite)
+  lässt sich nie für ein Display freigeben, auch wenn sie als Aufgabenquelle taugt. Speichert der Besitzer die
+  Freigaben, verwirft Saga den laufenden Sprach-Verlauf dieses Displays; eine gerade laufende Anfrage legt ihren
+  Verlauf danach nicht mehr ab.
 - **Raumdisplay, Stufe 1 Fundament (2956):** Neuer Gerätetyp für Tablets in der Wohnung mit eigenem Token `sgr_` (nur
   als Hash gespeichert, Tabelle `raum_device`). Eine zentrale Sperre lässt ein solches Token nur an `/api/raum/v1/…`
   durch; überall sonst – auch bei WebSockets, im Admin-Bereich und bei künftigen Routen – antwortet Saga mit 403

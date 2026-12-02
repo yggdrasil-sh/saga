@@ -117,16 +117,23 @@ def freigaben(dev):
 
 
 # --- Listen ----------------------------------------------------------------------------------------------------------
+UP_MAX = 30                         # Ebenen aufwaerts bei der Gedaechtnis-Pruefung
 _GEDAECHTNIS_FELDER = ("inhalt", "wichtigkeit", "valenz", "erregung")
 
 
 def gedaechtnis(c, owner, db_id, schema):
     """Ist diese Datenbank ein Gedaechtnis (nie fuer ein Display freigebbar, auch wenn sie als Aufgabenquelle taugt)?
-    Ja, wenn irgendein Konto sie als memory.db bzw. memory.core gebunden hat (nicht nur der Besitzer des Displays: eine
-    geteilte Gedaechtnis-Datenbank ist es fuer den Empfaenger genauso) oder wenn ihre Spalten die eines Gedaechtnisses sind
+    Ja, wenn irgendein Konto sie als memory.db gebunden hat oder sie unter einer als memory.core/memory.db gebundenen Seite
+    liegt (beliebig tief; nicht nur beim Besitzer des Displays: eine geteilte Gedaechtnis-Datenbank ist es fuer den
+    Empfaenger genauso) oder wenn ihre Spalten die eines Gedaechtnisses sind
     (Inhalt, Wichtigkeit, Valenz, Erregung mit den Standardnamen oder der Zuordnung ihres Besitzers) - dann auch ohne Bindung
     (z. B. ein eingespielter Sicherungsstand)."""
-    if c.execute("SELECT 1 FROM user_kv WHERE k IN ('memory.db', 'memory.core') AND v=? LIMIT 1", (str(db_id),)).fetchone():
+    # eine gebundene Seite (memory.core) oder Datenbank (memory.db) ist es selbst oder jeder Nachfahre unter ihr (z. B. die
+    # Datenbank "Kern-Aenderungen" unter der Ich-Kern-Seite): von db_id aufwaerts, hoechstens UP_MAX Ebenen (eine Abfrage)
+    if c.execute("WITH RECURSIVE up(id, parent_id, d) AS (SELECT id, parent_id, 0 FROM note WHERE id=? UNION ALL "
+                 "SELECT n.id, n.parent_id, up.d + 1 FROM note n JOIN up ON n.id = up.parent_id WHERE up.d < ?) "
+                 "SELECT 1 FROM up WHERE CAST(id AS TEXT) IN (SELECT v FROM user_kv WHERE k IN ('memory.db', 'memory.core')) LIMIT 1",
+                 (db_id, UP_MAX)).fetchone():
         return True
     for mp in (memory.DEFAULT_MAP, memory.binding(owner, c)["map"]):
         cols, _ = memory.columns(schema, mp)
