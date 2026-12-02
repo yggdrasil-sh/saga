@@ -1196,7 +1196,7 @@ Kontingent-Einheit kostet ein Treffer nicht. Die Antwort hat dieselbe Form wie o
 | „Was steht auf der Einkaufsliste?“, „Lies mir die Einkaufsliste vor“ | wie `liste_lesen` (Karte `liste`, vorgelesen werden höchstens 5 Einträge und die Anzahl) |
 | „Streich Milch von der Einkaufsliste“, „Hak Milch ab“ | wie `liste_abhaken`, nur bei genau einem gleichlautenden offenen Eintrag |
 | „Wie spät ist es?“, „Wie viel Uhr ist es?“ | Uhrzeit in der Zeitzone des Servers (`TIMEZONE`, wie im KI-Kontext) |
-| „Stell einen Timer auf eine Minute“, „Timer 5 Minuten für Nudeln“, „Timer auf anderthalb Stunden“, „Fünf-Minuten-Timer“ | wie `timer`: `client_actions` `{"art": "timer", "name", "sekunden"}` (ohne Namen `"Timer"`), 1 s bis 24 h |
+| „Stell einen Timer auf eine Minute“, „Timer 5 Minuten für Nudeln“, „Timer auf anderthalb Stunden“, „Fünf-Minuten-Timer“ | wie `timer`: `client_actions` `{"art": "timer", "name", "sekunden"}` (ohne Namen `""`, das Display sagt dann „Dein Timer ist abgelaufen“), 1 s bis 24 h |
 
 Die Liste wird nur unter den Freigaben dieses Displays gesucht (genauer Name, sonst „Einkaufsliste“ → „Einkauf“;
 „die Liste“ nur bei genau einer freigegebenen Liste); Rechte, Freigaben und Rückgängig sind dieselben wie bei den

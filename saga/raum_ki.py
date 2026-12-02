@@ -974,7 +974,7 @@ def schnell_ausfuehren(dev, absicht, st):
         except _Fehler as ex:
             return str(ex), "timer", {"fehler": str(ex)}
         name = res["name"]
-        wofuer = f" für {name}" if name and name != "Timer" else ""
+        wofuer = f" für {name}" if name else ""
         return f"Timer{wofuer} auf {_dauer_text(res['sekunden'])} gestellt.", "timer", res
     lg = lage(dev)
     if absicht.get("liste") is None:

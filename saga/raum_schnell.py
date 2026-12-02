@@ -203,6 +203,20 @@ def erkennen(text):
             return {"art": "lesen", "liste": liste} if liste else None
     if frage:
         return None                             # eine Frage ist keine Bitte zum Schreiben/Timer
+    # Timer vor den Listen: "Setz einen Timer auf 5 Minuten" passt sonst auf das Listenmuster (Liste "5 Minuten")
+    for rx in _TIMER:
+        m = rx.match(s)
+        if m:
+            sek = _dauer_frei(m.group("d"))
+            name = (m.group("n") or "").strip()
+            if sek is None:
+                return None
+            if name:
+                w = _woerter(name)
+                if not w or len(w) > NAME_WOERTER or any(x in _STOPP for x in w):
+                    return None
+                name = name[:1].upper() + name[1:]
+            return {"art": "timer", "name": name, "sekunden": sek}
     for rx in _HINZU:
         m = rx.match(s)
         if m:
@@ -216,19 +230,6 @@ def erkennen(text):
             if not e or (m.group("l") and not liste) or len(_eintraege(m.group("e")) or []) != 1:
                 return None
             return {"art": "abhaken", "liste": liste, "eintrag": e}
-    for rx in _TIMER:
-        m = rx.match(s)
-        if m:
-            sek = _dauer_frei(m.group("d"))
-            name = (m.group("n") or "").strip()
-            if sek is None:
-                return None
-            if name:
-                w = _woerter(name)
-                if not w or len(w) > NAME_WOERTER or any(x in _STOPP for x in w):
-                    return None
-                name = name[:1].upper() + name[1:]
-            return {"art": "timer", "name": name or "Timer", "sekunden": sek}
     return None
 
 

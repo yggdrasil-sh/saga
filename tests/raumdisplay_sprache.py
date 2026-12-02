@@ -609,7 +609,7 @@ def part_grenzen(tok_r, tok_b):
        (a, b, s) == (200, 200, 429) and code(d) == raum_ki.CODE_KONTINGENT and d.get("sagen") and len(anfragen()) == 2, d)
     s, d, _, _ = sprich(tok_r, "Timer zehn Minuten")
     ok(f"... Schnellweg geht trotz leerem Kontingent ({s}, {d.get('client_actions')})",
-       s == 200 and d.get("client_actions") == [{"art": "timer", "name": "Timer", "sekunden": 600}] and len(anfragen()) == 2, d)
+       s == 200 and d.get("client_actions") == [{"art": "timer", "name": "", "sekunden": 600}] and len(anfragen()) == 2, d)
     raum_cfg(quota_day=200, quota_month_tokens=1)
     wait()
     reset()
@@ -717,17 +717,19 @@ TREFFER = [
     ("Wie spät ist es?", {"art": "uhrzeit"}),
     ("Wie viel Uhr ist es?", {"art": "uhrzeit"}),
     ("Wieviel Uhr ist es gerade", {"art": "uhrzeit"}),
-    ("Stell einen Timer auf eine Minute", {"art": "timer", "name": "Timer", "sekunden": 60}),
-    ("Timer 5 Minuten", {"art": "timer", "name": "Timer", "sekunden": 300}),
+    ("Stell einen Timer auf eine Minute", {"art": "timer", "name": "", "sekunden": 60}),
+    ("Timer 5 Minuten", {"art": "timer", "name": "", "sekunden": 300}),
     ("Timer 5 Minuten für Nudeln", {"art": "timer", "name": "Nudeln", "sekunden": 300}),
-    ("Timer auf anderthalb Stunden", {"art": "timer", "name": "Timer", "sekunden": 5400}),
-    ("Stell einen Timer auf eine halbe Stunde", {"art": "timer", "name": "Timer", "sekunden": 1800}),
+    ("Timer auf anderthalb Stunden", {"art": "timer", "name": "", "sekunden": 5400}),
+    ("Stell einen Timer auf eine halbe Stunde", {"art": "timer", "name": "", "sekunden": 1800}),
     ("Stell mir einen Timer auf zehn Minuten für die Pizza", {"art": "timer", "name": "Pizza", "sekunden": 600}),
-    ("Stell einen Fünf-Minuten-Timer", {"art": "timer", "name": "Timer", "sekunden": 300}),
-    ("Stell einen Timer auf zwei Minuten und dreißig Sekunden", {"art": "timer", "name": "Timer", "sekunden": 150}),
-    ("Starte einen Timer für fünfundzwanzig Minuten", {"art": "timer", "name": "Timer", "sekunden": 1500}),
-    ("Stell einen Timer auf eine Viertelstunde", {"art": "timer", "name": "Timer", "sekunden": 900}),
-    ("Stell einen Timer auf zweieinhalb Stunden", {"art": "timer", "name": "Timer", "sekunden": 9000}),
+    ("Stell einen Fünf-Minuten-Timer", {"art": "timer", "name": "", "sekunden": 300}),
+    ("Stell einen Timer auf zwei Minuten und dreißig Sekunden", {"art": "timer", "name": "", "sekunden": 150}),
+    ("Starte einen Timer für fünfundzwanzig Minuten", {"art": "timer", "name": "", "sekunden": 1500}),
+    ("Stell einen Timer auf eine Viertelstunde", {"art": "timer", "name": "", "sekunden": 900}),
+    ("Stell einen Timer auf zweieinhalb Stunden", {"art": "timer", "name": "", "sekunden": 9000}),
+    ("Setz einen Timer auf fünf Minuten.", {"art": "timer", "name": "", "sekunden": 300}),
+    ("Setze den Timer auf 10 Minuten für den Reis", {"art": "timer", "name": "Reis", "sekunden": 600}),
 ]
 AN_DIE_KI = ["Setz dich mal hin", "Was steht heute an?", "Timer für den Kuchen, wenn der Ofen warm ist",
              "Stell einen Timer für den Kuchen wenn der Ofen warm ist", "Setz Milch auf die Liste und sag mir, wie das Wetter wird",
@@ -828,7 +830,7 @@ def part_schnell_mit_schluessel(tok, l_ein):
         s, d, _, _ = sprich(tok, "Stell einen Timer auf eine Minute")
         s2, d2, _, _ = sprich(tok, "Erzähl was")
         ok(f"Tageskontingent leer: Schnellweg 200, KI-Satz 429 raum_ki_kontingent, nichts gesendet ({s}, {s2})",
-           s == 200 and d.get("client_actions") == [{"art": "timer", "name": "Timer", "sekunden": 60}]
+           s == 200 and d.get("client_actions") == [{"art": "timer", "name": "", "sekunden": 60}]
            and s2 == 429 and code(d2) == raum_ki.CODE_KONTINGENT and anfragen() == [], (d, d2))
         ok("... Schnellweg verbraucht keine Einheit", units(A)["units"] == 10 ** 6)
     finally:
