@@ -31,6 +31,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Nebensätze, zweite Bitte, nicht genau passender Eintrag beim Abhaken, andere Sprachen) gehen wie bisher an die KI. Die
   Antwort hat dieselbe Form wie eine KI-Antwort, dazu `"schnellweg": true`; der Treffer kommt in den 90-s-Verlauf, damit
   ein Folgesatz an die KI („und Salz auch“) den Zusammenhang kennt.
+- **Raumdisplay: Sprache und Assistentenname ans Gerät (3018):** `GET /api/raum/v1/zustand` liefert zusätzlich
+  `sprache` (wirksam: eingestellt, sonst Sprache des Besitzerkontos, sonst Deutsch – nie leer) und `assistent`. Das
+  Display übernimmt die in Saga eingestellte Sprache damit beim nächsten Abruf (höchstens 30 s) für Erkennung und
+  Antwort; `[sprache] sprache` in `raum.toml` gilt nur noch, solange der Server die Felder nicht liefert.
 - **Raumdisplays verwalten (2958):** Neuer Bereich Einstellungen › Verbindungen › „Raumdisplays“ (auch am Handy
   bedienbar): je Display Status (aktiv/gesperrt), zuletzt gesehen, App-Version, Name und Raum, Sperren/Entsperren,
   Entkoppeln mit Rückfrage; Freigaben (Listen = deine Datenbanken als Aufgabenquelle, auch geteilte; Kalender nur

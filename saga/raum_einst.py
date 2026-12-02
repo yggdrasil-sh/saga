@@ -8,7 +8,13 @@ Assistentenname, Schalter bleiben, auch bei gleichzeitigen Speichern):
              erkennt es lokal (openWakeWord) - Saga speichert und liefert nur den Wunsch.
 
 Besitzer (Sitzung + X-Saga): GET/PUT /api/settings/raum/{id}/sprache. Display (nur sgr_): GET /api/raum/v1/einstellungen
--> {assistent, wake_word, wake_word_standard, sprache} (sprache: "" = automatisch) - was das Display lokal braucht."""
+-> {assistent, wake_word, wake_word_standard, sprache} (sprache: "" = automatisch) - was das Display lokal braucht.
+
+GET /api/raum/v1/zustand (alle 30 s, raum_daten) traegt dazu (Bugs-DB 3018) die wirksame Sprache und den Namen:
+  sprache    immer eine aus LANGS: eingestellt, sonst Sprache des Besitzerkontos, sonst "de" - genau wie der
+             Sprach-Endpunkt sie ohne Angabe waehlt (raum_ki._sprache). Das Display stellt danach Erkennung und Stimme
+             ein und schickt sie bei POST /sprache mit; fehlt das Feld (aelterer Server), gilt seine raum.toml.
+  assistent  Name des Assistenten (Standard STANDARD_NAME)."""
 import json
 
 from fastapi import APIRouter, Depends, Request
@@ -17,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
 from saga.core import _api_guard, _bad, _body, _json_load, t
+from saga import raum_daten, raum_ki
 from saga.raum import raum_device
 from saga.raum_ki import LANGS, NAME_MAX, STANDARD_NAME, _line
 
@@ -90,3 +97,11 @@ async def api_display(dev: dict = Depends(raum_device)):
     a = _ansicht(e)
     return JSONResponse({"assistent": _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME, "wake_word": a["wake_word"],
                          "wake_word_standard": a["wake_word_standard"], "sprache": a["sprache"]}, headers=_NO_STORE)
+
+
+def _zustand(dev):
+    """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent."""
+    return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0]}
+
+
+raum_daten.zustand_zusatz(_zustand)

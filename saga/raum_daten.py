@@ -465,20 +465,33 @@ def _kalender_zustand(dev):
     return out, kal, mehr
 
 
+_zusatz = []
+
+
+def zustand_zusatz(fn):
+    """fn(dev) -> dict mit weiteren Feldern fuer /zustand (Bugs-DB 3018: raum_einst traegt sprache und assistent ein).
+    Als Anmeldung, weil raum_einst und raum_ki dieses Modul importieren (keine zyklischen Importe)."""
+    if fn not in _zusatz:
+        _zusatz.append(fn)
+
+
 def zustand(dev):
     termine, kal, mehr = _kalender_zustand(dev)
-    return {"zeit": round(time.time(), 3), "zeitzone": str(getattr(TZ, "key", "UTC")),
-            "heute": datetime.now(TZ).date().isoformat(),
-            "termine": termine, "termine_mehr": mehr, "kalender": kal,
-            "listen": _listen_zustand(dev),
-            "ha_anzeigen": [], "aktionen": []}     # Ticket 5/7 (Home Assistant)
+    z = {"zeit": round(time.time(), 3), "zeitzone": str(getattr(TZ, "key", "UTC")),
+         "heute": datetime.now(TZ).date().isoformat(),
+         "termine": termine, "termine_mehr": mehr, "kalender": kal,
+         "listen": _listen_zustand(dev),
+         "ha_anzeigen": [], "aktionen": []}     # Ticket 5/7 (Home Assistant)
+    for fn in list(_zusatz):
+        z.update(fn(dev))
+    return z
 
 
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.get("/api/raum/v1/zustand")
 async def api_zustand(dev: dict = Depends(raum_device)):
     """Alles fuer den Ruhezustand: Zeit, Termine (7 Tage, freigegebene Kalender), offene Eintraege der freigegebenen
-    Listen, Platz fuer HA-Anzeigen/Szenen. Mehr als LESEN_N Abrufe je Minute -> 429 raum_zu_viele mit Retry-After."""
+    Listen, Platz fuer HA-Anzeigen/Szenen, dazu sprache und assistent des Displays (raum_einst, 3018). Mehr als LESEN_N Abrufe je Minute -> 429 raum_zu_viele mit Retry-After."""
     wait = _lese_bremse(dev)
     if wait:
         return JSONResponse({"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_ZU_VIELE}, status_code=429,

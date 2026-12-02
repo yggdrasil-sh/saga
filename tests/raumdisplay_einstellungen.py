@@ -14,6 +14,7 @@ Prueft (HTTP gegen HK_TEST_BASE, dazu im Prozess gegen DATABASE_URL):
 - Sprache und Aktivierungswort (/api/settings/raum/{id}/sprache, GET /api/raum/v1/einstellungen): Standard leer, Speichern,
   ungueltige Sprache/Typen/zu lang/unbekannte Schluessel -> 400, Standard "Hey <Name>" folgt dem Assistentennamen, Name/Raum
   per PATCH (leer -> 400), ohne X-Saga 401, sgr_ -> 403 raum_scope.
+- /zustand (Bugs-DB 3018): sprache (wirksam: eingestellt > Kontosprache > Anfrage, nie leer) und assistent.
 - Gleichzeitiges Schreiben von Freigaben, Assistent, Sprache und Hoeren-Schalter geht nicht verloren (jsonb || in einer Anweisung).
 Wegwerf-Konten rde-*, raeumt auf. Umgebung: HK_TEST_BASE, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
 import base64, http.client, json, os, secrets, sys, threading, time, urllib.parse
@@ -24,7 +25,7 @@ from db import connect
 B = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099"))
 S = TimestampSigner(os.environ["SESSION_SECRET"])
 PW = "Raum-Einst-123"
-A, BB, C = "rde-a", "rde-b", "rde-c"
+A, BB, C, D = "rde-a", "rde-b", "rde-c", "rde-d"
 res = []
 
 
@@ -245,12 +246,28 @@ def run():
     s, d, _ = call("GET", "/api/raum/v1/einstellungen", t1)
     ok(f"Display: GET /api/raum/v1/einstellungen ({s}, {d})",
        s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th"}, d)
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    ok(f"Display: /zustand liefert sprache und assistent (3018) ({s}, {z.get('sprache')}, {z.get('assistent')})",
+       s == 200 and z.get("sprache") == "th" and z.get("assistent") == "Marin" and "listen" in z and "termine" in z, z)
     bad = [("Sprache unbekannt", {"sprache": "fr"}), ("kein String", {"sprache": 5}), ("Wake Word zu lang", {"wake_word": "x" * 41}),
            ("unbekannter Schluessel", {"sprache": "de", "foo": "x"}), ("leer", {})]
     st = [(n, call("PUT", f"/api/settings/raum/{did1}/sprache", A, b)[0]) for n, b in bad]
     ok(f"ungueltige Angaben -> 400 ({st})", all(x == 400 for _, x in st), st)
     s, d, _ = call("PUT", f"/api/settings/raum/{did1}/sprache", A, {"sprache": "", "wake_word": ""})
     ok("leer = automatisch / Standard", s == 200 and d.get("sprache") == "" and d.get("wake_word") == "", d)
+    # automatisch: wirksame Sprache = Sprache des Besitzerkontos (wie der Sprach-Endpunkt), ohne Kontosprache die der Anfrage
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    ok(f"/zustand bei automatisch: konkrete Sprache, nie leer ({s}, {z.get('sprache')})", s == 200 and z.get("sprache") == "de", z)
+    with connect() as c, c:
+        c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, 'lang', 'es')", (D,))
+    didd, td = raum.anlegen(D, "Wohnzimmer")
+    s, z, _ = call("GET", "/api/raum/v1/zustand", td)
+    ok(f"/zustand bei automatisch: Sprache des Besitzerkontos (es), Standardname Saga ({s}, {z.get('sprache')}, {z.get('assistent')})",
+       s == 200 and z.get("sprache") == "es" and z.get("assistent") == "Saga", z)
+    call("PUT", f"/api/settings/raum/{didd}/sprache", D, {"sprache": "ru"})
+    s, z, _ = call("GET", "/api/raum/v1/zustand", td)
+    ok(f"/zustand: eingestellte Sprache geht vor der Kontosprache, sofort beim naechsten Abruf ({s}, {z.get('sprache')})",
+       s == 200 and z.get("sprache") == "ru", z)
     s, _, _ = call("PUT", f"/api/settings/raum/{did1}/sprache", A, {"sprache": "th"}, xsaga=False)
     s2, d2, _ = call("GET", f"/api/settings/raum/{did1}/sprache", t1)
     s3, d3, _ = call("PUT", f"/api/settings/raum/{did1}/sprache", t1, {"sprache": "de"})
@@ -329,7 +346,7 @@ def main():
     cur["api_key"] = ""
     auth.save_setting("raum", dict(cur, enabled=True, groups=[]))
     auth.save_setting("share_enabled", True)
-    for u, n in ((A, "Raum Einst A"), (BB, "Raum Einst B"), (C, "Raum Einst C")):
+    for u, n in ((A, "Raum Einst A"), (BB, "Raum Einst B"), (C, "Raum Einst C"), (D, "Raum Einst D")):
         auth.create_user(u, PW, n)
     time.sleep(5.6)                              # Einstellungen sind 5 s zwischengespeichert
     try:

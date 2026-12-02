@@ -1217,6 +1217,10 @@ Sprache und Aktivierungswort je Display (2958, Besitzer): `GET /api/settings/rau
 wake_word_standard, sprachen, grenzen}`, `PUT … {"sprache"?: ""|"de"|"en"|"es"|"ru"|"th", "wake_word"?: "…"}` (leer =
 automatisch bzw. „Hey <Name>“, Aktivierungswort höchstens 40 Zeichen), gespeichert als `sprache` und `wake_word`. Das
 Display liest sie mit `GET /api/raum/v1/einstellungen` → `{assistent, wake_word, wake_word_standard, sprache}`.
+Dazu bringt `GET /api/raum/v1/zustand` (alle 30 s) seit 3018 die Felder `sprache` und `assistent`: `sprache` ist die
+**wirksame** Sprache (eingestellt, sonst die des Besitzerkontos, sonst `de` – nie leer, genau wie `POST /sprache` ohne
+Angabe wählt) und `assistent` der Name. Das Display stellt damit Erkennung und Stimme ein und schickt die Sprache bei
+`POST /sprache` mit; fehlen die Felder (älterer Server), gilt `[sprache] sprache` aus seiner `raum.toml`.
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
 
