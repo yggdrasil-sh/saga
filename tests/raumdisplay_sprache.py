@@ -800,9 +800,11 @@ TH_TREFFER = [
     ("Stell das Theme auf Sayuri", "sayuri", False), ("Wechsle zu Pergament", "pergament", False),
     ("Wechsle zum Sayuri-Theme", "sayuri", False), ("Stell auf Dunkel", "dunkel", False), ("Dunkelmodus", "dunkel", False),
     ("Dark Mode an", "dunkel", False), ("Hellmodus", "hell", False), ("Mach das Display dunkel", "dunkel", False),
+    ("Stell das Theme auf Sayuri um", "sayuri", False), ("Theme Sayuri an", "sayuri", False),
     ("Mach es dunkel", "dunkel", True), ("Mach es wieder hell", "hell", True), ("Mach alles dunkel", "dunkel", True),
 ]
-TH_UNBEKANNT = ["Theme Blau", "Setz das Theme auf Neon", "Stell das Design auf Wald", "Rosa-Theme", "Theme Tiefsee dunkel"]
+TH_UNBEKANNT = ["Theme Blau", "Setz das Theme auf Neon", "Stell das Design auf Wald", "Rosa-Theme", "Theme Tiefsee dunkel",
+                "Stell das Theme auf Blau um"]
 TH_AN_DIE_KI = [
     "Ich mag Sayuri", "Wer ist Sayuri?", "Was ist das Sayuri-Theme?", "Welches Theme ist gerade an?", "Erzähl mir etwas über Sayuri",
     "Mach Sayuri nicht an", "Sayuri", "Pergament", "Mach das Licht an", "Mach Licht an", "Mach das Licht dunkel",

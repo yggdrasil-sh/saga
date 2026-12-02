@@ -205,6 +205,8 @@ _TH_FUELLER = frozenset("mal doch auch noch schnell anders neu neues nochmal bit
 def _theme_name(roh):
     """Frei gesagter Name (mit Stichwort) -> Theme-id, "" (unbekannt, aber ein Name) oder None (kein Name: weiter/KI)."""
     w = [x for x in _woerter(roh) if x not in _NUR_ARTIKEL and x != "theme"]
+    if len(w) > 1 and w[-1] in ("um", "an", "ein"):
+        w = w[:-1]                              # "Stell das Theme auf Sayuri um", "Theme Sayuri an"
     if not w or len(w) > 2 or len(roh) > 30 or any(x in _STOPP or x in _TH_FUELLER or "liste" in x for x in w):
         return None
     return _THEME_WORT.get(w[0], "") if len(w) == 1 else ""

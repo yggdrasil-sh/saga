@@ -573,6 +573,29 @@ def teil_kaputt():
     s3, d3, _ = call("GET", f"/api/settings/raum/{did_k}/freigaben", A)
     ok(f"... Einstellungen: Auswahl ohne die Seite, kein 500 ({s3})",
        s3 == 200 and pid not in [x["id"] for x in (d3.get("auswahl") or {}).get("seiten") or []], d3)
+    # 3044 Nachtrag: gespeicherter Inhalt ist gueltiges JSON, aber eine Liste statt eines Block-Dokuments
+    for roh in ("[]", "[1]"):
+        pid = mkpage(A, "Kaputt Liste", [kopf("Obst"), liste(("Kiwi", False))])
+        with connect() as c, c:
+            c.execute("UPDATE note SET body=? WHERE id=?", (roh, pid))
+        einst_setzen(did_k, {"seiten": [pid]})
+        s, d, _ = zustand(tok_k)
+        s2, r2, _ = eintrag(tok_k, pid, f"Birne {MARK}")
+        try:
+            RS.hinzufuegen(A, A, pid, "Birne", "", "raum:test")
+            art = None
+        except RS.Fehler as ex:
+            art = ex.art
+        s3, d3, _ = call("GET", f"/api/settings/raum/{did_k}/freigaben", A)
+        ok(f"Inhalt {roh}: Zustand ohne die Seite, Eintrag 403, hinzufuegen Fehler, nichts geschrieben, Einstellungen "
+           f"kein 500 ({s}, {s2}, {art}, {s3})",
+           s == 200 and liste_in(d, pid) is None and s2 == 403 and art is not None and body_von(pid) == roh and s3 == 200
+           and pid not in [x["id"] for x in (d3.get("auswahl") or {}).get("seiten") or []], (s2, r2, s3, body_von(pid)[:100]))
+
+
+def body_von(pid):
+    with connect() as c:
+        return c.execute("SELECT body FROM note WHERE id=?", (pid,)).fetchone()[0]
 
 
 def teil_sprache(tok, pid):
