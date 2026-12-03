@@ -807,7 +807,7 @@
     var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id); });
     var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id); });
     var ly = block(T('Layout'), false, function (b) { layoutEditor(b, dev.id); });
-    [fr, ly, as, ho, nm, ha].forEach(function (x) { c.appendChild(x.el); });
+    [fr, as, ho, nm, ha, ly].forEach(function (x) { c.appendChild(x.el); });
     return c;
   }
 
