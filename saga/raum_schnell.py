@@ -448,9 +448,9 @@ _SP_VERB = {
 }
 _SP_ENDE = {"de": r"(?:\s+(?:ab|vor))?", "en": "", "es": ""}      # "Spiel X ab", "Spiel mir X vor" (auf nur mit Ort, s. u.)
 _SP_ORT = {
-    "de": r"(?P<x>.+?)\s+(?:im|in\s+der|in\s+dem|auf\s+dem|auf\s+der|auf|am|bei)\s+(?P<o>\S+(?:\s+\S+){0,2})",
-    "en": r"(?P<x>.+?)\s+(?:in\s+the|on\s+the|in|on|at\s+the|at)\s+(?P<o>\S+(?:\s+\S+){0,2})",
-    "es": r"(?P<x>.+?)\s+en\s+(?:el\s+|la\s+)?(?P<o>\S+(?:\s+\S+){0,2})",
+    "de": r"(?P<x>.+?)\s+(?P<p>im|in|auf|am|bei)\s+(?P<o>\S+(?:\s+\S+){0,3})",
+    "en": r"(?P<x>.+?)\s+(?P<p>in|on|at)\s+(?P<o>\S+(?:\s+\S+){0,3})",
+    "es": r"(?P<x>.+?)\s+(?P<p>en)\s+(?P<o>\S+(?:\s+\S+){0,3})",
 }
 _SP_VON = {"de": r"(?:von|vom|mit)", "en": r"(?:by|from)", "es": r"(?:de|del)"}
 _SP_TYP = {
@@ -495,11 +495,20 @@ def _spielen_erkennen(s, sprache):
     w = _m_woerter(r)
     if not w or len(w) > 12 or any(x in _SP_STOPP for x in w):
         return None
-    ort, x = "", r
+    ort, x, fest = "", r, False
     mo = re.match(rf"^{_SP_ORT[sprache]}$", r, re.I)
     if mo:
-        x, ort = mo.group("x").strip(), mo.group("o").strip()
-        ort = re.sub(r"^(?:dem|der|den|the|el|la)\s+", "", ort, flags=re.I)
+        # gleiche Regel wie bei Pause/weiter (_medien_erkennen): "im/am" bzw. "in/auf/bei + Artikel" ist fest, sonst lose; Zahl- und
+        # Zeitwoerter ("in 5 Minuten") sind nie ein Ort
+        rest = _m_woerter(mo.group("o"))
+        art = set(_M_ART[sprache].split())
+        owl = [y for y in rest if y not in art]
+        if 0 < len(owl) <= 4 and not any(y.isdigit() or y in _M_ZEIT for y in owl):
+            allein, mit_artikel = _M_ORT_FEST[sprache]
+            pw = _m_woerter(mo.group("p"))[0]
+            fest = pw in allein or (pw in mit_artikel and rest[0] in art)
+            x, ort = mo.group("x").strip(), mo.group("o").strip()
+            ort = re.sub(r"^(?:dem|der|den|the|el|la)\s+", "", ort, flags=re.I)
     folge, typ, kuenstler = False, "", ""
     for ist_folge, rx in _SP_KUENSTLER[sprache]:
         mk = re.match(rf"^{rx}\s+(?P<n>.+)$", x, re.I)
@@ -522,7 +531,7 @@ def _spielen_erkennen(s, sprache):
         return None
     if all(x in _SP_VAGE or x in _M_ART[sprache].split() for x in ww):
         return None
-    return {"art": "spielen", "was": was, "typ": typ, "kuenstler": kuenstler, "folge": folge, "ort": ort, "roh": r}
+    return {"art": "spielen", "was": was, "typ": typ, "kuenstler": kuenstler, "folge": folge, "ort": ort, "ort_fest": fest, "roh": r}
 
 
 def _eintrag(s):

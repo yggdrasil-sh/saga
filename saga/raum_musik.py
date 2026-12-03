@@ -263,11 +263,12 @@ def ziel_waehlen(dev, ort, ende):
     if ort:
         if len(ok) == 1:
             return "ok", {"p": ok[0], "info": sp[ok[0]["entity_id"]]}
-        return "mehrere", {"namen": [p["name"] for p in ok][:4]}
+        return "mehrere", {"namen": [p["name"] for p in ok][:4], "ziele": ok[:4]}
     im_raum, sicher = raum_medien.im_raum(dev, ok, ende)
     if sicher and len(im_raum) == 1:
         return "ok", {"p": im_raum[0], "info": sp[im_raum[0]["entity_id"]]}
-    return "mehrere", {"namen": [p["name"] for p in (im_raum if sicher and im_raum else ok)][:4]}
+    wahl = (im_raum if sicher and im_raum else ok)[:4]
+    return "mehrere", {"namen": [p["name"] for p in wahl], "ziele": wahl}
 
 
 # --- Ablauf planen und ausfuehren ----------------------------------------------------------------------------------------
@@ -324,7 +325,10 @@ def planen(dev, anf, ende=None, rng=random, strikt=False):
     if st == "unbekannt" and ort and anf.get("roh") and not strikt:
         # vielleicht gehoert das "in/auf ..." zum Titel: mit dem ganzen Satz suchen, nur bei einem guten Treffer
         r = planen(dev, {"was": anf["roh"], "roh": anf["roh"], "ort": ""}, ende, rng, strikt=True)
-        return r if r["status"] == "ok" else {"status": "unbekannt", "name": ort}
+        if r["status"] == "ok":
+            return r
+        # feste Ortsangabe ("im Keller"): nicht freigegeben; lose ("auf Bad Radio" ohne Treffer): einfach nichts gefunden
+        return {"status": "unbekannt", "name": ort} if anf.get("ort_fest", True) else {"status": "kein_treffer"}
     if st == "unbekannt":
         return {"status": "unbekannt", "name": ort}
     if st != "ok":
@@ -460,9 +464,19 @@ def trockenlauf(uid, text, did=None, sprache="de", rng=random, ausgabe=print):
     return r
 
 
+def antwort_spielen(dev, p, anf, ende=None):
+    """Antwort auf die Rueckfrage "Wo soll ich spielen?" (raum_medien.antwort: "ja" bzw. Name, Freigaben dort frisch gelesen) ->
+    Ergebnis wie raum_medien.steuern (ok {player, satz} | fehler {fehler}). Planen prueft Freigabe, MA, PLAY_MEDIA und Zustand erneut."""
+    r = spielen(dev, dict(anf, ort=p["name"], ort_fest=True, roh=""), ende)
+    if r["status"] == "ok":
+        return {"status": "ok", "player": r["player"], "satz": r["satz"]}
+    return {"status": "fehler", "fehler": r["satz"]}
+
+
 class _Musik:
     """Haken fuer raum_ki (Schnellweg und Werkzeug "spielen")."""
     spielen = staticmethod(spielen)
+    antwort = staticmethod(antwort_spielen)
 
 
 def einhaengen():

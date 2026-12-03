@@ -384,7 +384,7 @@ def run():
     def e(t_, sp="de"):
         return er(t_, sp)
     ok("erkennen: Spiel X / Album von Y / Playlist / Folge von X / Ort", (
-        e("Spiel Die Testband") == {"art": "spielen", "was": "Die Testband", "typ": "", "kuenstler": "", "folge": False, "ort": "", "roh": "Die Testband"}
+        e("Spiel Die Testband") == {"art": "spielen", "was": "Die Testband", "typ": "", "kuenstler": "", "folge": False, "ort": "", "ort_fest": False, "roh": "Die Testband"}
         and e("Spiel das Album Abenteuer 3 von Wolkenfuss Hörspiele")["typ"] == "album" and e("Spiel das Album Abenteuer 3 von Wolkenfuss Hörspiele")["kuenstler"] == "Wolkenfuss Hörspiele"
         and e("Spiel die Playlist Abendmusik")["typ"] == "playlist" and e("Spiel das Lied Mondlied von Die Testband im Bad")["ort"] == "Bad"
         and e("Spiel eine Folge von Wolkenfuss Hörspiele")["folge"] is True and e("Spiel eine Folge von Wolkenfuss Hörspiele")["was"] == "Wolkenfuss Hörspiele"
@@ -421,7 +421,7 @@ def run():
     for key, raum_, fg in (("kueche", "Küche", voll), ("garten", "Garten", voll), ("kueche2", "Küche", (("Küche Lautsprecher", "media_player.kueche_ma"),
                                                                                                           ("Küche Regal", "media_player.kueche2_ma"))),
                            ("buero", "Büro", (("Schlichter Player", "media_player.schlicht_ma"),)), ("flur", "Flur", (("Apple TV", "media_player.atv"),)),
-                           ("leer", "Leer", ()), ("http1", "Küche", voll), ("http2", "Garten", voll), ("http3", "Küche", voll)):
+                           ("leer", "Leer", ()), ("einer", "Garten", (("Bad Radio", "media_player.bad_ma"),)), ("wahl", "Garten", voll), ("http1", "Küche", voll), ("http2", "Garten", voll), ("http3", "Küche", voll)):
         did, tok = raum.anlegen(A, key, raum_)
         s, d, _ = fg_put(A, did, anz(*fg))
         D[key] = (did, tok, raum_)
@@ -689,6 +689,43 @@ def run():
     ok("HTTP Schnellweg en: gespielt, Antwort englisch", s == 200 and d.get("schnellweg") is True and d.get("sagen") == "I'm playing the playlist Abendmusik on Bad Radio.", (s, d))
     s, d, _ = sprich(D["http3"][1], "Pon la lista Abendmusik", "es")
     ok("HTTP Schnellweg es: erkannt (Schnellweg)", s == 200 and d.get("schnellweg") is True, (s, d))
+
+    # --- Rueckfrage: derselbe Merker wie "Meinst du den X im Y?" (je Display, nur "ja" bzw. Name, Freigabe erneut geprueft) ---
+    n0 = len(CALLS)
+    s, d, _ = sprich(D["einer"][1], "Spiel die Playlist Abendmusik")
+    ok("Rueckfrage einzelner Player ausserhalb des Raums: 'Soll ich auf Bad Radio spielen?', Display hoert zu (ki), nichts gespielt",
+       s == 200 and d.get("sagen") == "Soll ich auf Bad Radio spielen?" and d.get("weiter_zuhoeren") is True and d.get("ki") is True and not plays(n0), (s, d))
+    s, d, _ = sprich(D["wahl"][1], "Ja")
+    ok("'Ja' an einem ANDEREN Display loest nichts aus (Merker je Display)", not plays(n0) and d.get("schnellweg") is not True, (s, d))
+    s, d, _ = sprich(D["einer"][1], "Ja, bitte")
+    pl = plays(n0)
+    ok("'Ja' loest aus: Playlist auf Bad Radio, Antwort ohne Rueckfrage", s == 200 and d.get("sagen") == "Ich spiele die Playlist Abendmusik auf Bad Radio."
+       and len(pl) == 1 and pl[0][1]["entity_id"] == "media_player.bad_ma" and d.get("weiter_zuhoeren") is False, (s, d, pl))
+    n0 = len(CALLS)
+    s, d, _ = sprich(D["einer"][1], "Ja")
+    ok("Die Rueckfrage gilt nur einmal: ein zweites 'Ja' spielt nichts", not plays(n0), (s, d))
+    s, d, _ = sprich(D["wahl"][1], "Spiel eine Folge von Wolkenfuss Hörspiele")
+    n0 = len(CALLS)
+    ok("Rueckfrage mehrere: 'Wo soll ich spielen: ...?'", d.get("sagen", "").startswith("Wo soll ich spielen: ") and d.get("ki") is True, (s, d))
+    s, d, _ = sprich(D["wahl"][1], "Küche Lautsprecher")
+    pl = plays(n0)
+    m = re.fullmatch(r"Ich spiele Folge (\d+) von Wolkenfuss Hörspiele auf Küche Lautsprecher\.", d.get("sagen") or "")
+    ok("Antwort mit dem Namen loest aus: Folge auf dem genannten Player (shuffle_set, replace, add ...)",
+       s == 200 and m and pl and pl[0][0] == "shuffle_set" and all(b["entity_id"] == "media_player.kueche_ma" for _, b in pl), (s, d, pl[:2]))
+    s, d, _ = sprich(D["wahl"][1], "Spiel die Playlist Abendmusik")
+    n0 = len(CALLS)
+    # Freigabe entzogen, bevor geantwortet wird: der Player zaehlt nicht mehr
+    fg_put(A, D["wahl"][0], anz(("Wohnzimmer", "media_player.wohnzimmer_ma")))
+    s, d, _ = sprich(D["wahl"][1], "Bad Radio")
+    ok("Freigabe zwischen Frage und Antwort entzogen: nichts gespielt", not plays(n0), (s, d))
+    # strenge Ortsangabe wie bei Pause/weiter
+    ok("erkennen: Ortsangabe streng - 'im/am' und 'in/auf/bei + Artikel' fest, ohne Artikel lose, Zahl-/Zeitwoerter nie ein Ort", (
+        e("Spiel Mondlied im Keller")["ort_fest"] is True and e("Spiel Mondlied auf dem Küchenradio")["ort_fest"] is True
+        and e("Spiel Mondlied auf Bad Radio")["ort"] == "Bad Radio" and e("Spiel Mondlied auf Bad Radio")["ort_fest"] is False
+        and e("Spiel Mondlied in 5 Minuten")["ort"] == "" and e("Spiel Mondlied in 5 Minuten")["was"] == "Mondlied in 5 Minuten"
+        and e("Spiel Alone in the Dark")["ort_fest"] is False and e("Spiel Mondlied bei 3")["ort"] == ""))
+    r, n0 = lauf("kueche", anf("Die Testband", ort="Dachboden Lampe", roh="Die Testband auf Dachboden Lampe") | {"ort_fest": False})
+    ok("Lose Ortsangabe ohne Treffer: 'nichts gefunden' statt 'nicht freigegeben', nichts gespielt", r["status"] == "kein_treffer" and not plays(n0), r)
 
     # --- Trockenlauf ---
     n0 = len(CALLS)

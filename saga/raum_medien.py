@@ -270,12 +270,14 @@ def verwerfen_offen(did):
         _offen.pop(did, None)
 
 
-def _merken(did, befehl, art, ziele):
+def _merken(did, befehl, art, ziele, anf=None):
+    """anf: bei einer Musik-Rueckfrage ("Spiel ...", saga.raum_musik) die Anfrage statt eines Medien-Befehls."""
     with _lock:
         if len(_offen) > 2000:
             for k in [k for k, v in _offen.items() if v["bis"] < time.monotonic()]:
                 _offen.pop(k, None)
-        _offen[did] = {"befehl": befehl, "art": art, "eids": [p["entity_id"] for p in ziele], "bis": time.monotonic() + OFFEN_S}
+        _offen[did] = {"befehl": befehl, "art": art, "eids": [p["entity_id"] for p in ziele], "bis": time.monotonic() + OFFEN_S,
+                      "anf": anf}
 
 
 def _fertig(dev, p, befehl, ende):
@@ -313,7 +315,14 @@ def antwort(dev, text, ende=None):
         if len(hits) != 1:
             return None
         p = hits[0]
+    if o.get("anf") is not None:                # Rueckfrage zu "Spiel ...": dieselbe Antwort-Logik, anderes Ziel
+        return raum_ki.MUSIK.antwort(dev, p, o["anf"], ende)
     return _fertig(dev, p, o["befehl"], ende)
+
+
+def musik_merken(dev, anf, ziele):
+    """Rueckfrage zu "Spiel ..." merken (je Display, OFFEN_S, wie "Meinst du den X im Y?"): ein Ziel -> "ja", mehrere -> Name/Raum."""
+    _merken(dev["id"], None, "einer" if len(ziele) == 1 else "welcher", ziele, anf)
 
 
 def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
@@ -387,7 +396,7 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
     return _fertig(dev, ziele[0], befehl, ende)
 
 
-raum_ki.MEDIEN = type("Medien", (), {"steuern": staticmethod(steuern), "antwort": staticmethod(antwort), "hat_offen": staticmethod(hat_offen),
+raum_ki.MEDIEN = type("Medien", (), {"steuern": staticmethod(steuern), "antwort": staticmethod(antwort), "hat_offen": staticmethod(hat_offen), "musik_merken": staticmethod(musik_merken),
                                      "verwerfen_offen": staticmethod(verwerfen_offen)})()
 
 
