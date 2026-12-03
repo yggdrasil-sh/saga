@@ -1319,8 +1319,11 @@ Der Token kommt nie zurück. `hinweise.http` bzw. `hinweise.admin` sind `true`, 
 bzw. Token eines HA-Admins) und noch nicht quittiert wurde; eine neue Adresse bzw. ein neuer Token zeigt ihn wieder. Netz:
 öffentliche Adressen nur `https`; interne nur mit Admin-Freigabe (`allow_private_hosts` oder `host`/`host:port` in
 `allowed_hosts`), `http` nur bei privaten Adressen (RFC 1918, Loopback, Link-local, `fc00::/7`). Saga löst beim Speichern bzw.
-Testen auf und verbindet danach nur mit diesen Adressen (ändert sich die Adresse des Hosts: „Verbindung testen“). Codes:
-`ha_url`, `ha_ziel`, `ha_dns` (400), `ha_http_oeffentlich` (400), `ha_intern` (403), `ha_kein_token`, `ha_unlesbar`,
+Testen auf und verbindet danach nur mit diesen Adressen (ändert sich die Adresse des Hosts: „Verbindung testen“). Der Token
+folgt keiner Adressänderung: Ändern sich Schema, Host oder Port (`:80`/`:443` dazu oder weg zählt nicht) und kommt kein neuer
+`token` mit, antwortet der Server 400 `ha_token_neu` und speichert nichts. Löst ein Name privat und öffentlich auf (z. B.
+private IPv4 und globale IPv6), geht `http` nicht (400 `ha_http_gemischt`). Codes:
+`ha_url`, `ha_ziel`, `ha_dns` (400), `ha_http_oeffentlich`, `ha_http_gemischt`, `ha_token_neu` (400), `ha_intern` (403), `ha_kein_token`, `ha_unlesbar`,
 `ha_nicht_eingerichtet` (409), `ha_netz`, `ha_zeit`, `ha_weiterleitung`, `ha_zu_gross`, `ha_anmeldung`, `ha_nicht_gefunden`,
 `ha_antwort`, `ha_gesperrt` (502), `ha_zu_viele` (429, 30 HA-Aufrufe je Minute aus den Einstellungen).
 Freigaben (`PUT …/{id}/ha` mit `ha_aktionen` und/oder `ha_anzeigen`, `ha_modus` nur `"saga"`): `dienst` ist immer
@@ -1332,7 +1335,8 @@ Freigebbar (Positivliste): `light`, `switch`, `fan`, `input_boolean`, `humidifie
 `media_player` (an/aus, Wiedergabe, Lautstärke), `cover` (öffnen/schließen/anhalten/umschalten, nicht `garage`/`gate`/`door`),
 `vacuum`, `scene` (`turn_on`). Szenen und Gruppen jeder Art (alles mit einer Liste in `attributes.entity_id`, z. B. Licht-,
 Cover- oder Schalter-Gruppen) nur, wenn jedes Mitglied selbst freigebbar ist – rekursiv bis Tiefe 2 (Szene → Gruppe →
-Mitglied); tiefer, unbekannt oder ohne Liste: gesperrt (`grund` `szene` bzw. `gruppe`). Das gilt auch für Anzeigen (jedes
+Mitglied); tiefer, unbekannt oder ohne Liste: gesperrt (`grund` `szene` bzw. `gruppe`). Live prüft Saga die Mitglieder mit
+einem Client und höchstens 8 s für alle zusammen; reicht das nicht, ist die Aktion bzw. Anzeige gesperrt (`grund` `zeit`). Das gilt auch für Anzeigen (jedes
 Mitglied muss selbst als Anzeige taugen), beim Freigeben und live beim Lesen. `group.*` ist nie freigebbar. Die
 feste Sperre sind Domäne und `device_class`; ein Namensfilter (Tor, Tür, Schloss, Alarm, Öffner, Pforte; bei Anzeigen auch für
 Sensoren) ist nur ein zusätzliches Netz. Nicht erkennbar sind harmlos benannte Schalter am Tor, ein `cover` ohne

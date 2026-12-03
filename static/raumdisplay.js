@@ -206,7 +206,7 @@
       box.textContent = '';
       if (!d.eingerichtet) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Richte zuerst die Verbindung zu Home Assistant ein (unten bei „Home Assistant“). Bis dahin wirken diese Freigaben nicht.')));
       else if (entErr) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Geräteliste nicht geladen: {err}', { err: entErr })));
-      liste(T('Aktionen'), T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache. Fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Garagentore, Tore und Türen (nach Geräteklasse), Skripte und Automationen, auch in Szenen und Gruppen. Ein Namensfilter ist nur ein zusätzliches Netz: Einen harmlos benannten Schalter am Tor oder einen, der in Home Assistant eine Automation auslöst, erkennt Saga nicht. Die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
+      liste(T('Aktionen'), T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Tore, Türen, Skripte und Automationen, auch in Szenen und Gruppen. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
         d.ha_aktionen, true, d.grenzen.aktionen);
       liste(T('Anzeigen'), T('Werte, die das Display nur anzeigt, z. B. Temperatur oder Wetter. Alle, die vor dem Display stehen, sehen sie.'),
         d.ha_anzeigen, false, d.grenzen.anzeigen);
@@ -434,13 +434,28 @@
       if (d.token.unlesbar) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Der gespeicherte Token lässt sich nicht mehr entschlüsseln (Server-Schlüssel geändert). Bitte trage ihn neu ein.')));
       if (d.hinweise.http) box.appendChild(hinweis('http', T('Die Verbindung ist unverschlüsselt (http): Der Token geht im Klartext durchs Heimnetz. Das ist nur im eigenen Netz vertretbar; besser ist https.')));
       if (d.hinweise.admin) box.appendChild(hinweis('admin', T('Dieser Token gehört zu einem Home-Assistant-Administrator. Für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anlegen und dessen Token hier eintragen.')));
-      var url = text('hk-rd-ha-url', d.url, 300, 'http://homeassistant.local:8123');
+      var url = text('hk-rd-ha-url', d.url, 300, 'http://192.0.2.10');
       url.spellcheck = false; url.inputMode = 'url';
       var tok = el('input', 'hk-in'); tok.type = 'password'; tok.id = 'hk-rd-ha-token'; tok.autocomplete = 'new-password'; tok.maxLength = 4000;
       tok.spellcheck = false; tok.placeholder = d.token.gesetzt ? T('Neuen Token eintragen') : T('Langlebiges Zugriffstoken');
+      // 2960: Der Token folgt keiner Adressaenderung (anderes Schema, anderer Host oder Port) - dann ist er Pflicht
+      var pflicht = el('p', 'hk-hint hk-rd-warn', T('Adresse geändert – bitte den Token neu eintragen.'));
+      pflicht.id = 'hk-rd-ha-token-pflicht'; pflicht.hidden = true;
+      function endpunkt(v) {
+        try { var u = new URL(v); return u.protocol + '//' + u.hostname.toLowerCase() + ':' + (u.port || (u.protocol === 'https:' ? '443' : '80')); }
+        catch (e) { return v; }
+      }
+      function neuerEndpunkt() { return !!(d.url && d.token.gesetzt && url.value.trim() && endpunkt(url.value.trim()) !== endpunkt(d.url)); }
+      function markiere() {
+        var p = neuerEndpunkt();
+        tok.required = p; tok.setAttribute('aria-required', p ? 'true' : 'false'); pflicht.hidden = !p;
+        if (p) tok.setAttribute('aria-describedby', pflicht.id); else tok.removeAttribute('aria-describedby');
+      }
+      url.addEventListener('input', markiere);
       if (d.darf) {
         box.appendChild(field(T('Adresse'), url));
         box.appendChild(field(T('Token'), tok));
+        box.appendChild(pflicht);
         box.appendChild(el('p', 'hk-hint', T('Token anlegen: in Home Assistant unten links auf deinen Namen › Sicherheit › Langlebige Zugriffstokens. Interne Adressen muss der Admin einmal freigeben.')));
       }
       var act = actions(), sv = saveBtn(), te = el('button', 'btn', T('Verbindung testen')), dt = el('button', 'btn btn-danger', T('Token löschen')),
@@ -462,6 +477,7 @@
         if (url.value.trim() !== d.url) b.url = url.value.trim();
         if (tok.value.trim()) b.token = tok.value.trim();
         if (!d.url && !b.url) { status(msg, T('Bitte eine Adresse eintragen.'), 'err'); url.focus(); return; }
+        if (b.url && !b.token && neuerEndpunkt()) { markiere(); status(msg, T('Adresse geändert – bitte den Token neu eintragen.'), 'err'); tok.focus(); return; }
         if (!Object.keys(b).length) { status(msg, T('Nichts geändert.')); return; }
         sv.disabled = true; status(msg, '');
         api('PUT', '/api/settings/ha', b).then(function (x) {

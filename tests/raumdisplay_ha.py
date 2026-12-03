@@ -16,6 +16,9 @@ eine zweite Attrappe leitet nur weiter):
   von Hand in die Datenbank geschriebene gesperrte, Szene, die nachtraeglich ein Schloss enthaelt, Abdeckung, die
   nachtraeglich Garage ist -> abgelehnt ohne Dienstaufruf; Anzeige liefert Wert und Einheit.
 - Pinning: Verbindung nur an gepinnte Adressen; Admin-Freigabe entzogen -> gesperrt.
+- Adresse geaendert (Schema, Host, Port) ohne neuen Token -> 400 ha_token_neu, nichts gespeichert, keine Anfrage; :80/:443
+  dazu oder weg ist keine Aenderung; mit neuem Token geht es; _speichern verwirft den Token als Rueckhalt. Name, der privat und
+  oeffentlich aufloest, mit http -> http_gemischt. Mitglieder: ein Client je Ausfuehrung, Gesamtbudget (sonst Grund zeit).
 - Konten: ein anderes Konto sieht weder Anbindung noch Freigaben noch Entitaeten und kann nichts ausloesen.
 - Token: in keiner Antwort, nicht im Klartext in der Datenbank, nicht im Server-Log (SAGA_SERVER_LOG); Token loeschen.
 Wegwerf-Konten rha-*, raeumt auf, stellt allowed_hosts und raum wieder her."""
@@ -97,7 +100,7 @@ def st(eid, state="on", **attr):
 
 STATES = {}
 CALLS = []                                              # (methode, pfad, token-art, body)
-MODUS = {"gross": False}
+MODUS = {"gross": False, "langsam": {}}                # langsam: entity_id -> Sekunden Verzoegerung
 
 
 def reset_states():
@@ -144,11 +147,14 @@ class Fake(http.server.BaseHTTPRequestHandler):
 
     def _send(self, code, body, ctype="application/json"):
         b = body if isinstance(body, bytes) else json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError):  # Saga hat wegen Zeitbudget schon aufgelegt
+            pass
 
     def _handle(self, m):
         n = int(self.headers.get("Content-Length") or 0)
@@ -176,6 +182,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if m == "GET" and p == "/api/states":
             return self._send(200, list(STATES.values()))
         if m == "GET" and p.startswith("/api/states/"):
+            time.sleep(MODUS["langsam"].get(p[len("/api/states/"):], 0))
             s = STATES.get(p[len("/api/states/"):])
             return self._send(200, s) if s else self._send(404, {"message": "Entity not found."})
         if m == "POST" and p.startswith("/api/services/"):
@@ -248,6 +255,8 @@ def run():
     P1 = f1.server_port
     f2 = start_fake(redirect_to=f"http://127.0.0.1:{P1}")
     P2 = f2.server_port
+    f3 = start_fake()                                   # zweite echte Attrappe: neue Adresse (Token folgt nicht)
+    P3 = f3.server_port
     U1 = f"http://127.0.0.1:{P1}"
 
     # --- Grundzustand, Zugang ---
@@ -279,6 +288,20 @@ def run():
         s, d, _ = ha_put(A, {"url": f"https://{PUB}:8443"})
         ok("https an oeffentliche Adresse geht (ohne Hinweis)", s == 200 and d["unverschluesselt"] is False
            and d["hinweise"]["http"] is False, (s, d))
+        # Pruefung 2, Befund 2: Name loest privat UND oeffentlich auf (z. B. private IPv4 plus globale IPv6)
+        lookup_orig = raum_ha.netguard.lookup
+        raum_ha.netguard.lookup = lambda h, p, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", p)),
+                                                     (socket.AF_INET, socket.SOCK_STREAM, 6, "", (PUB, p))]
+        try:
+            try:
+                raum_ha.ziel_pruefen("http://ha.example.test")
+                g = None
+            except raum_ha.HaFehler as ex:
+                g = ex.grund
+        finally:
+            raum_ha.netguard.lookup = lookup_orig
+        ok("gemischt privat/oeffentlich mit http -> http_gemischt, eigene Meldung (400)", g == "http_gemischt"
+           and "IPv4" in raum_ha._meldung(g) and raum_ha._STATUS[g] == 400, g)
     else:
         skip("http an oeffentliche Adresse (SAGA_HA_TEST_PUBLIC fehlt)")
     ok("Freigabe-Liste noch ohne Loopback", not raum_ha.admin_frei("127.0.0.1", P1))
@@ -484,6 +507,28 @@ def run():
     r = ha.aktion(A, dict(g_szene))
     ok("Szene -> Gruppe -> Gruppe -> Lampe (Tiefe 3) -> gesperrt", r.get("ok") is False and not services(n0), r)
     reset_states()
+    # Pruefung 2, Befund 4: ein gemeinsamer Client je Ausfuehrung, Gesamtbudget fuer die Mitglieder
+    clients, client_orig = [], raum_ha._client
+    raum_ha._client = lambda *a: (clients.append(a[1]), client_orig(*a))[1]
+    try:
+        n0 = len(CALLS)
+        r = ha.aktion(A, dict(g_szene))                  # Szene -> light.alle -> light.kueche, light.flur
+    finally:
+        raum_ha._client = client_orig
+    ok("Szene mit Gruppe: Zustand, Mitglieder und Dienst ueber EINEN Client", r == {"ok": True} and len(clients) == 1
+       and len(CALLS) - n0 >= 5, (r, clients, len(CALLS) - n0))
+    budget_orig = raum_ha.ZEIT_MITGLIEDER
+    raum_ha.ZEIT_MITGLIEDER, MODUS["langsam"] = 0.5, {"light.kueche": 0.4, "light.flur": 0.4}
+    try:
+        n0 = len(CALLS)
+        t0 = time.monotonic()
+        r = ha.aktion(A, dict(g_licht))
+        dauer = time.monotonic() - t0
+    finally:
+        raum_ha.ZEIT_MITGLIEDER, MODUS["langsam"] = budget_orig, {}
+    ok("Mitglieder-Budget ueberschritten -> gesperrt mit Grund zeit, kein Dienstaufruf",
+       r == {"ok": False, "grund": "zeit"} and not services(n0), r)
+    ok("Mitglieder-Budget: bricht nach dem Budget ab (nicht erst nach Lese-Zeitgrenze)", dauer < 3, dauer)
     set_einst(did, {"ha_aktionen": e["ha_aktionen"]})
     r = ha.anzeige(A, {"name": "Temperatur", "entity_id": "sensor.temp"})
     ok("Anzeige: Wert und Einheit", r.get("ok") is True and r["zustand"] == "21.5" and r["einheit"] == "°C", r)
@@ -534,7 +579,7 @@ def run():
     ok("fremdes Konto: Token loeschen trifft A nicht", s == 200 and d2["token"]["gesetzt"] is True, d2)
 
     # --- Weiterleitung ---
-    hosts(f"127.0.0.1:{P1}, 127.0.0.1:{P2}")
+    hosts(f"127.0.0.1:{P1}, 127.0.0.1:{P2}, 127.0.0.1:{P3}, 127.0.0.1:80")
     s, d, _ = ha_put(BB, {"url": f"http://127.0.0.1:{P2}", "token": TOK_B})
     ok("B: Weiterleiter gespeichert", s == 200, (s, d))
     n0 = len(CALLS)
@@ -543,6 +588,52 @@ def run():
     ok("Ziel der Weiterleitung bekam nichts", all(c[4] == P2 for c in CALLS[n0:]) and len(CALLS) - n0 == 1, CALLS[n0:])
     s, d, _ = call("GET", "/api/settings/ha/entitaeten", BB)
     ok("Weiterleitung auch bei der Auswahl -> 502", s == 502 and code(d) == "ha_weiterleitung", (s, d))
+
+    # --- Adresse geaendert: der Token folgt nicht (Pruefung 2, Befund 1; Bugs-DB 2649) ---
+    def tok_enc():
+        with connect() as c:
+            return c.execute("SELECT url, token_enc, pinned_ips FROM user_ha WHERE uid=?", (A,)).fetchone()
+    vorher = tok_enc()
+    for neu, art in ((f"http://127.0.0.1:{P3}", "Port"), (f"https://127.0.0.1:{P1}", "Schema"), (f"http://localhost:{P1}", "Host")):
+        n0 = len(CALLS)
+        s, d, _ = ha_put(A, {"url": neu})
+        ok(f"andere Adresse ({art}) ohne neuen Token -> 400 ha_token_neu", s == 400 and code(d) == "ha_token_neu"
+           and "Token neu" in d.get("error", ""), (s, d))
+        ok(f"andere Adresse ({art}): nichts gespeichert, keine Attrappe bekam eine Anfrage", tok_enc() == vorher
+           and len(CALLS) == n0, (tok_enc() == vorher, CALLS[n0:]))
+    n0 = len(CALLS)
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("danach testet Saga weiter nur die alte Adresse", s == 200 and CALLS[n0:] and all(c[4] == P1 for c in CALLS[n0:]),
+       [(c[1], c[4]) for c in CALLS[n0:]])
+    s, d, _ = ha_put(A, {"url": U1 + "/"})
+    ok("gleiche Adresse (Schreibweise) ohne Token: gespeichert, Token bleibt", s == 200 and d["token"]["gesetzt"] is True
+       and tok_enc()[1] == vorher[1], (s, d))
+    s, d, _ = ha_put(A, {"url": "http://127.0.0.1", "token": TOK_USER})
+    ok("Standardport: mit Token gespeichert", s == 200 and d["url"] == "http://127.0.0.1", (s, d))
+    t80 = tok_enc()[1]
+    for neu in ("http://127.0.0.1:80", "http://127.0.0.1/"):
+        s, d, _ = ha_put(A, {"url": neu})
+        ok(f"{neu!r} gilt nicht als Adressaenderung", s == 200 and d["token"]["gesetzt"] is True and tok_enc()[1] == t80, (s, d))
+    ok("token_folgt: :80/:443 und Gross-/Kleinschreibung gleich, Port/Schema/Host verschieden",
+       raum_ha.token_folgt("http://192.0.2.10", "http://192.0.2.10:80") and raum_ha.token_folgt("https://ha.example.test", "https://HA.example.test:443/")
+       and not raum_ha.token_folgt("http://192.0.2.10", "http://192.0.2.10:8123")
+       and not raum_ha.token_folgt("http://192.0.2.10", "https://192.0.2.10")
+       and not raum_ha.token_folgt("http://192.0.2.10", "http://192.0.2.11") and raum_ha.token_folgt("", "http://192.0.2.10"))
+    n0 = len(CALLS)
+    s, d, raw = ha_put(A, {"url": f"http://127.0.0.1:{P3}", "token": TOK_ADMIN})
+    ok("andere Adresse MIT neuem Token: gespeichert", s == 200 and d["url"] == f"http://127.0.0.1:{P3}" and d["token"]["gesetzt"], (s, d))
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("Test geht nur an die neue Attrappe, mit dem neuen Token", s == 200 and d.get("ok") is True and CALLS[n0:]
+       and all(c[4] == P3 and c[2] == "admin" for c in CALLS[n0:]), [(c[1], c[2], c[4]) for c in CALLS[n0:]])
+    # Rueckhalt in _speichern (jeder andere Weg): anderer Endpunkt ohne Token -> der alte Token verfaellt
+    raum_ha._speichern(A, url=U1, pinned=["127.0.0.1"])
+    r = tok_enc()
+    ok("_speichern mit anderem Endpunkt ohne Token: Token verworfen", r[0] == U1 and r[1] == "", r and r[0])
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht))
+    ok("danach: Aktion ohne Token, keine Anfrage", r.get("ok") is False and len(CALLS) == n0, r)
+    s, d, _ = ha_put(A, {"url": U1, "token": TOK_USER})
+    ok("alte Adresse mit Token wiederhergestellt", s == 200 and d["eingerichtet"] is True, (s, d))
 
     # --- Admin-Freigabe entzogen ---
     hosts("")
@@ -573,6 +664,7 @@ def run():
 
     f1.shutdown()
     f2.shutdown()
+    f3.shutdown()
 
 
 def token_nirgends():

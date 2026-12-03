@@ -50,6 +50,7 @@ Besitzer (Sitzung + X-Saga; Aendern nur mit raum.darf_koppeln, Loeschen immer):
   GET/PUT /api/settings/raum/{id}/ha     -> {ha_modus, ha_aktionen, ha_anzeigen, eingerichtet, grenzen}
 Schnittstelle fuer den Sprach-Endpunkt (Ticket 7 haengt sie ein: raum_ki.HA = raum_ha.SagaHa()): SagaHa."""
 import base64
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -83,6 +84,7 @@ ENT_LISTE_MAX = 3000
 GROESSE = 256 * 1024                       # Antwort je Anfrage (Bytes) ...
 GROESSE_STATES = 8 * 1024 * 1024           # ... und fuer /api/states (grosse Installationen)
 ZEIT_VERBINDEN, ZEIT_LESEN, ZEIT_GESAMT = 5.0, 10.0, 20.0
+ZEIT_MITGLIEDER = 8.0                     # Gesamtbudget der Live-Pruefung von Gruppen-/Szenen-Mitgliedern (sonst gesperrt)
 SZENE_MAX = 40                             # Mitglieder einer Szene bzw. Gruppe (je Ebene)
 TIEFE_MAX = 2                              # Szene -> Gruppe -> Mitglied; tiefer verschachtelt = gesperrt
 MITGLIEDER_MAX = 60                        # einzeln abgefragte Mitglieder je Ausfuehrung (sonst gesperrt)
@@ -225,10 +227,13 @@ def ziel_pruefen(url):
                 ips.append(str(a))
     if not ips:
         raise HaFehler("dns")
-    for ip in ips:
-        g = _ziel_ok(scheme, host, port, ip)
-        if g:
-            raise HaFehler(g)
+    gruende = [_ziel_ok(scheme, host, port, ip) for ip in ips]
+    if "ziel" in gruende:
+        raise HaFehler("ziel")
+    if "http_oeffentlich" in gruende:        # privat und oeffentlich gemischt (z. B. private IPv4 und globale IPv6)?
+        raise HaFehler("http_gemischt" if any(klasse(ip) == "privat" for ip in ips) else "http_oeffentlich")
+    if "intern" in gruende:
+        raise HaFehler("intern")
     return scheme, host, port, ips[:8]
 
 
@@ -291,15 +296,33 @@ def ansicht(uid):
             "darf": raum.darf_koppeln(uid)}
 
 
+def endpunkt(url):
+    """-> (scheme, host, port) oder None; "http://h" und "http://h:80" sind derselbe Endpunkt."""
+    try:
+        return url_zerlegen(url)[1:] if url else None
+    except HaFehler:
+        return None
+
+
+def token_folgt(alt_url, neu_url):
+    """Bugs-DB 2649/2960: Der gespeicherte Token geht nie an einen anderen Endpunkt (Schema, Host, Port) als den, fuer den
+    er eingetragen wurde. True = gleicher Endpunkt (oder noch keine Adresse)."""
+    return not alt_url or endpunkt(alt_url) == endpunkt(neu_url)
+
+
 def _speichern(uid, url=None, pinned=None, token=None):
     now = time.time()
     with _db() as c, c:
         c.execute("INSERT INTO user_ha (uid, geaendert) VALUES (?, ?) ON CONFLICT (uid) DO NOTHING", (uid, now))
         if url is not None:
-            alt = c.execute("SELECT url FROM user_ha WHERE uid=?", (uid,)).fetchone()
+            alt = c.execute("SELECT url FROM user_ha WHERE uid=? FOR UPDATE", (uid,)).fetchone()
             if not alt or alt[0] != url:     # neue Adresse: Testergebnis und Quittung "unverschluesselt" gelten nicht mehr
                 c.execute("UPDATE user_ha SET url=?, ha_version='', ist_admin=NULL, geprueft_am=NULL, "
                           "hinweise = hinweise - 'http' WHERE uid=?", (url, uid))
+            if token is None and alt and not token_folgt(alt[0], url):
+                # Rueckhalt zu api_put (ha_token_neu): anderer Endpunkt ohne neuen Token -> alter Token verfaellt
+                c.execute("UPDATE user_ha SET token_enc='', token_am=NULL, ist_admin=NULL, hinweise = hinweise - 'admin' "
+                          "WHERE uid=?", (uid,))
             c.execute("UPDATE user_ha SET pinned_ips=?, geaendert=? WHERE uid=?", (json.dumps(pinned or []), now, uid))
         if token is not None:                # neuer Token: Admin-Pruefung und ihre Quittung gelten nicht mehr
             c.execute("UPDATE user_ha SET token_enc=?, token_am=?, ist_admin=NULL, hinweise = hinweise - 'admin', geaendert=? "
@@ -326,17 +349,25 @@ def _client(scheme, host, port, pinned):
                                    event_hooks={"request": [nur_ziel]})
 
 
-def _anfrage(z, methode, pfad, json_body=None, grenze=GROESSE):
-    """Eine Anfrage an HA -> (status, bytes). Nur Pfade aus diesem Modul; Token nur im Kopf; nichts davon ins Log."""
+def _anfrage(z, methode, pfad, json_body=None, grenze=GROESSE, cl=None, ende=None):
+    """Eine Anfrage an HA -> (status, bytes). Nur Pfade aus diesem Modul; Token nur im Kopf; nichts davon ins Log.
+    cl: gemeinsamer Client (_client) mehrerer Anfragen; ende: spaetester Zeitpunkt (monotonic) fuer diese Anfrage."""
     tok = _token(z)
     if not z["url"] or not z["pinned"]:
         raise HaFehler("nicht_eingerichtet")
     _, scheme, host, port = url_zerlegen(z["url"])
     h = {"Authorization": "Bearer " + tok, "Accept": "application/json", "User-Agent": "Saga-Raumdisplay"}
-    ende = time.monotonic() + ZEIT_GESAMT
+    jetzt = time.monotonic()
+    ende = min(ende, jetzt + ZEIT_GESAMT) if ende is not None else jetzt + ZEIT_GESAMT
+    rest = ende - jetzt
+    if rest <= 0:
+        raise HaFehler("zeit")
+    zeit = httpx.Timeout(min(ZEIT_LESEN, rest), connect=min(ZEIT_VERBINDEN, rest))
     try:
-        with _client(scheme, host, port, z["pinned"]) as cl:
-            with cl.stream(methode, z["url"] + pfad, headers=h, json=json_body) as r:
+        with contextlib.ExitStack() as stapel:
+            if cl is None:
+                cl = stapel.enter_context(_client(scheme, host, port, z["pinned"]))
+            with cl.stream(methode, z["url"] + pfad, headers=h, json=json_body, timeout=zeit) as r:
                 if 300 <= r.status_code < 400:
                     raise HaFehler("weiterleitung", r.status_code)
                 buf = bytearray()
@@ -359,8 +390,8 @@ def _anfrage(z, methode, pfad, json_body=None, grenze=GROESSE):
         raise HaFehler("netz") from None
 
 
-def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False):
-    st, b = _anfrage(z, methode, pfad, json_body, grenze)
+def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False, cl=None, ende=None):
+    st, b = _anfrage(z, methode, pfad, json_body, grenze, cl, ende)
     if st in (401, 403):
         raise HaFehler("anmeldung", st)
     if st == 404:
@@ -705,21 +736,40 @@ def ist_anzeige(uid, eid):
     return False
 
 
-def _mitglieder_live(z):
-    """mitglied(eid) fuer Pruefungen beim Ausfuehren/Lesen: aktueller Zustand aus HA (zwischengespeichert je Aufruf);
-    nach MITGLIEDER_MAX Abfragen oder bei Fehlern None (= im Zweifel gesperrt)."""
-    cache = {}
+class _Live:
+    """Ein Ausfuehren/Lesen: EIN Client (gepinnt) fuer Zustand, Mitglieder und Dienst. mitglied(eid) liefert den
+    aktuellen Zustand eines Gruppen-/Szenen-Mitglieds (zwischengespeichert); nach MITGLIEDER_MAX Abfragen, nach
+    ZEIT_MITGLIEDER Sekunden fuer alle Mitglieder zusammen oder bei Fehlern None (= im Zweifel gesperrt), Grund in .grund."""
 
-    def mitglied(x):
-        if x not in cache and len(cache) >= MITGLIEDER_MAX:
+    def __init__(self, z):
+        self.z, self.cache, self.ende, self.grund, self.cl = z, {}, None, "", None
+
+    def __enter__(self):
+        if self.z.get("url") and self.z.get("pinned"):      # sonst meldet _anfrage "nicht_eingerichtet"
+            self.cl = _client(*url_zerlegen(self.z["url"])[1:], self.z["pinned"])
+        return self
+
+    def __exit__(self, *_):
+        if self.cl is not None:
+            self.cl.close()
+
+    def json(self, methode, pfad, json_body=None, roh=False):
+        return _json(self.z, methode, pfad, json_body, roh=roh, cl=self.cl)
+
+    def mitglied(self, x):
+        if x in self.cache:
+            return self.cache[x]
+        if len(self.cache) >= MITGLIEDER_MAX:
+            self.grund = self.grund or "zu_viele"
             return None
-        if x not in cache:
-            try:
-                cache[x] = _json(z, "GET", _pfad_state(x))
-            except HaFehler:
-                cache[x] = None
-        return cache[x]
-    return mitglied
+        if self.ende is None:
+            self.ende = time.monotonic() + ZEIT_MITGLIEDER
+        try:
+            self.cache[x] = _json(self.z, "GET", _pfad_state(x), cl=self.cl, ende=self.ende)
+        except HaFehler as ex:
+            self.cache[x] = None
+            self.grund = self.grund or ex.grund
+        return self.cache[x]
 
 
 # --- Schnittstelle fuer den Sprach-Endpunkt (Ticket 7: raum_ki.HA = SagaHa()) ----------------------------------------
@@ -741,12 +791,13 @@ class SagaHa(raum_ki.HaBackend):
             if not z:
                 return {"ok": False, "grund": "nicht_eingerichtet"}
             pfad = _pfad_dienst(dienst)
-            st = _json(z, "GET", _pfad_state(eid))
-            g = aktion_grund(eid, dienst, st, _mitglieder_live(z))
-            if g:
-                print(f"raum_ha: {uid} Aktion gesperrt ({g})", flush=True)
-                return {"ok": False, "grund": "gesperrt"}
-            _json(z, "POST", pfad, {"entity_id": eid}, roh=True)
+            with _Live(z) as live:
+                st = live.json("GET", _pfad_state(eid))
+                g = aktion_grund(eid, dienst, st, live.mitglied)
+                if g:
+                    print(f"raum_ha: {uid} Aktion gesperrt ({g}" + (f", Mitglieder: {live.grund}" if live.grund else "") + ")", flush=True)
+                    return {"ok": False, "grund": "zeit" if live.grund == "zeit" else "gesperrt"}
+                live.json("POST", pfad, {"entity_id": eid}, roh=True)
             return {"ok": True}
         except HaFehler as ex:
             print(f"raum_ha: {uid} Aktion {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
@@ -761,9 +812,12 @@ class SagaHa(raum_ki.HaBackend):
             z = _zeile(uid)
             if not z:
                 return {"ok": False, "grund": "nicht_eingerichtet"}
-            st = _json(z, "GET", _pfad_state(eid))
-            if anzeige_grund(eid, st, _mitglieder_live(z)):
-                return {"ok": False, "grund": "gesperrt"}
+            with _Live(z) as live:
+                st = live.json("GET", _pfad_state(eid))
+                g = anzeige_grund(eid, st, live.mitglied)
+            if g:
+                print(f"raum_ha: {uid} Anzeige gesperrt ({g}" + (f", Mitglieder: {live.grund}" if live.grund else "") + ")", flush=True)
+                return {"ok": False, "grund": "zeit" if live.grund == "zeit" else "gesperrt"}
             a = _attr(st)
             werte = {k: a[k] for k in ("temperature", "current_temperature", "humidity", "temperature_unit", "hvac_action",
                                        "brightness", "media_title") if isinstance(a.get(k), (int, float, str)) and not isinstance(a.get(k), bool)}
@@ -779,8 +833,9 @@ class SagaHa(raum_ki.HaBackend):
 # --- Antworten -------------------------------------------------------------------------------------------------------
 def _meldung(grund):
     return {
-        "url": t("Bitte eine Adresse wie http://homeassistant.local:8123 oder https://ha.example.org eintragen (ohne Pfad)."),
+        "url": t("Bitte eine Adresse wie http://192.0.2.10 oder https://ha.example.org eintragen (ohne Pfad)."),
         "http_oeffentlich": t("Öffentliche Adressen gehen nur mit https. Unverschlüsseltes http ist nur im Heimnetz erlaubt."),
+        "http_gemischt": t("Der Name löst auch auf eine öffentliche Adresse auf – bitte die IPv4-Adresse eintragen oder https verwenden."),
         "intern": t("Diese Adresse liegt im internen Netz. Der Admin muss den Host erst freigeben (Admin › Allgemein › Freigegebene interne Hosts)."),
         "ziel": t("Diese Adresse ist nicht erlaubt."),
         "dns": t("Der Name lässt sich nicht auflösen."),
@@ -798,7 +853,7 @@ def _meldung(grund):
     }.get(grund) or t("Fehler")
 
 
-_STATUS = {"url": 400, "http_oeffentlich": 400, "intern": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
+_STATUS = {"url": 400, "http_oeffentlich": 400, "http_gemischt": 400, "intern": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
            "nicht_eingerichtet": 409}
 
 
@@ -842,6 +897,10 @@ async def api_put(request: Request):
     try:
         if "url" in b:
             url = url_zerlegen(b["url"])[0]
+            alt = await run_in_threadpool(_zeile, uid) or {}
+            if tok is None and alt.get("token_enc") and not token_folgt(alt.get("url"), url):
+                # Bugs-DB 2649: ein Token folgt keiner Adressaenderung - nichts speichern, nicht aufloesen, nicht verbinden
+                return _code("ha_token_neu", t("Adresse geändert – bitte den Token neu eintragen."), 400)
             pinned = (await run_in_threadpool(ziel_pruefen, url))[3]
         elif (await run_in_threadpool(_zeile, uid) or {}).get("url", "") == "":
             raise HaFehler("url")

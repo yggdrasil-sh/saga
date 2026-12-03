@@ -28,7 +28,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Gehört der Token zu einem HA-Admin (geprüft über `POST /api/template`, das HA nur Admins erlaubt), erscheint einmal der
   Hinweis, für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anzulegen. Saga ruft nur feste Pfade auf,
   folgt keinen Weiterleitungen, begrenzt Größe und Zeit und verbindet nur mit den beim Speichern bzw. Testen geprüften
-  Adressen (gegen DNS-Rebinding). Je Display: benannte Aktionen und Anzeigen (`einstellungen.ha_aktionen`/`ha_anzeigen`,
+  Adressen (gegen DNS-Rebinding). Der Token folgt keiner Adressänderung (anderes Schema, anderer Host oder Port nur mit neuem
+  Token). Je Display: benannte Aktionen und Anzeigen (`einstellungen.ha_aktionen`/`ha_anzeigen`,
   `ha_modus: "saga"`); freigebbar ist nur eine Positivliste von Domänen und Diensten, fest gesperrt sind u. a. Schlösser,
   Alarmanlagen, Kameras, Tore und Türen (nach device_class), Skripte, Automationen, Buttons, `group`, `homeassistant` und
   Neustart-Dienste sowie Szenen und Gruppen (Licht-, Cover-, Schalter-Gruppen …), die so etwas enthalten oder sich nicht
