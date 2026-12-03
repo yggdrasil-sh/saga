@@ -1104,8 +1104,9 @@ geändert: 403 `raum_hoeren_ziel_neu` (s. u.) → Besitzer ohne Fähigkeit `ai` 
 `raum_hoeren_nur_geraet` (beides ohne Ton zu lesen, Bugs-DB 2990) → `lang` (Query, sonst Sprache des
 Displays `einstellungen.sprache`, Admin, Sprache des Besitzerkontos; ungültig 400 `lang`) → ab `Content-Type` genau wie
 15.1 (`format`, `empty`, `too_long`, `too_big`, `slow`, `busy`, `full`, `rate`, `blocked`, `timeout`, `upstream`). Grenzen
-und Messwert gelten für den **Besitzer**: Sein Web-Diktat und alle seine Displays teilen sich 1 gleichzeitig, 30/h und
-120/Tag. Freigabe: Admin-Schalter Raumdisplays plus der Schalter je Display, zusätzlich Fähigkeit `ai` und
+und Messwert gelten für den **Besitzer**: Sein Web-Diktat und alle seine Displays teilen sich 30/h und 120/Tag sowie
+die serverweite Grenze; gleichzeitig hat jedes Display einen eigenen Platz neben dem Web-Platz (dasselbe Display doppelt
+oder mehr als 3 Displays des Besitzers → `busy`, 2992). Freigabe: Admin-Schalter Raumdisplays plus der Schalter je Display, zusätzlich Fähigkeit `ai` und
 `ai_prefs.dictation` des Besitzers (2990; beides auch direkt vor dem Senden noch einmal geprüft). Die Einwilligung je
 KI-Ziel gilt hier nicht – an ihrer Stelle steht die Zielbindung (unten). `GET /api/raum/v1/hoeren` und die Settings-API
 melden zusätzlich `grund` (`null` | `raum_hoeren_keine_ki` | `raum_hoeren_nur_geraet`, dann `verfuegbar: false`),
