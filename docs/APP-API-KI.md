@@ -937,7 +937,7 @@ Fähigkeit `ai` → eingerichtet (`off`) → Einwilligung → Schalter der Perso
 | 403 | – + `consent: "needed"` | keine (gültige) Einwilligung (Abschnitt 11.2) – Kennenlernen-Karte |
 | 404 | `off` | Diktat nicht eingerichtet (Admin) |
 | 409 | `device_only` | Person hat „Diktat nur auf dem Gerät“ (15.7) |
-| 409 | `busy` | von dieser Person läuft schon ein Diktat (höchstens 1 gleichzeitig) |
+| 409 | `busy` | von dieser Person läuft schon ein Diktat (höchstens 1 gleichzeitig). Raumdisplays (`POST /api/raum/v1/hoeren`, 2992) haben je Display einen **eigenen** Platz zusätzlich zu diesem: dasselbe Display doppelt oder mehr als 3 Display-Diktate des Besitzers gleichzeitig → `busy`; Display und Web-Diktat sowie Displays verschiedener Räume blockieren sich nicht. Stunden-/Tageszähler und die serverweite Grenze bleiben gemeinsam |
 | 408 | `slow` | Körper nicht innerhalb der Lesefrist ganz angekommen (tröpfelnder oder hängender Upload; Frist **20 s**, mit `Content-Length` bis 60 s, siehe Grenzen); Antwort mit `Connection: close`, der Platz ist sofort wieder frei – erneut versuchen geht gleich, zählt aber wie ein Versuch |
 | 429 | `rate` | mehr als **30** je Stunde oder **120** je Tag (gleitend, je Person); `Retry-After` (s) und `retry_after` |
 | 503 | `full` | serverweit laufen schon **2** Diktate; `Retry-After` und `retry_after` (wenige Sekunden) |

@@ -16,8 +16,9 @@ Prueft (HTTP gegen HK_TEST_BASE + Fake-Diktat tests/fakewhisper.py, dazu im Proz
   -> 403 raum_hoeren_ziel_neu ohne Aufruf beim Fake-Dienst (auch nicht beim neuen Ziel), GET meldet ziel_neu, formate
   leer, Settings zeigt den neuen Hinweis; PUT mit veraltetem ziel -> 409, nichts gespeichert; neu bestaetigt -> 200 beim
   neuen Ziel; Schalter ohne gespeichertes Ziel (Altbestand) -> neu bestaetigen; andere Schluessel bleiben.
-- Grenzen teilen sich Web-Diktat des Besitzers und seine Displays: busy in beide Richtungen und zwischen zwei Displays,
-  30/h gemeinsam (429 rate), serverweit 2 (503 full); Messwert im Pool stt des Besitzers.
+- Grenzen (2992): jedes Display hat einen eigenen Platz neben dem Web-Platz des Besitzers (parallel 200, dasselbe Display
+  doppelt 409 busy, Obergrenze DISPLAY_PER_USER je Besitzer), 30/h gemeinsam (429 rate), serverweit 2 (503 full);
+  Plaetze nach Abbruch/Fehler frei; Messwert im Pool stt des Besitzers.
 - Zu gross: Content-Length 2 MiB + 1 -> 413 too_big vom Endpunkt (BodyLimit-Ausnahme in app.py wie /api/ai/transcribe),
   chunked > 2 MiB -> 413; 1,6 MB WAV -> 200.
 - Kein Ton und kein Text auf Platte oder im Log: Dateien in STATE_DIR/TMPDIR/DATA_DIR (auch des Servers) vorher/nachher
@@ -536,36 +537,44 @@ def part_ziel(did, tok, cA):
 def part_grenzen(tok_a, tok_a2, tok_b, tok_p, tok_r):
     cA = K.ck(A)
     head = ogg(1.0)[:200]
-    # Web-Diktat des Besitzers haelt den Platz -> Display busy
+    # Web-Diktat des Besitzers haelt den Platz -> Display hat einen eigenen Platz (2992): 200, nicht busy
     h = open_post("/api/ai/transcribe?lang=de", {"Cookie": "saga=" + cA, "X-Saga": "1"}, chunked=True)
     send_part(h, head, True)
     time.sleep(0.8)
     n0 = wcount()
     s, d, _ = hoeren(tok_a)
-    ok(f"Web-Diktat des Besitzers laeuft -> Display 409 busy, nichts gesendet ({s}, {code_of(d)})",
-       s == 409 and code_of(d) == "busy" and wcount() == n0, d)
+    ok(f"Web-Diktat des Besitzers laeuft -> Display parallel 200, nicht busy ({s})", s == 200, d)
     h.close()
     time.sleep(1.5)
-    # Display haelt den Platz -> Web-Diktat busy, zweites Display desselben Besitzers busy
+    # Display A haelt seinen Platz: zweites Display desselben Besitzers parallel ok, dasselbe Display doppelt -> busy,
+    # Web-Diktat und serverweit: A + A2 sind 2 -> Web und fremdes Display 503 full
     h = open_post(HOEREN, bearer(tok_a), chunked=True)
     send_part(h, head, True)
     time.sleep(0.8)
-    s, d, _ = web(cA)
-    s2, d2, _ = hoeren(tok_a2)
-    ok(f"Display laeuft -> Web-Diktat des Besitzers 409 busy, zweites Display 409 busy ({s}, {s2})",
-       s == 409 and code_of(d) == "busy" and s2 == 409 and code_of(d2) == "busy" and wcount() == n0, (d, d2))
-    # serverweit 2: Display A und Display B halten, Display N -> full
-    h2 = open_post(HOEREN, bearer(tok_b), chunked=True)
+    n0 = wcount()
+    s, d, _ = hoeren(tok_a)
+    ok(f"dasselbe Display doppelt -> 409 busy, nichts gesendet ({s}, {code_of(d)})",
+       s == 409 and code_of(d) == "busy" and wcount() == n0, d)
+    s, d, _ = hoeren(tok_a2)
+    ok(f"Display laeuft -> zweites Display desselben Besitzers parallel 200 ({s})", s == 200, d)
+    h2 = open_post(HOEREN, bearer(tok_a2), chunked=True)
     send_part(h2, head, True)
     time.sleep(0.8)
-    s, d, hd = hoeren(tok_p)
-    ok(f"zwei laufen serverweit -> drittes Display 503 full mit Retry-After ({s}, {code_of(d)})",
-       s == 503 and code_of(d) == "full" and hd.get("retry-after") == str(ai_stt.FULL_RETRY) and wcount() == n0, d)
+    n0 = wcount()
+    s, d, hd = web(cA)
+    s2, d2, hd2 = hoeren(tok_b)
+    ok(f"zwei Display-Plaetze belegt = serverweit 2 -> Web des Besitzers und fremdes Display 503 full (Grenze unveraendert) "
+       f"({s}, {s2})", s == 503 and code_of(d) == "full" and s2 == 503 and code_of(d2) == "full"
+       and hd2.get("retry-after") == str(ai_stt.FULL_RETRY) and wcount() == n0, (d, d2))
     h.close()
     h2.close()
     time.sleep(1.5)
     s, d, _ = hoeren(tok_a)
     ok(f"abgebrochene Verbindungen geben die Plaetze frei ({s})", s == 200, d)
+    # Platz wird auch nach Fehlerantworten frei (400 format/empty): danach sofort wieder 200
+    sts = [hoeren(tok_a, b"", "audio/ogg")[0], hoeren(tok_a, b"xxxx", "audio/ogg")[0], hoeren(tok_a, ogg(1.0), "text/plain")[0]]
+    s, d, _ = hoeren(tok_a)
+    ok(f"nach Fehlerantworten ({sts}) ist der Display-Platz wieder frei ({s})", all(x >= 400 for x in sts) and s == 200, (sts, d))
     # 30/h gemeinsam: 15 Web + 15 Display, dann beides 429
     cR = K.ck(R)
     sts = []
@@ -576,6 +585,51 @@ def part_grenzen(tok_a, tok_a2, tok_b, tok_p, tok_r):
     ok(f"30 je Stunde gemeinsam (15 Web + 15 Display) -> Display und Web 429 rate ({sts.count(200)} x 200, {s}, {s2})",
        sts.count(200) == ai_stt.RATE_H and s == 429 and code_of(d) == "rate" and int(hd.get("retry-after") or 0) > 0
        and d.get("retry_after") == int(hd.get("retry-after") or -1) and s2 == 429 and code_of(d2) == "rate", (sts, d, d2))
+
+
+def part_platz_einheit():
+    """ai_stt.take/free im Prozess (2992): Obergrenze je Besitzer, gemeinsame Zaehler, Token-Schutz, verwaiste Plaetze."""
+    u, v = "rh-unit-a", "rh-unit-b"
+    old = ai_stt.SERVER_MAX
+    ai_stt.reset()
+    try:
+        ai_stt.SERVER_MAX = 50
+        toks = [ai_stt.take(u, f"d{i}") for i in range(ai_stt.DISPLAY_PER_USER)]
+        w = ai_stt.take(u)
+        ok(f"{ai_stt.DISPLAY_PER_USER} Displays + Web-Platz eines Besitzers parallel", all(isinstance(x, str) for x in toks + [w]), (toks, w))
+        r = ai_stt.take(u, "d-extra")
+        ok(f"Obergrenze je Besitzer ueberschritten -> busy ({r})", r == ("busy", None), r)
+        ok("andere Person unberuehrt", isinstance(ai_stt.take(v, "x1"), str))
+        ai_stt.free(u, "falsch", "d0")
+        ok("free mit fremdem Token gibt den Platz nicht frei", ai_stt.take(u, "d0") == ("busy", None))
+        ai_stt.free(u, toks[0], "d0")
+        t2 = ai_stt.take(u, "d-extra")
+        ok("nach free ist der Platz wieder da", isinstance(t2, str), t2)
+        ai_stt.free(u, toks[1], "d1")
+        ai_stt.free(u, toks[2], "d2")
+        ai_stt.free(u, t2, "d-extra")
+        ai_stt.free(u, w)
+        ai_stt.free(v, ai_stt._running[(v, "x1")][1], "x1")
+        ok("alles frei -> keine verwaisten Plaetze", not ai_stt._running, dict(ai_stt._running))
+        old_t = ai_stt.take(u, "dz")
+        ai_stt._running[(u, "dz")] = (time.monotonic() - ai_stt.STALE - 1, old_t)
+        new_t = ai_stt.take(u, "dz")
+        ai_stt.free(u, old_t, "dz")
+        ok("verwaister Platz wird nach STALE geraeumt, alter Token gibt den neuen nicht frei",
+           isinstance(new_t, str) and ai_stt.take(u, "dz") == ("busy", None))
+        ai_stt.reset()
+        for i in range(ai_stt.RATE_H):
+            ai_stt.note_sent(u)
+        ok("Stundenzaehler gilt fuer Web und jedes Display gemeinsam",
+           ai_stt.take(u)[0] == "rate" and ai_stt.take(u, "d0")[0] == "rate" and ai_stt.take(u, "d1")[0] == "rate")
+        ai_stt.reset()
+        ai_stt.SERVER_MAX = 2
+        ai_stt.take(v, "a")
+        ai_stt.take(v, "b")
+        ok("Serverweit-Grenze (SERVER_MAX) gilt fuer alle Plaetze", ai_stt.take(u, "c")[0] == "full")
+    finally:
+        ai_stt.SERVER_MAX = old
+        ai_stt.reset()
 
 
 def part_gross(tok):
@@ -838,6 +892,7 @@ def main():
         part_nicht_eingerichtet(did, tok, cA)
         part_ziel(did, tok, cA)
         part_grenzen(tok, tok2, tok_b, tok_p, tok_r)
+        part_platz_einheit()
         part_gross(tok)
         part_platte(did, tok)
         part_prozess(did, tok)

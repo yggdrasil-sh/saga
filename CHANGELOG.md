@@ -20,6 +20,11 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: parallele Diktate für mehrere Räume (2992):** Bei der Spracherkennung über Saga hat jedes gekoppelte
+  Display einen eigenen Platz, zusätzlich zum einen Platz für das Web-Diktat desselben Besitzers – zwei Displays in
+  verschiedenen Räumen und Display plus Web-Diktat blockieren sich nicht mehr mit `busy`. Je Display weiter 1 gleichzeitig,
+  je Besitzer höchstens 3 Display-Diktate gleichzeitig (`busy`). Unverändert: serverweit 2 (`full`, wegen der GPU-Last) sowie
+  30 je Stunde und 120 je Tag, die je Besitzer für Web und alle Displays gemeinsam zählen.
 - **Raumdisplay: Layout-Editor (3027, 3089):** Unter Einstellungen › Verbindungen › Raumdisplays › [Display] › Layout ordnet
   man den Ruhezustand in einem Raster aus 4 × 3 Feldern (Vorschau 3:2) an: Kacheln Uhr und Datum, Termine, Listen, Zuhause
   (Home Assistant), Timer und „Zuletzt gesagt“ rasten in festen Größen je Typ ein. Ziehen mit Maus oder am Handy nach langem

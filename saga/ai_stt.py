@@ -16,7 +16,11 @@ ohne Cloud {on: false}, bis der Admin neu speichert. Keine Weiterleitungen, kein
 SAGA_RESTORE_TEST sperrt ueber netguard.
 
 Grenzen: 1 Diktat gleichzeitig je Person (409 busy), 2 serverweit (503 full), 30 je Stunde und 120 je Tag (gleitend, im
-Speicher dieses Prozesses; 429 rate). Gemessen (nicht begrenzt) im Pool stt von ai_units: Einheiten = Zeichen/4,
+Speicher dieses Prozesses; 429 rate). Raumdisplays (Bugs-DB 2992): jedes gekoppelte Display hat einen EIGENEN Platz neben
+dem einen Platz fuer das Web-Diktat desselben Besitzers - zwei Displays in verschiedenen Raeumen und Display plus
+Web-Diktat blockieren sich nicht. Je Display 1 gleichzeitig (409 busy), je Besitzer hoechstens DISPLAY_PER_USER
+Display-Diktate gleichzeitig (409 busy). Unveraendert: serverweit SERVER_MAX fuer alle Plaetze zusammen (GPU-Last, 503
+full) sowie Stunden- und Tageszaehler, die je Besitzer gemeinsam zaehlen (Web und alle Displays). Gemessen (nicht begrenzt) im Pool stt von ai_units: Einheiten = Zeichen/4,
 real_in = Sekunden Ton."""
 import asyncio
 import concurrent.futures
@@ -50,6 +54,7 @@ TEXT_MAX = 1000                                     # Zeichen Text (sonst gekuer
 RESP_MAX = 64 * 1024                                # Antwort des Dienstes hoechstens 64 KB
 RATE_H, RATE_D = 30, 120                            # Diktate je Person und Stunde / Tag
 PER_USER, SERVER_MAX = 1, 2                         # gleichzeitig je Person / serverweit
+DISPLAY_PER_USER = 3                                # gleichzeitige Display-Diktate je Besitzer (zusaetzlich zum Web-Platz, 2992)
 FULL_RETRY = 5                                      # Retry-After bei 503 full (s)
 STALE = 180                                         # s: ein belegter Platz gilt danach als verwaist
 READ_S = 20.0                                       # s: Gesamtfrist fuers Lesen des Koerpers (sonst 408 slow), Grundwert
@@ -367,7 +372,7 @@ def check_audio(b, fmt, c):
 
 # --- Grenzen (im Speicher dieses Prozesses; ein Prozess je Server, run.py) ---------------------------------------------
 _lock = threading.Lock()
-_running = {}                                       # uid -> (Beginn (monotonic), Platz-Token der Anfrage)
+_running = {}                                       # Platz -> (Beginn (monotonic), Platz-Token); Platz: uid (Web) | (uid, Display-ID)
 _sent = {}                                          # uid -> [Zeitpunkte (testclock) der an den Dienst gegangenen Diktate]
 
 
@@ -381,10 +386,17 @@ def _prune(now):
             _sent.pop(u, None)
 
 
-def take(uid):
-    """Platz belegen -> Platz-Token (str) oder (code, retry_after). rate vor busy vor full. Das Token gibt free() mit:
-    ein alter Handler, dessen Platz _prune schon geraeumt hat, gibt so nie den neuen Platz derselben Person frei."""
+def _key(uid, dev=None):
+    return uid if dev is None else (uid, dev)
+
+
+def take(uid, dev=None):
+    """Platz belegen -> Platz-Token (str) oder (code, retry_after). rate vor busy vor full. dev = Display-ID (Raumdisplay,
+    2992): eigener Platz je Display; sonst der Platz des Web-Diktats der Person. Zaehler (rate) immer je uid gemeinsam.
+    Das Token gibt free() mit: ein alter Handler, dessen Platz _prune schon geraeumt hat, gibt so nie den neuen Platz
+    derselben Person bzw. desselben Displays frei."""
     now = testclock.now()
+    key = _key(uid, dev)
     with _lock:
         _prune(now)
         h = _sent.get(uid) or []
@@ -393,20 +405,23 @@ def take(uid):
             return "rate", max(1, math.ceil(hour[-RATE_H] + 3600 - now))
         if len(h) >= RATE_D:
             return "rate", max(1, math.ceil(h[-RATE_D] + 86400 - now))
-        if uid in _running:
+        if key in _running:
+            return "busy", None
+        if dev is not None and sum(1 for k in _running if isinstance(k, tuple) and k[0] == uid) >= DISPLAY_PER_USER:
             return "busy", None
         if len(_running) >= SERVER_MAX:
             return "full", FULL_RETRY
         tok = secrets.token_hex(8)
-        _running[uid] = (time.monotonic(), tok)
+        _running[key] = (time.monotonic(), tok)
     return tok
 
 
-def free(uid, tok):
+def free(uid, tok, dev=None):
+    key = _key(uid, dev)
     with _lock:
-        cur = _running.get(uid)
+        cur = _running.get(key)
         if cur is not None and cur[1] == tok:
-            _running.pop(uid, None)
+            _running.pop(key, None)
 
 
 def note_sent(uid):
@@ -582,13 +597,14 @@ async def api_transcribe(request: Request):
     return await durchreichen(request, uid, lang, c)
 
 
-async def durchreichen(request, uid, lang, c, tag="", pruefe=None):
+async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None):
     """Kern von POST /api/ai/transcribe und POST /api/raum/v1/hoeren (saga.raum_hoeren, Bugs-DB 2972) - beide Wege
     mit denselben Garantien: Content-Type -> Content-Length > 2 MiB (too_big) -> Grenzen je uid/Server (rate, busy,
     full) -> Koerper per request.stream() mit Deckel und Gesamtfrist (too_big, slow; nie request.form(), keine
     Temp-Datei) -> check_audio -> blocked_now (frische Einstellung) -> send (netguard, festgehaltene IPs, Frist) ->
     clean_text -> Messwert im Pool stt. Ton und Text nie im Log; der Puffer wird am Ende ueberschrieben.
-    uid = wessen Kontingent (Web: die Person, Raumdisplay: der Besitzer). Rechte, Einrichtung und Sprache prueft der
+    uid = wessen Kontingent (Web: die Person, Raumdisplay: der Besitzer). dev = Display-ID (nur Raumdisplay): eigener
+    Platz je Display statt des Web-Platzes, Zaehler weiter je uid (2992). Rechte, Einrichtung und Sprache prueft der
     Aufrufer vorher. tag: Zusatz am Ende der Logzeilen (nur feste Woerter, z. B. " raum"). pruefe(c) -> None oder Antwort:
     letzte Pruefung des Aufrufers mit der frischen Einstellung direkt vor dem Senden (Raumdisplay: Ziel noch das
     bestaetigte, Pruefer 2972; ausserdem Faehigkeit ai und Diktat-nur-auf-dem-Geraet des Besitzers, 2990). Darf
@@ -602,7 +618,7 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None):
             return _err(413, "too_big")
     except ValueError:
         return _err(400, "format")
-    slot = take(uid)
+    slot = take(uid, dev)
     if isinstance(slot, tuple):
         code, ra = slot
         hdr = {"Retry-After": str(ra)} if ra else None
@@ -672,7 +688,7 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None):
         if not read_end:                    # Abbruch beim Lesen (Verbindung weg, Cancel, Ausnahme) zaehlt wie 408 slow -
             note_sent(uid)                  # sonst hielte Troepfeln + Auflegen kurz vor der Frist den Platz ungezaehlt
         buf[:] = bytes(len(buf))                                        # best effort: Ton im Speicher ueberschreiben
-        free(uid, slot)
+        free(uid, slot, dev)
 
 
 # --- Admin (JSON auf dem Admin-Port, admin.py /api/ai/stt*) ---------------------------------------------------------------

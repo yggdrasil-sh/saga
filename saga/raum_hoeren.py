@@ -9,8 +9,9 @@ POST /api/raum/v1/hoeren (nur sgr_ ueber raum.raum_device: Sperren, Entkoppeln, 
 2FA-Sperre greifen vorher) - roher Koerper wie POST /api/ai/transcribe (audio/ogg | audio/wav, Query lang) ->
 {text, dur, lang, cut}. Reihenfolge: Schalter des Displays aus -> 403 raum_hoeren_aus; Diktat vom Admin nicht
 eingerichtet -> 503 raum_hoeren_nicht_eingerichtet; lang ungueltig -> 400 lang; danach ai_stt.durchreichen mit dem
-Besitzer als uid (dieselben Grenzen und dasselbe Kontingent wie sein Web-Diktat: 1 gleichzeitig je Person - auch ueber
-mehrere Displays -, 2 serverweit, 30/h, 120/Tag; Messwert im Pool stt des Besitzers) und denselben Fehlercodes
+Besitzer als uid (Kontingent wie sein Web-Diktat: 30/h und 120/Tag gemeinsam fuer Web und alle seine Displays, 2
+serverweit; Messwert im Pool stt des Besitzers). Gleichzeitig (2992): jedes Display hat einen eigenen Platz neben dem
+Web-Platz des Besitzers - 1 je Display (409 busy), hoechstens ai_stt.DISPLAY_PER_USER je Besitzer (409 busy) und denselben Fehlercodes
 (format, empty, too_long, too_big, busy, full, rate, slow, blocked, timeout, upstream). Ton und Text landen nie auf der
 Platte, in der Datenbank oder im Log.
 
@@ -216,7 +217,7 @@ async def api_hoeren(request: Request, dev: dict = Depends(raum_device)):
     # pruefe: dieselben Pruefungen noch einmal mit frischer Einstellung direkt vor dem Senden - wechselt der Admin den
     # Dienst, wird dem Besitzer die KI-Gruppe entzogen oder schaltet er "Diktat nur auf dem Geraet" ein, waehrend die
     # Aufnahme hochgeladen wird, geht nichts an den Dienst (Pruefer 2972, Ticket 2990)
-    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG, pruefe=frisch_pruefen)
+    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG, pruefe=frisch_pruefen, dev=dev["id"])
 
 
 def _gebunden(e, c):
