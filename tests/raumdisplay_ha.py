@@ -784,7 +784,7 @@ def sprich(tok, text):
 def sprache_http(did, dtok, U1):
     """2962: Sprach-Endpunkt, Knoepfe, /zustand und Rueckgaengig gegen die HA-Attrappe (Server mit eingehaengtem SagaHa).
     Ohne KI-Schluessel: An/Aus laeuft ueber den Schnellweg; alles andere endet bei 503 raum_ki_aus (nichts geht nach aussen)."""
-    from saga import raum
+    from saga import raum, raum_ha
     s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Küchenlicht an", "entity_id": "light.kueche", "dienst": "light.turn_on"},
                                               {"name": "Küchenlicht aus", "entity_id": "light.kueche", "dienst": "light.turn_off"},
                                               {"name": "Kochen", "entity_id": "scene.kochen", "dienst": "scene.turn_on"}],
@@ -819,17 +819,66 @@ def sprache_http(did, dtok, U1):
     s, d, _ = rcall("GET", "/api/raum/v1/zustand", dtok)
     ok("/zustand ohne kann: aktionen und ha_anzeigen leer, HA nicht gefragt (aeltere Displays)",
        s == 200 and d.get("aktionen") == [] and d.get("ha_anzeigen") == [] and len(CALLS) == n0, d)
+    n1 = len(CALLS)
     s, d, raw = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    gets = [c[1] for c in CALLS[n1:] if c[0] == "GET"]
+    ok(f"3086: Zustand der Knopf-Entitaet: ein HA-Aufruf fuer zwei Aktionen, keiner fuer die Szene ({gets})",
+       gets.count("/api/states/light.kueche") == 1 and not any("scene" in g for g in gets), gets)
+    ak = {x["name"]: x for x in d.get("aktionen") or []}
+    ok("3086: Knopf mit art, zustand, erreichbar", (ak["Küchenlicht an"]["art"], ak["Küchenlicht an"]["zustand"], ak["Küchenlicht an"]["erreichbar"])
+       == ("light", "on", True) and ak["Küchenlicht aus"]["zustand"] == "on", ak)
+    ok("3086: Szene: art scene, kein Zustand, erreichbar", (ak["Kochen"]["art"], ak["Kochen"]["zustand"], ak["Kochen"]["erreichbar"])
+       == ("scene", "", True), ak.get("Kochen"))
+    ok("3086: Anzeige mit art", [x.get("art") for x in d.get("ha_anzeigen") or []] == ["sensor"], d.get("ha_anzeigen"))
     ok(f"/zustand?kann=ha: Knoepfe mit Wirkung ({d.get('aktionen')})", s == 200 and [(x["name"], x["wirkung"]) for x in d.get("aktionen") or []]
        == [("Küchenlicht an", "einschalten"), ("Küchenlicht aus", "ausschalten"), ("Kochen", "Szene aktivieren")], d)
     ok(f"/zustand?kann=ha: Anzeige mit Zustand und Einheit ({d.get('ha_anzeigen')})",
        [{k: v for k, v in x.items() if k != "id"} for x in d.get("ha_anzeigen") or []]
-       == [{"name": "Temperatur", "zustand": "21.5", "einheit": "°C", "erreichbar": True}], d)
+       == [{"name": "Temperatur", "art": "sensor", "zustand": "21.5", "einheit": "°C", "erreichbar": True}], d)
     ok("/zustand?kann=ha: keine entity_id, keine Adresse, kein Token", "light.kueche" not in raw and "sensor.temp" not in raw
        and U1 not in raw and TOK_USER not in raw, raw[:300])
     n0 = len(CALLS)
     rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
     ok("/zustand?kann=ha: Wert zwischengespeichert (kein zweiter Abruf binnen Sekunden)", len(CALLS) == n0, CALLS[n0:])
+
+    # 3086: nur lesend, nur Entitaeten freigegebener Aktionen dieses Kontos
+    ha = raum_ha.SagaHa()
+    r = ha.zustand_aktion(A, {"name": "x", "entity_id": "light.kueche", "dienst": "light.turn_on"})
+    ok("3086: zustand_aktion liest die Entitaet einer freigegebenen Aktion (nur Zustand)", r == {"ok": True, "zustand": "on"}, r)
+    n0 = len(CALLS)
+    for eid, dienst in (("sensor.temp", "light.turn_on"), ("light.flur", "light.turn_on"), ("light.kueche", "light.toggle"),
+                        ("lock.haustuer", "lock.unlock"), ("switch.garagentor", "switch.turn_on")):
+        r = ha.zustand_aktion(A, {"name": "x", "entity_id": eid, "dienst": dienst})
+        ok(f"3086: zustand_aktion {eid} ({dienst}) nicht freigegeben -> abgelehnt", r == {"ok": False, "grund": "nicht_freigegeben"}, r)
+    ok("3086: ... ohne HA-Aufruf", not [c for c in CALLS[n0:] if c[1].startswith("/api/states/")], CALLS[n0:])
+    r = ha.zustand_aktion(BB, {"name": "x", "entity_id": "light.kueche", "dienst": "light.turn_on"})
+    ok("3086: anderes Konto liest nichts", r.get("ok") is False, r)
+
+    # 3086: Zustand zwischengespeichert, nach einer Aktion verworfen
+    STATES["light.kueche"]["state"] = "off"
+    s, d, raw = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    ok("3086: Zustand aus dem Zwischenspeicher (HA schon 'off', Anzeige noch 'on')",
+       {x["name"]: x["zustand"] for x in d.get("aktionen") or []}["Küchenlicht an"] == "on", d.get("aktionen"))
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Küchenlicht aus"]})
+    ok(f"3086: Knopf 'aus' -> zustand_erwartet off ({d.get('zustand_erwartet')})", s == 200 and d.get("zustand_erwartet") == "off", (s, d))
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Küchenlicht an"]})
+    ok("3086: Knopf 'an' -> zustand_erwartet on", s == 200 and d.get("zustand_erwartet") == "on", (s, d))
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Kochen"]})
+    ok("3086: Szene -> zustand_erwartet leer", s == 200 and d.get("zustand_erwartet") == "", (s, d))
+    s, d, raw = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    ok("3086: nach der Aktion liest /zustand neu (Zwischenspeicher verworfen)",
+       {x["name"]: x["zustand"] for x in d.get("aktionen") or []}["Küchenlicht an"] == "off", d.get("aktionen"))
+    ok("3086: keine entity_id in der Antwort", "light.kueche" not in raw and "scene.kochen" not in raw, raw[:300])
+    # Rueckgaengig verwirft ebenfalls
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Küchenlicht an"]})
+    STATES["light.kueche"]["state"] = "on"
+    rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)                   # merkt "on"
+    STATES["light.kueche"]["state"] = "off"
+    s2, d2, _ = rcall("POST", "/api/raum/v1/rueckgaengig", dtok, {"token": d.get("rueckgaengig")})
+    s3, d3, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    ok("3086: Rueckgaengig verwirft den Zustand", s2 == 200 and {x["name"]: x["zustand"] for x in d3.get("aktionen") or []}["Küchenlicht an"] == "off",
+       (s2, d3))
+    reset_states()
 
     # Knopf
     n0 = len(CALLS)
@@ -875,7 +924,8 @@ def sprache_http(did, dtok, U1):
        [x["name"] for x in d.get("aktionen") or []] == ["Küchenlicht an", "Küchenlicht aus", "Kochen"], d.get("aktionen"))
     set_einst(did, {"ha_aktionen": e0["ha_aktionen"]})
 
-    # HA antwortet nicht
+    # HA antwortet nicht (vorher eine Aktion: verwirft den gemerkten Zustand des Lichts)
+    rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Küchenlicht aus"]})
     MODUS["tot"] = True
     try:
         n0 = len(CALLS)
@@ -885,6 +935,11 @@ def sprache_http(did, dtok, U1):
            s == 200 and d.get("sagen") == "Home Assistant antwortet nicht." and not d.get("karten"), (s, d))
         s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Kochen"]})
         ok("HA nicht erreichbar: Knopf -> 502 mit ehrlichem Satz", s == 502 and d.get("error") == "Home Assistant antwortet nicht.", (s, d))
+        s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+        ak = {x["name"]: x for x in d.get("aktionen") or []}
+        ok("3086: HA tot: Licht-Knopf zustand '' und erreichbar false, Szene weiter erreichbar",
+           s == 200 and (ak["Küchenlicht an"]["zustand"], ak["Küchenlicht an"]["erreichbar"]) == ("", False)
+           and ak["Kochen"]["erreichbar"] is True, d)
     finally:
         MODUS["tot"] = False
 

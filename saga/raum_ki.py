@@ -793,12 +793,23 @@ def _ha_rufen(dev, art, x, ende=None):
     """HA.aktion bzw. HA.anzeige; Ausnahmen des Backends -> {"ok": False} (nur Typ und Zeile ins Log). ende: Frist
     (time.monotonic) der Sprach-Anfrage - ohne (Knopf, Rueckgaengig) gelten die Zeitgrenzen von raum_ha."""
     try:
-        f = HA.aktion if art == "aktion" else HA.anzeige
+        f = {"aktion": HA.aktion, "zustand": HA.zustand_aktion}.get(art, HA.anzeige)
         r = f(dev["uid"], dict(x)) if ende is None else f(dev["uid"], dict(x), ende=ende)
     except Exception as ex:  # noqa: BLE001 - Backend: nur Typ ins Log
         print(f"raum_ki: Display {dev['id']} HA {_fehlerort(ex)}", flush=True)
         r = None
     return r if isinstance(r, dict) else {"ok": False}
+
+
+AKTION_HAKEN = []                           # Rueckrufe fn(uid, entity_id) nach erfolgreicher Aktion (raum_ha_display: Zustand verwerfen)
+
+
+def _aktion_getan(dev, x):
+    for fn in AKTION_HAKEN:
+        try:
+            fn(dev["uid"], x["entity_id"])
+        except Exception as ex:  # noqa: BLE001 - ein Haken darf die Aktion nicht kippen
+            print(f"raum_ki: Display {dev['id']} Haken {_fehlerort(ex)}", flush=True)
 
 
 def ha_ausfuehren(dev, x, st):
@@ -814,6 +825,7 @@ def ha_ausfuehren(dev, x, st):
     r = _ha_rufen(dev, "aktion", x, ende)
     if r.get("ok") is not True:
         raise _Fehler(ha_fehlertext(r.get("grund")))
+    _aktion_getan(dev, x)
     dom, _, svc = x["dienst"].partition(".")
     gegen = next((y for y in ha_freigaben(dev) if y["entity_id"] == x["entity_id"] and GEGEN.get(svc)
                   and y["dienst"] == f"{dom}.{GEGEN[svc]}"), None)
@@ -833,6 +845,7 @@ def _ha_zurueck(dev, a):
     r = _ha_rufen(dev, "aktion", x)
     if r.get("ok") is not True:
         raise Abgelehnt(502, CODE_HA, ha_fehlertext(r.get("grund")))
+    _aktion_getan(dev, x)
     return JSONResponse({"ok": True, "wirkung": "ha", "aktion": x["name"]}, headers=_NO_STORE)
 
 

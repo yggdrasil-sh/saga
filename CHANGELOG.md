@@ -20,6 +20,10 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Zustand der Aktions-Knöpfe (3086):** `/zustand?kann=ha` liefert je Knopf zusätzlich `art` (Domäne),
+  `zustand` (roher HA-Zustand, leer bei Szene u. ä.) und `erreichbar`, je Anzeige `art`; Saga liest dafür nur die Entität
+  einer auf diesem Display freigegebenen Aktion, nur lesend, einmal je Entität und im Zwischenspeicher der Anzeigen (nach
+  einer Aktion verworfen). `POST /api/raum/v1/ha/aktion` meldet `zustand_erwartet` (`on`/`off`/leer).
 - **Raumdisplay: Home Assistant per Sprache und Knopf (2962):** „Mach das Licht in der Küche an“ schaltet eine freigegebene
   Aktion dieses Displays – eindeutige An/Aus-Sätze über den Schnellweg ohne Modell (auch ohne KI-Schlüssel), alles andere
   über die KI mit den Werkzeugen `ha_aktion` und `ha_anzeige`. Nie freie Dienstaufrufe: das Modell wählt nur den Namen einer

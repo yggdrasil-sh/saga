@@ -1383,11 +1383,20 @@ schon als Knöpfe, können sie aber noch nicht auslösen; ohne `kann` bleiben be
 
 ```
 GET  /api/raum/v1/zustand?kann=ha
-→ {…, "aktionen": [{"id": "a1b2c3d4", "name": "Küchenlicht an", "wirkung": "einschalten"}],
-      "ha_anzeigen": [{"id": "9f8e7d6c", "name": "Temperatur", "zustand": "21.5", "einheit": "°C", "erreichbar": true}]}
+→ {…, "aktionen": [{"id": "a1b2c3d4", "name": "Küchenlicht an", "wirkung": "einschalten",
+                  "art": "light", "zustand": "on", "erreichbar": true}],
+      "ha_anzeigen": [{"id": "9f8e7d6c", "name": "Temperatur", "art": "sensor", "zustand": "21.5", "einheit": "°C", "erreichbar": true}]}
 POST /api/raum/v1/ha/aktion {"id": "a1b2c3d4"}
-→ 200 {"ok": true, "aktion": "Küchenlicht an", "sagen": "Küchenlicht ist an.", "rueckgaengig": "rg_…"|null, "gueltig": 60|null}
+→ 200 {"ok": true, "aktion": "Küchenlicht an", "sagen": "Küchenlicht ist an.", "rueckgaengig": "rg_…"|null, "gueltig": 60|null,
+       "zustand_erwartet": "on"|"off"|""}
 ```
+
+Ab 3086: `art` ist die Domäne der Entität (`light`, `switch`, `scene`, `media_player`, `cover`, `fan` …), nie die `entity_id`.
+Bei Knöpfen ist `zustand` der rohe HA-Zustand der Entität (`on`, `off`, `playing`, `unavailable` …) für Symbol und
+An/Aus-Anzeige; leer bei Domänen ohne An/Aus-Zustand (`scene` …, dann `erreichbar: true`) und wenn er nicht gelesen werden
+konnte (`erreichbar: false`). Saga liest nur die Entität einer auf diesem Display freigegebenen Aktion, nur lesend, und
+höchstens einmal je Entität (gleicher Zwischenspeicher wie die Anzeigen, nach einer Aktion verworfen). `zustand_erwartet`
+im Knopf-Ergebnis: `turn_on` → `on`, `turn_off` → `off`, `toggle` → Gegenteil des zuletzt bekannten Zustands, sonst leer.
 
 Nie Token, Adresse oder `entity_id`. `zustand` ist der Rohwert aus HA (`on`, `21.5`, `sunny` …); Werte je Konto und Entität
 20 s zwischengespeichert; antwortet HA nicht, fragt Saga für dieses Konto 60 s nicht mehr (`erreichbar: false`, `zustand` leer).

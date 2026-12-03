@@ -841,6 +841,27 @@ class SagaHa(raum_ki.HaBackend):
             print(f"raum_ha: {uid} Aktion {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}
 
+    def zustand_aktion(self, uid, eintrag, ende=None):
+        """Nur lesend: roher Zustand der Entitaet einer FREIGEGEBENEN AKTION (eintrag wie bei aktion) -> {ok, zustand}.
+        Gleiche Pruefungen wie aktion (Freigabe genau dieser Entitaet+Dienst, aktion_grund mit Live-Zustand: keine
+        Tore/Schloesser/gesperrten Domaenen), aber kein Dienstaufruf; nur der Zustand wird zurueckgegeben, keine Attribute."""
+        try:
+            eid, dienst = str(eintrag.get("entity_id") or ""), str(eintrag.get("dienst") or "")
+            if raum_ki.gesperrt(eintrag) or not ist_freigegeben(uid, eid, dienst):
+                return {"ok": False, "grund": "nicht_freigegeben"}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            with _Live(z, ende) as live:
+                st = live.json("GET", _pfad_state(eid))
+                g = aktion_grund(eid, dienst, st, live.mitglied)
+            if g:
+                return {"ok": False, "grund": live.grund if live.grund in _GRUND_LIVE else "gesperrt"}
+            return {"ok": True, "zustand": str(st.get("state") or "")[:60]}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Aktionszustand {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
     def anzeige(self, uid, eintrag, ende=None):
         """eintrag = {name, entity_id} aus einstellungen.ha_anzeigen -> {ok, name, zustand, einheit, werte}"""
         try:
