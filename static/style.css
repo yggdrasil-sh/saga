@@ -3688,6 +3688,7 @@ a.kb-line-v:hover{text-decoration:underline}
 .hk-rd-note{margin:.4rem 0 .8rem;padding:.5rem .75rem;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--card));border-radius:0 var(--r-md) var(--r-md) 0;font-size:var(--fs-base);line-height:1.4}
 .hk-rd-note.hk-rd-warn,.hk-rd-warn.hk-rd-note{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 8%,var(--card))}
 .hk-rd-note p{margin:.2rem 0}
+.hk-rd-privat>summary{cursor:pointer;font-weight:600;min-height:2.75rem;box-sizing:border-box;padding:.6rem 0}
 p.hk-rd-warn{color:var(--warn)}
 .hk-rd-card,.hk-rd-ki,.hk-rd-hak{border:1px solid var(--border);border-radius:var(--r-md);padding:.7rem .85rem;margin:.6rem 0;background:var(--card);min-width:0}
 .hk-rd-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}

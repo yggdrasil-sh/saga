@@ -821,6 +821,15 @@
     sec.appendChild(el('p', 'hk-hint', T('Raumdisplays sind Tablets in der Wohnung, z. B. in der Küche: Sie zeigen Listen und Termine und hören auf ein Aktivierungswort. Hier legst du fest, was jedes Display sehen und tun darf.')));
     var note = el('p', 'hk-rd-note', T('Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar. Ausnahmen sind nur Listen: Datenbanken, die als Aufgabenquelle eingerichtet sind, und einzelne Seiten mit Checklisten (ohne ihre Unterseiten). Gedächtnis und Ich-Kern bleiben immer gesperrt.'));
     sec.appendChild(note);
+    // 2969: Datenschutz-Hinweis, aufklappbar; jede Aussage ist am Code geprueft (raum_hoeren, raum_ki, raum_schnell)
+    var dp = el('details', 'hk-rd-note hk-rd-privat'), dps = el('summary', null, T('Was passiert mit dem Gesagten?'));
+    dp.appendChild(dps);
+    [T('Ton: Die Sprache wird auf dem Display erkannt, die Aufnahme bleibt dort. Nur wenn du „Spracherkennung über Saga“ einschaltest, geht sie an Saga und von dort an den Diktat-Dienst des Admins. Saga verarbeitet sie nur im Speicher.'),
+     T('Text: Der erkannte Text geht an Saga. Ist die Raumdisplay-KI aktiv, geht er mit dem Gespräch der letzten 90 Sekunden und den Inhalten der freigegebenen Listen und Kalender, soweit zur Antwort nötig, an Anthropic (Claude). Einfache Sätze wie „Setz Milch auf die Einkaufsliste“ beantwortet Saga selbst.'),
+     T('Gespeichert wird nur, was du verlangst: Listeneinträge, Abhaken und Home-Assistant-Aktionen. Der Text selbst steht weder in der Datenbank noch im Log; Saga zählt nur Anfragen und Tokens.'),
+     T('Wie lange Anthropic Eingaben aufbewahrt, regeln dessen Bedingungen und dein Konto dort.')
+    ].forEach(function (x) { dp.appendChild(el('p', null, x)); });
+    sec.appendChild(dp);
     var box = el('div', 'hk-rd'); sec.appendChild(box);
     var gen = 0;
     function load() {

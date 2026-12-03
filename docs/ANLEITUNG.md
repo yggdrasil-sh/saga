@@ -1837,22 +1837,7 @@ Zum Schutz vor untergeschobenen Anweisungen („Ignoriere alle Regeln …“ in 
 für das Modell als Daten und gibt dem Assistenten keinerlei Schreibrechte. Ein Sprachmodell kann sich trotzdem irren
 oder sich von Seiteninhalten beeinflussen lassen – Antworten deshalb prüfen, besonders bei geteilten Seiten.
 
-**Raumdisplay-KI (2.6):** Raumdisplays (Tablets in der Wohnung) haben einen eigenen Sprachassistenten, unabhängig vom
-KI-Assistenten oben. Er nutzt ein Claude-Modell über die Anthropic-API: Unter KI-Assistent → **Raumdisplay-KI** trägst du
-einen eigenen Anthropic-Schlüssel ein (nur für Raumdisplays), wählst das Modell (Standard `claude-haiku-5-5`) und
-begrenzt die Anfragen je Person und Tag sowie die Tokens je Monat. Ohne Schlüssel sagt das Display „Der Sprachassistent
-ist nicht eingerichtet.“ Was gesprochen wurde, geht als Text an Anthropic und wird von Saga weder gespeichert noch
-geloggt; der Assistent sieht nur die Listen, Kalender und Aktionen, die der Besitzer für genau dieses Display
-freigegeben hat.
-
-**Raumdisplays verwalten (2.6):** Unter Einstellungen › Verbindungen › **Raumdisplays** siehst du deine gekoppelten Displays
-mit Status, letzter Meldung und App-Version. Dort legst du Name und Raum fest, sperrst, entsperrst oder entkoppelst ein
-Display (Entkoppeln fragt nach) und gibst frei, was es zeigen darf: **Listen** (deine Datenbanken, die als Aufgabenquelle
-eingerichtet sind, auch geteilte; abhaken und anlegen geht nur mit Bearbeiten-Recht) und **Kalender** (nur lesen).
-Notizen, Datenbanken, Chats und das Gedächtnis lassen sich nie freigeben; eine als Gedächtnis gebundene Datenbank fehlt
-deshalb in der Auswahl. Dazu kommen Assistentenname, Tonfall, Aktivierungswort („Hey Saga“ ab Werk) und Sprache sowie der
-Schalter **Spracherkennung über Saga** (ab Werk aus; er wirkt nicht, solange „Diktat nur auf dem Gerät“ in Einstellungen ›
-Saga eingeschaltet ist). Ein neues Display koppelst du über den Knopf **Display koppeln** (QR-Code des Displays scannen).
+**Raumdisplay-KI:** Der Sprachassistent der Raumdisplays ist unabhängig von diesem Assistenten und hat einen eigenen Abschnitt: siehe [Raumdisplays](#raumdisplays-tablets-in-der-wohnung).
 
 **Persona:** Unter Admin-Bereich → KI-Assistent → **Persona** bekommt die KI einen Namen (leer = „Saga KI“ / „Saga AI“ /
 „Saga IA“ je nach Sprache), ein **Profilbild** (PNG, JPEG, GIF, WebP oder HEIC; wird wie Profilbilder geprüft, quadratisch
@@ -1878,6 +1863,91 @@ Suchbegriffe; diese gehen über SearXNG an Suchmaschinen. Saga liest außerdem d
 öffentliche Adressen). Die Antwort nennt die Webquellen mit Link; währenddessen steht dort „Marin sucht im Web …“. Im
 Assistenten lässt sich das je Frage mit „Im Web suchen“ abschalten; Zusammenfassen, Verbessern, Übersetzen und
 Aufgaben vorschlagen suchen nie im Web. Jede Websuche zählt als weitere Anfrage im Kontingent.
+
+### Raumdisplays (Tablets in der Wohnung)
+
+Ein Raumdisplay ist ein Tablet, z. B. in der Küche. Es zeigt Uhr, Termine, Listen und Home-Assistant-Knöpfe und hört auf ein
+Aktivierungswort („Hey Saga“ ab Werk). Es gehört einem Konto (dem Besitzer) und erreicht nur eine eigene, enge Schnittstelle
+von Saga – keine Seiten, Chats, Gedächtnis oder Einstellungen. Du verwaltest deine Displays unter Einstellungen ›
+Verbindungen › **Raumdisplays**.
+
+**Was der Admin einschalten muss:**
+
+- Admin-Bereich › KI-Assistent › **Raumdisplay-KI** › **Raumdisplays erlauben** (ab Werk aus; ohne Haken kann niemand
+  koppeln, gekoppelte Displays ruhen und laufen danach ohne neue Einrichtung weiter). Optional nur für bestimmte Gruppen.
+- Für Sprachantworten ein Anthropic-Schlüssel: der des Admins (gleiche Karte, mit Modell, Standard `claude-haiku-5-5`) oder ein
+  eigener je Besitzer unter Einstellungen › Raumdisplays › Sprachassistent. Ohne Schlüssel sagt das Display „Der
+  Sprachassistent ist nicht eingerichtet.“; Listen, Uhrzeit und Timer gehen trotzdem.
+- Nur für die Spracherkennung über Saga (siehe unten): ein **Diktat-Dienst** (Admin › KI-Assistent › Diktat).
+- Für Home Assistant je Besitzer: eigene Adresse und Token (siehe unten). Interne Adressen und `http` brauchen eine Freigabe
+  des Admins.
+
+**Koppeln und Entkoppeln:** Das Display zeigt beim Einrichten einen QR-Code und einen Code. Auf dem Handy: **Display
+koppeln** (oder den QR-Code scannen), anmelden, **die vier Symbole auf Handy und Display vergleichen**, Raum (und bei Bedarf
+Namen) eintragen, „Symbole stimmen – koppeln“. Stimmen sie nicht überein, abbrechen. **Entkoppeln** (Einstellungen oder am
+Display „Das bin ich nicht – trennen“) nimmt dem Display sofort jeden Zugriff; ein neues Koppeln ist nötig.
+
+**Sperren statt Löschen:** **Sperren** hält ein Display an, ohne es zu löschen – **Entsperren** genügt, neu koppeln ist nicht
+nötig. Saga sperrt auch selbst: Meldest du dich überall ab (oder der Admin tut es, setzt ein Passwort neu oder sperrt das Konto),
+sind alle Displays gesperrt; die Anzeige „Gesperrt“ nennt dann diesen Grund. Entzieht der Admin die Freigabe (Haken oder
+Gruppe), ruhen die Displays, bis sie wieder erlaubt ist; eine eigene Sperre bleibt dabei bestehen.
+
+**Freigaben – was ein Display sehen darf:** Unter **Freigaben** wählst du je Display aus. Es bekommt nur das:
+
+- **Listen:** deine Datenbanken, die als Aufgabenquelle eingerichtet sind (auch geteilte), und einzelne Seiten mit Checklisten
+  (ohne Unterseiten). Abhaken und Anlegen geht nur mit Bearbeiten-Recht. Für Seiten kannst du erledigte Punkte täglich
+  aufräumen lassen.
+- **Kalender:** nur lesen.
+- **Home-Assistant-Geräte** (Aktionen und Anzeigen, siehe unten).
+
+Notizen, Datenbanken, Chats und das Gedächtnis lassen sich nie freigeben; eine als Gedächtnis gebundene Datenbank fehlt in
+der Auswahl. Der Assistent sieht nur, was für genau dieses Display freigegeben ist.
+
+**Home Assistant:** Einmal je Konto trägst du unter Einstellungen › Raumdisplays › **Home Assistant** Adresse und einen
+Zugriffstoken ein und prüfst die Verbindung. Nimm dafür einen **eigenen HA-Benutzer ohne Admin-Rechte**: Saga schließt Tore,
+Türen, Schlösser und Alarmanlagen aus, erkennt aber nicht jeden harmlos benannten Schalter. Je Display gibst du dann
+einzelne Geräte frei (höchstens 20 Aktionen und 12 Anzeigen): Lampen, Schalter, Ventilatoren, Heizung/Klima, Mediaplayer,
+Rollläden, Staubsauger und Szenen; Gruppen und Szenen nur, wenn jedes Mitglied selbst freigebbar ist. Aktionen erscheinen als
+Knöpfe und per Sprache („Mach das Licht in der Küche an“), Anzeigen als Werte (z. B. Temperatur). Ohne Freigaben oder ohne
+Anbindung zeigt das Display nichts davon.
+
+**Darstellung:** Je Display (Einstellungen › Assistent): Assistentenname, Tonfall, Aktivierungswort, Sprache, **Theme**
+(Hell, Dunkel, Saga, Sayuri, Pergament; auch per Sprache mit „Theme Pergament“), Bewegung reduzieren, automatische Helligkeit
+und wie lange erledigte Punkte sichtbar bleiben.
+
+**Layout-Editor:** Unter **Layout** legst du fest, was der Ruhebildschirm zeigt: ein Raster aus **4 × 3 Feldern**, in das
+Kacheln einrasten (Uhr und Datum, Termine, Listen, Zuhause, Timer, „Zuletzt gesagt“; je Typ höchstens eine). Standard: links
+oben Uhr, darunter Termine, rechts oben Liste, darunter Zuhause. Bedienen:
+
+- **Ziehen:** Kachel mit Maus oder Stift ziehen; am Handy erst lange drücken (sonst scrollt die Seite).
+- **Tastatur:** Kachel wählen (Tab), dann mit den Pfeiltasten oder Pfeil-Knöpfen verschieben; Größe und Entfernen über die
+  Knöpfe. Stößt eine Kachel an eine gleich große Nachbarin, tauschen beide den Platz.
+- **Standard wiederherstellen** setzt zurück; **Speichern** schreibt das Layout. Das Display übernimmt es **in spätestens
+  30 Sekunden**. Ältere Display-Versionen kennen das Layout nicht und zeigen weiter ihre feste Ansicht.
+
+Das Layout enthält nur die Anordnung; Inhalte kommen weiterhin nur aus den Freigaben. Hat ein Display keine
+Home-Assistant-Freigaben, übernimmt eine Nachbarkachel die Fläche von „Zuhause“.
+
+**Sprache, Kontingent und Grenzen:**
+
+- **Spracherkennung** läuft ab Werk auf dem Display selbst. Der Schalter **Spracherkennung über Saga** (je Display, ab Werk
+  aus) schickt die Aufnahme stattdessen an Saga und den Diktat-Dienst des Admins. Er braucht diesen Dienst, die KI-Gruppe des
+  Admins für dein Konto und ausgeschaltetes „Diktat nur auf dem Gerät“ (Einstellungen › Saga); ändert der Admin den Dienst, musst
+  du neu bestätigen.
+- **Diktat-Kontingent:** Aufnahmen über Saga zählen für **dich als Besitzer**, nicht je Display: 30 pro Stunde und 120 pro Tag
+  gemeinsam für Web-Diktat und alle deine Displays. Gleichzeitig darf jedes Display **eine** Aufnahme senden, du insgesamt
+  höchstens drei Displays zusätzlich zum Web-Diktat; sonst kommt „beschäftigt“. Eine Aufnahme dauert höchstens 60 s (2 MB).
+- **KI-Kontingent:** Mit Sagas Schlüssel gilt eine Grenze **je Person und Tag** (Admin, Standard 200 Anfragen, alle Displays
+  zusammen) und optional eine Monats-Notbremse in Tokens. Ist sie leer, sagt das Display das; einfache deutsche Sätze (Liste,
+  Uhrzeit, Timer, Licht, Theme) gehen weiter, weil Saga sie ohne KI erledigt. Mit eigenem Anthropic-Schlüssel entfallen beide
+  Grenzen (das Limit je Display von 10 Anfragen pro Minute bleibt); ein kaputter eigener Schlüssel fällt nie auf Sagas
+  Schlüssel zurück. Rat: einen eigenen Workspace mit Ausgabenlimit bei Anthropic nutzen.
+
+**Was passiert mit dem Gesagten?** (steht auch aufklappbar in den Einstellungen) Die Sprache wird auf dem Display erkannt; nur
+mit dem Schalter „Spracherkennung über Saga“ geht die Aufnahme an Saga und den Diktat-Dienst und wird nur im Speicher
+verarbeitet. Der erkannte Text geht an Saga und, wenn die Raumdisplay-KI aktiv ist, zusammen mit dem Gespräch der letzten
+90 Sekunden und den nötigen Inhalten der Freigaben an Anthropic (Claude). Gespeichert werden nur die Listeneinträge und
+Aktionen, die du verlangt hast; der Text steht weder in Datenbank noch Log (Saga zählt nur Anfragen und Tokens).
 
 ### Konto, Kalender, Immich, Apps
 

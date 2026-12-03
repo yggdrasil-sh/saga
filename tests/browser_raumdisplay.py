@@ -225,6 +225,18 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     ok(f"Eintrag 'Raumdisplays' in der Gruppe Verbindungen, geoeffnet ({nav})", nav["has"] and nav["group"] == "Verbindungen" and nav["cur"] == "page", nav)
     txt = pg.locator(".hk-set-raumdisplay").inner_text()
     ok("fester Hinweis: Notizen, Datenbanken, Chats und Gedaechtnis nie freigebbar", "Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar" in txt, txt[:300])
+    dp = pg.locator(".hk-set-raumdisplay details.hk-rd-privat")       # 2969: aufklappbarer Datenschutz-Hinweis
+    ok("2969 Hinweis 'Was passiert mit dem Gesagten?': zugeklappt, Titel stimmt",
+       dp.count() == 1 and dp.evaluate("e => !e.open") and dp.locator("summary").inner_text() == "Was passiert mit dem Gesagten?")
+    dp.locator("summary").click()
+    dt = dp.inner_text()
+    ok("2969 Hinweis aufgeklappt: Ton bleibt am Display, Text an Saga und Anthropic, gespeichert nur Eintraege",
+       "Aufnahme bleibt dort" in dt and "Anthropic (Claude)" in dt and "Listeneinträge" in dt and "weder in der Datenbank noch im Log" in dt, dt[:400])
+    if SHOTS:
+        os.makedirs(SHOTS, exist_ok=True)
+        dp.scroll_into_view_if_needed()
+        dp.screenshot(path=os.path.join(SHOTS, "raumdisplay-hinweis-gesagtes.png"))
+    dp.locator("summary").click()
     cards = pg.locator(".hk-rd-card")
     ok("zwei Displays", cards.count() == 2, cards.count())
     c1, c2 = cards.nth(0).inner_text(), cards.nth(1).inner_text()

@@ -20,6 +20,12 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplays: Hinweis „Was passiert mit dem Gesagten?“ und eigener Anleitungsabschnitt (2969):** In den
+  Einstellungen unter Raumdisplays steht aufklappbar, wohin Ton und Text gehen: Die Sprache wird auf dem Display erkannt;
+  nur mit „Spracherkennung über Saga“ geht die Aufnahme an Saga und wird nur im Speicher verarbeitet. Der Text geht an
+  Saga und, bei aktiver Raumdisplay-KI, an Anthropic (Claude); gespeichert werden nur Listeneinträge und Aktionen. Die
+  Anleitung fasst Koppeln, Freigaben, Home Assistant, Darstellung, Layout-Editor, Kontingent, Sperren und die Admin-Schalter
+  in einem Abschnitt „Raumdisplays“ zusammen. Der Hinweis auf dem Display selbst folgt mit der App.
 - **Raumdisplay: parallele Diktate für mehrere Räume (2992):** Bei der Spracherkennung über Saga hat jedes gekoppelte
   Display einen eigenen Platz, zusätzlich zum einen Platz für das Web-Diktat desselben Besitzers – zwei Displays in
   verschiedenen Räumen und Display plus Web-Diktat blockieren sich nicht mehr mit `busy`. Je Display weiter 1 gleichzeitig,
