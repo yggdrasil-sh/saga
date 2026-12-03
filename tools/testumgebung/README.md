@@ -65,6 +65,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `relay_dienst.py` | keine; die Reihe läuft ohne `tests/pgshim` (der Relais-Dienst im Prozess braucht echtes SQLite) |
   | `push_relais_weg.py` | `SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640` (Fake-Relais der Reihe); **ohne Server** (`UMG_SERVER=0`, s. u.) |
   | `raumdisplay_sprache.py` | `SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298` (Attrappe der Anthropic-API, startet die Reihe); das Paket `anthropic` muss im venv liegen oder über `UMG_PYX` (Reihe) und `UMG_SENV="PYTHONPATH=…"` (Server) kommen |
+  | `raumdisplay_ha.py` | `SAGA_HA_TEST_PUBLIC=127.0.0.3` (diese Loopback-Adresse gilt für die HA-Anbindung als öffentlich; die HA-Attrappe startet die Reihe selbst auf 127.0.0.1) |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –
   die Reihen lesen sie selbst (z. B. `GAP`, `FR_PORT`, Grenzen).

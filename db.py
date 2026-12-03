@@ -1769,6 +1769,18 @@ CREATE INDEX IF NOT EXISTS raum_pair_net ON raum_pair (net_key, created);
 CREATE INDEX IF NOT EXISTS raum_pair_expires ON raum_pair (expires);
 SELECT 1 FROM raum_pair LIMIT 0;
 """,
+    # 2.6 (Bugs-DB 2960, saga/raum_ha.py): Home-Assistant-Anbindung je Konto fuer die Raumdisplays. url = Basisadresse ohne
+    # Pfad, token_enc = Fernet (eigene Ableitung "hk-ha|" + SECRET_KEY, nur schreibbar - nie in Antworten oder Logs),
+    # pinned_ips = beim Speichern/Testen gepruefte Adressen (JSON-Liste, gegen DNS-Rebinding), ha_version/ist_admin/
+    # geprueft_am = letzter Test, hinweise = Quittungen der einmaligen Hinweise ({"http": ts, "admin": ts}). Nur eine neue
+    # Tabelle, nichts an bestehenden. Beliebig oft ausfuehrbar.
+    51: """
+CREATE TABLE IF NOT EXISTS user_ha (
+    uid TEXT PRIMARY KEY, url TEXT NOT NULL DEFAULT '', token_enc TEXT NOT NULL DEFAULT '', token_am DOUBLE PRECISION,
+    pinned_ips TEXT NOT NULL DEFAULT '[]', ha_version TEXT NOT NULL DEFAULT '', ist_admin BOOLEAN,
+    geprueft_am DOUBLE PRECISION, hinweise JSONB NOT NULL DEFAULT '{}', geaendert DOUBLE PRECISION NOT NULL DEFAULT 0);
+SELECT 1 FROM user_ha LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

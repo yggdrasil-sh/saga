@@ -1,0 +1,555 @@
+"""Raumdisplay: Home-Assistant-Anbindung im Konto und HA-Freigaben je Display (Bugs-DB 2960, saga/raum_ha.py).
+
+Prueft (HTTP gegen HK_TEST_BASE, dazu im Prozess SagaHa gegen dieselbe Datenbank; HA-Attrappe auf Loopback im Testprozess,
+eine zweite Attrappe leitet nur weiter):
+- Adresse: nur http(s)://host[:port] ohne Pfad/Zugangsdaten; interne Adresse ohne Admin-Freigabe -> 403 ha_intern (auch
+  10.x); http an eine oeffentliche Adresse -> 400 ha_http_oeffentlich (SAGA_HA_TEST_PUBLIC=127.0.0.3 gilt als oeffentlich),
+  https dorthin geht; 0.0.0.0 nie; http an eine freigegebene private Adresse geht, mit einmaligem Hinweis "unverschluesselt".
+- Verbindung testen: nur /api/, /api/config, /api/template (fester Inhalt) - Version, Admin-Hinweis (Admin-Token: ja,
+  Benutzer-Token: nein), Hinweise quittierbar (einmal); neuer Token setzt den Admin-Hinweis zurueck.
+- Weiterleitung -> 502 ha_weiterleitung, das Ziel bekommt nichts; zu grosse Antwort -> ha_zu_gross.
+- Auswahl (/api/settings/ha/entitaeten): nur Freigebbares - Schloss, Alarm, Kamera, Garage/Tor (device_class und Name),
+  Skript, Automation, Button, Szene mit Schloss oder ohne Mitgliederliste fehlen.
+- Freigaben je Display: jede gesperrte Domaene, fremder Dienst, homeassistant.restart, unbekannte Entitaet, Szene mit
+  Schloss -> 400, nichts gespeichert; gueltige werden mit device_class aus HA gespeichert.
+- Ausfuehren (SagaHa): freigegebene Aktion ruft genau POST /api/services/<d>/<s> {"entity_id"}; nicht freigegebene,
+  von Hand in die Datenbank geschriebene gesperrte, Szene, die nachtraeglich ein Schloss enthaelt, Abdeckung, die
+  nachtraeglich Garage ist -> abgelehnt ohne Dienstaufruf; Anzeige liefert Wert und Einheit.
+- Pinning: Verbindung nur an gepinnte Adressen; Admin-Freigabe entzogen -> gesperrt.
+- Konten: ein anderes Konto sieht weder Anbindung noch Freigaben noch Entitaeten und kann nichts ausloesen.
+- Token: in keiner Antwort, nicht im Klartext in der Datenbank, nicht im Server-Log (SAGA_SERVER_LOG); Token loeschen.
+Wegwerf-Konten rha-*, raeumt auf, stellt allowed_hosts und raum wieder her."""
+import base64
+import http.client
+import http.server
+import json
+import os
+import secrets
+import socket
+import sys
+import threading
+import time
+import urllib.parse
+
+from itsdangerous import TimestampSigner
+
+import auth
+from db import connect
+
+B = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099"))
+S = TimestampSigner(os.environ["SESSION_SECRET"])
+PW = "Raum-HA-123"
+A, BB = "rha-anna", "rha-bert"
+TOK_ADMIN = "hatest-admin-" + secrets.token_hex(24)
+TOK_USER = "hatest-user-" + secrets.token_hex(24)
+TOK_B = "hatest-bert-" + secrets.token_hex(24)
+PUB = os.environ.get("SAGA_HA_TEST_PUBLIC", "").split(",")[0].strip()
+res = []
+ANTWORTEN = []                                          # alle Antworttexte (Token darf nirgends stehen)
+
+
+def ok(n, c, info=None):
+    res.append(bool(c))
+    print(("OK  " if c else "FAIL"), n + ("" if c or info is None else f" -> {str(info)[:400]}"), flush=True)
+
+
+def skip(n):
+    print("SKIP", n, flush=True)
+
+
+def ck(u):
+    d = {"uid": u, "name": u, "pwc": time.time() + 5, "lo": secrets.token_hex(6)}
+    return S.sign(base64.b64encode(json.dumps(d).encode())).decode()
+
+
+def call(m, p, who=None, body=None, xsaga=True):
+    c = http.client.HTTPConnection(B.hostname, B.port, timeout=60)
+    h = {"Host": urllib.parse.urlparse(os.environ["BASE_URL"]).netloc, "Accept-Language": "de"}
+    if xsaga:
+        h["X-Saga"] = "1"
+    if isinstance(who, str) and who.startswith("sgr_"):
+        h["Authorization"] = "Bearer " + who
+    elif who:
+        h["Cookie"] = "saga=" + ck(who)
+    data = None
+    if body is not None or m in ("POST", "PUT", "PATCH"):
+        data, h["Content-Type"] = json.dumps({} if body is None else body).encode(), "application/json"
+    c.request(m, p, body=data, headers=h)
+    r = c.getresponse()
+    raw = r.read().decode("utf-8", "replace")
+    c.close()
+    ANTWORTEN.append(raw)
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        d = {}
+    return r.status, d if isinstance(d, dict) else {"_": d}, raw
+
+
+def code(d):
+    return d.get("code") if isinstance(d, dict) else None
+
+
+# --- HA-Attrappe -------------------------------------------------------------------------------------------------------
+def st(eid, state="on", **attr):
+    return {"entity_id": eid, "state": state, "attributes": attr, "last_changed": "2026-12-03T10:00:00+00:00"}
+
+
+STATES = {}
+CALLS = []                                              # (methode, pfad, token-art, body)
+MODUS = {"gross": False}
+
+
+def reset_states():
+    STATES.clear()
+    for s in (st("light.kueche", friendly_name="Küchenlicht"), st("switch.kaffee", friendly_name="Kaffeemaschine"),
+              st("switch.garagentor", friendly_name="Garagentor"), st("switch.hof", friendly_name="Hoftor Öffner"),
+              st("cover.rollladen", "open", friendly_name="Rollladen", device_class="shutter"),
+              st("cover.garage", "closed", friendly_name="Garage", device_class="garage"),
+              st("cover.einfahrt", "closed", friendly_name="Einfahrt", device_class="gate"),
+              st("cover.haustuer", "closed", friendly_name="Haustür", device_class="door"),
+              st("lock.haustuer", "locked", friendly_name="Haustür"), st("alarm_control_panel.haus", "armed_away"),
+              st("camera.flur", "idle"), st("script.alles", "off"), st("automation.morgen", "on"),
+              st("button.neustart", "unknown", device_class="restart"), st("input_button.klingel", "unknown"),
+              st("scene.kochen", "unknown", friendly_name="Kochen", entity_id=["light.kueche", "switch.kaffee"]),
+              st("scene.nacht", "unknown", friendly_name="Nacht", entity_id=["light.kueche", "lock.haustuer"]),
+              st("scene.hue", "unknown", friendly_name="Hue-Szene"),
+              st("sensor.temp", "21.5", friendly_name="Temperatur", unit_of_measurement="°C", device_class="temperature"),
+              st("binary_sensor.tuer", "off", device_class="door"), st("weather.home", "sunny", temperature=4, humidity=80),
+              st("person.anna", "home")):
+        STATES[s["entity_id"]] = s
+
+
+class Fake(http.server.BaseHTTPRequestHandler):
+    redirect_to = None
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json"):
+        b = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _handle(self, m):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else b""
+        auth_h = self.headers.get("Authorization") or ""
+        art = {"Bearer " + TOK_ADMIN: "admin", "Bearer " + TOK_USER: "user", "Bearer " + TOK_B: "bert"}.get(auth_h, "fremd")
+        CALLS.append((m, self.path, art, body.decode("utf-8", "replace"), self.server.server_port))
+        if self.redirect_to:
+            self.send_response(302)
+            self.send_header("Location", self.redirect_to + self.path)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if art == "fremd":
+            return self._send(401, {"message": "401: Unauthorized"})
+        p = self.path
+        if m == "GET" and p == "/api/":
+            if MODUS["gross"]:
+                return self._send(200, b'{"message": "' + b"x" * 300000 + b'"}')
+            return self._send(200, {"message": "API running."})
+        if m == "GET" and p == "/api/config":
+            return self._send(200, {"version": "2026.12.0", "latitude": 52.0, "location_name": "Test"})
+        if m == "POST" and p == "/api/template":
+            return self._send(200, b"ok", "text/plain") if art == "admin" else self._send(401, {"message": "401: Unauthorized"})
+        if m == "GET" and p == "/api/states":
+            return self._send(200, list(STATES.values()))
+        if m == "GET" and p.startswith("/api/states/"):
+            s = STATES.get(p[len("/api/states/"):])
+            return self._send(200, s) if s else self._send(404, {"message": "Entity not found."})
+        if m == "POST" and p.startswith("/api/services/"):
+            return self._send(200, [])
+        return self._send(404, {"message": "Not found"})
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
+
+
+def start_fake(redirect_to=None):
+    cls = type("FakeR" if redirect_to else "FakeH", (Fake,), {"redirect_to": redirect_to})
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), cls)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def services(since=0):
+    return [c for c in CALLS[since:] if c[0] == "POST" and c[1].startswith("/api/services/")]
+
+
+# --- Hilfen ------------------------------------------------------------------------------------------------------------
+def ha_put(u, body):
+    return call("PUT", "/api/settings/ha", u, body)
+
+
+def fg_put(u, did, body):
+    return call("PUT", f"/api/settings/raum/{did}/ha", u, body)
+
+
+def einst_of(did):
+    with connect() as c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=?", (did,)).fetchone()
+    return (r[0] if isinstance(r[0], dict) else json.loads(r[0] or "{}")) if r else None
+
+
+def set_einst(did, teil):
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
+                  (json.dumps(teil), did))
+
+
+def cleanup():
+    from saga.userdata import delete_user_data
+    with connect() as c:
+        us = [r[0] for r in c.execute("SELECT username FROM users WHERE username LIKE 'rha-%'").fetchall()]
+    for u in us:
+        delete_user_data(u, drop_user=True)
+    with connect() as c, c:
+        for tb in ("raum_device", "user_ha"):
+            c.execute(f"DELETE FROM {tb} WHERE uid LIKE 'rha-%'")
+
+
+def hosts(extra):
+    """allowed_hosts setzen (Ausgangswert + extra) und warten, bis der Server ihn sieht (5 s Zwischenspeicher)."""
+    auth.save_setting("allowed_hosts", ", ".join([h for h in (BASE_HOSTS, extra) if h]))
+    time.sleep(5.6)
+
+
+# --- Ablauf ------------------------------------------------------------------------------------------------------------
+def run():
+    from saga import raum, raum_ha
+    ha = raum_ha.SagaHa()
+    reset_states()
+    f1 = start_fake()
+    P1 = f1.server_port
+    f2 = start_fake(redirect_to=f"http://127.0.0.1:{P1}")
+    P2 = f2.server_port
+    U1 = f"http://127.0.0.1:{P1}"
+
+    # --- Grundzustand, Zugang ---
+    s, d, _ = call("GET", "/api/settings/ha", A)
+    ok("GET ohne Anbindung: leer, nicht eingerichtet", s == 200 and d.get("url") == "" and d["token"]["gesetzt"] is False
+       and d["eingerichtet"] is False and d["darf"] is True, d)
+    s, _, _ = call("GET", "/api/settings/ha", A, xsaga=False)
+    ok("ohne X-Saga -> 401", s == 401, s)
+    did, dtok = raum.anlegen(A, "Kueche", "Kueche")
+    s, d, _ = call("GET", "/api/settings/ha", dtok)
+    ok("Display-Token (sgr_) an /api/settings/ha -> 403 raum_scope", s == 403 and code(d) == "raum_scope", (s, d))
+
+    # --- Adresse: Form und Netz-Regeln ---
+    for u in ("ftp://127.0.0.1", f"http://anna:geheim@127.0.0.1:{P1}", f"{U1}/api", f"{U1}/?x=1", "http://", "homeassistant",
+              "http://127.0.0.1:99999", "http://ha example.test"):
+        s, d, _ = ha_put(A, {"url": u, "token": TOK_ADMIN})
+        ok(f"Adresse {u!r} -> 400 ha_url", s == 400 and code(d) == "ha_url", (s, d))
+    s, d, _ = ha_put(A, {"url": "http://0.0.0.0:8123", "token": TOK_ADMIN})
+    ok("0.0.0.0 -> 400 ha_ziel", s == 400 and code(d) == "ha_ziel", (s, d))
+    s, d, _ = ha_put(A, {"url": "http://10.20.30.40", "token": TOK_ADMIN})
+    ok("private Adresse ohne Admin-Freigabe (10.x) -> 403 ha_intern", s == 403 and code(d) == "ha_intern", (s, d))
+    s, d, _ = ha_put(A, {"url": U1, "token": TOK_ADMIN})
+    ok("Loopback ohne Admin-Freigabe -> 403 ha_intern", s == 403 and code(d) == "ha_intern", (s, d))
+    with connect() as c:
+        ok("abgelehnt: nichts gespeichert", c.execute("SELECT COUNT(*) FROM user_ha WHERE uid=?", (A,)).fetchone()[0] == 0)
+    if PUB:
+        s, d, _ = ha_put(A, {"url": f"http://{PUB}:{P1}", "token": TOK_ADMIN})
+        ok("http an oeffentliche Adresse -> 400 ha_http_oeffentlich", s == 400 and code(d) == "ha_http_oeffentlich", (s, d))
+        s, d, _ = ha_put(A, {"url": f"https://{PUB}:8443"})
+        ok("https an oeffentliche Adresse geht (ohne Hinweis)", s == 200 and d["unverschluesselt"] is False
+           and d["hinweise"]["http"] is False, (s, d))
+    else:
+        skip("http an oeffentliche Adresse (SAGA_HA_TEST_PUBLIC fehlt)")
+    ok("Freigabe-Liste noch ohne Loopback", not raum_ha.admin_frei("127.0.0.1", P1))
+    s, d, _ = ha_put(A, {"url": "http://10.20.30.40:8123"})
+    ok("Port beliebig, aber 10.x weiter ohne Freigabe -> 403", s == 403 and code(d) == "ha_intern", (s, d))
+
+    hosts(f"127.0.0.1:{P1}")                             # nur dieser Port freigegeben
+
+    s, d, _ = ha_put(A, {"url": f"http://127.0.0.1:{P2}", "token": TOK_ADMIN})
+    ok("anderer Port desselben Hosts nicht freigegeben -> 403", s == 403 and code(d) == "ha_intern", (s, d))
+    s, d, raw = ha_put(A, {"url": U1 + "/", "token": "  " + TOK_ADMIN + "  "})
+    ok("http an freigegebene private Adresse: gespeichert, normalisiert, Hinweis unverschluesselt",
+       s == 200 and d["url"] == U1 and d["unverschluesselt"] and d["hinweise"]["http"] is True and d["token"]["gesetzt"]
+       and d["eingerichtet"] is True, (s, d))
+    ok("Antwort ohne Token", TOK_ADMIN not in raw and "token_enc" not in raw)
+    s, d, _ = ha_put(A, {"token": "kurz"})
+    ok("Token zu kurz -> 400", s == 400 and code(d) == "ha_token_ungueltig", (s, d))
+    with connect() as c:
+        r = c.execute("SELECT token_enc, pinned_ips FROM user_ha WHERE uid=?", (A,)).fetchone()
+    ok("Datenbank: Token nur verschluesselt, Adresse gepinnt", r and TOK_ADMIN not in r[0] and len(r[0]) > 40
+       and json.loads(r[1]) == ["127.0.0.1"], r and r[1])
+
+    # --- Verbindung testen, Hinweise ---
+    n0 = len(CALLS)
+    s, d, raw = call("POST", "/api/settings/ha/test", A)
+    pf = [(c[0], c[1]) for c in CALLS[n0:]]
+    ok("Test: ok, Version, Admin erkannt, Admin-Hinweis", s == 200 and d.get("ok") is True and d["ha_version"] == "2026.12.0"
+       and d["ist_admin"] is True and d["hinweise"]["admin"] is True, (s, d))
+    ok("Test: nur feste Pfade", pf == [("GET", "/api/"), ("GET", "/api/config"), ("POST", "/api/template")], pf)
+    ok("Test: Template-Inhalt fest", json.loads(CALLS[-1][3]) == {"template": "ok"}, CALLS[-1][3])
+    ok("Test: Token kam als Bearer an", all(c[2] == "admin" for c in CALLS[n0:]))
+    s, d, _ = call("POST", "/api/settings/ha/hinweis", A, {"art": "http"})
+    ok("Hinweis http quittiert", s == 200 and d["hinweise"]["http"] is False and d["hinweise"]["admin"] is True, d)
+    s, d, _ = call("POST", "/api/settings/ha/hinweis", A, {"art": "admin"})
+    ok("Hinweis admin quittiert", s == 200 and d["hinweise"]["admin"] is False, d)
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("erneuter Test: Hinweise bleiben quittiert (einmalig)", s == 200 and not d["hinweise"]["http"] and not d["hinweise"]["admin"], d)
+    s, d, _ = call("POST", "/api/settings/ha/hinweis", A, {"art": "anders"})
+    ok("Hinweis unbekannt -> 400", s == 400, s)
+    s, d, _ = ha_put(A, {"token": TOK_USER})
+    ok("neuer Token: Admin-Status unbekannt", s == 200 and d["ist_admin"] is None and d["hinweise"]["http"] is False, d)
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("Benutzer-Token: kein Admin, kein Admin-Hinweis", s == 200 and d["ist_admin"] is False and d["hinweise"]["admin"] is False, d)
+    s, d, _ = ha_put(A, {"token": TOK_ADMIN})
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("wieder Admin-Token: Hinweis erscheint erneut", d.get("ist_admin") is True and d["hinweise"]["admin"] is True, d)
+    s, d, _ = ha_put(A, {"token": TOK_USER})
+    MODUS["gross"] = True
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    MODUS["gross"] = False
+    ok("zu grosse Antwort -> 502 ha_zu_gross", s == 502 and code(d) == "ha_zu_gross" and d.get("ok") is False, (s, d))
+
+    # --- Auswahl ---
+    s, d, raw = call("GET", "/api/settings/ha/entitaeten", A)
+    ids = {x["entity_id"]: x for x in d.get("entitaeten") or []}
+    ok("Auswahl: Licht mit Diensten", s == 200 and ids.get("light.kueche", {}).get("aktionen") == ["light.turn_on", "light.turn_off", "light.toggle"], d)
+    ok("Auswahl: Szene ohne Gesperrtes", ids.get("scene.kochen", {}).get("aktionen") == ["scene.turn_on"])
+    ok("Auswahl: Rollladen (shutter) freigebbar", bool(ids.get("cover.rollladen", {}).get("aktionen")))
+    ok("Auswahl: Sensor/Wetter nur Anzeige", ids.get("sensor.temp", {}).get("anzeige") is True and ids["sensor.temp"]["aktionen"] == []
+       and "weather.home" in ids)
+    for eid in ("lock.haustuer", "alarm_control_panel.haus", "camera.flur", "script.alles", "automation.morgen", "button.neustart",
+                "input_button.klingel", "cover.garage", "cover.einfahrt", "cover.haustuer", "switch.garagentor", "switch.hof",
+                "scene.nacht", "scene.hue", "binary_sensor.tuer", "person.anna"):
+        ok(f"Auswahl ohne {eid}", eid not in ids)
+    ok("Auswahl: gesperrt gezaehlt", d.get("gesperrt", 0) >= 16, d.get("gesperrt"))
+
+    # --- Freigaben je Display ---
+    s, d, _ = call("GET", f"/api/settings/raum/{did}/ha", A)
+    ok("Display: leer, Modus saga", s == 200 and d["ha_modus"] == "saga" and d["ha_aktionen"] == [] and d["eingerichtet"] is True, d)
+    gut = {"ha_modus": "saga",
+           "ha_aktionen": [{"name": "Licht an", "entity_id": "light.kueche", "dienst": "light.turn_on"},
+                           {"name": "Kochen", "entity_id": "scene.kochen", "dienst": "scene.turn_on"},
+                           {"name": "Rollladen zu", "entity_id": "cover.rollladen", "dienst": "cover.close_cover", "device_class": "garage"}],
+           "ha_anzeigen": [{"name": "Temperatur", "entity_id": "sensor.temp"}]}
+    s, d, _ = fg_put(A, did, gut)
+    akt = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+    ok("Freigaben gespeichert (id, device_class aus HA statt vom Client)", s == 200 and len(akt) == 3
+       and all(x["id"] for x in akt.values()) and akt["cover.rollladen"]["device_class"] == "shutter"
+       and d["ha_anzeigen"][0]["entity_id"] == "sensor.temp", (s, d))
+    e = einst_of(did)
+    ok("Format in einstellungen fuer raum_ki: {id, name, entity_id, dienst, device_class}",
+       e.get("ha_modus") == "saga" and all(set(x) == {"id", "name", "entity_id", "dienst", "device_class"} for x in e["ha_aktionen"]), e)
+    from saga import raum_ki
+    fr = raum_ki.ha_freigaben({"einstellungen": e})
+    ok("raum_ki.ha_freigaben liest alle drei", [x["name"] for x in fr] == ["Licht an", "Kochen", "Rollladen zu"], fr)
+    vorher = einst_of(did)
+    for eid, dienst in (("lock.haustuer", "lock.unlock"), ("alarm_control_panel.haus", "alarm_control_panel.alarm_disarm"),
+                        ("camera.flur", "camera.turn_on"), ("cover.garage", "cover.open_cover"), ("cover.einfahrt", "cover.open_cover"),
+                        ("cover.haustuer", "cover.open_cover"), ("switch.garagentor", "switch.turn_on"), ("switch.hof", "switch.toggle"),
+                        ("script.alles", "script.turn_on"), ("automation.morgen", "automation.trigger"),
+                        ("button.neustart", "button.press"), ("input_button.klingel", "input_button.press"),
+                        ("scene.nacht", "scene.turn_on"), ("scene.hue", "scene.turn_on"),
+                        ("light.kueche", "homeassistant.restart"), ("light.kueche", "homeassistant.turn_on"),
+                        ("light.kueche", "lock.unlock"), ("light.kueche", "light.reload"), ("light.gibtsnicht", "light.turn_on")):
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "X", "entity_id": eid, "dienst": dienst}]})
+        ok(f"Freigabe {eid} {dienst} -> 400", s == 400 and code(d) in ("ha_gesperrt", "raum_freigabe_ungueltig"), (s, d))
+    for eid in ("camera.flur", "lock.haustuer", "binary_sensor.tuer", "person.anna"):
+        s, d, _ = fg_put(A, did, {"ha_anzeigen": [{"name": "X", "entity_id": eid}]})
+        ok(f"Anzeige {eid} -> 400", s == 400, (s, d))
+    for bad in ({"ha_aktionen": [{"name": "", "entity_id": "light.kueche", "dienst": "light.turn_on"}]},
+                {"ha_aktionen": [{"name": "A", "entity_id": "light.kueche", "dienst": "light.turn_on"},
+                                 {"name": "a", "entity_id": "light.kueche", "dienst": "light.turn_off"}]},
+                {"ha_aktionen": [{"name": "A", "entity_id": "Light.Kueche", "dienst": "light.turn_on"}]},
+                {"ha_aktionen": [{"name": "A", "entity_id": "light.kueche", "dienst": "turn_on"}]},
+                {"ha_aktionen": [{"name": "A", "entity_id": "light.kueche", "dienst": "light.turn_on", "data": {}}]},
+                {"ha_modus": "direkt"}, {"ha_aktionen": "x"}):
+        s, d, _ = fg_put(A, did, bad)
+        ok(f"ungueltige Eingabe -> 400 ({json.dumps(bad)[:60]})", s == 400, (s, d))
+    ok("abgelehnte Freigaben aendern nichts", einst_of(did) == vorher)
+
+    # --- Ausfuehren (im Prozess, wie Ticket 7) ---
+    a_licht = next(x for x in fr if x["entity_id"] == "light.kueche")
+    a_szene = next(x for x in fr if x["entity_id"] == "scene.kochen")
+    a_roll = next(x for x in fr if x["entity_id"] == "cover.rollladen")
+    ok("SagaHa.eingerichtet", ha.eingerichtet(A) is True and ha.eingerichtet(BB) is False)
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht))
+    sv = services(n0)
+    ok("Aktion ausgefuehrt: genau ein Dienstaufruf mit nur entity_id", r == {"ok": True} and len(sv) == 1
+       and sv[0][1] == "/api/services/light/turn_on" and json.loads(sv[0][3]) == {"entity_id": "light.kueche"}
+       and sv[0][2] == "user", (r, sv))
+    n0 = len(CALLS)
+    r = ha.aktion(A, {"name": "Kaffee", "entity_id": "switch.kaffee", "dienst": "switch.turn_on"})
+    ok("nicht freigegebene Aktion -> abgelehnt, kein Aufruf", r.get("ok") is False and not services(n0), r)
+    r = ha.aktion(A, dict(a_licht, dienst="light.turn_off"))
+    ok("freigegebene Entitaet mit anderem Dienst -> abgelehnt", r.get("ok") is False and not services(n0), r)
+    set_einst(did, {"ha_aktionen": e["ha_aktionen"] + [{"id": "x1", "name": "Tuer", "entity_id": "lock.haustuer", "dienst": "lock.unlock", "device_class": ""},
+                                                       {"id": "x2", "name": "Tor", "entity_id": "cover.garage", "dienst": "cover.open_cover", "device_class": ""},
+                                                       {"id": "x3", "name": "Skript", "entity_id": "script.alles", "dienst": "script.turn_on", "device_class": ""},
+                                                       {"id": "x4", "name": "Nacht", "entity_id": "scene.nacht", "dienst": "scene.turn_on", "device_class": ""}]})
+    for x in ({"name": "Tuer", "entity_id": "lock.haustuer", "dienst": "lock.unlock"},
+              {"name": "Tor", "entity_id": "cover.garage", "dienst": "cover.open_cover", "device_class": ""},
+              {"name": "Skript", "entity_id": "script.alles", "dienst": "script.turn_on"},
+              {"name": "Nacht", "entity_id": "scene.nacht", "dienst": "scene.turn_on"}):
+        r = ha.aktion(A, x)
+        ok(f"von Hand gespeichert, trotzdem gesperrt beim Ausfuehren: {x['entity_id']}", r.get("ok") is False and not services(n0), r)
+    set_einst(did, {"ha_aktionen": e["ha_aktionen"]})
+    STATES["scene.kochen"]["attributes"]["entity_id"] = ["light.kueche", "lock.haustuer"]
+    r = ha.aktion(A, dict(a_szene))
+    ok("Szene enthaelt nachtraeglich ein Schloss -> beim Ausfuehren gesperrt", r.get("ok") is False and r.get("grund") == "gesperrt"
+       and not services(n0), r)
+    STATES["scene.kochen"]["attributes"]["entity_id"] = ["light.kueche", "cover.garage"]
+    r = ha.aktion(A, dict(a_szene))
+    ok("Szene mit Garagentor -> gesperrt", r.get("ok") is False and not services(n0), r)
+    STATES["scene.kochen"]["attributes"]["entity_id"] = ["light.kueche", "switch.kaffee"]
+    r = ha.aktion(A, dict(a_szene))
+    ok("Szene wieder harmlos -> ausgefuehrt", r == {"ok": True} and services(n0)[-1][1] == "/api/services/scene/turn_on", r)
+    n0 = len(CALLS)
+    STATES["cover.rollladen"]["attributes"]["device_class"] = "garage"
+    r = ha.aktion(A, dict(a_roll))
+    ok("Abdeckung ist nachtraeglich Garage -> gesperrt (device_class live aus HA)", r.get("ok") is False and not services(n0), r)
+    STATES["cover.rollladen"]["attributes"]["device_class"] = "shutter"
+    del STATES["light.kueche"]
+    r = ha.aktion(A, dict(a_licht))
+    ok("Entitaet in HA verschwunden -> abgelehnt", r.get("ok") is False and not services(n0), r)
+    reset_states()
+    r = ha.anzeige(A, {"name": "Temperatur", "entity_id": "sensor.temp"})
+    ok("Anzeige: Wert und Einheit", r.get("ok") is True and r["zustand"] == "21.5" and r["einheit"] == "°C", r)
+    r = ha.anzeige(A, {"name": "Kamera", "entity_id": "camera.flur"})
+    ok("Anzeige nicht freigegeben -> abgelehnt", r.get("ok") is False, r)
+
+    # --- Pinning ---
+    with connect() as c, c:
+        c.execute("UPDATE user_ha SET pinned_ips=? WHERE uid=?", (json.dumps(["127.0.0.2"]), A))
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht))
+    ok("Adresse nicht gepinnt -> keine Verbindung", r.get("ok") is False and r.get("grund") == "gesperrt" and len(CALLS) == n0, r)
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("Verbindung testen pinnt neu", s == 200 and d.get("ok") is True, (s, d))
+    r = ha.aktion(A, dict(a_licht))
+    ok("danach wieder ausfuehrbar", r == {"ok": True}, r)
+
+    # --- Konto-Vermischung ---
+    s, d, raw = call("GET", "/api/settings/ha", BB)
+    ok("fremdes Konto: eigene Anbindung leer", s == 200 and d["url"] == "" and d["token"]["gesetzt"] is False and U1 not in raw, d)
+    s, d, _ = call("GET", f"/api/settings/raum/{did}/ha", BB)
+    ok("fremdes Konto: Freigaben des Displays -> 404", s == 404, (s, d))
+    s, d, _ = fg_put(BB, did, {"ha_aktionen": []})
+    ok("fremdes Konto: Freigaben aendern -> 404", s == 404 and len(einst_of(did)["ha_aktionen"]) == 3, (s, d))
+    s, d, _ = call("GET", "/api/settings/ha/entitaeten", BB)
+    ok("fremdes Konto: keine Entitaeten (409 nicht eingerichtet)", s == 409 and code(d) == "ha_nicht_eingerichtet" and "light.kueche" not in str(d), (s, d))
+    s, d, _ = call("POST", "/api/settings/ha/test", BB)
+    ok("fremdes Konto: Test -> 409", s == 409, (s, d))
+    n0 = len(CALLS)
+    r = ha.aktion(BB, dict(a_licht))
+    ok("fremdes Konto: Aktion von A -> abgelehnt, kein Aufruf", r.get("ok") is False and len(CALLS) == n0, r)
+    r = ha.anzeige(BB, {"name": "T", "entity_id": "sensor.temp"})
+    ok("fremdes Konto: Anzeige von A -> abgelehnt", r.get("ok") is False and len(CALLS) == n0, r)
+    s, d, _ = call("DELETE", "/api/settings/ha/token", BB)
+    s2, d2, _ = call("GET", "/api/settings/ha", A)
+    ok("fremdes Konto: Token loeschen trifft A nicht", s == 200 and d2["token"]["gesetzt"] is True, d2)
+
+    # --- Weiterleitung ---
+    hosts(f"127.0.0.1:{P1}, 127.0.0.1:{P2}")
+    s, d, _ = ha_put(BB, {"url": f"http://127.0.0.1:{P2}", "token": TOK_B})
+    ok("B: Weiterleiter gespeichert", s == 200, (s, d))
+    n0 = len(CALLS)
+    s, d, _ = call("POST", "/api/settings/ha/test", BB)
+    ok("Weiterleitung -> 502 ha_weiterleitung", s == 502 and code(d) == "ha_weiterleitung" and d.get("ok") is False, (s, d))
+    ok("Ziel der Weiterleitung bekam nichts", all(c[4] == P2 for c in CALLS[n0:]) and len(CALLS) - n0 == 1, CALLS[n0:])
+    s, d, _ = call("GET", "/api/settings/ha/entitaeten", BB)
+    ok("Weiterleitung auch bei der Auswahl -> 502", s == 502 and code(d) == "ha_weiterleitung", (s, d))
+
+    # --- Admin-Freigabe entzogen ---
+    hosts("")
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht))
+    ok("Admin-Freigabe entzogen -> gesperrt, keine Verbindung", r.get("ok") is False and len(CALLS) == n0, r)
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("Test ohne Freigabe -> 403 ha_intern", s == 403 and code(d) == "ha_intern", (s, d))
+    hosts(f"127.0.0.1:{P1}")
+
+    # --- Token loeschen ---
+    s, d, _ = call("DELETE", "/api/settings/ha/token", A)
+    ok("Token geloescht: Adresse bleibt, nicht eingerichtet", s == 200 and d["token"]["gesetzt"] is False and d["url"] == U1
+       and d["eingerichtet"] is False, d)
+    with connect() as c:
+        ok("Token geloescht: Datenbank leer", c.execute("SELECT token_enc FROM user_ha WHERE uid=?", (A,)).fetchone()[0] == "")
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht))
+    ok("ohne Token: Aktion abgelehnt, keine Verbindung", r.get("ok") is False and len(CALLS) == n0 and ha.eingerichtet(A) is False, r)
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("ohne Token: Test -> 409 ha_kein_token", s == 409 and code(d) == "ha_kein_token", (s, d))
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [x for x in einst_of(did)["ha_aktionen"] if x["entity_id"] != "scene.kochen"]})
+    ok("ohne Verbindung: Entfernen von Freigaben geht", s == 200 and len(d["ha_aktionen"]) == 2, (s, d))
+    s, d, _ = fg_put(A, did, {"ha_aktionen": einst_of(did)["ha_aktionen"] + [{"name": "Kaffee", "entity_id": "switch.kaffee", "dienst": "switch.turn_on"}]})
+    ok("ohne Verbindung: neue Freigabe -> 409", s == 409 and code(d) == "ha_kein_token", (s, d))
+    s, d, _ = call("DELETE", "/api/settings/ha", A)
+    ok("Verbindung entfernen", s == 200 and d["url"] == "" and d["token"]["gesetzt"] is False, d)
+
+    f1.shutdown()
+    f2.shutdown()
+
+
+def token_nirgends():
+    toks = (TOK_ADMIN, TOK_USER, TOK_B)
+    ok("Token in keiner Antwort", not any(tk in a for a in ANTWORTEN for tk in toks))
+    log = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
+    if log and os.path.exists(log):
+        time.sleep(0.5)
+        with open(log, encoding="utf-8", errors="replace") as f:
+            txt = f.read()
+        ok("Token nicht im Server-Log", not any(tk in txt for tk in toks) and not any(tk[-20:] in txt for tk in toks))
+        ok("Server-Log nennt die Anbindung (ohne Inhalt)", "raum_ha: rha-anna speichert Anbindung" in txt)
+    else:
+        skip("Server-Log (SAGA_SERVER_LOG fehlt)")
+
+
+def main():
+    global BASE_HOSTS
+    cleanup()
+    snap_raum = dict(auth.settings(fresh=True).get("raum") or {})
+    snap_hosts = auth.settings(fresh=True).get("allowed_hosts") or ""
+    snap_priv = auth.settings(fresh=True).get("allow_private_hosts")
+    BASE_HOSTS = ", ".join(h for h in (x.strip() for x in snap_hosts.split(",")) if h and not h.startswith("127.0.0.1:")
+                           and h != "127.0.0.1" and h != "localhost")
+    cur = dict(snap_raum or auth.DEFAULTS["raum"])
+    cur["api_key"] = ""
+    auth.save_setting("raum", dict(cur, enabled=True, groups=[]))
+    auth.save_setting("allow_private_hosts", False)
+    auth.save_setting("allowed_hosts", BASE_HOSTS)
+    for u, n in ((A, "Raum HA A"), (BB, "Raum HA B")):
+        auth.create_user(u, PW, n)
+    time.sleep(5.6)
+    try:
+        run()
+        token_nirgends()
+        from saga.userdata import delete_user_data
+        delete_user_data(A, drop_user=True)
+        with connect() as c:
+            ok("Konto loeschen nimmt user_ha mit", c.execute("SELECT COUNT(*) FROM user_ha WHERE uid=?", (A,)).fetchone()[0] == 0)
+    finally:
+        cleanup()
+        auth.save_setting("raum", snap_raum or dict(auth.DEFAULTS["raum"]), clear=() if snap_raum.get("api_key") else ("api_key",))
+        auth.save_setting("allowed_hosts", snap_hosts)
+        auth.save_setting("allow_private_hosts", bool(snap_priv))
+
+
+BASE_HOSTS = ""
+
+if __name__ == "__main__":
+    socket.setdefaulttimeout(60)
+    try:
+        main()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        res.append(False)
+    print(f"\nRAUMDISPLAY-HA {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    sys.exit(0 if res and all(res) else 1)

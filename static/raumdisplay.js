@@ -4,7 +4,8 @@
 // Assistent (Name, Tonfall, Aktivierungswort, Sprache) und der Schalter "Spracherkennung ueber Saga".
 // APIs: GET /api/settings/raum, PATCH/DELETE /api/settings/raum/{id}, POST .../{id}/sperren|entsperren,
 // GET/PUT .../{id}/freigaben|assistent|sprache|hoeren (saga/raum*.py), GET /api/settings/raum/ki und PUT/DELETE
-// /api/settings/raum/ki/schluessel (2963: Verbrauch, eigener Schluessel - nur schreibbar, saga/raum_konto.py). Koppeln: der vorhandene Weg /raum/koppeln
+// /api/settings/raum/ki/schluessel (2963: Verbrauch, eigener Schluessel - nur schreibbar, saga/raum_konto.py), /api/settings/ha
+// und /api/settings/raum/{id}/ha (2960: Home Assistant, saga/raum_ha.py). Koppeln: der vorhandene Weg /raum/koppeln
 // (saga/raum_koppeln.py, static/raum_koppeln.js) - das Display zeigt den QR-Code, hier steht nur der Link.
 // static/settings.js ruft HKRaum.section(body, drop) auf; drop(k) nimmt den Eintrag aus der Navigation, wenn es hier nichts
 // zu tun gibt (Raumdisplays fuers Konto aus und keins gekoppelt). Alle Texte per textContent.
@@ -133,6 +134,98 @@
       return { an: sw.checked, min: n(mi, he.min), max: n(ma, he.max),
         nacht_von: von.value || he.nacht_von, nacht_bis: bis.value || he.nacht_bis };
     };
+  }
+
+  // --- Home Assistant je Display (2960): benannte Aktionen und Anzeigen aus der Anbindung des Kontos ------------------
+  var DIENST = { turn_on: 'Einschalten', turn_off: 'Ausschalten', toggle: 'Umschalten', open_cover: 'Öffnen', close_cover: 'Schließen',
+                 stop_cover: 'Anhalten', media_play: 'Abspielen', media_pause: 'Pause', media_play_pause: 'Abspielen/Pause',
+                 media_stop: 'Stopp', media_next_track: 'Nächster Titel', media_previous_track: 'Vorheriger Titel',
+                 volume_up: 'Lauter', volume_down: 'Leiser', start: 'Starten', pause: 'Pause', stop: 'Stopp',
+                 return_to_base: 'Zur Ladestation' };
+  function dienstName(d) {
+    var p = String(d || '').split('.'), s = p[1] || p[0];
+    if (p[0] === 'scene' && s === 'turn_on') return T('Aktivieren');
+    return DIENST[s] ? T(DIENST[s]) : s;
+  }
+  // nur fuer i18n.py (Schluessel der Tabelle DIENST): T('Einschalten') T('Ausschalten') T('Umschalten') T('Öffnen') T('Schließen')
+  // T('Anhalten') T('Abspielen') T('Pause') T('Abspielen/Pause') T('Stopp') T('Nächster Titel') T('Vorheriger Titel') T('Lauter')
+  // T('Leiser') T('Starten') T('Zur Ladestation')
+  function haDisplay(box, did) {
+    var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    var d = null, ents = null, entErr = '';
+    function byId(id) { return (ents || []).filter(function (x) { return x.entity_id === id; })[0]; }
+    function entSelect(filter) {
+      var sel = el('select', 'hk-in'), groups = {};
+      var o0 = el('option', null, T('Gerät wählen …')); o0.value = ''; sel.appendChild(o0);
+      (ents || []).filter(filter).forEach(function (x) {
+        var g = groups[x.domain];
+        if (!g) { g = groups[x.domain] = el('optgroup'); g.label = x.domain; sel.appendChild(g); }
+        var o = el('option', null, x.name + (x.name !== x.entity_id ? ' (' + x.entity_id + ')' : '')); o.value = x.entity_id; g.appendChild(o);
+      });
+      return sel;
+    }
+    function liste(title, hint, items, mitDienst, max) {
+      box.appendChild(el('h5', null, title));
+      box.appendChild(el('p', 'hk-hint', hint));
+      var w = el('div', 'hk-rd-opts'); box.appendChild(w);
+      if (!items.length) w.appendChild(el('p', 'hk-hint', T('Noch nichts freigegeben.')));
+      items.forEach(function (x, i) {
+        var row = el('div', 'hk-rd-opt hk-rd-ha'), tx = el('span', 'hk-rd-opt-t');
+        var n = text('hk-rd-ha-' + did + '-' + (mitDienst ? 'a' : 'z') + i, x.name, 60);
+        n.setAttribute('aria-label', T('Name'));
+        n.addEventListener('input', function () { x.name = n.value; });
+        tx.appendChild(n);
+        tx.appendChild(el('small', null, x.entity_id + (mitDienst ? ' · ' + dienstName(x.dienst) : '')));
+        var rm = el('button', 'btn', T('Entfernen')); rm.type = 'button';
+        rm.addEventListener('click', function () { items.splice(i, 1); render(); });
+        row.appendChild(tx); row.appendChild(rm); w.appendChild(row);
+      });
+      if (!ents || items.length >= max) return;
+      var add = el('div', 'hk-rd-ha-add'), sel = entSelect(function (x) { return mitDienst ? x.aktionen.length : x.anzeige; });
+      sel.setAttribute('aria-label', T('Gerät'));
+      var ds = el('select', 'hk-in'); ds.setAttribute('aria-label', T('Aktion')); ds.hidden = !mitDienst;
+      var nm = text('hk-rd-ha-' + did + (mitDienst ? '-na' : '-nz'), '', 60, T('Name auf dem Display'));
+      nm.setAttribute('aria-label', T('Name auf dem Display'));
+      var b = el('button', 'btn', T('Hinzufügen')); b.type = 'button';
+      sel.addEventListener('change', function () {
+        var e = byId(sel.value); ds.textContent = '';
+        if (e && mitDienst) e.aktionen.forEach(function (a) { var o = el('option', null, dienstName(a)); o.value = a; ds.appendChild(o); });
+        if (e && !nm.value.trim()) nm.value = e.name.slice(0, 60);
+      });
+      b.addEventListener('click', function () {
+        var e = byId(sel.value);
+        if (!e) { status(msg, T('Bitte ein Gerät wählen.'), 'err'); sel.focus(); return; }
+        if (!nm.value.trim()) { status(msg, T('Bitte einen Namen angeben.'), 'err'); nm.focus(); return; }
+        var it = { name: nm.value.trim(), entity_id: e.entity_id };
+        if (mitDienst) it.dienst = ds.value;
+        items.push(it); status(msg, ''); render();
+      });
+      add.appendChild(sel); add.appendChild(ds); add.appendChild(nm); add.appendChild(b); box.appendChild(add);
+    }
+    function render() {
+      box.textContent = '';
+      if (!d.eingerichtet) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Richte zuerst die Verbindung zu Home Assistant ein (unten bei „Home Assistant“). Bis dahin wirken diese Freigaben nicht.')));
+      else if (entErr) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Geräteliste nicht geladen: {err}', { err: entErr })));
+      liste(T('Aktionen'), T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache. Schlösser, Alarmanlagen, Kameras, Tore und Türen, Skripte und Automationen sind fest gesperrt; Szenen nur, wenn sie nichts davon enthalten.'),
+        d.ha_aktionen, true, d.grenzen.aktionen);
+      liste(T('Anzeigen'), T('Werte, die das Display nur anzeigt, z. B. Temperatur oder Wetter. Alle, die vor dem Display stehen, sehen sie.'),
+        d.ha_anzeigen, false, d.grenzen.anzeigen);
+      var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
+      sv.addEventListener('click', function () {
+        function strip(a, mitDienst) { return a.map(function (x) { var o = { name: x.name, entity_id: x.entity_id }; if (x.id) o.id = x.id; if (mitDienst) o.dienst = x.dienst; return o; }); }
+        sv.disabled = true; status(msg, '');
+        api('PUT', '/api/settings/raum/' + did + '/ha', { ha_modus: 'saga', ha_aktionen: strip(d.ha_aktionen, true), ha_anzeigen: strip(d.ha_anzeigen, false) }).then(function (x) {
+          d = x; render(); status(msg, T('✓ Gespeichert'), 'ok');
+        }, function (e) { sv.disabled = false; status(msg, errText(e) + (e.data && e.data.entity_id ? ' (' + e.data.entity_id + ')' : ''), 'err'); });
+      });
+    }
+    box.textContent = T('Lädt …');
+    api('GET', '/api/settings/raum/' + did + '/ha').then(function (x) {
+      d = x;
+      if (!d.eingerichtet) { render(); return; }
+      api('GET', '/api/settings/ha/entitaeten').then(function (y) { ents = y.entitaeten; render(); },
+        function (e) { entErr = errText(e); render(); });
+    }, function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
   }
 
   // --- Assistent: Name, Tonfall, Aktivierungswort, Sprache ------------------------------------------------------------
@@ -315,6 +408,91 @@
     });
   }
 
+  // --- Home Assistant fuers Konto (2960): Adresse, Token (nur schreibbar), Verbindung testen, einmalige Hinweise ------
+  function haKonto(card) {
+    var box = el('div', 'hk-rd-blk-body'), msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    card.appendChild(el('h4', null, 'Home Assistant')); card.appendChild(box); card.appendChild(msg);
+    function hinweis(art, txt) {
+      var w = el('div', 'hk-rd-note hk-rd-warn'); w.appendChild(el('p', null, txt));
+      var b = el('button', 'btn', T('Verstanden')); b.type = 'button'; w.appendChild(b);
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        api('POST', '/api/settings/ha/hinweis', { art: art }).then(render, function (e) { b.disabled = false; status(msg, errText(e), 'err'); });
+      });
+      return w;
+    }
+    function render(d) {
+      box.textContent = '';
+      box.appendChild(el('p', 'hk-hint', T('Deine Displays schalten über Saga Geräte in deinem Home Assistant – nur die Aktionen, die du je Display freigibst. Der Token wird verschlüsselt gespeichert und nie wieder angezeigt.')));
+      var meta = el('dl', 'hk-rd-meta');
+      function row(key, val) { var w = el('div'); w.appendChild(el('dt', null, key)); w.appendChild(el('dd', null, val)); meta.appendChild(w); }
+      row(T('Token'), d.token.gesetzt ? T('Hinterlegt am {datum}', { datum: d.token.am ? new Date(d.token.am * 1000).toLocaleDateString() : '–' }) : T('Kein Token hinterlegt'));
+      if (d.ha_version) row(T('Version'), 'Home Assistant ' + d.ha_version);
+      if (d.geprueft_am) row(T('Zuletzt geprüft'), when(d.geprueft_am));
+      if (d.url && d.unverschluesselt) row(T('Verbindung'), T('unverschlüsselt (http)'));
+      box.appendChild(meta);
+      if (d.token.unlesbar) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Der gespeicherte Token lässt sich nicht mehr entschlüsseln (Server-Schlüssel geändert). Bitte trage ihn neu ein.')));
+      if (d.hinweise.http) box.appendChild(hinweis('http', T('Die Verbindung ist unverschlüsselt (http): Der Token geht im Klartext durchs Heimnetz. Das ist nur im eigenen Netz vertretbar; besser ist https.')));
+      if (d.hinweise.admin) box.appendChild(hinweis('admin', T('Dieser Token gehört zu einem Home-Assistant-Administrator. Für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anlegen und dessen Token hier eintragen.')));
+      var url = text('hk-rd-ha-url', d.url, 300, 'http://homeassistant.local:8123');
+      url.spellcheck = false; url.inputMode = 'url';
+      var tok = el('input', 'hk-in'); tok.type = 'password'; tok.id = 'hk-rd-ha-token'; tok.autocomplete = 'new-password'; tok.maxLength = 4000;
+      tok.spellcheck = false; tok.placeholder = d.token.gesetzt ? T('Neuen Token eintragen') : T('Langlebiges Zugriffstoken');
+      if (d.darf) {
+        box.appendChild(field(T('Adresse'), url));
+        box.appendChild(field(T('Token'), tok));
+        box.appendChild(el('p', 'hk-hint', T('Token anlegen: in Home Assistant unten links auf deinen Namen › Sicherheit › Langlebige Zugriffstokens. Interne Adressen muss der Admin einmal freigeben.')));
+      }
+      var act = actions(), sv = saveBtn(), te = el('button', 'btn', T('Verbindung testen')), dt = el('button', 'btn btn-danger', T('Token löschen')),
+          dl = el('button', 'btn btn-danger', T('Verbindung entfernen'));
+      te.type = dt.type = dl.type = 'button';
+      if (d.darf) act.appendChild(sv);
+      if (d.url && d.token.gesetzt) act.appendChild(te);
+      if (d.token.gesetzt) act.appendChild(dt);
+      if (d.url) act.appendChild(dl);
+      if (act.firstChild) box.appendChild(act);
+      function test() {
+        te.disabled = true; status(msg, T('Prüfe …'));
+        return api('POST', '/api/settings/ha/test').then(function (x) { render(x); status(msg, T('✓ Verbunden'), 'ok'); },
+          function (e) { te.disabled = false; if (e.data && e.data.url !== undefined) render(e.data); status(msg, errText(e), 'err'); });
+      }
+      te.addEventListener('click', test);
+      sv.addEventListener('click', function () {
+        var b = {};
+        if (url.value.trim() !== d.url) b.url = url.value.trim();
+        if (tok.value.trim()) b.token = tok.value.trim();
+        if (!d.url && !b.url) { status(msg, T('Bitte eine Adresse eintragen.'), 'err'); url.focus(); return; }
+        if (!Object.keys(b).length) { status(msg, T('Nichts geändert.')); return; }
+        sv.disabled = true; status(msg, '');
+        api('PUT', '/api/settings/ha', b).then(function (x) {
+          tok.value = ''; render(x);
+          if (x.url && x.token.gesetzt) test(); else status(msg, T('✓ Gespeichert'), 'ok');
+        }, function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
+      });
+      dt.addEventListener('click', function () {
+        HK.ask({ title: T('Token löschen?'), danger: true, ok: T('Löschen'), text: T('Deine Displays können danach nichts mehr in Home Assistant schalten. Die Freigaben bleiben erhalten.') }).then(function (yes) {
+          if (!yes) return;
+          dt.disabled = true;
+          api('DELETE', '/api/settings/ha/token').then(function (x) { render(x); status(msg, T('✓ Gelöscht'), 'ok'); },
+            function (e) { dt.disabled = false; status(msg, errText(e), 'err'); });
+        });
+      });
+      dl.addEventListener('click', function () {
+        HK.ask({ title: T('Verbindung entfernen?'), danger: true, ok: T('Entfernen'), text: T('Adresse und Token werden gelöscht. Die Freigaben der Displays bleiben erhalten, wirken aber nicht mehr.') }).then(function (yes) {
+          if (!yes) return;
+          dl.disabled = true;
+          api('DELETE', '/api/settings/ha').then(function (x) { render(x); status(msg, T('✓ Gelöscht'), 'ok'); },
+            function (e) { dl.disabled = false; status(msg, errText(e), 'err'); });
+        });
+      });
+    }
+    box.textContent = T('Lädt …');
+    api('GET', '/api/settings/ha').then(render, function (e) {
+      if (e.status === 404 || e.status === 405) { card.hidden = true; return; }
+      box.textContent = T('Nicht geladen: {err}', { err: errText(e) });
+    });
+  }
+
   // --- ein Display -----------------------------------------------------------------------------------------------------
   function card(dev, reload, first) {
     var c = el('article', 'hk-rd-card'); c.setAttribute('aria-label', dev.name);
@@ -369,7 +547,8 @@
     var fr = block(T('Freigaben'), first, function (b) { freigaben(b, dev.id); });
     var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id); });
     var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id); });
-    [fr, as, ho, nm].forEach(function (x) { c.appendChild(x.el); });
+    var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id); });
+    [fr, as, ho, nm, ha].forEach(function (x) { c.appendChild(x.el); });
     return c;
   }
 
@@ -390,6 +569,7 @@
         if (!d.darf_koppeln) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Raumdisplays sind für dein Konto gerade nicht freigegeben (Admin). Die gekoppelten Displays arbeiten erst wieder, wenn er sie freigibt.')));
         d.displays.forEach(function (x, i) { box.appendChild(card(x, load, i === 0)); });
         var kc = el('section', 'hk-rd-ki'); kc.setAttribute('aria-label', T('Sprachassistent')); box.appendChild(kc); konto(kc);
+        var hc = el('section', 'hk-rd-hak'); hc.setAttribute('aria-label', 'Home Assistant'); box.appendChild(hc); haKonto(hc);
         if (!d.displays.length) box.appendChild(el('p', 'hk-hint', T('Noch kein Raumdisplay gekoppelt.')));
         if (d.darf_koppeln) {
           var act = actions(), a = el('a', 'btn btn-primary', T('Display koppeln')); a.href = '/raum/koppeln';

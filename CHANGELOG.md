@@ -20,6 +20,20 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Home Assistant im Benutzerkonto, HA-Freigaben je Display (2960):** Einstellungen › Raumdisplays ›
+  „Home Assistant“: Adresse (beliebiger Port, ohne Pfad) und Token (nur schreibbar, mit Fernet verschlüsselt, nie in
+  Antworten oder Logs, „Token löschen“), „Verbindung testen“ zeigt die HA-Version. Öffentliche Adressen nur mit https;
+  interne nur mit Admin-Freigabe (Admin › Allgemein › Freigegebene interne Hosts, `host` oder `host:port`); http nur für
+  private Adressen (RFC 1918, Loopback, Link-local, IPv6 ULA) mit einmaligem, quittierbarem Hinweis „unverschlüsselt“.
+  Gehört der Token zu einem HA-Admin (geprüft über `POST /api/template`, das HA nur Admins erlaubt), erscheint einmal der
+  Hinweis, für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anzulegen. Saga ruft nur feste Pfade auf,
+  folgt keinen Weiterleitungen, begrenzt Größe und Zeit und verbindet nur mit den beim Speichern bzw. Testen geprüften
+  Adressen (gegen DNS-Rebinding). Je Display: benannte Aktionen und Anzeigen (`einstellungen.ha_aktionen`/`ha_anzeigen`,
+  `ha_modus: "saga"`); freigebbar ist nur eine Positivliste von Domänen und Diensten, fest gesperrt sind u. a. Schlösser,
+  Alarmanlagen, Kameras, Tore und Türen (device_class und Name), Skripte, Automationen, Buttons, `homeassistant` und
+  Neustart-Dienste sowie Szenen, die so etwas enthalten oder sich nicht prüfen lassen – beim Freigeben und beim Ausführen
+  gegen den aktuellen Stand in HA. Die Schnittstelle für den Sprach-Endpunkt (`raum_ha.SagaHa`) hängt Ticket 7 ein. Neue
+  Tabelle `user_ha` (Migration 51), geht mit dem Konto.
 - **Raumdisplay: Rezepte und Anleitungen bleiben als Karte stehen (3053):** Fragt man das Raumdisplay nach einem Rezept,
   einer Zutatenliste oder einer Anleitung in mehreren Schritten, legt die KI den vollen Inhalt mit dem neuen Werkzeug
   `nachlesen` als Karte `{art: "nachlesen", rezept, titel, zutaten, schritte, hinweis, texte}` in `karten`; gesprochen wird

@@ -1,0 +1,936 @@
+"""Raumdisplay: Home-Assistant-Anbindung im Benutzerkonto und HA-Freigaben je Display (Bugs-DB 2960, Plan "Raumdisplay
+Stufe 1" Abschnitte 1.4 und 3). Stufe 1 = Modus "saga": Saga spricht mit HA, das Display nur mit Saga.
+
+Anbindung (einmal je Konto, Tabelle user_ha, Migration 51):
+  url         Basisadresse "http(s)://host[:port]" ohne Pfad - beliebiger Port (HA OS antwortet z. B. auf 80 oder 8123)
+  token_enc   Fernet (eigene Ableitung FERNET_SALT + SECRET_KEY, wie Kalender und eigener KI-Schluessel); nur schreibbar:
+              keine Antwort, kein Log, keine Admin-Ansicht gibt ihn zurueck. Loeschen: DELETE /api/settings/ha/token
+  pinned_ips  beim Speichern bzw. "Verbindung testen" aufgeloeste und gepruefte Adressen (JSON-Liste). Jede Verbindung geht
+              nur an diese Adressen (netguard, Pruefung beim Verbinden): DNS-Rebinding nach der Pruefung trifft nichts.
+              Neue Adresse des Hosts -> "Verbindung testen" pinnt neu (bewusste Handlung des Besitzers).
+  ha_version, ist_admin, geprueft_am   aus dem letzten Test (ist_admin: null = unbekannt)
+  hinweise    {"http": ts, "admin": ts} - "verstanden" fuer die einmaligen Hinweise (unverschluesselt; Admin-Token)
+Netz-Regeln (beim Speichern, beim Test und bei jeder Verbindung):
+  - oeffentliche Adressen nur https
+  - interne Adressen (alles ausser oeffentlich) nur mit Admin-Freigabe wie Kalender/Immich: allow_private_hosts oder der
+    Host bzw. "host:port" in allowed_hosts (Admin > Allgemein > Verbindungen der Benutzer > Freigegebene interne Hosts)
+  - http nur, wenn ALLE Adressen privat sind (RFC 1918, Loopback, Link-local, IPv6 ULA fc00::/7); die Oberflaeche zeigt
+    dann einmal den Hinweis "unverschluesselt"
+  - Multicast/unspezifiziert nie; keine Weiterleitungen (3xx = Fehler), Groessen- und Zeitlimit, keine Proxys aus der Umgebung
+HA-Pfade (fest, sonst keine): GET /api/ (Test), GET /api/config (Version), POST /api/template mit festem Inhalt "ok"
+(Admin-Pruefung: HA rendert Templates nur fuer Admins - APITemplateView ist @require_admin, sonst 401), GET /api/states
+(Auswahl beim Einrichten, gefiltert), GET /api/states/<entity_id>, POST /api/services/<domain>/<dienst> mit genau
+{"entity_id": <entity_id>}. entity_id und Dienst streng geprueft (_ENT_RX, AKTIONEN).
+
+Freigaben je Display (raum_device.einstellungen, jsonb ||, Format fuer raum_ki.ha_freigaben / Ticket 7):
+  ha_modus     "saga" (einziger Wert in Stufe 1; Modus B ist nur vorgesehen)
+  ha_aktionen  [{id, name, entity_id, dienst, device_class}]  dienst = "<domain>.<dienst>" mit domain = Domaene der
+               Entitaet; device_class aus HA (beim Freigeben gelesen, nie vom Client), hoechstens AKTIONEN_MAX
+  ha_anzeigen  [{id, name, entity_id, device_class}]  nur lesen, hoechstens ANZEIGEN_MAX
+Freigebbar sind NUR die Domaenen/Dienste in AKTIONEN (Positivliste). Fest gesperrt (beim Freigeben UND beim Ausfuehren,
+egal was gespeichert ist): alles ausserhalb der Liste, ausdruecklich lock, alarm_control_panel, camera, homeassistant,
+hassio, update, script, automation, button, input_button (koennen beliebige Dienste ausloesen), Neustart-/Stopp-Dienste
+(nicht in der Liste), cover mit device_class garage/gate/door, Schalter/Abdeckungen/Helfer, deren Name oder Kennung auf
+Tor, Tuer, Schloss oder Alarm deutet, Szenen, deren Attribut entity_id fehlt oder eine Entitaet enthaelt, die selbst nicht
+freigebbar waere (Schloss, Alarm, Tor, Skript, Automation ...). Ehrliche Grenze: Automationen in HA, die auf den Zustand
+einer freigegebenen Entitaet reagieren, sieht Saga nicht - die eigentliche Grenze bleibt die Freigabeliste und ein eigener
+HA-Benutzer (Ticket 15).
+
+Besitzer (Sitzung + X-Saga; Aendern nur mit raum.darf_koppeln, Loeschen immer):
+  GET    /api/settings/ha                -> ansicht (ohne Token)
+  PUT    /api/settings/ha {url?, token?}  -> ansicht
+  POST   /api/settings/ha/test           -> {ok, fehler?, ...ansicht}
+  POST   /api/settings/ha/hinweis {art: "http"|"admin"} -> ansicht
+  DELETE /api/settings/ha/token          -> ansicht (Adresse bleibt)
+  DELETE /api/settings/ha                -> ansicht (alles weg; Freigaben der Displays bleiben, sind aber wirkungslos)
+  GET    /api/settings/ha/entitaeten     -> {entitaeten: [{entity_id, name, domain, device_class, aktionen, anzeige}], gesperrt}
+  GET/PUT /api/settings/raum/{id}/ha     -> {ha_modus, ha_aktionen, ha_anzeigen, eingerichtet, grenzen}
+Schnittstelle fuer den Sprach-Endpunkt (Ticket 7 haengt sie ein: raum_ki.HA = raum_ha.SagaHa()): SagaHa."""
+import base64
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import threading
+import time
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+import auth
+from db import clean_line, connect as _db
+from saga import netguard, raum, raum_ki
+from saga.core import SECRET, _api_guard, _body, _json_load, t
+
+router = APIRouter()
+
+FERNET_SALT = "hk-ha|"
+AKTIONEN_MAX = raum_ki.HA_MAX              # 20 - so viele liest der Sprach-Endpunkt
+ANZEIGEN_MAX = 12
+NAME_MAX = 60
+URL_MAX = 300
+ENT_LISTE_MAX = 3000
+GROESSE = 256 * 1024                       # Antwort je Anfrage (Bytes) ...
+GROESSE_STATES = 8 * 1024 * 1024           # ... und fuer /api/states (grosse Installationen)
+ZEIT_VERBINDEN, ZEIT_LESEN, ZEIT_GESAMT = 5.0, 10.0, 20.0
+SZENE_MAX = 40                             # Mitglieder einer Szene, die beim Ausfuehren einzeln geprueft werden
+RATE_N, RATE_S = 30, 60.0                  # Aufrufe an HA aus den Einstellungen je Konto und Minute
+_NO_STORE = {"Cache-Control": "no-store"}
+
+# Positivliste: Domaene -> Dienste ohne Zusatzdaten (Saga schickt immer nur {"entity_id": ...})
+_AN_AUS = ("turn_on", "turn_off", "toggle")
+AKTIONEN = {
+    "light": _AN_AUS, "switch": _AN_AUS, "fan": _AN_AUS, "input_boolean": _AN_AUS, "humidifier": _AN_AUS,
+    "climate": ("turn_on", "turn_off"),
+    "media_player": ("turn_on", "turn_off", "media_play", "media_pause", "media_play_pause", "media_stop",
+                     "media_next_track", "media_previous_track", "volume_up", "volume_down"),
+    "cover": ("open_cover", "close_cover", "stop_cover", "toggle"),
+    "vacuum": ("start", "pause", "stop", "return_to_base"),
+    "scene": ("turn_on",),
+}
+# nur zur Begruendung in Antworten (gesperrt ist ohnehin alles ausserhalb von AKTIONEN)
+GESPERRT_DOMAENEN = frozenset({"lock", "alarm_control_panel", "camera", "homeassistant", "hassio", "update", "script",
+                               "automation", "button", "input_button"}) | raum_ki.GESPERRT_DOMAENEN
+COVER_GESPERRT = frozenset({"garage", "gate", "door"})
+NAMENSPRUEFUNG = frozenset({"switch", "cover", "input_boolean"})      # koennen Tor-/Tueroeffner sein
+ANZEIGEN = frozenset({"sensor", "binary_sensor", "weather", "climate", "light", "switch", "fan", "input_boolean",
+                      "media_player", "humidifier", "vacuum", "sun", "input_number", "cover"})
+BINAER_PRIVAT = frozenset({"lock", "garage_door", "door", "opening", "tamper", "safety", "occupancy", "presence", "motion"})
+
+_ENT_RX = re.compile(r"^([a-z0-9_]{1,64})\.([a-z0-9_]{1,200})$")
+_DIENST_RX = re.compile(r"^([a-z0-9_]{1,64})\.([a-z0-9_]{1,64})$")
+_HOST_RX = re.compile(r"^[a-z0-9.-]{1,253}$")
+_TOKEN_RX = re.compile(r"^[\x21-\x7e]{20,4000}$")
+_VERSION_RX = re.compile(r"^[0-9A-Za-z.+_-]{1,40}$")
+_PRIVAT = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
+                                                    "169.254.0.0/16", "::1/128", "fe80::/10", "fc00::/7"))
+# Tests: diese Adressen gelten als oeffentlich (wie SAGA_FAVICON_TEST_PUBLIC) - nur Loopback wird angenommen
+_TEST_OEFFENTLICH = frozenset(a.strip() for a in os.environ.get("SAGA_HA_TEST_PUBLIC", "").split(",")
+                              if a.strip().startswith("127."))
+
+
+class HaFehler(Exception):
+    """grund: url | http_oeffentlich | intern | ziel | dns | kein_token | unlesbar | netz | zeit | weiterleitung |
+    zu_gross | anmeldung | nicht_gefunden | antwort | gesperrt | nicht_freigegeben | nicht_eingerichtet"""
+
+    def __init__(self, grund, status=None):
+        super().__init__(grund)
+        self.grund = grund
+        self.status = status
+
+
+# --- Netz-Regeln -----------------------------------------------------------------------------------------------------
+def _ip(s):
+    try:
+        a = ipaddress.ip_address(str(s).split("%")[0])
+    except ValueError:
+        return None
+    return a.ipv4_mapped if getattr(a, "ipv4_mapped", None) else a
+
+
+def klasse(ip):
+    """-> "oeffentlich" | "privat" | "intern" (sonst nicht oeffentlich, z. B. CGNAT) | "nie" (Multicast, unspezifiziert)."""
+    a = _ip(ip)
+    if a is None or a.is_multicast or a.is_unspecified:
+        return "nie"
+    if str(a) in _TEST_OEFFENTLICH or netguard.is_public(a):
+        return "oeffentlich"
+    if any(a.version == n.version and a in n for n in _PRIVAT):
+        return "privat"
+    return "intern"
+
+
+def _admin_hosts():
+    return {h.strip().lower() for h in re.split(r"[,\s]+", auth.settings().get("allowed_hosts") or "") if h.strip()}
+
+
+def admin_frei(host, port):
+    """Interne Ziele: wie Kalender/Immich - alle (allow_private_hosts) oder Host bzw. host:port in allowed_hosts."""
+    if auth.settings().get("allow_private_hosts"):
+        return True
+    hs = _admin_hosts()
+    return host in hs or f"{host}:{port}" in hs
+
+
+def url_zerlegen(raw):
+    """-> (url, scheme, host, port) normalisiert; HaFehler("url") bei allem ausser http(s)://host[:port][/]."""
+    s = (raw if isinstance(raw, str) else "").strip()
+    if not s or len(s) > URL_MAX or any(ord(ch) < 33 for ch in s):
+        raise HaFehler("url")
+    try:
+        u = urlsplit(s)
+        port = u.port
+    except ValueError:
+        raise HaFehler("url") from None
+    host = (u.hostname or "").lower()
+    if u.scheme not in ("http", "https") or not host or u.username is not None or u.password is not None or \
+            u.path not in ("", "/") or u.query or u.fragment or "@" in u.netloc:
+        raise HaFehler("url")
+    a = _ip(host)
+    if a is None and not _HOST_RX.match(host):
+        raise HaFehler("url")
+    if port is not None and not 0 < port < 65536:
+        raise HaFehler("url")
+    std = 443 if u.scheme == "https" else 80
+    port = port or std
+    hp = f"[{host}]" if a is not None and a.version == 6 else host
+    url = f"{u.scheme}://{hp}" + ("" if port == std else f":{port}")
+    return url, u.scheme, host, port
+
+
+def _ziel_ok(scheme, host, port, ip):
+    k = klasse(ip)
+    if k == "nie":
+        return "ziel"
+    if k != "oeffentlich" and not admin_frei(host, port):
+        return "intern"
+    if scheme == "http" and k != "privat":
+        return "http_oeffentlich"
+    return None
+
+
+def ziel_pruefen(url):
+    """Adresse aufloesen und pruefen -> (scheme, host, port, ips). Gibt die Adressen zurueck, die gepinnt werden."""
+    _, scheme, host, port = url_zerlegen(url)
+    if _ip(host) is not None:
+        ips = [str(_ip(host))]
+    else:
+        try:
+            infos = netguard.lookup(host, port, type=socket.SOCK_STREAM)
+        except (OSError, UnicodeError):
+            raise HaFehler("dns") from None
+        ips = []
+        for i in infos:
+            a = _ip(i[4][0])
+            if a is None:
+                raise HaFehler("ziel")
+            if str(a) not in ips:
+                ips.append(str(a))
+    if not ips:
+        raise HaFehler("dns")
+    for ip in ips:
+        g = _ziel_ok(scheme, host, port, ip)
+        if g:
+            raise HaFehler(g)
+    return scheme, host, port, ips[:8]
+
+
+# --- Speicher --------------------------------------------------------------------------------------------------------
+def _fernet():
+    from cryptography.fernet import Fernet
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256((FERNET_SALT + SECRET).encode()).digest()))
+
+
+_SPALTEN = "url, token_enc, token_am, pinned_ips, ha_version, ist_admin, geprueft_am, hinweise"
+
+
+def _zeile(uid):
+    with _db() as c:
+        r = c.execute(f"SELECT {_SPALTEN} FROM user_ha WHERE uid=?", (uid,)).fetchone()
+    if not r:
+        return None
+    h = r[7] if isinstance(r[7], dict) else _json_load(r[7], {})
+    return {"url": r[0] or "", "token_enc": r[1] or "", "token_am": r[2], "pinned": _json_load(r[3], []),
+            "ha_version": r[4] or "", "ist_admin": r[5], "geprueft_am": r[6], "hinweise": h if isinstance(h, dict) else {}}
+
+
+def _token(z):
+    if not z or not z["token_enc"]:
+        raise HaFehler("kein_token")
+    try:
+        return _fernet().decrypt(z["token_enc"].encode()).decode()
+    except Exception:  # noqa: BLE001 - SECRET_KEY gewechselt / beschaedigt; nie den Wert ausgeben
+        raise HaFehler("unlesbar") from None
+
+
+def eingerichtet(uid):
+    """Adresse und lesbarer Token vorhanden (ohne Netz)."""
+    z = _zeile(uid)
+    if not z or not z["url"] or not z["pinned"]:
+        return False
+    try:
+        _token(z)
+    except HaFehler:
+        return False
+    return True
+
+
+def ansicht(uid):
+    z = _zeile(uid) or {"url": "", "token_enc": "", "token_am": None, "pinned": [], "ha_version": "", "ist_admin": None,
+                        "geprueft_am": None, "hinweise": {}}
+    http = z["url"].startswith("http://")
+    lesbar = True
+    if z["token_enc"]:
+        try:
+            _token(z)
+        except HaFehler:
+            lesbar = False
+    return {"url": z["url"], "unverschluesselt": http,
+            "token": {"gesetzt": bool(z["token_enc"]), "am": z["token_am"], "unlesbar": not lesbar},
+            "ha_version": z["ha_version"], "ist_admin": z["ist_admin"], "geprueft_am": z["geprueft_am"],
+            "hinweise": {"http": http and not z["hinweise"].get("http"),
+                         "admin": z["ist_admin"] is True and not z["hinweise"].get("admin")},
+            "eingerichtet": bool(z["url"] and z["token_enc"] and lesbar and z["pinned"]),
+            "darf": raum.darf_koppeln(uid)}
+
+
+def _speichern(uid, url=None, pinned=None, token=None):
+    now = time.time()
+    with _db() as c, c:
+        c.execute("INSERT INTO user_ha (uid, geaendert) VALUES (?, ?) ON CONFLICT (uid) DO NOTHING", (uid, now))
+        if url is not None:
+            alt = c.execute("SELECT url FROM user_ha WHERE uid=?", (uid,)).fetchone()
+            if not alt or alt[0] != url:     # neue Adresse: Testergebnis und Quittung "unverschluesselt" gelten nicht mehr
+                c.execute("UPDATE user_ha SET url=?, ha_version='', ist_admin=NULL, geprueft_am=NULL, "
+                          "hinweise = hinweise - 'http' WHERE uid=?", (url, uid))
+            c.execute("UPDATE user_ha SET pinned_ips=?, geaendert=? WHERE uid=?", (json.dumps(pinned or []), now, uid))
+        if token is not None:                # neuer Token: Admin-Pruefung und ihre Quittung gelten nicht mehr
+            c.execute("UPDATE user_ha SET token_enc=?, token_am=?, ist_admin=NULL, hinweise = hinweise - 'admin', geaendert=? "
+                      "WHERE uid=?", (_fernet().encrypt(token.encode()).decode(), now, now, uid))
+
+
+# --- HA-Client (feste Pfade) -----------------------------------------------------------------------------------------
+def _client(scheme, host, port, pinned):
+    pins = {str(_ip(p)) for p in pinned if _ip(p) is not None}
+
+    def ip_ok(ip, h, p):
+        a = _ip(ip)
+        return a is not None and str(a) in pins and str(h).lower().strip("[]") == host and int(p) == port and \
+            _ziel_ok(scheme, host, port, str(a)) is None
+
+    def nur_ziel(req):                       # jede Anfrage nur an Host und Port der Anbindung (auch kein anderes Schema)
+        u = req.url
+        if u.scheme != scheme or (u.host or "").lower() != host or (u.port or (443 if u.scheme == "https" else 80)) != port \
+                or u.userinfo:
+            raise httpx.UnsupportedProtocol("nicht erlaubt")
+
+    return netguard.guarded_client(ip_ok, follow_redirects=False, trust_env=False,
+                                   timeout=httpx.Timeout(ZEIT_LESEN, connect=ZEIT_VERBINDEN),
+                                   event_hooks={"request": [nur_ziel]})
+
+
+def _anfrage(z, methode, pfad, json_body=None, grenze=GROESSE):
+    """Eine Anfrage an HA -> (status, bytes). Nur Pfade aus diesem Modul; Token nur im Kopf; nichts davon ins Log."""
+    tok = _token(z)
+    if not z["url"] or not z["pinned"]:
+        raise HaFehler("nicht_eingerichtet")
+    _, scheme, host, port = url_zerlegen(z["url"])
+    h = {"Authorization": "Bearer " + tok, "Accept": "application/json", "User-Agent": "Saga-Raumdisplay"}
+    ende = time.monotonic() + ZEIT_GESAMT
+    try:
+        with _client(scheme, host, port, z["pinned"]) as cl:
+            with cl.stream(methode, z["url"] + pfad, headers=h, json=json_body) as r:
+                if 300 <= r.status_code < 400:
+                    raise HaFehler("weiterleitung", r.status_code)
+                buf = bytearray()
+                for teil in r.iter_bytes():
+                    buf += teil
+                    if len(buf) > grenze:
+                        raise HaFehler("zu_gross", r.status_code)
+                    if time.monotonic() > ende:
+                        raise HaFehler("zeit")
+                return r.status_code, bytes(buf)
+    except HaFehler:
+        raise
+    except netguard.Blocked:
+        raise HaFehler("gesperrt") from None
+    except httpx.TimeoutException:
+        raise HaFehler("zeit") from None
+    except httpx.HTTPError as ex:
+        if isinstance(ex.__cause__, netguard.Blocked) or isinstance(ex.__context__, netguard.Blocked) or "nicht freigegeben" in str(ex):
+            raise HaFehler("gesperrt") from None
+        raise HaFehler("netz") from None
+
+
+def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False):
+    st, b = _anfrage(z, methode, pfad, json_body, grenze)
+    if st in (401, 403):
+        raise HaFehler("anmeldung", st)
+    if st == 404:
+        raise HaFehler("nicht_gefunden", st)
+    if st != 200:
+        raise HaFehler("antwort", st)
+    if roh:
+        return b
+    try:
+        return json.loads(b)
+    except ValueError:
+        raise HaFehler("antwort", st) from None
+
+
+def _pfad_state(eid):
+    if not isinstance(eid, str) or not _ENT_RX.match(eid):
+        raise HaFehler("nicht_freigegeben")
+    return "/api/states/" + eid
+
+
+def _pfad_dienst(dienst):
+    m = _DIENST_RX.match(dienst) if isinstance(dienst, str) else None
+    if not m or m.group(2) not in AKTIONEN.get(m.group(1), ()):
+        raise HaFehler("nicht_freigegeben")
+    return f"/api/services/{m.group(1)}/{m.group(2)}"
+
+
+def testen(uid):
+    """Verbindung testen: neu aufloesen und pinnen, /api/, Version, Admin-Pruefung. -> ansicht + {ok, fehler}."""
+    z = _zeile(uid)
+    if not z or not z["url"]:
+        raise HaFehler("nicht_eingerichtet")
+    _token(z)
+    _, _, _, ips = ziel_pruefen(z["url"])
+    _speichern(uid, url=z["url"], pinned=ips)
+    z["pinned"] = ips
+    d = _json(z, "GET", "/api/")
+    if not isinstance(d, dict) or "message" not in d:
+        raise HaFehler("antwort")
+    cfg = _json(z, "GET", "/api/config")
+    ver = cfg.get("version") if isinstance(cfg, dict) else None
+    ver = ver if isinstance(ver, str) and _VERSION_RX.match(ver) else ""
+    # Admin? HA rendert Templates nur fuer Admins (api.APITemplateView: @require_admin -> 401); fester Inhalt
+    ist_admin = None
+    try:
+        _json(z, "POST", "/api/template", {"template": "ok"}, roh=True)
+        ist_admin = True
+    except HaFehler as ex:
+        if ex.grund == "anmeldung":
+            ist_admin = False
+    with _db() as c, c:
+        adm = {True: "TRUE", False: "FALSE"}.get(ist_admin, "NULL")   # die DB-Schicht reicht bool als Zahl weiter
+        c.execute(f"UPDATE user_ha SET ha_version=?, ist_admin={adm}, geprueft_am=? WHERE uid=?", (ver, time.time(), uid))
+
+
+def _attr(st):
+    a = st.get("attributes") if isinstance(st, dict) else None
+    return a if isinstance(a, dict) else {}
+
+
+def _woerter(*texte):
+    s = " ".join(str(x or "") for x in texte).lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        s = s.replace(a, b)
+    return [w for w in re.split(r"[^a-z0-9]+", s) if w]
+
+
+def _tor_name(eid, name):
+    """Name oder Kennung deutet auf Tor, Tuer, Schloss, Alarm, Oeffner (im Zweifel gesperrt, z. B. Shelly am Garagentor)."""
+    for w in _woerter(eid.replace("_", " ").replace(".", " "), name):
+        if w.startswith(("garag", "einfahrt", "tuer", "door", "schloss", "lock", "alarm", "gate")) or \
+                w.endswith(("oeffner", "opener", "schloss")) or w in ("tor", "tore", "tors") or \
+                (w.endswith("tor") and not w.endswith(("ator", "itor", "motor"))):
+            return True
+    return False
+
+
+def _entitaet_grund(eid, st):
+    """Grund, warum eine Entitaet (als Ziel einer Aktion oder Mitglied einer Szene) gesperrt ist, sonst None."""
+    m = _ENT_RX.match(eid or "")
+    if not m:
+        return "format"
+    dom = m.group(1)
+    if dom in GESPERRT_DOMAENEN:
+        return "domaene"
+    if dom not in AKTIONEN:
+        return "domaene"
+    a = _attr(st)
+    if dom == "cover" and str(a.get("device_class") or "").lower() in COVER_GESPERRT:
+        return "tor"
+    if dom in NAMENSPRUEFUNG and _tor_name(eid, a.get("friendly_name")):
+        return "tor"
+    return None
+
+
+def aktion_grund(eid, dienst, st, mitglied):
+    """Freigabe-Pruefung einer Aktion mit dem aktuellen Zustand st aus HA. mitglied(eid) -> Zustand eines Szenen-Mitglieds
+    (oder None, wenn unbekannt). -> None (freigebbar) oder Grund."""
+    m, d = _ENT_RX.match(eid or ""), _DIENST_RX.match(dienst or "")
+    if not m or not d:
+        return "format"
+    dom = m.group(1)
+    if d.group(1) != dom or d.group(2) not in AKTIONEN.get(dom, ()):
+        return "dienst" if dom in AKTIONEN else "domaene"
+    if not isinstance(st, dict) or st.get("entity_id") != eid:
+        return "unbekannt"
+    if dom == "scene":
+        ids = _attr(st).get("entity_id")
+        if not isinstance(ids, list) or not ids or len(ids) > SZENE_MAX:
+            return "szene"                   # ohne Mitgliederliste (z. B. Szenen einer Integration) nicht pruefbar
+        for x in ids:
+            if not isinstance(x, str) or (x.split(".", 1)[0] == "scene") or _entitaet_grund(x, mitglied(x)):
+                return "szene"
+            if x.split(".", 1)[0] in NAMENSPRUEFUNG and mitglied(x) is None:
+                return "szene"               # Klasse bzw. Name des Mitglieds unbekannt: im Zweifel gesperrt
+        return None
+    g = _entitaet_grund(eid, st)
+    if g is None and raum_ki.gesperrt({"entity_id": eid, "dienst": dienst, "name": str(_attr(st).get("friendly_name") or ""),
+                                       "device_class": str(_attr(st).get("device_class") or "")}):
+        return "tor" if dom in NAMENSPRUEFUNG else "domaene"      # wie der Sprach-Endpunkt (dort zaehlt auch der Name)
+    return g
+
+
+def anzeige_grund(eid, st):
+    m = _ENT_RX.match(eid or "")
+    if not m:
+        return "format"
+    dom = m.group(1)
+    if dom not in ANZEIGEN or dom in GESPERRT_DOMAENEN:
+        return "domaene"
+    if not isinstance(st, dict) or st.get("entity_id") != eid:
+        return "unbekannt"
+    dc = str(_attr(st).get("device_class") or "").lower()
+    if dom == "cover" and dc in COVER_GESPERRT:
+        return "tor"
+    if dom == "binary_sensor" and dc in BINAER_PRIVAT:
+        return "privat"
+    if dom in NAMENSPRUEFUNG and _tor_name(eid, _attr(st).get("friendly_name")):
+        return "tor"
+    return None
+
+
+def _states(z):
+    d = _json(z, "GET", "/api/states", grenze=GROESSE_STATES)
+    if not isinstance(d, list):
+        raise HaFehler("antwort")
+    return {s["entity_id"]: s for s in d if isinstance(s, dict) and isinstance(s.get("entity_id"), str)
+            and _ENT_RX.match(s["entity_id"])}
+
+
+def _name(eid, st):
+    n = _attr(st).get("friendly_name")
+    return clean_line(n)[:80].strip() if isinstance(n, str) and n.strip() else eid
+
+
+def entitaeten(uid):
+    """Auswahl fuer die Einstellungen: nur freigebbare Entitaeten, je mit erlaubten Diensten bzw. "anzeige"."""
+    z = _zeile(uid)
+    if not z:
+        raise HaFehler("nicht_eingerichtet")
+    alle = _states(z)
+    out, gesperrt = [], 0
+    for eid in sorted(alle):
+        st = alle[eid]
+        dom = eid.split(".", 1)[0]
+        dienste = [f"{dom}.{s}" for s in AKTIONEN.get(dom, ()) if aktion_grund(eid, f"{dom}.{s}", st, alle.get) is None]
+        anz = anzeige_grund(eid, st) is None
+        if not dienste and not anz:
+            gesperrt += 1
+            continue
+        out.append({"entity_id": eid, "name": _name(eid, st), "domain": dom,
+                    "device_class": str(_attr(st).get("device_class") or "")[:40], "aktionen": dienste, "anzeige": anz})
+        if len(out) >= ENT_LISTE_MAX:
+            break
+    return {"entitaeten": out, "gesperrt": gesperrt}
+
+
+# --- Rate-Limit fuer Einstellungs-Aufrufe an HA ----------------------------------------------------------------------
+_rate, _rate_lock = {}, threading.Lock()
+
+
+def _bremse(uid):
+    now = time.monotonic()
+    with _rate_lock:
+        q = [x for x in _rate.get(uid, []) if now - x < RATE_S]
+        if len(q) >= RATE_N:
+            _rate[uid] = q
+            return False
+        q.append(now)
+        _rate[uid] = q
+        if len(_rate) > 5000:
+            for k in [k for k, v in list(_rate.items()) if not v or now - v[-1] > RATE_S][:2500]:
+                _rate.pop(k, None)
+        return True
+
+
+# --- Freigaben je Display --------------------------------------------------------------------------------------------
+def _einst(uid, did):
+    with _db() as c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
+    if not r:
+        return None
+    return r[0] if isinstance(r[0], dict) else (_json_load(r[0], {}) or {})
+
+
+def _liste(e, k):
+    v = e.get(k) if isinstance(e, dict) else None
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+
+def freigaben_ansicht(uid, did, e):
+    akt = [{"id": str(x.get("id") or "")[:40], "name": str(x.get("name") or "")[:NAME_MAX],
+            "entity_id": str(x.get("entity_id") or ""), "dienst": str(x.get("dienst") or ""),
+            "device_class": str(x.get("device_class") or "")[:40]} for x in _liste(e, "ha_aktionen")]
+    anz = [{"id": str(x.get("id") or "")[:40], "name": str(x.get("name") or "")[:NAME_MAX],
+            "entity_id": str(x.get("entity_id") or ""), "device_class": str(x.get("device_class") or "")[:40]}
+           for x in _liste(e, "ha_anzeigen")]
+    return {"ha_modus": "saga", "ha_aktionen": akt, "ha_anzeigen": anz, "eingerichtet": eingerichtet(uid),
+            "grenzen": {"aktionen": AKTIONEN_MAX, "anzeigen": ANZEIGEN_MAX, "name": NAME_MAX}}
+
+
+def _norm(s):
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _eingabe(v, maxn, mit_dienst):
+    """Eingabeliste pruefen -> [{id, name, entity_id[, dienst]}] (ohne HA). ValueError bei allem Unerwarteten."""
+    if not isinstance(v, list) or len(v) > maxn:
+        raise ValueError("liste")
+    out, namen = [], set()
+    for x in v:
+        if not isinstance(x, dict) or not set(x) <= {"id", "name", "entity_id", "dienst", "device_class"}:
+            raise ValueError("eintrag")
+        name = re.sub(r"\s+", " ", clean_line(x.get("name") if isinstance(x.get("name"), str) else "")).strip()
+        eid, dienst = x.get("entity_id"), x.get("dienst") if mit_dienst else None
+        if not name or len(name) > NAME_MAX or _norm(name) in namen or not isinstance(eid, str) or not _ENT_RX.match(eid) or \
+                (mit_dienst and (not isinstance(dienst, str) or not _DIENST_RX.match(dienst))):
+            raise ValueError("eintrag")
+        namen.add(_norm(name))
+        xid = x.get("id") if isinstance(x.get("id"), str) and re.fullmatch(r"[a-z0-9]{1,40}", x.get("id")) else ""
+        out.append({"id": xid, "name": name, "entity_id": eid, **({"dienst": dienst} if mit_dienst else {})})
+    return out
+
+
+def freigaben_pruefen(uid, alt, b):
+    """Eingabe pruefen und gegen den aktuellen Stand in HA pruefen -> Teil fuer jsonb ||. Neue Eintraege brauchen eine
+    erreichbare Anbindung; schon (gleich) freigegebene bleiben auch ohne (beim Ausfuehren wird ohnehin neu geprueft).
+    HaFehler bzw. ValueError("liste"|"eintrag"|"gesperrt:<grund>:<entity_id>")."""
+    teil = {"ha_modus": "saga"}
+    alle = None                                  # None = noch nicht geladen, False = HA nicht erreichbar
+    fehler = None
+    for k, maxn, mit_dienst in (("ha_aktionen", AKTIONEN_MAX, True), ("ha_anzeigen", ANZEIGEN_MAX, False)):
+        if k not in b:
+            continue
+        bekannt = {(x.get("entity_id"), x.get("dienst") if mit_dienst else None): x for x in _liste(alt, k)}
+        out = []
+        for x in _eingabe(b[k], maxn, mit_dienst):
+            vorher = bekannt.get((x["entity_id"], x.get("dienst")))
+            if alle is None:
+                try:
+                    z = _zeile(uid)
+                    if not z:
+                        raise HaFehler("nicht_eingerichtet")
+                    alle = _states(z)
+                except HaFehler as ex:
+                    alle, fehler = False, ex
+            if alle is False:
+                if vorher is None:
+                    raise fehler
+                dc = str(vorher.get("device_class") or "")[:40]
+            else:
+                st = alle.get(x["entity_id"])
+                g = aktion_grund(x["entity_id"], x["dienst"], st, alle.get) if mit_dienst else anzeige_grund(x["entity_id"], st)
+                if g:
+                    raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
+                dc = str(_attr(st).get("device_class") or "")[:40]
+            if mit_dienst and raum_ki.gesperrt(dict(x, device_class=dc)):
+                raise ValueError(f"gesperrt:domaene:{x['entity_id']}")     # wie der Sprach-Endpunkt (Name mitgeprueft)
+            xid = x["id"] or (str(vorher.get("id") or "") if vorher else "") or secrets.token_hex(4)
+            out.append(dict(x, id=xid[:40], device_class=dc))
+        if len({y["id"] for y in out}) != len(out):
+            raise ValueError("eintrag")
+        teil[k] = out
+    return teil
+
+
+def ist_freigegeben(uid, eid, dienst):
+    """Steht genau diese Aktion bei einem Display dieses Kontos in den Freigaben (Abwehr in der Tiefe fuer SagaHa)?"""
+    with _db() as c:
+        rows = c.execute("SELECT einstellungen FROM raum_device WHERE uid=? AND NOT gesperrt", (uid,)).fetchall()
+    for (e,) in rows:
+        e = e if isinstance(e, dict) else _json_load(e, {})
+        if any(x.get("entity_id") == eid and x.get("dienst") == dienst for x in _liste(e, "ha_aktionen")):
+            return True
+    return False
+
+
+def ist_anzeige(uid, eid):
+    with _db() as c:
+        rows = c.execute("SELECT einstellungen FROM raum_device WHERE uid=? AND NOT gesperrt", (uid,)).fetchall()
+    for (e,) in rows:
+        e = e if isinstance(e, dict) else _json_load(e, {})
+        if any(x.get("entity_id") == eid for x in _liste(e, "ha_anzeigen")):
+            return True
+    return False
+
+
+# --- Schnittstelle fuer den Sprach-Endpunkt (Ticket 7: raum_ki.HA = SagaHa()) ----------------------------------------
+class SagaHa(raum_ki.HaBackend):
+    """Stufe 1: Saga ruft HA mit dem Token des Besitzers. Prueft JEDE Aktion erneut gegen Positivliste, Sperren, die
+    Freigaben des Kontos und den aktuellen Zustand in HA (device_class, Szenen-Mitglieder) - egal was gespeichert ist.
+    Synchron (Threadpool). Gibt nie den Token oder Rohantworten von HA zurueck."""
+
+    def eingerichtet(self, uid):
+        return eingerichtet(uid)
+
+    def aktion(self, uid, eintrag):
+        """eintrag = {name, entity_id, dienst, ...} aus raum_ki.ha_freigaben -> {"ok": bool, "grund"?}"""
+        try:
+            eid, dienst = str(eintrag.get("entity_id") or ""), str(eintrag.get("dienst") or "")
+            if raum_ki.gesperrt(eintrag) or not ist_freigegeben(uid, eid, dienst):
+                return {"ok": False, "grund": "nicht_freigegeben"}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            pfad = _pfad_dienst(dienst)
+            st = _json(z, "GET", _pfad_state(eid))
+            cache = {}
+
+            def mitglied(x):
+                if x not in cache:
+                    try:
+                        cache[x] = _json(z, "GET", _pfad_state(x))
+                    except HaFehler:
+                        cache[x] = None
+                return cache[x]
+            g = aktion_grund(eid, dienst, st, mitglied)
+            if g:
+                print(f"raum_ha: {uid} Aktion gesperrt ({g})", flush=True)
+                return {"ok": False, "grund": "gesperrt"}
+            _json(z, "POST", pfad, {"entity_id": eid}, roh=True)
+            return {"ok": True}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Aktion {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def anzeige(self, uid, eintrag):
+        """eintrag = {name, entity_id} aus einstellungen.ha_anzeigen -> {ok, name, zustand, einheit, werte}"""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            if not ist_anzeige(uid, eid):
+                return {"ok": False, "grund": "nicht_freigegeben"}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            st = _json(z, "GET", _pfad_state(eid))
+            if anzeige_grund(eid, st):
+                return {"ok": False, "grund": "gesperrt"}
+            a = _attr(st)
+            werte = {k: a[k] for k in ("temperature", "current_temperature", "humidity", "temperature_unit", "hvac_action",
+                                       "brightness", "media_title") if isinstance(a.get(k), (int, float, str)) and not isinstance(a.get(k), bool)}
+            werte = {k: (v[:80] if isinstance(v, str) else v) for k, v in werte.items()}
+            return {"ok": True, "name": str(eintrag.get("name") or _name(eid, st))[:NAME_MAX],
+                    "zustand": str(st.get("state") or "")[:60], "einheit": str(a.get("unit_of_measurement") or "")[:20],
+                    "device_class": str(a.get("device_class") or "")[:40], "werte": werte}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Anzeige {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+
+# --- Antworten -------------------------------------------------------------------------------------------------------
+def _meldung(grund):
+    return {
+        "url": t("Bitte eine Adresse wie http://homeassistant.local:8123 oder https://ha.example.org eintragen (ohne Pfad)."),
+        "http_oeffentlich": t("Öffentliche Adressen gehen nur mit https. Unverschlüsseltes http ist nur im Heimnetz erlaubt."),
+        "intern": t("Diese Adresse liegt im internen Netz. Der Admin muss den Host erst freigeben (Admin › Allgemein › Freigegebene interne Hosts)."),
+        "ziel": t("Diese Adresse ist nicht erlaubt."),
+        "dns": t("Der Name lässt sich nicht auflösen."),
+        "kein_token": t("Bitte zuerst einen Token eintragen."),
+        "unlesbar": t("Der gespeicherte Token lässt sich nicht mehr entschlüsseln (Server-Schlüssel geändert). Bitte trage ihn neu ein."),
+        "netz": t("Home Assistant ist nicht erreichbar."),
+        "zeit": t("Home Assistant antwortet nicht rechtzeitig."),
+        "weiterleitung": t("Home Assistant leitet weiter. Weiterleitungen folgt Saga nicht – bitte die Zieladresse direkt eintragen."),
+        "zu_gross": t("Die Antwort von Home Assistant ist zu groß."),
+        "anmeldung": t("Home Assistant lehnt den Token ab."),
+        "nicht_gefunden": t("Unter dieser Adresse antwortet kein Home Assistant."),
+        "antwort": t("Unerwartete Antwort von Home Assistant."),
+        "gesperrt": t("Die Verbindung wurde gesperrt (Adresse hat sich geändert oder ist nicht mehr freigegeben). Bitte „Verbindung testen“."),
+        "nicht_eingerichtet": t("Home Assistant ist noch nicht eingerichtet."),
+    }.get(grund) or t("Fehler")
+
+
+_STATUS = {"url": 400, "http_oeffentlich": 400, "intern": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
+           "nicht_eingerichtet": 409}
+
+
+def _fehler(ex):
+    return JSONResponse({"error": _meldung(ex.grund), "code": "ha_" + ex.grund}, status_code=_STATUS.get(ex.grund, 502),
+                        headers=_NO_STORE)
+
+
+def _code(code, msg, status):
+    return JSONResponse({"error": msg, "code": code}, status_code=status, headers=_NO_STORE)
+
+
+def _nicht_angemeldet():
+    return _code("unauthorized", "unauthorized", 401)
+
+
+# --- Routen: Anbindung des Kontos ------------------------------------------------------------------------------------
+@router.get("/api/settings/ha")
+def api_get(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+    return JSONResponse(ansicht(uid), headers=_NO_STORE)
+
+
+@router.put("/api/settings/ha")
+async def api_put(request: Request):
+    """{url?, token?} - Adresse wird sofort aufgeloest und geprueft (nicht verbunden), Token verschluesselt gespeichert."""
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+    b = await _body(request)
+    if not b or not set(b) <= {"url", "token"} or any(not isinstance(v, str) for v in b.values()):
+        return _code("ha_ungueltig", t("ungültige Anfrage"), 400)
+    if not await run_in_threadpool(raum.darf_koppeln, uid):
+        return _code("raum_nicht_erlaubt", t("Raumdisplays sind für dein Konto nicht freigegeben."), 403)
+    tok = b["token"].strip() if "token" in b else None
+    if tok is not None and not _TOKEN_RX.match(tok):
+        return _code("ha_token_ungueltig", t("Das sieht nicht nach einem Home-Assistant-Token aus."), 400)
+    url = pinned = None
+    try:
+        if "url" in b:
+            url = url_zerlegen(b["url"])[0]
+            pinned = (await run_in_threadpool(ziel_pruefen, url))[3]
+        elif (await run_in_threadpool(_zeile, uid) or {}).get("url", "") == "":
+            raise HaFehler("url")
+    except HaFehler as ex:
+        return _fehler(ex)
+    await run_in_threadpool(_speichern, uid, url, pinned, tok)
+    print(f"raum_ha: {uid} speichert Anbindung" + (" (Adresse)" if url else "") + (" (Token)" if tok else ""), flush=True)
+    return JSONResponse(await run_in_threadpool(ansicht, uid), headers=_NO_STORE)
+
+
+@router.post("/api/settings/ha/test")
+async def api_test(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+    if not _bremse(uid):
+        return _code("ha_zu_viele", t("Zu viele Versuche – bitte kurz warten."), 429)
+    try:
+        await run_in_threadpool(testen, uid)
+    except HaFehler as ex:
+        print(f"raum_ha: {uid} Test {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+        r = _fehler(ex)
+        d = json.loads(r.body)
+        d.update(await run_in_threadpool(ansicht, uid), ok=False)
+        return JSONResponse(d, status_code=r.status_code, headers=_NO_STORE)
+    return JSONResponse(dict(await run_in_threadpool(ansicht, uid), ok=True), headers=_NO_STORE)
+
+
+@router.post("/api/settings/ha/hinweis")
+async def api_hinweis(request: Request):
+    """{art: "http"|"admin"} - Hinweis verstanden (einmal je Adresse bzw. Token)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+    b = await _body(request)
+    if not b or set(b) != {"art"} or b["art"] not in ("http", "admin"):
+        return _code("ha_ungueltig", t("ungültige Anfrage"), 400)
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE user_ha SET hinweise = hinweise || ?::jsonb WHERE uid=?",
+                             (json.dumps({b["art"]: time.time()}), uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _code("ha_nicht_eingerichtet", _meldung("nicht_eingerichtet"), 409)
+    return JSONResponse(await run_in_threadpool(ansicht, uid), headers=_NO_STORE)
+
+
+@router.delete("/api/settings/ha/token")
+async def api_token_weg(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+
+    def weg():
+        with _db() as c, c:
+            return c.execute("UPDATE user_ha SET token_enc='', token_am=NULL, ist_admin=NULL, hinweise = hinweise - 'admin' "
+                             "WHERE uid=? AND token_enc<>''", (uid,)).rowcount
+    if await run_in_threadpool(weg):
+        print(f"raum_ha: {uid} loescht Token", flush=True)
+    return JSONResponse(await run_in_threadpool(ansicht, uid), headers=_NO_STORE)
+
+
+@router.delete("/api/settings/ha")
+async def api_weg(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+
+    def weg():
+        with _db() as c, c:
+            return c.execute("DELETE FROM user_ha WHERE uid=?", (uid,)).rowcount
+    if await run_in_threadpool(weg):
+        print(f"raum_ha: {uid} entfernt Anbindung", flush=True)
+    return JSONResponse(await run_in_threadpool(ansicht, uid), headers=_NO_STORE)
+
+
+@router.get("/api/settings/ha/entitaeten")
+async def api_entitaeten(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+    if not _bremse(uid):
+        return _code("ha_zu_viele", t("Zu viele Versuche – bitte kurz warten."), 429)
+    try:
+        d = await run_in_threadpool(entitaeten, uid)
+    except HaFehler as ex:
+        print(f"raum_ha: {uid} Entitaeten {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+        return _fehler(ex)
+    return JSONResponse(d, headers=_NO_STORE)
+
+
+# --- Routen: Freigaben je Display ------------------------------------------------------------------------------------
+@router.get("/api/settings/raum/{did}/ha")
+def api_display_get(did: int, request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+    e = _einst(uid, did)
+    if e is None:
+        return _code("not_found", "not found", 404)
+    return JSONResponse(freigaben_ansicht(uid, did, e), headers=_NO_STORE)
+
+
+def _grund_text(g):
+    return {"domaene": t("Diese Art von Gerät ist für Displays fest gesperrt."),
+            "tor": t("Tore, Türen und Schlösser sind für Displays fest gesperrt."),
+            "szene": t("Diese Szene enthält gesperrte Geräte oder lässt sich nicht prüfen."),
+            "dienst": t("Dieser Dienst ist nicht freigebbar."),
+            "unbekannt": t("Diese Entität gibt es in Home Assistant nicht."),
+            "privat": t("Dieser Sensor ist für Displays gesperrt.")}.get(g) or t("ungültige Anfrage")
+
+
+@router.put("/api/settings/raum/{did}/ha")
+async def api_display_put(did: int, request: Request):
+    """{ha_aktionen?: [{id?, name, entity_id, dienst}], ha_anzeigen?: [{id?, name, entity_id}], ha_modus?: "saga"}
+    -> wie GET. Neue Eintraege werden gegen HA geprueft (device_class kommt aus HA)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _nicht_angemeldet()
+    b = await _body(request)
+    if not b or not set(b) <= {"ha_aktionen", "ha_anzeigen", "ha_modus"} or b.get("ha_modus", "saga") != "saga":
+        return _code("raum_freigabe_ungueltig", t("ungültige Anfrage"), 400)
+    e = await run_in_threadpool(_einst, uid, did)
+    if e is None:
+        return _code("not_found", "not found", 404)
+    neu = any(isinstance(b.get(k), list) and b[k] for k in ("ha_aktionen", "ha_anzeigen"))
+    if neu and not await run_in_threadpool(raum.darf_koppeln, uid):
+        return _code("raum_nicht_erlaubt", t("Raumdisplays sind für dein Konto nicht freigegeben."), 403)
+    try:
+        teil = await run_in_threadpool(freigaben_pruefen, uid, e, b)
+    except HaFehler as ex:
+        return _fehler(ex)
+    except ValueError as ex:
+        s = str(ex)
+        if s.startswith("gesperrt:"):
+            _, g, eid = s.split(":", 2)
+            return JSONResponse({"error": _grund_text(g), "code": "ha_gesperrt", "grund": g,
+                                 "entity_id": eid}, status_code=400, headers=_NO_STORE)
+        return _code("raum_freigabe_ungueltig", t("ungültige Anfrage"), 400)
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps(teil), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _code("not_found", "not found", 404)
+    await run_in_threadpool(raum.freigaben_geaendert, uid, did)
+    return JSONResponse(freigaben_ansicht(uid, did, await run_in_threadpool(_einst, uid, did) or {}), headers=_NO_STORE)

@@ -3689,7 +3689,7 @@ a.kb-line-v:hover{text-decoration:underline}
 .hk-rd-note.hk-rd-warn,.hk-rd-warn.hk-rd-note{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 8%,var(--card))}
 .hk-rd-note p{margin:.2rem 0}
 p.hk-rd-warn{color:var(--warn)}
-.hk-rd-card,.hk-rd-ki{border:1px solid var(--border);border-radius:var(--r-md);padding:.7rem .85rem;margin:.6rem 0;background:var(--card);min-width:0}
+.hk-rd-card,.hk-rd-ki,.hk-rd-hak{border:1px solid var(--border);border-radius:var(--r-md);padding:.7rem .85rem;margin:.6rem 0;background:var(--card);min-width:0}
 .hk-rd-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 .hk-rd-title{min-width:0}
 .hk-rd-title h4{margin:0;font-size:var(--fs-lg);overflow-wrap:anywhere}
@@ -3713,6 +3713,12 @@ p.hk-rd-warn{color:var(--warn)}
 .hk-rd-opt input{flex:none;margin:.2rem 0 0;width:1.15rem;height:1.15rem;accent-color:var(--accent)}
 .hk-rd-opt-t{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .hk-rd-opt-t small{color:var(--muted);font-size:var(--fs-sm)}
+/* 2960: Home Assistant je Display (Eintraege mit Namensfeld, Zeile zum Hinzufuegen) */
+.hk-rd-opt.hk-rd-ha{cursor:default;align-items:center}
+.hk-rd-opt.hk-rd-ha .hk-rd-opt-t{flex:1}
+.hk-rd-ha-add{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0}
+.hk-rd-ha-add>select,.hk-rd-ha-add>input{flex:1 1 12rem;min-width:0}
+.hk-rd-note .btn{margin-top:.3rem}
 .hk-rd-auf{padding-left:1.75rem;min-height:2.75rem;border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent)}
 .hk-rd-auf:has(input:disabled){opacity:.6;cursor:default}
 .hk-rd-dot{flex:none;width:.8rem;height:.8rem;border-radius:50%;margin-top:.3rem}

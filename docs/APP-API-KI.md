@@ -1294,6 +1294,47 @@ verschiebt dann täglich ab 5:00 Ortszeit des Kontos Punkte, die seit mindestens
 der aktiven Displays; `erledigt_beob` = Beginn der Beobachtung je Seite), in die Unterseite „Aus <Titel> entfernt“ – eine normale
 Seitenbearbeitung (Version, `rev`, Live-Kanal); die Apps bekommen sie wie jede andere Änderung. Für Displays ändert sich nichts.
 
+### 15.7d Raumdisplay – Home Assistant im Konto, Freigaben je Display (Bugs-DB 2960)
+
+Einmal je Konto (Besitzer, Sitzung + `X-Saga`; `sgr_` → 403 `raum_scope`). Ändern nur mit Raumdisplay-Recht (sonst 403
+`raum_nicht_erlaubt`), Löschen immer:
+
+```
+GET    /api/settings/ha
+→ {"url": "http://192.0.2.10:8123", "unverschluesselt": true, "token": {"gesetzt": true, "am": 1796280000.0, "unlesbar": false},
+   "ha_version": "2026.12.0", "ist_admin": true, "geprueft_am": 1796280010.0,
+   "hinweise": {"http": true, "admin": true}, "eingerichtet": true, "darf": true}
+PUT    /api/settings/ha            {"url"?: "http(s)://host[:port]", "token"?: "…"}  → wie GET
+POST   /api/settings/ha/test       → wie GET + {"ok": true}   (Fehler: 4xx/502 mit code ha_<grund>, ok: false)
+POST   /api/settings/ha/hinweis    {"art": "http"|"admin"}    → wie GET (Hinweis verstanden)
+DELETE /api/settings/ha/token      → wie GET (Adresse bleibt)
+DELETE /api/settings/ha            → wie GET (alles weg; Freigaben der Displays bleiben, wirken aber nicht)
+GET    /api/settings/ha/entitaeten → {"entitaeten": [{"entity_id", "name", "domain", "device_class", "aktionen": ["light.turn_on", …],
+                                      "anzeige": true}], "gesperrt": 17}
+GET/PUT /api/settings/raum/{id}/ha → {"ha_modus": "saga", "ha_aktionen": [{id, name, entity_id, dienst, device_class}],
+                                      "ha_anzeigen": [{id, name, entity_id, device_class}], "eingerichtet", "grenzen"}
+```
+
+Der Token kommt nie zurück. `hinweise.http` bzw. `hinweise.admin` sind `true`, solange der Hinweis zu zeigen ist (http-Adresse
+bzw. Token eines HA-Admins) und noch nicht quittiert wurde; eine neue Adresse bzw. ein neuer Token zeigt ihn wieder. Netz:
+öffentliche Adressen nur `https`; interne nur mit Admin-Freigabe (`allow_private_hosts` oder `host`/`host:port` in
+`allowed_hosts`), `http` nur bei privaten Adressen (RFC 1918, Loopback, Link-local, `fc00::/7`). Saga löst beim Speichern bzw.
+Testen auf und verbindet danach nur mit diesen Adressen (ändert sich die Adresse des Hosts: „Verbindung testen“). Codes:
+`ha_url`, `ha_ziel`, `ha_dns` (400), `ha_http_oeffentlich` (400), `ha_intern` (403), `ha_kein_token`, `ha_unlesbar`,
+`ha_nicht_eingerichtet` (409), `ha_netz`, `ha_zeit`, `ha_weiterleitung`, `ha_zu_gross`, `ha_anmeldung`, `ha_nicht_gefunden`,
+`ha_antwort`, `ha_gesperrt` (502), `ha_zu_viele` (429, 30 HA-Aufrufe je Minute aus den Einstellungen).
+Freigaben (`PUT …/{id}/ha` mit `ha_aktionen` und/oder `ha_anzeigen`, `ha_modus` nur `"saga"`): `dienst` ist immer
+`<domain>.<dienst>` mit der Domäne der Entität; `device_class` liest Saga aus HA (eine Angabe des Clients zählt nicht). Neue
+Einträge werden gegen den aktuellen Stand in HA geprüft (ohne erreichbare Anbindung 409/502; schon gespeicherte Einträge
+lassen sich immer entfernen). Gesperrt → 400 `ha_gesperrt` mit `grund` (`domaene`, `dienst`, `tor`, `szene`, `unbekannt`,
+`privat`) und `entity_id`. Höchstens 20 Aktionen und 12 Anzeigen je Display. Speichern verwirft den laufenden Sprach-Verlauf.
+Freigebbar (Positivliste): `light`, `switch`, `fan`, `input_boolean`, `humidifier` (an/aus/umschalten), `climate` (an/aus),
+`media_player` (an/aus, Wiedergabe, Lautstärke), `cover` (öffnen/schließen/anhalten/umschalten, nicht `garage`/`gate`/`door`),
+`vacuum`, `scene` (`turn_on`, nur wenn das Attribut `entity_id` jede Entität nennt und keine davon gesperrt ist). Schalter,
+Abdeckungen und Helfer, deren Name oder Kennung auf Tor, Tür, Schloss, Alarm oder Öffner deutet, sind gesperrt. Saga ruft nur
+`GET /api/`, `GET /api/config`, `POST /api/template` (fester Inhalt, Admin-Prüfung), `GET /api/states`, `GET
+/api/states/<entity_id>` und `POST /api/services/<domain>/<dienst>` mit genau `{"entity_id": …}` auf.
+
 ### 15.8 Admin und Betrieb (Kurzfassung)
 
 Admin › KI-Assistent › „Diktat“ (Einstellung `ai_stt`, JSON `GET/PUT /api/ai/stt`, `POST /api/ai/stt/test` auf dem
