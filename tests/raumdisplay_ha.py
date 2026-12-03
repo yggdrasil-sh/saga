@@ -813,6 +813,9 @@ def sprache_http(did, dtok, U1):
     s, d, _ = sprich(dtok, "Mach die Kaffeemaschine an")
     ok(f"nicht freigegebene Lampe: kein Schnellweg, kein Aufruf an HA ({s} {code(d)})",
        s == 503 and code(d) == "raum_ki_aus" and not services(n0), (s, d))
+    # 3086: Die Sprach-Aktionen oben haben light.kueche geschaltet; so lange (raum_ha_display.FRISCH_S = 15 s) legt der
+    # Server den Zustand nicht ab. Abwarten, damit die Pruefungen des Zwischenspeichers unten den Normalfall sehen.
+    time.sleep(15.5)
 
     # /zustand: ohne kann wie bisher (keine HA-Anfrage), mit kann=ha Knoepfe und Anzeigen ohne Interna
     n0 = len(CALLS)
