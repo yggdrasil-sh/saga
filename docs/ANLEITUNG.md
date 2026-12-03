@@ -1927,7 +1927,7 @@ nacktes „weiter“ oder „Pause“ nur mit passendem Player im Raum, sonst be
 **Musik beim Zuhören leiser:** Hört das Display zu oder antwortet es, stellt Saga **spielende Player im selben Home-Assistant-Bereich
 wie das Display** auf 30 % ihrer Lautstärke und danach wieder zurück – nur, wenn niemand inzwischen selbst gedreht hat. Player ohne
 Lautstärke-Angabe (z. B. Apple TV) pausiert Saga stattdessen und setzt sie danach fort, wenn sie vorher spielten und niemand
-eingegriffen hat. Meldet das Display nichts mehr, geht es nach spätestens 45 Sekunden zurück; ist Home-Assistant dann nicht erreichbar, versucht Saga es bis zu eine Stunde lang weiter. Eine pausierte Wiedergabe setzt Saga nur bis 5 Minuten danach fort. Der Raumname des Displays (Einstellungen › Raumdisplays)
+eingegriffen hat. Meldet das Display nichts mehr, geht es nach spätestens 45 Sekunden zurück; ist Home Assistant dann nicht erreichbar, versucht Saga es bis zu einer Stunde lang weiter. Eine pausierte Wiedergabe setzt Saga nur bis 5 Minuten danach fort. Der Raumname des Displays (Einstellungen › Raumdisplays)
 muss genau dem Namen des Home-Assistant-Bereichs entsprechen (Groß-/Kleinschreibung und Umlaute egal); ist der Bereich eines Players
 oder der Raum unbekannt, fasst Saga ihn nicht an. Zwei Schalter je Display (Einstellungen › Assistent, ab Werk an): „Musik beim
 Zuhören leiser stellen“ und „Player ohne Lautstärkeregelung pausieren“. Nennst du einen Player ausdrücklich („Pause im Wohnzimmer“,

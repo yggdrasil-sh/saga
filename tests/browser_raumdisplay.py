@@ -15,7 +15,7 @@ Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat n
 - SHOTS=<ordner>: Bilder hell/dunkel, breit/schmal (raumdisplay-<breit|schmal>-<hell|dunkel>-<nachher|vorher>.png);
   VORHER=1: nur die Einstellungsseite ohne den neuen Bereich (Stand vor 2958) fuer die Vorher-Bilder.
 Python-Playwright (Chromium). Wegwerf-Konten rdw-*; raeumt auf. Umgebung wie die anderen Tests."""
-import base64, http.client, json, os, sys, time, urllib.parse
+import base64, http.client, json, os, re, sys, time, urllib.parse
 from itsdangerous import TimestampSigner
 from playwright.sync_api import sync_playwright
 import auth
@@ -189,7 +189,7 @@ def run(raum):
                     szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel)
                 elif not wide and scheme == "light":
                     szene_schmal(pg)
-                ha = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk", has_text="Home Assistant").first
+                ha = pg.locator(".hk-rd-card").first.locator("details.hk-rd-blk").filter(has=pg.locator("summary", has_text=re.compile(r"^Home Assistant$"))).first
                 ha.evaluate("e => e.open = true")
                 zl = ha.locator(".hk-rd-ha").first
                 zl.wait_for(timeout=10000)
