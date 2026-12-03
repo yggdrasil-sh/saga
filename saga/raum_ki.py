@@ -1010,6 +1010,9 @@ def w_medien(dev, lg, inp, st):
         raise _Fehler("Gerade ist kein Player " + ("pausiert." if befehl == "weiter" else "am Spielen."))
     if s == "mehrere":
         raise _Fehler("Mehrere Player kommen infrage: " + ", ".join(r["namen"]) + ". Frag die Person, welchen sie meint.")
+    if s == "frage_einer":
+        raise _Fehler("Nur " + r["player"] + (" (Bereich " + r["bereich"] + ")" if r["bereich"] else "") + " kommt infrage, steht aber nicht sicher "
+                      "in diesem Raum. Frag die Person, ob sie ihn meint, und nenne ihn dann mit player.")
     if s == "unbekannt":
         raise _Fehler("Diesen Player gibt es hier nicht.")
     raise _Fehler(r.get("fehler") or "Das hat gerade nicht geklappt.")
@@ -1356,6 +1359,11 @@ async def sprechen(dev, b):
     # Schnellweg (2964): eindeutige Listen-, Uhrzeit- und Timer-Saetze ohne Modell - vor Schluessel, SDK und Kontingent,
     # also auch ohne gueltigen Schluessel und bei leerem Tageskontingent. Rate-Limit und Zugang galten schon vorher.
     absicht = raum_schnell.erkennen(text, sprache)
+    if MEDIEN is not None:                      # 3051: offene Rueckfrage des Mediensteuerung ("Meinst du den ...?") - nur dieses Display
+        if absicht is not None:
+            MEDIEN.verwerfen_offen(dev["id"])   # ein neuer erkannter Satz erledigt sie
+        elif MEDIEN.hat_offen(dev["id"]):
+            absicht = {"art": "medien_antwort"}
     if absicht is not None:
         with _rate_lock:
             if dev["id"] in _laeuft:
@@ -1623,27 +1631,40 @@ def _ha_schnell(dev, absicht, st):
 
 
 def _medien_schnell(dev, absicht, st):
-    """3051: Pause/weiter/lauter/leiser/naechster/vorheriger Titel ohne Modell: Ziel ist der Player, der gerade spielt (bei
-    "weiter" der pausierte), bei mehreren der im Raum, sonst kurze Rueckfrage (das Display hoert dann zu, die Antwort
-    geht an die KI). Ohne Player, ohne Ziel bei Pause/weiter oder wenn HA nicht antwortet: KI (None)."""
+    """3051: Pause/weiter/lauter/leiser/naechster/vorheriger Titel ohne Modell. Stillschweigende Wahl: der passende Player im Raum des
+    Displays; sonst Rueckfrage ("Meinst du den X im Y?" bzw. "Welchen Player meinst du: A oder B?", das Display hoert zu, die Antwort -
+    "ja" oder der Name - kommt hier als art medien_antwort an); nichts passend: "Gerade laeuft nichts." / "Es ist nichts pausiert.".
+    Mitten im Gespraech gilt ein nacktes "Pause"/"weiter" nur mit Player im Raum, sonst (None) die KI. Ohne Player: KI."""
     if MEDIEN is None or not _ha_an(dev["uid"]) or not medien_spieler(dev):
         return None
-    befehl = absicht["befehl"]
-    ort = absicht.get("ort") or None
-    r = MEDIEN.steuern(dev, befehl, ort, st.get("ende"))
+    if absicht["art"] == "medien_antwort":
+        r = MEDIEN.antwort(dev, st["text"], st.get("ende"))
+        if r is None:
+            return None
+        befehl = None
+    else:
+        befehl = absicht["befehl"]
+        ort = absicht.get("ort") or None
+        r = MEDIEN.steuern(dev, befehl, ort, st.get("ende"), frage=True, gespraech=bool(st.get("gespraech")) and not ort)
     s = r["status"]
-    if s == "unbekannt":                        # ausdruecklich genannt, aber nicht fuer dieses Display freigegeben
-        return (t("{name} ist hier nicht freigegeben.", name=ort[:1].upper() + ort[1:]), "medien", {"fehler": "nicht_freigegeben"})
     if s == "ok":
-        return r["satz"], "medien", {"player": r["player"], "befehl": befehl}
+        return r["satz"], "medien", {"player": r["player"], **({"befehl": befehl} if befehl else {})}
+    if s == "ki":
+        return None
+    if s == "unbekannt" and not absicht.get("ort_fest"):
+        return None                             # "Weiter auf Montag": keine feste Ortsangabe und nichts getroffen - nicht unser Satz
+    if s == "unbekannt":                        # ausdruecklich genannt, aber nicht fuer dieses Display freigegeben
+        ort = absicht["ort"]
+        return (t("{name} ist hier nicht freigegeben.", name=ort[:1].upper() + ort[1:]), "medien", {"fehler": "nicht_freigegeben"})
     if s == "nichts":
-        if befehl in ("pausieren", "weiter"):
-            return None                         # "Pause", "weiter" koennen etwas anderes meinen: die KI entscheidet
-        return t("Gerade läuft nichts."), "medien", {"fehler": "nichts"}
+        return (t("Es ist nichts pausiert.") if befehl == "weiter" else t("Gerade läuft nichts.")), "medien", {"fehler": "nichts"}
+    if s == "frage_einer":
+        st["nachfrage"] = True
+        satz = t("Meinst du den {name} im {bereich}?", name=r["player"], bereich=r["bereich"]) if r["bereich"] else t("Meinst du den {name}?", name=r["player"])
+        return satz, "medien", {"nachfrage": True, "player": [r["player"]]}
     if s == "mehrere":
         st["nachfrage"] = True
-        return (t("Welchen Player meinst du: {namen}?", namen=_oder(r["namen"])), "medien",
-                {"nachfrage": True, "player": r["namen"]})
+        return (t("Welchen Player meinst du: {namen}?", namen=_oder(r["namen"])), "medien", {"nachfrage": True, "player": r["namen"]})
     return r.get("fehler") or t("Das hat gerade nicht geklappt."), "medien", {"fehler": s}
 
 
@@ -1665,7 +1686,7 @@ def schnell_ausfuehren(dev, absicht, st):
         return _theme_setzen(dev, absicht, st)
     if art == "ha":
         return _in_sprache("de", lambda: _ha_schnell(dev, absicht, st))
-    if art == "medien":
+    if art in ("medien", "medien_antwort"):
         return _in_sprache(st.get("sprache") or "de", lambda: _medien_schnell(dev, absicht, st))
     if art == "timer":
         try:
@@ -1747,7 +1768,8 @@ async def _schnellweg(dev, text, sprache, gid_in, absicht):
     dev = dict(dev, einstellungen=e)
     rid = secrets.token_hex(4)
     st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": False, "n_werkzeuge": 0,
-          "ende": time.monotonic() + GESAMT_S, "sprache": sprache}     # ohne Modellrunde danach: ganze Frist fuer HA
+          "ende": time.monotonic() + GESAMT_S, "sprache": sprache,
+          "gespraech": gespraech_holen(dev, gid_in)[0] is not None}      # laeuft gerade ein Gespraech (Folgemodus)? 3051     # ohne Modellrunde danach: ganze Frist fuer HA
     r = await run_in_threadpool(schnell_ausfuehren, dev, absicht, st)
     if r is None:
         return None

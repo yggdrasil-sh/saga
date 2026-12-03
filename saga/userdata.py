@@ -35,6 +35,8 @@ USER_TABLES = ("mem_vec",                                    # 2.6 (Bugs-DB 2581
 
 def delete_user_data(uid, drop_user=False):
     """drop_user=True: das Konto selbst in DERSELBEN Transaktion loeschen (Admin: Konto loeschen, BUG-042)."""
+    from saga import raum                     # 2956
+    raum.konto_vorher(uid)                   # 3051: Raumdisplay-Ducking zurueckstellen, solange die HA-Anbindung noch da ist
     userbackup.revoke_on_delete(uid)         # App-Passwort des persoenlichen Backup-Ziels in Nextcloud widerrufen
     nextcloud.revoke_on_delete(uid)          # Nextcloud-Dateien in Seiten: App-Passwort widerrufen, Vorschauen weg
     from saga import bookorbit

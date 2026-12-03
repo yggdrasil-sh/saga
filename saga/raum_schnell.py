@@ -387,7 +387,12 @@ def _m_woerter(s):
     return re.findall(r"[a-z0-9]+", s)
 
 
+# Ortsangabe am Ende: "im Wohnzimmer", "in der Kueche", "auf dem Apple TV", "am Fernseher" (fest: Praeposition + Artikel bzw. "im"/"am") -
+# ohne Artikel ("auf Bad Radio", "in 5 Minuten") nur als lose Angabe: sie zaehlt nur, wenn sie einen Player oder Raum dieses Displays trifft
 _M_ORT = {"de": "im in auf am bei", "en": "in on at", "es": "en"}
+_M_ORT_FEST = {"de": ({"im", "am"}, {"in", "auf", "bei"}), "en": (set(), {"in", "on", "at"}), "es": (set(), {"en"})}
+_M_ZEIT = frozenset("""minute minuten stunde stunden sekunde sekunden tag tagen woche wochen moment augenblick minute minutes hour hours
+second seconds day days week weeks minuto minutos hora horas segundo segundos dia dias semana semanas""".split())
 
 
 def _medien_kern(w, sprache):
@@ -412,14 +417,19 @@ def _medien_erkennen(s, sprache):
         return None
     befehl = _medien_kern(w, sprache)
     if befehl:
-        return {"art": "medien", "befehl": befehl, "ort": ""}
+        return {"art": "medien", "befehl": befehl, "ort": "", "ort_fest": False}
     art = set(_M_ART[sprache].split())
+    allein, mit_artikel = _M_ORT_FEST[sprache]
     for i, x in enumerate(w):
         if i and x in _M_ORT[sprache].split():
-            ort = [y for y in w[i + 1:] if y not in art]
+            rest = w[i + 1:]
+            ort = [y for y in rest if y not in art]
+            if not 0 < len(ort) <= 4 or any(y.isdigit() or y in _M_ZEIT for y in ort):
+                continue                                # "in 5 Minuten", "auf Montag 8": keine Ortsangabe
             befehl = _medien_kern(w[:i], sprache)
-            if befehl and 0 < len(ort) <= 4:
-                return {"art": "medien", "befehl": befehl, "ort": " ".join(ort)}
+            if befehl:
+                fest = x in allein or (x in mit_artikel and bool(rest) and rest[0] in art)
+                return {"art": "medien", "befehl": befehl, "ort": " ".join(ort), "ort_fest": fest}
     return None
 
 

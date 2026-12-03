@@ -383,6 +383,12 @@ def freigaben_geaendert(uid, did):
     _fire(uid, did, "freigaben")
 
 
+def konto_vorher(uid):
+    """VOR dem Loeschen eines Kontos (saga.userdata, noch mit HA-Anbindung): Hooks mit Grund "konto_vorher" - gedaempfte Player muessen
+    zurueck, solange Saga Home Assistant noch erreichen kann (raum_medien wartet kurz darauf)."""
+    _fire(uid, None, "konto_vorher")
+
+
 def konto_weg(uid):
     """Nach dem Loeschen eines Kontos (saga.userdata; die Zeilen loescht USER_TABLES): Hooks fuer alle seine Displays."""
     _fire(uid, None, "konto")

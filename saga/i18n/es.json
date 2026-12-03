@@ -6412,8 +6412,11 @@
  "Das kann dieser Player nicht.": "Este reproductor no puede hacer eso.",
  "Kein Bild.": "Sin imagen.",
  "Musik beim Zuhören leiser stellen": "Bajar la música al escuchar",
- "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.": "Mientras la pantalla escucha o responde, Saga baja el volumen de los reproductores que suenan en la misma área de Home Assistant que la pantalla (nombre de la sala = nombre del área) y después lo devuelve. Si alguien ha cambiado el volumen entretanto, se queda como lo dejó. Como máximo a los 45 segundos vuelve en cualquier caso.",
+ "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Meldet das Display nichts mehr, geht es nach spätestens 45 Sekunden zurück; ist Home-Assistant dann nicht erreichbar, versucht Saga es bis zu eine Stunde lang weiter. Pausierte Player setzt Saga nur bis 5 Minuten danach wieder fort.": "Mientras la pantalla escucha o responde, Saga baja el volumen de los reproductores que suenan en la misma área de Home Assistant que la pantalla (nombre de la sala = nombre del área) y después lo devuelve. Si alguien ha cambiado el volumen entretanto, se queda como lo dejó. Si la pantalla deja de informar, vuelve como máximo a los 45 segundos; si entonces no se puede llegar a Home Assistant, Saga sigue intentándolo hasta una hora. Los reproductores en pausa solo se reanudan hasta 5 minutos después.",
  "Player ohne Lautstärkeregelung pausieren": "Pausar reproductores sin control de volumen",
  "Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.": "Si un reproductor no informa de su volumen (p. ej. Apple TV), Saga lo pausa al escuchar y lo reanuda después, solo si antes estaba reproduciendo y nadie ha intervenido entretanto.",
- "{name} ist hier nicht freigegeben.": "{name} no está compartido aquí."
+ "{name} ist hier nicht freigegeben.": "{name} no está compartido aquí.",
+ "Es ist nichts pausiert.": "No hay nada en pausa.",
+ "Meinst du den {name} im {bereich}?": "¿Te refieres a {name} en {bereich}?",
+ "Meinst du den {name}?": "¿Te refieres a {name}?"
 }

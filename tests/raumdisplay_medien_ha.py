@@ -252,6 +252,19 @@ def run():
     time.sleep(2.5)
     ok("Jemand hat selbst auf 90 % gedreht: Saga stellt nicht zurueck", abs(state("media_player.universal")["attributes"]["volume_level"] - 0.9) < 0.011, state("media_player.universal")["attributes"].get("volume_level"))
     ok("Merker in den Einstellungen weg", "duck" not in (ha_einst(did) or {}), ha_einst(did))
+    # Probe der Pruefung: Sprachbefehl "lauter" waehrend des Duckings rechnet vom alten Wert, danach bleibt es dort
+    ha("POST", "/api/services/media_player/volume_set", {"entity_id": "media_player.universal", "volume_level": 0.6})
+    time.sleep(0.5)
+    call("POST", "/api/raum/v1/ducking", dtok, {"an": True})
+    warte(lambda: abs(state("media_player.universal")["attributes"]["volume_level"] - 0.18) < 0.011)
+    s, d = call("POST", "/api/raum/v1/sprache", dtok, {"text": "Lauter", "sprache": "de"})
+    ok(f"Echtes HA: 'Lauter' waehrend des Duckings -> 0.7 (alter Wert 0.6 + 0.1), nicht 0.28 ({d.get('sagen')})",
+       s == 200 and abs(state("media_player.universal")["attributes"]["volume_level"] - 0.7) < 0.011, (s, d, state("media_player.universal")["attributes"].get("volume_level")))
+    call("POST", "/api/raum/v1/ducking", dtok, {"an": False})
+    time.sleep(3.0)
+    ok("Echtes HA: nach dem Ende bleibt es bei 0.7 (kein Zurueckstellen auf 0.6)", abs(state("media_player.universal")["attributes"]["volume_level"] - 0.7) < 0.011,
+       state("media_player.universal")["attributes"].get("volume_level"))
+    ok("Merker weg", "duck" not in (ha_einst(did) or {}), ha_einst(did))
     # Sicherheitsnetz (SAGA_RAUM_DUCK_MAX_S=6 fuer diese Reihe)
     ha("POST", "/api/services/media_player/volume_set", {"entity_id": "media_player.universal", "volume_level": 0.6})
     time.sleep(0.5)

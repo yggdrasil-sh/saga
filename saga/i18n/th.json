@@ -6412,8 +6412,11 @@
  "Das kann dieser Player nicht.": "เครื่องเล่นนี้ทำสิ่งนั้นไม่ได้",
  "Kein Bild.": "ไม่มีภาพ",
  "Musik beim Zuhören leiser stellen": "ลดเสียงเพลงขณะฟัง",
- "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.": "ขณะที่จอกำลังฟังหรือตอบ Saga จะลดเสียงเครื่องเล่นที่กำลังเล่นอยู่ในพื้นที่ Home Assistant เดียวกับจอ (ชื่อห้อง = ชื่อพื้นที่) แล้วคืนระดับเสียงเดิมให้ หากมีคนปรับเสียงเองในระหว่างนั้น ก็จะคงไว้ตามที่ตั้ง อย่างช้าที่สุด 45 วินาทีเสียงจะกลับคืนเสมอ",
+ "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Meldet das Display nichts mehr, geht es nach spätestens 45 Sekunden zurück; ist Home-Assistant dann nicht erreichbar, versucht Saga es bis zu eine Stunde lang weiter. Pausierte Player setzt Saga nur bis 5 Minuten danach wieder fort.": "ขณะที่จอกำลังฟังหรือตอบ Saga จะลดเสียงเครื่องเล่นที่กำลังเล่นอยู่ในพื้นที่ Home Assistant เดียวกับจอ (ชื่อห้อง = ชื่อพื้นที่) แล้วคืนระดับเสียงเดิมให้ หากมีคนปรับเสียงเองในระหว่างนั้น ก็จะคงไว้ตามที่ตั้ง หากจอหยุดรายงาน เสียงจะกลับคืนภายใน 45 วินาทีอย่างช้าที่สุด ถ้าตอนนั้นเชื่อมต่อ Home Assistant ไม่ได้ Saga จะลองต่อไปได้นานถึงหนึ่งชั่วโมง เครื่องเล่นที่หยุดชั่วคราวจะเล่นต่อเฉพาะภายใน 5 นาที",
  "Player ohne Lautstärkeregelung pausieren": "หยุดเครื่องเล่นที่ไม่มีการปรับเสียงชั่วคราว",
  "Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.": "หากเครื่องเล่นไม่รายงานระดับเสียง (เช่น Apple TV) Saga จะหยุดชั่วคราวขณะฟังแล้วเล่นต่อภายหลัง เฉพาะเมื่อก่อนหน้านั้นกำลังเล่นและไม่มีใครแก้ไขเอง",
- "{name} ist hier nicht freigegeben.": "{name} ไม่ได้เปิดให้ใช้ที่นี่"
+ "{name} ist hier nicht freigegeben.": "{name} ไม่ได้เปิดให้ใช้ที่นี่",
+ "Es ist nichts pausiert.": "ไม่มีอะไรหยุดชั่วคราวอยู่",
+ "Meinst du den {name} im {bereich}?": "คุณหมายถึง {name} ใน {bereich} ใช่ไหม",
+ "Meinst du den {name}?": "คุณหมายถึง {name} ใช่ไหม"
 }

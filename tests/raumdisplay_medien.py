@@ -105,7 +105,7 @@ def mp(eid, name, state="playing", bits=MUSIK_BITS, **attr):
 STATES, CALLS = {}, []                                  # CALLS: (methode, pfad, tokenart, body)
 MODUS = {"tot": False}
 BILD = {}                                               # entity_id -> (status, content-type, body, extra Kopf)
-BEREICHE = {"media_player.k_laut": "Küche", "media_player.b_radio": "Bad", "media_player.p_ohne": "Küche", "media_player.p_ohnepause": "Küche",
+BEREICHE = {"media_player.musik": "Küche", "media_player.k_laut": "Küche", "media_player.b_radio": "Bad", "media_player.p_ohne": "Küche", "media_player.p_ohnepause": "Küche",
             "media_player.p_anders": "Bad"}
 FREMD_GEHOLT = []                                       # Pfade, die ausser den erlaubten Cover-Pfaden geholt wurden
 JETZT = lambda: time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())  # noqa: E731
@@ -608,7 +608,8 @@ def run():
     time.sleep(LESEN_WARTEN)
     n0 = len(CALLS)
     s, d, _ = sprich(dtok, "Pause")
-    ok("Nichts spielt: 'Pause' -> KI (503 nicht eingerichtet), kein Dienstaufruf", s == 503 and not services(n0), (s, d))
+    ok(f"Nichts spielt: 'Pause' -> ehrlich 'Gerade läuft nichts.' (nicht an die KI), kein Dienstaufruf ({d.get('sagen')})", s == 200 and d.get("sagen") == "Gerade läuft nichts."
+       and not services(n0), (s, d))
     s, d, _ = sprich(dtok, "Lauter")
     ok(f"Nichts spielt: 'Lauter' -> 'Gerade läuft nichts.' ({d.get('sagen')})", s == 200 and d.get("sagen") == "Gerade läuft nichts." and not services(n0), (s, d))
     n0 = len(CALLS)
@@ -666,8 +667,11 @@ def run():
     time.sleep(LESEN_WARTEN)
     n0 = len(CALLS)
     s, d, _ = sprich(tok_w, "Leiser")
-    ok(f"Nur noch einer spielt: der (auch ausserhalb des Raums) ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küche Lautsprecher ist leiser."
-       and len(services(n0)) == 1, (s, d))
+    ok(f"Nur noch einer spielt, aber woanders (Bereich Küche): Rueckfrage mit Bereich ({d.get('sagen')})", s == 200
+       and d.get("sagen") == "Meinst du den Küche Lautsprecher im Küche?" and not services(n0) and d.get("ki") is True, (s, d))
+    s, d, _ = sprich(tok_w, "ja")
+    ok(f"'ja' fuehrt den gemerkten Befehl aus ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küche Lautsprecher ist leiser." and len(services(n0)) == 1
+       and services(n0)[0][1].endswith("/volume_down"), (s, d))
     STATES["media_player.b_radio"]["state"] = "playing"
 
     # Werkzeug "medien" der KI (im Prozess, wie die Werkzeug-Schleife es ruft)
@@ -770,7 +774,7 @@ def run():
        warte(lambda: STATES["media_player.p_ohne"]["state"] == "paused") and not services(n1, "volume_set")
        and [json.loads(c[3])["entity_id"] for c in services(n1, "media_pause")] == ["media_player.p_ohne"]
        and all(STATES["media_player." + e_]["state"] == "playing" for e_ in ("p_ohnepause", "p_anders", "p_unbekannt")), [c[1:4:2] for c in services(n1)])
-    ok("Merker 'pause' in den Einstellungen", (einst_of(did_p).get("duck") or {}).get("sp", {}).get("media_player.p_ohne", {}).get("pause") is True, einst_of(did_p).get("duck"))
+    ok("Merker 'pause' in den Einstellungen", (einst_of(did_p).get("duck") or {}).get("sp", {}).get("media_player.p_ohne", {}).get("art") == "pause", einst_of(did_p).get("duck"))
     n1 = len(CALLS)
     rcall("POST", "/api/raum/v1/ducking", tok_p, {"an": False})
     ok("Ende: media_play, Player spielt wieder", warte(lambda: STATES["media_player.p_ohne"]["state"] == "playing") and len(services(n1, "media_play")) == 1, services(n1))
@@ -857,7 +861,7 @@ def run():
     s, d, _ = sprich(tok_w, "Pause im Keller")
     ok(f"Genannter Raum ohne Player in den Freigaben: ehrliche Antwort, nichts geschaltet ({d.get('sagen')})", s == 200 and d.get("sagen") == "Keller ist hier nicht freigegeben."
        and not services(n1), (s, d))
-    s, d, _ = sprich(tok_w, "Lauter auf Fremd")                          # existiert in HA, steht aber nicht in den Freigaben dieses Displays
+    s, d, _ = sprich(tok_w, "Lauter auf dem Fremd")                          # existiert in HA, steht aber nicht in den Freigaben dieses Displays
     ok(f"Genannter Player, der hier nicht freigegeben ist: bleibt gesperrt ({d.get('sagen')})", s == 200 and d.get("sagen") == "Fremd ist hier nicht freigegeben."
        and not services(n1), (s, d))
     s, d, _ = sprich(tok_p, "Pause auf Ohne")                            # "Ohne Wert" und "Ohne Wert Bad" passen, beide spielen
@@ -871,6 +875,255 @@ def run():
     dev_w = dict(dev, einstellungen=einst_of(did_w), raum="Wohnzimmer")
     r = de(raum_ki.ausfuehren, dev_w, lg, {"medien"}, [{"id": "t9", "name": "medien", "input": {"befehl": "lauter", "player": "radio"}}], stt2)[0]
     ok("KI-Werkzeug mit Teilname 'radio' (kein Bereich noetig)", not r.get("is_error") and json.loads(services(n1)[-1][3])["entity_id"] == "media_player.b_radio", r)
+
+    # --- Nachbesserungen 3051 (Pruefung): Sprachbefehl waehrend des Duckings, Zeitgrenzen, zwei Displays, Konto loeschen ---
+    def aus_ausser(*bleiben):
+        for e_ in ("p_ohne", "p_ohnepause", "p_anders", "p_unbekannt"):
+            if e_ not in bleiben:
+                STATES["media_player." + e_]["state"] = "off"
+    did_v, tok_v = raum.anlegen(A, "Lautstaerke", "Küche")
+    fg_put(A, did_v, {"ha_anzeigen": [{"name": "Küche Lautsprecher", "entity_id": "media_player.k_laut"}]})
+    STATES["media_player.k_laut"].update(state="playing")
+    STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.6
+    rcall("POST", "/api/raum/v1/ducking", tok_v, {"an": True})
+    warte(lambda: abs(vol("media_player.k_laut") - 0.18) < 0.001)
+    s, d, _ = sprich(tok_v, "Lauter")
+    ok(f"Lauter waehrend des Duckings rechnet vom alten Wert (0.6 + 0.1), nicht vom leisen ({d.get('sagen')})", s == 200 and abs(vol("media_player.k_laut") - 0.7) < 0.001, (s, d, vol("media_player.k_laut")))
+    ok("... der Merker ist weg (Einstellungen)", warte(lambda: "duck" not in (einst_of(did_v) or {})), einst_of(did_v))
+    rcall("POST", "/api/raum/v1/ducking", tok_v, {"an": False})
+    time.sleep(2.0)
+    ok("Ende des Duckings stellt NICHT auf 0.6 zurueck: der Nutzer hat entschieden, es bleibt 0.7", abs(vol("media_player.k_laut") - 0.7) < 0.001, vol("media_player.k_laut"))
+    STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.6
+    rcall("POST", "/api/raum/v1/ducking", tok_v, {"an": True})
+    warte(lambda: abs(vol("media_player.k_laut") - 0.18) < 0.001)
+    s, d, _ = sprich(tok_v, "Leiser")
+    ok(f"Leiser waehrend des Duckings: 0.6 - 0.1 = 0.5 ({d.get('sagen')})", s == 200 and abs(vol("media_player.k_laut") - 0.5) < 0.001, (s, d, vol("media_player.k_laut")))
+    rcall("POST", "/api/raum/v1/ducking", tok_v, {"an": False})
+    time.sleep(1.5)
+    STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.6
+
+    # pause-geduckt: Pause/weiter/naechstes
+    did_pp, tok_pp = raum.anlegen(A, "Pause Sprache", "Küche")
+    fg_put(A, did_pp, {"ha_anzeigen": [{"name": "Ohne Wert", "entity_id": "media_player.p_ohne"}]})
+    def pause_duck(tk):
+        aus_ausser("p_ohne")
+        STATES["media_player.p_ohne"]["state"] = "playing"
+        time.sleep(LESEN_WARTEN)
+        rcall("POST", "/api/raum/v1/ducking", tk, {"an": True})
+        return warte(lambda: STATES["media_player.p_ohne"]["state"] == "paused")
+    time.sleep(LESEN_WARTEN)                                                                # (ein Zwischenspeicher-Treffer verdeckt die Pause)
+    warte(lambda: medium(zustand(tok_pp)[1], "Ohne Wert")["erreichbar"], 70, 3.0)          # nach dem HA-Ausfall oben haelt /zustand bis zu 60 s Pause
+    ok("Vorbereitung: p_ohne fuers Ducking pausiert", pause_duck(tok_pp))
+    s, z, _ = zustand(tok_pp)
+    ok("/zustand: geduckt true fuer den von Saga pausierten Player", medium(z, "Ohne Wert")["geduckt"] is True and medium(z, "Ohne Wert")["zustand"] == "paused", medium(z, "Ohne Wert"))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tok_pp, "Pause")
+    ok(f"'Pause' bei pausiertem Ducking-Player: gilt als spielend, bleibt pausiert, kein neuer Befehl ({d.get('sagen')})", s == 200 and d.get("sagen") == "Ohne Wert ist pausiert."
+       and not services(n1), (s, d, services(n1)))
+    rcall("POST", "/api/raum/v1/ducking", tok_pp, {"an": False})
+    time.sleep(1.5)
+    ok("... am Ende KEIN Fortsetzen (der Nutzer wollte Pause)", STATES["media_player.p_ohne"]["state"] == "paused" and not services(n1, "media_play"), services(n1))
+    ok("pause_duck 2", pause_duck(tok_pp))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tok_pp, "Weiter")
+    ok(f"'Weiter' setzt fort ({d.get('sagen')})", s == 200 and len(services(n1, "media_play")) == 1 and STATES["media_player.p_ohne"]["state"] == "playing", (s, d))
+    rcall("POST", "/api/raum/v1/ducking", tok_pp, {"an": False})
+    time.sleep(1.5)
+    ok("... am Ende kein zweites media_play (Merker weg)", len(services(n1, "media_play")) == 1, services(n1))
+    ok("pause_duck 3", pause_duck(tok_pp))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tok_pp, "Nächstes Lied")
+    ok(f"'Nächstes Lied' wirkt auf den pausierten Ducking-Player ({d.get('sagen')})", s == 200 and len(services(n1, "media_next_track")) == 1, (s, d))
+    rcall("POST", "/api/raum/v1/ducking", tok_pp, {"an": False})
+    ok("... Merker bleibt: am Ende Fortsetzen wie gehabt", warte(lambda: STATES["media_player.p_ohne"]["state"] == "playing"), services(n1))
+
+    # Zeitgrenzen beim Aufholen (Fortsetzen nur bis 5 min, Lautstaerke bis 1 h)
+    for alter, erwartet in ((100, "playing"), (400, "paused")):
+        STATES["media_player.p_ohne"]["state"] = "paused"
+        set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.p_ohne": {"art": "pause", "name": "x", "am": time.time() - alter}}}})
+        raum_medien.aufholen()
+        ok(f"Aufholen: Pause-Merker {alter} s alt -> {'fortgesetzt' if erwartet == 'playing' else 'verworfen, nicht fortgesetzt'}", STATES["media_player.p_ohne"]["state"] == erwartet
+           and "duck" not in einst_of(did_k), (STATES["media_player.p_ohne"]["state"], einst_of(did_k)))
+    for alter, erwartet in ((1000, 0.6), (4000, 0.18)):
+        STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.18
+        set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.k_laut": {"art": "pegel", "alt": 0.6, "gesetzt": 0.18, "name": "x", "am": time.time() - alter}}}})
+        raum_medien.aufholen()
+        ok(f"Aufholen: Lautstaerke-Merker {alter} s alt -> {erwartet}", abs(vol("media_player.k_laut") - erwartet) < 0.001 and "duck" not in einst_of(did_k), vol("media_player.k_laut"))
+    STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.6
+
+    # zwei Displays im selben Raum: Player nur einmal angefasst, zurueck erst vom letzten
+    did_z1, tok_z1 = raum.anlegen(A, "Zwei a", "Küche")
+    did_z2, tok_z2 = raum.anlegen(A, "Zwei b", "Küche")
+    for di in (did_z1, did_z2):
+        fg_put(A, di, {"ha_anzeigen": [{"name": "Ohne Wert", "entity_id": "media_player.p_ohne"}]})
+    aus_ausser("p_ohne")
+    STATES["media_player.p_ohne"]["state"] = "playing"
+    time.sleep(LESEN_WARTEN)
+    n1 = len(CALLS)
+    rcall("POST", "/api/raum/v1/ducking", tok_z1, {"an": True})
+    rcall("POST", "/api/raum/v1/ducking", tok_z2, {"an": True})
+    warte(lambda: STATES["media_player.p_ohne"]["state"] == "paused")
+    time.sleep(1.5)
+    ok("Zwei Displays: genau ein media_pause", len(services(n1, "media_pause")) == 1, services(n1))
+    rcall("POST", "/api/raum/v1/ducking", tok_z1, {"an": False})
+    time.sleep(2.0)
+    ok("Erstes Display fertig: noch kein Fortsetzen (das zweite hoert zu)", STATES["media_player.p_ohne"]["state"] == "paused" and not services(n1, "media_play"), services(n1))
+    rcall("POST", "/api/raum/v1/ducking", tok_z2, {"an": False})
+    ok("Zweites Display fertig: genau ein media_play", warte(lambda: STATES["media_player.p_ohne"]["state"] == "playing") and len(services(n1, "media_play")) == 1, services(n1))
+    # nichts gedaempft -> keine Schreibzugriffe auf den Merker
+    schreib = []
+    orig_schreiben = raum_medien._duck_schreiben
+    raum_medien._duck_schreiben = lambda *a: schreib.append(a)
+    try:
+        did_leer, _t = raum.anlegen(A, "Leer", "Küche")
+        dev_leer = {"id": did_leer, "uid": A, "name": "Nix", "raum": "Küche", "einstellungen": einst_of(did_leer), "kann": frozenset()}
+        raum_medien.melden(dev_leer, True)
+        time.sleep(1.5)
+        raum_medien.melden(dev_leer, False)
+        time.sleep(1.5)
+    finally:
+        raum_medien._duck_schreiben = orig_schreiben
+    ok("Nichts gedaempft: kein UPDATE des Merkers", schreib == [], schreib)
+    # Konto loeschen: Ducking wird VOR dem Loeschen der HA-Anbindung zurueckgestellt
+    auth.create_user("rmd-carl", PW, "Raum Medien C")
+    call("PUT", "/api/settings/ha", "rmd-carl", {"url": U1, "token": TOK_ADMIN})
+    did_c3, tok_c3 = raum.anlegen("rmd-carl", "Carl", "Küche")
+    fg_put("rmd-carl", did_c3, {"ha_anzeigen": [{"name": "Küche Lautsprecher", "entity_id": "media_player.k_laut"}]})
+    STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.6
+    STATES["media_player.k_laut"]["state"] = "playing"
+    raum_medien.melden({"id": did_c3, "uid": "rmd-carl", "name": "Carl", "raum": "Küche", "einstellungen": einst_of(did_c3), "kann": frozenset()}, True)
+    warte(lambda: abs(vol("media_player.k_laut") - 0.18) < 0.001)
+    from saga.userdata import delete_user_data
+    delete_user_data("rmd-carl", drop_user=True)
+    ok("Konto loeschen: der Player ist danach wieder auf 0.6 (Hook lief vor dem Loeschen der HA-Zeile)", abs(vol("media_player.k_laut") - 0.6) < 0.001, vol("media_player.k_laut"))
+    # Schnellweg: lose Ortsangabe ohne Treffer ist nicht unser Satz
+    n1 = len(CALLS)
+    s, d, _ = sprich(tok_u, "Weiter in 5 Minuten")
+    ok("'Weiter in 5 Minuten': kein Medien-Schnellweg (KI, hier nicht eingerichtet -> 503), nichts geschaltet", s == 503 and not services(n1), (s, d))
+    s, d, _ = sprich(tok_u, "Pause auf Montag")
+    ok("'Pause auf Montag' (lose Ortsangabe, trifft nichts): an die KI statt 'nicht freigegeben'", s == 503 and not services(n1), (s, d))
+    ok("Erkennung: 'Weiter in 5 Minuten' kein Medien-Satz, 'im Wohnzimmer' feste, 'auf Bad Radio' lose Ortsangabe",
+       raum_schnell.erkennen("Weiter in 5 Minuten") is None and raum_schnell.erkennen("Pause im Wohnzimmer")["ort_fest"] is True
+       and raum_schnell.erkennen("Pause auf Bad Radio")["ort_fest"] is False)
+
+    # --- Stillschweigende Wahl (Variante B): eigener Raum, einer woanders, mehrere woanders, nichts; Rueckfrage und "ja" ---
+    NAMEN = {"media_player.k_laut": "Küche Lautsprecher", "media_player.b_radio": "Bad Radio"}
+
+    def disp(raum_n, eids, u=A):
+        di, tk = raum.anlegen(u, "VB " + secrets.token_hex(2), raum_n)
+        fg_put(u, di, {"ha_anzeigen": [{"name": NAMEN[e], "entity_id": e} for e in eids]})
+        return di, tk
+
+    def zust(**kw):                                                      # k_laut/b_radio -> Zustand, danach Zwischenspeicher abwarten
+        for e_, v in kw.items():
+            STATES["media_player." + e_]["state"] = v
+        time.sleep(LESEN_WARTEN)
+    zust(k_laut="playing", b_radio="off")
+    di_b1, tk_b1 = disp("Wohnzimmer", list(NAMEN))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b1, "Pause")
+    ok(f"Einer woanders (Küche, Display Wohnzimmer): Rueckfrage 'Meinst du den ... im Küche?', Folgemodus (ki), nichts geschaltet ({d.get('sagen')})", s == 200
+       and d.get("sagen") == "Meinst du den Küche Lautsprecher im Küche?" and d.get("ki") is True and d.get("weiter_zuhoeren") is True and not services(n1), (s, d))
+    s, d, _ = sprich(tk_b1, "Ja")
+    ok(f"'Ja': Pause wird ausgefuehrt ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küche Lautsprecher ist pausiert." and len(services(n1, "media_pause")) == 1, (s, d))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b1, "Ja")
+    ok("Zweites 'Ja' ohne Rueckfrage: keine Antwort, geht an die KI (503), nichts geschaltet", s == 503 and not services(n1), (s, d))
+    # nein / anderer Satz / Zeitablauf / anderes Display
+    zust(k_laut="playing")
+    di_b2, tk_b2 = disp("Wohnzimmer", list(NAMEN))
+    di_b3, tk_b3 = disp("Wohnzimmer", list(NAMEN))
+    n1 = len(CALLS)
+    sprich(tk_b2, "Pause")
+    s, d, _ = sprich(tk_b2, "Nein")
+    ok("'Nein': Rueckfrage verworfen, 'Nein' geht normal weiter (KI, 503), nichts geschaltet", s == 503 and not services(n1), (s, d))
+    s, d, _ = sprich(tk_b2, "Ja")
+    ok("... ein spaeteres 'Ja' trifft nichts mehr", s == 503 and not services(n1), (s, d))
+    sprich(tk_b3, "Pause")
+    s, d, _ = sprich(tk_b3, "Wie spät ist es")
+    ok("Anderer erkannter Satz erledigt die Rueckfrage (Uhrzeit wird beantwortet)", s == 200 and "Uhr" in d.get("sagen", ""), (s, d))
+    s, d, _ = sprich(tk_b3, "Ja")
+    ok("... danach trifft 'Ja' nichts", s == 503 and not services(n1), (s, d))
+    di_b4, tk_b4 = disp("Wohnzimmer", list(NAMEN))
+    sprich(tk_b4, "Pause")
+    time.sleep(raum_medien.OFFEN_S + 0.8)
+    s, d, _ = sprich(tk_b4, "Ja")
+    ok("Zeitablauf: 'Ja' nach der Frist trifft nichts", s == 503 and not services(n1), (s, d))
+    di_b5, tk_b5 = disp("Wohnzimmer", list(NAMEN))
+    di_b6, tk_b6 = disp("Wohnzimmer", list(NAMEN))
+    sprich(tk_b5, "Pause")
+    s, d, _ = sprich(tk_b6, "Ja")
+    ok("Anderes Display kann die Rueckfrage nicht beantworten", s == 503 and not services(n1), (s, d))
+    s, d, _ = sprich(tk_b5, "Ja")
+    ok("... das fragende Display schon", s == 200 and len(services(n1, "media_pause")) == 1, (s, d))
+    # Freigabe zwischen Frage und Antwort entzogen: nichts geschaltet
+    zust(k_laut="playing")
+    di_b7, tk_b7 = disp("Wohnzimmer", list(NAMEN))
+    sprich(tk_b7, "Pause")
+    set_einst(di_b7, {"ha_anzeigen": []})
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b7, "Ja")
+    ok("Freigabe vor dem 'Ja' entzogen: nichts geschaltet", not services(n1), (s, d))
+    # Benutzer-Token (kein Bereich bekannt): Rueckfrage nur mit Namen
+    zust(k_laut="off", b_radio="playing")
+    di_b8, tk_b8 = disp("Küche", list(NAMEN), u=BB)
+    s, d, _ = sprich(tk_b8, "Leiser")
+    ok(f"Bereich unbekannt: Rueckfrage nur mit dem Namen ({d.get('sagen')})", s == 200 and d.get("sagen") == "Meinst du den Bad Radio?", (s, d))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b8, "genau")
+    ok("'genau' zaehlt als Ja", s == 200 and len(services(n1, "volume_down")) == 1, (s, d))
+    # mehrere woanders: Name oder Raum loest aus
+    zust(k_laut="playing", b_radio="playing")
+    di_b9, tk_b9 = disp("Wohnzimmer", list(NAMEN))
+    di_b10, tk_b10 = disp("Wohnzimmer", list(NAMEN))
+    di_b11, tk_b11 = disp("Wohnzimmer", list(NAMEN))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b9, "Pause")
+    ok(f"Mehrere woanders: 'Welchen Player meinst du: A oder B?' ({d.get('sagen')})", s == 200 and d.get("sagen") == "Welchen Player meinst du: Küche Lautsprecher oder Bad Radio?"
+       and d.get("ki") is True and not services(n1), (s, d))
+    s, d, _ = sprich(tk_b9, "Bad Radio")
+    ok(f"Antwort mit dem Namen loest aus ({d.get('sagen')})", s == 200 and d.get("sagen") == "Bad Radio ist pausiert." and [json.loads(c[3])["entity_id"] for c in services(n1, "media_pause")] == ["media_player.b_radio"], (s, d))
+    zust(b_radio="playing")
+    sprich(tk_b10, "Pause")
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b10, "im Küche")
+    ok(f"Antwort mit dem Raum (HA-Bereich) loest aus ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küche Lautsprecher ist pausiert.", (s, d))
+    zust(k_laut="playing")
+    sprich(tk_b11, "Pause")
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b11, "Keller")
+    ok("Antwort, die keinen der beiden trifft: keine Aktion, normal weiter (KI, 503)", s == 503 and not services(n1), (s, d))
+    # nichts laeuft
+    zust(k_laut="off", b_radio="off")
+    di_b12, tk_b12 = disp("Wohnzimmer", list(NAMEN))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_b12, "Pause")
+    ok(f"Nichts laeuft: 'Gerade läuft nichts.' ({d.get('sagen')})", s == 200 and d.get("sagen") == "Gerade läuft nichts." and not services(n1), (s, d))
+    s, d, _ = sprich(tk_b12, "Weiter")
+    ok(f"Nichts pausiert: 'Es ist nichts pausiert.' ({d.get('sagen')})", s == 200 and d.get("sagen") == "Es ist nichts pausiert." and not services(n1), (s, d))
+    s, d, _ = sprich(tk_b12, "Lauter")
+    ok("Nichts laeuft, 'Lauter': 'Gerade läuft nichts.'", s == 200 and d.get("sagen") == "Gerade läuft nichts.", (s, d))
+    # Gespraech/Folgemodus: nacktes Pause/weiter nur mit Player im Raum, sonst KI ohne Rueckfrage; mit Ort immer der Medienweg
+    zust(k_laut="playing", b_radio="off")
+    di_g1, tk_g1 = disp("Wohnzimmer", list(NAMEN))
+    di_g2, tk_g2 = disp("Küche", list(NAMEN))
+    s, d0, _ = sprich(tk_g1, "Wie spät ist es")
+    gid1 = d0.get("gespraech")
+    s, d0, _ = sprich(tk_g2, "Wie spät ist es")
+    gid2 = d0.get("gespraech")
+    ok("Gespraechskennungen vorhanden", bool(gid1) and bool(gid2), (gid1, gid2))
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_g1, "Pause", gespraech=gid1)
+    ok("Folgemodus, nur ein Player woanders: nacktes 'Pause' geht an die KI (503), keine Rueckfrage, nichts geschaltet", s == 503 and not services(n1), (s, d))
+    s, d, _ = sprich(tk_g1, "Pause im Küche", gespraech=gid1)
+    ok(f"Folgemodus mit Ortsangabe: Medienweg ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küche Lautsprecher ist pausiert." and len(services(n1, "media_pause")) == 1, (s, d))
+    zust(k_laut="playing")
+    n1 = len(CALLS)
+    s, d, _ = sprich(tk_g2, "Pause", gespraech=gid2)
+    ok(f"Folgemodus mit Player im eigenen Bereich: direkt ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küche Lautsprecher ist pausiert." and len(services(n1, "media_pause")) == 1, (s, d))
+    zust(k_laut="playing")
+    s, d, _ = sprich(tk_g1, "Lauter", gespraech=gid1)
+    ok(f"Folgemodus gilt nur fuer nacktes Pause/weiter: 'Lauter' fragt nach ({d.get('sagen')})", s == 200 and d.get("sagen") == "Meinst du den Küche Lautsprecher im Küche?", (s, d))
 
     # Randfaelle der Auswahl
     n1 = len(CALLS)
@@ -928,22 +1181,22 @@ def run():
     ok("Ducking mit Sitzung statt Display-Token -> abgelehnt", s in (401, 403), (s, d))
     # Neustart: Merker in den Einstellungen, Server-Prozess weg -> aufholen
     STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.18
-    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.k_laut": {"alt": 0.6, "gesetzt": 0.18, "name": "Küche Lautsprecher"}}}})
+    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.k_laut": {"art": "pegel", "alt": 0.6, "gesetzt": 0.18, "name": "Küche Lautsprecher", "am": time.time()}}}})
     raum_medien.aufholen()
     ok("Aufholen nach Neustart: alter Wert zurueck, Merker weg", abs(vol("media_player.k_laut") - 0.6) < 0.001 and "duck" not in einst_of(did_k), (vol("media_player.k_laut"), einst_of(did_k)))
     STATES["media_player.k_laut"]["attributes"]["volume_level"] = 0.77
-    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.k_laut": {"alt": 0.6, "gesetzt": 0.18, "name": "x"}}}})
+    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.k_laut": {"art": "pegel", "alt": 0.6, "gesetzt": 0.18, "name": "x", "am": time.time()}}}})
     raum_medien.aufholen()
     ok("Aufholen: Lautstaerke weicht ab (jemand hat gedreht) -> bleibt, Merker weg", vol("media_player.k_laut") == 0.77 and "duck" not in einst_of(did_k), vol("media_player.k_laut"))
     STATES["media_player.p_ohne"]["state"] = "paused"
-    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.p_ohne": {"pause": True, "name": "x"}}}})
+    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.p_ohne": {"art": "pause", "name": "x", "am": time.time()}}}})
     raum_medien.aufholen()
     ok("Aufholen nach Neustart: pausierter Player wird fortgesetzt, Merker weg", STATES["media_player.p_ohne"]["state"] == "playing" and "duck" not in einst_of(did_k), einst_of(did_k))
     STATES["media_player.p_ohne"]["state"] = "off"
-    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.p_ohne": {"pause": True, "name": "x"}}}})
+    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"media_player.p_ohne": {"art": "pause", "name": "x", "am": time.time()}}}})
     raum_medien.aufholen()
     ok("Aufholen: Player nicht mehr 'paused' -> nicht fortgesetzt", STATES["media_player.p_ohne"]["state"] == "off" and "duck" not in einst_of(did_k))
-    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"lock.haustuer": {"alt": 1.0, "gesetzt": 0.0, "name": "x"}, "media_player.k_laut": "kaputt"}}})
+    set_einst(did_k, {"duck": {"am": time.time(), "sp": {"lock.haustuer": {"art": "pegel", "alt": 1.0, "gesetzt": 0.0, "name": "x", "am": time.time()}, "media_player.k_laut": "kaputt"}}})
     n1 = len(CALLS)
     raum_medien.aufholen()
     ok("Aufholen: manipulierter Merker (Schloss, kaputter Eintrag) ruft nichts auf und wird geloescht", not services(n1) and "duck" not in einst_of(did_k), einst_of(did_k))
@@ -966,7 +1219,7 @@ def run():
     f1.shutdown()
 
 
-LESEN_WARTEN = 4.3                                      # LESEN_S der Zwischenspeicher + Reserve
+LESEN_WARTEN = float(os.environ.get("SAGA_RAUM_MEDIEN_LESEN_S") or 4.0) + 0.3                                      # LESEN_S der Zwischenspeicher + Reserve
 DUCK_MAX = float(os.environ.get("SAGA_RAUM_DUCK_MAX_S") or 6)
 DUCK_ZEIT_HA_TOT = 5.0
 BASE_HOSTS = ""

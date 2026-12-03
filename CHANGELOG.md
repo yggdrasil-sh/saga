@@ -31,7 +31,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   freigegebene Player im selben HA-Bereich (Raumname = Bereichsname, sonst nichts): mit Lautstärke auf 30 % und zurück, ohne
   `volume_level` (Apple TV) pausieren und fortsetzen – nur, wenn niemand selbst eingegriffen hat; Sicherheitsnetz 45 s, übersteht einen
   Neustart; zwei Schalter je Display (`GET/PUT /api/settings/raum/{id}/ducking` und `…/ducking_pause`). Ausdrücklich genannte Player
-  („Pause im Wohnzimmer“) nimmt Saga auch ohne Bereich, wenn sie für dieses Display freigegeben sind. Neue Reihen `tests/raumdisplay_medien.py` und `tests/raumdisplay_medien_ha.py` (gegen ein
+  („Pause im Wohnzimmer“) nimmt Saga auch ohne Bereich, wenn sie für dieses Display freigegeben sind. Stillschweigende Wahl: ein Player im Raum → sofort; einer woanders → Rückfrage „Meinst du den X?“ und erst auf „ja“ (30 s,
+  nur dieses Display, Folgemodus); mehrere → „Welchen …?“; nichts → „Gerade läuft nichts.“. Während eines Duckings gelten „lauter/leiser/Pause/weiter“
+  für die Musik von vorher (Merker entfällt); Fortsetzen nur bis 5 min, Lautstärke bis 1 h später; zwei Displays fassen einen Player nur einmal an;
+  Ducking-Rückstellung vor dem Löschen des Kontos. Neue Reihen `tests/raumdisplay_medien.py` und `tests/raumdisplay_medien_ha.py` (gegen ein
   echtes Home Assistant mit der demo-Integration, `tools/testumgebung/ha_test.sh`).
 - **Raumdisplays: Hinweis „Was passiert mit dem Gesagten?“ und eigener Anleitungsabschnitt (2969):** In den
   Einstellungen unter Raumdisplays steht aufklappbar, wohin Ton und Text gehen: Die Sprache wird auf dem Display erkannt;

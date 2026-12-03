@@ -1449,15 +1449,25 @@ SVG, kein HTML), 5 Minuten zwischengespeichert, höchstens 30 Bilder je Display 
 **Sprache:** „Pause“, „weiter“, „lauter“, „leiser“, „nächstes Lied“, „vorheriges Lied“ (und Varianten, auch auf Englisch
 und Spanisch: „pause the music“, „resume“, „louder“, „next song“, „pausa“, „sube el volumen“, „siguiente canción“) laufen über
 den Schnellweg (`art: medien`) und als Werkzeug `medien` (Befehl und optional der Name eines Players) der KI. **Stillschweigende
-Wahl** (ohne Ortsangabe): der Player, der gerade spielt (bei „weiter“ der pausierte); spielen mehrere, der im Raum des Displays –
-HA-Bereich des Players (`POST /api/template` mit `area_name()`, braucht einen Admin-Token) **exakt** gleich dem Raumnamen des
-Displays (normalisiert: Groß/Klein, Umlaute, Leerzeichen; kein Teilstring, kein Raten über den Namen); ist der Bereich unbekannt,
-fragt Saga kurz nach („Welchen Player meinst du: A oder B?“, `ki: true`, das Display hört im Folgemodus weiter zu). **Ausdrücklich
-genannt** („Pause im Wohnzimmer“, „lauter auf dem Apple TV“, `pause in the kitchen`): jeder Player **dieses Displays**, dessen Name
-oder HA-Bereich zum Genannten passt – auch ohne bekannten Bereich; mehrdeutig → der spielende, sonst Rückfrage; steht nichts Passendes
-in den Freigaben dieses Displays: „X ist hier nicht freigegeben.“ (nicht Freigegebenes bleibt gesperrt). Gibt es keine Player oder ist
-bei „Pause“/„weiter“ nichts am Spielen, geht der Satz wie bisher an die KI; „lauter“ usw. sagen „Gerade läuft nichts.“ Das Werkzeug
-gibt dem Modell nie Titel oder Texte aus HA.
+Wahl** (ohne Ortsangabe), zählende Player = spielend (bei „weiter“ pausiert; von Saga fürs Ducking pausierte gelten als spielend):
+1. Einer im Raum des Displays (HA-Bereich des Players, `POST /api/template` mit `area_name()`, braucht einen Admin-Token, **exakt**
+   gleich dem Raumnamen, normalisiert; kein Teilstring) → sofort. Mehrere im Raum → „Welchen Player meinst du: A oder B?“.
+2. Keiner im Raum, genau **einer** woanders oder ohne bekannten Bereich → Rückfrage „Meinst du den X im Y?“ (ohne Bereich: „Meinst du den
+   X?“), erst auf „ja“ (ja, jo, genau, klar, yes, sí …) handelt Saga. Mehrere woanders → „Welchen Player meinst du: A oder B?“, die
+   Antwort mit Namen oder Raum löst aus. Keiner → „Gerade läuft nichts.“ bzw. bei „weiter“ „Es ist nichts pausiert.“ (nicht an die KI).
+3. Die Rückfrage merkt sich Saga je Display 30 s (nur dasselbe Display kann antworten, einmal); die Antwort kommt mit `ki: true`
+   und `weiter_zuhoeren: true`, das Display hört im Folgemodus zu. „Nein“, ein anderer Satz oder Zeitablauf verwerfen sie, der Satz
+   wird normal verarbeitet. Die Ausführung nach „ja“ prüft Freigaben und Funktionen neu.
+4. Mitten im Gespräch (`gespraech` gültig, Folgemodus) gilt ein nacktes „Pause“/„weiter“ nur, wenn im eigenen Bereich ein passender Player
+   läuft bzw. pausiert ist; sonst geht der Satz ohne Rückfrage an die KI. Mit Ortsangabe gilt immer der Medienweg.
+
+**Ausdrücklich genannt** (feste Ortsangabe „im/in der/auf dem …“, sonst nur, wenn der Rest einen Player oder Raum dieses Displays
+trifft – „Weiter in 5 Minuten“ ist keine; „Pause im Wohnzimmer“, „lauter auf dem Apple TV“, `pause in the kitchen`): jeder Player
+**dieses Displays**, dessen Name oder HA-Bereich zum Genannten passt – auch ohne bekannten Bereich; mehrdeutig → der spielende, sonst
+Rückfrage; steht nichts Passendes in den Freigaben dieses Displays: „X ist hier nicht freigegeben.“ (nicht Freigegebenes bleibt
+gesperrt). Gibt es keine Player, geht der Satz wie bisher an die KI. Während eines Duckings gilt „lauter/leiser“ für den gemerkten
+alten Wert (der Merker entfällt danach), ein von Saga pausierter Player zählt als spielend („Pause“ lässt ihn pausiert, „weiter“
+setzt fort). Das Werkzeug gibt dem Modell nie Titel oder Texte aus HA und nennt bei Unklarheit die infrage kommenden Namen.
 
 **Ducking:** Beim Wake Word und beim Antippen des Mikros meldet das Display `POST /ducking {"an": true}` (alle 15 s erneut,
 solange Zuhören, Denken und Antwort laufen), nach dem Ende der Antwort `{"an": false}`. Saga antwortet sofort; ein Hintergrundfaden
@@ -1465,7 +1475,7 @@ beruehrt **nur spielende, für dieses Display freigegebene Player im selben HA-B
 Template, Raumname des Displays exakt gleich; Bereich oder Raum unbekannt → nichts). Mit `volume_level` und `VOLUME_SET`: `volume_set`
 auf 30 % (mindestens 5 %, nie lauter als vorher), alter Wert gemerkt. **Ohne** `volume_level` (z. B. Apple TV): `media_pause`, wenn
 `PAUSE` und `PLAY` in `supported_features` stehen und er `playing` war; danach `media_play`. Nie schrittweise `volume_up/down`. Zurück
-am Ende der Antwort – Lautstärke nur, wenn sie noch der von Saga gesetzte Wert ist, Wiedergabe nur, wenn der Player noch `paused` ist
+am Ende der Antwort (Fortsetzen nur bis 5 min, Lautstärke bis 1 h nach dem Ducking) – Lautstärke nur, wenn sie noch der von Saga gesetzte Wert ist, Wiedergabe nur, wenn der Player noch `paused` ist
 (sonst hat jemand selbst eingegriffen). Sicherheitsnetz: spätestens 45 s nach der letzten Meldung; die Merker stehen zusätzlich in den
 Display-Einstellungen (`duck`), ein Neustart von Saga stellt sie beim Start zurück; ist HA nicht erreichbar, versucht Saga es alle 30 s
 (höchstens eine Stunde). Entkoppeln, Sperren und Konto löschen stellen sofort zurück. Zwei Schalter je Display (Standard an), beide in

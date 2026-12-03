@@ -12,7 +12,7 @@ GET /api/raum/v1/zustand?kann=ha,medien (nur mit "medien" in kann; aeltere Displ
             position, dauer, cover}]
           id = Kennung einer Freigabe (nie die Entitaet), funktionen = Teilmenge von abspielen/pausieren/naechste/vorherige/lauter/
           leiser (aus supported_features), position = Sekunden zum Zeitpunkt der Antwort (bei "playing" schon fortgeschrieben),
-          cover = kurze Kennung des Bildes ("" = keins) fuer GET .../cover?v=<kennung>. Nie Token, Adresse oder entity_id.
+          geduckt = Saga hat ihn fuers Ducking pausiert (die Kachel behandelt ihn wie spielend); cover = kurze Kennung des Bildes ("" = keins) fuer GET .../cover?v=<kennung>. Nie Token, Adresse oder entity_id.
   Mit "medien" entfallen in "aktionen" die Medien-Knoepfe (play/pause/weiter/zurueck/lauter/leiser/stop) und in "ha_anzeigen" die
   Player - die Kachel uebernimmt sie; Ein/Aus-Knoepfe bleiben.
 GET  /api/raum/v1/medien/{id}/cover?v=  Bild (jpeg/png/webp/gif) - Saga holt entity_picture von HA (nur relative Pfade auf dem eigenen
@@ -46,13 +46,13 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
-from saga import raum, raum_daten, raum_ha, raum_ki
+from saga import raum, raum_daten, raum_ha, raum_ki, raum_schnell
 from saga.core import _body, _json_load, t
 from saga.raum import Abgelehnt, raum_device
 
 router = APIRouter()
 
-LESEN_S = 4.0                               # Zustand je (Konto, Entitaet) so lange wiederverwenden
+LESEN_S = float(os.environ.get("SAGA_RAUM_MEDIEN_LESEN_S") or 4.0)                              # Zustand je (Konto, Entitaet) so lange wiederverwenden
 PAUSE_S = 60.0                              # HA antwortet nicht: so lange nicht mehr fragen (je Konto)
 COVER_S = 300.0                             # Bild so lange merken
 COVER_N = 24                                # ... hoechstens so viele Bilder
@@ -137,16 +137,16 @@ def _position(r, gelesen_am):
     return round(min(pos, r["dauer"]), 1), round(r["dauer"], 1)
 
 
-def _ansicht(p, r):
+def _ansicht(p, r, geduckt=False):
     if r is None:
         return {"id": p["id"], "name": p["name"], "erreichbar": False, "zustand": "", "titel": "", "kuenstler": "", "album": "",
                 "serie": "", "staffel": None, "folge": None, "app": "", "funktionen": [], "lautstaerke": None, "stumm": False,
-                "position": None, "dauer": None, "cover": ""}
+                "position": None, "dauer": None, "cover": "", "geduckt": False}
     pos, dau = _position(r, None)
     return {"id": p["id"], "name": p["name"], "erreichbar": True, "zustand": r["zustand"], "titel": r["titel"],
             "kuenstler": r["kuenstler"], "album": r["album"], "serie": r["serie"], "staffel": r["staffel"], "folge": r["folge"],
             "app": r["app"], "funktionen": r["funktionen"], "lautstaerke": r["lautstaerke"], "stumm": r["stumm"],
-            "position": pos, "dauer": dau, "cover": r["cover"]}
+            "position": pos, "dauer": dau, "cover": r["cover"], "geduckt": geduckt}
 
 
 def zustand_medien(dev):
@@ -155,7 +155,7 @@ def zustand_medien(dev):
     e = raum_ki._einst(dev)
     if not (e.get("ha_aktionen") or e.get("ha_anzeigen")) or not raum_ki._ha_an(dev["uid"]):
         return {"medien": []}
-    return {"medien": [_ansicht(p, lesen(dev, p)) for p in raum_ki.medien_spieler(dev)]}
+    return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"])) for p in raum_ki.medien_spieler(dev)]}
 
 
 raum_daten.zustand_zusatz(zustand_medien)
@@ -219,61 +219,67 @@ def _passende(dev, ps, was, ende=None):
     return out
 
 
-def steuern(dev, befehl, name=None, ende=None):
-    """Sprache (Schnellweg und Werkzeug): Wiedergabe steuern -> {"status", ...}
-      ok       {player, satz}   ausgefuehrt
-      nichts   -               kein passender Player (spielt/pausiert nichts)
-      mehrere  {namen}         mehrere passen, keiner im Raum eindeutig: nachfragen
-      unbekannt                name (ausdruecklich genannter Player oder Raum) steht nicht in den Freigaben dieses Displays
-      fehler   {fehler}        HA nicht erreichbar, Befehl nicht unterstuetzt ...
-    Ziel ohne Namen (stillschweigende Wahl): Player im Zustand playing (bei "weiter": paused); mehrere -> der im Raum (exakter
-    HA-Bereich); bei lauter/leiser/naechste/vorherige zaehlt nur "playing". Mit Namen oder Raum (ausdruecklich): jeder Player dieses
-    Displays, dessen Name oder HA-Bereich dazu passt - auch ohne bekannten Bereich; mehrdeutig -> der spielende, sonst Rueckfrage."""
-    ende = ende if ende is not None else time.monotonic() + FRIST_S
-    if befehl not in ("pausieren", "weiter", "naechste", "vorherige", "lauter", "leiser"):
-        return {"status": "fehler", "fehler": t("Das hat gerade nicht geklappt.")}
-    ps = raum_ki.medien_spieler(dev)
-    if not ps:
-        return {"status": "nichts"}
-    werte = {}
-    if name:
-        ziele = _passende(dev, ps, name, ende)
-        if not ziele:
-            return {"status": "unbekannt"}
-        if len(ziele) > 1:                      # mehrdeutig: unter den spielenden (bei "weiter" pausierten), sonst nachfragen
-            gesucht = ("paused",) if befehl == "weiter" else ("playing", "buffering")
-            aktiv = []
-            for p in ziele:
-                r = lesen(dev, p, ende=ende, pause=False)
-                if r is not None and r["zustand"] in gesucht:
-                    aktiv.append(p)
-            if len(aktiv) == 1:
-                ziele = aktiv
-            else:
-                return {"status": "mehrere", "namen": [p["name"] for p in (aktiv or ziele)][:4]}
-    else:
-        gesucht = ("paused",) if befehl == "weiter" else ("playing", "buffering")
-        ziele = []
-        for p in ps:
-            if time.monotonic() >= ende:
-                break
-            r = lesen(dev, p, ende=ende, pause=False)
-            if r is not None and r["zustand"] in gesucht:
-                werte[p["id"]] = r
-                ziele.append(p)
-        if len(ziele) > 1:
-            raum_ps, sicher = im_raum(dev, ziele, ende)
-            if sicher and len(raum_ps) == 1:
-                ziele = raum_ps
-            elif sicher and raum_ps:
-                ziele = raum_ps            # mehrere im Raum: unter denen nachfragen
-        if not ziele:
-            return {"status": "nichts"}
-        if len(ziele) > 1:
-            return {"status": "mehrere", "namen": [p["name"] for p in ziele][:4]}
-    p = ziele[0]
+def _zaehlt(dev, p, r, befehl, gesucht):
+    """Zaehlt der Player fuer diesen Befehl als Ziel? Zustand passt - oder Saga hat ihn gerade fuers Ducking pausiert: dann gilt er
+    fuer alles ausser "weiter" als spielend (der Nutzer meint die Musik, die eben noch lief)."""
+    return r["zustand"] in gesucht or (befehl != "weiter" and r["zustand"] == "paused" and pause_geduckt(dev["uid"], p["entity_id"]))
+
+
+def _ausfuehren(dev, p, befehl, ende):
+    """Befehl an den gewaehlten Player. Ist er gerade gedaempft, entscheidet der Nutzer damit selbst:
+    lauter/leiser rechnen vom gemerkten ALTEN Wert (nicht vom leisen) und verwerfen den Merker (bleibt dann so);
+    "Pause" bei einem von Saga pausierten Player: bleibt pausiert, kein Fortsetzen am Ende; "weiter": fortsetzen, Merker weg;
+    naechster/vorheriger Titel und alles andere: normal, der Merker bleibt (Lautstaerke bzw. Fortsetzen am Ende wie gehabt)."""
+    uid, eid = dev["uid"], p["entity_id"]
+    x = {"entity_id": eid, "name": p["name"]}
+    c = _claim(uid, eid)
+    m = c["merker"] if c else None
+    if m and m["art"] == "pause" and befehl == "pausieren":
+        merker_verwerfen(uid, eid)
+        return {"ok": True}
+    if m and m["art"] == "pegel" and befehl in ("lauter", "leiser"):
+        r = lesen(dev, p, frisch=True, ende=ende, pause=False)
+        if r and r["bits"] & raum_ha.MF_VOLUME_SET:
+            neu = round(min(1.0, max(0.0, m["alt"] + (0.1 if befehl == "lauter" else -0.1))), 2)
+            res = _rufen(dev, "medien_befehl", x, "pegel", ende=ende, pegel=neu)
+            if res.get("ok") is True:
+                merker_verwerfen(uid, eid)
+            return res
     cmd = "abspielen" if befehl == "weiter" else befehl
-    r = _rufen(dev, "medien_befehl", {"entity_id": p["entity_id"], "name": p["name"]}, cmd, ende=ende)
+    res = _rufen(dev, "medien_befehl", x, cmd, ende=ende)
+    if res.get("ok") is True and befehl == "weiter" and m and m["art"] == "pause":
+        merker_verwerfen(uid, eid)
+    return res
+
+
+_offen = {}                                 # did -> offene Rueckfrage {befehl, art: "einer"|"welcher", eids, bis} (nur dieses Display, OFFEN_S lang)
+OFFEN_S = float(os.environ.get("SAGA_RAUM_OFFEN_S") or 30.0)        # Testhaken (kurze Zeiten), im Betrieb nicht setzen
+_JA = frozenset("ja jo jap jep genau klar jawohl gerne gern ok okay yes yeah yep sure si claro vale".split())
+_JA_FUELL = frozenset("bitte mach das doch mal dann please do it hazlo por favor".split())
+
+
+def hat_offen(did):
+    with _lock:
+        o = _offen.get(did)
+        return bool(o and time.monotonic() < o["bis"])
+
+
+def verwerfen_offen(did):
+    with _lock:
+        _offen.pop(did, None)
+
+
+def _merken(did, befehl, art, ziele):
+    with _lock:
+        if len(_offen) > 2000:
+            for k in [k for k, v in _offen.items() if v["bis"] < time.monotonic()]:
+                _offen.pop(k, None)
+        _offen[did] = {"befehl": befehl, "art": art, "eids": [p["entity_id"] for p in ziele], "bis": time.monotonic() + OFFEN_S}
+
+
+def _fertig(dev, p, befehl, ende):
+    """Befehl an den gewaehlten Player ausfuehren (Freigabe und Features prueft HA.medien_befehl erneut) -> Ergebnis wie steuern."""
+    r = _ausfuehren(dev, p, befehl, ende)
     if r.get("ok") is not True:
         if r.get("grund") == "nicht_unterstuetzt":
             return {"status": "fehler", "fehler": t("Das kann {name} nicht.", name=p["name"])}
@@ -282,7 +288,106 @@ def steuern(dev, befehl, name=None, ende=None):
     return {"status": "ok", "player": p["name"], "satz": _satz(befehl, p["name"])}
 
 
-raum_ki.MEDIEN = type("Medien", (), {"steuern": staticmethod(steuern)})()
+def antwort(dev, text, ende=None):
+    """Antwort auf eine offene Rueckfrage dieses Displays ("ja" bzw. Name/Raum des gemeinten Players) -> Ergebnis wie steuern oder None
+    (keine Antwort: die Rueckfrage ist verworfen, der Satz wird normal verarbeitet). Die Rueckfrage gilt nur einmal und nur kurz."""
+    with _lock:
+        o = _offen.pop(dev["id"], None)
+    if not o or time.monotonic() > o["bis"]:
+        return None
+    ende = ende if ende is not None else time.monotonic() + FRIST_S
+    frei = {p["entity_id"]: p for p in raum_ki.medien_spieler(dev)}            # Freigaben frisch: was entzogen wurde, zaehlt nicht mehr
+    ziele = [frei[e] for e in o["eids"] if e in frei]
+    if not ziele:
+        return None
+    w = raum_schnell._m_woerter(text)
+    if o["art"] == "einer":
+        if not w or not set(w) & _JA or not set(w) <= (_JA | _JA_FUELL):
+            return None
+        p = ziele[0]
+    else:
+        art = set(raum_schnell._M_ART["de"].split()) | {"im", "in", "auf", "am", "bei", "den", "die", "das"}
+        was = " ".join(x for x in w if x not in art)
+        hits = _passende(dev, ziele, was, ende) if was else []
+        if len(hits) != 1:
+            return None
+        p = hits[0]
+    return _fertig(dev, p, o["befehl"], ende)
+
+
+def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
+    """Sprache (Schnellweg und Werkzeug): Wiedergabe steuern -> {"status", ...}
+      ok            {player, satz}   ausgefuehrt
+      nichts        -                nichts spielt (bei "weiter": nichts pausiert)
+      mehrere       {namen}          mehrere passen: nachfragen
+      frage_einer   {player, bereich} genau ein passender Player, aber nicht im Raum des Displays (oder Bereich unbekannt): nachfragen
+      unbekannt                      name (ausdruecklich genannter Player oder Raum) steht nicht in den Freigaben dieses Displays
+      ki                             nacktes "weiter"/"Pause" mitten im Gespraech ohne passenden Player im Raum: gehoert nicht uns
+      fehler        {fehler}         HA nicht erreichbar, Befehl nicht unterstuetzt ...
+    Stillschweigende Wahl (ohne Namen): zaehlende Player = spielend (bei "weiter": pausiert; von Saga fuers Ducking pausierte gelten als
+    spielend). Einer im Raum (exakter HA-Bereich) -> sofort; mehrere im Raum -> nachfragen; keiner im Raum: genau einer woanders ->
+    Rueckfrage "Meinst du den ...?", mehrere -> "Welchen ...?", keiner -> "nichts". Mit frage=True merkt sich Saga die Rueckfrage kurz
+    (OFFEN_S) fuer dieses Display, die Antwort kommt ueber antwort(). Mit Namen oder Raum (ausdruecklich): jeder Player dieses
+    Displays, dessen Name oder HA-Bereich dazu passt - auch ohne bekannten Bereich; mehrdeutig -> der spielende, sonst Rueckfrage.
+    gespraech: laeuft gerade ein Gespraech/Folgemodus - dann gilt ein nacktes "weiter"/"Pause" nur mit Player im Raum."""
+    ende = ende if ende is not None else time.monotonic() + FRIST_S
+    if befehl not in ("pausieren", "weiter", "naechste", "vorherige", "lauter", "leiser"):
+        return {"status": "fehler", "fehler": t("Das hat gerade nicht geklappt.")}
+    ps = raum_ki.medien_spieler(dev)
+    if not ps:
+        return {"status": "nichts"}
+    gesucht = ("paused",) if befehl == "weiter" else ("playing", "buffering")
+    if name:
+        ziele = _passende(dev, ps, name, ende)
+        if not ziele:
+            return {"status": "unbekannt"}
+        if len(ziele) > 1:                      # mehrdeutig: unter den spielenden (bei "weiter" pausierten), sonst nachfragen
+            aktiv = []
+            for p in ziele:
+                r = lesen(dev, p, ende=ende, pause=False)
+                if r is not None and _zaehlt(dev, p, r, befehl, gesucht):
+                    aktiv.append(p)
+            if len(aktiv) == 1:
+                ziele = aktiv
+            else:
+                namen = [p["name"] for p in (aktiv or ziele)][:4]
+                if frage:
+                    _merken(dev["id"], befehl, "welcher", aktiv or ziele)
+                return {"status": "mehrere", "namen": namen}
+    else:
+        cand = []
+        for p in ps:
+            if time.monotonic() >= ende:
+                break
+            r = lesen(dev, p, ende=ende, pause=False)
+            if r is not None and _zaehlt(dev, p, r, befehl, gesucht):
+                cand.append(p)
+        raum_ps, sicher = im_raum(dev, cand, ende) if cand else ([], False)
+        hier = raum_ps if sicher else []
+        if hier:
+            ziele = hier
+            if len(ziele) > 1:
+                if frage:
+                    _merken(dev["id"], befehl, "welcher", ziele)
+                return {"status": "mehrere", "namen": [p["name"] for p in ziele][:4]}
+        else:
+            if gespraech and befehl in ("pausieren", "weiter"):
+                return {"status": "ki"}
+            if not cand:
+                return {"status": "nichts"}
+            if len(cand) == 1:
+                bereich = ((_bereiche(dev, cand, ende) or {}).get(cand[0]["entity_id"]) or "")
+                if frage:
+                    _merken(dev["id"], befehl, "einer", cand)
+                return {"status": "frage_einer", "player": cand[0]["name"], "bereich": bereich}
+            if frage:
+                _merken(dev["id"], befehl, "welcher", cand)
+            return {"status": "mehrere", "namen": [p["name"] for p in cand][:4]}
+    return _fertig(dev, ziele[0], befehl, ende)
+
+
+raum_ki.MEDIEN = type("Medien", (), {"steuern": staticmethod(steuern), "antwort": staticmethod(antwort), "hat_offen": staticmethod(hat_offen),
+                                     "verwerfen_offen": staticmethod(verwerfen_offen)})()
 
 
 # --- Endpunkte ------------------------------------------------------------------------------------------------------------
@@ -381,8 +486,15 @@ async def api_cover(mid: str, request: Request, dev: dict = Depends(raum_device)
 
 
 # --- Ducking ----------------------------------------------------------------------------------------------------------------
-_duck = {}                                  # did -> {uid, soll, bis, sp: {eid: {alt, gesetzt, name}}, angewandt, arbeit}
-_gedaempft = {}                             # (uid, eid) -> did - ein Player wird nur von einem Display gedaempft
+_duck = {}                                  # did -> {uid, soll, bis, sp: {eid, ...} (gehaltene Player), angewandt, arbeit}
+# Ein Player wird nur einmal angefasst, auch wenn mehrere Displays zuhoeren: (uid, eid) -> {"halter": {did}, "merker": ...}.
+# merker = {"art": "pegel"|"pause", "alt", "gesetzt", "name", "am"} (None, solange nichts geaendert wurde oder der Nutzer
+# selbst entschieden hat). Zurueckgestellt wird erst, wenn der LETZTE Halter fertig ist.
+_claims = {}
+PAUSE_FORTSETZEN_S = 300.0                  # ein pausierter Player wird nur fortgesetzt, wenn das Ducking hoechstens so lange zurueckliegt:
+#                                             danach hat vermutlich jemand anderes den Zustand bestimmt (eine Stunde spaeter ploetzlich Musik)
+PEGEL_ZURUECK_S = 3600.0                    # die Lautstaerke wird bis zu einer Stunde spaeter noch zurueckgestellt: das fuehrt nur auf den
+#                                             Wert zurueck, den der Nutzer vorher selbst hatte (und nur, wenn niemand inzwischen gedreht hat)
 _dlock = threading.Lock()
 _sweeper = []
 
@@ -420,82 +532,143 @@ def _duck_schreiben(did, uid, sp):
 _NETZ = ("netz", "zeit", "netz_gesperrt", "netz_adresse", "antwort")
 
 
-def _zurueckstellen(uid, sp):
-    """Gemerkte Aenderungen zurueck, nur wo sie noch von Saga stammen: Lautstaerke nur, wenn sie noch der gesetzte Wert ist; ein
-    pausierter Player ("pause") nur, wenn er noch "paused" ist (sonst hat jemand etwas getan). -> Rest, der nicht erreichbar war."""
-    rest = {}
-    for eid, d in sp.items():
-        dev = {"uid": uid, "id": 0}
-        x = _eintrag(eid, d.get("name", ""))
-        r = _rufen(dev, "medien", x, ende=time.monotonic() + DUCK_FRIST_S, wiederher=True)
-        if r.get("ok") is not True:
-            if r.get("grund") in _NETZ:
-                rest[eid] = d
-            continue                                    # Player weg/gesperrt: nichts zu tun
-        if d.get("pause"):
-            if r.get("zustand") != "paused":
-                continue                                # jemand hat selbst gespielt, ausgeschaltet ...: nicht eingreifen
-            r2 = _rufen(dev, "medien_befehl", x, "abspielen", ende=time.monotonic() + DUCK_FRIST_S, wiederher=True)
-        else:
-            aktuell = r.get("lautstaerke")
-            if aktuell is None or abs(aktuell - d["gesetzt"]) > DUCK_TOL:
-                continue                                # jemand hat selbst gedreht (oder der Player hat den Wert verloren)
-            r2 = _rufen(dev, "medien_befehl", x, "pegel", ende=time.monotonic() + DUCK_FRIST_S, pegel=d["alt"], wiederher=True)
-        if r2.get("ok") is not True and r2.get("grund") in _NETZ:
-            rest[eid] = d
+def _claim(uid, eid):
+    with _dlock:
+        return _claims.get((uid, eid))
+
+
+def pause_geduckt(uid, eid):
+    """Hat Saga diesen Player gerade fuer ein Ducking pausiert (Merker da)?"""
+    c = _claim(uid, eid)
+    return bool(c and c["merker"] and c["merker"]["art"] == "pause")
+
+
+def _persist(did, uid):
+    """Merker der von diesem Display gehaltenen Player in die Display-Einstellungen (Neustart-Sicherheit); nur schreiben, wenn es etwas zu
+    merken gibt oder ein frueherer Merker zu loeschen ist."""
+    with _dlock:
+        d = _duck.get(did)
+        sp = {eid: dict(c["merker"]) for eid in (d["sp"] if d else ()) for c in [_claims.get((uid, eid))] if c and c["merker"]}
+        vorher = bool(d and d.get("geschrieben"))
+        if d is not None:
+            d["geschrieben"] = bool(sp)
+    if sp or vorher:
+        _duck_schreiben(did, uid, sp)
+
+
+def merker_verwerfen(uid, eid):
+    """Der Nutzer hat selbst entschieden (Sprachbefehl): nichts mehr zurueckstellen. Auch in den Einstellungen der Halter."""
+    with _dlock:
+        c = _claims.get((uid, eid))
+        halter = list(c["halter"]) if c and c["merker"] else []
+        if c:
+            c["merker"] = None
+    for h in halter:
+        _persist(h, uid)
+
+
+def _stelle_zurueck(uid, eid, m):
+    """Eine gemerkte Aenderung zurueck, nur wo sie noch von Saga stammt -> "ok" | "weg" (nichts zu tun) | "netz" (spaeter erneut).
+    Lautstaerke nur, wenn sie noch der gesetzte Wert ist (hoechstens PEGEL_ZURUECK_S spaeter); ein pausierter Player nur, wenn er noch
+    "paused" ist und das Ducking hoechstens PAUSE_FORTSETZEN_S zurueckliegt (sonst hat jemand anderes den Zustand bestimmt)."""
+    dev = {"uid": uid, "id": 0}
+    x = _eintrag(eid, m.get("name", ""))
+    alter = time.time() - m.get("am", 0)
+    if alter > (PAUSE_FORTSETZEN_S if m["art"] == "pause" else PEGEL_ZURUECK_S):
+        return "weg"
+    r = _rufen(dev, "medien", x, ende=time.monotonic() + DUCK_FRIST_S, wiederher=True)
+    if r.get("ok") is not True:
+        return "netz" if r.get("grund") in _NETZ else "weg"           # Player weg/gesperrt: nichts zu tun
+    if m["art"] == "pause":
+        if r.get("zustand") != "paused":
+            return "weg"                                # jemand hat selbst gespielt, ausgeschaltet ...: nicht eingreifen
+        r2 = _rufen(dev, "medien_befehl", x, "abspielen", ende=time.monotonic() + DUCK_FRIST_S, wiederher=True)
+    else:
+        aktuell = r.get("lautstaerke")
+        if aktuell is None or abs(aktuell - m["gesetzt"]) > DUCK_TOL:
+            return "weg"                                # jemand hat selbst gedreht (oder der Player hat den Wert verloren)
+        r2 = _rufen(dev, "medien_befehl", x, "pegel", ende=time.monotonic() + DUCK_FRIST_S, pegel=m["alt"], wiederher=True)
+    return "netz" if r2.get("ok") is not True and r2.get("grund") in _NETZ else "ok"
+
+
+def _rueck(did, uid, eids):
+    """Dieses Display gibt die gehaltenen Player frei; zurueckgestellt wird nur, wo es der letzte Halter ist -> Rest (nicht erreichbar)."""
+    rest = set()
+    for eid in eids:
+        with _dlock:
+            c = _claims.get((uid, eid))
+            if c is None:
+                continue
+            c["halter"].discard(did)
+            if c["halter"]:
+                continue                                # ein anderes Display hoert noch zu: das stellt zurueck
+            m = c["merker"]
+            _claims.pop((uid, eid), None)
+        if m is None:
+            continue
+        if _stelle_zurueck(uid, eid, m) == "netz":
+            with _dlock:
+                _claims[(uid, eid)] = {"halter": {did}, "merker": m}
+            rest.add(eid)
     return rest
 
 
 def _absenken(did, uid, dev):
-    """Spielende Player des Displays IM RAUM (exakter HA-Bereich) leiser stellen bzw. pausieren -> {eid: Merker}. Raum oder Bereich
-    unbekannt: nichts. Mit volume_level und VOLUME_SET: volume_set auf DUCK_FAKTOR (alter Wert gemerkt). Ohne volume_level und mit
-    PAUSE und PLAY (und Schalter "ducking_pause"): media_pause, spaeter media_play. Nie schrittweise volume_up/down."""
+    """Spielende Player des Displays IM RAUM (exakter HA-Bereich) leiser stellen bzw. pausieren -> Menge der gehaltenen Player. Raum oder
+    Bereich unbekannt: nichts. Jeder Player wird ZUERST beansprucht, dann gelesen; ist er schon von einem anderen Display beansprucht,
+    zaehlt dieses nur als weiterer Halter (nicht erneut ducken). Mit volume_level und VOLUME_SET: volume_set auf DUCK_FAKTOR (alter Wert
+    gemerkt). Ohne volume_level und mit PAUSE und PLAY (und Schalter "ducking_pause"): media_pause, spaeter media_play. Nie schrittweise
+    volume_up/down."""
     if not raum_ki._ha_an(uid):
-        return {}
+        return set()
     e = dev.get("einstellungen") or {}
     pausieren, leiser = ducking_pause_an(e), ducking_an(e)
     ps = raum_ki.medien_spieler(dev)
-    spielend = []
-    for p in ps:
-        r = lesen(dev, p, frisch=True, ende=time.monotonic() + DUCK_FRIST_S)
-        if r and r["zustand"] in ("playing", "buffering"):
-            spielend.append((p, r))
-    if not spielend:
-        return {}
-    raum_ps, sicher = im_raum(dev, [p for p, _ in spielend], time.monotonic() + DUCK_FRIST_S)
+    raum_ps, sicher = im_raum(dev, ps, time.monotonic() + DUCK_FRIST_S) if ps else ([], False)
     if not sicher:
-        return {}
-    ids = {p["id"] for p in raum_ps}
-    sp = {}
-    for p, r in spielend:
-        if p["id"] not in ids or r["stumm"]:
-            continue
-        x = {"entity_id": p["entity_id"], "name": p["name"]}
-        if r["lautstaerke"] is not None:
-            if not leiser or not r["bits"] & raum_ha.MF_VOLUME_SET:
-                continue
-            alt = r["lautstaerke"]
-            neu = round(max(alt * DUCK_FAKTOR, DUCK_MIN), 2)
-            if neu >= alt - 0.02:
-                continue
-            art, merker = ("pegel", {"alt": alt, "gesetzt": neu, "name": p["name"]})
-        else:
-            need = raum_ha.MF_PAUSE | raum_ha.MF_PLAY
-            if not pausieren or r["bits"] & need != need or r["zustand"] != "playing":
-                continue
-            art, merker = ("pausieren", {"pause": True, "name": p["name"]})
+        return set()
+    gehalten = set()
+    for p in raum_ps:
+        eid, key = p["entity_id"], (uid, p["entity_id"])
         with _dlock:
-            if _gedaempft.get((uid, p["entity_id"]), did) != did:
-                continue                                # ein anderes Display hat ihn schon angefasst
-            _gedaempft[(uid, p["entity_id"])] = did
-        res = _rufen(dev, "medien_befehl", x, art, ende=time.monotonic() + DUCK_FRIST_S, **({"pegel": merker["gesetzt"]} if art == "pegel" else {}))
-        if res.get("ok") is True:
-            sp[p["entity_id"]] = merker
-            verwerfen(uid, p["entity_id"])
-        else:
+            c = _claims.get(key)
+            if c is not None:                           # schon beansprucht: nur mitzaehlen
+                c["halter"].add(did)
+                gehalten.add(eid)
+                continue
+            _claims[key] = {"halter": {did}, "merker": None}
+            gehalten.add(eid)
+        merker = None
+        try:
+            r = lesen(dev, p, frisch=True, ende=time.monotonic() + DUCK_FRIST_S)
+            if r and r["zustand"] in ("playing", "buffering") and not r["stumm"]:
+                x = {"entity_id": eid, "name": p["name"]}
+                if r["lautstaerke"] is not None:
+                    alt = r["lautstaerke"]
+                    neu = round(max(alt * DUCK_FAKTOR, DUCK_MIN), 2)
+                    if leiser and r["bits"] & raum_ha.MF_VOLUME_SET and neu < alt - 0.02:
+                        res = _rufen(dev, "medien_befehl", x, "pegel", ende=time.monotonic() + DUCK_FRIST_S, pegel=neu)
+                        if res.get("ok") is True:
+                            merker = {"art": "pegel", "alt": alt, "gesetzt": neu, "name": p["name"], "am": time.time()}
+                else:
+                    need = raum_ha.MF_PAUSE | raum_ha.MF_PLAY
+                    if pausieren and r["bits"] & need == need and r["zustand"] == "playing":
+                        res = _rufen(dev, "medien_befehl", x, "pausieren", ende=time.monotonic() + DUCK_FRIST_S)
+                        if res.get("ok") is True:
+                            merker = {"art": "pause", "name": p["name"], "am": time.time()}
+        finally:
             with _dlock:
-                _gedaempft.pop((uid, p["entity_id"]), None)
-    return sp
+                c = _claims.get(key)
+                if merker is not None and c is not None:
+                    c["merker"] = merker
+                elif c is not None:                     # nichts geaendert: Anspruch wieder loesen (Mithalter bleiben)
+                    c["halter"].discard(did)
+                    gehalten.discard(eid)
+                    if not c["halter"]:
+                        _claims.pop(key, None)
+        if merker is not None:
+            verwerfen(uid, eid)
+    return gehalten
 
 
 def _arbeiten(did):
@@ -519,31 +692,27 @@ def _arbeiten(did):
         if tun == "duck":
             e = raum_ki._eigene_einst(uid, did)
             dev = {"id": did, "uid": uid, "raum": raum_name, "name": "", "einstellungen": e or {}}
-            sp = _absenken(did, uid, dev) if e is not None and (ducking_an(e) or ducking_pause_an(e)) else {}
+            sp = _absenken(did, uid, dev) if e is not None and (ducking_an(e) or ducking_pause_an(e)) else set()
             with _dlock:
                 d["sp"], d["angewandt"] = sp, True
-            if sp:
-                _duck_schreiben(did, uid, sp)
+            _persist(did, uid)
         else:
-            sp = dict(d["sp"])
-            rest = _zurueckstellen(uid, sp) if sp else {}
+            sp = set(d["sp"])
+            rest = _rueck(did, uid, sp) if sp else set()
             with _dlock:
-                for eid in sp:
-                    if eid not in rest:
-                        _gedaempft.pop((uid, eid), None)
                 d["sp"] = rest
                 if rest:                                 # HA nicht erreichbar: der Waechter versucht es spaeter noch einmal
                     d["wartet"], d["retry"], d["seit"] = True, time.monotonic() + DUCK_RETRY_S, d["seit"] or time.monotonic()
                 else:
                     d["angewandt"], d["wartet"], d["seit"] = False, False, 0.0
-            _duck_schreiben(did, uid, rest)
+            _persist(did, uid)
 
 
 def melden(dev, an):
     """Wake Word / Mikro-Tipp (an=True, auch als Erneuerung waehrend der Antwort) bzw. Ende der Antwort (an=False)."""
     did = dev["id"]
     with _dlock:
-        d = _duck.setdefault(did, {"uid": dev["uid"], "soll": False, "bis": 0.0, "sp": {}, "angewandt": False, "arbeit": False,
+        d = _duck.setdefault(did, {"uid": dev["uid"], "soll": False, "bis": 0.0, "sp": set(), "angewandt": False, "arbeit": False,
                                    "wartet": False, "retry": 0.0, "raum": "", "seit": 0.0})
         d["uid"], d["raum"] = dev["uid"], dev.get("raum") or d["raum"]
         d["soll"], d["wartet"] = bool(an), False
@@ -579,8 +748,12 @@ def _waechter():
                     continue
                 if d["wartet"] and jetzt - (d["seit"] or jetzt) > DUCK_AUFGEBEN_S:       # HA seit Stunden weg: aufgeben
                     for eid in d["sp"]:
-                        _gedaempft.pop((d["uid"], eid), None)
-                    d.update(sp={}, angewandt=False, wartet=False, seit=0.0)
+                        c = _claims.get((d["uid"], eid))
+                        if c:
+                            c["halter"].discard(did)
+                            if not c["halter"]:
+                                _claims.pop((d["uid"], eid), None)
+                    d.update(sp=set(), angewandt=False, wartet=False, seit=0.0, geschrieben=True)
                     los.append((did, d["uid"], True))
                 elif not d["wartet"] or jetzt >= d["retry"]:
                     d["arbeit"], d["wartet"] = True, False
@@ -593,7 +766,8 @@ def _waechter():
 
 
 def aufholen():
-    """Beim Start von Saga: Lautstaerken, die ein frueherer Lauf noch gedaempft hatte (Display-Einstellung "duck"), zurueckstellen."""
+    """Beim Start von Saga: Aenderungen, die ein frueherer Lauf noch gedaempft hatte (Display-Einstellung "duck"), zurueckstellen
+    (mit denselben Zeitgrenzen: Fortsetzen nur bis PAUSE_FORTSETZEN_S, Lautstaerke bis PEGEL_ZURUECK_S nach dem Ducking)."""
     try:
         with _db() as c:
             rows = c.execute("SELECT id, uid, einstellungen FROM raum_device WHERE einstellungen->'duck' IS NOT NULL").fetchall()
@@ -604,17 +778,29 @@ def aufholen():
         e = e if isinstance(e, dict) else _json_load(e, {})
         d = e.get("duck") if isinstance(e, dict) else None
         sp = d.get("sp") if isinstance(d, dict) and isinstance(d.get("sp"), dict) else {}
-        sp = {k: v for k, v in sp.items() if isinstance(v, dict) and (v.get("pause") is True or all(isinstance(v.get(x), (int, float)) for x in ("alt", "gesetzt")))}
-        rest = _zurueckstellen(uid, sp) if sp else {}
+        gut = {}
+        for k, v in sp.items():
+            if isinstance(v, dict) and isinstance(v.get("am"), (int, float)) and (
+                    (v.get("art") == "pause") or (v.get("art") == "pegel" and all(isinstance(v.get(x), (int, float)) for x in ("alt", "gesetzt")))):
+                gut[k] = v
+        with _dlock:
+            for k, v in gut.items():
+                c = _claims.setdefault((uid, k), {"halter": set(), "merker": v})
+                c["halter"].add(did)
+                if c["merker"] is None:
+                    c["merker"] = v
+            _duck[did] = {"uid": uid, "soll": False, "bis": 0.0, "sp": set(gut), "angewandt": bool(gut), "arbeit": False,
+                          "wartet": False, "retry": 0.0, "raum": "", "seit": 0.0, "geschrieben": True}
+        rest = _rueck(did, uid, set(gut)) if gut else set()
+        with _dlock:
+            _duck[did]["sp"] = rest
+            if rest:
+                _duck[did].update(wartet=True, retry=time.monotonic() + DUCK_RETRY_S, seit=time.monotonic())
+            else:
+                _duck[did].update(angewandt=False)
+        _persist(did, uid)
         if rest:
-            with _dlock:
-                _duck[did] = {"uid": uid, "soll": False, "bis": 0.0, "sp": rest, "angewandt": True, "arbeit": False,
-                              "wartet": True, "retry": time.monotonic() + DUCK_RETRY_S, "raum": "", "seit": time.monotonic()}
-                for eid in rest:
-                    _gedaempft[(uid, eid)] = did
             _waechter_starten()
-        else:
-            _duck_schreiben(did, uid, {})
 
 
 def start():
@@ -623,19 +809,29 @@ def start():
 
 
 def vergessen(uid, did, grund=None):
-    """Display entkoppelt/gesperrt/Konto weg: ein gedaempfter Player geht sofort zurueck; Zwischenspeicher des Kontos weg."""
-    if grund not in ("konto", "abgemeldet", "gesperrt", "entkoppelt"):
+    """Display entkoppelt/gesperrt/Konto weg: gedaempfte Player gehen zurueck; Zwischenspeicher des Kontos weg. "konto_vorher" laeuft VOR
+    dem Loeschen der HA-Anbindung des Kontos und wartet kurz, bis das Zurueckstellen fertig ist (danach waere HA nicht mehr erreichbar)."""
+    if grund not in ("konto", "konto_vorher", "abgemeldet", "gesperrt", "entkoppelt"):
         return
-    with _lock:
-        for k in [k for k in _werte if k[0] == uid]:
-            _werte.pop(k, None)
-        for k in [k for k in _bilder if k[0] == uid]:
-            _bilder.pop(k, None)
-        _pause.pop(uid, None)
+    if grund != "konto_vorher":
+        with _lock:
+            for k in [k for k in _werte if k[0] == uid]:
+                _werte.pop(k, None)
+            for k in [k for k in _bilder if k[0] == uid]:
+                _bilder.pop(k, None)
+            _pause.pop(uid, None)
     with _dlock:
         ziele = [(i, d["uid"]) for i, d in _duck.items() if d["uid"] == uid and (did is None or i == did)]
     for i, u in ziele:
         melden({"id": i, "uid": u}, False)
+    if grund == "konto_vorher":
+        ende = time.monotonic() + 10.0
+        while time.monotonic() < ende:
+            with _dlock:
+                offen = any(d["uid"] == uid and (d["arbeit"] or d["angewandt"]) for d in _duck.values())
+            if not offen:
+                break
+            time.sleep(0.1)
 
 
 raum.on_forget(vergessen)
