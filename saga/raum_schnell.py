@@ -28,6 +28,8 @@ sind kein Name und gehen an die KI (3064).
 "Mach es hell/dunkel" ist vage (Licht?): raum_ki gibt es an die KI, wenn das Display Home-Assistant-Aktionen hat.
 Home Assistant (2962): erkennen() liefert nur das gesagte Ziel und an/aus; raum_ki loest es unter den freigegebenen Aktionen
 DIESES Displays auf (ha_finden: eindeutig, sonst KI). Ziele mit Pronomen, "alles", Nebensatz oder "und" -> None.
+{"art": "spielen", "was", "typ", "kuenstler", "folge", "ort", "roh"}   Spiel X, Spiel das Album X (von Y), Spiel die Playlist X,
+                                                                             Spiel (eine Folge von) X, mit "im <Raum>"/"auf <Player>" (3051 Schritt 2)
 Sonst nur Deutsch (sprache "de"); andere Sprachen gehen ausser den Medien-Saetzen immer an die KI."""
 import re
 import unicodedata
@@ -433,6 +435,96 @@ def _medien_erkennen(s, sprache):
     return None
 
 
+# --- Spiel ... (3051 Schritt 2): Musik, Album, Playlist, Titel, Hoerspiel-Folge ueber Music Assistant ----------------------------
+# Nur klare Formen. Absicht {"art": "spielen", "was": <Name wie gesagt>, "typ": ""|"kuenstler"|"album"|"playlist"|"titel",
+# "kuenstler": <bei "X von Y">, "folge": bool, "ort": <genannter Player/Raum oder "">, "roh": <ganzer Rest nach "spiel">}.
+# Ob es den Namen gibt, welcher Player gemeint ist und ob er freigegeben ist, entscheidet saga.raum_musik; hier steht nur Text.
+# Vage Bitten ("Spiel etwas Ruhiges", "Spiel mir ein Lied", "Spiel Musik") gehen an die KI. "Spiel weiter", "Spiel das naechste
+# Lied" erkennt vorher _medien_erkennen.
+_SP_VERB = {
+    "de": r"(?:bitte\s+)?(?:spiele?\s+(?:mir\s+|uns\s+)?)",
+    "en": r"(?:please\s+)?(?:play|put\s+on|start)\s+(?:me\s+)?",
+    "es": r"(?:por\s+favor\s+)?(?:pon|ponme|ponnos|reproduce|reproduceme|toca)\s+",
+}
+_SP_ENDE = {"de": r"(?:\s+(?:ab|vor))?", "en": "", "es": ""}      # "Spiel X ab", "Spiel mir X vor" (auf nur mit Ort, s. u.)
+_SP_ORT = {
+    "de": r"(?P<x>.+?)\s+(?:im|in\s+der|in\s+dem|auf\s+dem|auf\s+der|auf|am|bei)\s+(?P<o>\S+(?:\s+\S+){0,2})",
+    "en": r"(?P<x>.+?)\s+(?:in\s+the|on\s+the|in|on|at\s+the|at)\s+(?P<o>\S+(?:\s+\S+){0,2})",
+    "es": r"(?P<x>.+?)\s+en\s+(?:el\s+|la\s+)?(?P<o>\S+(?:\s+\S+){0,2})",
+}
+_SP_VON = {"de": r"(?:von|vom|mit)", "en": r"(?:by|from)", "es": r"(?:de|del)"}
+_SP_TYP = {
+    "de": [("album", r"(?:das\s+|ein\s+)?album"), ("playlist", r"(?:die\s+|eine\s+)?(?:playlist|wiedergabeliste|abspielliste)"),
+           ("titel", r"(?:das\s+|den\s+|ein\s+|einen\s+)?(?:lied|song|titel|stueck|stück)")],
+    "en": [("album", r"(?:the\s+|an?\s+)?album"), ("playlist", r"(?:the\s+|a\s+)?playlist"),
+           ("titel", r"(?:the\s+|a\s+)?(?:song|track|tune)")],
+    "es": [("album", r"(?:el\s+|un\s+)?album"), ("playlist", r"(?:la\s+|una\s+)?(?:playlist|lista(?:\s+de\s+reproduccion)?)"),
+           ("titel", r"(?:la\s+|una\s+|el\s+)?(?:cancion|tema)")],
+}
+# "(eine) Folge von X", "(ein) Hoerspiel von X", "Musik von X", "etwas von X": X ist ein Kuenstler
+_SP_KUENSTLER = {
+    "de": [(True, r"(?:(?:eine|ne|die\s+naechste|irgendeine|eine\s+zufaellige|eine\s+zufällige|die)\s+)?(?:folge|episode)\s+(?:von|aus|mit|vom)"),
+           (True, r"(?:ein\s+|das\s+|irgendein\s+)?(?:hoerspiel|hörspiel)\s+(?:von|mit|vom)"),
+           (False, r"(?:die\s+|ein\s+|ein\s+paar\s+)?(?:musik|lieder|songs|alben|lied|song|stuecke|stücke)\s+(?:von|vom|mit)"),
+           (False, r"(?:etwas|was|irgendwas)\s+(?:von|vom|mit)")],
+    "en": [(True, r"(?:an?\s+|a\s+random\s+|some\s+|the\s+next\s+)?(?:episode|audio\s*drama|radio\s*play)\s+(?:of|from|by|with)"),
+           (False, r"(?:some\s+)?(?:music|songs|tracks|something)\s+(?:by|from|of)")],
+    "es": [(True, r"(?:un\s+|una\s+|algun\s+)?(?:episodio|capitulo|radioteatro)\s+(?:de|del)"),
+           (False, r"(?:algo|musica|canciones)\s+(?:de|del)")],
+}
+# Anfaenge, die eine vage Bitte zeigen ("Spiel etwas Ruhiges", "Spiel mir ein Lied"): an die KI
+_SP_VAGE = frozenset("""etwas was irgendwas irgendwelche irgendein irgendeine mir uns ein eine einen mal doch noch nochmal wieder
+musik lied lieder song songs hoerspiel hoerspiele something some anything any music a an me us again algo musica una un cancion
+canciones otra""".split())
+# Steuerwoerter: "Spiel das naechste Lied", "Spiel zurueck" sind Befehle an den laufenden Player, kein Name
+_SP_STEUER = frozenset("""naechste naechstes naechsten vorherige vorheriges vorherigen letzte letztes weiter zurueck next previous last
+back resume continue siguiente anterior continua sigue""".split())
+_SP_STOPP = frozenset("""und oder dass weil wenn aber dann bitte danach and or then but because que porque luego pero""".split())
+
+
+def _spielen_erkennen(s, sprache):
+    """Satz -> Absicht (siehe oben) oder None. Nur ganze Saetze, keine Nebensaetze, nie bei vagen Bitten."""
+    if sprache not in _SP_VERB:
+        return None
+    m = re.match(rf"^{_SP_VERB[sprache]}(?P<r>.+?){_SP_ENDE[sprache]}$", s, re.I)
+    if not m:
+        return None
+    r = m.group("r").strip(" ,")
+    if not r or len(r) > 120 or re.search(r"[,;:?!\"„“]", r):
+        return None
+    w = _m_woerter(r)
+    if not w or len(w) > 12 or any(x in _SP_STOPP for x in w):
+        return None
+    ort, x = "", r
+    mo = re.match(rf"^{_SP_ORT[sprache]}$", r, re.I)
+    if mo:
+        x, ort = mo.group("x").strip(), mo.group("o").strip()
+        ort = re.sub(r"^(?:dem|der|den|the|el|la)\s+", "", ort, flags=re.I)
+    folge, typ, kuenstler = False, "", ""
+    for ist_folge, rx in _SP_KUENSTLER[sprache]:
+        mk = re.match(rf"^{rx}\s+(?P<n>.+)$", x, re.I)
+        if mk:
+            was, folge, typ = mk.group("n").strip(), ist_folge, "kuenstler"
+            break
+    else:
+        was = x
+        for t_, rx in _SP_TYP[sprache]:
+            mt = re.match(rf"^{rx}\s+(?P<n>.+)$", x, re.I)
+            if mt:
+                was, typ = mt.group("n").strip(), t_
+                break
+        if typ != "kuenstler":
+            mv = re.match(rf"^(?P<t>.+?)\s+{_SP_VON[sprache]}\s+(?P<k>.+)$", was, re.I)
+            if mv and typ in ("", "album", "titel"):
+                was, kuenstler = mv.group("t").strip(), mv.group("k").strip()
+    ww = _m_woerter(was)
+    if not ww or ww[0] in _SP_VAGE or any(x in _SP_STEUER for x in ww) or len(ww) > 8 or (kuenstler and (not _m_woerter(kuenstler) or len(_m_woerter(kuenstler)) > 6)):
+        return None
+    if all(x in _SP_VAGE or x in _M_ART[sprache].split() for x in ww):
+        return None
+    return {"art": "spielen", "was": was, "typ": typ, "kuenstler": kuenstler, "folge": folge, "ort": ort, "roh": r}
+
+
 def _eintrag(s):
     """Ein Eintrag wie gesagt (Artikel/Fuellwoerter vorn weg) oder None, wenn er nach Satz oder Pronomen aussieht."""
     s = _ARTIKEL.sub("", s.strip(" ,")).strip(" ,")
@@ -481,7 +573,7 @@ def erkennen(text, sprache="de"):
     if not s:
         return None
     if sprache != "de":
-        return None if frage else _medien_erkennen(s, sprache)
+        return None if frage else (_medien_erkennen(s, sprache) or _spielen_erkennen(s, sprache))
     for rx in _UHR:
         if rx.match(s):
             return {"art": "uhrzeit"}
@@ -492,7 +584,7 @@ def erkennen(text, sprache="de"):
             return {"art": "lesen", "liste": liste} if liste else None
     if frage:
         return None                             # eine Frage ist keine Bitte zum Schreiben/Timer
-    m = _medien_erkennen(s, "de")             # 3051: Pause, weiter, lauter ... (ganze Woerter, keine Muster)
+    m = _medien_erkennen(s, "de") or _spielen_erkennen(s, "de")   # 3051: Pause, weiter, lauter ...; Spiel X (ganze Woerter/Muster)
     if m:
         return m
     # Theme (3049) vor Timer und Listen: "Setz das Theme auf Sayuri" passt sonst auf das Listenmuster (Liste "Sayuri")

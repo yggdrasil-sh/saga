@@ -231,6 +231,20 @@ def run():
     s, d = call("POST", "/api/raum/v1/sprache", dtok, {"text": "Lauter", "sprache": "de"})
     ok(f"Sprache 'Lauter' (Universal, im Raum) ({d.get('sagen')})", s == 200 and d.get("sagen") == "Universal ist lauter.", (s, d))
 
+    # --- "Spiel ..." (3051 Schritt 2): echtes HA ohne Music Assistant - die Templates (integration_entities, config_entry_id) laufen, ehrliche
+    # Antwort, nichts gespielt (die Demo-Player gehoeren nicht zu Music Assistant; die MA-Dienste selbst gibt es hier nicht)
+    from saga import raum_ki
+    vor = {e: state(e)["state"] for e in namen}
+    i = raum_ki.HA.musik_info(A, [{"entity_id": e, "name": n} for e, n in namen.items()])
+    ok("musik_info gegen echtes HA: Template rendert, ma_bekannt, kein Demo-Player gehoert zu Music Assistant",
+       i.get("ok") is True and i.get("ma_bekannt") is True and len(i["spieler"]) == 6 and not any(x["ma"] for x in i["spieler"].values()), i)
+    s, d = call("POST", "/api/raum/v1/sprache", dtok, {"text": "Spiel Testlied", "sprache": "de"})
+    ok(f"Sprache 'Spiel Testlied' ohne Music Assistant: ehrliche Antwort, nichts gespielt ({d.get('sagen')})",
+       s == 200 and d.get("schnellweg") is True and "keine Musik abspielen" in (d.get("sagen") or "")
+       and {e: state(e)["state"] for e in namen} == vor, (s, d))
+    r = raum_ki.HA.musik_lesen(A, {"entity_id": "media_player.walkman", "name": "Walkman"}, "abc", "search", {"name": "x"})
+    ok("musik_lesen gegen echtes HA ohne Music Assistant: Fehler statt Absturz, nichts veraendert", r.get("ok") is False and {e: state(e)["state"] for e in namen} == vor, r)
+
     # --- Ducking ---
     for e in namen:
         if e != "media_player.lounge_room":                       # der Netflix-Demo hat keine Lautstaerke

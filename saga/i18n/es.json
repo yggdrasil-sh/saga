@@ -6418,5 +6418,15 @@
  "{name} ist hier nicht freigegeben.": "{name} no está compartido aquí.",
  "Es ist nichts pausiert.": "No hay nada en pausa.",
  "Meinst du den {name} im {bereich}?": "¿Te refieres a {name} en {bereich}?",
- "Meinst du den {name}?": "¿Te refieres a {name}?"
+ "Meinst du den {name}?": "¿Te refieres a {name}?",
+ "Ich spiele Folge {n} von {kuenstler} auf {player}.": "Pongo el episodio {n} de {kuenstler} en {player}.",
+ "Ich spiele das Album {name} auf {player}.": "Pongo el álbum {name} en {player}.",
+ "Ich spiele die Playlist {name} auf {player}.": "Pongo la lista {name} en {player}.",
+ "Ich spiele {name} auf {player}.": "Pongo {name} en {player}.",
+ "Hier ist kein Player für Musik freigegeben.": "Aquí no hay ningún reproductor compartido para música.",
+ "Auf {name} kann ich keine Musik abspielen.": "No puedo reproducir música en {name}.",
+ "Soll ich auf {name} spielen?": "¿Pongo la música en {name}?",
+ "Wo soll ich spielen: {namen}?": "¿Dónde pongo la música: {namen}?",
+ "Dazu habe ich nichts in der Musikbibliothek gefunden.": "No he encontrado nada de eso en la biblioteca de música.",
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant no me dice qué reproductores pueden reproducir música."
 }

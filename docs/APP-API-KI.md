@@ -1417,7 +1417,7 @@ Gegen-Aktion aus, wenn sie in diesem Moment noch freigegeben ist (sonst 410).
 **Jetzt läuft – Mediensteuerung (3051):** Meldet das Display `kann=ha,medien`, liefert `/zustand` zusätzlich `medien`: die
 Player dieses Displays (jede freigegebene `media_player`-Entität, als Anzeige **oder** Aktion, je Entität einmal). Wer einen
 Player für ein Display freigibt, gibt damit auch die Wiedergabe-Steuerung frei (Medien-Steuerung gilt als harmlos); die
-Sperrliste und die Gruppenprüfung bleiben unverändert, Ein/Aus, `play_media` und Quellenwahl gibt es nie. Mit `medien`
+Sperrliste und die Gruppenprüfung bleiben unverändert, Ein/Aus und Quellenwahl gibt es nie; `play_media` nur über „Spiel …“ (unten). Mit `medien`
 entfallen in `aktionen` die Medien-Knöpfe (play, pause, weiter, zurück, lauter, leiser, stop) und in `ha_anzeigen` die
 Player – Ein/Aus-Knöpfe bleiben. Ohne `medien` in `kann` ändert sich nichts (ältere Displays).
 
@@ -1445,6 +1445,21 @@ relative Pfade auf dem eigenen HA (`/api/media_player_proxy/…`, `/api/image_pr
 `/media/…`; keine fremde Adresse, kein `//`, kein `..`), keine Weiterleitung, höchstens 1 MiB, Typ nach den ersten Bytes (kein
 SVG, kein HTML), 5 Minuten zwischengespeichert, höchstens 30 Bilder je Display und Minute; sonst 404 `raum_kein_cover`.
 `cover` in `/zustand` ist nur eine kurze Kennung (nie der Pfad, der enthält einen Token von HA).
+
+**Sprache „Spiel …“ (3051, Schritt 2):** „Spiel X“, „Spiel das Album X (von Y)“, „Spiel die Playlist X“, „Spiel das Lied X (von Y)“, „Spiel (eine
+Folge von) X“, jeweils optional „im <Raum>“/„auf <Player>“ (auch en/es: `play the album X by Y`, `pon un episodio de X`), laufen über den
+Schnellweg (`art: spielen`, `ki: false`; bei der Rückfrage „Wo soll ich spielen: A oder B?“ `ki: true`) und als Werkzeug `spielen`
+(`suche`, `art`, `kuenstler`, `folge`, `player`) der KI; vage Bitten („Spiel etwas Ruhiges“) gehen an die KI. Ziel sind nur
+Music-Assistant-Player, die für dieses Display freigegeben sind (dieselbe Freigabe wie die Steuerung: Anzeige oder Aktion), verfügbar
+sind und `PLAY_MEDIA` melden (Template `integration_entities('music_assistant')`, braucht den Admin-Token wie die Bereiche).
+Ohne Ort: der Player im HA-Bereich des Displays, sonst Rückfrage; mit Ort (Name oder Raum): auch ohne Bereich, nicht Freigegebenes
+bleibt gesperrt („X ist hier nicht freigegeben.“). Suche `music_assistant.search`, Doppelte zusammengeführt (`library://` vor
+`opensubsonic--…://`), kein Treffer: „Dazu habe ich nichts in der Musikbibliothek gefunden.“ Folgen-Künstler (≥ 3 nummerierte Alben,
+≥ 60 % aller Alben, Nummer hinter gemeinsamem Namensanfang): zufällige Folge N (`play_media` replace, vorher `shuffle_set` aus, wenn
+`SHUFFLE_SET` gemeldet), danach bis zu 10 weitere Alben in Zahlenfolge (`enqueue: add`, wenn `MEDIA_ENQUEUE` gemeldet), kein Umlauf.
+Antwort z. B. „Ich spiele Folge 7 von X auf Wohnzimmer.“ Saga ruft nur `music_assistant.search`/`get_library` (lesend),
+`music_assistant.play_media` (nur mit URI aus der Suche) und `media_player.shuffle_set` (nur aus). Das Werkzeug gibt dem Modell nie
+Titel oder Texte aus HA. Trockenlauf ohne Wiedergabe: `tools/musik_trockenlauf.py`.
 
 **Sprache:** „Pause“, „weiter“, „lauter“, „leiser“, „nächstes Lied“, „vorheriges Lied“ (und Varianten, auch auf Englisch
 und Spanisch: „pause the music“, „resume“, „louder“, „next song“, „pausa“, „sube el volumen“, „siguiente canción“) laufen über

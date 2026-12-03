@@ -6418,5 +6418,15 @@
  "{name} ist hier nicht freigegeben.": "{name} ไม่ได้เปิดให้ใช้ที่นี่",
  "Es ist nichts pausiert.": "ไม่มีอะไรหยุดชั่วคราวอยู่",
  "Meinst du den {name} im {bereich}?": "คุณหมายถึง {name} ใน {bereich} ใช่ไหม",
- "Meinst du den {name}?": "คุณหมายถึง {name} ใช่ไหม"
+ "Meinst du den {name}?": "คุณหมายถึง {name} ใช่ไหม",
+ "Ich spiele Folge {n} von {kuenstler} auf {player}.": "กำลังเล่นตอนที่ {n} ของ {kuenstler} บน {player}",
+ "Ich spiele das Album {name} auf {player}.": "กำลังเล่นอัลบั้ม {name} บน {player}",
+ "Ich spiele die Playlist {name} auf {player}.": "กำลังเล่นเพลย์ลิสต์ {name} บน {player}",
+ "Ich spiele {name} auf {player}.": "กำลังเล่น {name} บน {player}",
+ "Hier ist kein Player für Musik freigegeben.": "ที่นี่ไม่มีเครื่องเล่นที่อนุญาตให้เล่นเพลง",
+ "Auf {name} kann ich keine Musik abspielen.": "ฉันเล่นเพลงบน {name} ไม่ได้",
+ "Soll ich auf {name} spielen?": "ให้เล่นบน {name} ไหม",
+ "Wo soll ich spielen: {namen}?": "ให้เล่นที่ไหน: {namen}",
+ "Dazu habe ich nichts in der Musikbibliothek gefunden.": "ไม่พบสิ่งนี้ในคลังเพลง",
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant ไม่ได้บอกว่าเครื่องเล่นใดเล่นเพลงได้"
 }

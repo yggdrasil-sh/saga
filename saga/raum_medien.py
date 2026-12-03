@@ -3,7 +3,8 @@
 Welche Player: jede media_player-Entitaet, die bei DIESEM Display als Anzeige ODER als Aktion freigegeben ist (raum_ki.medien_spieler).
 Die Freigabe-Logik selbst (Erlaubnis-/Sperrliste) bleibt unveraendert; wer einen Player fuer ein Display freigibt, gibt damit
 auch die Wiedergabe-Steuerung frei (Medien-Steuerung gilt als harmlos). Erlaubt sind nur: abspielen, pausieren, naechster/vorheriger
-Titel, lauter/leiser (und fuers Ducking volume_set mit einem Pegel, den Saga selbst berechnet) - nie Ein/Aus, play_media, select_source.
+Titel, lauter/leiser (und fuers Ducking volume_set mit einem Pegel, den Saga selbst berechnet) - nie Ein/Aus, select_source;
+play_media nur ueber "Spiel ..." (saga.raum_musik, Schritt 2, mit derselben Freigabe).
 Jeder Befehl wird gegen supported_features (Bitmaske aus HA) und live gegen den Zustand (Gruppen, gesperrte Namen: raum_ha.anzeige_grund)
 geprueft, nie gegen das, was das Display behauptet.
 

@@ -6418,5 +6418,15 @@
  "{name} ist hier nicht freigegeben.": "{name} здесь не доступен.",
  "Es ist nichts pausiert.": "Ничего не стоит на паузе.",
  "Meinst du den {name} im {bereich}?": "Ты имеешь в виду {name} в области {bereich}?",
- "Meinst du den {name}?": "Ты имеешь в виду {name}?"
+ "Meinst du den {name}?": "Ты имеешь в виду {name}?",
+ "Ich spiele Folge {n} von {kuenstler} auf {player}.": "Включаю серию {n} — {kuenstler} — на {player}.",
+ "Ich spiele das Album {name} auf {player}.": "Включаю альбом {name} на {player}.",
+ "Ich spiele die Playlist {name} auf {player}.": "Включаю плейлист {name} на {player}.",
+ "Ich spiele {name} auf {player}.": "Включаю {name} на {player}.",
+ "Hier ist kein Player für Musik freigegeben.": "Здесь нет плеера, разрешённого для музыки.",
+ "Auf {name} kann ich keine Musik abspielen.": "На {name} я не могу воспроизводить музыку.",
+ "Soll ich auf {name} spielen?": "Включить на {name}?",
+ "Wo soll ich spielen: {namen}?": "Где включить: {namen}?",
+ "Dazu habe ich nichts in der Musikbibliothek gefunden.": "В музыкальной библиотеке я ничего не нашла.",
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant не сообщает мне, какие плееры могут воспроизводить музыку."
 }

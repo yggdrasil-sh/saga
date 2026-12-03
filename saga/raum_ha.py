@@ -112,6 +112,15 @@ MF_PAUSE, MF_VOLUME_SET, MF_PREVIOUS, MF_NEXT, MF_VOLUME_STEP, MF_PLAY = 1, 4, 1
 MEDIEN_BEFEHLE = {"abspielen": ("media_play", MF_PLAY), "pausieren": ("media_pause", MF_PAUSE),
                   "naechste": ("media_next_track", MF_NEXT), "vorherige": ("media_previous_track", MF_PREVIOUS),
                   "lauter": ("volume_up", MF_VOLUME_SET | MF_VOLUME_STEP), "leiser": ("volume_down", MF_VOLUME_SET | MF_VOLUME_STEP)}
+# Musik (3051 Schritt 2): weitere Bits und die EINZIGEN Music-Assistant-Dienste, die Saga ruft: search/get_library (nur lesen)
+# und play_media (abspielen, nur mit einer URI aus der Suche); dazu media_player.shuffle_set (nur "aus", vor einer Hoerspiel-Folge)
+MF_PLAY_MEDIA, MF_SHUFFLE_SET, MF_ENQUEUE = 512, 32768, 2097152
+MA_LESEN = ("search", "get_library")
+MA_ARTEN = ("artist", "album", "playlist", "track")
+MA_ENQUEUE = ("play", "replace", "next", "replace_next", "add")
+MA_ANTWORT_MAX = 1536 * 1024               # Bytes einer Antwort von search/get_library
+_MA_URI = re.compile(r"[!-~]{1,400}")
+_CE_RX = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 COVER_MAX = 1024 * 1024                    # Bytes eines Covers
 COVER_PFADE = ("/api/media_player_proxy/", "/api/image_proxy/", "/api/image/serve/", "/local/", "/media/")
 TEXT_MEDIEN = 120
@@ -1068,6 +1077,129 @@ class SagaHa(raum_ki.HaBackend):
         except HaFehler as ex:
             print(f"raum_ha: {uid} Cover {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}
+
+    # --- Musik (3051 Schritt 2): Music Assistant ueber HA --------------------------------------------------------------
+    def musik_info(self, uid, eintraege, ende=None):
+        """Nur lesend: je freigegebenem Player (Eintraege wie bei medien) ob er zu Music Assistant gehoert, seine
+        config_entry_id (POST /api/template, braucht einen Admin-Token), Zustand und Bits aus supported_features.
+        -> {ok, ma_bekannt, spieler: {entity_id: {ma, ce, zustand, bits}}} (nicht lesbare Player fehlen); nie Token/Adresse."""
+        try:
+            eids = [str(x.get("entity_id") or "") for x in eintraege][:40]
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            out, gut = {}, []
+            with _Live(z, ende, uid) as live:
+                for eid in eids:
+                    try:
+                        st = self._medien_lesen(live, eid)
+                    except HaFehler as ex:
+                        if ex.grund in ("zeit", "netz", "netz_gesperrt", "netz_adresse", "anmeldung", "nicht_eingerichtet"):
+                            raise
+                        continue
+                    a = medien_ansicht(st)
+                    out[eid] = {"ma": False, "ce": "", "zustand": a["zustand"], "bits": a["bits"]}
+                    gut.append(eid)
+                bekannt = False
+                if gut and all(_ENT_RX.fullmatch(e) for e in gut):
+                    tpl = "{{ {" + ", ".join(f"'{e}': {{'ma': '{e}' in integration_entities('music_assistant'), "
+                                              f"'ce': config_entry_id('{e}') or ''}}" for e in gut) + "} | tojson }}"
+                    try:
+                        d = json.loads(live.json("POST", "/api/template", {"template": tpl}, roh=True))
+                    except (HaFehler, ValueError):
+                        d = None
+                    if isinstance(d, dict):
+                        bekannt = True
+                        for e in gut:
+                            x = d.get(e) if isinstance(d.get(e), dict) else {}
+                            ce = x.get("ce") if isinstance(x.get("ce"), str) and _CE_RX.fullmatch(x.get("ce")) else ""
+                            out[e]["ma"], out[e]["ce"] = x.get("ma") is True and bool(ce), ce
+            return {"ok": True, "ma_bekannt": bekannt, "spieler": out}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Musik-Info {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def musik_lesen(self, uid, eintrag, ce, dienst, daten, ende=None):
+        """Nur lesend: music_assistant.search oder .get_library (mit return_response) fuer einen freigegebenen Player -> {ok, antwort}
+        (antwort = service_response von HA). Nur diese zwei Dienste, nur bekannte Felder; nie ein schreibender Dienst."""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            if dienst not in MA_LESEN or not isinstance(ce, str) or not _CE_RX.fullmatch(ce) or not isinstance(daten, dict):
+                return {"ok": False, "grund": "nicht_freigegeben"}
+            body = {"config_entry_id": ce}
+            for k, v in daten.items():
+                if k in ("name", "artist", "album", "search", "order_by") and isinstance(v, str) and 0 < len(v) <= 200:
+                    body[k] = v
+                elif k in ("limit", "offset") and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1000:
+                    body[k] = v
+                elif k == "library_only" and isinstance(v, bool):
+                    body[k] = v
+                elif k == "media_type" and ((isinstance(v, str) and v in MA_ARTEN)
+                                            or (isinstance(v, list) and v and all(x in MA_ARTEN for x in v))):
+                    body[k] = v
+                else:
+                    return {"ok": False, "grund": "nicht_freigegeben"}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            with _Live(z, ende, uid) as live:
+                self._medien_lesen(live, eid)
+                st, b = _anfrage(z, "POST", f"/api/services/music_assistant/{dienst}?return_response", body,
+                                 grenze=MA_ANTWORT_MAX, cl=live.cl, ende=live.frist)
+            if st in (401, 403):
+                return {"ok": False, "grund": "anmeldung"}
+            if st != 200:
+                return {"ok": False, "grund": "antwort"}
+            try:
+                d = json.loads(b)
+            except ValueError:
+                return {"ok": False, "grund": "antwort"}
+            a = d.get("service_response") if isinstance(d, dict) else None
+            return {"ok": True, "antwort": a if isinstance(a, dict) else {}}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Musik lesen {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def musik_spielen(self, uid, eintrag, schritte, ende=None):
+        """Schritte nacheinander ausfuehren: {"was": "play", uri, art, enqueue} = music_assistant.play_media (URI aus der Suche,
+        nie ein frei gesagter Text) bzw. {"was": "shuffle", "an": False} = media_player.shuffle_set (nur "aus"). Nur fuer einen
+        freigegebenen, verfuegbaren Player; PLAY_MEDIA (play), MEDIA_ENQUEUE (add/next) bzw. SHUFFLE_SET werden gegen supported_features
+        geprueft. Beim ersten Fehler Schluss -> {ok, erledigt, grund?}."""
+        erledigt = 0
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            if not isinstance(schritte, list) or not 0 < len(schritte) <= 16:
+                return {"ok": False, "grund": "nicht_freigegeben", "erledigt": 0}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet", "erledigt": 0}
+            with _Live(z, ende, uid) as live:
+                st = self._medien_lesen(live, eid)
+                if str(st.get("state") or "") in ("unavailable", "unknown"):
+                    return {"ok": False, "grund": "nicht_gefunden", "erledigt": 0}
+                bits = medien_ansicht(st)["bits"]
+                for x in schritte:
+                    if not isinstance(x, dict):
+                        return {"ok": False, "grund": "nicht_freigegeben", "erledigt": erledigt}
+                    if x.get("was") == "shuffle" and x.get("an") is False:
+                        if not bits & MF_SHUFFLE_SET:
+                            return {"ok": False, "grund": "nicht_unterstuetzt", "erledigt": erledigt}
+                        pfad, body = "/api/services/media_player/shuffle_set", {"entity_id": eid, "shuffle": False}
+                    elif (x.get("was") == "play" and isinstance(x.get("uri"), str) and _MA_URI.fullmatch(x["uri"]) and "://" in x["uri"]
+                          and x.get("art") in MA_ARTEN and x.get("enqueue") in MA_ENQUEUE):
+                        brauch = MF_PLAY_MEDIA | (MF_ENQUEUE if x["enqueue"] in ("add", "next", "replace_next") else 0)
+                        if bits & brauch != brauch:
+                            return {"ok": False, "grund": "nicht_unterstuetzt", "erledigt": erledigt}
+                        pfad = "/api/services/music_assistant/play_media"
+                        body = {"entity_id": eid, "media_id": x["uri"], "media_type": x["art"], "enqueue": x["enqueue"]}
+                    else:
+                        return {"ok": False, "grund": "nicht_freigegeben", "erledigt": erledigt}
+                    live.json("POST", pfad, body, roh=True)
+                    erledigt += 1
+            return {"ok": True, "erledigt": erledigt}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Musik spielen {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund, "erledigt": erledigt}
 
     def bereiche(self, uid, eids, ende=None):
         """Bereich (HA-Area) je Entitaet ueber POST /api/template mit area_name(...) -> {entity_id: Name oder ""} oder None,

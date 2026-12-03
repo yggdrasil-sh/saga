@@ -1918,11 +1918,23 @@ der Player laut Home Assistant kann: Abspielen/Pause, Vor, Zurück, Lauter, Leis
 dem gleich breiten Nachbarn darüber ein Feld ab, wenn sie selbst nur ein Feld hoch ist, und gibt es 10 Sekunden nach dem Ende wieder zurück; in einer zu kleinen Kachel zeigt sie nur Titel und Abspielen/Pause. Aus, bereit und nicht
 verfügbar erscheinen ruhig bzw. ausgegraut, ohne Knöpfe. Das Cover holt Saga von Home Assistant (nur ein Bild vom eigenen Home
 Assistant, höchstens 1 MB) – das Display erreicht Home Assistant nie selbst. Wer einen Player für ein Display freigibt, erlaubt damit
-auch die Steuerung; Ein/Aus und die Auswahl von Titeln gibt es nicht. Per Sprache: „Pause“, „weiter“, „lauter“, „leiser“, „nächstes
+auch die Steuerung; Ein/Aus und eine Titelauswahl am Display gibt es nicht (Musik startest du per Sprache, siehe unten). Per Sprache: „Pause“, „weiter“, „lauter“, „leiser“, „nächstes
 Lied“, „vorheriges Lied“ (auch auf Englisch und Spanisch) steuern den Player, der gerade spielt, wenn er im Raum des
 Displays steht (Home-Assistant-Bereich gleich dem Raumnamen). Steht der einzige passende Player woanders, fragt das Display „Meinst du den X im Y?“
 und handelt erst auf „ja“; bei mehreren fragt es, welchen du meinst. Läuft nichts, sagt es das. Mitten im Gespräch (Folgemodus) gilt ein
 nacktes „weiter“ oder „Pause“ nur mit passendem Player im Raum, sonst beantwortet es die KI.
+
+**Musik starten per Sprache („Spiel …“):** Ist Music Assistant (z. B. mit Navidrome) an Home Assistant angebunden, startet das Display
+Musik auf einem Music-Assistant-Player, der für dieses Display freigegeben ist: „Spiel Queen“, „Spiel das Album Abbey Road“, „Spiel die
+Playlist Abendmusik“, „Spiel das Lied Mondlied von Die Band“, „Spiel eine Folge von Fünf Freunde“ – auch „…im Wohnzimmer“ oder „…auf
+Bad Radio“ (Englisch und Spanisch gehen ebenfalls). Ohne Ortsangabe nimmt Saga den Player im Home-Assistant-Bereich des Displays
+(Raumname = Bereichsname); ist der unbekannt oder gibt es mehrere, fragt das Display kurz „Wo soll ich spielen: A oder B?“. Ein
+ausdrücklich genannter Player geht auch ohne Bereich, ein nicht freigegebener nie. Gibt es den Namen nicht, sagt das Display es und
+spielt nichts. **Hörspiele:** Hat ein Künstler überwiegend nummerierte Alben („Folge 1“, „Folge 2“ …), gilt jedes Album als Folge:
+„Spiel eine Folge von X“ wählt eine zufällige Folge, spielt sie von vorn in Albumreihenfolge und hängt danach bis zu zehn weitere
+Folgen in Zahlenfolge an. Dafür braucht Saga einen Admin-Token für Home Assistant (wie bei den Bereichen). Wer einen Player für ein
+Display freigibt, erlaubt damit auch, dort Musik zu starten. Betreiber können vorab mit `tools/musik_trockenlauf.py` prüfen, was
+gespielt würde, ohne dass etwas erklingt.
 
 **Musik beim Zuhören leiser:** Hört das Display zu oder antwortet es, stellt Saga **spielende Player im selben Home-Assistant-Bereich
 wie das Display** auf 30 % ihrer Lautstärke und danach wieder zurück – nur, wenn niemand inzwischen selbst gedreht hat. Player ohne

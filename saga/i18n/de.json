@@ -6418,5 +6418,15 @@
  "{name} ist hier nicht freigegeben.": "{name} ist hier nicht freigegeben.",
  "Es ist nichts pausiert.": "Es ist nichts pausiert.",
  "Meinst du den {name} im {bereich}?": "Meinst du den {name} im {bereich}?",
- "Meinst du den {name}?": "Meinst du den {name}?"
+ "Meinst du den {name}?": "Meinst du den {name}?",
+ "Ich spiele Folge {n} von {kuenstler} auf {player}.": "Ich spiele Folge {n} von {kuenstler} auf {player}.",
+ "Ich spiele das Album {name} auf {player}.": "Ich spiele das Album {name} auf {player}.",
+ "Ich spiele die Playlist {name} auf {player}.": "Ich spiele die Playlist {name} auf {player}.",
+ "Ich spiele {name} auf {player}.": "Ich spiele {name} auf {player}.",
+ "Hier ist kein Player für Musik freigegeben.": "Hier ist kein Player für Musik freigegeben.",
+ "Auf {name} kann ich keine Musik abspielen.": "Auf {name} kann ich keine Musik abspielen.",
+ "Soll ich auf {name} spielen?": "Soll ich auf {name} spielen?",
+ "Wo soll ich spielen: {namen}?": "Wo soll ich spielen: {namen}?",
+ "Dazu habe ich nichts in der Musikbibliothek gefunden.": "Dazu habe ich nichts in der Musikbibliothek gefunden.",
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant sagt mir nicht, welche Player Musik abspielen können."
 }

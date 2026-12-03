@@ -36,6 +36,21 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   für die Musik von vorher (Merker entfällt); Fortsetzen nur bis 5 min, Lautstärke bis 1 h später; zwei Displays fassen einen Player nur einmal an;
   Ducking-Rückstellung vor dem Löschen des Kontos. Neue Reihen `tests/raumdisplay_medien.py` und `tests/raumdisplay_medien_ha.py` (gegen ein
   echtes Home Assistant mit der demo-Integration, `tools/testumgebung/ha_test.sh`).
+- **Raumdisplay: „Spiel …“ über Home Assistant, Music Assistant und Navidrome, mit Hörspiel-Folgen (3051, Schritt 2):** „Spiel Queen“,
+  „Spiel das Album X von Y“, „Spiel die Playlist X“, „Spiel das Lied X“, „Spiel (eine Folge von) X“, jeweils auch „im Wohnzimmer“
+  bzw. „auf Bad Radio“ (de/en/es; klare Sätze über den Schnellweg, freie über das Werkzeug `spielen`). Gespielt wird nur auf
+  Music-Assistant-Playern, die für dieses Display freigegeben sind (wie die Steuerung: als Anzeige oder Aktion), erreichbar sind und
+  `PLAY_MEDIA` melden; ausdrücklich genannte Player gehen auch ohne HA-Bereich, nicht freigegebene nie („X ist hier nicht
+  freigegeben.“); ohne Ortsangabe der Player im HA-Bereich des Displays, sonst kurze Rückfrage („Wo soll ich spielen: A oder B?“).
+  Suche über `music_assistant.search`, Doppelte (`library://` und `opensubsonic--…://`) werden zusammengeführt, `library://` gewinnt;
+  Rangfolge nach Namensgenauigkeit, genannter Art, dann Künstler, Album, Playlist, Titel. Kein Treffer: ehrliche Antwort, nichts
+  gespielt. **Hörspiel-Folgen:** Ein Künstler, dessen Alben überwiegend (mindestens 3, mindestens 60 %) eine Nummer hinter einem
+  gemeinsamen Namensanfang tragen, ist ein Folgen-Künstler (kein festes Wort, „1989“ oder „21“ allein zählt nicht); „Spiel (eine Folge
+  von) X“ wählt eine zufällige Folge N, spielt ihre Titel in Albumreihenfolge (`shuffle_set` aus, nur wenn der Player es kann) und
+  hängt bis zu 10 weitere Folgen in natürlicher Zahlenfolge an (nach 9 kommt 10, kein Umlauf). Saga ruft in HA nur `search` und
+  `get_library` (lesend), `play_media` (nur mit einer URI aus der Suche) und `shuffle_set` (nur „aus“). Neu: `tools/musik_trockenlauf.py`
+  zeigt nur lesend, was gespielt würde (Ziel, URIs in Reihenfolge, Folgennummern) – ohne abzuspielen. Neue Reihe
+  `tests/raumdisplay_musik.py` (HA-Attrappe mit Music-Assistant-Antworten), dazu in `tests/raumdisplay_medien_ha.py` die Templates gegen echtes HA.
 - **Raumdisplays: Hinweis „Was passiert mit dem Gesagten?“ und eigener Anleitungsabschnitt (2969):** In den
   Einstellungen unter Raumdisplays steht aufklappbar, wohin Ton und Text gehen: Die Sprache wird auf dem Display erkannt;
   nur mit „Spracherkennung über Saga“ geht die Aufnahme an Saga und wird nur im Speicher verarbeitet. Der Text geht an

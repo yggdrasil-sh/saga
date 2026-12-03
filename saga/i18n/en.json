@@ -6418,5 +6418,15 @@
  "{name} ist hier nicht freigegeben.": "{name} is not shared here.",
  "Es ist nichts pausiert.": "Nothing is paused.",
  "Meinst du den {name} im {bereich}?": "Do you mean the {name} in {bereich}?",
- "Meinst du den {name}?": "Do you mean the {name}?"
+ "Meinst du den {name}?": "Do you mean the {name}?",
+ "Ich spiele Folge {n} von {kuenstler} auf {player}.": "I'm playing episode {n} of {kuenstler} on {player}.",
+ "Ich spiele das Album {name} auf {player}.": "I'm playing the album {name} on {player}.",
+ "Ich spiele die Playlist {name} auf {player}.": "I'm playing the playlist {name} on {player}.",
+ "Ich spiele {name} auf {player}.": "I'm playing {name} on {player}.",
+ "Hier ist kein Player für Musik freigegeben.": "No player is shared for music here.",
+ "Auf {name} kann ich keine Musik abspielen.": "I can't play music on {name}.",
+ "Soll ich auf {name} spielen?": "Should I play on {name}?",
+ "Wo soll ich spielen: {namen}?": "Where should I play: {namen}?",
+ "Dazu habe ich nichts in der Musikbibliothek gefunden.": "I couldn't find anything for that in the music library.",
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant doesn't tell me which players can play music."
 }

@@ -221,6 +221,16 @@ class HaBackend:
     def bereiche(self, uid, eids, ende=None):
         return None
 
+    # Musik (3051 Schritt 2): Music Assistant ueber HA - Info (nur lesen), Suche (nur lesen), Abspielen; Standard: nicht moeglich
+    def musik_info(self, uid, eintraege, ende=None):
+        return {"ok": False}
+
+    def musik_lesen(self, uid, eintrag, ce, dienst, daten, ende=None):
+        return {"ok": False}
+
+    def musik_spielen(self, uid, eintrag, schritte, ende=None):
+        return {"ok": False}
+
 
 HA = HaBackend()                            # saga.raum_ha_display setzt hier raum_ha.SagaHa ein (2962); Tests eine Attrappe
 
@@ -490,6 +500,7 @@ Werkzeuge:
 - Nach einer Aktion bestätigst du kurz, zum Beispiel: Das Licht ist an.
 - Werte aus dem Haus (zum Beispiel Temperatur) liest du mit ha_anzeige, nur für Anzeigen aus dem Kontext.
 - Mit medien steuerst du die Wiedergabe der Player aus dem Kontext (Feld "player"): pausieren, weiter, nächster oder vorheriger Titel, lauter, leiser. Nenne player nur, wenn die Person einen Player nennt, sonst lass es leer: Saga nimmt dann den Player, der gerade spielt (bei weiter den pausierten). Meldet das Werkzeug mehrere mögliche Player, frag kurz, welchen die Person meint.
+- Mit spielen startest du Musik, ein Album, eine Playlist, einen Titel oder eine Hörspiel-Folge, nur auf ausdrücklichen Wunsch. suche ist der Name wie gesagt, art nur, wenn die Person sie nennt, folge bei „eine Folge von …“. Nenne player nur, wenn die Person einen Player oder Raum nennt. Fragt das Werkzeug nach dem Ort (mehrere Player) und die Person antwortet nur mit dem Ort, ruf spielen mit derselben suche aus dem Gespräch und diesem player noch einmal auf. Gefunden wird nur, was in der Bibliothek steht: Melde einen Fehler ehrlich und rate keine Titel.
 - Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um.
 - Gibt es das Werkzeug nachlesen und fragt die Person nach einem Rezept, einer Zutatenliste oder einer Anleitung in mehreren Schritten, schreibst du den vollständigen Inhalt mit nachlesen auf das Display (in der Sprache aus dem Kontext). Danach sagst du nur einen kurzen Satz, zum Beispiel: Hier ist das Rezept für Pfannkuchen, ich zeige es dir an. Lies Zutaten und Schritte nicht vor. Für kurze Antworten wie Uhrzeit, Timer, Bestätigungen oder einzelne Fakten nutzt du nachlesen nicht.
 - Termine kannst du nur lesen, nicht anlegen, verschieben oder löschen. Du siehst nur die nächsten sieben Tage.
@@ -541,7 +552,19 @@ TOOLS["medien"] = _tool("medien", "Steuert die Wiedergabe eines Players aus dem 
                         {"befehl": {"type": "string", "enum": list(MEDIEN_BEFEHLE)},
                          "player": {"type": "string", "description": "Name des Players genau wie im Kontext, nur wenn die Person "
                                                                      "einen nennt; sonst leer"}})
-TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "ha_aktion", "ha_anzeige", "medien", "nachlesen")
+TOOLS["spielen"] = _tool("spielen", "Spielt Musik, ein Album, eine Playlist, einen Titel oder eine Hörspiel-Folge auf einem Player aus "
+                                    "dem Kontext (Music Assistant, z. B. Navidrome). Nur auf ausdrücklichen Wunsch der Person.",
+                         {"suche": {"type": "string", "description": "Was gespielt werden soll, wie gesagt: Name des Künstlers, Albums, "
+                                                                     "der Playlist oder des Titels (ohne Raum, ohne Wörter wie Album oder Folge)"},
+                          "art": {"type": "string", "enum": ["egal", "kuenstler", "album", "playlist", "titel"],
+                                  "description": "Nur wenn die Person die Art nennt (das Album, die Playlist, das Lied), sonst egal"},
+                          "kuenstler": {"type": "string", "description": "Künstler, wenn die Person ihn zu einem Album oder Titel nennt "
+                                                                          "(Album X von Y); sonst leer"},
+                          "folge": {"type": "boolean", "description": "true bei „eine Folge von X“ oder „ein Hörspiel von X“ (suche = X)"},
+                          "player": {"type": "string", "description": "Name des Players oder Raum genau wie im Kontext, nur wenn die "
+                                                                      "Person einen nennt; sonst leer"}})
+TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "ha_aktion", "ha_anzeige", "medien", "spielen",
+              "nachlesen")
 TOOLS = {k: _sortiert(v) for k, v in TOOLS.items()}
 # 3044: dieselbe Funktion mit Rubrik - nur angeboten, wenn eine beschreibbare Checklisten-Seite freigegeben ist (strict:
 # alle Felder Pflicht, fuer Datenbank-Listen leer)
@@ -620,6 +643,8 @@ def werkzeuge(lg, nachlesen=False):
         an.add("ha_anzeige")
     if lg.get("medien"):
         an.add("medien")
+        if MUSIK is not None:
+            an.add("spielen")
     rubrik = any(x.get("art") == "seite" and x["bearbeiten"] for x in lg["listen"])
     return [TOOL_HINZU_RUBRIK if k == "liste_hinzufuegen" and rubrik else TOOLS[k] for k in TOOL_ORDER if k in an]
 
@@ -853,6 +878,7 @@ def _ha_rufen(dev, art, x, ende=None):
 
 
 MEDIEN = None                               # saga.raum_medien haengt sich hier ein (3051): .steuern(dev, befehl, name, ende) -> dict
+MUSIK = None                                # saga.raum_musik haengt sich hier ein (3051): .spielen(dev, anf, ende) -> dict mit "satz"
 
 
 AKTION_HAKEN = []                           # Rueckrufe fn(uid, entity_id) nach erfolgreicher Aktion (raum_ha_display: Zustand verwerfen)
@@ -1018,9 +1044,38 @@ def w_medien(dev, lg, inp, st):
     raise _Fehler(r.get("fehler") or "Das hat gerade nicht geklappt.")
 
 
+def w_spielen(dev, lg, inp, st):
+    """3051 Schritt 2: Musik/Hoerspiel-Folge auf einem freigegebenen Music-Assistant-Player starten. Antwort an das Modell nur mit
+    Namen aus den Freigaben, Art und Folgennummer - nie Titel oder Texte aus Home Assistant (das waeren Daten von aussen)."""
+    if MUSIK is None or not lg.get("medien"):
+        raise _Fehler("Dieser Befehl ist hier nicht möglich.")
+    art = inp.get("art")
+    anf = {"was": _line(inp.get("suche"), 120), "typ": art if art in ("kuenstler", "album", "playlist", "titel") else "",
+           "kuenstler": _line(inp.get("kuenstler"), 120), "folge": inp.get("folge") is True, "ort": _line(inp.get("player"), 60),
+           "roh": ""}
+    if not anf["was"]:
+        raise _Fehler("Was soll ich spielen?")
+    r = MUSIK.spielen(dev, anf, st.get("ende"))
+    s = r["status"]
+    if s == "ok":
+        return {"ok": True, "player": r["player"], "art": "folge" if r["modus"] == "folge" else r.get("art"),
+                **({"folge": r["nr"]} if r["modus"] == "folge" else {})}
+    if s == "unbekannt":
+        raise _Fehler("Diesen Player gibt es hier nicht.")
+    if s == "kein_player":
+        raise _Fehler("Hier ist kein Player für Musik freigegeben.")
+    if s in ("kein_ma", "nicht_erreichbar"):
+        raise _Fehler(("Auf diesen Playern kann ich keine Musik abspielen: " if s == "kein_ma" else "Nicht erreichbar: ") + ", ".join(r["namen"]) + ".")
+    if s == "mehrere":
+        raise _Fehler("Mehrere Player kommen infrage: " + ", ".join(r["namen"]) + ". Frag die Person, wo ich spielen soll.")
+    if s == "kein_treffer":
+        raise _Fehler("Dazu gibt es nichts in der Musikbibliothek.")
+    raise _Fehler(ha_fehlertext(r.get("grund")) if r.get("grund") else "Das hat gerade nicht geklappt.")
+
+
 WERKZEUGE = {"liste_lesen": w_liste_lesen, "liste_hinzufuegen": w_liste_hinzufuegen, "liste_abhaken": w_liste_abhaken,
              "termine": w_termine, "timer": w_timer, "ha_aktion": w_ha_aktion, "ha_anzeige": w_ha_anzeige, "medien": w_medien,
-             "nachlesen": w_nachlesen}
+             "spielen": w_spielen, "nachlesen": w_nachlesen}
 
 
 def ausfuehren(dev, lg, angeboten, blocks, st):
@@ -1668,6 +1723,22 @@ def _medien_schnell(dev, absicht, st):
     return r.get("fehler") or t("Das hat gerade nicht geklappt."), "medien", {"fehler": s}
 
 
+def _spielen_schnell(dev, absicht, st):
+    """3051 Schritt 2: "Spiel ..." ohne Modell - Ziel und Suche wie das Werkzeug (saga.raum_musik). Ohne Music-Assistant-Player oder
+    wenn HA nicht antwortet: KI (None) bzw. ehrlicher Satz; mehrere Player -> kurze Rueckfrage (das Display hoert dann zu)."""
+    if MUSIK is None or not _ha_an(dev["uid"]) or not medien_spieler(dev):
+        return None
+    r = MUSIK.spielen(dev, absicht, st.get("ende"))
+    s = r["status"]
+    if s == "ok":
+        return r["satz"], "spielen", {"player": r["player"], "art": "folge" if r["modus"] == "folge" else r.get("art"),
+                                      **({"folge": r["nr"]} if r["modus"] == "folge" else {})}
+    if s == "mehrere":
+        st["nachfrage"] = True
+        return r["satz"], "spielen", {"nachfrage": True, "player": r["namen"]}
+    return r["satz"], "spielen", {"fehler": s}
+
+
 def _oder(xs):
     xs = [x for x in xs if x]
     return xs[0] if len(xs) == 1 else t("{a} oder {b}", a=", ".join(xs[:-1]), b=xs[-1])
@@ -1688,6 +1759,8 @@ def schnell_ausfuehren(dev, absicht, st):
         return _in_sprache("de", lambda: _ha_schnell(dev, absicht, st))
     if art in ("medien", "medien_antwort"):
         return _in_sprache(st.get("sprache") or "de", lambda: _medien_schnell(dev, absicht, st))
+    if art == "spielen":
+        return _in_sprache(st.get("sprache") or "de", lambda: _spielen_schnell(dev, absicht, st))
     if art == "timer":
         try:
             res = w_timer(dev, None, {"name": absicht["name"], "sekunden": absicht["sekunden"]}, st)
