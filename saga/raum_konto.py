@@ -15,10 +15,26 @@ POOL_EIGEN. Das Rate-Limit je Display (raum_ki._bremse) bleibt. Ein kaputter eig
 Schluessel zurueck (raum_ki: 502 raum_ki_fehler mit quelle "eigen"). Konto loeschen nimmt user_kv mit (USER_TABLES);
 das persoenliche Backup (userbackup.KV_KEYS) und der Datenexport enthalten den Eintrag nicht.
 
+Schluesseltyp (Bugs-DB 3076): erwartet wird PRAEFIX_API ("sk-ant-api03-"). Admin-Schluessel ("sk-ant-admin...") und
+OAuth-Tokens ("sk-ant-oat...", z. B. aus einem Claude-Abo) koennen nie Anfragen an die Messages-API stellen -> 400
+raum_schluessel_falscher_typ, nichts gespeichert. Jedes andere Praefix wird gespeichert, die Antwort traegt aber
+warnung "praefix_unbekannt": Anthropic fuehrt neue Praefixe ein (api03 ist schon die dritte Fassung), ein hartes Nein
+wuerde gueltige neue Schluessel bis zu einem Saga-Update aussperren; ob der Schluessel gilt, zeigt ohnehin der erste
+Aufruf (fehler "anmeldung"). Weder Antwort noch Meldung noch Log enthalten den Schluessel oder einen Teil davon.
+
+Einmaliger Hinweis "praxis" (3076, wie die HA-Hinweise in raum_ha): eigener Workspace nur fuer die Raumdisplays mit
+monatlichem Ausgabelimit, Schluessel nicht wiederverwenden, zum Testen ein eigener Test-Schluessel. Quittung je Konto in
+user_kv k=KV_HINWEISE, v = JSON {"praxis": ts}; bleibt beim Loeschen oder Ersetzen des Schluessels (der Rat haengt nicht
+an einem bestimmten Schluessel). Angezeigt, solange nicht quittiert und das Konto einen Schluessel eintragen darf oder
+einen hat.
+
 Besitzer (Sitzung + X-Saga):
-  GET    /api/settings/raum/ki             -> {schluessel: {gesetzt, am, fehler, fehler_am}, verbrauch: {...}, darf}
-  PUT    /api/settings/raum/ki/schluessel  {api_key} -> wie GET (nur mit darf_koppeln, sonst 403)
-  DELETE /api/settings/raum/ki/schluessel  -> wie GET (immer erlaubt)"""
+  GET    /api/settings/raum/ki             -> {schluessel: {gesetzt, am, fehler, fehler_am}, verbrauch: {...}, darf,
+                                               hinweise: {praxis}}
+  PUT    /api/settings/raum/ki/schluessel  {api_key} -> wie GET, bei unbekanntem Praefix dazu warnung, warnung_hinweis
+                                               (nur mit darf_koppeln, sonst 403)
+  DELETE /api/settings/raum/ki/schluessel  -> wie GET (immer erlaubt)
+  POST   /api/settings/raum/ki/hinweis     {art: "praxis"} -> wie GET (Hinweis verstanden)"""
 import base64
 import hashlib
 import json
@@ -36,6 +52,10 @@ from saga.core import SECRET, _api_guard, _bad, _body, _json_load, t
 router = APIRouter()
 
 KV = "raum.ki_schluessel"
+KV_HINWEISE = "raum.ki_hinweise"            # 3076: {"praxis": ts} - einmaliger Hinweis verstanden
+HINWEISE = ("praxis",)
+PRAEFIX_API = "sk-ant-api03-"               # 3076: erwarteter Schluesseltyp (Messages-API)
+FALSCHE_TYPEN = (("sk-ant-admin", "admin"), ("sk-ant-oat", "oauth"))
 FERNET_SALT = "hk-raum-ki|"
 POOL = "raum"                               # Sagas Schluessel (Kontingent, Notbremse) - wie raum_ki.POOL
 POOL_EIGEN = "raum_eigen"                   # eigener Schluessel: nur gezaehlt (Anzeige), nie begrenzt
@@ -138,15 +158,41 @@ def eigen_zaehlen(uid, usage=None, anfrage=False):
                   (1 if anfrage else 0, rin, rout, uid, day, POOL_EIGEN))
 
 
+def typ(key):
+    """-> None (erwarteter Typ), "admin" | "oauth" (falscher Typ, wird abgelehnt) oder "unbekannt" (gespeichert mit
+    Warnung). Gibt nie einen Teil des Schluessels zurueck."""
+    if key.startswith(PRAEFIX_API):
+        return None
+    for p, art in FALSCHE_TYPEN:
+        if key.startswith(p):
+            return art
+    return "unbekannt"
+
+
+def _quittiert(c, uid):
+    r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (uid, KV_HINWEISE)).fetchone()
+    d = _json_load(r[0], {}) if r else {}
+    return d if isinstance(d, dict) else {}
+
+
+def hinweis_quittieren(uid, art):
+    with _db() as c, c:
+        d = dict(_quittiert(c, uid), **{art: time.time()})
+        c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, ?, ?)", (uid, KV_HINWEISE, json.dumps(d)))
+
+
 def ansicht(uid):
     with _db() as c:
         d = _eintrag(_roh(c, uid))
+        q = _quittiert(c, uid)
     s = {"gesetzt": False, "am": None, "fehler": None, "fehler_am": None}
     if d is not None:
         zustand = lesen(uid)[0]
         s = {"gesetzt": True, "am": d.get("am"), "fehler": "unlesbar" if zustand == "unlesbar" else
              (d.get("fehler") if d.get("fehler") in FEHLER else None), "fehler_am": d.get("fehler_am")}
-    return {"schluessel": s, "verbrauch": verbrauch(uid), "darf": raum.darf_koppeln(uid)}
+    darf = raum.darf_koppeln(uid)
+    return {"schluessel": s, "verbrauch": verbrauch(uid), "darf": darf,
+            "hinweise": {"praxis": bool((darf or s["gesetzt"]) and not q.get("praxis"))}}
 
 
 # --- Einstellungen des Besitzers (Sitzung + X-Saga) ----------------------------------------------------------------
@@ -171,11 +217,35 @@ async def api_put(request: Request):
     if not _KEY_RE.match(key):
         return JSONResponse({"error": t("Das sieht nicht nach einem API-Schlüssel aus."), "code": "raum_schluessel_ungueltig"},
                             status_code=400, headers=_NO_STORE)
+    art = typ(key)
+    if art in ("admin", "oauth"):        # 3076: kann nie funktionieren -> nicht speichern (Text ohne Teile des Schluessels)
+        txt = (t("Falscher Schlüsseltyp: Das ist ein Admin-Schlüssel. Er verwaltet die Anthropic-Organisation, kann aber keine Anfragen an Claude stellen. Lege in der Anthropic-Konsole einen API-Schlüssel an (beginnt mit sk-ant-api).")  # noqa: E501
+               if art == "admin" else
+               t("Falscher Schlüsseltyp: Das ist ein OAuth-Token (etwa aus einem Claude-Abo oder Claude Code), kein API-Schlüssel. Lege in der Anthropic-Konsole einen API-Schlüssel an (beginnt mit sk-ant-api)."))  # noqa: E501
+        return JSONResponse({"error": txt, "code": "raum_schluessel_falscher_typ", "typ": art}, status_code=400, headers=_NO_STORE)
     if not await run_in_threadpool(raum.darf_koppeln, uid):
         return JSONResponse({"error": t("Raumdisplays sind für dein Konto nicht freigegeben."), "code": "raum_nicht_erlaubt"},
                             status_code=403, headers=_NO_STORE)
     await run_in_threadpool(setzen, uid, key)
-    print(f"raum_konto: {uid} setzt eigenen Schluessel", flush=True)
+    print(f"raum_konto: {uid} setzt eigenen Schluessel" + (" (unbekanntes Praefix)" if art else ""), flush=True)
+    out = await run_in_threadpool(ansicht, uid)
+    if art:                              # 3076: unbekanntes Praefix - gespeichert, nur Warnung (neue Praefixe moeglich)
+        out.update(warnung="praefix_unbekannt",
+                   warnung_hinweis=t("Gespeichert. Der Schlüssel hat aber nicht die übliche Form eines Anthropic-API-Schlüssels (sk-ant-api…). Antwortet der Sprachassistent nicht, prüfe ihn in der Anthropic-Konsole."))  # noqa: E501
+    return JSONResponse(out, headers=_NO_STORE)
+
+
+@router.post("/api/settings/raum/ki/hinweis")
+async def api_hinweis(request: Request):
+    """{art: "praxis"} - einmaligen Hinweis verstanden (3076, wie /api/settings/ha/hinweis). Ohne darf_koppeln erlaubt:
+    die Quittung ist harmlos und wirkt nur auf die Anzeige."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if not isinstance(b, dict) or set(b) != {"art"} or b["art"] not in HINWEISE:
+        return _bad(t("ungültige Anfrage"))
+    await run_in_threadpool(hinweis_quittieren, uid, b["art"])
     return JSONResponse(await run_in_threadpool(ansicht, uid), headers=_NO_STORE)
 
 

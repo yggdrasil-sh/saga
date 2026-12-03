@@ -55,6 +55,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Namensfilter (Tor, Tür, Schloss, Alarm …) ist nur ein zusätzliches Netz; harmlos benannte Schalter am Tor oder Helfer, die
   in HA eine Automation auslösen, erkennt Saga nicht – die eigentliche Grenze bleibt ein eigener HA-Benutzer (Ticket 15). Die Schnittstelle für den Sprach-Endpunkt (`raum_ha.SagaHa`) hängt Ticket 7 ein. Neue
   Tabelle `user_ha` (Migration 51), geht mit dem Konto.
+- **Raumdisplay: Hinweise beim eigenen Anthropic-Schlüssel (3076):** Einstellungen › Raumdisplays › Sprachassistent rät
+  einmal (abhakbar mit „Verstanden“, Quittung im Konto) zu einem eigenen Workspace nur für die Raumdisplays mit monatlichem
+  Ausgabelimit, den Schlüssel nirgends sonst zu nutzen und zum Testen einen eigenen Test-Schlüssel anzulegen. Beim Speichern
+  lehnt `PUT /api/settings/raum/ki/schluessel` Admin-Schlüssel und OAuth-Tokens mit 400 `raum_schluessel_falscher_typ`
+  (`typ`: `admin`|`oauth`) ab; erwartet wird `sk-ant-api03-`. Ein anderes Präfix wird gespeichert, die Antwort trägt aber
+  `warnung: "praefix_unbekannt"` (Anthropic kann neue Präfixe einführen). Neuer Endpunkt `POST /api/settings/raum/ki/hinweis`,
+  `GET` liefert `hinweise: {praxis}`. Der Schlüssel erscheint weiter nie in Antwort, Meldung oder Log.
 - **Raumdisplay: Verbrauch und Datum in der Saga-Sprache (3079):** Einstellungen › Raumdisplays › Sprachassistent zeigt Tokens und das
   Datum des Schlüssels nach der Saga-Sprache statt nach der Browser-Sprache („60.277“ statt „60,277“ bei deutscher Saga, englischem Browser).
 - **Raumdisplay: Rezepte und Anleitungen bleiben als Karte stehen (3053):** Fragt man das Raumdisplay nach einem Rezept,

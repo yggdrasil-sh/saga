@@ -1242,9 +1242,10 @@ GET    /api/settings/raum/ki
    "verbrauch": {"monat": "2026-12", "saga": {"anfragen": 12, "tokens_ein": 36000, "tokens_aus": 1800},
                  "eigen": {"anfragen": 0, "tokens_ein": 0, "tokens_aus": 0}, "heute": 3, "grenze_tag": 200,
                  "monat_voll": false},
-   "darf": true}
-PUT    /api/settings/raum/ki/schluessel   {"api_key": "sk-ant-…"}   → wie GET
-DELETE /api/settings/raum/ki/schluessel                            → wie GET
+   "darf": true, "hinweise": {"praxis": true}}
+PUT    /api/settings/raum/ki/schluessel   {"api_key": "sk-ant-api03-…"}   → wie GET (+ warnung, warnung_hinweis)
+DELETE /api/settings/raum/ki/schluessel                                  → wie GET
+POST   /api/settings/raum/ki/hinweis      {"art": "praxis"}             → wie GET
 ```
 
 `fehler`: `null`, `anmeldung` (zuletzt abgelehnt), `schluessel` (ohne Workspace), `abrechnung` (kein Guthaben bzw. Ausgabengrenze) oder `unlesbar`; ein erfolgreicher
@@ -1252,6 +1253,19 @@ Aufruf löscht ihn, ein neuer Schlüssel beginnt ohne. `PUT`: 20–300 druckbare
 Enden wird entfernt), sonst 400 `raum_schluessel_ungueltig`; nur wenn das Konto Raumdisplays nutzen darf (sonst 403
 `raum_nicht_erlaubt`). Gespeichert in `user_kv` (`raum.ki_schluessel`, Fernet mit eigener Ableitung aus `SECRET_KEY`),
 nie zurückgegeben – auch nicht die letzten Zeichen –, nicht im persönlichen Backup, mit dem Konto gelöscht.
+
+Schlüsseltyp (3076): erwartet wird `sk-ant-api03-`. Admin-Schlüssel (`sk-ant-admin…`) und OAuth-Tokens (`sk-ant-oat…`)
+können nie Anfragen an die Messages-API stellen → 400 `raum_schluessel_falscher_typ` mit `typ` `admin` bzw. `oauth` und
+`error` in der Sprache der Anfrage, nichts gespeichert. Jedes andere Präfix wird gespeichert (Anthropic kann neue
+Präfixe einführen); die Antwort auf dieses `PUT` trägt dann zusätzlich `warnung: "praefix_unbekannt"` und
+`warnung_hinweis` (Text zum Anzeigen), ob der Schlüssel gilt, zeigt der erste Aufruf (`fehler: "anmeldung"`). Weder
+Antwort noch Meldung noch Log enthalten den Schlüssel oder einen Teil davon.
+
+`hinweise.praxis` (3076): einmaliger Rat (eigener Workspace nur für die Raumdisplays mit monatlichem Ausgabelimit,
+Schlüssel nicht wiederverwenden, zum Testen ein eigener Test-Schlüssel) – `true`, solange nicht quittiert und das Konto
+einen Schlüssel eintragen darf oder einen hat. `POST /api/settings/raum/ki/hinweis {"art": "praxis"}` quittiert ihn je
+Konto (`user_kv` `raum.ki_hinweise`), auch ohne Raumdisplay-Recht; die Quittung bleibt beim Ersetzen oder Löschen des
+Schlüssels. Andere `art` → 400.
 
 Assistentenname und Tonfall je Display (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/assistent` →
 `{name, tonfall, standard_name, grenzen}`, `PUT … {"name"?: "…", "tonfall"?: "…"}` (je eine Zeile, höchstens 30 bzw.

@@ -365,14 +365,35 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     kt = ki.inner_text()
     ok("Sprachassistent: Verbrauch diesen Monat und eigener Schluessel, ohne Schluessel", "Verbrauch diesen Monat" in kt
        and "Eigener Anthropic-Schlüssel" in kt and "Kein eigener Schlüssel hinterlegt" in kt and ki.count() == 1, kt[:400])
-    probe = "sk-ant-browsertest-0123456789abcdef"
+    # 3076: einmaliger Praxis-Hinweis (eigener Workspace mit Ausgabelimit) mit "Verstanden", Quittung im Konto
+    ok("Praxis-Hinweis sichtbar, solange nicht quittiert", "Tipp: Lege in der Anthropic-Konsole einen eigenen Workspace" in kt, kt[:400])
+    ki.locator(".hk-rd-note").get_by_role("button", name="Verstanden").click()
+    pg.wait_for_function("() => !document.querySelector('.hk-rd-ki').textContent.includes('Tipp: Lege in der Anthropic-Konsole')", timeout=8000)
+    with connect() as c:
+        q = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (A, raum_konto.KV_HINWEISE)).fetchone()
+    ok("... 'Verstanden' blendet ihn aus und speichert die Quittung im Konto", q is not None and "praxis" in q[0], q)
+    probe = "sk-ant-api03-browsertest-0123456789abcdef"
     pg.fill("#hk-rd-ki-key", probe)
     ki.get_by_role("button", name="Speichern").click()
     pg.wait_for_selector(".hk-rd-ki .hk-status.ok", timeout=8000)
     kt = ki.inner_text()
-    ok("eigener Schluessel gespeichert: Feld leer, nur 'Hinterlegt am', Wert nirgends auf der Seite",
+    ok("eigener Schluessel gespeichert: Feld leer, nur 'Hinterlegt am', Wert nirgends auf der Seite, keine Warnung",
        raum_konto.lesen(A)[:2] == ("ok", probe) and pg.input_value("#hk-rd-ki-key") == "" and "Hinterlegt am" in kt
-       and probe not in pg.content() and probe[-4:] not in kt, kt[:300])
+       and probe not in pg.content() and probe[-4:] not in kt and ki.locator(".hk-rd-warn").count() == 0, kt[:300])
+    # falscher Typ (400) prueft raumdisplay_kontingent.py ueber die API - hier wuerde er als Konsolenfehler zaehlen
+    probe2 = "sk-ant-api09-browsertest-0123456789abcdef"
+    pg.fill("#hk-rd-ki-key", probe2)
+    ki.get_by_role("button", name="Speichern").click()
+    pg.wait_for_selector(".hk-rd-ki .hk-status.ok", timeout=8000)
+    kt = ki.inner_text()
+    ok("unbekanntes Praefix: gespeichert, Warnung sichtbar, Wert nirgends auf der Seite",
+       raum_konto.lesen(A)[:2] == ("ok", probe2) and "nicht die übliche Form" in kt and probe2 not in pg.content(), kt[:400])
+    open_settings(pg, "raumdisplay")
+    ki = pg.locator(".hk-rd-ki")
+    pg.wait_for_function("() => { const k = document.querySelector('.hk-rd-ki'); return k && k.textContent.includes('Hinterlegt am'); }", timeout=8000)
+    kt = ki.inner_text()
+    ok("nach dem Neuladen: kein Praxis-Hinweis mehr, keine Warnung", "Tipp: Lege in der Anthropic-Konsole" not in kt
+       and "nicht die übliche Form" not in kt, kt[:400])
     ki.get_by_role("button", name="Schlüssel löschen").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     pg.locator(".hk-ask .btn-destr").click()

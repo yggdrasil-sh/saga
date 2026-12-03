@@ -4,7 +4,8 @@
 // Assistent (Name, Tonfall, Aktivierungswort, Sprache) und der Schalter "Spracherkennung ueber Saga".
 // APIs: GET /api/settings/raum, PATCH/DELETE /api/settings/raum/{id}, POST .../{id}/sperren|entsperren,
 // GET/PUT .../{id}/freigaben|assistent|sprache|hoeren (saga/raum*.py), GET /api/settings/raum/ki und PUT/DELETE
-// /api/settings/raum/ki/schluessel (2963: Verbrauch, eigener Schluessel - nur schreibbar, saga/raum_konto.py), /api/settings/ha
+// /api/settings/raum/ki/schluessel (2963: Verbrauch, eigener Schluessel - nur schreibbar, saga/raum_konto.py; 3076: POST
+// /api/settings/raum/ki/hinweis fuer den einmaligen Praxis-Hinweis), /api/settings/ha
 // und /api/settings/raum/{id}/ha (2960: Home Assistant, saga/raum_ha.py). Koppeln: der vorhandene Weg /raum/koppeln
 // (saga/raum_koppeln.py, static/raum_koppeln.js) - das Display zeigt den QR-Code, hier steht nur der Link.
 // static/settings.js ruft HKRaum.section(body, drop) auf; drop(k) nimmt den Eintrag aus der Navigation, wenn es hier nichts
@@ -359,6 +360,15 @@
   function konto(card) {
     var box = el('div', 'hk-rd-blk-body'), msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     card.appendChild(el('h4', null, T('Sprachassistent'))); card.appendChild(box); card.appendChild(msg);
+    function hinweis(art, txt) {                      // einmaliger Hinweis mit "Verstanden" (3076, wie haKonto)
+      var w = el('div', 'hk-rd-note'); w.appendChild(el('p', null, txt));
+      var b = el('button', 'btn', T('Verstanden')); b.type = 'button'; w.appendChild(b);
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        api('POST', '/api/settings/raum/ki/hinweis', { art: art }).then(render, function (e) { b.disabled = false; status(msg, errText(e), 'err'); });
+      });
+      return w;
+    }
     function render(d) {
       box.textContent = '';
       var v = d.verbrauch, k = d.schluessel;
@@ -372,7 +382,11 @@
       if (v.monat_voll && !k.gesetzt) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Die Monatsgrenze des Servers ist erreicht. Bis zum Monatsende gehen nur noch einfache Listen-Sätze, Uhrzeit und Timer – oder du hinterlegst einen eigenen Schlüssel.')));
       box.appendChild(el('h5', null, T('Eigener Anthropic-Schlüssel')));
       box.appendChild(el('p', 'hk-hint', T('Optional. Mit eigenem Schlüssel bezahlt dein Anthropic-Konto die Anfragen deiner Displays, und Sagas Kontingent gilt für dich nicht mehr. Saga speichert ihn verschlüsselt und zeigt ihn nie wieder an.')));
+      // 3076: gute Praxis, einmal je Konto (Quittung im Konto wie die HA-Hinweise); kein Verbot, nur ein Rat
+      if (d.hinweise && d.hinweise.praxis) box.appendChild(hinweis('praxis', T('Tipp: Lege in der Anthropic-Konsole einen eigenen Workspace nur für die Raumdisplays an, mit monatlichem Ausgabelimit, und nutze den Schlüssel nirgends sonst. Zum Testen besser einen eigenen Test-Schlüssel anlegen, statt den produktiven zu kopieren.')));
       box.appendChild(el('p', null, k.gesetzt ? T('Hinterlegt am {datum}', { datum: k.am ? new Date(k.am * 1000).toLocaleDateString(loc()) : '–' }) : T('Kein eigener Schlüssel hinterlegt – es gilt Sagas Kontingent.')));
+      // 3076: unbekanntes Praefix - gespeichert, Warnung nur in der Antwort auf das Speichern
+      if (d.warnung_hinweis) { var wu = el('div', 'hk-rd-note hk-rd-warn'); wu.appendChild(el('p', null, d.warnung_hinweis)); box.appendChild(wu); }
       var warn = { anmeldung: T('Anthropic hat den Schlüssel zuletzt abgelehnt. Bitte prüfe ihn oder trage einen neuen ein – bis dahin antwortet der Sprachassistent nicht (Sagas Schlüssel springt nicht ein).'),
                    schluessel: T('Der Schlüssel gehört zu keinem Workspace. Lege in der Anthropic-Konsole einen Schlüssel in einem Workspace an und trage ihn hier ein.'),
                    abrechnung: T('Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.'),

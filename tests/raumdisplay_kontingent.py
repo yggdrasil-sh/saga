@@ -13,6 +13,10 @@ meldet je Anfrage, welcher Schluessel kam):
 - Kaputter eigener Schluessel (abgelehnt, ohne Workspace, unlesbar): 502 raum_ki_fehler, quelle eigen, Satz fuer
   Einrichtungsfehler, KEIN Rueckfall auf Sagas Schluessel, Sagas Kontingent unberuehrt; Grund in der Settings-API,
   ein erfolgreicher Aufruf loescht ihn; ein alter Fehler markiert nie einen neuen Schluessel. Loeschen -> wieder Saga.
+- Schluesseltyp (3076): Admin-Schluessel und OAuth-Token -> 400 raum_schluessel_falscher_typ, nichts gespeichert, Wert
+  nirgends in Antwort/Log; sk-ant-api03- ohne Warnung; unbekanntes Praefix gespeichert mit warnung praefix_unbekannt.
+- Einmaliger Hinweis "praxis" (3076): bis zur Quittung in GET, POST .../ki/hinweis quittiert je Konto, bleibt quittiert
+  ueber Setzen/Loeschen des Schluessels, ohne Raumdisplay-Recht und ohne Schluessel nicht angezeigt.
 - Pruefung 2961 (im Prozess): N4 Einheit zurueck bei Fehler in der Vorbereitung, Zeitlimit zaehlt geschaetzte Tokens
   zur Notbremse; N3 GESAMT_S hart; N6 ruhende Clients werden geschlossen.
 Aufruf (Testumgebung): wie tests/raumdisplay_sprache.py (UMG_PYX/UMG_SENV mit anthropic). Wegwerf-Konten rk-*, raeumt
@@ -37,7 +41,10 @@ A, BB, C, ADM = "rk-anna", "rk-bert", "rk-cora", "rk-adm"
 USERS = (A, BB, C, ADM)
 PW = "Raum-Kontingent-123"
 KEY = rs.KEY                                          # Sagas Schluessel (Admin), Nummer 0 in der Attrappe
-OWN = "sk-ant-eigen-" + secrets.token_hex(10)         # eigener Schluessel von rk-anna, Nummer 1
+OWN = "sk-ant-api03-attrappe-" + secrets.token_hex(10)  # eigener Schluessel von rk-anna, Nummer 1 (erwarteter Typ, 3076)
+ADMINK = "sk-ant-admin01-attrappe-" + secrets.token_hex(10)  # 3076: falscher Typ (Admin-Schluessel)
+OATK = "sk-ant-oat01-attrappe-" + secrets.token_hex(10)      # 3076: falscher Typ (OAuth-Token)
+NEU = "sk-ant-api09-attrappe-" + secrets.token_hex(10)       # 3076: unbekanntes Praefix -> gespeichert mit Warnung
 OWN_WS = "sk-ant-ohnews-" + secrets.token_hex(10)     # gueltig, die Attrappe meldet aber "ohne Workspace", Nummer 2
 BAD = "sk-ant-kaputt-" + secrets.token_hex(10)        # der Attrappe unbekannt -> 401
 WS_TEXT = "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header"
@@ -68,6 +75,10 @@ def setzen(who, key, xsaga=True):
 
 def loeschen(who):
     return call("DELETE", "/api/settings/raum/ki/schluessel", who)
+
+
+def quittieren(who, art="praxis", xsaga=True):
+    return call("POST", "/api/settings/raum/ki/hinweis", who, {"art": art}, xsaga=xsaga)
 
 
 def schluessel_nr():
@@ -108,6 +119,44 @@ def part_api():
     ok("... nichts gespeichert", ki(A)[1]["schluessel"]["gesetzt"] is False)
     s, d, _, _ = call("GET", "/api/settings/raum/ki", "sgr_" + secrets.token_hex(16))
     ok(f"sgr_-Token an der Settings-API -> 403 ({s}, {code(d)})", s == 403, d)
+
+
+def part_typ():
+    """3076: Schluesseltyp beim Speichern und einmaliger Praxis-Hinweis (rk-anna hat hier noch keinen Schluessel)."""
+    s, d, _, _ = ki(A)
+    ok(f"GET: Praxis-Hinweis offen, solange nicht quittiert ({d.get('hinweise')})", s == 200 and d.get("hinweise") == {"praxis": True}, d)
+    for name, key, typ in (("Admin-Schluessel", ADMINK, "admin"), ("OAuth-Token", OATK, "oauth")):
+        s, d, txt, hd = setzen(A, key)
+        geheim = key.split("attrappe-")[1]
+        ok(f"PUT {name} -> 400 raum_schluessel_falscher_typ typ {typ}, Wert nicht in der Antwort ({s}, {code(d)})",
+           s == 400 and code(d) == "raum_schluessel_falscher_typ" and d.get("typ") == typ and "Falscher Schlüsseltyp" in (d.get("error") or "")
+           and key not in txt and geheim not in txt and geheim[-6:] not in txt and "no-store" in (hd.get("cache-control") or ""), d)
+        ok("... nichts gespeichert", ki(A)[1]["schluessel"]["gesetzt"] is False)
+    s, d, _, _ = call("PUT", "/api/settings/raum/ki/schluessel", A, {"api_key": OATK}, lang="en")
+    ok(f"... Meldung in der Sprache der Anfrage (en: {str(d.get('error'))[:40]})", s == 400 and (d.get("error") or "").startswith("Wrong key type"), d)
+    s, d, txt, _ = setzen(A, NEU)
+    ok(f"PUT unbekanntes Praefix -> 200 gespeichert mit warnung praefix_unbekannt, Wert nicht in der Antwort ({s})",
+       s == 200 and d["schluessel"]["gesetzt"] is True and d.get("warnung") == "praefix_unbekannt" and d.get("warnung_hinweis")
+       and NEU not in txt and NEU.split("attrappe-")[1] not in txt, d)
+    s, d, txt, _ = ki(A)
+    ok("... GET danach ohne Warnung (nur die Antwort aufs Speichern)", s == 200 and "warnung" not in d and NEU not in txt, d)
+    loeschen(A)
+    # einmaliger Hinweis
+    s, _, _, _ = quittieren(A, xsaga=False)
+    ok(f"POST hinweis ohne X-Saga -> 401 ({s})", s == 401)
+    for body in ({"art": "http"}, {"art": "praxis", "x": 1}, {}):
+        s, d, _, _ = call("POST", "/api/settings/raum/ki/hinweis", A, body)
+        ok(f"POST hinweis {body} -> 400 ({s})", s == 400, d)
+    ok("... Hinweis weiter offen", ki(A)[1]["hinweise"]["praxis"] is True)
+    s, d, _, _ = quittieren(A)
+    ok(f"POST hinweis praxis -> 200, Hinweis quittiert ({s}, {d.get('hinweise')})", s == 200 and d.get("hinweise") == {"praxis": False}, d)
+    ok("... GET: kommt nicht wieder", ki(A)[1]["hinweise"]["praxis"] is False)
+    setzen(A, NEU)
+    loeschen(A)
+    ok("... bleibt quittiert nach Setzen und Loeschen des Schluessels", ki(A)[1]["hinweise"]["praxis"] is False)
+    s, d, _, _ = quittieren(A)
+    ok(f"... zweites Quittieren schadet nicht ({s})", s == 200 and d["hinweise"]["praxis"] is False)
+    ok("anderes Konto: Hinweis weiter offen (Quittung je Konto)", ki(C)[1]["hinweise"]["praxis"] is True)
 
 
 def part_tag(tok_b):
@@ -155,7 +204,8 @@ def part_eigen(tok_a, tok_c):
     s, d, txt, hd = setzen(A, "  " + OWN + "  ")
     ok(f"PUT eigener Schluessel -> 200, nur gesetzt/am, nie der Wert ({s})",
        s == 200 and d["schluessel"]["gesetzt"] is True and isinstance(d["schluessel"]["am"], (int, float))
-       and d["schluessel"]["fehler"] is None and OWN not in txt and OWN[-4:] not in txt and "no-store" in (hd.get("cache-control") or ""), d)
+       and d["schluessel"]["fehler"] is None and OWN not in txt and OWN[-4:] not in txt and "no-store" in (hd.get("cache-control") or "")
+       and "warnung" not in d, d)
     with connect() as c:
         roh = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (A, raum_konto.KV)).fetchone()[0]
     ok("... in der Datenbank verschluesselt (Fernet), nie im Klartext", OWN not in roh and json.loads(roh)["enc"].startswith("gAAAA"))
@@ -207,7 +257,8 @@ def part_unsichtbar():
     logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
     if logf and os.path.exists(logf):
         log = open(logf, encoding="utf-8", errors="replace").read()
-        bad = [x for x in (OWN, OWN_WS, BAD, KEY) if x in log]
+        bad = [x for x in (OWN, OWN_WS, BAD, KEY, ADMINK, OATK, NEU) + tuple(k.split("attrappe-")[1] for k in (ADMINK, OATK, NEU))
+               if x in log]
         ok(f"Server-Log ohne Schluessel ({len(bad)})", not bad)
         ok("Server-Log: eigene Zeilen fuer den kaputten eigenen Schluessel (ohne Wert)",
            "eigener Schluessel des Besitzers abgelehnt" in log and "eigener Schluessel des Besitzers ohne Workspace" in log
@@ -222,7 +273,9 @@ def part_kaputt(tok_k):
     from saga import raum_ki, raum_konto
     raum_cfg(quota_day=200, quota_month_tokens=0)
     wait()
-    s, d, _, _ = setzen(A, BAD)
+    s, d, txt, _ = setzen(A, BAD)
+    ok(f"unbekanntes Praefix wird gespeichert, nur Warnung ({s}, {d.get('warnung')})",
+       s == 200 and d.get("warnung") == "praefix_unbekannt" and BAD not in txt and raum_konto.lesen(A)[:2] == ("ok", BAD), d)
     p0, _ = pools(A)
     reset()
     s, d, txt, _ = sprich(tok_k, "Hallo du")
@@ -279,6 +332,11 @@ def part_darf(tok_k):
     s, d, _, _ = setzen(A, OWN)
     ok(f"PUT ohne Raumdisplay-Recht -> 403 raum_nicht_erlaubt ({s})", s == 403 and code(d) == "raum_nicht_erlaubt"
        and ki(A)[1]["schluessel"]["gesetzt"] is False, d)
+    s, d, _, _ = setzen(A, ADMINK)
+    ok(f"... falscher Typ bleibt 400 ({s}, {code(d)})", s == 400 and code(d) == "raum_schluessel_falscher_typ", d)
+    s, d, _, _ = ki(C)
+    ok(f"ohne Raumdisplay-Recht und ohne Schluessel: kein Praxis-Hinweis ({d.get('hinweise')})",
+       s == 200 and d.get("darf") is False and d.get("hinweise") == {"praxis": False}, d)
     raum_cfg(groups=[])
     wait()
 
@@ -383,6 +441,7 @@ def main():
         _, tok_k = display(A, "Anna-Kaputt")
         _, tok_c = display(C, "Cora")
         part_api()
+        part_typ()
         part_tag(tok_b)
         part_monat(tok_b2)
         part_eigen(tok_a, tok_c)
