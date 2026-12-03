@@ -378,6 +378,21 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     pg.locator(".hk-ask .btn-destr").click()
     pg.wait_for_function("() => document.querySelector('.hk-rd-ki').textContent.includes('Kein eigener Schlüssel hinterlegt')", timeout=8000)
     ok("Loeschen mit Rueckfrage: Schluessel weg", raum_konto.lesen(A)[0] == "keiner")
+    # 3079: Zahlen und Datum in der Saga-Sprache (de), auch wenn der Browser Englisch (en-US) meldet: "60.277", nicht "60,277"
+    from saga import ai_units
+    with connect() as c, c:
+        c.execute("DELETE FROM ai_units WHERE uid=? AND pool=? AND day=?", (A, raum_konto.POOL, ai_units.today()))
+        c.execute("INSERT INTO ai_units (uid, day, pool, units, real_in, real_out) VALUES (?, ?, ?, 3, 50000, 10277)",
+                  (A, ai_units.today(), raum_konto.POOL))
+    from saga import i18n
+    ctx2 = pg.context.browser.new_context(locale="en-US", viewport={"width": 1300, "height": 900})
+    ctx2.add_cookies([{"name": "saga", "value": ck(A), "url": BASE}, {"name": i18n.COOKIE, "value": "de", "url": BASE}])
+    p2 = ctx2.new_page()
+    open_settings(p2, "raumdisplay")
+    p2.wait_for_selector(".hk-rd-ki", timeout=8000)
+    kt2 = p2.locator(".hk-rd-ki").inner_text()
+    ctx2.close()
+    ok("Verbrauch in Saga-Sprache: 60.277 Tokens bei Browser en-US", "60.277" in kt2 and "60,277" not in kt2, kt2[:300])
 
 
 def szene_schmal(pg):

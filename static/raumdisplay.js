@@ -26,9 +26,10 @@
     var i = el('input', 'hk-in'); i.type = 'text'; i.id = id; i.value = val || ''; i.maxLength = max; i.autocomplete = 'off';
     if (ph) i.placeholder = ph; return i;
   }
+  function loc() { return window.SAGA_LOCALE || undefined; }     // Saga-Sprache (nicht die des Browsers), s. common.js
   function when(sec) {                                // letzte Meldung: "vor 3 Minuten" (Sekunden seit 1970)
     if (!sec) return T('noch nie');
-    return HK.relTime ? HK.relTime(sec - Date.now() / 1000) : new Date(sec * 1000).toLocaleString();
+    return HK.relTime ? HK.relTime(sec - Date.now() / 1000) : new Date(sec * 1000).toLocaleString(loc());
   }
   // aufklappbarer Block (details/summary: mit Tastatur und Screenreader bedienbar); onOpen laedt beim ersten Aufklappen
   function block(title, open, onOpen) {
@@ -354,7 +355,7 @@
   }
 
   // --- Sprachassistent fuers Konto (2963): Verbrauch diesen Monat und eigener Anthropic-Schluessel (nur schreibbar) ----
-  function num(n) { return Number(n || 0).toLocaleString(); }
+  function num(n) { try { return Number(n || 0).toLocaleString(loc()); } catch (e) { return String(Number(n || 0)); } }
   function konto(card) {
     var box = el('div', 'hk-rd-blk-body'), msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     card.appendChild(el('h4', null, T('Sprachassistent'))); card.appendChild(box); card.appendChild(msg);
@@ -371,7 +372,7 @@
       if (v.monat_voll && !k.gesetzt) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Die Monatsgrenze des Servers ist erreicht. Bis zum Monatsende gehen nur noch einfache Listen-Sätze, Uhrzeit und Timer – oder du hinterlegst einen eigenen Schlüssel.')));
       box.appendChild(el('h5', null, T('Eigener Anthropic-Schlüssel')));
       box.appendChild(el('p', 'hk-hint', T('Optional. Mit eigenem Schlüssel bezahlt dein Anthropic-Konto die Anfragen deiner Displays, und Sagas Kontingent gilt für dich nicht mehr. Saga speichert ihn verschlüsselt und zeigt ihn nie wieder an.')));
-      box.appendChild(el('p', null, k.gesetzt ? T('Hinterlegt am {datum}', { datum: k.am ? new Date(k.am * 1000).toLocaleDateString() : '–' }) : T('Kein eigener Schlüssel hinterlegt – es gilt Sagas Kontingent.')));
+      box.appendChild(el('p', null, k.gesetzt ? T('Hinterlegt am {datum}', { datum: k.am ? new Date(k.am * 1000).toLocaleDateString(loc()) : '–' }) : T('Kein eigener Schlüssel hinterlegt – es gilt Sagas Kontingent.')));
       var warn = { anmeldung: T('Anthropic hat den Schlüssel zuletzt abgelehnt. Bitte prüfe ihn oder trage einen neuen ein – bis dahin antwortet der Sprachassistent nicht (Sagas Schlüssel springt nicht ein).'),
                    schluessel: T('Der Schlüssel gehört zu keinem Workspace. Lege in der Anthropic-Konsole einen Schlüssel in einem Workspace an und trage ihn hier ein.'),
                    abrechnung: T('Anthropic meldet für diesen Schlüssel kein Guthaben oder eine erreichte Ausgabengrenze. Bitte prüfe Abrechnung und Grenzen in der Anthropic-Konsole – bis dahin antwortet der Sprachassistent nicht.'),

@@ -55,6 +55,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Namensfilter (Tor, Tür, Schloss, Alarm …) ist nur ein zusätzliches Netz; harmlos benannte Schalter am Tor oder Helfer, die
   in HA eine Automation auslösen, erkennt Saga nicht – die eigentliche Grenze bleibt ein eigener HA-Benutzer (Ticket 15). Die Schnittstelle für den Sprach-Endpunkt (`raum_ha.SagaHa`) hängt Ticket 7 ein. Neue
   Tabelle `user_ha` (Migration 51), geht mit dem Konto.
+- **Raumdisplay: Verbrauch und Datum in der Saga-Sprache (3079):** Einstellungen › Raumdisplays › Sprachassistent zeigt Tokens und das
+  Datum des Schlüssels nach der Saga-Sprache statt nach der Browser-Sprache („60.277“ statt „60,277“ bei deutscher Saga, englischem Browser).
 - **Raumdisplay: Rezepte und Anleitungen bleiben als Karte stehen (3053):** Fragt man das Raumdisplay nach einem Rezept,
   einer Zutatenliste oder einer Anleitung in mehreren Schritten, legt die KI den vollen Inhalt mit dem neuen Werkzeug
   `nachlesen` als Karte `{art: "nachlesen", rezept, titel, zutaten, schritte, hinweis, texte}` in `karten`; gesprochen wird
