@@ -57,10 +57,12 @@ def cleanup():
             c.execute(f"DELETE FROM {tb} WHERE uid LIKE 'rdlw-%'")
 
 
-def shot(loc, name):
+def shot(loc, name, wo="start"):
+    """Bild des Einstellungsdialogs, Block Layout oben im sichtbaren Bereich (der Block ist hoeher als der Dialog)."""
     if SHOTS:
         os.makedirs(SHOTS, exist_ok=True)
-        loc.screenshot(path=os.path.join(SHOTS, f"layout-editor-{name}.png"))
+        loc.evaluate("(b, wo) => b.scrollIntoView({block: wo})", wo)
+        loc.page.locator(".hk-dialog-set").first.screenshot(path=os.path.join(SHOTS, f"layout-editor-{name}.png"))
 
 
 def kacheln(pg):
@@ -87,6 +89,7 @@ def oeffnen(pg):
 
 
 def ziehen(pg, quelle, ziel_x, ziel_y):
+    quelle.scroll_into_view_if_needed()
     b = quelle.bounding_box()
     pg.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
     pg.mouse.down()
@@ -107,7 +110,7 @@ def run(raum):
     errs = []
     with sync_playwright() as p:
         b = p.chromium.launch()
-        ctx = b.new_context(locale="de-DE", viewport={"width": 1300, "height": 1000}, color_scheme="light")
+        ctx = b.new_context(locale="de-DE", viewport={"width": 1300, "height": 1400}, color_scheme="light")
         ctx.add_cookies([{"name": "saga", "value": ck(A), "url": BASE}])
         pg = ctx.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -125,6 +128,7 @@ def run(raum):
         pg.locator(".hk-rl-tile[data-typ=zuhause]").click()
         pg.keyboard.press("Delete")
         pg.wait_for_selector(".hk-rl-baustein[data-typ=zuhause]")
+        pg.locator(".hk-rl-baustein[data-typ=timer]").scroll_into_view_if_needed()
         x, y = feld_mitte(pg, 3, 2)
         ziehen(pg, pg.locator(".hk-rl-baustein[data-typ=timer]"), x, y)
         mark_ok = pg.evaluate("() => { const m = document.querySelector('.hk-rl-mark'); return !!m && !m.hidden && !m.classList.contains('bad'); }")
@@ -133,6 +137,7 @@ def run(raum):
         pg.mouse.up()
         k = kacheln(pg)
         ok(f"Timer sitzt nach dem Loslassen unten rechts (1x1) ({k.get('timer')})", k.get("timer") == [3, 2, 1, 1], k)
+        pg.locator(".hk-rl-baustein[data-typ=zuletzt]").scroll_into_view_if_needed()
         x, y = feld_mitte(pg, 0, 0)
         ziehen(pg, pg.locator(".hk-rl-baustein[data-typ=zuletzt]"), x, y)
         rot = pg.evaluate("() => { const m = document.querySelector('.hk-rl-mark'); return !!m && m.classList.contains('bad'); }")
@@ -172,6 +177,7 @@ def run(raum):
         blk.locator(".hk-rd-act .btn-primary").last.click()
         pg.wait_for_selector(".hk-rd-card .hk-status.ok", timeout=8000)
         shot(blk, "4-gespeichert")
+        shot(blk, "4b-gespeichert-meldung", "end")
         e = einst(did).get("layout") or {}
         erwartet = sorted([{"typ": "zuletzt", "x": 0, "y": 0, "w": 1, "h": 1}, {"typ": "uhr", "x": 1, "y": 0, "w": 1, "h": 1},
                            {"typ": "liste", "x": 2, "y": 0, "w": 2, "h": 2}, {"typ": "termine", "x": 0, "y": 1, "w": 2, "h": 2},
