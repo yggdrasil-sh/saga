@@ -174,9 +174,9 @@
       items.forEach(function (x, i) {
         var row = el('div', 'hk-rd-opt hk-rd-ha'), tx = el('span', 'hk-rd-opt-t');
         var n = text('hk-rd-ha-' + did + '-' + (mitDienst ? 'a' : 'z') + i, x.name, 60);
-        n.setAttribute('aria-label', T('Name'));
+        var nl = el('label', 'hk-rd-ha-l', T('Name auf dem Display')); nl.htmlFor = n.id;   // 3081: sichtbares Label statt nur aria-label
         n.addEventListener('input', function () { x.name = n.value; });
-        tx.appendChild(n);
+        tx.appendChild(nl); tx.appendChild(n);
         tx.appendChild(el('small', null, x.entity_id + (mitDienst ? ' · ' + dienstName(x.dienst) : '')));
         var rm = el('button', 'btn', T('Entfernen')); rm.type = 'button';
         rm.addEventListener('click', function () { items.splice(i, 1); render(); });

@@ -3710,12 +3710,16 @@ p.hk-rd-warn{color:var(--warn)}
 .hk-rd-blk-body h5{margin:.6rem 0 .1rem;font-size:var(--fs-base)}
 .hk-rd-opts{display:flex;flex-direction:column}
 .hk-rd-opt{display:flex;align-items:flex-start;gap:.6rem;padding:.45rem 0;min-height:2.75rem;cursor:pointer;border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent)}
-.hk-rd-opt input{flex:none;margin:.2rem 0 0;width:1.15rem;height:1.15rem;accent-color:var(--accent)}
+.hk-rd-opt input[type=checkbox],.hk-rd-opt input[type=radio]{flex:none;margin:.2rem 0 0;width:1.15rem;height:1.15rem;accent-color:var(--accent)}
 .hk-rd-opt-t{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .hk-rd-opt-t small{color:var(--muted);font-size:var(--fs-sm)}
 /* 2960: Home Assistant je Display (Eintraege mit Namensfeld, Zeile zum Hinzufuegen) */
 .hk-rd-opt.hk-rd-ha{cursor:default;align-items:center}
 .hk-rd-opt.hk-rd-ha .hk-rd-opt-t{flex:1}
+.hk-rd-opt.hk-rd-ha{flex-wrap:wrap}
+.hk-rd-opt.hk-rd-ha .hk-rd-opt-t{gap:.2rem}
+.hk-rd-ha-l{font-size:var(--fs-sm);color:var(--muted)}
+.hk-rd-opt.hk-rd-ha .hk-rd-opt-t input{width:100%;min-width:0}
 .hk-rd-ha-add{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0}
 .hk-rd-ha-add>select,.hk-rd-ha-add>input{flex:1 1 12rem;min-width:0}
 .hk-rd-note .btn{margin-top:.3rem}

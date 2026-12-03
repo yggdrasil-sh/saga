@@ -152,6 +152,10 @@ def run(raum):
         c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?,?,?)", (A, "memory.db", str(l_mem)))
     did1, _ = raum.anlegen(A, "Küche", "Erdgeschoss", app_version="0.3.1")
     did2, _ = raum.anlegen(A, "Flur", "Obergeschoss", app_version="0.3.0")
+    with connect() as c, c:                             # 3081: eine freigegebene HA-Aktion und -Anzeige fuers Namensfeld
+        c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
+                  (json.dumps({"ha_aktionen": [{"id": "a1", "name": "Licht Kueche", "entity_id": "light.kueche", "dienst": "light.turn_on", "device_class": ""}],
+                               "ha_anzeigen": [{"id": "z1", "name": "Temperatur", "entity_id": "sensor.temp", "device_class": ""}]}), did1))
     now = time.time()
     with connect() as c, c:
         c.execute("UPDATE raum_device SET last_seen=? WHERE id=?", (now - 150, did1))
@@ -185,6 +189,21 @@ def run(raum):
                     szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel)
                 elif not wide and scheme == "light":
                     szene_schmal(pg)
+                ha = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk", has_text="Home Assistant").first
+                ha.evaluate("e => e.open = true")
+                zl = ha.locator(".hk-rd-ha").first
+                zl.wait_for(timeout=10000)
+                ni = zl.locator("input[type=text]")
+                bx = ni.bounding_box()
+                lb = zl.locator("label.hk-rd-ha-l")
+                ok(f"3081 HA-Namensfeld {tag}: Breite >= 120 px ({bx and round(bx['width'])})", bool(bx) and bx["width"] >= 120, bx)
+                ok(f"3081 HA-Namensfeld {tag}: sichtbares Label, mit dem Feld verknuepft",
+                   lb.is_visible() and lb.inner_text() == "Name auf dem Display" and lb.get_attribute("for") == ni.get_attribute("id"), lb.inner_text())
+                ok(f"3081 HA-Zeile {tag}: kein Checkbox-Quadrat mehr (Hoehe < 60 px)", ni.bounding_box()["height"] < 60)
+                if SHOTS:
+                    os.makedirs(SHOTS, exist_ok=True)
+                    zl.scroll_into_view_if_needed()
+                    zl.screenshot(path=os.path.join(SHOTS, f"ha-zeile-{tag}.png"))
                 shot(pg, f"{tag}-nachher")
                 if scheme == "light" and wide:
                     for d in pg.locator(".hk-rd-blk").all():
