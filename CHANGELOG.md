@@ -30,7 +30,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Anzeigen (`ha_anzeigen`: Name, Zustand, Einheit – nie Token, Adresse oder Entität), `POST /api/raum/v1/ha/aktion` löst
   einen Knopf aus; ältere Displays ohne `kann` sehen beides wie bisher leer. Aus der Prüfung von 2961: Der Name einer
   eigenen Liste, die jemand mit Bearbeiten-Recht umbenennen kann, gilt für den Injection-Schutz als fremd (N1);
-  „Aktion genannt“ vergleicht ganze Wörter (N2: „Bad“ nicht in „baden“). Keine Migration.
+  „Aktion genannt“ vergleicht ganze Wörter (N2: „Bad“ nicht in „baden“). Aus der Prüfung von 2962: Nach gelesenen Daten
+  muss auch die Richtung passen – sagt die Person „an“, schaltet eingeschleuster Text nicht „aus“ (Wortlisten des
+  Schnellwegs: an/ein/aus/ab …, bei Rollläden auf/zu, hoch/runter, öffnen/schließen; Szenen wie bisher nur mit Nennung);
+  fehlt die Admin-Freigabe des HA-Hosts, sagt das Display das („… bitte im Admin-Bereich den Host freigeben“) statt „Das
+  darf ich hier nicht schalten.“, nach einer Adressänderung kommt der Hinweis auf „Verbindung testen“; HA-Anfragen aus dem
+  Sprach-Endpunkt laufen in der Frist der Anfrage (Antwort bleibt im Limit des Displays). Keine Migration.
 - **Raumdisplay: Home Assistant im Benutzerkonto, HA-Freigaben je Display (2960):** Einstellungen › Raumdisplays ›
   „Home Assistant“: Adresse (beliebiger Port, ohne Pfad) und Token (nur schreibbar, mit Fernet verschlüsselt, nie in
   Antworten oder Logs, „Token löschen“), „Verbindung testen“ zeigt die HA-Version. Öffentliche Adressen nur mit https;

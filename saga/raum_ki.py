@@ -144,6 +144,7 @@ MAX_TOKENS = 2048                           # Denken zaehlt mit; Laenge der Antw
 MAX_TOKENS_KARTE = 3072                     # 3053: mit Werkzeug nachlesen (ein ganzes Rezept passt sicher hinein)
 TIMEOUT_S, CONNECT_S, RETRIES = 20.0, 5.0, 1
 GESAMT_S = 45.0                             # ganze Anfrage (alle Runden)
+HA_RESERVE_S = 10.0                         # Pruefung 2962: so viel von GESAMT_S bleibt nach HA fuer die letzte Modellrunde
 RUNDEN_MAX = 5                              # Modellaufrufe je Anfrage (= hoechstens 4 Werkzeug-Runden)
 WERKZEUGE_MAX = 12                          # Werkzeugaufrufe je Anfrage
 EINTRAEGE_MAX = 10                          # liste_hinzufuegen: Eintraege je Aufruf
@@ -192,15 +193,16 @@ class HaBackend:
     """Schnittstelle zu Home Assistant. Standard: nicht eingerichtet (ha_aktion/ha_anzeige werden nicht angeboten).
     eingerichtet(uid) -> bool; aktion(uid, eintrag) -> {"ok": bool, "grund"?} fuehrt GENAU die freigegebene Aktion aus
     (Dienst und Entitaet aus der Freigabe, nie aus dem Modell); anzeige(uid, eintrag) -> {"ok", "name", "zustand",
-    "einheit", "device_class", "werte"} bzw. {"ok": False, "grund"}. Synchron (laeuft im Threadpool)."""
+    "einheit", "device_class", "werte"} bzw. {"ok": False, "grund"}. Synchron (laeuft im Threadpool).
+    ende: spaetester Zeitpunkt (time.monotonic) fuer alle Anfragen an HA - danach {"ok": False, "grund": "zeit"}."""
 
     def eingerichtet(self, uid):
         return False
 
-    def aktion(self, uid, eintrag):
+    def aktion(self, uid, eintrag, ende=None):
         return {"ok": False}
 
-    def anzeige(self, uid, eintrag):
+    def anzeige(self, uid, eintrag, ende=None):
         return {"ok": False}
 
 
@@ -774,6 +776,10 @@ def ha_fehlertext(grund):
         return t("Home Assistant antwortet nicht.")
     if grund in ("nicht_freigegeben", "gesperrt"):
         return t("Das darf ich hier nicht schalten.")
+    if grund == "netz_gesperrt":                # Pruefung 2962: Admin-Freigabe des HA-Hosts fehlt (netguard)
+        return t("Home Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.")
+    if grund == "netz_adresse":                 # Name loest auf eine andere Adresse auf als gepinnt
+        return t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen „Verbindung testen“.")
     if grund == "anmeldung":
         return t("Home Assistant lehnt den Zugang ab.")
     if grund in ("nicht_eingerichtet", "kein_token", "unlesbar", "intern", "ziel", "dns"):
@@ -783,10 +789,12 @@ def ha_fehlertext(grund):
     return t("Das hat gerade nicht geklappt.")
 
 
-def _ha_rufen(dev, art, x):
-    """HA.aktion bzw. HA.anzeige; Ausnahmen des Backends -> {"ok": False} (nur Typ und Zeile ins Log)."""
+def _ha_rufen(dev, art, x, ende=None):
+    """HA.aktion bzw. HA.anzeige; Ausnahmen des Backends -> {"ok": False} (nur Typ und Zeile ins Log). ende: Frist
+    (time.monotonic) der Sprach-Anfrage - ohne (Knopf, Rueckgaengig) gelten die Zeitgrenzen von raum_ha."""
     try:
-        r = (HA.aktion if art == "aktion" else HA.anzeige)(dev["uid"], dict(x))
+        f = HA.aktion if art == "aktion" else HA.anzeige
+        r = f(dev["uid"], dict(x)) if ende is None else f(dev["uid"], dict(x), ende=ende)
     except Exception as ex:  # noqa: BLE001 - Backend: nur Typ ins Log
         print(f"raum_ki: Display {dev['id']} HA {_fehlerort(ex)}", flush=True)
         r = None
@@ -800,7 +808,10 @@ def ha_ausfuehren(dev, x, st):
         raise _Fehler(t("Das darf ich hier nicht schalten."))
     if sum(1 for k in st["karten"] if k.get("art") == "aktion") >= 3:
         raise _Fehler("Höchstens drei Aktionen auf einmal.")
-    r = _ha_rufen(dev, "aktion", x)
+    ende = st.get("ende")
+    if ende is not None and time.monotonic() >= ende:
+        raise _Fehler(t("Dafür reicht die Zeit gerade nicht mehr. Bitte sag es noch einmal."))
+    r = _ha_rufen(dev, "aktion", x, ende)
     if r.get("ok") is not True:
         raise _Fehler(ha_fehlertext(r.get("grund")))
     dom, _, svc = x["dienst"].partition(".")
@@ -828,14 +839,49 @@ def _ha_zurueck(dev, a):
 raum_daten.rueckgaengig_art("ha", _ha_zurueck)
 
 
+# Dienst -> (Wortliste aus raum_schnell, Richtung); andere Dienste (Szene, toggle, Medien, Sauger) haben keine Richtung
+_RICHTUNG = {"turn_on": ("an", True), "turn_off": ("an", False), "open_cover": ("auf", True), "close_cover": ("auf", False)}
+
+
+def richtung_passt(x, text):
+    """Pruefung 2962 (Injection): passt die Richtung der Aktion zur Aeusserung? None = Aktion ohne Richtung. Woerter wie
+    der Schnellweg (raum_schnell.HA_AN bzw. HA_AUF). Kein Richtungswort -> False (nachfragen). Nennt die Person beide
+    Richtungen ("Kuechenlicht an und Flurlicht aus"), muss der Name vor einem Richtungswort der passenden Richtung
+    stehen (im Satzteil seit dem vorigen Richtungswort)."""
+    dom, _, svc = str(x.get("dienst") or "").partition(".")
+    art = _RICHTUNG.get(svc) if dom != "scene" else None          # scene.turn_on aktiviert nur, kein Gegenstueck
+    if art is None:
+        return None
+    liste = raum_schnell.HA_AN if art[0] == "an" else raum_schnell.HA_AUF
+    teile, rest = [], []
+    for w in _norm(text).split():
+        if w in liste:
+            teile.append((liste[w], rest))
+            rest = []
+        else:
+            rest.append(w)
+    werte = {r for r, _ in teile}
+    if art[1] not in werte:
+        return False
+    if len(werte) == 1:
+        return True
+    name = " ".join(w for w in _norm(x["name"]).split() if w not in liste) or x["name"]
+    return any(r == art[1] and _genannt(name, " ".join(teil)) for r, teil in teile)
+
+
 def w_ha_aktion(dev, lg, inp, st):
     w = _norm(inp.get("name"))
     x = next((a for a in lg["aktionen"] if _norm(a["name"]) == w), None)
     if x is None or gesperrt(x):
         raise _Fehler("Diese Aktion ist hier nicht freigegeben.")
-    if st["gelesen_je"] and not _genannt(x["name"], st["text"]):
+    if st["gelesen_je"]:
         # Injection-Schutz: nach gelesenen Daten (Listen, Termine, HA-Werte) nur, wenn die Person die Aktion selbst nennt
-        raise _Fehler("Aktionen nur auf ausdrücklichen Wunsch: Die Person soll die Aktion direkt nennen.")
+        # und die Richtung (an/aus, auf/zu) selbst sagt - eingeschleuster Text kann sonst die Gegen-Aktion waehlen lassen
+        if not _genannt(x["name"], st["text"]):
+            raise _Fehler("Aktionen nur auf ausdrücklichen Wunsch: Die Person soll die Aktion direkt nennen.")
+        if richtung_passt(x, st["text"]) is False:
+            raise _Fehler("Die Richtung passt nicht zu dem, was die Person gesagt hat. Nichts geschaltet - frag nach, "
+                          "was genau passieren soll (zum Beispiel an oder aus).")
     return ha_ausfuehren(dev, x, st)
 
 
@@ -845,7 +891,10 @@ def w_ha_anzeige(dev, lg, inp, st):
     if x is None:
         raise _Fehler("Diese Anzeige gibt es hier nicht.")
     st["gelesen"] = True                        # Texte aus HA (Zustand, Attribute) sind Daten von aussen
-    r = _ha_rufen(dev, "anzeige", x)
+    ende = st.get("ende")
+    if ende is not None and time.monotonic() >= ende:
+        raise _Fehler(t("Dafür reicht die Zeit gerade nicht mehr. Bitte sag es noch einmal."))
+    r = _ha_rufen(dev, "anzeige", x, ende)
     if r.get("ok") is not True:
         raise _Fehler(ha_fehlertext(r.get("grund")))
     out = {"name": x["name"], "zustand": str(r.get("zustand") or "")[:60], "einheit": str(r.get("einheit") or "")[:20]}
@@ -1308,8 +1357,10 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
         rid = secrets.token_hex(4)
         # Namen geteilter Listen (von anderen Personen) stehen im Kontext - zaehlt fuer ha_aktion wie gelesene Daten
         gelesen = gelesen or any(x["fremd"] for x in lg["listen"])
+        # Befund 3 (Pruefung 2962): HA-Werkzeuge laufen ausserhalb von wait_for - Frist fuer HA mit Reserve fuer die letzte
+        # Modellrunde, damit die Antwort im Limit des Displays bleibt (time.monotonic: raum_ha misst damit, UHR ist fuer Tests)
         st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": gelesen, "n_werkzeuge": 0,
-              "sprache": sprache}
+              "sprache": sprache, "ende": time.monotonic() + GESAMT_S - HA_RESERVE_S}
         neu = [{"role": "user", "content": [{"type": "text", "text": kontext(dev, lg, sprache, rid)},
                                             {"type": "text", "text": "Die Person sagt: " + _maske(text)}]}]
     except Exception:
@@ -1576,7 +1627,8 @@ async def _schnellweg(dev, text, sprache, gid_in, absicht):
         return None
     dev = dict(dev, einstellungen=e)
     rid = secrets.token_hex(4)
-    st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": False, "n_werkzeuge": 0}
+    st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": False, "n_werkzeuge": 0,
+          "ende": time.monotonic() + GESAMT_S}     # ohne Modellrunde danach: ganze Frist fuer HA
     r = await run_in_threadpool(schnell_ausfuehren, dev, absicht, st)
     if r is None:
         return None

@@ -241,8 +241,16 @@ def _theme_erkennen(s):
 
 # --- Home Assistant an/aus (2962) --------------------------------------------------------------------------------------
 _HA_VERB = r"(?:mach|mache|schalte|schalt|knips|knipse|dreh|drehe)"
-_HA_AN = {"an": True, "ein": True, "aus": False, "ab": False, "einschalten": True, "anschalten": True, "anmachen": True,
-          "ausschalten": False, "ausmachen": False, "abschalten": False}
+# Richtungswoerter (casefold) -> an? Auch raum_ki.w_ha_aktion prueft damit, ob die Richtung einer Aktion zur Aeusserung passt
+# (Pruefung 2962): HA_AN fuer turn_on/turn_off, HA_AUF fuer open_cover/close_cover. Die Muster in _HA nennen ihre Woerter
+# selbst - "on"/"off" und HA_AUF loesen keinen Schnellweg aus
+HA_AN = {"an": True, "ein": True, "aus": False, "ab": False, "einschalten": True, "anschalten": True, "anmachen": True,
+         "ausschalten": False, "ausmachen": False, "abschalten": False, "on": True, "off": False}
+HA_AUF = {k.casefold(): v for k, v in {
+    "auf": True, "öffnen": True, "öffne": True, "oeffnen": True, "oeffne": True, "aufmachen": True, "hoch": True, "rauf": True,
+    "herauf": True, "hochfahren": True, "open": True, "up": True,
+    "zu": False, "schließen": False, "schließe": False, "schliessen": False, "schliesse": False, "zumachen": False,
+    "runter": False, "herunter": False, "runterfahren": False, "close": False, "down": False}.items()}
 _HA = [
     re.compile(rf"^{_BITTE}{_HA_VERB}\s+{_FUELL}(?P<z>.+?)\s+(?:wieder\s+)?(?P<r>an|ein|aus)$", re.I),
     re.compile(rf"^{_BITTE}(?:schalte|schalt|dreh|drehe)\s+{_FUELL}(?P<z>.+?)\s+(?:wieder\s+)?(?P<r>ab)$", re.I),
@@ -268,7 +276,7 @@ def _ha_erkennen(s):
             return None
         if all(x in HA_FUELL for x in w):
             return None
-        return {"art": "ha", "ziel": z, "an": _HA_AN[m.group("r").casefold()]}
+        return {"art": "ha", "ziel": z, "an": HA_AN[m.group("r").casefold()]}
     return None
 
 

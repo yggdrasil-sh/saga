@@ -130,7 +130,8 @@ if os.environ.get("SAGA_HA_TEST_PUBLIC", "").strip():
 
 class HaFehler(Exception):
     """grund: url | http_oeffentlich | intern | ziel | dns | kein_token | unlesbar | netz | zeit | weiterleitung |
-    zu_gross | anmeldung | nicht_gefunden | antwort | gesperrt | nicht_freigegeben | nicht_eingerichtet"""
+    zu_gross | anmeldung | nicht_gefunden | antwort | gesperrt | nicht_freigegeben | nicht_eingerichtet |
+    netz_gesperrt (Admin-Freigabe des Hosts fehlt) | netz_adresse (Name loest auf eine andere als die gepinnte Adresse auf)"""
 
     def __init__(self, grund, status=None):
         super().__init__(grund)
@@ -381,13 +382,25 @@ def _anfrage(z, methode, pfad, json_body=None, grenze=GROESSE, cl=None, ende=Non
     except HaFehler:
         raise
     except netguard.Blocked:
-        raise HaFehler("gesperrt") from None
+        raise HaFehler(_netz_sperre(z, scheme, host, port)) from None
     except httpx.TimeoutException:
         raise HaFehler("zeit") from None
     except httpx.HTTPError as ex:
         if isinstance(ex.__cause__, netguard.Blocked) or isinstance(ex.__context__, netguard.Blocked) or "nicht freigegeben" in str(ex):
-            raise HaFehler("gesperrt") from None
+            raise HaFehler(_netz_sperre(z, scheme, host, port)) from None
         raise HaFehler("netz") from None
+
+
+def _netz_sperre(z, scheme, host, port):
+    """netguard hat die Verbindung gesperrt (Pruefung 2962: nicht "gesperrt" - das heisst Sperrliste/Freigaben): gilt eine
+    gepinnte Adresse nicht mehr (Admin-Freigabe entzogen bzw. nie erteilt) -> netz_gesperrt, sonst hat sich die
+    Aufloesung des Namens geaendert -> netz_adresse."""
+    try:
+        if any(_ziel_ok(scheme, host, port, str(p)) for p in z["pinned"]):
+            return "netz_gesperrt"
+    except Exception:  # noqa: BLE001 - Einstellungen nicht lesbar: im Zweifel der Hinweis auf die Freigabe
+        return "netz_gesperrt"
+    return "netz_adresse"
 
 
 def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False, cl=None, ende=None):
@@ -741,8 +754,8 @@ class _Live:
     aktuellen Zustand eines Gruppen-/Szenen-Mitglieds (zwischengespeichert); nach MITGLIEDER_MAX Abfragen, nach
     ZEIT_MITGLIEDER Sekunden fuer alle Mitglieder zusammen oder bei Fehlern None (= im Zweifel gesperrt), Grund in .grund."""
 
-    def __init__(self, z):
-        self.z, self.cache, self.ende, self.grund, self.cl = z, {}, None, "", None
+    def __init__(self, z, frist=None):
+        self.z, self.cache, self.ende, self.grund, self.cl, self.frist = z, {}, None, "", None, frist
 
     def __enter__(self):
         if self.z.get("url") and self.z.get("pinned"):      # sonst meldet _anfrage "nicht_eingerichtet"
@@ -754,7 +767,7 @@ class _Live:
             self.cl.close()
 
     def json(self, methode, pfad, json_body=None, roh=False):
-        return _json(self.z, methode, pfad, json_body, roh=roh, cl=self.cl)
+        return _json(self.z, methode, pfad, json_body, roh=roh, cl=self.cl, ende=self.frist)
 
     def mitglied(self, x):
         if x in self.cache:
@@ -764,6 +777,8 @@ class _Live:
             return None
         if self.ende is None:
             self.ende = time.monotonic() + ZEIT_MITGLIEDER
+            if self.frist is not None:
+                self.ende = min(self.ende, self.frist)
         try:
             self.cache[x] = _json(self.z, "GET", _pfad_state(x), cl=self.cl, ende=self.ende)
         except HaFehler as ex:
@@ -773,6 +788,7 @@ class _Live:
 
 
 # --- Schnittstelle fuer den Sprach-Endpunkt (Ticket 7: raum_ki.HA = SagaHa()) ----------------------------------------
+_GRUND_LIVE = ("zeit", "netz_gesperrt", "netz_adresse")      # Mitglied nicht lesbar: diese Gruende statt "gesperrt" melden
 class SagaHa(raum_ki.HaBackend):
     """Stufe 1: Saga ruft HA mit dem Token des Besitzers. Prueft JEDE Aktion erneut gegen Positivliste, Sperren, die
     Freigaben des Kontos und den aktuellen Zustand in HA (device_class, Szenen-Mitglieder) - egal was gespeichert ist.
@@ -781,8 +797,9 @@ class SagaHa(raum_ki.HaBackend):
     def eingerichtet(self, uid):
         return eingerichtet(uid)
 
-    def aktion(self, uid, eintrag):
-        """eintrag = {name, entity_id, dienst, ...} aus raum_ki.ha_freigaben -> {"ok": bool, "grund"?}"""
+    def aktion(self, uid, eintrag, ende=None):
+        """eintrag = {name, entity_id, dienst, ...} aus raum_ki.ha_freigaben -> {"ok": bool, "grund"?}; ende: Frist
+        (time.monotonic) fuer alle Anfragen zusammen (Sprach-Endpunkt, Pruefung 2962)"""
         try:
             eid, dienst = str(eintrag.get("entity_id") or ""), str(eintrag.get("dienst") or "")
             if raum_ki.gesperrt(eintrag) or not ist_freigegeben(uid, eid, dienst):
@@ -791,19 +808,19 @@ class SagaHa(raum_ki.HaBackend):
             if not z:
                 return {"ok": False, "grund": "nicht_eingerichtet"}
             pfad = _pfad_dienst(dienst)
-            with _Live(z) as live:
+            with _Live(z, ende) as live:
                 st = live.json("GET", _pfad_state(eid))
                 g = aktion_grund(eid, dienst, st, live.mitglied)
                 if g:
                     print(f"raum_ha: {uid} Aktion gesperrt ({g}" + (f", Mitglieder: {live.grund}" if live.grund else "") + ")", flush=True)
-                    return {"ok": False, "grund": "zeit" if live.grund == "zeit" else "gesperrt"}
+                    return {"ok": False, "grund": live.grund if live.grund in _GRUND_LIVE else "gesperrt"}
                 live.json("POST", pfad, {"entity_id": eid}, roh=True)
             return {"ok": True}
         except HaFehler as ex:
             print(f"raum_ha: {uid} Aktion {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}
 
-    def anzeige(self, uid, eintrag):
+    def anzeige(self, uid, eintrag, ende=None):
         """eintrag = {name, entity_id} aus einstellungen.ha_anzeigen -> {ok, name, zustand, einheit, werte}"""
         try:
             eid = str(eintrag.get("entity_id") or "")
@@ -812,12 +829,12 @@ class SagaHa(raum_ki.HaBackend):
             z = _zeile(uid)
             if not z:
                 return {"ok": False, "grund": "nicht_eingerichtet"}
-            with _Live(z) as live:
+            with _Live(z, ende) as live:
                 st = live.json("GET", _pfad_state(eid))
                 g = anzeige_grund(eid, st, live.mitglied)
             if g:
                 print(f"raum_ha: {uid} Anzeige gesperrt ({g}" + (f", Mitglieder: {live.grund}" if live.grund else "") + ")", flush=True)
-                return {"ok": False, "grund": "zeit" if live.grund == "zeit" else "gesperrt"}
+                return {"ok": False, "grund": live.grund if live.grund in _GRUND_LIVE else "gesperrt"}
             a = _attr(st)
             werte = {k: a[k] for k in ("temperature", "current_temperature", "humidity", "temperature_unit", "hvac_action",
                                        "brightness", "media_title") if isinstance(a.get(k), (int, float, str)) and not isinstance(a.get(k), bool)}
@@ -849,11 +866,13 @@ def _meldung(grund):
         "nicht_gefunden": t("Unter dieser Adresse antwortet kein Home Assistant."),
         "antwort": t("Unerwartete Antwort von Home Assistant."),
         "gesperrt": t("Die Verbindung wurde gesperrt (Adresse hat sich geändert oder ist nicht mehr freigegeben). Bitte „Verbindung testen“."),
+        "netz_gesperrt": t("Diese Adresse liegt im internen Netz. Der Admin muss den Host erst freigeben (Admin › Allgemein › Freigegebene interne Hosts)."),
+        "netz_adresse": t("Die Verbindung wurde gesperrt (Adresse hat sich geändert oder ist nicht mehr freigegeben). Bitte „Verbindung testen“."),
         "nicht_eingerichtet": t("Home Assistant ist noch nicht eingerichtet."),
     }.get(grund) or t("Fehler")
 
 
-_STATUS = {"url": 400, "http_oeffentlich": 400, "http_gemischt": 400, "intern": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
+_STATUS = {"url": 400, "http_oeffentlich": 400, "http_gemischt": 400, "intern": 403, "netz_gesperrt": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
            "nicht_eingerichtet": 409}
 
 

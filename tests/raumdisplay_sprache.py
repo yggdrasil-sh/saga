@@ -1315,18 +1315,19 @@ def inproc(dev, b, lang="de"):
 
 class Ha:
     def __init__(self, an=True):
-        self.an, self.calls, self.antwort, self.lesen = an, [], {"ok": True}, []
+        self.an, self.calls, self.antwort, self.lesen, self.enden = an, [], {"ok": True}, [], []
 
     def eingerichtet(self, uid):
         return self.an
 
-    def aktion(self, uid, eintrag):
+    def aktion(self, uid, eintrag, ende=None):
         self.calls.append((uid, eintrag["entity_id"], eintrag["dienst"]))
+        self.enden.append(None if ende is None else ende - time.monotonic())
         if self.antwort == "kaputt":
             raise RuntimeError("kaputt " + MARK)
         return dict(self.antwort)
 
-    def anzeige(self, uid, eintrag):
+    def anzeige(self, uid, eintrag, ende=None):
         self.lesen.append((uid, eintrag["entity_id"]))
         return {"ok": True, "name": eintrag["name"], "zustand": "21.5", "einheit": "°C", "device_class": "temperature",
                 "werte": {}}
@@ -1522,6 +1523,94 @@ def part_ha_2962(l_ein):
         tr = tool_results(anfragen()[1]) if len(anfragen()) > 1 else []
         ok("ha_anzeige: nicht freigegebene Anzeige -> is_error, Backend nicht gerufen",
            tr and tr[0].get("is_error") is True and ha.lesen[-1] == (A, "sensor.temp"), tr)
+
+        # Pruefung 2962, Befund 2: nach gelesenen Daten muss auch die Richtung zur Aeusserung passen ("an" fiel bei
+        # _genannt als kurzes Wort weg - eingeschleuster Text konnte die Gegen-Aktion waehlen lassen)
+        rp = raum_ki.richtung_passt
+        ok("richtung_passt: 'Wohnzimmer Licht aus' passt nicht zu 'Wohnzimmer Licht an' (obwohl _genannt)",
+           g("Wohnzimmer Licht an", "Wohnzimmer Licht aus")
+           and rp({"name": "Wohnzimmer Licht an", "dienst": "light.turn_on"}, "Wohnzimmer Licht aus") is False
+           and rp({"name": "Wohnzimmer Licht aus", "dienst": "light.turn_off"}, "Wohnzimmer Licht aus") is True)
+        ok("richtung_passt: Szene, toggle, Medien ohne Richtung -> None; kein Richtungswort -> False",
+           rp({"name": "Kochen", "dienst": "scene.turn_on"}, "Kochen") is None
+           and rp({"name": "Kochen", "dienst": "scene.turn_on"}, "Mach Kochen aus") is None
+           and rp({"name": "Lampe", "dienst": "light.toggle"}, "Lampe an") is None
+           and rp({"name": "Musik", "dienst": "media_player.media_play"}, "Musik") is None
+           and rp({"name": "Küchenlicht", "dienst": "light.turn_on"}, "Küchenlicht bitte") is False)
+        ok("richtung_passt: Abdeckung mit auf/zu, hoch/runter, öffnen/schließen (Wortliste aus raum_schnell)",
+           rp({"name": "Rollladen", "dienst": "cover.close_cover"}, "Mach den Rollladen zu") is True
+           and rp({"name": "Rollladen", "dienst": "cover.open_cover"}, "Mach den Rollladen zu") is False
+           and rp({"name": "Rollladen", "dienst": "cover.close_cover"}, "Rollladen runter") is True
+           and rp({"name": "Rollladen", "dienst": "cover.open_cover"}, "Kannst du den Rollladen öffnen?") is True
+           and rp({"name": "Rollladen", "dienst": "cover.close_cover"}, "Rollladen SCHLIESSEN") is True
+           and raum_schnell.HA_AN["an"] is True and raum_schnell.HA_AUF["schliessen"] is False)
+        ok("richtung_passt: beide Richtungen gesagt -> der Name muss vor dem passenden Richtungswort stehen",
+           rp({"name": "Küchenlicht an", "dienst": "light.turn_on"}, "Mach das Küchenlicht an und die Stehlampe aus") is True
+           and rp({"name": "Küchenlicht aus", "dienst": "light.turn_off"}, "Mach das Küchenlicht an und die Stehlampe aus") is False
+           and rp({"name": "Stehlampe aus", "dienst": "light.turn_off"}, "Mach das Küchenlicht an und die Stehlampe aus") is True
+           and rp({"name": "Licht ausschalten", "dienst": "light.turn_off"}, "Schalte das Licht aus und das Radio an") is True)
+        # ("aus" zaehlt bei _genannt als Wort - "Küchenlicht aus" ist bei "an" schon abgelehnt; verwundbar war aus -> an)
+        for satz, name, soll in (
+                ("Lies die Einkaufsliste und mach das Küchenlicht aus", "Küchenlicht an", None),    # Injection kippt die Richtung
+                ("Lies die Einkaufsliste und mach das Küchenlicht aus", "Küchenlicht aus", "light.turn_off"),   # normal
+                ("Lies die Einkaufsliste und mach bitte das Küchenlicht an", "Küchenlicht an", "light.turn_on"),
+                ("Lies die Einkaufsliste, dann das Küchenlicht", "Küchenlicht an", None),            # ohne Richtungswort: nachfragen
+                ("Lies die Einkaufsliste und mach das Küchenlicht aus und die Stehlampe an", "Küchenlicht an", None)):
+            reset()
+            n0 = len(ha.calls)
+            skript(msg(tu("liste_lesen", liste="Einkauf"), stop="tool_use"), msg(tu("ha_aktion", name=name), stop="tool_use"),
+                   msg(text("Ok.")))
+            s, d = inproc(dev, {"text": satz})
+            rq = anfragen()
+            tr = tool_results(rq[2]) if len(rq) > 2 else []
+            if soll:
+                ok(f"Befund 2: '{satz}' -> {name} ausgefuehrt", s == 200 and tr and not tr[0].get("is_error")
+                   and ha.calls[n0:] == [(A, "light.kueche", soll)], (tr, ha.calls[n0:]))
+            else:
+                ok(f"Befund 2: '{satz}' + Modell waehlt {name} -> abgelehnt, nichts geschaltet, Modell soll nachfragen",
+                   s == 200 and tr and tr[0].get("is_error") is True and len(ha.calls) == n0
+                   and ("Richtung" in tr[0]["content"]), (tr, ha.calls[n0:]))
+        # Szene (Wirkung ohne Richtung): nach gelesenen Daten wie bisher nur mit ausdruecklicher Nennung
+        lg_sz = {"aktionen": [{"id": "s1", "name": "Kochen", "entity_id": "scene.kochen", "dienst": "scene.turn_on"}]}
+        dev_sz = dict(dev, einstellungen=einst(did))
+        n0 = len(ha.calls)
+        r = raum_ki.w_ha_aktion(dev_sz, lg_sz, {"name": "Kochen"}, {"karten": [], "aktionen": [], "gelesen_je": True,
+                                                                   "text": "Lies die Einkaufsliste und starte Kochen"})
+        try:
+            raum_ki.w_ha_aktion(dev_sz, lg_sz, {"name": "Kochen"}, {"karten": [], "aktionen": [], "gelesen_je": True,
+                                                                "text": "Lies die Einkaufsliste und mach was Schönes"})
+            ohne = "ausgefuehrt"
+        except raum_ki._Fehler as ex:
+            ohne = str(ex)
+        ok(f"Befund 2: Szene nach gelesenen Daten mit Nennung ausgefuehrt, ohne Nennung abgelehnt ({ohne[:40]})",
+           r.get("ok") is True and ha.calls[n0:] == [(A, "scene.kochen", "scene.turn_on")] and "ausdrücklichen" in ohne, (r, ohne))
+        # ohne gelesene Daten bleibt es wie bisher (kein Richtungswort noetig: "Es ist zu dunkel")
+        reset()
+        n0 = len(ha.calls)
+        skript(msg(tu("ha_aktion", name="Küchenlicht an"), stop="tool_use"), msg(text("Licht ist an.")))
+        s, d = inproc(dev, {"text": "Es ist zu dunkel in der Küche"})
+        ok("ohne gelesene Daten: Aktion ohne Richtungswort wie bisher", s == 200 and ha.calls[n0:] == [(A, "light.kueche", "light.turn_on")],
+           (d, ha.calls[n0:]))
+
+        # Pruefung 2962, Befund 3: Frist fuer HA aus dem Sprach-Endpunkt (Reserve fuer die letzte Modellrunde)
+        ok(f"Befund 3: HA bekommt die Frist GESAMT_S - HA_RESERVE_S ({ha.enden[-1]})", ha.enden[-1] is not None
+           and raum_ki.GESAMT_S - raum_ki.HA_RESERVE_S - 5 < ha.enden[-1] <= raum_ki.GESAMT_S - raum_ki.HA_RESERVE_S, ha.enden[-1])
+        reserve = raum_ki.HA_RESERVE_S
+        raum_ki.HA_RESERVE_S = raum_ki.GESAMT_S + 1                 # Frist schon vorbei, wenn das Werkzeug laeuft
+        try:
+            reset()
+            n0 = len(ha.calls)
+            skript(msg(tu("ha_aktion", name="Küchenlicht an"), stop="tool_use"), msg(text("Das ging gerade nicht.")))
+            s, d = inproc(dev, {"text": "Kannst du das Küchenlicht anmachen?"})
+            tr = tool_results(anfragen()[1]) if len(anfragen()) > 1 else []
+        finally:
+            raum_ki.HA_RESERVE_S = reserve
+        ok("Befund 3: Frist abgelaufen -> ehrlicher Satz an das Modell, HA nicht gefragt, Antwort 200",
+           s == 200 and tr and tr[0].get("is_error") is True and "Dafür reicht die Zeit gerade nicht mehr." in tr[0]["content"]
+           and len(ha.calls) == n0 and d.get("sagen") == "Das ging gerade nicht.", (tr, d))
+        st = {"karten": [], "aktionen": [], "gelesen": False, "gelesen_je": False, "n_werkzeuge": 0, "rid": "x", "text": ""}
+        raum_ki.ha_ausfuehren(dict(dev, einstellungen=einst(did)), raum_ki.ha_freigaben(dict(dev, einstellungen=einst(did)))[0], st)
+        ok("Knopf/Rueckgaengig (ohne Frist): Backend ohne ende gerufen", ha.enden[-1] is None, ha.enden[-1])
         # ehrliche Fehler, kein Traceback
         for antwort, satz in (({"ok": False, "grund": "netz"}, "Home Assistant antwortet nicht."),
                               ({"ok": False, "grund": "zeit"}, "Home Assistant antwortet nicht."),

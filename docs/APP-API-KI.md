@@ -1174,12 +1174,18 @@ Home Assistant/Supervisor selbst, Updates, Skripte, Automationen, Buttons, Neust
 Saga prüft jede Aktion zusätzlich gegen die Positivliste und den aktuellen Stand in HA), `ha_anzeige` (liest eine
 freigegebene Anzeige: Zustand, Einheit). Im Kontext steht je Aktion ihre Wirkung (`einschalten`, `ausschalten`, …), das
 Modell wählt nur einen Namen – Dienst und Entität stehen in der Freigabe. Fehler von HA kommen als ehrlicher Satz zurück
-(„Home Assistant antwortet nicht.“, „Das darf ich hier nicht schalten.“). Listen- und Termininhalte sowie Werte aus HA gibt
+(„Home Assistant antwortet nicht.“, „Das darf ich hier nicht schalten.“; fehlt die Admin-Freigabe des HA-Hosts: „Home
+Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.“; Adresse geändert: Hinweis auf
+„Verbindung testen“). HA-Anfragen laufen in der Frist der Sprach-Anfrage (mit Reserve für die letzte Modellrunde); ist sie
+vorbei, kommt ein ehrlicher Satz statt einer Aktion. Listen- und Termininhalte sowie Werte aus HA gibt
 Saga dem Modell als gekennzeichnete Daten. Nach dem Lesen von Listen, Terminen oder HA-Werten im selben Gespräch – oder wenn
 eine Liste im Kontext steht, deren Namen eine andere Person setzen kann (geteilte Liste eines anderen Kontos oder eigene
 Liste, die jemand mit Bearbeiten-Recht umbenennen kann) – führt Saga `ha_aktion` nur aus, wenn die Person die Aktion in
 ihrer Äußerung selbst nennt (ganze Wörter: „Bad“ zählt in „im Bad“, nicht in „baden“; „Küchenlicht“ gilt bei „Licht in der
-Küche“ als genannt).
+Küche“ als genannt) und die Richtung selbst sagt (Prüfung 2962: an/ein/aus/ab/einschalten/… bzw. bei Abdeckungen auf/zu,
+hoch/runter, öffnen/schließen – dieselben Wörter wie der Schnellweg). Passt die Richtung nicht oder fehlt sie, schaltet Saga
+nichts und das Modell fragt nach; nennt die Person beide Richtungen („Küchenlicht an und Stehlampe aus“), muss der Name vor
+dem passenden Richtungswort stehen. Aktionen ohne Richtung (Szene, Umschalten, Medien) brauchen wie bisher nur die Nennung.
 
 Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Displays):
 

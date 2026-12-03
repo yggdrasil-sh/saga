@@ -243,6 +243,16 @@ def cleanup():
             c.execute(f"DELETE FROM {tb} WHERE uid LIKE 'rha-%'")
 
 
+def de(fn, *a):
+    """fn(*a) mit deutscher Oberflaeche (Saetze aus raum_ki/raum_ha im Testprozess)."""
+    from saga import i18n
+    tok = i18n.set_lang("de")
+    try:
+        return fn(*a)
+    finally:
+        i18n._cur.reset(tok)
+
+
 def hosts(extra):
     """allowed_hosts setzen (Ausgangswert + extra) und warten, bis der Server ihn sieht (5 s Zwischenspeicher)."""
     auth.save_setting("allowed_hosts", ", ".join([h for h in (BASE_HOSTS, extra) if h]))
@@ -533,6 +543,31 @@ def run():
     ok("Mitglieder-Budget ueberschritten -> gesperrt mit Grund zeit, kein Dienstaufruf",
        r == {"ok": False, "grund": "zeit"} and not services(n0), r)
     ok("Mitglieder-Budget: bricht nach dem Budget ab (nicht erst nach Lese-Zeitgrenze)", dauer < 3, dauer)
+    # Pruefung 2962, Befund 3: Frist des Sprach-Endpunkts (ende) gilt fuer alle Anfragen zusammen
+    MODUS["langsam"] = {"light.kueche": 3.0}
+    try:
+        n0 = len(CALLS)
+        t0 = time.monotonic()
+        r = ha.aktion(A, dict(a_licht), ende=t0 + 1.0)
+        dauer = time.monotonic() - t0
+    finally:
+        MODUS["langsam"] = {}
+    ok(f"2962 Befund 3: langsames HA, Frist 1 s -> Grund zeit nach {dauer:.1f} s, kein Dienstaufruf",
+       r == {"ok": False, "grund": "zeit"} and dauer < 2.0 and not services(n0), (r, dauer))
+    ok("... ehrlicher Satz dazu", de(raum_ki.ha_fehlertext, r.get("grund")) == "Home Assistant antwortet nicht.")
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht), ende=time.monotonic() - 0.1)
+    ok("2962 Befund 3: Frist schon vorbei -> zeit, HA nicht gefragt", r == {"ok": False, "grund": "zeit"} and len(CALLS) == n0, r)
+    st_ende = {"karten": [], "aktionen": [], "ende": time.monotonic() - 0.1}
+    try:
+        de(raum_ki.ha_ausfuehren, {"uid": A, "id": did, "einstellungen": einst_of(did)}, dict(a_licht), st_ende)
+        satz = None
+    except raum_ki._Fehler as ex:
+        satz = str(ex)
+    ok(f"2962 Befund 3: ha_ausfuehren nach der Frist -> ehrlicher Satz ({satz})",
+       satz == "Dafür reicht die Zeit gerade nicht mehr. Bitte sag es noch einmal." and len(CALLS) == n0, satz)
+    r = ha.aktion(A, dict(a_licht), ende=time.monotonic() + 30)
+    ok("... mit genug Frist ausgefuehrt", r == {"ok": True}, r)
     set_einst(did, {"ha_aktionen": e["ha_aktionen"]})
     r = ha.anzeige(A, {"name": "Temperatur", "entity_id": "sensor.temp"})
     ok("Anzeige: Wert und Einheit", r.get("ok") is True and r["zustand"] == "21.5" and r["einheit"] == "°C", r)
@@ -558,7 +593,10 @@ def run():
         c.execute("UPDATE user_ha SET pinned_ips=? WHERE uid=?", (json.dumps(["127.0.0.2"]), A))
     n0 = len(CALLS)
     r = ha.aktion(A, dict(a_licht))
-    ok("Adresse nicht gepinnt -> keine Verbindung", r.get("ok") is False and r.get("grund") == "gesperrt" and len(CALLS) == n0, r)
+    ok("Adresse nicht gepinnt -> keine Verbindung, Grund netz_adresse (2962 Befund 1)", r.get("ok") is False
+       and r.get("grund") == "netz_adresse" and len(CALLS) == n0, r)
+    ok("... Satz verweist auf 'Verbindung testen' (nicht 'darf ich nicht schalten')", "Verbindung testen"
+       in de(raum_ki.ha_fehlertext, "netz_adresse") and "Verbindung testen" in de(raum_ha._meldung, "netz_adresse"))
     s, d, _ = call("POST", "/api/settings/ha/test", A)
     ok("Verbindung testen pinnt neu", s == 200 and d.get("ok") is True, (s, d))
     r = ha.aktion(A, dict(a_licht))
@@ -645,9 +683,15 @@ def run():
     hosts("")
     n0 = len(CALLS)
     r = ha.aktion(A, dict(a_licht))
-    ok("Admin-Freigabe entzogen -> gesperrt, keine Verbindung", r.get("ok") is False and len(CALLS) == n0, r)
+    ok("Admin-Freigabe entzogen -> Grund netz_gesperrt (2962 Befund 1), keine Verbindung", r.get("ok") is False
+       and r.get("grund") == "netz_gesperrt" and len(CALLS) == n0, r)
+    ok("... Satz nennt die Freigabe im Admin-Bereich", de(raum_ki.ha_fehlertext, "netz_gesperrt")
+       == "Home Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.")
+    r = ha.anzeige(A, {"name": "Temperatur", "entity_id": "sensor.temp"})
+    ok("... auch die Anzeige: netz_gesperrt", r == {"ok": False, "grund": "netz_gesperrt"} and len(CALLS) == n0, r)
     s, d, _ = call("POST", "/api/settings/ha/test", A)
-    ok("Test ohne Freigabe -> 403 ha_intern", s == 403 and code(d) == "ha_intern", (s, d))
+    ok("Test ohne Freigabe -> 403 ha_intern mit Hinweis auf 'Freigegebene interne Hosts'", s == 403 and code(d) == "ha_intern"
+       and "Freigegebene interne Hosts" in (d.get("error") or ""), (s, d))
     hosts(f"127.0.0.1:{P1}")
 
     # --- Token loeschen ---
@@ -792,6 +836,19 @@ def sprache_http(did, dtok, U1):
         ok("HA nicht erreichbar: Knopf -> 502 mit ehrlichem Satz", s == 502 and d.get("error") == "Home Assistant antwortet nicht.", (s, d))
     finally:
         MODUS["tot"] = False
+
+    # Pruefung 2962, Befund 1: Admin-Freigabe des HA-Hosts fehlt -> eigener Satz, nicht "Das darf ich hier nicht schalten."
+    frei = "Home Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben."
+    hosts("")
+    try:
+        n0 = len(CALLS)
+        s, d, _ = sprich(dtok, "Mach das Licht in der Küche an")
+        ok(f"Freigabe fehlt: Sprache -> Hinweis auf die Admin-Freigabe ({d.get('sagen')})",
+           s == 200 and d.get("sagen") == frei and not d.get("karten") and len(CALLS) == n0, (s, d))
+        s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Kochen"]})
+        ok("Freigabe fehlt: Knopf -> 502 mit demselben Satz", s == 502 and d.get("error") == frei and len(CALLS) == n0, (s, d))
+    finally:
+        hosts(f"127.0.0.1:{urllib.parse.urlparse(U1).port}")
 
 
 def token_nirgends():
