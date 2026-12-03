@@ -16,6 +16,8 @@ Prueft (HTTP gegen HK_TEST_BASE, dazu im Prozess gegen DATABASE_URL):
   per PATCH (leer -> 400), ohne X-Saga 401, sgr_ -> 403 raum_scope.
 - Folgemodus (3045): /api/settings/raum/{id}/folgemodus, Standard true in /zustand und /einstellungen, ungueltig 400, fremd 404.
 - Bewegung reduzieren (3039): /api/settings/raum/{id}/ruhig, Standard false in /zustand und /einstellungen, ungueltig 400, fremd 404.
+- Helligkeit (3054): /api/settings/raum/{id}/helligkeit, Standard aus/10/100/22:00/06:30 in /zustand und /einstellungen,
+  ungueltig (Bereich, min > max, Uhrzeit, Typen, fehlende/fremde Schluessel) 400, fremd 404, kaputter Altwert -> Standard.
 - Theme (3027): /api/settings/raum/{id}/theme, Standard hell in /zustand und /einstellungen, ungueltig 400, fremd 404, andere Schluessel bleiben.
 - /zustand (Bugs-DB 3018): sprache (wirksam: eingestellt > Kontosprache > Anfrage, nie leer) und assistent.
 - Gleichzeitiges Schreiben von Freigaben, Assistent, Sprache und Hoeren-Schalter geht nicht verloren (jsonb || in einer Anweisung).
@@ -248,7 +250,8 @@ def run():
     ok("... assistent/tonfall bleiben daneben erhalten", e.get("assistent") == "Marin" and e.get("tonfall") == "locker" and e.get("sprache") == "th", e)
     s, d, _ = call("GET", "/api/raum/v1/einstellungen", t1)
     ok(f"Display: GET /api/raum/v1/einstellungen ({s}, {d})",
-       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th", "theme": "hell", "folgemodus": True, "ruhig": False}, d)
+       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th", "theme": "hell", "folgemodus": True, "ruhig": False,
+                       "helligkeit": {"an": False, "min": 10, "max": 100, "nacht_von": "22:00", "nacht_bis": "06:30"}}, d)
     s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
     ok(f"Display: /zustand liefert sprache und assistent (3018) ({s}, {z.get('sprache')}, {z.get('assistent')})",
        s == 200 and z.get("sprache") == "th" and z.get("assistent") == "Marin" and "listen" in z and "termine" in z, z)
@@ -327,6 +330,47 @@ def run():
     s, _, _ = call("PUT", f"/api/settings/raum/{did1}/ruhig", A, {"ruhig": False})
     s2, z, _ = call("GET", "/api/raum/v1/zustand", t1)
     ok("ruhig wieder aus, /zustand false", s == 200 and einst_of(did1).get("ruhig") is False and z.get("ruhig") is False, z)
+    # --- Helligkeit (3054) ----------------------------------------------------------------------------------------------
+    HS = {"an": False, "min": 10, "max": 100, "nacht_von": "22:00", "nacht_bis": "06:30"}
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    ok(f"/zustand: helligkeit Standard ({z.get('helligkeit')})", z.get("helligkeit") == HS, z)
+    s, d, _ = call("GET", f"/api/settings/raum/{did1}/helligkeit", A)
+    ok(f"helligkeit GET: Standard ({s}, {d})", s == 200 and d == HS, d)
+    HN = {"an": True, "min": 5, "max": 80, "nacht_von": "23:30", "nacht_bis": "05:45"}
+    s, d, _ = call("PUT", f"/api/settings/raum/{did1}/helligkeit", A, HN)
+    e = einst_of(did1)
+    ok(f"helligkeit PUT speichert, andere Schluessel bleiben ({s}, {d})",
+       s == 200 and d == HN and e.get("helligkeit") == HN and e.get("theme") == "hell" and e.get("assistent") == "Marin"
+       and e.get("ruhig") is False and e.get("folgemodus") is True, e)
+    s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    s2, d2, _ = call("GET", "/api/raum/v1/einstellungen", t1)
+    ok(f"/zustand und /einstellungen liefern helligkeit ({s}, {s2})", z.get("helligkeit") == HN and d2.get("helligkeit") == HN, (z, d2))
+    call("PUT", f"/api/settings/raum/{did1}/ruhig", A, {"ruhig": True})
+    call("PUT", f"/api/settings/raum/{did1}/theme", A, {"theme": "sayuri"})
+    ok("ruhig/theme speichern laesst helligkeit stehen", einst_of(did1).get("helligkeit") == HN, einst_of(did1))
+    call("PUT", f"/api/settings/raum/{did1}/ruhig", A, {"ruhig": False})
+    call("PUT", f"/api/settings/raum/{did1}/theme", A, {"theme": "hell"})
+    hb = [dict(HN, an="ja"), dict(HN, min=0), dict(HN, max=101), dict(HN, min=90, max=80), dict(HN, min=5.5), dict(HN, max=True),
+          dict(HN, nacht_von="24:00"), dict(HN, nacht_bis="7:00"), dict(HN, nacht_von=None), dict(HN, x=1),
+          {k: v for k, v in HN.items() if k != "nacht_bis"}, {}]
+    bt = [call("PUT", f"/api/settings/raum/{did1}/helligkeit", A, b)[0] for b in hb]
+    ok(f"helligkeit PUT ungueltig -> 400, Wert bleibt ({bt})", bt == [400] * len(hb) and einst_of(did1).get("helligkeit") == HN, bt)
+    s, d, _ = call("PUT", f"/api/settings/raum/{did1}/helligkeit", A, dict(HN, min=80, max=80))
+    ok(f"helligkeit min == max erlaubt ({s})", s == 200 and d["min"] == d["max"] == 80, d)
+    s, _, _ = call("GET", f"/api/settings/raum/{did1}/helligkeit", BB)
+    s2, _, _ = call("PUT", f"/api/settings/raum/{did1}/helligkeit", BB, HS)
+    s3, _, _ = call("PUT", f"/api/settings/raum/{did1}/helligkeit", A, HS, xsaga=False)
+    ok(f"helligkeit: fremdes Display 404, ohne X-Saga 401 ({s}, {s2}, {s3}), Wert unveraendert",
+       s == 404 and s2 == 404 and s3 == 401 and einst_of(did1).get("helligkeit")["an"] is True)
+    with connect() as c, c:                                                  # kaputter Altwert (von Hand/aelterer Stand)
+        c.execute("UPDATE raum_device SET einstellungen = einstellungen || ?::jsonb WHERE id=?",
+                  (json.dumps({"helligkeit": {"an": 1, "min": 70, "max": 40, "nacht_von": "25:00", "nacht_bis": "06:00"}}), did1))
+    s, d, _ = call("GET", f"/api/settings/raum/{did1}/helligkeit", A)
+    s2, z, _ = call("GET", "/api/raum/v1/zustand", t1)
+    ok(f"kaputter Altwert -> gueltige Werte ({d})", d == {"an": False, "min": 40, "max": 40, "nacht_von": "22:00", "nacht_bis": "06:00"}
+       and z.get("helligkeit") == d, (d, z.get("helligkeit")))
+    s, d, _ = call("PUT", f"/api/settings/raum/{did1}/helligkeit", A, HS)
+    ok("helligkeit wieder Standard", s == 200 and einst_of(did1).get("helligkeit") == HS)
     bad = [("Sprache unbekannt", {"sprache": "fr"}), ("kein String", {"sprache": 5}), ("Wake Word zu lang", {"wake_word": "x" * 41}),
            ("unbekannter Schluessel", {"sprache": "de", "foo": "x"}), ("leer", {})]
     st = [(n, call("PUT", f"/api/settings/raum/{did1}/sprache", A, b)[0]) for n, b in bad]

@@ -1265,6 +1265,11 @@ einer Modellantwort). Seit 3049 trägt die Schnellweg-Antwort nach einem Theme-W
 Seit 3039 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `ruhig` (bool, Standard und bei fehlendem/ungültigem Wert
 `false`): „Bewegung reduzieren“, das Display schaltet die Animationen seiner Darstellung ab. Besitzer: `GET/PUT /api/settings/raum/{id}/ruhig`
 → `{ruhig}` (`PUT {"ruhig": true|false}`, anderes → 400, fremdes Display → 404).
+Seit 3054 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `helligkeit`
+(`{an, min, max, nacht_von, nacht_bis}`, Standard `{false, 10, 100, "22:00", "06:30"}`; einzeln ungültige Werte → Standard,
+`min` nie über `max`): Das Display regelt seine Helligkeit selbst (Lichtsensor, sonst Uhrzeit; nachts `min`, bei Aktivierung oder
+Berührung kurz heller). Besitzer: `GET/PUT /api/settings/raum/{id}/helligkeit` (`PUT` mit allen fünf Schlüsseln, `min`/`max` 1–100
+und `min ≤ max`, Zeiten `HH:MM`; anderes → 400, fremdes Display → 404).
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
 Seit 3044 gibt es neben `listen` (Datenbanken) und `kalender` den Freigabe-Schlüssel `seiten`: Seiten mit Checklisten

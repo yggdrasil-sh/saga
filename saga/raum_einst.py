@@ -23,11 +23,16 @@ GET /api/raum/v1/zustand (alle 30 s, raum_daten) traegt dazu (Bugs-DB 3018) die 
   ruhig      (3039) bool, Standard false: "Bewegung reduzieren" - das Display schaltet die Animationen seiner Darstellung ab
              (wie prefers-reduced-motion). Gespeichert als einstellungen["ruhig"] (keine Migration), fehlt/ungueltig -> false.
              Besitzer: GET/PUT /api/settings/raum/{id}/ruhig -> {ruhig}.
+  helligkeit (3054) {an, min, max, nacht_von, nacht_bis}: Helligkeit automatisch anpassen (Lichtsensor, sonst Uhrzeit;
+             nachts min, kurz heller bei Aktivierung/Beruehrung - das Display rechnet selbst). Standard aus, 10-100 %,
+             Nacht 22:00-06:30; min/max 1-100 (min <= max), Zeiten "HH:MM". Gespeichert als einstellungen["helligkeit"]
+             (keine Migration), fehlt/ungueltig -> Standard. Besitzer: GET/PUT /api/settings/raum/{id}/helligkeit.
   erledigt_min (3044) Minuten, die abgehakte Punkte einer Checklisten-Seite auf dem Display sichtbar bleiben (0 = sofort
              weg, Standard 60, hoechstens 1440). Gespeichert als einstellungen["erledigt_min"] (keine Migration), Besitzer:
              GET/PUT /api/settings/raum/{id}/erledigt -> {erledigt_min, max}. Das Display bekommt je Liste fertige
              Restzeiten (raum_daten, "erledigt"), braucht den Wert selbst nicht."""
 import json
+import re
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -66,6 +71,32 @@ def _folge(e):
 
 def _ruhig(e):
     return isinstance(e, dict) and e.get("ruhig") is True
+
+
+HELL_STANDARD = {"an": False, "min": 10, "max": 100, "nacht_von": "22:00", "nacht_bis": "06:30"}
+_UHRZEIT = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
+def _prozent(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 100
+
+
+def _hell(e):
+    """3054: einstellungen["helligkeit"] -> gueltige Werte (einzeln ungueltig -> Standard, min nie ueber max)."""
+    h = e.get("helligkeit") if isinstance(e, dict) else None
+    out = dict(HELL_STANDARD)
+    if not isinstance(h, dict):
+        return out
+    if isinstance(h.get("an"), bool):
+        out["an"] = h["an"]
+    for k in ("min", "max"):
+        if _prozent(h.get(k)):
+            out[k] = h[k]
+    out["min"] = min(out["min"], out["max"])
+    for k in ("nacht_von", "nacht_bis"):
+        if isinstance(h.get(k), str) and _UHRZEIT.match(h[k]):
+            out[k] = h[k]
+    return out
 
 
 def _ansicht(e):
@@ -210,6 +241,40 @@ async def api_ruhig_put(did: int, request: Request):
     return JSONResponse({"ruhig": b["ruhig"]}, headers=_NO_STORE)
 
 
+@router.get("/api/settings/raum/{did}/helligkeit")
+def api_hell_get(did: int, request: Request):
+    """-> {an, min, max, nacht_von, nacht_bis}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse(_hell(e), headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/helligkeit")
+async def api_hell_put(did: int, request: Request):
+    """{an, min, max, nacht_von, nacht_bis} (alle fuenf) -> wie GET. Nur dieser Schluessel (jsonb ||)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if (not b or set(b) != set(HELL_STANDARD) or not isinstance(b["an"], bool) or not _prozent(b["min"])
+            or not _prozent(b["max"]) or b["min"] > b["max"]
+            or not all(isinstance(b[k], str) and _UHRZEIT.match(b[k]) for k in ("nacht_von", "nacht_bis"))):
+        return _bad(t("ungültige Anfrage"))
+    neu = {k: b[k] for k in HELL_STANDARD}
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps({"helligkeit": neu}), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse(neu, headers=_NO_STORE)
+
+
 def _erledigt_antwort(e):
     return {"erledigt_min": raum_seiten.erledigt_min(e), "max": raum_seiten.ERLEDIGT_MIN_MAX}
 
@@ -253,14 +318,15 @@ async def api_display(dev: dict = Depends(raum_device)):
     a = _ansicht(e)
     return JSONResponse({"assistent": _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME, "wake_word": a["wake_word"],
                          "wake_word_standard": a["wake_word_standard"], "sprache": a["sprache"],
-                         "theme": a["theme"], "folgemodus": _folge(e), "ruhig": _ruhig(e)}, headers=_NO_STORE)
+                         "theme": a["theme"], "folgemodus": _folge(e), "ruhig": _ruhig(e),
+                         "helligkeit": _hell(e)}, headers=_NO_STORE)
 
 
 def _zustand(dev):
     """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent."""
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
     return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0], "theme": _theme(e),
-            "folgemodus": _folge(e), "ruhig": _ruhig(e)}
+            "folgemodus": _folge(e), "ruhig": _ruhig(e), "helligkeit": _hell(e)}
 
 
 raum_daten.zustand_zusatz(_zustand)

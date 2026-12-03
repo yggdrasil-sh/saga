@@ -115,14 +115,34 @@
       function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
   }
 
+  // --- 3054: Helligkeit automatisch (Schalter, Min/Max in Prozent, Nachtzeit) -> Funktion liefert den Wert fuers PUT ---
+  function helligkeit(box, pre, he) {
+    var l = el('label', 'hk-avset-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch');
+    sw.id = pre + 'hell'; sw.checked = !!he.an; l.htmlFor = sw.id;
+    l.appendChild(el('span', null, T('Helligkeit automatisch anpassen'))); l.appendChild(sw); box.appendChild(l);
+    box.appendChild(el('p', 'hk-hint', T('Das Display richtet sich nach dem Umgebungslicht, ohne Lichtsensor nach der Uhrzeit. Nachts ist es fast dunkel; bei Aktivierung oder Berührung wird es kurz heller.')));
+    var w = el('div', 'hk-rd-hell'); w.hidden = !he.an; box.appendChild(w);
+    function zahl(id, v) { var i = el('input', 'hk-in'); i.type = 'number'; i.min = '1'; i.max = '100'; i.step = '1'; i.id = pre + id; i.value = v; return i; }
+    function zeit(id, v) { var i = el('input', 'hk-in'); i.type = 'time'; i.id = pre + id; i.value = v; return i; }
+    var mi = zahl('hell-min', he.min), ma = zahl('hell-max', he.max), von = zeit('hell-von', he.nacht_von), bis = zeit('hell-bis', he.nacht_bis);
+    w.appendChild(field(T('Mindesthelligkeit (%)'), mi)); w.appendChild(field(T('Höchsthelligkeit (%)'), ma));
+    w.appendChild(field(T('Nachtzeit von'), von)); w.appendChild(field(T('Nachtzeit bis'), bis));
+    sw.addEventListener('change', function () { w.hidden = !sw.checked; });
+    return function () {
+      function n(i, alt) { var v = parseInt(i.value, 10); return isNaN(v) ? alt : v; }     // ausserhalb 1-100: Server meldet den Fehler
+      return { an: sw.checked, min: n(mi, he.min), max: n(ma, he.max),
+        nacht_von: von.value || he.nacht_von, nacht_bis: bis.value || he.nacht_bis };
+    };
+  }
+
   // --- Assistent: Name, Tonfall, Aktivierungswort, Sprache ------------------------------------------------------------
   function assistent(box, did) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     box.textContent = T('Lädt …');
     Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache'),
       api('GET', '/api/settings/raum/' + did + '/theme'), api('GET', '/api/settings/raum/' + did + '/folgemodus'), api('GET', '/api/settings/raum/' + did + '/erledigt'),
-      api('GET', '/api/settings/raum/' + did + '/ruhig')]).then(function (r) {
-      var a = r[0], s = r[1], th = r[2], fm = r[3], er = r[4], ru = r[5];
+      api('GET', '/api/settings/raum/' + did + '/ruhig'), api('GET', '/api/settings/raum/' + did + '/helligkeit')]).then(function (r) {
+      var a = r[0], s = r[1], th = r[2], fm = r[3], er = r[4], ru = r[5], he = r[6];
       box.textContent = '';
       box.appendChild(el('p', 'hk-hint', T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
       var pre = 'hk-rd-' + did + '-';
@@ -150,6 +170,7 @@
       rsw.id = pre + 'ruhig'; rsw.checked = !!ru.ruhig; rl.htmlFor = rsw.id;
       rl.appendChild(el('span', null, T('Bewegung reduzieren'))); rl.appendChild(rsw); box.appendChild(rl);
       box.appendChild(el('p', 'hk-hint', T('Schaltet die Animationen des Erscheinungsbilds ab (Schimmer, Leuchten, Blütenblätter). Spart Strom und Rechenleistung auf schwachen Displays.')));
+      var hell = helligkeit(box, pre, he);                                   // 3054
       var esel = el('select', 'hk-in'); esel.id = pre + 'erledigt';       // 3044: wie lange abgehakte Punkte sichtbar bleiben
       var EO = [[0, T('Sofort ausblenden')], [15, T('15 Minuten')], [30, T('30 Minuten')], [60, T('1 Stunde')], [120, T('2 Stunden')],
         [240, T('4 Stunden')], [720, T('12 Stunden')], [1440, T('24 Stunden')]];
@@ -171,7 +192,8 @@
           api('PUT', '/api/settings/raum/' + did + '/theme', { theme: tsel.value }),
           api('PUT', '/api/settings/raum/' + did + '/erledigt', { erledigt_min: +esel.value }),
           api('PUT', '/api/settings/raum/' + did + '/folgemodus', { folgemodus: fsw.checked }),
-          api('PUT', '/api/settings/raum/' + did + '/ruhig', { ruhig: rsw.checked })
+          api('PUT', '/api/settings/raum/' + did + '/ruhig', { ruhig: rsw.checked }),
+          api('PUT', '/api/settings/raum/' + did + '/helligkeit', hell())
         ]).then(function () { sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok'); },
           function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
       });

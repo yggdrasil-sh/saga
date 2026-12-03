@@ -35,6 +35,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   liefert Saga dem Display den Namen leer, es zeigt den Raum nur einmal: auch bei schon gekoppelten Displays (keine Migration)
   und ohne neues Display-Paket. Ein eigener, abweichender Name bleibt. `PATCH /api/settings/raum/{id}` mit leerem Namen ist
   jetzt 200 (Name = Raum) statt 400, 400 nur noch ohne Name und Raum.
+- **Raumdisplay: Helligkeit automatisch (3054):** Je Display in Einstellungen › Raumdisplays › Assistent „Helligkeit automatisch
+  anpassen“ (Standard aus) mit Mindest- und Höchsthelligkeit (1–100 %, Standard 10/100) und Nachtzeit (Standard 22:00–06:30).
+  Das Display richtet sich nach seinem Lichtsensor, ohne Sensor nach der Uhrzeit; nachts ist es fast dunkel, bei Aktivierung oder
+  Berührung kurz heller (Display-Paket saga-raum, User-Dienst `saga-raum-licht`). Gespeichert als `einstellungen["helligkeit"]`
+  (keine Migration), Besitzer-API `GET/PUT /api/settings/raum/{id}/helligkeit`, `helligkeit` in `/zustand` und `/einstellungen`.
 - **Raumdisplay: abgehakte Punkte morgens wirklich von der Liste nehmen (3060):** Je Checklisten-Seite lässt sich in
   Einstellungen › Raumdisplays › Freigaben „Abgehakte Punkte morgens aufräumen“ einschalten (Standard aus, nur eigene Seiten;
   geteilte, gesperrte, Gedächtnis- und Papierkorb-Seiten nie). Dann verschiebt Saga täglich ab 5:00 Ortszeit des Kontos alle
