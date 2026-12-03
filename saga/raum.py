@@ -173,6 +173,18 @@ def _line(v, n):
     return re.sub(r"\s+", " ", clean_line(v if isinstance(v, str) else "")).strip()[:n]
 
 
+def _gleich(a, b):
+    """3056: Name und Raum gelten als gleich, wenn sie sich nur in Gross-/Kleinschreibung und Leerraum unterscheiden."""
+    return _line(a, 400).casefold() == _line(b, 400).casefold()
+
+
+def anzeigename(name, raum):
+    """3056: Name fuers Display-Kopfzeilen-"Name · Raum": leer, wenn er den Raum nur wiederholt (das Display zeigt dann
+    nur den Raum). Aeltere Displays (kein Update noetig) lassen einen leeren Namen aus."""
+    name, raum = _line(name, NAME_MAX), _line(raum, RAUM_MAX)
+    return "" if (not name or (raum and _gleich(name, raum))) else name
+
+
 def anlegen(uid, name, raum="", pubkey="", app_version=""):
     """Neues Display fuer uid -> (id, token im Klartext - nur dieses eine Mal). Fuer Tests; die Kopplung (Bugs-DB 2957)
     nimmt _anlegen in ihrer eigenen Transaktion."""
@@ -182,7 +194,7 @@ def anlegen(uid, name, raum="", pubkey="", app_version=""):
 
 def _anlegen(c, uid, name, raum="", pubkey="", app_version=""):
     """In der Transaktion c: Display anlegen -> (id, token im Klartext). Gespeichert wird nur der Hash."""
-    name = _line(name, NAME_MAX) or "Raumdisplay"
+    name = _line(name, NAME_MAX) or _line(raum, RAUM_MAX) or "Raumdisplay"      # 3056: ohne eigenen Namen der Raum
     tok = PREFIX + secrets.token_urlsafe(32)
     did = c.execute("INSERT INTO raum_device (uid, name, raum, pubkey, token_hash, prefix, created, app_version) "
                     "VALUES (?,?,?,?,?,?,?,?)",
@@ -377,17 +389,27 @@ def liste(uid):
 
 
 def umbenennen(uid, did, b):
-    """PATCH {name?, raum?} -> (geraet, None) | (None, fehler-antwort)."""
+    """PATCH {name?, raum?} (leerer Name = der Raum, 3056) -> (geraet, None) | (None, fehler-antwort)."""
     sets, args = [], []
+    with _db() as c:
+        cur = c.execute("SELECT name, raum FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
+    if not cur:
+        return None, _bad("not found", 404)
+    raum_neu = _line(b.get("raum"), RAUM_MAX) if "raum" in b else cur[1]
     if "name" in b:
-        name = _line(b.get("name"), NAME_MAX)
+        name = _line(b.get("name"), NAME_MAX) or raum_neu       # 3056: leer = der Raum
         if not name:
             return None, _bad(t("ungültige Anfrage"))
+    elif "raum" in b and _gleich(cur[0], cur[1]):
+        name = raum_neu or cur[0]                               # 3056: der Name folgte dem Raum, dann weiter
+    else:
+        name = None
+    if name is not None:
         sets.append("name=?")
         args.append(name)
     if "raum" in b:
         sets.append("raum=?")
-        args.append(_line(b.get("raum"), RAUM_MAX))
+        args.append(raum_neu)
     with _db() as c, c:
         if sets and not c.execute(f"UPDATE raum_device SET {', '.join(sets)} WHERE id=? AND uid=?", (*args, did, uid)).rowcount:
             return None, _bad("not found", 404)
@@ -474,7 +496,7 @@ async def api_hallo(request: Request, dev: dict = Depends(raum_device_still)):
     ver = b.get("app_version") if isinstance(b.get("app_version"), str) else None
     await run_in_threadpool(gesehen, dev, ver, True)
     info = await run_in_threadpool(user_info, dev["uid"]) or {}
-    return JSONResponse({"name": dev["name"], "raum": dev["raum"], "besitzer_name": info.get("name") or dev["uid"]},
+    return JSONResponse({"name": anzeigename(dev["name"], dev["raum"]), "raum": dev["raum"], "besitzer_name": info.get("name") or dev["uid"]},
                         headers={"Cache-Control": "no-store"})
 
 

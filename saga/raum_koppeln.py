@@ -307,8 +307,8 @@ def abholen(b):
         did, tok = raum._anlegen(c, uid, r[5], r[6], r[1], r[9])
         c.execute("UPDATE raum_pair SET device_id=? WHERE pid=?", (did, pid))
     print(f"raum: Display {did} gekoppelt", flush=True)
-    return 200, {"status": "gekoppelt", "token": tok, "besitzer_name": info.get("name") or uid, "name": raum._line(r[5], raum.NAME_MAX)
-                 or "Raumdisplay", "raum": r[6], "challenge": neu}
+    return 200, {"status": "gekoppelt", "token": tok, "besitzer_name": info.get("name") or uid, "name": raum.anzeigename(raum._line(r[5], raum.NAME_MAX) or "Raumdisplay", r[6]),
+                 "raum": r[6], "challenge": neu}
 
 
 def _nochmal(r, now, neu):
@@ -329,7 +329,7 @@ def _nochmal(r, now, neu):
             return 200, ende
         d = c.execute("SELECT name, raum FROM raum_device WHERE id=?", (r[10],)).fetchone()
     print(f"raum: Display {r[10]} erneut abgeholt (Token erneuert)", flush=True)
-    return 200, {"status": "gekoppelt", "token": tok, "besitzer_name": info.get("name") or uid, "name": d[0] or "Raumdisplay",
+    return 200, {"status": "gekoppelt", "token": tok, "besitzer_name": info.get("name") or uid, "name": raum.anzeigename(d[0] or "Raumdisplay", d[1]),
                  "raum": d[1], "challenge": neu}
 
 
@@ -384,8 +384,8 @@ def einloesen(uid, b, ip):
         return 403, {"error": t("Kein Zugriff"), "code": raum.CODE_KONTO_GESPERRT}
     if not raum.darf_koppeln(uid):
         return 403, {"error": t("Raumdisplays sind für dein Konto nicht freigegeben. Frag deinen Admin."), "code": raum.CODE_NICHT_ERLAUBT}
-    name = raum._line(b.get("name"), raum.NAME_MAX) or "Raumdisplay"
     rm = raum._line(b.get("raum"), raum.RAUM_MAX)
+    name = raum._line(b.get("name"), raum.NAME_MAX) or rm or "Raumdisplay"      # 3056: ohne eigenen Namen der Raum
     now = time.time()
     with _db() as c, c:
         n = c.execute("UPDATE raum_pair SET uid=?, name=?, raum=?, eingeloest=? WHERE code_hash=? AND eingeloest IS NULL "
@@ -396,7 +396,7 @@ def einloesen(uid, b, ip):
         auth.note_fail(uid, ip, AREA)
         return _status_of(why), {"error": _code_msg(why), "code": why}
     print(f"raum: Kopplung eingeloest von {uid}", flush=True)
-    return 200, {"ok": True, "name": name, "raum": rm, "besitzer_name": info.get("name") or uid}
+    return 200, {"ok": True, "name": raum.anzeigename(name, rm), "raum": rm, "besitzer_name": info.get("name") or uid}
 
 
 @router.post("/api/settings/raum/koppeln")

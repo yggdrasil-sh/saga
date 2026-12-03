@@ -354,8 +354,8 @@ def run():
     s, d, _ = call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "Kueche oben", "raum": "Erdgeschoss"})
     s2, d2, _ = call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "  "})
     s3, d3, _ = call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "N" * 100})
-    ok(f"PATCH Name/Raum: speichert, leerer Name 400, zu langer Name gekuerzt ({s}, {s2}, {s3})",
-       s == 200 and d.get("name") == "Kueche oben" and d.get("raum") == "Erdgeschoss" and s2 == 400 and s3 == 200 and len(d3.get("name", "")) == 60, (d, d3))
+    ok(f"PATCH Name/Raum: speichert, leerer Name = der Raum (3056), zu langer Name gekuerzt ({s}, {s2}, {s3})",
+       s == 200 and d.get("name") == "Kueche oben" and d.get("raum") == "Erdgeschoss" and s2 == 200 and d2.get("name") == "Erdgeschoss" and s3 == 200 and len(d3.get("name", "")) == 60, (d, d3))
     call("PATCH", f"/api/settings/raum/{did1}", A, {"name": "Kueche", "raum": "Raum K"})
 
     # --- gesperrtes Display (Frage 3) ----------------------------------------------------------------------------------

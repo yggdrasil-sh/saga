@@ -377,6 +377,24 @@ def status_flow(x):
     return tok, dv[0][0]
 
 
+def name_raum():
+    """3056: Raum ist Pflicht-Angabe, der Name folgt dem Raum; Name = Raum (ohne Gross-/Kleinschreibung, Raender) -> das
+    Display bekommt keinen Namen mehr (die Kopfzeile zeigt den Raum nur einmal)."""
+    for nm, rm, erw_db, erw_zeigen in (("", "Kueche", "Kueche", ""), ("  kueche ", "Kueche", "kueche", ""), ("Zweit", "Kueche", "Zweit", "Zweit"),
+                                       ("", "", "Raumdisplay", "Raumdisplay")):
+        x = Disp()
+        s, d = einloesen("rk-a", x.code, name=nm, raum=rm)
+        ok(f"3056 Einloesen name={nm!r} raum={rm!r} -> Anzeigename {erw_zeigen!r} ({s}, {d.get('name')})", s == 200 and d.get("name") == erw_zeigen and d.get("raum") == rm, d)
+        s, d = x.status()
+        tok = d.get("token") or ""
+        ok(f"... Abholen: name {erw_zeigen!r}, raum {rm!r} ({s}, {d.get('name')})", s == 200 and d.get("name") == erw_zeigen and d.get("raum") == rm, d)
+        with connect() as c:
+            r = c.execute("SELECT name, raum FROM raum_device WHERE token_hash=?", (hashlib.sha256(tok.encode()).hexdigest(),)).fetchone()
+        ok(f"... gespeichert wird {erw_db!r} (kein leerer Name) ({r})", r and r[0] == erw_db and r[1] == rm, r)
+        s, d = hallo(tok)
+        ok(f"... hallo: gleiche Anzeige ({d})", s == 200 and d == {"name": erw_zeigen, "raum": rm, "besitzer_name": "Raum Koppel A"}, d)
+
+
 def parallel():
     """Zwei gleichzeitige Abholungen mit derselben Herausforderung: genau eine bekommt das Token."""
     x = Disp()
@@ -861,6 +879,7 @@ def main():
         mfa_noetig()
         selbst(tok, did)
         rotation()
+        name_raum()
         codes()
         routen()
         start_limit()

@@ -329,15 +329,18 @@
     });
     // Name und Raum
     var nm = block(T('Name und Raum'), false, function (b) {
-      var nmI = text('hk-rd-' + dev.id + '-name', dev.name, 60), rmI = text('hk-rd-' + dev.id + '-raum', dev.raum, 60, T('z. B. Küche'));
+      function eigen(d) { return d.raum && d.name.trim().toLowerCase() === d.raum.trim().toLowerCase() ? '' : d.name; }   // 3056: Name = Raum zeigt sich als leer
+      var nmI = text('hk-rd-' + dev.id + '-name', eigen(dev), 60, dev.raum || ''), rmI = text('hk-rd-' + dev.id + '-raum', dev.raum, 60, T('z. B. Küche'));
       var m2 = el('div', 'hk-status'); m2.setAttribute('role', 'status');
-      b.appendChild(field(T('Name'), nmI)); b.appendChild(field(T('Raum'), rmI));
+      b.appendChild(field(T('Raum'), rmI)); b.appendChild(field(T('Eigener Name (optional)'), nmI));
+      b.appendChild(el('p', 'hk-hint', T('Nur nötig bei mehreren Displays im selben Raum.')));
+      rmI.addEventListener('input', function () { nmI.placeholder = rmI.value.trim(); });
       var a2 = actions(), sv = saveBtn(); a2.appendChild(sv); b.appendChild(a2); b.appendChild(m2);
       sv.addEventListener('click', function () {
-        if (!nmI.value.trim()) { status(m2, T('Der Name darf nicht leer sein.'), 'err'); nmI.focus(); return; }
+        if (!rmI.value.trim() && !nmI.value.trim()) { status(m2, T('Bitte einen Raum angeben.'), 'err'); rmI.focus(); return; }
         sv.disabled = true; status(m2, '');
         api('PATCH', '/api/settings/raum/' + dev.id, { name: nmI.value, raum: rmI.value }).then(function (x) {
-          dev = x; paint(); nmI.value = x.name; rmI.value = x.raum; sv.disabled = false; status(m2, T('✓ Gespeichert'), 'ok');
+          dev = x; paint(); nmI.value = eigen(x); rmI.value = x.raum; nmI.placeholder = x.raum || ''; sv.disabled = false; status(m2, T('✓ Gespeichert'), 'ok');
         }, function (e) { sv.disabled = false; status(m2, errText(e), 'err'); });
       });
     });

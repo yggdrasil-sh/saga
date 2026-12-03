@@ -18,10 +18,11 @@
 <form id="rk-form" class="auth-form" autocomplete="off" data-code="{{ code }}"
       data-t-fail="{{ _('Koppeln hat nicht geklappt – bitte noch einmal versuchen.') }}"
       data-t-done="{{ _('Gekoppelt. Das Display zeigt gleich „Gekoppelt mit {name}“.', name=user) }}">
-  <label class="hk-field"><span>{{ _("Name des Displays") }}</span>
-    <input class="hk-in" id="rk-name" type="text" maxlength="60" placeholder="{{ _('z. B. Küche') }}" autofocus></label>
   <label class="hk-field"><span>{{ _("Raum") }}</span>
-    <input class="hk-in" id="rk-raum" type="text" maxlength="60" placeholder="{{ _('z. B. Erdgeschoss') }}"></label>
+    <input class="hk-in" id="rk-raum" type="text" maxlength="60" required placeholder="{{ _('z. B. Küche') }}" autofocus></label>
+  <label class="hk-field"><span>{{ _("Eigener Name (optional)") }}</span>
+    <input class="hk-in" id="rk-name" type="text" maxlength="60" aria-describedby="rk-name-hint"></label>
+  <p class="auth-note" id="rk-name-hint">{{ _("Nur nötig bei mehreren Displays im selben Raum.") }}</p>
   <p class="auth-err" id="rk-err" role="alert" hidden></p>
   <button class="btn btn-primary auth-btn" type="submit">{{ _("Symbole stimmen – koppeln") }}</button>
   <a class="btn auth-btn" href="/">{{ _("Abbrechen") }}</a>

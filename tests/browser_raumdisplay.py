@@ -244,15 +244,24 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     # Name und Raum
     blk = cards.first.locator(".hk-rd-blk").nth(3)
     blk.locator("summary").click()
-    blk.get_by_label("Name").fill("Küche unten")
-    blk.get_by_label("Raum").fill("Wohnküche")
+    blk.get_by_label("Eigener Name").fill("Küche unten")
+    blk.get_by_label("Raum", exact=True).fill("Wohnküche")
     blk.get_by_role("button", name="Speichern").click()
     pg.wait_for_function("() => document.querySelector('.hk-rd-card h4').textContent === 'Küche unten'", timeout=8000)
     _, name, raum_, _ = einst(did1)
     ok(f"Name und Raum gespeichert, Titel aktualisiert ({name}, {raum_})", name == "Küche unten" and raum_ == "Wohnküche")
-    blk.get_by_label("Name").fill("")
+    blk.get_by_label("Eigener Name").fill("")                    # 3056: leer = der Name folgt dem Raum
     blk.get_by_role("button", name="Speichern").click()
-    ok("leerer Name: Meldung, nichts gespeichert", "darf nicht leer" in blk.inner_text() and einst(did1)[1] == "Küche unten")
+    pg.wait_for_function("() => document.querySelector('.hk-rd-card h4').textContent === 'Wohnküche'", timeout=8000)
+    ok("leerer Name: gespeichert als Raum", einst(did1)[1] == "Wohnküche" and einst(did1)[2] == "Wohnküche")
+    ok("... Namensfeld bleibt leer (Platzhalter = Raum), Hinweis steht da",
+       blk.get_by_label("Eigener Name").input_value() == "" and blk.get_by_label("Eigener Name").get_attribute("placeholder") == "Wohnküche"
+       and "nur nötig bei mehreren displays im selben raum" in blk.inner_text().lower(),
+       (blk.get_by_label("Eigener Name").input_value(), blk.get_by_label("Eigener Name").get_attribute("placeholder"), blk.inner_text()))
+    blk.get_by_label("Raum", exact=True).fill("")
+    blk.get_by_role("button", name="Speichern").click()
+    ok("weder Raum noch Name: Meldung, nichts geaendert", "Bitte einen Raum angeben" in blk.inner_text() and einst(did1)[1] == "Wohnküche")
+    blk.get_by_label("Raum", exact=True).fill("Wohnküche")
     # Assistent
     blk = cards.first.locator(".hk-rd-blk").nth(1)
     blk.locator("summary").click()

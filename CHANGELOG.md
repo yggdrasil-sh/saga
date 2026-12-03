@@ -20,6 +20,12 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Raum statt „Küche · Küche“ (3056):** Beim Koppeln (/raum/koppeln) und in Einstellungen › Raumdisplays ist nur
+  der Raum Pflicht; „Eigener Name (optional)“ ist nur bei mehreren Displays im selben Raum nötig. Ein leerer Name wird der
+  Raum, und folgt ihm, solange er nicht abweicht. Sind Name und Raum gleich (ohne Groß-/Kleinschreibung und Randleerzeichen),
+  liefert Saga dem Display den Namen leer, es zeigt den Raum nur einmal: auch bei schon gekoppelten Displays (keine Migration)
+  und ohne neues Display-Paket. Ein eigener, abweichender Name bleibt. `PATCH /api/settings/raum/{id}` mit leerem Namen ist
+  jetzt 200 (Name = Raum) statt 400, 400 nur noch ohne Name und Raum.
 - **Raumdisplay: abgehakte Punkte morgens wirklich von der Liste nehmen (3060):** Je Checklisten-Seite lässt sich in
   Einstellungen › Raumdisplays › Freigaben „Abgehakte Punkte morgens aufräumen“ einschalten (Standard aus, nur eigene Seiten;
   geteilte, gesperrte, Gedächtnis- und Papierkorb-Seiten nie). Dann verschiebt Saga täglich ab 5:00 Ortszeit des Kontos alle
