@@ -34,7 +34,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   muss auch die Richtung passen – sagt die Person „an“, schaltet eingeschleuster Text nicht „aus“ (Wortlisten des
   Schnellwegs: an/ein/aus/ab …, bei Rollläden auf/zu, hoch/runter, öffnen/schließen; Szenen wie bisher nur mit Nennung);
   fehlt die Admin-Freigabe des HA-Hosts, sagt das Display das („… bitte im Admin-Bereich den Host freigeben“) statt „Das
-  darf ich hier nicht schalten.“, nach einer Adressänderung kommt der Hinweis auf „Verbindung testen“; HA-Anfragen aus dem
+  darf ich hier nicht schalten.“, nach einer Adressänderung der Hinweis, den Token neu einzutragen; HA-Anfragen aus dem
   Sprach-Endpunkt laufen in der Frist der Anfrage (Antwort bleibt im Limit des Displays). Keine Migration.
 - **Raumdisplay: Home Assistant im Benutzerkonto, HA-Freigaben je Display (2960):** Einstellungen › Raumdisplays ›
   „Home Assistant“: Adresse (beliebiger Port, ohne Pfad) und Token (nur schreibbar, mit Fernet verschlüsselt, nie in
@@ -45,7 +45,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Hinweis, für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anzulegen. Saga ruft nur feste Pfade auf,
   folgt keinen Weiterleitungen, begrenzt Größe und Zeit und verbindet nur mit den beim Speichern bzw. Testen geprüften
   Adressen (gegen DNS-Rebinding). Der Token folgt keiner Adressänderung (anderes Schema, anderer Host oder Port nur mit neuem
-  Token). Je Display: benannte Aktionen und Anzeigen (`einstellungen.ha_aktionen`/`ha_anzeigen`,
+  Token); bei http auch keiner neuen IP desselben Namens: „Verbindung testen“ und Speichern melden dann „Die Adresse von
+  Home Assistant hat sich geändert (alt → neu). Bitte den Token neu eintragen.“ und senden nichts, erst ein neuer Token
+  pinnt neu (https wie bisher). „Verbindung testen“ überschreibt keine Adresse, die ein zweiter Tab gerade gespeichert hat. Je Display: benannte Aktionen und Anzeigen (`einstellungen.ha_aktionen`/`ha_anzeigen`,
   `ha_modus: "saga"`); freigebbar ist nur eine Positivliste von Domänen und Diensten, fest gesperrt sind u. a. Schlösser,
   Alarmanlagen, Kameras, Tore und Türen (nach device_class), Skripte, Automationen, Buttons, `group`, `homeassistant` und
   Neustart-Dienste sowie Szenen und Gruppen (Licht-, Cover-, Schalter-Gruppen …), die so etwas enthalten oder sich nicht

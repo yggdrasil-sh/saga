@@ -1175,8 +1175,8 @@ Saga prüft jede Aktion zusätzlich gegen die Positivliste und den aktuellen Sta
 freigegebene Anzeige: Zustand, Einheit). Im Kontext steht je Aktion ihre Wirkung (`einschalten`, `ausschalten`, …), das
 Modell wählt nur einen Namen – Dienst und Entität stehen in der Freigabe. Fehler von HA kommen als ehrlicher Satz zurück
 („Home Assistant antwortet nicht.“, „Das darf ich hier nicht schalten.“; fehlt die Admin-Freigabe des HA-Hosts: „Home
-Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.“; Adresse geändert: Hinweis auf
-„Verbindung testen“). HA-Anfragen laufen in der Frist der Sprach-Anfrage (mit Reserve für die letzte Modellrunde); ist sie
+Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.“; Adresse geändert: Hinweis, den
+Token neu einzutragen). HA-Anfragen laufen in der Frist der Sprach-Anfrage (mit Reserve für die letzte Modellrunde); ist sie
 vorbei, kommt ein ehrlicher Satz statt einer Aktion. Listen- und Termininhalte sowie Werte aus HA gibt
 Saga dem Modell als gekennzeichnete Daten. Nach dem Lesen von Listen, Terminen oder HA-Werten im selben Gespräch – oder wenn
 eine Liste im Kontext steht, deren Namen eine andere Person setzen kann (geteilte Liste eines anderen Kontos oder eigene
@@ -1333,7 +1333,11 @@ Der Token kommt nie zurück. `hinweise.http` bzw. `hinweise.admin` sind `true`, 
 bzw. Token eines HA-Admins) und noch nicht quittiert wurde; eine neue Adresse bzw. ein neuer Token zeigt ihn wieder. Netz:
 öffentliche Adressen nur `https`; interne nur mit Admin-Freigabe (`allow_private_hosts` oder `host`/`host:port` in
 `allowed_hosts`), `http` nur bei privaten Adressen (RFC 1918, Loopback, Link-local, `fc00::/7`). Saga löst beim Speichern bzw.
-Testen auf und verbindet danach nur mit diesen Adressen (ändert sich die Adresse des Hosts: „Verbindung testen“). Der Token
+Testen auf und verbindet danach nur mit diesen Adressen. Ändert sich die Adresse des Hosts bei `http`, pinnt weder „Verbindung
+testen“ noch ein `PUT` mit gleicher Adresse neu (409 `ha_ip_neu` mit alter und neuer IP im Text, an die neue IP geht keine
+Anfrage) – erst ein `PUT` mit neuem `token` (auch ohne `url`) löst neu auf und pinnt; bei `https` pinnt „Verbindung testen“
+wie bisher neu (das Zertifikat bindet). „Verbindung testen“ schreibt nur die Pins und nur, wenn die Adresse noch dieselbe
+ist (sonst 409 `ha_url_geaendert`). Der Token
 folgt keiner Adressänderung: Ändern sich Schema, Host oder Port (`:80`/`:443` dazu oder weg zählt nicht) und kommt kein neuer
 `token` mit, antwortet der Server 400 `ha_token_neu` und speichert nichts. Löst ein Name privat und öffentlich auf (z. B.
 private IPv4 und globale IPv6), geht `http` nicht (400 `ha_http_gemischt`). Codes:

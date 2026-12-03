@@ -778,8 +778,8 @@ def ha_fehlertext(grund):
         return t("Das darf ich hier nicht schalten.")
     if grund == "netz_gesperrt":                # Pruefung 2962: Admin-Freigabe des HA-Hosts fehlt (netguard)
         return t("Home Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.")
-    if grund == "netz_adresse":                 # Name loest auf eine andere Adresse auf als gepinnt
-        return t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen „Verbindung testen“.")
+    if grund == "netz_adresse":                 # Name loest anders auf als gepinnt (Pruefung 3 2960: erst neuer Token pinnt neu)
+        return t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen den Token neu eintragen.")
     if grund == "anmeldung":
         return t("Home Assistant lehnt den Zugang ab.")
     if grund in ("nicht_eingerichtet", "kein_token", "unlesbar", "intern", "ziel", "dns"):

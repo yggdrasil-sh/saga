@@ -131,12 +131,14 @@ if os.environ.get("SAGA_HA_TEST_PUBLIC", "").strip():
 class HaFehler(Exception):
     """grund: url | http_oeffentlich | intern | ziel | dns | kein_token | unlesbar | netz | zeit | weiterleitung |
     zu_gross | anmeldung | nicht_gefunden | antwort | gesperrt | nicht_freigegeben | nicht_eingerichtet |
-    netz_gesperrt (Admin-Freigabe des Hosts fehlt) | netz_adresse (Name loest auf eine andere als die gepinnte Adresse auf)"""
+    netz_gesperrt (Admin-Freigabe des Hosts fehlt) | netz_adresse (Name loest auf eine andere als die gepinnte Adresse auf) |
+    ip_neu (http: Name loest beim Testen/Speichern anders auf als gepinnt, info = (alt, neu)) | url_geaendert"""
 
-    def __init__(self, grund, status=None):
+    def __init__(self, grund, status=None, info=None):
         super().__init__(grund)
         self.grund = grund
         self.status = status
+        self.info = info
 
 
 # --- Netz-Regeln -----------------------------------------------------------------------------------------------------
@@ -311,6 +313,22 @@ def token_folgt(alt_url, neu_url):
     return not alt_url or endpunkt(alt_url) == endpunkt(neu_url)
 
 
+def ip_wechsel(scheme, pinned, ips):
+    """Pruefung 3 (2960): bei http ist die gepinnte IP die einzige Bindung des Tokens - loest der Name jetzt anders auf
+    (anderes Geraet hat den DNS-Namen uebernommen?), geht der Token nicht automatisch an die neue Adresse. -> HaFehler
+    ip_neu (alt, neu); bei https schuetzt das Zertifikat (neu pinnen wie bisher)."""
+    if scheme == "http" and pinned and set(map(str, pinned)) != set(map(str, ips)):
+        raise HaFehler("ip_neu", info=(list(pinned), list(ips)))
+
+
+def _pins_setzen(uid, url, ips):
+    """Nur die gepinnten Adressen der Anbindung mit genau dieser Adresse (ein zweiter Tab kann sie inzwischen geaendert
+    haben - dann nichts ueberschreiben). -> True, wenn geschrieben."""
+    with _db() as c, c:
+        return c.execute("UPDATE user_ha SET pinned_ips=?, geaendert=? WHERE uid=? AND url=?",
+                         (json.dumps(ips or []), time.time(), uid, url)).rowcount > 0
+
+
 def _speichern(uid, url=None, pinned=None, token=None):
     now = time.time()
     with _db() as c, c:
@@ -438,8 +456,10 @@ def testen(uid):
     if not z or not z["url"]:
         raise HaFehler("nicht_eingerichtet")
     _token(z)
-    _, _, _, ips = ziel_pruefen(z["url"])
-    _speichern(uid, url=z["url"], pinned=ips)
+    scheme, _, _, ips = ziel_pruefen(z["url"])
+    ip_wechsel(scheme, z["pinned"], ips)           # http: neue IP -> kein Token dorthin, erst nach neuem Token
+    if not _pins_setzen(uid, z["url"], ips):       # Pruefung 3: nur Pins, nur wenn die Adresse noch dieselbe ist
+        raise HaFehler("url_geaendert")
     z["pinned"] = ips
     d = _json(z, "GET", "/api/")
     if not isinstance(d, dict) or "message" not in d:
@@ -457,7 +477,8 @@ def testen(uid):
             ist_admin = False
     with _db() as c, c:
         adm = {True: "TRUE", False: "FALSE"}.get(ist_admin, "NULL")   # die DB-Schicht reicht bool als Zahl weiter
-        c.execute(f"UPDATE user_ha SET ha_version=?, ist_admin={adm}, geprueft_am=? WHERE uid=?", (ver, time.time(), uid))
+        c.execute(f"UPDATE user_ha SET ha_version=?, ist_admin={adm}, geprueft_am=? WHERE uid=? AND url=?",
+                  (ver, time.time(), uid, z["url"]))
 
 
 def _attr(st):
@@ -867,16 +888,21 @@ def _meldung(grund):
         "antwort": t("Unerwartete Antwort von Home Assistant."),
         "gesperrt": t("Die Verbindung wurde gesperrt (Adresse hat sich geändert oder ist nicht mehr freigegeben). Bitte „Verbindung testen“."),
         "netz_gesperrt": t("Diese Adresse liegt im internen Netz. Der Admin muss den Host erst freigeben (Admin › Allgemein › Freigegebene interne Hosts)."),
-        "netz_adresse": t("Die Verbindung wurde gesperrt (Adresse hat sich geändert oder ist nicht mehr freigegeben). Bitte „Verbindung testen“."),
+        "netz_adresse": t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen den Token neu eintragen."),
+        "url_geaendert": t("Die Anbindung wurde gerade geändert. Bitte noch einmal testen."),
         "nicht_eingerichtet": t("Home Assistant ist noch nicht eingerichtet."),
     }.get(grund) or t("Fehler")
 
 
 _STATUS = {"url": 400, "http_oeffentlich": 400, "http_gemischt": 400, "intern": 403, "netz_gesperrt": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
-           "nicht_eingerichtet": 409}
+           "nicht_eingerichtet": 409, "ip_neu": 409, "url_geaendert": 409}
 
 
 def _fehler(ex):
+    if ex.grund == "ip_neu" and ex.info:
+        msg = t("Die Adresse von Home Assistant hat sich geändert ({alt} → {neu}). Bitte den Token neu eintragen.",
+                alt=", ".join(ex.info[0]), neu=", ".join(ex.info[1]))
+        return JSONResponse({"error": msg, "code": "ha_ip_neu"}, status_code=409, headers=_NO_STORE)
     return JSONResponse({"error": _meldung(ex.grund), "code": "ha_" + ex.grund}, status_code=_STATUS.get(ex.grund, 502),
                         headers=_NO_STORE)
 
@@ -914,15 +940,25 @@ async def api_put(request: Request):
         return _code("ha_token_ungueltig", t("Das sieht nicht nach einem Home-Assistant-Token aus."), 400)
     url = pinned = None
     try:
+        alt = await run_in_threadpool(_zeile, uid) or {}
         if "url" in b:
             url = url_zerlegen(b["url"])[0]
-            alt = await run_in_threadpool(_zeile, uid) or {}
             if tok is None and alt.get("token_enc") and not token_folgt(alt.get("url"), url):
                 # Bugs-DB 2649: ein Token folgt keiner Adressaenderung - nichts speichern, nicht aufloesen, nicht verbinden
                 return _code("ha_token_neu", t("Adresse geändert – bitte den Token neu eintragen."), 400)
-            pinned = (await run_in_threadpool(ziel_pruefen, url))[3]
-        elif (await run_in_threadpool(_zeile, uid) or {}).get("url", "") == "":
+            scheme, _, _, pinned = await run_in_threadpool(ziel_pruefen, url)
+            if tok is None and alt.get("token_enc") and alt.get("url") == url:
+                ip_wechsel(scheme, alt.get("pinned"), pinned)     # Pruefung 3: gleiche Adresse, http, neue IP -> 409
+        elif alt.get("url", "") == "":
             raise HaFehler("url")
+        elif tok is not None:
+            # neuer Token fuer die gespeicherte Adresse: neu aufloesen und pinnen (so loest man ha_ip_neu auf);
+            # geht das gerade nicht (z. B. Freigabe fehlt), nur den Token speichern wie bisher
+            try:
+                pinned = (await run_in_threadpool(ziel_pruefen, alt["url"]))[3]
+                url = alt["url"]
+            except HaFehler:
+                pass
     except HaFehler as ex:
         return _fehler(ex)
     await run_in_threadpool(_speichern, uid, url, pinned, tok)

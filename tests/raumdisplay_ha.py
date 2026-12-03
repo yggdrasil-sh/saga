@@ -595,12 +595,63 @@ def run():
     r = ha.aktion(A, dict(a_licht))
     ok("Adresse nicht gepinnt -> keine Verbindung, Grund netz_adresse (2962 Befund 1)", r.get("ok") is False
        and r.get("grund") == "netz_adresse" and len(CALLS) == n0, r)
-    ok("... Satz verweist auf 'Verbindung testen' (nicht 'darf ich nicht schalten')", "Verbindung testen"
-       in de(raum_ki.ha_fehlertext, "netz_adresse") and "Verbindung testen" in de(raum_ha._meldung, "netz_adresse"))
+    ok("... Satz: Token neu eintragen (nicht 'darf ich nicht schalten', nicht 'Verbindung testen')",
+       "Token neu" in de(raum_ki.ha_fehlertext, "netz_adresse") and "Token neu" in de(raum_ha._meldung, "netz_adresse")
+       and "Verbindung testen" not in de(raum_ki.ha_fehlertext, "netz_adresse"))
+    # Pruefung 3 (2960), Befund 1: bei http pinnt weder "Verbindung testen" noch PUT mit gleicher Adresse eine neue IP
+    # stillschweigend - sonst ginge der Token an jedes Geraet, das den Namen im LAN uebernimmt
+    def pins():
+        with connect() as c:
+            return json.loads(c.execute("SELECT pinned_ips FROM user_ha WHERE uid=?", (A,)).fetchone()[0])
+    n0 = len(CALLS)
     s, d, _ = call("POST", "/api/settings/ha/test", A)
-    ok("Verbindung testen pinnt neu", s == 200 and d.get("ok") is True, (s, d))
+    ok(f"http, IP gewechselt: Verbindung testen -> 409 ha_ip_neu mit alt und neu ({d.get('error')})", s == 409
+       and code(d) == "ha_ip_neu" and "127.0.0.2 → 127.0.0.1" in d.get("error", "") and "Token neu" in d.get("error", ""), (s, d))
+    ok("... die neue IP bekam keine Anfrage (kein Token), Pins unveraendert", len(CALLS) == n0 and pins() == ["127.0.0.2"],
+       (CALLS[n0:], pins()))
+    s, d, _ = ha_put(A, {"url": U1})
+    ok("http, IP gewechselt: PUT mit gleicher Adresse ohne Token -> 409 ha_ip_neu, nichts gepinnt", s == 409
+       and code(d) == "ha_ip_neu" and pins() == ["127.0.0.2"] and len(CALLS) == n0, (s, d, pins()))
+    s, d, _ = ha_put(A, {"token": TOK_USER})
+    ok("erst ein neuer Token pinnt neu (auch ohne Adresse im PUT)", s == 200 and pins() == ["127.0.0.1"] and len(CALLS) == n0,
+       (s, d, pins()))
+    n0 = len(CALLS)
+    s, d, _ = call("POST", "/api/settings/ha/test", A)
+    ok("http, gleiche IP: Verbindung testen normal", s == 200 and d.get("ok") is True and len(CALLS) > n0, (s, d))
     r = ha.aktion(A, dict(a_licht))
     ok("danach wieder ausfuehrbar", r == {"ok": True}, r)
+    def wechsel(scheme, alt, neu):
+        try:
+            raum_ha.ip_wechsel(scheme, alt, neu)
+            return None
+        except raum_ha.HaFehler as ex:
+            return ex.grund
+    ok("ip_wechsel: http neue IP -> ip_neu; http gleiche Menge, https neue IP, noch nichts gepinnt -> wie bisher",
+       wechsel("http", ["192.0.2.10"], ["192.0.2.11"]) == "ip_neu" and wechsel("http", ["192.0.2.10", "192.0.2.11"],
+       ["192.0.2.11", "192.0.2.10"]) is None and wechsel("https", ["192.0.2.10"], ["192.0.2.11"]) is None
+       and wechsel("http", [], ["192.0.2.11"]) is None)
+    # Pruefung 3 (2960), Befund 2: ein zweiter Tab speichert waehrend des Tests eine neue Adresse mit Token
+    zp_orig = raum_ha.ziel_pruefen
+    TOK_TAB = "hatest-tab-" + secrets.token_hex(24)
+
+    def zp_mit_tab(url):
+        erg = zp_orig(url)
+        raum_ha._speichern(A, url=f"http://127.0.0.1:{P3}", pinned=["127.0.0.1"], token=TOK_TAB)
+        return erg
+    raum_ha.ziel_pruefen = zp_mit_tab
+    try:
+        try:
+            raum_ha.testen(A)
+            g = None
+        except raum_ha.HaFehler as ex:
+            g = ex.grund
+    finally:
+        raum_ha.ziel_pruefen = zp_orig
+    z = raum_ha._zeile(A)
+    ok(f"Test und zweiter Tab: neue Adresse und neuer Token bleiben, Test bricht ab ({g})", g == "url_geaendert"
+       and z["url"] == f"http://127.0.0.1:{P3}" and raum_ha._token(z) == TOK_TAB, (g, z and z["url"]))
+    s, d, _ = ha_put(A, {"url": U1, "token": TOK_USER})
+    ok("Anbindung wiederhergestellt", s == 200 and pins() == ["127.0.0.1"], (s, d))
 
     # --- Konto-Vermischung ---
     s, d, raw = call("GET", "/api/settings/ha", BB)
