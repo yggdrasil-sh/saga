@@ -936,6 +936,15 @@ def run():
     ok(f"'Nächstes Lied' wirkt auf den pausierten Ducking-Player ({d.get('sagen')})", s == 200 and len(services(n1, "media_next_track")) == 1, (s, d))
     rcall("POST", "/api/raum/v1/ducking", tok_pp, {"an": False})
     ok("... Merker bleibt: am Ende Fortsetzen wie gehabt", warte(lambda: STATES["media_player.p_ohne"]["state"] == "playing"), services(n1))
+    # Knopf der Kachel (z. B. an einem zweiten Display) waehrend des Pause-Duckings: wie die Sprache - Pause bleibt, kein Fortsetzen
+    ok("pause_duck 4", pause_duck(tok_pp))
+    mid_pp = medium(zustand(tok_pp)[1], "Ohne Wert")["id"]
+    n1 = len(CALLS)
+    s, d, _ = rcall("POST", f"/api/raum/v1/medien/{mid_pp}/befehl", tok_pp, {"befehl": "pausieren"})
+    rcall("POST", "/api/raum/v1/ducking", tok_pp, {"an": False})
+    time.sleep(1.5)
+    ok("Kachel-Knopf Pause waehrend des Pause-Duckings: ok, am Ende KEIN Fortsetzen", s == 200 and STATES["media_player.p_ohne"]["state"] == "paused"
+       and not services(n1, "media_play"), (s, d, services(n1)))
 
     # Zeitgrenzen beim Aufholen (Fortsetzen nur bis 5 min, Lautstaerke bis 1 h)
     for alter, erwartet in ((100, "playing"), (400, "paused")):

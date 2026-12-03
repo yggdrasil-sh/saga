@@ -409,8 +409,9 @@ def befehl(dev, mid, b):
         return JSONResponse({"error": t("ungültige Anfrage"), "code": "raum_anfrage"}, status_code=400, headers=_NO_STORE)
     if not raum_ki._ha_an(dev["uid"]):
         raise Abgelehnt(409, "raum_ha_aus", t("Home Assistant ist nicht eingerichtet."))
-    r = _rufen(dev, "medien_befehl", {"entity_id": p["entity_id"], "name": p["name"]}, cmd,
-               ende=time.monotonic() + FRIST_S)
+    # wie die Sprache (_ausfuehren): ein Knopf an einem gerade gedaempften Player ist die Entscheidung des Nutzers (z. B. Pause am
+    # zweiten Display, waehrend das erste zuhoert: kein Fortsetzen am Ende; lauter/leiser vom alten Wert)
+    r = _ausfuehren(dev, p, "weiter" if cmd == "abspielen" else cmd, time.monotonic() + FRIST_S)
     if r.get("ok") is not True:
         if r.get("grund") == "nicht_unterstuetzt":
             raise Abgelehnt(409, "raum_medien_nicht_unterstuetzt", t("Das kann dieser Player nicht."))
