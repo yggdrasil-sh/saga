@@ -346,7 +346,8 @@ def run():
     ok("Auswahl: gesperrt gezaehlt", d.get("gesperrt", 0) >= 16, d.get("gesperrt"))
     for eid in ("cover.alle", "switch.eingang", "switch.relais_2", "group.schloesser", "group.licht", "scene.mitgruppe",
                 "scene.zutief", "scene.unbekannt", "sensor.alarmanlage", "sensor.schloss_status"):
-        ok(f"Auswahl ohne Aktion fuer Gruppe/Name {eid}", not ids.get(eid, {}).get("aktionen"), ids.get(eid))
+        ok(f"Auswahl ohne Gruppe/Name {eid} (weder Aktion noch Anzeige)", eid not in ids, ids.get(eid))
+    ok("harmlose Licht-Gruppe auch als Anzeige", ids.get("light.alle", {}).get("anzeige") is True, ids.get("light.alle"))
     for eid in ("light.alle", "cover.rollos", "scene.lichtgruppe"):
         ok(f"Auswahl mit harmloser Gruppe {eid}", bool(ids.get(eid, {}).get("aktionen")), ids.get(eid))
     # Namensfilter (Befund 2): nur Sicherheitsnetz, aber diese Namen muessen sitzen
@@ -393,7 +394,8 @@ def run():
                         ("light.kueche\n", "light.turn_on"), ("light.kueche", "light.turn_on\n")):
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "X", "entity_id": eid, "dienst": dienst}]})
         ok(f"Freigabe {eid} {dienst} -> 400", s == 400 and code(d) in ("ha_gesperrt", "raum_freigabe_ungueltig"), (s, d))
-    for eid in ("camera.flur", "lock.haustuer", "binary_sensor.tuer", "person.anna", "sensor.alarmanlage", "sensor.schloss_status"):
+    for eid in ("camera.flur", "lock.haustuer", "binary_sensor.tuer", "person.anna", "sensor.alarmanlage", "sensor.schloss_status",
+                "cover.alle", "switch.eingang"):
         s, d, _ = fg_put(A, did, {"ha_anzeigen": [{"name": "X", "entity_id": eid}]})
         ok(f"Anzeige {eid} -> 400", s == 400, (s, d))
     for bad in ({"ha_aktionen": [{"name": "", "entity_id": "light.kueche", "dienst": "light.turn_on"}]},
@@ -485,6 +487,18 @@ def run():
     set_einst(did, {"ha_aktionen": e["ha_aktionen"]})
     r = ha.anzeige(A, {"name": "Temperatur", "entity_id": "sensor.temp"})
     ok("Anzeige: Wert und Einheit", r.get("ok") is True and r["zustand"] == "21.5" and r["einheit"] == "°C", r)
+    set_einst(did, {"ha_anzeigen": e["ha_anzeigen"] + [{"id": "y1", "name": "Rollos", "entity_id": "cover.alle", "device_class": ""},
+                                                       {"id": "y2", "name": "Lichter", "entity_id": "light.alle", "device_class": ""}]})
+    n0 = len(CALLS)
+    r = ha.anzeige(A, {"name": "Rollos", "entity_id": "cover.alle"})
+    ok("von Hand gespeicherte Anzeige einer Gruppe mit Garage -> beim Lesen gesperrt", r == {"ok": False, "grund": "gesperrt"}, r)
+    r = ha.anzeige(A, {"name": "Lichter", "entity_id": "light.alle"})
+    ok("Anzeige einer harmlosen Licht-Gruppe geht", r.get("ok") is True, r)
+    STATES["light.alle"]["attributes"]["entity_id"] = ["light.kueche", "lock.haustuer"]
+    r = ha.anzeige(A, {"name": "Lichter", "entity_id": "light.alle"})
+    ok("Licht-Gruppe enthaelt live ein Schloss -> Anzeige gesperrt", r == {"ok": False, "grund": "gesperrt"} and not services(n0), r)
+    reset_states()
+    set_einst(did, {"ha_anzeigen": e["ha_anzeigen"]})
     r = ha.anzeige(A, {"name": "Kamera", "entity_id": "camera.flur"})
     ok("Anzeige nicht freigegeben -> abgelehnt", r.get("ok") is False, r)
 

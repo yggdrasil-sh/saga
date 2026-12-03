@@ -33,6 +33,7 @@ hassio, update, script, automation, button, input_button, group (koennen beliebi
 enthalten), Neustart-/Stopp-Dienste (nicht in der Liste), cover mit device_class garage/gate/door. Szenen und Gruppen jeder
 Art (alles mit einer Liste in attributes.entity_id, z. B. Licht-, Cover-, Schalter-Gruppen) nur, wenn jedes Mitglied selbst
 freigebbar ist - rekursiv bis Tiefe 2 (Szene -> Gruppe -> Mitglied), tiefer, unbekannt oder ohne Liste = gesperrt.
+Ebenso Anzeigen von Gruppen (jedes Mitglied muss als Anzeige taugen), beim Freigeben und live beim Lesen.
 Zusaetzliches Sicherheitsnetz, keine Grenze: Namensfilter (_tor_name) fuer Schalter, Abdeckungen, input_boolean und bei
 Anzeigen auch fuer Sensoren. Ehrliche Grenze: nicht erkennbar sind harmlos benannte Schalter am Tor, ein cover ohne
 device_class, Schalter/Helfer, die eine HA-Automation ausloesen, und switch_as_x - die eigentliche Grenze ist ein eigener
@@ -506,7 +507,10 @@ def aktion_grund(eid, dienst, st, mitglied):
     return g
 
 
-def anzeige_grund(eid, st):
+def anzeige_grund(eid, st, mitglied=None, tiefe=0):
+    """Freigabe-Pruefung einer Anzeige. Gruppen (Liste in attributes.entity_id) nur, wenn jedes Mitglied selbst als
+    Anzeige taugt - sonst verraete der Gruppenzustand den eines Tors oder Schlosses. mitglied wie bei aktion_grund
+    (None = Mitglieder unbekannt -> gesperrt), rekursiv bis TIEFE_MAX."""
     m = _ENT_RX.fullmatch(eid or "")
     if not m:
         return "format"
@@ -522,6 +526,17 @@ def anzeige_grund(eid, st):
         return "privat"
     if (dom in NAMENSPRUEFUNG or dom in ("sensor", "binary_sensor")) and _tor_name(eid, _attr(st).get("friendly_name")):
         return "tor"                             # z. B. "Alarmanlage Status", Schloss-Zustand als Sensor
+    ids = _attr(st).get("entity_id")
+    if ids is None:
+        return None                              # keine Gruppe
+    if not isinstance(ids, list) or not ids or len(ids) > SZENE_MAX or tiefe >= TIEFE_MAX or mitglied is None:
+        return "gruppe"
+    for x in ids:
+        if not isinstance(x, str) or x == eid:
+            return "gruppe"
+        sx = mitglied(x)
+        if not isinstance(sx, dict) or anzeige_grund(x, sx, mitglied, tiefe + 1):
+            return "gruppe"
     return None
 
 
@@ -549,7 +564,7 @@ def entitaeten(uid):
         st = alle[eid]
         dom = eid.split(".", 1)[0]
         dienste = [f"{dom}.{s}" for s in AKTIONEN.get(dom, ()) if aktion_grund(eid, f"{dom}.{s}", st, alle.get) is None]
-        anz = anzeige_grund(eid, st) is None
+        anz = anzeige_grund(eid, st, alle.get) is None
         if not dienste and not anz:
             gesperrt += 1
             continue
@@ -655,7 +670,7 @@ def freigaben_pruefen(uid, alt, b):
                 dc = str(vorher.get("device_class") or "")[:40]
             else:
                 st = alle.get(x["entity_id"])
-                g = aktion_grund(x["entity_id"], x["dienst"], st, alle.get) if mit_dienst else anzeige_grund(x["entity_id"], st)
+                g = aktion_grund(x["entity_id"], x["dienst"], st, alle.get) if mit_dienst else anzeige_grund(x["entity_id"], st, alle.get)
                 if g:
                     raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
                 dc = str(_attr(st).get("device_class") or "")[:40]
@@ -690,6 +705,23 @@ def ist_anzeige(uid, eid):
     return False
 
 
+def _mitglieder_live(z):
+    """mitglied(eid) fuer Pruefungen beim Ausfuehren/Lesen: aktueller Zustand aus HA (zwischengespeichert je Aufruf);
+    nach MITGLIEDER_MAX Abfragen oder bei Fehlern None (= im Zweifel gesperrt)."""
+    cache = {}
+
+    def mitglied(x):
+        if x not in cache and len(cache) >= MITGLIEDER_MAX:
+            return None
+        if x not in cache:
+            try:
+                cache[x] = _json(z, "GET", _pfad_state(x))
+            except HaFehler:
+                cache[x] = None
+        return cache[x]
+    return mitglied
+
+
 # --- Schnittstelle fuer den Sprach-Endpunkt (Ticket 7: raum_ki.HA = SagaHa()) ----------------------------------------
 class SagaHa(raum_ki.HaBackend):
     """Stufe 1: Saga ruft HA mit dem Token des Besitzers. Prueft JEDE Aktion erneut gegen Positivliste, Sperren, die
@@ -710,18 +742,7 @@ class SagaHa(raum_ki.HaBackend):
                 return {"ok": False, "grund": "nicht_eingerichtet"}
             pfad = _pfad_dienst(dienst)
             st = _json(z, "GET", _pfad_state(eid))
-            cache = {}
-
-            def mitglied(x):
-                if x not in cache and len(cache) >= MITGLIEDER_MAX:
-                    return None                      # zu viele Mitglieder: im Zweifel gesperrt
-                if x not in cache:
-                    try:
-                        cache[x] = _json(z, "GET", _pfad_state(x))
-                    except HaFehler:
-                        cache[x] = None
-                return cache[x]
-            g = aktion_grund(eid, dienst, st, mitglied)
+            g = aktion_grund(eid, dienst, st, _mitglieder_live(z))
             if g:
                 print(f"raum_ha: {uid} Aktion gesperrt ({g})", flush=True)
                 return {"ok": False, "grund": "gesperrt"}
@@ -741,7 +762,7 @@ class SagaHa(raum_ki.HaBackend):
             if not z:
                 return {"ok": False, "grund": "nicht_eingerichtet"}
             st = _json(z, "GET", _pfad_state(eid))
-            if anzeige_grund(eid, st):
+            if anzeige_grund(eid, st, _mitglieder_live(z)):
                 return {"ok": False, "grund": "gesperrt"}
             a = _attr(st)
             werte = {k: a[k] for k in ("temperature", "current_temperature", "humidity", "temperature_unit", "hvac_action",

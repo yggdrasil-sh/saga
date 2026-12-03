@@ -1332,7 +1332,8 @@ Freigebbar (Positivliste): `light`, `switch`, `fan`, `input_boolean`, `humidifie
 `media_player` (an/aus, Wiedergabe, Lautstärke), `cover` (öffnen/schließen/anhalten/umschalten, nicht `garage`/`gate`/`door`),
 `vacuum`, `scene` (`turn_on`). Szenen und Gruppen jeder Art (alles mit einer Liste in `attributes.entity_id`, z. B. Licht-,
 Cover- oder Schalter-Gruppen) nur, wenn jedes Mitglied selbst freigebbar ist – rekursiv bis Tiefe 2 (Szene → Gruppe →
-Mitglied); tiefer, unbekannt oder ohne Liste: gesperrt (`grund` `szene` bzw. `gruppe`). `group.*` ist nie freigebbar. Die
+Mitglied); tiefer, unbekannt oder ohne Liste: gesperrt (`grund` `szene` bzw. `gruppe`). Das gilt auch für Anzeigen (jedes
+Mitglied muss selbst als Anzeige taugen), beim Freigeben und live beim Lesen. `group.*` ist nie freigebbar. Die
 feste Sperre sind Domäne und `device_class`; ein Namensfilter (Tor, Tür, Schloss, Alarm, Öffner, Pforte; bei Anzeigen auch für
 Sensoren) ist nur ein zusätzliches Netz. Nicht erkennbar sind harmlos benannte Schalter am Tor, ein `cover` ohne
 `device_class`, Schalter oder Helfer, die in HA eine Automation auslösen, und `switch_as_x` – die eigentliche Grenze ist ein
