@@ -30,9 +30,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   folgt keinen Weiterleitungen, begrenzt Größe und Zeit und verbindet nur mit den beim Speichern bzw. Testen geprüften
   Adressen (gegen DNS-Rebinding). Je Display: benannte Aktionen und Anzeigen (`einstellungen.ha_aktionen`/`ha_anzeigen`,
   `ha_modus: "saga"`); freigebbar ist nur eine Positivliste von Domänen und Diensten, fest gesperrt sind u. a. Schlösser,
-  Alarmanlagen, Kameras, Tore und Türen (device_class und Name), Skripte, Automationen, Buttons, `homeassistant` und
-  Neustart-Dienste sowie Szenen, die so etwas enthalten oder sich nicht prüfen lassen – beim Freigeben und beim Ausführen
-  gegen den aktuellen Stand in HA. Die Schnittstelle für den Sprach-Endpunkt (`raum_ha.SagaHa`) hängt Ticket 7 ein. Neue
+  Alarmanlagen, Kameras, Tore und Türen (nach device_class), Skripte, Automationen, Buttons, `group`, `homeassistant` und
+  Neustart-Dienste sowie Szenen und Gruppen (Licht-, Cover-, Schalter-Gruppen …), die so etwas enthalten oder sich nicht
+  prüfen lassen (rekursiv bis Tiefe 2) – beim Freigeben und beim Ausführen gegen den aktuellen Stand in HA. Ein
+  Namensfilter (Tor, Tür, Schloss, Alarm …) ist nur ein zusätzliches Netz; harmlos benannte Schalter am Tor oder Helfer, die
+  in HA eine Automation auslösen, erkennt Saga nicht – die eigentliche Grenze bleibt ein eigener HA-Benutzer (Ticket 15). Die Schnittstelle für den Sprach-Endpunkt (`raum_ha.SagaHa`) hängt Ticket 7 ein. Neue
   Tabelle `user_ha` (Migration 51), geht mit dem Konto.
 - **Raumdisplay: Rezepte und Anleitungen bleiben als Karte stehen (3053):** Fragt man das Raumdisplay nach einem Rezept,
   einer Zutatenliste oder einer Anleitung in mehreren Schritten, legt die KI den vollen Inhalt mit dem neuen Werkzeug

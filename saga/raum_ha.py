@@ -29,12 +29,14 @@ Freigaben je Display (raum_device.einstellungen, jsonb ||, Format fuer raum_ki.h
   ha_anzeigen  [{id, name, entity_id, device_class}]  nur lesen, hoechstens ANZEIGEN_MAX
 Freigebbar sind NUR die Domaenen/Dienste in AKTIONEN (Positivliste). Fest gesperrt (beim Freigeben UND beim Ausfuehren,
 egal was gespeichert ist): alles ausserhalb der Liste, ausdruecklich lock, alarm_control_panel, camera, homeassistant,
-hassio, update, script, automation, button, input_button (koennen beliebige Dienste ausloesen), Neustart-/Stopp-Dienste
-(nicht in der Liste), cover mit device_class garage/gate/door, Schalter/Abdeckungen/Helfer, deren Name oder Kennung auf
-Tor, Tuer, Schloss oder Alarm deutet, Szenen, deren Attribut entity_id fehlt oder eine Entitaet enthaelt, die selbst nicht
-freigebbar waere (Schloss, Alarm, Tor, Skript, Automation ...). Ehrliche Grenze: Automationen in HA, die auf den Zustand
-einer freigegebenen Entitaet reagieren, sieht Saga nicht - die eigentliche Grenze bleibt die Freigabeliste und ein eigener
-HA-Benutzer (Ticket 15).
+hassio, update, script, automation, button, input_button, group (koennen beliebige Dienste ausloesen bzw. alles
+enthalten), Neustart-/Stopp-Dienste (nicht in der Liste), cover mit device_class garage/gate/door. Szenen und Gruppen jeder
+Art (alles mit einer Liste in attributes.entity_id, z. B. Licht-, Cover-, Schalter-Gruppen) nur, wenn jedes Mitglied selbst
+freigebbar ist - rekursiv bis Tiefe 2 (Szene -> Gruppe -> Mitglied), tiefer, unbekannt oder ohne Liste = gesperrt.
+Zusaetzliches Sicherheitsnetz, keine Grenze: Namensfilter (_tor_name) fuer Schalter, Abdeckungen, input_boolean und bei
+Anzeigen auch fuer Sensoren. Ehrliche Grenze: nicht erkennbar sind harmlos benannte Schalter am Tor, ein cover ohne
+device_class, Schalter/Helfer, die eine HA-Automation ausloesen, und switch_as_x - die eigentliche Grenze ist ein eigener
+HA-Benutzer ohne Admin-Rechte (Ticket 15).
 
 Besitzer (Sitzung + X-Saga; Aendern nur mit raum.darf_koppeln, Loeschen immer):
   GET    /api/settings/ha                -> ansicht (ohne Token)
@@ -54,6 +56,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
@@ -79,7 +82,9 @@ ENT_LISTE_MAX = 3000
 GROESSE = 256 * 1024                       # Antwort je Anfrage (Bytes) ...
 GROESSE_STATES = 8 * 1024 * 1024           # ... und fuer /api/states (grosse Installationen)
 ZEIT_VERBINDEN, ZEIT_LESEN, ZEIT_GESAMT = 5.0, 10.0, 20.0
-SZENE_MAX = 40                             # Mitglieder einer Szene, die beim Ausfuehren einzeln geprueft werden
+SZENE_MAX = 40                             # Mitglieder einer Szene bzw. Gruppe (je Ebene)
+TIEFE_MAX = 2                              # Szene -> Gruppe -> Mitglied; tiefer verschachtelt = gesperrt
+MITGLIEDER_MAX = 60                        # einzeln abgefragte Mitglieder je Ausfuehrung (sonst gesperrt)
 RATE_N, RATE_S = 30, 60.0                  # Aufrufe an HA aus den Einstellungen je Konto und Minute
 _NO_STORE = {"Cache-Control": "no-store"}
 
@@ -96,23 +101,28 @@ AKTIONEN = {
 }
 # nur zur Begruendung in Antworten (gesperrt ist ohnehin alles ausserhalb von AKTIONEN)
 GESPERRT_DOMAENEN = frozenset({"lock", "alarm_control_panel", "camera", "homeassistant", "hassio", "update", "script",
-                               "automation", "button", "input_button"}) | raum_ki.GESPERRT_DOMAENEN
+                               "automation", "button", "input_button", "group"}) | raum_ki.GESPERRT_DOMAENEN
 COVER_GESPERRT = frozenset({"garage", "gate", "door"})
 NAMENSPRUEFUNG = frozenset({"switch", "cover", "input_boolean"})      # koennen Tor-/Tueroeffner sein
 ANZEIGEN = frozenset({"sensor", "binary_sensor", "weather", "climate", "light", "switch", "fan", "input_boolean",
                       "media_player", "humidifier", "vacuum", "sun", "input_number", "cover"})
 BINAER_PRIVAT = frozenset({"lock", "garage_door", "door", "opening", "tamper", "safety", "occupancy", "presence", "motion"})
 
-_ENT_RX = re.compile(r"^([a-z0-9_]{1,64})\.([a-z0-9_]{1,200})$")
-_DIENST_RX = re.compile(r"^([a-z0-9_]{1,64})\.([a-z0-9_]{1,64})$")
-_HOST_RX = re.compile(r"^[a-z0-9.-]{1,253}$")
-_TOKEN_RX = re.compile(r"^[\x21-\x7e]{20,4000}$")
-_VERSION_RX = re.compile(r"^[0-9A-Za-z.+_-]{1,40}$")
+# Pruefmuster nur mit fullmatch (ein "$" liesse ein abschliessendes "\n" durch)
+_ENT_RX = re.compile(r"([a-z0-9_]{1,64})\.([a-z0-9_]{1,200})")
+_DIENST_RX = re.compile(r"([a-z0-9_]{1,64})\.([a-z0-9_]{1,64})")
+_HOST_RX = re.compile(r"[a-z0-9.-]{1,253}")
+_TOKEN_RX = re.compile(r"[\x21-\x7e]{20,4000}")
+_VERSION_RX = re.compile(r"[0-9A-Za-z.+_-]{1,40}")
 _PRIVAT = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
                                                     "169.254.0.0/16", "::1/128", "fe80::/10", "fc00::/7"))
 # Tests: diese Adressen gelten als oeffentlich (wie SAGA_FAVICON_TEST_PUBLIC) - nur Loopback wird angenommen
 _TEST_OEFFENTLICH = frozenset(a.strip() for a in os.environ.get("SAGA_HA_TEST_PUBLIC", "").split(",")
                               if a.strip().startswith("127."))
+if os.environ.get("SAGA_HA_TEST_PUBLIC", "").strip():
+    print("raum_ha: WARNUNG - Testhaken SAGA_HA_TEST_PUBLIC ist gesetzt: "
+          f"{', '.join(sorted(_TEST_OEFFENTLICH)) or 'keine gueltige Adresse (nur 127.x zaehlt)'} gilt fuer die Home-Assistant-"
+          "Anbindung als oeffentlich. Nur fuer Tests - im Betrieb entfernen.", file=sys.stderr, flush=True)
 
 
 class HaFehler(Exception):
@@ -173,7 +183,7 @@ def url_zerlegen(raw):
             u.path not in ("", "/") or u.query or u.fragment or "@" in u.netloc:
         raise HaFehler("url")
     a = _ip(host)
-    if a is None and not _HOST_RX.match(host):
+    if a is None and not _HOST_RX.fullmatch(host):
         raise HaFehler("url")
     if port is not None and not 0 < port < 65536:
         raise HaFehler("url")
@@ -365,13 +375,13 @@ def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False):
 
 
 def _pfad_state(eid):
-    if not isinstance(eid, str) or not _ENT_RX.match(eid):
+    if not isinstance(eid, str) or not _ENT_RX.fullmatch(eid):
         raise HaFehler("nicht_freigegeben")
     return "/api/states/" + eid
 
 
 def _pfad_dienst(dienst):
-    m = _DIENST_RX.match(dienst) if isinstance(dienst, str) else None
+    m = _DIENST_RX.fullmatch(dienst) if isinstance(dienst, str) else None
     if not m or m.group(2) not in AKTIONEN.get(m.group(1), ()):
         raise HaFehler("nicht_freigegeben")
     return f"/api/services/{m.group(1)}/{m.group(2)}"
@@ -391,7 +401,7 @@ def testen(uid):
         raise HaFehler("antwort")
     cfg = _json(z, "GET", "/api/config")
     ver = cfg.get("version") if isinstance(cfg, dict) else None
-    ver = ver if isinstance(ver, str) and _VERSION_RX.match(ver) else ""
+    ver = ver if isinstance(ver, str) and _VERSION_RX.fullmatch(ver) else ""
     # Admin? HA rendert Templates nur fuer Admins (api.APITemplateView: @require_admin -> 401); fester Inhalt
     ist_admin = None
     try:
@@ -410,32 +420,41 @@ def _attr(st):
     return a if isinstance(a, dict) else {}
 
 
-def _woerter(*texte):
+def _normtext(*texte):
     s = " ".join(str(x or "") for x in texte).lower()
     for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
         s = s.replace(a, b)
-    return [w for w in re.split(r"[^a-z0-9]+", s) if w]
+    return s
+
+
+_NAME_TEIL = ("tuer", "door", "garag", "schloss", "oeffner", "opener", "pforte", "alarm", "einfahrt")
+_NAME_HARMLOS = ("outdoor", "indoor")               # "door" als Teil davon ist keine Tuer
+_TOR_NICHT = ("ator", "itor", "ktor", "otor", "ctor", "utor")     # Ventilator, Monitor, Projektor, Motor, Autor ...
+_TOR_ANFANG = ("torantrieb", "torsteuer", "tormotor", "toroeffn")
 
 
 def _tor_name(eid, name):
-    """Name oder Kennung deutet auf Tor, Tuer, Schloss, Alarm, Oeffner (im Zweifel gesperrt, z. B. Shelly am Garagentor)."""
-    for w in _woerter(eid.replace("_", " ").replace(".", " "), name):
-        if w.startswith(("garag", "einfahrt", "tuer", "door", "schloss", "lock", "alarm", "gate")) or \
-                w.endswith(("oeffner", "opener", "schloss")) or w in ("tor", "tore", "tors") or \
-                (w.endswith("tor") and not w.endswith(("ator", "itor", "motor"))):
+    """Zusaetzliches Sicherheitsnetz (die feste Sperre sind Domaene und device_class): Name oder Kennung deutet auf Tor,
+    Tuer, Schloss, Alarm oder Oeffner. Nicht erkennbar: harmlos benannte Schalter am Tor, Automationen in HA."""
+    s = _normtext(eid.replace("_", " ").replace(".", " "), name)
+    for w in _NAME_HARMLOS:
+        s = s.replace(w, " ")
+    if any(t in s for t in _NAME_TEIL):
+        return True
+    for w in re.split(r"[^a-z0-9]+", s):
+        if w in ("tor", "tore", "tors", "gate", "gates", "lock", "locks") or w.startswith(_TOR_ANFANG) or \
+                (w.endswith("tor") and not w.endswith(_TOR_NICHT)):
             return True
     return False
 
 
 def _entitaet_grund(eid, st):
-    """Grund, warum eine Entitaet (als Ziel einer Aktion oder Mitglied einer Szene) gesperrt ist, sonst None."""
-    m = _ENT_RX.match(eid or "")
+    """Grund, warum eine Entitaet fuer sich (ohne Mitglieder) gesperrt ist, sonst None."""
+    m = _ENT_RX.fullmatch(eid or "")
     if not m:
         return "format"
     dom = m.group(1)
-    if dom in GESPERRT_DOMAENEN:
-        return "domaene"
-    if dom not in AKTIONEN:
+    if dom in GESPERRT_DOMAENEN or dom not in AKTIONEN:
         return "domaene"
     a = _attr(st)
     if dom == "cover" and str(a.get("device_class") or "").lower() in COVER_GESPERRT:
@@ -445,10 +464,33 @@ def _entitaet_grund(eid, st):
     return None
 
 
+def _ziel_grund(eid, st, mitglied, tiefe=0):
+    """Entitaet samt Mitgliedern: Szenen und Gruppen jeder Art (light/cover/switch/fan/media_player-Gruppen, alles mit
+    einer Liste in attributes.entity_id) werden wie eine Szene behandelt - jedes Mitglied muss selbst freigebbar sein,
+    rekursiv bis TIEFE_MAX. Mitglied unbekannt, tiefer verschachtelt, Liste leer/zu lang -> gesperrt."""
+    g = _entitaet_grund(eid, st)
+    if g:
+        return g
+    dom = eid.split(".", 1)[0]
+    ids = _attr(st).get("entity_id")
+    if ids is None and dom != "scene":
+        return None                              # keine Gruppe
+    art = "szene" if dom == "scene" else "gruppe"
+    if not isinstance(ids, list) or not ids or len(ids) > SZENE_MAX or tiefe >= TIEFE_MAX:
+        return art                               # ohne Mitgliederliste (z. B. Szenen einer Integration) nicht pruefbar
+    for x in ids:
+        if not isinstance(x, str) or x == eid or x.split(".", 1)[0] == "scene":
+            return art
+        sx = mitglied(x)
+        if not isinstance(sx, dict) or sx.get("entity_id") != x or _ziel_grund(x, sx, mitglied, tiefe + 1):
+            return art
+    return None
+
+
 def aktion_grund(eid, dienst, st, mitglied):
-    """Freigabe-Pruefung einer Aktion mit dem aktuellen Zustand st aus HA. mitglied(eid) -> Zustand eines Szenen-Mitglieds
-    (oder None, wenn unbekannt). -> None (freigebbar) oder Grund."""
-    m, d = _ENT_RX.match(eid or ""), _DIENST_RX.match(dienst or "")
+    """Freigabe-Pruefung einer Aktion mit dem aktuellen Zustand st aus HA. mitglied(eid) -> Zustand eines Mitglieds
+    (Szene, Gruppe) oder None, wenn unbekannt. -> None (freigebbar) oder Grund."""
+    m, d = _ENT_RX.fullmatch(eid or ""), _DIENST_RX.fullmatch(dienst or "")
     if not m or not d:
         return "format"
     dom = m.group(1)
@@ -456,25 +498,16 @@ def aktion_grund(eid, dienst, st, mitglied):
         return "dienst" if dom in AKTIONEN else "domaene"
     if not isinstance(st, dict) or st.get("entity_id") != eid:
         return "unbekannt"
-    if dom == "scene":
-        ids = _attr(st).get("entity_id")
-        if not isinstance(ids, list) or not ids or len(ids) > SZENE_MAX:
-            return "szene"                   # ohne Mitgliederliste (z. B. Szenen einer Integration) nicht pruefbar
-        for x in ids:
-            if not isinstance(x, str) or (x.split(".", 1)[0] == "scene") or _entitaet_grund(x, mitglied(x)):
-                return "szene"
-            if x.split(".", 1)[0] in NAMENSPRUEFUNG and mitglied(x) is None:
-                return "szene"               # Klasse bzw. Name des Mitglieds unbekannt: im Zweifel gesperrt
-        return None
-    g = _entitaet_grund(eid, st)
-    if g is None and raum_ki.gesperrt({"entity_id": eid, "dienst": dienst, "name": str(_attr(st).get("friendly_name") or ""),
-                                       "device_class": str(_attr(st).get("device_class") or "")}):
+    g = _ziel_grund(eid, st, mitglied)
+    if g is None and raum_ki.gesperrt({"entity_id": eid, "dienst": dienst,
+                                                          "name": str(_attr(st).get("friendly_name") or ""),
+                                                          "device_class": str(_attr(st).get("device_class") or "")}):
         return "tor" if dom in NAMENSPRUEFUNG else "domaene"      # wie der Sprach-Endpunkt (dort zaehlt auch der Name)
     return g
 
 
 def anzeige_grund(eid, st):
-    m = _ENT_RX.match(eid or "")
+    m = _ENT_RX.fullmatch(eid or "")
     if not m:
         return "format"
     dom = m.group(1)
@@ -487,8 +520,8 @@ def anzeige_grund(eid, st):
         return "tor"
     if dom == "binary_sensor" and dc in BINAER_PRIVAT:
         return "privat"
-    if dom in NAMENSPRUEFUNG and _tor_name(eid, _attr(st).get("friendly_name")):
-        return "tor"
+    if (dom in NAMENSPRUEFUNG or dom in ("sensor", "binary_sensor")) and _tor_name(eid, _attr(st).get("friendly_name")):
+        return "tor"                             # z. B. "Alarmanlage Status", Schloss-Zustand als Sensor
     return None
 
 
@@ -497,7 +530,7 @@ def _states(z):
     if not isinstance(d, list):
         raise HaFehler("antwort")
     return {s["entity_id"]: s for s in d if isinstance(s, dict) and isinstance(s.get("entity_id"), str)
-            and _ENT_RX.match(s["entity_id"])}
+            and _ENT_RX.fullmatch(s["entity_id"])}
 
 
 def _name(eid, st):
@@ -585,8 +618,8 @@ def _eingabe(v, maxn, mit_dienst):
             raise ValueError("eintrag")
         name = re.sub(r"\s+", " ", clean_line(x.get("name") if isinstance(x.get("name"), str) else "")).strip()
         eid, dienst = x.get("entity_id"), x.get("dienst") if mit_dienst else None
-        if not name or len(name) > NAME_MAX or _norm(name) in namen or not isinstance(eid, str) or not _ENT_RX.match(eid) or \
-                (mit_dienst and (not isinstance(dienst, str) or not _DIENST_RX.match(dienst))):
+        if not name or len(name) > NAME_MAX or _norm(name) in namen or not isinstance(eid, str) or not _ENT_RX.fullmatch(eid) or \
+                (mit_dienst and (not isinstance(dienst, str) or not _DIENST_RX.fullmatch(dienst))):
             raise ValueError("eintrag")
         namen.add(_norm(name))
         xid = x.get("id") if isinstance(x.get("id"), str) and re.fullmatch(r"[a-z0-9]{1,40}", x.get("id")) else ""
@@ -680,6 +713,8 @@ class SagaHa(raum_ki.HaBackend):
             cache = {}
 
             def mitglied(x):
+                if x not in cache and len(cache) >= MITGLIEDER_MAX:
+                    return None                      # zu viele Mitglieder: im Zweifel gesperrt
                 if x not in cache:
                     try:
                         cache[x] = _json(z, "GET", _pfad_state(x))
@@ -780,7 +815,7 @@ async def api_put(request: Request):
     if not await run_in_threadpool(raum.darf_koppeln, uid):
         return _code("raum_nicht_erlaubt", t("Raumdisplays sind für dein Konto nicht freigegeben."), 403)
     tok = b["token"].strip() if "token" in b else None
-    if tok is not None and not _TOKEN_RX.match(tok):
+    if tok is not None and not _TOKEN_RX.fullmatch(tok):
         return _code("ha_token_ungueltig", t("Das sieht nicht nach einem Home-Assistant-Token aus."), 400)
     url = pinned = None
     try:
@@ -891,8 +926,9 @@ def api_display_get(did: int, request: Request):
 
 def _grund_text(g):
     return {"domaene": t("Diese Art von Gerät ist für Displays fest gesperrt."),
-            "tor": t("Tore, Türen und Schlösser sind für Displays fest gesperrt."),
+            "tor": t("Tore, Türen, Schlösser und Alarmanlagen sind für Displays gesperrt."),
             "szene": t("Diese Szene enthält gesperrte Geräte oder lässt sich nicht prüfen."),
+            "gruppe": t("Diese Gruppe enthält gesperrte Geräte oder lässt sich nicht prüfen."),
             "dienst": t("Dieser Dienst ist nicht freigebbar."),
             "unbekannt": t("Diese Entität gibt es in Home Assistant nicht."),
             "privat": t("Dieser Sensor ist für Displays gesperrt.")}.get(g) or t("ungültige Anfrage")

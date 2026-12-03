@@ -116,7 +116,23 @@ def reset_states():
               st("scene.hue", "unknown", friendly_name="Hue-Szene"),
               st("sensor.temp", "21.5", friendly_name="Temperatur", unit_of_measurement="°C", device_class="temperature"),
               st("binary_sensor.tuer", "off", device_class="door"), st("weather.home", "sunny", temperature=4, humidity=80),
-              st("person.anna", "home")):
+              st("person.anna", "home"),
+              # Gruppen (Befund 1 der Pruefung): Mitglieder werden wie bei Szenen geprueft, rekursiv bis Tiefe 2
+              st("light.flur", friendly_name="Flurlicht"),
+              st("light.alle", friendly_name="Alle Lichter", entity_id=["light.kueche", "light.flur"]),
+              st("light.tief", friendly_name="Noch tiefer", entity_id=["light.alle"]),
+              st("cover.alle", "open", friendly_name="Alle Rollos", entity_id=["cover.garage", "cover.rollladen"]),
+              st("cover.rollos", "open", friendly_name="Rollo-Gruppe", entity_id=["cover.rollladen"]),
+              st("switch.relais_2", friendly_name="Haustür"),
+              st("switch.eingang", friendly_name="Eingang", entity_id=["switch.kaffee", "switch.relais_2"]),
+              st("group.schloesser", "locked", entity_id=["lock.haustuer"]),
+              st("group.licht", "on", entity_id=["light.kueche"]),
+              st("scene.mitgruppe", "unknown", friendly_name="Mit Gruppe", entity_id=["light.kueche", "group.schloesser"]),
+              st("scene.lichtgruppe", "unknown", friendly_name="Lichtgruppe", entity_id=["light.alle"]),
+              st("scene.zutief", "unknown", friendly_name="Zu tief", entity_id=["light.tief"]),
+              st("scene.unbekannt", "unknown", friendly_name="Unbekannt", entity_id=["light.kueche", "light.gibtsnicht"]),
+              st("sensor.alarmanlage", "armed", friendly_name="Alarmanlage Status"),
+              st("sensor.schloss_status", "locked", friendly_name="Haustür Schloss")):
         STATES[s["entity_id"]] = s
 
 
@@ -328,6 +344,20 @@ def run():
                 "scene.nacht", "scene.hue", "binary_sensor.tuer", "person.anna"):
         ok(f"Auswahl ohne {eid}", eid not in ids)
     ok("Auswahl: gesperrt gezaehlt", d.get("gesperrt", 0) >= 16, d.get("gesperrt"))
+    for eid in ("cover.alle", "switch.eingang", "switch.relais_2", "group.schloesser", "group.licht", "scene.mitgruppe",
+                "scene.zutief", "scene.unbekannt", "sensor.alarmanlage", "sensor.schloss_status"):
+        ok(f"Auswahl ohne Aktion fuer Gruppe/Name {eid}", not ids.get(eid, {}).get("aktionen"), ids.get(eid))
+    for eid in ("light.alle", "cover.rollos", "scene.lichtgruppe"):
+        ok(f"Auswahl mit harmloser Gruppe {eid}", bool(ids.get(eid, {}).get("aktionen")), ids.get(eid))
+    # Namensfilter (Befund 2): nur Sicherheitsnetz, aber diese Namen muessen sitzen
+    for n in ("Haustür", "Eingangstür", "Kellertür", "Frontdoor", "Torantrieb", "Pforte", "Hoftor", "Tor-Antrieb", "Gartentor",
+              "Alarmanlage", "Garage", "Türöffner", "Gate"):
+        ok(f"Namensfilter sperrt {n!r}", raum_ha._tor_name("switch.x", n))
+    for n in ("Projektor", "Gateway LED", "Motor", "Monitor", "Ventilator", "Outdoor Licht", "Küchenlicht", "Kaffeemaschine",
+              "Temperatur"):
+        ok(f"Namensfilter laesst {n!r}", not raum_ha._tor_name("switch.x", n))
+    ok("Pruefmuster mit fullmatch (kein abschliessendes \\n)", raum_ha._ENT_RX.fullmatch("light.kueche\n") is None
+       and raum_ha._DIENST_RX.fullmatch("light.turn_on\n") is None and raum_ha._TOKEN_RX.fullmatch("x" * 30 + "\n") is None)
 
     # --- Freigaben je Display ---
     s, d, _ = call("GET", f"/api/settings/raum/{did}/ha", A)
@@ -356,10 +386,14 @@ def run():
                         ("button.neustart", "button.press"), ("input_button.klingel", "input_button.press"),
                         ("scene.nacht", "scene.turn_on"), ("scene.hue", "scene.turn_on"),
                         ("light.kueche", "homeassistant.restart"), ("light.kueche", "homeassistant.turn_on"),
-                        ("light.kueche", "lock.unlock"), ("light.kueche", "light.reload"), ("light.gibtsnicht", "light.turn_on")):
+                        ("light.kueche", "lock.unlock"), ("light.kueche", "light.reload"), ("light.gibtsnicht", "light.turn_on"),
+                        ("cover.alle", "cover.open_cover"), ("switch.eingang", "switch.turn_on"), ("group.licht", "group.turn_on"),
+                        ("group.schloesser", "homeassistant.turn_on"), ("scene.mitgruppe", "scene.turn_on"),
+                        ("scene.zutief", "scene.turn_on"), ("scene.unbekannt", "scene.turn_on"),
+                        ("light.kueche\n", "light.turn_on"), ("light.kueche", "light.turn_on\n")):
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "X", "entity_id": eid, "dienst": dienst}]})
         ok(f"Freigabe {eid} {dienst} -> 400", s == 400 and code(d) in ("ha_gesperrt", "raum_freigabe_ungueltig"), (s, d))
-    for eid in ("camera.flur", "lock.haustuer", "binary_sensor.tuer", "person.anna"):
+    for eid in ("camera.flur", "lock.haustuer", "binary_sensor.tuer", "person.anna", "sensor.alarmanlage", "sensor.schloss_status"):
         s, d, _ = fg_put(A, did, {"ha_anzeigen": [{"name": "X", "entity_id": eid}]})
         ok(f"Anzeige {eid} -> 400", s == 400, (s, d))
     for bad in ({"ha_aktionen": [{"name": "", "entity_id": "light.kueche", "dienst": "light.turn_on"}]},
@@ -419,6 +453,36 @@ def run():
     r = ha.aktion(A, dict(a_licht))
     ok("Entitaet in HA verschwunden -> abgelehnt", r.get("ok") is False and not services(n0), r)
     reset_states()
+    # Gruppen live (Befund 1): harmlos freigegeben, spaeter kommt ein gesperrtes Mitglied dazu
+    s, d, _ = fg_put(A, did, {"ha_aktionen": e["ha_aktionen"] + [
+        {"name": "Alle Lichter", "entity_id": "light.alle", "dienst": "light.turn_on"},
+        {"name": "Rollos zu", "entity_id": "cover.rollos", "dienst": "cover.close_cover"},
+        {"name": "Lichtgruppe", "entity_id": "scene.lichtgruppe", "dienst": "scene.turn_on"}]})
+    ok("harmlose Gruppen und Szene mit Gruppe freigegeben", s == 200 and len(d["ha_aktionen"]) == 6, (s, d))
+    g_licht = {"name": "Alle Lichter", "entity_id": "light.alle", "dienst": "light.turn_on"}
+    g_roll = {"name": "Rollos zu", "entity_id": "cover.rollos", "dienst": "cover.close_cover"}
+    g_szene = {"name": "Lichtgruppe", "entity_id": "scene.lichtgruppe", "dienst": "scene.turn_on"}
+    n0 = len(CALLS)
+    r1, r2, r3 = ha.aktion(A, dict(g_licht)), ha.aktion(A, dict(g_roll)), ha.aktion(A, dict(g_szene))
+    ok("Licht-Gruppe nur mit Lampen, Rollo-Gruppe, Szene mit Licht-Gruppe: ausgefuehrt", r1 == r2 == r3 == {"ok": True}
+       and len(services(n0)) == 3, (r1, r2, r3))
+    n0 = len(CALLS)
+    STATES["light.alle"]["attributes"]["entity_id"] = ["light.kueche", "lock.haustuer"]
+    r = ha.aktion(A, dict(g_licht))
+    ok("Licht-Gruppe enthaelt nachtraeglich ein Schloss -> gesperrt", r.get("ok") is False and not services(n0), r)
+    r = ha.aktion(A, dict(g_szene))
+    ok("Szene -> Gruppe -> Schloss (live) -> gesperrt", r.get("ok") is False and not services(n0), r)
+    STATES["cover.rollos"]["attributes"]["entity_id"] = ["cover.rollladen", "cover.garage"]
+    r = ha.aktion(A, dict(g_roll))
+    ok("Rollo-Gruppe enthaelt nachtraeglich das Garagentor -> gesperrt", r.get("ok") is False and not services(n0), r)
+    STATES["cover.rollos"]["attributes"]["entity_id"] = ["cover.rollladen", "switch.relais_2"]
+    r = ha.aktion(A, dict(g_roll))
+    ok("Gruppe mit Haustuer-Relais -> gesperrt", r.get("ok") is False and not services(n0), r)
+    STATES["light.alle"]["attributes"]["entity_id"] = ["light.tief"]
+    r = ha.aktion(A, dict(g_szene))
+    ok("Szene -> Gruppe -> Gruppe -> Lampe (Tiefe 3) -> gesperrt", r.get("ok") is False and not services(n0), r)
+    reset_states()
+    set_einst(did, {"ha_aktionen": e["ha_aktionen"]})
     r = ha.anzeige(A, {"name": "Temperatur", "entity_id": "sensor.temp"})
     ok("Anzeige: Wert und Einheit", r.get("ok") is True and r["zustand"] == "21.5" and r["einheit"] == "°C", r)
     r = ha.anzeige(A, {"name": "Kamera", "entity_id": "camera.flur"})

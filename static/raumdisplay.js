@@ -206,7 +206,7 @@
       box.textContent = '';
       if (!d.eingerichtet) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Richte zuerst die Verbindung zu Home Assistant ein (unten bei „Home Assistant“). Bis dahin wirken diese Freigaben nicht.')));
       else if (entErr) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Geräteliste nicht geladen: {err}', { err: entErr })));
-      liste(T('Aktionen'), T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache. Schlösser, Alarmanlagen, Kameras, Tore und Türen, Skripte und Automationen sind fest gesperrt; Szenen nur, wenn sie nichts davon enthalten.'),
+      liste(T('Aktionen'), T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache. Fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Garagentore, Tore und Türen (nach Geräteklasse), Skripte und Automationen, auch in Szenen und Gruppen. Ein Namensfilter ist nur ein zusätzliches Netz: Einen harmlos benannten Schalter am Tor oder einen, der in Home Assistant eine Automation auslöst, erkennt Saga nicht. Die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
         d.ha_aktionen, true, d.grenzen.aktionen);
       liste(T('Anzeigen'), T('Werte, die das Display nur anzeigt, z. B. Temperatur oder Wetter. Alle, die vor dem Display stehen, sehen sie.'),
         d.ha_anzeigen, false, d.grenzen.anzeigen);
