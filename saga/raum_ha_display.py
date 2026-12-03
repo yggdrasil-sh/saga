@@ -35,10 +35,12 @@ raum_ki.HA = raum_ha.SagaHa()
 ANZEIGE_S = 20.0                            # Wert je (Konto, Entitaet) so lange wiederverwenden (Display fragt alle 30 s)
 PAUSE_S = 60.0                              # HA antwortet nicht: so lange nicht mehr fragen (je Konto)
 CACHE_MAX = 2000
+FRISCH_S = 15.0                             # nach einer Aktion so lange nicht zwischenspeichern (HA zieht den Zustand nach)
 # Domaenen mit sinnvollem An/Aus-Zustand: nur deren Entitaet wird fuer Knoepfe gelesen (scene, script, button: Zustand "")
 ZUSTAND_ARTEN = frozenset({"light", "switch", "fan", "input_boolean", "humidifier", "climate", "media_player", "cover", "vacuum"})
 _NO_STORE = {"Cache-Control": "no-store"}
 _werte, _pause, _lock = {}, {}, threading.Lock()
+_frisch = {}                                # (uid, entity_id) -> Zeitpunkt, bis zu dem nach einer Aktion live gelesen wird
 
 
 def _anzeige(dev, x):
@@ -62,7 +64,14 @@ def _anzeige(dev, x):
 
 
 def _ablegen(key, v):
+    """Wert merken - nicht kurz nach einer Aktion auf dieser Entitaet: Der erste Abruf danach sieht in HA oft noch den alten
+    Zustand; gemerkt wuerde er ANZEIGE_S lang den neuen verdecken. Bis FRISCH_S nach der Aktion wird deshalb live gelesen."""
     with _lock:
+        bis = _frisch.get(key[:2])
+        if bis is not None:
+            if time.monotonic() < bis:
+                return
+            _frisch.pop(key[:2], None)
         if len(_werte) >= CACHE_MAX:
             for k, _ in sorted(_werte.items(), key=lambda kv: kv[1][0])[:CACHE_MAX // 4]:
                 _werte.pop(k, None)
@@ -106,6 +115,12 @@ def verwerfen(uid, eid):
     with _lock:
         _werte.pop((uid, eid), None)
         _werte.pop((uid, eid, "a"), None)
+        now = time.monotonic()
+        if len(_frisch) >= CACHE_MAX:
+            for k in [k for k, bis in _frisch.items() if bis <= now]:
+                _frisch.pop(k, None)
+        if len(_frisch) < CACHE_MAX:
+            _frisch[(uid, eid)] = now + FRISCH_S
 
 
 raum_ki.AKTION_HAKEN.append(verwerfen)
@@ -151,6 +166,8 @@ def vergessen(uid, did, grund=None):
         with _lock:
             for k in [k for k in _werte if k[0] == uid]:
                 _werte.pop(k, None)
+            for k in [k for k in _frisch if k[0] == uid]:
+                _frisch.pop(k, None)
             _pause.pop(uid, None)
 
 

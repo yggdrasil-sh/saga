@@ -869,6 +869,15 @@ def sprache_http(did, dtok, U1):
     ok("3086: nach der Aktion liest /zustand neu (Zwischenspeicher verworfen)",
        {x["name"]: x["zustand"] for x in d.get("aktionen") or []}["Küchenlicht an"] == "off", d.get("aktionen"))
     ok("3086: keine entity_id in der Antwort", "light.kueche" not in raw and "scene.kochen" not in raw, raw[:300])
+    # HA zieht den Zustand nach: der erste Abruf nach der Aktion sieht noch den alten Wert - der darf nicht haengen bleiben
+    STATES["light.kueche"]["state"] = "on"
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Küchenlicht aus"]})
+    s1, d1, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    STATES["light.kueche"]["state"] = "off"
+    s2, d2, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    zst = lambda dd: {x["name"]: x["zustand"] for x in dd.get("aktionen") or []}["Küchenlicht an"]  # noqa: E731
+    ok("3086: kurz nach der Aktion wird nicht zwischengespeichert (alter Wert, dann neuer)",
+       s == 200 and zst(d1) == "on" and zst(d2) == "off", (s, d1.get("aktionen"), d2.get("aktionen")))
     # Rueckgaengig verwirft ebenfalls
     s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Küchenlicht an"]})
     STATES["light.kueche"]["state"] = "on"
