@@ -879,6 +879,84 @@ def fall_planen_rein():
        namen == ["Normal", "Flach"] and [x["content"] for x in plan[1]["item"]["items"]] == ["Kind"], namen)
 
 
+def fall_angriff(did):
+    """Pruefer (3060): Handy aendert Liste oder Ablage genau zwischen Sichern und Entfernen (Kennungen verschoben,
+    offener Unterpunkt unter einen reifen Punkt, Kopie in der Ablage geaendert, Ablage im Papierkorb, Ablage gesperrt).
+    Nie verschwindet ein offener Punkt, nie einer, der nicht in der Ablage steht."""
+    from saga import raum_aufraeumen as RA, raum_seiten as RS
+    now = ber(2026, 12, 3, 5, 20)
+    old = now - 20 * 3600
+    orig_sichern = RA.sichern
+
+    def nach_sichern(fn):
+        def s(*a, **k):
+            r = orig_sichern(*a, **k)
+            fn(r)
+            return r
+        return s
+
+    # 1) zwei reife "Milch" (Kennung n=1/n=2): offenes "Milch" ganz vorn eingefuegt (n=1 zeigt jetzt darauf), das zweite
+    #    reife "Milch" wieder geoeffnet, offener Unterpunkt unter das reife "Eier" eingerueckt
+    pid = mkpage(A, "Angriff", [kopf("A"), liste(("Milch", True), ("Milch", True), ("Eier", True), ("Brot", True))])
+    Fall(did, pid, now)
+    e = einst_of(did)
+    e["erledigt_seit"][str(pid)] = {str(p["id"]): old for p in RS.punkte(pid, seite(pid)["blocks"]) if p["erledigt"]}
+    einst_setzen(did, e, last_seen=now)
+
+    def f1(_r):
+        def g(bl):
+            items = bl[1]["data"]["items"]
+            items[1]["meta"]["checked"] = False
+            items.insert(0, it(("Milch", False)))
+            next(x for x in items if x["content"] == "Eier")["items"].append(it(("Bio", False)))
+        handy(A, pid, g)
+    RA.sichern = nach_sichern(f1)
+    try:
+        r = lauf(now)
+    finally:
+        RA.sichern = orig_sichern
+    st = seite(pid)
+    ab = texte(seite(ablage_von(pid))["blocks"])
+    ok(f"Angriff Kennungen: offene Punkte bleiben, nur reife abgehakte weg ({r.get(pid)}, {texte(st['blocks'])}, Ablage {ab})",
+       r.get(pid) == 2 and texte(st["blocks"]) == ["Milch", "Milch", "Eier", "Bio"]
+       and texte(st["blocks"], erledigt=False) == ["Milch", "Milch", "Bio"] and sorted(ab) == ["Brot", "Eier", "Milch", "Milch"])
+    # 2) Kopie in der Ablage zwischen den Schritten geaendert: der Punkt bleibt auf der Liste
+    pid4 = mkpage(A, "Angriff Ablage geaendert", [kopf("A"), liste(("L1", True), ("L2", True))])
+    Fall(did, pid4, now, seit={"L1": old, "L2": old})
+    RA.sichern = nach_sichern(lambda r: handy(A, r[0], lambda bl: setze(bl, "L1", False)))
+    try:
+        r = lauf(now)
+    finally:
+        RA.sichern = orig_sichern
+    ok(f"Kopie in der Ablage zwischen den Schritten geaendert: Punkt bleibt ({r.get(pid4)}, {texte(seite(pid4)['blocks'])})",
+       r.get(pid4) == 1 and texte(seite(pid4)["blocks"]) == ["L1"])
+    # 3) Ablage zwischen den Schritten in den Papierkorb: nichts entfernt
+    pid2 = mkpage(A, "Angriff Papierkorb", [kopf("A"), liste(("P1", True), ("P2", False))])
+    Fall(did, pid2, now, seit={"P1": old})
+    vor = seite(pid2)
+
+    def f2(r):
+        with connect() as c, c:
+            c.execute("UPDATE note SET deleted_at=? WHERE id=?", (time.time(), r[0]))
+    RA.sichern = nach_sichern(f2)
+    try:
+        r = lauf(now)
+    finally:
+        RA.sichern = orig_sichern
+    ok(f"Ablage zwischen den Schritten im Papierkorb: Liste unveraendert ({r.get(pid2)})",
+       r.get(pid2) == "ablage_fehler" and js(seite(pid2)["blocks"]) == js(vor["blocks"]) and seite(pid2)["rev"] == vor["rev"])
+    # 4) gesperrte Ablage: nichts entfernt, kein Fehler im Lauf
+    pid3 = mkpage(A, "Angriff gesperrt", [kopf("A"), liste(("G1", True))])
+    Fall(did, pid3, now, seit={"G1": old})
+    RA.ablage(A, pid3, "Angriff gesperrt", f"raum:{did}")
+    with connect() as c, c:
+        c.execute("UPDATE note SET locked=1 WHERE id=?", (ablage_von(pid3),))
+    vor3 = seite(pid3)
+    r = lauf(now)
+    ok(f"gesperrte Ablage: Liste unveraendert ({r.get(pid3)})", r.get(pid3) == "ablage_fehler"
+       and js(seite(pid3)["blocks"]) == js(vor3["blocks"]) and seite(pid3)["rev"] == vor3["rev"])
+
+
 def run():
     from saga import raum
     did, tok = raum.anlegen(A, "Kueche")
@@ -900,6 +978,7 @@ def run():
     fall_wieder_offen(did)
     fall_konflikt(did)
     fall_abbruch(did)
+    fall_angriff(did)
     fall_zwei_worker(did)
     fall_uhr(did)
     fall_zustand(did, tok)
