@@ -23,7 +23,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Raumdisplays: Hinweis „Was passiert mit dem Gesagten?“ und eigener Anleitungsabschnitt (2969):** In den
   Einstellungen unter Raumdisplays steht aufklappbar, wohin Ton und Text gehen: Die Sprache wird auf dem Display erkannt;
   nur mit „Spracherkennung über Saga“ geht die Aufnahme an Saga und wird nur im Speicher verarbeitet. Der Text geht an
-  Saga und, bei aktiver Raumdisplay-KI, an Anthropic (Claude); gespeichert werden nur Listeneinträge und Aktionen. Die
+  Saga und, bei aktiver Raumdisplay-KI, mit dem laufenden Gespräch (endet nach 90 s Pause) und den Namen der Freigaben an
+  Anthropic (Claude); einfache deutsche Sätze erledigt Saga selbst; gespeichert werden nur Listeneinträge und Aktionen. Die
   Anleitung fasst Koppeln, Freigaben, Home Assistant, Darstellung, Layout-Editor, Kontingent, Sperren und die Admin-Schalter
   in einem Abschnitt „Raumdisplays“ zusammen. Der Hinweis auf dem Display selbst folgt mit der App.
 - **Raumdisplay: parallele Diktate für mehrere Räume (2992):** Bei der Spracherkennung über Saga hat jedes gekoppelte

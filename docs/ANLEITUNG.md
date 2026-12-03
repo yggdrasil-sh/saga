@@ -1877,7 +1877,7 @@ Verbindungen › **Raumdisplays**.
   koppeln, gekoppelte Displays ruhen und laufen danach ohne neue Einrichtung weiter). Optional nur für bestimmte Gruppen.
 - Für Sprachantworten ein Anthropic-Schlüssel: der des Admins (gleiche Karte, mit Modell, Standard `claude-haiku-5-5`) oder ein
   eigener je Besitzer unter Einstellungen › Raumdisplays › Sprachassistent. Ohne Schlüssel sagt das Display „Der
-  Sprachassistent ist nicht eingerichtet.“; Listen, Uhrzeit und Timer gehen trotzdem.
+  Sprachassistent ist nicht eingerichtet.“; Listen, Uhrzeit und Timer gehen trotzdem (per Sprache nur auf Deutsch).
 - Nur für die Spracherkennung über Saga (siehe unten): ein **Diktat-Dienst** (Admin › KI-Assistent › Diktat).
 - Für Home Assistant je Besitzer: eigene Adresse und Token (siehe unten). Interne Adressen und `http` brauchen eine Freigabe
   des Admins.
@@ -1888,8 +1888,9 @@ Namen) eintragen, „Symbole stimmen – koppeln“. Stimmen sie nicht überein,
 Display „Das bin ich nicht – trennen“) nimmt dem Display sofort jeden Zugriff; ein neues Koppeln ist nötig.
 
 **Sperren statt Löschen:** **Sperren** hält ein Display an, ohne es zu löschen – **Entsperren** genügt, neu koppeln ist nicht
-nötig. Saga sperrt auch selbst: Meldest du dich überall ab (oder der Admin tut es, setzt ein Passwort neu oder sperrt das Konto),
-sind alle Displays gesperrt; die Anzeige „Gesperrt“ nennt dann diesen Grund. Entzieht der Admin die Freigabe (Haken oder
+nötig. Saga sperrt auch selbst: Änderst du dein Passwort mit Abmelden der Geräte (Standard) oder meldet der Admin dich überall
+ab, setzt dein Passwort mit Abmelden neu oder sperrt das Konto, sind alle Displays gesperrt; in den Einstellungen nennt
+„Gesperrt“ dann diesen Grund (beim Daraufzeigen). Entzieht der Admin die Freigabe (Haken oder
 Gruppe), ruhen die Displays, bis sie wieder erlaubt ist; eine eigene Sperre bleibt dabei bestehen.
 
 **Freigaben – was ein Display sehen darf:** Unter **Freigaben** wählst du je Display aus. Es bekommt nur das:
@@ -1911,8 +1912,8 @@ Rollläden, Staubsauger und Szenen; Gruppen und Szenen nur, wenn jedes Mitglied 
 Knöpfe und per Sprache („Mach das Licht in der Küche an“), Anzeigen als Werte (z. B. Temperatur). Ohne Freigaben oder ohne
 Anbindung zeigt das Display nichts davon.
 
-**Darstellung:** Je Display (Einstellungen › Assistent): Assistentenname, Tonfall, Aktivierungswort, Sprache, **Theme**
-(Hell, Dunkel, Saga, Sayuri, Pergament; auch per Sprache mit „Theme Pergament“), Bewegung reduzieren, automatische Helligkeit
+**Darstellung:** Je Display (Einstellungen › Assistent): Assistentenname, Tonfall, Aktivierungswort, Sprache,
+**Erscheinungsbild** (Theme: Hell, Dunkel, Saga, Sayuri, Pergament; auch per Sprache mit „Theme Pergament“), Bewegung reduzieren, automatische Helligkeit
 und wie lange erledigte Punkte sichtbar bleiben.
 
 **Layout-Editor:** Unter **Layout** legst du fest, was der Ruhebildschirm zeigt: ein Raster aus **4 × 3 Feldern**, in das
@@ -1936,18 +1937,21 @@ Home-Assistant-Freigaben, übernimmt eine Nachbarkachel die Fläche von „Zuhau
   du neu bestätigen.
 - **Diktat-Kontingent:** Aufnahmen über Saga zählen für **dich als Besitzer**, nicht je Display: 30 pro Stunde und 120 pro Tag
   gemeinsam für Web-Diktat und alle deine Displays. Gleichzeitig darf jedes Display **eine** Aufnahme senden, du insgesamt
-  höchstens drei Displays zusätzlich zum Web-Diktat; sonst kommt „beschäftigt“. Eine Aufnahme dauert höchstens 60 s (2 MB).
+  höchstens drei Displays zusätzlich zum Web-Diktat; sonst kommt „beschäftigt“. Serverweit laufen höchstens zwei Aufnahmen
+  gleichzeitig (sonst „zu viele gleichzeitig“). Eine Aufnahme dauert höchstens 60 s (2 MB).
 - **KI-Kontingent:** Mit Sagas Schlüssel gilt eine Grenze **je Person und Tag** (Admin, Standard 200 Anfragen, alle Displays
-  zusammen) und optional eine Monats-Notbremse in Tokens. Ist sie leer, sagt das Display das; einfache deutsche Sätze (Liste,
+  zusammen) und optional eine Monats-Notbremse in Tokens für den ganzen Server. Ist sie leer, sagt das Display das; einfache deutsche Sätze (Liste,
   Uhrzeit, Timer, Licht, Theme) gehen weiter, weil Saga sie ohne KI erledigt. Mit eigenem Anthropic-Schlüssel entfallen beide
-  Grenzen (das Limit je Display von 10 Anfragen pro Minute bleibt); ein kaputter eigener Schlüssel fällt nie auf Sagas
+  Grenzen (das Limit je Display von 10 Anfragen pro Minute und 120 pro Stunde bleibt); ein kaputter eigener Schlüssel fällt nie auf Sagas
   Schlüssel zurück. Rat: einen eigenen Workspace mit Ausgabenlimit bei Anthropic nutzen.
 
 **Was passiert mit dem Gesagten?** (steht auch aufklappbar in den Einstellungen) Die Sprache wird auf dem Display erkannt; nur
 mit dem Schalter „Spracherkennung über Saga“ geht die Aufnahme an Saga und den Diktat-Dienst und wird nur im Speicher
-verarbeitet. Der erkannte Text geht an Saga und, wenn die Raumdisplay-KI aktiv ist, zusammen mit dem Gespräch der letzten
-90 Sekunden und den nötigen Inhalten der Freigaben an Anthropic (Claude). Gespeichert werden nur die Listeneinträge und
-Aktionen, die du verlangt hast; der Text steht weder in Datenbank noch Log (Saga zählt nur Anfragen und Tokens).
+verarbeitet. Der erkannte Text geht an Saga und, wenn die Raumdisplay-KI aktiv ist, an Anthropic (Claude), zusammen mit dem
+laufenden Gespräch (es endet nach 90 Sekunden Pause), dem Raum, den Namen der Freigaben und, soweit nötig, deren Inhalten.
+Einfache deutsche Sätze erledigt Saga ohne Anthropic. Gespeichert werden nur die Listeneinträge und Aktionen, die du verlangt
+hast (auch ein Wechsel des Erscheinungsbilds); der Text steht weder in Datenbank noch Log (Saga zählt nur Anfragen und Tokens,
+bei der Spracherkennung über Saga auch die Länge der Aufnahmen).
 
 ### Konto, Kalender, Immich, Apps
 

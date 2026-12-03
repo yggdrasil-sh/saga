@@ -231,7 +231,8 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     dp.locator("summary").click()
     dt = dp.inner_text()
     ok("2969 Hinweis aufgeklappt: Ton bleibt am Display, Text an Saga und Anthropic, gespeichert nur Eintraege",
-       "Aufnahme bleibt dort" in dt and "Anthropic (Claude)" in dt and "Listeneinträge" in dt and "weder in der Datenbank noch im Log" in dt, dt[:400])
+       "Aufnahme bleibt dort" in dt and "Anthropic (Claude)" in dt and "Listeneinträge" in dt and "weder in der Datenbank noch im Log" in dt
+       and "endet nach 90 Sekunden Pause" in dt and "Einfache deutsche Sätze" in dt and "Werten aus Home Assistant" in dt, dt[:600])
     if SHOTS:
         os.makedirs(SHOTS, exist_ok=True)
         dp.scroll_into_view_if_needed()

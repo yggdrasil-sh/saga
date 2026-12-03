@@ -825,8 +825,8 @@
     var dp = el('details', 'hk-rd-note hk-rd-privat'), dps = el('summary', null, T('Was passiert mit dem Gesagten?'));
     dp.appendChild(dps);
     [T('Ton: Die Sprache wird auf dem Display erkannt, die Aufnahme bleibt dort. Nur wenn du „Spracherkennung über Saga“ einschaltest, geht sie an Saga und von dort an den Diktat-Dienst des Admins. Saga verarbeitet sie nur im Speicher.'),
-     T('Text: Der erkannte Text geht an Saga. Ist die Raumdisplay-KI aktiv, geht er mit dem Gespräch der letzten 90 Sekunden und den Inhalten der freigegebenen Listen und Kalender, soweit zur Antwort nötig, an Anthropic (Claude). Einfache Sätze wie „Setz Milch auf die Einkaufsliste“ beantwortet Saga selbst.'),
-     T('Gespeichert wird nur, was du verlangst: Listeneinträge, Abhaken und Home-Assistant-Aktionen. Der Text selbst steht weder in der Datenbank noch im Log; Saga zählt nur Anfragen und Tokens.'),
+     T('Text: Der erkannte Text geht an Saga. Ist die Raumdisplay-KI aktiv, geht er an Anthropic (Claude), zusammen mit dem laufenden Gespräch (es endet nach 90 Sekunden Pause), dem Raum, den Namen der Freigaben dieses Displays und, soweit zur Antwort nötig, Inhalten der freigegebenen Listen und Kalender sowie Werten aus Home Assistant. Einfache deutsche Sätze wie „Setz Milch auf die Einkaufsliste“ beantwortet Saga selbst.'),
+     T('Gespeichert wird nur, was du verlangst: Listeneinträge, Abhaken, Home-Assistant-Aktionen und ein Wechsel des Erscheinungsbilds. Der Text selbst steht weder in der Datenbank noch im Log; Saga zählt nur Anfragen und Tokens (bei der Spracherkennung über Saga auch die Länge der Aufnahmen).'),
      T('Wie lange Anthropic Eingaben aufbewahrt, regeln dessen Bedingungen und dein Konto dort.')
     ].forEach(function (x) { dp.appendChild(el('p', null, x)); });
     sec.appendChild(dp);
