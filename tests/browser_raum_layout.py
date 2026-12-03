@@ -159,7 +159,6 @@ def run(raum):
         k = kacheln(pg)
         ok("Pfeiltaste nach oben tauscht zurueck", k.get("uhr") == [0, 0, 2, 1] and k.get("termine") == [0, 1, 2, 2], k)
         pg.keyboard.press("ArrowRight")
-        sr = pg.locator(".hk-rl-sr").inner_text(timeout=2000)
         pg.wait_for_timeout(100)
         ok(f"besetzt: Uhr bleibt, Ansage ({pg.locator('.hk-rl-sr').inner_text()})", kacheln(pg).get("uhr") == [0, 0, 2, 1]
            and "kein Platz" in pg.locator(".hk-rl-sr").inner_text())
@@ -211,7 +210,36 @@ def run(raum):
                 ok("schmal: kein waagerechtes Scrollen", not breit)
                 klein = pg.evaluate("() => [...document.querySelectorAll('.hk-rl-pfeil, .hk-rl-baustein')].filter(e => e.getBoundingClientRect().height < 40).length")
                 ok(f"schmal: Pfeile und Bausteine mind. 40 px hoch ({klein} zu klein)", klein == 0)
-            shot(blk, tag)
+                shot(blk, tag)
+                # Finger (CDP-Touch): ohne langen Druck verschiebt Ziehen nichts (die Seite scrollt), mit langem Druck schon
+                cdp = ctx.new_cdp_session(pg)
+
+                def finger(von, nach, warten):
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": von[0], "y": von[1]}]})
+                    pg.wait_for_timeout(warten)
+                    for i in range(1, 9):
+                        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [
+                            {"x": von[0] + (nach[0] - von[0]) * i / 8, "y": von[1] + (nach[1] - von[1]) * i / 8}]})
+                        pg.wait_for_timeout(25)
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                    pg.wait_for_timeout(300)
+
+                def wege():
+                    pg.locator(".hk-rl-baustein[data-typ=timer]").evaluate("b => b.scrollIntoView({block: 'end'})")
+                    bb = pg.locator(".hk-rl-baustein[data-typ=timer]").bounding_box()
+                    return (bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2), feld_mitte(pg, 3, 2)
+                pg.locator(".hk-rl-tile[data-typ=zuhause]").click()
+                pg.locator(".hk-rl-steuer .btn-danger").click()
+                von, nach = wege()
+                finger(von, nach, 60)
+                ok(f"Finger ohne langen Druck: nichts eingefuegt ({sorted(kacheln(pg))})", "timer" not in kacheln(pg))
+                von, nach = wege()
+                finger(von, nach, 700)
+                ok(f"Finger mit langem Druck zieht Timer nach unten rechts ({kacheln(pg).get('timer')}, Ziel {nach[1]:.0f})",
+                   kacheln(pg).get("timer") == [3, 2, 1, 1], kacheln(pg))
+                shot(blk, tag + "-finger")
+            else:
+                shot(blk, tag)
             ctx.close()
         b.close()
     ok(f"Konsole fehlerfrei ({errs[:3]})", not errs)

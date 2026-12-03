@@ -602,7 +602,9 @@
       var x = Math.max(0, Math.min(SP - d.w, z.x - d.gx)), y = Math.max(0, Math.min(ZE - d.h, z.y - d.gy));
       return { x: x, y: y, drin: z.drin, ok: z.drin && frei(x, y, d.w, d.h, d.i) };
     }
-    function blockTouch(e) { if (drag && drag.aktiv) e.preventDefault(); }
+    // Nach dem langen Druck darf der Finger nicht mehr die Seite scrollen. Der Abfang muss schon beim Aufsetzen am Ziel
+    // haengen (nicht passiv), sonst sind die touchmove-Ereignisse nicht mehr abbrechbar - deshalb fest an Raster und Bausteinen.
+    function blockTouch(e) { if (drag && drag.aktiv && e.cancelable) e.preventDefault(); }
     function ziehStart(ev, i, typ, w, h, quelle) {
       if (drag || (ev.button !== undefined && ev.button !== 0)) return;
       var gx = 0, gy = 0;
@@ -611,7 +613,7 @@
                touch: ev.pointerType === 'touch', timer: 0 };
       if (drag.touch) drag.timer = setTimeout(function () { if (drag && !drag.aktiv) aktivieren(ev); }, LANG_DRUCK_MS);
       document.addEventListener('pointermove', ziehen); document.addEventListener('pointerup', ziehEnde);
-      document.addEventListener('pointercancel', ziehAbbruch); document.addEventListener('touchmove', blockTouch, { passive: false });
+      document.addEventListener('pointercancel', ziehAbbruch);
     }
     function aktivieren(ev) {
       var d = drag; d.aktiv = true;
@@ -642,7 +644,7 @@
       var d = drag; drag = null; if (!d) return null;
       clearTimeout(d.timer);
       document.removeEventListener('pointermove', ziehen); document.removeEventListener('pointerup', ziehEnde);
-      document.removeEventListener('pointercancel', ziehAbbruch); document.removeEventListener('touchmove', blockTouch);
+      document.removeEventListener('pointercancel', ziehAbbruch);
       if (d.geist) d.geist.remove();
       if (d.mark) d.mark.remove();
       d.quelle.classList.remove('hk-rl-zieht'); grid.classList.remove('hk-rl-ziel-an');
@@ -729,10 +731,12 @@
         var c = el('div', 'hk-rl-feld'); c.style.gridColumn = String(x + 1); c.style.gridRow = String(y + 1); c.setAttribute('aria-hidden', 'true'); grid.appendChild(c);
       }
       box.appendChild(grid);
+      grid.addEventListener('touchmove', blockTouch, { passive: false });
       ansage = el('p', 'sr-only hk-rl-sr'); ansage.setAttribute('role', 'status'); ansage.setAttribute('aria-live', 'polite'); box.appendChild(ansage);
       steuer = el('div', 'hk-rl-steuer'); box.appendChild(steuer);
       box.appendChild(el('h5', null, T('Bausteine')));
       palette = el('div', 'hk-rl-palette'); box.appendChild(palette);
+      palette.addEventListener('touchmove', blockTouch, { passive: false });
       box.appendChild(el('p', 'hk-hint', T('Hat das Display keine Home-Assistant-Freigaben, übernimmt eine Nachbarkachel die Fläche von „Zuhause“.')));
       var act = actions(); sv = saveBtn(); var rs = el('button', 'btn', T('Standard wiederherstellen')); rs.type = 'button';
       act.appendChild(sv); act.appendChild(rs); box.appendChild(act);
