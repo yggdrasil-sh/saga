@@ -1914,13 +1914,13 @@ Anbindung zeigt das Display nichts davon.
 
 **Jetzt läuft (Mediaplayer):** Ist ein Mediaplayer für ein Display freigegeben (als Anzeige oder Aktion), zeigt die Kachel „Zuhause“
 ihn als Karte **Jetzt läuft** mit Titel, Künstler bzw. Serie und Folge, App, Cover und Fortschrittsbalken. Es gibt nur die Knöpfe, die
-der Player laut Home Assistant kann: Abspielen/Pause, Vor, Zurück, Lauter, Leiser. Spielt gerade etwas, nimmt die Kachel dem Nachbarn
-darüber ein Feld ab (nur im Standard-Layout); in einer zu kleinen Kachel zeigt sie nur Titel und Abspielen/Pause. Aus, bereit und nicht
+der Player laut Home Assistant kann: Abspielen/Pause, Vor, Zurück, Lauter, Leiser. Spielt oder pausiert gerade etwas, nimmt die Kachel
+dem gleich breiten Nachbarn darüber ein Feld ab, wenn sie selbst nur ein Feld hoch ist; in einer zu kleinen Kachel zeigt sie nur Titel und Abspielen/Pause. Aus, bereit und nicht
 verfügbar erscheinen ruhig bzw. ausgegraut, ohne Knöpfe. Das Cover holt Saga von Home Assistant (nur ein Bild vom eigenen Home
 Assistant, höchstens 1 MB) – das Display erreicht Home Assistant nie selbst. Wer einen Player für ein Display freigibt, erlaubt damit
 auch die Steuerung; Ein/Aus und die Auswahl von Titeln gibt es nicht. Per Sprache: „Pause“, „weiter“, „lauter“, „leiser“, „nächstes
 Lied“, „vorheriges Lied“ (auch auf Englisch und Spanisch) steuern den Player, der gerade spielt; spielen mehrere, den im Raum des
-Displays (Home-Assistant-Bereich bzw. Raumname im Namen des Players), sonst fragt das Display kurz nach.
+Displays (Home-Assistant-Bereich gleich dem Raumnamen), sonst fragt das Display kurz nach.
 
 **Musik beim Zuhören leiser:** Hört das Display zu oder antwortet es, stellt Saga **spielende Player im selben Home-Assistant-Bereich
 wie das Display** auf 30 % ihrer Lautstärke und danach wieder zurück – nur, wenn niemand inzwischen selbst gedreht hat. Player ohne
