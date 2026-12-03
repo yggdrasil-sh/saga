@@ -1090,6 +1090,30 @@ def part_theme_muster():
     falsch = [(x, raum_schnell.erkennen(x)) for x in ("Das neue Theme", "Mein Lieblings-Theme", "Das alte Theme")
               if raum_schnell.erkennen(x) is not None]
     ok(f"Theme: beschreibende Woerter vor 'Theme' beansprucht der Schnellweg nicht (3064) ({falsch})", not falsch, falsch)
+    # Pruefung 3064: Stichwort + beschreibendes Wort -> gar nicht beansprucht (weder Theme noch HA noch Liste/Timer)
+    falsch = [(x, raum_schnell.erkennen(x)) for x in ("Mach das neue Design an", "Schalte das andere Design ein",
+              "Mein Lieblings-Theme an", "Mein Lieblings-Design an", "Mach das Lieblingsdesign an", "Mach das neues Design an")
+              if raum_schnell.erkennen(x) is not None]
+    ok(f"Theme: 'Mach das neue Design an' u. a. gehen an die KI, nicht an Home Assistant (3064) ({falsch})", not falsch, falsch)
+    soll = {"Das Dark-Theme": {"art": "theme", "theme": "dunkel", "vage": False},
+            "Mach das Light an": {"art": "ha", "ziel": "das Light", "an": True},
+            "Küchenlicht aus": {"art": "ha", "ziel": "Küchenlicht", "an": False}}
+    falsch = [(x, raum_schnell.erkennen(x)) for x, e in soll.items() if raum_schnell.erkennen(x) != e]
+    ok(f"Theme/HA: Dark-Theme bleibt Theme, Light und Kuechenlicht bleiben HA (3064) ({falsch})", not falsch, falsch)
+    # Kreuzprodukt: kein Satz mit Theme-Stichwort landet im HA-Erkenner
+    saetze = set()
+    for verb in ("", "Mach ", "Mache ", "Schalte ", "Schalt ", "Stell ", "Knips ", "Dreh ", "Aktiviere ", "Bitte mach "):
+        for art in ("", "das ", "den ", "die ", "mein ", "dein ", "unser "):
+            for wort in ("neue", "neues", "andere", "anderes", "alte", "Lieblings", "blaue", "schöne", "Sayuri", "Dark",
+                         "Pergament", "Blau", "nächste", "vorige", "Kino", "Wohnzimmer"):
+                for st in ("Theme", "Design", "Darstellung", "Farbschema"):
+                    for ende in (" an", " ein", " aus", ""):
+                        for trenn in (" ", "-"):
+                            saetze.add(f"{verb}{art}{wort}{trenn}{st}{ende}")
+                saetze.add(f"{verb}{art}{wort}design an")
+                saetze.add(f"{verb}{art}{wort}theme aus")
+    falsch = sorted(x for x in saetze if (raum_schnell.erkennen(x) or {}).get("art") == "ha")
+    ok(f"Theme/HA: {len(saetze)} Saetze mit Theme-Stichwort, keiner geht an Home Assistant (3064) ({falsch[:8]})", not falsch, len(falsch))
     falsch = [(x, raum_schnell.erkennen(x)) for x, soll in BITTE_KOMMA if raum_schnell.erkennen(x) != soll]
     ok(f"Schnellweg: Komma vor 'bitte' am Satzende bei Listen, Timer und Uhrzeit ({falsch})", not falsch, falsch)
     e1, e2 = raum_schnell.erkennen("Setz Sayuri auf die Einkaufsliste"), raum_schnell.erkennen("Setz Theme auf die Einkaufsliste")

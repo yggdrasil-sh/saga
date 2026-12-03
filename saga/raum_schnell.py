@@ -177,6 +177,7 @@ _TIMER = [
 # --- Theme (3049) ------------------------------------------------------------------------------------------------------
 _TH_ART = r"(?:(?:das|den|die|dein|mein|zum|zur|auf|zu|wieder|zurück|zurueck)\s+)*"
 _TH_MARK = r"(?:theme|design|darstellung|farbschema)"
+_TH_STICHWORT = ("theme", "design", "darstellung", "farbschema")     # dieselben Woerter fuer _ha_erkennen (3064)
 _TH_VERB = (r"(?:wechsle|wechsel|stell|stelle|setz|setze|ändere|aendere|schalte|schalt|mach|mache|nimm|nutze|nutz|verwende|"
             r"wähle|waehle|geh|gehe)")
 _TH_NAME2 = r"[^\s,?]+(?:\s+[^\s,?]+)?"
@@ -221,15 +222,21 @@ normale normalen gewohnte gewohnten richtige richtigen""".split())
 _THEME_WORT_STICH = dict(_THEME_WORT, dark="dunkel", light="hell")
 
 
+# Markierung (3064, Pruefung): Satz mit Stichwort und beschreibendem Wort -> erkennen() gibt sofort None (an die KI);
+# weder Theme noch ein anderes Muster (Timer, Liste, Home Assistant) darf ihn danach noch beanspruchen
+_AN_DIE_KI = "an-die-ki"
+
+
 def _theme_name(roh):
-    """Frei gesagter Name (mit Stichwort) -> Theme-id, "" (unbekannt, aber ein Name) oder None (kein Name: weiter/KI)."""
+    """Frei gesagter Name (mit Stichwort) -> Theme-id, "" (unbekannt, aber ein Name), _AN_DIE_KI (beschreibend: "neue",
+    "Lieblings-") oder None (kein Name: weiter mit den anderen Mustern, z. B. "Setz Theme auf die Einkaufsliste")."""
     w = [x for x in _woerter(roh) if x not in _NUR_ARTIKEL and x != "theme"]
     if len(w) > 1 and w[-1] in ("um", "an", "ein"):
         w = w[:-1]                              # "Stell das Theme auf Sayuri um", "Theme Sayuri an"
-    if not w or len(w) > 2 or len(roh) > 30 or any(x in _STOPP or x in _TH_FUELLER or "liste" in x for x in w):
+    if not w or len(w) > 2 or len(roh) > 30 or any(x in _STOPP or "liste" in x for x in w):
         return None
-    if any(x in _TH_BESCHREIBUNG or x.startswith("lieblings") for x in w):
-        return None
+    if any(x in _TH_FUELLER or x in _TH_BESCHREIBUNG or x.startswith("lieblings") for x in w):
+        return _AN_DIE_KI
     return _THEME_WORT_STICH.get(w[0], "") if len(w) == 1 else ""
 
 
@@ -244,6 +251,8 @@ def _theme_erkennen(s):
             th = _theme_name(g["u"])
             if th is None:
                 continue
+            if th == _AN_DIE_KI:
+                return _AN_DIE_KI
             return {"art": "theme", "theme": th or None, "vage": False}
         n = (g.get("n") or {"dark": "dunkel", "light": "hell"}.get((g.get("m") or "").casefold(), "")).casefold()
         th = _THEME_WORT.get(n)
@@ -285,8 +294,8 @@ def _ha_erkennen(s):
         w = _woerter(z)
         if not w or len(w) > HA_ZIEL_WOERTER or len(z) > 60 or re.search(r"[,?:;\"„“]", z):
             return None
-        if any(x in _STOPP or x in ("und", "sowie", "plus", "theme", "timer", "liste") for x in w):
-            return None
+        if any(x in _STOPP or x in ("und", "sowie", "plus", "timer", "liste") or x.endswith(_TH_STICHWORT) for x in w):
+            return None                         # 3064: Theme-Stichwort (auch "Lieblingsdesign") ist nie ein HA-Ziel
         if all(x in HA_FUELL for x in w):
             return None
         return {"art": "ha", "ziel": z, "an": HA_AN[m.group("r").casefold()]}
@@ -349,6 +358,8 @@ def erkennen(text):
         return None                             # eine Frage ist keine Bitte zum Schreiben/Timer
     # Theme (3049) vor Timer und Listen: "Setz das Theme auf Sayuri" passt sonst auf das Listenmuster (Liste "Sayuri")
     th = _theme_erkennen(s)
+    if th == _AN_DIE_KI:
+        return None                             # 3064: beschreibendes Wort mit Stichwort ("Mach das neue Design an")
     if th:
         return th
     # Timer vor den Listen: "Setz einen Timer auf 5 Minuten" passt sonst auf das Listenmuster (Liste "5 Minuten")
