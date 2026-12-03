@@ -1045,6 +1045,9 @@ TH_TREFFER = [
     ("Schalte auf Sayuri um", "sayuri", False), ("Schalte um auf Sayuri", "sayuri", False), ("Wechsle auf Pergament um", "pergament", False),
     ("Stell auf Dunkel um", "dunkel", False), ("Das Saga-Theme", "saga", False), ("Das Pergament-Theme", "pergament", False),
     ("Das Saga-Theme, bitte.", "saga", False),
+    # 3064: "dark"/"light" nur mit Stichwort
+    ("Das Dark-Theme", "dunkel", False), ("Dark-Theme", "dunkel", False), ("Nimm das Dark-Theme", "dunkel", False),
+    ("Theme Dark", "dunkel", False), ("Stell das Theme auf Dark", "dunkel", False), ("Das Light-Theme", "hell", False),
 ]
 # Komma vor "bitte" gilt fuer alle Schnellweg-Muster gleich (Nachtrag 3049)
 BITTE_KOMMA = [
@@ -1069,6 +1072,9 @@ TH_AN_DIE_KI = [
     "Mach Sayuri an, bitte und sag mir die Uhrzeit", "Theme: Pergament und die Uhrzeit", "Theme:", "Bitte", "Bitte, bitte",
     "Das Saga-Theme?", "Das Saga-Theme gefällt mir", "Das Design", "Das Theme", "Schalte auf Sayuri um und mach das Licht an",
     "Was ist das Saga-Theme, bitte?", "Schalte um", "Schalte auf Sayuri um?",
+    # 3064: beschreibende Woerter sind kein Name (an die KI), "dark"/"light" ohne Stichwort kein Theme
+    "Das neue Theme", "Mein Lieblings-Theme", "Mein Lieblingstheme", "Das alte Theme", "Mach das neue Theme an",
+    "Das neue Theme, bitte.", "Stell das Theme auf das neue", "Wechsle zum vorigen Theme", "Mach das Light an", "Mach Dark an",
 ]
 
 
@@ -1081,6 +1087,9 @@ def part_theme_muster():
     ok(f"Theme: {len(TH_UNBEKANNT)} unbekannte Namen mit Stichwort -> Hinweis (theme None) ({falsch})", not falsch, falsch)
     falsch = [(x, raum_schnell.erkennen(x)) for x in TH_AN_DIE_KI if (raum_schnell.erkennen(x) or {}).get("art") == "theme"]
     ok(f"Theme: {len(TH_AN_DIE_KI)} Gegenbeispiele sind kein Theme-Wechsel ({falsch})", not falsch, falsch)
+    falsch = [(x, raum_schnell.erkennen(x)) for x in ("Das neue Theme", "Mein Lieblings-Theme", "Das alte Theme")
+              if raum_schnell.erkennen(x) is not None]
+    ok(f"Theme: beschreibende Woerter vor 'Theme' beansprucht der Schnellweg nicht (3064) ({falsch})", not falsch, falsch)
     falsch = [(x, raum_schnell.erkennen(x)) for x, soll in BITTE_KOMMA if raum_schnell.erkennen(x) != soll]
     ok(f"Schnellweg: Komma vor 'bitte' am Satzende bei Listen, Timer und Uhrzeit ({falsch})", not falsch, falsch)
     e1, e2 = raum_schnell.erkennen("Setz Sayuri auf die Einkaufsliste"), raum_schnell.erkennen("Setz Theme auf die Einkaufsliste")

@@ -21,6 +21,8 @@ Nebensaetze, zweite Bitten ("und sag mir ..."), Pronomen statt Eintraegen, unbek
 erst in raum_ki unter den Freigaben des Displays aufgeloest (liste_finden); unbekannt oder mehrdeutig -> ebenfalls KI.
 Theme (3049): Namen nur aus THEMES. Ein unbekannter Name geht nur dann an die Antwort "kenne ich nicht" (theme None), wenn
 das Wort Theme/Design/Darstellung/Farbschema im Satz steht ("Theme Blau"); sonst an die KI ("Mach Licht an" ist kein Theme).
+Mit Stichwort gelten auch "dark"/"light" ("Das Dark-Theme"); beschreibende Woerter ("Das neue Theme", "Mein Lieblings-Theme")
+sind kein Name und gehen an die KI (3064).
 "Mach es hell/dunkel" ist vage (Licht?): raum_ki gibt es an die KI, wenn das Display Home-Assistant-Aktionen hat.
 Home Assistant (2962): erkennen() liefert nur das gesagte Ziel und an/aus; raum_ki loest es unter den freigegebenen Aktionen
 DIESES Displays auf (ha_finden: eindeutig, sonst KI). Ziele mit Pronomen, "alles", Nebensatz oder "und" -> None.
@@ -208,6 +210,15 @@ _THEME = [
                 re.I), False),
 ]
 _TH_FUELLER = frozenset("mal doch auch noch schnell anders neu neues nochmal bitte mein meine dein deine unser unsere".split())
+# Woerter vor "Theme", die keinen Namen nennen, sondern beschreiben (3064): "Das neue Theme", "Mein Lieblings-Theme",
+# "Das alte Theme" -> kein Hinweis "kenne ich nicht", sondern an die KI (die kennt Verlauf und Vorlieben eher als ein Muster)
+_TH_BESCHREIBUNG = frozenset("""neue neuen neuer neueste neuesten alte alten altes alter vorige vorigen voriges vorherige
+vorherigen vorheriges letzte letzten letztes naechste naechsten naechstes nächste nächsten nächstes andere anderen anderes
+anderer aktuelle aktuellen aktuelles jetzige jetzigen bisherige bisherigen gleiche gleichen selbe selben schoene schoenen
+schöne schönen schoenste schönste beste besten liebste liebsten lieblings liebling übliche üblichen uebliche ueblichen
+normale normalen gewohnte gewohnten richtige richtigen""".split())
+# Nur mit Stichwort (3064): "Das Dark-Theme", "Light-Theme". Nicht in _THEME_WORT, weil "Mach das Light an" Licht meint.
+_THEME_WORT_STICH = dict(_THEME_WORT, dark="dunkel", light="hell")
 
 
 def _theme_name(roh):
@@ -217,7 +228,9 @@ def _theme_name(roh):
         w = w[:-1]                              # "Stell das Theme auf Sayuri um", "Theme Sayuri an"
     if not w or len(w) > 2 or len(roh) > 30 or any(x in _STOPP or x in _TH_FUELLER or "liste" in x for x in w):
         return None
-    return _THEME_WORT.get(w[0], "") if len(w) == 1 else ""
+    if any(x in _TH_BESCHREIBUNG or x.startswith("lieblings") for x in w):
+        return None
+    return _THEME_WORT_STICH.get(w[0], "") if len(w) == 1 else ""
 
 
 def _theme_erkennen(s):

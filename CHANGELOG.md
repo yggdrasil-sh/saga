@@ -890,6 +890,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Behoben
 - **Raumdisplay: Namensfeld der HA-Freigaben mit Breite und sichtbarem Label (3081):** In Einstellungen › Raumdisplays › Home Assistant war das Namensfeld jeder freigegebenen Zeile zu einem winzigen Quadrat geschrumpft (die Checkbox-Regel galt für alle Eingaben). Die Regel gilt jetzt nur noch für Checkboxen und Radios; das Feld hat volle Zeilenbreite und das sichtbare Label „Name auf dem Display“.
+- **Raumdisplay: Schnellweg bei „Dark-Theme“ und beschreibenden Wörtern (3064, aus der Prüfung von 3049):** „Das Dark-Theme“
+  stellt Dunkel ein, „Das Light-Theme“ Hell (nur zusammen mit Theme/Design; „Mach das Light an“ bleibt Licht). „Das neue
+  Theme“, „Mein Lieblings-Theme“, „Das alte Theme“ und ähnliche Sätze nennen keinen Namen: Der Schnellweg beansprucht sie
+  nicht mehr mit „Das Theme kenne ich nicht“, sie gehen an die KI. Home Assistant im Schnellweg unverändert. Keine Migration.
 - **Raumdisplay: alter Standardname und gleichzeitiges Umbenennen (3077, aus der Prüfung von 3056):** Displays, die vor
   3056 ohne Namen gekoppelt wurden, heißen intern „Raumdisplay“; mit Raum zeigt das Display jetzt nur den Raum („Küche“
   statt „Raumdisplay · Küche“). Es gilt genau dieser frühere Standardwert (nur auf Deutsch vergeben), ähnliche oder frei
