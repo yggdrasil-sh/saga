@@ -1213,6 +1213,7 @@ Kontingent-Einheit kostet ein Treffer nicht. Die Antwort hat dieselbe Form wie o
 | „Wie spät ist es?“, „Wie viel Uhr ist es?“ | Uhrzeit in der Zeitzone des Servers (`TIMEZONE`, wie im KI-Kontext) |
 | „Stell einen Timer auf eine Minute“, „Timer 5 Minuten für Nudeln“, „Timer auf anderthalb Stunden“, „Fünf-Minuten-Timer“ | wie `timer`: `client_actions` `{"art": "timer", "name", "sekunden"}` (ohne Namen `""`, das Display sagt dann „Dein Timer ist abgelaufen“), 1 s bis 24 h |
 | „Mach das Licht in der Küche an“, „Schalte das Küchenlicht aus“, „Licht aus“, „Küchenlicht einschalten“ (2962) | schaltet eine freigegebene Aktion dieses Displays mit Dienst `turn_on` bzw. `turn_off` (Szenen: nur an). Das Ziel muss eindeutig zu einer Entität passen (Wörter des Ziels im Namen der Aktion, auch als Teil eines zusammengesetzten Worts); mehrdeutig oder unbekannt → Modell. Antwort „Das Licht in der Küche ist an.“, Karte `aktion` (mit Rückgängig, wenn die Gegen-Aktion freigegeben ist); passt die Entität, ist aber nur die andere Richtung freigegeben: „Das darf ich hier nicht schalten.“; antwortet HA nicht: „Home Assistant antwortet nicht.“ |
+| „Pause“, „Weiter“, „Lauter“, „Mach die Musik leiser“, „Nächstes Lied“, „Vorheriges Lied“ (3051; auch en/es) | steuert den Player, der gerade spielt (bei „Weiter“ den pausierten), bei mehreren den im Raum, sonst Rückfrage; Antwort z. B. „Musik ist pausiert.“, `art: medien`, `ki: false` (bei der Rückfrage `ki: true`). Nur mit freigegebenen Playern, sonst wie bisher; siehe „Jetzt läuft“ |
 | „Mach Sayuri an“, „Theme Pergament“, „Zurück auf Hell“, „Saga-Theme“, „Mach es dunkel“ (3049) | setzt `theme` dieses Displays (hell, dunkel, saga, sayuri, pergament; sonst nichts, nie ein anderes Display, nie bei gesperrtem Display); Antwort „Das Theme Sayuri ist an.“ mit `zustand_neu: true` (das Display holt `/zustand` sofort), `ki: false`. Unbekannter Name mit „Theme“/„Design“: Hinweis mit den Namen. „Mach es dunkel/hell“ geht an die KI, wenn das Display Home-Assistant-Aktionen hat |
 
 Die Liste wird nur unter den Freigaben dieses Displays gesucht (genauer Name, sonst „Einkaufsliste“ → „Einkauf“;
@@ -1412,6 +1413,65 @@ Knopf: nur eine freigegebene Aktion **dieses** Displays (die ID eines anderen Di
 `raum_ha_aus` ohne eingerichtete Anbindung, 502 `raum_ha_fehler` mit ehrlichem Satz in `error` und `sagen`; zählt zum
 Schreib-Limit des Displays (`raum_zu_viele`). Rückgängig über `POST /api/raum/v1/rueckgaengig` (`wirkung: "ha"`) führt die
 Gegen-Aktion aus, wenn sie in diesem Moment noch freigegeben ist (sonst 410).
+
+**Jetzt läuft – Mediensteuerung (3051):** Meldet das Display `kann=ha,medien`, liefert `/zustand` zusätzlich `medien`: die
+Player dieses Displays (jede freigegebene `media_player`-Entität, als Anzeige **oder** Aktion, je Entität einmal). Wer einen
+Player für ein Display freigibt, gibt damit auch die Wiedergabe-Steuerung frei (Medien-Steuerung gilt als harmlos); die
+Sperrliste und die Gruppenprüfung bleiben unverändert, Ein/Aus, `play_media` und Quellenwahl gibt es nie. Mit `medien`
+entfallen in `aktionen` die Medien-Knöpfe (play, pause, weiter, zurück, lauter, leiser, stop) und in `ha_anzeigen` die
+Player – Ein/Aus-Knöpfe bleiben. Ohne `medien` in `kann` ändert sich nichts (ältere Displays).
+
+```
+GET  /api/raum/v1/zustand?kann=ha,medien
+→ {…, "medien": [{"id": "a1b2c3d4", "name": "Wohnzimmer", "erreichbar": true, "zustand": "playing",
+                  "titel": "…", "kuenstler": "…", "album": "…", "serie": "", "staffel": null, "folge": null, "app": "Navidrome",
+                  "funktionen": ["abspielen", "pausieren", "naechste", "vorherige", "lauter", "leiser"],
+                  "lautstaerke": 0.4, "stumm": false, "position": 50.0, "dauer": 213.0, "cover": "0f3c9a1b2d4e"}]}
+POST /api/raum/v1/medien/{id}/befehl {"befehl": "abspielen|pausieren|naechste|vorherige|lauter|leiser"}   → {"ok": true}
+GET  /api/raum/v1/medien/{id}/cover?v=<cover aus /zustand>   → Bild (jpeg, png, webp oder gif)
+POST /api/raum/v1/ducking {"an": true|false}   → {"ok": true, "aktiv": true|false}
+```
+
+`id` ist die Kennung einer Freigabe (nie die Entität). `funktionen` stammt aus `supported_features` (Bitmaske von
+`MediaPlayerEntityFeature`) und ist genau das, was Saga auch ausführt; ein anderer Befehl → 409
+`raum_medien_nicht_unterstuetzt` ohne Dienstaufruf. `position` gilt zum Zeitpunkt der Antwort (bei `playing` aus
+`media_position`/`media_position_updated_at` fortgeschrieben), `position` und `dauer` fehlen (`null`), wenn HA sie nicht
+liefert; das Display zählt bei `playing` selbst weiter. `zustand` ist der HA-Rohwert (`playing`, `paused`, `idle`, `off`,
+`unavailable` …). Werte je Konto und Entität 4 s zwischengespeichert, nach einem Befehl verworfen. Befehl: unbekannte oder
+fremde `id` → 404 `raum_nicht_gefunden`, 409 `raum_ha_aus`, 502 `raum_ha_fehler`; zählt zum Schreib-Limit.
+
+**Cover:** Das Display erreicht HA nicht – Saga holt `entity_picture` über die gepinnte Verbindung und liefert das Bild aus. Nur
+relative Pfade auf dem eigenen HA (`/api/media_player_proxy/…`, `/api/image_proxy/…`, `/api/image/serve/…`, `/local/…`,
+`/media/…`; keine fremde Adresse, kein `//`, kein `..`), keine Weiterleitung, höchstens 1 MiB, Typ nach den ersten Bytes (kein
+SVG, kein HTML), 5 Minuten zwischengespeichert, höchstens 30 Bilder je Display und Minute; sonst 404 `raum_kein_cover`.
+`cover` in `/zustand` ist nur eine kurze Kennung (nie der Pfad, der enthält einen Token von HA).
+
+**Sprache:** „Pause“, „weiter“, „lauter“, „leiser“, „nächstes Lied“, „vorheriges Lied“ (und Varianten, auch auf Englisch
+und Spanisch: „pause the music“, „resume“, „louder“, „next song“, „pausa“, „sube el volumen“, „siguiente canción“) laufen über
+den Schnellweg (`art: medien`) und als Werkzeug `medien` (Befehl und optional der Name eines Players) der KI. **Stillschweigende
+Wahl** (ohne Ortsangabe): der Player, der gerade spielt (bei „weiter“ der pausierte); spielen mehrere, der im Raum des Displays –
+HA-Bereich des Players (`POST /api/template` mit `area_name()`, braucht einen Admin-Token) **exakt** gleich dem Raumnamen des
+Displays (normalisiert: Groß/Klein, Umlaute, Leerzeichen; kein Teilstring, kein Raten über den Namen); ist der Bereich unbekannt,
+fragt Saga kurz nach („Welchen Player meinst du: A oder B?“, `ki: true`, das Display hört im Folgemodus weiter zu). **Ausdrücklich
+genannt** („Pause im Wohnzimmer“, „lauter auf dem Apple TV“, `pause in the kitchen`): jeder Player **dieses Displays**, dessen Name
+oder HA-Bereich zum Genannten passt – auch ohne bekannten Bereich; mehrdeutig → der spielende, sonst Rückfrage; steht nichts Passendes
+in den Freigaben dieses Displays: „X ist hier nicht freigegeben.“ (nicht Freigegebenes bleibt gesperrt). Gibt es keine Player oder ist
+bei „Pause“/„weiter“ nichts am Spielen, geht der Satz wie bisher an die KI; „lauter“ usw. sagen „Gerade läuft nichts.“ Das Werkzeug
+gibt dem Modell nie Titel oder Texte aus HA.
+
+**Ducking:** Beim Wake Word und beim Antippen des Mikros meldet das Display `POST /ducking {"an": true}` (alle 15 s erneut,
+solange Zuhören, Denken und Antwort laufen), nach dem Ende der Antwort `{"an": false}`. Saga antwortet sofort; ein Hintergrundfaden
+beruehrt **nur spielende, für dieses Display freigegebene Player im selben HA-Bereich wie das Display** (Bereich des Players per
+Template, Raumname des Displays exakt gleich; Bereich oder Raum unbekannt → nichts). Mit `volume_level` und `VOLUME_SET`: `volume_set`
+auf 30 % (mindestens 5 %, nie lauter als vorher), alter Wert gemerkt. **Ohne** `volume_level` (z. B. Apple TV): `media_pause`, wenn
+`PAUSE` und `PLAY` in `supported_features` stehen und er `playing` war; danach `media_play`. Nie schrittweise `volume_up/down`. Zurück
+am Ende der Antwort – Lautstärke nur, wenn sie noch der von Saga gesetzte Wert ist, Wiedergabe nur, wenn der Player noch `paused` ist
+(sonst hat jemand selbst eingegriffen). Sicherheitsnetz: spätestens 45 s nach der letzten Meldung; die Merker stehen zusätzlich in den
+Display-Einstellungen (`duck`), ein Neustart von Saga stellt sie beim Start zurück; ist HA nicht erreichbar, versucht Saga es alle 30 s
+(höchstens eine Stunde). Entkoppeln, Sperren und Konto löschen stellen sofort zurück. Zwei Schalter je Display (Standard an), beide in
+`/zustand` und `GET /api/raum/v1/einstellungen`: `ducking` (Musik leiser stellen) und `ducking_pause` (Player ohne Lautstärkeregelung
+pausieren), Besitzer `GET/PUT /api/settings/raum/{id}/ducking` bzw. `…/ducking_pause`; sind beide aus, antwortet `POST /ducking` mit
+`aktiv: false`. Das Display ruft für die spätere lokale Wiedergabe den Haken `Sprachkette.lokales_ducking(an)`.
 
 ### 15.8 Admin und Betrieb (Kurzfassung)
 

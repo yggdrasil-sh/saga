@@ -66,6 +66,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `push_relais_weg.py` | `SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640` (Fake-Relais der Reihe); **ohne Server** (`UMG_SERVER=0`, s. u.) |
   | `raumdisplay_sprache.py` | `SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298` (Attrappe der Anthropic-API, startet die Reihe); das Paket `anthropic` muss im venv liegen oder über `UMG_PYX` (Reihe) und `UMG_SENV="PYTHONPATH=…"` (Server) kommen |
   | `raumdisplay_ha.py` | `SAGA_HA_TEST_PUBLIC=127.0.0.3` (diese Loopback-Adresse gilt für die HA-Anbindung als öffentlich; die HA-Attrappe startet die Reihe selbst auf 127.0.0.1) |
+  | `raumdisplay_medien.py`, `raumdisplay_medien_ha.py` | `SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3` (kurze Zeiten fürs Ducking, 3051); die zweite Reihe startet ein echtes Home Assistant (siehe unten) |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –
   die Reihen lesen sie selbst (z. B. `GAP`, `FR_PORT`, Grenzen).
@@ -101,3 +102,16 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
 - Weitere Reihen mit den Werkzeugen von saga-test: `backup_extern.py`/`backup_persoenlich.py` (`age` aus `UMG_GOBIN`
   im PATH), `browser_geraetegrenze.py` mit `UMG_PYX=$UMG_PWLIB`, Suche mit `pg_trgm` (Server-Log ohne
   „Suche ohne Trigramm-Index“, Zeile am Ende des Logs).
+
+## Echtes Home Assistant (`ha_test.sh`, 3051)
+
+`tools/testumgebung/ha_test.sh start|stop|weg|token|url|status` startet auf der Testmaschine ein echtes Home Assistant
+(`ghcr.io/home-assistant/home-assistant:stable`, podman) mit der **demo**-Integration: mehrere `media_player` mit echten
+`supported_features` (Musik, YouTube, Netflix; mit und ohne Lautstärke, Vor/Zurück) und ein Universal-Player mit `unique_id`
+(lässt sich einem Bereich zuweisen). Onboarding, Benutzer und langlebiger Token laufen automatisch; der Token liegt nur in
+`/srv/saga-test/state/ha-test.token` (0600) und wird nie ausgegeben (`ha_test.sh token` nennt nur den Pfad). Der Container nutzt
+das Netz des Aufrufers (`--network host`) und HA bindet nur an `127.0.0.1:18123` (`HA_TEST_PORT`) – im Namensraum einer Reihe also
+nur dort; kein Zugriff aus dem Heimnetz. In einem Namensraum (`ip netns exec`) hängt das Skript cgroup2 im privaten
+Mount-Namensraum wieder ein (sonst „Cgroups v1 not supported“). Die Reihe `raumdisplay_medien_ha.py` startet und entfernt das HA
+selbst; ohne podman oder ohne Image meldet sie `SKIP`. Die Demo-Cover liegen im Netz – ohne Internet im Namensraum liefert HA
+kein Bild (die Reihe prüft dann nur den sauberen 404).

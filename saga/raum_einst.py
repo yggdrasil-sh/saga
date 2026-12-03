@@ -23,6 +23,11 @@ GET /api/raum/v1/zustand (alle 30 s, raum_daten) traegt dazu (Bugs-DB 3018) die 
   ruhig      (3039) bool, Standard false: "Bewegung reduzieren" - das Display schaltet die Animationen seiner Darstellung ab
              (wie prefers-reduced-motion). Gespeichert als einstellungen["ruhig"] (keine Migration), fehlt/ungueltig -> false.
              Besitzer: GET/PUT /api/settings/raum/{id}/ruhig -> {ruhig}.
+  ducking    (3051) bool, Standard true: beim Wake Word stellt Saga den spielenden Player (Home Assistant) im Raum leiser und danach
+             zurueck (saga.raum_medien). Gespeichert als einstellungen["ducking"] (keine Migration), fehlt/ungueltig -> true.
+             Besitzer: GET/PUT /api/settings/raum/{id}/ducking -> {ducking}. /zustand und /einstellungen liefern es mit.
+  ducking_pause (3051) bool, Standard true: Player ohne Lautstaerke-Angabe (volume_level) im Raum werden beim Zuhoeren pausiert und danach
+             fortgesetzt. einstellungen["ducking_pause"], Besitzer: GET/PUT /api/settings/raum/{id}/ducking_pause.
   helligkeit (3054) {an, min, max, nacht_von, nacht_bis}: Helligkeit automatisch anpassen (Lichtsensor, sonst Uhrzeit;
              nachts min, kurz heller bei Aktivierung/Beruehrung - das Display rechnet selbst). Standard aus, 10-100 %,
              Nacht 22:00-06:30; min/max 1-100 (min <= max), Zeiten "HH:MM". Gespeichert als einstellungen["helligkeit"]
@@ -66,6 +71,16 @@ def _theme(e):
 
 def _folge(e):
     v = e.get("folgemodus") if isinstance(e, dict) else None
+    return v if isinstance(v, bool) else True
+
+
+def _ducking(e):
+    v = e.get("ducking") if isinstance(e, dict) else None
+    return v if isinstance(v, bool) else True
+
+
+def _ducking_pause(e):
+    v = e.get("ducking_pause") if isinstance(e, dict) else None
     return v if isinstance(v, bool) else True
 
 
@@ -259,6 +274,68 @@ async def api_folge_put(did: int, request: Request):
     return JSONResponse({"folgemodus": b["folgemodus"]}, headers=_NO_STORE)
 
 
+@router.get("/api/settings/raum/{did}/ducking")
+def api_ducking_get(did: int, request: Request):
+    """-> {ducking}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse({"ducking": _ducking(e)}, headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/ducking")
+async def api_ducking_put(did: int, request: Request):
+    """{ducking: bool} -> wie GET. Nur dieser Schluessel (jsonb ||)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if not b or set(b) != {"ducking"} or not isinstance(b["ducking"], bool):
+        return _bad(t("ungültige Anfrage"))
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps({"ducking": b["ducking"]}), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse({"ducking": b["ducking"]}, headers=_NO_STORE)
+
+
+@router.get("/api/settings/raum/{did}/ducking_pause")
+def api_ducking_pause_get(did: int, request: Request):
+    """-> {ducking_pause}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse({"ducking_pause": _ducking_pause(e)}, headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/ducking_pause")
+async def api_ducking_pause_put(did: int, request: Request):
+    """{ducking_pause: bool} -> wie GET. Nur dieser Schluessel (jsonb ||)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if not b or set(b) != {"ducking_pause"} or not isinstance(b["ducking_pause"], bool):
+        return _bad(t("ungültige Anfrage"))
+
+    def schreiben():
+        with _db() as c, c:
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps({"ducking_pause": b["ducking_pause"]}), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse({"ducking_pause": b["ducking_pause"]}, headers=_NO_STORE)
+
+
 @router.get("/api/settings/raum/{did}/ruhig")
 def api_ruhig_get(did: int, request: Request):
     """-> {ruhig}"""
@@ -368,14 +445,15 @@ async def api_display(dev: dict = Depends(raum_device)):
     return JSONResponse({"assistent": _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME, "wake_word": a["wake_word"],
                          "wake_word_standard": a["wake_word_standard"], "sprache": a["sprache"],
                          "theme": a["theme"], "folgemodus": _folge(e), "ruhig": _ruhig(e),
-                         "helligkeit": _hell(e)}, headers=_NO_STORE)
+                         "ducking": _ducking(e), "ducking_pause": _ducking_pause(e), "helligkeit": _hell(e)}, headers=_NO_STORE)
 
 
 def _zustand(dev):
     """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent."""
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
     return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0], "theme": _theme(e),
-            "folgemodus": _folge(e), "ruhig": _ruhig(e), "helligkeit": _hell(e), "layout": raum_layout.layout(e)}
+            "folgemodus": _folge(e), "ruhig": _ruhig(e), "ducking": _ducking(e), "ducking_pause": _ducking_pause(e), "helligkeit": _hell(e),
+            "layout": raum_layout.layout(e)}
 
 
 raum_daten.zustand_zusatz(_zustand)

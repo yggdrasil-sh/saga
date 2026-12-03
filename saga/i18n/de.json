@@ -6398,5 +6398,22 @@
  "Entfernt am {datum}": "Entfernt am {datum}",
  "Abgehakte Punkte morgens aufräumen": "Abgehakte Punkte morgens aufräumen",
  "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.": "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.",
- "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie."
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.",
+ "Gerade läuft nichts.": "Gerade läuft nichts.",
+ "Welchen Player meinst du: {namen}?": "Welchen Player meinst du: {namen}?",
+ "{a} oder {b}": "{a} oder {b}",
+ "{name} ist pausiert.": "{name} ist pausiert.",
+ "{name} spielt weiter.": "{name} spielt weiter.",
+ "Nächster Titel auf {name}.": "Nächster Titel auf {name}.",
+ "Vorheriger Titel auf {name}.": "Vorheriger Titel auf {name}.",
+ "{name} ist lauter.": "{name} ist lauter.",
+ "{name} ist leiser.": "{name} ist leiser.",
+ "Das kann {name} nicht.": "Das kann {name} nicht.",
+ "Das kann dieser Player nicht.": "Das kann dieser Player nicht.",
+ "Kein Bild.": "Kein Bild.",
+ "Musik beim Zuhören leiser stellen": "Musik beim Zuhören leiser stellen",
+ "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.": "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.",
+ "Player ohne Lautstärkeregelung pausieren": "Player ohne Lautstärkeregelung pausieren",
+ "Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.": "Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.",
+ "{name} ist hier nicht freigegeben.": "{name} ist hier nicht freigegeben."
 }

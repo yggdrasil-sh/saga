@@ -250,7 +250,7 @@ def run():
     ok("... assistent/tonfall bleiben daneben erhalten", e.get("assistent") == "Marin" and e.get("tonfall") == "locker" and e.get("sprache") == "th", e)
     s, d, _ = call("GET", "/api/raum/v1/einstellungen", t1)
     ok(f"Display: GET /api/raum/v1/einstellungen ({s}, {d})",
-       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th", "theme": "hell", "folgemodus": True, "ruhig": False,
+       s == 200 and d == {"assistent": "Marin", "wake_word": "Hey Marin", "wake_word_standard": "Hey Marin", "sprache": "th", "theme": "hell", "folgemodus": True, "ruhig": False, "ducking": True, "ducking_pause": True,
                        "helligkeit": {"an": False, "min": 10, "max": 100, "nacht_von": "22:00", "nacht_bis": "06:30"}}, d)
     s, z, _ = call("GET", "/api/raum/v1/zustand", t1)
     ok(f"Display: /zustand liefert sprache und assistent (3018) ({s}, {z.get('sprache')}, {z.get('assistent')})",

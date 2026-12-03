@@ -11,6 +11,8 @@ GET /api/raum/v1/zustand?kann=ha (raum_daten.zustand_zusatz) - nur mit "ha" in k
                (erreichbar false). Gelesen wird nur die Entitaet einer auf DIESEM Display freigegebenen Aktion, nur lesend
                (SagaHa.zustand_aktion), eine Entitaet = ein HA-Aufruf, im selben Zwischenspeicher wie die Anzeigen.
   ha_anzeigen  [{id, name, art, zustand, einheit, erreichbar}]  freigegebene Anzeigen - Zustand und Einheit aus HA
+  Mit "medien" in kann (3051, saga.raum_medien) entfallen darin die Medien-Knoepfe (play/pause/weiter/zurueck/lauter/leiser/stop)
+  und die Player-Anzeigen: die Kachel "Jetzt laeuft" uebernimmt sie; Ein/Aus-Knoepfe bleiben.
   Nie Token, Adresse oder entity_id. Nach einer erfolgreichen Aktion (Knopf, Rueckgaengig, Sprache) wird der Wert der
   Entitaet verworfen (raum_ki.AKTION_HAKEN), das naechste /zustand liest neu. Werte je Konto und Entitaet ANZEIGE_S zwischengespeichert; antwortet HA nicht, fragt
   Saga fuer dieses Konto PAUSE_S nicht mehr (erreichbar: false), damit /zustand nicht an Zeitlimits haengt.
@@ -137,8 +139,11 @@ def zustand_ha(dev):
     if not (e.get("ha_aktionen") or e.get("ha_anzeigen")) or not raum_ki._ha_an(dev["uid"]):
         return {}
     knoepfe, gelesen = [], {}
+    medien = "medien" in (dev.get("kann") or ())            # 3051: die Kachel "Jetzt laeuft" uebernimmt Player (raum_medien)
     for x in raum_ki.ha_freigaben(dev):
         art = _art(x["entity_id"])
+        if medien and x["dienst"] in raum_ki.MEDIEN_DIENSTE:
+            continue
         if not x["id"] or x["dienst"].partition(".")[2] not in raum_ha.AKTIONEN.get(x["dienst"].partition(".")[0], ()):
             continue
         k = {"id": x["id"], "name": x["name"], "wirkung": raum_ki.ha_wirkung(x["dienst"]), "art": art, "zustand": "",
@@ -151,6 +156,8 @@ def zustand_ha(dev):
         knoepfe.append(k)
     anz = []
     for x in raum_ki.ha_anzeigen(dev):
+        if medien and _art(x["entity_id"]) == "media_player":
+            continue
         v = _anzeige(dev, x)
         anz.append({"id": x["id"], "name": x["name"], "art": _art(x["entity_id"]), "zustand": v["zustand"] if v else "",
                     "einheit": v["einheit"] if v else "", "erreichbar": v is not None})

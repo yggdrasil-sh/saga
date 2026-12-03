@@ -16,6 +16,8 @@ erkennen(text) -> Absicht oder None (None = an die KI):
   {"art": "ha", "ziel": "<wie gesagt>", "an": bool}                         Mach das Licht in der Kueche an, Schalte das
                                                                              Kuechenlicht aus, Licht aus, Kuechenlicht einschalten
                                                                              (2962; nur, wenn kein anderes Muster passt)
+  {"art": "medien", "befehl": "pausieren|weiter|naechste|vorherige|lauter|leiser"}   Pause, weiter, naechstes/vorheriges Lied,
+                                                                             lauter, leiser (3051; auch en und es, siehe unten)
 Grundsatz: lieber ein Satz zu viel an die KI als ein falscher Treffer. Jedes Muster muss den GANZEN Satz abdecken;
 Nebensaetze, zweite Bitten ("und sag mir ..."), Pronomen statt Eintraegen, unbekannte Zahlwoerter -> None. Die Liste wird
 erst in raum_ki unter den Freigaben des Displays aufgeloest (liste_finden); unbekannt oder mehrdeutig -> ebenfalls KI.
@@ -26,7 +28,7 @@ sind kein Name und gehen an die KI (3064).
 "Mach es hell/dunkel" ist vage (Licht?): raum_ki gibt es an die KI, wenn das Display Home-Assistant-Aktionen hat.
 Home Assistant (2962): erkennen() liefert nur das gesagte Ziel und an/aus; raum_ki loest es unter den freigegebenen Aktionen
 DIESES Displays auf (ha_finden: eindeutig, sonst KI). Ziele mit Pronomen, "alles", Nebensatz oder "und" -> None.
-Nur Deutsch (sprache "de"); andere Sprachen gehen immer an die KI."""
+Sonst nur Deutsch (sprache "de"); andere Sprachen gehen ausser den Medien-Saetzen immer an die KI."""
 import re
 import unicodedata
 
@@ -302,6 +304,125 @@ def _ha_erkennen(s):
     return None
 
 
+# --- Medien (3051): Pause, weiter, lauter, leiser, naechstes/vorheriges Lied ----------------------------------------------
+# Wortbasiert statt Muster: ein Satz zaehlt nur, wenn die Wortfolge (ohne Fuellwoerter und Artikel) genau eine der festen
+# Wendungen ist bzw. bei lauter/leiser JEDES Wort bekannt ist. Alles andere ("Mach das Licht leiser", "Pause fuer den Timer")
+# geht weiter wie bisher. Gilt in de, en und es; alles andere an Mustern in diesem Modul bleibt Deutsch.
+_M_TAB = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "á": "a", "é": "e", "í": "i", "ó": "o", "ú": "u", "ñ": "n"})
+_M_FUELL = {"de": "bitte mal doch schnell einfach kurz", "en": "please just quickly now", "es": "ya"}
+_M_ART = {"de": "der die das den dem des ein einen", "en": "the a an this that it", "es": "el la los las un una lo"}
+_M_OBJ = {"de": "musik wiedergabe lied song titel film serie video folge podcast hoerbuch fernseher tv",
+          "en": "music playback song track video movie show episode podcast tv",
+          "es": "musica reproduccion cancion video pelicula serie podcast tele television"}
+_M_NOMEN = {"de": "lied song titel track stueck kapitel folge video film musikstueck",
+            "en": "song track video episode movie chapter",
+            "es": "cancion pista capitulo episodio video"}
+_M_SPEC = {
+    "de": {"pausieren": ["pause", "pausiere", "pausier", "pausieren", "pausiere {o}", "pausier {o}", "{o} pausieren", "pause {o}",
+                         "{o} pause", "halt {o} an", "halte {o} an", "{o} anhalten", "wiedergabe stoppen"],
+           "weiter": ["weiter", "weiter geht", "weiter gehts", "weiterspielen", "fortsetzen", "abspielen", "play", "spiel weiter",
+                      "spiele weiter", "mach weiter", "mache weiter", "weiter abspielen", "{o} weiter", "{o} fortsetzen",
+                      "{o} weiterspielen", "spiel {o} weiter", "spiele {o} weiter", "mach {o} weiter", "setz {o} fort",
+                      "setze {o} fort", "{o} wieder abspielen"],
+           "naechste": ["naechstes {n}", "naechster {n}", "naechste {n}", "naechsten {n}", "spiel naechstes {n}",
+                        "spiel naechsten {n}", "spiele naechstes {n}", "zum naechsten {n}", "weiter zum naechsten {n}",
+                        "spring zum naechsten {n}", "springe zum naechsten {n}", "geh zum naechsten {n}",
+                        "{n} ueberspringen", "ueberspring {n}", "ueberspringe {n}", "skip", "skippe", "ueberspringen",
+                        "skip {n}", "{n} skippen"],
+           "vorherige": ["vorheriges {n}", "voriges {n}", "vorheriger {n}", "voriger {n}", "vorherige {n}", "vorige {n}",
+                         "letztes {n}", "spiel vorheriges {n}", "spiel voriges {n}", "spiele vorheriges {n}",
+                         "zum vorherigen {n}", "zurueck zum vorherigen {n}", "zum vorigen {n}", "zurueck zum vorigen {n}",
+                         "geh zum vorherigen {n}", "spring zum vorherigen {n}", "{n} zurueck", "zurueck {n}"]},
+    "en": {"pausieren": ["pause", "pause {o}", "{o} pause"],
+           "weiter": ["resume", "continue", "play", "unpause", "keep playing", "continue playing", "resume {o}", "continue {o}",
+                      "unpause {o}", "play {o}"],
+           "naechste": ["next {n}", "play next {n}", "skip", "skip {n}", "skip to next {n}", "next one", "skip one",
+                        "go to next {n}"],
+           "vorherige": ["previous {n}", "last {n}", "play previous {n}", "go to previous {n}", "go back {n}",
+                         "go back to previous {n}", "play last {n}", "previous one", "back one {n}"]},
+    "es": {"pausieren": ["pausa", "pausar", "pausa {o}", "pausar {o}", "pon pausa", "pon {o} en pausa", "{o} en pausa"],
+           "weiter": ["continua", "continuar", "sigue", "seguir", "reanuda", "reanudar", "continua {o}", "continuar {o}",
+                      "sigue {o}", "reanuda {o}", "reanudar {o}", "pon play", "dale al play"],
+           "naechste": ["siguiente {n}", "{n} siguiente", "proxima {n}", "{n} proxima", "salta", "saltar", "salta {n}",
+                        "saltar {n}", "pasa a siguiente {n}", "pon siguiente {n}", "pasa {n}"],
+           "vorherige": ["{n} anterior", "anterior {n}", "pon {n} anterior", "vuelve a {n} anterior", "vuelve {n} anterior",
+                         "pon anterior {n}"]},
+}
+
+
+def _m_phrasen(spec, obj, nomen):
+    out = {}
+    for befehl, wendungen in spec.items():
+        for w in wendungen:
+            if "{o}" in w:
+                out.update({w.format(o=o): befehl for o in obj.split()})
+            elif "{n}" in w:
+                out.update({w.format(n=n): befehl for n in nomen.split()})
+            else:
+                out[w] = befehl
+    return out
+
+
+_M_PHRASEN = {sp: _m_phrasen(spec, _M_OBJ[sp], _M_NOMEN[sp]) for sp, spec in _M_SPEC.items()}
+# lauter/leiser: nur Woerter aus "voll", genau eine Richtung (auf/ab), dazu ein Bezug (lauter/leiser selbst, Lautstaerke, Musik)
+_M_LAUT = {
+    "de": {"auf": "lauter hoch rauf herauf erhoehen erhoehe hoeher aufdrehen aufdrehe",
+           "ab": "leiser runter herunter senken senke reduzieren reduziere verringern verringere niedriger runterdrehen runterdrehe",
+           "bezug": "lauter leiser lautstaerke musik ton",
+           "voll": "mach mache stell stelle dreh drehe die den das es alles mir uns musik ton lautstaerke wiedergabe fernseher tv "
+                   "etwas bisschen ein wenig ganz noch mal doch bitte machen stellen drehen auf ab kurz schnell einfach"},
+    "en": {"auf": "louder up higher increase raise", "ab": "quieter softer down lower decrease reduce",
+           "bezug": "louder quieter softer volume music",
+           "voll": "make it turn the music tv volume a bit little please just up down louder quieter softer lower higher "
+                   "increase decrease raise reduce set"},
+    "es": {"auf": "sube subir alto fuerte aumenta aumentar", "ab": "baja bajar bajo suave bajito disminuye reduce",
+           "bezug": "volumen musica mas",
+           "voll": "pon ponlo ponla mas el la volumen musica tele un poco poquito por favor sube subir alto fuerte aumenta "
+                   "aumentar baja bajar bajo suave bajito disminuye reduce"},
+}
+
+
+def _m_woerter(s):
+    s = s.casefold().translate(_M_TAB).replace("'", "").replace("’", "")
+    return re.findall(r"[a-z0-9]+", s)
+
+
+_M_ORT = {"de": "im in auf am bei", "en": "in on at", "es": "en"}
+
+
+def _medien_kern(w, sprache):
+    """Wortfolge ohne Ortsangabe -> Befehl oder None."""
+    lo = _M_LAUT[sprache]
+    ws = set(w)
+    if ws and ws <= set((lo["voll"] + " " + lo["auf"] + " " + lo["ab"]).split()):
+        auf, ab = ws & set(lo["auf"].split()), ws & set(lo["ab"].split())
+        if bool(auf) != bool(ab) and ws & set(lo["bezug"].split()):
+            return "lauter" if auf else "leiser"
+    skip = set(_M_FUELL[sprache].split()) | set(_M_ART[sprache].split())
+    return _M_PHRASEN[sprache].get(" ".join(x for x in w if x not in skip))
+
+
+def _medien_erkennen(s, sprache):
+    """Satz -> {"art": "medien", "befehl": ..., "ort": <genannter Player/Raum oder "">} oder None. Eine Ortsangabe am Ende
+    ("Pause im Wohnzimmer", "lauter auf dem Apple TV", "pause in the kitchen") nennt den Player ausdruecklich."""
+    if sprache not in _M_PHRASEN:
+        return None
+    w = _m_woerter(s)
+    if not w or len(w) > 10:
+        return None
+    befehl = _medien_kern(w, sprache)
+    if befehl:
+        return {"art": "medien", "befehl": befehl, "ort": ""}
+    art = set(_M_ART[sprache].split())
+    for i, x in enumerate(w):
+        if i and x in _M_ORT[sprache].split():
+            ort = [y for y in w[i + 1:] if y not in art]
+            befehl = _medien_kern(w[:i], sprache)
+            if befehl and 0 < len(ort) <= 4:
+                return {"art": "medien", "befehl": befehl, "ort": " ".join(ort)}
+    return None
+
+
 def _eintrag(s):
     """Ein Eintrag wie gesagt (Artikel/Fuellwoerter vorn weg) oder None, wenn er nach Satz oder Pronomen aussieht."""
     s = _ARTIKEL.sub("", s.strip(" ,")).strip(" ,")
@@ -333,8 +454,11 @@ def _listenname(s):
     return s
 
 
-def erkennen(text):
-    """-> Absicht (dict) oder None (an die KI). Reine Textpruefung, keine Datenbank."""
+def erkennen(text, sprache="de"):
+    """-> Absicht (dict) oder None (an die KI). Reine Textpruefung, keine Datenbank. sprache: Sprache der Aeusserung - nur
+    "de" kennt alle Muster, "en" und "es" nur die Medien-Saetze (3051)."""
+    if sprache != "de" and sprache not in _M_SPEC:
+        return None
     s = _rein(text)
     if not s or len(s) > 200:
         return None
@@ -346,6 +470,8 @@ def erkennen(text):
     s = re.sub(r"^bitte\s*,\s*(?=\S)", "bitte ", s, flags=re.I)
     if not s:
         return None
+    if sprache != "de":
+        return None if frage else _medien_erkennen(s, sprache)
     for rx in _UHR:
         if rx.match(s):
             return {"art": "uhrzeit"}
@@ -356,6 +482,9 @@ def erkennen(text):
             return {"art": "lesen", "liste": liste} if liste else None
     if frage:
         return None                             # eine Frage ist keine Bitte zum Schreiben/Timer
+    m = _medien_erkennen(s, "de")             # 3051: Pause, weiter, lauter ... (ganze Woerter, keine Muster)
+    if m:
+        return m
     # Theme (3049) vor Timer und Listen: "Setz das Theme auf Sayuri" passt sonst auf das Listenmuster (Liste "Sayuri")
     th = _theme_erkennen(s)
     if th == _AN_DIE_KI:

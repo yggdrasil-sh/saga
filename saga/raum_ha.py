@@ -106,6 +106,15 @@ AKTIONEN = {
 GESPERRT_DOMAENEN = frozenset({"lock", "alarm_control_panel", "camera", "homeassistant", "hassio", "update", "script",
                                "automation", "button", "input_button", "group"}) | raum_ki.GESPERRT_DOMAENEN
 COVER_GESPERRT = frozenset({"garage", "gate", "door"})
+# Medien (3051): Bits von MediaPlayerEntityFeature (HA, Bitmaske in attributes.supported_features) und die Befehle der
+# "Jetzt laeuft"-Kachel. Nur diese Dienste, nur ohne Zusatzdaten - ausser volume_set (Ducking, Pegel von Saga berechnet).
+MF_PAUSE, MF_VOLUME_SET, MF_PREVIOUS, MF_NEXT, MF_VOLUME_STEP, MF_PLAY = 1, 4, 16, 32, 1024, 16384
+MEDIEN_BEFEHLE = {"abspielen": ("media_play", MF_PLAY), "pausieren": ("media_pause", MF_PAUSE),
+                  "naechste": ("media_next_track", MF_NEXT), "vorherige": ("media_previous_track", MF_PREVIOUS),
+                  "lauter": ("volume_up", MF_VOLUME_SET | MF_VOLUME_STEP), "leiser": ("volume_down", MF_VOLUME_SET | MF_VOLUME_STEP)}
+COVER_MAX = 1024 * 1024                    # Bytes eines Covers
+COVER_PFADE = ("/api/media_player_proxy/", "/api/image_proxy/", "/api/image/serve/", "/local/", "/media/")
+TEXT_MEDIEN = 120
 NAMENSPRUEFUNG = frozenset({"switch", "cover", "input_boolean"})      # koennen Tor-/Tueroeffner sein
 ANZEIGEN = frozenset({"sensor", "binary_sensor", "weather", "climate", "light", "switch", "fan", "input_boolean",
                       "media_player", "humidifier", "vacuum", "sun", "input_number", "cover"})
@@ -640,6 +649,99 @@ def entitaeten(uid):
     return {"entitaeten": out, "gesperrt": gesperrt}
 
 
+# --- Medien (3051): Lesen, Befehle, Cover, Bereich ---------------------------------------------------------------------
+def medien_funktionen(bits):
+    """supported_features -> Namen der Knoepfe, die die Kachel zeigen darf (nie die Bitmaske ans Display)."""
+    if not isinstance(bits, int) or isinstance(bits, bool) or bits < 0:
+        return []
+    out = []
+    for name, (_, need) in MEDIEN_BEFEHLE.items():
+        if bits & need:
+            out.append(name)
+    return out
+
+
+def _zahl(v, lo, hi):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and lo <= v <= hi else None
+
+
+def _medien_text(v, n=TEXT_MEDIEN):
+    return clean_line(v)[:n].strip() if isinstance(v, str) else ""
+
+
+def _stand(v):
+    """position_updated_at (ISO-Text aus HA) -> Unix-Zeit oder None."""
+    from datetime import datetime, timezone
+    try:
+        d = datetime.fromisoformat(v.replace("Z", "+00:00")) if isinstance(v, str) else None
+    except ValueError:
+        return None
+    return d.replace(tzinfo=d.tzinfo or timezone.utc).timestamp() if d else None
+
+
+def cover_pfad(a):
+    """entity_picture -> relativer HA-Pfad oder None. Nur Pfade auf dem eigenen HA (nie eine fremde Adresse, kein Schema,
+    kein Host, keine Pfadtricks) und nur die bekannten Bild-Pfade."""
+    p = a.get("entity_picture") if isinstance(a, dict) else None
+    if not isinstance(p, str) or not 2 <= len(p) <= 600 or not p.isascii() or not p.isprintable():
+        return None
+    if not p.startswith("/") or p.startswith("//") or "\\" in p or " " in p or "#" in p:
+        return None
+    pf = p.split("?", 1)[0]
+    if ".." in pf or "%" in pf or not any(pf.startswith(x) for x in COVER_PFADE):
+        return None
+    return p
+
+
+def bild_typ(b):
+    """Bildart nach den ersten Bytes (nie nach dem Content-Type von HA): jpeg | png | webp | gif, sonst None (z. B. SVG, HTML)."""
+    if b[:3] == b"\xff\xd8\xff":
+        return "jpeg"
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "webp"
+    if b[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    return None
+
+
+def medien_ansicht(st):
+    """Zustand einer media_player-Entitaet -> nur die Felder der Kachel (Texte bereinigt und gekuerzt, nie die Rohdaten)."""
+    a = _attr(st)
+    pos, dau = _zahl(a.get("media_position"), 0, 1e7), _zahl(a.get("media_duration"), 1, 1e7)
+    stand = _stand(a.get("media_position_updated_at"))
+    bits = a.get("supported_features")
+    zustand = str(st.get("state") or "")[:30]
+    d = {"zustand": zustand, "titel": _medien_text(a.get("media_title")),
+         "kuenstler": _medien_text(a.get("media_artist") or a.get("media_album_artist")),
+         "album": _medien_text(a.get("media_album_name")), "serie": _medien_text(a.get("media_series_title")),
+         "staffel": int(a["media_season"]) if isinstance(a.get("media_season"), (int, str)) and str(a["media_season"]).isdigit() and len(str(a["media_season"])) <= 3 else None,
+         "folge": int(a["media_episode"]) if isinstance(a.get("media_episode"), (int, str)) and str(a["media_episode"]).isdigit() and len(str(a["media_episode"])) <= 4 else None,
+         "app": _medien_text(a.get("app_name"), 60),
+         "funktionen": medien_funktionen(bits), "lautstaerke": _zahl(a.get("volume_level"), 0, 1),
+         "stumm": a.get("is_volume_muted") is True, "bits": bits if isinstance(bits, int) and not isinstance(bits, bool) else 0}
+    if pos is not None and dau is not None and stand is not None:
+        d.update(position=min(pos, dau), dauer=dau, stand=stand)
+    pf = cover_pfad(a)
+    d["cover"] = hashlib.sha256(pf.encode()).hexdigest()[:12] if pf else ""
+    return d
+
+
+def ist_medien(uid, eid):
+    """Ist der Player bei einem Display dieses Kontos als Anzeige oder als (beliebige) Aktion freigegeben? (Abwehr in der
+    Tiefe fuer SagaHa; welches Display, prueft raum_medien)"""
+    if not eid.startswith("media_player."):
+        return False
+    with _db() as c:
+        rows = c.execute("SELECT einstellungen FROM raum_device WHERE uid=? AND NOT gesperrt", (uid,)).fetchall()
+    for (e,) in rows:
+        e = e if isinstance(e, dict) else _json_load(e, {})
+        if any(x.get("entity_id") == eid for k in ("ha_anzeigen", "ha_aktionen") for x in _liste(e, k)):
+            return True
+    return False
+
+
 # --- Rate-Limit fuer Einstellungs-Aufrufe an HA ----------------------------------------------------------------------
 _rate, _rate_lock = {}, threading.Lock()
 
@@ -775,8 +877,9 @@ class _Live:
     aktuellen Zustand eines Gruppen-/Szenen-Mitglieds (zwischengespeichert); nach MITGLIEDER_MAX Abfragen, nach
     ZEIT_MITGLIEDER Sekunden fuer alle Mitglieder zusammen oder bei Fehlern None (= im Zweifel gesperrt), Grund in .grund."""
 
-    def __init__(self, z, frist=None):
+    def __init__(self, z, frist=None, uid=None):
         self.z, self.cache, self.ende, self.grund, self.cl, self.frist = z, {}, None, "", None, frist
+        self.uid = uid
 
     def __enter__(self):
         if self.z.get("url") and self.z.get("pinned"):      # sonst meldet _anfrage "nicht_eingerichtet"
@@ -887,6 +990,102 @@ class SagaHa(raum_ki.HaBackend):
         except HaFehler as ex:
             print(f"raum_ha: {uid} Anzeige {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}
+
+    # --- Medien (3051) ------------------------------------------------------------------------------------------------
+    def _medien_lesen(self, live, eid, wiederher=False):
+        """Zustand eines freigegebenen Players (frisch aus HA). wiederher: nur beim Zurueckstellen einer von Saga gesetzten
+        Lautstaerke (Ducking) - der Player muss dann nicht mehr freigegeben sein (Display entkoppelt), bleibt aber ein media_player."""
+        if not eid.startswith("media_player.") or not (wiederher or ist_medien(live.uid, eid)):
+            raise HaFehler("nicht_freigegeben")
+        st = live.json("GET", _pfad_state(eid))
+        g = None if wiederher else anzeige_grund(eid, st, live.mitglied)
+        if g:
+            raise HaFehler(live.grund if live.grund in _GRUND_LIVE else "gesperrt")
+        return st
+
+    def medien(self, uid, eintrag, ende=None, wiederher=False):
+        """Nur lesend: Zustand eines freigegebenen media_player -> {ok, ...medien_ansicht} (ohne entity_id, Token, Adresse)."""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            with _Live(z, ende, uid) as live:
+                st = self._medien_lesen(live, eid, wiederher)
+            return dict(medien_ansicht(st), ok=True)
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Medien {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False):
+        """Ein Befehl der Kachel (MEDIEN_BEFEHLE) oder - nur fuers Ducking - volume_set mit pegel (0..1) an einen freigegebenen
+        media_player; nur, wenn supported_features ihn erlaubt. -> {ok, grund?}"""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            if befehl == "pegel":
+                dienst, need, body = "volume_set", MF_VOLUME_SET, {"entity_id": eid, "volume_level": round(float(pegel), 2)}
+                if _zahl(pegel, 0, 1) is None:
+                    return {"ok": False, "grund": "nicht_freigegeben"}
+            elif befehl in MEDIEN_BEFEHLE:
+                dienst, need = MEDIEN_BEFEHLE[befehl]
+                body = {"entity_id": eid}
+            else:
+                return {"ok": False, "grund": "nicht_freigegeben"}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            with _Live(z, ende, uid) as live:
+                st = self._medien_lesen(live, eid, wiederher)
+                if str(st.get("state") or "") in ("unavailable", "unknown"):
+                    return {"ok": False, "grund": "nicht_gefunden"}
+                if not medien_ansicht(st)["bits"] & need:
+                    return {"ok": False, "grund": "nicht_unterstuetzt"}
+                live.json("POST", f"/api/services/media_player/{dienst}", body, roh=True)
+            return {"ok": True}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Medienbefehl {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def medien_cover(self, uid, eintrag, ende=None):
+        """Cover (entity_picture) eines freigegebenen media_player ueber die gepinnte Verbindung holen -> {ok, bytes, typ} mit
+        typ aus den ersten Bytes (jpeg|png|webp|gif). Nur relative Pfade auf diesem HA (cover_pfad), keine Weiterleitung,
+        hoechstens COVER_MAX Bytes. Nie ein Bild, das keines ist."""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            with _Live(z, ende, uid) as live:
+                st = self._medien_lesen(live, eid)
+                pf = cover_pfad(_attr(st))
+                if pf is None:
+                    return {"ok": False, "grund": "kein_cover"}
+                code, b = _anfrage(z, "GET", pf, grenze=COVER_MAX, cl=live.cl, ende=live.frist)
+            typ = bild_typ(b) if code == 200 else None
+            if typ is None:
+                return {"ok": False, "grund": "kein_bild"}
+            return {"ok": True, "bytes": b, "typ": typ, "hash": hashlib.sha256(pf.encode()).hexdigest()[:12]}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Cover {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def bereiche(self, uid, eids, ende=None):
+        """Bereich (HA-Area) je Entitaet ueber POST /api/template mit area_name(...) -> {entity_id: Name oder ""} oder None,
+        wenn HA das nicht kann (Template nur fuer Admin-Token). Die Entitaeten stehen streng geprueft im Template."""
+        eids = [e for e in eids if isinstance(e, str) and _ENT_RX.fullmatch(e)][:40]
+        if not eids:
+            return {}
+        try:
+            z = _zeile(uid)
+            if not z:
+                return None
+            tpl = "{{ {" + ", ".join(f"'{e}': area_name('{e}') or ''" for e in eids) + "} | tojson }}"
+            with _Live(z, ende, uid) as live:
+                b = live.json("POST", "/api/template", {"template": tpl}, roh=True)
+            d = json.loads(b)
+            return {e: _medien_text(d.get(e), 60) for e in eids if isinstance(d, dict)} if isinstance(d, dict) else None
+        except (HaFehler, ValueError):
+            return None
 
 
 # --- Antworten -------------------------------------------------------------------------------------------------------

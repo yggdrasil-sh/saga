@@ -20,6 +20,19 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: „Jetzt läuft“, Sprachsteuerung und Musik leiser beim Sprechen (3051):** Freigegebene Mediaplayer (Home Assistant)
+  zeigt das Display als Karte mit Titel, Künstler bzw. Serie/Folge, App, Cover und Fortschritt, mit genau den Knöpfen, die der Player
+  laut `supported_features` kann (Abspielen/Pause, Vor, Zurück, Lauter, Leiser). `/zustand?kann=ha,medien` liefert `medien`
+  (ältere Displays bleiben unverändert), `POST /api/raum/v1/medien/{id}/befehl` (nur freigegebene Player dieses Displays, nur
+  unterstützte Befehle, nie Ein/Aus) und `GET …/cover` (Saga holt `entity_picture` über die gepinnte Verbindung: nur relative Pfade
+  auf dem eigenen HA, keine Weiterleitung, höchstens 1 MiB, Typ nach den Bytes). Per Sprache steuern „Pause“, „weiter“, „lauter“,
+  „leiser“, „nächstes/vorheriges Lied“ (auch en/es, Schnellweg und Werkzeug `medien`) den Player, der gerade spielt, bei mehreren den
+  im Raum (HA-Bereich), sonst kurze Rückfrage. **Ducking:** Beim Wake Word beruehrt Saga nur spielende, für das Display
+  freigegebene Player im selben HA-Bereich (Raumname = Bereichsname, sonst nichts): mit Lautstärke auf 30 % und zurück, ohne
+  `volume_level` (Apple TV) pausieren und fortsetzen – nur, wenn niemand selbst eingegriffen hat; Sicherheitsnetz 45 s, übersteht einen
+  Neustart; zwei Schalter je Display (`GET/PUT /api/settings/raum/{id}/ducking` und `…/ducking_pause`). Ausdrücklich genannte Player
+  („Pause im Wohnzimmer“) nimmt Saga auch ohne Bereich, wenn sie für dieses Display freigegeben sind. Neue Reihen `tests/raumdisplay_medien.py` und `tests/raumdisplay_medien_ha.py` (gegen ein
+  echtes Home Assistant mit der demo-Integration, `tools/testumgebung/ha_test.sh`).
 - **Raumdisplays: Hinweis „Was passiert mit dem Gesagten?“ und eigener Anleitungsabschnitt (2969):** In den
   Einstellungen unter Raumdisplays steht aufklappbar, wohin Ton und Text gehen: Die Sprache wird auf dem Display erkannt;
   nur mit „Spracherkennung über Saga“ geht die Aufnahme an Saga und wird nur im Speicher verarbeitet. Der Text geht an

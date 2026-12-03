@@ -6398,5 +6398,22 @@
  "Entfernt am {datum}": "Удалено {datum}",
  "Abgehakte Punkte morgens aufräumen": "Убирать отмеченные пункты по утрам",
  "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.": "Отмеченные пункты утром в {uhr}:00 переносятся в «{ablage}» (подстраница), если они отмечены не менее {h} часов. Открытые пункты и заголовки остаются.",
- "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Отмеченные пункты страниц с чек-листами остаются видимыми зачёркнутыми столько времени, а затем исчезают. Сама страница при этом не меняется – переносит их только «Убирать отмеченные пункты по утрам» в разделе «Общий доступ»."
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Отмеченные пункты страниц с чек-листами остаются видимыми зачёркнутыми столько времени, а затем исчезают. Сама страница при этом не меняется – переносит их только «Убирать отмеченные пункты по утрам» в разделе «Общий доступ».",
+ "Gerade läuft nichts.": "Сейчас ничего не играет.",
+ "Welchen Player meinst du: {namen}?": "Какой плеер ты имеешь в виду: {namen}?",
+ "{a} oder {b}": "{a} или {b}",
+ "{name} ist pausiert.": "{name}: пауза.",
+ "{name} spielt weiter.": "{name} продолжает играть.",
+ "Nächster Titel auf {name}.": "Следующий трек на {name}.",
+ "Vorheriger Titel auf {name}.": "Предыдущий трек на {name}.",
+ "{name} ist lauter.": "На {name} стало громче.",
+ "{name} ist leiser.": "На {name} стало тише.",
+ "Das kann {name} nicht.": "{name} этого не умеет.",
+ "Das kann dieser Player nicht.": "Этот плеер этого не умеет.",
+ "Kein Bild.": "Нет изображения.",
+ "Musik beim Zuhören leiser stellen": "Приглушать музыку, пока дисплей слушает",
+ "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.": "Пока дисплей слушает или отвечает, Saga приглушает играющие плееры в той же области Home Assistant, что и дисплей (название комнаты = название области), и затем возвращает прежнюю громкость. Если за это время кто-то сам изменил громкость, она остаётся как есть. Самое позднее через 45 секунд громкость в любом случае возвращается.",
+ "Player ohne Lautstärkeregelung pausieren": "Ставить на паузу плееры без регулировки громкости",
+ "Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.": "Если плеер не сообщает громкость (например, Apple TV), Saga ставит его на паузу, пока дисплей слушает, и затем возобновляет – только если он до этого играл и никто не вмешался.",
+ "{name} ist hier nicht freigegeben.": "{name} здесь не доступен."
 }

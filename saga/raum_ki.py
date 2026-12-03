@@ -208,6 +208,19 @@ class HaBackend:
     def zustand_aktion(self, uid, eintrag, ende=None):
         return {"ok": False}
 
+    # Medien (3051): Zustand/Befehl/Cover eines freigegebenen media_player, Bereiche (HA-Areas); Standard: nicht moeglich
+    def medien(self, uid, eintrag, ende=None):
+        return {"ok": False}
+
+    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False):
+        return {"ok": False}
+
+    def medien_cover(self, uid, eintrag, ende=None):
+        return {"ok": False}
+
+    def bereiche(self, uid, eids, ende=None):
+        return None
+
 
 HA = HaBackend()                            # saga.raum_ha_display setzt hier raum_ha.SagaHa ein (2962); Tests eine Attrappe
 
@@ -289,6 +302,30 @@ def ha_anzeigen(dev):
         namen.add(key)
         out.append({"id": str(x.get("id") or "")[:40], "name": name, "entity_id": x["entity_id"]})
         if len(out) >= HA_ANZEIGEN_MAX:
+            break
+    return out
+
+
+MEDIEN_MAX = 8                              # "Jetzt laeuft"-Kacheln je Display (3051)
+# Dienste einer Aktion, die die Kachel "Jetzt laeuft" uebernimmt (die Knoepfe dazu entfallen mit ?kann=medien); Ein/Aus bleibt
+MEDIEN_DIENSTE = frozenset({"media_player.media_play", "media_player.media_pause", "media_player.media_play_pause",
+                            "media_player.media_stop", "media_player.media_next_track", "media_player.media_previous_track",
+                            "media_player.volume_up", "media_player.volume_down"})
+
+
+def medien_spieler(dev):
+    """Player dieses Displays (3051): jede freigegebene media_player-Entitaet, als Anzeige ODER als Aktion (nie
+    gesperrt), je Entitaet einmal -> [{id, name, entity_id}], id und Name der Anzeige, sonst der ersten Aktion. Die id ist
+    die Kennung einer Freigabe (nie die Entitaet)."""
+    out, eids, ids = [], set(), set()
+    for x in ha_anzeigen(dev) + ha_freigaben(dev):
+        eid = x["entity_id"]
+        if not eid.startswith("media_player.") or eid in eids or not x["id"] or x["id"] in ids:
+            continue
+        eids.add(eid)
+        ids.add(x["id"])
+        out.append({"id": x["id"], "name": x["name"], "entity_id": eid})
+        if len(out) >= MEDIEN_MAX:
             break
     return out
 
@@ -452,6 +489,7 @@ Werkzeuge:
 - Jede Aktion im Kontext hat eine feste Wirkung (Feld "wirkung"). Wähle nur eine Aktion, deren Wirkung zur Bitte passt. Passt keine, zum Beispiel ausschalten, aber freigegeben ist nur einschalten, führe nichts aus und sag kurz, dass das hier nicht freigegeben ist.
 - Nach einer Aktion bestätigst du kurz, zum Beispiel: Das Licht ist an.
 - Werte aus dem Haus (zum Beispiel Temperatur) liest du mit ha_anzeige, nur für Anzeigen aus dem Kontext.
+- Mit medien steuerst du die Wiedergabe der Player aus dem Kontext (Feld "player"): pausieren, weiter, nächster oder vorheriger Titel, lauter, leiser. Nenne player nur, wenn die Person einen Player nennt, sonst lass es leer: Saga nimmt dann den Player, der gerade spielt (bei weiter den pausierten). Meldet das Werkzeug mehrere mögliche Player, frag kurz, welchen die Person meint.
 - Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um.
 - Gibt es das Werkzeug nachlesen und fragt die Person nach einem Rezept, einer Zutatenliste oder einer Anleitung in mehreren Schritten, schreibst du den vollständigen Inhalt mit nachlesen auf das Display (in der Sprache aus dem Kontext). Danach sagst du nur einen kurzen Satz, zum Beispiel: Hier ist das Rezept für Pfannkuchen, ich zeige es dir an. Lies Zutaten und Schritte nicht vor. Für kurze Antworten wie Uhrzeit, Timer, Bestätigungen oder einzelne Fakten nutzt du nachlesen nicht.
 - Termine kannst du nur lesen, nicht anlegen, verschieben oder löschen. Du siehst nur die nächsten sieben Tage.
@@ -497,7 +535,13 @@ TOOLS = {
     "ha_anzeige": _tool("ha_anzeige", "Liest einen freigegebenen Wert aus dem Haus (z. B. Temperatur, Wetter, ob ein Licht an ist).",
                         {"name": {"type": "string", "description": "Name der Anzeige genau wie im Kontext"}}),
 }
-TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "ha_aktion", "ha_anzeige", "nachlesen")
+MEDIEN_BEFEHLE = ("pausieren", "weiter", "naechste", "vorherige", "lauter", "leiser")
+TOOLS["medien"] = _tool("medien", "Steuert die Wiedergabe eines Players aus dem Kontext (Musik, Film, Serie): pausieren, weiter "
+                                  "(fortsetzen), naechste, vorherige (Titel bzw. Folge), lauter, leiser.",
+                        {"befehl": {"type": "string", "enum": list(MEDIEN_BEFEHLE)},
+                         "player": {"type": "string", "description": "Name des Players genau wie im Kontext, nur wenn die Person "
+                                                                     "einen nennt; sonst leer"}})
+TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "ha_aktion", "ha_anzeige", "medien", "nachlesen")
 TOOLS = {k: _sortiert(v) for k, v in TOOLS.items()}
 # 3044: dieselbe Funktion mit Rubrik - nur angeboten, wenn eine beschreibbare Checklisten-Seite freigegeben ist (strict:
 # alle Felder Pflicht, fuer Datenbank-Listen leer)
@@ -520,7 +564,7 @@ def _titel_fremd(c, owner, nid):
 
 
 def lage(dev):
-    """-> {listen: [{id, titel, bearbeiten, fremd}], kalender: bool, aktionen: [...], anzeigen: [...]} - nur, was das
+    """-> {listen: [{id, titel, bearbeiten, fremd}], kalender: bool, aktionen: [...], anzeigen: [...], medien: [...]} - nur, was das
     Display gerade darf. fremd = der Name kam (moeglicherweise) von einer anderen Person: Liste eines anderen Kontos
     (geteilt) oder eigene Liste, die jemand anderes umbenennen kann (N1)."""
     listen = []
@@ -548,7 +592,8 @@ def lage(dev):
                            "art": "seite", "rubriken": rub})
     an = _ha_an(dev["uid"]) if (_einst(dev).get("ha_aktionen") or _einst(dev).get("ha_anzeigen")) else False
     return {"listen": listen, "kalender": bool(raum_daten.freigaben(dev)["kalender"]),
-            "aktionen": ha_freigaben(dev) if an else [], "anzeigen": ha_anzeigen(dev) if an else []}
+            "aktionen": ha_freigaben(dev) if an else [], "anzeigen": ha_anzeigen(dev) if an else [],
+            "medien": medien_spieler(dev) if an and MEDIEN is not None else []}
 
 
 def _ha_an(uid):
@@ -573,6 +618,8 @@ def werkzeuge(lg, nachlesen=False):
         an.add("ha_aktion")
     if lg.get("anzeigen"):
         an.add("ha_anzeige")
+    if lg.get("medien"):
+        an.add("medien")
     rubrik = any(x.get("art") == "seite" and x["bearbeiten"] for x in lg["listen"])
     return [TOOL_HINZU_RUBRIK if k == "liste_hinzufuegen" and rubrik else TOOLS[k] for k in TOOL_ORDER if k in an]
 
@@ -597,7 +644,8 @@ def kontext(dev, lg, sprache, rid):
         "listen": [dict({"name": x["titel"], "bearbeiten": x["bearbeiten"]}, **({"rubriken": x["rubriken"]} if "rubriken" in x else {}))
                    for x in lg["listen"]],
         "kalender": lg["kalender"], "aktionen": [{"name": x["name"], "wirkung": ha_wirkung(x["dienst"])} for x in lg["aktionen"]],
-        **({"anzeigen": [x["name"] for x in lg["anzeigen"]]} if lg.get("anzeigen") else {})})
+        **({"anzeigen": [x["name"] for x in lg["anzeigen"]]} if lg.get("anzeigen") else {}),
+        **({"player": [x["name"] for x in lg["medien"]]} if lg.get("medien") else {})})
 
 
 # --- Werkzeuge ausfuehren (synchron, im Threadpool) -------------------------------------------------------------------
@@ -804,6 +852,9 @@ def _ha_rufen(dev, art, x, ende=None):
     return r if isinstance(r, dict) else {"ok": False}
 
 
+MEDIEN = None                               # saga.raum_medien haengt sich hier ein (3051): .steuern(dev, befehl, name, ende) -> dict
+
+
 AKTION_HAKEN = []                           # Rueckrufe fn(uid, entity_id) nach erfolgreicher Aktion (raum_ha_display: Zustand verwerfen)
 
 
@@ -945,8 +996,28 @@ def w_nachlesen(dev, lg, inp, st):
     return {"ok": True, "angezeigt": True}
 
 
+def w_medien(dev, lg, inp, st):
+    """3051: Wiedergabe eines freigegebenen Players steuern. Antwort an das Modell nur mit Namen aus den Freigaben und dem
+    Ergebnis - nie Titel oder Texte aus Home Assistant (das waeren Daten von aussen)."""
+    befehl, name = inp.get("befehl"), _line(inp.get("player"), 60)
+    if befehl not in MEDIEN_BEFEHLE or MEDIEN is None or not lg.get("medien"):
+        raise _Fehler("Dieser Befehl ist hier nicht möglich.")
+    r = MEDIEN.steuern(dev, befehl, name or None, st.get("ende"))
+    s = r["status"]
+    if s == "ok":
+        return {"ok": True, "player": r["player"], "befehl": befehl}
+    if s == "nichts":
+        raise _Fehler("Gerade ist kein Player " + ("pausiert." if befehl == "weiter" else "am Spielen."))
+    if s == "mehrere":
+        raise _Fehler("Mehrere Player kommen infrage: " + ", ".join(r["namen"]) + ". Frag die Person, welchen sie meint.")
+    if s == "unbekannt":
+        raise _Fehler("Diesen Player gibt es hier nicht.")
+    raise _Fehler(r.get("fehler") or "Das hat gerade nicht geklappt.")
+
+
 WERKZEUGE = {"liste_lesen": w_liste_lesen, "liste_hinzufuegen": w_liste_hinzufuegen, "liste_abhaken": w_liste_abhaken,
-             "termine": w_termine, "timer": w_timer, "ha_aktion": w_ha_aktion, "ha_anzeige": w_ha_anzeige, "nachlesen": w_nachlesen}
+             "termine": w_termine, "timer": w_timer, "ha_aktion": w_ha_aktion, "ha_anzeige": w_ha_anzeige, "medien": w_medien,
+             "nachlesen": w_nachlesen}
 
 
 def ausfuehren(dev, lg, angeboten, blocks, st):
@@ -1284,7 +1355,7 @@ async def sprechen(dev, b):
     nachlesen = isinstance(kann, list) and "nachlesen" in kann        # 3053: Display zeigt Karten zum Nachlesen
     # Schnellweg (2964): eindeutige Listen-, Uhrzeit- und Timer-Saetze ohne Modell - vor Schluessel, SDK und Kontingent,
     # also auch ohne gueltigen Schluessel und bei leerem Tageskontingent. Rate-Limit und Zugang galten schon vorher.
-    absicht = raum_schnell.erkennen(text) if sprache == "de" else None
+    absicht = raum_schnell.erkennen(text, sprache)
     if absicht is not None:
         with _rate_lock:
             if dev["id"] in _laeuft:
@@ -1551,6 +1622,36 @@ def _ha_schnell(dev, absicht, st):
     return ha_satz(re.sub(r"^bitte\s+", "", absicht["ziel"], flags=re.I), x, absicht["an"]), "ha_aktion", res
 
 
+def _medien_schnell(dev, absicht, st):
+    """3051: Pause/weiter/lauter/leiser/naechster/vorheriger Titel ohne Modell: Ziel ist der Player, der gerade spielt (bei
+    "weiter" der pausierte), bei mehreren der im Raum, sonst kurze Rueckfrage (das Display hoert dann zu, die Antwort
+    geht an die KI). Ohne Player, ohne Ziel bei Pause/weiter oder wenn HA nicht antwortet: KI (None)."""
+    if MEDIEN is None or not _ha_an(dev["uid"]) or not medien_spieler(dev):
+        return None
+    befehl = absicht["befehl"]
+    ort = absicht.get("ort") or None
+    r = MEDIEN.steuern(dev, befehl, ort, st.get("ende"))
+    s = r["status"]
+    if s == "unbekannt":                        # ausdruecklich genannt, aber nicht fuer dieses Display freigegeben
+        return (t("{name} ist hier nicht freigegeben.", name=ort[:1].upper() + ort[1:]), "medien", {"fehler": "nicht_freigegeben"})
+    if s == "ok":
+        return r["satz"], "medien", {"player": r["player"], "befehl": befehl}
+    if s == "nichts":
+        if befehl in ("pausieren", "weiter"):
+            return None                         # "Pause", "weiter" koennen etwas anderes meinen: die KI entscheidet
+        return t("Gerade läuft nichts."), "medien", {"fehler": "nichts"}
+    if s == "mehrere":
+        st["nachfrage"] = True
+        return (t("Welchen Player meinst du: {namen}?", namen=_oder(r["namen"])), "medien",
+                {"nachfrage": True, "player": r["namen"]})
+    return r.get("fehler") or t("Das hat gerade nicht geklappt."), "medien", {"fehler": s}
+
+
+def _oder(xs):
+    xs = [x for x in xs if x]
+    return xs[0] if len(xs) == 1 else t("{a} oder {b}", a=", ".join(xs[:-1]), b=xs[-1])
+
+
 def schnell_ausfuehren(dev, absicht, st):
     """Absicht aus raum_schnell.erkennen ausfuehren - mit denselben Werkzeug-Funktionen wie die KI (Freigaben, Rechte,
     Bremse, Rueckgaengig). -> (sagen, werkzeug, ergebnis) oder None (Liste unbekannt/mehrdeutig, Eintrag nicht eindeutig:
@@ -1564,6 +1665,8 @@ def schnell_ausfuehren(dev, absicht, st):
         return _theme_setzen(dev, absicht, st)
     if art == "ha":
         return _in_sprache("de", lambda: _ha_schnell(dev, absicht, st))
+    if art == "medien":
+        return _in_sprache(st.get("sprache") or "de", lambda: _medien_schnell(dev, absicht, st))
     if art == "timer":
         try:
             res = w_timer(dev, None, {"name": absicht["name"], "sekunden": absicht["sekunden"]}, st)
@@ -1644,7 +1747,7 @@ async def _schnellweg(dev, text, sprache, gid_in, absicht):
     dev = dict(dev, einstellungen=e)
     rid = secrets.token_hex(4)
     st = {"rid": rid, "text": text, "karten": [], "aktionen": [], "gelesen": False, "gelesen_je": False, "n_werkzeuge": 0,
-          "ende": time.monotonic() + GESAMT_S}     # ohne Modellrunde danach: ganze Frist fuer HA
+          "ende": time.monotonic() + GESAMT_S, "sprache": sprache}     # ohne Modellrunde danach: ganze Frist fuer HA
     r = await run_in_threadpool(schnell_ausfuehren, dev, absicht, st)
     if r is None:
         return None
@@ -1656,7 +1759,8 @@ async def _schnellweg(dev, text, sprache, gid_in, absicht):
            {"role": "assistant", "content": [{"type": "text", "text": sagen}]}]
     gid = gespraech_speichern(dev, gid, verlauf + neu, gelesen or st["gelesen"], gen)
     return _antwort(200, {"sagen": sagen, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
-                          "weiter_zuhoeren": False, "gespraech": gid, "schnellweg": True, "ki": False,
+                          "weiter_zuhoeren": bool(st.get("nachfrage")), "gespraech": gid, "schnellweg": True,
+                          "ki": bool(st.get("nachfrage")),         # Rueckfrage (3051): das Display hoert im Folgemodus zu
                           **({"zustand_neu": True} if st.get("zustand_neu") else {})})
 
 

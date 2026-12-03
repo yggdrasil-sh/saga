@@ -6398,5 +6398,22 @@
  "Entfernt am {datum}": "Quitado el {datum}",
  "Abgehakte Punkte morgens aufräumen": "Quitar por la mañana los puntos marcados",
  "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.": "Los puntos marcados se mueven a «{ablage}» (una subpágina) por la mañana a las {uhr}:00 si llevan al menos {h} horas marcados. Los puntos abiertos y los encabezados se quedan.",
- "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Los puntos marcados de las páginas con listas de verificación siguen visibles tachados durante este tiempo y luego desaparecen. Esto no cambia la página; solo «Quitar por la mañana los puntos marcados» en Usos compartidos los mueve."
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Los puntos marcados de las páginas con listas de verificación siguen visibles tachados durante este tiempo y luego desaparecen. Esto no cambia la página; solo «Quitar por la mañana los puntos marcados» en Usos compartidos los mueve.",
+ "Gerade läuft nichts.": "Ahora mismo no suena nada.",
+ "Welchen Player meinst du: {namen}?": "¿A qué reproductor te refieres: {namen}?",
+ "{a} oder {b}": "{a} o {b}",
+ "{name} ist pausiert.": "{name} está en pausa.",
+ "{name} spielt weiter.": "{name} sigue reproduciendo.",
+ "Nächster Titel auf {name}.": "Siguiente canción en {name}.",
+ "Vorheriger Titel auf {name}.": "Canción anterior en {name}.",
+ "{name} ist lauter.": "{name} está más alto.",
+ "{name} ist leiser.": "{name} está más bajo.",
+ "Das kann {name} nicht.": "{name} no puede hacer eso.",
+ "Das kann dieser Player nicht.": "Este reproductor no puede hacer eso.",
+ "Kein Bild.": "Sin imagen.",
+ "Musik beim Zuhören leiser stellen": "Bajar la música al escuchar",
+ "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.": "Mientras la pantalla escucha o responde, Saga baja el volumen de los reproductores que suenan en la misma área de Home Assistant que la pantalla (nombre de la sala = nombre del área) y después lo devuelve. Si alguien ha cambiado el volumen entretanto, se queda como lo dejó. Como máximo a los 45 segundos vuelve en cualquier caso.",
+ "Player ohne Lautstärkeregelung pausieren": "Pausar reproductores sin control de volumen",
+ "Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.": "Si un reproductor no informa de su volumen (p. ej. Apple TV), Saga lo pausa al escuchar y lo reanuda después, solo si antes estaba reproduciendo y nadie ha intervenido entretanto.",
+ "{name} ist hier nicht freigegeben.": "{name} no está compartido aquí."
 }

@@ -51,6 +51,8 @@ case $RN in
   raumdisplay_aufraeumen.py) REIHE_ENV=(SAGA_RAUM_AUFRAEUMEN=0) ;;
   # 2960: 127.0.0.3 gilt fuer die HA-Anbindung als oeffentliche Adresse (http dorthin muss abgelehnt werden)
   raumdisplay_ha.py) REIHE_ENV=(SAGA_HA_TEST_PUBLIC=127.0.0.3) ;;
+  # 3051: kurze Zeiten fuers Ducking (Sicherheitsnetz 6 s statt 45 s, Wiederholung 3 s statt 30 s); HA-Attrappe auf Loopback
+  raumdisplay_medien.py|raumdisplay_medien_ha.py) REIHE_ENV=(SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3) ;;
 esac
 # 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
 # ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0

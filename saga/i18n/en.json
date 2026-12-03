@@ -6398,5 +6398,22 @@
  "Entfernt am {datum}": "Removed on {datum}",
  "Abgehakte Punkte morgens aufräumen": "Clear checked items in the morning",
  "Abgehakte Punkte werden morgens um {uhr} Uhr nach „{ablage}“ verschoben (eine Unterseite), wenn sie seit mindestens {h} Stunden abgehakt sind. Offene Punkte und Überschriften bleiben stehen.": "Checked items are moved to “{ablage}” (a subpage) at {uhr}:00 in the morning once they have been checked for at least {h} hours. Open items and headings stay.",
- "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Checked items on checklist pages stay visible, struck through, for this long and then fade out. This does not change the page itself – only “Clear checked items in the morning” under Shares moves them."
+ "Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.": "Checked items on checklist pages stay visible, struck through, for this long and then fade out. This does not change the page itself – only “Clear checked items in the morning” under Shares moves them.",
+ "Gerade läuft nichts.": "Nothing is playing right now.",
+ "Welchen Player meinst du: {namen}?": "Which player do you mean: {namen}?",
+ "{a} oder {b}": "{a} or {b}",
+ "{name} ist pausiert.": "{name} is paused.",
+ "{name} spielt weiter.": "{name} is playing again.",
+ "Nächster Titel auf {name}.": "Next track on {name}.",
+ "Vorheriger Titel auf {name}.": "Previous track on {name}.",
+ "{name} ist lauter.": "{name} is louder.",
+ "{name} ist leiser.": "{name} is quieter.",
+ "Das kann {name} nicht.": "{name} can't do that.",
+ "Das kann dieser Player nicht.": "This player can't do that.",
+ "Kein Bild.": "No image.",
+ "Musik beim Zuhören leiser stellen": "Turn music down while listening",
+ "Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.": "While the display is listening or answering, Saga turns playing players in the same Home Assistant area as the display (room name = area name) down and then back to their old volume. If someone has changed the volume in the meantime, it stays as they set it. After 45 seconds at the latest it goes back in any case.",
+ "Player ohne Lautstärkeregelung pausieren": "Pause players without volume control",
+ "Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.": "If a player does not report its volume (e.g. Apple TV), Saga pauses it while listening and resumes it afterwards – only if it was playing before and nobody has intervened in the meantime.",
+ "{name} ist hier nicht freigegeben.": "{name} is not shared here."
 }

@@ -103,6 +103,10 @@
       ks.forEach(function (x) { kw.appendChild(opt(x.id, x.name || T('Unbenannt'), x.zugang, d.kalender.indexOf(x.id) >= 0, x.farbe)); });
       var gone = d.nicht_verfuegbar.listen.length + (d.nicht_verfuegbar.seiten || []).length + d.nicht_verfuegbar.kalender.length;
       if (gone) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('{n} gespeicherte {n:Freigabe|Freigaben} gerade nicht verfügbar (Zugriff entzogen oder Kalender entfernt). Das Display sieht sie nicht; beim Speichern werden sie entfernt.', { n: gone })));
+      var pl = el('label', 'hk-avset-row'), psw = el('input', 'hk-switch'); psw.type = 'checkbox'; psw.setAttribute('role', 'switch');   // 3051
+      psw.id = pre + 'ducking-pause'; psw.checked = !!dp.ducking_pause; pl.htmlFor = psw.id;
+      pl.appendChild(el('span', null, T('Player ohne Lautstärkeregelung pausieren'))); pl.appendChild(psw); box.appendChild(pl);
+      box.appendChild(el('p', 'hk-hint', T('Meldet ein Player seine Lautstärke nicht (z. B. Apple TV), pausiert Saga ihn beim Zuhören und setzt ihn danach fort – nur, wenn er vorher spielte und niemand inzwischen selbst eingegriffen hat.')));
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
         function ids(w, num) { return Array.prototype.map.call(w.querySelectorAll('.hk-rd-opt > input:checked'), function (c) { return num ? +c.value : c.value; }); }
@@ -236,8 +240,9 @@
     box.textContent = T('Lädt …');
     Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache'),
       api('GET', '/api/settings/raum/' + did + '/theme'), api('GET', '/api/settings/raum/' + did + '/folgemodus'), api('GET', '/api/settings/raum/' + did + '/erledigt'),
-      api('GET', '/api/settings/raum/' + did + '/ruhig'), api('GET', '/api/settings/raum/' + did + '/helligkeit')]).then(function (r) {
-      var a = r[0], s = r[1], th = r[2], fm = r[3], er = r[4], ru = r[5], he = r[6];
+      api('GET', '/api/settings/raum/' + did + '/ruhig'), api('GET', '/api/settings/raum/' + did + '/helligkeit'),
+      api('GET', '/api/settings/raum/' + did + '/ducking'), api('GET', '/api/settings/raum/' + did + '/ducking_pause')]).then(function (r) {
+      var a = r[0], s = r[1], th = r[2], fm = r[3], er = r[4], ru = r[5], he = r[6], du = r[7], dp = r[8];
       box.textContent = '';
       box.appendChild(el('p', 'hk-hint', T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
       var pre = 'hk-rd-' + did + '-';
@@ -278,6 +283,10 @@
       fsw.id = pre + 'folge'; fsw.checked = !!fm.folgemodus; fl.htmlFor = fsw.id;
       fl.appendChild(el('span', null, T('Nach einer Antwort weiter zuhören'))); fl.appendChild(fsw); box.appendChild(fl);
       box.appendChild(el('p', 'hk-hint', T('Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.')));
+      var dl = el('label', 'hk-avset-row'), dsw = el('input', 'hk-switch'); dsw.type = 'checkbox'; dsw.setAttribute('role', 'switch');   // 3051
+      dsw.id = pre + 'ducking'; dsw.checked = !!du.ducking; dl.htmlFor = dsw.id;
+      dl.appendChild(el('span', null, T('Musik beim Zuhören leiser stellen'))); dl.appendChild(dsw); box.appendChild(dl);
+      box.appendChild(el('p', 'hk-hint', T('Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Nach spätestens 45 Sekunden geht es in jedem Fall zurück.')));
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
         sv.disabled = true; status(msg, '');
@@ -288,6 +297,8 @@
           api('PUT', '/api/settings/raum/' + did + '/erledigt', { erledigt_min: +esel.value }),
           api('PUT', '/api/settings/raum/' + did + '/folgemodus', { folgemodus: fsw.checked }),
           api('PUT', '/api/settings/raum/' + did + '/ruhig', { ruhig: rsw.checked }),
+          api('PUT', '/api/settings/raum/' + did + '/ducking', { ducking: dsw.checked }),
+          api('PUT', '/api/settings/raum/' + did + '/ducking_pause', { ducking_pause: psw.checked }),
           api('PUT', '/api/settings/raum/' + did + '/helligkeit', hell())
         ]).then(function () { sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok'); },
           function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });

@@ -37,6 +37,7 @@ from saga import raum_einst                 # 2958: Raumdisplay - Sprache und Ak
 from saga import raum_konto                 # 2963: Raumdisplay - KI-Verbrauch und eigener Anthropic-Schluessel je Konto
 from saga import raum_ha                    # 2960: Raumdisplay - Home-Assistant-Anbindung je Konto, HA-Freigaben je Display
 from saga import raum_ha_display            # 2962: Raumdisplay - haengt SagaHa in raum_ki ein, HA im /zustand, Knoepfe
+from saga import raum_medien                # 3051: Raumdisplay - "Jetzt laeuft" (Medien ueber HA), Sprache, Ducking
 from saga import raum_aufraeumen            # 3060: Raumdisplay - abgehakte Punkte markierter Seiten morgens in die Ablage
 from saga import collab                     # 2.5 (P3 Stufe 2): WebSocket /api/collab, Admin-Schalter notes.live
 from saga import fed_calls, fed_chat, fed_dir, fed_keys, fed_pages      # Foederation 2.3: Adressbuch, Schluessel, Chats, Anrufe, Seiten
@@ -116,6 +117,7 @@ async def lifespan(_app):
     backups.start()                                          # verschluesselte Backups auf WebDAV/Nextcloud (2.3, Zeitplan)
     userbackup.start()                                       # persoenliche Backups je Konto (2.3, Zeitplan)
     tasksrc.start()                                          # 2.5 (Paket 7): taegliche Zusammenfassung task.due
+    raum_medien.start()                                      # 3051: gedaempfte Player nach einem Neustart zurueckstellen
     raum_aufraeumen.register()                               # 3060: am selben Takt - Raumdisplay-Listen morgens aufraeumen
     webhooks.start()                                         # 2.5: Webhook-Zustellung (Ausgangskorb webhook_delivery)
     mentions.start()                                         # 2.5 (P6-5): Erwaehnungen entprellt mitteilen
@@ -451,3 +453,4 @@ app.include_router(raum_einst.router)        # 2.6 (Bugs-DB 2958): /api/raum/v1/
 app.include_router(raum_konto.router)        # 2.6 (Bugs-DB 2963): /api/settings/raum/ki[/schluessel]
 app.include_router(raum_ha.router)           # 2.6 (Bugs-DB 2960): /api/settings/ha[/...], /api/settings/raum/{id}/ha
 app.include_router(raum_ha_display.router)   # 2.6 (Bugs-DB 2962): /api/raum/v1/ha/aktion (Knopf einer HA-Aktion)
+app.include_router(raum_medien.router)       # 3051: /api/raum/v1/medien/{id}/befehl|cover, /api/raum/v1/ducking
