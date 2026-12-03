@@ -24,9 +24,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `liste_hinzufuegen`) und über `POST /api/raum/v1/liste/{id}/eintrag` prüft Saga vor dem Anlegen, ob der Eintrag schon
   **offen** auf der Liste steht (Groß/Klein, Satzzeichen, Leerraum, Umlaut und einfache Pluralendungen: „Eier“ = „Ei“,
   „Tomate“ = „Tomaten“, „Apfel“ = „Äpfel“/„Aepfel“; „Milch“ bleibt ungleich „Hafermilch“, „Ei“ ungleich „Eis“; ohne KI).
-  Steht er schon offen da, wird nichts geschrieben („Milch steht schon drauf.“, Antwort `status: "vorhanden"`, ohne
+  Steht er schon offen da, wird nichts geschrieben („Schon auf der Einkaufsliste: Milch.“, Antwort `status: "vorhanden"`, ohne
   Rückgängig). Steht er **abgehakt** auf einer Checklisten-Seite, wird genau dieser Punkt wieder aufgehakt statt neu angelegt
-  („Milch ist wieder auf der Einkaufsliste.“, `status: "wieder"`, sicher wie sonst: frisch lesen, Seitenstand `rev`, 409 statt
+  („Wieder auf der Einkaufsliste: Milch.“, `status: "wieder"`, sicher wie sonst: frisch lesen, Seitenstand `rev`, 409 statt
   Überschreiben; sein Zeitpunkt in `erledigt_seit` fällt weg); Rückgängig hakt ihn wieder ab, löscht ihn nicht. Mehrere Punkte
   in einem Satz werden je Punkt entschieden, die Antwort fasst zusammen. Datenbank-Listen: nur die Prüfung auf offene
   Zeilen; eine erledigte Zeile wird dort nicht wieder geöffnet. Keine Migration.

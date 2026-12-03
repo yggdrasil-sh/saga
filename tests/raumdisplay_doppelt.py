@@ -213,17 +213,17 @@ def teil_sprache(tok, pid):
     sag = d.get("sagen") or ""
     st = seite(pid)
     ok(f"Schnellweg 'Milch und Eier': Milch schon drauf, Eier wieder ({s}, {sag})",
-       s == 200 and d.get("schnellweg") is True and "Milch steht schon drauf" in sag and "Eier ist wieder auf" in sag
+       s == 200 and d.get("schnellweg") is True and "Schon auf der Einkaufsliste: Milch." in sag and "Wieder auf der Einkaufsliste: Eier." in sag
        and punkt_pfade(st["blocks"])["Eier"]["meta"]["checked"] is False and json.dumps(st["blocks"]).count('"Milch"') == 1
        and st["rev"] == vor["rev"] + 1, d)
     vor = seite(pid)
     s, d = sprich(tok, "Setz Milch auf die Einkaufsliste")
-    ok(f"Schnellweg nur Doppeltes: 'Milch steht schon drauf.', nichts geschrieben ({s}, {d.get('sagen')})",
-       s == 200 and d.get("schnellweg") is True and (d.get("sagen") or "").startswith("Milch steht schon drauf") and seite(pid)["rev"] == vor["rev"], d)
+    ok(f"Schnellweg nur Doppeltes: 'Schon auf der Einkaufsliste: Milch.', nichts geschrieben ({s}, {d.get('sagen')})",
+       s == 200 and d.get("schnellweg") is True and (d.get("sagen") or "")== "Schon auf der Einkaufsliste: Milch." and seite(pid)["rev"] == vor["rev"], d)
     handy(A, pid, lambda bl: setze(bl, "Eier", True))
     s, d = sprich(tok, "Setz Ei auf die Einkaufsliste")
-    ok(f"Schnellweg 'Ei' -> 'Ei... wieder auf der Einkaufsliste' ({s}, {d.get('sagen')})",
-       s == 200 and "wieder auf" in (d.get("sagen") or "") and punkt_pfade(seite(pid)["blocks"])["Eier"]["meta"]["checked"] is False, d)
+    ok(f"Schnellweg 'Ei' -> 'Wieder auf der Einkaufsliste: Eier.' ({s}, {d.get('sagen')})",
+       s == 200 and "Wieder auf der Einkaufsliste: Eier." in (d.get("sagen") or "") and punkt_pfade(seite(pid)["blocks"])["Eier"]["meta"]["checked"] is False, d)
     kt = [k for k in d.get("karten") or [] if k.get("art") == "eintrag"]
     ok("... Karte mit Rueckgaengig-Token; Rueckgaengig hakt wieder ab", len(kt) == 1 and kt[0].get("rueckgaengig"), d.get("karten"))
     if kt and kt[0].get("rueckgaengig"):
@@ -233,7 +233,7 @@ def teil_sprache(tok, pid):
     sag, st = d.get("sagen") or "", seite(pid)
     txt = json.dumps(st["blocks"], ensure_ascii=False)
     ok(f"Schnellweg Mischung: Senf neu, Eier wieder, Milch schon da ({s}, {sag})",
-       s == 200 and "Senf steht jetzt auf" in sag and "Eier ist wieder" in sag and "Milch steht schon drauf" in sag
+       s == 200 and "Senf steht jetzt auf" in sag and "Wieder auf der Einkaufsliste: Eier." in sag and "Schon auf der Einkaufsliste: Milch." in sag
        and txt.count('"Senf"') == 1 and txt.count('"Milch"') == 1, d)
 
 

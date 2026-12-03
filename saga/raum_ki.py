@@ -1214,9 +1214,9 @@ def schnell_ausfuehren(dev, absicht, st):
             if ok:
                 teile.append(f"{_aufzaehlung(ok)} {'steht' if len(ok) == 1 else 'stehen'} jetzt auf {_auf_der(x['titel'])}.")
             if wieder:
-                teile.append(f"{_aufzaehlung(wieder)} {'ist' if len(wieder) == 1 else 'sind'} wieder auf {_auf_der(x['titel'])}.")
+                teile.append(f"Wieder auf {_auf_der(x['titel'])}: {_aufzaehlung(wieder)}.")     # ohne Verb: stimmt fuer Einzahl und Mehrzahl
             if schon:
-                teile.append(f"{_aufzaehlung(schon)} {'steht' if len(schon) == 1 else 'stehen'} schon drauf.")
+                teile.append(f"Schon auf {_auf_der(x['titel'])}: {_aufzaehlung(schon)}.")
             sagen = " ".join(teile)
             if res["fehler"]:
                 sagen += " Nicht alles hat geklappt: " + res["fehler"][0]
