@@ -3730,3 +3730,22 @@ p.hk-rd-warn{color:var(--warn)}
 @media (max-width:760px),(pointer:coarse){.hk-rd .btn,.hk-rd-blk>summary{min-height:2.75rem;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
   .hk-rd-blk>summary{display:flex;justify-content:flex-start}}
 @media (max-width:560px){.hk-rd-act .btn,.hk-rd-blk-body .hk-actions .btn{flex:1 1 9rem;text-align:center}}
+/* 3027: Layout-Editor des Raumdisplays - Vorschau 3:2 (4 x 3 Felder), Kacheln rasten ein; Ziehen (pointer), Pfeil-Knoepfe */
+.hk-rl-grid{position:relative;display:grid;gap:.4rem;aspect-ratio:3/2;width:100%;max-width:36rem;margin:.6rem 0;padding:.4rem;box-sizing:border-box;border:1px solid var(--border);border-radius:var(--r-md);background:color-mix(in srgb,var(--fg) 4%,var(--card));touch-action:pan-y}
+.hk-rl-feld{border:1px dashed color-mix(in srgb,var(--muted) 45%,transparent);border-radius:var(--r-sm);min-width:0;min-height:0}
+.hk-rl-tile{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:.2rem;min-width:0;min-height:0;margin:0;padding:.4rem .55rem;border:1px solid color-mix(in srgb,var(--accent) 55%,var(--border));border-radius:var(--r-md);background:color-mix(in srgb,var(--accent) 14%,var(--card));color:var(--fg);font:inherit;text-align:start;cursor:grab;overflow:hidden;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.hk-rl-tile[aria-pressed=true]{border-width:2px;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 24%,var(--card))}
+.hk-rl-tile:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.hk-rl-name{font-weight:600;font-size:var(--fs-base);overflow-wrap:anywhere;line-height:1.2}
+.hk-rl-gr{font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
+.hk-rl-tile.hk-rl-zieht{opacity:.45;cursor:grabbing}
+.hk-rl-mark{z-index:2;pointer-events:none;border:2px solid var(--ok);border-radius:var(--r-md);background:color-mix(in srgb,var(--ok) 18%,transparent)}
+.hk-rl-mark.bad{border-color:var(--down);border-style:dashed;background:color-mix(in srgb,var(--down) 14%,transparent)}
+.hk-rl-geist{position:fixed;z-index:1000;pointer-events:none;transform:translate(-50%,-120%);padding:.3rem .6rem;border-radius:var(--r-pill);background:var(--card);color:var(--fg);border:2px solid var(--accent);font-weight:600;font-size:var(--fs-sm);box-shadow:var(--sh-pop);white-space:nowrap}
+.hk-rl-steuer{margin:.3rem 0 .6rem}
+.hk-rl-sel{margin:.2rem 0 .4rem;font-weight:600}
+.hk-rl-pfeile{display:grid;grid-template-columns:repeat(4,2.75rem);gap:.4rem;margin:.3rem 0 .5rem}
+.hk-rl-pfeil{min-width:2.75rem;min-height:2.75rem;font-size:1.2rem;line-height:1;padding:0;justify-content:center}
+.hk-rl-palette{display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}
+.hk-rl-baustein{cursor:grab;touch-action:pan-y;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+@media (max-width:560px){.hk-rl-grid{gap:.25rem;padding:.25rem}.hk-rl-tile{padding:.3rem .35rem}.hk-rl-name{font-size:var(--fs-sm)}}

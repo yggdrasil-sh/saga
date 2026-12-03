@@ -3,7 +3,7 @@
 // Kalender nur lesen),
 // Assistent (Name, Tonfall, Aktivierungswort, Sprache) und der Schalter "Spracherkennung ueber Saga".
 // APIs: GET /api/settings/raum, PATCH/DELETE /api/settings/raum/{id}, POST .../{id}/sperren|entsperren,
-// GET/PUT .../{id}/freigaben|assistent|sprache|hoeren (saga/raum*.py), GET /api/settings/raum/ki und PUT/DELETE
+// GET/PUT .../{id}/freigaben|assistent|sprache|hoeren|layout (saga/raum*.py; layout 3027: Editor layoutEditor, saga/raum_layout.py), GET /api/settings/raum/ki und PUT/DELETE
 // /api/settings/raum/ki/schluessel (2963: Verbrauch, eigener Schluessel - nur schreibbar, saga/raum_konto.py; 3076: POST
 // /api/settings/raum/ki/hinweis fuer den einmaligen Praxis-Hinweis), /api/settings/ha
 // und /api/settings/raum/{id}/ha (2960: Home Assistant, saga/raum_ha.py). Koppeln: der vorhandene Weg /raum/koppeln
@@ -524,6 +524,233 @@
     });
   }
 
+  // --- Layout (3027): Raster 4 x 3 des Ruhezustands -------------------------------------------------------------------
+  // Vorschau im Seitenverhaeltnis 3:2, Kacheln rasten ein. Bedienung: Ziehen mit Maus/Stift sofort, am Handy nach langem
+  // Druck (sonst scrollt die Seite); ohne Ziehen: Kachel waehlen (Klick/Tab), dann Pfeil-Knoepfe oder Pfeiltasten, Groesse,
+  // Entfernen. Stoesst eine Kachel beim Schieben an genau eine gleich breite (bzw. gleich hohe) Nachbarin, tauschen beide
+  // die Reihenfolge - sonst liesse sich das volle Standard-Raster ohne Maus nicht umordnen. Pruefung und Standard: Server
+  // (saga/raum_layout.py, GET liefert typen und standard_kacheln); hier nur dieselben Regeln fuer die Anzeige.
+  function layoutName(typ) {
+    return { uhr: T('Uhr und Datum'), termine: T('Termine'), liste: T('Listen'), zuhause: T('Zuhause'), timer: T('Timer'),
+             zuletzt: T('Zuletzt gesagt') }[typ] || typ;
+  }
+  var LANG_DRUCK_MS = 450;
+  function layoutEditor(box, did) {
+    var SP = 4, ZE = 3, typen = {}, std = [], k = [], sel = -1, drag = null, pre = 'hk-rl-' + did + '-';
+    var grid, palette, steuer, msg, ansage, sv;
+    function kopie(a) { return a.map(function (x) { return { typ: x.typ, x: x.x, y: x.y, w: x.w, h: x.h }; }); }
+    function groesse(x) { return x.w + ' × ' + x.h; }
+    function frei(x, y, w, h, ohne) {
+      if (x < 0 || y < 0 || x + w > SP || y + h > ZE) return false;
+      return !k.some(function (o, i) { return i !== ohne && x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h; });
+    }
+    function sag(t) { ansage.textContent = ''; setTimeout(function () { ansage.textContent = t; }, 30); }
+    function ort(x) { return T('{name}: Spalte {x}, Zeile {y}, {w} × {h} Felder', { name: layoutName(x.typ), x: x.x + 1, y: x.y + 1, w: x.w, h: x.h }); }
+    function geaendert() { status(msg, T('Noch nicht gespeichert.')); }
+    function platz(typ) {                       // erste freie Stelle (Zeile fuer Zeile) fuer die Standardgroesse, sonst kleiner
+      var s = std.filter(function (x) { return x.typ === typ; })[0];
+      var gs = (typen[typ] || []).slice().sort(function (a, b) { return a[0] * a[1] - b[0] * b[1]; });
+      if (s) gs.unshift([s.w, s.h]);
+      for (var g = 0; g < gs.length; g++)
+        for (var y = 0; y < ZE; y++) for (var x = 0; x < SP; x++) if (frei(x, y, gs[g][0], gs[g][1], -1)) return { typ: typ, x: x, y: y, w: gs[g][0], h: gs[g][1] };
+      return null;
+    }
+    function hinzu(typ, fokus) {
+      var n = platz(typ);
+      if (!n) { status(msg, T('Kein freier Platz. Verkleinere oder entferne erst eine Kachel.'), 'err'); return; }
+      k.push(n); sel = k.length - 1; geaendert(); render(fokus); sag(T('Hinzugefügt.') + ' ' + ort(n));
+    }
+    function bewegen(i, dx, dy) {
+      var a = k[i], nx = a.x + dx, ny = a.y + dy;
+      if (nx < 0 || ny < 0 || nx + a.w > SP || ny + a.h > ZE) { sag(T('Rand erreicht.')); return; }
+      if (frei(nx, ny, a.w, a.h, i)) { a.x = nx; a.y = ny; }
+      else {
+        var hit = k.filter(function (o, j) { return j !== i && nx < o.x + o.w && o.x < nx + a.w && ny < o.y + o.h && o.y < ny + a.h; }), b = hit[0];
+        var ok = false;
+        if (hit.length === 1 && dy && b.x === a.x && b.w === a.w) {
+          if (dy > 0 && b.y === a.y + a.h) { b.y = a.y; a.y = a.y + b.h; ok = true; }
+          else if (dy < 0 && b.y + b.h === a.y) { a.y = b.y; b.y = a.y + a.h; ok = true; }
+        }
+        if (hit.length === 1 && dx && b.y === a.y && b.h === a.h) {
+          if (dx > 0 && b.x === a.x + a.w) { b.x = a.x; a.x = a.x + b.w; ok = true; }
+          else if (dx < 0 && b.x + b.w === a.x) { a.x = b.x; b.x = a.x + a.w; ok = true; }
+        }
+        if (!ok) { sag(T('Dort ist kein Platz.')); return; }
+      }
+      geaendert(); render(true); sag(ort(a));
+    }
+    function neueGroesse(i, w, h) {
+      var a = k[i];
+      for (var y = Math.min(a.y, ZE - h); y >= 0; y--)
+        for (var x = Math.min(a.x, SP - w); x >= 0; x--)
+          if (frei(x, y, w, h, i)) { a.x = x; a.y = y; a.w = w; a.h = h; geaendert(); render(); sag(ort(a)); return true; }
+      render(); status(msg, T('Kein Platz für diese Größe.'), 'err'); return false;
+    }
+    function entfernen(i) {
+      var a = k.splice(i, 1)[0]; sel = -1; geaendert(); render(); sag(T('{name} entfernt.', { name: layoutName(a.typ) }));
+      var b = palette.querySelector('[data-typ="' + a.typ + '"]'); if (b) b.focus();
+    }
+
+    // Ziehen: Pointer-Ereignisse fuer Maus, Stift und Finger; Ziel = Feld unter dem Zeiger minus Griffversatz in der Kachel
+    function zelle(ev) {
+      var r = grid.getBoundingClientRect();
+      return { x: Math.floor((ev.clientX - r.left) / r.width * SP), y: Math.floor((ev.clientY - r.top) / r.height * ZE),
+               drin: ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom };
+    }
+    function ziel(ev) {
+      var z = zelle(ev), d = drag;
+      var x = Math.max(0, Math.min(SP - d.w, z.x - d.gx)), y = Math.max(0, Math.min(ZE - d.h, z.y - d.gy));
+      return { x: x, y: y, drin: z.drin, ok: z.drin && frei(x, y, d.w, d.h, d.i) };
+    }
+    function blockTouch(e) { if (drag && drag.aktiv) e.preventDefault(); }
+    function ziehStart(ev, i, typ, w, h, quelle) {
+      if (drag || (ev.button !== undefined && ev.button !== 0)) return;
+      var gx = 0, gy = 0;
+      if (i >= 0) { var z = zelle(ev); gx = Math.max(0, Math.min(w - 1, z.x - k[i].x)); gy = Math.max(0, Math.min(h - 1, z.y - k[i].y)); }
+      drag = { i: i, typ: typ, w: w, h: h, gx: gx, gy: gy, x0: ev.clientX, y0: ev.clientY, aktiv: false, quelle: quelle, id: ev.pointerId,
+               touch: ev.pointerType === 'touch', timer: 0 };
+      if (drag.touch) drag.timer = setTimeout(function () { if (drag && !drag.aktiv) aktivieren(ev); }, LANG_DRUCK_MS);
+      document.addEventListener('pointermove', ziehen); document.addEventListener('pointerup', ziehEnde);
+      document.addEventListener('pointercancel', ziehAbbruch); document.addEventListener('touchmove', blockTouch, { passive: false });
+    }
+    function aktivieren(ev) {
+      var d = drag; d.aktiv = true;
+      try { d.quelle.setPointerCapture(d.id); } catch (e) { /* egal */ }
+      d.quelle.classList.add('hk-rl-zieht'); grid.classList.add('hk-rl-ziel-an');
+      d.geist = el('div', 'hk-rl-geist', layoutName(d.typ)); d.geist.setAttribute('aria-hidden', 'true'); document.body.appendChild(d.geist);
+      d.mark = el('div', 'hk-rl-mark'); grid.appendChild(d.mark);
+      if (navigator.vibrate && d.touch) try { navigator.vibrate(15); } catch (e) { /* egal */ }
+      folgen(ev);
+    }
+    function folgen(ev) {
+      var d = drag, t = ziel(ev);
+      d.geist.style.left = ev.clientX + 'px'; d.geist.style.top = ev.clientY + 'px';
+      d.mark.style.gridColumn = (t.x + 1) + ' / span ' + d.w; d.mark.style.gridRow = (t.y + 1) + ' / span ' + d.h;
+      d.mark.hidden = !t.drin; d.mark.classList.toggle('bad', !t.ok);
+    }
+    function ziehen(ev) {
+      var d = drag; if (!d || ev.pointerId !== d.id) return;
+      var weit = Math.abs(ev.clientX - d.x0) + Math.abs(ev.clientY - d.y0);
+      if (!d.aktiv) {
+        if (d.touch) { if (weit > 10) aufraeumen(); return; }     // Finger bewegt sich vor dem langen Druck: Seite scrollt
+        if (weit < 5) return;
+        aktivieren(ev); return;
+      }
+      ev.preventDefault(); folgen(ev);
+    }
+    function aufraeumen() {
+      var d = drag; drag = null; if (!d) return null;
+      clearTimeout(d.timer);
+      document.removeEventListener('pointermove', ziehen); document.removeEventListener('pointerup', ziehEnde);
+      document.removeEventListener('pointercancel', ziehAbbruch); document.removeEventListener('touchmove', blockTouch);
+      if (d.geist) d.geist.remove();
+      if (d.mark) d.mark.remove();
+      d.quelle.classList.remove('hk-rl-zieht'); grid.classList.remove('hk-rl-ziel-an');
+      return d;
+    }
+    function ziehAbbruch() { aufraeumen(); }
+    function ziehEnde(ev) {
+      var d = drag; if (!d || ev.pointerId !== d.id) return;
+      if (!d.aktiv) { aufraeumen(); return; }                    // nur angetippt: der click waehlt aus bzw. fuegt hinzu
+      var t = ziel(ev); aufraeumen();
+      d.quelle.dataset.gezogen = '1'; setTimeout(function () { delete d.quelle.dataset.gezogen; }, 0);
+      if (!t.drin) { if (d.i >= 0) sag(T('Nicht verschoben.')); return; }
+      if (!t.ok) { status(msg, T('Dort ist kein Platz.'), 'err'); sag(T('Dort ist kein Platz.')); return; }
+      if (d.i >= 0) { k[d.i].x = t.x; k[d.i].y = t.y; sel = d.i; }
+      else { k.push({ typ: d.typ, x: t.x, y: t.y, w: d.w, h: d.h }); sel = k.length - 1; }
+      geaendert(); render(true); sag(ort(k[sel]));
+    }
+
+    function render(fokus) {
+      grid.querySelectorAll('.hk-rl-tile').forEach(function (x) { x.remove(); });
+      k.forEach(function (x, i) {
+        var b = el('button', 'hk-rl-tile hk-rl-' + x.typ); b.type = 'button'; b.id = pre + x.typ; b.dataset.typ = x.typ;
+        b.style.gridColumn = (x.x + 1) + ' / span ' + x.w; b.style.gridRow = (x.y + 1) + ' / span ' + x.h;
+        b.appendChild(el('span', 'hk-rl-name', layoutName(x.typ))); b.appendChild(el('span', 'hk-rl-gr', groesse(x)));
+        b.setAttribute('aria-pressed', i === sel ? 'true' : 'false');
+        b.setAttribute('aria-label', ort(x));
+        b.addEventListener('pointerdown', function (ev) { ziehStart(ev, i, x.typ, x.w, x.h, b); });
+        b.addEventListener('click', function () { if (b.dataset.gezogen) return; sel = i === sel ? -1 : i; render(true); });
+        b.addEventListener('keydown', function (ev) {
+          var m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+          if (m) { ev.preventDefault(); sel = i; bewegen(i, m[0], m[1]); }
+          else if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); entfernen(i); }
+        });
+        b.addEventListener('contextmenu', function (ev) { if (drag) ev.preventDefault(); });   // langer Druck: kein Menue
+        grid.appendChild(b);
+      });
+      // Bausteine: was noch nicht im Raster ist
+      palette.textContent = '';
+      Object.keys(typen).forEach(function (typ) {
+        if (k.some(function (x) { return x.typ === typ; })) return;
+        var b = el('button', 'btn hk-rl-baustein', '+ ' + layoutName(typ)); b.type = 'button'; b.dataset.typ = typ;
+        b.setAttribute('aria-label', T('{name} hinzufügen', { name: layoutName(typ) }));
+        var g = std.filter(function (x) { return x.typ === typ; })[0] || { w: typen[typ][0][0], h: typen[typ][0][1] };
+        b.addEventListener('pointerdown', function (ev) { ziehStart(ev, -1, typ, g.w, g.h, b); });
+        b.addEventListener('click', function () { if (b.dataset.gezogen) return; hinzu(typ, true); });
+        b.addEventListener('contextmenu', function (ev) { if (drag) ev.preventDefault(); });
+        palette.appendChild(b);
+      });
+      if (!palette.childNodes.length) palette.appendChild(el('span', 'hk-hint', T('Alle Bausteine sind im Raster.')));
+      // Steuerung der gewaehlten Kachel
+      steuer.textContent = '';
+      var a = k[sel];
+      if (!a) { steuer.appendChild(el('p', 'hk-hint', T('Wähle eine Kachel, um sie zu verschieben, ihre Größe zu ändern oder sie zu entfernen.'))); }
+      else {
+        steuer.appendChild(el('p', 'hk-rl-sel', T('Ausgewählt: {name}', { name: layoutName(a.typ) })));
+        var pf = el('div', 'hk-rl-pfeile'); pf.setAttribute('role', 'group'); pf.setAttribute('aria-label', T('Verschieben'));
+        [['←', T('Nach links'), -1, 0, 'l'], ['→', T('Nach rechts'), 1, 0, 'r'], ['↑', T('Nach oben'), 0, -1, 'o'], ['↓', T('Nach unten'), 0, 1, 'u']].forEach(function (p) {
+          var b = el('button', 'btn hk-rl-pfeil', p[0]); b.type = 'button'; b.setAttribute('aria-label', p[1]); b.title = p[1]; b.id = pre + 'pfeil-' + p[4];
+          b.addEventListener('click', function () { bewegen(sel, p[2], p[3]); var q = document.getElementById(pre + 'pfeil-' + p[4]); if (q) q.focus(); });
+          pf.appendChild(b);
+        });
+        steuer.appendChild(pf);
+        var gs = el('select', 'hk-in hk-rl-gs'); gs.id = pre + 'groesse';
+        typen[a.typ].forEach(function (g) { var o = el('option', null, g[0] + ' × ' + g[1]); o.value = g[0] + 'x' + g[1]; gs.appendChild(o); });
+        gs.value = a.w + 'x' + a.h;
+        gs.addEventListener('change', function () { var v = gs.value.split('x'); neueGroesse(sel, +v[0], +v[1]); var n = document.getElementById(pre + 'groesse'); if (n) n.focus(); });
+        steuer.appendChild(field(T('Größe (Breite × Höhe in Feldern)'), gs));
+        var rm = el('button', 'btn btn-danger', T('Entfernen')); rm.type = 'button';
+        rm.addEventListener('click', function () { entfernen(sel); });
+        var ra = actions(); ra.appendChild(rm); steuer.appendChild(ra);
+      }
+      if (fokus && a && !steuer.contains(document.activeElement)) { var t = document.getElementById(pre + a.typ); if (t) t.focus(); }
+    }
+
+    box.textContent = T('Lädt …');
+    api('GET', '/api/settings/raum/' + did + '/layout').then(function (d) {
+      box.textContent = '';
+      SP = d.layout.spalten; ZE = d.layout.zeilen; typen = d.typen; std = d.standard_kacheln; k = kopie(d.layout.kacheln);
+      box.appendChild(el('p', 'hk-hint', T('So ordnet das Display seinen Ruhezustand an. Ziehe Kacheln und Bausteine ins Raster (am Handy lange drücken) oder wähle eine Kachel und verschiebe sie mit den Pfeilen. Kacheln zeigen nur, was du diesem Display freigegeben hast.')));
+      grid = el('div', 'hk-rl-grid'); grid.setAttribute('role', 'group');
+      grid.setAttribute('aria-label', T('Vorschau des Displays, {x} × {y} Felder', { x: SP, y: ZE }));
+      grid.style.gridTemplateColumns = 'repeat(' + SP + ', minmax(0, 1fr))'; grid.style.gridTemplateRows = 'repeat(' + ZE + ', minmax(0, 1fr))';
+      for (var y = 0; y < ZE; y++) for (var x = 0; x < SP; x++) {
+        var c = el('div', 'hk-rl-feld'); c.style.gridColumn = String(x + 1); c.style.gridRow = String(y + 1); c.setAttribute('aria-hidden', 'true'); grid.appendChild(c);
+      }
+      box.appendChild(grid);
+      ansage = el('p', 'sr-only hk-rl-sr'); ansage.setAttribute('role', 'status'); ansage.setAttribute('aria-live', 'polite'); box.appendChild(ansage);
+      steuer = el('div', 'hk-rl-steuer'); box.appendChild(steuer);
+      box.appendChild(el('h5', null, T('Bausteine')));
+      palette = el('div', 'hk-rl-palette'); box.appendChild(palette);
+      box.appendChild(el('p', 'hk-hint', T('Hat das Display keine Home-Assistant-Freigaben, übernimmt eine Nachbarkachel die Fläche von „Zuhause“.')));
+      var act = actions(); sv = saveBtn(); var rs = el('button', 'btn', T('Standard wiederherstellen')); rs.type = 'button';
+      act.appendChild(sv); act.appendChild(rs); box.appendChild(act);
+      msg = el('div', 'hk-status'); msg.setAttribute('role', 'status'); box.appendChild(msg);
+      rs.addEventListener('click', function () { k = kopie(std); sel = -1; render(); status(msg, T('Standard eingesetzt. Noch nicht gespeichert.')); sag(T('Standard eingesetzt.')); });
+      sv.addEventListener('click', function () {
+        if (!k.length) { status(msg, T('Bitte mindestens eine Kachel ins Raster setzen.'), 'err'); return; }
+        sv.disabled = true; status(msg, '');
+        api('PUT', '/api/settings/raum/' + did + '/layout', { kacheln: kopie(k) }).then(function (x) {
+          k = kopie(x.layout.kacheln); sel = -1; render(); sv.disabled = false;
+          status(msg, T('✓ Gespeichert. Das Display übernimmt es in spätestens 30 Sekunden.'), 'ok');
+        }, function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
+      });
+      if (d.layout.standard) status(msg, T('Das Display nutzt das Standard-Layout.'));
+      render();
+    }, function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
+  }
+
   // --- ein Display -----------------------------------------------------------------------------------------------------
   function card(dev, reload, first) {
     var c = el('article', 'hk-rd-card'); c.setAttribute('aria-label', dev.name);
@@ -579,7 +806,8 @@
     var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id); });
     var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id); });
     var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id); });
-    [fr, as, ho, nm, ha].forEach(function (x) { c.appendChild(x.el); });
+    var ly = block(T('Layout'), false, function (b) { layoutEditor(b, dev.id); });
+    [fr, ly, as, ho, nm, ha].forEach(function (x) { c.appendChild(x.el); });
     return c;
   }
 

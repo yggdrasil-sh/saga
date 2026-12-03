@@ -20,6 +20,14 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Layout-Editor (3027, 3089):** Unter Einstellungen › Verbindungen › Raumdisplays › [Display] › Layout ordnet
+  man den Ruhezustand in einem Raster aus 4 × 3 Feldern (Vorschau 3:2) an: Kacheln Uhr und Datum, Termine, Listen, Zuhause
+  (Home Assistant), Timer und „Zuletzt gesagt“ rasten in festen Größen je Typ ein. Ziehen mit Maus oder am Handy nach langem
+  Druck, ohne Ziehen per Auswahl und Pfeil-Knöpfen bzw. Pfeiltasten (Größe, Entfernen, „Standard wiederherstellen“).
+  Gespeichert in `raum_device.einstellungen.layout` (keine Migration), streng geprüft (bekannte Typen, je Typ einmal, im
+  Raster, keine Überlappung, erlaubte Größen; sonst 400 `raum_layout_ungueltig`). `/zustand` liefert `layout`; ohne
+  gespeichertes oder mit ungültigem Layout gilt der Standard: links Uhr über Termine, rechts Liste über Zuhause (halbe
+  Breite, alle 12 Felder belegt). Ältere Displays ignorieren das Feld. Saga-Widgets als Kacheln folgen später.
 - **Raumdisplay: Zustand der Aktions-Knöpfe (3086):** `/zustand?kann=ha` liefert je Knopf zusätzlich `art` (Domäne),
   `zustand` (roher HA-Zustand, leer bei Szene u. ä.) und `erreichbar`, je Anzeige `art`; Saga liest dafür nur die Entität
   einer auf diesem Display freigegebenen Aktion, nur lesend, einmal je Entität und im Zwischenspeicher der Anzeigen (nach

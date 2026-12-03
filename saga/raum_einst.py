@@ -40,7 +40,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
 from saga.core import _api_guard, _bad, _body, _json_load, t
-from saga import raum_daten, raum_ki, raum_schnell, raum_seiten
+from saga import raum_daten, raum_ki, raum_layout, raum_schnell, raum_seiten
 from saga.raum import raum_device
 from saga.raum_ki import LANGS, NAME_MAX, STANDARD_NAME, _line
 
@@ -177,6 +177,55 @@ async def api_theme_put(did: int, request: Request):
     if not await run_in_threadpool(schreiben):
         return _bad("not found", 404)
     return JSONResponse({"theme": b["theme"], "themes": list(THEMES)}, headers=_NO_STORE)
+
+
+def _layout_antwort(e):
+    return {"layout": raum_layout.layout(e), "typen": raum_layout.typen(),
+            "standard_kacheln": raum_layout.layout({})["kacheln"]}
+
+
+@router.get("/api/settings/raum/{did}/layout")
+def api_layout_get(did: int, request: Request):
+    """-> {layout, typen, standard_kacheln}"""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    e = _einst(uid, did)
+    if e is None:
+        return _bad("not found", 404)
+    return JSONResponse(_layout_antwort(e), headers=_NO_STORE)
+
+
+@router.put("/api/settings/raum/{did}/layout")
+async def api_layout_put(did: int, request: Request):
+    """{kacheln: [{typ, x, y, w, h}, ...] | null} -> wie GET. Streng geprueft (raum_layout.pruefen), sonst 400
+    raum_layout_ungueltig mit grund. Nur dieser Schluessel (jsonb || bzw. - 'layout'); der Standard wird nicht gespeichert."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    b = await _body(request)
+    if not b or set(b) != {"kacheln"}:
+        return _bad(t("ungültige Anfrage"))
+    k = None
+    if b["kacheln"] is not None:
+        k, grund = raum_layout.pruefen(b["kacheln"])
+        if k is None:
+            return JSONResponse({"error": t("Dieses Layout passt nicht ins Raster."), "code": "raum_layout_ungueltig", "grund": grund},
+                                status_code=400, headers=_NO_STORE)
+        if raum_layout.ist_standard(k):
+            k = None
+    wert = {"version": raum_layout.VERSION, "kacheln": k}
+
+    def schreiben():
+        with _db() as c, c:
+            if k is None:
+                return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) - 'layout' "
+                                 "WHERE id=? AND uid=?", (did, uid)).rowcount
+            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
+                             "WHERE id=? AND uid=?", (json.dumps({"layout": wert}), did, uid)).rowcount
+    if not await run_in_threadpool(schreiben):
+        return _bad("not found", 404)
+    return JSONResponse(_layout_antwort({"layout": wert} if k else {}), headers=_NO_STORE)
 
 
 @router.get("/api/settings/raum/{did}/folgemodus")
@@ -326,7 +375,7 @@ def _zustand(dev):
     """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent."""
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
     return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0], "theme": _theme(e),
-            "folgemodus": _folge(e), "ruhig": _ruhig(e), "helligkeit": _hell(e)}
+            "folgemodus": _folge(e), "ruhig": _ruhig(e), "helligkeit": _hell(e), "layout": raum_layout.layout(e)}
 
 
 raum_daten.zustand_zusatz(_zustand)

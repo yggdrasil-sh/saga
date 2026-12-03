@@ -1298,6 +1298,13 @@ Seit 3054 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `hel
 `min` nie über `max`): Das Display regelt seine Helligkeit selbst (Lichtsensor, sonst Uhrzeit; nachts `min`, bei Aktivierung oder
 Berührung kurz heller). Besitzer: `GET/PUT /api/settings/raum/{id}/helligkeit` (`PUT` mit allen fünf Schlüsseln, `min`/`max` 1–100
 und `min ≤ max`, Zeiten `HH:MM`; anderes → 400, fremdes Display → 404).
+Seit 3027 (Layout-Editor) liefert `/zustand` außerdem `layout`: `{version: 1, spalten: 4, zeilen: 3, standard, kacheln: [{typ, x, y, w, h}]}`
+(x/y ab 0, w/h in Feldern, geordnet nach Zeile/Spalte; Typen `uhr`, `termine`, `liste`, `zuhause`, `timer`, `zuletzt`, je Typ höchstens
+eine Kachel, erlaubte Größen je Typ in `saga/raum_layout.py`). Ohne gespeichertes oder mit ungültigem Layout kommt der Standard
+(`standard: true`): Uhr 2×1 oben links, Termine 2×2 darunter, Liste 2×2 oben rechts, Zuhause 2×1 darunter. Besitzer:
+`GET /api/settings/raum/{id}/layout` → `{layout, typen, standard_kacheln}`, `PUT {"kacheln": [...] | null}` (`null` oder der
+Standard löschen den Schlüssel; ungültig → 400 `raum_layout_ungueltig` mit `grund`, fremdes Display → 404). Ältere Displays
+ignorieren das Feld; das Layout enthält keine Inhalte, die Kacheln zeigen weiter nur die Freigaben aus `/zustand`.
 Gedächtnis-Datenbanken (an ein Konto gebunden oder mit Gedächtnis-Spalten) sind nie Listen für ein Display (400
 `raum_freigabe_ungueltig`). Speichern der Freigaben verwirft den laufenden Sprach-Verlauf des Displays.
 Seit 3044 gibt es neben `listen` (Datenbanken) und `kalender` den Freigabe-Schlüssel `seiten`: Seiten mit Checklisten
