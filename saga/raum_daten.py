@@ -517,10 +517,21 @@ def _undo_take(dev, tok):
     return v[3] if v[0] > time.time() else None
 
 
+_zurueck_arten = {}
+
+
+def rueckgaengig_art(art, fn):
+    """2962: weitere Arten fuer Rueckgaengig anmelden - fn(dev, aktion) -> JSONResponse bzw. Abgelehnt (raum_ki: "ha",
+    Gegen-Aktion in Home Assistant). Als Anmeldung, weil raum_ki dieses Modul importiert (keine zyklischen Importe)."""
+    _zurueck_arten[art] = fn
+
+
 def rueckgaengig(dev, b):
     a = _undo_take(dev, b.get("token"))
     if a is None:
         raise Abgelehnt(410, CODE_ABGELAUFEN, t("Rückgängig ist nicht mehr möglich."))
+    if a["art"] in _zurueck_arten:
+        return _zurueck_arten[a["art"]](dev, a)
     if a["art"].startswith("seite_"):
         return _seite_zurueck(dev, a)
     lid, rid = a["liste"], a["eintrag"]
@@ -686,33 +697,45 @@ _zusatz = []
 
 def zustand_zusatz(fn):
     """fn(dev) -> dict mit weiteren Feldern fuer /zustand (Bugs-DB 3018: raum_einst traegt sprache und assistent ein).
-    Als Anmeldung, weil raum_einst und raum_ki dieses Modul importieren (keine zyklischen Importe)."""
+    Als Anmeldung, weil raum_einst und raum_ki dieses Modul importieren (keine zyklischen Importe). dev["kann"] (2962):
+    Faehigkeiten, die das Display mit ?kann=a,b angemeldet hat (frozenset, z. B. "ha")."""
     if fn not in _zusatz:
         _zusatz.append(fn)
 
 
-def zustand(dev):
+KANN_MAX = 8
+
+
+def _kann(v):
+    """?kann=ha,nachlesen -> frozenset kurzer Namen (unbekannte stoeren nicht, Laenge begrenzt)."""
+    teile = [x.strip() for x in (v if isinstance(v, str) else "")[:200].split(",")]
+    return frozenset(x for x in teile[:KANN_MAX] if re.fullmatch(r"[a-z_]{1,20}", x))
+
+
+def zustand(dev, kann=frozenset()):
     termine, kal, mehr = _kalender_zustand(dev)
     z = {"zeit": round(time.time(), 3), "zeitzone": str(getattr(TZ, "key", "UTC")),
          "heute": datetime.now(TZ).date().isoformat(),
          "termine": termine, "termine_mehr": mehr, "kalender": kal,
          "listen": _listen_zustand(dev),
-         "ha_anzeigen": [], "aktionen": []}     # Ticket 5/7 (Home Assistant)
+         "ha_anzeigen": [], "aktionen": []}     # Home Assistant: nur mit ?kann=ha gefuellt (2962, saga.raum_ki)
+    d = dict(dev, kann=kann)
     for fn in list(_zusatz):
-        z.update(fn(dev))
+        z.update(fn(d))
     return z
 
 
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.get("/api/raum/v1/zustand")
-async def api_zustand(dev: dict = Depends(raum_device)):
+async def api_zustand(request: Request, dev: dict = Depends(raum_device)):
     """Alles fuer den Ruhezustand: Zeit, Termine (7 Tage, freigegebene Kalender), offene Eintraege der freigegebenen
-    Listen, Platz fuer HA-Anzeigen/Szenen, dazu sprache und assistent des Displays (raum_einst, 3018). Mehr als LESEN_N Abrufe je Minute -> 429 raum_zu_viele mit Retry-After."""
+    Listen, HA-Anzeigen und Aktions-Knoepfe (nur mit ?kann=ha, 2962), dazu sprache und assistent des Displays (raum_einst,
+    3018). Mehr als LESEN_N Abrufe je Minute -> 429 raum_zu_viele mit Retry-After."""
     wait = _lese_bremse(dev)
     if wait:
         return JSONResponse({"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_ZU_VIELE}, status_code=429,
                             headers=dict(_NO_STORE, **{"Retry-After": str(wait)}))
-    return JSONResponse(await run_in_threadpool(zustand, dev), headers=_NO_STORE)
+    return JSONResponse(await run_in_threadpool(zustand, dev, _kann(request.query_params.get("kann"))), headers=_NO_STORE)
 
 
 async def _schreiben(request, dev, fn, *args):

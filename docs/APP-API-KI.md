@@ -1157,7 +1157,8 @@ POST /api/raum/v1/sprache      Authorization: Bearer sgr_…   (kein X-Saga, kei
   (leer, zu lang oder kein Text → 400 `raum_text`).
 - `karten[]`: `liste` (`liste`, `eintraege[{id, text}]`, `mehr`), `eintrag` und `abgehakt` (je mit `rueckgaengig`-Token für
   `POST /api/raum/v1/rueckgaengig`, 60 s), `termine` (`von`, `bis`, `termine[{titel, start, ende, ganztag}]`), `aktion`
-  (`name`). `client_actions[]`: `{"art": "timer", "name": "Nudeln", "sekunden": 480}` – den Timer führt das Tablet aus.
+  (`name`, `rueckgaengig`, `gueltig` – Token nur, wenn die Gegen-Aktion für dieselbe Entität auf diesem Display freigegeben
+  ist, z. B. „Küchenlicht aus“ zu „Küchenlicht an“; sonst `null`, 2962). `client_actions[]`: `{"art": "timer", "name": "Nudeln", "sekunden": 480}` – den Timer führt das Tablet aus.
 - `weiter_zuhoeren`: `true`, wenn die Antwort eine Rückfrage ist (endet mit `?`) – das Display hört dann ohne Weckwort
   weiter und schickt die nächste Äußerung mit derselben `gespraech`.
 - `gespraech`: kurzer Verlauf, **nur im Arbeitsspeicher**, höchstens 90 s ab der letzten Nutzung, an dieses Display
@@ -1167,12 +1168,18 @@ POST /api/raum/v1/sprache      Authorization: Bearer sgr_…   (kein X-Saga, kei
 Werkzeuge des Modells – nur, was dieses Display gerade darf (Freigaben aus 2959 **und** aktuelles Recht des Besitzers):
 `liste_lesen`, `liste_hinzufuegen`, `liste_abhaken` (freigegebene Listen; schreiben nur mit Bearbeiten-Recht), `termine`
 (nur lesen, freigegebene Kalender, nächste 7 Tage), `timer` (nur `client_actions`), `ha_aktion` (nur freigegebene Aktionen
-des Displays und nur mit eingerichteter Home-Assistant-Anbindung, Ticket 5/7; Schlösser, Alarmanlage, Kameras,
-Home Assistant/Supervisor selbst, Updates, Neustart-/Reload-Dienste und Tore – `cover` mit `device_class` garage/gate bzw.
-ohne `device_class` mit „Garage“/„Tor“/„gate“/„Einfahrt“ im Namen – sind fest gesperrt). Listen- und Termininhalte gibt Saga dem
-Modell als gekennzeichnete Daten. Nach dem Lesen von Listen oder Terminen im selben Gespräch – oder wenn eine geteilte
-Liste eines anderen Kontos freigegeben ist – führt Saga `ha_aktion` nur aus, wenn die Person die Aktion in ihrer
-Äußerung selbst nennt.
+des Displays und nur mit eingerichteter Home-Assistant-Anbindung, 2960/2962; Schlösser, Alarmanlage, Kameras,
+Home Assistant/Supervisor selbst, Updates, Skripte, Automationen, Buttons, Neustart-/Reload-Dienste und Tore – `cover` mit
+`device_class` garage/gate bzw. ohne `device_class` mit „Garage“/„Tor“/„gate“/„Einfahrt“ im Namen – sind fest gesperrt;
+Saga prüft jede Aktion zusätzlich gegen die Positivliste und den aktuellen Stand in HA), `ha_anzeige` (liest eine
+freigegebene Anzeige: Zustand, Einheit). Im Kontext steht je Aktion ihre Wirkung (`einschalten`, `ausschalten`, …), das
+Modell wählt nur einen Namen – Dienst und Entität stehen in der Freigabe. Fehler von HA kommen als ehrlicher Satz zurück
+(„Home Assistant antwortet nicht.“, „Das darf ich hier nicht schalten.“). Listen- und Termininhalte sowie Werte aus HA gibt
+Saga dem Modell als gekennzeichnete Daten. Nach dem Lesen von Listen, Terminen oder HA-Werten im selben Gespräch – oder wenn
+eine Liste im Kontext steht, deren Namen eine andere Person setzen kann (geteilte Liste eines anderen Kontos oder eigene
+Liste, die jemand mit Bearbeiten-Recht umbenennen kann) – führt Saga `ha_aktion` nur aus, wenn die Person die Aktion in
+ihrer Äußerung selbst nennt (ganze Wörter: „Bad“ zählt in „im Bad“, nicht in „baden“; „Küchenlicht“ gilt bei „Licht in der
+Küche“ als genannt).
 
 Fehler (immer mit `code`, die meisten mit fertigem `sagen` in der Sprache des Displays):
 
@@ -1198,6 +1205,7 @@ Kontingent-Einheit kostet ein Treffer nicht. Die Antwort hat dieselbe Form wie o
 | „Streich Milch von der Einkaufsliste“, „Hak Milch ab“ | wie `liste_abhaken`, nur bei genau einem gleichlautenden offenen Eintrag |
 | „Wie spät ist es?“, „Wie viel Uhr ist es?“ | Uhrzeit in der Zeitzone des Servers (`TIMEZONE`, wie im KI-Kontext) |
 | „Stell einen Timer auf eine Minute“, „Timer 5 Minuten für Nudeln“, „Timer auf anderthalb Stunden“, „Fünf-Minuten-Timer“ | wie `timer`: `client_actions` `{"art": "timer", "name", "sekunden"}` (ohne Namen `""`, das Display sagt dann „Dein Timer ist abgelaufen“), 1 s bis 24 h |
+| „Mach das Licht in der Küche an“, „Schalte das Küchenlicht aus“, „Licht aus“, „Küchenlicht einschalten“ (2962) | schaltet eine freigegebene Aktion dieses Displays mit Dienst `turn_on` bzw. `turn_off` (Szenen: nur an). Das Ziel muss eindeutig zu einer Entität passen (Wörter des Ziels im Namen der Aktion, auch als Teil eines zusammengesetzten Worts); mehrdeutig oder unbekannt → Modell. Antwort „Das Licht in der Küche ist an.“, Karte `aktion` (mit Rückgängig, wenn die Gegen-Aktion freigegeben ist); passt die Entität, ist aber nur die andere Richtung freigegeben: „Das darf ich hier nicht schalten.“; antwortet HA nicht: „Home Assistant antwortet nicht.“ |
 | „Mach Sayuri an“, „Theme Pergament“, „Zurück auf Hell“, „Saga-Theme“, „Mach es dunkel“ (3049) | setzt `theme` dieses Displays (hell, dunkel, saga, sayuri, pergament; sonst nichts, nie ein anderes Display, nie bei gesperrtem Display); Antwort „Das Theme Sayuri ist an.“ mit `zustand_neu: true` (das Display holt `/zustand` sofort), `ki: false`. Unbekannter Name mit „Theme“/„Design“: Hinweis mit den Namen. „Mach es dunkel/hell“ geht an die KI, wenn das Display Home-Assistant-Aktionen hat |
 
 Die Liste wird nur unter den Freigaben dieses Displays gesucht (genauer Name, sonst „Einkaufsliste“ → „Einkauf“;
@@ -1344,6 +1352,25 @@ Sensoren) ist nur ein zusätzliches Netz. Nicht erkennbar sind harmlos benannte 
 eigener HA-Benutzer ohne Admin-Rechte (Ticket 15). Saga ruft nur
 `GET /api/`, `GET /api/config`, `POST /api/template` (fester Inhalt, Admin-Prüfung), `GET /api/states`, `GET
 /api/states/<entity_id>` und `POST /api/services/<domain>/<dienst>` mit genau `{"entity_id": …}` auf.
+
+**Auf dem Display (2962):** Sprache siehe 15.7b (`ha_aktion`, `ha_anzeige`, Schnellweg „Mach das Licht in der Küche an“).
+Knöpfe und Anzeigen kommen über `/zustand`, aber nur, wenn das Display sie anmeldet – ältere Displays zeigen `aktionen`
+schon als Knöpfe, können sie aber noch nicht auslösen; ohne `kann` bleiben beide Listen leer und Saga fragt HA nicht:
+
+```
+GET  /api/raum/v1/zustand?kann=ha
+→ {…, "aktionen": [{"id": "a1b2c3d4", "name": "Küchenlicht an", "wirkung": "einschalten"}],
+      "ha_anzeigen": [{"id": "9f8e7d6c", "name": "Temperatur", "zustand": "21.5", "einheit": "°C", "erreichbar": true}]}
+POST /api/raum/v1/ha/aktion {"id": "a1b2c3d4"}
+→ 200 {"ok": true, "aktion": "Küchenlicht an", "sagen": "Küchenlicht ist an.", "rueckgaengig": "rg_…"|null, "gueltig": 60|null}
+```
+
+Nie Token, Adresse oder `entity_id`. `zustand` ist der Rohwert aus HA (`on`, `21.5`, `sunny` …); Werte je Konto und Entität
+20 s zwischengespeichert; antwortet HA nicht, fragt Saga für dieses Konto 60 s nicht mehr (`erreichbar: false`, `zustand` leer).
+Knopf: nur eine freigegebene Aktion **dieses** Displays (die ID eines anderen Displays → 404 `raum_nicht_gefunden`), 409
+`raum_ha_aus` ohne eingerichtete Anbindung, 502 `raum_ha_fehler` mit ehrlichem Satz in `error` und `sagen`; zählt zum
+Schreib-Limit des Displays (`raum_zu_viele`). Rückgängig über `POST /api/raum/v1/rueckgaengig` (`wirkung: "ha"`) führt die
+Gegen-Aktion aus, wenn sie in diesem Moment noch freigegeben ist (sonst 410).
 
 ### 15.8 Admin und Betrieb (Kurzfassung)
 

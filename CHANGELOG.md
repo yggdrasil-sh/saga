@@ -20,6 +20,17 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Home Assistant per Sprache und Knopf (2962):** „Mach das Licht in der Küche an“ schaltet eine freigegebene
+  Aktion dieses Displays – eindeutige An/Aus-Sätze über den Schnellweg ohne Modell (auch ohne KI-Schlüssel), alles andere
+  über die KI mit den Werkzeugen `ha_aktion` und `ha_anzeige`. Nie freie Dienstaufrufe: das Modell wählt nur den Namen einer
+  Freigabe, im Kontext steht ihre Wirkung (einschalten, ausschalten …); gesperrte Domänen lehnen Sprach-Endpunkt und
+  `raum_ha` beide ab, auch wenn sie von Hand in den Einstellungen stehen. Rückgängig (60 s), wenn die Gegen-Aktion
+  (an ↔ aus, öffnen ↔ schließen) auf demselben Display freigegeben ist, sonst nur Bestätigung. Ehrliche Antworten:
+  „Home Assistant antwortet nicht.“, „Das darf ich hier nicht schalten.“ `/zustand?kann=ha` liefert Knöpfe (`aktionen`) und
+  Anzeigen (`ha_anzeigen`: Name, Zustand, Einheit – nie Token, Adresse oder Entität), `POST /api/raum/v1/ha/aktion` löst
+  einen Knopf aus; ältere Displays ohne `kann` sehen beides wie bisher leer. Aus der Prüfung von 2961: Der Name einer
+  eigenen Liste, die jemand mit Bearbeiten-Recht umbenennen kann, gilt für den Injection-Schutz als fremd (N1);
+  „Aktion genannt“ vergleicht ganze Wörter (N2: „Bad“ nicht in „baden“). Keine Migration.
 - **Raumdisplay: Home Assistant im Benutzerkonto, HA-Freigaben je Display (2960):** Einstellungen › Raumdisplays ›
   „Home Assistant“: Adresse (beliebiger Port, ohne Pfad) und Token (nur schreibbar, mit Fernet verschlüsselt, nie in
   Antworten oder Logs, „Token löschen“), „Verbindung testen“ zeigt die HA-Version. Öffentliche Adressen nur mit https;

@@ -100,7 +100,7 @@ def st(eid, state="on", **attr):
 
 STATES = {}
 CALLS = []                                              # (methode, pfad, token-art, body)
-MODUS = {"gross": False, "langsam": {}}                # langsam: entity_id -> Sekunden Verzoegerung
+MODUS = {"gross": False, "langsam": {}, "tot": False}   # langsam: entity_id -> Sekunden Verzoegerung; tot: Attrappe antwortet nicht
 
 
 def reset_states():
@@ -157,6 +157,9 @@ class Fake(http.server.BaseHTTPRequestHandler):
             pass
 
     def _handle(self, m):
+        if MODUS["tot"]:                                # HA haengt/stirbt: Verbindung zu ohne Antwort
+            self.close_connection = True
+            return
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
         auth_h = self.headers.get("Authorization") or ""
@@ -258,6 +261,7 @@ def run():
     f3 = start_fake()                                   # zweite echte Attrappe: neue Adresse (Token folgt nicht)
     P3 = f3.server_port
     U1 = f"http://127.0.0.1:{P1}"
+    U1_LOG[0] = U1
 
     # --- Grundzustand, Zugang ---
     s, d, _ = call("GET", "/api/settings/ha", A)
@@ -547,6 +551,8 @@ def run():
     r = ha.anzeige(A, {"name": "Kamera", "entity_id": "camera.flur"})
     ok("Anzeige nicht freigegeben -> abgelehnt", r.get("ok") is False, r)
 
+    sprache_http(did, dtok, U1)
+
     # --- Pinning ---
     with connect() as c, c:
         c.execute("UPDATE user_ha SET pinned_ips=? WHERE uid=?", (json.dumps(["127.0.0.2"]), A))
@@ -667,15 +673,141 @@ def run():
     f3.shutdown()
 
 
+RAUM_ANTWORTEN = []                                     # Antworten an Displays (keine Adresse, kein Token, keine entity_id)
+
+
+def rcall(m, p, tok, body=None):
+    s, d, raw = call(m, p, tok, body)
+    RAUM_ANTWORTEN.append(raw)
+    return s, d, raw
+
+
+def sprich(tok, text):
+    return rcall("POST", "/api/raum/v1/sprache", tok, {"text": text, "sprache": "de"})
+
+
+def sprache_http(did, dtok, U1):
+    """2962: Sprach-Endpunkt, Knoepfe, /zustand und Rueckgaengig gegen die HA-Attrappe (Server mit eingehaengtem SagaHa).
+    Ohne KI-Schluessel: An/Aus laeuft ueber den Schnellweg; alles andere endet bei 503 raum_ki_aus (nichts geht nach aussen)."""
+    from saga import raum
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Küchenlicht an", "entity_id": "light.kueche", "dienst": "light.turn_on"},
+                                              {"name": "Küchenlicht aus", "entity_id": "light.kueche", "dienst": "light.turn_off"},
+                                              {"name": "Kochen", "entity_id": "scene.kochen", "dienst": "scene.turn_on"}],
+                              "ha_anzeigen": [{"name": "Temperatur", "entity_id": "sensor.temp"}]})
+    ids = {x["name"]: x["id"] for x in d.get("ha_aktionen") or []}
+    ok("2962: Freigaben fuer den Sprachtest gespeichert", s == 200 and len(ids) == 3, (s, d))
+
+    n0 = len(CALLS)
+    s, d, _ = sprich(dtok, "Mach das Licht in der Küche an")
+    sv = services(n0)
+    k = (d.get("karten") or [{}])[0]
+    ok(f"Sprache 'Mach das Licht in der Küche an': Schnellweg ohne KI, genau light.turn_on ({d.get('sagen')})",
+       s == 200 and d.get("schnellweg") is True and d.get("sagen") == "Das Licht in der Küche ist an." and len(sv) == 1
+       and sv[0][1] == "/api/services/light/turn_on" and json.loads(sv[0][3]) == {"entity_id": "light.kueche"}, (s, d, sv))
+    ok("... Karte 'aktion' mit Rueckgaengig (Gegen-Aktion freigegeben)", k.get("art") == "aktion" and k.get("name") == "Küchenlicht an"
+       and str(k.get("rueckgaengig") or "").startswith("rg_"), k)
+    n0 = len(CALLS)
+    s, d, _ = rcall("POST", "/api/raum/v1/rueckgaengig", dtok, {"token": k.get("rueckgaengig")})
+    ok("Rueckgaengig schaltet aus (light.turn_off)", s == 200 and d.get("wirkung") == "ha"
+       and [c[1] for c in services(n0)] == ["/api/services/light/turn_off"], (s, d, services(n0)))
+    n0 = len(CALLS)
+    s, d, _ = sprich(dtok, "Küchenlicht aus")
+    ok(f"Sprache 'Küchenlicht aus' -> light.turn_off ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küchenlicht ist aus."
+       and [c[1] for c in services(n0)] == ["/api/services/light/turn_off"], (s, d))
+    n0 = len(CALLS)
+    s, d, _ = sprich(dtok, "Mach die Kaffeemaschine an")
+    ok(f"nicht freigegebene Lampe: kein Schnellweg, kein Aufruf an HA ({s} {code(d)})",
+       s == 503 and code(d) == "raum_ki_aus" and not services(n0), (s, d))
+
+    # /zustand: ohne kann wie bisher (keine HA-Anfrage), mit kann=ha Knoepfe und Anzeigen ohne Interna
+    n0 = len(CALLS)
+    s, d, _ = rcall("GET", "/api/raum/v1/zustand", dtok)
+    ok("/zustand ohne kann: aktionen und ha_anzeigen leer, HA nicht gefragt (aeltere Displays)",
+       s == 200 and d.get("aktionen") == [] and d.get("ha_anzeigen") == [] and len(CALLS) == n0, d)
+    s, d, raw = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    ok(f"/zustand?kann=ha: Knoepfe mit Wirkung ({d.get('aktionen')})", s == 200 and [(x["name"], x["wirkung"]) for x in d.get("aktionen") or []]
+       == [("Küchenlicht an", "einschalten"), ("Küchenlicht aus", "ausschalten"), ("Kochen", "Szene aktivieren")], d)
+    ok(f"/zustand?kann=ha: Anzeige mit Zustand und Einheit ({d.get('ha_anzeigen')})",
+       [{k: v for k, v in x.items() if k != "id"} for x in d.get("ha_anzeigen") or []]
+       == [{"name": "Temperatur", "zustand": "21.5", "einheit": "°C", "erreichbar": True}], d)
+    ok("/zustand?kann=ha: keine entity_id, keine Adresse, kein Token", "light.kueche" not in raw and "sensor.temp" not in raw
+       and U1 not in raw and TOK_USER not in raw, raw[:300])
+    n0 = len(CALLS)
+    rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    ok("/zustand?kann=ha: Wert zwischengespeichert (kein zweiter Abruf binnen Sekunden)", len(CALLS) == n0, CALLS[n0:])
+
+    # Knopf
+    n0 = len(CALLS)
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Kochen"]})
+    ok(f"Knopf 'Kochen': Szene aktiviert ({d.get('sagen')})", s == 200 and d.get("ok") is True and d.get("sagen") == "Kochen ist aktiviert."
+       and [c[1] for c in services(n0)] == ["/api/services/scene/turn_on"] and d.get("rueckgaengig") is None, (s, d))
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": "gibtsnicht"})
+    ok("Knopf mit unbekannter id -> 404", s == 404 and code(d) == "raum_nicht_gefunden", (s, d))
+
+    # Display B desselben Kontos: keine Freigaben -> nichts von A nutzbar
+    did_b, tok_b = raum.anlegen(A, "Flur", "Flur")
+    n0 = len(CALLS)
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", tok_b, {"id": ids["Küchenlicht an"]})
+    ok("Display B: Knopf-id von Display A -> 404, kein Aufruf", s == 404 and not services(n0), (s, d))
+    s, d, _ = sprich(tok_b, "Mach das Licht in der Küche an")
+    ok(f"Display B: Sprache 'Licht in der Küche an' schaltet nichts ({s} {code(d)})", s == 503 and not services(n0), (s, d))
+    s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", tok_b)
+    ok("Display B: /zustand?kann=ha ohne Knoepfe und Anzeigen von A", s == 200 and d.get("aktionen") == [] and d.get("ha_anzeigen") == [], d)
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Küchenlicht an"]})
+    tok_a = d.get("rueckgaengig")
+    s2, d2, _ = rcall("POST", "/api/raum/v1/rueckgaengig", tok_b, {"token": tok_a})
+    ok(f"Knopf 'Küchenlicht an': Satz ohne doppeltes 'an' ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küchenlicht ist an.", d)
+    ok("Display B: Rueckgaengig-Token von A -> 410", s == 200 and tok_a and s2 == 410, (s, d, s2, d2))
+    s2, d2, _ = rcall("POST", "/api/raum/v1/rueckgaengig", dtok, {"token": tok_a})
+    ok("... bei A weiter gueltig", s2 == 200, (s2, d2))
+
+    # Von Hand manipulierte Einstellungen: Schloss (gesperrte Domaene) und Sirene (nicht in der Positivliste von raum_ha)
+    e0 = einst_of(did)
+    set_einst(did, {"ha_aktionen": e0["ha_aktionen"] + [
+        {"id": "m1", "name": "Haustür", "entity_id": "lock.haustuer", "dienst": "lock.unlock", "device_class": ""},
+        {"id": "m2", "name": "Sirene", "entity_id": "siren.alarm", "dienst": "siren.turn_on", "device_class": ""}]})
+    n0 = len(CALLS)
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": "m1"})
+    ok("manipuliert: Schloss-Knopf -> 404 (gesperrt, nicht einmal angeboten)", s == 404 and not services(n0), (s, d))
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": "m2"})
+    ok(f"manipuliert: Sirene -> 502 'Das darf ich hier nicht schalten.' ({d.get('error')})",
+       s == 502 and code(d) == "raum_ha_fehler" and d.get("error") == "Das darf ich hier nicht schalten." and not services(n0), (s, d))
+    s, d, _ = sprich(dtok, "Mach die Sirene an")
+    ok(f"manipuliert: Sprache 'Mach die Sirene an' -> ehrlich, kein Aufruf ({d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Das darf ich hier nicht schalten." and not services(n0), (s, d))
+    s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    ok("manipuliert: /zustand zeigt weder Schloss noch Sirene als Knopf",
+       [x["name"] for x in d.get("aktionen") or []] == ["Küchenlicht an", "Küchenlicht aus", "Kochen"], d.get("aktionen"))
+    set_einst(did, {"ha_aktionen": e0["ha_aktionen"]})
+
+    # HA antwortet nicht
+    MODUS["tot"] = True
+    try:
+        n0 = len(CALLS)
+        t0 = time.time()
+        s, d, _ = sprich(dtok, "Mach das Licht in der Küche an")
+        ok(f"HA nicht erreichbar: Sprache -> 200 'Home Assistant antwortet nicht.' ({d.get('sagen')}, {time.time() - t0:.1f} s)",
+           s == 200 and d.get("sagen") == "Home Assistant antwortet nicht." and not d.get("karten"), (s, d))
+        s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": ids["Kochen"]})
+        ok("HA nicht erreichbar: Knopf -> 502 mit ehrlichem Satz", s == 502 and d.get("error") == "Home Assistant antwortet nicht.", (s, d))
+    finally:
+        MODUS["tot"] = False
+
+
 def token_nirgends():
     toks = (TOK_ADMIN, TOK_USER, TOK_B)
     ok("Token in keiner Antwort", not any(tk in a for a in ANTWORTEN for tk in toks))
+    ok(f"2962: Antworten an Displays ohne HA-Adresse und Token ({len(RAUM_ANTWORTEN)})", RAUM_ANTWORTEN
+       and not any(U1_LOG[0] in a or any(tk in a for tk in toks) for a in RAUM_ANTWORTEN))
     log = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
     if log and os.path.exists(log):
         time.sleep(0.5)
         with open(log, encoding="utf-8", errors="replace") as f:
             txt = f.read()
         ok("Token nicht im Server-Log", not any(tk in txt for tk in toks) and not any(tk[-20:] in txt for tk in toks))
+        ok("2962: HA-Adresse nicht im Server-Log, kein Traceback", U1_LOG[0] not in txt and "Traceback" not in txt,
+           [ln for ln in txt.splitlines() if U1_LOG[0] in ln or "Traceback" in ln][:5])
+        ok("2962: Server-Log nennt HA-Fehler nur mit Konto und Grund", "raum_ha: rha-anna Aktion" in txt)
         ok("Server-Log nennt die Anbindung (ohne Inhalt)", "raum_ha: rha-anna speichert Anbindung" in txt)
     else:
         skip("Server-Log (SAGA_SERVER_LOG fehlt)")
@@ -712,6 +844,7 @@ def main():
 
 
 BASE_HOSTS = ""
+U1_LOG = ["http://127.0.0.1:0"]
 
 if __name__ == "__main__":
     socket.setdefaulttimeout(60)

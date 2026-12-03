@@ -13,12 +13,17 @@ erkennen(text) -> Absicht oder None (None = an die KI):
                                                                              anderthalb Stunden, Fuenf-Minuten-Timer
   {"art": "theme", "theme": "<id>"|None, "vage": bool}                       Mach Sayuri an, Theme Pergament, Zurueck auf Hell,
                                                                              Saga-Theme, Mach es dunkel (3049)
+  {"art": "ha", "ziel": "<wie gesagt>", "an": bool}                         Mach das Licht in der Kueche an, Schalte das
+                                                                             Kuechenlicht aus, Licht aus, Kuechenlicht einschalten
+                                                                             (2962; nur, wenn kein anderes Muster passt)
 Grundsatz: lieber ein Satz zu viel an die KI als ein falscher Treffer. Jedes Muster muss den GANZEN Satz abdecken;
 Nebensaetze, zweite Bitten ("und sag mir ..."), Pronomen statt Eintraegen, unbekannte Zahlwoerter -> None. Die Liste wird
 erst in raum_ki unter den Freigaben des Displays aufgeloest (liste_finden); unbekannt oder mehrdeutig -> ebenfalls KI.
 Theme (3049): Namen nur aus THEMES. Ein unbekannter Name geht nur dann an die Antwort "kenne ich nicht" (theme None), wenn
 das Wort Theme/Design/Darstellung/Farbschema im Satz steht ("Theme Blau"); sonst an die KI ("Mach Licht an" ist kein Theme).
 "Mach es hell/dunkel" ist vage (Licht?): raum_ki gibt es an die KI, wenn das Display Home-Assistant-Aktionen hat.
+Home Assistant (2962): erkennen() liefert nur das gesagte Ziel und an/aus; raum_ki loest es unter den freigegebenen Aktionen
+DIESES Displays auf (ha_finden: eindeutig, sonst KI). Ziele mit Pronomen, "alles", Nebensatz oder "und" -> None.
 Nur Deutsch (sprache "de"); andere Sprachen gehen immer an die KI."""
 import re
 import unicodedata
@@ -234,6 +239,39 @@ def _theme_erkennen(s):
     return None
 
 
+# --- Home Assistant an/aus (2962) --------------------------------------------------------------------------------------
+_HA_VERB = r"(?:mach|mache|schalte|schalt|knips|knipse|dreh|drehe)"
+_HA_AN = {"an": True, "ein": True, "aus": False, "ab": False, "einschalten": True, "anschalten": True, "anmachen": True,
+          "ausschalten": False, "ausmachen": False, "abschalten": False}
+_HA = [
+    re.compile(rf"^{_BITTE}{_HA_VERB}\s+{_FUELL}(?P<z>.+?)\s+(?:wieder\s+)?(?P<r>an|ein|aus)$", re.I),
+    re.compile(rf"^{_BITTE}(?:schalte|schalt|dreh|drehe)\s+{_FUELL}(?P<z>.+?)\s+(?:wieder\s+)?(?P<r>ab)$", re.I),
+    re.compile(r"^(?P<z>.+?)\s+(?:wieder\s+)?(?P<r>an|aus|einschalten|anschalten|anmachen|ausschalten|ausmachen|abschalten)$", re.I),
+]
+HA_ZIEL_WOERTER = 6
+# Funktionswoerter, die im Ziel stehen duerfen, aber nichts benennen (fuer den Vergleich mit dem Aktionsnamen)
+HA_FUELL = frozenset("""der die das den dem des ein eine einen einem einer im in am an auf vom von zum zur beim bei hier dort
+da mal noch doch auch schnell wieder bitte""".split())
+
+
+def _ha_erkennen(s):
+    for rx in _HA:
+        m = rx.match(s)
+        if not m:
+            continue
+        z = re.sub(r"^(?:(?:bitte|mal|doch|noch|auch|schnell)\s+)+", "", m.group("z").strip(" ,"), flags=re.I)
+        z = re.sub(r"\s+(?:wieder|mal|bitte)$", "", z, flags=re.I).strip(" ,")
+        w = _woerter(z)
+        if not w or len(w) > HA_ZIEL_WOERTER or len(z) > 60 or re.search(r"[,?:;\"„“]", z):
+            return None
+        if any(x in _STOPP or x in ("und", "sowie", "plus", "theme", "timer", "liste") for x in w):
+            return None
+        if all(x in HA_FUELL for x in w):
+            return None
+        return {"art": "ha", "ziel": z, "an": _HA_AN[m.group("r").casefold()]}
+    return None
+
+
 def _eintrag(s):
     """Ein Eintrag wie gesagt (Artikel/Fuellwoerter vorn weg) oder None, wenn er nach Satz oder Pronomen aussieht."""
     s = _ARTIKEL.sub("", s.strip(" ,")).strip(" ,")
@@ -319,7 +357,8 @@ def erkennen(text):
             if not e or (m.group("l") and not liste) or len(_eintraege(m.group("e")) or []) != 1:
                 return None
             return {"art": "abhaken", "liste": liste, "eintrag": e}
-    return None
+    # Home Assistant (2962) zuletzt: aendert nichts an Saetzen, die vorher ein anderes Muster hatten
+    return _ha_erkennen(s)
 
 
 # --- Liste unter den Freigaben finden -------------------------------------------------------------------------------
