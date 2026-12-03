@@ -20,6 +20,15 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Rezepte und Anleitungen bleiben als Karte stehen (3053):** Fragt man das Raumdisplay nach einem Rezept,
+  einer Zutatenliste oder einer Anleitung in mehreren Schritten, legt die KI den vollen Inhalt mit dem neuen Werkzeug
+  `nachlesen` als Karte `{art: "nachlesen", rezept, titel, zutaten, schritte, hinweis, texte}` in `karten`; gesprochen wird
+  nur ein kurzer Satz (zu lang oder leer: „Ich zeige es dir auf dem Display an.“). Angeboten wird das Werkzeug nur, wenn
+  das Display `"kann": ["nachlesen"]` mitschickt (saga-raum mit Kartenunterstützung); ältere Displays bekommen es nicht
+  und verhalten sich wie bisher. Beschriftungen (Zutaten/Zubereitung bzw. Material/Schritte, Schließen) kommen übersetzt in
+  der Sprache der Antwort mit. Eine Karte je Antwort, Längen begrenzt, mit `nachlesen` höchstens 3072 Ausgabe-Tokens;
+  nach Ablehnung oder Abbruch keine Karte. Inhalt nie im Log oder in der Datenbank. Kurze Antworten, Timer und Schnellweg
+  bleiben unverändert. Keine Migration.
 - **Raumdisplay: Raum statt „Küche · Küche“ (3056):** Beim Koppeln (/raum/koppeln) und in Einstellungen › Raumdisplays ist nur
   der Raum Pflicht; „Eigener Name (optional)“ ist nur bei mehreren Displays im selben Raum nötig. Ein leerer Name wird der
   Raum, und folgt ihm, solange er nicht abweicht. Sind Name und Raum gleich (ohne Groß-/Kleinschreibung und Randleerzeichen),

@@ -24,6 +24,10 @@ unveraendert - und meldet Verstoesse unter /_fehler):
 - SDK 2.x (3004): Pin = installiertes Paket, Schluessel als Bearer ohne x-api-key, anthropic-version 2026-10-21 (die
   Attrappe prueft das bei jeder Anfrage, dazu document/citations nach 2026-10-21), Cache-Tokens in den Nutzungszahlen,
   "ohne Workspace" ueber api_message bzw. body.
+- Karte zum Nachlesen (3053): Werkzeug nachlesen nur mit "kann": ["nachlesen"] (aeltere Displays: wie bisher, auch kein
+  hoeheres max_tokens); Karte mit begrenzten Laengen und Beschriftungen in der Sprache der Antwort, eine je Antwort;
+  gesagt wird nur ein kurzer Satz (zu lang oder leer -> Standardsatz); kurze Antworten und Schnellweg ohne Karte;
+  leere Karte -> Werkzeugfehler; refusal -> keine Karte; Inhalt weder im Log noch in einer Tabelle.
 - Datenschutz: Marker sprechen -> weder im Server-Log noch in einer Tabelle (ausser dem gewollten Listeneintrag, in
   denselben Tabellen wie ein normaler Eintrag); Schluessel nie in Antworten oder Log.
 Aufruf (Testumgebung): UMG_PYX=<pylib mit anthropic> UMG_SENV="PYTHONPATH=<pylib>" \\
@@ -56,7 +60,8 @@ FP = urllib.parse.urlparse(FAKE_URL)
 KEY = "sk-ant-raumtest-" + secrets.token_hex(8)
 PW = "Raum-Sprache-123"
 A, BB, C, R = "rs-anna", "rs-bert", "rs-cora", "rs-rita"
-USERS = (A, BB, C, R)
+N = "rs-nele"                                # 3053: eigenes Konto (eigenes Tageskontingent)
+USERS = (A, BB, C, R, N)
 GROUP = "rs-gruppe"
 MARK = "rsm" + secrets.token_hex(3)          # Listentexte (duerfen nicht ins Log)
 ABR_MARK = "rsa" + secrets.token_hex(3)      # Meldungstext der API bei 402/Ausgabengrenze (nie ins Log, 3032)
@@ -107,8 +112,10 @@ def call(m, p, who=None, body=None, raw=None, lang="de", xsaga=True):
     return r.status, d if isinstance(d, dict) else {"_": d}, txt, hd
 
 
-def sprich(tok, text, sprache=None, gespraech=None, lang="de"):
+def sprich(tok, text, sprache=None, gespraech=None, lang="de", kann=None):
     b = {"text": text}
+    if kann is not None:
+        b["kann"] = kann
     if sprache is not None:
         b["sprache"] = sprache
     if gespraech is not None:
@@ -803,6 +810,163 @@ def part_datenschutz(tok, l_ein):
         flat = json.dumps([list(r) for tb in ("ai_turn", "ai_history") for r in
                            c.execute(f"SELECT * FROM {tb} WHERE uid=?", (A,)).fetchall()], default=str, ensure_ascii=False)
     ok("nichts in ai_turn/ai_history", m_eintrag not in flat and m_nur not in flat and flat == "[]", flat[:200])
+
+
+# --- Karte zum Nachlesen (3053) -----------------------------------------------------------------------------------------
+NL_MARK = "rsk" + secrets.token_hex(3)       # Inhalt der Karte (darf nicht ins Log und in keine Tabelle)
+
+
+def rezept(**kw):
+    inp = {"art": "rezept", "titel": f"Pfannkuchen {NL_MARK}", "zutaten": ["250 g Mehl", "3 Eier", f"500 ml Milch {NL_MARK}"],
+           "schritte": ["Alles verrühren.", "Teig 20 Minuten ruhen lassen.", f"Portionsweise ausbacken {NL_MARK}."],
+           "hinweis": "Für 4 Personen"}
+    inp.update(kw)
+    return tu("nachlesen", **inp)
+
+
+def nl_karten(d):
+    return [k for k in (d.get("karten") or []) if isinstance(k, dict) and k.get("art") == "nachlesen"]
+
+
+def part_nachlesen(tok1, tok2, tok3):
+    """3053: Rezepte und Anleitungen als Karte zum Nachlesen (hoechstens 10 Anfragen je Display und Minute)."""
+    from saga import raum_ki
+    kann = ["nachlesen"]
+    # aelteres Display ohne "kann": kein Werkzeug, max_tokens wie bisher
+    reset()
+    skript(msg(text("Pfannkuchen macht man aus Mehl, Eiern und Milch.")))
+    s, d, _, _ = sprich(tok1, "Wie mache ich Pfannkuchen")
+    rq = anfragen()
+    ok(f"ohne kann: kein Werkzeug nachlesen, max_tokens {raum_ki.MAX_TOKENS}, Antwort wie bisher ({s}, {werkzeugnamen(rq[0]) if rq else None})",
+       s == 200 and rq and "nachlesen" not in werkzeugnamen(rq[0]) and rq[0]["body"]["max_tokens"] == raum_ki.MAX_TOKENS
+       and d.get("karten") == [] and d.get("sagen") == "Pfannkuchen macht man aus Mehl, Eiern und Milch.", d)
+    for bad in ("nachlesen", {"nachlesen": True}, ["rezept"], [None, 3]):
+        reset()
+        skript(msg(text("OK.")))
+        s, d, _, _ = sprich(tok1, "Hallo", kann=bad)
+        rq = anfragen()
+        ok(f"kann={bad!r}: kein Werkzeug nachlesen ({s})", s == 200 and rq and "nachlesen" not in werkzeugnamen(rq[0]), rq[:1])
+    # ruft das Modell nachlesen trotzdem auf (nicht angeboten): Werkzeugfehler, keine Karte
+    reset()
+    skript(msg(rezept(), stop="tool_use"), msg(text("Das geht hier nicht.")))
+    s, d, _, _ = sprich(tok1, "Rezept fuer Pfannkuchen bitte, aber nicht angeboten")
+    rq = anfragen()
+    tr = tool_results(rq[1]) if len(rq) > 1 else []
+    ok(f"nicht angebotenes nachlesen -> is_error, keine Karte ({s}, {d.get('karten')})",
+       s == 200 and tr and tr[0].get("is_error") is True and nl_karten(d) == [], (tr, d))
+
+    # mit kann: Werkzeug zuletzt in der Liste, groesseres max_tokens, Karte + kurzer Satz
+    reset()
+    skript(msg(rezept(), stop="tool_use"), msg(text("Hier ist das Rezept für Pfannkuchen, ich zeige es dir an.")))
+    s, d, txt, _ = sprich(tok2, "Wie mache ich Pfannkuchen?", kann=kann)
+    rq = anfragen()
+    names = werkzeugnamen(rq[0]) if rq else []
+    ok(f"mit kann: nachlesen als letztes Werkzeug, max_tokens {raum_ki.MAX_TOKENS_KARTE} ({names})",
+       names and names[-1] == "nachlesen" and rq[0]["body"]["max_tokens"] == raum_ki.MAX_TOKENS_KARTE, names)
+    tool = next((x for x in (rq[0]["body"].get("tools") or []) if x["name"] == "nachlesen"), {})
+    props = (tool.get("input_schema") or {}).get("properties") or {}
+    ok(f"Schema nachlesen: strict, art rezept|anleitung, zutaten/schritte als Listen ({sorted(props)})",
+       tool.get("strict") is True and sorted(props) == ["art", "hinweis", "schritte", "titel", "zutaten"]
+       and props["art"].get("enum") == ["rezept", "anleitung"] and props["zutaten"]["type"] == "array", tool)
+    sysb = rq[0]["body"]["system"][0]["text"] if rq else ""
+    ok("System-Prompt: Regel fuer nachlesen (nur kurzer Satz, nicht vorlesen)", "nachlesen" in sysb and "nicht vor" in sysb)
+    k = nl_karten(d)
+    ok(f"Antwort: genau eine Karte nachlesen mit Inhalt, Beschriftungen Deutsch ({s}, {k})",
+       s == 200 and len(k) == 1 and k[0]["rezept"] is True and k[0]["titel"] == f"Pfannkuchen {NL_MARK}"
+       and k[0]["zutaten"] == ["250 g Mehl", "3 Eier", f"500 ml Milch {NL_MARK}"] and len(k[0]["schritte"]) == 3
+       and k[0]["hinweis"] == "Für 4 Personen"
+       and k[0]["texte"] == {"zutaten": "Zutaten", "schritte": "Zubereitung", "schliessen": "Schließen"}, d)
+    ok(f"gesagt nur der kurze Satz, ki true, kein Timer ({d.get('sagen')})",
+       d.get("sagen") == "Hier ist das Rezept für Pfannkuchen, ich zeige es dir an." and d.get("ki") is True
+       and d.get("client_actions") == [], d)
+    tr = tool_results(rq[1]) if len(rq) > 1 else []
+    ok(f"Werkzeugergebnis ok, ohne den Inhalt der Karte ({tr[:1]})",
+       len(tr) == 1 and not tr[0].get("is_error") and '"angezeigt": true' in tr[0]["content"] and NL_MARK not in tr[0]["content"], tr)
+    ok(f"Attrappe: keine Verstoesse ({fehler()})", fehler() == [])
+
+    # liest das Modell doch alles vor: Standardsatz statt langem Text
+    reset()
+    lang_text = "Du brauchst 250 g Mehl, 3 Eier und 500 ml Milch. " * 8
+    skript(msg(rezept(), stop="tool_use"), msg(text(lang_text)))
+    s, d, _, _ = sprich(tok2, "Rezept fuer Pfannkuchen, ganz ausfuehrlich", kann=kann)
+    ok(f"zu langer Satz neben der Karte -> 'Ich zeige es dir auf dem Display an.' ({len(lang_text)} Zeichen)",
+       s == 200 and d.get("sagen") == "Ich zeige es dir auf dem Display an." and len(nl_karten(d)) == 1, d)
+    # Modell sagt nichts nach der Karte (leer): Standardsatz statt "Erledigt."
+    reset()
+    skript(msg(rezept(), stop="tool_use"), msg(stop="end_turn"))
+    s, d, _, _ = sprich(tok2, "Rezept fuer Pfannkuchen, ohne Worte", kann=kann)
+    ok(f"leer neben der Karte -> Standardsatz, Karte bleibt, ki true ({d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Ich zeige es dir auf dem Display an." and len(nl_karten(d)) == 1 and d.get("ki") is True, d)
+    # zwei Karten in einer Antwort: die letzte gilt
+    reset()
+    skript(msg(rezept(), rezept(titel="Waffeln"), stop="tool_use"), msg(text("Hier sind Waffeln.")))
+    s, d, _, _ = sprich(tok2, "Pfannkuchen oder Waffeln", kann=kann)
+    k = nl_karten(d)
+    ok(f"zwei Aufrufe -> eine Karte (die letzte) ({[x.get('titel') for x in k]})", s == 200 and len(k) == 1 and k[0]["titel"] == "Waffeln", d)
+    # Grenzen: Titel, Anzahl und Laenge der Zeilen, leere Zeilen fallen weg
+    reset()
+    skript(msg(rezept(titel="T" * 500, zutaten=[f"Z{i}" for i in range(100)] + ["", "  "], schritte=["S" * 2000] * 50,
+                      hinweis="H" * 2000), stop="tool_use"), msg(text("Ist da.")))
+    s, d, _, _ = sprich(tok2, "Riesenrezept", kann=kann)
+    k = nl_karten(d)
+    ok(f"Grenzen der Karte (Titel {raum_ki.NACHLESEN_TITEL_MAX}, {raum_ki.NACHLESEN_ZUTATEN_MAX} Zutaten, "
+       f"{raum_ki.NACHLESEN_SCHRITTE_MAX} Schritte je {raum_ki.NACHLESEN_SCHRITT_MAX}, Hinweis {raum_ki.NACHLESEN_HINWEIS_MAX})",
+       s == 200 and len(k) == 1 and len(k[0]["titel"]) == raum_ki.NACHLESEN_TITEL_MAX
+       and len(k[0]["zutaten"]) == raum_ki.NACHLESEN_ZUTATEN_MAX and all(k[0]["zutaten"])
+       and len(k[0]["schritte"]) == raum_ki.NACHLESEN_SCHRITTE_MAX
+       and all(len(x) == raum_ki.NACHLESEN_SCHRITT_MAX for x in k[0]["schritte"])
+       and len(k[0]["hinweis"]) == raum_ki.NACHLESEN_HINWEIS_MAX, k)
+    # leere Karte -> Werkzeugfehler, keine Karte
+    reset()
+    skript(msg(rezept(zutaten=[" "], schritte=[], hinweis=""), stop="tool_use"), msg(text("Dazu habe ich nichts.")))
+    s, d, _, _ = sprich(tok2, "Leeres Rezept", kann=kann)
+    rq = anfragen()
+    tr = tool_results(rq[1]) if len(rq) > 1 else []
+    ok(f"leere Karte -> is_error, keine Karte, Satz des Modells ({d.get('sagen')})",
+       s == 200 and tr and tr[0].get("is_error") is True and nl_karten(d) == [] and d.get("sagen") == "Dazu habe ich nichts.", (tr, d))
+    # refusal nach der Karte: keine Karte
+    reset()
+    skript(msg(rezept(), stop="tool_use"), msg(stop="refusal"))
+    s, d, _, _ = sprich(tok2, "Rezept und dann Ablehnung", kann=kann)
+    ok(f"refusal -> keine Karte, Standardsatz ({d.get('sagen')})",
+       s == 200 and nl_karten(d) == [] and d.get("sagen") == "Dabei kann ich leider nicht helfen.", d)
+
+    # kurze Antwort mit kann: keine Karte, Text wie bisher
+    reset()
+    skript(msg(text("Ein Ei kocht man etwa sieben Minuten.")))
+    s, d, _, _ = sprich(tok3, "Wie lange kocht ein Ei", kann=kann)
+    ok(f"kurze Antwort mit kann -> keine Karte ({d.get('karten')})",
+       s == 200 and d.get("karten") == [] and d.get("sagen") == "Ein Ei kocht man etwa sieben Minuten.", d)
+    # Schnellweg mit kann: unveraendert, ohne Modell
+    reset()
+    s, d, _, _ = sprich(tok3, "Wie spät ist es?", kann=kann)
+    ok(f"Schnellweg mit kann -> ohne Modell, keine Karte ({s}, {d.get('sagen')})",
+       s == 200 and anfragen() == [] and d.get("karten") == [] and d.get("ki") is False, d)
+    # Englisch, Anleitung: Beschriftungen Material/Schritte in der Sprache der Antwort
+    reset()
+    skript(msg(rezept(art="anleitung", titel="Descale the kettle", zutaten=["Vinegar"], schritte=["Fill", "Boil", "Rinse"]),
+               stop="tool_use"), msg(text("Here are the steps, they're on the display.")))
+    s, d, _, _ = sprich(tok3, "How do I descale the kettle", sprache="en", kann=kann)
+    k = nl_karten(d)
+    ok(f"Englisch, anleitung: texte You need/Steps/Close ({k[0].get('texte') if k else None})",
+       s == 200 and len(k) == 1 and k[0]["rezept"] is False
+       and k[0]["texte"] == {"zutaten": "You need", "schritte": "Steps", "schliessen": "Close"} and d.get("sprache") == "en", d)
+    reset()
+    skript(msg(rezept(), stop="tool_use"), msg(text("x" * 400)))
+    s, d, _, _ = sprich(tok3, "Recipe for pancakes, very long", sprache="en", kann=kann)
+    ok(f"Englisch: Standardsatz uebersetzt ({d.get('sagen')})", s == 200 and d.get("sagen") == "I'm showing it on the display.", d)
+
+    # Datenschutz: Inhalt der Karte weder im Log noch in einer Tabelle
+    time.sleep(2)
+    hits = table_hits(NL_MARK)
+    ok(f"Karteninhalt in keiner Tabelle ({hits})", hits == {}, hits)
+    logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
+    if logf and os.path.exists(logf):
+        log = open(logf, encoding="utf-8", errors="replace").read()
+        bad = [x for x in (NL_MARK, "Pfannkuchen", "Waffeln", "Descale") if x in log]
+        ok(f"Server-Log ohne Karteninhalt ({bad})", not bad, [ln for ln in log.splitlines() if any(b in ln for b in bad)][:3])
+    else:
+        skip("Server-Log: kein SAGA_SERVER_LOG")
 
 
 # --- Schnellweg ohne KI (2964) -------------------------------------------------------------------------------------------
@@ -1591,6 +1755,7 @@ def main():
         part_ki(tok_k)
         _, tok_s = display(A, "Schnell", [l_ein])
         part_schnell_mit_schluessel(tok_s, l_ein)
+        part_nachlesen(display(N, "Nachlesen1")[1], display(N, "Nachlesen2")[1], display(N, "Nachlesen3")[1])
         part_grenzen(tok_r, tok_b)
         _, tok_a = display(A, "Assistent", [l_ein])
         part_assistent(*_did_tok(tok_a))
