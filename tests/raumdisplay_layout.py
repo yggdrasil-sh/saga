@@ -211,6 +211,19 @@ def run():
     ok(f"gleichzeitig Layout und Theme: beides gespeichert ({out})", out == [200, 200] and e.get("theme") == "pergament"
        and (e.get("layout") or {}).get("kacheln") == erwartet, e)
 
+    # --- andere Schluessel bleiben (Pruefung 3027): Freigaben, Helligkeit, Assistent, unbekannte Schluessel -----------
+    andere = {"ha": {"aktionen": [{"id": "a1"}]}, "helligkeit": {"an": True, "min": 20, "max": 90}, "assistent": "Testname",
+              "kuenftig": {"x": [1, 2]}}
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = einstellungen || ?::jsonb WHERE id=?", (json.dumps(andere), did1))
+    s1 = call("PUT", f"/api/settings/raum/{did1}/layout", A, {"kacheln": list(reversed(EIGEN))})[0]
+    e1 = einst_of(did1)
+    s2 = call("PUT", f"/api/settings/raum/{did1}/layout", A, {"kacheln": None})[0]
+    e2 = einst_of(did1)
+    ok(f"Layout speichern/entfernen laesst andere Schluessel stehen ({s1}, {s2})", s1 == s2 == 200
+       and all(e1.get(n) == v and e2.get(n) == v for n, v in andere.items()) and e1.get("theme") == e2.get("theme") == "pergament"
+       and "layout" in e1 and "layout" not in e2, (e1, e2))
+
 
 def main():
     cleanup()
