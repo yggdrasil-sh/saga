@@ -205,6 +205,9 @@ class HaBackend:
     def anzeige(self, uid, eintrag, ende=None):
         return {"ok": False}
 
+    def zustand_aktion(self, uid, eintrag, ende=None):
+        return {"ok": False}
+
 
 HA = HaBackend()                            # saga.raum_ha_display setzt hier raum_ha.SagaHa ein (2962); Tests eine Attrappe
 
@@ -793,7 +796,7 @@ def _ha_rufen(dev, art, x, ende=None):
     """HA.aktion bzw. HA.anzeige; Ausnahmen des Backends -> {"ok": False} (nur Typ und Zeile ins Log). ende: Frist
     (time.monotonic) der Sprach-Anfrage - ohne (Knopf, Rueckgaengig) gelten die Zeitgrenzen von raum_ha."""
     try:
-        f = {"aktion": HA.aktion, "zustand": HA.zustand_aktion}.get(art, HA.anzeige)
+        f = HA.aktion if art == "aktion" else HA.zustand_aktion if art == "zustand" else HA.anzeige
         r = f(dev["uid"], dict(x)) if ende is None else f(dev["uid"], dict(x), ende=ende)
     except Exception as ex:  # noqa: BLE001 - Backend: nur Typ ins Log
         print(f"raum_ki: Display {dev['id']} HA {_fehlerort(ex)}", flush=True)
