@@ -169,6 +169,10 @@ def _row(r):
             "einstellungen": r[10] if isinstance(r[10], dict) else {}, "sperrgrund": (r[11] or "") if r[9] else ""}
 
 
+# Standardname ohne Name und Raum (Kopplung, saga/raum_koppeln.py). Fest auf Deutsch, nie uebersetzt vergeben (3077).
+STANDARD_NAME = "Raumdisplay"
+
+
 def _line(v, n):
     return re.sub(r"\s+", " ", clean_line(v if isinstance(v, str) else "")).strip()[:n]
 
@@ -180,9 +184,11 @@ def _gleich(a, b):
 
 def anzeigename(name, raum):
     """3056: Name fuers Display-Kopfzeilen-"Name · Raum": leer, wenn er den Raum nur wiederholt (das Display zeigt dann
-    nur den Raum). Aeltere Displays (kein Update noetig) lassen einen leeren Namen aus."""
+    nur den Raum). Aeltere Displays (kein Update noetig) lassen einen leeren Namen aus. 3077: der fruehere Standardname
+    (STANDARD_NAME, vor 3056 bei leerem Namen vergeben) gilt mit Raum wie ein leerer Name - genau dieser Wert, nicht
+    aehnliche oder frei gewaehlte Namen; ohne Raum bleibt er (sonst stuende nichts da)."""
     name, raum = _line(name, NAME_MAX), _line(raum, RAUM_MAX)
-    return "" if (not name or (raum and _gleich(name, raum))) else name
+    return "" if (not name or (raum and (_gleich(name, raum) or name == STANDARD_NAME))) else name
 
 
 def anlegen(uid, name, raum="", pubkey="", app_version=""):
@@ -194,7 +200,7 @@ def anlegen(uid, name, raum="", pubkey="", app_version=""):
 
 def _anlegen(c, uid, name, raum="", pubkey="", app_version=""):
     """In der Transaktion c: Display anlegen -> (id, token im Klartext). Gespeichert wird nur der Hash."""
-    name = _line(name, NAME_MAX) or _line(raum, RAUM_MAX) or "Raumdisplay"      # 3056: ohne eigenen Namen der Raum
+    name = _line(name, NAME_MAX) or _line(raum, RAUM_MAX) or STANDARD_NAME      # 3056: ohne eigenen Namen der Raum
     tok = PREFIX + secrets.token_urlsafe(32)
     did = c.execute("INSERT INTO raum_device (uid, name, raum, pubkey, token_hash, prefix, created, app_version) "
                     "VALUES (?,?,?,?,?,?,?,?)",
@@ -389,30 +395,31 @@ def liste(uid):
 
 
 def umbenennen(uid, did, b):
-    """PATCH {name?, raum?} (leerer Name = der Raum, 3056) -> (geraet, None) | (None, fehler-antwort)."""
-    sets, args = [], []
-    with _db() as c:
-        cur = c.execute("SELECT name, raum FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
-    if not cur:
-        return None, _bad("not found", 404)
-    raum_neu = _line(b.get("raum"), RAUM_MAX) if "raum" in b else cur[1]
-    if "name" in b:
-        name = _line(b.get("name"), NAME_MAX) or raum_neu       # 3056: leer = der Raum
-        if not name:
-            return None, _bad(t("ungültige Anfrage"))
-    elif "raum" in b and _gleich(cur[0], cur[1]):
-        name = raum_neu or cur[0]                               # 3056: der Name folgte dem Raum, dann weiter
-    else:
-        name = None
-    if name is not None:
-        sets.append("name=?")
-        args.append(name)
-    if "raum" in b:
-        sets.append("raum=?")
-        args.append(raum_neu)
+    """PATCH {name?, raum?} (leerer Name = der Raum, 3056) -> (geraet, None) | (None, fehler-antwort). 3077: alter Stand
+    unter FOR UPDATE in derselben Transaktion wie das Schreiben - zwei gleichzeitige PATCHes (z. B. einer nur mit dem
+    Raum, einer mit eigenem Namen) laufen nacheinander, keiner schreibt aus einem veralteten Stand ueber den anderen."""
     with _db() as c, c:
-        if sets and not c.execute(f"UPDATE raum_device SET {', '.join(sets)} WHERE id=? AND uid=?", (*args, did, uid)).rowcount:
+        cur = c.execute("SELECT name, raum FROM raum_device WHERE id=? AND uid=? FOR UPDATE", (did, uid)).fetchone()
+        if not cur:
             return None, _bad("not found", 404)
+        raum_neu = _line(b.get("raum"), RAUM_MAX) if "raum" in b else cur[1]
+        if "name" in b:
+            name = _line(b.get("name"), NAME_MAX) or raum_neu       # 3056: leer = der Raum
+            if not name:
+                return None, _bad(t("ungültige Anfrage"))
+        elif "raum" in b and _gleich(cur[0], cur[1]):
+            name = raum_neu or cur[0]                               # 3056: der Name folgte dem Raum, dann weiter
+        else:
+            name = None
+        sets, args = [], []
+        if name is not None:
+            sets.append("name=?")
+            args.append(name)
+        if "raum" in b:
+            sets.append("raum=?")
+            args.append(raum_neu)
+        if sets:
+            c.execute(f"UPDATE raum_device SET {', '.join(sets)} WHERE id=? AND uid=?", (*args, did, uid))
         r = c.execute(f"SELECT {_COLS} FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
     return (_row(r), None) if r else (None, _bad("not found", 404))
 

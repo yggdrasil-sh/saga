@@ -24,8 +24,10 @@
   Grund "besitzer"), Stand 48 ohne sperrgrund -> aktueller Stand mit Tabelle und Index; Migrationen beliebig oft
   ausfuehrbar; eine Version mit Stand 47 startet auf der neuen Datenbank nicht (SchemaTooNew); raum_device steht in der
   Liste fuer das Zurueckspielen.
+- 3077: alter Standardname "Raumdisplay" mit Raum -> nur der Raum (genau dieser Wert); Wettlauf zweier PATCHes (Raum-PATCH
+  wartet auf die offene Transaktion eines Namens-PATCH und behaelt dessen Namen; FOR UPDATE in umbenennen).
 Wegwerf-Konten rd-*, raeumt auf. Umgebung: HK_TEST_BASE, HK_TEST_ADMIN, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
-import asyncio, base64, hashlib, http.client, json, os, re, secrets, socket, struct, subprocess, sys, time, urllib.parse
+import asyncio, base64, hashlib, http.client, json, os, re, secrets, socket, struct, subprocess, sys, threading, time, urllib.parse
 from itsdangerous import TimestampSigner
 import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -419,6 +421,41 @@ def flows():
     ok(f"3056 ... und zurueck auf Flur ohne Raum ({s}, {d.get('name')}, {d.get('raum')!r})", s == 200 and d.get("name") == "Flur" and d.get("raum") == "", d)
     ok("3056 anzeigename: leer bei Gleichheit, sonst der Name", raum.anzeigename("Küche", " küche ") == "" and raum.anzeigename("", "Küche") == ""
        and raum.anzeigename("Küche 2", "Küche") == "Küche 2" and raum.anzeigename("Raumdisplay", "") == "Raumdisplay" and raum.anzeigename("Küche", "") == "Küche")
+    # 3077: frueherer Standardname "Raumdisplay" (vor 3056 bei leerem Namen vergeben) gilt mit Raum wie ein leerer Name
+    ok("3077 anzeigename: genau der alte Standardname mit Raum -> leer, aehnliche Namen bleiben",
+       raum.anzeigename("Raumdisplay", "Küche") == "" and raum.anzeigename(" Raumdisplay ", "Küche") == ""
+       and raum.anzeigename("raumdisplay", "Küche") == "raumdisplay" and raum.anzeigename("Raumdisplay 2", "Küche") == "Raumdisplay 2"
+       and raum.anzeigename("Room display", "Küche") == "Room display" and raum.anzeigename("Raumdisplay", "") == "Raumdisplay")
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET name=?, raum=? WHERE id=?", ("Raumdisplay", "Bad", did_b))    # Stand vor 3056
+    s, d, _ = hallo(tok_b)
+    ok(f"3077 hallo: altes Display \"Raumdisplay\" im Bad zeigt nur den Raum ({d})", s == 200 and d.get("name") == "" and d.get("raum") == "Bad", d)
+    s, d, _ = pb({"raum": "Keller"})
+    s2, d2, _ = hallo(tok_b)
+    ok(f"3077 ... nach Raumwechsel weiter nur der Raum ({d.get('name')}, {d2})", s == 200 and s2 == 200 and d2.get("name") == "" and d2.get("raum") == "Keller", (d, d2))
+    # 3077: Wettlauf zweier PATCHes. Der Raum-PATCH liest den alten Stand unter FOR UPDATE in seiner Schreib-Transaktion;
+    # der andere PATCH (eigener Name) haelt die Zeile hier in einer zweiten Verbindung offen. Frueher las umbenennen den
+    # Stand vorher ohne Sperre ("Name folgt dem Raum") und schrieb danach den Raum auch in den Namen - "Eigen" ging verloren.
+    s, d, _ = pb({"name": "", "raum": "Bad"})
+    ok(f"3077 Vorbereitung: Name folgt dem Raum ({d.get('name')}, {d.get('raum')})", s == 200 and d.get("name") == "Bad" and d.get("raum") == "Bad", d)
+    out = {}
+    th = threading.Thread(target=lambda: out.update(r=raum.umbenennen("rd-b", did_b, {"raum": "Keller"})), daemon=True)
+    with psycopg.connect(db.DATABASE_URL) as x:
+        x.execute("SELECT name FROM raum_device WHERE id=%s FOR UPDATE", (did_b,))
+        x.execute("UPDATE raum_device SET name=%s WHERE id=%s", ("Eigen", did_b))
+        th.start()
+        th.join(1.5)
+        wartet = th.is_alive()
+        x.commit()
+    th.join(20)
+    dev, err = out.get("r") or (None, None)
+    ok("3077 Wettlauf: der Raum-PATCH wartet, solange der andere seine Transaktion offen hat", wartet and not th.is_alive())
+    ok(f"3077 ... und behaelt danach den eigenen Namen ({(dev or {}).get('name')}, {(dev or {}).get('raum')})",
+       err is None and dev and dev.get("name") == "Eigen" and dev.get("raum") == "Keller" and row(did_b)[:2] == ("Eigen", "Keller"), (dev, row(did_b)))
+    s, d, _ = pb({"name": "Bad 2"})
+    ok(f"3077 Gegenrichtung: eigener Name bleibt, Raum bleibt ({d.get('name')}, {d.get('raum')})", s == 200 and d.get("name") == "Bad 2" and d.get("raum") == "Keller", d)
+    s, d, _ = api("PATCH", "/api/settings/raum/999999999", {"Cookie": "saga=" + cb}, {"raum": "X"})
+    ok(f"3077 PATCH unbekanntes Display -> 404 ({s})", s == 404, d)
     # Sperren / Entsperren
     s, d, _ = api("POST", f"/api/settings/raum/{did}/sperren", {"Cookie": "saga=" + ca})
     ok(f"Sperren -> 200 ({s})", s == 200 and d.get("ok") is True, d)

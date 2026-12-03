@@ -882,6 +882,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Raumdisplay: alter Standardname und gleichzeitiges Umbenennen (3077, aus der Prüfung von 3056):** Displays, die vor
+  3056 ohne Namen gekoppelt wurden, heißen intern „Raumdisplay“; mit Raum zeigt das Display jetzt nur den Raum („Küche“
+  statt „Raumdisplay · Küche“). Es gilt genau dieser frühere Standardwert (nur auf Deutsch vergeben), ähnliche oder frei
+  gewählte Namen bleiben; ohne Raum bleibt „Raumdisplay“. `PATCH /api/settings/raum/{id}` liest den alten Stand jetzt unter
+  `FOR UPDATE` in derselben Transaktion wie das Schreiben: Zwei gleichzeitige Änderungen (eine nur am Raum, eine mit eigenem
+  Namen) laufen nacheinander, der eigene Name geht nicht mehr verloren. Keine Migration.
 - **Raumdisplay: Schnellweg erkennt mehr Schreibweisen (3049, Nachtrag):** „Sajuri“, „Sayori“ und „Sayury“ (so schreibt Whisper
   den Namen gern) gelten wie „Sayuri“; ein Komma vor „bitte“ am Satzende („Mach Sayuri an, bitte.“) stört bei keinem Muster mehr
   (Theme, Listen, Uhrzeit, Timer); dazu „Theme: Pergament“, „Schalte auf Sayuri um“ und „Das Saga-Theme“. Fragen („Ist das
