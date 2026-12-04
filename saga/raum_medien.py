@@ -49,7 +49,7 @@ from starlette.concurrency import run_in_threadpool
 from db import connect as _db
 from saga import raum, raum_daten, raum_ha, raum_ki, raum_schnell
 from saga.core import _body, _json_load, t
-from saga.raum import Abgelehnt, raum_device
+from saga.raum import Abgelehnt, raum_device, wirksamer_raum
 
 router = APIRouter()
 
@@ -195,7 +195,7 @@ def im_raum(dev, ps, ende=None):
     Admin-Token) gleich dem Raumnamen des Displays (normalisiert), kein Teilstring, kein Name des Players. Ist der Raum des Displays
     oder der Bereich eines Players unbekannt, zaehlt dieser Player nicht. -> (Liste, sicher); sicher False = Raum oder Bereiche
     insgesamt unbekannt (dann darf nichts angefasst werden)."""
-    raum_n = _flach(dev.get("raum"))
+    raum_n = _flach(wirksamer_raum(dev))       # 3051: ohne Raum zaehlt der Name (Displays von vor 3056)
     if not raum_n:
         return [], False
     bereiche = _bereiche(dev, ps, ende)
@@ -725,7 +725,7 @@ def melden(dev, an):
     with _dlock:
         d = _duck.setdefault(did, {"uid": dev["uid"], "soll": False, "bis": 0.0, "sp": set(), "angewandt": False, "arbeit": False,
                                    "wartet": False, "retry": 0.0, "raum": "", "seit": 0.0})
-        d["uid"], d["raum"] = dev["uid"], dev.get("raum") or d["raum"]
+        d["uid"], d["raum"] = dev["uid"], wirksamer_raum(dev) or d["raum"]
         d["soll"], d["wartet"] = bool(an), False
         if an:
             d["bis"] = time.monotonic() + DUCK_MAX_S

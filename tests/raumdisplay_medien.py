@@ -717,6 +717,24 @@ def run():
     s, d, _ = rcall("POST", "/api/raum/v1/ducking", tok_k, {"an": False})
     ok("Ducking aus: alter Wert zurueck", warte(lambda: abs(vol("media_player.k_laut") - 0.6) < 0.001), vol("media_player.k_laut"))
     ok("Ducking aus: Merker in den Einstellungen weg", warte(lambda: "duck" not in (einst_of(did_k) or {})), einst_of(did_k))
+    # 3051: Display von vor 3056 (nur Name 'Küche', Raum leer): Raum = Name -> Ducking und stilles 'Pause' wirken im Bereich Küche
+    did_n, tok_n = raum.anlegen(A, "Küche", "")
+    s, d, _ = fg_put(A, did_n, freig)
+    ok("Display nur mit Namen (Raum leer): Freigaben gespeichert", s == 200, (s, d))
+    ok("Display nur mit Namen: kein Raum gespeichert, wirksamer Raum = Name", raum.wirksamer_raum({"name": "Küche", "raum": ""}) == "Küche")
+    time.sleep(LESEN_WARTEN)
+    s, d, _ = rcall("POST", "/api/raum/v1/ducking", tok_n, {"an": True})
+    ok("Ducking (Display ohne Raum, Name 'Küche'): nur der Player im Bereich Küche wird gesenkt",
+       s == 200 and warte(lambda: abs(vol("media_player.k_laut") - 0.18) < 0.001) and vol("media_player.b_radio") == 0.7, (s, vol("media_player.k_laut"), vol("media_player.b_radio")))
+    s, d, _ = rcall("POST", "/api/raum/v1/ducking", tok_n, {"an": False})
+    ok("Ducking aus (Display ohne Raum): alter Wert zurueck", warte(lambda: abs(vol("media_player.k_laut") - 0.6) < 0.001), vol("media_player.k_laut"))
+    warte(lambda: "duck" not in (einst_of(did_n) or {}))
+    n0 = len(CALLS)
+    s, d, _ = sprich(tok_n, "Pause")
+    ok(f"'Pause' am Display ohne Raum (Name 'Küche'): der Player im Bereich Küche, ohne Rueckfrage ({d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Küche Lautsprecher ist pausiert." and len(services(n0)) == 1, (s, d))
+    STATES["media_player.k_laut"]["state"] = "playing"
+    time.sleep(LESEN_WARTEN)
     # Nutzer hat selbst gedreht
     n1 = len(CALLS)
     rcall("POST", "/api/raum/v1/ducking", tok_k, {"an": True})

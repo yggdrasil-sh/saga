@@ -34,8 +34,8 @@ import re
 import time
 import unicodedata
 
-from saga import raum_ha, raum_ki, raum_medien, raum_schnell
-from saga.core import t
+from saga import i18n, raum, raum_ha, raum_ki, raum_medien, raum_schnell
+from saga.core import account_lang, t
 
 TREFFER_N = 8                               # Treffer je Art bei der Suche
 ALBEN_MAX = 200                             # Alben eines Kuenstlers, die gelesen werden
@@ -428,9 +428,37 @@ def _zeilen(r):
     return z
 
 
-def trockenlauf(uid, text, did=None, sprache="de", rng=random, ausgabe=print):
+def _ma_annahme(ce, ausgabe):
+    """Nur fuer den Trockenlauf: ersetzt ziel_waehlen so, dass "kein_ma" (kein Music-Assistant-Player freigegeben) zu einer ANNAHME wird:
+    ein Music-Assistant-Eintrag mit der angegebenen config_entry_id und einem freigegebenen Player als Traeger fuer den lesenden
+    Zugriff (Zustand lesen). Alles andere (Freigaben, unbekannter Ort, nicht erreichbar) bleibt wie im echten Weg. Gespielt wird nie."""
+    echt = ziel_waehlen
+
+    def annahme(dev, ort, ende):
+        st, d = echt(dev, ort, ende)
+        if st != "kein_ma":
+            return st, d
+        ps = raum_ki.medien_spieler(dev)
+        ziele = raum_medien._passende(dev, ps, ort, ende) if ort else ps
+        r = _info(dev, ziele, ende)
+        sp = r.get("spieler") or {}
+        p = next((x for x in ziele if sp.get(x["entity_id"]) and sp[x["entity_id"]]["zustand"] not in ("unavailable", "unknown")), None)
+        if r.get("ok") is not True or p is None:
+            return st, d
+        ausgabe(f"Annahme: {p['name']} ist KEIN Music-Assistant-Player. Fuer die Anzeige gilt: Music-Assistant-Anbindung wie mit --ma "
+                "angegeben, Player kann PLAY_MEDIA, SHUFFLE_SET und MEDIA_ENQUEUE. Gelesen wird nur die Suche; gespielt wird nie.")
+        info = dict(sp[p["entity_id"]], ma=True, ce=ce, bits=sp[p["entity_id"]]["bits"] | raum_ha.MF_PLAY_MEDIA | raum_ha.MF_SHUFFLE_SET
+                    | raum_ha.MF_ENQUEUE)
+        return "ok", {"p": p, "info": info}
+    return annahme
+
+
+def trockenlauf(uid, text, did=None, sprache=None, rng=random, ausgabe=print, ma=None):
     """Nur lesend: dieselbe Logik wie "Spiel ..." (Erkennung, Ziel-Auswahl, Suche, Deduplizieren, Folgen-Erkennung), aber ohne
-    play_media und shuffle_set - es wird nur der geplante Ablauf ausgegeben. -> Ergebnis von planen() oder None."""
+    play_media und shuffle_set - es wird nur der geplante Ablauf ausgegeben. -> Ergebnis von planen() oder None.
+    sprache: Sprache des Satzes und der Antwort; ohne Angabe die Einstellung des Displays, sonst die des Kontos (wie im echten Weg).
+    ma: config_entry_id von Music Assistant (HA) - ANNAHME fuer den Fall, dass kein Music-Assistant-Player freigegeben ist: Suche,
+    Deduplizieren, Folgen-Erkennung und Reihenfolge werden trotzdem gezeigt. Nur hier, nie im echten Sprachweg."""
     from db import connect
     with connect() as c:
         rows = c.execute("SELECT id, name, raum, einstellungen FROM raum_device WHERE uid=? AND NOT gesperrt ORDER BY id", (uid,)).fetchall()
@@ -443,21 +471,43 @@ def trockenlauf(uid, text, did=None, sprache="de", rng=random, ausgabe=print):
     if dev is None:
         ausgabe("Bitte ein Display waehlen (dritter Parameter, id):")
         for d in devs:
-            ausgabe(f"  {d['id']}: {d['name']} (Raum \"{d['raum']}\", {len(raum_ki.medien_spieler(d))} Player freigegeben)")
+            ausgabe(f"  {d['id']}: {d['name']} (Raum \"{raum.wirksamer_raum(d)}\", {len(raum_ki.medien_spieler(d))} Player freigegeben)")
         return None
+    if ma is not None and not raum_ha._CE_RX.fullmatch(str(ma)):
+        ausgabe("--ma erwartet die config_entry_id von Music Assistant (Buchstaben, Ziffern; nicht ein Player-Name).")
+        return None
+    if sprache is not None and sprache not in raum_ki.LANGS:
+        ausgabe("Sprache unbekannt (de, en, es, ru, th).")
+        return None
+    if sprache is None:
+        sprache = raum_ki._einst(dev).get("sprache")
+        if sprache not in raum_ki.LANGS:
+            sprache = account_lang(uid)
+            sprache = sprache if sprache in raum_ki.LANGS else "de"
+    tok = i18n.set_lang(sprache)                 # t() haengt an der Sprache des Kontexts - wie im echten Weg (raum_ki._in_sprache)
+    try:
+        return _trocken(dev, text, sprache, rng, ausgabe, ma)
+    finally:
+        i18n._cur.reset(tok)
+
+
+def _trocken(dev, text, sprache, rng, ausgabe, ma):
     a = raum_schnell.erkennen(text, sprache)
     if not a or a.get("art") != "spielen":
         ausgabe(f"Der Satz wird nicht als \"Spiel ...\" erkannt (erkannt: {a['art'] if a else 'nichts - ginge an die KI'}).")
         return None
-    ausgabe(f"Display {dev['id']} \"{dev['name']}\", Raum \"{dev['raum']}\"; Freigegebene Player: "
+    ausgabe(f"Display {dev['id']} \"{dev['name']}\", Raum \"{raum.wirksamer_raum(dev)}\", Sprache {sprache}; Freigegebene Player: "
             + (", ".join(p["name"] for p in raum_ki.medien_spieler(dev)) or "keine"))
     ausgabe(f"Erkannt: Name \"{a['was']}\", Art {a['typ'] or 'egal'}, Kuenstler \"{a['kuenstler']}\", Folge {a['folge']}, Ort \"{a['ort']}\"")
-    echt = raum_ki.HA
+    echt, echt_ziel = raum_ki.HA, globals()["ziel_waehlen"]
     raum_ki.HA = _NurLesen(echt)
+    if ma is not None:
+        globals()["ziel_waehlen"] = _ma_annahme(ma, ausgabe)
     try:
         r = planen(dev, a, rng=rng)
     finally:
         raum_ki.HA = echt
+        globals()["ziel_waehlen"] = echt_ziel
     for z in _zeilen(r):
         ausgabe(z)
     ausgabe("Trockenlauf: es wurde nichts abgespielt, nichts veraendert.")

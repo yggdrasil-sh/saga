@@ -132,7 +132,7 @@ from starlette.concurrency import run_in_threadpool
 from db import clean_line, connect as _db
 from saga import ai_units, i18n, raum, raum_daten, raum_konto, raum_schnell, raum_seiten, sharing
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
-from saga.raum import Abgelehnt, raum_device
+from saga.raum import Abgelehnt, raum_device, wirksamer_raum
 from saga.sharing import RANK, Access
 
 router = APIRouter()
@@ -663,7 +663,7 @@ def kontext(dev, lg, sprache, rid):
     name, ton = assistent(dev)
     now = datetime.now(TZ)
     return _rahmen(rid, "kontext", {
-        "assistent": name, "tonfall": ton, "raum": dev.get("raum") or "", "display": dev.get("name") or "",
+        "assistent": name, "tonfall": ton, "raum": wirksamer_raum(dev), "display": dev.get("name") or "",
         "jetzt": now.strftime("%Y-%m-%d %H:%M"), "wochentag": now.strftime("%A"), "zeitzone": str(getattr(TZ, "key", "UTC")),
         "sprache": sprache,
         "listen": [dict({"name": x["titel"], "bearbeiten": x["bearbeiten"]}, **({"rubriken": x["rubriken"]} if "rubriken" in x else {}))

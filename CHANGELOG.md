@@ -36,6 +36,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   für die Musik von vorher (Merker entfällt); Fortsetzen nur bis 5 min, Lautstärke bis 1 h später; zwei Displays fassen einen Player nur einmal an;
   Ducking-Rückstellung vor dem Löschen des Kontos. Neue Reihen `tests/raumdisplay_medien.py` und `tests/raumdisplay_medien_ha.py` (gegen ein
   echtes Home Assistant mit der demo-Integration, `tools/testumgebung/ha_test.sh`).
+- **Raumdisplay: Raum = Name, Sprache im Trockenlauf, `--ma` (3051):** Displays von vor 3056 haben nur einen Namen und keinen Raum;
+  für alles, was den Raum fachlich braucht (Player im HA-Bereich des Displays, Musik leiser beim Sprechen, stilles „Pause“, Raumwahl
+  bei „Spiel …“, Kontext an das Modell), gilt jetzt der Raum, sonst der Name (`raum.wirksamer_raum`; der frühere Standardname
+  „Raumdisplay“ ist kein Raum; Anzeige und Kopplung unverändert). Der Trockenlauf `tools/musik_trockenlauf.py` antwortet in der Sprache
+  des Displays bzw. Kontos (nicht mehr Englisch ohne Anfrage); der echte Sprachweg war schon richtig. Neu `--ma <config_entry_id>`
+  (und `--sprache`): Annahme für Konten ohne freigegebenen Music-Assistant-Player, zeigt Suche, Folgen und Reihenfolge, nur lesend.
 - **Raumdisplay: „Spiel …“ über Home Assistant, Music Assistant und Navidrome, mit Hörspiel-Folgen (3051, Schritt 2):** „Spiel Queen“,
   „Spiel das Album X von Y“, „Spiel die Playlist X“, „Spiel das Lied X“, „Spiel (eine Folge von) X“, jeweils auch „im Wohnzimmer“
   bzw. „auf Bad Radio“ (de/en/es; klare Sätze über den Schnellweg, freie über das Werkzeug `spielen`). Gespielt wird nur auf

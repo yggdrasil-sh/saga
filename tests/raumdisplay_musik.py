@@ -331,7 +331,7 @@ def anf(was, typ="", kuenstler="", folge=False, ort="", roh=None):
 
 # --- Ablauf ------------------------------------------------------------------------------------------------------------
 def run():
-    from saga import raum, raum_ha_display, raum_ki, raum_musik, raum_schnell
+    from saga import raum, raum_ha_display, raum_ki, raum_medien, raum_musik, raum_schnell
     assert raum_ha_display.router is not None
     from saga import i18n
     i18n.set_lang("de")                                 # Antworten im Prozess der Reihe auf Deutsch (wie ein deutsches Display)
@@ -774,6 +774,117 @@ def run():
     ausg = []
     mu.trockenlauf(A, "Spiel Mondlied", None, ausgabe=ausg.append)
     ok("Trockenlauf: mehrere Displays ohne Angabe -> Liste zur Auswahl, nichts gerufen", any("Bitte ein Display waehlen" in x for x in ausg))
+
+    # --- 3051 Befund 1: Raum = Name, wenn der Raum nicht getrennt gesetzt ist (Displays von vor 3056) ---
+    wr = raum.wirksamer_raum
+    ok("wirksamer_raum: Raum, sonst Name; der alte Standardname 'Raumdisplay' ist kein Raum (auch nicht mit Leerraum), mit Raum gilt der Raum",
+       wr({"name": "Küche", "raum": ""}) == "Küche" and wr({"name": "Küche", "raum": "Bad"}) == "Bad" and wr({"name": raum.STANDARD_NAME, "raum": ""}) == ""
+       and wr({"name": raum.STANDARD_NAME, "raum": "Bad"}) == "Bad" and wr(("  Küche  ", None)) == "Küche" and wr({"name": "", "raum": ""}) == ""
+       and wr({}) == "" and wr({"name": "raumdisplay", "raum": ""}) == "raumdisplay", (wr({"name": "Küche", "raum": ""}), wr({"name": raum.STANDARD_NAME, "raum": ""})))
+    alt = {"id": D["kueche"][0], "uid": A, "name": "Küche", "raum": "", "einstellungen": einst_of(D["kueche"][0])}
+    n0 = len(CALLS)
+    ps_alt, sicher_alt = raum_medien.im_raum(alt, raum_ki.medien_spieler(alt))
+    ok("Display mit leerem Raum und Name 'Küche': im_raum findet die Player im Bereich Küche", sicher_alt and sorted(p["name"] for p in ps_alt) == ["Alt Box", "Küche Lautsprecher"],
+       (ps_alt, sicher_alt))
+    r = mu.spielen(alt, anf("Die Testband"))
+    ok("Display ohne Raum, Name 'Küche': 'Spiel ...' waehlt ohne Rueckfrage den Player im Bereich Küche",
+       r["status"] == "ok" and r["player"] == "Küche Lautsprecher" and len(plays(n0)) == 1, r)
+    std = dict(alt, name=raum.STANDARD_NAME)
+    ps_std, sicher_std = raum_medien.im_raum(std, raum_ki.medien_spieler(std))
+    r = mu.spielen(std, anf("Die Testband"))
+    ok("Standardname ohne Raum: kein Raum - im_raum unsicher und leer, 'Spiel ...' fragt nach statt zu raten", not sicher_std and ps_std == [] and r["status"] == "mehrere", (ps_std, r["status"]))
+    ok("Kontext an das Modell nennt den wirksamen Raum (Name, wenn kein Raum gesetzt ist); Display-Feld bleibt der Name",
+       '"raum": "Küche"' in raum_ki.kontext(alt, raum_ki.lage(alt), "de", "rid1") and '"raum": ""' in raum_ki.kontext(std, raum_ki.lage(std), "de", "rid2")
+       and '"display": "Küche"' in raum_ki.kontext(alt, raum_ki.lage(alt), "de", "rid3"))
+    ok("anzeigename bleibt unveraendert (Anzeige 'Name · Raum' nimmt den Namen NICHT als Raum)", raum.anzeigename("Küche", "") == "Küche" and raum.anzeigename("Küche", "Küche") == "")
+
+    # --- 3051 Befund 2: Sprache - im echten Weg und im Trockenlauf ---
+    def einst_setzen(did, **kv):
+        e_ = dict(einst_of(did) or {})
+        for k_, v_ in kv.items():
+            if v_ is None:
+                e_.pop(k_, None)
+            else:
+                e_[k_] = v_
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET einstellungen=? WHERE id=?", (json.dumps(e_), did))
+
+    did_flur = D["flur"][0]
+    i18n.set_lang("en")                                  # Kontext Englisch, wie im Trockenlauf ohne Anfrage
+    try:
+        for sp_, erw_ in (("de", "Antwort an die Person: Auf Apple TV kann ich keine Musik abspielen."), ("en", "Antwort an die Person: I can't play music on Apple TV.")):
+            einst_setzen(did_flur, sprache=sp_)
+            ausg = []
+            mu.trockenlauf(A, "Spiel Die Testband" if sp_ == "de" else "Play Die Testband", did_flur, ausgabe=ausg.append)
+            ok(f"Trockenlauf nimmt die Sprache des Displays ({sp_}), nicht die des Kontexts", erw_ in "\n".join(ausg) and f"Sprache {sp_}" in "\n".join(ausg), "\n".join(ausg))
+        ok("Trockenlauf stellt die Sprache des Kontexts wieder her", i18n.get_lang() == "en")
+        einst_setzen(did_flur, sprache=None)
+        with connect() as c, c:
+            c.execute("DELETE FROM user_kv WHERE uid=? AND k='lang'", (A,))
+            c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?,?,?)", (A, "lang", "de"))
+        from saga import core as _core
+        _core._lang_cache.pop(A, None)
+        ausg = []
+        mu.trockenlauf(A, "Spiel Die Testband", did_flur, ausgabe=ausg.append)
+        ok("Trockenlauf ohne Sprache am Display: Sprache des Kontos (de)", "Antwort an die Person: Auf Apple TV kann ich keine Musik abspielen." in "\n".join(ausg), "\n".join(ausg))
+        ausg = []
+        mu.trockenlauf(A, "Play Die Testband", did_flur, sprache="en", ausgabe=ausg.append)
+        ok("Trockenlauf: ausdrueckliche sprache gilt auch fuer t()", "Antwort an die Person: I can't play music on Apple TV." in "\n".join(ausg), "\n".join(ausg))
+        ausg = []
+        ok("Trockenlauf: unbekannte Sprache -> Hinweis, nichts gerufen", mu.trockenlauf(A, "Spiel Die Testband", did_flur, sprache="xx", ausgabe=ausg.append) is None
+           and any("Sprache unbekannt" in x for x in ausg))
+    finally:
+        i18n.set_lang("de")
+        with connect() as c, c:
+            c.execute("DELETE FROM user_kv WHERE uid=? AND k='lang'", (A,))
+        _core._lang_cache.pop(A, None)
+    # echter Weg: Sprache des Displays (Einstellung) gilt fuer Antwort und Rueckfrage, auch wenn die Anfrage deutsch kommt (Accept-Language de)
+    einst_setzen(D["einer"][0], sprache="en")
+    n0 = len(CALLS)
+    s, d, _ = call("POST", "/api/raum/v1/sprache", D["einer"][1], {"text": "Play the playlist Abendmusik"})
+    ok("Echter Weg (Display-Sprache en, Accept-Language de): Rueckfrage 'Soll ich ...' auf Englisch", s == 200 and d.get("sprache") == "en" and d.get("sagen") == "Should I play on Bad Radio?"
+       and not plays(n0), (s, d))
+    s, d, _ = call("POST", "/api/raum/v1/sprache", D["einer"][1], {"text": "Yes"})
+    ok("Echter Weg: Antwort 'Yes' auf die Rueckfrage -> gespielt, Antwort englisch (raum_medien.antwort)", s == 200 and d.get("sagen") == "I'm playing the playlist Abendmusik on Bad Radio."
+       and len(plays(n0)) == 1, (s, d))
+    s, d, _ = call("POST", "/api/raum/v1/sprache", D["einer"][1], {"text": "Play Nichtvorhandenes Zeug"})
+    ok("Echter Weg englisch: kein Treffer auf Englisch", s == 200 and "Dazu" not in (d.get("sagen") or "") and d.get("sprache") == "en" and d.get("sagen"), (s, d))
+    einst_setzen(D["einer"][0], sprache=None)
+    s, d, _ = call("POST", "/api/raum/v1/sprache", D["einer"][1], {"text": "Spiel die Playlist Abendmusik"})
+    ok("Echter Weg: Display ohne Sprache -> Deutsch wie bisher", s == 200 and d.get("sagen") == "Soll ich auf Bad Radio spielen?", (s, d))
+
+    # --- 3051 Befund 3: --ma (Annahme, nur im Trockenlauf) ---
+    n0 = len(CALLS)
+    ausg = []
+    r = mu.trockenlauf(A, "Spiel eine Folge von Wolkenfuss Hörspiele", did_flur, rng=Fest(8), ausgabe=ausg.append)
+    ok("Trockenlauf ohne --ma: Display mit nur Apple TV endet bei kein_ma (keine Suche)", r["status"] == "kein_ma" and not any("search" in p for _, p, _, _ in CALLS[n0:]), r)
+    n0 = len(CALLS)
+    ausg = []
+    echt_spielen = raum_ki.HA.musik_spielen
+    raum_ki.HA.musik_spielen = verboten
+    try:
+        r = mu.trockenlauf(A, "Spiel eine Folge von Wolkenfuss Hörspiele", did_flur, rng=Fest(8), ausgabe=ausg.append, ma=CE)
+    finally:
+        raum_ki.HA.musik_spielen = echt_spielen
+    text = "\n".join(ausg)
+    erw_u = [next(x["uri"] for x in LIB if x["lib"] and x["name"] == f"Abenteuer {k}") for k in (8, 9, 10, 11, 12)]
+    ok("--ma: Annahme steht klar in der Ausgabe, Suche, Folgen-Erkennung und Reihenfolge (8, 9, 10, 11, 12) werden gezeigt",
+       r and r["status"] == "ok" and "Annahme: Apple TV ist KEIN Music-Assistant-Player" in text and "erkannte Folgen: 12" in text
+       and "Folgen in dieser Reihenfolge: 8, 9, 10, 11, 12" in text and re.findall(r"library://album/\d+", text) == erw_u and "(NICHT ausgefuehrt)" in text
+       and any("search" in p for _, p, _, _ in CALLS[n0:]), text)
+    ok("--ma: nie play_media, shuffle_set oder ein anderer schreibender Dienst; nur GET/Template/Suche; keine Kennung in der Ausgabe",
+       not schreibend(n0) and not fremde_posts(n0) and CE not in text and "media_player." not in text and TOK_ADMIN not in text, (schreibend(n0), fremde_posts(n0)))
+    ok("--ma: ziel_waehlen und raum_ki.HA sind danach wieder die echten (die Annahme gibt es nur im Trockenlauf)",
+       mu.ziel_waehlen.__name__ == "ziel_waehlen" and raum_ki.HA.__class__.__name__ == "SagaHa")
+    r, n0 = lauf("flur", anf("Die Testband"))
+    ok("Echter Weg unveraendert: Display mit nur Apple TV -> kein_ma, nichts gesucht, nichts gespielt", r["status"] == "kein_ma" and not plays(n0)
+       and not any("search" in p for _, p, _, _ in CALLS[n0:]), r)
+    ausg = []
+    ok("--ma mit ungueltigem Wert (Player-Name statt config_entry_id) -> Hinweis, nichts gerufen",
+       mu.trockenlauf(A, "Spiel Die Testband", did_flur, ma="media_player.x y", ausgabe=ausg.append) is None and any("--ma erwartet" in x for x in ausg))
+    ausg = []
+    r = mu.trockenlauf(A, "Spiel Die Testband", D["kueche"][0], ma=CE, ausgabe=ausg.append)
+    ok("--ma mit echtem MA-Player im Raum: keine Annahme noetig, nichts davon in der Ausgabe", r["status"] == "ok" and "Annahme" not in "\n".join(ausg), ausg)
 
     # --- Datenschutz ---
     sicher = [a for a in ANTWORTEN if a]

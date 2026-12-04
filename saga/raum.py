@@ -191,6 +191,15 @@ def anzeigename(name, raum):
     return "" if (not name or (raum and (_gleich(name, raum) or name == STANDARD_NAME))) else name
 
 
+def wirksamer_raum(dev):
+    """3051: der Raum, den ein Display fachlich hat: das Feld raum, sonst der Name (Displays von vor 3056 haben nur einen
+    Namen). Der fruehere Standardname (STANDARD_NAME) ist kein Raum. dev: Display (dict mit name/raum) oder (name, raum).
+    Nur fuer Entscheidungen (Bereich der Player, Ducking, Kontext an das Modell) - nicht fuer Anzeige oder Kopplung."""
+    name, raum = (dev if isinstance(dev, (tuple, list)) else (dev.get("name"), dev.get("raum")))
+    raum, name = _line(raum, RAUM_MAX), _line(name, NAME_MAX)
+    return raum or ("" if name == STANDARD_NAME else name)
+
+
 def anlegen(uid, name, raum="", pubkey="", app_version=""):
     """Neues Display fuer uid -> (id, token im Klartext - nur dieses eine Mal). Fuer Tests; die Kopplung (Bugs-DB 2957)
     nimmt _anlegen in ihrer eigenen Transaktion."""
