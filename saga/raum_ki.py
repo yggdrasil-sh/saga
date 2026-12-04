@@ -1703,6 +1703,8 @@ def _medien_schnell(dev, absicht, st):
         r = MEDIEN.steuern(dev, befehl, ort, st.get("ende"), frage=True, gespraech=bool(st.get("gespraech")) and not ort)
     s = r["status"]
     if s == "ok":
+        if r.get("daten"):
+            st["gelesen"] = True                # Antwort auf eine Musik-Rueckfrage: der Satz nennt Titel aus Music Assistant
         return r["satz"], "medien", {"player": r["player"], **({"befehl": befehl} if befehl else {})}
     if s == "ki":
         return None
@@ -1731,6 +1733,7 @@ def _spielen_schnell(dev, absicht, st):
     r = MUSIK.spielen(dev, absicht, st.get("ende"))
     s = r["status"]
     if s == "ok":
+        st["gelesen"] = True                    # der Satz nennt Titel aus Music Assistant (Daten von aussen, wie ha_anzeige)
         return r["satz"], "spielen", {"player": r["player"], "art": "folge" if r["modus"] == "folge" else r.get("art"),
                                       **({"folge": r["nr"]} if r["modus"] == "folge" else {})}
     if s == "mehrere":

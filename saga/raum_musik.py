@@ -469,7 +469,7 @@ def antwort_spielen(dev, p, anf, ende=None):
     Ergebnis wie raum_medien.steuern (ok {player, satz} | fehler {fehler}). Planen prueft Freigabe, MA, PLAY_MEDIA und Zustand erneut."""
     r = spielen(dev, dict(anf, ort=p["name"], ort_fest=True, roh=""), ende)
     if r["status"] == "ok":
-        return {"status": "ok", "player": r["player"], "satz": r["satz"]}
+        return {"status": "ok", "player": r["player"], "satz": r["satz"], "daten": True}
     return {"status": "fehler", "fehler": r["satz"]}
 
 

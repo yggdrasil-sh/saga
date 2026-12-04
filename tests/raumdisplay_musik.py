@@ -658,6 +658,10 @@ def run():
        and not plays(n0), fehler({}, "garten"))
     w = raum_ki.w_spielen(dev("garten"), raum_ki.lage(dev("garten")), {"suche": "Die Testband", "art": "kuenstler", "kuenstler": "", "folge": False, "player": "Bad Radio"}, st_)
     ok("w_spielen: mit player (Antwort auf die Rueckfrage) wird gespielt", w["ok"] is True and w["player"] == "Bad Radio", w)
+    # Pruefung: der Satz des Schnellwegs nennt Titel aus Music Assistant und landet im Verlauf -> zaehlt als gelesene Daten (wie ha_anzeige)
+    st_g = {"ende": time.monotonic() + 40, "sprache": "de", "gelesen": False}
+    rg = raum_ki._spielen_schnell(dev("kueche"), anf("Abendmusik", "playlist"), st_g)
+    ok("Schnellweg 'Spiel ...' ok -> gelesen (Titel aus HA im Verlauf)", rg and rg[1] == "spielen" and "Abendmusik" in rg[0] and st_g["gelesen"] is True, (rg, st_g))
 
     # --- Schnellweg ueber HTTP (Display-Token) ---
     def sprich(tok, text, sprache="de"):
