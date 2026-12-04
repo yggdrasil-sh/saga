@@ -5,12 +5,13 @@ lesend: Es werden music_assistant.search/get_library und ein Template (Bereiche,
 play_media, shuffle_set oder ein anderer schreibender Dienst. Der Token wird nie ausgegeben.
 
 Aufruf im Produktiv-Container (Konto = Benutzername, Satz in Anfuehrungszeichen, Display-ID nur bei mehreren Displays):
-  docker compose exec -T saga python - <konto> "Spiel eine Folge von <Name>" [<display-id>] [--ma <config_entry_id>] [--sprache de|en|es|ru|th] < tools/musik_trockenlauf.py
+  docker compose exec -T saga python - <konto> "Spiel eine Folge von <Name>" [<display-id>] [--ma <config_entry_id>|media_player.<name>] [--sprache de|en|es|ru|th] < tools/musik_trockenlauf.py
 
 Sprache der Ausgabe: Einstellung des Displays, sonst die des Kontos (wie im echten Sprachweg); --sprache setzt sie von Hand.
 --ma (nur hier, nie im echten Weg): ANNAHME fuer den Fall, dass kein Music-Assistant-Player freigegeben ist ("kein_ma"). Angegeben wird
 die config_entry_id der Music-Assistant-Integration in Home Assistant (steht in der Adresse des Eintrags unter Einstellungen > Geraete
-und Dienste); ein freigegebener Player dient als Traeger fuer den lesenden Zugriff. Gezeigt werden Suche, Deduplizieren, Folgen-Erkennung
+und Dienste) oder einfacher die entity_id eines Music-Assistant-Players (media_player.<name>; die config_entry_id wird dann lesend per
+Template aus Home Assistant geholt, braucht einen Admin-Token); ein freigegebener Player dient als Traeger fuer den lesenden Zugriff. Gezeigt werden Suche, Deduplizieren, Folgen-Erkennung
 und die geplante Reihenfolge. Es wird weiterhin nur gelesen: kein play_media, kein shuffle_set, kein Merker.
 """
 import os

@@ -41,7 +41,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   bei „Spiel …“, Kontext an das Modell), gilt jetzt der Raum, sonst der Name (`raum.wirksamer_raum`; der frühere Standardname
   „Raumdisplay“ ist kein Raum; Anzeige und Kopplung unverändert). Der Trockenlauf `tools/musik_trockenlauf.py` antwortet in der Sprache
   des Displays bzw. Kontos (nicht mehr Englisch ohne Anfrage); der echte Sprachweg war schon richtig. Neu `--ma <config_entry_id>`
-  (und `--sprache`): Annahme für Konten ohne freigegebenen Music-Assistant-Player, zeigt Suche, Folgen und Reihenfolge, nur lesend.
+  bzw. `--ma media_player.<name>` (lesend per Template aufgelöst) und `--sprache`: Annahme für Konten ohne freigegebenen
+  Music-Assistant-Player, zeigt Suche, Folgen und Reihenfolge, nur lesend.
 - **Raumdisplay: „Spiel …“ über Home Assistant, Music Assistant und Navidrome, mit Hörspiel-Folgen (3051, Schritt 2):** „Spiel Queen“,
   „Spiel das Album X von Y“, „Spiel die Playlist X“, „Spiel das Lied X“, „Spiel (eine Folge von) X“, jeweils auch „im Wohnzimmer“
   bzw. „auf Bad Radio“ (de/en/es; klare Sätze über den Schnellweg, freie über das Werkzeug `spielen`). Gespielt wird nur auf

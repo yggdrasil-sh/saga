@@ -885,6 +885,32 @@ def run():
     ausg = []
     r = mu.trockenlauf(A, "Spiel Die Testband", D["kueche"][0], ma=CE, ausgabe=ausg.append)
     ok("--ma mit echtem MA-Player im Raum: keine Annahme noetig, nichts davon in der Ausgabe", r["status"] == "ok" and "Annahme" not in "\n".join(ausg), ausg)
+    # Pruefung 3051: --ma nimmt auch die entity_id eines Music-Assistant-Players (nur im Trockenlauf lesend per Template aufgeloest)
+    n0 = len(CALLS)
+    ausg = []
+    echt_spielen = raum_ki.HA.musik_spielen
+    raum_ki.HA.musik_spielen = verboten
+    try:
+        r = mu.trockenlauf(A, "Spiel eine Folge von Wolkenfuss Hörspiele", did_flur, rng=Fest(8), ausgabe=ausg.append, ma="media_player.kueche_ma")
+    finally:
+        raum_ki.HA.musik_spielen = echt_spielen
+    text = "\n".join(ausg)
+    ok("--ma mit entity_id eines MA-Players: per Template aufgeloest, dieselbe Annahme und Reihenfolge; nur lesend; keine Kennung in der Ausgabe",
+       r and r["status"] == "ok" and "Annahme:" in text and "Folgen in dieser Reihenfolge: 8, 9, 10, 11, 12" in text
+       and not schreibend(n0) and not fremde_posts(n0) and CE not in text and "media_player." not in text and TOK_ADMIN not in text
+       and any(p == "/api/template" and "config_entry_id('media_player.kueche_ma')" in b for _, p, _, b in CALLS[n0:]), text)
+    for eid_ in ("media_player.atv", "media_player.gibtsnicht"):
+        n0 = len(CALLS)
+        ausg = []
+        ok(f"--ma mit entity_id ohne Music Assistant ({eid_}) -> Hinweis, keine Suche, nichts geschrieben",
+           mu.trockenlauf(A, "Spiel Die Testband", did_flur, ma=eid_, ausgabe=ausg.append) is None
+           and any("gehoert nicht zu Music Assistant" in x for x in ausg) and not any("search" in p for _, p, _, _ in CALLS[n0:])
+           and not fremde_posts(n0) and not any("media_player." in x for x in ausg), ausg)
+    n0 = len(CALLS)
+    ausg = []
+    ok("--ma: entity_id mit Template-Zeichen wird abgewiesen, bevor HA gefragt wird",
+       mu.trockenlauf(A, "Spiel Die Testband", did_flur, ma="media_player.x') }}{{ states('y", ausgabe=ausg.append) is None
+       and any("--ma erwartet" in x for x in ausg) and len(CALLS) == n0, ausg)
 
     # --- Datenschutz ---
     sicher = [a for a in ANTWORTEN if a]

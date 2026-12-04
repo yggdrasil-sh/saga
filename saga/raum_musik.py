@@ -29,6 +29,7 @@ Kein Umlauf am Ende. Musik-Kuenstler werden ganz normal abgespielt.
 
 planen() liest nur (Ziel, Suche, Folgen) und gibt den Ablauf zurueck; erst spielen() fuehrt ihn aus. Der Trockenlauf
 (tools/musik_trockenlauf.py) ruft nur planen() und kennt SagaHa.musik_spielen nicht."""
+import json
 import random
 import re
 import time
@@ -453,11 +454,45 @@ def _ma_annahme(ce, ausgabe):
     return annahme
 
 
+_MA_EID = re.compile(r"media_player\.[a-z0-9_]{1,200}")
+
+
+def _ce_von(uid, eid, ausgabe):
+    """Nur fuer den Trockenlauf (--ma media_player.<name>): config_entry_id von Music Assistant ueber den Player lesend aufloesen -
+    ein POST /api/template (config_entry_id(), integration_entities()) an das HA dieses Kontos, wie SagaHa.musik_info, aber ohne
+    Freigabe (der Player ist ja gerade nicht freigegeben). Kein Dienst, nichts wird geschaltet. -> ce oder None (Grund ausgegeben;
+    nie entity_id, Token oder Adresse)."""
+    if not _MA_EID.fullmatch(eid) or not raum_ha._ENT_RX.fullmatch(eid):          # steht woertlich im Template
+        return None
+    tpl = ("{{ {'" + eid + "': {'ma': '" + eid + "' in integration_entities('music_assistant'), 'ce': config_entry_id('" + eid
+           + "') or ''}} | tojson }}")
+    z = raum_ha._zeile(uid)
+    if not z:
+        ausgabe("--ma: Home Assistant ist bei diesem Konto nicht eingerichtet.")
+        return None
+    try:
+        with raum_ha._Live(z, time.monotonic() + FRIST_S, uid) as live:
+            d = json.loads(live.json("POST", "/api/template", {"template": tpl}, roh=True))
+    except raum_ha.HaFehler as ex:
+        ausgabe(f"--ma: Home Assistant hat die Frage nach dem Player nicht beantwortet ({ex.grund}; braucht einen Admin-Token).")
+        return None
+    except ValueError:
+        ausgabe("--ma: unerwartete Antwort von Home Assistant.")
+        return None
+    x = d.get(eid) if isinstance(d, dict) and isinstance(d.get(eid), dict) else {}
+    ce = x.get("ce") if isinstance(x.get("ce"), str) and raum_ha._CE_RX.fullmatch(x.get("ce")) else ""
+    if x.get("ma") is not True or not ce:
+        ausgabe("--ma: dieser Player gehoert nicht zu Music Assistant (oder es gibt ihn nicht) - bitte die entity_id pruefen.")
+        return None
+    ausgabe("--ma: Music-Assistant-Anbindung ueber den angegebenen Player gefunden.")
+    return ce
+
+
 def trockenlauf(uid, text, did=None, sprache=None, rng=random, ausgabe=print, ma=None):
     """Nur lesend: dieselbe Logik wie "Spiel ..." (Erkennung, Ziel-Auswahl, Suche, Deduplizieren, Folgen-Erkennung), aber ohne
     play_media und shuffle_set - es wird nur der geplante Ablauf ausgegeben. -> Ergebnis von planen() oder None.
     sprache: Sprache des Satzes und der Antwort; ohne Angabe die Einstellung des Displays, sonst die des Kontos (wie im echten Weg).
-    ma: config_entry_id von Music Assistant (HA) - ANNAHME fuer den Fall, dass kein Music-Assistant-Player freigegeben ist: Suche,
+    ma: config_entry_id von Music Assistant (HA) oder entity_id eines Music-Assistant-Players (lesend aufgeloest, _ce_von) - ANNAHME fuer den Fall, dass kein Music-Assistant-Player freigegeben ist: Suche,
     Deduplizieren, Folgen-Erkennung und Reihenfolge werden trotzdem gezeigt. Nur hier, nie im echten Sprachweg."""
     from db import connect
     with connect() as c:
@@ -473,12 +508,18 @@ def trockenlauf(uid, text, did=None, sprache=None, rng=random, ausgabe=print, ma
         for d in devs:
             ausgabe(f"  {d['id']}: {d['name']} (Raum \"{raum.wirksamer_raum(d)}\", {len(raum_ki.medien_spieler(d))} Player freigegeben)")
         return None
-    if ma is not None and not raum_ha._CE_RX.fullmatch(str(ma)):
-        ausgabe("--ma erwartet die config_entry_id von Music Assistant (Buchstaben, Ziffern; nicht ein Player-Name).")
+    ma_eid = ma is not None and _MA_EID.fullmatch(str(ma)) is not None
+    if ma is not None and not (ma_eid or raum_ha._CE_RX.fullmatch(str(ma))):
+        ausgabe("--ma erwartet die config_entry_id von Music Assistant (Buchstaben, Ziffern) oder die entity_id eines "
+                "Music-Assistant-Players (media_player.<name>), keinen Anzeigenamen.")
         return None
     if sprache is not None and sprache not in raum_ki.LANGS:
         ausgabe("Sprache unbekannt (de, en, es, ru, th).")
         return None
+    if ma_eid:
+        ma = _ce_von(uid, str(ma), ausgabe)
+        if ma is None:
+            return None
     if sprache is None:
         sprache = raum_ki._einst(dev).get("sprache")
         if sprache not in raum_ki.LANGS:
