@@ -23,7 +23,8 @@ angezeigt; Saga speichert nur eine Prüfsumme.
 - **Bereiche:** `read:pages`, `write:pages`, `read:db`, `write:db`, `read:tasks`, `write:tasks`, `read:files`,
   `write:files`, `read:comments`, `write:comments`, `read:calendar`, `write:calendar` (2.5: CalDAV-Kalender des Kontos,
   nur über den MCP-Server), `webhooks`, `mcp`, `memory` (2.6: Gedächtnis – `/api/v1/memory/…`, MCP `recall`/`remember`,
-  `nap`/`wake`/`recall_used`/`shadow_report`, siehe [MEMORY.md](MEMORY.md)). `write:x` schließt `read:x` ein.
+  `nap`/`wake`/`recall_used`/`shadow_report`, siehe [MEMORY.md](MEMORY.md)), `raum_medien` (Raumdisplays als Lautsprecher für die
+  Home-Assistant-Integration „saga“, nur `/api/v1/raum/displays`, siehe unten). `write:x` schließt `read:x` ein.
 - **Seitenbäume (optional):** Mit „Nur diese Seitenbäume“ sieht der Token nur die angegebenen Seiten und alles darunter.
   Alles andere ist für ihn „nicht gefunden“ (404) – auch in der Suche.
 - **Rechte:** Ein Token kann nie mehr als das Konto. Geteilte Seiten gehen mit der Rolle, die das Konto hat (Lesen,
@@ -196,6 +197,20 @@ Filter und Sortierung arbeiten genau wie im Web (gleiche Operatoren: `is`, `is_n
   (`/files/…`) dann in einen Block oder eine Datei-Eigenschaft eintragen.
 - `GET /api/v1/files/{id}` – eigene Dateien; fremde (bzw. bei Tokens mit Seitenbäumen) mit `?page={id}` einer Seite, in
   der die Datei steht.
+
+### Raumdisplays als Lautsprecher (`raum_medien`)
+
+Für die Home-Assistant-Integration „saga“ (ein `media_player` je Display); der Token sieht nur Displays des eigenen Kontos.
+
+- `GET /api/v1/raum/displays` → `{displays: [{id, name, raum, zustand, lautstaerke, stumm, position, position_aktualisiert, dauer,
+  medien, titel, kuenstler, album, bild, online, letzter_kontakt, deckel}]}`. `zustand`: `idle`, `playing`, `paused`, `off`,
+  `unavailable`; `raum` = wirksamer Raum (für `suggested_area`); `medien` = kurze Kennung (nie die Adresse des Stroms);
+  `deckel` = Lautstärke-Deckel der Ruhezeit (22–7 Uhr: 0,25) oder `null`.
+- `POST /api/v1/raum/displays/{id}/befehl` – `{befehl: "play_media", url, media_type?, metadata?: {title, artist, album, duration,
+  imageUrl}}`, `{befehl: "play"|"pause"|"stop"}`, `{befehl: "volume_set", level: 0..1}`, `{befehl: "volume_mute", muted}` →
+  `{ok, n}`. `url` muss genau zur Home-Assistant-Adresse des Kontos oder zur eingestellten Music-Assistant-Adresse gehören
+  (Schema, Host und Port; relative Pfade mit `/` gelten gegen Home Assistant), sonst 403 `raum_url_ziel`. 404 `raum_nicht_gefunden`
+  (fremdes oder unbekanntes Display), 409 `raum_offline`, 429 `raum_zu_viele` (60 Befehle je Display und Minute).
 
 ## Webhooks
 

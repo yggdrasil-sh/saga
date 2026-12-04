@@ -1781,6 +1781,11 @@ CREATE TABLE IF NOT EXISTS user_ha (
     geprueft_am DOUBLE PRECISION, hinweise JSONB NOT NULL DEFAULT '{}', geaendert DOUBLE PRECISION NOT NULL DEFAULT 0);
 SELECT 1 FROM user_ha LIMIT 0;
 """,
+    # 3128 (Raumdisplay als eigener Lautsprecher, saga/raum_bruecke.py): optionale Adresse des Music-Assistant-Stream-Servers
+    # je Konto (Schema://Host:Port ohne Pfad, leer = keine). Eine neue Spalte mit Standardwert, beliebig oft ausfuehrbar.
+    52: """
+ALTER TABLE user_ha ADD COLUMN IF NOT EXISTS ma_url TEXT NOT NULL DEFAULT '';
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

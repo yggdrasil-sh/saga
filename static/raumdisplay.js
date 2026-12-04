@@ -478,11 +478,16 @@
         if (p) tok.setAttribute('aria-describedby', pflicht.id); else tok.removeAttribute('aria-describedby');
       }
       url.addEventListener('input', markiere);
+      // 3128: optionale Adresse des Music-Assistant-Stream-Servers (fuer Displays als eigener Lautsprecher)
+      var ma = text('hk-rd-ha-ma', d.ma_url || '', 300, 'http://192.0.2.10:8097');
+      ma.spellcheck = false; ma.inputMode = 'url';
       if (d.darf) {
         box.appendChild(field(T('Adresse'), url));
         box.appendChild(field(T('Token'), tok));
         box.appendChild(pflicht);
         box.appendChild(el('p', 'hk-hint', T('Token anlegen: in Home Assistant unten links auf deinen Namen › Sicherheit › Langlebige Zugriffstokens. Interne Adressen muss der Admin einmal freigeben.')));
+        box.appendChild(field(T('Music-Assistant-Adresse (optional)'), ma));
+        box.appendChild(el('p', 'hk-hint', T('Nur für Displays, die als eigener Lautsprecher in Music Assistant erscheinen: Adresse des Stream-Servers von Music Assistant, meist http://<Home-Assistant-Rechner>:8097. Saga holt Musik nur von dieser Adresse und von Home Assistant.')));
       }
       var act = actions(), sv = saveBtn(), te = el('button', 'btn', T('Verbindung testen')), dt = el('button', 'btn btn-danger', T('Token löschen')),
           dl = el('button', 'btn btn-danger', T('Verbindung entfernen'));
@@ -502,7 +507,8 @@
         var b = {};
         if (url.value.trim() !== d.url) b.url = url.value.trim();
         if (tok.value.trim()) b.token = tok.value.trim();
-        if (!d.url && !b.url) { status(msg, T('Bitte eine Adresse eintragen.'), 'err'); url.focus(); return; }
+        if (ma.value.trim() !== (d.ma_url || '')) b.ma_url = ma.value.trim();
+        if (!d.url && !b.url && b.ma_url === undefined) { status(msg, T('Bitte eine Adresse eintragen.'), 'err'); url.focus(); return; }
         if (b.url && !b.token && neuerEndpunkt()) { markiere(); status(msg, T('Adresse geändert – bitte den Token neu eintragen.'), 'err'); tok.focus(); return; }
         if (!Object.keys(b).length) { status(msg, T('Nichts geändert.')); return; }
         sv.disabled = true; status(msg, '');

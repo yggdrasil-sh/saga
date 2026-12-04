@@ -153,8 +153,7 @@ def _ansicht(p, r, geduckt=False):
 def zustand_medien(dev):
     if "medien" not in (dev.get("kann") or ()) or "ha" not in (dev.get("kann") or ()):
         return {}
-    e = raum_ki._einst(dev)
-    if not (e.get("ha_aktionen") or e.get("ha_anzeigen")) or not raum_ki._ha_an(dev["uid"]):
+    if not raum_ki._ha_an(dev["uid"]):
         return {"medien": []}
     return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"])) for p in raum_ki.medien_spieler(dev)]}
 
@@ -634,7 +633,9 @@ def _absenken(did, uid, dev):
         return set()
     e = dev.get("einstellungen") or {}
     pausieren, leiser = ducking_pause_an(e), ducking_an(e)
-    ps = raum_ki.medien_spieler(dev)
+    # 3128: der eigene Lautsprecher des Displays (und sein Music-Assistant-Zwilling) wird nie ueber HA geduckt - das Display
+    # senkt ihn lokal ab (kein volume_set ueber die Runde HA -> Saga -> Display)
+    ps = [p for p in raum_ki.medien_spieler(dev) if not p.get("eigen")]
     raum_ps, sicher = im_raum(dev, ps, time.monotonic() + DUCK_FRIST_S) if ps else ([], False)
     if not sicher:
         return set()

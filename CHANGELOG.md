@@ -20,6 +20,17 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay als eigener Lautsprecher über die Saga-Brücke, Server-Teil (3128, Teil von 3051 Schritt 3):** Music Assistant spielt über
+  die Home-Assistant-Integration „saga“ auf einem Raumdisplay, ohne dass das Display (Gastnetz) mehr als Saga erreicht. Neuer
+  API-Bereich `raum_medien` (Token-Anlage in „API & Integrationen“) mit `GET /api/v1/raum/displays` und
+  `POST /api/v1/raum/displays/{id}/befehl` (play_media, play, pause, stop, volume_set, volume_mute); für das Display ein Long-Poll
+  `GET /api/raum/v1/medien/befehle` (fortlaufende Nummern, Befehle verfallen nach 60 s), eine Zustandsmeldung und ein Stream-Proxy
+  (`/api/raum/v1/medien/strom/{id}`): zufällige, an das Display gebundene, ablaufende Strom-ID, höchstens ein Strom je Display, nur
+  Schema, Host und Port von Home Assistant oder der neuen, optionalen „Music-Assistant-Adresse“ (Einstellungen › Home Assistant),
+  gepinnte Adressen (kein DNS-Rebinding), keine Weiterleitungen, nie das HA-Token, nur Audio, Zeit- und Byte-Grenzen, nichts davon im
+  Log. Der eigene Lautsprecher eines Displays (HA-Attribut `saga_display`, dazu ein eindeutiger Music-Assistant-Zwilling) ist ohne
+  Handgriff freigegeben und wird nie über Home Assistant geduckt (das Display senkt ihn lokal). Ruhezeit 22–7 Uhr: Lautstärke-Deckel
+  0,25. Neue Migration 52 (Spalte `ma_url`).
 - **Raumdisplay: „Jetzt läuft“, Sprachsteuerung und Musik leiser beim Sprechen (3051):** Freigegebene Mediaplayer (Home Assistant)
   zeigt das Display als Karte mit Titel, Künstler bzw. Serie/Folge, App, Cover und Fortschritt, mit genau den Knöpfen, die der Player
   laut `supported_features` kann (Abspielen/Pause, Vor, Zurück, Lauter, Leiser). `/zustand?kann=ha,medien` liefert `medien`

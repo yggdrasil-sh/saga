@@ -13,7 +13,8 @@
     'read:tasks': T('Aufgaben lesen'), 'write:tasks': T('Aufgaben schreiben'), 'read:files': T('Dateien lesen'), 'write:files': T('Dateien hochladen'),
     'read:comments': T('Kommentare lesen'), 'write:comments': T('Kommentare schreiben'),
     'read:calendar': T('Kalender lesen'), 'write:calendar': T('Kalender schreiben'), 'webhooks': T('Webhooks verwalten'), 'mcp': T('MCP-Server (KI-Werkzeuge)'),
-    'memory': T('Gedächtnis')                                // 2.6 (2581): recall/remember, /api/v1/memory
+    'memory': T('Gedächtnis'),                               // 2.6 (2581): recall/remember, /api/v1/memory
+    'raum_medien': T('Raumdisplays als Lautsprecher (Home Assistant)')   // 3128: /api/v1/raum/displays
   };
   function copyRow(value, label) {
     var row = el('div', 'hk-actions'), inp = el('input', 'hk-in hk-tokval'); inp.type = 'text'; inp.readOnly = true; inp.value = value;

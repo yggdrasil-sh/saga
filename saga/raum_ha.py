@@ -264,7 +264,7 @@ def _fernet():
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256((FERNET_SALT + SECRET).encode()).digest()))
 
 
-_SPALTEN = "url, token_enc, token_am, pinned_ips, ha_version, ist_admin, geprueft_am, hinweise"
+_SPALTEN = "url, token_enc, token_am, pinned_ips, ha_version, ist_admin, geprueft_am, hinweise, ma_url"
 
 
 def _zeile(uid):
@@ -274,7 +274,8 @@ def _zeile(uid):
         return None
     h = r[7] if isinstance(r[7], dict) else _json_load(r[7], {})
     return {"url": r[0] or "", "token_enc": r[1] or "", "token_am": r[2], "pinned": _json_load(r[3], []),
-            "ha_version": r[4] or "", "ist_admin": r[5], "geprueft_am": r[6], "hinweise": h if isinstance(h, dict) else {}}
+            "ha_version": r[4] or "", "ist_admin": r[5], "geprueft_am": r[6], "hinweise": h if isinstance(h, dict) else {},
+            "ma_url": r[8] or ""}
 
 
 def _token(z):
@@ -300,7 +301,7 @@ def eingerichtet(uid):
 
 def ansicht(uid):
     z = _zeile(uid) or {"url": "", "token_enc": "", "token_am": None, "pinned": [], "ha_version": "", "ist_admin": None,
-                        "geprueft_am": None, "hinweise": {}}
+                        "geprueft_am": None, "hinweise": {}, "ma_url": ""}
     http = z["url"].startswith("http://")
     lesbar = True
     if z["token_enc"]:
@@ -308,7 +309,7 @@ def ansicht(uid):
             _token(z)
         except HaFehler:
             lesbar = False
-    return {"url": z["url"], "unverschluesselt": http,
+    return {"url": z["url"], "ma_url": z["ma_url"], "unverschluesselt": http,
             "token": {"gesetzt": bool(z["token_enc"]), "am": z["token_am"], "unlesbar": not lesbar},
             "ha_version": z["ha_version"], "ist_admin": z["ist_admin"], "geprueft_am": z["geprueft_am"],
             "hinweise": {"http": http and not z["hinweise"].get("http"),
@@ -364,6 +365,22 @@ def _speichern(uid, url=None, pinned=None, token=None):
         if token is not None:                # neuer Token: Admin-Pruefung und ihre Quittung gelten nicht mehr
             c.execute("UPDATE user_ha SET token_enc=?, token_am=?, ist_admin=NULL, hinweise = hinweise - 'admin', geaendert=? "
                       "WHERE uid=?", (_fernet().encrypt(token.encode()).decode(), now, now, uid))
+
+
+def ma_url_pruefen(raw):
+    """3128: Adresse des Music-Assistant-Stream-Servers -> normalisierte Adresse ("" = entfernen). Dieselben Regeln wie die
+    HA-Adresse (nur http(s)://host[:port], kein Pfad/Zugang, aufloesbar, Zielklasse und Admin-Freigabe interner Adressen)."""
+    if not isinstance(raw, str) or not raw.strip():
+        return ""
+    url = url_zerlegen(raw)[0]
+    ziel_pruefen(url)
+    return url
+
+
+def _ma_speichern(uid, ma):
+    with _db() as c, c:
+        c.execute("INSERT INTO user_ha (uid, geaendert) VALUES (?, ?) ON CONFLICT (uid) DO NOTHING", (uid, time.time()))
+        c.execute("UPDATE user_ha SET ma_url=?, geaendert=? WHERE uid=?", (ma, time.time(), uid))
 
 
 # --- HA-Client (feste Pfade) -----------------------------------------------------------------------------------------
@@ -748,7 +765,98 @@ def ist_medien(uid, eid):
         e = e if isinstance(e, dict) else _json_load(e, {})
         if any(x.get("entity_id") == eid for k in ("ha_anzeigen", "ha_aktionen") for x in _liste(e, k)):
             return True
-    return False
+    return eigen_bekannt(uid, eid)
+
+
+# --- Eigener Lautsprecher eines Displays (3128) -----------------------------------------------------------------------
+# Die HA-Integration "saga" setzt an jedem media_player das Attribut saga_display = Display-ID. Saga liest (nur lesend, mit
+# der vorhandenen Anbindung des Kontos) die media_player-Zustaende und gibt eine Entitaet, deren saga_display die ID eines
+# Displays DIESES Kontos ist, fuer genau dieses Display frei - ohne Handgriff. Die Sperrregeln der Anzeige gelten weiter.
+# Music Assistant legt zu einem HA-Player eine eigene Entitaet an (Attribut mass_player_id): sie wird nur freigegeben, wenn
+# GENAU EINE Entitaet mass_player_id == entity_id unseres Players traegt (sonst nicht raten). Entitaeten mit mass_player_type
+# sind MA-eigene Player und nie unser Lautsprecher.
+EIGEN_S = 45.0                             # Karte so lange wiederverwenden
+EIGEN_ALT_S = 600.0                        # bei Fehlern die letzte gute Karte so lange weiterverwenden
+EIGEN_MAX = 3                              # Entitaeten je Display (eigene), dazu je eine Zwillings-Entitaet
+_eigen, _eigen_lock = {}, threading.Lock()   # uid -> (monotonic, gut_seit, {did: [player]})
+
+
+def _eigene_karte(alle):
+    """Zustaende (entity_id -> state) -> {display-id (Text): [{id, name, entity_id, eigen: True, zwilling: bool}]}."""
+    karte = {}
+    for eid, st in alle.items():
+        if not eid.startswith("media_player."):
+            continue
+        a = _attr(st)
+        sd = a.get("saga_display")
+        if isinstance(sd, bool) or not isinstance(sd, (int, str)) or not str(sd).isdigit() or len(str(sd)) > 18 or "mass_player_type" in a:
+            continue
+        if anzeige_grund(eid, st, alle.get) is not None:
+            continue
+        lst = karte.setdefault(str(int(sd)), [])
+        if len(lst) >= EIGEN_MAX:
+            continue
+        n = len(lst) + 1
+        lst.append({"id": "saga-eigen" + ("" if n == 1 else str(n)), "name": _name(eid, st), "entity_id": eid,
+                    "eigen": True, "zwilling": False})
+        zw = [z for z, zs in alle.items() if z != eid and z.startswith("media_player.") and _attr(zs).get("mass_player_id") == eid
+              and "saga_display" not in _attr(zs)]
+        if len(zw) == 1 and anzeige_grund(zw[0], alle[zw[0]], alle.get) is None:
+            lst.append({"id": f"saga-eigen-ma{'' if n == 1 else n}", "name": _name(zw[0], alle[zw[0]]), "entity_id": zw[0],
+                        "eigen": True, "zwilling": True})
+    return karte
+
+
+def eigene_player(uid, did):
+    """Eigene Lautsprecher des Displays did (siehe oben) -> [{id, name, entity_id, eigen, zwilling}]. Aus dem Zwischenspeicher
+    (EIGEN_S), sonst ein lesender Abruf; Fehler (HA nicht erreichbar) -> die letzte gute Karte (EIGEN_ALT_S), sonst nichts."""
+    now = time.monotonic()
+    with _eigen_lock:
+        hit = _eigen.get(uid)
+    if hit is None or now - hit[0] >= EIGEN_S:
+        karte = None
+        try:
+            z = _zeile(uid)
+            if z and z["url"] and z["pinned"] and z["token_enc"]:
+                d = _json(z, "GET", "/api/states", grenze=GROESSE_STATES, ende=now + 6.0)
+                if isinstance(d, list):
+                    karte = _eigene_karte({s["entity_id"]: s for s in d if isinstance(s, dict) and isinstance(s.get("entity_id"), str)
+                                           and _ENT_RX.fullmatch(s["entity_id"])})
+                    with _db() as c:                  # nur Displays DIESES Kontos (eine fremde Kennung in HA gibt nichts frei)
+                        eigene = {str(r[0]) for r in c.execute("SELECT id FROM raum_device WHERE uid=? AND NOT gesperrt", (uid,)).fetchall()}
+                    karte = {k: v for k, v in karte.items() if k in eigene}
+        except HaFehler:
+            karte = None
+        except Exception as ex:  # noqa: BLE001 - Lesen darf nie die Anfrage kippen
+            print(f"raum_ha: {uid} eigene Player: {type(ex).__name__}", flush=True)
+            karte = None
+        with _eigen_lock:
+            alt = _eigen.get(uid)
+            if karte is None:
+                gut = alt[1] if alt else 0.0
+                karte = alt[2] if alt and now - gut < EIGEN_ALT_S else {}
+            else:
+                gut = now
+            _eigen[uid] = hit = (now, gut, karte)
+            if len(_eigen) > 500:
+                for k in sorted(_eigen, key=lambda k: _eigen[k][0])[:250]:
+                    _eigen.pop(k, None)
+    return [dict(x) for x in hit[2].get(str(did), ())]
+
+
+def eigen_bekannt(uid, eid):
+    """Steht eid in der (gemerkten) Karte der eigenen Lautsprecher dieses Kontos? Nur der Zwischenspeicher, kein Netz."""
+    with _eigen_lock:
+        hit = _eigen.get(uid)
+    return bool(hit and time.monotonic() - hit[1] < EIGEN_ALT_S + EIGEN_S and any(x["entity_id"] == eid for l in hit[2].values() for x in l))
+
+
+def eigen_vergessen(uid=None):
+    with _eigen_lock:
+        _eigen.pop(uid, None) if uid is not None else _eigen.clear()
+
+
+raum_ki.EIGENE = eigene_player
 
 
 # --- Rate-Limit fuer Einstellungs-Aufrufe an HA ----------------------------------------------------------------------
@@ -1283,10 +1391,20 @@ async def api_put(request: Request):
     if not uid:
         return _nicht_angemeldet()
     b = await _body(request)
-    if not b or not set(b) <= {"url", "token"} or any(not isinstance(v, str) for v in b.values()):
+    if not b or not set(b) <= {"url", "token", "ma_url"} or any(not isinstance(v, str) for v in b.values()):
         return _code("ha_ungueltig", t("ungültige Anfrage"), 400)
     if not await run_in_threadpool(raum.darf_koppeln, uid):
         return _code("raum_nicht_erlaubt", t("Raumdisplays sind für dein Konto nicht freigegeben."), 403)
+    ma = None                                # 3128: Adresse des Music-Assistant-Stream-Servers ("" = entfernen)
+    if "ma_url" in b:
+        try:
+            ma = await run_in_threadpool(ma_url_pruefen, b.pop("ma_url"))
+        except HaFehler as ex:
+            return _fehler(ex)
+        if not b:
+            await run_in_threadpool(_ma_speichern, uid, ma)
+            print(f"raum_ha: {uid} speichert Music-Assistant-Adresse" if ma else f"raum_ha: {uid} entfernt Music-Assistant-Adresse", flush=True)
+            return JSONResponse(await run_in_threadpool(ansicht, uid), headers=_NO_STORE)
     tok = b["token"].strip() if "token" in b else None
     if tok is not None and not _TOKEN_RX.fullmatch(tok):
         return _code("ha_token_ungueltig", t("Das sieht nicht nach einem Home-Assistant-Token aus."), 400)
@@ -1314,6 +1432,8 @@ async def api_put(request: Request):
     except HaFehler as ex:
         return _fehler(ex)
     await run_in_threadpool(_speichern, uid, url, pinned, tok)
+    if ma is not None:
+        await run_in_threadpool(_ma_speichern, uid, ma)
     print(f"raum_ha: {uid} speichert Anbindung" + (" (Adresse)" if url else "") + (" (Token)" if tok else ""), flush=True)
     return JSONResponse(await run_in_threadpool(ansicht, uid), headers=_NO_STORE)
 

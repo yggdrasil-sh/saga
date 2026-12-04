@@ -317,6 +317,7 @@ def ha_anzeigen(dev):
 
 
 MEDIEN_MAX = 8                              # "Jetzt laeuft"-Kacheln je Display (3051)
+EIGENE = None                               # saga.raum_ha haengt sich hier ein (3128): fn(uid, did) -> eigene Lautsprecher des Displays
 # Dienste einer Aktion, die die Kachel "Jetzt laeuft" uebernimmt (die Knoepfe dazu entfallen mit ?kann=medien); Ein/Aus bleibt
 MEDIEN_DIENSTE = frozenset({"media_player.media_play", "media_player.media_pause", "media_player.media_play_pause",
                             "media_player.media_stop", "media_player.media_next_track", "media_player.media_previous_track",
@@ -337,6 +338,14 @@ def medien_spieler(dev):
         out.append({"id": x["id"], "name": x["name"], "entity_id": eid})
         if len(out) >= MEDIEN_MAX:
             break
+    if EIGENE is not None and len(out) < MEDIEN_MAX and dev.get("uid") and dev.get("id") is not None:
+        for x in EIGENE(dev["uid"], dev["id"]):       # 3128: der eigene Lautsprecher des Displays (automatisch freigegeben)
+            if x["entity_id"] in eids or x["id"] in ids or len(out) >= MEDIEN_MAX:
+                continue
+            eids.add(x["entity_id"])
+            ids.add(x["id"])
+            out.append({"id": x["id"], "name": x["name"], "entity_id": x["entity_id"], "eigen": True,
+                        "zwilling": bool(x.get("zwilling"))})
     return out
 
 
