@@ -735,6 +735,11 @@ def run():
 
     # --- Rate-Limit --------------------------------------------------------------------------------------------------------
     poll(d2, 0, EP, timeout=10)
+    # ein fremdes Konto (Bert) kann die Bremse von Annas Display nicht leeren (sonst saehe Anna 429 ohne eigenen Befehl)
+    fremd = [befehl(tok_b, did2, {"befehl": "volume_set", "level": 0.2})[0] for _ in range(70)]
+    s_a = befehl(tok, did2, {"befehl": "volume_set", "level": 0.2})[0]
+    ok("fremdes Konto leert die Befehls-Bremse eines fremden Displays nicht", 429 in fremd and set(fremd) <= {404, 429} and s_a == 200,
+       (sorted(set(fremd)), s_a))
     codes = [befehl(tok, did2, {"befehl": "volume_set", "level": 0.2})[0] for _ in range(75)]
     ok("Befehle je Display begrenzt (429 ab etwa 60 je Minute)", 200 in codes and 429 in codes and codes.index(429) <= 65, codes[:70])
 

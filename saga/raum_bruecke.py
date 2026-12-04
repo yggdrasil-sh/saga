@@ -413,7 +413,7 @@ def url_pruefen(uid, raw):
 
 
 async def _befehl_ha(tok, did, b):
-    if not _bremse(("b", did), RATE_BEFEHL):
+    if not _bremse(("b", tok.uid, did), RATE_BEFEHL):     # je Konto: fremde Tokens leeren nie die Bremse eines fremden Displays
         raise _zu_viele()
     art = b.get("befehl")
     if art not in ("play_media", "play", "pause", "stop", "volume_set", "volume_mute"):
