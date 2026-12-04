@@ -707,10 +707,15 @@ def _stand(v):
 
 def cover_pfad(a):
     """entity_picture -> relativer HA-Pfad oder None. Nur Pfade auf dem eigenen HA (nie eine fremde Adresse, kein Schema,
-    kein Host, keine Pfadtricks) und nur die bekannten Bild-Pfade."""
-    p = a.get("entity_picture") if isinstance(a, dict) else None
-    if not isinstance(p, str) and isinstance(a, dict):
-        p = a.get("entity_picture_local")        # 3128: der Music-Assistant-Spiegel nennt das Bild so (relativer Pfad auf dem eigenen HA)
+    kein Host, keine Pfadtricks) und nur die bekannten Bild-Pfade.
+    3128: HA setzt entity_picture_local nur, wenn entity_picture die (absolute, nie geholte) Adresse des Anbieters ist - so beim
+    Music-Assistant-Spiegel. Dann gilt der relative Proxy-Pfad aus entity_picture_local."""
+    if not isinstance(a, dict):
+        return None
+    return _cover_pfad(a.get("entity_picture")) or _cover_pfad(a.get("entity_picture_local"))
+
+
+def _cover_pfad(p):
     if not isinstance(p, str) or not 2 <= len(p) <= 600 or not p.isascii() or not p.isprintable():
         return None
     if not p.startswith("/") or p.startswith("//") or "\\" in p or " " in p or "#" in p:

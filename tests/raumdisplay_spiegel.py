@@ -105,6 +105,7 @@ def spiegel(eid, name, queue, state="playing", vol=0.17, **kw):
              source="Music Assistant Queue", volume_level=vol, is_volume_muted=False, device_class="speaker",
              media_title="Threatened", media_artist="Michael Jackson", media_album_name="Invincible", media_duration=200,
              media_position=50, media_position_updated_at=JETZT(),
+             entity_picture="https://cdn.example.test/cover/%s.jpg" % eid,      # wie im echten HA: absolut (nie geholt), dazu lokal
              entity_picture_local="/api/media_player_proxy/%s?token=abc&cache=1" % eid)
     a.update(kw)
     return st(eid, state, **a)
@@ -334,7 +335,10 @@ def run():
     ok("cover_pfad: entity_picture_local wird wie entity_picture geprueft",
        raum_ha.cover_pfad({"entity_picture_local": "/api/media_player_proxy/media_player.x?token=a"}) is not None
        and raum_ha.cover_pfad({"entity_picture_local": "http://evil.example.test/a.png"}) is None
-       and raum_ha.cover_pfad({"entity_picture": "/local/a.png", "entity_picture_local": "/media/b.png"}) == "/local/a.png")
+       and raum_ha.cover_pfad({"entity_picture": "/local/a.png", "entity_picture_local": "/media/b.png"}) == "/local/a.png"
+       and raum_ha.cover_pfad({"entity_picture": "https://cdn.example.test/a.jpg", "entity_picture_local": "/api/media_player_proxy/x?token=a"})
+       == "/api/media_player_proxy/x?token=a"
+       and raum_ha.cover_pfad({"entity_picture": "https://cdn.example.test/a.jpg"}) is None)
 
     # --- Eine Kachel -----------------------------------------------------------------------------------------------------
     setze(eigen(K, "Küche", did), spiegel(KU, "Küche", K))
