@@ -155,7 +155,12 @@ def zustand_medien(dev):
         return {}
     if not raum_ki._ha_an(dev["uid"]):
         return {"medien": []}
-    return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"])) for p in raum_ki.medien_spieler(dev)]}
+    ps = raum_ki.medien_spieler(dev)
+    if any(p.get("eigen") and not p.get("zwilling") for p in ps):
+        # 3128: der Music-Assistant-Zwilling des eigenen Lautsprechers bleibt fuer Befehle und "Spiel ..." freigegeben, steht aber nicht
+        # zusaetzlich in der Kachel, solange der eigene Lautsprecher dort steht (sonst doppelt)
+        ps = [p for p in ps if not p.get("zwilling")]
+    return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"])) for p in ps]}
 
 
 raum_daten.zustand_zusatz(zustand_medien)

@@ -665,8 +665,11 @@ def run():
     # /zustand des Displays zeigt den eigenen Lautsprecher als Kachel (ohne Handgriff, ohne Freigabe im Konto)
     raum_ha.eigen_vergessen()
     s, d, _ = call("GET", "/api/raum/v1/zustand?kann=ha,medien", d1, xsaga=False)
-    ok("/zustand: Kachel fuer den eigenen Lautsprecher (ohne Freigabe im Konto)", s == 200 and [m["id"] for m in d.get("medien", [])]
-       == ["saga-eigen", "saga-eigen-ma"], (s, d.get("medien")))
+    ok("/zustand: Kachel nur fuer den eigenen Lautsprecher (ohne Freigabe im Konto), der MA-Zwilling steht nicht doppelt dort",
+       s == 200 and [m["id"] for m in d.get("medien", [])] == ["saga-eigen"], (s, d.get("medien")))
+    s, d, _ = call("POST", "/api/raum/v1/medien/saga-eigen-ma/befehl", d1, {"befehl": "pausieren"}, xsaga=False)
+    ok("der Zwilling bleibt fuer Befehle freigegeben (nicht 404)", s != 404, (s, d))
+    ok("... und fuer Sprache/Spiel (medien_spieler nennt ihn weiter)", [p["id"] for p in raum_ki.medien_spieler(dev1)] == ["saga-eigen", "saga-eigen-ma"])
     s, d, _ = call("POST", "/api/raum/v1/medien/saga-eigen/befehl", d1, {"befehl": "pausieren"}, xsaga=False)
     ok("Befehl der Kachel an den eigenen Lautsprecher wird ausgefuehrt (media_pause an HA)", s == 200
        and any(c[1] == "POST /api/services/media_player/media_pause" for c in CALLS), (s, d))
