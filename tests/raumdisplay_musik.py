@@ -377,6 +377,19 @@ def run():
        mu.serie(alben("Episode 1: Start", "Episode 2: Mitte", "Episode 3: Ende")) is not None
        and mu.serie(alben("Eins 1", "Zwei 2", "Drei 3")) is None, mu.serie(alben("Eins 1", "Zwei 2", "Drei 3")))
     ok("serie: gleiche Nummer doppelt zaehlt nur einmal", len(mu.serie(alben("Folge 1", "Folge 1 (neu)", "Folge 2", "Folge 3"))) == 3)
+    klein = [("Teil 2", "library://album/k2"), ("Teil 05", "library://album/k5"), ("Teil 5", "library://album/k5b"), ("Teil 9", "library://album/k9"),
+             ("Teil 7", "library://album/k7"), ("Teil 7", "opensubsonic--a://album/k7")]
+
+    def lese_klein(dienst, d):
+        if dienst == "search" and d.get("media_type") == ["artist"]:
+            return {"artists": [{"name": "Kleine Serie", "uri": "library://artist/k"}]}
+        if dienst == "search":
+            return {"albums": [{"name": n, "uri": u, "artists": [{"name": "Kleine Serie"}]} for n, u in klein]}
+        return None
+    wk = [mu.waehlen(lese_klein, anf("Kleine Serie", folge=True), Fest(nr)) for nr in (7, 2, 9)]
+    ok("Umlauf bei weniger als 11 Folgen (Luecken, doppelte Nummer 5/05, Doppelte nach Dedup): jede Folge genau einmal",
+       [[n for n, _ in w.get("folgen", [])] for w in wk] == [[7, 9, 2, 5], [2, 5, 7, 9], [9, 2, 5, 7]]
+       and all(len({a["uri"] for _, a in w["folgen"]}) == 4 and w["nr"] == w["folgen"][0][0] for w in wk), wk)
 
     # --- Erkennen ---
     er = raum_schnell.erkennen
