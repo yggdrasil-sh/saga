@@ -527,15 +527,16 @@ def run():
     for nr in (1, 8, 12):
         r, n0 = lauf("kueche", anf("Wolkenfuss Hörspiele", folge=True), Fest(nr))
         pl = plays(n0)
-        erw = list(range(nr, min(nr + 10, 12) + 1))
+        erw = (list(range(nr, 13)) + list(range(1, nr)))[:11]
         gespielt = [int(re.search(r"(\d+)$", next(x["name"] for x in LIB if x["uri"] == b["media_id"])).group(1)) for d, b in pl if d == "play_media"]
-        ok(f"Folge {nr}: shuffle_set aus, replace Folge {nr}, danach add in Zahlenfolge bis hoechstens 10 weitere, kein Umlauf",
+        ok(f"Folge {nr}: shuffle_set aus, replace Folge {nr}, danach add in Zahlenfolge bis hoechstens 10 weitere, nach der letzten weiter bei 1",
            r["status"] == "ok" and pl[0][0] == "shuffle_set" and pl[0][1] == {"entity_id": "media_player.kueche_ma", "shuffle": False}
            and [b["enqueue"] for d, b in pl[1:]] == ["replace"] + ["add"] * (len(erw) - 1) and gespielt == erw
            and all(b["media_id"].startswith("library://album/") and b["media_type"] == "album" for d, b in pl[1:])
            and r["satz"] == f"Ich spiele Folge {nr} von Wolkenfuss Hörspiele auf Küche Lautsprecher." and r["angehaengt"] == len(erw) - 1, (r["satz"], gespielt, erw))
     r, n0 = lauf("kueche", anf("Wolkenfuss Hörspiele", folge=True), Fest(8))
-    ok("Natuerliche Reihenfolge: nach 9 kommt 10 (nicht 1x), 9 vor 10 vor 11", [int(re.search(r"(\d+)$", n).group(1)) for _, n, _ in r["folgen"]] == [8, 9, 10, 11, 12], r["folgen"])
+    ok("Natuerliche Reihenfolge: nach 9 kommt 10 (nicht 1x), nach 12 weiter bei 1, jede Folge einmal",
+       [int(re.search(r"(\d+)$", n).group(1)) for _, n, _ in r["folgen"]] == [8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6], r["folgen"])
     r, n0 = lauf("kueche", anf("Wolkenfuss Hörspiele", folge=True), Fest(2))
     ok("Folgen: 12 erkannt, Nummern 1-12", r["nummern"] == list(range(1, 13)) and len(r["folgen"]) == 11, r["nummern"])
     r, n0 = lauf("kueche", anf("Wolkenfuss"))
@@ -579,7 +580,7 @@ def run():
     STATES["media_player.kueche_ma"]["attributes"]["supported_features"] = MA_BITS & ~SHUFFLE
     r, n0 = lauf("kueche", anf("Wolkenfuss Hörspiele", folge=True), Fest(10))
     pl = plays(n0)
-    ok("Nur MEDIA_ENQUEUE (ohne SHUFFLE_SET): kein shuffle_set, aber angehaengt", [d for d, _ in pl] == ["play_media"] * 3 and [b["enqueue"] for _, b in pl] == ["replace", "add", "add"], pl)
+    ok("Nur MEDIA_ENQUEUE (ohne SHUFFLE_SET): kein shuffle_set, aber angehaengt (10, 11, 12, dann weiter bei 1)", [d for d, _ in pl] == ["play_media"] * 11 and [b["enqueue"] for _, b in pl] == ["replace"] + ["add"] * 10, pl)
     STATES["media_player.kueche_ma"]["attributes"]["supported_features"] = MA_BITS & ~ENQUEUE
     r, n0 = lauf("kueche", anf("Wolkenfuss Hörspiele", folge=True), Fest(10))
     pl = plays(n0)
@@ -672,8 +673,8 @@ def run():
     m = re.fullmatch(r"Ich spiele Folge (\d+) von Wolkenfuss Hörspiele auf Küche Lautsprecher\.", d.get("sagen") or "")
     nr = int(m.group(1)) if m else 0
     nums = [int(re.search(r"(\d+)$", next(x["name"] for x in LIB if x["uri"] == b["media_id"])).group(1)) for dd, b in pl if dd == "play_media"]
-    ok("HTTP Schnellweg: 'Spiel eine Folge von X' -> Folge N, shuffle_set, N, N+1... in Zahlenfolge, library://",
-       s == 200 and d.get("schnellweg") is True and m and pl[0][0] == "shuffle_set" and nums == list(range(nr, min(nr + 10, 12) + 1))
+    ok("HTTP Schnellweg: 'Spiel eine Folge von X' -> Folge N, shuffle_set, N, N+1... in Zahlenfolge (nach 12 weiter bei 1), library://",
+       s == 200 and d.get("schnellweg") is True and m and pl[0][0] == "shuffle_set" and nums == (list(range(nr, 13)) + list(range(1, nr)))[:11]
        and all(b["media_id"].startswith("library://") for _, b in pl[1:]) and d.get("weiter_zuhoeren") is False, (s, d, nums))
     n0 = len(CALLS)
     s, d, _ = sprich(D["http2"][1], "Spiel die Playlist Abendmusik")
@@ -747,12 +748,12 @@ def run():
     ok("Trockenlauf: ruft keinen schreibenden Dienst (kein play_media, kein shuffle_set), nur Lesen/Template/Suche",
        r and r["status"] == "ok" and not schreibend(n0) and not fremde_posts(n0) and any("search" in p for _, p, _, _ in CALLS[n0:]), (fremde_posts(n0), schreibend(n0)))
     ok("Trockenlauf: Ausgabe mit Ziel-Player, Folgennummern und URIs in Reihenfolge, 'NICHT ausgefuehrt'",
-       "Ziel-Player: Küche Lautsprecher" in text and "gewaehlt: Folge 8" in text and "Folgen in dieser Reihenfolge: 8, 9, 10, 11, 12" in text
-       and text.count("play_media") == 5 and "shuffle_set aus (NICHT ausgefuehrt)" in text and "replace" in text and "add" in text
+       "Ziel-Player: Küche Lautsprecher" in text and "gewaehlt: Folge 8" in text and "Folgen in dieser Reihenfolge: 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6" in text
+       and text.count("play_media") == 11 and "shuffle_set aus (NICHT ausgefuehrt)" in text and "replace" in text and "add" in text
        and text.index("library://album/") < text.rindex("library://album/") and "es wurde nichts abgespielt" in text and "opensubsonic" not in text, text)
     uris_in = re.findall(r"library://album/\d+", text)
-    erw_u = [next(x["uri"] for x in LIB if x["lib"] and x["name"] == f"Abenteuer {k}") for k in (8, 9, 10, 11, 12)]
-    ok("Trockenlauf: URIs genau in der Reihenfolge der Folgen (8, 9, 10, 11, 12)", uris_in == erw_u, (uris_in, erw_u))
+    erw_u = [next(x["uri"] for x in LIB if x["lib"] and x["name"] == f"Abenteuer {k}") for k in (8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6)]
+    ok("Trockenlauf: URIs genau in der Reihenfolge der Folgen (8 bis 12, dann 1 bis 6)", uris_in == erw_u, (uris_in, erw_u))
     ok("Trockenlauf: nie Token, HA-Adresse oder entity_id in der Ausgabe", TOK_ADMIN not in text and TOK_USER not in text and U1 not in text and "media_player." not in text
        and str(P1) not in text, text[:300])
     ok("Trockenlauf stellt raum_ki.HA wieder her", raum_ki.HA.__class__.__name__ == "SagaHa")
@@ -867,10 +868,10 @@ def run():
     finally:
         raum_ki.HA.musik_spielen = echt_spielen
     text = "\n".join(ausg)
-    erw_u = [next(x["uri"] for x in LIB if x["lib"] and x["name"] == f"Abenteuer {k}") for k in (8, 9, 10, 11, 12)]
-    ok("--ma: Annahme steht klar in der Ausgabe, Suche, Folgen-Erkennung und Reihenfolge (8, 9, 10, 11, 12) werden gezeigt",
+    erw_u = [next(x["uri"] for x in LIB if x["lib"] and x["name"] == f"Abenteuer {k}") for k in (8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6)]
+    ok("--ma: Annahme steht klar in der Ausgabe, Suche, Folgen-Erkennung und Reihenfolge (8 bis 12, dann 1 bis 6) werden gezeigt",
        r and r["status"] == "ok" and "Annahme: Apple TV ist KEIN Music-Assistant-Player" in text and "erkannte Folgen: 12" in text
-       and "Folgen in dieser Reihenfolge: 8, 9, 10, 11, 12" in text and re.findall(r"library://album/\d+", text) == erw_u and "(NICHT ausgefuehrt)" in text
+       and "Folgen in dieser Reihenfolge: 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6" in text and re.findall(r"library://album/\d+", text) == erw_u and "(NICHT ausgefuehrt)" in text
        and any("search" in p for _, p, _, _ in CALLS[n0:]), text)
     ok("--ma: nie play_media, shuffle_set oder ein anderer schreibender Dienst; nur GET/Template/Suche; keine Kennung in der Ausgabe",
        not schreibend(n0) and not fremde_posts(n0) and CE not in text and "media_player." not in text and TOK_ADMIN not in text, (schreibend(n0), fremde_posts(n0)))

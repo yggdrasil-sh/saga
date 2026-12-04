@@ -25,7 +25,7 @@ gemeinsamen Namensanfang tragen (FOLGEN_MIN Alben mit verschiedenen Nummern und 
 muss Buchstaben haben, "1989"/"21" allein zaehlt nicht). Kein festes Wort: der Anfang kommt aus den echten Namen. "Spiel (eine
 Folge von) X": zufaellige Folge N, ihre Titel in Albumreihenfolge (shuffle_set aus, falls gemeldet; play_media replace), danach
 die naechsten bis zu FOLGEN_ANHANG Folgen in natuerlicher Zahlenfolge (nach 9 kommt 10; enqueue add, falls MEDIA_ENQUEUE gemeldet).
-Kein Umlauf am Ende. Musik-Kuenstler werden ganz normal abgespielt.
+Nach der letzten Folge geht es bei der ersten weiter (Umlauf), jede Folge hoechstens einmal. Musik-Kuenstler werden ganz normal abgespielt.
 
 planen() liest nur (Ziel, Suche, Folgen) und gibt den Ablauf zurueck; erst spielen() fuehrt ihn aus. Der Trockenlauf
 (tools/musik_trockenlauf.py) ruft nur planen() und kennt SagaHa.musik_spielen nicht."""
@@ -42,7 +42,7 @@ TREFFER_N = 8                               # Treffer je Art bei der Suche
 ALBEN_MAX = 200                             # Alben eines Kuenstlers, die gelesen werden
 FOLGEN_MIN = 3                              # mindestens so viele nummerierte Alben mit verschiedenen Nummern ...
 FOLGEN_ANTEIL = 0.6                         # ... und mindestens dieser Anteil aller Alben des Kuenstlers
-FOLGEN_ANHANG = 10                          # so viele weitere Folgen werden angehaengt (kein Umlauf)
+FOLGEN_ANHANG = 10                          # so viele weitere Folgen werden angehaengt (mit Umlauf, jede hoechstens einmal)
 KUENSTLER_PRUEFEN = 3                       # so viele Kuenstler-Treffer werden auf Folgen geprueft
 FRIST_S = 20.0                              # Gesamtzeit fuer HA bei einem "Spiel ..."
 _ARTEN = {"": ["artist", "album", "playlist", "track"], "kuenstler": ["artist"], "album": ["album"], "playlist": ["playlist"],
@@ -217,8 +217,9 @@ def waehlen(lese, anf, rng=random):
             s = serie(alben_von(lese, c["name"]))
             if s:
                 n, _ = rng.choice(s)
+                i = next(k for k, x in enumerate(s) if x[0] == n)
                 return {"status": "ok", "modus": "folge", "kuenstler": c["name"], "nr": n, "q": q, "nummern": [x[0] for x in s],
-                        "folgen": [x for x in s if x[0] >= n][:FOLGEN_ANHANG + 1]}
+                        "folgen": (s[i:] + s[:i])[:FOLGEN_ANHANG + 1]}
         if folge:
             if not pruefen:
                 return {"status": "kein_treffer"}

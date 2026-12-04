@@ -1932,7 +1932,7 @@ Bad Radio“ (Englisch und Spanisch gehen ebenfalls). Ohne Ortsangabe nimmt Saga
 ausdrücklich genannter Player geht auch ohne Bereich, ein nicht freigegebener nie. Gibt es den Namen nicht, sagt das Display es und
 spielt nichts. **Hörspiele:** Hat ein Künstler überwiegend nummerierte Alben („Folge 1“, „Folge 2“ …), gilt jedes Album als Folge:
 „Spiel eine Folge von X“ wählt eine zufällige Folge, spielt sie von vorn in Albumreihenfolge und hängt danach bis zu zehn weitere
-Folgen in Zahlenfolge an. Dafür braucht Saga einen Admin-Token für Home Assistant (wie bei den Bereichen). Wer einen Player für ein
+Folgen in Zahlenfolge an; nach der letzten geht es mit Folge 1 weiter. Dafür braucht Saga einen Admin-Token für Home Assistant (wie bei den Bereichen). Wer einen Player für ein
 Display freigibt, erlaubt damit auch, dort Musik zu starten. Betreiber können vorab mit `tools/musik_trockenlauf.py` prüfen, was
 gespielt würde, ohne dass etwas erklingt.
 

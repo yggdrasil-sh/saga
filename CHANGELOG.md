@@ -54,7 +54,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   gespielt. **Hörspiel-Folgen:** Ein Künstler, dessen Alben überwiegend (mindestens 3, mindestens 60 %) eine Nummer hinter einem
   gemeinsamen Namensanfang tragen, ist ein Folgen-Künstler (kein festes Wort, „1989“ oder „21“ allein zählt nicht); „Spiel (eine Folge
   von) X“ wählt eine zufällige Folge N, spielt ihre Titel in Albumreihenfolge (`shuffle_set` aus, nur wenn der Player es kann) und
-  hängt bis zu 10 weitere Folgen in natürlicher Zahlenfolge an (nach 9 kommt 10, kein Umlauf). Saga ruft in HA nur `search` und
+  hängt bis zu 10 weitere Folgen in natürlicher Zahlenfolge an (nach 9 kommt 10; nach der letzten Folge geht es bei Folge 1 weiter, jede Folge höchstens einmal). Saga ruft in HA nur `search` und
   `get_library` (lesend), `play_media` (nur mit einer URI aus der Suche) und `shuffle_set` (nur „aus“). Neu: `tools/musik_trockenlauf.py`
   zeigt nur lesend, was gespielt würde (Ziel, URIs in Reihenfolge, Folgennummern) – ohne abzuspielen. Neue Reihe
   `tests/raumdisplay_musik.py` (HA-Attrappe mit Music-Assistant-Antworten), dazu in `tests/raumdisplay_medien_ha.py` die Templates gegen echtes HA.

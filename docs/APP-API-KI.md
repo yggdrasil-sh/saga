@@ -1456,7 +1456,7 @@ Ohne Ort: der Player im HA-Bereich des Displays, sonst Rückfrage; mit Ort (Name
 bleibt gesperrt („X ist hier nicht freigegeben.“). Suche `music_assistant.search`, Doppelte zusammengeführt (`library://` vor
 `opensubsonic--…://`), kein Treffer: „Dazu habe ich nichts in der Musikbibliothek gefunden.“ Folgen-Künstler (≥ 3 nummerierte Alben,
 ≥ 60 % aller Alben, Nummer hinter gemeinsamem Namensanfang): zufällige Folge N (`play_media` replace, vorher `shuffle_set` aus, wenn
-`SHUFFLE_SET` gemeldet), danach bis zu 10 weitere Alben in Zahlenfolge (`enqueue: add`, wenn `MEDIA_ENQUEUE` gemeldet), kein Umlauf.
+`SHUFFLE_SET` gemeldet), danach bis zu 10 weitere Alben in Zahlenfolge (`enqueue: add`, wenn `MEDIA_ENQUEUE` gemeldet), nach der letzten Folge weiter bei der ersten, jede höchstens einmal.
 Antwort z. B. „Ich spiele Folge 7 von X auf Wohnzimmer.“ Saga ruft nur `music_assistant.search`/`get_library` (lesend),
 `music_assistant.play_media` (nur mit URI aus der Suche) und `media_player.shuffle_set` (nur aus). Das Werkzeug gibt dem Modell nie
 Titel oder Texte aus HA. Trockenlauf ohne Wiedergabe: `tools/musik_trockenlauf.py`.
