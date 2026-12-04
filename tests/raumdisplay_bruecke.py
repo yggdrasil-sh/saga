@@ -13,8 +13,9 @@ Prueft (HTTP gegen HK_TEST_BASE; Attrappen fuer HA, Music Assistant und ein "boe
   Dezimal-/Hex-/IPv6-Schreibweisen, Schema-Wechsel, "//", Backslash, Leerzeichen, Fragment), keine Weiterleitung, HA-Token nie
   im Upstream, nur audio/*, Byte-Deckel, Leerlauf, Gesamtzeit, abgelaufene ID, zweiter Strom ersetzt den ersten, fremdes Display,
   Range, DNS-Rebinding (netguard) im Testprozess.
-- Eigener Lautsprecher: Attribut saga_display gibt frei (nur Displays des Kontos), Zwilling nur bei eindeutigem mass_player_id,
-  mass_player_type nie, Ducking ueber HA nie.
+- Eigener Lautsprecher: Attribut saga_display gibt frei (nur Displays des Kontos), der Music-Assistant-Spiegel nur bei eindeutiger
+  active_queue (mass_player_type), Entitaeten mit saga_display und mass_player_type nie, Ducking ueber HA nie. Display-Player und
+  Spiegel sind EIN Player (Ausfuehrliches in raumdisplay_spiegel.py).
 - Music-Assistant-Adresse im Konto: Form, Netz-Regeln, Entfernen, nur im eigenen Konto sichtbar.
 Wegwerf-Konten rbr-*, raeumt auf, stellt allowed_hosts, api und raum wieder her."""
 import base64
@@ -617,10 +618,11 @@ def run():
     # --- Eigener Lautsprecher (saga_display) -------------------------------------------------------------------------------
     STATES.clear()
     for x in (st("media_player.saga_kueche", "idle", friendly_name="Küche", saga_display=str(did1), supported_features=1),
-              st("media_player.kueche_ma", "idle", friendly_name="Küche (MA)", mass_player_id="media_player.saga_kueche"),
+              st("media_player.kueche_ma", "idle", friendly_name="Küche (MA)", mass_player_type="player", active_queue="media_player.saga_kueche",
+                 supported_features=7796287),
               st("media_player.saga_wz", "idle", friendly_name="Wohnzimmer", saga_display=str(did2)),
-              st("media_player.wz_ma1", "idle", friendly_name="WZ MA 1", mass_player_id="media_player.saga_wz"),
-              st("media_player.wz_ma2", "idle", friendly_name="WZ MA 2", mass_player_id="media_player.saga_wz"),
+              st("media_player.wz_ma1", "idle", friendly_name="WZ MA 1", mass_player_type="player", active_queue="media_player.saga_wz"),
+              st("media_player.wz_ma2", "idle", friendly_name="WZ MA 2", mass_player_type="player", active_queue="media_player.saga_wz"),
               st("media_player.fremd", "idle", friendly_name="Fremd", saga_display=str(didb)),
               st("media_player.mass_eigen", "idle", friendly_name="MA eigen", saga_display=str(did1), mass_player_type="player"),
               st("media_player.spoof_str", "idle", friendly_name="Spoof", saga_display="abc"),
@@ -640,8 +642,8 @@ def run():
        raum_ha.eigene_player(A, didb) == [] and raum_ha.eigene_player(A, 424242) == [], raum_ha.eigene_player(A, didb))
     from saga import raum_ki, raum_medien
     sp = raum_ki.medien_spieler(dev1)
-    ok("medien_spieler nennt den eigenen Lautsprecher (eigen=True) mit stabiler Kennung", [p["id"] for p in sp] == ["saga-eigen", "saga-eigen-ma"]
-       and all(p["eigen"] for p in sp), sp)
+    ok("medien_spieler nennt den eigenen Lautsprecher samt Spiegel als EINEN Player (eigen=True) mit stabiler Kennung, Ziel ist der Spiegel",
+       [p["id"] for p in sp] == ["saga-eigen"] and all(p["eigen"] for p in sp) and sp[0]["entity_id"] == "media_player.kueche_ma" and sp[0]["spiegel"], sp)
     ok("ist_medien: eigene Entitaeten ja, fremde nein", raum_ha.ist_medien(A, "media_player.saga_kueche") and raum_ha.ist_medien(A, "media_player.kueche_ma")
        and not raum_ha.ist_medien(A, "media_player.fremd"))
     raum_medien._absenken(did1, A, dev1)
@@ -665,13 +667,13 @@ def run():
     # /zustand des Displays zeigt den eigenen Lautsprecher als Kachel (ohne Handgriff, ohne Freigabe im Konto)
     raum_ha.eigen_vergessen()
     s, d, _ = call("GET", "/api/raum/v1/zustand?kann=ha,medien", d1, xsaga=False)
-    ok("/zustand: Kachel nur fuer den eigenen Lautsprecher (ohne Freigabe im Konto), der MA-Zwilling steht nicht doppelt dort",
+    ok("/zustand: eine Kachel fuer den eigenen Lautsprecher (ohne Freigabe im Konto), Display-Player und Spiegel stehen nicht doppelt dort",
        s == 200 and [m["id"] for m in d.get("medien", [])] == ["saga-eigen"], (s, d.get("medien")))
     s, d, _ = call("POST", "/api/raum/v1/medien/saga-eigen-ma/befehl", d1, {"befehl": "pausieren"}, xsaga=False)
-    ok("der Zwilling bleibt fuer Befehle freigegeben (nicht 404)", s != 404, (s, d))
-    ok("... und fuer Sprache/Spiel (medien_spieler nennt ihn weiter)", [p["id"] for p in raum_ki.medien_spieler(dev1)] == ["saga-eigen", "saga-eigen-ma"])
+    ok("die alte Kennung des Zwillings gibt es nicht mehr (404), er steckt im einen Player", s == 404, (s, d))
+    ok("... fuer Sprache/Spiel nennt medien_spieler einen Player", [p["id"] for p in raum_ki.medien_spieler(dev1)] == ["saga-eigen"])
     s, d, _ = call("POST", "/api/raum/v1/medien/saga-eigen/befehl", d1, {"befehl": "pausieren"}, xsaga=False)
-    ok("Befehl der Kachel an den eigenen Lautsprecher wird ausgefuehrt (media_pause an HA)", s == 200
+    ok("Befehl der Kachel an den eigenen Lautsprecher (Ziel: sein Spiegel) wird ausgefuehrt (media_pause an HA)", s == 200
        and any(c[1] == "POST /api/services/media_player/media_pause" for c in CALLS), (s, d))
 
     # --- DNS-Rebinding und Pinnen (netguard, im Testprozess) ----------------------------------------------------------------

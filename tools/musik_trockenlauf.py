@@ -7,6 +7,10 @@ play_media, shuffle_set oder ein anderer schreibender Dienst. Der Token wird nie
 Aufruf im Produktiv-Container (Konto = Benutzername, Satz in Anfuehrungszeichen, Display-ID nur bei mehreren Displays):
   docker compose exec -T saga python - <konto> "Spiel eine Folge von <Name>" [<display-id>] [--ma <config_entry_id>|media_player.<name>] [--sprache de|en|es|ru|th] < tools/musik_trockenlauf.py
 
+Auch die Medienbefehle gehen so: "Naechstes Lied", "Pause", "Weiter", "Lauter", "Leiser" (ggf. mit "auf <Player>"). Gezeigt werden die
+Player des Displays mit der Erkennung des Music-Assistant-Spiegels, der gewaehlte Player, der HA-Dienst mit den Daten, die er bekaeme
+(NICHT ausgefuehrt - der Dienst wird nur notiert) und ob die Nachtgrenze (22-7 Uhr, 25 %) greift. Gelesen wird nur der Zustand der Player.
+
 Sprache der Ausgabe: Einstellung des Displays, sonst die des Kontos (wie im echten Sprachweg); --sprache setzt sie von Hand.
 --ma (nur hier, nie im echten Weg): ANNAHME fuer den Fall, dass kein Music-Assistant-Player freigegeben ist ("kein_ma"). Angegeben wird
 die config_entry_id der Music-Assistant-Integration in Home Assistant (steht in der Adresse des Eintrags unter Einstellungen > Geraete

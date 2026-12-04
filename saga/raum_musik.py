@@ -35,7 +35,7 @@ import re
 import time
 import unicodedata
 
-from saga import i18n, raum, raum_ha, raum_ki, raum_medien, raum_schnell
+from saga import i18n, raum, raum_bruecke, raum_ha, raum_ki, raum_medien, raum_schnell
 from saga.core import account_lang, t
 
 TREFFER_N = 8                               # Treffer je Art bei der Suche
@@ -407,6 +407,62 @@ class _NurLesen:
         return getattr(self._ha, name)
 
 
+class _Aufzeichnen(_NurLesen):
+    """Trockenlauf fuer Medienbefehle ("naechstes Lied", "Pause", "lauter"): zusaetzlich Zustand lesen; medien_befehl wird nur
+    NOTIERT (kein HA-Aufruf) und als gelungen gemeldet, damit die Auswahl bis zur Antwort durchlaeuft."""
+    ERLAUBT = _NurLesen.ERLAUBT | {"medien"}
+
+    def __init__(self, ha):
+        super().__init__(ha)
+        self.befehle = []
+
+    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False):
+        self.befehle.append((str(eintrag.get("entity_id") or ""), befehl, pegel))
+        return {"ok": True}
+
+
+def _trocken_medien(dev, a, sprache, ausgabe):
+    """Nur lesend: welcher Player wuerde fuer "naechstes Lied", "Pause", "lauter" ... gewaehlt (mit Spiegel-Erkennung), welcher HA-Dienst
+    mit welchen Daten ginge und greift der Nachtdeckel? Ausgefuehrt wird nichts (medien_befehl wird nur notiert)."""
+    ps = raum_ki.medien_spieler(dev)
+    ausgabe(f"Display {dev['id']} \"{dev['name']}\", Raum \"{raum.wirksamer_raum(dev)}\", Sprache {sprache}")
+    ausgabe(f"Erkannt: Medienbefehl \"{a['befehl']}\", Ort \"{a['ort']}\"")
+    for p in ps:
+        if p.get("eigen"):
+            ausgabe(f"  Player \"{p['name']}\" = eigener Lautsprecher des Displays; Music-Assistant-Spiegel: "
+                    + (f"ja ({p['entity_id']}), Display-Player {p.get('eigen_eid')}" if p.get("spiegel")
+                       else f"nein - Befehle gehen an die eigene Entitaet {p['entity_id']}, Weiter/Zurueck gibt es nicht"))
+        else:
+            ausgabe(f"  Player \"{p['name']}\" ({p['entity_id']})")
+    if not ps:
+        ausgabe("  keine Player freigegeben")
+    cap = raum_bruecke.deckel()
+    ausgabe("Ruhezeit: " + (f"JA, Lautstaerke-Deckel {round(cap * 100)} % am eigenen Lautsprecher" if cap is not None else "nein (Tag)"))
+    echt = raum_ki.HA
+    probe = _Aufzeichnen(echt)
+    raum_ki.HA = probe
+    try:
+        for p in ps:                                   # Zustand und Lautstaerke, wie sie die Auswahl sieht
+            r = raum_medien.lesen(dev, p, frisch=True, pause=False)
+            ausgabe(f"  Zustand {p['name']}: " + (f"{r['zustand']}, Lautstaerke {r['lautstaerke']}, Funktionen {', '.join(r['funktionen'])}"
+                                                   if r else "nicht lesbar"))
+        res = raum_medien.steuern(dev, a["befehl"], a["ort"] or None)
+    finally:
+        raum_ki.HA = echt
+    ausgabe(f"Ergebnis: {res['status']}" + (f" ({', '.join(res['namen'])})" if res.get("namen") else ""))
+    if res["status"] == "ok" and not probe.befehle:
+        ausgabe("  KEIN HA-Dienst: " + ("die Nachtgrenze greift, das Display sagt es statt zu stellen" if cap is not None and a["befehl"] == "lauter"
+                                        else "nichts zu tun"))
+    for eid, befehl, pegel in probe.befehle:
+        if befehl == "pegel":
+            ausgabe(f"  HA-Dienst media_player.volume_set {{\"entity_id\": \"{eid}\", \"volume_level\": {pegel}}} (NICHT ausgefuehrt)")
+        else:
+            ausgabe(f"  HA-Dienst media_player.{raum_ha.MEDIEN_BEFEHLE[befehl][0]} {{\"entity_id\": \"{eid}\"}} (NICHT ausgefuehrt)")
+    ausgabe("Antwort an die Person: " + (res.get("satz") or res.get("fehler") or f"(Rueckfrage bzw. Hinweis zum Status {res['status']}, Text im echten Weg)"))
+    ausgabe("Trockenlauf: es wurde nichts ausgefuehrt, nichts veraendert.")
+    return res
+
+
 def _zeilen(r):
     """Ergebnis von planen() -> Zeilen fuer den Trockenlauf (nie Token, Adresse oder entity_id)."""
     if r["status"] != "ok":
@@ -535,6 +591,8 @@ def trockenlauf(uid, text, did=None, sprache=None, rng=random, ausgabe=print, ma
 
 def _trocken(dev, text, sprache, rng, ausgabe, ma):
     a = raum_schnell.erkennen(text, sprache)
+    if a and a.get("art") == "medien":
+        return _trocken_medien(dev, a, sprache, ausgabe)
     if not a or a.get("art") != "spielen":
         ausgabe(f"Der Satz wird nicht als \"Spiel ...\" erkannt (erkannt: {a['art'] if a else 'nichts - ginge an die KI'}).")
         return None

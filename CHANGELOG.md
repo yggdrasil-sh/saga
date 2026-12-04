@@ -31,6 +31,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Log. Der eigene Lautsprecher eines Displays (HA-Attribut `saga_display`, dazu ein eindeutiger Music-Assistant-Zwilling) ist ohne
   Handgriff freigegeben und wird nie über Home Assistant geduckt (das Display senkt ihn lokal). Ruhezeit 22–7 Uhr: Lautstärke-Deckel
   0,25. Neue Migration 52 (Spalte `ma_url`).
+- **Raumdisplay als Lautsprecher: Display-Player und Music-Assistant-Spiegel sind ein Gerät (3128):** Music Assistant spiegelt den
+  Display-Player zurück nach Home Assistant (Plattform `music_assistant`). Saga erkennt den Spiegel am Attribut `saga_ma_spiegel` der
+  Integration (ab 0.1.1) oder, ohne das, an genau einer Entität mit `mass_player_type` und `active_queue` gleich dem Display-Player
+  (zwei Kandidaten, ein gesperrter, fremder oder auf ein anderes Display zeigender Spiegel: keiner). Beide sind **ein** Player: eine
+  Kachel „Jetzt läuft“ (Titel, Cover, Position aus dem Spiegel; das Cover auch über `entity_picture_local`), keine Rückfrage „Küche oder
+  Küche?“, der Raum ist der des Displays (auch ohne HA-Bereich und ohne Template). Weiter, Zurück, Pause, Play, Lauter und Leiser gehen an
+  den Spiegel (die Warteschlange liegt bei Music Assistant), nie an den Strom des Displays; ohne Spiegel gehen Pause und Lautstärke an
+  die eigene Entität, Weiter/Zurück gibt es dann nicht (klare Antwort, Knöpfe entfallen, nichts stoppt). Per Sprache „lauter“ in der
+  Ruhezeit am Deckel: „Nachts ist bei 25 % Schluss.“ (de/en/es/ru/th). `tools/musik_trockenlauf.py` zeigt auch Medienbefehle (gewählter
+  Player, HA-Dienst mit Daten, Nachtdeckel; nur lesend).
 - **Raumdisplay: „Jetzt läuft“, Sprachsteuerung und Musik leiser beim Sprechen (3051):** Freigegebene Mediaplayer (Home Assistant)
   zeigt das Display als Karte mit Titel, Künstler bzw. Serie/Folge, App, Cover und Fortschritt, mit genau den Knöpfen, die der Player
   laut `supported_features` kann (Abspielen/Pause, Vor, Zurück, Lauter, Leiser). `/zustand?kann=ha,medien` liefert `medien`

@@ -56,6 +56,10 @@ case $RN in
   # feste Uhrzeit 23 Uhr (Ruhezeit: Lautstaerke-Deckel); Attrappen fuer HA, Music Assistant und ein boeses Ziel startet die Reihe selbst
   raumdisplay_bruecke.py) REIHE_ENV=(SAGA_RAUM_POLL_S=2 SAGA_RAUM_BEFEHL_TTL_S=4 SAGA_RAUM_STROM_IDLE_S=2 SAGA_RAUM_STROM_MAX_S=10 SAGA_RAUM_STROM_BYTES=300000 SAGA_RAUM_NACHT_STUNDE=23) ;;
   raumdisplay_medien.py|raumdisplay_medien_ha.py) REIHE_ENV=(SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3 SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_OFFEN_S=3) ;;
+  # 3128: Display-Player und Music-Assistant-Spiegel als ein Geraet; Zwischenspeicher der Karte kurz (Displays entstehen mitten im Lauf)
+  # 3128: Kette gegen ein echtes HA (Integration saga-homeassistant): Karte und Zustaende kurz zwischenspeichern
+  ha_kette.py) REIHE_ENV=(SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_EIGEN_S=0.5) ;;
+  raumdisplay_spiegel.py) REIHE_ENV=(SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_EIGEN_S=0.5 SAGA_RAUM_NACHT_STUNDE=12) ;;
 esac
 # 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
 # ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0

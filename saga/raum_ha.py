@@ -709,6 +709,8 @@ def cover_pfad(a):
     """entity_picture -> relativer HA-Pfad oder None. Nur Pfade auf dem eigenen HA (nie eine fremde Adresse, kein Schema,
     kein Host, keine Pfadtricks) und nur die bekannten Bild-Pfade."""
     p = a.get("entity_picture") if isinstance(a, dict) else None
+    if not isinstance(p, str) and isinstance(a, dict):
+        p = a.get("entity_picture_local")        # 3128: der Music-Assistant-Spiegel nennt das Bild so (relativer Pfad auf dem eigenen HA)
     if not isinstance(p, str) or not 2 <= len(p) <= 600 or not p.isascii() or not p.isprintable():
         return None
     if not p.startswith("/") or p.startswith("//") or "\\" in p or " " in p or "#" in p:
@@ -772,18 +774,43 @@ def ist_medien(uid, eid):
 # Die HA-Integration "saga" setzt an jedem media_player das Attribut saga_display = Display-ID. Saga liest (nur lesend, mit
 # der vorhandenen Anbindung des Kontos) die media_player-Zustaende und gibt eine Entitaet, deren saga_display die ID eines
 # Displays DIESES Kontos ist, fuer genau dieses Display frei - ohne Handgriff. Die Sperrregeln der Anzeige gelten weiter.
-# Music Assistant legt zu einem HA-Player eine eigene Entitaet an (Attribut mass_player_id): sie wird nur freigegeben, wenn
-# GENAU EINE Entitaet mass_player_id == entity_id unseres Players traegt (sonst nicht raten). Entitaeten mit mass_player_type
-# sind MA-eigene Player und nie unser Lautsprecher.
-EIGEN_S = 45.0                             # Karte so lange wiederverwenden
+# Music Assistant spiegelt unseren Player als eigene Entitaet zurueck nach HA (Plattform music_assistant, Attribute mass_player_type und
+# active_queue = entity_id unseres Players). Display-Player und Spiegel sind fuer Saga EIN Geraet: der Spiegel wird mit freigegeben
+# (die Sperrregeln gelten auch fuer ihn) und nimmt die Befehle an (Warteschlange, Pause, Lautstaerke - MA reicht sie an unseren Player
+# weiter). Erkannt wird er ueber das Attribut saga_ma_spiegel unserer Entitaet (Integration ab 0.1.1, aus den HA-Registries) oder,
+# ohne das Attribut (Integration 0.1.0), ueber GENAU EINE Entitaet mit mass_player_type und active_queue gleich unserer entity_id.
+# Er gilt nur ohne saga_display, mit mass_player_type und ohne Verweis auf ein anderes Display; bei zwei Kandidaten gibt es keinen.
+EIGEN_S = float(os.environ.get("SAGA_RAUM_EIGEN_S") or 45.0)    # Karte so lange wiederverwenden (Testhaken, im Betrieb nicht setzen)
 EIGEN_ALT_S = 600.0                        # bei Fehlern die letzte gute Karte so lange weiterverwenden
 EIGEN_MAX = 3                              # Entitaeten je Display (eigene), dazu je eine Zwillings-Entitaet
 _eigen, _eigen_lock = {}, threading.Lock()   # uid -> (monotonic, gut_seit, {did: [player]})
 
 
+def _spiegel_von(eid, a, alle):
+    """Music-Assistant-Spiegel des eigenen Players eid (Attribute a) -> entity_id oder "" (keiner oder nicht eindeutig)."""
+    def tauglich(z):
+        za = _attr(alle[z])
+        return z != eid and z.startswith("media_player.") and "mass_player_type" in za and "saga_display" not in za
+    gesagt = a.get("saga_ma_spiegel")
+    if isinstance(gesagt, str) and gesagt:                  # Weg 1: die Integration nennt ihn (Registries)
+        if gesagt not in alle or not tauglich(gesagt):
+            return ""
+        aq = _attr(alle[gesagt]).get("active_queue")        # zeigt er auf ein anderes Display: nicht unserer
+        if isinstance(aq, str) and aq != eid and aq in alle and "saga_display" in _attr(alle[aq]):
+            return ""
+        kand = [gesagt]
+    else:                                                   # Rueckfall: genau einer verweist mit active_queue auf uns
+        kand = [z for z in alle if tauglich(z) and _attr(alle[z]).get("active_queue") == eid]
+    if len(kand) != 1 or anzeige_grund(kand[0], alle[kand[0]], alle.get) is not None:
+        return ""
+    return kand[0]
+
+
 def _eigene_karte(alle):
-    """Zustaende (entity_id -> state) -> {display-id (Text): [{id, name, entity_id, eigen: True, zwilling: bool}]}."""
-    karte = {}
+    """Zustaende (entity_id -> state) -> {display-id (Text): [{id, name, entity_id, eigen: True, zwilling: bool, spiegel}]}.
+    Je eigenem Player folgt (wenn es einen gibt) sein Music-Assistant-Spiegel als Eintrag mit zwilling=True; spiegel am eigenen
+    Eintrag = entity_id des Spiegels oder ""."""
+    karte, eigene = {}, []
     for eid, st in alle.items():
         if not eid.startswith("media_player."):
             continue
@@ -793,17 +820,22 @@ def _eigene_karte(alle):
             continue
         if anzeige_grund(eid, st, alle.get) is not None:
             continue
-        lst = karte.setdefault(str(int(sd)), [])
-        if len(lst) >= EIGEN_MAX:
+        eigene.append((eid, st, a, str(int(sd))))
+    sp = {eid: _spiegel_von(eid, a, alle) for eid, _, a, _ in eigene}
+    belegt = {}
+    for z in sp.values():
+        belegt[z] = belegt.get(z, 0) + 1
+    for eid, st, a, did in eigene:
+        lst = karte.setdefault(did, [])
+        n = sum(1 for x in lst if not x["zwilling"]) + 1
+        if n > EIGEN_MAX:
             continue
-        n = len(lst) + 1
+        z = sp[eid] if sp[eid] and belegt[sp[eid]] == 1 else ""      # derselbe Spiegel bei zwei Displays: keiner von beiden
         lst.append({"id": "saga-eigen" + ("" if n == 1 else str(n)), "name": _name(eid, st), "entity_id": eid,
-                    "eigen": True, "zwilling": False})
-        zw = [z for z, zs in alle.items() if z != eid and z.startswith("media_player.") and _attr(zs).get("mass_player_id") == eid
-              and "saga_display" not in _attr(zs)]
-        if len(zw) == 1 and anzeige_grund(zw[0], alle[zw[0]], alle.get) is None:
-            lst.append({"id": f"saga-eigen-ma{'' if n == 1 else n}", "name": _name(zw[0], alle[zw[0]]), "entity_id": zw[0],
-                        "eigen": True, "zwilling": True})
+                    "eigen": True, "zwilling": False, "spiegel": z})
+        if z:
+            lst.append({"id": f"saga-eigen-ma{'' if n == 1 else n}", "name": _name(z, alle[z]), "entity_id": z,
+                        "eigen": True, "zwilling": True, "spiegel": ""})
     return karte
 
 

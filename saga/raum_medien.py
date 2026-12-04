@@ -29,6 +29,13 @@ rufen steuern(): Ziel ist der Player, der gerade spielt (bei "weiter" der pausie
 POST /api/template mit area_name(), nur mit Admin-Token; exakter Abgleich mit dem Raumnamen, kein Teilstring); sonst {"status": "mehrere"} und
 eine kurze Rueckfrage.
 
+3128, eigener Lautsprecher (raum_ki.medien_spieler): Display-Player und sein Music-Assistant-Spiegel sind EIN Player (eine Kachel, eine
+Wahl, keine Rueckfrage "Kueche oder Kueche?"). Alle Befehle - Weiter/Zurueck (Warteschlange von Music Assistant), Pause, Play, Lauter,
+Leiser - gehen an den Spiegel, nie an den Strom des Displays; Music Assistant reicht Pause/Lautstaerke an den Display-Player weiter, dort
+kappt raum_bruecke nachts. Ohne Spiegel gehen Pause/Play/Lautstaerke an die eigene Entitaet, Weiter/Zurueck gibt es nicht (klare
+Antwort statt Stopp). Sein Bereich ist der Raum des Displays (auch ohne HA-Bereich, ohne Template). "Lauter" in der Ruhezeit am Deckel
+antwortet "Nachts ist bei 25 % Schluss." Das Ducking des eigenen Lautsprechers macht das Display lokal (nie ueber HA).
+
 Ducking: Beim Wake Word (und beim Antippen des Mikros) beruehrt Saga NUR spielende, fuer dieses Display freigegebene Player im selben
 HA-Bereich wie das Display (Bereich des Players per POST /api/template area_name(), Raumname des Displays exakt gleich, normalisiert;
 Bereich oder Raum unbekannt -> nichts). Mit volume_level (und VOLUME_SET): volume_set auf DUCK_FAKTOR (30 %), mindestens DUCK_MIN, nie
@@ -47,7 +54,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
-from saga import raum, raum_daten, raum_ha, raum_ki, raum_schnell
+from saga import raum, raum_bruecke, raum_daten, raum_ha, raum_ki, raum_schnell
 from saga.core import _body, _json_load, t
 from saga.raum import Abgelehnt, raum_device, wirksamer_raum
 
@@ -138,6 +145,15 @@ def _position(r, gelesen_am):
     return round(min(pos, r["dauer"]), 1), round(r["dauer"], 1)
 
 
+_OHNE_SPIEGEL = ("naechste", "vorherige")
+
+
+def kann_warteschlange(p):
+    """Gibt es fuer diesen Player naechster/vorheriger Titel? Der eigene Lautsprecher kennt nur einen durchgehenden Strom: die
+    Warteschlange liegt bei Music Assistant, also nur ueber den Spiegel (3128). Andere Player wie bisher."""
+    return not p.get("eigen") or bool(p.get("spiegel"))
+
+
 def _ansicht(p, r, geduckt=False):
     if r is None:
         return {"id": p["id"], "name": p["name"], "erreichbar": False, "zustand": "", "titel": "", "kuenstler": "", "album": "",
@@ -146,8 +162,8 @@ def _ansicht(p, r, geduckt=False):
     pos, dau = _position(r, None)
     return {"id": p["id"], "name": p["name"], "erreichbar": True, "zustand": r["zustand"], "titel": r["titel"],
             "kuenstler": r["kuenstler"], "album": r["album"], "serie": r["serie"], "staffel": r["staffel"], "folge": r["folge"],
-            "app": r["app"], "funktionen": r["funktionen"], "lautstaerke": r["lautstaerke"], "stumm": r["stumm"],
-            "position": pos, "dauer": dau, "cover": r["cover"], "geduckt": geduckt}
+            "app": r["app"], "funktionen": [f for f in r["funktionen"] if f not in _OHNE_SPIEGEL or kann_warteschlange(p)],
+            "lautstaerke": r["lautstaerke"], "stumm": r["stumm"], "position": pos, "dauer": dau, "cover": r["cover"], "geduckt": geduckt}
 
 
 def zustand_medien(dev):
@@ -155,12 +171,9 @@ def zustand_medien(dev):
         return {}
     if not raum_ki._ha_an(dev["uid"]):
         return {"medien": []}
-    ps = raum_ki.medien_spieler(dev)
-    if any(p.get("eigen") and not p.get("zwilling") for p in ps):
-        # 3128: der Music-Assistant-Zwilling des eigenen Lautsprechers bleibt fuer Befehle und "Spiel ..." freigegeben, steht aber nicht
-        # zusaetzlich in der Kachel, solange der eigene Lautsprecher dort steht (sonst doppelt)
-        ps = [p for p in ps if not p.get("zwilling")]
-    return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"])) for p in ps]}
+    # 3128: der eigene Lautsprecher und sein Music-Assistant-Spiegel sind in medien_spieler schon ein Player (eine Kachel, Titel,
+    # Cover, Position und Zustand aus dem Spiegel)
+    return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"])) for p in raum_ki.medien_spieler(dev)]}
 
 
 raum_daten.zustand_zusatz(zustand_medien)
@@ -168,7 +181,14 @@ raum_daten.zustand_zusatz(zustand_medien)
 
 # --- Spieler waehlen (Sprache, Ducking) --------------------------------------------------------------------------------------
 def _bereiche(dev, ps, ende=None):
-    """{entity_id: Bereichsname} der Player oder None, wenn HA keine liefert (Template nur mit Admin-Token)."""
+    """{entity_id: Bereichsname} der Player oder None, wenn HA keine liefert (Template nur mit Admin-Token).
+    3128: Der eigene Lautsprecher des Displays (samt Spiegel) steht im Raum des Displays - auch ohne Bereich in HA und ohne Template
+    (Saga schreibt dafuer nichts nach HA); nur wenn HA die uebrigen nicht liefert und es eigene gibt, kommt der Raum allein zurueck."""
+    eig = {p["entity_id"]: wirksamer_raum(dev) or "" for p in ps if p.get("eigen")}
+    if eig:
+        rest = [p for p in ps if not p.get("eigen")]
+        b = _bereiche(dev, rest, ende) if rest else {}
+        return {**(b or {p["entity_id"]: "" for p in rest}), **eig}
     uid, now = dev["uid"], time.monotonic()
     with _lock:
         if now < _bereich_aus.get(uid, 0):
@@ -236,6 +256,8 @@ def _ausfuehren(dev, p, befehl, ende):
     "Pause" bei einem von Saga pausierten Player: bleibt pausiert, kein Fortsetzen am Ende; "weiter": fortsetzen, Merker weg;
     naechster/vorheriger Titel und alles andere: normal, der Merker bleibt (Lautstaerke bzw. Fortsetzen am Ende wie gehabt)."""
     uid, eid = dev["uid"], p["entity_id"]
+    if befehl in _OHNE_SPIEGEL and not kann_warteschlange(p):      # 3128: nie an den Strom des Displays (er stoppte)
+        return {"ok": False, "grund": "nicht_unterstuetzt"}
     x = {"entity_id": eid, "name": p["name"]}
     c = _claim(uid, eid)
     m = c["merker"] if c else None
@@ -284,10 +306,24 @@ def _merken(did, befehl, art, ziele, anf=None):
                       "anf": anf}
 
 
+def nacht_voll(dev, p, ende=None):
+    """Greift fuer "lauter" die Nachtgrenze (eigenes Display bzw. Spiegel, Ruhezeit), und steht der Player schon dort? Dann wuerde der
+    Befehl nichts aendern: das Display sagt es, statt still nichts zu tun (3128). Andere Player und der Tag: nie."""
+    cap = raum_bruecke.deckel() if p.get("eigen") else None
+    if cap is None:
+        return False
+    r = lesen(dev, p, frisch=True, ende=ende, pause=False)
+    return bool(r and r["lautstaerke"] is not None and r["lautstaerke"] >= cap - 0.01)
+
+
 def _fertig(dev, p, befehl, ende):
     """Befehl an den gewaehlten Player ausfuehren (Freigabe und Features prueft HA.medien_befehl erneut) -> Ergebnis wie steuern."""
+    if befehl == "lauter" and nacht_voll(dev, p, ende):
+        return {"status": "ok", "player": p["name"], "satz": t("Nachts ist bei {prozent} % Schluss.", prozent=round(raum_bruecke.NACHT_MAX * 100))}
     r = _ausfuehren(dev, p, befehl, ende)
     if r.get("ok") is not True:
+        if r.get("grund") == "nicht_unterstuetzt" and befehl in _OHNE_SPIEGEL and not kann_warteschlange(p):
+            return {"status": "fehler", "fehler": t("{name} kennt kein nächstes oder vorheriges Lied.", name=p["name"])}
         if r.get("grund") == "nicht_unterstuetzt":
             return {"status": "fehler", "fehler": t("Das kann {name} nicht.", name=p["name"])}
         return {"status": "fehler", "fehler": raum_ki.ha_fehlertext(r.get("grund"))}

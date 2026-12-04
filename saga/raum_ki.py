@@ -327,25 +327,36 @@ MEDIEN_DIENSTE = frozenset({"media_player.media_play", "media_player.media_pause
 def medien_spieler(dev):
     """Player dieses Displays (3051): jede freigegebene media_player-Entitaet, als Anzeige ODER als Aktion (nie
     gesperrt), je Entitaet einmal -> [{id, name, entity_id}], id und Name der Anzeige, sonst der ersten Aktion. Die id ist
-    die Kennung einer Freigabe (nie die Entitaet)."""
+    die Kennung einer Freigabe (nie die Entitaet).
+    3128: Der eigene Lautsprecher des Displays und sein Music-Assistant-Spiegel sind EIN Player (eigen=True): entity_id ist der
+    Spiegel (spiegel=True; Warteschlange, Pause und Lautstaerke gehen an ihn), ohne Spiegel die eigene Entitaet (spiegel=False,
+    dann ohne naechster/vorheriger Titel). Eine von Hand erteilte Freigabe derselben Entitaeten geht darin auf."""
+    eigene = []
+    if EIGENE is not None and dev.get("uid") and dev.get("id") is not None:
+        eigene = [x for x in EIGENE(dev["uid"], dev["id"]) if not x.get("zwilling")]
+    gehoert = set()                                  # Entitaeten, die im eigenen Lautsprecher aufgehen
+    for x in eigene:
+        gehoert.add(x["entity_id"])
+        if x.get("spiegel"):
+            gehoert.add(x["spiegel"])
     out, eids, ids = [], set(), set()
     for x in ha_anzeigen(dev) + ha_freigaben(dev):
         eid = x["entity_id"]
-        if not eid.startswith("media_player.") or eid in eids or not x["id"] or x["id"] in ids:
+        if not eid.startswith("media_player.") or eid in eids or eid in gehoert or not x["id"] or x["id"] in ids:
             continue
         eids.add(eid)
         ids.add(x["id"])
         out.append({"id": x["id"], "name": x["name"], "entity_id": eid})
         if len(out) >= MEDIEN_MAX:
             break
-    if EIGENE is not None and len(out) < MEDIEN_MAX and dev.get("uid") and dev.get("id") is not None:
-        for x in EIGENE(dev["uid"], dev["id"]):       # 3128: der eigene Lautsprecher des Displays (automatisch freigegeben)
-            if x["entity_id"] in eids or x["id"] in ids or len(out) >= MEDIEN_MAX:
-                continue
-            eids.add(x["entity_id"])
-            ids.add(x["id"])
-            out.append({"id": x["id"], "name": x["name"], "entity_id": x["entity_id"], "eigen": True,
-                        "zwilling": bool(x.get("zwilling"))})
+    for x in eigene:                                 # 3128: der eigene Lautsprecher des Displays (automatisch freigegeben)
+        ziel = x.get("spiegel") or x["entity_id"]
+        if x["id"] in ids or ziel in eids or len(out) >= MEDIEN_MAX:
+            continue
+        eids.add(ziel)
+        ids.add(x["id"])
+        out.append({"id": x["id"], "name": x["name"], "entity_id": ziel, "eigen": True, "spiegel": bool(x.get("spiegel")),
+                    "eigen_eid": x["entity_id"]})
     return out
 
 
