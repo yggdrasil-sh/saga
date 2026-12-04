@@ -20,6 +20,13 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: vollwertiger Player, Server-Teil (3128):** `/zustand` liefert je Player zusätzlich `kann` (Zurück, Weiter, Spulen, Zufall,
+  Wiederholen, Lautstärke – nur, was `supported_features` erlaubt und auch durchgeht), `zufall`, `wiederholen`, `position_zeit`, den
+  Nachtdeckel (`deckel`) und `als_naechstes` (Titel und Interpret aus der Music-Assistant-Warteschlange; mit HA 2026.11 nur der nächste
+  Titel, ab 2026.12 die Liste). Neue Befehle der Kachel `spulen`, `zufall`, `wiederholen`, `lautstaerke` an den Music-Assistant-Spiegel;
+  die Lautstärke wird nachts auf den Deckel gekappt (`gedeckelt: true`). Sprache: „Zeig den Player“, „Player schließen“, „Vollbild lassen“
+  (auch en, es) als Display-Aktion. Einen Sprung zu einem Titel der Warteschlange gibt es nicht: Home Assistant bietet ihn in keiner
+  Version.
 - **Raumdisplay als eigener Lautsprecher über die Saga-Brücke, Server-Teil (3128, Teil von 3051 Schritt 3):** Music Assistant spielt über
   die Home-Assistant-Integration „saga“ auf einem Raumdisplay, ohne dass das Display (Gastnetz) mehr als Saga erreicht. Neuer
   API-Bereich `raum_medien` (Token-Anlage in „API & Integrationen“) mit `GET /api/v1/raum/displays` und

@@ -115,6 +115,14 @@ MEDIEN_BEFEHLE = {"abspielen": ("media_play", MF_PLAY), "pausieren": ("media_pau
 # Musik (3051 Schritt 2): weitere Bits und die EINZIGEN Music-Assistant-Dienste, die Saga ruft: search/get_library (nur lesen)
 # und play_media (abspielen, nur mit einer URI aus der Suche); dazu media_player.shuffle_set (nur "aus", vor einer Hoerspiel-Folge)
 MF_PLAY_MEDIA, MF_SHUFFLE_SET, MF_ENQUEUE = 512, 32768, 2097152
+# Vollwertiger Player (3128): Spulen, Zufall, Wiederholen und Lautstaerke setzen. Nur diese Dienste, Werte werden hier geprueft.
+MF_SEEK, MF_REPEAT_SET = 2, 262144
+MEDIEN_STELL = {"spulen": ("media_seek", MF_SEEK), "zufall": ("shuffle_set", MF_SHUFFLE_SET),
+                "wiederholen": ("repeat_set", MF_REPEAT_SET), "lautstaerke": ("volume_set", MF_VOLUME_SET)}
+_WIEDERHOLEN = {"aus": "off", "alle": "all", "titel": "one"}
+_WIEDERHOLEN_ZURUECK = {v: k for k, v in _WIEDERHOLEN.items()}
+QUEUE_MAX = 8                              # Titel in "Als Naechstes"
+_kein_limit = {}                           # uid -> monotonic: bis dahin kein get_queue mit limit versuchen (HA vor 2026.12)
 MA_LESEN = ("search", "get_library")
 MA_ARTEN = ("artist", "album", "playlist", "track")
 MA_ENQUEUE = ("play", "replace", "next", "replace_next", "add")
@@ -754,6 +762,14 @@ def medien_ansicht(st):
          "app": _medien_text(a.get("app_name"), 60),
          "funktionen": medien_funktionen(bits), "lautstaerke": _zahl(a.get("volume_level"), 0, 1),
          "stumm": a.get("is_volume_muted") is True, "bits": bits if isinstance(bits, int) and not isinstance(bits, bool) else 0}
+    b = d["bits"]
+    d["zufall"] = a["shuffle"] if isinstance(a.get("shuffle"), bool) else None
+    d["wiederholen"] = _WIEDERHOLEN_ZURUECK.get(a.get("repeat"))
+    # was dieser Player ueber die Kachel zusaetzlich kann (3128), nur aus supported_features; Spulen auch nur mit bekannter Position
+    d["kann"] = [n for n, ok in (("zurueck", b & MF_PREVIOUS), ("weiter", b & MF_NEXT),
+                                 ("spulen", b & MF_SEEK and pos is not None and dau is not None and stand is not None),
+                                 ("zufall", b & MF_SHUFFLE_SET), ("wiederholen", b & MF_REPEAT_SET),
+                                 ("lautstaerke", b & MF_VOLUME_SET)) if ok]
     if pos is not None and dau is not None and stand is not None:
         d.update(position=min(pos, dau), dauer=dau, stand=stand)
     pf = cover_pfad(a)
@@ -1171,12 +1187,24 @@ class SagaHa(raum_ki.HaBackend):
             print(f"raum_ha: {uid} Medien {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}
 
-    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False):
-        """Ein Befehl der Kachel (MEDIEN_BEFEHLE) oder - nur fuers Ducking - volume_set mit pegel (0..1) an einen freigegebenen
-        media_player; nur, wenn supported_features ihn erlaubt. -> {ok, grund?}"""
+    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False, wert=None):
+        """Ein Befehl der Kachel (MEDIEN_BEFEHLE, MEDIEN_STELL mit wert) oder - nur fuers Ducking - volume_set mit pegel (0..1) an einen
+        freigegebenen media_player; nur, wenn supported_features ihn erlaubt. -> {ok, grund?}"""
         try:
             eid = str(eintrag.get("entity_id") or "")
-            if befehl == "pegel":
+            if befehl in MEDIEN_STELL:                   # 3128: Spulen, Zufall, Wiederholen, Lautstaerke (Wert wird hier geprueft)
+                dienst, need = MEDIEN_STELL[befehl]
+                if befehl == "spulen" and _zahl(wert, 0, 1e7) is not None:
+                    body = {"entity_id": eid, "seek_position": round(float(wert), 1)}
+                elif befehl == "zufall" and isinstance(wert, bool):
+                    body = {"entity_id": eid, "shuffle": wert}
+                elif befehl == "wiederholen" and wert in _WIEDERHOLEN:
+                    body = {"entity_id": eid, "repeat": _WIEDERHOLEN[wert]}
+                elif befehl == "lautstaerke" and _zahl(wert, 0, 1) is not None:
+                    body = {"entity_id": eid, "volume_level": round(float(wert), 2)}
+                else:
+                    return {"ok": False, "grund": "nicht_freigegeben"}
+            elif befehl == "pegel":
                 dienst, need, body = "volume_set", MF_VOLUME_SET, {"entity_id": eid, "volume_level": round(float(pegel), 2)}
                 if _zahl(pegel, 0, 1) is None:
                     return {"ok": False, "grund": "nicht_freigegeben"}
@@ -1192,12 +1220,76 @@ class SagaHa(raum_ki.HaBackend):
                 st = self._medien_lesen(live, eid, wiederher)
                 if str(st.get("state") or "") in ("unavailable", "unknown"):
                     return {"ok": False, "grund": "nicht_gefunden"}
-                if not medien_ansicht(st)["bits"] & need:
+                ans = medien_ansicht(st)
+                if not ans["bits"] & need or (befehl == "spulen" and "spulen" not in ans["kann"]):
                     return {"ok": False, "grund": "nicht_unterstuetzt"}
                 live.json("POST", f"/api/services/media_player/{dienst}", body, roh=True)
             return {"ok": True}
         except HaFehler as ex:
             print(f"raum_ha: {uid} Medienbefehl {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def medien_warteschlange(self, uid, eintrag, n=QUEUE_MAX, ende=None):
+        """Nur lesend (3128): die naechsten Titel der Music-Assistant-Warteschlange des (Spiegel-)Players -> {ok, titel: [{titel,
+        kuenstler}], liste} (hoechstens n). music_assistant.get_queue mit return_response: HA 2026.11 liefert darin nur current_item und
+        next_item (also hoechstens einen Titel, liste False); ab 2026.12 gibt es limit/offset (die ganze Liste, liste True). Kennt HA
+        limit nicht, kommt ein Fehler 400: dann der Aufruf ohne. Nur dieser eine Dienst, nur lesend, nur bekannte Felder."""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+
+            def holen(live, body):
+                st, b = _anfrage(z, "POST", "/api/services/music_assistant/get_queue?return_response", body,
+                                 grenze=MA_ANTWORT_MAX, cl=live.cl, ende=live.frist)
+                if st in (401, 403):
+                    raise HaFehler("anmeldung")
+                if st == 400:
+                    return None
+                if st != 200:
+                    raise HaFehler("antwort")
+                try:
+                    d = json.loads(b)
+                except ValueError:
+                    raise HaFehler("antwort") from None
+                a = d.get("service_response") if isinstance(d, dict) else None
+                a = a.get(eid) if isinstance(a, dict) else None
+                return a if isinstance(a, dict) else {}
+
+            def eintrag_von(x):
+                if not isinstance(x, dict) or not isinstance(x.get("name"), str):
+                    return None
+                mi = x.get("media_item") if isinstance(x.get("media_item"), dict) else {}
+                kue = ", ".join(_medien_text(k.get("name"), 80) for k in (mi.get("artists") if isinstance(mi.get("artists"), list) else [])[:3]
+                                if isinstance(k, dict) and _medien_text(k.get("name"), 80))
+                return {"titel": _medien_text(x["name"]), "kuenstler": kue[:TEXT_MEDIEN]}
+
+            with _Live(z, ende, uid) as live:
+                self._medien_lesen(live, eid)
+                a = holen(live, {"entity_id": eid})
+                if a is None:
+                    return {"ok": False, "grund": "antwort"}
+                liste = False
+                out = []
+                idx = a.get("current_index")
+                gesamt = a.get("items")
+                if (isinstance(idx, int) and not isinstance(idx, bool) and idx >= 0 and isinstance(gesamt, int) and gesamt > idx + 1
+                        and not _kein_limit.get(uid, 0) > time.monotonic()):
+                    b = holen(live, {"entity_id": eid, "limit": n, "offset": idx + 1})
+                    if b is None:
+                        _kein_limit[uid] = time.monotonic() + 3600.0       # dieses HA kennt limit nicht: eine Stunde nicht mehr versuchen
+                    else:
+                        items = b.get("queue_items")
+                        if isinstance(items, list):
+                            liste = True
+                            out = [e for e in (eintrag_von(x) for x in items[:n]) if e]
+                if not liste:
+                    e = eintrag_von(a.get("next_item"))
+                    out = [e] if e else []
+            return {"ok": True, "titel": out, "liste": liste}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Warteschlange {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}
 
     def medien_cover(self, uid, eintrag, ende=None):

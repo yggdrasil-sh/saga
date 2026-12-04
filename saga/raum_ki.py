@@ -1821,6 +1821,22 @@ def _oder(xs):
     return xs[0] if len(xs) == 1 else t("{a} oder {b}", a=", ".join(xs[:-1]), b=xs[-1])
 
 
+def _player_schnell(dev, absicht, st):
+    """3128: "Zeig den Player" / "Player schliessen" / "Vollbild lassen" -> Display-Aktion {art: "player", aktion}, die das Display
+    umsetzt (Vollbild oeffnen, schliessen, festhalten). Ohne Player an diesem Display (HA aus, nichts freigegeben): KI (None)."""
+    if not _ha_an(dev["uid"]) or not medien_spieler(dev):
+        return None
+    a = absicht["aktion"]
+    if a not in ("zeigen", "schliessen", "festhalten"):
+        return None
+    if sum(1 for x in st["aktionen"] if x.get("art") == "player") >= 1:
+        return None
+    st["aktionen"].append({"art": "player", "aktion": a})
+    satz = {"zeigen": lambda: t("Hier ist der Player."), "schliessen": lambda: t("Der Player ist zu."),
+            "festhalten": lambda: t("Ich lasse den Player offen.")}[a]()
+    return satz, "player", {"aktion": a}
+
+
 def schnell_ausfuehren(dev, absicht, st):
     """Absicht aus raum_schnell.erkennen ausfuehren - mit denselben Werkzeug-Funktionen wie die KI (Freigaben, Rechte,
     Bremse, Rueckgaengig). -> (sagen, werkzeug, ergebnis) oder None (Liste unbekannt/mehrdeutig, Eintrag nicht eindeutig:
@@ -1836,6 +1852,8 @@ def schnell_ausfuehren(dev, absicht, st):
         return _in_sprache("de", lambda: _ha_schnell(dev, absicht, st))
     if art in ("medien", "medien_antwort"):
         return _in_sprache(st.get("sprache") or "de", lambda: _medien_schnell(dev, absicht, st))
+    if art == "player":
+        return _in_sprache(st.get("sprache") or "de", lambda: _player_schnell(dev, absicht, st))
     if art == "spielen":
         return _in_sprache(st.get("sprache") or "de", lambda: _spielen_schnell(dev, absicht, st))
     if art == "timer":

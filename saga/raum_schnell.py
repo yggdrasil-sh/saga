@@ -16,6 +16,8 @@ erkennen(text) -> Absicht oder None (None = an die KI):
   {"art": "ha", "ziel": "<wie gesagt>", "an": bool}                         Mach das Licht in der Kueche an, Schalte das
                                                                              Kuechenlicht aus, Licht aus, Kuechenlicht einschalten
                                                                              (2962; nur, wenn kein anderes Muster passt)
+  {"art": "player", "aktion": "zeigen|schliessen|festhalten"}                  zeig den Player, Player schliessen, Vollbild lassen /
+                                                                             Player anlassen / Cover anzeigen (3128; auch en und es)
   {"art": "medien", "befehl": "pausieren|weiter|naechste|vorherige|lauter|leiser"}   Pause, weiter, naechstes/vorheriges Lied,
                                                                              lauter, leiser (3051; auch en und es, siehe unten)
 Grundsatz: lieber ein Satz zu viel an die KI als ein falscher Treffer. Jedes Muster muss den GANZEN Satz abdecken;
@@ -435,6 +437,55 @@ def _medien_erkennen(s, sprache):
     return None
 
 
+# --- Vollbild-Player (3128): zeig den Player, Player schliessen, Vollbild lassen --------------------------------------------------
+# Wie die Medien-Saetze wortbasiert: Fuellwoerter und Artikel weg, dann muss die Wortfolge genau eine feste Wendung sein
+# (Reihenfolge der Woerter ist Teil der Wendung). Antwort ist eine Display-Aktion (client_actions), die das Display umsetzt.
+_PLAYER_SPEC = {
+    "de": {"zeigen": ["zeig player", "zeige player", "zeig mir player", "zeige mir player", "player zeigen", "player anzeigen",
+                      "player oeffnen", "oeffne player", "oeffnen player", "zeig vollbild player", "zeig player vollbild",
+                      "zeig mir player vollbild", "player vollbild", "vollbild player"],
+           "schliessen": ["player schliessen", "schliess player", "schliesse player", "schliess player zu", "schliesse player zu",
+                          "player zu", "player ausblenden", "blende player aus", "player beenden", "beende player",
+                          "vollbild schliessen", "schliess vollbild", "schliesse vollbild"],
+           "festhalten": ["vollbild lassen", "lass vollbild", "lass vollbild an", "lass vollbild offen", "vollbild anlassen",
+                          "vollbild offen lassen", "vollbild bleiben", "vollbild halten", "halt vollbild", "halte vollbild",
+                          "player anlassen", "player an lassen", "lass player an", "lass player offen", "player offen lassen",
+                          "player offen halten", "halt player offen", "halte player offen", "player bleiben",
+                          "cover anzeigen", "zeig cover", "zeige cover", "cover zeigen", "zeig cover an", "zeige cover an",
+                          "zeig mir cover", "zeige mir cover", "cover vollbild"]},
+    "en": {"zeigen": ["show player", "show player fullscreen", "show fullscreen player", "open player", "open player fullscreen",
+                      "show me player", "player fullscreen"],
+           "schliessen": ["close player", "hide player", "close fullscreen player", "close fullscreen", "player close",
+                          "dismiss player"],
+           "festhalten": ["keep fullscreen", "keep player on", "keep player open", "leave fullscreen on", "leave player on",
+                          "leave player open", "keep fullscreen on", "keep fullscreen open", "show cover", "show album cover",
+                          "show cover art", "show me cover", "stay fullscreen"]},
+    "es": {"zeigen": ["muestra reproductor", "muestrame reproductor", "abre reproductor", "ver reproductor", "reproductor pantalla completa",
+                      "muestra reproductor pantalla completa"],
+           "schliessen": ["cierra reproductor", "cerrar reproductor", "oculta reproductor", "cierra pantalla completa"],
+           "festhalten": ["deja pantalla completa", "deja reproductor abierto", "deja reproductor", "mantén reproductor abierto",
+                          "manten reproductor abierto", "manten pantalla completa", "muestra portada", "muestra caratula",
+                          "muestrame portada"]},
+}
+_PLAYER_FUELL = {"de": "bitte mal doch schnell einfach kurz mir", "en": "please just quickly now", "es": "por favor ya"}
+_PLAYER_PHRASEN = {sp: {" ".join(_m_woerter(x)): a for a, xs in spec.items() for x in xs} for sp, spec in _PLAYER_SPEC.items()}
+
+
+def _player_erkennen(s, sprache):
+    """Satz -> {"art": "player", "aktion": "zeigen"|"schliessen"|"festhalten"} oder None."""
+    ph = _PLAYER_PHRASEN.get(sprache)
+    if not ph:
+        return None
+    w = _m_woerter(s)
+    if not w or len(w) > 7:
+        return None
+    skip = set(_PLAYER_FUELL[sprache].split()) | set(_M_ART[sprache].split())
+    a = ph.get(" ".join(x for x in w if x not in skip))
+    if not a and sprache == "de":
+        a = ph.get(" ".join(x for x in w if x not in skip - {"mir"}))
+    return {"art": "player", "aktion": a} if a else None
+
+
 # --- Spiel ... (3051 Schritt 2): Musik, Album, Playlist, Titel, Hoerspiel-Folge ueber Music Assistant ----------------------------
 # Nur klare Formen. Absicht {"art": "spielen", "was": <Name wie gesagt>, "typ": ""|"kuenstler"|"album"|"playlist"|"titel",
 # "kuenstler": <bei "X von Y">, "folge": bool, "ort": <genannter Player/Raum oder "">, "roh": <ganzer Rest nach "spiel">}.
@@ -582,7 +633,7 @@ def erkennen(text, sprache="de"):
     if not s:
         return None
     if sprache != "de":
-        return None if frage else (_medien_erkennen(s, sprache) or _spielen_erkennen(s, sprache))
+        return None if frage else (_player_erkennen(s, sprache) or _medien_erkennen(s, sprache) or _spielen_erkennen(s, sprache))
     for rx in _UHR:
         if rx.match(s):
             return {"art": "uhrzeit"}
@@ -593,7 +644,7 @@ def erkennen(text, sprache="de"):
             return {"art": "lesen", "liste": liste} if liste else None
     if frage:
         return None                             # eine Frage ist keine Bitte zum Schreiben/Timer
-    m = _medien_erkennen(s, "de") or _spielen_erkennen(s, "de")   # 3051: Pause, weiter, lauter ...; Spiel X (ganze Woerter/Muster)
+    m = _player_erkennen(s, "de") or _medien_erkennen(s, "de") or _spielen_erkennen(s, "de")   # 3128: Player; 3051: Pause, weiter, lauter ...; Spiel X (ganze Woerter/Muster)
     if m:
         return m
     # Theme (3049) vor Timer und Listen: "Setz das Theme auf Sayuri" passt sonst auf das Listenmuster (Liste "Sayuri")

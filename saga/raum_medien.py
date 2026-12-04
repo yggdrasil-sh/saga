@@ -18,9 +18,19 @@ GET /api/raum/v1/zustand?kann=ha,medien (nur mit "medien" in kann; aeltere Displ
   Player - die Kachel uebernimmt sie; Ein/Aus-Knoepfe bleiben.
 GET  /api/raum/v1/medien/{id}/cover?v=  Bild (jpeg/png/webp/gif) - Saga holt entity_picture von HA (nur relative Pfade auf dem eigenen
           HA, keine Weiterleitung, hoechstens COVER_MAX Bytes, Typ nach den ersten Bytes), merkt es COVER_S Sekunden. 404 raum_kein_cover.
+          3128 (vollwertiger Player): dazu kann = ["zurueck","weiter","spulen","zufall","wiederholen","lautstaerke"] (nur, was
+          supported_features erlaubt und auch durchgeht; zurueck/weiter nur mit Music-Assistant-Warteschlange), zufall (bool|null),
+          wiederholen (aus|alle|titel|null), position_zeit (Unix-Zeit, zu der position gilt), deckel (0..1, nur in der Ruhezeit beim eigenen
+          Lautsprecher, sonst null) und als_naechstes [{titel, kuenstler, cover}] (cover immer "": fuer Titel der Warteschlange gibt es
+          keinen Bildpfad auf HA; HA 2026.11 liefert nur den naechsten Titel, ab 2026.12 die Liste; einen Sprung zu einem Titel gibt es
+          ueber HA in keiner Release - darum auch keinen Befehl dafuer).
 POST /api/raum/v1/medien/{id}/befehl {befehl: abspielen|pausieren|naechste|vorherige|lauter|leiser} -> {ok}; Rate-Limit der schreibenden
           Display-Aufrufe. 404 raum_nicht_gefunden (id nicht freigegeben), 409 raum_ha_aus, 409 raum_medien_nicht_unterstuetzt,
           502 raum_ha_fehler.
+          3128, weitere Befehle mit Wert: {befehl: "spulen", sek} | {befehl: "zufall", an: bool} | {befehl: "wiederholen", modus:
+          aus|alle|titel} | {befehl: "lautstaerke", wert: 0..1} -> {ok}; nur, was supported_features erlaubt (sonst 409
+          raum_medien_nicht_unterstuetzt). Die Lautstaerke wird in der Ruhezeit beim eigenen Lautsprecher auf den Deckel gekappt:
+          {ok, lautstaerke, gedeckelt: true}.
 POST /api/raum/v1/ducking {an: bool} -> {ok, aktiv}  Wake Word/Mikro-Tipp (an) und Ende der Antwort (aus). Antwortet sofort, die
           Arbeit macht ein Hintergrund-Faden mit kurzer Zeitgrenze (der Wake-Word-Weg wartet nie auf HA).
 
@@ -74,7 +84,9 @@ DUCK_FRIST_S = 4.0                          # Zeitgrenze fuer HA beim Ducking
 DUCK_RETRY_S = float(os.environ.get("SAGA_RAUM_DUCK_RETRY_S") or 30.0)                        # HA nicht erreichbar beim Zurueckstellen: so oft neu versuchen ...
 DUCK_AUFGEBEN_S = 3600.0                    # ... und nach so langer Zeit aufgeben
 _NO_STORE = {"Cache-Control": "no-store"}
-_BEFEHLE = tuple(raum_ha.MEDIEN_BEFEHLE)
+_BEFEHLE = tuple(raum_ha.MEDIEN_BEFEHLE) + tuple(raum_ha.MEDIEN_STELL)
+QUEUE_S = float(os.environ.get("SAGA_RAUM_QUEUE_S") or 6.0)   # "Als Naechstes" so lange wiederverwenden (Testhaken, im Betrieb nicht setzen)
+_queue = {}                                 # (uid, eid) -> (monotonic, ergebnis)
 
 
 def _satz(befehl, name):
@@ -154,16 +166,49 @@ def kann_warteschlange(p):
     return not p.get("eigen") or bool(p.get("spiegel"))
 
 
-def _ansicht(p, r, geduckt=False):
+def warteschlange(dev, p, ende=None):
+    """"Als Naechstes" (3128): die naechsten Titel aus der Music-Assistant-Warteschlange des Spiegels -> [{titel, kuenstler, cover}].
+    Nur fuer den eigenen Lautsprecher mit Spiegel (nur der hat eine MA-Warteschlange). HA 2026.11 liefert nur den naechsten Titel (siehe
+    raum_ha.medien_warteschlange); nicht lesbar -> leere Liste. Das Cover bleibt leer: fuer Titel der Warteschlange gibt es keinen
+    relativen HA-Bildpfad (nur die Adresse des Anbieters), und Saga holt keine fremden Adressen."""
+    if not (p.get("eigen") and p.get("spiegel")) or not hasattr(raum_ki.HA, "medien_warteschlange"):
+        return []
+    key, now = (dev["uid"], p["entity_id"]), time.monotonic()
+    with _lock:
+        hit = _queue.get(key)
+        if hit and now - hit[0] < QUEUE_S:
+            return hit[1]
+    r = _rufen(dev, "medien_warteschlange", {"entity_id": p["entity_id"], "name": p["name"]}, ende=ende)
+    out = [dict(x, cover="") for x in r.get("titel", [])] if r.get("ok") is True else []
+    with _lock:
+        if len(_queue) >= CACHE_MAX:
+            _queue.clear()
+        _queue[key] = (time.monotonic(), out)
+    return out
+
+
+def _deckel(p):
+    """Lautstaerke-Deckel der Ruhezeit - nur beim eigenen Lautsprecher (die Bruecke kappt dort), sonst None."""
+    return raum_bruecke.deckel() if p.get("eigen") else None
+
+
+def _ansicht(p, r, geduckt=False, dev=None):
     if r is None:
         return {"id": p["id"], "name": p["name"], "erreichbar": False, "zustand": "", "titel": "", "kuenstler": "", "album": "",
                 "serie": "", "staffel": None, "folge": None, "app": "", "funktionen": [], "lautstaerke": None, "stumm": False,
-                "position": None, "dauer": None, "cover": "", "geduckt": False}
+                "position": None, "dauer": None, "cover": "", "geduckt": False, "kann": [], "zufall": None, "wiederholen": None,
+                "position_zeit": None, "deckel": None, "als_naechstes": []}
     pos, dau = _position(r, None)
+    wq = kann_warteschlange(p)
+    aktiv = r["zustand"] in ("playing", "paused", "buffering")
     return {"id": p["id"], "name": p["name"], "erreichbar": True, "zustand": r["zustand"], "titel": r["titel"],
             "kuenstler": r["kuenstler"], "album": r["album"], "serie": r["serie"], "staffel": r["staffel"], "folge": r["folge"],
-            "app": r["app"], "funktionen": [f for f in r["funktionen"] if f not in _OHNE_SPIEGEL or kann_warteschlange(p)],
-            "lautstaerke": r["lautstaerke"], "stumm": r["stumm"], "position": pos, "dauer": dau, "cover": r["cover"], "geduckt": geduckt}
+            "app": r["app"], "funktionen": [f for f in r["funktionen"] if f not in _OHNE_SPIEGEL or wq],
+            "lautstaerke": r["lautstaerke"], "stumm": r["stumm"], "position": pos, "dauer": dau, "cover": r["cover"], "geduckt": geduckt,
+            # 3128: Player in der Kachel (nur Faehigkeiten, die auch durchgehen: zurueck/weiter nur mit Warteschlange)
+            "kann": [k for k in r["kann"] if k not in ("zurueck", "weiter") or wq], "zufall": r["zufall"], "wiederholen": r["wiederholen"],
+            "position_zeit": round(time.time(), 1) if pos is not None else None, "deckel": _deckel(p),
+            "als_naechstes": warteschlange(dev, p) if dev is not None and aktiv else []}
 
 
 def zustand_medien(dev):
@@ -173,7 +218,7 @@ def zustand_medien(dev):
         return {"medien": []}
     # 3128: der eigene Lautsprecher und sein Music-Assistant-Spiegel sind in medien_spieler schon ein Player (eine Kachel, Titel,
     # Cover, Position und Zustand aus dem Spiegel)
-    return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"])) for p in raum_ki.medien_spieler(dev)]}
+    return {"medien": [_ansicht(p, lesen(dev, p), pause_geduckt(dev["uid"], p["entity_id"]), dev) for p in raum_ki.medien_spieler(dev)]}
 
 
 raum_daten.zustand_zusatz(zustand_medien)
@@ -452,6 +497,53 @@ def _spieler_von(dev, mid):
     return d, p
 
 
+def _wert(cmd, b):
+    """Wert eines Stell-Befehls aus dem Body (3128) -> Wert oder None (ungueltig): spulen {sek} Sekunden >= 0, zufall {an} bool,
+    wiederholen {modus} aus|alle|titel, lautstaerke {wert} 0..1."""
+    def zahl(v, hi):
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v <= hi else None
+    if cmd == "spulen":
+        return zahl(b.get("sek"), 1e7)
+    if cmd == "zufall":
+        return b.get("an") if isinstance(b.get("an"), bool) else None
+    if cmd == "wiederholen":
+        return b.get("modus") if b.get("modus") in ("aus", "alle", "titel") else None
+    return zahl(b.get("wert"), 1.0)
+
+
+def _stellen(dev, p, cmd, b):
+    """Spulen, Zufall, Wiederholen, Lautstaerke (3128) an den Player (beim eigenen Lautsprecher der Spiegel). Die Faehigkeit prueft
+    HA.medien_befehl gegen supported_features erneut. Die Lautstaerke wird nachts beim eigenen Lautsprecher auf den Deckel gekappt
+    (gedeckelt: true, lautstaerke: gesetzter Wert)."""
+    wert = _wert(cmd, b)
+    if wert is None:
+        return JSONResponse({"error": t("ungültige Anfrage"), "code": "raum_anfrage"}, status_code=400, headers=_NO_STORE)
+    antwort_zu = {}
+    ende = time.monotonic() + FRIST_S
+    if cmd == "lautstaerke":
+        cap = _deckel(p)
+        if cap is not None and wert > cap:
+            wert, antwort_zu = cap, {"gedeckelt": True}
+        wert = round(wert, 2)
+        antwort_zu["lautstaerke"] = wert
+    elif cmd == "spulen":
+        r = lesen(dev, p, frisch=True, ende=ende, pause=False)
+        if r is None or "spulen" not in r["kann"]:
+            raise Abgelehnt(409, "raum_medien_nicht_unterstuetzt", t("Das kann dieser Player nicht."))
+        wert = round(min(wert, r["dauer"]), 1)
+    x = {"entity_id": p["entity_id"], "name": p["name"]}
+    r = _rufen(dev, "medien_befehl", x, cmd, ende=ende, wert=wert)
+    if r.get("ok") is not True:
+        if r.get("grund") == "nicht_unterstuetzt":
+            raise Abgelehnt(409, "raum_medien_nicht_unterstuetzt", t("Das kann dieser Player nicht."))
+        txt = raum_ki.ha_fehlertext(r.get("grund"))
+        return JSONResponse({"error": txt, "code": raum_ki.CODE_HA, "sagen": txt}, status_code=502, headers=_NO_STORE)
+    if cmd == "lautstaerke":
+        merker_verwerfen(dev["uid"], p["entity_id"])            # der Nutzer hat entschieden: kein Zurueckstellen durch das Ducking
+    verwerfen(dev["uid"], p["entity_id"])
+    return JSONResponse(dict(antwort_zu, ok=True), headers=_NO_STORE)
+
+
 def befehl(dev, mid, b):
     dev, p = _spieler_von(dev, mid)
     cmd = b.get("befehl")
@@ -459,6 +551,8 @@ def befehl(dev, mid, b):
         return JSONResponse({"error": t("ungültige Anfrage"), "code": "raum_anfrage"}, status_code=400, headers=_NO_STORE)
     if not raum_ki._ha_an(dev["uid"]):
         raise Abgelehnt(409, "raum_ha_aus", t("Home Assistant ist nicht eingerichtet."))
+    if cmd in raum_ha.MEDIEN_STELL:
+        return _stellen(dev, p, cmd, b)
     # wie die Sprache (_ausfuehren): ein Knopf an einem gerade gedaempften Player ist die Entscheidung des Nutzers (z. B. Pause am
     # zweiten Display, waehrend das erste zuhoert: kein Fortsetzen am Ende; lauter/leiser vom alten Wert)
     r = _ausfuehren(dev, p, "weiter" if cmd == "abspielen" else cmd, time.monotonic() + FRIST_S)
