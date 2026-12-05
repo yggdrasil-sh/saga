@@ -4064,6 +4064,10 @@
   // box: Eltern der Eintraege (tbody bzw. Liste), make(i) -> Knoten, key(i) -> Schluessel fuer hcache, pad(px) ->
   // Platzhalter, end: fester letzter Knoten in box (oder null), after(nodes): nach dem Einsetzen neuer Knoten.
   var VLIST_MIN = 150, VLIST_OVER = 900, BOARD_PAGE = 50;
+  // 3156: Board - nur die ersten Spalten setzen ihre ersten Karten sofort ein (am Handy sind 1-2 Spalten sichtbar), alle
+  // anderen Spalten fuellt chunked in 12-ms-Haeppchen nach (vorher 60 Karten je Spalte sofort: 300 Karten = ein Task von ~150 ms
+  // ungedrosselt, ~600 ms bei 4x)
+  var BOARD_SYNC_COLS = 2, BOARD_FIRST = 12;
   // Drucken: im Board alle Karten einsetzen (sonst nur die ersten je Spalte)
   window.addEventListener('beforeprint', function () { [].forEach.call(document.querySelectorAll('.board-more'), function (b) { if (b.hkAll) b.hkAll(); }); });
   function vlist(box, n, make, key, pad, end, hcache, after) {
@@ -5857,7 +5861,7 @@
       var rows = sortedRows(), fxg = g.type !== 'select';    // nach Formel: Spalten = vorkommende Werte, nur lesend
       var cols = groupCols(rows, g, v.group_status);
       if (!cols[0].rows.length) cols.shift();           // "Ohne Status" nur, wenn es solche Zeilen gibt
-      cols.forEach(function (col) {
+      cols.forEach(function (col, colIdx) {
         var c = el('div', 'board-col'), h = el('div', 'board-head');
         h.appendChild(col.o ? groupChip(col.o, g) : el('span', 'board-none', T('Ohne {name}', { name: g.name }))); h.appendChild(el('span', 'board-n', String(col.rows.length)));
         c.appendChild(h); c.setAttribute('role', 'group'); c.setAttribute('aria-label', (h.textContent || '').replace(/\s+/g, ' ').trim());   // A11Y-21
@@ -5866,7 +5870,7 @@
         var ck = curView().id + ':' + (col.o ? col.o.id : ''), lim = Math.max(BOARD_PAGE, boardLim[ck] || 0);
         col.rows.forEach(function (r, i) { if ((r.id === boardKeep || FRESH[r.id]) && i >= lim) lim = i + 1; });
         lim = boardLim[ck] = Math.min(lim, col.rows.length);
-        var list = el('div', 'board-cards'); chunked(col.rows.slice(0, lim), function (r) { return boardCard(r, g); }, list, null, 60); c.appendChild(list);
+        var list = el('div', 'board-cards'); chunked(col.rows.slice(0, lim), function (r) { return boardCard(r, g); }, list, null, colIdx < BOARD_SYNC_COLS ? BOARD_FIRST : 0); c.appendChild(list);
         if (lim < col.rows.length) c.appendChild(boardMore(col.rows, list, g, ck, lim));
         var add = el('button', 'board-add', T('+ Neu')); add.type = 'button';
         add.addEventListener('click', function () { var pr = {}; if (col.o && !fxg) pr[g.id] = col.o.sg ? sgFirst(g, col.o.id) : col.o.id; newRow(pr); });

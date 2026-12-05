@@ -177,9 +177,10 @@ async function others(p, D, st) {
     && bc.reduce((a, c) => a + c.all, 0) === N + 1, bc);
   await p.locator('.board-col').first().locator('.board-more').click();
   ok('Board: "Mehr laden" setzt 50 weitere ein', (await p.locator('.board-col').first().locator('.board-card').count()) === Math.min(100, bc[0].all));
+  // 3156: Titel per textContent lesen - bei content-visibility:auto ist innerText ausserhalb des Sichtfensters leer
   // Ziehen einer Karte in eine Spalte, in der sie hinter "Mehr laden" laege: sie bleibt dort sichtbar
   {
-    const card = p.locator('.board-col').first().locator('.board-card').last(), title = (await card.locator('.board-title').innerText()).trim();
+    const card = p.locator('.board-col').first().locator('.board-card').last(), title = (await card.locator('.board-title').textContent()).trim();
     await drag(p, card, p.locator('.board-col').nth(1));
     await until(p, (t) => [...document.querySelectorAll('.board-col')[1].querySelectorAll('.board-title')].some((x) => x.textContent.trim() === t), title, 10000);
     ok('Board: gezogene Karte in der Zielspalte sichtbar (auch hinter "Mehr laden")', await p.evaluate((t) =>
@@ -190,7 +191,7 @@ async function others(p, D, st) {
   ok('Board: alle Karten in ihren Spalten', (await p.evaluate(() => document.querySelectorAll('.board-card').length)) === N + 1);
   // Ziehen: erste Karte (sofort eingesetzt) und letzte Karte (spaetes Haeppchen) der ersten Spalte in die zweite Spalte
   for (const [name, pick] of [['erste', (l) => l.first()], ['aus spaetem Haeppchen', (l) => l.last()]]) {
-    const card = pick(p.locator('.board-col').first().locator('.board-card')), title = (await card.locator('.board-title').innerText()).trim();
+    const card = pick(p.locator('.board-col').first().locator('.board-card')), title = (await card.locator('.board-title').textContent()).trim();
     await drag(p, card, p.locator('.board-col').nth(1));
     await until(p, (t) => [...document.querySelectorAll('.board-col')[1].querySelectorAll('.board-title')].some((x) => x.textContent.trim() === t), title, 10000);
     ok('Board: Karte (' + name + ') in andere Spalte gezogen', await p.evaluate((t) =>

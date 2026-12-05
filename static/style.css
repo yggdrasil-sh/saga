@@ -767,6 +767,10 @@ body.notes-page #pg-full{display:none}
 .board-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r-md);padding:.6rem .7rem;cursor:pointer;
   display:flex;flex-direction:column;gap:.35rem;box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .board-card:hover,.board-card:focus-visible{border-color:var(--muted)}
+/* 3156: Karten ausserhalb des Sichtfensters (lange Spalten, Spalten rechts ausserhalb) sparen Stil/Layout/Zeichnen;
+   'auto' merkt sich die echte Hoehe nach dem ersten Zeichnen, die Scrollhoehe springt also nicht. Drucken: alles zeichnen. */
+.board-card{content-visibility:auto;contain-intrinsic-size:auto 300px}
+@media print{.board-card{content-visibility:visible}}
 .board-card.dragging{opacity:.45}
 .board-title{font-weight:600;font-size:var(--fs-base);line-height:1.35;word-break:break-word}
 .board-prop{display:flex;flex-wrap:wrap;gap:.25rem;font-size:var(--fs-sm);color:var(--muted)}
