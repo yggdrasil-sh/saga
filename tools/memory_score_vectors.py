@@ -7,7 +7,7 @@ W = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_m
      "dauer_max": 0.0, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
      "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
      "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.52, "enth_spec": 0.0,
-     "ersetzt_faktor": 0.6, "beleg_faktor": 0.7, "ablauf_bonus": 0.15, "ablauf_frisch": 1.0}
+     "ersetzt_faktor": 0.6, "beleg_faktor": 0.7, "ablauf_bonus": 0.15, "ablauf_frisch": 1.0, "ersetzt_rel_min": 0.0}
 # 2679: spec (rel - Mittel der Frage) und dauer (Abzug) kommen als Eingabe; ohne spec gilt die Formel wie bisher
 NOW = 1795000000.0          # 2026-11-17T...Z
 def ts(s):

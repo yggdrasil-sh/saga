@@ -76,12 +76,14 @@ WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, 
            "dauer_max": 0.0, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
            "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
            "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.52, "enth_spec": 0.0,
-           "ersetzt_faktor": 0.6, "beleg_faktor": 0.7, "ablauf_bonus": 0.15, "ablauf_frisch": 1.0}
+           "ersetzt_faktor": 0.6, "beleg_faktor": 0.7, "ablauf_bonus": 0.15, "ablauf_frisch": 1.0, "ersetzt_rel_min": 0.0}
 # 3123 (docs/MEMORY.md 4.6): Beziehungen und Art "Ablauf". ersetzt_faktor: Score einer ersetzten Erinnerung (1 = keine
 # Abwertung); beleg_faktor: Score eines Belegs unter einer Regel; ablauf_bonus: Zuschlag auf den Score einer Erinnerung der
 # Art "Ablauf" bei einem Handlungssatz (0 = aus, dann auch kein Vorrang); ablauf_frisch: >= 0,5 = fuer Abloeufe zaehlt die
-# Frische nicht (fresh = 1, kein Altersabzug), darunter wie jede andere Erinnerung. Ohne Kanten und ohne Art "Ablauf" aendert
-# sich nichts am Ergebnis (bit-gleich).
+# Frische nicht (fresh = 1, kein Altersabzug), darunter wie jede andere Erinnerung; ersetzt_rel_min: Mindest-rel, die der
+# Nachfolger zur Frage haben muss, damit die alte abgewertet und er eingeblendet wird (0 = rel_min bzw. rel_min_trgm der Suche;
+# passt der Nachfolger nicht zur Frage, betrifft sie den nicht ersetzten Teil der alten). Ohne Kanten und ohne Art "Ablauf"
+# aendert sich nichts am Ergebnis (bit-gleich).
 # 3122: enth_rel 0,48 -> 0,52 - Goldsatz 2825 (bge-m3, Messung 3119): Enthaltung 0,50 -> 0,625, recall@5 0,78, MRR 0,78,
 # Abruf 0,94 und Zeitlich 0,86 unveraendert; 0,55 kostet Treffer (recall@5 0,71). Eigene Werte je Konto gelten weiter.
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
@@ -94,7 +96,7 @@ _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj
             "dauer_ein_min": (0, 10000), "dauer_notbremse": (0, 1), "dauer_q_frei": (0, 10000), "dauer_q_voll": (0, 10000),
             "dauer_notbremse_nutzen": (0, 1), "dauer_rel_frei": (0, 1),
             "dauer_bester_frei": (0, 1), "enth_score": (0, 1), "enth_rel": (0, 1), "enth_spec": (0, 1),
-            "ersetzt_faktor": (0, 1), "beleg_faktor": (0, 1), "ablauf_bonus": (0, 1), "ablauf_frisch": (0, 1)}
+            "ersetzt_faktor": (0, 1), "beleg_faktor": (0, 1), "ablauf_bonus": (0, 1), "ablauf_frisch": (0, 1), "ersetzt_rel_min": (0, 1)}
 # 2807 B3: frueher gueltige Schluessel ohne Wirkung - gespeichert/uebergeben still ignoriert statt 400 (dauer_frei: Ring-Abzug)
 _W_ALT = ("dauer_frei",)
 # 2679 (docs/MEMORY.md 4.2): Spezifitaet spec = rel - mittlere rel aller Zeilen fuer diese Frage (was "alle" teilen, z. B.
@@ -1539,23 +1541,25 @@ def _live_ids(c, uid, dbid, ids):
                                     "AND archived IS NULL AND is_template=0", (uid, dbid, sorted(ids))).fetchall()}
 
 
-def _bezug_zu(c, uid, dbid, cols, cand, text, ausser):
+def _bezug_zu(c, uid, dbid, cols, cand, text, ausser, now, rel_ok):
     """3123 (docs/MEMORY.md 4.6): Beziehungen der Kandidaten -> (Bezug|None, {alt: neuester Nachfolger}, {Beleg: Regel}, lebende IDs).
     Leer ohne Kanten (eine Abfrage je recall, bit-gleich wie vorher). Frage nach der Vergangenheit (Woerter) oder ein Datum
     vor dem Ersatz -> kein Abzug (je ersetzter Erinnerung). ausser = Schnappschuesse/Zusammenfassungen/sensible Zeilen:
-    sie werden nie als Nachfolger oder Regel eingeblendet (und gelten dann als nicht ersetzt)."""
+    sie werden nie als Nachfolger oder Regel eingeblendet (und gelten dann als nicht ersetzt). rel_ok(id) = der Nachfolger passt
+    selbst zur Frage (sonst betrifft sie den nicht ersetzten Teil der alten: kein Abzug). now = Zeit fuer Daten ohne Jahr."""
     bz = mb.Bezug(c.execute("SELECT von, nach, art FROM mem_bezug WHERE uid=?", (uid,)).fetchall())
     ids = [i for i in cand if i in bz.ers or i in bz.bel]
     if not ids or mb.vergangenheit(text):
         return bz, {}, {}, set()
     live = _live_ids(c, uid, dbid, bz.knoten(ids)) - set(ausser)
-    ers = {i: n for i in ids if i in bz.ers for n in [bz.nachfolger(i, live)] if n is not None}
+    live_rel = {n for n in live if rel_ok(n)}
+    ers = {i: n for i in ids if i in bz.ers for n in [bz.nachfolger(i, live_rel)] if n is not None}
     bel = {}
     for i in ids:
         r = bz.regel(i, live) if i in bz.bel else None
         if r is not None:
             bel[i] = bz.nachfolger(r, live) or r
-    dates = mb.fragedaten(text)
+    dates = mb.fragedaten(text, now)
     if dates and ers:                            # Datum der Frage vor dem Ersatz: damals galt das Alte noch
         direkte = set().union(*(bz.direkte(i) & live for i in ers))
         wann = {}
@@ -1564,22 +1568,25 @@ def _bezug_zu(c, uid, dbid, cols, cand, text, ausser):
             wann[nid] = ts_of(fields_of(cols, title, _json_load(props, {}))["datum"]) or created
         for i in list(ers):
             d = [wann[n] for n in bz.direkte(i) & live if wann.get(n) is not None]
-            if d and min(dates) < min(d):
+            if d and min(dates) // 86400 <= min(d) // 86400:       # tagesgenau, der Tag des Ersatzes zaehlt noch als "damals"
                 del ers[i]
     return bz, ers, bel, live
 
 
-def _bezug_einblenden(c, uid, dbid, ers_map, bel_map, top, verdr, limit, bewerte, rel_of):
+def _bezug_einblenden(c, uid, dbid, ers_map, bel_map, top, verdr, limit, bewerte, rel_of, vis0):
     """3123: Nachfolger ersetzter Treffer und Regeln von Belegen VOR den Treffer setzen - auch wenn sie selbst unter der
     Schwelle lagen; ein ersetzter Treffer (oder Beleg), den der Abzug unter die Schwelle druckt (verdr), bringt seinen Nachfolger
     bzw. seine Regel trotzdem.
-    Insgesamt hoechstens limit Eintraege (Vorangestellte fallen nie weg). -> (neue top-Liste, {id: {"ersetzt_durch"|"beleg_fuer": id}})."""
+    Nur wenn der Vorgaenger OHNE den Abzug sichtbar gewesen waere (vis0 = IDs der Trefferliste ohne Abzug). Insgesamt hoechstens
+    limit Eintraege (Vorangestellte fallen nie weg; gekuerzt wird zuerst bei dem, was auf main nicht sichtbar waere). -> (neue top-Liste, {id: {"ersetzt_durch"|"beleg_fuer": id}})."""
     if not ers_map and not bel_map:
         return top, {}
     by_id = {it[2]: it for it in top}
     davor, marker = {}, {}
     for it in top:
         nid, vor = it[2], []
+        if nid not in vis0:
+            continue
         if nid in ers_map:
             vor.append(ers_map[nid])
             marker.setdefault(nid, {})["ersetzt_durch"] = ers_map[nid]
@@ -1589,6 +1596,8 @@ def _bezug_einblenden(c, uid, dbid, ers_map, bel_map, top, verdr, limit, bewerte
         if vor:
             davor[nid] = list(dict.fromkeys(vor))
     verd = list(dict.fromkeys((tg, k) for tg, k in verdr if tg not in by_id))
+    if not davor and not verd:
+        return top, {}
     need = {i for v in davor.values() for i in v} | {i for i, _k in verd}
     need -= set(by_id)
     if need:
@@ -1597,8 +1606,28 @@ def _bezug_einblenden(c, uid, dbid, ers_map, bel_map, top, verdr, limit, bewerte
             by_id[row[0]] = (sc_, fa["rel"], row[0], fa, f, hv)
     davor = {k: [i for i in v if i in by_id] for k, v in davor.items()}
     verd = [(i, k) for i, k in verd if i in by_id]
-    order = mb.ordnen([(it[2], it[0]) for it in top], davor, verd, limit)
+    flagged = set(ers_map) | set(bel_map)
+    order = mb.ordnen([(it[2], it[0]) for it in top], davor, verd, limit,
+                      opfer=({it[2] for it in top if it[2] not in vis0}, {it[2] for it in top if it[2] in flagged}))
     return [by_id[i] for i in order if i in by_id], marker
+
+
+def _wahl(items, limit, w, quelle):
+    """Treffer-Auswahl nach den Toren (Abstand zum Besten, Spezifitaets-Stufe, Rangfolge, Enthaltung) -> (top, verworfene Zeilen
+    der Enthaltung, die schwache Kandidaten werden). 3123: Ablauf bei Handlungssatz bleibt von Abstand, Stufe und Enthaltung
+    ausgenommen."""
+    if items and quelle == "embeddings" and w["rel_gap"] < 1:      # 2679: Abstand zum besten Treffer
+        best = max(it[1] for it in items)
+        items = [it for it in items if it[1] >= best - w["rel_gap"] or it[3].get("ablauf")]
+    # 2715: Treffer unter spec_min (weicher Abschlag) kommen nachrangig - nur, wenn kein spezifischer da ist
+    if any(it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] for it in items):
+        items = [it for it in items if it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] or it[3].get("ablauf")]
+    top = rank(items, limit)
+    # 2914: Enthaltung - passt selbst der beste Treffer nicht "wirklich", gibt es keinen echten Treffer: die verworfenen Zeilen
+    # (ueber dem Mittel) werden schwache Kandidaten. 3123: ein Ablauf bei Handlungssatz verhindert die Enthaltung.
+    if top and quelle == "embeddings" and not any(it[3].get("ablauf") for it in items) and enthaelt_sich(items, w):
+        return [], [it for it in items if it[3].get("spec") is None or it[3]["spec"] > 0]
+    return top, []
 
 
 def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False, allow_snaps=False,
@@ -1719,9 +1748,6 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         dz = {}                                  # 2807 B3: Nutzlos-Abzug je Kandidat (auch fuer den Schatten)
         ew_n = ew_abrufe(c, uid, now, w) if cand and not _ohne_dauer else 0.0
         # 3123: Handlungssatz (Vorrang fuer Abloeufe) und Beziehungen ersetzt/belegt der Kandidaten ({} ohne Kanten)
-        handlung = bool(cand) and w["ablauf_bonus"] > 0 and mb.ist_handlung(text)
-        ers_map, bel_map = _bezug_zu(c, uid, b["db"], cols, cand, text, snaps | sums | sens)[1:3] if cand else ({}, {})
-        verdr = []                               # 3123: Treffer, die der Abzug (ersetzt/Beleg) unter die Schwelle drueckt: (Nachfolger bzw. Regel, Score ohne Abzug)
         rmax = 0.0
 
         def rel_of(nid):
@@ -1732,6 +1758,13 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             if rr is not None and x is not None:
                 return float(rr.get(x.pos.get(nid), 0.0))
             return 0.0
+
+        handlung = bool(cand) and w["ablauf_bonus"] > 0 and mb.ist_handlung(text)
+        rmin_e = w["ersetzt_rel_min"] or (w["rel_min_trgm"] if quelle == "trigramm" else w["rel_min"])
+        ers_map, bel_map = _bezug_zu(c, uid, b["db"], cols, cand, text, snaps | sums | sens, now,
+                                     lambda n: rel_of(n) >= rmin_e)[1:3] if cand else ({}, {})
+        verdr = []                               # 3123: Treffer, die der Abzug (ersetzt/Beleg) unter die Schwelle drueckt: (Vorgaenger, Nachfolger bzw. Regel, Score ohne Abzug)
+        pre = []                                 # 3123: abgewertete Zeilen, die ohne Abzug Treffer waeren (Tupel wie items, mit Score ohne Abzug)
 
         def bewerte(row, relv):
             """Eine Zeile bewerten -> (fa, s, f, created, h, lh, hat_vektor, fa0, s0): fa0/s0 = ohne Abzug fuer ersetzt/belegt."""
@@ -1763,26 +1796,22 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                     items.append((s, fa["rel"], nid, fa, f, hv))
                 elif fa.get("spec") is None or fa["spec"] > 0:      # 2701: ueber dem Mittel der Frage
                     weak.append((s, fa["rel"], nid, fa, f, hv))
-                if fa0 is not None and not is_hit(fa, s, w, quelle) and is_hit(fa0, s0, w, quelle):
-                    verdr += [(tg, s0) for tg in (ers_map.get(nid), bel_map.get(nid)) if tg is not None]
-        if items and quelle == "embeddings" and w["rel_gap"] < 1:      # 2679: Abstand zum besten Treffer
-            best = max(it[1] for it in items)
-            items = [it for it in items if it[1] >= best - w["rel_gap"] or it[3].get("ablauf")]    # 3123: Ablauf bei Handlung bleibt
-        # 2715: Treffer unter spec_min (weicher Abschlag) kommen nachrangig - nur, wenn kein spezifischer da ist
-        if any(it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] for it in items):
-            items = [it for it in items if it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] or it[3].get("ablauf")]
-        top = rank(items, limit)
-        # 2914: Enthaltung - passt selbst der beste Treffer nicht "wirklich" (score, rel oder Abstand zum Mittel der Frage unter
-        # der Schwelle), gibt es keinen echten Treffer: die verworfenen Zeilen (ueber dem Mittel) werden schwache Kandidaten.
-        # 3123: ein Ablauf bei Handlungssatz (er hat die Tore passiert) verhindert die Enthaltung.
-        if top and quelle == "embeddings" and not any(it[3].get("ablauf") for it in items) and enthaelt_sich(items, w):
-            weak += [it for it in items if it[3].get("spec") is None or it[3]["spec"] > 0]
-            top = []
-            verdr = []
-        # 3123: Nachfolger ersetzter und Regeln von Belegen vorn einblenden (auch unter der Schwelle); Zaehler/Ring sehen sie als gezeigt
+                if fa0 is not None and is_hit(fa0, s0, w, quelle):
+                    pre.append((s0, fa0["rel"], nid, fa0, f, hv))
+                    if not is_hit(fa, s, w, quelle):
+                        verdr += [(nid, tg, s0) for tg in (ers_map.get(nid), bel_map.get(nid)) if tg is not None]
+        top, verw = _wahl(items, limit, w, quelle)
+        weak += verw
+        # 3123: Nachfolger ersetzter und Regeln von Belegen vorn einblenden - nur fuer Vorgaenger, die OHNE den Abzug in der
+        # sichtbaren Trefferliste (nach allen Toren und Kappung) gestanden haetten; Zaehler/Ring sehen sie als gezeigt
         extra, top_basis = {}, top
-        if top or verdr:
-            top, extra = _bezug_einblenden(c, uid, b["db"], ers_map, bel_map, top, verdr, limit, bewerte, rel_of)
+        if ers_map or bel_map:
+            fl_ = {it[2] for it in pre}
+            top0, _v0 = _wahl([it for it in items if it[2] not in fl_] + pre, limit, w, quelle)
+            vis0 = {it[2] for it in top0}
+            verdr = [(tg, s0) for nid_, tg, s0 in verdr if nid_ in vis0] if top0 else []
+            if top or verdr:
+                top, extra = _bezug_einblenden(c, uid, b["db"], ers_map, bel_map, top, verdr, limit, bewerte, rel_of, vis0)
         # 2701 (docs/MEMORY.md 4.2): scheitern alle Kandidaten an den Toren, kommen statt einer stummen leeren Liste die
         # besten ueber dem Mittel der Frage als "schwach" - nicht im kontext (Hooks), nicht im Schatten, nicht im Graph-Puls
         shown = top or rank(weak, min(limit, SCHWACH_MAX))

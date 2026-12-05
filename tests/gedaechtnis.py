@@ -1782,7 +1782,8 @@ def part_ersetzt():
        and not any(mb.vergangenheit(x) for x in ("Wie ist die Regel?", "Was gilt für den Server?")))
     ok("3123 Daten in der Frage: ISO, TT.MM.JJJJ, Monat JJJJ; ungueltige fallen weg",
        mb.fragedaten("am 2026-03-05 und 7.4.2026 und März 2025 und 31.02.2026") == [1772668800.0, 1775520000.0, 1740787200.0]
-       and mb.fragedaten("nichts") == [])
+       and mb.fragedaten("nichts") == []
+       and mb.fragedaten("am 29.11. und 7.4.2026", 1796515200.0) == [1795910400.0, 1775520000.0])        # jetzt = 2026-12-06 -> 29.11.2026
     bz = mb.Bezug([(2, 1, "ersetzt"), (3, 2, "ersetzt"), (5, 4, "belegt"), (7, 6, "ersetzt"), (6, 7, "ersetzt"), (9, 8, "ersetzt"), (11, 11, "ersetzt")])
     lv = set(range(1, 12))
     ok("3123 Kette A <- B <- C: nur der neueste (C) fuer A und B, C selbst keiner; Zyklus (6/7) -> keiner; Regel des Belegs; "
@@ -1793,10 +1794,13 @@ def part_ersetzt():
     ok("3123 ordnen: Vorangestellte vor dem Treffer, Verdraengte nach Score, auf limit gekuerzt ohne Vorangestellte zu verlieren",
        mb.ordnen([(1, .9), (2, .8), (4, .5)], {2: [3]}, [(9, .7)], 5) == [1, 3, 2, 9, 4]
        and mb.ordnen([(1, .9), (2, .8), (4, .5)], {2: [3]}, [(9, .7)], 3) == [1, 3, 9] and mb.ordnen([(1, .9)], {1: [2]}, [], 1) == [2]
-       and mb.ordnen([(1, .9), (3, .8)], {1: [3]}, [], 5) == [3, 1])
+       and mb.ordnen([(1, .9), (3, .8)], {1: [3]}, [], 5) == [3, 1]
+       and mb.ordnen([(1, .9), (2, .8), (3, .7)], {2: [9]}, [], 3, opfer=({3}, {2})) == [1, 9, 2]
+       and mb.ordnen([(1, .9), (2, .8), (3, .7)], {2: [9]}, [], 3, opfer=({2},)) == [1, 9, 3])
     ok("3123 Gewichte: Standard ersetzt_faktor 0,6 / beleg_faktor 0,7 / ablauf_bonus 0,15 / ablauf_frisch 1; Bereich 0..1; je Konto",
        memory.WEIGHTS["ersetzt_faktor"] == 0.6 and memory.WEIGHTS["beleg_faktor"] == 0.7 and memory.WEIGHTS["ablauf_bonus"] == 0.15
-       and memory.WEIGHTS["ablauf_frisch"] == 1.0 and memory.weights({"ersetzt_faktor": 0.2})["ersetzt_faktor"] == 0.2
+       and memory.WEIGHTS["ablauf_frisch"] == 1.0 and memory.WEIGHTS["ersetzt_rel_min"] == 0.0
+       and memory.weights({"ersetzt_faktor": 0.2})["ersetzt_faktor"] == 0.2
        and memory.weights({"ersetzt_faktor": 1.5})["ersetzt_faktor"] == 0.6 and memory.weights({"ablauf_bonus": -1})["ablauf_bonus"] == 0.15)
     ok("3123 Schema: Migration 53 legt mem_bezug an (nicht in SCHEMA), Stand >= 53", db.SCHEMA_VERSION >= 53 and 53 in db.MIGRATIONS
        and "mem_bezug" in db.MIGRATIONS[53] and "mem_bezug" not in db.SCHEMA
@@ -1888,27 +1892,51 @@ def _ersetzt_lauf(dbe):
     ok("3123 remember mit ersetzt: Antwort nennt ersetzt, Kante gespeichert", st == 201 and d5.get("ersetzt") == [x5]
        and pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND von=?", (A, y5)) == [(y5, x5, "ersetzt")], d5)
     q5 = "wolkenkran regelsatz kranfuehrer"
-    for dat, soll in (("2026-02-01", False), ("1.2.2026", False), ("2026-05-01", True)):
+    for dat, soll in (("2026-02-01", False), ("1.2.2026", False), ("2026-03-01", False), ("01.03.", False), ("2026-05-01", True)):
         rd, rd0 = R(f"{q5} {dat}", score_min=0.1), R(f"{q5} {dat}", ersetzt_faktor=1.0, score_min=0.1)     # score_min: die alte bleibt sichtbar
         ok(f"3123 Datum {dat} in der Frage ({'nach' if soll else 'vor'} dem Ersatz am 2026-03-01): {'Abzug' if soll else 'kein Abzug'}",
            (near(sc(rd, x5), sc(rd0, x5) * 0.6) and by(rd, x5).get("ersetzt_durch") == y5) if soll
            else (near(sc(rd, x5), sc(rd0, x5)) and "ersetzt_durch" not in by(rd, x5)), (rd["treffer"], rd0["treffer"]))
     # --- Nachfolger auch unter der Schwelle ---------------------------------------------------------------------
     x2 = rem("Gluehwurm Dienst alt", "gluehwurm dienstplan montag")
-    y2 = rem("Lampenpflege neu", "kerzenstaender pflege rota")
+    y2 = rem("Lampenpflege neu", "gluehwurm dienstplan rota")           # passt zu zwei der drei Frageworte: der Nachfolger passt zur Frage
     upd(y2, ersetzt=[x2])
     q2 = "gluehwurm dienstplan montag"
     r2 = R(q2)
-    ok("3123 Nachfolger unter der Schwelle: steht trotzdem VOR der alten (rel unter rel_min_trgm), alte hat ersetzt_durch",
-       ids_of(r2) == [y2, x2] and by(r2, y2)["gruende"]["rel"] < memory.WEIGHTS["rel_min_trgm"] and by(r2, x2)["ersetzt_durch"] == y2
+    ok("3123 Nachfolger passt zur Frage: steht VOR der alten, die alte hat ersetzt_durch und ist abgewertet",
+       ids_of(r2) == [y2, x2] and by(r2, x2)["ersetzt_durch"] == y2 and by(r2, y2)["gruende"]["rel"] >= memory.WEIGHTS["rel_min_trgm"]
        and not any(x.get("schwach") for x in r2["treffer"]), r2["treffer"])
     s2 = sc(R(q2, ersetzt_faktor=1.0), x2)
-    r2b = R(q2, score_min=min(1.0, s2 * 0.8))
-    ok("3123 Abzug drueckt die alte unter die Schwelle: ihr Nachfolger kommt trotzdem (allein, kein schwach)",
-       ids_of(r2b) == [y2] and not any(x.get("schwach") for x in r2b["treffer"]) and "hinweis" not in r2b, r2b)
+    r2s = R(q2, ersetzt_rel_min=0.9)
+    ok("3123 ersetzt_rel_min 0,9 (Gewicht): der Nachfolger passt mit rel ~0,6 nicht mehr genug -> kein Abzug, kein Marker",
+       near(sc(r2s, x2), s2) and "ersetzt_durch" not in by(r2s, x2), r2s["treffer"])
+    s2y = sc(r2, y2)
+    smin = (max(s2y, s2 * 0.6) + s2) / 2          # Nachfolger und abgewertete alte unter der Score-Schwelle, die alte ohne Abzug darueber
+    r2b = R(q2, score_min=smin)
+    ok("3123 Abzug drueckt die alte unter die Score-Schwelle (der Nachfolger auch): der Nachfolger kommt trotzdem (allein, kein schwach)",
+       ids_of(r2b) == [y2] and not any(x.get("schwach") for x in r2b["treffer"]) and "hinweis" not in r2b, (r2b, smin, s2, s2y))
     s2c = sc(R(q2 + " frueher", ersetzt_faktor=1.0), x2)
-    r2c = R(q2 + " frueher", score_min=min(1.0, s2c * 0.8))
+    r2c = R(q2 + " frueher", score_min=min(1.0, s2c * 0.95))
     ok("3123 dieselbe Lage bei Frage nach frueher: kein Abzug, die alte allein, kein Nachfolger", ids_of(r2c) == [x2], r2c["treffer"])
+    # Nachfolger passt nicht zur Frage: sie betrifft den nicht ersetzten Teil der alten - kein Abzug, keine Einblendung
+    x3u = rem("Sternkarte alt", "sternkarte polarstern navigation")
+    y3u = rem("Kuechenplan neu", "kartoffelschaelen speiseplan donnerstag")
+    upd(y3u, ersetzt=[x3u])
+    r3u, r3u0 = R("sternkarte polarstern navigation"), R("sternkarte polarstern navigation", ersetzt_faktor=1.0)
+    ok("3123 Nachfolger passt nicht zur Frage (teilweiser Ersatz): kein Abzug, keine Einblendung, kein Marker",
+       ids_of(r3u) == [x3u] and near(sc(r3u, x3u), sc(r3u0, x3u)) and "ersetzt_durch" not in r3u["treffer"][0]
+       and "ersetzt" not in r3u["treffer"][0]["gruende"], r3u["treffer"])
+    # Nachfolger nur, wenn der Vorgaenger ohne Abzug sichtbar gewesen waere (hier limit 2: Platz 3 war nie sichtbar)
+    nn1 = rem("Nordlicht eins", "polarlicht himmelsbogen aurora")
+    nn2 = rem("Nordlicht zwei", "polarlicht himmelsbogen aurora")
+    vx = rem("Nordlicht alt", "polarlicht himmelsbogen sonnenwind")
+    vy = rem("Nordlicht neu", "polarlicht himmelsbogen magnetfeld")
+    upd(vy, ersetzt=[vx])
+    rv = rec(A, "polarlicht himmelsbogen aurora", limit=2, count=False)
+    rv0 = rec(A, "polarlicht himmelsbogen aurora", limit=2, count=False, _w=memory.weights({"ersetzt_faktor": 1.0}))
+    ok("3123 Nachfolger verdraengt nie einen sichtbaren Treffer: der Vorgaenger waere auf Platz 3 nie sichtbar gewesen (limit 2) - "
+       "keine Einblendung, Liste wie ohne Kante",
+       ids_of(rv) == [nn1, nn2] == ids_of(rv0) and not any("ersetzt_durch" in x for x in rv["treffer"]), (rv["treffer"], rv0["treffer"]))
     # --- Kette A <- B <- C ----------------------------------------------------------------------------------------
     k1 = rem("Drachenfutter v1", "drachenfutter lieferant nordhafen")
     k2 = rem("Drachenfutter v2", "drachenfutter lieferant suedhafen")
@@ -1919,8 +1947,9 @@ def _ersetzt_lauf(dbe):
     ok("3123 Kette A <- B <- C: alle drei da, der neueste (C) vorn und nur einmal, A und B zeigen auf C",
        ids_of(rk)[0] == k3 and sorted(ids_of(rk)) == sorted([k1, k2, k3]) and len(set(ids_of(rk))) == 3 and by(rk, k1)["ersetzt_durch"] == k3
        and by(rk, k2)["ersetzt_durch"] == k3 and "ersetzt_durch" not in by(rk, k3), rk["treffer"])
-    rk2 = R("nordhafen")
-    ok("3123 Kette, nur A passt zur Frage: C (neuester, nicht B) wird vorangestellt", ids_of(rk2) == [k3, k1] and by(rk2, k1)["ersetzt_durch"] == k3, rk2["treffer"])
+    rk2 = R("drachenfutter nordhafen")
+    ok("3123 Kette, A passt am besten zur Frage: C (neuester, nicht B) wird vorangestellt, A und B zeigen auf C", ids_of(rk2)[0] == k3
+       and by(rk2, k1)["ersetzt_durch"] == k3 and by(rk2, k2)["ersetzt_durch"] == k3, rk2["treffer"])
     # --- Zyklus ---------------------------------------------------------------------------------------------------
     z1 = rem("Zeppelin Hangar eins", "zeppelinhangar sektorwechsel")
     z2 = rem("Zeppelin Hangar zwei", "zeppelinhangar sektorwechsel")

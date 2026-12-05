@@ -45,6 +45,7 @@ _MONATE = {"januar": 1, "jan": 1, "februar": 2, "feb": 2, "maerz": 3, "märz": 3
            "july": 7, "october": 10, "oct": 10, "december": 12, "dec": 12}
 _D_ISO = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])")
 _D_DE = re.compile(r"(?<![\d.])(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?![\d])")
+_D_KURZ = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)")        # "am 29.11." ohne Jahr
 _D_MON = re.compile(r"(?<!\w)(" + "|".join(sorted(_MONATE, key=len, reverse=True)) + r")\.?\s+(\d{4})(?!\d)", re.I)
 
 
@@ -55,8 +56,9 @@ def _ts(y, m, d):
         return None
 
 
-def fragedaten(text):
-    """Daten in der Frage (JJJJ-MM-TT, TT.MM.JJJJ / TT.MM.JJ, "Monat JJJJ" = erster Tag) -> Zeitstempel (00:00 UTC, wie ts_of)."""
+def fragedaten(text, jetzt=None):
+    """Daten in der Frage (JJJJ-MM-TT, TT.MM.JJJJ / TT.MM.JJ, "Monat JJJJ" = erster Tag; mit jetzt auch "TT.MM." ohne Jahr: das
+    juengste solche Datum nicht nach jetzt) -> Zeitstempel (00:00 UTC, wie ts_of)."""
     s = (text or "")[:4000]
     out = []
     for y, m, d in _D_ISO.findall(s):
@@ -64,6 +66,13 @@ def fragedaten(text):
     for d, m, y in _D_DE.findall(s):
         y = int(y)
         out.append(_ts(y + 2000 if y < 100 else y, int(m), int(d)))
+    if jetzt is not None:
+        yj = datetime.fromtimestamp(jetzt, timezone.utc).year
+        for d, m in _D_KURZ.findall(s):
+            t_ = _ts(yj, int(m), int(d))
+            if t_ is not None and t_ > jetzt + 86400:
+                t_ = _ts(yj - 1, int(m), int(d))
+            out.append(t_)
     for m, y in _D_MON.findall(s):
         out.append(_ts(int(y), _MONATE[m.casefold()], 1))
     return [x for x in out if x is not None]
@@ -176,11 +185,13 @@ class Bezug:
         return out
 
 
-def ordnen(top, davor, verdraengt, limit):
+def ordnen(top, davor, verdraengt, limit, opfer=()):
     """Rangfolge mit Vorangestellten. top = [(id, score)] in Rangfolge; davor = {id: [IDs, die VOR id stehen]} (Nachfolger,
     Regeln); verdraengt = [(id, schluessel_score)]: Nachfolger abgewerteter Erinnerungen, die selbst nicht mehr unter top
     sind - sie stehen nach dem Score der alten Erinnerung unter den Treffern. -> Liste von IDs, je ID einmal, auf limit
-    gekuerzt: Vorangestellte und Verdraengte fallen nie weg (eher das letzte normale Ergebnis)."""
+    gekuerzt: Vorangestellte und Verdraengte fallen nie weg. opfer = Stufen (Mengen von IDs), aus denen zuerst gekuerzt wird
+    (von hinten): zuerst Aufruecker, die auf main nicht sichtbar waeren, dann die abgewerteten Vorgaenger selbst - erst danach
+    ein normales Ergebnis."""
     seq = [(s, i, False) for i, s in top]
     for nid, key in verdraengt:
         pos = next((k for k, (s, _i, _f) in enumerate(seq) if key > s), len(seq))
@@ -198,7 +209,13 @@ def ordnen(top, davor, verdraengt, limit):
             out.append(i)
             gesehen.add(i)
     while len(out) > limit:
-        cut = next((k for k in range(len(out) - 1, -1, -1) if out[k] not in schutz), None)
+        cut = None
+        for stufe in opfer:
+            cut = next((k for k in range(len(out) - 1, -1, -1) if out[k] in stufe and out[k] not in schutz), None)
+            if cut is not None:
+                break
+        if cut is None:
+            cut = next((k for k in range(len(out) - 1, -1, -1) if out[k] not in schutz), None)
         if cut is None:
             break
         del out[cut]
