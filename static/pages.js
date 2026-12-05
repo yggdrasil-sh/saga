@@ -4069,7 +4069,11 @@
   // ungedrosselt, ~600 ms bei 4x)
   var BOARD_SYNC_COLS = 2, BOARD_FIRST = 12;
   // Drucken: im Board alle Karten einsetzen (sonst nur die ersten je Spalte)
-  window.addEventListener('beforeprint', function () { [].forEach.call(document.querySelectorAll('.board-more'), function (b) { if (b.hkAll) b.hkAll(); }); });
+  // (3156: zuerst alle noch laufenden Haeppchen synchron beenden, dann "Mehr laden" bis zum Limit)
+  window.addEventListener('beforeprint', function () {
+    [].forEach.call(document.querySelectorAll('.board-cards'), function (l) { if (l.hkFlush) l.hkFlush(); });
+    [].forEach.call(document.querySelectorAll('.board-more'), function (b) { if (b.hkAll) b.hkAll(); });
+  });
   function vlist(box, n, make, key, pad, end, hcache, after) {
     var H = new Array(n), nodes = new Map(), pads = [], raf = 0, all = false, clips = null, pin = -1, est = hcache.est || 38;
     var idxOf = new Map(), rowRO = window.ResizeObserver ? new ResizeObserver(function (es) { rowsResized(es); }) : null;
@@ -5792,6 +5796,7 @@
       var b = el('button', 'btn board-more'); b.type = 'button'; b.style.margin = '.25rem .4rem';   // auch fuer Leser (board-add ist dort aus)
       function txt() { b.textContent = T('Mehr laden') + ' '; b.appendChild(el('span', 'board-n', T('(+{n} weitere)', { n: rows.length - lim }))); }
       function grow(to) {
+        if (!list.isConnected) return;   // Board wurde neu gezeichnet: Schleife beenden
         if (list.dataset.done !== '1') { setTimeout(function () { grow(to); }, 30); return; }   // erste Haeppchen laufen noch
         var f = document.createDocumentFragment();
         rows.slice(lim, to).forEach(function (r) { f.appendChild(boardCard(r, g)); });
@@ -5986,13 +5991,14 @@
     function chunked(list, make, parent, before, first) {
       var gen = renderGen, i = Math.min(list.length, first), shown = i, frag = document.createDocumentFragment(), held = 0;
       for (var k = 0; k < i; k++) parent.insertBefore(make(list[k]), before);
-      function step() {
+      function step(all) {
         if (gen !== renderGen) return;
         var t0 = Date.now();
-        while (i < list.length && Date.now() - t0 < 12) { frag.appendChild(make(list[i++])); held++; }
+        while (i < list.length && (all === true || Date.now() - t0 < 12)) { frag.appendChild(make(list[i++])); held++; }
         if (i >= list.length || held >= shown) { parent.insertBefore(frag, before); shown += held; held = 0; }
         if (i < list.length) setTimeout(step, 0); else parent.dataset.done = '1';
       }
+      parent.hkFlush = function () { if (parent.dataset.done !== '1') step(true); };   // Drucken: sofort alles einsetzen
       if (i < list.length) setTimeout(step, 0); else parent.dataset.done = '1';
     }
     // Kopf einer eingebetteten Datenbank: Titel fuehrt zur vollen Datenbank-Seite

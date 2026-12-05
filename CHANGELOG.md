@@ -966,7 +966,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Auswahl-Chips) setzte Saga bisher bis zu 60 Karten je Spalte auf einmal ein und rechnete Stil und Layout für alle Karten, auch
   für die außerhalb des Bildschirms: ein Task von mehreren 100 ms (gedrosselt), in dem die Seite stand. Jetzt setzen nur die ersten zwei Spalten ihre ersten 12 Karten sofort ein, der
   Rest füllt sich in kleinen Häppchen, und Karten außerhalb des Sichtfensters überspringen Stil, Layout und Zeichnen
-  (`content-visibility: auto`, im Druck aus). Kein Datenverlust, Verhalten sonst unverändert (Tests `browser_db_board_nachladen.js`).
+  (`content-visibility: auto` mit kleinem Platzhalter von etwa einer einfachen Karte, damit das Board auch bei nie gezeichneten Spalten nicht zu hoch wird; im Druck aus, `beforeprint` setzt dann alle Karten sofort ein). Kein Datenverlust, Verhalten sonst unverändert (Tests `browser_db_board_nachladen.js`).
 - **Raumdisplay: Namensfeld der HA-Freigaben mit Breite und sichtbarem Label (3081):** In Einstellungen › Raumdisplays › Home Assistant war das Namensfeld jeder freigegebenen Zeile zu einem winzigen Quadrat geschrumpft (die Checkbox-Regel galt für alle Eingaben). Die Regel gilt jetzt nur noch für Checkboxen und Radios; das Feld hat volle Zeilenbreite und das sichtbare Label „Name auf dem Display“.
 - **Raumdisplay: Schnellweg bei „Dark-Theme“ und beschreibenden Wörtern (3064, aus der Prüfung von 3049):** „Das Dark-Theme“
   stellt Dunkel ein, „Das Light-Theme“ Hell (nur zusammen mit Theme/Design; „Mach das Light an“ bleibt Licht). „Das neue

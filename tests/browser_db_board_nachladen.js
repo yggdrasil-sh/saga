@@ -3,6 +3,8 @@
 //  A) Die erste Spalte steht sofort mit ihren ersten Karten (BOARD_FIRST), spaetere Spalten fuellen sich nach (dataset.done)
 //  B) Am Ende stehen alle Karten (je Spalte hoechstens 50, "Mehr laden" mit Restzahl; ohne Verlust gegenueber der Zeilenzahl)
 //  C) Karten: content-visibility auto auf dem Bildschirm, im Druck sichtbar; Layout-Verschiebung der Einbettung bleibt 0
+//  E) beforeprint direkt nach dem Laden: alle Spalten vollstaendig
+//  F) Boardhoehe am Handy (6 x 50 einfache Karten) bleibt nahe an der echten Hoehe (Platzhalter nicht zu gross)
 //  D) Bedienung: Klick auf eine Karte in einer spaeter gefuellten Spalte oeffnet die Zeile, Tab erreicht Karten, Suche in der
 //     Einbettung filtert das Board, "Mehr laden" setzt die naechsten 50 ein
 // Lokal: HK_TEST_BASE=http://127.0.0.1:8099 [CK=<Cookie>] node tests/browser_db_board_nachladen.js
@@ -109,8 +111,47 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.fill(E1 + ' .db-search', 'Karte 71');
   const sr = await until(async () => { const c = await cnt(); return c.reduce((a, x) => a + x[0], 0) === 1 ? c : null; });
   ok('D: Suche in der Einbettung filtert das Board (Karte 71)', !!sr, await cnt());
+  // E: beforeprint direkt nach dem Laden setzt alle Spalten synchron vollstaendig ein (Spalte A bis zum Limit 50, Rest je 20)
+  await p.goto(BASE + '/notes?t=' + Date.now() + '#' + pg);
+  await p.waitForSelector(E1 + ' .board-card', { timeout: 15000 });
+  const pr = await p.evaluate((E) => { window.dispatchEvent(new Event('beforeprint'));
+    return [...document.querySelectorAll(E + ' .board-cards')].map((c) => c.querySelectorAll('.board-card').length); }, E1);
+  ok('E: beforeprint direkt nach dem Laden: alle Spalten voll (je Spalte bis zum Limit, "Mehr laden" ausgeloest: A = 70, sonst 20)',
+    pr.length === 5 && pr[0] === 70 && pr.slice(1).every((x) => x === 20), pr);
+  // F: Hoehe des Boards am Handy: 6 Spalten x 50 einfache Karten. Platzhalterhoehe (contain-intrinsic-size) darf das Board nicht
+  //    um ein Vielfaches aufblaehen: Abstand vom Ende der ersten Spalte bis zum Text darunter gegen dieselbe Seite ohne content-visibility
+  const db2 = (await api('POST', '/api/notes', { kind: 'database', title: 'Board-Hoehe' })).id;
+  const proj6 = ['a', 'b', 'c', 'd', 'e', 'f'].map((x) => opt(x, 'Spalte ' + x.toUpperCase()));
+  await api('PATCH', '/api/notes/' + db2, { schema: { props: [{ id: 'pr', name: 'Projekt', type: 'select', options: proj6 }],
+    views: [{ id: 'brd', name: 'Board', type: 'board', group_by: 'pr' }] } });
+  const plan2 = []; for (const c of ['a', 'b', 'c', 'd', 'e', 'f']) for (let i = 0; i < 50; i++) plan2.push(c);
+  await p.evaluate(async ([db, plan]) => {
+    for (let i = 0; i < plan.length; i += 25) {
+      await Promise.all(plan.slice(i, i + 25).map((c, j) => HK.api('POST', '/api/notes', { title: 'Hoehe ' + (i + j + 1), parent_id: db, props: { pr: c } })));
+    }
+  }, [db2, plan2]);
+  const pg2 = (await api('POST', '/api/notes', { title: 'Board-Hoehe-Seite' })).id;
+  await api('PATCH', '/api/notes/' + pg2, { format: 'blocks', body: JSON.stringify({ blocks: [
+    { id: 'p1', type: 'paragraph', data: { text: 'Text davor' } },
+    { id: 'e1', type: 'database', data: { db: db2, view: 'brd', views: [{ id: 'brd', name: 'Board', type: 'board', group_by: 'pr' }] } },
+    { id: 'p2', type: 'paragraph', data: { text: 'Text danach' } }] }) });
+  await p.goto(BASE + '/notes?t=' + Date.now() + '#' + pg2);
+  await p.waitForSelector(E1 + ' .board-card', { timeout: 15000 });
+  await until(async () => { const c = await p.evaluate((E) => [...document.querySelectorAll(E + ' .board-cards')].map((x) => x.dataset.done), E1); return c.length === 6 && c.every((x) => x === '1'); });
+  const gap = () => p.evaluate((E) => {
+    const last = document.querySelector(E + ' .board-col .board-cards').lastElementChild.getBoundingClientRect();
+    const after = [...document.querySelectorAll('#pg-editor p, #pg-editor .ProseMirror p, #pg-editor [data-block-id] ')].find((n) => n.textContent.trim() === 'Text danach');
+    const col = document.querySelector(E + ' .board-col .board-cards').getBoundingClientRect();
+    return { gap: Math.round(after.getBoundingClientRect().top - last.bottom), card: Math.round(last.height), col: Math.round(col.height) };
+  }, E1);
+  await sleep(500);
+  const g1 = await gap();
+  await p.evaluate(() => document.querySelectorAll('.board-card').forEach((c) => c.style.setProperty('content-visibility', 'visible', 'important')));   // CSP: nur per CSSOM await sleep(300);
+  const g0 = await gap();
+  ok('F: Platzhalterhoehe blaeht das Board nicht auf (Abstand Ende Spalte A bis Text darunter: ' + g1.gap + ' px gegen ' + g0.gap + ' px ohne content-visibility)',
+    g1.gap > 0 && g1.gap < g0.gap + 0.25 * g1.col, { g1, g0 });   // Ueberschuss hoechstens ein Viertel der Spaltenhoehe
   ok('Keine Seitenfehler', !errs.length, errs);
-  for (const id of [pg, db]) await api('DELETE', '/api/notes/' + id);
+  for (const id of [pg, db, pg2, db2]) await api('DELETE', '/api/notes/' + id);
   await br.close();
   if (!process.env.CK) py('del');
   const n = res.filter(Boolean).length;

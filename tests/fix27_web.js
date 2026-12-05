@@ -36,7 +36,7 @@ async function until(p, fn, arg, ms = 15000) {   // ohne waitForFunction (CSP oh
     await p.open(AP.root);
     await until(p, () => document.querySelectorAll('.embed-db .board-col').length > 2);
     const cols = p.locator('.embed-db .board-col');
-    const card = cols.first().locator('.board-card').first(), title = (await card.locator('.board-title').innerText()).trim();
+    const card = cols.first().locator('.board-card').first(), title = (await card.locator('.board-title').textContent()).trim();
     await card.scrollIntoViewIfNeeded();
     const a = await card.boundingBox(), t = await cols.last().boundingBox();
     await p.mouse.move(a.x + 20, a.y + 10); await p.mouse.down();

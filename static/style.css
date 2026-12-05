@@ -768,8 +768,10 @@ body.notes-page #pg-full{display:none}
   display:flex;flex-direction:column;gap:.35rem;box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .board-card:hover,.board-card:focus-visible{border-color:var(--muted)}
 /* 3156: Karten ausserhalb des Sichtfensters (lange Spalten, Spalten rechts ausserhalb) sparen Stil/Layout/Zeichnen;
-   'auto' merkt sich die echte Hoehe nach dem ersten Zeichnen, die Scrollhoehe springt also nicht. Drucken: alles zeichnen. */
-.board-card{content-visibility:auto;contain-intrinsic-size:auto 300px}
+   'auto' merkt sich die echte Hoehe nach dem ersten Zeichnen, die Scrollhoehe springt also nicht. Drucken: alles zeichnen.
+   Platzhalter 24 px = Inhaltshoehe (Polster+Rand kommen dazu): ~45 px gesamt, etwa eine Karte nur mit Titel (echt ~40 px);
+   zu gross blaeht das Board auf, weil nie gezeichnete Karten (Spalten ausserhalb) die Platzhalterhoehe behalten. */
+.board-card{content-visibility:auto;contain-intrinsic-size:auto 24px}
 @media print{.board-card{content-visibility:visible}}
 .board-card.dragging{opacity:.45}
 .board-title{font-weight:600;font-size:var(--fs-base);line-height:1.35;word-break:break-word}
