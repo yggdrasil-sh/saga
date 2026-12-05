@@ -15,6 +15,7 @@ Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtni
 import base64
 import json
 import os
+import re
 import secrets
 import socket
 import statistics
@@ -161,7 +162,8 @@ def part_vectors():
         i = c["in"]
         fa = memory.factors(i["rel"], i["now"], i["created"], i.get("hits", 0), i.get("last_hit"), i.get("letzter_abruf"),
                             i.get("datum"), i.get("wichtigkeit"), i.get("projekt_q"), i.get("projekt_row"), w,
-                            spec=i.get("spec"), dauer=i.get("dauer", 0.0))
+                            spec=i.get("spec"), dauer=i.get("dauer", 0.0), art=i.get("art"), handlung=i.get("handlung", False),
+                            ersetzt=i.get("ersetzt", False), beleg=i.get("beleg", False))
         s = memory.score(fa, w)
         hit = memory.is_hit(fa, s, w, i.get("quelle") or "embeddings")
         exp = c["out"]
@@ -1747,6 +1749,295 @@ def _herkunft_mit_spalte(d2):
     ok("2819 Schlagwort-Vorschlaege: aus eigenem Nachbarn ja, aus fremdem nie", st == 201 and "python" in sug and "anime" not in sug, d)
 
 
+def _mcp_json(txt):
+    """Antwort eines MCP-Werkzeugs im saga-data-Rahmen -> JSON darin."""
+    m = re.search(r'<saga-data[^>]*>\n?(.*?)\n?</saga-data', txt, re.S)
+    return json.loads(m.group(1)) if m else None
+
+
+def part_ersetzt():
+    """3123 (docs/MEMORY.md 4.6): Beziehungen "ersetzt" und "belegt", Art "Ablauf" mit Handlungssatz-Vorrang. Trigramm-Modus
+    (deterministisch, erfundene Woerter), eigene Datenbank. Prueft: reine Erkennung (Handlungssatz, Vergangenheit, Daten,
+    Ketten, Zyklen, Reihenfolge); Abwertung (je Konto/Lauf einstellbar); Nachfolger vor der alten Erinnerung auch unter der
+    Schwelle und wenn der Abzug die alte unter die Schwelle drueckt; Kette A <- B <- C (nur der neueste), Zyklus, teilweiser
+    Ersatz (nichts archiviert), Fragen nach der Vergangenheit (Woerter, Datum); Ablauf ohne Frische-Abzug, Vorrang bei
+    Handlungssatz, keiner bei Wissensfrage; Beleg zieht die Regel nach vorn; sensible Zeilen nie eingeblendet; update_row/
+    remember: Pruefungen, Scope, [] entfernt; ohne Kanten und ohne Ablauf bleibt alles wie vorher; Hook-Kontext, MCP und REST
+    liefern dasselbe; recall_eval rechnet mit den neuen Gewichten."""
+    from saga import memory_bezug as mb
+    # a) reine Funktionen
+    hand = ["Ich will jetzt auf main pushen.", "Ich soll die Änderung jetzt auf dem Produktivserver ausrollen.",
+            "Ich schreibe gleich den Abschlussbericht an das Team.", "Ich formuliere gerade den Auftrag für den unabhängigen Prüfer.",
+            "Prüfe mal die Datei auth.py.", "Ein altes Testticket ist offen, ich will gleich einen Agenten darauf ansetzen.",
+            "I'm going to push to main now.", "Please review the diff.", "Soll ich jetzt pushen?"]
+    wiss = ["Wie funktioniert das Pushen auf main?", "Was ist die Regel für den Produktivserver?", "Welche Datei enthält die Anmeldung?",
+            "Der Server läuft auf Proxmox.", "Wann wurde der Abschlussbericht geschrieben?", "Test der neuen Funktion ist grün.", ""]
+    ok("3123 Handlungssatz: alle Beispiele (Absicht, Gerade-tun, Imperativ, Bitte, Englisch) erkannt", all(mb.ist_handlung(x) for x in hand),
+       [x for x in hand if not mb.ist_handlung(x)])
+    ok("3123 Handlungssatz: Wissensfragen und Aussagen nicht", not any(mb.ist_handlung(x) for x in wiss), [x for x in wiss if mb.ist_handlung(x)])
+    ok("3123 Vergangenheit: frueher/damals/urspruenglich/vorher/was war geplant ja, gewoehnliche Frage nein",
+       all(mb.vergangenheit(x) for x in ("Was war früher die Regel?", "Wie war das damals?", "Was war ursprünglich geplant?",
+                                          "Was war geplant?", "originally we used X", "Und vorher?"))
+       and not any(mb.vergangenheit(x) for x in ("Wie ist die Regel?", "Was gilt für den Server?")))
+    ok("3123 Daten in der Frage: ISO, TT.MM.JJJJ, Monat JJJJ; ungueltige fallen weg",
+       mb.fragedaten("am 2026-03-05 und 7.4.2026 und März 2025 und 31.02.2026") == [1772668800.0, 1775520000.0, 1740787200.0]
+       and mb.fragedaten("nichts") == [])
+    bz = mb.Bezug([(2, 1, "ersetzt"), (3, 2, "ersetzt"), (5, 4, "belegt"), (7, 6, "ersetzt"), (6, 7, "ersetzt"), (9, 8, "ersetzt"), (11, 11, "ersetzt")])
+    lv = set(range(1, 12))
+    ok("3123 Kette A <- B <- C: nur der neueste (C) fuer A und B, C selbst keiner; Zyklus (6/7) -> keiner; Regel des Belegs; "
+       "toter Nachfolger zaehlt nicht; toter Zwischenschritt: der lebende neuere bleibt; Selbstbezug ignoriert",
+       bz.nachfolger(1, lv) == 3 and bz.nachfolger(2, lv) == 3 and bz.nachfolger(3, lv) is None and bz.nachfolger(6, lv) is None
+       and bz.nachfolger(7, lv) is None and bz.regel(5, lv) == 4 and bz.nachfolger(8, lv - {9}) is None
+       and bz.nachfolger(1, lv - {2}) == 3 and bz.nachfolger(11, lv) is None and bz.nachfolger(1, lv - {2, 3}) is None)
+    ok("3123 ordnen: Vorangestellte vor dem Treffer, Verdraengte nach Score, auf limit gekuerzt ohne Vorangestellte zu verlieren",
+       mb.ordnen([(1, .9), (2, .8), (4, .5)], {2: [3]}, [(9, .7)], 5) == [1, 3, 2, 9, 4]
+       and mb.ordnen([(1, .9), (2, .8), (4, .5)], {2: [3]}, [(9, .7)], 3) == [1, 3, 9] and mb.ordnen([(1, .9)], {1: [2]}, [], 1) == [2]
+       and mb.ordnen([(1, .9), (3, .8)], {1: [3]}, [], 5) == [3, 1])
+    ok("3123 Gewichte: Standard ersetzt_faktor 0,6 / beleg_faktor 0,7 / ablauf_bonus 0,15 / ablauf_frisch 1; Bereich 0..1; je Konto",
+       memory.WEIGHTS["ersetzt_faktor"] == 0.6 and memory.WEIGHTS["beleg_faktor"] == 0.7 and memory.WEIGHTS["ablauf_bonus"] == 0.15
+       and memory.WEIGHTS["ablauf_frisch"] == 1.0 and memory.weights({"ersetzt_faktor": 0.2})["ersetzt_faktor"] == 0.2
+       and memory.weights({"ersetzt_faktor": 1.5})["ersetzt_faktor"] == 0.6 and memory.weights({"ablauf_bonus": -1})["ablauf_bonus"] == 0.15)
+    ok("3123 Schema: Migration 53 legt mem_bezug an (nicht in SCHEMA), Stand >= 53", db.SCHEMA_VERSION >= 53 and 53 in db.MIGRATIONS
+       and "mem_bezug" in db.MIGRATIONS[53] and "mem_bezug" not in db.SCHEMA
+       and pg("SELECT to_regclass('public.mem_bezug') IS NOT NULL")[0][0])
+    # b) Datenbank mit Art "Ablauf" und Sensibel; Trigramme
+    props = [p for p in PROPS if p["name"] != "Art"] + [{"name": "Art", "type": "select", "options": ["Erkenntnis", "Ablauf", "Ereignis"]},
+                                                         {"name": "Sensibel", "type": "checkbox"}]
+    dbe = mkdb(TA, "Erinnerungen (Test 3123)", props)
+    memory.account_put(A, {"db": dbe})
+    set_embed(enabled=False)                     # Server und Test-Prozess rechnen mit Trigrammen
+    try:
+        _ersetzt_lauf(dbe)
+    finally:
+        memory.account_put(A, {"db": S["db"], "weights": {"half_life_days": 30}})
+        memory.forget(A)
+        set_embed(wait=False)
+
+
+def _ersetzt_lauf(dbe):
+    def rem(ti, inh, art=None, wi=5, **kw):
+        a = {"titel": ti, "inhalt": inh, "wichtigkeit": wi}
+        if art:
+            a["art"] = art
+        a.update(kw)
+        st, d = memory.remember(A, a, TA)
+        assert st == 201, d
+        return d["id"]
+
+    def R(q, **w):
+        return rec(A, q, count=False, _w=memory.weights(w) if w else None)
+
+    def ids_of(r):
+        return [x["id"] for x in r["treffer"]]
+
+    def by(r, i):
+        return next((x for x in r["treffer"] if x["id"] == i), None)
+
+    def sc(r, i):
+        x = by(r, i)
+        return x["score"] if x else None
+
+    def near(a, b, tol=3e-4):
+        return a is not None and b is not None and abs(a - b) <= tol
+
+    def upd(i, **kw):
+        return json.loads(tools.call(TA, "update_row", dict(kw, id=i)))
+
+    FAKTOR_AUS = dict(ersetzt_faktor=1.0, beleg_faktor=1.0, ablauf_bonus=0.0, ablauf_frisch=0.0)
+    # --- Abwertung, Reihenfolge, teilweiser Ersatz ---------------------------------------------------------------
+    x1 = rem("Quarzlampe Takt alt", "quarzlampe filtertakt woechentlich zinkblende")
+    y1 = rem("Quarzlampe Takt neu", "quarzlampe filtertakt monatlich zinkblende")
+    q1 = "quarzlampe filtertakt zinkblende"
+    r0 = R(q1)
+    ok("3123 ohne Kante: beide Treffer, gleicher Score, nur die fuenf Faktoren in gruende, kein Marker", ids_of(r0) == [x1, y1]
+       and near(sc(r0, x1), sc(r0, y1)) and set(by(r0, x1)["gruende"]) == {"rel", "fresh", "freq", "imp", "proj"}
+       and not any("ersetzt_durch" in x or "beleg_fuer" in x for x in r0["treffer"]), r0["treffer"])
+    r0a = R(q1, **FAKTOR_AUS)
+    ok("3123 ohne Kanten und ohne Ablauf: Antwort mit allen neuen Gewichten aus == Standard (Reihenfolge, Scores, Faktoren)",
+       [(x["id"], x["score"], x["gruende"]) for x in r0["treffer"]] == [(x["id"], x["score"], x["gruende"]) for x in r0a["treffer"]], (r0, r0a))
+    s0 = sc(r0, x1)
+    out = upd(y1, ersetzt=[x1])
+    r1 = R(q1)
+    ok("3123 update_row ersetzt: Antwort ok + ersetzt; die alte wird mit ersetzt_faktor abgewertet, der Nachfolger steht davor "
+       "und traegt ersetzt_durch an der alten", out == {"ok": True, "ersetzt": [x1]} and ids_of(r1) == [y1, x1]
+       and near(sc(r1, x1), s0 * 0.6) and near(sc(r1, y1), s0) and by(r1, x1)["ersetzt_durch"] == y1 and "ersetzt_durch" not in by(r1, y1)
+       and by(r1, x1)["gruende"].get("ersetzt") == 1.0, (out, r1["treffer"]))
+    ok("3123 teilweiser Ersatz: nichts archiviert oder geloescht (beide Zeilen leben, unverändert da)",
+       pg("SELECT count(*) FROM note WHERE id = ANY(?) AND archived IS NULL AND deleted_at IS NULL", ([x1, y1],))[0][0] == 2
+       and pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND von=?", (A, y1)) == [(y1, x1, "ersetzt")])
+    txt = memory.recall_context(r1)
+    ok("3123 Hook-Kontext (recall_context): nennt 'ersetzt durch id <neu>' an der alten", f"[ersetzt durch id {y1}]" in txt and txt.index(f"(id {y1},") < txt.index(f"(id {x1},"), txt)
+    r1b = R(q1, ersetzt_faktor=0.3)
+    ok("3123 Gewicht im Lauf (_w) ueberschreibt: ersetzt_faktor 0,3", near(sc(r1b, x1), s0 * 0.3), r1b["treffer"])
+    memory.account_put(A, {"weights": {"ersetzt_faktor": 0.25}})
+    r1c = rec(A, q1, count=False)
+    memory.account_put(A, {"weights": {"half_life_days": 30}})
+    ok("3123 je Konto (memory.weights): ersetzt_faktor 0,25 gilt ohne _w", near(sc(r1c, x1), s0 * 0.25), r1c["treffer"])
+    # Fragen nach der Vergangenheit: kein Abzug, keine Voranstellung
+    for q_p in (q1 + " frueher", q1 + " damals", "was war urspruenglich " + q1, q1 + " vorher"):
+        rp, rq = R(q_p), R(q_p, ersetzt_faktor=1.0)
+        ok(f"3123 Vergangenheit ({q_p.replace(q1, '...')!r}): kein Abzug, kein Marker, Reihenfolge wie ohne Kante",
+           ids_of(rp) == [x1, y1] and near(sc(rp, x1), sc(rq, x1)) and not any("ersetzt_durch" in x for x in rp["treffer"]), rp["treffer"])
+    # Datum in der Frage: vor dem Ersatz kein Abzug, danach schon
+    x5 = rem("Wolkenkran Regel alt", "wolkenkran regelsatz kranfuehrer", datum="2026-01-10")
+    st, d5 = memory.remember(A, {"titel": "Wolkenkran Regel neu", "inhalt": "wolkenkran regelsatz kranfuehrer", "wichtigkeit": 5,
+                                  "datum": "2026-03-01", "ersetzt": [x5]}, TA)
+    y5 = d5["id"]
+    ok("3123 remember mit ersetzt: Antwort nennt ersetzt, Kante gespeichert", st == 201 and d5.get("ersetzt") == [x5]
+       and pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND von=?", (A, y5)) == [(y5, x5, "ersetzt")], d5)
+    q5 = "wolkenkran regelsatz kranfuehrer"
+    for dat, soll in (("2026-02-01", False), ("1.2.2026", False), ("2026-05-01", True)):
+        rd, rd0 = R(f"{q5} {dat}"), R(f"{q5} {dat}", ersetzt_faktor=1.0)
+        ok(f"3123 Datum {dat} in der Frage ({'nach' if soll else 'vor'} dem Ersatz am 2026-03-01): {'Abzug' if soll else 'kein Abzug'}",
+           (near(sc(rd, x5), sc(rd0, x5) * 0.6) and by(rd, x5).get("ersetzt_durch") == y5) if soll
+           else (near(sc(rd, x5), sc(rd0, x5)) and "ersetzt_durch" not in by(rd, x5)), (rd["treffer"], rd0["treffer"]))
+    # --- Nachfolger auch unter der Schwelle ---------------------------------------------------------------------
+    x2 = rem("Gluehwurm Dienst alt", "gluehwurm dienstplan montag")
+    y2 = rem("Lampenpflege neu", "kerzenstaender pflege rota")
+    upd(y2, ersetzt=[x2])
+    q2 = "gluehwurm dienstplan montag"
+    r2 = R(q2)
+    ok("3123 Nachfolger unter der Schwelle: steht trotzdem VOR der alten (rel unter rel_min_trgm), alte hat ersetzt_durch",
+       ids_of(r2) == [y2, x2] and by(r2, y2)["gruende"]["rel"] < memory.WEIGHTS["rel_min_trgm"] and by(r2, x2)["ersetzt_durch"] == y2
+       and not any(x.get("schwach") for x in r2["treffer"]), r2["treffer"])
+    s2 = sc(R(q2, ersetzt_faktor=1.0), x2)
+    r2b = R(q2, score_min=min(1.0, s2 * 0.8))
+    ok("3123 Abzug drueckt die alte unter die Schwelle: ihr Nachfolger kommt trotzdem (allein, kein schwach)",
+       ids_of(r2b) == [y2] and not any(x.get("schwach") for x in r2b["treffer"]) and "hinweis" not in r2b, r2b)
+    s2c = sc(R(q2 + " frueher", ersetzt_faktor=1.0), x2)
+    r2c = R(q2 + " frueher", score_min=min(1.0, s2c * 0.8))
+    ok("3123 dieselbe Lage bei Frage nach frueher: kein Abzug, die alte allein, kein Nachfolger", ids_of(r2c) == [x2], r2c["treffer"])
+    # --- Kette A <- B <- C ----------------------------------------------------------------------------------------
+    k1 = rem("Drachenfutter v1", "drachenfutter lieferant nordhafen")
+    k2 = rem("Drachenfutter v2", "drachenfutter lieferant suedhafen")
+    k3 = rem("Drachenfutter v3", "drachenfutter lieferant ostkai")
+    upd(k2, ersetzt=[k1])
+    upd(k3, ersetzt=[k2])
+    rk = R("drachenfutter lieferant")
+    ok("3123 Kette A <- B <- C: alle drei da, der neueste (C) vorn und nur einmal, A und B zeigen auf C",
+       ids_of(rk)[0] == k3 and sorted(ids_of(rk)) == sorted([k1, k2, k3]) and len(set(ids_of(rk))) == 3 and by(rk, k1)["ersetzt_durch"] == k3
+       and by(rk, k2)["ersetzt_durch"] == k3 and "ersetzt_durch" not in by(rk, k3), rk["treffer"])
+    rk2 = R("nordhafen")
+    ok("3123 Kette, nur A passt zur Frage: C (neuester, nicht B) wird vorangestellt", ids_of(rk2) == [k3, k1] and by(rk2, k1)["ersetzt_durch"] == k3, rk2["treffer"])
+    # --- Zyklus ---------------------------------------------------------------------------------------------------
+    z1 = rem("Zeppelin Hangar eins", "zeppelinhangar sektorwechsel")
+    z2 = rem("Zeppelin Hangar zwei", "zeppelinhangar sektorwechsel")
+    upd(z1, ersetzt=[z2])
+    upd(z2, ersetzt=[z1])
+    rz, rz0 = R("zeppelinhangar sektorwechsel"), R("zeppelinhangar sektorwechsel", ersetzt_faktor=1.0)
+    ok("3123 Zyklus A <-> B: kein Absturz, kein Abzug, kein Marker, nichts doppelt", sorted(ids_of(rz)) == sorted([z1, z2])
+       and [x["score"] for x in rz["treffer"]] == [x["score"] for x in rz0["treffer"]] and not any("ersetzt_durch" in x for x in rz["treffer"]), rz["treffer"])
+    f = None
+    try:
+        upd(z1, ersetzt=[z1])
+    except Fail as ex:
+        f = ex
+    ok("3123 Selbstbezug (ersetzt sich selbst): 400", f is not None and f.status == 400, f)
+    # --- Ablauf: ohne Frische-Abzug, Vorrang bei Handlungssatz ------------------------------------------------------
+    ra = rem("Grundregel Kaltschmiede", "kaltschmiede ablaufregel pruefung", art="Ablauf", datum="2025-01-01")
+    re_ = rem("Hinweis Kaltschmiede", "kaltschmiede ablaufregel pruefung", art="Erkenntnis", datum="2025-01-01")
+    rf = R("kaltschmiede ablaufregel pruefung")
+    rf0 = R("kaltschmiede ablaufregel pruefung", ablauf_frisch=0.0)
+    ok("3123 Ablauf: kein Altersabzug (fresh 1 trotz Datum 2025), die andere Art altert; Ablauf steht vorn; ablauf_frisch 0 = wie jede",
+       by(rf, ra)["gruende"]["fresh"] == 1.0 and by(rf, re_)["gruende"]["fresh"] < 0.1 and ids_of(rf)[0] == ra
+       and by(rf0, ra)["gruende"]["fresh"] == by(rf0, re_)["gruende"]["fresh"] and "ablauf" not in by(rf, ra)["gruende"], (rf["treffer"], rf0["treffer"]))
+    ab = rem("Regel Push Ablauf", "pruefergruen pushfreigabe abwarten", art="Ablauf", wi=5)
+    kn = rem("Hinweis Push Erkenntnis", "pruefergruen pushfreigabe abwarten", art="Erkenntnis", wi=10)
+    qh, qw = "Ich will jetzt pruefergruen pushfreigabe abwarten", "Was gilt bei pruefergruen pushfreigabe abwarten?"
+    rh, rh0 = R(qh), R(qh, ablauf_bonus=0.0)
+    rw, rw0 = R(qw), R(qw, ablauf_bonus=0.0)
+    ok("3123 Handlungssatz: der Ablauf geht vor (Zuschlag 0,15, 'ablauf' in gruende); ohne Zuschlag (ablauf_bonus 0) steht die wichtigere vorn",
+       ids_of(rh)[0] == ab and near(sc(rh, ab) - sc(rh0, ab), 0.15) and by(rh, ab)["gruende"].get("ablauf") == 1.0 and ids_of(rh0)[0] == kn, (rh["treffer"], rh0["treffer"]))
+    ok("3123 Wissensfrage: kein Vorrang (kein Zuschlag, die wichtigere vorn), Ergebnis wie mit ablauf_bonus 0",
+       ids_of(rw)[0] == kn and "ablauf" not in by(rw, ab)["gruende"] and [x["score"] for x in rw["treffer"]] == [x["score"] for x in rw0["treffer"]], rw["treffer"])
+    # --- Beleg ----------------------------------------------------------------------------------------------------
+    r8 = rem("Regel Zahnradkette", "zahnradkette ruecklaufsperre gesetz", wi=5)
+    st, d8 = memory.remember(A, {"titel": "Vorfall Zahnrad", "inhalt": "vorfallzahnrad bestaetigt ruecklaufsperre", "wichtigkeit": 9, "beleg_fuer": [r8]}, TA)
+    b8 = d8["id"]
+    ok("3123 remember mit beleg_fuer: Antwort nennt beleg_fuer, Kante 'belegt' gespeichert", st == 201 and d8.get("beleg_fuer") == [r8]
+       and pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND von=?", (A, b8)) == [(b8, r8, "belegt")], d8)
+    rb = R("vorfallzahnrad bestaetigt")
+    rb0 = R("vorfallzahnrad bestaetigt", beleg_faktor=1.0)
+    ok("3123 Beleg: die Regel (passt gar nicht zur Frage) wird vorangestellt, der Beleg ist abgewertet (beleg_faktor 0,7) und markiert beleg_fuer",
+       ids_of(rb) == [r8, b8] and by(rb, b8)["beleg_fuer"] == r8 and near(sc(rb, b8), sc(rb0, b8) * 0.7) and by(rb, b8)["gruende"].get("beleg") == 1.0
+       and "beleg_fuer" not in by(rb, r8), rb["treffer"])
+    rb1 = R("ruecklaufsperre", beleg_faktor=1.0, ersetzt_faktor=1.0)
+    rb2 = R("ruecklaufsperre", beleg_faktor=1.0)
+    ok("3123 Beleg zieht die Regel nach vorn: ohne Kante steht der wichtigere Beleg vorn (hier ohne Abzug gerechnet), mit Kante die Regel davor",
+       sc(rb1, b8) > sc(rb1, r8) and ids_of(rb1)[0] == b8 and ids_of(rb2) == [r8, b8] and by(rb2, b8)["beleg_fuer"] == r8, (rb1["treffer"], rb2["treffer"]))
+    rb3 = R("vorfallzahnrad bestaetigt frueher")
+    ok("3123 Beleg bei Frage nach frueher: kein Abzug, keine Regel davor", ids_of(rb3) == [b8] and "beleg_fuer" not in rb3["treffer"][0], rb3["treffer"])
+    # --- sensible Nachfolger werden nie eingeblendet ------------------------------------------------------------
+    x13 = rem("Mondkarte alt", "mondkarte kratersicht")
+    y13 = rem("Ganz anderes Geheimnis", "pfefferminzschluessel sedimentlager", sensibel=True)
+    upd(y13, ersetzt=[x13])
+    r13, r13a = R("mondkarte kratersicht"), R("mondkarte kratersicht", ersetzt_faktor=1.0)
+    ok("3123 sensibler Nachfolger: nie eingeblendet, die alte bleibt unbewertet (kein Abzug, kein Marker)",
+       ids_of(r13) == [x13] and near(sc(r13, x13), sc(r13a, x13)) and "ersetzt_durch" not in r13["treffer"][0], r13["treffer"])
+    # --- Pruefungen, Scope, Entfernen ------------------------------------------------------------------------------
+    n0 = pg("SELECT count(*) FROM note WHERE parent_id=?", (dbe,))[0][0]
+    for bad, name in (([10 ** 12], "unbekannte ID"), ([S["m"][0]], "Zeile einer anderen Datenbank"), ("abc", "Text statt Liste"),
+                      ([True], "Wahrheitswert"), (list(range(1, 30)), "zu viele")):
+        f = None
+        try:
+            memory.remember(A, {"titel": "Nie angelegt", "inhalt": "x", "ersetzt": bad}, TA)
+        except Fail as ex:
+            f = ex
+        ok(f"3123 remember ersetzt={name}: 400, nichts angelegt", f is not None and f.status == 400
+           and pg("SELECT count(*) FROM note WHERE parent_id=?", (dbe,))[0][0] == n0, (name, f and (f.status, f.code)))
+    f = None
+    try:
+        tools.call(TA, "update_row", {"id": S["m"][0], "ersetzt": [x1]})
+    except Fail as ex:
+        f = ex
+    ok("3123 update_row ersetzt an einer Zeile ausserhalb der Gedaechtnis-Datenbank: 400", f is not None and f.status == 400, f)
+    tw = apitok.Tok(10 ** 9 + 3123, A, "mem", "sga_mem", ["mcp", "read:db", "write:db"], None, None)
+    f = None
+    try:
+        tools.call(tw, "update_row", {"id": y1, "ersetzt": [x1]})
+    except Fail as ex:
+        f = ex
+    ok("3123 update_row ersetzt ohne Bereich memory: 403", f is not None and f.status == 403, f)
+    out = upd(y1, ersetzt=[])
+    r_leer = R(q1)
+    ok("3123 update_row ersetzt=[] entfernt die Beziehung: wieder wie vor der Kante (Reihenfolge nach Score/ID, keine Abwertung, keine Marker)",
+       out == {"ok": True, "ersetzt": []} and ids_of(r_leer) == [x1, y1] and [x["score"] for x in r_leer["treffer"]] == [x["score"] for x in r0["treffer"]]
+       and pg("SELECT count(*) FROM mem_bezug WHERE uid=? AND von=?", (A, y1))[0][0] == 0, (out, r_leer["treffer"]))
+    upd(y1, ersetzt=[x1])
+    upd(y1, title="Quarzlampe Takt neu (geaendert)")                  # normales update_row ohne ersetzt: Kante bleibt
+    ok("3123 update_row ohne ersetzt laesst die Kante unberuehrt", pg("SELECT count(*) FROM mem_bezug WHERE uid=? AND von=? AND art='ersetzt'", (A, y1))[0][0] == 1)
+    # --- Hook-Kontext, MCP und REST liefern dasselbe -----------------------------------------------------------------
+    tk = token(A, ["memory"], name="mem-ersetzt")
+    tool_in = rec(A, q1, count=False)
+    mc = _mcp_json(tools.call(TA, "recall", {"text": q1}))
+    st, rest = req("POST", "/api/v1/memory/recall", {"text": q1}, bearer=tk)
+    sig = lambda r: [(x["id"], x.get("ersetzt_durch"), x.get("beleg_fuer")) for x in r["treffer"]]      # noqa: E731
+    ok("3123 recall (in-process), MCP-Werkzeug und REST/Hook: dieselben Treffer, Reihenfolge und Marker; kontext nennt ersetzt durch",
+       st == 200 and sig(tool_in) == sig(mc) == sig(rest) and sig(rest)[0][0] == y1 and sig(rest)[1] == (x1, y1, None)
+       and f"[ersetzt durch id {y1}]" in rest["kontext"] and f"(id {x1}," in rest["kontext"]
+       and rest["kontext"].index(f"(id {y1},") < rest["kontext"].index(f"(id {x1},"), (sig(tool_in), sig(mc), st, sig(rest) if st == 200 else rest))
+    st, d = req("POST", "/api/v1/memory/remember", {"titel": "Per REST neu", "inhalt": "restbefund nordkamm", "ersetzt": [x13]}, bearer=tk)
+    ok("3123 REST remember mit ersetzt: 201 und Kante", st == 201 and d.get("ersetzt") == [x13]
+       and pg("SELECT count(*) FROM mem_bezug WHERE uid=? AND von=? AND nach=?", (A, d.get("id"), x13))[0][0] == 1, (st, d))
+    # --- recall_eval rechnet mit den neuen Gewichten ------------------------------------------------------------------
+    case_props = [{"name": "Erwartet", "type": "text"}, {"name": "Veraltet", "type": "text"}, {"name": "Leer erwartet", "type": "checkbox"},
+                  {"name": "Mindestens eins", "type": "checkbox"}, {"name": "Fähigkeit", "type": "select", "options": ["Wissens-Update"]},
+                  {"name": "Projekt", "type": "text"}]
+    dbc = mkdb(TA, "Faelle (Test 3123)", case_props)
+    api_v1.row_create(TA, dbc, {"title": q2, "properties": {"Erwartet": str(y2), "Veraltet": str(x2), "Fähigkeit": "Wissens-Update"}})
+    d_ = memory.recall_eval(A, {"database_id": dbc, "limit": 5}, TA)
+    d_0 = memory.recall_eval(A, {"database_id": dbc, "limit": 5, "gewichte": {"ersetzt_faktor": 0.0}}, TA)
+    d_1 = memory.recall_eval(A, {"database_id": dbc, "limit": 5, "gewichte": {"ersetzt_faktor": 1.0}}, TA)
+    ok("3123 recall_eval: Standardgewichte der neuen Schluessel im Ergebnis, 'gewichte' ueberschreibt sie nur im Lauf; mit dem Nachfolger "
+       "steht Neu vor Veraltet; ersetzt_faktor 0 nimmt die alte ganz aus den Treffern (die Zeile bleibt)",
+       d_["gewichte"]["ersetzt_faktor"] == 0.6 and d_["gewichte"]["beleg_faktor"] == 0.7 and d_["gewichte"]["ablauf_bonus"] == 0.15
+       and d_["gewichte"]["ablauf_frisch"] == 1.0 and d_0["gewichte"]["ersetzt_faktor"] == 0.0 and d_1["gewichte"]["ersetzt_faktor"] == 1.0
+       and d_["faelle"][0]["top"] == [y2, x2] and d_1["faelle"][0]["top"] == [y2, x2] and d_0["faelle"][0]["top"] == [y2]
+       and d_["kennzahlen"]["gesamt"]["veraltet_vor_neu"] == 0 and d_["kennzahlen"]["gesamt"]["recall_at_k"] == 1.0
+       and memory.recall_eval(A, {"database_id": dbc, "limit": 5}, TA)["gewichte"]["ersetzt_faktor"] == 0.6, (d_["faelle"], d_0["faelle"]))
+    pg("DELETE FROM api_token WHERE uid=? AND name='mem-ersetzt'", (A,))
+
+
 def part_details_fallback():
     """2691: Rueckfall (Trigramme) kennt den Seiteninhalt; remember ohne Token (Web-Weg) legt den Seiteninhalt ebenso an."""
     st, d = memory.remember(A, {"titel": "Leuchtfeuer Kuestenwache Nebelhorn", "inhalt": "Kurzfassung ohne die Suchwoerter",
@@ -1764,7 +2055,7 @@ def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_einblendung, part_spez, part_details, part_herkunft, part_http, part_server_bg,
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_einblendung, part_spez, part_details, part_herkunft, part_ersetzt, part_http, part_server_bg,
                   part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()

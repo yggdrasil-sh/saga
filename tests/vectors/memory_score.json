@@ -25,7 +25,11 @@
   "dauer_bester_frei": 1,
   "enth_score": 0.0,
   "enth_rel": 0.52,
-  "enth_spec": 0.0
+  "enth_spec": 0.0,
+  "ersetzt_faktor": 0.6,
+  "beleg_faktor": 0.7,
+  "ablauf_bonus": 0.15,
+  "ablauf_frisch": 1.0
  },
  "now": 1795000000.0,
  "cases": [
@@ -650,6 +654,227 @@
     "score": 0.235506,
     "hit": false
    }
+  },
+  {
+   "name": "Ablauf, 400 Tage alt: fresh 1 (kein Altersabzug), ohne Handlungssatz kein Zuschlag",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": "Ablauf"
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 1.0,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.53,
+    "hit": true
+   }
+  },
+  {
+   "name": "Ablauf bei Handlungssatz: Zuschlag 0,15",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": "Ablauf",
+    "handlung": true
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 1.0,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.68,
+    "hit": true
+   }
+  },
+  {
+   "name": "Handlungssatz, aber keine Art Ablauf: wie gewohnt (Frische zaehlt, kein Zuschlag)",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": "Erkenntnis",
+    "handlung": true
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 9.7e-05,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.410012,
+    "hit": true
+   }
+  },
+  {
+   "name": "Art ohne Gross/Klein und mit Leerraum: ' ablauf ' ist Ablauf",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": " ablauf ",
+    "handlung": true
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 1.0,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.68,
+    "hit": true
+   }
+  },
+  {
+   "name": "Ablauf bei Handlungssatz knapp unter dem Relevanz-Tor: kein Treffer",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.44,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": "Ablauf",
+    "handlung": true
+   },
+   "out": {
+    "rel": 0.44,
+    "fresh": 1.0,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.592,
+    "hit": false
+   }
+  },
+  {
+   "name": "ersetzt: Score mal 0,6 (aus einem Treffer wird keiner)",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17",
+    "ersetzt": true
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 0.8,
+    "proj": 0.0,
+    "score": 0.344407,
+    "hit": false
+   }
+  },
+  {
+   "name": "ersetzt, sehr relevant: bleibt Treffer",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 20,
+    "rel": 0.9,
+    "spec": 0.4,
+    "wichtigkeit": 10,
+    "datum": "2026-11-17",
+    "ersetzt": true
+   },
+   "out": {
+    "rel": 0.9,
+    "fresh": 0.966763,
+    "freq": 1.0,
+    "imp": 1.0,
+    "proj": 0.0,
+    "score": 0.564009,
+    "hit": true
+   }
+  },
+  {
+   "name": "Beleg: Score mal 0,7",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.7,
+    "spec": 0.3,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17",
+    "beleg": true
+   },
+   "out": {
+    "rel": 0.7,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 0.8,
+    "proj": 0.0,
+    "score": 0.48301,
+    "hit": true
+   }
+  },
+  {
+   "name": "ersetzt und Beleg: beide Faktoren",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 20,
+    "rel": 0.9,
+    "spec": 0.4,
+    "wichtigkeit": 10,
+    "datum": "2026-11-17",
+    "ersetzt": true,
+    "beleg": true
+   },
+   "out": {
+    "rel": 0.9,
+    "fresh": 0.966763,
+    "freq": 1.0,
+    "imp": 1.0,
+    "proj": 0.0,
+    "score": 0.394806,
+    "hit": true
+   }
+  },
+  {
+   "name": "ersetzter Ablauf bei Handlungssatz: Zuschlag, dann Abwertung",
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.7,
+    "spec": 0.3,
+    "wichtigkeit": 5,
+    "art": "Ablauf",
+    "handlung": true,
+    "ersetzt": true
+   },
+   "out": {
+    "rel": 0.7,
+    "fresh": 1.0,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.471,
+    "hit": true
+   }
   }
  ],
  "custom": [
@@ -680,7 +905,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "in": {
     "now": 1795000000.0,
@@ -697,6 +926,271 @@
     "imp": 1.0,
     "proj": 0.0,
     "score": 0.555,
+    "hit": true
+   }
+  },
+  {
+   "name": "eigene Gewichte: ersetzt_faktor 1 = keine Abwertung",
+   "weights": {
+    "rel": 0.55,
+    "fresh": 0.15,
+    "freq": 0.1,
+    "imp": 0.2,
+    "proj": 0.1,
+    "rel_min": 0.45,
+    "rel_min_trgm": 0.25,
+    "score_min": 0.35,
+    "half_life_days": 30,
+    "spec_min": 0.15,
+    "spec_full": 0.25,
+    "rel_gap": 0.1,
+    "dauer_max": 0.0,
+    "spec_abzug": 0.5,
+    "dauer_half_life_days": 14,
+    "dauer_ein_min": 5,
+    "dauer_notbremse": 0.2,
+    "dauer_q_frei": 3,
+    "dauer_q_voll": 12,
+    "dauer_notbremse_nutzen": 0.1,
+    "dauer_rel_frei": 0.75,
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.52,
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 1.0,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
+   },
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 8,
+    "datum": "2026-11-17",
+    "ersetzt": true
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 0.966763,
+    "freq": 0.0,
+    "imp": 0.8,
+    "proj": 0.0,
+    "score": 0.574012,
+    "hit": true
+   }
+  },
+  {
+   "name": "eigene Gewichte: ersetzt_faktor 0,3, beleg_faktor 0,5",
+   "weights": {
+    "rel": 0.55,
+    "fresh": 0.15,
+    "freq": 0.1,
+    "imp": 0.2,
+    "proj": 0.1,
+    "rel_min": 0.45,
+    "rel_min_trgm": 0.25,
+    "score_min": 0.35,
+    "half_life_days": 30,
+    "spec_min": 0.15,
+    "spec_full": 0.25,
+    "rel_gap": 0.1,
+    "dauer_max": 0.0,
+    "spec_abzug": 0.5,
+    "dauer_half_life_days": 14,
+    "dauer_ein_min": 5,
+    "dauer_notbremse": 0.2,
+    "dauer_q_frei": 3,
+    "dauer_q_voll": 12,
+    "dauer_notbremse_nutzen": 0.1,
+    "dauer_rel_frei": 0.75,
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.52,
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.3,
+    "beleg_faktor": 0.5,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
+   },
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 20,
+    "rel": 0.9,
+    "spec": 0.4,
+    "wichtigkeit": 10,
+    "datum": "2026-11-17",
+    "ersetzt": true,
+    "beleg": true
+   },
+   "out": {
+    "rel": 0.9,
+    "fresh": 0.966763,
+    "freq": 1.0,
+    "imp": 1.0,
+    "proj": 0.0,
+    "score": 0.141002,
+    "hit": false
+   }
+  },
+  {
+   "name": "eigene Gewichte: ablauf_bonus 0,3",
+   "weights": {
+    "rel": 0.55,
+    "fresh": 0.15,
+    "freq": 0.1,
+    "imp": 0.2,
+    "proj": 0.1,
+    "rel_min": 0.45,
+    "rel_min_trgm": 0.25,
+    "score_min": 0.35,
+    "half_life_days": 30,
+    "spec_min": 0.15,
+    "spec_full": 0.25,
+    "rel_gap": 0.1,
+    "dauer_max": 0.0,
+    "spec_abzug": 0.5,
+    "dauer_half_life_days": 14,
+    "dauer_ein_min": 5,
+    "dauer_notbremse": 0.2,
+    "dauer_q_frei": 3,
+    "dauer_q_voll": 12,
+    "dauer_notbremse_nutzen": 0.1,
+    "dauer_rel_frei": 0.75,
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.52,
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.3,
+    "ablauf_frisch": 1.0
+   },
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": "Ablauf",
+    "handlung": true
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 1.0,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.83,
+    "hit": true
+   }
+  },
+  {
+   "name": "eigene Gewichte: ablauf_bonus 0 = aus (kein Zuschlag)",
+   "weights": {
+    "rel": 0.55,
+    "fresh": 0.15,
+    "freq": 0.1,
+    "imp": 0.2,
+    "proj": 0.1,
+    "rel_min": 0.45,
+    "rel_min_trgm": 0.25,
+    "score_min": 0.35,
+    "half_life_days": 30,
+    "spec_min": 0.15,
+    "spec_full": 0.25,
+    "rel_gap": 0.1,
+    "dauer_max": 0.0,
+    "spec_abzug": 0.5,
+    "dauer_half_life_days": 14,
+    "dauer_ein_min": 5,
+    "dauer_notbremse": 0.2,
+    "dauer_q_frei": 3,
+    "dauer_q_voll": 12,
+    "dauer_notbremse_nutzen": 0.1,
+    "dauer_rel_frei": 0.75,
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.52,
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.0,
+    "ablauf_frisch": 1.0
+   },
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": "Ablauf",
+    "handlung": true
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 1.0,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.53,
+    "hit": true
+   }
+  },
+  {
+   "name": "eigene Gewichte: ablauf_frisch 0 = Ablauf altert wie jede",
+   "weights": {
+    "rel": 0.55,
+    "fresh": 0.15,
+    "freq": 0.1,
+    "imp": 0.2,
+    "proj": 0.1,
+    "rel_min": 0.45,
+    "rel_min_trgm": 0.25,
+    "score_min": 0.35,
+    "half_life_days": 30,
+    "spec_min": 0.15,
+    "spec_full": 0.25,
+    "rel_gap": 0.1,
+    "dauer_max": 0.0,
+    "spec_abzug": 0.5,
+    "dauer_half_life_days": 14,
+    "dauer_ein_min": 5,
+    "dauer_notbremse": 0.2,
+    "dauer_q_frei": 3,
+    "dauer_q_voll": 12,
+    "dauer_notbremse_nutzen": 0.1,
+    "dauer_rel_frei": 0.75,
+    "dauer_bester_frei": 1,
+    "enth_score": 0.0,
+    "enth_rel": 0.52,
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 0.0
+   },
+   "in": {
+    "now": 1795000000.0,
+    "created": 1760440000.0,
+    "hits": 0,
+    "rel": 0.6,
+    "spec": 0.2,
+    "wichtigkeit": 5,
+    "art": "Ablauf"
+   },
+   "out": {
+    "rel": 0.6,
+    "fresh": 9.7e-05,
+    "freq": 0.0,
+    "imp": 0.5,
+    "proj": 0.0,
+    "score": 0.410012,
     "hit": true
    }
   }
@@ -1119,7 +1613,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.0
   },
@@ -1156,7 +1654,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.0
   },
@@ -1193,7 +1695,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.0
   },
@@ -1230,7 +1736,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.125
   },
@@ -1267,7 +1777,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.25
   },
@@ -1304,7 +1818,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.0
   },
@@ -1341,7 +1859,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.25
   },
@@ -1378,7 +1900,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.064815
   },
@@ -1415,7 +1941,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.194444
   },
@@ -1452,7 +1982,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.0
   },
@@ -1490,7 +2024,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.0
   },
@@ -1528,7 +2066,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.25
   },
@@ -1566,7 +2108,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.0
   },
@@ -1604,7 +2150,11 @@
     "dauer_bester_frei": 0,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.25
   },
@@ -1642,7 +2192,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.25
   },
@@ -1679,7 +2233,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.25
   },
@@ -1716,7 +2274,11 @@
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
     "enth_rel": 0.52,
-    "enth_spec": 0.0
+    "enth_spec": 0.0,
+    "ersetzt_faktor": 0.6,
+    "beleg_faktor": 0.7,
+    "ablauf_bonus": 0.15,
+    "ablauf_frisch": 1.0
    },
    "out": 0.15
   }
