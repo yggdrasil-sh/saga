@@ -1512,6 +1512,60 @@ def part_ha_3145(l_ein):
         raum_ki.HA = alt
 
 
+def part_ha_3145_pruefer(l_ein):
+    """Pruefer 3145: gemischte Runde, zwei Aktionen, Szene, Logzeile ohne Text (genau eine je Anfrage), Folge-Display en."""
+    import contextlib, io
+    from saga import raum, raum_ki
+    akt = [{"id": "w1", "name": "Licht Wohnzimmer an", "entity_id": "light.wz", "dienst": "light.turn_on"},
+           {"id": "s1", "name": "Licht Schlafzimmer an", "entity_id": "light.sz", "dienst": "light.turn_on"},
+           {"id": "k1", "name": "Kinoabend", "entity_id": "scene.kino", "dienst": "scene.turn_on"}]
+    did, tok = display(A, "HA-3145-P", [l_ein], ha_aktionen=akt, ha_anzeigen=[{"id": "t1", "name": "Temperatur", "entity_id": "sensor.t"}])
+    dev, _, _ = raum.aufloesen(tok)
+    alt = raum_ki.HA
+    ha = Ha()
+    raum_ki.HA = ha
+    try:
+        reset()
+        skript(msg(tu("ha_aktion", name="Licht Wohnzimmer an"), tu("ha_anzeige", name="Temperatur"), stop="tool_use"), msg(text("Okay.")))
+        s, d = inproc(dev, {"text": "Mach das Licht an"})
+        ok(f"P3145: ha_aktion + anderes Werkzeug -> zweite Runde ({len(anfragen())})", s == 200 and len(anfragen()) == 2 and d.get("sagen") == "Okay.", d)
+        reset()
+        n0 = len(ha.calls)
+        skript(msg(tu("ha_aktion", name="Licht Wohnzimmer an"), tu("ha_aktion", name="Licht Schlafzimmer an"), stop="tool_use"), msg(text("Okay.")))
+        s, d = inproc(dev, {"text": "Mach das Licht an"})
+        ok(f"P3145: zwei Aktionen -> 'Erledigt.' ohne zweite Runde ({len(anfragen())}, {d.get('sagen')!r})",
+           s == 200 and len(anfragen()) == 1 and d.get("sagen") == "Erledigt." and len(ha.calls) - n0 == 2, d)
+        reset()
+        skript(msg(text("Ich schalte."), tu("ha_aktion", name="Kinoabend"), stop="tool_use"), msg(text("Okay.")))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            s, d = inproc(dev, {"text": "Mach das Licht an"})
+        log = out.getvalue()
+        zeilen = [z for z in log.splitlines() if " Zeiten " in z]
+        ok(f"P3145: Szene -> 'Kinoabend ist aktiviert.' ({d.get('sagen')!r})", s == 200 and len(anfragen()) == 1 and d.get("sagen") == "Kinoabend ist aktiviert.", d)
+        ok(f"P3145: genau eine Zeitenzeile, ohne Text/Namen ({zeilen})",
+           len(zeilen) == 1 and "weg=ki" in zeilen[0] and "art=ha" in zeilen[0] and "modell=" in zeilen[0] and "ha=" in zeilen[0]
+           and not any(w in log for w in ("Licht", "Kino", "Mach", "Wohnzimmer")), log)
+        reset()
+        ha.antwort = {"ok": False, "grund": "zeit"}
+        skript(msg(tu("ha_aktion", name="Licht Wohnzimmer an"), tu("ha_aktion", name="Licht Schlafzimmer an"), stop="tool_use"), msg(text("Teils.")))
+        s, d = inproc(dev, {"text": "Mach das Licht an"})
+        ok(f"P3145: HA-Fehler bei zwei Aktionen -> zweite Runde ({len(anfragen())})", s == 200 and len(anfragen()) == 2 and d.get("sagen") == "Teils.", d)
+        ha.antwort = {"ok": True}
+        reset()
+        skript(msg(tu("ha_aktion", name="Licht Wohnzimmer an"), stop="tool_use"), msg(text("Done.")))
+        s, d = inproc(dev, {"text": "Turn the light on", "sprache": "en"})
+        ok(f"P3145: Display en -> keine Abkuerzung ({len(anfragen())}, {d.get('sagen')!r})", s == 200 and len(anfragen()) == 2 and d.get("sagen") == "Done.", d)
+        reset()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            s, d = inproc(dev, {"text": "Wie spät ist es"})
+        zeilen = [z for z in out.getvalue().splitlines() if " Zeiten " in z]
+        ok(f"P3145: Schnellweg -> eine Zeile weg=schnell ({zeilen})", s == 200 and d.get("schnellweg") and len(zeilen) == 1 and "weg=schnell art=uhrzeit" in zeilen[0], d)
+    finally:
+        raum_ki.HA = alt
+
+
 HA_TREFFER = [
     ("Mach das Licht in der Küche an", {"art": "ha", "ziel": "das Licht in der Küche", "an": True}),
     ("Mach das Licht in der Küche an.", {"art": "ha", "ziel": "das Licht in der Küche", "an": True}),
@@ -2155,6 +2209,7 @@ def main():
         part_ha(l_ein, l_fam)
         part_ha_2962(l_ein)
         part_ha_3145(l_ein)
+        part_ha_3145_pruefer(l_ein)
         part_inproc_gespraech(l_ein)
         part_datenschutz_fehler(l_ein)
         ok(f"Attrappe: insgesamt keine Verstoesse ({fehler()})", fehler() == [])

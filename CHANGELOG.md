@@ -1578,6 +1578,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   zählt UDP nicht mehr. So bleiben Start über ICE-TCP und make-before-break zum UDP-Knoten geprüft. Der Code bleibt
   unverändert.
 
+### Geändert
+- **Raumdisplay: Licht per Sprache schneller bestätigt (3145):** Ein klarer An/Aus-Satz mit mehrdeutigem Ziel („Mach das Licht
+  an“), bei dem die KI das Gerät wählt, wird nach dem Schalten ohne zweite Modellrunde bestätigt („Licht … ist an.“), wie im
+  Schnellweg; danach hört das Display nicht weiter zu. Mehrere Aktionen, Umschalten oder Rollläden ergeben „Erledigt.“, ohne
+  Aussage über den neuen Zustand. Bei einem Fehler von Home Assistant, einer Frage, einem weiteren Werkzeug in derselben Runde oder
+  einem Display in einer anderen Sprache als Deutsch antwortet weiter das Modell. Je Sprach-Anfrage schreibt Saga eine Logzeile
+  `Zeiten` mit Weg (`schnell`/`ki`) und Millisekunden je Schritt, ohne Text und ohne Gerätenamen.
+
 ## [2.5.0] – 2026-11-24
 
 > **Beta:** Saga ist im Alltag nutzbar, aber noch jung – mach regelmäßig Backups; einige Funktionen (vor allem Anrufe
