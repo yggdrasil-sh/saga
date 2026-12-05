@@ -225,7 +225,7 @@ Schwach (2701): bleibt kein Treffer, kommen die besten Kandidaten mit spec > 0 (
 Dauerbrenner (2807 B3, §4.1/§4.5): DAUER_MAX 0 = aus (dauer_max; 2921, davor 0,25 und 0,5) · Q_FREI 3 (dauer_q_frei) · Q_VOLL 12 (dauer_q_voll)
         · EIN_MIN 5 (dauer_ein_min) · Notbremse 0,20 (dauer_notbremse) mit Nutzen < 0,10 (dauer_notbremse_nutzen)
         · Ausnahme ab rel 0,75 (dauer_rel_frei; 1 = aus) oder beste rel der Frage (dauer_bester_frei 1) · Halbwertszeit der Zähler 14 Tage (dauer_half_life_days)
-Enthaltung (2914): kein Treffer mit rel >= ENTH_REL 0,48 (enth_rel) bzw. score >= enth_score bzw. spec >= enth_spec
+Enthaltung (2914): kein Treffer mit rel >= ENTH_REL 0,52 (enth_rel; 3122, davor 0,48) bzw. score >= enth_score bzw. spec >= enth_spec
         (Standard 0 = aus) -> keine echten Treffer, die verworfenen Zeilen mit spec > 0 kommen als schwach (wie 2701);
         nur mit Embeddings (Trigramme: aus); die Hooks fügen dann nichts ein
 Reihenfolge: score absteigend, dann rel absteigend, dann id aufsteigend; höchstens limit (1–10, Standard 5).

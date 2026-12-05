@@ -430,9 +430,9 @@ def part_recall():
        all(res_e[k]["treffer"] and len(res_e[k]["treffer"]) <= memory.SCHWACH_MAX and res_e[k].get("hinweis") == "schwach"
            and all(x.get("schwach") is True and x["gruende"]["spec"] > 0 for x in res_e[k]["treffer"])
            and memory.recall_context(res_e[k]) == "" for k in ("rel", "score", "spec")), res_e)
-    ok("recall 2914: Schwellen aus (0) -> echte Treffer wie vorher; Voreinstellung enth_rel 0,48 laesst die echte Proxmox-Frage durch",
+    ok("recall 2914: Schwellen aus (0) -> echte Treffer wie vorher; Voreinstellung enth_rel 0,52 (3122) laesst die echte Proxmox-Frage durch",
        res_e["aus"]["treffer"] and all("schwach" not in x for x in res_e["aus"]["treffer"]) and "hinweis" not in res_e["aus"]
-       and memory.WEIGHTS["enth_rel"] == 0.48 and [x["id"] for x in rec(A, q, count=False)["treffer"]] == [x["id"] for x in res_e["aus"]["treffer"]],
+       and memory.WEIGHTS["enth_rel"] == 0.52 and [x["id"] for x in rec(A, q, count=False)["treffer"]] == [x["id"] for x in res_e["aus"]["treffer"]],
        (res_e["aus"], memory.WEIGHTS["enth_rel"]))
     it_ = [(0.5, 0.60, 1, {"rel": 0.60, "spec": 0.20}), (0.4, 0.50, 2, {"rel": 0.50, "spec": 0.10})]
     ok("enthaelt_sich 2914: bester Wert aller Treffer zaehlt (nicht nur der erste), 0 = aus, leere Liste nie",
@@ -440,6 +440,25 @@ def part_recall():
        and memory.enthaelt_sich(it_, memory.weights({"enth_rel": 0.61})) and memory.enthaelt_sich(it_, memory.weights({"enth_score": 0.51}))
        and memory.enthaelt_sich(it_, memory.weights({"enth_spec": 0.21})) and not memory.enthaelt_sich(it_, memory.weights({"enth_rel": 0}))
        and not memory.enthaelt_sich([], memory.weights({"enth_rel": 0.99})), None)
+    # 3122: Standard enth_rel 0,52 - ohne eigenen Wert des Kontos gilt er, ein eigener Wert ueberschreibt ihn weiter; dieselben
+    # Gewichte (memory.binding) nimmt recall fuer MCP, REST und die Hook-Einblendung (v1_recall -> recall -> recall_context)
+    raw0 = dict(memory.binding(A)["weights_raw"])
+    it_m = [(0.6, 0.50, 1, {"rel": 0.50, "spec": 0.20})]
+    try:
+        memory.account_put(A, {"weights": {k: v for k, v in raw0.items() if k != "enth_rel"}})
+        w_std = memory.binding(A)["weights"]
+        ctx_std = memory.recall_context(rec(A, q, count=False))
+        st_e, _ = memory.account_put(A, {"weights": dict(raw0, enth_rel=0.40)})
+        w_40 = memory.binding(A)["weights"]
+        st_h, _ = memory.account_put(A, {"weights": dict(raw0, enth_rel=0.99)})
+        r_99 = rec(A, q, count=False)
+    finally:
+        memory.account_put(A, {"weights": raw0})
+    ok("3122: Standard enth_rel 0,52 ohne Kontoeinstellung, eigener Wert des Kontos (0,40) gilt weiter",
+       memory.WEIGHTS["enth_rel"] == 0.52 and w_std["enth_rel"] == 0.52 and st_e == 200 and w_40["enth_rel"] == 0.40
+       and memory.enthaelt_sich(it_m, w_std) and not memory.enthaelt_sich(it_m, w_40), (w_std["enth_rel"], w_40["enth_rel"]))
+    ok("3122: Hook-Kontext folgt denselben Gewichten (Standard: Proxmox-Frage im kontext; Konto 0,99: nur schwach, kontext leer)",
+       ctx_std != "" and st_h == 200 and r_99.get("hinweis") == "schwach" and memory.recall_context(r_99) == "", (ctx_std[:80], r_99))
     # Score-Tor: alt + unwichtig, aber relevant
     st, d = memory.remember(A, {"titel": "Altlast", "inhalt": "Altes Proxmox Cluster Ceph Gedaechtnis", "wichtigkeit": 0,
                                 "datum": "2020-01-01"}, TA)

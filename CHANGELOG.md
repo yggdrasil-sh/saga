@@ -1607,6 +1607,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Aussage über den neuen Zustand. Bei einem Fehler von Home Assistant, einer Frage, einem weiteren Werkzeug in derselben Runde oder
   einem Display in einer anderen Sprache als Deutsch antwortet weiter das Modell. Je beantworteter Sprach-Anfrage schreibt Saga eine Logzeile
   `Zeiten` mit Weg (`schnell`/`ki`) und Millisekunden je Schritt, ohne Text und ohne Gerätenamen.
+- **Gedächtnis: Enthaltung etwas strenger (3122):** Die Standard-Schwelle `enth_rel` steigt von 0,48 auf 0,52. Passt keine
+  Erinnerung wirklich zur Frage, kommen eher keine echten Treffer (nur schwache Kandidaten, die Hooks fügen nichts ein).
+  Gemessen am Goldsatz (bge-m3): Enthaltung 0,50 → 0,625, recall@5, MRR, Abruf und Zeitlich unverändert. Am Kalibriersatz
+  sinkt recall@5 um 0,06: Kurze, allgemeine Fragen verlieren eher ihren Treffer. Eigene Werte je Konto
+  (`PUT /api/account/memory`, `memory.weights`) gelten weiter.
 
 ## [2.5.0] – 2026-11-24
 

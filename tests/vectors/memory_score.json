@@ -24,7 +24,7 @@
   "dauer_rel_frei": 0.75,
   "dauer_bester_frei": 1,
   "enth_score": 0.0,
-  "enth_rel": 0.48,
+  "enth_rel": 0.52,
   "enth_spec": 0.0
  },
  "now": 1795000000.0,
@@ -679,7 +679,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "in": {
@@ -1118,7 +1118,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.0
@@ -1155,7 +1155,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.0
@@ -1192,7 +1192,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.0
@@ -1229,7 +1229,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.125
@@ -1266,7 +1266,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.25
@@ -1303,7 +1303,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.0
@@ -1340,7 +1340,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.25
@@ -1377,7 +1377,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.064815
@@ -1414,7 +1414,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.194444
@@ -1451,7 +1451,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.0
@@ -1489,7 +1489,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.0
@@ -1527,7 +1527,7 @@
     "dauer_rel_frei": 1,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.25
@@ -1565,7 +1565,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.0
@@ -1603,7 +1603,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 0,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.25
@@ -1641,7 +1641,7 @@
     "dauer_rel_frei": 1,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.25
@@ -1678,7 +1678,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.25
@@ -1715,7 +1715,7 @@
     "dauer_rel_frei": 0.75,
     "dauer_bester_frei": 1,
     "enth_score": 0.0,
-    "enth_rel": 0.48,
+    "enth_rel": 0.52,
     "enth_spec": 0.0
    },
    "out": 0.15

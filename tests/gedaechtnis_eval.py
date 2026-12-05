@@ -140,9 +140,9 @@ def main():
         # 2914: Enthaltungs-Schwellen sind Gewichte (gewichte=...), mit Trigrammen ohne Wirkung; Wertebereich 0..1 (darueber begrenzt)
         d2 = memory.recall_eval(U, {"database_id": dbc, "limit": 5, "gewichte": dict(W, enth_rel=0.99, enth_score=0.99, enth_spec=0.99)}, tu)
         d3 = memory.recall_eval(U, {"database_id": dbc, "limit": 5, "gewichte": dict(W, enth_rel=7)}, tu)
-        ok("2914: gewichte enth_rel/enth_score/enth_spec angenommen (Trigramm: Kennzahlen unveraendert), Wert ueber 1 -> 1, Standard 0,48 in gewichte",
+        ok("2914: gewichte enth_rel/enth_score/enth_spec angenommen (Trigramm: Kennzahlen unveraendert), Wert ueber 1 -> 1, Standard 0,52 (3122) in gewichte",
            d2["kennzahlen"]["gesamt"] == kg and d2["gewichte"]["enth_rel"] == 0.99 and d3["gewichte"]["enth_rel"] == 1.0
-           and d["gewichte"]["enth_rel"] == 0.48 and d["gewichte"]["enth_score"] == 0.0 and d["gewichte"]["enth_spec"] == 0.0,
+           and d["gewichte"]["enth_rel"] == 0.52 and d["gewichte"]["enth_score"] == 0.0 and d["gewichte"]["enth_spec"] == 0.0,
            (d2["gewichte"], d["gewichte"]))
         # 2807 B3: Dauerbrenner nach den dauerhaften Zaehlern - noch kein gezaehlter Abruf -> keiner
         ok("dauerbrenner ohne gezaehlte Abrufe: Anteil 0, Liste leer, abrufe_ew 0, einblendungen_ew 0 (2918)",
