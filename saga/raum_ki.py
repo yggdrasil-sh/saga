@@ -1422,6 +1422,7 @@ async def sprechen(dev, b):
     nachlesen = isinstance(kann, list) and "nachlesen" in kann        # 3053: Display zeigt Karten zum Nachlesen
     # Schnellweg (2964): eindeutige Listen-, Uhrzeit- und Timer-Saetze ohne Modell - vor Schluessel, SDK und Kontingent,
     # also auch ohne gueltigen Schluessel und bei leerem Tageskontingent. Rate-Limit und Zugang galten schon vorher.
+    t_an = time.monotonic()                     # 3145: Messpunkte (nur Zahlen ins Log)
     absicht = raum_schnell.erkennen(text, sprache)
     if MEDIEN is not None:                      # 3051: offene Rueckfrage des Mediensteuerung ("Meinst du den ...?") - nur dieses Display
         if absicht is not None:
@@ -1440,6 +1441,7 @@ async def sprechen(dev, b):
             with _rate_lock:
                 _laeuft.discard(dev["id"])
         if r is not None:
+            _zeiten(dev, "schnell", absicht.get("art"), t_an)
             return r
     cfg = raum.cfg()
     model = _line(cfg.get("model"), 100) or "claude-haiku-5-5"
@@ -1465,7 +1467,10 @@ async def sprechen(dev, b):
                                   "sagen": _in_sprache(sprache, lambda: t("Einen Moment, ich bin noch bei der letzten Anfrage.")), "sprache": sprache})
         _laeuft.add(dev["id"])
     try:
-        return await _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle, roh, nachlesen)
+        # 3145: ein klarer An/Aus-Satz, den der Schnellweg nicht eindeutig aufloesen konnte (mehrdeutig, kein Name) -
+        # die KI waehlt nur noch das Ziel, die Bestaetigung kommt ohne zweite Modellrunde
+        ha_absicht = absicht if isinstance(absicht, dict) and absicht.get("art") == "ha" else None
+        return await _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle, roh, nachlesen, ha_absicht, t_an)
     finally:
         with _rate_lock:
             _laeuft.discard(dev["id"])
@@ -1493,8 +1498,45 @@ def _kontingent_leer(grund, sprache):
                           "sprache": sprache})
 
 
-async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", roh=None, nachlesen=False):
+def _zeiten(dev, weg, art, t_an, runden=None, ha=None):
+    """3145: Messpunkte einer Sprach-Anfrage ins Log - nur Weg, Art und Millisekunden, nie Text oder Namen."""
+    ms = lambda x: int(x * 1000)                # noqa: E731
+    teile = [f"weg={weg}", f"art={art or '-'}", f"gesamt={ms(time.monotonic() - t_an)}ms"]
+    if runden:
+        teile.append("modell=" + "+".join(f"{ms(x)}" for x in runden) + "ms")
+    if ha:
+        teile.append("ha=" + "+".join(f"{ms(x)}" for x in ha) + "ms")
+    print(f"raum_ki: Display {dev['id']} Zeiten " + " ".join(teile), flush=True)
+
+
+def _ha_kurz(lg, ha_absicht, calls, ergebnisse, text):
+    """3145: Abkuerzung nach der Werkzeugrunde. Nur wenn der Satz ein klarer An/Aus-Satz war (raum_schnell erkannte art
+    "ha", aber ohne eindeutiges Ziel), die Runde NUR ha_aktion-Aufrufe hatte, alle geklappt haben und die Richtung jeder
+    Aktion zum Satz passt -> Bestaetigung wie im Schnellweg (ha_satz), sonst None (normale zweite Modellrunde)."""
+    if not ha_absicht or not calls or any(c.get("name") != "ha_aktion" for c in calls):
+        return None
+    if any(r.get("is_error") for r in ergebnisse):
+        return None
+    xs = []
+    for c in calls:
+        w = _norm((c.get("input") or {}).get("name") if isinstance(c.get("input"), dict) else "")
+        x = next((a for a in lg["aktionen"] if _norm(a["name"]) == w), None)
+        if x is None or richtung_passt(x, text) is False:
+            return None
+        xs.append(x)
+    if len(xs) == 1:
+        x = xs[0]
+        dom, _, svc = x["dienst"].partition(".")
+        if dom == "scene" or svc in ("turn_on", "turn_off"):
+            return ha_satz(None, x, svc != "turn_off")
+    return t("Erledigt.")                       # toggle, Cover, mehrere: keine Behauptung ueber den neuen Zustand
+
+
+async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", roh=None, nachlesen=False, ha_absicht=None,
+                    t_an=None):
     uid, eigen = dev["uid"], quelle == "eigen"
+    t_an = time.monotonic() if t_an is None else t_an
+    t_runden, t_ha = [], []
     if eigen:
         day = None                              # eigener Schluessel: kein Kontingent, nur gezaehlt (raum_konto.POOL_EIGEN)
         await run_in_threadpool(raum_konto.eigen_zaehlen, uid, None, True)
@@ -1539,6 +1581,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                 resp = await asyncio.wait_for(client.messages.create(model=model, max_tokens=MAX_TOKENS_KARTE if nachlesen else MAX_TOKENS, system=system, tools=tools,
                                                                      messages=verlauf + neu, output_config={"effort": "low"},
                                                                      timeout=min(TIMEOUT_S, rest)), timeout=rest)
+                t_runden.append(UHR() - t0 - sum(t_runden) - sum(t_ha))
                 antworten += 1
                 if eigen:
                     await run_in_threadpool(raum_konto.eigen_zaehlen, uid, getattr(resp, "usage", None))
@@ -1558,9 +1601,17 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                         break
                     neu.append({"role": "assistant", "content": content})
                     st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
+                    t_w = UHR()
                     ergebnisse = await run_in_threadpool(ausfuehren, dev, lg, angeboten, calls, st)
+                    t_ha.append(UHR() - t_w)
                     st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
                     neu.append({"role": "user", "content": ergebnisse})
+                    kurz = _in_sprache(sprache, lambda: _ha_kurz(lg, ha_absicht, calls, ergebnisse, text))
+                    if kurz:
+                        # 3145: geschaltet ist schon - die Bestaetigung braucht keine zweite Modellrunde
+                        neu.append({"role": "assistant", "content": [{"type": "text", "text": kurz}]})
+                        sagen, ende, st["kurz"] = kurz, "ok", True
+                        break
                     continue
                 if sr == "end_turn":
                     neu.append({"role": "assistant", "content": content})
@@ -1598,11 +1649,12 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
             else:
                 await run_in_threadpool(kontingent_zurueck, uid, day)
         return _antwort(502, _fehler_antwort(grund, quelle, sprache, st["karten"], st["aktionen"], gid))
+    _zeiten(dev, "ki", (ha_absicht or {}).get("art"), t_an, t_runden, t_ha)
     # 3045: "ki" = eine echte Modellantwort (nicht Schnellweg, nicht Standardsatz bei refusal/runden/leer ohne Ergebnis);
     # nur dann hoert das Display im Folgemodus weiter zu
     ki = ende in ("ok", "lang") or (ende == "leer" and bool(st["karten"] or st["aktionen"]))
-    if any(a.get("art") == "timer" for a in st["aktionen"]):
-        ki = False                              # Nachtrag 3045: nach einem gestellten Timer (auch von der KI) kein Folge-Zuhoeren
+    if any(a.get("art") == "timer" for a in st["aktionen"]) or st.get("kurz"):
+        ki = False                              # Nachtrag 3045 (Timer) und 3145 (Abkuerzung): kein Folge-Zuhoeren
     if ende in ("refusal", "runden"):           # 3053: nach Ablehnung oder Abbruch keine Karte stehen lassen
         st["karten"][:] = [k for k in st["karten"] if k.get("art") != "nachlesen"]
     karte = any(k.get("art") == "nachlesen" for k in st["karten"])

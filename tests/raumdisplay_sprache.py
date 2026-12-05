@@ -1459,6 +1459,59 @@ def part_ha(l_ein, l_fam):
     return did, tok
 
 
+def part_ha_3145(l_ein):
+    """3145: klarer An/Aus-Satz mit mehrdeutigem Ziel -> KI waehlt das Ziel, Bestaetigung ohne zweite Modellrunde.
+    Gegenproben: Frage (kein An/Aus-Satz), falsche Richtung, Fehler von HA, Toggle - dort laeuft die zweite Runde bzw.
+    es gibt keine Behauptung ueber den neuen Zustand."""
+    from saga import raum, raum_ki
+    akt = [{"id": "w1", "name": "Licht Wohnzimmer an", "entity_id": "light.wz", "dienst": "light.turn_on"},
+           {"id": "w2", "name": "Licht Wohnzimmer aus", "entity_id": "light.wz", "dienst": "light.turn_off"},
+           {"id": "s1", "name": "Licht Schlafzimmer an", "entity_id": "light.sz", "dienst": "light.turn_on"},
+           {"id": "s2", "name": "Licht Schlafzimmer aus", "entity_id": "light.sz", "dienst": "light.turn_off"},
+           {"id": "f1", "name": "Licht Flur", "entity_id": "light.flur", "dienst": "light.toggle"}]
+    did, tok = display(A, "HA-3145", [l_ein], ha_aktionen=akt)
+    dev, _, _ = raum.aufloesen(tok)
+    alt = raum_ki.HA
+    ha = Ha()
+    raum_ki.HA = ha
+    try:
+        reset()
+        skript(msg(tu("ha_aktion", name="Licht Wohnzimmer an"), stop="tool_use"), msg(text("Okay.")))
+        s, d = inproc(dev, {"text": "Mach das Licht an"})
+        rq = anfragen()
+        ok(f"3145: mehrdeutiges An/Aus -> KI, EINE Modellrunde, Bestaetigung ohne Modell ({len(rq)}, {d.get('sagen')!r})",
+           s == 200 and len(rq) == 1 and ha.calls[-1:] == [(A, "light.wz", "light.turn_on")]
+           and d.get("sagen") == "Licht Wohnzimmer ist an." and d.get("ki") is False and d.get("weiter_zuhoeren") is False, d)
+        g = d.get("gespraech")
+        reset()
+        skript(msg(text("Gern.")))
+        s, d2 = inproc(dev, {"text": "Danke", "gespraech": g})
+        rq = anfragen()
+        verlauf = rq[0]["messages"] if rq else []
+        ok("3145: Verlauf danach gueltig (Werkzeug, Ergebnis, Bestaetigung als assistant)",
+           s == 200 and len(verlauf) >= 4 and verlauf[-2]["role"] == "assistant"
+           and verlauf[-2]["content"][0].get("text") == "Licht Wohnzimmer ist an.", verlauf[-3:] if verlauf else d2)
+        for satz, name, warum in (("Kannst du das Licht anmachen?", "Licht Wohnzimmer an", "Frage, kein An/Aus-Satz"),
+                                  ("Mach das Licht an", "Licht Wohnzimmer aus", "Richtung passt nicht")):
+            reset()
+            skript(msg(tu("ha_aktion", name=name), stop="tool_use"), msg(text("Okay.")))
+            s, d = inproc(dev, {"text": satz})
+            ok(f"3145: {warum} -> zweite Modellrunde ({len(anfragen())})", s == 200 and len(anfragen()) == 2 and d.get("sagen") == "Okay.", d)
+        reset()
+        ha.antwort = {"ok": False, "grund": "zeit"}
+        skript(msg(tu("ha_aktion", name="Licht Wohnzimmer an"), stop="tool_use"), msg(text("HA antwortet nicht.")))
+        s, d = inproc(dev, {"text": "Mach das Licht an"})
+        ok(f"3145: Fehler von HA -> zweite Modellrunde ({len(anfragen())})", s == 200 and len(anfragen()) == 2, d)
+        ha.antwort = {"ok": True}
+        reset()
+        skript(msg(tu("ha_aktion", name="Licht Flur"), stop="tool_use"), msg(text("Okay.")))
+        s, d = inproc(dev, {"text": "Mach das Licht an"})
+        ok(f"3145: Toggle -> 'Erledigt.' ohne Zustandsbehauptung ({d.get('sagen')!r})",
+           s == 200 and len(anfragen()) == 1 and d.get("sagen") == "Erledigt.", d)
+    finally:
+        raum_ki.HA = alt
+
+
 HA_TREFFER = [
     ("Mach das Licht in der Küche an", {"art": "ha", "ziel": "das Licht in der Küche", "an": True}),
     ("Mach das Licht in der Küche an.", {"art": "ha", "ziel": "das Licht in der Küche", "an": True}),
@@ -2101,6 +2154,7 @@ def main():
         part_datenschutz(tok_d, l_ein)
         part_ha(l_ein, l_fam)
         part_ha_2962(l_ein)
+        part_ha_3145(l_ein)
         part_inproc_gespraech(l_ein)
         part_datenschutz_fehler(l_ein)
         ok(f"Attrappe: insgesamt keine Verstoesse ({fehler()})", fehler() == [])
