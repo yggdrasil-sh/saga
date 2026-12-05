@@ -1428,9 +1428,24 @@ GET  /api/raum/v1/zustand?kann=ha,medien
                   "funktionen": ["abspielen", "pausieren", "naechste", "vorherige", "lauter", "leiser"],
                   "lautstaerke": 0.4, "stumm": false, "position": 50.0, "dauer": 213.0, "cover": "0f3c9a1b2d4e"}]}
 POST /api/raum/v1/medien/{id}/befehl {"befehl": "abspielen|pausieren|naechste|vorherige|lauter|leiser"}   → {"ok": true}
+POST /api/raum/v1/medien/{id}/befehl {"befehl": "spulen", "sek": 61.3}          → {"ok": true}   (3128)
+POST /api/raum/v1/medien/{id}/befehl {"befehl": "zufall", "an": true}           → {"ok": true}
+POST /api/raum/v1/medien/{id}/befehl {"befehl": "wiederholen", "modus": "aus|alle|titel"}   → {"ok": true}
+POST /api/raum/v1/medien/{id}/befehl {"befehl": "lautstaerke", "wert": 0.3}     → {"ok": true, "lautstaerke": 0.25, "gedeckelt": true}
 GET  /api/raum/v1/medien/{id}/cover?v=<cover aus /zustand>   → Bild (jpeg, png, webp oder gif)
 POST /api/raum/v1/ducking {"an": true|false}   → {"ok": true, "aktiv": true|false}
 ```
+
+**Vollwertiger Player (3128):** Je Player kommen zusätzlich `kann` (Liste aus `zurueck`, `weiter`, `spulen`, `zufall`, `wiederholen`,
+`lautstaerke` – nur, was `supported_features` erlaubt und auch durchgeht; `spulen` nur mit bekannter Position, `zurueck`/`weiter` nur
+mit Music-Assistant-Warteschlange), `zufall` (bool oder `null`), `wiederholen` (`aus`, `alle`, `titel` oder `null`), `position_zeit`
+(Unix-Zeit, zu der `position` gilt), `deckel` (Lautstärke-Deckel der Ruhezeit 0..1 beim eigenen Lautsprecher, sonst `null`) und
+`als_naechstes` (`[{titel, kuenstler, cover}]`, `cover` leer: für Titel der Warteschlange gibt es keinen Bildpfad auf Home Assistant). Mit
+Home Assistant 2026.11 liefert `music_assistant.get_queue` nur den nächsten Titel, ab 2026.12 die Liste. Die Befehle mit Wert gehen an den
+Music-Assistant-Spiegel; ein Wert außerhalb des Bereichs → 400 `raum_anfrage`, eine fehlende Fähigkeit → 409
+`raum_medien_nicht_unterstuetzt` ohne Dienstaufruf. Die Lautstärke wird in der Ruhezeit beim eigenen Lautsprecher auf `deckel` gekappt
+(Antwort `gedeckelt: true`). Einen Sprung zu einem Titel der Warteschlange gibt es nicht (über Home Assistant nicht möglich). Sprache
+(„Zeig den Player“, „Player schließen“, „Vollbild lassen“): `client_actions` enthält `{"art": "player", "aktion": "zeigen|schliessen|festhalten"}`.
 
 `id` ist die Kennung einer Freigabe (nie die Entität). `funktionen` stammt aus `supported_features` (Bitmaske von
 `MediaPlayerEntityFeature`) und ist genau das, was Saga auch ausführt; ein anderer Befehl → 409
