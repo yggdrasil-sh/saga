@@ -1783,7 +1783,7 @@ def part_ersetzt():
     ok("3123 Daten in der Frage: ISO, TT.MM.JJJJ, Monat JJJJ; ungueltige fallen weg",
        mb.fragedaten("am 2026-03-05 und 7.4.2026 und März 2025 und 31.02.2026") == [1772668800.0, 1775520000.0, 1740787200.0]
        and mb.fragedaten("nichts") == []
-       and mb.fragedaten("am 29.11. und 7.4.2026", 1796515200.0) == [1795910400.0, 1775520000.0])        # jetzt = 2026-12-06 -> 29.11.2026
+       and mb.fragedaten("am 29.11. und 7.4.2026", 1796515200.0) == [1775520000.0, 1795910400.0])        # jetzt = 2026-12-06 -> 29.11.2026
     bz = mb.Bezug([(2, 1, "ersetzt"), (3, 2, "ersetzt"), (5, 4, "belegt"), (7, 6, "ersetzt"), (6, 7, "ersetzt"), (9, 8, "ersetzt"), (11, 11, "ersetzt")])
     lv = set(range(1, 12))
     ok("3123 Kette A <- B <- C: nur der neueste (C) fuer A und B, C selbst keiner; Zyklus (6/7) -> keiner; Regel des Belegs; "
