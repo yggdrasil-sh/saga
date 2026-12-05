@@ -20,6 +20,20 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: Beziehung „ersetzt“, Beleg unter der Regel und Art „Ablauf“ (3123):** `remember` und `update_row` (für Einträge der
+  Gedächtnis-Datenbank, Token mit Bereich `memory`) nehmen `ersetzt: [IDs]` (diese Erinnerung löst die genannten ab, auch teilweise)
+  und `beleg_fuer: [IDs]` (eine Vorfall-Lehre bestätigt nur eine Regel). Gespeichert als gerichtete Kanten in der neuen Tabelle
+  `mem_bezug` (Migration 53); bei `update_row` ist die Liste der neue Stand, `[]` entfernt. Archiviert oder gelöscht wird nichts.
+  `recall` wertet Ersetztes mit `ersetzt_faktor` (Standard 0,6) und Belege mit `beleg_faktor` (0,7) ab und stellt den neuesten
+  Nachfolger bzw. die Regel **davor**, auch wenn sie selbst unter der Schwelle lagen oder der Abzug die alte unter die Schwelle
+  drückt; am Treffer steht `ersetzt_durch: <id>` bzw. `beleg_fuer: <id>`, der Hook-Kontext nennt es. Ketten A ← B ← C: nur der
+  neueste, Zyklen werden ignoriert. Fragen nach der Vergangenheit („früher“, „damals“, „ursprünglich“, „was war geplant“, ein Datum
+  vor dem Ersatz) bekommen weder Abzug noch Voranstellung. Die Art **„Ablauf“** (nur wenn die Option in der Datenbank schon da ist,
+  Saga legt nichts an) altert nicht (`ablauf_frisch`) und bekommt bei einem Handlungssatz („Ich will jetzt auf main pushen“, „Prüfe mal
+  …“, Deutsch und Englisch, feste Wortliste ohne Modell) einen Zuschlag `ablauf_bonus` (Standard 0,15; 0 = aus). Alle vier Werte
+  sind je Konto einstellbar (`memory.weights`, `recall_eval`-`gewichte`). Ohne Kanten und ohne Einträge der Art „Ablauf“ bleibt
+  das Ranking bit-gleich. MCP: `update_row` und `remember` nennen die neuen Parameter (Werkzeugliste und Goldvorlage neu erzeugt).
+  Vertrag: docs/MEMORY.md 4.6.
 - **Raumdisplay: vollwertiger Player, Server-Teil (3128):** `/zustand` liefert je Player zusätzlich `kann` (Zurück, Weiter, Spulen, Zufall,
   Wiederholen, Lautstärke – nur, was `supported_features` erlaubt und auch durchgeht), `zufall`, `wiederholen`, `position_zeit`, den
   Nachtdeckel (`deckel`) und `als_naechstes` (Titel und Interpret aus der Music-Assistant-Warteschlange; mit HA 2026.11 nur der nächste

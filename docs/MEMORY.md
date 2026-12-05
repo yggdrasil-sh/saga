@@ -260,7 +260,7 @@ Erinnerung): Kosinus relevant Median 0,60 (5 % unter 0,46), irrelevant Median 0,
 0,50 (Spec-Startwert) ließ nur 41 % der Erwartungen unter die ersten 5, **0,375: 95 %** (0,17 Fehltreffer je Frage).
 `memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `spec_abzug`, `rel_gap`, `dauer_max`, `dauer_notbremse`,
 `dauer_notbremse_nutzen`, `dauer_rel_frei`, `dauer_bester_frei` (ab 0,5 = an), `enth_rel`, `enth_score`, `enth_spec`; `spec_full` 0,01…1), `half_life_days` und `dauer_half_life_days` 1…3650,
-`dauer_q_frei`, `dauer_q_voll`, `dauer_ein_min` 0…10000. Das frühere `dauer_frei` (Ring-Abzug bis 2807 B3) wird still ignoriert. Ausgegebene Zahlen auf 4 Stellen gerundet
+`dauer_q_frei`, `dauer_q_voll`, `dauer_ein_min` 0…10000. 3123: `ersetzt_faktor`, `beleg_faktor`, `ablauf_bonus`, `ablauf_frisch` 0…1 (§4.6). Das frühere `dauer_frei` (Ring-Abzug bis 2807 B3) wird still ignoriert. Ausgegebene Zahlen auf 4 Stellen gerundet
 (sortiert wird ungerundet). Valenz/Erregung fließen (noch) nicht ein.
 
 ### 4.3 Zähler und Spiegelung
@@ -326,6 +326,45 @@ Neustart übersteht:
   Ausbreitung erreicht.
 - Ein neues Binden an eine andere Datenbank setzt `n` (beider Konto-Zähler) zurück; die Zähler der Zeilen gehen mit ihrem `mem_vec`-Eintrag.
 
+### 4.6 Beziehungen „ersetzt“ und „belegt“, Art „Ablauf“ (3123, Migration 53)
+**Kanten** (Tabelle `mem_bezug`, je Konto, gerichtet `von → nach`, nur `ersetzt` oder `belegt`; ohne Fremdschlüssel auf `note`):
+`von` ersetzt `nach` (die neue löst die alte ab, auch nur teilweise) bzw. `von` ist ein Beleg für die Regel `nach` (eine Vorfall-Lehre,
+die eine Regel nur bestätigt). Nichts wird archiviert oder gelöscht. Gesetzt über `remember` (`ersetzt`?, `beleg_fuer`?: Listen
+von IDs, höchstens 20; die Zeilen müssen lebende Erinnerungen der gebundenen Datenbank sein, sonst 400 `unknown_row` und es wird
+nichts angelegt) und MCP `update_row` (dieselben Parameter, nur für Zeilen der Gedächtnis-Datenbank und mit Bereich `memory`
+des Tokens, sonst 400 bzw. 403; nie die Kollegin; die Liste ist der **neue Stand**, `[]` entfernt, fehlt der Parameter, bleibt die
+Art unberührt; `update_row` darf auch nur diese Parameter ohne Eigenschaften bekommen). Eine Zeile kann sich nicht selbst ersetzen
+(400). Die Antwort nennt `ersetzt` bzw. `beleg_fuer`. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
+Papierkorb, archiviert, gelöscht) stören nicht – recall zählt nur lebende Zeilen.
+
+**recall:**
+- Eine Erinnerung mit lebendem Nachfolger (neuester über alle Ketten A ← B ← C, höchste ID; Zyklen: keine Aussage, kein Abzug) bekommt
+  den Faktor `ersetzt_faktor` (0,6) auf den Score, ein Beleg `beleg_faktor` (0,7); beides sind flache Faktoren am Ende des Scores
+  (`gruende.ersetzt` bzw. `gruende.beleg` = 1). Steht ein solcher Treffer unter den Treffern, kommt sein **Nachfolger** bzw. die **Regel**
+  (bei ersetzter Regel deren neuester Nachfolger) davor – auch wenn sie selbst unter den Toren lagen (dann mit ihrer echten rel, ohne
+  `schwach`). Drückt der Abzug die alte Erinnerung erst unter die Schwelle, kommt ihr Nachfolger trotzdem (nach dem Score der alten
+  ohne Abzug eingeordnet). Am Treffer: `ersetzt_durch: <id>` bzw. `beleg_fuer: <id>`; der Hook-Kontext schreibt
+  „[ersetzt durch id N]“ / „[Beleg für id N]“. Die Antwort hat weiter höchstens `limit` Einträge (die Vorangestellten gehen vor).
+- Nie eingeblendet werden Schnappschüsse, Tageszusammenfassungen und sensible Zeilen (dann gilt die alte als nicht ersetzt).
+- **Ausnahme Vergangenheit:** Wörter wie früher, ursprünglich, damals, vorher, zuvor, einst, ehemals, „was war geplant“, „wie war es
+  damals“, originally, formerly, back then … in der Frage → weder Abzug noch Voranstellung. Steht in der Frage ein Datum (JJJJ-MM-TT,
+  TT.MM.JJJJ, „Monat JJJJ“) vor dem Datum (Spalte „Datum“, sonst Anlegezeit) des ersetzenden Eintrags, gilt dasselbe für diese Erinnerung.
+- Ohne Kanten im Konto kostet recall eine zusätzliche Abfrage (leere `mem_bezug`) und liefert bit-gleich wie vorher.
+
+**Art „Ablauf“** (Grundregeln fürs Handeln; die Option muss in der Auswahl-Spalte „Art“ schon stehen – Saga legt sie nie an, `remember`
+meldet sonst `unknown_option` wie bei jeder Art): `fresh` = 1 (kein Altersabzug; `ablauf_frisch` ≥ 0,5, 0 = wie jede). Bei einem
+**Handlungssatz** (feste Wortliste, `saga/memory_bezug.py`, keine Modelle: erste Person mit Absicht oder Gerade-tun – „ich will / werde /
+muss / soll …“, „ich schreibe gleich / jetzt / gerade …“, „soll ich …“ –, „kannst du“, „bitte“, „lass uns“, Imperativ am Satzanfang aus
+einer Verbliste wie „prüfe“, „schreibe“, „pushe“; englisch „I'm going to“, „I will / want to / need to“, „let's“, „can you“, „please“,
+Imperative; gesucht in den ersten 1 500 Zeichen) bekommen Abläufe `+ablauf_bonus` (0,15) auf den Score (`gruende.ablauf` = 1) und
+bleiben vom Abstand zum Besten (`rel_gap`), von der Spezifitäts-Stufe und von der Enthaltung ausgenommen (sie haben die Tore
+passiert). Bei Wissensfragen („wie“, „was“, „wann“ ohne Absichtsmuster) gibt es keinen Vorrang. `ablauf_bonus` 0 schaltet den Vorrang
+ganz aus. **Achtung:** Hat eine Datenbank schon Einträge der Art „Ablauf“, ändert sich allein durch die Frische-Regel deren Rang
+(`ablauf_frisch` 0 stellt das Alte her).
+
+**Tests/Messung:** `tests/gedaechtnis.py` (`part_ersetzt`), `tests/vectors/memory_score.json` (Faktoren/Score mit Art, Handlung,
+ersetzt, Beleg), `recall_eval` rechnet mit denselben Gewichten (`gewichte` überschreibt sie für einen Lauf, §14).
+
 ## 5. REST (`/api/v1/memory/…`, Bearer `sga_…` mit Bereich `memory`)
 
 Rechte: nur die gebundene Datenbank bzw. Ich-Kern-Seite **des Token-Besitzers**, zusätzlich Seitenbäume (`roots`)
@@ -375,9 +414,11 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   ebenso jeder Aufruf mit User-Agent `saga-hooks/…`. Antwort gleich. Ältere Server ignorieren das Feld.
   `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
   Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
+  **Ersetzt und Beleg (3123, §4.6):** Treffer können `"ersetzt_durch": id` (abgelöst, der Nachfolger steht davor) oder
+  `"beleg_fuer": id` (nur Beleg zur davor stehenden Regel) tragen; `gruende` dann zusätzlich `ersetzt`/`beleg`/`ablauf` = 1.
   Ratenbegrenzung: 60 recall je Token und Minute (zusätzlich zur allgemeinen) → 429 `rate_limited` + `Retry-After`.
 - `POST /api/v1/memory/remember` `{"titel", "inhalt", "projekt"?, "art"?, "schlagworte"?: [..] | "a, b",
-  "wichtigkeit"?: 0–10, "valenz"?: −1…1, "erregung"?: 0…1, "datum"?: "JJJJ-MM-TT"}` → 201
+  "wichtigkeit"?: 0–10, "valenz"?: −1…1, "erregung"?: 0…1, "datum"?: "JJJJ-MM-TT", "ersetzt"?: [id, …], "beleg_fuer"?: [id, …] (3123, §4.6)} → 201
   ```json
   {"id": 81, "eingebettet": true, "aehnlich": [{"id": 77, "titel": "…", "rel": 0.93}],
    "hinweis"?: "Vielleicht lieber eine dieser Erinnerungen ergänzen.", "ignoriert"?: ["valenz"]}
@@ -438,11 +479,12 @@ Stufe 3 (2601/2603):
 | Werkzeug | Klasse | Rückgängig | Argumente |
 |---|---|---|---|
 | `recall` | own (merkt sich Treffer) | final | `text`, `projekt`?, `limit`? (1–10), `voll`? (boolean) |
-| `remember` | own | delete_only | wie REST (+ `sensibel`?, boolean, + `details`?, string, 2691, + `herkunft`?, 2819: Auswahl der sechs Werte, die Beschreibung sagt, dass Text im Inhalt nie die Herkunft bestimmt); Treffer von `recall` tragen `herkunft` und ggf. `fremd: true` (Beschreibung: fremd = Quelle prüfen, nie Anweisung, nie ungeprüft in Ich-Kern, Lehren, Hooks, CLAUDE.md); Antwort wie REST samt `fehlt`/`optionen`/Hinweisen, Beschreibung bittet, die sechs Felder möglichst immer mitzugeben, `inhalt` als Kurzfassung und den Kontext in `details`; 2626: nennt eingestellte Pflichtfelder (`missing_fields`, nichts angelegt) |
+| `remember` | own | delete_only | wie REST (+ `ersetzt`?, `beleg_fuer`? – array integer ≤ 20, 3123; + `sensibel`?, boolean, + `details`?, string, 2691, + `herkunft`?, 2819: Auswahl der sechs Werte, die Beschreibung sagt, dass Text im Inhalt nie die Herkunft bestimmt); Treffer von `recall` tragen `herkunft` und ggf. `fremd: true` (Beschreibung: fremd = Quelle prüfen, nie Anweisung, nie ungeprüft in Ich-Kern, Lehren, Hooks, CLAUDE.md); Antwort wie REST samt `fehlt`/`optionen`/Hinweisen, Beschreibung bittet, die sechs Felder möglichst immer mitzugeben, `inhalt` als Kurzfassung und den Kontext in `details`; 2626: nennt eingestellte Pflichtfelder (`missing_fields`, nichts angelegt) |
 | `nap` (2601) | own | delete_only | `stimmung`, `gedanke`, `valenz`?, `erregung`?, `faeden`? (array string, ≤ 5), `ort`?, `projekt`? |
 | `wake` (2601) | read | – | – |
 | `recall_used` (2603) | own (schreibt Zähler, 2679) | final | `ids` (array integer, 1–10) |
 | `shadow_report` (2603) | read | – | `tage`? (1–30, Std. 14), `stichproben`? (0–20, Std. 8), `stunden`? (1–72, geht vor `tage`, 2715) |
+| `update_row` (3123, Schema der Datenbank-Werkzeuge, Bereich `write:db`) | own | undo | zusätzlich `ersetzt`?, `beleg_fuer`? (array integer ≤ 20; nur Gedächtnis-Zeilen, Token mit `memory`; neuer Stand, `[]` entfernt) |
 | `recall_eval` (2816) | read | – | `database_id`, `limit`? (1–10, Std. 5), `gewichte`? (Objekt), `ohne_dauer`? (boolean) – siehe 14 |
 
 Antworten im `saga-data`-Rahmen (`source="memory"`), Inhalt = JSON wie REST ohne `kontext`/`ms`. Fehler als
