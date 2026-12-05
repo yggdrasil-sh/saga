@@ -23,6 +23,7 @@ Grenzen: 2 gleichzeitige Anfragen und 120 je Minute je Display, Antwort hoechste
 gesamt 30 s -> 504. Bricht das Display ab, wird der Aufruf an ElevenLabs beendet.
 Ausgehend nur an die feste Basis https://api.elevenlabs.io (netguard: nur oeffentliche Adressen, keine Weiterleitung);
 nur Tests: SAGA_ELEVENLABS_URL, wenn sie auf Loopback (http, mit Port) zeigt."""
+import asyncio
 import json
 import os
 import re
@@ -452,11 +453,25 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
         print(f"stimme: display={did} zaehlen fehlgeschlagen", flush=True)
     ende = t0 + GESAMT_S
 
+    async def lauschen():
+        """Starlette hoert (ASGI >= 2.4) nicht mehr selbst auf http.disconnect: hier warten, bei Trennung den Aufruf schliessen."""
+        try:
+            while True:
+                m = await request.receive()
+                if m.get("type") == "http.disconnect":
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
+        offen.schliessen()                           # der Leser im Threadpool bricht damit ab
+
     async def strom():
         gesamt = len(erst)
+        wache = asyncio.ensure_future(lauschen())
         try:
             yield erst
-            while time.monotonic() < ende:
+            while time.monotonic() < ende and not offen.zu:
                 ch = await run_in_threadpool(_weiter, it)
                 if ch is None:
                     break
@@ -467,6 +482,7 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
         except (httpx.HTTPError, OSError):
             pass
         finally:                                     # auch bei Abbruch durch das Display (Task abgebrochen)
+            wache.cancel()
             offen.schliessen()
             _log(did, len(text), erst_ms, round((time.monotonic() - t0) * 1000), 200)
     return StreamingResponse(strom(), media_type=f"audio/L16; rate={rate}; channels=1",

@@ -464,6 +464,16 @@ def part_abbruch(tok):
     ok(f"Abbruch: Strom beginnt ({r.status}, {len(erst)} Bytes)", r.status == 200 and len(erst) > 0)
     s.close()                                         # Display trennt
     ok("Abbruch: der Aufruf an die Attrappe wird beendet", ende_gesehen.wait(8), "Attrappe sah kein Trennen")
+    # zwei abgebrochene Abrufe belegen keine Plaetze mehr: sofort ein dritter und vierter gleichzeitig
+    for _ in range(2):
+        c = http.client.HTTPConnection(K.B_.hostname, K.B_.port, timeout=30)
+        c.request("POST", STIMME, body=json.dumps({"text": "Endlos #ENDLOS", "rate": 16000}),
+                  headers=dict(bearer(tok), **{"Host": K.HOST, "Content-Type": "application/json"}))
+        c.getresponse().read(500)
+        c.close()
+    time.sleep(1.0)
+    st, d, _ = stimme(tok, "Nach dem Abbruch")
+    ok(f"nach zwei Abbruechen sofort 200, Plaetze frei ({st})", st == 200, d)
 
 
 def part_rate(tok_r):
