@@ -2071,6 +2071,45 @@ def _ersetzt_lauf(dbe):
        and d_["kennzahlen"]["gesamt"]["veraltet_vor_neu"] == 0 and d_["kennzahlen"]["gesamt"]["recall_at_k"] == 1.0
        and memory.recall_eval(A, {"database_id": dbc, "limit": 5}, TA)["gewichte"]["ersetzt_faktor"] == 0.6, (d_["faelle"], d_0["faelle"]))
     pg("DELETE FROM api_token WHERE uid=? AND name='mem-ersetzt'", (A,))
+    # --- Pruefung 3123: fremdes Konto, Kollegin, limit 1, Konto loeschen ----------------------------------------------
+    ok("3123 limit 1: nur der Nachfolger (die abgewertete alte faellt weg)", ids_of(rec(A, q1, limit=1, count=False)) == [y1])
+    jt = apitok.JobTok(993123, A, ["read:db", "write:db"], [dbe], tools=["update_row"])
+    f = None
+    try:
+        tools._dispatch(jt, "update_row", {"id": y1, "ersetzt": []})
+    except Fail as ex:
+        f = ex
+    ok("3123 Kollegin (JobTok): update_row mit ersetzt -> 403, Kante bleibt", f is not None and f.status == 403
+       and pg("SELECT nach FROM mem_bezug WHERE uid=? AND von=? AND art='ersetzt'", (A, y1)) == [(x1,)], f)
+    from saga.userdata import delete_user_data
+    U2 = "mem-bezug-" + secrets.token_hex(3)
+    auth.create_user(U2, None, U2)
+    try:
+        tu2 = apitok.Tok(10 ** 9 + 3124, U2, "mem", "sga_mem", apitok.SCOPES, None, None)
+        memory.account_put(U2, {"db": mkdb(tu2, "Fremd 3123")})
+        _st, du1 = memory.remember(U2, {"titel": "Fremde alte Regel", "inhalt": "kobaltgrat fernwerk"}, tu2)
+        _st, du2 = memory.remember(U2, {"titel": "Fremde neue Regel", "inhalt": "kobaltgrat fernwerk neu", "ersetzt": [du1["id"]]}, tu2)
+        fremd, e0, n0 = du1["id"], pg("SELECT count(*) FROM mem_bezug")[0][0], pg("SELECT count(*) FROM note WHERE parent_id=?", (dbe,))[0][0]
+        res = []
+        for call in (lambda: memory.remember(A, {"titel": "Nie angelegt fremd", "inhalt": "x", "ersetzt": [fremd]}, TA),
+                     lambda: memory.remember(A, {"titel": "Nie angelegt fremd", "inhalt": "x", "beleg_fuer": [fremd]}, TA),
+                     lambda: tools.call(TA, "update_row", {"id": y1, "ersetzt": [x1, fremd]}),
+                     lambda: tools.call(TA, "update_row", {"id": y1, "beleg_fuer": [fremd]}),
+                     lambda: tools.call(tu2, "update_row", {"id": du2["id"], "ersetzt": [x1]}),
+                     lambda: tools.call(tu2, "update_row", {"id": y1, "ersetzt": [fremd]})):
+            try:
+                call()
+                res.append(None)
+            except Fail as ex:
+                res.append(ex.status)
+        ok("3123 fremde IDs (anderes Konto) in remember/update_row, fremde Zeile als id: immer 400, keine Kante, nichts angelegt",
+           res == [400] * 6 and pg("SELECT count(*) FROM mem_bezug")[0][0] == e0
+           and pg("SELECT count(*) FROM note WHERE parent_id=?", (dbe,))[0][0] == n0
+           and pg("SELECT nach FROM mem_bezug WHERE uid=? AND von=?", (A, y1)) == [(x1,)]
+           and pg("SELECT von, nach FROM mem_bezug WHERE uid=?", (U2,)) == [(du2["id"], fremd)], res)
+    finally:
+        delete_user_data(U2, drop_user=True)
+    ok("3123 Konto loeschen: mem_bezug des Kontos weg", pg("SELECT count(*) FROM mem_bezug WHERE uid=?", (U2,))[0][0] == 0)
 
 
 def part_details_fallback():
