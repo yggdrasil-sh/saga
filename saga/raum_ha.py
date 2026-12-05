@@ -1263,7 +1263,9 @@ class SagaHa(raum_ki.HaBackend):
                 mi = x.get("media_item") if isinstance(x.get("media_item"), dict) else {}
                 kue = ", ".join(_medien_text(k.get("name"), 80) for k in (mi.get("artists") if isinstance(mi.get("artists"), list) else [])[:3]
                                 if isinstance(k, dict) and _medien_text(k.get("name"), 80))
-                return {"titel": _medien_text(x["name"]), "kuenstler": kue[:TEXT_MEDIEN]}
+                # Music Assistant nennt einen Titel der Warteschlange "Kuenstler - Titel" (QueueItem.from_media_item): der Titel
+                # kommt darum aus media_item.name, der Name des Eintrags nur ohne media_item (z. B. Radio)
+                return {"titel": _medien_text(mi.get("name")) or _medien_text(x["name"]), "kuenstler": kue[:TEXT_MEDIEN]}
 
             with _Live(z, ende, uid) as live:
                 self._medien_lesen(live, eid)

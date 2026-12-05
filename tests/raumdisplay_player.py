@@ -272,7 +272,8 @@ def frisch_q():
 
 
 def titel(n, i):
-    return {"queue_item_id": f"q{i}", "name": f"Lied {n}", "duration": 180,
+    # wie Music Assistant (QueueItem.from_media_item): der Name des Eintrags ist "Kuenstler - Titel", der Titel steht in media_item.name
+    return {"queue_item_id": f"q{i}", "name": f"Band {n} - Lied {n}", "duration": 180,
             "media_item": {"media_type": "track", "uri": f"library://track/{i}", "name": f"Lied {n}", "version": "", "image": "http://ma.example.test/img",
                            "artists": [{"media_type": "artist", "uri": "library://artist/1", "name": f"Band {n}", "version": "", "image": None}]}}
 
@@ -325,6 +326,14 @@ def run():
     ok("... und fragt eine Stunde lang nicht mehr mit limit", len(gq2) == 3 and len([c for c in gq2 if '"limit"' in c[3]]) == 1, [c[3] for c in gq2])
     ok("get_queue trifft nur den Spiegel, nie den Display-Player", all(json.loads(c[3])["entity_id"] == KU for c in gq2) and
        all("return_response" in c[1] for c in gq2))
+    # Eintrag ohne media_item (z. B. Radio): dann ist der Name des Eintrags der Titel
+    QUEUE[KU] = ma_queue(3, 8)
+    QUEUE[KU]["next_item"] = {"queue_item_id": "r1", "name": "Radio Beispiel", "duration": None, "media_item": None}
+    frisch_q()
+    p = raum_medien.zustand_medien(dev)["medien"][0]
+    ok("Eintrag ohne media_item (Radio): Titel = Name des Eintrags, ohne Kuenstler",
+       p["als_naechstes"] == [{"titel": "Radio Beispiel", "kuenstler": "", "cover": ""}], p["als_naechstes"])
+    QUEUE[KU] = ma_queue(3, 8)
 
     # HA 2026.12: ganze Liste
     MODUS["limit"] = True
