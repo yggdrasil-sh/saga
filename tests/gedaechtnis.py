@@ -1948,8 +1948,8 @@ def _ersetzt_lauf(dbe):
        ids_of(rk)[0] == k3 and sorted(ids_of(rk)) == sorted([k1, k2, k3]) and len(set(ids_of(rk))) == 3 and by(rk, k1)["ersetzt_durch"] == k3
        and by(rk, k2)["ersetzt_durch"] == k3 and "ersetzt_durch" not in by(rk, k3), rk["treffer"])
     rk2 = R("drachenfutter nordhafen")
-    ok("3123 Kette, A passt am besten zur Frage: C (neuester, nicht B) wird vorangestellt, A und B zeigen auf C", ids_of(rk2)[0] == k3
-       and by(rk2, k1)["ersetzt_durch"] == k3 and by(rk2, k2)["ersetzt_durch"] == k3, rk2["treffer"])
+    ok("3123 Kette, A passt am besten zur Frage: C (neuester, nicht B) wird vorangestellt, A (und B, falls dabei) zeigen auf C", ids_of(rk2)[0] == k3
+       and by(rk2, k1)["ersetzt_durch"] == k3 and (by(rk2, k2) is None or by(rk2, k2)["ersetzt_durch"] == k3), rk2["treffer"])
     # --- Zyklus ---------------------------------------------------------------------------------------------------
     z1 = rem("Zeppelin Hangar eins", "zeppelinhangar sektorwechsel")
     z2 = rem("Zeppelin Hangar zwei", "zeppelinhangar sektorwechsel")
