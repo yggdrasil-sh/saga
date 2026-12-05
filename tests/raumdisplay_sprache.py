@@ -1487,7 +1487,7 @@ def part_ha_3145(l_ein):
         skript(msg(text("Gern.")))
         s, d2 = inproc(dev, {"text": "Danke", "gespraech": g})
         rq = anfragen()
-        verlauf = rq[0]["messages"] if rq else []
+        verlauf = rq[0]["body"]["messages"] if rq else []
         ok("3145: Verlauf danach gueltig (Werkzeug, Ergebnis, Bestaetigung als assistant)",
            s == 200 and len(verlauf) >= 4 and verlauf[-2]["role"] == "assistant"
            and verlauf[-2]["content"][0].get("text") == "Licht Wohnzimmer ist an.", verlauf[-3:] if verlauf else d2)
