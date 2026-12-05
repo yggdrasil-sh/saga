@@ -6445,5 +6445,15 @@
  "Soll ich auf {name} spielen?": "Should I play on {name}?",
  "Wo soll ich spielen: {namen}?": "Where should I play: {namen}?",
  "Dazu habe ich nichts in der Musikbibliothek gefunden.": "I couldn't find anything for that in the music library.",
- "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant doesn't tell me which players can play music."
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant doesn't tell me which players can play music.",
+ "Lokal (Standard)": "Local (default)",
+ "Stimme": "Voice",
+ "Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.": "Reply texts are then sent to ElevenLabs (cloud service in the USA). If the service is unreachable, too slow or the quota is used up, the local voice speaks.",
+ "ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.": "ElevenLabs is not ready yet: a key is missing or the limit has been reached. Until then the local voice speaks.",
+ "gespeichert": "saved",
+ "ElevenLabs-Schlüssel (gilt für dein ganzes Konto)": "ElevenLabs key (applies to your whole account)",
+ "Voice-ID": "Voice ID",
+ "Grenze pro Tag (Zeichen, leer = keine)": "Limit per day (characters, empty = none)",
+ "Grenze pro Monat (Zeichen, leer = keine)": "Limit per month (characters, empty = none)",
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "Today {tag} characters · this month {monat} characters"
 }

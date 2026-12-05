@@ -6445,5 +6445,15 @@
  "Soll ich auf {name} spielen?": "ให้เล่นบน {name} ไหม",
  "Wo soll ich spielen: {namen}?": "ให้เล่นที่ไหน: {namen}",
  "Dazu habe ich nichts in der Musikbibliothek gefunden.": "ไม่พบสิ่งนี้ในคลังเพลง",
- "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant ไม่ได้บอกว่าเครื่องเล่นใดเล่นเพลงได้"
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant ไม่ได้บอกว่าเครื่องเล่นใดเล่นเพลงได้",
+ "Lokal (Standard)": "ในเครื่อง (ค่าเริ่มต้น)",
+ "Stimme": "เสียง",
+ "Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.": "ข้อความตอบกลับจะถูกส่งไปที่ ElevenLabs (บริการคลาวด์ในสหรัฐฯ) หากบริการเข้าถึงไม่ได้ ช้าเกินไป หรือโควตาหมด จะใช้เสียงในเครื่องแทน",
+ "ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.": "ElevenLabs ยังไม่พร้อม: ไม่มีคีย์หรือถึงขีดจำกัดแล้ว ระหว่างนั้นจะใช้เสียงในเครื่อง",
+ "gespeichert": "บันทึกแล้ว",
+ "ElevenLabs-Schlüssel (gilt für dein ganzes Konto)": "คีย์ ElevenLabs (ใช้กับทั้งบัญชีของคุณ)",
+ "Voice-ID": "Voice ID",
+ "Grenze pro Tag (Zeichen, leer = keine)": "ขีดจำกัดต่อวัน (ตัวอักษร ว่าง = ไม่จำกัด)",
+ "Grenze pro Monat (Zeichen, leer = keine)": "ขีดจำกัดต่อเดือน (ตัวอักษร ว่าง = ไม่จำกัด)",
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "วันนี้ {tag} ตัวอักษร · เดือนนี้ {monat} ตัวอักษร"
 }

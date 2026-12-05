@@ -3,7 +3,7 @@
 // Kalender nur lesen),
 // Assistent (Name, Tonfall, Aktivierungswort, Sprache) und der Schalter "Spracherkennung ueber Saga".
 // APIs: GET /api/settings/raum, PATCH/DELETE /api/settings/raum/{id}, POST .../{id}/sperren|entsperren,
-// GET/PUT .../{id}/freigaben|assistent|sprache|hoeren|layout (saga/raum*.py; layout 3027: Editor layoutEditor, saga/raum_layout.py), GET /api/settings/raum/ki und PUT/DELETE
+// GET/PUT .../{id}/freigaben|assistent|sprache|hoeren|stimme (3172, saga/raum_stimme.py; Konto: /api/settings/raum/stimme)|layout (saga/raum*.py; layout 3027: Editor layoutEditor, saga/raum_layout.py), GET /api/settings/raum/ki und PUT/DELETE
 // /api/settings/raum/ki/schluessel (2963: Verbrauch, eigener Schluessel - nur schreibbar, saga/raum_konto.py; 3076: POST
 // /api/settings/raum/ki/hinweis fuer den einmaligen Praxis-Hinweis), /api/settings/ha
 // und /api/settings/raum/{id}/ha (2960: Home Assistant, saga/raum_ha.py). Koppeln: der vorhandene Weg /raum/koppeln
@@ -363,6 +363,56 @@
     }
     box.textContent = T('Lädt …');
     api('GET', '/api/settings/raum/' + did + '/hoeren').then(function (x) { d = x; render(); },
+      function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
+  }
+
+  // --- Stimme: lokal (Standard) oder ElevenLabs (3172; Schluessel, Voice-ID und Grenzen gelten fuers ganze Konto) ----------
+  function stimme(box, did) {
+    var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    function render(dp, ko) {
+      var e = ko.elevenlabs, z = e.zaehler, pre = 'hk-rd-' + did + '-st-';
+      box.textContent = '';
+      var sel = el('select', 'hk-in'); sel.id = pre + 'an';
+      [['lokal', T('Lokal (Standard)')], ['elevenlabs', 'ElevenLabs']].forEach(function (x) { var op = el('option', null, x[1]); op.value = x[0]; sel.appendChild(op); });
+      sel.value = dp.stimme;
+      box.appendChild(field(T('Stimme'), sel));
+      box.appendChild(el('p', 'hk-hint', T('Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.')));
+      if (dp.stimme === 'elevenlabs' && !dp.bereit) box.appendChild(el('p', 'hk-rd-note hk-rd-warn', T('ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.')));
+      var key = el('input', 'hk-in'); key.type = 'password'; key.id = pre + 'key'; key.autocomplete = 'new-password'; key.maxLength = 200;
+      key.placeholder = e.has_key ? T('gespeichert') : '';
+      var voice = text(pre + 'voice', e.voice_id, 40);
+      var lt = el('input', 'hk-in'); lt.type = 'number'; lt.min = 0; lt.id = pre + 'lt'; lt.value = e.limit_tag || '';
+      var lm = el('input', 'hk-in'); lm.type = 'number'; lm.min = 0; lm.id = pre + 'lm'; lm.value = e.limit_monat || '';
+      box.appendChild(field(T('ElevenLabs-Schlüssel (gilt für dein ganzes Konto)'), key));
+      box.appendChild(field(T('Voice-ID'), voice));
+      box.appendChild(field(T('Grenze pro Tag (Zeichen, leer = keine)'), lt));
+      box.appendChild(field(T('Grenze pro Monat (Zeichen, leer = keine)'), lm));
+      box.appendChild(el('p', 'hk-hint', T('Heute {tag} Zeichen · Monat {monat} Zeichen', { tag: num(z.tag), monat: num(z.monat) })));
+      var act = actions(), sv = saveBtn(); act.appendChild(sv);
+      var del = el('button', 'btn', T('Schlüssel löschen')); del.type = 'button'; del.disabled = !e.has_key; act.appendChild(del);
+      box.appendChild(act); box.appendChild(msg);
+      function lim(i) { var v = i.value.trim(); return v === '' ? null : parseInt(v, 10); }
+      function laden(sagen) {
+        return Promise.all([api('GET', '/api/settings/raum/' + did + '/stimme'), api('GET', '/api/settings/raum/stimme')]).then(function (r) {
+          render(r[0], r[1]); if (sagen) status(msg, T('✓ Gespeichert'), 'ok');
+        });
+      }
+      sv.addEventListener('click', function () {
+        var b = { voice_id: voice.value.trim(), limit_tag: lim(lt), limit_monat: lim(lm) };
+        if (key.value.trim()) b.api_key = key.value.trim();
+        sv.disabled = true; status(msg, '');
+        api('PUT', '/api/settings/raum/stimme', b).then(function () {
+          return api('PUT', '/api/settings/raum/' + did + '/stimme', { stimme: sel.value });
+        }).then(function () { return laden(true); }, function (er) { sv.disabled = false; status(msg, errText(er), 'err'); });
+      });
+      del.addEventListener('click', function () {
+        del.disabled = true; status(msg, '');
+        api('PUT', '/api/settings/raum/stimme', { api_key: '' }).then(function () { return laden(true); },
+          function (er) { del.disabled = false; status(msg, errText(er), 'err'); });
+      });
+    }
+    box.textContent = T('Lädt …');
+    Promise.all([api('GET', '/api/settings/raum/' + did + '/stimme'), api('GET', '/api/settings/raum/stimme')]).then(function (r) { render(r[0], r[1]); },
       function (e) { box.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
   }
 
@@ -826,9 +876,10 @@
     var fr = block(T('Freigaben'), first, function (b) { freigaben(b, dev.id); });
     var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id); });
     var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id); });
+    var sti = block(T('Stimme'), false, function (b) { stimme(b, dev.id); });
     var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id); });
     var ly = block(T('Layout'), false, function (b) { layoutEditor(b, dev.id); });
-    [fr, as, ho, nm, ha, ly].forEach(function (x) { c.appendChild(x.el); });
+    [fr, as, sti, ho, nm, ha, ly].forEach(function (x) { c.appendChild(x.el); });
     return c;
   }
 

@@ -6445,5 +6445,15 @@
  "Soll ich auf {name} spielen?": "¿Pongo la música en {name}?",
  "Wo soll ich spielen: {namen}?": "¿Dónde pongo la música: {namen}?",
  "Dazu habe ich nichts in der Musikbibliothek gefunden.": "No he encontrado nada de eso en la biblioteca de música.",
- "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant no me dice qué reproductores pueden reproducir música."
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant no me dice qué reproductores pueden reproducir música.",
+ "Lokal (Standard)": "Local (predeterminada)",
+ "Stimme": "Voz",
+ "Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.": "Los textos de las respuestas se envían entonces a ElevenLabs (servicio en la nube en EE. UU.). Si el servicio no está disponible, es demasiado lento o se agotó la cuota, habla la voz local.",
+ "ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.": "ElevenLabs aún no está listo: falta una clave o se alcanzó el límite. Hasta entonces habla la voz local.",
+ "gespeichert": "guardada",
+ "ElevenLabs-Schlüssel (gilt für dein ganzes Konto)": "Clave de ElevenLabs (vale para toda tu cuenta)",
+ "Voice-ID": "ID de voz",
+ "Grenze pro Tag (Zeichen, leer = keine)": "Límite por día (caracteres, vacío = sin límite)",
+ "Grenze pro Monat (Zeichen, leer = keine)": "Límite por mes (caracteres, vacío = sin límite)",
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "Hoy {tag} caracteres · este mes {monat} caracteres"
 }

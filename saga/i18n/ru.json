@@ -6445,5 +6445,15 @@
  "Soll ich auf {name} spielen?": "Включить на {name}?",
  "Wo soll ich spielen: {namen}?": "Где включить: {namen}?",
  "Dazu habe ich nichts in der Musikbibliothek gefunden.": "В музыкальной библиотеке я ничего не нашла.",
- "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant не сообщает мне, какие плееры могут воспроизводить музыку."
+ "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant не сообщает мне, какие плееры могут воспроизводить музыку.",
+ "Lokal (Standard)": "Локальный (по умолчанию)",
+ "Stimme": "Голос",
+ "Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.": "Тексты ответов тогда уходят в ElevenLabs (облачный сервис в США). Если сервис недоступен, слишком медленный или квота исчерпана, говорит локальный голос.",
+ "ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.": "ElevenLabs ещё не готов: нет ключа или достигнут лимит. До этого говорит локальный голос.",
+ "gespeichert": "сохранён",
+ "ElevenLabs-Schlüssel (gilt für dein ganzes Konto)": "Ключ ElevenLabs (действует для всей учётной записи)",
+ "Voice-ID": "ID голоса",
+ "Grenze pro Tag (Zeichen, leer = keine)": "Лимит в день (символов, пусто = без лимита)",
+ "Grenze pro Monat (Zeichen, leer = keine)": "Лимит в месяц (символов, пусто = без лимита)",
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "Сегодня {tag} символов · за месяц {monat} символов"
 }
