@@ -1295,6 +1295,17 @@ einer Modellantwort). Seit 3049 trägt die Schnellweg-Antwort nach einem Theme-W
 Seit 3039 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `ruhig` (bool, Standard und bei fehlendem/ungültigem Wert
 `false`): „Bewegung reduzieren“, das Display schaltet die Animationen seiner Darstellung ab. Besitzer: `GET/PUT /api/settings/raum/{id}/ruhig`
 → `{ruhig}` (`PUT {"ruhig": true|false}`, anderes → 400, fremdes Display → 404).
+Seit 3172 kann das Display die Stimme von ElevenLabs holen (Standard und Rückfall bleibt die lokale Stimme). `GET /api/raum/v1/zustand?kann=…,stimme`
+trägt NUR mit `stimme` in `kann` das Feld `stimme: {anbieter: "elevenlabs"|"lokal", raten: [16000, 22050, 24000, 44100]}`; `elevenlabs` nur, wenn
+das Display es eingestellt hat, ein Schlüssel da ist und die Grenze nicht erreicht ist. `POST /api/raum/v1/stimme` (`sgr_`), `{text (1–600 Zeichen), rate}`
+→ PCM S16LE mono, unverändert durchgereicht (`Content-Type: audio/L16; rate=N; channels=1`, höchstens 10 MB). Fehler als `{"fehler": …}`: 409
+`aus` (Display nicht auf ElevenLabs) | `kein_schluessel`, 400 `anfrage`, 429 `kontingent` (Tages-/Monatsgrenze oder Kontingent des Dienstes; bei
+der eigenen Grenze ohne Aufruf) | `zu_viele` (2 gleichzeitig, 120 je Minute je Display; `Retry-After`), 502 `schluessel` | `anbieter`, 504 `zeit`
+(erstes Byte nach 5 s, gesamt 30 s). Getrennt das Display, bricht Saga den Aufruf ab. Gezählt werden die Zeichen des Textes einmal, sobald
+ElevenLabs mit 200 antwortet. Zeitgrenze (1,5 s bis zum ersten Ton) und Rückfall entscheidet das Display. Ältere Server: `stimme` fehlt in `/zustand`
+oder der Endpunkt antwortet 404 → lokal. Besitzer: `GET/PUT /api/settings/raum/{id}/stimme` → `{stimme: "lokal"|"elevenlabs", bereit}`; je Konto
+`GET/PUT /api/settings/raum/stimme` → `{elevenlabs: {has_key, voice_id, model, limit_tag, limit_monat, zaehler: {tag, monat, tag_datum, monat_id}}}`,
+`PUT {api_key?, voice_id?, limit_tag?, limit_monat?}` (`api_key: ""` löscht, fehlend lässt unverändert, der Schlüssel kommt nie zurück).
 Seit 3054 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `helligkeit`
 (`{an, min, max, nacht_von, nacht_bis}`, Standard `{false, 10, 100, "22:00", "06:30"}`; einzeln ungültige Werte → Standard,
 `min` nie über `max`): Das Display regelt seine Helligkeit selbst (Lichtsensor, sonst Uhrzeit; nachts `min`, bei Aktivierung oder

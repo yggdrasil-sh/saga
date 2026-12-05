@@ -1949,6 +1949,15 @@ Zuhören leiser stellen“ und „Player ohne Lautstärkeregelung pausieren“. 
 **Erscheinungsbild** (Theme: Hell, Dunkel, Saga, Sayuri, Pergament; auch per Sprache mit „Theme Pergament“), Bewegung reduzieren, automatische Helligkeit
 und wie lange erledigte Punkte sichtbar bleiben.
 
+**Stimme (ElevenLabs):** Ab Werk spricht das Display mit der lokalen Stimme (Piper auf dem Display). Unter Einstellungen › Raumdisplays ›
+**Stimme** kannst du je Display auf **ElevenLabs** umstellen (Modell `eleven_flash_v2_5`). Dann gehen die Antworttexte satzweise über Saga an
+ElevenLabs, einen Cloud-Dienst in den USA – der Hinweis steht an der Auswahl. Den API-Schlüssel trägst du selbst ein; er gilt für dein ganzes
+Konto, wird verschlüsselt gespeichert und nie wieder angezeigt (nur „gespeichert“). Dazu stellst du die Voice-ID ein und kannst eine
+Obergrenze für Zeichen pro Tag und pro Monat setzen; darunter siehst du, wie viele Zeichen heute und in diesem Monat verbraucht sind. Ist
+ElevenLabs nicht erreichbar, zu langsam (der erste Ton kommt nicht innerhalb von etwa 1,5 Sekunden), der Schlüssel falsch oder das Kontingent
+bzw. deine Grenze erreicht, spricht das Display mit der lokalen Stimme weiter – es bleibt nie stumm. Saga schreibt weder Texte noch den
+Schlüssel ins Log; die Logzeile `stimme: display=… zeichen=… erstes_byte_ms=… gesamt_ms=… status=…` enthält nur Zahlen.
+
 **Layout-Editor:** Unter **Layout** legst du fest, was der Ruhebildschirm zeigt: ein Raster aus **4 × 3 Feldern**, in das
 Kacheln einrasten (Uhr und Datum, Termine, Listen, Zuhause, Timer, „Zuletzt gesagt“; je Typ höchstens eine). Standard: links
 oben Uhr, darunter Termine, rechts oben Liste, darunter Zuhause. Bedienen:

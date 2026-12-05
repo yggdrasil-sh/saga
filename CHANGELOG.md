@@ -20,6 +20,12 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: ElevenLabs als wählbare Stimme, Server-Teil (3172):** Je Display lässt sich unter Einstellungen › Raumdisplays › Stimme
+  zwischen „Lokal (Standard)“ und ElevenLabs (`eleven_flash_v2_5`) wählen, mit Hinweis, dass die Antworttexte dann an einen Cloud-Dienst in den
+  USA gehen. API-Schlüssel (verschlüsselt, nie angezeigt), Voice-ID und Obergrenzen je Tag und Monat gelten je Konto (`user_kv`, keine
+  Migration), dazu ein Zeichenzähler für heute und den Monat. Neu: `POST /api/raum/v1/stimme` (PCM satzweise, durchgereicht; 429 ohne Aufruf, wenn
+  die Grenze erreicht wäre), `/zustand?kann=stimme` mit `stimme.anbieter`/`raten`, `GET/PUT /api/settings/raum/stimme` und `…/{id}/stimme`.
+  Zeitgrenze und Rückfall auf die lokale Stimme entscheidet das Display. Die Logzeile `stimme: …` enthält weder Text noch Schlüssel.
 - **Gedächtnis: Beziehung „ersetzt“, Beleg unter der Regel und Art „Ablauf“ (3123):** `remember` und `update_row` (für Einträge der
   Gedächtnis-Datenbank, Token mit Bereich `memory`) nehmen `ersetzt: [IDs]` (diese Erinnerung löst die genannten ab, auch teilweise)
   und `beleg_fuer: [IDs]` (eine Vorfall-Lehre bestätigt nur eine Regel). Gespeichert als gerichtete Kanten in der neuen Tabelle

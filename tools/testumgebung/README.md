@@ -67,6 +67,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `raumdisplay_sprache.py` | `SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298` (Attrappe der Anthropic-API, startet die Reihe); das Paket `anthropic` muss im venv liegen oder über `UMG_PYX` (Reihe) und `UMG_SENV="PYTHONPATH=…"` (Server) kommen |
   | `raumdisplay_bruecke.py` | 3128: kurze Zeiten (`SAGA_RAUM_POLL_S=2 SAGA_RAUM_BEFEHL_TTL_S=4 SAGA_RAUM_STROM_IDLE_S=2 SAGA_RAUM_STROM_MAX_S=10 SAGA_RAUM_STROM_BYTES=300000`) und feste Uhrzeit `SAGA_RAUM_NACHT_STUNDE=23` für den Ruhezeit-Deckel; Attrappen für HA, Music Assistant und ein böses Ziel startet die Reihe selbst auf Loopback |
   | `raumdisplay_ha.py` | `SAGA_HA_TEST_PUBLIC=127.0.0.3` (diese Loopback-Adresse gilt für die HA-Anbindung als öffentlich; die HA-Attrappe startet die Reihe selbst auf 127.0.0.1) |
+  | `raumdisplay_stimme.py` | 3172: `SAGA_ELEVENLABS_URL=http://127.0.0.1:18299` (nur Loopback wird als Basis angenommen; die Attrappe der ElevenLabs-API startet die Reihe selbst); optional `SAGA_SERVER_LOG` für die Logprüfung |
   | `raumdisplay_medien.py`, `raumdisplay_medien_ha.py` | `SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3 SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_OFFEN_S=3` (kurze Zeiten fürs Ducking, den Zwischenspeicher und die offene Rückfrage, 3051); die zweite Reihe startet ein echtes Home Assistant (siehe unten) |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –

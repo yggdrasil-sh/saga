@@ -55,6 +55,8 @@ case $RN in
   # 3128: kurze Zeiten fuer die Bruecke (Long-Poll 2 s, Befehle verfallen nach 4 s, Strom: Leerlauf 2 s, Gesamtzeit 10 s, Deckel 300 kB),
   # feste Uhrzeit 23 Uhr (Ruhezeit: Lautstaerke-Deckel); Attrappen fuer HA, Music Assistant und ein boeses Ziel startet die Reihe selbst
   raumdisplay_bruecke.py) REIHE_ENV=(SAGA_RAUM_POLL_S=2 SAGA_RAUM_BEFEHL_TTL_S=4 SAGA_RAUM_STROM_IDLE_S=2 SAGA_RAUM_STROM_MAX_S=10 SAGA_RAUM_STROM_BYTES=300000 SAGA_RAUM_NACHT_STUNDE=23) ;;
+  # 3172: Attrappe der ElevenLabs-API (startet die Reihe auf Loopback); nur Loopback wird als Basis angenommen
+  raumdisplay_stimme.py) REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299) ;;
   raumdisplay_medien.py|raumdisplay_medien_ha.py) REIHE_ENV=(SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3 SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_OFFEN_S=3) ;;
   # 3128: Display-Player und Music-Assistant-Spiegel als ein Geraet; Zwischenspeicher der Karte kurz (Displays entstehen mitten im Lauf)
   # 3128: Kette gegen ein echtes HA (Integration saga-homeassistant): Karte und Zustaende kurz zwischenspeichern
