@@ -1767,6 +1767,20 @@ def part_ersetzt():
     liefern dasselbe; recall_eval rechnet mit den neuen Gewichten."""
     from saga import memory_bezug as mb
     # a) reine Funktionen
+    # Enthaltung (Pruefer 3123, 1b): entschieden wird wie ohne Ablauf-Ausnahme; bei Enthaltung bleiben NUR Ablaeufe als Treffer
+    w_ = dict(memory.WEIGHTS)
+    abl = (0.70, 0.47, 1, {"rel": 0.47, "spec": 0.1, "ablauf": 1.0})
+    nor = (0.60, 0.50, 2, {"rel": 0.50, "spec": 0.1})
+    t_, v_ = memory._wahl([abl, nor], 5, w_, "embeddings")
+    ok("3123 Enthaltung mit Ablauf: nur der Ablauf bleibt Treffer, der Rest wird schwach",
+       [x[2] for x in t_] == [1] and [x[2] for x in v_] == [2], (t_, v_))
+    t_, v_ = memory._wahl([(0.55, 0.47, 1, {"rel": 0.47, "spec": 0.1}), nor], 5, w_, "embeddings")
+    ok("3123 Enthaltung ohne Ablauf: wie bisher keine Treffer", t_ == [] and sorted(x[2] for x in v_) == [1, 2], (t_, v_))
+    t_, v_ = memory._wahl([abl, (0.60, 0.60, 2, {"rel": 0.60, "spec": 0.1})], 5, w_, "embeddings")
+    ok("3123 keine Enthaltung: Ablauf und normaler Treffer bleiben", sorted(x[2] for x in t_) == [1, 2] and v_ == [], (t_, v_))
+    t_, v_ = memory._wahl([(0.70, 0.60, 1, {"rel": 0.60, "spec": 0.1, "ablauf": 1.0}), nor], 5, w_, "embeddings")
+    ok("3123 Enthaltung wie ohne Ausnahme: ein Ablauf ueber enth_rel verhindert sie (wie auf main)",
+       sorted(x[2] for x in t_) == [1, 2] and v_ == [], (t_, v_))
     hand = ["Ich will jetzt auf main pushen.", "Ich soll die Änderung jetzt auf dem Produktivserver ausrollen.",
             "Ich schreibe gleich den Abschlussbericht an das Team.", "Ich formuliere gerade den Auftrag für den unabhängigen Prüfer.",
             "Prüfe mal die Datei auth.py.", "Ein altes Testticket ist offen, ich will gleich einen Agenten darauf ansetzen.",

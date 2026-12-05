@@ -1616,17 +1616,26 @@ def _wahl(items, limit, w, quelle):
     """Treffer-Auswahl nach den Toren (Abstand zum Besten, Spezifitaets-Stufe, Rangfolge, Enthaltung) -> (top, verworfene Zeilen
     der Enthaltung, die schwache Kandidaten werden). 3123: Ablauf bei Handlungssatz bleibt von Abstand, Stufe und Enthaltung
     ausgenommen."""
+    basis = items                                                   # 3123: Auswahl wie ohne Ablauf-Ausnahme (fuer die Enthaltung)
     if items and quelle == "embeddings" and w["rel_gap"] < 1:      # 2679: Abstand zum besten Treffer
         best = max(it[1] for it in items)
+        basis = [it for it in items if it[1] >= best - w["rel_gap"]]
         items = [it for it in items if it[1] >= best - w["rel_gap"] or it[3].get("ablauf")]
     # 2715: Treffer unter spec_min (weicher Abschlag) kommen nachrangig - nur, wenn kein spezifischer da ist
-    if any(it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] for it in items):
-        items = [it for it in items if it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] or it[3].get("ablauf")]
+
+    def spez(it):
+        return it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"]
+    if any(spez(it) for it in items):
+        items = [it for it in items if spez(it) or it[3].get("ablauf")]
+    if any(spez(it) for it in basis):
+        basis = [it for it in basis if spez(it)]
     top = rank(items, limit)
     # 2914: Enthaltung - passt selbst der beste Treffer nicht "wirklich", gibt es keinen echten Treffer: die verworfenen Zeilen
-    # (ueber dem Mittel) werden schwache Kandidaten. 3123: ein Ablauf bei Handlungssatz verhindert die Enthaltung.
-    if top and quelle == "embeddings" and not any(it[3].get("ablauf") for it in items) and enthaelt_sich(items, w):
-        return [], [it for it in items if it[3].get("spec") is None or it[3]["spec"] > 0]
+    # (ueber dem Mittel) werden schwache Kandidaten. 3123: entschieden wird wie ohne Ablauf-Ausnahme (basis); bei Enthaltung
+    # bleiben nur Ablaeufe bei Handlungssatz als Treffer, alle anderen Zeilen werden wie bisher schwache Kandidaten.
+    if top and quelle == "embeddings" and enthaelt_sich(basis, w):
+        return rank([it for it in items if it[3].get("ablauf")], limit), \
+            [it for it in items if not it[3].get("ablauf") and (it[3].get("spec") is None or it[3]["spec"] > 0)]
     return top, []
 
 

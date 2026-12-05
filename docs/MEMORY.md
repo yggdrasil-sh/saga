@@ -370,7 +370,8 @@ muss / soll …“, „ich schreibe gleich / jetzt / gerade …“, „soll ich 
 einer Verbliste wie „prüfe“, „schreibe“, „pushe“; englisch „I'm going to“, „I will / want to / need to“, „let's“, „can you“, „please“,
 Imperative; gesucht in den ersten 1 500 Zeichen) bekommen Abläufe `+ablauf_bonus` (0,15) auf den Score (`gruende.ablauf` = 1) und
 bleiben vom Abstand zum Besten (`rel_gap`), von der Spezifitäts-Stufe und von der Enthaltung ausgenommen (sie haben die Tore
-passiert). Bei Wissensfragen („wie“, „was“, „wann“ ohne Absichtsmuster) gibt es keinen Vorrang. `ablauf_bonus` 0 schaltet den Vorrang
+passiert). Die Enthaltung selbst wird wie ohne diese Ausnahme entschieden; enthält sich recall, bleiben nur die Abläufe als Treffer,
+alle anderen Zeilen werden wie bisher schwache Kandidaten. Bei Wissensfragen („wie“, „was“, „wann“ ohne Absichtsmuster) gibt es keinen Vorrang. `ablauf_bonus` 0 schaltet den Vorrang
 ganz aus. **Achtung:** Hat eine Datenbank schon Einträge der Art „Ablauf“, ändert sich allein durch die Frische-Regel deren Rang
 (`ablauf_frisch` 0 stellt das Alte her).
 
