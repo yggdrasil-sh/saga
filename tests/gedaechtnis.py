@@ -1971,7 +1971,8 @@ def _ersetzt_lauf(dbe):
     ok("3123 Beleg zieht die Regel nach vorn: ohne Kante steht der wichtigere Beleg vorn, mit Kante (ohne Abzug gerechnet) die Regel davor",
        ids_of(rb1) == [b9, r9] and sc(rb2, b9) > sc(rb2, r9) and ids_of(rb2) == [r9, b9] and by(rb2, b9)["beleg_fuer"] == r9, (rb1["treffer"], rb2["treffer"]))
     rb3 = R("vorfallzahnrad bestaetigt frueher")
-    ok("3123 Beleg bei Frage nach frueher: kein Abzug, keine Regel davor", ids_of(rb3) == [b8] and "beleg_fuer" not in rb3["treffer"][0], rb3["treffer"])
+    ok("3123 Beleg bei Frage nach frueher: kein Abzug, keine Regel davor", by(rb3, b8) is not None and r8 not in ids_of(rb3) and "beleg_fuer" not in by(rb3, b8)
+       and near(sc(rb3, b8), sc(R("vorfallzahnrad bestaetigt frueher", beleg_faktor=1.0), b8)), rb3["treffer"])     # (b9 passt wegen "bestaetigt" auch)
     # --- sensible Nachfolger werden nie eingeblendet ------------------------------------------------------------
     x13 = rem("Mondkarte alt", "mondkarte kratersicht")
     y13 = rem("Ganz anderes Geheimnis", "pfefferminzschluessel sedimentlager", sensibel=True)
