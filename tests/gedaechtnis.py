@@ -15,7 +15,6 @@ Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtni
 import base64
 import json
 import os
-import re
 import secrets
 import socket
 import statistics
@@ -1751,8 +1750,10 @@ def _herkunft_mit_spalte(d2):
 
 def _mcp_json(txt):
     """Antwort eines MCP-Werkzeugs im saga-data-Rahmen -> JSON darin."""
-    m = re.search(r'<saga-data[^>]*>\n?(.*?)\n?</saga-data', txt, re.S)
-    return json.loads(m.group(1)) if m else None
+    a, e = txt.rfind('<saga-data id='), txt.rfind('</saga-data')      # der Hinweistext davor nennt den Rahmen auch
+    if a < 0 or e < a:
+        return None
+    return json.loads(txt[txt.index(">", a) + 1:e])
 
 
 def part_ersetzt():
@@ -1811,7 +1812,7 @@ def part_ersetzt():
     finally:
         memory.account_put(A, {"db": S["db"], "weights": {"half_life_days": 30}})
         memory.forget(A)
-        set_embed(wait=False)
+        set_embed()                              # wieder Embeddings - auch im Server (Einstellungen dort 5 s zwischengespeichert)
 
 
 def _ersetzt_lauf(dbe):
@@ -1867,9 +1868,10 @@ def _ersetzt_lauf(dbe):
        and pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND von=?", (A, y1)) == [(y1, x1, "ersetzt")])
     txt = memory.recall_context(r1)
     ok("3123 Hook-Kontext (recall_context): nennt 'ersetzt durch id <neu>' an der alten", f"[ersetzt durch id {y1}]" in txt and txt.index(f"(id {y1},") < txt.index(f"(id {x1},"), txt)
-    r1b = R(q1, ersetzt_faktor=0.3)
+    # (score_min 0,1: sonst faellt die alte mit 0,3 x 0,8 = 0,24 unter die Schwelle 0,35 und ist - zu Recht - nicht mehr dabei)
+    r1b = R(q1, ersetzt_faktor=0.3, score_min=0.1)
     ok("3123 Gewicht im Lauf (_w) ueberschreibt: ersetzt_faktor 0,3", near(sc(r1b, x1), s0 * 0.3), r1b["treffer"])
-    memory.account_put(A, {"weights": {"ersetzt_faktor": 0.25}})
+    memory.account_put(A, {"weights": {"ersetzt_faktor": 0.25, "score_min": 0.1}})
     r1c = rec(A, q1, count=False)
     memory.account_put(A, {"weights": {"half_life_days": 30}})
     ok("3123 je Konto (memory.weights): ersetzt_faktor 0,25 gilt ohne _w", near(sc(r1c, x1), s0 * 0.25), r1c["treffer"])
@@ -1887,7 +1889,7 @@ def _ersetzt_lauf(dbe):
        and pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND von=?", (A, y5)) == [(y5, x5, "ersetzt")], d5)
     q5 = "wolkenkran regelsatz kranfuehrer"
     for dat, soll in (("2026-02-01", False), ("1.2.2026", False), ("2026-05-01", True)):
-        rd, rd0 = R(f"{q5} {dat}"), R(f"{q5} {dat}", ersetzt_faktor=1.0)
+        rd, rd0 = R(f"{q5} {dat}", score_min=0.1), R(f"{q5} {dat}", ersetzt_faktor=1.0, score_min=0.1)     # score_min: die alte bleibt sichtbar
         ok(f"3123 Datum {dat} in der Frage ({'nach' if soll else 'vor'} dem Ersatz am 2026-03-01): {'Abzug' if soll else 'kein Abzug'}",
            (near(sc(rd, x5), sc(rd0, x5) * 0.6) and by(rd, x5).get("ersetzt_durch") == y5) if soll
            else (near(sc(rd, x5), sc(rd0, x5)) and "ersetzt_durch" not in by(rd, x5)), (rd["treffer"], rd0["treffer"]))
@@ -1961,10 +1963,13 @@ def _ersetzt_lauf(dbe):
     ok("3123 Beleg: die Regel (passt gar nicht zur Frage) wird vorangestellt, der Beleg ist abgewertet (beleg_faktor 0,7) und markiert beleg_fuer",
        ids_of(rb) == [r8, b8] and by(rb, b8)["beleg_fuer"] == r8 and near(sc(rb, b8), sc(rb0, b8) * 0.7) and by(rb, b8)["gruende"].get("beleg") == 1.0
        and "beleg_fuer" not in by(rb, r8), rb["treffer"])
-    rb1 = R("ruecklaufsperre", beleg_faktor=1.0, ersetzt_faktor=1.0)
-    rb2 = R("ruecklaufsperre", beleg_faktor=1.0)
-    ok("3123 Beleg zieht die Regel nach vorn: ohne Kante steht der wichtigere Beleg vorn (hier ohne Abzug gerechnet), mit Kante die Regel davor",
-       sc(rb1, b8) > sc(rb1, r8) and ids_of(rb1)[0] == b8 and ids_of(rb2) == [r8, b8] and by(rb2, b8)["beleg_fuer"] == r8, (rb1["treffer"], rb2["treffer"]))
+    r9 = rem("Regel Seilwinde", "seilwinde bremsband gesetz", wi=5)
+    b9 = rem("Vorfall Seilwinde", "vorfallbremse bestaetigt seilwinde", wi=9)
+    rb1 = R("seilwinde")
+    upd(b9, beleg_fuer=[r9])
+    rb2 = R("seilwinde", beleg_faktor=1.0)
+    ok("3123 Beleg zieht die Regel nach vorn: ohne Kante steht der wichtigere Beleg vorn, mit Kante (ohne Abzug gerechnet) die Regel davor",
+       ids_of(rb1) == [b9, r9] and sc(rb2, b9) > sc(rb2, r9) and ids_of(rb2) == [r9, b9] and by(rb2, b9)["beleg_fuer"] == r9, (rb1["treffer"], rb2["treffer"]))
     rb3 = R("vorfallzahnrad bestaetigt frueher")
     ok("3123 Beleg bei Frage nach frueher: kein Abzug, keine Regel davor", ids_of(rb3) == [b8] and "beleg_fuer" not in rb3["treffer"][0], rb3["treffer"])
     # --- sensible Nachfolger werden nie eingeblendet ------------------------------------------------------------
