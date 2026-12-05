@@ -352,6 +352,20 @@ def run():
     p = raum_medien.zustand_medien(dev)["medien"][0]
     ok("keine aktive Warteschlange (HA-Fehler): leere Liste, die Kachel bleibt", p["als_naechstes"] == [] and p["titel"] == "Threatened", p)
 
+    # Fehler: laenger leer zwischengespeichert, kein erneuter Aufruf innerhalb der Frist (haelt /zustand nicht auf)
+    QUEUE.clear()
+    frisch_q()
+    raum_medien.zustand_medien(dev)
+    n_gq = len([c for c in CALLS if "get_queue" in c[1]])
+    QUEUE[KU] = ma_queue(1, 4)
+    with raum_medien._lock:
+        t0, werte, gut = raum_medien._queue[(A, KU)]
+        raum_medien._queue[(A, KU)] = (t0 - 10.0, werte, gut)          # laenger als QUEUE_S her, aber weit unter QUEUE_FEHLER_S
+    p = raum_medien.zustand_medien(dev)["medien"][0]
+    ok("Fehler (keine Warteschlange): 10 s spaeter noch leer aus dem Zwischenspeicher, kein neuer get_queue-Aufruf",
+       p["als_naechstes"] == [] and len([c for c in CALLS if "get_queue" in c[1]]) == n_gq, p["als_naechstes"])
+    ok("... die Gesamtfrist fuer die Warteschlange ist 3 s", raum_medien.QUEUE_FRIST_S == 3.0 and raum_medien.QUEUE_FEHLER_S >= 10)
+
     # nur bei spielendem oder pausiertem Player
     QUEUE[KU] = ma_queue(1, 4)
     setze(eigen(K, "Küche", did), spiegel(KU, "Küche", K, state="idle"))
@@ -491,10 +505,17 @@ def run():
         setze(eigen(K, "Küche", did_t), spiegel(KU, "Küche", K))
         frisch(True)
         n0 = len(CALLS)
-        s, d, _ = call("POST", "/api/raum/v1/sprache", tok_t, {"text": text, "sprache": sprache})
+        s, d, _ = call("POST", "/api/raum/v1/sprache", tok_t, {"text": text, "sprache": sprache, "kann": ["nachlesen", "player"]})
         ok(f"Sprache {text!r}: Display-Aktion player/{aktion}, Antwort '{satz}', kein HA-Dienst, kein Modell",
            s == 200 and d.get("client_actions") == [{"art": "player", "aktion": aktion}] and d.get("sagen") == satz and not services(n0)
            and d.get("schnellweg") is True, (s, d))
+    did_a, tok_a = raum.anlegen(A, "Kueche alt", "Küche")
+    setze(eigen(K, "Küche", did_a), spiegel(KU, "Küche", K))
+    frisch(True)
+    for kk in (None, ["nachlesen"]):
+        s, d, _ = call("POST", "/api/raum/v1/sprache", tok_a, {"text": "Zeig den Player", "sprache": "de", **({"kann": kk} if kk else {})})
+        ok(f"altes Display (kann={kk}): keine Display-Aktion player, kein Schnellweg-Satz 'Hier ist der Player.'",
+           not any(a.get("art") == "player" for a in (d.get("client_actions") or [])) and d.get("sagen") != "Hier ist der Player.", (s, d))
     setze(eigen(K, "Küche", did), spiegel(KU, "Küche", K))
     frisch(True)
     ok("Erkennung: 'Zeig den Player im Wohnzimmer' und 'Zeig mir die Liste' sind kein Player-Satz",

@@ -86,7 +86,9 @@ DUCK_AUFGEBEN_S = 3600.0                    # ... und nach so langer Zeit aufgeb
 _NO_STORE = {"Cache-Control": "no-store"}
 _BEFEHLE = tuple(raum_ha.MEDIEN_BEFEHLE) + tuple(raum_ha.MEDIEN_STELL)
 QUEUE_S = float(os.environ.get("SAGA_RAUM_QUEUE_S") or 6.0)   # "Als Naechstes" so lange wiederverwenden (Testhaken, im Betrieb nicht setzen)
-_queue = {}                                 # (uid, eid) -> (monotonic, ergebnis)
+_queue = {}                                 # (uid, eid) -> (monotonic, ergebnis, gut)
+QUEUE_FEHLER_S = float(os.environ.get("SAGA_RAUM_QUEUE_FEHLER_S") or 60.0)   # nicht lesbar: so lange leer zwischenspeichern (Testhaken)
+QUEUE_FRIST_S = 3.0                         # Gesamtfrist fuer "Als Naechstes" (haelt /zustand nie laenger auf)
 
 
 def _satz(befehl, name):
@@ -176,14 +178,21 @@ def warteschlange(dev, p, ende=None):
     key, now = (dev["uid"], p["entity_id"]), time.monotonic()
     with _lock:
         hit = _queue.get(key)
-        if hit and now - hit[0] < QUEUE_S:
+        if hit and now - hit[0] < (QUEUE_S if hit[2] else QUEUE_FEHLER_S):
             return hit[1]
-    r = _rufen(dev, "medien_warteschlange", {"entity_id": p["entity_id"], "name": p["name"]}, ende=ende)
-    out = [dict(x, cover="") for x in r.get("titel", [])] if r.get("ok") is True else []
+        if now - _pause.get(dev["uid"], -1e9) < PAUSE_S:     # HA antwortet nicht: /zustand wartet nicht darauf
+            return hit[1] if hit else []
+    # eigene Gesamtfrist: "Als Naechstes" haelt /zustand nie laenger als QUEUE_FRIST_S auf
+    frist = time.monotonic() + QUEUE_FRIST_S
+    r = _rufen(dev, "medien_warteschlange", {"entity_id": p["entity_id"], "name": p["name"]}, ende=min(ende, frist) if ende else frist)
+    gut = r.get("ok") is True
+    out = [dict(x, cover="") for x in r.get("titel", [])] if gut else []
     with _lock:
         if len(_queue) >= CACHE_MAX:
             _queue.clear()
-        _queue[key] = (time.monotonic(), out)
+        _queue[key] = (time.monotonic(), out, gut)       # Fehler: laenger leer zwischenspeichern (QUEUE_FEHLER_S)
+        if not gut and r.get("grund") in ("netz", "zeit"):
+            _pause[dev["uid"]] = time.monotonic()
     return out
 
 

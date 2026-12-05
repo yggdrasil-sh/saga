@@ -1435,6 +1435,8 @@ async def sprechen(dev, b):
     # also auch ohne gueltigen Schluessel und bei leerem Tageskontingent. Rate-Limit und Zugang galten schon vorher.
     t_an = time.monotonic()                     # 3145: Messpunkte (nur Zahlen ins Log)
     absicht = raum_schnell.erkennen(text, sprache)
+    if absicht is not None and absicht.get("art") == "player" and not (isinstance(kann, list) and "player" in kann):
+        absicht = None                          # 3128: ein Display ohne "player" in kann wertet die Aktion nicht aus: wie bisher (KI)
     if MEDIEN is not None:                      # 3051: offene Rueckfrage des Mediensteuerung ("Meinst du den ...?") - nur dieses Display
         if absicht is not None:
             MEDIEN.verwerfen_offen(dev["id"])   # ein neuer erkannter Satz erledigt sie
