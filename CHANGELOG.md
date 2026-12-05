@@ -25,12 +25,15 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   und `beleg_fuer: [IDs]` (eine Vorfall-Lehre bestätigt nur eine Regel). Gespeichert als gerichtete Kanten in der neuen Tabelle
   `mem_bezug` (Migration 53); bei `update_row` ist die Liste der neue Stand, `[]` entfernt. Archiviert oder gelöscht wird nichts.
   `recall` wertet Ersetztes mit `ersetzt_faktor` (Standard 0,6) und Belege mit `beleg_faktor` (0,7) ab und stellt den neuesten
-  Nachfolger bzw. die Regel **davor**, auch wenn sie selbst unter der Schwelle lagen oder der Abzug die alte unter die Schwelle
-  drückt; am Treffer steht `ersetzt_durch: <id>` bzw. `beleg_fuer: <id>`, der Hook-Kontext nennt es. Ketten A ← B ← C: nur der
+  Nachfolger bzw. die Regel **davor** – aber nur, wenn die alte Erinnerung ohne den Abzug in der sichtbaren Trefferliste gestanden
+  hätte (fällt sie erst durch den Abzug heraus, nimmt der Nachfolger ihren Platz), und nur, wenn der Nachfolger selbst zur Frage
+  passt (`ersetzt_rel_min`, Standard = Relevanz-Schwelle der Suche; sonst gilt ein teilweiser Ersatz: kein Abzug, keine Einblendung –
+  Abweichung vom Ticket, das den Nachfolger auch unter den Toren einblenden wollte; nur die Score-Tore werden umgangen, bei Belegen
+  kommt die Regel immer). Gekürzt auf `limit` wird zuerst bei dem, was ohne Beziehungen nicht sichtbar wäre; am Treffer steht `ersetzt_durch: <id>` bzw. `beleg_fuer: <id>`, der Hook-Kontext nennt es. Ketten A ← B ← C: nur der
   neueste, Zyklen werden ignoriert. Fragen nach der Vergangenheit („früher“, „damals“, „ursprünglich“, „was war geplant“, ein Datum
-  vor dem Ersatz) bekommen weder Abzug noch Voranstellung. Die Art **„Ablauf“** (nur wenn die Option in der Datenbank schon da ist,
+  am oder vor dem Tag des Ersatzes, auch „TT.MM.“ ohne Jahr) bekommen weder Abzug noch Voranstellung. Die Art **„Ablauf“** (nur wenn die Option in der Datenbank schon da ist,
   Saga legt nichts an) altert nicht (`ablauf_frisch`) und bekommt bei einem Handlungssatz („Ich will jetzt auf main pushen“, „Prüfe mal
-  …“, Deutsch und Englisch, feste Wortliste ohne Modell) einen Zuschlag `ablauf_bonus` (Standard 0,15; 0 = aus). Alle vier Werte
+  …“, Deutsch und Englisch, feste Wortliste ohne Modell) einen Zuschlag `ablauf_bonus` (Standard 0,15; 0 = aus). Alle fünf Werte (mit `ersetzt_rel_min`)
   sind je Konto einstellbar (`memory.weights`, `recall_eval`-`gewichte`). Ohne Kanten und ohne Einträge der Art „Ablauf“ bleibt
   das Ranking bit-gleich. MCP: `update_row` und `remember` nennen die neuen Parameter (Werkzeugliste und Goldvorlage neu erzeugt).
   Vertrag: docs/MEMORY.md 4.6.

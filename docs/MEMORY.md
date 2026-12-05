@@ -260,7 +260,7 @@ Erinnerung): Kosinus relevant Median 0,60 (5 % unter 0,46), irrelevant Median 0,
 0,50 (Spec-Startwert) ließ nur 41 % der Erwartungen unter die ersten 5, **0,375: 95 %** (0,17 Fehltreffer je Frage).
 `memory.weights`: Gewichte 0…2, Schwellen 0…1 (auch `spec_min`, `spec_abzug`, `rel_gap`, `dauer_max`, `dauer_notbremse`,
 `dauer_notbremse_nutzen`, `dauer_rel_frei`, `dauer_bester_frei` (ab 0,5 = an), `enth_rel`, `enth_score`, `enth_spec`; `spec_full` 0,01…1), `half_life_days` und `dauer_half_life_days` 1…3650,
-`dauer_q_frei`, `dauer_q_voll`, `dauer_ein_min` 0…10000. 3123: `ersetzt_faktor`, `beleg_faktor`, `ablauf_bonus`, `ablauf_frisch` 0…1 (§4.6). Das frühere `dauer_frei` (Ring-Abzug bis 2807 B3) wird still ignoriert. Ausgegebene Zahlen auf 4 Stellen gerundet
+`dauer_q_frei`, `dauer_q_voll`, `dauer_ein_min` 0…10000. 3123: `ersetzt_faktor`, `beleg_faktor`, `ablauf_bonus`, `ablauf_frisch`, `ersetzt_rel_min` 0…1 (§4.6). Das frühere `dauer_frei` (Ring-Abzug bis 2807 B3) wird still ignoriert. Ausgegebene Zahlen auf 4 Stellen gerundet
 (sortiert wird ungerundet). Valenz/Erregung fließen (noch) nicht ein.
 
 ### 4.3 Zähler und Spiegelung
@@ -340,15 +340,27 @@ Papierkorb, archiviert, gelöscht) stören nicht – recall zählt nur lebende Z
 **recall:**
 - Eine Erinnerung mit lebendem Nachfolger (neuester über alle Ketten A ← B ← C, höchste ID; Zyklen: keine Aussage, kein Abzug) bekommt
   den Faktor `ersetzt_faktor` (0,6) auf den Score, ein Beleg `beleg_faktor` (0,7); beides sind flache Faktoren am Ende des Scores
-  (`gruende.ersetzt` bzw. `gruende.beleg` = 1). Steht ein solcher Treffer unter den Treffern, kommt sein **Nachfolger** bzw. die **Regel**
-  (bei ersetzter Regel deren neuester Nachfolger) davor – auch wenn sie selbst unter den Toren lagen (dann mit ihrer echten rel, ohne
-  `schwach`). Drückt der Abzug die alte Erinnerung erst unter die Schwelle, kommt ihr Nachfolger trotzdem (nach dem Score der alten
-  ohne Abzug eingeordnet). Am Treffer: `ersetzt_durch: <id>` bzw. `beleg_fuer: <id>`; der Hook-Kontext schreibt
-  „[ersetzt durch id N]“ / „[Beleg für id N]“. Die Antwort hat weiter höchstens `limit` Einträge (die Vorangestellten gehen vor).
+  (`gruende.ersetzt` bzw. `gruende.beleg` = 1).
+- **Der Nachfolger muss zur Frage passen (`ersetzt_rel_min`):** Abzug und Einblendung gelten nur, wenn die rel des Nachfolgers zur Frage
+  mindestens `ersetzt_rel_min` erreicht (Standard 0 = `rel_min` bzw. `rel_min_trgm` der Suche). Passt er nicht, betrifft die Frage den
+  nicht ersetzten Teil der alten Erinnerung (teilweiser Ersatz): kein Abzug, keine Einblendung, kein Marker. Bei mehreren Nachfolgern
+  zählt der neueste, der zur Frage passt. **Abweichung vom Ticket:** Dort sollte der Nachfolger auch eingeblendet werden, wenn er selbst
+  unter den Toren lag. Das gilt jetzt nur noch für die Score-Tore; die Relevanz zur Frage ist Pflicht (sonst verdrängten Nachfolger zu
+  anderen Themen passende Treffer und ein teilweiser Ersatz verlor Wissen). Für Belege bleibt es beim Ticket: die Regel kommt immer.
+- **Einblendung nur bei sichtbarem Vorgänger:** Der Nachfolger bzw. die Regel (bei ersetzter Regel deren neuester Nachfolger) kommt
+  **davor**, aber nur, wenn die alte Erinnerung (der Beleg) ohne den Abzug in der sichtbaren Trefferliste gestanden hätte – nach allen
+  Toren, Enthaltung und Kappung auf `limit`. Fällt sie erst durch den Abzug heraus, nimmt der Nachfolger ihren Platz ein (nach dem Score
+  der alten ohne Abzug eingeordnet); stand sie auch ohne Abzug nicht in der Liste, kommt nichts. Der Nachfolger wird mit seiner echten rel
+  bewertet. Am Treffer: `ersetzt_durch: <id>` bzw. `beleg_fuer: <id>`; der Hook-Kontext schreibt „[ersetzt durch id N]“ / „[Beleg für id N]“.
+- **Kürzung:** Die Antwort hat weiter höchstens `limit` Einträge. Vorangestellte Nachfolger/Regeln fallen nie weg; gekürzt wird von hinten
+  zuerst bei Einträgen, die ohne die Beziehungen nicht sichtbar gewesen wären, dann bei den abgewerteten Vorgängern selbst, erst zuletzt
+  bei einem normalen Treffer. Ein Nachfolger verdrängt so nie einen Treffer, der auch ohne Kanten sichtbar wäre (außer seinen Vorgänger).
 - Nie eingeblendet werden Schnappschüsse, Tageszusammenfassungen und sensible Zeilen (dann gilt die alte als nicht ersetzt).
 - **Ausnahme Vergangenheit:** Wörter wie früher, ursprünglich, damals, vorher, zuvor, einst, ehemals, „was war geplant“, „wie war es
   damals“, originally, formerly, back then … in der Frage → weder Abzug noch Voranstellung. Steht in der Frage ein Datum (JJJJ-MM-TT,
-  TT.MM.JJJJ, „Monat JJJJ“) vor dem Datum (Spalte „Datum“, sonst Anlegezeit) des ersetzenden Eintrags, gilt dasselbe für diese Erinnerung.
+  TT.MM.JJJJ, „Monat JJJJ“, auch „TT.MM.“ ohne Jahr – dann das jüngste solche Datum nicht nach jetzt), das **am oder vor dem Tag** des
+  ersetzenden Eintrags liegt (Spalte „Datum“, sonst Anlegezeit; tagesgenau, der Tag des Ersatzes zählt noch als „damals“), gilt dasselbe
+  für diese Erinnerung.
 - Ohne Kanten im Konto kostet recall eine zusätzliche Abfrage (leere `mem_bezug`) und liefert bit-gleich wie vorher.
 
 **Art „Ablauf“** (Grundregeln fürs Handeln; die Option muss in der Auswahl-Spalte „Art“ schon stehen – Saga legt sie nie an, `remember`
