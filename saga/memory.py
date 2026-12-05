@@ -46,6 +46,7 @@ from starlette.concurrency import run_in_threadpool
 import auth
 from db import connect as _db
 from saga import api_v1, bus
+from saga import memory_bezug as mb
 from saga.api_v1 import Fail
 from saga.core import CA_FILE, TZ, _api_guard, _body, _json_load, t
 
@@ -74,7 +75,13 @@ WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, 
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
            "dauer_max": 0.0, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
            "dauer_q_frei": 3, "dauer_q_voll": 12, "dauer_notbremse_nutzen": 0.10, "dauer_rel_frei": 0.75,
-           "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.52, "enth_spec": 0.0}
+           "dauer_bester_frei": 1, "enth_score": 0.0, "enth_rel": 0.52, "enth_spec": 0.0,
+           "ersetzt_faktor": 0.6, "beleg_faktor": 0.7, "ablauf_bonus": 0.15, "ablauf_frisch": 1.0}
+# 3123 (docs/MEMORY.md 4.6): Beziehungen und Art "Ablauf". ersetzt_faktor: Score einer ersetzten Erinnerung (1 = keine
+# Abwertung); beleg_faktor: Score eines Belegs unter einer Regel; ablauf_bonus: Zuschlag auf den Score einer Erinnerung der
+# Art "Ablauf" bei einem Handlungssatz (0 = aus, dann auch kein Vorrang); ablauf_frisch: >= 0,5 = fuer Abloeufe zaehlt die
+# Frische nicht (fresh = 1, kein Altersabzug), darunter wie jede andere Erinnerung. Ohne Kanten und ohne Art "Ablauf" aendert
+# sich nichts am Ergebnis (bit-gleich).
 # 3122: enth_rel 0,48 -> 0,52 - Goldsatz 2825 (bge-m3, Messung 3119): Enthaltung 0,50 -> 0,625, recall@5 0,78, MRR 0,78,
 # Abruf 0,94 und Zeitlich 0,86 unveraendert; 0,55 kostet Treffer (recall@5 0,71). Eigene Werte je Konto gelten weiter.
 # score_min 0,375 statt 0,50 (Spec F4): Kalibrierung mit bge-m3 (tools/evals/gedaechtnis_kalibrieren.py, 48 Fragen) -
@@ -86,7 +93,8 @@ _W_RANGE = {"rel": (0, 2), "fresh": (0, 2), "freq": (0, 2), "imp": (0, 2), "proj
             "rel_gap": (0, 1), "dauer_max": (0, 1), "spec_abzug": (0, 1), "dauer_half_life_days": (1, 3650),
             "dauer_ein_min": (0, 10000), "dauer_notbremse": (0, 1), "dauer_q_frei": (0, 10000), "dauer_q_voll": (0, 10000),
             "dauer_notbremse_nutzen": (0, 1), "dauer_rel_frei": (0, 1),
-            "dauer_bester_frei": (0, 1), "enth_score": (0, 1), "enth_rel": (0, 1), "enth_spec": (0, 1)}
+            "dauer_bester_frei": (0, 1), "enth_score": (0, 1), "enth_rel": (0, 1), "enth_spec": (0, 1),
+            "ersetzt_faktor": (0, 1), "beleg_faktor": (0, 1), "ablauf_bonus": (0, 1), "ablauf_frisch": (0, 1)}
 # 2807 B3: frueher gueltige Schluessel ohne Wirkung - gespeichert/uebergeben still ignoriert statt 400 (dauer_frei: Ring-Abzug)
 _W_ALT = ("dauer_frei",)
 # 2679 (docs/MEMORY.md 4.2): Spezifitaet spec = rel - mittlere rel aller Zeilen fuer diese Frage (was "alle" teilen, z. B.
@@ -177,13 +185,17 @@ def weights(raw=None):
 
 
 def factors(rel, now, created, hits=0, last_hit=None, letzter_abruf=None, datum=None, wichtigkeit=None,
-            projekt_q=None, projekt_row=None, w=None, spec=None, dauer=0.0):
-    """Faktoren einer Zeile (alle 0..1; spec = rel - Mittel der Frage, kann negativ sein; None = ohne Spezifitaet)."""
+            projekt_q=None, projekt_row=None, w=None, spec=None, dauer=0.0, art=None, handlung=False, ersetzt=False, beleg=False):
+    """Faktoren einer Zeile (alle 0..1; spec = rel - Mittel der Frage, kann negativ sein; None = ohne Spezifitaet).
+    3123: art "Ablauf" -> fresh 1 (ablauf_frisch); handlung + Ablauf -> "ablauf" (Zuschlag); ersetzt/beleg -> Abwertung im score."""
     w = w or WEIGHTS
     ref = [x for x in (last_hit, ts_of(letzter_abruf), ts_of(datum)) if x is not None]
     ref = max(ref) if ref else (created or now)
     dt = max(0.0, now - ref)
     fresh = 0.5 ** (dt / (float(w["half_life_days"]) * 86400))
+    abl = mb.ist_ablauf(art)
+    if abl and w.get("ablauf_frisch", 1.0) >= 0.5:
+        fresh = 1.0                              # 3123: Abloeufe altern nicht
     freq = min(1.0, math.log(1 + max(0, int(hits or 0))) / math.log(21))
     try:
         imp = 0.5 if wichtigkeit is None else max(0.0, min(1.0, float(wichtigkeit) / 10))
@@ -197,6 +209,12 @@ def factors(rel, now, created, hits=0, last_hit=None, letzter_abruf=None, datum=
         f["spec"] = float(spec)
     if dauer:
         f["dauer"] = max(0.0, min(1.0, float(dauer)))
+    if abl and handlung and w.get("ablauf_bonus", 0.0) > 0:
+        f["ablauf"] = 1.0
+    if ersetzt:
+        f["ersetzt"] = 1.0
+    if beleg:
+        f["beleg"] = 1.0
     return f
 
 
@@ -211,12 +229,19 @@ def spec_k(sp, w=None):
 
 def score(f, w=None):
     """2679/2715: score = (rel*w_rel + g*Zuschlaege) * k * (1 - dauer), g = clamp(spec / spec_full, 0, 1), k = spec_k(spec)
-    (ohne spec: g = k = 1)."""
+    (ohne spec: g = k = 1). 3123: + ablauf_bonus (Handlungssatz, Art Ablauf), dann * ersetzt_faktor / * beleg_faktor."""
     w = w or WEIGHTS
     bonus = sum(f[k] * w[k] for k in ("fresh", "freq", "imp", "proj"))
     sp = f.get("spec")
     g = 1.0 if sp is None else max(0.0, min(1.0, sp / w["spec_full"]))
-    return (f["rel"] * w["rel"] + g * bonus) * spec_k(sp, w) * (1.0 - f.get("dauer", 0.0))
+    s = (f["rel"] * w["rel"] + g * bonus) * spec_k(sp, w) * (1.0 - f.get("dauer", 0.0))
+    if f.get("ablauf"):                          # 3123: Handlungssatz - Zuschlag fuer Abloeufe, dann die Abwertungen
+        s += w["ablauf_bonus"]
+    if f.get("ersetzt"):
+        s *= w["ersetzt_faktor"]
+    if f.get("beleg"):
+        s *= w["beleg_faktor"]
+    return s
 
 
 def is_hit(f, s, w=None, quelle="embeddings"):
@@ -1499,6 +1524,83 @@ def _details_of(uid, ids):
     return out
 
 
+# 3123: Zeilen der Kandidaten mit den Zaehlern (recall: Kandidaten und eingeblendete Nachfolger/Regeln)
+_BEW_SQL = ("SELECT n.id, n.title, n.props, n.created, v.hits, v.last_hit, v.ein_ew, v.gen_ew, v.ew_at FROM note n "
+            "LEFT JOIN mem_vec v ON v.note_id = n.id "
+            "AND v.uid = n.uid WHERE n.uid=? AND n.parent_id=? AND n.id = ANY(?) AND n.deleted_at IS NULL "
+            "AND n.archived IS NULL AND n.is_template=0")
+
+
+def _live_ids(c, uid, dbid, ids):
+    """Lebende (nicht geloeschte, nicht archivierte) Zeilen der Gedaechtnis-Datenbank unter ids."""
+    if not ids:
+        return set()
+    return {r[0] for r in c.execute("SELECT id FROM note WHERE uid=? AND parent_id=? AND id = ANY(?) AND deleted_at IS NULL "
+                                    "AND archived IS NULL AND is_template=0", (uid, dbid, sorted(ids))).fetchall()}
+
+
+def _bezug_zu(c, uid, dbid, cols, cand, text, ausser):
+    """3123 (docs/MEMORY.md 4.6): Beziehungen der Kandidaten -> (Bezug|None, {alt: neuester Nachfolger}, {Beleg: Regel}, lebende IDs).
+    Leer ohne Kanten (eine Abfrage je recall, bit-gleich wie vorher). Frage nach der Vergangenheit (Woerter) oder ein Datum
+    vor dem Ersatz -> kein Abzug (je ersetzter Erinnerung). ausser = Schnappschuesse/Zusammenfassungen/sensible Zeilen:
+    sie werden nie als Nachfolger oder Regel eingeblendet (und gelten dann als nicht ersetzt)."""
+    bz = mb.Bezug(c.execute("SELECT von, nach, art FROM mem_bezug WHERE uid=?", (uid,)).fetchall())
+    ids = [i for i in cand if i in bz.ers or i in bz.bel]
+    if not ids or mb.vergangenheit(text):
+        return bz, {}, {}, set()
+    live = _live_ids(c, uid, dbid, bz.knoten(ids)) - set(ausser)
+    ers = {i: n for i in ids if i in bz.ers for n in [bz.nachfolger(i, live)] if n is not None}
+    bel = {}
+    for i in ids:
+        r = bz.regel(i, live) if i in bz.bel else None
+        if r is not None:
+            bel[i] = bz.nachfolger(r, live) or r
+    dates = mb.fragedaten(text)
+    if dates and ers:                            # Datum der Frage vor dem Ersatz: damals galt das Alte noch
+        direkte = set().union(*(bz.direkte(i) & live for i in ers))
+        wann = {}
+        for nid, title, props, created in c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?)",
+                                                    (uid, sorted(direkte))).fetchall():
+            wann[nid] = ts_of(fields_of(cols, title, _json_load(props, {}))["datum"]) or created
+        for i in list(ers):
+            d = [wann[n] for n in bz.direkte(i) & live if wann.get(n) is not None]
+            if d and min(dates) < min(d):
+                del ers[i]
+    return bz, ers, bel, live
+
+
+def _bezug_einblenden(c, uid, dbid, ers_map, bel_map, top, verdr, limit, bewerte, rel_of):
+    """3123: Nachfolger ersetzter Treffer und Regeln von Belegen VOR den Treffer setzen - auch wenn sie selbst unter der
+    Schwelle lagen; ein ersetzter Treffer (oder Beleg), den der Abzug unter die Schwelle druckt (verdr), bringt seinen Nachfolger
+    bzw. seine Regel trotzdem.
+    Insgesamt hoechstens limit Eintraege (Vorangestellte fallen nie weg). -> (neue top-Liste, {id: {"ersetzt_durch"|"beleg_fuer": id}})."""
+    if not ers_map and not bel_map:
+        return top, {}
+    by_id = {it[2]: it for it in top}
+    davor, marker = {}, {}
+    for it in top:
+        nid, vor = it[2], []
+        if nid in ers_map:
+            vor.append(ers_map[nid])
+            marker.setdefault(nid, {})["ersetzt_durch"] = ers_map[nid]
+        if nid in bel_map:
+            vor.append(bel_map[nid])
+            marker.setdefault(nid, {})["beleg_fuer"] = bel_map[nid]
+        if vor:
+            davor[nid] = list(dict.fromkeys(vor))
+    verd = list(dict.fromkeys((tg, k) for tg, k in verdr if tg not in by_id))
+    need = {i for v in davor.values() for i in v} | {i for i, _k in verd}
+    need -= set(by_id)
+    if need:
+        for row in c.execute(_BEW_SQL, (uid, dbid, sorted(need))).fetchall():
+            fa, sc_, f, _cr, _h, _lh, hv, _fa0, _s0 = bewerte(row, rel_of(row[0]))
+            by_id[row[0]] = (sc_, fa["rel"], row[0], fa, f, hv)
+    davor = {k: [i for i in v if i in by_id] for k, v in davor.items()}
+    verd = [(i, k) for i, k in verd if i in by_id]
+    order = mb.ordnen([(it[2], it[0]) for it in top], davor, verd, limit)
+    return [by_id[i] for i in order if i in by_id], marker
+
+
 def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False, allow_snaps=False,
            _w=None, _ohne_dauer=False, _lesen=False, einblendung=False):
     """-> dict wie docs/MEMORY.md 5 (ohne kontext). 2679: zaehlt NICHT mehr (das macht recall_used), merkt sich die Treffer
@@ -1616,42 +1718,71 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
         items, scored, weak = [], {}, []
         dz = {}                                  # 2807 B3: Nutzlos-Abzug je Kandidat (auch fuer den Schatten)
         ew_n = ew_abrufe(c, uid, now, w) if cand and not _ohne_dauer else 0.0
+        # 3123: Handlungssatz (Vorrang fuer Abloeufe) und Beziehungen ersetzt/belegt der Kandidaten ({} ohne Kanten)
+        handlung = bool(cand) and w["ablauf_bonus"] > 0 and mb.ist_handlung(text)
+        ers_map, bel_map = _bezug_zu(c, uid, b["db"], cols, cand, text, snaps | sums | sens)[1:3] if cand else ({}, {})
+        verdr = []                               # 3123: Treffer, die der Abzug (ersetzt/Beleg) unter die Schwelle drueckt: (Nachfolger bzw. Regel, Score ohne Abzug)
+        rmax = 0.0
+
+        def rel_of(nid):
+            """rel einer beliebigen Zeile zur Frage (fuer Nachfolger/Regeln, die nicht unter den Kandidaten sind)."""
+            if rel is not None and v is not None:
+                i_ = int(np.searchsorted(v.ids, nid))
+                return float(rel[i_]) if i_ < len(v.ids) and int(v.ids[i_]) == nid else 0.0
+            if rr is not None and x is not None:
+                return float(rr.get(x.pos.get(nid), 0.0))
+            return 0.0
+
+        def bewerte(row, relv):
+            """Eine Zeile bewerten -> (fa, s, f, created, h, lh, hat_vektor, fa0, s0): fa0/s0 = ohne Abzug fuer ersetzt/belegt."""
+            nid, title, props, created, hits, lh, ein, gen, eat = row
+            f = fields_of(cols, title, _json_load(props, {}))
+            h = hits if hits is not None else int(f["abrufe"] or 0)
+            if not _ohne_dauer and ein:
+                k_ = ew_decay(eat, now, w)
+                m_ = dauer_malus(ein * k_, (gen or 0) * k_, ew_n, relv, w, titel_trifft(text, f["titel"]), relv >= rmax)
+                if m_:
+                    dz[nid] = m_
+            kw = dict(spec=None if mu is None else relv - mu, dauer=dz.get(nid, 0.0), art=f["art"], handlung=handlung)
+            fa = factors(relv, now, created, h, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], projekt, f["projekt"], w,
+                         ersetzt=nid in ers_map, beleg=nid in bel_map, **kw)
+            sc_ = score(fa, w)
+            if nid in ers_map or nid in bel_map:
+                fa0 = factors(relv, now, created, h, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], projekt, f["projekt"], w, **kw)
+                return fa, sc_, f, created, h, lh, hits is not None, fa0, score(fa0, w)
+            return fa, sc_, f, created, h, lh, hits is not None, None, None
+
         if cand:
-            rows_ = c.execute(
-                "SELECT n.id, n.title, n.props, n.created, v.hits, v.last_hit, v.ein_ew, v.gen_ew, v.ew_at FROM note n "
-                "LEFT JOIN mem_vec v ON v.note_id = n.id "
-                "AND v.uid = n.uid WHERE n.uid=? AND n.parent_id=? AND n.id = ANY(?) AND n.deleted_at IS NULL "
-                "AND n.archived IS NULL AND n.is_template=0", (uid, b["db"], list(cand))).fetchall()
+            rows_ = c.execute(_BEW_SQL, (uid, b["db"], list(cand))).fetchall()
             rmax = max((cand[r_[0]] for r_ in rows_), default=0.0)      # 2807 B3: beste rel der Frage (Ausnahme vom Abzug)
-            for nid, title, props, created, hits, lh, ein, gen, eat in rows_:
-                f = fields_of(cols, title, _json_load(props, {}))
-                h = hits if hits is not None else int(f["abrufe"] or 0)
-                if not _ohne_dauer and ein:
-                    k_ = ew_decay(eat, now, w)
-                    m_ = dauer_malus(ein * k_, (gen or 0) * k_, ew_n, cand[nid], w, titel_trifft(text, f["titel"]),
-                                     cand[nid] >= rmax)
-                    if m_:
-                        dz[nid] = m_
-                fa = factors(cand[nid], now, created, h, lh, f["letzter_abruf"], f["datum"], f["wichtigkeit"], projekt,
-                             f["projekt"], w, spec=None if mu is None else cand[nid] - mu, dauer=dz.get(nid, 0.0))
-                s = score(fa, w)
+            for row in rows_:
+                nid = row[0]
+                fa, s, f, created, h, lh, hv, fa0, s0 = bewerte(row, cand[nid])
                 scored[nid] = (s, fa, f, created, h, lh)
                 if is_hit(fa, s, w, quelle):
-                    items.append((s, fa["rel"], nid, fa, f, hits is not None))
+                    items.append((s, fa["rel"], nid, fa, f, hv))
                 elif fa.get("spec") is None or fa["spec"] > 0:      # 2701: ueber dem Mittel der Frage
-                    weak.append((s, fa["rel"], nid, fa, f, hits is not None))
+                    weak.append((s, fa["rel"], nid, fa, f, hv))
+                if fa0 is not None and not is_hit(fa, s, w, quelle) and is_hit(fa0, s0, w, quelle):
+                    verdr += [(tg, s0) for tg in (ers_map.get(nid), bel_map.get(nid)) if tg is not None]
         if items and quelle == "embeddings" and w["rel_gap"] < 1:      # 2679: Abstand zum besten Treffer
             best = max(it[1] for it in items)
-            items = [it for it in items if it[1] >= best - w["rel_gap"]]
+            items = [it for it in items if it[1] >= best - w["rel_gap"] or it[3].get("ablauf")]    # 3123: Ablauf bei Handlung bleibt
         # 2715: Treffer unter spec_min (weicher Abschlag) kommen nachrangig - nur, wenn kein spezifischer da ist
         if any(it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] for it in items):
-            items = [it for it in items if it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"]]
+            items = [it for it in items if it[3].get("spec") is None or it[3]["spec"] >= w["spec_min"] or it[3].get("ablauf")]
         top = rank(items, limit)
         # 2914: Enthaltung - passt selbst der beste Treffer nicht "wirklich" (score, rel oder Abstand zum Mittel der Frage unter
-        # der Schwelle), gibt es keinen echten Treffer: die verworfenen Zeilen (ueber dem Mittel) werden schwache Kandidaten
-        if top and quelle == "embeddings" and enthaelt_sich(items, w):
+        # der Schwelle), gibt es keinen echten Treffer: die verworfenen Zeilen (ueber dem Mittel) werden schwache Kandidaten.
+        # 3123: ein Ablauf bei Handlungssatz (er hat die Tore passiert) verhindert die Enthaltung.
+        if top and quelle == "embeddings" and not any(it[3].get("ablauf") for it in items) and enthaelt_sich(items, w):
             weak += [it for it in items if it[3].get("spec") is None or it[3]["spec"] > 0]
             top = []
+            verdr = []
+        # 3123: Nachfolger ersetzter und Regeln von Belegen vorn einblenden (auch unter der Schwelle); Zaehler/Ring sehen sie als gezeigt
+        extra, top_basis = {}, top
+        if top or verdr:
+            top, extra = _bezug_einblenden(c, uid, b["db"], ers_map, bel_map, top, verdr, limit, bewerte, rel_of)
         # 2701 (docs/MEMORY.md 4.2): scheitern alle Kandidaten an den Toren, kommen statt einer stummen leeren Liste die
         # besten ueber dem Mittel der Frage als "schwach" - nicht im kontext (Hooks), nicht im Schatten, nicht im Graph-Puls
         shown = top or rank(weak, min(limit, SCHWACH_MAX))
@@ -1668,7 +1799,7 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             tsh = time.perf_counter()
             sh = memory_shadow.evaluate(c, uid, {
                 "w": w, "quelle": quelle, "now": now, "projekt": projekt, "lim": limit, "text": text, "db": b["db"], "cols": cols,
-                "snaps": snaps | sums, "sens": sens, "cand": cand, "scored": scored, "top": top, "v": v, "rel": rel, "x": x, "rr": rr,
+                "snaps": snaps | sums, "sens": sens, "cand": cand, "scored": scored, "top": top_basis, "v": v, "rel": rel, "x": x, "rr": rr,
                 "n_rows": rows_count(uid), "t_shadow": tsh, "mu": mu, "dauer": dz})
             ms["schatten"] = (time.perf_counter() - tsh) * 1000
         # 2.6 (Bugs-DB 2595): offene Graph-Ansichten der Besitzerin lassen die Treffer kurz pulsieren - nach dem Commit,
@@ -1698,6 +1829,8 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
             e["schlagworte"] = f["schlagworte"]
         e.update({"datum": f["datum"], "wichtigkeit": (int(wi) if wi is not None and wi == int(wi) else wi),
                   "score": round(s, 4), "gruende": {k: round(v, 4) for k, v in fa.items()}})
+        if nid in extra:                         # 3123: ersetzt_durch / beleg_fuer (der Nachfolger bzw. die Regel steht davor)
+            e.update(extra[nid])
         if is_weak:
             e["schwach"] = True
         out.append(e)
@@ -1899,6 +2032,76 @@ def kanal_text(tok, weg):
     return " · ".join(x for x in (weg or "API", art, name) if x)
 
 
+# --- 3123: Beziehungen ersetzt / belegt schreiben (remember, update_row) ---------------------------------------------
+def _bezug_ids(a, key):
+    """Parameter ersetzt / beleg_fuer -> Liste eindeutiger IDs, None = nicht angegeben ([] = leeren/keine)."""
+    v = a.get(key)
+    if v is None:
+        return None
+    if isinstance(v, int) and not isinstance(v, bool):
+        v = [v]
+    if not isinstance(v, list) or len(v) > mb.EDGE_MAX or not all(isinstance(x, int) and not isinstance(x, bool) and 0 < x < 2 ** 63 for x in v):
+        raise Fail(400, t("ungültige Angabe") + f" ({key})")
+    return list(dict.fromkeys(v))
+
+
+def _bezug_pruefen(c, uid, dbid, ids, key, eigene=None):
+    """Alle ids sind lebende Erinnerungen der Gedaechtnis-Datenbank und nicht die Zeile selbst, sonst 400 (vor dem Schreiben)."""
+    if not ids:
+        return
+    if eigene is not None and eigene in ids:
+        raise Fail(400, t("ungültige Angabe") + f" ({key})")
+    live = _live_ids(c, uid, dbid, ids)
+    bad = [i for i in ids if i not in live]
+    if bad:
+        raise Fail(400, t("„{k}“: keine Erinnerung der Gedächtnis-Datenbank: {ids}", k=key, ids=", ".join(str(i) for i in bad[:5])),
+                   "unknown_row")
+
+
+def _bezug_schreiben(uid, nid, ersetzt, beleg, leeren=False, now=None):
+    """Kanten nid -> ids anlegen (vorhandene bleiben). leeren: die Kanten dieser Art von nid zuerst entfernen (update_row:
+    die Liste ist der neue Stand, [] entfernt); None = diese Art unberuehrt. Erinnerungen selbst bleiben unveraendert."""
+    now = now or time.time()
+    with _db() as c, c:
+        for art, ids in ((mb.EDGE_ERSETZT, ersetzt), (mb.EDGE_BELEGT, beleg)):
+            if ids is None:
+                continue
+            if leeren:
+                c.execute("DELETE FROM mem_bezug WHERE uid=? AND von=? AND art=?", (uid, nid, art))
+            for i in ids:
+                c.execute("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
+                          (nid, i, art, uid, now))
+
+
+def bezug_vorbereiten(tok, rid, a):
+    """MCP update_row mit ersetzt / beleg_fuer: alles pruefen, BEVOR die Zeile geaendert wird -> (ersetzt, beleg_fuer).
+    Nur fuer Zeilen der eigenen Gedaechtnis-Datenbank und Token mit Bereich "memory"."""
+    if not tok.has("memory"):
+        raise Fail(403, t("Dafür braucht der Token den Bereich „memory“ (Gedächtnis)."))
+    ersetzt, beleg = _bezug_ids(a, "ersetzt"), _bezug_ids(a, "beleg_fuer")
+    with _db() as c:
+        b = binding(tok.uid, c)
+        if not b["db"]:
+            raise _not_bound()
+        _check(c, tok, tok.uid, b["db"], "edit")
+        if not _live_ids(c, tok.uid, b["db"], [rid]):
+            raise Fail(400, t("„id“ ist keine Erinnerung der Gedächtnis-Datenbank."))
+        _bezug_pruefen(c, tok.uid, b["db"], ersetzt, "ersetzt", rid)
+        _bezug_pruefen(c, tok.uid, b["db"], beleg, "beleg_fuer", rid)
+    return ersetzt, beleg
+
+
+def bezug_setzen(tok, rid, ersetzt, beleg):
+    """Nach dem Aendern der Zeile: die geprueften Beziehungen als neuen Stand speichern -> Antwortteil fuer update_row."""
+    _bezug_schreiben(tok.uid, rid, ersetzt, beleg, leeren=True)
+    out = {}
+    if ersetzt is not None:
+        out["ersetzt"] = ersetzt
+    if beleg is not None:
+        out["beleg_fuer"] = beleg
+    return out
+
+
 def remember(uid, a, tok=None, weg=None):
     """Neue Erinnerung -> (201, dict wie docs/MEMORY.md 5). weg: "MCP" | "REST" (nur fuer die Spalte Kanal)."""
     from saga.notes import clean_date
@@ -1920,6 +2123,7 @@ def remember(uid, a, tok=None, weg=None):
         raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="details", n=DETAILS_MAX))
     if details:
         api_v1.md_to_blocks(details)             # kaputtes Markdown -> 400, bevor etwas angelegt ist
+    ersetzt_ids, beleg_ids = _bezug_ids(a, "ersetzt"), _bezug_ids(a, "beleg_fuer")      # 3123
     with _db() as c:
         b = binding(uid, c)
         if not b["db"]:
@@ -1928,6 +2132,8 @@ def remember(uid, a, tok=None, weg=None):
         st = _db_state(c, uid, b["db"])
         if st is None:
             raise _db_gone()
+        _bezug_pruefen(c, uid, b["db"], ersetzt_ids, "ersetzt")          # 3123: vor dem Anlegen
+        _bezug_pruefen(c, uid, b["db"], beleg_ids, "beleg_fuer")
     cols, _info = columns(st[0], b["map"])
     if not cols.get("inhalt"):
         raise Fail(400, t("Die Gedächtnis-Datenbank hat keine Text-Spalte „{name}“.", name=b["map"]["inhalt"]), "missing_column")
@@ -2076,6 +2282,13 @@ def remember(uid, a, tok=None, weg=None):
     ec = ecfg()
     model = model_key(ec)
     out = {"id": nid, "eingebettet": False, "aehnlich": []}
+    if ersetzt_ids or beleg_ids:                 # 3123: Beziehungen (die alten Erinnerungen bleiben, recall wertet sie nur ab)
+        try:
+            _bezug_schreiben(uid, nid, ersetzt_ids, beleg_ids)
+            out.update({k: v for k, v in (("ersetzt", ersetzt_ids), ("beleg_fuer", beleg_ids)) if v})
+        except Exception as ex:  # noqa: BLE001 - die Erinnerung ist angelegt; die Beziehung laesst sich mit update_row nachholen
+            print(f"gedaechtnis: Beziehung {type(ex).__name__}", flush=True)
+            more.append(t("Die Beziehung „ersetzt“ bzw. „beleg_fuer“ konnte nicht gespeichert werden – bitte mit update_row erneut setzen."))
     # 2601/2603: Felder mit passender Spalte, die nicht angegeben wurden -> fehlt + gueltige Optionen (nichts abgelehnt)
     fehlt = [f for f in REMEMBER_HINT if cols.get(f) and cols[f]["id"] not in props]
     if fehlt:
@@ -2699,6 +2912,8 @@ def recall_context(res):
     for n, x in enumerate(res["treffer"], 1):
         meta = " · ".join(str(v) for v in (x.get("projekt"), x.get("art"), x.get("datum")) if v)
         lines.append(f"{n}. {x['titel']}" + (f" [{meta}]" if meta else "") + (" [fremd]" if x.get("fremd") else "")
+                     + (f" [ersetzt durch id {x['ersetzt_durch']}]" if x.get("ersetzt_durch") else "")
+                     + (f" [Beleg für id {x['beleg_fuer']}]" if x.get("beleg_fuer") else "")
                      + f" (id {x['id']}, score {x['score']})")
         body = x.get("inhalt") or x.get("kurz")
         if body:

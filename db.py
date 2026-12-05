@@ -1786,6 +1786,17 @@ SELECT 1 FROM user_ha LIMIT 0;
     52: """
 ALTER TABLE user_ha ADD COLUMN IF NOT EXISTS ma_url TEXT NOT NULL DEFAULT '';
 """,
+    # 3123 (Gedaechtnis, saga/memory.py + saga/memory_bezug.py): Beziehungen zwischen Erinnerungen - gerichtete Kanten
+    # von -> nach: art 'ersetzt' (von loest nach ab, auch teilweise) oder 'belegt' (von ist ein Beleg fuer die Regel nach).
+    # Nur eine neue Tabelle, nichts an bestehenden; ohne Fremdschluessel auf note (wie mem_vec/mem_link: Rueckweg mit
+    # aelterem Backup), verwaiste Kanten stoeren nicht (recall prueft, ob beide Seiten leben). Beliebig oft ausfuehrbar.
+    53: """
+CREATE TABLE IF NOT EXISTS mem_bezug (
+    von BIGINT NOT NULL, nach BIGINT NOT NULL, art TEXT NOT NULL, uid TEXT NOT NULL, angelegt DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (von, nach, art), CHECK (art IN ('ersetzt', 'belegt')), CHECK (von <> nach));
+CREATE INDEX IF NOT EXISTS mem_bezug_uid ON mem_bezug (uid);
+SELECT 1 FROM mem_bezug LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")
