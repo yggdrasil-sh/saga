@@ -879,7 +879,7 @@
     var sti = block(T('Stimme'), false, function (b) { stimme(b, dev.id); });
     var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id); });
     var ly = block(T('Layout'), false, function (b) { layoutEditor(b, dev.id); });
-    [fr, as, sti, ho, nm, ha, ly].forEach(function (x) { c.appendChild(x.el); });
+    [fr, as, ho, nm, sti, ha, ly].forEach(function (x) { c.appendChild(x.el); });
     return c;
   }
 
