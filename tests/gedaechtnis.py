@@ -1805,13 +1805,16 @@ def part_userbackup_bezug():
         nmap = {1: ids2["Regel alt"], 2: ids2["Regel neu"], 3: alt}
         bad = {"mem_bezug": [{"von": 2, "nach": 1, "art": "kaputt"}, {"von": 2, "nach": 3, "art": "ersetzt"},
                              {"von": True, "nach": 1, "art": "ersetzt"}, {"von": 2, "nach": 2, "art": "ersetzt"},
-                             {"von": 2, "nach": 9, "art": "ersetzt"}, "x", {"von": 1, "nach": 2, "art": "belegt", "angelegt": float("inf")}]}
+                             {"von": 2, "nach": 9, "art": "ersetzt"}, "x", {"von": 1, "nach": 2, "art": "belegt", "angelegt": float("inf")},
+                             {"von": 2, "nach": 1, "art": "belegt", "angelegt": 10 ** 400}]}      # riesige Ganzzahl: kein OverflowError
         with db.connect() as c, c:
             n = userbackup._import_bezug(c, U2, bad, nmap, made, 1796515200.0)
             n0 = userbackup._import_bezug(c, U2, {"mem_bezug": "x"}, nmap, made, 1796515200.0)
         got = pg("SELECT angelegt FROM mem_bezug WHERE uid=? AND von=? AND nach=? AND art='belegt'", (U2, ids2["Regel alt"], ids2["Regel neu"]))
         ok("3123 Einspielen manipuliert: nur die gueltige Kante (angelegt unplausibel -> jetzt), nie auf Seiten anderer Konten",
-           n == 1 and n0 == 0 and got == [(1796515200.0,)] and not pg("SELECT 1 FROM mem_bezug WHERE uid=? AND nach=?", (U2, alt)), (n, got))
+           n == 2 and n0 == 0 and got == [(1796515200.0,)]
+           and pg("SELECT angelegt FROM mem_bezug WHERE uid=? AND von=? AND nach=? AND art='belegt'", (U2, ids2["Regel neu"], ids2["Regel alt"])) == [(1796515200.0,)]
+           and not pg("SELECT 1 FROM mem_bezug WHERE uid=? AND nach=?", (U2, alt)), (n, got))
     finally:
         import shutil
         shutil.rmtree(tmp, ignore_errors=True)

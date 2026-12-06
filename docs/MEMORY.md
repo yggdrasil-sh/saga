@@ -359,7 +359,8 @@ Papierkorb, archiviert, gelöscht) stören nicht – recall zählt nur lebende Z
 - **Ausnahme Vergangenheit:** Wörter wie früher, ursprünglich, damals, vorher, zuvor, einst, ehemals, „was war geplant“, „wie war es
   damals“, originally, formerly, back then … in der Frage → weder Abzug noch Voranstellung. Steht in der Frage ein Datum (JJJJ-MM-TT,
   TT.MM.JJJJ, „Monat JJJJ“; „TT.MM.JJ“ und „TT.MM.“ ohne Jahr nur mit einem Datumswort davor wie „am“, „vom“, „den“, Wochentag,
-  „Termin:“ – ohne Jahr nach der Zeitform der Frage: Vergangenheit („war“, „wurde“, „haben … gemacht“, „letzte“) das jüngste solche
+  „Termin:“ oder in Datumsschreibweise mit führender Null bzw. zweistelligem Tag wie „01.03.“, „24.12.“ – ohne Jahr nach der
+  Zeitform der Frage: Vergangenheit („war“, „wurde“, „haben … gemacht“, „letzte“) das jüngste solche
   Datum bis heute, Zukunft („wird“, „soll“, „geplant“, „nächste“) das nächste ab heute, sonst das nächstliegende; Versionsnummern wie
   „Saga 2.6.“, „Version 2.5.1“ oder „2.5.10“ zählen nicht), das **am oder vor dem Tag** des
   ersetzenden Eintrags liegt (Spalte „Datum“, sonst Anlegezeit; tagesgenau, der Tag des Ersatzes zählt noch als „damals“), gilt dasselbe

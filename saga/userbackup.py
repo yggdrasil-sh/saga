@@ -1261,7 +1261,7 @@ def _import_bezug(c, uid, data, nmap, made, now):
         if a is None or b is None or a == b or a not in made or b not in made:
             continue
         ang = x.get("angelegt")
-        ok_ang = isinstance(ang, (int, float)) and not isinstance(ang, bool) and math.isfinite(ang) and 0 < ang <= now + 86400
+        ok_ang = isinstance(ang, (int, float)) and not isinstance(ang, bool) and 0 < ang <= now + 86400 and math.isfinite(ang)
         c.execute("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
                   (a, b, x["art"], uid, float(ang) if ok_ang else now))
         n += 1

@@ -51,7 +51,8 @@ _D_MON = re.compile(r"(?<!\w)(" + "|".join(sorted(_MONATE, key=len, reverse=True
 # Versionsnummern ("Saga 2.6.", "Version 2.5.1", "v2.6.") sind keine Daten: Stichwort direkt davor (hoechstens ein Wort dazwischen)
 _VERSION_VOR = re.compile(r"(?<!\w)(?:version(?:en)?|release|saga|app|apps|update|build|patch|python|node|fedora|ios|ipados|macos"
                           r"|android|api|kernel|firmware|schema|migration|stufe|phase|ausgabe)\s+(?:\w+\s+)?$", re.I)
-# Kurzform ("TT.MM." und "TT.MM.JJ") nur mit Datumswort davor - ohne das ist "2.6." eher eine Versionsnummer
+# Kurzform ("TT.MM." und "TT.MM.JJ") nur mit Datumswort davor oder in Datumsschreibweise ("01.03.", "24.12.", _kein_datum) -
+# ohne das ist "2.6." eher eine Versionsnummer
 _DATUM_VOR = re.compile(r"(?<!\w)(?:(?:am|vom|zum|dem|den|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|heute|gestern"
                         r"|morgen|datum|termin|stichtag|frist|on)[,:]?|(?:mo|di|mi|do|fr|sa|so)[.,]{1,2})\s+$", re.I)
 # Zeitform der Frage fuer Daten ohne Jahr: Vergangenheit -> juengstes solches Datum bis heute, Zukunft -> naechstes ab heute,
@@ -107,7 +108,8 @@ def _kein_datum(s, m, kurz):
 
 def fragedaten(text, jetzt=None):
     """Daten in der Frage (JJJJ-MM-TT, TT.MM.JJJJ, "Monat JJJJ" = erster Tag; TT.MM.JJ und mit jetzt auch "TT.MM." ohne Jahr
-    nur mit Datumswort davor wie "am"/"vom"/Wochentag, Jahr nach der Zeitform der Frage) -> Zeitstempel (00:00 UTC, wie ts_of).
+    nur mit Datumswort davor wie "am"/"vom"/Wochentag oder mit fuehrender Null bzw. zweistelligem Tag, Jahr nach der Zeitform
+    der Frage) -> Zeitstempel (00:00 UTC, wie ts_of).
     Versionsnummern ("Saga 2.6.", "2.5.1", "Version 2.5.10") zaehlen nicht."""
     s = (text or "")[:4000]
     out = []
