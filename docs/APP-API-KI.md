@@ -1480,6 +1480,28 @@ relative Pfade auf dem eigenen HA (`/api/media_player_proxy/…`, `/api/image_pr
 SVG, kein HTML), 5 Minuten zwischengespeichert, höchstens 30 Bilder je Display und Minute; sonst 404 `raum_kein_cover`.
 `cover` in `/zustand` ist nur eine kurze Kennung (nie der Pfad, der enthält einen Token von HA).
 
+**Bibliothek in der Player-Vollansicht (3192):** Nur der eigene Lautsprecher des Displays mit Music-Assistant-Spiegel hat eine Bibliothek:
+`/zustand?kann=ha,medien,bibliothek` nennt je Player `bibliothek: true|false` (ohne `bibliothek` in `kann` fehlt das Feld; ältere Server kennen
+es nicht). Alle Endpunkte nehmen die Medien-`id` aus `/zustand` (andere Player: 404 `raum_keine_bibliothek`, unbekannt: 404
+`raum_nicht_gefunden`); nie `entity_id`, Token, HA-Adresse oder HA-ids in einer Antwort.
+
+```
+GET  /api/raum/v1/medien/{id}/bibliothek            → {"ordner": [{"k", "art": "playlists|albums|artists|tracks", "titel"}]}   (nur nicht leere Ordner von Music Assistant)
+GET  /api/raum/v1/medien/{id}/bibliothek?k=<k>      → {"titel", "art", "eintraege": [{"k", "titel", "unter", "art": "playlist|album|artist|track",
+                                                         "spielbar", "oeffnen", "bild"}], "gekappt": false}
+GET  /api/raum/v1/medien/{id}/bibliothek/suche?q=   → {"eintraege": […], "gekappt": false}      (q 2 bis 80 Zeichen, höchstens 60 Treffer)
+POST /api/raum/v1/medien/{id}/bibliothek/spielen {"k": "<k>", "enqueue": "play|next"}   → {"ok": true}
+GET  /api/raum/v1/medien/{id}/bibliothek/bild?k=<k> → Bild (jpeg, png, webp oder gif)
+```
+
+`k` ist eine Kennung (16 Hex) aus einer früheren Antwort **dieses** Displays; Saga merkt sie 30 Minuten je Display und Konto (Erlaubnisliste) –
+frei gewählte ids oder URLs gibt es nicht: unbekannt, abgelaufen oder von einem anderen Display/Konto → 403 `raum_bibliothek_unbekannt` (das Display
+lädt die Liste neu), falsche Form → 400 `raum_anfrage`. `gekappt: true` = die Liste ist bei 500 Einträgen gekürzt (Titel): das Display zeigt „Suche
+nutzen“. Ein Eintrag mit `bild: true` hat ein Cover; Saga holt es selbst vom Music-Assistant-Rechner des Kontos (nur Schema und Host der
+hinterlegten Music-Assistant-Adresse, nur Pfad `/imageproxy`, ohne Token und Weiterleitung, höchstens 1 MiB, Typ nach den ersten Bytes, 1 Stunde
+zwischengespeichert), sonst 404 `raum_kein_cover` (Platzhalter). Lesen: 90 je Minute und Display, Bilder 300 je Minute, `spielen` zählt zum Schreib-Limit;
+429 `raum_zu_viele`. 409 `raum_ha_aus`, 409 `raum_medien_nicht_unterstuetzt` (kein `PLAY_MEDIA`), 502 `raum_ha_fehler`.
+
 **Sprache „Spiel …“ (3051, Schritt 2):** „Spiel X“, „Spiel das Album X (von Y)“, „Spiel die Playlist X“, „Spiel das Lied X (von Y)“, „Spiel (eine
 Folge von) X“, jeweils optional „im <Raum>“/„auf <Player>“ (auch en/es: `play the album X by Y`, `pon un episodio de X`), laufen über den
 Schnellweg (`art: spielen`, `ki: false`; bei der Rückfrage „Wo soll ich spielen: A oder B?“ `ki: true`) und als Werkzeug `spielen`

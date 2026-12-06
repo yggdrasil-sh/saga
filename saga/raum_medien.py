@@ -27,6 +27,8 @@ GET  /api/raum/v1/medien/{id}/cover?v=  Bild (jpeg/png/webp/gif) - Saga holt ent
           3191 (Karussell): eigen (bool) - true genau beim eigenen Lautsprecher dieses Displays (raum_ki.medien_spieler, samt
           Music-Assistant-Spiegel), sonst false. Das Display stellt ihn vorne an und gibt ihm Vorrang; aeltere Displays ignorieren
           das Feld. Einen "letzten Stand" merkt sich Saga nicht: Titel/Cover im Leerlauf kommen nur, wenn HA sie dann noch meldet.
+          3192 (Bibliothek): mit "bibliothek" in kann dazu bibliothek (bool) - true genau beim eigenen Lautsprecher mit Music-Assistant-
+          Spiegel; die Endpunkte stehen in saga/raum_bibliothek.py. Ohne das Feld (aelterer Server) zeigt das Display keine Bibliothek.
 POST /api/raum/v1/medien/{id}/befehl {befehl: abspielen|pausieren|naechste|vorherige|lauter|leiser} -> {ok}; Rate-Limit der schreibenden
           Display-Aufrufe. 404 raum_nicht_gefunden (id nicht freigegeben), 409 raum_ha_aus, 409 raum_medien_nicht_unterstuetzt,
           502 raum_ha_fehler.
@@ -205,6 +207,13 @@ def _deckel(p):
 
 
 def _ansicht(p, r, geduckt=False, dev=None):
+    d = _ansicht_roh(p, r, geduckt, dev)
+    if dev is not None and "bibliothek" in (dev.get("kann") or ()):      # 3192: nur auf Wunsch (kann=...,bibliothek), sonst wie bisher
+        d["bibliothek"] = bool(p.get("eigen") and p.get("spiegel"))
+    return d
+
+
+def _ansicht_roh(p, r, geduckt=False, dev=None):
     if r is None:
         return {"id": p["id"], "name": p["name"], "erreichbar": False, "zustand": "", "titel": "", "kuenstler": "", "album": "",
                 "serie": "", "staffel": None, "folge": None, "app": "", "funktionen": [], "lautstaerke": None, "stumm": False,

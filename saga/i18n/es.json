@@ -590,6 +590,8 @@
  "Die Beziehung „ersetzt“ bzw. „beleg_fuer“ konnte nicht gespeichert werden – bitte mit update_row erneut setzen.": "No se pudo guardar la relación «ersetzt» o «beleg_fuer»; vuelve a establecerla con update_row.",
  "Diese Adresse ist nicht freigegeben: nur Home Assistant und Music Assistant.": "Esta dirección no está permitida: solo Home Assistant y Music Assistant.",
  "Diese Gruppe enthält gesperrte Geräte oder lässt sich nicht prüfen.": "Este grupo contiene dispositivos bloqueados o no se puede comprobar.",
+ "Diesen Eintrag gibt es nicht mehr – bitte die Liste neu laden.": "Esta entrada ya no existe: vuelve a cargar la lista.",
+ "Dieser Player hat keine Bibliothek.": "Este reproductor no tiene biblioteca.",
  "Dieses Layout passt nicht ins Raster.": "Este diseño no encaja en la cuadrícula.",
  "Dort ist kein Platz.": "No hay espacio ahí.",
  "Falscher Schlüsseltyp: Das ist ein Admin-Schlüssel. Er verwaltet die Anthropic-Organisation, kann aber keine Anfragen an Claude stellen. Lege in der Anthropic-Konsole einen API-Schlüssel an (beginnt mit sk-ant-api).": "Tipo de clave incorrecto: es una clave de administrador. Gestiona la organización de Anthropic, pero no puede enviar solicitudes a Claude. Crea una clave de API en la consola de Anthropic (empieza por sk-ant-api).",

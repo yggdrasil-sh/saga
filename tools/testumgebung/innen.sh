@@ -62,6 +62,7 @@ case $RN in
   # 3128: Kette gegen ein echtes HA (Integration saga-homeassistant): Karte und Zustaende kurz zwischenspeichern
   ha_kette.py) REIHE_ENV=(SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_EIGEN_S=0.5) ;;
   raumdisplay_spiegel.py) REIHE_ENV=(SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_EIGEN_S=0.5 SAGA_RAUM_NACHT_STUNDE=12) ;;
+  raumdisplay_bibliothek.py) REIHE_ENV=(SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_EIGEN_S=0.5 SAGA_RAUM_NACHT_STUNDE=12 SAGA_RAUM_BIB_ERLAUBT_S=12 SAGA_RAUM_BIB_WURZEL_S=2) ;;
   # 3128: vollwertiger Player (Kachel und Vollbild): wie der Spiegel, dazu "Als Naechstes" kurz zwischenspeichern
   raumdisplay_player.py) REIHE_ENV=(SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_EIGEN_S=0.5 SAGA_RAUM_NACHT_STUNDE=12 SAGA_RAUM_QUEUE_S=1) ;;
 esac

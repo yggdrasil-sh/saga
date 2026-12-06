@@ -20,6 +20,18 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
+  Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
+  (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`
+  (Ordner, Inhalt, `suche`, `spielen` mit `enqueue` play oder next, `bild`); `/zustand?kann=…,bibliothek` nennt je Player
+  `bibliothek: true|false`. Das Display bekommt nur Kennungen: Abspielen, Aufklappen und Bilder gehen nur mit einer Kennung, die Saga
+  diesem Display in den letzten 30 Minuten selbst geliefert hat (sonst 403 `raum_bibliothek_unbekannt`); die Konten sind getrennt.
+  Die Wurzel zeigt nur die vier Ordner von Music Assistant und keine leeren (nie die `media-source://`-Apps von HA); Titel sind bei
+  500 gekappt (`gekappt`, das Display zeigt „Suche nutzen“). Cover holt Saga selbst vom Music-Assistant-Rechner (kleine Ausnahme von
+  „nur über HA“, nur für Bilder): nur Schema und Host der hinterlegten Music-Assistant-Adresse des Kontos, nur Pfad `/imageproxy`, ohne
+  Token, ohne Weiterleitung, mit festgenagelter Adresse (netguard), nur Bilder bis 1 MiB, Zwischenspeicher; sonst Platzhalter. Neue
+  Fehlercodes `raum_bibliothek_unbekannt` (403) und `raum_keine_bibliothek` (404). `AKTIONEN` bleibt unverändert (die drei HA-Aktionen
+  sind fest im Code, nicht freigebbar). Neue Reihe `tests/raumdisplay_bibliothek.py`.
 - **Raumdisplay: Cloud-Stimme mit Eleven v4 Turbo (3226):** Die ElevenLabs-Stimme des Displays nutzt das Modell `eleven_v4_turbo`
   statt `eleven_flash_v2_5`. Es klingt ausdrucksstärker und ist am selben Stream-Endpunkt mindestens so schnell (Messung: erster Ton
   0,32 s statt 0,46 s). Die Ausgabe bleibt PCM in der Rate der lokalen Stimme (22 050 Hz); 44,1 kHz lehnt ElevenLabs in kleineren

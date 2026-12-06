@@ -38,6 +38,7 @@ from saga import raum_konto                 # 2963: Raumdisplay - KI-Verbrauch u
 from saga import raum_ha                    # 2960: Raumdisplay - Home-Assistant-Anbindung je Konto, HA-Freigaben je Display
 from saga import raum_ha_display            # 2962: Raumdisplay - haengt SagaHa in raum_ki ein, HA im /zustand, Knoepfe
 from saga import raum_medien                # 3051: Raumdisplay - "Jetzt laeuft" (Medien ueber HA), Sprache, Ducking
+from saga import raum_bibliothek            # 3192: Raumdisplay - Bibliothek (Playlists, Alben, Kuenstler, Titel, Suche) in der Player-Vollansicht
 from saga import raum_stimme                # 3172: Raumdisplay - ElevenLabs-Stimme (Schluessel, Zaehler, Synthese-Endpunkt)
 from saga import raum_bruecke               # 3128: Raumdisplay als eigener Lautsprecher (Bruecke fuer die HA-Integration, Stream-Proxy)
 from saga import raum_musik                 # 3051 (Schritt 2): Raumdisplay - "Spiel ..." ueber Music Assistant (Navidrome), Hoerspiel-Folgen
@@ -458,5 +459,6 @@ app.include_router(raum_ha.router)           # 2.6 (Bugs-DB 2960): /api/settings
 app.include_router(raum_ha_display.router)   # 2.6 (Bugs-DB 2962): /api/raum/v1/ha/aktion (Knopf einer HA-Aktion)
 raum_musik.einhaengen()                      # 3051 (Schritt 2): "Spiel ..." (Schnellweg, Werkzeug spielen), Hoerspiel-Folgen
 app.include_router(raum_medien.router)       # 3051: /api/raum/v1/medien/{id}/befehl|cover, /api/raum/v1/ducking
+app.include_router(raum_bibliothek.router)   # 3192: /api/raum/v1/medien/{id}/bibliothek[/suche|/spielen|/bild]
 app.include_router(raum_bruecke.router)      # 3128: /api/v1/raum/displays[/{id}/befehl], /api/raum/v1/medien/befehle|meldung|strom/{id}
 app.include_router(raum_stimme.router)       # 3172: /api/raum/v1/stimme, /api/settings/raum/stimme, /api/settings/raum/{id}/stimme

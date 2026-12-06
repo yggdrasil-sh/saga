@@ -590,6 +590,8 @@
  "Die Beziehung „ersetzt“ bzw. „beleg_fuer“ konnte nicht gespeichert werden – bitte mit update_row erneut setzen.": "บันทึกความสัมพันธ์ “ersetzt” หรือ “beleg_fuer” ไม่ได้ – โปรดตั้งใหม่ด้วย update_row",
  "Diese Adresse ist nicht freigegeben: nur Home Assistant und Music Assistant.": "ไม่อนุญาตที่อยู่นี้ อนุญาตเฉพาะ Home Assistant และ Music Assistant",
  "Diese Gruppe enthält gesperrte Geräte oder lässt sich nicht prüfen.": "กลุ่มนี้มีอุปกรณ์ที่ถูกบล็อกหรือไม่สามารถตรวจสอบได้",
+ "Diesen Eintrag gibt es nicht mehr – bitte die Liste neu laden.": "ไม่มีรายการนี้แล้ว – โปรดโหลดรายการใหม่",
+ "Dieser Player hat keine Bibliothek.": "เครื่องเล่นนี้ไม่มีคลังเพลง",
  "Dieses Layout passt nicht ins Raster.": "เลย์เอาต์นี้ไม่พอดีกับตาราง",
  "Dort ist kein Platz.": "ตรงนั้นไม่มีที่ว่าง",
  "Falscher Schlüsseltyp: Das ist ein Admin-Schlüssel. Er verwaltet die Anthropic-Organisation, kann aber keine Anfragen an Claude stellen. Lege in der Anthropic-Konsole einen API-Schlüssel an (beginnt mit sk-ant-api).": "ประเภทคีย์ไม่ถูกต้อง: นี่คือคีย์ผู้ดูแลระบบ ใช้จัดการองค์กร Anthropic แต่ส่งคำขอถึง Claude ไม่ได้ โปรดสร้างคีย์ API ในคอนโซล Anthropic (ขึ้นต้นด้วย sk-ant-api)",

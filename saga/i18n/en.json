@@ -590,6 +590,8 @@
  "Die Beziehung „ersetzt“ bzw. „beleg_fuer“ konnte nicht gespeichert werden – bitte mit update_row erneut setzen.": "The relation “ersetzt” or “beleg_fuer” could not be saved – please set it again with update_row.",
  "Diese Adresse ist nicht freigegeben: nur Home Assistant und Music Assistant.": "This address is not allowed: only Home Assistant and Music Assistant.",
  "Diese Gruppe enthält gesperrte Geräte oder lässt sich nicht prüfen.": "This group contains blocked devices or cannot be checked.",
+ "Diesen Eintrag gibt es nicht mehr – bitte die Liste neu laden.": "This entry no longer exists – please reload the list.",
+ "Dieser Player hat keine Bibliothek.": "This player has no library.",
  "Dieses Layout passt nicht ins Raster.": "This layout does not fit the grid.",
  "Dort ist kein Platz.": "There is no room there.",
  "Falscher Schlüsseltyp: Das ist ein Admin-Schlüssel. Er verwaltet die Anthropic-Organisation, kann aber keine Anfragen an Claude stellen. Lege in der Anthropic-Konsole einen API-Schlüssel an (beginnt mit sk-ant-api).": "Wrong key type: this is an Admin key. It manages the Anthropic organization but cannot send requests to Claude. Create an API key in the Anthropic Console (it starts with sk-ant-api).",

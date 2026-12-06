@@ -128,6 +128,9 @@ MA_ARTEN = ("artist", "album", "playlist", "track")
 MA_ENQUEUE = ("play", "replace", "next", "replace_next", "add")
 MA_ANTWORT_MAX = 1536 * 1024               # Bytes einer Antwort von search/get_library
 _MA_URI = re.compile(r"[!-~]{1,400}")
+_MEDIA_ID = re.compile(r"[^\x00-\x1f\x7f]{1,600}")               # 3192: id eines Bibliothekseintrags (von Saga aus einer Antwort von HA)
+_MEDIA_TYP = re.compile(r"[A-Za-z0-9_./:+-]{1,60}")
+BIB_ENQUEUE = ("play", "next")
 _CE_RX = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 COVER_MAX = 1024 * 1024                    # Bytes eines Covers
 COVER_PFADE = ("/api/media_player_proxy/", "/api/image_proxy/", "/api/image/serve/", "/local/", "/media/")
@@ -1439,6 +1442,79 @@ class SagaHa(raum_ki.HaBackend):
         except HaFehler as ex:
             print(f"raum_ha: {uid} Musik spielen {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund, "erledigt": erledigt}
+
+    # --- Bibliothek in der Vollansicht (3192) -------------------------------------------------------------------------
+    def bibliothek_lesen(self, uid, eintrag, aktion, daten, ende=None):
+        """Nur lesend: media_player.browse_media bzw. .search_media (mit return_response) fuer einen freigegebenen Player ->
+        {ok, antwort} (antwort = service_response[entity_id] von HA, ein dict). Nur diese zwei Aktionen, nur bekannte Felder mit
+        Grenzen (ids und Typen kommen von Saga selbst aus einer frueheren Antwort, nie vom Display); nie ein schreibender Dienst."""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            if aktion not in ("browse_media", "search_media") or not isinstance(daten, dict):
+                return {"ok": False, "grund": "nicht_freigegeben"}
+            body = {"entity_id": eid}
+            for k, v in daten.items():
+                if k == "media_content_id" and aktion == "browse_media" and isinstance(v, str) and _MEDIA_ID.fullmatch(v):
+                    body[k] = v
+                elif k == "media_content_type" and aktion == "browse_media" and isinstance(v, str) and _MEDIA_TYP.fullmatch(v):
+                    body[k] = v
+                elif k == "search_query" and aktion == "search_media" and isinstance(v, str) and 0 < len(v) <= 120 and v.isprintable():
+                    body[k] = v
+                elif k == "media_filter_classes" and aktion == "search_media" and isinstance(v, list) and v \
+                        and all(x in MA_ARTEN for x in v):
+                    body[k] = list(v)
+                else:
+                    return {"ok": False, "grund": "nicht_freigegeben"}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            with _Live(z, ende, uid) as live:
+                st = self._medien_lesen(live, eid)
+                if str(st.get("state") or "") in ("unavailable", "unknown"):
+                    return {"ok": False, "grund": "nicht_gefunden"}
+                stt, b = _anfrage(z, "POST", f"/api/services/media_player/{aktion}?return_response", body,
+                                  grenze=MA_ANTWORT_MAX, cl=live.cl, ende=live.frist)
+            if stt in (401, 403):
+                return {"ok": False, "grund": "anmeldung"}
+            if stt != 200:
+                return {"ok": False, "grund": "antwort"}
+            try:
+                d = json.loads(b)
+            except ValueError:
+                return {"ok": False, "grund": "antwort"}
+            a = d.get("service_response") if isinstance(d, dict) else None
+            a = a.get(eid) if isinstance(a, dict) else None
+            return {"ok": True, "antwort": a if isinstance(a, dict) else {}}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Bibliothek {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
+    def bibliothek_spielen(self, uid, eintrag, media_id, media_typ, enqueue, ende=None):
+        """media_player.play_media mit EINEM Eintrag (id und Typ stammen von Saga selbst aus einer frueheren browse/search-Antwort
+        dieses Displays) an einen freigegebenen, verfuegbaren Player; enqueue nur play oder next. PLAY_MEDIA (bei next dazu ENQUEUE)
+        wird gegen supported_features geprueft. -> {ok, grund?}"""
+        try:
+            eid = str(eintrag.get("entity_id") or "")
+            if not (isinstance(media_id, str) and _MEDIA_ID.fullmatch(media_id) and isinstance(media_typ, str)
+                    and _MEDIA_TYP.fullmatch(media_typ) and enqueue in BIB_ENQUEUE):
+                return {"ok": False, "grund": "nicht_freigegeben"}
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            with _Live(z, ende, uid) as live:
+                st = self._medien_lesen(live, eid)
+                if str(st.get("state") or "") in ("unavailable", "unknown"):
+                    return {"ok": False, "grund": "nicht_gefunden"}
+                brauch = MF_PLAY_MEDIA | (MF_ENQUEUE if enqueue == "next" else 0)
+                if medien_ansicht(st)["bits"] & brauch != brauch:
+                    return {"ok": False, "grund": "nicht_unterstuetzt"}
+                live.json("POST", "/api/services/media_player/play_media",
+                          {"entity_id": eid, "media": {"media_content_id": media_id, "media_content_type": media_typ},
+                           "enqueue": enqueue}, roh=True)
+            return {"ok": True}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Bibliothek spielen {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
 
     def bereiche(self, uid, eids, ende=None):
         """Bereich (HA-Area) je Entitaet ueber POST /api/template mit area_name(...) -> {entity_id: Name oder ""} oder None,
