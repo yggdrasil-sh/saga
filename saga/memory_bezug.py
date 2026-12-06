@@ -94,11 +94,15 @@ def _ohne_jahr(m, d, jetzt, form):
 
 
 def _kein_datum(s, m, kurz):
-    """Treffer m ist eine Versionsnummer statt eines Datums (Stichwort davor; bei Kurzform fehlt das Datumswort davor)."""
+    """Treffer m ist eine Versionsnummer statt eines Datums: Versions-Stichwort davor; bei Kurzform (TT.MM., TT.MM.JJ) ausserdem,
+    wenn weder ein Datumswort davor steht noch die Schreibweise nach Datum aussieht (fuehrende Null wie "01.03." oder
+    zweistelliger Tag wie "24.12.") - "2.6." und "2.5.10" sind so Versionsnummern."""
     vor = s[max(0, m.start() - 40):m.start()]
     if _VERSION_VOR.search(vor):
         return True
-    return kurz and not _DATUM_VOR.search(vor)
+    d, mo = m.group(1), m.group(2)
+    datumsform = d.startswith("0") or mo.startswith("0") or len(d) == 2
+    return kurz and not datumsform and not _DATUM_VOR.search(vor)
 
 
 def fragedaten(text, jetzt=None):

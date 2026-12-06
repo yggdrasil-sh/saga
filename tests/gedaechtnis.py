@@ -1868,12 +1868,14 @@ def part_ersetzt():
                 "Was haben wir für den 24.12. geplant?": ["2026-12-24"], "Was war am 2.1.?": ["2026-01-02"],
                 "Was wird am 2.1. sein?": ["2027-01-02"], "Was ist am 2.1.?": ["2027-01-02"], "Was war am 6.12.?": ["2026-12-06"],
                 "Was wird am 6.12.?": ["2026-12-06"], "Was war am 29.02.?": ["2024-02-29"], "Was wird am 29.02.?": ["2028-02-29"],
-                "Termin: 5.1.": ["2027-01-05"], "Fr., 5.1. Treffen": ["2027-01-05"]}
+                "Termin: 5.1.": ["2027-01-05"], "Fr., 5.1. Treffen": ["2027-01-05"], "Was war 24.12. los?": ["2025-12-24"],
+                "Treffen 05.1.": ["2027-01-05"], "Treffen 5.01.": ["2027-01-05"]}
     ok("3123 Datum ohne Jahr: Zeitform entscheidet (Vergangenheit juengstes bis heute, Zukunft naechstes ab heute, sonst naechstliegendes)",
        all(iso(q) == w for q, w in faelle_b.items()), {q: iso(q) for q, w in faelle_b.items() if iso(q) != w})
     # Rollout-Auflage c: Versionsnummern zaehlen nicht als Datum
     faelle_c = ["Was gilt seit Saga 2.6.?", "Das kam mit 2.6.", "seit 2.6. gibt es das", "Version 2.5.1 hat das eingeführt",
-                "Fix in 2.5.10", "v2.6.2026", "Release 1.12.25", "Wie war es in 2.5.1.?", "Saga 2.5.10-rc1", "2.6."]
+                "Fix in 2.5.10", "v2.6.2026", "Release 1.12.25", "Wie war es in 2.5.1.?", "Saga 2.5.10-rc1", "2.6.",
+                "Kam das mit 3.0.?", "Saga 24.12.", "Version 01.03."]
     ok("3123 Versionsnummern (2.6., 2.5.1, 2.5.10, Version/Saga/Release davor) sind kein Datum",
        all(mb.fragedaten(q, J) == [] for q in faelle_c), {q: iso(q) for q in faelle_c if mb.fragedaten(q, J)})
     ok("3123 Datum neben Versionsnummer bleibt erkannt; TT.MM.JJ mit Datumswort, TT.MM.JJJJ auch ohne",
@@ -1915,6 +1917,7 @@ def part_ersetzt():
 
 
 def _ersetzt_lauf(dbe):
+    from saga import memory_bezug as mb
     def rem(ti, inh, art=None, wi=5, **kw):
         a = {"titel": ti, "inhalt": inh, "wichtigkeit": wi}
         if art:
@@ -1987,7 +1990,11 @@ def _ersetzt_lauf(dbe):
     ok("3123 remember mit ersetzt: Antwort nennt ersetzt, Kante gespeichert", st == 201 and d5.get("ersetzt") == [x5]
        and pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND von=?", (A, y5)) == [(y5, x5, "ersetzt")], d5)
     q5 = "wolkenkran regelsatz kranfuehrer"
-    for dat, soll in (("2026-02-01", False), ("1.2.2026", False), ("2026-03-01", False), ("01.03.", False), ("2026-05-01", True)):
+    for dat, soll in (("2026-02-01", False), ("1.2.2026", False), ("2026-03-01", False), ("2026-05-01", True),
+                      # ohne Jahr: Ergebnis haengt vom heutigen Datum ab (recall rechnet mit jetzt) - Abzug, wenn das aufgeloeste Datum
+                      # nach dem Ersatz liegt; im Dezember 2026: "war am" = 01.03.2026 (kein Abzug), "am" = 01.03.2027 (Abzug)
+                      ("war am 01.03.", min(mb.fragedaten("war am 01.03.", time.time())) > 1772323200.0),
+                      ("am 01.03.", min(mb.fragedaten("am 01.03.", time.time())) > 1772323200.0)):
         rd, rd0 = R(f"{q5} {dat}", score_min=0.1), R(f"{q5} {dat}", ersetzt_faktor=1.0, score_min=0.1)     # score_min: die alte bleibt sichtbar
         ok(f"3123 Datum {dat} in der Frage ({'nach' if soll else 'vor'} dem Ersatz am 2026-03-01): {'Abzug' if soll else 'kein Abzug'}",
            (near(sc(rd, x5), sc(rd0, x5) * 0.6) and by(rd, x5).get("ersetzt_durch") == y5) if soll
