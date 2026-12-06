@@ -20,6 +20,10 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Player-Karussell, Server-Teil (3191):** Jeder Eintrag in `medien` von `/zustand` trägt zusätzlich `eigen`
+  (`true` genau beim eigenen Lautsprecher des Displays samt Music-Assistant-Spiegel, sonst `false`). Das Display stellt diesen
+  Player vorne an und gibt ihm Vorrang; ältere Displays ignorieren das Feld. Einen letzten Titel im Leerlauf merkt sich Saga nicht,
+  er kommt nur, wenn Home Assistant ihn dann noch meldet.
 - **Raumdisplay: Fehler der Cloud-Stimme verständlich (3172b):** Kennt ElevenLabs die eingestellte Stimme nicht (404 `voice_not_found`),
   meldet Saga das sofort als eigenen Grund `stimme_unbekannt` statt als allgemeinen Anbieterfehler; die Logzeile `stimme: …` nennt zusätzlich
   Grund, Phase (`verbindung` = Aufbau nicht rechtzeitig, `kopf` = Fehler vor dem Ton – mit `anbieter_status` eine Fehlerantwort, ohne: keine

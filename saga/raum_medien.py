@@ -24,6 +24,9 @@ GET  /api/raum/v1/medien/{id}/cover?v=  Bild (jpeg/png/webp/gif) - Saga holt ent
           Lautsprecher, sonst null) und als_naechstes [{titel, kuenstler, cover}] (cover immer "": fuer Titel der Warteschlange gibt es
           keinen Bildpfad auf HA; HA 2026.11 liefert nur den naechsten Titel, ab 2026.12 die Liste; einen Sprung zu einem Titel gibt es
           ueber HA in keiner Release - darum auch keinen Befehl dafuer).
+          3191 (Karussell): eigen (bool) - true genau beim eigenen Lautsprecher dieses Displays (raum_ki.medien_spieler, samt
+          Music-Assistant-Spiegel), sonst false. Das Display stellt ihn vorne an und gibt ihm Vorrang; aeltere Displays ignorieren
+          das Feld. Einen "letzten Stand" merkt sich Saga nicht: Titel/Cover im Leerlauf kommen nur, wenn HA sie dann noch meldet.
 POST /api/raum/v1/medien/{id}/befehl {befehl: abspielen|pausieren|naechste|vorherige|lauter|leiser} -> {ok}; Rate-Limit der schreibenden
           Display-Aufrufe. 404 raum_nicht_gefunden (id nicht freigegeben), 409 raum_ha_aus, 409 raum_medien_nicht_unterstuetzt,
           502 raum_ha_fehler.
@@ -206,7 +209,7 @@ def _ansicht(p, r, geduckt=False, dev=None):
         return {"id": p["id"], "name": p["name"], "erreichbar": False, "zustand": "", "titel": "", "kuenstler": "", "album": "",
                 "serie": "", "staffel": None, "folge": None, "app": "", "funktionen": [], "lautstaerke": None, "stumm": False,
                 "position": None, "dauer": None, "cover": "", "geduckt": False, "kann": [], "zufall": None, "wiederholen": None,
-                "position_zeit": None, "deckel": None, "als_naechstes": []}
+                "position_zeit": None, "deckel": None, "als_naechstes": [], "eigen": bool(p.get("eigen"))}
     pos, dau = _position(r, None)
     wq = kann_warteschlange(p)
     aktiv = r["zustand"] in ("playing", "paused", "buffering")
@@ -217,7 +220,9 @@ def _ansicht(p, r, geduckt=False, dev=None):
             # 3128: Player in der Kachel (nur Faehigkeiten, die auch durchgehen: zurueck/weiter nur mit Warteschlange)
             "kann": [k for k in r["kann"] if k not in ("zurueck", "weiter") or wq], "zufall": r["zufall"], "wiederholen": r["wiederholen"],
             "position_zeit": round(time.time(), 1) if pos is not None else None, "deckel": _deckel(p),
-            "als_naechstes": warteschlange(dev, p) if dev is not None and aktiv else []}
+            "als_naechstes": warteschlange(dev, p) if dev is not None and aktiv else [],
+            # 3191: der eigene Lautsprecher dieses Displays (Vorrang und Platz vorne im Karussell)
+            "eigen": bool(p.get("eigen"))}
 
 
 def zustand_medien(dev):

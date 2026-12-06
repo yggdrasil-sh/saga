@@ -373,6 +373,18 @@ def run():
     n0 = len(CALLS)
     p = raum_medien.zustand_medien(dev)["medien"][0]
     ok("idle: keine Liste und keine Anfrage an die Warteschlange", p["als_naechstes"] == [] and not [c for c in CALLS[n0:] if "get_queue" in c[1]], p)
+    # 3191: Karussell - der eigene Lautsprecher traegt eigen=true; im Leerlauf kommt der letzte Titel nur, wenn HA ihn noch meldet
+    ok("3191: idle - eigen true, Titel/Cover so, wie HA sie im Leerlauf meldet (Saga merkt sich nichts dazu)",
+       p["eigen"] is True and p["zustand"] == "idle" and p["titel"] == "Threatened" and p["cover"] != "", p)
+    setze(eigen(K, "Küche", did), spiegel(KU, "Küche", K, state="idle", media_title=None, media_artist=None, media_album_name=None,
+                                         entity_picture=None, entity_picture_local=None))
+    frisch_q()
+    p = raum_medien.zustand_medien(dev)["medien"][0]
+    ok("3191: idle ohne Titel bei HA - eigen true, Titel und Cover leer (kein erfundener Stand)",
+       p["eigen"] is True and p["titel"] == "" and p["cover"] == "", p)
+    ok("3191: nicht erreichbar - eigen bleibt erhalten (true beim eigenen, false sonst)",
+       raum_medien._ansicht({"id": "x1", "name": "X", "eigen": True}, None)["eigen"] is True
+       and raum_medien._ansicht({"id": "x2", "name": "Y"}, None)["eigen"] is False)
     setze(eigen(K, "Küche", did), spiegel(KU, "Küche", K, state="paused"))
     frisch_q()
     p = raum_medien.zustand_medien(dev)["medien"][0]
@@ -487,8 +499,22 @@ def run():
         p = raum_medien.zustand_medien(dev_w)["medien"][0]
         ok("fremder Player nachts: Lautstaerke 0.9 unveraendert, kein Deckel, kein gedeckelt, deckel None",
            r.status_code == 200 and json.loads(sv[0][3])["volume_level"] == 0.9 and "gedeckelt" not in json.loads(r.body) and p["deckel"] is None, (r.status_code, sv, p))
+        ok("3191: fremder Player hat eigen false", p["eigen"] is False, p)
     finally:
         raum_bruecke._stunde = orig
+
+    # --- 3191: eigen ueber /zustand (HTTP), eigener Lautsprecher neben einem freigegebenen Player ----------------------------
+    freig = {"ha_anzeigen": [{"id": "m1", "name": "Musik", "entity_id": "media_player.musik"}]}
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?", (json.dumps(freig), did))
+    setze(eigen(K, "Küche", did), spiegel(KU, "Küche", K),
+          st("media_player.musik", "playing", friendly_name="Musik", supported_features=MA_BITS, volume_level=0.5, media_title="X"))
+    frisch(True)
+    s, ms = kachel(dtok)
+    ok("3191: /zustand - zwei Player, eigen genau beim eigenen Lautsprecher (bool), Reihenfolge wie bisher (Freigaben, dann eigener)",
+       s == 200 and [(x["id"], x["eigen"]) for x in ms] == [("m1", False), (MID, True)], (s, ms))
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) - 'ha_anzeigen' WHERE id=?", (did,))
 
     # --- Sprache: Display-Aktionen ---------------------------------------------------------------------------------------
     setze(eigen(K, "Küche", did), spiegel(KU, "Küche", K))
