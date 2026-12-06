@@ -6448,11 +6448,11 @@
  "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant не сообщает мне, какие плееры могут воспроизводить музыку.",
  "Lokal (Standard)": "Локальный (по умолчанию)",
  "Stimme": "Голос",
- "Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.": "Тексты ответов тогда уходят в ElevenLabs (облачный сервис в США). Если сервис недоступен, слишком медленный или квота исчерпана, говорит локальный голос.",
+ "Antworten von Saga gehen dann als Text an ElevenLabs (Cloud-Dienst in den USA). Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn ElevenLabs nicht erreichbar, zu langsam oder das Kontingent aufgebraucht ist.": "Ответы Saga тогда уходят текстом в ElevenLabs (облачный сервис в США). Таймеры, сообщения об ошибках и «не понял» по-прежнему произносит локальный голос. Он же подключается, если ElevenLabs недоступен, слишком медленный или квота исчерпана.",
  "ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.": "ElevenLabs ещё не готов: нет ключа или достигнут лимит. До этого говорит локальный голос.",
  "gespeichert": "сохранён",
  "ElevenLabs-Schlüssel (gilt für dein ganzes Konto)": "Ключ ElevenLabs (действует для всей учётной записи)",
- "Voice-ID": "ID голоса",
+ "Voice-ID (leer = allgemeine Standardstimme)": "ID голоса (пусто = общий голос по умолчанию)",
  "Grenze pro Tag (Zeichen, leer = keine)": "Лимит в день (символов, пусто = без лимита)",
  "Grenze pro Monat (Zeichen, leer = keine)": "Лимит в месяц (символов, пусто = без лимита)",
  "Heute {tag} Zeichen · Monat {monat} Zeichen": "Сегодня {tag} символов · за месяц {monat} символов"

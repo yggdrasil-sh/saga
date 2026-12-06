@@ -272,7 +272,19 @@ def part_konto():
     ok("Grenze 0 und null = keine Grenze", e["limit_tag"] is None and e["limit_monat"] is None and e["voice_id"] == VOICE, d)
     # fremdes Konto sieht nichts davon
     eb = konto_get(B)
-    ok("anderes Konto: eigener Zustand (kein Schluessel, Standard-Voice)", eb["has_key"] is False and eb["voice_id"] == raum_stimme.STANDARD_VOICE, eb)
+    ok("anderes Konto: eigener Zustand (kein Schluessel, Standard-Voice)", eb["has_key"] is False and eb["voice_id"] == raum_stimme.STANDARD_VOICE
+       and eb["voice_standard"] is True, eb)
+    # Rollout-Auflage: Standard ist eine allgemeine premade-Stimme (fuer alle Konten), keine persoenliche Voice-ID im Code
+    ok("Standard-Voice ist die allgemeine premade-Stimme, keine persoenliche im Code",
+       raum_stimme.STANDARD_VOICE == "JBFqnCBsd6RMkjVDRZzb")
+    ok("eigene Voice: voice_standard false", konto_get(A)["voice_standard"] is False)
+    s, d = konto_put(A, {"voice_id": "  "})
+    e = d["elevenlabs"]
+    ok(f"Voice leer -> wieder die Standardstimme, Grenzen und Schluessel bleiben ({s})",
+       s == 200 and e["voice_id"] == raum_stimme.STANDARD_VOICE and e["voice_standard"] is True and e["has_key"]
+       and "voice_id" not in json.loads(kv(A, "raum.stimme")), d)
+    s, d = konto_put(A, {"voice_id": VOICE})
+    ok(f"Voice wieder eigene ({s})", s == 200 and d["elevenlabs"]["voice_id"] == VOICE)
 
 
 def part_display(did, tok, did_b, tok_b):

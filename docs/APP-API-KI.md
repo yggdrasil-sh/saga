@@ -1304,8 +1304,10 @@ der eigenen Grenze ohne Aufruf) | `zu_viele` (2 gleichzeitig, 120 je Minute je D
 (erstes Byte nach 5 s, gesamt 30 s). Getrennt das Display, bricht Saga den Aufruf ab. Gezählt werden die Zeichen des Textes einmal, sobald
 ElevenLabs mit 200 antwortet. Zeitgrenze (1,5 s bis zum ersten Ton) und Rückfall entscheidet das Display. Ältere Server: `stimme` fehlt in `/zustand`
 oder der Endpunkt antwortet 404 → lokal. Besitzer: `GET/PUT /api/settings/raum/{id}/stimme` → `{stimme: "lokal"|"elevenlabs", bereit}`; je Konto
-`GET/PUT /api/settings/raum/stimme` → `{elevenlabs: {has_key, voice_id, model, limit_tag, limit_monat, zaehler: {tag, monat, tag_datum, monat_id}}}`,
-`PUT {api_key?, voice_id?, limit_tag?, limit_monat?}` (`api_key: ""` löscht, fehlend lässt unverändert, der Schlüssel kommt nie zurück).
+`GET/PUT /api/settings/raum/stimme` → `{elevenlabs: {has_key, voice_id, voice_standard, model, limit_tag, limit_monat, zaehler: {tag, monat, tag_datum, monat_id}}}`,
+`PUT {api_key?, voice_id?, limit_tag?, limit_monat?}` (`api_key: ""` löscht, `voice_id: ""` stellt die allgemeine Standardstimme ein – eine premade-Stimme
+aus der ElevenLabs-Bibliothek, gleich für alle Konten, `voice_standard: true` –, fehlend lässt unverändert, der Schlüssel kommt nie zurück).
+Die Cloud-Stimme bekommen nur echte Antworten von Saga; eigene Sätze des Displays (Timer, Fehler, „nicht verstanden“) spricht immer die lokale Stimme.
 Seit 3054 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `helligkeit`
 (`{an, min, max, nacht_von, nacht_bis}`, Standard `{false, 10, 100, "22:00", "06:30"}`; einzeln ungültige Werte → Standard,
 `min` nie über `max`): Das Display regelt seine Helligkeit selbst (Lichtsensor, sonst Uhrzeit; nachts `min`, bei Aktivierung oder

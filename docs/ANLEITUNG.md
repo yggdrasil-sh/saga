@@ -1952,10 +1952,13 @@ und wie lange erledigte Punkte sichtbar bleiben.
 **Stimme (ElevenLabs):** Ab Werk spricht das Display mit der lokalen Stimme (Piper auf dem Display). Unter Einstellungen › Raumdisplays ›
 **Stimme** kannst du je Display auf **ElevenLabs** umstellen (Modell `eleven_flash_v2_5`). Dann gehen die Antworttexte satzweise über Saga an
 ElevenLabs, einen Cloud-Dienst in den USA – der Hinweis steht an der Auswahl. Den API-Schlüssel trägst du selbst ein; er gilt für dein ganzes
-Konto, wird verschlüsselt gespeichert und nie wieder angezeigt (nur „gespeichert“). Dazu stellst du die Voice-ID ein und kannst eine
+Konto, wird verschlüsselt gespeichert und nie wieder angezeigt (nur „gespeichert“). Ohne eigene Voice-ID spricht eine allgemeine Stimme
+aus der ElevenLabs-Bibliothek; eine eigene Stimme trägst du als Voice-ID ein (leer = wieder die allgemeine). Du kannst eine
 Obergrenze für Zeichen pro Tag und pro Monat setzen; darunter siehst du, wie viele Zeichen heute und in diesem Monat verbraucht sind. Ist
 ElevenLabs nicht erreichbar, zu langsam (der erste Ton kommt nicht innerhalb von etwa 1,5 Sekunden), der Schlüssel falsch oder das Kontingent
-bzw. deine Grenze erreicht, spricht das Display mit der lokalen Stimme weiter – es bleibt nie stumm. Saga schreibt weder Texte noch den
+bzw. deine Grenze erreicht, spricht das Display mit der lokalen Stimme weiter – es bleibt nie stumm. Eigene Sätze des Displays – Timer,
+Fehlermeldungen und „nicht verstanden“ – kommen immer von der lokalen Stimme, ohne Netz und ohne Wartezeit; nur Antworten von Saga gehen an
+ElevenLabs. Saga schreibt weder Texte noch den
 Schlüssel ins Log; die Logzeile `stimme: display=… zeichen=… erstes_byte_ms=… gesamt_ms=… status=…` enthält nur Zahlen.
 
 **Layout-Editor:** Unter **Layout** legst du fest, was der Ruhebildschirm zeigt: ein Raster aus **4 × 3 Feldern**, in das

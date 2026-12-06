@@ -6448,11 +6448,11 @@
  "Home Assistant sagt mir nicht, welche Player Musik abspielen können.": "Home Assistant sagt mir nicht, welche Player Musik abspielen können.",
  "Lokal (Standard)": "Lokal (Standard)",
  "Stimme": "Stimme",
- "Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.": "Antworttexte gehen dann an ElevenLabs (Cloud-Dienst in den USA). Ist der Dienst nicht erreichbar, zu langsam oder das Kontingent aufgebraucht, spricht die lokale Stimme.",
+ "Antworten von Saga gehen dann als Text an ElevenLabs (Cloud-Dienst in den USA). Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn ElevenLabs nicht erreichbar, zu langsam oder das Kontingent aufgebraucht ist.": "Antworten von Saga gehen dann als Text an ElevenLabs (Cloud-Dienst in den USA). Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn ElevenLabs nicht erreichbar, zu langsam oder das Kontingent aufgebraucht ist.",
  "ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.": "ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.",
  "gespeichert": "gespeichert",
  "ElevenLabs-Schlüssel (gilt für dein ganzes Konto)": "ElevenLabs-Schlüssel (gilt für dein ganzes Konto)",
- "Voice-ID": "Voice-ID",
+ "Voice-ID (leer = allgemeine Standardstimme)": "Voice-ID (leer = allgemeine Standardstimme)",
  "Grenze pro Tag (Zeichen, leer = keine)": "Grenze pro Tag (Zeichen, leer = keine)",
  "Grenze pro Monat (Zeichen, leer = keine)": "Grenze pro Monat (Zeichen, leer = keine)",
  "Heute {tag} Zeichen · Monat {monat} Zeichen": "Heute {tag} Zeichen · Monat {monat} Zeichen"

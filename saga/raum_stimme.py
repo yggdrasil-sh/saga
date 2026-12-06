@@ -9,9 +9,10 @@ Je Konto (user_kv, keine Migration; Schluessel gehoert der Person, nicht dem Dis
                        zurueckgegeben (nur has_key), steht nie im Log.
   raum.stimme_zaehler  {"tag_datum", "tag", "monat_id", "monat"} - gezaehlte Zeichen; Wechsel von Tag/Monat (Zeitzone des
                        Servers, core.TZ) setzt zurueck.
-  GET/PUT /api/settings/raum/stimme (Sitzung + X-Saga): {elevenlabs: {has_key, voice_id, model, limit_tag, limit_monat,
-  zaehler}}; PUT {api_key?, voice_id?, limit_tag?, limit_monat?} ("" loescht den Schluessel, fehlend = unveraendert;
-  Grenze null oder 0 = keine).
+  GET/PUT /api/settings/raum/stimme (Sitzung + X-Saga): {elevenlabs: {has_key, voice_id, voice_standard, model, limit_tag,
+  limit_monat, zaehler}}; PUT {api_key?, voice_id?, limit_tag?, limit_monat?} (api_key "" loescht den Schluessel, voice_id ""
+  = allgemeine Standardstimme STANDARD_VOICE, fehlend = unveraendert; Grenze null oder 0 = keine). Eigene Sätze des
+  Displays (Timer, Fehler, "nicht verstanden") spricht immer die lokale Stimme - das entscheidet das Display.
 Je Display (einstellungen["stimme"] = "lokal"|"elevenlabs", keine Migration):
   GET/PUT /api/settings/raum/{id}/stimme -> {stimme, bereit} (bereit = Schluessel da und Grenze nicht erreicht).
 Display (nur sgr_):
@@ -49,7 +50,8 @@ router = APIRouter()
 BASIS = "https://api.elevenlabs.io"
 TEST_URL_ENV = "SAGA_ELEVENLABS_URL"
 MODEL = "eleven_flash_v2_5"
-STANDARD_VOICE = "JBFqnCBsd6RMkjVDRZzb"
+STANDARD_VOICE = "JBFqnCBsd6RMkjVDRZzb"     # allgemeine Stimme aus der ElevenLabs-Bibliothek (premade "George"), fuer alle Konten;
+                                            # eine eigene Voice-ID stellt jede Person in ihren Einstellungen ein
 RATEN = (16000, 22050, 24000, 44100)
 TEXT_MAX = 600
 KEY_MAX = 200
@@ -142,7 +144,7 @@ def anbieter(e):
 
 def _ansicht(uid):
     k = konto(uid)
-    return {"elevenlabs": {"has_key": bool(k["key"]), "voice_id": k["voice_id"], "model": MODEL,
+    return {"elevenlabs": {"has_key": bool(k["key"]), "voice_id": k["voice_id"], "voice_standard": k["voice_id"] == STANDARD_VOICE, "model": MODEL,
                            "limit_tag": k["limit_tag"], "limit_monat": k["limit_monat"], "zaehler": zaehler(uid)}}
 
 
@@ -165,7 +167,7 @@ async def api_konto_put(request: Request):
         return _bad(t("ungültige Anfrage"))
     if "api_key" in b and not (isinstance(b["api_key"], str) and (b["api_key"] == "" or _KEY_RX.fullmatch(b["api_key"].strip()))):
         return _bad(t("ungültige Anfrage"))
-    if "voice_id" in b and not (isinstance(b["voice_id"], str) and _VOICE_RX.fullmatch(b["voice_id"].strip())):
+    if "voice_id" in b and not (isinstance(b["voice_id"], str) and (b["voice_id"].strip() == "" or _VOICE_RX.fullmatch(b["voice_id"].strip()))):
         return _bad(t("ungültige Anfrage"))
     for k in ("limit_tag", "limit_monat"):
         v = b.get(k)
@@ -181,7 +183,10 @@ async def api_konto_put(request: Request):
                 else:
                     d.pop("key", None)
             if "voice_id" in b:
-                d["voice_id"] = b["voice_id"].strip()
+                if b["voice_id"].strip():
+                    d["voice_id"] = b["voice_id"].strip()
+                else:
+                    d.pop("voice_id", None)          # leer = wieder die allgemeine Standardstimme
             for k in ("limit_tag", "limit_monat"):
                 if k in b:
                     d[k] = b[k] or None
