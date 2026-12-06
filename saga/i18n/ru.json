@@ -6455,5 +6455,18 @@
  "Voice-ID (leer = allgemeine Standardstimme)": "ID голоса (пусто = общий голос по умолчанию)",
  "Grenze pro Tag (Zeichen, leer = keine)": "Лимит в день (символов, пусто = без лимита)",
  "Grenze pro Monat (Zeichen, leer = keine)": "Лимит в месяц (символов, пусто = без лимита)",
- "Heute {tag} Zeichen · Monat {monat} Zeichen": "Сегодня {tag} символов · за месяц {monat} символов"
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "Сегодня {tag} символов · за месяц {monat} символов",
+ "Zuletzt erfolgreich: {zeit}": "Последний успех: {zeit}",
+ "Letzter Fehler ({zeit}): {text}": "Последняя ошибка ({zeit}): {text}",
+ "Stimme testen": "Проверить голос",
+ "Teste die Stimme …": "Проверяю голос …",
+ "Die Stimme funktioniert – erster Ton nach {ms} ms.": "Голос работает – первый звук через {ms} мс.",
+ "Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen.": "Голос не найден в ElevenLabs – добавьте его в «Мои голоса» в ElevenLabs или проверьте ID голоса.",
+ "ElevenLabs lehnt den Schlüssel ab – Schlüssel und seine Berechtigung für Sprachausgabe prüfen.": "ElevenLabs отклоняет ключ – проверьте ключ и его право на синтез речи.",
+ "Das Kontingent bei ElevenLabs ist aufgebraucht.": "Квота ElevenLabs исчерпана.",
+ "Deine Grenze pro Tag oder Monat ist erreicht.": "Достигнут ваш дневной или месячный лимит.",
+ "ElevenLabs hat nicht rechtzeitig geantwortet.": "ElevenLabs не ответил вовремя.",
+ "ElevenLabs hat einen Fehler gemeldet oder war nicht erreichbar.": "ElevenLabs сообщил об ошибке или был недоступен.",
+ "Es ist noch kein Schlüssel gespeichert.": "Ключ ещё не сохранён.",
+ "Unbekannter Fehler ({code})": "Неизвестная ошибка ({code})"
 }

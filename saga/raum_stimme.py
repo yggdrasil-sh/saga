@@ -19,7 +19,13 @@ Display (nur sgr_):
   GET /api/raum/v1/zustand?kann=...,stimme traegt "stimme": {anbieter, raten} - elevenlabs nur eingestellt UND bereit.
   POST /api/raum/v1/stimme {text (1-600 Zeichen), rate} -> PCM S16LE mono, durchgereicht ("audio/L16; rate=N; channels=1").
   Fehler als {"fehler": code}: 409 aus | kein_schluessel, 400 anfrage, 429 kontingent | zu_viele, 502 schluessel |
-  anbieter, 504 zeit. Zaehlen: len(text) einmal, sobald ElevenLabs mit 200 antwortet; ueber der Grenze 429 OHNE Aufruf.
+  stimme_unbekannt (ElevenLabs 404 / voice_not_found) | anbieter, 504 zeit. Antwortet ElevenLabs mit einem Fehler, geht er
+  sofort durch (kein Warten, kein zweiter Versuch); 504 nur, wenn ElevenLabs innerhalb der Frist gar nichts schickt.
+  Logzeile mit grund, Phase (kopf = keine Antwort, ton = Antwort ohne Ton) und Status/Code von ElevenLabs (nur Zahlen/Codes).
+  Letzter Fehler und letzter Erfolg je Konto (user_kv raum.stimme_status {fehler: {zeit, code}, ok}) stehen in GET
+  /api/settings/raum/stimme (letzter_fehler, letzter_erfolg).
+  POST /api/settings/raum/stimme/test (Sitzung + X-Saga, 6 je Minute) holt einen kurzen Satz mit Schluessel und Stimme des
+  Kontos, liest nur den ersten Ton und spielt nichts ab -> {ok, ms, fehler?}; zaehlt die Zeichen wie sonst. Zaehlen: len(text) einmal, sobald ElevenLabs mit 200 antwortet; ueber der Grenze 429 OHNE Aufruf.
 Grenzen: 2 gleichzeitige Anfragen und 120 je Minute je Display, Antwort hoechstens 10 MB, erstes Byte nach 5 s /
 gesamt 30 s -> 504. Bricht das Display ab, wird der Aufruf an ElevenLabs beendet.
 Ausgehend nur an die feste Basis https://api.elevenlabs.io (netguard: nur oeffentliche Adressen, keine Weiterleitung);
@@ -60,7 +66,10 @@ ERSTES_S, GESAMT_S, VERBINDEN_S = 5.0, 30.0, 3.0
 ANTWORT_MAX = 10 * 1024 * 1024
 PARALLEL_MAX = 2
 RATE = (120, 60.0)
-KV_KONTO, KV_ZAEHLER = "raum.stimme", "raum.stimme_zaehler"
+KV_KONTO, KV_ZAEHLER, KV_STATUS = "raum.stimme", "raum.stimme_zaehler", "raum.stimme_status"
+MELDEN = ("schluessel", "stimme_unbekannt", "kontingent", "grenze", "anbieter", "zeit")   # landen als "letzter Fehler" beim Konto
+TEST_TEXT, TEST_RATE, TEST_PRO_MIN = "Hallo.", 24000, 6
+_ANB_CODE_RX = re.compile(r"[a-z][a-z0-9_]{0,39}")
 SCHLUESSEL = "stimme"                       # in raum_device.einstellungen
 ANBIETER = ("lokal", "elevenlabs")
 _VOICE_RX = re.compile(r"[A-Za-z0-9]{10,40}")
@@ -119,11 +128,37 @@ def zaehler(uid):
 
 
 def _zaehlen(uid, n):
+    """n Zeichen zaehlen und den Erfolg festhalten (eine Transaktion)."""
     with _lock, _db() as c, c:
         z = _zaehler_aus(_kv_lesen(c, uid, KV_ZAEHLER))
         z["tag"] += n
         z["monat"] += n
         _kv_schreiben(c, uid, KV_ZAEHLER, z)
+        s = _kv_lesen(c, uid, KV_STATUS)
+        s["ok"] = round(time.time())
+        _kv_schreiben(c, uid, KV_STATUS, s)
+
+
+def _fehler_merken(uid, code):
+    """Letzten Fehler der Cloud-Stimme beim Konto festhalten (nur Codes aus MELDEN, nie Text)."""
+    if code not in MELDEN:
+        return
+    try:
+        with _lock, _db() as c, c:
+            s = _kv_lesen(c, uid, KV_STATUS)
+            s["fehler"] = {"zeit": round(time.time()), "code": code}
+            _kv_schreiben(c, uid, KV_STATUS, s)
+    except Exception:  # noqa: BLE001 - Festhalten darf die Antwort nie kippen
+        print("stimme: status schreiben fehlgeschlagen", flush=True)
+
+
+def status(uid):
+    """-> (letzter_fehler {zeit, code} | None, letzter_erfolg zeit | None)"""
+    with _db() as c:
+        s = _kv_lesen(c, uid, KV_STATUS)
+    f, ok = s.get("fehler"), s.get("ok")
+    f = f if isinstance(f, dict) and f.get("code") in MELDEN and isinstance(f.get("zeit"), int) else None
+    return f, ok if isinstance(ok, int) and not isinstance(ok, bool) else None
 
 
 def _voll(k, z, n=0):
@@ -144,8 +179,10 @@ def anbieter(e):
 
 def _ansicht(uid):
     k = konto(uid)
+    f, ok = status(uid)
     return {"elevenlabs": {"has_key": bool(k["key"]), "voice_id": k["voice_id"], "voice_standard": k["voice_id"] == STANDARD_VOICE, "model": MODEL,
-                           "limit_tag": k["limit_tag"], "limit_monat": k["limit_monat"], "zaehler": zaehler(uid)}}
+                           "limit_tag": k["limit_tag"], "limit_monat": k["limit_monat"], "zaehler": zaehler(uid),
+                           "letzter_fehler": f, "letzter_erfolg": ok}}
 
 
 @router.get("/api/settings/raum/stimme")
@@ -261,9 +298,35 @@ def basis_url():
 
 
 class _Fehler(Exception):
-    def __init__(self, status, code):
+    def __init__(self, status, code, anbieter=0, anbieter_code="", phase=""):
         super().__init__(code)
         self.status, self.code = status, code
+        self.anbieter, self.anbieter_code, self.phase = anbieter, anbieter_code, phase
+
+
+def _einordnen(status, koerper):
+    """Fehlerantwort von ElevenLabs (Status, hoechstens 4 KB Body) -> _Fehler. Der Code aus detail.status/detail.code
+    (z. B. voice_not_found, invalid_api_key, quota_exceeded) entscheidet vor dem Status; nur [a-z0-9_] geht ins Log."""
+    code = ""
+    try:
+        d = json.loads(koerper.decode("utf-8", "replace")) if koerper else None
+    except ValueError:
+        d = None
+    det = d.get("detail") if isinstance(d, dict) else None
+    if isinstance(det, dict):
+        for k in ("status", "code"):
+            v = det.get(k)
+            if isinstance(v, str) and _ANB_CODE_RX.fullmatch(v):
+                code = v
+                break
+    kw = {"anbieter": status, "anbieter_code": code, "phase": "kopf"}
+    if code in ("quota_exceeded", "too_many_concurrent_requests") or status == 429 or b"quota_exceeded" in koerper:
+        return _Fehler(429, "kontingent", **kw)
+    if code == "voice_not_found" or status == 404:
+        return _Fehler(502, "stimme_unbekannt", **kw)
+    if code in ("invalid_api_key", "missing_permissions", "unauthorized") or status in (401, 403):
+        return _Fehler(502, "schluessel", **kw)
+    return _Fehler(502, "anbieter", **kw)
 
 
 class _Offen:
@@ -371,9 +434,9 @@ def _oeffnen(did, key, voice, text, rate):
                                    json={"text": text, "model_id": MODEL})
             offen.r = r = cl.send(req, stream=True)
         except httpx.TimeoutException:
-            raise _Fehler(504, "zeit") from None
+            raise _Fehler(504, "zeit", phase="kopf") from None      # ElevenLabs hat innerhalb der Frist nichts geschickt
         except (httpx.HTTPError, netguard.Blocked):
-            raise _Fehler(502, "anbieter") from None
+            raise _Fehler(502, "anbieter", phase="verbindung") from None
         if r.status_code != 200:
             koerper = b""
             try:
@@ -383,22 +446,18 @@ def _oeffnen(did, key, voice, text, rate):
                         break
             except (httpx.HTTPError, OSError):
                 pass
-            if r.status_code == 429 or b"quota_exceeded" in koerper:
-                raise _Fehler(429, "kontingent")
-            if r.status_code in (401, 403):
-                raise _Fehler(502, "schluessel")
-            raise _Fehler(502, "anbieter")
+            raise _einordnen(r.status_code, koerper[:4096])
         it = r.iter_raw()
         try:
             erst = b""
             while not erst:
                 erst = next(it, None)
                 if erst is None:
-                    raise _Fehler(502, "anbieter")
+                    raise _Fehler(502, "anbieter", anbieter=200, phase="ton")
         except httpx.TimeoutException:
-            raise _Fehler(504, "zeit") from None
+            raise _Fehler(504, "zeit", anbieter=200, phase="ton") from None
         except (httpx.HTTPError, OSError):
-            raise _Fehler(502, "anbieter") from None
+            raise _Fehler(502, "anbieter", anbieter=200, phase="ton") from None
         return offen, it, erst
     except BaseException:
         offen.schliessen()
@@ -413,8 +472,13 @@ def _weiter(it):
     return None
 
 
-def _log(did, n, erst_ms, ges_ms, status):
-    print(f"stimme: display={did} zeichen={n} erstes_byte_ms={erst_ms} gesamt_ms={ges_ms} status={status}", flush=True)
+def _log(did, n, erst_ms, ges_ms, status, ex=None):
+    """Eine Zeile je Aufruf: nur Zahlen und Codes (nie Text, Schluessel oder Antwort von ElevenLabs)."""
+    zusatz = ""
+    if ex is not None:
+        zusatz = f" grund={ex.code}" + (f" phase={ex.phase}" if ex.phase else "") \
+            + (f" anbieter_status={ex.anbieter}" if ex.anbieter else "") + (f" anbieter_code={ex.anbieter_code}" if ex.anbieter_code else "")
+    print(f"stimme: display={did} zeichen={n} erstes_byte_ms={erst_ms} gesamt_ms={ges_ms} status={status}{zusatz}", flush=True)
 
 
 def _fehler(status, code, **kw):
@@ -440,6 +504,7 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
         return _fehler(400, "anfrage")
     z = await run_in_threadpool(zaehler, uid)
     if _voll(k, z, len(text)):
+        await run_in_threadpool(_fehler_merken, uid, "grenze")
         return _fehler(429, "kontingent")                   # ohne Aufruf von ElevenLabs
     if not _belegen(did):
         return _fehler(429, "zu_viele", **{"Retry-After": "2"})
@@ -448,7 +513,8 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
         offen, it, erst = await run_in_threadpool(_oeffnen, did, k["key"], k["voice_id"], text, rate)
     except _Fehler as ex:                                   # _oeffnen hat den Platz schon freigegeben
         ms = round((time.monotonic() - t0) * 1000)
-        _log(did, len(text), ms, ms, ex.status)
+        _log(did, len(text), ms, ms, ex.status, ex)
+        await run_in_threadpool(_fehler_merken, uid, ex.code)
         return _fehler(ex.status, ex.code)
     # bei Erfolg gehoert der Platz jetzt dem Strom (offen.schliessen; sonst gibt _Offen.__del__ ihn frei)
     erst_ms = round((time.monotonic() - t0) * 1000)
@@ -492,3 +558,48 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
             _log(did, len(text), erst_ms, round((time.monotonic() - t0) * 1000), 200)
     return StreamingResponse(strom(), media_type=f"audio/L16; rate={rate}; channels=1",
                              headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+_test_rate = {}
+
+
+@router.post("/api/settings/raum/stimme/test")
+async def api_test(request: Request):
+    """Stimme testen (Einstellungen): einen kurzen Satz mit Schluessel und Stimme des Kontos holen, nur den ersten Ton lesen,
+    nichts abspielen -> {ok, ms, fehler?}. Grenzen wie beim Display (eigene Grenze -> fehler "grenze" ohne Aufruf)."""
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    now = time.monotonic()
+    with _glock:
+        q = _test_rate.setdefault(uid, deque())
+        while q and q[0] <= now - 60.0:
+            q.popleft()
+        if len(q) >= TEST_PRO_MIN:
+            return _fehler(429, "zu_viele", **{"Retry-After": "20"})
+        q.append(now)
+    k = await run_in_threadpool(konto, uid)
+    if not k["key"]:
+        return JSONResponse({"ok": False, "fehler": "kein_schluessel"}, headers=_NO_STORE)
+    if _voll(k, await run_in_threadpool(zaehler, uid), len(TEST_TEXT)):
+        await run_in_threadpool(_fehler_merken, uid, "grenze")
+        return JSONResponse({"ok": False, "fehler": "grenze"}, headers=_NO_STORE)
+    platz = f"test:{uid}"
+    if not _belegen(platz):
+        return _fehler(429, "zu_viele", **{"Retry-After": "2"})
+    t0 = time.monotonic()
+    try:
+        offen, _it, _erst = await run_in_threadpool(_oeffnen, platz, k["key"], k["voice_id"], TEST_TEXT, TEST_RATE)
+    except _Fehler as ex:
+        ms = round((time.monotonic() - t0) * 1000)
+        _log("test", len(TEST_TEXT), ms, ms, ex.status, ex)
+        await run_in_threadpool(_fehler_merken, uid, ex.code)
+        return JSONResponse({"ok": False, "fehler": ex.code, "ms": ms}, headers=_NO_STORE)
+    ms = round((time.monotonic() - t0) * 1000)
+    await run_in_threadpool(offen.schliessen)
+    try:
+        await run_in_threadpool(_zaehlen, uid, len(TEST_TEXT))
+    except Exception:  # noqa: BLE001
+        print("stimme: display=test zaehlen fehlgeschlagen", flush=True)
+    _log("test", len(TEST_TEXT), ms, ms, 200)
+    return JSONResponse({"ok": True, "ms": ms}, headers=_NO_STORE)

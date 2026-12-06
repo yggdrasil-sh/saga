@@ -6455,5 +6455,18 @@
  "Voice-ID (leer = allgemeine Standardstimme)": "ID de voz (vacío = voz estándar general)",
  "Grenze pro Tag (Zeichen, leer = keine)": "Límite por día (caracteres, vacío = sin límite)",
  "Grenze pro Monat (Zeichen, leer = keine)": "Límite por mes (caracteres, vacío = sin límite)",
- "Heute {tag} Zeichen · Monat {monat} Zeichen": "Hoy {tag} caracteres · este mes {monat} caracteres"
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "Hoy {tag} caracteres · este mes {monat} caracteres",
+ "Zuletzt erfolgreich: {zeit}": "Último éxito: {zeit}",
+ "Letzter Fehler ({zeit}): {text}": "Último error ({zeit}): {text}",
+ "Stimme testen": "Probar voz",
+ "Teste die Stimme …": "Probando la voz …",
+ "Die Stimme funktioniert – erster Ton nach {ms} ms.": "La voz funciona: primer sonido tras {ms} ms.",
+ "Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen.": "Voz no encontrada en ElevenLabs: añádela en «Mis voces» de ElevenLabs o comprueba el ID de voz.",
+ "ElevenLabs lehnt den Schlüssel ab – Schlüssel und seine Berechtigung für Sprachausgabe prüfen.": "ElevenLabs rechaza la clave: comprueba la clave y su permiso de texto a voz.",
+ "Das Kontingent bei ElevenLabs ist aufgebraucht.": "Se agotó la cuota de ElevenLabs.",
+ "Deine Grenze pro Tag oder Monat ist erreicht.": "Has alcanzado tu límite diario o mensual.",
+ "ElevenLabs hat nicht rechtzeitig geantwortet.": "ElevenLabs no respondió a tiempo.",
+ "ElevenLabs hat einen Fehler gemeldet oder war nicht erreichbar.": "ElevenLabs informó de un error o no estaba disponible.",
+ "Es ist noch kein Schlüssel gespeichert.": "Todavía no hay ninguna clave guardada.",
+ "Unbekannter Fehler ({code})": "Error desconocido ({code})"
 }

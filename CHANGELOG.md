@@ -20,6 +20,11 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Fehler der Cloud-Stimme verständlich (3172b):** Kennt ElevenLabs die eingestellte Stimme nicht (404 `voice_not_found`),
+  meldet Saga das sofort als eigenen Grund `stimme_unbekannt` statt als allgemeinen Anbieterfehler; die Logzeile `stimme: …` nennt zusätzlich
+  Grund, Phase (`kopf` = ElevenLabs hat nichts geschickt, `ton` = Antwort ohne Ton) sowie Status und Code von ElevenLabs. In den Einstellungen
+  stehen letzter Erfolg und letzter Fehler mit Uhrzeit und verständlichem Text, dazu der Knopf **Stimme testen** (`POST
+  /api/settings/raum/stimme/test`, spielt nichts ab).
 - **Raumdisplay: ElevenLabs als wählbare Stimme, Server-Teil (3172):** Je Display lässt sich unter Einstellungen › Raumdisplays › Stimme
   zwischen „Lokal (Standard)“ und ElevenLabs (`eleven_flash_v2_5`) wählen, mit Hinweis, dass die Antworttexte dann an einen Cloud-Dienst in den
   USA gehen und Timer, Fehlersätze und „nicht verstanden“ weiter lokal gesprochen werden. Standard ist eine allgemeine Stimme aus der

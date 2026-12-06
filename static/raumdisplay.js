@@ -367,6 +367,19 @@
   }
 
   // --- Stimme: lokal (Standard) oder ElevenLabs (3172; Schluessel, Voice-ID und Grenzen gelten fuers ganze Konto) ----------
+  function grundText(code) {                          // Fehlercodes von saga/raum_stimme.py -> Satz fuer Menschen
+    var t = {
+      stimme_unbekannt: T('Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen.'),
+      schluessel: T('ElevenLabs lehnt den Schlüssel ab – Schlüssel und seine Berechtigung für Sprachausgabe prüfen.'),
+      kontingent: T('Das Kontingent bei ElevenLabs ist aufgebraucht.'),
+      grenze: T('Deine Grenze pro Tag oder Monat ist erreicht.'),
+      zeit: T('ElevenLabs hat nicht rechtzeitig geantwortet.'),
+      anbieter: T('ElevenLabs hat einen Fehler gemeldet oder war nicht erreichbar.'),
+      kein_schluessel: T('Es ist noch kein Schlüssel gespeichert.'),
+      zu_viele: T('Zu viele Versuche – bitte kurz warten.')
+    }[code];
+    return t || T('Unbekannter Fehler ({code})', { code: String(code || '–') });
+  }
   function stimme(box, did) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     function render(dp, ko) {
@@ -389,9 +402,26 @@
       box.appendChild(field(T('Grenze pro Tag (Zeichen, leer = keine)'), lt));
       box.appendChild(field(T('Grenze pro Monat (Zeichen, leer = keine)'), lm));
       box.appendChild(el('p', 'hk-hint', T('Heute {tag} Zeichen · Monat {monat} Zeichen', { tag: num(z.tag), monat: num(z.monat) })));
+      // letzter Erfolg / letzter Fehler der Cloud-Stimme (Server: raum.stimme_status), mit Uhrzeit und verstaendlichem Grund
+      function zeit(sec) { return new Date(sec * 1000).toLocaleString(loc()); }
+      if (e.letzter_erfolg) box.appendChild(el('p', 'hk-hint', T('Zuletzt erfolgreich: {zeit}', { zeit: zeit(e.letzter_erfolg) })));
+      if (e.letzter_fehler) {
+        var neuer = !e.letzter_erfolg || e.letzter_fehler.zeit >= e.letzter_erfolg;
+        box.appendChild(el('p', neuer ? 'hk-rd-note hk-rd-warn' : 'hk-hint',
+          T('Letzter Fehler ({zeit}): {text}', { zeit: zeit(e.letzter_fehler.zeit), text: grundText(e.letzter_fehler.code) })));
+      }
       var act = actions(), sv = saveBtn(); act.appendChild(sv);
       var del = el('button', 'btn', T('Schlüssel löschen')); del.type = 'button'; del.disabled = !e.has_key; act.appendChild(del);
+      var tst = el('button', 'btn', T('Stimme testen')); tst.type = 'button'; tst.disabled = !e.has_key; act.appendChild(tst);
       box.appendChild(act); box.appendChild(msg);
+      // Stimme testen: holt einen kurzen Satz ueber Saga (nichts wird abgespielt) und zeigt Erfolg oder Grund
+      tst.addEventListener('click', function () {
+        tst.disabled = true; status(msg, T('Teste die Stimme …'));
+        api('POST', '/api/settings/raum/stimme/test', {}).then(function (r) {
+          var txt = r.ok ? T('Die Stimme funktioniert – erster Ton nach {ms} ms.', { ms: num(r.ms) }) : grundText(r.fehler);
+          return laden(false).then(function () { status(msg, txt, r.ok ? 'ok' : 'err'); });
+        }, function (er) { tst.disabled = false; status(msg, errText(er), 'err'); });
+      });
       function lim(i) { var v = i.value.trim(); return v === '' ? null : parseInt(v, 10); }
       function laden(sagen) {
         return Promise.all([api('GET', '/api/settings/raum/' + did + '/stimme'), api('GET', '/api/settings/raum/stimme')]).then(function (r) {

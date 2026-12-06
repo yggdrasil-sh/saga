@@ -1308,6 +1308,12 @@ oder der Endpunkt antwortet 404 → lokal. Besitzer: `GET/PUT /api/settings/raum
 `PUT {api_key?, voice_id?, limit_tag?, limit_monat?}` (`api_key: ""` löscht, `voice_id: ""` stellt die allgemeine Standardstimme ein – eine premade-Stimme
 aus der ElevenLabs-Bibliothek, gleich für alle Konten, `voice_standard: true` –, fehlend lässt unverändert, der Schlüssel kommt nie zurück).
 Die Cloud-Stimme bekommen nur echte Antworten von Saga; eigene Sätze des Displays (Timer, Fehler, „nicht verstanden“) spricht immer die lokale Stimme.
+Seit 3172b: 502 `stimme_unbekannt` (ElevenLabs 404 bzw. `voice_not_found`); Fehler von ElevenLabs gehen sofort durch, 504 `zeit` nur, wenn
+ElevenLabs innerhalb der Frist gar nichts schickt. `GET /api/settings/raum/stimme` liefert zusätzlich `letzter_fehler` (`{zeit, code}` oder
+`null`; Codes `schluessel`, `stimme_unbekannt`, `kontingent`, `grenze`, `anbieter`, `zeit`) und `letzter_erfolg` (Sekunden oder `null`).
+`POST /api/settings/raum/stimme/test` (Sitzung + `X-Saga`, 6 je Minute, sonst 429) holt den kurzen Satz „Hallo.“ mit Schlüssel und Stimme des
+Kontos, liest nur den ersten Ton und spielt nichts ab → `{ok: true, ms}` bzw. `{ok: false, fehler}` (auch `kein_schluessel`, `grenze` ohne Aufruf);
+die Zeichen zählen wie sonst.
 Seit 3054 liefern `/zustand` und `GET /api/raum/v1/einstellungen` außerdem `helligkeit`
 (`{an, min, max, nacht_von, nacht_bis}`, Standard `{false, 10, 100, "22:00", "06:30"}`; einzeln ungültige Werte → Standard,
 `min` nie über `max`): Das Display regelt seine Helligkeit selbst (Lichtsensor, sonst Uhrzeit; nachts `min`, bei Aktivierung oder

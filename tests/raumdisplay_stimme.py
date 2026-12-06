@@ -14,6 +14,10 @@ Prueft:
   OHNE Aufruf der Attrappe, Fehlerabbildung (401/403 -> 502 schluessel, 429/quota_exceeded -> 429 kontingent, 500/Weiterleitung/leer
   -> 502 anbieter, zu langsam -> 504 zeit; Fehler zaehlen nicht), 2 gleichzeitige je Display, 120 je Minute, 10 MB Obergrenze,
   Abbruch durch das Display beendet den Aufruf an die Attrappe, Logzeile ohne Text und Schluessel.
+- 3172b: 404/voice_not_found -> 502 stimme_unbekannt SOFORT (kein Warten bis zur Frist); Logzeile mit grund, phase und
+  Status/Code des Anbieters; letzter Fehler/Erfolg je Konto in GET (letzter_fehler, letzter_erfolg); POST
+  /api/settings/raum/stimme/test (ohne X-Saga 401, Erfolg mit ms und gezaehlten Zeichen, unbekannte Stimme, zu langsam,
+  ohne Schluessel und ueber der Grenze ohne Aufruf, 6 je Minute).
 Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> raumdisplay_stimme.py
 Wegwerf-Konten st-*; raeumt auf."""
 import http.client
@@ -62,6 +66,8 @@ class H(http.server.BaseHTTPRequestHandler):
         text = body.get("text", "")
         with lock:
             calls.append({"path": u.path, "q": parse_qs(u.query), "key": self.headers.get("xi-api-key"), "body": body})
+        if "#E404" in text or "Unbekannt" in u.path:      # 3172b: ElevenLabs kennt die Stimme nicht (sofort, mit Body)
+            return self.fail(404, b'{"detail":{"status":"voice_not_found","message":"A voice with the voice_id was not found."}}')
         if "#E401" in text:
             return self.fail(401, b'{"detail":{"status":"invalid_api_key"}}')
         if "#E403" in text:
@@ -431,6 +437,15 @@ def part_fehler(tok):
         st, d, _ = stimme(tok, "Fehler " + marke)
         ok(f"Anbieter {marke} -> {code} {fehler} ({st})", st == code and d == {"fehler": fehler} and ncalls() == n0 + 1, d)
     ok("Fehler zaehlen nicht", konto_get(A)["zaehler"]["tag"] == z0["tag"], konto_get(A)["zaehler"])
+    # 3172b: unbekannte Stimme kommt sofort als eigener Grund durch und steht als letzter Fehler beim Konto
+    n0, t0 = ncalls(), time.time()
+    st, d, _ = stimme(tok, "Unbekannte Stimme #E404")
+    dt = time.time() - t0
+    ok(f"Anbieter 404 voice_not_found -> 502 stimme_unbekannt sofort ({st}, {dt:.2f} s)",
+       st == 502 and d == {"fehler": "stimme_unbekannt"} and ncalls() == n0 + 1 and dt < 1.0, (d, dt))
+    lf = konto_get(A)["letzter_fehler"]
+    ok("letzter Fehler beim Konto: stimme_unbekannt mit Zeit", isinstance(lf, dict) and lf["code"] == "stimme_unbekannt"
+       and abs(lf["zeit"] - time.time()) < 30, lf)
     n0 = ncalls()
     t0 = time.time()
     st, d, _ = stimme(tok, "Zu langsam #LANGSAM")
@@ -441,6 +456,48 @@ def part_fehler(tok):
     # nach Fehlern sind die Plaetze frei
     st, d, _ = stimme(tok, "Wieder gut")
     ok(f"danach geht es wieder ({st})", st == 200, d)
+    e = konto_get(A)
+    ok("nach Erfolg: letzter_erfolg >= Zeit des letzten Fehlers", isinstance(e["letzter_erfolg"], int)
+       and e["letzter_erfolg"] >= e["letzter_fehler"]["zeit"] and e["letzter_fehler"]["code"] == "zeit", e)
+
+
+def part_test():
+    """3172b: Knopf "Stimme testen" (POST /api/settings/raum/stimme/test)."""
+    T_ = KONTO + "/test"
+    s, _ = K.req("POST", T_, K.ck(A), {}, {"X-Saga": "0"})
+    ok(f"Test ohne X-Saga 401 ({s})", s == 401)
+    z0, n0 = konto_get(A)["zaehler"]["tag"], ncalls()
+    s, d = K.req("POST", T_, K.ck(A), {})
+    c = letzter()
+    ok(f"Test mit eigener Stimme: ok, ms, ein Aufruf mit kurzem Satz ({s})", s == 200 and d.get("ok") is True and isinstance(d.get("ms"), int)
+       and ncalls() == n0 + 1 and c["path"] == f"/v1/text-to-speech/{VOICE}/stream" and c["body"]["text"] == raum_stimme.TEST_TEXT
+       and c["key"] == KEY, (d, c))
+    e = konto_get(A)
+    ok("Test zaehlt die Zeichen und setzt letzter_erfolg", e["zaehler"]["tag"] == z0 + len(raum_stimme.TEST_TEXT)
+       and abs(e["letzter_erfolg"] - time.time()) < 30, e)
+    konto_put(A, {"voice_id": "UnbekannteStimme0001"})
+    t0 = time.time()
+    s, d = K.req("POST", T_, K.ck(A), {})
+    dt = time.time() - t0
+    ok(f"Test mit unbekannter Stimme: ok false, stimme_unbekannt, sofort ({s}, {dt:.2f} s)",
+       s == 200 and d.get("ok") is False and d.get("fehler") == "stimme_unbekannt" and dt < 1.5, (d, dt))
+    ok("letzter Fehler jetzt stimme_unbekannt", konto_get(A)["letzter_fehler"]["code"] == "stimme_unbekannt")
+    konto_put(A, {"voice_id": VOICE})
+    n0 = ncalls()
+    s, d = K.req("POST", T_, K.ck(B), {})
+    ok(f"Test ohne Schluessel: kein_schluessel, ohne Aufruf ({s})", s == 200 and d == {"ok": False, "fehler": "kein_schluessel"} and ncalls() == n0, d)
+    konto_put(A, {"limit_tag": konto_get(A)["zaehler"]["tag"] + 1})
+    s, d = K.req("POST", T_, K.ck(A), {})
+    ok(f"Test ueber der Grenze: grenze, ohne Aufruf ({s})", s == 200 and d == {"ok": False, "fehler": "grenze"} and ncalls() == n0
+       and konto_get(A)["letzter_fehler"]["code"] == "grenze", d)
+    konto_put(A, {"limit_tag": None})
+    gesehen = []
+    for _ in range(raum_stimme.TEST_PRO_MIN):
+        s, d = K.req("POST", T_, K.ck(A), {})
+        gesehen.append(s)
+        if s == 429:
+            break
+    ok(f"Test hoechstens {raum_stimme.TEST_PRO_MIN} je Minute -> 429 ({gesehen})", gesehen[-1] == 429 and len(gesehen) <= raum_stimme.TEST_PRO_MIN, gesehen)
 
 
 def part_gleichzeitig(tok):
@@ -520,8 +577,14 @@ def part_log():
     ok("Log ohne Texte", "Hallo Welt" not in lg and "Gleichzeitig" not in lg and "Endlos" not in lg)
     import re
     zeilen = [x for x in lg.splitlines() if "stimme: display=" in x]
-    rx = re.compile(r"stimme: display=\d+ zeichen=\d+ erstes_byte_ms=\d+ gesamt_ms=\d+ status=\d+$")
+    rx = re.compile(r"stimme: display=(?:\d+|test) zeichen=\d+ erstes_byte_ms=\d+ gesamt_ms=\d+ status=\d+"
+                    r"(?: grund=[a-z_]+)?(?: phase=[a-z]+)?(?: anbieter_status=\d+)?(?: anbieter_code=[a-z0-9_]+)?$")
     ok(f"Logzeilen im festen Format ({len(zeilen)})", len(zeilen) > 5 and all(rx.search(x) for x in zeilen), [x for x in zeilen if not rx.search(x)][:3])
+    ok("3172b: unbekannte Stimme im Log mit Grund, Phase und Code des Anbieters",
+       any("status=502 grund=stimme_unbekannt phase=kopf anbieter_status=404 anbieter_code=voice_not_found" in x for x in zeilen))
+    ok("3172b: Zeitueberschreitung im Log als phase=kopf (ElevenLabs hat nichts geschickt)",
+       any("status=504 grund=zeit phase=kopf" in x for x in zeilen))
+    ok("3172b: Test-Knopf im Log (display=test)", any("display=test" in x for x in zeilen))
 
 
 def part_aufraeumen():
@@ -558,6 +621,7 @@ def main():
         part_strom(did, tok)
         part_grenze(did, tok)
         part_fehler(tok)
+        part_test()
         part_gleichzeitig(tok)
         part_gross(tok)
         part_abbruch(tok)

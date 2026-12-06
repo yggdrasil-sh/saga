@@ -6455,5 +6455,18 @@
  "Voice-ID (leer = allgemeine Standardstimme)": "Voice ID (empty = general default voice)",
  "Grenze pro Tag (Zeichen, leer = keine)": "Limit per day (characters, empty = none)",
  "Grenze pro Monat (Zeichen, leer = keine)": "Limit per month (characters, empty = none)",
- "Heute {tag} Zeichen · Monat {monat} Zeichen": "Today {tag} characters · this month {monat} characters"
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "Today {tag} characters · this month {monat} characters",
+ "Zuletzt erfolgreich: {zeit}": "Last success: {zeit}",
+ "Letzter Fehler ({zeit}): {text}": "Last error ({zeit}): {text}",
+ "Stimme testen": "Test voice",
+ "Teste die Stimme …": "Testing the voice …",
+ "Die Stimme funktioniert – erster Ton nach {ms} ms.": "The voice works – first sound after {ms} ms.",
+ "Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen.": "Voice not found at ElevenLabs – add it under “My Voices” in ElevenLabs or check the voice ID.",
+ "ElevenLabs lehnt den Schlüssel ab – Schlüssel und seine Berechtigung für Sprachausgabe prüfen.": "ElevenLabs rejects the key – check the key and its text-to-speech permission.",
+ "Das Kontingent bei ElevenLabs ist aufgebraucht.": "The ElevenLabs quota is used up.",
+ "Deine Grenze pro Tag oder Monat ist erreicht.": "Your daily or monthly limit has been reached.",
+ "ElevenLabs hat nicht rechtzeitig geantwortet.": "ElevenLabs did not respond in time.",
+ "ElevenLabs hat einen Fehler gemeldet oder war nicht erreichbar.": "ElevenLabs reported an error or could not be reached.",
+ "Es ist noch kein Schlüssel gespeichert.": "No key has been saved yet.",
+ "Unbekannter Fehler ({code})": "Unknown error ({code})"
 }

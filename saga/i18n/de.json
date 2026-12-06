@@ -6455,5 +6455,18 @@
  "Voice-ID (leer = allgemeine Standardstimme)": "Voice-ID (leer = allgemeine Standardstimme)",
  "Grenze pro Tag (Zeichen, leer = keine)": "Grenze pro Tag (Zeichen, leer = keine)",
  "Grenze pro Monat (Zeichen, leer = keine)": "Grenze pro Monat (Zeichen, leer = keine)",
- "Heute {tag} Zeichen · Monat {monat} Zeichen": "Heute {tag} Zeichen · Monat {monat} Zeichen"
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "Heute {tag} Zeichen · Monat {monat} Zeichen",
+ "Zuletzt erfolgreich: {zeit}": "Zuletzt erfolgreich: {zeit}",
+ "Letzter Fehler ({zeit}): {text}": "Letzter Fehler ({zeit}): {text}",
+ "Stimme testen": "Stimme testen",
+ "Teste die Stimme …": "Teste die Stimme …",
+ "Die Stimme funktioniert – erster Ton nach {ms} ms.": "Die Stimme funktioniert – erster Ton nach {ms} ms.",
+ "Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen.": "Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen.",
+ "ElevenLabs lehnt den Schlüssel ab – Schlüssel und seine Berechtigung für Sprachausgabe prüfen.": "ElevenLabs lehnt den Schlüssel ab – Schlüssel und seine Berechtigung für Sprachausgabe prüfen.",
+ "Das Kontingent bei ElevenLabs ist aufgebraucht.": "Das Kontingent bei ElevenLabs ist aufgebraucht.",
+ "Deine Grenze pro Tag oder Monat ist erreicht.": "Deine Grenze pro Tag oder Monat ist erreicht.",
+ "ElevenLabs hat nicht rechtzeitig geantwortet.": "ElevenLabs hat nicht rechtzeitig geantwortet.",
+ "ElevenLabs hat einen Fehler gemeldet oder war nicht erreichbar.": "ElevenLabs hat einen Fehler gemeldet oder war nicht erreichbar.",
+ "Es ist noch kein Schlüssel gespeichert.": "Es ist noch kein Schlüssel gespeichert.",
+ "Unbekannter Fehler ({code})": "Unbekannter Fehler ({code})"
 }

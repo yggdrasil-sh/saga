@@ -1958,7 +1958,10 @@ Obergrenze für Zeichen pro Tag und pro Monat setzen; darunter siehst du, wie vi
 ElevenLabs nicht erreichbar, zu langsam (der erste Ton kommt nicht innerhalb von etwa 1,5 Sekunden), der Schlüssel falsch oder das Kontingent
 bzw. deine Grenze erreicht, spricht das Display mit der lokalen Stimme weiter – es bleibt nie stumm. Eigene Sätze des Displays – Timer,
 Fehlermeldungen und „nicht verstanden“ – kommen immer von der lokalen Stimme, ohne Netz und ohne Wartezeit; nur Antworten von Saga gehen an
-ElevenLabs. Saga schreibt weder Texte noch den
+ElevenLabs. Unter dem Zähler steht, wann die Cloud-Stimme zuletzt geklappt hat und – falls es einen gab – der letzte Fehler mit Uhrzeit und
+Grund (z. B. „Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen“). **Stimme
+testen** holt einen kurzen Satz mit deinem Schlüssel und deiner Stimme und zeigt Erfolg oder Grund an, ohne dass etwas abgespielt wird
+(zählt wie sonst ein paar Zeichen). Saga schreibt weder Texte noch den
 Schlüssel ins Log; die Logzeile `stimme: display=… zeichen=… erstes_byte_ms=… gesamt_ms=… status=…` enthält nur Zahlen.
 
 **Layout-Editor:** Unter **Layout** legst du fest, was der Ruhebildschirm zeigt: ein Raster aus **4 × 3 Feldern**, in das

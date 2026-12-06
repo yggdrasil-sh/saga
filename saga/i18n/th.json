@@ -6455,5 +6455,18 @@
  "Voice-ID (leer = allgemeine Standardstimme)": "Voice ID (เว้นว่าง = เสียงมาตรฐานทั่วไป)",
  "Grenze pro Tag (Zeichen, leer = keine)": "ขีดจำกัดต่อวัน (ตัวอักษร ว่าง = ไม่จำกัด)",
  "Grenze pro Monat (Zeichen, leer = keine)": "ขีดจำกัดต่อเดือน (ตัวอักษร ว่าง = ไม่จำกัด)",
- "Heute {tag} Zeichen · Monat {monat} Zeichen": "วันนี้ {tag} ตัวอักษร · เดือนนี้ {monat} ตัวอักษร"
+ "Heute {tag} Zeichen · Monat {monat} Zeichen": "วันนี้ {tag} ตัวอักษร · เดือนนี้ {monat} ตัวอักษร",
+ "Zuletzt erfolgreich: {zeit}": "สำเร็จล่าสุด: {zeit}",
+ "Letzter Fehler ({zeit}): {text}": "ข้อผิดพลาดล่าสุด ({zeit}): {text}",
+ "Stimme testen": "ทดสอบเสียง",
+ "Teste die Stimme …": "กำลังทดสอบเสียง …",
+ "Die Stimme funktioniert – erster Ton nach {ms} ms.": "เสียงใช้งานได้ – เสียงแรกหลัง {ms} มิลลิวินาที",
+ "Stimme bei ElevenLabs nicht gefunden – in ElevenLabs unter „Meine Stimmen“ hinzufügen oder die Voice-ID prüfen.": "ไม่พบเสียงใน ElevenLabs – เพิ่มเสียงใน “My Voices” ของ ElevenLabs หรือตรวจสอบ Voice ID",
+ "ElevenLabs lehnt den Schlüssel ab – Schlüssel und seine Berechtigung für Sprachausgabe prüfen.": "ElevenLabs ปฏิเสธคีย์ – ตรวจสอบคีย์และสิทธิ์การแปลงข้อความเป็นเสียง",
+ "Das Kontingent bei ElevenLabs ist aufgebraucht.": "โควตา ElevenLabs หมดแล้ว",
+ "Deine Grenze pro Tag oder Monat ist erreicht.": "ถึงขีดจำกัดรายวันหรือรายเดือนของคุณแล้ว",
+ "ElevenLabs hat nicht rechtzeitig geantwortet.": "ElevenLabs ไม่ตอบกลับทันเวลา",
+ "ElevenLabs hat einen Fehler gemeldet oder war nicht erreichbar.": "ElevenLabs แจ้งข้อผิดพลาดหรือเข้าถึงไม่ได้",
+ "Es ist noch kein Schlüssel gespeichert.": "ยังไม่ได้บันทึกคีย์",
+ "Unbekannter Fehler ({code})": "ข้อผิดพลาดที่ไม่รู้จัก ({code})"
 }
