@@ -70,6 +70,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.fail(404, b'{"detail":{"status":"voice_not_found","message":"A voice with the voice_id was not found."}}')
         if "#E401" in text:
             return self.fail(401, b'{"detail":{"status":"invalid_api_key"}}')
+        if "#E400KEY" in text:                            # echtes Format von ElevenLabs bei falsch langem Schluessel
+            return self.fail(400, b'{"detail":{"type":"authentication_error","code":"invalid_api_key",'
+                                  b'"status":"invalid_api_key_length","message":"x"}}')
         if "#E403" in text:
             return self.fail(403, b"{}")
         if "#E429" in text:
@@ -431,7 +434,7 @@ def part_grenze(did, tok):
 
 def part_fehler(tok):
     z0 = konto_get(A)["zaehler"]
-    for marke, code, fehler in (("#E401", 502, "schluessel"), ("#E403", 502, "schluessel"), ("#E429", 429, "kontingent"),
+    for marke, code, fehler in (("#E401", 502, "schluessel"), ("#E400KEY", 502, "schluessel"), ("#E403", 502, "schluessel"), ("#E429", 429, "kontingent"),
                                 ("#QUOTA", 429, "kontingent"), ("#E500", 502, "anbieter"), ("#REDIR", 502, "anbieter"), ("#LEER", 502, "anbieter")):
         n0 = ncalls()
         st, d, _ = stimme(tok, "Fehler " + marke)

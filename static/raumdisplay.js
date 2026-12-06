@@ -420,7 +420,7 @@
         api('POST', '/api/settings/raum/stimme/test', {}).then(function (r) {
           var txt = r.ok ? T('Die Stimme funktioniert – erster Ton nach {ms} ms.', { ms: num(r.ms) }) : grundText(r.fehler);
           return laden(false).then(function () { status(msg, txt, r.ok ? 'ok' : 'err'); });
-        }, function (er) { tst.disabled = false; status(msg, errText(er), 'err'); });
+        }, function (er) { tst.disabled = false; status(msg, er && er.data && er.data.fehler ? grundText(er.data.fehler) : errText(er), 'err'); });
       });
       function lim(i) { var v = i.value.trim(); return v === '' ? null : parseInt(v, 10); }
       function laden(sagen) {

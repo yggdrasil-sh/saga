@@ -20,8 +20,11 @@ Display (nur sgr_):
   POST /api/raum/v1/stimme {text (1-600 Zeichen), rate} -> PCM S16LE mono, durchgereicht ("audio/L16; rate=N; channels=1").
   Fehler als {"fehler": code}: 409 aus | kein_schluessel, 400 anfrage, 429 kontingent | zu_viele, 502 schluessel |
   stimme_unbekannt (ElevenLabs 404 / voice_not_found) | anbieter, 504 zeit. Antwortet ElevenLabs mit einem Fehler, geht er
-  sofort durch (kein Warten, kein zweiter Versuch); 504 nur, wenn ElevenLabs innerhalb der Frist gar nichts schickt.
-  Logzeile mit grund, Phase (kopf = keine Antwort, ton = Antwort ohne Ton) und Status/Code von ElevenLabs (nur Zahlen/Codes).
+  sofort durch (kein Warten, kein zweiter Versuch); 504 nur, wenn der Verbindungsaufbau nicht rechtzeitig klappt oder
+  ElevenLabs innerhalb der Frist nichts (bzw. nach 200 keinen Ton) schickt.
+  Logzeile mit grund, Phase und Status/Code von ElevenLabs (nur Zahlen/Codes). Phase: verbindung = Aufbau (DNS/TCP/TLS) nicht
+  rechtzeitig oder gescheitert; kopf = Fehler vor dem Ton (mit anbieter_status: Fehlerantwort von ElevenLabs, ohne: keine
+  Antwort innerhalb der Frist); ton = 200, aber kein oder zu spaet Ton.
   Letzter Fehler und letzter Erfolg je Konto (user_kv raum.stimme_status {fehler: {zeit, code}, ok}) stehen in GET
   /api/settings/raum/stimme (letzter_fehler, letzter_erfolg).
   POST /api/settings/raum/stimme/test (Sitzung + X-Saga, 6 je Minute) holt einen kurzen Satz mit Schluessel und Stimme des
@@ -307,24 +310,24 @@ class _Fehler(Exception):
 def _einordnen(status, koerper):
     """Fehlerantwort von ElevenLabs (Status, hoechstens 4 KB Body) -> _Fehler. Der Code aus detail.status/detail.code
     (z. B. voice_not_found, invalid_api_key, quota_exceeded) entscheidet vor dem Status; nur [a-z0-9_] geht ins Log."""
-    code = ""
+    codes = []                                   # ElevenLabs schickt beide, z. B. 400 {code: invalid_api_key, status: invalid_api_key_length}
     try:
         d = json.loads(koerper.decode("utf-8", "replace")) if koerper else None
-    except ValueError:
+    except (ValueError, RecursionError):
         d = None
     det = d.get("detail") if isinstance(d, dict) else None
     if isinstance(det, dict):
         for k in ("status", "code"):
             v = det.get(k)
             if isinstance(v, str) and _ANB_CODE_RX.fullmatch(v):
-                code = v
-                break
+                codes.append(v)
+    code = codes[0] if codes else ""
     kw = {"anbieter": status, "anbieter_code": code, "phase": "kopf"}
-    if code in ("quota_exceeded", "too_many_concurrent_requests") or status == 429 or b"quota_exceeded" in koerper:
+    if {"quota_exceeded", "too_many_concurrent_requests"} & set(codes) or status == 429 or b"quota_exceeded" in koerper:
         return _Fehler(429, "kontingent", **kw)
-    if code == "voice_not_found" or status == 404:
+    if "voice_not_found" in codes or status == 404:
         return _Fehler(502, "stimme_unbekannt", **kw)
-    if code in ("invalid_api_key", "missing_permissions", "unauthorized") or status in (401, 403):
+    if {"invalid_api_key", "missing_permissions", "unauthorized"} & set(codes) or status in (401, 403):
         return _Fehler(502, "schluessel", **kw)
     return _Fehler(502, "anbieter", **kw)
 
@@ -433,6 +436,8 @@ def _oeffnen(did, key, voice, text, rate):
                                    headers={"xi-api-key": key, "Accept": "audio/*", "Accept-Encoding": "identity", "User-Agent": "Saga-Raum"},
                                    json={"text": text, "model_id": MODEL})
             offen.r = r = cl.send(req, stream=True)
+        except (httpx.ConnectTimeout, httpx.PoolTimeout):
+            raise _Fehler(504, "zeit", phase="verbindung") from None  # DNS/TCP/TLS nicht rechtzeitig (connect-Frist)
         except httpx.TimeoutException:
             raise _Fehler(504, "zeit", phase="kopf") from None      # ElevenLabs hat innerhalb der Frist nichts geschickt
         except (httpx.HTTPError, netguard.Blocked):

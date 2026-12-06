@@ -22,7 +22,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Neu
 - **Raumdisplay: Fehler der Cloud-Stimme verständlich (3172b):** Kennt ElevenLabs die eingestellte Stimme nicht (404 `voice_not_found`),
   meldet Saga das sofort als eigenen Grund `stimme_unbekannt` statt als allgemeinen Anbieterfehler; die Logzeile `stimme: …` nennt zusätzlich
-  Grund, Phase (`kopf` = ElevenLabs hat nichts geschickt, `ton` = Antwort ohne Ton) sowie Status und Code von ElevenLabs. In den Einstellungen
+  Grund, Phase (`verbindung` = Aufbau nicht rechtzeitig, `kopf` = Fehler vor dem Ton – mit `anbieter_status` eine Fehlerantwort, ohne: keine
+  Antwort in der Frist –, `ton` = Antwort ohne Ton) sowie Status und Code von ElevenLabs. Ein falscher Schlüssel (ElevenLabs: 400
+  `invalid_api_key`) heißt jetzt `schluessel` statt `anbieter`. In den Einstellungen
   stehen letzter Erfolg und letzter Fehler mit Uhrzeit und verständlichem Text, dazu der Knopf **Stimme testen** (`POST
   /api/settings/raum/stimme/test`, spielt nichts ab).
 - **Raumdisplay: ElevenLabs als wählbare Stimme, Server-Teil (3172):** Je Display lässt sich unter Einstellungen › Raumdisplays › Stimme
