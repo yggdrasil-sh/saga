@@ -426,11 +426,16 @@ def collect(c, uid, cfg):
         if par and par.get("kind") == "database" and n.get("props") and '"person"' in (par.get("schema") or ""):
             n["props"] = _people_out(par.get("schema"), n["props"])           # 2.5: Personen als Handle, nie Anmeldenamen
         out_notes.append(n)
+    # 3123: Beziehungen "ersetzt"/"belegt" zwischen Erinnerungen - nur Kanten, deren beide Enden im Backup stehen
+    in_backup = set(ids)
+    bezug = [{"von": r[0], "nach": r[1], "art": r[2], "angelegt": r[3]} for r in
+             c.execute("SELECT von, nach, art, angelegt FROM mem_bezug WHERE uid=? ORDER BY von, nach, art", (uid,))
+             if r[0] in in_backup and r[1] in in_backup] if in_backup else []
     data = {"format": FORMAT, "saga": VERSION, "created": time.time(), "account": account, "settings": settings,
             "options": {k: bool(cats.get(k, CAT_DEFAULT[k])) for k in CATS}, "excluded": len([x for x in exclude]),
             "notes": out_notes, "versions": versions, "comments": comments, "files": list(files.values()),
             "tasks": tasks, "task_sources": task_sources, "bookmarks": bookmarks, "chat_contacts": chat_contacts,
-            "contacts": book}
+            "contacts": book, "mem_bezug": bezug}
     if status:
         data["user_status"] = status
     return data, files, notes
@@ -1147,6 +1152,7 @@ def _import_db(uid, data, notes, by_id, fmap, opts, _icon, _tags, _title_in):
         if opts.get("tasks"):
             srcs = _import_task_sources(c, uid, data, nmap, set(made))
         _import_memory(c, uid, data, nmap, set(made))
+        _import_bezug(c, uid, data, nmap, set(made), now)
         if opts.get("bookmarks"):
             from saga.links import _ICON_RE, logo_error
             for x in data.get("bookmarks") or []:
@@ -1231,6 +1237,35 @@ def _import_memory(c, uid, data, nmap, made):
     dbid = ids["memory.db"]
     c.after_commit(lambda: memory.bind_restored(uid, dbid))
     return True
+
+
+BEZUG_MAX = 50000                                  # 3123: hoechstens so viele Kanten je Einspielen (manipuliertes Backup)
+
+
+def _import_bezug(c, uid, data, nmap, made, now):
+    """3123: Beziehungen "ersetzt"/"belegt" einspielen - nur zwischen Seiten, die DIESES Einspielen angelegt hat (alte -> neue
+    ID ueber nmap), nie auf vorhandene oder fremde Seiten. Unbekannte Art, Selbstbezug und kaputte Eintraege fallen weg;
+    vorhandene Kanten bleiben (ON CONFLICT). angelegt aus dem Backup, wenn plausibel, sonst jetzt. -> Zahl der Kanten."""
+    from saga import memory_bezug as mb
+    rows = data.get("mem_bezug")
+    if not isinstance(rows, list):
+        return 0
+    n = 0
+    for x in rows[:BEZUG_MAX]:
+        if not isinstance(x, dict) or x.get("art") not in (mb.EDGE_ERSETZT, mb.EDGE_BELEGT):
+            continue
+        von, nach = x.get("von"), x.get("nach")
+        if isinstance(von, bool) or isinstance(nach, bool) or not isinstance(von, int) or not isinstance(nach, int):
+            continue
+        a, b = nmap.get(von), nmap.get(nach)
+        if a is None or b is None or a == b or a not in made or b not in made:
+            continue
+        ang = x.get("angelegt")
+        ok_ang = isinstance(ang, (int, float)) and not isinstance(ang, bool) and math.isfinite(ang) and 0 < ang <= now + 86400
+        c.execute("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
+                  (a, b, x["art"], uid, float(ang) if ok_ang else now))
+        n += 1
+    return n
 
 
 def _import_task_sources(c, uid, data, nmap, made):

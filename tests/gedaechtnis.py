@@ -1756,6 +1756,69 @@ def _mcp_json(txt):
     return json.loads(txt[txt.index(">", a) + 1:e])
 
 
+def part_userbackup_bezug():
+    """3123 (Rollout-Auflage a): Beziehungen ersetzt/belegt im persoenlichen Backup - Rundlauf ueber build_zip/import_zip in ein
+    zweites Konto (neue IDs, Art und angelegt bleiben), Kanten zu Seiten ausserhalb des Backups gehen nicht mit, beim Einspielen
+    nie auf vorhandene oder fremde Seiten; kaputte Eintraege fallen weg."""
+    import tempfile
+    from saga import userbackup
+    from saga.userdata import delete_user_data
+    U = "mem-ubz-" + secrets.token_hex(3)
+    U2 = "mem-ubz2-" + secrets.token_hex(3)
+    for u in (U, U2):
+        auth.create_user(u, None, u)
+    tu = apitok.Tok(10 ** 9 + 3123, U, "mem", "sga_mem", apitok.SCOPES, None, None)
+    tmp = tempfile.mkdtemp(prefix="mem-ubz-")
+    try:
+        d = mkdb(tu, "Gedaechtnis Backup 3123")
+        alt = api_v1.page_create(tu, {"title": "Regel alt", "parent_id": d, "markdown": "a"})[1]["id"]
+        neu = api_v1.page_create(tu, {"title": "Regel neu", "parent_id": d, "markdown": "b"})[1]["id"]
+        bel = api_v1.page_create(tu, {"title": "Vorfall Beleg", "parent_id": d, "markdown": "c"})[1]["id"]
+        weg = api_v1.page_create(tu, {"title": "Nicht im Backup", "parent_id": d, "markdown": "d"})[1]["id"]
+        with db.connect() as c, c:
+            for von, nach, art, ang in ((neu, alt, "ersetzt", 1796000000.0), (bel, neu, "belegt", 1796100000.0),
+                                        (weg, alt, "ersetzt", 1796200000.0)):
+                c.execute("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,?,?,?)", (von, nach, art, U, ang))
+        cfg = dict(userbackup.DEFAULT, cats=dict(userbackup.CAT_DEFAULT), exclude=[weg])
+        with db.connect() as c:
+            data, _f, _n = userbackup.collect(c, U, cfg)
+        ok("3123 Backup: daten.json nimmt die Kanten mit (nur beide Enden im Backup; Art und angelegt bleiben)",
+           sorted((x["von"], x["nach"], x["art"], x["angelegt"]) for x in data.get("mem_bezug", []))
+           == sorted([(neu, alt, "ersetzt", 1796000000.0), (bel, neu, "belegt", 1796100000.0)]), data.get("mem_bezug"))
+        zp = os.path.join(tmp, "b.zip")
+        userbackup.build_zip(U, cfg, zp, 1 << 30, "Test")
+        r = userbackup.import_zip(U2, zp, {"folder": True, "trash": False, "versions": False, "tasks": False, "bookmarks": False,
+                                           "contacts": False})
+        ids2 = dict(pg("SELECT title, id FROM note WHERE uid=?", (U2,)))
+        e2 = sorted(pg("SELECT von, nach, art, angelegt FROM mem_bezug WHERE uid=?", (U2,)))
+        want = sorted([(ids2.get("Regel neu"), ids2.get("Regel alt"), "ersetzt", 1796000000.0),
+                       (ids2.get("Vorfall Beleg"), ids2.get("Regel neu"), "belegt", 1796100000.0)])
+        ok("3123 Einspielen: Kanten auf den NEUEN Seiten wieder angelegt (Art, Richtung, angelegt), nichts im alten Konto geaendert",
+           r.get("pages", 0) >= 4 and None not in [x for t_ in want for x in t_[:2]] and e2 == want
+           and len(pg("SELECT 1 FROM mem_bezug WHERE uid=?", (U,))) == 3, (r, e2, want))
+        # gleiches Backup noch einmal einspielen: neue Seiten, neue Kanten - die ersten bleiben unveraendert
+        userbackup.import_zip(U2, zp, {"folder": True, "trash": False, "versions": False, "tasks": False, "bookmarks": False,
+                                       "contacts": False})
+        ok("3123 Einspielen zweimal: je Einspielen eigene Kanten, keine auf vorhandene Seiten", len(pg("SELECT 1 FROM mem_bezug WHERE uid=?", (U2,))) == 4)
+        # manipuliertes Backup: nur Seiten, die DIESES Einspielen angelegt hat; Art/Typen/Selbstbezug geprueft
+        made = {ids2["Regel alt"], ids2["Regel neu"]}
+        nmap = {1: ids2["Regel alt"], 2: ids2["Regel neu"], 3: alt}
+        bad = {"mem_bezug": [{"von": 2, "nach": 1, "art": "kaputt"}, {"von": 2, "nach": 3, "art": "ersetzt"},
+                             {"von": True, "nach": 1, "art": "ersetzt"}, {"von": 2, "nach": 2, "art": "ersetzt"},
+                             {"von": 2, "nach": 9, "art": "ersetzt"}, "x", {"von": 1, "nach": 2, "art": "belegt", "angelegt": float("inf")}]}
+        with db.connect() as c, c:
+            n = userbackup._import_bezug(c, U2, bad, nmap, made, 1796515200.0)
+            n0 = userbackup._import_bezug(c, U2, {"mem_bezug": "x"}, nmap, made, 1796515200.0)
+        got = pg("SELECT angelegt FROM mem_bezug WHERE uid=? AND von=? AND nach=? AND art='belegt'", (U2, ids2["Regel alt"], ids2["Regel neu"]))
+        ok("3123 Einspielen manipuliert: nur die gueltige Kante (angelegt unplausibel -> jetzt), nie auf Seiten anderer Konten",
+           n == 1 and n0 == 0 and got == [(1796515200.0,)] and not pg("SELECT 1 FROM mem_bezug WHERE uid=? AND nach=?", (U2, alt)), (n, got))
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+        for u in (U, U2):
+            delete_user_data(u, drop_user=True)
+
+
 def part_ersetzt():
     """3123 (docs/MEMORY.md 4.6): Beziehungen "ersetzt" und "belegt", Art "Ablauf" mit Handlungssatz-Vorrang. Trigramm-Modus
     (deterministisch, erfundene Woerter), eigene Datenbank. Prueft: reine Erkennung (Handlungssatz, Vergangenheit, Daten,
@@ -1798,6 +1861,24 @@ def part_ersetzt():
        mb.fragedaten("am 2026-03-05 und 7.4.2026 und März 2025 und 31.02.2026") == [1772668800.0, 1775520000.0, 1740787200.0]
        and mb.fragedaten("nichts") == []
        and mb.fragedaten("am 29.11. und 7.4.2026", 1796515200.0) == [1775520000.0, 1795910400.0])        # jetzt = 2026-12-06 -> 29.11.2026
+    # Rollout-Auflage b: Datum ohne Jahr nach der Zeitform aufs naechstliegende passende Datum (nicht pauschal Vorjahr)
+    J, iso = 1796515200.0 + 12 * 3600, (lambda q: [time.strftime("%Y-%m-%d", time.gmtime(x)) for x in mb.fragedaten(q, 1796515200.0 + 12 * 3600)])
+    faelle_b = {"Was ist am 24.12. geplant?": ["2026-12-24"], "Was passiert am 24.12.?": ["2026-12-24"],
+                "Was haben wir am 24.12. gemacht?": ["2025-12-24"], "Was war am 24.12.?": ["2025-12-24"],
+                "Was haben wir für den 24.12. geplant?": ["2026-12-24"], "Was war am 2.1.?": ["2026-01-02"],
+                "Was wird am 2.1. sein?": ["2027-01-02"], "Was ist am 2.1.?": ["2027-01-02"], "Was war am 6.12.?": ["2026-12-06"],
+                "Was wird am 6.12.?": ["2026-12-06"], "Was war am 29.02.?": ["2024-02-29"], "Was wird am 29.02.?": ["2028-02-29"],
+                "Termin: 5.1.": ["2027-01-05"], "Fr., 5.1. Treffen": ["2027-01-05"]}
+    ok("3123 Datum ohne Jahr: Zeitform entscheidet (Vergangenheit juengstes bis heute, Zukunft naechstes ab heute, sonst naechstliegendes)",
+       all(iso(q) == w for q, w in faelle_b.items()), {q: iso(q) for q, w in faelle_b.items() if iso(q) != w})
+    # Rollout-Auflage c: Versionsnummern zaehlen nicht als Datum
+    faelle_c = ["Was gilt seit Saga 2.6.?", "Das kam mit 2.6.", "seit 2.6. gibt es das", "Version 2.5.1 hat das eingeführt",
+                "Fix in 2.5.10", "v2.6.2026", "Release 1.12.25", "Wie war es in 2.5.1.?", "Saga 2.5.10-rc1", "2.6."]
+    ok("3123 Versionsnummern (2.6., 2.5.1, 2.5.10, Version/Saga/Release davor) sind kein Datum",
+       all(mb.fragedaten(q, J) == [] for q in faelle_c), {q: iso(q) for q in faelle_c if mb.fragedaten(q, J)})
+    ok("3123 Datum neben Versionsnummer bleibt erkannt; TT.MM.JJ mit Datumswort, TT.MM.JJJJ auch ohne",
+       iso("Saga 2.5.10 kam am 3.4.") == ["2026-04-03"] and iso("am 7.4.26") == ["2026-04-07"] and iso("7.4.2026") == ["2026-04-07"]
+       and iso("am 7.4. 2026") == ["2026-04-07"])
     bz = mb.Bezug([(2, 1, "ersetzt"), (3, 2, "ersetzt"), (5, 4, "belegt"), (7, 6, "ersetzt"), (6, 7, "ersetzt"), (9, 8, "ersetzt"), (11, 11, "ersetzt")])
     lv = set(range(1, 12))
     ok("3123 Kette A <- B <- C: nur der neueste (C) fuer A und B, C selbst keiner; Zyklus (6/7) -> keiner; Regel des Belegs; "
@@ -2144,7 +2225,7 @@ def main():
     try:
         until(lambda: _alive(), 10, 0.1)
         for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_einblendung, part_spez, part_details, part_herkunft, part_ersetzt, part_http, part_server_bg,
-                  part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_admin, part_kollegin_cli_schema, part_perf):
+                  part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_userbackup_bezug, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()
             except Exception as ex:  # noqa: BLE001

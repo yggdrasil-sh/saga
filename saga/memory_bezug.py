@@ -7,7 +7,8 @@ ohne Datenbank und ohne Modellaufrufe (gegen tests/gedaechtnis.py geprueft; die 
 - Ketten A <- B <- C: nur der NEUESTE lebende Nachfolger (hoechste ID unter allen von A aus erreichbaren). Zyklen werden
   abgefangen: liegt A selbst auf einem Kreis, sagt die Kante nichts ueber neu und alt - A gilt als nicht ersetzt.
 - Fragen nach der Vergangenheit (Woerter wie frueher, urspruenglich, damals; oder ein Datum vor dem Ersatz) bekommen
-  weder Abzug noch Voranstellung.
+  weder Abzug noch Voranstellung. Ein Datum ohne Jahr ("am 24.12.") liegt nach der Zeitform der Frage (Vergangenheit:
+  juengstes bis heute, Zukunft: naechstes ab heute, sonst das naechstliegende); Versionsnummern ("2.6.", "2.5.1") zaehlen nicht.
 - Handlungssatz (erste Person mit Absicht oder Gerade-tun, Imperativ, Bitte; Deutsch und Englisch) - dann bekommen
   Erinnerungen der Art "Ablauf" Vorrang (ablauf_bonus). Eine feste, nachvollziehbare Wortliste, kein Modell."""
 import re
@@ -44,9 +45,24 @@ _MONATE = {"januar": 1, "jan": 1, "februar": 2, "feb": 2, "maerz": 3, "märz": 3
            "november": 11, "nov": 11, "dezember": 12, "dez": 12, "january": 1, "february": 2, "march": 3, "may": 5, "june": 6,
            "july": 7, "october": 10, "oct": 10, "december": 12, "dec": 12}
 _D_ISO = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])")
-_D_DE = re.compile(r"(?<![\d.])(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?![\d])")
-_D_KURZ = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)")        # "am 29.11." ohne Jahr
+_D_DE = re.compile(r"(?<![\w.])(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?![\d])(?!\.\d)(?![-+]\w)")
+_D_KURZ = re.compile(r"(?<![\w.])(\d{1,2})\.(\d{1,2})\.(?!\s?\d)")        # "am 29.11." ohne Jahr
 _D_MON = re.compile(r"(?<!\w)(" + "|".join(sorted(_MONATE, key=len, reverse=True)) + r")\.?\s+(\d{4})(?!\d)", re.I)
+# Versionsnummern ("Saga 2.6.", "Version 2.5.1", "v2.6.") sind keine Daten: Stichwort direkt davor (hoechstens ein Wort dazwischen)
+_VERSION_VOR = re.compile(r"(?<!\w)(?:version(?:en)?|release|saga|app|apps|update|build|patch|python|node|fedora|ios|ipados|macos"
+                          r"|android|api|kernel|firmware|schema|migration|stufe|phase|ausgabe)\s+(?:\w+\s+)?$", re.I)
+# Kurzform ("TT.MM." und "TT.MM.JJ") nur mit Datumswort davor - ohne das ist "2.6." eher eine Versionsnummer
+_DATUM_VOR = re.compile(r"(?<!\w)(?:(?:am|vom|zum|dem|den|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|heute|gestern"
+                        r"|morgen|datum|termin|stichtag|frist|on)[,:]?|(?:mo|di|mi|do|fr|sa|so)[.,]{1,2})\s+$", re.I)
+# Zeitform der Frage fuer Daten ohne Jahr: Vergangenheit -> juengstes solches Datum bis heute, Zukunft -> naechstes ab heute,
+# beides oder keins -> das naechstliegende. Planungswoerter ("geplant", "vorgesehen") zaehlen als Zukunft, auch im Perfekt.
+_ZF_VERG = re.compile(r"(?<!\w)(?:war|waren|warst|wart|wurde|wurden|wurdest|hatte|hatten|hattest|gestern|vorgestern|letzte[nmrs]?"
+                      r"|vergangene[nmrs]?|neulich|zuletzt|gab|kam|kamen|ging|gingen|sagte|sagten|machte|machten"
+                      r"|(?:habe|hab|hast|hat|haben|habt)\s+(?:\S+\s+){0,6}?ge\w{2,}(?:t|en)"
+                      r"|were|did|had|yesterday|last|ago)(?!\w)", re.I)      # englisch "was" fehlt absichtlich (deutsch "was" = Fragewort)
+_ZF_ZUK = re.compile(r"(?<!\w)(?:wird|werden|werde|wirst|werdet|soll|sollen|will|wollen|kommende[nmrs]?|naechste[nmrs]?|nächste[nmrs]?"
+                     r"|morgen|uebermorgen|übermorgen|bald|demnaechst|demnächst|geplant|vorgesehen|vorgenommen|verabredet|vereinbart"
+                     r"|angesetzt|ansteht|anstehen\w*|bevorstehend\w*|vorhaben|going\s+to|next|upcoming|planned|scheduled|tomorrow)(?!\w)", re.I)
 
 
 def _ts(y, m, d):
@@ -56,23 +72,56 @@ def _ts(y, m, d):
         return None
 
 
+def zeitform(text):
+    """"vergangen", "zukunft" oder None (keine oder beide Zeitformen erkannt) - nur fuer Daten ohne Jahr."""
+    v, z = bool(_ZF_VERG.search(text or "")), bool(_ZF_ZUK.search(text or ""))
+    return "vergangen" if v and not z else "zukunft" if z and not v else None
+
+
+def _ohne_jahr(m, d, jetzt, form):
+    """Datum TT.MM. ohne Jahr -> Zeitstempel: Vergangenheit = juengstes bis heute, Zukunft = naechstes ab heute (heute zaehlt
+    jeweils mit), sonst das naechstliegende."""
+    heute = jetzt // 86400 * 86400
+    yj = datetime.fromtimestamp(jetzt, timezone.utc).year
+    cand = [t_ for y in range(yj - 4, yj + 5) for t_ in [_ts(y, m, d)] if t_ is not None]      # 29.02.: naechstes Schaltjahr
+    if form == "vergangen":
+        cand = [t_ for t_ in cand if t_ <= heute]
+        return max(cand) if cand else None
+    if form == "zukunft":
+        cand = [t_ for t_ in cand if t_ >= heute]
+        return min(cand) if cand else None
+    return min(cand, key=lambda t_: (abs(t_ - heute), t_)) if cand else None
+
+
+def _kein_datum(s, m, kurz):
+    """Treffer m ist eine Versionsnummer statt eines Datums (Stichwort davor; bei Kurzform fehlt das Datumswort davor)."""
+    vor = s[max(0, m.start() - 40):m.start()]
+    if _VERSION_VOR.search(vor):
+        return True
+    return kurz and not _DATUM_VOR.search(vor)
+
+
 def fragedaten(text, jetzt=None):
-    """Daten in der Frage (JJJJ-MM-TT, TT.MM.JJJJ / TT.MM.JJ, "Monat JJJJ" = erster Tag; mit jetzt auch "TT.MM." ohne Jahr: das
-    juengste solche Datum nicht nach jetzt) -> Zeitstempel (00:00 UTC, wie ts_of)."""
+    """Daten in der Frage (JJJJ-MM-TT, TT.MM.JJJJ, "Monat JJJJ" = erster Tag; TT.MM.JJ und mit jetzt auch "TT.MM." ohne Jahr
+    nur mit Datumswort davor wie "am"/"vom"/Wochentag, Jahr nach der Zeitform der Frage) -> Zeitstempel (00:00 UTC, wie ts_of).
+    Versionsnummern ("Saga 2.6.", "2.5.1", "Version 2.5.10") zaehlen nicht."""
     s = (text or "")[:4000]
     out = []
-    for y, m, d in _D_ISO.findall(s):
-        out.append(_ts(int(y), int(m), int(d)))
-    for d, m, y in _D_DE.findall(s):
+    for m in _D_ISO.finditer(s):
+        y, mo, d = m.groups()
+        out.append(_ts(int(y), int(mo), int(d)))
+    for m in _D_DE.finditer(s):
+        d, mo, y = m.groups()
+        if _kein_datum(s, m, kurz=len(y) == 2):
+            continue
         y = int(y)
-        out.append(_ts(y + 2000 if y < 100 else y, int(m), int(d)))
+        out.append(_ts(y + 2000 if y < 100 else y, int(mo), int(d)))
     if jetzt is not None:
-        yj = datetime.fromtimestamp(jetzt, timezone.utc).year
-        for d, m in _D_KURZ.findall(s):
-            t_ = _ts(yj, int(m), int(d))
-            if t_ is not None and t_ > jetzt + 86400:
-                t_ = _ts(yj - 1, int(m), int(d))
-            out.append(t_)
+        form = zeitform(s)
+        for m in _D_KURZ.finditer(s):
+            if _kein_datum(s, m, kurz=True):
+                continue
+            out.append(_ohne_jahr(int(m.group(2)), int(m.group(1)), jetzt, form))
     for m, y in _D_MON.findall(s):
         out.append(_ts(int(y), _MONATE[m.casefold()], 1))
     return [x for x in out if x is not None]

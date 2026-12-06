@@ -31,7 +31,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Abweichung vom Ticket, das den Nachfolger auch unter den Toren einblenden wollte; nur die Score-Tore werden umgangen, bei Belegen
   kommt die Regel immer). Gekürzt auf `limit` wird zuerst bei dem, was ohne Beziehungen nicht sichtbar wäre; am Treffer steht `ersetzt_durch: <id>` bzw. `beleg_fuer: <id>`, der Hook-Kontext nennt es. Ketten A ← B ← C: nur der
   neueste, Zyklen werden ignoriert. Fragen nach der Vergangenheit („früher“, „damals“, „ursprünglich“, „was war geplant“, ein Datum
-  am oder vor dem Tag des Ersatzes, auch „TT.MM.“ ohne Jahr) bekommen weder Abzug noch Voranstellung. Die Art **„Ablauf“** (nur wenn die Option in der Datenbank schon da ist,
+  am oder vor dem Tag des Ersatzes; „TT.MM.“ ohne Jahr nach der Zeitform der Frage aufs nächstliegende passende Datum, Versionsnummern
+  wie „2.6.“ oder „2.5.1“ zählen nicht) bekommen weder Abzug noch Voranstellung. Das persönliche Backup nimmt die Beziehungen mit
+  (nur zwischen Seiten im Backup) und legt sie beim Einspielen auf den neuen Seiten wieder an. Die Art **„Ablauf“** (nur wenn die Option in der Datenbank schon da ist,
   Saga legt nichts an) altert nicht (`ablauf_frisch`) und bekommt bei einem Handlungssatz („Ich will jetzt auf main pushen“, „Prüfe mal
   …“, Deutsch und Englisch, feste Wortliste ohne Modell) einen Zuschlag `ablauf_bonus` (Standard 0,15; 0 = aus). Alle fünf Werte (mit `ersetzt_rel_min`)
   sind je Konto einstellbar (`memory.weights`, `recall_eval`-`gewichte`). Ohne Kanten und ohne Einträge der Art „Ablauf“ bleibt
