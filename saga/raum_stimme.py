@@ -58,7 +58,8 @@ router = APIRouter()
 
 BASIS = "https://api.elevenlabs.io"
 TEST_URL_ENV = "SAGA_ELEVENLABS_URL"
-MODEL = "eleven_flash_v2_5"
+MODEL = "eleven_v4_turbo"                   # 3226: v4 Turbo (statt Flash v2.5) - ausdrucksstaerker, gemessen
+                                            # 0,32 s bis zum ersten Ton (Flash 0,46 s) am selben Stream-Endpunkt
 STANDARD_VOICE = "JBFqnCBsd6RMkjVDRZzb"     # allgemeine Stimme aus der ElevenLabs-Bibliothek (premade "George"), fuer alle Konten;
                                             # eine eigene Voice-ID stellt jede Person in ihren Einstellungen ein
 RATEN = (16000, 22050, 24000, 44100)

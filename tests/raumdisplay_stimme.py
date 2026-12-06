@@ -249,7 +249,7 @@ def log_text():
 def part_konto():
     k = konto_get(A)
     ok(f"Konto Standard: kein Schluessel, Standard-Voice, Modell, keine Grenzen, Zaehler 0 ({k})",
-       k["has_key"] is False and k["voice_id"] == raum_stimme.STANDARD_VOICE and k["model"] == "eleven_flash_v2_5"
+       k["has_key"] is False and k["voice_id"] == raum_stimme.STANDARD_VOICE and k["model"] == "eleven_v4_turbo"
        and k["limit_tag"] is None and k["limit_monat"] is None and k["zaehler"]["tag"] == 0 and k["zaehler"]["monat"] == 0
        and k["zaehler"]["tag_datum"] == datetime.now(TZ).strftime("%Y-%m-%d") and k["zaehler"]["monat_id"] == datetime.now(TZ).strftime("%Y-%m"), k)
     s, _ = K.req("GET", KONTO)
@@ -374,7 +374,7 @@ def part_strom(did, tok):
     c = letzter()
     ok(f"Attrappe: Pfad, output_format, Schluessel, Modell, Text ({c.get('path')}, {c.get('q')})",
        ncalls() == n0 + 1 and c["path"] == f"/v1/text-to-speech/{VOICE}/stream" and c["q"] == {"output_format": ["pcm_24000"]}
-       and c["key"] == KEY and c["body"] == {"text": text, "model_id": "eleven_flash_v2_5"}, c)
+       and c["key"] == KEY and c["body"] == {"text": text, "model_id": "eleven_v4_turbo"}, c)
     z1 = konto_get(A)["zaehler"]
     ok(f"Zaehler Tag und Monat wachsen um die Textlaenge ({z0['tag']} -> {z1['tag']})",
        z1["tag"] == z0["tag"] + len(text) and z1["monat"] == z0["monat"] + len(text), z1)

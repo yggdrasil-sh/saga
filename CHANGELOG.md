@@ -20,6 +20,10 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Cloud-Stimme mit Eleven v4 Turbo (3226):** Die ElevenLabs-Stimme des Displays nutzt das Modell `eleven_v4_turbo`
+  statt `eleven_flash_v2_5`. Es klingt ausdrucksstärker und ist am selben Stream-Endpunkt mindestens so schnell (Messung: erster Ton
+  0,32 s statt 0,46 s). Die Ausgabe bleibt PCM in der Rate der lokalen Stimme (22 050 Hz); 44,1 kHz lehnt ElevenLabs in kleineren
+  Tarifen ab (`output_format_not_allowed`). Eine Modellauswahl in den Einstellungen folgt später.
 - **Raumdisplay: Player-Karussell, Server-Teil (3191):** Jeder Eintrag in `medien` von `/zustand` trägt zusätzlich `eigen`
   (`true` genau beim eigenen Lautsprecher des Displays samt Music-Assistant-Spiegel, sonst `false`). Das Display stellt diesen
   Player vorne an und gibt ihm Vorrang; ältere Displays ignorieren das Feld. Einen letzten Titel im Leerlauf merkt sich Saga nicht,
@@ -32,7 +36,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   stehen letzter Erfolg und letzter Fehler mit Uhrzeit und verständlichem Text, dazu der Knopf **Stimme testen** (`POST
   /api/settings/raum/stimme/test`, spielt nichts ab).
 - **Raumdisplay: ElevenLabs als wählbare Stimme, Server-Teil (3172):** Je Display lässt sich unter Einstellungen › Raumdisplays › Stimme
-  zwischen „Lokal (Standard)“ und ElevenLabs (`eleven_flash_v2_5`) wählen, mit Hinweis, dass die Antworttexte dann an einen Cloud-Dienst in den
+  zwischen „Lokal (Standard)“ und ElevenLabs (`eleven_v4_turbo`, siehe 3226) wählen, mit Hinweis, dass die Antworttexte dann an einen Cloud-Dienst in den
   USA gehen und Timer, Fehlersätze und „nicht verstanden“ weiter lokal gesprochen werden. Standard ist eine allgemeine Stimme aus der
   ElevenLabs-Bibliothek (leere Voice-ID = diese). API-Schlüssel (verschlüsselt, nie angezeigt), Voice-ID und Obergrenzen je Tag und Monat gelten je Konto (`user_kv`, keine
   Migration), dazu ein Zeichenzähler für heute und den Monat. Neu: `POST /api/raum/v1/stimme` (PCM satzweise, durchgereicht; 429 ohne Aufruf, wenn

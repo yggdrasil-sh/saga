@@ -1950,7 +1950,7 @@ Zuhören leiser stellen“ und „Player ohne Lautstärkeregelung pausieren“. 
 und wie lange erledigte Punkte sichtbar bleiben.
 
 **Stimme (ElevenLabs):** Ab Werk spricht das Display mit der lokalen Stimme (Piper auf dem Display). Unter Einstellungen › Raumdisplays ›
-**Stimme** kannst du je Display auf **ElevenLabs** umstellen (Modell `eleven_flash_v2_5`). Dann gehen die Antworttexte satzweise über Saga an
+**Stimme** kannst du je Display auf **ElevenLabs** umstellen (Modell `eleven_v4_turbo`). Dann gehen die Antworttexte satzweise über Saga an
 ElevenLabs, einen Cloud-Dienst in den USA – der Hinweis steht an der Auswahl. Den API-Schlüssel trägst du selbst ein; er gilt für dein ganzes
 Konto, wird verschlüsselt gespeichert und nie wieder angezeigt (nur „gespeichert“). Ohne eigene Voice-ID spricht eine allgemeine Stimme
 aus der ElevenLabs-Bibliothek; eine eigene Stimme trägst du als Voice-ID ein (leer = wieder die allgemeine). Du kannst eine
