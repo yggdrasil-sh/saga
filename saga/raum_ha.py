@@ -92,6 +92,10 @@ ENT_LISTE_MAX = 3000
 GROESSE = 256 * 1024                       # Antwort je Anfrage (Bytes) ...
 GROESSE_STATES = 8 * 1024 * 1024           # ... und fuer /api/states (grosse Installationen)
 ZEIT_VERBINDEN, ZEIT_LESEN, ZEIT_GESAMT = 5.0, 10.0, 20.0
+# 3080 Punkt 2: so viel Frist muss vor dem Dienstaufruf (POST) noch bleiben - sonst wird nichts gesendet (zeit_knapp). Bei
+# weniger Rest schaltete HA oft noch, die Antwort kam aber zu spaet ("antwortet nicht"), und ein zweiter Versuch schaltete
+# ein toggle wieder zurueck
+POST_REST_MIN = 5.0
 ZEIT_MITGLIEDER = 8.0                     # Gesamtbudget der Live-Pruefung von Gruppen-/Szenen-Mitgliedern (sonst gesperrt)
 SZENE_MAX = 40                             # Mitglieder einer Szene bzw. Gruppe (je Ebene)
 TIEFE_MAX = 2                              # Szene -> Gruppe -> Mitglied; tiefer verschachtelt = gesperrt
@@ -169,7 +173,11 @@ class HaFehler(Exception):
     """grund: url | http_oeffentlich | intern | ziel | dns | kein_token | unlesbar | netz | zeit | weiterleitung |
     zu_gross | anmeldung | nicht_gefunden | antwort | gesperrt | nicht_freigegeben | nicht_eingerichtet |
     netz_gesperrt (Admin-Freigabe des Hosts fehlt) | netz_adresse (Name loest auf eine andere als die gepinnte Adresse auf) |
-    ip_neu (http: Name loest beim Testen/Speichern anders auf als gepinnt, info = (alt, neu)) | url_geaendert"""
+    netz_adresse_https (wie netz_adresse, aber https: "Verbindung testen" pinnt neu, kein neuer Token noetig, 3080) |
+    ip_neu (http: Name loest beim Testen/Speichern anders auf als gepinnt, info = (alt, neu)) | url_geaendert |
+    zeit_knapp (Dienstaufruf nicht gesendet: Frist zu knapp, 3080) | unbestaetigt (Dienstaufruf gesendet, aber keine
+    Antwort - HA hat vielleicht geschaltet; nicht wiederholen, 3080).
+    info "gesendet" (aus _anfrage): die Anfrage ging schon raus, erst danach kam Zeitablauf oder Abbruch."""
 
     def __init__(self, grund, status=None, info=None):
         super().__init__(grund)
@@ -455,30 +463,38 @@ def _anfrage(z, methode, pfad, json_body=None, grenze=GROESSE, cl=None, ende=Non
                     if len(buf) > grenze:
                         raise HaFehler("zu_gross", r.status_code)
                     if time.monotonic() > ende:
-                        raise HaFehler("zeit")
+                        raise HaFehler("zeit", r.status_code, info="gesendet")
                 return r.status_code, bytes(buf)
     except HaFehler:
         raise
     except netguard.Blocked:
         raise HaFehler(_netz_sperre(z, scheme, host, port)) from None
-    except httpx.TimeoutException:
-        raise HaFehler("zeit") from None
+    except httpx.TimeoutException as ex:
+        # 3080: Lese-/Schreib-Timeout heisst, die Anfrage war (ganz oder teilweise) schon unterwegs - nur Verbindungs- und
+        # Pool-Timeout sicher nicht
+        raise HaFehler("zeit", info="gesendet" if isinstance(ex, _UNTERWEGS) else None) from None
     except httpx.HTTPError as ex:
         if isinstance(ex.__cause__, netguard.Blocked) or isinstance(ex.__context__, netguard.Blocked) or "nicht freigegeben" in str(ex):
             raise HaFehler(_netz_sperre(z, scheme, host, port)) from None
-        raise HaFehler("netz") from None
+        raise HaFehler("netz", info="gesendet" if isinstance(ex, _UNTERWEGS) else None) from None
+
+
+# Fehler nach dem Absenden (HA kann die Anfrage bekommen haben): Lesen/Schreiben abgelaufen oder abgebrochen, Verbindung ohne
+# Antwort geschlossen. Nicht darunter: ConnectTimeout/ConnectError/PoolTimeout (nichts gesendet)
+_UNTERWEGS = (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)
 
 
 def _netz_sperre(z, scheme, host, port):
     """netguard hat die Verbindung gesperrt (Pruefung 2962: nicht "gesperrt" - das heisst Sperrliste/Freigaben): gilt eine
     gepinnte Adresse nicht mehr (Admin-Freigabe entzogen bzw. nie erteilt) -> netz_gesperrt, sonst hat sich die
-    Aufloesung des Namens geaendert -> netz_adresse."""
+    Aufloesung des Namens geaendert -> netz_adresse (http: erst ein neuer Token pinnt neu) bzw. netz_adresse_https (3080
+    Punkt 4.1: bei https schuetzt das Zertifikat, "Verbindung testen" pinnt neu)."""
     try:
         if any(_ziel_ok(scheme, host, port, str(p)) for p in z["pinned"]):
             return "netz_gesperrt"
     except Exception:  # noqa: BLE001 - Einstellungen nicht lesbar: im Zweifel der Hinweis auf die Freigabe
         return "netz_gesperrt"
-    return "netz_adresse"
+    return "netz_adresse_https" if scheme == "https" else "netz_adresse"
 
 
 def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False, cl=None, ende=None):
@@ -1190,7 +1206,7 @@ class _Live:
 
 
 # --- Schnittstelle fuer den Sprach-Endpunkt (Ticket 7: raum_ki.HA = SagaHa()) ----------------------------------------
-_GRUND_LIVE = ("zeit", "netz_gesperrt", "netz_adresse")      # Mitglied nicht lesbar: diese Gruende statt "gesperrt" melden
+_GRUND_LIVE = ("zeit", "netz_gesperrt", "netz_adresse", "netz_adresse_https")      # Mitglied nicht lesbar: diese Gruende statt "gesperrt" melden
 class SagaHa(raum_ki.HaBackend):
     """Stufe 1: Saga ruft HA mit dem Token des Besitzers. Prueft JEDE Aktion erneut gegen Positivliste, Sperren, die
     Freigaben des Kontos und den aktuellen Zustand in HA (device_class, Szenen-Mitglieder) - egal was gespeichert ist.
@@ -1216,7 +1232,16 @@ class SagaHa(raum_ki.HaBackend):
                 if g:
                     print(f"raum_ha: {uid} Aktion gesperrt ({g}" + (f", Mitglieder: {live.grund}" if live.grund else "") + ")", flush=True)
                     return {"ok": False, "grund": live.grund if live.grund in _GRUND_LIVE else "gesperrt"}
-                live.json("POST", pfad, {"entity_id": eid}, roh=True)
+                if ende is not None and ende - time.monotonic() < POST_REST_MIN:
+                    # 3080 Punkt 2: nicht mehr senden - sonst schaltet HA womoeglich, und die Antwort kommt zu spaet
+                    print(f"raum_ha: {uid} Aktion zeit_knapp (nicht gesendet)", flush=True)
+                    return {"ok": False, "grund": "zeit_knapp"}
+                try:
+                    live.json("POST", pfad, {"entity_id": eid}, roh=True)
+                except HaFehler as ex:
+                    if ex.info == "gesendet":       # 3080: unterwegs abgelaufen/abgebrochen - HA hat vielleicht geschaltet
+                        raise HaFehler("unbestaetigt", ex.status) from None
+                    raise
             return {"ok": True}
         except HaFehler as ex:
             print(f"raum_ha: {uid} Aktion {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
@@ -1441,7 +1466,8 @@ class SagaHa(raum_ki.HaBackend):
                     try:
                         st = self._medien_lesen(live, eid)
                     except HaFehler as ex:
-                        if ex.grund in ("zeit", "netz", "netz_gesperrt", "netz_adresse", "anmeldung", "nicht_eingerichtet"):
+                        if ex.grund in ("zeit", "netz", "netz_gesperrt", "netz_adresse", "netz_adresse_https", "anmeldung",
+                                        "nicht_eingerichtet"):
                             raise
                         continue
                     a = medien_ansicht(st)
@@ -1662,6 +1688,7 @@ def _meldung(grund):
         "gesperrt": t("Die Verbindung wurde gesperrt (Adresse hat sich geändert oder ist nicht mehr freigegeben). Bitte „Verbindung testen“."),
         "netz_gesperrt": t("Diese Adresse liegt im internen Netz. Der Admin muss den Host erst freigeben (Admin › Allgemein › Freigegebene interne Hosts)."),
         "netz_adresse": t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen den Token neu eintragen."),
+        "netz_adresse_https": t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen die Verbindung testen."),
         "url_geaendert": t("Die Anbindung wurde gerade geändert. Bitte noch einmal testen."),
         "nicht_eingerichtet": t("Home Assistant ist noch nicht eingerichtet."),
     }.get(grund) or t("Fehler")

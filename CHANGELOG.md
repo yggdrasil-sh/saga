@@ -1105,6 +1105,22 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Freitext eine Auswahl der gemeldeten Modelle; ein gespeichertes Wort ohne Modell (z. B. „Hey Saga“) erscheint als Warnung
   („… es hört auf ‚Hey Jarvis‘“). Displays mit älterer App behalten das Freitextfeld mit Hinweis, der Platzhalter
   „Hey <Name>“ ist weg. Echo-Dots unverändert.
+- **Raumdisplay/Echo: Home Assistant – Frist vor dem Schalten, Richtungswörter, toggle (3080, Restbefunde der Prüfung von
+  2960/2962):** Bleiben vor dem Dienstaufruf weniger als 5 s der Sprach-Frist, geht nichts mehr an Home Assistant („Dafür
+  reicht die Zeit nicht mehr – ich habe nichts geschaltet.“). Läuft die Zeit erst nach dem Senden ab, heißt es ehrlich
+  „geschickt, aber keine Bestätigung – bitte nachsehen“ statt „antwortet nicht“, und in derselben Anfrage geht für dieses
+  Gerät kein zweiter Befehl mehr raus (vorher konnte das Modell den Aufruf wiederholen und ein Umschalten damit
+  zurückdrehen; eine automatische Wiederholung im Code gab es nicht). Die Richtungsprüfung nach gelesenen Daten erkennt
+  „nicht an“ als Verneinung (dann Rückfrage), kennt „anknipsen“, „ausknipsen“, „schließ“ und Wörter auf Spanisch und
+  Russisch; Thai hat keine Wortliste, dort fragt das Display nach gelesenen Daten weiter nach. „auf“ gilt bewusst nur für
+  Abdeckungen: „Heizung auf“ führt zur Rückfrage statt zu einer geratenen Richtung. Ein Aktionsname wie „Küchenlicht aus“
+  gilt auch mit „ausmachen“ oder „ausschalten“ als genannt (nie mit „an“), „Rollläden“ passt zu „Rollladen“. Umschalten
+  (toggle) mit gesagter Richtung („Mach das Licht im Flur an“, freigegeben ist nur Umschalten) liest erst den Zustand und
+  schaltet nur, wenn das Gerät gerade im anderen Zustand ist; ist der Zustand unbekannt oder die Richtung verneint bzw.
+  unklar, wird nichts geschaltet. Ohne Richtungswort („Schalte das Licht um“) bleibt es wie bisher. Bei https meldet eine
+  geänderte Adresse „bitte die Verbindung testen“ statt „Token neu eintragen“ (dort pinnt der Test neu). Theme-Sätze in
+  Mehrzahl, gebeugt oder mit „Thema“ („Mach die neuen Designs an“, „Themes“, „Darstellungen“) gehen nicht mehr an den
+  Home-Assistant-Schnellweg. Keine Migration.
 - **HA-Freigaben: eine Freigabe je Gerät statt ein Eintrag je Aktion (3289):** In Einstellungen › Raumdisplays ›
   Home Assistant (Displays und Echo-Dots) wählt man je Gerät nur noch Entität und Namen. Standard sind alle Aktionen der
   Domäne (Lampe: an, aus, umschalten; Media-Player: an/aus, abspielen, Pause, Stopp, nächster/vorheriger Titel,
@@ -1141,7 +1157,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   stellt Dunkel ein, „Das Light-Theme“ Hell (nur zusammen mit Theme/Design; „Mach das Light an“ bleibt Licht). „Das neue
   Theme“, „Mein Lieblings-Theme“, „Das alte Theme“ und ähnliche Sätze nennen keinen Namen: Der Schnellweg beansprucht sie
   nicht mehr mit „Das Theme kenne ich nicht“, sie gehen an die KI (auch „Mach das neue Design an“). Ein Satz mit Theme,
-  Design, Darstellung oder Farbschema (auch „Lieblingsdesign“) geht nie an den Home-Assistant-Schnellweg; die
+  Design, Darstellung oder Farbschema (auch „Lieblingsdesign“; Mehrzahl, gebeugte Formen und „Thema“ seit 3080) geht nie an
+  den Home-Assistant-Schnellweg; die
   Richtungswörter und die Auflösung der HA-Aktionen sind unverändert. Keine Migration.
 - **Raumdisplay: alter Standardname und gleichzeitiges Umbenennen (3077, aus der Prüfung von 3056):** Displays, die vor
   3056 ohne Namen gekoppelt wurden, heißen intern „Raumdisplay“; mit Raum zeigt das Display jetzt nur den Raum („Küche“

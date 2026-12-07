@@ -697,7 +697,7 @@ def _duck_schreiben(did, uid, sp):
         print(f"raum_medien: Display {did} Ducking-Merker {raum_ki._fehlerort(ex)}", flush=True)
 
 
-_NETZ = ("netz", "zeit", "netz_gesperrt", "netz_adresse", "antwort")
+_NETZ = ("netz", "zeit", "netz_gesperrt", "netz_adresse", "netz_adresse_https", "antwort")
 
 
 def _claim(uid, eid):

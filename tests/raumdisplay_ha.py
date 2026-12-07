@@ -100,7 +100,8 @@ def st(eid, state="on", **attr):
 
 STATES = {}
 CALLS = []                                              # (methode, pfad, token-art, body)
-MODUS = {"gross": False, "langsam": {}, "tot": False}   # langsam: entity_id -> Sekunden Verzoegerung; tot: Attrappe antwortet nicht
+MODUS = {"gross": False, "langsam": {}, "tot": False, "post_langsam": 0}   # langsam: entity_id -> Sekunden Verzoegerung; tot:
+# Attrappe antwortet nicht; post_langsam: Dienstaufruf kommt an (CALLS), die Antwort erst nach so vielen Sekunden (3080)
 
 
 def reset_states():
@@ -189,6 +190,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
             s = STATES.get(p[len("/api/states/"):])
             return self._send(200, s) if s else self._send(404, {"message": "Entity not found."})
         if m == "POST" and p.startswith("/api/services/"):
+            time.sleep(MODUS["post_langsam"])
             return self._send(200, [])
         return self._send(404, {"message": "Not found"})
 
@@ -569,6 +571,7 @@ def run():
        satz == "Dafür reicht die Zeit gerade nicht mehr. Bitte sag es noch einmal." and len(CALLS) == n0, satz)
     r = ha.aktion(A, dict(a_licht), ende=time.monotonic() + 30)
     ok("... mit genug Frist ausgefuehrt", r == {"ok": True}, r)
+    teil_3080_frist(ha, did, a_licht)
     set_einst(did, {"ha_aktionen": e["ha_aktionen"]})
     r = ha.anzeige(A, {"name": "Temperatur", "entity_id": "sensor.temp"})
     ok("Anzeige: Wert und Einheit", r.get("ok") is True and r["zustand"] == "21.5" and r["einheit"] == "°C", r)
@@ -600,6 +603,14 @@ def run():
     ok("... Satz: Token neu eintragen (nicht 'darf ich nicht schalten', nicht 'Verbindung testen')",
        "Token neu" in de(raum_ki.ha_fehlertext, "netz_adresse") and "Token neu" in de(raum_ha._meldung, "netz_adresse")
        and "Verbindung testen" not in de(raum_ki.ha_fehlertext, "netz_adresse"))
+    # 3080 Punkt 4.1: bei https schuetzt das Zertifikat, "Verbindung testen" pinnt neu - kein neuer Token noetig
+    z = raum_ha._zeile(A)
+    _, _, h_, p_ = raum_ha.url_zerlegen(z["url"])
+    g_https = raum_ha._netz_sperre(z, "https", h_, p_)
+    ok(f"3080 Punkt 4.1: https, Adresse geaendert -> eigener Grund ({g_https}), Satz 'Verbindung testen' statt 'Token neu eintragen'",
+       g_https == "netz_adresse_https" and raum_ha._netz_sperre(z, "http", h_, p_) == "netz_adresse"
+       and "Verbindung testen" in de(raum_ki.ha_fehlertext, g_https) and "Token" not in de(raum_ki.ha_fehlertext, g_https)
+       and "Verbindung testen" in de(raum_ha._meldung, g_https) and "Token" not in de(raum_ha._meldung, g_https), g_https)
     # Pruefung 3 (2960), Befund 1: bei http pinnt weder "Verbindung testen" noch PUT mit gleicher Adresse eine neue IP
     # stillschweigend - sonst ginge der Token an jedes Geraet, das den Namen im LAN uebernimmt
     def pins():
@@ -776,6 +787,42 @@ def run():
 
 
 RAUM_ANTWORTEN = []                                     # Antworten an Displays (keine Adresse, kein Token, keine entity_id)
+
+
+def teil_3080_frist(ha, did, a_licht):
+    """3080 Punkt 2: Frist knapp vor dem Dienstaufruf -> nichts senden (zeit_knapp); Zeitablauf NACH dem Senden -> eigener
+    Grund unbestaetigt (nicht "antwortet nicht"), und in derselben Anfrage geht fuer das Geraet nichts mehr raus."""
+    from saga import raum_ha, raum_ki
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht), ende=time.monotonic() + 3.0)
+    ok("3080: nur 3 s Rest vor dem Dienstaufruf -> zeit_knapp, Zustand gelesen, KEIN Dienstaufruf",
+       r == {"ok": False, "grund": "zeit_knapp"} and not services(n0) and len(CALLS) > n0, (r, CALLS[n0:]))
+    ok("... Satz: nichts geschaltet, noch einmal sagen",
+       de(raum_ki.ha_fehlertext, "zeit_knapp") == "Dafür reicht die Zeit nicht mehr – ich habe nichts geschaltet. Bitte sag es noch einmal.")
+    lesen_orig, ha_orig = raum_ha.ZEIT_LESEN, raum_ki.HA
+    raum_ha.ZEIT_LESEN, MODUS["post_langsam"], raum_ki.HA = 1.0, 2.5, ha     # im Testprozess sonst das Standard-Backend
+    try:
+        n0 = len(CALLS)
+        r = ha.aktion(A, dict(a_licht))
+        n_post = len(services(n0))
+        st = {"karten": [], "aktionen": [], "ende": None}
+        dev = {"uid": A, "id": did, "einstellungen": einst_of(did)}
+        n1, saetze = len(CALLS), []
+        for _ in range(2):
+            try:
+                de(raum_ki.ha_ausfuehren, dev, dict(a_licht), st)
+                saetze.append(None)
+            except raum_ki._Fehler as ex:
+                saetze.append(str(ex))
+        n_post2 = len(services(n1))
+    finally:
+        raum_ha.ZEIT_LESEN, MODUS["post_langsam"], raum_ki.HA = lesen_orig, 0, ha_orig
+    ok("3080: Dienstaufruf gesendet, Antwort bleibt aus -> Grund unbestaetigt (nicht zeit)",
+       r == {"ok": False, "grund": "unbestaetigt"} and n_post == 1, (r, n_post))
+    ok(f"3080: ha_ausfuehren: ehrlicher Satz, zweiter Versuch in derselben Anfrage geht nicht raus ({saetze})",
+       saetze[0] == "Ich habe es an Home Assistant geschickt, aber keine Bestätigung bekommen. Bitte schau nach, bevor du es "
+       "noch einmal versuchst." and "Nicht wiederholen" in (saetze[1] or "") and n_post2 == 1, (saetze, n_post2))
+    time.sleep(2.0)                                     # die Attrappe antwortet noch ins Leere
 
 
 def rcall(m, p, tok, body=None):

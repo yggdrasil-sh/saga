@@ -496,18 +496,42 @@ def _kompositum(w, woerter, tiefe=0):
     return False
 
 
+_FALTEN = str.maketrans({"ä": "a", "ö": "o", "ü": "u"})
+
+
+def _richtungswort(w):
+    """Richtungswort (Wortlisten aus raum_schnell) -> (Liste, Richtung), sonst None."""
+    if w in raum_schnell.HA_AN:
+        return "an", raum_schnell.HA_AN[w]
+    if w in raum_schnell.HA_AUF:
+        return "auf", raum_schnell.HA_AUF[w]
+    return None
+
+
 def _genannt(name, text):
     """Steht der Aktionsname in der Aeusserung? N2 (Pruefung 2961): nur ganze Woerter - der ganze Name als Wortfolge oder
     jedes seiner Woerter (ab 3 Zeichen, ohne Artikel/Praepositionen) als Wort der Aeusserung (auch gebeugt) bzw. als
-    Zusammensetzung aus Woertern der Aeusserung. "Bad" trifft "im Bad", nicht "Baden"."""
+    Zusammensetzung aus Woertern der Aeusserung. "Bad" trifft "im Bad", nicht "Baden".
+    3080: Umlaute zaehlen wie ihr Grundvokal ("Rollläden" trifft "Rollladen"); ein Richtungswort im Namen ("Küchenlicht
+    aus") ist genannt, wenn die Aeusserung irgendein Wort derselben Richtung traegt ("ausmachen", "ausschalten") - nie eines
+    der Gegenrichtung ("an" nennt "Küchenlicht aus" nicht)."""
     n, tx = _norm(name), _norm(text)
     if not n or not tx:
         return False
+    richtungen = {_richtungswort(x) for x in tx.split()} - {None}
+    n, tx = n.translate(_FALTEN), tx.translate(_FALTEN)
     tw = tx.split()
     if f" {n} " in f" {tx} ":
         return True
-    woerter = [w for w in n.split() if len(w) >= 3 and w not in _FUNKTION]
-    return bool(woerter) and all(any(_gleich(w, x) for x in tw) or _kompositum(w, tw) for w in woerter)
+    woerter = [w for w in _norm(name).split() if len(w) >= 3 and w not in _FUNKTION]
+
+    def da(w):
+        r = _richtungswort(w)
+        if r is not None:
+            return r in richtungen
+        w = w.translate(_FALTEN)
+        return any(_gleich(w, x) for x in tw) or _kompositum(w, tw)
+    return bool(woerter) and all(da(w) for w in woerter)
 
 
 _AN_AUS_WORT = frozenset("an aus ein einschalten ausschalten anschalten ausmachen anmachen on off".split())
@@ -974,6 +998,10 @@ def w_timer(dev, lg, inp, st):
 
 def ha_fehlertext(grund):
     """Ehrlicher, kurzer Satz zu einem Fehler von HA.aktion/anzeige (grund aus raum_ha.HaFehler) - ohne Inhalte aus HA."""
+    if grund == "zeit_knapp":                   # 3080: Frist zu knapp, der Dienstaufruf ging gar nicht erst raus
+        return t("Dafür reicht die Zeit nicht mehr – ich habe nichts geschaltet. Bitte sag es noch einmal.")
+    if grund == "unbestaetigt":                 # 3080: gesendet, aber keine Antwort - HA hat vielleicht geschaltet
+        return t("Ich habe es an Home Assistant geschickt, aber keine Bestätigung bekommen. Bitte schau nach, bevor du es noch einmal versuchst.")
     if grund in ("netz", "zeit", "zu_gross", "antwort", "weiterleitung"):
         return t("Home Assistant antwortet nicht.")
     if grund in ("nicht_freigegeben", "gesperrt"):
@@ -982,6 +1010,8 @@ def ha_fehlertext(grund):
         return t("Home Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.")
     if grund == "netz_adresse":                 # Name loest anders auf als gepinnt (Pruefung 3 2960: erst neuer Token pinnt neu)
         return t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen den Token neu eintragen.")
+    if grund == "netz_adresse_https":           # 3080 Punkt 4.1: bei https pinnt "Verbindung testen" neu
+        return t("Die Adresse von Home Assistant hat sich geändert – bitte in den Einstellungen die Verbindung testen.")
     if grund == "anmeldung":
         return t("Home Assistant lehnt den Zugang ab.")
     if grund in ("nicht_eingerichtet", "kein_token", "unlesbar", "intern", "ziel", "dns"):
@@ -1026,11 +1056,17 @@ def ha_ausfuehren(dev, x, st):
         raise _Fehler(t("Das darf ich hier nicht schalten."))
     if sum(1 for k in st["karten"] if k.get("art") == "aktion") >= 3:
         raise _Fehler("Höchstens drei Aktionen auf einmal.")
+    if x["entity_id"] in st.get("unbestaetigt", ()):
+        # 3080: in dieser Anfrage schon gesendet, aber unbestaetigt - nie automatisch wiederholen (toggle schaltete zurueck)
+        raise _Fehler("Für dieses Gerät ging eben schon ein Befehl raus, ohne Bestätigung. Nicht wiederholen - sag der Person, "
+                      "sie soll nachsehen, ob es geklappt hat.")
     ende = st.get("ende")
     if ende is not None and time.monotonic() >= ende:
         raise _Fehler(t("Dafür reicht die Zeit gerade nicht mehr. Bitte sag es noch einmal."))
     r = _ha_rufen(dev, "aktion", x, ende)
     if r.get("ok") is not True:
+        if r.get("grund") == "unbestaetigt":
+            st.setdefault("unbestaetigt", set()).add(x["entity_id"])
         raise _Fehler(ha_fehlertext(r.get("grund")))
     _aktion_getan(dev, x)
     dom, _, svc = x["dienst"].partition(".")
@@ -1073,20 +1109,59 @@ def richtung_passt(x, text):
     if art is None:
         return None
     liste = raum_schnell.HA_AN if art[0] == "an" else raum_schnell.HA_AUF
-    teile, rest = [], []
+    teile, rest, verneint = [], [], False
     for w in _norm(text).split():
         if w in liste:
-            teile.append((liste[w], rest))
+            if any(v in raum_schnell.HA_NICHT for v in rest):
+                verneint = True                 # 3080: "Mach das Licht nicht an" - dieses Richtungswort zaehlt nicht
+            else:
+                teile.append((liste[w], rest))
             rest = []
         else:
             rest.append(w)
     werte = {r for r, _ in teile}
     if art[1] not in werte:
         return False
-    if len(werte) == 1:
+    if len(werte) == 1 and not verneint:
         return True
+    # beide Richtungen bzw. eine verneinte daneben: der Name muss im Satzteil vor dem passenden Richtungswort stehen
     name = " ".join(w for w in _norm(x["name"]).split() if w not in liste) or x["name"]
     return any(r == art[1] and _genannt(name, " ".join(teil)) for r, teil in teile)
+
+
+# toggle (3080): Richtung ueber die Gegenstuecke pruefen; Zustand in HA -> an/offen?
+_TOGGLE_PAAR = {"cover": ("open_cover", "close_cover")}
+
+
+def _toggle_an(dom, zustand):
+    """Zustand aus HA -> True (an/offen), False (aus/zu) oder None (unbekannt, faehrt gerade, nicht verfuegbar)."""
+    z = str(zustand or "")
+    if dom == "cover":
+        return {"open": True, "closed": False}.get(z)
+    if z in ("off", "standby"):
+        return False
+    if z == "on" or (dom in ("media_player", "climate") and z not in ("", "unknown", "unavailable")):
+        return True                             # Player spielt/pausiert, Heizung heizt/kuehlt: an
+    return None
+
+
+def toggle_wunsch(x, text):
+    """3080: Umschalten mit Richtungswort im Satz ("Mach das Licht an", Freigabe nur toggle) -> True (soll an/offen sein),
+    False (aus/zu), "unklar" (Richtungswort verneint, beide Richtungen ohne klare Zuordnung) oder None (kein toggle bzw.
+    kein Richtungswort: "Schalte die Lampe um" - umschalten wie bisher)."""
+    dom, _, svc = str(x.get("dienst") or "").partition(".")
+    if svc != "toggle" or dom == "scene":
+        return None
+    an, aus = _TOGGLE_PAAR.get(dom, ("turn_on", "turn_off"))
+    p_an, p_aus = richtung_passt(dict(x, dienst=f"{dom}.{an}"), text), richtung_passt(dict(x, dienst=f"{dom}.{aus}"), text)
+    if p_an and not p_aus:
+        return True
+    if p_aus and not p_an:
+        return False
+    # Richtungswort ohne klare Zuordnung -> nachfragen; ausser bei Abdeckungen zaehlen auch auf/zu ("Heizung auf" kann an
+    # oder waermer heissen - Umschalten raet dann, und ist sie schon an, waere sie danach aus)
+    woerter = set(raum_schnell.HA_AUF) if dom == "cover" else set(raum_schnell.HA_AN) | set(raum_schnell.HA_AUF)
+    return "unklar" if any(w in woerter for w in _norm(text).split()) else None
 
 
 def w_ha_aktion(dev, lg, inp, st):
@@ -1103,6 +1178,20 @@ def w_ha_aktion(dev, lg, inp, st):
         if richtung_passt(x, st["text"]) is False:
             raise _Fehler("Die Richtung passt nicht zu dem, was die Person gesagt hat. Nichts geschaltet - frag nach, "
                           "was genau passieren soll (zum Beispiel an oder aus).")
+    wunsch = toggle_wunsch(x, st.get("text") or "")
+    if wunsch == "unklar":
+        raise _Fehler("Umschalten passt nicht sicher zu dem, was die Person gesagt hat. Nichts geschaltet - frag nach, "
+                      "was genau passieren soll (zum Beispiel an oder aus).")
+    if wunsch is not None:
+        # 3080: Umschalten bei gesagter Richtung nur, wenn das Geraet gerade im anderen Zustand ist - sonst schaltete
+        # "Mach das Licht an" ein brennendes Licht aus. Zustand unbekannt -> nichts schalten.
+        r = _ha_rufen(dev, "zustand", x, st.get("ende"))
+        jetzt = _toggle_an(x["dienst"].partition(".")[0], r.get("zustand")) if r.get("ok") is True else None
+        if jetzt is None:
+            raise _Fehler("Der Zustand des Geräts ist gerade nicht sicher bekannt, Umschalten könnte das Gegenteil bewirken. "
+                          "Nichts geschaltet - sag der Person, dass es gerade nicht geht.")
+        if jetzt == wunsch:
+            raise _Fehler(("Ist schon an" if wunsch else "Ist schon aus") + " (bzw. offen/zu). Nichts geschaltet - sag das der Person.")
     return ha_ausfuehren(dev, x, st)
 
 

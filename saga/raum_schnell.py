@@ -197,7 +197,11 @@ _TIMER_STOPP = [
 # --- Theme (3049) ------------------------------------------------------------------------------------------------------
 _TH_ART = r"(?:(?:das|den|die|dein|mein|zum|zur|auf|zu|wieder|zurück|zurueck)\s+)*"
 _TH_MARK = r"(?:theme|design|darstellung|farbschema)"
-_TH_STICHWORT = ("theme", "design", "darstellung", "farbschema")     # dieselben Woerter fuer _ha_erkennen (3064)
+_TH_STICHWORT = ("theme", "design", "darstellung", "farbschema")
+# _ha_erkennen (3064, 3080): dieselben Stichwoerter samt Mehrzahl, gebeugten Formen und "Thema" - ein Wort, das auf eines davon
+# endet ("Lieblingsdesign", "Designs", "Darstellungen", "Themen"), ist nie ein Ziel fuer den Home-Assistant-Schnellweg
+_TH_STICHWORT_HA = _TH_STICHWORT + ("themes", "designs", "darstellungen", "farbschemas", "farbschemata", "farbschemen",
+                                    "thema", "themas", "themen")
 _TH_VERB = (r"(?:wechsle|wechsel|stell|stelle|setz|setze|ändere|aendere|schalte|schalt|mach|mache|nimm|nutze|nutz|verwende|"
             r"wähle|waehle|geh|gehe)")
 _TH_NAME2 = r"[^\s,?]+(?:\s+[^\s,?]+)?"
@@ -285,14 +289,29 @@ def _theme_erkennen(s):
 _HA_VERB = r"(?:mach|mache|schalte|schalt|knips|knipse|dreh|drehe)"
 # Richtungswoerter (casefold) -> an? Auch raum_ki.w_ha_aktion prueft damit, ob die Richtung einer Aktion zur Aeusserung passt
 # (Pruefung 2962): HA_AN fuer turn_on/turn_off, HA_AUF fuer open_cover/close_cover. Die Muster in _HA nennen ihre Woerter
-# selbst - "on"/"off" und HA_AUF loesen keinen Schnellweg aus
-HA_AN = {"an": True, "ein": True, "aus": False, "ab": False, "einschalten": True, "anschalten": True, "anmachen": True,
-         "ausschalten": False, "ausmachen": False, "abschalten": False, "on": True, "off": False}
+# selbst - "on"/"off", es/ru und HA_AUF loesen keinen Schnellweg aus.
+# 3080: dazu "anknipsen", "schließ" sowie es und ru (einzelne Woerter: Imperativ und Infinitiv). "auf" steht bewusst NUR in
+# HA_AUF: "Heizung auf" kann an, waermer oder offen heissen - fuer turn_on ist es kein Richtungswort (nachfragen statt raten).
+# Thai trennt Woerter nicht durch Leerzeichen (und "ปิด" steckt in "เปิด") - dafuer gibt es keine Liste; ein th-Display
+# fragt nach gelesenen Daten deshalb immer nach.
+HA_AN = {k.casefold(): v for k, v in {
+    "an": True, "ein": True, "aus": False, "ab": False, "einschalten": True, "anschalten": True, "anmachen": True,
+    "anknipsen": True, "ausschalten": False, "ausmachen": False, "abschalten": False, "ausknipsen": False,
+    "on": True, "off": False,
+    "enciende": True, "encender": True, "prende": True, "prender": True, "apaga": False, "apagar": False,
+    "включи": True, "включить": True, "включите": True, "выключи": False, "выключить": False, "выключите": False}.items()}
 HA_AUF = {k.casefold(): v for k, v in {
     "auf": True, "öffnen": True, "öffne": True, "oeffnen": True, "oeffne": True, "aufmachen": True, "hoch": True, "rauf": True,
     "herauf": True, "hochfahren": True, "open": True, "up": True,
-    "zu": False, "schließen": False, "schließe": False, "schliessen": False, "schliesse": False, "zumachen": False,
-    "runter": False, "herunter": False, "runterfahren": False, "close": False, "down": False}.items()}
+    "zu": False, "schließen": False, "schließe": False, "schließ": False, "schliessen": False, "schliesse": False,
+    "schliess": False, "zumachen": False, "runter": False, "herunter": False, "runterfahren": False, "close": False,
+    "down": False,
+    "abre": True, "abrir": True, "sube": True, "subir": True, "cierra": False, "cerrar": False, "baja": False, "bajar": False,
+    "открой": True, "открыть": True, "откройте": True, "подними": True, "поднять": True,
+    "закрой": False, "закрыть": False, "закройте": False, "опусти": False, "опустить": False}.items()}
+# Verneinung (3080): steht eines dieser Woerter vor einem Richtungswort (im Satzteil seit dem vorigen), zaehlt es nicht
+# ("Mach das Licht nicht an") - raum_ki.richtung_passt fragt dann nach
+HA_NICHT = frozenset("nicht nichts kein keine keinen nie niemals not never dont don doesnt no nunca не нет".split())
 _HA = [
     re.compile(rf"^{_BITTE}{_HA_VERB}\s+{_FUELL}(?P<z>.+?)\s+(?:wieder\s+)?(?P<r>an|ein|aus)$", re.I),
     re.compile(rf"^{_BITTE}(?:schalte|schalt|dreh|drehe)\s+{_FUELL}(?P<z>.+?)\s+(?:wieder\s+)?(?P<r>ab)$", re.I),
@@ -314,8 +333,8 @@ def _ha_erkennen(s):
         w = _woerter(z)
         if not w or len(w) > HA_ZIEL_WOERTER or len(z) > 60 or re.search(r"[,?:;\"„“]", z):
             return None
-        if any(x in _STOPP or x in ("und", "sowie", "plus", "timer", "liste") or x.endswith(_TH_STICHWORT) for x in w):
-            return None                         # 3064: Theme-Stichwort (auch "Lieblingsdesign") ist nie ein HA-Ziel
+        if any(x in _STOPP or x in ("und", "sowie", "plus", "timer", "liste") or x.endswith(_TH_STICHWORT_HA) for x in w):
+            return None                         # 3064/3080: Theme-Stichwort (auch "Lieblingsdesign", "Designs") ist nie ein HA-Ziel
         if all(x in HA_FUELL for x in w):
             return None
         return {"art": "ha", "ziel": z, "an": HA_AN[m.group("r").casefold()]}

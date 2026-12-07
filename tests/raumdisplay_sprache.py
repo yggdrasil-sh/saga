@@ -1441,6 +1441,11 @@ def inproc(dev, b, lang="de"):
 class Ha:
     def __init__(self, an=True):
         self.an, self.calls, self.antwort, self.lesen, self.enden = an, [], {"ok": True}, [], []
+        self.zustand, self.zustaende = "off", []          # 3080: zustand_aktion (None = nicht lesbar)
+
+    def zustand_aktion(self, uid, eintrag, ende=None):
+        self.zustaende.append((uid, eintrag["entity_id"]))
+        return {"ok": True, "zustand": self.zustand} if self.zustand else {"ok": False, "grund": "zeit"}
 
     def eingerichtet(self, uid):
         return self.an
@@ -1742,6 +1747,106 @@ def part_ha_3145_pruefer(l_ein):
             s, d = inproc(dev, {"text": "Wie spät ist es"})
         zeilen = [z for z in out.getvalue().splitlines() if " Zeiten " in z]
         ok(f"P3145: Schnellweg -> eine Zeile weg=schnell ({zeilen})", s == 200 and d.get("schnellweg") and len(zeilen) == 1 and "weg=schnell art=uhrzeit" in zeilen[0], d)
+    finally:
+        raum_ki.HA = alt
+
+
+# 3080 Nachtrag 3064: Mehrzahl, gebeugte Formen und "Thema" - nie an den Home-Assistant-Schnellweg
+TH_FORMEN_NIE_HA = ["Mach die neuen Designs an", "Themes an", "Mach das Thema an", "Darstellungen aus", "Mach die Designs aus",
+                    "Schalte die Lieblingsthemen ein", "Farbschemata aus", "Mach das neue Thema an", "Schalte die Themen aus",
+                    "Mach die Farbschemas an", "Die anderen Darstellungen einschalten"]
+
+
+def part_ha_3080(l_ein):
+    """3080 Punkt 3: Verneinung, fehlende Richtungswoerter (auch es/ru), _genannt (Umlaute, Richtungswoerter im Namen), toggle
+    nur passend zum Zustand; Punkt 2: nach einem unbestaetigten Befehl wiederholt das Modell nicht; Nachtrag 3064 (Theme-Formen)."""
+    from saga import raum, raum_ki, raum_schnell
+    rp, g, tw = raum_ki.richtung_passt, raum_ki._genannt, getattr(raum_ki, "toggle_wunsch", None)
+    an, aus = {"name": "Küchenlicht", "dienst": "light.turn_on"}, {"name": "Küchenlicht", "dienst": "light.turn_off"}
+    ok("3080: 'nicht an' ist eine Verneinung -> nachfragen; 'an, nicht aus' bleibt an",
+       rp(an, "Mach das Küchenlicht nicht an") is False and rp(aus, "Mach das Küchenlicht nicht an") is False
+       and rp(an, "Schalte das Küchenlicht bitte nicht ein") is False
+       and rp(an, "Mach das Küchenlicht an, nicht aus") is True and rp(aus, "Mach das Küchenlicht an, nicht aus") is False
+       and rp(an, "Mach das Küchenlicht an") is True)
+    ok("3080: fehlende Verben (anknipsen, ausknipsen, schließ); 'Heizung auf' ist fuer turn_on kein Richtungswort (nachfragen)",
+       rp(an, "Küchenlicht anknipsen") is True and rp(aus, "Küchenlicht ausknipsen") is True and rp(an, "Küchenlicht ausknipsen") is False
+       and rp({"name": "Rollladen", "dienst": "cover.close_cover"}, "Schließ den Rollladen") is True
+       and rp({"name": "Rollladen", "dienst": "cover.open_cover"}, "Schließ den Rollladen") is False
+       and rp({"name": "Heizung", "dienst": "climate.turn_on"}, "Mach die Heizung auf") is False
+       and rp({"name": "Rollo", "dienst": "cover.open_cover"}, "Mach das Rollo auf") is True)
+    ok("3080: Wortlisten es und ru (Thai ohne Liste: nachfragen)",
+       rp(an, "enciende la luz de la cocina") is True and rp(aus, "apaga la luz") is True and rp(an, "apaga la luz") is False
+       and rp(an, "включи свет на кухне") is True and rp(aus, "выключи свет") is True and rp(an, "выключи свет") is False
+       and rp({"name": "Persiana", "dienst": "cover.open_cover"}, "abre la persiana") is True
+       and rp({"name": "Шторы", "dienst": "cover.close_cover"}, "закрой шторы") is True
+       and rp(an, "เปิดไฟ") is False)
+    ok("3080: _genannt - Rolllaeden/Rollladen, Richtungswort im Namen ueber jede Form derselben Richtung, nie die Gegenrichtung",
+       g("Rollladen", "Mach die Rollläden runter") and g("Rollläden", "Rollladen hoch")
+       and g("Küchenlicht aus", "Küchenlicht ausmachen") and g("Küchenlicht aus", "Schalte das Küchenlicht ab")
+       and g("Rollladen schließen", "Mach den Rollladen zu")
+       and not g("Küchenlicht aus", "mach das Küchenlicht an") and not g("Küchenlicht ausschalten", "Küchenlicht anmachen")
+       and not g("Bad", "Ich will baden"))
+    T = {"name": "Licht Flur", "dienst": "light.toggle"}
+    ok("3080: toggle_wunsch - Richtung aus dem Satz, verneint/mehrdeutig unklar, ohne Richtungswort wie bisher",
+       tw is not None and tw(T, "Mach das Licht im Flur an") is True and tw(T, "Licht im Flur aus") is False
+       and tw(T, "Mach das Licht im Flur nicht an") == "unklar" and tw(T, "Schalte das Licht im Flur um") is None
+       and tw({"name": "Heizung", "dienst": "climate.toggle"}, "Mach die Heizung auf") == "unklar"
+       and tw({"name": "Rollo", "dienst": "cover.toggle"}, "Rollo hoch") is True
+       and tw({"name": "Licht", "dienst": "light.turn_on"}, "Licht an") is None)
+    za = getattr(raum_ki, "_toggle_an", None)
+    ok("3080: Zustand fuer toggle je Domaene (Player spielt = an, Abdeckung faehrt = unbekannt, nicht verfuegbar = unbekannt)",
+       za is not None and za("light", "on") is True and za("light", "off") is False and za("light", "unavailable") is None
+       and za("media_player", "playing") is True and za("media_player", "standby") is False and za("climate", "heat") is True
+       and za("cover", "open") is True and za("cover", "closed") is False and za("cover", "opening") is None
+       and za("switch", "unknown") is None)
+    falsch = [(x, raum_schnell.erkennen(x)) for x in TH_FORMEN_NIE_HA if (raum_schnell.erkennen(x) or {}).get("art") == "ha"]
+    ok(f"3080/3064: {len(TH_FORMEN_NIE_HA)} Saetze mit Theme-Mehrzahl/-Beugung/Thema gehen nie an Home Assistant ({falsch})",
+       not falsch, falsch)
+    ok("3080: 'Mach das Küchenlicht an' bleibt HA-Schnellweg",
+       raum_schnell.erkennen("Mach das Küchenlicht an") == {"art": "ha", "ziel": "das Küchenlicht", "an": True})
+
+    akt = [{"id": "f1", "name": "Licht Flur", "entity_id": "light.flur", "dienst": "light.toggle"}]
+    did, tok = display(A, "HA-3080", [l_ein], ha_aktionen=akt)
+    dev, _, _ = raum.aufloesen(tok)
+    alt = raum_ki.HA
+    ha = Ha()
+    raum_ki.HA = ha
+    try:
+        for zustand, satz, schaltet, warum in (
+                ("on", "Kannst du das Licht im Flur anmachen?", "schon an", "Licht brennt schon, 'an' -> nicht umschalten"),
+                ("off", "Kannst du das Licht im Flur anmachen?", True, "Licht aus, 'an' -> umschalten"),
+                ("off", "Kannst du das Licht im Flur ausmachen?", "schon aus", "Licht schon aus, 'aus' -> nicht umschalten"),
+                (None, "Kannst du das Licht im Flur anmachen?", "nicht sicher bekannt", "Zustand nicht lesbar -> nicht umschalten"),
+                ("on", "Kannst du das Licht im Flur nicht anmachen?", "frag nach", "verneint -> nachfragen"),
+                ("on", "Kannst du das Licht im Flur umschalten?", True, "ohne Richtungswort -> umschalten wie bisher")):
+            reset()
+            ha.zustand = zustand
+            n0 = len(ha.calls)
+            skript(msg(tu("ha_aktion", name="Licht Flur"), stop="tool_use"), msg(text("Okay.")))
+            s, d = inproc(dev, {"text": satz})
+            rq = anfragen()
+            tr = tool_results(rq[1]) if len(rq) > 1 else []
+            if schaltet is True:
+                ok(f"3080 toggle: {warum}", s == 200 and ha.calls[n0:] == [(A, "light.flur", "light.toggle")], (tr, ha.calls[n0:], d))
+            else:
+                ok(f"3080 toggle: {warum} (is_error mit '{schaltet}', kein Dienstaufruf)",
+                   s == 200 and tr and tr[0].get("is_error") is True and schaltet in tr[0]["content"] and ha.calls[n0:] == [],
+                   (tr, ha.calls[n0:]))
+        # Punkt 2: unbestaetigter Befehl -> das Modell kann ihn in derselben Anfrage nicht wiederholen
+        reset()
+        ha.zustand, ha.antwort = "off", {"ok": False, "grund": "unbestaetigt"}
+        n0 = len(ha.calls)
+        skript(msg(tu("ha_aktion", name="Licht Flur"), stop="tool_use"), msg(tu("ha_aktion", name="Licht Flur"), stop="tool_use"),
+               msg(text("Bitte schau nach.")))
+        s, d = inproc(dev, {"text": "Kannst du das Licht im Flur umschalten?"})
+        rq = anfragen()
+        tr1 = tool_results(rq[1]) if len(rq) > 1 else []
+        tr2 = tool_results(rq[2]) if len(rq) > 2 else []
+        ok(f"3080: unbestaetigt -> ehrlicher Satz an das Modell, zweiter Aufruf geht nicht ans Backend ({len(ha.calls) - n0})",
+           s == 200 and tr1 and tr1[0].get("is_error") is True and "keine Bestätigung" in tr1[0]["content"]
+           and tr2 and tr2[0].get("is_error") is True and "Nicht wiederholen" in tr2[0]["content"] and len(ha.calls) - n0 == 1,
+           (tr1, tr2, ha.calls[n0:]))
+        ha.antwort = {"ok": True}
     finally:
         raum_ki.HA = alt
 
@@ -2531,6 +2636,7 @@ def main():
         part_ha_3145(l_ein)
         part_ha_3289(l_ein)
         part_ha_3145_pruefer(l_ein)
+        part_ha_3080(l_ein)
         part_inproc_gespraech(l_ein)
         part_datenschutz_fehler(l_ein)
         part_messung_3260(l_ein)
