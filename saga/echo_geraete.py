@@ -286,6 +286,7 @@ def freigeben(uid, b):
     except echo.EchoFehler as ex:
         return _fehler(ex)
     print(f"echo: {'freigegeben' if not g['approved'] else 'uebernommen'} als Raumgeraet {did}", flush=True)
+    echo.abgleichen()                                # sonst zeigt die Liste den Dot bis zum naechsten Abgleich noch als wartend
     echo.wecken()
     return JSONResponse({"ok": True, "id": did}, headers=NO_STORE)
 
@@ -316,6 +317,9 @@ def erneut_freigeben(uid, did):
     beim Controller mit dem bisherigen Namen bzw. Raum neu freigeben. Raumgeraet und Einstellungen in Saga bleiben."""
     def fn(dev, cid):
         echo.abgleichen()
+        _, fehler, _ = echo.stand()
+        if fehler:                                   # Abgleich fehlgeschlagen: der Zwischenspeicher ist alt, nichts daraus schliessen
+            raise echo.EchoFehler(fehler["grund"], fehler.get("status"), fehler.get("code") or "")
         g = echo.geraet(cid)
         if g is None:
             return JSONResponse({"error": t("Der Controller kennt diesen Echo gerade nicht. Er taucht dort wieder auf, sobald er sich verbindet – dann kannst du ihn erneut freigeben."), "code": "echo_unbekannt"},
