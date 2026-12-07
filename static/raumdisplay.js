@@ -216,7 +216,11 @@
       sv.addEventListener('click', function () {
         function strip(a, mitDienst) { return a.map(function (x) { var o = { name: x.name, entity_id: x.entity_id }; if (x.id) o.id = x.id; if (mitDienst) o.dienst = x.dienst; return o; }); }
         sv.disabled = true; status(msg, '');
-        api('PUT', '/api/settings/raum/' + did + '/ha', { ha_modus: 'saga', ha_aktionen: strip(d.ha_aktionen, true), ha_anzeigen: strip(d.ha_anzeigen, false) }).then(function (x) {
+        // Echo: Anzeigen sind ausgeblendet -> nicht mitschicken (der Server behaelt sie per ||; ein in HA geloeschter,
+        // unsichtbarer Eintrag sperrt so auch nicht das Speichern der Aktionen)
+        var hb = { ha_modus: 'saga', ha_aktionen: strip(d.ha_aktionen, true) };
+        if (!istEcho) hb.ha_anzeigen = strip(d.ha_anzeigen, false);
+        api('PUT', '/api/settings/raum/' + did + '/ha', hb).then(function (x) {
           d = x; render(); status(msg, T('✓ Gespeichert'), 'ok');
         }, function (e) { sv.disabled = false; status(msg, errText(e) + (e.data && e.data.entity_id ? ' (' + e.data.entity_id + ')' : ''), 'err'); });
       });

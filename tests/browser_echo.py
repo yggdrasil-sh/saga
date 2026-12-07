@@ -261,6 +261,16 @@ def szene_blocke(pg):
     ha.locator("h5").first.wait_for(timeout=10000)
     htx = ha.inner_text()
     ok("Home Assistant: keine Anzeigen, kein 'Display'", "Display" not in htx and "Anzeigen" not in htx, htx[:300])
+    # Pruefer: gespeicherte (ausgeblendete) Anzeigen bleiben beim Speichern der HA-Freigaben erhalten
+    did = echo_did()
+    anz = [{"id": "z1", "name": "Temperatur", "entity_id": "sensor.ebw_temp", "device_class": ""}]
+    with connect() as cx, cx:
+        cx.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
+                   (json.dumps({"ha_anzeigen": anz}), did))
+    ha.get_by_role("button", name="Speichern").click()
+    ha.get_by_text("Gespeichert").wait_for(timeout=10000)
+    e = pg_rows("SELECT einstellungen FROM raum_device WHERE id=?", (did,))[0][0]
+    ok("Home Assistant speichern: ausgeblendete Anzeigen bleiben erhalten", e.get("ha_anzeigen") == anz, e.get("ha_anzeigen"))
     # Server: Geraete-Stimme und Ausschalten der Spracherkennung beim Echo abgelehnt (nie still ins Leere)
     did = echo_did()
     s1, d1 = hreq("PUT", f"/api/settings/raum/{did}/stimme", A, {"stimme": "lokal"})
