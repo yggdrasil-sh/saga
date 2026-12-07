@@ -71,6 +71,11 @@ def _laden():
                 from piper_tts import PiperVoice
             except ImportError as ex:
                 raise PiperFehler("kein_piper") from ex
+            try:                                           # onnxruntime: keine Telemetrie-Ereignisse
+                import onnxruntime
+                onnxruntime.disable_telemetry_events()
+            except Exception:  # noqa: BLE001
+                pass
             _stimme["voice"] = PiperVoice.load(modell)
         except PiperFehler as ex:
             _stimme["fehler"] = ex.code
