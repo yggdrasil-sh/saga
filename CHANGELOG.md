@@ -21,6 +21,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Neu
 - **Echo-Dots: Ersatzstimme Piper (3261):** Fällt ElevenLabs aus (kein Schlüssel, Grenze, Fehler), spricht Piper den Antworttext auf dem Server (Reihenfolge ElevenLabs → Piper → Fehlerton). Das Programm (piper-tts mit onnxruntime, schlank, rund 40 MB) ist im Image, die deutsche Stimme nicht: Admin → KI-Assistent → „Ersatzstimme Piper (lokal)" einschalten lädt sie einmal (feste Revision, sha256, Fortschritt und Fehler im Admin) ins Datenvolumen. Höchstens 2 Sätze gleichzeitig, Zeitgrenze 10 s. Lizenzen in der neuen Datei `NOTICE`: piper-tts und espeak-ng GPL-3.0 (mit der AGPL-3.0 kombinierbar), onnxruntime MIT, Stimme CC0 (Thorsten-Voice).
+- **Raumdisplay-KI: Messzeile je Modellrunde (3260, Latenz):** Jede Modellrunde läuft intern als Strom (gleiche Anfrage
+  und Antwort) und schreibt eine Zeile `raum_ki: Display N Runde K …` mit Dauer, Zeit bis zum ersten Block und ersten Text,
+  Tokens laut `usage` (ein, aus, Cache gelesen/geschrieben), HTTP-Versuchen samt Status (Wiederholung nach 429/5xx/529),
+  `stop_reason`, Anzahl Denk-Blöcke und Zeichen Text. Nur Zahlen, nie Text. Damit lässt sich ein Ausreißer wie die 8,1 s
+  vom Feldtest einer Ursache zuordnen.
 - **Echo-Dots als Sprachassistent über den EchoMuse-Controller (3254–3259):** Saga verbindet sich mit einem
   EchoMuse-Controller (ab 2.27) im eigenen Netz und wird zum Sprachassistenten von Echo-Dots mit EchoMuse-Firmware. Der
   Admin trägt unter Einstellungen > KI > „Echo-Dots“ Adresse und ein Controller-Konto mit Admin-Rechten ein (Passwort

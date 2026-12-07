@@ -2144,6 +2144,47 @@ def part_datenschutz_fehler(l_ein):
        set(h) <= set(h_ref) and all(h[k] <= h_ref[k] for k in h), (h, h_ref))
 
 
+def part_messung_3260(l_ein):
+    """3260: jede Modellrunde als Strom (stream true, Antwort wie bisher) und eine Messzeile je Runde - nur Zahlen und Codes:
+    Erfolg mit usage, Wiederholung des SDK nach 529, Fehler mitten im Strom (Zeile mit stop=fehler, 502 wie bisher)."""
+    import contextlib
+    import io
+    import re
+    from saga import raum
+    _, tok = display(A, "Messung-3260", [l_ein])
+    dev, _, _ = raum.aufloesen(tok)
+
+    def lauf(b):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            s, d = inproc(dev, b)
+        return s, d, out.getvalue(), [z for z in out.getvalue().splitlines() if " Runde " in z]
+    reset()
+    skript(dict(msg(text(f"Die Antwort {MARK}. Zweiter Satz.")), erstes_s=0.2, tokens_s=200,
+                usage={"input_tokens": 812, "output_tokens": 95, "cache_read_input_tokens": 5400, "cache_creation_input_tokens": 7}))
+    s, d, log, z = lauf({"text": f"Frage {MARK}"})
+    rq = anfragen()
+    ok(f"3260: Anfrage als Strom (stream true), Antwort wie bisher ({d.get('sagen')!r})", s == 200
+       and d.get("sagen") == f"Die Antwort {MARK}. Zweiter Satz." and rq and rq[-1]["body"].get("stream") is True and not fehler(),
+       (d, fehler()))
+    rx = (r"raum_ki: Display \d+ Runde 1 modell=claude-haiku-5-5 ms=\d+ erstes_ms=\d+ text_ms=\d+ ein=812 aus=95 "
+          r"cache_lesen=5400 cache_schreiben=7 versuche=1 status=200 stop=end_turn denken=1 zeichen=\d+")
+    m = re.fullmatch(r".*?(\d+) text_ms=(\d+).*", z[0]) if z else None
+    ok(f"3260: Messzeile je Runde, nur Zahlen, Zeit bis zum ersten Text >= 0,2 s ({z})", len(z) == 1 and re.fullmatch(rx, z[0])
+       and m and int(m.group(2)) >= 200 and MARK not in log, log)
+    reset()
+    skript({"status": 529}, msg(text("Gut.")))
+    s, d, log, z = lauf({"text": "Hallo"})
+    ok(f"3260: Wiederholung nach 529 steht in der Zeile (versuche=2 status=529,200) ({z})", s == 200 and len(z) == 1
+       and " versuche=2 status=529,200 stop=end_turn " in z[0], (d, log))
+    reset()
+    skript(dict(msg(text(f"Erster Satz {MARK}. Dann bricht der Strom ab.")), abbruch_nach=16))
+    s, d, log, z = lauf({"text": "Erzähl was"})
+    ok(f"3260: Fehler mitten im Strom -> 502 wie bisher, Zeile mit stop=fehler und Zeit bis zum Text ({s}, {z})", s == 502
+       and d.get("code") == "raum_ki_fehler" and len(z) == 1 and re.search(r" text_ms=\d+ .* versuche=1 status=200 stop=fehler ", z[0])
+       and MARK not in log, (d, log))
+
+
 def _url_mit(u):
     from saga import raum_ki
     alt = os.environ.get(raum_ki.TEST_URL_ENV)
@@ -2305,6 +2346,7 @@ def main():
         part_ha_3145_pruefer(l_ein)
         part_inproc_gespraech(l_ein)
         part_datenschutz_fehler(l_ein)
+        part_messung_3260(l_ein)
         ok(f"Attrappe: insgesamt keine Verstoesse ({fehler()})", fehler() == [])
     finally:
         proc.terminate()

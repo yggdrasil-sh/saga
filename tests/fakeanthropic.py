@@ -11,6 +11,11 @@ Skript: end_turn "OK.". Eintraege:
       dazu optional "typ" (error.type), "nachricht" (error.message, z. B. eine Meldung, die Teile der Anfrage zitiert) und
       "error_code" (error.details.error_code, z. B. enforced_spend_limit_reached)
   {"warten": 3.5}                                                                     vorher warten (Zeitlimit)
+Strom (3260): fragt der Client mit "stream": true (raum_ki seit 3260 immer), kommt dieselbe Nachricht als Server-Sent Events
+(message_start, je Block content_block_start/delta/stop, message_delta, message_stop) - zusammengesetzt byte-gleich mit dem,
+was die Attrappe als geliefert merkt. Zeiten je Eintrag (Feldtest-nah): "erstes_s" (vor dem ersten Block), "denken_s" (im
+thinking-Block), "tokens_s" (Text-Tokens je Sekunde, ein Token = 4 Zeichen; Standard: ohne Pause). "abbruch_nach": nach so
+vielen Zeichen Text ein error-Ereignis (overloaded_error) mitten im Strom, danach Ende.
 Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
   - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
     tool_choice fehlt oder auto; max_tokens >= 1024; anthropic-version == VERSION; Schluessel stimmt (sonst 401); genau
@@ -236,7 +241,60 @@ class H(BaseHTTPRequestHandler):
                              **(item.get("usage") or {}))}
         if msg["stop_reason"] == "refusal":
             msg["stop_details"] = {"type": "refusal", "category": None, "explanation": None}
+        if body.get("stream") is True:
+            return self._strom(msg, item)
         self._json(200, msg)
+
+    def _sse(self, typ, d):
+        self.wfile.write(f"event: {typ}\ndata: {json.dumps(dict(d, type=typ), ensure_ascii=False)}\n\n".encode())
+        self.wfile.flush()
+
+    def _strom(self, msg, item):
+        """Dieselbe Nachricht als Strom (3260) - Zeiten aus dem Skript-Eintrag."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        start = dict(msg, content=[], stop_reason=None, stop_details=None, usage=dict(msg["usage"], output_tokens=1))
+        start.pop("type", None)
+        self._sse("message_start", {"message": dict(start, type="message")})
+        if item.get("erstes_s"):
+            time.sleep(float(item["erstes_s"]))
+        tps = float(item.get("tokens_s") or 0)
+        abbruch = item.get("abbruch_nach")
+        gesendet = 0
+        for i, b in enumerate(msg["content"]):
+            if b["type"] == "thinking":
+                self._sse("content_block_start", {"index": i, "content_block": {"type": "thinking", "thinking": "", "signature": ""}})
+                if item.get("denken_s"):
+                    time.sleep(float(item["denken_s"]))
+                self._sse("content_block_delta", {"index": i, "delta": {"type": "signature_delta", "signature": b["signature"]}})
+            elif b["type"] == "text":
+                self._sse("content_block_start", {"index": i, "content_block": dict(b, text="")})
+                txt = b.get("text") or ""
+                for j in range(0, len(txt), 4):
+                    if abbruch is not None and gesendet >= int(abbruch):
+                        self._sse("error", {"error": {"type": "overloaded_error", "message": "Attrappe: Abbruch im Strom"}})
+                        return
+                    if tps:
+                        time.sleep(1.0 / tps)
+                    self._sse("content_block_delta", {"index": i, "delta": {"type": "text_delta", "text": txt[j:j + 4]}})
+                    gesendet += len(txt[j:j + 4])
+            elif b["type"] == "tool_use":
+                self._sse("content_block_start", {"index": i, "content_block": dict(b, input={})})
+                roh = json.dumps(b.get("input") or {}, ensure_ascii=False)
+                h = len(roh) // 2
+                for teil in (roh[:h], roh[h:]):
+                    self._sse("content_block_delta", {"index": i, "delta": {"type": "input_json_delta", "partial_json": teil}})
+            else:
+                self._sse("content_block_start", {"index": i, "content_block": b})
+            self._sse("content_block_stop", {"index": i})
+        if abbruch is not None and gesendet >= int(abbruch):
+            self._sse("error", {"error": {"type": "overloaded_error", "message": "Attrappe: Abbruch im Strom"}})
+            return
+        self._sse("message_delta", {"delta": {"stop_reason": msg["stop_reason"], "stop_sequence": None,
+                                              "stop_details": msg.get("stop_details")}, "usage": msg["usage"]})
+        self._sse("message_stop", {})
 
 
 def main():

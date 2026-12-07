@@ -75,6 +75,12 @@ Tokens laut API) - nur Zahlen, keine Inhalte, keine Migration. Scheitert die Vor
 Einheit zurueck; bei einem Zeitlimit ohne Antwort bleibt sie, und die geschaetzten Eingabe-Tokens zaehlen zur Notbremse.
 GESAMT_S ist eine harte Grenze (asyncio.wait_for um jeden Modellaufruf, auch ueber die SDK-Wiederholung).
 
+Messung (3260): jede Modellrunde laeuft als Strom (messages.stream, fertige Nachricht ueber get_final_message - dieselbe
+Anfrage und Antwort wie mit create, nur mit "stream": true). Je Runde eine Zeile "raum_ki: Display N Runde K modell= ms=
+erstes_ms= text_ms= ein= aus= cache_lesen= cache_schreiben= versuche= status= stop= denken= zeichen=" (auch fuer eine
+gescheiterte Runde, dann stop=fehler): Zeit bis zum ersten Block bzw. ersten Text, usage, HTTP-Versuche samt Status (Ereignis-
+Haken am Client, zaehlt die Wiederholung des SDK), stop_reason, Anzahl thinking-Bloecke und Zeichen Text - nie Text.
+
 Eigener Schluessel des Besitzers (2963, saga.raum_konto): geht vor Sagas Schluessel und ersetzt Sagas Kontingent (Tag und
 Notbremse; gezaehlt nur zur Anzeige im Pool "raum_eigen"), Rate-Limit und eine Anfrage je Display bleiben. Ist er
 gesetzt, aber abgelehnt (401/403), ohne Workspace oder nicht lesbar, faellt Saga NIE still auf den Admin-Schluessel
@@ -111,6 +117,7 @@ str(ex)), nie in der Datenbank ausser dem Listeneintrag, den die Person will. SD
 ANTHROPIC_LOG gesetzt ist), OpenTelemetry des SDK aus. Keine Antwort enthaelt den Schluessel."""
 import asyncio
 import contextlib
+import contextvars
 import hashlib
 import importlib.util
 import json
@@ -144,7 +151,7 @@ TEST_URL_ENV = "SAGA_RAUM_KI_TEST_URL"      # NUR Test: Loopback-Adresse der Att
 POOL = "raum"                               # ai_units: units = Anfragen, real_in/real_out = Tokens
 MAX_TOKENS = 2048                           # Denken zaehlt mit; Laenge der Antwort steuert der Prompt
 MAX_TOKENS_KARTE = 3072                     # 3053: mit Werkzeug nachlesen (ein ganzes Rezept passt sicher hinein)
-TIMEOUT_S, CONNECT_S, RETRIES = 20.0, 5.0, 1
+TIMEOUT_S, CONNECT_S, RETRIES = 20.0, 5.0, 1     # TIMEOUT_S: seit 3260 (Strom) die Lesefrist zwischen zwei Stuecken
 GESAMT_S = 45.0                             # ganze Anfrage (alle Runden)
 HA_RESERVE_S = 10.0                         # Pruefung 2962: so viel von GESAMT_S bleibt nach HA fuer die letzte Modellrunde
 RUNDEN_MAX = 5                              # Modellaufrufe je Anfrage (= hoechstens 4 Werkzeug-Runden)
@@ -184,6 +191,9 @@ LANGS = ("de", "en", "es", "ru", "th")
 _NO_STORE = {"Cache-Control": "no-store"}
 
 UHR = time.monotonic                        # Tests ersetzen die Uhr (Ablauf der Gespraeche)
+# 3260: Messung je Modellrunde - die Ereignis-Haken des HTTP-Clients zaehlen hier die Versuche (Wiederholung des SDK nach
+# 429/5xx/529) und ihre Statuscodes; gesetzt nur waehrend einer Runde (_runde), sonst None
+_MESS = contextvars.ContextVar("raum_ki_mess", default=None)
 
 # SDK-Logging: nie Inhalte (ANTHROPIC_LOG=debug wuerde Anfragen samt Text loggen) - fest WARNING, auch nach dem Import
 for _lg in ("anthropic", "httpx2", "httpcore2"):
@@ -1358,7 +1368,8 @@ async def _client(key):
     sig = (hashlib.sha256(key.encode()).hexdigest(), base, TIMEOUT_S)
     e = je.get(sig)
     if e is None:
-        e = je[sig] = [anthropic.AsyncAnthropic(api_key=key, base_url=base, max_retries=RETRIES, open_telemetry=False,
+        hc = anthropic.DefaultAsyncHttpxClient(event_hooks={"request": [_haken_anfrage], "response": [_haken_antwort]})
+        e = je[sig] = [anthropic.AsyncAnthropic(api_key=key, base_url=base, max_retries=RETRIES, open_telemetry=False, http_client=hc,
                                                 timeout=anthropic.Timeout(TIMEOUT_S, connect=CONNECT_S)), 0, UHR()]
     e[1] += 1
     try:
@@ -1370,6 +1381,73 @@ async def _client(key):
         e[1] -= 1
         e[2] = UHR()
         await _clients_aufraeumen(je)
+
+
+async def _haken_anfrage(req):
+    """3260: jede HTTP-Anfrage einer Runde zaehlen (die erste und jede Wiederholung des SDK) - nur Zahlen."""
+    d = _MESS.get()
+    if d is not None:
+        d["versuche"] += 1
+
+
+async def _haken_antwort(resp):
+    d = _MESS.get()
+    if d is not None:
+        d["status"].append(resp.status_code)
+
+
+def _mess_neu():
+    return {"versuche": 0, "status": [], "erstes": None, "text": None}
+
+
+async def _runde(client, kw, mess, saetze=None):
+    """3260: eine Modellrunde als Strom (messages.stream) -> fertige Nachricht wie bei create (get_final_message). Misst in
+    mess die Sekunden bis zum ersten Block (erstes; bei adaptivem Denken meist der thinking-Block) und bis zum ersten Text
+    (text). saetze (nur Echo): bekommt jeden Text-Block-Beginn und jedes Text-Stueck. Das SDK wiederholt wie bei create nur
+    vor dem Strom; ein Fehler mitten im Strom wirft (APIStatusError), ohne zweiten Versuch."""
+    tok = _MESS.set(mess)
+    t0 = time.monotonic()
+    try:
+        async with client.messages.stream(**kw) as strom:
+            async for ev in strom:
+                typ = ev.type
+                if typ == "content_block_start":
+                    if mess["erstes"] is None:
+                        mess["erstes"] = time.monotonic() - t0
+                    if saetze is not None and getattr(ev.content_block, "type", "") == "text":
+                        saetze.block()
+                elif typ == "text":
+                    if mess["text"] is None:
+                        mess["text"] = time.monotonic() - t0
+                    if saetze is not None:
+                        saetze.dazu(ev.text)
+            return await strom.get_final_message()
+    finally:
+        _MESS.reset(tok)
+
+
+_MODELL_RX = re.compile(r"[^A-Za-z0-9._:-]")
+
+
+def _runde_log(did, nr, modell, dauer, mess, resp=None):
+    """3260: eine Zeile je Modellrunde (auch bei Fehlern) - nur Zahlen und Codes, nie Text: Dauer, Zeit bis zum ersten
+    Block und ersten Text, Tokens laut usage (ein, aus, Cache gelesen/geschrieben), HTTP-Versuche mit Status, stop_reason,
+    Anzahl thinking-Bloecke und Zeichen Text (aus minus Zeichen/4 schaetzt die Denk-Tokens)."""
+    ms = lambda x: "-" if x is None else str(int(x * 1000))  # noqa: E731
+    u = getattr(resp, "usage", None)
+
+    def n(k):
+        v = getattr(u, k, 0) if u is not None else 0
+        return int(v or 0)
+    inhalt = list(getattr(resp, "content", None) or [])
+    denken = sum(1 for b in inhalt if getattr(b, "type", "") == "thinking")
+    zeichen = sum(len(getattr(b, "text", "") or "") for b in inhalt if getattr(b, "type", "") == "text")
+    stop = _MODELL_RX.sub("", str(getattr(resp, "stop_reason", None) or "-"))[:20] if resp is not None else "fehler"
+    print(f"raum_ki: Display {did} Runde {nr} modell={_MODELL_RX.sub('', str(modell))[:60]} ms={ms(dauer)} "
+          f"erstes_ms={ms(mess['erstes'])} text_ms={ms(mess['text'])} ein={n('input_tokens')} aus={n('output_tokens')} "
+          f"cache_lesen={n('cache_read_input_tokens')} cache_schreiben={n('cache_creation_input_tokens')} "
+          f"versuche={mess['versuche']} status={','.join(str(x) for x in mess['status']) or '-'} stop={stop} "
+          f"denken={denken} zeichen={zeichen}", flush=True)
 
 
 async def _clients_aufraeumen(je):
@@ -1641,16 +1719,21 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
         raise
     system = [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}]
     t0, antworten, sagen, ende = UHR(), 0, "", None
+    mess, t_r = None, None
     try:
         async with _client(key) as client:
             for runde in range(RUNDEN_MAX):
                 rest = GESAMT_S - (UHR() - t0)
                 if rest < 3:
                     raise TimeoutError
-                # N3 (Pruefung 2961): wait_for macht GESAMT_S zur harten Grenze, auch ueber die Wiederholung des SDK hinweg
-                resp = await asyncio.wait_for(client.messages.create(model=model, max_tokens=MAX_TOKENS_KARTE if nachlesen else MAX_TOKENS, system=system, tools=tools,
-                                                                     messages=verlauf + neu, output_config={"effort": "low"},
-                                                                     timeout=min(TIMEOUT_S, rest)), timeout=rest)
+                # N3 (Pruefung 2961): wait_for macht GESAMT_S zur harten Grenze, auch ueber die Wiederholung des SDK hinweg.
+                # 3260: immer als Strom (gleiche Anfrage, gleiche fertige Nachricht) - fuer die Messung je Runde
+                mess, t_r = _mess_neu(), time.monotonic()
+                kw = dict(model=model, max_tokens=MAX_TOKENS_KARTE if nachlesen else MAX_TOKENS, system=system, tools=tools,
+                          messages=verlauf + neu, output_config={"effort": "low"}, timeout=min(TIMEOUT_S, rest))
+                resp = await asyncio.wait_for(_runde(client, kw, mess), timeout=rest)
+                _runde_log(dev["id"], runde + 1, model, time.monotonic() - t_r, mess, resp)
+                mess = None
                 t_runden.append(UHR() - t0 - sum(t_runden) - sum(t_ha))
                 antworten += 1
                 if eigen:
@@ -1697,6 +1780,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
     except Exception as ex:  # noqa: BLE001 - SDK-Fehler als Kette in _grund; nie str(ex) (koennte Text enthalten)
         grund = _grund(ex) if not isinstance(ex, TimeoutError) else "zeit"
         status = getattr(ex, "status_code", None)
+        if mess is not None:                    # 3260: auch die gescheiterte Runde (Versuche, Status, bis wohin sie kam)
+            _runde_log(dev["id"], antworten + 1, model, time.monotonic() - t_r, mess)
         if eigen and grund in ("anmeldung", "schluessel", "abrechnung"):
             was = {"schluessel": "ohne Workspace", "abrechnung": "ohne Guthaben bzw. Ausgabengrenze erreicht"}.get(grund, "abgelehnt")
             print(f"raum_ki: Display {dev['id']} eigener Schluessel des Besitzers {was}"
