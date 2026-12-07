@@ -171,10 +171,11 @@ def _sprache_status(controller_id):
     return echo_sprache.status(controller_id)
 
 
-def _ansicht_eigen(x, g):
+def _ansicht_eigen(x, g, controller_ok=True):
+    """controller_ok False: der Abgleich ist fehlgeschlagen - "bekannt" ist dann nur "unbekannt", NICHT "dort geloescht"."""
     d = x["raum"]
     out = {"id": d["id"], "name": d["name"], "raum": d["raum"], "gesperrt": d["gesperrt"], "sperrgrund": d["sperrgrund"],
-           "controller_id": x["controller_id"], "bekannt": g is not None}
+           "controller_id": x["controller_id"], "bekannt": g is not None, "controller_ok": bool(controller_ok)}
     if g:
         out.update(online=g["connected"], firmware=g["firmware"], tls=g["tls"], label=g["label"],
                    kopplung_angefragt=g["kopplung_angefragt"], kann=g["kann"], sendspin=g["sendspin"],
@@ -210,18 +211,27 @@ def _hinweis():
              where=where)
 
 
+def _konto_name(uid):
+    """Anzeigename des Kontos (fuer den Satz im Freigeben-Dialog: wem der Echo zugeordnet wird)."""
+    from saga.core import user_info
+    u = user_info(uid) or {}
+    return u.get("name") or uid
+
+
 def uebersicht(uid):
     darf = raum.darf_koppeln(uid)
     ein = echo.eingerichtet()
     geraete, fehler, rolle = echo.stand(frisch=True) if ein else (None, None, None)
     out = {"eingerichtet": ein, "darf": darf, "fehler": None, "rolle_ok": rolle in (None, "admin"),
+           "controller_ok": bool(ein and geraete is not None), "konto_name": _konto_name(uid),
            "geraete": [], "wartend": [], "wakewords": [{"id": k, "name": v} for k, v in WAKEWORDS.items()],
            "hinweis": _hinweis()}
     if fehler:
         out["fehler"] = {"grund": fehler["grund"], "code": fehler.get("code") or None,
                          "meldung": echo.meldung(echo.EchoFehler(fehler["grund"], fehler.get("status"), fehler.get("code") or ""))}
     g = geraete or {}
-    out["geraete"] = [_ansicht_eigen(x, g.get(x["controller_id"])) for x in eigene(uid)]
+    ok = out["controller_ok"]
+    out["geraete"] = [_ansicht_eigen(x, g.get(x["controller_id"]), ok) for x in eigene(uid)]
     if darf and geraete is not None:
         zu = zuordnungen()
         out["wartend"] = [_ansicht_wartend(x, False) for cid, x in sorted(g.items(), key=lambda kv: kv[1]["first_seen"] or 0)
@@ -299,6 +309,41 @@ def _mit_eigenem(uid, did, fn):
         return fn(dev, cid)
     except echo.EchoFehler as ex:
         return _fehler(ex)
+
+
+def erneut_freigeben(uid, did):
+    """Der Controller fuehrt den Dot wieder als wartend (dort geloescht oder zurueckgesetzt), in Saga ist er noch zugeordnet:
+    beim Controller mit dem bisherigen Namen bzw. Raum neu freigeben. Raumgeraet und Einstellungen in Saga bleiben."""
+    def fn(dev, cid):
+        echo.abgleichen()
+        g = echo.geraet(cid)
+        if g is None:
+            return JSONResponse({"error": t("Der Controller kennt diesen Echo gerade nicht. Er taucht dort wieder auf, sobald er sich verbindet – dann kannst du ihn erneut freigeben."), "code": "echo_unbekannt"},
+                                status_code=404, headers=NO_STORE)
+        if not g["approved"]:
+            eigen = "" if dev["name"].strip().casefold() == (dev["raum"] or "").strip().casefold() else dev["name"]
+            label = _label(eigen, dev["raum"]) or _label(dev["name"], "")
+            if not any(ch.isalnum() for ch in label):
+                return JSONResponse({"error": t("Bitte einen Raum angeben."), "code": "echo_raum"}, status_code=400)
+            try:
+                st, d = echo.anfrage("POST", echo.geraete_pfad(cid, "/approve"), {"label": label})
+                echo.pruefen(st, d)
+            except echo.EchoFehler as ex:
+                if not (ex.grund == "controller" and ex.code == "already_approved"):     # schon freigegeben = Ziel erreicht
+                    raise
+        echo.abgleichen()
+        echo.wecken()
+        print(f"echo: Raumgeraet {did} erneut freigegeben", flush=True)
+        return JSONResponse({"ok": True, "id": did}, headers=NO_STORE)
+    return _mit_eigenem(uid, did, fn)
+
+
+@router.post("/api/settings/echo/{did}/freigeben")
+async def api_erneut_freigeben(did: int, request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    return await run_in_threadpool(erneut_freigeben, uid, did)
 
 
 def umbenennen(uid, did, b):

@@ -738,6 +738,59 @@ def part_bremse(vorher):
     ok("Bremse: Logzeile echo-sprache ... bremse", lg is None or "bremse" in lg)
 
 
+def part_erneut(did1):
+    """Echo-UI-Nachbesserung: beim Controller geloescht (Dot kommt wartend zurueck), in Saga noch zugeordnet -> Erneut freigeben;
+    Controller nicht erreichbar -> controller_ok false (nicht 'dort geloescht'); Stimme/Spracherkennung beim Echo nicht abschaltbar."""
+    d0 = liste(A)
+    ok(f"Uebersicht: controller_ok true, Anzeigename des Kontos ({d0.get('controller_ok')}, {d0.get('konto_name')})",
+       d0.get("controller_ok") is True and d0.get("konto_name") == A and all(g["controller_ok"] for g in d0["geraete"]), d0)
+    st, _ = echo.anfrage("DELETE", echo.geraete_pfad(D1))
+    ok(f"Controller loescht D1 ({st})", st == 200 and not fdev(D1).get("approved"), fdev(D1))
+    d = warte(lambda: (lambda x: x if [g for g in x.get("geraete") or [] if g["controller_id"] == D1 and g.get("approved") is False]
+                       else None)(liste(A)), 15)
+    ok(f"A: D1 bekannt, nicht freigegeben, Controller ok ({[(g['bekannt'], g.get('approved')) for g in (d or {}).get('geraete', [])]})",
+       d is not None and d["controller_ok"] is True, d)
+    dbb = liste(B)
+    ok("B: der zugeordnete, dort wartende D1 steht nicht in der Wartend-Liste",
+       D1 not in [w["controller_id"] for w in dbb.get("wartend") or []] and all(g["controller_id"] != D1 for g in dbb["geraete"]), dbb)
+    s, x = api("POST", f"/api/settings/echo/{did1}/freigeben", B)
+    ok(f"B: Erneut freigeben fremder Dot -> 404 ({s})", s == 404, x)
+    s, x = K.req("POST", f"/api/settings/echo/{did1}/freigeben", None)
+    ok(f"ohne Sitzung 401 ({s})", s == 401)
+    s, x = api("POST", "/api/settings/echo/99999999/freigeben", A)
+    ok(f"unbekannte ID 404 ({s})", s == 404, x)
+    einst = pg("SELECT einstellungen, raum, name FROM raum_device WHERE id=?", (did1,))
+    s, x = api("POST", f"/api/settings/echo/{did1}/freigeben", A)
+    fd = fdev(D1)
+    ok(f"Erneut freigeben: Controller approved mit bisherigem Label ({s} {fd.get('label')})", s == 200 and fd.get("approved") is True
+       and fd.get("label") == "Wohnzimmer", (x, fd.get("label")))
+    ok("Saga: Raumgeraet, Name, Raum, Einstellungen unveraendert, eine Zuordnung",
+       pg("SELECT einstellungen, raum, name FROM raum_device WHERE id=?", (did1,)) == einst
+       and len(pg("SELECT 1 FROM echo_geraet WHERE controller_id=?", (D1,))) == 1)
+    n = sum(1 for m, p in fake("/_fake/zustand")["anfragen"] if p.endswith("/approve"))
+    s, x = api("POST", f"/api/settings/echo/{did1}/freigeben", A)
+    n2 = sum(1 for m, p in fake("/_fake/zustand")["anfragen"] if p.endswith("/approve"))
+    ok(f"zweites Erneut freigeben ist harmlos, kein weiteres approve ({s}, {n}->{n2})", s == 200 and n2 == n, x)
+    s, x = api("PUT", f"/api/settings/raum/{did1}/stimme", A, {"stimme": "lokal"})
+    ok(f"Geraete-Stimme beim Echo -> 409 echo_stimme ({s})", s == 409 and x.get("code") == "raum_echo_stimme", x)
+    s, x = api("PUT", f"/api/settings/raum/{did1}/hoeren", A, {"an": False})
+    ok(f"Spracherkennung aus beim Echo -> 409 ({s})", s == 409 and x.get("code") == "raum_echo_hoeren", x)
+    s, x = api("PUT", f"/api/settings/raum/{did1}/hoeren", A, {"an": True})
+    ok(f"Spracherkennung an beim Echo bleibt erlaubt ({s})", s == 200 and x.get("an") is True, x)
+    # Controller nicht erreichbar: controller_ok false, bekannt false heisst dann NICHT "dort geloescht"
+    echo.admin_speichern("http://127.0.0.1:9", "saga", PW)
+    time.sleep(K.WAIT + 1)
+    d = warte(lambda: (lambda x: x if x.get("fehler") else None)(liste(A)), 15)
+    ok(f"Ausfall: fehler gesetzt, controller_ok false, Karte controller_ok false ({d and d.get('fehler')})",
+       d is not None and d["controller_ok"] is False and d["geraete"] and all(g["controller_ok"] is False and g["bekannt"] is False for g in d["geraete"]), d)
+    s, x = api("POST", f"/api/settings/echo/{did1}/freigeben", A)
+    ok(f"Ausfall: Erneut freigeben -> 5xx mit Meldung, nichts geaendert ({s})", s in (502, 404, 503) and bool(x.get("error")), x)
+    echo.admin_speichern(FURL, "saga", PW)
+    time.sleep(K.WAIT + 1)
+    d = warte(lambda: (lambda x: x if x.get("controller_ok") else None)(liste(A)), 15)
+    ok("Controller wieder da: controller_ok true", d is not None, d)
+
+
 def part_entfernen(did1, did2):
     s, x = api("DELETE", f"/api/settings/echo/{did1}", A)
     ok(f"A entfernt D1 ({s})", s == 200, x)
@@ -818,6 +871,7 @@ def main():
         part_ki_timer(did1)
         did3 = part_d3()
         part_bremse(part_timer_schnell(did3))
+        part_erneut(did1)
         part_entzug(did1)
         part_entfernen(did1, did2)
         part_log()

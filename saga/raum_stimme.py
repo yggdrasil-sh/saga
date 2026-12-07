@@ -266,6 +266,10 @@ async def api_display_put(did: int, request: Request):
     b = await _body(request)
     if not b or set(b) != {"stimme"} or b["stimme"] not in ANBIETER:
         return _bad(t("ungültige Anfrage"))
+    from saga import raum
+    if await run_in_threadpool(raum.ist_echo, uid, did):         # Echo: nie still ins Leere schreiben (echo_ton liest nur das Konto)
+        return JSONResponse({"error": t("Ein Echo spricht immer mit der ElevenLabs-Stimme deines Kontos. Die Stimme je Gerät gilt nur für Displays."),
+                             "code": "raum_echo_stimme"}, status_code=409, headers=_NO_STORE)
 
     def schreiben():
         with _db() as c, c:

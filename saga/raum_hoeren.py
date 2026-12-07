@@ -289,6 +289,10 @@ async def api_settings_put(did: int, request: Request):
     e = await run_in_threadpool(_einstellungen, uid, did)
     if e is None:
         return _bad("not found", 404)
+    from saga import raum
+    if not b["an"] and await run_in_threadpool(raum.ist_echo, uid, did):   # ohne Spracherkennung versteht ein Echo nichts
+        return JSONResponse({"error": t("Ein Echo versteht ohne Spracherkennung über Saga nichts, sie lässt sich deshalb nicht ausschalten."),
+                             "code": "raum_echo_hoeren"}, status_code=409, headers=NO_STORE)
     jetzt = await run_in_threadpool(ziel)
     if b["an"] and "ziel" in b and (jetzt is None or b["ziel"].get("host") != jetzt["host"] or b["ziel"].get("net") != jetzt["net"]):
         d = dict(await run_in_threadpool(_ansicht, e, uid), code=CODE_ZIEL_NEU,

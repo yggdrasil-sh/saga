@@ -160,6 +160,14 @@ async def gate(conn: HTTPConnection):
 
 
 # --- Geraete -------------------------------------------------------------------------------------------------------
+def ist_echo(uid, did):
+    """True, wenn das eigene Raumgeraet did ein Echo-Dot ist (art 'echo', saga/echo_geraete.py): Stimme und Spracherkennung
+    sind dort nicht frei waehlbar (Echo spricht immer mit der ElevenLabs-Stimme des Kontos und braucht die Spracherkennung)."""
+    with _db() as c:
+        r = c.execute("SELECT art FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
+    return bool(r and r[0] == "echo")
+
+
 _COLS = "id, uid, name, raum, pubkey, prefix, created, last_seen, app_version, gesperrt, einstellungen, sperrgrund, art"
 
 
