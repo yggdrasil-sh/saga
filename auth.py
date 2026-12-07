@@ -98,6 +98,7 @@ DEFAULTS = {
     "raum": {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "api_key": "", "quota_day": 200, "quota_month_tokens": 0},
     # 3254: EchoMuse-Controller fuer Echo-Dots (saga/echo.py) - pinned = beim Speichern aufgeloeste Adressen, passwort verschluesselt
     "echo": {"url": "", "konto": "", "passwort": "", "pinned": [], "ton_basis": ""},
+    "echo_hosts_geprueft": False,          # saga/echo.py uebernahme(): Uebergang auf die Freigabe interner Hosts schon gelaufen
     # Persona der KI (2.1): Name (leer = "Saga KI"), Tonfall als Stil-Zusatz im System-Prompt; das Bild liegt in avatar_img
     "ai_persona": {"name": "", "tone": ""},
     # Zweiter Faktor (2.1, saga/mfa.py): require = none | admins | all (wer verlangt wird und keinen hat, wird nach der

@@ -2,7 +2,9 @@
 
 Je zugeordnetem Dot (echo_geraet) haelt Saga EINE Verbindung zu <Controller-Adresse>:<esphome_port> (Klartext-Protokoll,
 saga/echo_proto.py, kein aioesphomeapi). Die Adresse ist die gepinnte IP des Controllers aus der Admin-Einstellung (keine
-neue Namensaufloesung); Klartext nur zu nicht oeffentlichen Adressen. Der Controller nimmt genau einen Client je Dot an
+neue Namensaufloesung); Klartext nur zu nicht oeffentlichen Adressen und nur mit der Admin-Freigabe der Controller-Adresse
+(allowed_hosts wie bei HA, Regel und Port-Entscheidung in saga/echo.py; fehlt sie: Status getrennt/nicht_frei, entzogen:
+Trennung beim naechsten Abgleich). Der Controller nimmt genau einen Client je Dot an
 (ein zweiter bekommt DisconnectResponse): Status "belegt", neuer Versuch nach PAUSE_MAX.
 Ablauf der Verbindung: Hello -> DeviceInfo (Dot muss VOICE_ASSISTANT und API_AUDIO koennen) -> ListEntities (unbekannte Typen
 ueberlesen, bis Done) -> SubscribeVoiceAssistant(subscribe, API_AUDIO). Pings in beide Richtungen; Stille > STILLE_S trennt.
@@ -394,22 +396,30 @@ class _Runde:
 
 # --- Verbindungen verwalten ----------------------------------------------------------------------------------------------
 def _ziel_ip(c):
-    """Gepinnte IP des Controllers (nur nicht oeffentlich: Klartext) -> str oder None."""
+    """Gepinnte IP des Controllers fuer die ESPHome-Ports -> (ip|None, grund). Nur nicht oeffentlich (Klartext) und nur mit
+    der Admin-Freigabe der Controller-Adresse (raum_ha.admin_frei mit Host und Port der ADRESSE, nicht des Sprachports -
+    Begruendung in saga/echo.py): grund "ziel" (keine passende Adresse) bzw. "nicht_frei" (Freigabe fehlt)."""
     from saga import raum_ha
-    for p in c.get("pinned") or ():
-        a = raum_ha._ip(p)
-        if a is not None and raum_ha.klasse(str(a)) in ("privat", "intern"):
-            return str(a)
-    return None
+    try:
+        _, host, port = echo._teile(c)
+    except echo.EchoFehler:
+        return None, "ziel"
+    ips = [str(a) for a in (raum_ha._ip(p) for p in c.get("pinned") or ()) if a is not None
+           and raum_ha.klasse(str(a)) in ("privat", "intern")]
+    if not ips:
+        return None, "ziel"
+    if not raum_ha.admin_frei(host, port):
+        return None, "nicht_frei"
+    return ips[0], ""
 
 
 async def _sitzung(cid):
     s = _soll.get(cid)
     if s is None:
         return
-    ip = _ziel_ip(echo.cfg())
+    ip, grund = _ziel_ip(echo.cfg())
     if ip is None:
-        raise _Weg("ziel")
+        raise _Weg(grund)
     _setzen(cid, "verbindet")
     r, w = await asyncio.wait_for(asyncio.open_connection(ip, s["port"]), ZEIT_VERBINDEN)
     v = _Verbindung(cid, s["did"], r, w)
@@ -478,10 +488,10 @@ def _planen(geraete):
     loop = _S["loop"]
     if loop is None:
         return
-    if geraete is None:                     # Controller gerade nicht erreichbar: bestehende Verbindungen nicht anfassen
+    if geraete is None and echo.frei():     # Controller gerade nicht erreichbar: bestehende Verbindungen nicht anfassen
         return
-    soll = {}
-    if echo.eingerichtet():
+    soll = {}                               # (Freigabe entzogen: alle Sprachverbindungen trennen)
+    if geraete is not None and echo.eingerichtet():
         for cid, z in echo_geraete.zuordnungen().items():
             g = geraete.get(cid)
             if g and g["approved"] and g["connected"] and g["esphome_port"]:

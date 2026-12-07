@@ -191,6 +191,7 @@ def szene_sendspin(pg):
 def main():
     prev = auth.settings(fresh=True)
     pv = {k: dict(prev.get(k) or {}) for k in ("raum", "echo", "ai")}
+    pv_hosts = prev.get("allowed_hosts") or ""
     cleanup()
     F.starten(F.PORT, F.ESP)
     fake("/_fake/reset", {})
@@ -199,6 +200,7 @@ def main():
                              "groups": [], "timeout": 10, "quota": 0, "context": 8000, "history": False,
                              "pinned": ["127.0.0.1"], "chat": False, "web": False, "caps": {}})
     auth.save_setting("raum", dict(auth.DEFAULTS["raum"], enabled=True, groups=[], api_key=""))
+    auth.save_setting("allowed_hosts", ", ".join(h for h in (pv_hosts, f"127.0.0.1:{F.PORT}") if h))   # interne Adresse: Freigabe
     echo.admin_speichern(FURL, "saga", F.PASSWORT)
     auth.create_user(A, "Echo-Web-123", "Test Person A")
     time.sleep(5.6)
@@ -232,6 +234,7 @@ def main():
         auth.save_setting("ai", pv["ai"])
         auth.save_setting("raum", pv["raum"] or dict(auth.DEFAULTS["raum"]), clear=() if pv["raum"].get("api_key") else ("api_key",))
         auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
+        auth.save_setting("allowed_hosts", pv_hosts)
     print(f"\nBROWSER-ECHO {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     sys.exit(0 if res and all(res) else 1)
 

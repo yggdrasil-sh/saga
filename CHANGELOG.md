@@ -36,6 +36,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `raum_device.art`, Tabellen `echo_geraet` und `echo_timer` (nur Zusätze). „Wo bist du?“ (Echo aufleuchten lassen) kommt mit
   EchoMuse 2.28. Tests: `tests/echo_proto.py`, `tests/echo.py` (gegen die Attrappe `tests/fakeechomuse.py`),
   `tests/browser_echo.py`.
+- **Echo-Dots, Nacharbeiten:** Eine interne Controller-Adresse braucht jetzt dieselbe Freigabe wie Kalender, Immich und
+  Home Assistant (Admin > Allgemein > „Freigegebene interne Hosts“: Host oder `host:port` der Adresse, oder „Interne
+  Adressen für alle erlauben“) – beim Speichern, beim Test und bei jeder Verbindung (Verwaltung, Ereignisse und die
+  Sprachports des Controllers; die Freigabe der Adresse gilt für dessen Sprachports mit). Übergang: Eine schon gespeicherte
+  Controller-Adresse ohne Freigabe trägt Saga beim ersten Start einmal als `host:port` ein (Logzeile `echo: Controller-Adresse
+  … eingetragen`), der Echo fällt also nicht aus.
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`

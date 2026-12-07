@@ -164,7 +164,7 @@
   <section class="adm-card">
     <h3>{{ _("Echo-Dots (EchoMuse-Controller)") }}</h3>
     <p class="hk-hint">{{ _("Saga spricht mit einem EchoMuse-Controller im eigenen Netz und wird dort zum Sprachassistenten der Echo-Dots. Personen, die Raumdisplays koppeln dürfen, geben wartende Echos in ihren Einstellungen frei. Spracherkennung (Diktat oben) und Raumdisplay-KI müssen eingerichtet sein.") }}</p>
-    {{ field(_('Adresse des Controllers'), 'url', echo.url, max=300, ph='http://echomuse.lan:8768', hint=_('Ohne Pfad. Unverschlüsseltes http nur zu Adressen im eigenen Netz. Saga merkt sich die aufgelöste Adresse.')) }}
+    {{ field(_('Adresse des Controllers'), 'url', echo.url, max=300, ph='http://echomuse.lan:8768', hint=_('Ohne Pfad. Interne Adressen brauchen eine Freigabe unter Allgemein → Freigegebene interne Hosts (Host oder Host:Port). Unverschlüsseltes http nur zu Adressen im eigenen Netz. Saga merkt sich die aufgelöste Adresse.')) }}
     {{ field(_('Konto beim Controller'), 'konto', echo.konto, max=100, hint=_('Ein Konto mit Admin-Rechten, das du im Controller angelegt hast.')) }}
     {{ field(_('Passwort'), 'passwort', '', max=500, secret=true, hint=(_('gespeichert ✓ – leer lassen = behalten') if echo.hat_passwort else _('Wird verschlüsselt gespeichert und nie angezeigt.'))) }}
     {% if echo.hat_passwort %}{{ check(_('Gespeichertes Passwort löschen'), 'clear_pw', false) }}{% endif %}
@@ -172,7 +172,7 @@
       <summary>{{ _("Mehr") }}</summary>
       {{ field(_('Adresse für den Antwort-Ton'), 'ton_basis', echo.ton_basis, max=300, ph=echo.ton_basis_std, hint=_('Unter dieser Adresse holt der Controller die gesprochenen Antworten (https, ohne Pfad). Leer = Adresse dieses Servers.')) }}
     </details>
-    {% if echo.eingerichtet %}<p class="hk-hint adm-indent">{% if echo.stand.fehler %}{{ _("Letzter Abgleich: Fehler") }}{% else %}{{ _("Echos beim Controller: {n}", n=echo.stand.anzahl) }}{% endif %}</p>{% endif %}
+    {% if echo.eingerichtet %}<p class="hk-hint adm-indent">{% if echo.stand.fehler %}{{ _("Letzter Abgleich: Fehler") }}{% if echo.stand.meldung %} – {{ echo.stand.meldung }}{% endif %}{% else %}{{ _("Echos beim Controller: {n}", n=echo.stand.anzahl) }}{% endif %}</p>{% endif %}
   </section>
   <div class="adm-actions">
     <button class="btn btn-primary" type="submit" name="action" value="save">{{ _("Speichern") }}</button>

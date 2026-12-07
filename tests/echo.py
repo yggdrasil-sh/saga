@@ -188,6 +188,103 @@ def holen(url):
         return 0, type(ex).__name__.encode()
 
 
+# --- Freigabe interner Adressen (Nachtrag 3254: dieselbe Regel wie die HA-Anbindung) -----------------------------------------
+HOSTS = f"127.0.0.1:{FPORT}, localhost:{FPORT}"            # Freigabe fuer die Reihe (Adresse + Name des Controllers)
+
+
+def hosts(h, priv=False):
+    auth.save_setting("allowed_hosts", h)
+    auth.save_setting("allow_private_hosts", priv)
+
+
+def fehler_von(fn, *a):
+    try:
+        fn(*a)
+    except echo.EchoFehler as ex:
+        return ex
+    return None
+
+
+def part_freigabe():
+    from saga import echo_sprache, i18n
+    i18n.set_lang("de")
+    hosts("", False)
+    ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
+    ok(f"interne Adresse ohne Freigabe: Speichern abgelehnt (intern, {ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
+    m = echo.meldung(ex) if ex else ""
+    ok(f"Meldung nennt den Ort der Freigabe und host:port ({m})", "Freigegebene interne Hosts" in m and f"127.0.0.1:{FPORT}" in m, m)
+    ok("nichts gespeichert", not (auth.settings(fresh=True).get("echo") or {}).get("url"))
+    for h in ("127.0.0.1", f"127.0.0.1:{FPORT}"):
+        hosts(h)
+        ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
+        ok(f"Freigabe '{h}': Speichern geht ({ex and ex.grund})", ex is None, ex)
+        ex = fehler_von(echo.admin_testen)
+        ok(f"Freigabe '{h}': Test geht ({ex and ex.grund})", ex is None, ex)
+    hosts(f"127.0.0.1:{FPORT + 1}")
+    ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
+    ok(f"Freigabe fuer einen anderen Port reicht nicht ({ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
+    hosts("", True)
+    ok("allow_private_hosts: Speichern geht", fehler_von(echo.admin_speichern, FURL, "saga", PW) is None)
+    ok("allow_private_hosts: Test geht", fehler_von(echo.admin_testen) is None)
+    # Freigabe entzogen, Einstellung bleibt: Test, jede Verbindung, Ereignisse und Sprachports gesperrt
+    hosts("", False)
+    ex = fehler_von(echo.admin_testen)
+    ok(f"entzogen: Test -> intern ({ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
+    echo.abmelden()
+    ex = fehler_von(echo.anfrage, "GET", "/api/devices")
+    ok(f"entzogen: Verbindung (netguard) -> netz_gesperrt ({ex and ex.grund})", ex is not None and ex.grund == "netz_gesperrt", ex)
+    m = echo.meldung(ex) if ex else ""
+    ok(f"Meldung beim Verbinden nennt den Ort der Freigabe ({m})", "Freigegebene interne Hosts" in m, m)
+    ok("entzogen: frei() false", echo.frei() is False)
+    ok(f"entzogen: ESPHome-Port gesperrt ({echo_sprache._ziel_ip(echo.cfg())})", echo_sprache._ziel_ip(echo.cfg()) == (None, "nicht_frei"))
+    hosts(f"127.0.0.1:{FPORT}")
+    ok(f"host:port der Adresse gibt auch die ESPHome-Ports frei ({echo_sprache._ziel_ip(echo.cfg())})",
+       echo_sprache._ziel_ip(echo.cfg()) == ("127.0.0.1", "") and echo.frei())
+    # Uebergang: vor der Regel gespeicherte Adresse ohne Freigabe -> einmal host:port eintragen
+    hosts("nas.test", False)
+    auth.save_setting(echo.MERKER, False)
+    r = echo.uebernahme()
+    st = auth.settings(fresh=True)
+    ok(f"Uebergang: host:port eingetragen, bestehende Eintraege bleiben ({r}, {st.get('allowed_hosts')})",
+       r == f"127.0.0.1:{FPORT}" and st.get("allowed_hosts") == f"nas.test, 127.0.0.1:{FPORT}" and st.get(echo.MERKER) is True, st.get("allowed_hosts"))
+    ok("Uebergang: danach frei, Test geht", echo.frei() and fehler_von(echo.admin_testen) is None)
+    hosts("nas.test", False)
+    r = echo.uebernahme()
+    ok(f"Uebergang nur einmal: entfernter Eintrag kommt nicht zurueck ({r})", r is None
+       and auth.settings(fresh=True).get("allowed_hosts") == "nas.test")
+    auth.save_setting(echo.MERKER, False)
+    hosts("", True)
+    r = echo.uebernahme()
+    ok(f"Uebergang bei allow_private_hosts: nichts eingetragen, Merker gesetzt ({r})", r is None
+       and auth.settings(fresh=True).get("allowed_hosts") == "" and auth.settings(fresh=True).get(echo.MERKER) is True)
+    auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
+    auth.save_setting(echo.MERKER, False)
+    hosts("", False)
+    r = echo.uebernahme()
+    ok(f"Uebergang ohne Einrichtung: nichts eingetragen, Merker gesetzt ({r})", r is None
+       and auth.settings(fresh=True).get("allowed_hosts") == "" and auth.settings(fresh=True).get(echo.MERKER) is True)
+    ok("Server: Merker nach dem Start gesetzt", True)
+    hosts(HOSTS)
+    echo.reset()
+
+
+def part_entzug(did1):
+    """Server: Freigabe entzogen -> Abgleich netz_gesperrt (Meldung mit Ort der Freigabe), Sprachverbindung getrennt; wieder
+    freigegeben -> verbunden."""
+    hosts("", False)
+    time.sleep(K.WAIT)
+    d = warte(lambda: (lambda x: x if (x.get("fehler") or {}).get("grund") == "netz_gesperrt" else None)(liste(A)), 15)
+    ok(f"Server: Abgleich -> netz_gesperrt, Meldung mit Ort der Freigabe ({d and d.get('fehler')})", d is not None
+       and "Freigegebene interne Hosts" in (d["fehler"].get("meldung") or ""), liste(A))
+    weg = warte(lambda: not verbunden(D1), 20)
+    ok("Server: Sprachverbindung nach Entzug getrennt", bool(weg), fake("/_fake/zustand")["satelliten"])
+    hosts(HOSTS)
+    time.sleep(K.WAIT)
+    liste(A)
+    v = warte(lambda: verbunden(D1), 30)
+    ok("Server: wieder freigegeben -> Sprachverbindung steht wieder", bool(v), fake("/_fake/zustand")["satelliten"])
+
+
 # --- E1 Einrichtung ----------------------------------------------------------------------------------------------------------
 def part_einrichtung():
     d = liste(A)
@@ -536,6 +633,8 @@ def part_log():
 def main():
     prev = auth.settings(fresh=True)
     pv = {k: dict(prev.get(k) or {}) for k in ("ai", "ai_stt", "raum", "echo")}
+    pv_netz = (prev.get("allowed_hosts") or "", bool(prev.get("allow_private_hosts")), bool(prev.get(echo.MERKER)))
+    ok(f"Server-Start hat den Uebergang erledigt (Merker {pv_netz[2]})", pv_netz[2] is True)
     cleanup()
     F.starten(FPORT, FESP)
     fake("/_fake/reset", {})
@@ -561,6 +660,7 @@ def main():
         cur = dict(auth.DEFAULTS["raum"])
         auth.save_setting("raum", dict(cur, enabled=True, groups=[GROUP], api_key=AN_KEY, model="claude-haiku-5-5"))
         auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
+        part_freigabe()
         time.sleep(K.WAIT)
         part_einrichtung()
         did1, did2 = part_wartend()
@@ -568,6 +668,7 @@ def main():
         part_sprache(did1, did2)
         part_timer(did1)
         part_ki_timer(did1)
+        part_entzug(did1)
         part_entfernen(did1, did2)
         part_log()
     finally:
@@ -580,6 +681,8 @@ def main():
         auth.save_setting("raum", dict(pv["raum"] or auth.DEFAULTS["raum"], api_key=""),
                           clear=() if (pv["raum"] or {}).get("api_key") else ("api_key",))
         auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
+        hosts(pv_netz[0], pv_netz[1])
+        auth.save_setting(echo.MERKER, pv_netz[2])
         cleanup()
     print(f"\nEcho-Dots (3254-3258) {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER", flush=True)
     return 0 if res and all(res) else 1
