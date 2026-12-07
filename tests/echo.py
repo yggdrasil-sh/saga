@@ -44,7 +44,8 @@ from db import connect  # noqa: E402
 from saga import echo, echo_geraete, echo_proto as P, echo_ton, raum  # noqa: E402,F401
 
 A, B, N = "ec-anna", "ec-bert", "ec-nils"
-USERS = (A, B, N)
+ADM = "ec-admin"                                            # Admin-Bereich (Formular Echo-Dots)
+USERS = (A, B, N, ADM)
 GROUP = "ec-raum"
 W = int(os.environ.get("HK_FAKEWHISPER_PORT", "18296"))
 WURL = f"http://127.0.0.1:{W}"
@@ -155,8 +156,8 @@ def users():
     with connect() as c, c:
         auth.ensure_group(c, GROUP)
     for u in USERS:
-        auth.create_user(u, K.PW, u)
-        if u != N:
+        auth.create_user(u, K.PW, u, is_admin=u == ADM)
+        if u not in (N, ADM):
             auth.set_user_groups(auth.get_user(u)["id"], [GROUP])
     with connect() as c, c:              # Konto-Sprache "automatisch", Weboberflaeche zuletzt deutsch (core.remember_ui_lang)
         c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, 'lang_seen', 'de') ON CONFLICT (uid, k) DO UPDATE SET v='de'", (A,))
@@ -323,6 +324,24 @@ def part_einrichtung():
     echo.admin_speichern(FURL, "saga", PW)
     r = echo.admin_testen()
     ok("wieder Konto saga (admin)", r["rolle"] == "admin")
+
+
+def admin_seite(adm):
+    """GET /settings/ai -> (html des Echo-Formulars, ganze Seite)."""
+    st, html = adm.go("/settings/ai")
+    i = html.find('id="echo"')
+    j = html.find("</form>", i)
+    return (html[i:j] if i >= 0 else ""), html
+
+
+def part_admin_formular():
+    """Rueckmeldung von Speichern/Test steht im Echo-Formular selbst (nicht nur oben im Seitenkopf)."""
+    adm = K.Admin(ADM)
+    st, _ = adm.go("/settings/ai/echo", {"action": "test"})
+    form, html = admin_seite(adm)
+    ok(f"Test im Admin: Meldung steht im Echo-Formular ({st})", 'id="echo-meldung"' in form and "Verbunden" in form, form[:600])
+    ok("... und nicht zusaetzlich oben im Seitenkopf", html.count("Verbunden:") == form.count("Verbunden:") == 1, html[:300])
+    return adm
 
 
 # --- E2 Verwaltung -----------------------------------------------------------------------------------------------------------
@@ -769,6 +788,7 @@ def main():
         part_freigabe()
         time.sleep(K.WAIT)
         part_einrichtung()
+        part_admin_formular()
         did1, did2 = part_wartend()
         part_verwalten(did1, did2)
         part_sprache(did1, did2)

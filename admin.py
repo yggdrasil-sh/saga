@@ -1937,7 +1937,13 @@ def ai_page(request: Request):
                  emb=_emb_view(),        # 2.6 (Bugs-DB 2581): Embeddings fuer das Gedaechtnis (docs/MEMORY.md 1.1)
                  stt=_stt_view(),        # 2.6 (Bugs-DB 2274 K-F): Diktat (docs/APP-API-KI.md 15.8)
                  rd=_raum_view(),        # 2.6 (Bugs-DB 2956): Raumdisplay-KI (saga/raum.py)
-                 echo=_echo_view())      # 3254: EchoMuse-Controller fuer Echo-Dots (saga/echo.py)
+                 echo=_echo_view(),      # 3254: EchoMuse-Controller fuer Echo-Dots (saga/echo.py)
+                 echo_flash=request.session.pop("echo_flash", None))    # Rueckmeldung im Echo-Formular selbst
+
+
+def _echo_flash(request, msg, kind="ok"):
+    """Rueckmeldung des Echo-Formulars: steht im Formular (weit unten auf der Seite), nicht oben im Seitenkopf."""
+    request.session["echo_flash"] = [str(msg)[:500], kind]
 
 
 def _echo_view():
@@ -2123,19 +2129,19 @@ async def ai_echo_post(request: Request):
             r = await run_in_threadpool(echo.admin_testen)
         except echo.EchoFehler as ex:
             print(f"admin: {me['username']} testet EchoMuse-Controller: {ex.grund} {ex.code}".rstrip(), flush=True)
-            _flash(request, t("Test fehlgeschlagen: {msg}", msg=echo.meldung(ex)), "err")
+            _echo_flash(request, t("Test fehlgeschlagen: {msg}", msg=echo.meldung(ex)), "err")
             return _go("/settings/ai#echo")
         print(f"admin: {me['username']} testet EchoMuse-Controller: ok ({r['anzahl']} Geraete)", flush=True)
-        _flash(request, t("Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.", n=r["anzahl"], w=r["wartend"]))
+        _echo_flash(request, t("Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.", n=r["anzahl"], w=r["wartend"]))
         return _go("/settings/ai#echo")
     try:
         verschoben = await run_in_threadpool(echo.admin_speichern, _s(f, "url", 300), _s(f, "konto", 100),
                                              str(f.get("passwort") or "")[:500], _on(f, "clear_pw"), _s(f, "ton_basis", 300))
     except echo.EchoFehler as ex:
-        _flash(request, t("Nicht gespeichert: {msg}", msg=echo.meldung(ex)), "err")
+        _echo_flash(request, t("Nicht gespeichert: {msg}", msg=echo.meldung(ex)), "err")
         return _go("/settings/ai#echo")
     print(f"admin: {me['username']} speichert EchoMuse-Controller", flush=True)
-    _flash(request, t("Neue Adresse: Das gespeicherte Passwort wurde gelöscht – bitte neu eintragen.") if verschoben
+    _echo_flash(request, t("Neue Adresse: Das gespeicherte Passwort wurde gelöscht – bitte neu eintragen.") if verschoben
            else t("EchoMuse-Controller gespeichert."), "warn" if verschoben else "ok")
     return _go("/settings/ai#echo")
 

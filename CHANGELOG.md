@@ -53,6 +53,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Die Sprache einer Sprachrunde hängt nicht mehr davon ab, wie die Verbindung zum Echo entstand: Konto-Sprache, sonst
   Server-Standard, sonst die zuletzt gesehene Sprache der Weboberfläche (vorher konnte ein Konto mit „automatisch“ englische
   Runden bekommen).
+  Admin > KI > Echo-Dots: Die Rückmeldung von „Speichern“ und „Verbindung testen“ steht jetzt im Echo-Formular selbst
+  (vorher nur oben im Seitenkopf, außer Sicht), „Letzter Abgleich: Fehler“ nennt den Grund.
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`
