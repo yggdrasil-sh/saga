@@ -726,6 +726,7 @@
  "Unter dieser Adresse holt der Controller die gesprochenen Antworten (https, ohne Pfad). Leer = Adresse dieses Servers.": "The controller fetches the spoken replies from this address (https, without a path). Empty = this server's address.",
  "Unverschlüsseltes http geht nur zu Adressen im eigenen Netz.": "Unencrypted http only works for addresses in your own network.",
  "Verbindet …": "Connecting …",
+ "Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen.": "Connected, but the controller account has no admin rights. Approving, pairing and settings of the Echos won't work this way – please enter an account with the admin role.",
  "Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.": "Connected: {n} Echo(s) on the controller, {w} of them waiting.",
  "Vorschau des Displays, {x} × {y} Felder": "Display preview, {x} × {y} cells",
  "wartet auf Freigabe": "waiting for approval",

@@ -726,6 +726,7 @@
  "Unter dieser Adresse holt der Controller die gesprochenen Antworten (https, ohne Pfad). Leer = Adresse dieses Servers.": "Unter dieser Adresse holt der Controller die gesprochenen Antworten (https, ohne Pfad). Leer = Adresse dieses Servers.",
  "Unverschlüsseltes http geht nur zu Adressen im eigenen Netz.": "Unverschlüsseltes http geht nur zu Adressen im eigenen Netz.",
  "Verbindet …": "Verbindet …",
+ "Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen.": "Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen.",
  "Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.": "Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.",
  "Vorschau des Displays, {x} × {y} Felder": "Vorschau des Displays, {x} × {y} Felder",
  "wartet auf Freigabe": "wartet auf Freigabe",

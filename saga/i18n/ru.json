@@ -726,6 +726,7 @@
  "Unter dieser Adresse holt der Controller die gesprochenen Antworten (https, ohne Pfad). Leer = Adresse dieses Servers.": "По этому адресу контроллер получает озвученные ответы (https, без пути). Пусто = адрес этого сервера.",
  "Unverschlüsseltes http geht nur zu Adressen im eigenen Netz.": "Незашифрованный http разрешён только для адресов в собственной сети.",
  "Verbindet …": "Подключение …",
+ "Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen.": "Подключено, но у учётной записи контроллера нет прав администратора. Одобрение, сопряжение и настройки Echo так не работают – укажите учётную запись с ролью admin.",
  "Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.": "Подключено: {n} Echo на контроллере, из них ожидают: {w}.",
  "Vorschau des Displays, {x} × {y} Felder": "Предпросмотр дисплея, {x} × {y} клеток",
  "wartet auf Freigabe": "ожидает одобрения",

@@ -341,6 +341,13 @@ def part_admin_formular():
     form, html = admin_seite(adm)
     ok(f"Test im Admin: Meldung steht im Echo-Formular ({st})", 'id="echo-meldung"' in form and "Verbunden" in form, form[:600])
     ok("... und nicht zusaetzlich oben im Seitenkopf", html.count("Verbunden:") == form.count("Verbunden:") == 1, html[:300])
+    # (B) Konto ohne Rolle admin: Test verbindet sich, meldet aber deutlich, dass Freigeben usw. nicht gehen
+    echo.admin_speichern(FURL, "leser", PW)
+    adm.go("/settings/ai/echo", {"action": "test"})
+    form, _ = admin_seite(adm)
+    ok("Test mit Konto ohne Admin-Rolle: Warnung im Formular, kein gruenes Verbunden",
+       'adm-flash warn' in form and "keine Admin-Rechte" in form and "Verbunden:" not in form, form[:800])
+    echo.admin_speichern(FURL, "saga", PW)
     return adm
 
 

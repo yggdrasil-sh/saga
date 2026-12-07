@@ -726,6 +726,7 @@
  "Unter dieser Adresse holt der Controller die gesprochenen Antworten (https, ohne Pfad). Leer = Adresse dieses Servers.": "ตัวควบคุมจะดึงคำตอบที่เป็นเสียงจากที่อยู่นี้ (https ไม่มีพาธ) เว้นว่าง = ที่อยู่ของเซิร์ฟเวอร์นี้",
  "Unverschlüsseltes http geht nur zu Adressen im eigenen Netz.": "http ที่ไม่เข้ารหัสใช้ได้เฉพาะที่อยู่ในเครือข่ายของคุณเท่านั้น",
  "Verbindet …": "กำลังเชื่อมต่อ …",
+ "Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen.": "เชื่อมต่อแล้ว แต่บัญชีของคอนโทรลเลอร์ไม่มีสิทธิ์ผู้ดูแล การอนุมัติ การจับคู่ และการตั้งค่าของ Echo จะใช้ไม่ได้ – โปรดใส่บัญชีที่มีบทบาท admin",
  "Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.": "เชื่อมต่อแล้ว: มี Echo {n} เครื่องที่ตัวควบคุม รออยู่ {w} เครื่อง",
  "Vorschau des Displays, {x} × {y} Felder": "ตัวอย่างจอ {x} × {y} ช่อง",
  "wartet auf Freigabe": "รอการอนุมัติ",

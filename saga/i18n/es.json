@@ -726,6 +726,7 @@
  "Unter dieser Adresse holt der Controller die gesprochenen Antworten (https, ohne Pfad). Leer = Adresse dieses Servers.": "El controlador obtiene las respuestas habladas de esta dirección (https, sin ruta). Vacío = dirección de este servidor.",
  "Unverschlüsseltes http geht nur zu Adressen im eigenen Netz.": "http sin cifrar solo funciona con direcciones de tu propia red.",
  "Verbindet …": "Conectando …",
+ "Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen.": "Conectado, pero la cuenta del controlador no tiene derechos de administrador. Así no funcionan la aprobación, el emparejamiento ni los ajustes de los Echo: introduce una cuenta con el rol admin.",
  "Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.": "Conectado: {n} Echo(s) en el controlador, {w} en espera.",
  "Vorschau des Displays, {x} × {y} Felder": "Vista previa de la pantalla, {x} × {y} casillas",
  "wartet auf Freigabe": "esperando aprobación",

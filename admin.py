@@ -1946,6 +1946,14 @@ def _echo_flash(request, msg, kind="ok"):
     request.session["echo_flash"] = [str(msg)[:500], kind]
 
 
+def _echo_test_satz(r):
+    """Ergebnis von echo.admin_testen -> (Satz, Art). Ein Konto ohne Rolle admin verbindet sich, kann aber nicht freigeben,
+    koppeln oder Einstellungen schreiben: deutliche Warnung statt "Verbunden"."""
+    if r.get("rolle") != "admin":
+        return t("Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen."), "warn"
+    return t("Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.", n=r["anzahl"], w=r["wartend"]), "ok"
+
+
 def _echo_view():
     from saga import echo
     try:
@@ -2131,8 +2139,8 @@ async def ai_echo_post(request: Request):
             print(f"admin: {me['username']} testet EchoMuse-Controller: {ex.grund} {ex.code}".rstrip(), flush=True)
             _echo_flash(request, t("Test fehlgeschlagen: {msg}", msg=echo.meldung(ex)), "err")
             return _go("/settings/ai#echo")
-        print(f"admin: {me['username']} testet EchoMuse-Controller: ok ({r['anzahl']} Geraete)", flush=True)
-        _echo_flash(request, t("Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.", n=r["anzahl"], w=r["wartend"]))
+        print(f"admin: {me['username']} testet EchoMuse-Controller: ok ({r['anzahl']} Geraete, rolle {r['rolle'] or '?'})", flush=True)
+        _echo_flash(request, *_echo_test_satz(r))
         return _go("/settings/ai#echo")
     try:
         verschoben = await run_in_threadpool(echo.admin_speichern, _s(f, "url", 300), _s(f, "konto", 100),
