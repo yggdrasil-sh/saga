@@ -338,7 +338,7 @@ def main():
                              "groups": [], "timeout": 10, "quota": 0, "context": 8000, "history": False,
                              "pinned": ["127.0.0.1"], "chat": False, "web": False, "caps": {}})
     auth.save_setting("raum", dict(auth.DEFAULTS["raum"], enabled=True, groups=[], api_key=""))
-    auth.save_setting("allowed_hosts", ", ".join(h for h in (pv_hosts, f"127.0.0.1:{F.PORT}") if h))   # interne Adresse: Freigabe
+    auth.save_setting("allowed_hosts", ", ".join(h for h in (pv_hosts, f"127.0.0.1:{F.PORT}", "127.0.0.1:9") if h))   # interne Adressen: Freigabe (:9 = Ausfall-Szene)
     echo.admin_speichern(FURL, "saga", F.PASSWORT)
     auth.create_user(A, "Echo-Web-123", "Test Person A")
     time.sleep(5.6)

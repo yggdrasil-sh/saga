@@ -778,6 +778,7 @@ def part_erneut(did1):
     s, x = api("PUT", f"/api/settings/raum/{did1}/hoeren", A, {"an": True})
     ok(f"Spracherkennung an beim Echo bleibt erlaubt ({s})", s == 200 and x.get("an") is True, x)
     # Controller nicht erreichbar: controller_ok false, bekannt false heisst dann NICHT "dort geloescht"
+    hosts(HOSTS + ", 127.0.0.1:9")                          # Ausfall: freigegebene Adresse ohne Dienst (sonst "intern")
     echo.admin_speichern("http://127.0.0.1:9", "saga", PW)
     time.sleep(K.WAIT + 1)
     d = warte(lambda: (lambda x: x if x.get("fehler") else None)(liste(A)), 15)
@@ -786,6 +787,7 @@ def part_erneut(did1):
     s, x = api("POST", f"/api/settings/echo/{did1}/freigeben", A)
     ok(f"Ausfall: Erneut freigeben -> 5xx mit Meldung, nichts geaendert ({s})", s in (502, 404, 503) and bool(x.get("error")), x)
     echo.admin_speichern(FURL, "saga", PW)
+    hosts(HOSTS)
     time.sleep(K.WAIT + 1)
     d = warte(lambda: (lambda x: x if x.get("controller_ok") else None)(liste(A)), 15)
     ok("Controller wieder da: controller_ok true", d is not None, d)
