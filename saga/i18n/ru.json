@@ -2841,6 +2841,7 @@
  "Ich spiele die Playlist {name} auf {player}.": "Включаю плейлист {name} на {player}.",
  "Ich spiele Folge {n} von {kuenstler} auf {player}.": "Включаю серию {n} — {kuenstler} — на {player}.",
  "Ich spiele {name} auf {player}.": "Включаю {name} на {player}.",
+ "Ich weiß gerade nicht, ob {name} an oder aus ist – ich habe nichts geschaltet.": "Сейчас я не знаю, включено {name} или выключено, — я ничего не переключил.",
  "Ich zeige es dir auf dem Display an.": "Показываю на экране.",
  "Ich ändere nichts und schreibe niemandem ohne dein OK.": "Я ничего не меняю и никому не пишу без твоего согласия.",
  "Ich-Kern-Seite": "Страница ядра «я»",

@@ -2841,6 +2841,7 @@
  "Ich spiele die Playlist {name} auf {player}.": "กำลังเล่นเพลย์ลิสต์ {name} บน {player}",
  "Ich spiele Folge {n} von {kuenstler} auf {player}.": "กำลังเล่นตอนที่ {n} ของ {kuenstler} บน {player}",
  "Ich spiele {name} auf {player}.": "กำลังเล่น {name} บน {player}",
+ "Ich weiß gerade nicht, ob {name} an oder aus ist – ich habe nichts geschaltet.": "ตอนนี้ไม่ทราบว่า {name} เปิดหรือปิดอยู่ – ยังไม่ได้สั่งเปิดหรือปิดอะไร",
  "Ich zeige es dir auf dem Display an.": "แสดงบนหน้าจอให้แล้วนะ",
  "Ich ändere nichts und schreibe niemandem ohne dein OK.": "ฉันจะไม่เปลี่ยนแปลงอะไรและไม่เขียนถึงใครโดยไม่ได้รับการยืนยันจากคุณ",
  "Ich-Kern-Seite": "หน้าแก่นตัวตน",

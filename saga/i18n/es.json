@@ -2841,6 +2841,7 @@
  "Ich spiele die Playlist {name} auf {player}.": "Pongo la lista {name} en {player}.",
  "Ich spiele Folge {n} von {kuenstler} auf {player}.": "Pongo el episodio {n} de {kuenstler} en {player}.",
  "Ich spiele {name} auf {player}.": "Pongo {name} en {player}.",
+ "Ich weiß gerade nicht, ob {name} an oder aus ist – ich habe nichts geschaltet.": "Ahora mismo no sé si {name} está encendido o apagado; no he cambiado nada.",
  "Ich zeige es dir auf dem Display an.": "Te lo muestro en la pantalla.",
  "Ich ändere nichts und schreibe niemandem ohne dein OK.": "No cambio nada ni escribo a nadie sin tu OK.",
  "Ich-Kern-Seite": "Página del núcleo del yo",

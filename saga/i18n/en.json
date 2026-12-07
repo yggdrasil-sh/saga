@@ -2841,6 +2841,7 @@
  "Ich spiele die Playlist {name} auf {player}.": "I'm playing the playlist {name} on {player}.",
  "Ich spiele Folge {n} von {kuenstler} auf {player}.": "I'm playing episode {n} of {kuenstler} on {player}.",
  "Ich spiele {name} auf {player}.": "I'm playing {name} on {player}.",
+ "Ich weiß gerade nicht, ob {name} an oder aus ist – ich habe nichts geschaltet.": "I don't know right now whether {name} is on or off – I haven't switched anything.",
  "Ich zeige es dir auf dem Display an.": "I'm showing it on the display.",
  "Ich ändere nichts und schreibe niemandem ohne dein OK.": "I don't change anything or write to anyone without your OK.",
  "Ich-Kern-Seite": "Core self page",

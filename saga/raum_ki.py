@@ -1159,9 +1159,21 @@ def toggle_wunsch(x, text):
     if p_aus and not p_an:
         return False
     # Richtungswort ohne klare Zuordnung -> nachfragen; ausser bei Abdeckungen zaehlen auch auf/zu ("Heizung auf" kann an
-    # oder waermer heissen - Umschalten raet dann, und ist sie schon an, waere sie danach aus)
-    woerter = set(raum_schnell.HA_AUF) if dom == "cover" else set(raum_schnell.HA_AN) | set(raum_schnell.HA_AUF)
-    return "unklar" if any(w in woerter for w in _norm(text).split()) else None
+    # oder waermer heissen - Umschalten raet dann, und ist sie schon an, waere sie danach aus). Pruefung 3080: auf/zu vor
+    # einem Artikel ("Licht auf der Terrasse umschalten", "zu Hause") ist eine Praeposition, kein Richtungswort
+    tw = _norm(text).split()
+    if dom == "cover":
+        return "unklar" if any(w in raum_schnell.HA_AUF for w in tw) else None
+
+    def richtungswort(i, w):
+        if w in raum_schnell.HA_AN:
+            return True
+        return w in raum_schnell.HA_AUF and not (i + 1 < len(tw) and tw[i + 1] in _PRAEP_FOLGE)
+    return "unklar" if any(richtungswort(i, w) for i, w in enumerate(tw)) else None
+
+
+# Woerter nach "auf"/"zu", die es zur Praeposition machen (toggle_wunsch)
+_PRAEP_FOLGE = frozenset("der die das dem den des einem einer eine einen meinem meiner unserem unserer hause haus".split())
 
 
 def w_ha_aktion(dev, lg, inp, st):
@@ -2178,6 +2190,27 @@ def _ha_schnell(dev, absicht, st):
     if not akt or not _ha_an(dev["uid"]):
         return None
     x, grund = ha_finden(akt, absicht["ziel"], absicht["an"])
+    um = next((y for y in akt if grund == "richtung" and y["entity_id"] == x["entity_id"]
+               and y["dienst"] == x["dienst"].partition(".")[0] + ".toggle"
+               and y["dienst"].partition(".")[0] not in ("cover", "scene")), None)
+    if um is not None:
+        # Pruefung 3080: nur Umschalten freigegeben ("Licht an", so stehen die Lampen in der Praxis) - wie im Werkzeug
+        # erst den Zustand lesen und nur umschalten, wenn das Geraet im anderen Zustand ist; unbekannt -> nichts schalten
+        was = re.sub(r"^bitte\s+", "", absicht["ziel"], flags=re.I)
+        r = _ha_rufen(dev, "zustand", um, st.get("ende"))
+        if r.get("ok") is not True:
+            return ha_fehlertext(r.get("grund")), "fehler", {"fehler": "zustand"}
+        jetzt = _toggle_an(um["dienst"].partition(".")[0], r.get("zustand"))
+        if jetzt is None:
+            return (t("Ich weiß gerade nicht, ob {name} an oder aus ist – ich habe nichts geschaltet.", name=um["name"]),
+                    "fehler", {"fehler": "zustand unbekannt"})
+        if jetzt == absicht["an"]:
+            return ha_satz(was, um, absicht["an"]), "ha_aktion", {"ok": True, "schon": True}
+        try:
+            res = ha_ausfuehren(dev, um, st)
+        except _Fehler as ex:
+            return str(ex), "fehler", {"fehler": str(ex)}
+        return ha_satz(was, um, absicht["an"]), "ha_aktion", res
     if grund == "richtung":                     # 3289: abgewaehlte Aktion - klar sagen, welche
         satz = t("Einschalten ist für {name} nicht freigegeben.", name=x["name"]) if absicht["an"] else \
             t("Ausschalten ist für {name} nicht freigegeben.", name=x["name"])

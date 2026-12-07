@@ -1117,8 +1117,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   gilt auch mit „ausmachen“ oder „ausschalten“ als genannt (nie mit „an“), „Rollläden“ passt zu „Rollladen“. Umschalten
   (toggle) mit gesagter Richtung („Mach das Licht im Flur an“, freigegeben ist nur Umschalten) liest erst den Zustand und
   schaltet nur, wenn das Gerät gerade im anderen Zustand ist; ist der Zustand unbekannt oder die Richtung verneint bzw.
-  unklar, wird nichts geschaltet. Ohne Richtungswort („Schalte das Licht um“) bleibt es wie bisher. Bei https meldet eine
-  geänderte Adresse „bitte die Verbindung testen“ statt „Token neu eintragen“ (dort pinnt der Test neu). Theme-Sätze in
+  unklar, wird nichts geschaltet. Ohne Richtungswort („Schalte das Licht um“) bleibt es wie bisher; „auf“/„zu“ vor einem
+  Artikel („Licht auf der Terrasse“, „zu Hause“) zählt dabei nicht als Richtung. Dasselbe gilt jetzt auch im Schnellweg ohne
+  KI: „Licht an“ oder „Schlafzimmerlicht aus“ bei einer Lampe, für die nur Umschalten freigegeben ist, schaltet nach dem
+  Zustand um (ist sie schon an: „Licht ist an.“) statt seit 3289 „Einschalten ist für Licht nicht freigegeben.“ zu
+  sagen. Bei https meldet eine geänderte Adresse „bitte die Verbindung testen“ statt „Token neu eintragen“ (dort pinnt
+  der Test neu). Theme-Sätze in
   Mehrzahl, gebeugt oder mit „Thema“ („Mach die neuen Designs an“, „Themes“, „Darstellungen“) gehen nicht mehr an den
   Home-Assistant-Schnellweg. Keine Migration.
 - **HA-Freigaben: eine Freigabe je Gerät statt ein Eintrag je Aktion (3289):** In Einstellungen › Raumdisplays ›

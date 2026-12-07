@@ -1851,6 +1851,67 @@ def part_ha_3080(l_ein):
         raum_ki.HA = alt
 
 
+def part_ha_3080_nur_toggle(l_ein):
+    """Pruefung 3080: Lampen mit NUR "Umschalten" (so sind sie in der Praxis freigegeben) - Alltagssaetze auf Display und
+    Echo, Schnellweg (ohne Modell) und KI-Werkzeug: an/aus nur bei abweichendem Zustand, sonst ehrlicher Satz ohne Schalten."""
+    from saga import raum, raum_ki, echo_sprache
+    akt = [{"id": "t1", "name": "Licht", "entity_id": "light.kueche", "dienste": ["light.toggle"]},
+           {"id": "t2", "name": "Wohnzimmer", "entity_id": "light.wz", "dienste": ["light.toggle"]},
+           {"id": "t3", "name": "Schlafzimmerlicht", "entity_id": "light.sz", "dienste": ["light.toggle"]},
+           {"id": "t4", "name": "Licht Terrasse", "entity_id": "light.terrasse", "dienste": ["light.toggle"]}]
+    alt = raum_ki.HA
+    ha = Ha()
+    raum_ki.HA = ha
+    try:
+        for art in ("display", "echo"):
+            did, tok = display(A, f"HA-3080-toggle-{art}", [l_ein], ha_aktionen=akt)
+            if art == "echo":
+                with connect() as c, c:
+                    c.execute("UPDATE raum_device SET art='echo' WHERE id=?", (did,))
+                dev, _, _ = echo_sprache.zugang(did)
+            else:
+                dev, _, _ = raum.aufloesen(tok)
+
+            def sp(text, dev=dev, art=art):
+                return inproc(dev, dict({"text": text}, **({"kann": [], "sprache": "de"} if art == "echo" else {})))
+            for satz, zustand, eid, sagen in (
+                    ("Licht an", "off", "light.kueche", "Licht ist an."),
+                    ("Licht aus", "on", "light.kueche", "Licht ist aus."),
+                    ("Licht an", "on", None, "Licht ist an."),
+                    ("Licht aus", "off", None, "Licht ist aus."),
+                    ("Mach das Wohnzimmer an", "off", "light.wz", "Das Wohnzimmer ist an."),
+                    ("Schlafzimmerlicht aus", "on", "light.sz", "Schlafzimmerlicht ist aus."),
+                    ("Licht an", "unavailable", None, "Ich weiß gerade nicht, ob Licht an oder aus ist – ich habe nichts geschaltet."),
+                    ("Licht an", None, None, "Home Assistant antwortet nicht.")):
+                reset()
+                ha.zustand = zustand
+                n0 = len(ha.calls)
+                s, d = sp(satz)
+                soll = [(A, eid, "light.toggle")] if eid else []
+                ok(f"3080 nur toggle {art}: Schnellweg '{satz}' bei {zustand} -> {soll or 'nichts'} ({d.get('sagen')!r})",
+                   s == 200 and ha.calls[n0:] == soll and d.get("sagen") == sagen and d.get("schnellweg") is True
+                   and anfragen() == [], (d, ha.calls[n0:]))
+            for satz, name, zustand, schaltet in (
+                    ("Kannst du das Licht umschalten?", "Licht", "on", True),
+                    ("Kannst du das Wohnzimmer anmachen?", "Wohnzimmer", "off", True),
+                    ("Kannst du das Wohnzimmer anmachen?", "Wohnzimmer", "on", False),
+                    ("Kannst du das Licht auf der Terrasse umschalten?", "Licht Terrasse", "on", True),
+                    ("Kannst du das Licht zu Hause umschalten?", "Licht", "off", True)):
+                reset()
+                ha.zustand = zustand
+                skript(msg(tu("ha_aktion", name=name), stop="tool_use"), msg(text("Okay.")))
+                n0 = len(ha.calls)
+                s, d = sp(satz)
+                rq = anfragen()
+                tr = tool_results(rq[1]) if len(rq) > 1 else []
+                soll = [(A, next(x["entity_id"] for x in akt if x["name"] == name), "light.toggle")] if schaltet else []
+                ok(f"3080 nur toggle {art}: KI '{satz}' bei {zustand} -> {'umschalten' if schaltet else 'nichts'}",
+                   s == 200 and ha.calls[n0:] == soll and tr and (tr[0].get("is_error") is not True) == schaltet,
+                   (tr, ha.calls[n0:], d))
+    finally:
+        raum_ki.HA = alt
+
+
 HA_TREFFER = [
     ("Mach das Licht in der Küche an", {"art": "ha", "ziel": "das Licht in der Küche", "an": True}),
     ("Mach das Licht in der Küche an.", {"art": "ha", "ziel": "das Licht in der Küche", "an": True}),
@@ -2637,6 +2698,7 @@ def main():
         part_ha_3289(l_ein)
         part_ha_3145_pruefer(l_ein)
         part_ha_3080(l_ein)
+        part_ha_3080_nur_toggle(l_ein)
         part_inproc_gespraech(l_ein)
         part_datenschutz_fehler(l_ein)
         part_messung_3260(l_ein)
