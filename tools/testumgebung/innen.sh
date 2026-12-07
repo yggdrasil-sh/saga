@@ -85,8 +85,9 @@ export SHOTS=${SHOTS:-$RUN/shots} CALDAV_ALLOW_HTTP=1 IMMICH_URL=http://127.0.0.
 # Knoten-Binaries nur, wenn es sie gibt (umgebung.sh baut sie fuer knoten/fedknoten; sonst bauen Reihen wie a3_tunnel.py selbst)
 [ -x $UMG_BIN/gjallarhorn ] && [ -x $UMG_BIN/saga-media ] && export GJALLARHORN_BIN=$UMG_BIN/gjallarhorn SAGA_MEDIA_BIN=$UMG_BIN/saga-media
 export UMG_CERT=$UMG/ca/srv.pem UMG_KEY=$UMG/ca/srv.key UMG_CA=$UMG/ca/ca.pem
-[ -f $UMG/e0/calls-e0.js ] && export SAGA_CALLS_E0=${SAGA_CALLS_E0:-$UMG/e0/calls-e0.js}
-[ -f $UMG/e0/calls-23.js ] && export SAGA_CALLS23=${SAGA_CALLS23:-$UMG/e0/calls-23.js}
+# 3293: nur nicht leere Dateien (-s); sonst holen die Tests den alten Client selbst per git show
+[ -s $UMG/e0/calls-e0.js ] && export SAGA_CALLS_E0=${SAGA_CALLS_E0:-$UMG/e0/calls-e0.js}
+[ -s $UMG/e0/calls-23.js ] && export SAGA_CALLS23=${SAGA_CALLS23:-$UMG/e0/calls-23.js}
 [ -f $UMG/ton.wav ] && export TON=${TON:-$UMG/ton.wav}
 export UMG_PW="um-Test-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')-Pw1"
 GRAV=$((H0 + 3))

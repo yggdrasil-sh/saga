@@ -60,9 +60,13 @@ einrichten() {
   PYTHONPATH=$UMG/pylib python -c "import ldaptor, twisted, OpenSSL" 2>/dev/null || pip install -q --target $UMG/pylib ldaptor
   PYTHONPATH=$UMG/pylib python -c "import ldaptor, twisted; print('ldaptor', ldaptor.__version__ if hasattr(ldaptor, '__version__') else '?', 'twisted', twisted.__version__)"
   # Alte Anruf-Clients fuer tests/browser_screen2.js (Kompatibilitaet E0 und 2.3) - braucht einen vollen Klon
-  git -C "$WT" show $E0_REF:static/calls.js > $UMG/e0/calls-e0.js 2>/dev/null || echo "WARNUNG: $E0_REF fehlt (voller Klon noetig)"
-  git -C "$WT" show v2.3.0:static/calls.js > $UMG/e0/calls-23.js 2>/dev/null || echo "WARNUNG: v2.3.0 fehlt"
-  wc -c $UMG/e0/calls-e0.js $UMG/e0/calls-23.js | head -2
+  # 3293: nur bei Erfolg ersetzen - ein fehlgeschlagenes git show liess frueher eine leere Datei zurueck, die innen.sh als
+  # SAGA_CALLS23 weitergab (Test las '' statt des 2.3-Clients)
+  git -C "$WT" show $E0_REF:static/calls.js > $UMG/e0/calls-e0.js.neu 2>/dev/null && [ -s $UMG/e0/calls-e0.js.neu ] \
+    && mv $UMG/e0/calls-e0.js.neu $UMG/e0/calls-e0.js || { rm -f $UMG/e0/calls-e0.js.neu; echo "WARNUNG: $E0_REF fehlt (voller Klon noetig)"; }
+  git -C "$WT" show v2.3.0:static/calls.js > $UMG/e0/calls-23.js.neu 2>/dev/null && [ -s $UMG/e0/calls-23.js.neu ] \
+    && mv $UMG/e0/calls-23.js.neu $UMG/e0/calls-23.js || { rm -f $UMG/e0/calls-23.js.neu; echo "WARNUNG: v2.3.0 fehlt"; }
+  wc -c $UMG/e0/calls-e0.js $UMG/e0/calls-23.js 2>/dev/null | head -2
   # Ton fuer tests/browser_anruf_umzug.js: nicht stationaerer Gleitton (Luecken messbar), 60 s, 48 kHz mono
   [ -f $UMG/ton.wav ] || ffmpeg -v error -f lavfi -i "aevalsrc='0.4*sin(2*PI*t*(350+150*sin(2*PI*0.7*t)))':s=48000:d=60" -ac 1 $UMG/ton.wav
   ls -la $UMG/ton.wav | awk '{print "Ton:", $5, "Bytes"}'
