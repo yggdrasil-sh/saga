@@ -725,8 +725,8 @@ def mfa_strict(tok_owner):
 
 def admin_cfg():
     from saga import raum
-    ok("Standard 'raum': aus, alle Gruppen, claude-haiku-5-5 (schwere Fragen: claude-opus-5-5, 3260), 200/Tag, keine Monatsgrenze, Schluessel geheim",
-       auth.DEFAULTS["raum"] == {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "model_schwer": "claude-opus-5-5",
+    ok("Standard 'raum': aus, alle Gruppen, claude-haiku-5-5 (schwere Fragen: aus, 3260), 200/Tag, keine Monatsgrenze, Schluessel geheim",
+       auth.DEFAULTS["raum"] == {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "model_schwer": "",
                                  "api_key": "", "quota_day": 200, "quota_month_tokens": 0} and ("raum", "api_key") in auth.SECRET_FIELDS)
     snap = dict(auth.settings(fresh=True).get("raum") or {})
     try:

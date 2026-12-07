@@ -153,7 +153,7 @@ MAX_TOKENS = 2048                           # Denken zaehlt mit; Laenge der Antw
 MAX_TOKENS_KARTE = 3072                     # 3053: mit Werkzeug nachlesen (ein ganzes Rezept passt sicher hinein)
 TIMEOUT_S, CONNECT_S, RETRIES = 20.0, 5.0, 1     # TIMEOUT_S: seit 3260 (Strom) die Lesefrist zwischen zwei Stuecken
 GESAMT_S = 45.0                             # ganze Anfrage (alle Runden)
-MODELL_SCHWER = "claude-opus-5-5"           # 3260 Router: Standard fuer Admin "raum".model_schwer ("" = aus)
+MODELL_SCHWER = ""                          # 3260 Router: Standard fuer Admin "raum".model_schwer ("" = aus; ab Werk aus, Kosten)
 EFFORT_SCHWER = "medium"                    # ... dessen Runden: schwere Fragen sind der Grund fuers Weiterreichen (Standard von Opus 5.5)
 MAX_TOKENS_SCHWER = 4096                    # ... Denken zaehlt mit
 HA_RESERVE_S = 10.0                         # Pruefung 2962: so viel von GESAMT_S bleibt nach HA fuer die letzte Modellrunde

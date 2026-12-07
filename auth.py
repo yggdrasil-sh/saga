@@ -96,7 +96,7 @@ DEFAULTS = {
     # Sprach-Endpunkt (getrennt von "ai"), quota_day = Anfragen je Person und Tag, quota_month_tokens = Notbremse in Tokens
     # je Monat (0 = keine). Sprach-Endpunkt und Kontingent kommen mit eigenen Tickets.
     # 3260: model_schwer = Modell fuer schwere Fragen (Router in saga/raum_ki.py; "" = aus)
-    "raum": {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "model_schwer": "claude-opus-5-5", "api_key": "",
+    "raum": {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "model_schwer": "", "api_key": "",
              "quota_day": 200, "quota_month_tokens": 0},
     # 3254: EchoMuse-Controller fuer Echo-Dots (saga/echo.py) - pinned = beim Speichern aufgeloeste Adressen, passwort verschluesselt
     "echo": {"url": "", "konto": "", "passwort": "", "pinned": [], "ton_basis": ""},

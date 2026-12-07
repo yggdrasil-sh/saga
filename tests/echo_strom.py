@@ -344,7 +344,7 @@ def main():
         auth.save_setting("ai_stt", dict(E.STT0))
         E.users()
         auth.save_setting("raum", dict(auth.DEFAULTS["raum"], enabled=True, groups=[GROUP], api_key=E.AN_KEY,
-                                       model="claude-haiku-5-5"))
+                                       model="claude-haiku-5-5", model_schwer="claude-opus-5-5"))  # Router ab Werk aus
         E.ehosts(E.HOSTS)
         echo.admin_speichern(E.FURL, "saga", E.PW)
         time.sleep(K.WAIT)

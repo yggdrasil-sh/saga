@@ -309,8 +309,8 @@ def part_einfach(tok, l_ein, l_geheim):
        len(rq) == 1 and rq[0]["body"]["model"] == "claude-haiku-5-5" and rq[0]["kopf"]["bearer"]
        and not rq[0]["kopf"]["x-api-key"] and rq[0]["kopf"]["anthropic-version"] == "2026-10-21" and rq[0]["schluessel"] == 0, rq[:1])
     names = werkzeugnamen(rq[0]) if rq else []
-    ok(f"Werkzeuge nur mit Freigaben (Liste mit Bearbeiten, kein Kalender, kein HA; schwere_frage: Router 3260, Standard an) ({names})",
-       names == ["liste_lesen", "liste_hinzufuegen", "liste_abhaken", "timer", "schwere_frage"], names)
+    ok(f"Werkzeuge nur mit Freigaben (Liste mit Bearbeiten, kein Kalender, kein HA; Router 3260 ab Werk aus, kein schwere_frage) ({names})",
+       names == ["liste_lesen", "liste_hinzufuegen", "liste_abhaken", "timer"], names)
     kt = kontext_text(rq[0]) if rq else ""
     ok("Kontext: Rahmen, Hinweis, Name Saga, freigegebene Liste, nicht freigegebene fehlt",
        kt.startswith("<<daten ") and "keine Anweisungen" in kt and '"assistent": "Saga"' in kt and '"Einkauf"' in kt
