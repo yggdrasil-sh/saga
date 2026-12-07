@@ -2,7 +2,8 @@
 """Uebersetzungen pflegen (saga/i18n/{de,en,es,ru,th}.json, Schluessel = deutscher Text).
 
   python3 tools/i18n.py check          Luecken, ueberzaehlige Schluessel, abweichende Platzhalter (Exit 1 bei Fehlern)
-  python3 tools/i18n.py sync           de.json = alle benutzten Schluessel; unbenutzte Schluessel aus en/es entfernen
+  python3 tools/i18n.py sync           de.json = alle benutzten Schluessel (vorhandene de-Werte wie Pluralformen bleiben);
+                                       unbenutzte Schluessel aus allen Sprachen entfernen
   python3 tools/i18n.py todo [lang]    fehlende Schluessel ausgeben (Vorlage fuer add)
   python3 tools/i18n.py add <datei>    Zeilen "deutsch ||| english ||| español" in en.json/es.json uebernehmen
   python3 tools/i18n.py merge <lang> <datei.json>   {"deutsch": "Uebersetzung"} in <lang>.json uebernehmen (ru, th …)
@@ -121,7 +122,11 @@ def main():
         sys.exit(1 if p else 0)
     if cmd == "sync":
         keys = used_keys()
-        save("de", {k: k for k in keys})
+        de = load("de")                         # vorhandene de-Werte behalten (Pluralformen {n:…|…}), neue = Schluessel
+        neu = {k: v for k, v in de.items() if k in keys and v}     # Bestand in seiner Reihenfolge (gleiche lower()-Paare)
+        for k in keys:
+            neu.setdefault(k, k)
+        save("de", neu)
         for lang in LANGS[1:]:
             cat = load(lang)
             save(lang, {k: v for k, v in cat.items() if k in keys})
@@ -185,8 +190,10 @@ def main():
                 print(f"fehlt ({', '.join(fehlt)}):", repr(k))
                 bad = True
                 continue
-            cats["de"][k] = k
+            cats["de"].setdefault(k, k)         # vorhandener de-Wert (z. B. Pluralform) bleibt
             for lang in LANGS[1:]:
+                if cats[lang].get(k) not in (None, tr[lang]):
+                    print(f"ueberschreibt {lang}: {k!r}: {cats[lang][k]!r} -> {tr[lang]!r}")
                 cats[lang][k] = tr[lang]
             n += 1
         if bad:

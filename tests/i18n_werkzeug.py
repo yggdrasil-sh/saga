@@ -148,6 +148,20 @@ try:
     ok("neu: fehlende Sprache (ru leer, th fehlt) -> Exit 1, nichts geschrieben",
        code == 1 and "ru" in out and "th" in out and all(read(tmp, lang) == vorher[lang] for lang in tool.LANGS))
 
+    # Nachtrag: neu meldet ueberschriebene Uebersetzungen, laesst vorhandene de-Werte stehen; sync behaelt de-Pluralformen
+    tool.used_keys = lambda: {k: "test:1" for k in used + ["{n} Birnen"]}
+    de = read(tmp, "de"); de["{n} Birnen"] = "{n} {n:Birne|Birnen}"; tool.save("de", de)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump({"Kiwi": dict(tr("Kiwi"), en="kiwi (neu)"), "{n} Birnen": tr("{n} Birnen")}, f, ensure_ascii=False)
+    out, code = run("neu", p)
+    ok(f"neu: ueberschriebene Uebersetzung gemeldet ({[x for x in out.splitlines() if 'ueberschreibt' in x]})",
+       code == 0 and "ueberschreibt en: 'Kiwi'" in out and read(tmp, "en")["Kiwi"] == "kiwi (neu)")
+    ok("neu: vorhandene de-Pluralform bleibt", read(tmp, "de")["{n} Birnen"] == "{n} {n:Birne|Birnen}")
+    run("sync")
+    ok("sync: de-Pluralform bleibt, neuer Schluessel bekommt sich selbst",
+       read(tmp, "de")["{n} Birnen"] == "{n} {n:Birne|Birnen}" and read(tmp, "de").get("Zitrone") == "Zitrone")
+    tool.used_keys = lambda: {k: "test:1" for k in used}
+
     # Reihenfolge-Pruefung in check und sortieren
     write(tmp, "es", {k: f"es:{k}" for k in ["Birne", "Apfel", "Banane", "Kiwi", "Mango", "Zebra"]})
     probs = tool.problems()
