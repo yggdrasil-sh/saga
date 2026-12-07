@@ -115,6 +115,15 @@ def _jwt_team(auth):
         return None, None
 
 
+# Token-Praefixe mit Sonderantwort des Fake-APNs; tok() ohne Praefix zieht nie einen davon (Bugs-DB 2919: ein zufaelliges
+# "dead..."/"bbbb..." unter den 90 Tokens der Server-Grenze gab 410/502 statt 200, etwa 1,5 % der Laeufe)
+APNS_ERR = {"dead": (410, "Unregistered"), "bad0": (400, "BadDeviceToken"), "f0e1": (400, "DeviceTokenNotForTopic"),
+            "e1e1": (403, "ExpiredProviderToken"), "4030": (403, "InvalidProviderToken"), "5030": (503, "ServiceUnavailable"),
+            "5000": (500, "InternalServerError"), "4290": (429, "TooManyRequests"), "4130": (413, "PayloadTooLarge"),
+            "4000": (400, "BadExpirationDate")}
+APNS_SPECIAL = set(APNS_ERR) | {"e0e0", "aaaa", "bbbb"}
+
+
 class FakeAPNs(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -148,12 +157,8 @@ class FakeAPNs(http.server.BaseHTTPRequestHandler):
         if p == "e0e0":
             first = _first_jwt.setdefault(tok, jwt)
             return self._send(403, {"reason": "ExpiredProviderToken"}) if jwt == first else self._send(200)
-        table = {"dead": (410, "Unregistered"), "bad0": (400, "BadDeviceToken"), "f0e1": (400, "DeviceTokenNotForTopic"),
-                 "e1e1": (403, "ExpiredProviderToken"), "4030": (403, "InvalidProviderToken"), "5030": (503, "ServiceUnavailable"),
-                 "5000": (500, "InternalServerError"), "4290": (429, "TooManyRequests"), "4130": (413, "PayloadTooLarge"),
-                 "4000": (400, "BadExpirationDate")}
-        if p in table:
-            code, reason = table[p]
+        if p in APNS_ERR:
+            code, reason = APNS_ERR[p]
             return self._send(code, {"reason": reason})
         if p == "aaaa":
             time.sleep(1.5)
@@ -257,6 +262,8 @@ class Srv:
 
 def tok(prefix=""):
     t = (prefix + secrets.token_hex(32))[:64]
+    while not prefix and t[:4] in APNS_SPECIAL:
+        t = secrets.token_hex(32)
     TOKENS.add(t)
     return t
 
