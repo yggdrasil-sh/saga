@@ -28,7 +28,9 @@ Eine Runde (der Controller beginnt sie nach dem Wake Word):
   Gespraech: der Controller vergibt je Runde eine neue conversation_id. Saga fuehrt das Gespraech nur weiter, wenn die
   letzte Antwort eine Rueckfrage war (weiter_zuhoeren -> continue_conversation, der Dot hoert ohne Weckwort weiter) und
   hoechstens raum_ki.GESPRAECH_S her ist - jedes neue Weckwort beginnt ein neues Gespraech (wie der Folgemodus am Display).
-Nichts von Ton oder Text landet im Log; Zeilen nennen nur Geraet (Raumgeraet-ID), Zustand und Codes."""
+Nichts von Ton oder Text landet im Log; Zeilen nennen nur Geraet (Raumgeraet-ID), Zustand und Codes. Je Runde eine Messzeile
+"echo-sprache: geraet=<id> zeiten audio_ende=<ms ab Rundenbeginn> stt=<ms> ki=<ms> ton_url=<ms ab Rundenbeginn>" (fehlende
+Punkte entfallen); den Abruf des Tons misst saga/echo_ton.py ("echo-ton: ... abruf_ms erstes_byte_ms")."""
 import asyncio
 import contextlib
 import json
@@ -246,6 +248,7 @@ class _Runde:
         self.dev = None
         self.geduckt = False
         self.t0 = time.monotonic()
+        self.z = {}                                   # Messpunkte der Runde (ms), eine Logzeile "zeiten" am Ende
         v.ereignis(P.EV_RUN_START)
         v.ereignis(P.EV_STT_START)
         self.task = asyncio.ensure_future(self._arbeit())
@@ -259,7 +262,16 @@ class _Runde:
             end = True
         self.pcm += data
         if end:
+            self.z["audio_ende"] = self._ms()
             self.ende.set()
+
+    def _ms(self, ab=None):
+        return int((time.monotonic() - (self.t0 if ab is None else ab)) * 1000)
+
+    def _zeiten(self):
+        """Eine Zeile je Runde fuer Feldtests: nur Millisekunden (audio_ende, ton_url ab Rundenbeginn; stt, ki als Dauer)."""
+        teile = " ".join(f"{k}={self.z[k]}" for k in ("audio_ende", "stt", "ki", "ton_url") if k in self.z)
+        print(f"echo-sprache: geraet={self.v.did} zeiten {teile}".rstrip(), flush=True)
 
     def _ducken(self, an):
         if self.dev is None or self.geduckt == an:
@@ -299,6 +311,8 @@ class _Runde:
         v.ereignis(P.EV_TTS_START, text=text)
         v.ereignis(P.EV_TTS_END, url=url)
         v.ereignis(P.EV_RUN_END)
+        self.z["ton_url"] = self._ms()
+        self._zeiten()
 
     async def _arbeit(self):
         try:
@@ -343,6 +357,7 @@ class _Runde:
         if len(self.pcm) < int(TON_MIN_S * TON_RATE * 2):
             self.v.ereignis(P.EV_ERROR, code="stt-no-text-recognized", message="")
             self._ducken(False)
+            self._zeiten()
             return
         wav = _wav(bytes(self.pcm))
         self.pcm[:] = b""
@@ -353,7 +368,9 @@ class _Runde:
                 return code2
             r2 = await asyncio.to_thread(raum_hoeren.sperre, d2, frisch)
             return None if r2 is None else (json.loads(bytes(r2.body)).get("code") or "gesperrt")
+        t_stt = time.monotonic()
         st, d = await ai_stt.aus_bytes(dev["uid"], wav, "wav", sprache, c, tag=f" echo={did}", pruefe=pruefe, dev=did)
+        self.z["stt"] = self._ms(t_stt)
         wav = None
         if st != 200:
             print(f"echo-sprache: geraet={did} stt {st} {d.get('code')}", flush=True)
@@ -366,6 +383,7 @@ class _Runde:
         if not text:
             self.v.ereignis(P.EV_ERROR, code="stt-no-text-recognized", message="")
             self._ducken(False)
+            self._zeiten()
             return
         gid = None
         alt = _gespraech.get(did)
@@ -377,7 +395,9 @@ class _Runde:
             _gespraech.pop(did, None)
             self._sagen("", sprache, art="fehler", stt=text)
             return
+        t_ki = time.monotonic()
         resp = await raum_ki.sprechen(dev, {"text": text, "sprache": sprache, "gespraech": gid, "kann": []})
+        self.z["ki"] = self._ms(t_ki)
         try:
             b = json.loads(bytes(resp.body))
         except ValueError:

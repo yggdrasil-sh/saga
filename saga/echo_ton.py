@@ -12,7 +12,9 @@ Quelle: ElevenLabs pcm_24000 ueber saga/raum_stimme.py (Schluessel, Stimme, Zaeh
 Durchreichen auf 48 kHz verdoppelt (lineare Zwischenwerte) - der Ton beginnt, waehrend ElevenLabs noch liefert.
 Fehlerton (Ersatzstimme v1, Entscheidung 07.12.): kein Schluessel, Grenze erreicht, Zeitueberschreitung oder Fehler von ElevenLabs ->
 fester, hier im Code erzeugter Ton (zwei fallende Toene, 48 kHz). Kein fremder Ton. Piper kommt mit eigenem Ticket.
-Ton und Text landen nie im Log oder auf der Platte; die Logzeile von raum_stimme nennt nur Zahlen und Codes."""
+Ton und Text landen nie im Log oder auf der Platte; die Logzeile von raum_stimme nennt nur Zahlen und Codes. Dazu je Abruf
+eine Messzeile "echo-ton: geraet=<id> stimme|fehlerton abruf_ms=<Adresse ausgegeben -> Abruf> erstes_byte_ms=<Abruf -> erstes
+Stueck der Stimme bereit>" (Feldtest)."""
 import asyncio
 import math
 import secrets
@@ -72,7 +74,7 @@ def adresse(dev, text, runde, sprache="de", art="stimme"):
         while len(_offen) >= MAX_OFFEN:
             _offen.pop(next(iter(_offen)))
         _offen[tok] = {"did": dev["id"], "uid": dev["uid"], "text": (text or "")[:raum_stimme.TEXT_MAX], "art": art,
-                       "bis": now + GUELTIG_S, "runde": runde, "sprache": sprache}
+                       "bis": now + GUELTIG_S, "runde": runde, "sprache": sprache, "t": now}
     return f"{echo.basis_ton()}{PFAD}{tok}.wav"
 
 
@@ -148,9 +150,19 @@ async def api_ton(name: str, request: Request):
             return JSONResponse({"error": "too many"}, status_code=429, headers=dict(_NO_STORE, **{"Retry-After": "30"}))
         return _nicht_gefunden()
     _bremse(ip)                                    # gezaehlt, aber nie abgewiesen: das Token ist schon verbraucht (Pruefung N2)
+    e["t_abruf"] = time.monotonic()
     if e["art"] != "stimme" or not e["text"].strip():
+        _messen(e, "fehlerton")
         return _wav(FEHLERTON)
     return await _stimme(e)
+
+
+def _messen(e, art):
+    """Messzeile je Abruf (Feldtest): abruf_ms = Adresse ausgegeben -> Controller holt; erstes_byte_ms = Abruf -> erstes Byte
+    der Antwort steht bereit (Stimme: erstes Stueck von ElevenLabs da; Fehlerton: sofort bzw. nach dem Fehler). Nur Zahlen."""
+    jetzt = time.monotonic()
+    print(f"echo-ton: geraet={e['did']} {art} abruf_ms={int((e['t_abruf'] - e['t']) * 1000)} "
+          f"erstes_byte_ms={int((jetzt - e['t_abruf']) * 1000)}", flush=True)
 
 
 async def _stimme(e):
@@ -158,12 +170,15 @@ async def _stimme(e):
     did, uid, text = e["did"], e["uid"], e["text"]
     k = await run_in_threadpool(raum_stimme.konto, uid)
     if not k["key"]:
+        _messen(e, "fehlerton")
         return _wav(FEHLERTON)
     z = await run_in_threadpool(raum_stimme.zaehler, uid)
     if raum_stimme._voll(k, z, len(text)):
         await run_in_threadpool(raum_stimme._fehler_merken, uid, "grenze")
+        _messen(e, "fehlerton")
         return _wav(FEHLERTON)
     if not raum_stimme._belegen(did):
+        _messen(e, "fehlerton")
         return _wav(FEHLERTON)
     t0 = time.monotonic()
     try:
@@ -172,8 +187,10 @@ async def _stimme(e):
         ms = round((time.monotonic() - t0) * 1000)
         raum_stimme._log(did, len(text), ms, ms, ex.status, ex)
         await run_in_threadpool(raum_stimme._fehler_merken, uid, ex.code)
+        _messen(e, "fehlerton")
         return _wav(FEHLERTON)
     erst_ms = round((time.monotonic() - t0) * 1000)
+    _messen(e, "stimme")
     try:
         await run_in_threadpool(raum_stimme._zaehlen, uid, len(text))
     except Exception:  # noqa: BLE001

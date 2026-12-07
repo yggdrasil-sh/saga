@@ -724,6 +724,14 @@ def part_log():
     ok("Log ohne ElevenLabs-Schluessel", XI not in lg)
     ok("Log ohne Diktat-Text (Kanarie)", SATZ_KANARIE not in lg)
     ok("Log nennt Sprachrunden nur mit Zahlen", "echo-sprache: geraet=" in lg)
+    import re
+    z = re.findall(r"echo-sprache: geraet=\d+ zeiten (.*)", lg)
+    voll = [x for x in z if re.fullmatch(r"audio_ende=\d+ stt=\d+ ki=\d+ ton_url=\d+", x)]
+    ok(f"Messzeile je Runde: zeiten audio_ende stt ki ton_url, nur Zahlen ({len(z)} Zeilen, {len(voll)} vollstaendig)",
+       z and voll and all(re.fullmatch(r"(?:(?:audio_ende|stt|ki|ton_url)=\d+ ?)*", x) for x in z), z[:5])
+    t = re.findall(r"echo-ton: geraet=\d+ (stimme|fehlerton) abruf_ms=(\d+) erstes_byte_ms=(\d+)$", lg, re.M)
+    ok(f"Messzeile je Ton-Abruf: abruf_ms, erstes_byte_ms ({len(t)}; Stimme {sum(1 for x in t if x[0] == 'stimme')})",
+       any(x[0] == "stimme" for x in t) and any(x[0] == "fehlerton" for x in t), t[:5])
 
 
 def main():
