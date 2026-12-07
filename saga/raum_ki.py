@@ -1602,12 +1602,28 @@ def _grund(ex):
     if isinstance(ex, anthropic.BadRequestError) and _ohne_workspace(ex):
         return "schluessel"
     if isinstance(ex, anthropic.APIStatusError):
-        return "ausgelastet" if getattr(ex, "status_code", 0) in (503, 529) else "dienst"
+        # 3260 (Strom): ein error-Ereignis mitten im Strom kommt mit HTTP 200 als APIStatusError - Art aus error.type
+        return "ausgelastet" if getattr(ex, "status_code", 0) in (503, 529) or _fehler_typ(ex) == "overloaded_error" else "dienst"
     if isinstance(ex, anthropic.APITimeoutError):
         return "zeit"
     if isinstance(ex, anthropic.APIConnectionError):
         return "verbindung"
+    # 3260 (Strom): Stocken (Lesefrist) oder Abriss mitten im Strom wirft die Ausnahme des HTTP-Pakets, nicht die des SDK
+    import httpx2
+    if isinstance(ex, httpx2.TimeoutException):
+        return "zeit"
+    if isinstance(ex, httpx2.TransportError):
+        return "verbindung"
     return "antwort"
+
+
+def _fehler_typ(ex):
+    """error.type aus dem Koerper eines SDK-Fehlers (nur der Code, defensiv) oder None."""
+    try:
+        v = ex.body["error"]["type"]
+    except Exception:  # noqa: BLE001 - body fehlt oder hat andere Form
+        return None
+    return v if isinstance(v, str) else None
 
 
 # --- Ablauf ------------------------------------------------------------------------------------------------------------

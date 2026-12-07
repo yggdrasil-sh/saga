@@ -2183,6 +2183,25 @@ def part_messung_3260(l_ein):
     ok(f"3260: Fehler mitten im Strom -> 502 wie bisher, Zeile mit stop=fehler und Zeit bis zum Text ({s}, {z})", s == 502
        and d.get("code") == "raum_ki_fehler" and len(z) == 1 and re.search(r" text_ms=\d+ .* versuche=1 status=200 stop=fehler ", z[0])
        and MARK not in log, (d, log))
+    # Pruefung 3260: error-Ereignis mitten im Strom (HTTP 200, overloaded_error) -> "ausgelastet" wie 529 vor dem Strom
+    ok(f"3260: overloaded_error mitten im Strom -> grund ausgelastet ({d.get('grund')})", d.get("grund") == "ausgelastet"
+       and "(ausgelastet)" in log, (d, log))
+    # Pruefung 3260: Stocken mitten im Strom ueber die Lesefrist (httpx2.ReadTimeout, keine SDK-Ausnahme) -> "zeit" wie ein
+    # Zeitlimit vor dem Strom: Einheit bleibt, geschaetzte Eingabe-Tokens zur Notbremse
+    from saga import raum_ki
+    alt = raum_ki.TIMEOUT_S
+    raum_ki.TIMEOUT_S = 1.0
+    try:
+        reset()
+        u0 = units(A)
+        skript(dict(msg(text("Gut.")), denken_s=2.5))
+        s, d, log, z = lauf({"text": "Erzähl was"})
+        u1 = units(A)
+    finally:
+        raum_ki.TIMEOUT_S = alt
+    ok(f"3260: Stocken mitten im Strom -> 502, grund zeit, Einheit bleibt, Schaetzung zur Notbremse ({d.get('grund')}, {u0} -> {u1})",
+       s == 502 and d.get("grund") == "zeit" and u1["units"] - u0["units"] == 1 and u1["real_in"] > u0["real_in"]
+       and len(z) == 1 and " stop=fehler " in z[0], (d, log))
 
 
 def part_router_3260(l_ein):
