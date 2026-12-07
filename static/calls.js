@@ -145,7 +145,7 @@
   }
 
   // --- Klingelton (WebAudio, keine Datei; abschaltbar) ----------------------------------------------------------------
-  var AC = null, tone = null;
+  var AC = null, tone = null, toneKind = '';
   function ringOn() { try { return localStorage.getItem('saga-call-ring') !== '0'; } catch (e) { return true; } }
   function audioCtx() {
     if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } }
@@ -171,9 +171,19 @@
       else { beep(ctx, 480, t0, 0.25, 0.1); beep(ctx, 380, t0 + 0.3, 0.35, 0.1); }
     };
     step();
-    if (kind !== 'end') tone = setInterval(step, kind === 'ring' ? 2600 : 4000);
+    if (kind !== 'end') { tone = setInterval(step, kind === 'ring' ? 2600 : 4000); toneKind = kind; }
   }
-  function stopTone() { if (tone) { clearInterval(tone); tone = null; } ringOutOff(); }
+  function stopTone() { if (tone) { clearInterval(tone); tone = null; } toneKind = ''; ringOutOff(); }
+  // Bugs-DB 3141: Raum-Anruf - ist ausser mir (eigene Geraete zaehlen nicht) schon jemand beigetreten?
+  function othersIn(R) { return (R.legs || []).some(function (x) { return !x.me && (!x.state || x.state === 'active'); }); }
+  // Bugs-DB 3141: Freizeichen (und Puls) beim Anrufer ueber einen Knoten erst beenden, wenn jemand anderes da ist - mit dem
+  // Knoten ist das eigene Geraet schon waehrend des Klingelns verbunden (vorher: nach einem Ton still)
+  function backCheck(R) {
+    if (toneKind !== 'back' || R !== C || !R.horn || !othersIn(R)) return;
+    stopTone();
+    if (R.backSt && R.ui && R.ui.st.textContent === R.backSt) { R.ui.st.textContent = ''; R.ui.st.hidden = true; }   // "Klingelt …" aus hornAdopt
+    R.backSt = '';
+  }
   // Design-Runde 09: ausgehend klingelnd - langsamer Ring-Puls am grossen Avatar (calls.css .cl-win.ringing), bis angenommen/aufgelegt
   function ringOut(c) { var R = roomOf(c); if (R && R.ui && !R.since) R.ui.w.classList.add('ringing'); }
   function ringOutOff() { [].forEach.call(document.querySelectorAll('.cl-win.ringing'), function (w) { w.classList.remove('ringing'); }); }
@@ -1099,6 +1109,7 @@
     links(R).forEach(function (L) { if (L.peerDevice && !now[L.peerDevice] && L.established) dropLink(L, ''); });
     if (R.pre) Object.keys(R.pre).forEach(function (d) { if (!now[d]) delete R.pre[d]; });   // 2433: gewartete Signale eines gegangenen Geraets verwerfen
     if (R.horn) { hornKeys(R); hornMap(R); var q0 = R.horn.X ? R.horn.q.splice(0) : []; q0.forEach(function (d) { hornSig(R, d); }); hornRunes(R); hornList(R); }
+    if (R.horn) backCheck(R);                          // Bugs-DB 3141: jemand ist beigetreten - Freizeichen aus
     drawTiles(R); drawCtl(R); drawInfo(R);
   }
   // Verbindung zu einem Geraet trennen (hat den Anruf verlassen bzw. Fehler nur auf dieser Verbindung)
@@ -4459,9 +4470,12 @@
       hornAudioRoute(R);
     }, 50);
     if (H.rc) H.rc.adopted(now);                       // Horn-Fix: Erfolg zaehlt erst mit Daten (hornMon: rx)
-    if (!R.since) { R.since = now; stopTone(); }
+    var first = !R.since;
+    if (!R.since) R.since = now;                       // eigenes "verbunden" (anyConn); die Dauer zaehlt ab answered (sinceOf)
+    backCheck(R);                                      // Bugs-DB 3141: Freizeichen erst aus, wenn jemand anderes da ist
     R.connected = true;
     if (R.ui) { R.ui.st.textContent = ''; R.ui.st.hidden = true; }
+    if (first && toneKind === 'back') { R.backSt = R.waiting ? T('Klopft an …') : T('Klingelt bei den anderen …'); status(R, R.backSt); }
     H.note = '';
     hornAudioEls(R, conn); hornMap(R); hornDraw(R); hornRunes(R);
     hornStateOut(R);                                   // P9/P10: neue Kennung am Knoten an alle (Zuordnung ueber Kaskade)

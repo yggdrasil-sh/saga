@@ -1187,6 +1187,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Sandbox-Banner im Admin (2925):** Der Banner sagte, Mitteilungen würden „zurückgehalten“. Tatsächlich verwirft der
   Sandbox-Modus Push-Aufträge (nur Föderation und Webhooks werden zurückgehalten). Der Text sagt das jetzt so, in allen
   Sprachen.
+- **Anrufe: Freizeichen verstummte nach einem Ton (3141):** Bei einem 1:1 über einen Knoten (ab Werk an) ist das
+  Gerät der anrufenden Person schon während des Klingelns mit dem Knoten verbunden. Das galt im Web als „verbunden“, das
+  Freizeichen endete nach etwa einer Sekunde. Jetzt läuft es im Takt (425 Hz, 1 s an, 3 s aus) weiter, bis jemand anderes
+  beitritt, ablehnt oder der Anruf endet; der Puls am Bild und „Klingelt bei den anderen …“ bleiben ebenso. Gleiche
+  Ursache in iOS und Android (eigener Branch in saga-apps). Test `tests/anrufe_freizeichen.py` (Browser, 30 s ohne Annahme).
 - **Testversion: Neulauf eines alten Commits rollt die Server nicht mehr zurück (3287):** Die Action „Testing“ setzt
   `:testing`, `:rc`, `:latest` und `:<major>` (Saga, Gjallarhorn, Relais) nur noch, wenn der Commit der aktuelle Kopf
   von `main` ist. Ein später gestarteter oder von Hand neu angestoßener Lauf für einen älteren Stand baut nur
