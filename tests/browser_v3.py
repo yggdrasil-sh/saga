@@ -5,7 +5,11 @@ tests/browser_x3.js (Reaktionen, Bearbeiten), tests/browser_voice.js (Sprachnach
 Danach: die Chats der beiden sind Stufe 3, Anrufe liefen darin, Nachrichten im v2-Format (sender_handle), und der Server
 hat keinem der beiden den Anmeldenamen des anderen in einem Anruf-Eintrag gezeigt.
 Umgebung wie die Browser-Tests (SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2, PLAYWRIGHT, PLAYWRIGHT_BROWSERS_PATH) plus
-Datenbank ueber db.py. Ohne Playwright/Konten: uebersprungen."""
+Datenbank ueber db.py. Ohne Playwright/Konten: uebersprungen.
+Bugs-DB 3293: browser_calls3.js prueft den direkten Weg (Mesh) und ueberspringt sich bei "Alle Anrufe ueber Knoten"
+(calls.horn_all, ab Werk an). Fuer diesen Teil schaltet die Reihe horn_all gezielt aus (mit Merker horn_all_y) und stellt
+danach die gespeicherte Zeile unveraendert wieder her. Meldet ein JS-Teil trotzdem SKIP, sind die abhaengigen
+DB-Pruefungen sichtbar SKIP (nicht ok) und fuer browser_calls3.js ist das ein FAIL (er sollte laufen)."""
 import json, os, subprocess, sys, time
 
 import auth
@@ -27,6 +31,33 @@ def wipe(a, b):
         # Geraete frueherer Reihen abmelden (jede Reihe startet mit frischen Browsern): sonst ist in all.sh das Geraete-Limit
         # je Konto erreicht (Wiederherstellung 409), und Geraete ohne chat3 halten die Umstellung auf Stufe 3 bis zum Stichtag auf
         c.execute("UPDATE chat_device SET revoked_at=? WHERE uid IN (?,?) AND revoked_at IS NULL", (time.time(), a, b))
+
+
+def calls_raw():
+    """Gespeicherte Zeile calls roh (None = nicht gespeichert, dann gelten die Standardwerte)."""
+    with connect() as c:
+        r = c.execute("SELECT v FROM setting WHERE k=?", ("calls",)).fetchone()
+    return r[0] if r else None
+
+
+def calls_restore(raw):
+    """Zeile calls genau so zuruecksetzen, wie sie vorher war (Geheimnisse bleiben verschluesselt wie gespeichert)."""
+    with connect() as c, c:
+        if raw is None:
+            c.execute("DELETE FROM setting WHERE k=?", ("calls",))
+        else:
+            c.execute("INSERT OR REPLACE INTO setting (k, v) VALUES (?, ?)", ("calls", raw))
+    auth._settings_cache["v"] = None
+    time.sleep(5.6)                                       # Einstellungen im Server-Prozess (Zwischenspeicher 5 s)
+
+
+def horn_all_off():
+    """3293: "Alle Anrufe ueber Knoten" fuer den Mesh-Test aus. Merker horn_all_y, sonst gilt ein gespeichertes false
+    als Altwert von vor Y und damit als an (saga/horn.py horn_all_on)."""
+    cur = dict(auth.settings(fresh=True).get("calls") or {})
+    auth.save_setting("calls", dict(cur, horn_all=False, horn_all_y=True))
+    auth._settings_cache["v"] = None
+    time.sleep(5.6)
 
 
 def trust3(a, b):
@@ -73,12 +104,27 @@ def main():
             time.sleep(5.6)
         for js in [x for x in all_js if not E.get("BV3_JS") or x in E["BV3_JS"].split(",")]:
             wipe(a, b)
-            r = subprocess.run(["node", os.path.join(HERE, js)], capture_output=True, text=True, timeout=900, env=dict(E))
+            mesh = js == "browser_calls3.js"
+            raw = calls_raw() if mesh else None
+            if mesh:
+                horn_all_off()
+            try:
+                r = subprocess.run(["node", os.path.join(HERE, js)], capture_output=True, text=True, timeout=900, env=dict(E))
+            finally:
+                if mesh:
+                    calls_restore(raw)
             last = (r.stdout.strip().splitlines() or ["?"])[-1]
             fails = [x for x in r.stdout.splitlines() if x.startswith("FAIL")]
+            skip = any(x.startswith("SKIP") for x in r.stdout.splitlines())
             ok(f"{js} in Stufe 3: {last}", r.returncode == 0 and not fails, fails[:5] or r.stderr[-500:])
             if r.returncode != 0 or fails:
                 print(r.stdout[-4000:], flush=True)
+            if mesh:
+                ok(f"{js}: Mesh-Test lief mit horn_all aus (kein SKIP)", not skip, last)
+                ok(f"{js}: Einstellung calls danach unveraendert", calls_raw() == raw)
+            if skip:
+                print(f"SKIP {js}: DB-Pruefungen uebersprungen, der JS-Teil hat sich uebersprungen", flush=True)
+                continue
             with connect() as c:
                 chats = c.execute("SELECT DISTINCT ch.id, ch.v, ch.kind FROM chat ch JOIN chat_member m ON m.chat_id=ch.id WHERE m.uid IN (?,?)",
                                   (a, b)).fetchall()
