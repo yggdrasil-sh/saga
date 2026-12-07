@@ -547,6 +547,21 @@ def part_timer(did1):
        len(nach) == 1 and tm and nach[0]["timer_id"] == tm[0]["timer_id"], nach)
 
 
+def part_timer_speicher():
+    """faellig raeumt _gemeldet (FINISHED mit unsicherer Zustellung) nach ZUSTELLUNG_S auf - im Prozess, ohne Verbindung."""
+    from saga import echo_timer
+    x = {"did": -1, "uid": "ec-niemand", "name": "", "sekunden": 1, "ende": 0}
+    mono = time.monotonic()
+    with echo_timer._lock:
+        echo_timer._gemeldet["t_alt-test"] = (x, mono - echo_timer.ZUSTELLUNG_S - 1)
+        echo_timer._gemeldet["t_neu-test"] = (x, mono)
+    echo_timer.faellig()
+    with echo_timer._lock:
+        rest = set(echo_timer._gemeldet)
+        echo_timer._gemeldet.pop("t_neu-test", None)
+    ok(f"faellig raeumt alte _gemeldet-Eintraege, junge bleiben ({sorted(rest)})", "t_alt-test" not in rest and "t_neu-test" in rest, rest)
+
+
 def ant(m, pfad, body=None):
     r = httpx.request(m, f"http://127.0.0.1:{AN_PORT}{pfad}", json=body, timeout=10, trust_env=False)
     return r.json() if r.content else None
@@ -696,6 +711,7 @@ def main():
         part_verwalten(did1, did2)
         part_sprache(did1, did2)
         part_timer(did1)
+        part_timer_speicher()
         time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst
         part_ki_timer(did1)
         part_bremse()

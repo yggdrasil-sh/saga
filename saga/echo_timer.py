@@ -116,11 +116,13 @@ def stoppen(did, name=""):
 
 def faellig():
     """Abgelaufene Timer -> FINISHED an den Dot, status fertig. Nur, wenn der Dot verbunden ist; sonst holt
-    nach_verbindung es nach."""
+    nach_verbindung es nach. Raeumt _gemeldet (aelter als ZUSTELLUNG_S) jede Sekunde mit auf."""
     from saga import echo_sprache
     _laden()
-    now = time.time()
+    now, mono = time.time(), time.monotonic()
     with _lock:
+        for k in [k for k, (_x, t) in _gemeldet.items() if mono - t > ZUSTELLUNG_S]:
+            _gemeldet.pop(k, None)                     # sonst waechst es bei stabilen Verbindungen (nur nach_verbindung raeumte)
         ids = [k for k, x in _laufend.items() if x["ende"] <= now]
     for k in ids:
         with _lock:
