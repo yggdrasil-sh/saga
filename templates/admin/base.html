@@ -31,7 +31,7 @@
 {% endif %}
 <main class="adm-main">
   {% if sandbox and sandbox.on %}<div class="adm-sandbox" role="status"><strong>🧪 {{ _("Sandbox-Modus (SAGA_SANDBOX=1): Dieser Server sendet nichts nach außen.") }}</strong>
-    {{ _("Föderation, Webhooks und Mitteilungen werden zurückgehalten, alle anderen Verbindungen außer Loopback sind gesperrt.") }}
+    {{ _("Föderation und Webhooks werden zurückgehalten, Push-Mitteilungen verworfen, alle anderen Verbindungen außer Loopback sind gesperrt.") }}
     {% if sandbox.allow %}<br>{{ _("Freigegeben (SAGA_SANDBOX_ALLOW):") }} <code>{{ sandbox.allow | join(", ") }}</code>{% endif %}
     {% if sandbox.held %}<br>{{ _("Zurückgehalten: {fed} Föderation, {hook} Webhooks.", fed=sandbox.held.fed, hook=sandbox.held.webhook) }}{% endif %}
     {% if sandbox.blocked %}<br>{{ _("Gesperrte Verbindungen seit dem Start: {n} (zuletzt {target}).", n=sandbox.blocked, target=sandbox.last.target if sandbox.last else "-") }}{% endif %}

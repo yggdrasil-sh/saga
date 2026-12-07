@@ -2362,7 +2362,7 @@
  "Fällt die Stimme von ElevenLabs aus, spricht Piper die Antworten der Echo-Dots auf diesem Server – ohne Internet und ohne Kosten. Ohne Piper bleibt es beim kurzen Fehlerton. Beim Einschalten lädt Saga einmal die deutsche Stimme (Thorsten, etwa 63 MB, frei nutzbar: CC0) in das Datenvolumen.": "หากเสียงจาก ElevenLabs ใช้ไม่ได้ Piper จะอ่านคำตอบของ Echo Dot บนเซิร์ฟเวอร์นี้ โดยไม่ต้องใช้อินเทอร์เน็ตและไม่มีค่าใช้จ่าย หากไม่มี Piper จะได้ยินเพียงเสียงแจ้งข้อผิดพลาดสั้นๆ เมื่อเปิดใช้ Saga จะดาวน์โหลดเสียงภาษาเยอรมันหนึ่งครั้ง (Thorsten ประมาณ 63 MB ใช้ได้อิสระ: CC0) ไปยังโวลุ่มข้อมูล",
  "Föderation": "เฟเดอเรชัน",
  "Föderation einschalten": "เปิดเฟเดอเรชัน",
- "Föderation, Webhooks und Mitteilungen werden zurückgehalten, alle anderen Verbindungen außer Loopback sind gesperrt.": "การเชื่อมต่อแบบสหพันธ์ เว็บฮุก และการแจ้งเตือนถูกพักไว้ การเชื่อมต่ออื่นทั้งหมดยกเว้น loopback ถูกบล็อก",
+ "Föderation und Webhooks werden zurückgehalten, Push-Mitteilungen verworfen, alle anderen Verbindungen außer Loopback sind gesperrt.": "การเชื่อมต่อแบบสหพันธ์และเว็บฮุกถูกพักไว้ การแจ้งเตือนแบบพุชถูกทิ้ง การเชื่อมต่ออื่นทั้งหมดยกเว้น loopback ถูกบล็อก",
  "Führe dies auf dem neuen Server aus (Docker nötig). Das Skript enthält einen <b>einmaligen Kopplungs-Code</b>, gültig bis {time}. Danach ist er wertlos.": "รันสิ่งนี้บนเซิร์ฟเวอร์ใหม่ (ต้องมี Docker) สคริปต์มี <b>รหัสจับคู่แบบใช้ครั้งเดียว</b> ใช้ได้ถึง {time} หลังจากนั้นจะใช้ไม่ได้",
  "Für Admin-Konten ist ein zweiter Faktor vorgeschrieben. Richte jetzt eine Authenticator-App ein – danach geht es direkt in den Admin-Bereich.": "บัญชีผู้ดูแลระบบต้องใช้ปัจจัยที่สอง ตั้งค่าแอป Authenticator ตอนนี้ – จากนั้นจะเข้าสู่ส่วนผู้ดูแลระบบทันที",
  "für alle": "สำหรับทุกคน",

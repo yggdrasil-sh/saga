@@ -1136,6 +1136,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   (`/zustand` im bisherigen Format, alte Displays laufen weiter). Migration 55 fasst bestehende Einträge je Entität
   zusammen, auch zehn Einträge eines Players (Name des ersten, Aktionen vereinigt, nie mehr Rechte als vorher); `PUT …/ha` nimmt das alte Format weiter an.
   Helligkeit und Farbe kann Saga weiterhin nicht schalten.
+- **Sandbox-Banner im Admin (2925):** Der Banner sagte, Mitteilungen würden „zurückgehalten“. Tatsächlich verwirft der
+  Sandbox-Modus Push-Aufträge (nur Föderation und Webhooks werden zurückgehalten). Der Text sagt das jetzt so, in allen
+  Sprachen.
 - **Testversion: Neulauf eines alten Commits rollt die Server nicht mehr zurück (3287):** Die Action „Testing“ setzt
   `:testing`, `:rc`, `:latest` und `:<major>` (Saga, Gjallarhorn, Relais) nur noch, wenn der Commit der aktuelle Kopf
   von `main` ist. Ein später gestarteter oder von Hand neu angestoßener Lauf für einen älteren Stand baut nur

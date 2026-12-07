@@ -2362,7 +2362,7 @@
  "Fällt die Stimme von ElevenLabs aus, spricht Piper die Antworten der Echo-Dots auf diesem Server – ohne Internet und ohne Kosten. Ohne Piper bleibt es beim kurzen Fehlerton. Beim Einschalten lädt Saga einmal die deutsche Stimme (Thorsten, etwa 63 MB, frei nutzbar: CC0) in das Datenvolumen.": "If the ElevenLabs voice fails, Piper speaks the Echo Dot answers on this server – without internet and at no cost. Without Piper you only hear the short error tone. When you switch it on, Saga downloads the German voice once (Thorsten, about 63 MB, free to use: CC0) into the data volume.",
  "Föderation": "Federation",
  "Föderation einschalten": "Turn on federation",
- "Föderation, Webhooks und Mitteilungen werden zurückgehalten, alle anderen Verbindungen außer Loopback sind gesperrt.": "Federation, webhooks and notifications are held back; all other connections except loopback are blocked.",
+ "Föderation und Webhooks werden zurückgehalten, Push-Mitteilungen verworfen, alle anderen Verbindungen außer Loopback sind gesperrt.": "Federation and webhooks are held back, push notifications are discarded; all other connections except loopback are blocked.",
  "Führe dies auf dem neuen Server aus (Docker nötig). Das Skript enthält einen <b>einmaligen Kopplungs-Code</b>, gültig bis {time}. Danach ist er wertlos.": "Run this on the new server (Docker required). The script contains a <b>one-time pairing code</b>, valid until {time}. After that it is worthless.",
  "Für Admin-Konten ist ein zweiter Faktor vorgeschrieben. Richte jetzt eine Authenticator-App ein – danach geht es direkt in den Admin-Bereich.": "A second factor is required for admin accounts. Set up an authenticator app now – then you go straight to the admin area.",
  "für alle": "for everyone",
