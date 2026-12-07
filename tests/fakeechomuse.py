@@ -32,7 +32,10 @@ Steuerung fuer die Reihen (/_fake/..., JSON):
   POST /_fake/runde {device_id, ms?, ton?, abbrechen_nach_ms?, warte_s?}   Sprachrunde wie der Controller: Request(start),
          Ton (16 kHz S16 mono, ms Millisekunden, Sinus wenn ton) in 20-ms-Bloecken, Audio(end=True); wartet auf TTS_END/ERROR/
          RUN_END, holt die Adresse (wie em_tts_audio: Kopf pruefen, 48 kHz mono S16 = Durchreichen), AnnounceFinished.
-         -> {events:[{typ, data}], url, ton:{status, rate, kanaele, bits, bytes, kopf_platzhalter}, fehler, dauer_ms}
+         -> {events:[{typ, data}], url, ton:{status, rate, kanaele, bits, bytes, kopf_platzhalter}, fehler, dauer_ms,
+             zeiten:{audio_ende, tts_end, run_end, erstes_pcm, ton_ende} (ms ab Rundenbeginn)}
+         3260: wie em_esphome holt die Attrappe die Adresse SOFORT bei TTS_END (nicht erst nach RUN_END) und sammelt die
+         Ereignisse dabei weiter; erstes_pcm = erstes Ton-Byte nach dem WAV-Kopf (= erster Block an den Dot).
   POST /_fake/trennen {device_id?}          Sprachverbindung(en) schliessen (Neustart des Controllers)
   POST /_fake/sitzungen_weg                 alle Sitzungs-Tokens ungueltig
   GET  /_fake/zustand                       {devices (wie GET /api/devices), roh: {id: interner Stand (config, sections,
@@ -540,8 +543,10 @@ class Satellit(asyncio.Protocol):
                 return out
             await asyncio.sleep(0)
         self.senden("VoiceAssistantAudio", data=b"", end=True)
+        ms = lambda: int((time.monotonic() - t0) * 1000)  # noqa: E731
+        zeiten = out["zeiten"] = {"audio_ende": ms()}
         ende = time.monotonic() + warte_s
-        tts = None
+        tts, holen = None, None
         while time.monotonic() < ende:
             try:
                 name, f = await asyncio.wait_for(self.ev.get(), max(0.05, ende - time.monotonic()))
@@ -557,11 +562,18 @@ class Satellit(asyncio.Protocol):
             out["events"].append({"typ": f["event_type"], "data": data})
             if f["event_type"] == P.EV_TTS_END:
                 tts = data.get("url", "")
+                zeiten["tts_end"] = ms()
+                if tts and holen is None:
+                    holen = asyncio.ensure_future(_holen(tts, t0))
             if f["event_type"] in (P.EV_RUN_END, P.EV_ERROR):
+                zeiten["run_end"] = ms()
                 break
         if tts:
             out["url"] = tts
-            out["ton"] = await _holen(tts)
+            out["ton"] = await holen
+            for k in ("erstes_pcm", "ton_ende"):
+                if out["ton"].get(k) is not None:
+                    zeiten[k] = out["ton"][k]
         if not self.zu:
             self.senden("VoiceAssistantAnnounceFinished", success=True)
         out["dauer_ms"] = int((time.monotonic() - t0) * 1000)
@@ -576,17 +588,24 @@ class Satellit(asyncio.Protocol):
         return ev
 
 
-async def _holen(url):
-    """Wie em_tts_audio._stream_once: GET, Kopf lesen; 48 kHz mono S16 = Durchreichen, sonst haette der Controller ffmpeg."""
+async def _holen(url, t0=None):
+    """Wie em_tts_audio._stream_once: GET, Kopf lesen; 48 kHz mono S16 = Durchreichen, sonst haette der Controller ffmpeg.
+    t0 (3260): Rundenbeginn - erstes_pcm/ton_ende in ms ab t0."""
     try:
+        erstes = None
         async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), trust_env=False) as c:
             async with c.stream("GET", url) as r:
                 buf = bytearray()
                 async for teil in r.aiter_bytes():
                     buf += teil
+                    if erstes is None and len(buf) > 44:
+                        erstes = time.monotonic()
                     if len(buf) > 50_000_000:
                         break
         d = {"status": r.status_code, "bytes": len(buf), "ctype": r.headers.get("content-type", "")}
+        if t0 is not None:
+            d["erstes_pcm"] = int((erstes - t0) * 1000) if erstes is not None else None
+            d["ton_ende"] = int((time.monotonic() - t0) * 1000)
         if len(buf) >= 44 and buf[:4] == b"RIFF" and buf[8:12] == b"WAVE":
             kan, rate = struct.unpack("<HI", bytes(buf[22:28]))
             bits = struct.unpack("<H", bytes(buf[34:36]))[0]

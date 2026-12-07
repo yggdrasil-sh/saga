@@ -1396,6 +1396,62 @@ async def _haken_antwort(resp):
         d["status"].append(resp.status_code)
 
 
+_SATZ_RX = re.compile(r"[.!?…]+[\"'»«“”„)\]]*\s+")
+_WORT_RX = re.compile(r"(\S+)$")
+
+
+class _Saetze:
+    """3260 (nur Echo): Text-Stuecke einer Modellrunde -> ganze Saetze an bei_satz(text). Ein Satz endet an . ! ? … (auch
+    mit folgendem Anfuehrungszeichen oder Klammer), sobald danach Leerraum kommt - also erst, wenn das naechste Stueck
+    schon da ist. Ein Punkt nach einer Ziffer ("am 3. Mai") oder nach einem Wort aus hoechstens zwei Buchstaben ("z. B.",
+    "ca.") beendet keinen Satz. Was am Ende der Runde uebrig ist, geht nur bei end_turn/max_tokens raus (rest()); vor einem
+    Werkzeugaufruf wird es verworfen (verwerfen()): der letzte Satz eines Vorspanns vor tool_use wird so nie gesprochen
+    (er koennte ein Ergebnis behaupten, bevor das Werkzeug lief)."""
+
+    def __init__(self, bei_satz):
+        self.bei_satz, self.puffer = bei_satz, ""
+
+    def block(self):
+        if self.puffer and not self.puffer[-1].isspace():
+            self.puffer += " "
+
+    def dazu(self, stueck):
+        self.puffer += stueck or ""
+        while True:
+            i = self._grenze()
+            if i is None:
+                return
+            satz, self.puffer = self.puffer[:i].strip(), self.puffer[i:]
+            if satz:
+                self._geben(satz)
+
+    def _grenze(self):
+        p = self.puffer
+        for m in _SATZ_RX.finditer(p):
+            k = m.start()
+            if p[k] == ".":
+                w = _WORT_RX.search(p[:k])
+                w = w.group(1) if w else ""
+                if not w or w[-1].isdigit() or (len(w) <= 2 and w.isalpha()):
+                    continue
+            return m.end()
+        return None
+
+    def rest(self):
+        satz, self.puffer = self.puffer.strip(), ""
+        if satz:
+            self._geben(satz)
+
+    def verwerfen(self):
+        self.puffer = ""
+
+    def _geben(self, satz):
+        try:
+            self.bei_satz(satz)
+        except Exception as ex:  # noqa: BLE001 - der Ton darf die Antwort nie kippen
+            print(f"raum_ki: Satz weitergeben {_fehlerort(ex)}", flush=True)
+
+
 def _mess_neu():
     return {"versuche": 0, "status": [], "erstes": None, "text": None}
 
@@ -1552,8 +1608,10 @@ def _text_von(content):
     return " ".join(b.get("text", "").strip() for b in content if b.get("type") == "text" and b.get("text")).strip()
 
 
-async def sprechen(dev, b):
-    """Kern von POST /api/raum/v1/sprache (auch fuer Tests im Prozess) -> JSONResponse."""
+async def sprechen(dev, b, bei_satz=None):
+    """Kern von POST /api/raum/v1/sprache (auch fuer Tests im Prozess) -> JSONResponse. bei_satz (3260, nur Echo:
+    saga/echo_sprache.py): fn(text, fuell=False) bekommt jeden fertigen Satz der Modellantwort, waehrend sie entsteht
+    (_Saetze) - die Antwort selbst ("sagen") bleibt wie ohne. Nie beim Schnellweg."""
     text = b.get("text")
     if not isinstance(text, str) or not _line(text, TEXT_MAX + 1):
         return _antwort(400, {"error": t("leere Anfrage"), "code": CODE_TEXT})
@@ -1618,7 +1676,7 @@ async def sprechen(dev, b):
         # 3145: ein klarer An/Aus-Satz, den der Schnellweg nicht eindeutig aufloesen konnte (mehrdeutig, kein Name) -
         # die KI waehlt nur noch das Ziel, die Bestaetigung kommt ohne zweite Modellrunde
         ha_absicht = absicht if isinstance(absicht, dict) and absicht.get("art") == "ha" else None
-        return await _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle, roh, nachlesen, ha_absicht, t_an)
+        return await _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle, roh, nachlesen, ha_absicht, t_an, bei_satz)
     finally:
         with _rate_lock:
             _laeuft.discard(dev["id"])
@@ -1681,7 +1739,7 @@ def _ha_kurz(lg, ha_absicht, calls, ergebnisse, text):
 
 
 async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", roh=None, nachlesen=False, ha_absicht=None,
-                    t_an=None):
+                    t_an=None, bei_satz=None):
     uid, eigen = dev["uid"], quelle == "eigen"
     t_an = time.monotonic() if t_an is None else t_an
     t_runden, t_ha = [], []
@@ -1731,7 +1789,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                 mess, t_r = _mess_neu(), time.monotonic()
                 kw = dict(model=model, max_tokens=MAX_TOKENS_KARTE if nachlesen else MAX_TOKENS, system=system, tools=tools,
                           messages=verlauf + neu, output_config={"effort": "low"}, timeout=min(TIMEOUT_S, rest))
-                resp = await asyncio.wait_for(_runde(client, kw, mess), timeout=rest)
+                saetze = _Saetze(bei_satz) if bei_satz is not None else None
+                resp = await asyncio.wait_for(_runde(client, kw, mess, saetze), timeout=rest)
                 _runde_log(dev["id"], runde + 1, model, time.monotonic() - t_r, mess, resp)
                 mess = None
                 t_runden.append(UHR() - t0 - sum(t_runden) - sum(t_ha))
@@ -1744,6 +1803,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                     await run_in_threadpool(tokens_buchen, uid, day, getattr(resp, "usage", None))
                 content = [blk.to_dict(mode="json") for blk in resp.content]
                 sr = resp.stop_reason
+                if saetze is not None:              # 3260: letzter Satz nur bei einer Antwort, nie vor einem Werkzeugaufruf
+                    saetze.rest() if sr in ("end_turn", "max_tokens") else saetze.verwerfen()
                 if sr == "tool_use":
                     calls = [blk for blk in content if blk.get("type") == "tool_use"]
                     if not calls:

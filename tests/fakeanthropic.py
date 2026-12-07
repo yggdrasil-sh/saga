@@ -15,7 +15,8 @@ Strom (3260): fragt der Client mit "stream": true (raum_ki seit 3260 immer), kom
 (message_start, je Block content_block_start/delta/stop, message_delta, message_stop) - zusammengesetzt byte-gleich mit dem,
 was die Attrappe als geliefert merkt. Zeiten je Eintrag (Feldtest-nah): "erstes_s" (vor dem ersten Block), "denken_s" (im
 thinking-Block), "tokens_s" (Text-Tokens je Sekunde, ein Token = 4 Zeichen; Standard: ohne Pause). "abbruch_nach": nach so
-vielen Zeichen Text ein error-Ereignis (overloaded_error) mitten im Strom, danach Ende.
+vielen Zeichen Text ein error-Ereignis (overloaded_error) mitten im Strom, danach Ende. Ohne "stream" wartet die Attrappe
+dieselbe Zeit am Stueck (Vergleich mit dem Stand vor 3260).
 Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
   - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
     tool_choice fehlt oder auto; max_tokens >= 1024; anthropic-version == VERSION; Schluessel stimmt (sonst 401); genau
@@ -243,6 +244,10 @@ class H(BaseHTTPRequestHandler):
             msg["stop_details"] = {"type": "refusal", "category": None, "explanation": None}
         if body.get("stream") is True:
             return self._strom(msg, item)
+        # ohne Strom (Stand vor 3260, Vorher-Messung): dieselben Zeiten am Stueck vor der Antwort
+        n_txt = sum(len(b.get("text") or "") for b in content if b.get("type") == "text")
+        time.sleep(float(item.get("erstes_s") or 0) + float(item.get("denken_s") or 0)
+                   + (n_txt / 4 / float(item["tokens_s"]) if item.get("tokens_s") else 0))
         self._json(200, msg)
 
     def _sse(self, typ, d):

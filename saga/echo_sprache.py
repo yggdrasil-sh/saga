@@ -30,7 +30,14 @@ Eine Runde (der Controller beginnt sie nach dem Wake Word):
   hoechstens raum_ki.GESPRAECH_S her ist - jedes neue Weckwort beginnt ein neues Gespraech (wie der Folgemodus am Display).
 Nichts von Ton oder Text landet im Log; Zeilen nennen nur Geraet (Raumgeraet-ID), Zustand und Codes. Je Runde eine Messzeile
 "echo-sprache: geraet=<id> zeiten audio_ende=<ms ab Rundenbeginn> stt=<ms> ki=<ms> ton_url=<ms ab Rundenbeginn>" (fehlende
-Punkte entfallen); den Abruf des Tons misst saga/echo_ton.py ("echo-ton: ... abruf_ms erstes_byte_ms")."""
+Punkte entfallen); den Abruf des Tons misst saga/echo_ton.py ("echo-ton: ... abruf_ms erstes_byte_ms").
+Antwort Satz fuer Satz (3260, Latenz): raum_ki.sprechen bekommt bei_satz. Beim ersten fertigen Satz der KI gehen STT_END,
+INTENT_START, TTS_START{erster Satz} und TTS_END{url} sofort raus (url = echo_ton.adresse_strom); der Controller holt und
+spielt ab, waehrend die KI noch schreibt (er spielt auf TTS_END, ohne auf INTENT_END zu warten - em_esphome). Der erste Satz
+geht sofort an ElevenLabs, der Rest (aus "sagen") als zweiter Abschnitt, sobald die Antwort fertig ist; danach
+INTENT_END{continue_conversation} und RUN_END, beides vor dem Ende des Tons. Ist "sagen" kein Fortsetzen des Gesagten
+(Standardsatz nach refusal oder Fehler, Timer-Grenze), kommt es ganz als Abschluss. Kommt kein Satz (Schnellweg, Fehler
+vor dem ersten Satz), bleibt alles wie vorher (eine Adresse fuer den ganzen Text)."""
 import asyncio
 import contextlib
 import json
@@ -260,6 +267,9 @@ class _Runde:
         self.geduckt = False
         self.t0 = time.monotonic()
         self.z = {}                                   # Messpunkte der Runde (ms), eine Logzeile "zeiten" am Ende
+        self.strom = None                             # 3260: echo_ton.Strom, sobald der erste Satz der KI da ist
+        self.gesagt = ""                              # 3260: schon an den Strom gegebener Anfang der Antwort
+        self.stt, self.sprache = "", "de"
         v.ereignis(P.EV_RUN_START)
         v.ereignis(P.EV_STT_START)
         self.task = asyncio.ensure_future(self._arbeit())
@@ -325,6 +335,34 @@ class _Runde:
         self.z["ton_url"] = self._ms()
         self._zeiten()
 
+    def _satz(self, text, fuell=False):
+        """3260: fertiger Satz aus der laufenden KI-Antwort (raum_ki bei_satz). Beim ersten: Strom-Adresse und die Ereignisse
+        bis TTS_END sofort. Der erste Satz der Antwort (und ein Fuellsatz) geht sofort in den Strom, weitere kommen am Ende
+        mit dem Rest von "sagen"."""
+        from saga import echo_ton
+        if self.strom is None:
+            url, self.strom = echo_ton.adresse_strom(self.dev, self.id)
+            v = self.v
+            v.ereignis(P.EV_STT_END, text=self.stt)
+            v.ereignis(P.EV_INTENT_START)
+            v.ereignis(P.EV_TTS_START, text=text)
+            v.ereignis(P.EV_TTS_END, url=url)
+            self.z["ton_url"] = self._ms()
+        if fuell:
+            self.strom.dazu(text)
+        elif not self.gesagt:
+            self.gesagt = text
+            self.strom.dazu(text)
+
+    def _strom_schluss(self, sagen, gid="", weiter=False):
+        """3260: Antwort fertig - INTENT_END und RUN_END (vor dem Ende des Tons), dann der Rest in den Strom und Schluss."""
+        v = self.v
+        v.ereignis(P.EV_INTENT_END, conversation_id=gid or "", continue_conversation="1" if weiter else "0")
+        v.ereignis(P.EV_RUN_END)
+        self.strom.dazu(_rest(self.gesagt, sagen))
+        self.strom.ende()
+        self._zeiten()
+
     async def _arbeit(self):
         try:
             await self._ablauf()
@@ -333,7 +371,10 @@ class _Runde:
         except Exception as ex:  # noqa: BLE001 - nie Inhalte ins Log
             print(f"echo-sprache: geraet={self.v.did} runde {type(ex).__name__}", flush=True)
             with contextlib.suppress(Exception):
-                self._sagen("", "de", art="fehler")
+                if self.strom is not None:            # 3260: es wird schon gesprochen - sauber abschliessen, kein Fehlerton
+                    self._strom_schluss("")
+                else:
+                    self._sagen("", "de", art="fehler")
         finally:
             self.pcm[:] = b""
 
@@ -407,7 +448,8 @@ class _Runde:
             self._sagen("", sprache, art="fehler", stt=text)
             return
         t_ki = time.monotonic()
-        resp = await raum_ki.sprechen(dev, {"text": text, "sprache": sprache, "gespraech": gid, "kann": []})
+        self.stt, self.sprache = text, sprache
+        resp = await raum_ki.sprechen(dev, {"text": text, "sprache": sprache, "gespraech": gid, "kann": []}, bei_satz=self._satz)
         self.z["ki"] = self._ms(t_ki)
         try:
             b = json.loads(bytes(resp.body))
@@ -429,8 +471,20 @@ class _Runde:
                     print(f"echo-sprache: geraet={did} timer nicht gestellt", flush=True)
                     sagen = raum_ki._in_sprache(sprache, lambda: t("Höchstens drei Timer auf einmal."))
         print(f"echo-sprache: geraet={did} runde status={resp.status_code} ms={int((time.monotonic() - self.t0) * 1000)}", flush=True)
+        if self.strom is not None:
+            self._strom_schluss(sagen, gid or "", bool(b.get("weiter_zuhoeren")))
+            return
         self._sagen(sagen, sprache, gid=gid or "", weiter=bool(b.get("weiter_zuhoeren")),
                     art="stimme" if sagen.strip() else "fehler", stt=text)
+
+
+def _rest(gesagt, sagen):
+    """3260: was nach dem schon gesprochenen Anfang noch zu sagen ist. Beginnt "sagen" (Leerraum vereinheitlicht) mit dem
+    Gesagten -> der Rest; sonst (Standardsatz nach refusal oder Fehler, Timer-Grenze) "sagen" ganz als Abschluss."""
+    g, s = " ".join((gesagt or "").split()), " ".join((sagen or "").split())
+    if g and s.startswith(g):
+        return s[len(g):].strip()
+    return s
 
 
 # --- Verbindungen verwalten ----------------------------------------------------------------------------------------------

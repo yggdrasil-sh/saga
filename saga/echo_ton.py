@@ -18,7 +18,16 @@ nicht geladen), bleibt der Fehlerton. Reihenfolge: ElevenLabs -> Piper -> Fehler
 Fehlerton (kein Text).
 Ton und Text landen nie im Log oder auf der Platte; die Logzeile von raum_stimme nennt nur Zahlen und Codes. Dazu je Abruf
 eine Messzeile "echo-ton: geraet=<id> stimme|fehlerton abruf_ms=<Adresse ausgegeben -> Abruf> erstes_byte_ms=<Abruf -> erstes
-Stueck der Stimme bereit>" (Feldtest)."""
+Stueck der Stimme bereit>" (Feldtest).
+Antwort als Strom (3260, Latenz, nur Echo): adresse_strom() gibt die Adresse schon beim ersten fertigen Satz der KI aus;
+die Saetze kommen danach als Abschnitte (Strom.dazu, Strom.ende). Ein Erzeuger holt je Abschnitt ElevenLabs (Schluessel,
+Zaehler je Abschnitt, Grenze und Platz wie _stimme) und legt den Ton in eine Schlange - er startet sofort, also parallel
+zum Abruf durch den Controller. Der Abruf liefert WAV_KOPF und dann den Ton, sobald er da ist; zwischen zwei Abschnitten
+stockt der Strom. Das haelt der Controller aus (em_esphome._stream_tts_audio_once: sock_read 60 s, ein Lautsprecher-Strom
+je Antwort; laeuft der Puffer des Dots leer, spielt er Stille und zaehlt einen Unterlauf, die Antwort geht weiter - so
+wie bei Home Assistant zwischen zwei Saetzen, em_earlytts). Keine Stille-Bloecke: sie wuerden echten Ton nach hinten
+schieben. Fehlerton nur, wenn der ERSTE Abschnitt scheitert; ein spaeterer endet still (es wurde schon gesprochen). Hier
+dockt eine Ersatzstimme (Piper) je Abschnitt an: Strom._ersatz."""
 import asyncio
 import math
 import secrets
@@ -44,8 +53,11 @@ WAV_KOPF = (b"RIFF" + b"\xff\xff\xff\xff" + b"WAVE" + b"fmt " + struct.pack("<IH
             + b"data" + b"\xff\xff\xff\xff")
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
+STROM_MAX_S = 75.0                      # 3260: Strom hoechstens so lange offen (KI raum_ki.GESAMT_S + Ton)
+
 _lock = threading.Lock()
-_offen = {}                             # token -> {did, uid, text, art, bis, runde}
+_offen = {}                             # token -> {did, uid, text, art, bis, runde} (art "strom": dazu "strom")
+_stroeme = {}                           # 3260: (did, runde) -> Strom, bis der Erzeuger fertig ist (verwerfen bricht ab)
 _rate = {}
 
 
@@ -83,10 +95,14 @@ def adresse(dev, text, runde, sprache="de", art="stimme"):
 
 
 def verwerfen(did, runde=None):
-    """Offene Adressen eines Geraets (bzw. einer Runde) ungueltig machen - Abbruch der Runde (Barge-in)."""
+    """Offene Adressen eines Geraets (bzw. einer Runde) ungueltig machen - Abbruch der Runde (Barge-in). 3260: laufende
+    Stroeme dieser Runde enden (auch schon abgerufene: der Ton bricht ab)."""
     with _lock:
         for k in [k for k, v in _offen.items() if v["did"] == did and (runde is None or v["runde"] == runde)]:
             _offen.pop(k, None)
+        weg = [v for (d, r), v in _stroeme.items() if d == did and (runde is None or r == runde)]
+    for st in weg:
+        st.abbrechen()
 
 
 def _nehmen(tok):
@@ -155,6 +171,8 @@ async def api_ton(name: str, request: Request):
         return _nicht_gefunden()
     _bremse(ip)                                    # gezaehlt, aber nie abgewiesen: das Token ist schon verbraucht (Pruefung N2)
     e["t_abruf"] = time.monotonic()
+    if e["art"] == "strom":
+        return _strom_antwort(e)
     if e["art"] != "stimme" or not e["text"].strip():
         _messen(e, "fehlerton")
         return _wav(FEHLERTON)
@@ -246,3 +264,164 @@ async def _stimme(e):
             offen.schliessen()
             raum_stimme._log(did, len(text), erst_ms, round((time.monotonic() - t0) * 1000), 200)
     return StreamingResponse(strom(), media_type="audio/wav", headers=_NO_STORE)
+
+
+# --- 3260: Antwort als Strom (Satz fuer Satz, nur Echo) -----------------------------------------------------------------------
+def adresse_strom(dev, runde):
+    """Einmal-Adresse fuer eine Antwort, die noch entsteht -> (url, Strom). Der Strom erzeugt sofort; ohne Abruf innerhalb
+    GUELTIG_S bricht er ab."""
+    st = Strom(dev, runde)
+    tok = secrets.token_urlsafe(16)
+    now = time.monotonic()
+    with _lock:
+        for k in [k for k, v in _offen.items() if v["bis"] < now]:
+            v = _offen.pop(k, None)
+            if v and v.get("strom") is not None:
+                v["strom"].abbrechen()
+        while len(_offen) >= MAX_OFFEN:
+            v = _offen.pop(next(iter(_offen)))
+            if v.get("strom") is not None:
+                v["strom"].abbrechen()
+        _offen[tok] = {"did": dev["id"], "uid": dev["uid"], "text": "", "art": "strom", "strom": st, "bis": now + GUELTIG_S,
+                       "runde": runde, "t": now}
+        _stroeme[(dev["id"], runde)] = st
+    return f"{echo.basis_ton()}{PFAD}{tok}.wav", st
+
+
+class Strom:
+    """Antwort-Ton in Abschnitten, waehrend die KI noch schreibt (siehe Kopf der Datei). dazu(text) haengt einen Abschnitt
+    an, ende() schliesst ab, abbrechen() beendet alles sofort. ton: Schlange mit PCM 48 kHz (bytes), None = Ende."""
+
+    def __init__(self, dev, runde):
+        self.did, self.uid, self.runde = dev["id"], dev["uid"], runde
+        self.texte, self.ton = asyncio.Queue(), asyncio.Queue()
+        self.t = time.monotonic()
+        self.gesprochen = False
+        self.abgeholt = False
+        self.task = asyncio.ensure_future(self._erzeugen())
+        self._verfall = asyncio.get_running_loop().call_later(GUELTIG_S, self._verfallen)
+
+    def dazu(self, text):
+        if isinstance(text, str) and text.strip():
+            self.texte.put_nowait(text.strip()[:raum_stimme.TEXT_MAX])
+
+    def ende(self):
+        self.texte.put_nowait(None)
+
+    def abbrechen(self):
+        self._verfall.cancel()
+        if not self.task.done():
+            self.task.cancel()
+
+    def _verfallen(self):
+        if not self.abgeholt:
+            self.abbrechen()
+
+    def _legen(self, pcm):
+        if pcm:
+            self.gesprochen = True
+            self.ton.put_nowait(pcm)
+
+    async def _erzeugen(self):
+        ende = self.t + STROM_MAX_S
+        try:
+            while True:
+                try:
+                    text = await asyncio.wait_for(self.texte.get(), max(0.1, ende - time.monotonic()))
+                except asyncio.TimeoutError:
+                    print(f"echo-ton: geraet={self.did} strom ohne Ende", flush=True)
+                    break
+                if text is None:
+                    break
+                if not await self._abschnitt(text, ende):
+                    if not self.gesprochen:
+                        await self._ersatz(text)
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception as ex:  # noqa: BLE001 - nie Inhalte ins Log
+            print(f"echo-ton: geraet={self.did} strom {type(ex).__name__}", flush=True)
+        finally:
+            self.ton.put_nowait(None)
+            with _lock:
+                if _stroeme.get((self.did, self.runde)) is self:
+                    _stroeme.pop((self.did, self.runde), None)
+
+    async def _ersatz(self, text):
+        """Erster Abschnitt ohne Ton von ElevenLabs: Fehlerton. Hier dockt die Ersatzstimme (Piper, 3261) an."""
+        self._legen(FEHLERTON)
+
+    async def _abschnitt(self, text, ende):
+        """Einen Abschnitt ueber ElevenLabs holen und als 48 kHz in die Schlange legen -> True, wenn Ton kam."""
+        did, uid = self.did, self.uid
+        k = await run_in_threadpool(raum_stimme.konto, uid)
+        if not k["key"]:
+            return False
+        z = await run_in_threadpool(raum_stimme.zaehler, uid)
+        if raum_stimme._voll(k, z, len(text)):
+            await run_in_threadpool(raum_stimme._fehler_merken, uid, "grenze")
+            return False
+        if not raum_stimme._belegen(did):
+            return False
+        t0 = time.monotonic()
+        try:
+            offen, it, erst = await run_in_threadpool(raum_stimme._oeffnen, did, k["key"], k["voice_id"], text, QUELL_RATE)
+        except raum_stimme._Fehler as ex:                    # _oeffnen hat den Platz schon freigegeben
+            ms = round((time.monotonic() - t0) * 1000)
+            raum_stimme._log(did, len(text), ms, ms, ex.status, ex)
+            await run_in_threadpool(raum_stimme._fehler_merken, uid, ex.code)
+            return False
+        erst_ms = round((time.monotonic() - t0) * 1000)
+        try:
+            await run_in_threadpool(raum_stimme._zaehlen, uid, len(text))   # je Abschnitt, sobald ElevenLabs liefert
+        except Exception:  # noqa: BLE001
+            print(f"echo-ton: geraet={did} zaehlen fehlgeschlagen", flush=True)
+        gesamt, rest = len(erst), (None, b"")
+        try:
+            teil, rest = verdoppeln(erst, rest)
+            self._legen(teil)
+            while time.monotonic() < ende and not offen.zu:
+                ch = await run_in_threadpool(raum_stimme._weiter, it)
+                if ch is None:
+                    break
+                gesamt += len(ch)
+                if gesamt > raum_stimme.ANTWORT_MAX:
+                    break
+                teil, rest = verdoppeln(ch, rest)
+                self._legen(teil)
+            if rest[0] is not None:
+                self._legen(struct.pack("<hh", rest[0], rest[0]))
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - Abbruch mitten im Ton: das Gesagte bleibt kurz
+            pass
+        finally:
+            offen.schliessen()
+            raum_stimme._log(did, len(text), erst_ms, round((time.monotonic() - t0) * 1000), 200)
+        return True
+
+
+def _strom_antwort(e):
+    """Abruf einer Strom-Adresse: WAV-Kopf sofort, dann der Ton, sobald er da ist. Messzeile beim ersten Ton
+    (erstes_byte_ms = Abruf -> erstes Stueck; 0, wenn es schon vor dem Abruf bereitlag)."""
+    st = e["strom"]
+    st.abgeholt = True
+    st._verfall.cancel()
+
+    async def gen():
+        erst = True
+        try:
+            yield WAV_KOPF
+            while True:
+                ch = await st.ton.get()
+                if ch is None:
+                    break
+                if erst:
+                    erst = False
+                    _messen(e, "strom")
+                yield ch
+            if erst:
+                _messen(e, "strom_leer")
+        finally:
+            st.abbrechen()
+    return StreamingResponse(gen(), media_type="audio/wav", headers=_NO_STORE)
