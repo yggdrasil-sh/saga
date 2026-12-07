@@ -3703,6 +3703,9 @@ p.hk-rd-warn{color:var(--warn)}
 .hk-rd-pill{flex:none;font-size:var(--fs-sm);font-weight:600;padding:.12rem .6rem;border-radius:var(--r-pill);border:1px solid currentColor}
 .hk-rd-pill.on{color:var(--ok)}
 .hk-rd-pill.off{color:var(--down)}
+.hk-rd-echo-steps{margin:.3rem 0 .6rem;padding-left:1.3rem}
+.hk-rd-echo-steps li{margin:.15rem 0}
+.hk-rd-echo .hk-field>small,.hk-rd-echo-cfg .hk-field>small,.hk-rd-echo-cfg .hk-field>output{grid-column:1/-1;color:var(--muted);font-size:var(--fs-sm)}   /* Hinweise und Wert ueber die ganze Breite, nicht in die Beschriftungsspalte */
 .hk-rd-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.3rem .9rem;margin:.55rem 0 .3rem}
 .hk-rd-meta>div{min-width:0}
 .hk-rd-meta dt{font-size:var(--fs-sm);color:var(--muted)}

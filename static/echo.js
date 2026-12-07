@@ -36,28 +36,46 @@
 
   function laden() { return api('GET', '/api/settings/echo').catch(function () { return null; }); }
 
+  // Kurzform der Seriennummer fuer Saetze und Titel: "G0…1234"
+  function kurz(id) { id = String(id || ''); return id.length > 8 ? id.slice(0, 2) + '…' + id.slice(-4) : id; }
+  function seit(sec) { return HK.relTime ? HK.relTime(sec - Date.now() / 1000) : new Date(sec * 1000).toLocaleString(window.SAGA_LOCALE || undefined); }
+
+  // Hinweis ueber den Karten (Controller nicht erreichbar bzw. Konto ohne Admin-Rechte) - einmal, nicht je Karte doppelt
+  function banner(box, d) {
+    if (!d || !d.eingerichtet) return;
+    var txt = '';
+    if (d.fehler) txt = d.fehler.meldung + ' ' + T('Der Stand der Echos ist deshalb gerade nicht aktuell; Freigeben und Einstellungen gehen wieder, sobald er erreichbar ist.');
+    else if (!d.rolle_ok) txt = T('Das Controller-Konto hat keine Admin-Rechte – Freigeben und Einstellungen gehen erst, wenn der Admin das ändert.');
+    if (!txt || !(d.darf || (d.geraete || []).length)) return;
+    var w = el('div', 'hk-rd-note hk-rd-warn hk-rd-echo-banner'); w.setAttribute('role', 'status'); w.appendChild(el('p', null, txt)); box.appendChild(w);
+  }
+
   // --- Wartende Echos (freigeben bzw. uebernehmen) -----------------------------------------------------------------------
   function wartend(box, d, reload) {
     if (!d || !d.eingerichtet) return;
     var sec = el('section', 'hk-rd-echo'); sec.setAttribute('aria-label', T('Echo-Dots'));
     sec.appendChild(el('h4', null, T('Echo-Dots')));
-    if (d.fehler) sec.appendChild(el('p', 'hk-hint hk-rd-warn', T('Der EchoMuse-Controller ist gerade nicht erreichbar: {err}', { err: d.fehler.meldung })));
-    else if (!d.rolle_ok) sec.appendChild(el('p', 'hk-hint hk-rd-warn', T('Das Controller-Konto hat keine Admin-Rechte – Freigeben und Einstellungen gehen erst, wenn der Admin das ändert.')));
     if (!d.darf) { box.appendChild(sec); sec.appendChild(el('p', 'hk-hint', T('Echo-Dots freigeben dürfen nur Konten, die Raumdisplays koppeln dürfen.'))); return; }
+    var an = el('ol', 'hk-hint hk-rd-echo-steps');
+    [T('Echo im EchoMuse-Controller einrichten (USB-Assistent).'), T('Hier den Raum eintragen und den Echo freigeben.'), T('Das Aktivierungswort sagen – fertig.')]
+      .forEach(function (x) { an.appendChild(el('li', null, x)); });
+    sec.appendChild(an);
     if (!d.wartend.length) {
-      sec.appendChild(el('p', 'hk-hint', T('Kein Echo wartet. Ein neuer Echo-Dot mit EchoMuse-Firmware erscheint hier, sobald er sich beim Controller meldet.')));
+      sec.appendChild(el('p', 'hk-hint', d.controller_ok ? T('Kein Echo wartet. Ein neuer Echo-Dot mit EchoMuse-Firmware erscheint hier, sobald er sich beim Controller meldet.')
+        : T('Ob ein Echo wartet, lässt sich gerade nicht sagen (der Controller antwortet nicht).')));
       box.appendChild(sec); return;
     }
     d.wartend.forEach(function (w) {
       var c = el('article', 'hk-rd-card'); c.setAttribute('aria-label', w.label || w.controller_id);
       var head = el('div', 'hk-rd-head'), tt = el('div', 'hk-rd-title');
-      tt.appendChild(el('h4', null, w.label || T('Neuer Echo'))); head.appendChild(tt);
+      tt.appendChild(el('h4', null, w.label || T('Neuer Echo {id}', { id: kurz(w.controller_id) }))); head.appendChild(tt);
       var pill = el('span', 'hk-rd-pill ' + (w.online ? 'on' : 'off'), w.online ? T('Online') : T('Offline')); head.appendChild(pill);
       c.appendChild(head);
       var meta = el('dl', 'hk-rd-meta');
       function row(k, v) { var x = el('div'); x.appendChild(el('dt', null, k)); x.appendChild(el('dd', null, v)); meta.appendChild(x); }
       row(T('Seriennummer'), w.controller_id); row(T('Firmware'), w.firmware || '–'); row(T('Adresse'), w.ip || '–');
-      row(T('Beim Controller'), w.freigegeben ? T('freigegeben, in Saga noch keinem Konto zugeordnet') : T('wartet auf Freigabe'));
+      if (w.seit) row(T('Wartet seit'), seit(w.seit));
+      row(T('Beim Controller'), w.freigegeben ? T('schon freigegeben – noch keinem Saga-Konto zugeordnet') : T('wartet auf Freigabe'));
       c.appendChild(meta);
       var rm = text(w.label, 60, T('z. B. Küche')), nm = text('', 60, '');
       c.appendChild(field(T('Raum'), rm)); c.appendChild(field(T('Eigener Name (optional)'), nm, T('Nur nötig bei mehreren Geräten im selben Raum.')));
@@ -66,8 +84,9 @@
       c.appendChild(act); c.appendChild(msg);
       ok.addEventListener('click', function () {
         if (!rm.value.trim() && !nm.value.trim()) { status(msg, T('Bitte einen Raum angeben.'), 'err'); rm.focus(); return; }
+        var wohin = T('Echo {id} wird deinem Konto „{konto}“ zugeordnet, Raum „{raum}“.', { id: kurz(w.controller_id), konto: d.konto_name || '', raum: rm.value.trim() || nm.value.trim() });
         HK.ask({ title: w.freigegeben ? T('Echo übernehmen?') : T('Echo freigeben?'), ok: w.freigegeben ? T('Übernehmen') : T('Freigeben'),
-                 text: d.hinweis + ' ' + T('Der Echo gehört dann zu deinem Konto und nutzt deine Freigaben, deinen Assistenten und dein Kontingent.') }).then(function (yes) {
+                 text: wohin + ' ' + d.hinweis + ' ' + T('Der Echo gehört dann zu deinem Konto und nutzt deine Freigaben, deinen Assistenten und dein Kontingent.') }).then(function (yes) {
           if (!yes) return;
           ok.disabled = true; status(msg, '');
           api('POST', '/api/settings/echo/freigeben', { controller_id: w.controller_id, raum: rm.value, name: nm.value }).then(function () { reload(); },
@@ -80,23 +99,43 @@
   }
 
   // --- Block "Echo" in der Karte eines Echo-Raumgeraets --------------------------------------------------------------------
-  function karte(box, did, info, d) {
+  function karte(box, did, info, d, reload) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     box.textContent = '';
     if (!info) { box.appendChild(el('p', 'hk-hint', T('Der EchoMuse-Controller ist nicht eingerichtet oder nicht erreichbar.'))); return; }
+    // Zustand beim Controller: nicht erreichbar (Stand unbekannt) | dort ganz unbekannt | wartet wieder auf Freigabe | in Ordnung
+    var weg = info.controller_ok === false, unbekannt = !weg && !info.bekannt, zurueck = !weg && info.bekannt && info.approved === false;
     var meta = el('dl', 'hk-rd-meta');
     function row(k, v) { var x = el('div'); x.appendChild(el('dt', null, k)); x.appendChild(el('dd', null, v)); meta.appendChild(x); }
     row(T('Seriennummer'), info.controller_id);
-    if (!info.bekannt) row(T('Beim Controller'), T('unbekannt – der Echo wurde dort gelöscht'));
+    if (weg) row(T('Beim Controller'), T('nicht erreichbar – Stand unbekannt'));
+    else if (unbekannt) row(T('Beim Controller'), T('dort nicht mehr bekannt (gelöscht)'));
+    else if (zurueck) { row(T('Beim Controller'), T('wartet auf Freigabe (dort gelöscht oder zurückgesetzt)')); row(T('Firmware'), info.firmware || '–'); }
     else {
       row(T('Beim Controller'), info.online ? T('online') : T('offline'));
       row(T('Firmware'), info.firmware || '–');
     }
-    row(T('Sprache über Saga'), zustandText(info.sprache && info.sprache.zustand));
+    if (zurueck) row(T('Sprache über Saga'), T('erst nach erneuter Freigabe'));
+    else row(T('Sprache über Saga'), weg ? T('Letzter Stand: {x}', { x: zustandText(info.sprache && info.sprache.zustand) }) : zustandText(info.sprache && info.sprache.zustand));
     box.appendChild(meta);
-    box.appendChild(el('p', 'hk-hint', T('Die Antworten spricht ElevenLabs mit dem Schlüssel unter „Stimme“. Ohne Schlüssel oder bei einem Fehler hörst du nur einen kurzen Hinweiston.')));
+    if (weg) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Der Controller antwortet nicht. Einstellungen gehen erst wieder, wenn er erreichbar ist; deine Zuordnung in Saga bleibt.')));
+    else if (unbekannt) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Der Controller kennt diesen Echo nicht mehr. Sobald er sich dort wieder meldet, kannst du ihn hier erneut freigeben; Raum und Einstellungen in Saga bleiben.')));
+    else if (zurueck) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Dieser Echo wurde beim Controller gelöscht oder zurückgesetzt und wartet dort wieder auf Freigabe. „Erneut freigeben“ gibt ihn mit dem bisherigen Namen frei; Raum und Einstellungen in Saga bleiben.')));
+    else box.appendChild(el('p', 'hk-hint', T('Die Antworten spricht ElevenLabs mit dem Schlüssel unter „Stimme“. Ohne Schlüssel oder bei einem Fehler hörst du nur einen kurzen Hinweiston.')));
     var act = actions();
-    if (info.kopplung_angefragt) {
+    if (zurueck) {
+      var er = btn(T('Erneut freigeben'), 'btn-primary'); act.appendChild(er);
+      er.addEventListener('click', function () {
+        er.disabled = true; status(msg, '');
+        api('POST', '/api/settings/echo/' + did + '/freigeben').then(function () {
+          return laden().then(function (nd) {
+            var neu = nd && (nd.geraete || []).filter(function (x) { return x.id === did; })[0];
+            if (neu) karte(box, did, neu, nd, reload); else if (reload) reload();
+          });
+        }, function (e) { er.disabled = false; status(msg, errText(e), 'err'); });
+      });
+    }
+    if (info.kopplung_angefragt && !weg) {
       var kp = btn(T('Kopplung bestätigen'), 'btn-primary'); act.appendChild(kp);
       kp.addEventListener('click', function () {
         kp.disabled = true; status(msg, '');
@@ -104,10 +143,12 @@
           function (e) { kp.disabled = false; status(msg, errText(e), 'err'); });
       });
     }
-    var wo = btn(T('Wo bist du?')); wo.disabled = true; wo.title = T('Kommt mit EchoMuse 2.28 (der Controller 2.27 kann den Echo noch nicht aufleuchten lassen).');
-    act.appendChild(wo);
-    box.appendChild(act); box.appendChild(msg);
-    if (info.bekannt) einstellungen(box, did, d);
+    var wo = btn(T('Wo bist du?')); wo.disabled = true; var woGrund = T('Kommt mit EchoMuse 2.28 (der Controller 2.27 kann den Echo noch nicht aufleuchten lassen).');
+    wo.title = woGrund; act.appendChild(wo);
+    box.appendChild(act);
+    box.appendChild(el('p', 'hk-hint', woGrund));     // sichtbar statt nur als Tooltip (Touch)
+    box.appendChild(msg);
+    if (info.bekannt && !weg && !zurueck) einstellungen(box, did, d);
   }
 
   function einstellungen(box, did, d) {
@@ -129,7 +170,7 @@
       wrap.appendChild(field(T('Aktivierungswort'), ww, T('Der Echo erkennt das Wort selbst bzw. der Controller – „Hey Saga“ gibt es dort noch nicht.')));
       var em = el('input', 'hk-in'); em.type = 'range'; em.min = '0.3'; em.max = '0.9'; em.step = '0.05'; em.value = w.empfindlichkeit != null ? w.empfindlichkeit : 0.5;
       var emOut = el('output', null, em.value); em.addEventListener('input', function () { emOut.textContent = em.value; });
-      var fe = field(T('Schwelle für das Aktivierungswort'), em, T('Höher = seltener versehentlich, aber auch seltener erkannt.')); fe.appendChild(emOut); wrap.appendChild(fe);
+      var fe = field(T('Schwelle für das Aktivierungswort'), em, T('Wert von 0,3 bis 0,9 (ohne Einheit): Wie sicher sich der Echo sein muss, bevor er auf das Wort reagiert. Höher = seltener versehentlich, aber auch seltener erkannt.')); fe.appendChild(emOut); wrap.appendChild(fe);
       var wt = schalter(T('Ton beim Aktivierungswort'), w.weckton); wrap.appendChild(wt.el);
       var du = el('input', 'hk-in'); du.type = 'number'; du.min = '-40'; du.max = '0'; du.step = '1'; du.value = w.ducking != null ? Math.round(w.ducking) : -18;
       wrap.appendChild(field(T('Eigene Musik beim Zuhören leiser (dB)'), du, T('Nur Wiedergabe auf dem Echo selbst. 0 = nicht leiser.')));
@@ -137,6 +178,7 @@
       if (x.kann.sendspin) {
         // 3274: Token-Knopf direkt beim Schalter und nach dem gespeicherten Stand (nicht nach dem Stand beim Seitenaufbau)
         sp = schalter(T('Sendspin-Player (Music Assistant)'), w.sendspin); wrap.appendChild(sp.el);
+        wrap.appendChild(el('p', 'hk-hint', T('Mit Sendspin erscheint der Echo in Music Assistant als Lautsprecher, auf dem du Musik abspielen kannst. Gilt nach dem Speichern.')));
         ssBox = el('div', 'hk-rd-echo-ss'); wrap.appendChild(ssBox);
         sendspinBereich(ssBox, did, !!w.sendspin, sp.input.checked);
         sp.input.addEventListener('change', function () { sendspinBereich(ssBox, did, !!w.sendspin, sp.input.checked); });
@@ -196,5 +238,5 @@
     });
   }
 
-  window.HKEcho = { laden: laden, wartend: wartend, karte: karte, entfernen: entfernen };
+  window.HKEcho = { laden: laden, banner: banner, wartend: wartend, karte: karte, entfernen: entfernen };
 })();

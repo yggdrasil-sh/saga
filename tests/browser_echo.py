@@ -8,6 +8,10 @@ Attrappe tests/fakeechomuse.py (startet diese Reihe im Prozess, Loopback).
 - Name und Raum -> Label beim Controller. Entfernen mit Rueckfrage -> beim Controller wieder wartend.
 - 3274: Dot beim Controller schon freigegeben -> "Übernehmen" mit Raum aus dem Label; Sendspin einschalten und speichern ->
   der Token-Knopf erscheint OHNE Neuladen, das Token kommt (und erst nach dem Speichern, vorher ein Hinweis).
+- Echo-UI-Nachbesserung: Anleitung in 3 Schritten, Wartende mit Seit-wann/Firmware, Freigeben-Dialog nennt Konto und Raum;
+  Bloecke ohne Display-Texte (Stimme und Spracherkennung beim Echo nicht schaltbar, mit Begruendung; Sperren erklaert);
+  beim Controller geloescht -> "wartet auf Freigabe" + "Erneut freigeben" (Raumgeraet und Einstellungen bleiben, anderes Konto
+  sieht ihn nicht als wartend); Controller nicht erreichbar -> ein Banner oben, keine "geloescht"-Aussage.
 - Schmale Ansicht (390 px): kein waagerechtes Scrollen. Fehlerfrei in der Konsole.
 Python-Playwright (Chromium). Wegwerf-Konto ebw-a; raeumt auf.
 Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> browser_echo.py"""
@@ -35,6 +39,7 @@ B_ = urllib.parse.urlparse(BASE)
 HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc
 S = TimestampSigner(os.environ["SESSION_SECRET"])
 A = "ebw-a"
+B = "ebw-b"
 D1 = "G0TESTW000000001"
 D2 = "G0TESTW000000002"
 FURL = f"http://127.0.0.1:{F.PORT}"
@@ -59,6 +64,21 @@ def fdev():
     return fake("/_fake/zustand")["roh"].get(D1) or {}
 
 
+def hreq(m, pfad, uid, body=None):
+    """HTTP gegen Saga als Konto uid (Sitzung + X-Saga) -> (status, json)"""
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=30)
+    h = {"Host": HOST, "Cookie": "saga=" + ck(uid), "X-Saga": "1", "Accept-Language": "de"}
+    raw = None
+    if body is not None:
+        h["Content-Type"] = "application/json"; raw = json.dumps(body)
+    c.request(m, pfad, body=raw, headers=h)
+    r = c.getresponse(); data = r.read(); c.close()
+    try:
+        return r.status, json.loads(data)
+    except ValueError:
+        return r.status, data.decode("utf-8", "replace")
+
+
 def pg_rows(sql, args=()):
     with connect() as c:
         return c.execute(sql, args).fetchall()
@@ -73,8 +93,9 @@ def open_settings(pg):
 
 def cleanup():
     from saga.userdata import delete_user_data
-    if auth.get_user(A):
-        delete_user_data(A, drop_user=True)
+    for u in (A, B):
+        if auth.get_user(u):
+            delete_user_data(u, drop_user=True)
     with connect() as c, c:
         for tb in ("raum_device", "echo_geraet", "echo_timer", "user_kv"):
             c.execute(f"DELETE FROM {tb} WHERE uid LIKE 'ebw-%'")
@@ -83,14 +104,18 @@ def cleanup():
 def szene(pg):
     sec = pg.locator(".hk-rd-echo")
     ok("Abschnitt Echo-Dots mit Ueberschrift", "Echo-Dots" in sec.locator("h4").first.inner_text())
+    st = sec.locator(".hk-rd-echo-steps").inner_text()
+    ok(f"Anleitung in 3 Schritten ({st[:80]!r})", sec.locator(".hk-rd-echo-steps li").count() == 3 and "EchoMuse-Controller" in st and "Aktivierungswort" in st, st)
     karte = sec.locator(".hk-rd-card").first
     t = karte.inner_text()
     ok(f"wartender Dot: Seriennummer, Firmware, wartet auf Freigabe ({t[:200]!r})", D1 in t and "v2.19.0" in t and "wartet auf Freigabe" in t, t)
+    ok("wartender Dot: Titel mit Kurz-Seriennummer, 'Wartet seit'", "Neuer Echo G0…0001" in t and "Wartet seit" in t, t)
     karte.locator("input").first.fill("Küche")
     karte.get_by_role("button", name="Freigeben").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     frage = pg.locator(".hk-ask").inner_text()
     ok("Freigeben fragt nach, mit Hinweis zur Aufnahme", "Aufnahme" in frage and "Kontingent" in frage, frage)
+    ok(f"Freigeben-Dialog nennt Konto und Raum ({frage[:120]!r})", "Test Person A" in frage and "Raum „Küche“" in frage and "G0…0001" in frage, frage)
     pg.locator(".hk-ask .btn-primary").click()
     pg.wait_for_selector(".hk-rd-card[aria-label='Küche']", timeout=10000)
     r = pg_rows("SELECT id, art FROM raum_device WHERE uid=?", (A,))
@@ -110,6 +135,8 @@ def szene(pg):
     wo = blk.get_by_role("button", name="Wo bist du?")
     ok(f"Block Echo: Seriennummer, 'Wo bist du?' gesperrt mit Grund ({wo.get_attribute('title')})", D1 in bt and wo.is_disabled()
        and "2.28" in (wo.get_attribute("title") or ""), bt[:300])
+    ok("Block Echo: Grund fuer 'Wo bist du?' auch als sichtbarer Text, Schwelle erklaert",
+       blk.locator("p.hk-hint", has_text="Kommt mit EchoMuse 2.28").count() == 1 and "ohne Einheit" in bt, bt[-500:])
     rng = blk.locator("input[type=range]").first
     rng.evaluate("e => { e.value = '40'; e.dispatchEvent(new Event('input', {bubbles: true})); }")
     blk.locator(".hk-rd-echo-cfg").get_by_role("button", name="Speichern").click()
@@ -155,7 +182,7 @@ def szene_sendspin(pg):
     w = pg.locator(".hk-rd-echo .hk-rd-card").filter(has_text=D2)
     w.wait_for(timeout=10000)
     wt = w.inner_text()
-    ok(f"freigegebener Dot: Uebernehmen, Raum aus dem Label ({wt[:160]!r})", "noch keinem Konto zugeordnet" in wt
+    ok(f"freigegebener Dot: Uebernehmen, Raum aus dem Label ({wt[:160]!r})", "noch keinem Saga-Konto zugeordnet" in wt
        and w.locator("input").first.input_value() == "Arbeitszimmer" and w.get_by_role("button", name="Übernehmen").count() == 1, wt)
     w.get_by_role("button", name="Übernehmen").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
@@ -188,6 +215,114 @@ def szene_sendspin(pg):
     ok("nach Neuladen: genau ein Token-Knopf (beim Schalter)", blk.get_by_role("button", name="Sendspin-Token anzeigen").count() == 1)
 
 
+def block(c, pg, name):
+    """Block (details) der Karte c aufklappen -> Locator des Blocks"""
+    c.locator("details.hk-rd-blk > summary", has_text=re.compile(f"^{name}$")).click()
+    return c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(f"^{name}$")))
+
+
+def echo_did():
+    return pg_rows("SELECT id FROM raum_device WHERE uid=? AND art='echo' ORDER BY id DESC LIMIT 1", (A,))[0][0]
+
+
+def szene_blocke(pg):
+    """Echo-Karte (D2, Arbeitszimmer): Bloecke ohne Display-Texte, nichts Wirkungsloses schaltbar."""
+    open_settings(pg)
+    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
+    ct = c.inner_text()
+    ok("Sperren erklaert (Echo antwortet nicht mehr)", "beantwortet dann keine Fragen mehr" in ct, ct[-300:])
+    st = block(c, pg, "Stimme")
+    st.get_by_role("button", name="Speichern").wait_for(timeout=10000)
+    sel = st.locator("select").first
+    t = st.inner_text()
+    ok(f"Stimme: Geraete-Auswahl ausgegraut mit Begruendung, kein 'lokale Stimme' ({t[:100]!r})", sel.is_disabled()
+       and "immer mit der ElevenLabs-Stimme deines Kontos" in t and "lokale Stimme" not in t, t)
+    ok("Stimme: Schluessel und Voice-ID bleiben bedienbar", st.locator("input[type=password]").is_enabled()
+       and st.locator("input[type=text]").first.is_enabled())
+    ho = block(c, pg, "Spracherkennung")
+    ho.get_by_role("switch").wait_for(timeout=10000)
+    ht = ho.inner_text()
+    ok(f"Spracherkennung: Schalter an und gesperrt, Echo-Text statt 'Tablet' ({ht[:90]!r})", ho.get_by_role("switch").is_checked()
+       and ho.get_by_role("switch").is_disabled() and "Tablet" not in ht and "versteht ein Echo nichts" in ht, ht)
+    asb = block(c, pg, "Assistent")
+    asb.get_by_role("button", name="Speichern").wait_for(timeout=10000)
+    at = asb.inner_text()
+    ok("Assistent: Echo-Text beim Leiserstellen, kein 'Display'", "Hört der Echo zu" in at and "Display" not in at and "Tablet" not in at, at[-400:])
+    nb = block(c, pg, "Name und Raum")
+    ok("Name und Raum: 'Geraeten' statt 'Displays'", "mehreren Geräten" in nb.inner_text() and "Displays" not in nb.inner_text(), nb.inner_text())
+    fb = block(c, pg, "Freigaben")
+    fb.locator("h5").first.wait_for(timeout=10000)
+    ft = fb.inner_text()
+    ok("Freigaben: Echo-Texte, kein 'Display'", "Der Echo" in ft and "Display" not in ft, ft[:300])
+    ha = block(c, pg, "Home Assistant")
+    ha.locator("h5").first.wait_for(timeout=10000)
+    htx = ha.inner_text()
+    ok("Home Assistant: keine Anzeigen, kein 'Display'", "Display" not in htx and "Anzeigen" not in htx, htx[:300])
+    # Server: Geraete-Stimme und Ausschalten der Spracherkennung beim Echo abgelehnt (nie still ins Leere)
+    did = echo_did()
+    s1, d1 = hreq("PUT", f"/api/settings/raum/{did}/stimme", A, {"stimme": "lokal"})
+    s2, d2 = hreq("PUT", f"/api/settings/raum/{did}/hoeren", A, {"an": False})
+    ok(f"Server lehnt Geraete-Stimme und Spracherkennung-aus beim Echo ab ({s1}/{s2})",
+       s1 == 409 and d1.get("code") == "raum_echo_stimme" and s2 == 409 and d2.get("code") == "raum_echo_hoeren", (d1, d2))
+    e = pg_rows("SELECT einstellungen FROM raum_device WHERE id=?", (did,))[0][0]
+    ok("Einstellungen unveraendert (Stimme nicht gesetzt, Spracherkennung an)", "stimme" not in e and e.get("whisper_rueckfall") is True, e)
+
+
+def szene_zurueck(pg):
+    """Dot beim Controller geloescht (kommt wartend zurueck), in Saga noch zugeordnet -> Erneut freigeben."""
+    did = echo_did()
+    vorher = pg_rows("SELECT einstellungen FROM raum_device WHERE id=?", (did,))[0][0]
+    echo.anfrage("DELETE", echo.geraete_pfad(D2))                       # beim Controller geloescht, der Dot waehlt neu
+    time.sleep(6)
+    open_settings(pg)
+    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
+    blk = block(c, pg, "Echo")
+    blk.get_by_role("button", name="Erneut freigeben").wait_for(timeout=10000)
+    t = blk.inner_text()
+    ok(f"Karte: 'wartet auf Freigabe (dort geloescht oder zurueckgesetzt)', kein Widerspruch ({t[:140]!r})",
+       "wartet auf Freigabe (dort gelöscht oder zurückgesetzt)" in t and "Keine Verbindung" not in t and "Echo-Einstellungen" not in t, t)
+    # anderes Konto: der zugeordnete, dort wartende Dot steht NICHT in seiner Wartend-Liste
+    s_, u = hreq("GET", "/api/settings/echo", B)
+    ok(f"anderes Konto: zugeordneter Dot nicht in der Wartend-Liste ({[w['controller_id'] for w in u.get('wartend', [])]})",
+       s_ == 200 and D2 not in [w["controller_id"] for w in u.get("wartend", [])] and u.get("geraete") == [], u)
+    sf, _ = hreq("POST", f"/api/settings/echo/{did}/freigeben", B)
+    ok(f"anderes Konto: Erneut freigeben -> 404 ({sf})", sf == 404)
+    blk.get_by_role("button", name="Erneut freigeben").click()
+    blk.get_by_text("Echo-Einstellungen").wait_for(timeout=10000)
+    roh = fake("/_fake/zustand")["roh"].get(D2) or {}
+    ok("Controller: wieder freigegeben mit bisherigem Namen", roh.get("approved") is True and roh.get("label") == "Arbeitszimmer", roh.get("label"))
+    nachher = pg_rows("SELECT einstellungen FROM raum_device WHERE id=?", (did,))[0][0]
+    ok("Saga: Raumgeraet und Einstellungen unveraendert, eine Zuordnung",
+       nachher == vorher and len(pg_rows("SELECT 1 FROM echo_geraet WHERE controller_id=?", (D2,))) == 1, (vorher, nachher))
+    t2 = blk.inner_text()
+    ok("Karte danach: online, Einstellungen da, kein Erneut-Knopf", "online" in t2 and blk.get_by_role("button", name="Erneut freigeben").count() == 0, t2[:200])
+    s3, d3 = hreq("POST", f"/api/settings/echo/{did}/freigeben", A)
+    ok(f"Erneut freigeben bei schon freigegebenem Dot ist harmlos ({s3})", s3 == 200 and d3.get("ok") is True, d3)
+
+
+def szene_ausfall(pg):
+    """Controller nicht erreichbar: ein Banner oben, keine 'geloescht'-Aussage, nichts doppelt."""
+    echo.admin_speichern("http://127.0.0.1:9", "saga", F.PASSWORT)
+    time.sleep(6.5)
+    open_settings(pg)
+    pg.wait_for_timeout(500)
+    box = pg.locator(".hk-set-raumdisplay .hk-rd").first
+    ban = box.locator(".hk-rd-echo-banner")
+    bt = ban.inner_text() if ban.count() else ""
+    ok(f"Banner oben: Controller nicht erreichbar, genau einmal ({bt[:100]!r})", ban.count() == 1 and bt.count("nicht erreichbar") == 1, bt)
+    erste = box.locator(".hk-rd-echo-banner, .hk-rd-card").first.get_attribute("class") or ""
+    ok("Banner steht vor der ersten Karte", "banner" in erste, erste)
+    sec = pg.locator(".hk-rd-echo").inner_text()
+    ok("Abschnitt: kein 'Kein Echo wartet'", "Kein Echo wartet" not in sec and "lässt sich gerade nicht sagen" in sec, sec)
+    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
+    blk = block(c, pg, "Echo")
+    blk.get_by_text("nicht erreichbar – Stand unbekannt").wait_for(timeout=10000)
+    t = blk.inner_text()
+    ok("Karte: 'nicht erreichbar', nicht 'geloescht', keine Einstellungen", "gelöscht" not in t and "Echo-Einstellungen" not in t and "Letzter Stand" in t, t)
+    echo.admin_speichern(FURL, "saga", F.PASSWORT)
+    time.sleep(6.5)
+
+
 def main():
     prev = auth.settings(fresh=True)
     pv = {k: dict(prev.get(k) or {}) for k in ("raum", "echo", "ai")}
@@ -216,6 +351,10 @@ def main():
             open_settings(pg)
             szene(pg)
             szene_sendspin(pg)
+            auth.create_user(B, "Echo-Web-123", "Test Person B")
+            szene_blocke(pg)
+            szene_zurueck(pg)
+            szene_ausfall(pg)
             ctx.close()
             ctx = b.new_context(locale="de-DE", viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
                                 color_scheme="dark")

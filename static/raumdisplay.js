@@ -46,7 +46,7 @@
   function saveBtn(label) { var b = el('button', 'btn btn-primary', label || T('Speichern')); b.type = 'button'; return b; }
 
   // --- Freigaben: Listen (Aufgabenquellen) und Kalender (nur lesen) --------------------------------------------------
-  function freigaben(box, did) {
+  function freigaben(box, did, istEcho) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     var d = null;
     function opt(id, name, sub, on, color) {
@@ -61,7 +61,7 @@
       box.textContent = '';
       var ls = d.auswahl.listen, ss = d.auswahl.seiten || [], ks = d.auswahl.kalender;
       box.appendChild(el('h5', null, T('Listen')));
-      box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die offenen Einträge und kann neue anlegen und abhaken. Zur Auswahl stehen deine Datenbanken, die als Aufgabenquelle eingerichtet sind (in der Datenbank: „Als Aufgabenquelle verwenden …“), auch geteilte.')));
+      box.appendChild(el('p', 'hk-hint', istEcho ? T('Der Echo nutzt die offenen Einträge und kann neue anlegen und abhaken. Zur Auswahl stehen deine Datenbanken, die als Aufgabenquelle eingerichtet sind (in der Datenbank: „Als Aufgabenquelle verwenden …“), auch geteilte.') : T('Das Display zeigt die offenen Einträge und kann neue anlegen und abhaken. Zur Auswahl stehen deine Datenbanken, die als Aufgabenquelle eingerichtet sind (in der Datenbank: „Als Aufgabenquelle verwenden …“), auch geteilte.')));
       var lw = el('div', 'hk-rd-opts'); lw.setAttribute('role', 'group'); lw.setAttribute('aria-label', T('Listen'));
       box.appendChild(lw);
       if (!ls.length) lw.appendChild(el('p', 'hk-hint', T('Noch keine Datenbank als Aufgabenquelle eingerichtet.')));
@@ -73,7 +73,7 @@
       });
       // 3044: Seiten mit Checklisten (nur die Seite selbst, ohne Unterseiten)
       box.appendChild(el('h5', null, T('Checklisten-Seiten')));
-      box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die offenen Punkte nach Überschriften, hakt sie ab und legt neue unter „Sonstiges“ an. Zur Auswahl stehen Seiten mit Checklisten, die du bearbeiten darfst – nur die Seite selbst, keine Unterseiten.')));
+      box.appendChild(el('p', 'hk-hint', istEcho ? T('Der Echo nutzt die offenen Punkte nach Überschriften, hakt sie ab und legt neue unter „Sonstiges“ an. Zur Auswahl stehen Seiten mit Checklisten, die du bearbeiten darfst – nur die Seite selbst, keine Unterseiten.') : T('Das Display zeigt die offenen Punkte nach Überschriften, hakt sie ab und legt neue unter „Sonstiges“ an. Zur Auswahl stehen Seiten mit Checklisten, die du bearbeiten darfst – nur die Seite selbst, keine Unterseiten.')));
       var sw = el('div', 'hk-rd-opts'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', T('Checklisten-Seiten'));
       box.appendChild(sw);
       if (!ss.length) sw.appendChild(el('p', 'hk-hint', T('Keine Seite mit Checkliste gefunden.')));
@@ -96,7 +96,7 @@
         o.querySelector('input').addEventListener('change', function () { cb.disabled = !this.checked; if (!this.checked) cb.checked = false; });
       });
       box.appendChild(el('h5', null, T('Kalender')));
-      box.appendChild(el('p', 'hk-hint', T('Das Display zeigt die Termine der nächsten Tage – es kann nichts ändern. Alle, die vor dem Display stehen, sehen sie.')));
+      box.appendChild(el('p', 'hk-hint', istEcho ? T('Der Echo nennt die Termine der nächsten Tage – er kann nichts ändern. Alle, die in Hörweite sind, hören sie.') : T('Das Display zeigt die Termine der nächsten Tage – es kann nichts ändern. Alle, die vor dem Display stehen, sehen sie.')));
       var kw = el('div', 'hk-rd-opts'); kw.setAttribute('role', 'group'); kw.setAttribute('aria-label', T('Kalender'));
       box.appendChild(kw);
       if (!ks.length) kw.appendChild(el('p', 'hk-hint', T('Kein Kalender verbunden (Einstellungen › Kalender).')));
@@ -152,7 +152,7 @@
   // nur fuer i18n.py (Schluessel der Tabelle DIENST): T('Einschalten') T('Ausschalten') T('Umschalten') T('Öffnen') T('Schließen')
   // T('Anhalten') T('Abspielen') T('Pause') T('Abspielen/Pause') T('Stopp') T('Nächster Titel') T('Vorheriger Titel') T('Lauter')
   // T('Leiser') T('Starten') T('Zur Ladestation')
-  function haDisplay(box, did) {
+  function haDisplay(box, did, istEcho) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     var d = null, ents = null, entErr = '';
     function byId(id) { return (ents || []).filter(function (x) { return x.entity_id === id; })[0]; }
@@ -174,7 +174,7 @@
       items.forEach(function (x, i) {
         var row = el('div', 'hk-rd-opt hk-rd-ha'), tx = el('span', 'hk-rd-opt-t');
         var n = text('hk-rd-ha-' + did + '-' + (mitDienst ? 'a' : 'z') + i, x.name, 60);
-        var nl = el('label', 'hk-rd-ha-l', T('Name auf dem Display')); nl.htmlFor = n.id;   // 3081: sichtbares Label statt nur aria-label
+        var nl = el('label', 'hk-rd-ha-l', istEcho ? T('Name') : T('Name auf dem Display')); nl.htmlFor = n.id;   // 3081: sichtbares Label statt nur aria-label
         n.addEventListener('input', function () { x.name = n.value; });
         tx.appendChild(nl); tx.appendChild(n);
         tx.appendChild(el('small', null, x.entity_id + (mitDienst ? ' · ' + dienstName(x.dienst) : '')));
@@ -186,8 +186,8 @@
       var add = el('div', 'hk-rd-ha-add'), sel = entSelect(function (x) { return mitDienst ? x.aktionen.length : x.anzeige; });
       sel.setAttribute('aria-label', T('Gerät'));
       var ds = el('select', 'hk-in'); ds.setAttribute('aria-label', T('Aktion')); ds.hidden = !mitDienst;
-      var nm = text('hk-rd-ha-' + did + (mitDienst ? '-na' : '-nz'), '', 60, T('Name auf dem Display'));
-      nm.setAttribute('aria-label', T('Name auf dem Display'));
+      var nm = text('hk-rd-ha-' + did + (mitDienst ? '-na' : '-nz'), '', 60, istEcho ? T('Name') : T('Name auf dem Display'));
+      nm.setAttribute('aria-label', istEcho ? T('Name') : T('Name auf dem Display'));
       var b = el('button', 'btn', T('Hinzufügen')); b.type = 'button';
       sel.addEventListener('change', function () {
         var e = byId(sel.value); ds.textContent = '';
@@ -208,9 +208,9 @@
       box.textContent = '';
       if (!d.eingerichtet) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Richte zuerst die Verbindung zu Home Assistant ein (unten bei „Home Assistant“). Bis dahin wirken diese Freigaben nicht.')));
       else if (entErr) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Geräteliste nicht geladen: {err}', { err: entErr })));
-      liste(T('Aktionen'), T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Tore, Türen, Skripte und Automationen, auch in Szenen und Gruppen. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
+      liste(T('Aktionen'), istEcho ? T('Der Echo kann genau diese Aktionen per Sprache auslösen; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Tore, Türen, Skripte und Automationen, auch in Szenen und Gruppen. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.') : T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Tore, Türen, Skripte und Automationen, auch in Szenen und Gruppen. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
         d.ha_aktionen, true, d.grenzen.aktionen);
-      liste(T('Anzeigen'), T('Werte, die das Display nur anzeigt, z. B. Temperatur oder Wetter. Alle, die vor dem Display stehen, sehen sie.'),
+      if (!istEcho) liste(T('Anzeigen'), T('Werte, die das Display nur anzeigt, z. B. Temperatur oder Wetter. Alle, die vor dem Display stehen, sehen sie.'),    // ein Echo hat keinen Bildschirm; gespeicherte Anzeigen bleiben beim Speichern erhalten
         d.ha_anzeigen, false, d.grenzen.anzeigen);
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
@@ -284,7 +284,7 @@
       var dl = el('label', 'hk-avset-row'), dsw = el('input', 'hk-switch'); dsw.type = 'checkbox'; dsw.setAttribute('role', 'switch');   // 3051
       dsw.id = pre + 'ducking'; dsw.checked = !!du.ducking; dl.htmlFor = dsw.id;
       dl.appendChild(el('span', null, T('Musik beim Zuhören leiser stellen'))); dl.appendChild(dsw); box.appendChild(dl);
-      box.appendChild(el('p', 'hk-hint', T('Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Meldet das Display nichts mehr, geht es nach spätestens 45 Sekunden zurück; ist Home Assistant dann nicht erreichbar, versucht Saga es bis zu einer Stunde lang weiter. Pausierte Player setzt Saga nur bis 5 Minuten danach wieder fort.')));
+      box.appendChild(el('p', 'hk-hint', istEcho ? T('Hört der Echo zu oder antwortet er, stellt Saga spielende Player im selben Home-Assistant-Bereich wie der Echo (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Pausierte Player setzt Saga nur bis 5 Minuten danach wieder fort. Die Musik auf dem Echo selbst stellst du unter „Echo“ ein.') : T('Hört das Display zu oder antwortet es, stellt Saga spielende Player im selben Home-Assistant-Bereich wie das Display (Raumname = Bereichsname) leiser und danach wieder auf die alte Lautstärke. Hat jemand inzwischen selbst gedreht, bleibt es dabei. Meldet das Display nichts mehr, geht es nach spätestens 45 Sekunden zurück; ist Home Assistant dann nicht erreichbar, versucht Saga es bis zu einer Stunde lang weiter. Pausierte Player setzt Saga nur bis 5 Minuten danach wieder fort.')));
       var pl = el('label', 'hk-avset-row'), psw = el('input', 'hk-switch'); psw.type = 'checkbox'; psw.setAttribute('role', 'switch');   // 3051
       psw.id = pre + 'ducking-pause'; psw.checked = !!dp.ducking_pause; pl.htmlFor = psw.id;
       pl.appendChild(el('span', null, T('Player ohne Lautstärkeregelung pausieren'))); pl.appendChild(psw); box.appendChild(pl);
@@ -309,7 +309,7 @@
   }
 
   // --- Spracherkennung ueber Saga (Rueckfall, Standard aus) ------------------------------------------------------------
-  function hoeren(box, did) {
+  function hoeren(box, did, istEcho) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     var d = null;
     function put(an) {
@@ -329,14 +329,17 @@
     }
     function render() {
       box.textContent = '';
-      box.appendChild(el('p', 'hk-hint', T('Ab Werk aus: Das Display erkennt Sprache allein, nichts verlässt das Tablet. Ist das Tablet dafür zu langsam, kann es kurze Aufnahmen an Saga schicken.')));
+      box.appendChild(el('p', 'hk-hint', istEcho ? T('Ein Echo erkennt keine Sprache selbst: Nach dem Aktivierungswort geht jede Aufnahme an Saga, nur dort wird sie zu Text. Ohne diese Spracherkennung versteht ein Echo nichts, deshalb lässt sich der Schalter nicht ausschalten.')
+        : T('Ab Werk aus: Das Display erkennt Sprache allein, nichts verlässt das Tablet. Ist das Tablet dafür zu langsam, kann es kurze Aufnahmen an Saga schicken.')));
       var l = el('label', 'hk-avset-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch');
       sw.id = 'hk-rd-' + did + '-hoeren'; sw.checked = !!d.an; l.htmlFor = sw.id;
+      if (istEcho && d.an) { sw.disabled = true; sw.setAttribute('aria-describedby', sw.id + '-g'); }   // Echo: immer an (sonst scheitert jede Runde)
       l.appendChild(el('span', null, T('Spracherkennung über Saga'))); l.appendChild(sw); box.appendChild(l);
       sw.addEventListener('change', function () {
         sw.disabled = true; status(msg, '');
         if (sw.checked) bestaetigen(true); else put(false);
       });
+      if (istEcho && d.an) { var gp = el('p', 'hk-hint', T('Immer an für einen Echo.')); gp.id = sw.id + '-g'; box.appendChild(gp); }
       if (d.an) box.appendChild(el('p', 'hk-hint', d.hinweis));
       if (d.an && d.ziel_neu) {
         var w = el('div', 'hk-rd-note hk-rd-warn'); w.appendChild(el('p', null, T('Der Diktat-Dienst hat sich geändert. Bitte den Hinweis lesen und erneut bestätigen – bis dahin geht keine Aufnahme an Saga.')));
@@ -382,17 +385,22 @@
     }[code];
     return t || T('Unbekannter Fehler ({code})', { code: String(code || '–') });
   }
-  function stimme(box, did) {
+  function stimme(box, did, istEcho) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     function render(dp, ko) {
       var e = ko.elevenlabs, z = e.zaehler, pre = 'hk-rd-' + did + '-st-';
       box.textContent = '';
       var sel = el('select', 'hk-in'); sel.id = pre + 'an';
       [['lokal', T('Lokal (Standard)')], ['elevenlabs', 'ElevenLabs']].forEach(function (x) { var op = el('option', null, x[1]); op.value = x[0]; sel.appendChild(op); });
-      sel.value = dp.stimme;
+      sel.value = istEcho ? 'elevenlabs' : dp.stimme;
+      if (istEcho) { sel.disabled = true; sel.setAttribute('aria-describedby', pre + 'echo'); }   // wirkt beim Echo nicht (echo_ton liest nur das Konto)
       box.appendChild(field(T('Stimme'), sel));
-      box.appendChild(el('p', 'hk-hint', T('Antworten von Saga gehen dann als Text an ElevenLabs (Cloud-Dienst in den USA). Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn ElevenLabs nicht erreichbar, zu langsam oder das Kontingent aufgebraucht ist.')));
-      if (dp.stimme === 'elevenlabs' && !dp.bereit) box.appendChild(el('p', 'hk-rd-note hk-rd-warn', T('ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.')));
+      if (istEcho) {
+        var eh = el('p', 'hk-hint', T('Ein Echo spricht immer mit der ElevenLabs-Stimme deines Kontos. Ohne Schlüssel kommt nur ein kurzer Hinweiston.')); eh.id = pre + 'echo'; box.appendChild(eh);
+        box.appendChild(el('p', 'hk-hint', T('Antworten von Saga gehen als Text an ElevenLabs (Cloud-Dienst in den USA).')));
+      } else box.appendChild(el('p', 'hk-hint', T('Antworten von Saga gehen dann als Text an ElevenLabs (Cloud-Dienst in den USA). Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn ElevenLabs nicht erreichbar, zu langsam oder das Kontingent aufgebraucht ist.')));
+      if (istEcho && !dp.bereit) box.appendChild(el('p', 'hk-rd-note hk-rd-warn', T('ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin hört der Echo nur einen kurzen Hinweiston.')));
+      else if (!istEcho && dp.stimme === 'elevenlabs' && !dp.bereit) box.appendChild(el('p', 'hk-rd-note hk-rd-warn', T('ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.')));
       var key = el('input', 'hk-in'); key.type = 'password'; key.id = pre + 'key'; key.autocomplete = 'new-password'; key.maxLength = 200;
       key.placeholder = e.has_key ? T('gespeichert') : '';
       var voice = text(pre + 'voice', e.voice_standard ? '' : e.voice_id, 40);
@@ -435,7 +443,7 @@
         if (key.value.trim()) b.api_key = key.value.trim();
         sv.disabled = true; status(msg, '');
         api('PUT', '/api/settings/raum/stimme', b).then(function () {
-          return api('PUT', '/api/settings/raum/' + did + '/stimme', { stimme: sel.value });
+          return istEcho ? null : api('PUT', '/api/settings/raum/' + did + '/stimme', { stimme: sel.value });
         }).then(function () { return laden(true); }, function (er) { sv.disabled = false; status(msg, errText(er), 'err'); });
       });
       del.addEventListener('click', function () {
@@ -868,13 +876,17 @@
     c.appendChild(meta);
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     var act = actions(), lock = el('button', 'btn'), un = el('button', 'btn btn-danger', istEcho ? T('Entfernen') : T('Entkoppeln'));
-    lock.type = 'button'; un.type = 'button'; act.appendChild(lock); act.appendChild(un); c.appendChild(act); c.appendChild(msg);
+    lock.type = 'button'; un.type = 'button'; act.appendChild(lock); act.appendChild(un); c.appendChild(act);
+    var lockHint = istEcho ? el('p', 'hk-hint') : null;
+    if (lockHint) c.appendChild(lockHint);
+    c.appendChild(msg);
     function paint() {
       h.textContent = dev.name; c.setAttribute('aria-label', dev.name);
       ddRoom.textContent = dev.raum || '–'; if (ddSeen) ddSeen.textContent = when(dev.last_seen);
       ddVer.textContent = istEcho ? 'Echo-Dot' : (dev.app_version || '–');
       pill.textContent = dev.gesperrt ? T('Gesperrt') : T('Aktiv'); pill.className = 'hk-rd-pill ' + (dev.gesperrt ? 'off' : 'on');
       lock.textContent = dev.gesperrt ? T('Entsperren') : T('Sperren');
+      if (lockHint) lockHint.textContent = dev.gesperrt ? T('Gesperrt: Der Echo beantwortet keine Fragen mehr (nur ein kurzer Hinweiston), bis du ihn entsperrst.') : T('Sperren: Der Echo beantwortet dann keine Fragen mehr, bis du ihn entsperrst.');
       pill.title = dev.gesperrt && dev.sperrgrund === 'abgemeldet' ? T('Gesperrt, weil alle Anmeldungen deines Kontos widerrufen wurden.') : '';
     }
     paint();
@@ -902,7 +914,7 @@
       var nmI = text('hk-rd-' + dev.id + '-name', eigen(dev), 60, dev.raum || ''), rmI = text('hk-rd-' + dev.id + '-raum', dev.raum, 60, T('z. B. Küche'));
       var m2 = el('div', 'hk-status'); m2.setAttribute('role', 'status');
       b.appendChild(field(T('Raum'), rmI)); b.appendChild(field(T('Eigener Name (optional)'), nmI));
-      b.appendChild(el('p', 'hk-hint', T('Nur nötig bei mehreren Displays im selben Raum.')));
+      b.appendChild(el('p', 'hk-hint', istEcho ? T('Nur nötig bei mehreren Geräten im selben Raum.') : T('Nur nötig bei mehreren Displays im selben Raum.')));
       rmI.addEventListener('input', function () { nmI.placeholder = rmI.value.trim(); });
       var a2 = actions(), sv = saveBtn(); a2.appendChild(sv); b.appendChild(a2); b.appendChild(m2);
       sv.addEventListener('click', function () {
@@ -913,13 +925,13 @@
         }, function (e) { sv.disabled = false; status(m2, errText(e), 'err'); });
       });
     });
-    var fr = block(T('Freigaben'), first, function (b) { freigaben(b, dev.id); });
+    var fr = block(T('Freigaben'), first, function (b) { freigaben(b, dev.id, istEcho); });
     var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id, istEcho); });
-    var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id); });
-    var sti = block(T('Stimme'), false, function (b) { stimme(b, dev.id); });
-    var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id); });
+    var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id, istEcho); });
+    var sti = block(T('Stimme'), false, function (b) { stimme(b, dev.id, istEcho); });
+    var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id, istEcho); });
     var ly = block(T('Layout'), false, function (b) { layoutEditor(b, dev.id); });
-    var ec = istEcho ? block('Echo', false, function (b) { window.HKEcho.karte(b, dev.id, echoInfo, echoD); }) : null;
+    var ec = istEcho ? block('Echo', false, function (b) { window.HKEcho.karte(b, dev.id, echoInfo, echoD, reload); }) : null;
     (istEcho ? [ec, fr, as, ho, nm, sti, ha] : [fr, as, ho, nm, sti, ha, ly]).forEach(function (x) { c.appendChild(x.el); });
     return c;
   }
@@ -949,6 +961,7 @@
         if (!d.displays.length && !d.darf_koppeln) { sec.hidden = true; sec.classList.add('hk-set-off'); if (drop) drop('raumdisplay'); return; }
         box.textContent = '';
         if (!d.darf_koppeln) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Raumdisplays sind für dein Konto gerade nicht freigegeben (Admin). Die gekoppelten Displays arbeiten erst wieder, wenn er sie freigibt.')));
+        if (window.HKEcho) window.HKEcho.banner(box, echoD);                  // Controller nicht erreichbar: einmal oben statt je Karte
         d.displays.forEach(function (x, i) { box.appendChild(card(x, load, i === 0, echoD)); });
         if (window.HKEcho) window.HKEcho.wartend(box, echoD, load);          // 3255: wartende Echo-Dots
         var kc = el('section', 'hk-rd-ki'); kc.setAttribute('aria-label', T('Sprachassistent')); box.appendChild(kc); konto(kc);
