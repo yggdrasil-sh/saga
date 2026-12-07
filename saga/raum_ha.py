@@ -1106,7 +1106,9 @@ def freigaben_pruefen(uid, alt, b):
                     if g:
                         raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
                     if x["dienste"] is None:
-                        x["dienste"] = std
+                        # Standard nur fuer NEUE Freigaben; eine bestehende ohne dienste (z. B. offener Tab mit dem alten
+                        # Skript, das dienst weglaesst) behaelt ihre Aktionen - nie mehr Rechte, keine weg (wie ohne HA)
+                        x["dienste"] = list(vorher["dienste"]) if vorher else std
                     for d in x["dienste"]:
                         g = aktion_grund(x["entity_id"], d, st, alle.get)
                         if g:

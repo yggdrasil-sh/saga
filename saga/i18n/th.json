@@ -4337,6 +4337,7 @@
  "Plan: {title}": "แผน: {title}",
  "Plattform": "แพลตฟอร์ม",
  "Player ohne Lautstärkeregelung pausieren": "หยุดเครื่องเล่นที่ไม่มีการปรับเสียงชั่วคราว",
+ "Player-Kachel, Musik und Wiedergabe per Sprache (Pause, lauter, nächster Titel …) gehen bei jedem freigegebenen Player, unabhängig von dieser Auswahl.": "ไทล์เครื่องเล่น เพลง และการควบคุมการเล่นด้วยเสียง (หยุดชั่วคราว เพิ่มเสียง เพลงถัดไป …) ใช้ได้กับเครื่องเล่นที่อนุญาตทุกเครื่อง ไม่ว่าจะเลือกไว้อย่างไร",
  "Pläne": "แผน",
  "Pläne: das Modell plant frei aus den erlaubten Werkzeugen (große Modelle). Nur Rezepte: es wählt ein Rezept und füllt die Lücken (kleine Modelle). Nur Antworten: keine Aufträge.": "แผน: โมเดลวางแผนเองจากเครื่องมือที่อนุญาต (โมเดลใหญ่) สูตรเท่านั้น: เลือกสูตรและเติมช่องว่าง (โมเดลเล็ก) คำตอบเท่านั้น: ไม่รับงาน",
  "PNG, JPEG, GIF oder WebP, höchstens {n} MB": "PNG, JPEG, GIF หรือ WebP ไม่เกิน {n} MB",

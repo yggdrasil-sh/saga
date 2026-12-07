@@ -4337,6 +4337,7 @@
  "Plan: {title}": "План: {title}",
  "Plattform": "Платформа",
  "Player ohne Lautstärkeregelung pausieren": "Ставить на паузу плееры без регулировки громкости",
+ "Player-Kachel, Musik und Wiedergabe per Sprache (Pause, lauter, nächster Titel …) gehen bei jedem freigegebenen Player, unabhängig von dieser Auswahl.": "Плитка плеера, музыка и управление воспроизведением голосом (пауза, громче, следующий трек …) работают для любого разрешённого плеера независимо от этого выбора.",
  "Pläne": "Планы",
  "Pläne: das Modell plant frei aus den erlaubten Werkzeugen (große Modelle). Nur Rezepte: es wählt ein Rezept und füllt die Lücken (kleine Modelle). Nur Antworten: keine Aufträge.": "Планы: модель свободно планирует из разрешённых инструментов (большие модели). Только рецепты: выбирает рецепт и заполняет поля (малые модели). Только ответы: без поручений.",
  "PNG, JPEG, GIF oder WebP, höchstens {n} MB": "PNG, JPEG, GIF или WebP, не более {n} МБ",

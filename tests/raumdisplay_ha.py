@@ -1049,6 +1049,15 @@ def freigabe_3289(did_alt):
        and [c[1] for c in services(n0)] == ["/api/services/cover/close_cover"], (r2, r3))
     s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": kid.get("Küchenlicht")})
     ok("3289 Knopf der abgewaehlten Aktion (umschalten) -> 404", s == 404, (s, d))
+    # Pruefer: ein offener Tab mit dem alten Skript schickt bestehende Freigaben ohne dienst/dienste (JSON laesst undefined
+    # weg) - sie behalten ihre Aktionen (keine Erweiterung auf den Standard, beim Rollladen kein Verlust)
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": id_licht, "name": "Küchenlicht", "entity_id": "light.kueche"},
+                                              {"name": "Rollladen", "entity_id": "cover.rollladen"},
+                                              {"name": "Kochen", "entity_id": "scene.kochen"}]})
+    fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+    ok("3289 bestehende Freigabe ohne dienste (alter Tab) behaelt ihre Aktionen",
+       s == 200 and fr["light.kueche"]["dienste"] == ["light.turn_on"] and fr["cover.rollladen"]["dienste"] == ["cover.close_cover"]
+       and fr["scene.kochen"]["dienste"] == ["scene.turn_on"], (s, d))
 
     # ungueltig
     for bad, was in (([{"name": "A", "entity_id": "light.kueche", "dienste": ["lock.unlock"]}], "fremder Dienst"),
@@ -1144,7 +1153,104 @@ def freigabe_3289(did_alt):
     ok("3289 Migration 55: eine Aktion bleibt eine Aktion (nie mehr Rechte)",
        einst_of(did)["ha_aktionen"] == [{"id": "n1", "name": "Nur an", "entity_id": "light.flur", "dienste": ["light.turn_on"], "device_class": ""}],
        einst_of(did)["ha_aktionen"])
+    migration_altdaten(mig)
     set_einst(did_alt, {"ha_aktionen": alt_kueche})
+
+
+def _rechte_alt(e):
+    """Rechte (entity_id, dienst) nach raum_ki.ha_freigaben von origin/main vor 3289 (ein Eintrag je Aktion)."""
+    from saga import raum_ki
+    out, namen = set(), set()
+    for x in e.get("ha_aktionen") if isinstance(e.get("ha_aktionen"), list) else []:
+        if not isinstance(x, dict) or not isinstance(x.get("name"), str):
+            continue
+        key = raum_ki._norm(raum_ki._line(x["name"], 60))
+        if not key or key in namen or raum_ki.gesperrt(x):
+            continue
+        if str(x["dienst"]).split(".", 1)[0] != str(x["entity_id"]).split(".", 1)[0] or "." not in str(x["dienst"]):
+            continue
+        namen.add(key)
+        out.add((x["entity_id"], x["dienst"]))
+        if len(namen) >= raum_ki.HA_MAX:
+            break
+    return out
+
+
+def _rechte_neu(e):
+    from saga import raum_ki
+    return {(x["entity_id"], x["dienst"]) for x in raum_ki.ha_freigaben({"einstellungen": e})}
+
+
+def migration_altdaten(mig):
+    """Pruefer 3289: Migration 55 auf realistisch unordentlichen Altdaten - mehrere Displays und ein Echo, 1/3/10 Eintraege je
+    Entitaet, verschiedene Namen, unbekannte und fremde Dienste, kaputte Eintraege, Grossschreibung, Entitaet nicht mehr in HA,
+    gemischtes Format, andere Einstellungen. Rechte vorher (Leser von main) == nachher, nichts sonst geaendert, idempotent."""
+    from saga import raum, raum_ha
+    def e(i, name, eid, dienst, dc=""):
+        return {"id": i, "name": name, "entity_id": eid, "dienst": dienst, "device_class": dc}
+    mp = [e(f"p{i}", n, "media_player.wohnzimmer", f"media_player.{x}") for i, (x, n) in enumerate(zip(
+        raum_ha.AKTIONEN["media_player"], ("WZ an", "WZ aus", "WZ spielen", "WZ Pause", "WZ Play/Pause", "WZ Stopp", "WZ weiter",
+                                           "WZ zurück", "WZ lauter", "WZ leiser")))]
+    daten = {
+        "display1": {"layout": {"v": 1}, "stimme": "x", "ha_modus": "saga", "ha_anzeigen": [{"id": "z1", "name": "Temp", "entity_id": "sensor.t"}],
+                     "ha_aktionen": [e("a1", "Licht an", "light.flur", "light.turn_on"), e("s1", "Kaffee", "switch.kaffee", "switch.turn_on"),
+                                     e("a2", "Licht aus", "light.flur", "light.turn_off"), "kaputt", 42, None,
+                                     e("r1", "Rollo auf", "cover.rollo", "cover.open_cover", "shutter"),
+                                     e("r2", "Rollo zu", "cover.rollo", "cover.close_cover", "shutter"),
+                                     e("a3", "Flur umschalten", "light.flur", "light.toggle")] + mp},
+        "display2": {"ha_aktionen": [e("b1", "Blitz", "light.bad", "light.flash"), e("b2", "Bad an", "light.bad", "light.turn_on"),
+                                     e("c1", "Fremd", "light.keller", "homeassistant.turn_on"), e("c2", "Keller aus", "light.keller", "light.turn_off"),
+                                     e("g1", "Gross", "Light.Gross", "light.turn_on"), e("g2", "Gross klein", "light.gross", "light.turn_on"),
+                                     e("w1", "Weg", "light.geloescht", "light.turn_on"),
+                                     {"id": "n1", "name": "Null", "entity_id": "switch.n", "dienst": None, "device_class": ""},
+                                     e("n2", "Schalter N", "switch.n", "switch.turn_off")]},
+        # gemischt (neues und altes Format in einer Liste): nur ueber neue Server erreichbar - Vergleich mit dem neuen Leser
+        "gemischt": {"ha_aktionen": [{"id": "q1", "name": "Gemischt", "entity_id": "fan.dach", "dienste": ["fan.turn_on"], "device_class": ""},
+                                     e("q2", "Gemischt aus", "fan.dach", "fan.turn_off")]},
+        "echo": {"ha_aktionen": [e("e1", "Küche Musik", "media_player.kueche", "media_player.media_pause"),
+                                 e("e2", "Küche leiser", "media_player.kueche", "media_player.volume_down"),
+                                 e("e3", "Garage", "cover.garage", "cover.open_cover", "garage")]},
+        "neu": {"ha_aktionen": [{"id": "x1", "name": "Neu", "entity_id": "light.neu", "dienste": ["light.turn_on"], "device_class": ""}]},
+        "leer": {"ha_aktionen": {"kein": "array"}},
+    }
+    ids = {}
+    for k, v in daten.items():
+        d, _ = raum.anlegen(A, f"Mig-{k}", "Mig")
+        ids[k] = d
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET einstellungen = ?::jsonb" + (", art='echo'" if k == "echo" else "") + " WHERE id=?",
+                      (json.dumps(v), d))
+    vorher = {k: einst_of(d) for k, d in ids.items()}
+    try:
+        mig()
+        nach = {k: einst_of(d) for k, d in ids.items()}
+        for k in daten:
+            ra, rn = _rechte_alt(vorher[k]) if k not in ("neu", "leer", "gemischt") else _rechte_neu(vorher[k]), _rechte_neu(nach[k])
+            ok(f"3289 Migration Altdaten {k}: Rechte gleich (vorher {len(ra)}, nachher {len(rn)})", ra == rn, (sorted(ra ^ rn), nach[k]))
+            ok(f"3289 Migration Altdaten {k}: andere Einstellungen unveraendert",
+               {a: b for a, b in nach[k].items() if a != "ha_aktionen"} == {a: b for a, b in vorher[k].items() if a != "ha_aktionen"}, nach[k])
+        f1 = {x["entity_id"]: x for x in nach["display1"]["ha_aktionen"]}
+        ok("3289 Migration Altdaten: Flur 3->1 (Name, id des ersten), Player 10->1, Rollo behaelt auf/zu, Reihenfolge wie erstes Auftreten",
+           f1["light.flur"]["name"] == "Licht an" and f1["light.flur"]["id"] == "a1"
+           and f1["light.flur"]["dienste"] == ["light.turn_on", "light.turn_off", "light.toggle"]
+           and len(f1["media_player.wohnzimmer"]["dienste"]) == 10 and f1["media_player.wohnzimmer"]["name"] == "WZ an"
+           and f1["cover.rollo"]["dienste"] == ["cover.open_cover", "cover.close_cover"] and f1["cover.rollo"]["device_class"] == "shutter"
+           and [x["entity_id"] for x in nach["display1"]["ha_aktionen"]] == ["light.flur", "switch.kaffee", "cover.rollo", "media_player.wohnzimmer"],
+           nach["display1"]["ha_aktionen"])
+        ok("3289 Migration Altdaten: neues Format und Nicht-Array unberuehrt", nach["neu"] == vorher["neu"] and nach["leer"] == vorher["leer"], nach)
+        ok("3289 Migration Altdaten: Echo zusammengefasst", [len(x["dienste"]) for x in nach["echo"]["ha_aktionen"]] == [2, 1], nach["echo"])
+        ok("3289 Migration Altdaten: kein Eintrag mehr im alten Format",
+           not any(isinstance(x, dict) and "dienst" in x for v in nach.values() if isinstance(v.get("ha_aktionen"), list) for x in v["ha_aktionen"]), nach)
+        for k in ("display1", "display2", "echo", "gemischt"):
+            ok(f"3289 Migration Altdaten {k}: GET-Ansicht (Python) == Migration (SQL)",
+               raum_ha.zusammenfassen(vorher[k]["ha_aktionen"])[0] == nach[k]["ha_aktionen"],
+               (raum_ha.zusammenfassen(vorher[k]["ha_aktionen"])[0], nach[k]["ha_aktionen"]))
+        mig()
+        ok("3289 Migration Altdaten: zweiter Lauf aendert nichts", {k: einst_of(d) for k, d in ids.items()} == nach)
+    finally:
+        with connect() as c, c:
+            for d in ids.values():
+                c.execute("DELETE FROM raum_device WHERE id=?", (d,))
 
 
 def token_nirgends():

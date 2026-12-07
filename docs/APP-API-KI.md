@@ -1387,7 +1387,7 @@ private IPv4 und globale IPv6), geht `http` nicht (400 `ha_http_gemischt`). Code
 `ha_nicht_eingerichtet` (409), `ha_netz`, `ha_zeit`, `ha_weiterleitung`, `ha_zu_gross`, `ha_anmeldung`, `ha_nicht_gefunden`,
 `ha_antwort`, `ha_gesperrt` (502), `ha_zu_viele` (429, 30 HA-Aufrufe je Minute aus den Einstellungen).
 Freigaben (`PUT …/{id}/ha` mit `ha_aktionen` und/oder `ha_anzeigen`, `ha_modus` nur `"saga"`): seit 3289 eine Freigabe je
-Entität mit der Liste `dienste` (je `<domain>.<dienst>` mit der Domäne der Entität). Ohne `dienste` gilt der Standard: alle
+Entität mit der Liste `dienste` (je `<domain>.<dienst>` mit der Domäne der Entität). Ohne `dienste` gilt bei einer neuen Freigabe der Standard (eine schon gespeicherte behält ihre Aktionen): alle
 Aktionen der Domäne, die HA für die Entität freigibt (`standard` in der Auswahl); sensible Domänen (`cover`, `lock`,
 `alarm_control_panel`; `sensibel: true`) ohne Vollzugriff – dort zählt nur, was ausdrücklich in `dienste` steht (leer = keine
 Aktion). Dieselbe Entität zweimal → 400. Das alte Format (je Aktion ein Eintrag mit `dienst`) nimmt der Server weiter an und

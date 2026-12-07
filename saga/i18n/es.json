@@ -4337,6 +4337,7 @@
  "Plan: {title}": "Plan: {title}",
  "Plattform": "Plataforma",
  "Player ohne Lautstärkeregelung pausieren": "Pausar reproductores sin control de volumen",
+ "Player-Kachel, Musik und Wiedergabe per Sprache (Pause, lauter, nächster Titel …) gehen bei jedem freigegebenen Player, unabhängig von dieser Auswahl.": "El mosaico del reproductor, la música y el control de reproducción por voz (pausa, más alto, siguiente pista …) funcionan con cualquier reproductor permitido, independientemente de esta selección.",
  "Pläne": "Planes",
  "Pläne: das Modell plant frei aus den erlaubten Werkzeugen (große Modelle). Nur Rezepte: es wählt ein Rezept und füllt die Lücken (kleine Modelle). Nur Antworten: keine Aufträge.": "Planes: el modelo planifica libremente con las herramientas permitidas (modelos grandes). Solo recetas: elige una receta y rellena los huecos (modelos pequeños). Solo respuestas: sin encargos.",
  "PNG, JPEG, GIF oder WebP, höchstens {n} MB": "PNG, JPEG, GIF o WebP, como máximo {n} MB",

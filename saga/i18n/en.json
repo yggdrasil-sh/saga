@@ -4337,6 +4337,7 @@
  "Plan: {title}": "Plan: {title}",
  "Plattform": "Platform",
  "Player ohne Lautstärkeregelung pausieren": "Pause players without volume control",
+ "Player-Kachel, Musik und Wiedergabe per Sprache (Pause, lauter, nächster Titel …) gehen bei jedem freigegebenen Player, unabhängig von dieser Auswahl.": "The player tile, music and voice playback controls (pause, louder, next track …) work for every allowed player, regardless of this selection.",
  "Pläne": "Plans",
  "Pläne: das Modell plant frei aus den erlaubten Werkzeugen (große Modelle). Nur Rezepte: es wählt ein Rezept und füllt die Lücken (kleine Modelle). Nur Antworten: keine Aufträge.": "Plans: the model plans freely from the allowed tools (large models). Recipes only: it picks a recipe and fills in the gaps (small models). Answers only: no jobs.",
  "PNG, JPEG, GIF oder WebP, höchstens {n} MB": "PNG, JPEG, GIF or WebP, at most {n} MB",

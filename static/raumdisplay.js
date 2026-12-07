@@ -185,6 +185,8 @@
       det.appendChild(sum); det.open = !!x._offen || !(x.dienste || []).length;
       det.addEventListener('toggle', function () { x._offen = det.open; });
       if (sensibel(x)) det.appendChild(el('p', 'hk-hint', T('Sensibles Gerät: Saga erlaubt hier keine Aktion von selbst. Hake bewusst an, was erlaubt sein soll.')));
+      // Player: Kachel, Musik und medien pruefen nur, ob der Player freigegeben ist (raum_ki.medien_spieler) - ehrlich sagen
+      if (/^media_player\./.test(x.entity_id)) det.appendChild(el('p', 'hk-hint', T('Player-Kachel, Musik und Wiedergabe per Sprache (Pause, lauter, nächster Titel …) gehen bei jedem freigegebenen Player, unabhängig von dieser Auswahl.')));
       var g = el('div', 'hk-rd-ha-dienste'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', T('Erlaubte Aktionen'));
       var alle = dienstListe(x);
       alle.forEach(function (a, j) {
