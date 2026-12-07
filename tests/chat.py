@@ -360,9 +360,11 @@ def run():
     s, d = req("POST", f"/api/chats/{cid}/read", B.k, {"seq": 10 ** 12})
     ok(f"B gelesen -> 0 ungelesen, Benachrichtigung gelesen ({d})", s == 200 and d["unread"] == 0 and req("GET", "/api/notifications", B.k)[1]["unread"] == 0)
     ok("... chat.read an eigene Tabs", sb.wait("chat.read", lambda x: x["chat_id"] == cid, since=mrk) is not None)
-    # Mitteilungen aufs Handy (saga.push): B hat ein Abo (Ziel nicht erreichbar - es zaehlt nur, dass etwas ausgeloest wird)
+    # Mitteilungen aufs Handy (saga.push): B hat ein Abo (Ziel nicht erreichbar - es zaehlt nur, dass etwas ausgeloest wird).
+    # 2925: Ziel auf Loopback (geschlossener Port 9) - im Sandbox-Modus (Testumgebung ab Werk) verwirft saga.push Auftraege
+    # an fremde Ziele ohne Spur am Abo; Loopback ist dort frei, der Versuch scheitert wie bisher und landet in last_err
     with connect() as c, c:
-        psid = c.execute("INSERT INTO push_sub (uid, kind, endpoint, name, created) VALUES ('ch-b', 'ntfy', 'https://push.invalid/ch-b', 'x', ?)",
+        psid = c.execute("INSERT INTO push_sub (uid, kind, endpoint, name, created) VALUES ('ch-b', 'ntfy', 'https://127.0.0.1:9/ch-b', 'x', ?)",
                          (time.time(),)).lastrowid
 
     def push_state():

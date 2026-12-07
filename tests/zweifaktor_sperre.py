@@ -806,8 +806,11 @@ def bg_limits_resumed(lim):
             if _dl(i)[0] == "pending":
                 webhooks.deliver(i)
         st = [_dl(i) for i in lim["fresh"]]
-        ok(f"2794: nach der Einrichtung nur die 3 juengeren zugestellt (versucht), die aelteren bleiben dropped ({st})",
-           [x[0] for x in st[:2]] == ["dropped", "dropped"] and all(x[1] >= 1 for x in st[2:]), st)
+        # 2925: im Sandbox-Modus (Testumgebung ab Werk) haelt deliver die juengeren mit der Marke sandbox zurueck statt zu senden
+        from saga import sandbox
+        sent = (lambda x: x[0] == sandbox.HELD and x[2] == sandbox.HELD) if sandbox.ON else (lambda x: x[1] >= 1)
+        ok(f"2794: nach der Einrichtung nur die 3 juengeren zugestellt (versucht{', Sandbox: zurueckgehalten' if sandbox.ON else ''}), "
+           f"die aelteren bleiben dropped ({st})", [x[0] for x in st[:2]] == ["dropped", "dropped"] and all(sent(x) for x in st[2:]), st)
     finally:
         auth.save_setting("api", snap)
 
