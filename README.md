@@ -210,3 +210,5 @@ bundled DOMPurify under Apache-2.0/MPL-2.0), and published pages render math via
 [Tiptap](https://tiptap.dev), [ProseMirror](https://prosemirror.net) and [Yjs](https://yjs.dev) (all MIT,
 `static/vendor/tiptap/licenses`, built reproducibly from `tools/vendor-tiptap`). Service icons from [selfh.st/icons](https://selfh.st/icons). The cover gallery (`static/covers`) contains
 public-domain works from [The Met Open Access](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access) (CC0 1.0).
+
+The local fallback voice for Echo-Dots (Piper, GPL-3.0 with espeak-ng; the voice is CC0 and downloaded on demand) is listed in [NOTICE](NOTICE).

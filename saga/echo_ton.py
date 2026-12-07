@@ -11,7 +11,11 @@ PCM 48 kHz mono S16LE - genau das Format, das der Controller ohne ffmpeg durchre
 Quelle: ElevenLabs pcm_24000 ueber saga/raum_stimme.py (Schluessel, Stimme, Zaehler und Grenzen des Besitzerkontos), beim
 Durchreichen auf 48 kHz verdoppelt (lineare Zwischenwerte) - der Ton beginnt, waehrend ElevenLabs noch liefert.
 Fehlerton (Ersatzstimme v1, Entscheidung 07.12.): kein Schluessel, Grenze erreicht, Zeitueberschreitung oder Fehler von ElevenLabs ->
-fester, hier im Code erzeugter Ton (zwei fallende Toene, 48 kHz). Kein fremder Ton. Piper kommt mit eigenem Ticket.
+fester, hier im Code erzeugter Ton (zwei fallende Toene, 48 kHz). Kein fremder Ton.
+Ersatzstimme Piper (3261, saga/server_piper.py, Admin-Schalter "Ersatzstimme Piper (lokal)" unter KI-Assistent): an denselben Stellen
+spricht zuerst Piper auf dem Server den Antworttext (22,05 kHz -> 48 kHz); scheitert auch das (oder ist Piper aus bzw. die Stimme noch
+nicht geladen), bleibt der Fehlerton. Reihenfolge: ElevenLabs -> Piper -> Fehlerton. Leerer Text und art "fehler" bleiben beim
+Fehlerton (kein Text).
 Ton und Text landen nie im Log oder auf der Platte; die Logzeile von raum_stimme nennt nur Zahlen und Codes. Dazu je Abruf
 eine Messzeile "echo-ton: geraet=<id> stimme|fehlerton abruf_ms=<Adresse ausgegeben -> Abruf> erstes_byte_ms=<Abruf -> erstes
 Stueck der Stimme bereit>" (Feldtest)."""
@@ -27,7 +31,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from saga import echo, raum_stimme
+from saga import echo, raum_stimme, server_piper
 
 router = APIRouter()
 
@@ -165,21 +169,40 @@ def _messen(e, art):
           f"erstes_byte_ms={int((jetzt - e['t_abruf']) * 1000)}", flush=True)
 
 
+async def _ersatz(e):
+    """Ersatzstimme: Piper (falls eingeschaltet und die Stimme geladen ist) -> WAV 48 kHz am Stueck, sonst der Fehlerton."""
+    did, text = e["did"], e["text"]
+    try:
+        an = await run_in_threadpool(server_piper.aktiv)
+    except Exception:  # noqa: BLE001 - Einstellungen nicht lesbar: wie aus
+        an = False
+    if not an:
+        _messen(e, "fehlerton")
+        return _wav(FEHLERTON)
+    t0 = time.monotonic()
+    try:
+        pcm = await run_in_threadpool(server_piper.sprechen, text)
+    except server_piper.PiperFehler as ex:
+        print(f"echo-ton: geraet={did} piper nein {ex.code}", flush=True)
+        _messen(e, "fehlerton")
+        return _wav(FEHLERTON)
+    print(f"echo-ton: geraet={did} piper ok zeichen={len(text)} ms={round((time.monotonic() - t0) * 1000)}", flush=True)
+    _messen(e, "piper")
+    return _wav(pcm)
+
+
 async def _stimme(e):
-    """ElevenLabs (Konto des Besitzers) -> WAV 48 kHz gestreamt; jeder Fehler vor dem ersten Ton -> Fehlerton."""
+    """ElevenLabs (Konto des Besitzers) -> WAV 48 kHz gestreamt; jeder Fehler vor dem ersten Ton -> Piper, sonst Fehlerton."""
     did, uid, text = e["did"], e["uid"], e["text"]
     k = await run_in_threadpool(raum_stimme.konto, uid)
     if not k["key"]:
-        _messen(e, "fehlerton")
-        return _wav(FEHLERTON)
+        return await _ersatz(e)
     z = await run_in_threadpool(raum_stimme.zaehler, uid)
     if raum_stimme._voll(k, z, len(text)):
         await run_in_threadpool(raum_stimme._fehler_merken, uid, "grenze")
-        _messen(e, "fehlerton")
-        return _wav(FEHLERTON)
+        return await _ersatz(e)
     if not raum_stimme._belegen(did):
-        _messen(e, "fehlerton")
-        return _wav(FEHLERTON)
+        return await _ersatz(e)
     t0 = time.monotonic()
     try:
         offen, it, erst = await run_in_threadpool(raum_stimme._oeffnen, did, k["key"], k["voice_id"], text, QUELL_RATE)
@@ -187,8 +210,7 @@ async def _stimme(e):
         ms = round((time.monotonic() - t0) * 1000)
         raum_stimme._log(did, len(text), ms, ms, ex.status, ex)
         await run_in_threadpool(raum_stimme._fehler_merken, uid, ex.code)
-        _messen(e, "fehlerton")
-        return _wav(FEHLERTON)
+        return await _ersatz(e)
     erst_ms = round((time.monotonic() - t0) * 1000)
     _messen(e, "stimme")
     try:

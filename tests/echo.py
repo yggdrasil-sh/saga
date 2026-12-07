@@ -18,10 +18,13 @@ Prueft:
   Neuanmeldung mit Restzeit; Entfernen loescht die Timer.
 - Nachtrag: interne Controller-Adresse nur mit Freigabe (allowed_hosts/allow_private_hosts, auch Sprachports, Uebergang
   uebernahme); "Timer stopp" ohne KI (Schnellweg, nur Echo) und Bremse je Echo wie beim Display (eigener Dot D3).
+- Piper (3261, im Prozess, Attrappe statt Piper): Rueckfall ElevenLabs -> Piper -> Fehlerton, WAV 48 kHz mono, Lastgrenze,
+  Zeitgrenze, Schalter aus -> unveraendert (Fehlerton, Piper nie aufgerufen); Download/Admin: tests/piper.py.
 - Konto loeschen loest die Zuordnung (Dot bleibt beim Controller freigegeben, steht wieder als nicht zugeordnet).
 - Log ohne Passwort, ohne Diktat-Text und ohne Schluessel.
 Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> echo.py
 Wegwerf-Konten ec-*; raeumt auf, stellt die Einstellungen ai, ai_stt, raum und echo wieder her."""
+import asyncio
 import http.server
 import json
 import os
@@ -41,7 +44,7 @@ import ki as K  # noqa: E402
 import auth  # noqa: E402
 import httpx  # noqa: E402
 from db import connect  # noqa: E402
-from saga import echo, echo_geraete, echo_proto as P, echo_ton, raum  # noqa: E402,F401
+from saga import echo, echo_geraete, echo_proto as P, echo_ton, raum, raum_stimme, server_piper  # noqa: E402,F401
 
 A, B, N = "ec-anna", "ec-bert", "ec-nils"
 ADM = "ec-admin"                                            # Admin-Bereich (Formular Echo-Dots)
@@ -830,6 +833,167 @@ def part_log():
        any(x[0] == "stimme" for x in t) and any(x[0] == "fehlerton" for x in t), t[:5])
 
 
+# --- 3261 Piper (im Prozess, Attrappe) ------------------------------------------------------------------------------------------
+class _Chunk:
+    def __init__(self, b, rate):
+        self.audio_int16_bytes, self.sample_rate = b, rate
+
+
+class _FakeVoice:
+    """Attrappe fuer PiperVoice: zwei Satz-Stuecke je 0,1 s bei 22,05 kHz; optional Wartezeit je Stueck / Sperre."""
+    def __init__(self, pause=0.0, sperre=None):
+        self.pause, self.sperre, self.n, self.gleichzeitig, self.max_gleichzeitig = pause, sperre, 0, 0, 0
+        self.lock = threading.Lock()
+
+    def synthesize(self, text):
+        with self.lock:
+            self.n += 1
+            self.gleichzeitig += 1
+            self.max_gleichzeitig = max(self.max_gleichzeitig, self.gleichzeitig)
+        try:
+            for _ in range(2):
+                if self.sperre is not None:
+                    self.sperre.wait(5)
+                if self.pause:
+                    time.sleep(self.pause)
+                yield _Chunk(struct.pack("<2205h", *[(i * 7) % 2000 - 1000 for i in range(2205)]), 22050)
+        finally:
+            with self.lock:
+                self.gleichzeitig -= 1
+
+
+def _antwort(resp):
+    async def _lesen():
+        if hasattr(resp, "body_iterator"):
+            return b"".join([c async for c in resp.body_iterator])
+        return resp.body
+    return asyncio.run(_lesen())
+
+
+def part_piper():
+    jetzt = time.monotonic()
+    e = {"did": "G0PIPER", "uid": "ec-piper", "text": "Das ist ein Satz.", "art": "stimme", "t": jetzt, "t_abruf": jetzt}
+    kopf = echo_ton.WAV_KOPF
+    orig = {k: getattr(raum_stimme, k) for k in ("konto", "zaehler", "_voll", "_belegen", "_oeffnen", "_fehler_merken", "_zaehlen", "_log")}
+    an0 = dict(auth.settings(fresh=True).get("echo_piper") or {})
+    da0 = server_piper.stimme_da
+    server_piper.stimme_da = lambda: True
+    auth.save_setting("echo_piper", {"enabled": False})
+    ori_sem, ori_warte, ori_zeit = server_piper._sem, server_piper.WARTE_S, server_piper.ZEIT_S
+    try:
+        raum_stimme.konto = lambda uid: {"key": "", "voice_id": "x"}
+        raum_stimme.zaehler = lambda uid: {}
+        raum_stimme._fehler_merken = lambda *a: None
+        raum_stimme._zaehlen = lambda *a: None
+        raum_stimme._log = lambda *a, **k: None
+        fv = _FakeVoice()
+        server_piper._stimme.update(voice=fv, fehler=None)
+        # 1) ohne Variable: unveraendert -> Fehlerton, Piper nie aufgerufen
+        b = _antwort(asyncio.run(echo_ton._stimme(dict(e))))
+        ok("Piper aus (Schalter aus, Stimme da): Fehlerton, Piper nicht aufgerufen", b == kopf + echo_ton.FEHLERTON and fv.n == 0, fv.n)
+        ok("Piper aus: aktiv() ist False", server_piper.aktiv() is False)
+        # 2) kein Schluessel + Piper -> Piper, WAV 48 kHz mono
+        auth.save_setting("echo_piper", {"enabled": True})
+        b = _antwort(asyncio.run(echo_ton._stimme(dict(e))))
+        n = int(4410 * 48000 / 22050)
+        ok(f"kein Schluessel -> Piper spricht: WAV-Kopf 48 kHz mono 16 Bit + {n} Werte ({(len(b) - len(kopf)) // 2})",
+           b[:len(kopf)] == kopf and len(b) - len(kopf) == n * 2 and fv.n == 1, len(b))
+        ok("WAV-Kopf: 48000 Hz, 1 Kanal, 16 Bit", struct.unpack("<IHHIIHH", b[16:36]) == (16, 1, 1, 48000, 96000, 2, 16))
+        w = struct.unpack(f"<{n}h", b[len(kopf):])
+        ok("Piper-Ton nicht stumm und im Bereich", max(w) > 500 and min(w) < -500 and all(-32768 <= x <= 32767 for x in w))
+        r1 = server_piper.auf_48k(struct.pack("<4h", 0, 1000, 0, -1000), 24000)
+        ok("Umrechnung 24 -> 48 kHz: doppelte Laenge, Stuetzstellen bleiben", len(r1) == 16 and struct.unpack("<8h", r1)[::2] == (0, 1000, 0, -1000), r1)
+        ok("Umrechnung 48 kHz bleibt unveraendert, leer -> leer", server_piper.auf_48k(b"\x01\x00\x02\x00", 48000) == b"\x01\x00\x02\x00"
+           and server_piper.auf_48k(b"", 22050) == b"")
+        # 3) Fehler von ElevenLabs -> Piper; Reihenfolge ElevenLabs zuerst
+        raum_stimme.konto = lambda uid: {"key": "k", "voice_id": "x"}
+        raum_stimme._voll = lambda *a: False
+        raum_stimme._belegen = lambda did: True
+        aufrufe = []
+
+        def oeffnen_fehler(*a):
+            aufrufe.append("el")
+            raise raum_stimme._Fehler(502, "anbieter")
+        raum_stimme._oeffnen = oeffnen_fehler
+        fv.n = 0
+        b = _antwort(asyncio.run(echo_ton._stimme(dict(e))))
+        ok(f"ElevenLabs-Fehler -> Piper (erst ElevenLabs, dann Piper: {aufrufe}, {fv.n})",
+           aufrufe == ["el"] and fv.n == 1 and len(b) - len(kopf) == n * 2, len(b))
+
+        class _Offen:
+            zu = False
+
+            def schliessen(self):
+                self.zu = True
+        raum_stimme._oeffnen = lambda *a: (aufrufe.append("el2") or (_Offen(), iter(()), b"\x01\x00\x02\x00"))
+        fv.n = 0
+        b = _antwort(asyncio.run(echo_ton._stimme(dict(e))))
+        ok(f"ElevenLabs liefert -> Piper wird nicht gebraucht ({fv.n} Aufrufe, {len(b) - len(kopf)} Bytes)", fv.n == 0 and len(b) > len(kopf))
+        raum_stimme._oeffnen = oeffnen_fehler
+        raum_stimme._voll = lambda *a: True
+        fv.n = 0
+        b = _antwort(asyncio.run(echo_ton._stimme(dict(e))))
+        ok("Konto-Grenze erreicht -> Piper (kostet nichts)", fv.n == 1 and len(b) - len(kopf) == n * 2)
+        raum_stimme._voll = lambda *a: False
+        # 4) auch Piper scheitert -> Fehlerton
+        server_piper._stimme.update(voice=_FakeVoice(pause=0.0), fehler=None)
+        server_piper._stimme["voice"].synthesize = lambda text: (_ for _ in ()).throw(RuntimeError("kaputt"))
+        b = _antwort(asyncio.run(echo_ton._stimme(dict(e))))
+        ok("Piper-Fehler -> Fehlerton", b == kopf + echo_ton.FEHLERTON)
+        server_piper._stimme.update(voice=None, fehler=None)
+        server_piper.stimme_da = lambda: False
+        b = _antwort(asyncio.run(echo_ton._stimme(dict(e))))
+        ok("Schalter an, Stimme nicht da (laedt noch/fehlt) -> Fehlerton, kein Absturz", b == kopf + echo_ton.FEHLERTON)
+        try:
+            server_piper.sprechen("Hallo")
+            code = None
+        except server_piper.PiperFehler as ex:
+            code = ex.code
+        ok(f"sprechen ohne Stimme -> 'keine_stimme' ({code})", code == "keine_stimme")
+        server_piper.stimme_da = lambda: True
+        # 5) Lastgrenze: hoechstens 2 gleichzeitig, der dritte wartet WARTE_S und bekommt Fehlerton
+        sperre = threading.Event()
+        fv = _FakeVoice(sperre=sperre)
+        server_piper._stimme.update(voice=fv, fehler=None)
+        server_piper._sem = threading.BoundedSemaphore(server_piper.PARALLEL_MAX)
+        server_piper.WARTE_S = 0.4
+        out = []
+
+        def lauf():
+            try:
+                out.append(len(server_piper.sprechen("Hallo")))
+            except server_piper.PiperFehler as ex:
+                out.append(ex.code)
+        th = [threading.Thread(target=lauf) for _ in range(3)]
+        for x in th:
+            x.start()
+        time.sleep(1.0)
+        ok(f"Lastgrenze: dritter Satz -> 'belegt' nach der Wartezeit, zwei laufen ({out}, {fv.gleichzeitig})",
+           out == ["belegt"] and fv.gleichzeitig == 2, out)
+        sperre.set()
+        for x in th:
+            x.join(10)
+        ok(f"Lastgrenze: nie mehr als {server_piper.PARALLEL_MAX} gleichzeitig ({fv.max_gleichzeitig})", fv.max_gleichzeitig == 2 and sorted(map(str, out)) == sorted(map(str, [n * 2, n * 2, "belegt"])), out)
+        ok("Lastgrenze: Platz wieder frei", len(server_piper.sprechen("Nochmal")) == n * 2)
+        # 6) Zeitgrenze
+        server_piper.ZEIT_S = 0.15
+        fv2 = _FakeVoice(pause=0.2)
+        server_piper._stimme.update(voice=fv2)
+        try:
+            server_piper.sprechen("Langsam")
+            code = None
+        except server_piper.PiperFehler as ex:
+            code = ex.code
+        ok(f"Zeitgrenze: zu langsam -> 'zeit' ({code}), Platz frei ({server_piper._sem._value})", code == "zeit" and server_piper._sem._value == 2)
+    finally:
+        for k, v in orig.items():
+            setattr(raum_stimme, k, v)
+        server_piper._sem, server_piper.WARTE_S, server_piper.ZEIT_S = ori_sem, ori_warte, ori_zeit
+        server_piper._stimme.update(voice=None, fehler=None)
+        server_piper.stimme_da = da0
+        auth.save_setting("echo_piper", {"enabled": bool(an0.get("enabled"))})
+
+
 def main():
     prev = auth.settings(fresh=True)
     pv = {k: dict(prev.get(k) or {}) for k in ("ai", "ai_stt", "raum", "echo")}
@@ -875,6 +1039,7 @@ def main():
         part_bremse(part_timer_schnell(did3))
         part_erneut(did1)
         part_entzug(did1)
+        part_piper()
         part_entfernen(did1, did2)
         part_log()
     finally:

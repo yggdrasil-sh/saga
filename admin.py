@@ -1938,7 +1938,8 @@ def ai_page(request: Request):
                  stt=_stt_view(),        # 2.6 (Bugs-DB 2274 K-F): Diktat (docs/APP-API-KI.md 15.8)
                  rd=_raum_view(),        # 2.6 (Bugs-DB 2956): Raumdisplay-KI (saga/raum.py)
                  echo=_echo_view(),      # 3254: EchoMuse-Controller fuer Echo-Dots (saga/echo.py)
-                 echo_flash=request.session.pop("echo_flash", None))    # Rueckmeldung im Echo-Formular selbst
+                 echo_flash=request.session.pop("echo_flash", None),    # Rueckmeldung im Echo-Formular selbst
+                 piper=_piper_view(), piper_flash=request.session.pop("piper_flash", None))    # 3261: Ersatzstimme Piper
 
 
 def _echo_flash(request, msg, kind="ok"):
@@ -2166,6 +2167,63 @@ async def ai_echo_post(request: Request):
             satz, art = _echo_test_satz(r)
             _echo_flash(request, t("Gespeichert.") + " " + satz, art)
     return _go("/settings/ai#echo")
+
+
+def _piper_view():
+    from saga import server_piper
+    try:
+        return server_piper.status()
+    except Exception as ex:  # noqa: BLE001 - die Seite bleibt benutzbar
+        print(f"admin: piper {type(ex).__name__}", flush=True)
+        return None
+
+
+@admin.get("/settings/ai/piper/status")
+async def ai_piper_status(request: Request):
+    """3261: Zustand der Ersatzstimme Piper fuer die Anzeige (Abfrage alle paar Sekunden, solange sie laedt): nur Admin-Sitzung."""
+    from saga import server_piper
+    if not _me(request):
+        return JSONResponse({"error": "login"}, status_code=401, headers={"Cache-Control": "no-store"})
+    return JSONResponse(await run_in_threadpool(server_piper.status), headers={"Cache-Control": "no-store"})
+
+
+@admin.post("/settings/ai/piper")
+async def ai_piper_post(request: Request):
+    """3261: Ersatzstimme Piper. action save (enabled: Haken; Einschalten ohne Stimme startet den Download im Hintergrund) |
+    laden (Download erneut starten) | loeschen (Stimme entfernen, nicht waehrend des Downloads). Mit CSRF-Token."""
+    from saga import server_piper
+    me = _me(request)
+    if not me:
+        return _go("/login")
+    f = await _form(request)
+    if f is None:
+        return _go("/settings/ai#piper")
+
+    def melden(msg, kind="ok"):
+        request.session["piper_flash"] = [str(msg)[:500], kind]
+    aktion = str(f.get("action") or "save")
+    if aktion == "loeschen":
+        if await run_in_threadpool(server_piper.loeschen):
+            print(f"admin: {me['username']} loescht die Piper-Stimme", flush=True)
+            melden(t("Stimme gelöscht."))
+        else:
+            melden(t("Die Stimme wird gerade geladen – bitte warten."), "warn")
+        return _go("/settings/ai#piper")
+    if aktion == "laden":
+        r = await run_in_threadpool(server_piper.starten)
+        melden(t("Die Stimme ist schon da.") if r == "bereit" else t("Download gestartet."))
+        return _go("/settings/ai#piper")
+    an = _on(f, "enabled")
+    await run_in_threadpool(auth.save_setting, "echo_piper", {"enabled": an})
+    print(f"admin: {me['username']} speichert Ersatzstimme Piper (an={an})", flush=True)
+    if not an:
+        await run_in_threadpool(server_piper.freigeben)
+        melden(t("Gespeichert. Piper ist aus."))
+    elif await run_in_threadpool(server_piper.starten) == "bereit":
+        melden(t("Gespeichert. Piper ist an."))
+    else:
+        melden(t("Gespeichert. Die Stimme wird geladen …"))
+    return _go("/settings/ai#piper")
 
 
 @admin.post("/settings/ai/plan")

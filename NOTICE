@@ -1,0 +1,18 @@
+Saga - Hinweise zu Bestandteilen von Dritten / Notices for third-party components
+
+Saga selbst steht unter der GNU Affero General Public License v3.0 (siehe LICENSE). Weitere Hinweise zu mitgelieferten
+Bibliotheken stehen in der README (Abschnitt "License") und in den Lizenzdateien unter static/vendor.
+
+Ersatzstimme Piper (Echo-Dots, Admin > KI-Assistent > "Ersatzstimme Piper (lokal)")
+-----------------------------------------------------------------------------------
+- piper-tts 1.9.0 (OHF-Voice/piper1-gpl, https://github.com/OHF-Voice/piper1-gpl): GNU General Public License v3.0 oder neuer.
+  Das Paket bringt espeak-ng mit (GNU General Public License v3.0 oder neuer, https://github.com/espeak-ng/espeak-ng).
+  Die GPL-3.0 ist mit der AGPL-3.0 kombinierbar (GPL-3.0 Abschnitt 13 / AGPL-3.0 Abschnitt 13); die Kombination steht unter
+  der AGPL-3.0. Der Quelltext von Saga liegt oeffentlich vor (https://github.com/yggdrasil-sh/saga), der von piper-tts und
+  espeak-ng unter den oben genannten Adressen. Die Lizenztexte liegen im Image unter /opt/piper/lib (piper_tts-*.dist-info,
+  COPYING).
+- onnxruntime 1.32.0 (Microsoft): MIT-Lizenz; Hinweise zu enthaltenen Teilen in onnxruntime/ThirdPartyNotices.txt im Image.
+- protobuf (BSD-3-Clause), flatbuffers (Apache-2.0), packaging (Apache-2.0 oder BSD-2-Clause), pathvalidate (MIT).
+- Stimme de_DE-thorsten-medium (rhasspy/piper-voices, https://huggingface.co/rhasspy/piper-voices): Trainingsdaten
+  "Thorsten-Voice" von Thorsten Mueller (https://github.com/thorstenMueller/Thorsten-Voice), laut Modellkarte CC0 (gemeinfrei).
+  Die Stimme ist nicht im Image; Saga laedt sie auf Wunsch des Admins in das Datenvolumen (feste Revision, sha256 geprueft).

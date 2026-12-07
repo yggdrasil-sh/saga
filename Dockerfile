@@ -59,6 +59,14 @@ RUN pip install -r requirements.txt \
  && mkdir -p /data /certs \
  && chown 10001:10001 /data
 
+# Piper (Bugs-DB 3261): Programm fuer die Ersatzstimme der Echo-Dots, immer im Image (schlank, ~40 MB; docker/piper_install.sh). Die STIMME
+# ist nicht im Image: Saga laedt sie, wenn ein Admin "Ersatzstimme Piper (lokal)" einschaltet (saga/server_piper.py, ins Datenvolumen).
+# Lizenzen: piper-tts GPL-3.0-or-later (bringt espeak-ng mit), onnxruntime MIT u. a. - siehe NOTICE.
+COPY requirements-piper.txt /tmp/requirements-piper.txt
+COPY docker/piper_install.sh /tmp/piper_install.sh
+RUN sh /tmp/piper_install.sh && rm -f /tmp/requirements-piper.txt /tmp/piper_install.sh
+
+COPY NOTICE ./
 COPY VERSION app.py admin.py auth.py db.py hkcal.py run.py version.py ./
 COPY saga ./saga
 COPY templates ./templates

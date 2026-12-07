@@ -3,7 +3,7 @@
 {% block pagetitle %}{{ _("KI-Assistent") }}{% endblock %}
 {% block content %}
 <h2>{{ _("KI-Assistent") }}</h2>
-<p class="hk-hint">{% for href, label in [('embeddings', _('Embeddings')), ('diktat', _('Diktat')), ('raumdisplay', _('Raumdisplay-KI')), ('echo', _('Echo-Dots (EchoMuse-Controller)')), ('auftraege', _('Aufträge')), ('persona', _('Persona'))] %}<a href="#{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<p class="hk-hint">{% for href, label in [('embeddings', _('Embeddings')), ('diktat', _('Diktat')), ('raumdisplay', _('Raumdisplay-KI')), ('echo', _('Echo-Dots (EchoMuse-Controller)')), ('piper', _('Ersatzstimme Piper (lokal)')), ('auftraege', _('Aufträge')), ('persona', _('Persona'))] %}<a href="#{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 <p class="hk-hint">{{ _("Saga fragt ein Sprachmodell, das du hier einträgst – z. B. Ollama im eigenen Netz oder einen OpenAI-kompatiblen Dienst. Saga baut dazu nur ausgehende Verbindungen zu dieser Adresse auf; es gibt keinen zusätzlichen Port.") }}</p>
 <p class="adm-flash err" role="note">{{ _("Wichtig: Fragen und die dazu passenden Seiteninhalte gehen an diesen Endpunkt. Trage nur einen Dienst ein, dem du diese Inhalte anvertrauen darfst. Personen sehen den Hinweis bei jeder Nutzung.") }}</p>
 {% if test %}<pre class="adm-test">{% for l in test %}{{ l }}
@@ -179,6 +179,33 @@
   <div class="adm-actions">
     <button class="btn btn-primary" type="submit" name="action" value="save">{{ _("Speichern") }}</button>
     <button class="btn" type="submit" name="action" value="test">{{ _("Verbindung testen") }}</button>
+  </div>
+</form>
+{% endif %}
+{# 3261: Ersatzstimme Piper (saga/server_piper.py) - Programm im Image, Stimme wird beim Einschalten ins Datenvolumen geladen #}
+{% if piper %}
+<form method="post" action="/settings/ai/piper" class="adm-form" id="piper">
+  {{ csrf_field() }}
+  <section class="adm-card">
+    <h3>{{ _("Ersatzstimme Piper (lokal)") }}</h3>
+    {% if piper_flash %}<p class="adm-flash {{ piper_flash[1] }}" role="status">{{ piper_flash[0] }}</p>{% endif %}
+    <p class="hk-hint">{{ _("Fällt die Stimme von ElevenLabs aus, spricht Piper die Antworten der Echo-Dots auf diesem Server – ohne Internet und ohne Kosten. Ohne Piper bleibt es beim kurzen Fehlerton. Beim Einschalten lädt Saga einmal die deutsche Stimme (Thorsten, etwa 63 MB, frei nutzbar: CC0) in das Datenvolumen.") }}</p>
+    {{ check(_('Ersatzstimme Piper einschalten'), 'enabled', piper.an, _('Standard: aus. Das Sprechen belegt beim ersten Mal etwa 0,6 GB Arbeitsspeicher.')) }}
+    <p class="hk-hint adm-indent" id="piper-status" role="status" aria-live="polite" data-zustand="{{ piper.zustand }}"
+       data-laedt="{{ _('Stimme wird geladen …') }}" data-bereit="{{ _('Bereit: Piper spricht, wenn ElevenLabs ausfällt.') }}"
+       data-aus="{{ _('Aus.') }}" data-fehlt="{{ _('Die Stimme fehlt noch.') }}" data-fehler="{{ _('Download gescheitert') }}">
+      {% if piper.zustand == 'laedt' %}{{ _("Stimme wird geladen …") }} <span id="piper-prozent">{{ piper.prozent }}</span> %
+      {% elif piper.zustand == 'bereit' %}{{ _("Bereit: Piper spricht, wenn ElevenLabs ausfällt.") }}
+      {% elif piper.zustand == 'fehler' %}{{ _("Download gescheitert") }}: {{ {'verbindung': _('keine Verbindung zu huggingface.co'), 'http': _('die Quelle antwortet nicht mit 200'), 'groesse': _('falsche Dateigröße'), 'pruefsumme': _('Prüfsumme stimmt nicht'), 'zeit': _('zu langsam (Zeitgrenze)'), 'quelle': _('Quelle nicht erlaubt'), 'umleitung': _('zu viele Weiterleitungen'), 'platte': _('Datenvolumen nicht beschreibbar')}.get(piper.fehler, _('unbekannter Fehler')) }}
+      {% elif piper.zustand == 'fehlt' %}{{ _("Die Stimme fehlt noch.") }}
+      {% else %}{{ _("Aus.") }}{% endif %}
+    </p>
+    {% if not piper.programm %}<p class="adm-flash warn" role="note">{{ _("In diesem Image ist Piper nicht enthalten – es bleibt beim Fehlerton.") }}</p>{% endif %}
+  </section>
+  <div class="adm-actions">
+    <button class="btn btn-primary" type="submit" name="action" value="save">{{ _("Speichern") }}</button>
+    {% if piper.zustand in ('fehlt', 'fehler') %}<button class="btn" type="submit" name="action" value="laden">{{ _("Stimme laden") }}</button>{% endif %}
+    {% if piper.stimme_da and piper.zustand != 'laedt' %}<button class="btn" type="submit" name="action" value="loeschen" data-confirm="{{ _('Stimme von der Platte löschen? Zum erneuten Einschalten wird sie neu geladen.') }}">{{ _("Stimme löschen") }}</button>{% endif %}
   </div>
 </form>
 {% endif %}

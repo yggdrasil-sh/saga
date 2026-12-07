@@ -58,7 +58,9 @@ case $RN in
   # 3172: Attrappe der ElevenLabs-API (startet die Reihe auf Loopback); nur Loopback wird als Basis angenommen
   raumdisplay_stimme.py) REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299) ;;
   # 3254-3258: Echo-Dots - Attrappe des EchoMuse-Controllers (startet die Reihe im Prozess) und ElevenLabs-Attrappe der Reihe
-  echo.py)         REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299 SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298) ;;
+  echo.py)         REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299 SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298 SAGA_PIPER_TEST_URL=http://127.0.0.1:18297) ;;
+  # 3261: Ersatzstimme Piper - Download der Stimme gegen eine Attrappe auf Loopback (die Reihe startet sie selbst)
+  piper.py)        REIHE_ENV=(SAGA_PIPER_TEST_URL=http://127.0.0.1:18297) ;;
   raumdisplay_medien.py|raumdisplay_medien_ha.py) REIHE_ENV=(SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3 SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_OFFEN_S=3) ;;
   # 3128: Display-Player und Music-Assistant-Spiegel als ein Geraet; Zwischenspeicher der Karte kurz (Displays entstehen mitten im Lauf)
   # 3128: Kette gegen ein echtes HA (Integration saga-homeassistant): Karte und Zustaende kurz zwischenspeichern

@@ -19,6 +19,21 @@
         .then(function () { stb.disabled = false; });
     });
   }
+  // 3261: Ersatzstimme Piper - waehrend die Stimme laedt, den Stand abfragen (GET /settings/ai/piper/status); danach Seite neu laden
+  var pst = document.getElementById('piper-status');
+  if (pst && pst.dataset.zustand === 'laedt') {
+    var pn = 0, pz = function () {
+      fetch('/settings/ai/piper/status', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.zustand !== 'laedt') { location.reload(); return; }
+          var sp = document.getElementById('piper-prozent'); if (sp) sp.textContent = d.prozent;
+          if (++pn < 900) setTimeout(pz, 1500);
+        })
+        .catch(function () { if (++pn < 900) setTimeout(pz, 3000); });
+    };
+    setTimeout(pz, 1000);
+  }
   // 2.6 (Bugs-DB 2581): Admin -> KI-Assistent -> Embeddings (docs/MEMORY.md 1.1). Speichern/Testen als JSON mit CSRF;
   // der gespeicherte Schluessel kommt nie zurueck (nur "gesetzt"). Texte stehen uebersetzt in data-* der Vorlage.
   var ef = document.querySelector('form[data-embed]');
