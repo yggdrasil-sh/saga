@@ -348,6 +348,19 @@ def part_admin_formular():
     ok("Test mit Konto ohne Admin-Rolle: Warnung im Formular, kein gruenes Verbunden",
        'adm-flash warn' in form and "keine Admin-Rechte" in form and "Verbunden:" not in form, form[:800])
     echo.admin_speichern(FURL, "saga", PW)
+    # (C) ganze Saetze, Speichern prueft gleich mit, Sprungmarke zum Formular
+    adm.go("/settings/ai/echo", {"action": "test"})
+    form, html = admin_seite(adm)
+    ok("Satz ohne 'Echo(s)': 0 Echos, 0 warten auf Freigabe", "0 Echos beim Controller, davon 0 warten auf Freigabe" in form
+       and "Echo(s)" not in html, form[:600])
+    ok("Sprungmarke zum Echo-Formular oben auf der Seite", 'href="#echo"' in html)
+    adm.go("/settings/ai/echo", {"action": "save", "url": FURL, "konto": "saga", "passwort": "falsch-" + PW, "ton_basis": ""})
+    form, _ = admin_seite(adm)
+    ok("Speichern mit falschem Passwort: gespeichert, aber Warnung mit Grund (Test gleich mit)",
+       'adm-flash warn' in form and "Gespeichert, aber die Verbindung klappt noch nicht" in form and "Passwort stimmt nicht" in form, form[:800])
+    adm.go("/settings/ai/echo", {"action": "save", "url": FURL, "konto": "saga", "passwort": PW, "ton_basis": ""})
+    form, _ = admin_seite(adm)
+    ok("Speichern mit richtigem Passwort: Gespeichert. Verbunden: ...", 'adm-flash ok' in form and "Gespeichert. Verbunden: 0 Echos" in form, form[:800])
     return adm
 
 

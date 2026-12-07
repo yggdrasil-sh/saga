@@ -1951,7 +1951,8 @@ def _echo_test_satz(r):
     koppeln oder Einstellungen schreiben: deutliche Warnung statt "Verbunden"."""
     if r.get("rolle") != "admin":
         return t("Verbunden, aber das Controller-Konto hat keine Admin-Rechte. Freigeben, Kopplung und Einstellungen der Echos gehen so nicht – bitte ein Konto mit der Rolle admin eintragen."), "warn"
-    return t("Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.", n=r["anzahl"], w=r["wartend"]), "ok"
+    return t("Verbunden: {n} {n:Echo|Echos} beim Controller, davon {w} {w:wartet|warten} auf Freigabe.", n=r["anzahl"],
+             w=r["wartend"]), "ok"
 
 
 def _echo_view():
@@ -2149,8 +2150,21 @@ async def ai_echo_post(request: Request):
         _echo_flash(request, t("Nicht gespeichert: {msg}", msg=echo.meldung(ex)), "err")
         return _go("/settings/ai#echo")
     print(f"admin: {me['username']} speichert EchoMuse-Controller", flush=True)
-    _echo_flash(request, t("Neue Adresse: Das gespeicherte Passwort wurde gelöscht – bitte neu eintragen.") if verschoben
-           else t("EchoMuse-Controller gespeichert."), "warn" if verschoben else "ok")
+    if verschoben:
+        _echo_flash(request, t("Neue Adresse: Das gespeicherte Passwort wurde gelöscht – bitte neu eintragen."), "warn")
+    elif not echo.cfg().get("url"):
+        _echo_flash(request, t("EchoMuse-Controller gespeichert."))
+    elif not echo.eingerichtet():
+        _echo_flash(request, t("Gespeichert. Zum Verbinden fehlen noch Konto oder Passwort."), "warn")
+    else:                                   # gleich pruefen: "gespeichert" heisst sonst nicht "Passwort stimmt"
+        try:
+            r = await run_in_threadpool(echo.admin_testen)
+        except echo.EchoFehler as ex:
+            print(f"admin: {me['username']} speichert EchoMuse-Controller, Test: {ex.grund} {ex.code}".rstrip(), flush=True)
+            _echo_flash(request, t("Gespeichert, aber die Verbindung klappt noch nicht: {msg}", msg=echo.meldung(ex)), "warn")
+        else:
+            satz, art = _echo_test_satz(r)
+            _echo_flash(request, t("Gespeichert.") + " " + satz, art)
     return _go("/settings/ai#echo")
 
 

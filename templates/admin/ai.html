@@ -3,6 +3,7 @@
 {% block pagetitle %}{{ _("KI-Assistent") }}{% endblock %}
 {% block content %}
 <h2>{{ _("KI-Assistent") }}</h2>
+<p class="hk-hint">{% for href, label in [('embeddings', _('Embeddings')), ('diktat', _('Diktat')), ('raumdisplay', _('Raumdisplay-KI')), ('echo', _('Echo-Dots (EchoMuse-Controller)')), ('auftraege', _('Aufträge')), ('persona', _('Persona'))] %}<a href="#{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 <p class="hk-hint">{{ _("Saga fragt ein Sprachmodell, das du hier einträgst – z. B. Ollama im eigenen Netz oder einen OpenAI-kompatiblen Dienst. Saga baut dazu nur ausgehende Verbindungen zu dieser Adresse auf; es gibt keinen zusätzlichen Port.") }}</p>
 <p class="adm-flash err" role="note">{{ _("Wichtig: Fragen und die dazu passenden Seiteninhalte gehen an diesen Endpunkt. Trage nur einen Dienst ein, dem du diese Inhalte anvertrauen darfst. Personen sehen den Hinweis bei jeder Nutzung.") }}</p>
 {% if test %}<pre class="adm-test">{% for l in test %}{{ l }}

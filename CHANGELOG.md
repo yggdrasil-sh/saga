@@ -57,6 +57,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   (vorher nur oben im Seitenkopf, außer Sicht), „Letzter Abgleich: Fehler“ nennt den Grund.
   „Verbindung testen“ mit einem Controller-Konto ohne Admin-Rolle warnt jetzt deutlich (Freigeben, Kopplung und Einstellungen
   gehen damit nicht) statt grün „Verbunden“ zu melden.
+  „Speichern“ prüft die Verbindung gleich mit (falsches Passwort = gespeichert, aber mit Warnung und Grund), die Meldung zählt
+  in ganzen Sätzen („1 Echo“, „2 Echos … warten auf Freigabe“), und oben im KI-Tab gibt es Sprungmarken zu den Bereichen.
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`
