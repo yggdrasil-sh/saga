@@ -17,7 +17,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
 | Art | Was läuft | Reihen |
 |---|---|---|
 | `server` | ein Server; `SAGA_CALLS_E0`/`SAGA_CALLS23` aus `$UMG/e0/` | `browser_screen2.js`, `haertung.py`, `kalender_api.py`, `mcp.py`, `mcp_nach.py` |
-| `sso` | dazu LDAP-Attrappe `ldap.test:389` (StartTLS, ldaptor) und OIDC-Attrappe `mockoidc:8080` | `sso_ldap.py`, `avatare.py` |
+| `sso` | dazu LDAP-Attrappe `ldap.test:389` (StartTLS, ldaptor) und OIDC-Attrappe `mockoidc:8080` | `sso_ldap.py`, `avatare.py` (beide laufen auch mit Art `server` als `sso`) |
 | `knoten` | Server hinter saga-media mit eingebautem Knoten (`calls.horn` + `horn_all`), Zertifikat der Test-CA | `browser_horn_uebernahme.js`, `browser_anruf_umzug.js`, `browser_horn_pingpong.js` |
 | `fed` | zwei verbundene Instanzen A/B (`zwei_stacks.py`, Gerüst aus `tests/foederation2.py`) | `browser_fed.js`, `browser_fed_chat.js`, `browser_fed_share.js` |
 | `fedknoten` | wie `fed`; A hinter saga-media mit eingebautem Knoten (`horn` + `horn_all`, Knoten mit B geteilt), B `horn` ohne `horn_all` | `browser_fed_horn_dm.js` |
@@ -69,6 +69,10 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `raumdisplay_ha.py` | `SAGA_HA_TEST_PUBLIC=127.0.0.3` (diese Loopback-Adresse gilt für die HA-Anbindung als öffentlich; die HA-Attrappe startet die Reihe selbst auf 127.0.0.1) |
   | `raumdisplay_stimme.py` | 3172: `SAGA_ELEVENLABS_URL=http://127.0.0.1:18299` (nur Loopback wird als Basis angenommen; die Attrappe der ElevenLabs-API startet die Reihe selbst); optional `SAGA_SERVER_LOG` für die Logprüfung |
   | `raumdisplay_medien.py`, `raumdisplay_medien_ha.py` | `SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3 SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_OFFEN_S=3` (kurze Zeiten fürs Ducking, den Zwischenspeicher und die offene Rückfrage, 3051); die zweite Reihe startet ein echtes Home Assistant (siehe unten) |
+  | `bookorbit.py` | 2925: `SAGA_BOOKORBIT_CACHE_S=2 SAGA_BOOKORBIT_REFRESH_S=8 SAGA_BOOKORBIT_TICK_S=2`, ohne `BOOKORBIT_URL` (die Reihe prüft die Sperre ohne Freigabe); Attrappe der Reihe auf `127.0.0.1:18645` |
+  | `bookorbit_seiten.py` | 2925: `BOOKORBIT_URL=http://127.0.0.1:18645 SAGA_BOOKORBIT_ANN_MAX=250 SAGA_BOOKORBIT_NOTES_RATE=40 SAGA_BOOKORBIT_CH_MAX=20 SAGA_BOOKORBIT_CACHE_S=2` |
+  | `browser_bookorbit.js`, `browser_bookorbit_seiten.js` | 2925: `BOOKORBIT_URL=http://127.0.0.1:18645` (Vorschlag = automatisch frei) |
+  | `horn_udp_hinweis.py` | 2925: ein Test-`SAGA_HORN_KEY` und `HORN_PORT` (Knoten-Port des Slots) für Server und Reihe (`HK_TEST_HORN_KEY`, `HK_TEST_HORN_PORT`); Art `server` reicht, die Reihe spielt den eingebauten Knoten selbst |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –
   die Reihen lesen sie selbst (z. B. `GAP`, `FR_PORT`, Grenzen).

@@ -97,6 +97,8 @@ aufraeumen() {   # nur Prozesse im Namensraum <UMG_NS><slot> (auch eigene Prozes
 lauf() {
   local ART=$1 SLOT=$2 F=${3#tests/} TAG=${4:-}
   case $ART in server|sso|knoten|fed|fedknoten) ;; *) echo "Art unbekannt: $ART"; exit 2;; esac
+  # 2925: Reihen, die die LDAP-/OIDC-Attrappen brauchen, laufen auch bei Art server als sso (sonst nur FAIL ohne Aussage)
+  case $ART:$(basename $F) in server:sso_ldap.py|server:avatare.py) echo "Art sso statt server ($(basename $F) braucht LDAP/OIDC)"; ART=sso ;; esac
   [ "$SLOT" -ge 0 ] 2>/dev/null && [ "$SLOT" -le 8 ] || { echo "Slot 0..8 (Ports 9001+10*slot ... +9)"; exit 2; }
   local NS=$UMG_NS$SLOT NAME=$(basename $F)${TAG:+.$TAG}
   # Ein Slot = ein Lauf zur Zeit (Namensraum, DB, run/<slot> und Ports gehoeren dem Slot): Sperre je Namensraum, auch ueber

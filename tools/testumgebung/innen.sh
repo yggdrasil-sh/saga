@@ -59,6 +59,16 @@ case $RN in
   raumdisplay_stimme.py) REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299) ;;
   # 3254-3258: Echo-Dots - Attrappe des EchoMuse-Controllers (startet die Reihe im Prozess) und ElevenLabs-Attrappe der Reihe
   echo.py|echo_strom.py) REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299 SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298 SAGA_PIPER_TEST_URL=http://127.0.0.1:18297) ;;
+  # 2925: BookOrbit-Attrappe der Reihen auf 127.0.0.1:18645 (BOOKORBIT_TEST_PORT); Phase 1 mit kurzen Zeiten (Zwischenspeicher,
+  # Erneuerung im Hintergrund) und OHNE BOOKORBIT_URL (die Reihe prueft die Sperre ohne Freigabe), Phase 2 und die
+  # Browser-Reihen mit BOOKORBIT_URL (Vorschlag = automatisch frei) und den Grenzen aus dem Kopf der Reihe
+  bookorbit.py)    REIHE_ENV=(SAGA_BOOKORBIT_CACHE_S=2 SAGA_BOOKORBIT_REFRESH_S=8 SAGA_BOOKORBIT_TICK_S=2) ;;
+  bookorbit_seiten.py) REIHE_ENV=(BOOKORBIT_URL=http://127.0.0.1:18645 SAGA_BOOKORBIT_ANN_MAX=250 SAGA_BOOKORBIT_NOTES_RATE=40 SAGA_BOOKORBIT_CH_MAX=20 SAGA_BOOKORBIT_CACHE_S=2) ;;
+  browser_bookorbit.js|browser_bookorbit_seiten.js) REIHE_ENV=(BOOKORBIT_URL=http://127.0.0.1:18645) ;;
+  # 2925: eingebauter Knoten ohne saga-media - der Server bekommt den Steuerkanal-Schluessel (SAGA_HORN_KEY) und HORN_PORT
+  # selbst, die Reihe dieselben Werte (HK_TEST_HORN_KEY, HK_TEST_HORN_PORT)
+  horn_udp_hinweis.py) HK=umg-nur-test-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+                   REIHE_ENV=(SAGA_HORN_KEY=$HK HK_TEST_HORN_KEY=$HK HORN_PORT=$HP HK_TEST_HORN_PORT=$HP) ;;
   # 3261: Ersatzstimme Piper - Download der Stimme gegen eine Attrappe auf Loopback (die Reihe startet sie selbst)
   piper.py)        REIHE_ENV=(SAGA_PIPER_TEST_URL=http://127.0.0.1:18297) ;;
   raumdisplay_medien.py|raumdisplay_medien_ha.py) REIHE_ENV=(SAGA_RAUM_DUCK_MAX_S=6 SAGA_RAUM_DUCK_RETRY_S=3 SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_OFFEN_S=3) ;;
@@ -76,7 +86,7 @@ case $RN in push_relais_weg.py) UMG_SERVER=${UMG_SERVER:-0} ;; esac
 # Backups vor Migrationen: sonst aus (schneller); an fuer Reihen, die sie pruefen (versionen.py) oder mit UMG_BACKUP=1
 case $RN in versionen.py) UMG_BACKUP=${UMG_BACKUP:-1} ;; esac
 if [ "${UMG_BACKUP:-0}" = 1 ]; then unset SAGA_SKIP_BACKUP; else export SAGA_SKIP_BACKUP=1; fi
-[ ${#REIHE_ENV[@]} -gt 0 ] && { export "${REIHE_ENV[@]}"; echo "Variablen der Reihe (Server + Reihe): $(printf '%s ' "${REIHE_ENV[@]}" | sed -E 's/(SECRET|TOKEN)=[^ ]*/\1=.../g')"; }
+[ ${#REIHE_ENV[@]} -gt 0 ] && { export "${REIHE_ENV[@]}"; echo "Variablen der Reihe (Server + Reihe): $(printf '%s ' "${REIHE_ENV[@]}" | sed -E 's/(SECRET|TOKEN|KEY)=[^ ]*/\1=.../g')"; }
 echo "Backups vor Migrationen: $([ "${UMG_BACKUP:-0}" = 1 ] && echo an || echo aus) (UMG_BACKUP)"
 unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
 export HOME=$UMG/home                                    # NSS-DB mit der Test-CA (Chromium), sonst nichts darin
