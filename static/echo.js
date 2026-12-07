@@ -116,7 +116,7 @@
       row(T('Firmware'), info.firmware || '–');
     }
     if (zurueck) row(T('Sprache über Saga'), T('erst nach erneuter Freigabe'));
-    else row(T('Sprache über Saga'), weg ? T('Letzter Stand: {x}', { x: zustandText(info.sprache && info.sprache.zustand) }) : zustandText(info.sprache && info.sprache.zustand));
+    else row(T('Sprache über Saga'), weg ? (info.sprache && info.sprache.zustand && info.sprache.zustand !== 'aus' ? T('Letzter Stand: {x}', { x: zustandText(info.sprache.zustand) }) : T('nicht erreichbar – Stand unbekannt')) : zustandText(info.sprache && info.sprache.zustand));
     box.appendChild(meta);
     if (weg) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Der Controller antwortet nicht. Einstellungen gehen erst wieder, wenn er erreichbar ist; deine Zuordnung in Saga bleibt.')));
     else if (unbekannt) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Der Controller kennt diesen Echo nicht mehr. Sobald er sich dort wieder meldet, kannst du ihn hier erneut freigeben; Raum und Einstellungen in Saga bleiben.')));

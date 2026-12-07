@@ -321,7 +321,7 @@ def szene_ausfall(pg):
     blk = block(c, pg, "Echo")
     blk.get_by_text("nicht erreichbar – Stand unbekannt").wait_for(timeout=10000)
     t = blk.inner_text()
-    ok("Karte: 'nicht erreichbar', nicht 'geloescht', keine Einstellungen", "gelöscht" not in t and "Echo-Einstellungen" not in t and "Letzter Stand" in t, t)
+    ok("Karte: 'nicht erreichbar', nicht 'geloescht', keine Einstellungen", "gelöscht" not in t and "Echo-Einstellungen" not in t and "Keine Verbindung" not in t, t)
     echo.admin_speichern(FURL, "saga", F.PASSWORT)
     time.sleep(6.5)
 
