@@ -4,8 +4,11 @@ In raum_device.einstellungen (JSONB, Schreiben nur mit Zusammenfuehren in Postgr
 Assistentenname, Schalter bleiben, auch bei gleichzeitigen Speichern):
   sprache    "" (automatisch: Sprache des Besitzerkontos) oder eine Sprache aus raum_ki.LANGS; wirkt auf Sprach-Endpunkt
              (raum_ki._sprache) und Spracherkennung (raum_hoeren._sprache), beides las diesen Schluessel schon
-  wake_word  Aktivierungswort, hoechstens WAKE_MAX Zeichen; leer = "Hey <Assistentenname>" (Standard). Das Display
-             erkennt es lokal (openWakeWord) - Saga speichert und liefert nur den Wunsch.
+  wake_word  Aktivierungswort, hoechstens WAKE_MAX Zeichen; leer = Standard-Modell des Displays. Das Display erkennt es
+             lokal (openWakeWord) - Saga speichert und liefert nur den Wunsch (3188: auch in /zustand). Es gilt nur, wenn
+             das Display ein passendes Modell hat (Vergleich wie raum.wach_kennung: "Hey Jarvis" -> hey_jarvis).
+  wach       (3188, schreibt nur das Display ueber hallo, raum.wach_speichern) {modelle: [{id, name}], aktiv}: die
+             Wake-Word-Modelle des Displays; der Besitzer sieht sie in GET .../sprache als wachwoerter/wachwort_aktiv.
 
 Besitzer (Sitzung + X-Saga): GET/PUT /api/settings/raum/{id}/sprache. Display (nur sgr_): GET /api/raum/v1/einstellungen
 -> {assistent, wake_word, wake_word_standard, sprache} (sprache: "" = automatisch) - was das Display lokal braucht.
@@ -45,7 +48,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
 from saga.core import _api_guard, _bad, _body, _json_load, t
-from saga import raum_daten, raum_ki, raum_layout, raum_schnell, raum_seiten
+from saga import raum, raum_daten, raum_ki, raum_layout, raum_schnell, raum_seiten
 from saga.raum import raum_device
 from saga.raum_ki import LANGS, NAME_MAX, STANDARD_NAME, _line
 
@@ -114,11 +117,26 @@ def _hell(e):
     return out
 
 
+def _wach(e):
+    """3188: vom Display gemeldete Modelle (einstellungen["wach"], raum.wach_speichern) -> ([{id, name}], aktive Kennung);
+    nichts gemeldet (aelteres Display) oder kaputter Wert -> ([], "")."""
+    w = e.get("wach") if isinstance(e, dict) else None
+    w = raum.wach_modelle(w.get("modelle"), w.get("aktiv")) if isinstance(w, dict) else None
+    return (w["modelle"], w["aktiv"]) if w else ([], "")
+
+
 def _ansicht(e):
+    """3188 dazu: wachwoerter [{id, name}] (leer = Display meldet nichts), wachwort_aktiv (Kennung, "" = unbekannt) und
+    wake_word_modell = Kennung des Modells, das zum gespeicherten wake_word passt ("" = Standard oder kein Modell)."""
     name = _line(e.get("assistent"), NAME_MAX) or STANDARD_NAME
     sp = e.get("sprache") if e.get("sprache") in LANGS else ""
-    return {"sprache": sp, "theme": _theme(e), "wake_word": _line(e.get("wake_word"), WAKE_MAX), "wake_word_standard": f"Hey {name}",
-            "sprachen": list(LANGS), "grenzen": {"wake_word": WAKE_MAX}}
+    ww = _line(e.get("wake_word"), WAKE_MAX)
+    modelle, aktiv = _wach(e)
+    kenn = raum.wach_kennung(ww)
+    return {"sprache": sp, "theme": _theme(e), "wake_word": ww, "wake_word_standard": f"Hey {name}",
+            "sprachen": list(LANGS), "grenzen": {"wake_word": WAKE_MAX},
+            "wachwoerter": modelle, "wachwort_aktiv": aktiv,
+            "wake_word_modell": kenn if kenn and any(m["id"] == kenn for m in modelle) else ""}
 
 
 @router.get("/api/settings/raum/{did}/sprache")
@@ -449,9 +467,11 @@ async def api_display(dev: dict = Depends(raum_device)):
 
 
 def _zustand(dev):
-    """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent."""
+    """Felder fuer /zustand (3018): wirksame Sprache wie raum_ki._sprache ohne Angabe, Name wie raum_ki.assistent.
+    3188: wake_word wie gespeichert (Text, "" = Standard); das Display sucht dazu selbst ein Modell (sonst Standard)."""
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
     return {"sprache": raum_ki._sprache(dev, {}), "assistent": raum_ki.assistent(dev)[0], "theme": _theme(e),
+            "wake_word": _line(e.get("wake_word"), WAKE_MAX),      # 3188: "" = Standard-Modell des Displays
             "folgemodus": _folge(e), "ruhig": _ruhig(e), "ducking": _ducking(e), "ducking_pause": _ducking_pause(e), "helligkeit": _hell(e),
             "layout": raum_layout.layout(e)}
 

@@ -1275,8 +1275,18 @@ Assistentenname und Tonfall je Display (Besitzer, Sitzung + `X-Saga`): `GET /api
 
 Sprache und Aktivierungswort je Display (2958, Besitzer): `GET /api/settings/raum/{id}/sprache` → `{sprache, wake_word,
 wake_word_standard, sprachen, grenzen}`, `PUT … {"sprache"?: ""|"de"|"en"|"es"|"ru"|"th", "wake_word"?: "…"}` (leer =
-automatisch bzw. „Hey <Name>“, Aktivierungswort höchstens 40 Zeichen), gespeichert als `sprache` und `wake_word`. Das
+automatisch bzw. Standard-Modell des Displays, Aktivierungswort höchstens 40 Zeichen), gespeichert als `sprache` und `wake_word`. Das
 Display liest sie mit `GET /api/raum/v1/einstellungen` → `{assistent, wake_word, wake_word_standard, sprache}`.
+Seit 3188 meldet das Display seine Wake-Word-Modelle im Body von `POST /api/raum/v1/hallo`:
+`{"app_version": …, "wachwoerter": [{"id": "hey_jarvis", "name": "Hey Jarvis"}], "wachwort": "hey_jarvis"}` (erneut, sobald
+sich Liste oder aktives Modell ändern). Saga speichert das als `einstellungen.wach = {modelle, aktiv}`: Kennungen nur
+`[a-z0-9]+(_[a-z0-9]+)*`, höchstens 40 Zeichen, höchstens 20 Modelle, doppelte und ungültige Einträge fallen weg, ein
+ungültiger Name wird aus der Kennung gebildet, `wachwort` gilt nur, wenn es in der Liste steht (sonst `""`). Fehlen die
+Felder oder ist nichts davon brauchbar, bleibt der gespeicherte Stand; `hallo` antwortet in jedem Fall 200.
+`GET /api/settings/raum/{id}/sprache` liefert dazu `wachwoerter` (`[]` = das Display meldet nichts, ältere App),
+`wachwort_aktiv` und `wake_word_modell` (Kennung des Modells, das zum gespeicherten `wake_word` passt, sonst `""`).
+`GET /api/raum/v1/zustand` liefert seit 3188 `wake_word` (Text wie gespeichert, `""` = Standard): Das Display vergleicht es
+normalisiert (`"Hey Jarvis"` → `hey_jarvis`) mit seinen Modellen und bleibt ohne passendes Modell beim Standard.
 Dazu bringt `GET /api/raum/v1/zustand` (alle 30 s) seit 3018 die Felder `sprache` und `assistent`: `sprache` ist die
 **wirksame** Sprache (eingestellt, sonst die des Besitzerkontos, sonst `de` – nie leer, genau wie `POST /sprache` ohne
 Angabe wählt) und `assistent` der Name. Das Display stellt damit Erkennung und Stimme ein und schickt die Sprache bei

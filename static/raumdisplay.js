@@ -290,7 +290,28 @@
       var name = text(pre + 'an', a.name === a.standard_name ? '' : a.name, a.grenzen.name, a.standard_name);
       var ton = el('textarea', 'hk-in'); ton.id = pre + 'ton'; ton.rows = 2; ton.maxLength = a.grenzen.tonfall; ton.value = a.tonfall || '';
       ton.placeholder = T('z. B. freundlich und kurz');
-      var wake = text(pre + 'wake', s.wake_word, s.grenzen.wake_word, s.wake_word_standard);
+      // 3188: Auswahl der Modelle, die das Display gemeldet hat (hallo); ohne Meldung (aeltere App) Freitext ohne Platzhalter.
+      // Ein gespeichertes Wort ohne Modell bleibt waehlbar, steht aber als Warnung da. Echo: unsichtbar, Wert unveraendert.
+      var modelle = istEcho ? [] : (s.wachwoerter || []), wake, wakeWarn = el('p', 'hk-hint hk-rd-warn');
+      wakeWarn.setAttribute('role', 'status'); wakeWarn.hidden = true;
+      if (modelle.length) {
+        wake = el('select', 'hk-in'); wake.id = pre + 'wake';
+        var wo = function (v, tx) { var op = el('option', null, tx); op.value = v; wake.appendChild(op); };
+        var aktiv = modelle.filter(function (m) { return m.id === s.wachwort_aktiv; })[0];
+        var ohne = s.wake_word && !s.wake_word_modell ? s.wake_word : '';
+        wo('', T('Standard des Displays'));
+        modelle.forEach(function (m) { wo(m.id, m.name); });
+        if (ohne) wo(ohne, T('{wort} (kein Modell)', { wort: ohne }));
+        wake.value = s.wake_word_modell || ohne;
+        var warnen = function () {
+          wakeWarn.hidden = !ohne || wake.value !== ohne;
+          wakeWarn.textContent = aktiv ? T('„{wort}“ gibt es auf diesem Display nicht – es hört auf „{aktiv}“.', { wort: ohne, aktiv: aktiv.name })
+            : T('„{wort}“ gibt es auf diesem Display nicht – es hört auf sein Standardwort.', { wort: ohne });
+        };
+        wake.addEventListener('change', warnen); warnen();
+      } else {
+        wake = text(pre + 'wake', s.wake_word, s.grenzen.wake_word);
+      }
       var sel = el('select', 'hk-in'); sel.id = pre + 'sp';
       function o(v, tx) { var op = el('option', null, tx); op.value = v; sel.appendChild(op); }
       o('', T('Automatisch (Sprache deines Kontos)'));
@@ -300,11 +321,12 @@
       var TN = { hell: T('Hell'), dunkel: T('Dunkel'), saga: 'Saga', sayuri: 'Sayuri', pergament: T('Pergament') };
       th.themes.forEach(function (c) { var op = el('option', null, TN[c] || c); op.value = c; tsel.appendChild(op); });
       tsel.value = th.theme;
-      name.addEventListener('input', function () { wake.placeholder = 'Hey ' + (name.value.trim() || a.standard_name); });
       box.appendChild(field(T('Name'), name));
       box.appendChild(field(T('Tonfall'), ton));
       aus.appendChild(field(T('Aktivierungswort'), wake));
-      aus.appendChild(el('p', 'hk-hint', T('Das Display erkennt nur Aktivierungswörter, für die es ein trainiertes Modell hat (vorgesehen sind „Hey Saga“ und „Hey Marin“). Jedes andere Wort wird gespeichert, aber nicht erkannt.')));
+      aus.appendChild(wakeWarn);
+      if (!modelle.length) aus.appendChild(el('p', 'hk-hint', T('Dieses Display meldet keine Aktivierungswörter (App aktualisieren). Es hört auf sein Standardwort.')));
+      aus.appendChild(el('p', 'hk-hint', T('Eigene Aktivierungswörter brauchen ein trainiertes Modell.')));
       box.appendChild(field(T('Sprache'), sel));
       aus.appendChild(field(T('Erscheinungsbild'), tsel));
       var rl = el('label', 'hk-avset-row'), rsw = el('input', 'hk-switch'); rsw.type = 'checkbox'; rsw.setAttribute('role', 'switch');   // 3039

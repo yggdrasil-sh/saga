@@ -21,6 +21,8 @@ Prueft (HTTP gegen HK_TEST_BASE, dazu im Prozess gegen DATABASE_URL):
 - Theme (3027): /api/settings/raum/{id}/theme, Standard hell in /zustand und /einstellungen, ungueltig 400, fremd 404, andere Schluessel bleiben.
 - /zustand (Bugs-DB 3018): sprache (wirksam: eingestellt > Kontosprache > Anfrage, nie leer) und assistent.
 - Gleichzeitiges Schreiben von Freigaben, Assistent, Sprache und Hoeren-Schalter geht nicht verloren (jsonb || in einer Anweisung).
+- Aktivierungswoerter (3188): hallo mit/ohne wachwoerter/wachwort, Grenzen und Unsinn (Typen, Pfad-artige Kennungen, Anzahl,
+  doppelte, kaputte Namen), Besitzer sieht Modelle in GET .../sprache (wake_word_modell), /zustand liefert wake_word.
 Wegwerf-Konten rde-*, raeumt auf. Umgebung: HK_TEST_BASE, BASE_URL, SESSION_SECRET, Postgres ueber db.py."""
 import base64, http.client, json, os, secrets, sys, threading, time, urllib.parse
 from itsdangerous import TimestampSigner
@@ -460,6 +462,79 @@ def run():
        and e.get("sprache") == "de" and e.get("wake_word") == f"Hey W{last}" and e.get("whisper_rueckfall") is True, e)
 
 
+def wachwoerter():
+    """3188: hallo meldet die Wake-Word-Modelle des Displays, Saga speichert sie je Display (einstellungen.wach), GET .../sprache
+    zeigt sie dem Besitzer, /zustand liefert wake_word. Alte Displays (ohne Felder) und Unsinn aendern nichts."""
+    from saga import raum
+    did, tok = raum.anlegen(A, "Wach", "Raum W")
+    jarvis = [{"id": "hey_jarvis", "name": "Hey Jarvis"}]
+    s, d, _ = call("GET", f"/api/settings/raum/{did}/sprache", A)
+    s2, z, _ = call("GET", "/api/raum/v1/zustand", tok)
+    ok(f"3188 neues Display: keine Modelle, /zustand wake_word leer ({s}, {s2}, {d.get('wachwoerter')}, {z.get('wake_word')!r})",
+       s == 200 and s2 == 200 and d.get("wachwoerter") == [] and d.get("wachwort_aktiv") == "" and d.get("wake_word_modell") == ""
+       and z.get("wake_word") == "", (d, z.get("wake_word")))
+    s, d, _ = call("POST", "/api/raum/v1/hallo", tok, {"app_version": "0.9.0"})
+    ok(f"3188 hallo ohne Felder (alte App): 200, nichts gespeichert ({s})", s == 200 and "wach" not in einst_of(did)
+       and set(d) == {"name", "raum", "besitzer_name"}, (d, einst_of(did)))
+    call("PUT", f"/api/settings/raum/{did}/sprache", A, {"wake_word": "Hey Saga"})
+    call("PUT", f"/api/settings/raum/{did}/assistent", A, {"name": "Wachname"})
+    s, d, _ = call("POST", "/api/raum/v1/hallo", tok, {"app_version": "0.9.1", "wachwoerter": jarvis, "wachwort": "hey_jarvis"})
+    e = einst_of(did)
+    ok(f"3188 hallo mit Modellen: 200, gespeichert, Antwort unveraendert, andere Schluessel bleiben ({s}, {e.get('wach')})",
+       s == 200 and set(d) == {"name", "raum", "besitzer_name"} and e.get("wach") == {"modelle": jarvis, "aktiv": "hey_jarvis"}
+       and e.get("wake_word") == "Hey Saga" and e.get("assistent") == "Wachname", e)
+    s, d, _ = call("GET", f"/api/settings/raum/{did}/sprache", A)
+    s2, z, _ = call("GET", "/api/raum/v1/zustand", tok)
+    ok(f"3188 Besitzer sieht Modelle; 'Hey Saga' ohne Modell; /zustand liefert wake_word ({d.get('wachwoerter')}, {z.get('wake_word')!r})",
+       s == 200 and d.get("wachwoerter") == jarvis and d.get("wachwort_aktiv") == "hey_jarvis" and d.get("wake_word") == "Hey Saga"
+       and d.get("wake_word_modell") == "" and s2 == 200 and z.get("wake_word") == "Hey Saga", (d, z.get("wake_word")))
+    for wert, modell in (("Hey Jarvis", "hey_jarvis"), (" HEY-jarvis ", "hey_jarvis"), ("hey_jarvis", "hey_jarvis"), ("Hey Jarvis 2", ""), ("", "")):
+        call("PUT", f"/api/settings/raum/{did}/sprache", A, {"wake_word": wert})
+        s, d, _ = call("GET", f"/api/settings/raum/{did}/sprache", A)
+        s2, z, _ = call("GET", "/api/raum/v1/zustand", tok)
+        ok(f"3188 wake_word {wert!r} -> Modell {modell!r}, /zustand {z.get('wake_word')!r}",
+           d.get("wake_word_modell") == modell and z.get("wake_word") == " ".join(wert.split()), (d, z.get("wake_word")))
+    vorher = einst_of(did)["wach"]
+    unsinn = [("Liste als Text", {"wachwoerter": "hey_jarvis", "wachwort": "hey_jarvis"}), ("Liste als Objekt", {"wachwoerter": {"id": "x"}}),
+              ("leere Liste", {"wachwoerter": [], "wachwort": ""}), ("null", {"wachwoerter": None}),
+              ("nur kaputte Eintraege", {"wachwoerter": [{"id": "../etc/passwd"}, {"id": "wach/hey.onnx"}, {"id": "Hey_Jarvis"}, {"id": 5},
+                                                         {"id": "a" * 41}, {"id": ""}, {"id": "hey__x"}, {"id": "_x"}, "hey_jarvis", None, [1]]}),
+              ("nur wachwort", {"wachwort": "hey_jarvis"})]
+    st = []
+    for n, b in unsinn:
+        s, d, _ = call("POST", "/api/raum/v1/hallo", tok, dict(b, app_version="0.9.1"))
+        st.append((n, s, einst_of(did).get("wach") == vorher))
+    s, d, _ = call("POST", "/api/raum/v1/hallo", tok, ["kein", "Objekt"])
+    st.append(("Body als Liste", s, einst_of(did).get("wach") == vorher))
+    ok(f"3188 Unsinn in hallo: immer 200, gespeicherter Stand bleibt ({st})", all(x[1] == 200 and x[2] for x in st), st)
+    gemischt = [{"id": "../etc/passwd", "name": "Pfad"}, {"id": "hey_saga", "name": "<b>Hey</b> Saga"}, {"id": "hey_saga", "name": "Doppelt"},
+                {"id": "alexa", "name": "Alexa"}, {"id": "computer", "name": "x" * 61}, {"id": "ok_2", "name": 7}, {"id": "c:\\x"}]
+    s, d, _ = call("POST", "/api/raum/v1/hallo", tok, {"wachwoerter": gemischt, "wachwort": "../etc/passwd"})
+    w = einst_of(did).get("wach")
+    ok(f"3188 gemischt: nur gueltige Kennungen, doppelte weg, kaputter Name aus der Kennung, unbekanntes wachwort -> '' ({w})",
+       s == 200 and w == {"modelle": [{"id": "hey_saga", "name": "Hey Saga"}, {"id": "alexa", "name": "Alexa"},
+                                       {"id": "computer", "name": "Computer"}, {"id": "ok_2", "name": "Ok 2"}], "aktiv": ""}, w)
+    viele = [{"id": f"wort_{i}", "name": f"Wort {i}"} for i in range(30)]
+    s, d, _ = call("POST", "/api/raum/v1/hallo", tok, {"wachwoerter": viele, "wachwort": "wort_25"})
+    w = einst_of(did).get("wach")
+    ok(f"3188 Anzahl begrenzt: hoechstens {raum.WACH_MAX}, wachwort ausserhalb -> '' ({len(w['modelle'])}, {w['aktiv']!r})",
+       s == 200 and [m["id"] for m in w["modelle"]] == [f"wort_{i}" for i in range(raum.WACH_MAX)] and w["aktiv"] == "", w)
+    s, d, _ = call("PUT", f"/api/settings/raum/{did}/sprache", A, {"wach": "x"})
+    s2, d2, _ = call("PUT", f"/api/settings/raum/{did}/sprache", A, {"wake_word": "Hey Jarvis", "wach": {"modelle": [], "aktiv": ""}})
+    ok(f"3188 Besitzer kann die Modelle nicht setzen (400) ({s}, {s2})", s == 400 and s2 == 400 and einst_of(did)["wach"] == w)
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = einstellungen || ?::jsonb WHERE id=?",
+                  (json.dumps({"wach": {"modelle": "kaputt", "aktiv": 5}}), did))
+    s, d, _ = call("GET", f"/api/settings/raum/{did}/sprache", A)
+    s2, z, _ = call("GET", "/api/raum/v1/zustand", tok)
+    ok(f"3188 kaputter Altwert -> keine Modelle, kein Fehler ({s}, {s2}, {d.get('wachwoerter')})",
+       s == 200 and s2 == 200 and d.get("wachwoerter") == [] and d.get("wachwort_aktiv") == "", d)
+    s, d, _ = call("POST", "/api/raum/v1/hallo", tok, {"wachwoerter": jarvis, "wachwort": "hey_jarvis"})
+    ok("3188 naechstes hallo ersetzt den kaputten Wert", s == 200 and einst_of(did).get("wach") == {"modelle": jarvis, "aktiv": "hey_jarvis"})
+    s, d, _ = call("POST", "/api/raum/v1/hallo", None, {"wachwoerter": jarvis})
+    ok(f"3188 hallo ohne Token -> 401 ({s})", s == 401)
+
+
 def main():
     cleanup()
     snap_raum = dict(auth.settings(fresh=True).get("raum") or {})
@@ -473,6 +548,7 @@ def main():
     time.sleep(5.6)                              # Einstellungen sind 5 s zwischengespeichert
     try:
         run()
+        wachwoerter()
     finally:
         cleanup()
         auth.save_setting("raum", snap_raum or dict(auth.DEFAULTS["raum"]), clear=() if snap_raum.get("api_key") else ("api_key",))

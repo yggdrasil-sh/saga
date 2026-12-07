@@ -1099,6 +1099,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Raumdisplay: Feld „Aktivierungswort“ ehrlich (3188):** Das Display meldet beim Lebenszeichen (`hallo`) seine
+  Wake-Word-Modelle, Saga speichert sie je Display (ohne Migration, in `einstellungen`) und liefert das gewählte Wort jetzt
+  auch in `/zustand` (`wake_word`) – vorher kam es dort nie an. In Einstellungen › Raumdisplays › Assistent steht statt
+  Freitext eine Auswahl der gemeldeten Modelle; ein gespeichertes Wort ohne Modell (z. B. „Hey Saga“) erscheint als Warnung
+  („… es hört auf ‚Hey Jarvis‘“). Displays mit älterer App behalten das Freitextfeld mit Hinweis, der Platzhalter
+  „Hey <Name>“ ist weg. Echo-Dots unverändert.
 - **HA-Freigaben: eine Freigabe je Gerät statt ein Eintrag je Aktion (3289):** In Einstellungen › Raumdisplays ›
   Home Assistant (Displays und Echo-Dots) wählt man je Gerät nur noch Entität und Namen. Standard sind alle Aktionen der
   Domäne (Lampe: an, aus, umschalten; Media-Player: an/aus, abspielen, Pause, Stopp, nächster/vorheriger Titel,

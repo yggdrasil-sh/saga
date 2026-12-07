@@ -48,6 +48,7 @@ und ein Display benutzen darf (darf_koppeln), model/api_key/quota_* fuer den Spr
 
 Kopplung (QR mit Vergleichssymbolen, Bugs-DB 2957): saga/raum_koppeln.py - legt das Display erst beim Abholen des Tokens
 ueber _anlegen an (ein Schreibvorgang mit dem Abholen)."""
+import json
 import re
 import secrets
 import time
@@ -309,6 +310,59 @@ def gesehen(dev, app_version=None, force=False):
         dev["app_version"] = ver
 
 
+# 3188: Aktivierungswoerter, die das Display in hallo meldet - Grenzen und Zeichen wie im Display (saga_raum/rechner.py:
+# WACHWORT_MAX, WACHWORT_KENNUNG; Name = Woerter der Kennung gross geschrieben, sprache.py wachwoerter)
+WACH_MAX = 20
+WACH_ID_MAX = 40
+WACH_NAME_MAX = 60
+_WACH_ID = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
+_WACH_NAME = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*")
+
+
+def wach_kennung(text):
+    """Aktivierungswort (Text aus den Einstellungen) -> Kennung zum Vergleich mit den Modellen, genau wie das Display
+    (rechner.wachwort_wunsch): "Hey Jarvis" / " HEY-jarvis " -> "hey_jarvis"; leer = Standard."""
+    return "_".join(re.findall(r"[a-z0-9]+", str(text or "").lower()))[:WACH_ID_MAX]
+
+
+def wach_modelle(liste, aktiv):
+    """[{id, name}] und aktive Kennung (aus hallo oder gespeichert) -> {"modelle": [{id, name}], "aktiv": id|""} oder None.
+    Ungueltige Eintraege (keine Kennung der Form [a-z0-9]+(_[a-z0-9]+)*, zu lang, doppelt, kein Objekt) fallen weg, ein
+    ungueltiger Name wird aus der Kennung gebildet; hoechstens WACH_MAX. Kein gueltiges Modell -> None."""
+    if not isinstance(liste, list):
+        return None
+    modelle, ids = [], set()
+    for x in liste[:WACH_MAX * 5]:
+        if len(modelle) >= WACH_MAX:
+            break
+        kid = x.get("id") if isinstance(x, dict) else None
+        if not isinstance(kid, str) or len(kid) > WACH_ID_MAX or not _WACH_ID.fullmatch(kid) or kid in ids:
+            continue
+        name = x.get("name")
+        name = " ".join(name.split()) if isinstance(name, str) and len(name) <= WACH_NAME_MAX * 2 else ""
+        if len(name) > WACH_NAME_MAX or not _WACH_NAME.fullmatch(name):
+            name = " ".join(w.capitalize() for w in kid.split("_"))
+        ids.add(kid)
+        modelle.append({"id": kid, "name": name})
+    if not modelle:
+        return None
+    return {"modelle": modelle, "aktiv": aktiv if isinstance(aktiv, str) and aktiv in ids else ""}
+
+
+def wach_speichern(dev, b):
+    """hallo-Body -> einstellungen["wach"] (nur wenn das Display gueltige Modelle meldet und sich etwas geaendert hat;
+    fehlen die Felder (aelteres Display) oder sind sie unbrauchbar: nichts aendern, nichts loeschen). jsonb || - andere
+    Schluessel (Freigaben, Aktivierungswort des Besitzers ...) bleiben."""
+    w = wach_modelle(b.get("wachwoerter"), b.get("wachwort")) if isinstance(b, dict) else None
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    if w is None or w == e.get("wach"):
+        return
+    with _db() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
+                  (json.dumps({"wach": w}), dev["id"]))
+    e["wach"] = w
+
+
 def _bearer(conn):
     hdr = (conn.headers.get("authorization") or "").strip()
     return hdr[7:].strip() if hdr[:7].lower() == "bearer " else ""
@@ -522,10 +576,13 @@ async def api_patch(did: int, request: Request):
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.post("/api/raum/v1/hallo")
 async def api_hallo(request: Request, dev: dict = Depends(raum_device_still)):
-    """Lebenszeichen {app_version} -> {name, raum, besitzer_name}; schreibt last_seen/app_version (einmal, ungedrosselt)."""
+    """Lebenszeichen {app_version, wachwoerter?, wachwort?} -> {name, raum, besitzer_name}; schreibt last_seen/app_version
+    (einmal, ungedrosselt). 3188: wachwoerter [{id, name}] = Wake-Word-Modelle des Displays, wachwort = Kennung des aktiven
+    -> einstellungen["wach"] (wach_speichern; Unsinn wird still uebergangen, hallo antwortet trotzdem 200)."""
     b = await _body(request) or {}
     ver = b.get("app_version") if isinstance(b.get("app_version"), str) else None
     await run_in_threadpool(gesehen, dev, ver, True)
+    await run_in_threadpool(wach_speichern, dev, b)
     info = await run_in_threadpool(user_info, dev["uid"]) or {}
     return JSONResponse({"name": anzeigename(dev["name"], dev["raum"]), "raum": dev["raum"], "besitzer_name": info.get("name") or dev["uid"]},
                         headers={"Cache-Control": "no-store"})

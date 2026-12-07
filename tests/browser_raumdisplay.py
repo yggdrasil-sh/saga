@@ -7,6 +7,8 @@ Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat n
 - Checklisten-Seiten (3044): nur die Seite mit Checkliste in der Auswahl, die ohne fehlt; mit den Listen gespeichert.
   Schalter "Abgehakte Punkte morgens aufraeumen" (3060): aus und gesperrt, bis die Seite freigegeben ist; gespeichert.
 - Freigaben speichern (Haken, Speichern -> in der Datenbank), Name/Raum, Assistent mit Aktivierungswort und Sprache (Thai),
+  Aktivierungswort (3188): alte App = Freitext ohne Platzhalter mit Hinweis; gemeldete Modelle = Auswahl, gespeichertes
+  Wort ohne Modell als Warnung, Auswahl speichert die Kennung,
   Sperren/Entsperren, Entkoppeln mit Rueckfrage (Abbrechen aendert nichts), Schalter Spracherkennung ueber Saga: Rueckfrage mit
   Hinweis, grund_hinweis mit Knopf zu Einstellungen > Saga (Fokus auf #hk-saga-dict).
 - Sprachassistent fuers Konto (2963): Verbrauch, eigener Schluessel speichern (Feld danach leer, Wert nie auf der Seite)
@@ -29,6 +31,16 @@ A, BB = "rdw-a", "rdw-b"
 SHOTS = os.environ.get("SHOTS", "")
 VORHER = bool(os.environ.get("VORHER"))
 res = []
+TOK1 = ""
+
+
+def hallo(tok, body):
+    """Wie das Display: POST /api/raum/v1/hallo mit Bearer sgr_ (3188: Wake-Word-Modelle melden)."""
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=30)
+    c.request("POST", "/api/raum/v1/hallo", body=json.dumps(body),
+              headers={"Host": HOST, "Authorization": "Bearer " + tok, "Content-Type": "application/json", "X-Saga": "1"})
+    r = c.getresponse(); r.read(); c.close()
+    return r.status
 
 
 def ok(n, c, info=""):
@@ -150,7 +162,8 @@ def run(raum):
     share(BB, l_lesen, A, "view")
     with connect() as c, c:
         c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?,?,?)", (A, "memory.db", str(l_mem)))
-    did1, _ = raum.anlegen(A, "Küche", "Erdgeschoss", app_version="0.3.1")
+    global TOK1
+    did1, TOK1 = raum.anlegen(A, "Küche", "Erdgeschoss", app_version="0.3.1")
     did2, _ = raum.anlegen(A, "Flur", "Obergeschoss", app_version="0.3.0")
     with connect() as c, c:                             # 3081: eine freigegebene HA-Aktion und -Anzeige fuers Namensfeld
         c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
@@ -298,10 +311,15 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     blk = cards.first.locator(".hk-rd-blk").nth(1)
     blk.locator("summary").click()
     blk.get_by_label("Aktivierungswort").wait_for(timeout=8000)
-    ph0 = blk.get_by_label("Aktivierungswort").get_attribute("placeholder")
+    ww = blk.get_by_label("Aktivierungswort")
     blk.get_by_label("Name", exact=True).fill("Marin")
-    ph1 = blk.get_by_label("Aktivierungswort").get_attribute("placeholder")
-    ok(f"Platzhalter des Aktivierungsworts folgt dem Namen ({ph0} -> {ph1})", ph0 == "Hey Saga" and ph1 == "Hey Marin")
+    bt = blk.inner_text()
+    # 3188: Display ohne gemeldete Modelle (alte App): Freitext ohne Platzhalter "Hey <Name>", Hinweis zum Aktualisieren
+    ok(f"3188 alte App: Freitext ohne Platzhalter, Hinweis 'meldet keine Aktivierungswörter' ({ww.get_attribute('placeholder')!r})",
+       ww.evaluate("e => e.tagName") == "INPUT" and not ww.get_attribute("placeholder")
+       and "Dieses Display meldet keine Aktivierungswörter (App aktualisieren). Es hört auf sein Standardwort." in bt
+       and "Eigene Aktivierungswörter brauchen ein trainiertes Modell." in bt and "Hey Marin" not in bt
+       and blk.locator(".hk-rd-warn:visible").count() == 0, bt[:600])
     blk.get_by_label("Tonfall").fill("freundlich und kurz")
     blk.get_by_label("Aktivierungswort").fill("Hey Marin")
     blk.get_by_label("Sprache").select_option("th")
@@ -332,6 +350,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     ok(f"Assistent gespeichert (Name, Tonfall, Aktivierungswort, Sprache Thai) ({e})",
        e.get("assistent") == "Marin" and e.get("tonfall") == "freundlich und kurz" and e.get("wake_word") == "Hey Marin" and e.get("sprache") == "th"
        and sorted(e.get("listen") or []) == sorted([l_ein, l_fam]), e)
+    wachwort_auswahl(pg, did1)
     # Spracherkennung ueber Saga
     blk = cards.first.locator(".hk-rd-blk").nth(2)
     blk.locator("summary").click()
@@ -446,6 +465,52 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     kt2 = p2.locator(".hk-rd-ki").inner_text()
     ctx2.close()
     ok("Verbrauch in Saga-Sprache: 60.277 Tokens bei Browser en-US", "60.277" in kt2 and "60,277" not in kt2, kt2[:300])
+
+
+def wachwort_auswahl(pg, did1):
+    """3188: meldet das Display Modelle (hallo), steht statt Freitext eine Auswahl da; das gespeicherte "Hey Marin" hat kein
+    Modell -> bleibt waehlbar, Warnung "es hoert auf Hey Jarvis"; Auswahl eines Modells speichert die Kennung."""
+    st = hallo(TOK1, {"app_version": "0.3.2", "wachwoerter": [{"id": "hey_jarvis", "name": "Hey Jarvis"}], "wachwort": "hey_jarvis"})
+    open_settings(pg, "raumdisplay")
+    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+    blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
+    blk.locator("summary").click()
+    sel = blk.get_by_label("Aktivierungswort")
+    sel.wait_for(timeout=8000)
+    opts = sel.evaluate("e => [...e.options].map(o => [o.value, o.textContent])")
+    warn = blk.locator("p.hk-rd-warn")
+    bt = blk.inner_text()
+    ok(f"3188 Modelle gemeldet ({st}): Auswahl Standard / Hey Jarvis / gespeichertes Wort ohne Modell ({opts}, {sel.input_value()!r})",
+       st == 200 and sel.evaluate("e => e.tagName") == "SELECT"
+       and opts == [["", "Standard des Displays"], ["hey_jarvis", "Hey Jarvis"], ["Hey Marin", "Hey Marin (kein Modell)"]]
+       and sel.input_value() == "Hey Marin", opts)
+    ok(f"3188 Warnung statt still: '{warn.inner_text() if warn.count() else ''}'",
+       warn.count() == 1 and warn.is_visible() and warn.inner_text() == "„Hey Marin“ gibt es auf diesem Display nicht – es hört auf „Hey Jarvis“."
+       and "meldet keine Aktivierungswörter" not in bt and "Eigene Aktivierungswörter brauchen ein trainiertes Modell." in bt, bt[:600])
+    if SHOTS:
+        lab = blk.locator("label.hk-field", has=pg.locator("#" + sel.get_attribute("id"))).bounding_box()
+        hin = blk.locator("p.hk-hint", has_text="Eigene Aktivierungswörter").bounding_box()
+        clip = {"x": lab["x"] - 12, "y": lab["y"] - 12, "width": lab["width"] + 24, "height": hin["y"] + hin["height"] - lab["y"] + 24}
+        pg.screenshot(path=os.path.join(SHOTS, "raumdisplay-wachwort-warnung.png"), clip=clip)
+    sel.select_option("hey_jarvis")
+    ok("3188 Modell gewaehlt: Warnung weg", not warn.is_visible())
+    if SHOTS:
+        pg.screenshot(path=os.path.join(SHOTS, "raumdisplay-wachwort-auswahl.png"), clip=clip)
+    blk.get_by_role("button", name="Speichern").click()
+    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+    e, *_ = einst(did1)
+    ok(f"3188 gespeichert als Kennung, Rest unveraendert ({e.get('wake_word')!r})", e.get("wake_word") == "hey_jarvis"
+       and e.get("assistent") == "Marin" and e.get("sprache") == "th" and e.get("wach", {}).get("aktiv") == "hey_jarvis", e)
+    open_settings(pg, "raumdisplay")
+    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+    blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
+    blk.locator("summary").click()
+    sel = blk.get_by_label("Aktivierungswort")
+    sel.wait_for(timeout=8000)
+    opts = sel.evaluate("e => [...e.options].map(o => o.value)")
+    ok(f"3188 nach dem Neuladen: Hey Jarvis gewaehlt, kein Eintrag ohne Modell, keine Warnung ({opts})",
+       sel.input_value() == "hey_jarvis" and opts == ["", "hey_jarvis"] and not blk.locator("p.hk-rd-warn").is_visible(), opts)
+    blk.locator("summary").click()
 
 
 def szene_schmal(pg):
