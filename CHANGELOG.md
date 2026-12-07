@@ -1086,6 +1086,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `:testing`, `:rc`, `:latest` und `:<major>` (Saga, Gjallarhorn, Relais) nur noch, wenn der Commit der aktuelle Kopf
   von `main` ist. Ein später gestarteter oder von Hand neu angestoßener Lauf für einen älteren Stand baut nur
   `:testing-<commit>`. Bisher hätten Server mit Autoupdate dann still auf den älteren Stand gewechselt.
+- **Raumdisplay: Rezept-Karte ohne Zutaten und Schritte (3207):** Rief das Modell `nachlesen` nur mit Titel und Hinweis
+  auf (Listen leer), zeigte das Display eine Karte, die wie ein leeres Feld wirkte. Jetzt geht so ein Aufruf als
+  Werkzeugfehler mit klarer Anweisung ans Modell zurück, und es setzt mit Zutaten und Schritten neu an. Zu lange
+  Einträge werden an einer Wortgrenze mit „…“ gekürzt statt mitten im Wort. Je Aufruf steht eine Logzeile nur mit Zahlen
+  im Server-Log (Anzahl Zutaten/Schritte, Länge des Hinweises, verworfene und gekürzte Zeilen), nie mit Inhalten.
 - **Übersetzungs-Werkzeug sortiert nicht mehr alle Sprachdateien um (3283):** Die Dateien `saga/i18n/*.json` stehen
   jetzt einmalig sortiert wie `tools/i18n.py` sie schreibt (nur Reihenfolge, Inhalt gleich). Bisher standen je Sprache
   308 Schlüssel außer der Reihe, und jedes `add`/`sync` erzeugte ~2200 Diff-Zeilen pro Datei. `check` meldet eine

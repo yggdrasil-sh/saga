@@ -28,6 +28,8 @@ unveraendert - und meldet Verstoesse unter /_fehler):
   hoeheres max_tokens); Karte mit begrenzten Laengen und Beschriftungen in der Sprache der Antwort, eine je Antwort;
   gesagt wird nur ein kurzer Satz (zu lang oder leer -> Standardsatz); kurze Antworten und Schnellweg ohne Karte;
   leere Karte -> Werkzeugfehler; refusal -> keine Karte; Inhalt weder im Log noch in einer Tabelle.
+  3207: nur Titel/Hinweis (Listen leer) -> Werkzeugfehler mit Anweisung, neuer Anlauf gilt; lange Eintraege an einer
+  Wortgrenze mit "…" gekuerzt statt verworfen; tool_use bei max_tokens nie ausgefuehrt; je Aufruf eine Logzeile nur mit Zahlen.
 - Datenschutz: Marker sprechen -> weder im Server-Log noch in einer Tabelle (ausser dem gewollten Listeneintrag, in
   denselben Tabellen wie ein normaler Eintrag); Schluessel nie in Antworten oder Log.
 Aufruf (Testumgebung): UMG_PYX=<pylib mit anthropic> UMG_SENV="PYTHONPATH=<pylib>" \\
@@ -38,6 +40,7 @@ import base64
 import http.client
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -965,6 +968,95 @@ def part_nachlesen(tok1, tok2, tok3):
         log = open(logf, encoding="utf-8", errors="replace").read()
         bad = [x for x in (NL_MARK, "Pfannkuchen", "Waffeln", "Descale") if x in log]
         ok(f"Server-Log ohne Karteninhalt ({bad})", not bad, [ln for ln in log.splitlines() if any(b in ln for b in bad)][:3])
+    else:
+        skip("Server-Log: kein SAGA_SERVER_LOG")
+
+
+# --- 3207: Karte nur mit Hinweis, lange Eintraege, abgeschnittenes Werkzeug, Log mit Zahlen -------------------------------
+GANS_MARK = "rsg" + secrets.token_hex(3)     # Inhalt der Karte (darf nicht ins Log)
+
+
+def part_nachlesen_3207(did, tok):
+    """3207: "Rezept fuer Weihnachtsgans" zeigte eine Karte nur mit Titel/Hinweis (Listen leer). Hoechstens 10 Anfragen."""
+    from saga import raum_ki
+    kann = ["nachlesen"]
+    nur_hinweis = dict(titel=f"Weihnachtsgans {GANS_MARK}", zutaten=[], schritte=[], hinweis=f"Für 6 Personen {GANS_MARK}")
+    # genau das Bild aus dem Ticket: Werkzeug mit Titel und Hinweis, Listen leer, danach ein kurzer Satz (zwei Runden)
+    reset()
+    skript(msg(rezept(**nur_hinweis), stop="tool_use"), msg(text("Ich zeige es dir an und habe noch einen Hinweis eingeblendet.")))
+    s, d, _, _ = sprich(tok, "Rezept für Weihnachtsgans", kann=kann)
+    rq = anfragen()
+    tr = tool_results(rq[1]) if len(rq) > 1 else []
+    inhalt = tr[0].get("content", "") if tr else ""
+    ok(f"3207: nur Hinweis, Listen leer -> keine Karte, Werkzeugfehler ({s}, {nl_karten(d)})",
+       s == 200 and nl_karten(d) == [] and tr and tr[0].get("is_error") is True, (tr, d))
+    ok("3207: Fehler sagt dem Modell, was fehlt (zutaten, schritte, noch einmal aufrufen), ohne Inhalt der Karte",
+       "zutaten" in inhalt and "schritte" in inhalt and "noch einmal" in inhalt and GANS_MARK not in inhalt, inhalt)
+    # das Modell setzt nach dem Fehler neu an: die zweite Karte mit Listen gilt
+    reset()
+    skript(msg(rezept(**nur_hinweis), stop="tool_use"), msg(rezept(titel="Weihnachtsgans"), stop="tool_use"),
+           msg(text("Hier ist das Rezept für die Weihnachtsgans.")))
+    s, d, _, _ = sprich(tok, "Rezept für Weihnachtsgans, zweiter Versuch", kann=kann)
+    rq = anfragen()
+    k = nl_karten(d)
+    tr1 = tool_results(rq[1]) if len(rq) > 1 else []
+    tr2 = tool_results(rq[2]) if len(rq) > 2 else []
+    ok(f"3207: neuer Anlauf nach dem Fehler -> Karte mit Zutaten und Schritten ({len(rq)} Runden, {k})",
+       s == 200 and len(rq) == 3 and tr1 and tr1[0].get("is_error") is True and tr2 and not tr2[0].get("is_error")
+       and len(k) == 1 and len(k[0]["zutaten"]) == 3 and len(k[0]["schritte"]) == 3
+       and d.get("sagen") == "Hier ist das Rezept für die Weihnachtsgans.", (tr1, tr2, d))
+    # nur Zutaten (Einkaufszettel) bzw. nur Schritte bleiben gueltig
+    reset()
+    skript(msg(rezept(zutaten=["1 Gans"], schritte=[]), rezept(art="anleitung", zutaten=[], schritte=["Ofen an"]), stop="tool_use"),
+           msg(text("Steht da.")))
+    s, d, _, _ = sprich(tok, "Zutaten und dann nur Schritte", kann=kann)
+    rq = anfragen()
+    tr = tool_results(rq[1]) if len(rq) > 1 else []
+    k = nl_karten(d)
+    ok(f"3207: nur Zutaten bzw. nur Schritte -> gueltig (die letzte gilt) ({[x.get('is_error') for x in tr]})",
+       s == 200 and len(tr) == 2 and not any(x.get("is_error") for x in tr) and len(k) == 1 and k[0]["schritte"] == ["Ofen an"], (tr, d))
+    # lange Eintraege (langes Rezept): gekuerzt mit "…" an einer Wortgrenze, nie verworfen
+    reset()
+    lang_z = "4 bis 5 kg Gans, küchenfertig, mit Innereien und Hals, am Vortag aus dem Kühlschrank nehmen " * 5
+    lang_s = ("Die Gans innen und außen salzen und pfeffern, mit Äpfeln, Zwiebeln und Beifuß füllen, die Öffnung "
+              "mit Küchengarn zunähen und mit der Brust nach unten in den Bräter legen " * 8)
+    skript(msg(rezept(titel="Weihnachtsgans", zutaten=[lang_z, "2 Äpfel", "", "  "], schritte=["Ofen auf 160 Grad.", lang_s]),
+               stop="tool_use"), msg(text("Hier ist das Rezept.")))
+    s, d, _, _ = sprich(tok, "Rezept für Weihnachtsgans, ausführlich", kann=kann)
+    k = nl_karten(d)
+    z = k[0]["zutaten"] if k else []
+    sc = k[0]["schritte"] if k else []
+
+    def wortgrenze(kurz, roh):
+        roh = " ".join(roh.split())
+        return kurz.endswith("…") and roh.startswith(kurz[:-1]) and roh[len(kurz) - 1] in " ,"
+
+    ok(f"3207: lange Zutat/langer Schritt gekuerzt statt verworfen ({[len(x) for x in z]}, {[len(x) for x in sc]})",
+       s == 200 and len(k) == 1 and len(z) == 2 and len(sc) == 2
+       and len(z[0]) <= raum_ki.NACHLESEN_ZEILE_MAX and len(sc[1]) <= raum_ki.NACHLESEN_SCHRITT_MAX
+       and wortgrenze(z[0], lang_z) and wortgrenze(sc[1], lang_s) and z[1] == "2 Äpfel" and sc[0] == "Ofen auf 160 Grad.", k)
+    # abgeschnittenes Werkzeug (max_tokens mitten im Rezept): wird nie ausgefuehrt, keine Karte, keine zweite Runde
+    reset()
+    skript(msg(text("Moment."), tu("nachlesen", art="rezept", titel="Weihnachtsgans", zutaten=["1 Gans", "2 Äpfel"]),
+               stop="max_tokens"))
+    s, d, _, _ = sprich(tok, "Rezept für Weihnachtsgans, abgeschnitten", kann=kann)
+    rq = anfragen()
+    ok(f"3207: tool_use bei max_tokens -> nicht ausgefuehrt, keine Karte, eine Runde ({len(rq)}, {d.get('karten')})",
+       s == 200 and len(rq) == 1 and nl_karten(d) == [] and d.get("ki") is True, d)
+    ok(f"3207: Attrappe ohne Verstoesse ({fehler()})", fehler() == [])
+    # Log: je Aufruf eine Zeile nur mit Zahlen
+    logf = os.environ.get("SAGA_SERVER_LOG") or os.environ.get("HK_TEST_LOG")
+    if logf and os.path.exists(logf):
+        time.sleep(1)
+        log = open(logf, encoding="utf-8", errors="replace").read()
+        zl = [ln for ln in log.splitlines() if ln.startswith(f"raum_ki: Display {did} nachlesen ")]
+        muster = re.compile(rf"raum_ki: Display {did} nachlesen zutaten=\d+ schritte=\d+ hinweis=\d+ verworfen=\d+ gekuerzt=\d+( -> fehler)?")
+        ok(f"3207: Logzeile je nachlesen-Aufruf, nur Zahlen ({len(zl)}: {zl[:2]})",
+           len(zl) == 6 and all(muster.fullmatch(ln) for ln in zl), zl)
+        ok("3207: Log nennt leere Karte, gekuerzte und verworfene Zeilen",
+           f"raum_ki: Display {did} nachlesen zutaten=0 schritte=0 hinweis={len(nur_hinweis['hinweis'])} verworfen=0 gekuerzt=0 -> fehler" in zl
+           and f"raum_ki: Display {did} nachlesen zutaten=2 schritte=2 hinweis=14 verworfen=2 gekuerzt=2" in zl, zl)
+        ok("3207: kein Karteninhalt im Log", GANS_MARK not in log and "Beifuß" not in log and "küchenfertig" not in log)
     else:
         skip("Server-Log: kein SAGA_SERVER_LOG")
 
@@ -2201,6 +2293,7 @@ def main():
         _, tok_s = display(A, "Schnell", [l_ein])
         part_schnell_mit_schluessel(tok_s, l_ein)
         part_nachlesen(display(N, "Nachlesen1")[1], display(N, "Nachlesen2")[1], display(N, "Nachlesen3")[1])
+        part_nachlesen_3207(*display(N, "Nachlesen3207"))
         part_grenzen(tok_r, tok_b)
         _, tok_a = display(A, "Assistent", [l_ein])
         part_assistent(*_did_tok(tok_a))

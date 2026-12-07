@@ -97,7 +97,9 @@ gesperrtes schreibt nicht), keine Migration. Die Antwort traegt dann "zustand_ne
 Karte zum Nachlesen (3053): Schickt das Display "kann": ["nachlesen"] mit (saga-raum ab 2.5.x mit Kartenunterstuetzung), bekommt
 das Modell zusaetzlich das Werkzeug nachlesen(art, titel, zutaten[], schritte[], hinweis) fuer Rezepte, Zutatenlisten und
 Anleitungen. Es legt EINE Karte {art: "nachlesen", rezept, titel, zutaten, schritte, hinweis, texte} in "karten" (eine zweite
-im selben Zug ersetzt die erste; Laengen begrenzt, NACHLESEN_*). "texte" bringt die Beschriftungen (Zutaten/Zubereitung bzw.
+im selben Zug ersetzt die erste; Laengen begrenzt, NACHLESEN_*: zu lange Eintraege enden mit "…", 3207). Ohne Zutaten UND
+ohne Schritte gibt es keine Karte, sondern einen Werkzeugfehler mit Anweisung (3207: nur Titel/Hinweis wirkte auf dem
+Display wie ein leeres Feld); je Aufruf eine Logzeile nur mit Zahlen (Anzahl, Hinweislaenge, verworfen, gekuerzt). "texte" bringt die Beschriftungen (Zutaten/Zubereitung bzw.
 Material/Schritte, Schliessen) in der Sprache der Antwort mit - die Oberflaeche des Displays hat keine eigenen Uebersetzungen.
 Gesprochen wird nur ein kurzer Satz: ist "sagen" neben einer solchen Karte leer oder laenger als SAGEN_KARTE_MAX, sagt Saga
 "Ich zeige es dir auf dem Display an." Ein aelteres Display ohne "kann" bekommt das Werkzeug nicht: Antworten wie bisher.
@@ -558,10 +560,13 @@ TOOLS = {
                                 "description": "rezept bei Rezepten, sonst anleitung"},
                         "titel": {"type": "string", "description": "Kurzer Titel, z. B. Pfannkuchen"},
                         "zutaten": {"type": "array", "items": {"type": "string"},
-                                    "description": "Zutaten mit Mengen bzw. benötigtes Material, je ein Eintrag; leer, wenn es keine gibt"},
+                                    "description": "Zutaten mit Mengen bzw. benötigtes Material, je ein kurzer Eintrag; leer nur, "
+                                                   "wenn es keine gibt. Zutaten oder schritte müssen Einträge haben"},
                         "schritte": {"type": "array", "items": {"type": "string"},
-                                     "description": "Schritte in der richtigen Reihenfolge, je ein Schritt ohne Nummer; leer, wenn es keine gibt"},
-                        "hinweis": {"type": "string", "description": "Kurzer Zusatz, z. B. Portionen oder Backzeit; sonst leer"}}),
+                                     "description": "Schritte in der richtigen Reihenfolge, je ein Schritt in ein bis zwei Sätzen "
+                                                    "ohne Nummer; leer nur, wenn es keine gibt"},
+                        "hinweis": {"type": "string", "description": "Kurzer Zusatz, z. B. Portionen oder Backzeit; nie Zutaten "
+                                                                     "oder Schritte; sonst leer"}}),
     "ha_aktion": _tool("ha_aktion", "Führt eine freigegebene Aktion im Haus aus (z. B. Licht, Szene). Nur auf ausdrücklichen Wunsch der Person.",
                        {"name": {"type": "string", "description": "Name der Aktion genau wie im Kontext"}}),
     "ha_anzeige": _tool("ha_anzeige", "Liest einen freigegebenen Wert aus dem Haus (z. B. Temperatur, Wetter, ob ein Licht an ist).",
@@ -1026,20 +1031,48 @@ def w_ha_anzeige(dev, lg, inp, st):
     return out
 
 
+def _kuerzen(v, n):
+    """3207: wie _line, aber ein zu langer Text endet sichtbar mit "…" (moeglichst an einer Wortgrenze) statt mitten im Wort.
+    Ergebnis hoechstens n Zeichen. -> (text, gekuerzt)"""
+    s = _line(v, 10 * n + 10)
+    if len(s) <= n:
+        return s, False
+    s = s[:n - 1]
+    i = s.rfind(" ")
+    if i >= n * 2 // 3:                         # Wortgrenze nur, wenn dabei nicht mehr als ein Drittel wegfaellt
+        s = s[:i]
+    return s.rstrip(" ,;:-") + "…", True
+
+
 def _zeilen(v, n, laenge):
-    return [x for x in (_line(e, laenge) for e in (v if isinstance(v, list) else [])[:n * 2]) if x][:n]
+    """3207: Eintraege einer Liste der Karte -> (zeilen, verworfen, gekuerzt). Lange Eintraege werden gekuerzt (nie
+    verworfen); weg fallen nur leere bzw. Nicht-Texte und alles ueber n Eintraege. Zaehler fuer das Log (nur Zahlen)."""
+    roh = v if isinstance(v, list) else []
+    out, gekuerzt = [], 0
+    for e in roh:
+        x, k = _kuerzen(e, laenge)
+        if x and len(out) < n:
+            out.append(x)
+            gekuerzt += k
+    return out, len(roh) - len(out), gekuerzt
 
 
 def w_nachlesen(dev, lg, inp, st):
     """3053: Karte zum Nachlesen (Rezept, Anleitung) - nur Text vom Modell, keine Daten aus Saga. Eine je Antwort (die
     letzte gilt). Beschriftungen in der Sprache der Antwort (die Oberflaeche des Displays uebersetzt nicht selbst)."""
     rezept = inp.get("art") != "anleitung"
-    titel = _line(inp.get("titel"), NACHLESEN_TITEL_MAX)
-    zutaten = _zeilen(inp.get("zutaten"), NACHLESEN_ZUTATEN_MAX, NACHLESEN_ZEILE_MAX)
-    schritte = _zeilen(inp.get("schritte"), NACHLESEN_SCHRITTE_MAX, NACHLESEN_SCHRITT_MAX)
-    hinweis = _line(inp.get("hinweis"), NACHLESEN_HINWEIS_MAX)
-    if not zutaten and not schritte and not hinweis:
-        raise _Fehler("Die Karte wäre leer. Gib Zutaten, Schritte oder einen Hinweis an.")
+    titel = _kuerzen(inp.get("titel"), NACHLESEN_TITEL_MAX)[0]
+    zutaten, z_weg, z_kurz = _zeilen(inp.get("zutaten"), NACHLESEN_ZUTATEN_MAX, NACHLESEN_ZEILE_MAX)
+    schritte, s_weg, s_kurz = _zeilen(inp.get("schritte"), NACHLESEN_SCHRITTE_MAX, NACHLESEN_SCHRITT_MAX)
+    hinweis, h_kurz = _kuerzen(inp.get("hinweis"), NACHLESEN_HINWEIS_MAX)
+    # 3207: je Aufruf eine Logzeile nur mit Zahlen (nie Inhalte) - zeigt, ob das Modell die Listen gefuellt hat
+    print(f"raum_ki: Display {dev['id']} nachlesen zutaten={len(zutaten)} schritte={len(schritte)} hinweis={len(hinweis)}"
+          f" verworfen={z_weg + s_weg} gekuerzt={z_kurz + s_kurz + h_kurz}{'' if zutaten or schritte else ' -> fehler'}", flush=True)
+    if not zutaten and not schritte:
+        # 3207: eine Karte nur mit Titel bzw. Hinweis wirkt auf dem Display wie ein leeres Feld - das Modell setzt neu an
+        raise _Fehler("Nichts angezeigt: zutaten und schritte sind leer. Ruf nachlesen noch einmal auf und schreib den Inhalt "
+                      "in die Listen: jede Zutat mit Menge als eigenen Eintrag in zutaten, jeden Schritt als eigenen Eintrag "
+                      "in schritte (ein bis zwei Sätze je Schritt). hinweis ist nur ein kurzer Zusatz und ersetzt die Listen nicht.")
 
     def texte():
         return {"zutaten": t("Zutaten") if rezept else t("Material"), "schritte": t("Zubereitung") if rezept else t("Schritte"),
