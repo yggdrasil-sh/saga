@@ -1,0 +1,20 @@
+# Piper (Bugs-DB 3261): Ersatzstimme auf dem Server - nur mit --build-arg SAGA_PIPER=1 installiert (Dockerfile, --target /opt/piper/lib).
+# Feste Versionen mit sha256 der Wheels (--require-hashes --only-binary=:all: --no-deps; numpy kommt aus requirements.txt).
+# piper-tts: GPL-3.0-or-later (OHF-Voice/piper1-gpl, bringt espeak-ng GPL-3.0 mit); onnxruntime: MIT; protobuf: BSD-3; flatbuffers: Apache-2.0;
+# packaging: Apache-2.0/BSD-2; pathvalidate: MIT.
+piper-tts==1.9.0 \
+    --hash=sha256:906f77eee7695d42ce15fda6a69559ad281ce834822462d096a4061575015320 \
+    --hash=sha256:4be8082097089185fcdc69b7b818413a0294522119d21e90dad511f6b7ab5dc9
+onnxruntime==1.32.0 \
+    --hash=sha256:54d02baff2df38777b4c3cc7af326406fe8b8a48f54720f4c446d2d327920a79 \
+    --hash=sha256:02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba
+flatbuffers==25.12.19 \
+    --hash=sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+protobuf==7.36.2 \
+    --hash=sha256:e11e1f0180583a2af89db6a2ecd9e8dc40aa6d2988ca175bfd0e6d12ea72d74e \
+    --hash=sha256:89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2 \
+    --hash=sha256:bdb3a345d48db958e6ce1f18e508beb0cc981d64f24088427549c866cd039f1e
+pathvalidate==3.3.1 \
+    --hash=sha256:5263baab691f8e1af96092fa5137ee17df5bdfbd6cff1fcac4d6ef4bc2e1735f

@@ -59,6 +59,19 @@ RUN pip install -r requirements.txt \
  && mkdir -p /data /certs \
  && chown 10001:10001 /data
 
+# Piper (Bugs-DB 3261, optional): Ersatzstimme fuer Echo-Dots. Nur mit --build-arg SAGA_PIPER=1; ohne bleibt das Image unveraendert.
+# Pakete mit festen Hashes nach /opt/piper/lib (nicht ins Haupt-site-packages), Stimme mit fester Revision und sha256 nach
+# /opt/piper/stimmen. Eingeschaltet wird zur Laufzeit mit SAGA_PIPER_STIMME=de_DE-thorsten-medium (saga/server_piper.py).
+# Lizenzen: piper-tts GPL-3.0-or-later (bringt espeak-ng mit), onnxruntime MIT, Stimme thorsten-medium: Datensatz CC0.
+ARG SAGA_PIPER=0
+COPY requirements-piper.txt .
+COPY docker/piper_stimme.py /tmp/piper_stimme.py
+RUN if [ "$SAGA_PIPER" = "1" ]; then \
+      pip install --no-cache-dir --require-hashes --only-binary=:all: --no-deps --target /opt/piper/lib -r requirements-piper.txt \
+      && python /tmp/piper_stimme.py /opt/piper/stimmen; \
+    fi \
+ && rm -f requirements-piper.txt /tmp/piper_stimme.py
+
 COPY VERSION app.py admin.py auth.py db.py hkcal.py run.py version.py ./
 COPY saga ./saga
 COPY templates ./templates

@@ -11,7 +11,10 @@ PCM 48 kHz mono S16LE - genau das Format, das der Controller ohne ffmpeg durchre
 Quelle: ElevenLabs pcm_24000 ueber saga/raum_stimme.py (Schluessel, Stimme, Zaehler und Grenzen des Besitzerkontos), beim
 Durchreichen auf 48 kHz verdoppelt (lineare Zwischenwerte) - der Ton beginnt, waehrend ElevenLabs noch liefert.
 Fehlerton (Ersatzstimme v1, Entscheidung 07.12.): kein Schluessel, Grenze erreicht, Zeitueberschreitung oder Fehler von ElevenLabs ->
-fester, hier im Code erzeugter Ton (zwei fallende Toene, 48 kHz). Kein fremder Ton. Piper kommt mit eigenem Ticket.
+fester, hier im Code erzeugter Ton (zwei fallende Toene, 48 kHz). Kein fremder Ton.
+Ersatzstimme Piper (3261, nur mit SAGA_PIPER_STIMME, siehe saga/server_piper.py): an denselben Stellen spricht zuerst Piper auf dem
+Server den Antworttext (22,05 kHz -> 48 kHz); scheitert auch das (oder ist Piper aus), bleibt der Fehlerton. Ohne die Variable
+unveraendert. Reihenfolge: ElevenLabs -> Piper -> Fehlerton. Leerer Text und art "fehler" bleiben beim Fehlerton (kein Text).
 Ton und Text landen nie im Log oder auf der Platte; die Logzeile von raum_stimme nennt nur Zahlen und Codes."""
 import asyncio
 import math
@@ -25,7 +28,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from saga import echo, raum_stimme
+from saga import echo, raum_stimme, server_piper
 
 router = APIRouter()
 
@@ -153,18 +156,32 @@ async def api_ton(name: str, request: Request):
     return await _stimme(e)
 
 
+async def _ersatz(did, text):
+    """Ersatzstimme: Piper (falls eingerichtet) -> WAV 48 kHz am Stueck, sonst der Fehlerton."""
+    if not server_piper.name():
+        return _wav(FEHLERTON)
+    t0 = time.monotonic()
+    try:
+        pcm = await run_in_threadpool(server_piper.sprechen, text)
+    except server_piper.PiperFehler as ex:
+        print(f"echo-ton: geraet={did} piper nein {ex.code}", flush=True)
+        return _wav(FEHLERTON)
+    print(f"echo-ton: geraet={did} piper ok zeichen={len(text)} ms={round((time.monotonic() - t0) * 1000)}", flush=True)
+    return _wav(pcm)
+
+
 async def _stimme(e):
-    """ElevenLabs (Konto des Besitzers) -> WAV 48 kHz gestreamt; jeder Fehler vor dem ersten Ton -> Fehlerton."""
+    """ElevenLabs (Konto des Besitzers) -> WAV 48 kHz gestreamt; jeder Fehler vor dem ersten Ton -> Piper, sonst Fehlerton."""
     did, uid, text = e["did"], e["uid"], e["text"]
     k = await run_in_threadpool(raum_stimme.konto, uid)
     if not k["key"]:
-        return _wav(FEHLERTON)
+        return await _ersatz(did, text)
     z = await run_in_threadpool(raum_stimme.zaehler, uid)
     if raum_stimme._voll(k, z, len(text)):
         await run_in_threadpool(raum_stimme._fehler_merken, uid, "grenze")
-        return _wav(FEHLERTON)
+        return await _ersatz(did, text)
     if not raum_stimme._belegen(did):
-        return _wav(FEHLERTON)
+        return await _ersatz(did, text)
     t0 = time.monotonic()
     try:
         offen, it, erst = await run_in_threadpool(raum_stimme._oeffnen, did, k["key"], k["voice_id"], text, QUELL_RATE)
@@ -172,7 +189,7 @@ async def _stimme(e):
         ms = round((time.monotonic() - t0) * 1000)
         raum_stimme._log(did, len(text), ms, ms, ex.status, ex)
         await run_in_threadpool(raum_stimme._fehler_merken, uid, ex.code)
-        return _wav(FEHLERTON)
+        return await _ersatz(did, text)
     erst_ms = round((time.monotonic() - t0) * 1000)
     try:
         await run_in_threadpool(raum_stimme._zaehlen, uid, len(text))

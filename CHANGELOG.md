@@ -20,6 +20,7 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Echo-Dots: Ersatzstimme Piper im Container (3261, nur Vorbereitung auf Branch `piper-3261`):** Fällt ElevenLabs aus (kein Schlüssel, Grenze, Fehler), spricht Piper den Antworttext auf dem Server (Reihenfolge ElevenLabs → Piper → Fehlerton). Optional: Umgebungsvariable `SAGA_PIPER_STIMME` (z. B. `de_DE-thorsten-medium`) und Image mit `--build-arg SAGA_PIPER=1`; ohne beides unverändert. Höchstens 2 Sätze gleichzeitig, Zeitgrenze 10 s. Lizenzen: piper-tts GPL-3.0-or-later (mit espeak-ng), onnxruntime MIT, Stimme CC0 (Thorsten-Voice).
 - **Echo-Dots als Sprachassistent über den EchoMuse-Controller (3254–3259):** Saga verbindet sich mit einem
   EchoMuse-Controller (ab 2.27) im eigenen Netz und wird zum Sprachassistenten von Echo-Dots mit EchoMuse-Firmware. Der
   Admin trägt unter Einstellungen > KI > „Echo-Dots“ Adresse und ein Controller-Konto mit Admin-Rechten ein (Passwort
