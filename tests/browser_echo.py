@@ -217,8 +217,10 @@ def szene_sendspin(pg):
 
 def block(c, pg, name):
     """Block (details) der Karte c aufklappen -> Locator des Blocks"""
-    c.locator("details.hk-rd-blk > summary", has_text=re.compile(f"^{name}$")).click()
-    return c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(f"^{name}$")))
+    b = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(f"^{name}$")))
+    if b.get_attribute("open") is None:                                  # der erste Block der ersten Karte ist schon offen
+        b.locator("summary").click()
+    return b
 
 
 def echo_did():
@@ -249,6 +251,7 @@ def szene_blocke(pg):
     at = asb.inner_text()
     ok("Assistent: Echo-Text beim Leiserstellen, kein 'Display'", "Hört der Echo zu" in at and "Display" not in at and "Tablet" not in at, at[-400:])
     nb = block(c, pg, "Name und Raum")
+    nb.locator("input").first.wait_for(timeout=10000)
     ok("Name und Raum: 'Geraeten' statt 'Displays'", "mehreren Geräten" in nb.inner_text() and "Displays" not in nb.inner_text(), nb.inner_text())
     fb = block(c, pg, "Freigaben")
     fb.locator("h5").first.wait_for(timeout=10000)

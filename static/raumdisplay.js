@@ -309,7 +309,7 @@
   }
 
   // --- Spracherkennung ueber Saga (Rueckfall, Standard aus) ------------------------------------------------------------
-  function hoeren(box, did, istEcho) {
+  function hoeren(box, did, istEcho, echoHinweis) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     var d = null;
     function put(an) {
@@ -322,7 +322,7 @@
         });
     }
     function bestaetigen(an) {
-      return HK.ask({ title: T('Spracherkennung über Saga einschalten?'), text: d.hinweis, ok: T('Einschalten') }).then(function (yes) {
+      return HK.ask({ title: T('Spracherkennung über Saga einschalten?'), text: (istEcho && echoHinweis) || d.hinweis, ok: T('Einschalten') }).then(function (yes) {
         if (yes) return put(an);
         render();
       });
@@ -340,7 +340,7 @@
         if (sw.checked) bestaetigen(true); else put(false);
       });
       if (istEcho && d.an) { var gp = el('p', 'hk-hint', T('Immer an für einen Echo.')); gp.id = sw.id + '-g'; box.appendChild(gp); }
-      if (d.an) box.appendChild(el('p', 'hk-hint', d.hinweis));
+      if (d.an) box.appendChild(el('p', 'hk-hint', (istEcho && echoHinweis) || d.hinweis));   // Echo: Text ohne Tablet (echo_geraete._hinweis)
       if (d.an && d.ziel_neu) {
         var w = el('div', 'hk-rd-note hk-rd-warn'); w.appendChild(el('p', null, T('Der Diktat-Dienst hat sich geändert. Bitte den Hinweis lesen und erneut bestätigen – bis dahin geht keine Aufnahme an Saga.')));
         var rb = el('button', 'btn', T('Erneut bestätigen')); rb.type = 'button'; w.appendChild(rb); box.appendChild(w);
@@ -927,7 +927,7 @@
     });
     var fr = block(T('Freigaben'), first, function (b) { freigaben(b, dev.id, istEcho); });
     var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id, istEcho); });
-    var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id, istEcho); });
+    var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id, istEcho, echoD && echoD.hinweis); });
     var sti = block(T('Stimme'), false, function (b) { stimme(b, dev.id, istEcho); });
     var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id, istEcho); });
     var ly = block(T('Layout'), false, function (b) { layoutEditor(b, dev.id); });
