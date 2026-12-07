@@ -6,9 +6,15 @@
   python3 tools/i18n.py todo [lang]    fehlende Schluessel ausgeben (Vorlage fuer add)
   python3 tools/i18n.py add <datei>    Zeilen "deutsch ||| english ||| español" in en.json/es.json uebernehmen
   python3 tools/i18n.py merge <lang> <datei.json>   {"deutsch": "Uebersetzung"} in <lang>.json uebernehmen (ru, th …)
+  python3 tools/i18n.py neu <datei.json>   neue Texte in ALLE Sprachen auf einmal:
+                                       {"deutsch": {"en": "...", "es": "...", "ru": "...", "th": "..."}}
   python3 tools/i18n.py scan <datei>   deutsch aussehende, noch nicht uebersetzte Texte in einer Datei zeigen
 
 Benutzte Schluessel: t("...") in Python, _("...") in templates/, T('...') in static/*.js.
+
+Reihenfolge (3283): Alle Dateien stehen sortiert wie in save() (key.lower(), sonst Bestand). check meldet Abweichungen,
+damit add/sync/merge/neu nur die neuen Zeilen aendern statt die ganzen Dateien umzusortieren. Kaputt sortiert (z. B.
+nach Handeingriff)? Einmal "python3 tools/i18n.py sortieren" und das Umsortieren als eigenen Commit abgeben.
 """
 import glob
 import json
@@ -77,10 +83,19 @@ def merge_order(ref, cat):
     return order
 
 
+def unsortiert(keys):
+    """Erste Stelle, an der die Reihenfolge nicht der von save() entspricht (key.lower() aufsteigend), sonst None."""
+    return next((i for i, (a, b) in enumerate(zip(keys, keys[1:])) if a.lower() > b.lower()), None)
+
+
 def problems():
     keys, out = used_keys(), []
     for lang in LANGS:
         cat = load(lang)
+        i = unsortiert(list(cat))
+        if i is not None:
+            ks = list(cat)
+            out.append(f"{lang}: Reihenfolge: {ks[i]!r} steht vor {ks[i + 1]!r} (python3 tools/i18n.py sortieren, eigener Commit)")
         for k in keys:
             if k not in cat or not str(cat[k]).strip():
                 out.append(f"{lang}: fehlt: {k!r} ({keys[k]})")
@@ -150,6 +165,40 @@ def main():
             json.dump({k: cat[k] for k in order}, f, ensure_ascii=False, indent=1)
             f.write("\n")
         print(f"{len(new) - len(bad)} Eintraege in {lang}.json, {sum(k in cat for k in keys)}/{len(keys)} uebersetzt")
+    elif cmd == "neu":
+        with open(sys.argv[2], encoding="utf-8") as f:
+            new = json.load(f)
+        keys = used_keys()
+        cats = {lang: load(lang) for lang in LANGS}
+        n, bad = 0, False
+        for k, tr in new.items():
+            if k not in keys:
+                print("unbekannter Schluessel (nicht im Code benutzt):", repr(k))
+                bad = True
+                continue
+            if not isinstance(tr, dict):
+                print("kein Objekt {\"en\": …} fuer:", repr(k))
+                bad = True
+                continue
+            fehlt = [lang for lang in LANGS[1:] if not str(tr.get(lang) or "").strip()]
+            if fehlt:
+                print(f"fehlt ({', '.join(fehlt)}):", repr(k))
+                bad = True
+                continue
+            cats["de"][k] = k
+            for lang in LANGS[1:]:
+                cats[lang][k] = tr[lang]
+            n += 1
+        if bad:
+            print("nichts geschrieben")
+            sys.exit(1)
+        for lang, cat in cats.items():
+            save(lang, cat)
+        print(f"{n} Eintraege in {', '.join(LANGS)}")
+    elif cmd == "sortieren":
+        for lang in LANGS:
+            save(lang, load(lang))
+        print("sortiert:", ", ".join(LANGS))
     elif cmd == "scan":
         rx = re.compile(r"""(['"])((?:\\.|(?!\1).)*?[A-Za-zÄÖÜäöüß]{2,}(?:\\.|(?!\1).)*?)\1""")
         german = re.compile(r"[äöüÄÖÜß]|\b(?:der|die|das|und|oder|nicht|kein|keine|mit|von|zu|ein|eine|ist|für|auf|bei|noch|neu|neue|alle|"

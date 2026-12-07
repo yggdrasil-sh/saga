@@ -1,6 +1,8 @@
 """Werkzeug tools/i18n.py (2498): merge <lang> <datei.json> uebernimmt neue Schluessel (auch fuer de und fuer Schluessel,
 die de.json noch nicht kennt), behaelt die Reihenfolge wie de.json (kleine Diffs) und fuegt Neues sortiert ein wie save();
-nichts wird verworfen. Dazu: merge ohne Neues aendert die echten Kataloge nicht. Ohne Server, ohne Datenbank, nur Python."""
+nichts wird verworfen. Dazu: merge ohne Neues aendert die echten Kataloge nicht. 3283: echte Kataloge sortiert wie save(),
+neu <datei.json> (alle Sprachen, nur neue Zeilen im Diff, alles oder nichts), check meldet falsche Reihenfolge, sortieren.
+Ohne Server, ohne Datenbank, nur Python."""
 import importlib.util
 import io
 import json
@@ -87,6 +89,73 @@ try:
     before = read(tmp, "ru")
     merge(tmp, "ru", {"aaa": "ааа"})
     ok("merge ru: wiederholt ohne Aenderung", list(read(tmp, "ru")) == list(before) and read(tmp, "ru") == before)
+finally:
+    tool.CAT, tool.used_keys = cat0, used0
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run(*argv):
+    old, sys.argv = sys.argv, ["i18n.py", *argv]
+    out, code = io.StringIO(), 0
+    try:
+        with redirect_stdout(out):
+            tool.main()
+    except SystemExit as e:
+        code = e.code or 0
+    finally:
+        sys.argv = old
+    return out.getvalue(), code
+
+
+# 3283: echte Kataloge stehen sortiert wie save() - sonst sortiert jedes add/sync die ganzen Dateien um
+ok("3283: echte Kataloge sortiert wie save() (" + ", ".join(tool.LANGS) + ")",
+   all(tool.unsortiert(list(tool.load(lang))) is None for lang in tool.LANGS))
+
+tmp = tempfile.mkdtemp(prefix="i18n-neu-")
+try:
+    tool.CAT = tmp
+    base = ["Apfel", "Birne", "Mango", "Zebra"]
+    used = base + ["Banane", "Kiwi", "Zitrone"]
+    tool.used_keys = lambda: {k: "test:1" for k in used}
+    for lang in tool.LANGS:
+        write(tmp, lang, {k: (k if lang == "de" else f"{lang}:{k}") for k in base})
+    roh = {lang: open(os.path.join(tmp, lang + ".json"), encoding="utf-8").read() for lang in tool.LANGS}
+
+    tr = lambda k: {lang: f"{lang}:{k}" for lang in tool.LANGS[1:]}
+    p = os.path.join(tmp, "neu.json")
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump({"Kiwi": tr("Kiwi"), "Banane": tr("Banane")}, f, ensure_ascii=False)
+    out, code = run("neu", p)
+    ok(f"neu: in alle Sprachen eingefuegt ({out.strip()})", code == 0 and all(
+        read(tmp, lang).get("Kiwi") == ("Kiwi" if lang == "de" else f"{lang}:Kiwi") for lang in tool.LANGS))
+    ok("neu: sortiert eingefuegt (Banane nach Apfel, Kiwi nach Birne)",
+       all(list(read(tmp, lang)) == ["Apfel", "Banane", "Birne", "Kiwi", "Mango", "Zebra"] for lang in tool.LANGS))
+    import difflib
+    geaendert = {lang: [x for x in difflib.ndiff(roh[lang].splitlines(), open(os.path.join(tmp, lang + ".json"),
+                 encoding="utf-8").read().splitlines()) if x[:2] in ("+ ", "- ")] for lang in tool.LANGS}
+    ok(f"neu: Diff je Sprache nur die 2 neuen Zeilen ({ {k: len(v) for k, v in geaendert.items()} })",
+       all(len(v) == 2 and all(x.startswith("+ ") for x in v) for v in geaendert.values()))
+
+    vorher = {lang: read(tmp, lang) for lang in tool.LANGS}
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump({"Zitrone": tr("Zitrone"), "Tippfehler": tr("Tippfehler")}, f, ensure_ascii=False)
+    out, code = run("neu", p)
+    ok("neu: unbekannter Schluessel -> Exit 1, nichts geschrieben (auch nicht die gueltige Zitrone)",
+       code == 1 and "Tippfehler" in out and all(read(tmp, lang) == vorher[lang] for lang in tool.LANGS))
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump({"Zitrone": {"en": "lemon", "es": "limon", "ru": " "}}, f, ensure_ascii=False)
+    out, code = run("neu", p)
+    ok("neu: fehlende Sprache (ru leer, th fehlt) -> Exit 1, nichts geschrieben",
+       code == 1 and "ru" in out and "th" in out and all(read(tmp, lang) == vorher[lang] for lang in tool.LANGS))
+
+    # Reihenfolge-Pruefung in check und sortieren
+    write(tmp, "es", {k: f"es:{k}" for k in ["Birne", "Apfel", "Banane", "Kiwi", "Mango", "Zebra"]})
+    probs = tool.problems()
+    ok(f"check meldet falsche Reihenfolge ({[x for x in probs if 'Reihenfolge' in x][:1]})",
+       any(x.startswith("es: Reihenfolge") for x in probs) and not any(x.startswith("de: Reihenfolge") for x in probs))
+    run("sortieren")
+    ok("sortieren: danach keine Reihenfolge-Meldung, Inhalt gleich",
+       not any("Reihenfolge" in x for x in tool.problems()) and read(tmp, "es")["Apfel"] == "es:Apfel")
 finally:
     tool.CAT, tool.used_keys = cat0, used0
     shutil.rmtree(tmp, ignore_errors=True)
