@@ -41,7 +41,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Adressen für alle erlauben“) – beim Speichern, beim Test und bei jeder Verbindung (Verwaltung, Ereignisse und die
   Sprachports des Controllers; die Freigabe der Adresse gilt für dessen Sprachports mit). Übergang: Eine schon gespeicherte
   Controller-Adresse ohne Freigabe trägt Saga beim ersten Start einmal als `host:port` ein (Logzeile `echo: Controller-Adresse
-  … eingetragen`), der Echo fällt also nicht aus.
+  … eingetragen`), der Echo fällt also nicht aus. `websockets>=15` steht jetzt ausdrücklich in `requirements.txt` (kam
+  bisher nur über `uvicorn[standard]`).
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`
