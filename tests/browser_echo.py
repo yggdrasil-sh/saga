@@ -6,6 +6,8 @@ Attrappe tests/fakeechomuse.py (startet diese Reihe im Prozess, Loopback).
 - Block "Echo": Seriennummer, "Wo bist du?" gesperrt (2.27), Einstellungen laden; Lautstaerke speichern -> beim Controller.
 - Block "Assistent" ohne Bildschirm-Felder (Erscheinungsbild, Aktivierungswort des Displays).
 - Name und Raum -> Label beim Controller. Entfernen mit Rueckfrage -> beim Controller wieder wartend.
+- 3274: Dot beim Controller schon freigegeben -> "Übernehmen" mit Raum aus dem Label; Sendspin einschalten und speichern ->
+  der Token-Knopf erscheint OHNE Neuladen, das Token kommt (und erst nach dem Speichern, vorher ein Hinweis).
 - Schmale Ansicht (390 px): kein waagerechtes Scrollen. Fehlerfrei in der Konsole.
 Python-Playwright (Chromium). Wegwerf-Konto ebw-a; raeumt auf.
 Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> browser_echo.py"""
@@ -34,6 +36,7 @@ HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc
 S = TimestampSigner(os.environ["SESSION_SECRET"])
 A = "ebw-a"
 D1 = "G0TESTW000000001"
+D2 = "G0TESTW000000002"
 FURL = f"http://127.0.0.1:{F.PORT}"
 res = []
 
@@ -144,6 +147,47 @@ def szene(pg):
        not pg_rows("SELECT 1 FROM raum_device WHERE uid=?", (A,)) and fdev().get("approved") is False, fdev())
 
 
+def szene_sendspin(pg):
+    """3274: Uebernehmen eines beim Controller freigegebenen Dots, dann Sendspin an -> Token ohne Neuladen."""
+    fake("/_fake/geraet", {"device_id": D2, "connected": True, "sendspin": True, "approved": True, "label": "Arbeitszimmer"})
+    time.sleep(1.0)
+    open_settings(pg)
+    w = pg.locator(".hk-rd-echo .hk-rd-card").filter(has_text=D2)
+    w.wait_for(timeout=10000)
+    wt = w.inner_text()
+    ok(f"freigegebener Dot: Uebernehmen, Raum aus dem Label ({wt[:160]!r})", "noch keinem Konto zugeordnet" in wt
+       and w.locator("input").first.input_value() == "Arbeitszimmer" and w.get_by_role("button", name="Übernehmen").count() == 1, wt)
+    w.get_by_role("button", name="Übernehmen").click()
+    pg.wait_for_selector(".hk-ask", timeout=5000)
+    pg.locator(".hk-ask .btn-primary").click()
+    pg.wait_for_selector(".hk-rd-card[aria-label='Arbeitszimmer']", timeout=10000)
+    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
+    c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Echo$")).click()
+    blk = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(r"^Echo$")))
+    cfg = blk.locator(".hk-rd-echo-cfg")
+    cfg.locator("h5").wait_for(timeout=10000)
+    knopf = blk.get_by_role("button", name="Sendspin-Token anzeigen")
+    ok("Sendspin aus: kein Token-Knopf", knopf.count() == 0)
+    sw = cfg.get_by_role("switch", name="Sendspin-Player (Music Assistant)")
+    sw.check()
+    ok("Schalter an, noch nicht gespeichert: Hinweis statt Knopf", knopf.count() == 0 and "Speichern" in cfg.locator(".hk-rd-echo-ss").inner_text())
+    cfg.get_by_role("button", name="Speichern").click()
+    cfg.locator(".hk-status.ok").first.wait_for(timeout=10000)
+    ok("Controller: sendspinEnabled", (fake("/_fake/zustand")["roh"].get(D2) or {}).get("config", {}).get("sendspinEnabled") is True,
+       fake("/_fake/zustand")["roh"].get(D2))
+    ok("nach dem Speichern: Token-Knopf ohne Neuladen", knopf.count() == 1)
+    knopf.click()
+    blk.locator(".hk-rd-echo-token code").wait_for(timeout=10000)
+    ok("Token angezeigt", blk.locator(".hk-rd-echo-token code").inner_text() == "SENDSPIN-KANARIE-0002",
+       blk.locator(".hk-rd-echo-token").inner_text())
+    open_settings(pg)
+    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
+    c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Echo$")).click()
+    blk = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(r"^Echo$")))
+    blk.locator(".hk-rd-echo-cfg h5").wait_for(timeout=10000)
+    ok("nach Neuladen: genau ein Token-Knopf (beim Schalter)", blk.get_by_role("button", name="Sendspin-Token anzeigen").count() == 1)
+
+
 def main():
     prev = auth.settings(fresh=True)
     pv = {k: dict(prev.get(k) or {}) for k in ("raum", "echo", "ai")}
@@ -169,6 +213,7 @@ def main():
             pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "favicon" not in m.text else None)
             open_settings(pg)
             szene(pg)
+            szene_sendspin(pg)
             ctx.close()
             ctx = b.new_context(locale="de-DE", viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
                                 color_scheme="dark")

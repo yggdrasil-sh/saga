@@ -106,17 +106,6 @@
     }
     var wo = btn(T('Wo bist du?')); wo.disabled = true; wo.title = T('Kommt mit EchoMuse 2.28 (der Controller 2.27 kann den Echo noch nicht aufleuchten lassen).');
     act.appendChild(wo);
-    if (info.kann && info.kann.sendspin && info.sendspin) {
-      var ss = btn(T('Sendspin-Token anzeigen')); act.appendChild(ss);
-      ss.addEventListener('click', function () {
-        ss.disabled = true; status(msg, '');
-        api('POST', '/api/settings/echo/' + did + '/sendspin/token').then(function (x) {
-          ss.disabled = false;
-          var p = el('p', 'hk-hint'), code = el('code', null, x.token); p.appendChild(el('span', null, T('Token für Music Assistant (Sendspin):') + ' ')); p.appendChild(code);
-          box.appendChild(p); status(msg, T('Nur jetzt sichtbar – Saga speichert es nicht.'), 'ok');
-        }, function (e) { ss.disabled = false; status(msg, errText(e), 'err'); });
-      });
-    }
     box.appendChild(act); box.appendChild(msg);
     if (info.bekannt) einstellungen(box, did, d);
   }
@@ -144,8 +133,14 @@
       var wt = schalter(T('Ton beim Aktivierungswort'), w.weckton); wrap.appendChild(wt.el);
       var du = el('input', 'hk-in'); du.type = 'number'; du.min = '-40'; du.max = '0'; du.step = '1'; du.value = w.ducking != null ? Math.round(w.ducking) : -18;
       wrap.appendChild(field(T('Eigene Musik beim Zuhören leiser (dB)'), du, T('Nur Wiedergabe auf dem Echo selbst. 0 = nicht leiser.')));
-      var sp = null;
-      if (x.kann.sendspin) { sp = schalter(T('Sendspin-Player (Music Assistant)'), w.sendspin); wrap.appendChild(sp.el); }
+      var sp = null, ssBox = null;
+      if (x.kann.sendspin) {
+        // 3274: Token-Knopf direkt beim Schalter und nach dem gespeicherten Stand (nicht nach dem Stand beim Seitenaufbau)
+        sp = schalter(T('Sendspin-Player (Music Assistant)'), w.sendspin); wrap.appendChild(sp.el);
+        ssBox = el('div', 'hk-rd-echo-ss'); wrap.appendChild(ssBox);
+        sendspinBereich(ssBox, did, !!w.sendspin, sp.input.checked);
+        sp.input.addEventListener('change', function () { sendspinBereich(ssBox, did, !!w.sendspin, sp.input.checked); });
+      }
       else wrap.appendChild(el('p', 'hk-hint', x.grund.sendspin || ''));
       var act = actions(), sv = btn(T('Speichern'), 'btn-primary'); act.appendChild(sv); wrap.appendChild(act); wrap.appendChild(msg);
       sv.addEventListener('click', function () {
@@ -156,10 +151,42 @@
         if (sp) neu('sendspin', sp.input.checked);
         if (!Object.keys(b).length) { status(msg, T('Nichts geändert.')); return; }
         sv.disabled = true; status(msg, '');
-        api('PUT', '/api/settings/echo/' + did + '/config', b).then(function (y) { w = y.werte; sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok'); },
+        api('PUT', '/api/settings/echo/' + did + '/config', b).then(function (y) {
+            w = y.werte; sv.disabled = false; status(msg, T('✓ Gespeichert'), 'ok');
+            if (ssBox) sendspinBereich(ssBox, did, !!w.sendspin, sp.input.checked);
+          },
           function (e) { sv.disabled = false; status(msg, errText(e), 'err'); });
       });
     }, function (e) { wrap.textContent = T('Nicht geladen: {err}', { err: errText(e) }); });
+  }
+
+  // 3274: Sendspin-Token unter dem Schalter - nur wenn Sendspin beim Controller gespeichert an ist (sonst antwortet er 409)
+  function sendspinBereich(box, did, gespeichert, schalterAn) {
+    box.textContent = '';
+    if (!gespeichert) {
+      if (schalterAn) box.appendChild(el('p', 'hk-hint', T('Speichern, dann kannst du hier das Token für Music Assistant abrufen.')));
+      return;
+    }
+    if (!schalterAn) return;
+    var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+    var act = actions(), ss = btn(T('Sendspin-Token anzeigen')); act.appendChild(ss);
+    box.appendChild(el('p', 'hk-hint', T('Music Assistant findet den Echo als Sendspin-Player. Zum Koppeln dort das Token eintragen.')));
+    box.appendChild(act); box.appendChild(msg);
+    ss.addEventListener('click', function () {
+      ss.disabled = true; status(msg, '');
+      api('POST', '/api/settings/echo/' + did + '/sendspin/token').then(function (x) {
+        ss.disabled = false;
+        var alt = box.querySelector('.hk-rd-echo-token'); if (alt) alt.remove();
+        var p = el('p', 'hk-hint hk-rd-echo-token'), code = el('code', null, x.token);
+        p.appendChild(el('span', null, T('Token für Music Assistant (Sendspin):') + ' ')); p.appendChild(code);
+        var kp = btn(T('Kopieren')); p.appendChild(document.createTextNode(' ')); p.appendChild(kp);
+        kp.addEventListener('click', function () {
+          (navigator.clipboard ? navigator.clipboard.writeText(x.token) : Promise.reject()).then(function () { HK.toast(T('Kopiert.')); },
+            function () { HK.toast(T('Kopieren nicht möglich – bitte abschreiben.')); });
+        });
+        box.insertBefore(p, msg); status(msg, T('Nur jetzt sichtbar – Saga speichert es nicht.'), 'ok');
+      }, function (e) { ss.disabled = false; status(msg, errText(e), 'err'); });
+    });
   }
 
   function entfernen(dev) {
