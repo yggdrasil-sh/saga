@@ -5,7 +5,8 @@ ha_aktion/ha_anzeige, Schnellweg und Rueckgaengig liegen in saga.raum_ki; hier d
 
 GET /api/raum/v1/zustand?kann=ha (raum_daten.zustand_zusatz) - nur mit "ha" in kann (aeltere Displays zeigen "aktionen"
   als Knoepfe, koennen sie aber noch nicht ausloesen; ohne kann bleiben beide Listen leer wie bisher und Saga fragt HA nicht):
-  aktionen     [{id, name, wirkung, art, zustand, erreichbar}]  freigegebene Aktionen dieses Displays (Knoepfe);
+  aktionen     [{id, name, wirkung, art, zustand, erreichbar}]  freigegebene Aktionen dieses Displays (Knoepfe; 3289: je
+               Freigabe ein Knopf je Aktion, darf sie umschalten nur der Umschalt-Knopf - Format wie bisher);
                art = Domain ("light", "scene", ...), zustand = roher HA-Zustand ("on", "off", "playing", ...) oder "";
                "" auch bei Domaenen ohne An/Aus-Zustand (scene, ...; erreichbar dann true) und wenn nicht lesbar
                (erreichbar false). Gelesen wird nur die Entitaet einer auf DIESEM Display freigegebenen Aktion, nur lesend
@@ -132,6 +133,19 @@ def _art(eid):
     return str(eid).partition(".")[0]
 
 
+def _knopf_aktionen(aktionen, medien):
+    """Knoepfe aus den freigegebenen Aktionen (3289: eine Freigabe je Geraet mit mehreren Aktionen): je Freigabe ein
+    Knopf je Aktion - darf die Freigabe umschalten, nur dieser eine Knopf (zeigt den Zustand, tippen schaltet um).
+    Mit medien entfallen die Medien-Knoepfe (die Kachel "Jetzt laeuft" uebernimmt sie)."""
+    out = []
+    for g in raum_ki.ha_gruppen(aktionen):
+        g = [x for x in g if x["id"] and not (medien and x["dienst"] in raum_ki.MEDIEN_DIENSTE)
+             and x["dienst"].partition(".")[2] in raum_ha.AKTIONEN.get(x["dienst"].partition(".")[0], ())]
+        um = [x for x in g if x["dienst"].partition(".")[2] == "toggle"]
+        out += um[:1] if um else g
+    return out
+
+
 def zustand_ha(dev):
     if "ha" not in (dev.get("kann") or ()):
         return {}
@@ -140,12 +154,8 @@ def zustand_ha(dev):
         return {}
     knoepfe, gelesen = [], {}
     medien = "medien" in (dev.get("kann") or ())            # 3051: die Kachel "Jetzt laeuft" uebernimmt Player (raum_medien)
-    for x in raum_ki.ha_freigaben(dev):
+    for x in _knopf_aktionen(raum_ki.ha_freigaben(dev), medien):
         art = _art(x["entity_id"])
-        if medien and x["dienst"] in raum_ki.MEDIEN_DIENSTE:
-            continue
-        if not x["id"] or x["dienst"].partition(".")[2] not in raum_ha.AKTIONEN.get(x["dienst"].partition(".")[0], ()):
-            continue
         k = {"id": x["id"], "name": x["name"], "wirkung": raum_ki.ha_wirkung(x["dienst"]), "art": art, "zustand": "",
              "erreichbar": True}
         if art in ZUSTAND_ARTEN:                      # eine Entitaet = ein HA-Aufruf, egal wie viele Aktionen

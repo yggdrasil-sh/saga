@@ -24,10 +24,15 @@ HA-Pfade (fest, sonst keine): GET /api/ (Test), GET /api/config (Version), POST 
 (Auswahl beim Einrichten, gefiltert), GET /api/states/<entity_id>, POST /api/services/<domain>/<dienst> mit genau
 {"entity_id": <entity_id>}. entity_id und Dienst streng geprueft (_ENT_RX, AKTIONEN).
 
-Freigaben je Display (raum_device.einstellungen, jsonb ||, Format fuer raum_ki.ha_freigaben / Ticket 7):
+Freigaben je Display bzw. Echo (raum_device.einstellungen, jsonb ||, Format fuer raum_ki.ha_freigaben / Ticket 7):
   ha_modus     "saga" (einziger Wert in Stufe 1; Modus B ist nur vorgesehen)
-  ha_aktionen  [{id, name, entity_id, dienst, device_class}]  dienst = "<domain>.<dienst>" mit domain = Domaene der
-               Entitaet; device_class aus HA (beim Freigeben gelesen, nie vom Client), hoechstens AKTIONEN_MAX
+  ha_aktionen  [{id, name, entity_id, dienste, device_class}]  3289: EINE Freigabe je Entitaet mit der Liste erlaubter
+               Dienste "<domain>.<dienst>" (domain = Domaene der Entitaet). Neu angelegt ohne dienste = Standard: alle
+               Dienste der Domaene, die HA fuer die Entitaet freigibt; sensible Domaenen (raum_ki.SENSIBEL_DOMAENEN: cover,
+               lock, alarm_control_panel) ohne Vollzugriff - dort zaehlt nur, was angehakt ist. Bis 3289 je Aktion ein
+               Eintrag {.., dienst} - Migration 55 fasst sie je Entitaet zusammen (Name des ersten, Dienste vereinigt);
+               Leser verstehen beide Formen, PUT nimmt das alte Format weiter an (zusammengefasst). device_class aus HA
+               (beim Freigeben gelesen, nie vom Client), hoechstens AKTIONEN_MAX Freigaben
   ha_anzeigen  [{id, name, entity_id, device_class}]  nur lesen, hoechstens ANZEIGEN_MAX
 Freigebbar sind NUR die Domaenen/Dienste in AKTIONEN (Positivliste). Fest gesperrt (beim Freigeben UND beim Ausfuehren,
 egal was gespeichert ist): alles ausserhalb der Liste, ausdruecklich lock, alarm_control_panel, camera, homeassistant,
@@ -48,7 +53,8 @@ Besitzer (Sitzung + X-Saga; Aendern nur mit raum.darf_koppeln, Loeschen immer):
   POST   /api/settings/ha/hinweis {art: "http"|"admin"} -> ansicht
   DELETE /api/settings/ha/token          -> ansicht (Adresse bleibt)
   DELETE /api/settings/ha                -> ansicht (alles weg; Freigaben der Displays bleiben, sind aber wirkungslos)
-  GET    /api/settings/ha/entitaeten     -> {entitaeten: [{entity_id, name, domain, device_class, aktionen, anzeige}], gesperrt}
+  GET    /api/settings/ha/entitaeten     -> {entitaeten: [{entity_id, name, domain, device_class, aktionen, anzeige,
+                                              standard, sensibel}], gesperrt}
   GET/PUT /api/settings/raum/{id}/ha     -> {ha_modus, ha_aktionen, ha_anzeigen, eingerichtet, grenzen}
 Schnittstelle fuer den Sprach-Endpunkt (Ticket 7 haengt sie ein: raum_ki.HA = raum_ha.SagaHa()): SagaHa."""
 import base64
@@ -688,7 +694,9 @@ def entitaeten(uid):
             gesperrt += 1
             continue
         out.append({"entity_id": eid, "name": _name(eid, st), "domain": dom,
-                    "device_class": str(_attr(st).get("device_class") or "")[:40], "aktionen": dienste, "anzeige": anz})
+                    "device_class": str(_attr(st).get("device_class") or "")[:40], "aktionen": dienste, "anzeige": anz,
+                    "standard": [] if dom in raum_ki.SENSIBEL_DOMAENEN else dienste,         # 3289: Vorauswahl einer neuen Freigabe
+                    "sensibel": dom in raum_ki.SENSIBEL_DOMAENEN})
         if len(out) >= ENT_LISTE_MAX:
             break
     return {"entitaeten": out, "gesperrt": gesperrt}
@@ -956,10 +964,29 @@ def _liste(e, k):
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
+def zusammenfassen(liste):
+    """3289 (wie Migration 55): gespeicherte Aktionen -> eine Freigabe je Entitaet [{id, name, entity_id, dienste,
+    device_class}]. Eintraege derselben Entitaet werden eins: id, Name und device_class des ersten, Dienste vereinigt in
+    der Reihenfolge des Auftretens (nie mehr als vorher). -> (liste, uneinheitlich) mit uneinheitlich = Anzahl der
+    Entitaeten, deren Eintraege verschiedene Namen hatten (nur der erste bleibt)."""
+    out, je, namen = [], {}, {}
+    for x in liste:
+        if not isinstance(x, dict):
+            continue
+        eid = str(x.get("entity_id") or "")
+        if eid not in je:
+            je[eid] = {"id": str(x.get("id") or "")[:40], "name": str(x.get("name") or "")[:NAME_MAX], "entity_id": eid,
+                       "dienste": [], "device_class": str(x.get("device_class") or "")[:40]}
+            out.append(je[eid])
+        namen.setdefault(eid, set()).add(_norm(str(x.get("name") or "")))
+        for d in raum_ki.ha_dienste(x):
+            if d not in je[eid]["dienste"]:
+                je[eid]["dienste"].append(d)
+    return out, sum(1 for v in namen.values() if len(v) > 1)
+
+
 def freigaben_ansicht(uid, did, e):
-    akt = [{"id": str(x.get("id") or "")[:40], "name": str(x.get("name") or "")[:NAME_MAX],
-            "entity_id": str(x.get("entity_id") or ""), "dienst": str(x.get("dienst") or ""),
-            "device_class": str(x.get("device_class") or "")[:40]} for x in _liste(e, "ha_aktionen")]
+    akt, _ = zusammenfassen(_liste(e, "ha_aktionen"))
     anz = [{"id": str(x.get("id") or "")[:40], "name": str(x.get("name") or "")[:NAME_MAX],
             "entity_id": str(x.get("entity_id") or ""), "device_class": str(x.get("device_class") or "")[:40]}
            for x in _liste(e, "ha_anzeigen")]
@@ -972,57 +999,125 @@ def _norm(s):
 
 
 def _eingabe(v, maxn, mit_dienst):
-    """Eingabeliste pruefen -> [{id, name, entity_id[, dienst]}] (ohne HA). ValueError bei allem Unerwarteten."""
-    if not isinstance(v, list) or len(v) > maxn:
+    """Eingabeliste pruefen -> [{id, name, entity_id[, dienste]}] (ohne HA). ValueError bei allem Unerwarteten.
+    Aktionen (3289): je Entitaet ein Eintrag mit "dienste" (Liste; fehlt sie = Standard der Domaene, dienste None).
+    Das alte Format (je Aktion ein Eintrag mit "dienst", aeltere Clients) wird wie Migration 55 je Entitaet zusammengefasst
+    (Name des ersten). Zweimal dieselbe Entitaet im neuen Format, beide Felder oder doppelte Namen -> ValueError."""
+    if not isinstance(v, list) or len(v) > (maxn * raum_ki.HA_DIENSTE_MAX if mit_dienst else maxn):
         raise ValueError("liste")
-    out, namen = [], set()
+    out, namen, je = [], set(), {}
     for x in v:
-        if not isinstance(x, dict) or not set(x) <= {"id", "name", "entity_id", "dienst", "device_class"}:
+        if not isinstance(x, dict) or not set(x) <= {"id", "name", "entity_id", "device_class"} | \
+                ({"dienst", "dienste"} if mit_dienst else set()) or ("dienst" in x and "dienste" in x):
             raise ValueError("eintrag")
         name = re.sub(r"\s+", " ", clean_line(x.get("name") if isinstance(x.get("name"), str) else "")).strip()
-        eid, dienst = x.get("entity_id"), x.get("dienst") if mit_dienst else None
-        if not name or len(name) > NAME_MAX or _norm(name) in namen or not isinstance(eid, str) or not _ENT_RX.fullmatch(eid) or \
-                (mit_dienst and (not isinstance(dienst, str) or not _DIENST_RX.fullmatch(dienst))):
+        eid = x.get("entity_id")
+        if not name or len(name) > NAME_MAX or not isinstance(eid, str) or not _ENT_RX.fullmatch(eid):
+            raise ValueError("eintrag")
+        dienste = None
+        if mit_dienst and "dienst" in x:
+            dienste = [x["dienst"]]
+        elif mit_dienst and "dienste" in x:
+            dienste = x["dienste"]
+            if not isinstance(dienste, list) or len(dienste) > raum_ki.HA_DIENSTE_MAX:
+                raise ValueError("eintrag")
+        if dienste is not None and any(not isinstance(d, str) or not _DIENST_RX.fullmatch(d) for d in dienste):
+            raise ValueError("eintrag")
+        xid = x.get("id") if isinstance(x.get("id"), str) and re.fullmatch(r"[a-z0-9]{1,40}", x.get("id")) else ""
+        if mit_dienst and eid in je:
+            vorher = je[eid]
+            if "dienst" not in x or not vorher["alt"]:
+                raise ValueError("eintrag")             # neues Format: eine Freigabe je Entitaet
+            vorher["dienste"] += [d for d in dienste if d not in vorher["dienste"]]
+            continue
+        if _norm(name) in namen:
             raise ValueError("eintrag")
         namen.add(_norm(name))
-        xid = x.get("id") if isinstance(x.get("id"), str) and re.fullmatch(r"[a-z0-9]{1,40}", x.get("id")) else ""
-        out.append({"id": xid, "name": name, "entity_id": eid, **({"dienst": dienst} if mit_dienst else {})})
-    return out
+        y = {"id": xid, "name": name, "entity_id": eid}
+        if mit_dienst:
+            y["dienste"] = list(dict.fromkeys(dienste)) if dienste is not None else None
+            je[eid] = dict(y, alt="dienst" in x)
+            y = je[eid]
+        out.append(y)
+    if len(out) > maxn:
+        raise ValueError("liste")
+    return [{k: w for k, w in y.items() if k != "alt"} for y in out]
+
+
+def standard_dienste(eid, st, mitglied):
+    """3289: Standard einer neuen Freigabe -> (dienste, grund). Alle Aktionen der Domaene, die HA fuer diese Entitaet
+    freigibt; sensible Domaenen (raum_ki.SENSIBEL_DOMAENEN, z. B. cover) bekommen keinen Vollzugriff: []. Ist gar keine
+    Aktion freigebbar, ist die Entitaet gesperrt: ([], Grund der ersten Aktion)."""
+    dom = eid.split(".", 1)[0]
+    ok, grund = [], None
+    for svc in AKTIONEN.get(dom, ()) or ("turn_on",):
+        g = aktion_grund(eid, f"{dom}.{svc}", st, mitglied)
+        if g is None:
+            ok.append(f"{dom}.{svc}")
+        grund = grund or g
+    if not ok:
+        return [], grund or "domaene"
+    return ([] if dom in raum_ki.SENSIBEL_DOMAENEN else ok), None
 
 
 def freigaben_pruefen(uid, alt, b):
-    """Eingabe pruefen und gegen den aktuellen Stand in HA pruefen -> Teil fuer jsonb ||. Neue Eintraege brauchen eine
-    erreichbare Anbindung; schon (gleich) freigegebene bleiben auch ohne (beim Ausfuehren wird ohnehin neu geprueft).
-    HaFehler bzw. ValueError("liste"|"eintrag"|"gesperrt:<grund>:<entity_id>")."""
+    """Eingabe pruefen und gegen den aktuellen Stand in HA pruefen -> Teil fuer jsonb ||. Neue Eintraege und neue Aktionen
+    brauchen eine erreichbare Anbindung; schon (gleich) freigegebene bleiben auch ohne (beim Ausfuehren wird ohnehin neu
+    geprueft), Aktionen abwaehlen geht immer. HaFehler bzw. ValueError("liste"|"eintrag"|"gesperrt:<grund>:<entity_id>").
+    3289: ha_aktionen = [{id, name, entity_id, dienste, device_class}], eine Freigabe je Entitaet; ohne dienste der Standard
+    (standard_dienste). Eine Freigabe ohne Aktion (sensible Domaene, nichts angehakt) wird gespeichert, wirkt aber nicht."""
     teil = {"ha_modus": "saga"}
     alle = None                                  # None = noch nicht geladen, False = HA nicht erreichbar
     fehler = None
+
+    def laden():
+        nonlocal alle, fehler
+        if alle is None:
+            try:
+                z = _zeile(uid)
+                if not z:
+                    raise HaFehler("nicht_eingerichtet")
+                alle = _states(z)
+            except HaFehler as ex:
+                alle, fehler = False, ex
+        return alle
+
     for k, maxn, mit_dienst in (("ha_aktionen", AKTIONEN_MAX, True), ("ha_anzeigen", ANZEIGEN_MAX, False)):
         if k not in b:
             continue
-        bekannt = {(x.get("entity_id"), x.get("dienst") if mit_dienst else None): x for x in _liste(alt, k)}
+        if mit_dienst:
+            bekannt = {x["entity_id"]: x for x in zusammenfassen(_liste(alt, k))[0]}
+        else:
+            bekannt = {x.get("entity_id"): x for x in _liste(alt, k)}
         out = []
         for x in _eingabe(b[k], maxn, mit_dienst):
-            vorher = bekannt.get((x["entity_id"], x.get("dienst")))
-            if alle is None:
-                try:
-                    z = _zeile(uid)
-                    if not z:
-                        raise HaFehler("nicht_eingerichtet")
-                    alle = _states(z)
-                except HaFehler as ex:
-                    alle, fehler = False, ex
-            if alle is False:
-                if vorher is None:
+            vorher = bekannt.get(x["entity_id"])
+            if laden() is False:
+                # ohne Verbindung: nur, was schon (genau so) freigegeben war - weniger Aktionen gehen, neue nicht
+                if vorher is None or (mit_dienst and x["dienste"] is not None and not set(x["dienste"]) <= set(vorher["dienste"])):
                     raise fehler
+                if mit_dienst and x["dienste"] is None:
+                    x["dienste"] = list(vorher["dienste"])
                 dc = str(vorher.get("device_class") or "")[:40]
             else:
                 st = alle.get(x["entity_id"])
-                g = aktion_grund(x["entity_id"], x["dienst"], st, alle.get) if mit_dienst else anzeige_grund(x["entity_id"], st, alle.get)
-                if g:
-                    raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
+                if mit_dienst:
+                    std, g = standard_dienste(x["entity_id"], st, alle.get)
+                    if g:
+                        raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
+                    if x["dienste"] is None:
+                        x["dienste"] = std
+                    for d in x["dienste"]:
+                        g = aktion_grund(x["entity_id"], d, st, alle.get)
+                        if g:
+                            raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
+                else:
+                    g = anzeige_grund(x["entity_id"], st, alle.get)
+                    if g:
+                        raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
                 dc = str(_attr(st).get("device_class") or "")[:40]
-            if mit_dienst and raum_ki.gesperrt(dict(x, device_class=dc)):
+            if mit_dienst and any(raum_ki.gesperrt({"name": x["name"], "entity_id": x["entity_id"], "dienst": d, "device_class": dc})
+                                  for d in x["dienste"]):
                 raise ValueError(f"gesperrt:domaene:{x['entity_id']}")     # wie der Sprach-Endpunkt (Name mitgeprueft)
             xid = x["id"] or (str(vorher.get("id") or "") if vorher else "") or secrets.token_hex(4)
             out.append(dict(x, id=xid[:40], device_class=dc))
@@ -1038,7 +1133,7 @@ def ist_freigegeben(uid, eid, dienst):
         rows = c.execute("SELECT einstellungen FROM raum_device WHERE uid=? AND NOT gesperrt", (uid,)).fetchall()
     for (e,) in rows:
         e = e if isinstance(e, dict) else _json_load(e, {})
-        if any(x.get("entity_id") == eid and x.get("dienst") == dienst for x in _liste(e, "ha_aktionen")):
+        if any(x.get("entity_id") == eid and dienst in raum_ki.ha_dienste(x) for x in _liste(e, "ha_aktionen")):
             return True
     return False
 
@@ -1759,8 +1854,9 @@ def _grund_text(g):
 
 @router.put("/api/settings/raum/{did}/ha")
 async def api_display_put(did: int, request: Request):
-    """{ha_aktionen?: [{id?, name, entity_id, dienst}], ha_anzeigen?: [{id?, name, entity_id}], ha_modus?: "saga"}
-    -> wie GET. Neue Eintraege werden gegen HA geprueft (device_class kommt aus HA)."""
+    """{ha_aktionen?: [{id?, name, entity_id, dienste?}], ha_anzeigen?: [{id?, name, entity_id}], ha_modus?: "saga"}
+    -> wie GET. Neue Eintraege werden gegen HA geprueft (device_class kommt aus HA). Altes Format {.., dienst} je Aktion
+    geht weiter (wird je Entitaet zusammengefasst, 3289)."""
     uid = _api_guard(request)
     if not uid:
         return _nicht_angemeldet()

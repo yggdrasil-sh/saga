@@ -1818,6 +1818,62 @@ SELECT art FROM raum_device LIMIT 0;
 SELECT 1 FROM echo_geraet LIMIT 0;
 SELECT 1 FROM echo_timer LIMIT 0;
 """,
+    # 3289 (HA-Freigaben, saga/raum_ha.py): eine Freigabe je Entitaet statt je Aktion. raum_device.einstellungen->ha_aktionen
+    # im alten Format ([{id, name, entity_id, dienst, device_class}], ein Eintrag je Aktion) wird je Entitaet zu EINEM
+    # Eintrag {id, name, entity_id, dienste, device_class}: id, Name und device_class des ersten Eintrags, dienste = die
+    # bisherigen Dienste in der Reihenfolge des Auftretens (nie mehr Rechte als vorher - kein Standard-Vollzugriff).
+    # Wie raum_ha.zusammenfassen. Nur Zeilen mit mindestens einem Eintrag im alten Format (Schluessel "dienst"); danach
+    # gibt es keinen mehr - ein zweiter Lauf aendert nichts. Eintraege, die kein Objekt sind, fallen weg (Leser
+    # ueberspringen sie ohnehin). Ins Log nur Anzahlen (Raumgeraete, Entitaeten mit uneinheitlichen Namen).
+    55: """
+DO $mig55$
+DECLARE n_dev integer := 0; n_uneinh integer := 0;
+BEGIN
+  WITH alt AS (
+    SELECT r.id, r.einstellungen->'ha_aktionen' AS liste FROM raum_device r
+    WHERE jsonb_typeof(r.einstellungen->'ha_aktionen') = 'array'
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements(r.einstellungen->'ha_aktionen') y
+                  WHERE jsonb_typeof(y) = 'object' AND (y->'dienst') IS NOT NULL)
+  ), el AS (
+    SELECT a.id, e.x, e.pos, COALESCE(e.x->>'entity_id', '') AS eid
+    FROM alt a CROSS JOIN LATERAL jsonb_array_elements(a.liste) WITH ORDINALITY e(x, pos)
+    WHERE jsonb_typeof(e.x) = 'object'
+  ), dienste AS (
+    SELECT el.id, el.eid, d.v AS dienst, min(el.pos * 1000 + d.i) AS ord
+    FROM el CROSS JOIN LATERAL (
+      SELECT el.x->'dienst' AS v, 0::bigint AS i WHERE jsonb_typeof(el.x->'dienst') = 'string'
+      UNION ALL
+      SELECT t.v, t.i FROM jsonb_array_elements(CASE WHEN jsonb_typeof(el.x->'dienste') = 'array' THEN el.x->'dienste'
+                                                     ELSE '[]'::jsonb END) WITH ORDINALITY t(v, i)
+      WHERE jsonb_typeof(t.v) = 'string'
+    ) d
+    GROUP BY el.id, el.eid, d.v
+  ), kopf AS (
+    SELECT DISTINCT ON (el.id, el.eid) el.id, el.eid, el.x, el.pos FROM el ORDER BY el.id, el.eid, el.pos
+  ), neu AS (
+    SELECT a.id, COALESCE((SELECT jsonb_agg(jsonb_build_object(
+             'id', COALESCE(k.x->>'id', ''), 'name', COALESCE(k.x->>'name', ''), 'entity_id', k.eid,
+             'dienste', COALESCE((SELECT jsonb_agg(d.dienst ORDER BY d.ord) FROM dienste d WHERE d.id = k.id AND d.eid = k.eid),
+                                 '[]'::jsonb),
+             'device_class', COALESCE(k.x->>'device_class', '')) ORDER BY k.pos) FROM kopf k WHERE k.id = a.id),
+           '[]'::jsonb) AS liste
+    FROM alt a
+  ), upd AS (
+    UPDATE raum_device r SET einstellungen = r.einstellungen || jsonb_build_object('ha_aktionen', n.liste)
+    FROM neu n WHERE r.id = n.id RETURNING r.id
+  )
+  SELECT (SELECT count(*) FROM upd),
+         (SELECT count(*) FROM (SELECT 1 FROM el GROUP BY el.id, el.eid
+                                HAVING count(DISTINCT lower(regexp_replace(btrim(COALESCE(el.x->>'name', '')), '\\s+', ' ', 'g'))) > 1) q)
+    INTO n_dev, n_uneinh;
+  IF n_dev > 0 THEN
+    RAISE NOTICE 'Migration 55 (HA-Freigaben je Entitaet): % Raumgeraete umgestellt, % Entitaeten mit uneinheitlichen Namen (erster Name bleibt)',
+      n_dev, n_uneinh;
+  END IF;
+END
+$mig55$;
+SELECT 1 FROM raum_device LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")
@@ -2158,9 +2214,17 @@ def init_tree_seq(c):
         print(f"saga: Seitenbaum-Abgleich (since) nicht verfuegbar: {str(ex).strip()[:200]}", flush=True)
 
 
+def migration_hinweis(d):
+    """Hinweise (RAISE NOTICE) einer Migration ins Log - nur die eigenen ("Migration ..."), nicht die von IF NOT EXISTS."""
+    m = str(getattr(d, "message_primary", "") or "")
+    if m.startswith("Migration "):
+        print(f"saga: {m[:300]}", flush=True)
+
+
 def init_schema():
     """Schema anlegen bzw. auf den Stand dieser Version bringen. Mehrere Prozesse gleichzeitig: Advisory-Lock."""
     with psycopg.connect(DATABASE_URL, autocommit=False) as c:
+        c.add_notice_handler(migration_hinweis)
         c.execute("SELECT pg_advisory_xact_lock(424242)")
         cur = schema_version(c)
         if cur is not None and cur > SCHEMA_VERSION:

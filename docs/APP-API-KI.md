@@ -1366,8 +1366,8 @@ POST   /api/settings/ha/hinweis    {"art": "http"|"admin"}    → wie GET (Hinwe
 DELETE /api/settings/ha/token      → wie GET (Adresse bleibt)
 DELETE /api/settings/ha            → wie GET (alles weg; Freigaben der Displays bleiben, wirken aber nicht)
 GET    /api/settings/ha/entitaeten → {"entitaeten": [{"entity_id", "name", "domain", "device_class", "aktionen": ["light.turn_on", …],
-                                      "anzeige": true}], "gesperrt": 17}
-GET/PUT /api/settings/raum/{id}/ha → {"ha_modus": "saga", "ha_aktionen": [{id, name, entity_id, dienst, device_class}],
+                                      "anzeige": true, "standard": ["light.turn_on", …], "sensibel": false}], "gesperrt": 17}
+GET/PUT /api/settings/raum/{id}/ha → {"ha_modus": "saga", "ha_aktionen": [{id, name, entity_id, dienste: [...], device_class}],
                                       "ha_anzeigen": [{id, name, entity_id, device_class}], "eingerichtet", "grenzen"}
 ```
 
@@ -1386,11 +1386,16 @@ private IPv4 und globale IPv6), geht `http` nicht (400 `ha_http_gemischt`). Code
 `ha_url`, `ha_ziel`, `ha_dns` (400), `ha_http_oeffentlich`, `ha_http_gemischt`, `ha_token_neu` (400), `ha_intern` (403), `ha_kein_token`, `ha_unlesbar`,
 `ha_nicht_eingerichtet` (409), `ha_netz`, `ha_zeit`, `ha_weiterleitung`, `ha_zu_gross`, `ha_anmeldung`, `ha_nicht_gefunden`,
 `ha_antwort`, `ha_gesperrt` (502), `ha_zu_viele` (429, 30 HA-Aufrufe je Minute aus den Einstellungen).
-Freigaben (`PUT …/{id}/ha` mit `ha_aktionen` und/oder `ha_anzeigen`, `ha_modus` nur `"saga"`): `dienst` ist immer
-`<domain>.<dienst>` mit der Domäne der Entität; `device_class` liest Saga aus HA (eine Angabe des Clients zählt nicht). Neue
+Freigaben (`PUT …/{id}/ha` mit `ha_aktionen` und/oder `ha_anzeigen`, `ha_modus` nur `"saga"`): seit 3289 eine Freigabe je
+Entität mit der Liste `dienste` (je `<domain>.<dienst>` mit der Domäne der Entität). Ohne `dienste` gilt der Standard: alle
+Aktionen der Domäne, die HA für die Entität freigibt (`standard` in der Auswahl); sensible Domänen (`cover`, `lock`,
+`alarm_control_panel`; `sensibel: true`) ohne Vollzugriff – dort zählt nur, was ausdrücklich in `dienste` steht (leer = keine
+Aktion). Dieselbe Entität zweimal → 400. Das alte Format (je Aktion ein Eintrag mit `dienst`) nimmt der Server weiter an und
+fasst es je Entität zusammen (Name des ersten Eintrags, Dienste vereinigt); Migration 55 stellt gespeicherte Freigaben
+genauso um. Ohne erreichbare Anbindung lassen sich Aktionen abwählen, aber keine hinzufügen. `device_class` liest Saga aus HA (eine Angabe des Clients zählt nicht). Neue
 Einträge werden gegen den aktuellen Stand in HA geprüft (ohne erreichbare Anbindung 409/502; schon gespeicherte Einträge
 lassen sich immer entfernen). Gesperrt → 400 `ha_gesperrt` mit `grund` (`domaene`, `dienst`, `tor`, `szene`, `gruppe`, `unbekannt`,
-`privat`) und `entity_id`. Höchstens 20 Aktionen und 12 Anzeigen je Display. Speichern verwirft den laufenden Sprach-Verlauf.
+`privat`) und `entity_id`. Höchstens 20 Freigaben (Entitäten) mit Aktionen und 12 Anzeigen je Display. Speichern verwirft den laufenden Sprach-Verlauf.
 Freigebbar (Positivliste): `light`, `switch`, `fan`, `input_boolean`, `humidifier` (an/aus/umschalten), `climate` (an/aus),
 `media_player` (an/aus, Wiedergabe, Lautstärke), `cover` (öffnen/schließen/anhalten/umschalten, nicht `garage`/`gate`/`door`),
 `vacuum`, `scene` (`turn_on`). Szenen und Gruppen jeder Art (alles mit einer Liste in `attributes.entity_id`, z. B. Licht-,

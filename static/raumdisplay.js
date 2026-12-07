@@ -166,6 +166,41 @@
       });
       return sel;
     }
+    // 3289: eine Freigabe je Geraet (Name einmal), erlaubte Aktionen als Liste; Standard = alle der Domaene (Server: standard),
+    // sensible Geraete (Abdeckungen/Tore, Schloesser, Alarm) ohne Vollzugriff. Einschraenken unter "Erweitert".
+    function dienstListe(x) {
+      var e = byId(x.entity_id), alle = (e ? e.aktionen : []).slice();
+      (x.dienste || []).forEach(function (a) { if (alle.indexOf(a) < 0) alle.push(a); });
+      return alle;
+    }
+    function sensibel(x) { var e = byId(x.entity_id); return e ? !!e.sensibel : /^(cover|lock|alarm_control_panel)\./.test(x.entity_id); }
+    function erlaubtText(x) {
+      var ds = x.dienste || [], e = byId(x.entity_id);
+      if (!ds.length) return T('Keine Aktion erlaubt – unter „Erweitert“ anhaken.');
+      if (e && e.aktionen.length > 1 && e.aktionen.every(function (a) { return ds.indexOf(a) >= 0; })) return T('Alle Aktionen erlaubt');
+      return ds.map(dienstName).join(', ');
+    }
+    function erweitert(x, i, sub) {
+      var det = el('details', 'hk-more hk-rd-ha-erw'), sum = el('summary', null, T('Erweitert'));
+      det.appendChild(sum); det.open = !!x._offen || !(x.dienste || []).length;
+      det.addEventListener('toggle', function () { x._offen = det.open; });
+      if (sensibel(x)) det.appendChild(el('p', 'hk-hint', T('Sensibles Gerät: Saga erlaubt hier keine Aktion von selbst. Hake bewusst an, was erlaubt sein soll.')));
+      var g = el('div', 'hk-rd-ha-dienste'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', T('Erlaubte Aktionen'));
+      var alle = dienstListe(x);
+      alle.forEach(function (a, j) {
+        var l = el('label', 'hk-rd-opt'), c = el('input'); c.type = 'checkbox'; c.value = a; c.id = 'hk-rd-ha-' + did + '-d' + i + '-' + j;
+        c.checked = (x.dienste || []).indexOf(a) >= 0; l.htmlFor = c.id;
+        c.addEventListener('change', function () {
+          x.dienste = alle.filter(function (b) { var k = g.querySelector('input[value="' + b + '"]'); return k && k.checked; });
+          sub.textContent = x.entity_id + ' · ' + erlaubtText(x);
+          sub.classList.toggle('hk-rd-warn', !x.dienste.length);
+        });
+        l.appendChild(c); var t = el('span', 'hk-rd-opt-t'); t.appendChild(el('span', null, dienstName(a))); l.appendChild(t); g.appendChild(l);
+      });
+      if (!alle.length) g.appendChild(el('p', 'hk-hint', T('Geräteliste nicht geladen: {err}', { err: entErr || '–' })));
+      det.appendChild(g);
+      return det;
+    }
     function liste(title, hint, items, mitDienst, max) {
       box.appendChild(el('h5', null, title));
       box.appendChild(el('p', 'hk-hint', hint));
@@ -177,21 +212,23 @@
         var nl = el('label', 'hk-rd-ha-l', istEcho ? T('Name') : T('Name auf dem Display')); nl.htmlFor = n.id;   // 3081: sichtbares Label statt nur aria-label
         n.addEventListener('input', function () { x.name = n.value; });
         tx.appendChild(nl); tx.appendChild(n);
-        tx.appendChild(el('small', null, x.entity_id + (mitDienst ? ' · ' + dienstName(x.dienst) : '')));
+        var sub = el('small', mitDienst && !(x.dienste || []).length ? 'hk-rd-warn' : null, x.entity_id + (mitDienst ? ' · ' + erlaubtText(x) : ''));
+        tx.appendChild(sub);
         var rm = el('button', 'btn', T('Entfernen')); rm.type = 'button';
         rm.addEventListener('click', function () { items.splice(i, 1); render(); });
-        row.appendChild(tx); row.appendChild(rm); w.appendChild(row);
+        row.appendChild(tx); row.appendChild(rm);
+        if (mitDienst) row.appendChild(erweitert(x, i, sub));
+        w.appendChild(row);
       });
       if (!ents || items.length >= max) return;
-      var add = el('div', 'hk-rd-ha-add'), sel = entSelect(function (x) { return mitDienst ? x.aktionen.length : x.anzeige; });
+      var schon = items.map(function (x) { return x.entity_id; });
+      var add = el('div', 'hk-rd-ha-add'), sel = entSelect(function (x) { return mitDienst ? x.aktionen.length && schon.indexOf(x.entity_id) < 0 : x.anzeige; });
       sel.setAttribute('aria-label', T('Gerät'));
-      var ds = el('select', 'hk-in'); ds.setAttribute('aria-label', T('Aktion')); ds.hidden = !mitDienst;
       var nm = text('hk-rd-ha-' + did + (mitDienst ? '-na' : '-nz'), '', 60, istEcho ? T('Name') : T('Name auf dem Display'));
       nm.setAttribute('aria-label', istEcho ? T('Name') : T('Name auf dem Display'));
       var b = el('button', 'btn', T('Hinzufügen')); b.type = 'button';
       sel.addEventListener('change', function () {
-        var e = byId(sel.value); ds.textContent = '';
-        if (e && mitDienst) e.aktionen.forEach(function (a) { var o = el('option', null, dienstName(a)); o.value = a; ds.appendChild(o); });
+        var e = byId(sel.value);
         if (e && !nm.value.trim()) nm.value = e.name.slice(0, 60);
       });
       b.addEventListener('click', function () {
@@ -199,10 +236,10 @@
         if (!e) { status(msg, T('Bitte ein Gerät wählen.'), 'err'); sel.focus(); return; }
         if (!nm.value.trim()) { status(msg, T('Bitte einen Namen angeben.'), 'err'); nm.focus(); return; }
         var it = { name: nm.value.trim(), entity_id: e.entity_id };
-        if (mitDienst) it.dienst = ds.value;
+        if (mitDienst) { it.dienste = (e.standard || (e.sensibel ? [] : e.aktionen)).slice(); it._offen = !it.dienste.length; }
         items.push(it); status(msg, ''); render();
       });
-      add.appendChild(sel); add.appendChild(ds); add.appendChild(nm); add.appendChild(b); box.appendChild(add);
+      add.appendChild(sel); add.appendChild(nm); add.appendChild(b); box.appendChild(add);
     }
     function render() {
       box.textContent = '';
@@ -214,7 +251,7 @@
         d.ha_anzeigen, false, d.grenzen.anzeigen);
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
-        function strip(a, mitDienst) { return a.map(function (x) { var o = { name: x.name, entity_id: x.entity_id }; if (x.id) o.id = x.id; if (mitDienst) o.dienst = x.dienst; return o; }); }
+        function strip(a, mitDienst) { return a.map(function (x) { var o = { name: x.name, entity_id: x.entity_id }; if (x.id) o.id = x.id; if (mitDienst) o.dienste = x.dienste || []; return o; }); }
         sv.disabled = true; status(msg, '');
         // Echo: Anzeigen sind ausgeblendet -> nicht mitschicken (der Server behaelt sie per ||; ein in HA geloeschter,
         // unsichtbarer Eintrag sperrt so auch nicht das Speichern der Aktionen)

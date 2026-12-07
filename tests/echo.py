@@ -180,6 +180,7 @@ def cleanup():
         c.execute("DELETE FROM echo_geraet WHERE uid LIKE 'ec-%'")
         c.execute("DELETE FROM echo_timer WHERE uid LIKE 'ec-%'")
         c.execute("DELETE FROM user_kv WHERE uid LIKE 'ec-%'")
+        c.execute("DELETE FROM user_ha WHERE uid LIKE 'ec-%'")
         c.execute("DELETE FROM groups WHERE name=?", (GROUP,))
 
 
@@ -884,6 +885,38 @@ def part_timer_schnell(did3):
     return n_runden
 
 
+def part_ha_3289(did3):
+    """3289: HA-Freigaben eines Echo-Dots - dieselbe Freigabe je Entitaet mit Aktionsliste und dieselbe Pruefung wie am Display
+    (echo_sprache -> raum_ki.sprechen). Echte Runde ueber den Controller: "Flurlicht aus" bei nur "an" erlaubt -> klarer Satz
+    ohne KI und ohne HA; "Flurlicht an" kommt an der Pruefung vorbei bis zu HA (Anbindung zeigt ins Leere: Fehlersatz von HA).
+    -> Anzahl Runden (zaehlen fuer die Bremse mit)."""
+    from saga import raum_ha
+    raum_ha._speichern(A, url="http://127.0.0.1:9", pinned=["127.0.0.1"], token="echo-3289-" + "x" * 30)
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
+                  (json.dumps({"ha_modus": "saga", "ha_aktionen": [
+                      {"id": "e1", "name": "Flurlicht", "entity_id": "light.flur", "dienste": ["light.turn_on"], "device_class": ""}]}), did3))
+    ant("POST", "/_reset", {})
+    try:
+        texte = []
+        for satz in ("Flurlicht aus", "Flurlicht an"):
+            whisper("/_text", {"text": satz})
+            r = fake("/_fake/runde", {"device_id": D3, "ms": 400, "ton": True, "warte_s": 25})
+            texte.append((ev(r, P.EV_TTS_START) or {}).get("text") or "")
+        ok(f"3289 Echo: 'Flurlicht aus' (nur an erlaubt) -> klarer Satz ({texte[0]!r})",
+           texte[0] == "Ausschalten ist für Flurlicht nicht freigegeben.", texte)
+        ok(f"3289 Echo: 'Flurlicht an' (erlaubt) -> an der Pruefung vorbei bis zu HA ({texte[1]!r})",
+           texte[1] in ("Home Assistant antwortet nicht.", "Home Assistant ist für Saga nicht freigegeben – bitte im Admin-Bereich den Host freigeben.",
+                        "Das hat gerade nicht geklappt."), texte)
+        an = ant("GET", "/_anfragen") or []
+        ok(f"3289 Echo: beides ohne KI ({len(an)})", len(an) == 0, an)
+    finally:
+        with connect() as c, c:
+            c.execute("DELETE FROM user_ha WHERE uid=?", (A,))
+            c.execute("UPDATE raum_device SET einstellungen = einstellungen - 'ha_aktionen' - 'ha_modus' WHERE id=?", (did3,))
+    return 2
+
+
 def part_bremse(vorher):
     """N3: dieselbe Bremse je Raumgeraet wie POST /api/raum/v1/sprache (raum_ki.RATE_N je Minute) - auf D3 (vorher Runden
     aus part_timer_schnell zaehlen mit). Zu viele -> Fehlerton, die Verbindung bleibt."""
@@ -1200,7 +1233,8 @@ def main():
         time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst
         part_ki_timer(did1)
         did3 = part_d3()
-        part_bremse(part_timer_schnell(did3))
+        n3 = part_timer_schnell(did3)
+        part_bremse(n3 + part_ha_3289(did3))
         part_erneut(did1)
         part_entzug(did1)
         part_piper()

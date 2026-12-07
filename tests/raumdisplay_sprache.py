@@ -1498,7 +1498,7 @@ def part_ha(l_ein, l_fam):
         kt = kontext_text(rq[0]) if rq else ""
         ok(f"eingerichtet: ha_aktion angeboten, nur erlaubte Aktionen im Kontext ({kt[kt.find('aktionen'):][:80]})",
            rq and "ha_aktion" in werkzeugnamen(rq[0]) and "ha_anzeige" not in werkzeugnamen(rq[0])
-           and '"aktionen": [{"name": "Küchenlicht", "wirkung": "einschalten"}, {"name": "Rollladen", "wirkung": "schließen"}]' in kt, kt)
+           and '"aktionen": [{"name": "Küchenlicht", "wirkungen": ["einschalten"]}, {"name": "Rollladen", "wirkungen": ["schließen"]}]' in kt, kt)
         ok(f"ha_aktion ohne gelesene Daten -> ausgefuehrt, genau die freigegebene Entitaet/Dienst ({ha.calls})",
            s == 200 and ha.calls == [(A, "light.kueche", "light.turn_on")]
            and [(k["art"], k["name"], k["rueckgaengig"]) for k in d.get("karten", [])] == [("aktion", "Küchenlicht", None)], d)
@@ -1549,6 +1549,94 @@ def part_ha(l_ein, l_fam):
     finally:
         raum_ki.HA = alt
     return did, tok
+
+
+def part_ha_3289(l_ein):
+    """3289: eine Freigabe je Entitaet mit einer Liste erlaubter Aktionen. KI-Werkzeug ha_aktion(name, wirkung) prueft gegen
+    die Liste (abgewaehlte Wirkung -> is_error mit klarer Meldung, Backend nicht gerufen), ohne Wirkung nur bei genau einer
+    Aktion; Kontext mit "wirkungen"; Schnellweg lehnt eine abgewaehlte Richtung mit klarem Satz ab. Dasselbe fuer einen
+    Echo-Dot (art echo, derselbe Weg raum_ki.sprechen wie saga/echo_sprache.py)."""
+    from saga import raum, raum_ki
+    neu = [{"id": "g1", "name": "Stehlampe", "entity_id": "light.steh", "dienste": ["light.turn_on", "light.turn_off", "light.toggle"]},
+           {"id": "g2", "name": "Flurlicht", "entity_id": "light.flur", "dienste": ["light.turn_on"]},
+           {"id": "g3", "name": "Rollladen", "entity_id": "cover.wz", "dienste": [], "device_class": "shutter"},
+           {"id": "g4", "name": "Sirene", "entity_id": "lock.haustuer", "dienste": ["lock.unlock"]}]
+    alt = raum_ki.HA
+    ha = Ha()
+    raum_ki.HA = ha
+    try:
+        for art in ("display", "echo"):
+            did, tok = display(A, f"HA-3289-{art}", [l_ein], ha_aktionen=neu)
+            if art == "echo":
+                with connect() as c, c:
+                    c.execute("UPDATE raum_device SET art='echo' WHERE id=?", (did,))
+            if art == "display":
+                dev, _, _ = raum.aufloesen(tok)
+            else:                                # wie saga/echo_sprache.py: Geraet ueber zugang(), dann raum_ki.sprechen
+                from saga import echo_sprache
+                dev, code_e, _ = echo_sprache.zugang(did)
+                ok(f"3289 echo: Geraet wie im Echo-Weg geladen ({code_e})", code_e is None and dev and dev["art"] == "echo", dev)
+
+            def sp(text, dev=dev, art=art):        # Echo: wie saga/echo_sprache.py (kann leer, Sprache mit)
+                return inproc(dev, dict({"text": text}, **({"kann": [], "sprache": "de"} if art == "echo" else {})))
+            ok(f"3289 {art}: flache Aktionen je erlaubtem Dienst, ohne Rollladen (keine Aktion) und Schloss (gesperrt)",
+               [(x["name"], x["dienst"], x["gid"]) for x in raum_ki.ha_freigaben(dev)]
+               == [("Stehlampe", "light.turn_on", "g1"), ("Stehlampe", "light.turn_off", "g1"), ("Stehlampe", "light.toggle", "g1"),
+                   ("Flurlicht", "light.turn_on", "g2")], raum_ki.ha_freigaben(dev))
+            reset()
+            skript(msg(tu("ha_aktion", name="Stehlampe", wirkung="ausschalten"), stop="tool_use"), msg(text("Aus.")))
+            n0 = len(ha.calls)
+            s, d = sp("Kannst du die Stehlampe ausmachen?")
+            rq = anfragen()
+            kt = kontext_text(rq[0]) if rq else ""
+            ok(f"3289 {art}: Kontext mit wirkungen je Freigabe, ohne Rollladen ({kt[kt.find('aktionen'):][:160]})",
+               '"aktionen": [{"name": "Stehlampe", "wirkungen": ["einschalten", "ausschalten", "umschalten"]}, '
+               '{"name": "Flurlicht", "wirkungen": ["einschalten"]}]' in kt and "Rollladen" not in kt and "Sirene" not in kt, kt)
+            ok(f"3289 {art}: ha_aktion(Stehlampe, ausschalten) -> genau light.turn_off ({ha.calls[n0:]})",
+               s == 200 and ha.calls[n0:] == [(A, "light.steh", "light.turn_off")], d)
+            for name, wirkung, was in (("Flurlicht", "ausschalten", "abgewaehlte Wirkung"), ("Flurlicht", "umschalten", "abgewaehlte Wirkung"),
+                                       ("Stehlampe", "", "ohne Wirkung bei mehreren"), ("Rollladen", "schließen", "keine Aktion angehakt"),
+                                       ("Sirene", "aufschliessen", "gesperrte Domaene")):
+                reset()
+                skript(msg(tu("ha_aktion", name=name, wirkung=wirkung), stop="tool_use"), msg(text("Geht nicht.")))
+                n0 = len(ha.calls)
+                s, d = sp(f"Kannst du bitte {name} {wirkung}?")              # Frage: kein Schnellweg, die KI waehlt
+                tr = tool_results(anfragen()[1]) if len(anfragen()) > 1 else []
+                inhalt = json.dumps(tr, ensure_ascii=False)
+                ok(f"3289 {art}: ha_aktion {name}/{wirkung or '-'} ({was}) -> is_error, Backend nicht gerufen",
+                   s == 200 and tr and tr[0].get("is_error") is True and len(ha.calls) == n0, tr)
+                if was == "abgewaehlte Wirkung":
+                    ok(f"3289 {art}: ... Meldung nennt das Erlaubte ({inhalt[:200]})", "nicht freigegeben" in inhalt and "einschalten" in inhalt, inhalt)
+            reset()
+            skript(msg(tu("ha_aktion", name="Flurlicht"), stop="tool_use"), msg(text("An.")))
+            n0 = len(ha.calls)
+            s, d = sp("Kannst du das Flurlicht anmachen?")
+            ok(f"3289 {art}: ohne Wirkung bei genau einer Aktion (aeltere Verlaeufe) -> ausgefuehrt", s == 200
+               and ha.calls[n0:] == [(A, "light.flur", "light.turn_on")], d)
+            reset()
+            n0 = len(ha.calls)
+            s, d = sp("Flurlicht aus")
+            ok(f"3289 {art}: Schnellweg 'Flurlicht aus' (nur an erlaubt) -> klarer Satz, kein Aufruf, kein Modell ({d.get('sagen')})",
+               s == 200 and d.get("sagen") == "Ausschalten ist für Flurlicht nicht freigegeben." and len(ha.calls) == n0
+               and anfragen() == [], d)
+            s, d = sp("Stehlampe aus")
+            ok(f"3289 {art}: Schnellweg 'Stehlampe aus' (Vollzugriff) -> turn_off ({d.get('sagen')})",
+               s == 200 and ha.calls[n0:] == [(A, "light.steh", "light.turn_off")] and anfragen() == [], d)
+        # Nachtrag: Player mit EINEM Eintrag (Standard: alle Wiedergabe-Aktionen) - "nächster Titel" und "leiser" per KI
+        mp = ["turn_on", "turn_off", "media_play", "media_pause", "media_play_pause", "media_stop", "media_next_track",
+              "media_previous_track", "volume_up", "volume_down"]
+        did, tok = display(A, "HA-3289-Player", [l_ein], ha_aktionen=[{"id": "p1", "name": "Musik", "entity_id": "media_player.wz",
+                                                                         "dienste": [f"media_player.{x}" for x in mp]}])
+        dev, _, _ = raum.aufloesen(tok)
+        for wirkung, dienst in (("nächster Titel", "media_player.media_next_track"), ("leiser", "media_player.volume_down")):
+            reset()
+            skript(msg(tu("ha_aktion", name="Musik", wirkung=wirkung), stop="tool_use"), msg(text("Erledigt.")))
+            n0 = len(ha.calls)
+            s, d = inproc(dev, {"text": f"Kannst du bei der Musik {wirkung}?"})
+            ok(f"3289 Player mit einem Eintrag: ha_aktion(Musik, {wirkung}) -> {dienst} ({ha.calls[n0:]})",
+               s == 200 and ha.calls[n0:] == [(A, "media_player.wz", dienst)], d)
+    finally:
+        raum_ki.HA = alt
 
 
 def part_ha_3145(l_ein):
@@ -1712,7 +1800,7 @@ def part_ha_2962(l_ein):
         ok("gesperrte Domaene (script) trotz Freigabe in den Einstellungen -> is_error, Backend nicht gerufen",
            s == 200 and tr and tr[0].get("is_error") is True and ha.calls == [] and "Skript" not in kt, (tr, ha.calls))
         ok("Kontext: Wirkung je Aktion, Anzeigen; Werkzeug ha_anzeige angeboten",
-           '{"name": "Küchenlicht aus", "wirkung": "ausschalten"}' in kt and '"anzeigen": ["Temperatur"]' in kt
+           '{"name": "Küchenlicht aus", "wirkungen": ["ausschalten"]}' in kt and '"anzeigen": ["Temperatur"]' in kt
            and "ha_anzeige" in werkzeugnamen(anfragen()[0]), kt)
         # an -> Karte mit Rueckgaengig (Gegen-Aktion "aus" freigegeben) -> Rueckgaengig schaltet aus
         reset()
@@ -1877,8 +1965,8 @@ def part_ha_2962(l_ein):
         ok(f"Schnellweg: 'Küchenlicht aus' -> turn_off ({r and r[0]})", r and r[0] == "Küchenlicht ist aus."
            and c == [(A, "light.kueche", "light.turn_off")], (r, c))
         r, c, _ = schnell("Mach die Stehlampe aus")
-        ok(f"Schnellweg: Richtung nicht freigegeben -> ehrlich, nichts geschaltet ({r and r[0]})",
-           r and r[0] == "Das darf ich hier nicht schalten." and c == [], (r, c))
+        ok(f"Schnellweg: Richtung nicht freigegeben -> ehrlich (3289: welche Aktion), nichts geschaltet ({r and r[0]})",
+           r and r[0] == "Ausschalten ist für Stehlampe nicht freigegeben." and c == [], (r, c))
         r, c, _ = schnell("Mach das Licht an")
         ok(f"Schnellweg: 'Licht' passt nur zum Küchenlicht -> eindeutig ({r and r[0]})", r and r[0] == "Das Licht ist an."
            and c == [(A, "light.kueche", "light.turn_on")], (r, c))
@@ -2441,6 +2529,7 @@ def main():
         part_ha(l_ein, l_fam)
         part_ha_2962(l_ein)
         part_ha_3145(l_ein)
+        part_ha_3289(l_ein)
         part_ha_3145_pruefer(l_ein)
         part_inproc_gespraech(l_ein)
         part_datenschutz_fehler(l_ein)

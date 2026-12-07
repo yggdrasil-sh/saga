@@ -411,8 +411,9 @@ def run():
        and all(x["id"] for x in akt.values()) and akt["cover.rollladen"]["device_class"] == "shutter"
        and d["ha_anzeigen"][0]["entity_id"] == "sensor.temp", (s, d))
     e = einst_of(did)
-    ok("Format in einstellungen fuer raum_ki: {id, name, entity_id, dienst, device_class}",
-       e.get("ha_modus") == "saga" and all(set(x) == {"id", "name", "entity_id", "dienst", "device_class"} for x in e["ha_aktionen"]), e)
+    ok("Format in einstellungen fuer raum_ki (3289): {id, name, entity_id, dienste, device_class}, altes Format je Entitaet uebernommen",
+       e.get("ha_modus") == "saga" and all(set(x) == {"id", "name", "entity_id", "dienste", "device_class"} for x in e["ha_aktionen"])
+       and [x["dienste"] for x in e["ha_aktionen"]] == [["light.turn_on"], ["scene.turn_on"], ["cover.close_cover"]], e)
     from saga import raum_ki
     fr = raum_ki.ha_freigaben({"einstellungen": e})
     ok("raum_ki.ha_freigaben liest alle drei", [x["name"] for x in fr] == ["Licht an", "Kochen", "Rollladen zu"], fr)
@@ -437,7 +438,7 @@ def run():
         ok(f"Anzeige {eid} -> 400", s == 400, (s, d))
     for bad in ({"ha_aktionen": [{"name": "", "entity_id": "light.kueche", "dienst": "light.turn_on"}]},
                 {"ha_aktionen": [{"name": "A", "entity_id": "light.kueche", "dienst": "light.turn_on"},
-                                 {"name": "a", "entity_id": "light.kueche", "dienst": "light.turn_off"}]},
+                                 {"name": "a", "entity_id": "switch.kaffee", "dienst": "switch.turn_off"}]},
                 {"ha_aktionen": [{"name": "A", "entity_id": "Light.Kueche", "dienst": "light.turn_on"}]},
                 {"ha_aktionen": [{"name": "A", "entity_id": "light.kueche", "dienst": "turn_on"}]},
                 {"ha_aktionen": [{"name": "A", "entity_id": "light.kueche", "dienst": "light.turn_on", "data": {}}]},
@@ -587,6 +588,7 @@ def run():
     ok("Anzeige nicht freigegeben -> abgelehnt", r.get("ok") is False, r)
 
     sprache_http(did, dtok, U1)
+    freigabe_3289(did)
 
     # --- Pinning ---
     with connect() as c, c:
@@ -757,7 +759,12 @@ def run():
     s, d, _ = call("POST", "/api/settings/ha/test", A)
     ok("ohne Token: Test -> 409 ha_kein_token", s == 409 and code(d) == "ha_kein_token", (s, d))
     s, d, _ = fg_put(A, did, {"ha_aktionen": [x for x in einst_of(did)["ha_aktionen"] if x["entity_id"] != "scene.kochen"]})
-    ok("ohne Verbindung: Entfernen von Freigaben geht", s == 200 and len(d["ha_aktionen"]) == 2, (s, d))
+    ok("ohne Verbindung: Entfernen von Freigaben geht (3289: zwei alte Eintraege derselben Lampe werden eine Freigabe)",
+       s == 200 and [(x["entity_id"], x["dienste"]) for x in d["ha_aktionen"]] == [("light.kueche", ["light.turn_on", "light.turn_off"])], (s, d))
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [dict(d["ha_aktionen"][0], dienste=["light.turn_on"])]})
+    ok("3289 ohne Verbindung: Aktion abwaehlen geht", s == 200 and d["ha_aktionen"][0]["dienste"] == ["light.turn_on"], (s, d))
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [dict(d["ha_aktionen"][0], dienste=["light.turn_on", "light.toggle"])]})
+    ok("3289 ohne Verbindung: Aktion dazu -> 409 (braucht HA)", s == 409 and code(d) == "ha_kein_token", (s, d))
     s, d, _ = fg_put(A, did, {"ha_aktionen": einst_of(did)["ha_aktionen"] + [{"name": "Kaffee", "entity_id": "switch.kaffee", "dienst": "switch.turn_on"}]})
     ok("ohne Verbindung: neue Freigabe -> 409", s == 409 and code(d) == "ha_kein_token", (s, d))
     s, d, _ = call("DELETE", "/api/settings/ha", A)
@@ -785,11 +792,14 @@ def sprache_http(did, dtok, U1):
     """2962: Sprach-Endpunkt, Knoepfe, /zustand und Rueckgaengig gegen die HA-Attrappe (Server mit eingehaengtem SagaHa).
     Ohne KI-Schluessel: An/Aus laeuft ueber den Schnellweg; alles andere endet bei 503 raum_ki_aus (nichts geht nach aussen)."""
     from saga import raum, raum_ha
-    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Küchenlicht an", "entity_id": "light.kueche", "dienst": "light.turn_on"},
-                                              {"name": "Küchenlicht aus", "entity_id": "light.kueche", "dienst": "light.turn_off"},
-                                              {"name": "Kochen", "entity_id": "scene.kochen", "dienst": "scene.turn_on"}],
-                              "ha_anzeigen": [{"name": "Temperatur", "entity_id": "sensor.temp"}]})
-    ids = {x["name"]: x["id"] for x in d.get("ha_aktionen") or []}
+    # 3289: die Aktionen hier im alten Format (ein Eintrag je Aktion, wie vor Migration 55) direkt in die Datenbank - prueft,
+    # dass Leser das alte Format weiter verstehen; das neue Format prueft freigabe_3289
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [], "ha_anzeigen": [{"name": "Temperatur", "entity_id": "sensor.temp"}]})
+    set_einst(did, {"ha_aktionen": [
+        {"id": "k1", "name": "Küchenlicht an", "entity_id": "light.kueche", "dienst": "light.turn_on", "device_class": ""},
+        {"id": "k2", "name": "Küchenlicht aus", "entity_id": "light.kueche", "dienst": "light.turn_off", "device_class": ""},
+        {"id": "k3", "name": "Kochen", "entity_id": "scene.kochen", "dienst": "scene.turn_on", "device_class": ""}]})
+    ids = {x["name"]: x["id"] for x in einst_of(did).get("ha_aktionen") or []}
     ok("2962: Freigaben fuer den Sprachtest gespeichert", s == 200 and len(ids) == 3, (s, d))
 
     n0 = len(CALLS)
@@ -967,6 +977,174 @@ def sprache_http(did, dtok, U1):
         ok("Freigabe fehlt: Knopf -> 502 mit demselben Satz", s == 502 and d.get("error") == frei and len(CALLS) == n0, (s, d))
     finally:
         hosts(f"127.0.0.1:{urllib.parse.urlparse(U1).port}")
+
+
+def freigabe_3289(did_alt):
+    """3289: eine Freigabe je Entitaet (Name einmal) mit einer Liste erlaubter Aktionen. Standard = alle Aktionen der Domaene,
+    sensible Domaenen (cover) ohne Vollzugriff; abgewaehlte Aktion abgelehnt (Schnellweg, Knopf, SagaHa); Migration 55 fasst
+    alte Eintraege je Entitaet zusammen (Name des ersten, Dienste vereinigt, nie mehr Rechte), ein zweiter Lauf aendert nichts."""
+    import psycopg
+
+    import db
+    from saga import raum, raum_ha
+    ha = raum_ha.SagaHa()
+    did, dtok = raum.anlegen(A, "Wohnzimmer-3289", "Wohnzimmer")       # eigenes Display (eigene Bremse fuer Sprache)
+
+    # Auswahl: Standard und sensibel
+    s, d, _ = call("GET", "/api/settings/ha/entitaeten", A)
+    ents = {x["entity_id"]: x for x in d.get("entitaeten") or []}
+    ok("3289 Auswahl: Lampe mit Standard an/aus/umschalten, nicht sensibel",
+       s == 200 and ents["light.kueche"]["standard"] == ["light.turn_on", "light.turn_off", "light.toggle"]
+       and ents["light.kueche"]["sensibel"] is False, ents.get("light.kueche"))
+    ok("3289 Auswahl: Rollladen (cover) sensibel, Standard leer, Aktionen waehlbar",
+       ents["cover.rollladen"]["sensibel"] is True and ents["cover.rollladen"]["standard"] == []
+       and "cover.close_cover" in ents["cover.rollladen"]["aktionen"], ents.get("cover.rollladen"))
+
+    # Anlegen ohne dienste = Standard
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Küchenlicht", "entity_id": "light.kueche"},
+                                              {"name": "Rollladen", "entity_id": "cover.rollladen"},
+                                              {"name": "Kochen", "entity_id": "scene.kochen"}]})
+    fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+    ok("3289 Anlegen mit Standard: Lampe alle drei Aktionen, Szene aktivieren",
+       s == 200 and fr["light.kueche"]["dienste"] == ["light.turn_on", "light.turn_off", "light.toggle"]
+       and fr["scene.kochen"]["dienste"] == ["scene.turn_on"] and len(fr) == 3, (s, d))
+    ok("3289 sensible Domaene: Rollladen ohne Standard-Vollzugriff (keine Aktion)", fr.get("cover.rollladen", {}).get("dienste") == [], d)
+    id_licht = fr["light.kueche"]["id"]
+    n0 = len(CALLS)
+    r = ha.aktion(A, {"name": "Rollladen", "entity_id": "cover.rollladen", "dienst": "cover.close_cover"})
+    ok("3289 sensible Domaene ohne Haken: SagaHa lehnt ab, kein Aufruf", r == {"ok": False, "grund": "nicht_freigegeben"} and not services(n0), r)
+    s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    kn = [(x["name"], x["wirkung"]) for x in d.get("aktionen") or []]
+    ok(f"3289 /zustand: ein Knopf je Lampe (umschalten), keiner fuer den Rollladen ohne Aktion ({kn})",
+       s == 200 and kn == [("Küchenlicht", "umschalten"), ("Kochen", "Szene aktivieren")], d)
+    kid = {x["name"]: x["id"] for x in d.get("aktionen") or []}
+    n0 = len(CALLS)
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": kid.get("Küchenlicht")})
+    ok("3289 Knopf schaltet um (light.toggle)", s == 200 and [c[1] for c in services(n0)] == ["/api/services/light/toggle"], (s, d))
+    n0 = len(CALLS)
+    s, d, _ = sprich(dtok, "Küchenlicht aus")
+    ok(f"3289 Sprache 'Küchenlicht aus' bei Vollzugriff -> turn_off ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küchenlicht ist aus."
+       and [c[1] for c in services(n0)] == ["/api/services/light/turn_off"], (s, d))
+
+    # Erweitert: einschraenken (nur an), Rollladen bewusst anhaken
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": id_licht, "name": "Küchenlicht", "entity_id": "light.kueche", "dienste": ["light.turn_on"]},
+                                              {"name": "Rollladen", "entity_id": "cover.rollladen", "dienste": ["cover.close_cover"]},
+                                              {"name": "Kochen", "entity_id": "scene.kochen", "dienste": ["scene.turn_on"]}]})
+    fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+    ok("3289 Einschraenken gespeichert, Kennung bleibt", s == 200 and fr["light.kueche"]["dienste"] == ["light.turn_on"]
+       and fr["light.kueche"]["id"] == id_licht and fr["cover.rollladen"]["dienste"] == ["cover.close_cover"], (s, d))
+    n0 = len(CALLS)
+    s, d, _ = sprich(dtok, "Küchenlicht aus")
+    ok(f"3289 Schnellweg: abgewaehlte Aktion abgelehnt, klarer Satz, kein Aufruf ({d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Ausschalten ist für Küchenlicht nicht freigegeben." and not services(n0) and not d.get("karten"), (s, d))
+    s, d, _ = sprich(dtok, "Küchenlicht an")
+    ok(f"3289 Schnellweg: erlaubte Aktion geht ({d.get('sagen')})", s == 200 and [c[1] for c in services(n0)] == ["/api/services/light/turn_on"], (s, d))
+    n0 = len(CALLS)
+    # SagaHa prueft (Abwehr in der Tiefe) gegen die Freigaben aller Displays des Kontos - light.turn_off ist auf dem Display
+    # der anderen Pruefungen freigegeben; je Display pruefen Schnellweg, Knopf und KI (oben bzw. raumdisplay_sprache)
+    r2 = ha.aktion(A, {"name": "Rollladen", "entity_id": "cover.rollladen", "dienst": "cover.open_cover"})
+    r3 = ha.aktion(A, {"name": "Rollladen", "entity_id": "cover.rollladen", "dienst": "cover.close_cover"})
+    ok("3289 SagaHa: nicht angehakt abgelehnt, angehakt ausgefuehrt",
+       r2 == {"ok": False, "grund": "nicht_freigegeben"} and r3 == {"ok": True}
+       and [c[1] for c in services(n0)] == ["/api/services/cover/close_cover"], (r2, r3))
+    s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": kid.get("Küchenlicht")})
+    ok("3289 Knopf der abgewaehlten Aktion (umschalten) -> 404", s == 404, (s, d))
+
+    # ungueltig
+    for bad, was in (([{"name": "A", "entity_id": "light.kueche", "dienste": ["lock.unlock"]}], "fremder Dienst"),
+                     ([{"name": "A", "entity_id": "light.kueche", "dienste": ["light.reload"]}], "Dienst nicht in der Liste"),
+                     ([{"name": "A", "entity_id": "light.kueche", "dienste": "light.turn_on"}], "dienste kein Array"),
+                     ([{"name": "A", "entity_id": "light.kueche", "dienst": "light.turn_on", "dienste": ["light.turn_on"]}], "beide Felder"),
+                     ([{"name": "A", "entity_id": "light.kueche"}, {"name": "B", "entity_id": "light.kueche"}], "Entitaet doppelt"),
+                     ([{"name": "Tor", "entity_id": "cover.garage"}], "Garage mit Standard"),
+                     ([{"name": "Tor", "entity_id": "cover.garage", "dienste": []}], "Garage ohne Aktion"),
+                     ([{"name": "Schloss", "entity_id": "lock.haustuer", "dienste": []}], "Schloss ohne Aktion")):
+        vor = einst_of(did)
+        s, d, _ = fg_put(A, did, {"ha_aktionen": bad})
+        ok(f"3289 ungueltig ({was}) -> 400, nichts gespeichert", s == 400 and einst_of(did) == vor, (s, d))
+
+    # Nachtrag: Media-Player - ein Eintrag je Player, Standard alle Wiedergabe-Aktionen; "Naechster Titel" und "Leiser" ohne
+    # weitere Eintraege (Knopf/Aktion und der Medien-Weg der Player-Kachel, des medien-Werkzeugs und von raum_musik)
+    bits = 1 | 4 | 16 | 32 | 1024 | 16384                 # pause, volume_set, previous, next, volume_step, play
+    for eid, name in (("media_player.musik", "Musik"), ("media_player.tv", "Fernseher")):
+        STATES[eid] = st(eid, "playing", friendly_name=name, supported_features=bits)
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Musik", "entity_id": "media_player.musik"}]})
+    mp = (d.get("ha_aktionen") or [{}])[0]
+    ok(f"3289 Player: ein Eintrag, Standard alle Wiedergabe-Aktionen ({mp.get('dienste')})",
+       s == 200 and mp.get("dienste") == [f"media_player.{x}" for x in raum_ha.AKTIONEN["media_player"]], (s, d))
+    s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+    kid = {x["wirkung"]: x["id"] for x in d.get("aktionen") or []}
+    n0 = len(CALLS)
+    s1, d1, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": kid.get("nächster Titel")})
+    s2, d2, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": kid.get("leiser")})
+    ok(f"3289 Player mit einem Eintrag: Knoepfe 'nächster Titel' und 'leiser' ({sorted(kid)})",
+       s1 == s2 == 200 and [c[1] for c in services(n0)] == ["/api/services/media_player/media_next_track",
+                                                         "/api/services/media_player/volume_down"], (s1, d1, s2, d2))
+
+    def kachel(name):
+        # Player-Kachel (raum_medien, dieselbe Freigabe wie medien-Werkzeug und raum_musik: raum_ki.medien_spieler)
+        _, z, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha,medien", dtok)
+        mid = next((m["id"] for m in z.get("medien") or [] if m.get("name") == name), None)
+        n0, out = len(CALLS), []
+        for bef in ("naechste", "leiser"):
+            out.append(rcall("POST", f"/api/raum/v1/medien/{mid}/befehl", dtok, {"befehl": bef})[:2])
+        return mid, out, [c[1] for c in services(n0)]
+    mid, out, sv = kachel("Musik")
+    ok(f"3289 Player: Kachel 'naechste' und 'leiser' ({out})", mid and all(x == (200, {"ok": True}) for x in out)
+       and sv == ["/api/services/media_player/media_next_track", "/api/services/media_player/volume_down"], (mid, out, sv))
+    # alter Stand: der Fernseher nur mit "aus" freigegeben - Player trotzdem steuerbar (Medien-Weg prueft den Player, nicht die Aktion)
+    set_einst(did, {"ha_aktionen": [{"id": "t1", "name": "Fernseher aus", "entity_id": "media_player.tv", "dienst": "media_player.turn_off",
+                                     "device_class": ""}]})
+    mid, out, sv = kachel("Fernseher aus")
+    ok(f"3289 Player mit einer Einzel-Aktion (alt): Kachel 'naechste'/'leiser' gehen ({out})",
+       mid and all(x == (200, {"ok": True}) for x in out) and len(sv) == 2, (mid, out, sv))
+    reset_states()
+
+    # GET fasst alte Daten zusammen (vor der Migration), ohne Rechte zu erweitern
+    legacy = [{"id": "m1", "name": "Küchenlicht an", "entity_id": "light.kueche", "dienst": "light.turn_on", "device_class": ""},
+              {"id": "m2", "name": "Licht Küche aus", "entity_id": "light.kueche", "dienst": "light.turn_off", "device_class": ""},
+              {"id": "m3", "name": "Kochen", "entity_id": "scene.kochen", "dienst": "scene.turn_on", "device_class": ""},
+              {"id": "m4", "name": "Küchenlicht umschalten", "entity_id": "light.kueche", "dienst": "light.toggle", "device_class": ""},
+              {"id": "m5", "name": "Kaffee an", "entity_id": "switch.kaffee", "dienst": "switch.turn_on", "device_class": ""}] + \
+             [{"id": f"p{i}", "name": f"Player {i}", "entity_id": "media_player.tv", "dienst": f"media_player.{x}", "device_class": "tv"}
+              for i, x in enumerate(raum_ha.AKTIONEN["media_player"])]
+    erwartet = [{"id": "m1", "name": "Küchenlicht an", "entity_id": "light.kueche",
+                 "dienste": ["light.turn_on", "light.turn_off", "light.toggle"], "device_class": ""},
+                {"id": "m3", "name": "Kochen", "entity_id": "scene.kochen", "dienste": ["scene.turn_on"], "device_class": ""},
+                {"id": "m5", "name": "Kaffee an", "entity_id": "switch.kaffee", "dienste": ["switch.turn_on"], "device_class": ""},
+                {"id": "p0", "name": "Player 0", "entity_id": "media_player.tv",
+                 "dienste": [f"media_player.{x}" for x in raum_ha.AKTIONEN["media_player"]], "device_class": "tv"}]
+    set_einst(did, {"ha_aktionen": legacy})
+    s, d, _ = call("GET", f"/api/settings/raum/{did}/ha", A)
+    ok("3289 GET mit alten Daten: je Entitaet eine Freigabe, Name des ersten, nur bisherige Aktionen", s == 200 and d["ha_aktionen"] == erwartet, d)
+    ok("3289 zusammenfassen (Python) meldet 2 uneinheitliche Entitaeten", raum_ha.zusammenfassen(legacy) == (erwartet, 2), raum_ha.zusammenfassen(legacy))
+
+    # Migration 55 (SQL) - dieselbe Regel; Log nur mit Anzahlen
+    hinweise = []
+    alt_kueche = einst_of(did_alt)["ha_aktionen"]        # das Display der anderen Pruefungen bleibt im alten Format (s. unten)
+
+    def mig():
+        with psycopg.connect(db.DATABASE_URL, autocommit=False) as c:
+            c.add_notice_handler(lambda x: hinweise.append(str(x.message_primary or "")))
+            c.execute(db.MIGRATIONS[55])
+            c.commit()
+    mig()
+    e1 = einst_of(did)
+    ok("3289 Migration 55: 3 alte Eintraege der Lampe -> 1, 10 des Players -> 1, Name des ersten, Dienste vereinigt (kein Vollzugriff dazu)",
+       e1["ha_aktionen"] == erwartet, e1["ha_aktionen"])
+    h = [x for x in hinweise if x.startswith("Migration 55")]
+    ok(f"3289 Migration 55: Hinweis nur mit Anzahlen ({h})", len(h) == 1 and "uneinheitlichen Namen" in h[0]
+       and not any(w in h[0] for w in ("Küche", "Kaffee", "light.", "m1")), h)
+    hinweise.clear()
+    mig()
+    ok("3289 Migration 55: zweiter Lauf aendert nichts", einst_of(did) == e1 and not [x for x in hinweise if x.startswith("Migration 55")],
+       (einst_of(did), hinweise))
+    set_einst(did, {"ha_aktionen": [{"id": "n1", "name": "Nur an", "entity_id": "light.flur", "dienst": "light.turn_on", "device_class": ""}]})
+    mig()
+    ok("3289 Migration 55: eine Aktion bleibt eine Aktion (nie mehr Rechte)",
+       einst_of(did)["ha_aktionen"] == [{"id": "n1", "name": "Nur an", "entity_id": "light.flur", "dienste": ["light.turn_on"], "device_class": ""}],
+       einst_of(did)["ha_aktionen"])
+    set_einst(did_alt, {"ha_aktionen": alt_kueche})
 
 
 def token_nirgends():

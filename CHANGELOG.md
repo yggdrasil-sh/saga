@@ -1099,6 +1099,17 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **HA-Freigaben: eine Freigabe je Gerät statt ein Eintrag je Aktion (3289):** In Einstellungen › Raumdisplays ›
+  Home Assistant (Displays und Echo-Dots) wählt man je Gerät nur noch Entität und Namen. Standard sind alle Aktionen der
+  Domäne (Lampe: an, aus, umschalten; Media-Player: an/aus, abspielen, Pause, Stopp, nächster/vorheriger Titel,
+  lauter/leiser); unter „Erweitert“ lassen sich einzelne abwählen. Player-Kachel, `medien` und Musik („Spiel …“) brauchen
+  wie bisher nur einen freigegebenen Player, keine Einzel-Aktion. Abdeckungen (Rollläden), Schlösser
+  und Alarmanlagen bekommen keinen Vollzugriff: Dort zählt nur, was bewusst angehakt ist. KI-Werkzeug (`ha_aktion` mit
+  Name und Wirkung), Schnellweg und Knöpfe prüfen gegen diese Liste; eine abgewählte Aktion lehnt Saga mit klarem Satz ab
+  („Ausschalten ist für Flurlicht nicht freigegeben.“). Am Display zeigt eine Lampe mit Umschalten nur noch einen Knopf
+  (`/zustand` im bisherigen Format, alte Displays laufen weiter). Migration 55 fasst bestehende Einträge je Entität
+  zusammen, auch zehn Einträge eines Players (Name des ersten, Aktionen vereinigt, nie mehr Rechte als vorher); `PUT …/ha` nimmt das alte Format weiter an.
+  Helligkeit und Farbe kann Saga weiterhin nicht schalten.
 - **Testversion: Neulauf eines alten Commits rollt die Server nicht mehr zurück (3287):** Die Action „Testing“ setzt
   `:testing`, `:rc`, `:latest` und `:<major>` (Saga, Gjallarhorn, Relais) nur noch, wenn der Commit der aktuelle Kopf
   von `main` ist. Ein später gestarteter oder von Hand neu angestoßener Lauf für einen älteren Stand baut nur
