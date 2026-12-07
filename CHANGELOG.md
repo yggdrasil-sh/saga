@@ -60,6 +60,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   gehen damit nicht) statt grün „Verbunden“ zu melden.
   „Speichern“ prüft die Verbindung gleich mit (falsches Passwort = gespeichert, aber mit Warnung und Grund), die Meldung zählt
   in ganzen Sätzen („1 Echo“, „2 Echos … warten auf Freigabe“), und oben im KI-Tab gibt es Sprungmarken zu den Bereichen.
+- **Echo-Dots: eigene Freigabe für den Controller:** Die Controller-Adresse hat jetzt eine eigene Liste (Admin > KI-Assistent >
+  Echo-Dots > „Freigegebene Controller-Adressen“, Host oder `host:port`, Einstellung `echo_hosts`). „Freigegebene interne
+  Hosts“ und „Interne Adressen für alle erlauben“ geben den Controller nicht mehr frei. Umgekehrt dürfen Verbindungen der
+  Benutzer (Kalender, Home Assistant und Music Assistant, Immich, Nextcloud, Webhooks und alles andere über netguard) nicht
+  mehr zum Controller: API-Port und Sprachports auf seinen aufgelösten Adressen sind gesperrt, auch bei Freigabe und auch über
+  einen anderen Namen, eine IPv4-in-IPv6-Schreibweise oder eine Weiterleitung. Andere Ports desselben Hosts bleiben frei
+  (z. B. Home Assistant im selben Docker-Host). Fehlt beim Speichern der Eintrag, nennt das Formular ihn genau und behält die
+  Eingaben. Übergang beim ersten Start: Eine gespeicherte interne Controller-Adresse kommt als `host:port` in die neue Liste,
+  und genau dieser Eintrag verschwindet aus „Freigegebene interne Hosts“ (Logzeile `echo: Uebernahme Controller-Freigabe`).
+  Andere Einträge bleiben, auch ein nackter Host. Tests: `tests/echo.py`, `tests/browser_echo.py`.
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`

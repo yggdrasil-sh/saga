@@ -16,8 +16,9 @@ Prueft:
   Inhalt = ElevenLabs pcm_24000 verdoppelt; ohne Schluessel Fehlerton.
 - E5 Timer: "Stell einen Timer auf 3 Sekunden" -> STARTED beim Dot, nach Ablauf FINISHED; hoechstens drei; nach Trennung
   Neuanmeldung mit Restzeit; Entfernen loescht die Timer.
-- Nachtrag: interne Controller-Adresse nur mit Freigabe (allowed_hosts/allow_private_hosts, auch Sprachports, Uebergang
-  uebernahme); "Timer stopp" ohne KI (Schnellweg, nur Echo) und Bremse je Echo wie beim Display (eigener Dot D3).
+- Nachtrag: interne Controller-Adresse nur mit der eigenen Liste echo_hosts (allowed_hosts/allow_private_hosts reichen nicht,
+  auch Sprachports; Uebergang uebernahme in beiden Faellen, einmalig); Benutzer-Verbindungen (HA, Music Assistant, Kalender,
+  netguard allgemein, auch ueber Namen, IPv4-in-IPv6, Weiterleitung) zum Controller gesperrt, anderer Port derselben IP frei; "Timer stopp" ohne KI (Schnellweg, nur Echo) und Bremse je Echo wie beim Display (eigener Dot D3).
 - Piper (3261, im Prozess, Attrappe statt Piper): Rueckfall ElevenLabs -> Piper -> Fehlerton, WAV 48 kHz mono, Lastgrenze,
   Zeitgrenze, Schalter aus -> unveraendert (Fehlerton, Piper nie aufgerufen); Download/Admin: tests/piper.py.
 - Konto loeschen loest die Zuordnung (Dot bleibt beim Controller freigegeben, steht wieder als nicht zugeordnet).
@@ -25,7 +26,9 @@ Prueft:
 Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> echo.py
 Wegwerf-Konten ec-*; raeumt auf, stellt die Einstellungen ai, ai_stt, raum und echo wieder her."""
 import asyncio
+import contextlib
 import http.server
+import io
 import json
 import os
 import socket
@@ -196,13 +199,19 @@ def holen(url):
         return 0, type(ex).__name__.encode()
 
 
-# --- Freigabe interner Adressen (Nachtrag 3254: dieselbe Regel wie die HA-Anbindung) -----------------------------------------
+# --- Freigabe interner Adressen: eigene Liste echo_hosts (Nachtrag 3254) ----------------------------------------------------
 HOSTS = f"127.0.0.1:{FPORT}, localhost:{FPORT}"            # Freigabe fuer die Reihe (Adresse + Name des Controllers)
 
 
 def hosts(h, priv=False):
+    """Freigaben der BENUTZER-Verbindungen (allowed_hosts, allow_private_hosts) - geben den Controller nicht frei."""
     auth.save_setting("allowed_hosts", h)
     auth.save_setting("allow_private_hosts", priv)
+
+
+def ehosts(h):
+    """Eigene Freigabe-Liste des Controllers (echo_hosts)."""
+    auth.save_setting(echo.FREIGABE, h)
 
 
 def fehler_von(fn, *a):
@@ -217,75 +226,208 @@ def part_freigabe():
     from saga import echo_sprache, i18n
     i18n.set_lang("de")
     hosts("", False)
+    ehosts("")
     ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
     ok(f"interne Adresse ohne Freigabe: Speichern abgelehnt (intern, {ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
     m = echo.meldung(ex) if ex else ""
-    ok(f"Meldung nennt den Ort der Freigabe und host:port ({m})", "Freigegebene interne Hosts" in m and f"127.0.0.1:{FPORT}" in m, m)
+    ok(f"Meldung nennt die eigene Liste und host:port ({m})", "Freigegebene Controller-Adressen" in m and f"127.0.0.1:{FPORT}" in m
+       and "Freigegebene interne Hosts" not in m, m)
     ok("nichts gespeichert", not (auth.settings(fresh=True).get("echo") or {}).get("url"))
-    for h in ("127.0.0.1", f"127.0.0.1:{FPORT}"):
-        hosts(h)
+    # allowed_hosts / allow_private_hosts allein geben den Controller NICHT frei
+    for h, priv in ((f"127.0.0.1:{FPORT}", False), ("127.0.0.1", False), ("", True), (f"127.0.0.1:{FPORT}", True)):
+        hosts(h, priv)
         ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
-        ok(f"Freigabe '{h}': Speichern geht ({ex and ex.grund})", ex is None, ex)
-        ex = fehler_von(echo.admin_testen)
-        ok(f"Freigabe '{h}': Test geht ({ex and ex.grund})", ex is None, ex)
-    hosts(f"127.0.0.1:{FPORT + 1}")
-    ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
-    ok(f"Freigabe fuer einen anderen Port reicht nicht ({ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
-    hosts("", True)
-    ok("allow_private_hosts: Speichern geht", fehler_von(echo.admin_speichern, FURL, "saga", PW) is None)
-    ok("allow_private_hosts: Test geht", fehler_von(echo.admin_testen) is None)
-    # Freigabe entzogen, Einstellung bleibt: Test, jede Verbindung, Ereignisse und Sprachports gesperrt
+        ok(f"nur allowed_hosts='{h}' allow_private_hosts={priv}: Controller gesperrt ({ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
     hosts("", False)
+    for h in ("127.0.0.1", f"127.0.0.1:{FPORT}"):
+        ehosts(h)
+        ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
+        ok(f"echo_hosts '{h}': Speichern geht ({ex and ex.grund})", ex is None, ex)
+        ex = fehler_von(echo.admin_testen)
+        ok(f"echo_hosts '{h}': Test geht ({ex and ex.grund})", ex is None, ex)
+    ehosts(f"127.0.0.1:{FPORT + 1}")
+    ex = fehler_von(echo.admin_speichern, FURL, "saga", PW)
+    ok(f"echo_hosts fuer einen anderen Port reicht nicht ({ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
+    # Formular-Weg: neue Liste und Adresse zusammen (nichts halb gespeichert)
+    ehosts("")
+    ex = fehler_von(echo.admin_speichern, FURL, "saga", PW, False, "", "gut.lan, böse/pfad")
+    ok(f"ungueltiger Eintrag in der Liste -> freigaben, nichts gespeichert ({ex and ex.grund})", ex is not None and ex.grund == "freigaben"
+       and auth.settings(fresh=True).get(echo.FREIGABE) == "", ex)
+    ex = fehler_von(echo.admin_speichern, FURL, "saga", PW, False, "", f"nas.lan, 127.0.0.1:{FPORT + 1}")
+    ok(f"Liste ohne die Adresse -> intern, Liste nicht gespeichert ({ex and ex.grund})", ex is not None and ex.grund == "intern"
+       and auth.settings(fresh=True).get(echo.FREIGABE) == "", ex)
+    ex = fehler_von(echo.admin_speichern, FURL, "saga", PW, False, "", f" NAS.lan,127.0.0.1:{FPORT}  [::1]:{FPORT}")
+    ok(f"Liste mit der Adresse: gespeichert, normalisiert ({ex and ex.grund}, {auth.settings(fresh=True).get(echo.FREIGABE)})", ex is None
+       and auth.settings(fresh=True).get(echo.FREIGABE) == f"nas.lan, 127.0.0.1:{FPORT}, [::1]:{FPORT}", ex)
+    # Freigabe entzogen (echo_hosts leer), allow_private_hosts an: Test, jede Verbindung, Ereignisse und Sprachports gesperrt
+    ehosts("")
+    hosts(f"127.0.0.1:{FPORT}", True)
     ex = fehler_von(echo.admin_testen)
     ok(f"entzogen: Test -> intern ({ex and ex.grund})", ex is not None and ex.grund == "intern", ex)
     echo.abmelden()
     ex = fehler_von(echo.anfrage, "GET", "/api/devices")
     ok(f"entzogen: Verbindung (netguard) -> netz_gesperrt ({ex and ex.grund})", ex is not None and ex.grund == "netz_gesperrt", ex)
     m = echo.meldung(ex) if ex else ""
-    ok(f"Meldung beim Verbinden nennt den Ort der Freigabe ({m})", "Freigegebene interne Hosts" in m, m)
+    ok(f"Meldung beim Verbinden nennt die eigene Liste ({m})", "Freigegebene Controller-Adressen" in m, m)
     ok("entzogen: frei() false", echo.frei() is False)
     ok(f"entzogen: ESPHome-Port gesperrt ({echo_sprache._ziel_ip(echo.cfg())})", echo_sprache._ziel_ip(echo.cfg()) == (None, "nicht_frei"))
-    hosts(f"127.0.0.1:{FPORT}")
-    ok(f"host:port der Adresse gibt auch die ESPHome-Ports frei ({echo_sprache._ziel_ip(echo.cfg())})",
-       echo_sprache._ziel_ip(echo.cfg()) == ("127.0.0.1", "") and echo.frei())
-    # Uebergang: vor der Regel gespeicherte Adresse ohne Freigabe -> einmal host:port eintragen
-    hosts("nas.test", False)
-    auth.save_setting(echo.MERKER, False)
-    r = echo.uebernahme()
-    st = auth.settings(fresh=True)
-    ok(f"Uebergang: host:port eingetragen, bestehende Eintraege bleiben ({r}, {st.get('allowed_hosts')})",
-       r == f"127.0.0.1:{FPORT}" and st.get("allowed_hosts") == f"nas.test, 127.0.0.1:{FPORT}" and st.get(echo.MERKER) is True, st.get("allowed_hosts"))
-    ok("Uebergang: danach frei, Test geht", echo.frei() and fehler_von(echo.admin_testen) is None)
-    hosts("nas.test", False)
-    r = echo.uebernahme()
-    ok(f"Uebergang nur einmal: entfernter Eintrag kommt nicht zurueck ({r})", r is None
-       and auth.settings(fresh=True).get("allowed_hosts") == "nas.test")
-    auth.save_setting(echo.MERKER, False)
-    hosts("", True)
-    r = echo.uebernahme()
-    ok(f"Uebergang bei allow_private_hosts: nichts eingetragen, Merker gesetzt ({r})", r is None
-       and auth.settings(fresh=True).get("allowed_hosts") == "" and auth.settings(fresh=True).get(echo.MERKER) is True)
-    auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
-    auth.save_setting(echo.MERKER, False)
     hosts("", False)
-    r = echo.uebernahme()
-    ok(f"Uebergang ohne Einrichtung: nichts eingetragen, Merker gesetzt ({r})", r is None
-       and auth.settings(fresh=True).get("allowed_hosts") == "" and auth.settings(fresh=True).get(echo.MERKER) is True)
-    hosts(HOSTS)
+    ehosts(f"127.0.0.1:{FPORT}")
+    ok(f"host:port der Adresse in echo_hosts gibt auch die ESPHome-Ports frei ({echo_sprache._ziel_ip(echo.cfg())})",
+       echo_sprache._ziel_ip(echo.cfg()) == ("127.0.0.1", "") and echo.frei())
+    part_uebernahme()
+    hosts("", False)
+    ehosts(HOSTS)
     echo.reset()
+
+
+def _netz():
+    st = auth.settings(fresh=True)
+    return st.get("allowed_hosts"), st.get(echo.FREIGABE), st.get(echo.MERKER), bool(st.get("allow_private_hosts"))
+
+
+def part_uebernahme():
+    """Uebergang auf echo_hosts: (A) Server, auf dem die erste Uebernahme lief (host:port in allowed_hosts), (B) Sprung von
+    davor (Freigabe ueber allow_private_hosts bzw. nackten Host), Idempotenz, nichts anderes angefasst, ohne Controller nichts."""
+    hp = f"127.0.0.1:{FPORT}"
+    echo.admin_speichern(FURL, "saga", PW)                  # echo_hosts steht noch (part_freigabe): Adresse speichern
+    # (A) wie Produktion nach der ersten Uebernahme: Eintrag in allowed_hosts, Merker alt gesetzt, echo_hosts leer
+    hosts(f"nas.test, {hp}1, {hp.upper()}, 127.0.0.1", False)
+    ehosts("")
+    auth.save_setting(echo.MERKER_ALT, True)
+    auth.save_setting(echo.MERKER, False)
+    ok("(A) vorher: Controller ueber allowed_hosts nicht frei", echo.frei() is False)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r = echo.uebernahme()
+    ok(f"(A) Logzeile 'echo: Uebernahme Controller-Freigabe' (suchbar, nennt beide Listen) ({buf.getvalue()[:300]})",
+       "echo: Uebernahme Controller-Freigabe" in buf.getvalue() and "echo_hosts" in buf.getvalue() and "allowed_hosts" in buf.getvalue())
+    ah, eh, mk, priv = _netz()
+    ok(f"(A) host:port nach echo_hosts, genau dieser Eintrag aus allowed_hosts weg, Rest bleibt ({r}; {ah!r}; {eh!r})",
+       r == {"echo_hosts": hp, "allowed_hosts": hp} and eh == hp and ah == f"nas.test, {hp}1, 127.0.0.1" and mk is True, (r, ah, eh))
+    ok("(A) danach frei, Test geht", echo.frei() and fehler_von(echo.admin_testen) is None)
+    hosts(f"nas.test, {hp}", False)
+    ehosts("")
+    r = echo.uebernahme()
+    ah, eh, mk, priv = _netz()
+    ok(f"(A) zweiter Lauf: nichts mehr ({r}; {ah!r}; {eh!r})", r is None and ah == f"nas.test, {hp}" and eh == "", (r, ah, eh))
+    # (B) Sprung von vor der ersten Uebernahme: Freigabe nur ueber allow_private_hosts - bleibt an, echo_hosts bekommt host:port
+    hosts("nas.test", True)
+    ehosts("andere.lan")
+    auth.save_setting(echo.MERKER_ALT, False)
+    auth.save_setting(echo.MERKER, False)
+    r = echo.uebernahme()
+    ah, eh, mk, priv = _netz()
+    ok(f"(B) allow_private_hosts: host:port angehaengt, allowed_hosts/allow_private_hosts unveraendert ({r}; {ah!r}; {eh!r})",
+       r == {"echo_hosts": hp, "allowed_hosts": None} and eh == f"andere.lan, {hp}" and ah == "nas.test" and priv is True and mk is True
+       and auth.settings(fresh=True).get(echo.MERKER_ALT) is True, (r, ah, eh))
+    # (B2) nackter Host in allowed_hosts (Benutzer brauchen ihn evtl. fuer HA auf demselben Host): bleibt
+    hosts("127.0.0.1", False)
+    ehosts("")
+    auth.save_setting(echo.MERKER, False)
+    r = echo.uebernahme()
+    ah, eh, mk, priv = _netz()
+    ok(f"(B2) nackter Host bleibt in allowed_hosts, host:port nach echo_hosts ({r}; {ah!r}; {eh!r})",
+       r == {"echo_hosts": hp, "allowed_hosts": None} and ah == "127.0.0.1" and eh == hp, (r, ah, eh))
+    # (C) schon in echo_hosts: kein Doppel, Merker gesetzt
+    hosts("", False)
+    ehosts("127.0.0.1")
+    auth.save_setting(echo.MERKER, False)
+    r = echo.uebernahme()
+    ah, eh, mk, priv = _netz()
+    ok(f"(C) schon freigegeben: nichts eingetragen, keine Logzeile noetig ({r}; {eh!r})",
+       r == {"echo_hosts": None, "allowed_hosts": None} and eh == "127.0.0.1" and mk is True, (r, eh))
+    # (D) ohne Controller: nichts, Merker gesetzt
+    auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
+    hosts(f"nas.test, {hp}", False)
+    ehosts("")
+    auth.save_setting(echo.MERKER, False)
+    r = echo.uebernahme()
+    ah, eh, mk, priv = _netz()
+    ok(f"(D) ohne Einrichtung: nichts angefasst, Merker gesetzt ({r}; {ah!r}; {eh!r})",
+       r == {"echo_hosts": None, "allowed_hosts": None} and ah == f"nas.test, {hp}" and eh == "" and mk is True, (r, ah, eh))
+
+
+def _redirect_server(ziel):
+    class R(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", ziel)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+    srv = Srv(("127.0.0.1", 0), R)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def part_sperre(did1):
+    """Benutzer-Verbindungen (HA, Music Assistant, Kalender, netguard allgemein) auf die Controller-Adresse: abgelehnt, auch
+    mit allow_private_hosts und mit host:port in allowed_hosts; ueber DNS-Namen, IPv4-in-IPv6, Weiterleitung. Ein anderer
+    Port auf derselben IP (HA-Attrappe!) bleibt erlaubt."""
+    from saga import netguard
+    esp = (pg("SELECT esphome_port FROM echo_geraet WHERE raum_device_id=?", (did1,)) or [[None]])[0][0]
+    ok(f"Sprachport von D1 bekannt ({esp})", isinstance(esp, int) and esp > 0, esp)
+    hosts(f"127.0.0.1:{FPORT}, 127.0.0.1:{esp}, localhost", True)
+    time.sleep(K.WAIT)
+    reserviert_txt = "für einen Dienst von Saga reserviert"
+    for url in (FURL, f"http://localhost:{FPORT}", f"http://127.0.0.1:{esp}"):
+        s, x = api("PUT", "/api/settings/ha", A, {"url": url, "token": "eyJ" + "a" * 60})
+        ok(f"HA-Anbindung auf {url}: 403 ha_reserviert, Meldung ohne Adresse ({s}, {x})", s == 403 and x.get("code") == "ha_reserviert"
+           and reserviert_txt in (x.get("error") or "") and "127.0.0.1" not in (x.get("error") or ""), x)
+    s, x = api("PUT", "/api/settings/ha", A, {"url": f"http://[::ffff:127.0.0.1]:{FPORT}", "token": "eyJ" + "a" * 60})
+    ok(f"HA-Anbindung als IPv4-in-IPv6: abgelehnt ({s}, {x.get('code')})", s in (400, 403) and x.get("code") in ("ha_url", "ha_reserviert"), x)
+    s, x = api("PUT", "/api/settings/ha", A, {"ma_url": f"http://localhost:{esp}"})
+    ok(f"Music-Assistant-Adresse auf einen Sprachport: abgelehnt ({s}, {x.get('code')})", s == 403 and x.get("code") == "ha_reserviert", x)
+    s, x = api("PUT", "/api/settings/ha", A, {"url": f"http://127.0.0.1:{FPORT + 7}", "token": "eyJ" + "a" * 60})
+    ok(f"anderer Port auf derselben IP (allow_private_hosts): erlaubt ({s}, {x.get('code')})", s == 200, x)
+    api("DELETE", "/api/settings/ha", A)
+    for url in (FURL + "/", f"http://localhost:{FPORT}/", f"http://[::ffff:127.0.0.1]:{FPORT}/"):
+        s, x = api("POST", "/api/settings/calendars/test", A, {"base_url": url, "username": "ec", "password": "x"})
+        ok(f"Kalender auf {url}: abgelehnt, klare Meldung ({s}, {x})", s == 400 and reserviert_txt in str(x.get("error") or x), x)
+    # netguard direkt (alle Benutzer-Wege laufen dort durch): Sperre vor ip_ok, auch bei ip_ok = immer ja
+    def blockiert(url, **kw):
+        try:
+            with netguard.guarded_client(lambda *a: True, timeout=5, **kw) as cl:
+                cl.get(url)
+        except httpx.ConnectError as ex:
+            return isinstance(ex.__cause__, netguard.Reserviert)
+        return False
+    ok("netguard: Controller-API gesperrt (ip_ok egal)", blockiert(FURL + "/api/devices"))
+    ok("netguard: Sprachport gesperrt", blockiert(f"http://127.0.0.1:{esp}/"))
+    ok("netguard: IPv4-in-IPv6-Schreibweise gesperrt", blockiert(f"http://[::ffff:127.0.0.1]:{FPORT}/"))
+    ok("netguard: Name localhost gesperrt", blockiert(f"http://localhost:{FPORT}/"))
+    srv = _redirect_server(FURL + "/api/devices")
+    try:
+        ok("netguard: Weiterleitung auf den Controller gesperrt", blockiert(f"http://127.0.0.1:{srv.server_address[1]}/", follow_redirects=True))
+    finally:
+        srv.shutdown()
+    try:
+        with netguard.guarded_client(lambda *a: True, timeout=5, reserviert_ok=True) as cl:
+            st = cl.get(FURL + "/api/devices").status_code
+    except httpx.HTTPError as ex:
+        st = type(ex).__name__
+    ok(f"netguard: nur der Controller-Client (reserviert_ok) kommt hin ({st})", st in (200, 401), st)
+    ok("netguard: anderer Port auf derselben IP nicht reserviert", not netguard.reserviert("127.0.0.1", FPORT + 7)
+       and netguard.reserviert("127.0.0.1", FPORT) and netguard.reserviert("::ffff:127.0.0.1", esp))
+    hosts("", False)
 
 
 def part_entzug(did1):
     """Server: Freigabe entzogen -> Abgleich netz_gesperrt (Meldung mit Ort der Freigabe), Sprachverbindung getrennt; wieder
     freigegeben -> verbunden."""
-    hosts("", False)
+    ehosts("")
+    hosts(HOSTS, True)                                      # Benutzer-Freigaben helfen dem Controller nicht
     time.sleep(K.WAIT)
     d = warte(lambda: (lambda x: x if (x.get("fehler") or {}).get("grund") == "netz_gesperrt" else None)(liste(A)), 15)
     ok(f"Server: Abgleich -> netz_gesperrt, Meldung mit Ort der Freigabe ({d and d.get('fehler')})", d is not None
-       and "Freigegebene interne Hosts" in (d["fehler"].get("meldung") or ""), liste(A))
+       and "Freigegebene Controller-Adressen" in (d["fehler"].get("meldung") or ""), liste(A))
     weg = warte(lambda: not verbunden(D1), 20)
-    ok("Server: Sprachverbindung nach Entzug getrennt", bool(weg), fake("/_fake/zustand")["satelliten"])
-    hosts(HOSTS)
+    ok("Server: Sprachverbindung nach Entzug getrennt (auch mit allow_private_hosts)", bool(weg), fake("/_fake/zustand")["satelliten"])
+    hosts("", False)
+    ehosts(HOSTS)
     time.sleep(K.WAIT)
     liste(A)
     v = warte(lambda: verbunden(D1), 30)
@@ -364,6 +506,26 @@ def part_admin_formular():
     adm.go("/settings/ai/echo", {"action": "save", "url": FURL, "konto": "saga", "passwort": PW, "ton_basis": ""})
     form, _ = admin_seite(adm)
     ok("Speichern mit richtigem Passwort: Gespeichert. Verbunden: ...", 'adm-flash ok' in form and "Gespeichert. Verbunden: 0 Echos" in form, form[:800])
+    # (D) eigene Freigabe-Liste im Formular: Feld mit Liste; neue interne Adresse ohne Eintrag -> Satz mit genauem Eintrag,
+    # Eingaben bleiben stehen (Passwort nie), nichts gespeichert; mit Eintrag im selben Formular -> gespeichert
+    ok("Feld 'Freigegebene Controller-Adressen' zeigt die Liste", 'name="echo_hosts"' in form and f"127.0.0.1:{FPORT}" in form
+       and "Freigegebene Controller-Adressen" in form, form[:1500])
+    neu = f"http://127.0.0.2:{FPORT}"
+    adm.go("/settings/ai/echo", {"action": "save", "url": neu, "konto": "saga", "passwort": "", "ton_basis": "", "echo_hosts": HOSTS})
+    form, _ = admin_seite(adm)
+    ok("neue interne Adresse ohne Eintrag: Fehler im Formular mit genauem Eintrag, Adresse bleibt eingetragen",
+       'adm-flash err' in form and f"„127.0.0.2:{FPORT}“" in form and f'value="{neu}"' in form, form[:1500])
+    c = echo.cfg()
+    ok("... nichts gespeichert (Adresse, Passwort, Liste)", c.get("url") == FURL and c.get("passwort")
+       and auth.settings(fresh=True).get(echo.FREIGABE) == HOSTS, (c.get("url"), auth.settings(fresh=True).get(echo.FREIGABE)))
+    form, _ = admin_seite(adm)
+    ok("Entwurf nur einmal: danach wieder die gespeicherte Adresse", f'value="{FURL}"' in form and f'value="{neu}"' not in form, form[:1200])
+    adm.go("/settings/ai/echo", {"action": "save", "url": FURL, "konto": "saga", "passwort": PW, "ton_basis": "",
+                                 "echo_hosts": HOSTS + f", 127.0.0.2:{FPORT}"})
+    form, _ = admin_seite(adm)
+    ok("Liste und Adresse in einem Schritt gespeichert", 'adm-flash ok' in form
+       and auth.settings(fresh=True).get(echo.FREIGABE) == HOSTS + f", 127.0.0.2:{FPORT}", form[:800])
+    adm.go("/settings/ai/echo", {"action": "save", "url": FURL, "konto": "saga", "passwort": PW, "ton_basis": "", "echo_hosts": HOSTS})
     return adm
 
 
@@ -781,7 +943,7 @@ def part_erneut(did1):
     s, x = api("PUT", f"/api/settings/raum/{did1}/hoeren", A, {"an": True})
     ok(f"Spracherkennung an beim Echo bleibt erlaubt ({s})", s == 200 and x.get("an") is True, x)
     # Controller nicht erreichbar: controller_ok false, bekannt false heisst dann NICHT "dort geloescht"
-    hosts(HOSTS + ", 127.0.0.1:9")                          # Ausfall: freigegebene Adresse ohne Dienst (sonst "intern")
+    ehosts(HOSTS + ", 127.0.0.1:9")                         # Ausfall: freigegebene Adresse ohne Dienst (sonst "intern")
     echo.admin_speichern("http://127.0.0.1:9", "saga", PW)
     time.sleep(K.WAIT + 1)
     d = warte(lambda: (lambda x: x if x.get("fehler") else None)(liste(A)), 15)
@@ -790,7 +952,7 @@ def part_erneut(did1):
     s, x = api("POST", f"/api/settings/echo/{did1}/freigeben", A)
     ok(f"Ausfall: Erneut freigeben -> 5xx mit Meldung, nichts geaendert ({s})", s in (502, 404, 503) and bool(x.get("error")), x)
     echo.admin_speichern(FURL, "saga", PW)
-    hosts(HOSTS)
+    ehosts(HOSTS)
     time.sleep(K.WAIT + 1)
     d = warte(lambda: (lambda x: x if x.get("controller_ok") else None)(liste(A)), 15)
     ok("Controller wieder da: controller_ok true", d is not None, d)
@@ -997,7 +1159,8 @@ def part_piper():
 def main():
     prev = auth.settings(fresh=True)
     pv = {k: dict(prev.get(k) or {}) for k in ("ai", "ai_stt", "raum", "echo")}
-    pv_netz = (prev.get("allowed_hosts") or "", bool(prev.get("allow_private_hosts")), bool(prev.get(echo.MERKER)))
+    pv_netz = (prev.get("allowed_hosts") or "", bool(prev.get("allow_private_hosts")), bool(prev.get(echo.MERKER)),
+               prev.get(echo.FREIGABE) or "", bool(prev.get(echo.MERKER_ALT)))
     ok(f"Server-Start hat den Uebergang erledigt (Merker {pv_netz[2]})", pv_netz[2] is True)
     cleanup()
     F.starten(FPORT, FESP)
@@ -1031,6 +1194,7 @@ def main():
         did1, did2 = part_wartend()
         part_verwalten(did1, did2)
         part_sprache(did1, did2)
+        part_sperre(did1)
         part_timer(did1)
         part_timer_speicher()
         time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst
@@ -1054,6 +1218,8 @@ def main():
         auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
         hosts(pv_netz[0], pv_netz[1])
         auth.save_setting(echo.MERKER, pv_netz[2])
+        ehosts(pv_netz[3])
+        auth.save_setting(echo.MERKER_ALT, pv_netz[4])
         cleanup()
     print(f"\nEcho-Dots (3254-3258) {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER", flush=True)
     return 0 if res and all(res) else 1

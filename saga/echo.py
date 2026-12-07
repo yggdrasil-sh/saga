@@ -3,28 +3,32 @@
 Saga bindet einen EchoMuse-Controller ein wie Home Assistant: HTTP-API fuer die Verwaltung (dieses Modul), ESPHome-Ports
 fuer die Sprache (saga/echo_sprache.py). Der Controller bleibt ein eigenes System; Saga oeffnet keine Ports.
 
-Admin-Einstellung "echo" (auth.DEFAULTS, Admin > Raumgeraete > EchoMuse-Controller):
+Admin-Einstellung "echo" (auth.DEFAULTS, Admin > KI-Assistent > Echo-Dots (EchoMuse-Controller)):
   url       Basisadresse http(s)://host[:port] ohne Pfad (Standard des Controllers: http://<host>:8768)
   konto     Benutzername eines eigenen Controller-Kontos mit Rolle admin (Freigabe, Kopplung, Config verlangen admin)
   passwort  verschluesselt (auth.SECRET_FIELDS), nie in Antworten, Formularen oder Logs; leeres Feld = behalten - aber
             nie an eine geaenderte Adresse (auth.secret_moved, Bugs-DB 2649)
   pinned    beim Speichern/Testen aufgeloeste Adressen; jede Verbindung geht nur dorthin (netguard, gegen DNS-Rebinding)
   ton_basis Adresse, unter der der Controller die Antworten bei Saga holt (leer = BASE_URL), saga/echo_ton.py
-Netz-Regeln (dieselben wie die HA-Anbindung, saga/raum_ha.py _ziel_ok/admin_frei - beim Speichern, beim Test und bei
-JEDER Verbindung: HTTP ueber ip_ok des netguard-Clients, Ereignis-WebSocket und ESPHome-Sprachports vor dem Verbinden):
-nie Multicast/unspezifiziert; interne Adressen (alles ausser oeffentlich) nur mit Admin-Freigabe wie Kalender/Immich/HA:
-allow_private_hosts oder der Host bzw. "host:port" der Controller-Adresse in allowed_hosts (Admin > Allgemein >
-Freigegebene interne Hosts) - einheitliche Regel, Schutz auch bei gekaperter Admin-Sitzung; http nur, wenn ALLE Adressen
-privat sind (der Controller spricht nur http - Risiko im Konzept 13.9/2); keine Weiterleitungen, keine Proxys aus der
-Umgebung, Groessen- und Zeitlimits.
+Netz-Regeln (beim Speichern, beim Test und bei JEDER Verbindung: HTTP ueber ip_ok des netguard-Clients, Ereignis-WebSocket
+und ESPHome-Sprachports vor dem Verbinden): nie Multicast/unspezifiziert; oeffentliche Adressen ohne Freigabe (nur https);
+interne Adressen (alles ausser oeffentlich) nur mit der EIGENEN Freigabe-Liste des Controllers "echo_hosts" (auth.DEFAULTS,
+Admin > KI-Assistent > Echo-Dots > Freigegebene Controller-Adressen): Host bzw. "host:port" der Controller-Adresse (IPv6 als
+"[v6]" bzw. "[v6]:port"). allow_private_hosts und allowed_hosts (Verbindungen der Benutzer) geben den Controller NICHT frei -
+umgekehrt gibt echo_hosts keiner Benutzer-Verbindung etwas frei. http nur, wenn ALLE Adressen privat sind (der Controller
+spricht nur http - Risiko im Konzept 13.9/2); keine Weiterleitungen, keine Proxys aus der Umgebung, Groessen- und Zeitlimits.
 ESPHome-Ports (saga/echo_sprache.py, je Dot ein eigener Port ab 16001, vom Controller vergeben): es gilt die Freigabe der
-Controller-Adresse (Host oder host:port der Adresse oben) fuer dieselbe gepinnte IP. Bewusst KEIN nackter Host als Pflicht:
-allowed_hosts gilt auch fuer die Verbindungen aller Benutzer (Kalender, Immich, HA), ein nackter Host gaebe ihnen jeden Port
-des Controllers frei; die Sprachports kommen aus der angemeldeten Controller-API und gehen nur an die gepinnte IP.
+Controller-Adresse (Host oder host:port der Adresse oben) fuer dieselbe gepinnte IP; die Sprachports kommen aus der
+angemeldeten Controller-API und gehen nur an die gepinnte IP.
+Sperre fuer alle anderen Verbindungen (reserviert, ueber netguard.reserviert_setzen): API-Port der Adresse und alle
+bekannten Sprachports (Stand des Abgleichs + echo_geraet) auf den gepinnten Adressen und den IP-Eintraegen von echo_hosts
+sind fuer jede andere Verbindung ueber netguard gesperrt (Kalender, Immich, HA, Nextcloud, Webhooks ...), auch mit
+allow_private_hosts oder allowed_hosts. Bewusst nicht der ganze Host: auf demselben Host (Docker) laufen oft HA & Co.
 Entzogene Freigabe: HTTP und Ereignisse sofort, Sprachverbindungen beim naechsten Abgleich (echo_sprache._planen).
-Uebergang (uebernahme, einmal beim Start): eine vor dieser Regel gespeicherte interne Controller-Adresse ohne Freigabe kommt
-als "host:port" in allowed_hosts (Logzeile), damit ein Update den Dot nicht abschaltet; Merker echo_hosts_geprueft
-(auth.DEFAULTS) - danach nie wieder, auch nicht nach Entfernen des Eintrags.
+Uebergang (uebernahme, einmal beim Start, Merker echo_hosts_eigen): eine gespeicherte interne Controller-Adresse kommt als
+"host:port" nach echo_hosts (damit das Update den Dot nicht abschaltet); genau dieser Eintrag "host:port" verschwindet aus
+allowed_hosts (dorthin hatte ihn die erste Uebernahme mit Merker echo_hosts_geprueft geschrieben) - sonst nichts. Logzeile
+"echo: Uebernahme Controller-Freigabe ...".
 
 Controller-API (Formen aus EchoMuse 2.27.2, Attrappe tests/fakeechomuse.py): POST /api/auth/login -> Sitzungs-Token
 (nur im Speicher, bei 401 einmal neu anmelden), GET /api/devices, WS /api/events?token= (Ereignisse loesen nur einen
@@ -48,6 +52,7 @@ import time
 import httpx
 
 import auth
+from db import connect as _db
 from saga import netguard, raum_ha
 
 KEY = "echo"
@@ -82,23 +87,142 @@ def eingerichtet(c=None):
 
 
 # --- Netz --------------------------------------------------------------------------------------------------------------
-def _ziel_ok(scheme, host, port, ip):
-    """Wie die HA-Anbindung -> None (erlaubt) | "ziel" | "intern" (Admin-Freigabe fehlt) | "http_oeffentlich"."""
-    return raum_ha._ziel_ok(scheme, host, port, ip)
+FREIGABE = "echo_hosts"             # auth.DEFAULTS: eigene Freigabe-Liste des Controllers (Komma-Liste wie allowed_hosts)
+_V6_RX = re.compile(r"\[([0-9a-f:.]+)\](?::([0-9]{1,5}))?")
+_HOST_RX = re.compile(r"[a-z0-9.-]{1,253}(:[0-9]{1,5})?")
 
 
-def ziel_pruefen(url):
-    """-> (url, scheme, host, port, ips) normalisiert und geprueft; EchoFehler sonst (Regeln von raum_ha.ziel_pruefen)."""
+def freigaben_text(roh):
+    """Eingabe des Admin-Felds -> (normalisierte Komma-Liste, ungueltige Eintraege). Erlaubt: host, host:port, [v6],
+    [v6]:port (Kleinschreibung)."""
+    gut, schlecht = [], []
+    for e in re.split(r"[,\s]+", (roh or "").lower()):
+        if not e:
+            continue
+        m = _V6_RX.fullmatch(e)
+        if m:
+            try:
+                a = ipaddress.IPv6Address(m.group(1))
+            except ValueError:
+                schlecht.append(e)
+                continue
+            e = f"[{a}]" + (f":{m.group(2)}" if m.group(2) else "")
+        elif not _HOST_RX.fullmatch(e):
+            schlecht.append(e)
+            continue
+        if e not in gut:
+            gut.append(e)
+    return ", ".join(gut), schlecht
+
+
+def freigaben(text=None):
+    """Eintraege von echo_hosts (oder des uebergebenen Texts) als Menge."""
+    t = auth.settings().get(FREIGABE) if text is None else text
+    return {e.strip() for e in re.split(r"[,\s]+", (t or "").lower()) if e.strip()}
+
+
+def _schluessel(host, port):
+    """Formen von Host und host:port, wie sie in echo_hosts stehen koennen."""
+    h = f"[{host}]" if ":" in host else host
+    return h, f"{h}:{port}"
+
+
+def admin_frei(host, port, liste=None):
+    """Interne Controller-Adresse freigegeben? NUR echo_hosts (nicht allow_private_hosts/allowed_hosts)."""
+    hs = freigaben() if liste is None else liste
+    return any(k in hs for k in _schluessel(host, port))
+
+
+def _ziel_ok(scheme, host, port, ip, liste=None):
+    """Regeln wie die HA-Anbindung, aber mit der eigenen Liste -> None (erlaubt) | "ziel" | "intern" (Freigabe in
+    echo_hosts fehlt) | "http_oeffentlich"."""
+    k = raum_ha.klasse(ip)
+    if k == "nie":
+        return "ziel"
+    if k != "oeffentlich" and not admin_frei(host, port, liste):
+        return "intern"
+    if scheme == "http" and k != "privat":
+        return "http_oeffentlich"
+    return None
+
+
+def ziel_pruefen(url, liste=None):
+    """-> (url, scheme, host, port, ips) normalisiert und geprueft; EchoFehler sonst (Aufloesen wie raum_ha.ziel_pruefen,
+    aber mit _ziel_ok dieses Moduls - die Sperre reservierter Ziele gilt fuer den Controller selbst nicht).
+    liste: Freigaben statt echo_hosts (Formular: neue Liste und neue Adresse zusammen pruefen)."""
     try:
         url, _, host, port = raum_ha.url_zerlegen(url)
-        scheme, host, port, ips = raum_ha.ziel_pruefen(url)
+        scheme, host, port, ips = raum_ha.ziel_pruefen(url, ok=lambda sch, h, p, ip: _ziel_ok(sch, h, p, ip, liste))
     except raum_ha.HaFehler as ex:
         g = ex.grund
         if g == "intern":                                   # host/port stehen fest: url_zerlegen ging durch
-            raise EchoFehler("intern", meldung=f"{host}:{port}") from None
+            raise EchoFehler("intern", meldung=_schluessel(host, port)[1]) from None
         g = "http_oeffentlich" if g == "http_gemischt" else g
         raise EchoFehler(g if g in ("dns", "ziel", "http_oeffentlich") else "url") from None
     return url, scheme, host, port, ips[:8]
+
+
+# --- Sperre fuer alle anderen Verbindungen (netguard.reserviert) -------------------------------------------------------
+_esp_db = {"t": -1e9, "ports": frozenset()}
+_esp_lock = threading.Lock()
+ESP_DB_S = 30.0
+
+
+def _sprachports():
+    """Bekannte ESPHome-Ports: aus dem letzten Abgleich (alle Dots, auch wartende) und aus echo_geraet (gilt schon vor dem
+    ersten Abgleich nach einem Neustart; hoechstens alle ESP_DB_S neu gelesen, Fehler -> letzter Stand)."""
+    with _lock:
+        ports = {g.get("esphome_port") for g in _stand["geraete"].values() if isinstance(g, dict)}
+    jetzt = time.monotonic()
+    if jetzt - _esp_db["t"] > ESP_DB_S and _esp_lock.acquire(blocking=False):
+        try:
+            _esp_db["t"] = jetzt
+            with _db() as c:
+                rows = c.execute("SELECT DISTINCT esphome_port FROM echo_geraet WHERE esphome_port IS NOT NULL").fetchall()
+            _esp_db["ports"] = frozenset(int(r[0]) for r in rows if r and r[0])
+        except Exception as ex:  # noqa: BLE001 - letzter Stand bleibt
+            print(f"echo: Sprachports aus der Datenbank {type(ex).__name__}", flush=True)
+        finally:
+            _esp_lock.release()
+    return {p for p in ports if isinstance(p, int)} | _esp_db["ports"]
+
+
+def _ip_eintraege(liste):
+    """IP-Literale aus echo_hosts (host bzw. [v6] mit oder ohne Port) - weitere Adressen desselben Controllers."""
+    out = []
+    for e in liste:
+        m = _V6_RX.fullmatch(e)
+        h = m.group(1) if m else e.rsplit(":", 1)[0] if e.count(":") == 1 else e
+        if netguard.ip_formen(h):
+            out.append(h)
+    return out
+
+
+def reserviert(ip, port):
+    """Fuer netguard: ist (ip, port) der Controller (API-Port der Adresse oder ein Sprachport) auf einer gepinnten Adresse
+    bzw. einer IP aus echo_hosts? Ohne eingerichtete Adresse nichts. Einstellungen nicht lesbar (Datenbank weg) -> nichts
+    reserviert: die Benutzer-Pruefungen (ip_ok) lesen dieselben Einstellungen und sperren dann selbst; so haengt z. B. ein
+    Backup-Abruf mit fester Freigabe nicht an der Datenbank."""
+    try:
+        c = cfg()
+        hs = freigaben()
+    except Exception:  # noqa: BLE001
+        return False
+    if not c.get("url"):
+        return False
+    ips = set()
+    for p in list(c.get("pinned") or ()) + _ip_eintraege(hs):
+        ips |= netguard.ip_formen(p)
+    if not ips or not (netguard.ip_formen(ip) & ips):
+        return False
+    try:
+        api_port = raum_ha.url_zerlegen(c["url"])[3]
+    except raum_ha.HaFehler:
+        api_port = None
+    return port == api_port or port in _sprachports()
+
+
+netguard.reserviert_setzen(reserviert)
 
 
 def _teile(c):
@@ -130,7 +254,7 @@ def _client(c):
                 or u.userinfo:
             raise httpx.UnsupportedProtocol("nicht erlaubt")
 
-    return netguard.guarded_client(ip_ok, follow_redirects=False, trust_env=False,
+    return netguard.guarded_client(ip_ok, follow_redirects=False, trust_env=False, reserviert_ok=True,
                                    timeout=httpx.Timeout(ZEIT_LESEN, connect=ZEIT_VERBINDEN),
                                    event_hooks={"request": [nur_ziel]})
 
@@ -444,39 +568,60 @@ async def _abgleich_lauf():
 
 
 _tasks = []
-MERKER = "echo_hosts_geprueft"          # auth.DEFAULTS: Uebergang (uebernahme) schon gelaufen
+MERKER = "echo_hosts_eigen"             # auth.DEFAULTS: Uebergang auf die eigene Liste (uebernahme) schon gelaufen
+MERKER_ALT = "echo_hosts_geprueft"      # erste Uebernahme (Controller-Adresse nach allowed_hosts) - gesetzt = lief schon
 
 
-def _mit_freigabe_ok(scheme, ip):
-    """Waere diese gepinnte Adresse mit Admin-Freigabe erlaubt (nur die Freigabe fehlt)?"""
-    k = raum_ha.klasse(ip)
-    return k not in ("nie", "oeffentlich") and not (scheme == "http" and k != "privat")
+def _ohne_eintrag(text, eintrag):
+    """Komma-Liste ohne genau diesen Eintrag (Gross/klein egal) -> (neuer Text, entfernt?). Andere Eintraege bleiben, auch
+    solche mit demselben Host oder einem laengeren Port."""
+    teile = [e for e in re.split(r"[,\s]+", text or "") if e]
+    rest = [e for e in teile if e.lower() != eintrag.lower()]
+    return ", ".join(rest), len(rest) != len(teile)
 
 
 def uebernahme():
-    """Uebergang auf die einheitliche Regel (einmal je Installation, aus start()): steht schon eine interne Controller-Adresse
-    ohne Freigabe in der Einstellung (gespeichert, als der Admin-Eintrag noch genuegte), kommt "host:port" der Adresse in
-    allowed_hosts - sonst waeren Verwaltung, Ereignisse und Sprache nach dem Update sofort gesperrt. Danach (und bei jeder
-    neuen Installation) nie wieder: der Merker bleibt, auch wenn der Admin den Eintrag spaeter entfernt.
-    -> eingetragenes "host:port" oder None."""
+    """Uebergang auf die eigene Freigabe-Liste (einmal je Installation, aus start()):
+    1. steht eine Controller-Adresse mit internen gepinnten Adressen in der Einstellung, kommt "host:port" nach echo_hosts
+       (falls Host bzw. host:port dort noch fehlen) - sonst waeren Verwaltung, Ereignisse und Sprache nach dem Update
+       gesperrt, denn allowed_hosts/allow_private_hosts gelten fuer den Controller nicht mehr;
+    2. genau "host:port" der Adresse verschwindet aus allowed_hosts (die erste Uebernahme hatte ihn dort eingetragen; auch
+       von Hand eingetragen gab er nur Benutzer-Verbindungen den Controller frei, und die sind jetzt gesperrt). Ein nackter
+       Host und alle anderen Eintraege bleiben.
+    Gilt fuer Server, auf denen die erste Uebernahme schon lief, und fuer Spruenge von davor. Danach (und bei jeder neuen
+    Installation) nie wieder: der Merker bleibt, auch wenn der Admin die Eintraege spaeter aendert.
+    -> {"echo_hosts": eingetragen|None, "allowed_hosts": entfernt|None} oder None (Merker stand schon)."""
     s = auth.settings(fresh=True)
     if s.get(MERKER):
         return None
     c = s.get(KEY) or {}
-    neu = None
-    if c.get("url") and c.get("pinned"):
+    out = {"echo_hosts": None, "allowed_hosts": None}
+    if c.get("url"):
         try:
-            scheme, host, port = _teile(c)
-        except EchoFehler:
+            _, scheme, host, port = raum_ha.url_zerlegen(c["url"])
+        except raum_ha.HaFehler:
             scheme = None
-        if scheme and not frei(c) and any(_mit_freigabe_ok(scheme, ip) for ip in _pins(c)):
-            neu = f"{host}:{port}"
-            alt = (s.get("allowed_hosts") or "").strip().rstrip(",").strip()
-            auth.save_setting("allowed_hosts", f"{alt}, {neu}" if alt else neu)
-            print(f"echo: Controller-Adresse {neu} einmalig unter Freigegebene interne Hosts (allowed_hosts) eingetragen - "
-                  "interne Adressen brauchen jetzt dieselbe Freigabe wie Kalender/Immich/HA", flush=True)
+        if scheme:
+            liste = freigaben(s.get(FREIGABE) or "")
+            if any(raum_ha.klasse(ip) not in ("nie", "oeffentlich") for ip in _pins(c)) and not admin_frei(host, port, liste):
+                neu = _schluessel(host, port)[1]
+                alt = (s.get(FREIGABE) or "").strip().rstrip(",").strip()
+                auth.save_setting(FREIGABE, f"{alt}, {neu}" if alt else neu)
+                out["echo_hosts"] = neu
+            weg = f"{host}:{port}"                      # Form der ersten Uebernahme (auch bei IPv6 ohne Klammern)
+            rest, entfernt = _ohne_eintrag(s.get("allowed_hosts") or "", weg)
+            if entfernt:
+                auth.save_setting("allowed_hosts", rest)
+                out["allowed_hosts"] = weg
+    if out["echo_hosts"] or out["allowed_hosts"]:
+        print(f"echo: Uebernahme Controller-Freigabe - eingetragen unter Freigegebene Controller-Adressen (echo_hosts): "
+              f"{out['echo_hosts'] or '-'}; entfernt aus Freigegebene interne Hosts (allowed_hosts): {out['allowed_hosts'] or '-'} "
+              "- allowed_hosts/allow_private_hosts geben den Controller nicht mehr frei, Benutzer-Verbindungen zum Controller "
+              "sind gesperrt", flush=True)
     auth.save_setting(MERKER, True)
-    return neu
+    if not s.get(MERKER_ALT):
+        auth.save_setting(MERKER_ALT, True)
+    return out
 
 
 def start():
@@ -515,16 +660,25 @@ def admin_ansicht():
     st["meldung"] = meldung(EchoFehler(f["grund"], f.get("status"), f.get("code") or "")) if f else ""
     return {"url": c.get("url") or "", "konto": c.get("konto") or "", "hat_passwort": bool(c.get("passwort")),
             "pinned": list(c.get("pinned") or []), "ton_basis": c.get("ton_basis") or "", "ton_basis_std": basis_ton({}),
+            "hosts": auth.settings().get(FREIGABE) or "",
             "eingerichtet": eingerichtet(c), "stand": st}
 
 
-def admin_speichern(url, konto, passwort, loeschen=False, ton_basis=""):
-    """Formular speichern -> None oder EchoFehler. Neue Adresse ohne neues Passwort: das alte geht nicht mit (2649)."""
+def admin_speichern(url, konto, passwort, loeschen=False, ton_basis="", hosts=None):
+    """Formular speichern -> verschoben (bool) oder EchoFehler. Neue Adresse ohne neues Passwort: das alte geht nicht mit
+    (2649). hosts: Text des Felds "Freigegebene Controller-Adressen" (None = echo_hosts bleibt); die Adresse wird gegen
+    die NEUE Liste geprueft, gespeichert wird beides nur, wenn alles passt (nichts halb)."""
     cur = auth.settings(fresh=True).get(KEY) or {}
     url = (url or "").strip()
+    liste = None
+    if hosts is not None:
+        hosts, schlecht = freigaben_text(hosts)
+        if schlecht:
+            raise EchoFehler("freigaben", meldung=", ".join(schlecht[:5]))
+        liste = freigaben(hosts)
     pins = []
     if url:
-        url, _, _, _, pins = ziel_pruefen(url)
+        url, _, _, _, pins = ziel_pruefen(url, liste)
     tb = (ton_basis or "").strip().rstrip("/")
     if tb:
         try:
@@ -537,6 +691,8 @@ def admin_speichern(url, konto, passwort, loeschen=False, ton_basis=""):
     v = {"url": url, "konto": (konto or "").strip()[:100], "passwort": "" if (loeschen or verschoben) else (passwort or ""),
          "pinned": pins, "ton_basis": tb}
     clear = ("passwort",) if (loeschen or verschoben) else ()
+    if hosts is not None:
+        auth.save_setting(FREIGABE, hosts)
     auth.save_setting(KEY, v, clear=clear)
     reset()
     return verschoben
@@ -578,11 +734,13 @@ def meldung(ex):
         return t("Diese Adresse ist als Ziel nicht erlaubt.")
     if g == "http_oeffentlich":
         return t("Unverschlüsseltes http geht nur zu Adressen im eigenen Netz.")
+    if g == "freigaben":
+        return t("Ungültige Einträge unter „Freigegebene Controller-Adressen“: {liste}", liste=ex.meldung if isinstance(ex, EchoFehler) else "")
     if g == "intern" and isinstance(ex, EchoFehler) and ex.meldung:
-        return t("Der Controller liegt im internen Netz. Gib ihn zuerst frei: Admin › Allgemein › Freigegebene interne Hosts („{ziel}“ oder nur der Host).",
+        return t("Der Controller liegt im internen Netz. Trag „{ziel}“ unter „Freigegebene Controller-Adressen“ ein (hier im Formular) und speichere noch einmal.",
                  ziel=ex.meldung)
     if g in ("intern", "netz_gesperrt"):
-        return t("Der Controller liegt im internen Netz und ist nicht freigegeben. Freigeben unter Admin › Allgemein › Freigegebene interne Hosts.")
+        return t("Der Controller liegt im internen Netz und ist nicht freigegeben. Freigeben unter Admin › KI-Assistent › Echo-Dots › Freigegebene Controller-Adressen.")
     if g in ("netz", "netz_adresse"):
         return t("Der Controller ist nicht erreichbar.")
     if g == "zeit":

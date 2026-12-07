@@ -1937,7 +1937,7 @@ def ai_page(request: Request):
                  emb=_emb_view(),        # 2.6 (Bugs-DB 2581): Embeddings fuer das Gedaechtnis (docs/MEMORY.md 1.1)
                  stt=_stt_view(),        # 2.6 (Bugs-DB 2274 K-F): Diktat (docs/APP-API-KI.md 15.8)
                  rd=_raum_view(),        # 2.6 (Bugs-DB 2956): Raumdisplay-KI (saga/raum.py)
-                 echo=_echo_view(),      # 3254: EchoMuse-Controller fuer Echo-Dots (saga/echo.py)
+                 echo=_echo_view(request.session.pop("echo_entwurf", None)),   # 3254: EchoMuse-Controller (saga/echo.py)
                  echo_flash=request.session.pop("echo_flash", None),    # Rueckmeldung im Echo-Formular selbst
                  piper=_piper_view(), piper_flash=request.session.pop("piper_flash", None))    # 3261: Ersatzstimme Piper
 
@@ -1956,13 +1956,18 @@ def _echo_test_satz(r):
              w=r["wartend"]), "ok"
 
 
-def _echo_view():
+def _echo_view(entwurf=None):
+    """entwurf: abgelehnte Eingaben des letzten Speicherns (url, konto, ton_basis, hosts) - stehen wieder im Formular, damit
+    der Admin nur die Freigabe ergaenzt (das Passwort nie)."""
     from saga import echo
     try:
-        return echo.admin_ansicht()
+        v = echo.admin_ansicht()
     except Exception as ex:  # noqa: BLE001 - die Seite bleibt benutzbar
         print(f"admin: echo {type(ex).__name__}", flush=True)
         return None
+    if isinstance(entwurf, dict):
+        v.update({k: str(entwurf[k]) for k in ("url", "konto", "ton_basis", "hosts") if isinstance(entwurf.get(k), str)})
+    return v
 
 
 def _raum_view():
@@ -2126,7 +2131,8 @@ async def ai_raum_post(request: Request):
 @admin.post("/settings/ai/echo")
 async def ai_echo_post(request: Request):
     """EchoMuse-Controller (3254): url, konto, passwort (leer = behalten; neue Adresse ohne neues Passwort loescht es),
-    clear_pw, ton_basis; action save | test. Passwort nie im Log, nie im Formular zurueck."""
+    clear_pw, ton_basis, echo_hosts (eigene Freigabe-Liste; fehlt das Feld, bleibt sie); action save | test. Passwort nie
+    im Log, nie im Formular zurueck. Abgelehnt: Eingaben ausser dem Passwort stehen wieder im Formular (echo_entwurf)."""
     from saga import echo
     me = _me(request)
     if not me:
@@ -2144,11 +2150,17 @@ async def ai_echo_post(request: Request):
         print(f"admin: {me['username']} testet EchoMuse-Controller: ok ({r['anzahl']} Geraete, rolle {r['rolle'] or '?'})", flush=True)
         _echo_flash(request, *_echo_test_satz(r))
         return _go("/settings/ai#echo")
+    hosts = _s(f, "echo_hosts", 2000) if "echo_hosts" in f else None
     try:
         verschoben = await run_in_threadpool(echo.admin_speichern, _s(f, "url", 300), _s(f, "konto", 100),
-                                             str(f.get("passwort") or "")[:500], _on(f, "clear_pw"), _s(f, "ton_basis", 300))
+                                             str(f.get("passwort") or "")[:500], _on(f, "clear_pw"), _s(f, "ton_basis", 300),
+                                             hosts)
     except echo.EchoFehler as ex:
         _echo_flash(request, t("Nicht gespeichert: {msg}", msg=echo.meldung(ex)), "err")
+        entwurf = {"url": _s(f, "url", 300), "konto": _s(f, "konto", 100), "ton_basis": _s(f, "ton_basis", 300)}
+        if hosts is not None:
+            entwurf["hosts"] = hosts[:1000]
+        request.session["echo_entwurf"] = entwurf
         return _go("/settings/ai#echo")
     print(f"admin: {me['username']} speichert EchoMuse-Controller", flush=True)
     if verschoben:

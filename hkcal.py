@@ -86,6 +86,8 @@ def _req(method, url, auth, body=None, headers=None):
                             raise CalError(t("Antwort des Kalender-Servers zu groß"))
                     status, loc, rh = r.status_code, r.headers.get("location"), dict(r.headers)
         except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError, httpx.ConnectError) as ex:
+            if isinstance(ex.__cause__, netguard.Reserviert):      # EchoMuse-Controller: keine Freigabe hilft, kein 2. Versuch
+                raise CalError(t("Diese Adresse ist für einen Dienst von Saga reserviert und kann hier nicht verwendet werden."))
             # Gegenseite hat die offene Verbindung geschlossen -> einmal mit frischer Verbindung wiederholen
             _local.client = None
             if getattr(_local, "retried", False):

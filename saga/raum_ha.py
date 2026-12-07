@@ -16,6 +16,8 @@ Netz-Regeln (beim Speichern, beim Test und bei jeder Verbindung):
     Host bzw. "host:port" in allowed_hosts (Admin > Allgemein > Verbindungen der Benutzer > Freigegebene interne Hosts)
   - http nur, wenn ALLE Adressen privat sind (RFC 1918, Loopback, Link-local, IPv6 ULA fc00::/7); die Oberflaeche zeigt
     dann einmal den Hinweis "unverschluesselt"
+  - nie zum EchoMuse-Controller (API-Port und Sprachports, netguard.reserviert, saga/echo.py) - auch nicht mit Freigabe;
+    beim Speichern/Test grund "reserviert", beim Verbinden (netguard) wie netz_gesperrt
   - Multicast/unspezifiziert nie; keine Weiterleitungen (3xx = Fehler), Groessen- und Zeitlimit, keine Proxys aus der Umgebung
 HA-Pfade (fest, sonst keine): GET /api/ (Test), GET /api/config (Version), POST /api/template mit festem Inhalt "ok"
 (Admin-Pruefung: HA rendert Templates nur fuer Admins - APITemplateView ist @require_admin, sonst 401), GET /api/states
@@ -233,6 +235,8 @@ def _ziel_ok(scheme, host, port, ip):
     k = klasse(ip)
     if k == "nie":
         return "ziel"
+    if netguard.reserviert(ip, port):        # EchoMuse-Controller (saga/echo.py): fuer Benutzer nie, auch nicht mit Freigabe
+        return "reserviert"
     if k != "oeffentlich" and not admin_frei(host, port):
         return "intern"
     if scheme == "http" and k != "privat":
@@ -240,8 +244,10 @@ def _ziel_ok(scheme, host, port, ip):
     return None
 
 
-def ziel_pruefen(url):
-    """Adresse aufloesen und pruefen -> (scheme, host, port, ips). Gibt die Adressen zurueck, die gepinnt werden."""
+def ziel_pruefen(url, ok=None):
+    """Adresse aufloesen und pruefen -> (scheme, host, port, ips). Gibt die Adressen zurueck, die gepinnt werden.
+    ok: Pruefer (scheme, host, port, ip) statt _ziel_ok (saga/echo.py: eigene Freigabe-Liste des Controllers)."""
+    ok = ok or _ziel_ok
     _, scheme, host, port = url_zerlegen(url)
     if _ip(host) is not None:
         ips = [str(_ip(host))]
@@ -259,9 +265,11 @@ def ziel_pruefen(url):
                 ips.append(str(a))
     if not ips:
         raise HaFehler("dns")
-    gruende = [_ziel_ok(scheme, host, port, ip) for ip in ips]
+    gruende = [ok(scheme, host, port, ip) for ip in ips]
     if "ziel" in gruende:
         raise HaFehler("ziel")
+    if "reserviert" in gruende:
+        raise HaFehler("reserviert")
     if "http_oeffentlich" in gruende:        # privat und oeffentlich gemischt (z. B. private IPv4 und globale IPv6)?
         raise HaFehler("http_gemischt" if any(klasse(ip) == "privat" for ip in ips) else "http_oeffentlich")
     if "intern" in gruende:
@@ -1543,6 +1551,7 @@ def _meldung(grund):
         "http_gemischt": t("Der Name löst auch auf eine öffentliche Adresse auf – bitte die IPv4-Adresse eintragen oder https verwenden."),
         "intern": t("Diese Adresse liegt im internen Netz. Der Admin muss den Host erst freigeben (Admin › Allgemein › Freigegebene interne Hosts)."),
         "ziel": t("Diese Adresse ist nicht erlaubt."),
+        "reserviert": t("Diese Adresse ist für einen Dienst von Saga reserviert und kann hier nicht verwendet werden."),
         "dns": t("Der Name lässt sich nicht auflösen."),
         "kein_token": t("Bitte zuerst einen Token eintragen."),
         "unlesbar": t("Der gespeicherte Token lässt sich nicht mehr entschlüsseln (Server-Schlüssel geändert). Bitte trage ihn neu ein."),
@@ -1561,7 +1570,7 @@ def _meldung(grund):
     }.get(grund) or t("Fehler")
 
 
-_STATUS = {"url": 400, "http_oeffentlich": 400, "http_gemischt": 400, "intern": 403, "netz_gesperrt": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
+_STATUS = {"url": 400, "http_oeffentlich": 400, "http_gemischt": 400, "intern": 403, "netz_gesperrt": 403, "reserviert": 403, "ziel": 400, "dns": 400, "kein_token": 409, "unlesbar": 409,
            "nicht_eingerichtet": 409, "ip_neu": 409, "url_geaendert": 409}
 
 

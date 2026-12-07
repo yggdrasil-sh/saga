@@ -38,8 +38,8 @@ DEFAULTS = {
     "local_login": True,                   # Anmeldung mit lokalem Konto / LDAP-Passwort auf der Login-Seite
     "group_prefix": "s_",                  # Gruppen-Kennung: <prefix><dienst> gibt den Dienst frei
     "default_groups": [],                  # neue Konten (Registrierung, Admin, Erst-Login) bekommen diese Gruppen
-    "allow_private_hosts": False,          # Kalender/Immich auf internen Adressen erlauben (fuer alle)
-    "allowed_hosts": "",                   # oder nur diese internen Hosts (Komma-getrennt)
+    "allow_private_hosts": False,          # Kalender/Immich auf internen Adressen erlauben (fuer alle; nie den EchoMuse-Controller)
+    "allowed_hosts": "",                   # oder nur diese internen Hosts (Komma-getrennt; nie den EchoMuse-Controller)
     "gallery_enabled": True,               # 2.5: Vorlagengalerie anbieten (saga/gallery.py)
     "notes": {"live": False},              # 2.5 (P3 Stufe 2): gleichzeitig bearbeiten ueber WebSocket /api/collab (saga/collab.py)
     "editor": {"engine": "tiptap", "diag": True},     # 2.5 (Tiptap T2, M3: Standard tiptap): editorjs | tiptap | choice (saga.core.editor_engine); diag (T6): saga/pmdiag.py
@@ -101,7 +101,11 @@ DEFAULTS = {
     # 3261: Ersatzstimme Piper (saga/server_piper.py; Admin > KI-Assistent): enabled = Piper spricht, wenn ElevenLabs ausfaellt; beim
     # Einschalten laedt Saga die Stimme (nicht im Image) ins Datenvolumen
     "echo_piper": {"enabled": False},
-    "echo_hosts_geprueft": False,          # saga/echo.py uebernahme(): Uebergang auf die Freigabe interner Hosts schon gelaufen
+    # Eigene Freigabe-Liste des Controllers (host bzw. host:port, Komma-getrennt wie allowed_hosts) - allowed_hosts und
+    # allow_private_hosts gelten fuer den Controller nicht, Benutzer-Verbindungen zum Controller sind gesperrt (saga/echo.py)
+    "echo_hosts": "",
+    "echo_hosts_geprueft": False,          # saga/echo.py: erste Uebernahme (Controller-Adresse nach allowed_hosts) schon gelaufen
+    "echo_hosts_eigen": False,             # saga/echo.py uebernahme(): Uebergang auf echo_hosts schon gelaufen
     # Persona der KI (2.1): Name (leer = "Saga KI"), Tonfall als Stil-Zusatz im System-Prompt; das Bild liegt in avatar_img
     "ai_persona": {"name": "", "tone": ""},
     # Zweiter Faktor (2.1, saga/mfa.py): require = none | admins | all (wer verlangt wird und keinen hat, wird nach der

@@ -1,4 +1,5 @@
 """Schutz gegen SSRF ueber DNS-Rebinding fuer Abrufe benutzerdefinierter Adressen (CalDAV, Immich).
+Dazu reservierte Ziele (reserviert(): EchoMuse-Controller), die keine Freigabe oeffnet.
 
 Vorher wurde der Name geprueft (getaddrinfo) und danach von httpx ein ZWEITES Mal aufgeloest - dazwischen kann
 ein boesartiger DNS-Server auf eine interne Adresse umschalten. Hier wird beim Verbindungsaufbau EINMAL aufgeloest,
@@ -41,6 +42,53 @@ RESTORE_TEST = os.environ.get("SAGA_RESTORE_TEST", "").strip().lower() in ("1", 
 
 class Blocked(httpcore.ConnectError):
     """Ziel-Adresse nicht erlaubt (intern ohne Freigabe)."""
+
+
+class Reserviert(Blocked):
+    """Ziel ist fuer einen Saga-Dienst reserviert (reserviert(): EchoMuse-Controller) - keine Freigabe hilft."""
+
+
+# Fuer Saga selbst reservierte Ziele (EchoMuse-Controller: API-Port und ESPHome-Sprachports, saga/echo.py setzt die
+# Pruefung beim Import). Jede Verbindung ueber GuardBackend an ein reserviertes (IP, Port) wird gesperrt - VOR ip_ok, also
+# unabhaengig von den Freigaben der Benutzer-Verbindungen (allow_private_hosts, allowed_hosts). Nur ein Client mit
+# reserviert_ok=True (der Controller-Client in saga/echo.py) darf hin. Verglichen wird die aufgeloeste IP (ein anderer
+# Name, eine IPv4-in-IPv6-Schreibweise oder eine Weiterleitung landen hier mit derselben IP) plus Port.
+_reserviert_fn = None
+
+
+def reserviert_setzen(fn):
+    """fn(ip, port) -> bool (True = reserviert); None = keine Reservierung."""
+    global _reserviert_fn
+    _reserviert_fn = fn
+
+
+def ip_formen(ip):
+    """-> Menge der Vergleichsformen einer Adresse (str): die Adresse selbst ohne Zone, IPv4 aus IPv4-in-IPv6
+    (::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::/96, 6to4). Leer bei ungueltiger Eingabe."""
+    try:
+        a = ipaddress.ip_address(str(ip).split("%")[0].strip("[]"))
+    except ValueError:
+        return set()
+    out = {str(a)}
+    if a.version == 6:
+        if a.ipv4_mapped:
+            out.add(str(a.ipv4_mapped))
+        if a.sixtofour:
+            out.add(str(a.sixtofour))
+        if (a in ipaddress.ip_network("::/96") or a in ipaddress.ip_network("64:ff9b::/96")) and int(a) > 1:
+            out.add(str(ipaddress.IPv4Address(int(a) & 0xFFFFFFFF)))
+    return out
+
+
+def reserviert(ip, port):
+    """Ist (ip, port) fuer Saga reserviert? Fehler in der Pruefung -> True (lieber sperren als durchlassen)."""
+    fn = _reserviert_fn
+    if fn is None:
+        return False
+    try:
+        return bool(fn(ip, int(port)))
+    except Exception:  # noqa: BLE001
+        return True
 
 
 # DNS mit Zeitlimit: socket.getaddrinfo kennt keines (der Resolver wartet je nach resolv.conf 5 s x Versuche x Server) -
@@ -122,10 +170,11 @@ class GuardBackend(httpcore.SyncBackend):
     """ip_ok(ip, host, port) -> bool. Alle Adressen des Namens muessen erlaubt sein; verbunden wird mit der ersten.
     restore_hosts: Hosts, die trotz SAGA_RESTORE_TEST erreichbar bleiben (nur der lesende Backup-Client setzt sie)."""
 
-    def __init__(self, ip_ok, restore_hosts=None):
+    def __init__(self, ip_ok, restore_hosts=None, reserviert_ok=False):
         super().__init__()
         self.ip_ok = ip_ok
         self.restore_hosts = frozenset(str(h).lower() for h in (restore_hosts or ()) if h)
+        self.reserviert_ok = reserviert_ok
 
     def connect_tcp(self, host, port, *args, **kw):
         if RESTORE_TEST and str(host).lower() not in self.restore_hosts:
@@ -138,6 +187,8 @@ class GuardBackend(httpcore.SyncBackend):
         ips = []
         for i in infos:
             ip = i[4][0]
+            if not self.reserviert_ok and reserviert(ip, port):
+                raise Reserviert(f"Ziel {host}:{port} ist fuer einen Saga-Dienst reserviert")
             if not self.ip_ok(ip, host, port):
                 raise Blocked(f"Ziel {host} ({ip}) nicht freigegeben")
             if ip not in ips:
@@ -171,9 +222,10 @@ class _ReadOnlyTransport(httpx.BaseTransport):
         self.inner.close()
 
 
-def guarded_client(ip_ok, transport_kw=None, restore_ok=False, restore_hosts=(), **kw):
+def guarded_client(ip_ok, transport_kw=None, restore_ok=False, restore_hosts=(), reserviert_ok=False, **kw):
     """httpx.Client, dessen Verbindungen ueber GuardBackend laufen. transport_kw: z. B. {"verify": ssl-kontext}
-    (httpx beachtet verify am Client nicht, wenn ein eigener Transport gesetzt ist).
+    (httpx beachtet verify am Client nicht, wenn ein eigener Transport gesetzt ist). reserviert_ok=True nur fuer den
+    Controller-Client (saga/echo.py): reservierte Ziele (reserviert()) bleiben fuer ihn offen.
     restore_ok=True (nur der lesende Backup-Client der Kommandozeile): bei SAGA_RESTORE_TEST=1 bleiben GET/HEAD/PROPFIND
     an restore_hosts (das eingetragene Backup-Ziel) erlaubt; ohne restore_ok bleibt alles gesperrt."""
     tr = httpx.HTTPTransport(**(transport_kw or {}))
@@ -181,7 +233,7 @@ def guarded_client(ip_ok, transport_kw=None, restore_ok=False, restore_hosts=(),
     if pool is None or not hasattr(pool, "_network_backend"):          # httpcore-Interna geaendert: lieber gar nicht verbinden
         raise RuntimeError("netguard: httpcore ohne _network_backend - SSRF-Schutz nicht moeglich")
     hosts = frozenset(str(h).lower() for h in (restore_hosts or ()) if h) if restore_ok else frozenset()
-    pool._network_backend = GuardBackend(ip_ok, hosts)
+    pool._network_backend = GuardBackend(ip_ok, hosts, reserviert_ok)
     if RESTORE_TEST and hosts:
         tr = _ReadOnlyTransport(tr, hosts)
     return httpx.Client(transport=tr, **kw)

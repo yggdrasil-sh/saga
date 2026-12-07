@@ -3,7 +3,7 @@
 Je zugeordnetem Dot (echo_geraet) haelt Saga EINE Verbindung zu <Controller-Adresse>:<esphome_port> (Klartext-Protokoll,
 saga/echo_proto.py, kein aioesphomeapi). Die Adresse ist die gepinnte IP des Controllers aus der Admin-Einstellung (keine
 neue Namensaufloesung); Klartext nur zu nicht oeffentlichen Adressen und nur mit der Admin-Freigabe der Controller-Adresse
-(allowed_hosts wie bei HA, Regel und Port-Entscheidung in saga/echo.py; fehlt sie: Status getrennt/nicht_frei, entzogen:
+(eigene Liste echo_hosts, nicht allowed_hosts - Regel und Port-Entscheidung in saga/echo.py; fehlt sie: Status getrennt/nicht_frei, entzogen:
 Trennung beim naechsten Abgleich). Der Controller nimmt genau einen Client je Dot an
 (ein zweiter bekommt DisconnectResponse): Status "belegt", neuer Versuch nach PAUSE_MAX.
 Ablauf der Verbindung: Hello -> DeviceInfo (Dot muss VOICE_ASSISTANT und API_AUDIO koennen) -> ListEntities (unbekannte Typen
@@ -436,7 +436,7 @@ class _Runde:
 # --- Verbindungen verwalten ----------------------------------------------------------------------------------------------
 def _ziel_ip(c):
     """Gepinnte IP des Controllers fuer die ESPHome-Ports -> (ip|None, grund). Nur nicht oeffentlich (Klartext) und nur mit
-    der Admin-Freigabe der Controller-Adresse (raum_ha.admin_frei mit Host und Port der ADRESSE, nicht des Sprachports -
+    der Freigabe der Controller-Adresse in echo_hosts (echo.admin_frei mit Host und Port der ADRESSE, nicht des Sprachports -
     Begruendung in saga/echo.py): grund "ziel" (keine passende Adresse) bzw. "nicht_frei" (Freigabe fehlt)."""
     from saga import raum_ha
     try:
@@ -447,7 +447,7 @@ def _ziel_ip(c):
            and raum_ha.klasse(str(a)) in ("privat", "intern")]
     if not ips:
         return None, "ziel"
-    if not raum_ha.admin_frei(host, port):
+    if not echo.admin_frei(host, port):
         return None, "nicht_frei"
     return ips[0], ""
 
