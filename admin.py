@@ -2103,8 +2103,8 @@ async def ai_post(request: Request):
 # --- Auftraege der KI (2.6, Bugs-DB 2267 K-B): Faehigkeitsstufe, Rezepte, Selbsttest ---------------------------------
 @admin.post("/settings/ai/raum")
 async def ai_raum_post(request: Request):
-    """Raumdisplay-KI (2.6, Bugs-DB 2956): enabled/groups = wer koppeln darf, model, api_key (leer = behalten,
-    clear_key = loeschen), quota_day, quota_month_tokens. Sprach-Endpunkt und Kontingent kommen mit eigenen Tickets."""
+    """Raumdisplay-KI (2.6, Bugs-DB 2956): enabled/groups = wer koppeln darf, model, model_schwer (3260: Modell fuer schwere
+    Fragen, leer = aus), api_key (leer = behalten, clear_key = loeschen), quota_day, quota_month_tokens. Sprach-Endpunkt und Kontingent kommen mit eigenen Tickets."""
     me = _me(request)
     if not me:
         return _go("/login")
@@ -2120,7 +2120,8 @@ async def ai_raum_post(request: Request):
             return int(cur.get(k, dflt[k]) or 0)
     clear = _on(f, "clear_key")
     v = {"enabled": _on(f, "enabled"), "groups": _groups_list(_s(f, "groups", 1000)),
-         "model": _s(f, "model", 100) or dflt["model"], "api_key": "" if clear else _s(f, "api_key", 500),
+         "model": _s(f, "model", 100) or dflt["model"], "model_schwer": _s(f, "model_schwer", 100),
+         "api_key": "" if clear else _s(f, "api_key", 500),
          "quota_day": num("quota_day", 100000), "quota_month_tokens": num("quota_month_tokens", 10 ** 12)}
     auth.save_setting("raum", v, clear=("api_key",) if clear else ())
     print(f"admin: {me['username']} speichert Raumdisplay-KI (aktiv={v['enabled']}, Gruppen={len(v['groups'])})", flush=True)

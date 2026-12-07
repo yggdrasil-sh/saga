@@ -11,6 +11,7 @@ Prueft:
   Fehlerton; refusal nach dem ersten Satz: Standardsatz als Abschluss.
 - ElevenLabs scheitert beim ersten Abschnitt -> Fehlerton; erst beim zweiten -> kein Fehlerton, Ton endet nach Satz 1.
 - Fehler vor dem ersten Satz: alter Weg (eine Adresse, Ereignisfolge wie bisher).
+- Router (schwere_frage): Fuellsatz als erster Abschnitt, dann die Antwort des starken Modells.
 - Messzeilen ohne Text (raum_ki Runde, echo-ton strom, echo-sprache zeiten).
 Messung (MESSUNG-Zeilen, Feldtest-nahe Zeiten: erstes Token 0,6 s, 100 Tokens/s, ElevenLabs 0,35 s bis zum ersten Byte):
 "Ende STT -> erster Ton-Block" je Szenario (Median aus 3 Runden). ECHO_STROM_NUR_MESSEN=1: nur die Messung - laeuft so
@@ -217,6 +218,21 @@ def part_fehler():
        t.get("pcm") == soll and not pcm_von(r).startswith(echo_ton.FEHLERTON[:100]), (t, c))
 
 
+def part_schwer():
+    """3260 Router am Echo: Fuellsatz sofort (TTS_START), dann die Antwort des starken Modells im selben Ton."""
+    fuell = "Moment, da denk ich kurz nach."
+    r, c = runde(D1, "Wie viel Zinsen zahle ich?", dict(antwort(""), content=[{"type": "tool_use", "name": "schwere_frage", "input": {}}],
+                                                       stop_reason="tool_use"), dict(antwort(f"{S1} {S2}"), erstes_s=1.5))
+    z = r.get("zeiten") or {}
+    ok(f"Router am Echo: TTS_START = Fuellsatz ({E.ev(r, P.EV_TTS_START)})", (E.ev(r, P.EV_TTS_START) or {}).get("text") == fuell)
+    ok(f"... ElevenLabs: Fuellsatz, erster Satz, Rest ({c})", c == [fuell, S1, S2], c)
+    ok(f"... Fuellsatz klingt, bevor das starke Modell fertig ist ({z})", z.get("erstes_pcm") is not None
+       and z["erstes_pcm"] < z.get("run_end", 0) - 1000, z)
+    t = r.get("ton") or {}
+    soll = sum(len(el_pcm(x)) for x in (fuell, S1, S2)) // 2 * 4
+    ok(f"... Ton mit allen drei Abschnitten ({t.get('pcm')} / {soll})", t.get("pcm") == soll, t)
+
+
 def part_log():
     lg = E.log_text()
     if lg is None:
@@ -294,6 +310,7 @@ def main():
             part_strom()
             part_werkzeug()
             part_fehler()
+            part_schwer()
         messen(did2)
         if not NUR_MESSEN:
             part_log()

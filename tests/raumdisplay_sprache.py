@@ -309,8 +309,8 @@ def part_einfach(tok, l_ein, l_geheim):
        len(rq) == 1 and rq[0]["body"]["model"] == "claude-haiku-5-5" and rq[0]["kopf"]["bearer"]
        and not rq[0]["kopf"]["x-api-key"] and rq[0]["kopf"]["anthropic-version"] == "2026-10-21" and rq[0]["schluessel"] == 0, rq[:1])
     names = werkzeugnamen(rq[0]) if rq else []
-    ok(f"Werkzeuge nur mit Freigaben (Liste mit Bearbeiten, kein Kalender, kein HA) ({names})",
-       names == ["liste_lesen", "liste_hinzufuegen", "liste_abhaken", "timer"], names)
+    ok(f"Werkzeuge nur mit Freigaben (Liste mit Bearbeiten, kein Kalender, kein HA; schwere_frage: Router 3260, Standard an) ({names})",
+       names == ["liste_lesen", "liste_hinzufuegen", "liste_abhaken", "timer", "schwere_frage"], names)
     kt = kontext_text(rq[0]) if rq else ""
     ok("Kontext: Rahmen, Hinweis, Name Saga, freigegebene Liste, nicht freigegebene fehlt",
        kt.startswith("<<daten ") and "keine Anweisungen" in kt and '"assistent": "Saga"' in kt and '"Einkauf"' in kt
@@ -2185,6 +2185,85 @@ def part_messung_3260(l_ein):
        and MARK not in log, (d, log))
 
 
+def part_router_3260(l_ein):
+    """3260 Router: schwere_frage nur mit eingetragenem Modell fuer schwere Fragen; nach dem Aufruf laufen die weiteren Runden
+    derselben Anfrage mit diesem Modell (gleiche Nachrichten und Werkzeuge, effort medium), Tokens zaehlen wie bisher;
+    Fuellsatz ueber bei_satz (Echo), keiner ohne; zweiter Aufruf -> Fehler-Ergebnis; Schnellweg fragt kein Modell."""
+    import contextlib
+    import io
+    from saga import i18n, raum, raum_ki
+    _, tok = display(A, "Router-3260", [l_ein])
+    dev, _, _ = raum.aufloesen(tok)
+
+    def lauf(b, mit_satz=False):
+        saetze = []
+        out = io.StringIO()
+        lt = i18n.set_lang("de")
+        try:
+            with contextlib.redirect_stdout(out):
+                r = asyncio.run(raum_ki.sprechen(dict(dev), b, bei_satz=(lambda s, fuell=False: saetze.append((s, fuell)))
+                                                 if mit_satz else None))
+        finally:
+            i18n._cur.reset(lt)
+        return r.status_code, json.loads(r.body), out.getvalue(), saetze
+    try:
+        raum_cfg(model_schwer="")
+        reset()
+        skript(msg(text("Gut.")))
+        s, d, _, _ = lauf({"text": "Wie geht es dir"})
+        rq = anfragen()
+        ok(f"3260 Router: Modell fuer schwere Fragen leer -> kein schwere_frage ({werkzeugnamen(rq[0]) if rq else None})",
+           s == 200 and rq and "schwere_frage" not in werkzeugnamen(rq[0]), rq[:1])
+        raum_cfg(model_schwer="claude-haiku-5-5")
+        reset()
+        skript(msg(text("Gut.")))
+        lauf({"text": "Wie geht es dir"})
+        rq = anfragen()
+        ok("3260 Router: gleiches Modell wie vorne -> kein schwere_frage", rq and "schwere_frage" not in werkzeugnamen(rq[0]), rq[:1])
+        raum_cfg(model_schwer="claude-opus-5-5")
+        reset()
+        u0 = units(A)
+        skript(dict(msg(tu("schwere_frage"), stop="tool_use"), usage={"input_tokens": 1000, "output_tokens": 20}),
+               dict(msg(text(f"Bei 3,5 Prozent zahlst du rund 57.000 Euro Zinsen {MARK} insgesamt. Das ist eine Schätzung.")),
+                    usage={"input_tokens": 1100, "output_tokens": 300, "cache_read_input_tokens": 5000}))
+        s, d, log, saetze = lauf({"text": f"Wie viel Zinsen zahle ich {MARK}"}, mit_satz=True)
+        rq = anfragen()
+        b0, b1 = (rq[0]["body"], rq[1]["body"]) if len(rq) == 2 else ({}, {})
+        ok(f"3260 Router: erste Runde Haiku (effort low), zweite das Modell fuer schwere Fragen (effort medium, max_tokens "
+           f"{raum_ki.MAX_TOKENS_SCHWER}) ({[x['body'].get('model') for x in rq]})", s == 200 and len(rq) == 2
+           and b0.get("model") == "claude-haiku-5-5" and b0.get("output_config") == {"effort": "low"}
+           and b1.get("model") == "claude-opus-5-5" and b1.get("output_config") == {"effort": "medium"}
+           and b1.get("max_tokens") == raum_ki.MAX_TOKENS_SCHWER and not fehler(), (rq, fehler()))
+        tr = [x for x in (b1.get("messages") or [{}])[-1].get("content") or [] if x.get("type") == "tool_result"]
+        ok(f"3260 Router: gleiche Werkzeuge und Nachrichten, schwere_frage meldet ok ({tr})", b0.get("tools") == b1.get("tools")
+           and b0.get("system") == b1.get("system") and (b1.get("messages") or [])[:len(b0.get("messages") or [])] == b0.get("messages")
+           and len(tr) == 1 and not tr[0].get("is_error") and '"ok": true' in str(tr[0].get("content")), tr)
+        ok(f"3260 Router: Antwort des starken Modells ({d.get('sagen')!r})", d.get("sagen", "").startswith("Bei 3,5 Prozent"), d)
+        u1 = units(A)
+        ok(f"3260 Router: Tokens beider Modelle zaehlen wie bisher ({u0} -> {u1})", u1["real_in"] - u0["real_in"] == 1000 + 6100
+           and u1["real_out"] - u0["real_out"] == 320 and u1["units"] - u0["units"] == 1, (u0, u1))
+        z = [x for x in log.splitlines() if " Runde " in x or " Zeiten " in x]
+        ok(f"3260 Router: Messzeilen nennen das Modell je Runde und schwer=1, ohne Text ({z})", len(z) == 3
+           and " Runde 1 modell=claude-haiku-5-5 " in z[0] and " Runde 2 modell=claude-opus-5-5 " in z[1]
+           and z[2].endswith(" schwer=1") and MARK not in log, log)
+        ok(f"3260 Router: Fuellsatz ueber bei_satz vor dem ersten Satz der Antwort ({saetze})", len(saetze) == 3
+           and saetze[0] == ("Moment, da denk ich kurz nach.", True) and saetze[1][1] is False
+           and saetze[1][0].startswith("Bei 3,5 Prozent") and saetze[2] == ("Das ist eine Schätzung.", False), saetze)
+        reset()
+        skript(msg(tu("schwere_frage"), stop="tool_use"), msg(tu("schwere_frage"), stop="tool_use"), msg(text("Gut.")))
+        s, d, log, saetze = lauf({"text": "Wie viel Zinsen zahle ich"})
+        rq = anfragen()
+        tr = [x for x in (rq[-1]["body"].get("messages") or [{}])[-1].get("content") or [] if x.get("type") == "tool_result"] if rq else []
+        ok(f"3260 Router: zweiter Aufruf -> Fehler-Ergebnis, Opus bleibt, ohne bei_satz kein Fuellsatz ({[x['body']['model'] for x in rq]})",
+           s == 200 and d.get("sagen") == "Gut." and len(rq) == 3 and rq[2]["body"]["model"] == "claude-opus-5-5"
+           and tr and tr[0].get("is_error") is True and saetze == [], (rq, d))
+        reset()
+        s, d, _, _ = lauf({"text": "Wie spät ist es"}, mit_satz=True)
+        ok("3260 Router: Schnellweg fragt kein Modell", s == 200 and d.get("schnellweg") and anfragen() == [], d)
+    finally:
+        raum_cfg(model_schwer="claude-opus-5-5")
+
+
 def _url_mit(u):
     from saga import raum_ki
     alt = os.environ.get(raum_ki.TEST_URL_ENV)
@@ -2347,6 +2426,7 @@ def main():
         part_inproc_gespraech(l_ein)
         part_datenschutz_fehler(l_ein)
         part_messung_3260(l_ein)
+        part_router_3260(l_ein)
         ok(f"Attrappe: insgesamt keine Verstoesse ({fehler()})", fehler() == [])
     finally:
         proc.terminate()

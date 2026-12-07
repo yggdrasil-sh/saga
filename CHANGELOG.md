@@ -21,6 +21,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Neu
 - **Echo-Dots: Ersatzstimme Piper (3261):** Fällt ElevenLabs aus (kein Schlüssel, Grenze, Fehler), spricht Piper den Antworttext auf dem Server (Reihenfolge ElevenLabs → Piper → Fehlerton). Das Programm (piper-tts mit onnxruntime, schlank, rund 40 MB) ist im Image, die deutsche Stimme nicht: Admin → KI-Assistent → „Ersatzstimme Piper (lokal)" einschalten lädt sie einmal (feste Revision, sha256, Fortschritt und Fehler im Admin) ins Datenvolumen. Höchstens 2 Sätze gleichzeitig, Zeitgrenze 10 s. Lizenzen in der neuen Datei `NOTICE`: piper-tts und espeak-ng GPL-3.0 (mit der AGPL-3.0 kombinierbar), onnxruntime MIT, Stimme CC0 (Thorsten-Voice).
+- **Raumdisplay-KI: schwere Fragen an ein stärkeres Modell (3260):** Neue Einstellung „Modell für schwere Fragen“ in
+  Admin › Raumdisplay-KI (Standard `claude-opus-5-5`, leer = aus). Das vordere Modell (Haiku) bekommt das Werkzeug
+  `schwere_frage`; ruft es das auf (mehrere Rechenschritte, Abwägen, längere Erklärungen), laufen die weiteren Runden
+  derselben Anfrage mit dem stärkeren Modell (gleiche Nachrichten und Werkzeuge, effort medium). Tokens und Kontingent
+  zählen wie bisher. Ein Echo sagt währenddessen „Moment, da denk ich kurz nach.“; das Display zeigt wie bisher sein
+  Warten. Der Schnellweg fragt nie ein Modell.
 - **Echo-Dots: Antwort ab dem ersten Satz (3260, Latenz):** Der Echo spricht, sobald die KI den ersten Satz geschrieben
   hat, statt auf die ganze Antwort zu warten. Saga gibt die Ton-Adresse dann sofort aus (TTS_END vor INTENT_END), holt
   den ersten Satz bei ElevenLabs und den Rest als zweiten Abschnitt, sobald die Antwort fertig ist (Zeichen-Zähler je

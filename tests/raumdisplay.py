@@ -725,9 +725,9 @@ def mfa_strict(tok_owner):
 
 def admin_cfg():
     from saga import raum
-    ok("Standard 'raum': aus, alle Gruppen, claude-haiku-5-5, 200/Tag, keine Monatsgrenze, Schluessel geheim",
-       auth.DEFAULTS["raum"] == {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "api_key": "", "quota_day": 200,
-                                 "quota_month_tokens": 0} and ("raum", "api_key") in auth.SECRET_FIELDS)
+    ok("Standard 'raum': aus, alle Gruppen, claude-haiku-5-5 (schwere Fragen: claude-opus-5-5, 3260), 200/Tag, keine Monatsgrenze, Schluessel geheim",
+       auth.DEFAULTS["raum"] == {"enabled": False, "groups": [], "model": "claude-haiku-5-5", "model_schwer": "claude-opus-5-5",
+                                 "api_key": "", "quota_day": 200, "quota_month_tokens": 0} and ("raum", "api_key") in auth.SECRET_FIELDS)
     snap = dict(auth.settings(fresh=True).get("raum") or {})
     try:
         auth.save_setting("raum", dict(auth.DEFAULTS["raum"]), clear=("api_key",))
@@ -747,22 +747,25 @@ def admin_cfg():
         s, _, html = req("GET", "/settings/ai", {"Cookie": acook}, base=AD)
         ok(f"Admin: Abschnitt Raumdisplay-KI in KI-Assistent ({s})", s == 200 and 'id="raumdisplay"' in html and "Raumdisplay-KI" in html)
         form = urllib.parse.urlencode({"csrf": csrf, "enabled": "1", "groups": "rd-kueche, rd-flur", "model": "claude-haiku-5-5",
-                                       "api_key": "rd-geheimer-test-schluessel", "quota_day": "150", "quota_month_tokens": "500000"})
+                                       "api_key": "rd-geheimer-test-schluessel", "quota_day": "150", "quota_month_tokens": "500000",
+                                       "model_schwer": "mein-starkes-modell"})
         s, hd, _ = req("POST", "/settings/ai/raum", {"Cookie": acook, "Content-Type": "application/x-www-form-urlencoded"}, form, base=AD)
         cur = auth.settings(fresh=True)["raum"]
         ok(f"Admin speichert 'raum' ({s}, {hd.get('location')})", s == 303 and cur["enabled"] is True and cur["groups"] == ["rd-kueche", "rd-flur"]
-           and cur["quota_day"] == 150 and cur["quota_month_tokens"] == 500000 and cur["api_key"] == "rd-geheimer-test-schluessel", cur)
+           and cur["quota_day"] == 150 and cur["quota_month_tokens"] == 500000 and cur["api_key"] == "rd-geheimer-test-schluessel"
+           and cur["model_schwer"] == "mein-starkes-modell", cur)
         with connect() as c:
             rawv = c.execute("SELECT v FROM setting WHERE k='raum'").fetchone()[0]
         ok("... Schluessel in der DB verschluesselt", "rd-geheimer-test-schluessel" not in rawv and '"enc:' in rawv)
         s, _, html = req("GET", "/settings/ai", {"Cookie": acook}, base=AD)
         ok("... Schluessel nie in der Seite, nur 'gespeichert'", s == 200 and "rd-geheimer-test-schluessel" not in html and "gespeichert ✓" in html)
+        ok("... Feld 'Modell für schwere Fragen' mit dem gespeicherten Wert (3260)", 'name="model_schwer"' in html and "mein-starkes-modell" in html)
         form = urllib.parse.urlencode({"csrf": csrf, "enabled": "1", "groups": "", "model": "", "api_key": "", "quota_day": "", "quota_month_tokens": "x"})
         req("POST", "/settings/ai/raum", {"Cookie": acook, "Content-Type": "application/x-www-form-urlencoded"}, form, base=AD)
         cur = auth.settings(fresh=True)["raum"]
-        ok(f"... leeres Schluesselfeld behaelt, leere Zahlen behalten, leeres Modell = Standard ({cur['quota_day']}, {cur['model']})",
+        ok(f"... leeres Schluesselfeld behaelt, leere Zahlen behalten, leeres Modell = Standard, leeres Modell für schwere Fragen = aus ({cur['quota_day']}, {cur['model']})",
            cur["api_key"] == "rd-geheimer-test-schluessel" and cur["quota_day"] == 150 and cur["quota_month_tokens"] == 500000
-           and cur["model"] == "claude-haiku-5-5" and cur["groups"] == [], cur)
+           and cur["model"] == "claude-haiku-5-5" and cur["groups"] == [] and cur["model_schwer"] == "", cur)
         form = urllib.parse.urlencode({"csrf": csrf, "clear_key": "1", "api_key": "neu"})
         req("POST", "/settings/ai/raum", {"Cookie": acook, "Content-Type": "application/x-www-form-urlencoded"}, form, base=AD)
         cur = auth.settings(fresh=True)["raum"]

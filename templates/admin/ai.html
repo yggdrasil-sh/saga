@@ -149,6 +149,7 @@
     {{ check(_('Raumdisplays erlauben'), 'enabled', rd.enabled, _('Standard: aus. Ohne Haken kann niemand ein Display koppeln. Gekoppelte Displays ruhen ohne Haken oder ohne passende Gruppe und laufen danach ohne neue Einrichtung weiter.')) }}
     {{ field(_('Nur für diese Gruppen'), 'groups', rd.groups_text, max=1000, hint=_('Komma-getrennt, z. B. saga-ki – leer = alle Konten')) }}
     {{ field(_('Modell'), 'model', rd.model, max=100, ph='claude-haiku-5-5') }}
+    {{ field(_('Modell für schwere Fragen'), 'model_schwer', rd.model_schwer, max=100, ph='claude-opus-5-5', hint=_('Das Modell oben reicht schwierige Fragen (Rechnen in mehreren Schritten, Abwägen, längere Erklärungen) hierher weiter. Das dauert länger und kostet mehr; ein Echo sagt solange „Moment, da denk ich kurz nach.“ Leer = aus.')) }}
     {{ field(_('API-Schlüssel'), 'api_key', '', max=500, secret=true, hint=(_('gespeichert ✓ – leer lassen = behalten') if rd.has_key else _('Eigener Anthropic-Schlüssel nur für Raumdisplays (getrennt vom KI-Assistenten oben).'))) }}
     {% if rd.has_key %}{{ check(_('Gespeicherten Schlüssel löschen'), 'clear_key', false) }}{% endif %}
     {{ field(_('Anfragen je Person und Tag'), 'quota_day', rd.quota_day, type='number', max=6, hint=_('0 = unbegrenzt')) }}

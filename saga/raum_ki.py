@@ -153,6 +153,9 @@ MAX_TOKENS = 2048                           # Denken zaehlt mit; Laenge der Antw
 MAX_TOKENS_KARTE = 3072                     # 3053: mit Werkzeug nachlesen (ein ganzes Rezept passt sicher hinein)
 TIMEOUT_S, CONNECT_S, RETRIES = 20.0, 5.0, 1     # TIMEOUT_S: seit 3260 (Strom) die Lesefrist zwischen zwei Stuecken
 GESAMT_S = 45.0                             # ganze Anfrage (alle Runden)
+MODELL_SCHWER = "claude-opus-5-5"           # 3260 Router: Standard fuer Admin "raum".model_schwer ("" = aus)
+EFFORT_SCHWER = "medium"                    # ... dessen Runden: schwere Fragen sind der Grund fuers Weiterreichen (Standard von Opus 5.5)
+MAX_TOKENS_SCHWER = 4096                    # ... Denken zaehlt mit
 HA_RESERVE_S = 10.0                         # Pruefung 2962: so viel von GESAMT_S bleibt nach HA fuer die letzte Modellrunde
 RUNDEN_MAX = 5                              # Modellaufrufe je Anfrage (= hoechstens 4 Werkzeug-Runden)
 WERKZEUGE_MAX = 12                          # Werkzeugaufrufe je Anfrage
@@ -536,6 +539,7 @@ Werkzeuge:
 - Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um. Gibt es timer_liste und timer_stopp, liest bzw. stoppst du damit die laufenden Timer.
 - Steht im Kontext "bildschirm": false, ist das Gerät ein Lautsprecher ohne Bildschirm: Sag nie, dass du etwas anzeigst, und lies Inhalte knapp vor.
 - Gibt es das Werkzeug nachlesen und fragt die Person nach einem Rezept, einer Zutatenliste oder einer Anleitung in mehreren Schritten, schreibst du den vollständigen Inhalt mit nachlesen auf das Display (in der Sprache aus dem Kontext). Danach sagst du nur einen kurzen Satz, zum Beispiel: Hier ist das Rezept für Pfannkuchen, ich zeige es dir an. Lies Zutaten und Schritte nicht vor. Für kurze Antworten wie Uhrzeit, Timer, Bestätigungen oder einzelne Fakten nutzt du nachlesen nicht.
+- Gibt es das Werkzeug schwere_frage, rufst du es auf, wenn eine Frage gründliches Nachdenken braucht: mehrere Rechenschritte („Wie viel Zinsen zahle ich bei 200.000 Euro über 15 Jahre mit 3,5 Prozent?“), Abwägen und Beraten („Lohnt sich für uns eine Wärmepumpe oder eine Pelletheizung?“) oder eine Erklärung in mehreren Schritten („Wie funktioniert eine Steuererklärung mit Kindern?“). Dann antwortet ein stärkeres Modell. Nicht für Listen, Termine, Timer, Aktionen im Haus, Musik, Uhrzeit, Smalltalk oder kurze Fakten („Wie hoch ist die Zugspitze?“). Ruf schwere_frage allein auf und sag vorher nichts. Meldet schwere_frage ok, beantwortest du die Frage selbst und rufst es nicht noch einmal auf.
 - Termine kannst du nur lesen, nicht anlegen, verschieben oder löschen. Du siehst nur die nächsten sieben Tage.
 - Manche Listen haben Rubriken (Feld "rubriken" im Kontext). Fügst du dort etwas hinzu, wähl als rubrik die passende Rubrik genau mit ihrem Namen aus dem Kontext; passt keine, lass rubrik leer.
 - Meldet ein Werkzeug einen Fehler, sag kurz, was nicht ging. Rate keine Inhalte.
@@ -603,8 +607,12 @@ TOOLS["spielen"] = _tool("spielen", "Spielt Musik, ein Album, eine Playlist, ein
 TOOLS["timer_liste"] = _tool("timer_liste", "Liest die laufenden Timer dieses Geräts mit Restzeit.", {})
 TOOLS["timer_stopp"] = _tool("timer_stopp", "Stoppt laufende Timer dieses Geräts.",
                              {"name": {"type": "string", "description": "Name des Timers genau wie bei timer_liste; leer = alle"}})
+# 3260 Router: Haiku reicht schwierige Fragen weiter - danach laufen die Runden derselben Anfrage mit dem Modell fuer schwere
+# Fragen (gleiche Nachrichten, gleiche Werkzeuge; nur angeboten, wenn der Admin eins eingetragen hat)
+TOOLS["schwere_frage"] = _tool("schwere_frage", "Gibt eine schwierige Frage an ein stärkeres Modell weiter (gründliches Nachdenken, "
+                                                "mehrere Schritte). Nie für Listen, Termine, Timer, Aktionen oder kurze Fakten.", {})
 TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "timer_liste", "timer_stopp", "ha_aktion",
-              "ha_anzeige", "medien", "spielen", "nachlesen")
+              "ha_anzeige", "medien", "spielen", "schwere_frage", "nachlesen")
 TOOLS = {k: _sortiert(v) for k, v in TOOLS.items()}
 # 3044: dieselbe Funktion mit Rubrik - nur angeboten, wenn eine beschreibbare Checklisten-Seite freigegeben ist (strict:
 # alle Felder Pflicht, fuer Datenbank-Listen leer)
@@ -667,10 +675,13 @@ def _ha_an(uid):
         return False
 
 
-def werkzeuge(lg, nachlesen=False, echo=False):
+def werkzeuge(lg, nachlesen=False, echo=False, schwer=False):
     """Werkzeugliste in fester Reihenfolge - nur, was die Lage erlaubt. nachlesen (3053): nur, wenn das Display die Karte
-    zeigen kann ("kann": ["nachlesen"] in der Anfrage). echo (3258): Echo-Dot - Saga haelt die Timer, dazu timer_liste/stopp."""
+    zeigen kann ("kann": ["nachlesen"] in der Anfrage). echo (3258): Echo-Dot - Saga haelt die Timer, dazu timer_liste/stopp.
+    schwer (3260): ein Modell fuer schwere Fragen ist eingetragen -> schwere_frage."""
     an = {"timer"} | ({"nachlesen"} if nachlesen else set()) | ({"timer_liste", "timer_stopp"} if echo and TIMER is not None else set())
+    if schwer:
+        an.add("schwere_frage")
     if lg["listen"]:
         an.add("liste_lesen")
         if any(x["bearbeiten"] for x in lg["listen"]):
@@ -1160,7 +1171,16 @@ def w_timer_stopp(dev, lg, inp, st):
     return {"ok": True, "gestoppt": n}
 
 
-WERKZEUGE = {"liste_lesen": w_liste_lesen, "liste_hinzufuegen": w_liste_hinzufuegen, "liste_abhaken": w_liste_abhaken,
+def w_schwere_frage(dev, lg, inp, st):
+    """3260 Router: ab der naechsten Runde antwortet das Modell fuer schwere Fragen (st["schwer"]). Ein zweiter Aufruf
+    (das starke Modell selbst) ist ein Fehler mit kurzem Hinweis."""
+    if st.get("schwer"):
+        raise _Fehler("Du beantwortest die Frage schon selbst. Antworte jetzt direkt.")
+    st["schwer"] = True
+    return {"ok": True}
+
+
+WERKZEUGE = {"schwere_frage": w_schwere_frage, "liste_lesen": w_liste_lesen, "liste_hinzufuegen": w_liste_hinzufuegen, "liste_abhaken": w_liste_abhaken,
              "termine": w_termine, "timer": w_timer, "ha_aktion": w_ha_aktion, "ha_anzeige": w_ha_anzeige, "medien": w_medien,
              "spielen": w_spielen, "nachlesen": w_nachlesen, "timer_liste": w_timer_liste, "timer_stopp": w_timer_stopp}
 
@@ -1340,6 +1360,14 @@ def tokens_buchen(uid, day, usage):
 
 
 # --- Modell-Client ---------------------------------------------------------------------------------------------------
+def modell_schwer(cfg, model):
+    """3260 Router: Modell fuer schwere Fragen aus der Admin-Einstellung (fehlt sie: MODELL_SCHWER; "" = aus; gleich dem
+    Hauptmodell = aus)."""
+    v = cfg.get("model_schwer", MODELL_SCHWER)
+    v = _line(v, 100) if isinstance(v, str) else ""
+    return v if v and v != model else ""
+
+
 def basis_url():
     """Produktiv API_URL; nur Tests: SAGA_RAUM_KI_TEST_URL, wenn sie auf eine Loopback-Adresse zeigt."""
     u = os.environ.get(TEST_URL_ENV, "")
@@ -1704,14 +1732,17 @@ def _kontingent_leer(grund, sprache):
                           "sprache": sprache})
 
 
-def _zeiten(dev, weg, art, t_an, runden=None, ha=None):
-    """3145: Messpunkte einer Sprach-Anfrage ins Log - nur Weg, Art und Millisekunden, nie Text oder Namen."""
+def _zeiten(dev, weg, art, t_an, runden=None, ha=None, schwer=False):
+    """3145: Messpunkte einer Sprach-Anfrage ins Log - nur Weg, Art und Millisekunden, nie Text oder Namen. schwer (3260):
+    das Modell fuer schwere Fragen hat geantwortet."""
     ms = lambda x: int(x * 1000)                # noqa: E731
     teile = [f"weg={weg}", f"art={art or '-'}", f"gesamt={ms(time.monotonic() - t_an)}ms"]
     if runden:
         teile.append("modell=" + "+".join(f"{ms(x)}" for x in runden) + "ms")
     if ha:
         teile.append("ha=" + "+".join(f"{ms(x)}" for x in ha) + "ms")
+    if schwer:
+        teile.append("schwer=1")
     print(f"raum_ki: Display {dev['id']} Zeiten " + " ".join(teile), flush=True)
 
 
@@ -1759,7 +1790,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
             dev = dict(dev, einstellungen=e)
         gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
         lg = await run_in_threadpool(lage, dev)
-        tools = werkzeuge(lg, nachlesen, echo=dev.get("art") == "echo")
+        schwer_modell = modell_schwer(cfg, model)
+        tools = werkzeuge(lg, nachlesen, echo=dev.get("art") == "echo", schwer=bool(schwer_modell))
         angeboten = {x["name"] for x in tools}
         rid = secrets.token_hex(4)
         # Namen geteilter Listen (von anderen Personen) stehen im Kontext - zaehlt fuer ha_aktion wie gelesene Daten
@@ -1787,11 +1819,20 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                 # N3 (Pruefung 2961): wait_for macht GESAMT_S zur harten Grenze, auch ueber die Wiederholung des SDK hinweg.
                 # 3260: immer als Strom (gleiche Anfrage, gleiche fertige Nachricht) - fuer die Messung je Runde
                 mess, t_r = _mess_neu(), time.monotonic()
-                kw = dict(model=model, max_tokens=MAX_TOKENS_KARTE if nachlesen else MAX_TOKENS, system=system, tools=tools,
-                          messages=verlauf + neu, output_config={"effort": "low"}, timeout=min(TIMEOUT_S, rest))
+                if st.get("schwer"):
+                    # 3260 Router: Modell fuer schwere Fragen, gleiche Nachrichten und Werkzeuge (Cache-Prefix und thinking-
+                    # Bloecke bleiben gueltig - Opus 5.5 liest die von Haiku 5.5). Lesefrist = Restzeit: bei langem Denken
+                    # kann der Strom laenger still sein als TIMEOUT_S
+                    modell_r = schwer_modell
+                    kw = dict(model=modell_r, max_tokens=MAX_TOKENS_SCHWER, system=system, tools=tools, messages=verlauf + neu,
+                              output_config={"effort": EFFORT_SCHWER}, timeout=rest)
+                else:
+                    modell_r = model
+                    kw = dict(model=model, max_tokens=MAX_TOKENS_KARTE if nachlesen else MAX_TOKENS, system=system, tools=tools,
+                              messages=verlauf + neu, output_config={"effort": "low"}, timeout=min(TIMEOUT_S, rest))
                 saetze = _Saetze(bei_satz) if bei_satz is not None else None
                 resp = await asyncio.wait_for(_runde(client, kw, mess, saetze), timeout=rest)
-                _runde_log(dev["id"], runde + 1, model, time.monotonic() - t_r, mess, resp)
+                _runde_log(dev["id"], runde + 1, modell_r, time.monotonic() - t_r, mess, resp)
                 mess = None
                 t_runden.append(UHR() - t0 - sum(t_runden) - sum(t_ha))
                 antworten += 1
@@ -1816,8 +1857,15 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                     neu.append({"role": "assistant", "content": content})
                     st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
                     t_w = UHR()
+                    vorher_schwer = bool(st.get("schwer"))
                     ergebnisse = await run_in_threadpool(ausfuehren, dev, lg, angeboten, calls, st)
                     t_ha.append(UHR() - t_w)
+                    if st.get("schwer") and not vorher_schwer and bei_satz is not None:
+                        # 3260: Echo - Fuellsatz sofort, waehrend das starke Modell nachdenkt (das Display zeigt nur sein Warten)
+                        try:
+                            bei_satz(_in_sprache(sprache, lambda: t("Moment, da denk ich kurz nach.")), fuell=True)
+                        except Exception as ex:  # noqa: BLE001
+                            print(f"raum_ki: Fuellsatz {_fehlerort(ex)}", flush=True)
                     st["gelesen_je"] = st["gelesen_je"] or st["gelesen"]
                     neu.append({"role": "user", "content": ergebnisse})
                     kurz = _in_sprache(sprache, lambda: _ha_kurz(lg, ha_absicht, calls, ergebnisse, text))
@@ -1842,7 +1890,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
         grund = _grund(ex) if not isinstance(ex, TimeoutError) else "zeit"
         status = getattr(ex, "status_code", None)
         if mess is not None:                    # 3260: auch die gescheiterte Runde (Versuche, Status, bis wohin sie kam)
-            _runde_log(dev["id"], antworten + 1, model, time.monotonic() - t_r, mess)
+            _runde_log(dev["id"], antworten + 1, schwer_modell if st.get("schwer") else model, time.monotonic() - t_r, mess)
         if eigen and grund in ("anmeldung", "schluessel", "abrechnung"):
             was = {"schluessel": "ohne Workspace", "abrechnung": "ohne Guthaben bzw. Ausgabengrenze erreicht"}.get(grund, "abgelehnt")
             print(f"raum_ki: Display {dev['id']} eigener Schluessel des Besitzers {was}"
@@ -1865,7 +1913,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
             else:
                 await run_in_threadpool(kontingent_zurueck, uid, day)
         return _antwort(502, _fehler_antwort(grund, quelle, sprache, st["karten"], st["aktionen"], gid))
-    _zeiten(dev, "ki", (ha_absicht or {}).get("art"), t_an, t_runden, t_ha)
+    _zeiten(dev, "ki", (ha_absicht or {}).get("art"), t_an, t_runden, t_ha, schwer=bool(st.get("schwer")))
     # 3045: "ki" = eine echte Modellantwort (nicht Schnellweg, nicht Standardsatz bei refusal/runden/leer ohne Ergebnis);
     # nur dann hoert das Display im Folgemodus weiter zu
     ki = ende in ("ok", "lang") or (ende == "leer" and bool(st["karten"] or st["aktionen"]))

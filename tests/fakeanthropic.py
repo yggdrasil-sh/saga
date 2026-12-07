@@ -18,7 +18,7 @@ thinking-Block), "tokens_s" (Text-Tokens je Sekunde, ein Token = 4 Zeichen; Stan
 vielen Zeichen Text ein error-Ereignis (overloaded_error) mitten im Strom, danach Ende. Ohne "stream" wartet die Attrappe
 dieselbe Zeit am Stueck (Vergleich mit dem Stand vor 3260).
 Jede Anfrage wird GEPRUEFT (Verstoesse in GET /_fehler, mit Nummer der Anfrage):
-  - model gesetzt; output_config == {"effort": "low"}; kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
+  - model gesetzt; output_config == {"effort": "low"} (Haiku; sonst "medium" - Router 3260); kein "thinking" (Haiku 5.5 denkt adaptiv, budget_tokens -> 400);
     tool_choice fehlt oder auto; max_tokens >= 1024; anthropic-version == VERSION; Schluessel stimmt (sonst 401); genau
     EIN Zugang (nie x-api-key und Authorization zugleich, 3004); keine temperature/top_p/top_k (2026-10-21: immer 400)
   - tools: strict true auf oberster Ebene, input_schema object mit additionalProperties false und required = alle
@@ -85,7 +85,9 @@ def pruefen(body, hdr):
     f = []
     if not isinstance(body.get("model"), str) or not body["model"]:
         f.append("model fehlt")
-    if body.get("output_config") != {"effort": "low"}:
+    # 3260 Router: das Modell fuer schwere Fragen (kein Haiku) laeuft mit effort medium
+    soll = {"effort": "low"} if "haiku" in str(body.get("model")) else {"effort": "medium"}
+    if body.get("output_config") != soll:
         f.append(f"output_config {body.get('output_config')!r}")
     if "thinking" in body:
         f.append(f"thinking gesetzt {body['thinking']!r}")
