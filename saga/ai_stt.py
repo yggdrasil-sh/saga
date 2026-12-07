@@ -691,6 +691,59 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None):
         free(uid, slot, dev)
 
 
+async def aus_bytes(uid, data, fmt, lang, c, tag="", pruefe=None, dev=None):
+    """3256 (Echo-Dots, saga/echo_sprache.py): wie durchreichen, aber mit fertigem Ton im Speicher (er kommt ueber die
+    ESPHome-Verbindung, nicht als HTTP-Koerper) -> (status, dict) mit {text, dur, lang, cut} bzw. {code, ...}. Dieselben
+    Grenzen je uid/Server und je Geraet (take/free), check_audio, blocked_now, pruefe direkt vor dem Senden, send,
+    clean_text, Messwert. Ton und Text nie im Log; der Puffer wird am Ende ueberschrieben."""
+    if fmt not in ("wav", "ogg"):
+        return 400, {"code": "format"}
+    if len(data) > MAX_BYTES:
+        return 413, {"code": "too_big"}
+    slot = take(uid, dev)
+    if isinstance(slot, tuple):
+        code, ra = slot
+        return {"rate": 429, "busy": 409, "full": 503}[code], {"code": code, "retry_after": ra}
+    buf = bytearray(data)
+    t0 = time.perf_counter()
+    try:
+        try:
+            secs = check_audio(buf, fmt, c)
+        except Bad as ex:
+            return 400, {"code": ex.code}
+        c = cfg()
+        if blocked_now(c):
+            print(f"stt: 502 blocked (Ziel nicht erlaubt, nichts gesendet){tag}", flush=True)
+            return 502, {"code": "blocked"}
+        if pruefe is not None:
+            r = pruefe(c)
+            if asyncio.iscoroutine(r):
+                r = await r
+            if r is not None:
+                print(f"stt: Pruefung des Aufrufers (nichts gesendet){tag}", flush=True)
+                return 403, {"code": str(r)}
+        kb = round(len(buf) / 1024)
+        note_sent(uid)
+        try:
+            raw = await asyncio.to_thread(send, c, bytes(buf), fmt, lang)
+        except Fail as ex:
+            st = {"blocked": 502, "timeout": 504}.get(ex.code, 502)
+            print(f"stt: {st} {ex.code}{' ' + str(ex.status) if ex.status else ''} {secs:.1f} s {kb} KB "
+                  f"{int((time.perf_counter() - t0) * 1000)} ms{tag}", flush=True)
+            return st, {"code": ex.code}
+        text, cut = clean_text(raw)
+        raw = None
+        print(f"stt: 200 {secs:.1f} s {kb} KB {int((time.perf_counter() - t0) * 1000)} ms{tag}", flush=True)
+        await asyncio.to_thread(_measure, uid, text, secs)
+        return 200, {"text": text, "dur": round(secs, 1), "lang": lang, "cut": cut}
+    except Exception as ex:  # noqa: BLE001 - nie Inhalte loggen
+        print(f"stt: 500 {type(ex).__name__}{tag}", flush=True)
+        return 500, {"code": "upstream"}
+    finally:
+        buf[:] = bytes(len(buf))
+        free(uid, slot, dev)
+
+
 # --- Admin (JSON auf dem Admin-Port, admin.py /api/ai/stt*) ---------------------------------------------------------------
 def admin_view():
     c = cfg()

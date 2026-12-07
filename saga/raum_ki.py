@@ -521,7 +521,8 @@ Werkzeuge:
 - Werte aus dem Haus (zum Beispiel Temperatur) liest du mit ha_anzeige, nur für Anzeigen aus dem Kontext.
 - Mit medien steuerst du die Wiedergabe der Player aus dem Kontext (Feld "player"): pausieren, weiter, nächster oder vorheriger Titel, lauter, leiser. Nenne player nur, wenn die Person einen Player nennt, sonst lass es leer: Saga nimmt dann den Player, der gerade spielt (bei weiter den pausierten). Meldet das Werkzeug mehrere mögliche Player, frag kurz, welchen die Person meint.
 - Mit spielen startest du Musik, ein Album, eine Playlist, einen Titel oder eine Hörspiel-Folge, nur auf ausdrücklichen Wunsch. suche ist der Name wie gesagt, art nur, wenn die Person sie nennt, folge bei „eine Folge von …“. Nenne player nur, wenn die Person einen Player oder Raum nennt. Fragt das Werkzeug nach dem Ort (mehrere Player) und die Person antwortet nur mit dem Ort, ruf spielen mit derselben suche aus dem Gespräch und diesem player noch einmal auf. Gefunden wird nur, was in der Bibliothek steht: Melde einen Fehler ehrlich und rate keine Titel.
-- Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um.
+- Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um. Gibt es timer_liste und timer_stopp, liest bzw. stoppst du damit die laufenden Timer.
+- Steht im Kontext "bildschirm": false, ist das Gerät ein Lautsprecher ohne Bildschirm: Sag nie, dass du etwas anzeigst, und lies Inhalte knapp vor.
 - Gibt es das Werkzeug nachlesen und fragt die Person nach einem Rezept, einer Zutatenliste oder einer Anleitung in mehreren Schritten, schreibst du den vollständigen Inhalt mit nachlesen auf das Display (in der Sprache aus dem Kontext). Danach sagst du nur einen kurzen Satz, zum Beispiel: Hier ist das Rezept für Pfannkuchen, ich zeige es dir an. Lies Zutaten und Schritte nicht vor. Für kurze Antworten wie Uhrzeit, Timer, Bestätigungen oder einzelne Fakten nutzt du nachlesen nicht.
 - Termine kannst du nur lesen, nicht anlegen, verschieben oder löschen. Du siehst nur die nächsten sieben Tage.
 - Manche Listen haben Rubriken (Feld "rubriken" im Kontext). Fügst du dort etwas hinzu, wähl als rubrik die passende Rubrik genau mit ihrem Namen aus dem Kontext; passt keine, lass rubrik leer.
@@ -583,8 +584,12 @@ TOOLS["spielen"] = _tool("spielen", "Spielt Musik, ein Album, eine Playlist, ein
                           "folge": {"type": "boolean", "description": "true bei „eine Folge von X“ oder „ein Hörspiel von X“ (suche = X)"},
                           "player": {"type": "string", "description": "Name des Players oder Raum genau wie im Kontext, nur wenn die "
                                                                       "Person einen nennt; sonst leer"}})
-TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "ha_aktion", "ha_anzeige", "medien", "spielen",
-              "nachlesen")
+# 3258: nur fuer Echo-Dots (art "echo", Saga haelt deren Timer - saga/echo_timer.py haengt sich in TIMER ein)
+TOOLS["timer_liste"] = _tool("timer_liste", "Liest die laufenden Timer dieses Geräts mit Restzeit.", {})
+TOOLS["timer_stopp"] = _tool("timer_stopp", "Stoppt laufende Timer dieses Geräts.",
+                             {"name": {"type": "string", "description": "Name des Timers genau wie bei timer_liste; leer = alle"}})
+TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "timer_liste", "timer_stopp", "ha_aktion",
+              "ha_anzeige", "medien", "spielen", "nachlesen")
 TOOLS = {k: _sortiert(v) for k, v in TOOLS.items()}
 # 3044: dieselbe Funktion mit Rubrik - nur angeboten, wenn eine beschreibbare Checklisten-Seite freigegeben ist (strict:
 # alle Felder Pflicht, fuer Datenbank-Listen leer)
@@ -647,10 +652,10 @@ def _ha_an(uid):
         return False
 
 
-def werkzeuge(lg, nachlesen=False):
+def werkzeuge(lg, nachlesen=False, echo=False):
     """Werkzeugliste in fester Reihenfolge - nur, was die Lage erlaubt. nachlesen (3053): nur, wenn das Display die Karte
-    zeigen kann ("kann": ["nachlesen"] in der Anfrage)."""
-    an = {"timer"} | ({"nachlesen"} if nachlesen else set())
+    zeigen kann ("kann": ["nachlesen"] in der Anfrage). echo (3258): Echo-Dot - Saga haelt die Timer, dazu timer_liste/stopp."""
+    an = {"timer"} | ({"nachlesen"} if nachlesen else set()) | ({"timer_liste", "timer_stopp"} if echo and TIMER is not None else set())
     if lg["listen"]:
         an.add("liste_lesen")
         if any(x["bearbeiten"] for x in lg["listen"]):
@@ -690,7 +695,8 @@ def kontext(dev, lg, sprache, rid):
                    for x in lg["listen"]],
         "kalender": lg["kalender"], "aktionen": [{"name": x["name"], "wirkung": ha_wirkung(x["dienst"])} for x in lg["aktionen"]],
         **({"anzeigen": [x["name"] for x in lg["anzeigen"]]} if lg.get("anzeigen") else {}),
-        **({"player": [x["name"] for x in lg["medien"]]} if lg.get("medien") else {})})
+        **({"player": [x["name"] for x in lg["medien"]]} if lg.get("medien") else {}),
+        **({"bildschirm": False} if dev.get("art") == "echo" else {})})
 
 
 # --- Werkzeuge ausfuehren (synchron, im Threadpool) -------------------------------------------------------------------
@@ -860,7 +866,8 @@ def w_timer(dev, lg, inp, st):
     sek = inp.get("sekunden")
     if isinstance(sek, bool) or not isinstance(sek, int) or not 0 < sek <= TIMER_MAX_S:
         raise _Fehler("Ein Timer geht von 1 Sekunde bis 24 Stunden.")
-    if sum(1 for a in st["aktionen"] if a.get("art") == "timer") >= 3:
+    schon = TIMER.anzahl(dev["id"]) if dev.get("art") == "echo" and TIMER is not None else 0   # 3258: Saga haelt sie
+    if schon + sum(1 for a in st["aktionen"] if a.get("art") == "timer") >= 3:
         raise _Fehler("Höchstens drei Timer auf einmal.")
     st["aktionen"].append({"art": "timer", "name": name, "sekunden": sek})
     return {"ok": True, "name": name, "sekunden": sek}
@@ -898,6 +905,7 @@ def _ha_rufen(dev, art, x, ende=None):
 
 
 MEDIEN = None                               # saga.raum_medien haengt sich hier ein (3051): .steuern(dev, befehl, name, ende) -> dict, .musik_merken
+TIMER = None                                # saga.echo_timer haengt sich hier ein (3258): .anzahl, .liste, .stoppen - nur Echo-Dots
 MUSIK = None                                # saga.raum_musik haengt sich hier ein (3051): .spielen(dev, anf, ende) -> dict mit "satz"
 
 
@@ -1093,9 +1101,25 @@ def w_spielen(dev, lg, inp, st):
     raise _Fehler(ha_fehlertext(r.get("grund")) if r.get("grund") else "Das hat gerade nicht geklappt.")
 
 
+def w_timer_liste(dev, lg, inp, st):
+    if TIMER is None or dev.get("art") != "echo":
+        raise _Fehler("Dieses Werkzeug gibt es hier nicht.")
+    xs = TIMER.liste(dev["id"])
+    return {"timer": [{"name": x["name"], "rest_sekunden": x["rest"]} for x in xs], "anzahl": len(xs)}
+
+
+def w_timer_stopp(dev, lg, inp, st):
+    if TIMER is None or dev.get("art") != "echo":
+        raise _Fehler("Dieses Werkzeug gibt es hier nicht.")
+    n = TIMER.stoppen(dev["id"], _line(inp.get("name"), TIMER_NAME_MAX))
+    if not n:
+        raise _Fehler("Kein laufender Timer mit diesem Namen.")
+    return {"ok": True, "gestoppt": n}
+
+
 WERKZEUGE = {"liste_lesen": w_liste_lesen, "liste_hinzufuegen": w_liste_hinzufuegen, "liste_abhaken": w_liste_abhaken,
              "termine": w_termine, "timer": w_timer, "ha_aktion": w_ha_aktion, "ha_anzeige": w_ha_anzeige, "medien": w_medien,
-             "spielen": w_spielen, "nachlesen": w_nachlesen}
+             "spielen": w_spielen, "nachlesen": w_nachlesen, "timer_liste": w_timer_liste, "timer_stopp": w_timer_stopp}
 
 
 def ausfuehren(dev, lg, angeboten, blocks, st):
@@ -1566,7 +1590,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
             dev = dict(dev, einstellungen=e)
         gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
         lg = await run_in_threadpool(lage, dev)
-        tools = werkzeuge(lg, nachlesen)
+        tools = werkzeuge(lg, nachlesen, echo=dev.get("art") == "echo")
         angeboten = {x["name"] for x in tools}
         rid = secrets.token_hex(4)
         # Namen geteilter Listen (von anderen Personen) stehen im Kontext - zaehlt fuer ha_aktion wie gelesene Daten

@@ -160,13 +160,14 @@ async def gate(conn: HTTPConnection):
 
 
 # --- Geraete -------------------------------------------------------------------------------------------------------
-_COLS = "id, uid, name, raum, pubkey, prefix, created, last_seen, app_version, gesperrt, einstellungen, sperrgrund"
+_COLS = "id, uid, name, raum, pubkey, prefix, created, last_seen, app_version, gesperrt, einstellungen, sperrgrund, art"
 
 
 def _row(r):
     return {"id": r[0], "uid": r[1], "name": r[2], "raum": r[3], "pubkey": r[4], "prefix": r[5], "created": r[6],
             "last_seen": r[7], "app_version": r[8], "gesperrt": bool(r[9]),
-            "einstellungen": r[10] if isinstance(r[10], dict) else {}, "sperrgrund": (r[11] or "") if r[9] else ""}
+            "einstellungen": r[10] if isinstance(r[10], dict) else {}, "sperrgrund": (r[11] or "") if r[9] else "",
+            "art": r[12] or "display"}                 # 3255: 'echo' = Echo-Dot am EchoMuse-Controller (saga/echo_geraete.py)
 
 
 # Standardname ohne Name und Raum (Kopplung, saga/raum_koppeln.py). Fest auf Deutsch, nie uebersetzt vergeben (3077).

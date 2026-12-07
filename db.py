@@ -1797,6 +1797,27 @@ CREATE TABLE IF NOT EXISTS mem_bezug (
 CREATE INDEX IF NOT EXISTS mem_bezug_uid ON mem_bezug (uid);
 SELECT 1 FROM mem_bezug LIMIT 0;
 """,
+    # 3255/3258 (Echo-Dots ueber den EchoMuse-Controller, saga/echo_geraete.py, saga/echo_timer.py): raum_device.art
+    # ('display' wie bisher | 'echo'); echo_geraet = Zuordnung Controller-Geraet (Seriennummer) -> Raumgeraet eines Kontos
+    # (raum_device_id UNIQUE, ohne Fremdschluessel wie mem_bezug: Rueckweg mit aelterem Backup; Aufraeumen ueber die Hooks
+    # von saga/raum.py und den Abgleich), esphome_port/firmware/zuletzt aus dem letzten Abgleich; echo_timer = Timer eines
+    # Echo-Geraets (ueberstehen Neustarts: ende = Zeitpunkt in Sekunden seit 1970, status laeuft|fertig|abgebrochen).
+    # Nur Zusaetze, beliebig oft ausfuehrbar; aeltere Versionen ignorieren Spalte und Tabellen.
+    54: """
+ALTER TABLE raum_device ADD COLUMN IF NOT EXISTS art TEXT NOT NULL DEFAULT 'display';
+CREATE TABLE IF NOT EXISTS echo_geraet (
+    controller_id TEXT PRIMARY KEY, raum_device_id BIGINT NOT NULL UNIQUE, uid TEXT NOT NULL,
+    esphome_port INTEGER, firmware TEXT NOT NULL DEFAULT '', zuletzt DOUBLE PRECISION, angelegt DOUBLE PRECISION NOT NULL);
+CREATE INDEX IF NOT EXISTS echo_geraet_uid ON echo_geraet (uid);
+CREATE TABLE IF NOT EXISTS echo_timer (
+    id TEXT PRIMARY KEY, raum_device_id BIGINT NOT NULL, uid TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+    sekunden INTEGER NOT NULL, ende DOUBLE PRECISION NOT NULL, status TEXT NOT NULL DEFAULT 'laeuft',
+    angelegt DOUBLE PRECISION NOT NULL, gemeldet DOUBLE PRECISION, CHECK (status IN ('laeuft', 'fertig', 'abgebrochen')));
+CREATE INDEX IF NOT EXISTS echo_timer_geraet ON echo_timer (raum_device_id, status);
+SELECT art FROM raum_device LIMIT 0;
+SELECT 1 FROM echo_geraet LIMIT 0;
+SELECT 1 FROM echo_timer LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

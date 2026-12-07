@@ -231,7 +231,7 @@
   }
 
   // --- Assistent: Name, Tonfall, Aktivierungswort, Sprache ------------------------------------------------------------
-  function assistent(box, did) {
+  function assistent(box, did, istEcho) {
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     box.textContent = T('Lädt …');
     Promise.all([api('GET', '/api/settings/raum/' + did + '/assistent'), api('GET', '/api/settings/raum/' + did + '/sprache'),
@@ -240,7 +240,9 @@
       api('GET', '/api/settings/raum/' + did + '/ducking'), api('GET', '/api/settings/raum/' + did + '/ducking_pause')]).then(function (r) {
       var a = r[0], s = r[1], th = r[2], fm = r[3], er = r[4], ru = r[5], he = r[6], du = r[7], dp = r[8];
       box.textContent = '';
-      box.appendChild(el('p', 'hk-hint', T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
+      box.appendChild(el('p', 'hk-hint', istEcho ? T('Name und Tonfall bestimmen, wie der Assistent antwortet. Das Aktivierungswort stellst du unter „Echo“ ein.')
+        : T('Name und Tonfall bestimmen, wie der Assistent antwortet; das Aktivierungswort erkennt das Display selbst.')));
+      var aus = istEcho ? el('div') : box;          // 3255: Echo-Dot (kein Bildschirm) - diese Felder bleiben unsichtbar, Werte unveraendert
       var pre = 'hk-rd-' + did + '-';
       var name = text(pre + 'an', a.name === a.standard_name ? '' : a.name, a.grenzen.name, a.standard_name);
       var ton = el('textarea', 'hk-in'); ton.id = pre + 'ton'; ton.rows = 2; ton.maxLength = a.grenzen.tonfall; ton.value = a.tonfall || '';
@@ -258,27 +260,27 @@
       name.addEventListener('input', function () { wake.placeholder = 'Hey ' + (name.value.trim() || a.standard_name); });
       box.appendChild(field(T('Name'), name));
       box.appendChild(field(T('Tonfall'), ton));
-      box.appendChild(field(T('Aktivierungswort'), wake));
-      box.appendChild(el('p', 'hk-hint', T('Das Display erkennt nur Aktivierungswörter, für die es ein trainiertes Modell hat (vorgesehen sind „Hey Saga“ und „Hey Marin“). Jedes andere Wort wird gespeichert, aber nicht erkannt.')));
+      aus.appendChild(field(T('Aktivierungswort'), wake));
+      aus.appendChild(el('p', 'hk-hint', T('Das Display erkennt nur Aktivierungswörter, für die es ein trainiertes Modell hat (vorgesehen sind „Hey Saga“ und „Hey Marin“). Jedes andere Wort wird gespeichert, aber nicht erkannt.')));
       box.appendChild(field(T('Sprache'), sel));
-      box.appendChild(field(T('Erscheinungsbild'), tsel));
+      aus.appendChild(field(T('Erscheinungsbild'), tsel));
       var rl = el('label', 'hk-avset-row'), rsw = el('input', 'hk-switch'); rsw.type = 'checkbox'; rsw.setAttribute('role', 'switch');   // 3039
       rsw.id = pre + 'ruhig'; rsw.checked = !!ru.ruhig; rl.htmlFor = rsw.id;
-      rl.appendChild(el('span', null, T('Bewegung reduzieren'))); rl.appendChild(rsw); box.appendChild(rl);
-      box.appendChild(el('p', 'hk-hint', T('Schaltet die Animationen des Erscheinungsbilds ab (Schimmer, Leuchten, Blütenblätter). Spart Strom und Rechenleistung auf schwachen Displays.')));
-      var hell = helligkeit(box, pre, he);                                   // 3054
+      rl.appendChild(el('span', null, T('Bewegung reduzieren'))); rl.appendChild(rsw); aus.appendChild(rl);
+      aus.appendChild(el('p', 'hk-hint', T('Schaltet die Animationen des Erscheinungsbilds ab (Schimmer, Leuchten, Blütenblätter). Spart Strom und Rechenleistung auf schwachen Displays.')));
+      var hell = helligkeit(aus, pre, he);                                   // 3054
       var esel = el('select', 'hk-in'); esel.id = pre + 'erledigt';       // 3044: wie lange abgehakte Punkte sichtbar bleiben
       var EO = [[0, T('Sofort ausblenden')], [15, T('15 Minuten')], [30, T('30 Minuten')], [60, T('1 Stunde')], [120, T('2 Stunden')],
         [240, T('4 Stunden')], [720, T('12 Stunden')], [1440, T('24 Stunden')]];
       if (!EO.some(function (x) { return x[0] === er.erledigt_min; })) EO.push([er.erledigt_min, er.erledigt_min + ' min']);
       EO.forEach(function (x) { var op = el('option', null, x[1]); op.value = x[0]; esel.appendChild(op); });
       esel.value = er.erledigt_min;
-      box.appendChild(field(T('Erledigte Punkte zeigen für'), esel));
-      box.appendChild(el('p', 'hk-hint', T('Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.')));
+      aus.appendChild(field(T('Erledigte Punkte zeigen für'), esel));
+      aus.appendChild(el('p', 'hk-hint', T('Abgehakte Punkte von Checklisten-Seiten bleiben so lange durchgestrichen sichtbar und verblassen dann. Die Seite selbst ändert sich dadurch nicht – nur „Abgehakte Punkte morgens aufräumen“ unter Freigaben verschiebt sie.')));
       var fl = el('label', 'hk-avset-row'), fsw = el('input', 'hk-switch'); fsw.type = 'checkbox'; fsw.setAttribute('role', 'switch');
       fsw.id = pre + 'folge'; fsw.checked = !!fm.folgemodus; fl.htmlFor = fsw.id;
-      fl.appendChild(el('span', null, T('Nach einer Antwort weiter zuhören'))); fl.appendChild(fsw); box.appendChild(fl);
-      box.appendChild(el('p', 'hk-hint', T('Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.')));
+      fl.appendChild(el('span', null, T('Nach einer Antwort weiter zuhören'))); fl.appendChild(fsw); aus.appendChild(fl);
+      aus.appendChild(el('p', 'hk-hint', T('Nach jeder Antwort der KI hört das Display etwa 5 Sekunden ohne Aktivierungswort weiter zu. Ein Ring zeigt die Zeit an. Nach Listen, Uhrzeit, Timern und Fehlern nicht.')));
       var dl = el('label', 'hk-avset-row'), dsw = el('input', 'hk-switch'); dsw.type = 'checkbox'; dsw.setAttribute('role', 'switch');   // 3051
       dsw.id = pre + 'ducking'; dsw.checked = !!du.ducking; dl.htmlFor = dsw.id;
       dl.appendChild(el('span', null, T('Musik beim Zuhören leiser stellen'))); dl.appendChild(dsw); box.appendChild(dl);
@@ -854,20 +856,23 @@
   }
 
   // --- ein Display -----------------------------------------------------------------------------------------------------
-  function card(dev, reload, first) {
+  function card(dev, reload, first, echoD) {
+    var istEcho = dev.art === 'echo' && !!window.HKEcho;                 // 3255: Echo-Dot am EchoMuse-Controller (static/echo.js)
+    var echoInfo = istEcho && echoD ? (echoD.geraete || []).filter(function (x) { return x.id === dev.id; })[0] : null;
     var c = el('article', 'hk-rd-card'); c.setAttribute('aria-label', dev.name);
     var head = el('div', 'hk-rd-head'), tt = el('div', 'hk-rd-title'), h = el('h4', null, dev.name), pill = el('span', 'hk-rd-pill');
     tt.appendChild(h); head.appendChild(tt); head.appendChild(pill); c.appendChild(head);
     var meta = el('dl', 'hk-rd-meta');
     function row(k) { var w = el('div'); w.appendChild(el('dt', null, k)); var dd = el('dd'); w.appendChild(dd); meta.appendChild(w); return dd; }
-    var ddRoom = row(T('Raum')), ddSeen = row(T('Zuletzt gesehen')), ddVer = row(T('App-Version'));
+    var ddRoom = row(T('Raum')), ddSeen = istEcho ? null : row(T('Zuletzt gesehen')), ddVer = row(istEcho ? T('Gerät') : T('App-Version'));
     c.appendChild(meta);
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
-    var act = actions(), lock = el('button', 'btn'), un = el('button', 'btn btn-danger', T('Entkoppeln'));
+    var act = actions(), lock = el('button', 'btn'), un = el('button', 'btn btn-danger', istEcho ? T('Entfernen') : T('Entkoppeln'));
     lock.type = 'button'; un.type = 'button'; act.appendChild(lock); act.appendChild(un); c.appendChild(act); c.appendChild(msg);
     function paint() {
       h.textContent = dev.name; c.setAttribute('aria-label', dev.name);
-      ddRoom.textContent = dev.raum || '–'; ddSeen.textContent = when(dev.last_seen); ddVer.textContent = dev.app_version || '–';
+      ddRoom.textContent = dev.raum || '–'; if (ddSeen) ddSeen.textContent = when(dev.last_seen);
+      ddVer.textContent = istEcho ? 'Echo-Dot' : (dev.app_version || '–');
       pill.textContent = dev.gesperrt ? T('Gesperrt') : T('Aktiv'); pill.className = 'hk-rd-pill ' + (dev.gesperrt ? 'off' : 'on');
       lock.textContent = dev.gesperrt ? T('Entsperren') : T('Sperren');
       pill.title = dev.gesperrt && dev.sperrgrund === 'abgemeldet' ? T('Gesperrt, weil alle Anmeldungen deines Kontos widerrufen wurden.') : '';
@@ -879,6 +884,10 @@
         function (e) { lock.disabled = false; status(msg, errText(e), 'err'); });
     });
     un.addEventListener('click', function () {
+      if (istEcho) {
+        window.HKEcho.entfernen(dev).then(function (weg) { if (weg) reload(); }, function (e) { status(msg, errText(e), 'err'); });
+        return;
+      }
       HK.ask({ title: T('Raumdisplay entkoppeln?'), danger: true, ok: T('Entkoppeln'),
                text: T('„{name}“ verliert sofort jeden Zugriff und muss neu gekoppelt werden, um es wieder zu benutzen.', { name: dev.name }) }).then(function (yes) {
         if (!yes) return;
@@ -899,18 +908,19 @@
       sv.addEventListener('click', function () {
         if (!rmI.value.trim() && !nmI.value.trim()) { status(m2, T('Bitte einen Raum angeben.'), 'err'); rmI.focus(); return; }
         sv.disabled = true; status(m2, '');
-        api('PATCH', '/api/settings/raum/' + dev.id, { name: nmI.value, raum: rmI.value }).then(function (x) {
-          dev = x; paint(); nmI.value = eigen(x); rmI.value = x.raum; nmI.placeholder = x.raum || ''; sv.disabled = false; status(m2, T('✓ Gespeichert'), 'ok');
+        api('PATCH', (istEcho ? '/api/settings/echo/' : '/api/settings/raum/') + dev.id, { name: nmI.value, raum: rmI.value }).then(function (x) {
+          dev = istEcho ? Object.assign(dev, { name: x.name, raum: x.raum }) : x; paint(); nmI.value = eigen(x); rmI.value = x.raum; nmI.placeholder = x.raum || ''; sv.disabled = false; status(m2, T('✓ Gespeichert'), 'ok');
         }, function (e) { sv.disabled = false; status(m2, errText(e), 'err'); });
       });
     });
     var fr = block(T('Freigaben'), first, function (b) { freigaben(b, dev.id); });
-    var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id); });
+    var as = block(T('Assistent'), false, function (b) { assistent(b, dev.id, istEcho); });
     var ho = block(T('Spracherkennung'), false, function (b) { hoeren(b, dev.id); });
     var sti = block(T('Stimme'), false, function (b) { stimme(b, dev.id); });
     var ha = block('Home Assistant', false, function (b) { haDisplay(b, dev.id); });
     var ly = block(T('Layout'), false, function (b) { layoutEditor(b, dev.id); });
-    [fr, as, ho, nm, sti, ha, ly].forEach(function (x) { c.appendChild(x.el); });
+    var ec = istEcho ? block('Echo', false, function (b) { window.HKEcho.karte(b, dev.id, echoInfo, echoD); }) : null;
+    (istEcho ? [ec, fr, as, ho, nm, sti, ha] : [fr, as, ho, nm, sti, ha, ly]).forEach(function (x) { c.appendChild(x.el); });
     return c;
   }
 
@@ -933,12 +943,14 @@
     var gen = 0;
     function load() {
       var my = ++gen;
-      return api('GET', '/api/settings/raum').then(function (d) {
+      return Promise.all([api('GET', '/api/settings/raum'), window.HKEcho ? window.HKEcho.laden() : null]).then(function (r) {
+        var d = r[0], echoD = r[1];
         if (my !== gen) return;
         if (!d.displays.length && !d.darf_koppeln) { sec.hidden = true; sec.classList.add('hk-set-off'); if (drop) drop('raumdisplay'); return; }
         box.textContent = '';
         if (!d.darf_koppeln) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Raumdisplays sind für dein Konto gerade nicht freigegeben (Admin). Die gekoppelten Displays arbeiten erst wieder, wenn er sie freigibt.')));
-        d.displays.forEach(function (x, i) { box.appendChild(card(x, load, i === 0)); });
+        d.displays.forEach(function (x, i) { box.appendChild(card(x, load, i === 0, echoD)); });
+        if (window.HKEcho) window.HKEcho.wartend(box, echoD, load);          // 3255: wartende Echo-Dots
         var kc = el('section', 'hk-rd-ki'); kc.setAttribute('aria-label', T('Sprachassistent')); box.appendChild(kc); konto(kc);
         var hc = el('section', 'hk-rd-hak'); hc.setAttribute('aria-label', 'Home Assistant'); box.appendChild(hc); haKonto(hc);
         if (!d.displays.length) box.appendChild(el('p', 'hk-hint', T('Noch kein Raumdisplay gekoppelt.')));

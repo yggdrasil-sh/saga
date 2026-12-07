@@ -340,7 +340,9 @@ def _ansicht(dev, d):
 
 def _displays(uid):
     with _db() as c:
-        rows = c.execute(f"SELECT {raum._COLS} FROM raum_device WHERE uid=? AND NOT gesperrt ORDER BY id", (uid,)).fetchall()
+        # 3255: nur Displays - ein Echo-Dot (art 'echo') ist kein Lautsprecher dieser Bruecke (Musik dort ueber Sendspin)
+        rows = c.execute(f"SELECT {raum._COLS} FROM raum_device WHERE uid=? AND NOT gesperrt AND art='display' ORDER BY id",
+                         (uid,)).fetchall()
     return [raum._row(r) for r in rows]
 
 

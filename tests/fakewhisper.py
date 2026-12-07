@@ -16,6 +16,7 @@ Verhalten nach Modellname:
   fake-wavonly   nur WAV (RIFF), sonst 400 wie whisper.cpp ohne ffmpeg
   fake-blank     200 {"text": " [BLANK_AUDIO]"}
   fake-long      200 mit 1 500 Zeichen Text (Server kuerzt auf 1 000, cut)
+  fake-text      200 mit dem Text aus POST /_text {"text"} (Echo-Reihe 3256: Saetze fuer den Schnellweg)
 Zaehler GET /_count {n, redirect}; GET /_last {model, language, response_format, temperature, filename, ctype, size, head,
 auth}; POST /_reset."""
 import json
@@ -26,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18296
 CANARY = "KANARIE-DIKTAT-K16"
-STATE = {"n": 0, "redirect": 0, "last": {}}
+STATE = {"n": 0, "redirect": 0, "last": {}, "text": ""}
 LOCK = threading.Lock()
 
 
@@ -89,7 +90,11 @@ class H(BaseHTTPRequestHandler):
         body = self.rfile.read(n) if n else b""
         if self.path == "/_reset":
             with LOCK:
-                STATE.update(n=0, redirect=0, last={})
+                STATE.update(n=0, redirect=0, last={}, text="")
+            return self._json(200, {"ok": True})
+        if self.path == "/_text":
+            with LOCK:
+                STATE["text"] = str(json.loads(body or b"{}").get("text") or "")
             return self._json(200, {"ok": True})
         if self.server.server_address[1] == PORT + 1:              # Ziel der Weiterleitung: darf nie erreicht werden
             with LOCK:
@@ -130,6 +135,9 @@ class H(BaseHTTPRequestHandler):
             return self._json(400, {"error": "failed to read audio"})
         if model == "fake-blank":
             return self._json(200, {"text": " [BLANK_AUDIO]"})
+        if model == "fake-text":
+            with LOCK:
+                return self._json(200, {"text": STATE["text"]})
         if model == "fake-long":
             return self._json(200, {"text": ("Wort " * 300).strip()})
         self._json(200, {"text": f" {lang}: Erinner mich Freitag an den Pavillon {CANARY}\x07 "})

@@ -782,8 +782,9 @@ RAUM_47_DDL = """CREATE TABLE IF NOT EXISTS raum_device (
     created DOUBLE PRECISION NOT NULL, last_seen DOUBLE PRECISION, app_version TEXT NOT NULL DEFAULT '',
     gesperrt BOOLEAN NOT NULL DEFAULT FALSE, einstellungen JSONB NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS raum_device_uid ON raum_device (uid);"""
-RAUM_COLS = ["id", "uid", "name", "raum", "pubkey", "token_hash", "prefix", "created", "last_seen", "app_version", "gesperrt",
-             "einstellungen", "sperrgrund"]
+RAUM_COLS = sorted(["id", "uid", "name", "raum", "pubkey", "token_hash", "prefix", "created", "last_seen", "app_version",
+                    "gesperrt", "einstellungen", "sperrgrund",
+                    "art"])                           # 3255 (Migration 54): Echo-Dots; Reihenfolge je nach Weg verschieden -> sortiert
 RAUM_IDX = ["raum_device_pkey", "raum_device_token_hash_key", "raum_device_uid"]
 _MIG_CODE = """import json, sys, db
 if len(sys.argv) > 1:
@@ -793,8 +794,8 @@ try:
 except db.SchemaTooNew:
     print(json.dumps("SchemaTooNew")); sys.exit(0)
 c = db.psycopg.connect(db.DATABASE_URL)
-cols = [r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_schema='public' "
-                                "AND table_name='raum_device' ORDER BY ordinal_position")]
+cols = sorted(r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_schema='public' "
+                                      "AND table_name='raum_device'"))
 idx = sorted(r[0] for r in c.execute("SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='raum_device'"))
 rows = [list(r) for r in c.execute("SELECT uid, name, gesperrt, sperrgrund FROM raum_device ORDER BY id")] if cols else None
 print(json.dumps([db.schema_version(c), cols, idx, rows]))

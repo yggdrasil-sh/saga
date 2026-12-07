@@ -20,6 +20,22 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Echo-Dots als Sprachassistent über den EchoMuse-Controller (3254–3259):** Saga verbindet sich mit einem
+  EchoMuse-Controller (ab 2.27) im eigenen Netz und wird zum Sprachassistenten von Echo-Dots mit EchoMuse-Firmware. Der
+  Admin trägt unter Einstellungen > KI > „Echo-Dots“ Adresse und ein Controller-Konto mit Admin-Rechten ein (Passwort
+  verschlüsselt, nie angezeigt, nie im Log; http nur ins eigene Netz, aufgelöste Adresse wird gemerkt). Personen, die
+  Raumdisplays koppeln dürfen, geben wartende Echos unter Einstellungen > Raumdisplays frei (oder übernehmen schon beim
+  Controller freigegebene). Ein Echo ist dann ein Raumgerät des Kontos (`art` echo) mit Freigaben, Assistent, Sperre und
+  Kontingent wie ein Display; dazu Lautstärke, Aktivierungswort, Schwelle, Weckton, Ducking und Sendspin beim Controller,
+  Kopplung bestätigen, Umbenennen (Label beim Controller) und Entfernen (auch beim Controller). Sprache: Saga hält je
+  freigegebenem Echo die ESPHome-Sprachverbindung (eigener Klartext-Codec `saga/echo_proto.py`, keine neue Abhängigkeit),
+  nimmt die Runde an, schickt sie an die eingerichtete Spracherkennung und die Raumdisplay-KI und liefert die Antwort als
+  einmalige WAV-Adresse (60 s, ElevenLabs mit dem Stimm-Schlüssel, sonst ein kurzer Hinweiston). Zugang wird je Runde
+  geprüft (Sperre, MFA, Spracherkennung aus). Timer hält Saga (überstehen Neustarts, höchstens drei je Echo, klingeln nach
+  einer Trennung nach); die KI bekommt für Echos zusätzlich `timer_liste` und `timer_stopp`. Neue Migration: Spalte
+  `raum_device.art`, Tabellen `echo_geraet` und `echo_timer` (nur Zusätze). „Wo bist du?“ (Echo aufleuchten lassen) kommt mit
+  EchoMuse 2.28. Tests: `tests/echo_proto.py`, `tests/echo.py` (gegen die Attrappe `tests/fakeechomuse.py`),
+  `tests/browser_echo.py`.
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`

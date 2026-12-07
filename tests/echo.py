@@ -1,0 +1,589 @@
+"""Echo-Dots am EchoMuse-Controller (Bugs-DB 3254 E1, 3255 E2, 3256 E3, 3257 E4, 3258 E5) gegen die Attrappe
+tests/fakeechomuse.py (startet diese Reihe im Prozess, Loopback) - dazu Diktat-Attrappe (tests/fakewhisper.py, Modell
+fake-text) und eine kleine ElevenLabs-Attrappe (SAGA_ELEVENLABS_URL=http://127.0.0.1:18299, innen.sh setzt es).
+
+Prueft:
+- E1 Einrichtung (im Prozess): Passwort nur verschluesselt (enc:), nie im Log; http zu oeffentlicher Adresse abgelehnt;
+  neue Adresse ohne neues Passwort loescht es; falsches Passwort -> anmeldung; Test zaehlt Geraete; Konto readonly -> rolle.
+- E2 Verwaltung (HTTP, Sitzung + X-Saga): wartende Dots nur fuer darf_koppeln; Freigeben (approve beim Controller, Label),
+  Uebernehmen eines schon freigegebenen Dots ohne approve, doppelt 409, fremd 404, ungueltige ID 400; Umbenennen schreibt das
+  Label (duplicate_label 409); Einstellungen mit vollem Abschnitt (kein would_drop_keys, andere Werte bleiben), Pruefung der
+  Werte, Sendspin ohne Faehigkeit 409; Kopplung nur nach Bitte; Entfernen loescht beim Controller und in Saga.
+- E3 Sprache: Saga verbindet sich (Hello "Saga", Abo mit API_AUDIO), Runde mit Ereignisfolge RUN_START .. RUN_END, Text aus dem
+  Diktat, Antwort aus dem Schnellweg; kein Text -> ERROR stt-no-text-recognized; Abbruch (start=False) -> keine Antwort-Adresse;
+  gesperrter Dot -> Fehlerton ohne Aufruf des Diktats; Trennung durch den Controller -> Saga verbindet sich neu.
+- E4 Antwort-Ton: Einmal-Adresse (zweiter Abruf 404, unbekannt 404), WAV 48 kHz mono 16 Bit mit Platzhalter-Laengen,
+  Inhalt = ElevenLabs pcm_24000 verdoppelt; ohne Schluessel Fehlerton.
+- E5 Timer: "Stell einen Timer auf 3 Sekunden" -> STARTED beim Dot, nach Ablauf FINISHED; hoechstens drei; nach Trennung
+  Neuanmeldung mit Restzeit; Entfernen loescht die Timer.
+- Konto loeschen loest die Zuordnung (Dot bleibt beim Controller freigegeben, steht wieder als nicht zugeordnet).
+- Log ohne Passwort, ohne Diktat-Text und ohne Schluessel.
+Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> echo.py
+Wegwerf-Konten ec-*; raeumt auf, stellt die Einstellungen ai, ai_stt, raum und echo wieder her."""
+import http.server
+import json
+import os
+import socket
+import socketserver
+import struct
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fakeechomuse as F  # noqa: E402
+import ki as K  # noqa: E402
+
+import auth  # noqa: E402
+import httpx  # noqa: E402
+from db import connect  # noqa: E402
+from saga import echo, echo_geraete, echo_proto as P, echo_ton, raum  # noqa: E402,F401
+
+A, B, N = "ec-anna", "ec-bert", "ec-nils"
+USERS = (A, B, N)
+GROUP = "ec-raum"
+W = int(os.environ.get("HK_FAKEWHISPER_PORT", "18296"))
+WURL = f"http://127.0.0.1:{W}"
+EL_PORT = 18299
+AN_PORT = 18298                                             # Anthropic-Attrappe (SAGA_RAUM_KI_TEST_URL, innen.sh)
+AN_KEY = "sk-ant-echo-3258"
+FPORT, FESP = F.PORT, F.ESP
+FURL = f"http://127.0.0.1:{FPORT}"
+PW = F.PASSWORT
+XI = "xi-ECHO-KANARIE-3257"
+SATZ_KANARIE = "Kanarie-Echo-Text-3256"
+D1, D2, D3 = "G0TESTA000000001", "G0TESTB000000002", "G0TESTC000000003"
+STT0 = {"enabled": True, "url": WURL, "model": "fake-text", "api_key": "", "language": "", "cloud": False, "timeout": 5,
+        "formats": ["ogg", "wav"], "pinned": ["127.0.0.1"], "note": ""}
+res = K.res
+PCM_EL = bytes((i * 13) % 256 for i in range(9600))       # 0,2 s bei 24 kHz
+
+
+def ok(n, c, info=""):
+    K.ok(n if c else f"{n} -- {str(info)[:900]}", c)
+
+
+def pg(sql, args=()):
+    with connect() as c:
+        return c.execute(sql, args).fetchall()
+
+
+# --- ElevenLabs-Attrappe ---------------------------------------------------------------------------------------------------
+el_calls, el_lock = [], threading.Lock()
+
+
+class EL(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        n = int(self.headers.get("content-length") or 0)
+        body = json.loads(self.rfile.read(n) or b"{}")
+        u = urlsplit(self.path)
+        with el_lock:
+            el_calls.append({"path": u.path, "q": parse_qs(u.query), "key": self.headers.get("xi-api-key"), "body": body})
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/pcm")
+        self.end_headers()
+        for i in range(0, len(PCM_EL), 1001):                  # ungerade Stuecke: das uebrige Byte muss mitwandern
+            self.wfile.write(PCM_EL[i:i + 1001])
+            self.wfile.flush()
+
+
+class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+# --- Hilfen ------------------------------------------------------------------------------------------------------------------
+def fake(pfad, body=None, timeout=60):
+    if body is None and pfad.endswith("zustand"):
+        return httpx.get(FURL + pfad, timeout=timeout, trust_env=False).json()
+    return httpx.post(FURL + pfad, json=body or {}, timeout=timeout, trust_env=False).json()
+
+
+def whisper(pfad, body=None):
+    if body is None:
+        return httpx.get(WURL + pfad, timeout=10, trust_env=False).json()
+    return httpx.post(WURL + pfad, json=body, timeout=10, trust_env=False).json()
+
+
+def api(m, pfad, uid, body=None):
+    return K.req(m, pfad, K.ck(uid) if uid else None, body)
+
+
+def warte(fn, frist=20.0, schritt=0.25):
+    ende = time.monotonic() + frist
+    while time.monotonic() < ende:
+        try:
+            v = fn()
+        except Exception:  # noqa: BLE001
+            v = None
+        if v:
+            return v
+        time.sleep(schritt)
+    return None
+
+
+def liste(uid):
+    s, d = api("GET", "/api/settings/echo", uid)
+    return d if s == 200 else {"_status": s, "_d": d}
+
+
+def fdev(did):
+    return fake("/_fake/zustand")["roh"].get(did) or {}
+
+
+def log_text():
+    lg = os.environ.get("SAGA_SERVER_LOG")
+    if not lg or not os.path.exists(lg):
+        return None
+    with open(lg, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def verbunden(did):
+    s = fake("/_fake/zustand")["satelliten"].get(did) or {}
+    return s.get("verbunden") and s.get("abonniert") and s.get("hello")
+
+
+def users():
+    with connect() as c, c:
+        auth.ensure_group(c, GROUP)
+    for u in USERS:
+        auth.create_user(u, K.PW, u)
+        if u != N:
+            auth.set_user_groups(auth.get_user(u)["id"], [GROUP])
+    auth.settings(fresh=True)
+
+
+def cleanup():
+    from saga.userdata import delete_user_data
+    for u in USERS:
+        if auth.get_user(u):
+            delete_user_data(u, drop_user=True)
+    with connect() as c, c:
+        c.execute("DELETE FROM raum_device WHERE uid LIKE 'ec-%'")
+        c.execute("DELETE FROM echo_geraet WHERE uid LIKE 'ec-%'")
+        c.execute("DELETE FROM echo_timer WHERE uid LIKE 'ec-%'")
+        c.execute("DELETE FROM user_kv WHERE uid LIKE 'ec-%'")
+        c.execute("DELETE FROM groups WHERE name=?", (GROUP,))
+
+
+def ev_typen(r):
+    return [e["typ"] for e in r.get("events") or [] if e["typ"] != "response"]
+
+
+def ev(r, typ):
+    return next((e["data"] for e in r.get("events") or [] if e["typ"] == typ), None)
+
+
+def holen(url):
+    try:
+        r = httpx.get(url, timeout=20, trust_env=False)
+        return r.status_code, r.content
+    except httpx.HTTPError as ex:
+        return 0, type(ex).__name__.encode()
+
+
+# --- E1 Einrichtung ----------------------------------------------------------------------------------------------------------
+def part_einrichtung():
+    d = liste(A)
+    ok(f"ohne Einrichtung: eingerichtet false, keine Geraete ({d})", d.get("eingerichtet") is False and d.get("geraete") == [], d)
+    try:
+        echo.admin_speichern("http://8.8.8.8:8768", "saga", PW)
+        ok("http zu oeffentlicher Adresse abgelehnt", False, "gespeichert")
+    except echo.EchoFehler as ex:
+        ok(f"http zu oeffentlicher Adresse abgelehnt ({ex.grund})", ex.grund == "http_oeffentlich")
+    try:
+        echo.admin_speichern(FURL, "saga", PW, ton_basis="http://127.0.0.1:1")
+        ok("Ton-Adresse nur https", False, "gespeichert")
+    except echo.EchoFehler as ex:
+        ok(f"Ton-Adresse nur https ({ex.grund})", ex.grund == "ton_basis")
+    echo.admin_speichern(FURL, "saga", PW)
+    roh = json.loads(pg("SELECT v FROM setting WHERE k='echo'")[0][0])
+    ok("Passwort verschluesselt gespeichert (enc:), pinned 127.0.0.1",
+       str(roh.get("passwort", "")).startswith("enc:") and PW not in json.dumps(roh) and roh.get("pinned") == ["127.0.0.1"], roh.get("pinned"))
+    r = echo.admin_testen()
+    ok(f"Test: verbunden, 0 Geraete, rolle admin ({r})", r["ok"] and r["anzahl"] == 0 and r["rolle"] == "admin", r)
+    verschoben = echo.admin_speichern(f"http://localhost:{FPORT}", "saga", "")
+    ok("neue Adresse ohne neues Passwort -> Passwort geloescht", verschoben is True
+       and not (auth.settings(fresh=True).get("echo") or {}).get("passwort"))
+    echo.admin_speichern(FURL, "saga", "falsch-" + PW)
+    try:
+        echo.admin_testen()
+        ok("falsches Passwort -> anmeldung", False, "kein Fehler")
+    except echo.EchoFehler as ex:
+        ok(f"falsches Passwort -> anmeldung ({ex.grund})", ex.grund == "anmeldung")
+    echo.admin_speichern(FURL, "leser", PW)
+    r = echo.admin_testen()
+    ok(f"Konto readonly: Test geht, rolle readonly ({r.get('rolle')})", r["rolle"] == "readonly")
+    echo.admin_speichern(FURL, "saga", PW)
+    r = echo.admin_testen()
+    ok("wieder Konto saga (admin)", r["rolle"] == "admin")
+
+
+# --- E2 Verwaltung -----------------------------------------------------------------------------------------------------------
+def part_wartend():
+    fake("/_fake/geraet", {"device_id": D1, "connected": True, "sendspin": False})
+    fake("/_fake/geraet", {"device_id": D2, "connected": True, "approved": True, "label": "Bad"})
+    time.sleep(K.WAIT)                                                    # Server: Einstellung echo (5 s zwischengespeichert)
+    d = warte(lambda: (lambda x: x if len(x.get("wartend") or []) == 2 else None)(liste(A)), 15)
+    ok(f"A sieht zwei wartende Dots (einer nur nicht zugeordnet) ({d})", d is not None
+       and {w["controller_id"]: w["freigegeben"] for w in d["wartend"]} == {D1: False, D2: True}, d)
+    ok("Hinweis zur Aufnahme vorhanden", bool(d and d.get("hinweis")), d and d.get("hinweis"))
+    dn = liste(N)
+    ok(f"N (ohne Gruppe): darf false, keine wartenden ({dn})", dn.get("darf") is False and dn.get("wartend") == [], dn)
+    s, _ = api("POST", "/api/settings/echo/freigeben", N, {"controller_id": D1, "raum": "Kueche"})
+    ok(f"N darf nicht freigeben ({s})", s == 403)
+    s, _ = K.req("POST", "/api/settings/echo/freigeben", None, {"controller_id": D1, "raum": "Kueche"})
+    ok(f"ohne Sitzung 401 ({s})", s == 401)
+    s, x = api("POST", "/api/settings/echo/freigeben", A, {"controller_id": "../etc", "raum": "Kueche"})
+    ok(f"ungueltige ID 400 ({s})", s == 400, x)
+    s, x = api("POST", "/api/settings/echo/freigeben", A, {"controller_id": "G0UNBEKANNT00009", "raum": "Kueche"})
+    ok(f"unbekannter Dot 404 ({s})", s == 404, x)
+    s, x = api("POST", "/api/settings/echo/freigeben", A, {"controller_id": D1, "raum": ""})
+    ok(f"ohne Raum und Name 400 ({s})", s == 400, x)
+    s, x = api("POST", "/api/settings/echo/freigeben", A, {"controller_id": D1, "raum": "Küche"})
+    ok(f"A gibt D1 frei ({s} {x})", s == 200 and isinstance(x.get("id"), int), x)
+    did1 = x.get("id")
+    fd = fdev(D1)
+    ok(f"Controller: D1 freigegeben, Label Küche ({fd.get('approved')}, {fd.get('label')})", fd.get("approved") is True and fd.get("label") == "Küche")
+    r = pg("SELECT r.uid, r.art, r.raum, r.einstellungen, e.uid FROM raum_device r JOIN echo_geraet e ON e.raum_device_id=r.id "
+           "WHERE r.id=?", (did1,))
+    e = r[0][3] if r else {}
+    e = e if isinstance(e, dict) else json.loads(e or "{}")
+    ok(f"Saga: Raumgeraet art echo von A, Raum, Zuordnung, Spracherkennung an ({r})", r and r[0][0] == A and r[0][1] == "echo"
+       and r[0][2] == "Küche" and r[0][4] == A and e.get("whisper_rueckfall") is True and isinstance(e.get("whisper_ziel"), dict), r)
+    tok = pg("SELECT prefix FROM raum_device WHERE id=?", (did1,))[0][0]
+    ok("kein sgr_-Token fuer den Echo (prefix echo)", tok == "echo", tok)
+    s, x = api("POST", "/api/settings/echo/freigeben", B, {"controller_id": D1, "raum": "Flur"})
+    ok(f"B: schon zugeordnet 409 ({s} {x.get('code') if isinstance(x, dict) else x})", s == 409, x)
+    n_approve = sum(1 for m, p in fake("/_fake/zustand")["anfragen"] if p.endswith("/approve"))
+    s, x = api("POST", "/api/settings/echo/freigeben", B, {"controller_id": D2, "raum": "Bad"})
+    ok(f"B uebernimmt den schon freigegebenen D2 ({s})", s == 200, x)
+    did2 = x.get("id")
+    n2 = sum(1 for m, p in fake("/_fake/zustand")["anfragen"] if p.endswith("/approve"))
+    ok(f"Uebernehmen ruft approve nicht auf ({n_approve} -> {n2})", n2 == n_approve)
+    da, db_ = liste(A), liste(B)
+    ok("A sieht nur D1, B nur D2, keine wartenden mehr",
+       [g["controller_id"] for g in da["geraete"]] == [D1] and [g["controller_id"] for g in db_["geraete"]] == [D2]
+       and da["wartend"] == [] and db_["wartend"] == [], (da, db_))
+    lst = K.req("GET", "/api/settings/raum", K.ck(A))[1]
+    ok("der Echo steht auch unter Meine Raumdisplays (art echo)",
+       any(x.get("id") == did1 and x.get("art") == "echo" for x in lst.get("displays") or []), lst)
+    return did1, did2
+
+
+def part_verwalten(did1, did2):
+    s, _ = api("PATCH", f"/api/settings/echo/{did2}", A, {"raum": "Keller"})
+    ok(f"fremder Dot: PATCH 404 ({s})", s == 404)
+    s, _ = api("DELETE", f"/api/settings/echo/{did2}", A)
+    ok(f"fremder Dot: DELETE 404 ({s})", s == 404)
+    s, _ = api("GET", f"/api/settings/echo/{did2}/config", A)
+    ok(f"fremder Dot: config 404 ({s})", s == 404)
+    s, x = api("PATCH", f"/api/settings/echo/{did1}", A, {"raum": "Wohnzimmer"})
+    ok(f"Umbenennen: Raum Wohnzimmer ({s} {x})", s == 200 and fdev(D1).get("label") == "Wohnzimmer", (x, fdev(D1).get("label")))
+    s, x = api("PATCH", f"/api/settings/echo/{did1}", A, {"raum": "bad"})
+    ok(f"Label schon vergeben (Bad, Gross/klein egal) -> 409 ({s} {x})", s == 409 and fdev(D1).get("label") == "Wohnzimmer", x)
+    r = pg("SELECT raum FROM raum_device WHERE id=?", (did1,))
+    ok("abgelehntes Label aendert Saga nicht", r[0][0] == "Wohnzimmer", r)
+    s, x = api("GET", f"/api/settings/echo/{did1}/config", A)
+    ok(f"Einstellungen lesen: Lautstaerke 85, Hey Jarvis ({x})", s == 200 and x["werte"].get("lautstaerke") == 85
+       and x["werte"].get("wakeword") == "hey_jarvis_v0.1" and x["kann"]["sendspin"] is False, x)
+    s, x = api("PUT", f"/api/settings/echo/{did1}/config", A, {"lautstaerke": 40})
+    fd = fdev(D1)
+    ok(f"Lautstaerke 40 (Zustand, kein Abschnitt) ({s})", s == 200 and fd["config"].get("startupVolume") == 40 and fd["sections"] == [],
+       (x, fd.get("config"), fd.get("sections")))
+    s, x = api("PUT", f"/api/settings/echo/{did1}/config", A, {"wakeword": "alexa_v0.1"})
+    fd = fdev(D1)
+    ok(f"Weckwort Alexa: Abschnitt wakeword, Rest des Abschnitts wie vorher ({s})", s == 200 and fd["sections"] == ["wakeword"]
+       and fd["config"].get("owwModel") == "alexa_v0.1" and fd["config"].get("owwThreshold") == 0.5
+       and fd["config"].get("bargeInEnabled") is True and fd["config"].get("startupVolume") == 40, (x, fd))
+    s, x = api("PUT", f"/api/settings/echo/{did1}/config", A, {"ducking": -10})
+    fd = fdev(D1)
+    ok(f"Ducking -10: zweiter Abschnitt, Weckwort bleibt Alexa ({s})", s == 200 and set(fd["sections"]) == {"wakeword", "playback"}
+       and fd["config"].get("duckDb") == -10.0 and fd["config"].get("owwModel") == "alexa_v0.1"
+       and fd["config"].get("startupVolume") == 40, (x, fd))
+    for name, b in (("Weckwort unbekannt", {"wakeword": "hey_saga"}), ("Weckwort als Liste", {"wakeword": ["alexa_v0.1"]}),
+                    ("Lautstaerke 101", {"lautstaerke": 101}),
+                    ("Lautstaerke true", {"lautstaerke": True}), ("Empfindlichkeit 0.95", {"empfindlichkeit": 0.95}),
+                    ("unbekanntes Feld", {"eq": 1}), ("leer", {})):
+        s, x = api("PUT", f"/api/settings/echo/{did1}/config", A, b)
+        ok(f"Einstellung {name} -> 400 ({s})", s == 400, x)
+    s, x = api("PUT", f"/api/settings/echo/{did1}/config", A, {"sendspin": True})
+    ok(f"Sendspin ohne Faehigkeit -> 409 ({s})", s == 409 and x.get("code") == "echo_kann_nicht", x)
+    s, x = api("POST", f"/api/settings/echo/{did1}/sendspin/token", A)
+    ok(f"Sendspin-Token ohne Faehigkeit -> 409 vom Controller ({s} {x.get('controller_code')})", s == 409
+       and x.get("controller_code") == "unsupported" and x.get("token") is None, x)
+    s, x = api("POST", f"/api/settings/echo/{did1}/koppeln", A)
+    ok(f"Koppeln ohne Bitte des Dots -> 409 no_pair_request ({s})", s == 409 and x.get("controller_code") == "no_pair_request", x)
+    fake("/_fake/kopplung", {"device_id": D1})
+    s, x = api("POST", f"/api/settings/echo/{did1}/koppeln", A)
+    fd = fdev(D1)
+    ok(f"Koppeln nach Bitte -> 200, Bitte erledigt ({s} {x})", s == 200 and x.get("ok") is True and not fd.get("pair")
+       and fd.get("gekoppelt") is True, (x, fd))
+
+
+# --- E3/E4 Sprache und Ton -----------------------------------------------------------------------------------------------
+def part_sprache(did1, did2):
+    v = warte(lambda: verbunden(D1) and verbunden(D2), 25)
+    sats = fake("/_fake/zustand")["satelliten"]
+    ok(f"Saga hat sich mit beiden Dots verbunden (Hello, Abo API_AUDIO) ({sats})", bool(v), sats)
+    d = warte(lambda: (lambda g: g if g and g[0]["sprache"]["zustand"] == "verbunden" else None)(liste(A)["geraete"]), 10)
+    ok(f"Status in den Einstellungen: verbunden ({d})", d is not None, liste(A))
+    K.req("PUT", "/api/settings/raum/stimme", K.ck(A), {"api_key": XI})
+    whisper("/_reset", {})
+    whisper("/_text", {"text": "Wie spät ist es?"})
+    with el_lock:
+        el_calls.clear()
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 1200, "ton": True, "warte_s": 25})
+    typen = ev_typen(r)
+    ok(f"Ereignisfolge RUN_START, STT_START, STT_END, INTENT_START, INTENT_END, TTS_START, TTS_END, RUN_END ({typen})",
+       typen == [P.EV_RUN_START, P.EV_STT_START, P.EV_STT_END, P.EV_INTENT_START, P.EV_INTENT_END, P.EV_TTS_START,
+                 P.EV_TTS_END, P.EV_RUN_END], r)
+    ok(f"VoiceAssistantResponse mit port 0 ({[e for e in r['events'] if e['typ'] == 'response']})",
+       any(e["typ"] == "response" and e["data"].get("port") == 0 for e in r["events"]))
+    ok("STT_END traegt den erkannten Text", (ev(r, P.EV_STT_END) or {}).get("text") == "Wie spät ist es?", ev(r, P.EV_STT_END))
+    sagen = (ev(r, P.EV_TTS_START) or {}).get("text") or ""
+    ok(f"Antwort aus dem Schnellweg (Uhrzeit) ({sagen})", ":" in sagen or "Uhr" in sagen, sagen)
+    url = r.get("url") or ""
+    ok(f"TTS_END: Einmal-Adresse unter /api/echo/v1/ton/ ({url})", url.startswith(os.environ["BASE_URL"] + echo_ton.PFAD)
+       and url.endswith(".wav") and len(url.rsplit("/", 1)[1]) >= 20, url)
+    t = r.get("ton") or {}
+    ok(f"Ton: 200, WAV 48 kHz mono 16 Bit, Laengen als Platzhalter ({ {k: t.get(k) for k in ('status', 'rate', 'kanaele', 'bits', 'kopf_platzhalter', 'pcm')} })",
+       t.get("status") == 200 and t.get("rate") == 48000 and t.get("kanaele") == 1 and t.get("bits") == 16
+       and t.get("kopf_platzhalter") is True, t)
+    with el_lock:
+        c = list(el_calls)
+    ok(f"ElevenLabs: ein Aufruf, Schluessel des Besitzers, pcm_24000, gesagter Text ({len(c)})", len(c) == 1 and c[0]["key"] == XI
+       and c[0]["q"].get("output_format") == ["pcm_24000"] and c[0]["body"].get("text") == sagen, c)
+    n_in = len(PCM_EL) // 2
+    ok(f"Ton: doppelt so viele Abtastwerte wie ElevenLabs lieferte ({t.get('pcm')} Bytes fuer {n_in} Werte)",
+       t.get("pcm") == n_in * 4, t.get("pcm"))
+    import base64
+    roh = base64.b64decode(t.get("pcm_b64") or "")
+    w = struct.unpack(f"<{len(roh) // 2}h", roh)
+    q = struct.unpack(f"<{min(n_in, len(roh) // 4)}h", PCM_EL[:min(n_in, len(roh) // 4) * 2])
+    ok("Ton: gerade Werte = Werte von ElevenLabs, ungerade = Mittelwerte",
+       all(w[2 * i] == q[i] for i in range(len(q) - 1)) and all(w[2 * i + 1] == (q[i] + q[i + 1]) // 2 for i in range(len(q) - 1)))
+    st, _ = holen(url)
+    ok(f"zweiter Abruf derselben Adresse -> 404 ({st})", st == 404)
+    st, _ = holen(os.environ["BASE_URL"] + echo_ton.PFAD + "AAAAAAAAAAAAAAAAAAAAAA.wav")
+    ok(f"unbekannte Adresse -> 404 ({st})", st == 404)
+    wl = whisper("/_last")
+    ok(f"Diktat: WAV, Sprache de ({wl.get('ctype')}, {wl.get('language')}, {wl.get('head')})", wl.get("head") == "52494646"
+       and wl.get("language") == "de", wl)
+    # kein Text
+    whisper("/_text", {"text": ""})
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 800, "ton": True, "warte_s": 15})
+    typen = ev_typen(r)
+    err = ev(r, P.EV_ERROR) or {}
+    ok(f"kein Text -> ERROR stt-no-text-recognized, keine Adresse ({typen})", typen[-1:] == [P.EV_ERROR]
+       and err.get("code") == "stt-no-text-recognized" and not r.get("url"), r)
+    # Abbruch
+    whisper("/_text", {"text": "Wie spät ist es?"})
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 2000, "ton": True, "abbrechen_nach_ms": 400, "warte_s": 5})
+    ok(f"Abbruch (start=False): keine Antwort-Adresse ({ev_typen(r)})", P.EV_TTS_END not in ev_typen(r), r)
+    # B ohne ElevenLabs-Schluessel -> Fehlerton
+    with el_lock:
+        el_calls.clear()
+    r = fake("/_fake/runde", {"device_id": D2, "ms": 1000, "ton": True, "warte_s": 25})
+    t = r.get("ton") or {}
+    ok(f"ohne Schluessel: Fehlerton (48 kHz, {len(echo_ton.FEHLERTON)} Bytes) ohne Aufruf von ElevenLabs ({t.get('pcm')})",
+       t.get("status") == 200 and t.get("rate") == 48000 and t.get("pcm") == len(echo_ton.FEHLERTON) and not el_calls, t)
+    # gesperrt
+    n0 = whisper("/_count")["n"]
+    raum.sperren(A, did1)
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 800, "ton": True, "warte_s": 20})
+    t = r.get("ton") or {}
+    ok(f"gesperrter Dot: Fehlerton, Diktat nicht aufgerufen ({whisper('/_count')['n'] - n0})",
+       whisper("/_count")["n"] == n0 and t.get("pcm") == len(echo_ton.FEHLERTON), r)
+    raum.sperren(A, did1, False)
+    # Trennung durch den Controller -> neu verbinden
+    fake("/_fake/trennen", {"device_id": D1})
+    v = warte(lambda: verbunden(D1), 20)
+    ok("nach Trennung durch den Controller verbindet Saga sich neu", bool(v), fake("/_fake/zustand")["satelliten"])
+    # Kanarie im Log?
+    whisper("/_text", {"text": f"Wie spät ist es {SATZ_KANARIE}"})
+    fake("/_fake/runde", {"device_id": D1, "ms": 600, "ton": True, "warte_s": 20})
+
+
+# --- E5 Timer ------------------------------------------------------------------------------------------------------------------
+def part_timer(did1):
+    vor = len(fake("/_fake/zustand")["timer"])
+    whisper("/_text", {"text": "Stell einen Timer auf 3 Sekunden"})
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 800, "ton": True, "warte_s": 20})
+    ok(f"Timer-Satz: Antwort mit Adresse ({ev_typen(r)})", bool(r.get("url")), r)
+    tm = warte(lambda: [x for x in fake("/_fake/zustand")["timer"][vor:] if x["event_type"] == P.TIMER_STARTED], 5)
+    ok(f"STARTED beim Dot: 3 s, aktiv ({tm})", bool(tm) and tm[0]["total_seconds"] == 3 and tm[0]["is_active"] is True
+       and tm[0]["device_id"] == D1, tm)
+    fin = warte(lambda: [x for x in fake("/_fake/zustand")["timer"][vor:] if x["event_type"] == P.TIMER_FINISHED], 8)
+    ok(f"FINISHED nach Ablauf ({fin})", bool(fin) and tm and fin[0]["timer_id"] == tm[0]["timer_id"], fin)
+    rows = pg("SELECT status FROM echo_timer WHERE raum_device_id=? ORDER BY angelegt", (did1,))
+    ok(f"Datenbank: Timer fertig ({rows})", rows and rows[-1][0] == "fertig", rows)
+    # drei lange Timer, ein vierter geht nicht
+    whisper("/_text", {"text": "Stell einen Timer auf 10 Minuten"})
+    for _ in range(3):
+        fake("/_fake/runde", {"device_id": D1, "ms": 600, "ton": True, "warte_s": 20})
+    n = pg("SELECT count(*) FROM echo_timer WHERE raum_device_id=? AND status='laeuft'", (did1,))[0][0]
+    ok(f"drei laufende Timer ({n})", n == 3, n)
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 600, "ton": True, "warte_s": 20})
+    n = pg("SELECT count(*) FROM echo_timer WHERE raum_device_id=? AND status='laeuft'", (did1,))[0][0]
+    sagen = (ev(r, P.EV_TTS_START) or {}).get("text") or ""
+    ok(f"vierter Timer nicht gestellt, Antwort sagt es ({n}, {sagen})", n == 3 and "drei" in sagen.lower(), (n, sagen))
+    # Neuanmeldung mit Restzeit
+    vor = len(fake("/_fake/zustand")["timer"])
+    fake("/_fake/trennen", {"device_id": D1})
+    warte(lambda: verbunden(D1), 20)
+    neu = warte(lambda: [x for x in fake("/_fake/zustand")["timer"][vor:] if x["event_type"] == P.TIMER_STARTED
+                         and x["device_id"] == D1], 8)
+    ok(f"nach Neuverbindung: drei Timer neu gemeldet mit Restzeit ({len(neu or [])})", neu and len(neu) == 3
+       and all(0 < x["seconds_left"] <= 600 and x["total_seconds"] == 600 for x in neu), neu)
+    nach = [x for x in fake("/_fake/zustand")["timer"][vor:] if x["event_type"] == P.TIMER_FINISHED]
+    ok(f"nach Neuverbindung: FINISHED des eben abgelaufenen Timers noch einmal (Zustellung unsicher, {len(nach)})",
+       len(nach) == 1 and tm and nach[0]["timer_id"] == tm[0]["timer_id"], nach)
+
+
+def ant(m, pfad, body=None):
+    r = httpx.request(m, f"http://127.0.0.1:{AN_PORT}{pfad}", json=body, timeout=10, trust_env=False)
+    return r.json() if r.content else None
+
+
+def part_ki_timer(did1):
+    """3258: timer_liste/timer_stopp ueber die KI (nur Echo), Kontext bildschirm false - Attrappe tests/fakeanthropic.py."""
+    ant("POST", "/_reset", {})
+    whisper("/_text", {"text": "Welche Timer laufen gerade?"})
+    ant("POST", "/_skript", {"antworten": [
+        {"content": [{"type": "tool_use", "name": "timer_liste", "input": {}}], "stop_reason": "tool_use"},
+        {"content": [{"type": "text", "text": "Es laufen drei Timer."}], "stop_reason": "end_turn"}]})
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 600, "ton": True, "warte_s": 25})
+    sagen = (ev(r, P.EV_TTS_START) or {}).get("text") or ""
+    ok(f"KI-Antwort kommt beim Dot an ({sagen})", sagen == "Es laufen drei Timer.", r)
+    an = ant("GET", "/_anfragen") or []
+    erst = an[0]["body"] if an else {}
+    namen = [x["name"] for x in erst.get("tools") or []]
+    ok(f"Werkzeuge fuer den Echo: timer, timer_liste, timer_stopp, kein nachlesen ({namen})",
+       {"timer", "timer_liste", "timer_stopp"} <= set(namen) and "nachlesen" not in namen, namen)
+    kontext = json.dumps(erst.get("messages", [{}])[-1].get("content", []), ensure_ascii=False)
+    ok("Kontext sagt: kein Bildschirm", '\\"bildschirm\\": false' in kontext or '"bildschirm": false' in kontext, kontext[:600])
+    zweit = json.dumps(an[1]["body"]["messages"][-1], ensure_ascii=False) if len(an) > 1 else ""
+    ok("Ergebnis von timer_liste: drei Timer mit Restzeit", ('"anzahl": 3' in zweit or '\\"anzahl\\": 3' in zweit)
+       and "rest_sekunden" in zweit, zweit[:600])
+    ok("neues Weckwort = neues Gespraech (kein alter Verlauf aus den Timer-Runden)", len(erst.get("messages") or []) == 1,
+       len(erst.get("messages") or []))
+    vor = len(fake("/_fake/zustand")["timer"])
+    whisper("/_text", {"text": "Mach alle Timer aus."})
+    ant("POST", "/_skript", {"antworten": [
+        {"content": [{"type": "tool_use", "name": "timer_stopp", "input": {"name": ""}}], "stop_reason": "tool_use"},
+        {"content": [{"type": "text", "text": "Alle Timer sind aus."}], "stop_reason": "end_turn"}]})
+    fake("/_fake/runde", {"device_id": D1, "ms": 600, "ton": True, "warte_s": 25})
+    weg = warte(lambda: [x for x in fake("/_fake/zustand")["timer"][vor:] if x["event_type"] == P.TIMER_CANCELLED], 5)
+    ok(f"timer_stopp: CANCELLED fuer alle drei beim Dot ({len(weg or [])})", weg and len(weg) == 3, weg)
+    n = pg("SELECT count(*) FROM echo_timer WHERE raum_device_id=? AND status='abgebrochen'", (did1,))[0][0]
+    ok(f"Datenbank: drei abgebrochen ({n})", n == 3, n)
+    # Rueckfrage -> continue_conversation 1, die naechste Runde fuehrt das Gespraech weiter
+    ant("POST", "/_reset", {})
+    whisper("/_text", {"text": "Stell einen Wecker."})
+    ant("POST", "/_skript", {"antworten": [{"content": [{"type": "text", "text": "Für wann?"}], "stop_reason": "end_turn"},
+                                           {"content": [{"type": "text", "text": "Das kann ich hier nicht."}], "stop_reason": "end_turn"}]})
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 600, "ton": True, "warte_s": 25})
+    ie = ev(r, P.EV_INTENT_END) or {}
+    ok(f"Rueckfrage: INTENT_END continue_conversation 1, conversation_id gesetzt ({ie})", ie.get("continue_conversation") == "1"
+       and str(ie.get("conversation_id") or "").startswith("gs_"), ie)
+    whisper("/_text", {"text": "Morgen um sieben."})
+    r = fake("/_fake/runde", {"device_id": D1, "ms": 600, "ton": True, "warte_s": 25})
+    an = ant("GET", "/_anfragen") or []
+    n = len(an[-1]["body"]["messages"]) if an else 0
+    ie = ev(r, P.EV_INTENT_END) or {}
+    ok(f"Folgerunde: Verlauf mit Frage und Rueckfrage (3 Nachrichten: {n}), danach continue_conversation 0", n == 3
+       and ie.get("continue_conversation") == "0", (n, ie))
+    f = ant("GET", "/_fehler")
+    ok(f"Anfragen an die Attrappe regelgerecht ({f})", not f, f)
+
+
+def part_entfernen(did1, did2):
+    s, x = api("DELETE", f"/api/settings/echo/{did1}", A)
+    ok(f"A entfernt D1 ({s})", s == 200, x)
+    ok("Controller: D1 geloescht (kommt wartend zurueck)", not fdev(D1).get("approved"), fdev(D1))
+    ok("Saga: Raumgeraet, Zuordnung und Timer weg",
+       not pg("SELECT 1 FROM raum_device WHERE id=?", (did1,)) and not pg("SELECT 1 FROM echo_geraet WHERE raum_device_id=?", (did1,))
+       and not pg("SELECT 1 FROM echo_timer WHERE raum_device_id=?", (did1,)))
+    # Konto loeschen: Zuordnung weg, Dot bleibt beim Controller freigegeben
+    from saga.userdata import delete_user_data
+    delete_user_data(B, drop_user=True)
+    ok("Konto B geloescht: Zuordnung D2 weg", not pg("SELECT 1 FROM echo_geraet WHERE controller_id=?", (D2,)))
+    ok("D2 bleibt beim Controller freigegeben", fdev(D2).get("approved") is True)
+    d = warte(lambda: (lambda x: x if any(w["controller_id"] == D2 for w in x.get("wartend") or []) else None)(liste(A)), 10)
+    ok("D2 steht fuer A wieder als nicht zugeordnet in der Liste", d is not None, liste(A))
+    weg = warte(lambda: not verbunden(D2), 15)
+    ok("Sprachverbindung zu D2 beendet", bool(weg), fake("/_fake/zustand")["satelliten"])
+
+
+def part_log():
+    lg = log_text()
+    if lg is None:
+        ok("Server-Log nicht verfuegbar (SAGA_SERVER_LOG) - uebersprungen", True)
+        return
+    ok("Log ohne Passwort des Controllers", PW not in lg)
+    ok("Log ohne ElevenLabs-Schluessel", XI not in lg)
+    ok("Log ohne Diktat-Text (Kanarie)", SATZ_KANARIE not in lg)
+    ok("Log nennt Sprachrunden nur mit Zahlen", "echo-sprache: geraet=" in lg)
+
+
+def main():
+    prev = auth.settings(fresh=True)
+    pv = {k: dict(prev.get(k) or {}) for k in ("ai", "ai_stt", "raum", "echo")}
+    cleanup()
+    F.starten(FPORT, FESP)
+    fake("/_fake/reset", {})
+    proc = subprocess.Popen([sys.executable, os.path.join(K.HERE, "fakewhisper.py"), str(W)], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    proc_an = subprocess.Popen([sys.executable, os.path.join(K.HERE, "fakeanthropic.py"), str(AN_PORT), AN_KEY],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    el = Srv(("127.0.0.1", EL_PORT), EL)
+    threading.Thread(target=el.serve_forever, daemon=True).start()
+    try:
+        for port in (W, FPORT, AN_PORT):
+            for _ in range(50):
+                try:
+                    socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+        auth.save_setting("ai", {"enabled": True, "provider": "openai", "url": K.FAKE + "/v1", "model": "fake-plan", "api_key": "",
+                                 "groups": [GROUP], "timeout": 10, "quota": 0, "context": 8000, "history": False,
+                                 "pinned": ["127.0.0.1"], "chat": False, "web": False, "caps": {}})
+        auth.save_setting("ai_stt", dict(STT0))
+        users()
+        cur = dict(auth.DEFAULTS["raum"])
+        auth.save_setting("raum", dict(cur, enabled=True, groups=[GROUP], api_key=AN_KEY, model="claude-haiku-5-5"))
+        auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
+        time.sleep(K.WAIT)
+        part_einrichtung()
+        did1, did2 = part_wartend()
+        part_verwalten(did1, did2)
+        part_sprache(did1, did2)
+        part_timer(did1)
+        part_ki_timer(did1)
+        part_entfernen(did1, did2)
+        part_log()
+    finally:
+        proc.terminate()
+        proc_an.terminate()
+        el.shutdown()
+        auth.save_setting("ai", pv["ai"])
+        K.key_raw(pv["ai"].get("api_key") or "")
+        auth.save_setting("ai_stt", pv["ai_stt"] or dict(auth.DEFAULTS["ai_stt"]))
+        auth.save_setting("raum", dict(pv["raum"] or auth.DEFAULTS["raum"], api_key=""),
+                          clear=() if (pv["raum"] or {}).get("api_key") else ("api_key",))
+        auth.save_setting("echo", dict(auth.DEFAULTS["echo"]), clear=("passwort",))
+        cleanup()
+    print(f"\nEcho-Dots (3254-3258) {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER", flush=True)
+    return 0 if res and all(res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

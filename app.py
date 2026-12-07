@@ -40,6 +40,7 @@ from saga import raum_ha_display            # 2962: Raumdisplay - haengt SagaHa 
 from saga import raum_medien                # 3051: Raumdisplay - "Jetzt laeuft" (Medien ueber HA), Sprache, Ducking
 from saga import raum_bibliothek            # 3192: Raumdisplay - Bibliothek (Playlists, Alben, Kuenstler, Titel, Suche) in der Player-Vollansicht
 from saga import raum_stimme                # 3172: Raumdisplay - ElevenLabs-Stimme (Schluessel, Zaehler, Synthese-Endpunkt)
+from saga import echo, echo_geraete, echo_sprache, echo_ton, echo_timer  # noqa: F401  3254-3258: Echo-Dots (EchoMuse-Controller)
 from saga import raum_bruecke               # 3128: Raumdisplay als eigener Lautsprecher (Bruecke fuer die HA-Integration, Stream-Proxy)
 from saga import raum_musik                 # 3051 (Schritt 2): Raumdisplay - "Spiel ..." ueber Music Assistant (Navidrome), Hoerspiel-Folgen
 from saga import raum_aufraeumen            # 3060: Raumdisplay - abgehakte Punkte markierter Seiten morgens in die Ablage
@@ -122,6 +123,8 @@ async def lifespan(_app):
     userbackup.start()                                       # persoenliche Backups je Konto (2.3, Zeitplan)
     tasksrc.start()                                          # 2.5 (Paket 7): taegliche Zusammenfassung task.due
     raum_medien.start()                                      # 3051: gedaempfte Player nach einem Neustart zurueckstellen
+    echo_sprache.start()                                     # 3256: Sprachverbindungen der Echo-Dots, Timer-Takt (3258)
+    echo.start()                                             # 3254: Abgleich mit dem EchoMuse-Controller (leer ohne Einrichtung)
     raum_aufraeumen.register()                               # 3060: am selben Takt - Raumdisplay-Listen morgens aufraeumen
     webhooks.start()                                         # 2.5: Webhook-Zustellung (Ausgangskorb webhook_delivery)
     mentions.start()                                         # 2.5 (P6-5): Erwaehnungen entprellt mitteilen
@@ -172,6 +175,8 @@ async def lifespan(_app):
     gc_task = asyncio.create_task(_gc_loop())
     yield
     await collab.shutdown()                                  # offene Live-Seiten materialisieren und verdichten
+    echo.stop()
+    echo_sprache.stop()
     jobs.stop()
     user_status.stop()
     await asyncio.to_thread(memory.stop)                     # 2.6 (Bugs-DB 2581): faellige Spiegelungen noch schreiben
@@ -461,4 +466,6 @@ raum_musik.einhaengen()                      # 3051 (Schritt 2): "Spiel ..." (Sc
 app.include_router(raum_medien.router)       # 3051: /api/raum/v1/medien/{id}/befehl|cover, /api/raum/v1/ducking
 app.include_router(raum_bibliothek.router)   # 3192: /api/raum/v1/medien/{id}/bibliothek[/suche|/spielen|/bild]
 app.include_router(raum_bruecke.router)      # 3128: /api/v1/raum/displays[/{id}/befehl], /api/raum/v1/medien/befehle|meldung|strom/{id}
+app.include_router(echo_geraete.router)      # 3255: /api/settings/echo[/freigeben|/{id}[/koppeln|/config|/sendspin/token]]
+app.include_router(echo_ton.router)          # 3257: /api/echo/v1/ton/<einmal>.wav (Antwort-Ton fuer den Controller)
 app.include_router(raum_stimme.router)       # 3172: /api/raum/v1/stimme, /api/settings/raum/stimme, /api/settings/raum/{id}/stimme

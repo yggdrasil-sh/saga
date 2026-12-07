@@ -1936,7 +1936,17 @@ def ai_page(request: Request):
                  hint=_ai_hint(a),       # 2.6 (K-I 2269, M4): Anbieter-Hinweis, wie ihn die Personen sehen
                  emb=_emb_view(),        # 2.6 (Bugs-DB 2581): Embeddings fuer das Gedaechtnis (docs/MEMORY.md 1.1)
                  stt=_stt_view(),        # 2.6 (Bugs-DB 2274 K-F): Diktat (docs/APP-API-KI.md 15.8)
-                 rd=_raum_view())        # 2.6 (Bugs-DB 2956): Raumdisplay-KI (saga/raum.py)
+                 rd=_raum_view(),        # 2.6 (Bugs-DB 2956): Raumdisplay-KI (saga/raum.py)
+                 echo=_echo_view())      # 3254: EchoMuse-Controller fuer Echo-Dots (saga/echo.py)
+
+
+def _echo_view():
+    from saga import echo
+    try:
+        return echo.admin_ansicht()
+    except Exception as ex:  # noqa: BLE001 - die Seite bleibt benutzbar
+        print(f"admin: echo {type(ex).__name__}", flush=True)
+        return None
 
 
 def _raum_view():
@@ -2095,6 +2105,39 @@ async def ai_raum_post(request: Request):
     print(f"admin: {me['username']} speichert Raumdisplay-KI (aktiv={v['enabled']}, Gruppen={len(v['groups'])})", flush=True)
     _flash(request, t("Einstellungen für Raumdisplays gespeichert."))
     return _go("/settings/ai#raumdisplay")
+
+
+@admin.post("/settings/ai/echo")
+async def ai_echo_post(request: Request):
+    """EchoMuse-Controller (3254): url, konto, passwort (leer = behalten; neue Adresse ohne neues Passwort loescht es),
+    clear_pw, ton_basis; action save | test. Passwort nie im Log, nie im Formular zurueck."""
+    from saga import echo
+    me = _me(request)
+    if not me:
+        return _go("/login")
+    f = await _form(request)
+    if f is None:
+        return _go("/settings/ai#echo")
+    if str(f.get("action") or "") == "test":
+        try:
+            r = await run_in_threadpool(echo.admin_testen)
+        except echo.EchoFehler as ex:
+            print(f"admin: {me['username']} testet EchoMuse-Controller: {ex.grund} {ex.code}".rstrip(), flush=True)
+            _flash(request, t("Test fehlgeschlagen: {msg}", msg=echo.meldung(ex)), "err")
+            return _go("/settings/ai#echo")
+        print(f"admin: {me['username']} testet EchoMuse-Controller: ok ({r['anzahl']} Geraete)", flush=True)
+        _flash(request, t("Verbunden: {n} Echo(s) beim Controller, davon {w} wartend.", n=r["anzahl"], w=r["wartend"]))
+        return _go("/settings/ai#echo")
+    try:
+        verschoben = await run_in_threadpool(echo.admin_speichern, _s(f, "url", 300), _s(f, "konto", 100),
+                                             str(f.get("passwort") or "")[:500], _on(f, "clear_pw"), _s(f, "ton_basis", 300))
+    except echo.EchoFehler as ex:
+        _flash(request, t("Nicht gespeichert: {msg}", msg=echo.meldung(ex)), "err")
+        return _go("/settings/ai#echo")
+    print(f"admin: {me['username']} speichert EchoMuse-Controller", flush=True)
+    _flash(request, t("Neue Adresse: Das gespeicherte Passwort wurde gelöscht – bitte neu eintragen.") if verschoben
+           else t("EchoMuse-Controller gespeichert."), "warn" if verschoben else "ok")
+    return _go("/settings/ai#echo")
 
 
 @admin.post("/settings/ai/plan")
