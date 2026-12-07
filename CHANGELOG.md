@@ -1071,11 +1071,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Testversion: Neulauf eines alten Commits rollt die Server nicht mehr zurück (3287):** Die Action „Testing“ setzt
+  `:testing`, `:rc`, `:latest` und `:<major>` (Saga, Gjallarhorn, Relais) nur noch, wenn der Commit der aktuelle Kopf
+  von `main` ist. Ein später gestarteter oder von Hand neu angestoßener Lauf für einen älteren Stand baut nur
+  `:testing-<commit>`. Bisher hätten Server mit Autoupdate dann still auf den älteren Stand gewechselt.
 - **Übersetzungs-Werkzeug sortiert nicht mehr alle Sprachdateien um (3283):** Die Dateien `saga/i18n/*.json` stehen
   jetzt einmalig sortiert wie `tools/i18n.py` sie schreibt (nur Reihenfolge, Inhalt gleich). Bisher standen je Sprache
   308 Schlüssel außer der Reihe, und jedes `add`/`sync` erzeugte ~2200 Diff-Zeilen pro Datei. `check` meldet eine
   falsche Reihenfolge jetzt als Fehler. Neu: `tools/i18n.py neu <datei.json>` trägt neue Texte in alle Sprachen auf
-  einmal ein (alles oder nichts, nur die neuen Zeilen im Diff), `sortieren` repariert die Reihenfolge.
+  einmal ein (alles oder nichts, nur die neuen Zeilen im Diff), `sortieren` repariert die Reihenfolge. `sync` behält
+  vorhandene deutsche Pluralformen (bisher wurde z. B. aus „1 verbundene App“ wieder „1 verbundene Apps“).
 - **Board in einer Seite lädt am Handy nicht mehr zäh (3156):** Bei einem Board mit vielen Karten (z. B. 300 Karten mit je mehreren
   Auswahl-Chips) setzte Saga bisher bis zu 60 Karten je Spalte auf einmal ein und rechnete Stil und Layout für alle Karten, auch
   für die außerhalb des Bildschirms: ein Task von mehreren 100 ms (gedrosselt), in dem die Seite stand. Jetzt setzen nur die ersten zwei Spalten ihre ersten 12 Karten sofort ein, der
