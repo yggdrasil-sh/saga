@@ -26,8 +26,9 @@ zum Abruf durch den Controller. Der Abruf liefert WAV_KOPF und dann den Ton, sob
 stockt der Strom. Das haelt der Controller aus (em_esphome._stream_tts_audio_once: sock_read 60 s, ein Lautsprecher-Strom
 je Antwort; laeuft der Puffer des Dots leer, spielt er Stille und zaehlt einen Unterlauf, die Antwort geht weiter - so
 wie bei Home Assistant zwischen zwei Saetzen, em_earlytts). Keine Stille-Bloecke: sie wuerden echten Ton nach hinten
-schieben. Fehlerton nur, wenn der ERSTE Abschnitt scheitert; ein spaeterer endet still (es wurde schon gesprochen). Hier
-dockt eine Ersatzstimme (Piper) je Abschnitt an: Strom._ersatz."""
+schieben. Liefert ElevenLabs fuer einen Abschnitt keinen Ton, spricht Piper (3261) diesen und alle weiteren Abschnitte
+(Strom._ersatz; der Inhalt geht vor der einheitlichen Stimme). Scheitert auch Piper: Fehlerton nur, wenn noch nichts
+gesprochen wurde, sonst endet der Ton still."""
 import asyncio
 import math
 import secrets
@@ -298,6 +299,7 @@ class Strom:
         self.t = time.monotonic()
         self.gesprochen = False
         self.abgeholt = False
+        self.piper = False                  # ElevenLabs hat versagt - ab da spricht Piper
         self.task = asyncio.ensure_future(self._erzeugen())
         self._verfall = asyncio.get_running_loop().call_later(GUELTIG_S, self._verfallen)
 
@@ -333,10 +335,10 @@ class Strom:
                     break
                 if text is None:
                     break
-                if not await self._abschnitt(text, ende):
-                    if not self.gesprochen:
-                        await self._ersatz(text)
-                    break
+                if self.piper or not await self._abschnitt(text, ende):
+                    self.piper = True
+                    if not await self._ersatz(text):
+                        break
         except asyncio.CancelledError:
             raise
         except Exception as ex:  # noqa: BLE001 - nie Inhalte ins Log
@@ -348,8 +350,26 @@ class Strom:
                     _stroeme.pop((self.did, self.runde), None)
 
     async def _ersatz(self, text):
-        """Erster Abschnitt ohne Ton von ElevenLabs: Fehlerton. Hier dockt die Ersatzstimme (Piper, 3261) an."""
-        self._legen(FEHLERTON)
+        """Abschnitt ohne ElevenLabs: Piper (falls an und die Stimme geladen ist) -> True; sonst Fehlerton, aber nur, wenn
+        noch nichts gesprochen wurde -> False (der Strom endet)."""
+        try:
+            an = await run_in_threadpool(server_piper.aktiv)
+        except Exception:  # noqa: BLE001 - Einstellungen nicht lesbar: wie aus
+            an = False
+        if an:
+            t0 = time.monotonic()
+            try:
+                pcm = await run_in_threadpool(server_piper.sprechen, text)
+            except server_piper.PiperFehler as ex:
+                print(f"echo-ton: geraet={self.did} piper nein {ex.code}", flush=True)
+            else:
+                print(f"echo-ton: geraet={self.did} piper ok zeichen={len(text)} ms={round((time.monotonic() - t0) * 1000)}",
+                      flush=True)
+                self._legen(pcm)
+                return True
+        if not self.gesprochen:
+            self._legen(FEHLERTON)
+        return False
 
     async def _abschnitt(self, text, ende):
         """Einen Abschnitt ueber ElevenLabs holen und als 48 kHz in die Schlange legen -> True, wenn Ton kam."""

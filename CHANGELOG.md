@@ -31,8 +31,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   hat, statt auf die ganze Antwort zu warten. Saga gibt die Ton-Adresse dann sofort aus (TTS_END vor INTENT_END), holt
   den ersten Satz bei ElevenLabs und den Rest als zweiten Abschnitt, sobald die Antwort fertig ist (Zeichen-Zähler je
   Abschnitt). Text vor einem Werkzeugaufruf wird nicht gesprochen. Bricht die KI mitten in der Antwort ab, folgt der
-  übliche Fehlersatz als Abschluss; der Fehlerton kommt nur, wenn noch nichts gesprochen wurde. Das Display bleibt
-  unverändert. In der Testumgebung (Feldtest-Zeiten) kommt der erste Ton etwa 0,4 s früher, bei längeren Antworten mehr.
+  übliche Fehlersatz als Abschluss; der Fehlerton kommt nur, wenn noch nichts gesprochen wurde. Ohne ElevenLabs spricht die
+  Ersatzstimme Piper (3261) die Abschnitte. Das Display bleibt unverändert. In der Testumgebung (Feldtest-Zeiten) kommt der erste Ton etwa 0,4 s früher, bei längeren Antworten mehr.
 - **Raumdisplay-KI: Messzeile je Modellrunde (3260, Latenz):** Jede Modellrunde läuft intern als Strom (gleiche Anfrage
   und Antwort) und schreibt eine Zeile `raum_ki: Display N Runde K …` mit Dauer, Zeit bis zum ersten Block und ersten Text,
   Tokens laut `usage` (ein, aus, Cache gelesen/geschrieben), HTTP-Versuchen samt Status (Wiederholung nach 429/5xx/529),

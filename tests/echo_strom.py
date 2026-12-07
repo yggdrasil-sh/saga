@@ -9,7 +9,8 @@ Prueft:
 - Vorspann vor einem Werkzeugaufruf wird nicht gesprochen; Rueckfrage -> continue_conversation 1 (nach TTS_END).
 - Fehler mitten im Strom (Abbruch der KI nach dem ersten Satz): erster Satz, dann der Fehlersatz als Abschluss, kein
   Fehlerton; refusal nach dem ersten Satz: Standardsatz als Abschluss.
-- ElevenLabs scheitert beim ersten Abschnitt -> Fehlerton; erst beim zweiten -> kein Fehlerton, Ton endet nach Satz 1.
+- ElevenLabs scheitert beim ersten Abschnitt -> Fehlerton; erst beim zweiten -> kein Fehlerton, Ton endet nach Satz 1
+  (Piper aus). Piper an (3261, im Prozess): Piper spricht die Abschnitte ohne ElevenLabs.
 - Fehler vor dem ersten Satz: alter Weg (eine Adresse, Ereignisfolge wie bisher).
 - Router (schwere_frage): Fuellsatz als erster Abschnitt, dann die Antwort des starken Modells.
 - Messzeilen ohne Text (raum_ki Runde, echo-ton strom, echo-sprache zeiten).
@@ -233,6 +234,50 @@ def part_schwer():
     ok(f"... Ton mit allen drei Abschnitten ({t.get('pcm')} / {soll})", t.get("pcm") == soll, t)
 
 
+def part_piper():
+    """3261 im Strom (im Prozess, Attrappen fuer Konto und Piper): ohne ElevenLabs spricht Piper jeden Abschnitt; Piper aus
+    oder kaputt -> Fehlerton."""
+    import asyncio
+    from saga import server_piper
+    alt = (raum_stimme.konto, server_piper.aktiv, server_piper.sprechen)
+    rufe = []
+
+    def lauf(piper_an, piper_ok=True):
+        rufe.clear()
+        server_piper.aktiv = lambda: piper_an
+
+        def spr(t):
+            rufe.append(t)
+            if not piper_ok:
+                raise server_piper.PiperFehler("kaputt")
+            return b"\x05\x00" * 100
+
+        server_piper.sprechen = spr
+
+        async def go():
+            st = echo_ton.Strom({"id": 999001, "uid": "esp-piper"}, "r1")
+            st.dazu(S1)
+            st.dazu(S2)
+            st.ende()
+            out = []
+            while (ch := await asyncio.wait_for(st.ton.get(), 10)) is not None:
+                out.append(ch)
+            st.abbrechen()
+            return b"".join(out)
+        return asyncio.run(go())
+    try:
+        raum_stimme.konto = lambda uid: {"key": "", "voice_id": ""}
+        ton = lauf(True)
+        ok(f"Strom ohne ElevenLabs, Piper an: Piper spricht beide Abschnitte ({len(rufe)}, {len(ton)})", rufe == [S1, S2]
+           and ton == b"\x05\x00" * 200, rufe)
+        ton = lauf(False)
+        ok(f"Strom ohne ElevenLabs, Piper aus: Fehlerton ({len(ton)})", rufe == [] and ton == echo_ton.FEHLERTON)
+        ton = lauf(True, piper_ok=False)
+        ok(f"Strom, Piper scheitert: Fehlerton, kein zweiter Versuch ({rufe})", rufe == [S1] and ton == echo_ton.FEHLERTON, rufe)
+    finally:
+        raum_stimme.konto, server_piper.aktiv, server_piper.sprechen = alt
+
+
 def part_log():
     lg = E.log_text()
     if lg is None:
@@ -311,6 +356,7 @@ def main():
             part_werkzeug()
             part_fehler()
             part_schwer()
+            part_piper()
         messen(did2)
         if not NUR_MESSEN:
             part_log()
