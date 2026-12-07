@@ -1863,6 +1863,25 @@ def _player_schnell(dev, absicht, st):
     return satz, "player", {"aktion": a}
 
 
+def _timer_stopp_schnell(dev, absicht):
+    """Nachtrag 3258: Timer eines Echo-Dots ohne KI stoppen. Display (Timer haelt es selbst), mehrere laufende ohne Namen
+    bzw. "alle" oder ein unbekannter Name -> None (die KI fragt nach bzw. sucht mit timer_liste)."""
+    if TIMER is None or dev.get("art") != "echo":
+        return None
+    laufend = TIMER.liste(dev["id"])
+    name = absicht.get("name") or ""
+    if not laufend:
+        return "Es läuft gerade kein Timer.", "timer_stopp", {"gestoppt": 0}
+    if not name and not absicht.get("alle") and len(laufend) > 1:
+        return None
+    n = TIMER.stoppen(dev["id"], name)
+    if not n:
+        return None
+    if n > 1:
+        return f"{n} Timer gestoppt.", "timer_stopp", {"gestoppt": n}
+    return f"Timer{' für ' + name if name else ''} gestoppt.", "timer_stopp", {"gestoppt": 1}
+
+
 def schnell_ausfuehren(dev, absicht, st):
     """Absicht aus raum_schnell.erkennen ausfuehren - mit denselben Werkzeug-Funktionen wie die KI (Freigaben, Rechte,
     Bremse, Rueckgaengig). -> (sagen, werkzeug, ergebnis) oder None (Liste unbekannt/mehrdeutig, Eintrag nicht eindeutig:
@@ -1890,6 +1909,8 @@ def schnell_ausfuehren(dev, absicht, st):
         name = res["name"]
         wofuer = f" für {name}" if name else ""
         return f"Timer{wofuer} auf {_dauer_text(res['sekunden'])} gestellt.", "timer", res
+    if art == "timer_stopp":
+        return _timer_stopp_schnell(dev, absicht)
     lg = lage(dev)
     if absicht.get("liste") is None:
         x = lg["listen"][0] if len(lg["listen"]) == 1 else None       # "Hak Milch ab": nur bei genau einer Liste

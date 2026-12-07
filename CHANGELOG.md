@@ -45,6 +45,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   bisher nur über `uvicorn[standard]`).
   Sprachrunden eines Echos zählen jetzt bei derselben Bremse wie die Anfragen eines Displays (10 je Minute, 120 je Stunde
   und Gerät); darüber gibt es den Hinweiston statt einer Antwort.
+  „Timer stopp“, „Stopp den Timer (für Nudeln)“, „Brich alle Timer ab“ und ähnliche Sätze stoppen die Timer eines Echos
+  jetzt ohne KI (Schnellweg, nur Deutsch; mehrere laufende ohne Namen fragt weiter die KI). Ein klingelnder Timer lässt sich
+  am Echo wie bisher mit der Aktionstaste oder dem Weckwort und einem beliebigen Wort abstellen (das macht der Controller).
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`

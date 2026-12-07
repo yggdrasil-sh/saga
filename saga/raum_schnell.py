@@ -11,6 +11,8 @@ erkennen(text) -> Absicht oder None (None = an die KI):
   {"art": "uhrzeit"}                                                         Wie spaet ist es?, Wie viel Uhr ist es?
   {"art": "timer", "name": "...", "sekunden": n}                             Stell einen Timer auf 5 Minuten (fuer Nudeln), Timer
                                                                              anderthalb Stunden, Fuenf-Minuten-Timer
+  {"art": "timer_stopp", "name": "...", "alle": bool}                        Timer stopp, Stopp den Timer (fuer Nudeln), Brich alle
+                                                                             Timer ab, Mach den Timer aus (nur Echo-Dots, sonst KI)
   {"art": "theme", "theme": "<id>"|None, "vage": bool}                       Mach Sayuri an, Theme Pergament, Zurueck auf Hell,
                                                                              Saga-Theme, Mach es dunkel (3049)
   {"art": "ha", "ziel": "<wie gesagt>", "an": bool}                         Mach das Licht in der Kueche an, Schalte das
@@ -177,6 +179,18 @@ _TIMER = [
     re.compile(rf"^{_BITTE}{_TIMER_VERB}(?P<d>[^,?]+?)[\s-]+timer{_NAME}(?:\s+bitte)?$", re.I),
     re.compile(rf"^timer\s+(?:auf\s+|für\s+|fuer\s+|von\s+)?(?P<d>[^,?]+?){_NAME}$", re.I),
     re.compile(rf"^(?P<d>[^,?]+?)[\s-]+timer{_NAME}$", re.I),
+]
+
+# Timer stoppen (Nachtrag 3258): nur Echo-Dots - Saga haelt deren Timer (saga/echo_timer.py); ein Display stellt seine
+# Timer selbst, raum_ki gibt den Satz dort an die KI. "alle" -> alle des Geraets; sonst genau einer laufend oder per Name.
+_TS_ART = r"(?:(?P<alle>alle)\s+(?:(?:die|meine|unsere)\s+)?|(?:den|die|meinen|meine|unseren|unsere|diesen)\s+)?"
+_TS_NAME = r"(?:\s+(?:für|fuer)\s+(?:die\s+|den\s+|das\s+)?(?P<n>[^,?]+?))?"
+_TS_VERB = r"(?:stopp|stop|stoppen|abbrechen|beenden|aus|ausmachen|ausschalten|löschen|loeschen)"
+_TIMER_STOPP = [
+    re.compile(rf"^{_BITTE}{_TS_ART}timer{_TS_NAME}\s+{_TS_VERB}$", re.I),
+    re.compile(rf"^{_BITTE}(?:stopp|stop|stoppe|beende|beend|lösch|lösche|loesch|loesche)\s+{_FUELL}{_TS_ART}timer{_TS_NAME}$", re.I),
+    re.compile(rf"^{_BITTE}(?:brich|breche)\s+{_FUELL}{_TS_ART}timer{_TS_NAME}\s+ab$", re.I),
+    re.compile(rf"^{_BITTE}(?:mach|mache|schalt|schalte)\s+{_FUELL}{_TS_ART}timer{_TS_NAME}\s+aus$", re.I),
 ]
 
 
@@ -653,6 +667,16 @@ def erkennen(text, sprache="de"):
         return None                             # 3064: beschreibendes Wort mit Stichwort ("Mach das neue Design an")
     if th:
         return th
+    for rx in _TIMER_STOPP:                     # vor dem Stellen: "Timer aus" ist keine Dauer
+        m = rx.match(s)
+        if m:
+            name = (m.group("n") or "").strip()
+            if name:
+                w = _woerter(name)
+                if m.group("alle") or not w or len(w) > NAME_WOERTER or any(x in _STOPP for x in w):
+                    return None
+                name = name[:1].upper() + name[1:]
+            return {"art": "timer_stopp", "name": name, "alle": bool(m.group("alle"))}
     # Timer vor den Listen: "Setz einen Timer auf 5 Minuten" passt sonst auf das Listenmuster (Liste "5 Minuten")
     for rx in _TIMER:
         m = rx.match(s)

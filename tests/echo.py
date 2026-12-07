@@ -17,7 +17,7 @@ Prueft:
 - E5 Timer: "Stell einen Timer auf 3 Sekunden" -> STARTED beim Dot, nach Ablauf FINISHED; hoechstens drei; nach Trennung
   Neuanmeldung mit Restzeit; Entfernen loescht die Timer.
 - Nachtrag: interne Controller-Adresse nur mit Freigabe (allowed_hosts/allow_private_hosts, auch Sprachports, Uebergang
-  uebernahme); Bremse je Echo wie beim Display (eigener Dot D3).
+  uebernahme); "Timer stopp" ohne KI (Schnellweg, nur Echo) und Bremse je Echo wie beim Display (eigener Dot D3).
 - Konto loeschen loest die Zuordnung (Dot bleibt beim Controller freigegeben, steht wieder als nicht zugeordnet).
 - Log ohne Passwort, ohne Diktat-Text und ohne Schluessel.
 Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> echo.py
@@ -590,7 +590,7 @@ def part_ki_timer(did1):
     ok("neues Weckwort = neues Gespraech (kein alter Verlauf aus den Timer-Runden)", len(erst.get("messages") or []) == 1,
        len(erst.get("messages") or []))
     vor = len(fake("/_fake/zustand")["timer"])
-    whisper("/_text", {"text": "Mach alle Timer aus."})
+    whisper("/_text", {"text": "Ich brauche die Timer nicht mehr."})        # kein Schnellweg-Satz: die KI ruft timer_stopp
     ant("POST", "/_skript", {"antworten": [
         {"content": [{"type": "tool_use", "name": "timer_stopp", "input": {"name": ""}}], "stop_reason": "tool_use"},
         {"content": [{"type": "text", "text": "Alle Timer sind aus."}], "stop_reason": "end_turn"}]})
@@ -619,10 +619,8 @@ def part_ki_timer(did1):
     ok(f"Anfragen an die Attrappe regelgerecht ({f})", not f, f)
 
 
-def part_bremse():
-    """N3: dieselbe Bremse je Raumgeraet wie POST /api/raum/v1/sprache (raum_ki.RATE_N je Minute) - eigener Dot D3, damit die
-    Runden der anderen Teile nicht mitzaehlen. Zu viele -> Fehlerton, die Verbindung bleibt."""
-    from saga import raum_ki
+def part_d3():
+    """Eigener Dot D3 fuer Schnellweg-Stopp und Bremse (die Runden der anderen Teile zaehlen dort nicht mit)."""
     fake("/_fake/geraet", {"device_id": D3, "connected": True, "approved": True, "label": "Flur"})
     time.sleep(1.0)
     liste(A)
@@ -630,13 +628,67 @@ def part_bremse():
     ok(f"A uebernimmt D3 ({s})", s == 200, x)
     v = warte(lambda: verbunden(D3), 25)
     ok("D3 verbunden", bool(v), fake("/_fake/zustand")["satelliten"])
+    return x.get("id")
+
+
+def part_timer_schnell(did3):
+    """Nachtrag 3258: "Timer stopp" ohne KI (Schnellweg) - nur Echo-Dots; mehrdeutig -> KI. -> Anzahl Runden."""
+    from saga import echo_timer, raum_ki, raum_schnell
+    er = raum_schnell.erkennen
+    treffer = {"Timer stopp.": ("", False), "Stopp den Timer": ("", False), "Brich alle Timer ab": ("", True),
+               "Timer für Nudeln abbrechen": ("Nudeln", False), "Mach den Timer für die Pizza aus": ("Pizza", False),
+               "Bitte Timer abbrechen": ("", False), "Lösche alle Timer": ("", True)}
+    falsch = [x for x, (n, a) in treffer.items() if er(x) != {"art": "timer_stopp", "name": n, "alle": a}]
+    ok(f"Schnellweg erkennt Timer-Stopp-Saetze ({falsch})", not falsch, [(x, er(x)) for x in falsch])
+    kein = ["Stopp den Timer wenn es klingelt", "Stopp alle Timer für Nudeln", "Timer stopp und Licht aus", "Pause für den Timer",
+            "Wie lange läuft der Timer noch?", "Ich brauche die Timer nicht mehr."]
+    falsch = [x for x in kein if er(x) is not None]
+    ok(f"Nebensaetze, Fragen, zwei Bitten -> KI ({falsch})", not falsch, [(x, er(x)) for x in falsch])
+    ok("Display (Timer haelt es selbst): Schnellweg gibt den Satz an die KI",
+       raum_ki.schnell_ausfuehren({"id": -5, "uid": A, "art": "display"}, er("Timer stopp"), {"aktionen": []}) is None)
+    ant("POST", "/_reset", {})
+    n_runden = 0
+
+    def runde(text):
+        nonlocal n_runden
+        whisper("/_text", {"text": text})
+        n_runden += 1
+        r = fake("/_fake/runde", {"device_id": D3, "ms": 400, "ton": True, "warte_s": 20})
+        return (ev(r, P.EV_TTS_START) or {}).get("text") or ""
+    runde("Stell einen Timer auf 10 Minuten für Nudeln")
+    runde("Stell einen Timer auf 5 Minuten")
+    lauf = pg("SELECT name FROM echo_timer WHERE raum_device_id=? AND status='laeuft' ORDER BY name", (did3,))
+    ok(f"D3: zwei Timer laufen ({lauf})", [x[0] for x in lauf] == ["", "Nudeln"], lauf)
+    echo_timer.reset()                                       # Stand im Testprozess frisch aus der Datenbank (nur lesen)
+    ok("zwei laufende, 'Stopp den Timer' ohne Namen -> KI (mehrdeutig)",
+       raum_ki.schnell_ausfuehren({"id": did3, "uid": A, "art": "echo"}, er("Stopp den Timer"), {"aktionen": []}) is None)
+    vor = len(fake("/_fake/zustand")["timer"])
+    sagen = runde("Stopp den Timer für Nudeln")
+    weg = warte(lambda: [x for x in fake("/_fake/zustand")["timer"][vor:] if x["event_type"] == P.TIMER_CANCELLED], 5) or []
+    lauf = pg("SELECT name, status FROM echo_timer WHERE raum_device_id=? ORDER BY name", (did3,))
+    ok(f"per Name: nur Nudeln gestoppt, CANCELLED beim Dot ({sagen}, {lauf})", sagen == "Timer für Nudeln gestoppt."
+       and len(weg) == 1 and weg[0]["name"] == "Nudeln" and sorted(lauf) == [("", "laeuft"), ("Nudeln", "abgebrochen")], (sagen, weg, lauf))
+    sagen = runde("Brich den Timer ab")
+    lauf = pg("SELECT count(*) FROM echo_timer WHERE raum_device_id=? AND status='laeuft'", (did3,))[0][0]
+    ok(f"einer laufend: 'Brich den Timer ab' stoppt ihn ({sagen}, {lauf})", sagen == "Timer gestoppt." and lauf == 0, sagen)
+    sagen = runde("Timer stopp")
+    ok(f"keiner laufend: kurzer Satz ({sagen})", sagen == "Es läuft gerade kein Timer.", sagen)
+    an = ant("GET", "/_anfragen") or []
+    ok(f"kein Aufruf der KI fuer Stellen und Stoppen ({len(an)})", len(an) == 0, an)
+    return n_runden
+
+
+def part_bremse(vorher):
+    """N3: dieselbe Bremse je Raumgeraet wie POST /api/raum/v1/sprache (raum_ki.RATE_N je Minute) - auf D3 (vorher Runden
+    aus part_timer_schnell zaehlen mit). Zu viele -> Fehlerton, die Verbindung bleibt."""
+    from saga import raum_ki
     whisper("/_text", {"text": "Wie spät ist es?"})
     texte = []
-    for _ in range(raum_ki.RATE_N + 1):
+    for _ in range(raum_ki.RATE_N - vorher + 1):
         r = fake("/_fake/runde", {"device_id": D3, "ms": 400, "ton": True, "warte_s": 20})
         texte.append(((ev(r, P.EV_TTS_START) or {}).get("text") or "", (r.get("ton") or {}).get("pcm")))
-    normal = [x for x in texte[:raum_ki.RATE_N] if x[0]]
-    ok(f"Bremse: {raum_ki.RATE_N} Runden mit Antwort ({len(normal)})", len(normal) == raum_ki.RATE_N, texte)
+    normal = [x for x in texte[:-1] if x[0]]
+    ok(f"Bremse: insgesamt {raum_ki.RATE_N} Runden mit Antwort ({vorher} + {len(normal)})", vorher + len(normal) == raum_ki.RATE_N, texte)
     letzt = texte[-1]
     ok(f"Bremse: Runde {raum_ki.RATE_N + 1} -> Fehlerton ohne Antworttext ({letzt[0]!r}, {letzt[1]})",
        letzt[0] == "" and letzt[1] == len(echo_ton.FEHLERTON), texte)
@@ -714,7 +766,8 @@ def main():
         part_timer_speicher()
         time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst
         part_ki_timer(did1)
-        part_bremse()
+        did3 = part_d3()
+        part_bremse(part_timer_schnell(did3))
         part_entzug(did1)
         part_entfernen(did1, did2)
         part_log()
