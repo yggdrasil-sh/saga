@@ -158,6 +158,8 @@ def users():
         auth.create_user(u, K.PW, u)
         if u != N:
             auth.set_user_groups(auth.get_user(u)["id"], [GROUP])
+    with connect() as c, c:              # Konto-Sprache "automatisch", Weboberflaeche zuletzt deutsch (core.remember_ui_lang)
+        c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, 'lang_seen', 'de') ON CONFLICT (uid, k) DO UPDATE SET v='de'", (A,))
     auth.settings(fresh=True)
 
 

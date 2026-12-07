@@ -50,6 +50,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   am Echo wie bisher mit der Aktionstaste oder dem Weckwort und einem beliebigen Wort abstellen (das macht der Controller).
   Für Feldtests schreibt Saga je Sprachrunde eine Messzeile (`echo-sprache: … zeiten audio_ende= stt= ki= ton_url=`) und je
   Abruf des Antwort-Tons eine (`echo-ton: … abruf_ms= erstes_byte_ms=`), nur Millisekunden.
+  Die Sprache einer Sprachrunde hängt nicht mehr davon ab, wie die Verbindung zum Echo entstand: Konto-Sprache, sonst
+  Server-Standard, sonst die zuletzt gesehene Sprache der Weboberfläche (vorher konnte ein Konto mit „automatisch“ englische
+  Runden bekommen).
 - **Raumdisplay: Bibliothek in der Player-Vollansicht, Server-Teil (3192):** Playlists, Alben, Künstler, Titel und Suche aus Music
   Assistant für den eigenen Lautsprecher des Displays (mit Music-Assistant-Spiegel), ausschließlich über Home Assistant
   (`media_player.browse_media`, `search_media`, `play_media`). Neue Endpunkte unter `/api/raum/v1/medien/{id}/bibliothek`

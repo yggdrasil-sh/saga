@@ -97,6 +97,17 @@ def status(cid):
 
 
 # --- Zugang je Runde (wie raum.aufloesen, aber ohne Token) -------------------------------------------------------------
+def _konto_sprache(uid):
+    """Sprache der Runde ohne Anfrage (wie core.account_lang): Konto > Server-Standard > zuletzt gesehene Sprache der
+    Weboberflaeche > i18n.DEFAULT. Nie die Sprache des Kontexts: die Verbindung entsteht mal in einer Anfrage (deren
+    Sprache), mal im Hintergrund - die Sprache der Runden hing sonst davon ab."""
+    from saga.core import seen_lang, server_lang, user_lang
+    try:
+        return user_lang(uid) or server_lang() or seen_lang(uid) or i18n.DEFAULT
+    except Exception:  # noqa: BLE001 - Datenbank gerade weg
+        return i18n.DEFAULT
+
+
 def zugang(did):
     """-> (dev|None, code|None, sprache des Kontos). Blockierend (Datenbank)."""
     from saga import mfa_gate
@@ -108,7 +119,7 @@ def zugang(did):
     dev = raum._row(r)
     if user_info(dev["uid"]) is None:
         return dev, raum.CODE_KONTO_GESPERRT, ""
-    lang = raum._lang_of(dev["uid"])
+    lang = _konto_sprache(dev["uid"])
     if not raum.darf_koppeln(dev["uid"]):
         return dev, raum.CODE_NICHT_ERLAUBT, lang
     if dev["gesperrt"]:
