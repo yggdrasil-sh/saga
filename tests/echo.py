@@ -16,6 +16,8 @@ Prueft:
   Inhalt = ElevenLabs pcm_24000 verdoppelt; ohne Schluessel Fehlerton.
 - E5 Timer: "Stell einen Timer auf 3 Sekunden" -> STARTED beim Dot, nach Ablauf FINISHED; hoechstens drei; nach Trennung
   Neuanmeldung mit Restzeit; Entfernen loescht die Timer.
+- Nachtrag: interne Controller-Adresse nur mit Freigabe (allowed_hosts/allow_private_hosts, auch Sprachports, Uebergang
+  uebernahme); Bremse je Echo wie beim Display (eigener Dot D3).
 - Konto loeschen loest die Zuordnung (Dot bleibt beim Controller freigegeben, steht wieder als nicht zugeordnet).
 - Log ohne Passwort, ohne Diktat-Text und ohne Schluessel.
 Aufruf (Testumgebung): tools/testumgebung/umgebung.sh lauf server <slot> echo.py
@@ -263,7 +265,6 @@ def part_freigabe():
     r = echo.uebernahme()
     ok(f"Uebergang ohne Einrichtung: nichts eingetragen, Merker gesetzt ({r})", r is None
        and auth.settings(fresh=True).get("allowed_hosts") == "" and auth.settings(fresh=True).get(echo.MERKER) is True)
-    ok("Server: Merker nach dem Start gesetzt", True)
     hosts(HOSTS)
     echo.reset()
 
@@ -425,6 +426,7 @@ def part_verwalten(did1, did2):
 
 
 # --- E3/E4 Sprache und Ton -----------------------------------------------------------------------------------------------
+ERSTE_RUNDE = [0.0]          # erste Runde von D1: die Bremse je Echo (raum_ki.RATE_N je Minute) zaehlt alle Runden des Dots
 def part_sprache(did1, did2):
     v = warte(lambda: verbunden(D1) and verbunden(D2), 25)
     sats = fake("/_fake/zustand")["satelliten"]
@@ -436,6 +438,7 @@ def part_sprache(did1, did2):
     whisper("/_text", {"text": "Wie spät ist es?"})
     with el_lock:
         el_calls.clear()
+    ERSTE_RUNDE[0] = time.monotonic()
     r = fake("/_fake/runde", {"device_id": D1, "ms": 1200, "ton": True, "warte_s": 25})
     typen = ev_typen(r)
     ok(f"Ereignisfolge RUN_START, STT_START, STT_END, INTENT_START, INTENT_END, TTS_START, TTS_END, RUN_END ({typen})",
@@ -601,6 +604,32 @@ def part_ki_timer(did1):
     ok(f"Anfragen an die Attrappe regelgerecht ({f})", not f, f)
 
 
+def part_bremse():
+    """N3: dieselbe Bremse je Raumgeraet wie POST /api/raum/v1/sprache (raum_ki.RATE_N je Minute) - eigener Dot D3, damit die
+    Runden der anderen Teile nicht mitzaehlen. Zu viele -> Fehlerton, die Verbindung bleibt."""
+    from saga import raum_ki
+    fake("/_fake/geraet", {"device_id": D3, "connected": True, "approved": True, "label": "Flur"})
+    time.sleep(1.0)
+    liste(A)
+    s, x = api("POST", "/api/settings/echo/freigeben", A, {"controller_id": D3, "raum": "Flur"})
+    ok(f"A uebernimmt D3 ({s})", s == 200, x)
+    v = warte(lambda: verbunden(D3), 25)
+    ok("D3 verbunden", bool(v), fake("/_fake/zustand")["satelliten"])
+    whisper("/_text", {"text": "Wie spät ist es?"})
+    texte = []
+    for _ in range(raum_ki.RATE_N + 1):
+        r = fake("/_fake/runde", {"device_id": D3, "ms": 400, "ton": True, "warte_s": 20})
+        texte.append(((ev(r, P.EV_TTS_START) or {}).get("text") or "", (r.get("ton") or {}).get("pcm")))
+    normal = [x for x in texte[:raum_ki.RATE_N] if x[0]]
+    ok(f"Bremse: {raum_ki.RATE_N} Runden mit Antwort ({len(normal)})", len(normal) == raum_ki.RATE_N, texte)
+    letzt = texte[-1]
+    ok(f"Bremse: Runde {raum_ki.RATE_N + 1} -> Fehlerton ohne Antworttext ({letzt[0]!r}, {letzt[1]})",
+       letzt[0] == "" and letzt[1] == len(echo_ton.FEHLERTON), texte)
+    ok("Bremse: Verbindung bleibt bestehen", bool(verbunden(D3)), fake("/_fake/zustand")["satelliten"])
+    lg = log_text()
+    ok("Bremse: Logzeile echo-sprache ... bremse", lg is None or "bremse" in lg)
+
+
 def part_entfernen(did1, did2):
     s, x = api("DELETE", f"/api/settings/echo/{did1}", A)
     ok(f"A entfernt D1 ({s})", s == 200, x)
@@ -667,7 +696,9 @@ def main():
         part_verwalten(did1, did2)
         part_sprache(did1, did2)
         part_timer(did1)
+        time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst
         part_ki_timer(did1)
+        part_bremse()
         part_entzug(did1)
         part_entfernen(did1, did2)
         part_log()

@@ -19,6 +19,8 @@ Eine Runde (der Controller beginnt sie nach dem Wake Word):
   Spracherkennung ueber ai_stt.aus_bytes (dieselben Kontingente wie /api/raum/v1/hoeren). Kein Text -> ERROR
   stt-no-text-recognized (der Controller beendet still). Sonst raum_ki.sprechen mit kann=[] (kein Bildschirm), dann
   STT_END{text}, INTENT_START, INTENT_END{conversation_id, continue_conversation}, TTS_START{text}, TTS_END{url}, RUN_END.
+  Vor raum_ki.sprechen gilt die Bremse je Raumgeraet des Display-Endpunkts (raum_ki._bremse: RATE_N/Minute, RATE_H/Stunde);
+  zu viele -> Fehlerton statt Antwort (die Verbindung bleibt).
   url = Einmal-Adresse von saga/echo_ton.py. Fehler (Sperre, Dienst, Zeit) -> kurzer Satz bzw. Fehlerton ueber dieselbe Adresse.
   VoiceAssistantRequest(start=False) bricht ab (Barge-in): laufende Arbeit wird verworfen, die Adresse ungueltig.
   Timer aus der Antwort (client_actions art timer) stellt saga/echo_timer.py beim Dot.
@@ -369,6 +371,12 @@ class _Runde:
         alt = _gespraech.get(did)
         if alt and time.monotonic() - alt[1] < raum_ki.GESPRAECH_S:
             gid = alt[0]
+        wait = raum_ki._bremse(dev)                     # dieselbe Bremse je Raumgeraet wie POST /api/raum/v1/sprache
+        if wait:
+            print(f"echo-sprache: geraet={did} bremse {wait}s", flush=True)
+            _gespraech.pop(did, None)
+            self._sagen("", sprache, art="fehler", stt=text)
+            return
         resp = await raum_ki.sprechen(dev, {"text": text, "sprache": sprache, "gespraech": gid, "kann": []})
         try:
             b = json.loads(bytes(resp.body))
