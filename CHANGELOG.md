@@ -20,6 +20,7 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Testumgebung: Gesamtlauf auf mehreren Slots (3354):** `tools/testumgebung/gesamt.sh <liste>` arbeitet eine Reihenliste auf `UMG_PARALLEL` Slots ab (Standard 6; gemessen auf saga-test: 109 Reihen in 13 statt 36 Minuten bei 13 % CPU, kein Swap, keine zusätzlichen Wackler). Ein belegter Slot wird nie angefasst, Exit-Code 0 nur ohne rote Reihen.
 - **Alltagstester für Raumgeräte (3345):** `tests/alltag_raum.py` schickt natürliche deutsche Sätze (Fallkatalog
   `tests/alltag/faelle.yaml`: 33 Fälle von Musik bis Smalltalk mit je 15–30 festen Varianten mit „äh“, Füllwörtern und
   Whisper-Fehlern, dazu 6 Folgefragen in mehreren Runden) an Echo-Dot und Raumdisplay (Attrappe für Home Assistant und Music

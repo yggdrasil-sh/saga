@@ -17,7 +17,8 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
 **Gesamtlauf (3354):** `tools/testumgebung/gesamt.sh <liste> [tag]` arbeitet eine Reihenliste auf `UMG_PARALLEL` Slots ab
 (Standard 6, Hoechstwert 9). Gemessen auf saga-test (109 Reihen, vmstat alle 5 s): 2 Slots 36 min bei 5 % CPU, 4 Slots 19 min
 bei 9 %, 6 Slots 13 min bei 13 % (Spitze 50 %), 8 Slots 10 min bei 18 %; kein Swap, IO-Wartezeit 0 %. Die Tabelle steht im
-Kopf von `gesamt.sh`.
+Kopf von `gesamt.sh`. Nur Art `server`. Ein zweiter Gesamtlauf zugleich braucht eigenes `UMG`, `UMG_NS` und `UMG_DB`; ein belegter
+Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 nur ohne rote Reihen.
 
 | Art | Was läuft | Reihen |
 |---|---|---|
