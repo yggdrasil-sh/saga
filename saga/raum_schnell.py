@@ -685,8 +685,9 @@ _SP_ORT = {
     "en": r"(?P<x>.+?)\s+(?P<p>in|on|at)\s+(?P<o>\S+(?:\s+\S+){0,3})",
     "es": r"(?P<x>.+?)\s+(?P<p>en)\s+(?P<o>\S+(?:\s+\S+){0,3})",
 }
-# Ort vorn (3355): "spiel im Wohnzimmer die Testband", "spiel in der Kueche Mondlied"; nur feste Formen (im/am, in/auf/bei + Artikel),
-# ein Wort als Ort - alles danach ist der Name
+# Ort vorn (3355): "spiel im Wohnzimmer die Testband", "spiel in der Kueche Mondlied"; nur Formen mit im/am bzw. in/auf/bei + Artikel,
+# ein Wort als Ort - alles danach ist der Name. Wie eine lose Ortsangabe am Ende: trifft das Wort keinen Player/Raum dieses Geraets
+# ("Spiel im Rausch der Zeit"), bleibt der ganze Rest der Name (raum_musik.planen: Suche mit "roh", sonst "nichts gefunden")
 _SP_ORT_VORN = {"de": r"(?P<p>im|am|in|auf|bei)\s+(?:(?P<a>dem|der|den)\s+)?(?P<o>\S+)\s+(?P<x>\S.*)"}
 _SP_ARTIKEL = {"de": re.compile(r"^(?:der|die|das|den|dem)\s+(?=\S)", re.I)}
 _SP_VON = {"de": r"(?:von|vom|mit)", "en": r"(?:by|from)", "es": r"(?:de|del)"}
@@ -739,7 +740,7 @@ def _spielen_erkennen(s, sprache):
         o = mv0.group("o")
         if (pw in ("im", "am") and not mv0.group("a") or pw in ("in", "auf", "bei") and mv0.group("a")) \
                 and not (o.isdigit() or o.casefold() in _M_ZEIT or o.casefold() in _M_ART[sprache].split()):
-            ort, x, fest = o, mv0.group("x").strip(), True
+            ort, x, fest = o, mv0.group("x").strip(), False       # lose: zaehlt nur, wenn es einen Player/Raum dieses Geraets trifft (planen)
     mo = None if ort else re.match(rf"^{_SP_ORT[sprache]}$", r, re.I)
     if mo:
         # gleiche Regel wie bei Pause/weiter (_medien_erkennen): "im/am" bzw. "in/auf/bei + Artikel" ist fest, sonst lose; Zahl- und

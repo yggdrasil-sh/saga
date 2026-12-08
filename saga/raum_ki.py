@@ -2658,7 +2658,7 @@ def _spielen_schnell(dev, absicht, st):
     if s == "mehrere":
         st["nachfrage"] = True
         if MEDIEN is not None and r.get("ziele"):       # derselbe Rueckfrage-Merker wie "Meinst du den X im Y?": "ja" bzw. der Name loest aus
-            MEDIEN.musik_merken(dev, {k: absicht.get(k, "") for k in ("was", "typ", "kuenstler", "folge")}, r["ziele"])
+            MEDIEN.musik_merken(dev, {k: absicht.get(k, "") for k in ("was", "typ", "kuenstler", "folge", "was_voll", "kuenstler_voll")}, r["ziele"])
         return r["satz"], "spielen", {"nachfrage": True, "player": r["namen"]}
     return r["satz"], "spielen", {"fehler": s}
 

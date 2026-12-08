@@ -774,7 +774,7 @@ def run():
     # 3355: Ort vorn im Satz, fuehrende Artikel vor Namen
     ok("erkennen (3355): Ort vorn - 'im Wohnzimmer die Testband', 'in der Kueche Mondlied', fest; hinten wie bisher", (
         e("spiel im Wohnzimmer die Testband")["ort"] == "Wohnzimmer" and e("spiel im Wohnzimmer die Testband")["was"] == "die Testband"
-        and e("spiel im Wohnzimmer die Testband")["ort_fest"] is True and e("spiel im Wohnzimmer die Testband")["roh"] == "im Wohnzimmer die Testband"
+        and e("spiel im Wohnzimmer die Testband")["ort_fest"] is False and e("spiel im Wohnzimmer die Testband")["roh"] == "im Wohnzimmer die Testband"
         and e("spiel in der Küche Mondlied")["ort"] == "Küche" and e("spiel in der Küche Mondlied")["was"] == "Mondlied"
         and e("spiel im Wohnzimmer was von der Testband")["ort"] == "Wohnzimmer" and e("spiel im Wohnzimmer was von der Testband")["was"] == "Testband"
         and e("spiel die Testband im Wohnzimmer")["ort"] == "Wohnzimmer" and e("spiel die Testband im Wohnzimmer")["was"] == "die Testband"))
@@ -794,6 +794,22 @@ def run():
         a_ = e(satz_)
         r, n0 = lauf("kueche", dict(a_, ort=""))
         ok(f"3355: '{satz_}' findet {soll_} (Attrappe sucht Teilwort)", r["status"] == "ok" and r.get("titel") == soll_ and len(plays(n0)) == 1, (a_, r))
+    # Ort vorn zaehlt nur, wenn er einen Player/Raum dieses Geraets trifft
+    r, n0 = lauf("kueche", e("Spiel im Rausch der Zeit"))
+    ok("3355: 'Spiel im Rausch der Zeit' (kein solcher Raum): kein 'nicht freigegeben', ehrlich nichts gefunden, nichts gespielt",
+       r["status"] == "kein_treffer" and not plays(n0), r)
+    r, n0 = lauf("garten", e("spiel im Wohnzimmer die Testband"))
+    ok("3355: Ort vorn trifft einen Player des Geraets -> dort gespielt", r["status"] == "ok" and r["player"] == "Wohnzimmer" and len(plays(n0)) == 1, r)
+    # Rueckfrage bei mehreren Playern merkt den Volltext-Rueckfall
+    gemerkt = []
+    raum_ki.MEDIEN.musik_merken = lambda dev_, a_, z_: gemerkt.append(a_)
+    try:
+        st_m = {"ende": time.monotonic() + 40, "sprache": "de", "gelesen": False}
+        rm = raum_ki._spielen_schnell(dev("garten"), dict(anf("Testband", typ="kuenstler"), was_voll="der Testband", kuenstler_voll="der Die"), st_m)
+    finally:
+        del raum_ki.MEDIEN.musik_merken
+    ok("3355: Rueckfrage 'Wo soll ich spielen' merkt was_voll/kuenstler_voll", len(gemerkt) == 1 and gemerkt[0].get("was_voll") == "der Testband"
+       and gemerkt[0].get("kuenstler_voll") == "der Die", (rm, gemerkt))
     # Rueckfall: Name mit Artikel, Suche nach dem abgestreiften Wort findet nichts (Attrappe: Teilwort) -> voller Text
     r, n0 = lauf("kueche", anf("Ärzte", typ="kuenstler") | {"was_voll": "Die Testband"})
     ok("3355: Rueckfall auf den vollen Text, wenn der abgestreifte Name nichts findet", r["status"] == "ok" and r.get("titel") == "Die Testband" and len(plays(n0)) == 1, r)
