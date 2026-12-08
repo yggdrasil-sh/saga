@@ -175,7 +175,8 @@
   }
   function stopTone() { if (tone) { clearInterval(tone); tone = null; } toneKind = ''; ringOutOff(); }
   // Bugs-DB 3141: Raum-Anruf - ist ausser mir (eigene Geraete zaehlen nicht) schon jemand beigetreten?
-  function othersIn(R) { return (R.legs || []).some(function (x) { return !x.me && (!x.state || x.state === 'active'); }); }
+  // Ticket 3314: eigene Endpunkte ueber mineLeg (me ODER eigene Kennung) - mit chat_v3 aus traegt die Liste kein me
+  function othersIn(R) { return (R.legs || []).some(function (x) { return !mineLeg(x) && (!x.state || x.state === 'active'); }); }
   // Bugs-DB 3141: Freizeichen (und Puls) beim Anrufer ueber einen Knoten erst beenden, wenn jemand anderes da ist - mit dem
   // Knoten ist das eigene Geraet schon waehrend des Klingelns verbunden (vorher: nach einem Ton still)
   function backCheck(R) {
@@ -4475,7 +4476,7 @@
     backCheck(R);                                      // Bugs-DB 3141: Freizeichen erst aus, wenn jemand anderes da ist
     R.connected = true;
     if (R.ui) { R.ui.st.textContent = ''; R.ui.st.hidden = true; }
-    if (first && toneKind === 'back') { R.backSt = R.waiting ? T('Klopft an …') : T('Klingelt bei den anderen …'); status(R, R.backSt); }
+    if (toneKind === 'back') { R.backSt = R.waiting ? T('Klopft an …') : T('Klingelt bei den anderen …'); status(R, R.backSt); }
     H.note = '';
     hornAudioEls(R, conn); hornMap(R); hornDraw(R); hornRunes(R);
     hornStateOut(R);                                   // P9/P10: neue Kennung am Knoten an alle (Zuordnung ueber Kaskade)
@@ -5729,8 +5730,11 @@
       var c = C;
       if (c && c.id === d.call_id) {
         if (d.state === 'ended') remoteEnded(c, d);
-        else if (d.state === 'ringing' && typeof d.waiting === 'boolean' && c.role === 'caller' && !c.since && c.ready) {
-          c.waiting = d.waiting; status(c, d.waiting ? T('Klopft an …') : c.kind === 'group' ? T('Klingelt bei den anderen …') : T('Klingelt …'));   // 2.6
+        else if (d.state === 'ringing' && typeof d.waiting === 'boolean' && c.role === 'caller' && c.ready && (!c.since || (c.horn && c.backSt))) {
+          // Ticket 3314: ueber einen Knoten ist since schon beim Klingeln gesetzt - dann zaehlt das Freizeichen (backSt) als "noch am Klingeln"
+          c.waiting = d.waiting; var tx = d.waiting ? T('Klopft an …') : c.kind === 'group' ? T('Klingelt bei den anderen …') : T('Klingelt …');   // 2.6
+          if (c.horn && c.backSt) c.backSt = tx;
+          status(c, tx);
         } else if (c.kind === 'group' || d.moved || (c.established && d.device && d.device !== c.peerDevice)) { /* 2.4: Raum - regelt die Teilnehmerliste */ }
         else if (d.state === 'active' && c.role === 'caller') {
           c.peerDevice = d.device; stopTone(); status(c, T('Verbinde …'));

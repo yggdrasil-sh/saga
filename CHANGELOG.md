@@ -1212,6 +1212,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Freizeichen endete nach etwa einer Sekunde. Jetzt läuft es im Takt (425 Hz, 1 s an, 3 s aus) weiter, bis jemand anderes
   beitritt, ablehnt oder der Anruf endet; der Puls am Bild und „Klingelt bei den anderen …“ bleiben ebenso. Gleiche
   Ursache in iOS und Android (eigener Branch in saga-apps). Test `tests/anrufe_freizeichen.py` (Browser, 30 s ohne Annahme).
+- **Anrufe: Freizeichen im Web – Nachträge (3314):** Ist die Einstellung `chat_v3` aus, trägt die Teilnehmerliste kein
+  „me“. Kam sie während des Klingelns an (z. B. weil ein zweites eigenes Gerät beitrat), zählte das Web die eigenen
+  Geräte als „jemand anderes“ und beendete das Freizeichen zu früh. Eigene Geräte erkennt der Client jetzt auch an der
+  Kennung. Außerdem: „Klingelt bei den anderen …“ steht auch nach einem erneuten Verbinden mit dem Knoten, und ein
+  Wechsel zwischen „Klopft an …“ und „Klingelt …“ während des Klingelns wird auch mit Knoten nachgezogen.
 - **Testversion: Neulauf eines alten Commits rollt die Server nicht mehr zurück (3287):** Die Action „Testing“ setzt
   `:testing`, `:rc`, `:latest` und `:<major>` (Saga, Gjallarhorn, Relais) nur noch, wenn der Commit der aktuelle Kopf
   von `main` ist. Ein später gestarteter oder von Hand neu angestoßener Lauf für einen älteren Stand baut nur
