@@ -90,19 +90,18 @@ eingerichtet hat, läuft vorerst weiter (`testing` bekommt derzeit dasselbe wie 
 einrichten. Abschalten:
 `sudo systemctl disable --now saga-autoupdate.timer`.
 
-**Kein stiller Rückschritt:** Das Autoupdate wechselt bei gleitenden Kanälen (`2`, `2.5`, `testing`) nie auf ein
-älteres Image als das laufende (Label `saga.commit-seq`); das Protokoll sagt dann „bleibt auf dem laufenden Image“.
-Festes Tag (`2.5.0`, `testing-<commit>`) oder `SAGA_ERLAUBE_ZURUECK=1` in `.env` hebt das bewusst auf.
-Das Skript auf einem schon eingerichteten Server erneuern: den Einrichter wie oben erneut ausführen (sichert `.env` und
-Datenbank, setzt den Kanal) oder nur die Datei ersetzen:
+**Kein stiller Rückschritt:** Das Autoupdate wechselt bei **jedem** Tag (`2`, `2.5`, `testing`, auch `2.5.0` oder
+`testing-<commit>`) nie auf ein älteres Image als das laufende (Label `saga.commit-seq`); das Protokoll sagt dann
+„bleibt auf dem laufenden Image“ und nennt den Ausweg, und zwar nur einmal je verweigertem Stand (Merkdatei
+`.saga-autoupdate-blockiert` im Saga-Ordner). Nur `SAGA_ERLAUBE_ZURUECK=1` in `.env` hebt den Schutz auf.
+Das Skript auf einem schon eingerichteten Server erneuern (Ordner wird aus dem vorhandenen Skript gelesen, alle alten
+Formen werden erkannt; ein eigener Ordner lässt sich als Argument angeben, z. B. `sudo sh … /pfad/zu/saga`):
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/yggdrasil-sh/saga/main/tools/saga-autoupdate.sh
-# Saga-Ordner aus dem installierten Skript (alte Form cd "/pfad", neue Form DIR=${1:-'/pfad'}); notfalls D=/pfad selbst setzen
-D=$(sed -n -e 's/^cd "\(\/.*\)"$/\1/p' -e "s/^DIR=\${1:-'\(\/.*\)'}\$/\1/p" /usr/local/sbin/saga-autoupdate | head -n 1)
-sudo test -f "$D/.env" && grep -q '@SAGA_DIR@' saga-autoupdate.sh && sh -n saga-autoupdate.sh \
-  && sed "s|@SAGA_DIR@|$D|" saga-autoupdate.sh | sudo tee /usr/local/sbin/saga-autoupdate >/dev/null \
-  && sudo chmod 755 /usr/local/sbin/saga-autoupdate && echo "erneuert für $D" || echo "NICHT erneuert - D='$D' prüfen"
+curl -fsSLO https://raw.githubusercontent.com/yggdrasil-sh/saga/main/tools/saga-autoupdate-installieren.sh
+sudo sh saga-autoupdate-installieren.sh --pruefen   # zeigt Ordner und Unterschied, ändert nichts
+sudo sh saga-autoupdate-installieren.sh             # installiert (sichert das alte Skript als saga-autoupdate.vor-<Zeit>)
 ```
 
 ## 3. Reverse Proxy
@@ -290,5 +289,5 @@ docker compose pull && docker compose up -d
 ```
 
 Alles, was nach dem Backup geändert wurde, ist danach weg – also nur kurz nach einem missglückten Update. Läuft der
-Timer aus Abschnitt 2, vorher `sudo systemctl disable --now saga-autoupdate.timer`, sonst zieht er wieder die neueste
-Version.
+Timer aus Abschnitt 2, vorher `SAGA_ERLAUBE_ZURUECK=1` in `.env` setzen oder `sudo systemctl disable --now saga-autoupdate.timer`,
+sonst bleibt der Schutz bei der neueren Version bzw. der Timer zieht sie wieder.

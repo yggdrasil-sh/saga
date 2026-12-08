@@ -8,8 +8,10 @@
 #   - laufendes Image mit Label, neues ohne  -> aelter behandeln, bleiben (alte Workflow-Datei setzt das Label nicht)
 #   - beide ohne Label                        -> wechseln (Uebergang)
 #   - gleicher Wert, anderes Image            -> wechseln (Neubau desselben Commits)
-#   - festes Tag in SAGA_VERSION (2.5.0, testing-<commit>) -> wechseln: wer festnagelt, will das
-#   - SAGA_ERLAUBE_ZURUECK=1 in .env          -> Schutz aus (bewusst zurueck auf einen aelteren Kanalstand)
+#   - SAGA_ERLAUBE_ZURUECK=1 in .env          -> Schutz aus (bewusst zurueck auf einen aelteren Stand)
+# Der Schutz gilt fuer jedes Tag gleich (auch 2.5, 2.5.0, testing-<commit>), ohne Sonderfaelle.
+# Eine Verweigerung wird je Stand nur einmal geloggt: $DIR/.saga-autoupdate-blockiert merkt sich die verweigerte Image-ID.
+# Die Datei verschwindet, sobald ein Update klappt oder kein Unterschied mehr besteht.
 # Der Saga-Ordner kommt als 1. Argument; saga-testing-einrichten.sh ersetzt beim Installieren @SAGA_DIR@.
 set -eu
 DIR=${1:-'@SAGA_DIR@'}
@@ -25,7 +27,8 @@ docker compose pull -q saga </dev/null >/dev/null 2>&1 || { logger -t saga-autou
 NEW=$(docker image inspect -f '{{.Id}}' "$IMG")
 CID=$(docker compose ps -q saga </dev/null)
 CUR=$( [ -n "$CID" ] && docker inspect -f '{{.Image}}' "$CID" || echo none)
-[ "$NEW" = "$CUR" ] && exit 0
+BLOCK=".saga-autoupdate-blockiert"
+if [ "$NEW" = "$CUR" ]; then rm -f "$BLOCK"; exit 0; fi
 
 # Nach einer Verweigerung zeigt das lokale Tag auf das gerade gezogene aeltere Image: zurueck auf das laufende, damit ein
 # spaeteres "docker compose up -d" nicht doch herunterstuft. Fehler nur loggen.
@@ -36,24 +39,24 @@ seq_von() {
   s=$(docker image inspect -f '{{ index .Config.Labels "saga.commit-seq" }}' "$1" 2>/dev/null || true)
   case "$s" in ''|*[!0-9]*) echo "" ;; *) echo "$s" ;; esac
 }
-case "$CH" in
-  testing-*|[0-9]*.[0-9]*.[0-9]*) FEST=1 ;;   # genau ein Stand: bewusst gewaehlt
-  *) FEST=0 ;;                                # 2, 2.5, testing, rc, latest: gleitend
-esac
-if [ "$CUR" != none ] && [ "$FEST" = 0 ] && [ "$ZURUECK" != 1 ]; then
+# Verweigern: nur loggen, wenn diese Image-ID neu ist (nach tag_zurueck zieht der naechste Lauf dasselbe alte Image wieder)
+verweigern() {
+  [ "$(cat "$BLOCK" 2>/dev/null || true)" = "$NEW" ] || { logger -t saga-autoupdate "$1"; echo "$NEW" > "$BLOCK" 2>/dev/null || true; }
+  tag_zurueck; exit 0
+}
+if [ "$CUR" != none ] && [ "$ZURUECK" != 1 ]; then
   CURS=$(seq_von "$CUR")
   if [ -n "$CURS" ]; then
     NEWS=$(seq_von "$NEW")
     if [ -z "$NEWS" ]; then
-      logger -t saga-autoupdate "bleibt auf dem laufenden Image: $IMG hat kein Label saga.commit-seq (alter CI-Lauf?), das laufende Image hat $CURS (SAGA_ERLAUBE_ZURUECK=1 in .env erlaubt es)"
-      tag_zurueck; exit 0
+      verweigern "bleibt auf dem laufenden Image: $IMG hat kein Label saga.commit-seq (alter CI-Lauf?), das laufende Image hat $CURS (Ausweg: SAGA_ERLAUBE_ZURUECK=1 in .env)"
     elif [ "$NEWS" -lt "$CURS" ]; then
-      logger -t saga-autoupdate "bleibt auf dem laufenden Image: $IMG ist aelter (Commit-Zaehler $NEWS < $CURS), kein Downgrade (SAGA_ERLAUBE_ZURUECK=1 in .env erlaubt es)"
-      tag_zurueck; exit 0
+      verweigern "bleibt auf dem laufenden Image: $IMG ist aelter (Commit-Zaehler $NEWS < $CURS), kein Downgrade (Ausweg: SAGA_ERLAUBE_ZURUECK=1 in .env)"
     fi
   fi
 fi
 
+rm -f "$BLOCK"
 OLDV=$( [ -n "$CID" ] && docker exec "$CID" cat /app/VERSION 2>/dev/null || echo "?")
 docker compose up -d saga </dev/null >/dev/null 2>&1
 ok=0; for i in $(seq 1 60); do curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null && { ok=1; break; }; sleep 2; done

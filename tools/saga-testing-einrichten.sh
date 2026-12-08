@@ -13,7 +13,7 @@
 #   2. legt eine Datenbank-Sicherung an (pg_dump, Ordner sicherung/ neben docker-compose.yml)
 #   3. installiert /usr/local/sbin/saga-autoupdate und den systemd-Timer saga-autoupdate.timer
 #      (alle 15 Minuten: neues Image ziehen, nur bei Aenderung neu starten, Gesundheit pruefen; wechselt nie auf ein
-#      aelteres Image als das laufende - Quelle tools/saga-autoupdate.sh; bewusst zurueck: SAGA_ERLAUBE_ZURUECK=1 in .env)
+#      aelteres Image als das laufende - Quelle tools/saga-autoupdate.sh, gilt fuer alle Tags; bewusst zurueck: SAGA_ERLAUBE_ZURUECK=1 in .env)
 #   4. fuehrt das erste Update sofort aus
 #
 # Festnageln:         sudo sh saga-testing-einrichten.sh <Saga-Ordner> 2.5
