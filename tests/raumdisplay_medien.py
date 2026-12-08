@@ -377,6 +377,23 @@ def run():
        and er("Zurück auf Hell")["art"] == "theme" and er("Mach es hell")["art"] == "theme" and er("Stell einen Timer auf 5 Minuten")["art"] == "timer"
        and er("Mach das Licht in der Küche an")["art"] == "ha" and er("Setz Milch auf die Einkaufsliste")["art"] == "hinzufuegen"
        and er("Theme Sayuri")["art"] == "theme" and er("Musik aus")["art"] == "ha" and er("Wie spät ist es")["art"] == "uhrzeit")
+    lw = {"Lautstärke auf 40 Prozent": 0.4, "Lautstärke 40": 0.4, "Lautstärke auf Stufe 4": 0.4, "Lautstärke 4": 0.4, "Lautstärke 0": 0.0,
+          "Lautstärke 10": 1.0, "Lautstärke 100": 1.0, "Lautstärke 250": 1.0, "Stell die Lautstärke auf 30 Prozent": 0.3,
+          "Mach leiser auf 30 %": 0.3, "Mach lauter auf 70 Prozent": 0.7, "Lautstärke auf vierzig Prozent": 0.4,
+          "Lautstärke auf Stufe vier": 0.4, "Lautstärke fünfundzwanzig Prozent": 0.25, "Lautstärke auf hundert": 1.0,
+          "Lautstärke 5 Prozent": 0.05, "Stell die Lautstärke auf Stufe 15": 1.0}
+    ok("Schnellweg Lautstaerke: Prozent, Stufe, Zahlwort, Begrenzung (" + str(len(lw)) + " Saetze)",
+       all((er(t) or {}).get("befehl") == "lautstaerke" and (er(t) or {}).get("wert") == w for t, w in lw.items()),
+       [(t, (er(t) or {}).get("wert")) for t, w in lw.items() if (er(t) or {}).get("wert") != w])
+    ok("Schnellweg Lautstaerke: keine Fehlerkennung (Timer, Licht, Heizung, zwei Zahlen, Frage)",
+       all((er(t) or {}).get("befehl") != "lautstaerke" for t in (
+           "Stell einen Timer auf 40 Minuten", "Mach das Licht auf 40 Prozent", "Heizung auf 21 Grad", "Stell den Timer auf 5",
+           "Lautstärke auf 40 oder 50", "Lautstärke", "Lautstärke auf Stufe", "Wie hoch ist die Lautstärke 40", "Stufe vier",
+           "Lautstärke auf 5 Prozent und Licht aus", "Wecker auf 7 Uhr"))
+       and er("Stell einen Timer auf 40 Minuten")["art"] == "timer" and er("Lautstärke auf 40 Prozent?") is None)
+    ok("Schnellweg Lautstaerke en", (er("set the volume to 40 percent", "en") or {}).get("wert") == 0.4
+       and (er("volume 5", "en") or {}).get("wert") == 0.5 and (er("volume forty five", "en") or {}).get("wert") == 0.45 and (er("volume level 4", "en") or {}).get("wert") == 0.4
+       and er("set a timer to 40 minutes", "en") is None and er("set the lights to 40 percent", "en") is None)
     en = {"pause the music": "pausieren", "resume": "weiter", "next song": "naechste", "skip": "naechste", "previous song": "vorherige",
           "louder": "lauter", "turn the volume down": "leiser", "make it a bit quieter, please": "leiser"}
     es = {"pausa": "pausieren", "continúa": "weiter", "siguiente canción": "naechste", "canción anterior": "vorherige",
@@ -587,6 +604,20 @@ def run():
         s, d, _ = sprich(dtok, text)
         sv = services(n0)
         ok(f"Sprache {text!r} -> {dienst} ({d.get('sagen')})", s == 200 and d.get("sagen") == satz and len(sv) == 1 and sv[0][1].endswith("/" + dienst), (s, d, sv))
+    # 3344: Lautstaerke auf einen Wert (Prozent, Stufe 0-10, Zahlwort), Begrenzung, Wert-Dienst volume_set
+    for text, pct in (("Lautstärke auf 40 Prozent", 40), ("Lautstärke 5", 50), ("Lautstärke auf Stufe vier", 40),
+                      ("Mach leiser auf 30 %", 30), ("Lautstärke 150", 100)):
+        n0 = len(CALLS)
+        s, d, _ = sprich(dtok, text)
+        sv = services(n0)
+        ok(f"Sprache {text!r} -> volume_set {pct} % ({d.get('sagen')})", s == 200 and d.get("schnellweg") is True and d.get("ki") is False
+           and d.get("sagen") == f"Musik steht auf {pct} %." and len(sv) == 1 and sv[0][1].endswith("/media_player/volume_set")
+           and json.loads(sv[0][3]) == {"entity_id": "media_player.musik", "volume_level": pct / 100}, (s, d, sv))
+        time.sleep(LESEN_WARTEN)
+    n0 = len(CALLS)
+    s, d, _ = sprich(dtok, "Stell einen Timer auf 40 Minuten")
+    ok("Timer auf 40 Minuten bleibt Timer, kein volume_set", s == 200 and any(a_.get("art") == "timer" for a_ in d.get("client_actions") or [])
+       and not [x for x in services(n0) if x[1].endswith("volume_set")], (s, d))
     n0 = len(CALLS)
     s, d, _ = sprich(dtok, "pause the music", "en")
     ok(f"Sprache en 'pause the music': englische Antwort ({d.get('sagen')})", s == 200 and d.get("sagen") == "Musik is paused." and d.get("sprache") == "en"

@@ -6248,6 +6248,7 @@
  "{name} sperren": "Bloquear a {name}",
  "{name} sperren?": "¿Bloquear a {name}?",
  "{name} spielt weiter.": "{name} sigue reproduciendo.",
+ "{name} steht auf {prozent} %.": "{name} está al {prozent} %.",
  "{name} stummschalten": "Silenciar a {name}",
  "{name} sucht im Web …": "{name} está buscando en la web …",
  "{name} teilt den Bildschirm": "{name} está compartiendo su pantalla",

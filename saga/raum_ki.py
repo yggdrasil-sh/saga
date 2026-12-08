@@ -751,10 +751,13 @@ TOOLS = {
     "ha_anzeige": _tool("ha_anzeige", "Liest einen freigegebenen Wert aus dem Haus (z. B. Temperatur, Wetter, ob ein Licht an ist).",
                         {"name": {"type": "string", "description": "Name der Anzeige genau wie im Kontext"}}),
 }
-MEDIEN_BEFEHLE = ("pausieren", "weiter", "naechste", "vorherige", "lauter", "leiser")
+MEDIEN_BEFEHLE = ("pausieren", "weiter", "naechste", "vorherige", "lauter", "leiser", "lautstaerke")
 TOOLS["medien"] = _tool("medien", "Steuert die Wiedergabe eines Players aus dem Kontext (Musik, Film, Serie): pausieren, weiter "
-                                  "(fortsetzen), naechste, vorherige (Titel bzw. Folge), lauter, leiser.",
+                                  "(fortsetzen), naechste, vorherige (Titel bzw. Folge), lauter, leiser, lautstaerke (auf einen Wert, "
+                                  "dann mit prozent).",
                         {"befehl": {"type": "string", "enum": list(MEDIEN_BEFEHLE)},
+                         "prozent": {"type": "number", "description": "Nur bei lautstaerke: Zielwert 0 bis 100 Prozent (eine Stufe "
+                                                                      "0 bis 10 mal 10)"},
                          "player": {"type": "string", "description": "Name des Players genau wie im Kontext, nur wenn die Person "
                                                                      "einen nennt; sonst leer"}})
 TOOLS["spielen"] = _tool("spielen", "Spielt Musik, ein Album, eine Playlist, einen Titel oder eine Hörspiel-Folge auf einem Player aus "
@@ -1365,7 +1368,13 @@ def w_medien(dev, lg, inp, st):
     befehl, name = inp.get("befehl"), _line(inp.get("player"), 60)
     if befehl not in MEDIEN_BEFEHLE or MEDIEN is None or not lg.get("medien"):
         raise _Fehler("Dieser Befehl ist hier nicht möglich.")
-    r = MEDIEN.steuern(dev, befehl, name or None, st.get("ende"))
+    wert = None
+    if befehl == "lautstaerke":
+        pz = inp.get("prozent")
+        if isinstance(pz, bool) or not isinstance(pz, (int, float)) or pz != pz:
+            raise _Fehler("Für lautstaerke fehlt der Wert prozent (0 bis 100).")
+        wert = max(0.0, min(100.0, float(pz))) / 100
+    r = MEDIEN.steuern(dev, befehl, name or None, st.get("ende"), wert=wert)
     s = r["status"]
     if s == "ok":
         return {"ok": True, "player": r["player"], "befehl": befehl}
@@ -2562,7 +2571,8 @@ def _medien_schnell(dev, absicht, st):
     else:
         befehl = absicht["befehl"]
         ort = absicht.get("ort") or None
-        r = MEDIEN.steuern(dev, befehl, ort, st.get("ende"), frage=True, gespraech=bool(st.get("gespraech")) and not ort)
+        r = MEDIEN.steuern(dev, befehl, ort, st.get("ende"), frage=True, gespraech=bool(st.get("gespraech")) and not ort,
+                           wert=absicht.get("wert"))
     s = r["status"]
     if s == "ok":
         if r.get("daten"):

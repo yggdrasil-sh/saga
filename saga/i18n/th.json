@@ -6248,6 +6248,7 @@
  "{name} sperren": "บล็อก {name}",
  "{name} sperren?": "บล็อก {name} หรือไม่?",
  "{name} spielt weiter.": "{name} เล่นต่อแล้ว",
+ "{name} steht auf {prozent} %.": "{name} ตั้งไว้ที่ {prozent} %",
  "{name} stummschalten": "ปิดเสียง {name}",
  "{name} sucht im Web …": "{name} กำลังค้นหาเว็บ …",
  "{name} teilt den Bildschirm": "{name} กำลังแชร์หน้าจอ",

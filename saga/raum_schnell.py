@@ -23,7 +23,7 @@ erkennen(text) -> Absicht oder None (None = an die KI):
                                                                              (2962; nur, wenn kein anderes Muster passt)
   {"art": "player", "aktion": "zeigen|schliessen|festhalten"}                  zeig den Player, Player schliessen, Vollbild lassen /
                                                                              Player anlassen / Cover anzeigen (3128; auch en und es)
-  {"art": "medien", "befehl": "pausieren|weiter|naechste|vorherige|lauter|leiser"}   Pause, weiter, naechstes/vorheriges Lied,
+  {"art": "medien", "befehl": "pausieren|weiter|naechste|vorherige|lauter|leiser|lautstaerke"}   Pause, weiter, naechstes/vorheriges Lied,
                                                                              lauter, leiser (3051; auch en und es, siehe unten)
 Grundsatz: lieber ein Satz zu viel an die KI als ein falscher Treffer. Jedes Muster muss den GANZEN Satz abdecken;
 Nebensaetze, zweite Bitten ("und sag mir ..."), Pronomen statt Eintraegen, unbekannte Zahlwoerter -> None. Die Liste wird
@@ -503,6 +503,86 @@ def _medien_kern(w, sprache):
     return _M_PHRASEN[sprache].get(" ".join(x for x in w if x not in skip))
 
 
+# --- Lautstaerke auf einen Wert (3344): "Lautstaerke auf 40 Prozent", "Lautstaerke 4" (Stufe 0-10), "mach leiser auf 30 %" ---------
+# Wie lauter/leiser wortbasiert: JEDES Wort muss bekannt sein (Fuellwort, Bezug, Zahl), sonst geht der Satz weiter ("Stell einen Timer
+# auf 40 Minuten", "Mach das Licht auf 40 Prozent"). Genau eine Zahl (Ziffern oder Zahlwort). "Prozent" -> Prozent, "Stufe" -> mal 10,
+# sonst eine Zahl bis 10 als Stufe (Lautstaerke 5 = 50 %), darueber Prozent. Werte ueber 100 werden auf 100 begrenzt.
+_L_EINER = {"de": "null eins zwei drei vier fuenf sechs sieben acht neun zehn elf zwoelf dreizehn vierzehn fuenfzehn sechzehn "
+                  "siebzehn achtzehn neunzehn",
+            "en": "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+                  "seventeen eighteen nineteen"}
+_L_ZEHNER = {"de": "zwanzig dreissig vierzig fuenfzig sechzig siebzig achtzig neunzig",
+             "en": "twenty thirty forty fifty sixty seventy eighty ninety"}
+_L_WORTE = {
+    "de": {"proz": "prozent", "stufe": "stufe level", "bezug": "lautstaerke lauter leiser", "mit": "musik ton wiedergabe",
+           "voll": "mach mache stell stelle dreh drehe setz setze die den das es auf an bitte mal doch lautstaerke musik ton "
+                   "wiedergabe lauter leiser etwas kurz schnell einfach stellen drehen machen setzen einstellen stell ein "
+                   "fernseher tv zu"},
+    "en": {"proz": "percent", "stufe": "level step", "bezug": "volume louder quieter softer", "mit": "music sound playback",
+           "voll": "set make turn the to at it please just volume music sound playback louder quieter softer up down tv "
+                   "of a"},
+}
+
+
+def _l_zahlen(w, sprache):
+    """Wortfolge -> (Liste der Zahlen, uebrige Woerter). Ziffern und Zahlwoerter (de: vierzig, fuenfundzwanzig, hundert;
+    en: forty, forty five, hundred). "ein"/"a" sind Artikel, keine Zahl."""
+    ein = dict(zip(_L_EINER[sprache].split(), range(20)))
+    zeh = dict(zip(_L_ZEHNER[sprache].split(), range(20, 100, 10)))
+    zahlen, rest, i = [], [], 0
+    while i < len(w):
+        x = w[i]
+        v = None
+        if x.isdigit() and len(x) <= 4:
+            v = int(x)
+        elif x in ("hundert", "einhundert", "hundred") or (x == "one" and w[i + 1:i + 2] == ["hundred"]):
+            v = 100
+            if x == "one":
+                i += 1
+        elif x in ein:
+            v = ein[x]
+        elif x in zeh:
+            v = zeh[x]
+            if sprache == "en" and w[i + 1:i + 2] and w[i + 1] in ein and 1 <= ein[w[i + 1]] <= 9:
+                v += ein[w[i + 1]]
+                i += 1
+        elif sprache == "de" and "und" in x:
+            a, _, b = x.partition("und")
+            if a in ein and 1 <= ein[a] <= 9 and b in zeh:
+                v = zeh[b] + ein[a]
+        if v is None:
+            rest.append(x)
+        else:
+            zahlen.append(v)
+        i += 1
+    return zahlen, rest
+
+
+def _lautstaerke_kern(w, sprache):
+    """Wortfolge -> Lautstaerke 0..100 (Prozent) oder None."""
+    if sprache not in _L_WORTE:
+        return None
+    cfg = _L_WORTE[sprache]
+    zahlen, rest = _l_zahlen(w, sprache)
+    if len(zahlen) != 1:
+        return None
+    proz, stufe = set(cfg["proz"].split()), set(cfg["stufe"].split())
+    bekannt = set(cfg["voll"].split()) | proz | stufe
+    if any(x not in bekannt for x in rest):
+        return None
+    rs = set(rest)
+    if not (rs & set(cfg["bezug"].split()) or (rs & set(cfg["mit"].split()) and rs & (proz | stufe))):
+        return None
+    if rs & proz and rs & stufe:
+        return None
+    n = zahlen[0]
+    if rs & stufe:
+        n *= 10
+    elif not rs & proz and n <= 10:
+        n *= 10                                 # "Lautstaerke 5" = Stufe 5 von 10
+    return max(0, min(100, n))
+
+
 def _medien_erkennen(s, sprache):
     """Satz -> {"art": "medien", "befehl": ..., "ort": <genannter Player/Raum oder "">} oder None. Eine Ortsangabe am Ende
     ("Pause im Wohnzimmer", "lauter auf dem Apple TV", "pause in the kitchen") nennt den Player ausdruecklich."""
@@ -511,6 +591,9 @@ def _medien_erkennen(s, sprache):
     w = _m_woerter(s)
     if not w or len(w) > 10:
         return None
+    pct = _lautstaerke_kern(w, sprache)
+    if pct is not None:
+        return {"art": "medien", "befehl": "lautstaerke", "wert": pct / 100, "ort": "", "ort_fest": False}
     befehl = _medien_kern(w, sprache)
     if befehl:
         return {"art": "medien", "befehl": befehl, "ort": "", "ort_fest": False}

@@ -1535,7 +1535,12 @@ Titel oder Texte aus HA. Trockenlauf ohne Wiedergabe: `tools/musik_trockenlauf.p
 
 **Sprache:** „Pause“, „weiter“, „lauter“, „leiser“, „nächstes Lied“, „vorheriges Lied“ (und Varianten, auch auf Englisch
 und Spanisch: „pause the music“, „resume“, „louder“, „next song“, „pausa“, „sube el volumen“, „siguiente canción“) laufen über
-den Schnellweg (`art: medien`) und als Werkzeug `medien` (Befehl und optional der Name eines Players) der KI. **Stillschweigende
+den Schnellweg (`art: medien`) und als Werkzeug `medien` (Befehl und optional der Name eines Players) der KI. **Lautstärke auf einen
+Wert (3344):** „Lautstärke auf 40 Prozent“, „Lautstärke 40“, „Lautstärke auf Stufe 4“ / „Lautstärke 4“ (Zahl bis 10 = Stufe, mal 10 %),
+„mach leiser auf 30 %“, auch mit Zahlwörtern („vierzig Prozent“, „Stufe vier“) und auf Englisch („set the volume to 40 percent“) setzen
+`volume_set` am Player nach derselben Wahl wie lauter/leiser (nur mit `VOLUME_SET`, sonst „Das kann X nicht.“; Werte über 100 werden auf
+100 begrenzt, nachts beim eigenen Lautsprecher auf den Deckel). Antwort „X steht auf 40 %.“; das Werkzeug nimmt dafür `befehl: lautstaerke`
+mit `prozent`. Läuft kein Player: „Gerade läuft nichts.“ (eine Geräte-Lautstärke des Dots oder Displays selbst setzt Saga nicht). **Stillschweigende
 Wahl** (ohne Ortsangabe), zählende Player = spielend (bei „weiter“ pausiert; von Saga fürs Ducking pausierte gelten als spielend):
 1. Einer im Raum des Displays (HA-Bereich des Players, `POST /api/template` mit `area_name()`, braucht einen Admin-Token, **exakt**
    gleich dem Raumnamen, normalisiert; kein Teilstring) → sofort. Mehrere im Raum → „Welchen Player meinst du: A oder B?“.

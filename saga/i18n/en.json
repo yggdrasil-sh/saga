@@ -6248,6 +6248,7 @@
  "{name} sperren": "Block {name}",
  "{name} sperren?": "Block {name}?",
  "{name} spielt weiter.": "{name} is playing again.",
+ "{name} steht auf {prozent} %.": "{name} is at {prozent} %.",
  "{name} stummschalten": "Mute {name}",
  "{name} sucht im Web …": "{name} is searching the web …",
  "{name} teilt den Bildschirm": "{name} is sharing their screen",

@@ -20,6 +20,11 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Lautstärke per Sprache auf einen Wert (3344):** „Lautstärke auf 40 Prozent“, „Lautstärke 40“, „Lautstärke auf Stufe 4“
+  (Zahl bis 10 = Stufe mal 10 %), „mach leiser auf 30 %“ und Zahlwörter („vierzig Prozent“, „Stufe vier“) setzen die Lautstärke des
+  spielenden Players ohne KI (Schnellweg, de und en; Werte über 100 werden begrenzt, nachts beim eigenen Lautsprecher auf den
+  Deckel). Bisher kannte der Schnellweg nur lauter/leiser (Schritt), der KI-Weg hatte kein Werkzeug für einen absoluten Wert. Das
+  Werkzeug `medien` bekommt `lautstaerke` mit `prozent`. Sätze wie „Stell einen Timer auf 40 Minuten“ bleiben unverändert.
 - **HA-Freigaben: Tore, Türen und Fenster „sensibel, aber anhakbar“ (3289 Nachtrag):** Garagen-/Einfahrtstore und Türen
   (`cover` mit device_class garage, gate, door) sind nicht mehr fest gesperrt, aber nie Standard: Eine neue Freigabe
   hat keine Aktion, die Person hakt sie unter „Erweitert“ bewusst an (mit Hinweis, dass damit echte Türen, Tore und

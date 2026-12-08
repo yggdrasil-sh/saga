@@ -6248,6 +6248,7 @@
  "{name} sperren": "Заблокировать {name}",
  "{name} sperren?": "Заблокировать {name}?",
  "{name} spielt weiter.": "{name} продолжает играть.",
+ "{name} steht auf {prozent} %.": "{name}: громкость {prozent} %.",
  "{name} stummschalten": "Отключить звук: {name}",
  "{name} sucht im Web …": "{name} ищет в интернете …",
  "{name} teilt den Bildschirm": "{name} показывает экран",

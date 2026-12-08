@@ -318,7 +318,7 @@ def _zaehlt(dev, p, r, befehl, gesucht):
     return r["zustand"] in gesucht or (befehl != "weiter" and r["zustand"] == "paused" and pause_geduckt(dev["uid"], p["entity_id"]))
 
 
-def _ausfuehren(dev, p, befehl, ende):
+def _ausfuehren(dev, p, befehl, ende, wert=None):
     """Befehl an den gewaehlten Player. Ist er gerade gedaempft, entscheidet der Nutzer damit selbst:
     lauter/leiser rechnen vom gemerkten ALTEN Wert (nicht vom leisen) und verwerfen den Merker (bleibt dann so);
     "Pause" bei einem von Saga pausierten Player: bleibt pausiert, kein Fortsetzen am Ende; "weiter": fortsetzen, Merker weg;
@@ -327,6 +327,11 @@ def _ausfuehren(dev, p, befehl, ende):
     if befehl in _OHNE_SPIEGEL and not kann_warteschlange(p):      # 3128: nie an den Strom des Displays (er stoppte)
         return {"ok": False, "grund": "nicht_unterstuetzt"}
     x = {"entity_id": eid, "name": p["name"]}
+    if befehl == "lautstaerke":                 # 3344: absoluter Wert (0..1); der Nutzer hat entschieden: kein Zurueckstellen durch das Ducking
+        res = _rufen(dev, "medien_befehl", x, "lautstaerke", ende=ende, wert=wert)
+        if res.get("ok") is True:
+            merker_verwerfen(uid, eid)
+        return res
     c = _claim(uid, eid)
     m = c["merker"] if c else None
     if m and m["art"] == "pause" and befehl == "pausieren":
@@ -364,14 +369,14 @@ def verwerfen_offen(did):
         _offen.pop(did, None)
 
 
-def _merken(did, befehl, art, ziele, anf=None):
+def _merken(did, befehl, art, ziele, anf=None, wert=None):
     """anf: bei einer Musik-Rueckfrage ("Spiel ...", saga.raum_musik) die Anfrage statt eines Medien-Befehls."""
     with _lock:
         if len(_offen) > 2000:
             for k in [k for k, v in _offen.items() if v["bis"] < time.monotonic()]:
                 _offen.pop(k, None)
         _offen[did] = {"befehl": befehl, "art": art, "eids": [p["entity_id"] for p in ziele], "bis": time.monotonic() + OFFEN_S,
-                      "anf": anf}
+                      "anf": anf, "wert": wert}
 
 
 def nacht_voll(dev, p, ende=None):
@@ -384,11 +389,18 @@ def nacht_voll(dev, p, ende=None):
     return bool(r and r["lautstaerke"] is not None and r["lautstaerke"] >= cap - 0.01)
 
 
-def _fertig(dev, p, befehl, ende):
-    """Befehl an den gewaehlten Player ausfuehren (Freigabe und Features prueft HA.medien_befehl erneut) -> Ergebnis wie steuern."""
+def _fertig(dev, p, befehl, ende, wert=None):
+    """Befehl an den gewaehlten Player ausfuehren (Freigabe und Features prueft HA.medien_befehl erneut) -> Ergebnis wie steuern.
+    wert (nur "lautstaerke", 0..1): wird nachts beim eigenen Lautsprecher auf den Deckel gekappt (wie /medien/{id}/befehl)."""
+    gedeckelt = False
+    if befehl == "lautstaerke":
+        wert = round(min(1.0, max(0.0, float(wert))), 2)
+        cap = _deckel(p)
+        if cap is not None and wert > cap:
+            wert, gedeckelt = round(cap, 2), True
     if befehl == "lauter" and nacht_voll(dev, p, ende):
         return {"status": "ok", "player": p["name"], "satz": t("Nachts ist bei {prozent} % Schluss.", prozent=round(raum_bruecke.NACHT_MAX * 100))}
-    r = _ausfuehren(dev, p, befehl, ende)
+    r = _ausfuehren(dev, p, befehl, ende, wert)
     if r.get("ok") is not True:
         if r.get("grund") == "nicht_unterstuetzt" and befehl in _OHNE_SPIEGEL and not kann_warteschlange(p):
             return {"status": "fehler", "fehler": t("{name} kennt kein nächstes oder vorheriges Lied.", name=p["name"])}
@@ -396,6 +408,10 @@ def _fertig(dev, p, befehl, ende):
             return {"status": "fehler", "fehler": t("Das kann {name} nicht.", name=p["name"])}
         return {"status": "fehler", "fehler": raum_ki.ha_fehlertext(r.get("grund"))}
     verwerfen(dev["uid"], p["entity_id"])
+    if befehl == "lautstaerke":
+        satz = t("Nachts ist bei {prozent} % Schluss.", prozent=round(wert * 100)) if gedeckelt else \
+            t("{name} steht auf {prozent} %.", name=p["name"], prozent=round(wert * 100))
+        return {"status": "ok", "player": p["name"], "satz": satz}
     return {"status": "ok", "player": p["name"], "satz": _satz(befehl, p["name"])}
 
 
@@ -425,7 +441,7 @@ def antwort(dev, text, ende=None):
         p = hits[0]
     if o.get("anf") is not None:                # Rueckfrage zu "Spiel ...": dieselbe Antwort-Logik, anderes Ziel
         return raum_ki.MUSIK.antwort(dev, p, o["anf"], ende)
-    return _fertig(dev, p, o["befehl"], ende)
+    return _fertig(dev, p, o["befehl"], ende, o.get("wert"))
 
 
 def musik_merken(dev, anf, ziele):
@@ -433,7 +449,7 @@ def musik_merken(dev, anf, ziele):
     _merken(dev["id"], None, "einer" if len(ziele) == 1 else "welcher", ziele, anf)
 
 
-def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
+def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False, wert=None):
     """Sprache (Schnellweg und Werkzeug): Wiedergabe steuern -> {"status", ...}
       ok            {player, satz}   ausgefuehrt
       nichts        -                nichts spielt (bei "weiter": nichts pausiert)
@@ -449,7 +465,7 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
     Displays, dessen Name oder HA-Bereich dazu passt - auch ohne bekannten Bereich; mehrdeutig -> der spielende, sonst Rueckfrage.
     gespraech: laeuft gerade ein Gespraech/Folgemodus - dann gilt ein nacktes "weiter"/"Pause" nur mit Player im Raum."""
     ende = ende if ende is not None else time.monotonic() + FRIST_S
-    if befehl not in ("pausieren", "weiter", "naechste", "vorherige", "lauter", "leiser"):
+    if befehl not in ("pausieren", "weiter", "naechste", "vorherige", "lauter", "leiser", "lautstaerke"):
         return {"status": "fehler", "fehler": t("Das hat gerade nicht geklappt.")}
     ps = raum_ki.medien_spieler(dev)
     if not ps:
@@ -470,7 +486,7 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
             else:
                 namen = [p["name"] for p in (aktiv or ziele)][:4]
                 if frage:
-                    _merken(dev["id"], befehl, "welcher", aktiv or ziele)
+                    _merken(dev["id"], befehl, "welcher", aktiv or ziele, wert=wert)
                 return {"status": "mehrere", "namen": namen}
     else:
         cand = []
@@ -486,7 +502,7 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
             ziele = hier
             if len(ziele) > 1:
                 if frage:
-                    _merken(dev["id"], befehl, "welcher", ziele)
+                    _merken(dev["id"], befehl, "welcher", ziele, wert=wert)
                 return {"status": "mehrere", "namen": [p["name"] for p in ziele][:4]}
         else:
             if gespraech and befehl in ("pausieren", "weiter"):
@@ -496,12 +512,12 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False):
             if len(cand) == 1:
                 bereich = ((_bereiche(dev, cand, ende) or {}).get(cand[0]["entity_id"]) or "")
                 if frage:
-                    _merken(dev["id"], befehl, "einer", cand)
+                    _merken(dev["id"], befehl, "einer", cand, wert=wert)
                 return {"status": "frage_einer", "player": cand[0]["name"], "bereich": bereich}
             if frage:
-                _merken(dev["id"], befehl, "welcher", cand)
+                _merken(dev["id"], befehl, "welcher", cand, wert=wert)
             return {"status": "mehrere", "namen": [p["name"] for p in cand][:4]}
-    return _fertig(dev, ziele[0], befehl, ende)
+    return _fertig(dev, ziele[0], befehl, ende, wert)
 
 
 raum_ki.MEDIEN = type("Medien", (), {"steuern": staticmethod(steuern), "antwort": staticmethod(antwort), "hat_offen": staticmethod(hat_offen), "musik_merken": staticmethod(musik_merken),
