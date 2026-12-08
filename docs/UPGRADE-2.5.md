@@ -90,6 +90,19 @@ eingerichtet hat, läuft vorerst weiter (`testing` bekommt derzeit dasselbe wie 
 einrichten. Abschalten:
 `sudo systemctl disable --now saga-autoupdate.timer`.
 
+**Kein stiller Rückschritt:** Das Autoupdate wechselt bei gleitenden Kanälen (`2`, `2.5`, `testing`) nie auf ein
+älteres Image als das laufende (Label `saga.commit-seq`); das Protokoll sagt dann „bleibt auf dem laufenden Image“.
+Festes Tag (`2.5.0`, `testing-<commit>`) oder `SAGA_ERLAUBE_ZURUECK=1` in `.env` hebt das bewusst auf.
+Das Skript auf einem schon eingerichteten Server erneuern: den Einrichter wie oben erneut ausführen (sichert `.env` und
+Datenbank, setzt den Kanal) oder nur die Datei ersetzen:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/yggdrasil-sh/saga/main/tools/saga-autoupdate.sh
+D=$(sed -n 's/^cd "\(.*\)"$/\1/p' /usr/local/sbin/saga-autoupdate)      # Saga-Ordner aus dem alten Skript
+sed "s|@SAGA_DIR@|$D|" saga-autoupdate.sh | sudo tee /usr/local/sbin/saga-autoupdate >/dev/null
+sudo chmod 755 /usr/local/sbin/saga-autoupdate
+```
+
 ## 3. Reverse Proxy
 
 Für Saga 2.5 gilt hinter einem Proxy, der TLS selbst beendet: **eine Domain, nur Port 443, WebSocket durchreichen.**

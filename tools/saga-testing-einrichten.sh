@@ -12,7 +12,8 @@
 #   1. sichert .env (.env.vor-<Kanal>-<Zeit>) und setzt SAGA_VERSION=<Kanal>
 #   2. legt eine Datenbank-Sicherung an (pg_dump, Ordner sicherung/ neben docker-compose.yml)
 #   3. installiert /usr/local/sbin/saga-autoupdate und den systemd-Timer saga-autoupdate.timer
-#      (alle 15 Minuten: neues Image ziehen, nur bei Aenderung neu starten, Gesundheit pruefen)
+#      (alle 15 Minuten: neues Image ziehen, nur bei Aenderung neu starten, Gesundheit pruefen; wechselt nie auf ein
+#      aelteres Image als das laufende - Quelle tools/saga-autoupdate.sh; bewusst zurueck: SAGA_ERLAUBE_ZURUECK=1 in .env)
 #   4. fuehrt das erste Update sofort aus
 #
 # Festnageln:         sudo sh saga-testing-einrichten.sh <Saga-Ordner> 2.5
@@ -66,28 +67,15 @@ else
 fi
 
 # 3. Update-Skript und Timer
-cat > /usr/local/sbin/saga-autoupdate <<EOF
-#!/bin/sh
-# Saga automatisch aktualisieren: Image laut SAGA_VERSION (.env) ziehen; nur wenn es neu ist, saga neu starten.
-# Vor Datenbank-Aenderungen legt Saga selbst ein Backup an. Log: journalctl -t saga-autoupdate
-set -eu
-cd "$DIR"
-CH=\$(sed -n 's/^SAGA_VERSION=//p' .env | tail -1); CH=\${CH:-2}
-PORT=\$(sed -n 's/^HOST_PORT=//p' .env | tail -1); PORT=\${PORT:-8080}
-IMG="ghcr.io/yggdrasil-sh/saga:\$CH"
-docker compose pull -q saga </dev/null >/dev/null 2>&1 || { logger -t saga-autoupdate "Pull von \$IMG fehlgeschlagen"; exit 0; }
-NEW=\$(docker image inspect -f '{{.Id}}' "\$IMG")
-CID=\$(docker compose ps -q saga </dev/null)
-CUR=\$( [ -n "\$CID" ] && docker inspect -f '{{.Image}}' "\$CID" || echo none)
-[ "\$NEW" = "\$CUR" ] && exit 0
-OLDV=\$( [ -n "\$CID" ] && docker exec "\$CID" cat /app/VERSION 2>/dev/null || echo "?")
-docker compose up -d saga </dev/null >/dev/null 2>&1
-ok=0; for i in \$(seq 1 60); do curl -sf "http://127.0.0.1:\$PORT/healthz" >/dev/null && { ok=1; break; }; sleep 2; done
-NEWV=\$(docker compose exec -T saga cat /app/VERSION </dev/null 2>/dev/null || echo "?")
-if [ "\$ok" = 1 ]; then logger -t saga-autoupdate "aktualisiert: \$OLDV -> \$NEWV (\$IMG)"
-else logger -p user.err -t saga-autoupdate "nach Update auf \$NEWV nicht gesund - docker compose logs saga pruefen"; fi
-docker image prune -f >/dev/null 2>&1 || true
-EOF
+# Skript tools/saga-autoupdate.sh: neben diesem Skript, sonst von GitHub; @SAGA_DIR@ wird durch den Saga-Ordner ersetzt
+case "$DIR" in *[\|\&\\\'\"]*) die "Sonderzeichen im Ordnernamen: $DIR" ;; esac
+SRC=$(dirname "$0")/saga-autoupdate.sh
+if [ -f "$SRC" ]; then cp "$SRC" /usr/local/sbin/saga-autoupdate.neu
+else curl -fsSL https://raw.githubusercontent.com/yggdrasil-sh/saga/main/tools/saga-autoupdate.sh -o /usr/local/sbin/saga-autoupdate.neu \
+  || die "tools/saga-autoupdate.sh nicht ladbar"; fi
+grep -q '^DIR=\${1:-.@SAGA_DIR@.}' /usr/local/sbin/saga-autoupdate.neu || die "saga-autoupdate.sh unerwartet (Platzhalter fehlt)"
+sed "s|@SAGA_DIR@|$DIR|" /usr/local/sbin/saga-autoupdate.neu > /usr/local/sbin/saga-autoupdate
+rm -f /usr/local/sbin/saga-autoupdate.neu
 chmod 755 /usr/local/sbin/saga-autoupdate
 
 cat > /etc/systemd/system/saga-autoupdate.service <<'EOF'

@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # Commit-Zaehler (Label saga.commit-seq, 3287) braucht die ganze Historie
 
       - name: Version pruefen
         id: v
@@ -56,6 +58,13 @@ jobs:
           git tag -a "v${{ steps.v.outputs.version }}" -m "Saga ${{ steps.v.outputs.version }}"
           git push origin "v${{ steps.v.outputs.version }}"
 
+      - name: Commit-Zaehler (Label saga.commit-seq, 3287)
+        id: seq
+        if: steps.v.outputs.skip != '1'
+        run: |
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "::error::flacher Klon - Commit-Zaehler unbrauchbar"; exit 1; }
+          echo "seq=$(git rev-list --count "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-qemu-action@v3
         if: steps.v.outputs.skip != '1'
       - uses: docker/setup-buildx-action@v3
@@ -73,6 +82,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          labels: |
+            saga.commit-seq=${{ steps.seq.outputs.seq }}
           tags: |
             type=semver,pattern={{version}},value=v${{ steps.v.outputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=v${{ steps.v.outputs.version }}

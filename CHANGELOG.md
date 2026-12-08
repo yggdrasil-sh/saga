@@ -1108,6 +1108,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Autoupdate wechselt nie auf ein älteres Image (3287):** Ein Neulauf eines alten CI-Laufs kann die gleitenden Tags (`:2`, `:latest`, `:testing`, `:rc`) auf einen älteren Stand setzen. Die Images tragen jetzt das Label `saga.commit-seq` (Zahl der Commits bis zum gebauten Commit, wächst entlang `main`; unabhängig von Uhren und Build-Zeit), und das Autoupdate (neu als Datei `tools/saga-autoupdate.sh`, vom Einrichter installiert) bleibt bei einem Image mit kleinerem oder fehlendem Label auf dem laufenden Stand und schreibt das ins Protokoll (`journalctl -t saga-autoupdate`). Ein festes Tag in `SAGA_VERSION` (`2.5.0`, `testing-<commit>`) wechselt wie bisher; wer auf einem gleitenden Kanal bewusst zurück will, setzt `SAGA_ERLAUBE_ZURUECK=1` in `.env`. Bestehende Server: Skript neu installieren (siehe `docs/UPGRADE-2.5.md`, „Automatisch aktuell halten“). Test: `tests/autoupdate_schutz.py` (mit docker-Attrappe, läuft ohne Docker).
 - **Raumdisplay: Feld „Aktivierungswort“ ehrlich (3188):** Das Display meldet beim Lebenszeichen (`hallo`) seine
   Wake-Word-Modelle, Saga speichert sie je Display (ohne Migration, in `einstellungen`) und liefert das gewählte Wort jetzt
   auch in `/zustand` (`wake_word`) – vorher kam es dort nie an. In Einstellungen › Raumdisplays › Assistent steht statt

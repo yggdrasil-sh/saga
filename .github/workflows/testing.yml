@@ -65,6 +65,10 @@ jobs:
           echo "$FULL" > VERSION
           echo "version=${FULL%%+*}" >> "$GITHUB_OUTPUT"
           echo "full=$FULL" >> "$GITHUB_OUTPUT"
+          # 3287: Commit-Zaehler als Image-Label saga.commit-seq - das Autoupdate der Server wechselt nie auf einen
+          # kleineren Wert (tools/saga-autoupdate.sh). Muss die volle Historie sehen, sonst waere der Wert zu klein.
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "::error::flacher Klon - Commit-Zaehler unbrauchbar"; exit 1; }
+          echo "seq=$(git rev-list --count "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
           echo "short=$SHORT" >> "$GITHUB_OUTPUT"
           case "${FULL%%.*}" in ''|*[!0-9]*) echo "::error::Hauptversion aus '$FULL' unlesbar (VERSION pruefen)"; exit 1;; esac
           echo "major=${FULL%%.*}" >> "$GITHUB_OUTPUT"
@@ -129,6 +133,7 @@ jobs:
           labels: |
             org.opencontainers.image.version=${{ steps.v.outputs.full }}
             org.opencontainers.image.revision=${{ github.sha }}
+            saga.commit-seq=${{ steps.v.outputs.seq }}
           cache-from: type=gha,scope=testing
           cache-to: type=gha,mode=max,scope=testing
 
