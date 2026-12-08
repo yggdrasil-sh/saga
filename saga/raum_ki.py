@@ -2516,19 +2516,53 @@ def ha_satz(was, x, an):
     return t("{name} ist an.", name=was) if an else t("{name} ist aus.", name=was)
 
 
-def _ha_schnell(dev, absicht, st):
-    """An/Aus ohne Modell (2962): nur freigegebene Aktionen dieses Displays, eindeutig (ha_finden) - sonst KI (None)."""
-    akt = ha_freigaben(dev)
-    if not akt or not _ha_an(dev["uid"]):
+# 3356: "Licht an/aus" ohne Raumangabe meint das Licht im Raum des Geraets. Nur diese Woerter (ohne Raum, ohne Namen) zaehlen als
+# "ohne Raumangabe"; alles andere ("Licht im Bad", "Kuechenlicht") loest ha_finden wie bisher auf.
+_LICHT_WORT = frozenset("licht lichter lampe lampen beleuchtung leuchte leuchten light lights lamp lamps".split())
+LICHT_RAUM_MAX = 3                          # wie die Grenze in ha_ausfuehren (Aktionen je Anfrage)
+
+
+def _licht_im_raum(dev, akt, absicht, st):
+    """3356: "Licht an/aus" ohne Raumangabe -> alle freigegebenen Lichter (light.*) dieses Displays, deren HA-Bereich genau dem Raum
+    des Geraets entspricht (raum_medien.im_raum: exakt, ohne Raten). -> (sagen, werkzeug, ergebnis) oder None = wie bisher
+    (ha_finden): Ziel nennt mehr als Licht, Geraet ohne Raum, Bereiche unbekannt, kein Licht im Raum, Richtung dort nicht
+    freigegeben, mehr als LICHT_RAUM_MAX Lichter im Raum."""
+    zw = _ha_woerter(absicht["ziel"])
+    if not zw or any(w not in _LICHT_WORT for w in zw) or MEDIEN is None or not hasattr(MEDIEN, "im_raum"):
         return None
-    x, grund = ha_finden(akt, absicht["ziel"], absicht["an"])
+    ents = list(dict.fromkeys(x["entity_id"] for x in akt if x["dienst"].partition(".")[0] == "light"
+                              and x["entity_id"].startswith("light.")))
+    if not ents:
+        return None
+    im, sicher = MEDIEN.im_raum(dev, [{"entity_id": e} for e in ents], st.get("ende"))
+    if not sicher or not im:
+        return None
+    svc = "turn_on" if absicht["an"] else "turn_off"
+    ziele = []
+    for p in im:
+        mine = [x for x in akt if x["entity_id"] == p["entity_id"]]
+        x = next((y for y in mine if y["dienst"] == f"light.{svc}"), None) or next((y for y in mine if y["dienst"] == "light.toggle"), None)
+        if x is not None:
+            ziele.append(x)
+    if not ziele or len(ziele) + sum(1 for k in st.get("karten", ()) if k.get("art") == "aktion") > LICHT_RAUM_MAX:
+        return None
+    res = None
+    for x in ziele:
+        r = _ha_eine(dev, akt, x, "richtung" if x["dienst"].endswith(".toggle") else None, "Das Licht", absicht["an"], st)
+        if r[1] != "ha_aktion":
+            return r                            # Fehler (HA, Zeit, Zustand unbekannt): ehrlicher Satz, nichts weiter schalten
+        res = r
+    return res[0], "ha_aktion", {"ok": True, "anzahl": len(ziele), "raum": True}
+
+
+def _ha_eine(dev, akt, x, grund, was, an, st):
+    """Eine gefundene Aktion schalten (Schnellweg): Umschalten nur nach Zustandspruefung (3080), abgewaehlte Richtung -> Absage."""
     um = next((y for y in akt if grund == "richtung" and y["entity_id"] == x["entity_id"]
                and y["dienst"] == x["dienst"].partition(".")[0] + ".toggle"
                and y["dienst"].partition(".")[0] not in ("cover", "scene")), None)
     if um is not None:
         # Pruefung 3080: nur Umschalten freigegeben ("Licht an", so stehen die Lampen in der Praxis) - wie im Werkzeug
         # erst den Zustand lesen und nur umschalten, wenn das Geraet im anderen Zustand ist; unbekannt -> nichts schalten
-        was = re.sub(r"^bitte\s+", "", absicht["ziel"], flags=re.I)
         r = _ha_rufen(dev, "zustand", um, st.get("ende"))
         if r.get("ok") is not True:
             return ha_fehlertext(r.get("grund")), "fehler", {"fehler": "zustand"}
@@ -2536,24 +2570,37 @@ def _ha_schnell(dev, absicht, st):
         if jetzt is None:
             return (t("Ich weiß gerade nicht, ob {name} an oder aus ist – ich habe nichts geschaltet.", name=um["name"]),
                     "fehler", {"fehler": "zustand unbekannt"})
-        if jetzt == absicht["an"]:
-            return ha_satz(was, um, absicht["an"]), "ha_aktion", {"ok": True, "schon": True}
+        if jetzt == an:
+            return ha_satz(was, um, an), "ha_aktion", {"ok": True, "schon": True}
         try:
             res = ha_ausfuehren(dev, um, st)
         except _Fehler as ex:
             return str(ex), "fehler", {"fehler": str(ex)}
-        return ha_satz(was, um, absicht["an"]), "ha_aktion", res
+        return ha_satz(was, um, an), "ha_aktion", res
     if grund == "richtung":                     # 3289: abgewaehlte Aktion - klar sagen, welche
-        satz = t("Einschalten ist für {name} nicht freigegeben.", name=x["name"]) if absicht["an"] else \
+        satz = t("Einschalten ist für {name} nicht freigegeben.", name=x["name"]) if an else \
             t("Ausschalten ist für {name} nicht freigegeben.", name=x["name"])
         return satz, "fehler", {"fehler": "nicht freigegeben"}
-    if x is None:
-        return None
     try:
         res = ha_ausfuehren(dev, x, st)
     except _Fehler as ex:
         return str(ex), "fehler", {"fehler": str(ex)}
-    return ha_satz(re.sub(r"^bitte\s+", "", absicht["ziel"], flags=re.I), x, absicht["an"]), "ha_aktion", res
+    return ha_satz(was, x, an), "ha_aktion", res
+
+
+def _ha_schnell(dev, absicht, st):
+    """An/Aus ohne Modell (2962): nur freigegebene Aktionen dieses Displays, eindeutig (ha_finden) - sonst KI (None).
+    3356: "Licht an/aus" ohne Raum zuerst im Raum des Geraets (_licht_im_raum)."""
+    akt = ha_freigaben(dev)
+    if not akt or not _ha_an(dev["uid"]):
+        return None
+    r = _licht_im_raum(dev, akt, absicht, st)
+    if r is not None:
+        return r
+    x, grund = ha_finden(akt, absicht["ziel"], absicht["an"])
+    if x is None:
+        return None
+    return _ha_eine(dev, akt, x, grund, re.sub(r"^bitte\s+", "", absicht["ziel"], flags=re.I), absicht["an"], st)
 
 
 def _medien_schnell(dev, absicht, st):

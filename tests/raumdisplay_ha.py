@@ -101,6 +101,7 @@ def st(eid, state="on", **attr):
 
 STATES = {}
 CALLS = []                                              # (methode, pfad, token-art, body)
+BEREICHE = {}                                           # entity_id -> HA-Bereich (area_name im Template, 3356); leer: Attrappe antwortet "ok"
 MODUS = {"gross": False, "langsam": {}, "tot": False, "post_langsam": 0}   # langsam: entity_id -> Sekunden Verzoegerung; tot:
 # Attrappe antwortet nicht; post_langsam: Dienstaufruf kommt an (CALLS), die Antwort erst nach so vielen Sekunden (3080)
 
@@ -183,7 +184,12 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if m == "GET" and p == "/api/config":
             return self._send(200, {"version": "2026.12.0", "latitude": 52.0, "location_name": "Test"})
         if m == "POST" and p == "/api/template":
-            return self._send(200, b"ok", "text/plain") if art == "admin" else self._send(401, {"message": "401: Unauthorized"})
+            if art != "admin":
+                return self._send(401, {"message": "401: Unauthorized"})
+            if BEREICHE and "area_name" in body.decode("utf-8", "replace"):
+                eids = re.findall(r"'([a-z_]+\.[a-z0-9_]+)': area_name", json.loads(body or b"{}").get("template", ""))
+                return self._send(200, json.dumps({e: BEREICHE.get(e, "") for e in eids}).encode(), "text/plain")
+            return self._send(200, b"ok", "text/plain")
         if m == "GET" and p == "/api/states":
             return self._send(200, list(STATES.values()))
         if m == "GET" and p.startswith("/api/states/"):
@@ -598,6 +604,7 @@ def run():
     freigabe_3289(did)
     tor_freigabe()
     tor_name_freigabe()
+    licht_raum_3356()
     tor_pruefer_zusatz()
 
     # --- Pinning ---
@@ -858,6 +865,101 @@ def teil_3080_frist(ha, did, a_licht):
        saetze[0] == "Ich habe es an Home Assistant geschickt, aber keine Bestätigung bekommen. Bitte schau nach, bevor du es "
        "noch einmal versuchst." and "Nicht wiederholen" in (saetze[1] or "") and n_post2 == 1, (saetze, n_post2))
     time.sleep(2.0)                                     # die Attrappe antwortet noch ins Leere
+
+
+def licht_raum_3356():
+    """3356: "Licht an/aus" ohne Raumangabe schaltet die freigegebenen Lichter im HA-Bereich gleich dem Raum des Geraets (alle,
+    ohne Rueckfrage); mit genanntem Raum wie bisher; kein Licht im Raum bzw. Geraet ohne Raum -> bisheriges Verhalten (zwei
+    Lichter: KI = None); Verneinung geht nicht in den Schnellweg; Tore/Rollos nie. Echo (Raum aus dem Feld raum) und Display."""
+    from saga import raum, raum_ha, raum_ki, raum_medien, raum_schnell
+    ha = raum_ha.SagaHa()
+    did, _ = raum.anlegen(A, "Bad-3356", "Bad3356")
+    did_e, _ = raum.anlegen(A, "Echo-3356", "Wohnen3356")
+    did_k, _ = raum.anlegen(A, "Keller-3356", "Keller3356")             # Raum ohne freigegebenes Licht
+    did_o, _ = raum.anlegen(A, raum.STANDARD_NAME, "")                  # ohne Raum
+    for e, n, bereich in (("light.l3356_bad1", "Spiegellicht", "Bad3356"), ("light.l3356_bad2", "Deckenlicht", "Bad3356"),
+                          ("light.l3356_wohn", "Stehlampe", "Wohnen3356")):
+        STATES[e] = st(e, "off", friendly_name=n)
+        BEREICHE[e] = bereich
+    STATES["light.l3356_toggle"] = st("light.l3356_toggle", "off", friendly_name="Nachttisch")
+    BEREICHE["light.l3356_toggle"] = "Schlafen3356"
+    liste = [{"name": "Spiegellicht", "entity_id": "light.l3356_bad1", "dienste": ["light.turn_on", "light.turn_off"]},
+             {"name": "Deckenlicht", "entity_id": "light.l3356_bad2", "dienste": ["light.turn_on", "light.turn_off"]},
+             {"name": "Stehlampe", "entity_id": "light.l3356_wohn", "dienste": ["light.turn_on", "light.turn_off"]},
+             {"name": "Nachttisch", "entity_id": "light.l3356_toggle", "dienste": ["light.toggle"]},
+             {"name": "Garagentor", "entity_id": "cover.garage", "dienste": ["cover.open_cover", "cover.close_cover"], "tor_ok": True}]
+    for d_ in (did, did_e, did_k, did_o):
+        s_, d2_, _ = fg_put(A, d_, {"ha_aktionen": liste})
+        ok("3356 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
+    s_, d2_, _ = ha_put(A, {"token": TOK_ADMIN})                        # area_name per Template braucht den Admin-Token
+    ok("3356 Admin-Token gesetzt", s_ == 200, (s_, d2_))
+    ha_orig, bereich_orig = raum_ki.HA, dict(raum_medien._bereich)
+    raum_ki.HA = ha
+    raum_medien._bereich.clear()
+    raum_medien._bereich_aus.clear()
+
+    def dev(d_, art="display"):
+        with connect() as c:
+            r = c.execute("SELECT name, raum FROM raum_device WHERE id=?", (d_,)).fetchone()
+        return {"uid": A, "id": d_, "art": art, "name": r[0], "raum": r[1], "einstellungen": einst_of(d_), "kann": frozenset({"ha"})}
+
+    def sag(d_, text, art="display"):
+        n0 = len(CALLS)
+        st_ = {"karten": [], "aktionen": [], "ende": time.monotonic() + 30}
+        a = raum_schnell.erkennen(text)
+        r = raum_ki.schnell_ausfuehren(dev(d_, art), a, st_) if a else "keine Absicht"
+        return r, [json.loads(c[3])["entity_id"] + ":" + c[1].rsplit("/", 1)[1] for c in services(n0)]
+
+    try:
+        r, sv = sag(did, "Mach das Licht an")
+        ok(f"3356 Display im Bad: 'Mach das Licht an' schaltet beide Bad-Lichter, sonst nichts ({r}, {sv})",
+           r and r[1] == "ha_aktion" and r[0] == "Das Licht ist an." and sorted(sv) == ["light.l3356_bad1:turn_on", "light.l3356_bad2:turn_on"], (r, sv))
+        r, sv = sag(did, "Licht aus")
+        ok(f"3356 'Licht aus' -> beide aus ({sv})", r and r[1] == "ha_aktion" and sorted(sv) == ["light.l3356_bad1:turn_off", "light.l3356_bad2:turn_off"], (r, sv))
+        r, sv = sag(did_e, "Schalte das Licht an", "echo")
+        ok(f"3356 Echo im Wohnen-Raum: nur die Stehlampe ({sv})", r and r[1] == "ha_aktion" and sv == ["light.l3356_wohn:turn_on"], (r, sv))
+        r, sv = sag(did, "Mach die Stehlampe an")
+        ok(f"3356 genannter Name ('Stehlampe', anderer Raum) schaltet diese wie bisher, nicht den Raum des Geraets ({sv})", r and r[1] == "ha_aktion" and sv == ["light.l3356_wohn:turn_on"], (r, sv))
+        r, sv = sag(did_k, "Mach das Licht an")
+        ok(f"3356 kein Licht im Raum: bisheriges Verhalten, mehrere Lichter -> KI (None), nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        r, sv = sag(did_o, "Mach das Licht an")
+        ok(f"3356 Geraet ohne Raum: bisheriges Verhalten (KI), nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        r, sv = sag(did, "Mach das Licht nicht an")
+        ok(f"3356 Verneinung: kein Schnellweg, nichts geschaltet ({r}, {sv})", r == "keine Absicht" or (r is None and not sv), (r, sv))
+        r, sv = sag(did, "Licht nicht an")
+        ok("3356 Verneinung 'Licht nicht an': nichts geschaltet", not sv, (r, sv))
+        # Tor im selben Raum: nie ueber "Licht"
+        BEREICHE["cover.garage"] = "Bad3356"
+        raum_medien._bereich.clear()
+        r, sv = sag(did, "Mach das Licht an")
+        ok(f"3356 Tor im selben Bereich wird nicht geschaltet ({sv})", all(x.startswith("light.") for x in sv) and len(sv) == 2, (r, sv))
+        # nur Umschalten freigegeben: Zustand wird gelesen, nur bei Bedarf geschaltet
+        did_s, _ = raum.anlegen(A, "Schlafen-3356", "Schlafen3356")
+        fg_put(A, did_s, {"ha_aktionen": liste})
+        r, sv = sag(did_s, "Licht an")
+        ok(f"3356 nur toggle freigegeben, Licht aus -> ein toggle ({sv})", r and r[1] == "ha_aktion" and sv == ["light.l3356_toggle:toggle"], (r, sv))
+        STATES["light.l3356_toggle"]["state"] = "on"
+        r, sv = sag(did_s, "Licht an")
+        ok(f"3356 nur toggle, Licht schon an -> nichts geschaltet ({sv})", r and r[1] == "ha_aktion" and not sv, (r, sv))
+        # mehr als drei Lichter im Raum: bisheriges Verhalten
+        for i in range(3):
+            e = f"light.l3356_extra{i}"
+            STATES[e] = st(e, "off", friendly_name=f"Extra {i}")
+            BEREICHE[e] = "Bad3356"
+        fg_put(A, did, {"ha_aktionen": liste + [{"name": f"Extra {i}", "entity_id": f"light.l3356_extra{i}",
+                                                 "dienste": ["light.turn_on", "light.turn_off"]} for i in range(3)]})
+        raum_medien._bereich.clear()
+        r, sv = sag(did, "Licht an")
+        ok(f"3356 mehr als drei Lichter im Raum: nichts auf einmal geschaltet, KI ({r}, {sv})", r is None and not sv, (r, sv))
+    finally:
+        raum_ki.HA = ha_orig
+        ha_put(A, {"token": TOK_USER})
+        raum_medien._bereich.clear()
+        raum_medien._bereich.update(bereich_orig)
+        BEREICHE.clear()
+        reset_states()
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3356'", (A,))
 
 
 def rcall(m, p, tok, body=None):

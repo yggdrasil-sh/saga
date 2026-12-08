@@ -538,7 +538,7 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False, wer
 
 
 raum_ki.MEDIEN = type("Medien", (), {"steuern": staticmethod(steuern), "antwort": staticmethod(antwort), "hat_offen": staticmethod(hat_offen), "musik_merken": staticmethod(musik_merken),
-                                     "verwerfen_offen": staticmethod(verwerfen_offen)})()
+                                     "verwerfen_offen": staticmethod(verwerfen_offen), "im_raum": staticmethod(im_raum)})()
 
 
 # --- Endpunkte ------------------------------------------------------------------------------------------------------------

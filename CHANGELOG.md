@@ -27,6 +27,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Design, Liste, lesendes Werkzeug, Rückfrage; auch Schalten vor der Übergabe an die KI und bei bekannten Lücken). Bericht als Markdown/JSON mit Trefferquote je Funktion, Fehlermustern und Beispielsätzen; bekannte Lücken
   (Wecker, Wetter) getrennt. `--schnell` (Teilmenge für jeden Push), `--voll` (nachts). Bisher nur Schnellweg ohne KI (in der
   Testumgebung gibt es keinen Modell-Schlüssel); Doku in `tests/alltag/README.md`.
+- **„Licht an/aus“ ohne Raum schaltet im Raum des Geräts (3356):** Sagt man nur „Mach das Licht an“ oder „Licht aus“, schaltet der
+  Schnellweg alle freigegebenen Lichter (light.*) dieses Displays bzw. Echo-Dots, deren Home-Assistant-Bereich genau dem Raum des
+  Geräts entspricht, ohne Rückfrage und ohne KI. Mit genanntem Namen („Stehlampe an“) gilt wie bisher dieser. Gibt es im Raum kein
+  freigegebenes Licht, hat das Gerät keinen Raum, sind die Bereiche unbekannt oder sind es mehr als drei Lichter, bleibt es beim
+  bisherigen Verhalten. Tore und Rollos, gesperrte Domänen und die Regeln für Richtung und Verneinung sind unverändert.
 - **Lautstärke per Sprache auf einen Wert (3344):** „Lautstärke auf 40 Prozent“, „Lautstärke 40“, „Lautstärke auf Stufe 4“
   (Zahl bis 10 = Stufe mal 10 %), „mach leiser auf 30 %“ und Zahlwörter („vierzig Prozent“, „Stufe vier“) setzen die Lautstärke des
   spielenden Players ohne KI (Schnellweg, de und en; Werte über 100 werden begrenzt, nachts beim eigenen Lautsprecher auf den
