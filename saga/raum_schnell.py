@@ -14,7 +14,10 @@ erkennen(text) -> Absicht oder None (None = an die KI):
   {"art": "timer_stopp", "name": "...", "alle": bool}                        Timer stopp, Stopp den Timer (fuer Nudeln), Brich alle
                                                                              Timer ab, Mach den Timer aus (nur Echo-Dots, sonst KI)
   {"art": "theme", "theme": "<id>"|None, "vage": bool}                       Mach Sayuri an, Theme Pergament, Zurueck auf Hell,
-                                                                             Saga-Theme, Mach es dunkel (3049)
+                                                                             Saga-Theme, Mach es dunkel (3049), Aktiviere das
+                                                                             Design Sayuri (3236; auch en: activate the Sayuri theme)
+  {"art": "theme", "theme": None, "vage": False, "vorher": True}            Nimm wieder das alte Design, Vorheriges Design,
+                                                                             Zurueck zum alten Theme (3236; en: previous theme)
   {"art": "ha", "ziel": "<wie gesagt>", "an": bool}                         Mach das Licht in der Kueche an, Schalte das
                                                                              Kuechenlicht aus, Licht aus, Kuechenlicht einschalten
                                                                              (2962; nur, wenn kein anderes Muster passt)
@@ -34,7 +37,8 @@ Home Assistant (2962): erkennen() liefert nur das gesagte Ziel und an/aus; raum_
 DIESES Displays auf (ha_finden: eindeutig, sonst KI). Ziele mit Pronomen, "alles", Nebensatz oder "und" -> None.
 {"art": "spielen", "was", "typ", "kuenstler", "folge", "ort", "roh"}   Spiel X, Spiel das Album X (von Y), Spiel die Playlist X,
                                                                              Spiel (eine Folge von) X, mit "im <Raum>"/"auf <Player>" (3051 Schritt 2)
-Sonst nur Deutsch (sprache "de"); andere Sprachen gehen ausser den Medien-Saetzen immer an die KI."""
+Sonst nur Deutsch (sprache "de"); andere Sprachen gehen ausser den Medien-Saetzen (en, es) und den Design-Saetzen (en, 3236)
+immer an die KI."""
 import re
 import unicodedata
 
@@ -202,8 +206,9 @@ _TH_STICHWORT = ("theme", "design", "darstellung", "farbschema")
 # endet ("Lieblingsdesign", "Designs", "Darstellungen", "Themen"), ist nie ein Ziel fuer den Home-Assistant-Schnellweg
 _TH_STICHWORT_HA = _TH_STICHWORT + ("themes", "designs", "darstellungen", "farbschemas", "farbschemata", "farbschemen",
                                     "thema", "themas", "themen")
+# 3236: dazu aktiviere/aktivier und benutze ("Aktiviere das Design Sayuri" ging vorher an die KI)
 _TH_VERB = (r"(?:wechsle|wechsel|stell|stelle|setz|setze|ändere|aendere|schalte|schalt|mach|mache|nimm|nutze|nutz|verwende|"
-            r"wähle|waehle|geh|gehe)")
+            r"wähle|waehle|geh|gehe|aktiviere|aktivier|benutze|benutz)")
 _TH_NAME2 = r"[^\s,?]+(?:\s+[^\s,?]+)?"
 _THEME = [
     # Name bekannt + an/ein: "Mach Sayuri an", "Schalte das Dunkel ein"
@@ -246,6 +251,58 @@ normale normalen gewohnte gewohnten richtige richtigen""".split())
 _THEME_WORT_STICH = dict(_THEME_WORT, dark="dunkel", light="hell")
 
 
+# Vorheriges Design (3236): nur mit Stichwort und einem Wort fuer "vorher" (alt, vorherig, vorig, bisherig) - "letzte" bleibt bei
+# der KI (koennte "das letzte in der Liste" heissen). Gespeichert ist es beim Display (einstellungen["theme_vorher"]).
+_TH_VORHER_WORT = r"(?:alte|alten|altes|vorherige|vorherigen|vorheriges|vorige|vorigen|voriges|bisherige|bisherigen|bisheriges)"
+_TH_VORHER_VERB = (r"(?:nimm|nutze|nutz|verwende|benutze|benutz|aktiviere|aktivier|mach|mache|schalte|schalt|stell|stelle|setz|setze|"
+                   r"wechsle|wechsel|geh|gehe|hol|hole)")
+_TH_VORHER = re.compile(
+    rf"^{_BITTE}(?:{_TH_VORHER_VERB}\s+{_FUELL})?(?:wieder\s+)?(?:(?:zurück|zurueck)\s+)?(?:(?:auf|zu|zum|zur)\s+)?"
+    rf"(?:(?:das|den|die|dem|mein|meinem|unser|unserem)\s+)?(?:wieder\s+)?{_TH_VORHER_WORT}[\s-]*{_TH_MARK}"
+    r"(?:\s+(?:wieder|zurück|zurueck))?(?:\s+(?:an|ein|her|zurück|zurueck))?$", re.I)
+
+# Englisch (3236): nur mit Stichwort theme/design (ausser "dark/light mode"), Namen englisch oder wie in THEME_NAMEN
+_THEME_WORT_EN = {"light": "hell", "dark": "dunkel", "default": "hell", "standard": "hell", "saga": "saga", "sayuri": "sayuri",
+                  "parchment": "pergament", "pergament": "pergament"}
+_THEME_WORT_EN.update({x: "sayuri" for x in _SAYURI_WHISPER})
+_EN_VERB = r"(?:please\s+)?(?:activate|use|enable|apply|choose|select|pick|switch\s+to|change\s+to|go\s+to|turn\s+on|set)"
+_EN_MARK = r"(?:theme|design)"
+_EN_NAME = r"(?P<u>[^\s,?]+)"
+_THEME_EN = [
+    re.compile(rf"^{_EN_VERB}\s+(?:the\s+)?{_EN_NAME}[\s-]+{_EN_MARK}(?:\s+on)?$", re.I),                 # activate the Sayuri theme
+    re.compile(rf"^{_EN_VERB}\s+(?:the\s+)?{_EN_MARK}\s+(?:to\s+)?{_EN_NAME}$", re.I),                    # activate theme Sayuri
+    re.compile(rf"^(?:please\s+)?(?:switch|change|set)\s+(?:the\s+)?{_EN_MARK}\s+to\s+(?:the\s+)?{_EN_NAME}$", re.I),
+    re.compile(rf"^(?:please\s+)?{_EN_MARK}(?:\s*:\s*|\s+){_EN_NAME}$", re.I),                             # theme: Sayuri
+    re.compile(rf"^(?:please\s+)?(?:the\s+)?{_EN_NAME}[\s-]+{_EN_MARK}$", re.I),                            # the Sayuri theme
+    re.compile(r"^(?:please\s+)?(?:(?:turn\s+on|enable|activate|use|switch\s+to)\s+)?(?:the\s+)?(?P<m>dark|light)\s+mode(?:\s+on)?$", re.I),
+]
+_THEME_EN_VORHER = re.compile(
+    r"^(?:please\s+)?(?:(?:go|switch|change)\s+back\s+to\s+|(?:use|activate|restore|enable|apply)\s+|back\s+to\s+)?(?:the\s+)?"
+    r"(?:previous|old|former|earlier)\s+(?:theme|design)(?:\s+again)?$", re.I)
+_EN_BESCHREIBUNG = frozenset("""new old other another next current favorite favourite best nice my your our same usual normal
+right different last previous""".split())
+
+
+def _theme_en(s):
+    """Englischer Satz (3236) -> wie _theme_erkennen (Theme-Absicht), _AN_DIE_KI oder None."""
+    s = re.sub(r",?\s+please$", "", s, flags=re.I)
+    if _THEME_EN_VORHER.match(s):
+        return {"art": "theme", "theme": None, "vage": False, "vorher": True}
+    for rx in _THEME_EN:
+        m = rx.match(s)
+        if not m:
+            continue
+        if m.groupdict().get("m"):
+            return {"art": "theme", "theme": _THEME_WORT_EN[m.group("m").casefold()], "vage": False}
+        u = m.group("u").casefold()
+        if u in ("the", "a", "my", "your", "theme", "design", "to"):
+            continue
+        if u in _EN_BESCHREIBUNG:
+            return _AN_DIE_KI
+        return {"art": "theme", "theme": _THEME_WORT_EN.get(u), "vage": False}
+    return None
+
+
 # Markierung (3064, Pruefung): Satz mit Stichwort und beschreibendem Wort -> erkennen() gibt sofort None (an die KI);
 # weder Theme noch ein anderes Muster (Timer, Liste, Home Assistant) darf ihn danach noch beanspruchen
 _AN_DIE_KI = "an-die-ki"
@@ -266,6 +323,8 @@ def _theme_name(roh):
 
 def _theme_erkennen(s):
     s = re.sub(r"\s+bitte$", "", s, flags=re.I)
+    if _TH_VORHER.match(s):                     # 3236: "Nimm wieder das alte Design" (vor der 3064-Regel "beschreibend -> KI")
+        return {"art": "theme", "theme": None, "vage": False, "vorher": True}
     for rx, vage in _THEME:
         m = rx.match(s)
         if not m:
@@ -666,7 +725,12 @@ def erkennen(text, sprache="de"):
     if not s:
         return None
     if sprache != "de":
-        return None if frage else (_player_erkennen(s, sprache) or _medien_erkennen(s, sprache) or _spielen_erkennen(s, sprache))
+        if frage:
+            return None
+        th = _theme_en(s) if sprache == "en" else None          # 3236: Design/Theme auch auf Englisch
+        if th == _AN_DIE_KI:
+            return None
+        return th or _player_erkennen(s, sprache) or _medien_erkennen(s, sprache) or _spielen_erkennen(s, sprache)
     for rx in _UHR:
         if rx.match(s):
             return {"art": "uhrzeit"}

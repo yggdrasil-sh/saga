@@ -20,6 +20,8 @@ GET /api/raum/v1/zustand (alle 30 s, raum_daten) traegt dazu (Bugs-DB 3018) die 
   assistent  Name des Assistenten (Standard STANDARD_NAME).
   theme      (3027) Darstellung des Displays: eine aus THEMES, Standard "hell"; fehlt/ungueltig -> "hell". Gespeichert als
              einstellungen["theme"] (keine Migration), Besitzer: GET/PUT /api/settings/raum/{id}/theme -> {theme, themes}.
+             3236: PUT schreibt ueber raum_ki.design_setzen (wie Sprache und KI) und legt das bisherige als
+             einstellungen["theme_vorher"] ab ("Nimm wieder das alte Design").
   folgemodus (3045) bool, Standard true: das Display hoert nach einer KI-Antwort ca. 5 s ohne Aktivierungswort weiter zu.
              Gespeichert als einstellungen["folgemodus"] (keine Migration), fehlt/ungueltig -> true. Besitzer:
              GET/PUT /api/settings/raum/{id}/folgemodus -> {folgemodus}.
@@ -203,11 +205,8 @@ async def api_theme_put(did: int, request: Request):
     if not b or set(b) != {"theme"} or b["theme"] not in THEMES:
         return _bad(t("ungültige Anfrage"))
 
-    def schreiben():
-        with _db() as c, c:
-            return c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
-                             "WHERE id=? AND uid=?", (json.dumps({"theme": b["theme"]}), did, uid)).rowcount
-    if not await run_in_threadpool(schreiben):
+    # 3236: derselbe Weg wie Sprache und KI-Werkzeug (raum_ki.design_setzen) - legt das bisherige Design als theme_vorher ab
+    if await run_in_threadpool(raum_ki.design_setzen, did, uid, b["theme"]) is None:
         return _bad("not found", 404)
     return JSONResponse({"theme": b["theme"], "themes": list(THEMES)}, headers=_NO_STORE)
 

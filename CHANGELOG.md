@@ -20,6 +20,15 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay: Design per Sprache (3236):** „Aktiviere das Design Sayuri“ wechselt jetzt ohne KI das Design des
+  Displays (bisher ging der Satz an die KI, die dafür kein Werkzeug hatte). „Nimm wieder das alte Design“ bzw.
+  „Vorheriges Design“ stellt das zuletzt benutzte wieder her; Saga merkt es beim Display (`theme_vorher`), auch wenn auf
+  der Einstellungsseite gewechselt wurde (ein gemeinsamer Speicherweg). Englische Displays verstehen „Activate the
+  Sayuri theme“ und „previous theme“. Für alle anderen Formulierungen hat die KI das Werkzeug `display_einstellen`
+  (heute nur `art: design`; weitere Arten wie Helligkeit können später dazukommen). Bestätigung kurz: „Design Sayuri ist
+  an.“; ein unbekannter Name nennt die verfügbaren Designs. Nur dieses Display, nie gesperrte. Echo-Dots haben keinen
+  Bildschirm: kein Werkzeug, der Satz bekommt „Das geht nur auf einem Display.“ (bisher wurde dort still ein Theme
+  gespeichert). Die Antworten heißen jetzt „Design …“ statt „Das Theme …“.
 - **Echo-Dots: Ersatzstimme Piper (3261):** Fällt ElevenLabs aus (kein Schlüssel, Grenze, Fehler), spricht Piper den Antworttext auf dem Server (Reihenfolge ElevenLabs → Piper → Fehlerton). Das Programm (piper-tts mit onnxruntime, schlank, rund 40 MB) ist im Image, die deutsche Stimme nicht: Admin → KI-Assistent → „Ersatzstimme Piper (lokal)" einschalten lädt sie einmal (feste Revision, sha256, Fortschritt und Fehler im Admin) ins Datenvolumen. Höchstens 2 Sätze gleichzeitig, Zeitgrenze 10 s. Lizenzen in der neuen Datei `NOTICE`: piper-tts und espeak-ng GPL-3.0 (mit der AGPL-3.0 kombinierbar), onnxruntime MIT, Stimme CC0 (Thorsten-Voice).
 - **Raumdisplay-KI: schwere Fragen an ein stärkeres Modell (3260):** Neue Einstellung „Modell für schwere Fragen“ in
   Admin › Raumdisplay-KI (ab Werk leer = aus; Vorschlag `claude-opus-5-5`). Das vordere Modell (Haiku) bekommt das Werkzeug

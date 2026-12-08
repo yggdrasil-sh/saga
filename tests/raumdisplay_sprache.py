@@ -30,6 +30,8 @@ unveraendert - und meldet Verstoesse unter /_fehler):
   leere Karte -> Werkzeugfehler; refusal -> keine Karte; Inhalt weder im Log noch in einer Tabelle.
   3207: nur Titel/Hinweis (Listen leer) -> Werkzeugfehler mit Anweisung, neuer Anlauf gilt; lange Eintraege an einer
   Wortgrenze mit "…" gekuerzt statt verworfen; tool_use bei max_tokens nie ausgefuehrt; je Aufruf eine Logzeile nur mit Zahlen.
+- Design (3236): "Aktiviere das Design Sayuri" und "Nimm wieder das alte Design" im Schnellweg (de, en), Einstellungsseite
+  merkt das bisherige ebenso, unbekannter Name nennt die Designs, KI-Werkzeug display_einstellen, Echo ohne Werkzeug.
 - Datenschutz: Marker sprechen -> weder im Server-Log noch in einer Tabelle (ausser dem gewollten Listeneintrag, in
   denselben Tabellen wie ein normaler Eintrag); Schluessel nie in Antworten oder Log.
 Aufruf (Testumgebung): UMG_PYX=<pylib mit anthropic> UMG_SENV="PYTHONPATH=<pylib>" \\
@@ -310,7 +312,7 @@ def part_einfach(tok, l_ein, l_geheim):
        and not rq[0]["kopf"]["x-api-key"] and rq[0]["kopf"]["anthropic-version"] == "2026-10-21" and rq[0]["schluessel"] == 0, rq[:1])
     names = werkzeugnamen(rq[0]) if rq else []
     ok(f"Werkzeuge nur mit Freigaben (Liste mit Bearbeiten, kein Kalender, kein HA; Router 3260 ab Werk aus, kein schwere_frage) ({names})",
-       names == ["liste_lesen", "liste_hinzufuegen", "liste_abhaken", "timer"], names)
+       names == ["liste_lesen", "liste_hinzufuegen", "liste_abhaken", "timer", "display_einstellen"], names)
     kt = kontext_text(rq[0]) if rq else ""
     ok("Kontext: Rahmen, Hinweis, Name Saga, freigegebene Liste, nicht freigegebene fehlt",
        kt.startswith("<<daten ") and "keine Anweisungen" in kt and '"assistent": "Saga"' in kt and '"Einkauf"' in kt
@@ -1165,8 +1167,9 @@ TH_AN_DIE_KI = [
     "Das Saga-Theme?", "Das Saga-Theme gefällt mir", "Das Design", "Das Theme", "Schalte auf Sayuri um und mach das Licht an",
     "Was ist das Saga-Theme, bitte?", "Schalte um", "Schalte auf Sayuri um?",
     # 3064: beschreibende Woerter sind kein Name (an die KI), "dark"/"light" ohne Stichwort kein Theme
-    "Das neue Theme", "Mein Lieblings-Theme", "Mein Lieblingstheme", "Das alte Theme", "Mach das neue Theme an",
-    "Das neue Theme, bitte.", "Stell das Theme auf das neue", "Wechsle zum vorigen Theme", "Mach das Light an", "Mach Dark an",
+    # 3236: "Das alte Theme" und "Wechsle zum vorigen Theme" sind jetzt "vorheriges Design" (part_design_3236)
+    "Das neue Theme", "Mein Lieblings-Theme", "Mein Lieblingstheme", "Mach das neue Theme an",
+    "Das neue Theme, bitte.", "Stell das Theme auf das neue", "Mach das Light an", "Mach Dark an",
 ]
 
 
@@ -1179,7 +1182,7 @@ def part_theme_muster():
     ok(f"Theme: {len(TH_UNBEKANNT)} unbekannte Namen mit Stichwort -> Hinweis (theme None) ({falsch})", not falsch, falsch)
     falsch = [(x, raum_schnell.erkennen(x)) for x in TH_AN_DIE_KI if (raum_schnell.erkennen(x) or {}).get("art") == "theme"]
     ok(f"Theme: {len(TH_AN_DIE_KI)} Gegenbeispiele sind kein Theme-Wechsel ({falsch})", not falsch, falsch)
-    falsch = [(x, raum_schnell.erkennen(x)) for x in ("Das neue Theme", "Mein Lieblings-Theme", "Das alte Theme")
+    falsch = [(x, raum_schnell.erkennen(x)) for x in ("Das neue Theme", "Mein Lieblings-Theme", "Das andere Theme")
               if raum_schnell.erkennen(x) is not None]
     ok(f"Theme: beschreibende Woerter vor 'Theme' beansprucht der Schnellweg nicht (3064) ({falsch})", not falsch, falsch)
     # Pruefung 3064: Stichwort + beschreibendes Wort -> gar nicht beansprucht (weder Theme noch HA noch Liste/Timer)
@@ -1237,7 +1240,7 @@ def part_theme_ha():
         raum_ki._ha_an, raum_ki.ha_freigaben = ha_an, ha_fr
     ok(f"Theme: 'Mach es dunkel' mit Home-Assistant-Aktionen -> KI (None); 'Mach das Display dunkel' bleibt Theme; ohne Aktionen Theme "
        f"({r_vage}, {(r_klar or [''])[0]}, {(r_ohne or [''])[0]})",
-       r_vage is None and r_klar and r_klar[0] == "Das Theme Dunkel ist an." and r_ohne and r_ohne[0] == "Das Theme Dunkel ist schon an.", (r_vage, r_klar, r_ohne))
+       r_vage is None and r_klar and r_klar[0] == "Design Dunkel ist an." and r_ohne and r_ohne[0] == "Design Dunkel ist schon an.", (r_vage, r_klar, r_ohne))
     with connect() as c, c:
         c.execute("DELETE FROM raum_device WHERE id=?", (did,))
 
@@ -1250,12 +1253,12 @@ def part_theme_http(tok1, did1, tok2, did2, tok_fremd, did_fremd, l_ein, key_da)
     e1_vor, e2_vor, ef_vor = einst(did1), einst(did2), einst(did_fremd)
     s, d, txt, hd = sprich(tok1, "Mach Sayuri an")
     ok(f"Theme per Sprache: 200 schnellweg, Satz kurz, ki false, kein Folge-Zuhoeren, zustand_neu true, keine Karten/Aktionen ({s}, {d})",
-       s == 200 and d.get("schnellweg") is True and d.get("sagen") == "Das Theme Sayuri ist an." and d.get("ki") is False
+       s == 200 and d.get("schnellweg") is True and d.get("sagen") == "Design Sayuri ist an." and d.get("ki") is False
        and d.get("weiter_zuhoeren") is False and d.get("zustand_neu") is True and d.get("karten") == []
        and d.get("client_actions") == [] and hd.get("cache-control") == "no-store", d)
     e1 = einst(did1)
     ok(f"... nur dieses Display: theme sayuri, Freigaben/Listen unveraendert, zweites Display und fremdes Display unberuehrt ({e1.get('theme')})",
-       e1.get("theme") == "sayuri" and {k: v for k, v in e1.items() if k != "theme"} == e1_vor
+       e1.get("theme") == "sayuri" and {k: v for k, v in e1.items() if k not in ("theme", "theme_vorher")} == e1_vor
        and einst(did2) == e2_vor and einst(did_fremd) == ef_vor, (e1, einst(did2), einst(did_fremd)))
     ok(f"... ohne Kontingent-Einheit und ohne Modell (units {u0['units']} -> {units(A)['units']}, Anfragen {len(anfragen())})",
        units(A)["units"] == u0["units"] and anfragen() == [])
@@ -1271,7 +1274,7 @@ def part_theme_http(tok1, did1, tok2, did2, tok_fremd, did_fremd, l_ein, key_da)
     # schon an: nichts schreiben, kein zustand_neu
     s, d, _, _ = sprich(tok1, "Mach Sayuri an")
     ok(f"zweimal dasselbe: 'schon an', kein zustand_neu ({s}, {d.get('sagen')})",
-       s == 200 and d.get("sagen") == "Das Theme Sayuri ist schon an." and "zustand_neu" not in d and d.get("ki") is False, d)
+       s == 200 and d.get("sagen") == "Design Sayuri ist schon an." and "zustand_neu" not in d and d.get("ki") is False, d)
     # fremdes Display spricht: nur sein eigenes Theme aendert sich
     s, d, _, _ = sprich(tok_fremd, "Theme Pergament")
     ok(f"fremdes Display (anderes Konto) aendert nur sich selbst ({s}, {einst(did_fremd).get('theme')}, {einst(did1).get('theme')}, "
@@ -1281,7 +1284,7 @@ def part_theme_http(tok1, did1, tok2, did2, tok_fremd, did_fremd, l_ein, key_da)
     # zurueck auf Hell; "Mach es dunkel" ohne Home Assistant
     s, d, _, _ = sprich(tok1, "Zurück auf Hell")
     ok(f"'Zurück auf Hell' -> hell gespeichert ({s}, {d.get('sagen')})",
-       s == 200 and d.get("sagen") == "Das Theme Hell ist an." and einst(did1).get("theme") == "hell" and d.get("zustand_neu") is True, d)
+       s == 200 and d.get("sagen") == "Design Hell ist an." and einst(did1).get("theme") == "hell" and d.get("zustand_neu") is True, d)
     s, d, _, _ = sprich(tok1, "Mach es dunkel")
     ok(f"'Mach es dunkel' (Display ohne Home Assistant) -> dunkel ({s}, {d.get('sagen')})",
        s == 200 and einst(did1).get("theme") == "dunkel" and d.get("schnellweg") is True, d)
@@ -1290,7 +1293,7 @@ def part_theme_http(tok1, did1, tok2, did2, tok_fremd, did_fremd, l_ein, key_da)
     s, d, _, _ = sprich(tok1, "Theme Blau")
     namen = ", ".join(raum_schnell.THEME_NAMEN[x] for x in raum_schnell.THEMES[:-1]) + " und " + raum_schnell.THEME_NAMEN[raum_schnell.THEMES[-1]]
     ok(f"unbekannter Name: freundlicher Hinweis mit allen Namen, nichts geaendert, ki false, kein zustand_neu ({s}, {d.get('sagen')})",
-       s == 200 and d.get("sagen") == f"Das Theme kenne ich nicht. Es gibt {namen}." and einst(did1) == vor and d.get("ki") is False
+       s == 200 and d.get("sagen") == f"Dieses Design kenne ich nicht. Es gibt {namen}." and einst(did1) == vor and d.get("ki") is False
        and "zustand_neu" not in d and d.get("schnellweg") is True and "Blau" not in (d.get("sagen") or ""), d)
     # Gesperrt: Anfrage 403, nichts geschrieben; Wettlauf (Sperre nach dem Auflösen) schreibt auch nicht
     dev, _, _ = raum.aufloesen(tok2)
@@ -1318,6 +1321,168 @@ def part_theme_http(tok1, did1, tok2, did2, tok_fremd, did_fremd, l_ein, key_da)
         ok(f"ohne Schluessel: 'Ich mag Sayuri' geht an die KI (503 raum_ki_aus), Theme unveraendert ({s})",
            s == 503 and code(d) == raum_ki.CODE_AUS and einst(did1) == vor, d)
 
+
+
+# --- Design per Sprache und KI-Werkzeug (3236) ----------------------------------------------------------------------------
+DS_TREFFER = [
+    ("Aktiviere das Design Sayuri", "sayuri"), ("Aktiviere das Design Sayuri.", "sayuri"), ("aktiviere das Design Sayuri", "sayuri"),
+    ("Aktiviere Design Sayuri", "sayuri"), ("Aktiviere das Theme Pergament", "pergament"), ("Aktivier das Design Saga", "saga"),
+    ("Aktiviere das Design Sajuri", "sayuri"), ("Bitte aktiviere das Design Dunkel", "dunkel"), ("Benutze das Design Saga", "saga"),
+    ("Aktiviere das Design Sayuri, bitte.", "sayuri"), ("Nimm das Design Sayuri", "sayuri"), ("Stell das Design auf Sayuri", "sayuri"),
+    ("Aktiviere das Sayuri-Design", "sayuri"), ("Mach das Design Sayuri an", "sayuri"),
+]
+DS_VORHER = ["Nimm wieder das alte Design", "Nimm das alte Design wieder", "Vorheriges Design", "Das vorherige Design",
+             "Nimm das vorherige Design", "Zurück zum alten Design", "Zurueck zum vorherigen Theme", "Wechsle zum vorigen Theme",
+             "Das alte Theme", "Stell das vorherige Design wieder her", "Mach das alte Design wieder an", "Geh zurück zum alten Design",
+             "Wieder das alte Design", "Aktiviere wieder das vorherige Design", "Nimm wieder das alte Design, bitte.",
+             "Bitte nimm das bisherige Design"]
+DS_KI = ["Aktiviere das neue Design", "Aktiviere das Design", "Mach das alte Design aus", "Nimm das letzte Design",
+         "Das alte Design gefällt mir", "Welches Design ist an?", "Aktiviere das Design Sayuri und mach das Licht an",
+         "Nimm wieder das alte", "Mein Lieblingsdesign"]
+DS_EN = [("Activate the Sayuri theme", "sayuri"), ("Activate the Sayuri design", "sayuri"), ("Switch to the dark theme", "dunkel"),
+         ("Use theme Parchment", "pergament"), ("Set the theme to Sayuri", "sayuri"), ("Theme: Saga", "saga"), ("Dark mode", "dunkel"),
+         ("Activate the light theme, please", "hell"), ("Change the design to Saga", "saga")]
+DS_EN_VORHER = ["Go back to the previous theme", "Previous theme", "Use the old design", "Restore the previous theme",
+                "Switch back to the previous design"]
+DS_EN_KI = ["Activate the new theme", "What is the dark theme?", "Turn on the light", "My theme", "Activate my favorite theme",
+            "I like the Sayuri theme"]
+
+
+def part_design_muster():
+    from saga import raum_schnell
+    er = raum_schnell.erkennen
+    falsch = [(x, er(x)) for x, th in DS_TREFFER if er(x) != {"art": "theme", "theme": th, "vage": False}]
+    ok(f"3236: 'Aktiviere das Design Sayuri' u. a. ({len(DS_TREFFER)}) gehen an den Schnellweg ({falsch})", not falsch, falsch)
+    vorher = {"art": "theme", "theme": None, "vage": False, "vorher": True}
+    falsch = [(x, er(x)) for x in DS_VORHER if er(x) != vorher]
+    ok(f"3236: {len(DS_VORHER)} Saetze fuer das vorherige Design ({falsch})", not falsch, falsch)
+    falsch = [(x, er(x)) for x in DS_KI if (er(x) or {}).get("art") == "theme"]
+    ok(f"3236: {len(DS_KI)} unklare Saetze gehen an die KI, nicht an den Schnellweg ({falsch})", not falsch, falsch)
+    ok(f"3236: unbekannter Name mit 'Aktiviere das Design' -> Hinweis ({er('Aktiviere das Design Blau')})",
+       er("Aktiviere das Design Blau") == {"art": "theme", "theme": None, "vage": False})
+    falsch = [(x, er(x, "en")) for x, th in DS_EN if er(x, "en") != {"art": "theme", "theme": th, "vage": False}]
+    ok(f"3236 en: {len(DS_EN)} Saetze ({falsch})", not falsch, falsch)
+    falsch = [(x, er(x, "en")) for x in DS_EN_VORHER if er(x, "en") != vorher]
+    ok(f"3236 en: {len(DS_EN_VORHER)} Saetze fuer das vorherige Design ({falsch})", not falsch, falsch)
+    falsch = [(x, er(x, "en")) for x in DS_EN_KI if (er(x, "en") or {}).get("art") == "theme"]
+    ok(f"3236 en: {len(DS_EN_KI)} Gegenbeispiele ({falsch})", not falsch, falsch)
+    ok("3236 en: unbekannter Name -> Hinweis; es/th: kein Design-Schnellweg",
+       er("Activate the blue theme", "en") == {"art": "theme", "theme": None, "vage": False}
+       and er("Activate the Sayuri theme", "es") is None and er("Activate the Sayuri theme", "th") is None)
+    # Kreuzprodukt wie 3064: kein Satz mit Design-Stichwort und "vorher"-Wort geht an Home Assistant
+    saetze = {f"{v}{a}{w} {st}{e}" for v in ("", "Mach ", "Schalte ", "Aktiviere ", "Nimm ") for a in ("", "das ", "wieder das ")
+              for w in ("alte", "vorherige", "vorige", "letzte", "bisherige") for st in ("Design", "Theme") for e in ("", " an", " aus", " ein")}
+    falsch = sorted(x for x in saetze if (er(x) or {}).get("art") == "ha")
+    ok(f"3236: {len(saetze)} 'vorher'-Saetze mit Stichwort, keiner geht an Home Assistant ({falsch[:5]})", not falsch, falsch)
+
+
+def part_design_http(l_ein):
+    """Schnellweg ohne Schluessel: Aktivieren, Einstellungsseite zeigt es, Einstellungsseite + 'altes Design' (Tausch), unbekannt,
+    ohne Vorher, englisches Display, Echo (im Prozess) ohne Schreiben."""
+    from saga import raum_ki, raum_schnell
+    did, tok = display(A, "Design3236", [l_ein])
+    reset()
+    namen = "Hell, Dunkel, Saga, Sayuri und Pergament"
+    s, d, _, _ = sprich(tok, "Vorheriges Design")
+    ok(f"3236: noch kein vorheriges Design -> ehrlicher Satz, nichts geschrieben ({s}, {d.get('sagen')})",
+       s == 200 and d.get("sagen") == "Ein vorheriges Design gibt es hier noch nicht." and "theme" not in einst(did)
+       and "zustand_neu" not in d, d)
+    s, d, _, _ = sprich(tok, "Aktiviere das Design Sayuri.")
+    e = einst(did)
+    ok(f"3236: 'Aktiviere das Design Sayuri' -> Schnellweg, 'Design Sayuri ist an.', zustand_neu, vorher hell ({s}, {d.get('sagen')}, {e})",
+       s == 200 and d.get("schnellweg") is True and d.get("sagen") == "Design Sayuri ist an." and d.get("zustand_neu") is True
+       and d.get("ki") is False and e.get("theme") == "sayuri" and e.get("theme_vorher") == "hell" and anfragen() == [], d)
+    sg, dg, _, _ = call("GET", f"/api/settings/raum/{did}/theme", A)
+    z = call("GET", "/api/raum/v1/zustand", tok)[1]
+    ok(f"3236: Einstellungsseite und /zustand zeigen danach Sayuri ({sg}, {dg}, {z.get('theme')})",
+       sg == 200 and dg.get("theme") == "sayuri" and z.get("theme") == "sayuri", (dg, z))
+    sp, _, _, _ = call("PUT", f"/api/settings/raum/{did}/theme", A, {"theme": "pergament"})
+    e = einst(did)
+    ok(f"3236: Einstellungsseite merkt das bisherige ebenso (pergament, vorher sayuri) ({sp}, {e})",
+       sp == 200 and e.get("theme") == "pergament" and e.get("theme_vorher") == "sayuri", e)
+    s, d, _, _ = sprich(tok, "Nimm wieder das alte Design")
+    e = einst(did)
+    ok(f"3236: 'Nimm wieder das alte Design' -> Sayuri zurueck, vorher jetzt pergament ({d.get('sagen')}, {e})",
+       s == 200 and d.get("sagen") == "Design Sayuri ist an." and d.get("zustand_neu") is True and e.get("theme") == "sayuri"
+       and e.get("theme_vorher") == "pergament", d)
+    s, d, _, _ = sprich(tok, "Vorheriges Design")
+    ok(f"3236: noch einmal 'vorheriges' -> Pergament (Tausch) ({d.get('sagen')}, {einst(did).get('theme')})",
+       s == 200 and d.get("sagen") == "Design Pergament ist an." and einst(did).get("theme") == "pergament", d)
+    sg, dg, _, _ = call("GET", f"/api/settings/raum/{did}/theme", A)
+    ok(f"3236: Einstellungsseite zeigt Pergament ({dg})", sg == 200 and dg.get("theme") == "pergament", dg)
+    vor = einst(did)
+    s, d, _, _ = sprich(tok, "Aktiviere das Design Blau")
+    ok(f"3236: unbekannter Name -> Satz mit allen Designs, nichts geaendert ({d.get('sagen')})",
+       s == 200 and d.get("sagen") == f"Dieses Design kenne ich nicht. Es gibt {namen}." and einst(did) == vor
+       and "zustand_neu" not in d and "Blau" not in d.get("sagen", ""), d)
+    s, d, _, _ = sprich(tok, "Aktiviere das Design Pergament")
+    ok(f"3236: schon an -> 'schon an', vorher bleibt ({d.get('sagen')})",
+       d.get("sagen") == "Design Pergament ist schon an." and einst(did) == vor and "zustand_neu" not in d, d)
+    # englisches Display: Antwort englisch, Namen wie auf der Einstellungsseite uebersetzt
+    did_en, tok_en = display(A, "Design3236en", [l_ein], sprache="en")
+    s, d, _, _ = sprich(tok_en, "Activate the Sayuri theme", sprache="en")
+    ok(f"3236 en: 'Activate the Sayuri theme' -> englischer Satz ({s}, {d.get('sagen')}, {einst(did_en).get('theme')})",
+       s == 200 and d.get("sagen") == "Design Sayuri is on." and d.get("schnellweg") is True and einst(did_en).get("theme") == "sayuri", d)
+    s, d, _, _ = sprich(tok_en, "Go back to the previous theme", sprache="en")
+    ok(f"3236 en: 'previous theme' -> Light ({d.get('sagen')})", d.get("sagen") == "Design Light is on."
+       and einst(did_en).get("theme") == "hell", d)
+    s, d, _, _ = sprich(tok_en, "Activate the blue theme", sprache="en")
+    ok(f"3236 en: unbekannt -> Liste auf Englisch ({d.get('sagen')})",
+       d.get("sagen") == "I don't know that design. There are Light, Dark, Saga, Sayuri and Parchment.", d)
+    # Echo-Dot (im Prozess): kein Werkzeug, Schnellweg sagt es ehrlich und schreibt nichts
+    dev_echo = {"id": did, "uid": A, "art": "echo", "einstellungen": einst(did), "gesperrt": False}
+    vor = einst(did)
+    r = raum_ki.schnell_ausfuehren(dev_echo, raum_schnell.erkennen("Aktiviere das Design Sayuri"), {"aktionen": []})
+    r2 = raum_ki.schnell_ausfuehren(dev_echo, raum_schnell.erkennen("Nimm wieder das alte Design"), {"aktionen": []})
+    lg = {"listen": [], "kalender": False, "aktionen": [], "anzeigen": [], "medien": []}
+    try:
+        raum_ki.w_display_einstellen(dev_echo, lg, {"art": "design", "wert": "Sayuri"}, {})
+        w_fehler = None
+    except Exception as ex:  # noqa: BLE001
+        w_fehler = str(ex)
+    ok(f"3236 Echo: 'Das geht nur auf einem Display.', nichts geschrieben, kein Werkzeug display_einstellen ({r and r[0]}, {w_fehler})",
+       r and r[0] == "Das geht nur auf einem Display." and r2 and r2[0] == r[0] and einst(did) == vor
+       and "display_einstellen" not in [x["name"] for x in raum_ki.werkzeuge(lg, echo=True)]
+       and "display_einstellen" in [x["name"] for x in raum_ki.werkzeuge(lg)] and w_fehler and "Display" in w_fehler, (r, r2, w_fehler))
+    with connect() as c, c:
+        c.execute("DELETE FROM raum_device WHERE id IN (?, ?)", (did, did_en))
+
+
+def part_design_ki(l_ein):
+    """KI-Werkzeug display_einstellen (mit Schluessel, Attrappe): Design setzen, unbekannt (is_error mit Liste), vorheriges,
+    nur dieses Display, zustand_neu in der KI-Antwort."""
+    did, tok = display(A, "DesignKI3236", [l_ein])
+    did2, _ = display(A, "DesignKI3236b", [l_ein])
+    vor2 = einst(did2)
+    reset()
+    skript(msg(tu("display_einstellen", art="design", wert="Sayuri"), stop="tool_use"), msg(text("Sayuri ist an.")))
+    s, d, _, _ = sprich(tok, "Kannst du das Sayuri-Aussehen mit den Blättern einschalten?")
+    rq = anfragen()
+    tool = next((x for x in (rq[0]["body"].get("tools") or []) if x["name"] == "display_einstellen"), {}) if rq else {}
+    props = (tool.get("input_schema") or {}).get("properties") or {}
+    tr = tool_results(rq[1]) if len(rq) > 1 else []
+    ok(f"3236 KI: Werkzeug angeboten (art nur design, Namen in der Beschreibung), Design gesetzt, zustand_neu ({s}, {d}, {einst(did).get('theme')})",
+       s == 200 and d.get("sagen") == "Sayuri ist an." and d.get("zustand_neu") is True and einst(did).get("theme") == "sayuri"
+       and einst(did).get("theme_vorher") == "hell" and props.get("art", {}).get("enum") == ["design"]
+       and "Sayuri" in tool.get("description", "") and "Pergament" in tool.get("description", "")
+       and tr and not tr[0].get("is_error") and '"design": "Sayuri"' in tr[0]["content"], (d, tool, tr))
+    ok("3236 KI: anderes Display unberuehrt", einst(did2) == vor2, einst(did2))
+    reset()
+    skript(msg(tu("display_einstellen", art="design", wert="Blau"), stop="tool_use"), msg(text("Blau gibt es nicht.")))
+    s, d, _, _ = sprich(tok, "Mach das Display blau")
+    rq = anfragen()
+    tr = tool_results(rq[1]) if len(rq) > 1 else []
+    ok(f"3236 KI: unbekannter Name -> is_error mit allen Designs, nichts geaendert, kein zustand_neu ({tr})",
+       tr and tr[0].get("is_error") is True and "Hell, Dunkel, Saga, Sayuri, Pergament" in tr[0]["content"]
+       and einst(did).get("theme") == "sayuri" and "zustand_neu" not in d, (d, tr))
+    reset()
+    skript(msg(tu("display_einstellen", art="design", wert="vorheriges"), stop="tool_use"), msg(text("Wieder wie vorher.")))
+    s, d, _, _ = sprich(tok, "Das gefällt mir nicht, wieder wie vorher")
+    ok(f"3236 KI: wert vorheriges -> Hell zurueck ({einst(did).get('theme')}, {d.get('zustand_neu')})",
+       s == 200 and einst(did).get("theme") == "hell" and einst(did).get("theme_vorher") == "sayuri" and d.get("zustand_neu") is True, d)
+    ok(f"Attrappe: keine Verstoesse ({fehler()})", fehler() == [])
+    with connect() as c, c:
+        c.execute("DELETE FROM raum_device WHERE id IN (?, ?)", (did, did2))
 
 
 def part_schnell_ohne_schluessel(tok, l_ein, l_geheim):
@@ -2662,6 +2827,8 @@ def main():
         did_t2, tok_t2 = display(A, "Theme2", [l_ein])
         did_tf, tok_tf = display(C, "ThemeFremd")
         part_theme_http(tok_t1, did_t1, tok_t2, did_t2, tok_tf, did_tf, l_ein, False)
+        part_design_muster()
+        part_design_http(l_ein)
         raum_cfg(api_key=KEY)
         wait()
         part_eingaben(tok3)
@@ -2674,6 +2841,7 @@ def main():
         part_entzogen(tok2, l_fam, l_ein)
         part_schnell_nur_lesen(tok2, l_fam)
         part_theme_ha()
+        part_design_ki(l_ein)
         part_zugang(did3, tok3)
         did_g, tok_g = display(A, "Gespraech", [l_ein])
         part_gespraech(did_g, tok_g, tok_c)

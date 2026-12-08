@@ -787,8 +787,8 @@ def part_ki_timer(did1):
     an = ant("GET", "/_anfragen") or []
     erst = an[0]["body"] if an else {}
     namen = [x["name"] for x in erst.get("tools") or []]
-    ok(f"Werkzeuge fuer den Echo: timer, timer_liste, timer_stopp, kein nachlesen ({namen})",
-       {"timer", "timer_liste", "timer_stopp"} <= set(namen) and "nachlesen" not in namen, namen)
+    ok(f"Werkzeuge fuer den Echo: timer, timer_liste, timer_stopp, kein nachlesen, kein display_einstellen (3236) ({namen})",
+       {"timer", "timer_liste", "timer_stopp"} <= set(namen) and "nachlesen" not in namen and "display_einstellen" not in namen, namen)
     kontext = json.dumps(erst.get("messages", [{}])[-1].get("content", []), ensure_ascii=False)
     ok("Kontext sagt: kein Bildschirm", '\\"bildschirm\\": false' in kontext or '"bildschirm": false' in kontext, kontext[:600])
     zweit = json.dumps(an[1]["body"]["messages"][-1], ensure_ascii=False) if len(an) > 1 else ""
@@ -880,6 +880,10 @@ def part_timer_schnell(did3):
     ok(f"einer laufend: 'Brich den Timer ab' stoppt ihn ({sagen}, {lauf})", sagen == "Timer gestoppt." and lauf == 0, sagen)
     sagen = runde("Timer stopp")
     ok(f"keiner laufend: kurzer Satz ({sagen})", sagen == "Es läuft gerade kein Timer.", sagen)
+    sagen = runde("Aktiviere das Design Sayuri")
+    th = pg("SELECT einstellungen->>'theme' FROM raum_device WHERE id=?", (did3,))[0][0]
+    ok(f"3236: Design auf dem Echo -> 'Das geht nur auf einem Display.', nichts gespeichert ({sagen}, {th})",
+       sagen == "Das geht nur auf einem Display." and th is None, sagen)
     an = ant("GET", "/_anfragen") or []
     ok(f"kein Aufruf der KI fuer Stellen und Stoppen ({len(an)})", len(an) == 0, an)
     return n_runden

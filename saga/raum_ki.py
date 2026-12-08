@@ -100,6 +100,12 @@ nicht freigegeben -> "Das darf ich hier nicht schalten." Ausgefuehrt mit ha_ausf
 Theme per Sprache (3049): "Mach Sayuri an" setzt NUR einstellungen["theme"] des sprechenden Displays (dev["id"], dev["uid"]; ein
 gesperrtes schreibt nicht), keine Migration. Die Antwort traegt dann "zustand_neu": true - das Display holt /zustand sofort
 (sonst erst nach 30 s). Fehlt das Feld (aelterer Server), bleibt es beim normalen Takt.
+Design per Sprache und KI (3236): "Aktiviere das Design Sayuri" (Schnellweg, auch en) und das Werkzeug display_einstellen(art,
+wert) fuer alles andere (heute nur art "design"; weitere Arten wie Helligkeit passen spaeter in dasselbe Werkzeug). Beide
+schreiben ueber design_setzen() - denselben Weg wie die Einstellungsseite (PUT .../theme) -, der das bisherige Design als
+einstellungen["theme_vorher"] beim Display ablegt: "Nimm wieder das alte Design" stellt es wieder her (Tausch). Echo-Dots haben
+keinen Bildschirm: kein Werkzeug, der Schnellweg sagt "Das geht nur auf einem Display." und schreibt nichts. Ein KI-Treffer
+setzt "zustand_neu" in der 200-Antwort wie der Schnellweg.
 
 Karte zum Nachlesen (3053): Schickt das Display "kann": ["nachlesen"] mit (saga-raum ab 2.5.x mit Kartenunterstuetzung), bekommt
 das Modell zusaetzlich das Werkzeug nachlesen(art, titel, zutaten[], schritte[], hinweis) fuer Rezepte, Zutatenlisten und
@@ -707,8 +713,16 @@ TOOLS["timer_stopp"] = _tool("timer_stopp", "Stoppt laufende Timer dieses Gerät
 # Fragen (gleiche Nachrichten, gleiche Werkzeuge; nur angeboten, wenn der Admin eins eingetragen hat)
 TOOLS["schwere_frage"] = _tool("schwere_frage", "Gibt eine schwierige Frage an ein stärkeres Modell weiter (gründliches Nachdenken, "
                                                 "mehrere Schritte). Nie für Listen, Termine, Timer, Aktionen oder kurze Fakten.", {})
+# 3236: Einstellungen DIESES Displays (nur mit Bildschirm, nie fuer Echo-Dots). Heute nur art "design"; weitere Arten
+# (helligkeit, bildschirm ...) kommen spaeter als weitere enum-Werte dazu. Namen aus raum_schnell.THEMES (eine Quelle).
+DISPLAY_ARTEN = ("design",)
+TOOLS["display_einstellen"] = _tool(
+    "display_einstellen", "Stellt etwas an diesem Display ein (nur dieses Gerät). art design: Darstellung wechseln. Verfügbare Designs: "
+    + ", ".join(raum_schnell.THEME_NAMEN[x] for x in raum_schnell.THEMES) + ". Nur auf ausdrücklichen Wunsch der Person.",
+    {"art": {"type": "string", "enum": list(DISPLAY_ARTEN)},
+     "wert": {"type": "string", "description": "Name des Designs wie gesagt, oder vorheriges für das zuletzt benutzte Design"}})
 TOOL_ORDER = ("liste_lesen", "liste_hinzufuegen", "liste_abhaken", "termine", "timer", "timer_liste", "timer_stopp", "ha_aktion",
-              "ha_anzeige", "medien", "spielen", "schwere_frage", "nachlesen")
+              "ha_anzeige", "medien", "spielen", "display_einstellen", "schwere_frage", "nachlesen")
 TOOLS = {k: _sortiert(v) for k, v in TOOLS.items()}
 # 3044: dieselbe Funktion mit Rubrik - nur angeboten, wenn eine beschreibbare Checklisten-Seite freigegeben ist (strict:
 # alle Felder Pflicht, fuer Datenbank-Listen leer)
@@ -774,8 +788,10 @@ def _ha_an(uid):
 def werkzeuge(lg, nachlesen=False, echo=False, schwer=False):
     """Werkzeugliste in fester Reihenfolge - nur, was die Lage erlaubt. nachlesen (3053): nur, wenn das Display die Karte
     zeigen kann ("kann": ["nachlesen"] in der Anfrage). echo (3258): Echo-Dot - Saga haelt die Timer, dazu timer_liste/stopp.
-    schwer (3260): ein Modell fuer schwere Fragen ist eingetragen -> schwere_frage."""
+    schwer (3260): ein Modell fuer schwere Fragen ist eingetragen -> schwere_frage. display_einstellen (3236): nur mit Bildschirm."""
     an = {"timer"} | ({"nachlesen"} if nachlesen else set()) | ({"timer_liste", "timer_stopp"} if echo and TIMER is not None else set())
+    if not echo:
+        an.add("display_einstellen")
     if schwer:
         an.add("schwere_frage")
     if lg["listen"]:
@@ -1346,6 +1362,80 @@ def w_timer_stopp(dev, lg, inp, st):
     return {"ok": True, "gestoppt": n}
 
 
+_VORHER_WERTE = frozenset("vorheriges vorherige vorher alte altes alten vorige voriges zurück zurueck previous old".split())
+
+
+def design_wert(wert):
+    """Gesagter Design-Name (de, en, Whisper-Schreibweisen von Sayuri) -> Theme-id, "vorher" oder None (unbekannt)."""
+    w = [x for x in re.findall(r"[\wäöüß]+", (wert or "").casefold()) if x not in ("das", "design", "theme", "the", "wieder", "again")]
+    if not w or len(w) > 2:
+        return None
+    if w[0] in _VORHER_WERTE:
+        return "vorher"
+    if len(w) == 1:
+        return raum_schnell._THEME_WORT_STICH.get(w[0]) or raum_schnell._THEME_WORT_EN.get(w[0])
+    return None
+
+
+def design_setzen(did, uid, th=None, vorher=False, offen=False):
+    """3236: EIN Weg fuer Einstellungsseite, Schnellweg und Werkzeug. Setzt einstellungen["theme"] und legt das bisherige
+    Design als "theme_vorher" ab (nur, wenn sich etwas aendert; jsonb ||, andere Schluessel bleiben). vorher=True stellt
+    theme_vorher wieder her (Tausch). offen=True: nur ein nicht gesperrtes Display (Sprache). Zeile gesperrt (FOR UPDATE),
+    damit zwei gleichzeitige Wechsel das Vorher nicht verlieren.
+    -> None (Display nicht da/nicht eigenes/gesperrt) oder {"status": "ok"|"schon"|"kein_vorher", "theme", "vorher"}."""
+    with _db() as c, c:
+        r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? AND uid=?" + (" AND NOT gesperrt" if offen else "") +
+                      " FOR UPDATE", (did, uid)).fetchone()
+        if r is None:
+            return None
+        e = r[0] if isinstance(r[0], dict) else {}
+        jetzt = e.get("theme") if e.get("theme") in raum_schnell.THEMES else "hell"
+        if vorher:
+            th = e.get("theme_vorher") if e.get("theme_vorher") in raum_schnell.THEMES else None
+            if th is None:
+                return {"status": "kein_vorher", "theme": jetzt, "vorher": None}
+        if th not in raum_schnell.THEMES:
+            raise ValueError("theme")
+        if th == jetzt:
+            if e.get("theme") != th:            # Standard (fehlt) ausdruecklich speichern - wie bisher die Einstellungsseite
+                c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=? AND uid=?",
+                          (json.dumps({"theme": th}), did, uid))
+            return {"status": "schon", "theme": th, "vorher": e.get("theme_vorher")}
+        c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=? AND uid=?",
+                  (json.dumps({"theme": th, "theme_vorher": jetzt}), did, uid))
+        return {"status": "ok", "theme": th, "vorher": jetzt}
+
+
+def design_name(th):
+    """Anzeigename in der aktuellen Sprache (Hell/Dunkel/Pergament uebersetzt, wie die Einstellungsseite)."""
+    return {"hell": lambda: t("Hell"), "dunkel": lambda: t("Dunkel"), "pergament": lambda: t("Pergament")}.get(
+        th, lambda: raum_schnell.THEME_NAMEN.get(th, th))()
+
+
+def design_namen():
+    return [design_name(x) for x in raum_schnell.THEMES]
+
+
+def w_display_einstellen(dev, lg, inp, st):
+    """3236: Einstellung dieses Displays (heute nur Design). Nur dev["id"]/dev["uid"] aus dem Token, nie aus dem Text."""
+    if dev.get("art") == "echo":
+        raise _Fehler("Dieses Gerät hat keinen Bildschirm. Das geht nur auf einem Display.")
+    if inp.get("art") not in DISPLAY_ARTEN:
+        raise _Fehler("Das kann ich hier nicht einstellen.")
+    namen = [raum_schnell.THEME_NAMEN[x] for x in raum_schnell.THEMES]
+    th = design_wert(_line(inp.get("wert"), 40))
+    if th is None:
+        raise _Fehler("Dieses Design gibt es nicht. Verfügbar: " + ", ".join(namen) + ".")
+    r = design_setzen(dev["id"], dev["uid"], None if th == "vorher" else th, vorher=th == "vorher", offen=True)
+    if r is None:
+        raise _Fehler("Das hat gerade nicht geklappt.")
+    if r["status"] == "kein_vorher":
+        raise _Fehler("Ein vorheriges Design gibt es hier noch nicht. Verfügbar: " + ", ".join(namen) + ".")
+    if r["status"] == "ok":
+        st["zustand_neu"] = True
+    return {"ok": True, "design": raum_schnell.THEME_NAMEN[r["theme"]], "geaendert": r["status"] == "ok"}
+
+
 def w_schwere_frage(dev, lg, inp, st):
     """3260 Router: ab der naechsten Runde antwortet das Modell fuer schwere Fragen (st["schwer"]). Ein zweiter Aufruf
     (das starke Modell selbst) ist ein Fehler mit kurzem Hinweis."""
@@ -1357,7 +1447,8 @@ def w_schwere_frage(dev, lg, inp, st):
 
 WERKZEUGE = {"schwere_frage": w_schwere_frage, "liste_lesen": w_liste_lesen, "liste_hinzufuegen": w_liste_hinzufuegen, "liste_abhaken": w_liste_abhaken,
              "termine": w_termine, "timer": w_timer, "ha_aktion": w_ha_aktion, "ha_anzeige": w_ha_anzeige, "medien": w_medien,
-             "spielen": w_spielen, "nachlesen": w_nachlesen, "timer_liste": w_timer_liste, "timer_stopp": w_timer_stopp}
+             "spielen": w_spielen, "nachlesen": w_nachlesen, "timer_liste": w_timer_liste, "timer_stopp": w_timer_stopp,
+             "display_einstellen": w_display_einstellen}
 
 
 def ausfuehren(dev, lg, angeboten, blocks, st):
@@ -2128,7 +2219,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
         # 3053: neben der Karte nur ein kurzer Satz - liest das Modell doch das ganze Rezept vor, sagt Saga den Standardsatz
         sagen = _in_sprache(sprache, lambda: t("Ich zeige es dir auf dem Display an."))
     return _antwort(200, {"sagen": sagen, "sprache": sprache, "karten": st["karten"], "client_actions": st["aktionen"],
-                          "weiter_zuhoeren": ende == "ok" and sagen.rstrip().endswith(("?", "？")), "gespraech": gid, "ki": ki})
+                          "weiter_zuhoeren": ende == "ok" and sagen.rstrip().endswith(("?", "？")), "gespraech": gid, "ki": ki,
+                          **({"zustand_neu": True} if st.get("zustand_neu") else {})})     # 3236: Design per Werkzeug
 
 
 # --- Schnellweg ohne Modell (2964) -------------------------------------------------------------------------------------
@@ -2153,26 +2245,38 @@ def _auf_der(titel):
 
 
 def _theme_setzen(dev, absicht, st):
-    """Theme (3049): nur das eigene Display (id und uid aus dem Token, nie aus dem Text), nur ein Schluessel (jsonb ||), nur wenn
-    es nicht gesperrt ist. -> (sagen, werkzeug, ergebnis) oder None (vage "Mach es dunkel" bei Display mit Home-Assistant-Aktionen:
-    die KI darf Licht meinen)."""
-    namen = [raum_schnell.THEME_NAMEN[x] for x in raum_schnell.THEMES]
-    th = absicht["theme"]
-    if th is None:
-        return f"Das Theme kenne ich nicht. Es gibt {_aufzaehlung(namen)}.", "theme", {"fehler": "unbekannt", "themen": namen}
+    """Theme/Design (3049, 3236): nur das eigene Display (id und uid aus dem Token, nie aus dem Text), ueber design_setzen (wie
+    die Einstellungsseite, mit "theme_vorher"), nur wenn es nicht gesperrt ist. Echo-Dot: ehrlicher Satz, nichts geschrieben.
+    -> (sagen, werkzeug, ergebnis) oder None (vage "Mach es dunkel" bei Display mit Home-Assistant-Aktionen: die KI darf Licht
+    meinen). Saetze in der Sprache der Aeusserung (de, en)."""
+    return _in_sprache(st.get("sprache") or "de", lambda: _theme_setzen_in(dev, absicht, st))
+
+
+def _theme_setzen_in(dev, absicht, st):
+    if dev.get("art") == "echo":
+        return t("Das geht nur auf einem Display."), "theme", {"fehler": "kein_bildschirm"}
+    namen = design_namen()
+    th, vorher = absicht.get("theme"), absicht.get("vorher") is True
+    if th is None and not vorher:
+        return (t("Dieses Design kenne ich nicht. Es gibt {namen}.", namen=_und(namen)), "theme",
+                {"fehler": "unbekannt", "themen": [raum_schnell.THEME_NAMEN[x] for x in raum_schnell.THEMES]})
     if absicht.get("vage") and _ha_an(dev["uid"]) and ha_freigaben(dev):
         return None
-    name = raum_schnell.THEME_NAMEN[th]
-    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
-    if e.get("theme") == th or (th == "hell" and e.get("theme") not in raum_schnell.THEMES):
-        return f"Das Theme {name} ist schon an.", "theme", {"theme": th, "geaendert": False}
-    with _db() as c, c:
-        n = c.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb "
-                      "WHERE id=? AND uid=? AND NOT gesperrt", (json.dumps({"theme": th}), dev["id"], dev["uid"])).rowcount
-    if not n:
-        return "Das hat gerade nicht geklappt.", "fehler", {"fehler": "gesperrt"}
+    r = design_setzen(dev["id"], dev["uid"], th, vorher=vorher, offen=True)
+    if r is None:
+        return t("Das hat gerade nicht geklappt."), "fehler", {"fehler": "gesperrt"}
+    if r["status"] == "kein_vorher":
+        return t("Ein vorheriges Design gibt es hier noch nicht."), "theme", {"fehler": "kein_vorher"}
+    name = design_name(r["theme"])
+    if r["status"] == "schon":
+        return t("Design {name} ist schon an.", name=name), "theme", {"theme": r["theme"], "geaendert": False}
     st["zustand_neu"] = True
-    return f"Das Theme {name} ist an.", "theme", {"theme": th, "geaendert": True}
+    return t("Design {name} ist an.", name=name), "theme", {"theme": r["theme"], "geaendert": True, **({"vorher": True} if vorher else {})}
+
+
+def _und(xs):
+    xs = [x for x in xs if x]
+    return xs[0] if len(xs) == 1 else t("{a} und {b}", a=", ".join(xs[:-1]), b=xs[-1])
 
 
 def ha_satz(was, x, an):
