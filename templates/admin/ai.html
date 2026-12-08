@@ -153,7 +153,7 @@
     {{ field(_('API-Schlüssel'), 'api_key', '', max=500, secret=true, hint=(_('gespeichert ✓ – leer lassen = behalten') if rd.has_key else _('Eigener Anthropic-Schlüssel nur für Raumdisplays (getrennt vom KI-Assistenten oben).'))) }}
     {% if rd.has_key %}{{ check(_('Gespeicherten Schlüssel löschen'), 'clear_key', false) }}{% endif %}
     {{ field(_('Anfragen je Person und Tag'), 'quota_day', rd.quota_day, type='number', max=6, hint=_('0 = unbegrenzt')) }}
-    {{ field(_('Notbremse: Tokens je Monat'), 'quota_month_tokens', rd.quota_month_tokens, type='number', max=13, hint=_('0 = keine Grenze')) }}
+    {{ field(_('Notbremse: Tokens je Monat'), 'quota_month_tokens', rd.quota_month_tokens, type='number', max=13, hint=_('Gezählt wird in Tokens des Hauptmodells: Tokens eines teureren Modells (z. B. für schwere Fragen) zählen nach Preisverhältnis mehr, ein Opus-Token also ein Vielfaches.') ~ ' ' ~ _('0 = keine Grenze')) }}
   </section>
   <div class="adm-actions">
     <button class="btn btn-primary" type="submit">{{ _("Speichern") }}</button>

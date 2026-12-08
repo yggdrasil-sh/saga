@@ -58,6 +58,7 @@ PRAEFIX_API = "sk-ant-api03-"               # 3076: erwarteter Schluesseltyp (Me
 FALSCHE_TYPEN = (("sk-ant-admin", "admin"), ("sk-ant-oat", "oauth"))
 FERNET_SALT = "hk-raum-ki|"
 POOL = "raum"                               # Sagas Schluessel (Kontingent, Notbremse) - wie raum_ki.POOL
+POOL_ZUSCHLAG = "raum_zuschlag"                 # 3260: Preis-Zuschlag teurer Modelle (real_in/real_out), zaehlt nur zur Notbremse
 POOL_EIGEN = "raum_eigen"                   # eigener Schluessel: nur gezaehlt (Anzeige), nie begrenzt
 FEHLER = ("anmeldung", "schluessel", "abrechnung")
 _KEY_RE = re.compile(r"^[\x21-\x7e]{20,300}$")      # druckbares ASCII ohne Leerzeichen
@@ -119,6 +120,14 @@ def _monat_beginn(day):
     return day[:8] + "01"
 
 
+def monat_tokens(c, beginn):
+    """Tokens der Monats-Notbremse (ganzer Server, seit beginn): echte Tokens im Pool "raum" plus Preis-Zuschlag teurerer
+    Modelle (Pool "raum_zuschlag", Opus zaehlt z. B. ein Vielfaches des Standardmodells)."""
+    n = c.execute("SELECT COALESCE(SUM(real_in + real_out), 0) FROM ai_units WHERE pool IN (?, ?) AND day>=?",
+                  (POOL, POOL_ZUSCHLAG, beginn)).fetchone()[0]
+    return int(n or 0)
+
+
 def verbrauch(uid, cfg=None):
     """Zahlen dieses Kalendermonats (nur Zahlen): saga/eigen je {anfragen, tokens_ein, tokens_aus}, heute = Anfragen
     heute ueber Sagas Schluessel, grenze_tag (0 = unbegrenzt), monat_voll = Monats-Notbremse des Servers erreicht."""
@@ -137,8 +146,7 @@ def verbrauch(uid, cfg=None):
         out["heute"] = int(r[0]) if r else 0
         lim = int(cfg.get("quota_month_tokens") or 0)
         if lim > 0:
-            n = c.execute("SELECT COALESCE(SUM(real_in + real_out), 0) FROM ai_units WHERE pool=? AND day>=?", (POOL, m)).fetchone()[0]
-            out["monat_voll"] = int(n or 0) >= lim
+            out["monat_voll"] = monat_tokens(c, m) >= lim
     return out
 
 

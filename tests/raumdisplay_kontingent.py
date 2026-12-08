@@ -19,6 +19,7 @@ meldet je Anfrage, welcher Schluessel kam):
   ueber Setzen/Loeschen des Schluessels, ohne Raumdisplay-Recht und ohne Schluessel nicht angezeigt.
 - Pruefung 2961 (im Prozess): N4 Einheit zurueck bei Fehler in der Vorbereitung, Zeitlimit zaehlt geschaetzte Tokens
   zur Notbremse; N3 GESAMT_S hart; N6 ruhende Clients werden geschlossen.
+- 3260 (im Prozess): Notbremse nach Preisverhaeltnis gewichtet (Opus 40-fach gegen Haiku), echte Tokens unveraendert.
 Aufruf (Testumgebung): wie tests/raumdisplay_sprache.py (UMG_PYX/UMG_SENV mit anthropic). Wegwerf-Konten rk-*, raeumt
 auf, stellt die Einstellung raum wieder her."""
 import asyncio
@@ -408,6 +409,62 @@ def part_inproc(dev_b):
        len(erster) == 1 and weg and offen_neu and neu_zu and n == 0)
 
 
+def part_gewicht():
+    """3260: Notbremse nach Preisverhaeltnis gewichtet (saga.modellpreise): Opus-Tokens zaehlen ein Vielfaches des Hauptmodells,
+    die echten Tokens im Pool raum bleiben unveraendert, nur der Mehrbetrag steht im Pool raum_zuschlag."""
+    import types
+    from saga import ai_units, modellpreise, raum_ki, raum_konto
+    H, O, S = "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"
+    f = modellpreise.faktoren
+    ok(f"Faktoren: Opus 5.5 gegen Haiku 5.5 = 40/40, Sonnet 20/20, gleiches Modell 1, billigeres nie unter 1 ({f(O, H)}, {f(S, H)})",
+       f(O, H) == (40.0, 40.0) and f(S, H) == (20.0, 20.0) and f(H, H) == (1.0, 1.0) and f("claude-haiku-4-5", S) == (1.0, 1.0)
+       and f(O, S) == (2.0, 2.0) and f(O + "-20261201", H) == (40.0, 40.0))
+    fu = f("claude-neu-9-9", H)
+    ok(f"Unbekanntes Modell: Faktor des teuersten bekannten Modells, nie unter Opus ({fu})", fu[0] >= 40 and fu[1] >= 40)
+    ok("Unbekanntes Standardmodell: das billigste bekannte gilt als Standard", f(O, "eigenes-modell")[0] == 40.0)
+
+    def u(ein, aus):
+        return types.SimpleNamespace(input_tokens=ein, output_tokens=aus, cache_creation_input_tokens=0, cache_read_input_tokens=0)
+
+    def summe():
+        with connect() as c:
+            return raum_konto.monat_tokens(c, ai_units.today()[:8] + "01")
+    day = ai_units.today()
+    with connect() as c, c:
+        ai_units._ensure(c, BB, day, raum_konto.POOL)
+    base = summe()
+    raum_ki.tokens_buchen(BB, day, u(100, 10), H, H)
+    ok(f"Hauptmodell: Notbremse waechst um die echten Tokens (110), kein Zuschlag ({summe() - base})", summe() - base == 110)
+    p0 = ai_units.used(BB, day).get("raum") or {}
+    raum_ki.tokens_buchen(BB, day, u(100, 10), O, H)
+    p1 = ai_units.used(BB, day)
+    ok(f"Opus: echte Tokens im Pool raum +100/+10, Zuschlag 3900/390 im Pool raum_zuschlag, Notbremse +4400 ({summe() - base - 110})",
+       p1["raum"]["real_in"] - p0["real_in"] == 100 and p1["raum"]["real_out"] - p0["real_out"] == 10
+       and summe() - base - 110 == 4400)
+    z = raum_konto.POOL_ZUSCHLAG
+    with connect() as c:
+        r = c.execute("SELECT real_in, real_out FROM ai_units WHERE uid=? AND day=? AND pool=?", (BB, day, z)).fetchone()
+    ok(f"... Zuschlag je Eingabe/Ausgabe getrennt ({tuple(r)})", tuple(r) == (3900, 390))
+    ok("... Verbrauchsanzeige des Kontos zeigt weiter die echten Tokens",
+       raum_konto.verbrauch(BB)["saga"]["tokens_ein"] >= 200 and raum_konto.verbrauch(BB)["saga"]["tokens_aus"] >= 20
+       and raum_konto.verbrauch(BB)["saga"]["tokens_ein"] < 1000)
+    # Zeitlimit: geschaetzte Eingabe wird ebenfalls gewichtet
+    b2 = summe()
+    raum_ki.tokens_schaetzen(BB, day, 50, O, H)
+    ok(f"Zeitlimit mit Opus: geschaetzte 50 Eingabe-Tokens zaehlen 40-fach ({summe() - b2})", summe() - b2 == 2000)
+    # Notbremse: dieselben echten Tokens bremsen mit Opus, mit dem Hauptmodell nicht
+    grenze = summe() + 1000
+    cfg = {"quota_day": 0, "quota_month_tokens": grenze}
+    raum_ki.tokens_buchen(BB, day, u(100, 10), H, H)
+    d1, g1 = raum_ki.kontingent_nehmen(BB, cfg)
+    if d1:
+        raum_ki.kontingent_zurueck(BB, d1)
+    raum_ki.tokens_buchen(BB, day, u(100, 10), O, H)
+    d2, g2 = raum_ki.kontingent_nehmen(BB, cfg)
+    ok(f"Notbremse: 110 Haiku-Tokens unter der Grenze (frei), 110 Opus-Tokens darueber ({g1}, {g2})", d1 and g1 is None and d2 is None and g2 == "monat")
+    ok("... Settings-API-Zustand monat_voll folgt der Gewichtung", raum_konto.verbrauch(BB, {"quota_month_tokens": grenze})["monat_voll"] is True)
+
+
 def cleanup():
     from saga.userdata import delete_user_data
     for u in USERS:
@@ -448,6 +505,7 @@ def main():
         part_kaputt(tok_k)
         part_darf(tok_k)
         raum_cfg(quota_day=200, quota_month_tokens=0)
+        part_gewicht()
         from saga import raum
         did_i, tok_i = display(BB, "Bert-Prozess")
         dev_i, _, _ = raum.aufloesen(tok_i)

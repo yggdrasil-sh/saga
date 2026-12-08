@@ -2570,6 +2570,7 @@
  "Getrennt – Saga versucht es weiter.": "Desconectado: Saga lo sigue intentando.",
  "Gewitter": "Tormenta",
  "Gewohnheiten": "Hábitos",
+ "Gezählt wird in Tokens des Hauptmodells: Tokens eines teureren Modells (z. B. für schwere Fragen) zählen nach Preisverhältnis mehr, ein Opus-Token also ein Vielfaches.": "Se cuenta en tokens del modelo principal: los tokens de un modelo más caro (p. ej. para preguntas difíciles) cuentan más según la proporción de precio, así que un token de Opus cuenta muchas veces.",
  "geändert": "cambiado",
  "geändert – bitte neu freigeben": "cambiado: apruébalo de nuevo",
  "Gib den Code ein, den das Raumdisplay zeigt – oder scanne den QR-Code mit der Kamera.": "Introduce el código que muestra la pantalla de sala – o escanea el código QR con la cámara.",

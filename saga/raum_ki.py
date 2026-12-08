@@ -70,7 +70,8 @@ Grenzen: eine Anfrage je Display gleichzeitig (409 raum_ki_beschaeftigt), RATE_N
 Display (429 raum_zu_viele mit Retry-After), RUNDEN_MAX Modellaufrufe und WERKZEUGE_MAX Werkzeugaufrufe je Anfrage,
 TEXT_MAX Zeichen Aeusserung (laenger -> 400 raum_text), max_tokens MAX_TOKENS (mit nachlesen MAX_TOKENS_KARTE), kurze Fristen und 1 Wiederholung.
 Kontingent (Admin "raum"): quota_day = Anfragen je Besitzer und Tag (alle seine Displays zusammen), quota_month_tokens =
-Notbremse fuer den ganzen Server (Tokens aller Raumdisplays im Kalendermonat) -> 429 raum_ki_kontingent (grund tag|monat,
+Notbremse fuer den ganzen Server (Tokens aller Raumdisplays im Kalendermonat, gewichtet: Tokens eines teureren Modells als
+das Hauptmodell zaehlen nach Preisverhaeltnis mehr, saga.modellpreise; der Mehrbetrag steht im Pool "raum_zuschlag") -> 429 raum_ki_kontingent (grund tag|monat,
 freundliches sagen mit Hinweis auf den Schnellweg). Gezaehlt in ai_units (Pool "raum": units = Anfragen, real_in/real_out =
 Tokens laut API) - nur Zahlen, keine Inhalte, keine Migration. Scheitert die Vorbereitung nach der Belegung, kommt die
 Einheit zurueck; bei einem Zeitlimit ohne Antwort bleibt sie, und die geschaetzten Eingabe-Tokens zaehlen zur Notbremse.
@@ -146,7 +147,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
-from saga import ai_units, i18n, raum, raum_daten, raum_konto, raum_schnell, raum_seiten, sharing
+from saga import ai_units, i18n, modellpreise, raum, raum_daten, raum_konto, raum_schnell, raum_seiten, sharing
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
 from saga.raum import Abgelehnt, raum_device, wirksamer_raum
 from saga.sharing import RANK, Access
@@ -1587,9 +1588,7 @@ def kontingent_nehmen(uid, cfg):
     day = ai_units.today()
     with _db() as c, c:
         if lim > 0:
-            n = c.execute("SELECT COALESCE(SUM(real_in + real_out), 0) FROM ai_units WHERE pool=? AND day>=?",
-                          (POOL, day[:8] + "01")).fetchone()[0]
-            if int(n or 0) >= lim:
+            if raum_konto.monat_tokens(c, day[:8] + "01") >= lim:
                 return None, "monat"
         ai_units._ensure(c, uid, day, POOL)
         if cap > 0:
@@ -1605,15 +1604,29 @@ def kontingent_zurueck(uid, day):
         c.execute("UPDATE ai_units SET units = GREATEST(0, units - 1) WHERE uid=? AND day=? AND pool=?", (uid, day, POOL))
 
 
-def tokens_schaetzen(uid, day, ein):
+def tokens_schaetzen(uid, day, ein, modell=None, standard=None):
     """N4 (Pruefung 2961): Zeitlimit ohne Antwort - die API hat die Eingabe womoeglich schon verarbeitet. Geschaetzte
     Eingabe-Tokens (Zeichen/4) zaehlen zur Monats-Notbremse, damit wiederholte Zeitlimits sie nicht umgehen."""
     if ein > 0:
         with _db() as c, c:
             c.execute("UPDATE ai_units SET real_in = real_in + ? WHERE uid=? AND day=? AND pool=?", (int(ein), uid, day, POOL))
+            _zuschlag(c, uid, day, int(ein), 0, modell, standard)
 
 
-def tokens_buchen(uid, day, usage):
+def _zuschlag(c, uid, day, rin, rout, modell, standard):
+    """3260: Tokens eines teureren Modells zaehlen in der Notbremse nach Preisverhaeltnis (saga.modellpreise). Die echten
+    Tokens bleiben unveraendert im Pool "raum" (Anzeige); hier kommt nur der Mehrbetrag in den Pool "raum_zuschlag"."""
+    if not modell or not standard or modell == standard:
+        return
+    fe, fa = modellpreise.faktoren(modell, standard)
+    ze, za = int(round(rin * (fe - 1))), int(round(rout * (fa - 1)))
+    if ze or za:
+        ai_units._ensure(c, uid, day, raum_konto.POOL_ZUSCHLAG)
+        c.execute("UPDATE ai_units SET real_in = real_in + ?, real_out = real_out + ? WHERE uid=? AND day=? AND pool=?",
+                  (ze, za, uid, day, raum_konto.POOL_ZUSCHLAG))
+
+
+def tokens_buchen(uid, day, usage, modell=None, standard=None):
     def n(k):
         v = getattr(usage, k, 0) if usage is not None else 0
         return int(v or 0)
@@ -1623,6 +1636,7 @@ def tokens_buchen(uid, day, usage):
         with _db() as c, c:
             c.execute("UPDATE ai_units SET real_in = real_in + ?, real_out = real_out + ? WHERE uid=? AND day=? AND pool=?",
                       (rin, rout, uid, day, POOL))
+            _zuschlag(c, uid, day, rin, rout, modell, standard)
 
 
 # --- Modell-Client ---------------------------------------------------------------------------------------------------
@@ -2123,7 +2137,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                     if antworten == 1:
                         await run_in_threadpool(raum_konto.fehler_merken, uid, roh, None)   # Schluessel geht wieder
                 else:
-                    await run_in_threadpool(tokens_buchen, uid, day, getattr(resp, "usage", None))
+                    await run_in_threadpool(tokens_buchen, uid, day, getattr(resp, "usage", None), modell_r, model)
                 content = [blk.to_dict(mode="json") for blk in resp.content]
                 sr = resp.stop_reason
                 if saetze is not None:              # 3260: letzter Satz nur bei einer Antwort, nie vor einem Werkzeugaufruf
@@ -2191,7 +2205,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
             if grund == "zeit":
                 # N4: die API kann die Eingabe schon verarbeitet haben - Einheit bleibt, geschaetzte Tokens zur Notbremse
                 ein = len(json.dumps([system, tools, verlauf + neu], ensure_ascii=False)) // 4
-                await run_in_threadpool(tokens_schaetzen, uid, day, ein)
+                await run_in_threadpool(tokens_schaetzen, uid, day, ein,
+                                          schwer_modell if st.get("schwer") else model, model)
             else:
                 await run_in_threadpool(kontingent_zurueck, uid, day)
         return _antwort(502, _fehler_antwort(grund, quelle, sprache, st["karten"], st["aktionen"], gid))

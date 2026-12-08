@@ -2570,6 +2570,7 @@
  "Getrennt – Saga versucht es weiter.": "Disconnected – Saga keeps trying.",
  "Gewitter": "Thunderstorm",
  "Gewohnheiten": "Habits",
+ "Gezählt wird in Tokens des Hauptmodells: Tokens eines teureren Modells (z. B. für schwere Fragen) zählen nach Preisverhältnis mehr, ein Opus-Token also ein Vielfaches.": "Counted in tokens of the main model: tokens of a more expensive model (e.g. for hard questions) count more in proportion to the price, so an Opus token counts many times over.",
  "geändert": "changed",
  "geändert – bitte neu freigeben": "changed – please approve again",
  "Gib den Code ein, den das Raumdisplay zeigt – oder scanne den QR-Code mit der Kamera.": "Enter the code shown on the room display – or scan the QR code with your camera.",
