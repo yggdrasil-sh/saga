@@ -797,6 +797,12 @@ def teil_3080_frist(ha, did, a_licht):
     r = ha.aktion(A, dict(a_licht), ende=time.monotonic() + 3.0)
     ok("3080: nur 3 s Rest vor dem Dienstaufruf -> zeit_knapp, Zustand gelesen, KEIN Dienstaufruf",
        r == {"ok": False, "grund": "zeit_knapp"} and not services(n0) and len(CALLS) > n0, (r, CALLS[n0:]))
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht), ende=time.monotonic() + 4.5)
+    ok("Mindestrest: 4,5 s Rest (unter 5 s) -> zeit_knapp, kein Dienstaufruf", r == {"ok": False, "grund": "zeit_knapp"} and not services(n0), (r, CALLS[n0:]))
+    n0 = len(CALLS)
+    r = ha.aktion(A, dict(a_licht), ende=time.monotonic() + 8.0)
+    ok("Mindestrest: 8 s Rest (ueber 5 s) -> der Dienstaufruf geht raus", r.get("ok") is True and len(services(n0)) == 1, (r, CALLS[n0:]))
     ok("... Satz: nichts geschaltet, noch einmal sagen",
        de(raum_ki.ha_fehlertext, "zeit_knapp") == "Dafür reicht die Zeit nicht mehr – ich habe nichts geschaltet. Bitte sag es noch einmal.")
     lesen_orig, ha_orig = raum_ha.ZEIT_LESEN, raum_ki.HA
