@@ -1434,7 +1434,7 @@
    },
    {
     "name": "nap",
-    "description": "Nickerchen: den eigenen Zustand als Schnappschuss im Gedächtnis ablegen (Art „Schnappschuss“) – bei der Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene Fäden und der Ort. Nichts wird gelöscht; wake liefert beim nächsten Mal den neuesten Schnappschuss.",
+    "description": "Nickerchen: den eigenen Zustand als Schnappschuss im Gedächtnis ablegen (Art „Schnappschuss“) – bei der Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1470,6 +1470,38 @@
        "type": "string",
        "description": "Ort: Projekt/Ordner bzw. Chat (höchstens 100 Zeichen)"
       },
+      "momente": {
+       "type": "array",
+       "description": "Schöne und schwere Momente der Runde (höchstens 5), je mit Text und Gefühlston",
+       "maxItems": 5,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "text",
+         "valenz"
+        ],
+        "properties": {
+         "text": {
+          "type": "string",
+          "description": "Der Moment in einem Satz (höchstens 160 Zeichen)",
+          "maxLength": 160
+         },
+         "valenz": {
+          "type": "number",
+          "description": "Gefühlston -1 (schwer) bis 1 (schön)",
+          "minimum": -1,
+          "maximum": 1
+         },
+         "erregung": {
+          "type": "number",
+          "description": "Erregung 0 (ruhig) bis 1 (aufgewühlt), optional",
+          "minimum": 0,
+          "maximum": 1
+         }
+        }
+       }
+      },
       "projekt": {
        "type": "string",
        "description": "Projekt (vorhandene Option)"
@@ -1488,7 +1520,7 @@
    },
    {
     "name": "wake",
-    "description": "Aufwachen: Ich-Kern, Zeit seit dem letzten Nickerchen, der neueste Schnappschuss (Stimmung, offene Fäden, letzter Gedanke), der Tagessatz und welche Seiten sich seitdem geändert haben. Zu Beginn eines Gesprächs aufrufen.",
+    "description": "Aufwachen: Ich-Kern, Zeit seit dem letzten Nickerchen, der neueste Schnappschuss (Stimmung, offene Fäden, letzter Gedanke), dessen Momente (schwere zuerst) und die der letzten 3 früheren Schnappschüsse (momente, fruehere_momente), der Tagessatz und welche Seiten sich seitdem geändert haben. Zu Beginn eines Gesprächs aufrufen.",
     "inputSchema": {
      "type": "object",
      "properties": {},
@@ -1596,7 +1628,7 @@
    }
   ],
   "only": {
-   "sha256": "79884e01f2f3ab8e2d4761cc5725499e7c2488bb8f3f7b73586acd8c5761edc6",
+   "sha256": "7bd5c8960d4c355990b9a9b44ac85366fa896ca2e4d854e90bf604208f210564",
    "names": [
     "recall",
     "remember",
@@ -1608,7 +1640,7 @@
    ]
   },
   "full": {
-   "sha256": "339a8b7d8fc2f4b41f291640f87c6dabf2f7ffe146bd04bc60a0788491e073bd",
+   "sha256": "19a1fb61ca62cd38d56e845a4da8f1682dcee686df93a9071a7f39e237af02eb",
    "names": [
     "search_pages",
     "get_page",
