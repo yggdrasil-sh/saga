@@ -82,6 +82,19 @@ case $RN in
   # 3128: vollwertiger Player (Kachel und Vollbild): wie der Spiegel, dazu "Als Naechstes" kurz zwischenspeichern
   raumdisplay_player.py) REIHE_ENV=(SAGA_RAUM_MEDIEN_LESEN_S=1 SAGA_RAUM_EIGEN_S=0.5 SAGA_RAUM_NACHT_STUNDE=12 SAGA_RAUM_QUEUE_S=1) ;;
 esac
+# 3296: Editor-Reihen. Der Server-Standard ist seit M3 tiptap; Reihen, die den Editor per Konto-Wahl umstellen (useEditor/
+# setEditor/SAGA_EDITOR/"editor.engine = choice"), brauchen Admin editor.engine = choice (konten.py, UMG_EDITOR=choice), sonst
+# meldet useEditor "Server liefert tiptap, Test erwartet editorjs". Nur Tiptap-Reihen (browser_tiptap_*, pm_diag): SAGA_EDITOR=tiptap
+# (sonst rc=2 bzw. "nur mit SAGA_EDITOR=tiptap"). Von Hand: UMG_EDITOR=tiptap|editorjs|choice, SAGA_EDITOR=...
+TF0=tests/$F; case $F in /*) TF0=$F;; esac
+case $RN in
+  browser_tiptap_*.js|browser_pm_diag.js) export SAGA_EDITOR=${SAGA_EDITOR:-tiptap} ;;
+esac
+if [ -z "${UMG_EDITOR:-}" ] && [ "${RN##*.}" = js ] && [ -f "$TF0" ] && grep -qE 'useEditor|setEditor|SAGA_EDITOR|editor\.engine' "$TF0"; then
+  UMG_EDITOR=choice
+fi
+export UMG_EDITOR=${UMG_EDITOR:-}
+echo "Editor: Admin editor.engine=${UMG_EDITOR:-Standard (tiptap)}${SAGA_EDITOR:+, SAGA_EDITOR=$SAGA_EDITOR} (UMG_EDITOR)"
 # 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
 # ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0
 case $RN in push_relais_weg.py) UMG_SERVER=${UMG_SERVER:-0} ;; esac
