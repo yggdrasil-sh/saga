@@ -2,10 +2,15 @@
 // Enter zeigt die SearXNG-Treffer in der Liste (Host, Ausschnitt, Sofortantwort), javascript:-Links fallen weg,
 // "Mehr laden" haengt Seite 2 an, Tippen fuehrt zurueck zu den Seiten. Ohne SEARXNG_URL keine Zeile.
 //   Server mit SEARXNG_URL=http://127.0.0.1:<port> SEARXNG_SECRET=… und Attrappe: python3 tests/fakesearx.py <port>
+//   In der Testumgebung (tools/testumgebung): Server mit SEARXNG_URL=http://127.0.0.1:18292 + SEARXNG_SECRET (innen.sh), die Attrappe
+//   startet die Reihe selbst, wenn HK_FAKESEARX_PORT=18292 gesetzt ist (3299).
 //   SAGA_BASE=… SAGA_USER=… SAGA_PASS=… [SAGA_NOWEB=1: Server ohne SearXNG] node tests/browser_schnellsuche_web.js
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const BASE = process.env.SAGA_BASE, USER = process.env.SAGA_USER, PASS = process.env.SAGA_PASS, NOWEB = !!process.env.SAGA_NOWEB;
 if (!BASE || !USER || !PASS) { console.error('SAGA_BASE, SAGA_USER, SAGA_PASS setzen'); process.exit(2); }
+let fake = null;   // 3299: Attrappe selbst starten (Loopback), wenn HK_FAKESEARX_PORT gesetzt ist
+if (process.env.HK_FAKESEARX_PORT && !NOWEB) fake = require('child_process').spawn(process.env.PYTHON || 'python3', [require('path').join(__dirname, 'fakesearx.py'), process.env.HK_FAKESEARX_PORT], { stdio: 'ignore' });
+process.on('exit', () => { if (fake) fake.kill(); });
 (async () => {
   const b = await chromium.launch(), res = [], errs = [];
   const ok = (c, m) => { res.push([!!c, m]); console.log((c ? 'OK   ' : 'FAIL ') + m); };

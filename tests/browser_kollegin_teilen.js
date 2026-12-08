@@ -308,9 +308,10 @@ async function swReady(p) {
     await Promise.all([p3.waitForNavigation(), p3.press('input[name=password]', 'Enter')]);
     await until(() => p3.evaluate(() => !!document.getElementById('sg-share')), 8000);
     ok('nach der Anmeldung zurück im Ort „Saga“ mit dem Schlüssel', /\/saga/.test(p3.url()) && await p3.evaluate(() => !!document.getElementById('sg-share')), p3.url());
-    // Pruefer pr-kg-web: Ruecksprungziel nur exakt /saga bzw. /saga?share=<32 hex> (keine offene Weiterleitung)
-    { const K = 'cd'.repeat(16), NX = [['/saga', '/saga'], ['/saga?share=' + K, '/saga?share=' + K], ['/saga?share=' + K.toUpperCase(), '/'],
-        ['/saga?share=' + K + '&x=1', '/'], ['/saga?share=' + K + '#x', '/'], ['/saga?share=' + K + '\n', '/'], ['/saga?share=' + K.slice(1), '/'],
+    // Pruefer pr-kg-web: Ruecksprungziel nur eigene Pfade (keine offene Weiterleitung). Seit 2343 darf /saga eine schlichte Query
+    // behalten (Zeichen A-Z a-z 0-9 _ . ~ % = & + -): Gross, &x=1, kuerzerer Schluessel bleiben, die Seite wertet nur 32 hex aus
+    { const K = 'cd'.repeat(16), NX = [['/saga', '/saga'], ['/saga?share=' + K, '/saga?share=' + K], ['/saga?share=' + K.toUpperCase(), '/saga?share=' + K.toUpperCase()],
+        ['/saga?share=' + K + '&x=1', '/saga?share=' + K + '&x=1'], ['/saga?share=' + K + '#x', '/'], ['/saga?share=' + K + '\n', '/'], ['/saga?share=' + K.slice(1), '/saga?share=' + K.slice(1)],
         ['//evil.example/saga?share=' + K, '/'], ['/\\evil.example', '/'], ['%2Fsaga?share=' + K, '/'], ['/SAGA', '/'], ['/saga/?share=' + K, '/'],
         ['https://evil.example/saga?share=' + K, '/'], ['/saga?share=' + K + '%0d%0aX: 1', '/']];
       const nb = [];
@@ -319,7 +320,7 @@ async function swReady(p) {
         const loc = r.headers().location || '';
         if (r.status() !== 303 || loc !== want) nb.push({ v, s: r.status(), loc });
       }
-      ok('Anmeldung: next nur /saga bzw. /saga?share=<32 hex>, Tricks (//, \\\\, %2F, Groß, &, #, \\n) -> /', !nb.length, nb); }
+      ok('Anmeldung: next nur eigene Pfade mit schlichter Query, Tricks (//, \\\\, %2F, #, \\n, Host) -> /', !nb.length, nb); }
     await ctx3.close();
 
     // --- ohne ai_act / ohne KI: nur Seite und Aufgabe (F10) ------------------------------------------------------------
