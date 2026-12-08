@@ -108,6 +108,7 @@ echo "   Timer aktiv: saga-autoupdate.timer (alle 15 Minuten)"
 
 # 4. erstes Update sofort
 echo "== erstes Update (kann ein paar Minuten dauern) ..."
+rm -f "$DIR/.saga-autoupdate-blockiert" 2>/dev/null || true   # sonst fehlt unten der Hinweis, wenn schon einmal verweigert
 systemctl start saga-autoupdate.service || true
 PORT=$(sed -n 's/^HOST_PORT=//p' .env | tail -1); PORT=${PORT:-8080}
 V=$(curl -sf "http://127.0.0.1:$PORT/api/version" 2>/dev/null || true)

@@ -41,7 +41,7 @@ seq_von() {
 }
 # Verweigern: nur loggen, wenn diese Image-ID neu ist (nach tag_zurueck zieht der naechste Lauf dasselbe alte Image wieder)
 verweigern() {
-  [ "$(cat "$BLOCK" 2>/dev/null || true)" = "$NEW" ] || { logger -t saga-autoupdate "$1"; echo "$NEW" > "$BLOCK" 2>/dev/null || true; }
+  [ "$(cat "$BLOCK" 2>/dev/null || true)" = "$NEW" ] || { logger -t saga-autoupdate "$1" || true; echo "$NEW" > "$BLOCK" 2>/dev/null || true; }
   tag_zurueck; exit 0
 }
 if [ "$CUR" != none ] && [ "$ZURUECK" != 1 ]; then

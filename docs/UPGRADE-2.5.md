@@ -289,5 +289,6 @@ docker compose pull && docker compose up -d
 ```
 
 Alles, was nach dem Backup geändert wurde, ist danach weg – also nur kurz nach einem missglückten Update. Läuft der
-Timer aus Abschnitt 2, vorher `SAGA_ERLAUBE_ZURUECK=1` in `.env` setzen oder `sudo systemctl disable --now saga-autoupdate.timer`,
-sonst bleibt der Schutz bei der neueren Version bzw. der Timer zieht sie wieder.
+Timer aus Abschnitt 2, ihn vorher abschalten (`sudo systemctl disable --now saga-autoupdate.timer`) und erst nach dem Start
+von 2.4 wieder einschalten: Sonst kann er während `restore` die neuere Version starten, die die zurückgespielte Datenbank
+wieder umbaut. `SAGA_ERLAUBE_ZURUECK=1` braucht es dafür nicht (nach dem Start von 2.4 gibt es nichts mehr zu wechseln).
