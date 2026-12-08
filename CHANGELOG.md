@@ -23,8 +23,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Alltagstester für Raumgeräte (3345):** `tests/alltag_raum.py` schickt natürliche deutsche Sätze (Fallkatalog
   `tests/alltag/faelle.yaml`: 33 Fälle von Musik bis Smalltalk mit je 15–30 festen Varianten mit „äh“, Füllwörtern und
   Whisper-Fehlern, dazu 6 Folgefragen in mehreren Runden) an Echo-Dot und Raumdisplay (Attrappe für Home Assistant und Music
-  Assistant) und bewertet nach festen Regeln, welche Aktion wirklich ausgelöst wurde (Dienstaufrufe, Timer, Design, Liste,
-  Rückfrage). Bericht als Markdown/JSON mit Trefferquote je Funktion, Fehlermustern und Beispielsätzen; bekannte Lücken
+  Assistant) und bewertet nach festen Regeln, welche Aktion wirklich ausgelöst wurde (Dienstaufrufe, gespieltes Medium, Timer,
+  Design, Liste, lesendes Werkzeug, Rückfrage; auch Schalten vor der Übergabe an die KI und bei bekannten Lücken). Bericht als Markdown/JSON mit Trefferquote je Funktion, Fehlermustern und Beispielsätzen; bekannte Lücken
   (Wecker, Wetter) getrennt. `--schnell` (Teilmenge für jeden Push), `--voll` (nachts). Bisher nur Schnellweg ohne KI (in der
   Testumgebung gibt es keinen Modell-Schlüssel); Doku in `tests/alltag/README.md`.
 - **Lautstärke per Sprache auf einen Wert (3344):** „Lautstärke auf 40 Prozent“, „Lautstärke 40“, „Lautstärke auf Stufe 4“

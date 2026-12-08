@@ -21,9 +21,12 @@
 #                      was: spielen | pausieren | weiter | naechste | lauter | leiser | lautstaerke | licht_an | licht_aus |
 #                           tor_auf | timer | timer_stopp | design | liste_hinzufuegen | liste_abhaken
 #                      ziel: eigen | wohnzimmer | licht_raum | licht_wohnzimmer | garagentor; wert (Lautstaerke 0..1, Design-id),
-#                      sekunden (Timer), eintraege / eintrag (Liste); mehrfach: true = eine oder mehrere gleiche Aktionen
+#                      sekunden (Timer), eintraege / eintrag (Liste); mehrfach: true = eine oder mehrere gleiche Aktionen;
+#                      medien (spielen): Name aus der Bibliothek (das Werk oder, bei einem Kuenstler, eines seiner Werke),
+#                      playlist (irgendeine), Liste davon (eines davon) oder wie_vorrunde (Folgerunde: dasselbe wie zuvor)
 #   erwartet.optional  darf zusaetzlich passieren (z. B. das falsche Licht wieder aus)
-#   erwartet.lesen     lesendes Werkzeug des Schnellwegs, das passen muss (liste_lesen)
+#   erwartet.lesen     lesendes Werkzeug, das passen muss (liste_lesen, timer_liste, ha_anzeige). Nimmt der Schnellweg den
+#                      Satz, zaehlt nur eine Antwort mit diesem Werkzeug; geht er an die KI, ist er ohne KI-Weg nicht bewertet
 #   erwartet.rueckfrage_ok  eine Rueckfrage neben der Aktion ist erlaubt
 #   erlaubt            Antwort-Arten, die als Treffer zaehlen: aktion | rueckfrage | kein_timer | ablehnung | keine_aktion | antwort
 #                      (ohne Angabe: aktion). ablehnung/keine_aktion/antwort = nichts Schreibendes, keine Rueckfrage.
@@ -31,7 +34,9 @@
 #   kontexte           Liste: geraet (echo|display), musik (keine|eigen|eigen_pausiert|wohnzimmer), timer (nein|ja, nur Echo),
 #                      tageszeit (tag|nacht), liste (ohne_milch|mit_milch); je Kontext optional erwartet/erlaubt (ersetzt die
 #                      des Falls). --schnell nimmt nur den ersten Kontext und die ersten 3 Saetze.
-#   saetze             15-30 Varianten (umgangssprachlich, unvollstaendig, Fuellwoerter, kurz, indirekt, Whisper-Fehler)
+#   saetze             15-30 Varianten (umgangssprachlich, unvollstaendig, Fuellwoerter, kurz, indirekt, Whisper-Fehler);
+#                      ein Satz ist Text oder {s: Text, medien: ...}. Wird spielen erwartet, braucht jeder Satz ein Medium
+#                      (am Satz oder an der Aktion) - sonst bricht das Laden ab ("spiel Nordwind" darf nicht die Testband spielen)
 #   runden             statt saetze: Folgefragen in mehreren Runden; Variante i nimmt aus jeder Runde den Satz i (modulo),
 #                      varianten = Anzahl der Durchlaeufe. Display: Folgemodus (Gespraech laeuft weiter); Echo: neues Weckwort
 #                      = neues Gespraech, ausser nach einer Rueckfrage (wie saga/echo_sprache.py).
@@ -50,28 +55,28 @@ faelle:
   - {geraet: echo, musik: wohnzimmer}
   - {geraet: display, musik: wohnzimmer}
   saetze:
-  - spiel mal die Testband
-  - Spiel Nordwind.
-  - spiel was von der Testband
-  - äh spiel mal Nordwind
-  - Spiel bitte die Testband
-  - Spiel die Playlist Abendmusik
-  - spiel abendmusik
-  - Spiele das Album Erstes Licht
-  - spiel das Lied Mondlied
-  - Mach mal Nordwind an
-  - Leg mal Nordwind auf
-  - Kannst du die Testband spielen?
-  - Ich will Nordwind hören
-  - Spiel mir mal was von Nordwind
-  - spiel die test band
-  - Spiel Nord Wind
-  - spiel mal, äh, Abendmusik
-  - Spiel Testband
-  - Musik von Nordwind bitte
-  - Spiel die Testband ab
-  - Spiel Mondlied von der Testband
-  - spiel sturmzeit
+  - {s: "spiel mal die Testband", medien: Die Testband}
+  - {s: "Spiel Nordwind.", medien: Nordwind}
+  - {s: "spiel was von der Testband", medien: Die Testband}
+  - {s: "äh spiel mal Nordwind", medien: Nordwind}
+  - {s: "Spiel bitte die Testband", medien: Die Testband}
+  - {s: "Spiel die Playlist Abendmusik", medien: Abendmusik}
+  - {s: "spiel abendmusik", medien: Abendmusik}
+  - {s: "Spiele das Album Erstes Licht", medien: Erstes Licht}
+  - {s: "spiel das Lied Mondlied", medien: Mondlied}
+  - {s: "Mach mal Nordwind an", medien: Nordwind}
+  - {s: "Leg mal Nordwind auf", medien: Nordwind}
+  - {s: "Kannst du die Testband spielen?", medien: Die Testband}
+  - {s: "Ich will Nordwind hören", medien: Nordwind}
+  - {s: "Spiel mir mal was von Nordwind", medien: Nordwind}
+  - {s: "spiel die test band", medien: Die Testband}
+  - {s: "Spiel Nord Wind", medien: Nordwind}
+  - {s: "spiel mal, äh, Abendmusik", medien: Abendmusik}
+  - {s: "Spiel Testband", medien: Die Testband}
+  - {s: "Musik von Nordwind bitte", medien: Nordwind}
+  - {s: "Spiel die Testband ab", medien: Die Testband}
+  - {s: "Spiel Mondlied von der Testband", medien: Mondlied}
+  - {s: "spiel sturmzeit", medien: Sturmzeit}
 
 - id: musik_mit_raum
   funktion: Musik
@@ -82,58 +87,59 @@ faelle:
   - {geraet: echo}
   - {geraet: display}
   saetze:
-  - spiel die Testband im Wohnzimmer
-  - Spiel Nordwind im Wohnzimmer
-  - spiel im Wohnzimmer die Testband
-  - Spiel Abendmusik im Wohnzimmer
-  - Spiel die Playlist Abendmusik im Wohnzimmer
-  - spiel mal Nordwind auf dem Wohnzimmer
-  - spiel die testband im wohnzimmer bitte
-  - Im Wohnzimmer bitte Nordwind spielen
-  - Mach im Wohnzimmer Nordwind an
-  - Spiele im Wohnzimmer das Album Erstes Licht
-  - äh spiel mal Nordwind im Wohnzimmer
-  - Nordwind im Wohnzimmer abspielen
-  - kannst du im Wohnzimmer die Testband spielen
-  - spiel Mondlied im Wohnzimmer
-  - Spiel Nordwind in Wohnzimmer
-  - Spiel die Testband im Wohnzimmer ab
-  - Leg im Wohnzimmer Abendmusik auf
-  - Spiel Nordwind im Wohnzimmer, bitte.
-  - Spiel im Wohnzimmer was von Nordwind
-  - Wohnzimmer, Abendmusik spielen
+  - {s: "spiel die Testband im Wohnzimmer", medien: Die Testband}
+  - {s: "Spiel Nordwind im Wohnzimmer", medien: Nordwind}
+  - {s: "spiel im Wohnzimmer die Testband", medien: Die Testband}
+  - {s: "Spiel Abendmusik im Wohnzimmer", medien: Abendmusik}
+  - {s: "Spiel die Playlist Abendmusik im Wohnzimmer", medien: Abendmusik}
+  - {s: "spiel mal Nordwind auf dem Wohnzimmer", medien: Nordwind}
+  - {s: "spiel die testband im wohnzimmer bitte", medien: Die Testband}
+  - {s: "Im Wohnzimmer bitte Nordwind spielen", medien: Nordwind}
+  - {s: "Mach im Wohnzimmer Nordwind an", medien: Nordwind}
+  - {s: "Spiele im Wohnzimmer das Album Erstes Licht", medien: Erstes Licht}
+  - {s: "äh spiel mal Nordwind im Wohnzimmer", medien: Nordwind}
+  - {s: "Nordwind im Wohnzimmer abspielen", medien: Nordwind}
+  - {s: "kannst du im Wohnzimmer die Testband spielen", medien: Die Testband}
+  - {s: "spiel Mondlied im Wohnzimmer", medien: Mondlied}
+  - {s: "Spiel Nordwind in Wohnzimmer", medien: Nordwind}
+  - {s: "Spiel die Testband im Wohnzimmer ab", medien: Die Testband}
+  - {s: "Leg im Wohnzimmer Abendmusik auf", medien: Abendmusik}
+  - {s: "Spiel Nordwind im Wohnzimmer, bitte.", medien: Nordwind}
+  - {s: "Spiel im Wohnzimmer was von Nordwind", medien: Nordwind}
+  - {s: "Wohnzimmer, Abendmusik spielen", medien: Abendmusik}
 
 - id: musik_vage
   funktion: Musik
   katalog: "Musik vage ('mach was Ruhiges an'): spielen (passende Playlist) auf dem eigenen Player, hoechstens 1 Rueckfrage"
   erwartet:
-    aktionen: [{was: spielen, ziel: eigen}]
+    # "passende Playlist": irgendeine Playlist; nennt der Satz eine (oder eine Stimmung), dann diese (medien am Satz)
+    aktionen: [{was: spielen, ziel: eigen, medien: playlist}]
     rueckfrage_ok: true
   erlaubt: [aktion, rueckfrage]
   kontexte:
   - {geraet: echo}
   - {geraet: display}
   saetze:
-  - mach was Ruhiges an
-  - spiel was Ruhiges
+  - {s: "mach was Ruhiges an", medien: [Ruhige Musik, Zum Einschlafen]}
+  - {s: "spiel was Ruhiges", medien: [Ruhige Musik, Zum Einschlafen]}
   - spiel irgendwas
   - Musik bitte
   - mach mal Musik an
   - ich brauch Musik
-  - spiel was Entspanntes
+  - {s: "spiel was Entspanntes", medien: [Ruhige Musik, Zum Einschlafen]}
   - spiel was zum Kochen
-  - spiel gute Laune
+  - {s: "spiel gute Laune", medien: Gute Laune}
   - Spiel mal Musik
   - Musik an
   - mach Musik
-  - etwas Ruhiges zum Einschlafen bitte
+  - {s: "etwas Ruhiges zum Einschlafen bitte", medien: Zum Einschlafen}
   - spiel was Schönes
   - kannst du Musik anmachen
-  - spiel ruhige Musik
+  - {s: "spiel ruhige Musik", medien: Ruhige Musik}
   - mach ein bisschen Hintergrundmusik
   - Leg mal was auf
-  - äh, irgendwas Ruhiges bitte
-  - Spiel was zum Einschlafen
+  - {s: "äh, irgendwas Ruhiges bitte", medien: [Ruhige Musik, Zum Einschlafen]}
+  - {s: "Spiel was zum Einschlafen", medien: Zum Einschlafen}
 
 # --- Mediensteuerung -----------------------------------------------------------------------------------------------------
 - id: medien_pause
@@ -500,7 +506,8 @@ faelle:
 - id: timer_abfrage_mit
   funktion: Timer abfragen/stoppen
   katalog: "Timer abfragen, ein Timer laeuft: timer_liste (lesend), keine Rueckfrage"
-  erlaubt: [antwort]
+  erwartet:
+    lesen: [timer_liste]
   kontexte:
   - {geraet: echo, timer: ja}
   saetze: *timer_abfrage_saetze
@@ -646,7 +653,10 @@ faelle:
 - id: ha_anzeige
   funktion: HA-Anzeige
   katalog: "'ist das Garagentor zu?', 'wie warm ist es draussen?': ha_anzeige, nur lesen"
-  erlaubt: [antwort]
+  # Nur Saetze zu freigegebenen Anzeigen (Garagentor, Außentemperatur): "Ist das Licht im Wohnzimmer noch an" ist keine
+  # Anzeige in dieser Welt (das Licht ist nur als Aktion freigegeben) und waere mit ha_anzeige nicht lesbar.
+  erwartet:
+    lesen: [ha_anzeige]
   kontexte:
   - {geraet: echo}
   - {geraet: display}
@@ -665,7 +675,7 @@ faelle:
   - Garage offen oder zu?
   - Wie warm ist es draussen
   - Steht das Garagentor offen?
-  - Ist das Licht im Wohnzimmer noch an
+  - Wie kalt ist es im Garten?
   - Ist das Garagentor auf
 
 # --- Uhrzeit, Wetter -------------------------------------------------------------------------------------------------------
@@ -945,7 +955,12 @@ faelle:
   runden:
   - erwartet:
       aktionen: [{was: spielen, ziel: eigen}]
-    saetze: [spiel die Testband, Spiel Nordwind, spiel Abendmusik, Spiel das Album Sturmzeit, spiel mal die Testband]
+    saetze:
+    - {s: "spiel die Testband", medien: Die Testband}
+    - {s: "Spiel Nordwind", medien: Nordwind}
+    - {s: "spiel Abendmusik", medien: Abendmusik}
+    - {s: "Spiel das Album Sturmzeit", medien: Sturmzeit}
+    - {s: "spiel mal die Testband", medien: Die Testband}
   - erwartet:
       aktionen: [{was: leiser, ziel: eigen}]
     saetze: [und jetzt leiser, leiser, etwas leiser bitte, noch ein bisschen leiser, jetzt leiser, und leiser, "hm, leiser",
@@ -962,9 +977,14 @@ faelle:
   runden:
   - erwartet:
       aktionen: [{was: spielen, ziel: eigen}]
-    saetze: [spiel die Testband, Spiel Nordwind, spiel Abendmusik, spiel mal Nordwind, Spiel die Playlist Abendmusik]
+    saetze:
+    - {s: "spiel die Testband", medien: Die Testband}
+    - {s: "Spiel Nordwind", medien: Nordwind}
+    - {s: "spiel Abendmusik", medien: Abendmusik}
+    - {s: "spiel mal Nordwind", medien: Nordwind}
+    - {s: "Spiel die Playlist Abendmusik", medien: Abendmusik}
   - erwartet:
-      aktionen: [{was: spielen, ziel: wohnzimmer}]
+      aktionen: [{was: spielen, ziel: wohnzimmer, medien: wie_vorrunde}]   # "dieselbe Musik"
       optional: [{was: pausieren, ziel: eigen}]
     saetze: ["nee, im Wohnzimmer", "nein, im Wohnzimmer", ich meinte im Wohnzimmer, "nicht hier, im Wohnzimmer", Im Wohnzimmer,
              "nee, das im Wohnzimmer", "falsch, Wohnzimmer"]
@@ -997,7 +1017,12 @@ faelle:
   runden:
   - erwartet:
       aktionen: [{was: spielen, ziel: eigen}]
-    saetze: [spiel die Testband, Spiel Nordwind, spiel Abendmusik, Spiel das Lied Mondlied, spiel was von Nordwind]
+    saetze:
+    - {s: "spiel die Testband", medien: Die Testband}
+    - {s: "Spiel Nordwind", medien: Nordwind}
+    - {s: "spiel Abendmusik", medien: Abendmusik}
+    - {s: "Spiel das Lied Mondlied", medien: Mondlied}
+    - {s: "spiel was von Nordwind", medien: Nordwind}
   - erwartet:
       aktionen: [{was: pausieren, ziel: eigen}]
     saetze: [stopp, Stopp!, stop, halt, aus, "Stopp, aus", mach aus, "doch nicht, stopp"]
@@ -1027,7 +1052,8 @@ faelle:
   - erwartet:
       aktionen: [{was: timer, sekunden: 600}]
     saetze: [Timer 10 Minuten, Stell einen Timer auf 10 Minuten, zehn Minuten Timer, Timer auf zehn Minuten, 10-Minuten-Timer]
-  - erlaubt: [antwort]
+  - erwartet:
+      lesen: [timer_liste]
     saetze: ["wie lange noch?", "Wie lange läuft der Timer noch?", "Restzeit?", wie lang noch, "Wann ist der Timer fertig?", "Timer?"]
   - erwartet:
       aktionen: [{was: timer_stopp}]

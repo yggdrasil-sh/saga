@@ -15,14 +15,16 @@ Ablauf (Testumgebung: tools/testumgebung/umgebung.sh lauf server <slot> alltag_r
 - Beobachtet wird: Dienstaufrufe an der HA-Attrappe (Licht, Player, Music Assistant), client_actions der Antwort (Timer,
   Player-Anzeige), Echo-Timer (saga/echo_timer.py, wie echo_sprache sie stellt), Design des Geraets (Datenbank), Zeilen der
   Einkaufsliste (Datenbank), das Werkzeug des Schnellwegs (lesend: Uhrzeit, Liste lesen) und ob eine Rueckfrage kam.
-- Bewertung je Satz: treffer / falsch (mit Muster) / ki (Schnellweg nahm ihn nicht) / luecke (bekannte Luecke, zaehlt nie
-  als Fehler) / fehler (Ausnahme, 5xx).
+- Bewertung je Satz: treffer / falsch (mit Muster) / ki (Schnellweg nahm ihn nicht) / luecke (bekannte Luecke, zaehlt nicht
+  als Fehler, solange nichts geschaltet wird) / fehler (Ausnahme, 5xx). Hat der Schnellweg bei "ki" oder "luecke" etwas
+  geschaltet, ist das falsch. Musik: das gespielte Medium muss zum Satz passen (medien im Katalog).
 
 Aufruf: python tests/alltag_raum.py [--schnell|--voll] [--fall ID,...] [--max-saetze N] [--bericht DIR] [--basis-schreiben]
   ohne Angabe = --schnell (Teilmenge fuer jeden Push); ALLTAG_MODUS=voll, ALLTAG_FALL, ALLTAG_BERICHT gehen auch (umgebung.sh
   reicht keine Argumente durch).
 Ergebnis: Bericht als Markdown und JSON (bericht.md, bericht.json) im Berichtsordner; FAIL nur fuer NEUE Fehlgriffe
-(nicht in tests/alltag/bekannt.json) und fuer Serverfehler - bekannte stehen im Bericht, brechen den Lauf aber nicht.
+(nicht in tests/alltag/bekannt.json oder dort mit anderem Muster) und fuer Serverfehler - bekannte stehen im Bericht, brechen den
+Lauf aber nicht.
 Wegwerf-Konto alt-*, raeumt auf, stellt allowed_hosts, allow_private_hosts und raum wieder her."""
 import argparse
 import asyncio
@@ -53,7 +55,7 @@ from db import connect  # noqa: E402
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 FAELLE = os.path.join(HIER, "alltag", "faelle.yaml")
-BEKANNT = os.path.join(HIER, "alltag", "bekannt.json")
+BEKANNT = os.environ.get("ALLTAG_BEKANNT") or os.path.join(HIER, "alltag", "bekannt.json")     # ALLTAG_BEKANNT: Gegenprobe
 B = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099"))
 S = TimestampSigner(os.environ["SESSION_SECRET"])
 U = "alt-anna"
@@ -140,22 +142,45 @@ def welt_bauen(did_display):
                               "cover.garage": "Garage", "sensor.aussen": "Garten", "weather.zuhause": ""})
         Welt.ma.clear()
         Welt.ma.update({"media_player.kueche_display_ma", "media_player.arbeitszimmer", "media_player.wohnzimmer"})
-    lib = []
-    n = [100]
+    Welt.lib[:] = [dict(x, artists=list(x["artists"])) for x in BIBLIOTHEK]
 
-    def add(art, name, artists=()):
-        n[0] += 1
-        lib.append({"art": art, "name": name, "uri": f"library://{art}/{n[0]}", "artists": list(artists)})
-    add("artist", "Die Testband")
-    for a in ("Erstes Licht", "Zweites Licht"):
-        add("album", a, ["Die Testband"])
-    add("track", "Mondlied", ["Die Testband"])
-    add("artist", "Nordwind")
-    add("album", "Sturmzeit", ["Nordwind"])
-    add("track", "Flaute", ["Nordwind"])
-    for p in ("Abendmusik", "Ruhige Musik", "Gute Laune", "Zum Einschlafen"):
-        add("playlist", p)
-    Welt.lib[:] = lib
+
+# Bibliothek der Music-Assistant-Attrappe (erfundene Namen). Der Katalog nennt das erwartete Medium beim Namen (medien:);
+# gespielt wird per URI - medium_passt() loest die URI hier auf.
+BIBLIOTHEK = []
+
+
+def _bib(art, name, artists=()):
+    BIBLIOTHEK.append({"art": art, "name": name, "uri": f"library://{art}/{101 + len(BIBLIOTHEK)}", "artists": list(artists)})
+
+
+_bib("artist", "Die Testband")
+for _a in ("Erstes Licht", "Zweites Licht"):
+    _bib("album", _a, ["Die Testband"])
+_bib("track", "Mondlied", ["Die Testband"])
+_bib("artist", "Nordwind")
+_bib("album", "Sturmzeit", ["Nordwind"])
+_bib("track", "Flaute", ["Nordwind"])
+for _a in ("Abendmusik", "Ruhige Musik", "Gute Laune", "Zum Einschlafen"):
+    _bib("playlist", _a)
+MEDIEN_ARTEN = {"playlist"}                             # medien: playlist = irgendeine Playlist (vager Wunsch)
+
+
+def medium_von_uri(uri):
+    return next((x for x in BIBLIOTHEK if x["uri"] == uri), None)
+
+
+def medium_passt(soll, uri):
+    """soll: Name aus BIBLIOTHEK (das Werk selbst oder, bei einem Kuenstler, eines seiner Werke), eine Art (playlist) oder
+    eine Liste davon (eines muss passen)."""
+    if isinstance(soll, list):
+        return any(medium_passt(x, uri) for x in soll)
+    x = medium_von_uri(uri)
+    if not x:
+        return False
+    if soll in MEDIEN_ARTEN:
+        return x["art"] == soll
+    return x["name"] == soll or soll in x["artists"]
 
 
 def _norm(s):
@@ -292,11 +317,60 @@ def katalog_laden(pfad=FAELLE):
         for c in f["kontexte"]:
             assert c.get("geraet") in ("echo", "display"), f["id"]
         if f.get("runden"):
-            for r in f["runden"]:
+            for k, r in enumerate(f["runden"]):
                 assert r.get("saetze"), f["id"] + ": Runde ohne Saetze"
+                ovs = [c["runden"][k] for c in f["kontexte"] if isinstance(c.get("runden"), list) and k < len(c["runden"])]
+                _medien_pruefen(f["id"] + f" Runde {k + 1}", [r] + [o for o in ovs if isinstance(o, dict)], r["saetze"], k > 0)
         else:
             assert 15 <= len(f.get("saetze") or []) <= 30, f"{f['id']}: {len(f.get('saetze') or [])} Saetze (15-30 erwartet)"
+            _medien_pruefen(f["id"], [f] + f["kontexte"], f["saetze"], False)
     return faelle
+
+
+def satz_text(x):
+    """Satz im Katalog: Text oder {s: Text, medien: Name aus der Bibliothek}."""
+    return x["s"] if isinstance(x, dict) else x
+
+
+def _spielen(e):
+    return [a for a in ((e or {}).get("aktionen") or []) if a.get("was") == "spielen"]
+
+
+def _medien_pruefen(wo, quellen, saetze, folgerunde):
+    """Jede erwartete spielen-Aktion braucht ein Medium: am Satz (medien:) oder an der Aktion (Art, wie_vorrunde)."""
+    namen = {x["name"] for x in BIBLIOTHEK} | MEDIEN_ARTEN
+
+    def gueltig(m):
+        return all(y in namen for y in m) if isinstance(m, list) and m else m in namen
+    for x in saetze:
+        if isinstance(x, dict):
+            assert set(x) <= {"s", "medien"} and x.get("s"), f"{wo}: Satz {x}"
+            assert gueltig(x.get("medien")), f"{wo}: Medium '{x.get('medien')}' nicht in der Bibliothek"
+    for q in quellen:
+        for a in _spielen(q.get("erwartet")):
+            m = a.get("medien")
+            if m == "wie_vorrunde":
+                assert folgerunde, f"{wo}: medien: wie_vorrunde nur in einer Folgerunde"
+            elif m is not None:
+                assert gueltig(m), f"{wo}: Medium '{m}' nicht in der Bibliothek"
+            else:
+                ohne = [satz_text(x) for x in saetze if not (isinstance(x, dict) and x.get("medien"))]
+                assert not ohne, f"{wo}: spielen erwartet, aber kein Medium bei '{ohne[0]}'"
+
+
+def _mit_medium(e, satz, vorrunde=None):
+    """Erwartung fuer genau diesen Satz: spielen-Aktionen bekommen das Medium des Satzes (vor dem der Aktion) bzw. der Vorrunde."""
+    if not _spielen(e):
+        return e
+    e = dict(e, aktionen=[dict(a) for a in e["aktionen"]])
+    for a in e["aktionen"]:
+        if a.get("was") != "spielen":
+            continue
+        if a.get("medien") == "wie_vorrunde":
+            a["medien"] = vorrunde
+        elif isinstance(satz, dict):
+            a["medien"] = satz["medien"]
+    return e
 
 
 def _erwartung(basis, ctx):
@@ -332,9 +406,13 @@ def einheiten(faelle, schnell, nur=None, max_saetze=None):
                 for i in range(n):
                     runden = []
                     ov = ctx.get("runden") if isinstance(ctx.get("runden"), list) else []
+                    vorrunde = None             # Medium der letzten Runde, die etwas spielen sollte ("nee, im Wohnzimmer")
                     for k, r in enumerate(f["runden"]):
                         e, erl = _erwartung(r, ov[k] if k < len(ov) and isinstance(ov[k], dict) else {})
-                        runden.append({"satz": r["saetze"][i % len(r["saetze"])], "erwartet": e, "erlaubt": erl})
+                        x = r["saetze"][i % len(r["saetze"])]
+                        e = _mit_medium(e, x, vorrunde)
+                        vorrunde = next((a["medien"] for a in _spielen(e)), vorrunde)
+                        runden.append({"satz": satz_text(x), "erwartet": e, "erlaubt": erl})
                     out.append({"fall": f, "ctx": ctx, "runden": runden, "variante": i})
         else:
             saetze = f["saetze"][:SCHNELL_SAETZE] if schnell else f["saetze"]
@@ -343,8 +421,9 @@ def einheiten(faelle, schnell, nur=None, max_saetze=None):
             e, erl = _erwartung(f, {})
             for ctx in kontexte:
                 e2, erl2 = _erwartung({"erwartet": e, "erlaubt": erl}, ctx)
-                for i, s in enumerate(saetze):
-                    out.append({"fall": f, "ctx": ctx, "runden": [{"satz": s, "erwartet": e2, "erlaubt": erl2}], "variante": i})
+                for i, x in enumerate(saetze):
+                    out.append({"fall": f, "ctx": ctx, "runden": [{"satz": satz_text(x), "erwartet": _mit_medium(e2, x), "erlaubt": erl2}],
+                                "variante": i})
     return out
 
 
@@ -440,6 +519,9 @@ def _passt(e, a, geraet):
         elif k == "eintrag":
             if _norm(a.get("eintrag")) != _norm(v):
                 return False
+        elif k == "medien":
+            if not medium_passt(v, a.get("medien")):
+                return False
         elif a.get(k) != v:
             return False
     return True
@@ -476,6 +558,10 @@ def _kurz(a):
         t += " " + "+".join(a["eintraege"])
     if a.get("eintrag"):
         t += " " + a["eintrag"]
+    if a.get("medien"):
+        m = a["medien"]
+        x = medium_von_uri(m) if isinstance(m, str) else None
+        t += " " + (x["name"] if x else m if isinstance(m, str) else "/".join(str(y) for y in m))
     return t
 
 
@@ -492,9 +578,12 @@ def bewerten(beob, erwartet, erlaubt, satz, luecke, geraet):
         return "fehler", "Serverfehler: " + beob.get("fehler", "")[:80]
     ist = beob["aktionen"]
     rf = beob["rueckfrage"]
+    if beob["weg"] == "ki" and ist:             # der Schnellweg hat geschaltet und den Satz trotzdem an die KI gegeben
+        return "falsch", "schaltet und gibt trotzdem an die KI (" + ", ".join(sorted({a["was"] for a in ist})) + ")"
     if luecke:
-        return "luecke", ("an die KI" if beob["weg"] == "ki" else ("Aktion: " + ", ".join(_kurz(a) for a in ist) if ist else
-                                                                  ("Rueckfrage" if rf else "Antwort: " + _satz_muster(beob["sagen"]))))
+        if ist:                                 # Luecke heisst: nichts tun (z. B. kein Geister-Timer aus "weck mich um 7")
+            return "falsch", "Aktion ohne Auftrag (" + ", ".join(sorted({a["was"] for a in ist})) + ")"
+        return "luecke", "an die KI" if beob["weg"] == "ki" else ("Rueckfrage" if rf else "Antwort: " + _satz_muster(beob["sagen"]))
     if beob["weg"] == "ki":
         return "ki", ""
     soll = erwartet.get("aktionen") or []
@@ -527,6 +616,8 @@ def bewerten(beob, erwartet, erlaubt, satz, luecke, geraet):
         if lesen:
             return "falsch", f"liest nicht ({beob.get('werkzeug') or 'kein Werkzeug'}: {_satz_muster(beob['sagen'])})"
         return "falsch", "tut nichts: " + _satz_muster(beob["sagen"])
+    if lesen and not soll and not ist and not rf:
+        return "falsch", f"liest nicht ({beob.get('werkzeug') or 'kein Werkzeug'} statt {'/'.join(lesen)}: {_satz_muster(beob['sagen'])})"
     if soll and ist:
         e0, a0 = soll[0], ist[0]
         gleiche = [a for a in ist if a.get("was") == e0.get("was") or (e0.get("was") in ("lauter", "leiser") and a.get("was") == "lautstaerke")]
@@ -534,6 +625,8 @@ def bewerten(beob, erwartet, erlaubt, satz, luecke, geraet):
             a0 = gleiche[0]
             if e0.get("ziel") and a0.get("ziel") != e0.get("ziel"):
                 return "falsch", f"falsches Ziel ({e0['ziel']} erwartet, {a0.get('ziel')} bekommen)"
+            if e0.get("medien") and not medium_passt(e0["medien"], a0.get("medien")):
+                return "falsch", "spielt das Falsche (Medium aus dem Satz nicht getroffen)"
             if "wert" in e0 and not _passt({"wert": e0["wert"]}, a0, geraet):
                 if re.search(r"%|prozent", satz, re.I):
                     return "falsch", "versteht Prozent nicht"
@@ -689,22 +782,22 @@ class Lauf:
             return beob, None
         beob["ms"] = int((time.monotonic() - t_an) * 1000)
         beob["sagen"] = d.get("sagen") or ""
-        if len(self.ki) > n_ki or (d.get("code") in ("raum_ki_aus", "alltag_an_ki") and not d.get("schnellweg")):
-            beob["weg"] = "ki"
-            return beob, None
-        if resp.status_code >= 500:
+        ki = len(self.ki) > n_ki or (d.get("code") in ("raum_ki_aus", "alltag_an_ki") and not d.get("schnellweg"))
+        if ki:
+            beob["weg"] = "ki"                  # trotzdem weiter beobachten: hat der Schnellweg vorher schon geschaltet?
+        elif resp.status_code >= 500:
             beob.update(weg="fehler", fehler=f"HTTP {resp.status_code} {d.get('code')}")
             return beob, None
-        if not d.get("schnellweg"):
+        elif not d.get("schnellweg"):
             beob.update(weg="fehler", fehler=f"unerwartete Antwort {resp.status_code} {d.get('code')}")
             return beob, None
-        if REC:
+        if REC and not ki:
             absicht, r = REC[-1]
             beob["absicht"] = absicht.get("art")
             if r:
                 beob["werkzeug"] = r[1]
                 beob["ergebnis"] = r[2] if isinstance(r[2], dict) else {}
-        beob["rueckfrage"] = bool(d.get("weiter_zuhoeren"))
+        beob["rueckfrage"] = bool(d.get("weiter_zuhoeren")) and not ki
         with Welt.lock:
             neu_calls = list(Welt.calls[seit:])
         beob["suche"] = [json.loads(b or "{}").get("name") or "" for m, p, b in neu_calls if p.startswith("/api/services/music_assistant/search")]
@@ -741,7 +834,7 @@ class Lauf:
             akt.append({"was": "liste_geloescht", "eintraege": weg_z})
             self._liste_schmutzig = True
         beob["aktionen"] = akt
-        return beob, d.get("gespraech")
+        return beob, (None if ki else d.get("gespraech"))
 
 
 REC = []
@@ -779,7 +872,7 @@ async def ablauf(lauf, liste):
             # Gespraech: Display im Folgemodus (immer weiter), Echo nur nach einer Rueckfrage (wie echo_sprache)
             gid = gid_neu if (g == "display" or beob.get("rueckfrage")) else None
             erg, muster = bewerten(beob, r["erwartet"], r["erlaubt"], r["satz"], f.get("luecke"), g)
-            if vorrunde_offen and erg == "falsch":
+            if vorrunde_offen and erg == "falsch" and beob["weg"] != "ki":
                 erg, muster = "ki", "Vorrunde an die KI (ohne KI-Weg nicht bewertbar)"
             vorrunde_offen = vorrunde_offen or beob["weg"] in ("ki", "fehler")
             res.append({"fall": f["id"], "funktion": f["funktion"], "kontext": ctx_key(ctx), "geraet": g, "runde": k + 1,
@@ -801,6 +894,11 @@ async def ablauf(lauf, liste):
 # --- Bericht ---------------------------------------------------------------------------------------------------------------
 def schluessel(r):
     return f"{r['fall']}|{r['kontext']}|{r['runde']}|{r['satz']}"
+
+
+def ist_neu(r, bekannt):
+    """Bekannt ist ein Fehlgriff nur mit demselben Muster: scheitert ein bekannter Satz anders (schlimmer), ist das neu."""
+    return bekannt.get(schluessel(r)) != r["muster"]
 
 
 def bekannt_laden():
@@ -827,7 +925,7 @@ def bericht(res, modus, dauer, bekannt, ordner):
             m = muster.setdefault(r["muster"], {"anzahl": 0, "funktionen": set(), "beispiele": [], "neu": 0})
             m["anzahl"] += 1
             m["funktionen"].add(r["funktion"])
-            if schluessel(r) not in bekannt:
+            if ist_neu(r, bekannt):
                 m["neu"] += 1
             if len(m["beispiele"]) < 4:
                 m["beispiele"].append(r)
@@ -949,7 +1047,7 @@ def main():
         bekannt = bekannt_laden()
         md, summe = bericht(res, modus, dauer, bekannt, ordner)
         print("\n" + md, flush=True)
-        neu_falsch = [r for r in res if r["ergebnis"] == "falsch" and schluessel(r) not in bekannt]
+        neu_falsch = [r for r in res if r["ergebnis"] == "falsch" and ist_neu(r, bekannt)]
         fehler = [r for r in res if r["ergebnis"] == "fehler"]
         behoben = [r for r in res if r["ergebnis"] in ("treffer", "ki") and schluessel(r) in bekannt]
         je_fall = {}
@@ -960,6 +1058,9 @@ def main():
             nf = [r for r in rs if r in neu_falsch or r in fehler]
             zeile = f"{fid}: treffer {n['treffer']}, falsch {n['falsch']} (neu {len(nf)}), an KI {n['ki']}, luecke {n['luecke']}, fehler {n['fehler']}"
             print(("FAIL " if nf else "OK   ") + zeile + (f" -> z. B. '{nf[0]['satz']}': {nf[0]['muster']}" if nf else ""), flush=True)
+            for r in nf:
+                if r in neu_falsch and schluessel(r) in bekannt:
+                    print(f"     '{r['satz']}' war bekannt mit '{bekannt[schluessel(r)]}', jetzt '{r['muster']}'", flush=True)
         if behoben:
             print(f"Hinweis: {len(behoben)} bekannte Fehlgriffe gehen jetzt (aus tests/alltag/bekannt.json streichen, --basis-schreiben im vollen Lauf):",
                   ", ".join(f"'{r['satz']}'" for r in behoben[:5]), flush=True)
@@ -977,9 +1078,11 @@ def main():
         print(f"Bericht: {ordner}/bericht.md", flush=True)
         print(f"Serverfehler: {len(fehler)}", flush=True)
         gut = not neu_falsch and not fehler
+        bew = summe["treffer"] + summe["falsch"]
         print(f"\nALLTAG-RAUM {modus} {len(je_fall) - len({r['fall'] for r in neu_falsch + fehler})}/{len(je_fall)} Faelle, "
-              f"{summe['saetze']} Saetze, Quote {summe['treffer']}/{summe['treffer'] + summe['falsch']}",
-              "- ALLES GRUEN" if gut else "- FEHLER", flush=True)
+              f"{summe['saetze']} Saetze, Quote {summe['treffer']}/{bew} (nur Schnellweg), Abdeckung "
+              f"{(100 * bew / summe['saetze']) if summe['saetze'] else 0:.0f} %, {summe['ki']} an KI (nicht bewertet), "
+              f"{summe['luecke']} Luecke", "- ALLES GRUEN" if gut else "- FEHLER", flush=True)
         rc = 0 if gut else 1
     finally:
         cleanup()

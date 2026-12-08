@@ -33,8 +33,10 @@ Argumente durch).
   vorher als „gehen jetzt“.
 
 Ergebnis: `bericht.md` und `bericht.json` im Berichtsordner (ohne Angabe ein neuer Ordner unter `/tmp`), dazu je Fall eine Zeile `OK`/`FAIL`
-und am Ende `ALLTAG-RAUM ... - ALLES GRUEN` sowie `Serverfehler: N`. `FAIL` gibt es nur für **neue** Fehlgriffe (nicht in `bekannt.json`)
-und für Abstürze.
+und am Ende `ALLTAG-RAUM ... - ALLES GRUEN` (mit Quote, Abdeckung und Zahl der Sätze an die KI – eine hohe Quote bei kleiner
+Abdeckung heißt: der Großteil ist ungeprüft) sowie `Serverfehler: N`. `FAIL` gibt es nur für **neue** Fehlgriffe und für Abstürze.
+Neu ist ein Fehlgriff auch dann, wenn der Satz in `bekannt.json` steht, aber mit einem **anderen Muster** scheitert (z. B. „Garagentor
+an“ öffnet plötzlich ohne Bestätigung). Gegenprobe mit einer eigenen Datei: `ALLTAG_BEKANNT=/pfad/bekannt.json`.
 
 ## Wie es misst
 
@@ -49,9 +51,17 @@ und für Abstürze.
   `client_actions` der Antwort, Echo-Timer, Design und Listenzeilen in der Datenbank, das lesende Werkzeug des Schnellwegs und ob eine
   Rückfrage kam (`weiter_zuhoeren`). Daraus werden kanonische Aktionen (`lautstaerke @eigen 0.05`, `licht_an @licht_wohnzimmer`), die
   mit der Erwartung verglichen werden. Erst feste Regeln; ein KI-Richter für den Ton ist nicht eingebaut.
+- Musik: Jeder Satz, der etwas spielen soll, nennt im Katalog das erwartete Medium (`{s: "spiel Nordwind", medien: Nordwind}`); die
+  Reihe löst die gespielte URI in der Bibliothek der Attrappe auf. Ein Künstler gilt mit jedem seiner Werke als getroffen, vage Wünsche
+  mit einer passenden Playlist. „spiel Nordwind“ darf also nicht die Testband spielen.
+- Lesende Fälle (Liste, Timer-Restzeit, Garagentor/Temperatur) verlangen das lesende Werkzeug (`liste_lesen`, `timer_liste`,
+  `ha_anzeige`); eine Antwort ohne dieses Werkzeug zählt als falsch.
 - Ergebnis je Satz: **treffer**, **falsch** (mit Muster wie „versteht Prozent nicht“, „fragt nach Player/Raum statt zu handeln“,
-  „falsches Ziel“, „tut nichts: …“, „Aktion ohne Auftrag“), **an KI** (der Schnellweg nahm den Satz nicht), **Lücke** (bekannte Lücke wie
-  Wecker und Wetter: getrennt ausgewiesen, nie ein Fehler) oder **Fehler** (Absturz).
+  „falsches Ziel“, „spielt das Falsche“, „tut nichts: …“, „Aktion ohne Auftrag“), **an KI** (der Schnellweg nahm den Satz nicht),
+  **Lücke** (bekannte Lücke wie Wecker und Wetter: getrennt ausgewiesen, kein Fehler – solange nichts geschaltet wird) oder **Fehler**
+  (Absturz).
+- Auch bei „an KI“ und „Lücke“ wird geschaltetes mitgeschrieben: Stellt „weck mich um 7“ einen Timer oder schaltet der Schnellweg etwas
+  und gibt den Satz trotzdem an die KI, ist das **falsch** („Aktion ohne Auftrag“, „schaltet und gibt trotzdem an die KI“).
 - Quote je Funktion = Treffer / (Treffer + Falsch); Abdeckung = Anteil der Sätze, die der Schnellweg selbst beantwortet.
 
 ## KI-Weg
