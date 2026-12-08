@@ -30,6 +30,10 @@ const wxSrv = http.createServer((rq, rs) => {
 const BASE = process.env.HK_TEST_BASE, CK = process.env.CK;
 const BG = {}; const res = []; function ok(n, c, i) { res.push(!!c); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' -> ' + JSON.stringify(i))); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 3299: "Verwenden" ist je Konto auf GALLERY_RATE (10) je Minute begrenzt (saga/gallery.py _rate_ok); seit der elften Vorlage
+// ("meetings") reicht ein Durchlauf nicht mehr - vor jedem Anlegen warten, bis die zehnte zurueckliegende Anfrage 60 s alt ist
+const RATE = +(process.env.GALLERY_RATE || 10), usedAt = [];
+async function pace() { const o = usedAt[usedAt.length - RATE]; if (o) { const w = o + 61000 - Date.now(); if (w > 0) await sleep(w); } usedAt.push(Date.now()); }
 async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t0 > (ms || 6000)) return v; await sleep(150); } }
 (async () => {
   const br = await PW.chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
@@ -111,6 +115,7 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   // Hinweise vorher (beide in Promise-Ketten), saehe er nur noch den letzten Text (zeitabhaengig 19/20)
   await p.evaluate(() => { window.__toasts = []; const orig = window.HK.toast;
     window.HK.toast = function (msg) { window.__toasts.push(String(msg)); return orig.apply(this, arguments); }; });
+  await pace();
   await p.click('#pg-modal .gal-use');
   const opened = await until(() => p.evaluate(() => document.getElementById('pg-modal').hidden && /^#\d+$/.test(location.hash) && document.getElementById('pg-title') &&
     document.getElementById('pg-title').value.trim()), 10000);
@@ -130,9 +135,10 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
     await until(() => p.locator('#pg-modal .gal-use').count());
     await p.uncheck('#pg-modal .gal-act input[type=checkbox]');
     const before = await p.evaluate(() => location.hash);
+    await pace();
     await p.click('#pg-modal .gal-use');
     const t = await until(() => p.evaluate((b) => document.getElementById('pg-modal').hidden && location.hash !== b && document.getElementById('pg-title').value.trim(), before), 10000);
-    ok(`${x.id}: angelegt und geoeffnet (${t})`, !!t);
+    ok(`${x.id}: angelegt und geoeffnet (${t})`, !!t, !t && await p.evaluate(() => ({ modal: (document.getElementById('pg-modal') || {}).innerText, hidden: (document.getElementById('pg-modal') || {}).hidden, hash: location.hash })));
     await sleep(1200);
   }
 
@@ -166,12 +172,13 @@ auth.save_setting('weather', {'enabled': True, 'base_url': '${base}/v1/forecast'
       await p.fill('#pg-modal .gal-wx-q', 'Hamburg'); await p.keyboard.press('Enter');
       const hit = await until(() => p.locator('#pg-modal .gal-wx-hits .menu-item').count());
       ok(`Ortssuche ueber den Server (Fake, ${WX.geo} Abruf)`, hit && WX.geo >= 1);
+      await pace();
       await p.locator('#pg-modal .gal-wx-hits .menu-item').first().click();
       let id = await opened(before);
       const w1 = (await wcfg(id)).find((b) => b.data.kind === 'weather');
       ok(`Ort ins Widget geschrieben (${JSON.stringify(w1 && w1.data.cfg)})`, w1 && w1.data.cfg.place === 'Hamburg' && w1.data.cfg.lat === 53.55 && w1.data.cfg.lon === 9.99);
       const wt = await until(async () => { const t = await p.locator('.wg[data-kind="weather"]').textContent().catch(() => ''); return /12/.test(t) ? t : null; }, 10000);
-      ok(`Wetter-Widget zeigt Werte vom Fake (${(wt || '').slice(0, 60)})`, !!wt && !/eingerichtet/.test(wt));
+      ok(`Wetter-Widget zeigt Werte vom Fake (${(wt || '').slice(0, 60)})`, !!wt && !/einrichten|eingerichtet/.test(wt));
       // "Anstehendes" zeigt die Zeilen der Vorlage (Termine/Aufgaben; erwartet = was der Server liefert)
       const up = await until(async () => { const r = await api('GET', '/api/notes/' + id + '/widgets'); const w = Object.values(r.widgets || {}).find((x) => x.kind === 'upcoming'); return w && w.data ? w : null; }, 6000);
       const rows = ((up && up.data.items) || []).filter((x) => x.k === 'row').map((x) => x.title);
@@ -183,10 +190,11 @@ auth.save_setting('weather', {'enabled': True, 'base_url': '${base}/v1/forecast'
       before = await p.evaluate(() => location.hash);
       await p.click('#pg-modal .gal-use');
       await until(() => p.locator('#pg-modal .gal-wx-skip').count());
+      await pace();
       await p.click('#pg-modal .gal-wx-skip');
       id = await opened(before);
       const w2 = (await wcfg(id)).find((b) => b.data.kind === 'weather');
-      const wt2 = await until(async () => { const t = await p.locator('.wg[data-kind="weather"]').textContent().catch(() => ''); return /eingerichtet/.test(t) ? t : null; }, 8000);
+      const wt2 = await until(async () => { const t = await p.locator('.wg[data-kind="weather"]').textContent().catch(() => ''); return /einrichten|eingerichtet/.test(t) ? t : null; }, 8000);   // Bearbeiter: "Wetter einrichten", sonst "Noch nicht eingerichtet"
       ok(`Ueberspringen: Widget ohne Ort, Hinweis wie bisher (${wt2})`, w2 && w2.data.cfg.lat == null && !!wt2);
       await sleep(800);
     } catch (e) { ok('Wetter-Ort: ' + e.message, false); }
@@ -202,6 +210,7 @@ auth._settings_cache['v'] = None`); } catch (e) { ok('Einstellungen zuruecksetze
     await sleep(5600);
     await openTile();
     const before = await p.evaluate(() => location.hash);
+    await pace();
     await p.click('#pg-modal .gal-use');
     const id3 = await opened(before);
     ok('Wetter aus: ohne Frage angelegt', !!id3 && !(await p.locator('.gal-wx').count()));
