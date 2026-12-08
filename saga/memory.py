@@ -2459,7 +2459,7 @@ def _momente_in(m):
             raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="momente", n=NAP_LIM["moment"]))
         if x.get("valenz") is None:
             raise Fail(400, t("„{k}“ fehlt.", k="momente.valenz"))
-        out.append({"text": tx, "valenz": _unit(x["valenz"], "valenz", -1, 1), "erregung": _unit(x.get("erregung"), "erregung", 0, 1)})
+        out.append({"text": tx, "valenz": _unit(x["valenz"], "momente.valenz", -1, 1), "erregung": _unit(x.get("erregung"), "momente.erregung", 0, 1)})
     if len(out) > NAP_LIM["momente"]:
         raise Fail(400, t("„{k}“: höchstens {n} Einträge.", k="momente", n=NAP_LIM["momente"]))
     return out
