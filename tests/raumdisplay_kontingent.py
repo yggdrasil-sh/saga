@@ -486,22 +486,69 @@ def part_gewicht():
                                                          cache_read_input_tokens=None), H, H)
     ok(f"Fehlende oder leere Cache-Felder (und usage None): wie bisher, nur die echten Tokens (110 + 0 + 110) ({summe() - b3})",
        summe() - b3 == 220)
-    # Vorab-Schaetzung: 300 Zeichen = 100 Tokens x 40 + max_tokens 4096 x 40 = 167840 Tokens, genau auf der Grenze erlaubt
-    est = 100 * 40 + 4096 * 40
+    # Vorab-Schaetzung: 300 Zeichen = 100 Tokens x 40 + Ausgabe x 40. Ohne Daten (Rueckfall): Haelfte von max_tokens = 2048
+    raum_ki.aus_zuruecksetzen()
+    est = 100 * 40 + 2048 * 40
     cfgv = lambda lim: {"quota_day": 0, "quota_month_tokens": lim}
     st0 = summe()
-    ok(f"Vorab: genau bis zur Grenze erlaubt, ein Token mehr gebremst ({est})",
+    ok(f"Vorab: ohne Daten zaehlt die Haelfte von max_tokens, genau bis zur Grenze erlaubt, ein Token mehr gebremst ({est})",
        raum_ki.schwer_zu_teuer(cfgv(st0 + est), O, H, 300, 4096) is False and raum_ki.schwer_zu_teuer(cfgv(st0 + est - 1), O, H, 300, 4096) is True)
     ok("Vorab: ohne Grenze (0) nie gebremst, das Hauptmodell wird nie vorab gebremst (Faktor 1, kleine Schaetzung)",
        raum_ki.schwer_zu_teuer(cfgv(0), O, H, 10**7, 4096) is False and raum_ki.schwer_zu_teuer(cfgv(st0 + 10000), H, H, 300, 4096) is False)
     ok("Vorab: Zeichen werden aufgerundet (301 Zeichen = 101 Tokens)",
        raum_ki.schwer_zu_teuer(cfgv(st0 + est + 39), O, H, 301, 4096) is True and raum_ki.schwer_zu_teuer(cfgv(st0 + est + 40), O, H, 301, 4096) is False)
+    # 90. Perzentil der letzten Aufrufe je Modell (nearest-rank), Rueckfall unter 10 Aufrufen, nie mehr als max_tokens
+    am = raum_ki.aus_merken
+    sch = raum_ki.aus_schaetzen
+    for _ in range(9):
+        am(O, 100)
+    ok(f"P90: 9 Aufrufe sind zu wenig -> Rueckfall Haelfte von max_tokens ({sch(O, 4096)})", sch(O, 4096) == 2048)
+    am(O, 100)
+    ok(f"P90: 10 gleiche Aufrufe -> 100 ({sch(O, 4096)})", sch(O, 4096) == 100)
+    raum_ki.aus_zuruecksetzen()
+    for i in range(1, 101):
+        am(O, i * 10)
+    ok(f"P90: 10..1000 -> 900 ({sch(O, 4096)})", sch(O, 4096) == 900)
+    ok(f"P90: Begrenzung auf max_tokens ({sch(O, 500)})", sch(O, 500) == 500)
+    for _ in range(5):
+        am(O, 4000)                                 # 5 Ausreisser von 105 (unter 10 %): P90 bleibt
+    ok(f"P90: wenige Ausreisser (unter 10 %) heben es kaum ({sch(O, 4096)})", sch(O, 4096) == 950)
+    for _ in range(20):
+        am(O, 4000)                                 # nun mehr als 10 % Ausreisser, und nur die letzten 100 zaehlen
+    ok(f"P90: viele Ausreisser heben es, aeltere Aufrufe fallen heraus ({sch(O, 4096)})", sch(O, 4096) == 4000)
+    ok(f"P90: je Modell getrennt (Haiku ohne Daten -> Haelfte, {sch(H, 4096)})", sch(H, 4096) == 2048)
+    for _ in range(10):
+        am(H, 50)
+    ok(f"P90: zwei Modelle getrennt (Haiku 50, Opus 4000: {sch(H, 4096)}, {sch(O, 4096)})", sch(H, 4096) == 50 and sch(O, 4096) == 4000)
+    am(O, 0)
+    am(O, -5)
+    am(O, True)
+    am(None, 70)
+    ok("P90: ungueltige Werte (0, negativ, bool, ohne Modell) werden nicht gemerkt",
+       sch(O, 4096) == 4000 and sch(None, 4096) == 2048)
+    # wirkt in der Vorab-Schaetzung: P90 4000 x 40 statt 2048 x 40
+    raum_ki.aus_zuruecksetzen()
+    for _ in range(10):
+        am(O, 1000)
+    est = 100 * 40 + 1000 * 40
+    ok(f"Vorab mit Daten: Schaetzung nutzt P90 (1000) statt Haelfte ({est})",
+       raum_ki.schwer_zu_teuer(cfgv(st0 + est), O, H, 300, 4096) is False and raum_ki.schwer_zu_teuer(cfgv(st0 + est - 1), O, H, 300, 4096) is True)
+    # tokens_buchen merkt die Ausgabe je Modell, auch nach Neustart (Zeile in setting, ohne Migration)
+    raum_ki.aus_zuruecksetzen()
+    for _ in range(10):
+        raum_ki.tokens_buchen(BB, day, types.SimpleNamespace(input_tokens=5, output_tokens=321), O, H)
+    ok(f"P90: tokens_buchen merkt die Ausgabe-Tokens je Modell ({sch(O, 4096)})", sch(O, 4096) == 321 and sch(H, 4096) == 2048)
+    raum_ki._aus = None                             # wie nach einem Neustart: aus der Zeile laden
+    ok(f"P90: nach Neustart aus der Datenbank gelesen ({sch(O, 4096)})", sch(O, 4096) == 321)
+    raum_ki.aus_zuruecksetzen()
+
 
 
 def part_vorab(dev_i):
     """3260 Nachtrag: Opus-Aufruf wird vor dem Aufruf gegen die Monats-Notbremse geschaetzt (im Prozess, Attrappe)."""
     from saga import ai_units, raum_ki, raum_konto
     from raumdisplay_sprache import msg, tu, text
+    raum_ki.aus_zuruecksetzen()                 # ohne Daten: Rueckfall Haelfte von max_tokens
     with connect() as c:
         stand = raum_konto.monat_tokens(c, ai_units.today()[:8] + "01")
     try:

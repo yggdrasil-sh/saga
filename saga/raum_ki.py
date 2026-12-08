@@ -1651,6 +1651,69 @@ def _zuschlag(c, uid, day, rin, rout, modell, standard, ein_gewicht=None):
                   (ze, za, uid, day, raum_konto.POOL_ZUSCHLAG))
 
 
+AUS_KEY = "raum_ki_aus"     # 3260: Zeile in "setting" (serverweit wie die Notbremse, keine Migration): {Modell: [Ausgabe-Tokens, ...]}
+AUS_N = 100                 # letzte Aufrufe je Modell
+AUS_MIN = 10                # darunter gilt der Rueckfall (Haelfte von max_tokens)
+AUS_MODELLE = 8             # so viele Modelle hoechstens merken (ein Fehlgriff im Namen waechst nie unbegrenzt)
+_aus, _aus_lock = None, threading.Lock()
+
+
+def _aus_laden():
+    global _aus
+    if _aus is None:
+        d = {}
+        try:
+            with _db() as c:
+                r = c.execute("SELECT v FROM setting WHERE k=?", (AUS_KEY,)).fetchone()
+            raw = json.loads(r[0]) if r else {}
+            for m, v in (raw.items() if isinstance(raw, dict) else ()):
+                if isinstance(m, str) and isinstance(v, list):
+                    d[m] = [int(x) for x in v if isinstance(x, int) and not isinstance(x, bool) and x >= 0][-AUS_N:]
+        except Exception as ex:  # noqa: BLE001 - nur eine Schaetzhilfe, ohne Daten gilt der Rueckfall
+            print(f"raum_ki: Ausgabe-Verlauf {_fehlerort(ex)}", flush=True)
+        _aus = d
+    return _aus
+
+
+def aus_merken(modell, aus):
+    """3260: Ausgabe-Tokens (mit Denken) eines Aufrufs je Modell merken (letzte AUS_N), im Speicher und in der Zeile
+    AUS_KEY. Server-Ebene, wie die Notbremse: Zahlen, keine Konten, keine Inhalte."""
+    if not modell or not isinstance(aus, int) or aus <= 0:
+        return
+    with _aus_lock:
+        d = _aus_laden()
+        if modell not in d and len(d) >= AUS_MODELLE:
+            d.pop(next(iter(d)))
+        d.setdefault(modell, []).append(aus)
+        del d[modell][:-AUS_N]
+        roh = json.dumps(d)
+    try:
+        with _db() as c, c:
+            c.execute("INSERT OR REPLACE INTO setting (k, v) VALUES (?, ?)", (AUS_KEY, roh))
+    except Exception as ex:  # noqa: BLE001 - der Speicher gilt weiter, nur der Neustart verliert die Zahlen
+        print(f"raum_ki: Ausgabe-Verlauf speichern {_fehlerort(ex)}", flush=True)
+
+
+def aus_zuruecksetzen():
+    """Fuer Tests: Speicher und Zeile leeren."""
+    global _aus
+    with _aus_lock:
+        _aus = {}
+    with _db() as c, c:
+        c.execute("DELETE FROM setting WHERE k=?", (AUS_KEY,))
+
+
+def aus_schaetzen(modell, max_tokens):
+    """3260: erwartete Ausgabe-Tokens eines Aufrufs = 90. Perzentil (nearest-rank) der letzten AUS_N Aufrufe dieses Modells,
+    nie mehr als max_tokens. Unter AUS_MIN Aufrufen: Haelfte von max_tokens (Rueckfall)."""
+    max_tokens = int(max_tokens)
+    with _aus_lock:
+        v = sorted(_aus_laden().get(modell, ()))
+    if len(v) < AUS_MIN:
+        return max_tokens // 2
+    return min(max_tokens, v[-(-len(v) * 9 // 10) - 1])
+
+
 def tokens_buchen(uid, day, usage, modell=None, standard=None):
     def n(k):
         v = getattr(usage, k, 0) if usage is not None else 0
@@ -1663,6 +1726,7 @@ def tokens_buchen(uid, day, usage, modell=None, standard=None):
             c.execute("UPDATE ai_units SET real_in = real_in + ?, real_out = real_out + ? WHERE uid=? AND day=? AND pool=?",
                       (rin, rout, uid, day, POOL))
             _zuschlag(c, uid, day, rin, rout, modell, standard, modellpreise.eingabe_aequivalent(ein, cw, cr))
+    aus_merken(modell, rout)
 
 
 ZEICHEN_JE_TOKEN = 3        # Vorab-Schaetzung: Zeichen/3 (deutscher Text mit JSON liegt real bei 3 bis 4 - eher zu hoch)
@@ -1670,14 +1734,15 @@ ZEICHEN_JE_TOKEN = 3        # Vorab-Schaetzung: Zeichen/3 (deutscher Text mit JS
 
 def schwer_zu_teuer(cfg, modell, standard, zeichen, max_tokens):
     """3260 Nachtrag: Opus (Modell fuer schwere Fragen) vor dem Aufruf schaetzen. Geschaetzte Kosten in Notbremse-Tokens =
-    Prompt (Zeichen/ZEICHEN_JE_TOKEN, wie ungecacht) x Eingabefaktor + max_tokens (Obergrenze der Ausgabe) x Ausgabefaktor.
+    Prompt (Zeichen/ZEICHEN_JE_TOKEN, wie ungecacht) x Eingabefaktor + erwartete Ausgabe x Ausgabefaktor. Erwartete Ausgabe:
+    aus_schaetzen (90. Perzentil der letzten Aufrufe des Modells, Rueckfall Haelfte von max_tokens, nie mehr als max_tokens).
     True, wenn der Monatsstand damit die Grenze ueberschritte - dann antwortet das Hauptmodell weiter, statt dass ein
     Aufruf die Grenze reisst. Ohne Grenze (0) nie."""
     lim = int(cfg.get("quota_month_tokens") or 0)
     if lim <= 0:
         return False
     fe, fa = modellpreise.faktoren(modell, standard)
-    est = -(-int(zeichen) // ZEICHEN_JE_TOKEN) * fe + int(max_tokens) * fa
+    est = -(-int(zeichen) // ZEICHEN_JE_TOKEN) * fe + aus_schaetzen(modell, max_tokens) * fa
     with _db() as c:
         stand = raum_konto.monat_tokens(c, ai_units.today()[:8] + "01")
     return stand + est > lim

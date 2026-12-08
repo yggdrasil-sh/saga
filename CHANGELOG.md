@@ -48,6 +48,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Aufruf über die Grenze. Cache-Treffer zählen jetzt 0,1-fach, geschriebener Cache 1,25-fach (Faktoren in
   `saga/modellpreise.py`); die echten Tokens in der Anzeige bleiben. Gilt nur für neue Aufrufe, der laufende Monat wird nicht
   umgerechnet.
+- **Raumdisplay-KI: Notbremse schätzt die Antwortlänge aus echten Aufrufen (3260):** Die Vorab-Schätzung rechnet die
+  Ausgabe nicht mehr pauschal mit `max_tokens`, sondern mit dem 90. Perzentil der Ausgabe-Tokens der letzten 100 Aufrufe
+  desselben Modells (nie mehr als `max_tokens`). Bis 10 Aufrufe vorliegen, gilt die Hälfte von `max_tokens`. Die Bremse
+  greift damit nicht mehr 0,2 bis 0,4 Mio. Tokens vor der Grenze. Die Zahlen gelten für den ganzen Server (wie die
+  Notbremse), stehen ohne Konten und Inhalte in der Einstellungszeile `raum_ki_aus` und überstehen einen Neustart; keine
+  Migration.
 - **Gedächtnis: Nickerchen mit „Momenten“ (3159):** `nap` nimmt optional bis zu 5 `momente` (Text bis 160 Zeichen, Gefühlston
   `valenz` −1…1, `erregung` 0…1 optional) – schöne und schwere im selben Feld. `wake` zeigt die Momente des neuesten
   Schnappschusses (schwere zuerst) und die der 3 davor mit Datum. Ohne Momente antwortet `nap` bei deutlich emotionaler Runde (Erregung ≥ 0,4 oder Valenz ≤ −0,5 oder ≥ 0,85; Schwellen
