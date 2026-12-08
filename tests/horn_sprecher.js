@@ -142,13 +142,14 @@ if (HAS_RING) {
 if (SRC.indexOf('function hornSelfSpeaking(') >= 0) {
   let mic = true;
   // eslint-disable-next-line no-new-func
-  const mk2 = new Function('micOn', ['hornSelfLv', 'hornSelfSpeaking'].map(fn).join('\n') + '\nreturn { hornSelfLv, hornSelfSpeaking };');
-  const F = mk2(() => mic);
+  // 2472: hornSelfSpeaking ruft selfRingOn (nutzt MT.SelfRing aus meeting.js und micOn) - mit herausloesen
+  const mk2 = new Function('micOn', 'MT', ['hornSelfLv', 'selfRingOn', 'hornSelfSpeaking'].map(fn).join('\n') + '\nreturn { hornSelfLv, hornSelfSpeaking };');
+  const F = mk2(() => mic, env.MT);
   const t0 = Date.now(), R = { horn: { selfLevel: 0.5, selfAt: t0 } };
   ok('2458: eigener Pegel frisch -> gilt, Kachel spricht', F.hornSelfLv(R) === 0.5 && F.hornSelfSpeaking(R));
-  R.horn.selfAt = t0 - 2000; R.horn.selfOnAt = t0 - 700;
+  R.horn.selfAt = t0 - 2000; R.horn.selfOnAt = t0 - 700; if (R.horn.selfRing) R.horn.selfRing.onAt = t0 - 700;   // 2472: Zustand liegt in SelfRing
   ok('2458: eigener Pegel 2 s alt -> 0, nach dem Nachlauf spricht die Kachel nicht mehr', F.hornSelfLv(R) === 0 && !F.hornSelfSpeaking(R));
-  R.horn.selfAt = t0; R.horn.selfOnAt = 0; mic = false;
+  R.horn.selfAt = t0; R.horn.selfOnAt = 0; if (R.horn.selfRing) R.horn.selfRing.onAt = 0; mic = false;
   ok('2458: Mikro aus -> 0, spricht nicht', F.hornSelfLv(R) === 0 && !F.hornSelfSpeaking(R));
   mic = true; R.horn = { selfLevel: 0.5 };
   ok('2458: nie gemessen -> 0', F.hornSelfLv(R) === 0);

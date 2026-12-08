@@ -42,7 +42,8 @@ function world(nodes, fed, reach) {
     return { ok: true, horn: { candidates: ns.map(cand) } };
   }
   const box = {
-    window: { SagaHorn }, T: (s, o) => String(s).replace(/\{(\w+)\}/g, (m, k) => (o && k in o ? o[k] : m)),
+    window: { SagaHorn }, HK: { mfaBlocked: false, toast: () => {} },   // 2777: hornRetry fragt HK.mfaBlocked
+    T: (s, o) => String(s).replace(/\{(\w+)\}/g, (m, k) => (o && k in o ? o[k] : m)),
     live: x => !!x && !x.gone, myDev: () => ({ id: 'd1' }), mobile: false, HORN_BAD_MS: 60000, HORN_FRESH_MS: 30000,
     api: (m, url, body) => /\/horn$/.test(url) ? (r => r ? Promise.resolve(r) : Promise.reject({ status: 409, data: { error: 'ungueltig' } }))(server(body)) : Promise.reject({ status: 409, data: { horn_block: 'node_ready' } }),
     hornMeasure: (R_, cs) => Promise.resolve(Object.fromEntries(cs.map(c => [c.node, { ok: true, rtts: [20, 20, 20], udp: 10 }]))),
