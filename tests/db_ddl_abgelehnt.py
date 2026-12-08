@@ -2,7 +2,7 @@
 
 Braucht nur die Datenbank (DATABASE_URL), keinen Server:
 - Conn.execute/executemany: CREATE, ALTER, PRAGMA, DROP INDEX (auch klein/mit fuehrenden Leerzeichen) -> ValueError
-  mit Hinweis auf SCHEMA/MIGRATIONS; die Transaktion bleibt nutzbar.
+  mit Hinweis auf MIGRATIONS (die Meldung nennt SCHEMA nicht mehr, Bugs-DB 2976); die Transaktion bleibt nutzbar.
 - DML wird weiter uebersetzt (INSERT OR IGNORE, ? -> %s), c.pg.execute fuehrt DDL wirklich aus.
 - Die ehemaligen Alt-Helfer (_tok_db, _cal_db, ...) sind harmlose No-ops, die Tabellen kommen aus SCHEMA."""
 import sys
@@ -36,7 +36,7 @@ def main():
         for sql in ("CREATE TABLE t2477_x (a INT)", "  create index t2477_i ON note (uid)", "PRAGMA table_info(note)",
                     "ALTER TABLE note ADD COLUMN t2477 TEXT", "DROP INDEX IF EXISTS t2477_i"):
             m = wirft(lambda: c.execute(sql))
-            ok(f"Conn.execute lehnt ab: {sql[:30]}", m and "SCHEMA" in m and "MIGRATIONS" in m, m)
+            ok(f"Conn.execute lehnt ab: {sql[:30]}", m and "MIGRATIONS" in m, m)
         m = wirft(lambda: c.execute("CREATE TABLE t2477_x (a INT)"))
         ok("Conn.execute lehnt DDL ab", m is not None, m)
         m = wirft(lambda: c.executemany("ALTER TABLE note ADD COLUMN t2477 TEXT", [()]))
