@@ -1317,7 +1317,8 @@ def tor_freigabe():
         ok("Tor: Freigabe in den Einstellungen mit Flag", any(x.get("tor_ok") is True for x in einst_of(did)["ha_aktionen"]))
         # alle Wege schalten jetzt: SagaHa, Knopf, Sprache, KI-Werkzeug-Pfad (ha_ausfuehren), Rueckgaengig-Gegenaktion vorhanden
         n0 = len(CALLS)
-        r = ha.aktion(A, {"name": "Garagentor", "entity_id": "cover.garage", "dienst": "cover.open_cover", "tor_ok": True})
+        r = ha.aktion(A, {"name": "Garagentor", "entity_id": "cover.garage", "dienst": "cover.open_cover", "device_class": "garage",
+                          "tor_ok": True})
         ok("Tor frei: SagaHa schaltet", r == {"ok": True} and [c[1] for c in services(n0)] == ["/api/services/cover/open_cover"], r)
         n0 = len(CALLS)
         r = ha.aktion(A, GA)
@@ -1330,18 +1331,29 @@ def tor_freigabe():
         n0 = len(CALLS)
         s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": gid})
         ok("Tor frei: Knopf am Display schaltet", s == 200 and len(services(n0)) == 1 and "/api/services/cover/" in services(n0)[0][1], (s, d))
-        n0 = len(CALLS)
-        s, d, _ = sprich(dtok, "Garagentor öffnen")
-        ok(f"Tor frei: Sprache (Schnellweg) schaltet ({d.get('sagen')})", s == 200 and len(services(n0)) == 1, (s, d))
         dev = {"id": did, "uid": A, "einstellungen": einst_of(did)}
-        x = next((y for y in raum_ki.ha_freigaben(dev) if y["entity_id"] == "cover.garage" and y["dienst"] == "cover.close_cover"), None)
-        n0 = len(CALLS)
-        res_ = None
+        lg = {"aktionen": raum_ki.ha_freigaben(dev)}
+        ha_orig, raum_ki.HA = raum_ki.HA, ha                  # im Testprozess sonst das Standard-Backend
         try:
-            res_ = raum_ki.ha_ausfuehren(dev, x, {"karten": []}) if x else None
-        except Exception as ex:   # noqa: BLE001
-            res_ = str(ex)
-        ok("Tor frei: KI-Werkzeug-Pfad (ha_ausfuehren) schaltet", isinstance(res_, dict) and res_.get("ok") is True and len(services(n0)) == 1, res_)
+            n0 = len(CALLS)
+            res_ = None
+            try:
+                res_ = de(raum_ki.w_ha_aktion, dev, lg, {"name": "Garagentor", "wirkung": "öffnen"},
+                          {"karten": [], "aktionen": [], "gelesen_je": False, "text": "Garagentor öffnen"})
+            except raum_ki._Fehler as ex:
+                res_ = str(ex)
+            ok("Tor frei: Sprache/KI-Werkzeug (w_ha_aktion) schaltet", isinstance(res_, dict) and res_.get("ok") is True
+               and [c[1] for c in services(n0)] == ["/api/services/cover/open_cover"], (res_, CALLS[n0:]))
+            x = next((y for y in lg["aktionen"] if y["dienst"] == "cover.close_cover"), None)
+            n0 = len(CALLS)
+            try:
+                res_ = de(raum_ki.ha_ausfuehren, dev, x, {"karten": [], "aktionen": []}) if x else None
+            except raum_ki._Fehler as ex:
+                res_ = str(ex)
+            ok("Tor frei: ha_ausfuehren (Schnellweg, Rueckgaengig) schaltet", isinstance(res_, dict) and res_.get("ok") is True
+               and len(services(n0)) == 1, (res_, CALLS[n0:]))
+        finally:
+            raum_ki.HA = ha_orig
 
         # Konto-/Display-Trennung: das zweite Display hat die Freischaltung nicht gesetzt -> Eintrag ohne Flag wird nie geschaltet,
         # auch wenn dieselbe Aktion beim ersten Display freigeschaltet ist

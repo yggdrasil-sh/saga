@@ -224,6 +224,8 @@ def run(did):
         ok(f"Garagentor ungehakt gespeichert: keine Aktion, kein tor_ok ({akt.get('cover.garage')})",
            akt.get("cover.garage", {}).get("dienste") == [] and "tor_ok" not in akt["cover.garage"], akt)
         g = zeile(blk, "cover.garage")
+        if not g.locator("details.hk-rd-ha-erw").evaluate("e => e.open"):
+            g.locator("details.hk-rd-ha-erw > summary").click()
         g.locator("label", has_text="Öffnen").click()
         ok(f"Garagentor: 'Öffnen' angehakt ({g.locator('small').first.inner_text()})", g.locator("small").first.inner_text().endswith("· Öffnen"))
 
@@ -263,6 +265,8 @@ def run(did):
         g = zeile(blk, "cover.garage")
         ok("nach Neuladen: Garagentor 'Öffnen' angehakt (tor_ok bleibt erhalten)",
            g.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.open_cover"])
+        if not g.locator("details.hk-rd-ha-erw").evaluate("e => e.open"):
+            g.locator("details.hk-rd-ha-erw > summary").click()
         g.locator("label", has_text="Öffnen").click()
         blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
         blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
