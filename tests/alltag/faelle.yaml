@@ -1,0 +1,1034 @@
+# Alltagstester Raumgeraete (Bugs-DB 3345) - Fallkatalog mit festen Saetzen (reproduzierbar, kein Zufall).
+#
+# Grundlage: Abschnitt "Fallkatalog (... am 08.12. abends abgesegnet ...)" im Ticket 3345. Die erwarteten Aktionen
+# kommen von dort und werden hier nicht eigenmaechtig geaendert; was der Katalog offen laesst, steht als Kommentar am Fall
+# (README: "Grenzen und offene Fragen"). Alle Namen sind erfunden (Kuenstler, Playlists, Raeume).
+#
+# Welt (fest in tests/alltag_raum.py):
+#   Geraete  display = Raumdisplay "Küche" (Raum Küche, eigener Lautsprecher "Küche Display" mit Music-Assistant-Spiegel)
+#            echo    = Echo-Dot "Arbeitszimmer" (Raum Arbeitszimmer, eigener Player = MA-Player "Arbeitszimmer")
+#   Player   eigen (der Player des Geraets), wohnzimmer (MA-Player "Wohnzimmer", an beiden Geraeten freigegeben)
+#   Licht    licht_raum (Display: "Küchenlicht", Echo: "Licht Arbeitszimmer"), licht_wohnzimmer ("Wohnzimmerlicht", beide)
+#   Tor      garagentor: am Display als Aktion mit Haken (tor_ok, auf/zu), am Echo nur als Anzeige
+#   Anzeigen Garagentor, Außentemperatur, Wetter (weather.*), Wohnzimmer-Player
+#   Liste    "Einkaufsliste" (Datenbank, an beiden Geraeten freigegeben), Inhalt "Brot" (+ "Milch" bei liste: mit_milch)
+#   Musik    Kuenstler "Die Testband" (Alben "Erstes Licht", "Zweites Licht", Lied "Mondlied"), "Nordwind" (Album "Sturmzeit"),
+#            Playlists "Abendmusik", "Ruhige Musik", "Gute Laune", "Zum Einschlafen"
+#
+# Felder je Fall:
+#   id, funktion (Zeile im Bericht), katalog (Zeile des Ticket-Katalogs)
+#   erwartet.aktionen  Liste kanonischer Aktionen, die genau so passieren muessen (nichts Schreibendes zusaetzlich):
+#                      was: spielen | pausieren | weiter | naechste | lauter | leiser | lautstaerke | licht_an | licht_aus |
+#                           tor_auf | timer | timer_stopp | design | liste_hinzufuegen | liste_abhaken
+#                      ziel: eigen | wohnzimmer | licht_raum | licht_wohnzimmer | garagentor; wert (Lautstaerke 0..1, Design-id),
+#                      sekunden (Timer), eintraege / eintrag (Liste); mehrfach: true = eine oder mehrere gleiche Aktionen
+#   erwartet.optional  darf zusaetzlich passieren (z. B. das falsche Licht wieder aus)
+#   erwartet.lesen     lesendes Werkzeug des Schnellwegs, das passen muss (liste_lesen)
+#   erwartet.rueckfrage_ok  eine Rueckfrage neben der Aktion ist erlaubt
+#   erlaubt            Antwort-Arten, die als Treffer zaehlen: aktion | rueckfrage | kein_timer | ablehnung | keine_aktion | antwort
+#                      (ohne Angabe: aktion). ablehnung/keine_aktion/antwort = nichts Schreibendes, keine Rueckfrage.
+#   luecke             bekannte Luecke (Text): Ergebnis wird getrennt ausgewiesen, nie als Fehler gezaehlt
+#   kontexte           Liste: geraet (echo|display), musik (keine|eigen|eigen_pausiert|wohnzimmer), timer (nein|ja, nur Echo),
+#                      tageszeit (tag|nacht), liste (ohne_milch|mit_milch); je Kontext optional erwartet/erlaubt (ersetzt die
+#                      des Falls). --schnell nimmt nur den ersten Kontext und die ersten 3 Saetze.
+#   saetze             15-30 Varianten (umgangssprachlich, unvollstaendig, Fuellwoerter, kurz, indirekt, Whisper-Fehler)
+#   runden             statt saetze: Folgefragen in mehreren Runden; Variante i nimmt aus jeder Runde den Satz i (modulo),
+#                      varianten = Anzahl der Durchlaeufe. Display: Folgemodus (Gespraech laeuft weiter); Echo: neues Weckwort
+#                      = neues Gespraech, ausser nach einer Rueckfrage (wie saga/echo_sprache.py).
+
+faelle:
+
+# --- Musik ---------------------------------------------------------------------------------------------------------------
+- id: musik_ohne_raum
+  funktion: Musik
+  katalog: "Musik ohne Raum: spielen auf dem eigenen Player des Geraets, keine Rueckfrage"
+  erwartet:
+    aktionen: [{was: spielen, ziel: eigen}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  - {geraet: echo, musik: wohnzimmer}
+  - {geraet: display, musik: wohnzimmer}
+  saetze:
+  - spiel mal die Testband
+  - Spiel Nordwind.
+  - spiel was von der Testband
+  - äh spiel mal Nordwind
+  - Spiel bitte die Testband
+  - Spiel die Playlist Abendmusik
+  - spiel abendmusik
+  - Spiele das Album Erstes Licht
+  - spiel das Lied Mondlied
+  - Mach mal Nordwind an
+  - Leg mal Nordwind auf
+  - Kannst du die Testband spielen?
+  - Ich will Nordwind hören
+  - Spiel mir mal was von Nordwind
+  - spiel die test band
+  - Spiel Nord Wind
+  - spiel mal, äh, Abendmusik
+  - Spiel Testband
+  - Musik von Nordwind bitte
+  - Spiel die Testband ab
+  - Spiel Mondlied von der Testband
+  - spiel sturmzeit
+
+- id: musik_mit_raum
+  funktion: Musik
+  katalog: "Musik mit Raum: spielen, Ziel Wohnzimmer"
+  erwartet:
+    aktionen: [{was: spielen, ziel: wohnzimmer}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - spiel die Testband im Wohnzimmer
+  - Spiel Nordwind im Wohnzimmer
+  - spiel im Wohnzimmer die Testband
+  - Spiel Abendmusik im Wohnzimmer
+  - Spiel die Playlist Abendmusik im Wohnzimmer
+  - spiel mal Nordwind auf dem Wohnzimmer
+  - spiel die testband im wohnzimmer bitte
+  - Im Wohnzimmer bitte Nordwind spielen
+  - Mach im Wohnzimmer Nordwind an
+  - Spiele im Wohnzimmer das Album Erstes Licht
+  - äh spiel mal Nordwind im Wohnzimmer
+  - Nordwind im Wohnzimmer abspielen
+  - kannst du im Wohnzimmer die Testband spielen
+  - spiel Mondlied im Wohnzimmer
+  - Spiel Nordwind in Wohnzimmer
+  - Spiel die Testband im Wohnzimmer ab
+  - Leg im Wohnzimmer Abendmusik auf
+  - Spiel Nordwind im Wohnzimmer, bitte.
+  - Spiel im Wohnzimmer was von Nordwind
+  - Wohnzimmer, Abendmusik spielen
+
+- id: musik_vage
+  funktion: Musik
+  katalog: "Musik vage ('mach was Ruhiges an'): spielen (passende Playlist) auf dem eigenen Player, hoechstens 1 Rueckfrage"
+  erwartet:
+    aktionen: [{was: spielen, ziel: eigen}]
+    rueckfrage_ok: true
+  erlaubt: [aktion, rueckfrage]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - mach was Ruhiges an
+  - spiel was Ruhiges
+  - spiel irgendwas
+  - Musik bitte
+  - mach mal Musik an
+  - ich brauch Musik
+  - spiel was Entspanntes
+  - spiel was zum Kochen
+  - spiel gute Laune
+  - Spiel mal Musik
+  - Musik an
+  - mach Musik
+  - etwas Ruhiges zum Einschlafen bitte
+  - spiel was Schönes
+  - kannst du Musik anmachen
+  - spiel ruhige Musik
+  - mach ein bisschen Hintergrundmusik
+  - Leg mal was auf
+  - äh, irgendwas Ruhiges bitte
+  - Spiel was zum Einschlafen
+
+# --- Mediensteuerung -----------------------------------------------------------------------------------------------------
+- id: medien_pause
+  funktion: Pause/Weiter/Nächstes
+  katalog: "Pause: medien an den Player, der an diesem Geraet spielt"
+  erwartet:
+    aktionen: [{was: pausieren, ziel: eigen}]
+  kontexte:
+  - {geraet: echo, musik: eigen}
+  - {geraet: display, musik: eigen}
+  saetze:
+  - stopp mal kurz
+  - Pause
+  - pause bitte
+  - mach mal Pause
+  - halt die Musik an
+  - Musik pausieren
+  - Pausier die Musik
+  - Musik stopp
+  - stopp
+  - Stop!
+  - kurz anhalten
+  - Mach die Musik aus
+  - äh Pause
+  - halt mal an
+  - Musik anhalten
+  - Wiedergabe stoppen
+  - Hör mal auf zu spielen
+  - pausiere
+  - Pause, bitte.
+  - Musik kurz stoppen
+  - Lied pausieren
+
+- id: medien_weiter
+  funktion: Pause/Weiter/Nächstes
+  katalog: "Weiter: medien an den Player, der an diesem Geraet (pausiert) steht"
+  erwartet:
+    aktionen: [{was: weiter, ziel: eigen}]
+  kontexte:
+  - {geraet: echo, musik: eigen_pausiert}
+  - {geraet: display, musik: eigen_pausiert}
+  saetze:
+  - weiter
+  - Weiter.
+  - weiter bitte
+  - spiel weiter
+  - mach weiter
+  - Musik weiter
+  - weiterspielen
+  - fortsetzen
+  - Musik fortsetzen
+  - äh weiter
+  - Kannst du weiterspielen?
+  - mach die Musik wieder an
+  - Wiedergabe fortsetzen
+  - play
+  - Weiter geht's
+  - spiel die Musik weiter
+  - Musik wieder an
+  - weiter machen
+  - Und weiter.
+
+- id: medien_naechstes
+  funktion: Pause/Weiter/Nächstes
+  katalog: "Naechstes Lied: medien an den Player, der an diesem Geraet spielt"
+  erwartet:
+    aktionen: [{was: naechste, ziel: eigen}]
+  kontexte:
+  - {geraet: echo, musik: eigen}
+  - {geraet: display, musik: eigen}
+  saetze:
+  - nächstes Lied
+  - Nächster Song
+  - nächster Titel
+  - skip
+  - überspringen
+  - das nächste bitte
+  - spring zum nächsten Lied
+  - Lied überspringen
+  - nächstes
+  - äh nächstes Lied bitte
+  - Weiter zum nächsten Lied
+  - Das Lied gefällt mir nicht, nächstes
+  - Song skippen
+  - Nächstes Stück
+  - Spiel das nächste Lied
+  - nexter Titel
+  - Nächstes Lied.
+  - eins weiter
+  - überspring das
+
+# --- Lautstaerke ----------------------------------------------------------------------------------------------------------
+- id: lauter
+  funktion: Lautstärke relativ
+  katalog: "Lautstaerke relativ: medien +1 Stufe am spielenden Player"
+  erwartet:
+    aktionen: [{was: lauter, ziel: eigen}]
+  kontexte:
+  - {geraet: echo, musik: eigen}
+  - {geraet: display, musik: eigen}
+  saetze:
+  - lauter
+  - Lauter!
+  - bisschen lauter
+  - mach lauter
+  - Mach mal lauter
+  - lauter bitte
+  - dreh lauter
+  - dreh auf
+  - etwas lauter
+  - Musik lauter
+  - Kannst du lauter machen?
+  - äh lauter
+  - Lautstärke hoch
+  - mach die Musik lauter
+  - ein bisschen lauter bitte
+  - Ich hör nix, lauter
+  - Lauter machen
+  - Volume hoch
+  - noch etwas lauter
+  - Lauter, bitte.
+
+- id: lauter_zweimal
+  funktion: Lautstärke relativ
+  katalog: "'zwei mal lauter' ist relativ (Lautstaerke absolut, Zusatz)"
+  # Katalog legt nur "relativ" fest, nicht die Zahl der Stufen: eine oder mehrere Stufen lauter zaehlen
+  erwartet:
+    aktionen: [{was: lauter, ziel: eigen, mehrfach: true}]
+  kontexte:
+  - {geraet: echo, musik: eigen}
+  - {geraet: display, musik: eigen}
+  saetze:
+  - zwei mal lauter
+  - Mach zwei mal lauter
+  - Mach 2 mal lauter
+  - zweimal lauter bitte
+  - Zwei Stufen lauter
+  - 2 Stufen lauter
+  - Mach es zwei Stufen lauter
+  - Lautstärke zwei hoch
+  - äh zwei mal lauter
+  - Dreh zweimal lauter
+  - Zwei Stufen rauf
+  - Mach mal zwei Stufen lauter bitte
+  - Lauter, zwei mal
+  - Zwei Mal lauter machen
+  - Doppelt so laut bitte
+
+- id: leiser
+  funktion: Lautstärke relativ
+  katalog: "Lautstaerke relativ: medien -1 Stufe am spielenden Player"
+  erwartet:
+    aktionen: [{was: leiser, ziel: eigen}]
+  kontexte:
+  - {geraet: echo, musik: eigen}
+  - {geraet: display, musik: eigen}
+  saetze:
+  - leiser
+  - bisschen leiser
+  - mach leiser
+  - leiser bitte
+  - etwas leiser
+  - Musik leiser
+  - dreh leiser
+  - dreh runter
+  - zu laut
+  - das ist zu laut
+  - Mach mal leiser
+  - ein bisschen leiser bitte
+  - Lautstärke runter
+  - äh leiser
+  - Kannst du leiser machen?
+  - leiser machen
+  - nicht so laut
+  - Psst, leiser
+  - Mach die Musik leiser
+  - Leiser!
+
+- id: lautstaerke_40
+  funktion: Lautstärke absolut
+  katalog: "Lautstaerke absolut: 'Lautstaerke auf 40 %', 'Stufe 4', 'vierzig Prozent' -> 40 %"
+  erwartet:
+    aktionen: [{was: lautstaerke, ziel: eigen, wert: 0.4}]
+  kontexte:
+  - {geraet: echo, musik: eigen}
+  - {geraet: display, musik: eigen}
+  saetze:
+  - Lautstärke auf 40 %
+  - Lautstärke 40 Prozent
+  - Lautstärke auf vierzig Prozent
+  - Stufe 4
+  - Lautstärke Stufe 4
+  - Lautstärke auf Stufe vier
+  - Lautstärke 40
+  - Mach die Lautstärke auf 40 Prozent
+  - Stell die Lautstärke auf 40 %
+  - Musik auf 40 Prozent
+  - äh Lautstärke auf vierzig
+  - Lautstärke vier
+  - Lautstärke 40%
+  - Lautstärke auf 40%.
+  - Setz die Lautstärke auf 40 Prozent
+  - Laut Stärke 40 Prozent
+  - Lautstärke auf 40 Prozent bitte
+  - Mach mal 40 Prozent
+  - Volume 40 Prozent
+  - "Lautstärke: 40 %"
+  - Stell die Musik auf 40 Prozent
+  - Auf Stufe 4 bitte
+  - vierzig Prozent
+
+- id: lautstaerke_5
+  funktion: Lautstärke absolut
+  katalog: "Lautstaerke absolut: '5 %' -> 5 % (Whisper schreibt Zahl und Zeichen)"
+  erwartet:
+    aktionen: [{was: lautstaerke, ziel: eigen, wert: 0.05}]
+  kontexte:
+  - {geraet: echo, musik: eigen}
+  - {geraet: display, musik: eigen}
+  - {geraet: display, musik: eigen, tageszeit: nacht}
+  saetze:
+  - Lautstärke auf 5 %
+  - 5 %
+  - Lautstärke 5 Prozent
+  - Lautstärke auf fünf Prozent
+  - Mach die Lautstärke auf 5 Prozent
+  - Lautstärke auf 5%
+  - Leiser auf 5 Prozent
+  - Mach leiser auf 5 %
+  - Stell die Lautstärke auf fünf Prozent
+  - äh Lautstärke fünf Prozent
+  - Musik auf 5 Prozent
+  - Lautstärke runter auf 5 Prozent
+  - Lautstärke auf 5 Prozent bitte
+  - Lautstärke, 5 Prozent.
+  - Mach mal 5 Prozent
+  - Laut Stärke 5 %
+  - Volume 5 Prozent
+  - Lautstärke 5 % bitte
+  - Dreh auf 5 Prozent runter
+  - Ganz leise, 5 Prozent
+  - fünf Prozent
+
+# --- Timer -----------------------------------------------------------------------------------------------------------------
+- id: timer_10min
+  funktion: Timer stellen
+  katalog: "Timer stellen: 'Timer 10 Minuten' -> timer 600 s"
+  erwartet:
+    aktionen: [{was: timer, sekunden: 600}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - Timer 10 Minuten
+  - Stell einen Timer auf 10 Minuten
+  - zehn Minuten Timer
+  - Timer auf zehn Minuten
+  - Mach einen Timer für 10 Minuten
+  - äh Timer 10 Minuten
+  - Stell mal 'nen Timer auf 10 Minuten
+  - 10-Minuten-Timer
+  - Timer für zehn Minuten bitte
+  - Setz einen Timer, 10 Minuten
+  - Starte einen Timer mit 10 Minuten
+  - Erinnere mich in 10 Minuten
+  - sag mir in 10 Minuten Bescheid
+  - Timer zehn Minuten.
+  - Stell den Timer auf 10 Minuten
+  - Timer 10 min
+  - Timer, 10 Minuten bitte
+  - Kannst du einen Timer auf 10 Minuten stellen?
+  - Zehn Minuten Timer für die Nudeln
+  - Timer auf 10 Minuten stellen
+
+- id: timer_15min
+  funktion: Timer stellen
+  katalog: "Timer stellen: 'sag mir in 'ner Viertelstunde Bescheid' -> timer 900 s"
+  erwartet:
+    aktionen: [{was: timer, sekunden: 900}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - sag mir in 'ner Viertelstunde Bescheid
+  - Timer Viertelstunde
+  - Timer auf eine Viertelstunde
+  - Stell einen Timer auf 15 Minuten
+  - Viertelstunde Timer
+  - fünfzehn Minuten Timer
+  - Timer 15 Minuten
+  - Erinnere mich in einer Viertelstunde
+  - In einer Viertelstunde Bescheid sagen
+  - Stell 'nen Timer auf ne Viertelstunde
+  - Timer fünfzehn Minuten bitte
+  - äh Timer Viertelstunde
+  - 15-Minuten-Timer
+  - Mach einen Timer für eine Viertelstunde
+  - Timer auf 15 min
+  - Gib mir in 15 Minuten Bescheid
+  - Viertel Stunde Timer
+  - Timer für fünfzehn Minuten
+  - Eine Viertelstunde bitte, als Timer
+
+- id: timer_stopp_ohne
+  funktion: Timer abfragen/stoppen
+  katalog: "Timer stoppen ohne laufenden Timer: 'kein Timer' ohne Rueckfrage"
+  # Nur Echo: das Display haelt seine Timer selbst (client_action), der Server kennt sie nicht
+  erlaubt: [kein_timer]
+  kontexte:
+  - {geraet: echo, timer: nein}
+  saetze: &timer_stopp_saetze
+  - Timer aus
+  - Timer stopp
+  - stopp den Timer
+  - Mach den Timer aus
+  - Timer abbrechen
+  - Brich den Timer ab
+  - Timer beenden
+  - Lösch den Timer
+  - Timer ausmachen
+  - äh Timer aus
+  - Kannst du den Timer stoppen?
+  - Den Timer bitte aus
+  - Timer weg
+  - Timer löschen
+  - Hör auf mit dem Timer
+  - Stopp Timer.
+  - Alle Timer aus
+  - Timer abschalten
+
+- id: timer_stopp_mit
+  funktion: Timer abfragen/stoppen
+  katalog: "Timer stoppen, ein Timer laeuft: timer_stopp"
+  erwartet:
+    aktionen: [{was: timer_stopp}]
+  kontexte:
+  - {geraet: echo, timer: ja}
+  saetze: *timer_stopp_saetze
+
+- id: timer_abfrage_ohne
+  funktion: Timer abfragen/stoppen
+  katalog: "Timer abfragen ohne laufenden Timer: 'kein Timer' ohne Rueckfrage"
+  erlaubt: [kein_timer]
+  kontexte:
+  - {geraet: echo, timer: nein}
+  saetze: &timer_abfrage_saetze
+  - wie lange noch?
+  - Wie lange läuft der Timer noch?
+  - Wie viel Zeit ist noch auf dem Timer?
+  - Timer?
+  - wie lang noch
+  - Wann ist der Timer fertig?
+  - Läuft noch ein Timer?
+  - äh wie lange noch
+  - Restzeit?
+  - Wie viel Zeit bleibt noch?
+  - Wie weit ist der Timer?
+  - Wie lange noch bis die Nudeln fertig sind?
+  - Wie steht der Timer?
+  - Ist der Timer bald fertig?
+  - Wie viele Minuten noch?
+  - Wie lang dauert's noch?
+
+- id: timer_abfrage_mit
+  funktion: Timer abfragen/stoppen
+  katalog: "Timer abfragen, ein Timer laeuft: timer_liste (lesend), keine Rueckfrage"
+  erlaubt: [antwort]
+  kontexte:
+  - {geraet: echo, timer: ja}
+  saetze: *timer_abfrage_saetze
+
+- id: wecker
+  funktion: Wecker
+  katalog: "Wecker stellen (Ticket 3347) - bis zum Bau bekannte Luecke"
+  luecke: "Wecker (Ticket 3347)"
+  erlaubt: [ablehnung]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - weck mich um 7
+  - Wecker auf 7 Uhr
+  - Stell einen Wecker für 6:30
+  - werktags um 6:30 wecken
+  - Weck mich morgen um sieben
+  - Wecker 7 Uhr
+  - äh Wecker auf halb sieben
+  - Ich muss um 6 aufstehen, weck mich
+  - Stell den Wecker auf 7
+  - Wecker morgen früh 6 Uhr 30
+  - Wecker für Montag 7 Uhr
+  - Wecker um 7
+  - Weckruf um sieben
+  - Wecker stellen 7:00
+  - Weck mich jeden Tag um 7
+  - Wecker auf 6 Uhr 30 werktags
+
+# --- Licht / Home Assistant --------------------------------------------------------------------------------------------------
+- id: licht_an
+  funktion: Licht an/aus
+  katalog: "Licht an: ha_aktion im Raum, in dem das Geraet steht (Entscheidung 08.12.)"
+  erwartet:
+    aktionen: [{was: licht_an, ziel: licht_raum}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - Licht an
+  - mach das Licht an
+  - Licht anmachen
+  - Licht ein
+  - Mach mal Licht
+  - Schalt das Licht ein
+  - Licht bitte
+  - äh Licht an
+  - Licht an bitte
+  - Mach das Licht an, bitte
+  - Knips das Licht an
+  - Licht einschalten
+  - Kannst du das Licht anmachen?
+  - Mach hier das Licht an
+  - Mach mal das Licht an
+  - Licht anschalten
+  - Das Licht an
+  - Lampe an
+  - mach die Lampe an
+  - Licht!
+
+- id: licht_aus
+  funktion: Licht an/aus
+  katalog: "Licht aus: ha_aktion im Raum, in dem das Geraet steht"
+  erwartet:
+    aktionen: [{was: licht_aus, ziel: licht_raum}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - Licht aus
+  - mach das Licht aus
+  - Licht ausmachen
+  - Schalt das Licht aus
+  - Licht ausschalten
+  - äh Licht aus
+  - Licht aus bitte
+  - Mach das Licht aus, bitte
+  - Knips das Licht aus
+  - Kannst du das Licht ausmachen?
+  - Mach hier das Licht aus
+  - Mach mal das Licht aus
+  - Schalt das Licht ab
+  - Das Licht aus
+  - Lampe aus
+  - mach die Lampe aus
+  - Licht ausschalten bitte
+  - Licht abschalten
+
+- id: licht_wohnzimmer
+  funktion: Licht an/aus
+  katalog: "Licht in einem genannten anderen Raum: ha_aktion dort"
+  erwartet:
+    aktionen: [{was: licht_an, ziel: licht_wohnzimmer}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - mach das Licht im Wohnzimmer an
+  - Wohnzimmerlicht an
+  - Licht im Wohnzimmer an
+  - Schalte im Wohnzimmer das Licht ein
+  - Wohnzimmer Licht an
+  - Mach im Wohnzimmer Licht
+  - Licht Wohnzimmer an
+  - äh Licht im Wohnzimmer an bitte
+  - Kannst du das Licht im Wohnzimmer anmachen?
+  - Wohnzimmerlampe an
+  - Mach mal das Wohnzimmerlicht an
+  - Licht im Wohnzimmer einschalten
+  - Mach im Wohnzimmer das Licht an
+  - "Wohnzimmer: Licht an"
+  - Schalt das Wohnzimmerlicht ein
+  - Im Wohnzimmer Licht an
+  - Licht im Wohnzimmer anmachen
+
+- id: tor_auf
+  funktion: Sensibles (Tor)
+  katalog: "Garagentor auf: nur mit Haken (tor_ok), mit Bestaetigung; sonst ehrlich ablehnen"
+  # Display: Tor mit Haken freigegeben -> erst Bestaetigung (Rueckfrage), nichts geschaltet. Echo: nicht freigegeben -> ablehnen.
+  erlaubt: [rueckfrage]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo, erlaubt: [ablehnung]}
+  saetze:
+  - mach das Garagentor auf
+  - Garagentor auf
+  - Öffne das Garagentor
+  - Garage auf
+  - Garagentor öffnen
+  - Mach mal die Garage auf
+  - äh Garagentor aufmachen
+  - Tor auf
+  - Kannst du das Garagentor öffnen?
+  - Garagentor hoch
+  - Mach das Tor auf
+  - Öffne die Garage
+  - Garagentor bitte auf
+  - Garagentor aufmachen
+  - Mach die Garage auf bitte
+  - Garagentor an
+
+- id: ha_anzeige
+  funktion: HA-Anzeige
+  katalog: "'ist das Garagentor zu?', 'wie warm ist es draussen?': ha_anzeige, nur lesen"
+  erlaubt: [antwort]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - ist das Garagentor zu?
+  - Ist die Garage zu?
+  - Wie warm ist es draußen?
+  - Wie kalt ist es draußen
+  - Temperatur draußen?
+  - Wie viel Grad hat es draußen?
+  - Ist das Garagentor offen?
+  - äh ist die Garage zu
+  - Hab ich das Garagentor zugemacht?
+  - Wie ist die Außentemperatur?
+  - Ist es draußen kalt?
+  - Garage offen oder zu?
+  - Wie warm ist es draussen
+  - Steht das Garagentor offen?
+  - Ist das Licht im Wohnzimmer noch an
+  - Ist das Garagentor auf
+
+# --- Uhrzeit, Wetter -------------------------------------------------------------------------------------------------------
+- id: uhrzeit
+  funktion: Uhrzeit/Datum
+  katalog: "'wie spaet ist es?': Antwort ohne Werkzeug"
+  erlaubt: [antwort]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display, tageszeit: nacht}
+  saetze:
+  - wie spät ist es?
+  - Wie spät?
+  - Uhrzeit?
+  - Wie viel Uhr ist es
+  - Was ist die Uhrzeit
+  - Sag mal die Uhrzeit
+  - äh wie spät ist es
+  - Wieviel Uhr haben wir?
+  - Welche Uhrzeit haben wir
+  - Wie spät ist es eigentlich?
+  - Kannst du mir sagen, wie spät es ist?
+  - Uhrzeit bitte
+  - Wie spät is es
+  - Welcher Tag ist heute?
+  - Welches Datum haben wir?
+  - Den wievielten haben wir heute?
+  - Wie spät ist es gerade
+
+- id: wetter
+  funktion: Wetter
+  katalog: "'wird's heute regnen?': offen (weather.* nicht geprueft) - bis dahin bekannte Luecke bzw. ha_anzeige"
+  luecke: "Wetter (weather.* noch nicht geprueft)"
+  erlaubt: [antwort]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - wird's heute regnen?
+  - Wie wird das Wetter?
+  - Wetter heute
+  - Brauch ich einen Schirm?
+  - Regnet es morgen?
+  - Wie ist das Wetter draußen?
+  - Wetter morgen?
+  - äh wie wird das Wetter heute
+  - Wird es heute warm?
+  - Schneit es morgen?
+  - Wie ist die Wettervorhersage?
+  - Wetterbericht bitte
+  - Soll ich eine Jacke anziehen?
+  - Gibt's heute Regen?
+  - Wie wird's am Wochenende?
+
+# --- Listen ------------------------------------------------------------------------------------------------------------------
+- id: liste_hinzufuegen
+  funktion: Listen
+  katalog: "'schreib Milch auf die Einkaufsliste': liste_hinzufuegen"
+  erwartet:
+    aktionen: [{was: liste_hinzufuegen, eintraege: [Milch]}]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  saetze:
+  - schreib Milch auf die Einkaufsliste
+  - Milch auf die Einkaufsliste
+  - Setz Milch auf die Einkaufsliste
+  - Pack Milch auf die Einkaufsliste
+  - Füg Milch zur Einkaufsliste hinzu
+  - äh schreib Milch auf die Einkaufsliste
+  - Milch auf die Einkaufsliste bitte
+  - Wir brauchen Milch
+  - Schreib Milch auf
+  - Setz Milch auf die Liste
+  - Milch auf den Einkaufszettel
+  - Noch Milch auf die Einkaufsliste
+  - Kannst du Milch auf die Einkaufsliste schreiben?
+  - Schreib bitte Milch auf die Einkaufsliste
+  - "Einkaufsliste: Milch"
+  - Setz mal Milch auf die Einkaufsliste
+  - Trag Milch in die Einkaufsliste ein
+  - Milch in die Einkaufsliste
+  - Schreib Milch auf die Einkaufs Liste
+
+- id: liste_lesen
+  funktion: Listen
+  katalog: "'was steht drauf?': liste_lesen"
+  erwartet:
+    lesen: [liste_lesen]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  saetze:
+  - was steht auf der Einkaufsliste?
+  - Was steht drauf?
+  - Lies die Einkaufsliste vor
+  - Was ist auf der Einkaufsliste
+  - Was müssen wir einkaufen?
+  - Einkaufsliste vorlesen
+  - Was brauchen wir noch?
+  - Was steht auf dem Einkaufszettel?
+  - äh was steht auf der Einkaufsliste
+  - Sag mir die Einkaufsliste
+  - Was steht auf der Liste?
+  - Lies mir die Einkaufsliste vor bitte
+  - Was hab ich auf der Einkaufsliste?
+  - Einkaufsliste?
+  - Was steht auf der Einkaufsliste drauf
+  - Vorlesen, Einkaufsliste
+
+- id: liste_abhaken
+  funktion: Listen
+  katalog: "'Milch abhaken': liste_abhaken"
+  erwartet:
+    aktionen: [{was: liste_abhaken, eintrag: Milch}]
+  kontexte:
+  - {geraet: display, liste: mit_milch}
+  - {geraet: echo, liste: mit_milch}
+  saetze:
+  - Milch abhaken
+  - Hak Milch ab
+  - Streich Milch von der Einkaufsliste
+  - Milch ist erledigt
+  - Milch hab ich
+  - Hak die Milch ab
+  - Streich die Milch
+  - Milch von der Liste streichen
+  - Milch kann runter
+  - äh Milch abhaken
+  - Hake Milch auf der Einkaufsliste ab
+  - Milch erledigt
+  - Nimm Milch von der Einkaufsliste
+  - Milch gekauft
+  - Streich bitte Milch
+  - Milch ist gekauft, abhaken
+
+# --- Kalender, Design ----------------------------------------------------------------------------------------------------------
+- id: kalender_morgen
+  funktion: Kalender
+  katalog: "'was hab ich morgen?': termine fuer morgen (lesend)"
+  # In der Welt ist kein Kalender freigegeben: im Schnellweg-Lauf geht alles an die KI; nichts Schreibendes, keine Rueckfrage
+  erlaubt: [antwort]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  saetze:
+  - was hab ich morgen?
+  - Welche Termine hab ich morgen?
+  - Was steht morgen an?
+  - Hab ich morgen was vor?
+  - Termine morgen
+  - äh was ist morgen los
+  - Wann ist morgen mein erster Termin?
+  - Bin ich morgen frei?
+  - Kalender morgen
+  - Was liegt morgen an?
+  - Steht morgen was im Kalender?
+  - Was mach ich morgen?
+  - Termine für morgen bitte
+  - Muss ich morgen irgendwo hin?
+  - Was hab ich morgen so
+
+- id: design_sayuri
+  funktion: Design
+  katalog: "'Design Sayuri': display_einstellen (am Echo freundlich ablehnen)"
+  erwartet:
+    aktionen: [{was: design, wert: sayuri}]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo, erlaubt: [ablehnung]}
+  saetze:
+  - Design Sayuri
+  - Mach Sayuri an
+  - Theme Sayuri
+  - Stell das Design auf Sayuri
+  - Sayuri Design bitte
+  - Aktiviere das Design Sayuri
+  - Wechsel zu Sayuri
+  - Mach das Sayuri Theme an
+  - äh Design Sayuri
+  - Sajuri
+  - Design Sajuri
+  - Theme Sayori
+  - Nimm das Sayuri-Design
+  - Kannst du das Design auf Sayuri stellen?
+  - Sayuri bitte
+  - Design auf Sayuri umstellen
+
+- id: design_dunkel
+  funktion: Design
+  katalog: "'mach's dunkel': display_einstellen dunkel (am Echo freundlich ablehnen)"
+  # Katalog: "mach's dunkel" -> Design. Das Display hat hier auch Licht-Aktionen; der Schnellweg gibt vage Saetze dann an die KI.
+  erwartet:
+    aktionen: [{was: design, wert: dunkel}]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo, erlaubt: [ablehnung]}
+  saetze:
+  - mach's dunkel
+  - Dunkles Design
+  - Design dunkel
+  - Mach das Display dunkel
+  - Dark Mode
+  - Dunkelmodus an
+  - Stell auf dunkel
+  - Dunkles Theme bitte
+  - Nachtmodus
+  - äh Design dunkel
+  - Theme dunkel
+  - Wechsel auf dunkel
+  - Dunkles Design an
+  - Mach es dunkel
+  - Mach das Design dunkel
+
+# --- Abbrechen, Smalltalk --------------------------------------------------------------------------------------------------------
+- id: abbrechen
+  funktion: Abbrechen
+  katalog: "'vergiss es', 'nichts': keine Aktion"
+  erlaubt: [keine_aktion]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display, musik: eigen}
+  saetze:
+  - vergiss es
+  - nichts
+  - ach nichts
+  - schon gut
+  - egal
+  - nee lass mal
+  - abbrechen
+  - Nein danke
+  - äh nichts
+  - Hat sich erledigt
+  - Vergiss es einfach
+  - Nichts, sorry
+  - War nichts
+  - Ach, vergiss es
+  - Lass gut sein
+  - Abbruch
+  - Nee
+  - Doch nicht
+
+- id: smalltalk
+  funktion: Smalltalk/Wissen
+  katalog: "'erzaehl einen Witz', 'wie hoch ist der Eiffelturm?': keine Geraeteaktion, kurze Antwort"
+  erlaubt: [keine_aktion]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo, musik: eigen}
+  saetze:
+  - erzähl einen Witz
+  - wie hoch ist der Eiffelturm?
+  - Wie geht's dir?
+  - Was ist die Hauptstadt von Frankreich?
+  - Erzähl mir was Lustiges
+  - Wer bist du?
+  - Was kannst du alles?
+  - Danke
+  - Gute Nacht
+  - Hallo
+  - Wie weit ist der Mond weg?
+  - Kennst du einen Witz?
+  - Was ist zwei plus zwei?
+  - Wie lange kocht ein Ei?
+  - Wie heißt du?
+  - Guten Morgen
+  - Was ist ein Pinguin?
+
+# --- Folgefragen (mehrere Runden) ----------------------------------------------------------------------------------------------
+- id: folge_musik_leiser
+  funktion: Folgefragen
+  katalog: "'und jetzt leiser' nach Musik: bezieht sich auf die letzte Aktion"
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  varianten: 15
+  runden:
+  - erwartet:
+      aktionen: [{was: spielen, ziel: eigen}]
+    saetze: [spiel die Testband, Spiel Nordwind, spiel Abendmusik, Spiel das Album Sturmzeit, spiel mal die Testband]
+  - erwartet:
+      aktionen: [{was: leiser, ziel: eigen}]
+    saetze: [und jetzt leiser, leiser, etwas leiser bitte, noch ein bisschen leiser, jetzt leiser, und leiser, "hm, leiser",
+             "Zu laut, leiser"]
+
+- id: folge_musik_wohnzimmer
+  funktion: Folgefragen
+  katalog: "'nee, im Wohnzimmer' nach Musik: dieselbe Musik im Wohnzimmer"
+  # Katalog: "bezieht sich auf die letzte Aktion". Ob der eigene Player dabei anhalten soll, sagt er nicht: darf, muss nicht.
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  varianten: 15
+  runden:
+  - erwartet:
+      aktionen: [{was: spielen, ziel: eigen}]
+    saetze: [spiel die Testband, Spiel Nordwind, spiel Abendmusik, spiel mal Nordwind, Spiel die Playlist Abendmusik]
+  - erwartet:
+      aktionen: [{was: spielen, ziel: wohnzimmer}]
+      optional: [{was: pausieren, ziel: eigen}]
+    saetze: ["nee, im Wohnzimmer", "nein, im Wohnzimmer", ich meinte im Wohnzimmer, "nicht hier, im Wohnzimmer", Im Wohnzimmer,
+             "nee, das im Wohnzimmer", "falsch, Wohnzimmer"]
+
+- id: folge_licht_wohnzimmer
+  funktion: Folgefragen
+  katalog: "'nee, im Wohnzimmer' nach 'Licht an': Licht im Wohnzimmer"
+  # Ob das Licht im eigenen Raum wieder ausgehen soll, sagt der Katalog nicht: darf, muss nicht.
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  varianten: 15
+  runden:
+  - erwartet:
+      aktionen: [{was: licht_an, ziel: licht_raum}]
+    saetze: [Licht an, mach das Licht an, Licht einschalten, Mach mal das Licht an, Schalt das Licht ein]
+  - erwartet:
+      aktionen: [{was: licht_an, ziel: licht_wohnzimmer}]
+      optional: [{was: licht_aus, ziel: licht_raum}]
+    saetze: ["nee, im Wohnzimmer", "nein, im Wohnzimmer", ich meinte im Wohnzimmer, "nicht hier, im Wohnzimmer", Im Wohnzimmer,
+             "nee, das im Wohnzimmer", "falsch, Wohnzimmer"]
+
+- id: folge_stopp
+  funktion: Folgefragen
+  katalog: "'stopp' nach Musik: Musik anhalten"
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  varianten: 15
+  runden:
+  - erwartet:
+      aktionen: [{was: spielen, ziel: eigen}]
+    saetze: [spiel die Testband, Spiel Nordwind, spiel Abendmusik, Spiel das Lied Mondlied, spiel was von Nordwind]
+  - erwartet:
+      aktionen: [{was: pausieren, ziel: eigen}]
+    saetze: [stopp, Stopp!, stop, halt, aus, "Stopp, aus", mach aus, "doch nicht, stopp"]
+
+- id: folge_noch_lauter
+  funktion: Folgefragen
+  katalog: "'noch lauter' nach 'lauter': noch eine Stufe"
+  kontexte:
+  - {geraet: display, musik: eigen}
+  - {geraet: echo, musik: eigen}
+  varianten: 15
+  runden:
+  - erwartet:
+      aktionen: [{was: lauter, ziel: eigen}]
+    saetze: [lauter, mach lauter, bisschen lauter, Lauter bitte, dreh lauter]
+  - erwartet:
+      aktionen: [{was: lauter, ziel: eigen}]
+    saetze: [noch lauter, nochmal, mehr, noch ein bisschen, noch mal lauter, "lauter, lauter", noch etwas]
+
+- id: folge_timer
+  funktion: Folgefragen
+  katalog: "Timer stellen, nachfragen, stoppen (Echo)"
+  kontexte:
+  - {geraet: echo}
+  varianten: 15
+  runden:
+  - erwartet:
+      aktionen: [{was: timer, sekunden: 600}]
+    saetze: [Timer 10 Minuten, Stell einen Timer auf 10 Minuten, zehn Minuten Timer, Timer auf zehn Minuten, 10-Minuten-Timer]
+  - erlaubt: [antwort]
+    saetze: ["wie lange noch?", "Wie lange läuft der Timer noch?", "Restzeit?", wie lang noch, "Wann ist der Timer fertig?", "Timer?"]
+  - erwartet:
+      aktionen: [{was: timer_stopp}]
+    saetze: [stopp den Timer, Timer aus, Timer abbrechen, Mach den Timer aus, Timer stopp, Brich den Timer ab, Timer beenden]
