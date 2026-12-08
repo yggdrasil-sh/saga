@@ -1400,6 +1400,9 @@ def part_design_http(l_ein):
     e = einst(did)
     ok(f"3236: Einstellungsseite merkt das bisherige ebenso (pergament, vorher sayuri) ({sp}, {e})",
        sp == 200 and e.get("theme") == "pergament" and e.get("theme_vorher") == "sayuri", e)
+    sp, dp, _, _ = call("PUT", f"/api/settings/raum/{did}/theme", A, {"theme": "pergament"})
+    ok(f"3236 Pruefung: PUT mit demselben Design laesst theme_vorher stehen, Antwort wie bisher ({sp}, {dp}, {einst(did)})",
+       sp == 200 and dp == {"theme": "pergament", "themes": list(raum_schnell.THEMES)} and einst(did) == e, (dp, einst(did)))
     s, d, _, _ = sprich(tok, "Nimm wieder das alte Design")
     e = einst(did)
     ok(f"3236: 'Nimm wieder das alte Design' -> Sayuri zurueck, vorher jetzt pergament ({d.get('sagen')}, {e})",

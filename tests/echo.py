@@ -853,6 +853,9 @@ def part_timer_schnell(did3):
     ok(f"Nebensaetze, Fragen, zwei Bitten -> KI ({falsch})", not falsch, [(x, er(x)) for x in falsch])
     ok("Display (Timer haelt es selbst): Schnellweg gibt den Satz an die KI",
        raum_ki.schnell_ausfuehren({"id": -5, "uid": A, "art": "display"}, er("Timer stopp"), {"aktionen": []}) is None)
+    ok("3236 Pruefung: vages 'Mach es dunkel' auf dem Echo -> KI (kein Design, eher Licht)",
+       er("Mach es dunkel").get("vage") is True
+       and raum_ki.schnell_ausfuehren({"id": did3, "uid": A, "art": "echo"}, er("Mach es dunkel"), {"aktionen": []}) is None)
     ant("POST", "/_reset", {})
     n_runden = 0
 

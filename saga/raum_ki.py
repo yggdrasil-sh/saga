@@ -2254,6 +2254,8 @@ def _theme_setzen(dev, absicht, st):
 
 def _theme_setzen_in(dev, absicht, st):
     if dev.get("art") == "echo":
+        if absicht.get("vage"):                 # "Mach es dunkel" ohne Bildschirm meint nie das Design (eher Licht): an die KI
+            return None
         return t("Das geht nur auf einem Display."), "theme", {"fehler": "kein_bildschirm"}
     namen = design_namen()
     th, vorher = absicht.get("theme"), absicht.get("vorher") is True
