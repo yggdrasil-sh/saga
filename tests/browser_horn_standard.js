@@ -1,3 +1,4 @@
+// treiber: horn_standard.py
 // 2.6 (Bugs-DB 2263): Gjallarhorn ist nicht mehr "Experimentell" - weder in Web noch im Admin eine Marke, ein Kasten oder
 // der Satz "getestet mit bis zu 4". (2.5, Vorgabe 10.11.: vorher ruhige Marke im Kopf, Satz in der Teilnehmerliste, Marke
 // und Kasten im Admin.) Frueher browser_horn_experimentell.js (2440). Laeuft aus tests/horn_standard.py (Admin-Cookie,

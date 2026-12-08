@@ -1,3 +1,4 @@
+// treiber: anrufe_horn_web.py
 // Browser-Ende-zu-Ende Gjallarhorn P5 (voller Web-Client, static/calls.js + static/horn.js): Gruppenanruf mit 6 Personen
 // ueber Knoten, Frame-E2E saga-horn/v1. Laeuft aus tests/anrufe_horn_web.py (eigene Instanz mit saga-media, eingebautem
 // Knoten "localhost" und zweitem Knoten-Prozess NODE_B), geht aber auch allein:

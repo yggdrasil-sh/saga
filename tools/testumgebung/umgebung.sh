@@ -100,6 +100,21 @@ lauf() {
   # 2925: Reihen, die die LDAP-/OIDC-Attrappen brauchen, laufen auch bei Art server als sso (sonst nur FAIL ohne Aussage)
   case $ART:$(basename $F) in server:sso_ldap.py|server:avatare.py) echo "Art sso statt server ($(basename $F) braucht LDAP/OIDC)"; ART=sso ;; esac
   [ "$SLOT" -ge 0 ] 2>/dev/null && [ "$SLOT" -le 8 ] || { echo "Slot 0..8 (Ports 9001+10*slot ... +9)"; exit 2; }
+  # 3298: Treiber und Laborreihen (Kopfzeile "// treiber: <aufrufende Reihe>" bzw. "// labor: <Grund>", in .py "# ...") laufen nicht
+  # allein: sie werden von einer anderen Reihe gestartet (Treiber) oder brauchen etwas ausserhalb der Umgebung (Labor). Der Lauf
+  # meldet das klar (rc=0, skip=1, Art treiber/labor) statt mit rc=2 "SAGA_BASE ... setzen" rot zu werden. Erzwingen: UMG_TREIBER=1.
+  local TFP=$WT/tests/$F KIND
+  case $F in /*) TFP=$F;; esac
+  KIND=$(grep -a -m1 -E '^(//|#) (treiber|labor):' "$TFP" 2>/dev/null | sed -E 's#^(//|\#) (treiber|labor): *#\2\t#')
+  if [ -n "$KIND" ] && [ "${UMG_TREIBER:-0}" != 1 ]; then
+    local W=${KIND%%$'\t'*} WHY=${KIND#*$'\t'} NM=$(basename $F)${TAG:+.$TAG} LG
+    LG=$UMG/log/$SLOT/$NM.log; mkdir -p $UMG/log/$SLOT
+    case $W in treiber) echo "SKIP $(basename $F): TREIBER, uebersprungen - wird von $WHY gestartet (UMG_TREIBER=1 erzwingt den Lauf)" ;;
+               *) echo "SKIP $(basename $F): LABORREIHE, uebersprungen - $WHY (UMG_TREIBER=1 erzwingt den Lauf)" ;; esac > $LG
+    cat $LG
+    printf '%s\t%s\t%s\trc=0\tok=0\tfail=0\tskip=1\ttb=-\t0s\t%s\t%s\n' "$NM" "$W" "$SLOT" "$(date +%T)" "$LG" | tee -a $UMG/ergebnis.tsv
+    return 0
+  fi
   local NS=$UMG_NS$SLOT NAME=$(basename $F)${TAG:+.$TAG}
   # Ein Slot = ein Lauf zur Zeit (Namensraum, DB, run/<slot> und Ports gehoeren dem Slot): Sperre je Namensraum, auch ueber
   # verschiedene UMG-Ordner hinweg. Faellt mit dem Lauf (auch bei Abbruch) - Reste raeumt der naechste Lauf auf.

@@ -1,3 +1,4 @@
+// treiber: a3_huelle.py
 // 2.5 A3 Huelle: Web-Anruf der Mac-Huelle ueber den Medien-Tunnel - Chromium mit Attrappe der Huellen-Bruecke. Laeuft aus
 // tests/a3_huelle.py (echte Kette nginx -> saga-media -> Knoten im Tunnel-Betrieb, Go-Stellvertreter e2e/wstunnel).
 // Die Attrappe spielt die Huelle: UA "SagaApp/…", window.sagaHostInfo mit Faehigkeit "tunnel", window.webkit.messageHandlers

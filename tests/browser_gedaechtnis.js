@@ -1,3 +1,4 @@
+// treiber: gedaechtnis_web.sh (Handlauf, nicht in der Testumgebung)
 // Saga 2.6 (Bugs-DB 2581) - Gedaechtnis im Web: Einstellungen > Konto > Gedaechtnis (static/gedaechtnis.js) und
 // Admin > KI-Assistent > Embeddings (templates/admin/ai.html, static/admin.js). Vertrag docs/MEMORY.md 1.1/1.2.
 // Geprueft: Bereich in der Navigation nach "Saga", Deep-Link ?settings=memory, Schalter aus/an, Datenbank binden und

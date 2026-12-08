@@ -1,3 +1,4 @@
+// treiber: admin_netz.py
 // Browser-Reihe Admin -> Netz (Saga 2.5, Bug-DB 1641). Laeuft aus tests/admin_netz.py (Testdaten: Partner B, Knoten-Attrappe,
 // Knoten des Partners, Clients je Grobklasse, laufender Anruf ueber den Knoten):
 //   SAGA_ADMIN=http://127.0.0.1:8394 SAGA_ADMIN_COOKIE=<hk_admin> NET_PEER=<host> NET_NODE=<name> SHOTS=<ordner> node tests/browser_admin_netz.js

@@ -1,3 +1,4 @@
+// treiber: b2_frames.py
 // 2.5 B2: Browser telefonieren ueber die Saga-Adresse (Rahmen-Weg saga-frames.1, Vertrag S12). Laeuft aus tests/b2_frames.py
 // (echte Kette nginx -> saga-media -> Knoten im Tunnel-Betrieb). Echte Saga-Oberflaeche, Kamera/Mikrofon-Attrappe (Farbe und
 // Tonhoehe je Person).

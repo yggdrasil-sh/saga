@@ -1,3 +1,4 @@
+// treiber: einport.py
 // Browser-Ende-zu-Ende "Ein Name, ein Port" (Saga 2.5): Saga und der eingebaute Knoten unter einem Namen und einem Port.
 // Laeuft aus tests/einport.py (eigene Instanz: saga-media mit SAGA_TLS=1, echter gjallarhorn), geht aber auch allein:
 //   SAGA_BASE=https://saga.einport.test:PORT SAGA_HOST_RULES='MAP saga.einport.test 127.0.0.1' SAGA_USERS=u1,u2,u3

@@ -1,3 +1,4 @@
+// treiber: horn_erweitern.py
 // Browser-Test der Admin-Seite "Anrufe" (Saga 2.5, Gjallarhorn P8, Konzept v2 §4.1). Laeuft aus tests/horn_erweitern.py:
 //   SAGA_ADMIN=http://127.0.0.1:8073 SAGA_ADMIN_COOKIE=<hk_admin> SHOTS=<ordner> [PLAYWRIGHT=...] node tests/browser_horn_admin.js
 // Geprueft: alle Abschnitte sichtbar, keine CSP-/Konsolenfehler, Handy-Breite ohne waagrechtes Scrollen, hell und dunkel,

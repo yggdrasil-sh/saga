@@ -1,3 +1,4 @@
+// treiber: anrufe_horn_web.py
 // 2.6 (Bugs-DB 2263, Schritt 2263-5): Knoten-Anruf mit 16 Teilnehmenden im Web und reservierte Signal-Typen. Laeuft aus
 // tests/anrufe_horn_web.py (Teil t2263; HORN_WEB_NUR=2263 nur dieser Teil): Python legt 15 Personen an (Attrappen ohne
 // Medien, Beitritt ueber die API), dieser Browser ist die 16. Person. Absprache ueber stdin/stdout, je eine Zeile:

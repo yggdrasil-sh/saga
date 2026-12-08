@@ -1,3 +1,4 @@
+# labor: braucht einen echten Node64-Container (podman) und N64_KEY_FILE, siehe Kopf
 """Bugs-DB 2026: Saga hinter Node64 (ipv64.net, PROXY64 als Reverse Proxy, TLS am Proxy) - Laborreihe.
 
 Baut auf tests/a3_tunnel.py auf (echtes saga-media, echter gjallarhorn, Tunnel-Betrieb des eingebauten Knotens), nur

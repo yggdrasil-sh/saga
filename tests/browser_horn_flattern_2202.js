@@ -1,3 +1,4 @@
+// treiber: horn_flattern_2202.py
 // Bugs-DB 2202 "Flattern unter CPU-Last": Browser-Teil der Reihe tests/horn_flattern_2202.py (zwei Knoten: horn-1 mit UDP
 // und der eingebaute Knoten im Tunnel-Betrieb). Echte Saga-Oberflaeche, Kamera/Mikrofon-Attrappe wie browser_b2_frames.js.
 // A und B: Chromium per "ip netns exec FL_NS" (netem-Jitter am veth); A in der cgroup FL_CG, nach dem Aufbau CPU-Last:

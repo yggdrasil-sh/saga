@@ -1,3 +1,4 @@
+// treiber: anrufe_horn_knoten.py
 // Gjallarhorn 2.5 (Befund klein-web P6): Sprechring fuer ein Geraet ohne Bild. Drei Personen ueber den Knoten (calls.horn_from
 // 3), C hat keine Kamera (getUserMedia mit Bild -> NotFoundError, Anruf nur mit Ton). Der Knoten reicht den Pegel der Quelle
 // (ssrc-audio-level) an jeden Empfaenger weiter; der Browser liest ihn per getSynchronizationSources (H.lvSeen) und zeigt

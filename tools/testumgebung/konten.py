@@ -72,6 +72,12 @@ def ck(u):
 out = {"CK": ck("hk-test-a"), "CK2": ck("hk-test-b"), "HANDLE1": core.local_ref("hk-test-a"), "HANDLE2": core.local_ref("hk-test-b"),
        "SAGA_USER": "um-anna", "SAGA_USER2": "um-ben", "SAGA_USER3": "um-cora", "SAGA_USER4": "um-dora",
        "SAGA_NAME2": NAMES[1][1], "SAGA_NAME3": NAMES[2][1], "SAGA_USERS": ",".join(u for u, _ in NAMES)}
+# 3298: Reihen ohne aufrufende Reihe, die eigene Konten/Handles aus der Umgebung lesen: U2/U3 = Handles von hk-test-b und
+# um-cora, CK3 = Sitzung von um-cora (zeile_titelbild_live, live_sperre_vormerk); SAGA_PEER/PEER2 = Anzeigenamen zum Einladen
+# (teilen_dialog); SAGA_OTHER/_NAME/_LOGIN = die andere Person (personen)
+out.update(U2=out["HANDLE2"], U3=core.local_ref("um-cora"), CK3=ck("um-cora"),
+           SAGA_PEER=NAMES[1][1], SAGA_PEER2=NAMES[2][1],
+           SAGA_OTHER=core.local_ref("um-ben"), SAGA_OTHER_NAME=NAMES[1][1], SAGA_OTHER_LOGIN="um-ben")
 if FS:
     out["SAGA_FS_USER"] = "w0-fs"
 for k in ("SAGA_PASS", "SAGA_PASS2", "SAGA_PASS3", "SAGA_PASS4"):

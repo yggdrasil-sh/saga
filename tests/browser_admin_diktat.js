@@ -1,3 +1,4 @@
+// treiber: kollegin_diktat.py
 // Browser-Reihe Admin -> KI-Assistent -> Diktat (Saga 2.6, Bugs-DB 2274 K-F). Laeuft aus tests/kollegin_diktat.py:
 //   SAGA_ADMIN=http://127.0.0.1:<port> SAGA_ADMIN_COOKIE=<hk_admin> SHOTS=<ordner> node tests/browser_admin_diktat.js
 // Geprueft: Seite laedt ohne Konsolenfehler, Abschnitt "Diktat" mit Proxy-Hinweis, Schluessel nie im Feld, Hinweis wie die
