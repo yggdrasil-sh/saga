@@ -605,6 +605,9 @@ def run():
         sv = services(n0)
         ok(f"Sprache {text!r} -> {dienst} ({d.get('sagen')})", s == 200 and d.get("sagen") == satz and len(sv) == 1 and sv[0][1].endswith("/" + dienst), (s, d, sv))
     # 3344: Lautstaerke auf einen Wert (Prozent, Stufe 0-10, Zahlwort), Begrenzung, Wert-Dienst volume_set
+    dtok_alt = dtok
+    did_d3, dtok = raum.anlegen(A, "Kueche d3", "Küche")            # Sprach-Limit 10 je Minute und Display: eigenes Display
+    set_einst(did_d3, {k: einst_of(did)[k] for k in ("ha_anzeigen", "ha_aktionen")})
     for text, pct in (("Lautstärke auf 40 Prozent", 40), ("Lautstärke 5", 50), ("Lautstärke auf Stufe vier", 40),
                       ("Mach leiser auf 30 %", 30), ("Lautstärke 150", 100)):
         n0 = len(CALLS)
@@ -618,6 +621,7 @@ def run():
     s, d, _ = sprich(dtok, "Stell einen Timer auf 40 Minuten")
     ok("Timer auf 40 Minuten bleibt Timer, kein volume_set", s == 200 and any(a_.get("art") == "timer" for a_ in d.get("client_actions") or [])
        and not [x for x in services(n0) if x[1].endswith("volume_set")], (s, d))
+    dtok = dtok_alt
     n0 = len(CALLS)
     s, d, _ = sprich(dtok, "pause the music", "en")
     ok(f"Sprache en 'pause the music': englische Antwort ({d.get('sagen')})", s == 200 and d.get("sagen") == "Musik is paused." and d.get("sprache") == "en"
