@@ -566,8 +566,8 @@ def start_report():
                   "zurueckgehalten und NICHT gesendet. Freigeben: python run.py sandbox freigeben - verwerfen: "
                   "python run.py sandbox verwerfen", file=sys.stderr, flush=True)
         return
-    print(f"sandbox: Ausgangskoerbe halten zurueck statt zu senden: Foederation ({n_peer} Instanz(en)), Push ({n_push} Abo(s)), "
-          f"Webhooks ({n_hook}); ohne Freigabe gesperrt: Kalender-Abgleich ({n_cal} Konto/Konten), KI, Backup-Ziele, Avatare, "
+    print(f"sandbox: Ausgangskoerbe halten zurueck statt zu senden: Foederation ({n_peer} Instanz(en)), Webhooks ({n_hook}); "
+          f"Push verworfen ({n_push} Abo(s)); ohne Freigabe gesperrt: Kalender-Abgleich ({n_cal} Konto/Konten), KI, Backup-Ziele, Avatare, "
           f"Websuche ... - schon zurueckgehalten: {held['fed']} Foederation, {held['webhook']} Webhook", file=sys.stderr, flush=True)
     if embed_blocked():
         print("sandbox: ACHTUNG Gedaechtnis: der Embedding-Dienst (z. B. bge-m3/Ollama) steht nicht in SAGA_SANDBOX_ALLOW - "
