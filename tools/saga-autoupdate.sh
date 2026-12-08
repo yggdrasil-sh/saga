@@ -28,7 +28,7 @@ NEW=$(docker image inspect -f '{{.Id}}' "$IMG")
 CID=$(docker compose ps -q saga </dev/null)
 CUR=$( [ -n "$CID" ] && docker inspect -f '{{.Image}}' "$CID" || echo none)
 BLOCK=".saga-autoupdate-blockiert"
-if [ "$NEW" = "$CUR" ]; then rm -f "$BLOCK"; exit 0; fi
+if [ "$NEW" = "$CUR" ]; then rm -f "$BLOCK" 2>/dev/null || true; exit 0; fi
 
 # Nach einer Verweigerung zeigt das lokale Tag auf das gerade gezogene aeltere Image: zurueck auf das laufende, damit ein
 # spaeteres "docker compose up -d" nicht doch herunterstuft. Fehler nur loggen.
@@ -56,7 +56,8 @@ if [ "$CUR" != none ] && [ "$ZURUECK" != 1 ]; then
   fi
 fi
 
-rm -f "$BLOCK"
+# Merkdatei nur fuers Log: laesst sie sich nicht loeschen (Ordner schreibgeschuetzt), darf das das Update nicht aufhalten (set -e)
+rm -f "$BLOCK" 2>/dev/null || true
 OLDV=$( [ -n "$CID" ] && docker exec "$CID" cat /app/VERSION 2>/dev/null || echo "?")
 docker compose up -d saga </dev/null >/dev/null 2>&1
 ok=0; for i in $(seq 1 60); do curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null && { ok=1; break; }; sleep 2; done

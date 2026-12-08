@@ -56,7 +56,7 @@ exit 0
 
 
 def fall(name, cur, new, curseq=None, newseq=None, ch="2", env="", nocont=False, pullfail=False, erwartet_wechsel=False,
-         log=None, gleich=False, tag=None, tagfail=False, block=None, erw_block=None, still=False):
+         log=None, gleich=False, tag=None, tagfail=False, block=None, erw_block=None, still=False, ro=False):
     t = tempfile.mkdtemp(prefix="autoupd-")
     try:
         b = os.path.join(t, "bin"); os.makedirs(b)
@@ -78,6 +78,7 @@ def fall(name, cur, new, curseq=None, newseq=None, ch="2", env="", nocont=False,
                        ("logger", '#!/bin/sh\necho "$*" >> "$T/logger.log"\n')):
             with open(os.path.join(b, n), "w") as f: f.write(txt)
             os.chmod(os.path.join(b, n), 0o755)
+        if ro: os.chmod(sd, 0o555)   # Saga-Ordner schreibgeschuetzt (als root wirkungslos - dann prueft der Fall nur den Normalweg)
         e = dict(os.environ, PATH=b + ":" + os.environ["PATH"], T=t)
         r = subprocess.run(SHELL_CMD + [SKRIPT, sd], env=e, capture_output=True, text=True, timeout=60)
         wechsel = os.path.exists(os.path.join(t, "up"))
@@ -89,6 +90,7 @@ def fall(name, cur, new, curseq=None, newseq=None, ch="2", env="", nocont=False,
         print(("ok   " if gut else "FAIL ") + name + ("" if gut else f"  (exit {r.returncode}, wechsel {wechsel}, log {lg!r}, tag {tl!r}, block {bl!r}, err {r.stderr!r})"))
         if not gut: fehler.append(name)
     finally:
+        if ro: os.chmod(os.path.join(t, "saga"), 0o755)
         shutil.rmtree(t, ignore_errors=True)
 
 
@@ -127,6 +129,11 @@ fall("SAGA_ERLAUBE_ZURUECK=1: Statusdatei weg", "sha:neu", "sha:alt", 101, 100, 
      erwartet_wechsel=True, erw_block="")
 fall("kein Unterschied mehr: Statusdatei weg", "sha:x", "sha:x", 100, 100, gleich=True, block="sha:alt", erw_block="")
 fall("Pull scheitert: Statusdatei bleibt", "sha:neu", "sha:alt", 101, 100, pullfail=True, block="sha:alt", erw_block="sha:alt")
+# Merkdatei laesst sich nicht schreiben/loeschen (Ordner schreibgeschuetzt): darf weder ein Update aufhalten noch abbrechen (set -e)
+fall("schreibgeschuetzt: Merkdatei steht, neueres Image wechselt trotzdem", "sha:alt", "sha:neu", 100, 101, block="sha:x", ro=True,
+     erwartet_wechsel=True)
+fall("schreibgeschuetzt: gleiches Image, Ende 0", "sha:x", "sha:x", 100, 100, gleich=True, block="sha:y", ro=True)
+fall("schreibgeschuetzt: Verweigerung loggt, Ende 0", "sha:neu", "sha:alt", 101, 100, ro=True, log="kein Downgrade")
 
 # Platzhalter nicht ersetzt, ohne Argument: Fehler, kein Wechsel
 r = subprocess.run(SHELL_CMD + [SKRIPT], capture_output=True, text=True, timeout=30)
