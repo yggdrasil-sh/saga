@@ -540,6 +540,22 @@ def part_gewicht():
     ok(f"P90: tokens_buchen merkt die Ausgabe-Tokens je Modell ({sch(O, 4096)})", sch(O, 4096) == 321 and sch(H, 4096) == 2048)
     raum_ki._aus = None                             # wie nach einem Neustart: aus der Zeile laden
     ok(f"P90: nach Neustart aus der Datenbank gelesen ({sch(O, 4096)})", sch(O, 4096) == 321)
+    # Pruefung: kaputter oder fremder Inhalt in der Zeile -> Rueckfall, kein Fehler, danach wird wieder gemerkt
+    for roh in ("{kaputt", "[1, 2, 3]", json.dumps({O: "x", H: [1, "2", None, -1, True, 3.5] * 3})):
+        with connect() as c, c:
+            c.execute("INSERT OR REPLACE INTO setting (k, v) VALUES (?, ?)", (raum_ki.AUS_KEY, roh))
+        raum_ki._aus = None
+        ok(f"P90: kaputter Inhalt in der Zeile -> Rueckfall ({roh[:20]})", sch(O, 4096) == 2048 and sch(H, 4096) == 2048)
+        am(O, 77)
+        ok("P90: nach kaputtem Inhalt wird wieder gemerkt", raum_ki._aus.get(O) == [77])
+    # hoechstens AUS_MODELLE Modelle (aeltestes faellt heraus)
+    raum_ki.aus_zuruecksetzen()
+    for i in range(raum_ki.AUS_MODELLE + 3):
+        am(f"modell-{i}", 10)
+    with connect() as c:
+        gesp = json.loads(c.execute("SELECT v FROM setting WHERE k=?", (raum_ki.AUS_KEY,)).fetchone()[0])
+    ok(f"P90: hoechstens {raum_ki.AUS_MODELLE} Modelle im Speicher und in der Zeile ({len(gesp)})",
+       len(raum_ki._aus) == raum_ki.AUS_MODELLE and len(gesp) == raum_ki.AUS_MODELLE and "modell-0" not in gesp)
     raum_ki.aus_zuruecksetzen()
 
 
