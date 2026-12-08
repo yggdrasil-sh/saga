@@ -803,6 +803,38 @@ def part_timer(did1):
        len(nach) == 1 and tm and nach[0]["timer_id"] == tm[0]["timer_id"], nach)
 
 
+def part_timer_abgelaufen():
+    """3343: ein abgelaufener, noch nicht zugestellter Timer zaehlt weder in aktiv() noch in liste() - im Prozess."""
+    from saga import echo_timer
+    did = -3343
+    echo_timer._laden()
+    with echo_timer._lock:
+        echo_timer._laufend["t_abgelaufen-3343"] = {"did": did, "uid": "ec-niemand", "name": "", "sekunden": 60, "ende": time.time() - 30}
+    try:
+        ok("3343 abgelaufener Timer: aktiv() False, liste() leer", not echo_timer.aktiv(did) and echo_timer.liste(did) == [])
+        with echo_timer._lock:
+            echo_timer._laufend["t_laeuft-3343"] = {"did": did, "uid": "ec-niemand", "name": "", "sekunden": 60, "ende": time.time() + 60}
+        ok("3343 laufender Timer: aktiv() True, liste() hat genau ihn", echo_timer.aktiv(did) and len(echo_timer.liste(did)) == 1)
+    finally:
+        with echo_timer._lock:
+            echo_timer._laufend.pop("t_abgelaufen-3343", None)
+            echo_timer._laufend.pop("t_laeuft-3343", None)
+
+
+def part_timer_werkzeuge():
+    """3343: ohne laufenden Timer bietet Saga der KI am Echo weder timer_liste noch timer_stopp an (keine Timer-Rueckfrage);
+    mit laufendem Timer wie bisher (e2e: part_ki_timer, drei Timer). Im Prozess, ohne Runde (die Bremse je Dot zaehlt sonst mit)."""
+    from saga import raum_ki
+    lg = {"listen": [], "kalender": [], "aktionen": [], "medien": []}
+    namen = lambda **kw: [x["name"] for x in raum_ki.werkzeuge(lg, echo=True, **kw)]  # noqa: E731
+    k, m = namen(timer_aktiv=False), namen(timer_aktiv=True)
+    ok(f"3343 kein Timer: nur timer, kein timer_liste/timer_stopp ({k})",
+       "timer" in k and "timer_liste" not in k and "timer_stopp" not in k, k)
+    ok(f"3343 laufender Timer: timer_liste und timer_stopp wie bisher ({m})", {"timer", "timer_liste", "timer_stopp"} <= set(m), m)
+    ok("3343 Werkzeug-Gate: Echo ohne Timer -> False, Display immer True",
+       raum_ki._echo_timer_aktiv({"art": "echo", "id": -3343}) is False and raum_ki._echo_timer_aktiv({"art": "display", "id": -3343}) is True)
+
+
 def part_timer_speicher():
     """faellig raeumt _gemeldet (FINISHED mit unsicherer Zustellung) nach ZUSTELLUNG_S auf - im Prozess, ohne Verbindung."""
     from saga import echo_timer
@@ -1287,6 +1319,8 @@ def main():
         part_adressen()
         part_timer(did1)
         part_timer_speicher()
+        part_timer_abgelaufen()
+        part_timer_werkzeuge()
         time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst
         part_ki_timer(did1)
         did3 = part_d3()

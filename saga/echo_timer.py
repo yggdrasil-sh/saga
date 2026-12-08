@@ -58,6 +58,15 @@ def anzahl(did):
         return sum(1 for x in _laufend.values() if x["did"] == did)
 
 
+def aktiv(did):
+    """3343: laeuft am Dot wirklich ein Timer (noch nicht abgelaufen)? Abgelaufene, die noch auf die Verbindung warten,
+    zaehlen nicht - sonst fragt die KI nach einem Timer, den es nicht mehr gibt."""
+    _laden()
+    now = time.time()
+    with _lock:
+        return any(x["did"] == did and x["ende"] > now for x in _laufend.values())
+
+
 def starten(dev, name, sekunden):
     """-> True (gestellt) | False (ungueltig oder schon MAX_JE_GERAET)."""
     from saga import echo_sprache
@@ -90,7 +99,7 @@ def liste(did):
     _laden()
     now = time.time()
     with _lock:
-        xs = sorted((x for x in _laufend.values() if x["did"] == did), key=lambda x: x["ende"])
+        xs = sorted((x for x in _laufend.values() if x["did"] == did and x["ende"] > now), key=lambda x: x["ende"])
         return [{"name": x["name"], "sekunden": x["sekunden"], "rest": max(0, int(x["ende"] - now))} for x in xs]
 
 

@@ -699,7 +699,7 @@ Werkzeuge:
 - Werte aus dem Haus (zum Beispiel Temperatur) liest du mit ha_anzeige, nur für Anzeigen aus dem Kontext.
 - Mit medien steuerst du die Wiedergabe der Player aus dem Kontext (Feld "player"): pausieren, weiter, nächster oder vorheriger Titel, lauter, leiser. Nenne player nur, wenn die Person einen Player nennt, sonst lass es leer: Saga nimmt dann den Player, der gerade spielt (bei weiter den pausierten). Meldet das Werkzeug mehrere mögliche Player, frag kurz, welchen die Person meint.
 - Mit spielen startest du Musik, ein Album, eine Playlist, einen Titel oder eine Hörspiel-Folge, nur auf ausdrücklichen Wunsch. suche ist der Name wie gesagt, art nur, wenn die Person sie nennt, folge bei „eine Folge von …“. Nenne player nur, wenn die Person einen Player oder Raum nennt. Fragt das Werkzeug nach dem Ort (mehrere Player) und die Person antwortet nur mit dem Ort, ruf spielen mit derselben suche aus dem Gespräch und diesem player noch einmal auf. Gefunden wird nur, was in der Bibliothek steht: Melde einen Fehler ehrlich und rate keine Titel.
-- Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um. Gibt es timer_liste und timer_stopp, liest bzw. stoppst du damit die laufenden Timer.
+- Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um. Gibt es timer_liste und timer_stopp, liest bzw. stoppst du damit die laufenden Timer. Fehlen sie, läuft an diesem Gerät kein Timer: Frag dann nie, ob ein Timer gestoppt werden soll, und tu nicht so, als gäbe es einen. Bei „Stopp“ ohne Timer meinst du die Wiedergabe, sonst sag kurz, dass kein Timer läuft.
 - Steht im Kontext "bildschirm": false, ist das Gerät ein Lautsprecher ohne Bildschirm: Sag nie, dass du etwas anzeigst, und lies Inhalte knapp vor.
 - Gibt es das Werkzeug nachlesen und fragt die Person nach einem Rezept, einer Zutatenliste oder einer Anleitung in mehreren Schritten, schreibst du den vollständigen Inhalt mit nachlesen auf das Display (in der Sprache aus dem Kontext). Danach sagst du nur einen kurzen Satz, zum Beispiel: Hier ist das Rezept für Pfannkuchen, ich zeige es dir an. Lies Zutaten und Schritte nicht vor. Für kurze Antworten wie Uhrzeit, Timer, Bestätigungen oder einzelne Fakten nutzt du nachlesen nicht.
 - Gibt es das Werkzeug schwere_frage, rufst du es auf, wenn eine Frage gründliches Nachdenken braucht: mehrere Rechenschritte („Wie viel Zinsen zahle ich bei 200.000 Euro über 15 Jahre mit 3,5 Prozent?“), Abwägen und Beraten („Lohnt sich für uns eine Wärmepumpe oder eine Pelletheizung?“) oder eine Erklärung in mehreren Schritten („Wie funktioniert eine Steuererklärung mit Kindern?“). Dann antwortet ein stärkeres Modell. Nicht für Listen, Termine, Timer, Aktionen im Haus, Musik, Uhrzeit, Smalltalk oder kurze Fakten („Wie hoch ist die Zugspitze?“). Ruf schwere_frage allein auf und sag vorher nichts. Meldet schwere_frage ok, beantwortest du die Frage selbst und rufst es nicht noch einmal auf.
@@ -848,11 +848,12 @@ def _ha_an(uid):
         return False
 
 
-def werkzeuge(lg, nachlesen=False, echo=False, schwer=False):
+def werkzeuge(lg, nachlesen=False, echo=False, schwer=False, timer_aktiv=True):
     """Werkzeugliste in fester Reihenfolge - nur, was die Lage erlaubt. nachlesen (3053): nur, wenn das Display die Karte
     zeigen kann ("kann": ["nachlesen"] in der Anfrage). echo (3258): Echo-Dot - Saga haelt die Timer, dazu timer_liste/stopp.
+    timer_aktiv (3343): timer_liste/stopp nur, wenn am Echo wirklich ein Timer laeuft.
     schwer (3260): ein Modell fuer schwere Fragen ist eingetragen -> schwere_frage. display_einstellen (3236): nur mit Bildschirm."""
-    an = {"timer"} | ({"nachlesen"} if nachlesen else set()) | ({"timer_liste", "timer_stopp"} if echo and TIMER is not None else set())
+    an = {"timer"} | ({"nachlesen"} if nachlesen else set()) | ({"timer_liste", "timer_stopp"} if echo and TIMER is not None and timer_aktiv else set())
     if not echo:
         an.add("display_einstellen")
     if schwer:
@@ -1407,6 +1408,17 @@ def w_spielen(dev, lg, inp, st):
     if s == "kein_treffer":
         raise _Fehler("Dazu gibt es nichts in der Musikbibliothek.")
     raise _Fehler(ha_fehlertext(r.get("grund")) if r.get("grund") else "Das hat gerade nicht geklappt.")
+
+
+def _echo_timer_aktiv(dev):
+    """3343: laeuft am Echo-Dot ein Timer? (Display und Fehler -> True: dort aendert sich nichts.)"""
+    if dev.get("art") != "echo" or TIMER is None:
+        return True
+    try:
+        return bool(TIMER.aktiv(dev["id"]))
+    except Exception as ex:  # noqa: BLE001 - lieber Werkzeuge anbieten als die Runde verlieren
+        print(f"raum_ki: timer_aktiv {_fehlerort(ex)}", flush=True)
+        return True
 
 
 def w_timer_liste(dev, lg, inp, st):
@@ -2255,7 +2267,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
         gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
         lg = await run_in_threadpool(lage, dev)
         schwer_modell = modell_schwer(cfg, model)
-        tools = werkzeuge(lg, nachlesen, echo=dev.get("art") == "echo", schwer=bool(schwer_modell))
+        t_aktiv = await run_in_threadpool(_echo_timer_aktiv, dev)
+        tools = werkzeuge(lg, nachlesen, echo=dev.get("art") == "echo", schwer=bool(schwer_modell), timer_aktiv=t_aktiv)
         angeboten = {x["name"] for x in tools}
         rid = secrets.token_hex(4)
         # Namen geteilter Listen (von anderen Personen) stehen im Kontext - zaehlt fuer ha_aktion wie gelesene Daten
