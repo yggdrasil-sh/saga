@@ -564,6 +564,20 @@ def wachwort_auswahl(pg, did1):
     opts = sel.evaluate("e => [...e.options].map(o => o.value)")
     ok(f"3188 nach dem Neuladen: Hey Jarvis gewaehlt, kein Eintrag ohne Modell, keine Warnung ({opts})",
        sel.input_value() == "hey_jarvis" and opts == ["", "hey_jarvis"] and not blk.locator("p.hk-rd-warn").is_visible(), opts)
+    # "Standard des Displays" ist die Voreinstellung: Auswahl speichert leer, danach steht sie wieder dort (wie bei einem neuen Display)
+    sel.select_option("")
+    blk.get_by_role("button", name="Speichern").click()
+    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+    e, *_ = einst(did1)
+    open_settings(pg, "raumdisplay")
+    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+    blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
+    blk.locator("summary").click()
+    sel = blk.get_by_label("Aktivierungswort")
+    sel.wait_for(timeout=8000)
+    ok(f"3188 Standard des Displays ist die Voreinstellung: leer gespeichert, nach dem Neuladen gewaehlt, keine Warnung ({e.get('wake_word')!r}, {sel.input_value()!r})",
+       not e.get("wake_word") and sel.input_value() == "" and sel.evaluate("e => e.options[e.selectedIndex].textContent") == "Standard des Displays"
+       and not blk.locator("p.hk-rd-warn").is_visible(), e)
     blk.locator("summary").click()
 
 
