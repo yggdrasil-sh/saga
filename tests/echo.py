@@ -424,10 +424,10 @@ def part_adressen():
     alt_aufl = echo._aufloesen
     try:
         t, schlecht = echo.freigaben_text("[2001:DB8::1]:8768, 2001:0db8:0:0:0:0:0:2, [fe80::1%eth0], ::FFFF:192.0.2.5, "
-                                          "192.0.2.6:8768, Ctrl.Example, [::ffff:192.0.2.7]:8768, bad host!, 1.2.3.4:x")
+                                          "192.0.2.6:8768, Ctrl.Example, [::ffff:192.0.2.7]:8768, bad host!, 1.2.3.4:x, nas.lan:\u00b2")
         ok(f"freigaben_text: Normalform ({t!r}; {schlecht})",
            t == "[2001:db8::1]:8768, [2001:db8::2], [fe80::1], 192.0.2.5, 192.0.2.6:8768, ctrl.example, 192.0.2.7:8768, bad"
-           and schlecht == ["host!", "1.2.3.4:x"], (t, schlecht))
+           and schlecht == ["host!", "1.2.3.4:x", "nas.lan:\u00b2"], (t, schlecht))
         ok("admin_frei: gemapptes v6 und v4 sind dieselbe Adresse",
            echo.admin_frei("::ffff:192.0.2.5", 8768, {"192.0.2.5"}) and echo.admin_frei("192.0.2.5", 8768, echo.freigaben("[::ffff:192.0.2.5]")))
         ok("admin_frei: v6 Lang-/Kurzform und Port", echo.admin_frei("2001:0db8::1", 8768, {"[2001:db8::1]:8768"})

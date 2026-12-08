@@ -109,7 +109,7 @@ def _eintrag(e):
         pass
     elif e.count(":") == 1:
         h, port = e.split(":")
-        if not port.isdigit() or len(port) > 5:
+        if not re.fullmatch(r"[0-9]{1,5}", port):          # isdigit() liesse auch "²" oder arabische Ziffern durch
             return None
     if ":" in h:
         try:
