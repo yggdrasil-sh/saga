@@ -180,6 +180,17 @@
       if (/^cover\./.test(x.entity_id)) return ['awning', 'blind', 'curtain', 'damper', 'shade', 'shutter'].indexOf(String(x.device_class || '').toLowerCase()) < 0;
       return /^(lock|alarm_control_panel)\./.test(x.entity_id);
     }
+    // 3289 Nachtrag: Tore und Tueren (garage/gate/door) sind sensibel UND brauchen die bewusste Freischaltung (tor_ok,
+    // gesetzt erst durch einen Haken der Person); Fenster sind nur sensibel. Beide bekommen den Hinweis auf echte Bewegung.
+    function torKlasse(x) {
+      var e = byId(x.entity_id);
+      if (e) return !!e.tor;
+      return /^cover\./.test(x.entity_id) && ['garage', 'gate', 'door'].indexOf(String(x.device_class || '').toLowerCase()) >= 0;
+    }
+    function bewegtEchtes(x) {
+      var e = byId(x.entity_id), dc = String((e ? e.device_class : x.device_class) || '').toLowerCase();
+      return /^cover\./.test(x.entity_id) && (torKlasse(x) || dc === 'window');
+    }
     function erlaubtText(x) {
       var ds = x.dienste || [], e = byId(x.entity_id);
       if (!ds.length) return T('Keine Aktion erlaubt – unter „Erweitert“ anhaken.');
@@ -191,6 +202,7 @@
       det.appendChild(sum); det.open = !!x._offen || !(x.dienste || []).length;
       det.addEventListener('toggle', function () { x._offen = det.open; });
       if (sensibel(x)) det.appendChild(el('p', 'hk-hint', T('Sensibles Gerät: Saga erlaubt hier keine Aktion von selbst. Hake bewusst an, was erlaubt sein soll.')));
+      if (bewegtEchtes(x)) det.appendChild(el('p', 'hk-hint hk-rd-warn', T('Achtung: Damit lassen sich echte Türen, Tore und Fenster per Sprache oder Display bewegen. Hake nur an, was wirklich so gewollt ist.')));
       // Player: Kachel, Musik und medien pruefen nur, ob der Player freigegeben ist (raum_ki.medien_spieler) - ehrlich sagen
       if (/^media_player\./.test(x.entity_id)) det.appendChild(el('p', 'hk-hint', T('Player-Kachel, Musik und Wiedergabe per Sprache (Pause, lauter, nächster Titel …) gehen bei jedem freigegebenen Player, unabhängig von dieser Auswahl.')));
       var g = el('div', 'hk-rd-ha-dienste'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', T('Erlaubte Aktionen'));
@@ -200,6 +212,7 @@
         c.checked = (x.dienste || []).indexOf(a) >= 0; l.htmlFor = c.id;
         c.addEventListener('change', function () {
           x.dienste = alle.filter(function (b) { var k = g.querySelector('input[value="' + b + '"]'); return k && k.checked; });
+          x.tor_ok = torKlasse(x) && x.dienste.length > 0;     // nur der Haken der Person schaltet ein Tor frei
           sub.textContent = x.entity_id + ' · ' + erlaubtText(x);
           sub.classList.toggle('hk-rd-warn', !x.dienste.length);
         });
@@ -253,13 +266,13 @@
       box.textContent = '';
       if (!d.eingerichtet) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Richte zuerst die Verbindung zu Home Assistant ein (unten bei „Home Assistant“). Bis dahin wirken diese Freigaben nicht.')));
       else if (entErr) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Geräteliste nicht geladen: {err}', { err: entErr })));
-      liste(T('Aktionen'), istEcho ? T('Der Echo kann genau diese Aktionen per Sprache auslösen; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Tore, Türen, Skripte und Automationen, auch in Szenen und Gruppen. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.') : T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Tore, Türen, Skripte und Automationen, auch in Szenen und Gruppen. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
+      liste(T('Aktionen'), istEcho ? T('Der Echo kann genau diese Aktionen per Sprache auslösen; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Skripte und Automationen, auch in Szenen und Gruppen; Tore, Türen und Fenster nur, wenn du sie unter „Erweitert“ bewusst anhakst. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.') : T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Skripte und Automationen, auch in Szenen und Gruppen; Tore, Türen und Fenster nur, wenn du sie unter „Erweitert“ bewusst anhakst. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
         d.ha_aktionen, true, d.grenzen.aktionen);
       if (!istEcho) liste(T('Anzeigen'), T('Werte, die das Display nur anzeigt, z. B. Temperatur oder Wetter. Alle, die vor dem Display stehen, sehen sie.'),    // ein Echo hat keinen Bildschirm; gespeicherte Anzeigen bleiben beim Speichern erhalten
         d.ha_anzeigen, false, d.grenzen.anzeigen);
       var act = actions(), sv = saveBtn(); act.appendChild(sv); box.appendChild(act); box.appendChild(msg);
       sv.addEventListener('click', function () {
-        function strip(a, mitDienst) { return a.map(function (x) { var o = { name: x.name, entity_id: x.entity_id }; if (x.id) o.id = x.id; if (mitDienst) o.dienste = x.dienste || []; return o; }); }
+        function strip(a, mitDienst) { return a.map(function (x) { var o = { name: x.name, entity_id: x.entity_id }; if (x.id) o.id = x.id; if (mitDienst) { o.dienste = x.dienste || []; if (x.tor_ok && o.dienste.length) o.tor_ok = true; } return o; }); }
         sv.disabled = true; status(msg, '');
         // Echo: Anzeigen sind ausgeblendet -> nicht mitschicken (der Server behaelt sie per ||; ein in HA geloeschter,
         // unsichtbarer Eintrag sperrt so auch nicht das Speichern der Aktionen)

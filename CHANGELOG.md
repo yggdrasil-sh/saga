@@ -20,6 +20,14 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **HA-Freigaben: Tore, Türen und Fenster „sensibel, aber anhakbar“ (3289 Nachtrag):** Garagen-/Einfahrtstore und Türen
+  (`cover` mit device_class garage, gate, door) sind nicht mehr fest gesperrt, aber nie Standard: Eine neue Freigabe
+  hat keine Aktion, die Person hakt sie unter „Erweitert“ bewusst an (mit Hinweis, dass damit echte Türen, Tore und
+  Fenster per Sprache oder Display bewegt werden). Der Server merkt die Freischaltung am Eintrag (`tor_ok`, nur durch den
+  Haken, nie automatisch, nie durch Migration, nur für dieses Display) und prüft sie beim Speichern und bei jeder
+  Aktion (Sprache, KI-Werkzeug, Knopf, Rückgängig, SagaHa). Fest gesperrt bleiben Schlösser, Alarm, Kameras, Skripte,
+  Automationen, Szenen und Gruppen mit Tor sowie `cover` ohne Klasse mit Tor-Namen. Fenster sind sensibel (ohne Flag
+  anhakbar), Lüftungsklappen normal. Keine neue Migration nötig. Lampen-An/Aus bleibt unter „Erweitert“ abwählbar.
 - **Echo-Dots: Controller-Sperre erfasst alle Adressen eines Hosts:** Die Sperre für Benutzer-Verbindungen (Kalender,
   Webhooks, Home Assistant …) zum Controller galt bisher nur für die eingetragene Schreibweise. Jetzt gelten Einträge
   in Normalform: Groß-/Kleinschreibung, kurze und lange IPv6-Schreibweise, `[v6]` mit oder ohne Port, Zonen-Index und

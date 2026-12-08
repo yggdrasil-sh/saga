@@ -264,6 +264,7 @@ HA = HaBackend()                            # saga.raum_ha_display setzt hier ra
 GESPERRT_DOMAENEN = frozenset({"lock", "alarm_control_panel", "camera", "homeassistant", "hassio", "update", "script",
                                "automation", "button", "input_button"})
 NEUSTART_DIENSTE = ("restart", "reboot", "reload", "shutdown")
+COVER_TOR = frozenset({"garage", "gate", "door"})   # echte Tore/Tueren: gesperrt, ausser bewusst freigeschaltet (tor_ok)
 _TOR_RX = re.compile(r"garag|gate|tor\b|einfahrt", re.I)
 _NEUSTART_RX = re.compile(r"restart|reboot|neustart|shutdown", re.I)
 _ENT_RX = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
@@ -288,8 +289,13 @@ def gesperrt(e):
         return True
     dc = str(e.get("device_class") or "").lower()
     text = ent + " " + str(e.get("name") or "")
-    if dom == "cover" and (dc in ("garage", "gate") or (not dc and _TOR_RX.search(text))):
-        return True
+    if dom == "cover" and dc in COVER_TOR:
+        # 3289 Nachtrag: "sensibel, aber anhakbar" - nur mit der bewussten Freischaltung des Eintrags (tor_ok, setzt
+        # raum_ha nur, wenn die Person die Aktion selbst angehakt hat); nie Standard, nie automatisch
+        if e.get("tor_ok") is not True:
+            return True
+    elif dom == "cover" and not dc and _TOR_RX.search(text):
+        return True                             # Klasse unbekannt, Name deutet auf Tor: bleibt fest gesperrt
     if dom == "button" and (dc in ("restart", "update") or (not dc and _NEUSTART_RX.search(text))):
         return True
     return False
@@ -300,8 +306,9 @@ def gesperrt(e):
 # ohne normale device_class, s. sensibel()):
 SENSIBEL_DOMAENEN = frozenset({"cover", "lock", "alarm_control_panel"})
 # 3289 Nachtrag (Standard je device_class): Abdeckungen mit diesen Klassen sind nicht sensibel (Rollos, Markisen, Vorhaenge,
-# Lueftungsklappen - Standard wie bei Lampen). Tore/Tueren (garage, gate, door) sind ohnehin fest gesperrt; sensibel
-# (jede Aktion bewusst anhaken) bleiben window und cover ohne oder mit unbekannter device_class (koennte ein Tor sein).
+# Lueftungsklappen - Standard wie bei Lampen). Sensibel (nie Standard, jede Aktion bewusst anhaken) sind window, Tore und
+# Tueren (garage, gate, door - dazu zusaetzlich die Freischaltung tor_ok, s. gesperrt) und cover ohne oder mit unbekannter
+# device_class (koennte ein Tor sein; mit Namen wie Tor/Garage bleibt es fest gesperrt).
 COVER_NORMAL = frozenset({"awning", "blind", "curtain", "damper", "shade", "shutter"})
 
 
@@ -348,7 +355,8 @@ def ha_freigaben(dev):
         teil = []
         for d in ha_dienste(x):
             y = {"id": gid if alt else (f"{gid}.{d.partition('.')[2]}" if gid else ""), "gid": gid, "name": name,
-                 "entity_id": x.get("entity_id"), "dienst": d, "device_class": str(x.get("device_class") or "")[:40]}
+                 "entity_id": x.get("entity_id"), "dienst": d, "device_class": str(x.get("device_class") or "")[:40],
+                 "tor_ok": x.get("tor_ok") is True}
             if gesperrt(y) or d.split(".", 1)[0] != str(y["entity_id"]).split(".", 1)[0] or "." not in d:
                 continue
             teil.append(y)

@@ -35,11 +35,14 @@ Freigaben je Display bzw. Echo (raum_device.einstellungen, jsonb ||, Format fuer
                Eintrag {.., dienst} - Migration 55 fasst sie je Entitaet zusammen (Name des ersten, Dienste vereinigt);
                Leser verstehen beide Formen, PUT nimmt das alte Format weiter an (zusammengefasst). device_class aus HA
                (beim Freigeben gelesen, nie vom Client), hoechstens AKTIONEN_MAX Freigaben
+  (Eintrag Tor/Tuer: dazu tor_ok: true = bewusst freigeschaltet)
   ha_anzeigen  [{id, name, entity_id, device_class}]  nur lesen, hoechstens ANZEIGEN_MAX
 Freigebbar sind NUR die Domaenen/Dienste in AKTIONEN (Positivliste). Fest gesperrt (beim Freigeben UND beim Ausfuehren,
 egal was gespeichert ist): alles ausserhalb der Liste, ausdruecklich lock, alarm_control_panel, camera, homeassistant,
 hassio, update, script, automation, button, input_button, group (koennen beliebige Dienste ausloesen bzw. alles
-enthalten), Neustart-/Stopp-Dienste (nicht in der Liste), cover mit device_class garage/gate/door. Szenen und Gruppen jeder
+enthalten), Neustart-/Stopp-Dienste (nicht in der Liste), cover ohne Klasse mit Tor-Namen. cover mit device_class garage/
+gate/door sind "sensibel, aber anhakbar" (3289 Nachtrag): nie Standard, nur mit tor_ok am Eintrag (setzt die Person mit dem
+Haken; Server prueft es beim Speichern UND bei jeder Aktion, auch Sprache/KI/Knopf/Rueckgaengig), nie als Szenen-/Gruppenmitglied. Szenen und Gruppen jeder
 Art (alles mit einer Liste in attributes.entity_id, z. B. Licht-, Cover-, Schalter-Gruppen) nur, wenn jedes Mitglied selbst
 freigebbar ist - rekursiv bis Tiefe 2 (Szene -> Gruppe -> Mitglied), tiefer, unbekannt oder ohne Liste = gesperrt.
 Ebenso Anzeigen von Gruppen (jedes Mitglied muss als Anzeige taugen), beim Freigeben und live beim Lesen.
@@ -56,7 +59,7 @@ Besitzer (Sitzung + X-Saga; Aendern nur mit raum.darf_koppeln, Loeschen immer):
   DELETE /api/settings/ha/token          -> ansicht (Adresse bleibt)
   DELETE /api/settings/ha                -> ansicht (alles weg; Freigaben der Displays bleiben, sind aber wirkungslos)
   GET    /api/settings/ha/entitaeten     -> {entitaeten: [{entity_id, name, domain, device_class, aktionen, anzeige,
-                                              standard, sensibel}], gesperrt}
+                                              standard, sensibel, tor}], gesperrt}
   GET/PUT /api/settings/raum/{id}/ha     -> {ha_modus, ha_aktionen, ha_anzeigen, eingerichtet, grenzen}
 Schnittstelle fuer den Sprach-Endpunkt (Ticket 7 haengt sie ein: raum_ki.HA = raum_ha.SagaHa()): SagaHa."""
 import base64
@@ -592,8 +595,10 @@ def _tor_name(eid, name):
     return False
 
 
-def _entitaet_grund(eid, st):
-    """Grund, warum eine Entitaet fuer sich (ohne Mitglieder) gesperrt ist, sonst None."""
+def _entitaet_grund(eid, st, tor_ok=False):
+    """Grund, warum eine Entitaet fuer sich (ohne Mitglieder) gesperrt ist, sonst None. tor_ok (3289 Nachtrag): bewusst
+    freigeschaltetes Tor/Tuer (cover mit garage/gate/door) - dann zaehlt weder die Klasse noch der Name als Sperre; nur fuer
+    die Entitaet selbst, Mitglieder von Szenen/Gruppen bleiben immer gesperrt."""
     m = _ENT_RX.fullmatch(eid or "")
     if not m:
         return "format"
@@ -602,17 +607,17 @@ def _entitaet_grund(eid, st):
         return "domaene"
     a = _attr(st)
     if dom == "cover" and str(a.get("device_class") or "").lower() in COVER_GESPERRT:
-        return "tor"
+        return None if tor_ok else "tor"
     if dom in NAMENSPRUEFUNG and _tor_name(eid, a.get("friendly_name")):
         return "tor"
     return None
 
 
-def _ziel_grund(eid, st, mitglied, tiefe=0):
+def _ziel_grund(eid, st, mitglied, tiefe=0, tor_ok=False):
     """Entitaet samt Mitgliedern: Szenen und Gruppen jeder Art (light/cover/switch/fan/media_player-Gruppen, alles mit
     einer Liste in attributes.entity_id) werden wie eine Szene behandelt - jedes Mitglied muss selbst freigebbar sein,
     rekursiv bis TIEFE_MAX. Mitglied unbekannt, tiefer verschachtelt, Liste leer/zu lang -> gesperrt."""
-    g = _entitaet_grund(eid, st)
+    g = _entitaet_grund(eid, st, tor_ok)
     if g:
         return g
     dom = eid.split(".", 1)[0]
@@ -631,7 +636,13 @@ def _ziel_grund(eid, st, mitglied, tiefe=0):
     return None
 
 
-def aktion_grund(eid, dienst, st, mitglied):
+def tor_klasse(eid, st):
+    """Ist die Entitaet nach dem aktuellen Zustand in HA ein Tor oder eine Tuer (cover mit garage/gate/door)? Solche
+    Aktionen brauchen die bewusste Freischaltung (tor_ok des Eintrags)."""
+    return eid.split(".", 1)[0] == "cover" and str(_attr(st).get("device_class") or "").lower() in COVER_GESPERRT
+
+
+def aktion_grund(eid, dienst, st, mitglied, tor_ok=False):
     """Freigabe-Pruefung einer Aktion mit dem aktuellen Zustand st aus HA. mitglied(eid) -> Zustand eines Mitglieds
     (Szene, Gruppe) oder None, wenn unbekannt. -> None (freigebbar) oder Grund."""
     m, d = _ENT_RX.fullmatch(eid or ""), _DIENST_RX.fullmatch(dienst or "")
@@ -642,8 +653,8 @@ def aktion_grund(eid, dienst, st, mitglied):
         return "dienst" if dom in AKTIONEN else "domaene"
     if not isinstance(st, dict) or st.get("entity_id") != eid:
         return "unbekannt"
-    g = _ziel_grund(eid, st, mitglied)
-    if g is None and raum_ki.gesperrt({"entity_id": eid, "dienst": dienst,
+    g = _ziel_grund(eid, st, mitglied, 0, tor_ok)
+    if g is None and raum_ki.gesperrt({"entity_id": eid, "dienst": dienst, "tor_ok": bool(tor_ok),
                                                           "name": str(_attr(st).get("friendly_name") or ""),
                                                           "device_class": str(_attr(st).get("device_class") or "")}):
         return "tor" if dom in NAMENSPRUEFUNG else "domaene"      # wie der Sprach-Endpunkt (dort zaehlt auch der Name)
@@ -706,7 +717,8 @@ def entitaeten(uid):
     for eid in sorted(alle):
         st = alle[eid]
         dom = eid.split(".", 1)[0]
-        dienste = [f"{dom}.{s}" for s in AKTIONEN.get(dom, ()) if aktion_grund(eid, f"{dom}.{s}", st, alle.get) is None]
+        tor = tor_klasse(eid, st)
+        dienste = [f"{dom}.{s}" for s in AKTIONEN.get(dom, ()) if aktion_grund(eid, f"{dom}.{s}", st, alle.get, tor) is None]
         anz = anzeige_grund(eid, st, alle.get) is None
         if not dienste and not anz:
             gesperrt += 1
@@ -715,7 +727,7 @@ def entitaeten(uid):
         out.append({"entity_id": eid, "name": _name(eid, st), "domain": dom,
                     "device_class": str(_attr(st).get("device_class") or "")[:40], "aktionen": dienste, "anzeige": anz,
                     "standard": [] if sens else dienste,         # 3289: Vorauswahl einer neuen Freigabe
-                    "sensibel": sens})
+                    "sensibel": sens, "tor": tor})   # tor: nur mit bewusster Freischaltung (3289 Nachtrag)
         if len(out) >= ENT_LISTE_MAX:
             break
     return {"entitaeten": out, "gesperrt": gesperrt}
@@ -997,6 +1009,8 @@ def zusammenfassen(liste):
             je[eid] = {"id": str(x.get("id") or "")[:40], "name": str(x.get("name") or "")[:NAME_MAX], "entity_id": eid,
                        "dienste": [], "device_class": str(x.get("device_class") or "")[:40]}
             out.append(je[eid])
+        if x.get("tor_ok") is True:
+            je[eid]["tor_ok"] = True
         namen.setdefault(eid, set()).add(_norm(str(x.get("name") or "")))
         for d in raum_ki.ha_dienste(x):
             if d not in je[eid]["dienste"]:
@@ -1027,7 +1041,7 @@ def _eingabe(v, maxn, mit_dienst):
     out, namen, je = [], set(), {}
     for x in v:
         if not isinstance(x, dict) or not set(x) <= {"id", "name", "entity_id", "device_class"} | \
-                ({"dienst", "dienste"} if mit_dienst else set()) or ("dienst" in x and "dienste" in x):
+                ({"dienst", "dienste", "tor_ok"} if mit_dienst else set()) or ("dienst" in x and "dienste" in x):
             raise ValueError("eintrag")
         name = re.sub(r"\s+", " ", clean_line(x.get("name") if isinstance(x.get("name"), str) else "")).strip()
         eid = x.get("entity_id")
@@ -1042,6 +1056,8 @@ def _eingabe(v, maxn, mit_dienst):
                 raise ValueError("eintrag")
         if dienste is not None and any(not isinstance(d, str) or not _DIENST_RX.fullmatch(d) for d in dienste):
             raise ValueError("eintrag")
+        if "tor_ok" in x and not isinstance(x["tor_ok"], bool):
+            raise ValueError("eintrag")
         xid = x.get("id") if isinstance(x.get("id"), str) and re.fullmatch(r"[a-z0-9]{1,40}", x.get("id")) else ""
         if mit_dienst and eid in je:
             vorher = je[eid]
@@ -1055,6 +1071,8 @@ def _eingabe(v, maxn, mit_dienst):
         y = {"id": xid, "name": name, "entity_id": eid}
         if mit_dienst:
             y["dienste"] = list(dict.fromkeys(dienste)) if dienste is not None else None
+            if x.get("tor_ok") is True:
+                y["tor_ok"] = True                      # Wunsch der Person; gilt erst nach der Pruefung in freigaben_pruefen
             je[eid] = dict(y, alt="dienst" in x)
             y = je[eid]
         out.append(y)
@@ -1063,14 +1081,14 @@ def _eingabe(v, maxn, mit_dienst):
     return [{k: w for k, w in y.items() if k != "alt"} for y in out]
 
 
-def standard_dienste(eid, st, mitglied):
+def standard_dienste(eid, st, mitglied, tor_ok=False):
     """3289: Standard einer neuen Freigabe -> (dienste, grund). Alle Aktionen der Domaene, die HA fuer diese Entitaet
     freigibt; sensible Geraete (raum_ki.sensibel: Schloss, Alarm, cover ohne normale device_class) bekommen keinen
     Vollzugriff: []. Ist gar keine Aktion freigebbar, ist die Entitaet gesperrt: ([], Grund der ersten Aktion)."""
     dom = eid.split(".", 1)[0]
     ok, grund = [], None
     for svc in AKTIONEN.get(dom, ()) or ("turn_on",):
-        g = aktion_grund(eid, f"{dom}.{svc}", st, mitglied)
+        g = aktion_grund(eid, f"{dom}.{svc}", st, mitglied, tor_ok)
         if g is None:
             ok.append(f"{dom}.{svc}")
         grund = grund or g
@@ -1117,19 +1135,35 @@ def freigaben_pruefen(uid, alt, b):
                     raise fehler
                 if mit_dienst and x["dienste"] is None:
                     x["dienste"] = list(vorher["dienste"])
+                if mit_dienst:
+                    x.pop("tor_ok", None)                  # ohne HA nie neu freischalten: nur behalten, was schon so war
+                    if vorher.get("tor_ok") is True and x["dienste"]:
+                        x["tor_ok"] = True
                 dc = str(vorher.get("device_class") or "")[:40]
             else:
                 st = alle.get(x["entity_id"])
                 if mit_dienst:
-                    std, g = standard_dienste(x["entity_id"], st, alle.get)
+                    std, g = standard_dienste(x["entity_id"], st, alle.get, True)    # Auflistung: Tore sind anhakbar
                     if g:
                         raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
                     if x["dienste"] is None:
                         # Standard nur fuer NEUE Freigaben; eine bestehende ohne dienste (z. B. offener Tab mit dem alten
                         # Skript, das dienst weglaesst) behaelt ihre Aktionen - nie mehr Rechte, keine weg (wie ohne HA)
                         x["dienste"] = list(vorher["dienste"]) if vorher else std
+                    # 3289 Nachtrag: Tor/Tuer (cover garage/gate/door nach dem Stand in HA) nur mit bewusster Freischaltung:
+                    # die Person hat im Request tor_ok gesetzt (Haken im Dialog), oder die Aktionen waren schon so
+                    # freigeschaltet (alter Tab, Teilspeichern: nie mehr Rechte als vorher). Ohne Aktion ist nichts zu sperren.
+                    tor = tor_klasse(x["entity_id"], st)
+                    frei = bool(x["dienste"]) and tor and (x.get("tor_ok") is True or (
+                        vorher is not None and vorher.get("tor_ok") is True and set(x["dienste"]) <= set(vorher["dienste"])))
+                    if tor and x["dienste"] and not frei:
+                        raise ValueError(f"gesperrt:tor:{x['entity_id']}")
+                    if frei:
+                        x["tor_ok"] = True
+                    else:
+                        x.pop("tor_ok", None)
                     for d in x["dienste"]:
-                        g = aktion_grund(x["entity_id"], d, st, alle.get)
+                        g = aktion_grund(x["entity_id"], d, st, alle.get, frei)
                         if g:
                             raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
                 else:
@@ -1137,8 +1171,8 @@ def freigaben_pruefen(uid, alt, b):
                     if g:
                         raise ValueError(f"gesperrt:{g}:{x['entity_id']}")
                 dc = str(_attr(st).get("device_class") or "")[:40]
-            if mit_dienst and any(raum_ki.gesperrt({"name": x["name"], "entity_id": x["entity_id"], "dienst": d, "device_class": dc})
-                                  for d in x["dienste"]):
+            if mit_dienst and any(raum_ki.gesperrt({"name": x["name"], "entity_id": x["entity_id"], "dienst": d, "device_class": dc,
+                                                "tor_ok": x.get("tor_ok") is True}) for d in x["dienste"]):
                 raise ValueError(f"gesperrt:domaene:{x['entity_id']}")     # wie der Sprach-Endpunkt (Name mitgeprueft)
             xid = x["id"] or (str(vorher.get("id") or "") if vorher else "") or secrets.token_hex(4)
             out.append(dict(x, id=xid[:40], device_class=dc))
@@ -1155,6 +1189,20 @@ def ist_freigegeben(uid, eid, dienst):
     for (e,) in rows:
         e = e if isinstance(e, dict) else _json_load(e, {})
         if any(x.get("entity_id") == eid and dienst in raum_ki.ha_dienste(x) for x in _liste(e, "ha_aktionen")):
+            return True
+    return False
+
+
+def ist_tor_frei(uid, eid, dienst):
+    """3289 Nachtrag: Ist diese Aktion an einem Tor/einer Tuer bei einem Display dieses Kontos bewusst freigeschaltet
+    (tor_ok am Eintrag)? Ohne dieses Flag schaltet SagaHa ein Tor nie, auch wenn die Aktion sonst freigegeben ist (z. B.
+    Standard aus einer Zeit, in der HA die Klasse noch anders meldete)."""
+    with _db() as c:
+        rows = c.execute("SELECT einstellungen FROM raum_device WHERE uid=? AND NOT gesperrt", (uid,)).fetchall()
+    for (e,) in rows:
+        e = e if isinstance(e, dict) else _json_load(e, {})
+        if any(x.get("entity_id") == eid and x.get("tor_ok") is True and dienst in raum_ki.ha_dienste(x)
+               for x in _liste(e, "ha_aktionen")):
             return True
     return False
 
@@ -1218,6 +1266,12 @@ class SagaHa(raum_ki.HaBackend):
     def eingerichtet(self, uid):
         return eingerichtet(uid)
 
+    @staticmethod
+    def _tor_ok(uid, eintrag, eid, dienst, st):
+        """Bewusste Freischaltung eines Tors/einer Tuer (nach dem aktuellen Stand in HA): der Eintrag des aufrufenden
+        Displays UND die gespeicherte Freigabe des Kontos muessen tor_ok tragen. Kein Tor: ohne Belang (False)."""
+        return tor_klasse(eid, st) and eintrag.get("tor_ok") is True and ist_tor_frei(uid, eid, dienst)
+
     def aktion(self, uid, eintrag, ende=None):
         """eintrag = {name, entity_id, dienst, ...} aus raum_ki.ha_freigaben -> {"ok": bool, "grund"?}; ende: Frist
         (time.monotonic) fuer alle Anfragen zusammen (Sprach-Endpunkt, Pruefung 2962)"""
@@ -1231,7 +1285,7 @@ class SagaHa(raum_ki.HaBackend):
             pfad = _pfad_dienst(dienst)
             with _Live(z, ende) as live:
                 st = live.json("GET", _pfad_state(eid))
-                g = aktion_grund(eid, dienst, st, live.mitglied)
+                g = aktion_grund(eid, dienst, st, live.mitglied, self._tor_ok(uid, eintrag, eid, dienst, st))
                 if g:
                     print(f"raum_ha: {uid} Aktion gesperrt ({g}" + (f", Mitglieder: {live.grund}" if live.grund else "") + ")", flush=True)
                     return {"ok": False, "grund": live.grund if live.grund in _GRUND_LIVE else "gesperrt"}
@@ -1263,7 +1317,7 @@ class SagaHa(raum_ki.HaBackend):
                 return {"ok": False, "grund": "nicht_eingerichtet"}
             with _Live(z, ende) as live:
                 st = live.json("GET", _pfad_state(eid))
-                g = aktion_grund(eid, dienst, st, live.mitglied)
+                g = aktion_grund(eid, dienst, st, live.mitglied, self._tor_ok(uid, eintrag, eid, dienst, st))
             if g:
                 return {"ok": False, "grund": live.grund if live.grund in _GRUND_LIVE else "gesperrt"}
             return {"ok": True, "zustand": str(st.get("state") or "")[:60]}
@@ -1876,7 +1930,7 @@ def api_display_get(did: int, request: Request):
 
 def _grund_text(g):
     return {"domaene": t("Diese Art von Gerät ist für Displays fest gesperrt."),
-            "tor": t("Tore, Türen, Schlösser und Alarmanlagen sind für Displays gesperrt."),
+            "tor": t("Schlösser und Alarmanlagen sind für Displays gesperrt, Tore und Türen nur ohne bewusst angehakte Aktion."),
             "szene": t("Diese Szene enthält gesperrte Geräte oder lässt sich nicht prüfen."),
             "gruppe": t("Diese Gruppe enthält gesperrte Geräte oder lässt sich nicht prüfen."),
             "dienst": t("Dieser Dienst ist nicht freigebbar."),

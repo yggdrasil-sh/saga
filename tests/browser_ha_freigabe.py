@@ -52,6 +52,8 @@ def st(eid, state="on", **attr):
 STATES = [st("light.kueche", friendly_name="Küchenlicht"), st("light.flur", friendly_name="Flurlicht"),
           st("cover.rollladen", "open", friendly_name="Rollladen", device_class="shutter"),
           st("cover.dachfenster", "closed", friendly_name="Dachfenster", device_class="window"),
+          st("cover.klappe", "open", friendly_name="Lüftungsklappe", device_class="damper"),
+          st("cover.garage", "closed", friendly_name="Garagentor", device_class="garage"),
           st("sensor.temp", "21.5", friendly_name="Temperatur", unit_of_measurement="°C")]
 
 
@@ -190,6 +192,41 @@ def run(did):
            rerw.evaluate("e => e.open") is True and "Sensibles Gerät" in rerw.inner_text()
            and rerw.locator("input[type=checkbox]:checked").count() == 0 and rerw.locator("input[type=checkbox]").count() >= 2)
 
+        ok("Dachfenster: Hinweis auf echte Bewegung", "echte Türen, Tore und Fenster" in rerw.inner_text(), rerw.inner_text()[:200])
+        add = blk.locator(".hk-rd-ha-add").first
+        # Lueftungsklappe (damper): normales Geraet, Standard alle Aktionen
+        add.locator("select").select_option("cover.klappe")
+        add.locator("button", has_text="Hinzufügen").click()
+        k = zeile(blk, "cover.klappe")
+        k.wait_for(timeout=5000)
+        ok(f"Klappe (damper): 'Alle Aktionen erlaubt', 'Erweitert' zu, kein Hinweis ({k.locator('small').first.inner_text()})",
+           "Alle Aktionen erlaubt" in k.locator("small").first.inner_text()
+           and k.locator("details.hk-rd-ha-erw").evaluate("e => e.open") is False
+           and "Sensibles Gerät" not in k.inner_text())
+        k.locator("button", has_text="Entfernen").click()
+        add = blk.locator(".hk-rd-ha-add").first
+        # Garagentor: sensibel, aber anhakbar - keine Aktion vorgewaehlt, Hinweis, Haken erst durch die Person
+        add.locator("select").select_option("cover.garage")
+        add.locator("button", has_text="Hinzufügen").click()
+        g = zeile(blk, "cover.garage")
+        g.wait_for(timeout=5000)
+        gerw = g.locator("details.hk-rd-ha-erw")
+        ok(f"Garagentor: keine Aktion, 'Erweitert' offen, Hinweis sensibel und echte Bewegung, kein Haken ({g.locator('small').first.inner_text()})",
+           "Keine Aktion erlaubt" in g.locator("small").first.inner_text() and gerw.evaluate("e => e.open") is True
+           and "Sensibles Gerät" in gerw.inner_text() and "echte Türen, Tore und Fenster" in gerw.inner_text()
+           and gerw.locator("input[type=checkbox]:checked").count() == 0 and gerw.locator("input[type=checkbox]").count() >= 2)
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            g.screenshot(path=os.path.join(SHOTS, "ha-freigabe-tor-hinweis.png"))
+        blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
+        blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
+        akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
+        ok(f"Garagentor ungehakt gespeichert: keine Aktion, kein tor_ok ({akt.get('cover.garage')})",
+           akt.get("cover.garage", {}).get("dienste") == [] and "tor_ok" not in akt["cover.garage"], akt)
+        g = zeile(blk, "cover.garage")
+        g.locator("label", has_text="Öffnen").click()
+        ok(f"Garagentor: 'Öffnen' angehakt ({g.locator('small').first.inner_text()})", g.locator("small").first.inner_text().endswith("· Öffnen"))
+
         # Erweitert: einschraenken bzw. bewusst anhaken
         z = zeile(blk, "light.kueche")
         z.locator("details.hk-rd-ha-erw > summary").click()
@@ -207,8 +244,11 @@ def run(did):
         blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
         blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
         akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
+        ok(f"gespeichert: Garagentor nur oeffnen mit tor_ok, Dachfenster ohne tor_ok ({akt})",
+           akt["cover.garage"]["dienste"] == ["cover.open_cover"] and akt["cover.garage"].get("tor_ok") is True
+           and "tor_ok" not in akt["cover.dachfenster"], akt)
         ok(f"gespeichert: Lampe nur an, Dachfenster nur schliessen, je ein Eintrag ({akt})",
-           set(akt) == {"light.kueche", "cover.dachfenster"} and akt["light.kueche"]["dienste"] == ["light.turn_on"]
+           set(akt) == {"light.kueche", "cover.dachfenster", "cover.garage"} and akt["light.kueche"]["dienste"] == ["light.turn_on"]
            and akt["cover.dachfenster"]["dienste"] == ["cover.close_cover"] and akt["light.kueche"]["name"] == "Küchenlicht", akt)
 
         # Neuladen
@@ -220,6 +260,15 @@ def run(did):
            and z.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["light.turn_on"])
         ok("nach Neuladen: Dachfenster 'Schließen', nur dieser Haken",
            r.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.close_cover"])
+        g = zeile(blk, "cover.garage")
+        ok("nach Neuladen: Garagentor 'Öffnen' angehakt (tor_ok bleibt erhalten)",
+           g.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.open_cover"])
+        g.locator("label", has_text="Öffnen").click()
+        blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
+        blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
+        akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
+        ok(f"Garagentor wieder abgehakt: keine Aktion, Freischaltung weg ({akt.get('cover.garage')})",
+           akt["cover.garage"]["dienste"] == [] and "tor_ok" not in akt["cover.garage"], akt)
         ctx.close()
 
         # Bilder und schmale Ansicht, hell und dunkel

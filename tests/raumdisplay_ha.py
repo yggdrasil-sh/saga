@@ -380,10 +380,13 @@ def run():
     ok("Auswahl: Sensor/Wetter nur Anzeige", ids.get("sensor.temp", {}).get("anzeige") is True and ids["sensor.temp"]["aktionen"] == []
        and "weather.home" in ids)
     for eid in ("lock.haustuer", "alarm_control_panel.haus", "camera.flur", "script.alles", "automation.morgen", "button.neustart",
-                "input_button.klingel", "cover.garage", "cover.einfahrt", "cover.haustuer", "switch.garagentor", "switch.hof",
+                "input_button.klingel", "switch.garagentor", "switch.hof",
                 "scene.nacht", "scene.hue", "binary_sensor.tuer", "person.anna"):
         ok(f"Auswahl ohne {eid}", eid not in ids)
-    ok("Auswahl: gesperrt gezaehlt", d.get("gesperrt", 0) >= 16, d.get("gesperrt"))
+    ok("Auswahl: Tore/Tueren (garage, gate, door) sind sensibel, aber anhakbar (tor, nie Standard)",
+       all(ids.get(e, {}).get("tor") is True and ids[e]["sensibel"] is True and ids[e]["standard"] == [] and ids[e]["aktionen"]
+           for e in ("cover.garage", "cover.einfahrt", "cover.haustuer")), [ids.get(e) for e in ("cover.garage", "cover.einfahrt")])
+    ok("Auswahl: gesperrt gezaehlt", d.get("gesperrt", 0) >= 13, d.get("gesperrt"))
     for eid in ("cover.alle", "switch.eingang", "switch.relais_2", "group.schloesser", "group.licht", "scene.mitgruppe",
                 "scene.zutief", "scene.unbekannt", "sensor.alarmanlage", "sensor.schloss_status"):
         ok(f"Auswahl ohne Gruppe/Name {eid} (weder Aktion noch Anzeige)", eid not in ids, ids.get(eid))
@@ -593,6 +596,7 @@ def run():
 
     sprache_http(did, dtok, U1)
     freigabe_3289(did)
+    tor_freigabe()
 
     # --- Pinning ---
     with connect() as c, c:
@@ -1071,7 +1075,10 @@ def freigabe_3289(did_alt):
            ents.get(eid, {}).get("sensibel") is True and ents[eid]["standard"] == []
            and "cover.close_cover" in ents[eid]["aktionen"], ents.get(eid))
     for eid in ("cover.garage", "cover.einfahrt", "cover.haustuer"):
-        ok(f"Standard je Art: {eid} (Tor/Tuer) weiter fest gesperrt, nicht in der Auswahl", eid not in ents)
+        ok(f"Standard je Art: {eid} (Tor/Tuer) sensibel, anhakbar (tor), Standard leer", ents.get(eid, {}).get("sensibel") is True
+           and ents[eid]["tor"] is True and ents[eid]["standard"] == [] and bool(ents[eid]["aktionen"]), ents.get(eid))
+    ok("Standard je Art: Fenster und Klappe sind keine Tore (tor false)", ents["cover.dachfenster"]["tor"] is False
+       and ents["cover.klappe"]["tor"] is False)
     ok("Standard je Art: raum_ki.sensibel", raum_ki.sensibel("cover.x", "SHUTTER") is False and raum_ki.sensibel("cover.x", "")
        and raum_ki.sensibel("cover.x", "garage") and raum_ki.sensibel("cover.x", "window") and raum_ki.sensibel("lock.x")
        and not raum_ki.sensibel("light.x") and not raum_ki.sensibel("climate.x") and not raum_ki.sensibel("vacuum.x"))
@@ -1151,8 +1158,8 @@ def freigabe_3289(did_alt):
                      ([{"name": "A", "entity_id": "light.kueche", "dienste": "light.turn_on"}], "dienste kein Array"),
                      ([{"name": "A", "entity_id": "light.kueche", "dienst": "light.turn_on", "dienste": ["light.turn_on"]}], "beide Felder"),
                      ([{"name": "A", "entity_id": "light.kueche"}, {"name": "B", "entity_id": "light.kueche"}], "Entitaet doppelt"),
-                     ([{"name": "Tor", "entity_id": "cover.garage"}], "Garage mit Standard"),
-                     ([{"name": "Tor", "entity_id": "cover.garage", "dienste": []}], "Garage ohne Aktion"),
+                     ([{"name": "Tor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"]}], "Garage ohne Freischaltung"),
+                     ([{"name": "Tor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"], "tor_ok": "ja"}], "tor_ok kein Bool"),
                      ([{"name": "Schloss", "entity_id": "lock.haustuer", "dienste": []}], "Schloss ohne Aktion")):
         vor = einst_of(did)
         s, d, _ = fg_put(A, did, {"ha_aktionen": bad})
@@ -1266,6 +1273,144 @@ def _rechte_alt(e):
 def _rechte_neu(e):
     from saga import raum_ki
     return {(x["entity_id"], x["dienst"]) for x in raum_ki.ha_freigaben({"einstellungen": e})}
+
+
+def tor_freigabe():
+    """3289 Nachtrag: garage/gate/door/window sind "sensibel, aber anhakbar" - nie Standard, nur mit bewusster Freischaltung
+    (tor_ok, vom Server geprueft beim Speichern UND bei jeder Aktion: SagaHa, Sprache, Knopf, KI-Werkzeug, Rueckgaengig);
+    Lampen-An/Aus abwaehlbar; Lueftungsklappe (damper) normal. Freischaltung gilt nur fuer das Display, das sie gesetzt hat."""
+    from saga import raum, raum_ha, raum_ki
+    ha = raum_ha.SagaHa()
+    did, dtok = raum.anlegen(A, "Tor-Nachtrag", "Garage")
+    did2, dtok2 = raum.anlegen(A, "Tor-Nachtrag-2", "Flur")
+    for x in (st("cover.dachfenster", "closed", friendly_name="Dachfenster", device_class="window"),
+              st("cover.klappe", "open", friendly_name="Lüftungsklappe", device_class="damper")):
+        STATES[x["entity_id"]] = x
+    try:
+        GA = {"name": "Garagentor", "entity_id": "cover.garage", "dienst": "cover.open_cover"}
+        # Standard: neue Freigabe ohne dienste -> leer, nichts schaltbar; Lampe und Klappe mit Vollzugriff
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage"},
+                                                  {"name": "Tor", "entity_id": "cover.einfahrt"},
+                                                  {"name": "Haustuer", "entity_id": "cover.haustuer"},
+                                                  {"name": "Klappe", "entity_id": "cover.klappe"},
+                                                  {"name": "Küchenlicht", "entity_id": "light.kueche"}]})
+        fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+        ok("Tor-Standard: garage/gate/door neu angelegt = keine Aktion, kein tor_ok", s == 200
+           and all(fr[e]["dienste"] == [] and "tor_ok" not in fr[e] for e in ("cover.garage", "cover.einfahrt", "cover.haustuer")), (s, d))
+        ok("Tor-Standard: Rollo/Klappe und Lampe weiter mit allen Aktionen", len(fr["cover.klappe"]["dienste"]) == 4
+           and fr["light.kueche"]["dienste"] == ["light.turn_on", "light.turn_off", "light.toggle"], d)
+        n0 = len(CALLS)
+        r = [ha.aktion(A, GA), ha.aktion(A, dict(GA, tor_ok=True))]
+        ok("Tor ohne Freischaltung: SagaHa lehnt ab (auch mit erfundenem tor_ok im Eintrag), kein Aufruf",
+           all(x.get("ok") is False for x in r) and not services(n0), r)
+
+        # Freischalten: ohne Haken 400 (tor), mit Haken 200 und gespeichert; Bool-Pflicht
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"]}]})
+        ok("Tor: Aktion ohne bewusste Freischaltung -> 400 grund tor", s == 400 and d.get("grund") == "tor", (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage",
+                                                   "dienste": ["cover.open_cover", "cover.close_cover"], "tor_ok": True},
+                                                  {"name": "Küchenlicht", "entity_id": "light.kueche", "tor_ok": True}]})
+        fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+        ok("Tor: mit Haken gespeichert (tor_ok), bei der Lampe wird tor_ok nicht uebernommen", s == 200
+           and fr["cover.garage"].get("tor_ok") is True and fr["cover.garage"]["dienste"] == ["cover.open_cover", "cover.close_cover"]
+           and "tor_ok" not in fr["light.kueche"], (s, d))
+        ok("Tor: Freigabe in den Einstellungen mit Flag", any(x.get("tor_ok") is True for x in einst_of(did)["ha_aktionen"]))
+        # alle Wege schalten jetzt: SagaHa, Knopf, Sprache, KI-Werkzeug-Pfad (ha_ausfuehren), Rueckgaengig-Gegenaktion vorhanden
+        n0 = len(CALLS)
+        r = ha.aktion(A, {"name": "Garagentor", "entity_id": "cover.garage", "dienst": "cover.open_cover", "tor_ok": True})
+        ok("Tor frei: SagaHa schaltet", r == {"ok": True} and [c[1] for c in services(n0)] == ["/api/services/cover/open_cover"], r)
+        n0 = len(CALLS)
+        r = ha.aktion(A, GA)
+        ok("Tor frei, aber Eintrag ohne Flag (anderes Display/alter Aufrufer): SagaHa lehnt ab", r.get("ok") is False and not services(n0), r)
+        s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
+        kid = {(x["name"], x["wirkung"]): x["id"] for x in d.get("aktionen") or []}
+        ok(f"Tor frei: Knoepfe auf/zu fuer das Garagentor ({sorted(kid)})", s == 200 and any(k[0] == "Garagentor" for k in kid), d)
+        gid = next((v for k, v in kid.items() if k[0] == "Garagentor" and "öffnen" in k[1]), None) or next(
+            (v for k, v in kid.items() if k[0] == "Garagentor"), None)
+        n0 = len(CALLS)
+        s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": gid})
+        ok("Tor frei: Knopf am Display schaltet", s == 200 and len(services(n0)) == 1 and "/api/services/cover/" in services(n0)[0][1], (s, d))
+        n0 = len(CALLS)
+        s, d, _ = sprich(dtok, "Garagentor öffnen")
+        ok(f"Tor frei: Sprache (Schnellweg) schaltet ({d.get('sagen')})", s == 200 and len(services(n0)) == 1, (s, d))
+        dev = {"id": did, "uid": A, "einstellungen": einst_of(did)}
+        x = next((y for y in raum_ki.ha_freigaben(dev) if y["entity_id"] == "cover.garage" and y["dienst"] == "cover.close_cover"), None)
+        n0 = len(CALLS)
+        res_ = None
+        try:
+            res_ = raum_ki.ha_ausfuehren(dev, x, {"karten": []}) if x else None
+        except Exception as ex:   # noqa: BLE001
+            res_ = str(ex)
+        ok("Tor frei: KI-Werkzeug-Pfad (ha_ausfuehren) schaltet", isinstance(res_, dict) and res_.get("ok") is True and len(services(n0)) == 1, res_)
+
+        # Konto-/Display-Trennung: das zweite Display hat die Freischaltung nicht gesetzt -> Eintrag ohne Flag wird nie geschaltet,
+        # auch wenn dieselbe Aktion beim ersten Display freigeschaltet ist
+        set_einst(did2, {"ha_aktionen": [{"id": "g2", "name": "Garagentor", "entity_id": "cover.garage",
+                                          "dienste": ["cover.open_cover"], "device_class": "garage"}]})
+        dev2 = {"id": did2, "uid": A, "einstellungen": einst_of(did2)}
+        ok("Tor Display 2 ohne eigenes Flag: Leser liefert keine Aktion", not raum_ki.ha_freigaben(dev2))
+        n0 = len(CALLS)
+        s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok2)
+        s2, d2, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok2, {"id": "g2"})
+        s3, d3, _ = sprich(dtok2, "Garagentor öffnen")
+        ok("Tor Display 2 ohne eigenes Flag: kein Knopf, Knopf-Aufruf und Sprache schalten nichts",
+           not d.get("aktionen") and s2 != 200 and not services(n0), (d, s2, d2, s3, d3))
+        # Daten ohne Flag (z. B. Migration 56 / alte Daten) auf einem Display: Leser sperrt, SagaHa sperrt
+        set_einst(did2, {"ha_aktionen": [{"id": "g3", "name": "Garagentor", "entity_id": "cover.garage",
+                                          "dienste": ["cover.open_cover"], "device_class": "shutter"}]})
+        dev2 = {"id": did2, "uid": A, "einstellungen": einst_of(did2)}
+        fr2 = raum_ki.ha_freigaben(dev2)
+        ok("Tor mit veralteter Klasse und ohne Flag: Leser laesst die Aktion durch (Klasse unbekannt), SagaHa prueft live", len(fr2) == 1, fr2)
+        n0 = len(CALLS)
+        r = ha.aktion(A, fr2[0])
+        ok("Tor mit veralteter Klasse und ohne Flag: SagaHa schaltet nicht (live garage ohne Freischaltung)", r.get("ok") is False and not services(n0), r)
+        set_einst(did2, {"ha_aktionen": []})
+
+        # Teilspeichern/alter Tab: gleiche Aktionen ohne tor_ok behalten die Freischaltung, mehr Aktionen nicht; Abwaehlen ok
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": fr["cover.garage"]["id"], "name": "Garagentor", "entity_id": "cover.garage",
+                                                   "dienste": ["cover.open_cover"]}]})
+        fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+        ok("Tor: Speichern ohne tor_ok mit weniger Aktionen behaelt die Freischaltung", s == 200 and fr["cover.garage"].get("tor_ok") is True
+           and fr["cover.garage"]["dienste"] == ["cover.open_cover"], (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage",
+                                                   "dienste": ["cover.open_cover", "cover.stop_cover"]}]})
+        ok("Tor: mehr Aktionen ohne neuen Haken -> 400", s == 400 and d.get("grund") == "tor", (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage", "dienste": []}]})
+        fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+        ok("Tor: alles abgewaehlt -> keine Aktion, Freischaltung weg", s == 200 and fr["cover.garage"]["dienste"] == []
+           and "tor_ok" not in fr["cover.garage"], (s, d))
+        n0 = len(CALLS)
+        ok("Tor: nach dem Abwaehlen schaltet nichts", ha.aktion(A, GA).get("ok") is False and not services(n0))
+
+        # Szenen/Gruppen mit Tor bleiben fest gesperrt, auch bei freigeschaltetem Tor
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage",
+                                                   "dienste": ["cover.open_cover"], "tor_ok": True}]})
+        s2, d2, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Alle", "entity_id": "cover.alle", "dienste": ["cover.open_cover"], "tor_ok": True}]})
+        ok("Tor: Gruppe mit Tor weiter gesperrt (nur die Entitaet selbst ist anhakbar)", s == 200 and s2 == 400, (s2, d2))
+        # Name allein sperrt ein freigeschaltetes Tor nicht (Klasse zaehlt); cover ohne Klasse mit Tor-Namen bleibt fest gesperrt
+        STATES["cover.rolltor"] = st("cover.rolltor", "closed", friendly_name="Rolltor")
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Rolltor", "entity_id": "cover.rolltor", "dienste": ["cover.open_cover"], "tor_ok": True}]})
+        ok("cover ohne Klasse mit Tor-Namen bleibt fest gesperrt, auch mit tor_ok", s == 400, (s, d))
+        del STATES["cover.rolltor"]
+
+        # Fenster: sensibel, nie Standard, anhakbar ohne Tor-Flag; Klappe normal
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Dachfenster", "entity_id": "cover.dachfenster", "dienste": ["cover.open_cover"]}]})
+        fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+        ok("Fenster: bewusst anhakbar ohne tor_ok", s == 200 and fr["cover.dachfenster"]["dienste"] == ["cover.open_cover"]
+           and "tor_ok" not in fr["cover.dachfenster"], (s, d))
+        ok("raum_ki: garage/gate/door sperren ohne tor_ok, window und damper nicht",
+           all(raum_ki.gesperrt({"name": "x", "entity_id": "cover.x", "dienst": "cover.open_cover", "device_class": c}) for c in ("garage", "gate", "door"))
+           and not any(raum_ki.gesperrt({"name": "x", "entity_id": "cover.x", "dienst": "cover.open_cover", "device_class": c})
+                       for c in ("window", "damper", "shutter"))
+           and not any(raum_ki.gesperrt({"name": "x", "entity_id": "cover.x", "dienst": "cover.open_cover", "device_class": c, "tor_ok": True})
+                       for c in ("garage", "gate", "door"))
+           and raum_ki.gesperrt({"name": "Garagentor", "entity_id": "cover.x", "dienst": "cover.open_cover", "tor_ok": True}))
+        ok("Lock/Alarm: tor_ok oeffnet nichts", raum_ki.gesperrt({"entity_id": "lock.x", "dienst": "lock.unlock", "tor_ok": True})
+           and raum_ki.gesperrt({"entity_id": "alarm_control_panel.x", "dienst": "alarm_control_panel.alarm_disarm", "tor_ok": True}))
+    finally:
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE id IN (?,?)", (did, did2))
+
 
 
 def migration_altdaten(mig):
