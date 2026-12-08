@@ -1328,7 +1328,7 @@ def tor_freigabe():
 
         # Freischalten: ohne Haken 400 (tor), mit Haken 200 und gespeichert; Bool-Pflicht
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"]}]})
-        ok("Tor: Aktion ohne bewusste Freischaltung -> 400 grund tor", s == 400 and d.get("grund") == "tor", (s, d))
+        ok("Tor: Aktion ohne bewusste Freischaltung -> 400 grund tor", s == 400 and d.get("grund") == "tor_haken", (s, d))
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage",
                                                    "dienste": ["cover.open_cover", "cover.close_cover"], "tor_ok": True},
                                                   {"name": "Küchenlicht", "entity_id": "light.kueche", "tor_ok": True}]})
@@ -1400,7 +1400,7 @@ def tor_freigabe():
         ok("Tor mit veralteter Klasse und ohne Flag: SagaHa schaltet nicht (live garage ohne Freischaltung)", r.get("ok") is False and not services(n0), r)
         # Pruefer: dasselbe beim Speichern (Klasse in HA shutter -> garage, Tab schickt die alten Aktionen ohne Haken)
         s, d, _ = fg_put(A, did2, {"ha_aktionen": [{"id": "g3", "name": "Garagentor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"]}]})
-        ok("Tor mit veralteter Klasse: Speichern ohne neuen Haken -> 400 tor, Flag nicht gesetzt", s == 400 and d.get("grund") == "tor"
+        ok("Tor mit veralteter Klasse: Speichern ohne neuen Haken -> 400 tor, Flag nicht gesetzt", s == 400 and d.get("grund") == "tor_haken"
            and "tor_ok" not in einst_of(did2)["ha_aktionen"][0], (s, d))
         set_einst(did2, {"ha_aktionen": []})
 
@@ -1412,7 +1412,7 @@ def tor_freigabe():
            and fr["cover.garage"]["dienste"] == ["cover.open_cover"], (s, d))
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage",
                                                    "dienste": ["cover.open_cover", "cover.stop_cover"]}]})
-        ok("Tor: mehr Aktionen ohne neuen Haken -> 400", s == 400 and d.get("grund") == "tor", (s, d))
+        ok("Tor: mehr Aktionen ohne neuen Haken -> 400", s == 400 and d.get("grund") == "tor_haken", (s, d))
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.garage", "dienste": []}]})
         fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
         ok("Tor: alles abgewaehlt -> keine Aktion, Freischaltung weg", s == 200 and fr["cover.garage"]["dienste"] == []
@@ -1428,7 +1428,7 @@ def tor_freigabe():
         # Name allein sperrt ein freigeschaltetes Tor nicht (Klasse zaehlt); cover ohne Klasse mit Tor-Namen bleibt fest gesperrt
         STATES["cover.rolltor"] = st("cover.rolltor", "closed", friendly_name="Rolltor")
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Rolltor", "entity_id": "cover.rolltor", "dienste": ["cover.open_cover"], "tor_ok": True}]})
-        ok("cover ohne Klasse mit Tor-Namen bleibt fest gesperrt, auch mit tor_ok", s == 400, (s, d))
+        ok("cover ohne Klasse mit Tor-Namen bleibt fest gesperrt, auch mit tor_ok (Grund tor, nicht anhakbar)", s == 400 and d.get("grund") == "tor", (s, d))
         del STATES["cover.rolltor"]
 
         # Fenster: sensibel, nie Standard, anhakbar ohne Tor-Flag; Klappe normal

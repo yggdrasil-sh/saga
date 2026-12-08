@@ -607,7 +607,7 @@ def _entitaet_grund(eid, st, tor_ok=False):
         return "domaene"
     a = _attr(st)
     if dom == "cover" and str(a.get("device_class") or "").lower() in COVER_GESPERRT:
-        return None if tor_ok else "tor"
+        return None if tor_ok else "tor_haken"      # anhakbar, aber nicht angehakt
     if dom in NAMENSPRUEFUNG and _tor_name(eid, a.get("friendly_name")):
         return "tor"
     return None
@@ -1157,7 +1157,7 @@ def freigaben_pruefen(uid, alt, b):
                     frei = bool(x["dienste"]) and tor and (x.get("tor_ok") is True or (
                         vorher is not None and vorher.get("tor_ok") is True and set(x["dienste"]) <= set(vorher["dienste"])))
                     if tor and x["dienste"] and not frei:
-                        raise ValueError(f"gesperrt:tor:{x['entity_id']}")
+                        raise ValueError(f"gesperrt:tor_haken:{x['entity_id']}")
                     if frei:
                         x["tor_ok"] = True
                     else:
@@ -1930,7 +1930,8 @@ def api_display_get(did: int, request: Request):
 
 def _grund_text(g):
     return {"domaene": t("Diese Art von Gerät ist für Displays fest gesperrt."),
-            "tor": t("Schlösser und Alarmanlagen sind für Displays gesperrt, Tore und Türen nur ohne bewusst angehakte Aktion."),
+            "tor": t("Schlösser, Alarmanlagen und Szenen mit Toren sind für Displays gesperrt."),
+            "tor_haken": t("Tore und Türen schalten nur mit bewusst angehakter Aktion."),
             "szene": t("Diese Szene enthält gesperrte Geräte oder lässt sich nicht prüfen."),
             "gruppe": t("Diese Gruppe enthält gesperrte Geräte oder lässt sich nicht prüfen."),
             "dienst": t("Dieser Dienst ist nicht freigebbar."),
