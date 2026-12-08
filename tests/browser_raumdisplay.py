@@ -13,6 +13,8 @@ Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat n
   Hinweis, grund_hinweis mit Knopf zu Einstellungen > Saga (Fokus auf #hk-saga-dict).
 - Sprachassistent fuers Konto (2963): Verbrauch, eigener Schluessel speichern (Feld danach leer, Wert nie auf der Seite)
   und loeschen mit Rueckfrage.
+- Design per Sprache (3236): "Aktiviere das Design X" (alle fuenf) -> Feld Erscheinungsbild zeigt X; "Nimm wieder das alte
+  Design" -> das vorherige; Speichern ohne Aenderung laesst Design und Vorher stehen. SHOTS: raumdisplay-design-<id>.png.
 - Schmale Ansicht (390 px): kein waagerechtes Scrollen, Ziele mindestens 40 px hoch. Fehlerfrei in der Konsole.
 - SHOTS=<ordner>: Bilder hell/dunkel, breit/schmal (raumdisplay-<breit|schmal>-<hell|dunkel>-<nachher|vorher>.png);
   VORHER=1: nur die Einstellungsseite ohne den neuen Bereich (Stand vor 2958) fuer die Vorher-Bilder.
@@ -351,6 +353,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
        e.get("assistent") == "Marin" and e.get("tonfall") == "freundlich und kurz" and e.get("wake_word") == "Hey Marin" and e.get("sprache") == "th"
        and sorted(e.get("listen") or []) == sorted([l_ein, l_fam]), e)
     wachwort_auswahl(pg, did1)
+    design_per_sprache(pg, did1)
     # Spracherkennung ueber Saga
     blk = cards.first.locator(".hk-rd-blk").nth(2)
     blk.locator("summary").click()
@@ -465,6 +468,57 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     kt2 = p2.locator(".hk-rd-ki").inner_text()
     ctx2.close()
     ok("Verbrauch in Saga-Sprache: 60.277 Tokens bei Browser en-US", "60.277" in kt2 and "60,277" not in kt2, kt2[:300])
+
+
+def sprich(tok, text):
+    """Wie das Display: POST /api/raum/v1/sprache (3236: Design per Sprache, Schnellweg ohne KI)."""
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=30)
+    c.request("POST", "/api/raum/v1/sprache", body=json.dumps({"text": text, "sprache": "de"}),
+              headers={"Host": HOST, "Authorization": "Bearer " + tok, "Content-Type": "application/json", "X-Saga": "1"})
+    r = c.getresponse(); data = r.read(); c.close()
+    try:
+        return r.status, json.loads(data)
+    except ValueError:
+        return r.status, {}
+
+
+def design_per_sprache(pg, did1):
+    """3236: Design per Sprache gesetzt -> die Einstellungsseite zeigt es (Feld Erscheinungsbild); "Nimm wieder das alte Design"
+    -> das vorherige. SHOTS: je Design ein Bild des Feldes (raumdisplay-design-<id>.png)."""
+    namen = {"hell": "Hell", "dunkel": "Dunkel", "saga": "Saga", "sayuri": "Sayuri", "pergament": "Pergament"}
+
+    def feld():
+        open_settings(pg, "raumdisplay")
+        pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+        blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
+        blk.locator("summary").click()
+        sel = blk.get_by_label("Erscheinungsbild")
+        sel.wait_for(timeout=8000)
+        return blk, sel
+    falsch = []
+    for th, name in namen.items():
+        st, d = sprich(TOK1, f"Aktiviere das Design {name}")
+        blk, sel = feld()
+        if not (st == 200 and d.get("sagen") in (f"Design {name} ist an.", f"Design {name} ist schon an.") and sel.input_value() == th):
+            falsch.append((th, st, d.get("sagen"), sel.input_value()))
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            lab = blk.locator("label.hk-field", has=pg.locator("#" + sel.get_attribute("id"))).bounding_box()
+            pg.screenshot(path=os.path.join(SHOTS, f"raumdisplay-design-{th}.png"),
+                          clip={"x": lab["x"] - 12, "y": lab["y"] - 12, "width": lab["width"] + 24, "height": lab["height"] + 24})
+        blk.locator("summary").click()
+    ok(f"3236 'Aktiviere das Design X' fuer alle fuenf: Einstellungsseite zeigt danach X ({falsch})", not falsch, falsch)
+    st, d = sprich(TOK1, "Nimm wieder das alte Design")
+    blk, sel = feld()
+    e, *_ = einst(did1)
+    ok(f"3236 'Nimm wieder das alte Design' -> Sayuri, Einstellungsseite zeigt es ({st}, {d.get('sagen')}, {sel.input_value()})",
+       st == 200 and d.get("sagen") == "Design Sayuri ist an." and sel.input_value() == "sayuri" and e.get("theme_vorher") == "pergament", (d, e))
+    blk.get_by_role("button", name="Speichern").click()             # Speichern ohne Aenderung: Design und Vorher bleiben
+    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+    e, *_ = einst(did1)
+    ok(f"3236 Speichern auf der Einstellungsseite laesst Design und Vorher stehen ({e.get('theme')}, {e.get('theme_vorher')})",
+       e.get("theme") == "sayuri" and e.get("theme_vorher") == "pergament", e)
+    blk.locator("summary").click()
 
 
 def wachwort_auswahl(pg, did1):
