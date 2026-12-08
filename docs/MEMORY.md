@@ -651,7 +651,7 @@ Information, nie Vorwurf). Kommt die Liste als JSON-Text an, wird sie gelesen; U
 steht vor „Letzter Gedanke“ ein Abschnitt „Momente:“ mit Zeilen `* (-0,7 · 0,8) Text` (Valenz mit Vorzeichen, Erregung
 nur wenn angegeben; ohne Spalte – wie die Fäden gibt es nur den Text, er wird beim Lesen wieder zerlegt). Die Grenzen
 1 200 Zeichen / 10 Zeilen gelten für den Text **ohne** Momente (Vertrag unverändert), dazu insgesamt ≤ 2 000 Zeichen.
-Ohne `momente` hängt `nap` den Hinweis `hinweis` an (kein Fehler). Die Tageszusammenfassung behält bis zu 5 Momente
+Ohne `momente` hängt `nap` den Hinweis `hinweis` nur an, wenn die Runde deutlich emotional war (Erregung ≥ 0,4 oder Valenz ≤ −0,5 oder ≥ 0,85; `NAP_HINWEIS_*` in `saga/memory.py`); ohne Valenz und Erregung bleibt `nap` still (kein Fehler). Die Tageszusammenfassung behält bis zu 5 Momente
 (die stärksten nach |Valenz|, schwere zuerst).
 
 Text in der **Kontosprache** (Konto > Server-Standard), feste Reihenfolge, leere Teile entfallen (≤ 9 Zeilen):

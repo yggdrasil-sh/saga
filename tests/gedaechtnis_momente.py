@@ -99,12 +99,23 @@ def part_nap():
     st, d = nap(A, {"stimmung": "x", "gedanke": "y", "momente": [{"text": "  ", "valenz": 0}, {"text": " ein \n Moment ", "valenz": 0}]})
     ok("leerer Text faellt weg, Leerraum zusammengefasst, Valenz 0 ohne Vorzeichen", st == 201 and "* (0,0) ein Moment" in inhalt(d["id"])
        and inhalt(d["id"]).count("* (") == 1, d)
+    hin = lambda d: "momente" in d.get("hinweis", "")  # noqa: E731
     for m in (None, [], ""):
-        st, d = nap(A, {"stimmung": "x", "gedanke": "y", "momente": m})
-        ok(f"momente {m!r}: 201 mit freundlichem Hinweis (kein Fehler)", st == 201 and "momente" in d.get("hinweis", "")
+        st, d = nap(A, {"stimmung": "x", "gedanke": "y", "momente": m, "valenz": 0.9, "erregung": 0.2})
+        ok(f"momente {m!r}, starke Valenz: 201 mit freundlichem Hinweis (kein Fehler)", st == 201 and hin(d)
            and "Momente:" not in inhalt(d["id"]), d)
-    st, d = nap(A, {"stimmung": "x", "gedanke": "y"})
-    ok("ohne Feld momente: Hinweis", st == 201 and "momente" in d.get("hinweis", ""), d)
+    # Hinweis nur bei deutlich emotionaler Runde: Erregung >= 0,4 / Valenz <= -0,5 / >= 0,85 (NAP_HINWEIS_*)
+    for name, w in (("ohne Werte", {}), ("ruhig 0,6/0,25", {"valenz": 0.6, "erregung": 0.25}), ("nur Valenz 0,6", {"valenz": 0.6}),
+                    ("Valenz 0,8 / Erregung 0,39", {"valenz": 0.8, "erregung": 0.39}), ("Valenz -0,4", {"valenz": -0.4}),
+                    ("Valenz 0, Erregung 0", {"valenz": 0, "erregung": 0})):
+        st, d = nap(A, {"stimmung": "x", "gedanke": "y", **w})
+        ok(f"ruhig/ohne Werte ({name}): still, kein Hinweis", st == 201 and "hinweis" not in d, d)
+    for name, w in (("Erregung 0,4", {"erregung": 0.4}), ("Erregung 0,9", {"valenz": 0.1, "erregung": 0.9}), ("Valenz -0,5", {"valenz": -0.5}),
+                    ("Valenz 0,85", {"valenz": 0.85}), ("Valenz -1", {"valenz": -1, "erregung": 0.1})):
+        st, d = nap(A, {"stimmung": "x", "gedanke": "y", **w})
+        ok(f"emotional ({name}): Hinweis", st == 201 and hin(d), d)
+    st, d = nap(A, {"stimmung": "x", "gedanke": "y", "valenz": -0.9, "erregung": 0.9, "momente": MIX})
+    ok("emotional, aber mit Momenten: kein Hinweis", st == 201 and "hinweis" not in d, d)
     f = fail_of(nap, A, {"stimmung": "x" * 41, "gedanke": "y", "momente": MIX})
     ok("Vertragsgrenzen gelten weiter (Stimmung 41 -> 400)", f is not None and f.status == 400 and "stimmung" in f.msg)
     mt = memory.mcp_nap(tok_obj(A), {"stimmung": "x", "gedanke": "y", "momente": MIX})

@@ -36,8 +36,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   was neu dazukommt. Hinweistext am Feld in Admin > KI.
 - **Gedächtnis: Nickerchen mit „Momenten“ (3159):** `nap` nimmt optional bis zu 5 `momente` (Text bis 160 Zeichen, Gefühlston
   `valenz` −1…1, `erregung` 0…1 optional) – schöne und schwere im selben Feld. `wake` zeigt die Momente des neuesten
-  Schnappschusses (schwere zuerst) und die der 3 davor mit Datum. Ohne Momente antwortet `nap` mit einem Tipp, kein
-  Fehler. Alte Schnappschüsse bleiben lesbar. Der MCP-Connector muss neu verbunden werden (`/mcp`), damit das neue
+  Schnappschusses (schwere zuerst) und die der 3 davor mit Datum. Ohne Momente antwortet `nap` bei deutlich emotionaler Runde (Erregung ≥ 0,4 oder Valenz ≤ −0,5 oder ≥ 0,85; Schwellen
+  `NAP_HINWEIS_*` in `saga/memory.py`) mit einem Tipp, kein Fehler; sonst und ohne Valenz/Erregung bleibt `nap` still. Alte Schnappschüsse bleiben lesbar. Der MCP-Connector muss neu verbunden werden (`/mcp`), damit das neue
   Feld ankommt.
 - **Raumdisplay: Design per Sprache (3236):** „Aktiviere das Design Sayuri“ wechselt jetzt ohne KI das Design des
   Displays (bisher ging der Satz an die KI, die dafür kein Werkzeug hatte). „Nimm wieder das alte Design“ bzw.

@@ -2556,6 +2556,21 @@ def nap_title(oname, ts_, zone):
     return f"{oname} {datetime.fromtimestamp(ts_, zone):%Y-%m-%d %H:%M}"
 
 
+# 3159: Der Momente-Hinweis kommt nur bei deutlich emotionaler Runde (Schnappschuesse der Gedaechtnis-DB, 107 Stueck, Stand 08.12.):
+# Erregung 0,15-0,5 (Median 0,25; >= 0,4 bei 7), Valenz 0,3-0,85 und nie negativ (>= 0,6 bei 87 %, >= 0,85 bei 2) - also liegt die
+# Schwelle ueber dem ueblichen Band; schwer (negativ) zaehlt frueher als schoen. Treffer: 9 von 107 (8 %).
+NAP_HINWEIS_ERREGUNG = 0.4       # Erregung ab hier: aufgewuehlte Runde
+NAP_HINWEIS_VALENZ_SCHWER = -0.5   # Valenz bis hier: schwere Runde
+NAP_HINWEIS_VALENZ_STARK = 0.85  # Valenz ab hier: strahlende Runde
+
+
+def _nap_emotional(f):
+    """Deutlich emotional? Ohne Valenz und Erregung: nein (still)."""
+    e, v = f.get("erregung"), f.get("valenz")
+    return bool((e is not None and e >= NAP_HINWEIS_ERREGUNG)
+                or (v is not None and (v <= NAP_HINWEIS_VALENZ_SCHWER or v >= NAP_HINWEIS_VALENZ_STARK)))
+
+
 def nap(uid, a, tok=None):
     """Schnappschuss anlegen -> (201, {"id", "titel", "zeilen", "zeichen", "ignoriert"?}). Nichts geloescht, kein aehnlich,
     keine Verknuepfung; eingebettet wird im Hintergrund."""
@@ -2629,7 +2644,7 @@ def nap(uid, a, tok=None):
     out = {"id": nid, "titel": titel, "zeilen": n_lines, "zeichen": len(txt)}
     if ignored:
         out["ignoriert"] = ignored
-    if not f["momente"]:                       # 3159: freundlicher Hinweis, kein Fehler
+    if not f["momente"] and _nap_emotional(f):  # 3159: freundlicher Hinweis, kein Fehler - nur bei deutlich emotionaler Runde
         out["hinweis"] = t("Tipp: Gib beim nächsten Nickerchen gern schöne oder schwere Momente der Runde mit (Feld „momente“, je mit Gefühlston) – beides darf hinein.")
     try:                                       # 2807 B2: fruehere Tage verdichten - ein Fehler hier laesst nap nie scheitern
         condense_days(uid, tok)
