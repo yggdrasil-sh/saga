@@ -40,15 +40,18 @@ Freigaben je Display bzw. Echo (raum_device.einstellungen, jsonb ||, Format fuer
 Freigebbar sind NUR die Domaenen/Dienste in AKTIONEN (Positivliste). Fest gesperrt (beim Freigeben UND beim Ausfuehren,
 egal was gespeichert ist): alles ausserhalb der Liste, ausdruecklich lock, alarm_control_panel, camera, homeassistant,
 hassio, update, script, automation, button, input_button, group (koennen beliebige Dienste ausloesen bzw. alles
-enthalten), Neustart-/Stopp-Dienste (nicht in der Liste), cover ohne Klasse mit Tor-Namen. cover mit device_class garage/
-gate/door sind "sensibel, aber anhakbar" (3289 Nachtrag): nie Standard, nur mit tor_ok am Eintrag (setzt die Person mit dem
-Haken; Server prueft es beim Speichern UND bei jeder Aktion, auch Sprache/KI/Knopf/Rueckgaengig), nie als Szenen-/Gruppenmitglied. Szenen und Gruppen jeder
+enthalten), Neustart-/Stopp-Dienste (nicht in der Liste), cover mit Schloss/Alarm/Oeffner im Namen. cover mit device_class
+garage/gate/door - und cover OHNE device_class, dessen Name nach Tor/Tuer klingt (raum_ki.tor_art; "tor" nur als Wortende oder
+eigenes Wort, nicht Motor/Monitor/Torte/Sensor) - sind "sensibel, aber anhakbar" (3289 Nachtrag): nie Standard, nur mit tor_ok am
+Eintrag (setzt die Person mit dem Haken; Server prueft es beim Speichern UND bei jeder Aktion, auch Sprache/KI/Knopf/
+Rueckgaengig), nie als Szenen-/Gruppenmitglied. Der ZUSTAND eines Tors (offen/zu) ist als reine Anzeige (ha_anzeigen) ab Werk
+freigebbar, ohne Haken (nicht als Mitglied einer Anzeige-Gruppe). Szenen und Gruppen jeder
 Art (alles mit einer Liste in attributes.entity_id, z. B. Licht-, Cover-, Schalter-Gruppen) nur, wenn jedes Mitglied selbst
 freigebbar ist - rekursiv bis Tiefe 2 (Szene -> Gruppe -> Mitglied), tiefer, unbekannt oder ohne Liste = gesperrt.
 Ebenso Anzeigen von Gruppen (jedes Mitglied muss als Anzeige taugen), beim Freigeben und live beim Lesen.
 Zusaetzliches Sicherheitsnetz, keine Grenze: Namensfilter (_tor_name) fuer Schalter, Abdeckungen, input_boolean und bei
 Anzeigen auch fuer Sensoren. Ehrliche Grenze: nicht erkennbar sind harmlos benannte Schalter am Tor, ein cover ohne
-device_class, Schalter/Helfer, die eine HA-Automation ausloesen, und switch_as_x - die eigentliche Grenze ist ein eigener
+device_class ohne Tor-Namen, Schalter/Helfer, die eine HA-Automation ausloesen, und switch_as_x - die eigentliche Grenze ist ein eigener
 HA-Benutzer ohne Admin-Rechte (Ticket 15).
 
 Besitzer (Sitzung + X-Saga; Aendern nur mit raum.darf_koppeln, Loeschen immer):
@@ -574,25 +577,24 @@ def _normtext(*texte):
     return s
 
 
-_NAME_TEIL = ("tuer", "door", "garag", "schloss", "oeffner", "opener", "pforte", "alarm", "einfahrt")
-_NAME_HARMLOS = ("outdoor", "indoor")               # "door" als Teil davon ist keine Tuer
-_TOR_NICHT = ("ator", "itor", "ktor", "otor", "ctor", "utor")     # Ventilator, Monitor, Projektor, Motor, Autor ...
-_TOR_ANFANG = ("torantrieb", "torsteuer", "tormotor", "toroeffn")
-
-
 def _tor_name(eid, name):
     """Zusaetzliches Sicherheitsnetz (die feste Sperre sind Domaene und device_class): Name oder Kennung deutet auf Tor,
-    Tuer, Schloss, Alarm oder Oeffner. Nicht erkennbar: harmlos benannte Schalter am Tor, Automationen in HA."""
-    s = _normtext(eid.replace("_", " ").replace(".", " "), name)
-    for w in _NAME_HARMLOS:
-        s = s.replace(w, " ")
-    if any(t in s for t in _NAME_TEIL):
-        return True
-    for w in re.split(r"[^a-z0-9]+", s):
-        if w in ("tor", "tore", "tors", "gate", "gates", "lock", "locks") or w.startswith(_TOR_ANFANG) or \
-                (w.endswith("tor") and not w.endswith(_TOR_NICHT)):
-            return True
-    return False
+    Tuer, Schloss, Alarm oder Oeffner (raum_ki.tor_art). Nicht erkennbar: harmlos benannte Schalter am Tor, Automationen
+    in HA."""
+    return raum_ki.tor_art(eid, name) is not None
+
+
+def tor_klasse(eid, st, name=None):
+    """Ist die Entitaet nach dem aktuellen Zustand in HA ein Tor oder eine Tuer - cover mit garage/gate/door, oder cover
+    OHNE device_class (Template-Cover), dessen Name nach Tor/Tuer klingt (3289 Nachtrag, ohne Schloss/Alarm/Oeffner)? Solche
+    Aktionen brauchen die bewusste Freischaltung (tor_ok des Eintrags). name: zusaetzlich der Name der Freigabe."""
+    if eid.split(".", 1)[0] != "cover":
+        return False
+    a = _attr(st)
+    dc = str(a.get("device_class") or "").lower()
+    if dc:
+        return dc in COVER_GESPERRT
+    return raum_ki.tor_art(eid, f"{a.get('friendly_name') or ''} {name or ''}") == "tor"
 
 
 def _entitaet_grund(eid, st, tor_ok=False):
@@ -606,7 +608,7 @@ def _entitaet_grund(eid, st, tor_ok=False):
     if dom in GESPERRT_DOMAENEN or dom not in AKTIONEN:
         return "domaene"
     a = _attr(st)
-    if dom == "cover" and str(a.get("device_class") or "").lower() in COVER_GESPERRT:
+    if tor_klasse(eid, st):
         return None if tor_ok else "tor_haken"      # anhakbar, aber nicht angehakt
     if dom in NAMENSPRUEFUNG and _tor_name(eid, a.get("friendly_name")):
         return "tor"
@@ -634,12 +636,6 @@ def _ziel_grund(eid, st, mitglied, tiefe=0, tor_ok=False):
         if not isinstance(sx, dict) or sx.get("entity_id") != x or _ziel_grund(x, sx, mitglied, tiefe + 1):
             return art
     return None
-
-
-def tor_klasse(eid, st):
-    """Ist die Entitaet nach dem aktuellen Zustand in HA ein Tor oder eine Tuer (cover mit garage/gate/door)? Solche
-    Aktionen brauchen die bewusste Freischaltung (tor_ok des Eintrags)."""
-    return eid.split(".", 1)[0] == "cover" and str(_attr(st).get("device_class") or "").lower() in COVER_GESPERRT
 
 
 def aktion_grund(eid, dienst, st, mitglied, tor_ok=False):
@@ -674,11 +670,18 @@ def anzeige_grund(eid, st, mitglied=None, tiefe=0):
     if not isinstance(st, dict) or st.get("entity_id") != eid:
         return "unbekannt"
     dc = str(_attr(st).get("device_class") or "").lower()
-    if dom == "cover" and dc in COVER_GESPERRT:
-        return "tor"
     if dom == "binary_sensor" and dc in BINAER_PRIVAT:
         return "privat"
-    if (dom in NAMENSPRUEFUNG or dom in ("sensor", "binary_sensor")) and _tor_name(eid, _attr(st).get("friendly_name")):
+    nm = _attr(st).get("friendly_name")
+    if dom == "cover":
+        # 3289 Nachtrag: der Zustand eines Tors/einer Tuer (offen/zu) ist als reine Anzeige ab Werk freigebbar, ohne Haken
+        # (nur die Aktion braucht tor_ok); gesperrt bleibt, was nach Schloss, Alarm oder Oeffner heisst. Als Mitglied einer
+        # Gruppe (tiefe > 0) bleibt ein Tor gesperrt - sonst verraete der Gruppenzustand den eines Tors.
+        if tiefe and (dc in COVER_GESPERRT or _tor_name(eid, nm)):
+            return "tor"
+        if dc not in COVER_GESPERRT and raum_ki.tor_art(eid, nm) == "hart":
+            return "tor"
+    elif (dom in NAMENSPRUEFUNG or dom in ("sensor", "binary_sensor")) and _tor_name(eid, nm):
         return "tor"                             # z. B. "Alarmanlage Status", Schloss-Zustand als Sensor
     ids = _attr(st).get("entity_id")
     if ids is None:
@@ -1153,7 +1156,7 @@ def freigaben_pruefen(uid, alt, b):
                     # 3289 Nachtrag: Tor/Tuer (cover garage/gate/door nach dem Stand in HA) nur mit bewusster Freischaltung:
                     # die Person hat im Request tor_ok gesetzt (Haken im Dialog), oder die Aktionen waren schon so
                     # freigeschaltet (alter Tab, Teilspeichern: nie mehr Rechte als vorher). Ohne Aktion ist nichts zu sperren.
-                    tor = tor_klasse(x["entity_id"], st)
+                    tor = tor_klasse(x["entity_id"], st, x["name"])
                     frei = bool(x["dienste"]) and tor and (x.get("tor_ok") is True or (
                         vorher is not None and vorher.get("tor_ok") is True and set(x["dienste"]) <= set(vorher["dienste"])))
                     if tor and x["dienste"] and not frei:
@@ -1270,7 +1273,7 @@ class SagaHa(raum_ki.HaBackend):
     def _tor_ok(uid, eintrag, eid, dienst, st):
         """Bewusste Freischaltung eines Tors/einer Tuer (nach dem aktuellen Stand in HA): der Eintrag des aufrufenden
         Displays UND die gespeicherte Freigabe des Kontos muessen tor_ok tragen. Kein Tor: ohne Belang (False)."""
-        return tor_klasse(eid, st) and eintrag.get("tor_ok") is True and ist_tor_frei(uid, eid, dienst)
+        return tor_klasse(eid, st, eintrag.get("name")) and eintrag.get("tor_ok") is True and ist_tor_frei(uid, eid, dienst)
 
     def aktion(self, uid, eintrag, ende=None):
         """eintrag = {name, entity_id, dienst, ...} aus raum_ki.ha_freigaben -> {"ok": bool, "grund"?}; ende: Frist

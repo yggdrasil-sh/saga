@@ -180,7 +180,7 @@
       if (/^cover\./.test(x.entity_id)) return ['awning', 'blind', 'curtain', 'damper', 'shade', 'shutter'].indexOf(String(x.device_class || '').toLowerCase()) < 0;
       return /^(lock|alarm_control_panel)\./.test(x.entity_id);
     }
-    // 3289 Nachtrag: Tore und Tueren (garage/gate/door) sind sensibel UND brauchen die bewusste Freischaltung (tor_ok,
+    // 3289 Nachtrag: Tore und Tueren (garage/gate/door, auch cover ohne Klasse mit Tor-Namen: e.tor vom Server) sind sensibel UND brauchen die bewusste Freischaltung (tor_ok,
     // gesetzt erst durch einen Haken der Person); Fenster sind nur sensibel. Beide bekommen den Hinweis auf echte Bewegung.
     function torKlasse(x) {
       var e = byId(x.entity_id);

@@ -28,6 +28,15 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Aktion (Sprache, KI-Werkzeug, Knopf, Rückgängig, SagaHa). Fest gesperrt bleiben Schlösser, Alarm, Kameras, Skripte,
   Automationen, Szenen und Gruppen mit Tor sowie `cover` ohne Klasse mit Tor-Namen. Fenster sind sensibel (ohne Flag
   anhakbar), Lüftungsklappen normal. Keine neue Migration nötig. Lampen-An/Aus bleibt unter „Erweitert“ abwählbar.
+- **HA-Freigaben: Tor-Namen ohne Geräteklasse und Tor-Zustände als Anzeige (3289, Abendlauf 08.12.):** Ein `cover` OHNE
+  device_class (häufig bei Template-Covern), dessen Name nach Tor oder Tür klingt („Garagentor“, „Tor“, „Hoftor“, „Tür“,
+  „Haustür“, auch Mehrzahl, Groß/Klein egal, auch „gate“, „garage“, „door“), ist jetzt wie mit Klasse „sensibel, aber
+  anhakbar“ statt fest gesperrt: nie Standard, nur mit bewusstem Haken (`tor_ok`). „Tor“ zählt nur als Wortende oder
+  eigenes Wort – Motor, Monitor, Torte, Sensor, Detektor, Ventilator bleiben normale Abdeckungen. Schloss, Alarm und
+  Öffner im Namen, `lock`, Alarmanlagen und Kameras bleiben fest gesperrt, ebenso Abdeckungen mit normaler Klasse und
+  Tor-Namen. Der Zustand eines Tors (offen/zu) ist als reine Anzeige ab Werk freigebbar, ohne Haken; die Aktion
+  (öffnen/schließen) bleibt aus, bis sie bewusst angehakt ist. Gruppen mit einem Tor als Mitglied bleiben als Anzeige
+  gesperrt. Keine Migration.
 - **Echo-Dots: Controller-Sperre erfasst alle Adressen eines Hosts:** Die Sperre für Benutzer-Verbindungen (Kalender,
   Webhooks, Home Assistant …) zum Controller galt bisher nur für die eingetragene Schreibweise. Jetzt gelten Einträge
   in Normalform: Groß-/Kleinschreibung, kurze und lange IPv6-Schreibweise, `[v6]` mit oder ohne Port, Zonen-Index und

@@ -258,14 +258,46 @@ class HaBackend:
 HA = HaBackend()                            # saga.raum_ha_display setzt hier raum_ha.SagaHa ein (2962); Tests eine Attrappe
 
 # Fest gesperrt (nicht freigebbar, auch im Werkzeug geprueft): Schloesser, Alarmanlage, Kameras, Home-Assistant selbst
-# und Supervisor (Neustart, Herunterfahren), Updates; Neustart-/Reload-Dienste jeder Domaene; Tore (cover mit
-# device_class garage/gate - ohne device_class: Entitaet oder Name deutet auf Garage/Tor/Einfahrt).
+# und Supervisor (Neustart, Herunterfahren), Updates; Neustart-/Reload-Dienste jeder Domaene. Tore (cover mit device_class
+# garage/gate/door, ohne Klasse mit Tor-Namen): "sensibel, aber anhakbar" - nur mit tor_ok des Eintrags (s. gesperrt).
 # 2962: dazu wie in raum_ha Skripte, Automationen und Knoepfe (koennen beliebige Dienste ausloesen) - doppelt haelt besser
 GESPERRT_DOMAENEN = frozenset({"lock", "alarm_control_panel", "camera", "homeassistant", "hassio", "update", "script",
                                "automation", "button", "input_button"})
 NEUSTART_DIENSTE = ("restart", "reboot", "reload", "shutdown")
 COVER_TOR = frozenset({"garage", "gate", "door"})   # echte Tore/Tueren: gesperrt, ausser bewusst freigeschaltet (tor_ok)
-_TOR_RX = re.compile(r"garag|gate|tor\b|einfahrt", re.I)
+# 3289 Nachtrag (Namen): Name oder Kennung deutet auf ein Tor/eine Tuer ("tor") oder auf Schloss/Alarm/Oeffner ("hart").
+# "tor" als Wortteil nur am Wortende oder als eigenes Wort (auch Mehrzahl/gebeugt: Tor, Tore, Toren, Garagentor, Hoftoren) -
+# nicht Motor, Monitor, Torte, Sensor, Detektor, Ventilator. Hart: Schloss, lock, Alarm, Oeffner/Opener.
+_TOR_HART_TEIL = ("schloss", "oeffner", "opener", "alarm")
+_TOR_TEIL = ("tuer", "door", "garag", "pforte", "einfahrt")
+_TOR_HARMLOS = ("outdoor", "indoor")                # "door" als Teil davon ist keine Tuer
+_TOR_NICHT = ("ator", "itor", "ktor", "otor", "ctor", "utor")      # Ventilator, Monitor, Projektor, Motor, Autor ...
+_TOR_ANFANG = ("torantrieb", "torsteuer", "tormotor", "toroeffn")
+
+
+def _tor_wort(w):
+    if w in ("gate", "gates") or w.startswith(_TOR_ANFANG):
+        return True
+    for c in (w, w[:-1] if w.endswith(("e", "s")) else w, w[:-2] if w.endswith("en") else w):
+        if c.endswith("tor") and not c.endswith(_TOR_NICHT):
+            return True
+    return False
+
+
+def tor_art(eid, name=""):
+    """Namensprueffung -> "hart" (Schloss, lock, Alarm, Oeffner), "tor" (Tor, Tuer, Garage, Einfahrt, gate, door ...) oder
+    None. Hart gewinnt. Nur ein Sicherheitsnetz fuer Namen, nicht die Grenze (die sind Domaene und device_class)."""
+    s = (str(eid or "").replace("_", " ").replace(".", " ") + " " + str(name or "")).lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        s = s.replace(a, b)
+    for w in _TOR_HARMLOS:
+        s = s.replace(w, " ")
+    ws = [w for w in re.split(r"[^a-z0-9]+", s) if w]
+    if any(t in s for t in _TOR_HART_TEIL) or any(w in ("lock", "locks") for w in ws):
+        return "hart"
+    if any(t in s for t in _TOR_TEIL) or any(_tor_wort(w) for w in ws):
+        return "tor"
+    return None
 _NEUSTART_RX = re.compile(r"restart|reboot|neustart|shutdown", re.I)
 _ENT_RX = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 _DIENST_RX = re.compile(r"^(?:[a-z0-9_]+\.)?[a-z0-9_]+$")
@@ -288,14 +320,18 @@ def gesperrt(e):
     if dom in GESPERRT_DOMAENEN or dienst.startswith(NEUSTART_DIENSTE):
         return True
     dc = str(e.get("device_class") or "").lower()
-    text = ent + " " + str(e.get("name") or "")
+    text = ent + " " + str(e.get("name") or "")      # nur fuer die Knoepfe (button)
     if dom == "cover" and dc in COVER_TOR:
         # 3289 Nachtrag: "sensibel, aber anhakbar" - nur mit der bewussten Freischaltung des Eintrags (tor_ok, setzt
         # raum_ha nur, wenn die Person die Aktion selbst angehakt hat); nie Standard, nie automatisch
         if e.get("tor_ok") is not True:
             return True
-    elif dom == "cover" and not dc and _TOR_RX.search(text):
-        return True                             # Klasse unbekannt, Name deutet auf Tor: bleibt fest gesperrt
+    elif dom == "cover" and not dc:
+        # Klasse unbekannt (Template-Cover): Name deutet auf Schloss/Alarm/Oeffner = fest gesperrt; Name deutet auf Tor/Tuer
+        # = wie mit Klasse "sensibel, aber anhakbar" (nur mit tor_ok des Eintrags)
+        art = tor_art(ent, e.get("name"))
+        if art == "hart" or (art == "tor" and e.get("tor_ok") is not True):
+            return True
     if dom == "button" and (dc in ("restart", "update") or (not dc and _NEUSTART_RX.search(text))):
         return True
     return False

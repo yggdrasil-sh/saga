@@ -1170,9 +1170,10 @@ Werkzeuge des Modells – nur, was dieses Display gerade darf (Freigaben aus 295
 `liste_lesen`, `liste_hinzufuegen`, `liste_abhaken` (freigegebene Listen; schreiben nur mit Bearbeiten-Recht), `termine`
 (nur lesen, freigegebene Kalender, nächste 7 Tage), `timer` (nur `client_actions`), `ha_aktion` (nur freigegebene Aktionen
 des Displays und nur mit eingerichteter Home-Assistant-Anbindung, 2960/2962; Schlösser, Alarmanlage, Kameras,
-Home Assistant/Supervisor selbst, Updates, Skripte, Automationen, Buttons, Neustart-/Reload-Dienste und Tore – `cover` mit
-`device_class` garage/gate bzw. ohne `device_class` mit „Garage“/„Tor“/„gate“/„Einfahrt“ im Namen – sind fest gesperrt;
-Saga prüft jede Aktion zusätzlich gegen die Positivliste und den aktuellen Stand in HA), `ha_anzeige` (liest eine
+Home Assistant/Supervisor selbst, Updates, Skripte, Automationen, Buttons und Neustart-/Reload-Dienste sind fest gesperrt;
+Tore und Türen – `cover` mit `device_class` garage/gate/door bzw. ohne `device_class` mit einem Namen, der nach Tor oder
+Tür klingt – sind „sensibel, aber anhakbar“: nie Standard, nur mit der bewussten Freischaltung der Person (`tor_ok`), die der
+Server bei jeder Aktion erneut prüft; ihr Zustand (offen/zu) ist als `ha_anzeige` ab Werk freigebbar. Saga prüft jede Aktion zusätzlich gegen die Positivliste und den aktuellen Stand in HA), `ha_anzeige` (liest eine
 freigegebene Anzeige: Zustand, Einheit). Im Kontext steht je Aktion ihre Wirkung (`einschalten`, `ausschalten`, …), das
 Modell wählt nur einen Namen – Dienst und Entität stehen in der Freigabe. Fehler von HA kommen als ehrlicher Satz zurück
 („Home Assistant antwortet nicht.“, „Das darf ich hier nicht schalten.“; fehlt die Admin-Freigabe des HA-Hosts: „Home

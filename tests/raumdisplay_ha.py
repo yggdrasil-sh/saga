@@ -597,6 +597,7 @@ def run():
     sprache_http(did, dtok, U1)
     freigabe_3289(did)
     tor_freigabe()
+    tor_name_freigabe()
 
     # --- Pinning ---
     with connect() as c, c:
@@ -1425,10 +1426,11 @@ def tor_freigabe():
                                                    "dienste": ["cover.open_cover"], "tor_ok": True}]})
         s2, d2, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Alle", "entity_id": "cover.alle", "dienste": ["cover.open_cover"], "tor_ok": True}]})
         ok("Tor: Gruppe mit Tor weiter gesperrt (nur die Entitaet selbst ist anhakbar)", s == 200 and s2 == 400, (s2, d2))
-        # Name allein sperrt ein freigeschaltetes Tor nicht (Klasse zaehlt); cover ohne Klasse mit Tor-Namen bleibt fest gesperrt
-        STATES["cover.rolltor"] = st("cover.rolltor", "closed", friendly_name="Rolltor")
+        # Name allein sperrt ein freigeschaltetes Tor nicht (Klasse zaehlt); cover ohne Klasse mit Tor-Namen: anhakbar (siehe
+        # tor_name_freigabe); mit normaler Klasse (shutter) und Tor-Namen bleibt es fest gesperrt
+        STATES["cover.rolltor"] = st("cover.rolltor", "closed", friendly_name="Rolltor", device_class="shutter")
         s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Rolltor", "entity_id": "cover.rolltor", "dienste": ["cover.open_cover"], "tor_ok": True}]})
-        ok("cover ohne Klasse mit Tor-Namen bleibt fest gesperrt, auch mit tor_ok (Grund tor, nicht anhakbar)", s == 400 and d.get("grund") == "tor", (s, d))
+        ok("cover mit normaler Klasse und Tor-Namen bleibt fest gesperrt, auch mit tor_ok (Grund tor, nicht anhakbar)", s == 400 and d.get("grund") == "tor", (s, d))
         del STATES["cover.rolltor"]
 
         # Fenster: sensibel, nie Standard, anhakbar ohne Tor-Flag; Klappe normal
@@ -1442,13 +1444,130 @@ def tor_freigabe():
                        for c in ("window", "damper", "shutter"))
            and not any(raum_ki.gesperrt({"name": "x", "entity_id": "cover.x", "dienst": "cover.open_cover", "device_class": c, "tor_ok": True})
                        for c in ("garage", "gate", "door"))
-           and raum_ki.gesperrt({"name": "Garagentor", "entity_id": "cover.x", "dienst": "cover.open_cover", "tor_ok": True}))
+           and raum_ki.gesperrt({"name": "Garagentor", "entity_id": "cover.x", "dienst": "cover.open_cover"})
+           and not raum_ki.gesperrt({"name": "Garagentor", "entity_id": "cover.x", "dienst": "cover.open_cover", "tor_ok": True})
+           and raum_ki.gesperrt({"name": "Schloss", "entity_id": "cover.x", "dienst": "cover.open_cover", "tor_ok": True}))
         ok("Lock/Alarm: tor_ok oeffnet nichts", raum_ki.gesperrt({"entity_id": "lock.x", "dienst": "lock.unlock", "tor_ok": True})
            and raum_ki.gesperrt({"entity_id": "alarm_control_panel.x", "dienst": "alarm_control_panel.alarm_disarm", "tor_ok": True}))
     finally:
         with connect() as c, c:
             c.execute("DELETE FROM raum_device WHERE id IN (?,?)", (did, did2))
 
+
+
+def tor_name_freigabe():
+    """3289 Nachtrag (Abendlauf 08.12.): (1) cover OHNE device_class, dessen Name nach Tor/Tuer klingt, ist wie mit Klasse
+    "sensibel, aber anhakbar" (nie Standard, nur mit tor_ok); Fehltreffer (Motor, Monitor, Torte, Sensor ...) bleiben normale
+    Abdeckungen; Schloss/Alarm/Oeffner, lock und Kameras bleiben fest gesperrt. (2) Der Zustand eines Tors ist als reine
+    Anzeige ab Werk freigebbar (ohne Haken), die Aktion nicht."""
+    from saga import raum, raum_ha, raum_ki
+    ha = raum_ha.SagaHa()
+    did, dtok = raum.anlegen(A, "Tor-Name", "Garage")
+    tore = {"cover.t1": "Garagentor", "cover.t2": "Tor", "cover.t3": "Hoftor", "cover.t4": "Tür", "cover.t5": "Haustür",
+            "cover.t6": "Garagentore", "cover.t7": "TORE", "cover.t8": "Hoftoren", "cover.t9": "garage door", "cover.t10": "Main Gate",
+            "cover.t11": "Kellertuer", "cover.t12": "Türen EG"}
+    normal = {"cover.n1": "Motor", "cover.n2": "Monitor", "cover.n3": "Torte", "cover.n4": "Sensor", "cover.n5": "Detektor",
+              "cover.n6": "Ventilator", "cover.n7": "Motoren", "cover.n8": "Projektor", "cover.n9": "Gateway", "cover.n10": "Wohnzimmer"}
+    for eid, n in {**tore, **normal}.items():
+        STATES[eid] = st(eid, "closed", friendly_name=n)
+    STATES["cover.h1"] = st("cover.h1", "closed", friendly_name="Garagentor Öffner")
+    STATES["cover.h2"] = st("cover.h2", "closed", friendly_name="Haustür Schloss")
+    STATES["cover.h3"] = st("cover.h3", "closed", friendly_name="Alarm Garage")
+    STATES["cover.s1"] = st("cover.s1", "closed", friendly_name="Garagentor", device_class="shutter")
+    STATES["cover.neu"] = st("cover.neu", "closed", friendly_name="Cover 1")
+    try:
+        s, d, _ = call("GET", "/api/settings/ha/entitaeten", A)
+        ents = {x["entity_id"]: x for x in d.get("entitaeten") or []}
+        ok("Tor-Name: Auswahl - Tor-Namen ohne Klasse sind anhakbar (tor), sensibel, Standard leer, Aktionen waehlbar",
+           s == 200 and all(ents.get(e, {}).get("tor") is True and ents[e]["sensibel"] is True and ents[e]["standard"] == []
+                            and "cover.open_cover" in ents[e]["aktionen"] for e in tore), [(e, ents.get(e)) for e in tore if not ents.get(e, {}).get("tor")])
+        ok("Tor-Name: Fehltreffer (Motor, Monitor, Torte, Sensor, Detektor ...) bleiben normale Abdeckungen (kein Tor, sensibel ohne Klasse)",
+           all(ents.get(e, {}).get("tor") is False and ents[e]["sensibel"] is True and ents[e]["standard"] == [] for e in normal),
+           [(e, ents.get(e)) for e in normal if ents.get(e, {}).get("tor") is not False])
+        ok("Tor-Name: Schloss/Alarm/Oeffner im Namen bleiben fest gesperrt (nicht in der Auswahl als Aktion)",
+           all(not ents.get(e, {}).get("aktionen") for e in ("cover.h1", "cover.h2", "cover.h3")), [ents.get(e) for e in ("cover.h1", "cover.h2", "cover.h3")])
+        ok("Tor-Name: normale Klasse (shutter) mit Tor-Namen bleibt fest gesperrt wie bisher", not ents.get("cover.s1", {}).get("aktionen"), ents.get("cover.s1"))
+        # Namensprueffung direkt
+        for n in ("Garagentor", "Tor", "Hoftor", "Tür", "Haustür", "Tore", "Toren", "Hoftoren", "TOR", "garage", "Garage Door", "gate", "Door"):
+            ok(f"Tor-Name: {n!r} klingt nach Tor", raum_ki.tor_art("cover.x", n) == "tor", raum_ki.tor_art("cover.x", n))
+        for n in ("Motor", "Monitor", "Torte", "Sensor", "Detektor", "Ventilator", "Motoren", "Projektor", "Gateway", "Outdoor", "Rollo", "Torwart"):
+            ok(f"Tor-Name: {n!r} ist kein Tor", raum_ki.tor_art("cover.x", n) is None, raum_ki.tor_art("cover.x", n))
+        for n in ("Schloss", "Alarmanlage", "Türöffner", "Lock", "Garagentor Opener"):
+            ok(f"Tor-Name: {n!r} ist hart gesperrt", raum_ki.tor_art("cover.x", n) == "hart", raum_ki.tor_art("cover.x", n))
+
+        # Freigabe: neu = keine Aktion, kein tor_ok; Aktion ohne Haken -> 400 tor_haken; mit Haken gespeichert
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.t1"}, {"name": "Haustür", "entity_id": "cover.t5"},
+                                                  {"name": "Motor", "entity_id": "cover.n1"}]})
+        fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+        ok("Tor-Name: neu angelegt ohne Aktion und ohne tor_ok (auch der Fehltreffer: sensibel ohne Klasse, Standard leer)",
+           s == 200 and all(fr[e]["dienste"] == [] and "tor_ok" not in fr[e] for e in ("cover.t1", "cover.t5", "cover.n1")), (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.t1", "dienste": ["cover.open_cover"]}]})
+        ok("Tor-Name: Aktion ohne bewusste Freischaltung -> 400 tor_haken", s == 400 and d.get("grund") == "tor_haken", (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Motor", "entity_id": "cover.n1", "dienste": ["cover.open_cover"]}]})
+        ok("Tor-Name: Fehltreffer 'Motor' braucht keinen Haken, wird kein Tor", s == 200 and "tor_ok" not in d["ha_aktionen"][0], (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.t1", "dienste": ["cover.open_cover"], "tor_ok": True}]})
+        fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+        ok("Tor-Name: mit Haken gespeichert (tor_ok)", s == 200 and fr["cover.t1"].get("tor_ok") is True, (s, d))
+        GA = {"name": "Garagentor", "entity_id": "cover.t1", "dienst": "cover.open_cover", "device_class": ""}
+        n0 = len(CALLS)
+        r1 = ha.aktion(A, dict(GA))
+        r2 = ha.aktion(A, dict(GA, tor_ok=True))
+        ok("Tor-Name: SagaHa lehnt ohne Flag im Eintrag ab, schaltet mit Flag", r1.get("ok") is False and r2 == {"ok": True}
+           and [c[1] for c in services(n0)] == ["/api/services/cover/open_cover"], (r1, r2))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.t1", "dienste": []}]})
+        n0 = len(CALLS)
+        ok("Tor-Name: Haken entfernt - es schaltet nichts mehr", ha.aktion(A, dict(GA, tor_ok=True)).get("ok") is False and not services(n0))
+        # hart gesperrt: auch mit tor_ok nie
+        for e in ("cover.h1", "cover.h2", "cover.h3", "cover.s1"):
+            s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "X", "entity_id": e, "dienste": ["cover.open_cover"], "tor_ok": True}]})
+            ok(f"Tor-Name: {e} auch mit tor_ok -> 400 (fest gesperrt)", s == 400, (s, d))
+        # Display-Name allein ("Garagentor" fuer 'Cover 1') braucht ebenfalls den Haken
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.neu", "dienste": ["cover.open_cover"]}]})
+        ok("Tor-Name: Name der Freigabe 'Garagentor' ohne Haken -> 400", s == 400, (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.neu", "dienste": ["cover.open_cover"], "tor_ok": True}]})
+        ok("Tor-Name: Name der Freigabe 'Garagentor' mit Haken geht", s == 200 and d["ha_aktionen"][0].get("tor_ok") is True, (s, d))
+        # Schloss (lock), Alarm, Kamera bleiben wie bisher gesperrt
+        for e, dienst in (("lock.haustuer", "lock.unlock"), ("alarm_control_panel.haus", "alarm_control_panel.alarm_disarm"),
+                          ("camera.flur", "camera.turn_on")):
+            s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Tor", "entity_id": e, "dienste": [dienst], "tor_ok": True}]})
+            ok(f"Tor-Name: {e} auch mit tor_ok -> 400", s == 400, (s, d))
+        ok("Tor-Name: raum_ki.gesperrt - Tor-Name ohne Klasse nur mit tor_ok, Schloss nie, Fehltreffer normal",
+           raum_ki.gesperrt({"name": "Hoftor", "entity_id": "cover.x", "dienst": "cover.open_cover"})
+           and not raum_ki.gesperrt({"name": "Hoftor", "entity_id": "cover.x", "dienst": "cover.open_cover", "tor_ok": True})
+           and raum_ki.gesperrt({"name": "Tür Schloss", "entity_id": "cover.x", "dienst": "cover.open_cover", "tor_ok": True})
+           and not raum_ki.gesperrt({"name": "Motor", "entity_id": "cover.x", "dienst": "cover.open_cover"})
+           and not raum_ki.gesperrt({"name": "Torte", "entity_id": "cover.x", "dienst": "cover.open_cover"}))
+
+        # Anzeige: Tor-Zustand ab Werk freigebbar (ohne Haken), mit Klasse und ohne; Gruppen mit Tor bleiben gesperrt
+        STATES["cover.rolltor"] = st("cover.rolltor", "open", friendly_name="Rolltor")
+        s, d, _ = call("GET", "/api/settings/ha/entitaeten", A)
+        ents = {x["entity_id"]: x for x in d.get("entitaeten") or []}
+        ok("Tor-Anzeige: Auswahl bietet Tor-Zustaende als Anzeige an (Klasse garage/gate/door und Tor-Name ohne Klasse)",
+           all(ents.get(e, {}).get("anzeige") is True for e in ("cover.garage", "cover.einfahrt", "cover.haustuer", "cover.t1", "cover.rolltor")),
+           [e for e in ("cover.garage", "cover.einfahrt", "cover.haustuer", "cover.t1", "cover.rolltor") if not ents.get(e, {}).get("anzeige")])
+        ok("Tor-Anzeige: Hart gesperrte Namen (Schloss, Alarm, Oeffner) sind keine Anzeige", not any(ents.get(e, {}).get("anzeige") for e in ("cover.h1", "cover.h2", "cover.h3")))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [], "ha_anzeigen": [{"name": "Garage", "entity_id": "cover.garage"},
+                                                                     {"name": "Rolltor", "entity_id": "cover.rolltor"}]})
+        ok("Tor-Anzeige: ohne Haken speicherbar (ab Werk an), Aktion nicht", s == 200 and len(d["ha_anzeigen"]) == 2
+           and d["ha_aktionen"] == [], (s, d))
+        r = [ha.anzeige(A, {"name": "Garage", "entity_id": "cover.garage"}), ha.anzeige(A, {"name": "Rolltor", "entity_id": "cover.rolltor"})]
+        ok("Tor-Anzeige: SagaHa liest den Zustand (offen/zu)", [x.get("ok") for x in r] == [True, True]
+           and [x.get("zustand") for x in r] == ["closed", "open"], r)
+        n0 = len(CALLS)
+        ok("Tor-Anzeige: freigegebene Anzeige schaltet nichts (Aktion bleibt aus)",
+           ha.aktion(A, {"name": "Garage", "entity_id": "cover.garage", "dienst": "cover.open_cover", "device_class": "garage",
+                         "tor_ok": True}).get("ok") is False and not services(n0))
+        s, d, _ = fg_put(A, did, {"ha_anzeigen": [{"name": "Schloss", "entity_id": "cover.h2"}]})
+        ok("Tor-Anzeige: cover mit Schloss im Namen bleibt gesperrt", s == 400, (s, d))
+        s, d, _ = fg_put(A, did, {"ha_anzeigen": [{"name": "Alle", "entity_id": "cover.alle"}]})
+        ok("Tor-Anzeige: Gruppe mit Tor als Mitglied bleibt gesperrt", s == 400, (s, d))
+        s, d, _ = fg_put(A, did, {"ha_anzeigen": [{"name": "Schloss", "entity_id": "lock.haustuer"}]})
+        ok("Tor-Anzeige: lock bleibt keine Anzeige", s == 400, (s, d))
+    finally:
+        for e in list(tore) + list(normal) + ["cover.h1", "cover.h2", "cover.h3", "cover.s1", "cover.neu", "cover.rolltor"]:
+            STATES.pop(e, None)
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE id=?", (did,))
 
 
 def migration_altdaten(mig):
