@@ -105,9 +105,10 @@ lauf() {
   # 3298: Treiber und Laborreihen (Kopfzeile "// treiber: <aufrufende Reihe>" bzw. "// labor: <Grund>", in .py "# ...") laufen nicht
   # allein: sie werden von einer anderen Reihe gestartet (Treiber) oder brauchen etwas ausserhalb der Umgebung (Labor). Der Lauf
   # meldet das klar (rc=0, skip=1, Art treiber/labor) statt mit rc=2 "SAGA_BASE ... setzen" rot zu werden. Erzwingen: UMG_TREIBER=1.
+  # Nur die ersten 5 Zeilen zaehlen (ein Kommentar "# labor: ..." weiter unten soll eine Reihe nicht still ueberspringen).
   local TFP=$WT/tests/$F KIND
   case $F in /*) TFP=$F;; esac
-  KIND=$(grep -a -m1 -E '^(//|#) (treiber|labor):' "$TFP" 2>/dev/null | sed -E 's#^(//|\#) (treiber|labor): *#\2\t#')
+  KIND=$(head -n 5 "$TFP" 2>/dev/null | grep -a -m1 -E '^(//|#) (treiber|labor):' | sed -E 's#^(//|\#) (treiber|labor): *#\2\t#')
   if [ -n "$KIND" ] && [ "${UMG_TREIBER:-0}" != 1 ]; then
     local W=${KIND%%$'\t'*} WHY=${KIND#*$'\t'} NM=$(basename $F)${TAG:+.$TAG} LG
     LG=$UMG/log/$SLOT/$NM.log; mkdir -p $UMG/log/$SLOT
