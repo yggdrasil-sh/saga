@@ -9,11 +9,12 @@ import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-LIM = {"stimmung": 40, "gedanke": 240, "ort": 100, "faden": 130, "faeden": 5, "zeichen": 1200, "zeilen": 10}
+LIM = {"stimmung": 40, "gedanke": 240, "ort": 100, "faden": 130, "faeden": 5, "zeichen": 1200, "zeilen": 10,
+       "momente": 5, "moment": 160}      # 3159: Momente zaehlen nicht zu zeichen/zeilen; insgesamt hoechstens 2000 Zeichen
 L = {"de": {"stimmung": "Stimmung: {s}", "valenz": "Valenz {v}", "erregung": "Erregung {v}", "ort": "Ort: {s}",
-            "faeden": "Offene Fäden:", "gedanke": "Letzter Gedanke: {s}"},
+            "faeden": "Offene Fäden:", "momente": "Momente:", "gedanke": "Letzter Gedanke: {s}"},
      "en": {"stimmung": "Mood: {s}", "valenz": "valence {v}", "erregung": "arousal {v}", "ort": "Place: {s}",
-            "faeden": "Open threads:", "gedanke": "Last thought: {s}"}}
+            "faeden": "Open threads:", "momente": "Moments:", "gedanke": "Last thought: {s}"}}
 COMMA = {"de", "es", "ru"}
 
 
@@ -55,6 +56,26 @@ def text(a, lang):
     fd = [norm(x) for x in fd if norm(x)]
     if len(fd) > LIM["faeden"] or any(len(x) > LIM["faden"] for x in fd):
         return None, "faeden"
+    mo = a.get("momente")
+    if mo is None:
+        mo = []
+    if not isinstance(mo, list):
+        return None, "momente"
+    mlines = []
+    for x in mo:
+        if not isinstance(x, dict) or not isinstance(x.get("text"), str):
+            return None, "momente"
+        tx = norm(x["text"])
+        if not tx:
+            continue
+        v, e = x.get("valenz"), x.get("erregung")
+        if len(tx) > LIM["moment"] or v is None or isinstance(v, bool) or not isinstance(v, (int, float)) or not -1 <= v <= 1:
+            return None, "momente"
+        if e is not None and (isinstance(e, bool) or not isinstance(e, (int, float)) or not 0 <= e <= 1):
+            return None, "momente"
+        mlines.append(f"* ({num(v, lang, sign=True)}" + (f" · {num(e, lang)}" if e is not None else "") + f") {tx}")
+    if len(mlines) > LIM["momente"]:
+        return None, "momente"
     nums = []
     for k, lo, hi in (("valenz", -1, 1), ("erregung", 0, 1)):
         v = a.get(k)
@@ -73,6 +94,11 @@ def text(a, lang):
     out = "\n".join(lines)
     if len(out) > LIM["zeichen"] or len(lines) > LIM["zeilen"]:
         return None, "text"
+    if mlines:                                  # 3159: Abschnitt vor dem letzten Gedanken, Grenzen oben gelten ohne Momente
+        lines[-1:-1] = [L[lang]["momente"]] + mlines
+        out = "\n".join(lines)
+        if len(out) > 2000:
+            return None, "text"
     return out, None
 
 
@@ -125,6 +151,12 @@ TEXTS = [
     ("Valenz 0 ohne Vorzeichen, -0,04 -> 0,0", {"stimmung": "neutral", "gedanke": "Mal sehen.", "valenz": -0.04, "erregung": 0}),
     ("Leerraum zusammengefasst, Zeilenumbrueche -> Leerzeichen, leere Faeden weg",
      {"stimmung": "  sehr\nfroh ", "gedanke": "Erst\n\ndas,\tdann das.", "faeden": ["  a  b ", "", "   ", "c"], "ort": " \n "}),
+    ("Momente gemischt (schwer und schoen), Erregung optional",
+     dict(FULL, momente=[{"text": "Der Test lief endlich durch.", "valenz": 0.8, "erregung": 0.6},
+                         {"text": "Datenverlust fast passiert.", "valenz": -0.7}])),
+    ("Momente ohne Faeden und ohne Ort, Valenz 0", {"stimmung": "ruhig", "gedanke": "Ende.",
+                                                    "momente": [{"text": "  ein\nMoment ", "valenz": 0}, {"text": "  ", "valenz": 1}]}),
+    ("5 Momente, Grenzen genau", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "m" * 160, "valenz": -1, "erregung": 1}] * 5}),
     ("5 Faeden, Grenzen genau", {"stimmung": "x" * 40, "gedanke": "g" * 240, "ort": "o" * 100, "faeden": ["f" * 130] * 5,
                                  "valenz": 1, "erregung": 1}),
 ]
@@ -141,6 +173,13 @@ BAD = [
     ("Faden 131", {"stimmung": "x", "gedanke": "x", "faeden": ["f" * 131]}),
     ("faeden keine Liste", {"stimmung": "x", "gedanke": "x", "faeden": "a, b"}),
     ("faeden mit Zahl", {"stimmung": "x", "gedanke": "x", "faeden": ["a", 3]}),
+    ("6 Momente", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a", "valenz": 0}] * 6}),
+    ("Moment 161", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "m" * 161, "valenz": 0}]}),
+    ("Moment ohne Valenz", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a"}]}),
+    ("Moment Valenz 1,5", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a", "valenz": 1.5}]}),
+    ("Moment Erregung -0,1", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a", "valenz": 0, "erregung": -0.1}]}),
+    ("Moment kein Objekt", {"stimmung": "x", "gedanke": "x", "momente": ["a"]}),
+    ("momente keine Liste", {"stimmung": "x", "gedanke": "x", "momente": "a"}),
     ("valenz 1,5", {"stimmung": "x", "gedanke": "x", "valenz": 1.5}),
     ("valenz Text", {"stimmung": "x", "gedanke": "x", "valenz": "gut"}),
     ("valenz true", {"stimmung": "x", "gedanke": "x", "valenz": True}),

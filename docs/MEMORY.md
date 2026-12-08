@@ -645,6 +645,15 @@ Felder (Leerraum zusammengefasst, Zeilenumbrüche → Leerzeichen, leer = fehlen
 `erregung` 0…1, `projekt` (vorhandene Option der Spalte „Projekt“, sonst `unknown_option`). Überschreitung → 400
 `bad_request` mit Feldname, **nichts gekürzt**, nichts angelegt.
 
+`momente` (3159, optional): Liste, ≤ 5 Einträge `{"text" ≤ 160, "valenz" −1…1 (Pflicht), "erregung" 0…1 (optional)}`;
+schöne und schwere Momente stehen im selben Feld, der Gefühlston unterscheidet sie (schwer = negative Valenz; ehrliche
+Information, nie Vorwurf). Kommt die Liste als JSON-Text an, wird sie gelesen; Unlesbares → 400 (`momente`). Im Text
+steht vor „Letzter Gedanke“ ein Abschnitt „Momente:“ mit Zeilen `* (-0,7 · 0,8) Text` (Valenz mit Vorzeichen, Erregung
+nur wenn angegeben; ohne Spalte – wie die Fäden gibt es nur den Text, er wird beim Lesen wieder zerlegt). Die Grenzen
+1 200 Zeichen / 10 Zeilen gelten für den Text **ohne** Momente (Vertrag unverändert), dazu insgesamt ≤ 2 000 Zeichen.
+Ohne `momente` hängt `nap` den Hinweis `hinweis` an (kein Fehler). Die Tageszusammenfassung behält bis zu 5 Momente
+(die stärksten nach |Valenz|, schwere zuerst).
+
 Text in der **Kontosprache** (Konto > Server-Standard), feste Reihenfolge, leere Teile entfallen (≤ 9 Zeilen):
 ```
 Stimmung: neugierig (Valenz +0,4 · Erregung 0,6)
@@ -681,11 +690,17 @@ Schattenmodus wertet ihn nicht aus. `wake` ist davon unberührt.
  "anzahl": 12,
  "heute": "<sentence aus /api/ai/today>" | null,
  "geaendert": {"n": 7, "seiten": [{"id": 5, "titel": "…"}]} | null,
+ "momente": [{"text": "…", "valenz": -0.7, "erregung": 0.8 | null}],
+ "fruehere_momente": [{"id": 88, "datum": "2026-11-25", "momente": [{"text": "…", "valenz": 0.6, "erregung": null}]}],
  "hinweis"?: "no_snapshot_option"}
 ```
 - Neuester Schnappschuss = größtes `created` unter den lebenden Schnappschuss-Zeilen **fremder Herkunft ausgenommen** (2819; Gleichstand: größere id),
   unabhängig von „Datum“. `since` = dessen Anlage (Konto-Zeitzone, Minuten), `seit_s` = Sekunden bis jetzt, `anzahl` =
   lebende Schnappschüsse. Ohne Option bzw. Spalte: `hinweis: "no_snapshot_option"`, `anzahl` 0.
+- `momente` (3159) = die Momente des neuesten Schnappschusses, `fruehere_momente` = die der 3 nächstälteren (nicht fremden)
+  Schnappschüsse, die welche haben, mit Datum. Schwere (negative Valenz) zuerst, nichts unterdrückt; alte Schnappschüsse
+  ohne Momente → leere Listen. Die Erregung älterer Momente klingt nicht ab (für die Stimmung gibt es keine Abkling-Logik).
+  Gleiche Sichtbarkeit wie `schnappschuss.inhalt`.
 - Zeitangabe (abgerundet, höchstens 2 Einheiten): < 60 s „gerade eben“; < 1 h „vor {m} Minuten“; < 24 h „vor {h}
   Stunden[, {m} Minuten]“ (Minuten nur > 0); < 7 Tage „vor {d} Tagen[, {h} Stunden]“ (Stunden nur > 0); ab 7 Tagen
   „vor {d} Tagen“; Einzahl/Mehrzahl je Sprache. `text` = „Letztes Nickerchen: {wann}. Seitdem {n} Seiten geändert.“

@@ -7,7 +7,9 @@
   "faden": 130,
   "faeden": 5,
   "zeichen": 1200,
-  "zeilen": 10
+  "zeilen": 10,
+  "momente": 5,
+  "moment": 160
  },
  "texte": [
   {
@@ -241,6 +243,182 @@
    "zeichen": 73
   },
   {
+   "name": "Momente gemischt (schwer und schoen), Erregung optional",
+   "lang": "de",
+   "in": {
+    "stimmung": "neugierig",
+    "gedanke": "Morgen zuerst die Vektoren.",
+    "valenz": 0.4,
+    "erregung": 0.6,
+    "faeden": [
+     "Migration 43 prüfen",
+     "Gold neu erzeugen"
+    ],
+    "ort": "Saga – Gedächtnis Stufe 3",
+    "momente": [
+     {
+      "text": "Der Test lief endlich durch.",
+      "valenz": 0.8,
+      "erregung": 0.6
+     },
+     {
+      "text": "Datenverlust fast passiert.",
+      "valenz": -0.7
+     }
+    ]
+   },
+   "text": "Stimmung: neugierig (Valenz +0,4 · Erregung 0,6)\nOrt: Saga – Gedächtnis Stufe 3\nOffene Fäden:\n- Migration 43 prüfen\n- Gold neu erzeugen\nMomente:\n* (+0,8 · 0,6) Der Test lief endlich durch.\n* (-0,7) Datenverlust fast passiert.\nLetzter Gedanke: Morgen zuerst die Vektoren.",
+   "zeilen": 9,
+   "zeichen": 270
+  },
+  {
+   "name": "Momente gemischt (schwer und schoen), Erregung optional",
+   "lang": "en",
+   "in": {
+    "stimmung": "neugierig",
+    "gedanke": "Morgen zuerst die Vektoren.",
+    "valenz": 0.4,
+    "erregung": 0.6,
+    "faeden": [
+     "Migration 43 prüfen",
+     "Gold neu erzeugen"
+    ],
+    "ort": "Saga – Gedächtnis Stufe 3",
+    "momente": [
+     {
+      "text": "Der Test lief endlich durch.",
+      "valenz": 0.8,
+      "erregung": 0.6
+     },
+     {
+      "text": "Datenverlust fast passiert.",
+      "valenz": -0.7
+     }
+    ]
+   },
+   "text": "Mood: neugierig (valence +0.4 · arousal 0.6)\nPlace: Saga – Gedächtnis Stufe 3\nOpen threads:\n- Migration 43 prüfen\n- Gold neu erzeugen\nMoments:\n* (+0.8 · 0.6) Der Test lief endlich durch.\n* (-0.7) Datenverlust fast passiert.\nLast thought: Morgen zuerst die Vektoren.",
+   "zeilen": 9,
+   "zeichen": 265
+  },
+  {
+   "name": "Momente ohne Faeden und ohne Ort, Valenz 0",
+   "lang": "de",
+   "in": {
+    "stimmung": "ruhig",
+    "gedanke": "Ende.",
+    "momente": [
+     {
+      "text": "  ein\nMoment ",
+      "valenz": 0
+     },
+     {
+      "text": "  ",
+      "valenz": 1
+     }
+    ]
+   },
+   "text": "Stimmung: ruhig\nMomente:\n* (0,0) ein Moment\nLetzter Gedanke: Ende.",
+   "zeilen": 4,
+   "zeichen": 66
+  },
+  {
+   "name": "Momente ohne Faeden und ohne Ort, Valenz 0",
+   "lang": "en",
+   "in": {
+    "stimmung": "ruhig",
+    "gedanke": "Ende.",
+    "momente": [
+     {
+      "text": "  ein\nMoment ",
+      "valenz": 0
+     },
+     {
+      "text": "  ",
+      "valenz": 1
+     }
+    ]
+   },
+   "text": "Mood: ruhig\nMoments:\n* (0.0) ein Moment\nLast thought: Ende.",
+   "zeilen": 4,
+   "zeichen": 59
+  },
+  {
+   "name": "5 Momente, Grenzen genau",
+   "lang": "de",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     }
+    ]
+   },
+   "text": "Stimmung: x\nMomente:\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nLetzter Gedanke: x",
+   "zeilen": 8,
+   "zeichen": 919
+  },
+  {
+   "name": "5 Momente, Grenzen genau",
+   "lang": "en",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     },
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": -1,
+      "erregung": 1
+     }
+    ]
+   },
+   "text": "Mood: x\nMoments:\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nLast thought: x",
+   "zeilen": 8,
+   "zeichen": 912
+  },
+  {
    "name": "5 Faeden, Grenzen genau",
    "lang": "de",
    "in": {
@@ -397,6 +575,116 @@
     ]
    },
    "feld": "faeden"
+  },
+  {
+   "name": "6 Momente",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     {
+      "text": "a",
+      "valenz": 0
+     },
+     {
+      "text": "a",
+      "valenz": 0
+     },
+     {
+      "text": "a",
+      "valenz": 0
+     },
+     {
+      "text": "a",
+      "valenz": 0
+     },
+     {
+      "text": "a",
+      "valenz": 0
+     },
+     {
+      "text": "a",
+      "valenz": 0
+     }
+    ]
+   },
+   "feld": "momente"
+  },
+  {
+   "name": "Moment 161",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     {
+      "text": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+      "valenz": 0
+     }
+    ]
+   },
+   "feld": "momente"
+  },
+  {
+   "name": "Moment ohne Valenz",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     {
+      "text": "a"
+     }
+    ]
+   },
+   "feld": "momente"
+  },
+  {
+   "name": "Moment Valenz 1,5",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     {
+      "text": "a",
+      "valenz": 1.5
+     }
+    ]
+   },
+   "feld": "momente"
+  },
+  {
+   "name": "Moment Erregung -0,1",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     {
+      "text": "a",
+      "valenz": 0,
+      "erregung": -0.1
+     }
+    ]
+   },
+   "feld": "momente"
+  },
+  {
+   "name": "Moment kein Objekt",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": [
+     "a"
+    ]
+   },
+   "feld": "momente"
+  },
+  {
+   "name": "momente keine Liste",
+   "in": {
+    "stimmung": "x",
+    "gedanke": "x",
+    "momente": "a"
+   },
+   "feld": "momente"
   },
   {
    "name": "valenz 1,5",

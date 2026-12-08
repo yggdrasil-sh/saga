@@ -2400,7 +2400,8 @@ def remember(uid, a, tok=None, weg=None):
 
 
 # --- Nickerchen und Aufwachen (2601, docs/MEMORY.md 11) -----------------------------------------------------------------
-NAP_LIM = {"stimmung": 40, "gedanke": 240, "ort": 100, "faden": 130, "faeden": 5, "zeichen": 1200, "zeilen": 10}
+NAP_LIM = {"stimmung": 40, "gedanke": 240, "ort": 100, "faden": 130, "faeden": 5, "zeichen": 1200, "zeilen": 10,
+           "momente": 5, "moment": 160}      # 3159: Momente zaehlen nicht zu zeichen/zeilen (Vertrag memory_nap.json), nur zu CONTENT_MAX
 _COMMA = ("de", "es", "ru")
 CHANGED_MAX = 5
 CHANGED_ROOTS_MAX = 2000         # Token mit roots: so viele zuletzt geaenderte Seiten werden gegen die roots gefiltert (n hoechstens so)
@@ -2423,6 +2424,45 @@ def _nap_num(v, lang, sign=False):
     if r == 0:
         return s_
     return ("-" if r < 0 else "+" if sign else "") + s_
+
+
+def _unit(v, k, lo, hi):
+    """Zahl lo..hi (None bleibt None) -> int/float, sonst Fail 400 mit Feldname."""
+    if v is None:
+        return None
+    x = _num(v)
+    if x is None or not lo <= x <= hi:
+        raise Fail(400, t("„{k}“: Zahl von {a} bis {b}.", k=k, a=lo, b=hi))
+    return int(x) if x == int(x) else x
+
+
+def _momente_in(m):
+    """3159: Momente von nap -> [{"text", "valenz", "erregung"}] (hoechstens 5, text <= 160, valenz Pflicht, erregung optional).
+    Kommt die Liste als JSON-Text an (Connector ohne neues Schema), wird sie gelesen; sonst klarer 400 mit Feldname."""
+    if m is None or m == "":
+        return []
+    if isinstance(m, str):
+        try:
+            m = json.loads(m)
+        except ValueError:
+            raise Fail(400, t("ungültige Angabe") + " (momente)")
+    if not isinstance(m, list):
+        raise Fail(400, t("ungültige Angabe") + " (momente)")
+    out = []
+    for x in m:
+        if not isinstance(x, dict) or not isinstance(x.get("text"), str):
+            raise Fail(400, t("ungültige Angabe") + " (momente)")
+        tx = _norm_ws(x["text"])
+        if not tx:
+            continue
+        if len(tx) > NAP_LIM["moment"]:
+            raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="momente", n=NAP_LIM["moment"]))
+        if x.get("valenz") is None:
+            raise Fail(400, t("„{k}“ fehlt.", k="momente.valenz"))
+        out.append({"text": tx, "valenz": _unit(x["valenz"], "valenz", -1, 1), "erregung": _unit(x.get("erregung"), "erregung", 0, 1)})
+    if len(out) > NAP_LIM["momente"]:
+        raise Fail(400, t("„{k}“: höchstens {n} Einträge.", k="momente", n=NAP_LIM["momente"]))
+    return out
 
 
 def nap_fields(a):
@@ -2453,14 +2493,8 @@ def nap_fields(a):
         raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="faeden", n=NAP_LIM["faden"]))
     out["faeden"] = fd
     for k, lo, hi in (("valenz", -1, 1), ("erregung", 0, 1)):
-        v = a.get(k)
-        if v is None:
-            out[k] = None
-            continue
-        x = _num(v)
-        if x is None or not lo <= x <= hi:
-            raise Fail(400, t("„{k}“: Zahl von {a} bis {b}.", k=k, a=lo, b=hi))
-        out[k] = int(x) if x == int(x) else x
+        out[k] = _unit(a.get(k), k, lo, hi)
+    out["momente"] = _momente_in(a.get("momente"))
     pr = a.get("projekt")
     if pr not in (None, "") and not isinstance(pr, str):
         raise Fail(400, t("ungültige Angabe") + " (projekt)")
@@ -2497,6 +2531,11 @@ def _nap_text(f, lang):
     if f.get("faeden"):
         lines.append(t("Offene Fäden:"))
         lines += ["- " + x for x in f["faeden"]]
+    if f.get("momente"):                     # 3159: "* (Valenz · Erregung) Text" - sprachneutral lesbar (parse_nap_text)
+        lines.append(t("Momente:"))
+        for x in f["momente"]:
+            nums_ = _nap_num(x["valenz"], lang, True) + (" · " + _nap_num(x["erregung"], lang) if x.get("erregung") is not None else "")
+            lines.append(f"* ({nums_}) {x['text']}")
     lines.append(t("Letzter Gedanke: {s}", s=f["gedanke"]))
     return "\n".join(lines)
 
@@ -2534,10 +2573,13 @@ def nap(uid, a, tok=None):
     for k in ("art", "inhalt"):
         if not cols.get(k):
             raise Fail(400, t("Die Gedächtnis-Datenbank hat keine passende Spalte „{name}“.", name=b["map"][k]), "missing_column")
+    base = nap_text(dict(f, momente=[]), lang)      # die Grenzen des Vertrags gelten fuer den Text ohne Momente
+    if len(base) > NAP_LIM["zeichen"] or base.count("\n") + 1 > NAP_LIM["zeilen"]:
+        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="text", n=NAP_LIM["zeichen"]))
     txt = nap_text(f, lang)
     n_lines = txt.count("\n") + 1
-    if len(txt) > NAP_LIM["zeichen"] or n_lines > NAP_LIM["zeilen"]:
-        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="text", n=NAP_LIM["zeichen"]))
+    if len(txt) > CONTENT_MAX:
+        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="text", n=CONTENT_MAX))
     unknown, options, ignored = {}, {}, []
     oname = b["map"].get("schnappschuss") or DEFAULT_MAP["schnappschuss"]
     oid = snap_option(cols, b["map"])
@@ -2587,6 +2629,8 @@ def nap(uid, a, tok=None):
     out = {"id": nid, "titel": titel, "zeilen": n_lines, "zeichen": len(txt)}
     if ignored:
         out["ignoriert"] = ignored
+    if not f["momente"]:                       # 3159: freundlicher Hinweis, kein Fehler
+        out["hinweis"] = t("Tipp: Gib beim nächsten Nickerchen gern schöne oder schwere Momente der Runde mit (Feld „momente“, je mit Gefühlston) – beides darf hinein.")
     try:                                       # 2807 B2: fruehere Tage verdichten - ein Fehler hier laesst nap nie scheitern
         condense_days(uid, tok)
     except Exception as ex:  # noqa: BLE001
@@ -2597,6 +2641,7 @@ def nap(uid, a, tok=None):
 # --- Schnappschuesse verdichten (2807 B2): je frueherem Tag eine Zusammenfassung, Originale archiviert ------------------
 CONDENSE_DAYS = 7                # hoechstens so viele Tage je nap (Altbestand wird ueber mehrere nap abgebaut)
 CONDENSE_FADEN = 12              # Faeden in der Zusammenfassung
+CONDENSE_MOMENTE = 5             # 3159: Momente in der Zusammenfassung (die staerksten nach |Valenz|, schwere zuerst)
 CONDENSE_MOOD = 6                # Stimmungen im Verlauf
 CONDENSE_TITLE = "Tageszusammenfassung"      # Titel "Tageszusammenfassung JJJJ-MM-TT" = Kennung (Idempotenz), nicht uebersetzt
 CONDENSE_ART = "Episode"         # vorhandene Art-Option (nie angelegt); kein Schnappschuss, damit wake sie nicht nimmt
@@ -2607,11 +2652,31 @@ def _after_colon(line):
     return line.split(": ", 1)[1].strip() if ": " in line else line.strip()
 
 
+_MOMENT_RE = re.compile(r"^\* \(([+-]?\d+[.,]\d+)(?: · (\d+[.,]\d+))?\) (.+)$")
+
+
+def parse_momente(lines):
+    """3159: Zeilen "* (Valenz[ · Erregung]) Text" (nap_text, jede Sprache) -> ([{"text","valenz","erregung"}], Indizes der Zeilen
+    inkl. der Ueberschrift davor)."""
+    out, idx = [], set()
+    for i, x in enumerate(lines):
+        m = _MOMENT_RE.match(x)
+        if not m:
+            continue
+        out.append({"text": m.group(3), "valenz": float(m.group(1).replace(",", ".")),
+                    "erregung": float(m.group(2).replace(",", ".")) if m.group(2) else None})
+        idx.add(i)
+        if i > 0 and not lines[i - 1].startswith("* "):
+            idx.add(i - 1)
+    return out, idx
+
+
 def parse_nap_text(txt):
-    """Schnappschuss-Text (nap_text, jede Sprache) -> {"stimmung", "ort", "faeden", "gedanke"}. Rein nach Aufbau: erste Zeile
-    Stimmung, letzte Gedanke, dazwischen optional Ort, dann Ueberschrift und "- "-Faeden."""
+    """Schnappschuss-Text (nap_text, jede Sprache) -> {"stimmung", "ort", "faeden", "gedanke", "momente"}. Rein nach Aufbau: erste
+    Zeile Stimmung, letzte Gedanke, dazwischen optional Ort, dann Ueberschrift und "- "-Faeden, dann (3159) Ueberschrift und
+    "* "-Momente."""
     lines = [x.strip() for x in str(txt or "").split("\n") if x.strip()]
-    out = {"stimmung": "", "ort": "", "faeden": [], "gedanke": ""}
+    out = {"stimmung": "", "ort": "", "faeden": [], "gedanke": "", "momente": []}
     if not lines:
         return out
     out["stimmung"] = _after_colon(lines[0])
@@ -2619,6 +2684,8 @@ def parse_nap_text(txt):
         return out
     out["gedanke"] = _after_colon(lines[-1])
     mid = lines[1:-1]
+    out["momente"], skip = parse_momente(mid)
+    mid = [x for i, x in enumerate(mid) if i not in skip]
     out["faeden"] = [x[2:].strip() for x in mid if x.startswith("- ") and x[2:].strip()]
     rest = [x for x in mid if not x.startswith("- ")]
     if len(rest) > (1 if out["faeden"] else 0):
@@ -2669,6 +2736,8 @@ def condense_text(parts, ids, day, lang):
         if p["ort"] and p["ort"] not in orte:
             orte.append(p["ort"])
     gedanke = next((p["gedanke"] for p in reversed(parts) if p["gedanke"]), "")
+    alle = [m for p in parts for m in p.get("momente", [])]
+    momente = sorted(sorted(alle, key=lambda m: -abs(m["valenz"]))[:CONDENSE_MOMENTE], key=lambda m: m["valenz"])
     with _in_lang(lang):
         keep = faeden[-CONDENSE_FADEN:]
         while True:
@@ -2682,6 +2751,11 @@ def condense_text(parts, ids, day, lang):
                 lines += ["- " + x for x in keep]
                 if len(keep) < len(faeden):
                     lines.append(t("(+{n} weitere Fäden in den Originalen)", n=len(faeden) - len(keep)))
+            if momente:
+                lines.append(t("Momente:"))
+                lines += [f"* ({_nap_num(m['valenz'], lang, True)}"
+                          + (" · " + _nap_num(m["erregung"], lang) if m["erregung"] is not None else "") + f") {m['text']}"
+                          for m in momente]
             if gedanke:
                 lines.append(t("Letzter Gedanke: {s}", s=gedanke))
             lines.append(t("Originale: {ids}", ids=", ".join(str(i) for i in ids)))
@@ -2837,6 +2911,35 @@ def wake_text(sec, n, lang):
         return out
 
 
+WAKE_MOMENTE_FRUEHER = 3          # 3159: so viele aeltere Schnappschuesse (nach dem neuesten) liefern ihre Momente mit
+
+
+def _momente_out(ms):
+    """Momente fuer die Ausgabe: schwere (negative Valenz) zuerst, sonst Reihenfolge wie gespeichert."""
+    return [{"text": m["text"], "valenz": m["valenz"], "erregung": m["erregung"]}
+            for m in sorted(ms, key=lambda m: m["valenz"] >= 0)]
+
+
+def _wake_momente(cols, rows, zone):
+    """3159: rows = nicht fremde Schnappschuesse, neueste zuerst -> (Momente des neuesten, [{"id","datum","momente"}] der naechsten 3).
+    Alte Schnappschuesse ohne Momente liefern []; ein Fehler macht nur diesen Teil leer. Die Erregung klingt nicht ab (es gibt
+    keine Abkling-Logik fuer die Stimmung) - die Rohwerte stehen mit Datum da."""
+    try:
+        def momente_of(r):
+            return parse_nap_text(fields_of(cols, r[1], _json_load(r[2], {}))["inhalt"] or "")["momente"]
+        neu = _momente_out(momente_of(rows[0])) if rows else []
+        frueher = []
+        for r in rows[1:1 + WAKE_MOMENTE_FRUEHER]:
+            ms = momente_of(r)
+            if ms:
+                frueher.append({"id": r[0], "datum": datetime.fromtimestamp(float(r[3] or 0), zone).date().isoformat(),
+                                "momente": _momente_out(ms)})
+        return neu, frueher
+    except Exception as ex:  # noqa: BLE001 - nur dieser Teil
+        print(f"gedaechtnis: Aufwachen Momente {type(ex).__name__}", flush=True)
+        return [], []
+
+
 def wake(uid, tok=None, now=None):
     """Aufwachen (docs/MEMORY.md 11.3) -> dict oder None (keine gebundene/erreichbare Datenbank). Ein Fehler in einem Teil
     macht nur diesen Teil null. Wartet nie auf Kalender (ai_today nimmt nur calendars.cached)."""
@@ -2857,16 +2960,18 @@ def wake(uid, tok=None, now=None):
         snaps, _sens = excluded(c, uid, b["db"], cols, b["map"])
         oid = snap_option(cols, b["map"])
         out = {"since": None, "seit_s": None, "text": "", "schnappschuss": None, "anzahl": len(snaps), "heute": None,
-               "geaendert": None}
+               "geaendert": None, "momente": [], "fruehere_momente": []}
         if oid is None:
             out["hinweis"] = "no_snapshot_option"
         last = None
         if snaps:
             # 2819: ein Schnappschuss fremder Herkunft (Werkzeugausgabe, Web, Sub-Agent) wird nie der "neueste" - wake geht in
             # die Hooks (Ich-Kern-Kontext), und dort gelangt Fremdes nicht ohne Review hin
-            last = next((r for r in c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?) "
-                                              "ORDER BY created DESC, id DESC LIMIT ?", (uid, sorted(snaps), SNAP_SCAN)).fetchall()
-                         if not _fremd_row(cols, r[1], r[2])), None)
+            eigene = [r for r in c.execute("SELECT id, title, props, created FROM note WHERE uid=? AND id = ANY(?) "
+                                           "ORDER BY created DESC, id DESC LIMIT ?", (uid, sorted(snaps), SNAP_SCAN)).fetchall()
+                      if not _fremd_row(cols, r[1], r[2])]
+            last = eigene[0] if eigene else None
+            out["momente"], out["fruehere_momente"] = _wake_momente(cols, eigene, zone)
         if last:
             f = fields_of(cols, last[1], _json_load(last[2], {}))
             since = float(last[3] or 0)

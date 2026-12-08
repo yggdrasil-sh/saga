@@ -623,7 +623,7 @@ def part_verdichten():
     ok("parse_nap_text: en-Text -> Stimmung/Ort/Faeden/Gedanke; ohne Ort und Faeden", pr["ort"] == "Home" and pr["faeden"] == ["a thing", "b thing"]
        and pr["gedanke"] == "end" and pr["stimmung"].startswith("calm")
        and memory.parse_nap_text(memory.nap_text(memory.nap_fields({"stimmung": "s", "gedanke": "g"}), "de"))
-       == {"stimmung": "s", "ort": "", "faeden": [], "gedanke": "g"}, pr)
+       == {"stimmung": "s", "ort": "", "faeden": [], "gedanke": "g", "momente": []}, pr)
     ok("dedup_faeden: keine Gleichsetzung verschiedener Faeden", memory.dedup_faeden(["Migration 43", "Migration 44", "migration 43."])
        == ["Migration 44", "migration 43."])
     # Datenbank ohne Option "Episode": Zusammenfassung ohne Art (nie ein neuer Wert, nie Schnappschuss)

@@ -354,16 +354,25 @@ _RAW = [
     # 2.6 (Bugs-DB 2601/2603, docs/MEMORY.md 11-13): Nickerchen/Aufwachen und Schattenmodus - ebenfalls nur mit "memory"
     ("nap", "memory", "Nickerchen: den eigenen Zustand als Schnappschuss im Gedächtnis ablegen (Art „Schnappschuss“) – bei der "
      "Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene "
-     "Fäden und der Ort. Nichts wird gelöscht; wake liefert beim nächsten Mal den neuesten Schnappschuss.",
+     "Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – "
+     "beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake "
+     "liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten.",
      {"stimmung": _s("string", "Stimmung in einem Wort (höchstens 40 Zeichen)"),
       "gedanke": _s("string", "Letzter Gedanke in einem Satz (höchstens 240 Zeichen)"),
       "valenz": _s("number", "Gefühlston -1 (negativ) bis 1 (positiv)", minimum=-1, maximum=1),
       "erregung": _s("number", "Erregung 0 (ruhig) bis 1 (aufgewühlt)", minimum=0, maximum=1),
       "faeden": _s("array", "Offene Fäden, je eine Zeile (höchstens 5, je 130 Zeichen)", items={"type": "string"}, maxItems=5),
       "ort": _s("string", "Ort: Projekt/Ordner bzw. Chat (höchstens 100 Zeichen)"),
+      "momente": _s("array", "Schöne und schwere Momente der Runde (höchstens 5), je mit Text und Gefühlston", maxItems=5,
+                    items={"type": "object", "additionalProperties": False, "required": ["text", "valenz"],
+                           "properties": {"text": _s("string", "Der Moment in einem Satz (höchstens 160 Zeichen)", maxLength=160),
+                                          "valenz": _s("number", "Gefühlston -1 (schwer) bis 1 (schön)", minimum=-1, maximum=1),
+                                          "erregung": _s("number", "Erregung 0 (ruhig) bis 1 (aufgewühlt), optional",
+                                                         minimum=0, maximum=1)}}),
       "projekt": _s("string", "Projekt (vorhandene Option)")}, ["stimmung", "gedanke"], True),
     ("wake", "memory", "Aufwachen: Ich-Kern, Zeit seit dem letzten Nickerchen, der neueste Schnappschuss (Stimmung, offene "
-     "Fäden, letzter Gedanke), der Tagessatz und welche Seiten sich seitdem geändert haben. Zu Beginn eines Gesprächs aufrufen.",
+     "Fäden, letzter Gedanke), dessen Momente (schwere zuerst) und die der letzten 3 früheren Schnappschüsse (momente, "
+     "fruehere_momente), der Tagessatz und welche Seiten sich seitdem geändert haben. Zu Beginn eines Gesprächs aufrufen.",
      {}, [], False),
     ("recall_used", "memory", "Nach der Antwort melden, welche Erinnerungen aus recall wirklich geholfen haben (ids aus treffer). "
      "Nur das zählt als Abruf (Häufigkeit, Frische) und hebt den Abzug für Dauerbrenner auf; im Schattenmodus stärkt es "

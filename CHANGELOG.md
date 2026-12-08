@@ -34,6 +34,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Die echten Tokens bleiben unverändert in der Anzeige; der Mehrbetrag steht getrennt (Pool `raum_zuschlag`, keine
   Migration). Bisherige Zähler werden nicht umgerechnet; bis jetzt lief der Router ab Werk aus, es ändert sich also nur,
   was neu dazukommt. Hinweistext am Feld in Admin > KI.
+- **Gedächtnis: Nickerchen mit „Momenten“ (3159):** `nap` nimmt optional bis zu 5 `momente` (Text bis 160 Zeichen, Gefühlston
+  `valenz` −1…1, `erregung` 0…1 optional) – schöne und schwere im selben Feld. `wake` zeigt die Momente des neuesten
+  Schnappschusses (schwere zuerst) und die der 3 davor mit Datum. Ohne Momente antwortet `nap` mit einem Tipp, kein
+  Fehler. Alte Schnappschüsse bleiben lesbar. Der MCP-Connector muss neu verbunden werden (`/mcp`), damit das neue
+  Feld ankommt.
 - **Raumdisplay: Design per Sprache (3236):** „Aktiviere das Design Sayuri“ wechselt jetzt ohne KI das Design des
   Displays (bisher ging der Satz an die KI, die dafür kein Werkzeug hatte). „Nimm wieder das alte Design“ bzw.
   „Vorheriges Design“ stellt das zuletzt benutzte wieder her; Saga merkt es beim Display (`theme_vorher`), auch wenn auf
