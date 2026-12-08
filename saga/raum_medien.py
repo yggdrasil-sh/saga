@@ -329,8 +329,8 @@ def _ausfuehren(dev, p, befehl, ende, wert=None):
     x = {"entity_id": eid, "name": p["name"]}
     if befehl == "lautstaerke":                 # 3344: absoluter Wert (0..1); der Nutzer hat entschieden: kein Zurueckstellen durch das Ducking
         res = _rufen(dev, "medien_befehl", x, "lautstaerke", ende=ende, wert=wert)
-        c = _claim(uid, eid)
-        if res.get("ok") is True and c and c["merker"]["art"] == "pegel":
+        m = (_claim(uid, eid) or {}).get("merker")
+        if res.get("ok") is True and m and m["art"] == "pegel":
             merker_verwerfen(uid, eid)          # ein fuers Ducking pausierter Player bleibt unberuehrt (Fortsetzen am Ende)
         return res
     c = _claim(uid, eid)
