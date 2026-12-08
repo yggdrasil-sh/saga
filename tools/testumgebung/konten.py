@@ -14,8 +14,10 @@ from saga import core
 
 db.wait_ready(); db.init_schema()
 pw = os.environ["UMG_PW"]
-for u in ("hk-test-a", "hk-test-b"):
-    auth.get_user(u) or auth.create_user(u, None, u)
+# 3296: Anzeigenamen wie im Teststapel der Editor-Reihen (CK = Anna, CK2 = Bert; browser_tiptap_kern.js tippt "@Bert",
+# browser_erwaehnungen.js nimmt NAME2)
+for u, n in (("hk-test-a", "Anna"), ("hk-test-b", "Bert")):
+    auth.get_user(u) or auth.create_user(u, None, n)
 NAMES = (("um-anna", "Anna Ahorn"), ("um-ben", "Ben Birke"), ("um-cora", "Cora Celle"), ("um-dora", "Dora Distel"))
 for u, n in NAMES:
     auth.get_user(u) or auth.create_user(u, pw, n)
@@ -75,7 +77,7 @@ out = {"CK": ck("hk-test-a"), "CK2": ck("hk-test-b"), "HANDLE1": core.local_ref(
 # 3298: Reihen ohne aufrufende Reihe, die eigene Konten/Handles aus der Umgebung lesen: U2/U3 = Handles von hk-test-b und
 # um-cora, CK3 = Sitzung von um-cora (zeile_titelbild_live, live_sperre_vormerk); SAGA_PEER/PEER2 = Anzeigenamen zum Einladen
 # (teilen_dialog); SAGA_OTHER/_NAME/_LOGIN = die andere Person (personen)
-out.update(U2=out["HANDLE2"], U3=core.local_ref("um-cora"), CK3=ck("um-cora"),
+out.update(NAME2="Bert", U2=out["HANDLE2"], U3=core.local_ref("um-cora"), CK3=ck("um-cora"),
            SAGA_PEER=NAMES[1][1], SAGA_PEER2=NAMES[2][1],
            SAGA_OTHER=core.local_ref("um-ben"), SAGA_OTHER_NAME=NAMES[1][1], SAGA_OTHER_LOGIN="um-ben")
 if FS:
