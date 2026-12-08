@@ -181,6 +181,7 @@ def part_parse():
 def part_verdichten():
     uid = f"gm-cara-{SUF}"
     auth.create_user(uid, "Gm-Pass-12345", uid)
+    score_.set_user_lang(uid, "de")
     S["cara"] = uid
     dbid = bind(uid)
     day = datetime.now(score_.TZ).date() - timedelta(days=2)
@@ -194,7 +195,7 @@ def part_verdichten():
         pg("UPDATE note SET created=? WHERE id=?", (base + i * 600, ids[-1]))
     nap(uid, {"stimmung": "heute", "gedanke": "heute eins"})           # verdichtet die frueheren Tage
     sm = pg("SELECT props FROM note WHERE parent_id=? AND title=?", (dbid, f"Tageszusammenfassung {day.isoformat()}"))
-    txt = next(v for v in json.loads(sm[0][0]).values() if isinstance(v, str) and v.startswith("Tageszusammenfassung")) if sm else ""
+    txt = next(v for v in json.loads(sm[0][0]).values() if isinstance(v, str) and "Tageszusammenfassung" in v) if sm else ""
     ok("Tageszusammenfassung enthaelt die Momente (schwere zuerst)", "Momente:" in txt and txt.index("Mittags schwer") < txt.index("Morgens schoen")
        and "* (-0,8 · 0,9) Mittags schwer" in txt, txt)
     ok("Zusammenfassung wird nicht als Schnappschuss gelesen (wake zeigt nur Momente von heute)",
