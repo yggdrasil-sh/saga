@@ -1127,6 +1127,34 @@ def run():
     ok("Anderes Display kann die Rueckfrage nicht beantworten", s == 503 and not services(n1), (s, d))
     s, d, _ = sprich(tk_b5, "Ja")
     ok("... das fragende Display schon", s == 200 and len(services(n1, "media_pause")) == 1, (s, d))
+    # 3342: Echo mit eigenem Player (Sendspin, Name = Geraetename, kein HA-Bereich): Steuerung ohne Rueckfrage an diesen Player
+    NAMEN2 = {"media_player.leise": "Leise", "media_player.k_laut": "Küche Lautsprecher"}
+    di_e, _tk_e = raum.anlegen(A, "Leise", "Küche")
+    fg_put(A, di_e, {"ha_anzeigen": [{"name": n_, "entity_id": e_} for e_, n_ in NAMEN2.items()]})
+
+    def echo_dev(name):
+        return {"id": di_e, "uid": A, "name": name, "raum": "Küche", "einstellungen": einst_of(di_e), "art": "echo", "kann": frozenset()}
+    zust(leise="playing", k_laut="off")
+    n1 = len(CALLS)
+    r = raum_medien.steuern(echo_dev("Leise"), "pausieren")
+    ok("3342 Echo: spielt nur der eigene Player (ohne Bereich), 'Pause' ohne Rueckfrage an ihn",
+       r.get("status") == "ok" and r.get("player") == "Leise" and len(services(n1, "media_pause")) == 1, r)
+    zust(leise="playing")                                              # die Attrappe hat nach "Pause" auf paused gestellt
+    r = raum_medien.steuern(echo_dev("Leise"), "lauter")
+    ok("3342 Echo: 'lauter' ohne Rueckfrage an den eigenen Player", r.get("status") == "ok" and r.get("player") == "Leise", r)
+    zust(leise="playing", k_laut="playing")
+    n1 = len(CALLS)
+    r = raum_medien.steuern(echo_dev("Leise"), "lautstaerke", wert=0.4)
+    ok("3342/3344 Echo: 'Lautstaerke auf 40 Prozent' ohne Rueckfrage an den eigenen Player (auch wenn im Raumbereich etwas spielt)",
+       r.get("status") == "ok" and r.get("player") == "Leise" and abs(vol("media_player.leise") - 0.4) < 0.011 and abs(vol("media_player.k_laut") - 0.6) < 0.011, (r, vol("media_player.leise")))
+    r = raum_medien.steuern(echo_dev("Leise"), "leiser")
+    ok("3342 Echo: spielt auch etwas im Raumbereich, gilt der Player an diesem Geraet", r.get("status") == "ok" and r.get("player") == "Leise", r)
+    r = raum_medien.steuern(echo_dev("Leis"), "leiser")
+    ok("3342 Echo: Name nur enthalten (Leis/Leise) gilt nicht als eigener Player - Raumbereich bleibt", r.get("status") == "ok" and r.get("player") == "Küche Lautsprecher", r)
+    zust(leise="off", k_laut="playing")
+    r = raum_medien.steuern(echo_dev("Leise"), "leiser")
+    ok("3342 Echo: eigener Player spielt nicht - der im Raumbereich", r.get("status") == "ok" and r.get("player") == "Küche Lautsprecher", r)
+
     # Freigabe zwischen Frage und Antwort entzogen: nichts geschaltet
     zust(k_laut="playing")
     di_b7, tk_b7 = disp("Wohnzimmer", list(NAMEN))

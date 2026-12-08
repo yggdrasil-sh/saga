@@ -1168,11 +1168,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   einem Timer zu fragen, „Stopp“ auf die Wiedergabe zu beziehen oder kurz zu sagen, dass kein Timer läuft. Abgelaufene, noch nicht
   zugestellte Timer zählen in `echo_timer.liste` nicht mehr mit. Innerhalb eines Gesprächs bleibt die Werkzeugliste stabil
   (Wert beim Gesprächsstart, wegen Denk-Blöcken im Verlauf und Prompt-Cache). Test: `tests/echo.py`.
-- **Echo/Display: „Spiel …“ ohne Raumangabe spielt auf dem eigenen Player (3342):** Bisher fragte ein Echo-Dot „Wo soll ich spielen: …?“,
-  weil sein Sendspin-Player in Home Assistant keinen Bereich hat und deshalb nicht als „im Raum“ galt. Jetzt gilt ohne Ort zuerst der
-  Player dieses Geräts, ohne Rückfrage: beim Display sein eigener Lautsprecher, beim Echo der freigegebene Player mit dem Namen des
-  Geräts (gleich, sonst genau einer, der den Namen enthält). Mit Ortsangabe („im Wohnzimmer“) gilt weiter der genannte Player; ohne
-  eigenen Player bleibt es beim Bereich des Displays bzw. der Rückfrage. Test: `tests/raumdisplay_musik.py`.
+- **Echo/Display: „Spiel …“ und Mediensteuerung ohne Raumangabe gehen an den eigenen Player (3342):** Bisher fragte ein Echo-Dot
+  „Wo soll ich spielen: …?“, weil sein Sendspin-Player in Home Assistant keinen Bereich hat und deshalb nicht als „im Raum“ galt.
+  Jetzt gilt ohne Ort zuerst der Player dieses Geräts, ohne Rückfrage: beim Display sein eigener Lautsprecher, beim Echo der
+  freigegebene Player mit genau dem Namen des Geräts (normalisiert gleich, kein Teiltreffer). Dasselbe gilt für Pause, Weiter,
+  lauter, leiser und nächstes/vorheriges Lied, sobald dieser Player spielt (auch wenn im Raumbereich etwas anderes läuft). Mit
+  Ortsangabe („im Wohnzimmer“) gilt weiter der genannte Player; ohne eigenen Player bleibt es bei Raumbereich bzw. Rückfrage.
+  Gemeinsame Wahl: `raum_medien.eigener_player`. Tests: `tests/raumdisplay_musik.py`, `tests/raumdisplay_medien.py`.
 - **Autoupdate wechselt nie auf ein älteres Image (3287):** Ein Neulauf eines alten CI-Laufs kann die gleitenden Tags (`:2`, `:latest`, `:testing`, `:rc`) auf einen älteren Stand setzen. Die Images tragen jetzt das Label `saga.commit-seq` (Zahl der Commits bis zum gebauten Commit, wächst entlang `main`; unabhängig von Uhren und Build-Zeit), und das Autoupdate (neu als Datei `tools/saga-autoupdate.sh`, vom Einrichter installiert) bleibt bei einem Image mit kleinerem oder fehlendem Label auf dem laufenden Stand und schreibt das ins Protokoll (`journalctl -t saga-autoupdate`). Ein festes Tag in `SAGA_VERSION` (`2.5.0`, `testing-<commit>`) wechselt wie bisher; wer auf einem gleitenden Kanal bewusst zurück will, setzt `SAGA_ERLAUBE_ZURUECK=1` in `.env`. Bestehende Server: Skript neu installieren (siehe `docs/UPGRADE-2.5.md`, „Automatisch aktuell halten“). Test: `tests/autoupdate_schutz.py` (mit docker-Attrappe, läuft ohne Docker).
 - **Block-Menü „/“ ragt nicht mehr aus dem Fenster (3308):** Am unteren Fensterrand klappt das Menü nach oben, wenn
   unten kein Platz ist (Editor.js prüfte nur das Ende des Editors, nicht das Fenster).

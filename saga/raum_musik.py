@@ -237,25 +237,6 @@ def _info(dev, ps, ende):
     return r if isinstance(r, dict) else {"ok": False}
 
 
-def eigener_player(dev, ps):
-    """3342: Der Player, der zu diesem Geraet gehoert -> Eintrag aus ps oder None (keiner oder nicht eindeutig).
-    Display: sein eigener Lautsprecher (eigen=True, 3128). Echo-Dot: der Sendspin-Player traegt den Namen des Geraets (HA setzt
-    dort kein saga_display) - Name gleich dem Geraetenamen (normalisiert), sonst genau einer, der ihn als Ganzes enthaelt (ab 3 Zeichen)."""
-    eig = [p for p in ps if p.get("eigen")]
-    if len(eig) == 1:
-        return eig[0]
-    if eig or dev.get("art") != "echo":
-        return None
-    n = raum_medien._flach(dev.get("name"))
-    if len(n) < 3:
-        return None
-    gleich = [p for p in ps if raum_medien._flach(p["name"]) == n]
-    if gleich:
-        return gleich[0] if len(gleich) == 1 else None
-    teil = [p for p in ps if n in raum_medien._flach(p["name"])]
-    return teil[0] if len(teil) == 1 else None
-
-
 def ziel_waehlen(dev, ort, ende):
     """-> (status, daten). status: ok {p, info} | unbekannt | kein_player | kein_ma {namen} | nicht_erreichbar {namen} |
     mehrere {namen} | fehler {grund, text}. Gleiche Freigaben und Auswahlfunktionen wie raum_medien.steuern."""
@@ -285,7 +266,7 @@ def ziel_waehlen(dev, ort, ende):
         if len(ok) == 1:
             return "ok", {"p": ok[0], "info": sp[ok[0]["entity_id"]]}
         return "mehrere", {"namen": [p["name"] for p in ok][:4], "ziele": ok[:4]}
-    eigen = eigener_player(dev, ok)         # 3342: ohne Ortsangabe zuerst der Player DIESES Geraets, ohne Rueckfrage
+    eigen = raum_medien.eigener_player(dev, ok)         # 3342: ohne Ortsangabe zuerst der Player DIESES Geraets, ohne Rueckfrage
     if eigen is not None:
         return "ok", {"p": eigen, "info": sp[eigen["entity_id"]]}
     im_raum, sicher = raum_medien.im_raum(dev, ok, ende)

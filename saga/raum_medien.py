@@ -296,6 +296,21 @@ def im_raum(dev, ps, ende=None):
     return [p for p in ps if _flach(bereiche.get(p["entity_id"])) == raum_n], True
 
 
+def eigener_player(dev, ps):
+    """3342: Der Player, der zu diesem Geraet gehoert -> Eintrag aus ps oder None. Gemeinsame Player-Wahl fuer "Spiel ..."
+    (raum_musik) und die Mediensteuerung (steuern). Display: sein eigener Lautsprecher (eigen=True, 3128; genau einer). Echo-Dot:
+    sein Sendspin-Player traegt den Namen des Geraets (HA setzt dort kein saga_display) - nur der normalisiert GLEICHE Name, genau einer
+    (kein "enthaelt": "Bad" ist nicht "Bad Oben")."""
+    eig = [p for p in ps if p.get("eigen")]
+    if len(eig) == 1:
+        return eig[0]
+    if eig or dev.get("art") != "echo":
+        return None
+    n = _flach(dev.get("name"))
+    gleich = [p for p in ps if n and _flach(p["name"]) == n]
+    return gleich[0] if len(gleich) == 1 else None
+
+
 def _passende(dev, ps, was, ende=None):
     """Player, die der Nutzer ausdruecklich meint (Name oder Raum): Name gleich, sonst Name enthaelt den genannten Text (oder umgekehrt),
     sonst HA-Bereich gleich dem genannten Raum. Nur unter den Freigaben DIESES Displays; ein Bereich muss hier nicht bekannt sein."""
@@ -497,8 +512,9 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False, wer
             r = lesen(dev, p, ende=ende, pause=False)
             if r is not None and _zaehlt(dev, p, r, befehl, gesucht):
                 cand.append(p)
+        eigen = eigener_player(dev, ps)         # 3342: der Player dieses Geraets, wenn er gerade zaehlt, geht vor dem Raumbereich
         raum_ps, sicher = im_raum(dev, cand, ende) if cand else ([], False)
-        hier = raum_ps if sicher else []
+        hier = [eigen] if eigen is not None and any(c["entity_id"] == eigen["entity_id"] for c in cand) else (raum_ps if sicher else [])
         if hier:
             ziele = hier
             if len(ziele) > 1:

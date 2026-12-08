@@ -479,9 +479,14 @@ def run():
     ok("3342 Display ohne eigenen Player und nicht im Raum: unveraendert Rueckfrage", r["status"] == "mehrere" and not plays(n0), r)
     ps_ = [{"name": "Bad Radio", "entity_id": "a"}, {"name": "Eigen", "entity_id": "b", "eigen": True}]
     ok("3342 eigener_player: Display-Lautsprecher (eigen) zuerst; zwei eigene oder Display ohne eigenen -> keiner",
-       mu.eigener_player({"art": "display", "name": "x"}, ps_)["entity_id"] == "b"
-       and mu.eigener_player({"art": "display", "name": "Bad Radio"}, ps_[:1]) is None
-       and mu.eigener_player({"art": "echo", "name": "x"}, [dict(ps_[1]), dict(ps_[1], entity_id="c")]) is None)
+       raum_medien.eigener_player({"art": "display", "name": "x"}, ps_)["entity_id"] == "b"
+       and raum_medien.eigener_player({"art": "display", "name": "Bad Radio"}, ps_[:1]) is None
+       and raum_medien.eigener_player({"art": "echo", "name": "x"}, [dict(ps_[1]), dict(ps_[1], entity_id="c")]) is None)
+    n0 = len(CALLS)
+    r = mu.spielen(dict(dev("kueche"), art="echo", name="Bad"), anf("Die Testband"), rng=random.Random(1))
+    ok("3342 Echo 'Bad' + Player 'Bad Radio' (ohne Bereich): kein Teiltreffer, es gilt der Player im Bereich Küche", r["status"] == "ok" and r["player"] == "Küche Lautsprecher", r)
+    r = mu.spielen(dict(dev("kueche"), art="echo", name="Küche"), anf("Die Testband"), rng=random.Random(1))
+    ok("3342 Echo 'Küche' vs 'Küche Lautsprecher'/'Küche Regal': keine Fehlzuordnung, Bereich entscheidet", r["status"] == "ok" and r["player"] == "Küche Lautsprecher", r)
     r, n0 = lauf("garten", anf("Die Testband"))
     ok("Ziel ohne Ort, kein Player im Raum: Rueckfrage mit den spielfaehigen Playern (nicht Apple TV, nicht Weg/Alt Box), nichts gespielt",
        r["status"] == "mehrere" and sorted(r["namen"]) == ["Bad Radio", "Küche Lautsprecher", "Schlichter Player", "Wohnzimmer"]
