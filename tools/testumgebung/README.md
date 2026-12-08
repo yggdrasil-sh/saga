@@ -27,11 +27,11 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   wird von <Reihe> gestartet` (Art `treiber`/`labor`, `rc=0 ok=0 fail=0 skip=1`, ohne Slot-Sperre und ohne Server); `UMG_TREIBER=1`
   erzwingt den Lauf. Treiber (Aufrufer): `browser_a3_huelle` (`a3_huelle.py`), `browser_admin_netz` (`admin_netz.py`), `browser_horn_admin`
   (`horn_erweitern.py`), `browser_admin_diktat` (`kollegin_diktat.py`), `browser_horn_knoten` (`anrufe_horn_knoten.py`, `horn_erweitern.py`),
-  `browser_horn_web` und `browser_horn_16` (`anrufe_horn_web.py`), `browser_rang345` (`anrufe_rang345.py`), `browser_horn_gruppe`
-  (`tools/perf/horn_last.py`), `browser_horn_standard` (`horn_standard.py`), `browser_gedaechtnis` (`gedaechtnis_web.sh`, Handlauf),
+  `browser_horn_web` und `browser_horn_16` (`anrufe_horn_web.py`), `browser_horn_standard` (`horn_standard.py`), `browser_gedaechtnis` (`gedaechtnis_web.py`; `gedaechtnis_web.sh` = Handlauf mit eigener Instanz),
   `browser_horn_flattern_2202` (`horn_flattern_2202.py`), `browser_b2_frames` (`b2_frames.py`), `browser_einport` (`einport.py`),
-  `browser_horn_pegel` (`anrufe_horn_knoten.py`). Laborreihen: `node64_labor.py` (echter Node64-Container), `anrufe_rang345.py`
-  (Messreihe, Stunden; Pruefung von Hand mit `--check`). Neue Treiber bitte gleich mit der Kopfzeile versehen. `einport.py` und
+  `browser_horn_pegel` (`anrufe_horn_knoten.py`). Laborreihen: `node64_labor.py` (echter Node64-Container), `anrufe_rang345.py` und ihr Treiber `browser_rang345`
+  (Messreihe, Stunden; Pruefung von Hand mit `--check`), `browser_horn_gruppe` (Lastmessung `tools/perf/horn_last.py`: nginx-Nachbau, `horn-bot`, cgroups).
+  3309: `browser_tiptap_live.js` ist kein Treiber, sondern eine eigene Reihe; `innen.sh` schaltet dafuer `notes.live` an (`UMG_LIVE=1`). Neue Treiber bitte gleich mit der Kopfzeile versehen. `einport.py` und
   `horn_admin_eingebaut.py` starten ihre eigene Instanz hinter saga-media auf `HK_TEST_BASE`: sie laufen ohne Server der Umgebung
   (`UMG_SERVER=0`), sonst ist der Port belegt.
 - **Editor (3296):** Server-Standard ist Tiptap. Reihen, die `useEditor`/`setEditor`/`SAGA_EDITOR`/`editor.engine` nutzen, bekommen
@@ -67,7 +67,7 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | Reihe | Variablen |
   |---|---|
   | `erwaehnungen.py` | `SAGA_MENTION_DELAY=1` |
-  | `collab.py` | `COLLAB_MAT_DELAY=0.5 COLLAB_COMPACT_IDLE=3` |
+  | `collab.py`, `browser_tiptap_live.js` | `COLLAB_MAT_DELAY=0.5 COLLAB_COMPACT_IDLE=3` |
   | `ki_web.py` | `SEARXNG_URL=http://127.0.0.1:18292` (Attrappe der Reihe) und ein Test-`SEARXNG_SECRET` – ohne Secret startet der Server nicht |
   | `webhooks.py` | `SAGA_WEBHOOK_DEBOUNCE=1 SAGA_WEBHOOK_RETRY_SCALE=0.02` |
   | `versionen.py` | Backups vor Migrationen an (sonst immer `SAGA_SKIP_BACKUP=1`; von Hand `UMG_BACKUP=1`) |

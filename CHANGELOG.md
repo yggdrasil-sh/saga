@@ -1144,6 +1144,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Autoupdate wechselt nie auf ein älteres Image (3287):** Ein Neulauf eines alten CI-Laufs kann die gleitenden Tags (`:2`, `:latest`, `:testing`, `:rc`) auf einen älteren Stand setzen. Die Images tragen jetzt das Label `saga.commit-seq` (Zahl der Commits bis zum gebauten Commit, wächst entlang `main`; unabhängig von Uhren und Build-Zeit), und das Autoupdate (neu als Datei `tools/saga-autoupdate.sh`, vom Einrichter installiert) bleibt bei einem Image mit kleinerem oder fehlendem Label auf dem laufenden Stand und schreibt das ins Protokoll (`journalctl -t saga-autoupdate`). Ein festes Tag in `SAGA_VERSION` (`2.5.0`, `testing-<commit>`) wechselt wie bisher; wer auf einem gleitenden Kanal bewusst zurück will, setzt `SAGA_ERLAUBE_ZURUECK=1` in `.env`. Bestehende Server: Skript neu installieren (siehe `docs/UPGRADE-2.5.md`, „Automatisch aktuell halten“). Test: `tests/autoupdate_schutz.py` (mit docker-Attrappe, läuft ohne Docker).
 - **Block-Menü „/“ ragt nicht mehr aus dem Fenster (3308):** Am unteren Fensterrand klappt das Menü nach oben, wenn
   unten kein Platz ist (Editor.js prüfte nur das Ende des Editors, nicht das Fenster).
+- **Testumgebung: Treiber-Reihen ohne Aufrufer (3309, nur für Entwickler):** `browser_tiptap_live.js` lief bisher mit `notes.live` aus
+  und prüfte nur „Live aus“ (1 OK); jetzt schaltet `innen.sh` für diese Reihe `notes.live` an (`UMG_LIVE=1`, `konten.py`) und die kurze
+  Materialisierungsfrist (`COLLAB_MAT_DELAY=0.5`), die echte Live-Prüfung läuft. `browser_gedaechtnis.js` hat mit `tests/gedaechtnis_web.py`
+  einen automatischen Aufrufer (Server der Umgebung, Fake-Modell, Rig, Chromium und Firefox); der Handlauf `gedaechtnis_web.sh` bleibt.
+  `browser_horn_gruppe.js` (Lastmessung `tools/perf/horn_last.py`) und `browser_rang345.js` (Messreihe, Stunden) sind bewusst
+  Laborreihen (`// labor:`), von Hand auf saga-test.
 - **Testumgebung: rote Reihen aus dem Gesamtlauf (3296–3299):** Editor-Reihen bekommen Admin `editor.engine = choice`
   (`UMG_EDITOR`) und Tiptap-Reihen `SAGA_EDITOR=tiptap`; Treiber- und Laborreihen tragen die Kopfzeile `treiber:`/`labor:` und
   werden von `umgebung.sh lauf` als „übersprungen“ ausgewiesen statt mit rc=2 rot zu werden; Reihen mit eigener Instanz (`einport.py`,

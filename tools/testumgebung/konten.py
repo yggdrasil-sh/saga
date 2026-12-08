@@ -6,6 +6,7 @@ UMG_HORN=1: alle Anrufe ueber den eingebauten Knoten (Art knoten); UMG_HORN=0: c
 UMG_FIRST_STEPS (Standard nein): Trigger, der jedem neuen Konto "Erste Schritte" mit Nein beantwortet; "frage" = ohne, dazu
 das frische Konto w0-fs (SAGA_FS_USER, browser_leere_zustaende.js; Bugs-DB 2478). UMG_MFA_STRICT=1: strenge 2FA-Sperre
 (Server-Schalter mfa_strict, Bugs-DB 2777) an. UMG_EDITOR=editorjs|tiptap|choice: Admin editor.engine (3296).
+UMG_LIVE=1: notes.live an (3309; innen.sh setzt es fuer browser_tiptap_live.js).
 Aufruf: PYTHONPATH=. python tools/testumgebung/konten.py <datei>"""
 import base64, json, os, shlex, sys
 from itsdangerous import TimestampSigner
@@ -57,6 +58,10 @@ if os.environ.get("UMG_EDITOR") in ("editorjs", "tiptap", "choice"):   # 3296: A
     e = dict(auth.settings(fresh=True).get("editor") or {})
     e["engine"] = os.environ["UMG_EDITOR"]
     auth.save_setting("editor", e)
+if os.environ.get("UMG_LIVE") == "1":          # 3309: notes.live an (gleichzeitig bearbeiten, browser_tiptap_live.js; innen.sh setzt es dafuer)
+    n = dict(auth.settings(fresh=True).get("notes") or {})
+    n["live"] = True
+    auth.save_setting("notes", n)
 if os.environ.get("UMG_MFA_STRICT") == "1":    # 2777: strenge 2FA-Sperre (Server-Schalter mfa_strict) fuer diesen Lauf an
     auth.save_setting("mfa_strict", True)
 if os.environ.get("UMG_MESH_MAX"):          # niedrigere Mesh-Grenze (calls.endpoints_video/audio): Gruppen ueber der Grenze laufen ueber

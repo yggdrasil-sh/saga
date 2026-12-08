@@ -27,7 +27,7 @@ RN=$(basename "$F")
 REIHE_ENV=()
 case $RN in
   erwaehnungen.py) REIHE_ENV=(SAGA_MENTION_DELAY=1) ;;
-  collab.py)       REIHE_ENV=(COLLAB_MAT_DELAY=0.5 COLLAB_COMPACT_IDLE=3) ;;
+  collab.py|browser_tiptap_live.js) REIHE_ENV=(COLLAB_MAT_DELAY=0.5 COLLAB_COMPACT_IDLE=3) ;;   # 3309: Live-Reihe wartet nur 1,2-1,5 s auf die Materialisierung
   ki_web.py)       REIHE_ENV=(SEARXNG_URL=http://127.0.0.1:18292 SEARXNG_SECRET=umg-nur-test-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
   # 3299: Schnellsuche im Web - die Reihe startet die SearXNG-Attrappe selbst (HK_FAKESEARX_PORT)
   browser_schnellsuche_web.js) REIHE_ENV=(SEARXNG_URL=http://127.0.0.1:18292 HK_FAKESEARX_PORT=18292 SEARXNG_SECRET=umg-nur-test-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
@@ -96,6 +96,10 @@ if [ -z "${UMG_EDITOR:-}" ] && [ "${RN##*.}" = js ] && [ -f "$TF0" ] && grep -qE
   UMG_EDITOR=choice
 fi
 export UMG_EDITOR=${UMG_EDITOR:-}
+# 3309: browser_tiptap_live.js prueft das gleichzeitige Bearbeiten und braucht notes.live AN (sonst nur "Live aus", 1 OK);
+# nur diese Reihe bekommt den Schalter (konten.py, UMG_LIVE=1), alle anderen laufen mit dem Server-Standard.
+case $RN in browser_tiptap_live.js) export UMG_LIVE=${UMG_LIVE:-1} ;; esac
+export UMG_LIVE=${UMG_LIVE:-}
 echo "Editor: Admin editor.engine=${UMG_EDITOR:-Standard (tiptap)}${SAGA_EDITOR:+, SAGA_EDITOR=$SAGA_EDITOR} (UMG_EDITOR)"
 # 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
 # ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0

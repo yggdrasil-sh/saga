@@ -1,4 +1,4 @@
-// treiber: gedaechtnis_web.sh (Handlauf, nicht in der Testumgebung)
+// treiber: gedaechtnis_web.py (Testumgebung; gedaechtnis_web.sh = Handlauf mit eigener Instanz)
 // Saga 2.6 (Bugs-DB 2581) - Gedaechtnis im Web: Einstellungen > Konto > Gedaechtnis (static/gedaechtnis.js) und
 // Admin > KI-Assistent > Embeddings (templates/admin/ai.html, static/admin.js). Vertrag docs/MEMORY.md 1.1/1.2.
 // Geprueft: Bereich in der Navigation nach "Saga", Deep-Link ?settings=memory, Schalter aus/an, Datenbank binden und
@@ -252,10 +252,11 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   // Dokumentations-Adressen aus RFC 5737 (192.0.2.x usw.) gelten in Python (ipaddress.is_global) als nicht oeffentlich und
   // ergaeben "Heimnetz". Beim Speichern loest Saga nur auf - zu 1.1.1.1 entsteht keine Verbindung (kein Test-Knopf).
   await a.fill('#embeddings [name=url]', 'https://1.1.1.1/v1');
+  await a.fill('#embeddings [name=api_key]', 'sk-test-123');       // 3309/2632: neue Adresse -> der gespeicherte Schluessel wird nicht mitgenommen
   await a.click('#emb-save');
   const nt = await until(() => a.evaluate(() => /Gespeichert/.test(document.getElementById('emb-out').textContent) && !document.getElementById('emb-where-net').hidden
     && document.getElementById('emb-where-net').textContent), 10000);
-  ok('Endpunkt im Internet gespeichert: Warnung „Erinnerungen verlassen dann den Server“', nt && /Erinnerungen verlassen dann den Server/.test(nt), nt);
+  ok('Endpunkt im Internet gespeichert: Warnung „Erinnerungen verlassen dann den Server“', nt && /Erinnerungen verlassen dann den Server/.test(nt), nt || await a.evaluate(() => document.getElementById('emb-out').textContent));
   if (SHOTS && !FF) { await a.evaluate(() => document.getElementById('embeddings').scrollIntoView()); await shot(a, 'admin-embeddings-internet-hell', { el: '#embeddings' }); }
   // Schluessel loeschen, zurueck auf das Fake-Embedding
   await a.fill('#embeddings [name=url]', `http://127.0.0.1:${FAKE}/v1`);

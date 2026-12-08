@@ -1,4 +1,4 @@
-// treiber: tools/perf/horn_last.py
+// labor: Lastmessung (tools/perf/horn_last.py: nginx-Nachbau, gjallarhorn horn-bot, cgroups/ip netns, echte Chromium-Gruppe) - nur von Hand auf saga-test
 // 2263-2 Messwerkzeug, Browser-Teil (aus tools/perf/horn_last.py): 1-6 Chromium treten demselben Knoten-Anruf bei wie die
 // Mess-Bots (gjallarhorn horn-bot) und messen die Qualitaet mit echtem Kodierer/Dekodierer - Messcode wie
 // tests/browser_rang345.js: Kamera = Canvas mit Farbe je Person, Rauschen und Zeitcode (16 Bit ms + 4 Bit Pruefsumme),
