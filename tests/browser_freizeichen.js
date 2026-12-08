@@ -6,6 +6,7 @@
 //  - A ruft B an (nur Ton), B nimmt 30 s nicht ab: A ist mit dem Knoten verbunden, das Freizeichen laeuft im Takt weiter
 //    (mindestens 6 Toene in 30 s, auch nach dem Verbinden mit dem Knoten), Puls am Avatar bleibt; B klingelt durchgehend
 //  - B nimmt an: das Freizeichen bei A endet (kein neuer Ton ab 2,5 s nach dem Annehmen), Puls weg
+//  - zwei weitere Anrufe: B lehnt ab bzw. A bricht ab, waehrend es klingelt - auch dann kein Dauerton bei A
 //  - Ereignisfolge beider Seiten (call.*) mit Zeit ab Anrufbeginn - fuer den Bericht im Log
 //   SAGA_BASE SAGA_USER/PASS SAGA_USER2/PASS2 [HX_TLS_SELF=1] [FZ_WARTE=30]
 'use strict';
@@ -112,6 +113,27 @@ function folge(name, ev, t0) {
     console.log('  B nahm an nach ' + ((tAcc - t0) / 1000).toFixed(1) + ' s');
     const hang = await a.$('.cl-ctl .cl-red, .cl-win .cl-red');
     if (hang) { await hang.click().catch(() => {}); await a.waitForTimeout(1500); }
+    // Pruefung 3141: auch bei Ablehnen (B) und Abbrechen (A) waehrend des Klingelns kein Dauerton bei A
+    for (const fall of ['B lehnt ab', 'A bricht ab']) {
+      await a.waitForTimeout(4500);                    // Fenster des vorigen Anrufs schliesst nach 3,5 s
+      await until(() => a.evaluate(() => { const v = document.getElementById('ct-call-a'); return v && !v.hidden; }), 15000);
+      await b.goto(BASE + '/chats'); await b.waitForTimeout(1000);
+      const s0 = Date.now();
+      await a.click('#ct-call-a');
+      const r2 = await b.waitForSelector('.cl-ring', { timeout: 20000 }).then(() => true, () => false);
+      const u2 = await until(async () => { const x = await horn(a); return x && x.up; }, 20000);
+      await a.waitForTimeout(Math.max(0, s0 + 6000 - Date.now()));
+      const vor = await tones(a, 425, s0);
+      ok(`${fall}: vorher klingelt es ueber den Knoten mit Freizeichen (${vor.length} Toene)`, r2 && u2 && vor.length >= 2, { r2, u2, n: vor.length });
+      const tX = Date.now();
+      if (fall === 'B lehnt ab') await b.click('.cl-ring .cl-red');
+      else await a.click('.cl-win .cl-red');
+      await a.waitForTimeout(9000);
+      const nach = await tones(a, 425, tX + 2500);
+      ok(`${fall}: Freizeichen bei A endet (kein Ton ab 2,5 s danach)`, nach.length === 0, nach.map(t => ((t - tX) / 1000).toFixed(1)));
+      ok(`${fall}: Puls am Avatar bei A endet`, !(await pulse(a)));
+      ok(`${fall}: Klingeln bei B endet`, (await tones(b, 659, tX + 2500)).length === 0 && !(await b.$('.cl-ring')));
+    }
     ok('Web: keine Seitenfehler', !a.__errs.length && !b.__errs.length, [a.__errs, b.__errs]);
   } catch (e) {
     ok('Ablauf', false, String(e && e.stack || e));
