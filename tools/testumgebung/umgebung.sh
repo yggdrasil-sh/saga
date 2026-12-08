@@ -99,6 +99,8 @@ lauf() {
   case $ART in server|sso|knoten|fed|fedknoten) ;; *) echo "Art unbekannt: $ART"; exit 2;; esac
   # 2925: Reihen, die die LDAP-/OIDC-Attrappen brauchen, laufen auch bei Art server als sso (sonst nur FAIL ohne Aussage)
   case $ART:$(basename $F) in server:sso_ldap.py|server:avatare.py) echo "Art sso statt server ($(basename $F) braucht LDAP/OIDC)"; ART=sso ;; esac
+  # 3297: Reihen, die einen Server hinter dem eingebauten Knoten brauchen (steht im Kopf der Reihe: Art knoten), laufen bei Art server als knoten
+  case $ART:$(basename $F) in server:horn_uebergabe_voll_2455.py) echo "Art knoten statt server ($(basename $F) braucht saga-media + eingebauten Knoten)"; ART=knoten ;; esac
   [ "$SLOT" -ge 0 ] 2>/dev/null && [ "$SLOT" -le 8 ] || { echo "Slot 0..8 (Ports 9001+10*slot ... +9)"; exit 2; }
   # 3298: Treiber und Laborreihen (Kopfzeile "// treiber: <aufrufende Reihe>" bzw. "// labor: <Grund>", in .py "# ...") laufen nicht
   # allein: sie werden von einer anderen Reihe gestartet (Treiber) oder brauchen etwas ausserhalb der Umgebung (Labor). Der Lauf
@@ -124,6 +126,8 @@ lauf() {
   mkdir -p $UMG/run
   exec 8>$UMG/run/.slot-$SLOT.lock 7>/run/lock/saga-umgebung-db-${UMG_DB}_$SLOT.lock
   flock -n 8 && flock -n 7 || { echo "Slot $SLOT: $UMG/run/$SLOT bzw. DB ${UMG_DB}_$SLOT gehoert einem anderen Lauf - anderen Slot nehmen"; exit 3; }
+  # 3297: Reihen, die selbst saga-media/gjallarhorn aus UMG_BIN starten (eigene Instanz, SAGA_MEDIA_BIN), brauchen die Binaries auch bei Art server
+  case $(basename $F) in einport.py|horn_admin_eingebaut.py) bauen || echo "WARNUNG: ohne Binaries bauen diese Reihen selbst (go build)" ;; esac
   case $ART in knoten|fedknoten) bauen || { echo "ohne gjallarhorn/saga-media kein Lauf der Art $ART (UMG_BIN=$UMG_BIN)"; exit 2; } ;; esac
   local RUN=$UMG/run/$SLOT LOG=$UMG/log/$SLOT/$NAME.log     # je Slot: dieselbe Reihe in zwei Slots ueberschreibt sich nicht (Bugs-DB 2810)
   mkdir -p $UMG/log/$SLOT
@@ -148,7 +152,10 @@ lauf() {
     dropdb -h /tmp -p 55432 -U saga --if-exists ${UMG_DB}_$SLOT
   } > "$LOG" 2>&1
   local RC=$(sed -n 's/^== test rc=\([0-9]*\).*/\1/p' "$LOG" | tail -1)
-  local NOK=$(grep -cE '^ *OK ' "$LOG") NF=$(grep -cE '^ *FAIL' "$LOG") NS_=$(grep -cE '^ *SKIP' "$LOG") TB=-
+  # Ausgabeformate der Reihen: "OK ..."/"FAIL ...", "  ok: ..."/"  FEHLT: ..." (Menue-/Seitenleisten-Reihen), "FEHL ..." (projektseite),
+  # nur eine Schlusszeile "ALLES OK (N Pruefungen)" / "PM-VEKTOREN a/b ... ALLES GRUEN" (3299: sonst stand dort ok=0 trotz rc=0)
+  local NOK=$(grep -cE '^ *OK |^  ok: ' "$LOG") NF=$(grep -cE '^ *FAIL|^  FEHLT: |^FEHL ' "$LOG") NS_=$(grep -cE '^ *SKIP' "$LOG") TB=-
+  [ "$NOK" = 0 ] && NOK=$(sed -nE 's/.*ALLES OK \(([0-9]+) Pr.*/\1/p; s/^[^0-9]*[0-9]+\/([0-9]+) .*ALLES GRUEN.*/\1/p' "$LOG" | tail -1) && NOK=${NOK:-0}
   local SL=$(ls $RUN/server.log $RUN/fed/*/server.log 2>/dev/null)
   [ -n "$SL" ] && TB=$(cat $SL | grep -a -c Traceback)
   printf '%s\t%s\t%s\trc=%s\tok=%s\tfail=%s\tskip=%s\ttb=%s\t%ss\t%s\t%s\n' "$NAME" "$ART" "$SLOT" "${RC:-?}" "$NOK" "$NF" "$NS_" "$TB" "$(($(date +%s)-T0))" "$(date +%T)" "$LOG" | tee -a $UMG/ergebnis.tsv

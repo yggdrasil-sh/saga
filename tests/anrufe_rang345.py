@@ -1,3 +1,4 @@
+# labor: Messreihe (alle Faelle x 3 Wiederholungen, Stunden; braucht nsleitung, coturn, ip netns) - Pruefung nur von Hand mit --check, R345_BIN
 """Messreihe Anruf-Rang 3-5 (Saga 2.5, Stufe 1 im Container): 1:1 und Gruppen bis 4 ueber den eingebauten Knoten
 (Grundsatz Y) und ohne Horn (Mesh), mit einer engen Zugangsleitung je Geraet. Treiber fuer tests/browser_rang345.js.
 

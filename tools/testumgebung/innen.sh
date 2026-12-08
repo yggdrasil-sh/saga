@@ -99,7 +99,10 @@ export UMG_EDITOR=${UMG_EDITOR:-}
 echo "Editor: Admin editor.engine=${UMG_EDITOR:-Standard (tiptap)}${SAGA_EDITOR:+, SAGA_EDITOR=$SAGA_EDITOR} (UMG_EDITOR)"
 # 2555: Reihen, die die DB fuer sich brauchen (eigene Push-Schleife, Anruf-Waechter des Servers wuerde mitarbeiten), laufen
 # ohne Server der Umgebung (nur Schema + Konten); von Hand UMG_SERVER=0
-case $RN in push_relais_weg.py) UMG_SERVER=${UMG_SERVER:-0} ;; esac
+# 3297: einport.py und horn_admin_eingebaut.py starten ihre eigene Instanz hinter saga-media auf HK_TEST_BASE bzw.
+# PORT - der Server der Umgebung auf demselben Port stuende im Weg ("address already in use", Reihe sprach dann mit dem Server
+# ohne saga-media: Grund "nomedia")
+case $RN in push_relais_weg.py|einport.py|horn_admin_eingebaut.py) UMG_SERVER=${UMG_SERVER:-0} ;; esac
 # Backups vor Migrationen: sonst aus (schneller); an fuer Reihen, die sie pruefen (versionen.py) oder mit UMG_BACKUP=1
 case $RN in versionen.py) UMG_BACKUP=${UMG_BACKUP:-1} ;; esac
 if [ "${UMG_BACKUP:-0}" = 1 ]; then unset SAGA_SKIP_BACKUP; else export SAGA_SKIP_BACKUP=1; fi
@@ -111,6 +114,7 @@ export HOME=$UMG/home                                    # NSS-DB mit der Test-C
 export SHOTS=${SHOTS:-$RUN/shots} CALDAV_ALLOW_HTTP=1 IMMICH_URL=http://127.0.0.1:18283 ICON_CDN=http://127.0.0.1:18310
 # Knoten-Binaries nur, wenn es sie gibt (umgebung.sh baut sie fuer knoten/fedknoten; sonst bauen Reihen wie a3_tunnel.py selbst)
 [ -x $UMG_BIN/gjallarhorn ] && [ -x $UMG_BIN/saga-media ] && export GJALLARHORN_BIN=$UMG_BIN/gjallarhorn SAGA_MEDIA_BIN=$UMG_BIN/saga-media
+[ -x $UMG_BIN/gjallarhorn ] && export R345_BIN=${R345_BIN:-$UMG_BIN}       # 3297: anrufe_rang345.py (Standard /tmp/r345/bin)
 export UMG_CERT=$UMG/ca/srv.pem UMG_KEY=$UMG/ca/srv.key UMG_CA=$UMG/ca/ca.pem
 # 3293: nur nicht leere Dateien (-s); sonst holen die Tests den alten Client selbst per git show
 [ -s $UMG/e0/calls-e0.js ] && export SAGA_CALLS_E0=${SAGA_CALLS_E0:-$UMG/e0/calls-e0.js}
@@ -162,7 +166,7 @@ if [ $RN = browser_videos.js ]; then
   echo "Testvideos: $(stat -c %s $VIDEO_BIG $VIDEO_SMALL 2>/dev/null | tr '\n' ' ')Bytes (VIDEO_BIG, VIDEO_SMALL)"
 fi
 # 2722: browser_raum.js prueft den direkten Weg (Mesh) - mit calls.horn_all (ab Werk an) meldet sie nur SKIP
-case $RN in browser_raum.js) export UMG_HORN=${UMG_HORN:-0} ;; esac
+case $RN in browser_raum.js|browser_calls3.js|browser_screen2.js) export UMG_HORN=${UMG_HORN:-0} ;; esac    # 3299: calls3/screen2 melden sonst nur SKIP
 [ $ART = knoten ] && export UMG_HORN=1
 # Frage "Erste Schritte" (static/firststeps.js) fuer ALLE Konten des Laufs vorab mit "Nein" beantworten - auch fuer Konten,
 # die eine Reihe selbst anlegt (konten.py legt dazu einen Trigger in der DB des Laufs an). Nicht fuer die Reihen, die den
