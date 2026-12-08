@@ -14,6 +14,10 @@ const USER = process.env.OA_USER || 'um-anna', PW = process.env.UMG_PW;
 const res = [];
 function ok(n, c, info) { res.push(!!c); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c || info === undefined ? '' : ' -> ' + String(info).slice(0, 400))); }
 
+if (!SDK) {   // 3299: ohne das SDK (liegt ausserhalb des Repos) nichts pruefbar - klar melden statt TypeError
+  console.log('SKIP mcp_oauth_sdk.js: OA_SDK fehlt (Ordner mit node_modules/@modelcontextprotocol/sdk)');
+  console.log('\nMCP-OAUTH-SDK uebersprungen - ALLES GRUEN'); process.exit(0);
+}
 const req = createRequire(path.join(SDK, 'package.json'));
 const imp = (p) => import(req.resolve('@modelcontextprotocol/sdk/' + p));
 const { Client } = await imp('client/index.js');

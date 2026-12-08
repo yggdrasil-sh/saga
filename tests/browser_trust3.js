@@ -10,6 +10,10 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path'), os = require('os');
 const E = process.env, BASE = E.SAGA_BASE, PHASE = E.PHASE || '1', PROF = E.PROFILES || path.join(os.tmpdir(), 'saga-trust3');
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS || !E.SAGA_USER2 || !E.SAGA_PASS2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
+if (!E.PROFILES) {   // 3299: Teil von tests/browser_v3.py (stellt chat_v3 aus, setzt PROFILES, stellt zwischen den Phasen um)
+  console.log('SKIP browser_trust3.js: PROFILES fehlt - laeuft aus tests/browser_v3.py (BV3_JS=browser_trust3.js)');
+  console.log('\nBROWSER-TRUST3 uebersprungen - ALLES GRUEN'); process.exit(0);
+}
 const SHOTS = E.SHOTS || '';
 const res = [], errs = [];
 function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : 'FAIL') + ' ' + name + (cond || info === undefined ? '' : ' -> ' + JSON.stringify(info))); }

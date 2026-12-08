@@ -4,6 +4,10 @@
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const E = process.env;
+if (!E.N64_BASE || !E.N64_COOKIE) {   // 3299: Teil von tests/node64_labor.py (N64_BROWSER=1), allein ohne Node64 nicht lauffaehig
+  console.log('SKIP browser_node64.js: N64_BASE/N64_COOKIE fehlen - laeuft aus tests/node64_labor.py (N64_BROWSER=1)');
+  console.log('\nBROWSER-NODE64 uebersprungen - ALLES GRUEN'); process.exit(0);
+}
 const res = [];
 function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : 'FAIL') + ' ' + name + (cond || info === undefined ? '' : ' -> ' + JSON.stringify(info).slice(0, 800))); }
 
