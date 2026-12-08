@@ -27,6 +27,7 @@ from db import connect  # noqa: E402
 
 USERS = (("ca-fz1", "Frida Zeichen"), ("ca-fz2", "Fiete Zeichen"))          # Browser (Chat-Schluessel im Browser)
 SUSERS = (("ca-fz3", "Frieda Signal"), ("ca-fz4", "Fiete Signal"))          # Signalisierung ohne Browser
+V1USERS = (("ca-fz5", "Frieda Alt"), ("ca-fz6", "Fiete Alt"))               # Browser, Einstellung chat_v3 aus (Roster ohne me)
 res = []
 
 
@@ -68,7 +69,7 @@ def signal():
     sb.close()
 
 
-def browser():
+def browser(users=USERS, v3=True):
     if os.environ.get("FZ_BROWSER") == "0":
         print("SKIP Browser-Test (FZ_BROWSER=0)")
         return
@@ -76,9 +77,10 @@ def browser():
     if not shutil.which("node") or not os.path.exists(pw):
         ok("Browser-Test: node und Playwright vorhanden", False)
         return
-    env = dict(os.environ, SAGA_BASE=f"http://127.0.0.1:{K.PORT}", SAGA_USER=USERS[0][0], SAGA_PASS=K.PW,
-               SAGA_USER2=USERS[1][0], SAGA_PASS2=K.PW, HX_TLS_SELF="1", PLAYWRIGHT=pw, PW_CHANNEL="chromium",
-               PLAYWRIGHT_BROWSERS_PATH=os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers"))
+    env = dict(os.environ, SAGA_BASE=f"http://127.0.0.1:{K.PORT}", SAGA_USER=users[0][0], SAGA_PASS=K.PW,
+               SAGA_USER2=users[1][0], SAGA_PASS2=K.PW, HX_TLS_SELF="1", PLAYWRIGHT=pw, PW_CHANNEL="chromium",
+               PLAYWRIGHT_BROWSERS_PATH=os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers"),
+               FZ_V3="1" if v3 else "0")
     for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
         env.pop(k, None)
     try:
@@ -88,20 +90,20 @@ def browser():
         out = e.stdout or ""
         rc, out = -1, out.decode("utf-8", "replace") if isinstance(out, bytes) else out
     print("\n".join("  [browser] " + x for x in out.splitlines() if x.strip()), flush=True)
-    ok(f"Browser: Freizeichen und Klingeln bis zur Annahme (rc {rc})", rc == 0)
+    ok(f"Browser{'' if v3 else ' (chat_v3 aus: Teilnehmerliste ohne me)'}: Freizeichen und Klingeln bis zur Annahme (rc {rc})", rc == 0)
 
 
 def main():
     db.wait_ready()
     db.init_schema()
     prev = auth.settings(fresh=True)
-    keep = {k: prev.get(k) for k in ("chat_enabled", "share_group_scope", "calls")}
+    keep = {k: prev.get(k) for k in ("chat_enabled", "share_group_scope", "calls", "chat_v3")}
     A_.cleanup()
     auth.save_setting("chat_enabled", True)
     auth.save_setting("share_group_scope", False)
-    for u, n in USERS + SUSERS:
+    for u, n in USERS + SUSERS + V1USERS:
         auth.get_user(u) or auth.create_user(u, K.PW, n)
-    TK.ohne_einfuehrung(None, [u for u, _ in USERS])
+    TK.ohne_einfuehrung(None, [u for u, _ in USERS + V1USERS])
     media, node = K.build("saga-media", "media", "SAGA_MEDIA_BIN"), K.build("gjallarhorn", "gjallarhorn", "GJALLARHORN_BIN")
     ok(f"saga-media und gjallarhorn gebaut ({bool(media)}, {bool(node)})", media and node)
     try:
@@ -116,6 +118,11 @@ def main():
                 if n:
                     signal()
                     browser()
+                    # Ticket 3314: Stufe 3 aus - Teilnehmerliste ohne me (roster ohne Konto), "bin ich es" nur ueber die Kennung
+                    auth.save_setting("chat_v3", False)
+                    auth._settings_cache["v"] = None
+                    time.sleep(6)                          # die Instanz liest Einstellungen mit bis zu 5 s Verzug
+                    browser(V1USERS, False)
                 else:
                     print(K.log_text()[-4000:])
     finally:
@@ -127,7 +134,9 @@ def main():
         if errs:
             print(K.log_text()[-6000:])
         for k, v in keep.items():
-            if v is not None:
+            if k == "chat_v3":
+                auth.save_setting(k, True if v is None else v)     # Standard an
+            elif v is not None:
                 auth.save_setting(k, v)
         auth._settings_cache["v"] = None
         A_.cleanup()

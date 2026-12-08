@@ -8,7 +8,8 @@
 //  - B nimmt an: das Freizeichen bei A endet (kein neuer Ton ab 2,5 s nach dem Annehmen), Puls weg
 //  - zwei weitere Anrufe: B lehnt ab bzw. A bricht ab, waehrend es klingelt - auch dann kein Dauerton bei A
 //  - Ereignisfolge beider Seiten (call.*) mit Zeit ab Anrufbeginn - fuer den Bericht im Log
-//   SAGA_BASE SAGA_USER/PASS SAGA_USER2/PASS2 [HX_TLS_SELF=1] [FZ_WARTE=30]
+//  - Ticket 3314: Teilnehmerliste mit nur eigenen Geraeten waehrend des Klingelns (FZ_V3=0: ohne me, wie bei chat_v3 aus)
+//   SAGA_BASE SAGA_USER/PASS SAGA_USER2/PASS2 [HX_TLS_SELF=1] [FZ_WARTE=30] [FZ_V3=0]
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -97,6 +98,34 @@ function folge(name, ev, t0) {
     ok('A: Puls am Avatar (klingelt) bleibt bis zur Annahme', await pulse(a));
     const ring = await tones(b, 659, t0);
     ok(`B: klingelt durchgehend (${ring.length} Klingeltoene in ${WARTE / 1000} s, Dialog noch da)`, ring.length >= Math.floor(WARTE / 2600) - 2 && !!(await b.$('.cl-ring')), ring.length);
+    // Ticket 3314: eine Teilnehmerliste kommt waehrend des Klingelns an (z. B. weil ein zweites eigenes Geraet beitritt): nur eigene
+    // Endpunkte. Mit chat_v3 aus traegt die Liste kein "me" (roster ohne Konto) - eigene Geraete erkennt der Client dann an der
+    // Kennung. Das Freizeichen darf davon nicht enden.
+    const meFlag = E.FZ_V3 !== '0';
+    const inj = await a.evaluate(async ([user, meFlag]) => {
+      const h = window.HKCalls.horn(); if (!h) return null;
+      const dv = ((window.HKCalls.room() || {}).legs || [])[0];
+      const legs = dv ? [{ device: dv, who: user, name: '', dev_name: 'Web', role: 'member', state: 'active', me: meFlag }] : [];
+      if (!legs.length) return { n: 0 };
+      legs.push(Object.assign({}, legs[0], { device: 'zweites-eigenes-geraet', role: 'companion', dev_name: 'Handy' }));   // beide eigen
+      document.dispatchEvent(new CustomEvent('hk-live', { detail: { type: 'call.roster', data: { call_id: h.id, state: 'ringing', kind: 'group', dm: true, legs } } }));
+      return { n: legs.length, me: legs.map(x => x.me), who: legs.map(x => x.who === user) };
+    }, [U1, meFlag]);
+    const tInj = Date.now();
+    await a.waitForTimeout(9000);
+    const nachInj = await tones(a, 425, tInj + 500);
+    ok(`A: Teilnehmerliste nur mit eigenen Geraeten (me ${meFlag}) beendet das Freizeichen nicht (${nachInj.length} Toene danach)`,
+      inj && inj.n >= 2 && nachInj.length >= 1 && await pulse(a), { inj, n: nachInj.length });
+    // Ticket 3314: waehrend des Klingelns aendert sich "waiting" (Gegenueber beginnt/beendet ein anderes Gespraech) - die
+    // Statuszeile folgt, obwohl A ueber den Knoten schon verbunden ist (since gesetzt); der Ton laeuft weiter
+    const stat = () => a.evaluate(() => { const x = document.querySelector('.cl-win .cl-status'); return x && !x.hidden ? x.textContent : ''; });
+    const wsend = w => a.evaluate(([id, w]) => document.dispatchEvent(new CustomEvent('hk-live', { detail: { type: 'call.state', data: { call_id: id, state: 'ringing', waiting: w } } })), [h0.id, w]);
+    await wsend(true); await a.waitForTimeout(400);
+    const s1 = await stat();
+    await wsend(false); await a.waitForTimeout(400);
+    const s2 = await stat();
+    ok('A: waiting aendert sich beim Klingeln - "Klopft an …", danach wieder "Klingelt bei den anderen …"', /Klopft an/.test(s1) && /Klingelt bei den anderen/.test(s2), { s1, s2 });
+    ok('A: Puls am Avatar laeuft danach weiter', await pulse(a));
     // B nimmt an
     await b.click('.cl-ring .cl-big');
     const tAcc = Date.now();
