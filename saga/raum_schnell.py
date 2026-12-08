@@ -685,6 +685,10 @@ _SP_ORT = {
     "en": r"(?P<x>.+?)\s+(?P<p>in|on|at)\s+(?P<o>\S+(?:\s+\S+){0,3})",
     "es": r"(?P<x>.+?)\s+(?P<p>en)\s+(?P<o>\S+(?:\s+\S+){0,3})",
 }
+# Ort vorn (3355): "spiel im Wohnzimmer die Testband", "spiel in der Kueche Mondlied"; nur feste Formen (im/am, in/auf/bei + Artikel),
+# ein Wort als Ort - alles danach ist der Name
+_SP_ORT_VORN = {"de": r"(?P<p>im|am|in|auf|bei)\s+(?:(?P<a>dem|der|den)\s+)?(?P<o>\S+)\s+(?P<x>\S.*)"}
+_SP_ARTIKEL = {"de": re.compile(r"^(?:der|die|das|den|dem)\s+(?=\S)", re.I)}
 _SP_VON = {"de": r"(?:von|vom|mit)", "en": r"(?:by|from)", "es": r"(?:de|del)"}
 _SP_TYP = {
     "de": [("album", r"(?:das\s+|ein\s+)?album"), ("playlist", r"(?:die\s+|eine\s+)?(?:playlist|wiedergabeliste|abspielliste)"),
@@ -729,7 +733,14 @@ def _spielen_erkennen(s, sprache):
     if not w or len(w) > 12 or any(x in _SP_STOPP for x in w):
         return None
     ort, x, fest = "", r, False
-    mo = re.match(rf"^{_SP_ORT[sprache]}$", r, re.I)
+    mv0 = re.match(rf"^{_SP_ORT_VORN[sprache]}$", r, re.I) if sprache in _SP_ORT_VORN else None
+    if mv0:
+        pw = mv0.group("p").casefold()
+        o = mv0.group("o")
+        if (pw in ("im", "am") and not mv0.group("a") or pw in ("in", "auf", "bei") and mv0.group("a")) \
+                and not (o.isdigit() or o.casefold() in _M_ZEIT or o.casefold() in _M_ART[sprache].split()):
+            ort, x, fest = o, mv0.group("x").strip(), True
+    mo = None if ort else re.match(rf"^{_SP_ORT[sprache]}$", r, re.I)
     if mo:
         # gleiche Regel wie bei Pause/weiter (_medien_erkennen): "im/am" bzw. "in/auf/bei + Artikel" ist fest, sonst lose; Zahl- und
         # Zeitwoerter ("in 5 Minuten") sind nie ein Ort
@@ -759,12 +770,24 @@ def _spielen_erkennen(s, sprache):
             mv = re.match(rf"^(?P<t>.+?)\s+{_SP_VON[sprache]}\s+(?P<k>.+)$", was, re.I)
             if mv and typ in ("", "album", "titel"):
                 was, kuenstler = mv.group("t").strip(), mv.group("k").strip()
+    # 3355: fuehrender Artikel vor dem Namen ("was von der Testband") fuer die Suche weg; der volle Text bleibt als Rueckfall
+    # (Name selbst mit Artikel: "Die Aerzte", "Die Toten Hosen") in was_voll / kuenstler_voll
+    was_voll = kuenstler_voll = ""
+    if sprache in _SP_ARTIKEL and typ == "kuenstler":
+        kurz = _SP_ARTIKEL[sprache].sub("", was)
+        if kurz != was:
+            was, was_voll = kurz, was
+    if sprache in _SP_ARTIKEL and kuenstler:
+        kurz = _SP_ARTIKEL[sprache].sub("", kuenstler)
+        if kurz != kuenstler:
+            kuenstler, kuenstler_voll = kurz, kuenstler
     ww = _m_woerter(was)
     if not ww or ww[0] in _SP_VAGE or any(x in _SP_STEUER for x in ww) or len(ww) > 8 or (kuenstler and (not _m_woerter(kuenstler) or len(_m_woerter(kuenstler)) > 6)):
         return None
     if all(x in _SP_VAGE or x in _M_ART[sprache].split() for x in ww):
         return None
-    return {"art": "spielen", "was": was, "typ": typ, "kuenstler": kuenstler, "folge": folge, "ort": ort, "ort_fest": fest, "roh": r}
+    return {"art": "spielen", "was": was, "typ": typ, "kuenstler": kuenstler, "folge": folge, "ort": ort, "ort_fest": fest, "roh": r,
+            **({"was_voll": was_voll} if was_voll else {}), **({"kuenstler_voll": kuenstler_voll} if kuenstler_voll else {})}
 
 
 def _eintrag(s):

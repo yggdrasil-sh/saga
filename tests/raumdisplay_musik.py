@@ -771,6 +771,33 @@ def run():
     r, n0 = lauf("kueche", anf("Die Testband", ort="Dachboden Lampe", roh="Die Testband auf Dachboden Lampe") | {"ort_fest": False})
     ok("Lose Ortsangabe ohne Treffer: 'nichts gefunden' statt 'nicht freigegeben', nichts gespielt", r["status"] == "kein_treffer" and not plays(n0), r)
 
+    # 3355: Ort vorn im Satz, fuehrende Artikel vor Namen
+    ok("erkennen (3355): Ort vorn - 'im Wohnzimmer die Testband', 'in der Kueche Mondlied', fest; hinten wie bisher", (
+        e("spiel im Wohnzimmer die Testband")["ort"] == "Wohnzimmer" and e("spiel im Wohnzimmer die Testband")["was"] == "die Testband"
+        and e("spiel im Wohnzimmer die Testband")["ort_fest"] is True and e("spiel im Wohnzimmer die Testband")["roh"] == "im Wohnzimmer die Testband"
+        and e("spiel in der Küche Mondlied")["ort"] == "Küche" and e("spiel in der Küche Mondlied")["was"] == "Mondlied"
+        and e("spiel im Wohnzimmer was von der Testband")["ort"] == "Wohnzimmer" and e("spiel im Wohnzimmer was von der Testband")["was"] == "Testband"
+        and e("spiel die Testband im Wohnzimmer")["ort"] == "Wohnzimmer" and e("spiel die Testband im Wohnzimmer")["was"] == "die Testband"))
+    ok("erkennen (3355): Ort vorn nur fest - ohne Artikel, Zahl/Zeit, ohne Name dahinter kein Ort; vage Bitte mit Ort -> KI", (
+        e("spiel in Küche Mondlied")["ort"] == "" and e("spiel in 5 Minuten Musik")["ort"] == ""
+        and e("spiel im Wohnzimmer")["ort"] == "" and e("spiel im Wohnzimmer Musik") is None and e("spiel im Wohnzimmer etwas Ruhiges") is None
+        and e("Spiel weiter")["art"] == "medien" and e("Spiel im Rausch der Zeit")["roh"] == "im Rausch der Zeit"))
+    ok("erkennen (3355): Artikel vor Kuenstler abgestreift, voller Text als Rueckfall (Die Aerzte)", (
+        e("spiel was von der Testband")["was"] == "Testband" and e("spiel was von der Testband")["was_voll"] == "der Testband"
+        and e("Spiel Mondlied von der Testband")["kuenstler"] == "Testband" and e("Spiel Mondlied von der Testband")["was"] == "Mondlied"
+        and e("Spiel Mondlied von der Testband")["kuenstler_voll"] == "der Testband"
+        and e("spiel was von Die Ärzte")["was"] == "Ärzte" and e("spiel was von Die Ärzte")["was_voll"] == "Die Ärzte"
+        and e("spiel Musik von den Toten Hosen")["was"] == "Toten Hosen" and "was_voll" not in e("spiel Musik von Nordwind")
+        and e("Spiel die Testband")["was"] == "die Testband" and "was_voll" not in e("Spiel die Testband")))
+    for satz_, soll_ in (("spiel im Wohnzimmer die Testband", "Die Testband"), ("spiel was von der Testband", "Die Testband"),
+                         ("Spiel Mondlied von der Testband", "Mondlied")):
+        a_ = e(satz_)
+        r, n0 = lauf("kueche", dict(a_, ort=""))
+        ok(f"3355: '{satz_}' findet {soll_} (Attrappe sucht Teilwort)", r["status"] == "ok" and r.get("titel") == soll_ and len(plays(n0)) == 1, (a_, r))
+    # Rueckfall: Name mit Artikel, Suche nach dem abgestreiften Wort findet nichts (Attrappe: Teilwort) -> voller Text
+    r, n0 = lauf("kueche", anf("Ärzte", typ="kuenstler") | {"was_voll": "Die Testband"})
+    ok("3355: Rueckfall auf den vollen Text, wenn der abgestreifte Name nichts findet", r["status"] == "ok" and r.get("titel") == "Die Testband" and len(plays(n0)) == 1, r)
+
     # --- Trockenlauf ---
     n0 = len(CALLS)
     ausg = []

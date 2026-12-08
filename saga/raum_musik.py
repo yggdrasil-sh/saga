@@ -116,9 +116,9 @@ def entdoppeln(liste):
     return out
 
 
-def rangfolge(liste, frage):
+def rangfolge(liste, frage, auch=""):
     """-> [(qualitaet, eintrag)] ohne Nulltreffer, beste zuerst (Qualitaet, Art, library:// vor Anbieter, Reihenfolge der Suche)."""
-    mit = [(qualitaet(c["name"], frage), c) for c in liste]
+    mit = [(max(qualitaet(c["name"], frage), qualitaet(c["name"], auch) if auch else 0), c) for c in liste]     # auch: Name mit Artikel
     mit = [(i, q, c) for i, (q, c) in enumerate(mit) if q > 0]
     mit.sort(key=lambda x: (-x[1], _RANG[x[2]["art"]], not x[2]["lib"], x[0]))
     return [(q, c) for _, q, c in mit]
@@ -197,9 +197,25 @@ def waehlen(lese, anf, rng=random):
         a = lese("search", d)
         return None if a is None else entdoppeln(kandidaten(a))
 
+    # 3355: raum_schnell streift fuehrende Artikel vor Kuenstlernamen ab ("was von der Testband" -> "Testband"); der volle Text
+    # (was_voll/kuenstler_voll) ist der Rueckfall, falls der Name selbst mit Artikel beginnt ("Die Aerzte")
+    was_voll = _txt(anf.get("was_voll"), 120)
+    k_voll = _txt(anf.get("kuenstler_voll"), 120)
     cands = suchen(was, typ, k)
     if cands is None:
         return {"status": "fehler"}
+    if was_voll and not rangfolge(cands, was):
+        cands = suchen(was_voll, typ, k)
+        if cands is None:
+            return {"status": "fehler"}
+        was = was_voll
+    elif k_voll and not rangfolge(cands, was):
+        # der Kuenstler-Filter der Suche greift auf den genauen Namen ("Die Testband"): ohne Filter suchen, unten passt der Filter
+        # auf Teilnamen ("Testband" steckt in "Die Testband")
+        c2 = suchen(was, typ)
+        if c2 is None:
+            return {"status": "fehler"}
+        cands = c2
     frage = was
     if k:                                       # "X von Y": Treffer, die zu Y passen; sonst der ganze Satz als Name
         cands = [c for c in cands if c["art"] == "artist" or any(_flach(k) in _flach(x) or _flach(x) in _flach(k) for x in c["kuenstler"])]
@@ -208,7 +224,7 @@ def waehlen(lese, anf, rng=random):
             cands = suchen(frage, "" if typ in ("", "album", "titel") else typ)
             if cands is None:
                 return {"status": "fehler"}
-    rang = rangfolge(cands, frage)
+    rang = rangfolge(cands, frage, was_voll)
     if not rang:
         return {"status": "kein_treffer"}
     if typ in ("", "kuenstler"):
