@@ -18,10 +18,25 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
 |---|---|---|
 | `server` | ein Server; `SAGA_CALLS_E0`/`SAGA_CALLS23` aus `$UMG/e0/` | `browser_screen2.js`, `haertung.py`, `kalender_api.py`, `mcp.py`, `mcp_nach.py` |
 | `sso` | dazu LDAP-Attrappe `ldap.test:389` (StartTLS, ldaptor) und OIDC-Attrappe `mockoidc:8080` | `sso_ldap.py`, `avatare.py` (beide laufen auch mit Art `server` als `sso`) |
-| `knoten` | Server hinter saga-media mit eingebautem Knoten (`calls.horn` + `horn_all`), Zertifikat der Test-CA | `browser_horn_uebernahme.js`, `browser_anruf_umzug.js`, `browser_horn_pingpong.js` |
+| `knoten` | Server hinter saga-media mit eingebautem Knoten (`calls.horn` + `horn_all`), Zertifikat der Test-CA | `browser_horn_uebernahme.js`, `browser_anruf_umzug.js`, `browser_horn_pingpong.js`, `horn_uebergabe_voll_2455.py` (bei Art `server` automatisch als `knoten`) |
 | `fed` | zwei verbundene Instanzen A/B (`zwei_stacks.py`, Gerüst aus `tests/foederation2.py`) | `browser_fed.js`, `browser_fed_chat.js`, `browser_fed_share.js` |
 | `fedknoten` | wie `fed`; A hinter saga-media mit eingebautem Knoten (`horn` + `horn_all`, Knoten mit B geteilt), B `horn` ohne `horn_all` | `browser_fed_horn_dm.js` |
 
+- **Treiber und Laborreihen (3298, 3297):** Reihen, die nicht allein laufen, tragen in den ersten Zeilen `// treiber: <aufrufende Reihe>`
+  (`.py`: `# treiber: ...`) bzw. `// labor: <Grund>`. `umgebung.sh lauf` startet sie nicht, sondern meldet `SKIP ...: TREIBER, uebersprungen -
+  wird von <Reihe> gestartet` (Art `treiber`/`labor`, `rc=0 ok=0 fail=0 skip=1`, ohne Slot-Sperre und ohne Server); `UMG_TREIBER=1`
+  erzwingt den Lauf. Treiber (Aufrufer): `browser_a3_huelle` (`a3_huelle.py`), `browser_admin_netz` (`admin_netz.py`), `browser_horn_admin`
+  (`horn_erweitern.py`), `browser_admin_diktat` (`kollegin_diktat.py`), `browser_horn_knoten` (`anrufe_horn_knoten.py`, `horn_erweitern.py`),
+  `browser_horn_web` und `browser_horn_16` (`anrufe_horn_web.py`), `browser_rang345` (`anrufe_rang345.py`), `browser_horn_gruppe`
+  (`tools/perf/horn_last.py`), `browser_horn_standard` (`horn_standard.py`), `browser_gedaechtnis` (`gedaechtnis_web.sh`, Handlauf),
+  `browser_horn_flattern_2202` (`horn_flattern_2202.py`), `browser_b2_frames` (`b2_frames.py`), `browser_einport` (`einport.py`),
+  `browser_horn_pegel` (`anrufe_horn_knoten.py`). Laborreihen: `node64_labor.py` (echter Node64-Container), `anrufe_rang345.py`
+  (Messreihe, Stunden; Pruefung von Hand mit `--check`). Neue Treiber bitte gleich mit der Kopfzeile versehen. `einport.py` und
+  `horn_admin_eingebaut.py` starten ihre eigene Instanz hinter saga-media auf `HK_TEST_BASE`: sie laufen ohne Server der Umgebung
+  (`UMG_SERVER=0`), sonst ist der Port belegt.
+- **Editor (3296):** Server-Standard ist Tiptap. Reihen, die `useEditor`/`setEditor`/`SAGA_EDITOR`/`editor.engine` nutzen, bekommen
+  automatisch Admin `editor.engine = choice` (`UMG_EDITOR=choice`; von Hand `editorjs|tiptap|choice`, `konten.py`), die Konto-Wahl stellt
+  die Reihe selbst um (`SAGA_EDITOR`, Standard `editorjs`). `browser_tiptap_*.js` und `browser_pm_diag.js` laufen mit `SAGA_EDITOR=tiptap`.
 - **Ein Slot = ein Lauf zur Zeit:** Namensraum `um<slot>`, DB `saga_umg_<slot>`, `run/<slot>` und Ports gehören dem Slot.
   Ein zweiter Lauf auf einem belegten Slot bricht mit „Slot … ist belegt“ ab (Sperre `/run/lock/saga-umgebung-um<slot>.lock`,
   auch über verschiedene `UMG`-Ordner hinweg; dazu je `$UMG/run/<slot>` und je DB, damit auch ein Lauf mit anderem `UMG_NS`
@@ -72,6 +87,10 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   | `bookorbit.py` | 2925: `SAGA_BOOKORBIT_CACHE_S=2 SAGA_BOOKORBIT_REFRESH_S=8 SAGA_BOOKORBIT_TICK_S=2`, ohne `BOOKORBIT_URL` (die Reihe prüft die Sperre ohne Freigabe); Attrappe der Reihe auf `127.0.0.1:18645` |
   | `bookorbit_seiten.py` | 2925: `BOOKORBIT_URL=http://127.0.0.1:18645 SAGA_BOOKORBIT_ANN_MAX=250 SAGA_BOOKORBIT_NOTES_RATE=40 SAGA_BOOKORBIT_CH_MAX=20 SAGA_BOOKORBIT_CACHE_S=2` |
   | `browser_bookorbit.js`, `browser_bookorbit_seiten.js` | 2925: `BOOKORBIT_URL=http://127.0.0.1:18645` (Vorschlag = automatisch frei) |
+  | `kollegin_ideen.py` | wie `baum_sperre.py`: `SAGA_TEST_HOOKS=1` und Test-`SAGA_TEST_TOKEN` (Testuhr, 3299) |
+  | `chat_alltag.py` | wie `browser_chat_alltag.js`: `SAGA_UNFURL_TEST_PUBLIC=127.0.0.2` (3299) |
+  | `browser_calls3.js`, `browser_screen2.js` | wie `browser_raum.js`: `UMG_HORN=0` (3299, sonst nur SKIP) |
+  | `browser_kollegin_mitteilung.js` | 3299: Fake-KI (`tests/fakeai.py`, `HK_FAKEAI_PORT=18912`) und `kollegin_mitteilung_rig.py setup` vor dem Server (KI an, `fake-plan`, Stufe Plaene, Persona Marin, Konto `kcm-web`); `SAGA_USER=kcm-web`, `SAGA_PASS`/`KCM_PASS` = Lauf-Passwort |
   | `horn_udp_hinweis.py` | 2925: ein Test-`SAGA_HORN_KEY` und `HORN_PORT` (Knoten-Port des Slots) für Server und Reihe (`HK_TEST_HORN_KEY`, `HK_TEST_HORN_PORT`); Art `server` reicht, die Reihe spielt den eingebauten Knoten selbst |
 
   Eigene Sonder-Server von Hand: dieselben Variablen in `UMG_SENV` (Server) **und** in der Umgebung des Aufrufs (Reihe) –
@@ -93,7 +112,12 @@ tools/testumgebung/umgebung.sh stop 2                           # Reste beenden 
   CA nur mit `HOME=$UMG/home`), ldaptor/twisted unter `$UMG/pylib`, `calls.js` aus E0 (`cfac8b11`) und v2.3.0 (voller
   Klon nötig), Ton-Datei, gjallarhorn/saga-media aus dem Worktree (`$UMG/bin-<rev>`); prüft `age`
   (`UMG_GOBIN`), Python-Playwright (`UMG_PWLIB`) und `pg_trgm` (Paket `postgresql16-contrib`).
-- Ergebnis je Lauf: `$UMG/log/<slot>/<reihe>[.<tag>].log` (je Slot, gleiche Reihe in zwei Slots ueberschreibt sich nicht; die Zahlen kommen nur aus dem eigenen Log), Zeile in `$UMG/ergebnis.tsv` (Reihe, Art, Slot, rc, ok, fail, skip, Tracebacks, Dauer, Uhrzeit, Log-Pfad als letzte Spalte),
+- **Radicale-Passwort:** `HK_RAD_PW` (Konto `test`) steht im Lauf auf dem Test-Passwort der Umgebung (3299; `kalender_modul.py`
+  nimmt sonst `pw` und scheitert mit "Anmeldung abgelehnt").
+- **Konten-Variablen** (`konten.py`): `CK`/`CK2`/`CK3` (Sitzungen `hk-test-a`, `hk-test-b`, `um-cora`), `HANDLE1`/`HANDLE2`, `U2`/`U3`
+  (Handles von `hk-test-b`/`um-cora`), `SAGA_USER`..`SAGA_USER4` (`um-anna`, `um-ben`, `um-cora`, `um-dora`), `SAGA_PEER`/`SAGA_PEER2`
+  (Anzeigenamen zum Einladen), `SAGA_OTHER`/`SAGA_OTHER_NAME`/`SAGA_OTHER_LOGIN` (`um-ben`).
+- Ergebnis je Lauf: `$UMG/log/<slot>/<reihe>[.<tag>].log` (je Slot, gleiche Reihe in zwei Slots ueberschreibt sich nicht; die Zahlen kommen nur aus dem eigenen Log), Zeile in `$UMG/ergebnis.tsv` (Reihe, Art, Slot, rc, ok, fail, skip, Tracebacks, Dauer, Uhrzeit, Log-Pfad als letzte Spalte; gezaehlt werden `OK `/`FAIL`, `  ok:`/`  FEHLT:`/`FEHL ` und die Schlusszeilen `ALLES OK (N Pruefungen)` bzw. `... a/b ... ALLES GRUEN`; Reihen ohne einzelne Pruefzeilen wie `browser_seitenleiste.js` zeigen weiter `ok=0` bei `rc=0`),
   Server-Log/Bilder unter `$UMG/run/<slot>/` (beim nächsten Lauf auf dem Slot gelöscht; eigener `UMG` oder `tag` je
   Rolle, wenn mehrere dieselbe Reihe laufen lassen).
 - Variablen: `UMG` (Standard `/srv/saga-test/tmp/umgebung`), `UMG_BIN`, `UMG_GOBIN`, `UMG_PWLIB`, `UMG_NS` (`um`),

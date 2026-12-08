@@ -1128,6 +1128,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Behoben
 - **Autoupdate wechselt nie auf ein älteres Image (3287):** Ein Neulauf eines alten CI-Laufs kann die gleitenden Tags (`:2`, `:latest`, `:testing`, `:rc`) auf einen älteren Stand setzen. Die Images tragen jetzt das Label `saga.commit-seq` (Zahl der Commits bis zum gebauten Commit, wächst entlang `main`; unabhängig von Uhren und Build-Zeit), und das Autoupdate (neu als Datei `tools/saga-autoupdate.sh`, vom Einrichter installiert) bleibt bei einem Image mit kleinerem oder fehlendem Label auf dem laufenden Stand und schreibt das ins Protokoll (`journalctl -t saga-autoupdate`). Ein festes Tag in `SAGA_VERSION` (`2.5.0`, `testing-<commit>`) wechselt wie bisher; wer auf einem gleitenden Kanal bewusst zurück will, setzt `SAGA_ERLAUBE_ZURUECK=1` in `.env`. Bestehende Server: Skript neu installieren (siehe `docs/UPGRADE-2.5.md`, „Automatisch aktuell halten“). Test: `tests/autoupdate_schutz.py` (mit docker-Attrappe, läuft ohne Docker).
+- **Testumgebung: rote Reihen aus dem Gesamtlauf (3296–3299):** Editor-Reihen bekommen Admin `editor.engine = choice`
+  (`UMG_EDITOR`) und Tiptap-Reihen `SAGA_EDITOR=tiptap`; Treiber- und Laborreihen tragen die Kopfzeile `treiber:`/`labor:` und
+  werden von `umgebung.sh lauf` als „übersprungen“ ausgewiesen statt mit rc=2 rot zu werden; Reihen mit eigener Instanz (`einport.py`,
+  `horn_admin_eingebaut.py`) laufen ohne Server der Umgebung, `horn_uebergabe_voll_2455.py` als Art `knoten`; CalDAV-Passwort,
+  Testuhr, Linkvorschau und Fake-KI für weitere Reihen; der Auswerter erkennt weitere Ausgabeformate. Tests robust gemacht:
+  `kollegin_fehler.py` (Testuhr auf Mittag), `browser_status.js` („bis morgen“), `browser_widget_slash_neu.js` (fehlende
+  Browser-Engine = SKIP). Nur Test-Werkzeug, kein Eingriff in den Server.
 - **Raumdisplay: Feld „Aktivierungswort“ ehrlich (3188):** Das Display meldet beim Lebenszeichen (`hallo`) seine
   Wake-Word-Modelle, Saga speichert sie je Display (ohne Migration, in `einstellungen`) und liefert das gewählte Wort jetzt
   auch in `/zustand` (`wake_word`) – vorher kam es dort nie an. In Einstellungen › Raumdisplays › Assistent steht statt
