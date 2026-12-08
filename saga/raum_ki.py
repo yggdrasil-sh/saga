@@ -1454,7 +1454,7 @@ def w_display_einstellen(dev, lg, inp, st):
 def w_schwere_frage(dev, lg, inp, st):
     """3260 Router: ab der naechsten Runde antwortet das Modell fuer schwere Fragen (st["schwer"]). Ein zweiter Aufruf
     (das starke Modell selbst) ist ein Fehler mit kurzem Hinweis."""
-    if st.get("schwer"):
+    if st.get("schwer") or st.get("schwer_gebremst"):
         raise _Fehler("Du beantwortest die Frage schon selbst. Antworte jetzt direkt.")
     st["schwer"] = True
     return {"ok": True}
@@ -1627,13 +1627,16 @@ def tokens_schaetzen(uid, day, ein, modell=None, standard=None):
             _zuschlag(c, uid, day, int(ein), 0, modell, standard)
 
 
-def _zuschlag(c, uid, day, rin, rout, modell, standard):
+def _zuschlag(c, uid, day, rin, rout, modell, standard, ein_gewicht=None):
     """3260: Tokens eines teureren Modells zaehlen in der Notbremse nach Preisverhaeltnis (saga.modellpreise). Die echten
-    Tokens bleiben unveraendert im Pool "raum" (Anzeige); hier kommt nur der Mehrbetrag in den Pool "raum_zuschlag"."""
-    if not modell or not standard or modell == standard:
-        return
-    fe, fa = modellpreise.faktoren(modell, standard)
-    ze, za = int(round(rin * (fe - 1))), int(round(rout * (fa - 1)))
+    Tokens bleiben unveraendert im Pool "raum" (Anzeige); hier kommt nur der Unterschied in den Pool "raum_zuschlag".
+    ein_gewicht: Eingabe nach Cache-Preis gewichtet (modellpreise.eingabe_aequivalent), Standard rin. Der Unterschied kann
+    negativ sein (Cache-Treffer zaehlen weniger als ihre echten Tokens); die Summe der Notbremse bleibt richtig."""
+    fe, fa = (1.0, 1.0)
+    if modell and standard and modell != standard:
+        fe, fa = modellpreise.faktoren(modell, standard)
+    ze = int(round((rin if ein_gewicht is None else ein_gewicht) * fe - rin))
+    za = int(round(rout * (fa - 1)))
     if ze or za:
         ai_units._ensure(c, uid, day, raum_konto.POOL_ZUSCHLAG)
         c.execute("UPDATE ai_units SET real_in = real_in + ?, real_out = real_out + ? WHERE uid=? AND day=? AND pool=?",
@@ -1644,13 +1647,32 @@ def tokens_buchen(uid, day, usage, modell=None, standard=None):
     def n(k):
         v = getattr(usage, k, 0) if usage is not None else 0
         return int(v or 0)
-    rin = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens")
+    ein, cw, cr = n("input_tokens"), n("cache_creation_input_tokens"), n("cache_read_input_tokens")
+    rin = ein + cw + cr                         # echte Tokens (Anzeige); die Notbremse gewichtet den Cache nach Preis
     rout = n("output_tokens")
     if rin or rout:
         with _db() as c, c:
             c.execute("UPDATE ai_units SET real_in = real_in + ?, real_out = real_out + ? WHERE uid=? AND day=? AND pool=?",
                       (rin, rout, uid, day, POOL))
-            _zuschlag(c, uid, day, rin, rout, modell, standard)
+            _zuschlag(c, uid, day, rin, rout, modell, standard, modellpreise.eingabe_aequivalent(ein, cw, cr))
+
+
+ZEICHEN_JE_TOKEN = 3        # Vorab-Schaetzung: Zeichen/3 (deutscher Text mit JSON liegt real bei 3 bis 4 - eher zu hoch)
+
+
+def schwer_zu_teuer(cfg, modell, standard, zeichen, max_tokens):
+    """3260 Nachtrag: Opus (Modell fuer schwere Fragen) vor dem Aufruf schaetzen. Geschaetzte Kosten in Notbremse-Tokens =
+    Prompt (Zeichen/ZEICHEN_JE_TOKEN, wie ungecacht) x Eingabefaktor + max_tokens (Obergrenze der Ausgabe) x Ausgabefaktor.
+    True, wenn der Monatsstand damit die Grenze ueberschritte - dann antwortet das Hauptmodell weiter, statt dass ein
+    Aufruf die Grenze reisst. Ohne Grenze (0) nie."""
+    lim = int(cfg.get("quota_month_tokens") or 0)
+    if lim <= 0:
+        return False
+    fe, fa = modellpreise.faktoren(modell, standard)
+    est = -(-int(zeichen) // ZEICHEN_JE_TOKEN) * fe + int(max_tokens) * fa
+    with _db() as c:
+        stand = raum_konto.monat_tokens(c, ai_units.today()[:8] + "01")
+    return stand + est > lim
 
 
 # --- Modell-Client ---------------------------------------------------------------------------------------------------
@@ -2079,6 +2101,25 @@ def _ha_kurz(lg, ha_absicht, calls, ergebnisse, text):
     return t("Erledigt.")                       # toggle, Cover, mehrere: keine Behauptung ueber den neuen Zustand
 
 
+async def _schwer_bremsen(cfg, schwer_modell, model, st, eigen, system, tools, nachrichten):
+    """3260 Nachtrag: ist der Aufruf des Modells fuer schwere Fragen vorab zu teuer fuer die Monats-Notbremse, bleibt das
+    Hauptmodell (st["schwer"] aus, schwer_gebremst an; die Frage wird dort beantwortet). Eigener Schluessel: keine Notbremse.
+    -> True, wenn gebremst wurde."""
+    if eigen or not st.get("schwer"):
+        return False
+    try:
+        zeichen = len(json.dumps([system, tools, nachrichten], ensure_ascii=False, default=str))
+        zu = await run_in_threadpool(schwer_zu_teuer, cfg, schwer_modell, model, zeichen, MAX_TOKENS_SCHWER)
+    except Exception as ex:  # noqa: BLE001 - die Schaetzung darf die Antwort nie verhindern
+        print(f"raum_ki: Vorab-Schaetzung {_fehlerort(ex)}", flush=True)
+        return False
+    if zu:
+        st["schwer"], st["schwer_gebremst"] = False, True
+        print("raum_ki: Modell fuer schwere Fragen wegen Monats-Notbremse uebersprungen (Vorab-Schaetzung), Hauptmodell antwortet",
+              flush=True)
+    return zu
+
+
 async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", roh=None, nachlesen=False, ha_absicht=None,
                     t_an=None, bei_satz=None):
     uid, eigen = dev["uid"], quelle == "eigen"
@@ -2129,6 +2170,8 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                 # N3 (Pruefung 2961): wait_for macht GESAMT_S zur harten Grenze, auch ueber die Wiederholung des SDK hinweg.
                 # 3260: immer als Strom (gleiche Anfrage, gleiche fertige Nachricht) - fuer die Messung je Runde
                 mess, t_r = _mess_neu(), time.monotonic()
+                # Notbremse vorab: wuerde der Aufruf die Monatsgrenze reissen, laeuft diese und jede folgende Runde mit dem Hauptmodell
+                await _schwer_bremsen(cfg, schwer_modell, model, st, eigen, system, tools, verlauf + neu)
                 if st.get("schwer"):
                     # 3260 Router: Modell fuer schwere Fragen, gleiche Nachrichten und Werkzeuge (Cache-Prefix und thinking-
                     # Bloecke bleiben gueltig - Opus 5.5 liest die von Haiku 5.5). Lesefrist = Restzeit: bei langem Denken
@@ -2170,6 +2213,10 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
                     vorher_schwer = bool(st.get("schwer"))
                     ergebnisse = await run_in_threadpool(ausfuehren, dev, lg, angeboten, calls, st)
                     t_ha.append(UHR() - t_w)
+                    if st.get("schwer") and not vorher_schwer:
+                        # Notbremse vorab schon vor dem Fuellsatz pruefen (sonst "Moment, ich denk nach" und dann doch Haiku)
+                        await _schwer_bremsen(cfg, schwer_modell, model, st, eigen, system, tools,
+                                              verlauf + neu + [{"role": "user", "content": ergebnisse}])
                     if st.get("schwer") and not vorher_schwer and bei_satz is not None:
                         # 3260: Echo - Fuellsatz sofort, waehrend das starke Modell nachdenkt (das Display zeigt nur sein Warten)
                         try:

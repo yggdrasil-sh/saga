@@ -34,6 +34,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Die echten Tokens bleiben unverändert in der Anzeige; der Mehrbetrag steht getrennt (Pool `raum_zuschlag`, keine
   Migration). Bisherige Zähler werden nicht umgerechnet; bis jetzt lief der Router ab Werk aus, es ändert sich also nur,
   was neu dazukommt. Hinweistext am Feld in Admin > KI.
+- **Raumdisplay-KI: Notbremse schätzt Opus vorab, Cache nach Preis (3260):** Vor jeder Runde mit dem Modell für schwere
+  Fragen schätzt Saga die Kosten (Prompt-Zeichen/3 plus `max_tokens`, gewichtet nach Preisverhältnis). Würde der Aufruf
+  die Monatsgrenze überschreiten, antwortet das Hauptmodell weiter, ohne Fehlermeldung für die Person; vorher rutschte ein
+  Aufruf über die Grenze. Cache-Treffer zählen jetzt 0,1-fach, geschriebener Cache 1,25-fach (Faktoren in
+  `saga/modellpreise.py`); die echten Tokens in der Anzeige bleiben. Gilt nur für neue Aufrufe, der laufende Monat wird nicht
+  umgerechnet.
 - **Gedächtnis: Nickerchen mit „Momenten“ (3159):** `nap` nimmt optional bis zu 5 `momente` (Text bis 160 Zeichen, Gefühlston
   `valenz` −1…1, `erregung` 0…1 optional) – schöne und schwere im selben Feld. `wake` zeigt die Momente des neuesten
   Schnappschusses (schwere zuerst) und die der 3 davor mit Datum. Ohne Momente antwortet `nap` bei deutlich emotionaler Runde (Erregung ≥ 0,4 oder Valenz ≤ −0,5 oder ≥ 0,85; Schwellen

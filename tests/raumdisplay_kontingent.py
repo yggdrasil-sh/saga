@@ -464,6 +464,82 @@ def part_gewicht():
     ok(f"Notbremse: 110 Haiku-Tokens unter der Grenze (frei), 110 Opus-Tokens darueber ({g1}, {g2})", d1 and g1 is None and d2 is None and g2 == "monat")
     ok("... Settings-API-Zustand monat_voll folgt der Gewichtung", raum_konto.verbrauch(BB, {"quota_month_tokens": grenze})["monat_voll"] is True)
 
+    # Nachtrag 3260: Cache nach Preis gewichtet (modellpreise.CACHE_LESEN/CACHE_SCHREIBEN), echte Tokens bleiben in der Anzeige
+    ok(f"Cache-Faktoren aus der Preistabelle: gelesen {modellpreise.CACHE_LESEN}, geschrieben {modellpreise.CACHE_SCHREIBEN}",
+       modellpreise.CACHE_LESEN == 0.1 and modellpreise.CACHE_SCHREIBEN == 1.25
+       and modellpreise.eingabe_aequivalent(100, 1000, 10000) == 2350)
+    p0 = ai_units.used(BB, day).get("raum") or {}
+    b3 = summe()
+    raum_ki.tokens_buchen(BB, day, types.SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=1000,
+                                                         cache_read_input_tokens=10000), H, H)
+    p1 = ai_units.used(BB, day)["raum"]
+    ok(f"Cache, Hauptmodell: Notbremse +2360 (100 + 1000x1,25 + 10000x0,1 + 10 aus), Anzeige weiter die echten 11100/10 ({summe() - b3})",
+       summe() - b3 == 2360 and p1["real_in"] - p0["real_in"] == 11100 and p1["real_out"] - p0["real_out"] == 10)
+    b3 = summe()
+    raum_ki.tokens_buchen(BB, day, types.SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=1000,
+                                                         cache_read_input_tokens=10000), O, H)
+    ok(f"Cache, Opus: Cache-Gewicht und Modellfaktor zusammen (2350 + 10) x 40 = 94400 ({summe() - b3})", summe() - b3 == 94400)
+    b3 = summe()
+    raum_ki.tokens_buchen(BB, day, types.SimpleNamespace(input_tokens=100, output_tokens=10), H, H)
+    raum_ki.tokens_buchen(BB, day, None, O, H)
+    raum_ki.tokens_buchen(BB, day, types.SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=None,
+                                                         cache_read_input_tokens=None), H, H)
+    ok(f"Fehlende oder leere Cache-Felder (und usage None): wie bisher, nur die echten Tokens (110 + 0 + 110) ({summe() - b3})",
+       summe() - b3 == 220)
+    # Vorab-Schaetzung: 300 Zeichen = 100 Tokens x 40 + max_tokens 4096 x 40 = 167840 Tokens, genau auf der Grenze erlaubt
+    est = 100 * 40 + 4096 * 40
+    cfgv = lambda lim: {"quota_day": 0, "quota_month_tokens": lim}
+    st0 = summe()
+    ok(f"Vorab: genau bis zur Grenze erlaubt, ein Token mehr gebremst ({est})",
+       raum_ki.schwer_zu_teuer(cfgv(st0 + est), O, H, 300, 4096) is False and raum_ki.schwer_zu_teuer(cfgv(st0 + est - 1), O, H, 300, 4096) is True)
+    ok("Vorab: ohne Grenze (0) nie gebremst, das Hauptmodell wird nie vorab gebremst (Faktor 1, kleine Schaetzung)",
+       raum_ki.schwer_zu_teuer(cfgv(0), O, H, 10**7, 4096) is False and raum_ki.schwer_zu_teuer(cfgv(st0 + 10000), H, H, 300, 4096) is False)
+    ok("Vorab: Zeichen werden aufgerundet (301 Zeichen = 101 Tokens)",
+       raum_ki.schwer_zu_teuer(cfgv(st0 + est + 39), O, H, 301, 4096) is True and raum_ki.schwer_zu_teuer(cfgv(st0 + est + 40), O, H, 301, 4096) is False)
+
+
+def part_vorab(dev_i):
+    """3260 Nachtrag: Opus-Aufruf wird vor dem Aufruf gegen die Monats-Notbremse geschaetzt (im Prozess, Attrappe)."""
+    from saga import ai_units, raum_ki, raum_konto
+    from raumdisplay_sprache import msg, tu, text
+    with connect() as c:
+        stand = raum_konto.monat_tokens(c, ai_units.today()[:8] + "01")
+    try:
+        # genug Luft: der Aufruf geht an Opus
+        raum_cfg(model_schwer="claude-opus-5-5", quota_day=0, quota_month_tokens=stand + 50_000_000)
+        wait()
+        reset()
+        skript(msg(tu("schwere_frage"), stop="tool_use"), msg(text("Das ist die gruendliche Antwort.")))
+        s, d = inproc(dev_i, {"text": "Wie viel Zinsen zahle ich bei 200000 Euro"})
+        mod = [x["body"]["model"] for x in anfragen()]
+        ok(f"Vorab: genug Platz unter der Grenze -> Runde 2 an das Modell fuer schwere Fragen ({mod})",
+           s == 200 and mod == ["claude-haiku-5-5", "claude-opus-5-5"] and d.get("sagen") == "Das ist die gruendliche Antwort.", d)
+        with connect() as c:
+            stand = raum_konto.monat_tokens(c, ai_units.today()[:8] + "01")
+        # knapp darunter: Anfrage startet (Stand < Grenze), der Opus-Aufruf (>= 163840 geschaetzt) passt nicht mehr
+        raum_cfg(quota_month_tokens=stand + 100_000)
+        wait()
+        reset()
+        skript(msg(tu("schwere_frage"), stop="tool_use"), msg(text("Das sagt das Hauptmodell.")))
+        s, d = inproc(dev_i, {"text": "Wie viel Zinsen zahle ich bei 200000 Euro"})
+        rq = anfragen()
+        mod = [x["body"]["model"] for x in rq]
+        ok(f"Vorab: Aufruf wuerde die Grenze reissen -> Hauptmodell antwortet, keine Sackgasse ({s}, {mod})",
+           s == 200 and mod == ["claude-haiku-5-5", "claude-haiku-5-5"] and d.get("sagen") == "Das sagt das Hauptmodell."
+           and not d.get("grund"), d)
+        ok("Vorab: gebremste Runde ohne Opus-Einstellungen (effort low, max_tokens des Hauptmodells)",
+           len(rq) == 2 and rq[1]["body"].get("output_config") == {"effort": "low"} and rq[1]["body"].get("max_tokens") == raum_ki.MAX_TOKENS)
+        # ruft das Hauptmodell schwere_frage nach der Bremse erneut: Fehler-Ergebnis, kein neuer Anlauf
+        reset()
+        skript(msg(tu("schwere_frage"), stop="tool_use"), msg(tu("schwere_frage"), stop="tool_use"), msg(text("Gut.")))
+        s, d = inproc(dev_i, {"text": "Wie viel Zinsen zahle ich bei 200000 Euro"})
+        mod = [x["body"]["model"] for x in anfragen()]
+        ok(f"Vorab: erneuter schwere_frage-Aufruf nach der Bremse bleibt beim Hauptmodell ({mod})",
+           s == 200 and d.get("sagen") == "Gut." and "claude-opus-5-5" not in mod, d)
+    finally:
+        raum_cfg(model_schwer="", quota_day=200, quota_month_tokens=0)
+        wait()
+
 
 def cleanup():
     from saga.userdata import delete_user_data
@@ -510,6 +586,7 @@ def main():
         did_i, tok_i = display(BB, "Bert-Prozess")
         dev_i, _, _ = raum.aufloesen(tok_i)
         part_inproc(dev_i)
+        part_vorab(dev_i)
         time.sleep(1)
         part_unsichtbar()
         ok(f"Attrappe: keine Verstoesse ({fehler()})", fehler() == [])

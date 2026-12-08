@@ -1231,7 +1231,7 @@ die Person wollte. Gezählt wird nur in Zahlen (`ai_units`, Pool `raum`: Anfrage
 Tageskontingent des Besitzers (Admin „Anfragen je Person und Tag“, Standard 200; scheitert die Vorbereitung vor dem
 ersten Modellaufruf oder antwortet die API mit einem Fehler, kommt sie zurück; bei einem Zeitlimit bleibt sie, und die
 geschätzten Eingabe-Tokens zählen zur Notbremse). Die Monats-Notbremse (Admin, Tokens aller Raumdisplays im
-Kalendermonat, 0 = aus) gilt für den ganzen Server. Die ganze Anfrage hat höchstens 45 s (hart, auch über die
+Kalendermonat, 0 = aus) gilt für den ganzen Server. Vor einer Runde mit dem Modell für schwere Fragen schätzt Saga die Kosten (Prompt-Zeichen/3 plus `max_tokens`, nach Preisverhältnis gewichtet); würden sie die Grenze überschreiten, antwortet das Hauptmodell weiter. Cache-Tokens zählen nach Preis (gelesen 0,1-fach, geschrieben 1,25-fach). Die ganze Anfrage hat höchstens 45 s (hart, auch über die
 Wiederholung des SDK). Hat der Besitzer einen **eigenen Anthropic-Schlüssel** hinterlegt, nimmt Saga nur diesen: kein
 Tageskontingent, keine Notbremse (gezählt nur zur Anzeige im Pool `raum_eigen`), das Rate-Limit je Display bleibt. Ist
 er abgelehnt (401/403), keinem Workspace zugeordnet oder nach einem Wechsel von `SECRET_KEY` nicht mehr lesbar, kommt

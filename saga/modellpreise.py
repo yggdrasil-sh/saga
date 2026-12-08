@@ -3,7 +3,9 @@
 Eine Stelle fuer die Zahlen. Preise je Million Tokens in US-Dollar (Eingabe, Ausgabe), Stand Liste der Anthropic-API vom
 2026-11-03. Die Notbremse zaehlt in Tokens des Standardmodells: ein Token eines teureren Modells zaehlt so oft, wie es mehr
 kostet (Preis Modell / Preis Standardmodell, Eingabe und Ausgabe getrennt). Ein billigeres Modell zaehlt nie weniger als 1.
-Cache-Tokens zaehlen wie Eingabe-Tokens (wie bisher, vereinfacht).
+Cache-Tokens (Prompt-Cache, 5 Minuten) zaehlen nach ihrem Preis relativ zur Eingabe: gelesen 0,1-fach, geschrieben 1,25-fach
+(CACHE_LESEN, CACHE_SCHREIBEN; fuer alle Modelle gleich, Liste der Anthropic-API). Das Preisverhaeltnis der Modelle kommt
+danach obendrauf (eingabe_aequivalent liefert die Eingabe in Tokens des gleichen Modells, faktoren die Modellfaktoren).
 
 Unbekanntes Modell (neu erschienen, eigener Name): es gilt der Faktor des teuersten bekannten Modells - die Notbremse ist
 eine Sicherung gegen Kosten, ein zu kleiner Faktor haette sie umgangen, ein zu grosser bremst nur frueher (und die Warnung im
@@ -18,7 +20,14 @@ PREISE = {                                    # Modell: (Eingabe, Ausgabe) je Mi
     "claude-sonnet-5-5": (2.0, 10.0), "claude-sonnet-5": (2.0, 10.0), "claude-sonnet-4-6": (3.0, 15.0),
     "claude-haiku-5-5": (0.10, 0.50), "claude-haiku-4-5": (1.0, 5.0),
 }
+CACHE_LESEN = 0.1                             # Faktor auf den Eingabepreis: Cache-Treffer
+CACHE_SCHREIBEN = 1.25                        # Faktor auf den Eingabepreis: Cache schreiben (ephemeral, 5 Minuten)
 _gewarnt = set()
+
+
+def eingabe_aequivalent(ein, schreiben=0, lesen=0):
+    """Eingabe-Tokens einer Antwort als Tokens zum normalen Eingabepreis (Cache nach Preis gewichtet)."""
+    return ein + schreiben * CACHE_SCHREIBEN + lesen * CACHE_LESEN
 
 
 def _bekannt(modell):
