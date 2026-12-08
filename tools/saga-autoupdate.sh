@@ -27,6 +27,10 @@ CID=$(docker compose ps -q saga </dev/null)
 CUR=$( [ -n "$CID" ] && docker inspect -f '{{.Image}}' "$CID" || echo none)
 [ "$NEW" = "$CUR" ] && exit 0
 
+# Nach einer Verweigerung zeigt das lokale Tag auf das gerade gezogene aeltere Image: zurueck auf das laufende, damit ein
+# spaeteres "docker compose up -d" nicht doch herunterstuft. Fehler nur loggen.
+tag_zurueck() { docker tag "$CUR" "$IMG" >/dev/null 2>&1 || logger -t saga-autoupdate "Tag $IMG konnte nicht auf das laufende Image zurueckgesetzt werden"; }
+
 # Commit-Zaehler eines Images (nur Ziffern, sonst leer)
 seq_von() {
   s=$(docker image inspect -f '{{ index .Config.Labels "saga.commit-seq" }}' "$1" 2>/dev/null || true)
@@ -42,10 +46,10 @@ if [ "$CUR" != none ] && [ "$FEST" = 0 ] && [ "$ZURUECK" != 1 ]; then
     NEWS=$(seq_von "$NEW")
     if [ -z "$NEWS" ]; then
       logger -t saga-autoupdate "bleibt auf dem laufenden Image: $IMG hat kein Label saga.commit-seq (alter CI-Lauf?), das laufende Image hat $CURS (SAGA_ERLAUBE_ZURUECK=1 in .env erlaubt es)"
-      exit 0
+      tag_zurueck; exit 0
     elif [ "$NEWS" -lt "$CURS" ]; then
       logger -t saga-autoupdate "bleibt auf dem laufenden Image: $IMG ist aelter (Commit-Zaehler $NEWS < $CURS), kein Downgrade (SAGA_ERLAUBE_ZURUECK=1 in .env erlaubt es)"
-      exit 0
+      tag_zurueck; exit 0
     fi
   fi
 fi

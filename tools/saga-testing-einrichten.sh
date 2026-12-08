@@ -112,4 +112,8 @@ systemctl start saga-autoupdate.service || true
 PORT=$(sed -n 's/^HOST_PORT=//p' .env | tail -1); PORT=${PORT:-8080}
 V=$(curl -sf "http://127.0.0.1:$PORT/api/version" 2>/dev/null || true)
 echo "   /api/version: ${V:-nicht erreichbar - journalctl -t saga-autoupdate und docker compose logs saga pruefen}"
+if command -v journalctl >/dev/null 2>&1 && journalctl -t saga-autoupdate --since "-5min" 2>/dev/null | grep -q 'bleibt auf dem laufenden Image'; then
+  echo "   Hinweis: der Downgrade-Schutz hat den Wechsel verweigert (neues Image ist aelter als das laufende) - Details:"
+  echo "   journalctl -t saga-autoupdate; bewusst zurueck: SAGA_ERLAUBE_ZURUECK=1 in $DIR/.env"
+fi
 echo "== fertig. Protokoll: journalctl -t saga-autoupdate"

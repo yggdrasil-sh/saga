@@ -21,6 +21,7 @@ case "$1" in
       up) : > "$T/up"; exit 0 ;;
       exec) echo 2.6.0; exit 0 ;;
     esac ;;
+  tag) echo "$2 $3" >> "$T/tag.log"; [ -f "$T/tagfail" ] && exit 1; exit 0 ;;
   inspect) rd curid; exit 0 ;;
   exec) echo 2.5.9; exit 0 ;;
   image)
@@ -38,7 +39,7 @@ exit 0
 
 
 def fall(name, cur, new, curseq=None, newseq=None, ch="2", env="", nocont=False, pullfail=False, erwartet_wechsel=False,
-         log=None, gleich=False):
+         log=None, gleich=False, tag=None, tagfail=False):
     t = tempfile.mkdtemp(prefix="autoupd-")
     try:
         b = os.path.join(t, "bin"); os.makedirs(b)
@@ -52,6 +53,7 @@ def fall(name, cur, new, curseq=None, newseq=None, ch="2", env="", nocont=False,
         if newseq is not None: w("newseq", str(newseq))
         if nocont: w("nocont", "")
         if pullfail: w("pullfail", "")
+        if tagfail: w("tagfail", "")
         for n, txt in (("docker", DOCKER), ("curl", "#!/bin/sh\nexit 0\n"), ("sleep", "#!/bin/sh\nexit 0\n"),
                        ("logger", '#!/bin/sh\necho "$*" >> "$T/logger.log"\n')):
             with open(os.path.join(b, n), "w") as f: f.write(txt)
@@ -60,16 +62,22 @@ def fall(name, cur, new, curseq=None, newseq=None, ch="2", env="", nocont=False,
         r = subprocess.run(["sh", SKRIPT, sd], env=e, capture_output=True, text=True, timeout=60)
         wechsel = os.path.exists(os.path.join(t, "up"))
         lg = open(os.path.join(t, "logger.log")).read() if os.path.exists(os.path.join(t, "logger.log")) else ""
-        gut = r.returncode == 0 and wechsel == erwartet_wechsel and (log is None or log in lg)
-        print(("ok   " if gut else "FAIL ") + name + ("" if gut else f"  (exit {r.returncode}, wechsel {wechsel}, log {lg!r}, err {r.stderr!r})"))
+        tl = open(os.path.join(t, "tag.log")).read().strip() if os.path.exists(os.path.join(t, "tag.log")) else ""
+        gut = (r.returncode == 0 and wechsel == erwartet_wechsel and (log is None or log in lg)
+               and (tag is None or tl == tag))
+        print(("ok   " if gut else "FAIL ") + name + ("" if gut else f"  (exit {r.returncode}, wechsel {wechsel}, log {lg!r}, tag {tl!r}, err {r.stderr!r})"))
         if not gut: fehler.append(name)
     finally:
         shutil.rmtree(t, ignore_errors=True)
 
 
 fall("neuerer Commit wechselt", "sha:alt", "sha:neu", 100, 101, erwartet_wechsel=True, log="aktualisiert")
-fall("aelterer Commit bleibt, Log", "sha:neu", "sha:alt", 101, 100, log="kein Downgrade")
-fall("laufend mit Label, neu ohne (Geister-Lauf) bleibt", "sha:neu", "sha:alt", 101, None, log="kein Label")
+fall("aelterer Commit bleibt, Log, Tag zurueck", "sha:neu", "sha:alt", 101, 100, log="kein Downgrade",
+     tag="sha:neu ghcr.io/yggdrasil-sh/saga:2")
+fall("laufend mit Label, neu ohne (Geister-Lauf) bleibt, Tag zurueck", "sha:neu", "sha:alt", 101, None, log="kein Label",
+     tag="sha:neu ghcr.io/yggdrasil-sh/saga:2")
+fall("Tag zurueck scheitert: nur Log, Ende 0", "sha:neu", "sha:alt", 101, 100, tagfail=True, log="zurueckgesetzt")
+fall("Wechsel: Tag bleibt unberuehrt", "sha:alt", "sha:neu", 100, 101, erwartet_wechsel=True, tag="")
 fall("beide ohne Label wechselt (Uebergang)", "sha:alt", "sha:neu", None, None, erwartet_wechsel=True)
 fall("laufend ohne Label, neu mit wechselt (erster Lauf nach Einfuehrung)", "sha:alt", "sha:neu", None, 101, erwartet_wechsel=True)
 fall("gleicher Zaehler, anderes Image wechselt (Neubau)", "sha:a", "sha:b", 101, 101, erwartet_wechsel=True)
