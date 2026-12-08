@@ -461,6 +461,27 @@ def run():
        and pl[0][1]["entity_id"] == "media_player.kueche_ma" and pl[0][1]["enqueue"] == "replace" and pl[0][1]["media_type"] == "artist"
        and pl[0][1]["media_id"].startswith("library://artist/") and "Die Testband" in r["satz"] and "Küche Lautsprecher" in r["satz"], (r, pl))
     ok("Antwort nennt Player und Treffer", r["satz"] == "Ich spiele Die Testband auf Küche Lautsprecher.", r["satz"])
+    # 3342: Echo-Dot ohne Ortsangabe -> eigener Player (Name = Geraetename), ohne Rueckfrage; mit Ort der genannte
+    echo = lambda name: dict(dev("garten"), art="echo", name=name)  # noqa: E731
+    n0 = len(CALLS)
+    r = mu.spielen(echo("Bad Radio"), anf("Die Testband"), rng=random.Random(1))
+    pl = plays(n0)
+    ok("3342 Echo ohne Ort: spielt auf dem Player mit dem Namen des Geraets, keine Rueckfrage", r["status"] == "ok" and r["player"] == "Bad Radio"
+       and len(pl) == 1 and pl[0][1]["entity_id"] == "media_player.bad_ma", (r, pl))
+    n0 = len(CALLS)
+    r = mu.spielen(echo("Bad Radio"), anf("Die Testband", ort="Wohnzimmer"), rng=random.Random(1))
+    pl = plays(n0)
+    ok("3342 Echo mit Ort: der genannte Raum gewinnt", r["status"] == "ok" and r["player"] == "Wohnzimmer" and len(pl) == 1, (r, pl))
+    n0 = len(CALLS)
+    r = mu.spielen(echo("Echo Flur"), anf("Die Testband"), rng=random.Random(1))
+    ok("3342 Echo ohne passenden Player: wie bisher Rueckfrage, nichts gespielt", r["status"] == "mehrere" and not plays(n0), r)
+    r, n0 = lauf("garten", anf("Die Testband"))
+    ok("3342 Display ohne eigenen Player und nicht im Raum: unveraendert Rueckfrage", r["status"] == "mehrere" and not plays(n0), r)
+    ps_ = [{"name": "Bad Radio", "entity_id": "a"}, {"name": "Eigen", "entity_id": "b", "eigen": True}]
+    ok("3342 eigener_player: Display-Lautsprecher (eigen) zuerst; zwei eigene oder Display ohne eigenen -> keiner",
+       mu.eigener_player({"art": "display", "name": "x"}, ps_)["entity_id"] == "b"
+       and mu.eigener_player({"art": "display", "name": "Bad Radio"}, ps_[:1]) is None
+       and mu.eigener_player({"art": "echo", "name": "x"}, [dict(ps_[1]), dict(ps_[1], entity_id="c")]) is None)
     r, n0 = lauf("garten", anf("Die Testband"))
     ok("Ziel ohne Ort, kein Player im Raum: Rueckfrage mit den spielfaehigen Playern (nicht Apple TV, nicht Weg/Alt Box), nichts gespielt",
        r["status"] == "mehrere" and sorted(r["namen"]) == ["Bad Radio", "Küche Lautsprecher", "Schlichter Player", "Wohnzimmer"]
