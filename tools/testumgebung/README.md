@@ -14,6 +14,11 @@ MESH=1 tools/testumgebung/umgebung.sh lauf knoten 2 browser_horn_pingpong.js mes
 tools/testumgebung/umgebung.sh stop 2                           # Reste beenden (nur PIDs im Namensraum)
 ```
 
+**Gesamtlauf (3354):** `tools/testumgebung/gesamt.sh <liste> [tag]` arbeitet eine Reihenliste auf `UMG_PARALLEL` Slots ab
+(Standard 6, Hoechstwert 9). Gemessen auf saga-test (109 Reihen, vmstat alle 5 s): 2 Slots 36 min bei 5 % CPU, 4 Slots 19 min
+bei 9 %, 6 Slots 13 min bei 13 % (Spitze 50 %), 8 Slots 10 min bei 18 %; kein Swap, IO-Wartezeit 0 %. Die Tabelle steht im
+Kopf von `gesamt.sh`.
+
 | Art | Was läuft | Reihen |
 |---|---|---|
 | `server` | ein Server; `SAGA_CALLS_E0`/`SAGA_CALLS23` aus `$UMG/e0/` | `browser_screen2.js`, `haertung.py`, `kalender_api.py`, `mcp.py`, `mcp_nach.py` |
