@@ -98,9 +98,11 @@ Datenbank, setzt den Kanal) oder nur die Datei ersetzen:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/yggdrasil-sh/saga/main/tools/saga-autoupdate.sh
-D=$(sed -n 's/^cd "\(.*\)"$/\1/p' /usr/local/sbin/saga-autoupdate)      # Saga-Ordner aus dem alten Skript
-sed "s|@SAGA_DIR@|$D|" saga-autoupdate.sh | sudo tee /usr/local/sbin/saga-autoupdate >/dev/null
-sudo chmod 755 /usr/local/sbin/saga-autoupdate
+# Saga-Ordner aus dem installierten Skript (alte Form cd "/pfad", neue Form DIR=${1:-'/pfad'}); notfalls D=/pfad selbst setzen
+D=$(sed -n -e 's/^cd "\(\/.*\)"$/\1/p' -e "s/^DIR=\${1:-'\(\/.*\)'}\$/\1/p" /usr/local/sbin/saga-autoupdate | head -n 1)
+sudo test -f "$D/.env" && grep -q '@SAGA_DIR@' saga-autoupdate.sh && sh -n saga-autoupdate.sh \
+  && sed "s|@SAGA_DIR@|$D|" saga-autoupdate.sh | sudo tee /usr/local/sbin/saga-autoupdate >/dev/null \
+  && sudo chmod 755 /usr/local/sbin/saga-autoupdate && echo "erneuert für $D" || echo "NICHT erneuert - D='$D' prüfen"
 ```
 
 ## 3. Reverse Proxy

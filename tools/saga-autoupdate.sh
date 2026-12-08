@@ -13,8 +13,9 @@
 # Der Saga-Ordner kommt als 1. Argument; saga-testing-einrichten.sh ersetzt beim Installieren @SAGA_DIR@.
 set -eu
 DIR=${1:-'@SAGA_DIR@'}
-case "$DIR" in @*) echo "saga-autoupdate: Saga-Ordner fehlt (Platzhalter nicht ersetzt)" >&2; exit 1 ;; esac
+case "$DIR" in ''|@*) echo "saga-autoupdate: Saga-Ordner fehlt (Platzhalter nicht ersetzt)" >&2; exit 1 ;; esac
 cd "$DIR"
+[ -f .env ] || { echo "saga-autoupdate: $DIR/.env fehlt" >&2; exit 1; }
 envwert() { sed -n "s/^$1=//p" .env | tail -1; }
 CH=$(envwert SAGA_VERSION); CH=${CH:-2}
 PORT=$(envwert HOST_PORT); PORT=${PORT:-8080}

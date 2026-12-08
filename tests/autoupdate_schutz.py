@@ -89,6 +89,22 @@ gut = r.returncode != 0 and "Platzhalter" in r.stderr
 print(("ok   " if gut else "FAIL ") + "Platzhalter nicht ersetzt -> Fehler")
 if not gut: fehler.append("Platzhalter")
 
+# Platzhalter durch leeren Ordner ersetzt (Saga-Ordner nicht erkannt) bzw. Ordner ohne .env: Fehler statt still weiter
+_t = tempfile.mkdtemp(prefix="autoupd-")
+try:
+    _k = os.path.join(_t, "leer.sh")
+    with open(_k, "w") as f: f.write(open(SKRIPT).read().replace("@SAGA_DIR@", ""))
+    r = subprocess.run(["sh", _k], capture_output=True, text=True, timeout=30, cwd=_t)
+    gut = r.returncode != 0 and "Saga-Ordner fehlt" in r.stderr
+    print(("ok   " if gut else "FAIL ") + "leerer Saga-Ordner -> Fehler")
+    if not gut: fehler.append("leerer Ordner")
+    r = subprocess.run(["sh", SKRIPT, _t], capture_output=True, text=True, timeout=30)
+    gut = r.returncode != 0 and ".env fehlt" in r.stderr
+    print(("ok   " if gut else "FAIL ") + "Ordner ohne .env -> Fehler")
+    if not gut: fehler.append("ohne .env")
+finally:
+    shutil.rmtree(_t, ignore_errors=True)
+
 # Einrichter: Platzhalter im Skript vorhanden, Pruefmuster des Einrichters trifft
 r = subprocess.run(["grep", "-q", r"^DIR=\${1:-.@SAGA_DIR@.}", SKRIPT])
 print(("ok   " if r.returncode == 0 else "FAIL ") + "Einrichter-Muster findet den Platzhalter")
