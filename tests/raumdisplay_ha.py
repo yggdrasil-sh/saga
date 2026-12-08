@@ -1451,6 +1451,29 @@ def migration_56(did, dtok):
        s == 200 and [c[1] for c in services(n0)] == ["/api/services/light/turn_off"], (s, d))
     ok("Mig 56 Ende zu Ende: Freigabe hat alle drei Aktionen", einst_of(did)["ha_aktionen"][0]["dienste"]
        == ["light.toggle", "light.turn_on", "light.turn_off"] and raum_ki.ha_freigaben({"einstellungen": einst_of(did)}), einst_of(did))
+    # Pruefer: gespeicherte Klasse veraltet (als shutter gespeichert, in HA heute garage) -> die Migration vertraut der
+    # gespeicherten Klasse und traegt den Standard ein, aber SagaHa prueft live: kein Dienstaufruf an das Tor
+    from saga import raum_ha
+    d_tor, t_tor = raum.anlegen(A, "Mig56-Tor", "Mig")
+    try:
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET einstellungen = ?::jsonb WHERE id=?",
+                      (json.dumps({"ha_aktionen": [f("g1", "cover.garage", [], "shutter", name="Garage")]}), d_tor))
+        mig()
+        ok("Mig 56: Tor mit veralteter Klasse shutter bekommt den Standard (gespeicherte Klasse)",
+           einst_of(d_tor)["ha_aktionen"][0]["dienste"] == COVER, einst_of(d_tor))
+        n0 = len(CALLS)
+        r = raum_ha.SagaHa().aktion(A, {"name": "Garage", "entity_id": "cover.garage", "dienst": "cover.open_cover",
+                                        "device_class": "shutter"})
+        ok("Mig 56: Tor (live garage) trotzdem nicht oeffenbar, kein Dienstaufruf", r.get("ok") is False and not services(n0), r)
+        n0 = len(CALLS)
+        s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", t_tor)
+        kid = [x["id"] for x in d.get("aktionen") or []]
+        s2, d2, _ = rcall("POST", "/api/raum/v1/ha/aktion", t_tor, {"id": kid[0]}) if kid else (None, {}, None)
+        ok(f"Mig 56: Knopf am Display schaltet das Tor nicht ({s2})", s2 != 200 and not services(n0), (s, d, s2, d2))
+    finally:
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE id=?", (d_tor,))
 
 
 def token_nirgends():
