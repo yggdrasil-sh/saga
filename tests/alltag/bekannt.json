@@ -3,20 +3,6 @@
  "hinweis": "Bekannte Fehlgriffe des Schnellwegs (Bugs-DB 3345). Neu erzeugen: python tests/alltag_raum.py --voll --basis-schreiben. Behobene Eintraege fallen dabei weg.",
  "eintraege": {
   "design_sayuri|display|musik=keine|timer=nein|tag|liste=ohne_milch|1|Design auf Sayuri umstellen": "tut nichts: Dieses Design kenne ich nicht. Es gibt Hell, Dunkel, Saga, Sayuri und Pergament.",
-  "musik_mit_raum|display|musik=keine|timer=nein|tag|liste=ohne_milch|1|Spiel im Wohnzimmer was von Nordwind": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_mit_raum|display|musik=keine|timer=nein|tag|liste=ohne_milch|1|Spiele im Wohnzimmer das Album Erstes Licht": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_mit_raum|display|musik=keine|timer=nein|tag|liste=ohne_milch|1|spiel im Wohnzimmer die Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_mit_raum|echo|musik=keine|timer=nein|tag|liste=ohne_milch|1|Spiel im Wohnzimmer was von Nordwind": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_mit_raum|echo|musik=keine|timer=nein|tag|liste=ohne_milch|1|Spiele im Wohnzimmer das Album Erstes Licht": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_mit_raum|echo|musik=keine|timer=nein|tag|liste=ohne_milch|1|spiel im Wohnzimmer die Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|display|musik=keine|timer=nein|tag|liste=ohne_milch|1|Spiel Mondlied von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|display|musik=keine|timer=nein|tag|liste=ohne_milch|1|spiel was von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|display|musik=wohnzimmer|timer=nein|tag|liste=ohne_milch|1|Spiel Mondlied von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|display|musik=wohnzimmer|timer=nein|tag|liste=ohne_milch|1|spiel was von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|echo|musik=keine|timer=nein|tag|liste=ohne_milch|1|Spiel Mondlied von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|echo|musik=keine|timer=nein|tag|liste=ohne_milch|1|spiel was von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|echo|musik=wohnzimmer|timer=nein|tag|liste=ohne_milch|1|Spiel Mondlied von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
-  "musik_ohne_raum|echo|musik=wohnzimmer|timer=nein|tag|liste=ohne_milch|1|spiel was von der Testband": "findet die Musik nicht (Suchwort aus dem Satz passt nicht)",
   "tor_auf|display|musik=keine|timer=nein|tag|liste=ohne_milch|1|Garagentor an": "Antwort passt nicht (rueckfrage erwartet): Einschalten ist für Garagentor nicht freigegeben."
  }
 }

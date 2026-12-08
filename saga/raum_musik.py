@@ -204,11 +204,13 @@ def waehlen(lese, anf, rng=random):
     cands = suchen(was, typ, k)
     if cands is None:
         return {"status": "fehler"}
-    if was_voll and not rangfolge(cands, was):
-        cands = suchen(was_voll, typ, k)
-        if cands is None:
+    if was_voll and ((rangfolge(cands, was, was_voll) or [(0, None)])[0][0] < 3):
+        # kein genauer Treffer: auch mit dem vollen Text suchen und zusammenfuehren (bei haeufigem Restwort -
+        # "Das Ich", "Die Happy" - faellt die echte Band sonst aus den ersten TREFFER_N)
+        c2 = suchen(was_voll, typ, k)
+        if c2 is None:
             return {"status": "fehler"}
-        was = was_voll
+        cands = entdoppeln(c2 + cands)
     elif k_voll and not rangfolge(cands, was):
         # der Kuenstler-Filter der Suche greift auf den genauen Namen ("Die Testband"): ohne Filter suchen, unten passt der Filter
         # auf Teilnamen ("Testband" steckt in "Die Testband")
@@ -218,7 +220,7 @@ def waehlen(lese, anf, rng=random):
         cands = c2
     frage = was
     if k:                                       # "X von Y": Treffer, die zu Y passen; sonst der ganze Satz als Name
-        cands = [c for c in cands if c["art"] == "artist" or any(_flach(k) in _flach(x) or _flach(x) in _flach(k) for x in c["kuenstler"])]
+        cands = [c for c in cands if c["art"] == "artist" or any((_flach(k) and _flach(k) in _flach(x)) or (len(_flach(x)) >= 3 and _flach(x) in _flach(k)) for x in c["kuenstler"])]
         if not rangfolge(cands, was):
             frage = _txt(anf.get("roh") or was + " " + k, 200)
             cands = suchen(frage, "" if typ in ("", "album", "titel") else typ)

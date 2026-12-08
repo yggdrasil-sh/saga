@@ -778,7 +778,7 @@ def run():
         and e("spiel in der Küche Mondlied")["ort"] == "Küche" and e("spiel in der Küche Mondlied")["was"] == "Mondlied"
         and e("spiel im Wohnzimmer was von der Testband")["ort"] == "Wohnzimmer" and e("spiel im Wohnzimmer was von der Testband")["was"] == "Testband"
         and e("spiel die Testband im Wohnzimmer")["ort"] == "Wohnzimmer" and e("spiel die Testband im Wohnzimmer")["was"] == "die Testband"))
-    ok("erkennen (3355): Ort vorn nur fest - ohne Artikel, Zahl/Zeit, ohne Name dahinter kein Ort; vage Bitte mit Ort -> KI", (
+    ok("erkennen (3355): Ort vorn nur mit im/am bzw. in/auf/bei + Artikel (lose) - ohne Artikel, Zahl/Zeit, ohne Name dahinter kein Ort; vage Bitte mit Ort -> KI", (
         e("spiel in Küche Mondlied")["ort"] == "" and e("spiel in 5 Minuten Musik")["ort"] == ""
         and e("spiel im Wohnzimmer")["ort"] == "" and e("spiel im Wohnzimmer Musik") is None and e("spiel im Wohnzimmer etwas Ruhiges") is None
         and e("Spiel weiter")["art"] == "medien" and e("Spiel im Rausch der Zeit")["roh"] == "im Rausch der Zeit"))
@@ -810,6 +810,21 @@ def run():
         del raum_ki.MEDIEN.musik_merken
     ok("3355: Rueckfrage 'Wo soll ich spielen' merkt was_voll/kuenstler_voll", len(gemerkt) == 1 and gemerkt[0].get("was_voll") == "der Testband"
        and gemerkt[0].get("kuenstler_voll") == "der Die", (rm, gemerkt))
+    # haeufiges Restwort: die Band faellt bei der Suche nach dem abgestreiften Wort aus den ersten Treffern
+    def lese_ich(dienst, d):
+        if dienst != "search":
+            return None
+        if d["name"] == "Ich":
+            return {"artists": [{"name": f"Ich Plus {i}", "uri": f"library://artist/{i}"} for i in range(8)]}
+        if d["name"] == "Das Ich":
+            return {"artists": [{"name": "Das Ich", "uri": "library://artist/ich"}]}
+        return {}
+    w_ = mu.waehlen(lese_ich, {"was": "Ich", "was_voll": "Das Ich", "typ": "kuenstler", "kuenstler": "", "folge": False})
+    ok("3355: haeufiges Restwort ('Das Ich'): die Band wird trotzdem gefunden (zusaetzliche Suche mit vollem Text)",
+       w_["status"] == "ok" and w_["c"]["name"] == "Das Ich", w_)
+    w_ = mu.waehlen(lambda dienst, d: {"tracks": [{"name": "Mondlied", "uri": "library://track/1", "artists": [{"name": "!!!"}]}]} if dienst == "search" else None,
+                    {"was": "Mondlied", "kuenstler": "Testband", "typ": "titel", "roh": "Mondlied von Testband"})
+    ok("3355: Kuenstler-Filter 'X von Y': ein Kuenstlername ohne Buchstaben ('!!!') passt nicht auf alles", w_["status"] == "kein_treffer", w_)
     # Rueckfall: Name mit Artikel, Suche nach dem abgestreiften Wort findet nichts (Attrappe: Teilwort) -> voller Text
     r, n0 = lauf("kueche", anf("Ärzte", typ="kuenstler") | {"was_voll": "Die Testband"})
     ok("3355: Rueckfall auf den vollen Text, wenn der abgestreifte Name nichts findet", r["status"] == "ok" and r.get("titel") == "Die Testband" and len(plays(n0)) == 1, r)
