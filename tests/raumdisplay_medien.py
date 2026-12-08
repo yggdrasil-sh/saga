@@ -391,6 +391,14 @@ def run():
            "Lautstärke auf 40 oder 50", "Lautstärke", "Lautstärke auf Stufe", "Wie hoch ist die Lautstärke 40", "Stufe vier",
            "Lautstärke auf 5 Prozent und Licht aus", "Wecker auf 7 Uhr"))
        and er("Stell einen Timer auf 40 Minuten")["art"] == "timer" and er("Lautstärke auf 40 Prozent?") is None)
+    pz = {"Lautstärke auf 5 %": 0.05, "Lautstärke 8%": 0.08, "Mach leiser auf 30 %": 0.3, "Lautstärke auf 5 Prozent": 0.05, "Lauter auf 2": 0.2}
+    ok("Schnellweg Lautstaerke: '%' zaehlt als Prozent, nicht als Stufe", all((er(t) or {}).get("wert") == w for t, w in pz.items()),
+       [(t, (er(t) or {}).get("wert")) for t in pz])
+    ok("Schnellweg Lautstaerke en: 5%", (er("set the volume to 5%", "en") or {}).get("wert") == 0.05 and (er("volume 5 %", "en") or {}).get("wert") == 0.05)
+    ok("Schnellweg Lautstaerke: relativ oder unsinnig -> KI (zwei mal lauter, Stufe 40, Stufe 5 %, up one)",
+       all(er(t) is None for t in ("Mach zwei mal lauter", "Mach 2 mal lauter", "Lautstärke auf Stufe 40", "Lautstärke Stufe 5 %"))
+       and er("turn the volume up one", "en") is None and er("turn the volume down 10 percent", "en") is None
+       and (er("turn the volume up to 40 percent", "en") or {}).get("wert") == 0.4)
     ok("Schnellweg Lautstaerke en", (er("set the volume to 40 percent", "en") or {}).get("wert") == 0.4
        and (er("volume 5", "en") or {}).get("wert") == 0.5 and (er("volume forty five", "en") or {}).get("wert") == 0.45 and (er("volume level 4", "en") or {}).get("wert") == 0.4
        and er("set a timer to 40 minutes", "en") is None and er("set the lights to 40 percent", "en") is None)

@@ -416,8 +416,8 @@ class _Aufzeichnen(_NurLesen):
         super().__init__(ha)
         self.befehle = []
 
-    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False):
-        self.befehle.append((str(eintrag.get("entity_id") or ""), befehl, pegel))
+    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False, wert=None):
+        self.befehle.append((str(eintrag.get("entity_id") or ""), befehl, pegel if befehl == "pegel" else wert))
         return {"ok": True}
 
 
@@ -446,7 +446,7 @@ def _trocken_medien(dev, a, sprache, ausgabe):
             r = raum_medien.lesen(dev, p, frisch=True, pause=False)
             ausgabe(f"  Zustand {p['name']}: " + (f"{r['zustand']}, Lautstaerke {r['lautstaerke']}, Funktionen {', '.join(r['funktionen'])}"
                                                    if r else "nicht lesbar"))
-        res = raum_medien.steuern(dev, a["befehl"], a["ort"] or None)
+        res = raum_medien.steuern(dev, a["befehl"], a["ort"] or None, wert=a.get("wert"))
     finally:
         raum_ki.HA = echt
     ausgabe(f"Ergebnis: {res['status']}" + (f" ({', '.join(res['namen'])})" if res.get("namen") else ""))
@@ -454,7 +454,9 @@ def _trocken_medien(dev, a, sprache, ausgabe):
         ausgabe("  KEIN HA-Dienst: " + ("die Nachtgrenze greift, das Display sagt es statt zu stellen" if cap is not None and a["befehl"] == "lauter"
                                         else "nichts zu tun"))
     for eid, befehl, pegel in probe.befehle:
-        if befehl == "pegel":
+        if befehl == "lautstaerke":
+            ausgabe(f"  HA-Dienst media_player.volume_set {{\"entity_id\": \"{eid}\", \"volume_level\": {pegel}}} (NICHT ausgefuehrt)")
+        elif befehl == "pegel":
             ausgabe(f"  HA-Dienst media_player.volume_set {{\"entity_id\": \"{eid}\", \"volume_level\": {pegel}}} (NICHT ausgefuehrt)")
         else:
             ausgabe(f"  HA-Dienst media_player.{raum_ha.MEDIEN_BEFEHLE[befehl][0]} {{\"entity_id\": \"{eid}\"}} (NICHT ausgefuehrt)")

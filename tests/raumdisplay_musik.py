@@ -786,6 +786,15 @@ def run():
         mu.trockenlauf(A, satz, D["kueche"][0], ausgabe=ausg.append)
         ok(f"Trockenlauf '{satz}': {erw}, nichts Schreibendes", erw in "\n".join(ausg) and not schreibend(n0), "\n".join(ausg)[:400])
     ausg = []
+    n0 = len(CALLS)
+    try:
+        mu.trockenlauf(A, "Lautstärke 40", D["kueche"][0], ausgabe=ausg.append)
+        fehler = None
+    except Exception as ex:  # noqa: BLE001
+        fehler = repr(ex)
+    ok("Trockenlauf 'Lautstärke 40': kein Absturz, Ausgabe nennt volume_set bzw. Ergebnis, nichts Schreibendes",
+       fehler is None and any("Erkannt: Medienbefehl \"lautstaerke\"" in x for x in ausg) and not schreibend(n0), (fehler, "\n".join(ausg)[:500]))
+    ausg = []
     mu.trockenlauf(A, "Spiel Mondlied", None, ausgabe=ausg.append)
     ok("Trockenlauf: mehrere Displays ohne Angabe -> Liste zur Auswahl, nichts gerufen", any("Bitte ein Display waehlen" in x for x in ausg))
 

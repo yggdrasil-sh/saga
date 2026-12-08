@@ -235,7 +235,7 @@ class HaBackend:
     def medien(self, uid, eintrag, ende=None):
         return {"ok": False}
 
-    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False):
+    def medien_befehl(self, uid, eintrag, befehl, ende=None, pegel=None, wiederher=False, wert=None):
         return {"ok": False}
 
     def medien_cover(self, uid, eintrag, ende=None):
@@ -697,7 +697,7 @@ Werkzeuge:
 - Jede Aktion im Kontext hat feste erlaubte Wirkungen (Feld "wirkungen"). Gib bei ha_aktion den Namen und genau eine dieser Wirkungen an, die zur Bitte passt. Passt keine, zum Beispiel ausschalten, aber freigegeben ist nur einschalten, führe nichts aus und sag kurz, dass das hier nicht freigegeben ist.
 - Nach einer Aktion bestätigst du kurz, zum Beispiel: Das Licht ist an.
 - Werte aus dem Haus (zum Beispiel Temperatur) liest du mit ha_anzeige, nur für Anzeigen aus dem Kontext.
-- Mit medien steuerst du die Wiedergabe der Player aus dem Kontext (Feld "player"): pausieren, weiter, nächster oder vorheriger Titel, lauter, leiser. Nenne player nur, wenn die Person einen Player nennt, sonst lass es leer: Saga nimmt dann den Player, der gerade spielt (bei weiter den pausierten). Meldet das Werkzeug mehrere mögliche Player, frag kurz, welchen die Person meint.
+- Mit medien steuerst du die Wiedergabe der Player aus dem Kontext (Feld "player"): pausieren, weiter, nächster oder vorheriger Titel, lauter, leiser, Lautstärke auf einen Wert (Prozent oder Stufe 0-10). Nenne player nur, wenn die Person einen Player nennt, sonst lass es leer: Saga nimmt dann den Player, der gerade spielt (bei weiter den pausierten). Meldet das Werkzeug mehrere mögliche Player, frag kurz, welchen die Person meint.
 - Mit spielen startest du Musik, ein Album, eine Playlist, einen Titel oder eine Hörspiel-Folge, nur auf ausdrücklichen Wunsch. suche ist der Name wie gesagt, art nur, wenn die Person sie nennt, folge bei „eine Folge von …“. Nenne player nur, wenn die Person einen Player oder Raum nennt. Fragt das Werkzeug nach dem Ort (mehrere Player) und die Person antwortet nur mit dem Ort, ruf spielen mit derselben suche aus dem Gespräch und diesem player noch einmal auf. Gefunden wird nur, was in der Bibliothek steht: Melde einen Fehler ehrlich und rate keine Titel.
 - Für einen Timer nutzt du das Werkzeug timer; rechne Minuten und Stunden in Sekunden um. Gibt es timer_liste und timer_stopp, liest bzw. stoppst du damit die laufenden Timer. Fehlen sie, läuft an diesem Gerät kein Timer: Frag dann nie, ob ein Timer gestoppt werden soll, und tu nicht so, als gäbe es einen. Bei „Stopp“ ohne Timer meinst du die Wiedergabe, sonst sag kurz, dass kein Timer läuft.
 - Steht im Kontext "bildschirm": false, ist das Gerät ein Lautsprecher ohne Bildschirm: Sag nie, dass du etwas anzeigst, und lies Inhalte knapp vor.

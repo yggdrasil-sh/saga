@@ -571,12 +571,19 @@ def _lautstaerke_kern(w, sprache):
     if any(x not in bekannt for x in rest):
         return None
     rs = set(rest)
+    for i, x in enumerate(w[:-1]):              # "zwei mal lauter" ist relativ, kein Wert
+        if w[i + 1] in ("mal", "times", "time") and _l_zahlen([x], sprache)[0]:
+            return None
+    if sprache == "en" and rs & {"up", "down"} and "to" not in rs:
+        return None                             # "turn the volume up one" = Schritte, nicht "auf"
     if not (rs & set(cfg["bezug"].split()) or (rs & set(cfg["mit"].split()) and rs & (proz | stufe))):
         return None
     if rs & proz and rs & stufe:
         return None
     n = zahlen[0]
     if rs & stufe:
+        if n > 10:
+            return None                         # Stufen gibt es nur 0-10
         n *= 10
     elif not rs & proz and n <= 10:
         n *= 10                                 # "Lautstaerke 5" = Stufe 5 von 10
@@ -591,7 +598,7 @@ def _medien_erkennen(s, sprache):
     w = _m_woerter(s)
     if not w or len(w) > 10:
         return None
-    pct = _lautstaerke_kern(w, sprache)
+    pct = _lautstaerke_kern(_m_woerter(s.replace("%", " " + _L_WORTE[sprache]["proz"] + " ")), sprache) if sprache in _L_WORTE else None
     if pct is not None:
         return {"art": "medien", "befehl": "lautstaerke", "wert": pct / 100, "ort": "", "ort_fest": False}
     befehl = _medien_kern(w, sprache)
