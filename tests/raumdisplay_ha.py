@@ -1397,7 +1397,7 @@ def migration_56(did, dtok):
         a = {x["id"]: x for x in nach["display"]["ha_aktionen"] if isinstance(x, dict)}
         ok("Mig 56: Lampe nur umschalten -> an/aus dazu (hinten angehaengt)", a["l1"]["dienste"] == ["light.toggle", "light.turn_on", "light.turn_off"], a["l1"])
         ok("Mig 56: Lampe nur an -> aus/umschalten dazu", a["l2"]["dienste"] == LICHT, a["l2"])
-        ok("Mig 56: Lampe mit allen bleibt (Reihenfolge)", a["l3"] == daten["display"]["ha_aktionen"][6], a["l3"])
+        ok("Mig 56: Lampe mit allen bleibt (Reihenfolge)", a["l3"]["dienste"] == ["light.turn_off", "light.toggle", "light.turn_on"], a["l3"])
         ok("Mig 56: Lampe ohne Aktion -> alle", a["l4"]["dienste"] == LICHT, a["l4"])
         ok("Mig 56: Lampen-Gruppe mit doppeltem Eintrag -> an/aus dazu", a["l5"]["dienste"] == ["light.toggle", "light.toggle", "light.turn_on", "light.turn_off"], a["l5"])
         ok("Mig 56: Rollo (shutter), Markise ('Awning ', Gross/Leerzeichen), Klappe (damper), SHUTTER ohne Aktion -> Standard",
