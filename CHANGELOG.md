@@ -1161,8 +1161,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Echo-Dots: keine Rückfrage zu einem Timer, der nicht läuft (3343):** `timer_liste` und `timer_stopp` bietet Saga der KI nur noch an,
   wenn am Dot wirklich ein Timer läuft (nicht abgelaufen); sonst fehlen die Werkzeuge, und die Anweisung sagt der KI, nie nach
   einem Timer zu fragen, „Stopp“ auf die Wiedergabe zu beziehen oder kurz zu sagen, dass kein Timer läuft. Abgelaufene, noch nicht
-  zugestellte Timer zählen in `echo_timer.liste` nicht mehr mit. Test: `tests/echo.py`.
-- **Autoupdate wechselt nie auf ein älteres Image (3287):** Ein Neulauf eines alten CI-Laufs kann die gleitenden Tags (`:2`, `:latest`, `:testing`, `:rc`) auf einen älteren Stand setzen. Die Images tragen jetzt das Label `saga.commit-seq` (Zahl der Commits bis zum gebauten Commit, wächst entlang `main`; unabhängig von Uhren und Build-Zeit), und das Autoupdate (neu als Datei `tools/saga-autoupdate.sh`, vom Einrichter installiert) bleibt bei einem Image mit kleinerem oder fehlendem Label auf dem laufenden Stand und schreibt das ins Protokoll (`journalctl -t saga-autoupdate`). Ein festes Tag in `SAGA_VERSION` (`2.5.0`, `testing-<commit>`) wechselt wie bisher; wer auf einem gleitenden Kanal bewusst zurück will, setzt `SAGA_ERLAUBE_ZURUECK=1` in `.env`. Bestehende Server: Skript neu installieren (siehe `docs/UPGRADE-2.5.md`, „Automatisch aktuell halten“). Test: `tests/autoupdate_schutz.py` (mit docker-Attrappe, läuft ohne Docker).
+  zugestellte Timer zählen in `echo_timer.liste` nicht mehr mit. Innerhalb eines Gesprächs bleibt die Werkzeugliste stabil
+  (Wert beim Gesprächsstart, wegen Denk-Blöcken im Verlauf und Prompt-Cache). Test: `tests/echo.py`.
 - **Block-Menü „/“ ragt nicht mehr aus dem Fenster (3308):** Am unteren Fensterrand klappt das Menü nach oben, wenn
   unten kein Platz ist (Editor.js prüfte nur das Ende des Editors, nicht das Fenster).
 - **Testumgebung: Treiber-Reihen ohne Aufrufer (3309, nur für Entwickler):** `browser_tiptap_live.js` lief bisher mit `notes.live` aus

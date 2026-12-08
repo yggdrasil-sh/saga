@@ -835,6 +835,35 @@ def part_timer_werkzeuge():
        raum_ki._echo_timer_aktiv({"art": "echo", "id": -3343}) is False and raum_ki._echo_timer_aktiv({"art": "display", "id": -3343}) is True)
 
 
+def part_timer_gespraech():
+    """3343: die Werkzeugliste bleibt innerhalb eines Gespraechs stabil (thinking-Bloecke im Verlauf, Prompt-Cache): timer_aktiv
+    wird beim Start bestimmt und im Gespraech gemerkt; ein neues Gespraech bestimmt es neu. Im Prozess, ohne Runde."""
+    from saga import echo_timer, raum_ki
+    did = -33430
+    dev = {"id": did, "uid": "ec-niemand", "art": "echo"}
+    lg = {"listen": [], "kalender": [], "aktionen": [], "medien": []}
+    namen = lambda ta: [x["name"] for x in raum_ki.werkzeuge(lg, echo=True, timer_aktiv=ta)]  # noqa: E731
+    echo_timer._laden()
+    ta1 = raum_ki._echo_timer_aktiv(dev)
+    gid = raum_ki.gespraech_speichern(dev, None, [{"role": "user", "content": "x"}], False, None, timer_aktiv=ta1)
+    liste1 = namen(ta1)
+    with echo_timer._lock:
+        echo_timer._laufend["t_gespraech-3343"] = {"did": did, "uid": "ec-niemand", "name": "", "sekunden": 60, "ende": time.time() + 60}
+    try:
+        gid = raum_ki.gespraech_speichern(dev, gid, [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}], False)
+        ta2 = raum_ki.gespraech_timer(dev, gid)             # Runde 2 desselben Gespraechs
+        ok(f"3343 Runde 1 ohne Timer, dazwischen startet einer: Runde 2 behaelt die Werkzeugliste ({ta1}, {ta2})",
+           ta1 is False and ta2 is False and namen(ta2) == liste1, (ta1, ta2))
+        ok("3343 neues Gespraech: Timer wird neu bestimmt, Timer-Werkzeuge da",
+           raum_ki.gespraech_timer(dev, None) is None and raum_ki._echo_timer_aktiv(dev) is True
+           and "timer_stopp" in namen(raum_ki._echo_timer_aktiv(dev)))
+        ok("3343 fremdes Display bekommt den Wert des Gespraechs nicht", raum_ki.gespraech_timer(dict(dev, id=-33431), gid) is None)
+    finally:
+        with echo_timer._lock:
+            echo_timer._laufend.pop("t_gespraech-3343", None)
+        raum_ki.vergessen("ec-niemand", did)
+
+
 def part_timer_speicher():
     """faellig raeumt _gemeldet (FINISHED mit unsicherer Zustellung) nach ZUSTELLUNG_S auf - im Prozess, ohne Verbindung."""
     from saga import echo_timer
@@ -1321,6 +1350,7 @@ def main():
         part_timer_speicher()
         part_timer_abgelaufen()
         part_timer_werkzeuge()
+        part_timer_gespraech()
         time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst
         part_ki_timer(did1)
         did3 = part_d3()

@@ -1583,7 +1583,16 @@ def gespraech_holen(dev, gid):
     return None, [], False
 
 
-def gespraech_speichern(dev, gid, nachrichten, gelesen, gen=None):
+def gespraech_timer(dev, gid):
+    """3343: timer_aktiv, das beim Start dieses Gespraechs bestimmt wurde -> bool, None (neues/unbekanntes Gespraech)."""
+    with _g_lock:
+        g = _gespraeche.get(gid) if isinstance(gid, str) and gid.startswith("gs_") and len(gid) <= 64 else None
+        if g is not None and g["dev"] == dev["id"] and g["uid"] == dev["uid"]:
+            return g.get("timer_aktiv")
+    return None
+
+
+def gespraech_speichern(dev, gid, nachrichten, gelesen, gen=None, timer_aktiv=None):
     """Verlauf ablegen (neu oder ersetzt) -> id oder None (zu gross / zu lang / seit gen vergessen: nicht behalten)."""
     if gen is not None and gen != generation(dev):
         with _g_lock:
@@ -1600,7 +1609,10 @@ def gespraech_speichern(dev, gid, nachrichten, gelesen, gen=None):
         _aufraeumen(now)
         if gid is None or gid not in _gespraeche:
             gid = "gs_" + secrets.token_urlsafe(18)
-        _gespraeche[gid] = {"dev": dev["id"], "uid": dev["uid"], "zeit": now, "nachrichten": nachrichten, "gelesen": gelesen}
+        if timer_aktiv is None:
+            timer_aktiv = (_gespraeche.get(gid) or {}).get("timer_aktiv")
+        _gespraeche[gid] = {"dev": dev["id"], "uid": dev["uid"], "zeit": now, "nachrichten": nachrichten, "gelesen": gelesen,
+                            "timer_aktiv": timer_aktiv}
         eigene = sorted((v["zeit"], k) for k, v in _gespraeche.items() if v["dev"] == dev["id"])
         for _, k in eigene[:-GESPRAECHE_JE_DISPLAY]:
             _gespraeche.pop(k, None)
@@ -2267,7 +2279,10 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
         gid, verlauf, gelesen = gespraech_holen(dev, gid_in)
         lg = await run_in_threadpool(lage, dev)
         schwer_modell = modell_schwer(cfg, model)
-        t_aktiv = await run_in_threadpool(_echo_timer_aktiv, dev)
+        # 3343: Werkzeugliste bleibt im Gespraech stabil (thinking-Bloecke im Verlauf, Prompt-Cache): beim Start bestimmen
+        t_aktiv = gespraech_timer(dev, gid)
+        if t_aktiv is None:
+            t_aktiv = await run_in_threadpool(_echo_timer_aktiv, dev)
         tools = werkzeuge(lg, nachlesen, echo=dev.get("art") == "echo", schwer=bool(schwer_modell), timer_aktiv=t_aktiv)
         angeboten = {x["name"] for x in tools}
         rid = secrets.token_hex(4)
@@ -2407,7 +2422,7 @@ async def _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle="saga", 
         st["karten"][:] = [k for k in st["karten"] if k.get("art") != "nachlesen"]
     karte = any(k.get("art") == "nachlesen" for k in st["karten"])
     if ende == "ok":
-        gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"], gen)
+        gid = gespraech_speichern(dev, gid, verlauf + neu, st["gelesen_je"] or st["gelesen"], gen, timer_aktiv=t_aktiv)
     else:
         print(f"raum_ki: Display {dev['id']} Ende {ende}", flush=True)
         if ende == "refusal":
