@@ -372,9 +372,12 @@
     var op = c.offsetParent; if (!op) return;
     // Block-Menue unter der Zeile statt darueber (verdeckt sonst den Text): Editor.js misst den Platz nur bis zum Ende
     // des Editors - am letzten Block ging es daher immer nach oben, obwohl im Fenster Platz war
-    if (pop.closest('.ce-toolbox') && pop.classList.contains('ce-popover--open-top')) {
-      var below = op.getBoundingClientRect().bottom + 8 + c.offsetHeight;
-      if (below <= window.innerHeight - 8) pop.classList.remove('ce-popover--open-top');
+    if (pop.closest('.ce-toolbox')) {
+      var opr = op.getBoundingClientRect(), below = opr.bottom + 8 + c.offsetHeight, top = pop.classList.contains('ce-popover--open-top');
+      if (top && below <= window.innerHeight - 8) pop.classList.remove('ce-popover--open-top');
+      // umgekehrt (3308): Editor.js klappt nur nach oben, wenn der EDITOR unten endet - ragt das Menue unten aus dem
+      // Fenster und ist oben Platz, nach oben klappen
+      else if (!top && below > window.innerHeight - 8 && opr.top - 8 - c.offsetHeight >= 8) pop.classList.add('ce-popover--open-top');
     }
     // Lage ohne die Einblend-Animation (transform: scale) messen: Bezugsrahmen + offsetLeft
     var left = op.getBoundingClientRect().left + op.clientLeft + c.offsetLeft, right = left + c.offsetWidth;

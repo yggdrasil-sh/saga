@@ -61,6 +61,9 @@ const P = (t) => ({ type: 'paragraph', data: { text: t } });
     const fitsBelow = m && m.line + 6 + (m.bot - m.top) <= m.vh - 8;
     ok(`${tag}: Menue an der Zeile (${fitsBelow ? 'unten' : 'oben'}: ${m && m.top}/${m && m.bot}, Zeile ${m && m.ltop}-${m && m.line})`,
       m && (fitsBelow ? m.top >= m.line : m.bot <= m.ltop), m);
+    // 3308: das Menue liegt immer ganz im Fenster (nie unten heraus)
+    ok(`${tag}: Menue ganz im Fenster (${m && m.top}-${m && m.bot} von ${m && m.vh})`, m && m.top >= 0 && m.bot <= m.vh, m);
+    if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/slash-${tag}.png` });
     await p.keyboard.type('zit'); await sleep(300);
     const vis = await p.evaluate((s) => [...document.querySelectorAll(s)].filter((x) => x.getClientRects().length).map((x) => x.textContent.trim()), `${D.UI.popover} ${D.UI.item}`);
     ok(`${tag}: Weitertippen filtert (${vis.join(', ')})`, vis.length >= 1 && vis.every((v) => /zit/i.test(v)), vis);
