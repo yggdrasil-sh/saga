@@ -2570,7 +2570,7 @@
  "Getrennt – Saga versucht es weiter.": "Отключено – Saga продолжает попытки.",
  "Gewitter": "Гроза",
  "Gewohnheiten": "Привычки",
- "Gezählt wird in Tokens des Hauptmodells: Tokens eines teureren Modells (z. B. für schwere Fragen) zählen nach Preisverhältnis mehr, ein Opus-Token also ein Vielfaches.": "Считается в токенах основной модели: токены более дорогой модели (например, для сложных вопросов) учитываются больше пропорционально цене, то есть токен Opus считается во много раз.",
+ "Gezählt wird in Tokens des Hauptmodells: Tokens eines teureren Modells (z. B. für schwere Fragen) zählen nach Preisverhältnis mehr, ein Opus-Token also ein Vielfaches.": "Считается в токенах основной модели: токены более дорогой модели (например, для сложных вопросов) учитываются больше пропорционально цене, то есть токен Opus учитывается в разы больше.",
  "geändert": "изменено",
  "geändert – bitte neu freigeben": "изменено — одобри заново",
  "Gib den Code ein, den das Raumdisplay zeigt – oder scanne den QR-Code mit der Kamera.": "Введите код, который показывает дисплей комнаты, – или отсканируйте QR-код камерой.",
