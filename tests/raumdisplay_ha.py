@@ -783,6 +783,28 @@ def run():
     ok("3289 ohne Verbindung: Aktion dazu -> 409 (braucht HA)", s == 409 and code(d) == "ha_kein_token", (s, d))
     s, d, _ = fg_put(A, did, {"ha_aktionen": einst_of(did)["ha_aktionen"] + [{"name": "Kaffee", "entity_id": "switch.kaffee", "dienst": "switch.turn_on"}]})
     ok("ohne Verbindung: neue Freigabe -> 409", s == 409 and code(d) == "ha_kein_token", (s, d))
+    # Pruefer 3289 Nachtrag: ohne Verbindung wird ein Tor nie neu freigeschaltet - nur behalten (gleiche/weniger Aktionen)
+    alt_akt = einst_of(did)["ha_aktionen"]
+    set_einst(did, {"ha_aktionen": [{"id": "t1", "name": "Garagentor", "entity_id": "cover.garage", "device_class": "garage",
+                                     "dienste": ["cover.open_cover", "cover.close_cover"], "tor_ok": True},
+                                    {"id": "t2", "name": "Tor", "entity_id": "cover.einfahrt", "device_class": "shutter",
+                                     "dienste": ["cover.open_cover"]}]})       # t2: als Rollo gespeichert, Klasse spaeter geaendert
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": "t1", "name": "Garagentor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"]},
+                                              {"id": "t2", "name": "Tor", "entity_id": "cover.einfahrt", "dienste": ["cover.open_cover"]}]})
+    fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+    ok("ohne Verbindung: Tor mit weniger Aktionen behaelt tor_ok, Eintrag ohne Flag bekommt keins",
+       s == 200 and fr["cover.garage"].get("tor_ok") is True and "tor_ok" not in fr["cover.einfahrt"], (s, d))
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": "t1", "name": "Garagentor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"]},
+                                              {"id": "t2", "name": "Tor", "entity_id": "cover.einfahrt", "dienste": ["cover.open_cover"],
+                                               "tor_ok": True}]})
+    fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+    ok("ohne Verbindung: erfundenes tor_ok im Request schaltet nichts frei (Flag verworfen)",
+       s == 200 and "tor_ok" not in fr["cover.einfahrt"]
+       and all("tor_ok" not in x for x in einst_of(did)["ha_aktionen"] if x["entity_id"] == "cover.einfahrt"), (s, d))
+    s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": "t1", "name": "Garagentor", "entity_id": "cover.garage",
+                                               "dienste": ["cover.open_cover", "cover.stop_cover"], "tor_ok": True}]})
+    ok("ohne Verbindung: Tor-Aktion dazu (auch mit tor_ok) -> 409", s == 409 and code(d) == "ha_kein_token", (s, d))
+    set_einst(did, {"ha_aktionen": alt_akt})
     s, d, _ = call("DELETE", "/api/settings/ha", A)
     ok("Verbindung entfernen", s == 200 and d["url"] == "" and d["token"]["gesetzt"] is False, d)
 
@@ -1376,6 +1398,10 @@ def tor_freigabe():
         n0 = len(CALLS)
         r = ha.aktion(A, fr2[0])
         ok("Tor mit veralteter Klasse und ohne Flag: SagaHa schaltet nicht (live garage ohne Freischaltung)", r.get("ok") is False and not services(n0), r)
+        # Pruefer: dasselbe beim Speichern (Klasse in HA shutter -> garage, Tab schickt die alten Aktionen ohne Haken)
+        s, d, _ = fg_put(A, did2, {"ha_aktionen": [{"id": "g3", "name": "Garagentor", "entity_id": "cover.garage", "dienste": ["cover.open_cover"]}]})
+        ok("Tor mit veralteter Klasse: Speichern ohne neuen Haken -> 400 tor, Flag nicht gesetzt", s == 400 and d.get("grund") == "tor"
+           and "tor_ok" not in einst_of(did2)["ha_aktionen"][0], (s, d))
         set_einst(did2, {"ha_aktionen": []})
 
         # Teilspeichern/alter Tab: gleiche Aktionen ohne tor_ok behalten die Freischaltung, mehr Aktionen nicht; Abwaehlen ok
