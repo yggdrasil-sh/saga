@@ -1120,8 +1120,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   unklar, wird nichts geschaltet. Ohne Richtungswort („Schalte das Licht um“) bleibt es wie bisher; „auf“/„zu“ vor einem
   Artikel („Licht auf der Terrasse“, „zu Hause“) zählt dabei nicht als Richtung. Dasselbe gilt jetzt auch im Schnellweg ohne
   KI: „Licht an“ oder „Schlafzimmerlicht aus“ bei einer Lampe, für die nur Umschalten freigegeben ist, schaltet nach dem
-  Zustand um (ist sie schon an: „Licht ist an.“) statt seit 3289 „Einschalten ist für Licht nicht freigegeben.“ zu
-  sagen. Bei https meldet eine geänderte Adresse „bitte die Verbindung testen“ statt „Token neu eintragen“ (dort pinnt
+  Zustand um (ist sie schon an: „Licht ist an.“) statt abzulehnen (bisher „Das darf ich hier nicht schalten.“, mit 3289 „Einschalten ist für Licht nicht freigegeben.“).
+  Bei https meldet eine geänderte Adresse „bitte die Verbindung testen“ statt „Token neu eintragen“ (dort pinnt
   der Test neu). Theme-Sätze in
   Mehrzahl, gebeugt oder mit „Thema“ („Mach die neuen Designs an“, „Themes“, „Darstellungen“) gehen nicht mehr an den
   Home-Assistant-Schnellweg. Keine Migration.
