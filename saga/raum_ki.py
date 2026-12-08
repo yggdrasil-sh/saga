@@ -296,8 +296,22 @@ def gesperrt(e):
 
 
 # 3289: Freigabe = Entitaet + Name + erlaubte Aktionen. Standard sind alle Aktionen der Domaene (raum_ha.AKTIONEN, die
-# HA fuer die Entitaet freigibt); ohne Standard-Vollzugriff (jede Aktion bewusst anhaken) sind diese Domaenen:
+# HA fuer die Entitaet freigibt); ohne Standard-Vollzugriff (jede Aktion bewusst anhaken) sind diese Domaenen (cover nur
+# ohne normale device_class, s. sensibel()):
 SENSIBEL_DOMAENEN = frozenset({"cover", "lock", "alarm_control_panel"})
+# 3289 Nachtrag (Standard je device_class): Abdeckungen mit diesen Klassen sind nicht sensibel (Rollos, Markisen, Vorhaenge,
+# Lueftungsklappen - Standard wie bei Lampen). Tore/Tueren (garage, gate, door) sind ohnehin fest gesperrt; sensibel
+# (jede Aktion bewusst anhaken) bleiben window und cover ohne oder mit unbekannter device_class (koennte ein Tor sein).
+COVER_NORMAL = frozenset({"awning", "blind", "curtain", "damper", "shade", "shutter"})
+
+
+def sensibel(entity_id, device_class=""):
+    """Sensibles Geraet (kein Standard-Vollzugriff, jede Aktion bewusst anhaken)? Nach Domaene und bei cover nach
+    device_class (aus HA, Grossschreibung egal)."""
+    dom = str(entity_id or "").split(".", 1)[0]
+    if dom == "cover":
+        return str(device_class or "").strip().lower() not in COVER_NORMAL
+    return dom in SENSIBEL_DOMAENEN
 HA_DIENSTE_MAX = 16                         # Aktionen je Freigabe
 
 

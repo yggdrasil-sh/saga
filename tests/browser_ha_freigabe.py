@@ -3,9 +3,12 @@
 Einstellungen > Raumdisplays > Display > Home Assistant > Aktionen, mit einer kleinen HA-Attrappe auf Loopback (nur /api/states):
 - Anlegen mit Standard: Lampe waehlen -> eine Zeile, Name einmal, "Alle Aktionen erlaubt", "Erweitert" zu; dieselbe Lampe steht
   danach nicht mehr in der Auswahl.
-- Sensible Domaene: Rollladen (cover) -> "Keine Aktion erlaubt ...", "Erweitert" offen mit Hinweis, kein Haken gesetzt.
+- Rollladen (cover, device_class shutter): Standard wie bei Lampen - "Alle Aktionen erlaubt", ohne Hinweis "sensibel";
+  danach wieder entfernt.
+- Sensibles Geraet: Dachfenster (cover, device_class window) -> "Keine Aktion erlaubt ...", "Erweitert" offen mit Hinweis,
+  kein Haken gesetzt.
 - Erweitert einschraenken: bei der Lampe Ausschalten und Umschalten abwaehlen -> Zusammenfassung "Einschalten"; beim
-  Rollladen Schliessen bewusst anhaken.
+  Dachfenster Schliessen bewusst anhaken.
 - Speichern -> in der Datenbank genau diese Listen (dienste); Neuladen -> Haken und Zusammenfassung wie gespeichert.
 - Hell/dunkel, breit/schmal (390 px): kein waagerechtes Scrollen; keine Fehler in der Konsole.
 - SHOTS=<ordner>: ha-freigabe-<breit|schmal>-<hell|dunkel>.png (Block Home Assistant).
@@ -48,6 +51,7 @@ def st(eid, state="on", **attr):
 
 STATES = [st("light.kueche", friendly_name="Küchenlicht"), st("light.flur", friendly_name="Flurlicht"),
           st("cover.rollladen", "open", friendly_name="Rollladen", device_class="shutter"),
+          st("cover.dachfenster", "closed", friendly_name="Dachfenster", device_class="window"),
           st("sensor.temp", "21.5", friendly_name="Temperatur", unit_of_measurement="°C")]
 
 
@@ -159,15 +163,30 @@ def run(did):
         opts = add.locator("select option").evaluate_all("os => os.map(o => o.value)")
         ok(f"dieselbe Lampe nicht noch einmal waehlbar ({opts})", "light.kueche" not in opts and "light.flur" in opts, opts)
 
-        # Sensible Domaene
+        # Rollladen (shutter): nicht sensibel, Standard alle Aktionen; danach wieder entfernen
         add.locator("select").select_option("cover.rollladen")
         add.locator("button", has_text="Hinzufügen").click()
         r = zeile(blk, "cover.rollladen")
         r.wait_for(timeout=5000)
         rerw = r.locator("details.hk-rd-ha-erw")
-        ok(f"Rollladen: keine Aktion, Warnung ({r.locator('small').first.inner_text()})",
+        ok(f"Rollladen (shutter): 'Alle Aktionen erlaubt' ({r.locator('small').first.inner_text()})",
+           "Alle Aktionen erlaubt" in r.locator("small").first.inner_text())
+        ok("Rollladen (shutter): 'Erweitert' zu, kein Hinweis sensibel, alle vier Haken",
+           rerw.evaluate("e => e.open") is False and "Sensibles Gerät" not in rerw.inner_text()
+           and rerw.locator("input[type=checkbox]:checked").count() == 4 == rerw.locator("input[type=checkbox]").count())
+        r.locator("button", has_text="Entfernen").click()
+        ok("Rollladen wieder entfernt", zeile(blk, "cover.rollladen").count() == 0)
+        add = blk.locator(".hk-rd-ha-add").first
+
+        # Sensibles Geraet
+        add.locator("select").select_option("cover.dachfenster")
+        add.locator("button", has_text="Hinzufügen").click()
+        r = zeile(blk, "cover.dachfenster")
+        r.wait_for(timeout=5000)
+        rerw = r.locator("details.hk-rd-ha-erw")
+        ok(f"Dachfenster: keine Aktion, Warnung ({r.locator('small').first.inner_text()})",
            "Keine Aktion erlaubt" in r.locator("small").first.inner_text())
-        ok("Rollladen: 'Erweitert' offen, Hinweis sensibel, kein Haken",
+        ok("Dachfenster: 'Erweitert' offen, Hinweis sensibel, kein Haken",
            rerw.evaluate("e => e.open") is True and "Sensibles Gerät" in rerw.inner_text()
            and rerw.locator("input[type=checkbox]:checked").count() == 0 and rerw.locator("input[type=checkbox]").count() >= 2)
 
@@ -178,9 +197,9 @@ def run(did):
         z.locator("label", has_text="Umschalten").click()
         ok(f"Lampe eingeschraenkt: Zusammenfassung 'Einschalten' ({z.locator('small').first.inner_text()})",
            z.locator("small").first.inner_text().endswith("· Einschalten"))
-        r = zeile(blk, "cover.rollladen")
+        r = zeile(blk, "cover.dachfenster")
         r.locator("label", has_text="Schließen").click()
-        ok(f"Rollladen: 'Schließen' angehakt ({r.locator('small').first.inner_text()})",
+        ok(f"Dachfenster: 'Schließen' angehakt ({r.locator('small').first.inner_text()})",
            r.locator("small").first.inner_text().endswith("· Schließen"))
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
@@ -188,18 +207,18 @@ def run(did):
         blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
         blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
         akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
-        ok(f"gespeichert: Lampe nur an, Rollladen nur schliessen, je ein Eintrag ({akt})",
-           set(akt) == {"light.kueche", "cover.rollladen"} and akt["light.kueche"]["dienste"] == ["light.turn_on"]
-           and akt["cover.rollladen"]["dienste"] == ["cover.close_cover"] and akt["light.kueche"]["name"] == "Küchenlicht", akt)
+        ok(f"gespeichert: Lampe nur an, Dachfenster nur schliessen, je ein Eintrag ({akt})",
+           set(akt) == {"light.kueche", "cover.dachfenster"} and akt["light.kueche"]["dienste"] == ["light.turn_on"]
+           and akt["cover.dachfenster"]["dienste"] == ["cover.close_cover"] and akt["light.kueche"]["name"] == "Küchenlicht", akt)
 
         # Neuladen
         blk = oeffnen(pg)
-        z, r = zeile(blk, "light.kueche"), zeile(blk, "cover.rollladen")
+        z, r = zeile(blk, "light.kueche"), zeile(blk, "cover.dachfenster")
         z.wait_for(timeout=10000)
         ok("nach Neuladen: Lampe 'Einschalten', nur dieser Haken",
            z.locator("small").first.inner_text().endswith("· Einschalten")
            and z.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["light.turn_on"])
-        ok("nach Neuladen: Rollladen 'Schließen', nur dieser Haken",
+        ok("nach Neuladen: Dachfenster 'Schließen', nur dieser Haken",
            r.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.close_cover"])
         ctx.close()
 

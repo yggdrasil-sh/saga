@@ -28,8 +28,10 @@ Freigaben je Display bzw. Echo (raum_device.einstellungen, jsonb ||, Format fuer
   ha_modus     "saga" (einziger Wert in Stufe 1; Modus B ist nur vorgesehen)
   ha_aktionen  [{id, name, entity_id, dienste, device_class}]  3289: EINE Freigabe je Entitaet mit der Liste erlaubter
                Dienste "<domain>.<dienst>" (domain = Domaene der Entitaet). Neu angelegt ohne dienste = Standard: alle
-               Dienste der Domaene, die HA fuer die Entitaet freigibt; sensible Domaenen (raum_ki.SENSIBEL_DOMAENEN: cover,
-               lock, alarm_control_panel) ohne Vollzugriff - dort zaehlt nur, was angehakt ist. Bis 3289 je Aktion ein
+               Dienste der Domaene, die HA fuer die Entitaet freigibt; sensible Geraete (raum_ki.sensibel: lock,
+               alarm_control_panel, cover ausser device_class awning/blind/curtain/damper/shade/shutter - also window und
+               ohne Klasse) ohne Vollzugriff - dort zaehlt nur, was angehakt ist. Migration 56 hat bestehende Freigaben
+               nachgezogen (Lampen alle Aktionen, Rollos ohne Aktion den Standard). Bis 3289 je Aktion ein
                Eintrag {.., dienst} - Migration 55 fasst sie je Entitaet zusammen (Name des ersten, Dienste vereinigt);
                Leser verstehen beide Formen, PUT nimmt das alte Format weiter an (zusammengefasst). device_class aus HA
                (beim Freigeben gelesen, nie vom Client), hoechstens AKTIONEN_MAX Freigaben
@@ -709,10 +711,11 @@ def entitaeten(uid):
         if not dienste and not anz:
             gesperrt += 1
             continue
+        sens = raum_ki.sensibel(eid, _attr(st).get("device_class"))
         out.append({"entity_id": eid, "name": _name(eid, st), "domain": dom,
                     "device_class": str(_attr(st).get("device_class") or "")[:40], "aktionen": dienste, "anzeige": anz,
-                    "standard": [] if dom in raum_ki.SENSIBEL_DOMAENEN else dienste,         # 3289: Vorauswahl einer neuen Freigabe
-                    "sensibel": dom in raum_ki.SENSIBEL_DOMAENEN})
+                    "standard": [] if sens else dienste,         # 3289: Vorauswahl einer neuen Freigabe
+                    "sensibel": sens})
         if len(out) >= ENT_LISTE_MAX:
             break
     return {"entitaeten": out, "gesperrt": gesperrt}
@@ -1062,8 +1065,8 @@ def _eingabe(v, maxn, mit_dienst):
 
 def standard_dienste(eid, st, mitglied):
     """3289: Standard einer neuen Freigabe -> (dienste, grund). Alle Aktionen der Domaene, die HA fuer diese Entitaet
-    freigibt; sensible Domaenen (raum_ki.SENSIBEL_DOMAENEN, z. B. cover) bekommen keinen Vollzugriff: []. Ist gar keine
-    Aktion freigebbar, ist die Entitaet gesperrt: ([], Grund der ersten Aktion)."""
+    freigibt; sensible Geraete (raum_ki.sensibel: Schloss, Alarm, cover ohne normale device_class) bekommen keinen
+    Vollzugriff: []. Ist gar keine Aktion freigebbar, ist die Entitaet gesperrt: ([], Grund der ersten Aktion)."""
     dom = eid.split(".", 1)[0]
     ok, grund = [], None
     for svc in AKTIONEN.get(dom, ()) or ("turn_on",):
@@ -1073,7 +1076,7 @@ def standard_dienste(eid, st, mitglied):
         grund = grund or g
     if not ok:
         return [], grund or "domaene"
-    return ([] if dom in raum_ki.SENSIBEL_DOMAENEN else ok), None
+    return ([] if raum_ki.sensibel(eid, _attr(st).get("device_class")) else ok), None
 
 
 def freigaben_pruefen(uid, alt, b):

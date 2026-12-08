@@ -1165,6 +1165,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   (`/zustand` im bisherigen Format, alte Displays laufen weiter). Migration 55 fasst bestehende Einträge je Entität
   zusammen, auch zehn Einträge eines Players (Name des ersten, Aktionen vereinigt, nie mehr Rechte als vorher); `PUT …/ha` nimmt das alte Format weiter an.
   Helligkeit und Farbe kann Saga weiterhin nicht schalten.
+- **HA-Freigaben: Standard je Geräteart, bestehende Freigaben nachgezogen (Nachtrag zu 3289):** Lampen haben immer
+  alle üblichen Aktionen (an, aus, umschalten). Rollläden, Jalousien, Markisen, Vorhänge und Lüftungsklappen (Home
+  Assistant `device_class` `shutter`, `blind`, `shade`, `awning`, `curtain`, `damper`) bekommen beim Hinzufügen wie Lampen
+  alle Aktionen (auf, zu, stopp, umschalten). Sensibel ohne Standard bleiben Fenster (`window`) und Abdeckungen ohne oder
+  mit unbekannter Klasse (könnten ein Tor sein), Schlösser und Alarmanlagen; Tore, Garagen und Türen (`garage`, `gate`,
+  `door`) bleiben fest gesperrt. Klima und Saugroboter waren schon normal. Migration 56 ergänzt bestehende
+  Lampen-Freigaben um die fehlenden Aktionen (auch „nur umschalten“ → „Licht aus“ geht danach direkt) und gibt Rollos, bei
+  denen noch keine Aktion angehakt war, den neuen Standard; die Klasse kommt aus der gespeicherten Freigabe, Home
+  Assistant muss dafür nicht erreichbar sein. Angehakte Rollo-Aktionen, Fenster, Tore und alle anderen Geräte bleiben, wie
+  sie sind; die Migration nimmt keine Aktion weg. Beim Ausführen prüft Saga wie bisher live gegen Home Assistant.
 - **Sandbox-Banner im Admin (2925):** Der Banner sagte, Mitteilungen würden „zurückgehalten“. Tatsächlich verwirft der
   Sandbox-Modus Push-Aufträge (nur Föderation und Webhooks werden zurückgehalten). Der Text sagt das jetzt so, in allen
   Sprachen.

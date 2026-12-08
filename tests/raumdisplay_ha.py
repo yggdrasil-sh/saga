@@ -27,6 +27,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import secrets
 import socket
 import sys
@@ -1039,36 +1040,68 @@ def freigabe_3289(did_alt):
     import psycopg
 
     import db
-    from saga import raum, raum_ha
+    from saga import raum, raum_ha, raum_ki
     ha = raum_ha.SagaHa()
     did, dtok = raum.anlegen(A, "Wohnzimmer-3289", "Wohnzimmer")       # eigenes Display (eigene Bremse fuer Sprache)
 
-    # Auswahl: Standard und sensibel
+    # Auswahl: Standard und sensibel. Nachtrag: Standard je Geraeteart - Rollos/Markisen/Vorhaenge/Klappen (cover nach
+    # device_class), Klima und Saugroboter normal; Fenster und cover ohne Klasse sensibel; Tore/Tueren fest gesperrt
+    for x in (st("cover.dachfenster", "closed", friendly_name="Dachfenster", device_class="window"),
+              st("cover.markise", "open", friendly_name="Markise", device_class="Awning"),
+              st("cover.klappe", "open", friendly_name="Lüftungsklappe", device_class="damper"),
+              st("cover.vorhang", "open", friendly_name="Vorhang", device_class="curtain"),
+              st("cover.ohne", "open", friendly_name="Abdeckung"),
+              st("climate.wohnen", "heat", friendly_name="Heizung Wohnen"), st("vacuum.robbi", "docked", friendly_name="Robbi")):
+        STATES[x["entity_id"]] = x
     s, d, _ = call("GET", "/api/settings/ha/entitaeten", A)
     ents = {x["entity_id"]: x for x in d.get("entitaeten") or []}
     ok("3289 Auswahl: Lampe mit Standard an/aus/umschalten, nicht sensibel",
        s == 200 and ents["light.kueche"]["standard"] == ["light.turn_on", "light.turn_off", "light.toggle"]
        and ents["light.kueche"]["sensibel"] is False, ents.get("light.kueche"))
-    ok("3289 Auswahl: Rollladen (cover) sensibel, Standard leer, Aktionen waehlbar",
-       ents["cover.rollladen"]["sensibel"] is True and ents["cover.rollladen"]["standard"] == []
-       and "cover.close_cover" in ents["cover.rollladen"]["aktionen"], ents.get("cover.rollladen"))
+    for eid in ("cover.rollladen", "cover.markise", "cover.klappe", "cover.vorhang"):
+        ok(f"Standard je Art: {eid} ({ents.get(eid, {}).get('device_class')}) nicht sensibel, Standard auf/zu/stopp/umschalten",
+           ents.get(eid, {}).get("sensibel") is False
+           and ents[eid]["standard"] == ["cover.open_cover", "cover.close_cover", "cover.stop_cover", "cover.toggle"], ents.get(eid))
+    for eid, std in (("climate.wohnen", ["climate.turn_on", "climate.turn_off"]),
+                     ("vacuum.robbi", ["vacuum.start", "vacuum.pause", "vacuum.stop", "vacuum.return_to_base"])):
+        ok(f"Standard je Art: {eid} nicht sensibel, Standard alle Aktionen", ents.get(eid, {}).get("sensibel") is False
+           and ents[eid]["standard"] == std, ents.get(eid))
+    for eid in ("cover.dachfenster", "cover.ohne"):
+        ok(f"Standard je Art: {eid} (Fenster bzw. ohne Klasse) sensibel, Standard leer, Aktionen waehlbar",
+           ents.get(eid, {}).get("sensibel") is True and ents[eid]["standard"] == []
+           and "cover.close_cover" in ents[eid]["aktionen"], ents.get(eid))
+    for eid in ("cover.garage", "cover.einfahrt", "cover.haustuer"):
+        ok(f"Standard je Art: {eid} (Tor/Tuer) weiter fest gesperrt, nicht in der Auswahl", eid not in ents)
+    ok("Standard je Art: raum_ki.sensibel", raum_ki.sensibel("cover.x", "SHUTTER") is False and raum_ki.sensibel("cover.x", "")
+       and raum_ki.sensibel("cover.x", "garage") and raum_ki.sensibel("cover.x", "window") and raum_ki.sensibel("lock.x")
+       and not raum_ki.sensibel("light.x") and not raum_ki.sensibel("climate.x") and not raum_ki.sensibel("vacuum.x"))
+    # Rollladen (shutter) neu ohne dienste -> Standard; eigenes Display, danach weg (SagaHa prueft alle Displays des Kontos)
+    did_r, _ = raum.anlegen(A, "Rollo-Standard", "Wohnzimmer")
+    s, d, _ = fg_put(A, did_r, {"ha_aktionen": [{"name": "Rollladen", "entity_id": "cover.rollladen"},
+                                                {"name": "Fenster", "entity_id": "cover.dachfenster"}]})
+    fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
+    ok("Standard je Art: Rollladen neu mit allen Aktionen, Dachfenster ohne",
+       s == 200 and fr["cover.rollladen"]["dienste"] == ["cover.open_cover", "cover.close_cover", "cover.stop_cover", "cover.toggle"]
+       and fr["cover.dachfenster"]["dienste"] == [], (s, d))
+    with connect() as c, c:
+        c.execute("DELETE FROM raum_device WHERE id=?", (did_r,))
 
     # Anlegen ohne dienste = Standard
     s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Küchenlicht", "entity_id": "light.kueche"},
-                                              {"name": "Rollladen", "entity_id": "cover.rollladen"},
+                                              {"name": "Dachfenster", "entity_id": "cover.dachfenster"},
                                               {"name": "Kochen", "entity_id": "scene.kochen"}]})
     fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
     ok("3289 Anlegen mit Standard: Lampe alle drei Aktionen, Szene aktivieren",
        s == 200 and fr["light.kueche"]["dienste"] == ["light.turn_on", "light.turn_off", "light.toggle"]
        and fr["scene.kochen"]["dienste"] == ["scene.turn_on"] and len(fr) == 3, (s, d))
-    ok("3289 sensible Domaene: Rollladen ohne Standard-Vollzugriff (keine Aktion)", fr.get("cover.rollladen", {}).get("dienste") == [], d)
+    ok("3289 sensibles Geraet: Dachfenster ohne Standard-Vollzugriff (keine Aktion)", fr.get("cover.dachfenster", {}).get("dienste") == [], d)
     id_licht = fr["light.kueche"]["id"]
     n0 = len(CALLS)
-    r = ha.aktion(A, {"name": "Rollladen", "entity_id": "cover.rollladen", "dienst": "cover.close_cover"})
-    ok("3289 sensible Domaene ohne Haken: SagaHa lehnt ab, kein Aufruf", r == {"ok": False, "grund": "nicht_freigegeben"} and not services(n0), r)
+    r = ha.aktion(A, {"name": "Dachfenster", "entity_id": "cover.dachfenster", "dienst": "cover.close_cover"})
+    ok("3289 sensibles Geraet ohne Haken: SagaHa lehnt ab, kein Aufruf", r == {"ok": False, "grund": "nicht_freigegeben"} and not services(n0), r)
     s, d, _ = rcall("GET", "/api/raum/v1/zustand?kann=ha", dtok)
     kn = [(x["name"], x["wirkung"]) for x in d.get("aktionen") or []]
-    ok(f"3289 /zustand: ein Knopf je Lampe (umschalten), keiner fuer den Rollladen ohne Aktion ({kn})",
+    ok(f"3289 /zustand: ein Knopf je Lampe (umschalten), keiner fuer das Dachfenster ohne Aktion ({kn})",
        s == 200 and kn == [("Küchenlicht", "umschalten"), ("Kochen", "Szene aktivieren")], d)
     kid = {x["name"]: x["id"] for x in d.get("aktionen") or []}
     n0 = len(CALLS)
@@ -1079,13 +1112,13 @@ def freigabe_3289(did_alt):
     ok(f"3289 Sprache 'Küchenlicht aus' bei Vollzugriff -> turn_off ({d.get('sagen')})", s == 200 and d.get("sagen") == "Küchenlicht ist aus."
        and [c[1] for c in services(n0)] == ["/api/services/light/turn_off"], (s, d))
 
-    # Erweitert: einschraenken (nur an), Rollladen bewusst anhaken
+    # Erweitert: einschraenken (nur an), Dachfenster bewusst anhaken
     s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": id_licht, "name": "Küchenlicht", "entity_id": "light.kueche", "dienste": ["light.turn_on"]},
-                                              {"name": "Rollladen", "entity_id": "cover.rollladen", "dienste": ["cover.close_cover"]},
+                                              {"name": "Dachfenster", "entity_id": "cover.dachfenster", "dienste": ["cover.close_cover"]},
                                               {"name": "Kochen", "entity_id": "scene.kochen", "dienste": ["scene.turn_on"]}]})
     fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
     ok("3289 Einschraenken gespeichert, Kennung bleibt", s == 200 and fr["light.kueche"]["dienste"] == ["light.turn_on"]
-       and fr["light.kueche"]["id"] == id_licht and fr["cover.rollladen"]["dienste"] == ["cover.close_cover"], (s, d))
+       and fr["light.kueche"]["id"] == id_licht and fr["cover.dachfenster"]["dienste"] == ["cover.close_cover"], (s, d))
     n0 = len(CALLS)
     s, d, _ = sprich(dtok, "Küchenlicht aus")
     ok(f"3289 Schnellweg: abgewaehlte Aktion abgelehnt, klarer Satz, kein Aufruf ({d.get('sagen')})",
@@ -1095,21 +1128,21 @@ def freigabe_3289(did_alt):
     n0 = len(CALLS)
     # SagaHa prueft (Abwehr in der Tiefe) gegen die Freigaben aller Displays des Kontos - light.turn_off ist auf dem Display
     # der anderen Pruefungen freigegeben; je Display pruefen Schnellweg, Knopf und KI (oben bzw. raumdisplay_sprache)
-    r2 = ha.aktion(A, {"name": "Rollladen", "entity_id": "cover.rollladen", "dienst": "cover.open_cover"})
-    r3 = ha.aktion(A, {"name": "Rollladen", "entity_id": "cover.rollladen", "dienst": "cover.close_cover"})
+    r2 = ha.aktion(A, {"name": "Dachfenster", "entity_id": "cover.dachfenster", "dienst": "cover.open_cover"})
+    r3 = ha.aktion(A, {"name": "Dachfenster", "entity_id": "cover.dachfenster", "dienst": "cover.close_cover"})
     ok("3289 SagaHa: nicht angehakt abgelehnt, angehakt ausgefuehrt",
        r2 == {"ok": False, "grund": "nicht_freigegeben"} and r3 == {"ok": True}
        and [c[1] for c in services(n0)] == ["/api/services/cover/close_cover"], (r2, r3))
     s, d, _ = rcall("POST", "/api/raum/v1/ha/aktion", dtok, {"id": kid.get("Küchenlicht")})
     ok("3289 Knopf der abgewaehlten Aktion (umschalten) -> 404", s == 404, (s, d))
     # Pruefer: ein offener Tab mit dem alten Skript schickt bestehende Freigaben ohne dienst/dienste (JSON laesst undefined
-    # weg) - sie behalten ihre Aktionen (keine Erweiterung auf den Standard, beim Rollladen kein Verlust)
+    # weg) - sie behalten ihre Aktionen (keine Erweiterung auf den Standard, beim Dachfenster kein Verlust)
     s, d, _ = fg_put(A, did, {"ha_aktionen": [{"id": id_licht, "name": "Küchenlicht", "entity_id": "light.kueche"},
-                                              {"name": "Rollladen", "entity_id": "cover.rollladen"},
+                                              {"name": "Dachfenster", "entity_id": "cover.dachfenster"},
                                               {"name": "Kochen", "entity_id": "scene.kochen"}]})
     fr = {x["entity_id"]: x for x in d.get("ha_aktionen") or []}
     ok("3289 bestehende Freigabe ohne dienste (alter Tab) behaelt ihre Aktionen",
-       s == 200 and fr["light.kueche"]["dienste"] == ["light.turn_on"] and fr["cover.rollladen"]["dienste"] == ["cover.close_cover"]
+       s == 200 and fr["light.kueche"]["dienste"] == ["light.turn_on"] and fr["cover.dachfenster"]["dienste"] == ["cover.close_cover"]
        and fr["scene.kochen"]["dienste"] == ["scene.turn_on"], (s, d))
 
     # ungueltig
@@ -1207,6 +1240,7 @@ def freigabe_3289(did_alt):
        einst_of(did)["ha_aktionen"] == [{"id": "n1", "name": "Nur an", "entity_id": "light.flur", "dienste": ["light.turn_on"], "device_class": ""}],
        einst_of(did)["ha_aktionen"])
     migration_altdaten(mig)
+    migration_56(did, dtok)
     set_einst(did_alt, {"ha_aktionen": alt_kueche})
 
 
@@ -1304,6 +1338,119 @@ def migration_altdaten(mig):
         with connect() as c, c:
             for d in ids.values():
                 c.execute("DELETE FROM raum_device WHERE id=?", (d,))
+
+
+def migration_56(did, dtok):
+    """3289 Nachtrag: Migration 56 zieht bestehende Freigaben auf die neuen Standards nach. Lampen bekommen an/aus/umschalten
+    (auch "nur umschalten" wie auf echten Servern), Rollos (Klasse aus der Freigabe) ohne Aktion den Standard; Rollos mit
+    Aktion, Fenster, cover ohne Klasse, Tore und andere Domaenen bleiben. Nie weniger Rechte, kein Tor geoeffnet, Log nur
+    mit Anzahlen, zweiter Lauf aendert nichts. Danach schaltet "Küchenlicht aus" eine Lampe, die vorher nur umschalten durfte."""
+    import psycopg
+
+    import db
+    from saga import raum, raum_ki
+    hinweise = []
+
+    def mig():
+        with psycopg.connect(db.DATABASE_URL, autocommit=False) as c:
+            c.add_notice_handler(lambda x: hinweise.append(str(x.message_primary or "")))
+            c.execute(db.MIGRATIONS[56])
+            c.commit()
+
+    def f(i, eid, dienste, dc="", name=None):
+        return {"id": i, "name": name or i, "entity_id": eid, "dienste": dienste, "device_class": dc}
+    LICHT = ["light.turn_on", "light.turn_off", "light.toggle"]
+    COVER = ["cover.open_cover", "cover.close_cover", "cover.stop_cover", "cover.toggle"]
+    daten = {
+        "display": {"layout": {"v": 1}, "stimme": "x", "ha_modus": "saga",
+                    "ha_anzeigen": [{"id": "z1", "name": "Temp", "entity_id": "sensor.t"}],
+                    "ha_aktionen": [f("l1", "light.flur", ["light.toggle"]), "kaputt", 42, None,
+                                    f("l2", "light.bad", ["light.turn_on"]), f("l3", "light.voll", ["light.turn_off", "light.toggle", "light.turn_on"]),
+                                    f("l4", "light.leer", []), f("l5", "light.alle", ["light.toggle", "light.toggle"]),
+                                    f("r1", "cover.rollo", [], "shutter"), f("r2", "cover.markise", [], "Awning "),
+                                    f("r3", "cover.rollo2", ["cover.close_cover"], "blind"), f("r4", "cover.fenster", [], "window"),
+                                    f("r5", "cover.ohne", [], ""), f("r6", "cover.klappe", [], "damper"),
+                                    f("t1", "cover.garage", [], "garage"), f("t2", "cover.tor", ["cover.close_cover"], "gate"),
+                                    f("t3", "cover.tuer", [], "door"), f("s1", "switch.kaffee", ["switch.toggle"]),
+                                    f("k1", "climate.wohnen", ["climate.turn_on"]), f("v1", "vacuum.robbi", []),
+                                    f("x1", "lock.haustuer", []),
+                                    {"id": "b1", "name": "Kaputt", "entity_id": "light.kaputt", "dienste": "light.toggle", "device_class": ""},
+                                    {"id": "b2", "name": "Ohne", "entity_id": "light.ohne", "device_class": ""},
+                                    f("b3", "light.voll_muell", [f"light.x{i}" for i in range(14)]),
+                                    f("b4", "Light.Gross", ["light.toggle"]), f("b5", "cover.gross", [], "SHUTTER")]},
+        "echo": {"ha_aktionen": [f("e1", "light.kueche", ["light.toggle"], name="Küche")]},
+        "ohne_licht": {"ha_aktionen": [f("o1", "switch.kaffee", ["switch.toggle"]), f("o2", "cover.rollo", ["cover.open_cover"], "shutter")]},
+        "leer": {"ha_aktionen": {"kein": "array"}},
+        "keine": {"stimme": "y"},
+    }
+    ids = {}
+    for k, v in daten.items():
+        d, _ = raum.anlegen(A, f"Mig56-{k}", "Mig")
+        ids[k] = d
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET einstellungen = ?::jsonb" + (", art='echo'" if k == "echo" else "") + " WHERE id=?",
+                      (json.dumps(v), d))
+    vorher = {k: einst_of(d) for k, d in ids.items()}
+    try:
+        mig()
+        nach = {k: einst_of(d) for k, d in ids.items()}
+        a = {x["id"]: x for x in nach["display"]["ha_aktionen"] if isinstance(x, dict)}
+        ok("Mig 56: Lampe nur umschalten -> an/aus dazu (hinten angehaengt)", a["l1"]["dienste"] == ["light.toggle", "light.turn_on", "light.turn_off"], a["l1"])
+        ok("Mig 56: Lampe nur an -> aus/umschalten dazu", a["l2"]["dienste"] == LICHT, a["l2"])
+        ok("Mig 56: Lampe mit allen bleibt (Reihenfolge)", a["l3"] == daten["display"]["ha_aktionen"][6], a["l3"])
+        ok("Mig 56: Lampe ohne Aktion -> alle", a["l4"]["dienste"] == LICHT, a["l4"])
+        ok("Mig 56: Lampen-Gruppe mit doppeltem Eintrag -> an/aus dazu", a["l5"]["dienste"] == ["light.toggle", "light.toggle", "light.turn_on", "light.turn_off"], a["l5"])
+        ok("Mig 56: Rollo (shutter), Markise ('Awning ', Gross/Leerzeichen), Klappe (damper), SHUTTER ohne Aktion -> Standard",
+           a["r1"]["dienste"] == a["r2"]["dienste"] == a["r6"]["dienste"] == a["b5"]["dienste"] == COVER, (a["r1"], a["r2"], a["r6"], a["b5"]))
+        for i, was in (("r3", "Rollo mit bewusster Aktion"), ("r4", "Fenster"), ("r5", "cover ohne Klasse"), ("t1", "Garage"),
+                       ("t2", "Tor mit Aktion"), ("t3", "Tuer"), ("s1", "Schalter nur umschalten"), ("k1", "Klima"),
+                       ("v1", "Saugroboter"), ("x1", "Schloss"), ("b1", "dienste kein Array"), ("b2", "ohne dienste"),
+                       ("b3", "Lampe mit 14 Diensten"), ("b4", "Grossschreibung in entity_id")):
+            alt = next(x for x in daten["display"]["ha_aktionen"] if isinstance(x, dict) and x["id"] == i)
+            ok(f"Mig 56: {was} unveraendert", a[i] == alt, (a[i], alt))
+        ok("Mig 56: Reihenfolge, kaputte Eintraege und andere Einstellungen unveraendert",
+           [x["id"] if isinstance(x, dict) else x for x in nach["display"]["ha_aktionen"]]
+           == [x["id"] if isinstance(x, dict) else x for x in daten["display"]["ha_aktionen"]]
+           and {k: v for k, v in nach["display"].items() if k != "ha_aktionen"} == {k: v for k, v in daten["display"].items() if k != "ha_aktionen"},
+           nach["display"])
+        ok("Mig 56: Echo-Lampe nur umschalten -> an/aus dazu", nach["echo"]["ha_aktionen"][0]["dienste"] == ["light.toggle", "light.turn_on", "light.turn_off"], nach["echo"])
+        ok("Mig 56: Geraet ohne Lampe/leeres Rollo, Nicht-Array, ohne Freigaben unberuehrt",
+           all(nach[k] == vorher[k] for k in ("ohne_licht", "leer", "keine")), {k: nach[k] for k in ("ohne_licht", "leer", "keine")})
+        # nie weniger Rechte; kein Tor/keine Tuer/kein Fenster dazu (Leser raum_ki.ha_freigaben)
+        for k in ids:
+            ra, rn = _rechte_neu(vorher[k]), _rechte_neu(nach[k])
+            ok(f"Mig 56 {k}: keine Rechte weg ({len(ra)} -> {len(rn)})", ra <= rn, sorted(ra - rn))
+            neu = {e for e, _ in rn - ra}
+            ok(f"Mig 56 {k}: dazu nur Lampen und Rollos ({sorted(neu)})",
+               all(e.startswith("light.") or e in ("cover.rollo", "cover.markise", "cover.klappe", "cover.gross") for e in neu), sorted(neu))
+        ok("Mig 56: Garage/Tor/Tuer nach dem Lauf nicht ausfuehrbar (Leser sperrt)",
+           not any(e in ("cover.garage", "cover.tor", "cover.tuer") for e, _ in _rechte_neu(nach["display"])))
+        h = [x for x in hinweise if x.startswith("Migration 56")]
+        # die Migration laeuft ueber alle Raumgeraete der Test-Datenbank (auch das eigene Display) - mindestens diese hier
+        zahlen = [int(z) for z in re.findall(r"(\d+) (?:Raumgeraete|Lampen|Rollos)", h[0])] if len(h) == 1 else []
+        ok(f"Mig 56: Hinweis nur mit Anzahlen ({h})", len(zahlen) == 3 and zahlen[0] >= 2 and zahlen[1] >= 5 and zahlen[2] >= 4
+           and not any(w in h[0] for w in ("Küche", "light.", "cover.", "l1")), h)
+        hinweise.clear()
+        mig()
+        ok("Mig 56: zweiter Lauf aendert nichts", {k: einst_of(d) for k, d in ids.items()} == nach
+           and not [x for x in hinweise if x.startswith("Migration 56")], hinweise)
+        ok("Mig 56: raum_ki liest an/aus fuer die Lampe", {("light.kueche", "light.turn_off"), ("light.kueche", "light.turn_on")}
+           <= _rechte_neu(nach["echo"]))
+    finally:
+        with connect() as c, c:
+            for d in ids.values():
+                c.execute("DELETE FROM raum_device WHERE id=?", (d,))
+    # Ende zu Ende: das eigene Display mit "nur umschalten" (wie auf echten Servern) -> Migration -> "Küchenlicht aus" schaltet aus
+    set_einst(did, {"ha_aktionen": [{"id": "k1", "name": "Küchenlicht", "entity_id": "light.kueche", "dienste": ["light.toggle"],
+                                     "device_class": ""}]})
+    STATES["light.kueche"]["state"] = "on"
+    mig()
+    n0 = len(CALLS)
+    s, d, _ = sprich(dtok, "Küchenlicht aus")
+    ok(f"Mig 56 Ende zu Ende: 'Küchenlicht aus' nach der Migration -> light.turn_off ({d.get('sagen')})",
+       s == 200 and [c[1] for c in services(n0)] == ["/api/services/light/turn_off"], (s, d))
+    ok("Mig 56 Ende zu Ende: Freigabe hat alle drei Aktionen", einst_of(did)["ha_aktionen"][0]["dienste"]
+       == ["light.toggle", "light.turn_on", "light.turn_off"] and raum_ki.ha_freigaben({"einstellungen": einst_of(did)}), einst_of(did))
 
 
 def token_nirgends():

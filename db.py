@@ -1874,6 +1874,65 @@ END
 $mig55$;
 SELECT 1 FROM raum_device LIMIT 0;
 """,
+    # 3289 Nachtrag (Standard-Aktionen je Geraeteart, saga/raum_ki.sensibel): bestehende HA-Freigaben
+    # (raum_device.einstellungen->ha_aktionen, Format seit 55: {id, name, entity_id, dienste, device_class}) nachziehen.
+    #  - Lampen (entity_id light.*): immer alle ueblichen Aktionen - fehlende von light.turn_on, light.turn_off, light.toggle
+    #    werden hinten angehaengt (vorhandene bleiben in ihrer Reihenfolge). Entscheidung des Betreibers: auch eine bewusst
+    #    eingeschraenkte Lampe bekommt sie (gespeichert ist nicht, ob eine Aktion abgewaehlt oder nie angehakt war).
+    #  - Rollos (cover.* mit gespeicherter device_class awning/blind/curtain/damper/shade/shutter) OHNE jede Aktion: der neue
+    #    Standard (auf, zu, stopp, umschalten). Bisher hatte cover keinen Standard - eine leere Liste ist der Ausgangszustand,
+    #    nicht eine Entscheidung. Rollos mit mindestens einer Aktion bleiben, wie sie sind (bewusst angehakt).
+    #  - Alles andere (cover ohne/mit anderer Klasse, Tore, Schloesser, andere Domaenen) bleibt unberuehrt; es werden nie
+    #    Aktionen entfernt. Die device_class kommt aus der Freigabe selbst (beim Freigeben aus HA gelesen) - kein Netz noetig.
+    #    Beim Ausfuehren prueft SagaHa ohnehin live gegen HA (Tor/Tuer/Garage nach aktueller device_class fest gesperrt).
+    #  - Nur Eintraege mit "dienste" als Liste; Lampen mit mehr als 13 Diensten (nur kaputte Daten) bleiben (Grenze 16).
+    #    Andere Eintraege (kaputte, Nicht-Objekte) und andere Einstellungen bleiben unveraendert. Ein zweiter Lauf aendert
+    #    nichts (Lampen haben dann alle drei, Rollos mindestens eine Aktion). Ins Log nur Anzahlen.
+    56: """
+DO $mig56$
+DECLARE n_dev integer := 0; n_licht integer := 0; n_rollo integer := 0;
+BEGIN
+  WITH el AS (
+    SELECT r.id, e.x, e.pos,
+      CASE
+        WHEN jsonb_typeof(e.x) = 'object' AND jsonb_typeof(e.x->'dienste') = 'array'
+             AND COALESCE(e.x->>'entity_id', '') ~ '^light\\.[a-z0-9_]+$'
+             AND jsonb_array_length(e.x->'dienste') <= 13
+             AND NOT (e.x->'dienste' @> '["light.turn_on", "light.turn_off", "light.toggle"]'::jsonb)
+          THEN 'licht'
+        WHEN jsonb_typeof(e.x) = 'object' AND jsonb_typeof(e.x->'dienste') = 'array'
+             AND COALESCE(e.x->>'entity_id', '') ~ '^cover\\.[a-z0-9_]+$'
+             AND jsonb_array_length(e.x->'dienste') = 0
+             AND lower(btrim(COALESCE(e.x->>'device_class', ''))) IN ('awning', 'blind', 'curtain', 'damper', 'shade', 'shutter')
+          THEN 'rollo'
+      END AS art
+    FROM raum_device r CROSS JOIN LATERAL jsonb_array_elements(r.einstellungen->'ha_aktionen') WITH ORDINALITY e(x, pos)
+    WHERE jsonb_typeof(r.einstellungen->'ha_aktionen') = 'array'
+  ), neu AS (
+    SELECT el.id, jsonb_agg(CASE el.art
+             WHEN 'licht' THEN el.x || jsonb_build_object('dienste', (el.x->'dienste') || COALESCE(
+               (SELECT jsonb_agg(s.v ORDER BY s.i)
+                FROM jsonb_array_elements('["light.turn_on", "light.turn_off", "light.toggle"]'::jsonb) WITH ORDINALITY s(v, i)
+                WHERE NOT ((el.x->'dienste') @> jsonb_build_array(s.v))), '[]'::jsonb))
+             WHEN 'rollo' THEN el.x || jsonb_build_object('dienste',
+               '["cover.open_cover", "cover.close_cover", "cover.stop_cover", "cover.toggle"]'::jsonb)
+             ELSE el.x END ORDER BY el.pos) AS liste
+    FROM el WHERE el.id IN (SELECT id FROM el WHERE art IS NOT NULL)
+    GROUP BY el.id
+  ), upd AS (
+    UPDATE raum_device r SET einstellungen = r.einstellungen || jsonb_build_object('ha_aktionen', n.liste)
+    FROM neu n WHERE r.id = n.id RETURNING r.id
+  )
+  SELECT (SELECT count(*) FROM upd), (SELECT count(*) FROM el WHERE art = 'licht'), (SELECT count(*) FROM el WHERE art = 'rollo')
+    INTO n_dev, n_licht, n_rollo;
+  IF n_dev > 0 THEN
+    RAISE NOTICE 'Migration 56 (HA-Standard je Geraeteart): % Raumgeraete, % Lampen um an/aus/umschalten ergaenzt, % Rollos ohne Aktion mit Standard',
+      n_dev, n_licht, n_rollo;
+  END IF;
+END
+$mig56$;
+SELECT 1 FROM raum_device LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

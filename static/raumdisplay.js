@@ -167,13 +167,19 @@
       return sel;
     }
     // 3289: eine Freigabe je Geraet (Name einmal), erlaubte Aktionen als Liste; Standard = alle der Domaene (Server: standard),
-    // sensible Geraete (Abdeckungen/Tore, Schloesser, Alarm) ohne Vollzugriff. Einschraenken unter "Erweitert".
+    // sensible Geraete (Fenster und Abdeckungen ohne Klasse, Schloesser, Alarm) ohne Vollzugriff. Einschraenken unter "Erweitert".
     function dienstListe(x) {
       var e = byId(x.entity_id), alle = (e ? e.aktionen : []).slice();
       (x.dienste || []).forEach(function (a) { if (alle.indexOf(a) < 0) alle.push(a); });
       return alle;
     }
-    function sensibel(x) { var e = byId(x.entity_id); return e ? !!e.sensibel : /^(cover|lock|alarm_control_panel)\./.test(x.entity_id); }
+    // ohne Geraeteliste (HA nicht erreichbar): wie raum_ki.sensibel - Rollos, Markisen, Vorhaenge, Klappen sind nicht sensibel
+    function sensibel(x) {
+      var e = byId(x.entity_id);
+      if (e) return !!e.sensibel;
+      if (/^cover\./.test(x.entity_id)) return ['awning', 'blind', 'curtain', 'damper', 'shade', 'shutter'].indexOf(String(x.device_class || '').toLowerCase()) < 0;
+      return /^(lock|alarm_control_panel)\./.test(x.entity_id);
+    }
     function erlaubtText(x) {
       var ds = x.dienste || [], e = byId(x.entity_id);
       if (!ds.length) return T('Keine Aktion erlaubt – unter „Erweitert“ anhaken.');
