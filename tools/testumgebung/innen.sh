@@ -29,6 +29,8 @@ case $RN in
   erwaehnungen.py) REIHE_ENV=(SAGA_MENTION_DELAY=1) ;;
   collab.py)       REIHE_ENV=(COLLAB_MAT_DELAY=0.5 COLLAB_COMPACT_IDLE=3) ;;
   ki_web.py)       REIHE_ENV=(SEARXNG_URL=http://127.0.0.1:18292 SEARXNG_SECRET=umg-nur-test-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
+  # 3299: Schnellsuche im Web - die Reihe startet die SearXNG-Attrappe selbst (HK_FAKESEARX_PORT)
+  browser_schnellsuche_web.js) REIHE_ENV=(SEARXNG_URL=http://127.0.0.1:18292 HK_FAKESEARX_PORT=18292 SEARXNG_SECRET=umg-nur-test-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
   webhooks.py)     REIHE_ENV=(SAGA_WEBHOOK_DEBOUNCE=1 SAGA_WEBHOOK_RETRY_SCALE=0.02) ;;
   # 2.6 (2264, 2505): Registrierungen 40 je IP (die Reihe registriert viele Clients von 127.0.0.1); anonyme Anfragen mit
   # dem Server-Standard (SAGA_OAUTH_ANON_PER_IP 30, SAGA_OAUTH_ANON_PER_NET 100, die Reihe liest saga.oauth)

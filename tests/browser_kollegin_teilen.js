@@ -313,7 +313,9 @@ async function swReady(p) {
     { const K = 'cd'.repeat(16), NX = [['/saga', '/saga'], ['/saga?share=' + K, '/saga?share=' + K], ['/saga?share=' + K.toUpperCase(), '/saga?share=' + K.toUpperCase()],
         ['/saga?share=' + K + '&x=1', '/saga?share=' + K + '&x=1'], ['/saga?share=' + K + '#x', '/'], ['/saga?share=' + K + '\n', '/'], ['/saga?share=' + K.slice(1), '/saga?share=' + K.slice(1)],
         ['//evil.example/saga?share=' + K, '/'], ['/\\evil.example', '/'], ['%2Fsaga?share=' + K, '/'], ['/SAGA', '/'], ['/saga/?share=' + K, '/'],
-        ['https://evil.example/saga?share=' + K, '/'], ['/saga?share=' + K + '%0d%0aX: 1', '/']];
+        ['https://evil.example/saga?share=' + K, '/'], ['/saga?share=' + K + '%0d%0aX: 1', '/'],
+        ['/saga?x=//evil.example', '/'], ['/saga?x=\\\\evil.example', '/'], ['/\t/evil.example', '/'], ['HTTPS://evil.example/saga', '/'],
+        ['/saga\t?share=' + K, '/'], ['/saga?x=%2F%2Fevil.example', '/saga?x=%2F%2Fevil.example']];   // Pruefer 3299: %2F bleibt Query des eigenen Pfads
       const nb = [];
       for (const [v, want] of NX) {
         const r = await ctx3.request.get(BASE + '/login?next=' + encodeURIComponent(v), { maxRedirects: 0 });
