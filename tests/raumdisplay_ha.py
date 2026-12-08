@@ -951,6 +951,40 @@ def licht_raum_3356():
         raum_medien._bereich.clear()
         r, sv = sag(did, "Licht an")
         ok(f"3356 mehr als drei Lichter im Raum: nichts auf einmal geschaltet, KI ({r}, {sv})", r is None and not sv, (r, sv))
+        # --- Pruefer-Zusatz 3356 ---
+        fg_put(A, did, {"ha_aktionen": liste})
+        raum_medien._bereich.clear()
+        n0 = len(CALLS)
+        r, sv = sag(did, "Licht an")
+        t1 = sum(1 for c in CALLS[n0:] if c[1] == "/api/template")
+        n0 = len(CALLS)
+        r, sv = sag(did, "Licht aus")
+        t2 = sum(1 for c in CALLS[n0:] if c[1] == "/api/template")
+        ok(f"P3356 Bereiche zwischengespeichert: erste Anfrage {t1} Template, zweite {t2}", t1 == 1 and t2 == 0, (t1, t2))
+        r, sv = sag(did, "Mach alle Lichter aus")
+        ok(f"P3356 'alle Lichter aus' nicht ueber den Raumweg, nichts geschaltet ({r}, {sv})", not sv, (r, sv))
+        r, sv = sag(did_e, "Mach das Licht im Bad an", "echo")
+        ok(f"P3356 Echo Wohnen, 'Licht im Bad an': nicht das Wohnen-Licht ({r}, {sv})", "light.l3356_wohn:turn_on" not in sv, (r, sv))
+        lst2 = [dict(liste[0], dienste=["light.turn_on"])] + liste[1:]
+        fg_put(A, did, {"ha_aktionen": lst2})
+        r, sv = sag(did, "Licht aus")
+        ok(f"P3356 Spiegellicht nur 'an' freigegeben: 'Licht aus' schaltet nichts teilweise, alter Weg (KI) ({r}, {sv})", r is None and not sv, (r, sv))
+        r, sv = sag(did, "Licht an")
+        ok(f"P3356 ... 'Licht an' geht weiter fuer beide ({sv})", sorted(sv) == ["light.l3356_bad1:turn_on", "light.l3356_bad2:turn_on"], (r, sv))
+        lst3 = [dict(liste[0], dienste=["light.turn_on"]), dict(liste[1], dienste=["light.turn_on"])] + liste[2:]
+        fg_put(A, did, {"ha_aktionen": lst3})
+        r, sv = sag(did, "Licht aus")
+        ok(f"P3356 kein Bad-Licht darf aus: nichts geschaltet ({r}, {sv})", not sv, (r, sv))
+        fg_put(A, did, {"ha_aktionen": liste})
+        s_, d2_, _ = ha_put(A, {"token": TOK_USER})
+        raum_medien._bereich.clear()
+        raum_medien._bereich_aus.clear()
+        r, sv = sag(did, "Licht an")
+        ok(f"P3356 Token ohne Admin: Bereiche unbekannt -> bisheriger Weg, nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        r, sv = sag(did, "Mach die Stehlampe an")
+        ok(f"P3356 Token ohne Admin: genannter Name geht weiter ({sv})", sv == ["light.l3356_wohn:turn_on"], (r, sv))
+        ha_put(A, {"token": TOK_ADMIN})
+        raum_medien._bereich_aus.clear()
     finally:
         raum_ki.HA = ha_orig
         ha_put(A, {"token": TOK_USER})
@@ -959,7 +993,7 @@ def licht_raum_3356():
         BEREICHE.clear()
         reset_states()
         with connect() as c, c:
-            c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3356'", (A,))
+            c.execute("DELETE FROM raum_device WHERE uid=? AND (name LIKE '%-3356' OR id=?)", (A, did_o))
 
 
 def rcall(m, p, tok, body=None):

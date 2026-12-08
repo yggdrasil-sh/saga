@@ -32,6 +32,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Geräts entspricht, ohne Rückfrage und ohne KI. Mit genanntem Namen („Stehlampe an“) gilt wie bisher dieser. Gibt es im Raum kein
   freigegebenes Licht, hat das Gerät keinen Raum, sind die Bereiche unbekannt oder sind es mehr als drei Lichter, bleibt es beim
   bisherigen Verhalten. Tore und Rollos, gesperrte Domänen und die Regeln für Richtung und Verneinung sind unverändert.
+  Darf eines der Lichter im Raum in dieser Richtung nicht geschaltet werden (nur „an“ freigegeben), schaltet der Raumweg nichts
+  teilweise, sondern es gilt das bisherige Verhalten.
 - **Lautstärke per Sprache auf einen Wert (3344):** „Lautstärke auf 40 Prozent“, „Lautstärke 40“, „Lautstärke auf Stufe 4“
   (Zahl bis 10 = Stufe mal 10 %), „mach leiser auf 30 %“ und Zahlwörter („vierzig Prozent“, „Stufe vier“) setzen die Lautstärke des
   spielenden Players ohne KI (Schnellweg, de und en; Werte über 100 werden begrenzt, nachts beim eigenen Lautsprecher auf den

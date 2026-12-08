@@ -2526,7 +2526,7 @@ def _licht_im_raum(dev, akt, absicht, st):
     """3356: "Licht an/aus" ohne Raumangabe -> alle freigegebenen Lichter (light.*) dieses Displays, deren HA-Bereich genau dem Raum
     des Geraets entspricht (raum_medien.im_raum: exakt, ohne Raten). -> (sagen, werkzeug, ergebnis) oder None = wie bisher
     (ha_finden): Ziel nennt mehr als Licht, Geraet ohne Raum, Bereiche unbekannt, kein Licht im Raum, Richtung dort nicht
-    freigegeben, mehr als LICHT_RAUM_MAX Lichter im Raum."""
+    freigegeben (auch nur bei einem der Lichter: nie teilweise), mehr als LICHT_RAUM_MAX Lichter im Raum."""
     zw = _ha_woerter(absicht["ziel"])
     if not zw or any(w not in _LICHT_WORT for w in zw) or MEDIEN is None or not hasattr(MEDIEN, "im_raum"):
         return None
@@ -2542,8 +2542,9 @@ def _licht_im_raum(dev, akt, absicht, st):
     for p in im:
         mine = [x for x in akt if x["entity_id"] == p["entity_id"]]
         x = next((y for y in mine if y["dienst"] == f"light.{svc}"), None) or next((y for y in mine if y["dienst"] == "light.toggle"), None)
-        if x is not None:
-            ziele.append(x)
+        if x is None:
+            return None                         # ein Licht im Raum darf in dieser Richtung nicht geschaltet werden: nie teilweise
+        ziele.append(x)
     if not ziele or len(ziele) + sum(1 for k in st.get("karten", ()) if k.get("art") == "aktion") > LICHT_RAUM_MAX:
         return None
     res = None
