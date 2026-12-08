@@ -24,6 +24,11 @@ Sperre fuer alle anderen Verbindungen (reserviert, ueber netguard.reserviert_set
 bekannten Sprachports (Stand des Abgleichs + echo_geraet) auf den gepinnten Adressen und den IP-Eintraegen von echo_hosts
 sind fuer jede andere Verbindung ueber netguard gesperrt (Kalender, Immich, HA, Nextcloud, Webhooks ...), auch mit
 allow_private_hosts oder allowed_hosts. Bewusst nicht der ganze Host: auf demselben Host (Docker) laufen oft HA & Co.
+Alle Adressen eines Hosts (Nachtrag): Eintraege in Normalform (Kleinschreibung, v6 kurz in [], Zonen-Index weg, IPv4-in-IPv6 =
+dieselbe v4-Adresse); die Sperre gilt fuer jede Schreibweise. Ein NAME (Eintrag oder Host der Controller-Adresse) sperrt alle
+seine A- und AAAA-Adressen (Hintergrund-Aufloesung, Cache 5 min, Fehler -> letzter Stand); eine IP-Adresse deckt nur sich
+selbst ab, die andere Adresse desselben Geraets traegt man zusaetzlich ein. Keine Netzbereiche (CIDR): ein /64 sperrt den
+Controller-Port im ganzen Netz und gaebe als Freigabe zu viel her.
 Entzogene Freigabe: HTTP und Ereignisse sofort, Sprachverbindungen beim naechsten Abgleich (echo_sprache._planen).
 Uebergang (uebernahme, einmal beim Start, Merker echo_hosts_eigen): eine gespeicherte interne Controller-Adresse kommt als
 "host:port" nach echo_hosts (damit das Update den Dot nicht abschaltet); genau dieser Eintrag "host:port" verschwindet aus
@@ -88,42 +93,63 @@ def eingerichtet(c=None):
 
 # --- Netz --------------------------------------------------------------------------------------------------------------
 FREIGABE = "echo_hosts"             # auth.DEFAULTS: eigene Freigabe-Liste des Controllers (Komma-Liste wie allowed_hosts)
-_V6_RX = re.compile(r"\[([0-9a-f:.]+)\](?::([0-9]{1,5}))?")
-_HOST_RX = re.compile(r"[a-z0-9.-]{1,253}(:[0-9]{1,5})?")
+_V6_RX = re.compile(r"\[([0-9a-f:.]+)(?:%[a-z0-9_.-]+)?\](?::([0-9]{1,5}))?")
+
+
+def _eintrag(e):
+    """Ein Eintrag der Freigabe-Liste in Normalform oder None (ungueltig). Erlaubt: host, host:port, v4, v6 mit oder ohne [],
+    mit oder ohne :port, Gross-/Kleinschreibung, Kurz-/Langform von v6, Zonen-Index (%eth0, wird verworfen), IPv4-in-IPv6
+    (::ffff:192.0.2.5 -> 192.0.2.5: dieselbe Adresse, derselbe Eintrag)."""
+    e = e.strip().lower()
+    h, port = e, ""
+    m = _V6_RX.fullmatch(e)
+    if m:
+        h, port = m.group(1), m.group(2) or ""
+    elif e.count(":") > 1:                                  # v6 ohne []: nie mit Port
+        pass
+    elif e.count(":") == 1:
+        h, port = e.split(":")
+        if not port.isdigit() or len(port) > 5:
+            return None
+    if ":" in h:
+        try:
+            a = ipaddress.IPv6Address(h.split("%")[0])
+        except ValueError:
+            return None
+        h = str(a.ipv4_mapped) if a.ipv4_mapped else f"[{a}]"
+    elif not re.fullmatch(r"[a-z0-9.-]{1,253}", h):
+        return None
+    return h + (f":{port}" if port else "")
 
 
 def freigaben_text(roh):
-    """Eingabe des Admin-Felds -> (normalisierte Komma-Liste, ungueltige Eintraege). Erlaubt: host, host:port, [v6],
-    [v6]:port (Kleinschreibung)."""
+    """Eingabe des Admin-Felds -> (normalisierte Komma-Liste, ungueltige Eintraege)."""
     gut, schlecht = [], []
     for e in re.split(r"[,\s]+", (roh or "").lower()):
         if not e:
             continue
-        m = _V6_RX.fullmatch(e)
-        if m:
-            try:
-                a = ipaddress.IPv6Address(m.group(1))
-            except ValueError:
-                schlecht.append(e)
-                continue
-            e = f"[{a}]" + (f":{m.group(2)}" if m.group(2) else "")
-        elif not _HOST_RX.fullmatch(e):
+        n = _eintrag(e)
+        if n is None:
             schlecht.append(e)
-            continue
-        if e not in gut:
-            gut.append(e)
+        elif n not in gut:
+            gut.append(n)
     return ", ".join(gut), schlecht
 
 
 def freigaben(text=None):
-    """Eintraege von echo_hosts (oder des uebergebenen Texts) als Menge."""
+    """Eintraege von echo_hosts (oder des uebergebenen Texts) als Menge (Normalform; auch aeltere Eintraege in
+    anderer Schreibweise, z. B. ein gemapptes v6, gelten als dieselbe Adresse)."""
     t = auth.settings().get(FREIGABE) if text is None else text
-    return {e.strip() for e in re.split(r"[,\s]+", (t or "").lower()) if e.strip()}
+    out = set()
+    for e in re.split(r"[,\s]+", (t or "").lower()):
+        if e.strip():
+            out.add(_eintrag(e) or e.strip())
+    return out
 
 
 def _schluessel(host, port):
     """Formen von Host und host:port, wie sie in echo_hosts stehen koennen."""
-    h = f"[{host}]" if ":" in host else host
+    h = _eintrag(f"[{host}]" if ":" in str(host) else str(host)) or str(host)
     return h, f"{h}:{port}"
 
 
@@ -187,15 +213,92 @@ def _sprachports():
     return {p for p in ports if isinstance(p, int)} | _esp_db["ports"]
 
 
+def _eintrag_host(e):
+    """Host-Teil eines (normalisierten) Eintrags ohne [] und Port."""
+    m = _V6_RX.fullmatch(e)
+    return m.group(1) if m else e.rsplit(":", 1)[0] if e.count(":") == 1 else e
+
+
 def _ip_eintraege(liste):
     """IP-Literale aus echo_hosts (host bzw. [v6] mit oder ohne Port) - weitere Adressen desselben Controllers."""
-    out = []
-    for e in liste:
-        m = _V6_RX.fullmatch(e)
-        h = m.group(1) if m else e.rsplit(":", 1)[0] if e.count(":") == 1 else e
-        if netguard.ip_formen(h):
-            out.append(h)
+    return [h for h in (_eintrag_host(e) for e in liste) if netguard.ip_formen(h)]
+
+
+# Namen (Eintraege von echo_hosts und Host der Controller-Adresse): ALLE A- und AAAA-Adressen sind fuer die Sperre
+# mit reserviert, damit ein Controller mit v4 und v6 mit einem Namen abgedeckt ist. Aufgeloest wird nie im Pfad einer
+# Verbindung, sondern im Hintergrund (DNS_TTL_S, bei Fehler nach DNS_FEHLER_S neu); Fehler -> letzter Stand bleibt (nie
+# weniger gesperrt als vorher). Das gilt nur fuer die Sperre - verbinden darf der Controller-Client weiter nur an die
+# beim Speichern gepinnten Adressen (DNS-Rebinding).
+DNS_TTL_S, DNS_FEHLER_S = 300.0, 60.0
+_dns = {"ips": {}, "neu": {}, "lauf": set()}               # Name -> Menge IPs | Name -> naechster Versuch | in Arbeit
+_dns_lock = threading.Lock()
+
+
+def _aufloesen(name):
+    """Alle Adressen eines Namens (v4 und v6) als Menge; OSError bei Fehler (ueberschreibbar im Test)."""
+    return {i[4][0] for i in netguard.resolve(name, None, 3.0)}
+
+
+def namen_auffrischen(namen):
+    """Namen jetzt aufloesen (Hintergrund-Thread oder Test). Fehler: letzter Stand bleibt, Neuversuch spaeter."""
+    for n in namen:
+        try:
+            ips = set(_aufloesen(n))
+            dauer = DNS_TTL_S
+        except Exception:  # noqa: BLE001 - OSError, Zeitlimit, Sandbox
+            ips, dauer = None, DNS_FEHLER_S
+        with _dns_lock:
+            if ips:
+                _dns["ips"][n] = ips
+            _dns["neu"][n] = time.monotonic() + dauer
+            _dns["lauf"].discard(n)
+
+
+def _namen_ips(namen):
+    """Bekannte Adressen der Namen (nur Stand, ohne DNS im Aufrufer); veraltete werden im Hintergrund erneuert."""
+    jetzt = time.monotonic()
+    faellig = []
+    with _dns_lock:
+        for n in namen:
+            if _dns["neu"].get(n, 0) <= jetzt and n not in _dns["lauf"]:
+                _dns["lauf"].add(n)
+                faellig.append(n)
+        out = set().union(*(_dns["ips"].get(n, ()) for n in namen)) if namen else set()
+    if faellig:
+        threading.Thread(target=namen_auffrischen, args=(faellig,), daemon=True, name="echo-dns").start()
     return out
+
+
+def namen_von(liste, c=None):
+    """Namen (keine IP-Literale) aus der Freigabe-Liste und dem Host der Controller-Adresse."""
+    hs = [_eintrag_host(e) for e in liste]
+    if c and c.get("url"):
+        try:
+            hs.append(raum_ha.url_zerlegen(c["url"])[2])
+        except raum_ha.HaFehler:
+            pass
+    return sorted({h for h in hs if h and not netguard.ip_formen(h)})
+
+
+def namen_stand(c=None):
+    """Fuer die Admin-Anzeige: [(Name, [Adressen])] der Namen aus Liste und Controller-Adresse - nur der bekannte Stand
+    (kein DNS beim Anzeigen); noch nicht aufgeloest = leere Liste."""
+    c = cfg() if c is None else c
+    try:
+        namen = namen_von(freigaben(), c)
+    except Exception:  # noqa: BLE001 - Anzeige bleibt benutzbar
+        return []
+    _namen_ips(namen)
+    with _dns_lock:
+        return [(n, sorted(_dns["ips"].get(n, ()))) for n in namen]
+
+
+def adressen_von(name):
+    """Fuer die Admin-Anzeige: Adressen, die ein Name ergibt (v4 und v6), sortiert; leer bei Fehler."""
+    try:
+        return sorted(_aufloesen(name))
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def reserviert(ip, port):
@@ -211,7 +314,7 @@ def reserviert(ip, port):
     if not c.get("url"):
         return False
     ips = set()
-    for p in list(c.get("pinned") or ()) + _ip_eintraege(hs):
+    for p in list(c.get("pinned") or ()) + _ip_eintraege(hs) + sorted(_namen_ips(namen_von(hs, c))):
         ips |= netguard.ip_formen(p)
     if not ips or not (netguard.ip_formen(ip) & ips):
         return False
@@ -660,7 +763,7 @@ def admin_ansicht():
     st["meldung"] = meldung(EchoFehler(f["grund"], f.get("status"), f.get("code") or "")) if f else ""
     return {"url": c.get("url") or "", "konto": c.get("konto") or "", "hat_passwort": bool(c.get("passwort")),
             "pinned": list(c.get("pinned") or []), "ton_basis": c.get("ton_basis") or "", "ton_basis_std": basis_ton({}),
-            "hosts": auth.settings().get(FREIGABE) or "",
+            "hosts": auth.settings().get(FREIGABE) or "", "namen": namen_stand(c),
             "eingerichtet": eingerichtet(c), "stand": st}
 
 
@@ -695,6 +798,8 @@ def admin_speichern(url, konto, passwort, loeschen=False, ton_basis="", hosts=No
         auth.save_setting(FREIGABE, hosts)
     auth.save_setting(KEY, v, clear=clear)
     reset()
+    with contextlib.suppress(Exception):                    # Anzeige und Sperre kennen die Adressen der Namen sofort
+        namen_auffrischen(namen_von(freigaben(), v))
     return verschoben
 
 

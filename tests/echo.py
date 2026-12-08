@@ -416,6 +416,55 @@ def part_sperre(did1):
     hosts("", False)
 
 
+def part_adressen():
+    """Sperre erfasst alle Schreibweisen und Adressen eines Hosts (nur Dokumentationsbereiche 192.0.2.0/24, 2001:db8::/32):
+    gemapptes v4, v6 in Kurz-/Langform und Grossschreibung, Zonen-Index, Port, Name mit v4 und v6 (Aufloesung per Attrappe),
+    DNS-Fehler (letzter Stand bleibt), Name ohne v6 deckt ein v6 nicht ab (bekannte Grenze)."""
+    alt = auth.settings(fresh=True).get(echo.FREIGABE) or ""
+    alt_aufl = echo._aufloesen
+    try:
+        t, schlecht = echo.freigaben_text("[2001:DB8::1]:8768, 2001:0db8:0:0:0:0:0:2, [fe80::1%eth0], ::FFFF:192.0.2.5, "
+                                          "192.0.2.6:8768, Ctrl.Example, [::ffff:192.0.2.7]:8768, bad host!, 1.2.3.4:x")
+        ok(f"freigaben_text: Normalform ({t!r}; {schlecht})",
+           t == "[2001:db8::1]:8768, [2001:db8::2], [fe80::1], 192.0.2.5, 192.0.2.6:8768, ctrl.example, 192.0.2.7:8768, bad"
+           and schlecht == ["host!", "1.2.3.4:x"], (t, schlecht))
+        ok("admin_frei: gemapptes v6 und v4 sind dieselbe Adresse",
+           echo.admin_frei("::ffff:192.0.2.5", 8768, {"192.0.2.5"}) and echo.admin_frei("192.0.2.5", 8768, echo.freigaben("[::ffff:192.0.2.5]")))
+        ok("admin_frei: v6 Lang-/Kurzform und Port", echo.admin_frei("2001:0db8::1", 8768, {"[2001:db8::1]:8768"})
+           and not echo.admin_frei("2001:db8::1", 8769, {"[2001:db8::1]:8768"}))
+        ehosts("[::ffff:192.0.2.5], 2001:0DB8:0:0:0:0:0:1")
+        ok("reserviert: Eintrag gemapptes v4 sperrt v4 und gemappte Form, nur auf dem Controller-Port",
+           echo.reserviert("192.0.2.5", FPORT) and echo.reserviert("::ffff:192.0.2.5", FPORT) and not echo.reserviert("192.0.2.5", FPORT + 7))
+        ok("reserviert: v6 in Langform/Grossschreibung gespeichert sperrt die Kurzform",
+           echo.reserviert("2001:db8::1", FPORT) and echo.reserviert("2001:DB8:0::1%eth0", FPORT) and not echo.reserviert("2001:db8::3", FPORT))
+        # Name mit v4 und v6 (Attrappe statt DNS)
+        echo._dns.update({"ips": {}, "neu": {}, "lauf": set()})
+        echo._aufloesen = lambda n: {"192.0.2.9", "2001:db8::9"} if n == "ctrl.example" else {"192.0.2.20"}
+        ehosts("ctrl.example:8768")
+        echo.reserviert("192.0.2.9", FPORT)                  # loest die Aufloesung im Hintergrund aus
+        warte(lambda: echo.reserviert("192.0.2.9", FPORT) or None, 5)
+        ok("Name in der Liste: v4 und v6 sind gesperrt", echo.reserviert("192.0.2.9", FPORT) and echo.reserviert("2001:db8::9", FPORT)
+           and not echo.reserviert("192.0.2.10", FPORT))
+        ok("Admin-Anzeige: Name mit seinen Adressen", ("ctrl.example", ["192.0.2.9", "2001:db8::9"]) in echo.namen_stand(), echo.namen_stand())
+        ok("Admin-Anzeige: in admin_ansicht", ("ctrl.example", ["192.0.2.9", "2001:db8::9"]) in echo.admin_ansicht()["namen"])
+
+        def kaputt(n):
+            raise OSError("dns weg")
+        echo._aufloesen = kaputt
+        echo._dns["neu"]["ctrl.example"] = 0.0
+        echo.namen_auffrischen(["ctrl.example"])
+        ok("DNS weg: letzter Stand bleibt gesperrt, Neuversuch erst spaeter",
+           echo.reserviert("2001:db8::9", FPORT) and echo._dns["neu"]["ctrl.example"] > time.monotonic())
+        echo._aufloesen = lambda n: {"192.0.2.9"}            # Name loest nur noch v4: die alte v6 faellt nach der Erneuerung weg
+        echo.namen_auffrischen(["ctrl.example"])
+        ok("Name nur v4: ein anderes v6 des Hosts ist NICHT erfasst (Grenze, im Admin-Hinweis genannt)",
+           echo.reserviert("192.0.2.9", FPORT) and not echo.reserviert("2001:db8::7", FPORT))
+    finally:
+        echo._aufloesen = alt_aufl
+        echo._dns.update({"ips": {}, "neu": {}, "lauf": set()})
+        ehosts(alt)
+
+
 def part_entzug(did1):
     """Server: Freigabe entzogen -> Abgleich netz_gesperrt (Meldung mit Ort der Freigabe), Sprachverbindung getrennt; wieder
     freigegeben -> verbunden."""
@@ -1235,6 +1284,7 @@ def main():
         part_verwalten(did1, did2)
         part_sprache(did1, did2)
         part_sperre(did1)
+        part_adressen()
         part_timer(did1)
         part_timer_speicher()
         time.sleep(max(0.0, ERSTE_RUNDE[0] + 61 - time.monotonic()))   # sonst waere die 11. Runde von D1 in einer Minute gebremst

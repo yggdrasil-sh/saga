@@ -20,6 +20,13 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Echo-Dots: Controller-Sperre erfasst alle Adressen eines Hosts:** Die Sperre für Benutzer-Verbindungen (Kalender,
+  Webhooks, Home Assistant …) zum Controller galt bisher nur für die eingetragene Schreibweise. Jetzt gelten Einträge
+  in Normalform: Groß-/Kleinschreibung, kurze und lange IPv6-Schreibweise, `[v6]` mit oder ohne Port, Zonen-Index und
+  IPv4-in-IPv6 (`::ffff:192.0.2.5` ist `192.0.2.5`) sind dieselbe Adresse. Ein Name (in der Liste oder als Adresse des
+  Controllers) sperrt alle seine IPv4- und IPv6-Adressen; Saga löst ihn im Hintergrund auf (Cache 5 Minuten, bei DNS-Fehler
+  bleibt der letzte Stand). Im Admin steht unter dem Feld, welche Adressen ein Name ergibt. Eine IP-Adresse deckt nur sich
+  selbst ab: die zweite Adresse desselben Geräts zusätzlich eintragen. Ältere Einträge bleiben gültig.
 - **Raumdisplay: Design per Sprache (3236):** „Aktiviere das Design Sayuri“ wechselt jetzt ohne KI das Design des
   Displays (bisher ging der Satz an die KI, die dafür kein Werkzeug hatte). „Nimm wieder das alte Design“ bzw.
   „Vorheriges Design“ stellt das zuletzt benutzte wieder her; Saga merkt es beim Display (`theme_vorher`), auch wenn auf
