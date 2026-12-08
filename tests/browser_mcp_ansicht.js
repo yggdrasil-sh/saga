@@ -1,22 +1,29 @@
 // MCP-Nachrunde (2.5, mcp2): eine per MCP (create_database views / update_database_schema add_views) angelegte Ansicht
 // mit Filter und Sortierung zeigt das Web richtig an - Zaehler, Filter-Chip, Sortier-Chip und die Filterzeile
 // (Eigenschaft, Operator, Wert) wie bei einer im Web angelegten Ansicht. Nur Lesen: das Oeffnen speichert nichts.
+// Das Anlegen des API-Tokens verlangt eine frische Bestaetigung (sec_at, 5 Minuten): mit SAGA_USER/SAGA_PASS (Testumgebung) meldet sich
+// der Test selbst an und bestaetigt per Passwort (3299), sonst gilt CK mit sec_at.
 // Lokal: HK_TEST_BASE=http://127.0.0.1:8099 CK=<Cookie hk-test-a mit sec_at> node tests/browser_mcp_ansicht.js
 'use strict';
 const PW = require(process.env.PLAYWRIGHT || 'playwright');
-const BASE = process.env.HK_TEST_BASE, CK = process.env.CK;
-if (!BASE || !CK) { console.error('HK_TEST_BASE, CK setzen'); process.exit(2); }
+const BASE = process.env.HK_TEST_BASE, CK = process.env.CK, USER = process.env.SAGA_USER, PASS = process.env.SAGA_PASS;
+if (!BASE || (!CK && !(USER && PASS))) { console.error('HK_TEST_BASE, CK setzen'); process.exit(2); }
 const res = []; function ok(n, c, i) { res.push(!!c); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' -> ' + JSON.stringify(i))); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const br = await PW.chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   const ctx = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
-  await ctx.addCookies([{ name: 'saga', value: CK, domain: new URL(BASE).hostname, path: '/' }]);
+  if (!(USER && PASS)) await ctx.addCookies([{ name: 'saga', value: CK, domain: new URL(BASE).hostname, path: '/' }]);
   const p = await ctx.newPage(); const errs = [], patches = [];
   p.on('pageerror', (e) => errs.push(e.message));
+  if (USER && PASS) {
+    await p.goto(BASE + '/login'); await p.fill('input[name=username]', USER); await p.fill('input[name=password]', PASS);
+    await Promise.all([p.waitForNavigation(), p.press('input[name=password]', 'Enter')]);
+  }
   await p.goto(BASE + '/notes'); await sleep(400);
   const api = (m, u, b) => p.evaluate(([m, u, b]) => HK.api(m, u, b), [m, u, b]);
+  if (USER && PASS) await api('POST', '/api/account/security/confirm', { secret: PASS });
   const tok = (await api('POST', '/api/account/api-tokens', { name: 'MCP Ansicht Browser', scopes: ['mcp', 'write:pages', 'write:db'] })).token;
   let n = 0;
   const tool = async (name, args) => {
