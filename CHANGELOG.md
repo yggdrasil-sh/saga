@@ -1759,6 +1759,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Doku
 
+- **README (Deutsch, Español): Hinweis auf die Datei NOTICE (Piper-Ersatzstimme der Echo-Dots)** wie im englischen README.
 - **Messwerkzeug für Anrufe mit 10+ Teilnehmern** (2263-2, nur für Entwickler): `gjallarhorn horn-bot` (Test-Teilnehmer mit
   echtem Saga-Token, Wege UDP/TCP/Tunnel, Frame-E2E saga-horn/v1, Sprechmuster) und `tools/perf/horn_last.py` (Konten,
   Gruppe bis 50, Anruf über die echte Kette nginx → saga-media → Knoten, Kommen/Gehen, CPU/RSS je Dienst, Signal-Zähler,

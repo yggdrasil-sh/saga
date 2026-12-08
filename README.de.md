@@ -205,3 +205,5 @@ Diagramme mit [Mermaid](https://mermaid.js.org) (MIT, `static/vendor/mermaid/LIC
 [Tiptap](https://tiptap.dev), [ProseMirror](https://prosemirror.net) und [Yjs](https://yjs.dev) mit (alle MIT,
 `static/vendor/tiptap/licenses`, reproduzierbar gebaut aus `tools/vendor-tiptap`). Dienst-Symbole von [selfh.st/icons](https://selfh.st/icons). Die Titelbild-Galerie (`static/covers`) enthält
 gemeinfreie Werke aus [The Met Open Access](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access) (CC0 1.0).
+
+Die lokale Ersatzstimme für Echo-Dots (Piper, GPL-3.0 mit espeak-ng; die Stimme ist CC0 und wird bei Bedarf heruntergeladen) steht in [NOTICE](NOTICE).

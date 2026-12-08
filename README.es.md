@@ -214,3 +214,5 @@ incluidos tienen sus propias licencias (`static/vendor/editorjs/licenses`). Fór
 compilados de forma reproducible desde `tools/vendor-tiptap`). Iconos de servicios de
 [selfh.st/icons](https://selfh.st/icons). La galería de portadas (`static/covers`) contiene obras de
 dominio público de [The Met Open Access](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access) (CC0 1.0).
+
+La voz local de reserva para los Echo Dots (Piper, GPL-3.0 con espeak-ng; la voz es CC0 y se descarga bajo demanda) figura en [NOTICE](NOTICE).
