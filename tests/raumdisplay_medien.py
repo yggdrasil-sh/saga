@@ -627,7 +627,8 @@ def run():
     s, d, _ = sprich(dtok, "Mach das Licht in der Küche an")
     ok("Licht an daneben unveraendert (Schnellweg HA)", s == 200 and d.get("sagen") == "Das Licht in der Küche ist an." and len(services(n0)) == 1, (s, d))
     s, d, _ = sprich(dtok, "Zurück auf Hell")
-    ok("Theme-Satz 'Zurück auf Hell' unveraendert", s == 200 and d.get("schnellweg") is True and "Theme" in d.get("sagen", ""), (s, d))
+    # Bugs-DB 3307: seit 3236 heisst die Antwort "Design Hell ist schon an." (Design statt Theme)
+    ok("Theme-Satz 'Zurück auf Hell' unveraendert", s == 200 and d.get("schnellweg") is True and "Design" in d.get("sagen", ""), (s, d))
 
     # Zielwahl bei mehreren: Raum per HA-Bereich (Admin-Token) bzw. Name (Benutzer-Token), sonst Rueckfrage
     freig = {"ha_anzeigen": [{"name": "Küche Lautsprecher", "entity_id": "media_player.k_laut"},
