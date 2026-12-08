@@ -276,6 +276,9 @@ _TOR_ANFANG = ("torantrieb", "torsteuer", "tormotor", "toroeffn")
 
 
 def _tor_wort(w):
+    w = re.sub(r"\d+$", "", w)                       # "Tor1", "Hoftor2"
+    if w.endswith(("store", "stores", "storen")):    # Raffstore, Storen, Lamellenstoren, Restore: kein Tor
+        return False
     if w in ("gate", "gates") or w.startswith(_TOR_ANFANG):
         return True
     for c in (w, w[:-1] if w.endswith(("e", "s")) else w, w[:-2] if w.endswith("en") else w):
@@ -344,7 +347,8 @@ SENSIBEL_DOMAENEN = frozenset({"cover", "lock", "alarm_control_panel"})
 # 3289 Nachtrag (Standard je device_class): Abdeckungen mit diesen Klassen sind nicht sensibel (Rollos, Markisen, Vorhaenge,
 # Lueftungsklappen - Standard wie bei Lampen). Sensibel (nie Standard, jede Aktion bewusst anhaken) sind window, Tore und
 # Tueren (garage, gate, door - dazu zusaetzlich die Freischaltung tor_ok, s. gesperrt) und cover ohne oder mit unbekannter
-# device_class (koennte ein Tor sein; mit Namen wie Tor/Garage bleibt es fest gesperrt).
+# device_class (koennte ein Tor sein; mit Namen wie Tor/Garage ist es wie ein Tor anhakbar, mit Schloss/Alarm
+# im Namen fest gesperrt).
 COVER_NORMAL = frozenset({"awning", "blind", "curtain", "damper", "shade", "shutter"})
 
 

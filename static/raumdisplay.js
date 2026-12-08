@@ -212,7 +212,9 @@
         c.checked = (x.dienste || []).indexOf(a) >= 0; l.htmlFor = c.id;
         c.addEventListener('change', function () {
           x.dienste = alle.filter(function (b) { var k = g.querySelector('input[value="' + b + '"]'); return k && k.checked; });
-          x.tor_ok = torKlasse(x) && x.dienste.length > 0;     // nur der Haken der Person schaltet ein Tor frei
+          // nur der Haken der Person schaltet ein Tor frei; bei Abdeckungen immer mitsenden (der Server entscheidet nach HA-Stand und
+          // Freigabe-Namen, ob es ein Tor ist, und verwirft das Flag sonst)
+          x.tor_ok = (torKlasse(x) || /^cover\./.test(x.entity_id)) && x.dienste.length > 0;
           sub.textContent = x.entity_id + ' · ' + erlaubtText(x);
           sub.classList.toggle('hk-rd-warn', !x.dienste.length);
         });

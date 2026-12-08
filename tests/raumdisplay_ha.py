@@ -598,6 +598,7 @@ def run():
     freigabe_3289(did)
     tor_freigabe()
     tor_name_freigabe()
+    tor_pruefer_zusatz()
 
     # --- Pinning ---
     with connect() as c, c:
@@ -1566,6 +1567,53 @@ def tor_name_freigabe():
     finally:
         for e in list(tore) + list(normal) + ["cover.h1", "cover.h2", "cover.h3", "cover.s1", "cover.neu", "cover.rolltor"]:
             STATES.pop(e, None)
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE id=?", (did,))
+
+
+def tor_pruefer_zusatz():
+    """Pruefer 3289 Abendlauf: Umbenennen in HA nach der Freigabe (live geprueft), Fehltreffer Raffstore/Storen."""
+    from saga import raum, raum_ha, raum_ki
+    ha = raum_ha.SagaHa()
+    did, dtok = raum.anlegen(A, "Tor-Pruefer", "Flur")
+    STATES["cover.r1"] = st("cover.r1", "closed", friendly_name="Rollladen")
+    try:
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Rollo", "entity_id": "cover.r1", "dienste": ["cover.open_cover"]}]})
+        ok("Pruefer: harmloses cover ohne Klasse mit Aktion gespeichert, ohne tor_ok", s == 200 and "tor_ok" not in d["ha_aktionen"][0], (s, d))
+        E = {"name": "Rollo", "entity_id": "cover.r1", "dienst": "cover.open_cover", "device_class": ""}
+        n0 = len(CALLS)
+        ok("Pruefer: vor dem Umbenennen schaltet es", ha.aktion(A, dict(E)) == {"ok": True} and len(services(n0)) == 1)
+        STATES["cover.r1"] = st("cover.r1", "closed", friendly_name="Garagentor")
+        n0 = len(CALLS)
+        r1 = ha.aktion(A, dict(E))
+        r2 = ha.aktion(A, dict(E, tor_ok=True))           # Flag nur im Eintrag, nicht gespeichert
+        ok("Pruefer: nach Umbenennen in HA zu 'Garagentor' schaltet nichts mehr (live, auch mit Flag nur im Eintrag)",
+           r1.get("ok") is False and r2.get("ok") is False and not services(n0), (r1, r2))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Rollo", "entity_id": "cover.r1", "dienste": ["cover.open_cover"]}]})
+        ok("Pruefer: erneutes Speichern ohne Haken nach dem Umbenennen -> 400 tor_haken", s == 400 and d.get("grund") == "tor_haken", (s, d))
+        for n in ("Raffstore Wohnzimmer", "Storen Süd", "Lamellenstoren", "Store", "Restore", "Raffstoren", "Raffstores"):
+            ok(f"Pruefer: {n!r} ist kein Tor", raum_ki.tor_art("cover.x", n) is None, raum_ki.tor_art("cover.x", n))
+        STATES["cover.r2"] = st("cover.r2", "closed", friendly_name="Raffstore Wohnzimmer", device_class="blind")
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Raffstore", "entity_id": "cover.r2", "dienste": ["cover.open_cover"]}]})
+        ok("Pruefer: Raffstore (Klasse blind) bleibt freigebbar", s == 200, (s, d))
+        # Gegentest: dasselbe war auf dem alten Stand frei (nur Haustor/Tor-Namen sperrten) und ist es wieder
+        n0 = len(CALLS)
+        ok("Pruefer: Raffstore (blind) schaltet", ha.aktion(A, {"name": "Raffstore", "entity_id": "cover.r2", "dienst": "cover.open_cover",
+                                                              "device_class": "blind"}) == {"ok": True} and len(services(n0)) == 1)
+        for n in ("Tor1", "Hoftor2", "Haustor", "Tor 3"):
+            ok(f"Pruefer: {n!r} ist ein Tor (Ziffern am Ende)", raum_ki.tor_art("cover.x", n) == "tor", raum_ki.tor_art("cover.x", n))
+        for n in ("Motor1", "Sensor2"):
+            ok(f"Pruefer: {n!r} ist kein Tor", raum_ki.tor_art("cover.x", n) is None, raum_ki.tor_art("cover.x", n))
+        # Freigabe-Name allein klingt nach Tor: Flag aus dem Dialog (auch bei nicht erkanntem Tor) genuegt, Speichern klappt
+        STATES["cover.r3"] = st("cover.r3", "closed", friendly_name="Cover 3")
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Garagentor", "entity_id": "cover.r3", "dienste": ["cover.open_cover"], "tor_ok": True}]})
+        ok("Pruefer: Freigabe-Name 'Garagentor' mit Haken aus dem Dialog speicherbar", s == 200 and d["ha_aktionen"][0].get("tor_ok") is True, (s, d))
+        s, d, _ = fg_put(A, did, {"ha_aktionen": [{"name": "Rollo", "entity_id": "cover.r3", "dienste": ["cover.open_cover"], "tor_ok": True}]})
+        ok("Pruefer: kein Tor-Name, Flag aus dem Dialog wird verworfen", s == 200 and "tor_ok" not in d["ha_aktionen"][0], (s, d))
+    finally:
+        STATES.pop("cover.r1", None)
+        STATES.pop("cover.r2", None)
+        STATES.pop("cover.r3", None)
         with connect() as c, c:
             c.execute("DELETE FROM raum_device WHERE id=?", (did,))
 
