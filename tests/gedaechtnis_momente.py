@@ -198,8 +198,9 @@ def part_verdichten():
     txt = next(v for v in json.loads(sm[0][0]).values() if isinstance(v, str) and "Tageszusammenfassung" in v) if sm else ""
     ok("Tageszusammenfassung enthaelt die Momente (schwere zuerst)", "Momente:" in txt and txt.index("Mittags schwer") < txt.index("Morgens schoen")
        and "* (-0,8 · 0,9) Mittags schwer" in txt, txt)
-    ok("Zusammenfassung wird nicht als Schnappschuss gelesen (wake zeigt nur Momente von heute)",
-       "Mittags" not in json.dumps(memory.wake(uid, tok_obj(uid))["fruehere_momente"]))
+    fw = json.dumps(memory.wake(uid, tok_obj(uid))["fruehere_momente"])
+    ok("wake: archiviertes Original (Morgens) nicht mehr, der neueste des Tages (Mittags) weiter; die Zusammenfassung zaehlt nicht",
+       "Morgens" not in fw and "Mittags schwer" in fw and fw.count("Mittags schwer") == 1, fw)
 
 
 S = {}
