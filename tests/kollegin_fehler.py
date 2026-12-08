@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import threading
+from datetime import datetime
 
 import db
 
@@ -276,8 +277,12 @@ FULL_B = apitok.Tok(10 ** 9 + 1, B, "voll", "sga_test", apitok.SCOPES, None, Non
 
 
 def future(days=40):
+    """Testuhr 40 Tage voraus, auf 12:00 Ortszeit gestellt (3299: bei laufender Uhr kurz vor Mitternacht sprang das Tageskontingent
+    mitten im Lauf auf den naechsten Tag - 'Pool = Summe der Abrechnungen' sah dann den leeren Pool des neuen Tages)."""
     testclock.set_clock({"reset": True})
-    testclock.set_clock({"set": testclock.now() + days * 86400})
+    t = testclock.now() + days * 86400
+    noon = datetime.fromtimestamp(ai_units.next_day(t) - 12 * 3600, ai_units.TZ)         # Mittag des Zieltags (Ortszeit)
+    testclock.set_clock({"set": noon.timestamp()})
 
 
 def units_state(jid):

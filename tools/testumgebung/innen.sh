@@ -38,9 +38,11 @@ case $RN in
   # 2.6 (2516): Push-Relais der Reihe (Durchreicher 18630 im Namensraum, Domain-Nachweis mit saga.example.org)
   fakerelay.py)    REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org) ;;
   # 2636: Testuhr (Drossel von Papierkorb-Frist und Grabstein-Aufraeumen eine Stunde vorstellen)
-  baum_sperre.py)  REIHE_ENV=(SAGA_TEST_HOOKS=1 SAGA_TEST_TOKEN=umg-nur-test-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
+  # 3299: auch kollegin_ideen.py (Kalender kalt/normal mit gestellter Uhr)
+  baum_sperre.py|kollegin_ideen.py)  REIHE_ENV=(SAGA_TEST_HOOKS=1 SAGA_TEST_TOKEN=umg-nur-test-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
   # 2378: Linkvorschau der Reihe (eigener Testserver auf 127.0.0.2)
-  browser_chat_alltag.js) REIHE_ENV=(SAGA_UNFURL_TEST_PUBLIC=127.0.0.2) ;;
+  # 3299: auch chat_alltag.py (Server und Reihe brauchen dieselbe Variable)
+  browser_chat_alltag.js|chat_alltag.py) REIHE_ENV=(SAGA_UNFURL_TEST_PUBLIC=127.0.0.2) ;;
   # 2604: kleine Anhang-Grenze - das grosse Testvideo geht dann als saga-file/v2 (fortsetzbarer Upload in Teilen)
   browser_videos.js) REIHE_ENV=(ATTACH_MAX_MB=2) ;;
   widget_push.py)  REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18630 SAGA_PUSH_RELAY_HOST=saga.example.org SAGA_WIDGET_PUSH_GAP=6) ;;
@@ -130,7 +132,7 @@ if [ "${UMG_CALDAV:-1}" = 1 ]; then
     $RAD --server-hosts 127.0.0.1:5232 --storage-filesystem-folder $RUN/caldav/col --auth-type htpasswd \
       --auth-htpasswd-filename $RUN/caldav/users --auth-htpasswd-encryption plain > $RUN/caldav/radicale.log 2>&1 & PIDS+=($!)
     for i in $(seq 50); do python -c "import socket; socket.create_connection(('127.0.0.1', 5232), 1)" 2>/dev/null && break; sleep 0.2; done
-    export HK_TEST_CALDAV=http://127.0.0.1:5232/
+    export HK_TEST_CALDAV=http://127.0.0.1:5232/ HK_RAD_PW=geheim-app-pw-123     # 3299: kalender_modul.py/haertung.py lesen das Passwort daraus
     echo "CalDAV: Radicale $HK_TEST_CALDAV ($(python -c "import socket; socket.create_connection(('127.0.0.1', 5232), 1); print('bereit')" 2>&1 | tail -1))"
   else
     echo "CalDAV: Radicale fehlt (/usr/bin/python3 -m pip install radicale oder UMG_RADICALE) - Kalender-Teile melden SKIP"
@@ -171,6 +173,16 @@ esac
 export UMG_FIRST_STEPS=${UMG_FIRST_STEPS:-nein}
 echo "Erste Schritte: $UMG_FIRST_STEPS (UMG_FIRST_STEPS)"
 PYTHONPATH=. python "$D/konten.py" $RUN/konten.env && . $RUN/konten.env || echo "Konten fehlgeschlagen"
+# 3299: browser_kollegin_mitteilung.js braucht KI an (Fake-Modell fake-plan, Stufe "Plaene", Persona Marin) und das Konto kcm-web mit
+# Einwilligung - tests/kollegin_mitteilung_rig.py setup VOR dem Server (Einstellungen sind dort 5 s zwischengespeichert); die
+# Fake-KI (tests/fakeai.py) laeuft im Namensraum auf HK_FAKEAI_PORT
+if [ "$RN" = browser_kollegin_mitteilung.js ] && [ "${UMG_SERVER:-1}" != 0 ]; then
+  export HK_FAKEAI_PORT=18912 KCM_PASS=$UMG_PW
+  python "$WT/tests/fakeai.py" $HK_FAKEAI_PORT > $RUN/fakeai.log 2>&1 & PIDS+=($!)
+  PYTHONPATH=.:tests/pgshim python tests/kollegin_mitteilung_rig.py setup 2>&1 | tail -1
+  export SAGA_USER=kcm-web SAGA_PASS=$UMG_PW
+fi
+
 
 if [ $ART = fed ] || [ $ART = fedknoten ]; then
   KN=""; [ $ART = fedknoten ] && KN=--knoten

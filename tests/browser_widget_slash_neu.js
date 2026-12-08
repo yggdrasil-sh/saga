@@ -45,7 +45,12 @@ const STATE = () => {
     if (live !== liveNow) { setLive(live); liveNow = live; await sleep(5500); }
     let br;
     try { br = await PW[eng0].launch(eng0 === 'chromium' && process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}); }
-    catch (e) { ok(`${eng}: Browser startet`, false, String(e.message).split('\n')[0]); continue; }
+    catch (e) {
+      const m = String(e.message).split('\n')[0];
+      // 3299: fehlt die Browser-Engine nur auf dieser Maschine (Playwright: "Executable doesn't exist"), ist das ein SKIP mit Grund, kein FAIL
+      if (/Executable doesn't exist/i.test(m)) { console.log(`SKIP ${eng}: Browser nicht installiert (${m.replace(/^.*Executable/, 'Executable').slice(0, 90)})`); continue; }
+      ok(`${eng}: Browser startet`, false, m); continue;
+    }
     const ctx = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
     await ctx.addCookies([{ name: 'saga', value: CK, domain: new URL(BASE).hostname, path: '/' }]);
     const p = await ctx.newPage(); const errs = [];

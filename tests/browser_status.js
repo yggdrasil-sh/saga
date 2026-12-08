@@ -205,11 +205,11 @@ async function bilder(browser) {
     ok('A: Kontoknopf nennt den Status im Namen (aria-label)', /Benutzermenü/.test(ual) && /Status: Nicht stören/.test(ual), ual);
     await menuOpen(a);
     const mi2 = await a.evaluate(() => { const b = document.querySelector('.menu .us-mi'); return b ? b.textContent : ''; });
-    ok('Menue: "Nicht stören" mit Ablaufzeit ("bis …")', /Nicht stören/.test(mi2) && /bis \d{1,2}:\d\d/.test(mi2), mi2);
+    ok('Menue: "Nicht stören" mit Ablaufzeit ("bis …")', /Nicht stören/.test(mi2) && /bis (morgen )?\d{1,2}:\d\d/.test(mi2), mi2);
     await shot(a, 'status-1-menue');
     await closeAll(a);
     const seen = await until(async () => { const c = await chip(b); return /Nicht stören/.test(c) ? c : null; }, 5000, 50); const t2 = Date.now();
-    ok('B: Kopf zeigt "Nicht stören bis … · Im Kundentermin" (live)', seen && /bis \d{1,2}:\d\d/.test(seen) && /Im Kundentermin/.test(seen), seen || await chip(b));
+    ok('B: Kopf zeigt "Nicht stören bis … · Im Kundentermin" (live)', seen && /bis (morgen )?\d{1,2}:\d\d/.test(seen) && /Im Kundentermin/.test(seen), seen || await chip(b));
     ok('B: Anzeige <= 2 s nach dem Speichern (chat.status)', seen && t2 - t1 <= 2000, { ms: t2 - t1, put_ms: t1 - t0 });
     ok('B: Abzeichen am Profilbild in der Liste (dnd)', /us-dnd/.test(await badge(b)), await badge(b));
     await b.click('#ct-sub .us-chip'); await b.waitForTimeout(200);
