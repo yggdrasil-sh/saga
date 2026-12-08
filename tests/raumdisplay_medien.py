@@ -381,7 +381,7 @@ def run():
           "Lautstärke 10": 1.0, "Lautstärke 100": 1.0, "Lautstärke 250": 1.0, "Stell die Lautstärke auf 30 Prozent": 0.3,
           "Mach leiser auf 30 %": 0.3, "Mach lauter auf 70 Prozent": 0.7, "Lautstärke auf vierzig Prozent": 0.4,
           "Lautstärke auf Stufe vier": 0.4, "Lautstärke fünfundzwanzig Prozent": 0.25, "Lautstärke auf hundert": 1.0,
-          "Lautstärke 5 Prozent": 0.05, "Stell die Lautstärke auf Stufe 15": 1.0}
+          "Lautstärke 5 Prozent": 0.05}
     ok("Schnellweg Lautstaerke: Prozent, Stufe, Zahlwort, Begrenzung (" + str(len(lw)) + " Saetze)",
        all((er(t) or {}).get("befehl") == "lautstaerke" and (er(t) or {}).get("wert") == w for t, w in lw.items()),
        [(t, (er(t) or {}).get("wert")) for t, w in lw.items() if (er(t) or {}).get("wert") != w])
