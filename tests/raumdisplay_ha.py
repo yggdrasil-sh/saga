@@ -1282,12 +1282,21 @@ def nicht_verfuegbar_3381():
         ok(f"3381 Schnellweg Szene alle tot: ehrlich, kein POST ({r})", r and r[0] == "Gaestemodus reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
         r, sv, ka = werkzeug("Teilszene", "Szene aktivieren")
         ok("3381 Werkzeug Szene teilweise: Ergebnis nennt reagieren_nicht", isinstance(r, dict) and r.get("reagieren_nicht") == 1 and sv == 1, (r, sv))
+        # Pruefer: _ha_kurz darf ein Teilergebnis nicht zur reinen Bestaetigung verkuerzen (Modellrunde sagt es)
+        lg_ = {"aktionen": raum_ki.ha_freigaben(dev())}
+        calls_ = [{"name": "ha_aktion", "input": {"name": "Teilszene", "wirkung": "Szene aktivieren"}}]
+        kurz_teil = de(raum_ki._ha_kurz, lg_, {"art": "ha"}, calls_,
+                       [{"content": raum_ki._rahmen("r1", "ha_aktion", r)}], "Teilszene an")
+        kurz_voll = de(raum_ki._ha_kurz, lg_, {"art": "ha"}, calls_,
+                       [{"content": raum_ki._rahmen("r1", "ha_aktion", {k: v for k, v in r.items() if k != "reagieren_nicht"})}], "Teilszene an")
+        ok(f"3381 _ha_kurz: Teilergebnis nicht verkuerzt, volles schon ({kurz_teil!r}, {kurz_voll!r})",
+           kurz_teil is None and isinstance(kurz_voll, str) and kurz_voll, (kurz_teil, kurz_voll))
         s_, b, sv = knopf("Teilszene", "scene.turn_on")
         ok(f"3381 Knopf Szene teilweise: Erfolg mit Zusatz ({b.get('sagen')})", s_ == 200 and b.get("ok") is True
            and b.get("sagen") == "Teilszene ist aktiviert. 1 Gerät reagiert nicht.", (s_, b))
         s_, b, sv = knopf("Gaestemodus", "scene.turn_on")
         ok("3381 Knopf Szene alle tot: 502, kein POST", s_ == 502 and b.get("sagen") == "Gaestemodus reagiert gerade nicht." and sv == 0, (s_, b, sv))
-        # Rueckgaengig: Gegenaktion auf nicht verfuegbare Lampe
+        # Zusatzsatz bei Teilerfolg (Mehrzahl, leer ohne Feld)
         ok("3381 Zusatzsatz Mehrzahl", de(raum_ki.teilweise_satz, {"reagieren_nicht": 2}) == "2 Geräte reagieren nicht."
            and de(raum_ki.teilweise_satz, {}) == "")
     finally:
