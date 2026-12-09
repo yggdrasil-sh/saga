@@ -19,8 +19,14 @@ WAIT = 5.6                       # Einstellungen sind im Server 5 s zwischengesp
 res = []
 
 
-def ok(n, c):
-    res.append(bool(c)); print(("OK  " if c else "FAIL"), n)
+def ok(n, c, info=None):
+    res.append(bool(c)); print(("OK  " if c else "FAIL"), n + ("" if c or info is None else f" -> {info}"))
+
+
+def idref(html, pre, n):
+    """Fundstellen von pre+ID als eigenes Wort (3372): "/12" darf nicht in "/f/12ab..." (zufaellige Hex-Datei-ID) oder
+    "#12" nicht in einer Farbe "#121212" treffen - sonst wackelt die Pruefung je nach Seiten-ID und Zufall."""
+    return [html[max(0, m.start() - 30):m.end() + 10] for m in re.finditer(rf"{re.escape(pre)}{n}(?![0-9A-Za-z])", html)]
 
 
 def ck(u):
@@ -210,9 +216,11 @@ def main():
        all(f"alert({i})" not in html for i in (5, 6, 7, 8, 10)) and "<svg" not in html and "<math" not in html
        and "jsU" in html and "jsT" in html and "svgA" in html and "hov" in html and "<time>zeit</time>" in html)
     ok("Externer Link mit rel nofollow", 'href="https://example.org/x?a=1&amp;b=2" rel="noopener noreferrer nofollow"' in html)
-    ok("Verweis auf private Seite = Text ohne Link", "Tagebuch" in html and f"#{priv}" not in html and f"/{priv}" not in html)
+    ok("Verweis auf private Seite = Text ohne Link", "Tagebuch" in html and not idref(html, "#", priv) and not idref(html, "/", priv),
+       idref(html, "#", priv) + idref(html, "/", priv))
     ok("Verweis auf Unterseite ohne children = Text", "Beete" in html and f"{P}/{child}" not in html)
-    ok("Keine internen Verweise/IDs", "/notes" not in html and "/files/" not in html and f"/{root}" not in html)
+    ok("Keine internen Verweise/IDs", "/notes" not in html and "/files/" not in html and not idref(html, "/", root),
+       [x for x in ("/notes", "/files/") if x in html] + idref(html, "/", root))
     ok("Bloecke: Ueberschrift, Liste verschachtelt, Checkliste, nummeriert ab 3",
        "<h3>Willkommen</h3>" in html and "eins-a" in html and 'type="checkbox" disabled checked' in html and '<ol start="3">' in html)
     ok("Zitat, Code escaped, Trenner, Tabelle, Spalten, Hinweis, Ausklappbar",
@@ -329,7 +337,7 @@ def main():
     ok("Unsinnige IDs -> 404", req("GET", f"{P}/0")[0] == 404 and req("GET", f"{P}/99999999999999999999")[0] == 404)
     s, _, html = req("GET", P)
     ok("Jetzt: Verweis auf Unterseite verlinkt, Unterseiten-Liste, Datenbank-Eintraege verlinkt",
-       f'href="{P}/{child}"' in html and "Unterseiten" in html and f'href="{P}/{rose}"' in html and f"#{priv}" not in html)
+       f'href="{P}/{child}"' in html and "Unterseiten" in html and f'href="{P}/{rose}"' in html and not idref(html, "#", priv))
     with connect() as c, c:
         c.execute("UPDATE note SET icon=? WHERE id=?", (img2, child))
     s, _, html = req("GET", P)

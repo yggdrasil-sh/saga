@@ -328,9 +328,16 @@ let INFO_HORN = false;
     const m3 = rb3 && rb3.meet;
     const stEl = m3 && m3.els.find(x => x.id === m3.stage);
     ok(`S3: Buehne "${stEl && stEl.label}" (Bildschirm von Anna mit Geraet)`, stEl && /^Bildschirm von .+ \(.+\)/.test(stEl.label), stEl);
-    const camTile = m3 && m3.els.find(x => x.kind === 'person' && !x.me);
-    ok('S3: Annas Kamera als eigene Kachel im Streifen (mit Bild), eigene Kachel zuletzt im Streifen', camTile && m3.strip[0] === camTile.id && camTile.video
-       && m3.strip[m3.strip.length - 1] === m3.els.find(x => x.me).id && !m3.float, m3);
+    // 3372: Annas Kamerakachel entsteht erst beim Wechsel in die Praesentation neu; "has-video" setzt calls.js erst mit dem
+    // ersten dekodierten Bild (Nr. 067, vorher Avatar). Das kann einen Takt nach dem Bildschirm kommen - auf den Zustand
+    // warten (Frist 8 s) statt den Schnappschuss von rb3 zu nehmen, in dem nur die Buehne schon Bild haben musste.
+    const tCam = Date.now();
+    const camOk = m => { const c = m && m.els.find(x => x.kind === 'person' && !x.me), me = m && m.els.find(x => x.me);
+      return !!(c && me && m.strip[0] === c.id && c.video && m.strip[m.strip.length - 1] === me.id && !m.float); };
+    const m3c = rb3 ? (await until(async () => { const r = await room(b); return r && r.meet && camOk(r.meet) && r.meet; }, 8000) || (await room(b) || {}).meet) : null;
+    if (m3c && camOk(m3c)) console.log(`  (S3: Kamerabild von Anna ${Date.now() - tCam} ms nach der Buehne)`);
+    ok('S3: Annas Kamera als eigene Kachel im Streifen (mit Bild), eigene Kachel zuletzt im Streifen', camOk(m3c), m3c);
+    const camTile = (m3c || m3) && (m3c || m3).els.find(x => x.kind === 'person' && !x.me);
     ok('S3: genau zwei Kacheln anderer (Anna + Bildschirm), A2 ohne eigene Personenkachel', rb3 && rb3.tiles === 2, rb3 && rb3.meet.els);
     const l3 = await until(async () => { const x = await look(b); return x.rect && x; }, 8000) || await look(b);
     ok('S3 (§5): Bildschirm contain, schwarze Buehne, nur eine Videospur in der Buehne, kein Kamera-Bild-im-Bild', l3.fit === 'contain' && l3.stageVideos === 1 && !l3.pipInScreen

@@ -28,19 +28,40 @@ async function session(browser, user, pass) {
   return p;
 }
 const RKF = u => path.join(os.tmpdir(), 'saga-browser-rk-' + BASE.replace(/\W+/g, '_') + '-' + u + '.txt');
+// 3372: nicht nach fester Zeit (frueher 2,5 s) nachsehen, ob "Chats einrichten" da ist - unter Last kam der Dialog spaeter,
+// die Einrichtung fiel still aus, B hatte kein Chat-Geraet und kein Anruf klingelte (0/6). Auf einen der drei Zustaende
+// warten (Einrichten, Wiederherstellen, bereit) und am Ende "bereit" verlangen.
 async function chatKeys(q, user) {
-  await q.goto(BASE + '/chats'); await q.waitForTimeout(2500);
-  if (await q.$('.ct-setup-go')) {
+  const t0 = Date.now();
+  await q.goto(BASE + '/chats');
+  const what = () => q.evaluate(() => {
+    if (document.querySelector('.ct-setup-go:not([disabled])')) return 'setup';
+    if (document.querySelector('.ct-rk-go')) return 'rk';
+    return window.HKChat && window.HKChat.state().ready ? 'ready' : '';
+  }).catch(() => '');
+  const st = await until(what, 30000);
+  if (st === 'setup') {
     await q.click('.ct-setup-go'); await q.waitForSelector('#ct-rk');
     const rk = (await q.textContent('#ct-rk')).trim(); fs.writeFileSync(RKF(user), rk, { mode: 0o600 });
     await q.click('.hk-actions .btn-primary'); await q.fill('.ct-rk-last', rk.slice(-4));
     await q.click('.ct-setup-done'); await q.waitForSelector('.ct-setup-done', { state: 'detached', timeout: 60000 });
-  } else if (await q.$('.ct-rk-go') && fs.existsSync(RKF(user))) {
+  } else if (st === 'rk' && fs.existsSync(RKF(user))) {
     await q.click('.ct-rk-go'); await q.fill('.ct-rk-in', fs.readFileSync(RKF(user), 'utf8').trim());
     await q.click('.ct-rk-ok'); await q.waitForSelector('.ct-rk-ok', { state: 'detached', timeout: 60000 });
   }
-  await q.waitForTimeout(800);
+  const ready = await until(() => q.evaluate(() => !!(window.HKChat && window.HKChat.state().ready)).catch(() => false), 30000);
+  console.log(`  Chats ${user}: ${st || 'kein Zustand'} -> ${ready ? 'bereit' : 'NICHT bereit'} nach ${Date.now() - t0} ms`);
+  if (!ready) throw new Error('Chats von ' + user + ' nicht bereit (' + (st || 'kein Zustand') + ')');
 }
+
+// 3372: Zustand von B, wenn es nicht klingelt (Leiste "klopft an"/stumm statt Klingeln, Chat bereit, Live-Kanal, was der
+// Server B als laufend meldet) - damit ein roter Lauf die Ursache zeigt statt nur "-1"
+const diagB = q => q.evaluate(async () => {
+  let act = null; try { act = await (await fetch('/api/calls/active', { credentials: 'same-origin', headers: { 'X-Saga': '1' } })).json(); } catch (e) { act = String(e); }
+  const hold = [...document.querySelectorAll('.cl-hold-page, .cl-wait, .cl-quiet')].map(x => x.getAttribute('aria-label'));
+  return { url: location.pathname, chat: window.HKChat ? window.HKChat.state() : null, live: window.HKLive ? window.HKLive.state() : null,
+           call: window.HKCalls ? window.HKCalls.state() : null, hold, active: act };
+}).catch(e => 'diag: ' + e);
 
 (async () => {
   const origin = new URL(BASE).origin;
@@ -71,7 +92,7 @@ async function chatKeys(q, user) {
       const rang = await until(() => b.isVisible('.cl-ring'), 15000);
       const st = await a.evaluate(() => { const s = document.querySelector('.cl-win .cl-st, .cl-win'); return s ? s.textContent.slice(0, 80) : ''; });
       times.push(rang ? Date.now() - t0 : -1);
-      if (!rang) { miss.push({ runde: i + 1, reload, anrufer: st }); await shot(b, 'klingeln-' + (i + 1) + '-fehlt'); }
+      if (!rang) { miss.push({ runde: i + 1, reload, anrufer: st, b: await diagB(b), a: await diagB(a) }); await shot(b, 'klingeln-' + (i + 1) + '-fehlt'); }
       const how = i % 3;
       if (rang && how === 0) await b.click('.cl-ring .cl-red');
       else if (rang && how === 2) {
@@ -97,7 +118,9 @@ async function chatKeys(q, user) {
     // Seite geladen, waehrend es schon klingelt: sofort sichtbar
     await a.click('#ct-call-a'); await until(() => b.isVisible('.cl-ring'), 15000);
     await b.goto(BASE + '/'); const t1 = Date.now();
-    ok('Neu geladene Seite zeigt den klingelnden Anruf sofort (< 4 s)', await until(() => b.isVisible('.cl-ring'), 4000), Date.now() - t1);
+    const now1 = await until(() => b.isVisible('.cl-ring'), 4000), ms1 = Date.now() - t1;
+    console.log('  Klingeln nach Neuladen: ' + ms1 + ' ms');
+    ok('Neu geladene Seite zeigt den klingelnden Anruf sofort (< 4 s)', now1, now1 ? ms1 : { ms: ms1, b: await diagB(b) });
     await a.click('.cl-ctl .cl-red').catch(e => console.log('  Auflegen: ' + e));
     if (E.DEBUG) console.log('  A nach Auflegen: ' + JSON.stringify(await a.evaluate(() => window.HKCalls.state())));
     ok('Nach dem Auflegen klingelt nichts mehr', await until(async () => !(await b.isVisible('.cl-ring')), 8000));
@@ -111,6 +134,11 @@ async function chatKeys(q, user) {
     ok('W04: Neu geladen + aufgelegt -> Klingeln endet bald (< 10 s)', await until(async () => !(await b.isVisible('.cl-ring')), 10000), Date.now() - t2);
   } catch (e) { ok('Ablauf ohne Ausnahme', false, String(e && e.stack || e).slice(0, 600)); }
   finally { await browser.close(); }
+  // 3372: bei Rot die Anruf-Zeilen des Server-Logs (SAGA_SERVER_LOG setzt die Testumgebung)
+  if (res.some(x => !x) && E.SAGA_SERVER_LOG && fs.existsSync(E.SAGA_SERVER_LOG)) {
+    const ls = fs.readFileSync(E.SAGA_SERVER_LOG, 'utf8').split('\n').filter(l => /\/api\/calls(?!\/(config|caps))|call|Anruf/i.test(l) && !/static\//.test(l));
+    console.log('  Server-Log (Anrufe, letzte 80):\n    ' + ls.slice(-80).join('\n    '));
+  }
   const n = res.filter(Boolean).length;
   console.log(`\nBROWSER-KLINGELN ${n}/${res.length} - ` + (n === res.length ? 'ALLES GRUEN' : 'FEHLER'));
   process.exit(n === res.length ? 0 : 1);
