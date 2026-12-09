@@ -1088,6 +1088,12 @@ def licht_raum_3368():
         r, sv, ueb, ka = sag(did_t, "Licht an")
         ok(f"3368 toggle, Zustand unknown: diese nicht geschaltet, die andere schon ({r})",
            r and r[0] == "1 Licht an, Ecklampe reagiert nicht." and sv == ["light.l3368_t1:toggle"], (r, sv))
+        # Pruefer: "unknown" ist in HA verfuegbar (helpers/service.py filtert nur e.available) - bei turn_on/turn_off wie bisher schalten
+        STATES["light.l3368_c"]["state"] = "unknown"
+        r, sv, ueb, ka = sag(did, "Licht aus")
+        ok(f"3368 turn_off, Stehlampe 'unknown': wird geschaltet wie auf main, 'Das Licht ist aus.' ({r})",
+           r and r[0] == "Das Licht ist aus." and r[1] == "ha_aktion" and len(sv) == 3 and "light.l3368_c:turn_off" in sv
+           and len(ka) == 3, (r, sv, ka))
         # Fehler beim zweiten Licht (HA 500): erstes bleibt genannt, drittes wird noch versucht
         STATES["light.l3368_c"]["state"] = "on"
         MODUS["post_fehler"] = {"light.l3368_b": 500}

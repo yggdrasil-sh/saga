@@ -2562,8 +2562,10 @@ def _licht_im_raum(dev, akt, absicht, st):
     (ha_finden): Ziel nennt mehr als Licht, Geraet ohne Raum, Bereiche unbekannt, kein Licht im Raum, Richtung dort nicht
     freigegeben (auch nur bei einem der Lichter: nie teilweise), mehr als LICHT_RAUM_MAX Lichter im Raum.
     3368: Teilerfolg ehrlich melden. Erst die Zustaende aller Lichter in einem Aufruf lesen (nicht lesbar: ehrlicher Satz, nichts
-    geschaltet); Lampen mit unavailable/unknown (HA ueberspringt sie beim Dienst still und antwortet trotzdem 200) bzw. die HA nicht
-    kennt, werden nicht geschaltet, sondern als "reagiert nicht" genannt; ein Fehler bei einem Licht bricht die anderen nicht ab."""
+    geschaltet); Lampen mit unavailable (HA ueberspringt sie beim Dienst still und antwortet trotzdem 200) bzw. die HA nicht kennt,
+    werden nicht geschaltet, sondern als "reagiert nicht" genannt; ein Fehler bei einem Licht bricht die anderen nicht ab. "unknown"
+    ist in HA verfuegbar (Lichtgruppe mit unbekannten Mitgliedern, Lampe vor der ersten Meldung) und wird bei turn_on/turn_off
+    geschaltet wie bisher; nur beim reinen Umschalten (Zustand noetig) nicht."""
     zw = _ha_woerter(absicht["ziel"])
     if not zw or any(w not in _LICHT_WORT for w in zw) or MEDIEN is None or not hasattr(MEDIEN, "im_raum"):
         return None
@@ -2600,7 +2602,7 @@ def _licht_im_raum(dev, akt, absicht, st):
         zustand = str(z.get("zustand") or "")
         um = x["dienst"] == "light.toggle"
         jetzt = _toggle_an("light", zustand)
-        if zustand in ("unavailable", "unknown") or (um and jetzt is None):
+        if zustand == "unavailable" or (um and jetzt is None):
             still.append(x["name"])
             continue
         if um and jetzt == an:                  # nur Umschalten freigegeben (3080): schon im gewuenschten Zustand
