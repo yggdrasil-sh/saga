@@ -1179,12 +1179,15 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **„Licht an“ in einem Raum ohne Lichter (3369):** Liegt im Raum des Geräts (Echo-Dot oder Display) kein freigegebenes Licht
   – der Bereich fehlt in Home Assistant oder hat keine dieser Lichter –, antwortet „Licht an/aus“ ohne Raumangabe jetzt „Im Raum X
   kenne ich keine Lichter.“ statt still an die KI zu gehen (die womöglich ein Licht in einem anderen Raum schaltete). Ein Gerät
-  ohne Raum sagt, dass es seinen Raum nicht kennt. Kann Saga die Bereiche nicht lesen (kein Admin-Token, HA nicht erreichbar),
-  bleibt es beim bisherigen Weg, nie bei dieser Behauptung; ebenso, wenn ein passendes Licht in HA keinen Bereich hat, ein
-  Schalter-Licht (switch) im Raum liegt oder eine Freigabe nur „Licht“ heißt. Raum und HA-Bereich finden auch mit führendem
+  ohne Raum (auch eines, dessen Raum nur aus dem Gerätenamen kommt) sagt, dass es seinen Raum nicht kennt. Der Satz kommt nur,
+  wenn jede Freigabe, die ein Licht sein kann (jedes `light.*` und alles mit Licht, Lampe, Leuchte im Namen, z. B. ein Schalter
+  „Stehlampe“), sicher in einem anderen HA-Bereich liegt. Steht so ein Gerät im Raum oder hat es keinen Bereich, geht der Satz wie
+  vor 3369 an die KI (ohne den Namensabgleich, der sonst ein Licht in einem anderen Raum schalten könnte). Kann Saga die Bereiche
+  nicht lesen (kein Admin-Token, HA nicht erreichbar), bleibt es beim bisherigen Weg, nie bei dieser Behauptung; heißt eine
+  Freigabe nur „Licht“, schaltet „Licht an“ diese. Raum und HA-Bereich finden auch mit führendem
   „Echo“/„Display“ im Raumnamen zusammen; passen nach dem Angleichen zwei verschiedene Bereiche („Büro“, „Buero“), zählt nur der
   genau gleich geschriebene, sonst wird nicht geraten. In der Verwaltung zeigt der Block „Home Assistant“ je Gerät, ob „Licht an“
-  dort Lichter findet, mit Hinweis, was fehlt (`licht` in `GET /api/settings/raum/{id}/ha`).
+  dort Lichter findet (mit dem Namen des HA-Bereichs) bzw. was fehlt (`licht` in `GET /api/settings/raum/{id}/ha`).
 - **Raumlicht meldet Teilerfolg ehrlich (3368):** „Licht an/aus“ im Raum des Geräts sagte „Das Licht ist aus.“, auch wenn eine
   Lampe in Home Assistant nicht verfügbar war (HA überspringt sie beim Dienstaufruf still und antwortet trotzdem mit Erfolg). Jetzt
   liest Saga vorher die Zustände aller Raumlichter in einem Aufruf, schaltet nur die erreichbaren und nennt den Rest („2 Lichter

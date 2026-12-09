@@ -1967,13 +1967,23 @@ def licht_hinweis(uid, did):
     if not r:
         return None
     dev = raum._row(r)
-    lage, raum_name, im = raum_ki.licht_raum(dev, raum_ki.ha_freigaben(dev), time.monotonic() + LICHT_HINWEIS_S)
+    akt = raum_ki.ha_freigaben(dev)
+    ende = time.monotonic() + LICHT_HINWEIS_S
+    lage, raum_name, im = raum_ki.licht_raum(dev, akt, ende)
     if lage == "ohne_raum":
         text = t("Kein Raum eingetragen: „Licht an“ ohne Raumangabe weiß nicht, welcher Raum gemeint ist. Trag oben einen Raum ein, der wie der Bereich in Home Assistant heißt.")
     elif lage == "keine":
         text = t("Kein freigegebenes Licht liegt in Home Assistant im Bereich „{raum}“, „Licht an“ ohne Raumangabe findet hier also kein Licht. Ordne die Lichter in Home Assistant einem Bereich mit diesem Namen zu und gib sie hier frei.", raum=raum_name)
-    elif lage == "ok":
-        text = t("„Licht an“ ohne Raumangabe schaltet hier {n} {n:Licht|Lichter} im Bereich „{raum}“.", n=len(im), raum=raum_name)
+    elif lage == "ok":                          # Pruefung 3369: der getroffene HA-Bereich, nicht der Saga-Raum
+        b = getattr(raum_ki.MEDIEN, "bereiche", None)
+        b = (b(dev, [im[0]["entity_id"]], ende) or {}) if b else {}
+        text = t("„Licht an“ ohne Raumangabe schaltet hier {n} {n:Licht|Lichter} im Bereich „{raum}“.", n=len(im),
+                 raum=b.get(im[0]["entity_id"]) or raum_name)
+    elif lage == "name":
+        name = next((x["name"] for x in akt if all(w in raum_ki._LICHT_WORT for w in raum_ki._ha_woerter(x["name"]) or ["-"])), "")
+        text = t("„Licht an“ ohne Raumangabe schaltet hier die Freigabe „{name}“.", name=name)
+    elif lage == "unklar":
+        text = t("„Licht an“ ohne Raumangabe geht hier an die KI: Ein Gerät mit Licht im Namen steht im Bereich „{raum}“ oder hat in Home Assistant keinen Bereich. Als Licht im Raum zählen nur Lichter (light.*) mit dem Bereich „{raum}“.", raum=raum_name)
     elif (_zeile(uid) or {}).get("ist_admin") is False:
         text = t("Saga kann die Bereiche aus Home Assistant nicht lesen: Dafür braucht der Token Admin-Rechte. „Licht an“ ohne Raumangabe weiß deshalb nicht, welche Lichter in diesem Raum sind.")
     else:

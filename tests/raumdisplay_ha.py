@@ -1175,6 +1175,9 @@ def licht_raum_3369():
     did_f, _ = raum.anlegen(A, "Flur-3369", "Flur3369")                 # passendes Licht ohne Bereich -> bisheriger Weg
     did_s, _ = raum.anlegen(A, "Gang-3369", "Gang3369")                 # Schalter-Licht (switch.*) im Raum
     did_x, _ = raum.anlegen(A, "Ein-3369", "Ein3369")                   # Freigabe heisst nur "Licht"
+    did_st, _ = raum.anlegen(A, "Steh-3369", "Arbeitszimmer3369")       # Pruefung: switch "Stehlampe" im Bereich des Raums
+    did_df, _ = raum.anlegen(A, "Fluter-3369", "Diele3369")             # Pruefung: light "Deckenfluter" ohne Bereich
+    did_ed, _ = raum.anlegen(A, "Echo Dot 3369", "")                    # Raum nur aus dem Geraetenamen
     for e, n, bereich in (("light.l3369_wohn", "Wohnzimmerlicht", "Wohnen3369"), ("light.l3369_bad", "Badlicht", "Bad3369"),
                           ("light.l3369_werk", "Werklicht", "Werk3369"), ("light.l3369_buero", "Büro Decke", "Buero3369"),
                           ("light.l3369_k1", "Küche Decke", "Küche3369"), ("light.l3369_k2", "Küche Insel", "Kueche3369"),
@@ -1183,6 +1186,10 @@ def licht_raum_3369():
         BEREICHE[e] = bereich
     STATES["switch.l3369_gang"] = st("switch.l3369_gang", "off", friendly_name="Ganglicht")
     BEREICHE["switch.l3369_gang"] = "Gang3369"
+    STATES["switch.l3369_steh"] = st("switch.l3369_steh", "off", friendly_name="Stehlampe")
+    BEREICHE["switch.l3369_steh"] = "Arbeitszimmer3369"
+    STATES["light.l3369_fluter"] = st("light.l3369_fluter", "off", friendly_name="Deckenfluter")
+    BEREICHE["light.l3369_fluter"] = ""
 
     def fg(eid, name, dom="light"):
         return {"name": name, "entity_id": eid, "dienste": [f"{dom}.turn_on", f"{dom}.turn_off"]}
@@ -1192,7 +1199,10 @@ def licht_raum_3369():
                  did_y: [fg("light.l3369_k1", "Küche Decke"), fg("light.l3369_k2", "Küche Insel")],
                  did_f: [fg("light.l3369_frei", "Flurlicht"), fg("light.l3369_bad", "Bad Spiegel")],        # Spiegel passt nicht zu "Licht"
                  did_s: [fg("switch.l3369_gang", "Ganglicht", "switch"), fg("light.l3369_bad", "Bad Spiegel")],
-                 did_x: [fg("light.l3369_nur", "Licht"), fg("light.l3369_bad", "Badlicht")]}
+                 did_x: [fg("light.l3369_nur", "Licht"), fg("light.l3369_bad", "Badlicht")],
+                 did_st: [fg("switch.l3369_steh", "Stehlampe", "switch"), fg("light.l3369_bad", "Badlicht")],
+                 did_df: [fg("light.l3369_fluter", "Deckenfluter"), fg("light.l3369_bad", "Badlicht")],
+                 did_ed: zwei}
     for d_, liste in freigaben.items():
         s_, d2_, _ = fg_put(A, d_, {"ha_aktionen": liste})
         ok("3369 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
@@ -1243,18 +1253,30 @@ def licht_raum_3369():
         ok(f"3369 zwei Bereiche, keiner genau gleich: kein Raten, nichts geschaltet, kein 'keine Lichter' ({r}, {sv})",
            not sv and not (r and kenne in r[0]), (r, sv))
         r, sv = sag(did_f, "Licht an")
-        ok(f"3369 passendes Licht ohne HA-Bereich: bisheriger Weg (Flurlicht wie vorher) ({r}, {sv})", sv == ["light.l3369_frei:turn_on"], (r, sv))
+        ok(f"3369 passendes Licht ohne HA-Bereich: kein Satz, KI, nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
         r, sv = sag(did_s, "Licht an")
-        ok(f"3369 Schalter-Licht (switch) im Raum: bisheriger Weg schaltet es ({r}, {sv})", sv == ["switch.l3369_gang:turn_on"], (r, sv))
+        ok(f"3369 Schalter-Licht (switch) im Raum: kein Satz, KI, nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        r, sv = sag(did_st, "Licht an")
+        ok(f"P3369 switch 'Stehlampe' im Bereich des Raums, Badlicht woanders: kein Satz, Badlicht nicht geschaltet ({r}, {sv})",
+           r is None and not sv, (r, sv))
+        r, sv = sag(did_df, "Licht an")
+        ok(f"P3369 light 'Deckenfluter' ohne Bereich: kein Satz, nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        r, sv = sag(did_ed, "Licht an")
+        ok(f"P3369 Raum nur aus dem Geraetenamen ('Echo Dot'): 'ohne Raum'-Satz statt 'Im Raum Echo Dot' ({r})",
+           r and r[0].startswith("Ich weiß nicht, in welchem Raum ich stehe.") and not sv, (r, sv))
         r, sv = sag(did_x, "Licht an")
         ok(f"3369 Freigabe heisst nur 'Licht': die meint der Nutzer ({r}, {sv})", sv == ["light.l3369_nur:turn_on"], (r, sv))
         # Hinweis in der Verwaltung (im Prozess, dieselbe Pruefung wie die Sprache)
-        h = {d_: raum_ki._in_sprache("de", lambda d_=d_: raum_ha.licht_hinweis(A, d_)) for d_ in (did_a, did_b, did_o, did_n)}
+        h = {d_: raum_ki._in_sprache("de", lambda d_=d_: raum_ha.licht_hinweis(A, d_)) for d_ in (did_a, did_b, did_o, did_n, did_st, did_df, did_x)}
+        ok(f"P3369 Hinweis: switch 'Stehlampe' im Raum -> nicht keine ({h[did_st]})", h[did_st] and h[did_st]["lage"] == "unklar", h[did_st])
+        ok(f"P3369 Hinweis: 'Deckenfluter' ohne Bereich -> nicht keine ({h[did_df]})", h[did_df] and h[did_df]["lage"] == "unklar", h[did_df])
+        ok(f"P3369 Hinweis: Freigabe 'Licht' -> name ({h[did_x]})", h[did_x] and h[did_x]["lage"] == "name"
+           and h[did_x]["text"] == "„Licht an“ ohne Raumangabe schaltet hier die Freigabe „Licht“.", h[did_x])
         ok(f"3369 Hinweis: Bereich fehlt -> keine ({h[did_a]})", h[did_a] and h[did_a]["lage"] == "keine" and "Arbeit3369" in h[did_a]["text"], h)
         ok("3369 Hinweis: Bereich ohne Licht -> keine", h[did_b] and h[did_b]["lage"] == "keine", h)
         ok("3369 Hinweis: ohne Raum -> ohne_raum", h[did_o] and h[did_o]["lage"] == "ohne_raum" and h[did_o]["text"].startswith("Kein Raum eingetragen"), h)
         ok(f"3369 Hinweis: Lichter im Raum -> ok, Anzahl ({h[did_n]})", h[did_n] and h[did_n]["lage"] == "ok"
-           and h[did_n]["text"] == "„Licht an“ ohne Raumangabe schaltet hier 1 Licht im Bereich „Echo büro 3369“.", h)
+           and h[did_n]["text"] == "„Licht an“ ohne Raumangabe schaltet hier 1 Licht im Bereich „Buero3369“.", h)
         s_, d_, _ = call("GET", f"/api/settings/raum/{did_a}/ha", A)
         ok(f"3369 GET .../ha traegt den Hinweis ({s_}, {d_.get('licht')})", s_ == 200 and isinstance(d_.get("licht"), dict)
            and d_["licht"].get("lage") in ("keine", "unbekannt") and d_["licht"].get("text"), d_)
@@ -1289,7 +1311,7 @@ def licht_raum_3369():
         BEREICHE.clear()
         reset_states()
         with connect() as c, c:
-            c.execute("DELETE FROM raum_device WHERE uid=? AND (name LIKE '%-3369' OR id=?)", (A, did_o))
+            c.execute("DELETE FROM raum_device WHERE uid=? AND (name LIKE '%-3369' OR id IN (?, ?))", (A, did_o, did_ed))
 
 
 def rcall(m, p, tok, body=None):

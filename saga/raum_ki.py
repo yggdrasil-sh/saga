@@ -2562,51 +2562,52 @@ def nur_licht(ziel):
     return bool(zw) and all(w in _LICHT_WORT for w in zw)
 
 
+_LICHT_STAMM = ("licht", "lamp", "leucht", "light")      # 3369 Pruefung: Freigaben, die ein Licht sein koennten (Stehlampe, Ganglicht)
+NUR_KI = object()                           # 3369: _licht_im_raum -> weder Satz noch ha_finden, sondern die KI (wie vor 3369)
+
+
+def _lichtartig(x):
+    """Freigabe, die ein Licht sein kann: jede light.*-Entitaet und jede andere mit Licht-Wort im Namen ("Stehlampe" als switch)."""
+    return str(x["entity_id"]).startswith("light.") or any(w in _norm(x["name"]) for w in _LICHT_STAMM)
+
+
 def licht_raum(dev, akt, ende=None):
-    """3369: Lage "Licht im Raum des Geraets" -> (lage, raum, lichter). lage: "ohne_raum" (das Geraet hat keinen Raum),
-    "keine" (sicher kein freigegebenes Licht im Raum: keins freigegeben, Bereich fehlt in HA oder hat keine dieser Lichter),
-    "unbekannt" (Bereiche nicht lesbar: kein Admin-Token, HA nicht erreichbar - nie als "keine" ausgeben), "ok" (lichter:
-    [{entity_id}] im Raum). raum: Raumname wie gespeichert (fuer Saetze). Bereiche kommen aus dem Zwischenspeicher von
-    raum_medien (AREA_S), also billig."""
+    """3369: Lage "Licht im Raum des Geraets" -> (lage, raum, lichter). lage:
+    "ohne_raum" - das Geraet hat keinen Raum (bzw. nur seinen Namen als Raum und dort kein Licht);
+    "keine" - sicher kein Licht im Raum: jede lichtartige Freigabe (_lichtartig) steht sicher in einem ANDEREN HA-Bereich (oder es
+      gibt keine) -> der Satz "Im Raum X kenne ich keine Lichter." stimmt;
+    "name" - kein light.* im Raum, aber eine Freigabe heisst nur "Licht"/"Lampe": die meint der Nutzer (bisheriger Weg, ha_finden);
+    "unklar" - kein light.* im Raum, aber ein lichtartiges Geraet steht im Raum (z. B. switch "Stehlampe") oder hat keinen bzw.
+      keinen lesbaren Bereich: weder Satz noch ha_finden (das schaltete womoeglich ein Licht woanders), sondern die KI;
+    "unbekannt" - Bereiche nicht lesbar (kein Admin-Token, HA nicht erreichbar) - nie als "keine" ausgeben;
+    "ok" - lichter: [{entity_id}] (light.*) im Raum.
+    raum: Raumname wie gespeichert (fuer Saetze). Bereiche aus dem Zwischenspeicher von raum_medien (AREA_S), also billig."""
     raum_name = wirksamer_raum(dev) or ""
     if MEDIEN is None or not hasattr(MEDIEN, "im_raum"):
         return "unbekannt", raum_name, []
     schluessel = getattr(MEDIEN, "raum_schluessel", None)
-    if not (schluessel(raum_name) if schluessel else raum_name.strip()):
+    hier = schluessel(raum_name) if schluessel else raum_name.strip()
+    if not hier:
         return "ohne_raum", "", []
     ents = list(dict.fromkeys(x["entity_id"] for x in akt if x["dienst"].partition(".")[0] == "light"
                               and str(x["entity_id"]).startswith("light.")))
-    if not ents:
-        return "keine", raum_name, []
-    im, sicher = MEDIEN.im_raum(dev, [{"entity_id": e} for e in ents], ende)
-    if not sicher:
-        return "unbekannt", raum_name, []
-    return ("ok" if im else "keine"), raum_name, im
-
-
-def _licht_woanders(dev, akt, ziel, ende=None):
-    """3369: Darf "Im Raum X kenne ich keine Lichter." gesagt werden? Nur wenn jede Freigabe, die ha_finden fuer das Ziel in Frage
-    kaeme (auch Schalter wie "Deckenlicht" als switch.*), SICHER in einem anderen HA-Bereich steht. Sonst (eine heisst nur
-    "Licht"/"Lampe", Bereich leer oder unbekannt, Bereich ist der Raum) bleibt es beim bisherigen Weg - so schalten Konten ohne
-    Bereiche in HA weiter wie vorher, und ein Schalter-Licht im Raum geht nicht verloren."""
-    zw = _ha_woerter(ziel)
-    kand = []
-    for x in akt:
-        nw = _ha_woerter(x["name"])
-        if nw and all(_erklaert(w, nw) for w in zw):
-            if all(w in _LICHT_WORT for w in nw):
-                return False
-            kand.append(x["entity_id"])
-    kand = list(dict.fromkeys(kand))
-    if not kand:
-        return True
-    lesen = getattr(MEDIEN, "bereiche", None)
-    b = lesen(dev, kand, ende) if lesen else None
-    if b is None:
-        return False
-    schluessel = getattr(MEDIEN, "raum_schluessel", None)
-    hier = schluessel(wirksamer_raum(dev)) if schluessel else ""
-    return all(b.get(e) and schluessel and schluessel(b[e]) != hier for e in kand)
+    if ents:
+        im, sicher = MEDIEN.im_raum(dev, [{"entity_id": e} for e in ents], ende)
+        if not sicher:
+            return "unbekannt", raum_name, []
+        if im:
+            return "ok", raum_name, im
+    if any(all(w in _LICHT_WORT for w in _ha_woerter(x["name"]) or ["-"]) for x in akt):
+        return "name", raum_name, []
+    kand = list(dict.fromkeys(x["entity_id"] for x in akt if _lichtartig(x)))
+    if kand:
+        lesen = getattr(MEDIEN, "bereiche", None)
+        b = lesen(dev, kand, ende) if lesen else None
+        if b is None or not schluessel or not all(b.get(e) and schluessel(b[e]) != hier for e in kand):
+            return "unklar", raum_name, []
+    if not _line(dev.get("raum"), 80):          # Raum nur aus dem Geraetenamen ("Echo Dot"): ehrlicher "ohne Raum"-Satz
+        return "ohne_raum", "", []
+    return "keine", raum_name, []
 
 
 def _licht_im_raum(dev, akt, absicht, st):
@@ -2614,7 +2615,8 @@ def _licht_im_raum(dev, akt, absicht, st):
     des Geraets entspricht (raum_medien.im_raum: exakt, ohne Raten). -> (sagen, werkzeug, ergebnis) oder None = wie bisher
     (ha_finden): Ziel nennt mehr als Licht, Bereiche unbekannt, Richtung dort nicht freigegeben (auch nur bei einem der Lichter:
     nie teilweise), mehr als LICHT_RAUM_MAX Lichter im Raum.
-    3369: Geraet ohne Raum bzw. sicher kein Licht im Raum -> ehrlicher Satz statt KI (licht_raum).
+    3369: Geraet ohne Raum bzw. sicher kein Licht im Raum -> ehrlicher Satz statt KI (licht_raum); Lage "unklar" -> NUR_KI
+    (die KI, ohne ha_finden).
     3368: Teilerfolg ehrlich melden. Erst die Zustaende aller Lichter in einem Aufruf lesen (nicht lesbar: ehrlicher Satz, nichts
     geschaltet); Lampen mit unavailable (HA ueberspringt sie beim Dienst still und antwortet trotzdem 200) bzw. die HA nicht kennt,
     werden nicht geschaltet, sondern als "reagiert nicht" genannt; ein Fehler bei einem Licht bricht die anderen nicht ab. "unknown"
@@ -2631,10 +2633,10 @@ def _licht_im_raum(dev, akt, absicht, st):
         return (t("Ich weiß nicht, in welchem Raum ich stehe. Sag mir den Raum oder trag mir in Saga einen Raum ein."),
                 "fehler", {"fehler": "ohne_raum", "raum": True})
     if lage_ == "keine":
-        if _licht_woanders(dev, akt, absicht["ziel"], st.get("ende")):
-            return t("Im Raum {raum} kenne ich keine Lichter.", raum=raum_name), "fehler", {"fehler": "keine_lichter", "raum": True}
-        return None
-    if lage_ != "ok":                           # Bereiche unbekannt (kein Admin-Token, HA nicht erreichbar): nie "keine Lichter"
+        return t("Im Raum {raum} kenne ich keine Lichter.", raum=raum_name), "fehler", {"fehler": "keine_lichter", "raum": True}
+    if lage_ == "unklar":                       # Pruefung 3369: ein Licht steht im Raum oder ohne Bereich -> KI, nicht ha_finden
+        return NUR_KI
+    if lage_ != "ok":                           # "name" (ha_finden) bzw. Bereiche unbekannt: bisheriger Weg                           # Bereiche unbekannt (kein Admin-Token, HA nicht erreichbar): nie "keine Lichter"
         return None
     an = absicht["an"]
     svc = "turn_on" if an else "turn_off"
@@ -2748,6 +2750,8 @@ def _ha_schnell(dev, absicht, st):
     if not _ha_an(dev["uid"]):
         return None
     r = _licht_im_raum(dev, akt, absicht, st)   # 3369: auch ohne jede Freigabe ("Im Raum X kenne ich keine Lichter.")
+    if r is NUR_KI:
+        return None
     if r is not None:
         return r
     if not akt:

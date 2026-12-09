@@ -270,7 +270,7 @@
       else if (entErr) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Geräteliste nicht geladen: {err}', { err: entErr })));
       // 3369: findet "Licht an" ohne Raumangabe hier Lichter? (Server: raum_ha.licht_hinweis, Text schon uebersetzt)
       if (d.licht && d.licht.text) {
-        var lh = el('p', 'hk-hint hk-rd-licht' + (d.licht.lage === 'ok' ? '' : ' hk-rd-warn'), d.licht.text);
+        var lh = el('p', 'hk-hint hk-rd-licht' + (d.licht.lage === 'ok' || d.licht.lage === 'name' ? '' : ' hk-rd-warn'), d.licht.text);
         lh.dataset.lage = d.licht.lage; box.appendChild(lh);
       }
       liste(T('Aktionen'), istEcho ? T('Der Echo kann genau diese Aktionen per Sprache auslösen; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Skripte und Automationen, auch in Szenen und Gruppen; Tore, Türen und Fenster nur, wenn du sie unter „Erweitert“ bewusst anhakst. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.') : T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Skripte und Automationen, auch in Szenen und Gruppen; Tore, Türen und Fenster nur, wenn du sie unter „Erweitert“ bewusst anhakst. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
