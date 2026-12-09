@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS || !E.SAGA_USER2 || !E.SAGA_PASS2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
 const SHOTS = E.SHOTS || '';
-const res = [];
+const res = [], PAGES = {};
 function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : 'FAIL') + ' ' + name + (cond || info === undefined ? '' : ' -> ' + JSON.stringify(info))); }
 async function shot(p, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, name + '.png') }); } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -18,8 +18,14 @@ async function session(browser, user, pass) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-DE' });
   await ctx.grantPermissions(['camera', 'microphone'], { origin: BASE });
   const p = await ctx.newPage();
-  p.on('pageerror', e => console.log('  [pageerror ' + user + '] ' + e.message));
-  if (E.DEBUG) p.on('console', m => console.log('  [console ' + user + '] ' + m.text()));
+  // 3384: Verlauf der Seite (Konsole, Fehler, fehlgeschlagene/langsame Anfragen) mit Zeit - wird bei Rot ausgegeben
+  const T0 = Date.now(), lg = p.hkLog = [], add = x => { lg.push(((Date.now() - T0) / 1000).toFixed(1) + ' ' + x); if (lg.length > 300) lg.shift(); };
+  p.on('pageerror', e => { add('pageerror ' + e.message); console.log('  [pageerror ' + user + '] ' + e.message); });
+  p.on('console', m => { add('console ' + m.type() + ' ' + m.text().slice(0, 200)); if (E.DEBUG) console.log('  [console ' + user + '] ' + m.text()); });
+  p.on('requestfailed', r => add('requestfailed ' + r.method() + ' ' + r.url().replace(BASE, '') + ' ' + (r.failure() || {}).errorText));
+  p.on('response', r => { if (r.status() >= 400 && !/static/.test(r.url())) add('HTTP ' + r.status() + ' ' + r.request().method() + ' ' + r.url().replace(BASE, '')); });
+  p.on('request', r => { r._t = Date.now(); });
+  p.on('requestfinished', r => { if (Date.now() - (r._t || Date.now()) > 3000) add('langsam ' + (Date.now() - r._t) + ' ms ' + r.method() + ' ' + r.url().replace(BASE, '')); });
   await p.goto(BASE + '/login');
   await p.fill('input[name=username], input#username, input[type=text]', user);
   await p.fill('input[type=password]', pass);
@@ -39,7 +45,9 @@ async function chatKeys(q, user) {
     if (document.querySelector('.ct-rk-go')) return 'rk';
     return window.HKChat && window.HKChat.state().ready ? 'ready' : '';
   }).catch(() => '');
-  const st = await until(what, 30000);
+  const tl = []; let last = null;
+  const st = await until(async () => { const v = await what(); if (v !== last) { tl.push(((Date.now() - t0) / 1000).toFixed(1) + 's:' + (v || '-')); last = v; } return v; }, 30000);
+  if (Date.now() - t0 > 5000) console.log('  Chats ' + user + ' langsam, Zustaende: ' + tl.join(' ') + '\n    ' + (q.hkLog || []).slice(-40).join('\n    '));
   if (st === 'setup') {
     await q.click('.ct-setup-go'); await q.waitForSelector('#ct-rk');
     const rk = (await q.textContent('#ct-rk')).trim(); fs.writeFileSync(RKF(user), rk, { mode: 0o600 });
@@ -71,6 +79,7 @@ const diagB = q => q.evaluate(async () => {
   const U1 = E.SAGA_USER, U2 = E.SAGA_USER2, N = +(E.RUNDEN || 6);
   try {
     const a = await session(browser, U1, E.SAGA_PASS), b = await session(browser, U2, E.SAGA_PASS2);
+    PAGES.A = a; PAGES.B = b;
     await chatKeys(a, U1); await chatKeys(b, U2);
     await a.goto(BASE + '/chats#u' + encodeURIComponent(U2)); await a.waitForSelector('#ct-chat:not([hidden])'); await a.waitForTimeout(1200);
     // Live-Kanal von B beim Aufbau kuenstlich verzoegern: so kommt der Anruf sicher in der Luecke zwischen dem Laden der
@@ -139,6 +148,7 @@ const diagB = q => q.evaluate(async () => {
     const ls = fs.readFileSync(E.SAGA_SERVER_LOG, 'utf8').split('\n').filter(l => /\/api\/calls(?!\/(config|caps))|call|Anruf/i.test(l) && !/static\//.test(l));
     console.log('  Server-Log (Anrufe, letzte 80):\n    ' + ls.slice(-80).join('\n    '));
   }
+  if (res.some(x => !x)) for (const [nm, pg] of Object.entries(PAGES)) if (pg && pg.hkLog) console.log('  Seitenverlauf ' + nm + ' (letzte 60):\n    ' + pg.hkLog.slice(-60).join('\n    '));
   const n = res.filter(Boolean).length;
   console.log(`\nBROWSER-KLINGELN ${n}/${res.length} - ` + (n === res.length ? 'ALLES GRUEN' : 'FEHLER'));
   process.exit(n === res.length ? 0 : 1);
