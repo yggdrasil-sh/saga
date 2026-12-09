@@ -1183,7 +1183,7 @@ def nicht_verfuegbar_3381():
     liste = [fg("light.l3381_stehlampe", "Stehlampe"), fg("light.l3381_wand", "Wandlicht"),
              fg("light.l3381_lese", "Leselampe", "light.toggle"), fg("light.l3381_ok", "Deckenlicht"),
              fg("light.l3381_grp", "Lichtgruppe", "light.turn_on"), fg("light.l3381_grp_tot", "Totgruppe", "light.turn_on"),
-             fg("scene.l3381_alle", "Alle Aus", "scene.turn_on"), fg("scene.l3381_teil", "Teilszene", "scene.turn_on"),
+             fg("scene.l3381_alle", "Gaestemodus", "scene.turn_on"), fg("scene.l3381_teil", "Teilszene", "scene.turn_on"),
              fg("scene.l3381_grp", "Mitgruppe", "scene.turn_on")]
     s_, d2_, _ = fg_put(A, did, {"ha_aktionen": liste})
     ok("3381 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
@@ -1251,7 +1251,7 @@ def nicht_verfuegbar_3381():
         r, sv, ka = werkzeug("Stehlampe", "aus")
         ok(f"3381 Werkzeug ha_aktion: Fehler 'reagiert gerade nicht', kein POST, keine Karte ({r})",
            isinstance(r, raum_ki._Fehler) and str(r) == "Stehlampe reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
-        r, sv, ka = werkzeug("Leselampe", "an")
+        r, sv, ka = werkzeug("Leselampe", "umschalten")
         ok("3381 Werkzeug toggle unavailable: reagiert gerade nicht", isinstance(r, raum_ki._Fehler)
            and str(r) == "Leselampe reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
         r, sv, ka = werkzeug("Wandlicht", "an")
@@ -1267,7 +1267,7 @@ def nicht_verfuegbar_3381():
         ok("3381 Knopf unknown: Erfolg", s_ == 200 and b.get("ok") is True and sv == 1, (s_, b, sv))
         # Szene / Gruppe
         n0 = len(CALLS)
-        r = ha.aktion(A, eintrag("scene.l3381_alle", "Alle Aus", "scene.turn_on"))
+        r = ha.aktion(A, eintrag("scene.l3381_alle", "Gaestemodus", "scene.turn_on"))
         ok("3381 Szene, alle Mitglieder unavailable: nicht gesendet", r == {"ok": False, "grund": "nicht_verfuegbar"} and not services(n0), r)
         r = ha.aktion(A, eintrag("light.l3381_grp_tot", "Totgruppe", "light.turn_on"))
         ok("3381 Gruppe unavailable: nicht gesendet", r == {"ok": False, "grund": "nicht_verfuegbar"} and not services(n0), r)
@@ -1278,15 +1278,15 @@ def nicht_verfuegbar_3381():
         ok("3381 Szene -> Gruppe (1 von 2 tot) + Lampe (1 tot) + ok: teilweise=2", r == {"ok": True, "teilweise": 2} and len(services(n0)) == 1, r)
         r = ha.aktion(A, eintrag("light.l3381_grp", "Lichtgruppe", "light.turn_on"))
         ok("3381 Lichtgruppe mit einem toten Mitglied: teilweise=1", r == {"ok": True, "teilweise": 1}, r)
-        r, sv, ka = sag("Aktiviere Alle Aus")
-        ok(f"3381 Schnellweg Szene alle tot: ehrlich, kein POST ({r})", r and r[0] == "Alle Aus reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
-        r, sv, ka = werkzeug("Teilszene", "an")
+        r, sv, ka = sag("Schalte Gaestemodus an")
+        ok(f"3381 Schnellweg Szene alle tot: ehrlich, kein POST ({r})", r and r[0] == "Gaestemodus reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
+        r, sv, ka = werkzeug("Teilszene", "Szene aktivieren")
         ok("3381 Werkzeug Szene teilweise: Ergebnis nennt reagieren_nicht", isinstance(r, dict) and r.get("reagieren_nicht") == 1 and sv == 1, (r, sv))
         s_, b, sv = knopf("Teilszene", "scene.turn_on")
         ok(f"3381 Knopf Szene teilweise: Erfolg mit Zusatz ({b.get('sagen')})", s_ == 200 and b.get("ok") is True
            and b.get("sagen") == "Teilszene ist aktiviert. 1 Gerät reagiert nicht.", (s_, b))
-        s_, b, sv = knopf("Alle Aus", "scene.turn_on")
-        ok("3381 Knopf Szene alle tot: 502, kein POST", s_ == 502 and b.get("sagen") == "Alle Aus reagiert gerade nicht." and sv == 0, (s_, b, sv))
+        s_, b, sv = knopf("Gaestemodus", "scene.turn_on")
+        ok("3381 Knopf Szene alle tot: 502, kein POST", s_ == 502 and b.get("sagen") == "Gaestemodus reagiert gerade nicht." and sv == 0, (s_, b, sv))
         # Rueckgaengig: Gegenaktion auf nicht verfuegbare Lampe
         ok("3381 Zusatzsatz Mehrzahl", de(raum_ki.teilweise_satz, {"reagieren_nicht": 2}) == "2 Geräte reagieren nicht."
            and de(raum_ki.teilweise_satz, {}) == "")
