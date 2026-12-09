@@ -27,3 +27,4 @@ Gilt für Sitzungen und Agenten. Die Rollen stehen in `.claude/agents/`. Das Rep
 - Vor einem Schlussbericht prüfen, ob noch Agenten oder Hintergrund-Läufe arbeiten, und fertige beenden.
 - Änderungen an der Bewertung des Gedächtnisses (`recall`) an einem Kalibriersatz prüfen, der die echte Verteilung nachbildet, einschließlich des Falls mit Dauerbrennern.
 - Vor dem Versprechen einer Automatik prüfen, ob das Werkzeug sie wirklich kann (Hooks sind Shell-Befehle und können zum Beispiel kein MCP-Werkzeug aufrufen).
+- Keine Paketinstallation (`dnf`, `pip`, `brew`, `npm` und Ähnliches) ohne ausdrückliches OK des Projektinhabers, auch nicht auf Testmaschinen. Fehlt ein Werkzeug: anhalten, im Bericht nennen und fragen.
