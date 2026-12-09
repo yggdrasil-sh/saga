@@ -268,6 +268,11 @@
       box.textContent = '';
       if (!d.eingerichtet) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Richte zuerst die Verbindung zu Home Assistant ein (unten bei „Home Assistant“). Bis dahin wirken diese Freigaben nicht.')));
       else if (entErr) box.appendChild(el('p', 'hk-hint hk-rd-warn', T('Geräteliste nicht geladen: {err}', { err: entErr })));
+      // 3369: findet "Licht an" ohne Raumangabe hier Lichter? (Server: raum_ha.licht_hinweis, Text schon uebersetzt)
+      if (d.licht && d.licht.text) {
+        var lh = el('p', 'hk-hint hk-rd-licht' + (d.licht.lage === 'ok' ? '' : ' hk-rd-warn'), d.licht.text);
+        lh.dataset.lage = d.licht.lage; box.appendChild(lh);
+      }
       liste(T('Aktionen'), istEcho ? T('Der Echo kann genau diese Aktionen per Sprache auslösen; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Skripte und Automationen, auch in Szenen und Gruppen; Tore, Türen und Fenster nur, wenn du sie unter „Erweitert“ bewusst anhakst. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.') : T('Das Display kann genau diese Aktionen auslösen – per Knopf oder Sprache; fest gesperrt sind Schlösser, Alarmanlagen, Kameras, Skripte und Automationen, auch in Szenen und Gruppen; Tore, Türen und Fenster nur, wenn du sie unter „Erweitert“ bewusst anhakst. Einen harmlos benannten Schalter am Tor erkennt Saga nicht – die eigentliche Grenze ist ein eigener HA-Benutzer ohne Admin-Rechte.'),
         d.ha_aktionen, true, d.grenzen.aktionen);
       if (!istEcho) liste(T('Anzeigen'), T('Werte, die das Display nur anzeigt, z. B. Temperatur oder Wetter. Alle, die vor dem Display stehen, sehen sie.'),    // ein Echo hat keinen Bildschirm; gespeicherte Anzeigen bleiben beim Speichern erhalten

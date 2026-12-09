@@ -11,7 +11,9 @@ Einstellungen > Raumdisplays > Display > Home Assistant > Aktionen, mit einer kl
   Dachfenster Schliessen bewusst anhaken.
 - Speichern -> in der Datenbank genau diese Listen (dienste); Neuladen -> Haken und Zusammenfassung wie gespeichert.
 - Hell/dunkel, breit/schmal (390 px): kein waagerechtes Scrollen; keine Fehler in der Konsole.
-- SHOTS=<ordner>: ha-freigabe-<breit|schmal>-<hell|dunkel>.png (Block Home Assistant).
+- 3369: Hinweis "Licht an" ohne Raumangabe: Raum "Erdgeschoss" ohne Licht im Bereich -> Warnung (lage keine); Raum "Küche"
+  (Bereich der Lampe) -> "schaltet hier 1 Licht" (lage ok). Die Attrappe beantwortet dafuer POST /api/template (area_name).
+- SHOTS=<ordner>: ha-freigabe-<breit|schmal>-<hell|dunkel>.png (Block Home Assistant), ha-licht-<keine|ok>.png.
 Python-Playwright (Chromium). Wegwerf-Konto hfw-*; raeumt auf, stellt allowed_hosts und raum wieder her."""
 import base64
 import http.server
@@ -57,9 +59,26 @@ STATES = [st("light.kueche", friendly_name="Küchenlicht"), st("light.flur", fri
           st("sensor.temp", "21.5", friendly_name="Temperatur", unit_of_measurement="°C")]
 
 
+BEREICHE = {"light.kueche": "Küche", "light.flur": "Flur"}
+
+
 class Fake(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def do_POST(self):                                   # 3369: area_name je Entitaet (Licht-Hinweis)
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else b""
+        if self.headers.get("Authorization") != "Bearer " + TOK or self.path != "/api/template":
+            b, code = b'{"message": "401"}', 401
+        else:
+            eids = re.findall(r"'([a-z_]+\.[a-z0-9_]+)': area_name", json.loads(body or b"{}").get("template", ""))
+            b, code = json.dumps({e: BEREICHE.get(e, "") for e in eids}).encode(), 200
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
 
     def do_GET(self):
         if self.headers.get("Authorization") != "Bearer " + TOK:
@@ -146,6 +165,10 @@ def run(did):
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "favicon" not in m.text else None)
         blk = oeffnen(pg)
+        lh = blk.locator("p.hk-rd-licht").first
+        ok(f"3369 Hinweis: Raum Erdgeschoss ohne Licht -> Warnung ({lh.inner_text() if lh.count() else '-'})",
+           lh.count() == 1 and lh.get_attribute("data-lage") == "keine" and "hk-rd-warn" in (lh.get_attribute("class") or "")
+           and "„Erdgeschoss“" in lh.inner_text())
         add = blk.locator(".hk-rd-ha-add").first
         ok("Aktion hinzufuegen: nur Geraet und Name, keine Aktionsauswahl mehr", add.locator("select").count() == 1, add.inner_html()[:300])
 
@@ -273,6 +296,27 @@ def run(did):
         akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
         ok(f"Garagentor wieder abgehakt: keine Aktion, Freischaltung weg ({akt.get('cover.garage')})",
            akt["cover.garage"]["dienste"] == [] and "tor_ok" not in akt["cover.garage"], akt)
+        # 3369: Hinweis mit Lampe im Bereich des Raums
+        lh = blk.locator("p.hk-rd-licht").first
+        ok(f"3369 Hinweis nach Speichern: Lampe liegt in Kueche, Raum Erdgeschoss -> weiter Warnung ({lh.inner_text()})",
+           lh.get_attribute("data-lage") == "keine")
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            lh.evaluate("e => e.scrollIntoView({block: 'center'})")
+            pg.screenshot(path=os.path.join(SHOTS, "ha-licht-keine.png"))
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET raum='Küche' WHERE id=?", (did,))
+        blk = oeffnen(pg)
+        lh = blk.locator("p.hk-rd-licht").first
+        lh.wait_for(timeout=10000)
+        ok(f"3369 Hinweis: Raum Kueche -> 'schaltet hier 1 Licht', keine Warnung ({lh.inner_text()})",
+           lh.get_attribute("data-lage") == "ok" and "hk-rd-warn" not in (lh.get_attribute("class") or "")
+           and lh.inner_text() == "„Licht an“ ohne Raumangabe schaltet hier 1 Licht im Bereich „Küche“.")
+        if SHOTS:
+            lh.evaluate("e => e.scrollIntoView({block: 'center'})")
+            pg.screenshot(path=os.path.join(SHOTS, "ha-licht-ok.png"))
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET raum='Erdgeschoss' WHERE id=?", (did,))
         ctx.close()
 
         # Bilder und schmale Ansicht, hell und dunkel

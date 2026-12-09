@@ -1176,6 +1176,15 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **„Licht an“ in einem Raum ohne Lichter (3369):** Liegt im Raum des Geräts (Echo-Dot oder Display) kein freigegebenes Licht
+  – der Bereich fehlt in Home Assistant oder hat keine dieser Lichter –, antwortet „Licht an/aus“ ohne Raumangabe jetzt „Im Raum X
+  kenne ich keine Lichter.“ statt still an die KI zu gehen (die womöglich ein Licht in einem anderen Raum schaltete). Ein Gerät
+  ohne Raum sagt, dass es seinen Raum nicht kennt. Kann Saga die Bereiche nicht lesen (kein Admin-Token, HA nicht erreichbar),
+  bleibt es beim bisherigen Weg, nie bei dieser Behauptung; ebenso, wenn ein passendes Licht in HA keinen Bereich hat, ein
+  Schalter-Licht (switch) im Raum liegt oder eine Freigabe nur „Licht“ heißt. Raum und HA-Bereich finden auch mit führendem
+  „Echo“/„Display“ im Raumnamen zusammen; passen nach dem Angleichen zwei verschiedene Bereiche („Büro“, „Buero“), zählt nur der
+  genau gleich geschriebene, sonst wird nicht geraten. In der Verwaltung zeigt der Block „Home Assistant“ je Gerät, ob „Licht an“
+  dort Lichter findet, mit Hinweis, was fehlt (`licht` in `GET /api/settings/raum/{id}/ha`).
 - **Raumlicht meldet Teilerfolg ehrlich (3368):** „Licht an/aus“ im Raum des Geräts sagte „Das Licht ist aus.“, auch wenn eine
   Lampe in Home Assistant nicht verfügbar war (HA überspringt sie beim Dienstaufruf still und antwortet trotzdem mit Erfolg). Jetzt
   liest Saga vorher die Zustände aller Raumlichter in einem Aufruf, schaltet nur die erreichbaren und nennt den Rest („2 Lichter

@@ -624,6 +624,7 @@ def run():
     tor_name_freigabe()
     licht_raum_3356()
     licht_raum_3368()
+    licht_raum_3369()
     tor_pruefer_zusatz()
 
     # --- Pinning ---
@@ -888,8 +889,7 @@ def teil_3080_frist(ha, did, a_licht):
 
 def licht_raum_3356():
     """3356: "Licht an/aus" ohne Raumangabe schaltet die freigegebenen Lichter im HA-Bereich gleich dem Raum des Geraets (alle,
-    ohne Rueckfrage); mit genanntem Raum wie bisher; kein Licht im Raum bzw. Geraet ohne Raum -> bisheriges Verhalten (zwei
-    Lichter: KI = None); Verneinung geht nicht in den Schnellweg; Tore/Rollos nie. Echo (Raum aus dem Feld raum) und Display."""
+    ohne Rueckfrage); mit genanntem Raum wie bisher; kein Licht im Raum bzw. Geraet ohne Raum -> seit 3369 ehrlicher Satz; Verneinung geht nicht in den Schnellweg; Tore/Rollos nie. Echo (Raum aus dem Feld raum) und Display."""
     from saga import raum, raum_ha, raum_ki, raum_medien, raum_schnell
     ha = raum_ha.SagaHa()
     did, _ = raum.anlegen(A, "Bad-3356", "Bad3356")
@@ -940,9 +940,11 @@ def licht_raum_3356():
         r, sv = sag(did, "Mach die Stehlampe an")
         ok(f"3356 genannter Name ('Stehlampe', anderer Raum) schaltet diese wie bisher, nicht den Raum des Geraets ({sv})", r and r[1] == "ha_aktion" and sv == ["light.l3356_wohn:turn_on"], (r, sv))
         r, sv = sag(did_k, "Mach das Licht an")
-        ok(f"3356 kein Licht im Raum: bisheriges Verhalten, mehrere Lichter -> KI (None), nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        ok(f"3356/3369 kein Licht im Raum: ehrlicher Satz statt KI, nichts geschaltet ({r}, {sv})",
+           r and r[0] == "Im Raum Keller3356 kenne ich keine Lichter." and r[1] == "fehler" and not sv, (r, sv))
         r, sv = sag(did_o, "Mach das Licht an")
-        ok(f"3356 Geraet ohne Raum: bisheriges Verhalten (KI), nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        ok(f"3356/3369 Geraet ohne Raum: ehrlicher Satz statt KI, nichts geschaltet ({r}, {sv})",
+           r and r[0].startswith("Ich weiß nicht, in welchem Raum ich stehe.") and r[1] == "fehler" and not sv, (r, sv))
         r, sv = sag(did, "Mach das Licht nicht an")
         ok(f"3356 Verneinung: kein Schnellweg, nichts geschaltet ({r}, {sv})", r == "keine Absicht" or (r is None and not sv), (r, sv))
         r, sv = sag(did, "Licht nicht an")
@@ -1152,6 +1154,142 @@ def licht_raum_3368():
         reset_states()
         with connect() as c, c:
             c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3368'", (A,))
+
+
+def licht_raum_3369():
+    """3369: "Licht an/aus" ohne Raumangabe an einem Geraet, in dessen Raum kein freigegebenes Licht liegt (Bereich fehlt in HA
+    bzw. hat keine dieser Lichter) -> "Im Raum X kenne ich keine Lichter.", nichts geschaltet, keine KI; Geraet ohne Raum ->
+    eigener Satz; Bereiche unbekannt (Token ohne Admin, HA tot) -> nie dieser Satz (bisheriger Weg). Bisheriger Weg bleibt, wenn
+    ein passendes Licht keinen Bereich hat, ein Schalter-Licht im Raum steht oder eine Freigabe nur "Licht" heisst.
+    Raumname: Gross/Klein, Leerzeichen, Umlaute, fuehrendes "Echo"; zwei Bereiche nach dem Angleichen -> nur der genau gleiche,
+    sonst nichts. Hinweis in der Verwaltung (raum_ha.licht_hinweis, GET .../ha -> licht)."""
+    from saga import raum, raum_ha, raum_ki, raum_medien, raum_schnell
+    ha = raum_ha.SagaHa()
+    did_a, _ = raum.anlegen(A, "Echo-3369", "Arbeit3369")              # Bereich fehlt in HA
+    did_b, _ = raum.anlegen(A, "Echo-b-3369", "Werk3369")              # Bereich gibt es (light.l3369_werk), aber nicht freigegeben
+    did_l, _ = raum.anlegen(A, "Leer-3369", "Leer3369")                # gar keine Freigabe
+    did_o, _ = raum.anlegen(A, raum.STANDARD_NAME, "")                  # ohne Raum
+    did_n, _ = raum.anlegen(A, "Norm-3369", "Echo büro 3369")          # Raum mit "Echo" und Umlaut, Bereich "Buero3369"
+    did_z, _ = raum.anlegen(A, "Zwei-3369", "Küche3369")                # zwei Bereiche nach dem Angleichen: Küche3369, Kueche3369
+    did_y, _ = raum.anlegen(A, "Zwei-b-3369", "küche 3369")             # keiner genau gleich -> kein Raten
+    did_f, _ = raum.anlegen(A, "Flur-3369", "Flur3369")                 # passendes Licht ohne Bereich -> bisheriger Weg
+    did_s, _ = raum.anlegen(A, "Gang-3369", "Gang3369")                 # Schalter-Licht (switch.*) im Raum
+    did_x, _ = raum.anlegen(A, "Ein-3369", "Ein3369")                   # Freigabe heisst nur "Licht"
+    for e, n, bereich in (("light.l3369_wohn", "Wohnzimmerlicht", "Wohnen3369"), ("light.l3369_bad", "Badlicht", "Bad3369"),
+                          ("light.l3369_werk", "Werklicht", "Werk3369"), ("light.l3369_buero", "Büro Decke", "Buero3369"),
+                          ("light.l3369_k1", "Küche Decke", "Küche3369"), ("light.l3369_k2", "Küche Insel", "Kueche3369"),
+                          ("light.l3369_frei", "Flurlicht", ""), ("light.l3369_nur", "Licht", "Wohnen3369")):
+        STATES[e] = st(e, "off", friendly_name=n)
+        BEREICHE[e] = bereich
+    STATES["switch.l3369_gang"] = st("switch.l3369_gang", "off", friendly_name="Ganglicht")
+    BEREICHE["switch.l3369_gang"] = "Gang3369"
+
+    def fg(eid, name, dom="light"):
+        return {"name": name, "entity_id": eid, "dienste": [f"{dom}.turn_on", f"{dom}.turn_off"]}
+    zwei = [fg("light.l3369_wohn", "Wohnzimmerlicht"), fg("light.l3369_bad", "Badlicht")]
+    freigaben = {did_a: zwei, did_b: zwei, did_o: zwei, did_n: zwei + [fg("light.l3369_buero", "Büro Decke")],
+                 did_z: [fg("light.l3369_k1", "Küche Decke"), fg("light.l3369_k2", "Küche Insel")],
+                 did_y: [fg("light.l3369_k1", "Küche Decke"), fg("light.l3369_k2", "Küche Insel")],
+                 did_f: [fg("light.l3369_frei", "Flurlicht"), fg("light.l3369_bad", "Bad Spiegel")],        # Spiegel passt nicht zu "Licht"
+                 did_s: [fg("switch.l3369_gang", "Ganglicht", "switch"), fg("light.l3369_bad", "Bad Spiegel")],
+                 did_x: [fg("light.l3369_nur", "Licht"), fg("light.l3369_bad", "Badlicht")]}
+    for d_, liste in freigaben.items():
+        s_, d2_, _ = fg_put(A, d_, {"ha_aktionen": liste})
+        ok("3369 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
+    s_, d2_, _ = ha_put(A, {"token": TOK_ADMIN})
+    ok("3369 Admin-Token gesetzt", s_ == 200, (s_, d2_))
+    ha_orig, bereich_orig = raum_ki.HA, dict(raum_medien._bereich)
+    raum_ki.HA = ha
+    raum_medien._bereich.clear()
+    raum_medien._bereich_aus.clear()
+
+    def dev(d_, art="echo"):
+        with connect() as c:
+            r = c.execute("SELECT name, raum FROM raum_device WHERE id=?", (d_,)).fetchone()
+        return {"uid": A, "id": d_, "art": art, "name": r[0], "raum": r[1], "einstellungen": einst_of(d_), "kann": frozenset({"ha"})}
+
+    def sag(d_, text, art="echo"):
+        n0 = len(CALLS)
+        st_ = {"karten": [], "aktionen": [], "ende": time.monotonic() + 30}
+        a = raum_schnell.erkennen(text)
+        r = raum_ki.schnell_ausfuehren(dev(d_, art), a, st_) if a else "keine Absicht"
+        return r, sorted(json.loads(c[3])["entity_id"] + ":" + c[1].rsplit("/", 1)[1] for c in services(n0))
+    kenne = "kenne ich keine Lichter"
+    try:
+        r, sv = sag(did_a, "Licht aus")
+        ok(f"3369 Echo, Bereich fehlt in HA: 'Licht aus' -> ehrlicher Satz, nichts geschaltet, keine KI ({r}, {sv})",
+           r and r[0] == "Im Raum Arbeit3369 kenne ich keine Lichter." and r[1] == "fehler" and r[2].get("fehler") == "keine_lichter"
+           and not sv, (r, sv))
+        r, sv = sag(did_a, "Mach das Licht an", "display")
+        ok(f"3369 ... auch 'Mach das Licht an' am Display ({r})", r and r[0] == "Im Raum Arbeit3369 kenne ich keine Lichter." and not sv, (r, sv))
+        r, sv = sag(did_b, "Licht an")
+        ok(f"3369 Bereich gibt es, hat aber kein freigegebenes Licht: ehrlicher Satz ({r})",
+           r and r[0] == "Im Raum Werk3369 kenne ich keine Lichter." and not sv, (r, sv))
+        r, sv = sag(did_l, "Licht an")
+        ok(f"3369 gar keine Freigabe: ehrlicher Satz statt KI ({r})", r and r[0] == "Im Raum Leer3369 kenne ich keine Lichter." and not sv, (r, sv))
+        r, sv = sag(did_o, "Licht an")
+        ok(f"3369 Geraet ohne Raum: eigener Satz ({r})",
+           r and r[0] == "Ich weiß nicht, in welchem Raum ich stehe. Sag mir den Raum oder trag mir in Saga einen Raum ein."
+           and r[2].get("fehler") == "ohne_raum" and not sv, (r, sv))
+        r, sv = sag(did_a, "Mach das Licht im Bad an")
+        ok(f"3369 mit Raumangabe wie bisher (ha_finden): Badlicht ({sv})", sv == ["light.l3369_bad:turn_on"], (r, sv))
+        r, sv = sag(did_a, "Wohnzimmerlicht an")
+        ok(f"3369 mit Namen wie bisher ({sv})", sv == ["light.l3369_wohn:turn_on"], (r, sv))
+        r, sv = sag(did_n, "Licht an")
+        ok(f"3369 Raum 'Echo büro 3369' trifft Bereich 'Buero3369' ({r}, {sv})", r and r[1] == "ha_aktion" and sv == ["light.l3369_buero:turn_on"], (r, sv))
+        r, sv = sag(did_z, "Licht an")
+        ok(f"3369 zwei Bereiche nach dem Angleichen: nur der genau gleiche ({sv})", sv == ["light.l3369_k1:turn_on"], (r, sv))
+        r, sv = sag(did_y, "Licht an")
+        ok(f"3369 zwei Bereiche, keiner genau gleich: kein Raten, nichts geschaltet, kein 'keine Lichter' ({r}, {sv})",
+           not sv and not (r and kenne in r[0]), (r, sv))
+        r, sv = sag(did_f, "Licht an")
+        ok(f"3369 passendes Licht ohne HA-Bereich: bisheriger Weg (Flurlicht wie vorher) ({r}, {sv})", sv == ["light.l3369_frei:turn_on"], (r, sv))
+        r, sv = sag(did_s, "Licht an")
+        ok(f"3369 Schalter-Licht (switch) im Raum: bisheriger Weg schaltet es ({r}, {sv})", sv == ["switch.l3369_gang:turn_on"], (r, sv))
+        r, sv = sag(did_x, "Licht an")
+        ok(f"3369 Freigabe heisst nur 'Licht': die meint der Nutzer ({r}, {sv})", sv == ["light.l3369_nur:turn_on"], (r, sv))
+        # Hinweis in der Verwaltung (im Prozess, dieselbe Pruefung wie die Sprache)
+        h = {d_: raum_ki._in_sprache("de", lambda d_=d_: raum_ha.licht_hinweis(A, d_)) for d_ in (did_a, did_b, did_o, did_n)}
+        ok(f"3369 Hinweis: Bereich fehlt -> keine ({h[did_a]})", h[did_a] and h[did_a]["lage"] == "keine" and "Arbeit3369" in h[did_a]["text"], h)
+        ok("3369 Hinweis: Bereich ohne Licht -> keine", h[did_b] and h[did_b]["lage"] == "keine", h)
+        ok("3369 Hinweis: ohne Raum -> ohne_raum", h[did_o] and h[did_o]["lage"] == "ohne_raum" and h[did_o]["text"].startswith("Kein Raum eingetragen"), h)
+        ok(f"3369 Hinweis: Lichter im Raum -> ok, Anzahl ({h[did_n]})", h[did_n] and h[did_n]["lage"] == "ok"
+           and h[did_n]["text"] == "„Licht an“ ohne Raumangabe schaltet hier 1 Licht im Bereich „Echo büro 3369“.", h)
+        s_, d_, _ = call("GET", f"/api/settings/raum/{did_a}/ha", A)
+        ok(f"3369 GET .../ha traegt den Hinweis ({s_}, {d_.get('licht')})", s_ == 200 and isinstance(d_.get("licht"), dict)
+           and d_["licht"].get("lage") in ("keine", "unbekannt") and d_["licht"].get("text"), d_)
+        # HA tot: Bereiche unbekannt -> nie "keine Lichter"
+        raum_medien._bereich.clear()
+        raum_medien._bereich_aus.clear()
+        MODUS["tot"] = True
+        try:
+            r, sv = sag(did_a, "Licht aus")
+        finally:
+            MODUS["tot"] = False
+        ok(f"3369 HA tot: kein 'kenne keine Lichter', nichts geschaltet ({r}, {sv})", not sv and not (r and kenne in r[0]), (r, sv))
+        # Token ohne Admin: Bereiche unbekannt -> bisheriger Weg, nie "keine Lichter"
+        ha_put(A, {"token": TOK_USER})
+        raum_medien._bereich.clear()
+        raum_medien._bereich_aus.clear()
+        r, sv = sag(did_a, "Licht aus")
+        ok(f"3369 Token ohne Admin: kein 'kenne keine Lichter', nichts geschaltet ({r}, {sv})", not sv and not (r and kenne in r[0]), (r, sv))
+        h = raum_ki._in_sprache("de", lambda: raum_ha.licht_hinweis(A, did_a))
+        ok(f"3369 Hinweis ohne Admin: unbekannt, nennt Admin ({h})", h and h["lage"] == "unbekannt" and "Admin" in h["text"]
+           and "kenne" not in h["text"], h)
+        r, sv = sag(did_l, "Licht an")
+        ok(f"3369 ohne Admin, aber gar kein Licht freigegeben: Satz stimmt trotzdem ({r})",
+           r and r[0] == "Im Raum Leer3369 kenne ich keine Lichter." and not sv, (r, sv))
+    finally:
+        raum_ki.HA = ha_orig
+        MODUS["tot"] = False
+        ha_put(A, {"token": TOK_USER})
+        raum_medien._bereich.clear()
+        raum_medien._bereich.update(bereich_orig)
+        raum_medien._bereich_aus.clear()
+        BEREICHE.clear()
+        reset_states()
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE uid=? AND (name LIKE '%-3369' OR id=?)", (A, did_o))
 
 
 def rcall(m, p, tok, body=None):

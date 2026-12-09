@@ -61,6 +61,7 @@ geht es zurueck, auch ohne Ende-Signal; die Merker stehen zusaetzlich in den Dis
 Saga sie nach. Zwei Schalter je Display (Standard an): "ducking" (leiser stellen) und "ducking_pause" (Player ohne Lautstaerke pausieren)"""
 import json
 import os
+import re
 import threading
 import time
 
@@ -282,18 +283,38 @@ def _flach(s):
     return "".join(c for c in s if c.isalnum())
 
 
+# 3369: "Echo Kueche" bzw. "Display Bad" als Raum meint die Kueche bzw. das Bad
+_VORSILBE = re.compile(r"^(?:echo|display|raumdisplay)(?=[\s\-_:.]|$)[\s\-_:.]*", re.I)
+
+
+def raum_schluessel(s):
+    """3369: Raum- bzw. Bereichsname zum Vergleichen: wie _flach (Gross/Klein, Leerzeichen, Umlaute ae/oe/ue/ss), dazu ohne
+    fuehrendes "Echo"/"Display"/"Raumdisplay", solange danach noch etwas bleibt ("Display" allein bleibt "display")."""
+    s = str(s or "").strip()
+    return _flach(_VORSILBE.sub("", s)) or _flach(s)
+
+
 def im_raum(dev, ps, ende=None):
-    """Welche der Player stehen im Raum des Displays? Nur exakt: HA-Bereich des Players (area_name per Template, braucht einen
-    Admin-Token) gleich dem Raumnamen des Displays (normalisiert), kein Teilstring, kein Name des Players. Ist der Raum des Displays
+    """Welche der Player stehen im Raum des Displays? HA-Bereich des Players (area_name per Template, braucht einen Admin-Token)
+    gleich dem Raumnamen des Displays (raum_schluessel), kein Teilstring, kein Name des Players. Ist der Raum des Displays
     oder der Bereich eines Players unbekannt, zaehlt dieser Player nicht. -> (Liste, sicher); sicher False = Raum oder Bereiche
-    insgesamt unbekannt (dann darf nichts angefasst werden)."""
-    raum_n = _flach(wirksamer_raum(dev))       # 3051: ohne Raum zaehlt der Name (Displays von vor 3056)
+    insgesamt unbekannt bzw. nicht eindeutig (dann darf nichts angefasst werden).
+    3369: Passen nach dem Angleichen mehrere VERSCHIEDENE Bereiche ("Büro" und "Buero"), zaehlt nur der genau gleich geschriebene
+    (ohne Gross/Klein); gibt es den nicht, kein Raten (sicher False)."""
+    raum = wirksamer_raum(dev) or ""            # 3051: ohne Raum zaehlt der Name (Displays von vor 3056)
+    raum_n = raum_schluessel(raum)
     if not raum_n:
         return [], False
     bereiche = _bereiche(dev, ps, ende)
     if bereiche is None:
         return [], False
-    return [p for p in ps if _flach(bereiche.get(p["entity_id"])) == raum_n], True
+    treffer = {b for b in bereiche.values() if b and raum_schluessel(b) == raum_n}
+    if len(treffer) > 1:
+        exakt = {b for b in treffer if b.strip().casefold() == raum.strip().casefold()}
+        if len(exakt) != 1:
+            return [], False
+        treffer = exakt
+    return [p for p in ps if bereiche.get(p["entity_id"]) in treffer], True
 
 
 def eigener_player(dev, ps):
@@ -538,7 +559,10 @@ def steuern(dev, befehl, name=None, ende=None, frage=False, gespraech=False, wer
 
 
 raum_ki.MEDIEN = type("Medien", (), {"steuern": staticmethod(steuern), "antwort": staticmethod(antwort), "hat_offen": staticmethod(hat_offen), "musik_merken": staticmethod(musik_merken),
-                                     "verwerfen_offen": staticmethod(verwerfen_offen), "im_raum": staticmethod(im_raum)})()
+                                     "verwerfen_offen": staticmethod(verwerfen_offen), "im_raum": staticmethod(im_raum),
+                                     "raum_schluessel": staticmethod(raum_schluessel),
+                                     # 3369: {entity_id: Bereichsname} aus dem Zwischenspeicher (AREA_S) bzw. None
+                                     "bereiche": staticmethod(lambda dev, eids, ende=None: _bereiche(dev, [{"entity_id": e} for e in eids], ende))})()
 
 
 # --- Endpunkte ------------------------------------------------------------------------------------------------------------

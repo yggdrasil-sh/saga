@@ -1953,6 +1953,43 @@ async def api_entitaeten(request: Request):
 
 
 # --- Routen: Freigaben je Display ------------------------------------------------------------------------------------
+LICHT_HINWEIS_S = 4.0                       # 3369: hoechstens so lange wartet die Verwaltung auf die Bereiche (sonst "unbekannt")
+
+
+def licht_hinweis(uid, did):
+    """3369: Hinweis in der Verwaltung, ob "Licht an" ohne Raumangabe an diesem Geraet etwas findet -> {lage, text} oder None
+    (HA nicht eingerichtet: dafuer gibt es schon den Hinweis oben). Dieselbe Pruefung wie die Sprache (raum_ki.licht_raum),
+    Bereiche aus dem Zwischenspeicher von raum_medien (AREA_S) - ein Template-Aufruf hoechstens alle paar Minuten."""
+    if not eingerichtet(uid):
+        return None
+    with _db() as c:
+        r = c.execute(f"SELECT {raum._COLS} FROM raum_device WHERE id=? AND uid=?", (did, uid)).fetchone()
+    if not r:
+        return None
+    dev = raum._row(r)
+    lage, raum_name, im = raum_ki.licht_raum(dev, raum_ki.ha_freigaben(dev), time.monotonic() + LICHT_HINWEIS_S)
+    if lage == "ohne_raum":
+        text = t("Kein Raum eingetragen: „Licht an“ ohne Raumangabe weiß nicht, welcher Raum gemeint ist. Trag oben einen Raum ein, der wie der Bereich in Home Assistant heißt.")
+    elif lage == "keine":
+        text = t("Kein freigegebenes Licht liegt in Home Assistant im Bereich „{raum}“, „Licht an“ ohne Raumangabe findet hier also kein Licht. Ordne die Lichter in Home Assistant einem Bereich mit diesem Namen zu und gib sie hier frei.", raum=raum_name)
+    elif lage == "ok":
+        text = t("„Licht an“ ohne Raumangabe schaltet hier {n} {n:Licht|Lichter} im Bereich „{raum}“.", n=len(im), raum=raum_name)
+    elif (_zeile(uid) or {}).get("ist_admin") is False:
+        text = t("Saga kann die Bereiche aus Home Assistant nicht lesen: Dafür braucht der Token Admin-Rechte. „Licht an“ ohne Raumangabe weiß deshalb nicht, welche Lichter in diesem Raum sind.")
+    else:
+        text = t("Saga konnte die Bereiche aus Home Assistant gerade nicht lesen (nicht erreichbar oder kein Admin-Token). „Licht an“ ohne Raumangabe weiß deshalb nicht, welche Lichter in diesem Raum sind.")
+    return {"lage": lage, "text": text}
+
+
+def _mit_hinweis(uid, did, ansicht_):
+    try:
+        ansicht_["licht"] = licht_hinweis(uid, did)
+    except Exception as ex:  # noqa: BLE001 - der Hinweis darf die Verwaltung nie kaputt machen
+        print(f"raum_ha: {uid} Licht-Hinweis {type(ex).__name__}", flush=True)
+        ansicht_["licht"] = None
+    return ansicht_
+
+
 @router.get("/api/settings/raum/{did}/ha")
 def api_display_get(did: int, request: Request):
     uid = _api_guard(request)
@@ -1961,7 +1998,7 @@ def api_display_get(did: int, request: Request):
     e = _einst(uid, did)
     if e is None:
         return _code("not_found", "not found", 404)
-    return JSONResponse(freigaben_ansicht(uid, did, e), headers=_NO_STORE)
+    return JSONResponse(_mit_hinweis(uid, did, freigaben_ansicht(uid, did, e)), headers=_NO_STORE)
 
 
 def _grund_text(g):
@@ -2011,4 +2048,5 @@ async def api_display_put(did: int, request: Request):
     if not await run_in_threadpool(schreiben):
         return _code("not_found", "not found", 404)
     await run_in_threadpool(raum.freigaben_geaendert, uid, did)
-    return JSONResponse(freigaben_ansicht(uid, did, await run_in_threadpool(_einst, uid, did) or {}), headers=_NO_STORE)
+    ans = freigaben_ansicht(uid, did, await run_in_threadpool(_einst, uid, did) or {})
+    return JSONResponse(await run_in_threadpool(_mit_hinweis, uid, did, ans), headers=_NO_STORE)
