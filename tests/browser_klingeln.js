@@ -91,7 +91,7 @@ const diagB = q => q.evaluate(async () => {
 (async () => {
   const origin = new URL(BASE).origin;
   const browser = await chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin,
+    args: [...(E.CHROME_LOG ? ['--enable-logging=stderr', '--v=0'] : []), '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin,
            '--autoplay-policy=no-user-gesture-required'] });
   const U1 = E.SAGA_USER, U2 = E.SAGA_USER2, N = +(E.RUNDEN || 6);
   try {
