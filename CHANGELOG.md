@@ -1176,6 +1176,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Aktion an ein nicht verfügbares Gerät meldet keinen Erfolg mehr (3381):** Home Assistant überspringt Geräte mit dem Zustand
+  „unavailable“ beim Dienstaufruf still und antwortet trotzdem mit Erfolg. Bisher sagten der Schnellweg mit genanntem Gerät („Mach
+  die Stehlampe aus“), das KI-Werkzeug und der Display-Knopf dann „ist aus“ bzw. „Erledigt“ und legten eine Rückgängig-Karte an.
+  Jetzt prüft Saga den Zustand vor dem Senden: ist das Gerät nicht verfügbar, kommt „Stehlampe reagiert gerade nicht.“, es wird
+  nichts gesendet und es gibt keine Rückgängig-Karte. Zustand „unknown“ wird weiter geschaltet. Szenen und Gruppen: sind alle
+  Mitglieder nicht verfügbar, wird nichts gesendet; sind es nur einige, wird geschaltet und die Antwort ergänzt „N Geräte
+  reagieren nicht.“ (Szene bzw. Gruppe wird von HA für die übrigen Mitglieder ausgeführt). Auch das reine Umschalten sagt jetzt „reagiert
+  gerade nicht“ statt „ich weiß nicht, ob es an oder aus ist“.
 - **„Licht an“ in einem Raum ohne Lichter (3369):** Liegt im Raum des Geräts (Echo-Dot oder Display) kein freigegebenes Licht
   – der Bereich fehlt in Home Assistant oder hat keine dieser Lichter –, antwortet „Licht an/aus“ ohne Raumangabe jetzt „Im Raum X
   kenne ich keine Lichter.“ statt still an die KI zu gehen (die womöglich ein Licht in einem anderen Raum schaltete). Ein Gerät

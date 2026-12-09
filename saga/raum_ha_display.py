@@ -217,6 +217,8 @@ def knopf(dev, b):
     if _art(x["entity_id"]) not in ZUSTAND_ARTEN:
         erwartet = ""
     sagen = raum_ki.ha_satz(x["name"], x, an) if an is not None or x["dienst"].startswith("scene.") else t("Erledigt.")
+    if res.get("reagieren_nicht"):                         # 3381: Szene/Gruppe, HA hat Mitglieder still uebersprungen
+        sagen = " ".join(filter(None, (sagen, raum_ki.teilweise_satz(res))))
     return JSONResponse({"ok": True, "aktion": res["aktion"], "sagen": sagen, "rueckgaengig": k.get("rueckgaengig"),
                          "gueltig": k.get("gueltig"), "zustand_erwartet": erwartet}, headers=_NO_STORE)
 

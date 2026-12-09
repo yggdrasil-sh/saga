@@ -625,6 +625,7 @@ def run():
     licht_raum_3356()
     licht_raum_3368()
     licht_raum_3369()
+    nicht_verfuegbar_3381()
     tor_pruefer_zusatz()
 
     # --- Pinning ---
@@ -1154,6 +1155,146 @@ def licht_raum_3368():
         reset_states()
         with connect() as c, c:
             c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3368'", (A,))
+
+
+def nicht_verfuegbar_3381():
+    """3381: Aktion an eine nicht verfuegbare Entitaet (HA ueberspringt sie still und antwortet 200 []) meldet nicht mehr Erfolg:
+    Schnellweg mit genanntem Geraet, KI-Werkzeug ha_aktion, Display-Knopf und SagaHa.aktion selbst - ehrlicher Satz, KEIN POST,
+    keine Rueckgaengig-Karte. "unknown" wird wie bisher geschaltet. Szene/Gruppe: alle Mitglieder unavailable -> nicht gesendet,
+    einige -> gesendet, aber "N Geraete reagieren nicht" im Satz bzw. Ergebnis."""
+    from saga import raum, raum_ha, raum_ha_display, raum_ki, raum_schnell
+    ha = raum_ha.SagaHa()
+    did, _ = raum.anlegen(A, "Wohn-3381", "Wohn3381")
+    zust = {"light.l3381_stehlampe": "unavailable", "light.l3381_wand": "unknown", "light.l3381_lese": "unavailable",
+            "light.l3381_ok": "off", "light.l3381_x1": "unavailable", "light.l3381_x2": "unavailable",
+            "light.l3381_grp": "on", "light.l3381_grp_tot": "unavailable", "light.l3381_rest": "off"}
+    for e, z in zust.items():
+        STATES[e] = st(e, z, friendly_name=e.rsplit("_", 1)[1].capitalize())
+    STATES["light.l3381_grp"]["attributes"]["entity_id"] = ["light.l3381_x1", "light.l3381_ok"]
+    STATES["scene.l3381_alle"] = st("scene.l3381_alle", "2026-12-09T10:00:00+00:00", friendly_name="Alle",
+                                    entity_id=["light.l3381_x1", "light.l3381_x2"])
+    STATES["scene.l3381_teil"] = st("scene.l3381_teil", "2026-12-09T10:00:00+00:00", friendly_name="Teil",
+                                    entity_id=["light.l3381_x1", "light.l3381_ok"])
+    STATES["scene.l3381_grp"] = st("scene.l3381_grp", "2026-12-09T10:00:00+00:00", friendly_name="Mitgruppe",
+                                   entity_id=["light.l3381_grp", "light.l3381_x2", "light.l3381_rest"])
+
+    def fg(eid, name, *dienste):
+        return {"name": name, "entity_id": eid, "dienste": list(dienste) or [f"{eid.split('.')[0]}.turn_on", f"{eid.split('.')[0]}.turn_off"]}
+    liste = [fg("light.l3381_stehlampe", "Stehlampe"), fg("light.l3381_wand", "Wandlicht"),
+             fg("light.l3381_lese", "Leselampe", "light.toggle"), fg("light.l3381_ok", "Deckenlicht"),
+             fg("light.l3381_grp", "Lichtgruppe", "light.turn_on"), fg("light.l3381_grp_tot", "Totgruppe", "light.turn_on"),
+             fg("scene.l3381_alle", "Alle Aus", "scene.turn_on"), fg("scene.l3381_teil", "Teilszene", "scene.turn_on"),
+             fg("scene.l3381_grp", "Mitgruppe", "scene.turn_on")]
+    s_, d2_, _ = fg_put(A, did, {"ha_aktionen": liste})
+    ok("3381 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
+    STATES["light.l3381_grp_tot"]["attributes"]["entity_id"] = ["light.l3381_x1", "light.l3381_x2"]
+    ha_orig = raum_ki.HA
+    raum_ki.HA = ha
+
+    def dev():
+        with connect() as c:
+            r = c.execute("SELECT name, raum FROM raum_device WHERE id=?", (did,)).fetchone()
+        return {"uid": A, "id": did, "art": "display", "name": r[0], "raum": r[1], "einstellungen": einst_of(did), "kann": frozenset({"ha"})}
+
+    def frei(name, dienst):
+        return next(x for x in raum_ki.ha_freigaben(dev()) if x["name"] == name and x["dienst"] == dienst)
+
+    def eintrag(eid, name, dienst):
+        return {"name": name, "entity_id": eid, "dienst": dienst}
+
+    def sag(text):
+        n0 = len(CALLS)
+        st_ = {"karten": [], "aktionen": [], "ende": time.monotonic() + 30}
+        a = raum_schnell.erkennen(text)
+        r = de(raum_ki.schnell_ausfuehren, dev(), a, st_) if a else "keine Absicht"
+        print(f"     3381 '{text}' -> {r!r} | Dienste {len(services(n0))} | Karten {len(st_['karten'])}", flush=True)
+        return r, len(services(n0)), st_["karten"]
+
+    def werkzeug(name, wirkung):
+        n0 = len(CALLS)
+        st_ = {"karten": [], "aktionen": [], "ende": time.monotonic() + 30, "gelesen_je": False, "text": f"{name} {wirkung}"}
+        lg = {"aktionen": raum_ki.ha_freigaben(dev())}
+        try:
+            r = de(raum_ki.w_ha_aktion, dev(), lg, {"name": name, "wirkung": wirkung}, st_)
+        except raum_ki._Fehler as ex:
+            r = ex
+        return r, len(services(n0)), st_["karten"]
+
+    def knopf(name, dienst):
+        n0 = len(CALLS)
+        d_ = dev()
+        d_["einstellungen"] = einst_of(did)
+        r = de(raum_ha_display.knopf, d_, {"id": frei(name, dienst)["id"]})
+        return r.status_code, json.loads(r.body), len(services(n0))
+
+    try:
+        # SagaHa.aktion direkt
+        n0 = len(CALLS)
+        r = ha.aktion(A, eintrag("light.l3381_stehlampe", "Stehlampe", "light.turn_off"))
+        ok("3381 SagaHa.aktion unavailable -> nicht_verfuegbar, kein POST", r == {"ok": False, "grund": "nicht_verfuegbar"} and not services(n0), r)
+        ok("3381 ha_fehlertext(nicht_verfuegbar) ehrlich", de(raum_ki.ha_fehlertext, "nicht_verfuegbar") == "Das Gerät reagiert gerade nicht.")
+        # Schnellweg mit genanntem Geraet
+        r, sv, ka = sag("Mach die Stehlampe aus")
+        ok(f"3381 Schnellweg: 'Stehlampe reagiert gerade nicht.', kein POST, keine Karte ({r})",
+           r and r[0] == "Stehlampe reagiert gerade nicht." and r[1] == "fehler" and sv == 0 and not ka, (r, sv, ka))
+        r, sv, ka = sag("Mach die Stehlampe an")
+        ok("3381 Schnellweg an: ebenso", r and r[0] == "Stehlampe reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
+        # nur Umschalten freigegeben, Zustand unavailable
+        r, sv, ka = sag("Mach die Leselampe an")
+        ok(f"3381 Schnellweg toggle unavailable: reagiert gerade nicht, nichts gesendet ({r})",
+           r and r[0] == "Leselampe reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
+        # unknown wird weiter geschaltet
+        r, sv, ka = sag("Mach das Wandlicht aus")
+        ok(f"3381 unknown wird weiter gesendet ({r})", r and r[1] == "ha_aktion" and sv == 1 and len(ka) == 1 and "reagiert" not in r[0], (r, sv, ka))
+        ok("3381 SagaHa.aktion unknown -> ok", ha.aktion(A, eintrag("light.l3381_wand", "Wandlicht", "light.turn_on")) == {"ok": True})
+        # KI-Werkzeug
+        r, sv, ka = werkzeug("Stehlampe", "aus")
+        ok(f"3381 Werkzeug ha_aktion: Fehler 'reagiert gerade nicht', kein POST, keine Karte ({r})",
+           isinstance(r, raum_ki._Fehler) and str(r) == "Stehlampe reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
+        r, sv, ka = werkzeug("Leselampe", "an")
+        ok("3381 Werkzeug toggle unavailable: reagiert gerade nicht", isinstance(r, raum_ki._Fehler)
+           and str(r) == "Leselampe reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
+        r, sv, ka = werkzeug("Wandlicht", "an")
+        ok("3381 Werkzeug unknown: geschaltet, Karte", isinstance(r, dict) and r.get("ok") is True and sv == 1 and len(ka) == 1, (r, sv, ka))
+        r, sv, ka = werkzeug("Deckenlicht", "an")
+        ok("3381 Werkzeug verfuegbare Lampe: ok ohne Zusatz", isinstance(r, dict) and r.get("ok") is True and "reagieren_nicht" not in r
+           and sv == 1 and len(ka) == 1, (r, sv, ka))
+        # Knopf
+        s_, b, sv = knopf("Stehlampe", "light.turn_off")
+        ok(f"3381 Knopf: 502, Satz 'reagiert gerade nicht', kein POST, kein Erfolg ({b})",
+           s_ == 502 and b.get("sagen") == "Stehlampe reagiert gerade nicht." and "ok" not in b and sv == 0, (s_, b, sv))
+        s_, b, sv = knopf("Wandlicht", "light.turn_off")
+        ok("3381 Knopf unknown: Erfolg", s_ == 200 and b.get("ok") is True and sv == 1, (s_, b, sv))
+        # Szene / Gruppe
+        n0 = len(CALLS)
+        r = ha.aktion(A, eintrag("scene.l3381_alle", "Alle Aus", "scene.turn_on"))
+        ok("3381 Szene, alle Mitglieder unavailable: nicht gesendet", r == {"ok": False, "grund": "nicht_verfuegbar"} and not services(n0), r)
+        r = ha.aktion(A, eintrag("light.l3381_grp_tot", "Totgruppe", "light.turn_on"))
+        ok("3381 Gruppe unavailable: nicht gesendet", r == {"ok": False, "grund": "nicht_verfuegbar"} and not services(n0), r)
+        r = ha.aktion(A, eintrag("scene.l3381_teil", "Teilszene", "scene.turn_on"))
+        ok("3381 Szene, ein Mitglied unavailable: gesendet, teilweise=1", r == {"ok": True, "teilweise": 1} and len(services(n0)) == 1, r)
+        n0 = len(CALLS)
+        r = ha.aktion(A, eintrag("scene.l3381_grp", "Mitgruppe", "scene.turn_on"))
+        ok("3381 Szene -> Gruppe (1 von 2 tot) + Lampe (1 tot) + ok: teilweise=2", r == {"ok": True, "teilweise": 2} and len(services(n0)) == 1, r)
+        r = ha.aktion(A, eintrag("light.l3381_grp", "Lichtgruppe", "light.turn_on"))
+        ok("3381 Lichtgruppe mit einem toten Mitglied: teilweise=1", r == {"ok": True, "teilweise": 1}, r)
+        r, sv, ka = sag("Aktiviere Alle Aus")
+        ok(f"3381 Schnellweg Szene alle tot: ehrlich, kein POST ({r})", r and r[0] == "Alle Aus reagiert gerade nicht." and sv == 0 and not ka, (r, sv, ka))
+        r, sv, ka = werkzeug("Teilszene", "an")
+        ok("3381 Werkzeug Szene teilweise: Ergebnis nennt reagieren_nicht", isinstance(r, dict) and r.get("reagieren_nicht") == 1 and sv == 1, (r, sv))
+        s_, b, sv = knopf("Teilszene", "scene.turn_on")
+        ok(f"3381 Knopf Szene teilweise: Erfolg mit Zusatz ({b.get('sagen')})", s_ == 200 and b.get("ok") is True
+           and b.get("sagen") == "Teilszene ist aktiviert. 1 Gerät reagiert nicht.", (s_, b))
+        s_, b, sv = knopf("Alle Aus", "scene.turn_on")
+        ok("3381 Knopf Szene alle tot: 502, kein POST", s_ == 502 and b.get("sagen") == "Alle Aus reagiert gerade nicht." and sv == 0, (s_, b, sv))
+        # Rueckgaengig: Gegenaktion auf nicht verfuegbare Lampe
+        ok("3381 Zusatzsatz Mehrzahl", de(raum_ki.teilweise_satz, {"reagieren_nicht": 2}) == "2 Geräte reagieren nicht."
+           and de(raum_ki.teilweise_satz, {}) == "")
+    finally:
+        raum_ki.HA = ha_orig
+        reset_states()
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3381'", (A,))
 
 
 def licht_raum_3369():

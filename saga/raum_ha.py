@@ -1261,6 +1261,35 @@ class _Live:
 
 # --- Schnittstelle fuer den Sprach-Endpunkt (Ticket 7: raum_ki.HA = SagaHa()) ----------------------------------------
 _GRUND_LIVE = ("zeit", "netz_gesperrt", "netz_adresse", "netz_adresse_https")      # Mitglied nicht lesbar: diese Gruende statt "gesperrt" melden
+def _ausfall(st, cache):
+    """3381: Wie viele Ziele einer Aktion reagieren nicht? -> (gesamt, nicht_verfuegbar). Ziele = die Entitaet selbst bzw. bei
+    Szene/Gruppe alle Blaetter (rekursiv, aus dem Mitglieder-Zwischenspeicher der Pruefung); eine Gruppe mit Zustand unavailable
+    zaehlt als ein Blatt. HA ueberspringt unavailable-Ziele beim Dienstaufruf still und antwortet trotzdem 200 (helpers/service.py,
+    Schleife "if not entity.available: continue"; Szene: reproduce_state je Mitglied ebenso). "unknown" ist verfuegbar und zaehlt nicht."""
+    if str(st.get("state") or "") == "unavailable":
+        return 1, 1
+    ids = _attr(st).get("entity_id")
+    if not isinstance(ids, list):
+        return 1, 0
+    gesamt = zu = 0
+    stapel, gesehen = list(ids), set()
+    while stapel:
+        x = stapel.pop()
+        if not isinstance(x, str) or x in gesehen:
+            continue
+        gesehen.add(x)
+        m = cache.get(x)
+        if not isinstance(m, dict):
+            continue
+        sub = _attr(m).get("entity_id")
+        if isinstance(sub, list) and str(m.get("state") or "") != "unavailable":
+            stapel.extend(sub)
+            continue
+        gesamt += 1
+        zu += str(m.get("state") or "") == "unavailable"
+    return gesamt, zu
+
+
 class SagaHa(raum_ki.HaBackend):
     """Stufe 1: Saga ruft HA mit dem Token des Besitzers. Prueft JEDE Aktion erneut gegen Positivliste, Sperren, die
     Freigaben des Kontos und den aktuellen Zustand in HA (device_class, Szenen-Mitglieder) - egal was gespeichert ist.
@@ -1292,6 +1321,11 @@ class SagaHa(raum_ki.HaBackend):
                 if g:
                     print(f"raum_ha: {uid} Aktion gesperrt ({g}" + (f", Mitglieder: {live.grund}" if live.grund else "") + ")", flush=True)
                     return {"ok": False, "grund": live.grund if live.grund in _GRUND_LIVE else "gesperrt"}
+                gesamt, zu = _ausfall(st, live.cache)
+                if gesamt and zu >= gesamt:
+                    # 3381: alle Ziele nicht verfuegbar: HA wuerde still ueberspringen und 200 melden - gar nicht erst senden
+                    print(f"raum_ha: {uid} Aktion nicht_verfuegbar (nicht gesendet)", flush=True)
+                    return {"ok": False, "grund": "nicht_verfuegbar"}
                 if ende is not None and ende - time.monotonic() < POST_REST_MIN:
                     # 3080 Punkt 2: nicht mehr senden - sonst schaltet HA womoeglich, und die Antwort kommt zu spaet
                     print(f"raum_ha: {uid} Aktion zeit_knapp (nicht gesendet)", flush=True)
@@ -1302,7 +1336,7 @@ class SagaHa(raum_ki.HaBackend):
                     if ex.info == "gesendet":       # 3080: unterwegs abgelaufen/abgebrochen - HA hat vielleicht geschaltet
                         raise HaFehler("unbestaetigt", ex.status) from None
                     raise
-            return {"ok": True}
+            return {"ok": True, **({"teilweise": zu} if zu else {})}      # 3381: einzelne Mitglieder von HA uebersprungen
         except HaFehler as ex:
             print(f"raum_ha: {uid} Aktion {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}

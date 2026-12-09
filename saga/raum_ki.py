@@ -1124,7 +1124,15 @@ def ha_fehlertext(grund):
         return t("Home Assistant ist nicht eingerichtet.")
     if grund == "nicht_gefunden":
         return t("Das Gerät gibt es in Home Assistant nicht mehr.")
+    if grund == "nicht_verfuegbar":             # 3381: Zustand unavailable - HA haette still uebersprungen und 200 gemeldet
+        return t("Das Gerät reagiert gerade nicht.")
     return t("Das hat gerade nicht geklappt.")
+
+
+def teilweise_satz(res):
+    """3381: Szene/Gruppe, bei der HA einzelne Mitglieder (unavailable) still uebersprungen hat -> Zusatzsatz, sonst ""."""
+    n = res.get("reagieren_nicht") if isinstance(res, dict) else 0
+    return t("{n} {n:Gerät reagiert|Geräte reagieren} nicht.", n=n) if isinstance(n, int) and n > 0 else ""
 
 
 def _ha_rufen(dev, art, x, ende=None):
@@ -1184,6 +1192,8 @@ def ha_ausfuehren(dev, x, st):
     if r.get("ok") is not True:
         if r.get("grund") == "unbestaetigt":
             st.setdefault("unbestaetigt", set()).add(x["entity_id"])
+        if r.get("grund") == "nicht_verfuegbar":     # 3381: mit Namen, keine Karte, nichts gesendet
+            raise _Fehler(t("{name} reagiert gerade nicht.", name=x["name"]), "nicht_verfuegbar")
         raise _Fehler(ha_fehlertext(r.get("grund")), r.get("grund"))
     _aktion_getan(dev, x)
     dom, _, svc = x["dienst"].partition(".")
@@ -1191,7 +1201,8 @@ def ha_ausfuehren(dev, x, st):
                   and y["dienst"] == f"{dom}.{GEGEN[svc]}"), None)
     tok = raum_daten._undo_put(dev, {"art": "ha", "entity_id": gegen["entity_id"], "dienst": gegen["dienst"]}) if gegen else None
     st["karten"].append({"art": "aktion", "name": x["name"], "rueckgaengig": tok, "gueltig": raum_daten.UNDO_S if tok else None})
-    return {"ok": True, "aktion": x["name"], "wirkung": ha_wirkung(x["dienst"])}
+    return {"ok": True, "aktion": x["name"], "wirkung": ha_wirkung(x["dienst"]),
+            **({"reagieren_nicht": r["teilweise"]} if isinstance(r.get("teilweise"), int) and r["teilweise"] > 0 else {})}
 
 
 def _ha_zurueck(dev, a):
@@ -1315,6 +1326,8 @@ def w_ha_aktion(dev, lg, inp, st):
         # 3080: Umschalten bei gesagter Richtung nur, wenn das Geraet gerade im anderen Zustand ist - sonst schaltete
         # "Mach das Licht an" ein brennendes Licht aus. Zustand unbekannt -> nichts schalten.
         r = _ha_rufen(dev, "zustand", x, st.get("ende"))
+        if r.get("ok") is True and r.get("zustand") == "unavailable":      # 3381
+            raise _Fehler(t("{name} reagiert gerade nicht.", name=x["name"]), "nicht_verfuegbar")
         jetzt = _toggle_an(x["dienst"].partition(".")[0], r.get("zustand")) if r.get("ok") is True else None
         if jetzt is None:
             raise _Fehler("Der Zustand des Geräts ist gerade nicht sicher bekannt, Umschalten könnte das Gegenteil bewirken. "
@@ -2264,8 +2277,8 @@ def _ha_kurz(lg, ha_absicht, calls, ergebnisse, text):
     Aktion zum Satz passt -> Bestaetigung wie im Schnellweg (ha_satz), sonst None (normale zweite Modellrunde)."""
     if not ha_absicht or not calls or any(c.get("name") != "ha_aktion" for c in calls):
         return None
-    if any(r.get("is_error") for r in ergebnisse):
-        return None
+    if any(r.get("is_error") or "reagieren_nicht" in str(r.get("content")) for r in ergebnisse):
+        return None                             # 3381: bei uebersprungenen Mitgliedern (Szene/Gruppe) die Modellrunde sagen lassen
     xs = []
     for c in calls:
         inp = c.get("input") if isinstance(c.get("input"), dict) else {}
@@ -2728,6 +2741,8 @@ def _ha_eine(dev, akt, x, grund, was, an, st):
         r = _ha_rufen(dev, "zustand", um, st.get("ende"))
         if r.get("ok") is not True:
             return ha_fehlertext(r.get("grund")), "fehler", {"fehler": "zustand"}
+        if r.get("zustand") == "unavailable":    # 3381: reagiert nicht - ehrlich, nichts geschaltet
+            return t("{name} reagiert gerade nicht.", name=um["name"]), "fehler", {"fehler": "reagiert nicht"}
         jetzt = _toggle_an(um["dienst"].partition(".")[0], r.get("zustand"))
         if jetzt is None:
             return (t("Ich weiß gerade nicht, ob {name} an oder aus ist – ich habe nichts geschaltet.", name=um["name"]),
@@ -2738,7 +2753,7 @@ def _ha_eine(dev, akt, x, grund, was, an, st):
             res = ha_ausfuehren(dev, um, st)
         except _Fehler as ex:
             return str(ex), "fehler", {"fehler": str(ex)}
-        return ha_satz(was, um, an), "ha_aktion", res
+        return " ".join(filter(None, (ha_satz(was, um, an), teilweise_satz(res)))), "ha_aktion", res
     if grund == "richtung":                     # 3289: abgewaehlte Aktion - klar sagen, welche
         satz = t("Einschalten ist für {name} nicht freigegeben.", name=x["name"]) if an else \
             t("Ausschalten ist für {name} nicht freigegeben.", name=x["name"])
@@ -2747,7 +2762,7 @@ def _ha_eine(dev, akt, x, grund, was, an, st):
         res = ha_ausfuehren(dev, x, st)
     except _Fehler as ex:
         return str(ex), "fehler", {"fehler": str(ex)}
-    return ha_satz(was, x, an), "ha_aktion", res
+    return " ".join(filter(None, (ha_satz(was, x, an), teilweise_satz(res)))), "ha_aktion", res
 
 
 def _ha_schnell(dev, absicht, st):
