@@ -1328,6 +1328,39 @@ class SagaHa(raum_ki.HaBackend):
             print(f"raum_ha: {uid} Aktionszustand {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
             return {"ok": False, "grund": ex.grund}
 
+    def zustaende_aktion(self, uid, eintraege, ende=None):
+        """3368: Nur lesend, wie zustand_aktion, aber fuer mehrere freigegebene Aktionen in einem Aufruf (ein Client, eine Frist)
+        -> {"ok": True, "zustaende": {entity_id: {"zustand"} | {"grund"}}}. Je Entitaet (raum_ki.GRUND_EINZELN): nicht_gefunden (HA
+        kennt sie nicht), nicht_freigegeben, gesperrt. Kann HA gar nicht gelesen werden (netz, zeit, anmeldung, ...): {"ok": False,
+        "grund"} - nie als "nicht verfuegbar" verdreht."""
+        try:
+            z = _zeile(uid)
+            if not z:
+                return {"ok": False, "grund": "nicht_eingerichtet"}
+            out = {}
+            with _Live(z, ende) as live:
+                for eintrag in list(eintraege)[:MITGLIEDER_MAX]:
+                    eid, dienst = str(eintrag.get("entity_id") or ""), str(eintrag.get("dienst") or "")
+                    if raum_ki.gesperrt(eintrag) or not ist_freigegeben(uid, eid, dienst):
+                        out[eid] = {"grund": "nicht_freigegeben"}
+                        continue
+                    try:
+                        st = live.json("GET", _pfad_state(eid))
+                    except HaFehler as ex:
+                        if ex.grund not in ("nicht_gefunden", "nicht_freigegeben"):
+                            raise
+                        out[eid] = {"grund": ex.grund}
+                        continue
+                    live.grund = ""                 # Grund der Mitglieder-Pruefung je Entitaet
+                    g = aktion_grund(eid, dienst, st, live.mitglied, self._tor_ok(uid, eintrag, eid, dienst, st))
+                    if g and live.grund in _GRUND_LIVE:
+                        raise HaFehler(live.grund)  # Mitglied nicht lesbar (Zeit, Netz): HA insgesamt nicht lesbar
+                    out[eid] = {"grund": "gesperrt"} if g else {"zustand": str(st.get("state") or "")[:60]}
+            return {"ok": True, "zustaende": out}
+        except HaFehler as ex:
+            print(f"raum_ha: {uid} Aktionszustaende {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
+            return {"ok": False, "grund": ex.grund}
+
     def anzeige(self, uid, eintrag, ende=None):
         """eintrag = {name, entity_id} aus einstellungen.ha_anzeigen -> {ok, name, zustand, einheit, werte}"""
         try:

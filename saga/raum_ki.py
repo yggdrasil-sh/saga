@@ -212,6 +212,10 @@ for _lg in ("anthropic", "httpx2", "httpcore2"):
 
 
 # --- Home Assistant (schmale Schnittstelle; Stufe 1: SagaHa in Ticket 5) --------------------------------------------
+# 3368: Gruende, die nur eine Entitaet betreffen (Zustand der anderen bleibt lesbar); alles andere heisst "HA nicht lesbar"
+GRUND_EINZELN = ("nicht_gefunden", "nicht_freigegeben", "gesperrt")
+
+
 class HaBackend:
     """Schnittstelle zu Home Assistant. Standard: nicht eingerichtet (ha_aktion/ha_anzeige werden nicht angeboten).
     eingerichtet(uid) -> bool; aktion(uid, eintrag) -> {"ok": bool, "grund"?} fuehrt GENAU die freigegebene Aktion aus
@@ -230,6 +234,20 @@ class HaBackend:
 
     def zustand_aktion(self, uid, eintrag, ende=None):
         return {"ok": False}
+
+    def zustaende_aktion(self, uid, eintraege, ende=None):
+        """3368: Zustaende mehrerer freigegebener Aktionen -> {"ok": True, "zustaende": {entity_id: {"zustand"} | {"grund"}}} bzw.
+        {"ok": False, "grund"}, wenn HA gar nicht lesbar ist. Standard: einzeln ueber zustand_aktion (SagaHa: ein Client)."""
+        out = {}
+        for x in eintraege:
+            r = self.zustand_aktion(uid, x, ende)
+            if r.get("ok") is True:
+                out[x["entity_id"]] = {"zustand": r.get("zustand")}
+            elif r.get("grund") in GRUND_EINZELN:
+                out[x["entity_id"]] = {"grund": r["grund"]}
+            else:
+                return {"ok": False, "grund": r.get("grund")}
+        return {"ok": True, "zustaende": out}
 
     # Medien (3051): Zustand/Befehl/Cover eines freigegebenen media_player, Bereiche (HA-Areas); Standard: nicht moeglich
     def medien(self, uid, eintrag, ende=None):
@@ -907,7 +925,12 @@ def kontext(dev, lg, sprache, rid):
 
 # --- Werkzeuge ausfuehren (synchron, im Threadpool) -------------------------------------------------------------------
 class _Fehler(Exception):
-    """Werkzeugfehler fuer das Modell (is_error) - Meldung ohne Inhalte anderer Seiten."""
+    """Werkzeugfehler fuer das Modell (is_error) - Meldung ohne Inhalte anderer Seiten. grund (3368): Grund aus raum_ha (z. B.
+    zeit_knapp, unbestaetigt), falls bekannt."""
+
+    def __init__(self, msg="", grund=None):
+        super().__init__(msg)
+        self.grund = grund
 
 
 def _liste_von(lg, wert):
@@ -1116,6 +1139,17 @@ def _ha_rufen(dev, art, x, ende=None):
     return r if isinstance(r, dict) else {"ok": False}
 
 
+def _ha_zustaende(dev, xs, ende=None):
+    """3368: Zustaende mehrerer freigegebener Aktionen in einem Aufruf (HA.zustaende_aktion, ein Client, Frist ende); Ausnahmen
+    des Backends -> {"ok": False} (nur Typ und Zeile ins Log)."""
+    try:
+        r = HA.zustaende_aktion(dev["uid"], [dict(x) for x in xs], ende=ende)
+    except Exception as ex:  # noqa: BLE001 - Backend: nur Typ ins Log
+        print(f"raum_ki: Display {dev['id']} HA {_fehlerort(ex)}", flush=True)
+        r = None
+    return r if isinstance(r, dict) and (r.get("ok") is not True or isinstance(r.get("zustaende"), dict)) else {"ok": False}
+
+
 MEDIEN = None                               # saga.raum_medien haengt sich hier ein (3051): .steuern(dev, befehl, name, ende) -> dict, .musik_merken
 TIMER = None                                # saga.echo_timer haengt sich hier ein (3258): .anzahl, .liste, .stoppen - nur Echo-Dots
 MUSIK = None                                # saga.raum_musik haengt sich hier ein (3051): .spielen(dev, anf, ende) -> dict mit "satz"
@@ -1145,12 +1179,12 @@ def ha_ausfuehren(dev, x, st):
                       "sie soll nachsehen, ob es geklappt hat.")
     ende = st.get("ende")
     if ende is not None and time.monotonic() >= ende:
-        raise _Fehler(t("Dafür reicht die Zeit gerade nicht mehr. Bitte sag es noch einmal."))
+        raise _Fehler(t("Dafür reicht die Zeit gerade nicht mehr. Bitte sag es noch einmal."), "zeit_knapp")
     r = _ha_rufen(dev, "aktion", x, ende)
     if r.get("ok") is not True:
         if r.get("grund") == "unbestaetigt":
             st.setdefault("unbestaetigt", set()).add(x["entity_id"])
-        raise _Fehler(ha_fehlertext(r.get("grund")))
+        raise _Fehler(ha_fehlertext(r.get("grund")), r.get("grund"))
     _aktion_getan(dev, x)
     dom, _, svc = x["dienst"].partition(".")
     gegen = next((y for y in ha_freigaben(dev) if y["entity_id"] == x["entity_id"] and GEGEN.get(svc)
@@ -2526,7 +2560,10 @@ def _licht_im_raum(dev, akt, absicht, st):
     """3356: "Licht an/aus" ohne Raumangabe -> alle freigegebenen Lichter (light.*) dieses Displays, deren HA-Bereich genau dem Raum
     des Geraets entspricht (raum_medien.im_raum: exakt, ohne Raten). -> (sagen, werkzeug, ergebnis) oder None = wie bisher
     (ha_finden): Ziel nennt mehr als Licht, Geraet ohne Raum, Bereiche unbekannt, kein Licht im Raum, Richtung dort nicht
-    freigegeben (auch nur bei einem der Lichter: nie teilweise), mehr als LICHT_RAUM_MAX Lichter im Raum."""
+    freigegeben (auch nur bei einem der Lichter: nie teilweise), mehr als LICHT_RAUM_MAX Lichter im Raum.
+    3368: Teilerfolg ehrlich melden. Erst die Zustaende aller Lichter in einem Aufruf lesen (nicht lesbar: ehrlicher Satz, nichts
+    geschaltet); Lampen mit unavailable/unknown (HA ueberspringt sie beim Dienst still und antwortet trotzdem 200) bzw. die HA nicht
+    kennt, werden nicht geschaltet, sondern als "reagiert nicht" genannt; ein Fehler bei einem Licht bricht die anderen nicht ab."""
     zw = _ha_woerter(absicht["ziel"])
     if not zw or any(w not in _LICHT_WORT for w in zw) or MEDIEN is None or not hasattr(MEDIEN, "im_raum"):
         return None
@@ -2537,7 +2574,8 @@ def _licht_im_raum(dev, akt, absicht, st):
     im, sicher = MEDIEN.im_raum(dev, [{"entity_id": e} for e in ents], st.get("ende"))
     if not sicher or not im:
         return None
-    svc = "turn_on" if absicht["an"] else "turn_off"
+    an = absicht["an"]
+    svc = "turn_on" if an else "turn_off"
     ziele = []
     for p in im:
         mine = [x for x in akt if x["entity_id"] == p["entity_id"]]
@@ -2547,13 +2585,65 @@ def _licht_im_raum(dev, akt, absicht, st):
         ziele.append(x)
     if not ziele or len(ziele) + sum(1 for k in st.get("karten", ()) if k.get("art") == "aktion") > LICHT_RAUM_MAX:
         return None
-    res = None
+    zr = _ha_zustaende(dev, ziele, st.get("ende"))
+    if zr.get("ok") is not True:                # HA nicht lesbar: nie als "reagiert nicht" verdrehen, nichts schalten
+        return ha_fehlertext(zr.get("grund")), "fehler", {"fehler": "zustand", "raum": True}
+    getan, schon, still, fehler = [], [], [], []        # Namen; fehler: (Name, Satz)
     for x in ziele:
-        r = _ha_eine(dev, akt, x, "richtung" if x["dienst"].endswith(".toggle") else None, "Das Licht", absicht["an"], st)
-        if r[1] != "ha_aktion":
-            return r                            # Fehler (HA, Zeit, Zustand unbekannt): ehrlicher Satz, nichts weiter schalten
-        res = r
-    return res[0], "ha_aktion", {"ok": True, "anzahl": len(ziele), "raum": True}
+        z = zr["zustaende"].get(x["entity_id"]) or {"grund": ""}
+        if "zustand" not in z:
+            if z.get("grund") == "nicht_gefunden":
+                still.append(x["name"])         # HA kennt die Lampe nicht (mehr): sie reagiert nicht
+            else:
+                fehler.append((x["name"], ha_fehlertext(z.get("grund"))))
+            continue
+        zustand = str(z.get("zustand") or "")
+        um = x["dienst"] == "light.toggle"
+        jetzt = _toggle_an("light", zustand)
+        if zustand in ("unavailable", "unknown") or (um and jetzt is None):
+            still.append(x["name"])
+            continue
+        if um and jetzt == an:                  # nur Umschalten freigegeben (3080): schon im gewuenschten Zustand
+            schon.append(x["name"])
+            continue
+        try:
+            ha_ausfuehren(dev, x, st)
+        except _Fehler as ex:
+            fehler.append((x["name"], t("Dafür reichte die Zeit nicht mehr. Bitte sag es noch einmal.")
+                           if ex.grund == "zeit_knapp" else str(ex)))
+            continue
+        getan.append(x["name"])
+    n_ok = len(getan) + len(schon)
+    erg = {"ok": bool(n_ok) and not still and not fehler, "anzahl": len(getan), "raum": True,
+           **({"schon": len(schon)} if schon else {}), **({"reagiert_nicht": still} if still else {}),
+           **({"fehlgeschlagen": [n for n, _ in fehler]} if fehler else {})}
+    if not still and not fehler:
+        return ha_satz("Das Licht", ziele[-1], an), "ha_aktion", erg
+    teile = []
+    if n_ok and len(still) == 1:
+        teile.append(t("{n} {n:Licht|Lichter} an, {name} reagiert nicht.", n=n_ok, name=still[0]) if an
+                     else t("{n} {n:Licht|Lichter} aus, {name} reagiert nicht.", n=n_ok, name=still[0]))
+    elif n_ok and still:
+        teile.append(t("{n} {n:Licht|Lichter} an, {namen} reagieren nicht.", n=n_ok, namen=_und(still)) if an
+                     else t("{n} {n:Licht|Lichter} aus, {namen} reagieren nicht.", n=n_ok, namen=_und(still)))
+    elif n_ok:
+        teile.append(t("{n} {n:Licht ist|Lichter sind} an.", n=n_ok) if an else t("{n} {n:Licht ist|Lichter sind} aus.", n=n_ok))
+    elif still and len(still) == len(ziele) > 1:
+        teile.append(t("Keins der Lichter reagiert."))
+    elif len(still) == 1:
+        teile.append(t("{name} reagiert nicht.", name=still[0]))
+    elif still:
+        teile.append(t("{namen} reagieren nicht.", namen=_und(still)))
+    gruppen = {}
+    for name, satz in fehler:
+        gruppen.setdefault(satz, []).append(name)
+    if not n_ok and not still and len(gruppen) == 1:
+        teile.append(next(iter(gruppen)))       # alle mit demselben Fehler: nur der Satz (wie bei einem Licht)
+    else:
+        teile += [t("Bei {namen}: {grund}", namen=_und(namen), grund=satz) for satz, namen in gruppen.items()]
+    if not n_ok:
+        erg["fehler"] = "reagiert nicht" if not fehler else "fehler"
+    return " ".join(teile), "ha_aktion" if n_ok else "fehler", erg
 
 
 def _ha_eine(dev, akt, x, grund, was, an, st):

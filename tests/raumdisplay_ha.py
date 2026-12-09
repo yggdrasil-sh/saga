@@ -102,8 +102,12 @@ def st(eid, state="on", **attr):
 STATES = {}
 CALLS = []                                              # (methode, pfad, token-art, body)
 BEREICHE = {}                                           # entity_id -> HA-Bereich (area_name im Template, 3356); leer: Attrappe antwortet "ok"
-MODUS = {"gross": False, "langsam": {}, "tot": False, "post_langsam": 0}   # langsam: entity_id -> Sekunden Verzoegerung; tot:
+MODUS = {"gross": False, "langsam": {}, "tot": False, "post_langsam": 0,   # langsam: entity_id -> Sekunden Verzoegerung; tot:
+         "post_fehler": {}, "post_langsam_e": {}, "get_fehler": {}}
 # Attrappe antwortet nicht; post_langsam: Dienstaufruf kommt an (CALLS), die Antwort erst nach so vielen Sekunden (3080)
+# 3368: post_fehler/get_fehler: entity_id -> HTTP-Status (HA-Fehler beim Dienst bzw. beim Zustand), post_langsam_e: entity_id ->
+# Sekunden (nur der Dienstaufruf dieser Entitaet antwortet spaet)
+UEBERSPRUNGEN = []                                      # 3368: Dienstaufrufe an Entitaeten mit Zustand "unavailable" (HA: still uebersprungen)
 
 
 def reset_states():
@@ -194,10 +198,24 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self._send(200, list(STATES.values()))
         if m == "GET" and p.startswith("/api/states/"):
             time.sleep(MODUS["langsam"].get(p[len("/api/states/"):], 0))
+            if p[len("/api/states/"):] in MODUS["get_fehler"]:
+                return self._send(MODUS["get_fehler"][p[len("/api/states/"):]], {"message": "Fehler"})
             s = STATES.get(p[len("/api/states/"):])
             return self._send(200, s) if s else self._send(404, {"message": "Entity not found."})
         if m == "POST" and p.startswith("/api/services/"):
             time.sleep(MODUS["post_langsam"])
+            try:
+                eid = json.loads(body or b"{}").get("entity_id")
+            except (ValueError, AttributeError):
+                eid = None
+            eid = eid if isinstance(eid, str) else ""
+            time.sleep(MODUS["post_langsam_e"].get(eid, 0))
+            if eid in MODUS["post_fehler"]:             # HA: HomeAssistantError im Dienst -> 500 mit Meldung (api/__init__.py:465-467)
+                return self._send(MODUS["post_fehler"][eid], {"message": "Fehler im Dienst"})
+            if (STATES.get(eid) or {}).get("state") == "unavailable":
+                # 3368, wie HA 2026.11.3: entity_service_call nimmt nur verfuegbare Entitaeten (helpers/service.py:743), ohne Treffer
+                # still None (Z. 791-797); REST antwortet 200 mit der Liste geaenderter Zustaende - leer (api/__init__.py:476)
+                UEBERSPRUNGEN.append(eid)
             return self._send(200, [])
         return self._send(404, {"message": "Not found"})
 
@@ -605,6 +623,7 @@ def run():
     tor_freigabe()
     tor_name_freigabe()
     licht_raum_3356()
+    licht_raum_3368()
     tor_pruefer_zusatz()
 
     # --- Pinning ---
@@ -994,6 +1013,139 @@ def licht_raum_3356():
         reset_states()
         with connect() as c, c:
             c.execute("DELETE FROM raum_device WHERE uid=? AND (name LIKE '%-3356' OR id=?)", (A, did_o))
+
+
+def licht_raum_3368():
+    """3368: "Licht an/aus" im Raum meldet Teilerfolg ehrlich. HA 2026.11.3 ueberspringt eine nicht verfuegbare Lampe still
+    (helpers/service.py:743, 791-797) und antwortet 200 [] - die Attrappe bildet das nach (UEBERSPRUNGEN). Saga liest vorher die
+    Zustaende aller Raumlichter (ein Aufruf), schaltet nur die erreichbaren und nennt den Rest; Fehler beim zweiten Licht brechen
+    nicht ab und verschweigen das erste nicht; kann der Zustand gar nicht gelesen werden: ehrlicher Fehlersatz, nichts geschaltet."""
+    from saga import raum, raum_ha, raum_ki, raum_medien, raum_schnell
+    ha = raum_ha.SagaHa()
+    did, _ = raum.anlegen(A, "Flur-3368", "Flur3368")
+    did_t, _ = raum.anlegen(A, "Diele-3368", "Diele3368")              # nur Umschalten freigegeben
+
+    def lampen():
+        for e, n, z, bereich in (("light.l3368_a", "Deckenlicht", "off", "Flur3368"), ("light.l3368_b", "Wandlicht", "off", "Flur3368"),
+                                 ("light.l3368_c", "Stehlampe", "unavailable", "Flur3368"),
+                                 ("light.l3368_t1", "Leselampe", "off", "Diele3368"), ("light.l3368_t2", "Ecklampe", "unavailable", "Diele3368")):
+            STATES[e] = st(e, z, friendly_name=n)
+            BEREICHE[e] = bereich
+    lampen()
+    liste = [{"name": "Deckenlicht", "entity_id": "light.l3368_a", "dienste": ["light.turn_on", "light.turn_off"]},
+             {"name": "Wandlicht", "entity_id": "light.l3368_b", "dienste": ["light.turn_on", "light.turn_off"]},
+             {"name": "Stehlampe", "entity_id": "light.l3368_c", "dienste": ["light.turn_on", "light.turn_off"]},
+             {"name": "Leselampe", "entity_id": "light.l3368_t1", "dienste": ["light.toggle"]},
+             {"name": "Ecklampe", "entity_id": "light.l3368_t2", "dienste": ["light.toggle"]}]
+    for d_ in (did, did_t):
+        s_, d2_, _ = fg_put(A, d_, {"ha_aktionen": liste})
+        ok("3368 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
+    s_, d2_, _ = ha_put(A, {"token": TOK_ADMIN})                        # area_name per Template braucht den Admin-Token
+    ok("3368 Admin-Token gesetzt", s_ == 200, (s_, d2_))
+    ha_orig, bereich_orig, lesen_orig = raum_ki.HA, dict(raum_medien._bereich), raum_ha.ZEIT_LESEN
+    raum_ki.HA = ha
+    raum_medien._bereich.clear()
+    raum_medien._bereich_aus.clear()
+
+    def dev(d_):
+        with connect() as c:
+            r = c.execute("SELECT name, raum FROM raum_device WHERE id=?", (d_,)).fetchone()
+        return {"uid": A, "id": d_, "art": "display", "name": r[0], "raum": r[1], "einstellungen": einst_of(d_), "kann": frozenset({"ha"})}
+
+    def sag(d_, text, frist=30):
+        n0, u0 = len(CALLS), len(UEBERSPRUNGEN)
+        st_ = {"karten": [], "aktionen": [], "ende": time.monotonic() + frist}
+        a = raum_schnell.erkennen(text)
+        r = raum_ki.schnell_ausfuehren(dev(d_), a, st_) if a else "keine Absicht"
+        sv = sorted(json.loads(c[3])["entity_id"] + ":" + c[1].rsplit("/", 1)[1] for c in services(n0))
+        print(f"     3368 '{text}' -> {r!r} | Dienste {sv} | HA uebersprungen {UEBERSPRUNGEN[u0:]} | Karten "
+              f"{[k.get('name') for k in st_['karten'] if k.get('art') == 'aktion']}", flush=True)
+        return r, sv, UEBERSPRUNGEN[u0:], [k["name"] for k in st_["karten"] if k.get("art") == "aktion"]
+
+    try:
+        # Nachweis (Schritt 1): eine Lampe nicht verfuegbar, turn_off freigegeben
+        r, sv, ueb, ka = sag(did, "Licht aus")
+        ok(f"3368 turn_off, Stehlampe nicht verfuegbar: nur die zwei erreichbaren geschaltet, Satz nennt die Stehlampe ({r})",
+           r and r[0] == "2 Lichter aus, Stehlampe reagiert nicht." and r[1] == "ha_aktion"
+           and sv == ["light.l3368_a:turn_off", "light.l3368_b:turn_off"] and not ueb, (r, sv, ueb))
+        ok("3368 ... Ergebnis und Rueckgaengig-Karten nur fuer die geschalteten", r and r[2].get("anzahl") == 2
+           and r[2].get("reagiert_nicht") == ["Stehlampe"] and sorted(ka) == ["Deckenlicht", "Wandlicht"], (r, ka))
+        r, sv, ueb, ka = sag(did, "Mach das Licht an")
+        ok(f"3368 turn_on, Stehlampe nicht verfuegbar ({r})", r and r[0] == "2 Lichter an, Stehlampe reagiert nicht."
+           and sv == ["light.l3368_a:turn_on", "light.l3368_b:turn_on"] and not ueb, (r, sv, ueb))
+        # Nachweis: nur Umschalten freigegeben, zweite Lampe nicht verfuegbar
+        r, sv, ueb, ka = sag(did_t, "Licht an")
+        ok(f"3368 toggle, Ecklampe nicht verfuegbar: Leselampe umgeschaltet, nicht 'nichts geschaltet' ({r})",
+           r and r[0] == "1 Licht an, Ecklampe reagiert nicht." and r[1] == "ha_aktion" and sv == ["light.l3368_t1:toggle"]
+           and "nichts geschaltet" not in r[0] and ka == ["Leselampe"], (r, sv))
+        STATES["light.l3368_t1"]["state"] = "on"
+        r, sv, ueb, ka = sag(did_t, "Licht an")
+        ok(f"3368 toggle, Leselampe schon an: nichts geschaltet, ehrlich gezaehlt ({r})",
+           r and r[0] == "1 Licht an, Ecklampe reagiert nicht." and not sv and not ka and r[2].get("anzahl") == 0
+           and r[2].get("schon") == 1, (r, sv))
+        STATES["light.l3368_t2"]["state"] = "unknown"
+        STATES["light.l3368_t1"]["state"] = "off"
+        r, sv, ueb, ka = sag(did_t, "Licht an")
+        ok(f"3368 toggle, Zustand unknown: diese nicht geschaltet, die andere schon ({r})",
+           r and r[0] == "1 Licht an, Ecklampe reagiert nicht." and sv == ["light.l3368_t1:toggle"], (r, sv))
+        # Fehler beim zweiten Licht (HA 500): erstes bleibt genannt, drittes wird noch versucht
+        STATES["light.l3368_c"]["state"] = "on"
+        MODUS["post_fehler"] = {"light.l3368_b": 500}
+        r, sv, ueb, ka = sag(did, "Licht aus")
+        MODUS["post_fehler"] = {}
+        ok(f"3368 HA-Fehler beim zweiten Licht: kein Abbruch, Teilerfolg und Fehler genannt ({r})",
+           r and r[0] == "2 Lichter sind aus. Bei Wandlicht: Home Assistant antwortet nicht." and r[1] == "ha_aktion"
+           and sv == ["light.l3368_a:turn_off", "light.l3368_b:turn_off", "light.l3368_c:turn_off"]
+           and sorted(ka) == ["Deckenlicht", "Stehlampe"] and r[2].get("anzahl") == 2, (r, sv, ka))
+        # Zeitablauf: Dienstaufruf des zweiten Lichts kommt an, die Antwort nicht (unbestaetigt)
+        raum_ha.ZEIT_LESEN, MODUS["post_langsam_e"] = 1.0, {"light.l3368_b": 2.5}
+        r, sv, ueb, ka = sag(did, "Licht an")
+        raum_ha.ZEIT_LESEN, MODUS["post_langsam_e"] = lesen_orig, {}
+        time.sleep(2.0)                                 # die Attrappe antwortet noch ins Leere
+        ok(f"3368 Zeitablauf beim zweiten Licht: ehrlich 'keine Bestaetigung', die anderen genannt ({r})",
+           r and r[0] == "2 Lichter sind an. Bei Wandlicht: Ich habe es an Home Assistant geschickt, aber keine Bestätigung bekommen. "
+           "Bitte schau nach, bevor du es noch einmal versuchst." and len(sv) == 3 and sorted(ka) == ["Deckenlicht", "Stehlampe"], (r, sv, ka))
+        # Frist zu knapp nach dem ersten Licht: der Rest geht nicht mehr raus, und das wird gesagt
+        MODUS["post_langsam_e"] = {"light.l3368_a": 3.0}
+        r, sv, ueb, ka = sag(did, "Licht aus", frist=7.5)
+        MODUS["post_langsam_e"] = {}
+        ok(f"3368 Frist reicht nach dem ersten Licht nicht mehr: Rest nicht gesendet, ehrlich gesagt ({r})",
+           r and r[0].startswith("1 Licht ist aus. Bei Wandlicht und Stehlampe: ") and "nichts geschaltet" not in r[0]
+           and sv == ["light.l3368_a:turn_off"], (r, sv))
+        # Regression: alle erreichbar -> wie bisher
+        r, sv, ueb, ka = sag(did, "Licht aus")
+        ok(f"3368 alle erreichbar: 'Das Licht ist aus.' wie bisher ({r})", r and r[0] == "Das Licht ist aus." and r[1] == "ha_aktion"
+           and len(sv) == 3 and r[2].get("anzahl") == 3 and len(ka) == 3, (r, sv))
+        # alle nicht verfuegbar
+        for e in ("light.l3368_a", "light.l3368_b", "light.l3368_c"):
+            STATES[e]["state"] = "unavailable"
+        r, sv, ueb, ka = sag(did, "Licht aus")
+        ok(f"3368 alle nicht verfuegbar: 'Keins der Lichter reagiert.', nichts gesendet ({r})",
+           r and r[0] == "Keins der Lichter reagiert." and r[1] == "fehler" and not sv and not ka, (r, sv))
+        # Entitaet fehlt in HA (404): reagiert nicht
+        lampen()
+        del STATES["light.l3368_c"]
+        r, sv, ueb, ka = sag(did, "Licht aus")
+        ok(f"3368 Lampe fehlt in HA (404): reagiert nicht, die anderen geschaltet ({r})",
+           r and r[0] == "2 Lichter aus, Stehlampe reagiert nicht." and len(sv) == 2, (r, sv))
+        # Zustand nicht lesbar (HA-Fehler beim Lesen): nicht als "reagiert nicht" verdrehen, nichts schalten
+        lampen()
+        MODUS["get_fehler"] = {"light.l3368_b": 500}
+        r, sv, ueb, ka = sag(did, "Licht aus")
+        MODUS["get_fehler"] = {}
+        ok(f"3368 Zustand nicht lesbar: ehrlicher Fehlersatz, nichts geschaltet ({r})",
+           r and r[0] == "Home Assistant antwortet nicht." and r[1] == "fehler" and not sv and "reagiert" not in r[0], (r, sv))
+    finally:
+        raum_ki.HA = ha_orig
+        raum_ha.ZEIT_LESEN = lesen_orig
+        MODUS.update({"post_fehler": {}, "post_langsam_e": {}, "get_fehler": {}})
+        ha_put(A, {"token": TOK_USER})
+        raum_medien._bereich.clear()
+        raum_medien._bereich.update(bereich_orig)
+        BEREICHE.clear()
+        reset_states()
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3368'", (A,))
 
 
 def rcall(m, p, tok, body=None):
