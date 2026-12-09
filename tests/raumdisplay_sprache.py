@@ -2049,7 +2049,7 @@ def part_ha_3080_nur_toggle(l_ein):
                     ("Licht aus", "off", None, "Licht ist aus."),
                     ("Mach das Wohnzimmer an", "off", "light.wz", "Das Wohnzimmer ist an."),
                     ("Schlafzimmerlicht aus", "on", "light.sz", "Schlafzimmerlicht ist aus."),
-                    ("Licht an", "unavailable", None, "Ich weiß gerade nicht, ob Licht an oder aus ist – ich habe nichts geschaltet."),
+                    ("Licht an", "unavailable", None, "Licht reagiert gerade nicht."),      # 3381
                     ("Licht an", None, None, "Home Assistant antwortet nicht.")):
                 reset()
                 ha.zustand = zustand
