@@ -17,6 +17,17 @@ async function until(fn, ms = 20000, step = 200) { const end = Date.now() + ms; 
 async function session(browser, user, pass) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-DE' });
   await ctx.grantPermissions(['camera', 'microphone'], { origin: BASE });
+  // 3384: fetch-Verlauf in der Seite (Anfrage, Antwort, Fehler mit Zeit) - zeigt, wo ein Anruf-Start haengen bleibt
+  await ctx.addInitScript(() => {
+    const t0 = Date.now(), L = window.__fl = [], add = x => { L.push(((Date.now() - t0) / 1000).toFixed(2) + ' ' + x); if (L.length > 400) L.shift(); };
+    const of = window.fetch; if (!of) return;
+    window.fetch = function (u, o) {
+      const url = String(u && u.url || u).replace(location.origin, ''), m = (o && o.method) || 'GET', k = m + ' ' + url.slice(0, 90);
+      if (/^\/(static|i18n)/.test(url) || /events/.test(url)) return of.apply(this, arguments);
+      add('> ' + k);
+      return of.apply(this, arguments).then(r => { add('< ' + r.status + ' ' + k); return r; }, e => { add('! ' + String(e).slice(0, 60) + ' ' + k); throw e; });
+    };
+  });
   const p = await ctx.newPage();
   // 3384: Verlauf der Seite (Konsole, Fehler, fehlgeschlagene/langsame Anfragen) mit Zeit - wird bei Rot ausgegeben
   const T0 = Date.now(), lg = p.hkLog = [], add = x => { lg.push(((Date.now() - T0) / 1000).toFixed(1) + ' ' + x); if (lg.length > 300) lg.shift(); };
@@ -72,7 +83,7 @@ const diagB = q => q.evaluate(async () => {
   const gum = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); return 'ok'; }, e => 'fehler ' + e.name),
                                   new Promise(r => setTimeout(() => r('HAENGT'), 5000))]);
   let sod = null; try { const t = performance.now(); window.sodium.crypto_pwhash(32, 'x', new Uint8Array(16), 2, 16 * 1024 * 1024, window.sodium.crypto_pwhash_ALG_ARGON2ID13); sod = Math.round(performance.now() - t); } catch (e) { sod = String(e).slice(0, 60); }
-  return { url: location.pathname, win: win.replace(/\s+/g, ' ').slice(0, 300), gum, sodium_ms: sod, wasm: typeof WebAssembly,
+  return { fl: (window.__fl || []).slice(-45), url: location.pathname, win: win.replace(/\s+/g, ' ').slice(0, 300), gum, sodium_ms: sod, wasm: typeof WebAssembly,
            chat: window.HKChat ? window.HKChat.state() : null, live: window.HKLive ? window.HKLive.state() : null,
            call: window.HKCalls ? window.HKCalls.state() : null, hold, active: act };
 }).catch(e => 'diag: ' + e);
