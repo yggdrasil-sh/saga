@@ -2571,12 +2571,18 @@ def _lichtartig(x):
     return str(x["entity_id"]).startswith("light.") or any(w in _norm(x["name"]) for w in _LICHT_STAMM)
 
 
-def licht_raum(dev, akt, ende=None):
+def nur_licht_name(x):
+    """Freigabe heisst nur "Licht"/"Lampe" (nur Licht-Woerter)."""
+    return all(w in _LICHT_WORT for w in _ha_woerter(x["name"]) or ["-"])
+
+
+def licht_raum(dev, akt, ende=None, ziel="Licht"):
     """3369: Lage "Licht im Raum des Geraets" -> (lage, raum, lichter). lage:
     "ohne_raum" - das Geraet hat keinen Raum (bzw. nur seinen Namen als Raum und dort kein Licht);
     "keine" - sicher kein Licht im Raum: jede lichtartige Freigabe (_lichtartig) steht sicher in einem ANDEREN HA-Bereich (oder es
       gibt keine) -> der Satz "Im Raum X kenne ich keine Lichter." stimmt;
-    "name" - kein light.* im Raum, aber eine Freigabe heisst nur "Licht"/"Lampe": die meint der Nutzer (bisheriger Weg, ha_finden);
+    "name" - kein light.* im Raum, aber ha_finden trifft fuer das Ziel genau eine Freigabe, die nur "Licht"/"Lampe" heisst: die meint
+      der Nutzer (bisheriger Weg). Trifft ha_finden etwas anderes (z. B. "Badlicht" woanders), ist es "unklar" (Pruefung 3369);
     "unklar" - kein light.* im Raum, aber ein lichtartiges Geraet steht im Raum (z. B. switch "Stehlampe") oder hat keinen bzw.
       keinen lesbaren Bereich: weder Satz noch ha_finden (das schaltete womoeglich ein Licht woanders), sondern die KI;
     "unbekannt" - Bereiche nicht lesbar (kein Admin-Token, HA nicht erreichbar) - nie als "keine" ausgeben;
@@ -2597,8 +2603,9 @@ def licht_raum(dev, akt, ende=None):
             return "unbekannt", raum_name, []
         if im:
             return "ok", raum_name, im
-    if any(all(w in _LICHT_WORT for w in _ha_woerter(x["name"]) or ["-"]) for x in akt):
-        return "name", raum_name, []
+    if any(nur_licht_name(x) for x in akt):
+        x = ha_finden(akt, ziel, True)[0]
+        return ("name" if x is not None and nur_licht_name(x) else "unklar"), raum_name, []
     kand = list(dict.fromkeys(x["entity_id"] for x in akt if _lichtartig(x)))
     if kand:
         lesen = getattr(MEDIEN, "bereiche", None)
@@ -2624,7 +2631,7 @@ def _licht_im_raum(dev, akt, absicht, st):
     geschaltet wie bisher; nur beim reinen Umschalten (Zustand noetig) nicht."""
     if not nur_licht(absicht["ziel"]):
         return None
-    lage_, raum_name, im = licht_raum(dev, akt, st.get("ende"))
+    lage_, raum_name, im = licht_raum(dev, akt, st.get("ende"), absicht["ziel"])
     if lage_ == "ohne_raum":
         # 3369: ehrlich sagen statt still an die KI. Findet ha_finden unter den Freigaben genau eine passende, bleibt es beim
         # bisherigen Weg (die hat der Nutzer diesem Geraet freigegeben).
@@ -2636,7 +2643,7 @@ def _licht_im_raum(dev, akt, absicht, st):
         return t("Im Raum {raum} kenne ich keine Lichter.", raum=raum_name), "fehler", {"fehler": "keine_lichter", "raum": True}
     if lage_ == "unklar":                       # Pruefung 3369: ein Licht steht im Raum oder ohne Bereich -> KI, nicht ha_finden
         return NUR_KI
-    if lage_ != "ok":                           # "name" (ha_finden) bzw. Bereiche unbekannt: bisheriger Weg                           # Bereiche unbekannt (kein Admin-Token, HA nicht erreichbar): nie "keine Lichter"
+    if lage_ != "ok":                           # "name" (ha_finden) bzw. Bereiche unbekannt: bisheriger Weg
         return None
     an = absicht["an"]
     svc = "turn_on" if an else "turn_off"

@@ -6544,7 +6544,7 @@
  "„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details.": "“inhalt” is long – better put a short summary (1–2 lines) in inhalt and the full context in details.",
  "„inhalt“: höchstens {n} Zeichen.": "“inhalt”: at most {n} characters.",
  "„Jetzt nicht“": "“Not now”",
- "„Licht an“ ohne Raumangabe geht hier an die KI: Ein Gerät mit Licht im Namen steht im Bereich „{raum}“ oder hat in Home Assistant keinen Bereich. Als Licht im Raum zählen nur Lichter (light.*) mit dem Bereich „{raum}“.": "“Lights on” without a room goes to the AI here: a device with light in its name is in the area “{raum}” or has no area in Home Assistant. Only lights (light.*) in the area “{raum}” count as lights in the room.",
+ "„Licht an“ ohne Raumangabe geht hier an die KI: Saga kann nicht sicher sagen, ob ein Licht dieses Geräts im Bereich „{raum}“ steht (ein Licht ohne Bereich in Home Assistant, ein Gerät mit Licht im Namen in diesem Bereich oder ein mehrdeutiger Name). Als Licht im Raum zählen nur Lichter (light.*) mit dem Bereich „{raum}“.": "“Lights on” without a room goes to the AI here: Saga can't tell for sure whether a light of this device is in the area “{raum}” (a light without an area in Home Assistant, a device with light in its name in this area, or an ambiguous name). Only lights (light.*) in the area “{raum}” count as lights in the room.",
  "„Licht an“ ohne Raumangabe schaltet hier die Freigabe „{name}“.": "“Lights on” without a room switches the shared device “{name}” here.",
  "„Licht an“ ohne Raumangabe schaltet hier {n} {n:Licht|Lichter} im Bereich „{raum}“.": "“Lights on” without a room switches {n} {n:light|lights} in the area “{raum}” here.",
  "„limit“: 1 bis {n}.": "“limit”: 1 to {n}.",

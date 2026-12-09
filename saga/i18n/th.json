@@ -6544,7 +6544,7 @@
  "„inhalt“ ist lang – besser eine Kurzfassung (1–2 Zeilen) in inhalt und den vollen Kontext in details.": "“inhalt” ยาวเกินไป – ควรใส่สรุปสั้น ๆ (1–2 บรรทัด) ใน inhalt และบริบทเต็มใน details",
  "„inhalt“: höchstens {n} Zeichen.": "„inhalt“: ไม่เกิน {n} ตัวอักษร",
  "„Jetzt nicht“": "“ไม่ใช่ตอนนี้”",
- "„Licht an“ ohne Raumangabe geht hier an die KI: Ein Gerät mit Licht im Namen steht im Bereich „{raum}“ oder hat in Home Assistant keinen Bereich. Als Licht im Raum zählen nur Lichter (light.*) mit dem Bereich „{raum}“.": "“เปิดไฟ” โดยไม่บอกห้องจะส่งให้ AI ที่นี่ เพราะมีอุปกรณ์ที่มีคำว่าไฟในชื่ออยู่ในพื้นที่ “{raum}” หรือไม่มีพื้นที่ใน Home Assistant ไฟในห้องนับเฉพาะไฟ (light.*) ในพื้นที่ “{raum}” เท่านั้น",
+ "„Licht an“ ohne Raumangabe geht hier an die KI: Saga kann nicht sicher sagen, ob ein Licht dieses Geräts im Bereich „{raum}“ steht (ein Licht ohne Bereich in Home Assistant, ein Gerät mit Licht im Namen in diesem Bereich oder ein mehrdeutiger Name). Als Licht im Raum zählen nur Lichter (light.*) mit dem Bereich „{raum}“.": "“เปิดไฟ” โดยไม่บอกห้องจะส่งให้ AI ที่นี่ เพราะ Saga บอกไม่ได้แน่ชัดว่าไฟของอุปกรณ์นี้อยู่ในพื้นที่ “{raum}” หรือไม่ (ไฟที่ไม่มีพื้นที่ใน Home Assistant อุปกรณ์ที่มีคำว่าไฟในชื่ออยู่ในพื้นที่นี้ หรือชื่อที่กำกวม) ไฟในห้องนับเฉพาะไฟ (light.*) ในพื้นที่ “{raum}” เท่านั้น",
  "„Licht an“ ohne Raumangabe schaltet hier die Freigabe „{name}“.": "“เปิดไฟ” โดยไม่บอกห้องจะสั่งอุปกรณ์ที่อนุญาต “{name}” ที่นี่",
  "„Licht an“ ohne Raumangabe schaltet hier {n} {n:Licht|Lichter} im Bereich „{raum}“.": "“เปิดไฟ” โดยไม่บอกห้องจะสั่งไฟ {n} ดวงในพื้นที่ “{raum}” ที่นี่",
  "„limit“: 1 bis {n}.": "„limit“: 1 ถึง {n}",

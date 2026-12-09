@@ -1178,6 +1178,7 @@ def licht_raum_3369():
     did_st, _ = raum.anlegen(A, "Steh-3369", "Arbeitszimmer3369")       # Pruefung: switch "Stehlampe" im Bereich des Raums
     did_df, _ = raum.anlegen(A, "Fluter-3369", "Diele3369")             # Pruefung: light "Deckenfluter" ohne Bereich
     did_ed, _ = raum.anlegen(A, "Echo Dot 3369", "")                    # Raum nur aus dem Geraetenamen
+    did_lp, _ = raum.anlegen(A, "Kammer-3369", "Kammer3369")            # Pruefung 2: "Lampe" (Wohnen) + "Badlicht" (Bad)
     for e, n, bereich in (("light.l3369_wohn", "Wohnzimmerlicht", "Wohnen3369"), ("light.l3369_bad", "Badlicht", "Bad3369"),
                           ("light.l3369_werk", "Werklicht", "Werk3369"), ("light.l3369_buero", "Büro Decke", "Buero3369"),
                           ("light.l3369_k1", "Küche Decke", "Küche3369"), ("light.l3369_k2", "Küche Insel", "Kueche3369"),
@@ -1188,6 +1189,8 @@ def licht_raum_3369():
     BEREICHE["switch.l3369_gang"] = "Gang3369"
     STATES["switch.l3369_steh"] = st("switch.l3369_steh", "off", friendly_name="Stehlampe")
     BEREICHE["switch.l3369_steh"] = "Arbeitszimmer3369"
+    STATES["light.l3369_lampe"] = st("light.l3369_lampe", "off", friendly_name="Lampe")
+    BEREICHE["light.l3369_lampe"] = "Wohnen3369"
     STATES["light.l3369_fluter"] = st("light.l3369_fluter", "off", friendly_name="Deckenfluter")
     BEREICHE["light.l3369_fluter"] = ""
 
@@ -1202,7 +1205,8 @@ def licht_raum_3369():
                  did_x: [fg("light.l3369_nur", "Licht"), fg("light.l3369_bad", "Badlicht")],
                  did_st: [fg("switch.l3369_steh", "Stehlampe", "switch"), fg("light.l3369_bad", "Badlicht")],
                  did_df: [fg("light.l3369_fluter", "Deckenfluter"), fg("light.l3369_bad", "Badlicht")],
-                 did_ed: zwei}
+                 did_ed: zwei,
+                 did_lp: [fg("light.l3369_lampe", "Lampe"), fg("light.l3369_bad", "Badlicht")]}
     for d_, liste in freigaben.items():
         s_, d2_, _ = fg_put(A, d_, {"ha_aktionen": liste})
         ok("3369 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
@@ -1261,13 +1265,20 @@ def licht_raum_3369():
            r is None and not sv, (r, sv))
         r, sv = sag(did_df, "Licht an")
         ok(f"P3369 light 'Deckenfluter' ohne Bereich: kein Satz, nichts geschaltet ({r}, {sv})", r is None and not sv, (r, sv))
+        r, sv = sag(did_lp, "Licht an")
+        ok(f"P2-3369 'Lampe' woanders + 'Badlicht' woanders, 'Licht an': ha_finden traefe Badlicht -> KI, nichts geschaltet ({r}, {sv})",
+           r is None and not sv, (r, sv))
+        r, sv = sag(did_lp, "Mach die Lampe an")
+        ok(f"P2-3369 ... 'Mach die Lampe an' trifft die Freigabe 'Lampe' wie bisher ({sv})", sv == ["light.l3369_lampe:turn_on"], (r, sv))
         r, sv = sag(did_ed, "Licht an")
         ok(f"P3369 Raum nur aus dem Geraetenamen ('Echo Dot'): 'ohne Raum'-Satz statt 'Im Raum Echo Dot' ({r})",
            r and r[0].startswith("Ich weiß nicht, in welchem Raum ich stehe.") and not sv, (r, sv))
         r, sv = sag(did_x, "Licht an")
         ok(f"3369 Freigabe heisst nur 'Licht': die meint der Nutzer ({r}, {sv})", sv == ["light.l3369_nur:turn_on"], (r, sv))
         # Hinweis in der Verwaltung (im Prozess, dieselbe Pruefung wie die Sprache)
-        h = {d_: raum_ki._in_sprache("de", lambda d_=d_: raum_ha.licht_hinweis(A, d_)) for d_ in (did_a, did_b, did_o, did_n, did_st, did_df, did_x)}
+        h = {d_: raum_ki._in_sprache("de", lambda d_=d_: raum_ha.licht_hinweis(A, d_)) for d_ in (did_a, did_b, did_o, did_n, did_st, did_df, did_x, did_lp)}
+        ok(f"P2-3369 Hinweis: 'Lampe' + 'Badlicht' -> unklar, nicht 'schaltet die Freigabe Lampe' ({h[did_lp]})",
+           h[did_lp] and h[did_lp]["lage"] == "unklar" and "Lampe" not in h[did_lp]["text"], h[did_lp])
         ok(f"P3369 Hinweis: switch 'Stehlampe' im Raum -> nicht keine ({h[did_st]})", h[did_st] and h[did_st]["lage"] == "unklar", h[did_st])
         ok(f"P3369 Hinweis: 'Deckenfluter' ohne Bereich -> nicht keine ({h[did_df]})", h[did_df] and h[did_df]["lage"] == "unklar", h[did_df])
         ok(f"P3369 Hinweis: Freigabe 'Licht' -> name ({h[did_x]})", h[did_x] and h[did_x]["lage"] == "name"
