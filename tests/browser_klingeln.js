@@ -67,7 +67,13 @@ async function chatKeys(q, user) {
 const diagB = q => q.evaluate(async () => {
   let act = null; try { act = await (await fetch('/api/calls/active', { credentials: 'same-origin', headers: { 'X-Saga': '1' } })).json(); } catch (e) { act = String(e); }
   const hold = [...document.querySelectorAll('.cl-hold-page, .cl-wait, .cl-quiet')].map(x => x.getAttribute('aria-label'));
-  return { url: location.pathname, chat: window.HKChat ? window.HKChat.state() : null, live: window.HKLive ? window.HKLive.state() : null,
+  // 3384: Anruffenster im Wortlaut, ob getUserMedia hier antwortet (5 s), wie schnell libsodium rechnet (WASM ca. 50 ms, asm.js viel langsamer)
+  const win = (document.querySelector('.cl-win') || {}).innerText || '';
+  const gum = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); return 'ok'; }, e => 'fehler ' + e.name),
+                                  new Promise(r => setTimeout(() => r('HAENGT'), 5000))]);
+  let sod = null; try { const t = performance.now(); window.sodium.crypto_pwhash(32, 'x', new Uint8Array(16), 2, 16 * 1024 * 1024, window.sodium.crypto_pwhash_ALG_ARGON2ID13); sod = Math.round(performance.now() - t); } catch (e) { sod = String(e).slice(0, 60); }
+  return { url: location.pathname, win: win.replace(/\s+/g, ' ').slice(0, 300), gum, sodium_ms: sod, wasm: typeof WebAssembly,
+           chat: window.HKChat ? window.HKChat.state() : null, live: window.HKLive ? window.HKLive.state() : null,
            call: window.HKCalls ? window.HKCalls.state() : null, hold, active: act };
 }).catch(e => 'diag: ' + e);
 
