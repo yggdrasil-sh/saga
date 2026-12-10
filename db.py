@@ -1933,6 +1933,44 @@ END
 $mig56$;
 SELECT 1 FROM raum_device LIMIT 0;
 """,
+    # 2675 (Gedaechtnis-Archiv Stufe 1, saga/memory_archiv.py, docs/MEMORY.md 15): gefilterte Rohprotokolle je Sitzung als
+    # Stuecke (ein Austauschpaar, lange Paare in Teilen). mem_archiv_sitzung = eine Sitzung je (uid, kanal, sitzung), geloescht =
+    # Grabstein (erneutes Hochladen legt nichts ab), wegweiser_* = Andockpunkt Stufe 2 (heute immer NULL). mem_archiv = Stueck
+    # mit Volltext (tsvector 'simple', Kern-Postgres, keine Erweiterung), Vektor float16 (vec) und Vorzeichen-Bits (bits) fuer
+    # die Vorauswahl; paar_hash erkennt dasselbe Paar in einer fortgesetzten Sitzung. mem_archiv_sperre = geloeschte Zeitraeume
+    # (Paare darin werden nicht wieder abgelegt). Nur neue Tabellen, nichts an bestehenden; Fremdschluessel nur zwischen den
+    # neuen Tabellen. Beliebig oft ausfuehrbar. Rueckweg: Backup vor-schema-57 oder DROP der drei Tabellen + schema_version 57.
+    57: """
+CREATE TABLE IF NOT EXISTS mem_archiv_sitzung (
+    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, kanal TEXT NOT NULL, sitzung TEXT NOT NULL,
+    projekt TEXT NOT NULL DEFAULT '', zweig TEXT NOT NULL DEFAULT '', beginn DOUBLE PRECISION NOT NULL,
+    ende DOUBLE PRECISION NOT NULL, paare INTEGER NOT NULL DEFAULT 0, stuecke INTEGER NOT NULL DEFAULT 0,
+    zeichen BIGINT NOT NULL DEFAULT 0, geschwaerzt INTEGER NOT NULL DEFAULT 0, client TEXT NOT NULL DEFAULT '',
+    angelegt DOUBLE PRECISION NOT NULL, geaendert DOUBLE PRECISION NOT NULL, geloescht DOUBLE PRECISION,
+    wegweiser_id BIGINT, wegweiser_stand DOUBLE PRECISION,
+    UNIQUE (uid, kanal, sitzung), CHECK (kanal IN ('claude-code', 'chat', 'sprache')),
+    CHECK (char_length(sitzung) BETWEEN 1 AND 200));
+CREATE INDEX IF NOT EXISTS mem_archiv_sitzung_uid_beginn ON mem_archiv_sitzung (uid, beginn);
+CREATE TABLE IF NOT EXISTS mem_archiv (
+    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL,
+    sitzung_id BIGINT NOT NULL REFERENCES mem_archiv_sitzung (id) ON DELETE CASCADE,
+    kanal TEXT NOT NULL, projekt TEXT NOT NULL DEFAULT '', nr INTEGER NOT NULL, teil SMALLINT NOT NULL DEFAULT 0,
+    zeit DOUBLE PRECISION NOT NULL, paar_hash TEXT NOT NULL, text TEXT NOT NULL,
+    tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple'::regconfig, text)) STORED,
+    geschwaerzt SMALLINT NOT NULL DEFAULT 0, sensibel BOOLEAN NOT NULL DEFAULT FALSE,
+    model TEXT NOT NULL DEFAULT '', vec BYTEA, bits BYTEA, text_hash TEXT NOT NULL,
+    hits INTEGER NOT NULL DEFAULT 0, last_hit DOUBLE PRECISION, angelegt DOUBLE PRECISION NOT NULL,
+    UNIQUE (uid, paar_hash, teil), CHECK (char_length(text) <= 8000));
+CREATE INDEX IF NOT EXISTS mem_archiv_sitzung_nr ON mem_archiv (sitzung_id, nr, teil);
+CREATE INDEX IF NOT EXISTS mem_archiv_uid_zeit ON mem_archiv (uid, zeit);
+CREATE INDEX IF NOT EXISTS mem_archiv_tsv ON mem_archiv USING gin (tsv);
+CREATE INDEX IF NOT EXISTS mem_archiv_offen ON mem_archiv (uid) WHERE vec IS NULL;
+CREATE TABLE IF NOT EXISTS mem_archiv_sperre (
+    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, kanal TEXT, von DOUBLE PRECISION NOT NULL, bis DOUBLE PRECISION NOT NULL,
+    angelegt DOUBLE PRECISION NOT NULL, CHECK (von <= bis));
+CREATE INDEX IF NOT EXISTS mem_archiv_sperre_uid ON mem_archiv_sperre (uid);
+SELECT 1 FROM mem_archiv_sitzung, mem_archiv, mem_archiv_sperre LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")
