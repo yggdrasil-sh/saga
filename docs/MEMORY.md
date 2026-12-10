@@ -866,7 +866,7 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 ### 15.1 Schalter und Zugang
 
 - Je Konto aus, bis es eingeschaltet wird: `PUT /api/account/memory {"archiv": true}` (Stufe 1 ohne Schalter in der
-  Web-Oberfläche); `GET /api/account/memory` zeigt `archiv: {an, sitzungen, stuecke, zeichen, ...}`. Ausgeschaltet nimmt
+  Web-Oberfläche); `GET /api/account/memory` zeigt `archiv: {an, sitzungen, stuecke, offen}` (offen = noch ohne Vektor). Ausgeschaltet nimmt
   der Server nichts an (409 `archiv_aus`) und recall sucht nicht im Archiv; Abgelegtes bleibt, bis es gelöscht wird.
 - Nur Schlüssel mit Bereich `memory` **ohne** Seitenbeschränkung (`roots`), keine Kollegin-Aufträge (sonst 403).
 - Datenbank: Migration 57 (`mem_archiv_sitzung`, `mem_archiv`, `mem_archiv_sperre`), beim Löschen des Kontos mit weg.
@@ -876,14 +876,25 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 ```json
 {"kanal": "claude-code", "sitzung": "<id>", "projekt": "…", "zweig": "…", "client": "saga-archiv/1",
  "paare": [{"nr": 0, "zeit": 1765000000.0, "bloecke": [{"art": "nutzer", "text": "…"}, {"art": "text", "text": "…"},
-                                                         {"art": "werkzeug", "text": "…"}, {"art": "ergebnis", "text": "…"}]}]}
+                                                         {"art": "werkzeug", "name": "Bash", "text": "…", "id": "t1"},
+                                                         {"art": "ergebnis", "text": "…", "bezug": "t1"}]}]}
 ```
 - Kanäle `claude-code`, `chat`, `sprache` (die beiden letzten werden in Stufe 1 nur angenommen, es gibt noch keinen Client).
-- Höchstens 200 Paare und 400 Blöcke je Aufruf, 100 000 Zeichen je Block, 30 Aufrufe je Minute und Schlüssel.
-- Der Server filtert und kürzt **verbindlich** (der Client tut es vorher auch): Geheimnisse → `[GEHEIM:<art>]`
-  (Muster in `saga/memory_geheim.py`, dieselben im Client; zusätzlich die bekannten Geheimnisse des Servers und des
-  Kontos), lange Ausgaben auf Kopf und Ende, Ausgaben der Gedächtnis-Werkzeuge nur als Vermerk. Stücke bis 6000 Zeichen;
-  ein langes Paar wird geteilt, jedes Teil trägt den Anfang der Nutzer-Eingabe als Bezug.
+- Höchstens 200 Paare und 400 Blöcke je Aufruf (die ganze Anfrage höchstens 2 MB), 30 Aufrufe je Minute und Schlüssel.
+- Der Server filtert und kürzt **verbindlich** (der Client tut es vorher auch), und zwar erst filtern, dann kürzen, dann
+  die Schnittkante (ein offener Wert vor `[… gekürzt …]` wird geschwärzt) und noch einmal filtern: Geheimnisse →
+  `[GEHEIM:<art>]` (Muster in `saga/memory_geheim.py`, dieselben im Client), dazu die bekannten Geheimnisse des Kontos und
+  **nur bei Admin-Konten** die des Servers (LDAP-Bind, Backup, OIDC, Umgebung, Datenbank …) – sonst könnte jedes Konto
+  einen geratenen Wert hochladen und an `[GEHEIM:bekannt]` bzw. `geschwaerzt` sehen, ob er stimmt. Projekt, Zweig, Client
+  und Werkzeugnamen laufen ebenfalls durch den Filter.
+- Ausgaben von Dateien mit Zugangsdaten (`.env*`, `.netrc`, Schlüssel, `hooks.json` …) und von Passwort-Werkzeugen
+  (`security … -w`, `bw get`, `pass`, `rbw get`, `secret-tool lookup`, `op read`, `vault kv get`, `kubectl get secret`,
+  `gpg -d`, `age -d`, `sops -d`, `/run/secrets/` …) werden ganz durch `[GEHEIM:datei]` ersetzt; `Write`/`Edit`/`MultiEdit`/
+  `NotebookEdit` auf eine solche Datei behalten nur den Pfad. Das Ergebnis gehört über `bezug` (= `id` des Aufrufs, die
+  `tool_use_id`) zum Aufruf; ohne Bezug (ältere Clients) der Reihe nach, und ist ein Aufruf einer Gruppe paralleler Aufrufe
+  sensibel, werden alle ihre Ergebnisse ersetzt.
+- Lange Ausgaben auf Kopf und Ende, Ausgaben der Gedächtnis-Werkzeuge nur als Vermerk. Stücke bis 6000 Zeichen; ein langes
+  Paar wird geteilt, jedes Teil trägt den Anfang der Nutzer-Eingabe als Bezug.
 - Wiederholtes Senden ist unschädlich (gleiches Paar = gleicher `paar_hash`, Text geändert → neu eingebettet).
   Antwort: Zahlen (`neu`, `aktualisiert`, `doppelt`, `gesperrt`, `geschwaerzt`), nie Inhalte; das Log ebenso.
 
@@ -892,9 +903,12 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 - `GET /api/v1/memory/archiv/sitzungen?seit=&bis=&kanal=&projekt=&limit=` – Liste ohne Inhalte.
 - `GET /api/v1/memory/archiv/{id}?nachbarn=0..3` – ein Stück im Volltext mit Nachbarn (markiert `archiv`/`fremd`).
 - `POST /api/v1/memory/archiv/loeschen` – `{"sitzungen": [ids]}` oder `{"von", "bis", "kanal"?, "projekt"?}` (Tage in der
-  Zeitzone des Servers), `trocken` zählt nur. Gelöschte Sitzungen bleiben als Grabstein (ohne Inhalt) stehen und
-  ein gelöschter Zeitraum als Sperre: der nächste Upload legt sie nicht wieder ab (`gesperrt`). Neu ablegen nur mit
-  `"erneut": true` im Upload.
+  Zeitzone des Servers; mit `sitzungen` nur in diesen Sitzungen), `trocken` zählt nur. Ganz gelöschte Sitzungen bleiben
+  als Grabstein (ohne Inhalt) stehen; ein gelöschter Zeitraum wird zur Sperre (mit `projekt` nur für dieses Projekt, mit
+  `sitzungen` nur für diese Sitzungen), eine dadurch leere Sitzung wird entfernt. Der nächste Upload legt Gelöschtes nicht
+  wieder ab (`gesperrt` bzw. `gesperrt_paare`); einen Grabstein hebt nur `"erneut": true` im Upload auf. Ablegen und
+  Löschen eines Kontos laufen nacheinander (Transaktions-Sperre je Konto); Suche und Lesen zeigen nie Stücke einer
+  Sitzung mit Grabstein.
 - MCP: `archiv_lesen`, `archiv_sitzungen`, `archiv_loeschen` (destruktiv, Standard `trocken: true`), alle nur Bereich
   `memory`, nie für die Kollegin.
 

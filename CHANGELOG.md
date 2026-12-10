@@ -28,8 +28,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Endpunkt im Heimnetz (float16 + Bit-Vorauswahl). `recall` liefert Archiv-Treffer als eigenes Feld `archiv` (MCP Standard
   `auto` = nur wenn die Erinnerungen nichts Starkes haben; REST und Hooks Standard `nie`); `treffer`, `hinweis` und
   `kontext` bleiben byteweise gleich. `recall_used` nimmt `archiv: [...]`. Neue MCP-Werkzeuge `archiv_lesen`,
-  `archiv_sitzungen`, `archiv_loeschen` (Standard Probelauf; Gelöschtes wird nicht wieder abgelegt). Migration 57 legt nur
-  neue Tabellen an.
+  `archiv_sitzungen`, `archiv_loeschen` (Standard Probelauf; Gelöschtes wird nicht wieder abgelegt, auch beim Löschen
+  nach Projekt oder einzelner Sitzungen im Zeitraum). Bekannte Geheimnisse des Servers schwärzt der Filter nur für
+  Admin-Konten (kein Orakel); Schreiben in Dateien mit Zugangsdaten behält nur den Pfad, Ausgaben von Passwort-Werkzeugen
+  (`bw`, `pass`, `op`, `vault`, `sops` …) werden ersetzt, parallele Werkzeugaufrufe über `bezug` zugeordnet. Migration 57
+  legt nur neue Tabellen an.
 - **Testumgebung: Gesamtlauf auf mehreren Slots (3354):** `tools/testumgebung/gesamt.sh <liste>` arbeitet eine Reihenliste auf `UMG_PARALLEL` Slots ab (Standard 6; gemessen auf saga-test: 109 Reihen in 13 statt 36 Minuten bei 13 % CPU, kein Swap, keine zusätzlichen Wackler). Ein belegter Slot wird nie angefasst, Exit-Code 0 nur ohne rote Reihen.
 - **Alltagstester für Raumgeräte (3345):** `tests/alltag_raum.py` schickt natürliche deutsche Sätze (Fallkatalog
   `tests/alltag/faelle.yaml`: 33 Fälle von Musik bis Smalltalk mit je 15–30 festen Varianten mit „äh“, Füllwörtern und
