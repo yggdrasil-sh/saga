@@ -32,8 +32,10 @@ KANAL = "claude-code"
 PROJEKTE = os.path.expanduser("~/.claude/projects")
 STAND = os.path.expanduser("~/.cache/saga-archiv-stand.json")
 LOG = os.path.expanduser("~/.cache/saga-archiv.log")
-BATCH_BYTES = 1_500_000              # unter REQUEST_MAX (2 MB) des Servers
+BATCH_BYTES = 1_500_000              # unter REQUEST_MAX (2 MB) des Servers, gemessen wie gesendet (_bytes)
 BATCH_PAARE = 200
+PAAR_BLOECKE = (200, 199)            # je Paar hoechstens Kopf + Ende + ein Vermerk (BLOECKE_MAX des Servers: 400)
+PAAR_BYTES = 1_200_000               # je Paar (unter BATCH_BYTES); laengere Paare verlieren Bloecke in der Mitte
 # Vorkuerzung im Client (grosszuegiger als der Server, der verbindlich kuerzt)
 VOR = {"nutzer": 8000, "text": 40000, "werkzeug": 3000, "ergebnis": 4000}
 # Werkzeuge, deren Ausgabe Gedaechtnis-Inhalte wiederholt (sonst stuenden Ich-Kern und Erinnerungen in jeder Sitzung)
@@ -701,7 +703,7 @@ def _ref(v):
 def zerlegen(zeilen):
     """JSONL-Zeilen einer Sitzung -> (meta, paare). paare = [{"nr", "zeit", "bloecke": [{"art", "name"?, "text"}]}].
     Geschwaerzt (ohne bekannte Werte) und vorgekuerzt; meta = {"sitzung", "cwd", "zweig", "geschwaerzt"}."""
-    meta = {"sitzung": None, "cwd": None, "zweig": "", "geschwaerzt": 0}
+    meta = {"sitzung": None, "cwd": None, "zweig": "", "geschwaerzt": 0, "ausgelassen": 0}
     paare, cur, werkzeuge = [], None, {}
 
     def neu(zeit):
@@ -780,14 +782,42 @@ def zerlegen(zeilen):
     paare = [p for p in paare if p["bloecke"]]
     for p in paare:
         p["zeit"] = p["zeit"] or 0.0
+        meta["ausgelassen"] += begrenzen(p)
     return meta, paare
+
+
+def _bytes(o):
+    """JSON wie gesendet: UTF-8 ohne \\u-Escapes (kyrillisch, CJK sonst bis 6 Bytes je Zeichen). Messen (stapel,
+    begrenzen) und Senden (_post) nutzen dieselbe Form. Einzelne Ersatzzeichen (kaputte Surrogate) -> '?'."""
+    return json.dumps(o, ensure_ascii=False).encode("utf-8", "replace")
+
+
+def begrenzen(p):
+    """Ein Paar auf die Grenzen des Servers bringen (Bloecke je Paar, Bytes je Anfrage): hoechstens PAAR_BLOECKE vom Anfang
+    und vom Ende und je die Haelfte von PAAR_BYTES, dazwischen ein Vermerk. -> Anzahl ausgelassener Bloecke."""
+    bl = p["bloecke"]
+    gr = [len(_bytes(b)) for b in bl]
+    if len(bl) <= sum(PAAR_BLOECKE) + 1 and sum(gr) <= PAAR_BYTES:
+        return 0
+    halb = PAAR_BYTES // 2
+    kopf = s = 0
+    while kopf < len(bl) and kopf < PAAR_BLOECKE[0] and s + gr[kopf] <= halb:
+        s += gr[kopf]
+        kopf += 1
+    ende = s = 0
+    while ende < len(bl) - kopf and ende < PAAR_BLOECKE[1] and s + gr[len(bl) - 1 - ende] <= halb:
+        s += gr[len(bl) - 1 - ende]
+        ende += 1
+    weg = len(bl) - kopf - ende
+    p["bloecke"] = bl[:kopf] + [{"art": "text", "text": f"[… {weg} Blöcke ausgelassen …]"}] + bl[len(bl) - ende:]
+    return weg
 
 
 def stapel(paare):
     """Paare in Anfragen unter BATCH_BYTES / BATCH_PAARE teilen."""
     out, cur, size = [], [], 0
     for p in paare:
-        n = len(json.dumps(p, ensure_ascii=False).encode())
+        n = len(_bytes(p))
         if cur and (size + n > BATCH_BYTES or len(cur) >= BATCH_PAARE):
             out.append(cur)
             cur, size = [], 0
@@ -828,12 +858,33 @@ def _post(url, tok, body, timeout=60):
     import ssl
     import urllib.request
     import saga_hooks
-    rq = urllib.request.Request(url.rstrip("/") + "/api/v1/memory/archiv", data=json.dumps(body).encode(), method="POST",
+    rq = urllib.request.Request(url.rstrip("/") + "/api/v1/memory/archiv", data=_bytes(body), method="POST",
                                 headers={"Authorization": "Bearer " + tok, "Accept": "application/json",
                                          "Content-Type": "application/json", "User-Agent": CLIENT})
     opener = urllib.request.build_opener(saga_hooks._NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     with opener.open(rq, timeout=timeout) as r:
         return json.loads(r.read(1024 * 1024) or b"{}")
+
+
+def _abgelehnt(ex):
+    """Der Server lehnt den Inhalt ab (400 ungueltig, 413 zu gross, 422): ein erneuter Versuch aendert nichts."""
+    import urllib.error
+    return isinstance(ex, urllib.error.HTTPError) and ex.code in (400, 413, 422)
+
+
+def _senden(sender, body0, teil, weg):
+    """Eine Anfrage senden -> Liste der Antworten. Lehnt der Server sie ab, einzeln nachsenden; ein einzeln abgelehntes Paar
+    wird uebersprungen (Nr. in weg), statt die ganze Datei bei jedem Lauf scheitern zu lassen. Andere Fehler (Netz, 5xx,
+    Anmeldung) gehen weiter nach oben: der Stand bleibt, der naechste Lauf versucht es erneut."""
+    try:
+        return [sender(dict(body0, paare=teil))]
+    except Exception as ex:  # noqa: BLE001
+        if not _abgelehnt(ex):
+            raise
+        if len(teil) == 1:
+            weg.append(teil[0]["nr"])
+            return []
+        return [a for p in teil for a in _senden(sender, body0, [p], weg)]
 
 
 def datei(pfad, trocken=False, stand=None, sender=None):
@@ -851,6 +902,8 @@ def datei(pfad, trocken=False, stand=None, sender=None):
     neu = [p for p in paare if p["nr"] >= ab]           # das letzte Paar erneut (kann gewachsen sein)
     zahlen = {"paare": len(neu), "bloecke": sum(len(p["bloecke"]) for p in neu),
               "zeichen": sum(len(b["text"]) for p in neu for b in p["bloecke"]), "geschwaerzt": meta["geschwaerzt"]}
+    if meta["ausgelassen"]:
+        zahlen["ausgelassen"] = meta["ausgelassen"]
     if trocken or not neu:
         return zahlen
     projekt = None
@@ -872,7 +925,13 @@ def datei(pfad, trocken=False, stand=None, sender=None):
 
         def sender(b):
             return _post(url, tok, b)
-    antworten = [sender(dict(body0, paare=teil)) for teil in stapel(neu)]
+    weg = []
+    antworten = [a for teil in stapel(neu) for a in _senden(sender, body0, teil, weg)]
+    if weg and not antworten:
+        raise RuntimeError("alle Paare abgelehnt")          # Stand bleibt: beim naechsten Lauf erneut (z. B. nach Server-Update)
+    if weg:
+        zahlen["uebersprungen"] = len(weg)
+        log(f"{len(weg)} Paare abgelehnt und uebersprungen (Nr. {', '.join(str(x) for x in weg[:20])})")
     stand[pfad] = {"size": st.st_size, "mtime": st.st_mtime, "nr": max(p["nr"] for p in paare)}
     _stand_speichern(stand)
     zahlen["antworten"] = len(antworten)

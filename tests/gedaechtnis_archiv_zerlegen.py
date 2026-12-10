@@ -6,7 +6,8 @@ attachment, api-request-blob, data-flow-records, system und reine Huellen (syste
 Ausgaben auf Kopf und Ende; Ausgaben der Gedaechtnis-Werkzeuge nur als Vermerk; sensible Quellen (.env) ganz ersetzt;
 Geheimnisse im Befehl geschwaerzt; Anfragen geteilt (Paare, Bytes); datei(): Koerper (kanal, sitzung, projekt aus
 hooks.json, zweig, client), Umleitung/tee in Passwortdateien, grosse einzeilige Ausgaben (grob
-kuerzen, dann filtern), Bloecke unter der Grenze des Servers, Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
+kuerzen, dann filtern), Bloecke unter der Grenze des Servers, Groesse wie gesendet (UTF-8), Bloecke und Bytes je Paar
+begrenzt, abgelehnte Paare uebersprungen, Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
 ohne Inhalte in der Ausgabe; hook: nur Hauptsitzungen unter ~/.claude/projects, ungueltig -> sofort exit 0; nur
 Standardbibliothek. Kein Server noetig.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_zerlegen.py"""
@@ -169,6 +170,77 @@ def pruefung_runde3(cl):
        all(len(b["text"]) <= grenze[b["art"]] // 2 for b in paare[0]["bloecke"]), [(b["art"], len(b["text"])) for b in paare[0]["bloecke"]])
 
 
+def pruefung_runde4(cl, tmp):
+    """2675 vierte Runde: Groesse wie gesendet (UTF-8), Bloecke und Bytes je Paar unter den Grenzen des Servers, abgelehnte
+    Paare blockieren die Datei nicht."""
+    import urllib.error
+    satz = "\u042d\u0442\u043e \u043f\u0440\u0438\u043c\u0435\u0440 \u043e\u0442\u0432\u0435\u0442\u0430 \u043e \u0441\u0435\u0440\u0432\u0435\u0440\u0435. "
+    zl = []
+    for i in range(200):
+        zl += [U(2 * i, f"\u0412\u043e\u043f\u0440\u043e\u0441 {i}"), A(2 * i + 1, [{"type": "text", "text": satz * 1300}])]
+    meta, paare = cl.zerlegen(zl)
+    pfad = os.path.join(tmp, "kyrillisch.jsonl")
+    with open(pfad, "w") as f:
+        f.write("\n".join(zl) + "\n")
+    koerper = []
+    z = cl.datei(pfad, sender=lambda b: koerper.append(b) or {"ok": True})
+    gr = [len(cl._bytes(b)) for b in koerper]
+    ok("Runde 4: kyrillische Sitzung - jeder Koerper (wie gesendet) <= BATCH_BYTES + 4 KB und < 2 MB",
+       len(koerper) >= 2 and max(gr) <= cl.BATCH_BYTES + 4096 and max(gr) < 2 * 1024 * 1024 and z.get("paare") == 200
+       and sum(len(b["paare"]) for b in koerper) == 200, (gr, z))
+    ok("Runde 4: _post sendet dieselbe Form wie gemessen (ensure_ascii=False)",
+       "_bytes(body)" in open(cl.__file__, encoding="utf-8").read() and cl._bytes({"a": "\u044f"}) == '{"a": "\u044f"}'.encode())
+    # 250 Werkzeugaufrufe in einem Paar -> 501 Bloecke; Grenze des Servers 400
+    teile = [{"type": "tool_use", "id": f"w{i}", "name": "Bash", "input": {"command": f"echo {i}"}} for i in range(250)]
+    erg = [{"type": "tool_result", "tool_use_id": f"w{i}", "content": f"ausgabe {i}"} for i in range(250)]
+    meta, paare = cl.zerlegen([U(0, "viele Aufrufe"), A(1, teile), U(2, erg)])
+    bl = paare[0]["bloecke"]
+    vermerk = [b for b in bl if "Blöcke ausgelassen" in b["text"]]
+    ok("Runde 4: 501 Bloecke -> hoechstens 400 (Kopf 200, Vermerk, Ende 199)",
+       len(bl) == 400 and bl[0] == {"art": "nutzer", "text": "viele Aufrufe"} and len(vermerk) == 1 and bl[200] is vermerk[0]
+       and "102 Blöcke ausgelassen" in vermerk[0]["text"] and bl[-1]["text"] == "ausgabe 249" and meta["ausgelassen"] == 102,
+       (len(bl), vermerk, meta.get("ausgelassen")))
+    # ein Paar mit vielen grossen Bloecken (ueber 2 MB) -> unter PAAR_BYTES
+    dicke = [{"type": "text", "text": f"{i} " + "\u0436" * 39000} for i in range(60)]
+    meta, paare = cl.zerlegen([U(0, "dick"), A(1, dicke)])
+    n = len(cl._bytes(paare[0]))
+    ok("Runde 4: Paar mit 4,7 MB -> unter PAAR_BYTES, Anfang und Ende bleiben",
+       n <= cl.PAAR_BYTES + 1024 and paare[0]["bloecke"][0]["art"] == "nutzer" and paare[0]["bloecke"][-1]["text"].startswith("59 ")
+       and any("Blöcke ausgelassen" in b["text"] for b in paare[0]["bloecke"]), n)
+    # Server lehnt ein Paar ab (413): einzeln nachsenden, das eine ueberspringen, Stand speichern
+    pfad = os.path.join(tmp, "abgelehnt.jsonl")
+    with open(pfad, "w") as f:
+        f.write("\n".join(U(2 * i, f"Frage {i}") + "\n" + A(2 * i + 1, [{"type": "text", "text": f"Antwort {i}"}]) for i in range(5)) + "\n")
+    angekommen, versuche = [], [0]
+
+    def sender(b):
+        versuche[0] += 1
+        if any(p["nr"] == 2 for p in b["paare"]):
+            raise urllib.error.HTTPError("http://x", 413, "zu gross", {}, None)
+        angekommen.extend(p["nr"] for p in b["paare"])
+        return {"ok": True}
+    stand = {}
+    z = cl.datei(pfad, stand=stand, sender=sender)
+    ok("Runde 4: abgelehntes Paar uebersprungen und gemeldet, die anderen angekommen, Stand gespeichert",
+       sorted(angekommen) == [0, 1, 3, 4] and z.get("uebersprungen") == 1 and os.path.realpath(pfad) in stand
+       and "1 Paare abgelehnt" in open(cl.LOG, encoding="utf-8").read(), (angekommen, z))
+    ok("Runde 4: Log nennt nur Nummern, keine Inhalte", "Frage 2" not in open(cl.LOG, encoding="utf-8").read())
+    stand = {}
+    try:
+        cl.datei(pfad, stand=stand, sender=lambda b: (_ for _ in ()).throw(urllib.error.HTTPError("http://x", 400, "x", {}, None)))
+        fehler = None
+    except RuntimeError as ex:
+        fehler = ex
+    ok("Runde 4: alle abgelehnt -> Fehler, Stand bleibt (naechster Lauf versucht es erneut)", fehler is not None and not stand, (fehler, stand))
+    stand = {}
+    try:
+        cl.datei(pfad, stand=stand, sender=lambda b: (_ for _ in ()).throw(urllib.error.HTTPError("http://x", 503, "x", {}, None)))
+        fehler = None
+    except urllib.error.HTTPError as ex:
+        fehler = ex
+    ok("Runde 4: 503 (voruebergehend) -> Fehler, Stand bleibt", fehler is not None and fehler.code == 503 and not stand)
+
+
 def main():
     cl = modul()
     import saga_hooks
@@ -271,6 +343,7 @@ def main():
     ok("richtet keinen Hook ein (schreibt nie settings.json)", "settings.json" not in src.replace("~/.claude/settings", ""))
     pruefung_2675(cl)
     pruefung_runde3(cl)
+    pruefung_runde4(cl, tmp)
     print(f"\nArchiv-Zerleger {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     return 0 if res and all(res) else 1
 
