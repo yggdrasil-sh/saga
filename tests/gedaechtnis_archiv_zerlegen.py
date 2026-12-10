@@ -92,6 +92,51 @@ def sitzung():
     ]
 
 
+def pruefung_2675(cl):
+    """2675 Pruefung: parallele Aufrufe mit Bezug, Schreiben in sensible Dateien, Passwort-Werkzeuge, filtern vor dem Kuerzen."""
+    pw = "Sommer" + "2026" + "!x"
+    zl = [
+        U(0, "Bitte einrichten"),
+        A(1, [{"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "cat .env"}},
+              {"type": "tool_use", "id": "p2", "name": "Bash", "input": {"command": "ls"}},
+              {"type": "tool_use", "id": "p3", "name": "Write", "input": {"file_path": "/home/x/.netrc",
+                                                                          "content": f"machine h login bob password {pw}\n"}},
+              {"type": "tool_use", "id": "p4", "name": "Bash", "input": {"command": "bw get password forge"}},
+              {"type": "tool_use", "id": "p5", "name": "Edit", "input": {"file_path": "/arbeit/app/.env.local", "old_string": "A=1",
+                                                                         "new_string": f"SMTP_PASS={pw}"}},
+              {"type": "tool_use", "id": "p6", "name": "mcp__x__speichern", "input": {"payload": json.dumps({"password": pw})}}]),
+        U(2, [{"type": "tool_result", "tool_use_id": "p2", "content": "a.txt"},
+              {"type": "tool_result", "tool_use_id": "p1", "content": f"SMTP_PASS={pw}"},
+              {"type": "tool_result", "tool_use_id": "p3", "content": "ok"},
+              {"type": "tool_result", "tool_use_id": "p4", "content": pw},
+              {"type": "tool_result", "tool_use_id": "p5", "content": "ok"},
+              {"type": "tool_result", "tool_use_id": "p6", "content": "gespeichert"}]),
+    ]
+    meta, paare = cl.zerlegen(zl)
+    bl = paare[0]["bloecke"]
+    alles = json.dumps(paare, ensure_ascii=False)
+    ok("2675: kein Klartext-Passwort aus parallelen Aufrufen, Write/Edit auf sensible Dateien, bw get, JSON in JSON",
+       pw not in alles, alles[:300])
+    w = [b for b in bl if b["art"] == "werkzeug"]
+    e = [b for b in bl if b["art"] == "ergebnis"]
+    ok("2675: Werkzeugaufrufe mit id, Ergebnisse mit bezug (tool_use_id)", [b.get("id") for b in w] == ["p1", "p2", "p3", "p4", "p5", "p6"]
+       and [b.get("bezug") for b in e] == ["p2", "p1", "p3", "p4", "p5", "p6"], (w, e))
+    ok("2675: Ergebnis von ls bleibt, das von cat .env und bw get ist ersetzt", e[0]["text"] == "a.txt" and e[1]["text"] == "[GEHEIM:datei]"
+       and e[3]["text"] == "[GEHEIM:datei]", e)
+    ok("2675: Write ~/.netrc und Edit .env.local nur mit Pfad", w[2]["text"] == "/home/x/.netrc\n[GEHEIM:datei]"
+       and w[4]["text"] == "/arbeit/app/.env.local\n[GEHEIM:datei]", (w[2], w[4]))
+    gh = "gh" + "p_" + "Kc9d" * 9
+    t = cl.werkzeug_text("Bash", {"command": "echo " + "x" * 960 + " " + gh})
+    ok("2675: Bash-Befehl erst gefiltert, dann gekuerzt (Token an der Kuerzung)", gh[:8] not in t and "[GEHEIM:" in t, t[-60:])
+    t = cl.werkzeug_text("Bash", {"command": "x" * 975 + " --token=" + "Zk81jdQ" * 6})
+    ok("2675: --token an der Kuerzung", "Zk81jdQ" not in t, t[-40:])
+    t = cl.werkzeug_text("mcp__x__y", {"a": "x" * 470, "api_key": "pLIix6ME" * 5})
+    ok("2675: JSON an der Kuerzung, keine halbe Marke", "pLIix6ME" not in t and t.endswith("[GEHEIM:wert] […]"), t[-60:])
+    eing = [{"type": "tool_use", "id": "q1", "name": "Bash", "input": {"command": "x" * 2000 + " && security find-generic-password -s s -w"}}]
+    m2, p2 = cl.zerlegen([U(0, "a"), A(1, eing), U(2, [{"type": "tool_result", "tool_use_id": "q1", "content": pw}])])
+    ok("2675: sensibler Befehl hinter der Kuerzung erkannt (Pruefung an der ganzen Eingabe)", pw not in json.dumps(p2), p2)
+
+
 def main():
     cl = modul()
     import saga_hooks
@@ -192,6 +237,7 @@ def main():
     mods |= {n.module.split(".")[0] for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom) and n.module}
     ok("nur Standardbibliothek (+ saga_hooks)", mods - {"saga_hooks"} <= set(sys.stdlib_module_names), mods - set(sys.stdlib_module_names))
     ok("richtet keinen Hook ein (schreibt nie settings.json)", "settings.json" not in src.replace("~/.claude/settings", ""))
+    pruefung_2675(cl)
     print(f"\nArchiv-Zerleger {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     return 0 if res and all(res) else 1
 

@@ -6,7 +6,9 @@ UUID, Digest, Author, Zaehler, Platzhalter, Pfade, Fliesstext). Zweiter Lauf sch
 tools/claude-code/saga_archiv.py: Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen gleich, gleiche Ausgaben. sensible_quelle
 (Dateien mit Zugangsdaten, Schluesselbund, Umgebung). Bekannte Werte: auch URL- und Base64-kodiert; bekannte_werte(uid)
 kennt auth.SECRET_FIELDS (ai_embed.api_key), Umgebungsvariablen mit verdaechtigem Namen und eigene Zugangsdaten des Kontos
-(immich_key), nicht die eines anderen Kontos. Laufzeit 200 KB < 1 s. Nichts davon im Log.
+(immich_key), nicht die eines anderen Kontos; die Werte des Servers nur fuer Admin-Konten (sonst Orakel). Laufzeit 200 KB
+< 1 s, pathologische Eingaben je <= 250 ms. Schreiben in sensible Dateien (sensibel_schreiben), Schnittkante (schnitt).
+Nichts davon im Log.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_geheim.py"""
 import contextlib
 import importlib.util
@@ -53,6 +55,12 @@ def block(pfad):
     return s[s.index("\n", a):e]
 
 
+def admin(uid, an_):
+    with db.connect() as c, c:
+        c.execute("UPDATE users SET is_admin=? WHERE username=?", (1 if an_ else 0, uid))
+    G.vergessen()
+
+
 def main():
     vec = json.load(open(os.path.join(HERE, "vectors", "archiv_geheim.json"), encoding="utf-8"))
     cl = client_modul()
@@ -74,7 +82,7 @@ def main():
         else:
             ok(f"negativ: {f['name']}", out == f.get("gleich") and n == 0, out)
         ok(f"Client gleich: {f['name']}", cl.schwaerzen(f["text"]) == (out, n))
-    ok(f"genug Faelle ({len(vec['positiv'])} positiv, {len(vec['negativ'])} negativ)", len(vec["positiv"]) >= 40 and len(vec["negativ"]) >= 15)
+    ok(f"genug Faelle ({len(vec['positiv'])} positiv, {len(vec['negativ'])} negativ)", len(vec["positiv"]) >= 90 and len(vec["negativ"]) >= 25)
     # --- Gleichheit Client/Server -----------------------------------------------------------------------------------------
     ok("Client-Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen wie saga/memory_geheim.py",
        block(CLIENT) == block(os.path.join(HERE, "..", "saga", "memory_geheim.py")))
@@ -83,11 +91,32 @@ def main():
     # --- sensible Quellen -----------------------------------------------------------------------------------------------
     for s in ("cat .env", "/home/x/app/.env.production", "~/.ssh/id_ed25519", "cat ~/.config/saga/hooks.json", "less server.pem",
               "security find-generic-password -s saga -w", "printenv", "env | sort", "cat ~/.netrc", "kubectl get secret db -o yaml",
-              "cat /srv/x/credentials.json", "op read op://vault/item/pw"):
+              "cat /srv/x/credentials.json", "op read op://vault/item/pw",
+              # 2675 Pruefung: Ausgaben von Passwort-Werkzeugen
+              "bw get password github", "bw unlock --raw", "pass email/arbeit", "cd x && pass show web", "rbw get forge",
+              "secret-tool lookup service saga", "security find-generic-password -s saga -wa", "cat /run/secrets/db_password",
+              "kubectl get secret db -o json", "op item get Bank", "vault kv get secret/app", "gpg -d brief.gpg",
+              "gpg --decrypt brief.gpg", "gpg -qd x.gpg", "age -d -i schluessel.txt f.age", "sops -d secrets.enc.yaml",
+              "sops --decrypt x.yaml"):
         ok(f"sensible Quelle: {s}", G.sensible_quelle(s) and cl.sensible_quelle(s))
     for s in ("cat README.md", "ls -la", "git log --oneline -3", "~/.ssh/id_ed25519.pub", "python3 tools/i18n.py check",
-              "grep -n token_hash saga/apitok.py", "/srv/saga-test/env.sh", "environment.yml"):
+              "grep -n token_hash saga/apitok.py", "/srv/saga-test/env.sh", "environment.yml", "pass ls", "pass insert web",
+              "gpg --verify x.sig", "sops --encrypt x.yaml", "age -e -r alter f", "kubectl get pods", "echo bypass",
+              "pip install passlib", "git push -u origin main"):
         ok(f"keine sensible Quelle: {s}", not G.sensible_quelle(s) and not cl.sensible_quelle(s))
+    # --- Schreiben in sensible Dateien, Schnittkante --------------------------------------------------------------------
+    for nm, pf, soll in (("Write", "/home/x/.netrc", True), ("Edit", "/x/app/.env.local", True), ("MultiEdit", "/x/.ssh/id_ed25519", True),
+                         ("NotebookEdit", "/x/credentials.ipynb", True), ("Write", "/x/src/main.py", False), ("Bash", "/x/.env", False),
+                         ("Write", "/home/x/.config/saga/hooks.json", True)):
+        ok(f"sensibel_schreiben {nm} {pf} = {soll}", G.sensibel_schreiben(nm, pf) == soll == cl.sensibel_schreiben(nm, pf))
+    gh = "gh" + "p_" + "Ab3" * 4
+    for name, txt, ende, weg in (("Token-Anfang vor der Marke", "echo x " + gh + "\n[… 9 Zeichen gekürzt …]\nweiter", False, gh),
+                                 ("Wert-Anfang am Ende", 'x "api_key": "pLIix6ME', True, "pLIix6ME"),
+                                 ("--token am Ende", "tool --token=Zk81jd", True, "Zk81jd")):
+        out, n = G.schnitt(txt, ende)
+        ok(f"schnitt: {name}", weg not in out and n == 1 and "[GEHEIM:schnitt]" in out and cl.schnitt(txt, ende) == (out, n), out)
+    out, n = G.schnitt("ganz normaler Text ohne Schnitt mit sk-", True)
+    ok("schnitt: kurzer Rest und Text ohne Marke bleiben", n == 0 and G.schnitt("api_key: x\nweiter")[1] == 0, out)
     # --- bekannte Werte -----------------------------------------------------------------------------------------------
     w = "Bk" + secrets.token_hex(10) + "/+=&"
     txt = f"a {w} b {quote(w, safe='')} c"
@@ -117,15 +146,24 @@ def main():
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             bw = G.bekannte_werte(U)
-        ok("bekannte_werte: SECRET_FIELDS (ai_embed.api_key)", emb in bw)
-        ok("bekannte_werte: Umgebungsvariable mit verdaechtigem Namen", envk in bw)
+            ADM = "hk-test-b"
+            admin(ADM, True)
+            bwa = G.bekannte_werte(ADM)
+            admin(ADM, False)
+            bwb = G.bekannte_werte(ADM)
+        ok("bekannte_werte Nicht-Admin: KEINE Server-Werte (SECRET_FIELDS, Umgebung) - kein Orakel", emb not in bw and envk not in bw)
+        ok("bekannte_werte Admin: SECRET_FIELDS (ai_embed.api_key) und Umgebungsvariable", emb in bwa and envk in bwa)
+        ok("bekannte_werte: Admin-Recht entzogen -> wieder ohne Server-Werte", emb not in bwb and envk not in bwb)
         ok("bekannte_werte: eigener Immich-Schluessel", imm in bw)
-        ok("bekannte_werte: nicht der Schluessel eines anderen Kontos", imm2 not in bw)
+        ok("bekannte_werte: nicht der Schluessel eines anderen Kontos", imm2 not in bw and imm2 not in bwa)
         out, n = G.schwaerzen(f"curl -H 'x-immich: {imm}' und {emb}", bekannte=bw)
-        ok("bekannte Werte im Text geschwaerzt", imm not in out and emb not in out and n >= 2, out)
+        ok("Nicht-Admin: eigener Wert geschwaerzt, Server-Wert bleibt (zaehlt nicht)", imm not in out and emb in out and n == 1, out)
+        out, n = G.schwaerzen(f"und {emb}", bekannte=bwa)
+        ok("Admin: Server-Wert geschwaerzt", emb not in out and "[GEHEIM:bekannt]" in out and n == 1, out)
         ok("nichts davon im Log", all(x not in buf.getvalue() for x in (emb, imm, envk)), buf.getvalue()[:200])
-        ok("bekannte_werte: zwischengespeichert (gleiches Tupel)", G.bekannte_werte(U) is bw)
+        ok("bekannte_werte: zwischengespeichert (gleiches Tupel)", G.bekannte_werte(U) is G.bekannte_werte(U))
     finally:
+        admin("hk-test-b", False)
         os.environ.pop("ARCHIV_TEST_API_TOKEN", None)
         auth.save_setting("ai_embed", dict(auth.settings(fresh=True).get("ai_embed", {}), api_key=alt), clear=("api_key",) if not alt else ())
         with db.connect() as c, c:
@@ -139,11 +177,25 @@ def main():
     ok(f"200 KB Text in {dt * 1000:.0f} ms (< 1000), unveraendert", dt < 1.0 and out == gross and n == 0, n)
     for name, x in (("lange Bezeichner mit token", "x_token_y-" * 20000), ("Woerter mit token", "x_token_y- " * 20000),
                     ("password am Stueck", "password" * 25000), ("viele key=", "key=" * 50000), ("viele a:b@", "a:b@" * 50000),
-                    ("viele Kopfzeilen", "Authorization: " * 13000), ("mysql langer Befehl", "mysql " + "x " * 99000)):
+                    ("viele Kopfzeilen", "Authorization: " * 13000), ("mysql langer Befehl", "mysql " + "x " * 99000),
+                    ("viele password=", "password=" * 22000), ("viele \"password\": \"", '"password": "' * 15000),
+                    ("JSON in JSON", '\\"password\\":\\"' * 12000), ("echo ohne Ende", "echo " + "a" * 199000 + " |"),
+                    ("ldap lang", "ldapsearch " + "-x " * 60000), ("Tabelle", "| pass |" * 25000),
+                    ("netrc-Zeilen", "password a\n" * 18000), ("pgpass-artig", "a:1:b:c:" * 25000),
+                    ("htpasswd lang", "htpasswd -b " + "a " * 99000), ("Adresse lang", "https://" + "a" * 199000 + "@"),
+                    ("Codes", "recovery codes:\n" + "abcd-efgh\n" * 19000), ("Passwort ist", "passwort ist " * 15000),
+                    ("auth=(", "auth=('" * 30000), ("Leerzeichen", " " * 200000), ("DB_PASS-Zeilen", "DB_PASS=x\n" * 20000)):
+        x = x[:200_000]
+        dt = 9.0
+        for _ in range(2):                   # bestes von zwei Laeufen (Last anderer Slots)
+            t0 = time.perf_counter()
+            out, n = G.schwaerzen(x)
+            dt = min(dt, time.perf_counter() - t0)
         t0 = time.perf_counter()
-        G.schwaerzen(x[:200_000])
-        dt = time.perf_counter() - t0
-        ok(f"pathologisch ({name}) in {dt * 1000:.0f} ms (< 1000)", dt < 1.0)
+        G.schnitt(x, True)
+        ds = time.perf_counter() - t0
+        ok(f"pathologisch ({name}, {len(x) // 1000} KB) in {dt * 1000:.0f} ms, Schnitt {ds * 1000:.0f} ms (<= 250), zweiter Lauf gleich",
+           dt <= 0.25 and ds <= 0.25 and G.schwaerzen(out) == (out, 0), (dt, ds))
     print(f"\nArchiv-Geheimnisfilter {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     return 0 if res and all(res) else 1
 

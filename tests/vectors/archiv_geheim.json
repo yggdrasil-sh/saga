@@ -798,6 +798,874 @@
     "APP_PORT=8080",
     "APP_DEBUG=false"
    ]
+  },
+  {
+   "name": "JSON in JSON",
+   "text": [
+    "\"input\": \"{\\\"password\\\":\\\"",
+    "Tr",
+    "05fKQCw&gO4",
+    "\\\"}\""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "05fKQCw&gO4"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "JSON in JSON doppelt",
+   "text": [
+    "{\"command\":\"curl -d \\\"{\\\\\\\"password\\\\\\\":\\\\\\\"",
+    "Tr",
+    "006FVwa&iyG",
+    "\\\\\\\"}\\\" x\"}"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "006FVwa&iyG"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "JSON offen am Zeilenende",
+   "text": [
+    "{\"api_key\": \"",
+    "j3",
+    "K01Z3FhA2o",
+    ""
+   ],
+   "weg": [
+    [
+     "j3",
+     "K01Z3FhA2o"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Adresse nur Token",
+   "text": [
+    "origin\thttps://",
+    "k9",
+    "zpTK2oUzQAy1SHDSIPdgqdZxOUJklLpQoQZrAh",
+    "@git.example.test/a/b.git (fetch)"
+   ],
+   "weg": [
+    [
+     "k9",
+     "zpTK2oUzQAy1SHDSIPdgqdZxOUJklLpQoQZrAh"
+    ]
+   ],
+   "art": "url",
+   "bleibt": [
+    "@git.example.test/a/b.git"
+   ]
+  },
+  {
+   "name": "redis nur Passwort",
+   "text": [
+    "redis://:",
+    "Tr",
+    "0fvB8Ra&MiR",
+    "@cache.example.test:6379/0"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0fvB8Ra&MiR"
+    ]
+   ],
+   "art": "url",
+   "bleibt": []
+  },
+  {
+   "name": "docker login -p",
+   "text": [
+    "docker login -u bob -p ",
+    "Tr",
+    "0qwgN6H&INp",
+    " registry.example.test"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0qwgN6H&INp"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "registry.example.test"
+   ]
+  },
+  {
+   "name": "echo | --password-stdin",
+   "text": [
+    "echo ",
+    "Tr",
+    "0mwkUn8&eFm",
+    " | docker login --password-stdin -u bob"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0mwkUn8&eFm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "--password-stdin"
+   ]
+  },
+  {
+   "name": "DB_PASS",
+   "text": [
+    "DB_PASS=",
+    "Tr",
+    "0bJZsSQ&qJo",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0bJZsSQ&qJo"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "MYAPP_PW",
+   "text": [
+    "MYAPP_PW=",
+    "Tr",
+    "0bt3bhL&3vO",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0bt3bhL&3vO"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "smtp_pass YAML",
+   "text": [
+    "smtp_pass: \"",
+    "Tr",
+    "0hmp85S&N3A",
+    "\""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0hmp85S&N3A"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "ansible_become_pass",
+   "text": [
+    "ansible_become_pass=",
+    "Tr",
+    "07tFmQN&1yd",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "07tFmQN&1yd"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "ansible_ssh_pass",
+   "text": [
+    "ansible_ssh_pass: ",
+    "Tr",
+    "0exg919&Mfs",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0exg919&Mfs"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Formular &pass=",
+   "text": [
+    "curl -d 'user=bob&pass=",
+    "Tr",
+    "0ZHFfqY&0LD",
+    "' https://x.example.test"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0ZHFfqY&0LD"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "netrc einzeilig",
+   "text": [
+    "machine api.example.test login bob password ",
+    "Tr",
+    "0PPNYUi&xQA",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0PPNYUi&xQA"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "netrc mehrzeilig",
+   "text": [
+    "machine a\n  login bob\n  password ",
+    "Tr",
+    "0UZiX6f&zHH",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0UZiX6f&zHH"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "pgpass",
+   "text": [
+    "db.example.test:5432:app:app:",
+    "Tr",
+    "0E5cqbM&cgm",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0E5cqbM&cgm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "NetBird setup-key",
+   "text": [
+    "netbird up --setup-key ",
+    "SB",
+    "S5ARXR-ALID-DAKO-T3X6-XGOC8INL32B0",
+    ""
+   ],
+   "weg": [
+    [
+     "SB",
+     "S5ARXR-ALID-DAKO-T3X6-XGOC8INL32B0"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Tailscale authkey",
+   "text": [
+    "tailscale up --authkey ",
+    "ts",
+    "key-auth-x6Ac8apbf61OYpAae-WWWFQVLb5JdIMrw0PB3KhQlBUJoNrGmf6",
+    ""
+   ],
+   "weg": [
+    [
+     "ts",
+     "key-auth-x6Ac8apbf61OYpAae-WWWFQVLb5JdIMrw0PB3KhQlBUJoNrGmf6"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "nmcli password",
+   "text": [
+    "nmcli dev wifi connect Heimnetz password ",
+    "So",
+    "mmer1413!",
+    ""
+   ],
+   "weg": [
+    [
+     "So",
+     "mmer1413!"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "wpa psk",
+   "text": [
+    "network={\n  ssid=\"Heimnetz\"\n  psk=\"",
+    "So",
+    "mmer0107!",
+    "\"\n}"
+   ],
+   "weg": [
+    [
+     "So",
+     "mmer0107!"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "NBSP nach password:",
+   "text": [
+    "password: ",
+    "Tr",
+    "0w4H3fo&ZuI",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0w4H3fo&ZuI"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Vollbreite =",
+   "text": [
+    "PASSWORD＝",
+    "Tr",
+    "0Xf0V2A&yoh",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0Xf0V2A&yoh"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Passphrase mit Leerzeichen",
+   "text": [
+    "password = \"",
+    "co",
+    "rrect horse bkkdi staple",
+    "\""
+   ],
+   "weg": [
+    [
+     "co",
+     "rrect horse bkkdi staple"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "App-Passwort mit Leerzeichen",
+   "text": [
+    "app_password=",
+    "jq",
+    "rd thgc cdgd pzpw",
+    ""
+   ],
+   "weg": [
+    [
+     "jq",
+     "rd thgc cdgd pzpw"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "curl -ubob:",
+   "text": [
+    "curl -ubob:",
+    "Tr",
+    "00xUC3Q&pAK",
+    " https://x.example.test"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "00xUC3Q&pAK"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "curl --user=",
+   "text": [
+    "curl --user=bob:",
+    "Tr",
+    "0NPzN0N&UcY",
+    " https://x.example.test"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0NPzN0N&UcY"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "ldapsearch -w",
+   "text": [
+    "ldapsearch -x -D cn=admin,dc=ex -w ",
+    "Tr",
+    "0sxRWbb&zOJ",
+    " -b dc=ex"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0sxRWbb&zOJ"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "-b dc=ex"
+   ]
+  },
+  {
+   "name": "smbclient -U u%pw",
+   "text": [
+    "smbclient //nas/share -U bob%",
+    "Tr",
+    "0J21Gof&4np",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0J21Gof&4np"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "htpasswd -b",
+   "text": [
+    "htpasswd -b .htpasswd bob ",
+    "Tr",
+    "0zsSDtg&IaC",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0zsSDtg&IaC"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "requests auth Tupel",
+   "text": [
+    "requests.get(u, auth=('bob', '",
+    "Tr",
+    "03DZlDf&RMN",
+    "'))"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "03DZlDf&RMN"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "SQL CREATE USER",
+   "text": [
+    "CREATE USER app WITH PASSWORD '",
+    "Tr",
+    "0gP2p36&56x",
+    "';"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0gP2p36&56x"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "SQL IDENTIFIED BY",
+   "text": [
+    "ALTER USER 'app'@'%' IDENTIFIED BY '",
+    "Tr",
+    "05RU59P&di2",
+    "';"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "05RU59P&di2"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Passwort ist",
+   "text": [
+    "Das Passwort ist ",
+    "Tr",
+    "04uZBbU&SVa",
+    ", bitte merken"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "04uZBbU&SVa"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "bitte merken"
+   ]
+  },
+  {
+   "name": "Kennwort lautet",
+   "text": [
+    "Kennwort lautet ",
+    "Tr",
+    "0PsKwcJ&4hZ",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0PsKwcJ&4hZ"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "password is",
+   "text": [
+    "the password is ",
+    "Tr",
+    "0eYnnqg&KJB",
+    " for now"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0eYnnqg&KJB"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "mein pw:",
+   "text": [
+    "mein pw: ",
+    "Tr",
+    "0gnQYey&kEG",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0gnQYey&kEG"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "grep-Ausgabe",
+   "text": [
+    "config/settings.py:12:DB_PASSWORD = \"",
+    "Tr",
+    "0iCPPzH&iZG",
+    "\""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0iCPPzH&iZG"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "config/settings.py:12:"
+   ]
+  },
+  {
+   "name": "grep-Ausgabe .env",
+   "text": [
+    ".env:3:API_TOKEN=",
+    "xi",
+    "QSHXUi2qn1sVGindNayDZq1Ba5S3N04DLYPnBi",
+    ""
+   ],
+   "weg": [
+    [
+     "xi",
+     "QSHXUi2qn1sVGindNayDZq1Ba5S3N04DLYPnBi"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "docker inspect Env",
+   "text": [
+    "\"Env\": [\n  \"POSTGRES_PASSWORD=",
+    "Tr",
+    "0o0vNld&RzE",
+    "\",\n  \"PATH=/usr/bin\"\n]"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0o0vNld&RzE"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "PATH=/usr/bin"
+   ]
+  },
+  {
+   "name": "docker inspect Env einzeilig",
+   "text": [
+    "\"Env\":[\"POSTGRES_PASSWORD=",
+    "Tr",
+    "01QK95a&XUi",
+    "\",\"PATH=/usr/bin\"]"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "01QK95a&XUi"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "/proc/environ mit NUL",
+   "text": [
+    "HOME=/root\u0000DB_PASSWORD=",
+    "Tr",
+    "0V8dYQe&gNf",
+    "\u0000PATH=/bin"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0V8dYQe&gNf"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "HOME=/root"
+   ]
+  },
+  {
+   "name": "systemctl show Environment",
+   "text": [
+    "Environment=DB_PASS=",
+    "Tr",
+    "0vnabh6&gWu",
+    " LANG=C"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0vnabh6&gWu"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "LANG=C"
+   ]
+  },
+  {
+   "name": "Markdown-Tabelle",
+   "text": [
+    "| DB_PASSWORD | ",
+    "Tr",
+    "0KmcEbE&QUH",
+    " |"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0KmcEbE&QUH"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Python bytes",
+   "text": [
+    "b'password=",
+    "Tr",
+    "0Jtzc4a&oWT",
+    "'"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0Jtzc4a&oWT"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "TOTP-Schluessel beschriftet",
+   "text": [
+    "Geheimer Schluessel: ",
+    "GP",
+    "LSOEWSWFFIMMYGEZI2PXZ3EZXHGJ2N",
+    ""
+   ],
+   "weg": [
+    [
+     "GP",
+     "LSOEWSWFFIMMYGEZI2PXZ3EZXHGJ2N"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "TOTP mit Leerzeichen",
+   "text": [
+    "Setup-Key: ",
+    "LV",
+    "F6 OE3L 4JFN PCFK",
+    ""
+   ],
+   "weg": [
+    [
+     "LV",
+     "F6 OE3L 4JFN PCFK"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Wiederherstellungscodes",
+   "text": [
+    "Recovery codes:\n",
+    "7e",
+    "nw7-oxt6f\nbwfnd-c34vg\nvev6p-ffpie",
+    ""
+   ],
+   "weg": [
+    [
+     "7e",
+     "nw7-oxt6f\nbwfnd-c34vg\nvev6p-ffpie"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "htpasswd-Hash",
+   "text": [
+    "admin:",
+    "$a",
+    "pr1$MIxxk1rC$tl1EhI1vhpVZYKHNOjy1Gg",
+    ""
+   ],
+   "weg": [
+    [
+     "$a",
+     "pr1$MIxxk1rC$tl1EhI1vhpVZYKHNOjy1Gg"
+    ]
+   ],
+   "art": "hash",
+   "bleibt": []
+  },
+  {
+   "name": "Token mit Zeichen ohne Breite",
+   "text": [
+    "Token: ",
+    "gh",
+    "p_RMuTJwUAfFkNxOkqT0​KVe9zsx4wBw5xY4h1V",
+    ""
+   ],
+   "weg": [
+    [
+     "gh",
+     "p_RMuTJwUAfFkNxOkqT0​KVe9zsx4wBw5xY4h1V"
+    ]
+   ],
+   "art": "github",
+   "bleibt": []
+  },
+  {
+   "name": "fish set -x",
+   "text": [
+    "set -x OPENAI_KEY_FILE_TOKEN ",
+    "9J",
+    "MJ9P0CDSAv7J031LtHOWs7XXkWr2z9vxsBgZQz",
+    ""
+   ],
+   "weg": [
+    [
+     "9J",
+     "MJ9P0CDSAv7J031LtHOWs7XXkWr2z9vxsBgZQz"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
   }
  ],
  "negativ": [
@@ -891,6 +1759,46 @@
    "text": "data:image/png;base64,iVBORw0KGgoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
    "unveraendert": false,
    "gleich": "[Daten]"
+  },
+  {
+   "name": "Passwort ist falsch",
+   "text": "Das Passwort ist falsch, bitte neu eingeben.",
+   "unveraendert": true
+  },
+  {
+   "name": "git push -u",
+   "text": "git push -u origin main",
+   "unveraendert": true
+  },
+  {
+   "name": "docker -u uid:gid",
+   "text": "docker run -u 1000:1000 alpine",
+   "unveraendert": true
+  },
+  {
+   "name": "Funktion mit pw",
+   "text": "def check_password(pw, hashed):",
+   "unveraendert": true
+  },
+  {
+   "name": "Tabelle ohne Wert",
+   "text": "| Passwort | Pflichtfeld |",
+   "unveraendert": true
+  },
+  {
+   "name": "pass als Wort",
+   "text": "Der Test hat bypass und passport im Namen.",
+   "unveraendert": true
+  },
+  {
+   "name": "Portzuordnung",
+   "text": "ports: 8080:80",
+   "unveraendert": true
+  },
+  {
+   "name": "password reset",
+   "text": "the password reset link expired",
+   "unveraendert": true
   }
  ]
 }
