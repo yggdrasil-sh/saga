@@ -869,7 +869,12 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   Web-Oberfläche); `GET /api/account/memory` zeigt `archiv: {an, sitzungen, stuecke, offen}` (offen = noch ohne Vektor). Ausgeschaltet nimmt
   der Server nichts an (409 `archiv_aus`) und recall sucht nicht im Archiv; Abgelegtes bleibt, bis es gelöscht wird.
 - Nur Schlüssel mit Bereich `memory` **ohne** Seitenbeschränkung (`roots`), keine Kollegin-Aufträge (sonst 403).
-- Datenbank: Migration 57 (`mem_archiv_sitzung`, `mem_archiv`, `mem_archiv_sperre`), beim Löschen des Kontos mit weg.
+- Datenbank: Migration 57 (`mem_archiv_sitzung`, `mem_archiv`, `mem_archiv_sperre`, `mem_archiv_weg`), beim Löschen des
+  Kontos mit weg. Hinweis für Entwickler: Migration 57 hat sich vor der Freigabe noch geändert (Spalten `projekt`/`sitzung`
+  in `mem_archiv_sperre`, Tabelle `mem_archiv_weg`); eine Entwickler-Datenbank mit einem älteren Stand von 57 muss
+  zurückgesetzt werden (oder die vier Tabellen löschen und `schema_version` 57 entfernen).
+- Wird das Archiv wieder eingeschaltet, bettet der Hintergrund-Worker offene Stücke gleich ein; ausgeschaltet überspringt
+  er das Konto.
 
 ### 15.2 Ablegen (`POST /api/v1/memory/archiv`)
 
@@ -881,18 +886,32 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 ```
 - Kanäle `claude-code`, `chat`, `sprache` (die beiden letzten werden in Stufe 1 nur angenommen, es gibt noch keinen Client).
 - Höchstens 200 Paare und 400 Blöcke je Aufruf (die ganze Anfrage höchstens 2 MB), 30 Aufrufe je Minute und Schlüssel.
+  Ein Block darf höchstens 20 000 Zeichen (`werkzeug`, `ergebnis`) bzw. 100 000 Zeichen (`nutzer`, `text`) lang sein, sonst
+  400 mit `max` (Laufzeit des Filters). Der Client kürzt vorher weit darunter: Felder über 200 KB grob auf Kopf und Ende,
+  dann filtern, dann fein kürzen.
 - Der Server filtert und kürzt **verbindlich** (der Client tut es vorher auch), und zwar erst filtern, dann kürzen, dann
   die Schnittkante (ein offener Wert vor `[… gekürzt …]` wird geschwärzt) und noch einmal filtern: Geheimnisse →
   `[GEHEIM:<art>]` (Muster in `saga/memory_geheim.py`, dieselben im Client), dazu die bekannten Geheimnisse des Kontos und
   **nur bei Admin-Konten** die des Servers (LDAP-Bind, Backup, OIDC, Umgebung, Datenbank …) – sonst könnte jedes Konto
-  einen geratenen Wert hochladen und an `[GEHEIM:bekannt]` bzw. `geschwaerzt` sehen, ob er stimmt. Projekt, Zweig, Client
-  und Werkzeugnamen laufen ebenfalls durch den Filter.
+  einen geratenen Wert hochladen und an `[GEHEIM:bekannt]` bzw. `geschwaerzt` sehen, ob er stimmt. Die bekannten Werte
+  liegen bis zu 60 s im Speicher; ob ein Konto Admin ist, wird bei jedem Upload neu gelesen. Projekt, Zweig, Client und
+  Werkzeugnamen laufen ebenfalls durch den Filter.
+- Passwörter ohne Anführungszeichen (`password=`, `passphrase:`, `wpa_passphrase=`, `kennwort =`, `psk`, `pass`, `pw` …)
+  werden bis zum Zeilenende geschwärzt (Passphrasen mit Leerzeichen), ohne einen abschließenden ` # Kommentar` und vor
+  einer weiteren Zuweisung in derselben Zeile (`password=x host=db`); in natürlicher Sprache („Das Passwort ist …“,
+  „password is …“) bis zum Satzende. Mehrzeilige Werte: YAML-Blöcke (`password: |`), TOML `"""…"""`, `Passwort:` mit dem
+  Wert allein in der nächsten Zeile. Lange Hex-Werte und UUIDs neben „token“, „secret“, „key“ oder „passw…“ ohne
+  Hash-Kontext (sha, digest, commit, integrity) werden geschwärzt.
 - Ausgaben von Dateien mit Zugangsdaten (`.env*`, `.netrc`, Schlüssel, `hooks.json` …) und von Passwort-Werkzeugen
   (`security … -w`, `bw get`, `pass`, `rbw get`, `secret-tool lookup`, `op read`, `vault kv get`, `kubectl get secret`,
-  `gpg -d`, `age -d`, `sops -d`, `/run/secrets/` …) werden ganz durch `[GEHEIM:datei]` ersetzt; `Write`/`Edit`/`MultiEdit`/
-  `NotebookEdit` auf eine solche Datei behalten nur den Pfad. Das Ergebnis gehört über `bezug` (= `id` des Aufrufs, die
-  `tool_use_id`) zum Aufruf; ohne Bezug (ältere Clients) der Reihe nach, und ist ein Aufruf einer Gruppe paralleler Aufrufe
-  sensibel, werden alle ihre Ergebnisse ersetzt.
+  `gpg -d`, `age -d`, `sops -d`, `/run/secrets/`, `generate-access-token`, `pveum … token add`, NetBird
+  `/api/setup-keys` …) und aus Passwortdateien (`/etc/restic/pw`, `~/.borg-passphrase`, `~/.vault-token`, `passwords.txt`;
+  nicht Quelltexte wie `password_reset.py`) werden ganz durch `[GEHEIM:datei]` ersetzt; `Write`/`Edit`/`MultiEdit`/
+  `NotebookEdit` auf eine solche Datei (erste Zeile oder eine Zeile, die nur ein Pfad ist) und Bash mit `>`, `>>` oder
+  `tee` in eine solche Datei behalten nur den Pfad. Das Ergebnis gehört über `bezug` (= `id` des Aufrufs, die
+  `tool_use_id`) zu genau einem Aufruf davor. Ohne Bezug, mit doppeltem Bezug oder vor seinem Aufruf gilt ein Ergebnis als
+  sensibel, wenn irgendein Aufruf im Paar sensibel ist; steht sein Aufruf gar nicht im Paar, wird es immer ersetzt. Einen
+  falschen, aber vorhandenen Bezug kann der Server nicht erkennen (der Client ist für seine Angaben verantwortlich).
 - Lange Ausgaben auf Kopf und Ende, Ausgaben der Gedächtnis-Werkzeuge nur als Vermerk. Stücke bis 6000 Zeichen; ein langes
   Paar wird geteilt, jedes Teil trägt den Anfang der Nutzer-Eingabe als Bezug.
 - Wiederholtes Senden ist unschädlich (gleiches Paar = gleicher `paar_hash`, Text geändert → neu eingebettet).
@@ -905,8 +924,10 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 - `POST /api/v1/memory/archiv/loeschen` – `{"sitzungen": [ids]}` oder `{"von", "bis", "kanal"?, "projekt"?}` (Tage in der
   Zeitzone des Servers; mit `sitzungen` nur in diesen Sitzungen), `trocken` zählt nur. Ganz gelöschte Sitzungen bleiben
   als Grabstein (ohne Inhalt) stehen; ein gelöschter Zeitraum wird zur Sperre (mit `projekt` nur für dieses Projekt, mit
-  `sitzungen` nur für diese Sitzungen), eine dadurch leere Sitzung wird entfernt. Der nächste Upload legt Gelöschtes nicht
-  wieder ab (`gesperrt` bzw. `gesperrt_paare`); einen Grabstein hebt nur `"erneut": true` im Upload auf. Ablegen und
+  `sitzungen` nur für diese Sitzungen), eine dadurch leere Sitzung wird entfernt. Jedes gelöschte Paar wird über seinen
+  `paar_hash` gesperrt (`mem_archiv_weg`), auch für andere Sitzungen: eine fortgesetzte Sitzung mit kopiertem Verlauf
+  bringt es nicht zurück. Der nächste Upload legt Gelöschtes nicht wieder ab (`gesperrt` bzw. `gesperrt_paare`); einen
+  Grabstein und die Sperre der hochgeladenen Paare hebt nur `"erneut": true` im Upload auf (gesperrte Zeiträume bleiben). Ablegen und
   Löschen eines Kontos laufen nacheinander (Transaktions-Sperre je Konto); Suche und Lesen zeigen nie Stücke einer
   Sitzung mit Grabstein.
 - MCP: `archiv_lesen`, `archiv_sitzungen`, `archiv_loeschen` (destruktiv, Standard `trocken: true`), alle nur Bereich
