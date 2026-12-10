@@ -2427,6 +2427,80 @@
    ],
    "art": "wert",
    "bleibt": []
+  },
+  {
+   "name": "Passwort ohne schliessendes Anfuehrungszeichen",
+   "text": [
+    "password=\"",
+    "Tr",
+    "0dW5s QVX93",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0dW5"
+    ],
+    [
+     "QV",
+     "X93"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "password==Wert",
+   "text": [
+    "password==",
+    "Tr",
+    "0sCx3sw&H9E",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0sCx3sw&H9E"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Zuweisung nach Klammer",
+   "text": [
+    "f(x)password=",
+    "Tr",
+    "0nGbUog&OoD",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0nGbUog&OoD"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Vollbreite mit CJK-Klammer",
+   "text": [
+    "パスワード：（例）ｐａｓｓｗｏｒｄ＝",
+    "Tr",
+    "01LgbEE&5vS",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "01LgbEE&5vS"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "（例）"
+   ]
   }
  ],
  "negativ": [
@@ -2669,6 +2743,16 @@
   {
    "name": "Use this as password",
    "text": "use this as password",
+   "unveraendert": true
+  },
+  {
+   "name": "Vergleich == mit Leerzeichen",
+   "text": "if password == confirm:",
+   "unveraendert": true
+  },
+  {
+   "name": "Aufruf mit Passwort-Literal",
+   "text": "print(\"password=\" + maskiert)",
    "unveraendert": true
   }
  ]

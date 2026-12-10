@@ -157,7 +157,7 @@ NAME = (r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]{0,40}?" + _NAME_KW + r")(?=(?P<nm
 _VORAB = _re.compile(r"pass|pw|psk|pwd|secret|geheim|token|api|key|private|credential|auth|cookie|session|salt|dsn|conn|"
                      r"kennwort", _I)
 _TRENNER = _re.compile("[=:\uff1d\uff1a]")
-_START = r"(?:^|(?<=[\s;,{(:\"'|&=\x00]))"           # davor: Zeilenanfang, Trenner, grep-Ausgabe (datei:12:), "...", NUL
+_START = r"(?:^|(?<=[\s;,{():\"'|&=\x00]))"          # davor: Zeilenanfang, Trenner, grep-Ausgabe (datei:12:), "...", NUL
 _GLEICH = r"\s*(?:[=\uff1d]|[:\uff1a](?!//))[ \t\u00a0\u3000]*"   # = : (auch Vollbreite), danach auch NBSP
 ZUWEISUNGEN = (
     # "key": "wert" - auch offen bis zum Zeilenende (abgeschnittene Ausgabe: "api_key": "pLIix6ME)
@@ -179,11 +179,14 @@ ZUWEISUNGEN = (
                          r"((?:[ \t]*[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+[ \t]*(?:\n|$))+)", _I)),
 )
 # Passwort-Familie ohne Anfuehrungszeichen: der Wert reicht bis zum Zeilenende (laeuft vor "haupt" auf denselben Zeilen);
-# nicht bei == (Vergleich), | > (YAML-Block, eigene Regel) und Werten in Anfuehrungszeichen (die nimmt "haupt" ganz). Vor
-# einer weiteren Zuweisung in derselben Zeile (password=x host=db, Environment=A=1 B=2) endet der Wert. Ohne Rueckverfolgung
-# (Leerzeichen am Stueck, gierig): der Wert endet genau vor dem Ende-Zeichen (Laufzeit linear).
+# nicht bei "== x" (Vergleich; password==X ohne Leerzeichen gilt als Wert), | > (YAML-Block, eigene Regel) und Werten in
+# Anfuehrungszeichen (die nimmt "haupt" ganz) - fehlt das schliessende Anfuehrungszeichen (abgeschnitten, Tippfehler), reicht
+# der Wert bis zum Zeilenende (oq/of). Vor einer weiteren Zuweisung in derselben Zeile (password=x host=db, Environment=A=1
+# B=2) endet der Wert. Ohne Rueckverfolgung (Leerzeichen am Stueck, gierig): der Wert endet genau vor dem Ende-Zeichen
+# (Laufzeit linear).
 FAMILIE = _re.compile(r"(?P<k>" + _START + r"(?:export\s+|\$env:)?" + _FAM_NAME + _GLEICH + r")"
-                      r"(?P<v>(?![\"'=|>\s])(?:[^\s]+|(?=(?P<sp>[ \t]+))(?P=sp)(?![#\n]|$|[A-Za-z_][A-Za-z0-9_.-]{0,40}=))+)", _I | _re.M)
+                      r"(?:(?P<v>(?![\"'|>\s])(?!=(?:[\s=]|$))(?:[^\s]+|(?=(?P<sp>[ \t]+))(?P=sp)(?![#\n]|$|[A-Za-z_][A-Za-z0-9_.-]{0,40}=))+)"
+                      r"|(?P<oq>[\"'])(?![ \t])(?=(?P<of>[^\"'\n]+))(?P=of)(?=\n|$))", _I | _re.M)
 # Mehrzeilige Werte: YAML-Block (password: | bzw. >, die eingerueckten Folgezeilen), TOML """...""", "Passwort:" mit dem
 # Wert allein in der naechsten Zeile
 YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?:-[ \t]+)?" + NAME + r"[ \t]*:[ \t]*[|>][+-]?\d?[ \t]*\n)"
@@ -430,16 +433,40 @@ _VOLL = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}         # Vollbreite -> A
 _VOLL_RX = _re.compile("[\uff01-\uff5e]")
 
 
+_ERSATZ_RX = _re.compile(r"(\[GEHEIM:[a-z]+\]|\[Daten\])")
+
+
+def _zurueck(orig, ascii_, erg):
+    """Ergebnis der ASCII-Form auf die Originalform zurueckfuehren: Ersatzmarken bleiben, alles andere wird aus dem
+    Original genommen (Vollbreite, CJK-Satzzeichen bleiben erhalten). Die Teile zwischen den Marken stehen in der ASCII-Form
+    in derselben Reihenfolge (gleiche Laenge wie das Original); fehlt einer (z. B. Zeichen ohne Breite entfernt) -> None.
+    In ASCII-Form ist das Ergebnis immer gleich erg: es kann nichts enthalten, was erg geschwaerzt hat."""
+    out, pos = [], 0
+    for i, teil in enumerate(_ERSATZ_RX.split(erg)):
+        if i % 2:
+            out.append(teil)
+        elif teil:
+            j = ascii_.find(teil, pos)
+            if j < 0:
+                return None
+            out.append(orig[j:j + len(teil)])
+            pos = j + len(teil)
+    return "".join(out)
+
+
 def schwaerzen(text, bekannte=()):
     """text -> (geschwaerzter Text, Anzahl Schwaerzungen). bekannte = Werte, die der Server kennt (nur Server). Mit
-    Vollbreite-Zeichen (ｐａｓｓｗｏｒｄ=...) wird die ASCII-Form geprueft (findet alles, was die Originalform findet);
-    findet sie etwas, gilt sie, sonst bleibt der Text in seiner Form."""
+    Vollbreite-Zeichen (ｐａｓｓｗｏｒｄ=...) wird die ASCII-Form geprueft (findet alles, was die Originalform findet, ein
+    Durchlauf); ersetzt werden nur die Fundstellen, der uebrige Text bleibt in seiner Form (_zurueck)."""
     if not text:
         return text or "", 0
     if _VOLL_RX.search(text):
-        b = _schwaerzen(text.translate(_VOLL), [x.translate(_VOLL) for x in bekannte if isinstance(x, str)])
-        if b[1]:
-            return b
+        a = text.translate(_VOLL)
+        erg, k = _schwaerzen(a, [x.translate(_VOLL) for x in bekannte if isinstance(x, str)])
+        if erg == a:
+            return text, k
+        z = _zurueck(text, a, erg)
+        return (erg if z is None else z), k
     return _schwaerzen(text, bekannte)
 
 
@@ -569,12 +596,12 @@ def _schwaerzen(text, bekannte):
         return k + vor + _marke("wert")
 
     def zuw_familie(m):       # Passwort-Familie: Wert bis zum Zeilenende (Go-Testausgabe "--- PASS: TestX" bleibt)
-        v = m.group("v")
+        v = m.group("v") if m.group("v") is not None else m.group("of")
         if (_nur_marken(v) or _ist_platzhalter(v) or v.strip().casefold().rstrip(".!?") in _KEIN_WERT
                 or _go_test(m, "fn", v)):
             return m.group(0)
         n[0] += 1
-        return m.group("k") + _marke("wert")
+        return m.group("k") + (m.group("oq") or "") + _marke("wert")
     for (art, rx), w in zip(ZUWEISUNGEN, _TORE_ZUW):
         if not tor(w):
             continue
