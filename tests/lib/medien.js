@@ -12,7 +12,7 @@ const { execFileSync } = require('child_process');
 // Testrechner PulseAudio, faellt auf ALSA zurueck (Standardgeraet = PipeWire-Plugin ohne Server, PcmOpen scheitert) - und
 // in ~3 % der Laeufe von browser_klingeln.js stand der Ton-Dienst: getUserMedia kam im ganzen Browser nie zurueck, der
 // Anruf startete nicht, new AudioContext() blockierte die Seite 20 s (dasselbe Bild wie bei einem angehaltenen Ton-Dienst).
-// Mit dem Schalter 0 von 108 Laeufen rot (vorher 4 von 147). AudioContext, <audio>, WebRTC-Ton und
+// Mit dem Schalter 0 von 108 Laeufen rot (vorher 4 von 147; Kontrolllaeufe ohne Schalter am selben Tag aber ebenfalls gruen, Wirkung also nur am Mechanismus belegt). AudioContext, <audio>, WebRTC-Ton und
 // --use-file-for-fake-audio-capture laufen weiter (Takt aus der Fake-Ausgabe; Abtastrate 44,1 statt 48 kHz).
 const MEDIEN_ARGS = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-audio-output'];
 
