@@ -96,6 +96,12 @@ def _benutzer(option, trenner):
             r"(?P<v>(?(uq)[^\"'\n]{1,400}|" + _ARG_EQ + r"))")
 
 
+# Befehle, die ein Passwort von der Standardeingabe lesen (fuer echo ... | X und X ... <<< wert)
+_STDIN_BEFEHL = (r"(?:--password-stdin|--passwd-on-stdin|--passphrase-fd|\bsudo(?:[ \t]+-[a-zA-Z]+)*?[ \t]+-[a-zA-Z]*S\b|"
+                 r"\bsudo\b[^\n|;]{0,60}?--stdin\b|\b(?:vncpasswd|smbpasswd|passwd|mkpasswd|htpasswd|htdigest|kinit|cryptsetup|"
+                 r"smbclient|wg[ \t]+pubkey|openssl[ \t]+passwd|pass[ \t]+insert|zfs[ \t]+load-key|pveum[ \t]+passwd)\b)")
+_STDIN_WORT = r"(?:" + _ARG_Q + r"|(?!(?:echo|printf)\b)(?:[^\s\"'|;&]|&(?!&))+)"
+_STDIN_ARGS = _STDIN_WORT + r"(?:[ \t]+" + _STDIN_WORT + r"){0,8}"
 # Optionen mit Passwort-Namen (--password, --db-password=, -pw, --client-secret, --api-key, --setup-key ...): der Name
 # endet auf das Stichwort; nicht bei Schaltern wie --ask-pass, --no-password, --password-stdin (endet nicht auf das Wort)
 _OPT_KW = (r"(?:passphrase|passwords?|passwd|pass|pwd?|secret|token|api-?key|apikey|auth-?key|setup-?key|psk|"
@@ -125,12 +131,14 @@ KOEPFE = (
                  r"usermod|useradd)\b")),
     ("wert", _re.compile(r"(\s-P[ \t]*)(" + _ARG + r")"), _re.compile(r"\b(?:(?:un)?zip|mosquitto_(?:pub|sub|rr))\b")),
     ("wert", _re.compile(r"(\s-a[ \t]*)(" + _ARG + r")"), _re.compile(r"\bredis-cli\b")),
-    # echo X | <liest ein Passwort> (docker login --password-stdin, chpasswd, passwd, vncpasswd, wg pubkey ...)
-    ("wert", _re.compile(r"(\b(?:echo|printf)[ \t]+(?:-[a-zA-Z]{1,3}[ \t]+){0,2})(" + _ARG_Q +
-                         r"|[^\s\"'|;]+)(?=[ \t]*\|[^\n]{0,300}?(?:--password-stdin|"
-                         r"\b(?:chpasswd|vncpasswd|smbpasswd|passwd|mkpasswd|htpasswd|wg[ \t]+pubkey|cryptsetup|"
-                         r"openssl[ \t]+passwd)\b))")),
+    # echo/printf X | <liest ein Passwort von der Standardeingabe> (sudo -S, docker login --password-stdin, chpasswd, passwd,
+    # kinit, cryptsetup ...): alle Argumente bis zum | (ein Argument ohne Anfuehrungszeichen ist ein Wort; echo/printf und &&
+    # beenden die Folge, sonst reichte ein frueheres echo nach dem Schwaerzen bis zum | - zweiter Lauf)
+    ("wert", _re.compile(r"(\b(?:echo|printf)[ \t]+(?:-[a-zA-Z]{1,3}[ \t]+){0,2})(" + _STDIN_ARGS +
+                         r")(?=[ \t]*\|[^\n]{0,300}?(?:" + _STDIN_BEFEHL + r"|\bchpasswd\b))")),
     ("wert", _re.compile(r"(\bchpasswd\b[^\n]{0,100}?<<<[ \t]*[\"']?[^\s:\"']{1,64}:)([^\"'\n]{1,400})")),
+    # <Befehl> ... <<< wert (sudo -S true <<< 'pw', cryptsetup ... <<< pw, pass insert x <<< pw); chpasswd oben (Benutzer bleibt)
+    ("wert", _re.compile(r"(" + _STDIN_BEFEHL + r"[^\n<|;]{0,200}?<<<[ \t]*)(" + _ARG + r")")),
     ("wert", _re.compile(r"(\s-w[ \t]*)(" + _ARG + r")"), _re.compile(r"\bldap\w{0,20}\b")),
     ("wert", _re.compile(_benutzer(r"(?:\s-U[ \t]*|--user(?:=|[ \t]+))", "%"))),
     ("wert", _re.compile(r"(\bhtpasswd(?=[^\n]{0,300}?\s-[a-zA-Z]{0,8}b)(?:\s+-[a-zA-Z]+){0,6}\s+\S+\s+\S+\s+)(" + _ARG + r")")),
@@ -182,7 +190,7 @@ _KEIN_WERT = {"falsch", "richtig", "korrekt", "abgelaufen", "leer", "ungueltig",
               "neu", "new", "alt", "old", "geheim", "secret", "sicher", "secure", "schwach", "weak", "stark", "strong", "hier",
               "here", "unten", "oben", "below", "above", "bekannt", "known", "unbekannt", "unknown"}
 # Name einer Zuweisung, deren Wert geschwaerzt wird (author/authority sind keine Geheimnisse)
-_NAME_KW = (r"(?:passw(?:or)?d|passwort|kennwort|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pw(?![a-z])|psk|pwd|secret|geheim|"
+_NAME_KW = (r"(?:passw(?:or)?d|passwort|kennwort|passphrase|sshpass|(?<![a-z])pass(?![a-z])|(?<![a-z])pw(?![a-z])|psk|pwd|secret|geheim|"
             r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
             r"conn(?:ection)?[_-]?str(?:ing)?)")
 # Ganzer Bezeichner (Wortanfang, hoechstens 80 Zeichen), der ein Stichwort enthaelt. Der Bezeichner wird ueber
@@ -238,8 +246,8 @@ _TORE_TOKENS = {"github": ("gh", "github_pat"), "anthropic": ("sk-ant",), "opena
                 "telegram": (":aa",), "jwt": ("eyj",), "saga": ("_",), "hash": ("$",)}
 _TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
                 ("pass", "pw", "secret", "token", "key", "psk", "pin", "puk"), ("sshpass",), ("mysql", "mariadb", "7z"),
-                ("login", "mongo", "usermod", "useradd"), ("zip", "mosquitto"), ("redis-cli",), ("passw", "pubkey", "cryptsetup"),
-                ("chpasswd",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("wpa_passphrase",), ("rclone",), ("-pass",), ("'",),
+                ("login", "mongo", "usermod", "useradd"), ("zip", "mosquitto"), ("redis-cli",), ("passw", "pubkey", "cryptsetup", "sudo", "kinit", "smbclient", "pass", "load-key", "htdigest", "stdin"),
+                ("chpasswd",), ("<<<",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("wpa_passphrase",), ("rclone",), ("-pass",), ("'",),
                 ("login",), ("password",), (":",))
 _TORE_ZUW = (('"',), ("'",), ('\\"',), None, ("set",), ("auth",), ("schl", "key", "totp"), ("code",))
 # Markdown-Tabelle | DB_PASSWORD | x |: nur Werte, die nach Passwort aussehen (mindestens 6 Zeichen, zwei Zeichenklassen)

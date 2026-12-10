@@ -2518,6 +2518,120 @@
    ],
    "art": "wert",
    "bleibt": []
+  },
+  {
+   "name": "echo | sudo -S",
+   "text": [
+    "echo '",
+    "Vk",
+    "3rT9wqLm",
+    "' | sudo -S apt update"
+   ],
+   "weg": [
+    [
+     "Vk",
+     "3rT9wqLm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "sudo -S apt update"
+   ]
+  },
+  {
+   "name": "sudo -S <<<",
+   "text": [
+    "sudo -S true <<< '",
+    "Vk",
+    "3r T9wq Lm",
+    "'"
+   ],
+   "weg": [
+    [
+     "Vk",
+     "3r T9wq Lm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "sudo -S true"
+   ]
+  },
+  {
+   "name": "printf | sudo -S",
+   "text": [
+    "printf '",
+    "Vk",
+    "3rT9wqLm",
+    "\\n' | sudo -S ls"
+   ],
+   "weg": [
+    [
+     "Vk",
+     "3rT9wqLm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "sudo -S ls"
+   ]
+  },
+  {
+   "name": "ssh mit echo | sudo -S",
+   "text": [
+    "ssh host 'echo ",
+    "Vk",
+    "3rT9wqLm",
+    " | sudo -S reboot'"
+   ],
+   "weg": [
+    [
+     "Vk",
+     "3rT9wqLm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "sudo -S reboot"
+   ]
+  },
+  {
+   "name": "cryptsetup <<<",
+   "text": [
+    "cryptsetup luksOpen /dev/sdb1 daten <<< ",
+    "Vk",
+    "3rT9wqLm",
+    ""
+   ],
+   "weg": [
+    [
+     "Vk",
+     "3rT9wqLm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "luksOpen"
+   ]
+  },
+  {
+   "name": "SSHPASS=",
+   "text": [
+    "SSHPASS=",
+    "Vk",
+    "3rT9wqLm",
+    " sshpass -e ssh host"
+   ],
+   "weg": [
+    [
+     "Vk",
+     "3rT9wqLm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "sshpass -e ssh host"
+   ]
   }
  ],
  "negativ": [
@@ -2765,6 +2879,26 @@
   {
    "name": "Aufruf mit Passwort-Literal",
    "text": "print(\"password=\" + maskiert)",
+   "unveraendert": true
+  },
+  {
+   "name": "echo | grep",
+   "text": "echo hallo | grep hallo",
+   "unveraendert": true
+  },
+  {
+   "name": "sudo ohne -S",
+   "text": "sudo apt update && sudo reboot",
+   "unveraendert": true
+  },
+  {
+   "name": "<<< ohne Passwort-Befehl",
+   "text": "cat <<< 'hallo welt'",
+   "unveraendert": true
+  },
+  {
+   "name": "sudo -S mit Variable",
+   "text": "echo $PW | sudo -S id",
    "unveraendert": true
   }
  ]

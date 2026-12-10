@@ -93,7 +93,20 @@ def matrix_faelle():
                ("echo | vncpasswd", "echo {v} | vncpasswd -f > ~/.vnc/passwd", "sp"),
                ("printf | passwd", "printf {v} | passwd --stdin bob", "sp"),
                ("echo -n | cryptsetup", "echo -n {v} | cryptsetup luksOpen /dev/sdb1 x", "sp"),
-               ("echo | wg pubkey", "echo {v} | wg pubkey", "sp")]
+               ("echo | wg pubkey", "echo {v} | wg pubkey", "sp"),
+               # 5b: Passwort ueber die Standardeingabe
+               ("echo | sudo -S", "echo {v} | sudo -S apt update", "sp"), ("printf | sudo -S", "printf {v} | sudo -S ls /root", "sp"),
+               ("echo | sudo -kS", "echo {v} | sudo -kS reboot", "sp"), ("echo | sudo --stdin", "echo {v} | sudo --stdin id", "sp"),
+               ("ssh 'echo | sudo -S'", "ssh host \"echo {v} | sudo -S reboot\"", "sp"),
+               ("echo | kinit", "echo {v} | kinit bob@EXAMPLE.ORG", "sp"), ("echo | smbpasswd", "echo {v} | smbpasswd -s -a bob", "sp"),
+               ("echo | openconnect", "echo {v} | openconnect --passwd-on-stdin vpn.example", "sp"),
+               ("echo | gpg --passphrase-fd", "echo {v} | gpg --batch --passphrase-fd 0 -d f.gpg", "sp"),
+               ("echo | smbclient", "echo {v} | smbclient //h/s -U bob", "sp"), ("echo | pass insert", "echo {v} | pass insert -e x", "sp"),
+               ("echo | zfs load-key", "echo {v} | zfs load-key tank", "sp"), ("echo | pveum passwd", "echo {v} | pveum passwd bob@pve", "sp"),
+               ("sudo -S <<<", "sudo -S true <<< {v}", "sp"), ("cryptsetup <<<", "cryptsetup luksOpen /dev/sdb1 x <<< {v}", "sp"),
+               ("kinit <<<", "kinit bob <<< {v}", "sp"), ("pass insert <<<", "pass insert -m x <<< {v}", "sp"),
+               ("zfs load-key <<<", "zfs load-key -L prompt tank <<< {v}", "sp"), ("pveum passwd <<<", "pveum passwd root@pam <<< {v}", "sp"),
+               ("htdigest <<<", "htdigest -c f realm bob <<< {v}", "sp"), ("smbpasswd <<<", "smbpasswd -a bob <<< {v}", "sp")]
     for name, t, art in befehle:
         for f, v, w in formen_sp:
             out.append((f"{name} {f}", t.format(v=v), w))
@@ -110,10 +123,13 @@ def matrix_faelle():
         out.append((f"openssl -passin {q}pass:..{q}", f"openssl rsa -in k.pem -passin {q}pass:{phr}{q} -out x", ww))
         out.append((f"openssl -passout {q}pass:..{q}", f"openssl genrsa -aes256 -passout {q}pass:{phr}{q} 4096", ww))
         out.append((f"PGPASSWORD={q}..{q} psql", f"PGPASSWORD={q}{phr}{q} psql -h db -U a", ww))
+        out.append((f"printf mehrere Argumente {q}", f"printf {q}%s\\n{q} {q}{ww[0]}{q} {q}{ww[1]} {ww[2]}{q} | passwd bob", ww))
+        out.append((f"SSHPASS={q}..{q}", f"SSHPASS={q}{phr}{q} sshpass -e ssh host", ww))
     out.append(("echo u:X | chpasswd", f"echo bob:{w1} | chpasswd", [w1]))
     out.append(("chpasswd <<< u:X", f"chpasswd <<< bob:{w1}", [w1]))
     out.append(("openssl -pass pass:X", f"openssl enc -aes-256-cbc -pass pass:{w1} -in a", [w1]))
     out.append(("PGPASSWORD=X pg_dump", f"PGPASSWORD={w1} pg_dump -h db -U a x", [w1]))
+    out.append(("SSHPASS=X", f"SSHPASS={w1} sshpass -e ssh host", [w1]))
     out.append(("PIN Ziffern als Option", "ykman piv access change-pin --pin 482913", ["482913"]))
     return out
 
@@ -133,7 +149,12 @@ def pruefung_matrix(cl):
               "docker login --password-stdin", "pytest --token-file tok.txt", "ssh -p 2222 host", "mysql -p db",
               "git log -p file", "zip -r a.zip dir", "--password-file /run/pw", "openssl enc -pass env:PW -in a",
               "openssl rsa -passin file:pw.txt", "--token=${TOKEN}", '--password "$DB_PASS"', "terraform apply -var token_ttl=3600",
-              "--- PASS: TestArchiv/leer (0.01s)"]
+              "--- PASS: TestArchiv/leer (0.01s)", "echo hallo | grep x", "sudo apt update", "cat x <<< y",
+              "sudo -S true <<< $PW", "echo $PW | sudo -S id"]
+    for t in ("sudo -S true <<< 'Kq7vRt2mWx'", "echo Kq7vRt2mWx | sudo -S apt update", "SSHPASS=Kq7vRt2mWx sshpass -e ssh host"):
+        o = G.schwaerzen(t)[0]
+        ok(f"Matrix: Rest des Befehls bleibt lesbar ({t.split()[0]})", "Kq7vRt2mWx" not in o and ("apt update" in o or "sudo -S true" in o
+           or "sshpass -e ssh host" in o), o)
     falsch = [(t, G.schwaerzen(t)[0]) for t in bleibt if G.schwaerzen(t)[1]]
     ok("Matrix: Schalter, Pfade, Verweise, Platzhalter und uid:gid bleiben", not falsch, falsch)
 
@@ -319,7 +340,11 @@ def main():
                     ('-pass "pass:', '-pass "pass:' * 17000), ('mysql -p"', 'mysql -p"' * 22000),
                     ("wpa_passphrase a ", "wpa_passphrase a " * 12000), ('zip -P "', 'zip -P "' * 25000),
                     ("rclone obscure ", "rclone obscure " * 13000), ("redis-cli -a ", "redis-cli -a " * 15000),
-                    ("--token=", "--token=" * 25000), ("Option ohne Wert", "--password\n" * 18000)):
+                    ("--token=", "--token=" * 25000), ("Option ohne Wert", "--password\n" * 18000),
+                    # 5b: Standardeingabe
+                    ("echo a | sudo -S ", "echo a | sudo -S " * 12000), ("sudo -S x <<< ", "sudo -S x <<< " * 14000),
+                    ("printf-Argumente | passwd", "printf 'a' " * 18000 + "| passwd"), ("sudo -S Kette", "sudo -S " * 25000),
+                    ("SSHPASS=", "SSHPASS=" * 25000)):
         x = x[:200_000]
         # linear statt absolut (Last anderer Slots): bester von drei Laeufen bei 200 KB und bei 50 KB; linear ~4, quadratisch ~16
         def best(f, s_):
