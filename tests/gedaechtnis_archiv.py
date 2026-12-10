@@ -310,6 +310,238 @@ def p_loeschen():
        and not pg("SELECT 1 FROM mem_archiv_sitzung WHERE uid=?", (U,)) and not pg("SELECT 1 FROM mem_archiv_sperre WHERE uid=?", (U,)))
 
 
+# --- (f)/(g): Suche in recall, recall_used, MCP, Einbetten ---------------------------------------------------------------------
+PROPS = [{"name": "Inhalt", "type": "text"}, {"name": "Projekt", "type": "select", "options": ["Beispiel", "Homelab"]},
+         {"name": "Art", "type": "select", "options": ["Erkenntnis"]}, {"name": "Wichtigkeit", "type": "number"},
+         {"name": "Datum", "type": "date"}, {"name": "Letzter Abruf", "type": "date"}, {"name": "Abrufe", "type": "number"}]
+TA = apitok.Tok(10 ** 9 + 2675, A, "arch", "sga_arch", apitok.SCOPES, None, None)
+TB = apitok.Tok(10 ** 9 + 2676, B, "arch", "sga_arch", apitok.SCOPES, None, None)
+
+
+def set_embed(enabled=True):
+    v = {"enabled": enabled, "provider": "openai", "url": f"http://127.0.0.1:{FP}/v1", "model": "fake-embed", "api_key": "",
+         "keep_alive": "30m", "timeout": 15, "query_timeout_ms": 1200, "pinned": ["127.0.0.1"]}
+    auth.save_setting("ai_embed", v)
+    memory.forget()
+    memory._qcache.clear()
+    time.sleep(5.4)                      # Einstellungen sind im Server 5 s zwischengespeichert
+
+
+def until(fn, sec=30.0, step=0.25):
+    end = time.time() + sec
+    v = fn()
+    while not v and time.time() < end:
+        time.sleep(step)
+        v = fn()
+    return v
+
+
+def ohne(d, *keys):
+    return {k: v for k, v in d.items() if k not in keys}
+
+
+def p_suche_vorbereiten():
+    from saga import api_struct
+    set_embed()
+    S["db"] = api_struct.database_create(TA, {"title": "Erinnerungen (Test 2675)", "properties": PROPS})[1]["id"]
+    st, d = req("PUT", "/api/account/memory", {"db": S["db"]}, uid=A)
+    ok("Gedaechtnis gebunden", st == 200, (st, d))
+    for ti, inh in (("Proxmox Cluster Knoten", "Proxmox Cluster mit drei Knoten und Ceph Speicher im Keller"),
+                    ("Sauerteig Gehzeit", "Sauerteig braucht bei vierundzwanzig Grad etwa zwoelf Stunden Gehzeit"),
+                    ("Leuchtturm Datenbank Tabelle", "Die Leuchtturm Tabelle speichert Wartungstermine der Laterne")):
+        st, d = memory.remember(A, {"titel": ti, "inhalt": inh, "projekt": "Beispiel", "art": "Erkenntnis", "wichtigkeit": 6}, TA)
+        ok(f"remember {ti}", st == 201 and d["eingebettet"], d)
+    pg("DELETE FROM mem_archiv WHERE uid=?", (A,))
+    pg("DELETE FROM mem_archiv_sitzung WHERE uid=?", (A,))
+    pg("DELETE FROM mem_archiv_sperre WHERE uid=?", (A,))
+    alt = NOW - 400 * 86400
+    sitz = [("such-1", "claude-code", NOW - 3 * 86400, [
+                ("Welche Portnummer hat der Kranich Dienst auf kranich-07.example.test?", "Der Kranich Dienst lauscht auf Port 48213 hinter dem Proxy."),
+                ("Wie starte ich den Kranich Dienst neu?", "Mit systemctl restart kranich und danach journalctl pruefen.")]),
+            ("such-2", "chat", NOW - 2 * 86400, [("Wie heisst das Rezept mit Rhabarber Streuseln?", "Rhabarber Streuselkuchen nach Omas Art mit Vanille.")]),
+            ("such-alt", "claude-code", alt, [("Kolibri Messreihe Auswertung Datei alt", "Die Kolibri Messreihe liegt in messung-kolibri.csv, Stand alt.")]),
+            ("such-neu", "claude-code", NOW - 86400, [("Kolibri Messreihe Auswertung Datei neu", "Die Kolibri Messreihe liegt in messung-kolibri.csv, Stand neu.")])]
+    for i in range(3):                    # Dauerbrenner: fast gleicher Sitzungsbeginn in jeder Sitzung
+        sitz.append((f"gruss-{i}", "claude-code", NOW - (5 + i) * 86400, [("Guten Morgen, wake bitte", "Guten Morgen! Ich bin wach und bereit.")]))
+    ts = token(A, ["memory"], name="arch-such")          # eigener Schluessel (Ablegen: 30 je Minute)
+    for sid, kanal, zeit, paare in sitz:
+        st, d = req("POST", "/api/v1/memory/archiv", {"kanal": kanal, "sitzung": sid, "projekt": "Beispiel",
+                                                      "paare": [paar(n, zeit + 60 * n, q, a) for n, (q, a) in enumerate(paare)]}, bearer=ts)
+        ok(f"Archiv {sid} abgelegt", st == 200 and d.get("neu", 0) + d.get("doppelt", 0) == len(paare), d)
+    n = pg("SELECT count(*) FROM mem_archiv WHERE uid=?", (A,))[0][0]
+    ok(f"Worker bettet alle {n} Stuecke ein (float16 + Bits)", until(lambda: pg("SELECT count(*) FROM mem_archiv WHERE uid=? AND vec IS NOT NULL "
+       "AND model='fake-embed' AND length(vec)=512 AND length(bits)=32", (A,))[0][0] == n, 40), pg("SELECT count(*) FROM mem_archiv WHERE uid=? AND vec IS NULL", (A,)))
+
+
+FRAGEN = ["Wie viele Knoten hat der Proxmox Cluster?", "Welche Portnummer hat der Kranich Dienst? 48213",
+          "Wie lange muss der Sauerteig gehen?", "Was ist die Hauptstadt von Peru?", "Kolibri Messreihe Auswertung Datei",
+          "Leuchtturm Tabelle Wartung", "Guten Morgen wake"]
+
+
+def p_byte_gleich():
+    """Bewusste Erinnerungen bleiben byteweise gleich: treffer/hinweis/quelle mit Archiv nie/auto/immer und mit Archiv aus."""
+    with db.connect() as c, c:
+        MA.setzen(c, A, False)
+    aus = {q: memory.recall(A, q, "Beispiel", None, TA, count=False, archiv="auto") for q in FRAGEN}
+    with db.connect() as c, c:
+        MA.setzen(c, A, True)
+    ok("Archiv aus: kein Feld archiv (auch bei auto)", all("archiv" not in r for r in aus.values()))
+    bad = []
+    for q in FRAGEN:
+        for m in ("nie", "auto", "immer"):
+            r = memory.recall(A, q, "Beispiel", None, TA, count=False, archiv=m)
+            if json.dumps(ohne(r, "ms", "archiv"), sort_keys=True) != json.dumps(ohne(aus[q], "ms"), sort_keys=True):
+                bad.append((q, m))
+            if m == "nie" and "archiv" in r:
+                bad.append((q, "nie mit Feld"))
+            if m == "immer" and "archiv" not in r:
+                bad.append((q, "immer ohne Feld"))
+    ok("treffer/hinweis/quelle byteweise gleich (Archiv aus, nie, auto, immer) fuer alle Fragen", not bad, bad)
+    b0 = {"text": FRAGEN[1], "projekt": "Beispiel"}
+    st0, d0 = req("POST", "/api/v1/memory/recall", b0, bearer=S["tm"])
+    st1, d1 = req("POST", "/api/v1/memory/recall", dict(b0, archiv="immer"), bearer=S["tm"])
+    ok("REST: Standard ohne Archiv (kein Feld), immer mit Feld; treffer und kontext gleich", st0 == st1 == 200 and "archiv" not in d0
+       and "archiv" in d1 and d0["treffer"] == d1["treffer"] and d0["kontext"] == d1["kontext"] and "archiv" not in d1["kontext"]
+       and "48213" not in d1["kontext"], (d0.get("treffer"), d1.get("archiv")))
+    st, d = req("POST", "/api/v1/memory/recall", dict(b0, archiv="vielleicht"), bearer=S["tm"])
+    ok("REST: archiv ungueltig -> 400", st == 400, (st, d))
+
+
+def p_suche():
+    r = memory.recall(A, "Wie viele Knoten hat der Proxmox Cluster?", "Beispiel", None, TA, count=False, archiv="auto")
+    ok("auto: starker Treffer -> kein Archiv", r["treffer"] and "archiv" not in r, r)
+    r = memory.recall(A, "Welche Portnummer hat der Kranich Dienst? 48213", "Beispiel", None, TA, count=False, archiv="auto")
+    ar = r.get("archiv") or []
+    ok("auto: seltenes Stichwort nur im Archiv -> Archiv-Treffer mit Port", ar and "48213" in ar[0]["kurz"] and ar[0]["kanal"] == "claude-code"
+       and ar[0]["archiv"] is True and ar[0]["fremd"] is True and set(ar[0]["gruende"]) == {"rel", "kw", "fresh"} and len(ar) <= MA.AUTO_MAX, r)
+    r = memory.recall(A, "Rhabarber Streusel Rezept", None, None, TA, count=False, archiv="immer", archiv_filter=("chat", None, None))
+    ok("Filter kanal chat", r.get("archiv") and all(x["kanal"] == "chat" for x in r["archiv"]), r.get("archiv"))
+    r = memory.recall(A, "Rhabarber Streusel Rezept", None, None, TA, count=False, archiv="immer", archiv_filter=("claude-code", None, None))
+    ok("Filter kanal claude-code: Rezept nicht dabei", not any("Rhabarber" in x["kurz"] for x in r.get("archiv") or []), r.get("archiv"))
+    r = memory.recall(A, "Kolibri Messreihe Auswertung Datei", None, 10, TA, count=False, archiv="immer")
+    ko = [x for x in r.get("archiv") or [] if "Kolibri" in x["kurz"]]
+    ok("Verblassen: neueres Stueck vor dem 400 Tage alten, das alte bleibt auffindbar", len(ko) == 2 and "neu" in ko[0]["kurz"]
+       and "alt" in ko[1]["kurz"] and ko[0]["gruende"]["fresh"] > 0.9 > 0.1 > ko[1]["gruende"]["fresh"], ko)
+    r = memory.recall(A, "Guten Morgen wake", None, 10, TA, count=False, archiv="immer")
+    gr = [x for x in r.get("archiv") or [] if "Guten Morgen" in x["kurz"]]
+    ok("Dauerbrenner (gleicher Text in drei Sitzungen) nur einmal", len(gr) == 1, r.get("archiv"))
+    r = memory.recall(A, "Was ist die Hauptstadt von Peru?", None, None, TA, count=False, archiv="auto")
+    ok("Frage ohne Bezug: keine Archiv-Treffer", r.get("archiv") == [], r.get("archiv"))
+    r = memory.recall(A, "Kranich Dienst neu starten", None, None, TA, count=False, archiv="immer", voll=True)
+    ok("voll: Archiv-Treffer mit text statt kurz", r.get("archiv") and "text" in r["archiv"][0] and "kurz" not in r["archiv"][0], r.get("archiv"))
+    res = {"treffer": []}
+    MA.zu_recall(A, res, "Kranich 48213", None, None, "immer", apitok.Tok(1, A, "x", "sga_x", ["memory"], [1], None))
+    ok("Token mit roots: kein Archiv", "archiv" not in res)
+    out = MA.suche(A, "Kranich 48213", None, None, 5)
+    ok("ohne Vektoren (Endpunkt aus): seltenes Stichwort findet das Stueck", out and "48213" in out[0]["kurz"], out)
+    ok("selten(): Nummern, Hosts, Befehle", MA.selten("Port 48213 auf kranich-07.example.test mit pg_dump, nicht 'und'")
+       == ["48213", "kranich-07.example.test", "pg_dump"], MA.selten("Port 48213 auf kranich-07.example.test mit pg_dump, nicht 'und'"))
+    from saga import memory_archiv_embed as E
+    ok("Einbetten nur im Heimnetz", E.erlaubt({"enabled": True, "provider": "openai", "url": "http://127.0.0.1:1/v1", "model": "m", "pinned": ["127.0.0.1"]})
+       and not E.erlaubt({"enabled": True, "provider": "openai", "url": "https://emb.example.test/v1", "model": "m", "pinned": ["8.8.8.8"]}))
+    # Konto B sieht das Archiv von A nie
+    with db.connect() as c, c:
+        MA.setzen(c, B, True)
+    out = MA.suche(B, "Kranich 48213", None, None, 5)
+    ok("Konto B: keine Archiv-Treffer aus A", out == [], out)
+
+
+def rest_recall(text, archiv):
+    """recall ueber den Server (der Ring fuer recall_used liegt im Server-Prozess)."""
+    st, d = req("POST", "/api/v1/memory/recall", {"text": text, "projekt": "Beispiel", "archiv": archiv}, bearer=S["tm"])
+    assert st == 200, (st, d)
+    return d
+
+
+def p_used():
+    st, d = req("POST", "/api/v1/memory/recall_used", {"archiv": [pg("SELECT max(id) FROM mem_archiv WHERE uid=?", (A,))[0][0]]}, bearer=S["tm"])
+    ok("recall_used archiv ohne vorherigen Abruf: ignoriert", st == 200 and d.get("archiv_gezaehlt") == 0 and len(d.get("archiv_ignoriert")) == 1, d)
+    aid = rest_recall("Welche Portnummer hat der Kranich Dienst? 48213", "auto")["archiv"][0]["archiv_id"]
+    st, d = req("POST", "/api/v1/memory/recall_used", {"archiv": [aid, 999999999]}, bearer=S["tm"])
+    h = pg("SELECT hits, last_hit FROM mem_archiv WHERE id=?", (aid,))[0]
+    ok("recall_used nur archiv: gezaehlt, Unbekanntes ignoriert, hits/last_hit", st == 200 and d.get("archiv_gezaehlt") == 1
+       and d.get("archiv_ignoriert") == [999999999] and h[0] == 1 and h[1] and abs(h[1] - time.time()) < 60, (st, d, h))
+    # je Abruf und id einmal: das Stueck wurde in diesem Lauf zweimal ueber den Server gezeigt (p_byte_gleich, oben)
+    d2 = req("POST", "/api/v1/memory/recall_used", {"archiv": [aid]}, bearer=S["tm"])[1]
+    d3 = req("POST", "/api/v1/memory/recall_used", {"archiv": [aid]}, bearer=S["tm"])[1]
+    ok("recall_used archiv: je Abruf einmal, danach nicht mehr gezaehlt", d2.get("archiv_gezaehlt") == 1 and d3.get("archiv_gezaehlt") == 0
+       and d3.get("archiv_ignoriert") == [] and pg("SELECT hits FROM mem_archiv WHERE id=?", (aid,))[0][0] == 2, (d2, d3))
+    st, d = req("POST", "/api/v1/memory/recall_used", {"archiv": "x"}, bearer=S["tm"])
+    ok("recall_used archiv ungueltig -> 400", st == 400, (st, d))
+    st, d = req("POST", "/api/v1/memory/recall_used", {}, bearer=S["tm"])
+    ok("recall_used ohne ids und archiv -> 400 wie bisher", st == 400, (st, d))
+    mid = rest_recall("Wie viele Knoten hat der Proxmox Cluster?", "nie")["treffer"][0]["id"]
+    aid2 = rest_recall("Kranich Dienst neu starten", "immer")["archiv"][0]["archiv_id"]
+    st, d = req("POST", "/api/v1/memory/recall_used", {"ids": [mid], "archiv": [aid2]}, bearer=S["tm"])
+    ok("recall_used ids + archiv: beide gezaehlt", st == 200 and d.get("gezaehlt") == 1 and d.get("archiv_gezaehlt") == 1, d)
+
+
+def p_mcp():
+    from saga import tools
+    names = [x.name for x in tools.for_mcp()]
+    ok("MCP: Archiv-Werkzeuge nach den Gedaechtnis-Werkzeugen", names[-3:] == ["archiv_lesen", "archiv_sitzungen", "archiv_loeschen"], names[-5:])
+    ok("MCP: archiv_loeschen destruktiv, nie Kollegin", tools.get("archiv_loeschen").destructive
+       and not any(x.kollegin for x in tools.REGISTRY if x.name.startswith("archiv_")))
+    out = tools.call(TA, "recall", {"text": "Welche Portnummer hat der Kranich Dienst? 48213", "projekt": "Beispiel"})
+    ok("MCP recall: Standard auto bringt das Archiv im Rahmen", '"archiv_id"' in out and "<saga-data" in out and "48213" in out, out[-400:])
+    out = tools.call(TA, "archiv_sitzungen", {"kanal": "chat"})
+    ok("MCP archiv_sitzungen", '"such-2"' in out and 'source="memory:archiv"' in out, out[-300:])
+    aid = pg("SELECT id FROM mem_archiv WHERE uid=? AND text LIKE '%48213%' ORDER BY id LIMIT 1", (A,))[0][0]
+    out = tools.call(TA, "archiv_lesen", {"id": aid, "nachbarn": 1})
+    ok("MCP archiv_lesen mit Nachbarn", "48213" in out and '"nachher"' in out, out[-300:])
+    try:
+        tools.call(TB, "archiv_lesen", {"id": aid})
+        ok("MCP archiv_lesen fremdes Stueck -> Fehler", False)
+    except Exception as ex:  # noqa: BLE001
+        ok("MCP archiv_lesen fremdes Stueck -> 404", getattr(ex, "status", None) == 404, ex)
+    sid = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='such-2'", (A,))[0][0]
+    out = tools.call(TA, "archiv_loeschen", {"sitzungen": [sid]})
+    ok("MCP archiv_loeschen ohne trocken: nur gezaehlt", '"trocken": true' in out and pg("SELECT count(*) FROM mem_archiv WHERE sitzung_id=?", (sid,))[0][0] == 1, out[-200:])
+    out = tools.call(TA, "archiv_loeschen", {"sitzungen": [sid], "trocken": False})
+    ok("MCP archiv_loeschen trocken false: geloescht", '"trocken": false' in out and not pg("SELECT 1 FROM mem_archiv WHERE sitzung_id=?", (sid,)), out[-200:])
+    r = memory.recall(A, "Rhabarber Streusel Rezept", None, None, TA, count=False, archiv="immer")
+    ok("geloeschtes Stueck nicht mehr in der Suche (Cache verworfen)", not any("Rhabarber" in x["kurz"] for x in r.get("archiv") or []), r.get("archiv"))
+
+
+def p_leistung():
+    import numpy as np
+    from saga import memory_archiv_embed as E
+    U = "arch-perf-" + secrets.token_hex(3)
+    N = 50000
+    rng = np.random.default_rng(2675)
+    try:
+        with db.connect() as c, c:
+            MA.setzen(c, U, True)
+            sid = c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert) VALUES (?,?,?,?,?,?,?) RETURNING id",
+                            (U, "claude-code", "perf", NOW, NOW, NOW, NOW)).fetchone()[0]
+            rows = []
+            for i in range(N):
+                v = rng.standard_normal(1024).astype(np.float32)
+                v /= np.linalg.norm(v)
+                vb, bb = E.to_bytes(v)
+                rows.append((U, sid, "claude-code", "", i, 0, NOW - i, f"h{i}", f"Stueck {i} Wort{i % 997} Thema{i % 31}", vb, bb, "perf-1024", f"t{i}", NOW))
+            for k in range(0, N, 5000):
+                c.executemany("INSERT INTO mem_archiv (uid, sitzung_id, kanal, projekt, nr, teil, zeit, paar_hash, text, vec, bits, model, text_hash, angelegt) "
+                              "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows[k:k + 5000])
+        q = rng.standard_normal(1024).astype(np.float32)
+        q /= np.linalg.norm(q)
+        MA.suche(U, "Thema7 Wort12", q, "perf-1024", 5)                  # laedt die Bits
+        ts = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            out = MA.suche(U, "Thema7 Wort12", q, "perf-1024", 5)
+            ts.append((time.perf_counter() - t0) * 1000)
+        ts.sort()
+        ok(f"Leistung: Suche bei {N} Stuecken (1024 Dim.) Median {ts[2]:.0f} ms (<= 150)", ts[2] <= 150 and out is not None, ts)
+        ids, mat = E.bits(db.connect().__enter__(), U, "perf-1024")
+        ok(f"Bits im Speicher: {mat.nbytes // 1024} KB fuer {N} Stuecke", mat.shape == (N, 128) and mat.nbytes == N * 128)
+    finally:
+        pg("DELETE FROM mem_archiv WHERE uid=?", (U,))
+        pg("DELETE FROM mem_archiv_sitzung WHERE uid=?", (U,))
+        pg("DELETE FROM user_kv WHERE uid=?", (U,))
+        E.vergessen(U)
+
+
 def aufraeumen():
     for u in (A, B):
         pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
@@ -318,9 +550,11 @@ def aufraeumen():
         pg("DELETE FROM user_kv WHERE uid=? AND k='memory.archiv'", (u,))
         pg("DELETE FROM immich_key WHERE uid=?", (u,))
         pg("DELETE FROM api_token WHERE uid=? AND name LIKE 'arch-%'", (u,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k LIKE 'memory.%'", (u,))
 
 
-PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen]
+PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen, p_suche_vorbereiten, p_byte_gleich, p_suche, p_used,
+         p_mcp, p_leistung]
 
 
 def main():
@@ -332,6 +566,7 @@ def main():
         pg("INSERT INTO immich_key (uid, secret, name, created, base_url) VALUES (?,?,?,?,?)",
            (A, _cal_fernet().encrypt(S["immich"].encode()).decode(), "t", time.time(), "http://127.0.0.1:1"))
         memory_geheim.vergessen()
+        S["tm"] = token(A, ["memory", "mcp"], name="arch-mem")
         for p in PARTS:
             try:
                 p()

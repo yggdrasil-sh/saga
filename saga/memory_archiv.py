@@ -13,9 +13,12 @@ unberuehrt; das Archiv verdraengt nichts.
 Stufe 2 (Wegweiser) dockt an mem_archiv_sitzung.wegweiser_id/wegweiser_stand an (heute immer NULL)."""
 import hashlib
 import math
+import re
+import threading
 import time
 from datetime import datetime
 
+import numpy as np
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
@@ -578,3 +581,255 @@ async def v1_lesen(request: Request, aid: str):
         return _fail(f)
     return _resp(200, d)
 
+
+
+# --- Suche (zweite Liste im recall, docs/MEMORY.md 15.5) ----------------------------------------------------------------------
+
+MODI = ("auto", "nie", "immer")
+A_W = {"rel": 0.75, "kw": 0.25, "kw_allein": 0.7, "fresh_basis": 0.6, "half_life_days": 90.0, "rel_min": 0.50, "score_min": 0.35,
+       "kw_min": 0.75, "kw_min_ohne_vektor": 0.6, "ab": 0.55}
+# Startwerte (Kalibrierung tools/evals/archiv_kalibrieren.py): basis = rel*0,75 + kw*0,25, bei einem Stichwort-Treffer
+# mindestens kw*0,7; score = basis * (0,6 + 0,4*fresh), fresh mit Halbwertszeit 90 Tage (Bezug: spaetester von Zeit des
+# Paars und letztem gemeldeten Abruf). Treffer, wenn rel >= rel_min ODER Stichwort-Treffer (alle seltenen Stichworte der
+# Frage woertlich im Stueck oder, bei mindestens zwei Stichworten, Anteil >= kw_min; ohne Vektoren >= kw_min_ohne_vektor),
+# UND score >= score_min. auto: gesucht wird nur, wenn recall nichts Starkes hat (kein echter Treffer, bester score < ab,
+# oder ein seltenes Stichwort der Frage steht in keinem echten Treffer).
+K_BIN = 400                      # Kandidaten aus der Bit-Vorauswahl
+K_KW = 100                       # Kandidaten aus dem Volltext
+AUTO_MAX = 3                     # Archiv-Treffer bei auto
+JE_SITZUNG = 2
+KURZ_ARCHIV = 300
+_SELTEN = re.compile(r"[^\s\"'`(){}\[\],;!?]*\d[^\s\"'`(){}\[\],;!?]*|[^\W\d_][\w]*[._/:-][\w._/:-]*[\w]", re.U)
+
+
+def selten(text):
+    """Seltene Stichworte der Frage: mit Ziffer (Ticketnummer, Port, Version) oder mit . _ / : - (Hostname, Befehl, Pfad)."""
+    out = []
+    for m in _SELTEN.findall(text or ""):
+        w = m.strip(".:-/").casefold()
+        if len(w) >= 3 and w not in out:
+            out.append(w)
+    return out[:8]
+
+
+def _ring_push(uid, ids, now):
+    with _rlock:
+        r = _ring.setdefault(uid, [])
+        r.append((now, set(ids)))
+        cut = now - 7200
+        _ring[uid] = [x for x in r if x[0] >= cut][-50:]
+
+
+def ring_used(uid, ids, now):
+    """recall_used archiv: je Abruf und id einmal; nur ids, die in den letzten 2 h gezeigt wurden -> (gezaehlt, ignoriert)."""
+    neu, ign = [], []
+    with _rlock:
+        r = [x for x in _ring.get(uid, []) if x[0] >= now - 7200]
+        for i in ids:
+            hit = next((x for x in reversed(r) if i in x[1]), None)
+            if hit is None:
+                if not any(("u", i) in x[1] for x in r):          # schon gezaehlt: weder neu noch ignoriert
+                    ign.append(i)
+                continue
+            hit[1].discard(i)
+            hit[1].add(("u", i))
+            neu.append(i)
+    return neu, ign
+
+
+_ring = {}
+_rlock = threading.Lock()
+
+
+def _kurz(text, worte):
+    """Kurzfassung: Kopf der Nutzer-Eingabe + Ausschnitt um das erste gefundene Stichwort."""
+    t_ = " ".join(text.split())
+    kopf = t_[:120]
+    low = t_.casefold()
+    pos = min((low.find(w) for w in worte if low.find(w) >= 120), default=-1)
+    if pos < 0:
+        return t_[:KURZ_ARCHIV] + ("…" if len(t_) > KURZ_ARCHIV else "")
+    a = max(120, pos - 80)
+    return kopf + " … " + t_[a:a + KURZ_ARCHIV - 120 - 3] + "…"
+
+
+def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None, bis=None, projekt=None, now=None, voll=False):
+    """Archiv-Treffer zur Frage -> Liste (docs/MEMORY.md 15.5). qv = eingebettete Frage (float32, Laenge 1) oder None."""
+    from saga import memory, memory_archiv_embed as E
+    now = now or time.time()
+    w = A_W
+    kws = memory.keywords(text)
+    rare = selten(text)
+    worte = list(dict.fromkeys(rare + kws))
+    filt, fa = ["uid=?"], [uid]
+    if kanal:
+        filt.append("kanal=?")
+        fa.append(kanal)
+    if seit is not None:
+        filt.append("zeit >= ?")
+        fa.append(seit)
+    if bis is not None:
+        filt.append("zeit <= ?")
+        fa.append(bis)
+    if projekt:
+        filt.append("lower(projekt)=lower(?)")
+        fa.append(projekt)
+    where = " AND ".join(filt)
+    with _db() as c:
+        if not an(c, uid):
+            return None
+        cand = set()
+        hat_vek = False
+        if qv is not None and model:
+            ids, mat = E.bits(c, uid, model)
+            hat_vek = len(ids) > 0
+            cand.update(E.vorauswahl(ids, mat, qv, K_BIN))
+        tq = " || ".join(["plainto_tsquery('simple', ?)"] * len(worte))
+        if worte:
+            rows = c.execute(f"SELECT id FROM mem_archiv WHERE {where} AND tsv @@ ({tq}) ORDER BY ts_rank_cd(tsv, ({tq}), 32) DESC, id DESC "
+                             "LIMIT ?", fa + worte + worte + [K_KW]).fetchall()
+            cand.update(r[0] for r in rows)
+        if not cand:
+            return []
+        rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model "
+                         f"FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [sorted(cand)]).fetchall()
+    hl = w["half_life_days"] * 86400
+    items = []
+    for r in rows:
+        low = r[7].casefold()
+        rel = 0.0
+        if qv is not None and r[11] is not None and r[12] == model:
+            v = np.frombuffer(bytes(r[11]), dtype="<f2").astype(np.float32)
+            if len(v) == len(qv):
+                rel = max(0.0, float(v @ qv))
+        exakt = (sum(1 for x in rare if x in low) / len(rare)) if rare else 0.0
+        anteil = (sum(1 for x in kws if x in low) / len(kws)) if kws else 0.0
+        kw = max(exakt, anteil)
+        bezug = max(r[6] or 0.0, r[9] or 0.0)
+        fresh = 0.5 ** (max(0.0, now - bezug) / hl)
+        mit_vek = hat_vek or (qv is not None and r[11] is not None)
+        kw_tor = bool(rare and exakt >= 1.0) or (len(kws) >= 2 and anteil >= (w["kw_min"] if mit_vek else w["kw_min_ohne_vektor"]))
+        basis = (w["rel"] * rel + w["kw"] * kw) if mit_vek else 0.0
+        if kw_tor:
+            basis = max(basis, w["kw_allein"] * kw)
+        s = basis * (w["fresh_basis"] + (1 - w["fresh_basis"]) * fresh)
+        tor = (mit_vek and rel >= w["rel_min"]) or kw_tor
+        if tor and s >= w["score_min"]:
+            items.append((s, rel, r, {"rel": rel, "kw": kw, "fresh": fresh}))
+    items.sort(key=lambda x: (-x[0], -x[1], x[2][0]))
+    out, seen, je = [], set(), {}
+    for s, _rel, r, g in items:
+        if r[10] in seen or je.get(r[1], 0) >= JE_SITZUNG:
+            continue
+        seen.add(r[10])
+        je[r[1]] = je.get(r[1], 0) + 1
+        e = {"archiv_id": r[0], "sitzung_id": r[1], "kanal": r[2], "projekt": r[3] or None, "datum": _iso(r[6]), "nr": r[4], "teil": r[5]}
+        if voll:
+            e["text"] = r[7]
+        else:
+            e["kurz"] = _kurz(r[7], worte)
+        e.update({"score": round(s, 4), "gruende": {k: round(v, 4) for k, v in g.items()}, "archiv": True, "fremd": True})
+        if r[8]:
+            e["sensibel"] = True
+        out.append(e)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def modus_of(v, standard):
+    if v is None:
+        return standard
+    if v not in MODI:
+        raise Fail(400, t("ungültige Angabe") + " (archiv)")
+    return v
+
+
+def filter_of(a):
+    """recall: kanal/seit/bis fuer das Archiv pruefen -> (kanal, seit, bis)."""
+    kanal = a.get("kanal")
+    if kanal is not None and kanal not in KANAELE:
+        raise Fail(400, t("ungültige Angabe") + " (kanal)")
+    seit = _tag(a["seit"], "seit") if a.get("seit") is not None else None
+    bis = _tag(a["bis"], "bis", True) if a.get("bis") is not None else None
+    return kanal, seit, bis
+
+
+def braucht(res, text, w_ab=None):
+    """auto: recall hat nichts Starkes -> True (kein echter Treffer, bester score < ab, seltenes Stichwort fehlt in den Treffern)."""
+    tr = [x for x in res.get("treffer") or () if not x.get("schwach")]
+    if not tr:
+        return True
+    if max(x["score"] for x in tr) < (w_ab if w_ab is not None else A_W["ab"]):
+        return True
+    rare = selten(text)
+    if rare:
+        txt = " ".join(" ".join(str(x.get(k) or "") for k in ("titel", "kurz", "inhalt", "details")) for x in tr).casefold()
+        if any(r_ not in txt for r_ in rare):
+            return True
+    return False
+
+
+def zu_recall(uid, res, text, qv, model, modus, tok=None, limit=5, filt=(None, None, None), voll=False, count=True, now=None):
+    """Haengt die Archiv-Liste an das recall-Ergebnis (nur Feld "archiv"; treffer/hinweis bleiben unberuehrt). Nie eine
+    Ausnahme nach aussen: scheitert die Suche, fehlt das Feld (Log nur mit Typ)."""
+    if modus == "nie" or (tok is not None and getattr(tok, "roots", None) is not None):
+        return
+    if modus == "auto" and not braucht(res, text):
+        return
+    try:
+        t0 = time.perf_counter()
+        lim = AUTO_MAX if modus == "auto" else limit
+        kanal, seit, bis = filt
+        out = suche(uid, text, qv, model, lim, kanal, seit, bis, None, now, voll)
+        if out is None:
+            return
+        res["archiv"] = out
+        if "ms" in res:
+            res["ms"]["archiv"] = round((time.perf_counter() - t0) * 1000, 1)
+        if count and out:
+            _ring_push(uid, [x["archiv_id"] for x in out], now or time.time())
+    except Exception as ex:  # noqa: BLE001
+        print(f"archiv: Suche Konto {_uh(uid)}: {type(ex).__name__}", flush=True)
+
+
+def used(uid, ids, now=None):
+    """recall_used archiv: hits + 1, last_hit = jetzt (wird wieder frischer) -> {"archiv_gezaehlt", "archiv_ignoriert"}."""
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 10 or any(isinstance(i, bool) or not isinstance(i, int) or not 0 < i < 2 ** 63
+                                                                   for i in ids):
+        raise Fail(400, t("„{k}“: 1 bis {n} ganze Zahlen.", k="archiv", n=10))
+    now = now or time.time()
+    neu, ign = ring_used(uid, list(dict.fromkeys(ids)), now)
+    if neu:
+        with _db() as c, c:
+            c.execute("UPDATE mem_archiv SET hits=hits+1, last_hit=? WHERE uid=? AND id = ANY(?)", (now, uid, neu))
+    return {"archiv_gezaehlt": len(neu), "archiv_ignoriert": ign}
+
+
+# --- MCP ---------------------------------------------------------------------------------------------------------------------
+def _frame(d):
+    from saga import tools
+    return tools._data(d, "memory:archiv")
+
+
+def mcp_archiv_lesen(tok, a):
+    from saga.memory import _rate as mrate
+    mrate(tok)
+    nb = a.get("nachbarn", 0)
+    return _frame(lesen(tok.uid, a.get("id"), 0 if nb is None else nb, tok))
+
+
+def mcp_archiv_sitzungen(tok, a):
+    from saga.memory import _rate as mrate
+    mrate(tok)
+    q = {k: a[k] for k in ("seit", "bis", "kanal", "projekt", "limit") if a.get(k) is not None}
+    return _frame(sitzungen(tok.uid, q, tok))
+
+
+def mcp_archiv_loeschen(tok, a):
+    """MCP: Standard trocken (nur zaehlen); geloescht wird nur mit trocken: false."""
+    from saga.memory import _rate as mrate
+    mrate(tok)
+    b = {k: a[k] for k in ("sitzungen", "von", "bis", "kanal", "projekt", "trocken") if a.get(k) is not None}
+    b.setdefault("trocken", True)
+    return _frame(loeschen(tok.uid, b, tok))

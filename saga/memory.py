@@ -1644,13 +1644,15 @@ def _wahl(items, limit, w, quelle):
 
 
 def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, voll=False, allow_snaps=False,
-           _w=None, _ohne_dauer=False, _lesen=False, einblendung=False):
+           _w=None, _ohne_dauer=False, _lesen=False, einblendung=False, archiv="nie", archiv_filter=(None, None, None)):
     """-> dict wie docs/MEMORY.md 5 (ohne kontext). 2679: zaehlt NICHT mehr (das macht recall_used), merkt sich die Treffer
     (count) fuer Dauerbrenner und recall_used; voll=False -> Ueberschriften (kurz statt inhalt).
     2816 (nur recall_eval, docs/MEMORY.md): _w = volle Gewichte statt der des Kontos, _ohne_dauer = Dauerbrenner-Abzug mit {}
     gerechnet, _lesen = rein lesend (kein Nachholen fehlender Vektoren, kein Hintergrund-Abgleich). Ohne diese Angaben
     ist alles wie vorher. 2918: einblendung = Hook-Einblendung (nur REST, v1_recall) - schreibt statt ein_ew/abrufe_ew die
-    Zaehler hook_ew/einblendungen_ew; Ring (recall_used), Schatten, Graph-Puls und Antwort bleiben gleich."""
+    Zaehler hook_ew/einblendungen_ew; Ring (recall_used), Schatten, Graph-Puls und Antwort bleiben gleich.
+    2675: archiv = "nie" (Standard) | "auto" | "immer" - Archiv-Treffer als eigenes Feld "archiv" (saga/memory_archiv.py);
+    treffer, hinweis, Zaehler, Schatten und Graph bleiben byteweise wie ohne Archiv."""
     t0 = time.perf_counter()
     if not isinstance(text, str) or not text.strip():
         raise Fail(400, t("„text“ fehlt."))
@@ -1881,6 +1883,10 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
            "ms": {k: round(v, 1) for k, v in ms.items()}}
     if hint or is_weak:
         res["hinweis"] = hint or "schwach"
+    if archiv != "nie" and not _lesen:          # 2675: Archiv als zweite Liste (eigenes Feld, nie in treffer)
+        from saga import memory_archiv
+        memory_archiv.zu_recall(uid, res, text, qv, model if qv is not None else None, archiv, tok, limit, archiv_filter, voll,
+                                count and not snaps_in, now)
     return res
 
 
@@ -3170,7 +3176,7 @@ async def v1_recall_used(request: Request):
         return _resp(400, {"error": t("ungültige Anfrage"), "code": "bad_request"})
     try:
         _rate(tok)
-        d = await run_in_threadpool(recall_used, tok.uid, b.get("ids"), tok)
+        d = await run_in_threadpool(recall_used, tok.uid, b.get("ids"), tok, b.get("archiv"))
     except Fail as f:
         return _fail(f)
     return _resp(200, d)
@@ -3203,8 +3209,11 @@ async def v1_recall(request: Request):
     try:
         _rate(tok)
         eb = einblendung_of(b.get("einblendung"), request.headers.get("user-agent"))      # 2918: Hook-Einblendung
+        from saga import memory_archiv           # 2675: REST Standard "nie" (Hooks unveraendert)
+        am = memory_archiv.modus_of(b.get("archiv"), "nie")
+        af = memory_archiv.filter_of(b)
         d = await run_in_threadpool(recall, tok.uid, b.get("text"), b.get("projekt"), b.get("limit"), tok, None, True,
-                                    _voll(b.get("voll")), einblendung=eb)
+                                    _voll(b.get("voll")), einblendung=eb, archiv=am, archiv_filter=af)
     except Fail as f:
         return _fail(f)
     d["kontext"] = recall_context(d)
@@ -3241,7 +3250,11 @@ def mcp_recall(tok, a):
     lim = a.get("limit")
     if isinstance(lim, bool):
         raise Fail(400, t("ungültige Angabe") + " (limit)")
-    d = recall(tok.uid, a.get("text"), a.get("projekt"), lim, tok, voll=_voll(a.get("voll")), allow_snaps=True)   # nur MCP, nie Hooks/REST
+    from saga import memory_archiv               # 2675: Archiv (MCP Standard auto)
+    am = memory_archiv.modus_of(a.get("archiv"), "auto")
+    af = memory_archiv.filter_of(a)
+    d = recall(tok.uid, a.get("text"), a.get("projekt"), lim, tok, voll=_voll(a.get("voll")), allow_snaps=True,   # nur MCP, nie Hooks/REST
+               archiv=am, archiv_filter=af)
     d.pop("ms", None)
     return frame(d)
 
@@ -3263,7 +3276,7 @@ def mcp_wake(tok, a):
 
 def mcp_recall_used(tok, a):
     _rate(tok)
-    return frame(recall_used(tok.uid, a.get("ids"), tok))
+    return frame(recall_used(tok.uid, a.get("ids"), tok, a.get("archiv")))
 
 
 def mcp_shadow_report(tok, a):
@@ -3573,8 +3586,19 @@ def count_used(uid, ids, now=None):
     return set(got), n
 
 
-def recall_used(uid, ids, tok=None):
-    """recall_used (2603, docs/MEMORY.md 12.4; 2679: zaehlt jetzt auch die Abrufe, 4.3) - Schattenmodus: saga/memory_shadow.py."""
+def recall_used(uid, ids, tok=None, archiv=None):
+    """recall_used (2603, docs/MEMORY.md 12.4; 2679: zaehlt jetzt auch die Abrufe, 4.3) - Schattenmodus: saga/memory_shadow.py.
+    2675: archiv = ids von Archiv-Stuecken (eigener Ring, eigene Zaehler); ohne ids nur diese (Antwort ok + archiv_*)."""
+    if archiv is not None:
+        from saga import memory_archiv
+        memory_archiv.pruefen(tok)
+        if ids is None or ids == []:
+            return dict({"ok": True}, **memory_archiv.used(uid, archiv))
+        _ids_arg(ids)
+        da = memory_archiv.used(uid, archiv)
+        d = recall_used(uid, ids, tok)
+        d.update(da)
+        return d
     ids = _ids_arg(ids)
     _check_bound(uid, tok)
     from saga import memory_shadow
