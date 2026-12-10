@@ -1261,10 +1261,10 @@
     function commit() {
       if (!pend) return Promise.resolve(cur);
       if (sent) return Promise.resolve(sent);
-      var fd = new FormData(); fd.append('image', pend);
+      var fd = new FormData(), fl = pend; fd.append('image', fl);
       return fetch('/api/files', { method: 'POST', credentials: 'same-origin', headers: { 'X-Saga': '1' }, body: fd })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok || !d.success) throw new Error(d.error || ('HTTP ' + r.status)); return d.file.url; }); })
-        .then(function (u) { sent = u; return u; })
+        .then(function (u) { if (pend === fl) sent = u; return u; })   // waehrend des Uploads anderes Bild gewaehlt/entfernt: Adresse nicht diesem zuordnen
         .catch(function (err) { throw new Error(T('Bild nicht gespeichert: {err}', { err: err.message })); });
     }
     [pv, up, rm, file].forEach(function (x) { box.appendChild(x); });

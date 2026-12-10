@@ -148,6 +148,35 @@ const LOGO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAAFaUlEQV
       const form = p.locator('.hk-set-bookmarks .hk-cal-form'); await form.waitFor();
       const row = form.locator('.hk-bm-logo');
       ok('Bearbeiten zeigt das gesetzte Logo', await until(() => row.locator('.ic img').evaluate((i) => i.naturalWidth > 0).catch(() => false)));
+      // nur den Namen aendern: bestehendes Logo bleibt, kein Upload
+      const icon0 = nas.icon; uploads.length = 0;
+      await form.locator('label:has-text("Name") input').fill('NAS2');
+      await form.locator('button', { hasText: 'Speichern' }).click();
+      const kept = await until(async () => { const b = (await api('GET', '/api/bookmarks')).find((x) => x.id === nas.id); return b && b.name === 'NAS2' ? b : null; });
+      ok('nur Name geändert: Logo bleibt, kein Upload', kept && kept.icon === icon0 && uploads.length === 0, [kept && kept.icon, icon0, uploads.length]);
+      await p.waitForLoadState('load').catch(() => {}); await sleep(800);
+      await p.goto(BASE + '/dashboard?t=' + Date.now());
+      // waehrend des Uploads ein anderes Bild waehlen, Speichern scheitert -> naechstes Speichern laedt das neue Bild hoch
+      await p.click(`button.bm-edit[data-bm="${nas.id}"]`); await form.waitFor();
+      await row.locator('input[type=file]').setInputFiles({ name: 'alt.png', mimeType: 'image/png', buffer: LOGO });
+      let rel; const gate = new Promise((r) => { rel = r; });
+      await p.route('**/api/files', async (r) => { if (r.request().method() === 'POST') await gate; return r.continue(); });
+      let fail2 = true;
+      await p.route('**/api/bookmarks/*', (r) => { if (fail2 && r.request().method() === 'PATCH') { fail2 = false; return r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, error: 'patch kaputt' }) }); } return r.continue(); });
+      await form.locator('button', { hasText: 'Speichern' }).click();
+      await until(() => uploads.length === 1);
+      await row.locator('input[type=file]').setInputFiles({ name: 'neu.png', mimeType: 'image/png', buffer: Buffer.concat([LOGO, Buffer.from([0])]) });
+      rel();
+      await until(async () => /patch kaputt/.test(await form.locator('.hk-status').textContent()));
+      await p.unroute('**/api/files');
+      await form.locator('button', { hasText: 'Speichern' }).click();
+      const neu = await until(async () => { const b = (await api('GET', '/api/bookmarks')).find((x) => x.id === nas.id); return b && b.icon && b.icon !== icon0 && uploads.length === 2 ? b : null; });
+      await p.unroute('**/api/bookmarks/*');
+      ok('Bild während des Uploads gewechselt: nächstes Speichern lädt das neue Bild hoch', !!neu && uploads.length === 2, [uploads.length, neu && neu.icon]);
+      await p.waitForLoadState('load').catch(() => {}); await sleep(800);
+      await p.goto(BASE + '/dashboard?t=' + Date.now());
+      await p.click(`button.bm-edit[data-bm="${nas.id}"]`); await form.waitFor();
+      await until(() => row.locator('.ic img').evaluate((i) => i.naturalWidth > 0).catch(() => false));
       await row.locator('button', { hasText: 'Entfernen' }).click();
       ok('Entfernen gibt das Feld Symbol frei', !(await form.locator('label:has-text("Symbol") input').isDisabled()));
       await form.locator('button', { hasText: 'Speichern' }).click();
