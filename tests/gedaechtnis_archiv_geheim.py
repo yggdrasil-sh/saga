@@ -1,0 +1,152 @@
+"""Gedaechtnis-Archiv: Geheimnisfilter (2675, saga/memory_geheim.py, docs/MEMORY.md 15.3).
+
+Prueft: Faelle aus tests/vectors/archiv_geheim.json (synthetische Werte im echten Format, in Teilen gespeichert, damit kein
+Secret-Scanner anschlaegt) - positiv: Wert weg, Marke [GEHEIM:<art>], Umgebung bleibt; negativ: unveraendert (Git-SHA,
+UUID, Digest, Author, Zaehler, Platzhalter, Pfade, Fliesstext). Zweiter Lauf schwaerzt nichts mehr. Client
+tools/claude-code/saga_archiv.py: Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen gleich, gleiche Ausgaben. sensible_quelle
+(Dateien mit Zugangsdaten, Schluesselbund, Umgebung). Bekannte Werte: auch URL- und Base64-kodiert; bekannte_werte(uid)
+kennt auth.SECRET_FIELDS (ai_embed.api_key), Umgebungsvariablen mit verdaechtigem Namen und eigene Zugangsdaten des Kontos
+(immich_key), nicht die eines anderen Kontos. Laufzeit 200 KB < 1 s. Nichts davon im Log.
+Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_geheim.py"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import secrets
+import sys
+import time
+from urllib.parse import quote
+
+import db
+
+db.wait_ready()
+import auth  # noqa: E402
+from saga import memory_geheim as G  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CLIENT = os.path.join(HERE, "..", "tools", "claude-code", "saga_archiv.py")
+res = []
+
+
+def ok(n, c, info=""):
+    res.append(bool(c))
+    print(("OK  " if c else "FAIL"), n, "" if c else str(info)[:400], flush=True)
+
+
+def j(x):
+    return "".join(x) if isinstance(x, list) else x
+
+
+def client_modul():
+    sys.path.insert(0, os.path.dirname(CLIENT))
+    sp = importlib.util.spec_from_file_location("saga_archiv_client", CLIENT)
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def block(pfad):
+    s = open(pfad, encoding="utf-8").read()
+    a = s.index("# --- GEHEIM-ANFANG")
+    e = s.index("# --- GEHEIM-ENDE ---")
+    return s[s.index("\n", a):e]
+
+
+def main():
+    vec = json.load(open(os.path.join(HERE, "vectors", "archiv_geheim.json"), encoding="utf-8"))
+    cl = client_modul()
+    # --- Faelle -------------------------------------------------------------------------------------------------------
+    for f in vec["positiv"]:
+        txt = j(f["text"])
+        out, n = G.schwaerzen(txt)
+        weg = all(j(w) not in out for w in f["weg"])
+        marke = "[GEHEIM:" + f["art"] + "]" in out if f.get("art") else "[GEHEIM:" in out
+        bleibt = all(b in out for b in f.get("bleibt") or ())
+        ok(f"positiv: {f['name']}", weg and marke and bleibt and n >= 1, f"weg={weg} marke={marke} bleibt={bleibt} n={n}")
+        out2, n2 = G.schwaerzen(out)
+        ok(f"positiv zweiter Lauf ohne Aenderung: {f['name']}", out2 == out and n2 == 0, n2)
+        ok(f"Client gleich: {f['name']}", cl.schwaerzen(txt) == (out, n))
+    for f in vec["negativ"]:
+        out, n = G.schwaerzen(f["text"])
+        if f.get("unveraendert"):
+            ok(f"negativ unveraendert: {f['name']}", out == f["text"] and n == 0, out)
+        else:
+            ok(f"negativ: {f['name']}", out == f.get("gleich") and n == 0, out)
+        ok(f"Client gleich: {f['name']}", cl.schwaerzen(f["text"]) == (out, n))
+    ok(f"genug Faelle ({len(vec['positiv'])} positiv, {len(vec['negativ'])} negativ)", len(vec["positiv"]) >= 40 and len(vec["negativ"]) >= 15)
+    # --- Gleichheit Client/Server -----------------------------------------------------------------------------------------
+    ok("Client-Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen wie saga/memory_geheim.py",
+       block(CLIENT) == block(os.path.join(HERE, "..", "saga", "memory_geheim.py")))
+    ok("Client: gleiche Musterliste und Version", [(a, r.pattern) for a, r in cl.TOKENS] == [(a, r.pattern) for a, r in G.TOKENS]
+       and cl.GEHEIM_VERSION == G.GEHEIM_VERSION)
+    # --- sensible Quellen -----------------------------------------------------------------------------------------------
+    for s in ("cat .env", "/home/x/app/.env.production", "~/.ssh/id_ed25519", "cat ~/.config/saga/hooks.json", "less server.pem",
+              "security find-generic-password -s saga -w", "printenv", "env | sort", "cat ~/.netrc", "kubectl get secret db -o yaml",
+              "cat /srv/x/credentials.json", "op read op://vault/item/pw"):
+        ok(f"sensible Quelle: {s}", G.sensible_quelle(s) and cl.sensible_quelle(s))
+    for s in ("cat README.md", "ls -la", "git log --oneline -3", "~/.ssh/id_ed25519.pub", "python3 tools/i18n.py check",
+              "grep -n token_hash saga/apitok.py", "/srv/saga-test/env.sh", "environment.yml"):
+        ok(f"keine sensible Quelle: {s}", not G.sensible_quelle(s) and not cl.sensible_quelle(s))
+    # --- bekannte Werte -----------------------------------------------------------------------------------------------
+    w = "Bk" + secrets.token_hex(10) + "/+=&"
+    txt = f"a {w} b {quote(w, safe='')} c"
+    out, n = G.schwaerzen(txt, bekannte=(w,))
+    ok("bekannter Wert roh und URL-kodiert weg", w not in out and quote(w, safe="") not in out and out.count("[GEHEIM:bekannt]") == 2
+       and n == 2, out)
+    import base64
+    b64 = base64.b64encode(w.encode()).decode().rstrip("=")
+    out, n = G.schwaerzen("x " + b64 + " y", bekannte=(w,))
+    ok("bekannter Wert Base64-kodiert weg", b64 not in out, out)
+    out, n = G.schwaerzen("kurz abc", bekannte=("abc",))
+    ok("bekannte Werte unter 8 Zeichen bleiben (Fliesstext)", out == "kurz abc" and n == 0)
+    U, U2 = "arch-geheim-" + secrets.token_hex(3), "arch-geheim2-" + secrets.token_hex(3)
+    alt = auth.settings(fresh=True).get("ai_embed", {}).get("api_key") or ""
+    emb = "Emb" + secrets.token_hex(12)
+    imm, imm2 = "Imm" + secrets.token_hex(12), "Imx" + secrets.token_hex(12)
+    envk = "Env" + secrets.token_hex(12)
+    os.environ["ARCHIV_TEST_API_TOKEN"] = envk
+    try:
+        auth.save_setting("ai_embed", dict(auth.settings(fresh=True).get("ai_embed", {}), api_key=emb))
+        from saga.calendars import _cal_fernet
+        with db.connect() as c, c:
+            for u, k in ((U, imm), (U2, imm2)):
+                c.execute("INSERT INTO immich_key (uid, secret, name, created, base_url) VALUES (?,?,?,?,?)",
+                          (u, _cal_fernet().encrypt(k.encode()).decode(), "t", time.time(), "http://127.0.0.1:1"))
+        G.vergessen()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            bw = G.bekannte_werte(U)
+        ok("bekannte_werte: SECRET_FIELDS (ai_embed.api_key)", emb in bw)
+        ok("bekannte_werte: Umgebungsvariable mit verdaechtigem Namen", envk in bw)
+        ok("bekannte_werte: eigener Immich-Schluessel", imm in bw)
+        ok("bekannte_werte: nicht der Schluessel eines anderen Kontos", imm2 not in bw)
+        out, n = G.schwaerzen(f"curl -H 'x-immich: {imm}' und {emb}", bekannte=bw)
+        ok("bekannte Werte im Text geschwaerzt", imm not in out and emb not in out and n >= 2, out)
+        ok("nichts davon im Log", all(x not in buf.getvalue() for x in (emb, imm, envk)), buf.getvalue()[:200])
+        ok("bekannte_werte: zwischengespeichert (gleiches Tupel)", G.bekannte_werte(U) is bw)
+    finally:
+        os.environ.pop("ARCHIV_TEST_API_TOKEN", None)
+        auth.save_setting("ai_embed", dict(auth.settings(fresh=True).get("ai_embed", {}), api_key=alt), clear=("api_key",) if not alt else ())
+        with db.connect() as c, c:
+            c.execute("DELETE FROM immich_key WHERE uid IN (?, ?)", (U, U2))
+        G.vergessen()
+    # --- Laufzeit -------------------------------------------------------------------------------------------------------
+    gross = ("Zeile mit normalem Text und einem Pfad /srv/x/y.py und Zahl 12345\n" * 2500)[:200_000]
+    t0 = time.perf_counter()
+    out, n = G.schwaerzen(gross, bekannte=tuple("W" + secrets.token_hex(8) for _ in range(40)))
+    dt = time.perf_counter() - t0
+    ok(f"200 KB Text in {dt * 1000:.0f} ms (< 1000), unveraendert", dt < 1.0 and out == gross and n == 0, n)
+    for name, x in (("lange Bezeichner mit token", "x_token_y-" * 20000), ("Woerter mit token", "x_token_y- " * 20000),
+                    ("password am Stueck", "password" * 25000), ("viele key=", "key=" * 50000), ("viele a:b@", "a:b@" * 50000),
+                    ("viele Kopfzeilen", "Authorization: " * 13000), ("mysql langer Befehl", "mysql " + "x " * 99000)):
+        t0 = time.perf_counter()
+        G.schwaerzen(x[:200_000])
+        dt = time.perf_counter() - t0
+        ok(f"pathologisch ({name}) in {dt * 1000:.0f} ms (< 1000)", dt < 1.0)
+    print(f"\nArchiv-Geheimnisfilter {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    return 0 if res and all(res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

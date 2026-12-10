@@ -1,0 +1,896 @@
+{
+ "hinweis": "2675: synthetische Werte im echten Format, in Teilen gespeichert (text/weg als Liste = zusammensetzen). Keine echten Geheimnisse, Namen, Hosts oder Adressen.",
+ "positiv": [
+  {
+   "name": "GitHub classic",
+   "text": [
+    "export GH_TOKEN=",
+    "gh",
+    "p_LbFCiSd0YkjMxYTF55sevSe7LsJ8IFyWKm7u",
+    ""
+   ],
+   "weg": [
+    [
+     "gh",
+     "p_LbFCiSd0YkjMxYTF55sevSe7LsJ8IFyWKm7u"
+    ]
+   ],
+   "art": "github",
+   "bleibt": []
+  },
+  {
+   "name": "GitHub oauth im Text",
+   "text": [
+    "Token ist ",
+    "gh",
+    "o_eQ8ajUe9VZrQqHkq4ImskDQUkDsmMeN0twMp",
+    " - bitte nicht teilen"
+   ],
+   "weg": [
+    [
+     "gh",
+     "o_eQ8ajUe9VZrQqHkq4ImskDQUkDsmMeN0twMp"
+    ]
+   ],
+   "art": "github",
+   "bleibt": [
+    "bitte nicht teilen"
+   ]
+  },
+  {
+   "name": "GitHub fine-grained",
+   "text": [
+    "gh auth login --with-token <<< ",
+    "gi",
+    "thub_pat_11F77KVPWOGMYZ6MVVVU8V_ey1f0JTPnfyaBvZZnAp71k5oLNeHy24BgMD1XNiZ3slCl9Rdcd9IIhoeDTl",
+    ""
+   ],
+   "weg": [
+    [
+     "gi",
+     "thub_pat_11F77KVPWOGMYZ6MVVVU8V_ey1f0JTPnfyaBvZZnAp71k5oLNeHy24BgMD1XNiZ3slCl9Rdcd9IIhoeDTl"
+    ]
+   ],
+   "art": "github",
+   "bleibt": []
+  },
+  {
+   "name": "GitHub server",
+   "text": [
+    "GITHUB_TOKEN: ",
+    "gh",
+    "s_IBrPs7V6cpdulyoPX7oq0aBe3wGe11XtdrVX",
+    ""
+   ],
+   "weg": [
+    [
+     "gh",
+     "s_IBrPs7V6cpdulyoPX7oq0aBe3wGe11XtdrVX"
+    ]
+   ],
+   "art": "github",
+   "bleibt": []
+  },
+  {
+   "name": "Anthropic",
+   "text": [
+    "ANTHROPIC_API_KEY=",
+    "sk",
+    "-ant-api03-sPWv0JUNER8f7EHOIu6fu3iM2e0PNOK_pujYvB4Ej5Nvy6D-ulupNZ4_m0PdCf-Ws10nY1kP9YxUAfdAAA",
+    ""
+   ],
+   "weg": [
+    [
+     "sk",
+     "-ant-api03-sPWv0JUNER8f7EHOIu6fu3iM2e0PNOK_pujYvB4Ej5Nvy6D-ulupNZ4_m0PdCf-Ws10nY1kP9YxUAfdAAA"
+    ]
+   ],
+   "art": "anthropic",
+   "bleibt": []
+  },
+  {
+   "name": "OpenAI Projekt",
+   "text": [
+    "client = OpenAI(api_key=\"",
+    "sk",
+    "-proj-fXcxM09nDlqW8pdl2JxMvuHB4Vi1t_X7Nib7tzEIRjcUbkwP",
+    "\")"
+   ],
+   "weg": [
+    [
+     "sk",
+     "-proj-fXcxM09nDlqW8pdl2JxMvuHB4Vi1t_X7Nib7tzEIRjcUbkwP"
+    ]
+   ],
+   "art": "openai",
+   "bleibt": []
+  },
+  {
+   "name": "OpenAI alt",
+   "text": [
+    "Schluessel: ",
+    "sk",
+    "-CgPKgrj4npCaICFcSueT3LhZon6ckmEUyAZgVhpNdXfw8Yuo",
+    ""
+   ],
+   "weg": [
+    [
+     "sk",
+     "-CgPKgrj4npCaICFcSueT3LhZon6ckmEUyAZgVhpNdXfw8Yuo"
+    ]
+   ],
+   "art": "openai",
+   "bleibt": []
+  },
+  {
+   "name": "Slack Bot",
+   "text": [
+    "curl -d token=",
+    "xo",
+    "xb-94483984203-203673987914-bAgu6eMseedbSvrMaQJVCgmD",
+    " https://slack.example.test"
+   ],
+   "weg": [
+    [
+     "xo",
+     "xb-94483984203-203673987914-bAgu6eMseedbSvrMaQJVCgmD"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Slack App",
+   "text": [
+    "SLACK_APP=",
+    "xa",
+    "pp-1-P48UHHCV5D4-7406696766951-5ny7gwfn8a5ce2yab7kab0haf99qezh6wn9o9i199w2fvsyyqgskzvo6egmadwto",
+    ""
+   ],
+   "weg": [
+    [
+     "xa",
+     "pp-1-P48UHHCV5D4-7406696766951-5ny7gwfn8a5ce2yab7kab0haf99qezh6wn9o9i199w2fvsyyqgskzvo6egmadwto"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "AWS Zugangsschluessel",
+   "text": [
+    "aws_access_key_id = ",
+    "AK",
+    "IATT5GVOFLA2O22LTP",
+    ""
+   ],
+   "weg": [
+    [
+     "AK",
+     "IATT5GVOFLA2O22LTP"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "AWS geheimer Schluessel",
+   "text": [
+    "aws_secret_access_key = ",
+    "gE",
+    "QCM+N9/fWM5A+78gtgBcWxu+iyO+A5s9VD6vNQ",
+    ""
+   ],
+   "weg": [
+    [
+     "gE",
+     "QCM+N9/fWM5A+78gtgBcWxu+iyO+A5s9VD6vNQ"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Google API",
+   "text": [
+    "?key=",
+    "AI",
+    "zaEMNiP8MfS6a5kACS8e4sJsIHu9FfioycSy2",
+    ""
+   ],
+   "weg": [
+    [
+     "AI",
+     "zaEMNiP8MfS6a5kACS8e4sJsIHu9FfioycSy2"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "GitLab",
+   "text": [
+    "git clone https://oauth2:",
+    "gl",
+    "pat-or8kIZs47aomio24xDqw",
+    "@gitlab.example.test/x.git"
+   ],
+   "weg": [
+    [
+     "gl",
+     "pat-or8kIZs47aomio24xDqw"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Hugging Face",
+   "text": [
+    "HF_TOKEN=",
+    "hf",
+    "_jhMNklFZx0gwqBcqLhWJi4Y614JESfJ9NN",
+    ""
+   ],
+   "weg": [
+    [
+     "hf",
+     "_jhMNklFZx0gwqBcqLhWJi4Y614JESfJ9NN"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "npm",
+   "text": [
+    "//registry.npmjs.org/:_authToken=",
+    "np",
+    "m_Qf4IPOEDETfz2qsmJRPuHG2IuICpDhY5olUU",
+    ""
+   ],
+   "weg": [
+    [
+     "np",
+     "m_Qf4IPOEDETfz2qsmJRPuHG2IuICpDhY5olUU"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Stripe live",
+   "text": [
+    "stripe.api_key = '",
+    "sk",
+    "_live_ZsHyrCv3b1uZ8IO2mRKh3PBr",
+    "'"
+   ],
+   "weg": [
+    [
+     "sk",
+     "_live_ZsHyrCv3b1uZ8IO2mRKh3PBr"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "SendGrid",
+   "text": [
+    "SENDGRID=",
+    "SG",
+    ".-tGeO1KsCOBTFuXsJFo6zt.iXu6WoBzyowy3NqkXbeFzoYLogFuyHQ-i8jyzExl9sS",
+    ""
+   ],
+   "weg": [
+    [
+     "SG",
+     ".-tGeO1KsCOBTFuXsJFo6zt.iXu6WoBzyowy3NqkXbeFzoYLogFuyHQ-i8jyzExl9sS"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Telegram Bot",
+   "text": [
+    "https://api.telegram.org/bot",
+    "23",
+    "07388765:AAn4W1yfbOrb2V72gj3c0DXTLDeP20BREvE",
+    "/getMe"
+   ],
+   "weg": [
+    [
+     "23",
+     "07388765:AAn4W1yfbOrb2V72gj3c0DXTLDeP20BREvE"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "JWT",
+   "text": [
+    "id_token: ",
+    "ey",
+    "JFnxeAX9aHeHMZKKid9u0LKOG1QvxVq.eyJfejUOBAWlwMozisetaKE6EywROe2fgRtj4FCnrYsqH9SHfd33GB8Xi0rUUO9.ZGQm9BjGylPZRsDw8LJy17n2Zrb9uprIlwhz61aBqhE",
+    ""
+   ],
+   "weg": [
+    [
+     "ey",
+     "JFnxeAX9aHeHMZKKid9u0LKOG1QvxVq.eyJfejUOBAWlwMozisetaKE6EywROe2fgRtj4FCnrYsqH9SHfd33GB8Xi0rUUO9.ZGQm9BjGylPZRsDw8LJy17n2Zrb9uprIlwhz61aBqhE"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Saga API-Token",
+   "text": [
+    "SAGA_TOKEN=",
+    "sg",
+    "a_ZDWS_GLyIIVynuTtF3_HlftKMNkKtUSFwUiwFFM3is_",
+    ""
+   ],
+   "weg": [
+    [
+     "sg",
+     "a_ZDWS_GLyIIVynuTtF3_HlftKMNkKtUSFwUiwFFM3is_"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Saga OAuth-Token",
+   "text": [
+    "Bearer ",
+    "sg",
+    "o_yYCZ08crjvH08AvTXYm0CZynCxclAkREzRSq6hlwQcQ",
+    ""
+   ],
+   "weg": [
+    [
+     "sg",
+     "o_yYCZ08crjvH08AvTXYm0CZynCxclAkREzRSq6hlwQcQ"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Saga Geraet",
+   "text": [
+    "X-Device: ",
+    "hk",
+    "d_HsXpqAcwB4PkLITWODjOOzhFNNVh4Hp-6dlKA_bQSHX",
+    ""
+   ],
+   "weg": [
+    [
+     "hk",
+     "d_HsXpqAcwB4PkLITWODjOOzhFNNVh4Hp-6dlKA_bQSHX"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Saga Raumdisplay",
+   "text": [
+    "token ",
+    "sg",
+    "r_1HiQBH8I-jF5da4btivPrjRsKz71a7shIG5ob1ZJbGN",
+    ""
+   ],
+   "weg": [
+    [
+     "sg",
+     "r_1HiQBH8I-jF5da4btivPrjRsKz71a7shIG5ob1ZJbGN"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Bearer-Kopf",
+   "text": [
+    "curl -H \"Authorization: Bearer ",
+    "mV",
+    "z14BGjKAhbGLxqaj9gqyGhyFc8hlmyXuzlZA-M",
+    "\" https://api.example.test"
+   ],
+   "weg": [
+    [
+     "mV",
+     "z14BGjKAhbGLxqaj9gqyGhyFc8hlmyXuzlZA-M"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "https://api.example.test"
+   ]
+  },
+  {
+   "name": "Basic-Kopf",
+   "text": [
+    "Authorization: Basic ",
+    "dX",
+    "NlcjpwpfCn3c01wbjqXugotFwi",
+    ""
+   ],
+   "weg": [
+    [
+     "dX",
+     "NlcjpwpfCn3c01wbjqXugotFwi"
+    ]
+   ],
+   "art": "header",
+   "bleibt": []
+  },
+  {
+   "name": "Cookie",
+   "text": [
+    "Cookie: ",
+    "se",
+    "ss=0XuTXZlf4ncULp1rJv9TnXT3fV8QMnbk",
+    ""
+   ],
+   "weg": [
+    [
+     "se",
+     "ss=0XuTXZlf4ncULp1rJv9TnXT3fV8QMnbk"
+    ]
+   ],
+   "art": "header",
+   "bleibt": []
+  },
+  {
+   "name": "X-Api-Key",
+   "text": [
+    "X-Api-Key: ",
+    "TP",
+    "jHgiHRzIP5GMjRALQb8QqlvpjLEPnd",
+    ""
+   ],
+   "weg": [
+    [
+     "TP",
+     "jHgiHRzIP5GMjRALQb8QqlvpjLEPnd"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "curl -u",
+   "text": [
+    "curl -u admin:",
+    "Tr",
+    "0ub4dorJV0OTH",
+    " https://x.example.test"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0ub4dorJV0OTH"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "curl -u admin:"
+   ]
+  },
+  {
+   "name": "URL mit Passwort",
+   "text": [
+    "DATABASE_URL=postgres://saga:",
+    "pW",
+    "nNTOrkAStEik5d",
+    "@db.example.test:5432/saga"
+   ],
+   "weg": [
+    [
+     "pW",
+     "nNTOrkAStEik5d"
+    ]
+   ],
+   "art": null,
+   "bleibt": [
+    "@db.example.test:5432/saga"
+   ]
+  },
+  {
+   "name": "URL-Abfrage",
+   "text": [
+    "https://x.example.test/cb?code=1&access_token=",
+    "V3",
+    "M4b1U6ijXh6d7UjS1mIZ5TBn4Tmy",
+    "&state=2"
+   ],
+   "weg": [
+    [
+     "V3",
+     "M4b1U6ijXh6d7UjS1mIZ5TBn4Tmy"
+    ]
+   ],
+   "art": "url",
+   "bleibt": [
+    "&state=2"
+   ]
+  },
+  {
+   "name": "password=",
+   "text": [
+    "mysql_connect password=",
+    "Hu",
+    "nter2glhyq",
+    " host=db"
+   ],
+   "weg": [
+    [
+     "Hu",
+     "nter2glhyq"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    " host=db"
+   ]
+  },
+  {
+   "name": "PASSWORD:",
+   "text": [
+    "PASSWORD: ",
+    "So",
+    "mmer2026JbjV",
+    ""
+   ],
+   "weg": [
+    [
+     "So",
+     "mmer2026JbjV"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "JSON password",
+   "text": [
+    "{\"user\": \"x\", \"password\": \"",
+    "Pa",
+    "55q6N5ya3NSm",
+    "\"}"
+   ],
+   "weg": [
+    [
+     "Pa",
+     "55q6N5ya3NSm"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "\"user\": \"x\""
+   ]
+  },
+  {
+   "name": "YAML secret",
+   "text": [
+    "client_secret: ",
+    "gn",
+    "4fQ5am97uzMcAcpuq4oYV6",
+    ""
+   ],
+   "weg": [
+    [
+     "gn",
+     "4fQ5am97uzMcAcpuq4oYV6"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Passwort deutsch",
+   "text": [
+    "Das Passwort: ",
+    "Ku",
+    "ckuckn8qIk",
+    ""
+   ],
+   "weg": [
+    [
+     "Ku",
+     "ckuckn8qIk"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "--password",
+   "text": [
+    "pg_dump --password ",
+    "Xy",
+    "izLCKncwMoGt",
+    " saga"
+   ],
+   "weg": [
+    [
+     "Xy",
+     "izLCKncwMoGt"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "sshpass",
+   "text": [
+    "sshpass -p ",
+    "Ge",
+    "he1m7kA3WO",
+    " ssh root@host.example.test"
+   ],
+   "weg": [
+    [
+     "Ge",
+     "he1m7kA3WO"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "mysql -p",
+   "text": [
+    "mysql -u root -p",
+    "Ge",
+    "hxjDJrb70JE",
+    " saga"
+   ],
+   "weg": [
+    [
+     "Ge",
+     "hxjDJrb70JE"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "export SECRET",
+   "text": [
+    "export SECRET_KEY=",
+    "df",
+    "c12d170a8042ad29b6890b8aa142b7bbfe7685f3f81b65b9ef370e14edb7c3",
+    ""
+   ],
+   "weg": [
+    [
+     "df",
+     "c12d170a8042ad29b6890b8aa142b7bbfe7685f3f81b65b9ef370e14edb7c3"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Hex 64 ohne Kontext",
+   "text": [
+    "Schluessel ",
+    "dd",
+    "c6cab8c1a4ec99bcf064cd448bedd3aa69480765dd2d37dccd4e1d399052e0",
+    ""
+   ],
+   "weg": [
+    [
+     "dd",
+     "c6cab8c1a4ec99bcf064cd448bedd3aa69480765dd2d37dccd4e1d399052e0"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "Zufallsfolge",
+   "text": [
+    "wert ",
+    "Ls",
+    "o0kZPu3igKlKIAsgZGiZaj8EC50auQcDEijTwJAPxC",
+    ""
+   ],
+   "weg": [
+    [
+     "Ls",
+     "o0kZPu3igKlKIAsgZGiZaj8EC50auQcDEijTwJAPxC"
+    ]
+   ],
+   "art": "entropie",
+   "bleibt": []
+  },
+  {
+   "name": "PEM RSA",
+   "text": [
+    "-----BEGIN RSA PRI",
+    "VATE KEY-----\nsnHCVT1O1P+lhN+KMWl53Io6ftDtv37qndeMr5Jb5ehEpMAZ7Glg1ySIJYOPO6vQ\n+I5WpH8WBrXYXWuKVVELkgQl4FTWRJweRSOXqIz6dUDKzMomDLf8QOYAOJDpraPL\n-----END RSA PRIVATE KEY-----\nweiter"
+   ],
+   "weg": [
+    [
+     "MII"
+    ],
+    [
+     "PRIVATE",
+     " KEY-----\n"
+    ]
+   ],
+   "art": "schluessel",
+   "bleibt": [
+    "weiter"
+   ]
+  },
+  {
+   "name": "OpenSSH abgeschnitten",
+   "text": [
+    "Ausgabe:\n-----BEGIN OPENSSH PRI",
+    "VATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\nWqN1bcBFLdu4iIaFVbrwoji3OfatcsGHatWw1QnlW87E2qAEbdK6MPfE0s5bgQDwQTUALr"
+   ],
+   "weg": [
+    [
+     "b3Blbn",
+     "NzaC1rZXktdjE"
+    ]
+   ],
+   "art": "schluessel",
+   "bleibt": [
+    "Ausgabe:"
+   ]
+  },
+  {
+   "name": "EC-Schluessel",
+   "text": [
+    "-----BEGIN EC PRI",
+    "VATE KEY-----\nBcFYujQJtcUdzfYOHCrkogalZk0pqVALoVk5Vf4T7cEUBEBoeSGqG5bDaUtgsdlE\n-----END EC PRIVATE KEY-----"
+   ],
+   "weg": [
+    [
+     "PRI",
+     "VATE"
+    ]
+   ],
+   "art": "schluessel",
+   "bleibt": []
+  },
+  {
+   "name": "age",
+   "text": [
+    "AGE-SECRET",
+    "-KEY-1HYORY3LY3CVKLLX0YBV7FKDEQJIJK5ED7IU1DIMN9EVR24WD49V6AJ3V9M"
+   ],
+   "weg": [
+    [
+     "AGE-SECRET",
+     "-KEY-1"
+    ]
+   ],
+   "art": "schluessel",
+   "bleibt": []
+  },
+  {
+   "name": ".env-Block",
+   "text": [
+    "APP_NAME=saga\nAPP_PORT=8080\nAPP_SIGNING=",
+    "Ffo90FbZbQkvgfEcI7OqWgOIM1VM",
+    "\nAPP_DEBUG=false\n"
+   ],
+   "weg": [
+    [
+     "Ff",
+     "o90FbZbQkvgfEcI7OqWgOIM1VM"
+    ]
+   ],
+   "art": "env",
+   "bleibt": [
+    "APP_NAME=saga",
+    "APP_PORT=8080",
+    "APP_DEBUG=false"
+   ]
+  }
+ ],
+ "negativ": [
+  {
+   "name": "Git-SHA",
+   "text": "commit 1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a",
+   "unveraendert": true
+  },
+  {
+   "name": "Git kurz",
+   "text": "HEAD is now at e126f2c6 Test",
+   "unveraendert": true
+  },
+  {
+   "name": "UUID",
+   "text": "Sitzung 6f1c2a1e-1b2c-4d5e-8f90-123456789abc",
+   "unveraendert": true
+  },
+  {
+   "name": "sha256-Digest",
+   "text": "image@sha256:abababababababababababababababababababababababababababababababab",
+   "unveraendert": true
+  },
+  {
+   "name": "Author",
+   "text": "Author: Test Person <test@example.test>",
+   "unveraendert": true
+  },
+  {
+   "name": "Wort password ohne Wert",
+   "text": "Bitte das password-Feld leer lassen, dann bleibt das alte.",
+   "unveraendert": true
+  },
+  {
+   "name": "Zaehler tokens",
+   "text": "input_tokens: 1234, output_tokens: 56",
+   "unveraendert": true
+  },
+  {
+   "name": "Platzhalter",
+   "text": "PASSWORD=${DB_PASSWORD}\nAPI_KEY=<dein-schluessel>\nTOKEN=***",
+   "unveraendert": true
+  },
+  {
+   "name": "Pfad",
+   "text": "/srv/saga-test/wt/archiv-2675/tests/gedaechtnis_archiv_geheim.py",
+   "unveraendert": true
+  },
+  {
+   "name": "Fliesstext",
+   "text": "Die Migration 57 legt drei Tabellen an; recall bleibt unveraendert.",
+   "unveraendert": true
+  },
+  {
+   "name": "Adresse ohne Passwort",
+   "text": "https://saga.example.test:8443/api/v1/memory/recall",
+   "unveraendert": true
+  },
+  {
+   "name": "Bezeichner",
+   "text": "def test_gedaechtnis_archiv_loeschen_nach_zeitraum(): pass",
+   "unveraendert": true
+  },
+  {
+   "name": "Tabelle",
+   "text": "| Spalte | Typ |\n|---|---|\n| token_hash | TEXT |",
+   "unveraendert": true
+  },
+  {
+   "name": "Funktionsname mit token",
+   "text": "apitok.TOKEN_RE und _tok_hash pruefen",
+   "unveraendert": true
+  },
+  {
+   "name": "Zahlen",
+   "text": "Port 55432, PID 12345, 9001+10*slot",
+   "unveraendert": true
+  },
+  {
+   "name": "JSON ohne Geheimnis",
+   "text": "{\"titel\": \"Archiv\", \"limit\": 5}",
+   "unveraendert": true
+  },
+  {
+   "name": "Hex 40 Kontext",
+   "text": "sha1: cccccccccccccccccccccccccccccccccccccccc",
+   "unveraendert": true
+  },
+  {
+   "name": "Base64 Bild",
+   "text": "data:image/png;base64,iVBORw0KGgoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "unveraendert": false,
+   "gleich": "[Daten]"
+  }
+ ]
+}
