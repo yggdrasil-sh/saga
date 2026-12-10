@@ -1,0 +1,200 @@
+"""Gedaechtnis-Archiv: Client-Zerleger (2675, tools/claude-code/saga_archiv.py, docs/MEMORY.md 15.2).
+
+Nur synthetische Sitzungen (hier erzeugt, Format wie Claude-Code-JSONL, Inhalte erfunden). Prueft: Austauschpaare (Nutzer-
+Eingabe + Antwort, Werkzeugaufrufe, Ausgaben bis zur naechsten Eingabe), uebersprungen werden thinking, isSidechain, isMeta,
+attachment, api-request-blob, data-flow-records, system und reine Huellen (system-reminder, task-notification); lange
+Ausgaben auf Kopf und Ende; Ausgaben der Gedaechtnis-Werkzeuge nur als Vermerk; sensible Quellen (.env) ganz ersetzt;
+Geheimnisse im Befehl geschwaerzt; Anfragen geteilt (Paare, Bytes); datei(): Koerper (kanal, sitzung, projekt aus
+hooks.json, zweig, client), Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
+ohne Inhalte in der Ausgabe; hook: nur Hauptsitzungen unter ~/.claude/projects, ungueltig -> sofort exit 0; nur
+Standardbibliothek. Kein Server noetig.
+Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_zerlegen.py"""
+import ast
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CDIR = os.path.join(HERE, "..", "tools", "claude-code")
+CLIENT = os.path.join(CDIR, "saga_archiv.py")
+res = []
+SID = "0f0e0d0c-0000-4000-8000-00000000a001"
+GEHEIM = "ghp_" + "Q7r2" * 9
+
+
+def ok(n, c, info=""):
+    res.append(bool(c))
+    print(("OK  " if c else "FAIL"), n, "" if c else str(info)[:400], flush=True)
+
+
+def modul():
+    sys.path.insert(0, CDIR)
+    sp = importlib.util.spec_from_file_location("saga_archiv_t", CLIENT)
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def ts(i):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(1796000000 + i * 60)) + ".000Z"
+
+
+def L(typ, i, **kw):
+    d = {"type": typ, "sessionId": SID, "uuid": f"u-{i}", "timestamp": ts(i), "cwd": "/arbeit/beispiel/projekt-a",
+         "gitBranch": "main", "isSidechain": False}
+    d.update(kw)
+    return json.dumps(d, ensure_ascii=False)
+
+
+def U(i, content, **kw):
+    return L("user", i, message={"role": "user", "content": content}, **kw)
+
+
+def A(i, blocks, **kw):
+    return L("assistant", i, message={"role": "assistant", "content": blocks}, **kw)
+
+
+def sitzung():
+    lang = "\n".join(f"Ausgabezeile {k:03d} vom Testlauf" for k in range(1, 201))
+    return [
+        json.dumps({"type": "permission-mode", "sessionId": SID, "permissionMode": "default"}),
+        U(0, "<system-reminder>\nNur Systemtext fuer das Modell\n</system-reminder>"),
+        U(1, "Wie viele Tabellen legt die Migration an?"),
+        A(2, [{"type": "thinking", "thinking": "GEDANKE-NICHT-ARCHIVIEREN", "signature": "x"},
+              {"type": "text", "text": "Ich schaue nach."},
+              {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": f"export GH_TOKEN={GEHEIM} && grep -c CREATE db.py"}}]),
+        U(3, [{"type": "tool_result", "tool_use_id": "t1", "content": lang}]),
+        A(4, [{"type": "tool_use", "id": "t2", "name": "Read", "input": {"file_path": "/arbeit/beispiel/projekt-a/.env"}}]),
+        U(5, [{"type": "tool_result", "tool_use_id": "t2", "content": "DB_PASSWORD=ENV-INHALT-GEHEIM\n"}]),
+        A(6, [{"type": "tool_use", "id": "t3", "name": "mcp__saga__recall", "input": {"text": "Migration"}}]),
+        U(7, [{"type": "tool_result", "tool_use_id": "t3", "content": [{"type": "text", "text": "ERINNERUNG-ECHO Inhalt"}]}]),
+        A(8, [{"type": "text", "text": "Drei Tabellen."}]),
+        L("attachment", 9, attachment={"type": "hook", "content": "ANHANG-INHALT"}),
+        L("api-request-blob", 10, message={"content": [{"type": "text", "text": "BLOB-INHALT"}]}),
+        L("data-flow-records", 11, records=["FLUSS-INHALT"]),
+        L("system", 12, content="SYSTEM-INHALT"),
+        U(13, "Meta-Zeile", isMeta=True),
+        A(14, [{"type": "text", "text": "SUBAGENT-INHALT"}], isSidechain=True),
+        U(15, "<task-notification>\n<task-id>abc</task-id>\n<status>completed</status>\n</task-notification>"),
+        U(16, [{"type": "text", "text": "<system-reminder>\nx\n</system-reminder>\nUnd wie heisst die dritte?"}]),
+        A(17, [{"type": "tool_use", "id": "t4", "name": "Edit", "input": {"file_path": "db.py", "old_string": "alt", "new_string": "neu"}},
+               {"type": "tool_use", "id": "t5", "name": "Grep", "input": {"pattern": "mem_archiv", "path": "saga"}}]),
+        U(18, [{"type": "tool_result", "tool_use_id": "t4", "content": "ok"},
+               {"type": "tool_result", "tool_use_id": "t5", "is_error": True, "content": [{"type": "image", "source": {}}]}]),
+        A(19, [{"type": "text", "text": "mem_archiv_sperre."}]),
+        "kein json {",
+    ]
+
+
+def main():
+    cl = modul()
+    import saga_hooks
+    tmp = tempfile.mkdtemp(prefix="archiv-zerl-")
+    cl.STAND, cl.LOG = os.path.join(tmp, "stand.json"), os.path.join(tmp, "archiv.log")
+    cl.PROJEKTE = os.path.join(tmp, "projects")
+    saga_hooks.CONFIG = os.path.join(tmp, "hooks.json")
+    with open(saga_hooks.CONFIG, "w") as f:
+        json.dump({"url": "http://127.0.0.1:9", "projects": {"/arbeit/beispiel": "Beispiel"}}, f)
+    meta, paare = cl.zerlegen(sitzung())
+    alles = json.dumps(paare, ensure_ascii=False)
+    ok("Meta: Sitzung, Ordner, Zweig", meta["sitzung"] == SID and meta["cwd"] == "/arbeit/beispiel/projekt-a" and meta["zweig"] == "main", meta)
+    ok("zwei Austauschpaare (Huellen, Meta, Sub-Agent beginnen keins)", len(paare) == 2, [p["bloecke"][0] for p in paare])
+    p1, p2 = paare[0], paare[1]
+    ok("Paar 1 beginnt mit der Nutzer-Eingabe", p1["bloecke"][0] == {"art": "nutzer", "text": "Wie viele Tabellen legt die Migration an?"})
+    ok("Paar 2: Huelle vor der Eingabe entfernt", p2["bloecke"][0] == {"art": "nutzer", "text": "Und wie heisst die dritte?"}, p2["bloecke"][0])
+    ok("Reihenfolge und Zeit", p1["nr"] < p2["nr"] and p1["zeit"] < p2["zeit"] and abs(p1["zeit"] - (1796000000 + 60)) < 1)
+    for s in ("GEDANKE-NICHT-ARCHIVIEREN", "ANHANG-INHALT", "BLOB-INHALT", "FLUSS-INHALT", "SYSTEM-INHALT", "Meta-Zeile",
+              "SUBAGENT-INHALT", "Nur Systemtext", "task-id"):
+        ok(f"uebersprungen: {s}", s not in alles)
+    arten = [b["art"] for b in p1["bloecke"]]
+    ok("Paar 1: nutzer, text, werkzeug, ergebnis, werkzeug, ergebnis, werkzeug, ergebnis, text",
+       arten == ["nutzer", "text", "werkzeug", "ergebnis", "werkzeug", "ergebnis", "werkzeug", "ergebnis", "text"], arten)
+    bash = p1["bloecke"][2]
+    ok("Werkzeug mit Name, Befehl, Geheimnis geschwaerzt", bash.get("name") == "Bash" and GEHEIM not in bash["text"]
+       and "[GEHEIM:github]" in bash["text"] and "grep -c CREATE db.py" in bash["text"], bash)
+    aus = p1["bloecke"][3]["text"]
+    ok("lange Ausgabe: Kopf, Vermerk, Ende; Mitte weg", "Ausgabezeile 001" in aus and "Ausgabezeile 200" in aus and "gekürzt" in aus
+       and "Ausgabezeile 100" not in aus and len(aus) <= cl.VOR["ergebnis"] + 80, len(aus))
+    ok(".env gelesen -> Ausgabe ganz ersetzt", p1["bloecke"][5]["text"] == "[GEHEIM:datei]" and "ENV-INHALT" not in alles)
+    ok("recall-Ausgabe nur als Vermerk", p1["bloecke"][7]["text"] == cl.ECHO_TEXT and "ERINNERUNG-ECHO" not in alles)
+    ok("Schwaerzungen gezaehlt", meta["geschwaerzt"] >= 2, meta["geschwaerzt"])
+    a2 = {b.get("name"): b["text"] for b in p2["bloecke"] if b["art"] == "werkzeug"}
+    ok("Edit und Grep als kurzer Text", a2.get("Edit") == "db.py\n- alt\n+ neu" and a2.get("Grep") == "mem_archiv saga", a2)
+    erg = [b["text"] for b in p2["bloecke"] if b["art"] == "ergebnis"]
+    ok("Fehler-Ausgabe mit Bild", erg == ["ok", "Fehler: [Bild]"], erg)
+    ok("ist_echo", cl.ist_echo("mcp__saga__wake") and cl.ist_echo("mcp__anderer__recall") and not cl.ist_echo("mcp__saga__get_page")
+       and not cl.ist_echo("recall"))
+    # --- kopf_ende, stapel ----------------------------------------------------------------------------------------------------
+    s = "x" * 10000
+    k = cl.kopf_ende(s, 1000)
+    ok("kopf_ende ohne Zeilen: Zeichengrenzen", len(k) < 1100 and k.startswith("x" * 600) and "gekürzt" in k, len(k))
+    ok("kopf_ende kurz: unveraendert", cl.kopf_ende("abc", 10) == "abc")
+    viele = [{"nr": i, "zeit": 1.0, "bloecke": [{"art": "nutzer", "text": "a"}]} for i in range(450)]
+    st = cl.stapel(viele)
+    ok("stapel: hoechstens 200 Paare je Anfrage", [len(x) for x in st] == [200, 200, 50])
+    dick = [{"nr": i, "zeit": 1.0, "bloecke": [{"art": "text", "text": "y" * 40000}]} for i in range(80)]
+    st = cl.stapel(dick)
+    ok("stapel: unter 1,5 MB je Anfrage", len(st) >= 3 and all(len(json.dumps(x).encode()) <= cl.BATCH_BYTES for x in st), [len(x) for x in st])
+    # --- datei(), Stand, trocken --------------------------------------------------------------------------------------------
+    pdir = os.path.join(cl.PROJEKTE, "-arbeit-beispiel-projekt-a")
+    os.makedirs(os.path.join(pdir, SID, "subagents"))
+    pfad = os.path.join(pdir, SID + ".jsonl")
+    with open(pfad, "w") as f:
+        f.write("\n".join(sitzung()) + "\n")
+    gesendet = []
+
+    def sender(b):
+        gesendet.append(b)
+        return {"ok": True}
+    z = cl.datei(pfad, sender=sender)
+    ok("datei: ein Koerper mit kanal, sitzung, projekt (hooks.json), zweig, client",
+       len(gesendet) == 1 and gesendet[0]["kanal"] == "claude-code" and gesendet[0]["sitzung"] == SID and gesendet[0]["projekt"] == "Beispiel"
+       and gesendet[0]["zweig"] == "main" and gesendet[0]["client"] == cl.CLIENT and len(gesendet[0]["paare"]) == 2, gesendet[:1] and
+       {k: v for k, v in gesendet[0].items() if k != "paare"})
+    ok("datei: Zahlen", z.get("paare") == 2 and z.get("antworten") == 1, z)
+    gesendet.clear()
+    z = cl.datei(pfad, sender=sender)
+    ok("datei unveraendert: nichts gesendet", z == {"datei": "unveraendert"} and not gesendet, z)
+    with open(pfad, "a") as f:
+        f.write(U(30, "Dritte Frage zum Archiv") + "\n" + A(31, [{"type": "text", "text": "Antwort drei"}]) + "\n")
+    z = cl.datei(pfad, sender=sender)
+    nrs = [p["nr"] for p in gesendet[0]["paare"]] if gesendet else []
+    ok("datei gewachsen: letztes Paar erneut + neues", nrs == [p2["nr"], p2["nr"] + 1], nrs)
+    gesendet.clear()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = cl.main(["datei", pfad, "--trocken"])
+    out = buf.getvalue()
+    d = json.loads(out)
+    ok("--trocken: nichts gesendet, nur Zahlen", rc == 0 and not gesendet and d.get("paare") == 3 and set(d) <= {"paare", "bloecke", "zeichen", "geschwaerzt"}
+       and "Tabellen" not in out, out)
+    ok("Log ohne Inhalte", not os.path.exists(cl.LOG) or "Tabellen" not in open(cl.LOG).read())
+    # --- hook-Pfade -----------------------------------------------------------------------------------------------------------
+    sub = os.path.join(pdir, SID, "subagents", "agent-1.jsonl")
+    open(sub, "w").close()
+    ok("hook: Hauptsitzung erlaubt", cl._pfad_ok(pfad))
+    ok("hook: Sub-Agent, anderer Ort, keine .jsonl abgelehnt", not cl._pfad_ok(sub) and not cl._pfad_ok("/tmp/x.jsonl")
+       and not cl._pfad_ok(pfad[:-6] + ".txt") and not cl._pfad_ok(None) and not cl._pfad_ok(os.path.join(cl.PROJEKTE, "..", "x.jsonl")))
+    e = {k: v for k, v in os.environ.items() if not k.startswith("SAGA_")}
+    e.update(HOME=tmp, PATH="/usr/bin:/bin")
+    t0 = time.monotonic()
+    p = subprocess.run([sys.executable, "-I", CLIENT, "hook"], input=json.dumps({"transcript_path": "/etc/passwd"}), capture_output=True,
+                       text=True, timeout=20, env=e)
+    ok("hook mit ungueltigem Pfad: exit 0, keine Ausgabe, schnell", p.returncode == 0 and not p.stdout and time.monotonic() - t0 < 5, (p.returncode, p.stdout, p.stderr))
+    src = open(CLIENT).read()
+    mods = {n.names[0].name.split(".")[0] for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Import)}
+    mods |= {n.module.split(".")[0] for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom) and n.module}
+    ok("nur Standardbibliothek (+ saga_hooks)", mods - {"saga_hooks"} <= set(sys.stdlib_module_names), mods - set(sys.stdlib_module_names))
+    ok("richtet keinen Hook ein (schreibt nie settings.json)", "settings.json" not in src.replace("~/.claude/settings", ""))
+    print(f"\nArchiv-Zerleger {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    return 0 if res and all(res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
