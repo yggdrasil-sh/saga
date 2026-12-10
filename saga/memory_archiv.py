@@ -653,6 +653,25 @@ def _kurz(text, worte):
     return kopf + " … " + t_[a:a + KURZ_ARCHIV - 120 - 3] + "…"
 
 
+def bewerten(text, rel, rare, kws, bezug, now, mit_vek, w=None):
+    """Ein Stueck zur Frage bewerten (docs/MEMORY.md 15.5; auch tools/evals/archiv_kalibrieren.py) -> (Treffer?, score, gruende).
+    rel = Kosinus (None ohne Vektor), rare/kws = selten()/memory.keywords() der Frage, bezug = spaetester von Zeit und Abruf."""
+    w = w or A_W
+    low = text.casefold()
+    rel = max(0.0, rel or 0.0)
+    exakt = (sum(1 for x in rare if x in low) / len(rare)) if rare else 0.0
+    anteil = (sum(1 for x in kws if x in low) / len(kws)) if kws else 0.0
+    kw = max(exakt, anteil)
+    fresh = 0.5 ** (max(0.0, now - (bezug or 0.0)) / (w["half_life_days"] * 86400))
+    kw_tor = bool(rare and exakt >= 1.0) or (len(kws) >= 2 and anteil >= (w["kw_min"] if mit_vek else w["kw_min_ohne_vektor"]))
+    basis = (w["rel"] * rel + w["kw"] * kw) if mit_vek else 0.0
+    if kw_tor:
+        basis = max(basis, w["kw_allein"] * kw)
+    s = basis * (w["fresh_basis"] + (1 - w["fresh_basis"]) * fresh)
+    tor = ((mit_vek and rel >= w["rel_min"]) or kw_tor) and s >= w["score_min"]
+    return tor, s, {"rel": rel, "kw": kw, "fresh": fresh}
+
+
 def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None, bis=None, projekt=None, now=None, voll=False):
     """Archiv-Treffer zur Frage -> Liste (docs/MEMORY.md 15.5). qv = eingebettete Frage (float32, Laenge 1) oder None."""
     from saga import memory, memory_archiv_embed as E
@@ -693,29 +712,16 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
             return []
         rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model "
                          f"FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [sorted(cand)]).fetchall()
-    hl = w["half_life_days"] * 86400
     items = []
     for r in rows:
-        low = r[7].casefold()
-        rel = 0.0
+        rel = None
         if qv is not None and r[11] is not None and r[12] == model:
             v = np.frombuffer(bytes(r[11]), dtype="<f2").astype(np.float32)
             if len(v) == len(qv):
-                rel = max(0.0, float(v @ qv))
-        exakt = (sum(1 for x in rare if x in low) / len(rare)) if rare else 0.0
-        anteil = (sum(1 for x in kws if x in low) / len(kws)) if kws else 0.0
-        kw = max(exakt, anteil)
-        bezug = max(r[6] or 0.0, r[9] or 0.0)
-        fresh = 0.5 ** (max(0.0, now - bezug) / hl)
-        mit_vek = hat_vek or (qv is not None and r[11] is not None)
-        kw_tor = bool(rare and exakt >= 1.0) or (len(kws) >= 2 and anteil >= (w["kw_min"] if mit_vek else w["kw_min_ohne_vektor"]))
-        basis = (w["rel"] * rel + w["kw"] * kw) if mit_vek else 0.0
-        if kw_tor:
-            basis = max(basis, w["kw_allein"] * kw)
-        s = basis * (w["fresh_basis"] + (1 - w["fresh_basis"]) * fresh)
-        tor = (mit_vek and rel >= w["rel_min"]) or kw_tor
-        if tor and s >= w["score_min"]:
-            items.append((s, rel, r, {"rel": rel, "kw": kw, "fresh": fresh}))
+                rel = float(v @ qv)
+        tor, s, g = bewerten(r[7], rel, rare, kws, max(r[6] or 0.0, r[9] or 0.0), now, hat_vek or rel is not None, w)
+        if tor:
+            items.append((s, g["rel"], r, g))
     items.sort(key=lambda x: (-x[0], -x[1], x[2][0]))
     out, seen, je = [], set(), {}
     for s, _rel, r, g in items:
