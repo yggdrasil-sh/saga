@@ -571,10 +571,10 @@ async def v1_lesen(request: Request, aid: str):
     try:
         from saga.memory import _rate as mrate
         mrate(tok)
-        if not aid.isdigit() or len(aid) > 18:
+        if not (aid.isascii() and aid.isdigit()) or len(aid) > 18:      # isascii: "²".isdigit() ist True, int("²") scheitert
             raise Fail(404, t("Archiv-Stück nicht gefunden."), "not_found")
         nb = request.query_params.get("nachbarn", "0")
-        if not nb.isdigit():
+        if not (nb.isascii() and nb.isdigit()) or len(nb) > 3:
             raise Fail(400, t("ungültige Angabe") + " (nachbarn)")
         d = await run_in_threadpool(lesen, tok.uid, int(aid), int(nb), tok)
     except Fail as f:

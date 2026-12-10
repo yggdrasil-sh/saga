@@ -262,7 +262,8 @@ def p_lesen():
     ok("Lesen mit Nachbarn: Paar 0 davor, Paar 2 danach, archiv/fremd markiert",
        st == 200 and d["nr"] == 1 and [x["nr"] for x in d["vorher"]] == [0] and [x["nr"] for x in d["nachher"]] == [2]
        and d["archiv"] is True and d["fremd"] is True and "Nachtrag" in d["text"], d)
-    for p_ in (f"/api/v1/memory/archiv/{mid}?nachbarn=9", "/api/v1/memory/archiv/abc", "/api/v1/memory/archiv/999999999"):
+    for p_ in (f"/api/v1/memory/archiv/{mid}?nachbarn=9", "/api/v1/memory/archiv/abc", "/api/v1/memory/archiv/999999999",
+               "/api/v1/memory/archiv/%C2%B2", f"/api/v1/memory/archiv/{mid}?nachbarn=%C2%B2"):    # Pruefer: "²" ist isdigit, kein int
         st, d = req("GET", p_, bearer=S["ta"])
         ok(f"Lesen ungueltig/fehlend ({p_.rsplit('/', 1)[1]}) -> 400/404", st in (400, 404), (st, d))
 
