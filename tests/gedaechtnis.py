@@ -618,8 +618,9 @@ def part_http():
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, bearer=tm)
     names = [x["name"] for x in d["result"]["tools"]]
     ok("MCP tools/list mit memory: Gedaechtnis-Werkzeuge am Ende (2581: recall, remember; 2601/2603: nap, wake, recall_used, "
-       "shadow_report; 2816: recall_eval)", st == 200
-       and names[-7:] == ["recall", "remember", "nap", "wake", "recall_used", "shadow_report", "recall_eval"], names)
+       "shadow_report; 2816: recall_eval; 2675: danach archiv_*)", st == 200
+       and names[-10:] == ["recall", "remember", "nap", "wake", "recall_used", "shadow_report", "recall_eval", "archiv_lesen",
+                           "archiv_sitzungen", "archiv_loeschen"], names)
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, bearer=t2)
     ok("MCP tools/list ohne memory: keine Gedaechtnis-Werkzeuge", "recall" not in [x["name"] for x in d["result"]["tools"]])
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "recall", "arguments":
@@ -1318,7 +1319,7 @@ def part_kollegin_cli_schema():
        "Bereich memory, nicht destruktiv, Ziel memory, am Ende der Liste",
        all((tools.get(n).klass, tools.get(n).undo) == want[n] and tools.get(n).scope == "memory" and not tools.get(n).destructive
            and tools.get(n).refs({}) == ["memory"] for n in MEM_TOOLS)
-       and [x.name for x in tools.for_mcp()][-7:] == list(MEM_TOOLS) and "memory" not in apitok.JOB_SCOPES)
+       and [x.name for x in tools.for_mcp()][-10:-3] == list(MEM_TOOLS) and "memory" not in apitok.JOB_SCOPES)   # 2675: danach archiv_*
     ok("Schema >= 44 mit Migration 44, Tabellen mem_vec, mem_link, mem_trace, mem_link_log", db.SCHEMA_VERSION >= 44 and 44 in db.MIGRATIONS
        and all(pg(f"SELECT to_regclass('public.{t}') IS NOT NULL")[0][0] for t in ("mem_vec", "mem_link", "mem_trace", "mem_link_log")))
     p = subprocess.run([sys.executable, "run.py", "gedaechtnis", "einbetten", "--konto", A], capture_output=True, text=True, timeout=120,

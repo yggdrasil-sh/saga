@@ -83,7 +83,8 @@ KOLLEGIN = {"search_pages", "get_page", "list_databases", "get_database_schema",
             "list_calendars", "list_events", "create_page", "append_to_page", "update_page_title", "set_checkbox", "create_row",
             "update_row", "create_task", "complete_task", "create_event"}
 OLD_DESTRUCTIVE = {"replace_page_content", "update_block", "trash_page", "update_event", "delete_event", "update_widget",
-                   "update_button", "update_row", "update_database_schema"}
+                   "update_button", "update_row", "update_database_schema",
+                   "archiv_loeschen"}        # 2675: Archiv loeschen (nur Bereich memory, nie Kollegin)
 
 
 def part_registry():
