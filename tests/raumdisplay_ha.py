@@ -626,6 +626,7 @@ def run():
     licht_raum_3368()
     licht_raum_3369()
     nicht_verfuegbar_3381()
+    medien_nicht_verfuegbar_3401()
     tor_pruefer_zusatz()
 
     # --- Pinning ---
@@ -1304,6 +1305,82 @@ def nicht_verfuegbar_3381():
         reset_states()
         with connect() as c, c:
             c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3381'", (A,))
+
+
+def medien_nicht_verfuegbar_3401():
+    """3401: Medien- und Music-Assistant-Aktionen an einen nicht verfuegbaren Player (Zustand unavailable; HA ueberspringt ihn beim
+    Dienstaufruf still und antwortet 200 []) melden nie Erfolg. Diese Wege gehen NICHT ueber SagaHa.aktion, sondern mit eigenem
+    POST an /api/services: medien_befehl (Knopf, Sprache, Ducking), musik_spielen (Sprache), bibliothek_spielen (Bibliothek am
+    Display). Jeder liest vorher den Zustand: unavailable/unknown -> nicht_gefunden, KEIN POST, HA ueberspringt nichts. Dazu die
+    Ebene darueber (Satz an die Person, Antwort des Knopfs) und ein Gegenstueck mit verfuegbarem Player (POST geht raus)."""
+    from saga import raum, raum_ha, raum_ki, raum_medien
+    ha = raum_ha.SagaHa()
+    did, _ = raum.anlegen(A, "Musik-3401", "Musik3401")
+    bits = (raum_ha.MF_PAUSE | raum_ha.MF_VOLUME_SET | raum_ha.MF_PLAY_MEDIA | raum_ha.MF_SHUFFLE_SET | raum_ha.MF_ENQUEUE
+            | raum_ha.MF_PLAY | raum_ha.MF_NEXT)
+    spieler = {"media_player.m3401_weg": ("Weg", "unavailable"), "media_player.m3401_unbek": ("Unbekannt", "unknown"),
+               "media_player.m3401_da": ("Da", "paused")}
+    for e, (n, z) in spieler.items():
+        STATES[e] = st(e, z, friendly_name=n, supported_features=bits, volume_level=0.4)
+    liste = [{"name": n, "entity_id": e, "dienste": ["media_player.media_pause"]} for e, (n, _z) in spieler.items()]
+    s_, d2_, _ = fg_put(A, did, {"ha_aktionen": liste})
+    ok("3401 Freigaben gespeichert", s_ == 200 and len(d2_.get("ha_aktionen") or []) == len(liste), (s_, d2_))
+    ha_orig = raum_ki.HA
+    raum_ki.HA = ha
+
+    def dev():
+        with connect() as c:
+            r = c.execute("SELECT name, raum FROM raum_device WHERE id=?", (did,)).fetchone()
+        return {"uid": A, "id": did, "art": "display", "name": r[0], "raum": r[1], "einstellungen": einst_of(did), "kann": frozenset({"ha"})}
+
+    def ein(eid):
+        return {"entity_id": eid, "name": spieler[eid][0]}
+
+    def lauf(fn, *a, **kw):
+        n0, u0 = len(CALLS), len(UEBERSPRUNGEN)
+        r = fn(*a, **kw)
+        return r, len(services(n0)), UEBERSPRUNGEN[u0:]
+
+    play = [{"was": "play", "uri": "library://track/1", "art": "track", "enqueue": "replace"}]
+    mischen = [{"was": "shuffle", "an": False}] + play
+    try:
+        for eid in ("media_player.m3401_weg", "media_player.m3401_unbek"):
+            e = ein(eid)
+            faelle = [("medien_befehl pausieren", lambda: ha.medien_befehl(A, e, "pausieren")),
+                      ("medien_befehl lautstaerke", lambda: ha.medien_befehl(A, e, "lautstaerke", wert=0.3)),
+                      ("medien_befehl pegel (Ducking)", lambda: ha.medien_befehl(A, e, "pegel", pegel=0.2)),
+                      ("medien_befehl pegel zurueck (wiederher)", lambda: ha.medien_befehl(A, e, "pegel", pegel=0.2, wiederher=True)),
+                      ("musik_spielen play", lambda: ha.musik_spielen(A, e, play)),
+                      ("musik_spielen shuffle+play", lambda: ha.musik_spielen(A, e, mischen)),
+                      ("bibliothek_spielen", lambda: ha.bibliothek_spielen(A, e, "library://track/1", "track", "play")),
+                      ("bibliothek_lesen browse", lambda: ha.bibliothek_lesen(A, e, "browse_media", {}))]
+            for name, f in faelle:
+                r, sv, ueb = lauf(f)
+                ok(f"3401 {eid.rsplit('_', 1)[1]} {name}: nicht_gefunden, kein POST, nichts uebersprungen ({r.get('grund')})",
+                   r.get("ok") is False and r.get("grund") == "nicht_gefunden" and sv == 0 and not ueb, (r, sv, ueb))
+        # Ebene darueber: Satz bzw. Antwort an die Person ist ein Fehler, nie eine Erfolgsmeldung
+        d_ = dev()
+        p = next(x for x in raum_ki.medien_spieler(d_) if x["entity_id"] == "media_player.m3401_weg")
+        r, sv, ueb = lauf(de, raum_medien._fertig, d_, p, "pausieren", time.monotonic() + 20)
+        ok(f"3401 Sprache/Knopf-Ebene _fertig: Fehler, kein POST ({r})", r.get("status") == "fehler" and "fehler" in r and sv == 0 and not ueb, (r, sv, ueb))
+        r, sv, ueb = lauf(de, raum_medien.befehl, d_, p["id"], {"befehl": "pausieren"})
+        b = json.loads(r.body) if hasattr(r, "body") else r
+        ok(f"3401 Knopf (raum_medien.befehl): 502, kein ok, kein POST ({getattr(r, 'status_code', r)})",
+           getattr(r, "status_code", 0) == 502 and "ok" not in b and sv == 0 and not ueb, (getattr(r, "status_code", r), b, sv, ueb))
+        # Gegenstueck: verfuegbarer Player -> POST geht raus, Erfolg
+        e = ein("media_player.m3401_da")
+        for name, f, n_soll in (("medien_befehl pausieren", lambda: ha.medien_befehl(A, e, "pausieren"), 1),
+                                ("musik_spielen shuffle+play", lambda: ha.musik_spielen(A, e, mischen), 2),
+                                ("bibliothek_spielen", lambda: ha.bibliothek_spielen(A, e, "library://track/1", "track", "play"), 1)):
+            r, sv, ueb = lauf(f)
+            ok(f"3401 verfuegbarer Player {name}: ok, {n_soll} POST", r.get("ok") is True and sv == n_soll and not ueb, (r, sv, ueb))
+        ok("3401 Saetze: nicht_gefunden ist ein Fehlersatz (kein Erfolg)",
+           de(raum_ki.ha_fehlertext, "nicht_gefunden") == "Das Gerät gibt es in Home Assistant nicht mehr.")
+    finally:
+        raum_ki.HA = ha_orig
+        reset_states()
+        with connect() as c, c:
+            c.execute("DELETE FROM raum_device WHERE uid=? AND name LIKE '%-3401'", (A,))
 
 
 def licht_raum_3369():
