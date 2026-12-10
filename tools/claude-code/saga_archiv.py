@@ -1002,19 +1002,47 @@ def _abgelehnt(ex):
     return isinstance(ex, urllib.error.HTTPError) and ex.code in (400, 413, 422)
 
 
-def _senden(sender, body0, teil, weg):
-    """Eine Anfrage senden -> Liste der Antworten. Lehnt der Server sie ab, einzeln nachsenden; ein einzeln abgelehntes Paar
-    wird uebersprungen (Nr. in weg), statt die ganze Datei bei jedem Lauf scheitern zu lassen. Andere Fehler (Netz, 5xx,
-    Anmeldung) gehen weiter nach oben: der Stand bleibt, der naechste Lauf versucht es erneut."""
+RATE_WARTEN_MAX = 60                 # Sekunden: hoechstens so lange auf Retry-After warten (Server: 30 Uploads je Minute)
+_schlafen = time.sleep               # Tests ersetzen das
+
+
+def _warten(ex):
+    """429: Retry-After (Sekunden) lesen, auf 1..RATE_WARTEN_MAX begrenzt; fehlt die Angabe, RATE_WARTEN_MAX."""
     try:
-        return [sender(dict(body0, paare=teil))]
+        w = float((getattr(ex, "headers", None) or {}).get("Retry-After") or RATE_WARTEN_MAX)
+    except (TypeError, ValueError):
+        w = RATE_WARTEN_MAX
+    return min(RATE_WARTEN_MAX, max(1.0, w))
+
+
+def _einmal(sender, body):
+    """Eine Anfrage; bei 429 einmal warten (Retry-After) und wiederholen. Ein zweites 429 geht nach oben (Stand bleibt)."""
+    import urllib.error
+    try:
+        return sender(body)
+    except urllib.error.HTTPError as ex:
+        if ex.code != 429:
+            raise
+        _schlafen(_warten(ex))
+        return sender(body)
+
+
+def _senden(sender, body0, teil, weg):
+    """Eine Anfrage senden -> Liste der Antworten. Lehnt der Server sie ab (400/413/422), den Stapel halbieren und beide
+    Haelften senden (rekursiv: bei einem abgelehnten Paar unter 200 etwa 2*log2(n) Anfragen statt n - das Ratenlimit von 30
+    je Minute haelt); ein einzeln abgelehntes Paar wird uebersprungen (Nr. in weg), statt die ganze Datei bei jedem Lauf
+    scheitern zu lassen. Andere Fehler (Netz, 5xx, Anmeldung, zweites 429) gehen nach oben: der Stand bleibt, der naechste
+    Lauf versucht es erneut."""
+    try:
+        return [_einmal(sender, dict(body0, paare=teil))]
     except Exception as ex:  # noqa: BLE001
         if not _abgelehnt(ex):
             raise
         if len(teil) == 1:
             weg.append(teil[0]["nr"])
             return []
-        return [a for p in teil for a in _senden(sender, body0, [p], weg)]
+        h = len(teil) // 2
+        return _senden(sender, body0, teil[:h], weg) + _senden(sender, body0, teil[h:], weg)
 
 
 def datei(pfad, trocken=False, stand=None, sender=None):
@@ -1116,7 +1144,8 @@ def hook():
         pass
     try:
         z = datei(p)
-        log(f"hook: {z.get('paare', 0)} Paare, {z.get('geschwaerzt', 0)} geschwaerzt")
+        log(f"hook: {z.get('paare', 0)} Paare, {z.get('geschwaerzt', 0)} geschwaerzt, {z.get('uebersprungen', 0)} uebersprungen, "
+            f"{z.get('ausgelassen', 0)} Bloecke ausgelassen")
     except Exception as ex:  # noqa: BLE001
         log(f"hook: {type(ex).__name__}")
     os._exit(0)

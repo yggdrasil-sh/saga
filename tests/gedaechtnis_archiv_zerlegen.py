@@ -7,7 +7,7 @@ Ausgaben auf Kopf und Ende; Ausgaben der Gedaechtnis-Werkzeuge nur als Vermerk; 
 Geheimnisse im Befehl geschwaerzt; Anfragen geteilt (Paare, Bytes); datei(): Koerper (kanal, sitzung, projekt aus
 hooks.json, zweig, client), Umleitung/tee in Passwortdateien, grosse einzeilige Ausgaben (grob
 kuerzen, dann filtern), Bloecke unter der Grenze des Servers, Groesse wie gesendet (UTF-8), Bloecke und Bytes je Paar
-begrenzt, abgelehnte Paare uebersprungen, Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
+begrenzt, abgelehnte Paare uebersprungen (Stapel halbieren, Ratenlimit mit Retry-After), Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
 ohne Inhalte in der Ausgabe; hook: nur Hauptsitzungen unter ~/.claude/projects, ungueltig -> sofort exit 0; nur
 Standardbibliothek. Kein Server noetig.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_zerlegen.py"""
@@ -239,6 +239,56 @@ def pruefung_runde4(cl, tmp):
     except urllib.error.HTTPError as ex:
         fehler = ex
     ok("Runde 4: 503 (voruebergehend) -> Fehler, Stand bleibt", fehler is not None and fehler.code == 503 and not stand)
+    # Runde 5: 60 Paare, eines abgelehnt, Ratenlimit 30/min wie der Server: halbieren statt einzeln, 429 einmal abwarten
+    pfad = os.path.join(tmp, "rate.jsonl")
+    with open(pfad, "w") as f:
+        f.write("\n".join(U(2 * i, f"Frage {i}") + "\n" + A(2 * i + 1, [{"type": "text", "text": f"Antwort {i}"}]) for i in range(60)) + "\n")
+    uhr = [0.0]
+    geschlafen = []
+
+    class Server:
+        def __init__(self, erst429=0):
+            self.t, self.abgelegt, self.anfragen, self.erst429 = [], set(), 0, erst429
+
+        def __call__(self, b):
+            self.anfragen += 1
+            self.t = [x for x in self.t if uhr[0] - x < 60]
+            if self.erst429 > 0 or len(self.t) >= 30:
+                self.erst429 -= 1
+                raise urllib.error.HTTPError("http://x", 429, "rate", {"Retry-After": "7"}, None)
+            self.t.append(uhr[0])
+            if any(p["nr"] == 45 for p in b["paare"]):
+                raise urllib.error.HTTPError("http://x", 400, "bad", {}, None)
+            self.abgelegt.update(p["nr"] for p in b["paare"])
+            return {"neu": len(b["paare"])}
+
+    def schlafen(sek):
+        geschlafen.append(sek)
+        uhr[0] += sek
+    alt = cl._schlafen
+    cl._schlafen = schlafen
+    try:
+        srv, stand = Server(erst429=1), {}
+        z = cl.datei(pfad, stand=stand, sender=srv)
+        ok("Runde 5: 60 Paare, eines abgelehnt, Ratenlimit 30/min -> Stand gespeichert, genau 1 uebersprungen, 59 abgelegt, "
+           "einmal Retry-After (7 s) abgewartet, wenige Anfragen (halbieren)",
+           z.get("uebersprungen") == 1 and os.path.realpath(pfad) in stand and len(srv.abgelegt) == 59 and geschlafen == [7.0]
+           and srv.anfragen <= 16, (z, len(srv.abgelegt), geschlafen, srv.anfragen))
+        srv, stand = Server(erst429=2), {}
+        try:
+            cl.datei(pfad, stand=stand, sender=srv)
+            fehler = None
+        except urllib.error.HTTPError as ex:
+            fehler = ex
+        ok("Runde 5: zweites 429 hintereinander -> Fehler, Stand bleibt", fehler is not None and fehler.code == 429 and not stand)
+        ok("Runde 5: Retry-After begrenzt (fehlt -> 60 s, 3600 -> 60 s, 0 -> 1 s)",
+           cl._warten(urllib.error.HTTPError("u", 429, "r", {}, None)) == 60
+           and cl._warten(urllib.error.HTTPError("u", 429, "r", {"Retry-After": "3600"}, None)) == 60
+           and cl._warten(urllib.error.HTTPError("u", 429, "r", {"Retry-After": "0"}, None)) == 1)
+    finally:
+        cl._schlafen = alt
+    src = open(cl.__file__, encoding="utf-8").read()
+    ok("Runde 5: Hook-Logzeile nennt uebersprungen und ausgelassen", "uebersprungen, " in src and "Bloecke ausgelassen" in src)
 
 
 def main():
