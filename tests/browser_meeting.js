@@ -20,6 +20,7 @@
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path'), os = require('os');
+const { MEDIEN_ARGS } = require('./lib/medien');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_USER2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
 const SHOTS = E.SHOTS || '', PFX = E.SHOT_PREFIX || 'meet-web-';
@@ -46,7 +47,7 @@ const BROWSERS = [];
 async function session(user, pass, name, vp) {
   const origin = new URL(BASE).origin;
   const br = await chromium.launch({ ...(E.CHROME ? { executablePath: E.CHROME } : { channel: E.PW_CHANNEL || 'chrome' }), headless: true,
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin, '--autoplay-policy=no-user-gesture-required'] });
+    args: [...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin, '--autoplay-policy=no-user-gesture-required'] });
   BROWSERS.push(br);
   const ctx = await br.newContext({ viewport: vp || { width: 1280, height: 800 }, locale: 'de-DE', colorScheme: 'dark' });
   await ctx.grantPermissions(['camera', 'microphone'], { origin: BASE });

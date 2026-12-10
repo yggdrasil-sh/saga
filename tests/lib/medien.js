@@ -1,10 +1,18 @@
 // Bugs-DB 3384: Medien im Testbrowser (Chromium von Playwright, ohne Tonkarte).
 //
-//   const { haengerDump } = require('./lib/medien');
+//   const { MEDIEN_ARGS, haengerDump } = require('./lib/medien');
+//   chromium.launch({ ..., args: [...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin, ...] });
 //   await haengerDump(browser, dir, 'name');     // nur Linux: Threads aller Browser-Prozesse (+ gdb, falls vorhanden)
 'use strict';
 const fs = require('fs'), path = require('path');
 const { execFileSync } = require('child_process');
+
+// Kamera und Mikrofon aus der Fake-Quelle von Chromium ohne Rueckfrage, Ton-Ausgabe ohne Geraet: --disable-audio-output
+// laesst den Ton-Dienst den FakeAudioManager nehmen (kein PulseAudio/ALSA/PipeWire). Ohne den Schalter versucht er auf dem
+// Testrechner PulseAudio, faellt auf ALSA zurueck (Standardgeraet = PipeWire-Plugin ohne Server, "PcmOpen ... Host is down")
+// und blieb in ~3 % der Laeufe ganz haengen: getUserMedia kam im ganzen Browser nicht mehr zurueck, der Anruf startete nie.
+// AudioContext, <audio>, WebRTC-Ton und --use-file-for-fake-audio-capture laufen unveraendert (Takt aus der Fake-Ausgabe).
+const MEDIEN_ARGS = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-audio-output'];
 
 // Zustand aller Prozesse des Browsers in eine Datei schreiben (Prozessart, je Thread Name/wchan/Systemaufruf, bei gdb die
 // Stapel des Ton-Dienstes und des Browser-Prozesses) - zeigt, worin getUserMedia haengt. Gibt den Dateipfad zurueck.
@@ -38,4 +46,4 @@ async function haengerDump(browser, dir, name) {
   } catch (e) { return 'dump: ' + e; }
 }
 
-module.exports = { haengerDump };
+module.exports = { MEDIEN_ARGS, haengerDump };

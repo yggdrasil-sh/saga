@@ -5,7 +5,7 @@
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path'), os = require('os');
-const { haengerDump } = require('./lib/medien');
+const { MEDIEN_ARGS, haengerDump } = require('./lib/medien');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS || !E.SAGA_USER2 || !E.SAGA_PASS2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
 const SHOTS = E.SHOTS || '';
@@ -95,7 +95,7 @@ const diagB = q => q.evaluate(async () => {
 (async () => {
   const origin = new URL(BASE).origin;
   const browser = await chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
-    args: [...(E.CHROME_LOG ? ['--enable-logging=stderr', '--v=0'] : []), '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin,
+    args: [...(E.CHROME_LOG ? ['--enable-logging=stderr', '--v=0'] : []), ...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin,
            '--autoplay-policy=no-user-gesture-required'] });
   BROWSER = browser;
   const U1 = E.SAGA_USER, U2 = E.SAGA_USER2, N = +(E.RUNDEN || 6);
