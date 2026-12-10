@@ -1203,19 +1203,31 @@
     box.appendChild(f);
     // Abschnitte darueber laden nach -> erst danach zum Formular scrollen
     setTimeout(function () { f.scrollIntoView({ block: 'center' }); (b ? nm : url).focus({ preventScroll: true }); }, 350);   // neu: erstes Feld (Adresse), bearbeiten: Name
-    cc.addEventListener('click', function () { box.textContent = ''; });
+    if (bmForm.dispose) bmForm.dispose();                     // vorheriges Formular (Vorschau-Adresse freigeben)
+    bmForm.dispose = lg.dispose;
+    cc.addEventListener('click', function () { lg.dispose(); box.textContent = ''; });
+    var saving = false;
+    // 3402: Das Logo geht erst hier hoch (nicht schon beim Auswaehlen): sonst bleibt bei Abbrechen/Ersetzen/Entfernen
+    // jede Datei unbenutzt im Konto. Hochladen scheitert -> nichts gespeichert, Formular bleibt; Hochladen ok, Speichern
+    // scheitert -> lg.commit() merkt sich die Adresse und laedt beim naechsten Mal nicht erneut hoch.
     function save() {
-      if (lg.busy()) { status(st, T('Logo wird noch hochgeladen …'), ''); return; }
-      var data = { name: nm.value.trim(), url: url.value.trim(), icon: lg.value() || ic.value.trim(), category: cat.value.trim() };
-      (b ? api('PATCH', '/api/bookmarks/' + b.id, data) : api('POST', '/api/bookmarks', data))
-        .then(function () { box.textContent = ''; HK.toast(b ? T('Lesezeichen gespeichert') : T('Lesezeichen hinzugefügt')); done(); })
-        .catch(function (err) { status(st, err.message, 'err'); });
+      if (saving) return;
+      saving = true; sv.disabled = true;
+      if (lg.pending()) status(st, T('Lade Bild hoch …'), '');
+      lg.commit().then(function (logoUrl) {
+        var data = { name: nm.value.trim(), url: url.value.trim(), icon: logoUrl || ic.value.trim(), category: cat.value.trim() };
+        return (b ? api('PATCH', '/api/bookmarks/' + b.id, data) : api('POST', '/api/bookmarks', data))
+          .then(function () { lg.dispose(); box.textContent = ''; HK.toast(b ? T('Lesezeichen gespeichert') : T('Lesezeichen hinzugefügt')); done(); });
+      }).catch(function (err) { status(st, err.message, 'err'); })
+        .then(function () { saving = false; sv.disabled = false; });
     }
     sv.addEventListener('click', save);
     f.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); save(); } });   // Enter auf Knoepfen: deren Aktion
   }
-  // 2.6 (Bugs-DB 1530): Zeile "Logo" im Formular - Bild hochladen (/api/files, Feld image: nur PNG/JPEG/GIF/WebP wie
-  // ueberall in Saga), Vorschau, Ersetzen, Entfernen. Gesetztes Logo sperrt das Feld Symbol (das Logo gewinnt).
+  // 2.6 (Bugs-DB 1530): Zeile "Logo" im Formular - Bild waehlen (nur PNG/JPEG/GIF/WebP wie ueberall in Saga), Vorschau,
+  // Ersetzen, Entfernen. Gesetztes Logo sperrt das Feld Symbol (das Logo gewinnt).
+  // 3402: Die gewaehlte Datei bleibt bis zum Speichern im Browser (Vorschau ueber URL.createObjectURL); hochgeladen wird
+  // erst in commit() beim Speichern des Formulars.
   var LOGO_MAX = 2 * 1024 * 1024, LOGO_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
   function bmLogo(cur, sym) {
     var row = el('div', 'hk-field hk-bm-logo'), lab = el('span', null, T('Logo')), box = el('div', 'hk-bm-logo-box');
@@ -1223,33 +1235,41 @@
     var pv = el('span', 'ic has-img'), up = el('button', 'btn'), rm = el('button', 'btn', T('Entfernen')), hint = el('span', 'hk-hint hk-bm-logo-hint');
     var file = el('input'); file.type = 'file'; file.accept = LOGO_TYPES.join(','); file.hidden = true;
     up.type = rm.type = 'button'; rm.setAttribute('aria-label', T('Logo entfernen'));
-    var symPh = sym.placeholder, busy = false;
+    var symPh = sym.placeholder;
+    var pend = null, pendUrl = '', sent = '';          // gewaehlte Datei, ihre Vorschau-Adresse, Adresse nach erfolgreichem Upload
+    function drop() { if (pendUrl) URL.revokeObjectURL(pendUrl); pend = null; pendUrl = ''; sent = ''; }
+    function has() { return !!(pend || cur); }
     function show() {
       pv.textContent = '';
-      if (cur) { var img = el('img'); img.alt = T('Logo'); img.src = cur + '?w=160'; pv.appendChild(img); }
-      pv.hidden = rm.hidden = !cur;
-      up.textContent = cur ? T('Ersetzen …') : T('Bild hochladen …');
-      up.setAttribute('aria-label', cur ? T('Logo ersetzen') : T('Logo hochladen'));
-      hint.textContent = busy ? T('Lade Bild hoch …') : T('PNG, JPEG, GIF oder WebP, höchstens {n} MB', { n: LOGO_MAX / 1048576 });
-      sym.disabled = !!cur; sym.placeholder = cur ? T('eigenes Logo gesetzt') : symPh;
-      if (cur) sym.value = '';
+      if (has()) { var img = el('img'); img.alt = T('Logo'); img.src = pend ? pendUrl : cur + '?w=160'; pv.appendChild(img); }
+      pv.hidden = rm.hidden = !has();
+      up.textContent = has() ? T('Ersetzen …') : T('Bild hochladen …');
+      up.setAttribute('aria-label', has() ? T('Logo ersetzen') : T('Logo hochladen'));
+      hint.textContent = T('PNG, JPEG, GIF oder WebP, höchstens {n} MB', { n: LOGO_MAX / 1048576 });
+      sym.disabled = has(); sym.placeholder = has() ? T('eigenes Logo gesetzt') : symPh;
+      if (has()) sym.value = '';
     }
     up.addEventListener('click', function () { file.value = ''; file.click(); });
-    rm.addEventListener('click', function () { cur = ''; show(); up.focus(); });
+    rm.addEventListener('click', function () { drop(); cur = ''; show(); up.focus(); });
     file.addEventListener('change', function () {
       var fl = file.files && file.files[0]; if (!fl) return;
       if (LOGO_TYPES.indexOf(fl.type) < 0) { HK.toast(T('Logo: nur ein eigenes hochgeladenes Bild (PNG, JPEG, GIF oder WebP).')); return; }
       if (fl.size > LOGO_MAX) { HK.toast(T('Logo zu groß (max. {n} MB).', { n: LOGO_MAX / 1048576 })); return; }
-      var fd = new FormData(); fd.append('image', fl); busy = true; show();
-      fetch('/api/files', { method: 'POST', credentials: 'same-origin', headers: { 'X-Saga': '1' }, body: fd })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok || !d.success) throw new Error(d.error || ('HTTP ' + r.status)); return d.file.url; }); })
-        .then(function (u) { cur = u; })
-        .catch(function (err) { HK.toast(T('Bild nicht gespeichert: {err}', { err: err.message })); })
-        .then(function () { busy = false; show(); });
+      drop(); pend = fl; pendUrl = URL.createObjectURL(fl); show();
     });
+    // Adresse des Logos fuer das Speichern: gewaehlte Datei erst jetzt hochladen (einmal, Adresse merken), sonst das bestehende
+    function commit() {
+      if (!pend) return Promise.resolve(cur);
+      if (sent) return Promise.resolve(sent);
+      var fd = new FormData(); fd.append('image', pend);
+      return fetch('/api/files', { method: 'POST', credentials: 'same-origin', headers: { 'X-Saga': '1' }, body: fd })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok || !d.success) throw new Error(d.error || ('HTTP ' + r.status)); return d.file.url; }); })
+        .then(function (u) { sent = u; return u; })
+        .catch(function (err) { throw new Error(T('Bild nicht gespeichert: {err}', { err: err.message })); });
+    }
     [pv, up, rm, file].forEach(function (x) { box.appendChild(x); });
     box.appendChild(hint); row.appendChild(lab); row.appendChild(box); show();
-    return { row: row, value: function () { return cur; }, busy: function () { return busy; } };
+    return { row: row, commit: commit, pending: function () { return !!pend && !sent; }, dispose: drop };
   }
   bmLogo.n = 0;
   // Einzelnes Lesezeichen direkt vom Dashboard aus bearbeiten/anlegen (✎ an der Kachel, "+ Lesezeichen")

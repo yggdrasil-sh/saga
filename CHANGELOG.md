@@ -1176,6 +1176,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Web-Lesezeichen: Logo wird erst beim Speichern hochgeladen (3402):** Bisher ging das gewählte Bild schon beim Auswählen
+  auf den Server; „Abbrechen“, „Ersetzen“ oder „Entfernen“ ließen jede Datei unbenutzt im Konto zurück. Jetzt bleibt die Auswahl bis
+  zum Speichern im Browser (Vorschau von dort), hochgeladen wird erst beim Speichern, und zwar genau einmal. Scheitert der Upload,
+  wird nichts gespeichert, der Fehler steht im Formular und die Auswahl bleibt; scheitert danach nur das Speichern, lädt der nächste
+  Versuch nicht erneut hoch. Bestehende Logos verhalten sich wie bisher. Test: `tests/lesezeichen_logo_web.js`.
 - **Aktion an ein nicht verfügbares Gerät meldet keinen Erfolg mehr (3381):** Home Assistant überspringt Geräte mit dem Zustand
   „unavailable“ beim Dienstaufruf still und antwortet trotzdem mit Erfolg. Bisher sagten der Schnellweg mit genanntem Gerät („Mach
   die Stehlampe aus“), das KI-Werkzeug und der Display-Knopf dann „ist aus“ bzw. „Erledigt“ und legten eine Rückgängig-Karte an.
