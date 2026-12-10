@@ -529,7 +529,7 @@ def _schwaerzen(text, bekannte):
     def satz(m):              # "Passwort ist ..." - nicht bei "ist falsch", "is the same" usw. (erstes Wort nach Artikel)
         v = m.group("v")
         w_ = [x.casefold().strip(".,;:!?") for x in v.split()[:2]]
-        if _nur_marken(v) or _ist_platzhalter(v) or v.split()[0] in _YAML_ZEICHEN or (w_ and (w_[0] in _KEIN_WERT - _ARTIKEL or (
+        if _nur_marken(v) or _ist_platzhalter(v) or _nur_marken(v.split()[0]) or v.split()[0] in _YAML_ZEICHEN or (w_ and (w_[0] in _KEIN_WERT - _ARTIKEL or (
                 w_[0] in _ARTIKEL and (len(w_) < 2 or w_[1] in _KEIN_WERT)))):
             return m.group(0)
         # mit Woertern dazwischen oder "Schluessel": nur, wenn der Wert nach Geheimnis aussieht ("the password reset flow
