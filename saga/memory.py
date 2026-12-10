@@ -1239,10 +1239,14 @@ def start():
     _thread[0] = th
     th.start()
     schedule_all(delay=20)               # Bestand nach dem Start abgleichen (Modell/Texte geaendert, CLI)
+    from saga import memory_archiv_embed  # 2675: Archiv einbetten (Hintergrund, Stapel mit Pause)
+    memory_archiv_embed.start()
 
 
 def stop():
     _stop.set()
+    from saga import memory_archiv_embed  # 2675
+    memory_archiv_embed.stop()
     with _cv:
         _cv.notify_all()
     th = _thread[0]
