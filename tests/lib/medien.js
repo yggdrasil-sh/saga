@@ -2,7 +2,7 @@
 //
 //   const { MEDIEN_ARGS, haengerDump } = require('./lib/medien');
 //   chromium.launch({ ..., args: [...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin, ...] });
-//   await haengerDump(browser, dir, 'name');     // nur Linux: Threads aller Browser-Prozesse (+ gdb, falls vorhanden)
+//   await haengerDump(dir, 'name');              // nur Linux: Threads aller Browser-Prozesse (+ gdb, falls vorhanden)
 'use strict';
 const fs = require('fs'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -16,24 +16,26 @@ const MEDIEN_ARGS = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-me
 
 // Zustand aller Prozesse des Browsers in eine Datei schreiben (Prozessart, je Thread Name/wchan/Systemaufruf, bei gdb die
 // Stapel des Ton-Dienstes und des Browser-Prozesses) - zeigt, worin getUserMedia haengt. Gibt den Dateipfad zurueck.
-async function haengerDump(browser, dir, name) {
+async function haengerDump(dir, name) {
   try {
-    const proc = browser.process && browser.process(); if (!proc || process.platform !== 'linux' || !dir) return '';
+    // Playwright startet Chromium als Kind dieses Node-Prozesses (Browser hat kein process()): alle Nachfahren nehmen
+    if (process.platform !== 'linux' || !dir) return '';
     const ppid = {}; for (const d of fs.readdirSync('/proc')) if (/^\d+$/.test(d)) {
       try { const s = fs.readFileSync('/proc/' + d + '/stat', 'utf8'); ppid[d] = s.slice(s.lastIndexOf(')') + 2).split(' ')[1]; } catch (e) { /* weg */ }
     }
-    const all = [String(proc.pid)]; for (let i = 0; i < all.length; i++) for (const [c, p] of Object.entries(ppid)) if (p === all[i]) all.push(c);
+    const all = [String(process.pid)]; for (let i = 0; i < all.length; i++) for (const [c, p] of Object.entries(ppid)) if (p === all[i]) all.push(c);
     const rd = f => { try { return fs.readFileSync(f, 'utf8').trim(); } catch (e) { return '?'; } };
     const out = ['env DBUS_SESSION_BUS_ADDRESS=' + (process.env.DBUS_SESSION_BUS_ADDRESS || '-') + ' XDG_RUNTIME_DIR=' + (process.env.XDG_RUNTIME_DIR || '-'),
       'mounts: ' + rd('/proc/self/mounts').split('\n').filter(l => /\/run\/user|fuse/.test(l)).join(' | ')], gdbFor = [];
     for (const pid of all) {
-      const cmd = rd('/proc/' + pid + '/cmdline').split('\0'), typ = (cmd.find(a => a.startsWith('--type=')) || '--type=browser').slice(7),
-        sub = (cmd.find(a => a.startsWith('--utility-sub-type=')) || '').slice(19);
-      out.push('== ' + pid + ' ' + typ + (sub ? ' ' + sub : '') + ' ' + path.basename(cmd[0] || '?'));
+      // Chromium schreibt seinen Prozesstitel um (Schalter mit Leerzeichen statt NUL getrennt)
+      const cmd = rd('/proc/' + pid + '/cmdline').replace(/\0/g, ' '), isChrome = /chrom/i.test(cmd) && pid !== String(process.pid),
+        typ = isChrome ? ((cmd.match(/--type=(\S+)/) || [])[1] || 'browser') : 'kein-chrome', sub = (cmd.match(/--utility-sub-type=(\S+)/) || [])[1] || '';
+      out.push('== ' + pid + ' ' + typ + (sub ? ' ' + sub : '') + ' ' + cmd.slice(0, 80));
       let tasks = []; try { tasks = fs.readdirSync('/proc/' + pid + '/task'); } catch (e) { /* weg */ }
       for (const t of tasks) out.push('  ' + t + ' ' + rd(`/proc/${pid}/task/${t}/comm`).padEnd(16) + ' wchan=' + rd(`/proc/${pid}/task/${t}/wchan`) +
         ' sys=' + rd(`/proc/${pid}/task/${t}/syscall`).split(' ')[0]);
-      if (typ === 'browser' || /audio/i.test(sub)) gdbFor.push(pid);
+      if (isChrome && (typ === 'browser' || /audio/i.test(sub))) gdbFor.push(pid);
     }
     for (const pid of gdbFor) {
       try {
