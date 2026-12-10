@@ -96,7 +96,7 @@ KOEPFE = (
     ("wert", _re.compile(r"(\s-a[ \t]*)(" + _ARG + r")"), _re.compile(r"\bredis-cli\b")),
     # echo X | <liest ein Passwort> (docker login --password-stdin, chpasswd, passwd, vncpasswd, wg pubkey ...)
     ("wert", _re.compile(r"(\b(?:echo|printf)[ \t]+(?:-[a-zA-Z]{1,3}[ \t]+){0,2})(" + _ARG_Q +
-                         r"|[^\s\"'|;]+(?:[ \t]+[^\s\"'|;]+){0,8})(?=[ \t]*\|[^\n]{0,300}?(?:--password-stdin|"
+                         r"|[^\s\"'|;]+)(?=[ \t]*\|[^\n]{0,300}?(?:--password-stdin|"
                          r"\b(?:chpasswd|vncpasswd|smbpasswd|passwd|mkpasswd|htpasswd|wg[ \t]+pubkey|cryptsetup|"
                          r"openssl[ \t]+passwd)\b))")),
     ("wert", _re.compile(r"(\bchpasswd\b[^\n]{0,100}?<<<[ \t]*[\"']?[^\s:\"']{1,64}:)([^\"'\n]{1,400})")),
@@ -518,7 +518,11 @@ def _schwaerzen(text, bekannte):
                 return m.group(0)
             n[0] += 1
             s_ = m.string
-            return s_[m.start():m.start(g)] + vorn + _marke(art) + s_[m.end(g):m.end()]
+            # Anfuehrungszeichen bleiben stehen (--password "[GEHEIM:wert]"): sonst klebt die Marke am folgenden Text und
+            # ein zweiter Lauf faende dort einen neuen Wert
+            q = v[0] if v[:1] in ("\"", "'") else ""
+            qe = q if q and len(v) > 1 and v.endswith(q) else ""
+            return s_[m.start():m.start(g)] + q + vorn + _marke(art) + qe + s_[m.end(g):m.end()]
         return f
 
     text = _UNSICHTBAR.sub("", text)        # Zeichen ohne Breite (zerreissen sonst Tokens) - unsichtbar, also kein Verlust
