@@ -7,7 +7,7 @@ Ausgaben auf Kopf und Ende; Ausgaben der Gedaechtnis-Werkzeuge nur als Vermerk; 
 Geheimnisse im Befehl geschwaerzt; Anfragen geteilt (Paare, Bytes); datei(): Koerper (kanal, sitzung, projekt aus
 hooks.json, zweig, client), Umleitung/tee in Passwortdateien, grosse einzeilige Ausgaben (grob
 kuerzen, dann filtern), Bloecke unter der Grenze des Servers, Groesse wie gesendet (UTF-8), Bloecke und Bytes je Paar
-begrenzt, abgelehnte Paare uebersprungen (Stapel halbieren, Ratenlimit mit Retry-After), Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
+begrenzt, abgelehnte Paare uebersprungen (Stapel halbieren, Ratenlimit mit Retry-After), Hook gibt die Pipes sofort frei, Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
 ohne Inhalte in der Ausgabe; hook: nur Hauptsitzungen unter ~/.claude/projects, ungueltig -> sofort exit 0; nur
 Standardbibliothek. Kein Server noetig.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_zerlegen.py"""
@@ -289,6 +289,56 @@ def pruefung_runde4(cl, tmp):
         cl._schlafen = alt
     src = open(cl.__file__, encoding="utf-8").read()
     ok("Runde 5: Hook-Logzeile nennt uebersprungen und ausgelassen", "uebersprungen, " in src and "Bloecke ausgelassen" in src)
+    # 5b: das abgekoppelte Hook-Kind gibt die Pipes sofort frei (stdin/stdout/stderr auf /dev/null), auch wenn der Server
+    # langsam antwortet; eigenes HOME im Temp-Ordner (nie das echte ~/.claude)
+    import http.server
+    import threading
+
+    class Langsam(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            time.sleep(3)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Langsam)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    home = tempfile.mkdtemp(prefix="hook-home-")
+    proj = os.path.join(home, ".claude", "projects", "x")
+    os.makedirs(proj)
+    os.makedirs(os.path.join(home, ".config", "saga"))
+    url = f"http://127.0.0.1:{srv.server_port}"
+    with open(os.path.join(home, ".config", "saga", "hooks.json"), "w") as f:
+        json.dump({"url": url, "token": "sga_" + "x" * 40}, f)
+    tp = os.path.join(proj, "s.jsonl")
+    with open(tp, "w") as f:
+        f.write(U(0, "Hallo Frage") + "\n" + A(1, [{"type": "text", "text": "Antwort"}]) + "\n")
+    tf = os.path.join(home, "tok")
+    with open(tf, "w") as f:
+        f.write("sga_" + "x" * 40)
+    os.chmod(tf, 0o600)
+    env = dict(os.environ, HOME=home, SAGA_URL=url, SAGA_TOKEN_FILE=tf)
+    t0 = time.monotonic()
+    p = subprocess.Popen([sys.executable, cl.__file__, "hook"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, env=env)
+    p.stdin.write(json.dumps({"transcript_path": tp}).encode())
+    p.stdin.close()
+    p.wait(timeout=10)
+    p.stdout.read()
+    p.stderr.read()
+    dt = time.monotonic() - t0
+    for _ in range(50):                                   # der Upload kam an (der langsame Weg wurde wirklich genommen)
+        if os.path.exists(os.path.join(home, ".cache", "saga-archiv.log")):
+            break
+        time.sleep(0.1)
+    log_ = os.path.join(home, ".cache", "saga-archiv.log")
+    ok(f"Runde 5b: Hook gibt die Pipes sofort frei (EOF nach {dt:.2f} s < 0,5 s, Server antwortet erst nach 3 s), Upload kam an",
+       dt < 0.5 and os.path.exists(log_) and "hook: 1 Paare" in open(log_, encoding="utf-8").read(), dt)
+    srv.shutdown()
 
 
 def main():

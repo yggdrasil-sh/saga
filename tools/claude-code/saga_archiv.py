@@ -1154,6 +1154,14 @@ def hook():
         os.setsid()
     except (AttributeError, OSError):
         pass
+    try:                            # die Pipes des Hooks freigeben (Claude Code wartet sonst auf EOF); Log geht in die Datei
+        nul = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(nul, fd)
+        if nul > 2:
+            os.close(nul)
+    except OSError:
+        pass
     try:
         z = datei(p)
         log(f"hook: {z.get('paare', 0)} Paare, {z.get('geschwaerzt', 0)} geschwaerzt, {z.get('uebersprungen', 0)} uebersprungen, "
