@@ -34,9 +34,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   (`bw`, `pass`, `op`, `vault`, `sops` …) und aus Passwortdateien werden ersetzt, parallele Werkzeugaufrufe über `bezug`
   zugeordnet. Passwörter ohne Anführungszeichen werden bis zum Zeilenende geschwärzt (Passphrasen mit Leerzeichen), auch
   mehrzeilige Werte (YAML-Block, TOML), natürliche Sprache auch mit Wörtern dazwischen („Das Passwort für den NAS ist
-  …“), PIN, WLAN-Schlüssel und Zugangsdaten; `PASS: …` bleibt nur in Go-Testausgaben; der Filter läuft linear (Blöcke über 20 000 bzw. 100 000 Zeichen lehnt der Server
+  …“), PIN, WLAN-Schlüssel und Zugangsdaten, Befehlsargumente als Klasse (jede Passwort-Option, Werte in Anführungszeichen
+  ganz); `PASS: …` bleibt nur in Go-Testausgaben; der Filter läuft linear (Blöcke über 20 000 bzw. 100 000 Zeichen lehnt der Server
   mit 400 ab; der Client misst wie gesendet in UTF-8, begrenzt Blöcke und Bytes je Paar und überspringt ein abgelehntes
-  Paar, statt die Datei dauerhaft scheitern zu lassen). Gelöschte Paare kommen auch über eine fortgesetzte Sitzung nicht
+  Paar, statt die Datei dauerhaft scheitern zu lassen – Stapel halbieren, bei 429 einmal `Retry-After` abwarten). Gelöschte Paare kommen auch über eine fortgesetzte Sitzung nicht
   wieder. Migration 57 legt nur neue
   Tabellen an.
 - **Testumgebung: Gesamtlauf auf mehreren Slots (3354):** `tools/testumgebung/gesamt.sh <liste>` arbeitet eine Reihenliste auf `UMG_PARALLEL` Slots ab (Standard 6; gemessen auf saga-test: 109 Reihen in 13 statt 36 Minuten bei 13 % CPU, kein Swap, keine zusätzlichen Wackler). Ein belegter Slot wird nie angefasst, Exit-Code 0 nur ohne rote Reihen.

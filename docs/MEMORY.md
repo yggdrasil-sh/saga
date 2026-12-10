@@ -892,7 +892,9 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   dann filtern, dann fein kürzen. Er misst die Größe so, wie er sendet (UTF-8 ohne `\u`-Escapes), nimmt je Paar
   höchstens die ersten 200 und die letzten 199 Blöcke und 1,2 MB (dazwischen der Vermerk `[… N Blöcke ausgelassen …]`)
   und überspringt ein Paar, das der Server mit 400/413/422 ablehnt (Nummer im Log), statt die ganze Datei bei jedem Lauf
-  scheitern zu lassen; lehnt der Server alle ab, bleibt der Stand für den nächsten Lauf.
+  scheitern zu lassen: Er halbiert den Stapel, bis das abgelehnte Paar allein steht (wenige Anfragen, das Ratenlimit
+  hält); bei 429 wartet er einmal `Retry-After` ab (höchstens 60 s). Lehnt der Server alle ab, bleibt der Stand für den
+  nächsten Lauf.
 - Der Server filtert und kürzt **verbindlich** (der Client tut es vorher auch), und zwar erst filtern, dann kürzen, dann
   die Schnittkante (ein offener Wert vor `[… gekürzt …]` wird geschwärzt) und noch einmal filtern: Geheimnisse →
   `[GEHEIM:<art>]` (Muster in `saga/memory_geheim.py`, dieselben im Client), dazu die bekannten Geheimnisse des Kontos und
@@ -903,10 +905,18 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 - Passwörter ohne Anführungszeichen (`password=`, `passphrase:`, `wpa_passphrase=`, `kennwort =`, `psk`, `pass`, `pw` …)
   werden bis zum Zeilenende geschwärzt (Passphrasen mit Leerzeichen), ohne einen abschließenden ` # Kommentar` und vor
   einer weiteren Zuweisung in derselben Zeile (`password=x host=db`); ohne schließendes Anführungszeichen bis zum
-  Zeilenende. `PASS: …` bleibt nur in Go-Testausgaben (`--- PASS: TestX (0.01s)`), `PASS=…` wird immer geschwärzt. In
+  Zeilenende. `PASS: …` bleibt nur bei vollständigem Go-Testnamen mit Dauer (`--- PASS: TestX/fall (0.01s)`), `PASS=…`
+  wird immer geschwärzt. Befehlsargumente als Klasse: jede Option, deren Name auf ein Passwort-Wort endet (`--password`,
+  `--db-password=`, `-pw`, `--client-secret`, `--api-key`, `--setup-key`, `--pin` …; nicht `--ask-pass`,
+  `--no-password`, `--password-stdin`, `--password-file`), dazu Kurzoptionen je Befehl (`mysql`/`7z -pX`, `docker login`/
+  `mongosh`/`usermod -p`, `zip`/`mosquitto_pub -P`, `redis-cli -a`, `ldap… -w`, `sshpass -p`, `curl -u`, `smbclient -U`,
+  `wpa_passphrase`, `rclone obscure`, `openssl -pass(in|out) pass:`, `echo … | chpasswd/passwd/vncpasswd/--password-stdin`,
+  `chpasswd <<<`): Werte in Anführungszeichen ganz, sonst bis zum Leerraum (`env:`, `file:`, `$VAR` bleiben). In
   natürlicher Sprache („Das Passwort ist jetzt …“, „password is still …“, „Das Passwort für den NAS ist …“,
   „Root-Passwort vom NAS: …“, „WLAN-Schlüssel: …“, „Die PIN ist 482913“, „Zugangsdaten: admin / …“, „Nimm … als
-  Passwort“) bis zum Satzende; mit Wörtern zwischen Stichwort und „ist“ nur, wenn der Wert nach Passwort aussieht. Mehrzeilige Werte: YAML-Blöcke (`password: |`), TOML `"""…"""`, `Passwort:` mit dem
+  Passwort“) bis zum Satzende; mit Wörtern zwischen Stichwort und „ist“ nur, wenn der Wert nach Passwort aussieht (ab
+  3 Wörtern, ab 10 Zeichen, Ziffern ab 4 Stellen, gemischt oder mit Sonderzeichen). Schon geschwärzte Marken vorn bleiben
+  stehen, der Rest des Werts wird geschwärzt. Mehrzeilige Werte: YAML-Blöcke (`password: |`), TOML `"""…"""`, `Passwort:` mit dem
   Wert allein in der nächsten Zeile. Lange Hex-Werte und UUIDs neben „token“, „secret“, „key“ oder „passw…“ ohne
   Hash-Kontext (sha, digest, commit, integrity) werden geschwärzt. Vollbreite Zeichen (`ｐａｓｓｗｏｒｄ＝…`) werden in
   ASCII-Form geprüft, ersetzt werden nur die Fundstellen (CJK-Satzzeichen bleiben).
