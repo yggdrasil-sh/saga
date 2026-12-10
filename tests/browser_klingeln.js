@@ -5,6 +5,7 @@
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path'), os = require('os');
+const { haengerDump } = require('./lib/medien');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS || !E.SAGA_USER2 || !E.SAGA_PASS2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
 const SHOTS = E.SHOTS || '';
@@ -118,7 +119,11 @@ const diagB = q => q.evaluate(async () => {
       const rang = await until(() => b.isVisible('.cl-ring'), 15000);
       const st = await a.evaluate(() => { const s = document.querySelector('.cl-win .cl-st, .cl-win'); return s ? s.textContent.slice(0, 80) : ''; });
       times.push(rang ? Date.now() - t0 : -1);
-      if (!rang) { miss.push({ runde: i + 1, reload, anrufer: st, b: await diagB(b), a: await diagB(a) }); await shot(b, 'klingeln-' + (i + 1) + '-fehlt'); }
+      if (!rang) {
+        const m = { runde: i + 1, reload, anrufer: st, b: await diagB(b), a: await diagB(a) }; miss.push(m); await shot(b, 'klingeln-' + (i + 1) + '-fehlt');
+        // 3384: haengt getUserMedia, einmal den Zustand der Browser-Prozesse sichern (HANG_DIR, sonst SHOTS)
+        if (miss.length === 1 && [m.a, m.b].some(x => x && x.gum === 'HAENGT')) console.log('  Haenger-Abzug: ' + await haengerDump(browser, E.HANG_DIR || SHOTS, 'klingeln'));
+      }
       const how = i % 3;
       if (rang && how === 0) await b.click('.cl-ring .cl-red');
       else if (rang && how === 2) {
