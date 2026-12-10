@@ -392,15 +392,15 @@ _VOLL_RX = _re.compile("[\uff01-\uff5e]")
 
 def schwaerzen(text, bekannte=()):
     """text -> (geschwaerzter Text, Anzahl Schwaerzungen). bekannte = Werte, die der Server kennt (nur Server). Mit
-    Vollbreite-Zeichen (ｐａｓｓｗｏｒｄ=...) wird zusaetzlich die ASCII-Form geprueft; findet sie mehr, gilt sie."""
+    Vollbreite-Zeichen (ｐａｓｓｗｏｒｄ=...) wird die ASCII-Form geprueft (findet alles, was die Originalform findet);
+    findet sie etwas, gilt sie, sonst bleibt der Text in seiner Form."""
     if not text:
         return text or "", 0
-    a = _schwaerzen(text, bekannte)
     if _VOLL_RX.search(text):
-        b = _schwaerzen(text.translate(_VOLL), bekannte)
-        if b[1] > a[1]:
+        b = _schwaerzen(text.translate(_VOLL), [x.translate(_VOLL) for x in bekannte if isinstance(x, str)])
+        if b[1]:
             return b
-    return a
+    return _schwaerzen(text, bekannte)
 
 
 def _schwaerzen(text, bekannte):

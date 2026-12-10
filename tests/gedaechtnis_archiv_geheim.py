@@ -221,7 +221,7 @@ def main():
                     ("pw : ", "pw : " * 40000), ("password is", "password is " * 17000), ("Backslashes", "\\" * 200000),
                     ("eyJ-Kette", "eyJ-" * 50000), ("sk-Kette", "sk-" * 66000 + " !"), ("YAML-Block", "password: |\n  " * 15000),
                     ("TOML", 'password = """' * 15000), ("Passwort: Zeile", "Passwort:\n" * 20000),
-                    ("Vollbreite", "\uff50\uff57=" * 60000), ("pw= Leerzeichen", "pw=a" + " " * 199000 + "#"),
+                    ("Vollbreite", "\uff50\uff57=" * 60000), ("Vollbreite TOML", '\uff30\uff37 = """' * 30000), ("pw= Leerzeichen", "pw=a" + " " * 199000 + "#"),
                     ("tee", "tee " * 50000), ("Umleitung", "> " * 100000), ("Pfadsegmente", "/a" * 100000),
                     ("Passwortdateien", " ~/x.pw" * 28000), ("Hex mit token", ("token " + "ab12" * 10 + " ") * 4000)):
         x = x[:200_000]
