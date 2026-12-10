@@ -20,7 +20,7 @@
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const fs = require('fs'), path = require('path'), os = require('os');
-const { MEDIEN_ARGS } = require('./lib/medien');
+const { MEDIEN_ARGS, haengerDump } = require('./lib/medien');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_USER2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
 const SHOTS = E.SHOTS || '', PFX = E.SHOT_PREFIX || 'meet-web-';
@@ -43,7 +43,20 @@ const SCREEN_HOOK = () => {
     return s;
   };
 };
-const BROWSERS = [];
+const BROWSERS = [], PAGES = [];
+// 3372/3387: bei Rot pruefen, ob getUserMedia (Ton) in den Browsern antwortet (5 s) - haengt es, liegt es am Ton-Dienst des
+// Testbrowsers (Bugs-DB 3384), nicht am Ablauf; dann einmal den Zustand der Browser-Prozesse sichern (HANG_DIR, sonst SHOTS)
+let GUM_DUMP = false;
+async function gumDiag(tag) {
+  for (const p of PAGES) {
+    const r = await Promise.race([p.evaluate(() => Promise.race([
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); return 'ok'; }, e => 'fehler ' + e.name),
+      new Promise(r => setTimeout(() => r('HAENGT'), 5000))])).catch(e => 'diag: ' + String(e).slice(0, 80)),
+      sleep(8000).then(() => 'Seite antwortet nicht (8 s)')]);
+    console.log(`  (${tag}) getUserMedia-Probe ${p.__name}: ${r}`);
+    if (r !== 'ok' && !GUM_DUMP && (E.HANG_DIR || SHOTS)) { GUM_DUMP = true; console.log('  Haenger-Abzug: ' + await haengerDump(E.HANG_DIR || SHOTS, 'meeting')); }
+  }
+}
 async function session(user, pass, name, vp) {
   const origin = new URL(BASE).origin;
   const br = await chromium.launch({ ...(E.CHROME ? { executablePath: E.CHROME } : { channel: E.PW_CHANNEL || 'chrome' }), headless: true,
@@ -52,7 +65,7 @@ async function session(user, pass, name, vp) {
   const ctx = await br.newContext({ viewport: vp || { width: 1280, height: 800 }, locale: 'de-DE', colorScheme: 'dark' });
   await ctx.grantPermissions(['camera', 'microphone'], { origin: BASE });
   const p = await ctx.newPage();
-  p.__name = name;
+  p.__name = name; PAGES.push(p);
   p.on('pageerror', e => console.log('  [pageerror ' + name + '] ' + e.message));
   if (E.DEBUG) p.on('console', m => console.log('  [console ' + name + '] ' + m.text()));
   await p.addInitScript(SCREEN_HOOK);
@@ -312,6 +325,7 @@ let INFO_HORN = false;
     if (sheet) await a2.click('.cl-echo-go');
     const em = await until(async () => { const x = await room(a), y = await room(a2); return x && y && !x.mic && !x.spkOut && y.mic && [x.mic, y.mic]; }, 6000);
     ok('§4.3: A ist stumm (Mikrofon und Ton aus), A2 hat das Mikrofon', em, [(await room(a)), (await room(a2))].map(r => r && { mic: r.mic, spk: r.spkOut }));
+    if (!em) await gumDiag('§4.3');
     const toastA = await a.evaluate(() => document.body.innerText.includes('übernommen hat'));
     ok('§4.3: A zeigt "Stumm, weil … übernommen hat"', toastA);
     // zurueck: A2 stumm, A wieder an (A ist Hauptgeraet: kein Blatt)
@@ -480,6 +494,7 @@ let INFO_HORN = false;
     ok('A4: Layout-Wahl bleibt nach dem Auflegen gespeichert (Auto)', (await b.evaluate(() => localStorage.getItem('saga-call-layout'))) === 'auto');
   } catch (e) {
     ok('Ablauf', false, String(e && e.stack || e));
+    await gumDiag('Ablauf');
   } finally {
     for (const br of BROWSERS) await br.close().catch(() => {});
     console.log('PERF ' + JSON.stringify(PERF));
