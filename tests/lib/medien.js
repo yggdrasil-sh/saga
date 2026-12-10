@@ -9,9 +9,11 @@ const { execFileSync } = require('child_process');
 
 // Kamera und Mikrofon aus der Fake-Quelle von Chromium ohne Rueckfrage, Ton-Ausgabe ohne Geraet: --disable-audio-output
 // laesst den Ton-Dienst den FakeAudioManager nehmen (kein PulseAudio/ALSA/PipeWire). Ohne den Schalter versucht er auf dem
-// Testrechner PulseAudio, faellt auf ALSA zurueck (Standardgeraet = PipeWire-Plugin ohne Server, "PcmOpen ... Host is down")
-// und blieb in ~3 % der Laeufe ganz haengen: getUserMedia kam im ganzen Browser nicht mehr zurueck, der Anruf startete nie.
-// AudioContext, <audio>, WebRTC-Ton und --use-file-for-fake-audio-capture laufen unveraendert (Takt aus der Fake-Ausgabe).
+// Testrechner PulseAudio, faellt auf ALSA zurueck (Standardgeraet = PipeWire-Plugin ohne Server, PcmOpen scheitert) - und
+// in ~3 % der Laeufe von browser_klingeln.js stand der Ton-Dienst: getUserMedia kam im ganzen Browser nie zurueck, der
+// Anruf startete nicht, new AudioContext() blockierte die Seite 20 s (dasselbe Bild wie bei einem angehaltenen Ton-Dienst).
+// Mit dem Schalter 0 von 108 Laeufen rot (vorher 4 von 147). AudioContext, <audio>, WebRTC-Ton und
+// --use-file-for-fake-audio-capture laufen weiter (Takt aus der Fake-Ausgabe; Abtastrate 44,1 statt 48 kHz).
 const MEDIEN_ARGS = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--disable-audio-output'];
 
 // Zustand aller Prozesse des Browsers in eine Datei schreiben (Prozessart, je Thread Name/wchan/Systemaufruf, bei gdb die
