@@ -10,6 +10,7 @@ const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS || !E.SAGA_USER2 || !E.SAGA_PASS2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
 const SHOTS = E.SHOTS || '';
 const res = [], PAGES = {};
+let BROWSER = null;
 function ok(name, cond, info) { res.push(!!cond); console.log((cond ? 'OK  ' : 'FAIL') + ' ' + name + (cond || info === undefined ? '' : ' -> ' + JSON.stringify(info))); }
 async function shot(p, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, name + '.png') }); } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -64,7 +65,9 @@ async function chatKeys(q, user) {
     await q.click('.ct-setup-go'); await q.waitForSelector('#ct-rk');
     const rk = (await q.textContent('#ct-rk')).trim(); fs.writeFileSync(RKF(user), rk, { mode: 0o600 });
     await q.click('.hk-actions .btn-primary'); await q.fill('.ct-rk-last', rk.slice(-4));
-    await q.click('.ct-setup-done'); await q.waitForSelector('.ct-setup-done', { state: 'detached', timeout: 60000 });
+    // 3384: haengt die Einrichtung (in roten Laeufen ~21 s statt ~1 s), waehrenddessen den Zustand der Browser-Prozesse sichern
+    const wd = setTimeout(() => haengerDump(BROWSER, E.HANG_DIR || SHOTS, 'chats-' + user).then(f => console.log('  Haenger-Abzug Chats ' + user + ': ' + f)), 6000);
+    await q.click('.ct-setup-done'); await q.waitForSelector('.ct-setup-done', { state: 'detached', timeout: 60000 }).finally(() => clearTimeout(wd));
   } else if (st === 'rk' && fs.existsSync(RKF(user))) {
     await q.click('.ct-rk-go'); await q.fill('.ct-rk-in', fs.readFileSync(RKF(user), 'utf8').trim());
     await q.click('.ct-rk-ok'); await q.waitForSelector('.ct-rk-ok', { state: 'detached', timeout: 60000 });
@@ -94,6 +97,7 @@ const diagB = q => q.evaluate(async () => {
   const browser = await chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
     args: [...(E.CHROME_LOG ? ['--enable-logging=stderr', '--v=0'] : []), '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin,
            '--autoplay-policy=no-user-gesture-required'] });
+  BROWSER = browser;
   const U1 = E.SAGA_USER, U2 = E.SAGA_USER2, N = +(E.RUNDEN || 6);
   try {
     const a = await session(browser, U1, E.SAGA_PASS), b = await session(browser, U2, E.SAGA_PASS2);

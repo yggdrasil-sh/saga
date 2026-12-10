@@ -16,7 +16,8 @@ async function haengerDump(browser, dir, name) {
     }
     const all = [String(proc.pid)]; for (let i = 0; i < all.length; i++) for (const [c, p] of Object.entries(ppid)) if (p === all[i]) all.push(c);
     const rd = f => { try { return fs.readFileSync(f, 'utf8').trim(); } catch (e) { return '?'; } };
-    const out = [], gdbFor = [];
+    const out = ['env DBUS_SESSION_BUS_ADDRESS=' + (process.env.DBUS_SESSION_BUS_ADDRESS || '-') + ' XDG_RUNTIME_DIR=' + (process.env.XDG_RUNTIME_DIR || '-'),
+      'mounts: ' + rd('/proc/self/mounts').split('\n').filter(l => /\/run\/user|fuse/.test(l)).join(' | ')], gdbFor = [];
     for (const pid of all) {
       const cmd = rd('/proc/' + pid + '/cmdline').split('\0'), typ = (cmd.find(a => a.startsWith('--type=')) || '--type=browser').slice(7),
         sub = (cmd.find(a => a.startsWith('--utility-sub-type=')) || '').slice(19);
