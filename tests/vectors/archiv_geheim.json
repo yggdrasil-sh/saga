@@ -2060,6 +2060,95 @@
    "bleibt": [
     "\"name\":\"ci\""
    ]
+  },
+  {
+   "name": "PASS= Umgebung",
+   "text": [
+    "PASS=",
+    "Tr",
+    "00d83NJ&R5L",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "00d83NJ&R5L"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "USER PASS Skript",
+   "text": [
+    "USER=admin PASS=",
+    "Tr",
+    "0qiXA6l&XL9",
+    " ./backup.sh"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0qiXA6l&XL9"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "USER=admin"
+   ]
+  },
+  {
+   "name": "export PASS Hochkomma",
+   "text": [
+    "export PASS='",
+    "Tr",
+    "0SlMU61&Xqi",
+    "'"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0SlMU61&Xqi"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "PASS: YAML",
+   "text": [
+    "PASS: ",
+    "Tr",
+    "0WsRrJo&p7v",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0WsRrJo&p7v"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "PASS= nach Go-Zeile",
+   "text": [
+    "--- PASS: TestArchiv (0.01s)\nPASS=",
+    "Tr",
+    "04Y0k9G&AO3",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "04Y0k9G&AO3"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "--- PASS: TestArchiv (0.01s)"
+   ]
   }
  ],
  "negativ": [
@@ -2242,6 +2331,26 @@
   {
    "name": "password_min_length",
    "text": "password_min_length = 12",
+   "unveraendert": true
+  },
+  {
+   "name": "Go-Test PASS mit Unterfall",
+   "text": "    --- PASS: TestArchiv/leer (0.00s)",
+   "unveraendert": true
+  },
+  {
+   "name": "Go-Test PASS allein",
+   "text": "PASS\nok  \tbeispiel/archiv\t0.214s",
+   "unveraendert": true
+  },
+  {
+   "name": "pytest PASS Testname",
+   "text": "PASS: tests/test_archiv.py::test_leer",
+   "unveraendert": true
+  },
+  {
+   "name": "Testlauf === PASS",
+   "text": "=== PASS TestArchiv",
    "unveraendert": true
   }
  ]

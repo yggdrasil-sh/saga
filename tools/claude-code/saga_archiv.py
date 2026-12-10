@@ -350,6 +350,22 @@ def _ist_platzhalter(v):
 _MARKEN = _re.compile(r"(?:\[GEHEIM:[a-z]+\][ \t]*)+")
 
 
+# Go-Testausgabe ("--- PASS: TestX (0.01s)", "=== PASS"): der Name PASS mit Doppelpunkt ist dort kein Passwort. Nur dann
+# ausgenommen, wenn die Zeile so beginnt oder der Wert wie ein Testname aussieht - PASS=..., PASS: wort bleiben geschwaerzt
+_GO_ZEILE = _re.compile(r"\n[ \t]{0,4}(?:---|===)[ \t]{1,3}$")
+_TESTNAME = _re.compile(r"(?:Test\w*|\S+::\S+|\(\d)")
+
+
+def _go_test(m, gruppe, v):
+    if m.group(gruppe) != "PASS" or "=" in m.group("k") or "\uff1d" in m.group("k"):
+        return False
+    st = m.start(gruppe)
+    vor = m.string[max(0, st - 12):st]
+    if _GO_ZEILE.search(("\n" if st <= 12 else "") + vor):
+        return True
+    return bool(_TESTNAME.match(v))
+
+
 def _nur_marken(v):
     """Besteht ein Wert nur aus Ersatzmarken (schon geschwaerzt)?"""
     return bool(_MARKEN.fullmatch(v.strip()))
@@ -503,7 +519,7 @@ def _schwaerzen(text, bekannte):
             if v is not None:
                 break
         vor = m.group("o") if vor is None else vor
-        if v in _YAML_ZEICHEN or m.group("nm") == "PASS" or _ist_platzhalter(v) or v.startswith("[GEHEIM:") or (_ZAEHLER.search(k.rstrip("\"': =\t")) and v.isdigit()):
+        if v in _YAML_ZEICHEN or _go_test(m, "nm", v) or _ist_platzhalter(v) or v.startswith("[GEHEIM:") or (_ZAEHLER.search(k.rstrip("\"': =\t")) and v.isdigit()):
             return m.group(0)
         n[0] += 1
         return k + vor + _marke("wert")
@@ -511,7 +527,7 @@ def _schwaerzen(text, bekannte):
     def zuw_familie(m):       # Passwort-Familie: Wert bis zum Zeilenende (Go-Testausgabe "--- PASS: TestX" bleibt)
         v = m.group("v")
         if (_nur_marken(v) or _ist_platzhalter(v) or v.strip().casefold().rstrip(".!?") in _KEIN_WERT
-                or m.group("fn") == "PASS"):
+                or _go_test(m, "fn", v)):
             return m.group(0)
         n[0] += 1
         return m.group("k") + _marke("wert")
