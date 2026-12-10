@@ -68,6 +68,10 @@ Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 
   Chat-Einrichtung (z. B. `page.click #ct-call-v` läuft in `browser_horn_knoten.js`/`browser_horn_pegel.js` ab). Nicht bei
   `erste_schritte.py`, `browser_leere_zustaende.js` und `browser_kollegin_kennenlernen.js` (prüfen den Dialog, Letztere
   mit KI-Zeile „Marin kennenlernen“); von Hand aus mit `UMG_FIRST_STEPS=frage`.
+- **Medien im Testbrowser (3384):** Anruf-Reihen starten Chromium mit `MEDIEN_ARGS` aus `tests/lib/medien.js`
+  (Fake-Kamera/-Mikrofon ohne Rückfrage, `--disable-audio-output`). Ohne Tonkarte nahm der Ton-Dienst sonst PulseAudio/ALSA
+  (Standardgerät = PipeWire-Plugin ohne Server) und hing gelegentlich: `getUserMedia` kam im ganzen Browser nicht mehr
+  zurück, `new AudioContext()` blockierte die Seite 20 s. Neue Anruf-Reihen bitte gleich mit `MEDIEN_ARGS`.
 - **Variablen je Reihe** setzt `innen.sh` selbst (an Server und Reihe; `UMG_SENV` gewinnt):
 
   | Reihe | Variablen |
