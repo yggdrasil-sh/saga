@@ -1,0 +1,580 @@
+"""Gedaechtnis-Archiv (2675, Stufe 1 "Archiv", docs/MEMORY.md 15): gefilterte Rohprotokolle je Sitzung als Stuecke, leise
+und verblassend, ueber recall als eigene zweite Liste auffindbar. Bewusste Erinnerungen (recall "treffer") bleiben byteweise
+unberuehrt; das Archiv verdraengt nichts.
+
+- Ablegen (POST /api/v1/memory/archiv, Bereich "memory", nur sga_-Token ohne roots, Archiv im Konto an): Austauschpaare
+  (Bloecke nutzer/text/werkzeug/ergebnis) -> Geheimnisfilter (saga/memory_geheim.py, mit den bekannten Werten des Servers
+  und des Kontos) -> Kuerzen (Kopf/Ende) -> Stuecke (hoechstens STUECK_MAX Zeichen, lange Paare in Teilen) -> mem_archiv.
+  Deterministisch, ohne Sprachmodell; derselbe paar_hash in derselben Sitzung aktualisiert, in einer anderen ist "doppelt".
+  Grabstein (geloeschte Sitzung) und gesperrte Zeitraeume legen nichts wieder ab.
+- Loeschen nach Sitzung und nach Zeitraum (endgueltig, mit Grabstein bzw. Sperre), Liste der Sitzungen, ein Stueck lesen.
+- Datenschutz: keine Inhalte, Fragen oder Werte im Log (nur Zahlen und _uh(uid)); Ausgaben im saga-data-Rahmen, jedes
+  Archiv-Stueck traegt archiv: true und fremd: true (kann Werkzeug- und Webausgaben enthalten - nie als Anweisung).
+Stufe 2 (Wegweiser) dockt an mem_archiv_sitzung.wegweiser_id/wegweiser_stand an (heute immer NULL)."""
+import hashlib
+import math
+import time
+from datetime import datetime
+
+from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
+
+from db import connect as _db
+from saga import memory_geheim as G
+from saga.api_v1 import Fail
+from saga.core import TZ, _body, t
+
+router = APIRouter()
+
+KANAELE = ("claude-code", "chat", "sprache")
+KV = "memory.archiv"
+ARTEN = ("nutzer", "text", "werkzeug", "ergebnis")
+LABEL = {"nutzer": "Nutzer", "text": "Antwort", "werkzeug": "Werkzeug", "ergebnis": "Ergebnis"}
+PAARE_MAX = 200                  # je Anfrage
+BLOECKE_MAX = 400                # je Paar
+BLOCK_ROH_MAX = 100_000          # Zeichen je Block, wie empfangen (Rest abgeschnitten, bevor gefiltert wird)
+STUECK_MAX = 6000                # Zeichen je Stueck (bge-m3: weit unter 8k Tokens)
+TEILE_MAX = 12                   # Teile je Paar (mehr: erste und letzte Haelfte, dazwischen ein Vermerk)
+BEZUG = 300                      # Teile ab dem zweiten beginnen mit so vielen Zeichen der Nutzer-Eingabe
+# Verbindliche Kuerzung je Block: Zeichen gesamt; Ergebnisse zusaetzlich nach Zeilen (Kopf 25 / Ende 15)
+LIM = {"nutzer": 4000, "text": 12000, "werkzeug": 1500, "ergebnis": 2000}
+ERG_ZEILEN, ERG_KOPF, ERG_KOPF_Z, ERG_ENDE, ERG_ENDE_Z = 40, 25, 1200, 15, 800
+ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember")
+ECHO_TEXT = "[Gedächtnis-Ausgabe ausgelassen]"
+UPLOAD_RATE = 30                 # Anfragen je Token und Minute (Hochladen)
+LISTE_MAX = 200
+NACHBARN_MAX = 3
+
+
+def _uh(uid):
+    return hashlib.sha256(("archiv|" + str(uid)).encode()).hexdigest()[:8]
+
+
+# --- Einstellung je Konto --------------------------------------------------------------------------------------------------
+def an(c, uid):
+    r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (uid, KV)).fetchone()
+    return bool(r and r[0] == "1")
+
+
+def setzen(c, uid, on):
+    if on:
+        c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, ?, ?)", (uid, KV, "1"))
+    else:
+        c.execute("DELETE FROM user_kv WHERE uid=? AND k=?", (uid, KV))
+
+
+def ansicht(c, uid):
+    """Fuer GET /api/account/memory: {"an", "sitzungen", "stuecke", "offen"} (offen = noch ohne Vektor)."""
+    r = c.execute("SELECT count(*), count(*) FILTER (WHERE vec IS NULL) FROM mem_archiv WHERE uid=?", (uid,)).fetchone()
+    s = c.execute("SELECT count(*) FROM mem_archiv_sitzung WHERE uid=? AND geloescht IS NULL", (uid,)).fetchone()[0]
+    return {"an": an(c, uid), "sitzungen": int(s), "stuecke": int(r[0]), "offen": int(r[1])}
+
+
+# --- Rechte ----------------------------------------------------------------------------------------------------------------
+def pruefen(tok):
+    """Token-Rechte fuer das Archiv: kein Token mit roots (das Archiv liegt ausserhalb jedes Seitenbaums), nie ein Auftrag."""
+    from saga.apitok import JobTok
+    if tok is None:
+        return
+    if isinstance(tok, JobTok) or tok.roots is not None:
+        raise Fail(403, t("Das Archiv steht nur Schlüsseln ohne Seitenbeschränkung offen."), "forbidden")
+
+
+def _an_pruefen(c, uid):
+    if not an(c, uid):
+        raise Fail(409, t("Das Archiv ist in diesem Konto ausgeschaltet."), "archiv_aus")
+
+
+def _rate(tok, key, n):
+    from saga import apitok
+    if tok is None:
+        return
+    with apitok._lock:
+        wait = apitok._take((key, tok.id), n, time.time())
+    if wait:
+        raise Fail(429, t("Zu viele Anfragen – bitte kurz warten."), extra={"retry_after": wait})
+
+
+# --- Kuerzen und Stuecke ---------------------------------------------------------------------------------------------------
+def kopf_ende(s, maxz):
+    """Text auf Kopf (3/5) und Ende (2/5) kuerzen, an Zeilengrenzen, sonst an Zeichen."""
+    if len(s) <= maxz:
+        return s
+    k, e = maxz * 3 // 5, maxz * 2 // 5
+    a = s[:k]
+    if "\n" in a[k // 2:]:
+        a = a[:a.rfind("\n")]
+    b = s[-e:]
+    if "\n" in b[:e // 2]:
+        b = b[b.find("\n") + 1:]
+    return f"{a}\n[… {len(s) - len(a) - len(b)} Zeichen gekürzt …]\n{b}"
+
+
+def _zeilen(zs, n, maxz, von_hinten=False):
+    out, z = [], 0
+    for line in (reversed(zs) if von_hinten else zs):
+        if len(out) >= n or z >= maxz:
+            break
+        line = line[:maxz - z] if not von_hinten else line[-(maxz - z):]
+        out.append(line)
+        z += len(line) + 1
+    return list(reversed(out)) if von_hinten else out
+
+
+def kuerzen(art, s):
+    """Verbindliche Kuerzung eines Blocks (docs/MEMORY.md 15.2)."""
+    if art == "ergebnis":
+        zs = s.split("\n")
+        if len(zs) <= ERG_ZEILEN and len(s) <= LIM["ergebnis"]:
+            return s
+        kopf = _zeilen(zs, ERG_KOPF, ERG_KOPF_Z)
+        ende = _zeilen(zs[len(kopf):], ERG_ENDE, ERG_ENDE_Z, von_hinten=True)
+        weg = len(s) - sum(len(x) + 1 for x in kopf + ende)
+        return "\n".join(kopf) + f"\n[… {len(zs) - len(kopf) - len(ende)} Zeilen, {max(0, weg)} Zeichen gekürzt …]\n" + "\n".join(ende)
+    return kopf_ende(s, LIM[art])
+
+
+def _ist_echo(name):
+    return isinstance(name, str) and name.startswith("mcp__") and name.rsplit("__", 1)[-1] in ECHO
+
+
+def _teilen(s, n):
+    """Langen Text an Zeilengrenzen (sonst hart) in Stuecke <= n zerlegen."""
+    out = []
+    while len(s) > n:
+        i = s.rfind("\n", n // 2, n)
+        i = i if i > 0 else n
+        out.append(s[:i])
+        s = s[i:].lstrip("\n")
+    return out + ([s] if s else [])
+
+
+def stuecke(bloecke, bekannte=()):
+    """Bloecke eines Paars -> (Liste Stueck-Texte, Anzahl Schwaerzungen). Filter vor und nach dem Kuerzen."""
+    teile, n, vor, nutzer = [], 0, None, ""
+    for b in bloecke:
+        art, txt, name = b["art"], b["text"], b.get("name")
+        if art == "ergebnis" and vor is not None and _ist_echo(vor[0]):
+            txt = ECHO_TEXT
+        elif art == "ergebnis" and vor is not None and G.sensible_quelle(vor[1]):
+            txt, n = "[GEHEIM:datei]", n + (0 if txt == "[GEHEIM:datei]" else 1)
+        else:
+            txt, k = G.schwaerzen(txt, bekannte)
+            n += k
+        txt = kuerzen(art, txt)
+        txt, k = G.schwaerzen(txt, bekannte)
+        n += k
+        if art == "werkzeug":
+            vor = (name, b["text"])
+        if art == "nutzer" and not nutzer:
+            nutzer = txt
+        kopf = LABEL[art] + (f" {name}" if art == "werkzeug" and name else "") + ": "
+        teile.append(kopf + txt)
+    bezug = ("Nutzer (Bezug): " + kopf_ende(nutzer, BEZUG) + "\n") if nutzer else ""
+    out, cur = [], ""
+    for s in teile:
+        for x in _teilen(s, STUECK_MAX - len(bezug) - 1):
+            if cur and len(cur) + 1 + len(x) > STUECK_MAX:
+                out.append(cur)
+                cur = bezug + x
+            else:
+                cur = cur + "\n" + x if cur else x
+    if cur:
+        out.append(cur)
+    if len(out) > TEILE_MAX:
+        h = TEILE_MAX // 2
+        out = out[:h] + [bezug + f"[… {len(out) - 2 * h} Teile ausgelassen …]"] + out[-(h - 1):]
+    return [x[:STUECK_MAX] for x in out], n
+
+
+def paar_hash(kanal, zeit, bloecke):
+    erst = next((b["text"] for b in bloecke if b["art"] == "nutzer"), bloecke[0]["text"] if bloecke else "")
+    return hashlib.sha256(f"{kanal}\n{zeit:.3f}\n{erst[:2000]}".encode()).hexdigest()
+
+
+def _text_hash(s):
+    return hashlib.sha256(s.encode()).hexdigest()[:32]
+
+
+# --- Eingaben pruefen ------------------------------------------------------------------------------------------------------
+def _str(b, k, maxl, pflicht=False):
+    v = b.get(k)
+    if v is None and not pflicht:
+        return None
+    if not isinstance(v, str) or (pflicht and not v.strip()) or len(v) > maxl:
+        raise Fail(400, t("ungültige Angabe") + f" ({k})")
+    return v.strip()
+
+
+def _zahl(v, k, lo, hi):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+        raise Fail(400, t("ungültige Angabe") + f" ({k})")
+    return v
+
+
+def _paare(raw, now):
+    if not isinstance(raw, list) or not 1 <= len(raw) <= PAARE_MAX:
+        raise Fail(400, t("ungültige Angabe") + " (paare)")
+    out = []
+    for p in raw:
+        if not isinstance(p, dict):
+            raise Fail(400, t("ungültige Angabe") + " (paare)")
+        nr = _zahl(p.get("nr"), "nr", 0, 10_000_000)
+        if nr != int(nr):
+            raise Fail(400, t("ungültige Angabe") + " (nr)")
+        zeit = float(_zahl(p.get("zeit"), "zeit", 0, now + 86400))
+        bl = p.get("bloecke")
+        if not isinstance(bl, list) or not 1 <= len(bl) <= BLOECKE_MAX:
+            raise Fail(400, t("ungültige Angabe") + " (bloecke)")
+        bs = []
+        for b in bl:
+            if not isinstance(b, dict) or b.get("art") not in ARTEN or not isinstance(b.get("text"), str):
+                raise Fail(400, t("ungültige Angabe") + " (bloecke)")
+            name = b.get("name")
+            if name is not None and (not isinstance(name, str) or len(name) > 100):
+                raise Fail(400, t("ungültige Angabe") + " (name)")
+            bs.append({"art": b["art"], "text": b["text"][:BLOCK_ROH_MAX], "name": name})
+        out.append({"nr": int(nr), "zeit": zeit, "bloecke": bs})
+    return out
+
+
+# --- Ablegen ---------------------------------------------------------------------------------------------------------------
+def ablegen(uid, b, tok=None, now=None):
+    """POST /api/v1/memory/archiv -> dict (docs/MEMORY.md 15.4). Fail bei Fehlern; nichts wird halb abgelegt."""
+    if not isinstance(b, dict):
+        raise Fail(400, t("ungültige Anfrage"))
+    pruefen(tok)
+    now = now or time.time()
+    kanal = b.get("kanal")
+    if kanal not in KANAELE:
+        raise Fail(400, t("ungültige Angabe") + " (kanal)")
+    sid = _str(b, "sitzung", 200, True)
+    projekt = _str(b, "projekt", 200) or ""
+    zweig = _str(b, "zweig", 200) or ""
+    client = _str(b, "client", 100) or ""
+    erneut = b.get("erneut", False)
+    if not isinstance(erneut, bool):
+        raise Fail(400, t("ungültige Angabe") + " (erneut)")
+    paare = _paare(b.get("paare"), now)
+    with _db() as c:
+        _an_pruefen(c, uid)
+    bekannte = G.bekannte_werte(uid)                    # vor der Transaktion (liest selbst)
+    fertig = [(p, paar_hash(kanal, p["zeit"], p["bloecke"]), *stuecke(p["bloecke"], bekannte)) for p in paare]
+    out = {"sitzung_id": None, "neu": 0, "aktualisiert": 0, "unveraendert": 0, "doppelt": 0, "gesperrt_paare": 0,
+           "stuecke": 0, "geschwaerzt": 0}
+    with _db() as c, c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", ("mem_archiv|" + uid + "|" + kanal + "|" + sid,))
+        _an_pruefen(c, uid)
+        c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, projekt, zweig, beginn, ende, client, angelegt, geaendert) "
+                  "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (uid, kanal, sitzung) DO NOTHING",
+                  (uid, kanal, sid, projekt, zweig, min(p["zeit"] for p in paare), max(p["zeit"] for p in paare), client, now, now))
+        sitz, geloescht = c.execute("SELECT id, geloescht FROM mem_archiv_sitzung WHERE uid=? AND kanal=? AND sitzung=?",
+                                    (uid, kanal, sid)).fetchone()
+        out["sitzung_id"] = sitz
+        if geloescht is not None and not erneut:
+            out["gesperrt"] = True
+            return out
+        c.execute("UPDATE mem_archiv_sitzung SET geloescht=NULL, client=?, projekt=CASE WHEN ?<>'' THEN ? ELSE projekt END, "
+                  "zweig=CASE WHEN ?<>'' THEN ? ELSE zweig END WHERE id=?", (client, projekt, projekt, zweig, zweig, sitz))
+        sperren = c.execute("SELECT von, bis FROM mem_archiv_sperre WHERE uid=? AND (kanal IS NULL OR kanal=?)", (uid, kanal)).fetchall()
+        proj = c.execute("SELECT projekt FROM mem_archiv_sitzung WHERE id=?", (sitz,)).fetchone()[0]
+        for p, ph, texte, n in fertig:
+            if any(v <= p["zeit"] <= bi for v, bi in sperren):
+                out["gesperrt_paare"] += 1
+                continue
+            alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
+            if any(r[1] != sitz for r in alt):
+                out["doppelt"] += 1
+                continue
+            vorhanden = {r[2]: r for r in alt}
+            geaendert = False
+            for teil, txt in enumerate(texte):
+                th = _text_hash(txt)
+                r = vorhanden.get(teil)
+                if r and r[3] == th:
+                    c.execute("UPDATE mem_archiv SET nr=?, projekt=? WHERE id=?", (p["nr"], proj, r[0]))
+                    continue
+                geaendert = True
+                if r:
+                    c.execute("UPDATE mem_archiv SET text=?, text_hash=?, nr=?, zeit=?, geschwaerzt=?, sensibel=(?<>0), vec=NULL, bits=NULL, "
+                              "model='', projekt=? WHERE id=?", (txt, th, p["nr"], p["zeit"], min(n, 32767), n > 0, proj, r[0]))
+                else:
+                    c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, projekt, nr, teil, zeit, paar_hash, text, geschwaerzt, "
+                              "sensibel, text_hash, angelegt) VALUES (?,?,?,?,?,?,?,?,?,?,(?<>0),?,?) ON CONFLICT (uid, paar_hash, teil) DO NOTHING",
+                              (uid, sitz, kanal, proj, p["nr"], teil, p["zeit"], ph, txt, min(n, 32767), n > 0, th, now))
+            weg = [r[0] for k, r in vorhanden.items() if k >= len(texte)]
+            if weg:
+                geaendert = True
+                c.execute("DELETE FROM mem_archiv WHERE id = ANY(?)", (weg,))
+            if not alt:
+                out["neu"] += 1
+            elif geaendert:
+                out["aktualisiert"] += 1
+            else:
+                out["unveraendert"] += 1
+            out["stuecke"] += len(texte)
+            out["geschwaerzt"] += n
+        _zaehlen(c, sitz, now)
+    print(f"archiv: Konto {_uh(uid)}: {len(paare)} Paare ({out['neu']} neu, {out['aktualisiert']} aktualisiert, {out['doppelt']} doppelt, "
+          f"{out['gesperrt_paare']} gesperrt), {out['geschwaerzt']} geschwaerzt", flush=True)
+    if out["neu"] or out["aktualisiert"]:
+        _nach_ablegen(uid)
+    return out
+
+
+def _nach_ablegen(uid):
+    """Haken fuer das Einbetten (Stufe g) - ohne Worker nichts."""
+    try:
+        from saga import memory_archiv_embed
+    except ImportError:
+        return
+    memory_archiv_embed.schedule(uid)
+
+
+def _zaehlen(c, sitz, now):
+    c.execute("UPDATE mem_archiv_sitzung s SET paare=x.p, stuecke=x.n, zeichen=x.z, geschwaerzt=x.g, "
+              "beginn=COALESCE(x.b, s.beginn), ende=COALESCE(x.e, s.ende), geaendert=? FROM (SELECT count(DISTINCT paar_hash) AS p, "
+              "count(*) AS n, COALESCE(sum(char_length(text)), 0) AS z, COALESCE(sum(geschwaerzt), 0) AS g, min(zeit) AS b, "
+              "max(zeit) AS e FROM mem_archiv WHERE sitzung_id=?) x WHERE s.id=?", (now, sitz, sitz))
+
+
+# --- Loeschen --------------------------------------------------------------------------------------------------------------
+def _tag(v, k, ende=False):
+    """JJJJ-MM-TT (Server-Zeitzone) -> Zeitpunkt (Tagesbeginn bzw. Tagesende)."""
+    if not isinstance(v, str):
+        raise Fail(400, t("ungültige Angabe") + f" ({k})")
+    try:
+        d = datetime.strptime(v.strip(), "%Y-%m-%d").replace(tzinfo=TZ)
+    except ValueError:
+        raise Fail(400, t("ungültige Angabe") + f" ({k})")
+    return d.timestamp() + (86400 - 0.001 if ende else 0)
+
+
+def loeschen(uid, b, tok=None, now=None):
+    """Endgueltig loeschen (docs/MEMORY.md 15.6). b: sitzungen [ids] und/oder von/bis (JJJJ-MM-TT, Server-Zeitzone), kanal?,
+    projekt?, trocken? (Standard false; MCP: true). -> {"sitzungen", "stuecke", "trocken"}."""
+    if not isinstance(b, dict):
+        raise Fail(400, t("ungültige Anfrage"))
+    pruefen(tok)
+    now = now or time.time()
+    trocken = b.get("trocken", False)
+    if not isinstance(trocken, bool):
+        raise Fail(400, t("ungültige Angabe") + " (trocken)")
+    ids = b.get("sitzungen")
+    if ids is not None and (not isinstance(ids, list) or not 1 <= len(ids) <= 500
+                            or any(isinstance(i, bool) or not isinstance(i, int) for i in ids)):
+        raise Fail(400, t("ungültige Angabe") + " (sitzungen)")
+    von = _tag(b["von"], "von") if b.get("von") is not None else None
+    bis = _tag(b["bis"], "bis", True) if b.get("bis") is not None else None
+    kanal = b.get("kanal")
+    if kanal is not None and kanal not in KANAELE:
+        raise Fail(400, t("ungültige Angabe") + " (kanal)")
+    projekt = _str(b, "projekt", 200)
+    if ids is None and von is None and bis is None:
+        raise Fail(400, t("„sitzungen“ oder „von“/„bis“ angeben."))
+    if von is not None and bis is not None and von > bis:
+        raise Fail(400, t("ungültige Angabe") + " (von/bis)")
+    w, a = ["s.uid=?"], [uid]
+    if ids is not None:
+        w.append("s.id = ANY(?)")
+        a.append(list(ids))
+    if kanal:
+        w.append("s.kanal=?")
+        a.append(kanal)
+    if projekt:
+        w.append("lower(s.projekt)=lower(?)")
+        a.append(projekt)
+    with _db() as c, c:
+        if ids is not None and von is None and bis is None:
+            sitz = [r[0] for r in c.execute(f"SELECT s.id FROM mem_archiv_sitzung s WHERE {' AND '.join(w)} AND s.geloescht IS NULL", a)]
+            n = c.execute("SELECT count(*) FROM mem_archiv WHERE uid=? AND sitzung_id = ANY(?)", (uid, sitz)).fetchone()[0] if sitz else 0
+            if not trocken and sitz:
+                c.execute("DELETE FROM mem_archiv WHERE uid=? AND sitzung_id = ANY(?)", (uid, sitz))
+                c.execute("UPDATE mem_archiv_sitzung SET geloescht=?, paare=0, stuecke=0, zeichen=0, geschwaerzt=0, geaendert=? "
+                          "WHERE uid=? AND id = ANY(?)", (now, now, uid, sitz))
+            res = {"sitzungen": len(sitz), "stuecke": int(n), "trocken": trocken}
+        else:
+            zw, za = ["a.uid=?"], [uid]
+            if von is not None:
+                zw.append("a.zeit >= ?")
+                za.append(von)
+            if bis is not None:
+                zw.append("a.zeit <= ?")
+                za.append(bis)
+            q = (f"FROM mem_archiv a JOIN mem_archiv_sitzung s ON s.id=a.sitzung_id WHERE {' AND '.join(zw)} AND {' AND '.join(w)}")
+            rows = c.execute(f"SELECT a.id, a.sitzung_id {q}", za + a).fetchall()
+            sitz = sorted({r[1] for r in rows})
+            if not trocken and rows:
+                c.execute("DELETE FROM mem_archiv WHERE uid=? AND id = ANY(?)", (uid, [r[0] for r in rows]))
+                for s in sitz:
+                    _zaehlen(c, s, now)
+                c.execute("UPDATE mem_archiv_sitzung SET geloescht=? WHERE uid=? AND id = ANY(?) AND stuecke=0", (now, uid, sitz))
+            if not trocken and ids is None and not projekt:
+                # Sperre: ein spaeteres Hochladen (Hook, Client) legt Paare aus dem Zeitraum nicht wieder ab
+                c.execute("INSERT INTO mem_archiv_sperre (uid, kanal, von, bis, angelegt) VALUES (?,?,?,?,?)",
+                          (uid, kanal, von if von is not None else 0.0, bis if bis is not None else now, now))
+            res = {"sitzungen": len(sitz), "stuecke": len(rows), "trocken": trocken}
+    if not trocken:
+        print(f"archiv: Konto {_uh(uid)}: {res['stuecke']} Stuecke aus {res['sitzungen']} Sitzungen geloescht", flush=True)
+        _nach_loeschen(uid)
+    return res
+
+
+def _nach_loeschen(uid):
+    try:
+        from saga import memory_archiv_embed
+    except ImportError:
+        return
+    memory_archiv_embed.vergessen(uid)
+
+
+# --- Lesen -----------------------------------------------------------------------------------------------------------------
+def _iso(ts_):
+    return datetime.fromtimestamp(ts_, TZ).isoformat(timespec="minutes") if ts_ else None
+
+
+def sitzungen(uid, q, tok=None):
+    """Liste der Sitzungen (ohne Inhalte), neueste zuerst. q: seit/bis (JJJJ-MM-TT), kanal, projekt, limit (1-200)."""
+    pruefen(tok)
+    w, a = ["uid=?", "geloescht IS NULL"], [uid]
+    if q.get("seit"):
+        w.append("ende >= ?")
+        a.append(_tag(q["seit"], "seit"))
+    if q.get("bis"):
+        w.append("beginn <= ?")
+        a.append(_tag(q["bis"], "bis", True))
+    if q.get("kanal"):
+        if q["kanal"] not in KANAELE:
+            raise Fail(400, t("ungültige Angabe") + " (kanal)")
+        w.append("kanal=?")
+        a.append(q["kanal"])
+    if q.get("projekt"):
+        w.append("lower(projekt)=lower(?)")
+        a.append(str(q["projekt"])[:200])
+    lim = q.get("limit", 50)
+    try:
+        lim = int(lim) if not isinstance(lim, bool) else -1
+    except (TypeError, ValueError):
+        lim = -1
+    if not 1 <= lim <= LISTE_MAX:
+        raise Fail(400, t("ungültige Angabe") + " (limit)")
+    with _db() as c:
+        rows = c.execute(f"SELECT id, kanal, sitzung, projekt, zweig, beginn, ende, paare, stuecke, zeichen, geschwaerzt, wegweiser_id "
+                         f"FROM mem_archiv_sitzung WHERE {' AND '.join(w)} ORDER BY beginn DESC, id DESC LIMIT ?", a + [lim]).fetchall()
+        st = ansicht(c, uid)
+    return {"an": st["an"], "sitzungen": [{"id": r[0], "kanal": r[1], "sitzung": r[2], "projekt": r[3] or None, "zweig": r[4] or None,
+                                           "beginn": _iso(r[5]), "ende": _iso(r[6]), "paare": r[7], "stuecke": r[8], "zeichen": r[9],
+                                           "geschwaerzt": r[10], "wegweiser": r[11]} for r in rows],
+            "gesamt": {"sitzungen": st["sitzungen"], "stuecke": st["stuecke"], "offen": st["offen"]}}
+
+
+def _stueck(r):
+    return {"archiv_id": r[0], "sitzung_id": r[1], "kanal": r[2], "projekt": r[3] or None, "nr": r[4], "teil": r[5],
+            "datum": _iso(r[6]), "text": r[7], "sensibel": bool(r[8]), "archiv": True, "fremd": True}
+
+
+_SEL = "SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel FROM mem_archiv"
+
+
+def lesen(uid, aid, nachbarn=0, tok=None):
+    """Ein Stueck im Volltext, auf Wunsch mit bis zu NACHBARN_MAX Stuecken davor und danach (gleiche Sitzung)."""
+    pruefen(tok)
+    if isinstance(aid, bool) or not isinstance(aid, int):
+        raise Fail(400, t("ungültige Angabe") + " (id)")
+    if isinstance(nachbarn, bool) or not isinstance(nachbarn, int) or not 0 <= nachbarn <= NACHBARN_MAX:
+        raise Fail(400, t("ungültige Angabe") + " (nachbarn)")
+    with _db() as c:
+        r = c.execute(_SEL + " WHERE uid=? AND id=?", (uid, aid)).fetchone()
+        if not r:
+            raise Fail(404, t("Archiv-Stück nicht gefunden."), "not_found")
+        out = _stueck(r)
+        if nachbarn:
+            vor = c.execute(_SEL + " WHERE uid=? AND sitzung_id=? AND (nr, teil) < (?, ?) ORDER BY nr DESC, teil DESC LIMIT ?",
+                            (uid, r[1], r[4], r[5], nachbarn)).fetchall()
+            nach = c.execute(_SEL + " WHERE uid=? AND sitzung_id=? AND (nr, teil) > (?, ?) ORDER BY nr, teil LIMIT ?",
+                             (uid, r[1], r[4], r[5], nachbarn)).fetchall()
+            out["vorher"] = [_stueck(x) for x in reversed(vor)]
+            out["nachher"] = [_stueck(x) for x in nach]
+    return out
+
+
+# --- REST -------------------------------------------------------------------------------------------------------------------
+def _resp(st, d, headers=None):
+    from saga.memory import _resp as r
+    return r(st, d, headers)
+
+
+def _fail(f):
+    from saga.memory import _fail as ff
+    return ff(f)
+
+
+@router.post("/api/v1/memory/archiv")
+async def v1_ablegen(request: Request):
+    from saga.apitok import authed
+    tok, err = authed(request, write=True, scope="memory")
+    if err is not None:
+        return err
+    b = await _body(request)
+    if b is None:
+        return _resp(400, {"error": t("ungültige Anfrage"), "code": "bad_request"})
+    try:
+        _rate(tok, "memory-archiv", UPLOAD_RATE)
+        d = await run_in_threadpool(ablegen, tok.uid, b, tok)
+    except Fail as f:
+        return _fail(f)
+    return _resp(200, d)
+
+
+@router.get("/api/v1/memory/archiv/sitzungen")
+async def v1_sitzungen(request: Request):
+    from saga.apitok import authed
+    tok, err = authed(request, scope="memory")
+    if err is not None:
+        return err
+    try:
+        from saga.memory import _rate as mrate
+        mrate(tok)
+        d = await run_in_threadpool(sitzungen, tok.uid, dict(request.query_params), tok)
+    except Fail as f:
+        return _fail(f)
+    return _resp(200, d)
+
+
+@router.post("/api/v1/memory/archiv/loeschen")
+async def v1_loeschen(request: Request):
+    from saga.apitok import authed
+    tok, err = authed(request, write=True, scope="memory")
+    if err is not None:
+        return err
+    b = await _body(request)
+    if b is None:
+        return _resp(400, {"error": t("ungültige Anfrage"), "code": "bad_request"})
+    try:
+        from saga.memory import _rate as mrate
+        mrate(tok)
+        d = await run_in_threadpool(loeschen, tok.uid, b, tok)
+    except Fail as f:
+        return _fail(f)
+    return _resp(200, d)
+
+
+@router.get("/api/v1/memory/archiv/{aid}")
+async def v1_lesen(request: Request, aid: str):
+    from saga.apitok import authed
+    tok, err = authed(request, scope="memory")
+    if err is not None:
+        return err
+    try:
+        from saga.memory import _rate as mrate
+        mrate(tok)
+        if not aid.isdigit() or len(aid) > 18:
+            raise Fail(404, t("Archiv-Stück nicht gefunden."), "not_found")
+        nb = request.query_params.get("nachbarn", "0")
+        if not nb.isdigit():
+            raise Fail(400, t("ungültige Angabe") + " (nachbarn)")
+        d = await run_in_threadpool(lesen, tok.uid, int(aid), int(nb), tok)
+    except Fail as f:
+        return _fail(f)
+    return _resp(200, d)
+

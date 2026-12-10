@@ -3623,6 +3623,8 @@ def account_view(uid):
                 snap["latest"] = _iso(r[0]) if r and r[0] else None
         out["snapshot"] = snap
         out["shadow"] = shadow_view(c, uid)
+        from saga import memory_archiv           # 2675
+        out["archiv"] = memory_archiv.ansicht(c, uid)
     out["status"] = status(uid)
     return out
 
@@ -3683,7 +3685,7 @@ def account_put(uid, b):
             rq = b["required"]
             if not isinstance(rq, list) or len(rq) > len(REMEMBER_HINT) or any(x not in REMEMBER_HINT for x in rq):
                 return 400, {"error": t("ungültige Angabe") + " (required)", "code": "bad_request"}
-        for k in ("shadow", "forget_traces"):
+        for k in ("shadow", "forget_traces", "archiv"):
             if k in b and not isinstance(b[k], bool):
                 return 400, {"error": t("ungültige Angabe") + f" ({k})", "code": "bad_request"}
         if "weights" in b and b["weights"] is not None:
@@ -3722,6 +3724,9 @@ def account_put(uid, b):
             _set_kv(c, uid, "memory.shadow", str(int(time.time())))
         elif b.get("shadow") is False:
             _set_kv(c, uid, "memory.shadow", None)
+        if "archiv" in b:                        # 2675: Archiv an/aus (aus: nichts Neues, recall sucht nicht; Daten bleiben)
+            from saga import memory_archiv
+            memory_archiv.setzen(c, uid, b["archiv"])
         if b.get("forget_traces") is True:
             n = c.execute("DELETE FROM mem_trace WHERE uid=?", (uid,)).rowcount
             print(f"gedaechtnis: Konto {_uh(uid)}: {n} Spuren geloescht", flush=True)
