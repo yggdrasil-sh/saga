@@ -20,6 +20,16 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis-Archiv, Stufe 1 (2675):** frühere Sitzungen als gefilterte Rohprotokolle, leise Schicht unter den
+  Erinnerungen (docs/MEMORY.md 15). Je Konto aus, bis `PUT /api/account/memory {"archiv": true}`. Ablegen über
+  `POST /api/v1/memory/archiv` (nur Schlüssel mit Bereich `memory` ohne Seitenbeschränkung; Geheimnisse werden im Client
+  und verbindlich im Server geschwärzt, lange Ausgaben gekürzt), Client für Claude Code `tools/claude-code/saga_archiv.py`
+  (ohne Gedankengänge und Sub-Agenten; Hook nur als Beispiel in docs/CLAUDE-CODE-HOOKS.md 7). Eingebettet wird nur mit
+  Endpunkt im Heimnetz (float16 + Bit-Vorauswahl). `recall` liefert Archiv-Treffer als eigenes Feld `archiv` (MCP Standard
+  `auto` = nur wenn die Erinnerungen nichts Starkes haben; REST und Hooks Standard `nie`); `treffer`, `hinweis` und
+  `kontext` bleiben byteweise gleich. `recall_used` nimmt `archiv: [...]`. Neue MCP-Werkzeuge `archiv_lesen`,
+  `archiv_sitzungen`, `archiv_loeschen` (Standard Probelauf; Gelöschtes wird nicht wieder abgelegt). Migration 57 legt nur
+  neue Tabellen an.
 - **Testumgebung: Gesamtlauf auf mehreren Slots (3354):** `tools/testumgebung/gesamt.sh <liste>` arbeitet eine Reihenliste auf `UMG_PARALLEL` Slots ab (Standard 6; gemessen auf saga-test: 109 Reihen in 13 statt 36 Minuten bei 13 % CPU, kein Swap, keine zusätzlichen Wackler). Ein belegter Slot wird nie angefasst, Exit-Code 0 nur ohne rote Reihen.
 - **Alltagstester für Raumgeräte (3345):** `tests/alltag_raum.py` schickt natürliche deutsche Sätze (Fallkatalog
   `tests/alltag/faelle.yaml`: 33 Fälle von Musik bis Smalltalk mit je 15–30 festen Varianten mit „äh“, Füllwörtern und

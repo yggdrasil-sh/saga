@@ -127,3 +127,36 @@ Skript-Versionen); bleibt dort nichts, antwortet `recall` ohne Treffer mit `hinw
 - **Warum kein PreCompact/SessionEnd-Hook:** Ein Hook hat kein Modell – er wüsste weder Stimmung noch offene Fäden und
   könnte nur einen maschinellen Schnappschuss schreiben. Der wäre dann „der neueste“ und würde beim Aufwachen den echten
   verdrängen. Deshalb schreiben Hooks nie Schnappschüsse.
+
+## 7. Archiv früherer Sitzungen (Stufe 1, Bugs-DB 2675)
+
+`tools/claude-code/saga_archiv.py` lädt die Sitzungsprotokolle von Claude Code (`~/.claude/projects/…/*.jsonl`) gefiltert
+ins Archiv (docs/MEMORY.md 15). Voraussetzung: das Archiv ist im Konto eingeschaltet (`PUT /api/account/memory
+{"archiv": true}`) und der Schlüssel hat den Bereich `memory` ohne Seitenbeschränkung. Es nutzt denselben Zugang wie
+`saga_hooks.py` (`~/.config/saga/hooks.json`) und muss im selben Ordner liegen.
+
+Erst nachsehen, was gesendet würde – `--trocken` gibt nur Zahlen aus (Paare, Blöcke, Zeichen, Schwärzungen), nie Inhalte:
+```sh
+python3 ~/.config/saga/saga_archiv.py alle --seit 2026-11-01 --trocken
+python3 ~/.config/saga/saga_archiv.py alle --seit 2026-11-01
+```
+Nicht im Archiv: Gedankengänge (thinking), Sub-Agenten-Protokolle, Meta- und Systemzeilen, Hüllen wie
+`<system-reminder>`, Bilder; Ausgaben von `wake`/`recall`/… nur als Vermerk. Geheimnisse werden schon im Client
+geschwärzt und im Server noch einmal. Stand je Datei in `~/.cache/saga-archiv-stand.json` (nur Neues wird gesendet),
+Log ohne Inhalte in `~/.cache/saga-archiv.log`.
+
+Automatisch am Sitzungsende – **Beispiel, das Skript richtet nichts selbst ein**; in `~/.claude/settings.json`:
+```json
+{
+  "hooks": {
+    "SessionEnd": [
+      {"hooks": [{"type": "command", "command": "python3 ~/.config/saga/saga_archiv.py hook", "timeout": 5}]}
+    ]
+  }
+}
+```
+Der Hook liest `transcript_path` von stdin, arbeitet im Hintergrund weiter und beendet sich sofort mit 0 – auch ohne
+Netz oder bei ausgeschaltetem Archiv hält er Claude Code nicht auf.
+
+Löschen: `archiv_sitzungen` zeigt die Sitzungen, `archiv_loeschen` löscht ganze Sitzungen oder Zeiträume (Standard
+Probelauf). Gelöschtes wird beim nächsten Hochladen nicht wieder abgelegt.

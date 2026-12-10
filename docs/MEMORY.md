@@ -855,3 +855,80 @@ Lauf verfälscht also nicht, was er misst. Ratenbegrenzung wie `recall`, einmal 
 - **Embedding eingerichtet, aber nicht erreichbar** (Vorab-Einbetten der Fragen scheitert oder der Dienst fällt im Lauf aus):
   Abbruch mit 503 (`embed_unavailable`), nie eine gemischte Messung. Ohne eingerichtetes Embedding läuft der Lauf mit
   `quelle: "trigramm"`.
+
+## 15. Archiv – gefilterte Rohprotokolle (Stufe 1, Bugs-DB 2675)
+
+Das Archiv ist die leise Schicht unter den Erinnerungen: frühere Sitzungen (zuerst Claude Code) als gefilterte
+Rohprotokolle, in Stücke zerlegt, mit Volltext und Embedding durchsuchbar. Es ersetzt keine Erinnerung – was wichtig
+ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zusammenfassung je Sitzung) ist nur vorbereitet
+(`mem_archiv_sitzung.wegweiser_id`, `wegweiser_stand`).
+
+### 15.1 Schalter und Zugang
+
+- Je Konto aus, bis es eingeschaltet wird: `PUT /api/account/memory {"archiv": true}` (Stufe 1 ohne Schalter in der
+  Web-Oberfläche); `GET /api/account/memory` zeigt `archiv: {an, sitzungen, stuecke, zeichen, ...}`. Ausgeschaltet nimmt
+  der Server nichts an (409 `archiv_aus`) und recall sucht nicht im Archiv; Abgelegtes bleibt, bis es gelöscht wird.
+- Nur Schlüssel mit Bereich `memory` **ohne** Seitenbeschränkung (`roots`), keine Kollegin-Aufträge (sonst 403).
+- Datenbank: Migration 57 (`mem_archiv_sitzung`, `mem_archiv`, `mem_archiv_sperre`), beim Löschen des Kontos mit weg.
+
+### 15.2 Ablegen (`POST /api/v1/memory/archiv`)
+
+```json
+{"kanal": "claude-code", "sitzung": "<id>", "projekt": "…", "zweig": "…", "client": "saga-archiv/1",
+ "paare": [{"nr": 0, "zeit": 1765000000.0, "bloecke": [{"art": "nutzer", "text": "…"}, {"art": "text", "text": "…"},
+                                                         {"art": "werkzeug", "text": "…"}, {"art": "ergebnis", "text": "…"}]}]}
+```
+- Kanäle `claude-code`, `chat`, `sprache` (die beiden letzten werden in Stufe 1 nur angenommen, es gibt noch keinen Client).
+- Höchstens 200 Paare und 400 Blöcke je Aufruf, 100 000 Zeichen je Block, 30 Aufrufe je Minute und Schlüssel.
+- Der Server filtert und kürzt **verbindlich** (der Client tut es vorher auch): Geheimnisse → `[GEHEIM:<art>]`
+  (Muster in `saga/memory_geheim.py`, dieselben im Client; zusätzlich die bekannten Geheimnisse des Servers und des
+  Kontos), lange Ausgaben auf Kopf und Ende, Ausgaben der Gedächtnis-Werkzeuge nur als Vermerk. Stücke bis 6000 Zeichen;
+  ein langes Paar wird geteilt, jedes Teil trägt den Anfang der Nutzer-Eingabe als Bezug.
+- Wiederholtes Senden ist unschädlich (gleiches Paar = gleicher `paar_hash`, Text geändert → neu eingebettet).
+  Antwort: Zahlen (`neu`, `aktualisiert`, `doppelt`, `gesperrt`, `geschwaerzt`), nie Inhalte; das Log ebenso.
+
+### 15.3 Lesen und Löschen
+
+- `GET /api/v1/memory/archiv/sitzungen?seit=&bis=&kanal=&projekt=&limit=` – Liste ohne Inhalte.
+- `GET /api/v1/memory/archiv/{id}?nachbarn=0..3` – ein Stück im Volltext mit Nachbarn (markiert `archiv`/`fremd`).
+- `POST /api/v1/memory/archiv/loeschen` – `{"sitzungen": [ids]}` oder `{"von", "bis", "kanal"?, "projekt"?}` (Tage in der
+  Zeitzone des Servers), `trocken` zählt nur. Gelöschte Sitzungen bleiben als Grabstein (ohne Inhalt) stehen und
+  ein gelöschter Zeitraum als Sperre: der nächste Upload legt sie nicht wieder ab (`gesperrt`). Neu ablegen nur mit
+  `"erneut": true` im Upload.
+- MCP: `archiv_lesen`, `archiv_sitzungen`, `archiv_loeschen` (destruktiv, Standard `trocken: true`), alle nur Bereich
+  `memory`, nie für die Kollegin.
+
+### 15.4 Einbetten
+
+Im Hintergrund (`saga/memory_archiv_embed.py`), Stapel zu 16 mit 2 s Pause. **Nur, wenn der Embedding-Endpunkt im
+Heimnetz liegt** (`where() == "home"`): Rohprotokolle verlassen das Haus nicht. Sonst bleibt das Archiv bei der
+Stichwortsuche. Gespeichert: float16-Vektor und die Vorzeichen-Bits (1024 Dimensionen → 128 Byte) für die Vorauswahl.
+
+### 15.5 Suche in recall
+
+- `recall` bekommt `archiv`: `nie` | `auto` | `immer` (MCP Standard `auto`, REST und Hooks Standard `nie`), dazu `kanal`,
+  `seit`, `bis` als Filter. `auto` sucht nur, wenn die Erinnerungen nichts Starkes liefern (kein echter Treffer, bester
+  score < 0,55 oder ein seltenes Stichwort der Frage – Zahl, Hostname, Befehl – steht in keinem Treffer).
+- Ergebnis als **eigenes Feld** `archiv` (höchstens 3 bei `auto`): `archiv_id, sitzung_id, kanal, projekt, datum, nr, teil,
+  kurz` (bzw. `text` mit `voll`), `score`, `gruende {rel, kw, fresh}`, `archiv: true`, `fremd: true`, ggf. `sensibel`.
+  Nie in `treffer`, nie im `kontext` der Hooks. `treffer`, `hinweis`, Zähler, Schatten und Graph sind byteweise dieselben
+  wie ohne Archiv (Test `tests/gedaechtnis_archiv.py`, `p_byte_gleich`).
+- Kandidaten: Volltext (`tsvector 'simple'`, Stichworte der Frage) und Bit-Vorauswahl (Hamming, 400 Kandidaten), dann
+  exakte Bewertung mit den float16-Vektoren (`bewerten`): `basis = 0,75·rel + 0,25·kw` (bei Stichwort-Treffer mindestens
+  `0,7·kw`), `score = basis · (0,6 + 0,4·fresh)`, `fresh` mit Halbwertszeit 90 Tage ab dem späteren von Zeit und letztem
+  gemeldetem Abruf. Treffer, wenn `rel ≥ 0,50` oder alle seltenen Stichworte im Stück stehen (oder bei mindestens zwei
+  Stichworten ≥ 75 %), und `score ≥ 0,35`. Gleicher Text nur einmal (Dauerbrenner wie Begrüßungen), je Sitzung höchstens 2.
+- Kalibrierung (`tools/evals/archiv_kalibrieren.py`, erfundener Satz: 15 Themen-Stücke, 300 Routine-Stücke, 15 Fragen,
+  8 Fragen ohne Antwort; bge-m3): Trefferquote@3 0,93, keine Fehltreffer ohne Antwort, Routine-Anteil an den gezeigten
+  Plätzen 6 %; die Bit-Vorauswahl enthielt in allen Fällen das beste Stück. Höhere `score_min` (0,45) drücken die
+  Routine auf 0 %, machen aber Stücke älter als etwa ein Jahr unsichtbar – deshalb 0,35. Ein Satz aus echten Protokollen
+  steht noch aus.
+- `recall_used` nimmt zusätzlich `archiv: [archiv_id…]` (eigener Ring, 2 h; zählt `hits`, setzt `last_hit` – ein
+  gemeldetes Stück wird wieder frisch). Ohne `ids` nur das Archiv.
+- Leistung (Test): 50 000 Stücke mit 1024 Dimensionen, Suche im Median 45 ms; Bits im Speicher 6,3 MB
+  (Grenze `SAGA_ARCHIV_CACHE_MB`, Standard 64).
+
+### 15.6 Client für Claude Code
+
+`tools/claude-code/saga_archiv.py` (nur Standardbibliothek, Zugang wie `saga_hooks.py`) – siehe
+[CLAUDE-CODE-HOOKS.md](CLAUDE-CODE-HOOKS.md) Abschnitt 7. Ohne Gedankengänge (thinking) und ohne Sub-Agenten-Protokolle.
