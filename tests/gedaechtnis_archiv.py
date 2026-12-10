@@ -293,8 +293,8 @@ def p_loeschen():
     tg = tag(T0 + 86400)
     st, d = req("POST", "/api/v1/memory/archiv/loeschen", {"von": tg, "bis": tg}, bearer=S["ta"])
     left = pg("SELECT count(*) FROM mem_archiv WHERE sitzung_id=?", (S["sitz_a2"],))[0][0]
-    ok("Loeschen nach Zeitraum: Stuecke des Tages weg, leere Sitzung mit Grabstein, Sperre eingetragen",
-       st == 200 and d["stuecke"] >= 2 and left == 0 and pg("SELECT geloescht IS NOT NULL FROM mem_archiv_sitzung WHERE id=?", (S["sitz_a2"],))[0][0]
+    ok("Loeschen nach Zeitraum: Stuecke des Tages weg, leere Sitzung entfernt (kein Grabstein), Sperre eingetragen",
+       st == 200 and d["stuecke"] >= 2 and left == 0 and not pg("SELECT 1 FROM mem_archiv_sitzung WHERE id=?", (S["sitz_a2"],))
        and pg("SELECT count(*) FROM mem_archiv_sperre WHERE uid=?", (A,))[0][0] == 1, d)
     st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "sitz-a-0009", "paare": [
         paar(0, T0 + 86400 + 300, "Frage im gesperrten Zeitraum", "Antwort"), paar(1, T0 + 5 * 86400, "Frage danach", "Antwort")]}, bearer=S["ta"])
@@ -309,6 +309,97 @@ def p_loeschen():
     delete_user_data(U)
     ok("Konto loeschen: Archiv, Sitzungen, Sperren weg", not pg("SELECT 1 FROM mem_archiv WHERE uid=?", (U,))
        and not pg("SELECT 1 FROM mem_archiv_sitzung WHERE uid=?", (U,)) and not pg("SELECT 1 FROM mem_archiv_sperre WHERE uid=?", (U,)))
+
+
+# --- 2675 Pruefung: parallele Aufrufe, sensible Schreibziele, Sperren, Grabstein, Orakel ------------------------------------
+def p_pruefung():
+    tp = token(A, ["memory"], name="arch-pruef")
+    pw = "Sommer" + "2026" + "!q"
+    W = lambda n, t_, i=None: dict({"art": "werkzeug", "name": n, "text": t_}, **({"id": i} if i else {}))
+    E = lambda t_, r=None: dict({"art": "ergebnis", "text": t_}, **({"bezug": r} if r else {}))
+    T1 = T0 - 20 * 86400                         # Mittag vor 30 Tagen (eigener Tag, nicht der von p_loeschen)
+    paare = [
+        {"nr": 0, "zeit": T1, "bloecke": [{"art": "nutzer", "text": "parallel ohne Bezug"}, W("Bash", "cat .env"), W("Bash", "ls"),
+                                           E("SMTP_PASS=" + pw), E("liste.txt")]},
+        {"nr": 1, "zeit": T1 + 60, "bloecke": [{"art": "nutzer", "text": "parallel mit Bezug"}, W("Bash", "cat .env", "a"),
+                                                W("Bash", "ls", "b"), E("liste.txt", "b"), E("SMTP_PASS=" + pw, "a")]},
+        {"nr": 2, "zeit": T1 + 120, "bloecke": [{"art": "nutzer", "text": "netrc schreiben"},
+                                                 W("Write", "/home/x/.netrc\nmachine h login bob password " + pw), E("ok")]},
+        {"nr": 3, "zeit": T1 + 180, "bloecke": [{"art": "nutzer", "text": "bw"}, W("Bash", "bw get password forge"), E(pw)]},
+    ]
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "pruef-1", "projekt": "Pruef", "paare": paare}, bearer=tp)
+    txt = {r[0]: r[1] for r in pg("SELECT nr, text FROM mem_archiv WHERE uid=? AND paar_hash IN (SELECT paar_hash FROM mem_archiv a "
+                                     "JOIN mem_archiv_sitzung s ON s.id=a.sitzung_id WHERE s.sitzung='pruef-1')", (A,))}
+    ok("2675: kein Klartext (parallel ohne/mit Bezug, Write ~/.netrc, bw get)", st == 200 and len(txt) == 4
+       and not any(pw in x for x in txt.values()), (st, d, txt))
+    ok("2675: ohne Bezug konservativ (beide Ergebnisse der Gruppe ersetzt), mit Bezug genau zugeordnet",
+       "liste.txt" not in txt.get(0, "x") and txt[0].count("[GEHEIM:datei]") == 2 and "Ergebnis: liste.txt" in txt.get(1, "")
+       and txt[1].count("[GEHEIM:datei]") == 1, txt)
+    ok("2675: Write in sensible Datei: nur der Pfad", "/home/x/.netrc\n[GEHEIM:datei]" in txt.get(2, ""), txt.get(2))
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "pruef-1", "paare": [
+        {"nr": 4, "zeit": T1 + 240, "bloecke": [{"art": "nutzer", "text": "x"}, {"art": "ergebnis", "text": "y", "bezug": 5}]}]}, bearer=tp)
+    ok("2675: bezug kein Text -> 400", st == 400, (st, d))
+    # Loeschen mit Projekt: Sperre nur fuer dieses Projekt
+    tg = tag(T1)
+    st, d = req("POST", "/api/v1/memory/archiv/loeschen", {"von": tg, "bis": tg, "projekt": "Pruef"}, bearer=tp)
+    sp = pg("SELECT projekt, sitzung FROM mem_archiv_sperre WHERE uid=? AND projekt IS NOT NULL", (A,))
+    ok("2675: Loeschen nach Zeitraum mit Projekt -> Sperre mit Projekt", st == 200 and d["stuecke"] == 4 and sp == [("Pruef", None)], (d, sp))
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "pruef-1", "projekt": "Pruef", "paare": paare[:1]}, bearer=tp)
+    ok("2675: gleiches Projekt im Zeitraum: nicht wieder abgelegt", st == 200 and d.get("gesperrt_paare") == 1 and not d.get("neu"), d)
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "pruef-2", "projekt": "Anderes",
+                                                  "paare": [paar(0, T1 + 30, "anderes Projekt am selben Tag", "bleibt")]}, bearer=tp)
+    ok("2675: anderes Projekt am selben Tag: abgelegt", st == 200 and d.get("neu") == 1, d)
+    # Loeschen einer Sitzung im Zeitraum (Reststuecke bleiben): Sperre fuer diese Sitzung
+    sid2 = d["sitzung_id"]
+    req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "pruef-2", "paare": [
+        paar(1, T1 + 30 + 3 * 86400, "spaeter", "bleibt auch")]}, bearer=tp)
+    st, d = req("POST", "/api/v1/memory/archiv/loeschen", {"sitzungen": [sid2], "von": tg, "bis": tg}, bearer=tp)
+    ok("2675: Sitzung im Zeitraum geloescht, Rest bleibt, Sperre mit Sitzung", st == 200 and d["stuecke"] == 1
+       and pg("SELECT count(*) FROM mem_archiv WHERE sitzung_id=?", (sid2,))[0][0] == 1
+       and pg("SELECT count(*) FROM mem_archiv_sperre WHERE uid=? AND sitzung='pruef-2'", (A,))[0][0] == 1, d)
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "pruef-2", "paare": [
+        paar(0, T1 + 30, "anderes Projekt am selben Tag", "bleibt")]}, bearer=tp)
+    ok("2675: dasselbe Paar nach dem Loeschen: nicht wieder abgelegt", st == 200 and d.get("gesperrt_paare") == 1 and not d.get("neu"), d)
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "pruef-3",
+                                                  "paare": [paar(0, T1 + 40, "andere Sitzung am selben Tag", "ok")]}, bearer=tp)
+    ok("2675: andere Sitzung (ohne Projekt) am selben Tag: abgelegt", st == 200 and d.get("neu") == 1, d)
+    # Grabstein blendet Reste aus (Wettlauf: Stuecke einer geloeschten Sitzung)
+    aid = pg("SELECT id FROM mem_archiv WHERE sitzung_id=? LIMIT 1", (sid2,))[0][0]
+    pg("UPDATE mem_archiv_sitzung SET geloescht=? WHERE id=?", (time.time(), sid2))
+    st, d = req("GET", f"/api/v1/memory/archiv/{aid}", bearer=tp)
+    out = MA.suche(A, "spaeter bleibt auch", None, None, 5)
+    ok("2675: Stueck einer Sitzung mit Grabstein: lesen 404, Suche ohne", st == 404 and not any(x["archiv_id"] == aid for x in out or []), (st, out))
+
+
+def p_orakel():
+    """Server-Geheimnisse (LDAP-Bind ...) werden nur fuer Admin-Konten als bekannte Werte geschwaerzt (sonst Orakel)."""
+    ldap_alt = auth.settings(fresh=True).get("ldap", {}).get("bind_password") or ""
+    wert = "Wiesel" + secrets.token_hex(6)
+    adm = "arch-adm-" + secrets.token_hex(3)
+    try:
+        auth.create_user(adm, None, "Archiv Admin", is_admin=True)
+        with db.connect() as c, c:
+            MA.setzen(c, adm, True)
+        auth.save_setting("ldap", dict(auth.settings(fresh=True).get("ldap", {}), bind_password=wert))
+        time.sleep(5.4)                      # Einstellungen sind im Server 5 s zwischengespeichert
+        for u, ist_admin in ((A, False), (adm, True)):
+            tk = token(u, ["memory"], name="arch-orakel")
+            st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": "orakel-" + u, "paare": [
+                paar(0, T0, "Rate mal: " + wert, "keine Ahnung")]}, bearer=tk)
+            t_ = (pg("SELECT text FROM mem_archiv WHERE uid=? AND sitzung_id=?", (u, d.get("sitzung_id"))) or [[""]])[0][0]
+            if ist_admin:
+                ok("2675 Orakel: Admin-Konto: LDAP-Bind-Passwort als [GEHEIM:bekannt] geschwaerzt",
+                   st == 200 and wert not in t_ and "[GEHEIM:bekannt]" in t_ and d.get("geschwaerzt") == 1, (d, t_))
+            else:
+                ok("2675 Orakel: Nicht-Admin: LDAP-Bind-Passwort NICHT als bekannt erkannt, geschwaerzt zaehlt nicht",
+                   st == 200 and wert in t_ and "[GEHEIM:bekannt]" not in t_ and d.get("geschwaerzt") == 0, (d, t_))
+    finally:
+        auth.save_setting("ldap", dict(auth.settings(fresh=True).get("ldap", {}), bind_password=ldap_alt),
+                          clear=("bind_password",) if not ldap_alt else ())
+        for tb in ("mem_archiv", "mem_archiv_sitzung", "user_kv", "api_token"):
+            pg(f"DELETE FROM {tb} WHERE uid=?", (adm,))
+        pg("DELETE FROM users WHERE username=?", (adm,))
+        pg("DELETE FROM mem_archiv WHERE uid=? AND kanal='chat' AND sitzung_id IN (SELECT id FROM mem_archiv_sitzung WHERE sitzung LIKE 'orakel-%')", (A,))
 
 
 # --- (f)/(g): Suche in recall, recall_used, MCP, Einbetten ---------------------------------------------------------------------
@@ -554,7 +645,7 @@ def aufraeumen():
         pg("DELETE FROM user_kv WHERE uid=? AND k LIKE 'memory.%'", (u,))
 
 
-PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen, p_suche_vorbereiten, p_byte_gleich, p_suche, p_used,
+PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen, p_pruefung, p_orakel, p_suche_vorbereiten, p_byte_gleich, p_suche, p_used,
          p_mcp, p_leistung]
 
 

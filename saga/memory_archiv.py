@@ -2,9 +2,9 @@
 und verblassend, ueber recall als eigene zweite Liste auffindbar. Bewusste Erinnerungen (recall "treffer") bleiben byteweise
 unberuehrt; das Archiv verdraengt nichts.
 
-- Ablegen (POST /api/v1/memory/archiv, Bereich "memory", nur sga_-Token ohne roots, Archiv im Konto an): Austauschpaare
-  (Bloecke nutzer/text/werkzeug/ergebnis) -> Geheimnisfilter (saga/memory_geheim.py, mit den bekannten Werten des Servers
-  und des Kontos) -> Kuerzen (Kopf/Ende) -> Stuecke (hoechstens STUECK_MAX Zeichen, lange Paare in Teilen) -> mem_archiv.
+- Ablegen (POST /api/v1/memory/archiv, Bereich "memory", nur API-Token sga_ ohne roots - OAuth sgo_ gilt nur fuer /mcp,
+  also fuer die MCP-Werkzeuge archiv_*; Archiv im Konto an): Austauschpaare (Bloecke nutzer/text/werkzeug/ergebnis) ->
+  Geheimnisfilter (saga/memory_geheim.py, mit den bekannten Werten des Kontos, bei Admin-Konten auch denen des Servers) -> Kuerzen (Kopf/Ende) -> Stuecke (hoechstens STUECK_MAX Zeichen, lange Paare in Teilen) -> mem_archiv.
   Deterministisch, ohne Sprachmodell; derselbe paar_hash in derselben Sitzung aktualisiert, in einer anderen ist "doppelt".
   Grabstein (geloeschte Sitzung) und gesperrte Zeitraeume legen nichts wieder ab.
 - Loeschen nach Sitzung und nach Zeitraum (endgueltig, mit Grabstein bzw. Sperre), Liste der Sitzungen, ein Stueck lesen.
@@ -35,7 +35,7 @@ ARTEN = ("nutzer", "text", "werkzeug", "ergebnis")
 LABEL = {"nutzer": "Nutzer", "text": "Antwort", "werkzeug": "Werkzeug", "ergebnis": "Ergebnis"}
 PAARE_MAX = 200                  # je Anfrage
 BLOECKE_MAX = 400                # je Paar
-BLOCK_ROH_MAX = 100_000          # Zeichen je Block, wie empfangen (Rest abgeschnitten, bevor gefiltert wird)
+# Bloecke werden ganz gefiltert und erst danach gekuerzt (die Anfrage selbst ist auf REQUEST_MAX begrenzt)
 STUECK_MAX = 6000                # Zeichen je Stueck (bge-m3: weit unter 8k Tokens)
 TEILE_MAX = 12                   # Teile je Paar (mehr: erste und letzte Haelfte, dazwischen ein Vermerk)
 BEZUG = 300                      # Teile ab dem zweiten beginnen mit so vielen Zeichen der Nutzer-Eingabe
@@ -152,23 +152,52 @@ def _teilen(s, n):
     return out + ([s] if s else [])
 
 
+def _werkzeug_sensibel(b):
+    return G.sensible_quelle(b["text"]) or G.sensibel_schreiben(b.get("name"), b["text"])
+
+
 def stuecke(bloecke, bekannte=()):
-    """Bloecke eines Paars -> (Liste Stueck-Texte, Anzahl Schwaerzungen). Filter vor und nach dem Kuerzen."""
-    teile, n, vor, nutzer = [], 0, None, ""
+    """Bloecke eines Paars -> (Liste Stueck-Texte, Anzahl Schwaerzungen). Erst filtern, dann kuerzen, dann die Schnittkante
+    und noch einmal filtern. Ergebnis zum Werkzeugaufruf ueber den Bezug (id/bezug); ohne Bezug (aeltere Clients) der Reihe
+    nach - und ist irgendein Aufruf der offenen Gruppe sensibel, werden alle Ergebnisse bis zum naechsten Text ersetzt."""
+    teile, n, nutzer = [], 0, ""
+    ids, gruppe, pos, vorige = {}, [], 0, None
     for b in bloecke:
         art, txt, name = b["art"], b["text"], b.get("name")
-        if art == "ergebnis" and vor is not None and _ist_echo(vor[0]):
+        if name:
+            name = G.schwaerzen(name, bekannte)[0][:100]
+        # Gruppe = Werkzeugaufrufe am Stueck (parallel); ein Aufruf nach einem Ergebnis oder ein Text beginnt eine neue
+        if art in ("nutzer", "text") or (art == "werkzeug" and vorige == "ergebnis"):
+            gruppe, pos = [], 0
+        vorige = art
+        if art == "werkzeug":
+            gruppe.append(b)
+            if b.get("id"):
+                ids[b["id"]] = b
+            if G.sensibel_schreiben(b.get("name"), txt):
+                pfad = G.schwaerzen(txt.split("\n", 1)[0], bekannte)[0][:500]
+                txt, n = pfad + "\n[GEHEIM:datei]", n + (0 if txt.endswith("[GEHEIM:datei]") else 1)
+        ziel, sensibel = None, False
+        if art == "ergebnis":
+            if b.get("bezug") in ids:
+                ziel = ids[b["bezug"]]
+                sensibel = _werkzeug_sensibel(ziel)
+            else:
+                ziel = gruppe[pos] if pos < len(gruppe) else (gruppe[-1] if gruppe else None)
+                sensibel = any(_werkzeug_sensibel(w) for w in gruppe)
+            pos += 1
+        if ziel is not None and _ist_echo(ziel.get("name")) and not sensibel:
             txt = ECHO_TEXT
-        elif art == "ergebnis" and vor is not None and G.sensible_quelle(vor[1]):
+        elif sensibel:
             txt, n = "[GEHEIM:datei]", n + (0 if txt == "[GEHEIM:datei]" else 1)
         else:
             txt, k = G.schwaerzen(txt, bekannte)
             n += k
         txt = kuerzen(art, txt)
+        txt, k = G.schnitt(txt)
+        n += k
         txt, k = G.schwaerzen(txt, bekannte)
         n += k
-        if art == "werkzeug":
-            vor = (name, b["text"])
         if art == "nutzer" and not nutzer:
             nutzer = txt
         kopf = LABEL[art] + (f" {name}" if art == "werkzeug" and name else "") + ": "
@@ -236,7 +265,14 @@ def _paare(raw, now):
             name = b.get("name")
             if name is not None and (not isinstance(name, str) or len(name) > 100):
                 raise Fail(400, t("ungültige Angabe") + " (name)")
-            bs.append({"art": b["art"], "text": b["text"][:BLOCK_ROH_MAX], "name": name})
+            ref = {}
+            for k in ("id", "bezug"):                   # Bezug Werkzeugaufruf <-> Ergebnis (parallele Aufrufe)
+                v = b.get(k)
+                if v is not None and (not isinstance(v, str) or not 1 <= len(v) <= 100):
+                    raise Fail(400, t("ungültige Angabe") + f" ({k})")
+                if v is not None:
+                    ref[k] = v
+            bs.append(dict({"art": b["art"], "text": b["text"], "name": name}, **ref))
         out.append({"nr": int(nr), "zeit": zeit, "bloecke": bs})
     return out
 
@@ -262,11 +298,12 @@ def ablegen(uid, b, tok=None, now=None):
     with _db() as c:
         _an_pruefen(c, uid)
     bekannte = G.bekannte_werte(uid)                    # vor der Transaktion (liest selbst)
+    projekt, zweig, client = (G.schwaerzen(x, bekannte)[0][:200] for x in (projekt, zweig, client))
     fertig = [(p, paar_hash(kanal, p["zeit"], p["bloecke"]), *stuecke(p["bloecke"], bekannte)) for p in paare]
     out = {"sitzung_id": None, "neu": 0, "aktualisiert": 0, "unveraendert": 0, "doppelt": 0, "gesperrt_paare": 0,
            "stuecke": 0, "geschwaerzt": 0}
     with _db() as c, c:
-        c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", ("mem_archiv|" + uid + "|" + kanal + "|" + sid,))
+        _sperren(c, uid)
         _an_pruefen(c, uid)
         c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, projekt, zweig, beginn, ende, client, angelegt, geaendert) "
                   "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (uid, kanal, sitzung) DO NOTHING",
@@ -279,8 +316,10 @@ def ablegen(uid, b, tok=None, now=None):
             return out
         c.execute("UPDATE mem_archiv_sitzung SET geloescht=NULL, client=?, projekt=CASE WHEN ?<>'' THEN ? ELSE projekt END, "
                   "zweig=CASE WHEN ?<>'' THEN ? ELSE zweig END WHERE id=?", (client, projekt, projekt, zweig, zweig, sitz))
-        sperren = c.execute("SELECT von, bis FROM mem_archiv_sperre WHERE uid=? AND (kanal IS NULL OR kanal=?)", (uid, kanal)).fetchall()
         proj = c.execute("SELECT projekt FROM mem_archiv_sitzung WHERE id=?", (sitz,)).fetchone()[0]
+        sperren = c.execute("SELECT von, bis FROM mem_archiv_sperre WHERE uid=? AND (kanal IS NULL OR kanal=?) AND "
+                            "(projekt IS NULL OR lower(projekt)=lower(?)) AND (sitzung IS NULL OR sitzung=?)",
+                            (uid, kanal, proj or "", sid)).fetchall()
         for p, ph, texte, n in fertig:
             if any(v <= p["zeit"] <= bi for v, bi in sperren):
                 out["gesperrt_paare"] += 1
@@ -323,6 +362,12 @@ def ablegen(uid, b, tok=None, now=None):
     if out["neu"] or out["aktualisiert"]:
         _nach_ablegen(uid)
     return out
+
+
+def _sperren(c, uid):
+    """Ablegen und Loeschen eines Kontos nacheinander (Transaktions-Sperre): kein Upload legt zwischen Loeschen und Grabstein
+    bzw. Sperre wieder etwas ab."""
+    c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", ("mem_archiv|" + uid,))
 
 
 def _nach_ablegen(uid):
@@ -388,6 +433,8 @@ def loeschen(uid, b, tok=None, now=None):
         w.append("lower(s.projekt)=lower(?)")
         a.append(projekt)
     with _db() as c, c:
+        if not trocken:
+            _sperren(c, uid)
         if ids is not None and von is None and bis is None:
             sitz = [r[0] for r in c.execute(f"SELECT s.id FROM mem_archiv_sitzung s WHERE {' AND '.join(w)} AND s.geloescht IS NULL", a)]
             n = c.execute("SELECT count(*) FROM mem_archiv WHERE uid=? AND sitzung_id = ANY(?)", (uid, sitz)).fetchone()[0] if sitz else 0
@@ -411,11 +458,22 @@ def loeschen(uid, b, tok=None, now=None):
                 c.execute("DELETE FROM mem_archiv WHERE uid=? AND id = ANY(?)", (uid, [r[0] for r in rows]))
                 for s in sitz:
                     _zaehlen(c, s, now)
-                c.execute("UPDATE mem_archiv_sitzung SET geloescht=? WHERE uid=? AND id = ANY(?) AND stuecke=0", (now, uid, sitz))
-            if not trocken and ids is None and not projekt:
-                # Sperre: ein spaeteres Hochladen (Hook, Client) legt Paare aus dem Zeitraum nicht wieder ab
-                c.execute("INSERT INTO mem_archiv_sperre (uid, kanal, von, bis, angelegt) VALUES (?,?,?,?,?)",
-                          (uid, kanal, von if von is not None else 0.0, bis if bis is not None else now, now))
+            if not trocken:
+                # Sperre: ein spaeteres Hochladen (Hook, Client) legt Paare aus dem Zeitraum nicht wieder ab - mit Projekt
+                # nur fuer dieses Projekt, mit Sitzungen nur fuer diese (je Sitzung eine Sperre). Leere Sitzungen bekommen
+                # keinen Grabstein (sie werden entfernt): neue Paare ausserhalb des Zeitraums duerfen weiter abgelegt werden.
+                v0, b0 = von if von is not None else 0.0, bis if bis is not None else now
+                if ids is not None:
+                    for k_, sid_ in c.execute("SELECT kanal, sitzung FROM mem_archiv_sitzung WHERE uid=? AND id = ANY(?)",
+                                              (uid, list(ids))).fetchall():
+                        c.execute("INSERT INTO mem_archiv_sperre (uid, kanal, projekt, sitzung, von, bis, angelegt) "
+                                  "VALUES (?,?,?,?,?,?,?)", (uid, k_, projekt, sid_, v0, b0, now))
+                else:
+                    c.execute("INSERT INTO mem_archiv_sperre (uid, kanal, projekt, von, bis, angelegt) VALUES (?,?,?,?,?,?)",
+                              (uid, kanal, projekt, v0, b0, now))
+                if sitz:                     # leer gewordene Sitzungen ganz entfernen (die Sperre haelt den Zeitraum frei)
+                    c.execute("DELETE FROM mem_archiv_sitzung WHERE uid=? AND id = ANY(?) AND stuecke=0 AND geloescht IS NULL",
+                              (uid, sitz))
             res = {"sitzungen": len(sitz), "stuecke": len(rows), "trocken": trocken}
     if not trocken:
         print(f"archiv: Konto {_uh(uid)}: {res['stuecke']} Stuecke aus {res['sitzungen']} Sitzungen geloescht", flush=True)
@@ -479,6 +537,9 @@ def _stueck(r):
 _SEL = "SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel FROM mem_archiv"
 
 
+_LEBT = ("NOT EXISTS (SELECT 1 FROM mem_archiv_sitzung g WHERE g.id = mem_archiv.sitzung_id AND g.geloescht IS NOT NULL)")
+
+
 def lesen(uid, aid, nachbarn=0, tok=None):
     """Ein Stueck im Volltext, auf Wunsch mit bis zu NACHBARN_MAX Stuecken davor und danach (gleiche Sitzung)."""
     pruefen(tok)
@@ -487,7 +548,7 @@ def lesen(uid, aid, nachbarn=0, tok=None):
     if isinstance(nachbarn, bool) or not isinstance(nachbarn, int) or not 0 <= nachbarn <= NACHBARN_MAX:
         raise Fail(400, t("ungültige Angabe") + " (nachbarn)")
     with _db() as c:
-        r = c.execute(_SEL + " WHERE uid=? AND id=?", (uid, aid)).fetchone()
+        r = c.execute(_SEL + " WHERE uid=? AND id=? AND " + _LEBT, (uid, aid)).fetchone()
         if not r:
             raise Fail(404, t("Archiv-Stück nicht gefunden."), "not_found")
         out = _stueck(r)
@@ -693,6 +754,7 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
     if projekt:
         filt.append("lower(projekt)=lower(?)")
         fa.append(projekt)
+    filt.append(_LEBT)                   # nie Stuecke einer geloeschten Sitzung (Grabstein), auch nicht im Wettlauf
     where = " AND ".join(filt)
     with _db() as c:
         if not an(c, uid):

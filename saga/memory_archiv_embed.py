@@ -81,6 +81,9 @@ def einbetten(uid, n_max=None, ec=None):
     done = 0
     while not _stop.is_set():
         with _db() as c:
+            from saga.memory_archiv import an
+            if not an(c, uid):               # Archiv ausgeschaltet: nichts einbetten (Abgelegtes bleibt ohne Vektor)
+                break
             rows = c.execute("SELECT id, text, text_hash FROM mem_archiv WHERE uid=? AND (vec IS NULL OR model<>?) ORDER BY id LIMIT ?",
                              (uid, model, BATCH)).fetchall()
         if not rows:

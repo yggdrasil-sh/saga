@@ -1938,7 +1938,7 @@ SELECT 1 FROM raum_device LIMIT 0;
     # Grabstein (erneutes Hochladen legt nichts ab), wegweiser_* = Andockpunkt Stufe 2 (heute immer NULL). mem_archiv = Stueck
     # mit Volltext (tsvector 'simple', Kern-Postgres, keine Erweiterung), Vektor float16 (vec) und Vorzeichen-Bits (bits) fuer
     # die Vorauswahl; paar_hash erkennt dasselbe Paar in einer fortgesetzten Sitzung. mem_archiv_sperre = geloeschte Zeitraeume
-    # (Paare darin werden nicht wieder abgelegt). Nur neue Tabellen, nichts an bestehenden; Fremdschluessel nur zwischen den
+    # (Paare darin werden nicht wieder abgelegt; kanal/projekt/sitzung NULL = alle). Nur neue Tabellen, nichts an bestehenden; Fremdschluessel nur zwischen den
     # neuen Tabellen. Beliebig oft ausfuehrbar. Rueckweg: Backup vor-schema-57 oder DROP der drei Tabellen + schema_version 57.
     57: """
 CREATE TABLE IF NOT EXISTS mem_archiv_sitzung (
@@ -1966,8 +1966,8 @@ CREATE INDEX IF NOT EXISTS mem_archiv_uid_zeit ON mem_archiv (uid, zeit);
 CREATE INDEX IF NOT EXISTS mem_archiv_tsv ON mem_archiv USING gin (tsv);
 CREATE INDEX IF NOT EXISTS mem_archiv_offen ON mem_archiv (uid) WHERE vec IS NULL;
 CREATE TABLE IF NOT EXISTS mem_archiv_sperre (
-    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, kanal TEXT, von DOUBLE PRECISION NOT NULL, bis DOUBLE PRECISION NOT NULL,
-    angelegt DOUBLE PRECISION NOT NULL, CHECK (von <= bis));
+    id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, kanal TEXT, projekt TEXT, sitzung TEXT, von DOUBLE PRECISION NOT NULL,
+    bis DOUBLE PRECISION NOT NULL, angelegt DOUBLE PRECISION NOT NULL, CHECK (von <= bis));
 CREATE INDEX IF NOT EXISTS mem_archiv_sperre_uid ON mem_archiv_sperre (uid);
 SELECT 1 FROM mem_archiv_sitzung, mem_archiv, mem_archiv_sperre LIMIT 0;
 """,
