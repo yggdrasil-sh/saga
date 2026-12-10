@@ -7,7 +7,9 @@ tools/claude-code/saga_archiv.py: Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen
 (Dateien mit Zugangsdaten, Schluesselbund, Umgebung). Bekannte Werte: auch URL- und Base64-kodiert; bekannte_werte(uid)
 kennt auth.SECRET_FIELDS (ai_embed.api_key), Umgebungsvariablen mit verdaechtigem Namen und eigene Zugangsdaten des Kontos
 (immich_key), nicht die eines anderen Kontos; die Werte des Servers nur fuer Admin-Konten (sonst Orakel). Laufzeit 200 KB
-< 1 s, pathologische Eingaben je <= 250 ms. Schreiben in sensible Dateien (sensibel_schreiben), Schnittkante (schnitt).
+< 1 s, pathologische Eingaben je <= 250 ms (Filter, sensible Quelle, Schreibziel). Schreiben in sensible Dateien
+(sensibel_schreiben/schreib_ziel, auch Bash > und tee), Passwortdateien, Schnittkante (schnitt), Unicode (Zeichen ohne Breite
+nur zwischen ASCII, Vollbreite).
 Nichts davon im Log.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_geheim.py"""
 import contextlib
@@ -82,7 +84,7 @@ def main():
         else:
             ok(f"negativ: {f['name']}", out == f.get("gleich") and n == 0, out)
         ok(f"Client gleich: {f['name']}", cl.schwaerzen(f["text"]) == (out, n))
-    ok(f"genug Faelle ({len(vec['positiv'])} positiv, {len(vec['negativ'])} negativ)", len(vec["positiv"]) >= 90 and len(vec["negativ"]) >= 25)
+    ok(f"genug Faelle ({len(vec['positiv'])} positiv, {len(vec['negativ'])} negativ)", len(vec["positiv"]) >= 110 and len(vec["negativ"]) >= 35)
     # --- Gleichheit Client/Server -----------------------------------------------------------------------------------------
     ok("Client-Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen wie saga/memory_geheim.py",
        block(CLIENT) == block(os.path.join(HERE, "..", "saga", "memory_geheim.py")))
@@ -97,24 +99,49 @@ def main():
               "secret-tool lookup service saga", "security find-generic-password -s saga -wa", "cat /run/secrets/db_password",
               "kubectl get secret db -o json", "op item get Bank", "vault kv get secret/app", "gpg -d brief.gpg",
               "gpg --decrypt brief.gpg", "gpg -qd x.gpg", "age -d -i schluessel.txt f.age", "sops -d secrets.enc.yaml",
-              "sops --decrypt x.yaml"):
+              "sops --decrypt x.yaml",
+              # 2675 dritte Runde: Passwortdateien, Token-Erzeugung
+              "cat /etc/restic/pw", "cat ~/.borg-passphrase", "cat ~/.vault-token", "cat passwords.txt",
+              "echo 'x' | sudo tee /etc/restic/pw", "export RESTIC_PASSWORD_FILE=/etc/restic/pw && restic snapshots",
+              "gitea admin user generate-access-token -u ci", "pveum user token add root@pam ci",
+              "pvesh create /access/users/root@pam/token/ci", "curl -s -X POST https://nb.example.test/api/setup-keys -d x"):
         ok(f"sensible Quelle: {s}", G.sensible_quelle(s) and cl.sensible_quelle(s))
     for s in ("cat README.md", "ls -la", "git log --oneline -3", "~/.ssh/id_ed25519.pub", "python3 tools/i18n.py check",
               "grep -n token_hash saga/apitok.py", "/srv/saga-test/env.sh", "environment.yml", "pass ls", "pass insert web",
               "gpg --verify x.sig", "sops --encrypt x.yaml", "age -e -r alter f", "kubectl get pods", "echo bypass",
-              "pip install passlib", "git push -u origin main"):
+              "pip install passlib", "git push -u origin main", "grep -rn password saga/", "vim saga/password_reset.py",
+              "grep -n password_hash auth.py", "pytest tests/test_passwords.py", "pveum user list"):
         ok(f"keine sensible Quelle: {s}", not G.sensible_quelle(s) and not cl.sensible_quelle(s))
     # --- Schreiben in sensible Dateien, Schnittkante --------------------------------------------------------------------
     for nm, pf, soll in (("Write", "/home/x/.netrc", True), ("Edit", "/x/app/.env.local", True), ("MultiEdit", "/x/.ssh/id_ed25519", True),
                          ("NotebookEdit", "/x/credentials.ipynb", True), ("Write", "/x/src/main.py", False), ("Bash", "/x/.env", False),
-                         ("Write", "/home/x/.config/saga/hooks.json", True)):
-        ok(f"sensibel_schreiben {nm} {pf} = {soll}", G.sensibel_schreiben(nm, pf) == soll == cl.sensibel_schreiben(nm, pf))
+                         ("Write", "/home/x/.config/saga/hooks.json", True), ("Write", "\n/x/.env\nPW geheim", True),
+                         ("Write", "/x/src/a.py\n/x/app/.env", True), ("Write", "/x/src/a.py\nload_dotenv('.env')", False),
+                         ("Bash", "echo 'x' | sudo tee /etc/restic/pw", True), ("Bash", "cat > ~/.netrc <<EOF\nmachine h", True),
+                         ("Bash", "printf x >> /x/.env.local", True), ("Bash", "ls > out.txt", False),
+                         ("Bash", "make 2>&1 | tee build.log", False)):
+        ok(f"sensibel_schreiben {nm} {pf!r} = {soll}", G.sensibel_schreiben(nm, pf) == soll == cl.sensibel_schreiben(nm, pf))
+    ok("schreib_ziel: Pfad des Ziels", G.schreib_ziel("Bash", "echo 'x' | tee -a /etc/restic/pw") == "/etc/restic/pw"
+       and G.schreib_ziel("Write", "\n/x/.env\nPW geheim") == "/x/.env")
     gh = "gh" + "p_" + "Ab3" * 4
     for name, txt, ende, weg in (("Token-Anfang vor der Marke", "echo x " + gh + "\n[… 9 Zeichen gekürzt …]\nweiter", False, gh),
                                  ("Wert-Anfang am Ende", 'x "api_key": "pLIix6ME', True, "pLIix6ME"),
                                  ("--token am Ende", "tool --token=Zk81jd", True, "Zk81jd")):
         out, n = G.schnitt(txt, ende)
         ok(f"schnitt: {name}", weg not in out and n == 1 and "[GEHEIM:schnitt]" in out and cl.schnitt(txt, ende) == (out, n), out)
+    out, n = G.schnitt("x" * 50 + gh, True)
+    ok("schnitt: Token-Anfang ohne Wortgrenze davor (xxxghp_...)", gh not in out and n == 1, out)
+    out, n = G.schnitt("Wert [GEHEIM:wert]\n[… 3 Zeichen gekürzt …]\nweiter", False)
+    ok("schnitt: Marke an der Kante bleibt (keine Marke in der Marke)", n == 0 and "[GEHEIM:[" not in out, out)
+    # --- Unicode: Zeichen ohne Breite nur zwischen ASCII entfernt, Vollbreite --------------------------------------------
+    for t_ in ("Familie \U0001F468\u200d\U0001F469\u200d\U0001F467 und \U0001F3F3\ufe0f\u200d\U0001F308", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+               "a\u00a0b", "\uff46\uff55\uff4c\uff4c"):
+        ok(f"Unicode bleibt: {t_!r}", G.schwaerzen(t_) == (t_, 0), G.schwaerzen(t_))
+    gh2 = "gh" + "p_" + "Zq7" * 12
+    out, n = G.schwaerzen("x " + gh2[:6] + "\u200b" + gh2[6:] + " y")
+    ok("Zeichen ohne Breite im Token entfernt, Token geschwaerzt", "[GEHEIM:github]" in out and n == 1, out)
+    out, n = G.schwaerzen("\uff50\uff41\uff53\uff53\uff57\uff4f\uff52\uff44=Tr0" + "ub4dor&3xQ")
+    ok("Vollbreite-Name (password=) geschwaerzt", "ub4dor" not in out and n >= 1 and cl.schwaerzen(out) == (out, 0), out)
     out, n = G.schnitt("ganz normaler Text ohne Schnitt mit sk-", True)
     ok("schnitt: kurzer Rest und Text ohne Marke bleiben", n == 0 and G.schnitt("api_key: x\nweiter")[1] == 0, out)
     # --- bekannte Werte -----------------------------------------------------------------------------------------------
@@ -184,7 +211,19 @@ def main():
                     ("netrc-Zeilen", "password a\n" * 18000), ("pgpass-artig", "a:1:b:c:" * 25000),
                     ("htpasswd lang", "htpasswd -b " + "a " * 99000), ("Adresse lang", "https://" + "a" * 199000 + "@"),
                     ("Codes", "recovery codes:\n" + "abcd-efgh\n" * 19000), ("Passwort ist", "passwort ist " * 15000),
-                    ("auth=(", "auth=('" * 30000), ("Leerzeichen", " " * 200000), ("DB_PASS-Zeilen", "DB_PASS=x\n" * 20000)):
+                    ("auth=(", "auth=('" * 30000), ("Leerzeichen", " " * 200000), ("DB_PASS-Zeilen", "DB_PASS=x\n" * 20000),
+                    # 2675 dritte Runde: Befehlsmuster je Zeile mehrfach (vorher quadratisch), Passwort-Familie bis Zeilenende
+                    ("mysql x", "mysql x " * 25000), ("nmcli x", "nmcli x " * 25000), ("gpg x", "gpg x " * 34000),
+                    ("ldap x", "ldap x " * 29000), ("docker login x", "docker login x " * 14000),
+                    ("htpasswd x", "htpasswd x " * 19000), ("kubectl x", "kubectl x " * 20000), ("age x", "age x " * 34000),
+                    ("sops x", "sops x " * 29000), ("docker exec x", "docker exec x " * 15000),
+                    ("security x", "security find-generic-password x " * 6000), ("echo x |", "echo x | " * 23000),
+                    ("pw : ", "pw : " * 40000), ("password is", "password is " * 17000), ("Backslashes", "\\" * 200000),
+                    ("eyJ-Kette", "eyJ-" * 50000), ("sk-Kette", "sk-" * 66000 + " !"), ("YAML-Block", "password: |\n  " * 15000),
+                    ("TOML", 'password = """' * 15000), ("Passwort: Zeile", "Passwort:\n" * 20000),
+                    ("Vollbreite", "\uff50\uff57=" * 60000), ("pw= Leerzeichen", "pw=a" + " " * 199000 + "#"),
+                    ("tee", "tee " * 50000), ("Umleitung", "> " * 100000), ("Pfadsegmente", "/a" * 100000),
+                    ("Passwortdateien", " ~/x.pw" * 28000), ("Hex mit token", ("token " + "ab12" * 10 + " ") * 4000)):
         x = x[:200_000]
         dt = 9.0
         for _ in range(2):                   # bestes von zwei Laeufen (Last anderer Slots)
@@ -194,8 +233,15 @@ def main():
         t0 = time.perf_counter()
         G.schnitt(x, True)
         ds = time.perf_counter() - t0
-        ok(f"pathologisch ({name}, {len(x) // 1000} KB) in {dt * 1000:.0f} ms, Schnitt {ds * 1000:.0f} ms (<= 250), zweiter Lauf gleich",
-           dt <= 0.25 and ds <= 0.25 and G.schwaerzen(out) == (out, 0), (dt, ds))
+        dq = 9.0
+        for _ in range(2):
+            t0 = time.perf_counter()
+            G.sensible_quelle(x)
+            G.schreib_ziel("Bash", x)
+            G.schreib_ziel("Write", x)
+            dq = min(dq, time.perf_counter() - t0)
+        ok(f"pathologisch ({name}, {len(x) // 1000} KB) in {dt * 1000:.0f} ms, Schnitt {ds * 1000:.0f} ms, Quelle {dq * 1000:.0f} ms "
+           f"(<= 250), zweiter Lauf gleich", dt <= 0.25 and ds <= 0.25 and dq <= 0.25 and G.schwaerzen(out) == (out, 0), (dt, ds, dq))
     print(f"\nArchiv-Geheimnisfilter {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     return 0 if res and all(res) else 1
 

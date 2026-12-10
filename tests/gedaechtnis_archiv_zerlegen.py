@@ -5,7 +5,8 @@ Eingabe + Antwort, Werkzeugaufrufe, Ausgaben bis zur naechsten Eingabe), uebersp
 attachment, api-request-blob, data-flow-records, system und reine Huellen (system-reminder, task-notification); lange
 Ausgaben auf Kopf und Ende; Ausgaben der Gedaechtnis-Werkzeuge nur als Vermerk; sensible Quellen (.env) ganz ersetzt;
 Geheimnisse im Befehl geschwaerzt; Anfragen geteilt (Paare, Bytes); datei(): Koerper (kanal, sitzung, projekt aus
-hooks.json, zweig, client), Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
+hooks.json, zweig, client), Umleitung/tee in Passwortdateien, grosse einzeilige Ausgaben (grob
+kuerzen, dann filtern), Bloecke unter der Grenze des Servers, Stand-Datei (unveraendert -> nichts, gewachsen -> letztes Paar + neue), --trocken ohne Senden und
 ohne Inhalte in der Ausgabe; hook: nur Hauptsitzungen unter ~/.claude/projects, ungueltig -> sofort exit 0; nur
 Standardbibliothek. Kein Server noetig.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_zerlegen.py"""
@@ -137,6 +138,37 @@ def pruefung_2675(cl):
     ok("2675: sensibler Befehl hinter der Kuerzung erkannt (Pruefung an der ganzen Eingabe)", pw not in json.dumps(p2), p2)
 
 
+
+def pruefung_runde3(cl):
+    """2675 dritte Runde: Schreiben in Passwortdateien per Bash, grosse einzeilige Ausgaben (grob kuerzen vor dem Filtern),
+    Bloecke weit unter der Grenze des Servers."""
+    pw = "Sommer" + "2026" + "!y"
+    zl = [U(0, "Passwort ablegen"),
+          A(1, [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": f"echo '{pw}' | sudo tee /etc/restic/pw"}},
+                {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": f"cat > ~/.netrc <<EOF\nmachine h login b password {pw}\nEOF"}}]),
+          U(2, [{"type": "tool_result", "tool_use_id": "t1", "content": pw}, {"type": "tool_result", "tool_use_id": "t2", "content": ""}])]
+    meta, paare = cl.zerlegen(zl)
+    w = [b for b in paare[0]["bloecke"] if b["art"] == "werkzeug"]
+    ok("Runde 3: tee/Umleitung in Passwortdatei -> nur das Ziel, Ausgabe ersetzt", pw not in json.dumps(paare)
+       and w[0]["text"] == "/etc/restic/pw\n[GEHEIM:datei]" and w[1]["text"] == "~/.netrc\n[GEHEIM:datei]", w)
+    gross = "mysql x " * 400_000 + " -p" + pw                 # 3,2 MB in einer Zeile (Hook darf nicht haengen)
+    zl = [U(0, "gross"), A(1, [{"type": "tool_use", "id": "g1", "name": "Bash", "input": {"command": "cat log"}}]),
+          U(2, [{"type": "tool_result", "tool_use_id": "g1", "content": gross}])]
+    t0 = time.perf_counter()
+    meta, paare = cl.zerlegen(zl)
+    dt = time.perf_counter() - t0
+    erg = [b for b in paare[0]["bloecke"] if b["art"] == "ergebnis"][0]["text"]
+    ok(f"Runde 3: 3,2 MB einzeilige Ausgabe in {dt * 1000:.0f} ms (< 2000), gekuerzt, Passwort am Ende weg",
+       dt < 2.0 and len(erg) <= cl.VOR["ergebnis"] + 100 and pw not in erg and "gekürzt" in erg, (dt, len(erg), erg[-80:]))
+    grenze = {"nutzer": 100_000, "text": 100_000, "werkzeug": 20_000, "ergebnis": 20_000}   # BLOCK_MAX des Servers
+    zl = [U(0, "n" * 300_000), A(1, [{"type": "text", "text": "t" * 300_000},
+                                     {"type": "tool_use", "id": "h1", "name": "Write", "input": {"file_path": "/x/a.txt", "content": "w" * 300_000}}]),
+          U(2, [{"type": "tool_result", "tool_use_id": "h1", "content": "e" * 300_000}])]
+    meta, paare = cl.zerlegen(zl)
+    ok("Runde 3: jeder Block weit unter der Grenze des Servers (Referenz-Client)",
+       all(len(b["text"]) <= grenze[b["art"]] // 2 for b in paare[0]["bloecke"]), [(b["art"], len(b["text"])) for b in paare[0]["bloecke"]])
+
+
 def main():
     cl = modul()
     import saga_hooks
@@ -238,6 +270,7 @@ def main():
     ok("nur Standardbibliothek (+ saga_hooks)", mods - {"saga_hooks"} <= set(sys.stdlib_module_names), mods - set(sys.stdlib_module_names))
     ok("richtet keinen Hook ein (schreibt nie settings.json)", "settings.json" not in src.replace("~/.claude/settings", ""))
     pruefung_2675(cl)
+    pruefung_runde3(cl)
     print(f"\nArchiv-Zerleger {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     return 0 if res and all(res) else 1
 

@@ -1666,6 +1666,400 @@
    ],
    "art": null,
    "bleibt": []
+  },
+  {
+   "name": "YAML Passphrase mit Leerzeichen",
+   "text": [
+    "repo:\n  passphrase: ",
+    "br",
+    "sxo ngnp xgmmt erpgxs",
+    "\n"
+   ],
+   "weg": [
+    [
+     "ng",
+     "np"
+    ],
+    [
+     "xg",
+     "mmt"
+    ],
+    [
+     "er",
+     "pgxs"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "hostapd wpa_passphrase mit Leerzeichen",
+   "text": [
+    "wpa_passphrase=",
+    "Me",
+    "in uont fegu 2026",
+    ""
+   ],
+   "weg": [
+    [
+     "uo",
+     "nt"
+    ],
+    [
+     "fe",
+     "gu"
+    ],
+    [
+     "20",
+     "26"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "INI password mit Leerzeichen",
+   "text": [
+    "[smtp]\npassword = ",
+    "lw",
+    "ow tqgjgym vxxnrj qlqg",
+    ""
+   ],
+   "weg": [
+    [
+     "tq",
+     "gjgym"
+    ],
+    [
+     "vx",
+     "xnrj"
+    ],
+    [
+     "ql",
+     "qg"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "[smtp]"
+   ]
+  },
+  {
+   "name": "Passwort ist mit Leerzeichen",
+   "text": [
+    "Das Passwort ist ",
+    "lp",
+    "vfne rvarv vmqd mktn",
+    "."
+   ],
+   "weg": [
+    [
+     "rv",
+     "arv"
+    ],
+    [
+     "vm",
+     "qd"
+    ],
+    [
+     "mk",
+     "tn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "mein pw ist: mit Leerzeichen",
+   "text": [
+    "mein pw ist: ",
+    "dg",
+    "bthlx cslu fhrclc nfudmn",
+    ""
+   ],
+   "weg": [
+    [
+     "cs",
+     "lu"
+    ],
+    [
+     "fh",
+     "rclc"
+    ],
+    [
+     "nf",
+     "udmn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Kennwort mit Kommentar",
+   "text": [
+    "kennwort = ",
+    "by",
+    "hrjmc ytseg sjtg",
+    "  # vom Admin"
+   ],
+   "weg": [
+    [
+     "yt",
+     "seg"
+    ],
+    [
+     "sj",
+     "tg"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "# vom Admin"
+   ]
+  },
+  {
+   "name": "Wert mit = darin",
+   "text": [
+    "DB_PASSWORD=abc=",
+    "Tr",
+    "08ZzCLJ&stp",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "08ZzCLJ&stp"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Wert beginnt mit Klammer",
+   "text": [
+    "password=(",
+    "Tr",
+    "0MDzAtl&DM5",
+    ")"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0MDzAtl&DM5"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Wert mit Komma",
+   "text": [
+    "password=Tr0ub,",
+    "Tr",
+    "0iUEmff&ymh",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0iUEmff&ymh"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Wert mit Semikolon",
+   "text": [
+    "password=Tr0ub;",
+    "Tr",
+    "0Fu4YAq&IHR",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0Fu4YAq&IHR"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Wert mit Hochkomma",
+   "text": [
+    "password=Tr0ub'",
+    "Tr",
+    "0zg7KNF&7uK",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0zg7KNF&7uK"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Vollbreite-Name",
+   "text": [
+    "ｐａｓｓｗｏｒｄ=",
+    "Tr",
+    "0Yu68YD&yoa",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0Yu68YD&yoa"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Passwort in der naechsten Zeile",
+   "text": [
+    "Passwort:\n",
+    "Tr",
+    "0mnvod3&FRR",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0mnvod3&FRR"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "YAML-Block |",
+   "text": [
+    "password: |\n  ",
+    "Tr",
+    "02uBpoP&RMa",
+    "\n"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "02uBpoP&RMa"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "YAML-Block > eingerueckt",
+   "text": [
+    "db:\n  secret_key: >-\n    ",
+    "Tr",
+    "0oMM5d0&QCK",
+    "\n    uRXGcippTL\nnext: 1"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0oMM5d0&QCK"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "next: 1"
+   ]
+  },
+  {
+   "name": "TOML dreifache Anfuehrungszeichen",
+   "text": [
+    "password = \"\"\"\n",
+    "Tr",
+    "0R8h4RW&Vxb",
+    "\n\"\"\""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0R8h4RW&Vxb"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Token-Ausgabe hex40",
+   "text": [
+    "Access token was successfully created: ",
+    "a1",
+    "363e611cb963ebfde23fd9aa67a5854f87cef4",
+    ""
+   ],
+   "weg": [
+    [
+     "a1",
+     "363e611cb963ebfde23fd9aa67a5854f87cef4"
+    ]
+   ],
+   "art": "entropie",
+   "bleibt": []
+  },
+  {
+   "name": "Neuer Token hex40",
+   "text": [
+    "Neuer Token ",
+    "e5",
+    "eee87ab5564523b6fbeb2fc455716696a03000",
+    " erstellt"
+   ],
+   "weg": [
+    [
+     "e5",
+     "eee87ab5564523b6fbeb2fc455716696a03000"
+    ]
+   ],
+   "art": "entropie",
+   "bleibt": [
+    "erstellt"
+   ]
+  },
+  {
+   "name": "Hex32 mit secret",
+   "text": [
+    "client secret: ",
+    "df",
+    "1dfd88fd6508cc3474c3e722f9a18f",
+    ""
+   ],
+   "weg": [
+    [
+     "df",
+     "1dfd88fd6508cc3474c3e722f9a18f"
+    ]
+   ],
+   "art": null,
+   "bleibt": []
+  },
+  {
+   "name": "UUID unter key (JSON)",
+   "text": [
+    "{\"id\":\"x\",\"key\":\"",
+    "12",
+    "D4D203-1701-57A0-C9B6-185E6189CDCC",
+    "\",\"name\":\"ci\",\"type\":\"reusable\"}"
+   ],
+   "weg": [
+    [
+     "12",
+     "D4D203-1701-57A0-C9B6-185E6189CDCC"
+    ]
+   ],
+   "art": "entropie",
+   "bleibt": [
+    "\"name\":\"ci\""
+   ]
   }
  ],
  "negativ": [
@@ -1798,6 +2192,56 @@
   {
    "name": "password reset",
    "text": "the password reset link expired",
+   "unveraendert": true
+  },
+  {
+   "name": "Vergleich ==",
+   "text": "if password == confirm_password:",
+   "unveraendert": true
+  },
+  {
+   "name": "Go-Test PASS",
+   "text": "--- PASS: TestLogin (0.00s)",
+   "unveraendert": true
+  },
+  {
+   "name": "Passwort ist zu kurz",
+   "text": "Das Passwort ist zu kurz, mindestens 12 Zeichen.",
+   "unveraendert": true
+  },
+  {
+   "name": "password is required",
+   "text": "Error: password is required",
+   "unveraendert": true
+  },
+  {
+   "name": "Commit mit token im Text",
+   "text": "commit 343040fc7f12ce9c22f5b8fb36709c2a23f398d0 fix token refresh",
+   "unveraendert": true
+  },
+  {
+   "name": "sha256 mit key",
+   "text": "sha256 2083f5385cf1a633df86c1cffeec2c48b14a1571e4a6544e7faf897787e217ab  public.key",
+   "unveraendert": true
+  },
+  {
+   "name": "Emoji mit ZWJ",
+   "text": "Familie 👨‍👩‍👧 und 🏳️‍🌈",
+   "unveraendert": true
+  },
+  {
+   "name": "ZWNJ persisch",
+   "text": "می‌خواهم",
+   "unveraendert": true
+  },
+  {
+   "name": "UUID ohne Schluesselwort",
+   "text": "request id d8548111-b126-85b9-fe89-f55e06b68a20",
+   "unveraendert": true
+  },
+  {
+   "name": "password_min_length",
+   "text": "password_min_length = 12",
    "unveraendert": true
   }
  ]
