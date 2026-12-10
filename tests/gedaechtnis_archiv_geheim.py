@@ -223,7 +223,14 @@ def main():
                     ("TOML", 'password = """' * 15000), ("Passwort: Zeile", "Passwort:\n" * 20000),
                     ("Vollbreite", "\uff50\uff57=" * 60000), ("Vollbreite TOML", '\uff30\uff37 = """' * 30000), ("pw= Leerzeichen", "pw=a" + " " * 199000 + "#"),
                     ("tee", "tee " * 50000), ("Umleitung", "> " * 100000), ("Pfadsegmente", "/a" * 100000),
-                    ("Passwortdateien", " ~/x.pw" * 28000), ("Hex mit token", ("token " + "ab12" * 10 + " ") * 4000)):
+                    ("Passwortdateien", " ~/x.pw" * 28000), ("Hex mit token", ("token " + "ab12" * 10 + " ") * 4000),
+                    # 2675 vierte Runde: Saetze mit Woertern dazwischen, PIN, Zugangsdaten, "als Passwort"
+                    ("Satz mit Luecke", "Passwort a b c d e f " * 10000), ("Schluessel", "Schluessel " * 19000),
+                    ("pin", "pin " * 50000), ('"pin": ', '"pin": ' * 29000), ("Zugang a:", "Zugang a:" * 23000),
+                    ("Login: a / ", "Login: a / " * 19000), ("nimm als", "nimm abcd " * 20000),
+                    ("password is now", "password is now " * 13000), ("PASS:", "PASS: " * 34000),
+                    ("offenes Anfuehrungszeichen", 'password="a ' * 17000), ("password==", "password==" * 20000),
+                    ("Vollbreite mit CJK", "\uff50\uff57\uff1d\uff08\u4f8b\uff09 " * 30000)):
         x = x[:200_000]
         dt = 9.0
         for _ in range(2):                   # bestes von zwei Laeufen (Last anderer Slots)

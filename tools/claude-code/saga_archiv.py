@@ -116,9 +116,26 @@ KOEPFE = (
 # Zeilenende reicht (ohne einen abschliessenden " #Kommentar")
 _FAM_KW = (r"(?:passw(?:or)?d|passwort|kennwort|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pw(?![a-z])|psk|pwd)")
 _FAM_NAME = (r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]{0,40}?" + _FAM_KW + r")(?=(?P<fn>[A-Za-z0-9_.-]{1,80}))(?P=fn)")
-# Natuerliche Sprache: "Das Passwort ist ...", "mein pw ist: ...", "password is ..." - bis zum Satz- oder Zeilenende
-SATZ = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw)\s+(?:(?:ist|lautet|war|is|was)\b[ \t]*:?|:)[ \t]*[\"'„“]?)"
-                   r"((?![\s\"'“”])(?:[^\s.!?;,\"'“”]+|[.!?;,'](?![ \t]|$)|(?=(?P<sp>[ \t]+))(?P=sp)(?!$))+)", _I | _re.M)
+# Natuerliche Sprache: "Das Passwort ist ...", "mein pw ist: ...", "password is ...", "Das Passwort fuer den NAS ist ...",
+# "Root-Passwort vom NAS: ...", "WLAN-Schluessel: ..." - bis zum Satz- oder Zeilenende. Zwischen Stichwort und ist/: hoechstens
+# 5 Woerter (gap, je hoechstens 30 Zeichen: Laufzeit je Fundstelle begrenzt); Fuellwoerter (jetzt, noch, now, still ...)
+# gehoeren zum Kopf, damit "ist jetzt X" nicht an "jetzt" (kein Wert) scheitert
+_VERB = r"(?:ist|lautet|war|is|was)"
+_FUELL = r"(?:(?:jetzt|noch|nun|weiterhin|immer[ \t]+noch|now|still|currently|again)[ \t]+)?"
+SATZ = _re.compile(r"(?P<k>\b(?P<kw>passwort|kennwort|password|passphrase|pw|schl(?:ue|ü)ssel)"
+                   r"(?P<gap>(?:[ \t]+(?!" + _VERB + r"\b)[^\s:.!?,;=\"'\[\]]{1,30}){0,5}?)"
+                   r"(?:[ \t]+" + _VERB + r"\b[ \t]*:?|[ \t]*:)[ \t]*" + _FUELL + r"[\"'„“]?)"
+                   r"(?P<v>(?![\s\"'“”])(?:[^\s.!?;,\"'“”]+|[.!?;,'](?![ \t]|$)|(?=(?P<sp>[ \t]+))(?P=sp)(?!$))+)", _I | _re.M)
+# PIN nur mit Ziffern ("Die PIN ist 482913", "PIN-Code: 1234", "pin": 482913)
+PIN = _re.compile(r"(\bpin(?:[-_]?code)?\b\"?(?:[ \t]+(?!" + _VERB + r"\b)[^\s:.!?,;=\"']{1,30}){0,3}?"
+                  r"(?:[ \t]+" + _VERB + r"\b[ \t]*:?|[ \t]*[:=])[ \t]*[\"']?)(\d{4,12})(?![\d\w]|[.,]\d)", _I)
+# Zugangsdaten mit Benutzer: "Zugangsdaten: admin / X", "Login: admin / X", "Zugang admin:X"
+ZUGANG = _re.compile(r"(\b(?:zugangsdaten|zugang|login)\b[ \t]*:?[ \t]+[\"']?[^\s/:\"']{1,64}(?:[ \t]+/[ \t]+|:))(?![/\s])"
+                     r"([^\s\"']{1,200})", _I)
+# "Nimm X als Passwort", "use X as the password"
+ALS = _re.compile(r"((?:^|(?<=\s))(?:nimm|nutze|verwende|benutze|use|set|try|probiere?)[ \t]+[\"'„“]?)([^\s\"'„“”]{4,200})"
+                  r"([\"'“”]?[ \t]+(?:als|as)[ \t]+(?:(?:das|the|dein|your|neues?|new|mein|my)[ \t]+)?"
+                  r"(?:passwort|kennwort|password|passphrase|pw)\b)", _I)
 _YAML_ZEICHEN = ("|", ">", "|-", ">-", "|+", ">+")
 _ARTIKEL = {"der", "die", "das", "ein", "eine", "the", "a", "an", "mein", "my"}
 # Benutzerteil einer Adresse ohne Doppelpunkt (https://TOKEN@host): nur wenn er wie ein Schluessel aussieht
@@ -345,6 +362,11 @@ def _klassen(s):
     return sum((any(c.islower() for c in s), any(c.isupper() for c in s), any(c.isdigit() for c in s)))
 
 
+def _wie_geheim(v):
+    """Sieht ein Wort nach Passwort aus (gemischt, Sonderzeichen oder lang)? Fuer Saetze mit schwachem Stichwort."""
+    return _klassen(v) >= 2 or len(v) >= 10 or any(not c.isalnum() for c in v)
+
+
 def _ist_platzhalter(v):
     return not v or bool(_PLATZHALTER.match(v.strip()))
 
@@ -478,15 +500,35 @@ def _schwaerzen(text, bekannte):
         text = URL_TOKEN.sub(url_tok, text)
 
     def satz(m):              # "Passwort ist ..." - nicht bei "ist falsch", "is the same" usw. (erstes Wort nach Artikel)
-        v = m.group(2)
+        v = m.group("v")
         w_ = [x.casefold().strip(".,;:!?") for x in v.split()[:2]]
-        if _nur_marken(v) or _ist_platzhalter(v) or (w_ and (w_[0] in _KEIN_WERT - _ARTIKEL or (
+        if _nur_marken(v) or _ist_platzhalter(v) or v.split()[0] in _YAML_ZEICHEN or (w_ and (w_[0] in _KEIN_WERT - _ARTIKEL or (
                 w_[0] in _ARTIKEL and (len(w_) < 2 or w_[1] in _KEIN_WERT)))):
             return m.group(0)
+        # mit Woertern dazwischen oder "Schluessel": nur, wenn der Wert nach Geheimnis aussieht ("the password reset flow
+        # is broken" bleibt)
+        if (m.group("gap") or m.group("kw")[0] in "sS") and not _wie_geheim(v.split()[0].strip(".,;:!?")):
+            return m.group(0)
         n[0] += 1
-        return m.group(1) + _marke("wert")
-    if tor(("passwort", "kennwort", "password", "passphrase", "pw")):
+        return m.group("k") + _marke("wert")
+    if tor(("passwort", "kennwort", "password", "passphrase", "pw", "schl")):
         text = SATZ.sub(satz, text)
+
+    def wert(pruef, platz=True):
+        def f(m):
+            v = m.group(2)
+            if (_nur_marken(v) or (platz and _ist_platzhalter(v)) or v.casefold().rstrip(".!?") in _KEIN_WERT
+                    or not pruef(v)):
+                return m.group(0)
+            n[0] += 1
+            return m.group(1) + _marke("wert") + (m.group(3) if m.re.groups >= 3 else "")
+        return f
+    if "pin" in low:
+        text = PIN.sub(wert(lambda v: True, False), text)     # nur Ziffern (sonst als Platzhalter gezaehlt)
+    if tor(("zugang", "login")):
+        text = ZUGANG.sub(wert(lambda v: _wie_geheim(v.rstrip(".,;!?")) and len(v) >= 6), text)
+    if tor((" als ", " as ")) and tor(("passwort", "kennwort", "password", "passphrase", "pw")):
+        text = ALS.sub(wert(_wie_geheim), text)
 
     # 5. Mehrzeilige Werte, dann Zuweisungen mit verdaechtigem Namen (KEY=wert, "key": "wert", export KEY=...) - Zaehler
     # wie "tokens: 12" bleiben

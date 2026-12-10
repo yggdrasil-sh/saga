@@ -2149,6 +2149,284 @@
    "bleibt": [
     "--- PASS: TestArchiv (0.01s)"
    ]
+  },
+  {
+   "name": "Satz ist jetzt",
+   "text": [
+    "Das Passwort ist jetzt ",
+    "Tr",
+    "0IFQ51j&T7P",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0IFQ51j&T7P"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz ist noch mit Komma",
+   "text": [
+    "Das Passwort ist noch ",
+    "Tr",
+    "0jSwdkW&Pf7",
+    ", aendere es bitte"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0jSwdkW&Pf7"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "aendere es bitte"
+   ]
+  },
+  {
+   "name": "Satz is now",
+   "text": [
+    "The password is now ",
+    "Tr",
+    "0QjmOlC&U3S",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0QjmOlC&U3S"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz is still",
+   "text": [
+    "the password is still ",
+    "Tr",
+    "05P8oRR&MkI",
+    "."
+   ],
+   "weg": [
+    [
+     "Tr",
+     "05P8oRR&MkI"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz immer noch",
+   "text": [
+    "Das Kennwort lautet immer noch ",
+    "Tr",
+    "0TFvCvY&XXS",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0TFvCvY&XXS"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz fuer den NAS ist",
+   "text": [
+    "Das Passwort fuer den NAS ist ",
+    "Tr",
+    "011Z7tz&LWJ",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "011Z7tz&LWJ"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz Root-Passwort vom NAS",
+   "text": [
+    "Root-Passwort vom NAS: ",
+    "Tr",
+    "09YVKTY&mH8",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "09YVKTY&mH8"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz password for the router",
+   "text": [
+    "The password for the router is ",
+    "Tr",
+    "08JZBmK&jNx",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "08JZBmK&jNx"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz WLAN-Schluessel",
+   "text": [
+    "WLAN-Schluessel: ",
+    "Tr",
+    "0qGKDrK&4NI",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0qGKDrK&4NI"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz WLAN-Schlüssel lautet",
+   "text": [
+    "Der WLAN-Schlüssel lautet ",
+    "Tr",
+    "03qdYPp&aKn",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "03qdYPp&aKn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Satz PIN ist",
+   "text": [
+    "Die PIN ist ",
+    "04",
+    "1243",
+    ""
+   ],
+   "weg": [
+    [
+     "04",
+     "1243"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "JSON pin Zahl",
+   "text": [
+    "{\"pin\": ",
+    "55",
+    "2613",
+    "}"
+   ],
+   "weg": [
+    [
+     "55",
+     "2613"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Zugangsdaten mit Schraegstrich",
+   "text": [
+    "Zugangsdaten: admin / ",
+    "Tr",
+    "0ZG5I5J&Vcn",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0ZG5I5J&Vcn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "admin"
+   ]
+  },
+  {
+   "name": "Login mit Schraegstrich",
+   "text": [
+    "Login: admin / ",
+    "Tr",
+    "0ZrD2Rs&F2i",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0ZrD2Rs&F2i"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
+  },
+  {
+   "name": "Zugang user:pass",
+   "text": [
+    "Zugang admin:",
+    "Tr",
+    "0ivcnoT&i4d",
+    " fuer die Weboberflaeche"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0ivcnoT&i4d"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "fuer die Weboberflaeche"
+   ]
+  },
+  {
+   "name": "Satz als Passwort",
+   "text": [
+    "Nimm ",
+    "Tr",
+    "0GIPtFN&IXp",
+    " als Passwort"
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0GIPtFN&IXp"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
   }
  ],
  "negativ": [
@@ -2351,6 +2629,46 @@
   {
    "name": "Testlauf === PASS",
    "text": "=== PASS TestArchiv",
+   "unveraendert": true
+  },
+  {
+   "name": "Satz ist jetzt falsch",
+   "text": "Das Passwort ist jetzt falsch.",
+   "unveraendert": true
+  },
+  {
+   "name": "Satz is still required",
+   "text": "Error: the password is still required",
+   "unveraendert": true
+  },
+  {
+   "name": "Satz Passwort fuer X ist abgelaufen",
+   "text": "Das Passwort fuer den Testnutzer ist abgelaufen.",
+   "unveraendert": true
+  },
+  {
+   "name": "Satz password reset is broken",
+   "text": "the password reset flow is broken",
+   "unveraendert": true
+  },
+  {
+   "name": "PIN ohne Ziffern",
+   "text": "Die PIN ist falsch",
+   "unveraendert": true
+  },
+  {
+   "name": "Pin als Bauteil",
+   "text": "pin 13 is the LED",
+   "unveraendert": true
+  },
+  {
+   "name": "Login-Seite",
+   "text": "Login: siehe /login fuer Details",
+   "unveraendert": true
+  },
+  {
+   "name": "Use this as password",
+   "text": "use this as password",
    "unveraendert": true
   }
  ]
