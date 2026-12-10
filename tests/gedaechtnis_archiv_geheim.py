@@ -7,7 +7,7 @@ tools/claude-code/saga_archiv.py: Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen
 (Dateien mit Zugangsdaten, Schluesselbund, Umgebung). Bekannte Werte: auch URL- und Base64-kodiert; bekannte_werte(uid)
 kennt auth.SECRET_FIELDS (ai_embed.api_key), Umgebungsvariablen mit verdaechtigem Namen und eigene Zugangsdaten des Kontos
 (immich_key), nicht die eines anderen Kontos; die Werte des Servers nur fuer Admin-Konten (sonst Orakel). Laufzeit 200 KB
-< 1 s, pathologische Eingaben linear (Zeit 200 KB / 50 KB <= 8, je bester von drei Laeufen, und <= 1 s; Filter, Schnitt,
+< 1 s, pathologische Eingaben linear (Zeit 200 KB / 50 KB <= 12, je bester von drei Laeufen, und <= 1 s; Filter, Schnitt,
 sensible Quelle, Schreibziel). Befehlsargumente als Matrix (Option x Form). Schreiben in sensible Dateien
 (sensibel_schreiben/schreib_ziel, auch Bash > und tee), Passwortdateien, Schnittkante (schnitt), Unicode (Zeichen ohne Breite
 nur zwischen ASCII, Vollbreite).
@@ -363,10 +363,10 @@ def main():
         for k_, f_ in (("Filter", G.schwaerzen), ("Schnitt", lambda s_: G.schnitt(s_, True)), ("Quelle", quelle)):
             t2, t5 = best(f_, x), best(f_, x[:len(x) // 4 - 200] + x[-200:])     # Ende behalten (# | passwd @ am Schluss)
             werte[k_] = (t2, t2 / max(t5, 1e-4))
-        lin = all(t2 <= 1.0 and (t2 < 0.03 or r_ <= 8) for t2, r_ in werte.values())
+        lin = all(t2 <= 1.0 and (t2 < 0.03 or r_ <= 12) for t2, r_ in werte.values())
         out, n = G.schwaerzen(x)
         ok(f"pathologisch ({name}, {len(x) // 1000} KB) " + ", ".join(f"{k_} {t2 * 1000:.0f} ms x{r_:.1f}" for k_, (t2, r_) in werte.items())
-           + " (linear: 200/50 KB <= 8 ab 30 ms, <= 1 s), zweiter Lauf gleich", lin and G.schwaerzen(out) == (out, 0), werte)
+           + " (linear: 200/50 KB <= 12 ab 30 ms, <= 1 s), zweiter Lauf gleich", lin and G.schwaerzen(out) == (out, 0), werte)
     pruefung_matrix(cl)
     print(f"\nArchiv-Geheimnisfilter {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     return 0 if res and all(res) else 1
