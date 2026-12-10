@@ -1938,8 +1938,10 @@ SELECT 1 FROM raum_device LIMIT 0;
     # Grabstein (erneutes Hochladen legt nichts ab), wegweiser_* = Andockpunkt Stufe 2 (heute immer NULL). mem_archiv = Stueck
     # mit Volltext (tsvector 'simple', Kern-Postgres, keine Erweiterung), Vektor float16 (vec) und Vorzeichen-Bits (bits) fuer
     # die Vorauswahl; paar_hash erkennt dasselbe Paar in einer fortgesetzten Sitzung. mem_archiv_sperre = geloeschte Zeitraeume
-    # (Paare darin werden nicht wieder abgelegt; kanal/projekt/sitzung NULL = alle). Nur neue Tabellen, nichts an bestehenden; Fremdschluessel nur zwischen den
-    # neuen Tabellen. Beliebig oft ausfuehrbar. Rueckweg: Backup vor-schema-57 oder DROP der drei Tabellen + schema_version 57.
+    # (Paare darin werden nicht wieder abgelegt; kanal/projekt/sitzung NULL = alle). mem_archiv_weg = paar_hash geloeschter
+    # Paare (kommen auch ueber eine fortgesetzte Sitzung mit kopiertem Verlauf nicht wieder; erneut hebt das auf). Nur neue
+    # Tabellen, nichts an bestehenden; Fremdschluessel nur zwischen den neuen Tabellen. Beliebig oft ausfuehrbar. Rueckweg:
+    # Backup vor-schema-57 oder DROP der vier Tabellen + schema_version 57.
     57: """
 CREATE TABLE IF NOT EXISTS mem_archiv_sitzung (
     id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, kanal TEXT NOT NULL, sitzung TEXT NOT NULL,
@@ -1969,7 +1971,9 @@ CREATE TABLE IF NOT EXISTS mem_archiv_sperre (
     id BIGSERIAL PRIMARY KEY, uid TEXT NOT NULL, kanal TEXT, projekt TEXT, sitzung TEXT, von DOUBLE PRECISION NOT NULL,
     bis DOUBLE PRECISION NOT NULL, angelegt DOUBLE PRECISION NOT NULL, CHECK (von <= bis));
 CREATE INDEX IF NOT EXISTS mem_archiv_sperre_uid ON mem_archiv_sperre (uid);
-SELECT 1 FROM mem_archiv_sitzung, mem_archiv, mem_archiv_sperre LIMIT 0;
+CREATE TABLE IF NOT EXISTS mem_archiv_weg (
+    uid TEXT NOT NULL, paar_hash TEXT NOT NULL, angelegt DOUBLE PRECISION NOT NULL, PRIMARY KEY (uid, paar_hash));
+SELECT 1 FROM mem_archiv_sitzung, mem_archiv, mem_archiv_sperre, mem_archiv_weg LIMIT 0;
 """,
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])

@@ -1,12 +1,13 @@
 """Gedaechtnis-Archiv Stufe 1 (2675, saga/memory_archiv.py, docs/MEMORY.md 15) gegen den laufenden Test-Server.
 
-Prueft: Migration 57 (drei Tabellen, tsvector); Schalter PUT /api/account/memory {"archiv"}; Ablegen POST
+Prueft: Migration 57 (vier Tabellen, tsvector); Schalter PUT /api/account/memory {"archiv"}; Ablegen POST
 /api/v1/memory/archiv (Bereich memory, Token mit roots 403, ohne Token 401, Archiv aus 409 archiv_aus, Eingaben 400,
 413 ueber 2 MB, Ratenbegrenzung 30/min): Geheimnisse geschwaerzt (Muster und bekannter Wert des Kontos), Echo-Sperre,
 sensible Quellen, Kopf/Ende, lange Paare in Teilen (<= 6000 Zeichen, Bezug), erneutes Hochladen ohne Doppel, geaendertes
 Paar aktualisiert (Vektor verworfen), dasselbe Paar in einer anderen Sitzung "doppelt"; Konten getrennt (Liste, Lesen,
 Loeschen); Sitzungsliste (Filter), Lesen mit Nachbarn; Loeschen nach Sitzung (Grabstein, erneut) und nach Zeitraum
-(Sperre), trocken, Eingabefehler; Konto loeschen; kein Inhalt im Log.
+(Sperre), trocken, Eingabefehler; geloeschte Paare kommen ueber fortgesetzte Sitzungen nicht wieder (mem_archiv_weg, erneut
+hebt auf); uebergrosse Bloecke 400; Zuordnung paralleler Ergebnisse (Bezug); Konto loeschen; kein Inhalt im Log.
 Alles synthetisch (erfundene Sitzungen, Test-Konten hk-test-a/-b). Fake-Embedding: tests/fakeai.py auf MEM_FAKE_PORT.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv.py"""
 import base64
@@ -96,8 +97,8 @@ def tag(ts_):
 
 def paar(nr, zeit, nutzer, antwort, werkzeug=None):
     bl = [{"art": "nutzer", "text": nutzer}, {"art": "text", "text": antwort}]
-    for name, eing, aus in werkzeug or ():
-        bl += [{"art": "werkzeug", "name": name, "text": eing}, {"art": "ergebnis", "text": aus}]
+    for i, (name, eing, aus) in enumerate(werkzeug or ()):     # mit Bezug wie der Client (ohne: paarweit vorsichtig)
+        bl += [{"art": "werkzeug", "name": name, "text": eing, "id": f"w{i}"}, {"art": "ergebnis", "text": aus, "bezug": f"w{i}"}]
     return {"nr": nr, "zeit": zeit, "bloecke": bl}
 
 
@@ -119,12 +120,14 @@ def p_schema():
     v = pg("SELECT max(v) FROM schema_version")[0][0]
     ok(f"Schema-Stand {v} >= 57, Code {db.SCHEMA_VERSION}", v >= 57 and db.SCHEMA_VERSION >= 57 and 57 in db.MIGRATIONS)
     tabs = {r[0] for r in pg("SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'mem_archiv%'")}
-    ok("Tabellen mem_archiv, mem_archiv_sitzung, mem_archiv_sperre", tabs == {"mem_archiv", "mem_archiv_sitzung", "mem_archiv_sperre"}, tabs)
+    ok("Tabellen mem_archiv, mem_archiv_sitzung, mem_archiv_sperre, mem_archiv_weg",
+       tabs == {"mem_archiv", "mem_archiv_sitzung", "mem_archiv_sperre", "mem_archiv_weg"}, tabs)
     gen = pg("SELECT is_generated FROM information_schema.columns WHERE table_name='mem_archiv' AND column_name='tsv'")
     ok("tsv ist eine erzeugte Spalte (Volltext ohne Erweiterung)", gen and gen[0][0] == "ALWAYS", gen)
     from saga.userdata import USER_TABLES
     ok("Konto loeschen kennt die Tabellen (Stuecke vor Sitzungen)",
-       USER_TABLES.index("mem_archiv") < USER_TABLES.index("mem_archiv_sitzung") and "mem_archiv_sperre" in USER_TABLES)
+       USER_TABLES.index("mem_archiv") < USER_TABLES.index("mem_archiv_sitzung") and "mem_archiv_sperre" in USER_TABLES
+       and "mem_archiv_weg" in USER_TABLES)
 
 
 def p_schalter():
@@ -305,10 +308,44 @@ def p_loeschen():
         MA.setzen(c, U, True)
     MA.ablegen(U, {"kanal": "sprache", "sitzung": "s1", "paare": [paar(0, T0, "Hallo", "Welt")]})
     pg("INSERT INTO mem_archiv_sperre (uid, von, bis, angelegt) VALUES (?, 0, 1, 1)", (U,))
+    pg("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) VALUES (?, 'x', 1)", (U,))
     from saga.userdata import delete_user_data
     delete_user_data(U)
-    ok("Konto loeschen: Archiv, Sitzungen, Sperren weg", not pg("SELECT 1 FROM mem_archiv WHERE uid=?", (U,))
-       and not pg("SELECT 1 FROM mem_archiv_sitzung WHERE uid=?", (U,)) and not pg("SELECT 1 FROM mem_archiv_sperre WHERE uid=?", (U,)))
+    ok("Konto loeschen: Archiv, Sitzungen, Sperren, gesperrte Paare weg", not pg("SELECT 1 FROM mem_archiv WHERE uid=?", (U,))
+       and not pg("SELECT 1 FROM mem_archiv_sitzung WHERE uid=?", (U,)) and not pg("SELECT 1 FROM mem_archiv_sperre WHERE uid=?", (U,))
+       and not pg("SELECT 1 FROM mem_archiv_weg WHERE uid=?", (U,)))
+    loeschen_fortgesetzt()
+
+
+def loeschen_fortgesetzt():
+    """2675 dritte Runde (Ablauf des Pruefers): A ganz geloescht, B (fortgesetzt, kopierter Verlauf) danach hochgeladen ->
+    die Paare kommen nicht wieder (paar_hash gesperrt, mem_archiv_weg); erneut hebt das auf; Teil-Loeschung ebenso."""
+    T3 = T0 - 40 * 86400
+    # Geloeschtes kommt ueber eine fortgesetzte Sitzung (neue ID, kopierter Verlauf) nicht wieder
+    alt = [paar(0, T3 + 60, "Geheimes Thema Reiher", "Antwort Reiher"), paar(1, T3 + 120, "Noch ein Thema Reiher", "Antwort Reiher 2")]
+    MA.ablegen(A, {"kanal": "claude-code", "sitzung": "weg-a", "paare": alt})
+    fort = {"kanal": "claude-code", "sitzung": "weg-b", "paare": alt + [paar(2, T3 + 86400, "Neue Frage Fischreiher", "neu")]}
+    d = MA.ablegen(A, fort)
+    ok("Runde 3: fortgesetzte Sitzung vor dem Loeschen: alte Paare doppelt, neues abgelegt", d["doppelt"] == 2 and d["neu"] == 1, d)
+    sa = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='weg-a'", (A,))[0][0]
+    MA.loeschen(A, {"sitzungen": [sa]})
+    d = MA.ablegen(A, fort)
+    n = pg("SELECT count(*) FROM mem_archiv WHERE uid=? AND text LIKE '%Thema Reiher%'", (A,))[0][0]
+    ok("Runde 3: nach dem Loeschen von A kommen die Paare ueber B nicht wieder (paar_hash gesperrt)",
+       n == 0 and d["gesperrt_paare"] == 2 and not d["neu"], (n, d))
+    d = MA.ablegen(A, dict(fort, erneut=True))
+    n = pg("SELECT count(*) FROM mem_archiv WHERE uid=? AND text LIKE '%Thema Reiher%'", (A,))[0][0]
+    ok("Runde 3: erneut hebt die Sperre auf", n == 2 and d["neu"] == 2
+       and pg("SELECT count(*) FROM mem_archiv_weg WHERE uid=? AND paar_hash IN (SELECT paar_hash FROM mem_archiv WHERE uid=? "
+              "AND text LIKE '%Thema Reiher%')", (A, A))[0][0] == 0, (n, d))
+    # Teil-Loeschung (Zeitraum einer Sitzung) sperrt die Paare auch fuer andere Sitzungen
+    T4 = T3 - 3 * 86400
+    MA.ablegen(A, {"kanal": "claude-code", "sitzung": "weg-c", "paare": [paar(0, T4, "Thema Stelze", "a"), paar(1, T4 + 2 * 86400, "Rest", "b")]})
+    sc = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='weg-c'", (A,))[0][0]
+    MA.loeschen(A, {"sitzungen": [sc], "von": tag(T4), "bis": tag(T4)})
+    d = MA.ablegen(A, {"kanal": "claude-code", "sitzung": "weg-d", "paare": [paar(0, T4, "Thema Stelze", "a")]})
+    ok("Runde 3: Teil-Loeschung: Paar kommt auch ueber eine andere Sitzung nicht wieder", d["gesperrt_paare"] == 1 and not d["neu"]
+       and pg("SELECT count(*) FROM mem_archiv WHERE uid=? AND text LIKE '%Thema Stelze%'", (A,))[0][0] == 0, d)
 
 
 # --- 2675 Pruefung: parallele Aufrufe, sensible Schreibziele, Sperren, Grabstein, Orakel ------------------------------------
@@ -369,6 +406,44 @@ def p_pruefung():
     st, d = req("GET", f"/api/v1/memory/archiv/{aid}", bearer=tp)
     out = MA.suche(A, "spaeter bleibt auch", None, None, 5)
     ok("2675: Stueck einer Sitzung mit Grabstein: lesen 404, Suche ohne", st == 404 and not any(x["archiv_id"] == aid for x in out or []), (st, out))
+
+
+
+def p_runde3():
+    """2675 dritte Runde: uebergrosse Bloecke -> 400; geloeschte Paare kommen ueber eine fortgesetzte Sitzung nicht wieder
+    (paar_hash gesperrt, erneut hebt auf); Zuordnung der Ergebnisse (stuecke)."""
+    tp = token(A, ["memory"], name="arch-runde3")
+    T3 = T0 - 40 * 86400
+    for art, n in (("werkzeug", MA.BLOCK_MAX["werkzeug"] + 1), ("ergebnis", MA.BLOCK_MAX["ergebnis"] + 1),
+                   ("text", MA.BLOCK_MAX["text"] + 1), ("nutzer", MA.BLOCK_MAX["nutzer"] + 1)):
+        st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "gross-1", "paare": [
+            {"nr": 0, "zeit": T3, "bloecke": [{"art": art, "text": "x " * (n // 2 + 1)}]}]}, bearer=tp)
+        ok(f"Runde 3: Block {art} ueber {MA.BLOCK_MAX[art]} Zeichen -> 400", st == 400 and d.get("max") == MA.BLOCK_MAX[art], (st, d))
+    t0 = time.perf_counter()
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "gross-1", "paare": [
+        {"nr": 0, "zeit": T3, "bloecke": [{"art": "nutzer", "text": "mysql x " * 12_500}, {"art": "werkzeug", "name": "Bash", "text": "gpg x " * 3333},
+                                          {"art": "ergebnis", "text": "nmcli x " * 2500}]}]}, bearer=tp)
+    dt = time.perf_counter() - t0
+    ok(f"Runde 3: Bloecke an der Grenze (mysql/gpg/nmcli je Zeile vielfach) in {dt * 1000:.0f} ms abgelegt (< 3000)",
+       st == 200 and d.get("neu") == 1 and dt < 3.0, (st, d, dt))
+    # Zuordnung der Ergebnisse (stuecke, ohne Datenbank)
+    roh = "Tr0ub4" + "dor&3xQ"
+    W = lambda t_, i=None, name="Bash": dict({"art": "werkzeug", "name": name, "text": t_}, **({"id": i} if i else {}))
+    E = lambda t_, b_=None: dict({"art": "ergebnis", "text": t_}, **({"bezug": b_} if b_ else {}))
+    N, T = {"art": "nutzer", "text": "los"}, {"art": "text", "text": "ok"}
+    for name, bl in (("Bezug unbekannt", [N, W("cat /run/secrets/db", "a"), W("ls", "b"), E(roh, "zzz")]),
+                     ("doppelte id", [N, W("cat /run/secrets/db", "a"), W("ls", "a"), E(roh, "a")]),
+                     ("ohne Bezug, Gruppe verschoben", [N, W("cat /run/secrets/db"), W("ls"), E("x"), W("pwd"), E(roh)]),
+                     ("ohne Bezug, Text dazwischen", [N, W("cat /run/secrets/db"), T, E(roh)]),
+                     ("Ergebnis vor seinem Aufruf", [N, E(roh, "a"), W("cat /run/secrets/db", "a")]),
+                     ("Aufruf nicht im Paar", [N, E(roh, "a")]),
+                     ("Write .env, Pfad in Zeile 2", [N, W("\n/x/.env\nPW " + roh, "a", "Write"), E("ok", "a")]),
+                     ("Bash tee in Passwortdatei", [N, W("echo '%s' | sudo tee /etc/restic/pw" % roh, "a"), E(roh, "a")]),
+                     ("Token an der Zeilenkuerzung", [N, W("cat log", "a"), E("x" * 1190 + "gh" + "p_" + "nY9f" * 9 + "\n" + "r\n" * 60, "a")])):
+        texte, _ = MA.stuecke(bl)
+        ok(f"Runde 3 stuecke: {name} -> kein Klartext", not any(roh in x or "nY9fnY9f" in x for x in texte), texte)
+    texte, _ = MA.stuecke([N, W("cat /run/secrets/db", "a"), W("ls", "b"), E(roh, "a"), E("liste.txt", "b")])
+    ok("Runde 3 stuecke: eindeutiger Bezug: ls-Ergebnis bleibt", "liste.txt" in texte[0] and roh not in texte[0], texte)
 
 
 def p_orakel():
@@ -639,13 +714,14 @@ def aufraeumen():
         pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
         pg("DELETE FROM mem_archiv_sitzung WHERE uid=?", (u,))
         pg("DELETE FROM mem_archiv_sperre WHERE uid=?", (u,))
+        pg("DELETE FROM mem_archiv_weg WHERE uid=?", (u,))
         pg("DELETE FROM user_kv WHERE uid=? AND k='memory.archiv'", (u,))
         pg("DELETE FROM immich_key WHERE uid=?", (u,))
         pg("DELETE FROM api_token WHERE uid=? AND name LIKE 'arch-%'", (u,))
         pg("DELETE FROM user_kv WHERE uid=? AND k LIKE 'memory.%'", (u,))
 
 
-PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen, p_pruefung, p_orakel, p_suche_vorbereiten, p_byte_gleich, p_suche, p_used,
+PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen, p_pruefung, p_runde3, p_orakel, p_suche_vorbereiten, p_byte_gleich, p_suche, p_used,
          p_mcp, p_leistung]
 
 

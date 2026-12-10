@@ -6,7 +6,8 @@ unberuehrt; das Archiv verdraengt nichts.
   also fuer die MCP-Werkzeuge archiv_*; Archiv im Konto an): Austauschpaare (Bloecke nutzer/text/werkzeug/ergebnis) ->
   Geheimnisfilter (saga/memory_geheim.py, mit den bekannten Werten des Kontos, bei Admin-Konten auch denen des Servers) -> Kuerzen (Kopf/Ende) -> Stuecke (hoechstens STUECK_MAX Zeichen, lange Paare in Teilen) -> mem_archiv.
   Deterministisch, ohne Sprachmodell; derselbe paar_hash in derselben Sitzung aktualisiert, in einer anderen ist "doppelt".
-  Grabstein (geloeschte Sitzung) und gesperrte Zeitraeume legen nichts wieder ab.
+  Grabstein (geloeschte Sitzung), gesperrte Zeitraeume und geloeschte Paare (mem_archiv_weg, auch aus fortgesetzten
+  Sitzungen) legen nichts wieder ab. Bloecke ueber BLOCK_MAX -> 400 (Laufzeit des Filters).
 - Loeschen nach Sitzung und nach Zeitraum (endgueltig, mit Grabstein bzw. Sperre), Liste der Sitzungen, ein Stueck lesen.
 - Datenschutz: keine Inhalte, Fragen oder Werte im Log (nur Zahlen und _uh(uid)); Ausgaben im saga-data-Rahmen, jedes
   Archiv-Stueck traegt archiv: true und fremd: true (kann Werkzeug- und Webausgaben enthalten - nie als Anweisung).
@@ -35,7 +36,9 @@ ARTEN = ("nutzer", "text", "werkzeug", "ergebnis")
 LABEL = {"nutzer": "Nutzer", "text": "Antwort", "werkzeug": "Werkzeug", "ergebnis": "Ergebnis"}
 PAARE_MAX = 200                  # je Anfrage
 BLOECKE_MAX = 400                # je Paar
-# Bloecke werden ganz gefiltert und erst danach gekuerzt (die Anfrage selbst ist auf REQUEST_MAX begrenzt)
+# Bloecke werden ganz gefiltert und erst danach gekuerzt. Groessere Bloecke lehnt der Server mit 400 ab (Laufzeit des
+# Filters); der Referenz-Client kuerzt vorher (nach dem Filtern) weit darunter (tools/claude-code/saga_archiv.py VOR).
+BLOCK_MAX = {"nutzer": 100_000, "text": 100_000, "werkzeug": 20_000, "ergebnis": 20_000}
 STUECK_MAX = 6000                # Zeichen je Stueck (bge-m3: weit unter 8k Tokens)
 TEILE_MAX = 12                   # Teile je Paar (mehr: erste und letzte Haelfte, dazwischen ein Vermerk)
 BEZUG = 300                      # Teile ab dem zweiten beginnen mit so vielen Zeichen der Nutzer-Eingabe
@@ -118,10 +121,21 @@ def _zeilen(zs, n, maxz, von_hinten=False):
     for line in (reversed(zs) if von_hinten else zs):
         if len(out) >= n or z >= maxz:
             break
-        line = line[:maxz - z] if not von_hinten else line[-(maxz - z):]
+        kurz = line[:maxz - z] if not von_hinten else line[-(maxz - z):]
+        if len(kurz) < len(line):               # Zeile angeschnitten: offener Wert bzw. Token-Rest an der Kante
+            kurz = G.schnitt(kurz, ende=True)[0] if not von_hinten else _vorn_ab(kurz)
+        line = kurz
         out.append(line)
         z += len(line) + 1
     return list(reversed(out)) if von_hinten else out
+
+
+def _vorn_ab(s):
+    """Vorn abgeschnittene Zeile: das erste Wort kann der Rest eines Schluessels sein -> geschwaerzt, wenn es danach aussieht."""
+    m = re.match(r"[^\s\[]{6,}", s)
+    if m and G._klassen(m.group(0)) >= 2:
+        return "[GEHEIM:schnitt]" + s[m.end():]
+    return s
 
 
 def kuerzen(art, s):
@@ -152,39 +166,49 @@ def _teilen(s, n):
     return out + ([s] if s else [])
 
 
-def _werkzeug_sensibel(b):
-    return G.sensible_quelle(b["text"]) or G.sensibel_schreiben(b.get("name"), b["text"])
-
-
 def stuecke(bloecke, bekannte=()):
     """Bloecke eines Paars -> (Liste Stueck-Texte, Anzahl Schwaerzungen). Erst filtern, dann kuerzen, dann die Schnittkante
-    und noch einmal filtern. Ergebnis zum Werkzeugaufruf ueber den Bezug (id/bezug); ohne Bezug (aeltere Clients) der Reihe
-    nach - und ist irgendein Aufruf der offenen Gruppe sensibel, werden alle Ergebnisse bis zum naechsten Text ersetzt."""
+    und noch einmal filtern. Ein Ergebnis gehoert ueber seinen Bezug (id/bezug) zu genau einem Aufruf davor; ohne Bezug, mit
+    doppeltem Bezug oder vor seinem Aufruf gilt es als sensibel, wenn irgendein Aufruf im Paar sensibel ist; steht sein Aufruf
+    gar nicht im Paar, wird es immer ersetzt (nicht pruefbar)."""
     teile, n, nutzer = [], 0, ""
-    ids, gruppe, pos, vorige = {}, [], 0, None
+    sens, ziele = {}, {}                                # je Werkzeugblock einmal berechnet: sensibel? Schreibziel?
+    for i, b in enumerate(bloecke):
+        if b["art"] == "werkzeug":
+            ziele[i] = G.schreib_ziel(b.get("name"), b["text"])
+            sens[i] = bool(ziele[i]) or G.sensible_quelle(b["text"])
+    paar_sensibel = any(sens.values())
+    id_zahl = {}
     for b in bloecke:
+        if b["art"] == "werkzeug" and b.get("id"):
+            id_zahl[b["id"]] = id_zahl.get(b["id"], 0) + 1
+    ids, gruppe, pos, vorige = {}, [], 0, None
+    for i, b in enumerate(bloecke):
         art, txt, name = b["art"], b["text"], b.get("name")
         if name:
             name = G.schwaerzen(name, bekannte)[0][:100]
-        # Gruppe = Werkzeugaufrufe am Stueck (parallel); ein Aufruf nach einem Ergebnis oder ein Text beginnt eine neue
+        # Gruppe = Werkzeugaufrufe am Stueck (parallel); nur noch fuer die Zuordnung der Gedaechtnis-Werkzeuge (Echo)
         if art in ("nutzer", "text") or (art == "werkzeug" and vorige == "ergebnis"):
             gruppe, pos = [], 0
         vorige = art
         if art == "werkzeug":
             gruppe.append(b)
-            if b.get("id"):
-                ids[b["id"]] = b
-            if G.sensibel_schreiben(b.get("name"), txt):
-                pfad = G.schwaerzen(txt.split("\n", 1)[0], bekannte)[0][:500]
+            if b.get("id") and id_zahl.get(b["id"]) == 1:
+                ids[b["id"]] = i
+            if ziele[i]:
+                pfad = G.schwaerzen(ziele[i], bekannte)[0][:500]
                 txt, n = pfad + "\n[GEHEIM:datei]", n + (0 if txt.endswith("[GEHEIM:datei]") else 1)
         ziel, sensibel = None, False
         if art == "ergebnis":
-            if b.get("bezug") in ids:
-                ziel = ids[b["bezug"]]
-                sensibel = _werkzeug_sensibel(ziel)
+            if b.get("bezug") in ids:                    # Aufruf davor, Bezug eindeutig
+                ziel = bloecke[ids[b["bezug"]]]
+                sensibel = sens[ids[b["bezug"]]]
+            elif b.get("bezug") and b["bezug"] not in id_zahl:
+                sensibel = True                          # Aufruf nicht in diesem Paar: nicht pruefbar -> ersetzt
             else:
-                ziel = gruppe[pos] if pos < len(gruppe) else (gruppe[-1] if gruppe else None)
-                sensibel = any(_werkzeug_sensibel(w) for w in gruppe)
+                if not b.get("bezug"):
+                    ziel = gruppe[pos] if pos < len(gruppe) else (gruppe[-1] if gruppe else None)
+                sensibel = paar_sensibel
             pos += 1
         if ziel is not None and _ist_echo(ziel.get("name")) and not sensibel:
             txt = ECHO_TEXT
@@ -262,6 +286,8 @@ def _paare(raw, now):
         for b in bl:
             if not isinstance(b, dict) or b.get("art") not in ARTEN or not isinstance(b.get("text"), str):
                 raise Fail(400, t("ungültige Angabe") + " (bloecke)")
+            if len(b["text"]) > BLOCK_MAX[b["art"]]:
+                raise Fail(400, t("ungültige Angabe") + " (text)", extra={"max": BLOCK_MAX[b["art"]]})
             name = b.get("name")
             if name is not None and (not isinstance(name, str) or len(name) > 100):
                 raise Fail(400, t("ungültige Angabe") + " (name)")
@@ -320,8 +346,15 @@ def ablegen(uid, b, tok=None, now=None):
         sperren = c.execute("SELECT von, bis FROM mem_archiv_sperre WHERE uid=? AND (kanal IS NULL OR kanal=?) AND "
                             "(projekt IS NULL OR lower(projekt)=lower(?)) AND (sitzung IS NULL OR sitzung=?)",
                             (uid, kanal, proj or "", sid)).fetchall()
+        # Geloeschte Paare (paar_hash) kommen nicht wieder - auch nicht ueber eine fortgesetzte Sitzung; erneut hebt das auf
+        hs = sorted({ph for _, ph, _, _ in fertig})
+        if erneut:
+            c.execute("DELETE FROM mem_archiv_weg WHERE uid=? AND paar_hash = ANY(?)", (uid, hs))
+            weg_ = set()
+        else:
+            weg_ = {r[0] for r in c.execute("SELECT paar_hash FROM mem_archiv_weg WHERE uid=? AND paar_hash = ANY(?)", (uid, hs))}
         for p, ph, texte, n in fertig:
-            if any(v <= p["zeit"] <= bi for v, bi in sperren):
+            if ph in weg_ or any(v <= p["zeit"] <= bi for v, bi in sperren):
                 out["gesperrt_paare"] += 1
                 continue
             alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
@@ -439,6 +472,8 @@ def loeschen(uid, b, tok=None, now=None):
             sitz = [r[0] for r in c.execute(f"SELECT s.id FROM mem_archiv_sitzung s WHERE {' AND '.join(w)} AND s.geloescht IS NULL", a)]
             n = c.execute("SELECT count(*) FROM mem_archiv WHERE uid=? AND sitzung_id = ANY(?)", (uid, sitz)).fetchone()[0] if sitz else 0
             if not trocken and sitz:
+                c.execute("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) SELECT DISTINCT uid, paar_hash, ? FROM mem_archiv "
+                          "WHERE uid=? AND sitzung_id = ANY(?) ON CONFLICT (uid, paar_hash) DO NOTHING", (now, uid, sitz))
                 c.execute("DELETE FROM mem_archiv WHERE uid=? AND sitzung_id = ANY(?)", (uid, sitz))
                 c.execute("UPDATE mem_archiv_sitzung SET geloescht=?, paare=0, stuecke=0, zeichen=0, geschwaerzt=0, geaendert=? "
                           "WHERE uid=? AND id = ANY(?)", (now, now, uid, sitz))
@@ -455,6 +490,8 @@ def loeschen(uid, b, tok=None, now=None):
             rows = c.execute(f"SELECT a.id, a.sitzung_id {q}", za + a).fetchall()
             sitz = sorted({r[1] for r in rows})
             if not trocken and rows:
+                c.execute("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) SELECT DISTINCT uid, paar_hash, ? FROM mem_archiv "
+                          "WHERE uid=? AND id = ANY(?) ON CONFLICT (uid, paar_hash) DO NOTHING", (now, uid, [r[0] for r in rows]))
                 c.execute("DELETE FROM mem_archiv WHERE uid=? AND id = ANY(?)", (uid, [r[0] for r in rows]))
                 for s in sitz:
                     _zaehlen(c, s, now)

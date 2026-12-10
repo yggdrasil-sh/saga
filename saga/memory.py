@@ -3759,6 +3759,9 @@ def account_put(uid, b):
             n = c.execute("DELETE FROM mem_trace WHERE uid=?", (uid,)).rowcount
             print(f"gedaechtnis: Konto {_uh(uid)}: {n} Spuren geloescht", flush=True)
         shadow_on = shadow_since(c, uid) is not None
+    if b.get("archiv") is True:                  # 2675: wieder eingeschaltet -> offene Stuecke einbetten (Worker)
+        from saga import memory_archiv_embed
+        memory_archiv_embed.schedule(uid)
     _load_bound()
     with _bound_lock:
         nb = binding(uid)["db"]
