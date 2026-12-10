@@ -7,7 +7,8 @@ tools/claude-code/saga_archiv.py: Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen
 (Dateien mit Zugangsdaten, Schluesselbund, Umgebung). Bekannte Werte: auch URL- und Base64-kodiert; bekannte_werte(uid)
 kennt auth.SECRET_FIELDS (ai_embed.api_key), Umgebungsvariablen mit verdaechtigem Namen und eigene Zugangsdaten des Kontos
 (immich_key), nicht die eines anderen Kontos; die Werte des Servers nur fuer Admin-Konten (sonst Orakel). Laufzeit 200 KB
-< 1 s, pathologische Eingaben je <= 250 ms (Filter, sensible Quelle, Schreibziel). Schreiben in sensible Dateien
+< 1 s, pathologische Eingaben linear (Zeit 200 KB / 50 KB <= 8, je bester von drei Laeufen, und <= 1 s; Filter, Schnitt,
+sensible Quelle, Schreibziel). Befehlsargumente als Matrix (Option x Form). Schreiben in sensible Dateien
 (sensibel_schreiben/schreib_ziel, auch Bash > und tee), Passwortdateien, Schnittkante (schnitt), Unicode (Zeichen ohne Breite
 nur zwischen ASCII, Vollbreite).
 Nichts davon im Log.
@@ -55,6 +56,86 @@ def block(pfad):
     a = s.index("# --- GEHEIM-ANFANG")
     e = s.index("# --- GEHEIM-ENDE ---")
     return s[s.index("\n", a):e]
+
+
+def matrix_faelle():
+    """(name, text, worte) - Optionen mit Passwort x Formen; synthetische Werte."""
+    w1 = "Kq7vRt2mWx"
+    ww = ["Wolke4", "Tanne7", "Apfel9"]
+    phr = " ".join(ww)
+    out = []
+    formen_sp = [("ohne", w1, [w1]), ("dq", '"' + phr + '"', ww), ("sq", "'" + phr + "'", ww)]
+    formen_eq = [("=ohne", w1, [w1]), ("=dq", '"' + phr + '"', ww), ("=sq", "'" + phr + "'", ww)]
+    namen = ["passphrase", "password", "passwd", "pass", "pw", "pwd", "secret", "token", "api-key", "apikey", "auth-key",
+             "authkey", "setup-key", "psk", "db-password", "client-secret", "github-token", "access-key", "private-key",
+             "root_password", "admin-pass"]
+    for nm in namen:
+        for d in ("--", "-"):
+            for f, v, w in formen_sp:
+                out.append((f"{d}{nm} {f}", f"tool run {d}{nm} {v} --weiter x", w))
+            for f, v, w in formen_eq:
+                out.append((f"{d}{nm}{f}", f"tool run {d}{nm}={v} --weiter x", w))
+    befehle = [("sshpass -p", "sshpass -p {v} ssh host", "sp"), ("sshpass -p angehaengt", "sshpass -p{v} ssh host", "an"),
+               ("mysql -p", "mysql -u root -p{v} db", "an"), ("mysqldump -p", "mysqldump -u r -p{v} db", "an"),
+               ("7z -p", "7z x archiv.7z -p{v}", "an"), ("docker login -p", "docker login -u bob -p {v} reg.example", "sp"),
+               ("podman login -p", "podman login -u bob -p {v} reg.example", "sp"),
+               ("mongosh -p", "mongosh -u admin -p {v} --host db", "sp"), ("usermod -p", "usermod -p {v} bob", "sp"),
+               ("zip -P", "zip -P {v} a.zip datei", "sp"), ("unzip -P", "unzip -P {v} a.zip", "sp"),
+               ("mosquitto_pub -P", "mosquitto_pub -h b -u bob -P {v} -t x -m 1", "sp"),
+               ("mosquitto_sub -P", "mosquitto_sub -u bob -P {v} -t x", "sp"), ("redis-cli -a", "redis-cli -h db -a {v} ping", "sp"),
+               ("ldapsearch -w", "ldapsearch -x -D cn=a -w {v} -b dc=x", "sp"), ("ldapwhoami -w angehaengt", "ldapwhoami -D cn=a -w{v}", "an"),
+               ("influx -password", "influx -username a -password {v} -execute x", "sp"),
+               ("htpasswd -b", "htpasswd -b /etc/x.htpasswd bob {v}", "sp"),
+               ("nmcli password", "nmcli dev wifi connect MeinNetz password {v}", "sp"),
+               ("wpa_passphrase", "wpa_passphrase MeinNetz {v}", "sp"), ("wpa_passphrase SSID in Anfuehrungszeichen", 'wpa_passphrase "Mein Netz" {v}', "sp"),
+               ("rclone obscure", "rclone obscure {v}", "sp"),
+               ("echo | password-stdin", "echo {v} | docker login --password-stdin -u bob reg", "sp"),
+               ("echo | vncpasswd", "echo {v} | vncpasswd -f > ~/.vnc/passwd", "sp"),
+               ("printf | passwd", "printf {v} | passwd --stdin bob", "sp"),
+               ("echo -n | cryptsetup", "echo -n {v} | cryptsetup luksOpen /dev/sdb1 x", "sp"),
+               ("echo | wg pubkey", "echo {v} | wg pubkey", "sp")]
+    for name, t, art in befehle:
+        for f, v, w in formen_sp:
+            out.append((f"{name} {f}", t.format(v=v), w))
+    # Benutzer:Passwort, Wert nach :
+    for name, t in [("curl -u", "curl -u bob:{v} https://x"), ("curl --user", "curl --user bob:{v} https://x"),
+                    ("curl --user=", "curl --user=bob:{v} https://x"), ("smbclient -U", "smbclient //h/s -U bob%{v}")]:
+        for f, v, w in formen_sp:
+            out.append((f"{name} {f}", t.format(v=v), w))
+    for q in ('"', "'"):
+        out.append((f"curl -u {q}bob:..{q}", f"curl -u {q}bob:{phr}{q} https://x", ww))
+        out.append((f"smbclient -U {q}bob%..{q}", f"smbclient //h/s -U {q}bob%{phr}{q}", ww))
+        out.append((f"echo {q}u:..{q} | chpasswd", f"echo {q}bob:{phr}{q} | chpasswd", ww))
+        out.append((f"chpasswd <<< {q}u:..{q}", f"chpasswd <<< {q}bob:{phr}{q}", ww))
+        out.append((f"openssl -passin {q}pass:..{q}", f"openssl rsa -in k.pem -passin {q}pass:{phr}{q} -out x", ww))
+        out.append((f"openssl -passout {q}pass:..{q}", f"openssl genrsa -aes256 -passout {q}pass:{phr}{q} 4096", ww))
+        out.append((f"PGPASSWORD={q}..{q} psql", f"PGPASSWORD={q}{phr}{q} psql -h db -U a", ww))
+    out.append(("echo u:X | chpasswd", f"echo bob:{w1} | chpasswd", [w1]))
+    out.append(("chpasswd <<< u:X", f"chpasswd <<< bob:{w1}", [w1]))
+    out.append(("openssl -pass pass:X", f"openssl enc -aes-256-cbc -pass pass:{w1} -in a", [w1]))
+    out.append(("PGPASSWORD=X pg_dump", f"PGPASSWORD={w1} pg_dump -h db -U a x", [w1]))
+    out.append(("PIN Ziffern als Option", "ykman piv access change-pin --pin 482913", ["482913"]))
+    return out
+
+
+
+def pruefung_matrix(cl):
+    """2675 fuenfte Runde: Befehlsargumente als Klasse - jede Option mit Passwort x {ohne Anfuehrungszeichen, "..." mit
+    Leerzeichen, '...' mit Leerzeichen, =-Form}: alle Woerter des Werts weg, zweiter Lauf schwaerzt nichts, Client gleich."""
+    fehlt = []
+    faelle = matrix_faelle()
+    for name, t, worte in faelle:
+        o, n = G.schwaerzen(t)
+        if [w for w in worte if w in o] or (worte and n == 0) or G.schwaerzen(o) != (o, 0) or cl.schwaerzen(t) != (o, n):
+            fehlt.append((name, o))
+    ok(f"Matrix Befehlsargumente: {len(faelle)} Faelle, alle Woerter des Werts weg", len(faelle) >= 300 and not fehlt, fehlt[:5])
+    bleibt = ["docker run -u 1000:1000 alpine", "git commit --no-password x", "ansible-playbook --ask-pass site.yml",
+              "docker login --password-stdin", "pytest --token-file tok.txt", "ssh -p 2222 host", "mysql -p db",
+              "git log -p file", "zip -r a.zip dir", "--password-file /run/pw", "openssl enc -pass env:PW -in a",
+              "openssl rsa -passin file:pw.txt", "--token=${TOKEN}", '--password "$DB_PASS"', "terraform apply -var token_ttl=3600",
+              "--- PASS: TestArchiv/leer (0.01s)"]
+    falsch = [(t, G.schwaerzen(t)[0]) for t in bleibt if G.schwaerzen(t)[1]]
+    ok("Matrix: Schalter, Pfade, Verweise, Platzhalter und uid:gid bleiben", not falsch, falsch)
 
 
 def admin(uid, an_):
@@ -230,25 +311,38 @@ def main():
                     ("Login: a / ", "Login: a / " * 19000), ("nimm als", "nimm abcd " * 20000),
                     ("password is now", "password is now " * 13000), ("PASS:", "PASS: " * 34000),
                     ("offenes Anfuehrungszeichen", 'password="a ' * 17000), ("password==", "password==" * 20000),
-                    ("Vollbreite mit CJK", "\uff50\uff57\uff1d\uff08\u4f8b\uff09 " * 30000)):
+                    ("Vollbreite mit CJK", "\uff50\uff57\uff1d\uff08\u4f8b\uff09 " * 30000),
+                    # 2675 fuenfte Runde: Befehlsargumente als Klasse (Werte in Anfuehrungszeichen, offene Anfuehrungszeichen)
+                    ('--password "', '--password "' * 17000), ("--a-b-c-d-password ", "--a-b-c-d-password " * 11000),
+                    ('-u "a:', '-u "a:' * 34000), ("echo ... | passwd", "echo a " * 28000 + "| passwd"),
+                    ("echo-Kette mit passwd", "echo a | passwd " * 13000), ("chpasswd <<< 'a:", "chpasswd <<< 'a:" * 13000),
+                    ('-pass "pass:', '-pass "pass:' * 17000), ('mysql -p"', 'mysql -p"' * 22000),
+                    ("wpa_passphrase a ", "wpa_passphrase a " * 12000), ('zip -P "', 'zip -P "' * 25000),
+                    ("rclone obscure ", "rclone obscure " * 13000), ("redis-cli -a ", "redis-cli -a " * 15000),
+                    ("--token=", "--token=" * 25000), ("Option ohne Wert", "--password\n" * 18000)):
         x = x[:200_000]
-        dt = 9.0
-        for _ in range(2):                   # bestes von zwei Laeufen (Last anderer Slots)
-            t0 = time.perf_counter()
-            out, n = G.schwaerzen(x)
-            dt = min(dt, time.perf_counter() - t0)
-        t0 = time.perf_counter()
-        G.schnitt(x, True)
-        ds = time.perf_counter() - t0
-        dq = 9.0
-        for _ in range(2):
-            t0 = time.perf_counter()
-            G.sensible_quelle(x)
-            G.schreib_ziel("Bash", x)
-            G.schreib_ziel("Write", x)
-            dq = min(dq, time.perf_counter() - t0)
-        ok(f"pathologisch ({name}, {len(x) // 1000} KB) in {dt * 1000:.0f} ms, Schnitt {ds * 1000:.0f} ms, Quelle {dq * 1000:.0f} ms "
-           f"(<= 250), zweiter Lauf gleich", dt <= 0.25 and ds <= 0.25 and dq <= 0.25 and G.schwaerzen(out) == (out, 0), (dt, ds, dq))
+        # linear statt absolut (Last anderer Slots): bester von drei Laeufen bei 200 KB und bei 50 KB; linear ~4, quadratisch ~16
+        def best(f, s_):
+            t_ = 9.0
+            for _ in range(3):
+                t0 = time.perf_counter()
+                f(s_)
+                t_ = min(t_, time.perf_counter() - t0)
+            return t_
+
+        def quelle(s_):
+            G.sensible_quelle(s_)
+            G.schreib_ziel("Bash", s_)
+            G.schreib_ziel("Write", s_)
+        werte = {}
+        for k_, f_ in (("Filter", G.schwaerzen), ("Schnitt", lambda s_: G.schnitt(s_, True)), ("Quelle", quelle)):
+            t2, t5 = best(f_, x), best(f_, x[:len(x) // 4 - 200] + x[-200:])     # Ende behalten (# | passwd @ am Schluss)
+            werte[k_] = (t2, t2 / max(t5, 1e-4))
+        lin = all(t2 <= 1.0 and (t2 < 0.03 or r_ <= 8) for t2, r_ in werte.values())
+        out, n = G.schwaerzen(x)
+        ok(f"pathologisch ({name}, {len(x) // 1000} KB) " + ", ".join(f"{k_} {t2 * 1000:.0f} ms x{r_:.1f}" for k_, (t2, r_) in werte.items())
+           + " (linear: 200/50 KB <= 8 ab 30 ms, <= 1 s), zweiter Lauf gleich", lin and G.schwaerzen(out) == (out, 0), werte)
+    pruefung_matrix(cl)
     print(f"\nArchiv-Geheimnisfilter {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
     return 0 if res and all(res) else 1
 

@@ -2501,6 +2501,23 @@
    "bleibt": [
     "（例）"
    ]
+  },
+  {
+   "name": "PASS: mit pytest-artigem Wert",
+   "text": [
+    "PASS: tests/x.py::",
+    "Tr",
+    "0ub-4dor",
+    ""
+   ],
+   "weg": [
+    [
+     "Tr",
+     "0ub-4dor"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
   }
  ],
  "negativ": [
@@ -2693,11 +2710,6 @@
   {
    "name": "Go-Test PASS allein",
    "text": "PASS\nok  \tbeispiel/archiv\t0.214s",
-   "unveraendert": true
-  },
-  {
-   "name": "pytest PASS Testname",
-   "text": "PASS: tests/test_archiv.py::test_leer",
    "unveraendert": true
   },
   {

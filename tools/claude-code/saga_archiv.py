@@ -82,31 +82,64 @@ TOKENS = (
     ("saga", _re.compile(r"\b(?:sga|sgo|hkd|hk|sgr)_[A-Za-z0-9_-]{32,}")),
     ("hash", _re.compile(r"\$(?:apr1|2[abxy]|1|5|6|y|argon2(?:id|i|d))\$[^\s:\"']{8,}")),     # htpasswd/shadow/bcrypt/argon2
 )
-# Kopfzeilen und Befehlszeilen: Gruppe 1 bleibt stehen, Gruppe 2 wird ersetzt
+# Wert eines Befehlsarguments: in Anfuehrungszeichen ganz (Passphrasen mit Leerzeichen; fehlt das schliessende Zeichen, bis
+# zum Zeilenende), sonst bis zum naechsten Leerraum. _ARG: nach Leerzeichen (beginnt nicht mit - , das waere die naechste
+# Option); _ARG_EQ: nach = oder direkt angehaengt (-pX)
+_ARG_Q = r"\"[^\"\n]{1,400}(?:\"|(?=\n)|\Z)|'[^'\n]{1,400}(?:'|(?=\n)|\Z)"
+_ARG = r"(?:" + _ARG_Q + r"|[^\s\"'-]\S*)"
+_ARG_EQ = r"(?:" + _ARG_Q + r"|[^\s\"']\S*)"
+# Benutzer:Passwort (-u bob:X, -u "bob:X Y", -U bob%X): steht ein Anführungszeichen vor dem Benutzer, reicht der Wert bis zu
+# dessen Gegenstueck (bedingte Gruppe uq)
+def _benutzer(option, trenner):
+    return (option + r"(?![\"']?\d{1,10}" + trenner + r"\d{1,10}[\"']?(?:\s|$))"     # docker -u 1000:1000 (uid:gid)
+            r"(?P<uq>[\"'])?[^\s" + trenner + r"\"'@]{1,200}" + trenner +
+            r"(?P<v>(?(uq)[^\"'\n]{1,400}|" + _ARG_EQ + r"))")
+
+
+# Optionen mit Passwort-Namen (--password, --db-password=, -pw, --client-secret, --api-key, --setup-key ...): der Name
+# endet auf das Stichwort; nicht bei Schaltern wie --ask-pass, --no-password, --password-stdin (endet nicht auf das Wort)
+_OPT_KW = (r"(?:passphrase|passwords?|passwd|pass|pwd?|secret|token|api-?key|apikey|auth-?key|setup-?key|psk|"
+           r"access-?key|private-?key|pin|puk)")
+_OPT_NICHT = r"(?!(?:no|skip|ask|prompt|show|reset|change|generate|gen|random|require|force|forgot|empty|with|without|use|" \
+             r"disable|enable|print|read|stdin|list|rotate|revoke|delete|create)-)"
+# Kopfzeilen und Befehlszeilen: Gruppe 1 (oder alles vor der Gruppe v) bleibt stehen, Gruppe 2 bzw. v wird ersetzt; ein
+# dritter Eintrag ist ein Befehlswort, das in derselben Zeile davor stehen muss (_vor_wort, Laufzeit linear)
 KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
     ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)([^\n\"']+)", _I)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
-    ("wert", _re.compile(r"((?:\s-u[ \t]*|--user(?:=|[ \t]+))[\"']?[^\s:\"'@]+:)([^\s\"']+)")),
+    ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
     ("url", _re.compile(r"([?&](?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|client_secret|password|"
                         r"passwd|pwd|sig|signature|auth)=)([^&\s\"'#]+)", _I)),
-    ("wert", _re.compile(r"(--(?:password|passwd|pass|token|secret|api-key|apikey|auth-token|access-token|setup-key|auth-?key|psk)"
-                         r"(?:=|\s+))([^\s-][^\s]*)", _I)),
-    ("wert", _re.compile(r"(\bsshpass\s+-p\s*)(\S+)")),
-    # Befehl mit Argument dahinter: gesucht wird das Argument, das Befehlswort (dritter Eintrag) davor in derselben Zeile
-    # (_vor_wort, Laufzeit linear)
-    ("wert", _re.compile(r"(\s-p)([^\s-]\S*)"), _re.compile(r"\bmysql(?:dump)?\b")),
-    # 2675 Pruefung: weitere Befehlszeilen mit Passwort als Argument
-    ("wert", _re.compile(r"(\s-p[ \t]*)([^\s-]\S*)"), _re.compile(r"\bdocker\s{1,10}login\b")),
-    ("wert", _re.compile(r"(\b(?:echo|printf)\s+(?:-n\s+)?[\"']?)([^\s\"'|]+)(?=[\"']?[ \t]*\|[^\n]{0,300}?--password-stdin)")),
-    ("wert", _re.compile(r"(\s-w[ \t]*)([^\s-]\S*)"), _re.compile(r"\bldap\w{0,20}\b")),
-    ("wert", _re.compile(r"((?:\s-U[ \t]*|--user(?:=|[ \t]+))[\"']?[^\s%\"']+%)([^\s\"']+)")),
-    ("wert", _re.compile(r"(\bhtpasswd(?=[^\n]{0,300}?\s-[a-zA-Z]{0,8}b)(?:\s+-[a-zA-Z]+){0,6}\s+\S+\s+\S+\s+)([^\s-]\S*)")),
-    ("wert", _re.compile(r"(\s(?:password|psk|wifi-sec\.psk|802-1x\.password)\s+[\"']?)([^\s\"']+)", _I),
+    # allgemeine Regel fuer Optionen (Name aus der Passwort-Familie, Wert nach = oder Leerzeichen)
+    ("wert", _re.compile(r"(?<![\w-])-{1,2}" + _OPT_NICHT + r"(?:[a-z0-9]{1,30}[-_.]){0,4}" + _OPT_KW +
+                         r"(?:=|[ \t]+(?!-))(?P<v>" + _ARG_EQ + r")", _I)),
+    ("wert", _re.compile(r"(\bsshpass\s+-p[ \t]*)(" + _ARG + r")")),
+    # angehaengt: mysql -pX, 7z -pX (mysql -p X fragt nach dem Passwort, X ist die Datenbank)
+    ("wert", _re.compile(r"(\s-p)(" + _ARG_EQ + r")"), _re.compile(r"\b(?:mysql(?:dump|admin|import|show|check)?|mariadb[\w-]{0,10}|7z[ar]?)\b")),
+    ("wert", _re.compile(r"(\s-p[ \t]*)(" + _ARG + r")"),
+     _re.compile(r"\b(?:(?:docker|podman|helm|buildah|skopeo)\s{1,10}(?:registry\s{1,10})?login|mongo(?:sh|dump|restore|import|export)?|"
+                 r"usermod|useradd)\b")),
+    ("wert", _re.compile(r"(\s-P[ \t]*)(" + _ARG + r")"), _re.compile(r"\b(?:(?:un)?zip|mosquitto_(?:pub|sub|rr))\b")),
+    ("wert", _re.compile(r"(\s-a[ \t]*)(" + _ARG + r")"), _re.compile(r"\bredis-cli\b")),
+    # echo X | <liest ein Passwort> (docker login --password-stdin, chpasswd, passwd, vncpasswd, wg pubkey ...)
+    ("wert", _re.compile(r"(\b(?:echo|printf)[ \t]+(?:-[a-zA-Z]{1,3}[ \t]+){0,2})(" + _ARG_Q +
+                         r"|[^\s\"'|;]+(?:[ \t]+[^\s\"'|;]+){0,8})(?=[ \t]*\|[^\n]{0,300}?(?:--password-stdin|"
+                         r"\b(?:chpasswd|vncpasswd|smbpasswd|passwd|mkpasswd|htpasswd|wg[ \t]+pubkey|cryptsetup|"
+                         r"openssl[ \t]+passwd)\b))")),
+    ("wert", _re.compile(r"(\bchpasswd\b[^\n]{0,100}?<<<[ \t]*[\"']?[^\s:\"']{1,64}:)([^\"'\n]{1,400})")),
+    ("wert", _re.compile(r"(\s-w[ \t]*)(" + _ARG + r")"), _re.compile(r"\bldap\w{0,20}\b")),
+    ("wert", _re.compile(_benutzer(r"(?:\s-U[ \t]*|--user(?:=|[ \t]+))", "%"))),
+    ("wert", _re.compile(r"(\bhtpasswd(?=[^\n]{0,300}?\s-[a-zA-Z]{0,8}b)(?:\s+-[a-zA-Z]+){0,6}\s+\S+\s+\S+\s+)(" + _ARG + r")")),
+    ("wert", _re.compile(r"(\s(?:password|psk|wifi-sec\.psk|802-1x\.password)[ \t]+)(" + _ARG + r")", _I),
      _re.compile(r"\bnmcli\b", _I)),
+    ("wert", _re.compile(r"(\bwpa_passphrase[ \t]+(?:\"[^\"\n]{1,100}\"|'[^'\n]{1,100}'|\S+)[ \t]+)(" + _ARG + r")")),
+    ("wert", _re.compile(r"(\brclone[ \t]+obscure[ \t]+)(" + _ARG + r")")),
+    # openssl -pass pass:X, -passin "pass:X Y", -passout 'pass:X' (env:, file:, fd: sind keine Geheimnisse)
+    ("wert", _re.compile(r"(\s-pass(?:in|out)?[ \t]+(?P<oq>[\"'])?pass:)(?P<v>(?(oq)[^\"'\n]{1,400}|\S+))")),
     ("wert", _re.compile(r"(\b(?:password|identified\s+by)\s+')([^'\n]{1,400})(?=')", _I)),
     ("wert", _re.compile(r"(\blogin\s+\S+\s+password\s+)(\S+)")),
     ("wert", _re.compile(r"(^[ \t]*password[ \t]+)(\S+)[ \t]*$", _re.M)),
@@ -132,7 +165,9 @@ PIN = _re.compile(r"(\bpin(?:[-_]?code)?\b\"?(?:[ \t]+(?!" + _VERB + r"\b)[^\s:.
 # Zugangsdaten mit Benutzer: "Zugangsdaten: admin / X", "Login: admin / X", "Zugang admin:X"
 ZUGANG = _re.compile(r"(\b(?:zugangsdaten|zugang|login)\b[ \t]*:?[ \t]+[\"']?[^\s/:\"']{1,64}(?:[ \t]+/[ \t]+|:))(?![/\s])"
                      r"([^\s\"']{1,200})", _I)
-# "Nimm X als Passwort", "use X as the password"
+# "Nimm X als Passwort", "use X as the password" (nicht "use this as password")
+_ALS_NICHT = {"this", "that", "it", "them", "dies", "diese", "dieses", "diesen", "das", "es", "ihn", "sie", "den", "dem", "nur",
+              "only", "just", "nichts", "nothing", "something", "etwas", "irgendwas"}
 ALS = _re.compile(r"((?:^|(?<=\s))(?:nimm|nutze|verwende|benutze|use|set|try|probiere?)[ \t]+[\"'„“]?)([^\s\"'„“”]{4,200})"
                   r"([\"'“”]?[ \t]+(?:als|as)[ \t]+(?:(?:das|the|dein|your|neues?|new|mein|my)[ \t]+)?"
                   r"(?:passwort|kennwort|password|passphrase|pw)\b)", _I)
@@ -201,9 +236,11 @@ _TORE_TOKENS = {"github": ("gh", "github_pat"), "anthropic": ("sk-ant",), "opena
                 "aws": ("akia", "asia", "agpa", "aida", "aroa", "anpa"), "google": ("aiza",), "gitlab": ("glpat",),
                 "huggingface": ("hf_",), "npm": ("npm_",), "stripe": ("_live_", "_test_"), "sendgrid": ("sg.",),
                 "telegram": (":aa",), "jwt": ("eyj",), "saga": ("_",), "hash": ("$",)}
-_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"), ("--",), ("sshpass",), ("mysql",),
-                ("docker",), ("password-stdin",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("'",), ("login",), ("password",),
-                (":",))
+_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
+                ("pass", "pw", "secret", "token", "key", "psk", "pin", "puk"), ("sshpass",), ("mysql", "mariadb", "7z"),
+                ("login", "mongo", "usermod", "useradd"), ("zip", "mosquitto"), ("redis-cli",), ("passw", "pubkey", "cryptsetup"),
+                ("chpasswd",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("wpa_passphrase",), ("rclone",), ("-pass",), ("'",),
+                ("login",), ("password",), (":",))
 _TORE_ZUW = (('"',), ("'",), ('\\"',), None, ("set",), ("auth",), ("schl", "key", "totp"), ("code",))
 # Markdown-Tabelle | DB_PASSWORD | x |: nur Werte, die nach Passwort aussehen (mindestens 6 Zeichen, zwei Zeichenklassen)
 TABELLE = _re.compile(r"(\|[ \t]*" + NAME + r"[ \t]*\|[ \t]*)([^\s|]{6,400})", _I)
@@ -244,8 +281,9 @@ def schnitt(s, ende=False):
     return ("\n" + SCHNITT).join(teile), n
 # Werte, die keine Geheimnisse sind (Platzhalter, Variablen, Zaehler wie "tokens: 1234")
 _PLATZHALTER = _re.compile(r"^(?:\*+|x{3,}|\.{3}|…|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%\(?[A-Za-z_]*\)?s?|null|none|nil|true|"
-                           r"false|yes|no|ja|nein|undefined|redacted|\[geheim:[a-z]+\]|changeme|\d{1,6})$", _I)
-_ZAEHLER = _re.compile(r"tokens?\W*$|_tokens$|^max_tokens|count|anzahl|_ms$|_len$", _I)
+                           r"false|yes|no|ja|nein|undefined|redacted|\[geheim:[a-z]+\]|changeme|\d{1,3})$", _I)
+_ZAEHLER = _re.compile(r"tokens?\W*$|_tokens$|^max_tokens|count|anzahl|_ms$|_len$|[_-](?:ttl|timeout|port|size|length|lifetime|"
+                      r"age|days|hours|minutes|seconds|secs?|expir\w*|version|id)\W*$", _I)
 _ENV_ZEILE = _re.compile(r"^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]{2,})[ \t]*=[ \t]*[\"']?([^\s\"']*)[\"']?[ \t]*$", _re.M)
 _KANDIDAT = _re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])")
 _HEX = _re.compile(r"^[0-9a-fA-F]+$")
@@ -366,8 +404,14 @@ def _klassen(s):
 
 
 def _wie_geheim(v):
-    """Sieht ein Wort nach Passwort aus (gemischt, Sonderzeichen oder lang)? Fuer Saetze mit schwachem Stichwort."""
-    return _klassen(v) >= 2 or len(v) >= 10 or any(not c.isalnum() for c in v)
+    """Sieht ein Wert nach Passwort aus? Ab 3 Woertern (Passphrase), ab 10 Zeichen, reine Ziffern ab 4 Stellen, gemischt
+    (zwei Zeichenklassen) oder mit Sonderzeichen. Fuer Saetze mit schwachem Stichwort (der ganze Wert wird bewertet)."""
+    v = v.strip().rstrip(".,;:!?")
+    if len(v.split()) >= 3:
+        return True
+    if v.isdigit():
+        return len(v) >= 4
+    return len(v) >= 10 or _klassen(v) >= 2 or any(not c.isalnum() and not c.isspace() for c in v)
 
 
 def _ist_platzhalter(v):
@@ -377,20 +421,27 @@ def _ist_platzhalter(v):
 _MARKEN = _re.compile(r"(?:\[GEHEIM:[a-z]+\][ \t]*)+")
 
 
-# Go-Testausgabe ("--- PASS: TestX (0.01s)", "=== PASS"): der Name PASS mit Doppelpunkt ist dort kein Passwort. Nur dann
-# ausgenommen, wenn die Zeile so beginnt oder der Wert wie ein Testname aussieht - PASS=..., PASS: wort bleiben geschwaerzt
-_GO_ZEILE = _re.compile(r"\n[ \t]{0,4}(?:---|===)[ \t]{1,3}$")
-_TESTNAME = _re.compile(r"(?:Test\w*|\S+::\S+|\(\d)")
+# Go-Testausgabe ("--- PASS: TestX (0.01s)"): der Name PASS mit Doppelpunkt ist dort kein Passwort. Nur dann ausgenommen,
+# wenn der ganze Wert Testname und Dauer ist - PASS=..., PASS: wort bleiben geschwaerzt
+_TESTNAME = _re.compile(r"Test\w*(?:/\S+)?\s+\(\d+(?:\.\d+)?\s?s(?:econds?)?\)\s*")
 
 
 def _go_test(m, gruppe, v):
+    """PASS: mit vollstaendigem Testnamen und Dauer (--- PASS: TestX/fall (0.01s)) - sonst ist es ein Passwort."""
     if m.group(gruppe) != "PASS" or "=" in m.group("k") or "\uff1d" in m.group("k"):
         return False
-    st = m.start(gruppe)
-    vor = m.string[max(0, st - 12):st]
-    if _GO_ZEILE.search(("\n" if st <= 12 else "") + vor):
-        return True
-    return bool(_TESTNAME.match(v))
+    st = m.end("k")
+    return bool(_TESTNAME.fullmatch(m.string[st:st + 300].split("\n", 1)[0]))      # Rest der Zeile (haupt nimmt nur ein Wort)
+
+
+_VERWEIS = _re.compile(r"(?:env|file|fd):\S|stdin$")
+
+
+def _marken_vorn(v):
+    """-> (Marken am Anfang des Werts samt Leerzeichen, Rest). Ein Wert wird nur uebersprungen, wenn er ganz aus Marken
+    besteht; sonst bleiben die Marken vorn stehen und der Rest wird geschwaerzt."""
+    m = _MARKEN.match(v)
+    return (m.group(0), v[m.end():]) if m else ("", v)
 
 
 def _nur_marken(v):
@@ -485,11 +536,20 @@ def _schwaerzen(text, bekannte):
         def f(m):
             if vor is not None and not _vor_wort(m.string, m, vor, st):
                 return m.group(0)
-            v = m.group(2)
-            if _ist_platzhalter(v) or v.startswith("[GEHEIM:") or v.casefold().rstrip(".!?:") in _KEIN_WERT:
+            g = "v" if "v" in m.re.groupindex else 2
+            v = m.group(g)
+            vv = v.strip("\"'")
+            if _VERWEIS.match(vv):          # openssl -pass env:VAR / file:pfad / fd:3 / stdin: kein Wert
+                return m.group(0)
+            vv = vv[5:] if vv.startswith("pass:") else vv
+            if _ist_platzhalter(vv) or vv.casefold().rstrip(".!?:") in _KEIN_WERT:
+                return m.group(0)
+            vorn, rest = _marken_vorn(vv)
+            if not rest:
                 return m.group(0)
             n[0] += 1
-            return m.group(1) + _marke(art)
+            s_ = m.string
+            return s_[m.start():m.start(g)] + vorn + _marke(art) + s_[m.end(g):m.end()]
         return f
 
     text = _UNSICHTBAR.sub("", text)        # Zeichen ohne Breite (zerreissen sonst Tokens) - unsichtbar, also kein Verlust
@@ -527,24 +587,24 @@ def _schwaerzen(text, bekannte):
         text = URL_TOKEN.sub(url_tok, text)
 
     def satz(m):              # "Passwort ist ..." - nicht bei "ist falsch", "is the same" usw. (erstes Wort nach Artikel)
-        v = m.group("v")
+        vorn, v = _marken_vorn(m.group("v"))         # schon geschwaerzte Marken vorn bleiben, der Rest zaehlt
         w_ = [x.casefold().strip(".,;:!?") for x in v.split()[:2]]
-        if _nur_marken(v) or _ist_platzhalter(v) or _nur_marken(v.split()[0]) or v.split()[0] in _YAML_ZEICHEN or (w_ and (w_[0] in _KEIN_WERT - _ARTIKEL or (
-                w_[0] in _ARTIKEL and (len(w_) < 2 or w_[1] in _KEIN_WERT)))):
+        if not w_ or _ist_platzhalter(v) or v.split()[0] in _YAML_ZEICHEN or (w_[0] in _KEIN_WERT - _ARTIKEL or (
+                w_[0] in _ARTIKEL and (len(w_) < 2 or w_[1] in _KEIN_WERT))):
             return m.group(0)
         # mit Woertern dazwischen oder "Schluessel": nur, wenn der Wert nach Geheimnis aussieht ("the password reset flow
         # is broken" bleibt)
-        if (m.group("gap") or m.group("kw")[0] in "sS") and not _wie_geheim(v.split()[0].strip(".,;:!?")):
+        if (m.group("gap") or m.group("kw")[0] in "sS") and not _wie_geheim(v):
             return m.group(0)
         n[0] += 1
-        return m.group("k") + _marke("wert")
+        return m.group("k") + vorn + _marke("wert")
     if tor(("passwort", "kennwort", "password", "passphrase", "pw", "schl")):
         text = SATZ.sub(satz, text)
 
-    def wert(pruef, platz=True):
+    def wert(pruef, platz=True, kein=True):
         def f(m):
             v = m.group(2)
-            if (_nur_marken(v) or (platz and _ist_platzhalter(v)) or v.casefold().rstrip(".!?") in _KEIN_WERT
+            if (_nur_marken(v) or (platz and _ist_platzhalter(v)) or (kein and v.casefold().rstrip(".!?") in _KEIN_WERT)
                     or not pruef(v)):
                 return m.group(0)
             n[0] += 1
@@ -553,9 +613,10 @@ def _schwaerzen(text, bekannte):
     if "pin" in low:
         text = PIN.sub(wert(lambda v: True, False), text)     # nur Ziffern (sonst als Platzhalter gezaehlt)
     if tor(("zugang", "login")):
-        text = ZUGANG.sub(wert(lambda v: _wie_geheim(v.rstrip(".,;!?")) and len(v) >= 6), text)
+        # Benutzer / Wert ist Struktur genug: jeder Wert ab 4 Zeichen (auch "geheim"; "Login: 10:30" bleibt)
+        text = ZUGANG.sub(wert(lambda v: len(v.rstrip(".,;!?")) >= 4, kein=False), text)
     if tor((" als ", " as ")) and tor(("passwort", "kennwort", "password", "passphrase", "pw")):
-        text = ALS.sub(wert(_wie_geheim), text)
+        text = ALS.sub(wert(lambda v: v.casefold() not in _ALS_NICHT), text)
 
     # 5. Mehrzeilige Werte, dann Zuweisungen mit verdaechtigem Namen (KEY=wert, "key": "wert", export KEY=...) - Zaehler
     # wie "tokens: 12" bleiben
