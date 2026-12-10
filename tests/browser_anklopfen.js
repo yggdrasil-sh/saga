@@ -18,6 +18,7 @@
 // VORHER=<Datei>: der Web-Stand vor 2029-5 (calls.js/calls.css aus main e1a874e per Route) - nur Bilder.
 'use strict';
 const pw = require(process.env.PLAYWRIGHT || 'playwright-core');
+const { MEDIEN_ARGS } = require('./lib/medien');   // 3384: Fake-Medien, Ton-Ausgabe ohne Geraet
 const fs = require('fs'), path = require('path'), os = require('os');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_USER2 || !E.SAGA_USER3 || !E.SAGA_USER4) { console.error('SAGA_BASE, SAGA_USER/PASS … SAGA_USER4/PASS4 setzen'); process.exit(2); }
@@ -116,7 +117,7 @@ const noBlink = p => p.evaluate(() => !/📞|ruft an/.test(document.title));
       'media.navigator.streams.fake': true, 'media.autoplay.default': 0, 'network.proxy.type': 0,
       'media.peerconnection.ice.loopback': true, 'media.peerconnection.ice.obfuscate_host_addresses': false } })
     : await pw.chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
-      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + new URL(BASE).origin,
+      args: [...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + new URL(BASE).origin,
              '--autoplay-policy=no-user-gesture-required'] });
   console.log('Browser: ' + (FF ? 'Firefox' : 'Chromium') + ' ' + br.version() + (OLD ? ' (VORHER: Stand vor 2029-5)' : ''));
   try {

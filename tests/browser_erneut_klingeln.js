@@ -14,6 +14,7 @@
 // trotzdem klingeln (saga/calls.py ring_late). Gegenprobe ohne den Fix: C klingelt nie.
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
+const { MEDIEN_ARGS } = require('./lib/medien');   // 3384: Fake-Medien, Ton-Ausgabe ohne Geraet
 const fs = require('fs'), path = require('path'), os = require('os');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_USER2 || !E.SAGA_USER3) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2, SAGA_USER3/PASS3 setzen'); process.exit(2); }
@@ -27,7 +28,7 @@ const BROWSERS = [];
 async function session(user, pass, name) {
   const origin = new URL(BASE).origin;
   const br = await chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin,
+    args: [...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin,
            '--autoplay-policy=no-user-gesture-required'] });
   BROWSERS.push(br);
   const ctx = await br.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-DE', colorScheme: 'dark' });

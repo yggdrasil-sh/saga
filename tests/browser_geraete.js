@@ -6,6 +6,7 @@
 // SEPARATE=1: je Geraet ein eigener Browser (Gegenprobe wie tests/browser_raum.js).
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
+const { MEDIEN_ARGS } = require('./lib/medien');   // 3384: Fake-Medien, Ton-Ausgabe ohne Geraet
 const fs = require('fs'), path = require('path'), os = require('os');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_USER2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
@@ -19,7 +20,7 @@ async function browser() {
   if (!SEP && shared) return shared;
   const origin = new URL(BASE).origin;
   const br = await chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin,
+    args: [...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin,
            '--autoplay-policy=no-user-gesture-required'] });
   BROWSERS.push(br);
   if (!SEP) shared = br;

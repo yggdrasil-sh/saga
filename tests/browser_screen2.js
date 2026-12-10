@@ -14,6 +14,7 @@
 // und Aufloesung des Bildschirms beim Sender und Empfaenger, CPU des Browsers (beide Kontexte) ohne und mit Teilen.
 'use strict';
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
+const { MEDIEN_ARGS } = require('./lib/medien');   // 3384: Fake-Medien, Ton-Ausgabe ohne Geraet
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const E = process.env, BASE = E.SAGA_BASE;
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS || !E.SAGA_USER2 || !E.SAGA_PASS2) { console.error('SAGA_BASE, SAGA_USER/PASS, SAGA_USER2/PASS2 setzen'); process.exit(2); }
@@ -119,7 +120,7 @@ async function hang(a, b) { await a.click('.cl-ctl .cl-red'); await until(() => 
 (async () => {
   const origin = new URL(BASE).origin;
   const browser = await chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--unsafely-treat-insecure-origin-as-secure=' + origin,
+    args: [...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin,
            '--auto-select-desktop-capture-source=Entire screen', '--autoplay-policy=no-user-gesture-required']
       .concat(E.FAKE_Y4M ? ['--use-file-for-fake-video-capture=' + E.FAKE_Y4M] : []) });
   const U1 = E.SAGA_USER, U2 = E.SAGA_USER2;
