@@ -885,10 +885,14 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
                                                          {"art": "ergebnis", "text": "…", "bezug": "t1"}]}]}
 ```
 - Kanäle `claude-code`, `chat`, `sprache` (die beiden letzten werden in Stufe 1 nur angenommen, es gibt noch keinen Client).
-- Höchstens 200 Paare und 400 Blöcke je Aufruf (die ganze Anfrage höchstens 2 MB), 30 Aufrufe je Minute und Schlüssel.
+- Höchstens 200 Paare je Aufruf und 400 Blöcke je Paar (die ganze Anfrage höchstens 2 MB), 30 Aufrufe je Minute und
+  Schlüssel.
   Ein Block darf höchstens 20 000 Zeichen (`werkzeug`, `ergebnis`) bzw. 100 000 Zeichen (`nutzer`, `text`) lang sein, sonst
   400 mit `max` (Laufzeit des Filters). Der Client kürzt vorher weit darunter: Felder über 200 KB grob auf Kopf und Ende,
-  dann filtern, dann fein kürzen.
+  dann filtern, dann fein kürzen. Er misst die Größe so, wie er sendet (UTF-8 ohne `\u`-Escapes), nimmt je Paar
+  höchstens die ersten 200 und die letzten 199 Blöcke und 1,2 MB (dazwischen der Vermerk `[… N Blöcke ausgelassen …]`)
+  und überspringt ein Paar, das der Server mit 400/413/422 ablehnt (Nummer im Log), statt die ganze Datei bei jedem Lauf
+  scheitern zu lassen; lehnt der Server alle ab, bleibt der Stand für den nächsten Lauf.
 - Der Server filtert und kürzt **verbindlich** (der Client tut es vorher auch), und zwar erst filtern, dann kürzen, dann
   die Schnittkante (ein offener Wert vor `[… gekürzt …]` wird geschwärzt) und noch einmal filtern: Geheimnisse →
   `[GEHEIM:<art>]` (Muster in `saga/memory_geheim.py`, dieselben im Client), dazu die bekannten Geheimnisse des Kontos und
@@ -898,10 +902,14 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   Werkzeugnamen laufen ebenfalls durch den Filter.
 - Passwörter ohne Anführungszeichen (`password=`, `passphrase:`, `wpa_passphrase=`, `kennwort =`, `psk`, `pass`, `pw` …)
   werden bis zum Zeilenende geschwärzt (Passphrasen mit Leerzeichen), ohne einen abschließenden ` # Kommentar` und vor
-  einer weiteren Zuweisung in derselben Zeile (`password=x host=db`); in natürlicher Sprache („Das Passwort ist …“,
-  „password is …“) bis zum Satzende. Mehrzeilige Werte: YAML-Blöcke (`password: |`), TOML `"""…"""`, `Passwort:` mit dem
+  einer weiteren Zuweisung in derselben Zeile (`password=x host=db`); ohne schließendes Anführungszeichen bis zum
+  Zeilenende. `PASS: …` bleibt nur in Go-Testausgaben (`--- PASS: TestX (0.01s)`), `PASS=…` wird immer geschwärzt. In
+  natürlicher Sprache („Das Passwort ist jetzt …“, „password is still …“, „Das Passwort für den NAS ist …“,
+  „Root-Passwort vom NAS: …“, „WLAN-Schlüssel: …“, „Die PIN ist 482913“, „Zugangsdaten: admin / …“, „Nimm … als
+  Passwort“) bis zum Satzende; mit Wörtern zwischen Stichwort und „ist“ nur, wenn der Wert nach Passwort aussieht. Mehrzeilige Werte: YAML-Blöcke (`password: |`), TOML `"""…"""`, `Passwort:` mit dem
   Wert allein in der nächsten Zeile. Lange Hex-Werte und UUIDs neben „token“, „secret“, „key“ oder „passw…“ ohne
-  Hash-Kontext (sha, digest, commit, integrity) werden geschwärzt.
+  Hash-Kontext (sha, digest, commit, integrity) werden geschwärzt. Vollbreite Zeichen (`ｐａｓｓｗｏｒｄ＝…`) werden in
+  ASCII-Form geprüft, ersetzt werden nur die Fundstellen (CJK-Satzzeichen bleiben).
 - Ausgaben von Dateien mit Zugangsdaten (`.env*`, `.netrc`, Schlüssel, `hooks.json` …) und von Passwort-Werkzeugen
   (`security … -w`, `bw get`, `pass`, `rbw get`, `secret-tool lookup`, `op read`, `vault kv get`, `kubectl get secret`,
   `gpg -d`, `age -d`, `sops -d`, `/run/secrets/`, `generate-access-token`, `pveum … token add`, NetBird

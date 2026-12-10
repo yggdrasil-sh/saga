@@ -143,7 +143,8 @@ python3 ~/.config/saga/saga_archiv.py alle --seit 2026-11-01
 Nicht im Archiv: Gedankengänge (thinking), Sub-Agenten-Protokolle, Meta- und Systemzeilen, Hüllen wie
 `<system-reminder>`, Bilder; Ausgaben von `wake`/`recall`/… nur als Vermerk. Geheimnisse werden schon im Client
 geschwärzt und im Server noch einmal. Stand je Datei in `~/.cache/saga-archiv-stand.json` (nur Neues wird gesendet),
-Log ohne Inhalte in `~/.cache/saga-archiv.log`.
+Log ohne Inhalte in `~/.cache/saga-archiv.log`. Sehr lange Paare (viele Werkzeugaufrufe) behalten die ersten 200 und
+die letzten 199 Blöcke; ein Paar, das der Server ablehnt, wird übersprungen (Nummer im Log, Zahl `uebersprungen`).
 
 Automatisch am Sitzungsende – **Beispiel, das Skript richtet nichts selbst ein**; in `~/.claude/settings.json`:
 ```json
