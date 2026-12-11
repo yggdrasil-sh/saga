@@ -236,9 +236,17 @@ _THEME = [
     (re.compile(rf"^{_BITTE}{_TH_MARK}(?:\s*:\s*|\s+)(?:(?:auf|zu|zum|zur|nach)\s+)?(?P<u>{_TH_NAME2})$", re.I), False),
     (re.compile(rf"^{_BITTE}{_TH_VERB}\s+{_FUELL}{_TH_ART}{_TH_MARK}\s+(?:(?:auf|zu|zum|zur|nach)\s+)?(?P<u>{_TH_NAME2})$",
                 re.I), False),
+    # 3236: "Das Design auf Sayuri umstellen" (Artikel vorn, Verb hinten): nur mit Praeposition, sonst ist "Das Theme gefaellt mir" kein Name
+    (re.compile(rf"^{_BITTE}(?:das|dein|mein)\s+{_TH_MARK}\s+(?:auf|zu|zum|zur|nach)\s+(?P<u>{_TH_NAME2})$", re.I), False),
     (re.compile(rf"^{_BITTE}(?:{_TH_VERB}\s+{_FUELL}{_TH_ART}|(?:das|dein|mein)\s+)?(?P<u>[^\s,?]+)[\s-]+(?:theme|design)(?:\s+(?:an|ein))?$",
                 re.I), False),
 ]
+# 3236: Verb am Satzende ("Design auf Sayuri umstellen") gehoert nicht zum Namen; steht es allein ("Design aendern"), fehlt der
+# Name -> an die KI. Dazu Woerter, die nach/vor "Design/Theme" keinen Namen nennen ("Theme Song", "Designer")
+_TH_ENDVERB = frozenset("""umstellen einstellen stellen wechseln umschalten schalten aendern ändern setzen machen aktivieren
+nehmen nutzen verwenden benutzen waehlen wählen auswaehlen auswählen tauschen ersetzen umstelle umstellt stell stelle wechsle
+wechsel ändere aendere setz setze schalt schalte mach mache aktiviere nimm nutze verwende benutze wähle waehle""".split())
+_TH_KEIN_NAME = frozenset("song songs lied lieder musik designer designerin designern grafik web interior".split())
 _TH_FUELLER = frozenset("mal doch auch noch schnell anders neu neues nochmal bitte mein meine dein deine unser unsere".split())
 # Woerter vor "Theme", die keinen Namen nennen, sondern beschreiben (3064): "Das neue Theme", "Mein Lieblings-Theme",
 # "Das alte Theme" -> kein Hinweis "kenne ich nicht", sondern an die KI (die kennt Verlauf und Vorlieben eher als ein Muster)
@@ -283,12 +291,16 @@ _EN_BESCHREIBUNG = frozenset("""new old other another next current favorite favo
 right different last previous""".split())
 
 
+_EN_KEIN_NAME = frozenset("""song songs music tune change changes switch set settings setting color colour colors colours options
+list picker designer designers park""".split())
+
+
 def _theme_en(s):
     """Englischer Satz (3236) -> wie _theme_erkennen (Theme-Absicht), _AN_DIE_KI oder None."""
     s = re.sub(r",?\s+please$", "", s, flags=re.I)
     if _THEME_EN_VORHER.match(s):
         return {"art": "theme", "theme": None, "vage": False, "vorher": True}
-    for rx in _THEME_EN:
+    for nr, rx in enumerate(_THEME_EN):
         m = rx.match(s)
         if not m:
             continue
@@ -299,6 +311,8 @@ def _theme_en(s):
             continue
         if u in _EN_BESCHREIBUNG:
             return _AN_DIE_KI
+        if u in _EN_KEIN_NAME or (nr in (3, 4) and u not in _THEME_WORT_EN):
+            return _AN_DIE_KI                   # "change theme", "theme song": ohne Verb nur bekannte Namen, sonst die KI
         return {"art": "theme", "theme": _THEME_WORT_EN.get(u), "vage": False}
     return None
 
@@ -314,6 +328,10 @@ def _theme_name(roh):
     w = [x for x in _woerter(roh) if x not in _NUR_ARTIKEL and x != "theme"]
     if len(w) > 1 and w[-1] in ("um", "an", "ein"):
         w = w[:-1]                              # "Stell das Theme auf Sayuri um", "Theme Sayuri an"
+    if len(w) > 1 and w[-1] in _TH_ENDVERB:
+        w = w[:-1]                              # 3236: "Design auf Sayuri umstellen"
+    if w and all(x in _TH_ENDVERB or x in _TH_KEIN_NAME for x in w):
+        return _AN_DIE_KI                       # 3236: "Design aendern", "Theme Song": kein Name genannt
     if not w or len(w) > 2 or len(roh) > 30 or any(x in _STOPP or "liste" in x for x in w):
         return None
     if any(x in _TH_FUELLER or x in _TH_BESCHREIBUNG or x.startswith("lieblings") for x in w):

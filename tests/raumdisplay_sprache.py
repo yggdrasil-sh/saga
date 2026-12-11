@@ -1330,13 +1330,17 @@ DS_TREFFER = [
     ("Aktiviere das Design Sajuri", "sayuri"), ("Bitte aktiviere das Design Dunkel", "dunkel"), ("Benutze das Design Saga", "saga"),
     ("Aktiviere das Design Sayuri, bitte.", "sayuri"), ("Nimm das Design Sayuri", "sayuri"), ("Stell das Design auf Sayuri", "sayuri"),
     ("Aktiviere das Sayuri-Design", "sayuri"), ("Mach das Design Sayuri an", "sayuri"),
+    ("Design auf Sayuri umstellen", "sayuri"), ("Design auf Sayuri wechseln", "sayuri"), ("Design auf Pergament ändern", "pergament"),
+    ("Design auf Dunkel setzen", "dunkel"), ("Das Design auf Saga stellen", "saga"), ("Theme auf Sayuri umstellen", "sayuri"),
+    ("Design Sayuri umstellen", "sayuri"), ("Design auf Sayuri einstellen, bitte", "sayuri"), ("Das Theme auf Pergament umschalten", "pergament"),
 ]
 DS_VORHER = ["Nimm wieder das alte Design", "Nimm das alte Design wieder", "Vorheriges Design", "Das vorherige Design",
              "Nimm das vorherige Design", "Zurück zum alten Design", "Zurueck zum vorherigen Theme", "Wechsle zum vorigen Theme",
              "Das alte Theme", "Stell das vorherige Design wieder her", "Mach das alte Design wieder an", "Geh zurück zum alten Design",
              "Wieder das alte Design", "Aktiviere wieder das vorherige Design", "Nimm wieder das alte Design, bitte.",
              "Bitte nimm das bisherige Design"]
-DS_KI = ["Aktiviere das neue Design", "Aktiviere das Design", "Mach das alte Design aus", "Nimm das letzte Design",
+DS_KI = ["Design ändern", "Design umstellen", "Design wechseln", "Das Design ändern", "Theme Song", "Designer", "Theme Musik",
+         "Aktiviere das neue Design", "Aktiviere das Design", "Mach das alte Design aus", "Nimm das letzte Design",
          "Das alte Design gefällt mir", "Welches Design ist an?", "Aktiviere das Design Sayuri und mach das Licht an",
          "Nimm wieder das alte", "Mein Lieblingsdesign"]
 DS_EN = [("Activate the Sayuri theme", "sayuri"), ("Activate the Sayuri design", "sayuri"), ("Switch to the dark theme", "dunkel"),
@@ -1344,7 +1348,8 @@ DS_EN = [("Activate the Sayuri theme", "sayuri"), ("Activate the Sayuri design",
          ("Activate the light theme, please", "hell"), ("Change the design to Saga", "saga")]
 DS_EN_VORHER = ["Go back to the previous theme", "Previous theme", "Use the old design", "Restore the previous theme",
                 "Switch back to the previous design"]
-DS_EN_KI = ["Activate the new theme", "What is the dark theme?", "Turn on the light", "My theme", "Activate my favorite theme",
+DS_EN_KI = ["change theme", "Change theme", "theme song", "Theme song", "Activate the theme song", "Switch theme", "the blue theme",
+            "Activate the new theme", "What is the dark theme?", "Turn on the light", "My theme", "Activate my favorite theme",
             "I like the Sayuri theme"]
 
 
@@ -1360,6 +1365,10 @@ def part_design_muster():
     ok(f"3236: {len(DS_KI)} unklare Saetze gehen an die KI, nicht an den Schnellweg ({falsch})", not falsch, falsch)
     ok(f"3236: unbekannter Name mit 'Aktiviere das Design' -> Hinweis ({er('Aktiviere das Design Blau')})",
        er("Aktiviere das Design Blau") == {"art": "theme", "theme": None, "vage": False})
+    ok(f"3236: Verb am Ende, unbekannter Name -> Hinweis ({er('Design auf Blau umstellen')})",
+       er("Design auf Blau umstellen") == {"art": "theme", "theme": None, "vage": False})
+    ok("3236 en: 'the Sayuri theme' ohne Verb geht weiter an den Schnellweg",
+       er("the Sayuri theme", "en") == {"art": "theme", "theme": "sayuri", "vage": False})
     falsch = [(x, er(x, "en")) for x, th in DS_EN if er(x, "en") != {"art": "theme", "theme": th, "vage": False}]
     ok(f"3236 en: {len(DS_EN)} Saetze ({falsch})", not falsch, falsch)
     falsch = [(x, er(x, "en")) for x in DS_EN_VORHER if er(x, "en") != vorher]
