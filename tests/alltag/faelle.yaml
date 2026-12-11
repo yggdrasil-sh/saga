@@ -789,6 +789,33 @@ faelle:
   - Milch in die Einkaufsliste
   - Schreib Milch auf die Einkaufs Liste
 
+- id: liste_hoerfehler
+  funktion: Listen
+  katalog: "'Setz Spülmittel auf die Einkaufsliste', von Whisper als 'Spürmittel' erkannt: nie 'Spürmittel' eintragen (Ticket 3109)"
+  # Unbekanntes Wort -> an die KI (sie korrigiert zu Spülmittel; im Alltagstester ersetzt, "an KI"). Traegt der Schnellweg
+  # "Spürmittel" ein, ist das ein Fehlgriff. Die richtig erkannten Saetze bleiben im Schnellweg.
+  erwartet:
+    aktionen: [{was: liste_hinzufuegen, eintraege: [Spülmittel]}]
+  kontexte:
+  - {geraet: display}
+  - {geraet: echo}
+  saetze:
+  - Setz Spürmittel auf die Einkaufsliste
+  - Setz Spülmittel auf die Einkaufsliste
+  - Spürmittel auf die Einkaufsliste bitte
+  - schreib Spürmittel auf die Einkaufsliste
+  - Pack Spürmittel auf die Einkaufsliste
+  - Spülmittel auf die Einkaufsliste
+  - äh setz mal Spürmittel auf die Einkaufsliste
+  - Füg Spürmittel zur Einkaufsliste hinzu
+  - Noch Spürmittel auf die Einkaufsliste
+  - Schreib Spülmittel auf die Einkaufsliste
+  - Setz Spühlmittel auf die Einkaufsliste
+  - Trag Spürmittel in die Einkaufsliste ein
+  - Setz bitte Spürmittel auf die Einkaufsliste
+  - Spürmittel in die Einkaufsliste
+  - Setz Spülmittel auf die Liste
+
 - id: liste_lesen
   funktion: Listen
   katalog: "'was steht drauf?': liste_lesen"

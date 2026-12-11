@@ -94,6 +94,8 @@ Schnellweg (2964, saga.raum_schnell): eindeutige deutsche Listen-, Uhrzeit-, Tim
 SDK und Kontingent (keine Einheit; Rate-Limit und eine Anfrage je Display gelten). Ausgefuehrt mit denselben w_*-Funktionen,
 Freigaben frisch nach dem Generationszaehler; der Treffer kommt als Paar (Aeusserung + gerahmtes Ergebnis, gesagter Text)
 in den Verlauf. Alles Unklare geht an die KI.
+Hoerfehler (3109, saga.raum_woerter): ein Listen-Eintrag mit einem Wort, das weder die Wortliste noch die Liste kennt
+("Spürmittel"), geht an die KI (Hinweis im System-Prompt); ist sie nicht erreichbar (_ohne_ki), wird er wie bisher eingetragen.
 An/Aus per Sprache (2962): "Mach das Licht in der Kueche an", "Kuechenlicht aus" - das Ziel wird unter den freigegebenen
 Aktionen DIESES Displays aufgeloest (ha_finden: Woerter des Ziels im Namen, eindeutig eine Entitaet; dann genau die Aktion
 mit dem passenden Dienst turn_on bzw. turn_off). Mehrdeutig oder unbekannt -> KI; Entitaet bekannt, aber diese Richtung
@@ -147,7 +149,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import clean_line, connect as _db
-from saga import ai_units, i18n, modellpreise, raum, raum_daten, raum_konto, raum_schnell, raum_seiten, sharing
+from saga import ai_units, i18n, modellpreise, raum, raum_daten, raum_konto, raum_schnell, raum_seiten, raum_woerter, sharing
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
 from saga.raum import Abgelehnt, raum_device, wirksamer_raum
 from saga.sharing import RANK, Access
@@ -743,6 +745,7 @@ Werkzeuge:
 - Gibt es das Werkzeug nachlesen und fragt die Person nach einem Rezept, einer Zutatenliste oder einer Anleitung in mehreren Schritten, schreibst du den vollständigen Inhalt mit nachlesen auf das Display (in der Sprache aus dem Kontext). Danach sagst du nur einen kurzen Satz, zum Beispiel: Hier ist das Rezept für Pfannkuchen, ich zeige es dir an. Lies Zutaten und Schritte nicht vor. Für kurze Antworten wie Uhrzeit, Timer, Bestätigungen oder einzelne Fakten nutzt du nachlesen nicht.
 - Gibt es das Werkzeug schwere_frage, rufst du es auf, wenn eine Frage gründliches Nachdenken braucht: mehrere Rechenschritte („Wie viel Zinsen zahle ich bei 200.000 Euro über 15 Jahre mit 3,5 Prozent?“), Abwägen und Beraten („Lohnt sich für uns eine Wärmepumpe oder eine Pelletheizung?“) oder eine Erklärung in mehreren Schritten („Wie funktioniert eine Steuererklärung mit Kindern?“). Dann antwortet ein stärkeres Modell. Nicht für Listen, Termine, Timer, Aktionen im Haus, Musik, Uhrzeit, Smalltalk oder kurze Fakten („Wie hoch ist die Zugspitze?“). Ruf schwere_frage allein auf und sag vorher nichts. Meldet schwere_frage ok, beantwortest du die Frage selbst und rufst es nicht noch einmal auf.
 - Termine kannst du nur lesen, nicht anlegen, verschieben oder löschen. Du siehst nur die nächsten sieben Tage.
+- Die Äußerung kommt aus einer Spracherkennung und kann Hörfehler enthalten. Klingt etwas, das auf eine Liste soll, wie ein unsinniges Wort, trag das plausibelste gängige Wort ein (zum Beispiel Spülmittel statt Spürmittel; Namen und Marken lässt du stehen) und nenne in der Bestätigung, was du eingetragen hast. Bist du wirklich unsicher, frag kurz nach.
 - Manche Listen haben Rubriken (Feld "rubriken" im Kontext). Fügst du dort etwas hinzu, wähl als rubrik die passende Rubrik genau mit ihrem Namen aus dem Kontext; passt keine, lass rubrik leer.
 - Meldet ein Werkzeug einen Fehler, sag kurz, was nicht ging. Rate keine Inhalte.
 - Gibt es für eine Bitte kein Werkzeug, sag kurz, dass du das hier nicht kannst.
@@ -2230,19 +2233,19 @@ async def sprechen(dev, b, bei_satz=None):
     aus = {"error": t("Der Sprachassistent ist nicht eingerichtet."), "code": CODE_AUS,
            "sagen": _in_sprache(sprache, lambda: t("Der Sprachassistent ist nicht eingerichtet.")), "sprache": sprache}
     if cfg.get("enabled") is not True:
-        return _antwort(503, aus)
+        return await _ohne_ki(dev, text, sprache, gid_in, absicht, _antwort(503, aus))
     # Schluessel (2963): eigener des Besitzers vor Sagas - ein gesetzter, aber kaputter eigener faellt nie auf Sagas zurueck
     zustand, eigen_key, roh = await run_in_threadpool(raum_konto.lesen, dev["uid"])
     quelle = "saga" if zustand == "keiner" else "eigen"
     key = eigen_key if quelle == "eigen" else (cfg.get("api_key") or "")
     if quelle == "saga" and not key:
-        return _antwort(503, aus)
+        return await _ohne_ki(dev, text, sprache, gid_in, absicht, _antwort(503, aus))
     if importlib.util.find_spec("anthropic") is None:
         print("raum_ki: Paket anthropic fehlt", flush=True)
-        return _antwort(503, aus)
+        return await _ohne_ki(dev, text, sprache, gid_in, absicht, _antwort(503, aus))
     if zustand == "unlesbar":
         print(f"raum_ki: Display {dev['id']} eigener Schluessel des Besitzers nicht lesbar (SECRET_KEY gewechselt?) - neu eintragen", flush=True)
-        return _antwort(502, _fehler_antwort("schluessel", "eigen", sprache, [], [], None))
+        return await _ohne_ki(dev, text, sprache, gid_in, absicht, _antwort(502, _fehler_antwort("schluessel", "eigen", sprache, [], [], None)))
     with _rate_lock:
         if dev["id"] in _laeuft:
             return _antwort(409, {"error": t("Zu viele Anfragen – bitte kurz warten."), "code": CODE_BESCHAEFTIGT,
@@ -2252,10 +2255,41 @@ async def sprechen(dev, b, bei_satz=None):
         # 3145: ein klarer An/Aus-Satz, den der Schnellweg nicht eindeutig aufloesen konnte (mehrdeutig, kein Name) -
         # die KI waehlt nur noch das Ziel, die Bestaetigung kommt ohne zweite Modellrunde
         ha_absicht = absicht if isinstance(absicht, dict) and absicht.get("art") == "ha" else None
-        return await _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle, roh, nachlesen, ha_absicht, t_an, bei_satz)
+        r = await _sprechen(dev, text, sprache, gid_in, key, model, cfg, quelle, roh, nachlesen, ha_absicht, t_an, bei_satz)
+        if r.status_code == 429 and _json_of_code(r) == CODE_KONTINGENT:     # Kontingent leer (vor jedem Modellaufruf)
+            return await _ohne_ki(dev, text, sprache, gid_in, absicht, r, belegt=True)
+        return r
     finally:
         with _rate_lock:
             _laeuft.discard(dev["id"])
+
+
+def _json_of_code(resp):
+    try:
+        return json.loads(resp.body).get("code")
+    except (ValueError, AttributeError):
+        return None
+
+
+async def _ohne_ki(dev, text, sprache, gid_in, absicht, resp, belegt=False):
+    """3109: Die KI ist nicht erreichbar (aus, kein Schluessel, Paket fehlt, eigener Schluessel unlesbar, Kontingent leer -
+    jeweils VOR einem Modellaufruf). Ein Listen-Satz, den der Schnellweg nur wegen eines unbekannten Worts abgegeben hat,
+    wird dann wie vor 3109 ungeprueft eingetragen statt "nicht eingerichtet". Sonst (oder Liste unbekannt) bleibt resp.
+    belegt: die Anfrage haelt den Platz in _laeuft schon."""
+    if not (isinstance(absicht, dict) and absicht.get("art") == "hinzufuegen"):
+        return resp
+    if not belegt:
+        with _rate_lock:
+            if dev["id"] in _laeuft:
+                return resp
+            _laeuft.add(dev["id"])
+    try:
+        r = await _schnellweg(dev, text, sprache, gid_in, dict(absicht, ungeprueft=True))
+    finally:
+        if not belegt:
+            with _rate_lock:
+                _laeuft.discard(dev["id"])
+    return r if r is not None else resp
 
 
 def _fehler_antwort(grund, quelle, sprache, karten, aktionen, gid):
@@ -2960,6 +2994,9 @@ def schnell_ausfuehren(dev, absicht, st):
         if not x["bearbeiten"]:
             return "Diese Liste darf hier nur gelesen werden.", "fehler", {"fehler": "nur lesen"}
         if art == "hinzufuegen":
+            if not absicht.get("ungeprueft") and raum_woerter.hoerfehler(dev, x["id"], absicht["eintraege"], st.get("sprache") or "de"):
+                print(f"raum_ki: Display {dev['id']} Liste: unbekanntes Wort, an die KI (3109)", flush=True)
+                return None                     # 3109: Hoerfehler? ("Spürmittel") - die KI prueft und korrigiert
             res = w_liste_hinzufuegen(dev, lg, dict(ziel, eintraege=absicht["eintraege"]), st)
             ok, schon, wieder = res["hinzugefuegt"], res.get("schon_drauf", []), res.get("wieder_aufgehakt", [])
             teile = []

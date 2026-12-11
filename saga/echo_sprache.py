@@ -421,7 +421,8 @@ class _Runde:
             r2 = await asyncio.to_thread(raum_hoeren.sperre, d2, frisch)
             return None if r2 is None else (json.loads(bytes(r2.body)).get("code") or "gesperrt")
         t_stt = time.monotonic()
-        st, d = await ai_stt.aus_bytes(dev["uid"], wav, "wav", sprache, c, tag=f" echo={did}", pruefe=pruefe, dev=did)
+        hw = await asyncio.to_thread(raum_hoeren.whisper_hinweis, dev, sprache, c)      # 3109: Einkaufswoerter als Hinweis
+        st, d = await ai_stt.aus_bytes(dev["uid"], wav, "wav", sprache, c, tag=f" echo={did}", pruefe=pruefe, dev=did, prompt=hw)
         self.z["stt"] = self._ms(t_stt)
         wav = None
         if st != 200:

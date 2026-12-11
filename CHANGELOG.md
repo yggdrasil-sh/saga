@@ -31,6 +31,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   ein langer Tonfall jede Anfrage etwas teurer macht (bis zu rund 600 Tokens je Runde, nach dem Cache-Punkt; bei Folgefragen im selben Gespräch mehrfach, weil der Verlauf die früheren Kontexte enthält). Der Tonfall
   bleibt Daten im Kontext-Rahmen und nachrangig zu den festen Regeln; Rahmenmarken darin sind maskiert. Bestehende Werte
   bleiben unverändert, die Grenze steht weiter in `grenzen.tonfall`.
+- **Raumdisplay/Echo: Hörfehler auf der Einkaufsliste abfangen (3109):** Der Listen-Schnellweg trägt nur noch Wörter
+  ohne KI ein, die er kennt: aus einer mitgelieferten Wortliste gängiger Einkaufs- und Haushaltswörter (de, en;
+  `saga/data/einkauf_woerter.txt`, Komposita wie „Geschirrspülmittel“ über bekannte Wortglieder, Plurale, Mengen) oder
+  weil sie schon in dieser Liste stehen (offen, abgehakt, bei Checklisten-Seiten auch in der Ablage). Ein unbekanntes
+  Wort wie „Spürmittel“ geht mit dem ganzen Satz an die KI, die laut System-Prompt mit Hörfehlern rechnet und das
+  plausibelste Wort einträgt („Spülmittel steht jetzt drauf“) oder nachfragt. Ist die KI nicht erreichbar (aus, kein
+  Schlüssel, Kontingent leer), bleibt es beim Eintragen wie bisher. Läuft die Spracherkennung über Saga (Display mit
+  „Spracherkennung über Saga“, Echo-Dots), bekommt der Whisper-Dienst gängige Einkaufswörter und – nur im eigenen Netz –
+  die Einträge der freigegebenen Listen dieses Geräts als Hinweis (`prompt`, höchstens 400 Zeichen; de/en); gibt der
+  Dienst bei Stille nur den Hinweis zurück, gilt der Text als leer.
 - **Gedächtnis-Archiv, Stufe 1 (2675):** frühere Sitzungen als gefilterte Rohprotokolle, leise Schicht unter den
   Erinnerungen (docs/MEMORY.md 15). Je Konto aus, bis `PUT /api/account/memory {"archiv": true}`. Ablegen über
   `POST /api/v1/memory/archiv` (nur Schlüssel mit Bereich `memory` ohne Seitenbeschränkung; Geheimnisse werden im Client

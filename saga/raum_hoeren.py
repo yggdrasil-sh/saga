@@ -14,6 +14,8 @@ serverweit; Messwert im Pool stt des Besitzers; gleichzeitig (2992) hat jedes Di
 Web-Platz des Besitzers - 1 je Display, hoechstens ai_stt.DISPLAY_PER_USER je Besitzer, sonst 409 busy) und denselben
 Fehlercodes (format, empty, too_long, too_big, busy, full, rate, slow, blocked, timeout, upstream). Ton und Text landen nie auf der
 Platte, in der Datenbank oder im Log.
+Hinweis (3109, whisper_hinweis): in de/en geht ein "prompt" mit gaengigen Einkaufswoertern mit, bei einem Dienst im eigenen
+Netz auch die Eintraege der freigegebenen Listen dieses Displays (saga.raum_woerter); gilt ebenso fuer Echo-Dots.
 
 Zusaetzlich zur Freigabe fuer Displays (Admin-Schalter "raum" samt Gruppen, geprueft bei jeder Anfrage in
 raum.raum_device) und dem Schalter des Besitzers je Display gelten fuer den Besitzer (Ticket 2990, Entscheidung 01.12.):
@@ -217,7 +219,21 @@ async def api_hoeren(request: Request, dev: dict = Depends(raum_device)):
     # pruefe: dieselben Pruefungen noch einmal mit frischer Einstellung direkt vor dem Senden - wechselt der Admin den
     # Dienst, wird dem Besitzer die KI-Gruppe entzogen oder schaltet er "Diktat nur auf dem Geraet" ein, waehrend die
     # Aufnahme hochgeladen wird, geht nichts an den Dienst (Pruefer 2972, Ticket 2990)
-    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG, pruefe=frisch_pruefen, dev=dev["id"])
+    hw = await run_in_threadpool(whisper_hinweis, dev, lang, c)
+    return await ai_stt.durchreichen(request, dev["uid"], lang, c, tag=LOG_TAG, pruefe=frisch_pruefen, dev=dev["id"], prompt=hw)
+
+
+def whisper_hinweis(dev, lang, c):
+    """3109: Hinweis (Whisper "prompt") fuer die Erkennung dieses Geraets (Display oder Echo): gaengige Einkaufswoerter, die
+    Eintraege seiner freigegebenen Listen nur, wenn der Dienst im eigenen Netz liegt (saga.raum_woerter). Ein Fehler kostet
+    nur den Hinweis, nie das Diktat (blockierend: im Threadpool aufrufen)."""
+    from saga import raum_woerter
+    try:
+        h = ai_stt.hint(c) if ai_stt.configured(c) else None
+        return raum_woerter.whisper_hinweis(dev, lang, mit_listen=bool(h) and h.get("net") == "home")
+    except Exception as ex:  # noqa: BLE001 - nie Inhalte loggen
+        print(f"raum: Whisper-Hinweis {type(ex).__name__}", flush=True)
+        return ""
 
 
 def _gebunden(e, c):

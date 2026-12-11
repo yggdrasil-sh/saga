@@ -950,7 +950,9 @@ lassen den Text im Feld unverändert. Gezählt (30/h, 120/Tag) wird jede Anfrage
 
 **Ton wird nie gespeichert** (K16): Die Aufnahme bleibt im Speicher des Servers (kein `request.form()`, keine
 Temp-Datei, kein Cache), geht als Multipart im Speicher an `POST {url}/v1/audio/transcriptions` (`file`, `model`,
-`language`, `response_format=json`, `temperature=0`) und wird danach verworfen. Nichts davon in `ai_history`,
+`language`, `response_format=json`, `temperature=0`; bei Raumdisplays und Echo-Dots in de/en zusätzlich `prompt`
+mit gängigen Einkaufswörtern und – nur bei einem Dienst im eigenen Netz – Einträgen der Listen dieses Geräts, Bugs-DB
+3109) und wird danach verworfen. Nichts davon in `ai_history`,
 `ai_turn`, `job` oder Logs – das Log nennt nur Zahlen (`stt: 200 4.2 s 31 KB 820 ms`). Gezählt wird im Pool `stt`
 (nur gemessen: Einheiten = Zeichen/4, Sekunden; nicht in `units.left`, Abschnitt 8). Was der Dienst selbst speichert,
 liegt beim Betreiber des Dienstes; den Proxy-Puffer (nginx `client_body_temp`) beschreibt `docs/ANLEITUNG.md`.

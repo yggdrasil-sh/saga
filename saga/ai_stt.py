@@ -51,6 +51,7 @@ MAX_SLACK = 0.5
 MAX_BYTES = 2 * 1024 * 1024                         # Koerper hoechstens 2 MiB
 BODY_LIMIT = MAX_BYTES + 4096                       # vorgeschaltete Grenze (app.py BodyLimit)
 TEXT_MAX = 1000                                     # Zeichen Text (sonst gekuerzt, cut)
+PROMPT_MAX = 600                                    # Zeichen Hinweis an den Dienst (3109; Whisper liest hoechstens 224 Token)
 RESP_MAX = 64 * 1024                                # Antwort des Dienstes hoechstens 64 KB
 RATE_H, RATE_D = 30, 120                            # Diktate je Person und Stunde / Tag
 PER_USER, SERVER_MAX = 1, 2                         # gleichzeitig je Person / serverweit
@@ -456,14 +457,30 @@ def clean_text(s):
     return (s[:TEXT_MAX].rstrip(), True) if len(s) > TEXT_MAX else (s, False)
 
 
-def _post(c, data, fmt, lang, tmo):
-    """Ein Aufruf des Dienstes (im Worker-Thread) -> Text. Fail(upstream|blocked|timeout)."""
+def nur_hinweis(text, prompt):
+    """3109: Whisper gibt bei Stille oder Rauschen gern den Hinweis selbst zurueck. Besteht der Text nur aus mindestens
+    drei aufeinanderfolgenden Woertern des Hinweises (in derselben Reihenfolge), gilt er als leer - ein echter Satz hat
+    Verben und Fuellwoerter, die im Hinweis nicht stehen."""
+    if not prompt or not text:
+        return False
+    w = lambda s: re.findall(r"[^\W_]+", s.casefold())  # noqa: E731
+    t, p = w(text), w(prompt)
+    if len(t) < 3:
+        return False
+    return any(p[i:i + len(t)] == t for i in range(len(p) - len(t) + 1))
+
+
+def _post(c, data, fmt, lang, tmo, prompt=""):
+    """Ein Aufruf des Dienstes (im Worker-Thread) -> Text. Fail(upstream|blocked|timeout). prompt (3109): Hinweis-Text
+    (OpenAI-Feld "prompt", bei faster-whisper initial_prompt) - nur, wenn gesetzt."""
     from saga.netguard import Blocked
     h = {"Accept": "application/json", "User-Agent": "Saga"}
     if c.get("api_key"):
         h["Authorization"] = "Bearer " + c["api_key"]
     files = {"file": ("audio." + fmt, data, "audio/ogg" if fmt == "ogg" else "audio/wav")}
     form = {"model": str(c.get("model") or ""), "language": lang, "response_format": "json", "temperature": "0"}
+    if prompt:
+        form["prompt"] = prompt[:PROMPT_MAX]
     try:
         cl = netguard.guarded_client(ip_ok(c), transport_kw={"verify": _verify()}, follow_redirects=False,
                                      event_hooks={"request": [_hook(c)]},
@@ -502,14 +519,14 @@ _POOL = [None]
 _POOL_LOCK = threading.Lock()
 
 
-def send(c, data, fmt, lang):
+def send(c, data, fmt, lang, prompt=""):
     """Gesamtfrist im Thread (wie memory.embed): httpx begrenzt nur je Lesevorgang. -> Text; Fail sonst."""
     tmo = float(max(TIMEOUT_MIN, min(TIMEOUT_MAX, int(c.get("timeout") or TIMEOUT_DEF))))
     with _POOL_LOCK:
         if _POOL[0] is None:
             _POOL[0] = concurrent.futures.ThreadPoolExecutor(SERVER_MAX + 2, thread_name_prefix="diktat")
         pool = _POOL[0]
-    fut = pool.submit(_post, c, data, fmt, lang, tmo)
+    fut = pool.submit(_post, c, data, fmt, lang, tmo, prompt)
     try:
         return fut.result(timeout=tmo + 1)
     except concurrent.futures.TimeoutError:
@@ -597,7 +614,7 @@ async def api_transcribe(request: Request):
     return await durchreichen(request, uid, lang, c)
 
 
-async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None):
+async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None, prompt=""):
     """Kern von POST /api/ai/transcribe und POST /api/raum/v1/hoeren (saga.raum_hoeren, Bugs-DB 2972) - beide Wege
     mit denselben Garantien: Content-Type -> Content-Length > 2 MiB (too_big) -> Grenzen je uid/Server (rate, busy,
     full) -> Koerper per request.stream() mit Deckel und Gesamtfrist (too_big, slow; nie request.form(), keine
@@ -608,7 +625,7 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None):
     Aufrufer vorher. tag: Zusatz am Ende der Logzeilen (nur feste Woerter, z. B. " raum"). pruefe(c) -> None oder Antwort:
     letzte Pruefung des Aufrufers mit der frischen Einstellung direkt vor dem Senden (Raumdisplay: Ziel noch das
     bestaetigte, Pruefer 2972; ausserdem Faehigkeit ai und Diktat-nur-auf-dem-Geraet des Besitzers, 2990). Darf
-    ein Coroutine-Ergebnis liefern."""
+    ein Coroutine-Ergebnis liefern. prompt (3109, nur Raumgeraete): Hinweis an den Dienst (send), siehe nur_hinweis."""
     fmt = CTYPES.get((request.headers.get("content-type") or "").split(";")[0].strip().lower())
     if fmt is None:
         return _err(400, "format")
@@ -664,7 +681,7 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None):
         note_sent(uid)
         data = bytes(buf)
         try:
-            raw = await asyncio.to_thread(send, c, data, fmt, lang)
+            raw = await asyncio.to_thread(send, c, data, fmt, lang, prompt)
         except Fail as ex:
             st = {"blocked": 502, "timeout": 504}.get(ex.code, 502)
             print(f"stt: {st} {ex.code}{' ' + str(ex.status) if ex.status else ''} {secs:.1f} s {kb} KB "
@@ -674,6 +691,8 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None):
             data = None
         text, cut = clean_text(raw)
         raw = None
+        if nur_hinweis(text, prompt):
+            text, cut = "", False
         print(f"stt: 200 {secs:.1f} s {kb} KB {int((time.perf_counter() - t0) * 1000)} ms{tag}", flush=True)
         await asyncio.to_thread(_measure, uid, text, secs)
         return JSONResponse({"text": text, "dur": round(secs, 1), "lang": lang, "cut": cut}, headers=NO_STORE)
@@ -691,7 +710,7 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None):
         free(uid, slot, dev)
 
 
-async def aus_bytes(uid, data, fmt, lang, c, tag="", pruefe=None, dev=None):
+async def aus_bytes(uid, data, fmt, lang, c, tag="", pruefe=None, dev=None, prompt=""):
     """3256 (Echo-Dots, saga/echo_sprache.py): wie durchreichen, aber mit fertigem Ton im Speicher (er kommt ueber die
     ESPHome-Verbindung, nicht als HTTP-Koerper) -> (status, dict) mit {text, dur, lang, cut} bzw. {code, ...}. Dieselben
     Grenzen je uid/Server und je Geraet (take/free), check_audio, blocked_now, pruefe direkt vor dem Senden, send,
@@ -725,7 +744,7 @@ async def aus_bytes(uid, data, fmt, lang, c, tag="", pruefe=None, dev=None):
         kb = round(len(buf) / 1024)
         note_sent(uid)
         try:
-            raw = await asyncio.to_thread(send, c, bytes(buf), fmt, lang)
+            raw = await asyncio.to_thread(send, c, bytes(buf), fmt, lang, prompt)
         except Fail as ex:
             st = {"blocked": 502, "timeout": 504}.get(ex.code, 502)
             print(f"stt: {st} {ex.code}{' ' + str(ex.status) if ex.status else ''} {secs:.1f} s {kb} KB "
@@ -733,6 +752,8 @@ async def aus_bytes(uid, data, fmt, lang, c, tag="", pruefe=None, dev=None):
             return st, {"code": ex.code}
         text, cut = clean_text(raw)
         raw = None
+        if nur_hinweis(text, prompt):
+            text, cut = "", False
         print(f"stt: 200 {secs:.1f} s {kb} KB {int((time.perf_counter() - t0) * 1000)} ms{tag}", flush=True)
         await asyncio.to_thread(_measure, uid, text, secs)
         return 200, {"text": text, "dur": round(secs, 1), "lang": lang, "cut": cut}

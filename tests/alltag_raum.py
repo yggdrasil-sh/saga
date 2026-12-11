@@ -868,6 +868,10 @@ def _einhaengen(lauf):
         return raum_ki._antwort(503, {"code": "alltag_an_ki", "error": "an die KI (im Alltagstester ersetzt)", "sagen": ""})
     raum_ki._sprechen = an_ki
 
+    async def ki_da(dev, text, sprache, gid_in, absicht, resp, belegt=False):
+        return resp                             # 3109: die KI gilt hier als erreichbar - kein ungeprueftes Eintragen ohne Schluessel
+    raum_ki._ohne_ki = ki_da
+
 
 async def ablauf(lauf, liste):
     res = []

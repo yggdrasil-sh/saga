@@ -853,6 +853,67 @@ def part_wettlauf(did):
        and e.get("assistent") == "Saga", (e, fehler))
 
 
+def part_hinweis_3109(did, tok):
+    """3109: Hinweis an den Whisper-Dienst (Feld prompt): gaengige Einkaufswoerter und Eintraege der freigegebenen Listen dieses
+    Displays (Dienst im eigenen Netz), nur de/en; gibt der Dienst nur den Hinweis zurueck, ist der Text leer. Display von B
+    (eigener Stundenzaehler, die Teile mit A zaehlen ihre Aufrufe)."""
+    cB = K.ck(B)
+    from saga import raum_woerter
+    CB = {"props": [{"id": "ok", "name": "Erledigt", "type": "checkbox"}], "views": [{"id": "a", "name": "A", "type": "table"}],
+          "tasks": {"done": "ok"}}
+    s, d = K.req("POST", "/api/notes", cB, {"kind": "database", "title": "Einkauf"})
+    lid = d.get("id")
+    s2, _ = K.req("PATCH", f"/api/notes/{lid}", cB, {"schema": CB})
+    s3, _ = K.req("POST", "/api/notes", cB, {"parent_id": lid, "title": "Zorbix-Saft", "props": {}})
+    cA = K.ck(A)
+    s4, d4 = K.req("POST", "/api/notes", cA, {"kind": "database", "title": "Fremd"})
+    K.req("PATCH", f"/api/notes/{d4.get('id')}", cA, {"schema": CB})
+    K.req("POST", "/api/notes", cA, {"parent_id": d4.get("id"), "title": "Geheimding", "props": {}})
+    e0 = einst(did)
+    with connect() as c, c:                     # Freigabe: eigene Liste und (nicht erreichbar) die fremde
+        c.execute("UPDATE raum_device SET einstellungen = einstellungen || ?::jsonb WHERE id=?",
+                  (json.dumps({"listen": [lid, d4.get("id")]}), did))
+    try:
+        s5, d5, _ = hoeren(tok)
+        p = wlast().get("prompt") or ""
+        ok(f"Hinweis (de): gaengige Woerter und Eintrag der freigegebenen Liste, nichts aus fremden Listen, Laenge begrenzt "
+           f"({(s, s2, s3, s4, s5)}, {len(p)} Zeichen: {p[:160]})",
+           s5 == 200 and "Spülmittel" in p and "Zorbix-Saft" in p and "Geheimding" not in p and len(p) <= raum_woerter.HINWEIS_MAX + 1
+           and d5.get("text") == want_text("de"), (d5, p))
+        hoeren(tok, wav(16000, 1.0), "audio/wav", "lang=en")
+        p_en = wlast().get("prompt") or ""
+        hoeren(tok, query="lang=es")
+        p_es = wlast().get("prompt")
+        ok(f"Hinweis en: englische Woerter ({p_en[:80]}); es: kein Feld prompt ({p_es!r})",
+           "dish soap" in p_en and "Spülmittel" not in p_en and p_es is None, (p_en, p_es))
+        ohne = raum_woerter.whisper_hinweis({"einstellungen": {"listen": [lid]}, "uid": B, "id": did}, "de", mit_listen=False)
+        ok(f"Dienst nicht im eigenen Netz: nur gaengige Woerter, keine Listeneintraege ({ohne[:80]})",
+           "Spülmittel" in ohne and "Zorbix" not in ohne, ohne)
+        # Whisper gibt bei Stille den Hinweis zurueck (fake-prompt): Text leer statt "Spülmittel, Milch, ..."
+        setstt(model="fake-prompt")
+        wait()
+        s6, d6, _ = hoeren(tok)
+        ok(f"Antwort besteht nur aus dem Hinweis -> leerer Text ({s6}, {d6})", s6 == 200 and d6.get("text") == "", d6)
+        ok("nur_hinweis: echter Satz mit Woertern aus dem Hinweis bleibt",
+           not ai_stt.nur_hinweis("Setz Spülmittel auf die Einkaufsliste", "Spülmittel, Milch, Butter.")
+           and not ai_stt.nur_hinweis("Milch Butter", "Milch, Butter, Quark.")
+           and ai_stt.nur_hinweis("Milch, Butter, Quark", "Spülmittel, Milch, Butter, Quark, Brot.")
+           and not ai_stt.nur_hinweis("Butter, Milch, Quark", "Milch, Butter, Quark."))
+        # Echo-Weg (aus_bytes) reicht prompt ebenso durch (im Prozess); Web-Diktat ohne Feld
+        setstt()
+        st, dd = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", "de", ai_stt.cfg(), tag=" test", prompt="Spülmittel, Milch."))
+        p_echo = wlast().get("prompt")
+        st2, _ = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", "de", ai_stt.cfg(), tag=" test"))
+        p_ohne = wlast().get("prompt")
+        ok(f"aus_bytes (Echo): prompt geht mit, ohne prompt kein Feld ({st}, {st2}, {p_echo!r}, {p_ohne!r})",
+           st == 200 and st2 == 200 and p_echo == "Spülmittel, Milch." and p_ohne is None, dd)
+    finally:
+        setstt()
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET einstellungen = ?::jsonb WHERE id=?", (json.dumps(e0), did))
+        wait()
+
+
 def main():
     prev = auth.settings(fresh=True)
     pv = {"ai": dict(prev["ai"]), "ai_stt": dict(prev.get("ai_stt") or {}), "raum": dict(prev.get("raum") or {})}
@@ -886,6 +947,7 @@ def main():
         cA = K.ck(A)
         part_schalter(did, tok, cA)
         part_ok(did, tok, cA)
+        part_hinweis_3109(did_b, tok_b)
         _, tok_n = part_besitzer_ohne_ki()
         part_besitzer_grund(did_p, tok_p, K.ck(P))
         part_zugang(did, tok)

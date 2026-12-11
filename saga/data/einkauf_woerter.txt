@@ -1,0 +1,127 @@
+# Gaengige Einkaufs- und Haushaltswoerter fuer den Listen-Schnellweg des Raumdisplays (Bugs-DB 3109, saga/raum_woerter.py).
+# Selbst geschrieben fuer Saga (keine fremde Quelle). Woerter durch Leerzeichen getrennt, # = Kommentar.
+#
+# Abschnitte:
+#   de, en       Woerter, die allein stehen duerfen und auch das letzte Glied eines Kompositums sein koennen
+#                ("Geschirrspülmittel" = geschirr + spülmittel). Grundform; einfache Plurale (-e, -n, -en, -er, -s; en: -s,
+#                -es, -ies) und Umlaut-Plurale (Äpfel/Apfel) erkennt der Code selbst. Duerfen auch vorn stehen (Wassermelone).
+#   vorn         Bestimmungswoerter: nur VOR einem bekannten Wort ("Spül" + "mittel", "Wasch" + "pulver"); allein kein Eintrag.
+#   de-ende      Grundwoerter, die fast nur am Ende eines Kompositums vorkommen ("mittel", "pulver"); allein kein Eintrag.
+#   zusatz       Mengen, Einheiten, Eigenschaften und Fuellwoerter (de und en), die neben einem Eintrag stehen duerfen
+#                ("2 Liter Milch", "frische Erdbeeren", "Milch ohne Laktose"). Zahlen und Woerter mit Ziffern gelten immer.
+#   hinweis-de, hinweis-en   kurze Auswahl fuer den Hinweis an die Spracherkennung (Whisper "prompt"), durch Kommas
+#                getrennt: Woerter, die gern falsch verstanden werden. Muessen nach den Regeln oben bekannt sein.
+# Ein misshoertes Wortglied darf hier nie stehen (z. B. "Spür"): sonst bliebe "Spürmittel" im Schnellweg.
+
+[de]
+# Milchprodukte, Eier
+milch butter buttermilch sahne schlagsahne schmand creme quark joghurt jogurt kefir käse frischkäse hüttenkäse
+mozzarella parmesan feta gouda emmentaler camembert brie raclette mascarpone ricotta ei eier margarine
+# Brot, Backwaren, Getreide
+brot brötchen semmel schrippe toast toastbrot baguette croissant brezel breze knäckebrot zwieback kuchen torte
+keks waffel mehl grieß hefe backpulver natron stärke speisestärke gelatine zucker puderzucker vanillezucker
+haferflocken müsli granola cornflakes reis nudeln spaghetti penne fusilli lasagne tortellini gnocchi couscous bulgur
+quinoa polenta
+# Gemuese, Kraeuter
+gemüse kartoffel pommes kroketten tomate gurke paprika zwiebel knoblauch karotte möhre rübe salat rucola spinat
+brokkoli blumenkohl kohl rotkohl weißkohl wirsing kohlrabi lauch porree sellerie zucchini aubergine kürbis pilz
+champignon mais erbse bohne linse kichererbse avocado ingwer radieschen rettich spargel fenchel bete
+petersilie schnittlauch basilikum dill koriander minze kräuter olive kapern
+# Obst, Nuesse
+obst apfel birne banane orange mandarine clementine zitrone limette traube weintraube erdbeere himbeere heidelbeere
+blaubeere johannisbeere brombeere beere kirsche pflaume zwetschge pfirsich nektarine aprikose melone ananas mango kiwi
+granatapfel feige dattel rosine nuss walnuss haselnuss mandel erdnuss cashew pistazie kokos
+# Fleisch, Fisch, Ersatz
+fleisch hackfleisch hack hähnchen hühnchen huhn hähnchenbrust pute rind schwein lamm schnitzel steak gulasch braten
+wurst würstchen bratwurst wiener salami schinken speck aufschnitt leberwurst fisch lachs thunfisch hering forelle
+garnele krabbe tofu tempeh seitan
+# Vorrat, Gewuerze, Saucen
+salz pfeffer öl olivenöl rapsöl essig senf ketchup mayonnaise mayo honig marmelade konfitüre nutella aufstrich
+erdnussbutter brühe gemüsebrühe tomatenmark passata pesto soße sauce dressing gewürz paprikapulver curry zimt muskat
+oregano thymian rosmarin chili sojasoße sojasauce sauerkraut essiggurke pudding suppe konserve dose
+# Getraenke
+kaffee tee kakao saft apfelsaft orangensaft wasser mineralwasser sprudel limonade limo cola bier wein rotwein
+weißwein sekt prosecco schorle eistee milchkaffee espresso kaffeebohnen kaffeepads kapseln
+# Suesses, Snacks, Tiefkuehl
+schokolade schoki chips salzstangen gummibärchen bonbon praline popcorn cracker riegel müsliriegel eis pizza
+fischstäbchen
+# Haushalt, Reinigung
+spülmittel geschirrspülmittel spülmaschinentabs tabs klarspüler regeneriersalz waschmittel vollwaschmittel
+colorwaschmittel feinwaschmittel weichspüler fleckenentferner entkalker putzmittel reiniger allzweckreiniger
+glasreiniger badreiniger essigreiniger scheuermilch desinfektionsmittel toilettenpapier klopapier küchenrolle
+küchenpapier taschentuch serviette müllbeutel müllsack mülltüte gefrierbeutel frischhaltefolie alufolie
+backpapier schwamm lappen tuch spültuch putztuch handschuh batterie glühbirne leuchtmittel kerze streichholz
+feuerzeug kaffeefilter filter filtertüte beutel tüte spülmaschine
+# Koerperpflege, Apotheke
+zahnpasta zahncreme zahnbürste zahnseide mundwasser seife flüssigseife duschgel shampoo spülung haarspülung deo
+deodorant rasierer rasierschaum rasierklinge handcreme sonnencreme bodylotion lotion wattepad wattestäbchen watte
+pflaster binden tampons slipeinlage windel feuchttücher abschminktücher kosmetiktücher babynahrung
+# Weitere Lebensmittel und Getraenke
+schalotte frühlingszwiebel lauchzwiebel bärlauch feldsalat eisbergsalat rosenkohl grünkohl rahmspinat süßkartoffel
+kidneybohne ravioli maultasche spätzle knödel kloß schupfnudeln remoulade balsamico halloumi gorgonzola skyr
+leerdammer edamer tilsiter bergkäse ziegenkäse schafskäse radler fanta sprite spezi energydrink sirup ahornsirup
+rohrzucker hefezopf laugenstange laugenbrezel grillkohle holzkohle anzünder fraiche crème vitamine ibuprofen
+paracetamol aspirin hustensaft hustenbonbon nasenspray lutschtabletten tabletten
+mettwurst bockwurst weißwurst fleischwurst frikadelle leberkäse gehacktes muschel matjes pangasius seelachs kabeljau
+pastinake steckrübe peperoni chilischote zitronengras mirabelle stachelbeere physalis papaya maracuja litschi cranberry
+grapefruit marzipan kuvertüre süßstoff smoothie pils likör wodka schnaps rum gin whisky makkaroni spirelli
+bandnudeln semmelbrösel paniermehl sprossen samen kleie gries schnuller politur pickles krakauer
+# Tiere, Garten
+leinsamen kleber katze hund katzenfutter hundefutter futter katzenstreu streu vogelfutter leckerli blumenerde erde dünger
+
+[vorn]
+spül wasch putz back koch brat schmier streich trink frühstück frühstücks geschirr hand voll vollkorn bio hafer soja
+schlag sauer süß rot weiß grün gelb schwarz dunkel hell mini maxi extra toiletten küchen bad haushalts allzweck
+glas wc müll abfall gefrier tiefkühl kühl frisch trocken zahn haar dusch körper gesicht baby kinder hunde katzen vogel
+blumen garten zart mager halb fein grob frucht beeren dinkel roggen weizen tomaten zitronen orangen kirsch erdbeer
+himbeer vanille schoko schokoladen karamell kalbs rinder schweine puten frankfurter schwarzwälder spray flüssig pulver
+tisch einweg mehrweg natur trauben sonnenblumen raps oliven kern leinsamen sesam chia mineral heil mund nagel
+spülmaschinen basmati jasmin rosen feld eisberg frühlings zartbitter vollmilch rahm grill
+rohr ahorn multivitamin vitamin insekten mücken husten nasen hals abfluss nass studenten laugen hefe kidney
+speise reibe scheiben räucher kopf romana china spitz silber pinien risotto band panier gelier kondens pfefferminz
+kamillen früchte kräuter malz glüh scheuer mikrofaser fenster backofen kalk boden möbel staubsauger lippen nagellack
+rasier wurzel petersilien schoko streu mehl kartoffel zwiebel trinkjoghurt deo vogel natur
+
+[de-ende]
+mittel pulver tücher papier rolle folie spray gel paste mus mark flocken bürste brust filet stange kern zopf kohle sirup shot drink tabletten
+tropfen salbe wurzel stein rahm kraut schote entferner pflege kur köpfe sand streusel
+
+[en]
+milk butter buttermilk cream cheese yogurt yoghurt egg margarine bread toast bagel baguette croissant roll bun
+cake cookie biscuit flour yeast sugar oats oatmeal cereal granola muesli rice pasta noodles spaghetti
+vegetables potato tomato cucumber pepper onion garlic carrot lettuce salad spinach broccoli cauliflower cabbage leek
+celery zucchini eggplant pumpkin mushroom corn pea bean lentil chickpea avocado ginger parsley basil herbs olive
+fruit apple pear banana orange tangerine lemon lime grape strawberry raspberry blueberry berry cherry plum peach
+apricot melon watermelon pineapple mango kiwi nut walnut hazelnut almond peanut raisin
+meat beef pork chicken turkey ham bacon sausage salami fish salmon tuna shrimp tofu mince
+salt oil vinegar mustard ketchup mayo mayonnaise honey jam jelly spread sauce soup broth stock spice cinnamon
+coffee tea cocoa juice water soda lemonade cola beer wine chocolate candy crisps chips snack popcorn crackers
+pizza ice
+soap dish detergent dishwasher laundry softener bleach cleaner sponge cloth toilet paper towel tissue napkin foil
+wrap trash garbage bin bag freezer baking toothpaste toothbrush floss mouthwash shampoo conditioner deodorant
+razor lotion sunscreen diaper wipes battery bulb candle cat dog food litter filter tabs liquid powder kitchen
+pet cling film fabric
+
+[zusatz]
+# Mengen und Einheiten
+liter l ml cl kilo kg gramm g pfund stück stk packung pack packen päckchen paket dose büchse flasche glas becher
+beutel tüte sack kiste kasten karton rolle bund netz schale tafel scheibe laib portion prozent x mal paar dutzend
+# Eigenschaften
+groß klein mittel bio frisch rot grün gelb weiß schwarz braun light zero vegan vegetarisch laktosefrei glutenfrei
+fettarm mager vollfett ungesalzen gesalzen natur mild scharf süß sauer extra mini fein grob ganz halb gemahlen
+gehackt geschnitten gerieben tiefgekühlt tk gekühlt reif regional alkoholfrei koffeinfrei zuckerfrei still medium
+classic original saure sauren
+# Fuellwoerter zwischen Eintragsteilen
+für mit ohne und von vom zum zur in aus der die das den dem des ein eine einen einer noch mehr neue neuen
+# en
+pack can bottle jar box carton dozen of the a an some and with without fresh organic large small big red green
+yellow white black brown free low fat skim whole light diet sparkling still frozen
+
+[hinweis-de]
+Spülmittel, Geschirrspülmittel, Spülmaschinentabs, Klarspüler, Waschmittel, Weichspüler, Klopapier, Toilettenpapier,
+Küchenrolle, Taschentücher, Müllbeutel, Frischhaltefolie, Alufolie, Backpapier, Zahnpasta, Duschgel, Shampoo, Deo,
+Spülschwamm, Allzweckreiniger, Milch, Butter, Quark, Joghurt, Brötchen, Haferflocken, Nudeln, Kartoffeln, Zwiebeln, Karotten
+
+[hinweis-en]
+dish soap, dishwasher tabs, laundry detergent, fabric softener, toilet paper, paper towels, tissues, trash bags,
+cling film, foil, baking paper, toothpaste, shampoo, milk, butter, eggs, bread

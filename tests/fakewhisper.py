@@ -17,8 +17,9 @@ Verhalten nach Modellname:
   fake-blank     200 {"text": " [BLANK_AUDIO]"}
   fake-long      200 mit 1 500 Zeichen Text (Server kuerzt auf 1 000, cut)
   fake-text      200 mit dem Text aus POST /_text {"text"} (Echo-Reihe 3256: Saetze fuer den Schnellweg)
+  fake-prompt    200 mit dem Feld prompt als Text (3109: Whisper gibt bei Stille den Hinweis zurueck)
 Zaehler GET /_count {n, redirect}; GET /_last {model, language, response_format, temperature, filename, ctype, size, head,
-auth}; POST /_reset."""
+auth, prompt (None = Feld fehlt)}; POST /_reset."""
 import json
 import sys
 import threading
@@ -110,7 +111,8 @@ class H(BaseHTTPRequestHandler):
             STATE["n"] += 1
             STATE["last"] = {"model": model, "language": lang, "response_format": val("response_format"),
                              "temperature": val("temperature"), "filename": fn, "ctype": ct, "size": len(audio),
-                             "head": audio[:4].hex(), "auth": self.headers.get("Authorization")}
+                             "head": audio[:4].hex(), "auth": self.headers.get("Authorization"),
+                             "prompt": val("prompt") if "prompt" in f else None}
         if model == "fake-slow":
             time.sleep(8)
         if model == "fake-hang":
@@ -138,6 +140,8 @@ class H(BaseHTTPRequestHandler):
         if model == "fake-text":
             with LOCK:
                 return self._json(200, {"text": STATE["text"]})
+        if model == "fake-prompt":
+            return self._json(200, {"text": " " + val("prompt") + " "})
         if model == "fake-long":
             return self._json(200, {"text": ("Wort " * 300).strip()})
         self._json(200, {"text": f" {lang}: Erinner mich Freitag an den Pavillon {CANARY}\x07 "})

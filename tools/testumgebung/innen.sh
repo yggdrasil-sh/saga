@@ -50,7 +50,7 @@ case $RN in
   push_relais_weg.py) REIHE_ENV=(SAGA_PUSH_RELAY_URL=http://127.0.0.1:18640) ;;
   # 2961: Attrappe der Anthropic-API (tests/fakeanthropic.py, startet die Reihe) - nur Loopback wird angenommen;
   # das Paket anthropic kommt ueber UMG_PYX (Reihe) und UMG_SENV=PYTHONPATH=... (Server), wenn es nicht im venv liegt
-  raumdisplay_sprache.py|raumdisplay_kontingent.py) REIHE_ENV=(SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298) ;;
+  raumdisplay_sprache.py|raumdisplay_kontingent.py|raumdisplay_hoerfehler.py) REIHE_ENV=(SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298) ;;
   # 3060: die Reihe loest das Aufraeumen selbst aus (gestellte Uhr) - der Takt des Servers bleibt aus
   raumdisplay_aufraeumen.py) REIHE_ENV=(SAGA_RAUM_AUFRAEUMEN=0) ;;
   # 2960: 127.0.0.3 gilt fuer die HA-Anbindung als oeffentliche Adresse (http dorthin muss abgelehnt werden)
