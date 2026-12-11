@@ -84,7 +84,7 @@ def st(eid, state="idle", bits=MA_BITS, **attr):
 
 
 STATES, CALLS = {}, []
-MODUS = {"tot": False, "artist_400": False, "such_tot": False, "leer": set(), "play_fehler": False, "such_langsam": 0.0}
+MODUS = {"tot": False, "artist_400": False, "such_tot": False, "leer": set(), "play_fehler": False, "such_langsam": 0.0, "play_weg": False}
 MA = {"media_player.kueche_ma", "media_player.kueche2_ma", "media_player.wohnzimmer_ma", "media_player.bad_ma", "media_player.schlaf_ma",
       "media_player.weg_ma", "media_player.alt_ma", "media_player.schlicht_ma"}
 BEREICHE = {"media_player.kueche_ma": "Küche", "media_player.kueche2_ma": "Küche", "media_player.wohnzimmer_ma": "Wohnzimmer",
@@ -242,6 +242,9 @@ class Fake(http.server.BaseHTTPRequestHandler):
             if dom == "music_assistant" and dienst == "play_media":
                 if d.get("entity_id") not in MA:
                     return self._send(400, {"message": "not MA"})
+                if MODUS["play_weg"]:                   # Pruefung 3417: Anfrage angekommen, Verbindung ohne Antwort zu (HA koennte spielen)
+                    self.close_connection = True
+                    return
                 if MODUS["play_fehler"]:                # HA meldet einen Fehler mit Text, den Saga nie vorlesen darf
                     return self._send(500, {"message": "Geheimer Fehlertext von MA"})
                 x = next((x for x in LIB if x["uri"] == d.get("media_id")), None)
@@ -616,6 +619,23 @@ def run():
        r["status"] == "fehler" and r["satz"] == "Home Assistant antwortet nicht." and not plays(n0), r)
     r, n0 = lauf("kueche", anf("Metal"))
     ok("3417 Genre 'Metal' ohne Fehler: erster Treffer (Kuenstler) wie bisher, ein Aufruf", r["status"] == "ok" and plays_namen(n0) == ["Metal"], (r, plays_namen(n0)))
+    # Pruefung 3417: nie ein zweiter Treffer, wenn der erste vielleicht schon spielt (Verbindung nach dem Senden ohne Antwort)
+    MODUS["leer"] = {"Metal"}
+    MODUS["play_weg"] = True
+    r, n0 = lauf("kueche", anf("Metal"))
+    MODUS["play_weg"] = False
+    ok("3417 play_media ohne Antwort (unbestaetigt): kein Ersatztreffer, genau ein Versuch", r["status"] == "fehler"
+       and plays_namen(n0) == ["Metal"] and "Fehler gemeldet" not in r["satz"], (r, plays_namen(n0)))
+    # Pruefung 3417: reicht die Frist nicht mehr fuer einen weiteren Versuch, ehrliche Ansage nach dem ersten
+    min_alt = mu.VERSUCH_MIN_S
+    mu.VERSUCH_MIN_S = 1e6
+    try:
+        r, n0 = lauf("kueche", anf("Metal"))
+    finally:
+        mu.VERSUCH_MIN_S = min_alt
+    MODUS["leer"] = set()
+    ok("3417 Frist zu knapp: kein zweiter Versuch, ehrliche Ansage", r["status"] == "kein_treffer" and plays_namen(n0) == ["Metal"]
+       and r["satz"].startswith("Zu „Metal“ habe ich nichts Abspielbares gefunden."), (r, plays_namen(n0)))
 
     # --- Hoerspiel-Folgen ---
     for nr in (1, 8, 12):
