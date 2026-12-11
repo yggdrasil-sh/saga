@@ -1104,7 +1104,7 @@ def licht_raum_3368():
         r, sv, ueb, ka = sag(did, "Licht aus")
         MODUS["post_fehler"] = {}
         ok(f"3368 HA-Fehler beim zweiten Licht: kein Abbruch, Teilerfolg und Fehler genannt ({r})",
-           r and r[0] == "2 Lichter sind aus. Bei Wandlicht: Home Assistant antwortet nicht." and r[1] == "ha_aktion"
+           r and r[0] == "2 Lichter sind aus. Bei Wandlicht: Home Assistant hat einen Fehler gemeldet." and r[1] == "ha_aktion"
            and sv == ["light.l3368_a:turn_off", "light.l3368_b:turn_off", "light.l3368_c:turn_off"]
            and sorted(ka) == ["Deckenlicht", "Stehlampe"] and r[2].get("anzahl") == 2, (r, sv, ka))
         # Zeitablauf: Dienstaufruf des zweiten Lichts kommt an, die Antwort nicht (unbestaetigt)
@@ -1144,7 +1144,7 @@ def licht_raum_3368():
         r, sv, ueb, ka = sag(did, "Licht aus")
         MODUS["get_fehler"] = {}
         ok(f"3368 Zustand nicht lesbar: ehrlicher Fehlersatz, nichts geschaltet ({r})",
-           r and r[0] == "Home Assistant antwortet nicht." and r[1] == "fehler" and not sv and "reagiert" not in r[0], (r, sv))
+           r and r[0] == "Home Assistant hat einen Fehler gemeldet." and r[1] == "fehler" and not sv and "reagiert" not in r[0], (r, sv))
     finally:
         raum_ki.HA = ha_orig
         raum_ha.ZEIT_LESEN = lesen_orig
