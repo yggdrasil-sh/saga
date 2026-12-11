@@ -22,7 +22,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Neu
 - **Suche nach Seiten-ID (3158):** `id:3156` (und `#3156`) findet genau die Seite bzw. den Datenbank-Eintrag mit dieser ID,
   keine Volltextsuche nach der Zahl. Gilt mit denselben Rechten wie das Öffnen der Seite: fremde, gelöschte und nicht
-  vorhandene IDs ergeben dieselbe leere Antwort; eigene archivierte Seiten kommen mit `archived: true` (Web: „Archiviert“).
+  vorhandene IDs ergeben dieselbe leere Antwort; eigene archivierte Seiten kommen in `/api/notes/search` mit `archived: true` (Web: „Archiviert“).
   Ein Weg für Web-Suche, Schnellsuche, Apps (`/api/notes/search`), `/api/v1/search` und `search_pages`. Bei `#<zahl>` folgen
   danach die gewohnten Texttreffer. Test: `tests/suche_id.py`.
 - **Gedächtnis-Archiv, Stufe 1 (2675):** frühere Sitzungen als gefilterte Rohprotokolle, leise Schicht unter den
