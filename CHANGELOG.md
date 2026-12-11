@@ -25,6 +25,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   vorhandene IDs ergeben dieselbe leere Antwort; eigene archivierte Seiten kommen in `/api/notes/search` mit `archived: true` (Web: „Archiviert“).
   Ein Weg für Web-Suche, Schnellsuche, Apps (`/api/notes/search`), `/api/v1/search` und `search_pages`. Bei `#<zahl>` folgen
   danach die gewohnten Texttreffer. Test: `tests/suche_id.py`.
+- **Raumdisplay: Tonfall bis 2000 Zeichen, mehrzeilig (3187):** Der Tonfall des Assistenten (Display und Echo) darf jetzt
+  2000 statt 200 Zeichen lang sein, mit Zeilenumbrüchen und Absätzen (höchstens zwei Leerzeilen am Stück; Steuerzeichen
+  fallen weg). Die Einstellungen zeigen ein größeres Feld mit Zähler („412 / 2000“), einem Beispiel und dem Hinweis, dass
+  ein langer Tonfall jede Anfrage etwas teurer macht (bis zu rund 600 Tokens je Runde, nach dem Cache-Punkt). Der Tonfall
+  bleibt Daten im Kontext-Rahmen und nachrangig zu den festen Regeln; Rahmenmarken darin sind maskiert. Bestehende Werte
+  bleiben unverändert, die Grenze steht weiter in `grenzen.tonfall`.
 - **Gedächtnis-Archiv, Stufe 1 (2675):** frühere Sitzungen als gefilterte Rohprotokolle, leise Schicht unter den
   Erinnerungen (docs/MEMORY.md 15). Je Konto aus, bis `PUT /api/account/memory {"archiv": true}`. Ablegen über
   `POST /api/v1/memory/archiv` (nur Schlüssel mit Bereich `memory` ohne Seitenbeschränkung; Geheimnisse werden im Client

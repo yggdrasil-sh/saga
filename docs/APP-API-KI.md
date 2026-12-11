@@ -1271,8 +1271,8 @@ Konto (`user_kv` `raum.ki_hinweise`), auch ohne Raumdisplay-Recht; die Quittung 
 Schlüssels. Andere `art` → 400.
 
 Assistentenname und Tonfall je Display (Besitzer, Sitzung + `X-Saga`): `GET /api/settings/raum/{id}/assistent` →
-`{name, tonfall, standard_name, grenzen}`, `PUT … {"name"?: "…", "tonfall"?: "…"}` (je eine Zeile, höchstens 30 bzw.
-200 Zeichen, leerer Name = „Saga“), gespeichert in `raum_device.einstellungen` als `assistent` und `tonfall`.
+`{name, tonfall, standard_name, grenzen}`, `PUT … {"name"?: "…", "tonfall"?: "…"}` (Name eine Zeile, Tonfall mehrzeilig
+mit höchstens zwei Leerzeilen am Stück; höchstens 30 bzw. 2000 Zeichen, leerer Name = „Saga“; länger → 400), gespeichert in `raum_device.einstellungen` als `assistent` und `tonfall`.
 
 Sprache und Aktivierungswort je Display (2958, Besitzer): `GET /api/settings/raum/{id}/sprache` → `{sprache, wake_word,
 wake_word_standard, sprachen, grenzen}`, `PUT … {"sprache"?: ""|"de"|"en"|"es"|"ru"|"th", "wake_word"?: "…"}` (leer =

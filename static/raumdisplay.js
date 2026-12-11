@@ -314,8 +314,12 @@
       var aus = istEcho ? el('div') : box;          // 3255: Echo-Dot (kein Bildschirm) - diese Felder bleiben unsichtbar, Werte unveraendert
       var pre = 'hk-rd-' + did + '-';
       var name = text(pre + 'an', a.name === a.standard_name ? '' : a.name, a.grenzen.name, a.standard_name);
-      var ton = el('textarea', 'hk-in'); ton.id = pre + 'ton'; ton.rows = 2; ton.maxLength = a.grenzen.tonfall; ton.value = a.tonfall || '';
-      ton.placeholder = T('z. B. freundlich und kurz');
+      var ton = el('textarea', 'hk-in'); ton.id = pre + 'ton'; ton.rows = 6; ton.maxLength = a.grenzen.tonfall; ton.value = a.tonfall || '';   // 3187: mehrzeilig, Grenze vom Server
+      ton.placeholder = T('Freundlich, warm, leicht verspielt und nerdig. Kurze, natürliche Antworten, gern mit einem Augenzwinkern. Duzt die Personen.');
+      var tonZahl = el('p', 'hk-hint hk-rd-zaehler'); tonZahl.id = pre + 'ton-zahl';
+      var zaehlen = function () { tonZahl.textContent = T('{n} / {max}', { n: ton.value.length, max: a.grenzen.tonfall }); };
+      ton.addEventListener('input', zaehlen); zaehlen();
+      ton.setAttribute('aria-describedby', tonZahl.id);
       // 3188: Auswahl der Modelle, die das Display gemeldet hat (hallo); ohne Meldung (aeltere App) Freitext ohne Platzhalter.
       // Ein gespeichertes Wort ohne Modell bleibt waehlbar, steht aber als Warnung da. Echo: unsichtbar, Wert unveraendert.
       var modelle = istEcho ? [] : (s.wachwoerter || []), wake, wakeWarn = el('p', 'hk-hint hk-rd-warn');
@@ -349,6 +353,8 @@
       tsel.value = th.theme;
       box.appendChild(field(T('Name'), name));
       box.appendChild(field(T('Tonfall'), ton));
+      box.appendChild(tonZahl);
+      box.appendChild(el('p', 'hk-hint', T('Ein langer Tonfall macht jede Anfrage etwas teurer.')));
       aus.appendChild(field(T('Aktivierungswort'), wake));
       aus.appendChild(wakeWarn);
       if (!modelle.length) aus.appendChild(el('p', 'hk-hint', T('Dieses Display meldet keine Aktivierungswörter (App aktualisieren). Es hört auf sein Standardwort.')));

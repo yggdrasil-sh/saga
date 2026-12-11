@@ -323,6 +323,15 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
        and "Eigene Aktivierungswörter brauchen ein trainiertes Modell." in bt and "Hey Marin" not in bt
        and blk.locator(".hk-rd-warn:visible").count() == 0, bt[:600])
     blk.get_by_label("Tonfall").fill("freundlich und kurz")
+    # 3187: Zaehler "n / Grenze" (Grenze vom Server), Kostenhinweis, mehrzeilig, Absaetze bleiben im Feld
+    zl = blk.locator(".hk-rd-zaehler")
+    ok(f"3187 Tonfall: Zaehler '19 / 2000' und Kostenhinweis ({zl.inner_text()!r})",
+       zl.inner_text().strip() == "19 / 2000" and "Ein langer Tonfall macht jede Anfrage etwas teurer." in blk.inner_text()
+       and blk.get_by_label("Tonfall").get_attribute("maxlength") == "2000" and int(blk.get_by_label("Tonfall").get_attribute("rows")) >= 5)
+    blk.get_by_label("Tonfall").fill("Zeile eins\n\nZeile zwei")
+    ok(f"3187 Tonfall: Zaehler folgt der Eingabe, Umbrueche bleiben ({zl.inner_text()!r})",
+       zl.inner_text().strip() == "22 / 2000" and blk.get_by_label("Tonfall").input_value() == "Zeile eins\n\nZeile zwei")
+    blk.get_by_label("Tonfall").fill("freundlich und kurz")
     blk.get_by_label("Aktivierungswort").fill("Hey Marin")
     blk.get_by_label("Sprache").select_option("th")
     fsw = blk.get_by_label("Nach einer Antwort weiter zuhören")        # 3045: Folgemodus, Standard an

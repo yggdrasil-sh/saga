@@ -3743,6 +3743,7 @@ p.hk-rd-warn{color:var(--warn)}
 .hk-rd-auf:has(input:disabled){opacity:.6;cursor:default}
 .hk-rd-dot{flex:none;width:.8rem;height:.8rem;border-radius:50%;margin-top:.3rem}
 .hk-rd textarea.hk-in{resize:vertical;min-height:3.2rem;font:inherit}
+.hk-rd p.hk-rd-zaehler{text-align:right;font-variant-numeric:tabular-nums;margin:.15rem 0 0}
 @media (max-width:760px),(pointer:coarse){.hk-rd .btn,.hk-rd-blk>summary{min-height:2.75rem;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
   .hk-rd-blk>summary{display:flex;justify-content:flex-start}}
 @media (max-width:560px){.hk-rd-act .btn,.hk-rd-blk-body .hk-actions .btn{flex:1 1 9rem;text-align:center}}
