@@ -54,6 +54,7 @@ def cleanup():
             c.execute(f"DELETE FROM {t} WHERE uid LIKE 'si-%'")
         c.execute("DELETE FROM note_share WHERE owner_uid LIKE 'si-%' OR target LIKE 'si-%'")
         c.execute("DELETE FROM users WHERE username LIKE 'si-%'")
+        c.execute("DELETE FROM groups WHERE name LIKE 'si-%'")
 
 
 def main():
@@ -141,9 +142,92 @@ def main():
     ok("MCP search_pages: id:abc -> kein Fehler", s == 200 and not e, t[:200])
     # Schluessel mit Seitenbeschraenkung: Treffer ausserhalb bleibt leer
     TR = req("POST", "/api/account/api-tokens", A, {"name": "Suche eng", "scopes": ["mcp", "read:pages"], "roots": [shared]})
+    ok(f"Schluessel mit Seitenbeschraenkung angelegt ({TR[0]})", TR[0] == 200, TR)
     if TR[0] == 200:
         s, e, t = mcp(TR[1]["token"], f"id:{own}")
         ok("MCP mit Seitenbeschraenkung: ID ausserhalb -> leer", s == 200 and f'"id": {own}' not in t, t[:200])
+
+    # --- Pruefer (3158): Trefferbild == Oeffnen, fuer Sitzung und Schluessel ------------------------------------------
+    # Fuer jede Seite und jedes Konto: "id:<n>" liefert sie genau dann, wenn GET /api/notes/<n> 200 ist; fuer Schluessel
+    # (auch mit Seitenbeschraenkung) genau dann, wenn GET /api/v1/pages/<n> 200 ist. Faelle: geerbte Freigabe (Unterseite),
+    # Gruppe, widerrufene Freigabe, archivierte Unterseite unter Freigabe, Vorlage unter Freigabe, geteilte Seite im
+    # Papierkorb, Datenbank-Eintrag, eigene archivierte ausserhalb der Beschraenkung.
+    auth.create_user("si-c", PW, "Carla Dritte")
+    Ck = ck("si-c")
+    with connect() as c, c:
+        auth.ensure_group(c, "si-team")
+    auth.set_user_groups(auth.get_user("si-a")["id"], ["si-team"])
+    auth.set_user_groups(auth.get_user("si-c")["id"], ["si-team"])
+    time.sleep(5.6)
+    proj = mk(A, "Projekt")
+    kap = mk(A, "Kapitel", parent_id=proj)
+    kap_arch = mk(A, "Altes Kapitel", parent_id=proj)
+    kap_tpl = mk(A, "Kapitel-Vorlage", parent_id=proj)
+    grp = mk(A, "Team-Seite")
+    widerruf = mk(A, "Widerrufen")
+    weg_geteilt = mk(A, "Geteilt und weg")
+    db = mk(A, "Liste", kind="database")
+    zeile = mk(A, "Zeile 1", parent_id=db)
+    req("POST", f"/api/notes/{kap_arch}/archive", A, {"archived": True})
+    req("PATCH", f"/api/notes/{kap_tpl}", A, {"template": True})
+    for p_, tg in ((proj, "si-b"), (widerruf, "si-b"), (weg_geteilt, "si-b"), (db, "si-b")):
+        req("PUT", f"/api/notes/{p_}/shares", A, {"type": "user", "target": tg, "role": "view"})
+    sg, _ = req("PUT", f"/api/notes/{grp}/shares", A, {"type": "group", "target": "si-team", "role": "comment"})
+    ok(f"Gruppen-Freigabe angelegt ({sg})", sg == 200)
+    req("DELETE", f"/api/notes/{widerruf}/shares?type=user&target=si-b", A)
+    req("DELETE", f"/api/notes/{weg_geteilt}", A)
+    alle = [own, shared, arch, trash, secret, bpage, txt, proj, kap, kap_arch, kap_tpl, grp, widerruf, weg_geteilt, db, zeile, 987654321]
+    for who, cookie in (("A", A), ("B", Bk), ("C", Ck)):
+        bad = []
+        for n in alle:
+            darf = req("GET", f"/api/notes/{n}", cookie)[0] == 200
+            hat = n in (ids(cookie, f"id:{n}") or [])
+            hat2 = n in (ids(cookie, f"#{n}") or [])
+            if darf != hat or darf != hat2:
+                bad.append((n, darf, hat, hat2))
+        ok(f"Sitzung {who}: id:/# findet genau die Seiten, die sich oeffnen lassen", not bad, bad)
+    ok("Erwartete Faelle fuer B: geerbt/Zeile ja; widerrufen/Papierkorb/archiviert/Vorlage nein",
+       [bool(ids(Bk, f"id:{n}")) for n in (kap, zeile, widerruf, weg_geteilt, kap_arch, kap_tpl)] == [True, True, False, False, False, False])
+    ok("Gruppe: C findet die Team-Seite, B nicht", ids(Ck, f"id:{grp}") == [grp] and ids(Bk, f"id:{grp}") == [])
+    s, d = srch(Ck, f"id:{grp}")
+    ok("Gruppe: Rolle comment, Elternseite nicht verraten", s == 200 and d and d[0].get("role") == "comment" and d[0].get("parent_id") is None, d)
+    s, d = srch(Bk, f"id:{kap}")
+    ok("Geerbte Freigabe: parent_id nur, wenn die Elternseite sichtbar ist", s == 200 and d and d[0].get("parent_id") == proj, d)
+
+    # Schluessel: Treffer genau dann, wenn GET /api/v1/pages/<n> 200 (unbeschraenkt, roots=[proj], roots=[shared], fuer B)
+    toks = [("A frei", T)]
+    for nm_, who, roots in (("A roots=Projekt", A, [proj]), ("A roots=Geteilt", A, [shared]), ("B roots=Projekt", Bk, [proj])):
+        r = req("POST", "/api/account/api-tokens", who, {"name": nm_, "scopes": ["mcp", "read:pages"], "roots": roots})
+        ok(f"Schluessel {nm_} angelegt ({r[0]})", r[0] == 200, r)
+        if r[0] == 200:
+            toks.append((nm_, r[1]["token"]))
+    toks.append(("B frei", TB))
+    for nm_, tk in toks:
+        bad, n_ja, st_ = [], 0, set()
+        for n in alle:
+            sp = req("GET", f"/api/v1/pages/{n}", bearer=tk)[0]
+            darf = sp == 200
+            n_ja += darf
+            s1, d1 = req("GET", f"/api/v1/search?q=id:{n}", bearer=tk)
+            s2, d2 = req("GET", "/api/v1/search?q=" + urllib.parse.quote(f"#{n}"), bearer=tk)
+            st_ |= {sp, s1, s2}
+            hat = s1 == 200 and n in [x["id"] for x in d1["results"]]
+            hat2 = s2 == 200 and n in [x["id"] for x in d2["results"]]
+            _, e, t = mcp(tk, f"id:{n}")
+            hat3 = not e and f'"id": {n}' in t
+            if not (darf == hat == hat2 == hat3):
+                bad.append((n, darf, hat, hat2, hat3))
+        ok(f"Schluessel {nm_}: id:/#/search_pages finden genau die Seiten, die get_page liest ({n_ja} lesbar)",
+           not bad and n_ja > 0 and st_ <= {200, 404}, (bad, n_ja, st_))
+    r_proj = dict(toks).get("A roots=Projekt")
+    if r_proj:
+        s, d = req("GET", f"/api/v1/search?q=id:{arch}", bearer=r_proj)
+        ok("roots=Projekt: eigene archivierte Seite ausserhalb -> leer", s == 200 and d["results"] == [], d)
+        s, d = req("GET", f"/api/v1/search?q=id:{kap_arch}", bearer=r_proj)
+        ok("roots=Projekt: archivierte Unterseite (Kette unterbrochen) -> leer wie get_page",
+           s == 200 and d["results"] == [] and req("GET", f"/api/v1/pages/{kap_arch}", bearer=r_proj)[0] == 404, d)
+        s, d = req("GET", f"/api/v1/search?q=id:{kap}", bearer=r_proj)
+        ok("roots=Projekt: Unterseite innerhalb -> gefunden", s == 200 and [x["id"] for x in d["results"]] == [kap], d)
 
     auth.save_setting("share_enabled", prev_en)
     cleanup()
