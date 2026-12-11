@@ -4679,6 +4679,7 @@
  "Seite ist keine Datenbank-Zeile": "Page is not a database row",
  "Seite kann nicht unter sich selbst oder eine eigene Unterseite verschoben werden": "A page can't be moved under itself or one of its own subpages",
  "Seite konnte nicht geöffnet werden: {err}": "Page could not be opened: {err}",
+ "Seite mit dieser ID": "Page with this ID",
  "Seite neu laden, um den Fortschritt zu sehen.": "Reload the page to see the progress.",
  "Seite nicht angelegt: {err}": "Page not created: {err}",
  "Seite nicht gefunden": "Page not found",

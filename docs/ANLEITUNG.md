@@ -774,7 +774,10 @@ Unter **Seiten** liegt dein Seitenbaum. Tippe `/` für neue Blöcke: Überschrif
 Tabellen, Code, Bilder, Dateien, Spalten, Verweise auf andere Seiten, Termine und mehr. Weitertippen filtert
 das Menü, `Enter` übernimmt den ersten Treffer, `Esc` schließt es und nimmt das „/“ wieder weg.
 Ein Rechtsklick im Text fügt an dieser Stelle einen Verweis ein (`Shift`+Rechtsklick zeigt das Browser-Menü).
-`Strg`+`K` (Mac: `⌘`+`K`) sucht in Titeln und Inhalten. Seiten haben Versionen, einen Papierkorb (30 Tage) und
+`Strg`+`K` (Mac: `⌘`+`K`) sucht in Titeln und Inhalten. **Seite per ID:** `id:3156` (oder `#3156`) findet genau die Seite
+bzw. den Datenbank-Eintrag mit dieser Nummer – nur, wenn du sie auch öffnen darfst (sonst bleibt die Liste leer, egal ob es die
+ID gibt); eigene archivierte Seiten kommen mit „Archiviert“. Das gilt auch in den Apps, über die API und für `search_pages`.
+Seiten haben Versionen, einen Papierkorb (30 Tage) und
 lassen sich als Markdown exportieren.
 **Bilder kopieren:** Ein Klick aufs Bild markiert es; `Strg`+`C`/`X` (Mac: `⌘`) kopiert bzw. schneidet es aus, `Strg`+`V`
 fügt es in dieser oder einer anderen Seite (auch in einem anderen Tab) wieder ein – mit Bildunterschrift. Auf einer Seite

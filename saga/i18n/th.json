@@ -4679,6 +4679,7 @@
  "Seite ist keine Datenbank-Zeile": "หน้านี้ไม่ใช่แถวในฐานข้อมูล",
  "Seite kann nicht unter sich selbst oder eine eigene Unterseite verschoben werden": "ย้ายหน้าไปไว้ใต้ตัวเองหรือหน้าย่อยของตัวเองไม่ได้",
  "Seite konnte nicht geöffnet werden: {err}": "เปิดหน้าไม่ได้: {err}",
+ "Seite mit dieser ID": "หน้าที่มี ID นี้",
  "Seite neu laden, um den Fortschritt zu sehen.": "โหลดหน้าใหม่เพื่อดูความคืบหน้า",
  "Seite nicht angelegt: {err}": "สร้างหน้าไม่ได้: {err}",
  "Seite nicht gefunden": "ไม่พบหน้า",

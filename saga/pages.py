@@ -1739,7 +1739,52 @@ def _search_rows(c, owner, cands, body=True):
                 yield rows[x]
 
 
+_ID_Q = re.compile(r"(id:\s*|#)([0-9]+)")       # 3158: "id:3156" / "#3156" = Seite mit dieser ID (q ist schon klein)
+
+
+def _search_by_id(uid, nid):
+    """Treffer fuer die Suche nach einer Seiten-ID (3158): hoechstens die eine Seite, und zwar genau dann, wenn uid sie
+    auch oeffnen duerfte (dieselbe Pruefung wie note_get: Access.role, Seite nicht im Papierkorb). Fremde, geloeschte
+    und nicht vorhandene IDs ergeben alle []; die Abfragen sind je Fall dieselben (kein Zeitunterschied, der die
+    Existenz verraet). Eigene archivierte Seiten kommen mit archived=True (sonst fehlt das Feld)."""
+    if not 0 < nid < 2 ** 63:
+        nid = 0                                            # zu gross fuer bigint: wie "gibt es nicht", ohne Fehler
+    with _db() as c:
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        acc = Access(c, uid)
+        owner = acc.owner(nid) if nid else None
+        acc.shares_from(owner or "")                       # in jedem Fall dieselbe Abfrage (auch bei eigener/fehlender Seite)
+        role = acc.role(nid) if nid else None
+        r = c.execute(f"SELECT {NOTE_META_COLS}, archived FROM note WHERE id=? AND uid=? AND deleted_at IS NULL",
+                      (nid, owner or "")).fetchone()
+        if not role or not r:
+            return []
+        d = _note_meta(r)
+        if r[9] is not None:
+            d["archived"] = True
+        if role != "owner":
+            nm = names(c, [owner])
+            d.update(role=role, pinned=False, owner={"name": nm.get(owner) or owner, "username": ref_of(None, owner, uid), "me": False,
+                                                      "avatar": nm.avatar(owner)})
+            if d["parent_id"] is not None and not acc.role(d["parent_id"]):
+                d["parent_id"] = None
+        return [d]
+
+
 def _note_search(uid, q, tag):
+    """Suche nach "id:<zahl>" (und "#<zahl>") = Seiten-ID (3158, keine Volltextsuche nach der Zahl; bei "#" kommen danach die
+    gewohnten Texttreffer, weil "#123" auch ein Text sein kann); alles andere: _note_search_text. Dieser eine Weg
+    bedient die Web-Suchen, den App-Endpunkt (/api/notes/search), /api/v1/search und das Werkzeug search_pages."""
+    m = _ID_Q.fullmatch(q) if q and not tag else None
+    if not m:
+        return _note_search_text(uid, q, tag)
+    hits = _search_by_id(uid, int(m.group(2)))
+    if m.group(1) == "#":
+        hits += [h for h in _note_search_text(uid, q, tag) if h["id"] not in {x["id"] for x in hits}]
+    return hits[:50]
+
+
+def _note_search_text(uid, q, tag):
     """Eigene Seiten (neueste zuerst), danach fuer mich freigegebene (je Eigentuemer neueste zuerst, mit role/owner) -
     hoechstens 50. Treffer wie bisher (_search_hit: Teilwort in Titel, Inhalt oder Tag, Gross/Klein egal; fremde Seiten
     nur im sichtbaren Text), aber nur fuer Kandidaten aus dem Suchtext-Index statt fuer jede Seite (saga.pageindex)."""

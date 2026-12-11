@@ -87,13 +87,16 @@
         search(q).then(function (res) {
           if (token !== qs.token || ov.hidden) return;
           var seen = {}; hits.forEach(function (p) { seen[p.id] = 1; });
-          var extra = (res || []).filter(function (h) { return !seen[h.id] && cfg.byId(h.id); }).slice(0, 6);
+          // 3158: "id:123" / "#123" = Seite mit dieser ID (Server prueft die Rechte); auch archivierte, die nicht im Baum stehen
+          var byIdQ = /^(id:\s*|#)\d+$/.test(q);
+          var extra = (res || []).filter(function (h) { return !seen[h.id] && (byIdQ || cfg.byId(h.id)); }).slice(0, 6);
           if (!extra.length) return;
           var at = cmdLabel ? cmdAt : qs.items.length - 1, before = cmdLabel || (qs.items[at] ? qs.items[at].b : null);
-          list.insertBefore(el('div', 'menu-label', T('Im Inhalt gefunden')), before);
+          list.insertBefore(el('div', 'menu-label', byIdQ ? T('Seite mit dieser ID') : T('Im Inhalt gefunden')), before);
           var add = extra.map(function (h) {
             var b = el('button', 'picker-item qs-hit'); b.type = 'button'; b.setAttribute('role', 'option');
             b.appendChild(el('span', 'picker-t', (icon(h) || '📄') + ' ' + label(h)));
+            if (h.archived) b.appendChild(el('span', 'picker-sub', T('Archiviert')));
             if (h.snippet) b.appendChild(el('span', 'pg-hit-s', h.snippet));
             var fn = function () { cfg.open(h.id); };
             b.addEventListener('click', function () { close(); fn(); });

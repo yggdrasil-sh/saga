@@ -4679,6 +4679,7 @@
  "Seite ist keine Datenbank-Zeile": "La página no es una fila de base de datos",
  "Seite kann nicht unter sich selbst oder eine eigene Unterseite verschoben werden": "Una página no se puede mover dentro de sí misma ni de una de sus subpáginas",
  "Seite konnte nicht geöffnet werden: {err}": "No se pudo abrir la página: {err}",
+ "Seite mit dieser ID": "Página con este ID",
  "Seite neu laden, um den Fortschritt zu sehen.": "Recarga la página para ver el progreso.",
  "Seite nicht angelegt: {err}": "Página no creada: {err}",
  "Seite nicht gefunden": "Página no encontrada",

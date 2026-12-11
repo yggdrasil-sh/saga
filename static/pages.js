@@ -1692,6 +1692,7 @@
           var b = el('button', 'pg-hit'); b.type = 'button';
           b.appendChild(el('span', 'pg-hit-t', (ti(h.icon) || '📄') + ' ' + label(h)));
           if (h.owner && !h.owner.me) b.appendChild(el('span', 'pg-hit-o', T('Geteilt von {name}', { name: h.owner.name })));
+          if (h.archived) b.appendChild(el('span', 'pg-hit-o', T('Archiviert')));       // 3158: Treffer per "id:<zahl>"
           if (h.snippet) b.appendChild(el('span', 'pg-hit-s', h.snippet));
           b.addEventListener('click', function () { $('pg-search').value = ''; ul.hidden = true; $('pg-tree').hidden = false; openPage(h.id); });
           var li = el('li'); li.appendChild(b); ul.appendChild(li);

@@ -4679,6 +4679,7 @@
  "Seite ist keine Datenbank-Zeile": "Seite ist keine Datenbank-Zeile",
  "Seite kann nicht unter sich selbst oder eine eigene Unterseite verschoben werden": "Seite kann nicht unter sich selbst oder eine eigene Unterseite verschoben werden",
  "Seite konnte nicht geöffnet werden: {err}": "Seite konnte nicht geöffnet werden: {err}",
+ "Seite mit dieser ID": "Seite mit dieser ID",
  "Seite neu laden, um den Fortschritt zu sehen.": "Seite neu laden, um den Fortschritt zu sehen.",
  "Seite nicht angelegt: {err}": "Seite nicht angelegt: {err}",
  "Seite nicht gefunden": "Seite nicht gefunden",

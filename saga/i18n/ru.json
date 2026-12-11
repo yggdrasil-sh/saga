@@ -4679,6 +4679,7 @@
  "Seite ist keine Datenbank-Zeile": "Страница не является строкой базы данных",
  "Seite kann nicht unter sich selbst oder eine eigene Unterseite verschoben werden": "Страницу нельзя переместить внутрь неё самой или её подстраницы",
  "Seite konnte nicht geöffnet werden: {err}": "Не удалось открыть страницу: {err}",
+ "Seite mit dieser ID": "Страница с этим ID",
  "Seite neu laden, um den Fortschritt zu sehen.": "Перезагрузите страницу, чтобы увидеть ход.",
  "Seite nicht angelegt: {err}": "Страница не создана: {err}",
  "Seite nicht gefunden": "Страница не найдена",
