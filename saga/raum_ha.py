@@ -145,6 +145,7 @@ QUEUE_MAX = 8                              # Titel in "Als Naechstes"
 _kein_limit = {}                           # uid -> monotonic: bis dahin kein get_queue mit limit versuchen (HA vor 2026.12)
 MA_LESEN = ("search", "get_library")
 MA_ARTEN = ("artist", "album", "playlist", "track")
+MA_SUCH_ARTEN = MA_ARTEN + ("radio",)       # 3417: Suche und Abspielen auch fuer Radiosender (play_media media_type radio; kein Genre-Filter in MA)
 MA_ENQUEUE = ("play", "replace", "next", "replace_next", "add")
 MA_ANTWORT_MAX = 1536 * 1024               # Bytes einer Antwort von search/get_library
 _MA_URI = re.compile(r"[!-~]{1,400}")
@@ -192,6 +193,7 @@ class HaFehler(Exception):
         self.grund = grund
         self.status = status
         self.info = info
+        self.text = b""
 
 
 # --- Netz-Regeln -----------------------------------------------------------------------------------------------------
@@ -512,7 +514,9 @@ def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False, cl=None, 
     if st == 404:
         raise HaFehler("nicht_gefunden", st)
     if st != 200:
-        raise HaFehler("antwort", st)
+        ex = HaFehler("antwort", st)
+        ex.text = b[:400] if isinstance(b, (bytes, bytearray)) else b""      # 3417: nur zum Erkennen bekannter Faelle, nie ausgeben/loggen
+        raise ex
     if roh:
         return b
     try:
@@ -1634,8 +1638,8 @@ class SagaHa(raum_ki.HaBackend):
                     body[k] = v
                 elif k == "library_only" and isinstance(v, bool):
                     body[k] = v
-                elif k == "media_type" and ((isinstance(v, str) and v in MA_ARTEN)
-                                            or (isinstance(v, list) and v and all(x in MA_ARTEN for x in v))):
+                elif k == "media_type" and ((isinstance(v, str) and v in MA_SUCH_ARTEN)
+                                            or (isinstance(v, list) and v and all(x in MA_SUCH_ARTEN for x in v))):
                     body[k] = v
                 else:
                     return {"ok": False, "grund": "nicht_freigegeben"}
@@ -1686,7 +1690,7 @@ class SagaHa(raum_ki.HaBackend):
                             return {"ok": False, "grund": "nicht_unterstuetzt", "erledigt": erledigt}
                         pfad, body = "/api/services/media_player/shuffle_set", {"entity_id": eid, "shuffle": False}
                     elif (x.get("was") == "play" and isinstance(x.get("uri"), str) and _MA_URI.fullmatch(x["uri"]) and "://" in x["uri"]
-                          and x.get("art") in MA_ARTEN and x.get("enqueue") in MA_ENQUEUE):
+                          and x.get("art") in MA_SUCH_ARTEN and x.get("enqueue") in MA_ENQUEUE):
                         brauch = MF_PLAY_MEDIA | (MF_ENQUEUE if x["enqueue"] in ("add", "next", "replace_next") else 0)
                         if bits & brauch != brauch:
                             return {"ok": False, "grund": "nicht_unterstuetzt", "erledigt": erledigt}
@@ -1699,7 +1703,12 @@ class SagaHa(raum_ki.HaBackend):
             return {"ok": True, "erledigt": erledigt}
         except HaFehler as ex:
             print(f"raum_ha: {uid} Musik spielen {ex.grund}" + (f" {ex.status}" if ex.status else ""), flush=True)
-            return {"ok": False, "grund": ex.grund, "erledigt": erledigt}
+            r = {"ok": False, "grund": ex.grund, "erledigt": erledigt}
+            if ex.grund == "antwort" and ex.status:        # 3417: HA hat geantwortet, aber mit einem Fehler (HTTP) - nicht "antwortet nicht"
+                r["http"] = ex.status
+                if b"nothing to play" in (ex.text or b"").lower():        # Music Assistant: Container ohne Titel
+                    r["grund"] = "nichts_abspielbar"
+            return r
 
     # --- Bibliothek in der Vollansicht (3192) -------------------------------------------------------------------------
     def bibliothek_lesen(self, uid, eintrag, aktion, daten, ende=None):

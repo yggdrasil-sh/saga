@@ -45,9 +45,11 @@ FOLGEN_ANTEIL = 0.6                         # ... und mindestens dieser Anteil a
 FOLGEN_ANHANG = 10                          # so viele weitere Folgen werden angehaengt (mit Umlauf, jede hoechstens einmal)
 KUENSTLER_PRUEFEN = 3                       # so viele Kuenstler-Treffer werden auf Folgen geprueft
 FRIST_S = 20.0                              # Gesamtzeit fuer HA bei einem "Spiel ..."
-_ARTEN = {"": ["artist", "album", "playlist", "track"], "kuenstler": ["artist"], "album": ["album"], "playlist": ["playlist"],
+VERSUCHE = 3                                # 3417: so viele Treffer hoechstens probieren, wenn einer nicht abspielbar ist (leerer Container)
+VERSUCH_MIN_S = 4.0                         # ... und nur, wenn von der Frist noch so viel uebrig ist
+_ARTEN = {"": ["artist", "album", "playlist", "radio", "track"], "kuenstler": ["artist"], "album": ["album"], "playlist": ["playlist"],
           "titel": ["track"]}
-_RANG = {"artist": 0, "album": 1, "playlist": 2, "track": 3}
+_RANG = {"artist": 0, "album": 1, "playlist": 2, "radio": 3, "track": 4}
 _NR = re.compile(r"(?<!\w)(\d{1,4})(?!\w)")
 _flach = raum_medien._flach
 
@@ -89,7 +91,7 @@ def kandidaten(antwort):
     out = []
     if not isinstance(antwort, dict):
         return out
-    for key, art in (("artists", "artist"), ("albums", "album"), ("playlists", "playlist"), ("tracks", "track")):
+    for key, art in (("artists", "artist"), ("albums", "album"), ("playlists", "playlist"), ("radio", "radio"), ("tracks", "track")):
         liste = antwort.get(key)
         for x in (liste if isinstance(liste, list) else [])[:60]:
             if not isinstance(x, dict):
@@ -242,7 +244,12 @@ def waehlen(lese, anf, rng=random):
             if not pruefen:
                 return {"status": "kein_treffer"}
             rang = [(q, c) for q, c in rang if c["art"] == "artist"]
-    return {"status": "ok", "modus": "einzel", "c": rang[0][1], "q": rang[0][0]}
+    # 3417: weitere Treffer als Ersatz, falls der erste in MA nichts Abspielbares hat (leerer Kuenstler/Container, z. B. "Metal"):
+    # Playlist/Radio/Titel vor Kuenstler/Album, sonst die Reihenfolge der Rangfolge; nie dieselbe URI zweimal
+    erster = rang[0][1]
+    rest = [c for _, c in rang[1:] if c["uri"] != erster["uri"]]
+    rest.sort(key=lambda c: c["art"] in ("artist", "album"))
+    return {"status": "ok", "modus": "einzel", "c": erster, "q": rang[0][0], "weitere": rest[:VERSUCHE - 1]}
 
 
 # --- Ziel-Player ----------------------------------------------------------------------------------------------------------
@@ -317,6 +324,8 @@ def _satz(w, player):
         return t("Ich spiele das Album {name} auf {player}.", name=c["name"], player=player)
     if c["art"] == "playlist":
         return t("Ich spiele die Playlist {name} auf {player}.", name=c["name"], player=player)
+    if c["art"] == "radio":
+        return t("Ich spiele den Sender {name} auf {player}.", name=c["name"], player=player)
     return t("Ich spiele {name} auf {player}.", name=c["name"], player=player)
 
 
@@ -364,7 +373,8 @@ def planen(dev, anf, ende=None, rng=random, strikt=False):
     if w["status"] != "ok" or (strikt and w["q"] < 2):
         return {"status": "kein_treffer"} if not strikt else {"status": "unbekannt"}
     sch = _schritte(w, info["bits"])
-    r = {"status": "ok", "player": p["name"], "p": p, "info": info, "modus": w["modus"], "schritte": sch, "satz": _satz(w, p["name"])}
+    r = {"status": "ok", "player": p["name"], "p": p, "info": info, "modus": w["modus"], "schritte": sch, "satz": _satz(w, p["name"]),
+         "weitere": w.get("weitere") or []}
     if w["modus"] == "folge":
         r.update(nr=w["nr"], kuenstler=w["kuenstler"], titel=w["folgen"][0][1]["name"], nummern=w["nummern"],
                  folgen=[(n, a["name"], a["uri"]) for n, a in w["folgen"]],
@@ -381,14 +391,30 @@ def spielen(dev, anf, ende=None, rng=random):
     r = planen(dev, anf, ende, rng)
     if r["status"] != "ok":
         return dict(r, satz=_fehlersatz(r, anf))
-    x = raum_ki.HA.musik_spielen(dev["uid"], {"entity_id": r["p"]["entity_id"], "name": r["p"]["name"]}, r["schritte"], ende=ende)
-    raum_medien.verwerfen(dev["uid"], r["p"]["entity_id"])
-    erste = next(i for i, sc in enumerate(r["schritte"]) if sc.get("enqueue") == "replace")     # davor evtl. shuffle_set
-    if not isinstance(x, dict) or x.get("erledigt", 0) <= erste:        # Anhaengen darf scheitern, der erste Start nicht
+    ziel = {"entity_id": r["p"]["entity_id"], "name": r["p"]["name"]}
+    weitere = list(r.get("weitere") or [])
+    while True:
+        x = raum_ki.HA.musik_spielen(dev["uid"], ziel, r["schritte"], ende=ende)
+        raum_medien.verwerfen(dev["uid"], r["p"]["entity_id"])
+        erste = next(i for i, sc in enumerate(r["schritte"]) if sc.get("enqueue") == "replace")     # davor evtl. shuffle_set
+        if isinstance(x, dict) and x.get("erledigt", 0) > erste:        # Anhaengen darf scheitern, der erste Start nicht
+            return r
         grund = (x or {}).get("grund") if isinstance(x, dict) else "antwort"
+        http = isinstance(x, dict) and bool(x.get("http"))
+        # HA hat den Treffer abgelehnt (HTTP-Fehler): bei einem Einzeltreffer den naechsten probieren, solange Frist und Versuche reichen.
+        # Zeitablauf/Netzfehler/unbestaetigt nie wiederholen (HA koennte schon gestartet haben)
+        if http and r["modus"] == "einzel" and weitere and ende - time.monotonic() >= VERSUCH_MIN_S:
+            c = weitere.pop(0)
+            r = dict(r, schritte=_schritte({"modus": "einzel", "c": c}, r["info"]["bits"]), satz=_satz({"modus": "einzel", "c": c}, r["player"]),
+                     titel=c["name"], art=c["art"], uri=c["uri"])
+            continue
+        if grund == "nichts_abspielbar":
+            # der letzte probierte Treffer war leer (HA: "nothing to play"): ehrlich sagen, was los ist - ohne Text aus HA
+            was = (anf.get("was_voll") or anf.get("was") or "").strip()[:60]
+            return {"status": "kein_treffer", "leer": True, "grund": grund, "satz": t(
+                "Zu „{was}“ habe ich nichts Abspielbares gefunden. Sag mir gern einen Künstler, ein Album oder eine Playlist.", was=was)}
         txt = t("Das kann {name} nicht.", name=r["player"]) if grund == "nicht_unterstuetzt" else raum_ki.ha_fehlertext(grund)
         return {"status": "fehler", "grund": grund, "satz": txt}
-    return r
 
 
 def _fehlersatz(r, anf):

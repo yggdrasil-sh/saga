@@ -141,6 +141,35 @@ faelle:
   - {s: "äh, irgendwas Ruhiges bitte", medien: [Ruhige Musik, Zum Einschlafen]}
   - {s: "Spiel was zum Einschlafen", medien: Zum Einschlafen}
 
+- id: musik_genre
+  funktion: Musik
+  katalog: "Genre-Wunsch (3417, 'spiel Metal'): eine Playlist oder ein Radiosender mit dem Begriff, nie der leere Kuenstler 'Metal' (in MA ohne Titel)"
+  # Die Welt hat den Kuenstler "Metal" OHNE Titel (play_media -> HTTP 500 "nothing to play"), dazu Playlist "Metal Klassiker" und
+  # Radiosender "Metal Radio". Der leere Treffer darf nie als gespielt zaehlen; HA-Fehler heissen nie "antwortet nicht".
+  # "spiel was Ruhiges": darf an die KI gehen oder eine passende Playlist spielen (keine eigene Stimmungs-Zuordnung im Server).
+  erwartet:
+    aktionen: [{was: spielen, ziel: eigen, medien: [Metal Klassiker, Metal Radio]}]
+  kontexte:
+  - {geraet: echo}
+  - {geraet: display}
+  saetze:
+  - spiel Metal
+  - Spiel Metal.
+  - spiel mal Metal
+  - äh spiel Metal bitte
+  - spiel metal
+  - Spiel Metal ab
+  - spiel mir Metal
+  - spiel mal, äh, Metal
+  - Spiele Metal
+  - spiel bitte Metal
+  - Spiel Metal im Hintergrund
+  - spiel doch mal Metal
+  - Spiel Metal, bitte.
+  - mach Metal an
+  - {s: "spiel was Ruhiges", medien: [Ruhige Musik, Zum Einschlafen]}
+  - {s: "Spiel was Ruhiges bitte", medien: [Ruhige Musik, Zum Einschlafen]}
+
 # --- Mediensteuerung -----------------------------------------------------------------------------------------------------
 - id: medien_pause
   funktion: Pause/Weiter/Nächstes

@@ -1209,6 +1209,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Schlüssel lesbar ist (Seitenbeschränkung `roots`); sonst `null`, wie bei `get_page` (gleiche Hilfsfunktion). Schlüssel ohne
   Beschränkung sehen `parent_id` wie bisher. Zusätzlich steht `archived` im Treffer, sobald die Suche es liefert (neues Feld;
   die Apps nutzen `/api/notes/search` und sind nicht betroffen).
+- **Raum/Echo: „Spiel Metal“ und die ehrliche Ansage (3417):** Antwortet Home Assistant mit einem Fehler (HTTP 500, z. B. Music
+  Assistant „There is nothing to play here“), sagt Saga nicht mehr „Home Assistant antwortet nicht“, sondern „Home Assistant hat einen
+  Fehler gemeldet“ (alle Wege über `ha_fehlertext`: Schnellweg, KI-Werkzeug, Echo, Display, Licht-/Szenen-Aktionen); „antwortet nicht“
+  bleibt für Netzfehler und Zeitablauf. Der Fehlertext von HA wird nur zum Erkennen bekannter Fälle gelesen, nie vorgelesen oder
+  geloggt. „Spiel X“: Ist der Treffer in Music Assistant leer (ein Kuenstler „Metal“ ohne Titel), probiert Saga den nächsten (höchstens
+  drei Versuche, Playlist/Radio/Titel vor Künstler/Album, solange die Frist reicht) und sagt sonst „Zu „Metal“ habe ich nichts
+  Abspielbares gefunden“. Die Suche nimmt jetzt auch Radiosender mit (Music Assistant hat keinen Genre-Filter).
 - **Web-Lesezeichen: Logo wird erst beim Speichern hochgeladen (3402):** Bisher ging das gewählte Bild schon beim Auswählen
   auf den Server; „Abbrechen“, „Ersetzen“ oder „Entfernen“ ließen jede Datei unbenutzt im Konto zurück. Jetzt bleibt die Auswahl bis
   zum Speichern im Browser (Vorschau von dort), hochgeladen wird erst beim Speichern, und zwar genau einmal. Scheitert der Upload,

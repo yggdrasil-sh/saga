@@ -108,6 +108,7 @@ class Welt:
     """Zustaende, Bereiche, Bibliothek und alle Aufrufe der Attrappe."""
     lock = threading.Lock()
     states, calls, bereiche, ma, lib = {}, [], {}, set(), []
+    abgelehnt = set()                       # 3417: Index in calls, dessen play_media HA mit 500 abgelehnt hat (nichts gespielt)
 
 
 def _st(eid, state, **attr):
@@ -163,6 +164,12 @@ _bib("album", "Sturmzeit", ["Nordwind"])
 _bib("track", "Flaute", ["Nordwind"])
 for _a in ("Abendmusik", "Ruhige Musik", "Gute Laune", "Zum Einschlafen"):
     _bib("playlist", _a)
+# 3417: Genre-Wunsch "Metal": der Kuenstler "Metal" ist in MA leer (play_media -> HTTP 500 "There is nothing to play here."),
+# eine Playlist und ein Radiosender mit dem Begriff spielen. Fuer "spiel Metal" ist nur Playlist/Radio ein Treffer.
+LEER = {"Metal"}
+_bib("artist", "Metal")
+_bib("playlist", "Metal Klassiker")
+_bib("radio", "Metal Radio")
 MEDIEN_ARTEN = {"playlist"}                             # medien: playlist = irgendeine Playlist (vager Wunsch)
 
 
@@ -249,15 +256,15 @@ class Attrappe(http.server.BaseHTTPRequestHandler):
                     return self._send(400, {"message": "bad"})
                 if dienst == "search":
                     q = _norm(d.get("name"))
-                    arten = d.get("media_type") or ["artist", "album", "playlist", "track"]
+                    arten = d.get("media_type") or ["artist", "album", "playlist", "radio", "track"]
                     arten = [arten] if isinstance(arten, str) else arten
-                    out = {"artists": [], "albums": [], "playlists": [], "tracks": []}
+                    out = {"artists": [], "albums": [], "playlists": [], "radio": [], "tracks": []}
                     for x in Welt.lib:
                         if x["art"] not in arten or not q or not (q in _norm(x["name"]) or _norm(x["name"]) in q):
                             continue
                         if d.get("artist") and _norm(d["artist"]) not in [_norm(a) for a in x["artists"]] and _norm(d["artist"]) != _norm(x["name"]):
                             continue
-                        out[x["art"] + "s"].append(_item(x))
+                        out["radio" if x["art"] == "radio" else x["art"] + "s"].append(_item(x))
                     lim = d.get("limit") or 25
                     return self._send(200, {"changed_states": [], "service_response": {k: v[:lim] for k, v in out.items()}})
                 q = _norm(d.get("search"))
@@ -268,6 +275,9 @@ class Attrappe(http.server.BaseHTTPRequestHandler):
                 if dom == "music_assistant" and dienst == "play_media":
                     if d.get("entity_id") not in Welt.ma:
                         return self._send(400, {"message": "not MA"})
+                    if (medium_von_uri(d.get("media_id")) or {}).get("name") in LEER:
+                        Welt.abgelehnt.add(len(Welt.calls) - 1)
+                        return self._send(500, {"message": "There is nothing to play here."})
                     s["state"] = "playing"
                     q = s["attributes"].get("active_queue")
                     if q in Welt.states:
@@ -446,8 +456,8 @@ def ha_aktionen(seit, vorher_vol, geraet):
     out = []
     with Welt.lock:
         neu = list(Welt.calls[seit:])
-    for m, p, body in neu:
-        if m != "POST" or not p.startswith("/api/services/"):
+    for i, (m, p, body) in enumerate(neu):
+        if m != "POST" or not p.startswith("/api/services/") or (seit + i) in Welt.abgelehnt:
             continue
         dom, _, dienst = p[len("/api/services/"):].split("?")[0].partition("/")
         if (dom, dienst) in (("music_assistant", "search"), ("music_assistant", "get_library"), ("media_player", "shuffle_set")):

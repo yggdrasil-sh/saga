@@ -1108,8 +1108,10 @@ def ha_fehlertext(grund):
         return t("Dafür reicht die Zeit nicht mehr – ich habe nichts geschaltet. Bitte sag es noch einmal.")
     if grund == "unbestaetigt":                 # 3080: gesendet, aber keine Antwort - HA hat vielleicht geschaltet
         return t("Ich habe es an Home Assistant geschickt, aber keine Bestätigung bekommen. Bitte schau nach, bevor du es noch einmal versuchst.")
-    if grund in ("netz", "zeit", "zu_gross", "antwort", "weiterleitung"):
+    if grund in ("netz", "zeit"):                # 3417: nur Netzfehler und Zeitablauf heissen "antwortet nicht"
         return t("Home Assistant antwortet nicht.")
+    if grund in ("zu_gross", "antwort", "weiterleitung"):       # HA hat geantwortet (z. B. HTTP 500), aber mit einem Fehler
+        return t("Home Assistant hat einen Fehler gemeldet.")
     if grund in ("nicht_freigegeben", "gesperrt"):
         return t("Das darf ich hier nicht schalten.")
     if grund == "netz_gesperrt":                # Pruefung 2962: Admin-Freigabe des HA-Hosts fehlt (netguard)
@@ -1462,7 +1464,7 @@ def w_spielen(dev, lg, inp, st):
     if s == "mehrere":
         raise _Fehler("Mehrere Player kommen infrage: " + ", ".join(r["namen"]) + ". Frag die Person, wo ich spielen soll.")
     if s == "kein_treffer":
-        raise _Fehler("Dazu gibt es nichts in der Musikbibliothek.")
+        raise _Fehler("Dazu gibt es nichts Abspielbares in der Musikbibliothek." if r.get("leer") else "Dazu gibt es nichts in der Musikbibliothek.")
     raise _Fehler(ha_fehlertext(r.get("grund")) if r.get("grund") else "Das hat gerade nicht geklappt.")
 
 

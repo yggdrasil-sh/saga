@@ -84,7 +84,7 @@ def st(eid, state="idle", bits=MA_BITS, **attr):
 
 
 STATES, CALLS = {}, []
-MODUS = {"tot": False, "artist_400": False, "such_tot": False}
+MODUS = {"tot": False, "artist_400": False, "such_tot": False, "leer": set(), "play_fehler": False, "such_langsam": 0.0}
 MA = {"media_player.kueche_ma", "media_player.kueche2_ma", "media_player.wohnzimmer_ma", "media_player.bad_ma", "media_player.schlaf_ma",
       "media_player.weg_ma", "media_player.alt_ma", "media_player.schlicht_ma"}
 BEREICHE = {"media_player.kueche_ma": "Küche", "media_player.kueche2_ma": "Küche", "media_player.wohnzimmer_ma": "Wohnzimmer",
@@ -144,6 +144,10 @@ def bauen():
     add("artist", "Zwei Alben")
     for a in ("Teil 1", "Teil 2"):
         add("album", a, ["Zwei Alben"])
+    add("artist", "Metal", dup=False)                    # 3417: Genre-Wunsch: der Kuenstler "Metal" hat nichts zum Abspielen (HA: 500)
+    add("playlist", "Metal Klassiker", dup=False)
+    add("radio", "Metal Radio", dup=False)
+    add("artist", "Totenstille", dup=False)              # nur dieser eine Treffer
     add("artist", "Nur Provider", lib=False, dup=False)
     LIB.append({"art": "artist", "name": "Nur Provider", "uri": "opensubsonic--AbCd://artist/solo", "artists": [], "lib": False})
     LIB[:] = [x for x in LIB if not (x["name"] == "Nur Provider" and x["uri"].startswith("library://"))]
@@ -218,16 +222,18 @@ class Fake(http.server.BaseHTTPRequestHandler):
                     if MODUS["artist_400"] and "artist" in d:
                         return self._send(400, {"message": "extra keys not allowed"})
                     q = norm(d.get("name"))
-                    arten = d.get("media_type") or ["artist", "album", "playlist", "track"]
+                    arten = d.get("media_type") or ["artist", "album", "playlist", "radio", "track"]
                     arten = [arten] if isinstance(arten, str) else arten
-                    out = {"artists": [], "albums": [], "playlists": [], "tracks": []}
+                    out = {"artists": [], "albums": [], "playlists": [], "radio": [], "tracks": []}
+                    if MODUS["such_langsam"]:
+                        time.sleep(MODUS["such_langsam"])
                     for x in LIB:
                         zum_kuenstler = bool(d.get("artist")) and q == norm(d["artist"]) and q in [norm(a) for a in x["artists"]]
                         if x["art"] not in arten or not (q in norm(x["name"]) or zum_kuenstler) or (d.get("library_only") and not x["lib"]):
                             continue
                         if d.get("artist") and norm(d["artist"]) not in [norm(a) for a in x["artists"]] and norm(d["artist"]) != norm(x["name"]):
                             continue
-                        out[x["art"] + "s"].append(item(x))
+                        out["radio" if x["art"] == "radio" else x["art"] + "s"].append(item(x))
                     lim = d.get("limit") or 25
                     return self._send(200, {"changed_states": [], "service_response": {k: v[:lim] for k, v in out.items()}})
                 q = norm(d.get("search"))
@@ -236,6 +242,11 @@ class Fake(http.server.BaseHTTPRequestHandler):
             if dom == "music_assistant" and dienst == "play_media":
                 if d.get("entity_id") not in MA:
                     return self._send(400, {"message": "not MA"})
+                if MODUS["play_fehler"]:                # HA meldet einen Fehler mit Text, den Saga nie vorlesen darf
+                    return self._send(500, {"message": "Geheimer Fehlertext von MA"})
+                x = next((x for x in LIB if x["uri"] == d.get("media_id")), None)
+                if x and x["name"] in MODUS["leer"]:     # Music Assistant: Container ohne Titel
+                    return self._send(500, {"message": "There is nothing to play here."})
                 return self._send(200, [])
             if dom == "media_player" and dienst == "shuffle_set":
                 return self._send(200, [])
@@ -560,7 +571,51 @@ def run():
     MODUS["such_tot"] = True
     r, n0 = lauf("kueche", anf("Die Testband"))
     MODUS["such_tot"] = False
-    ok("Suche scheitert in HA: ehrliche Antwort, nichts gespielt", r["status"] == "fehler" and r["satz"] == "Home Assistant antwortet nicht." and not plays(n0), r)
+    ok("Suche scheitert in HA (HTTP 500): ehrliche Antwort OHNE 'antwortet nicht', nichts gespielt", r["status"] == "fehler"
+       and r["satz"] == "Home Assistant hat einen Fehler gemeldet." and not plays(n0), r)
+
+    # --- 3417: Genre-Wunsch "spiel Metal": leere Treffer ueberspringen, ehrlich ansagen, Timeout bleibt "antwortet nicht" ---
+    def plays_namen(n0):
+        return [next(x["name"] for x in LIB if x["uri"] == b["media_id"]) for d, b in plays(n0) if d == "play_media"]
+    MODUS["leer"] = {"Metal"}
+    r, n0 = lauf("kueche", anf("Metal"))
+    ok("3417 Genre: Treffer ohne Titel (Kuenstler 'Metal', HA 500 'nothing to play') -> naechster Treffer (Playlist), gespielt",
+       r["status"] == "ok" and plays_namen(n0) == ["Metal", "Metal Klassiker"] and r["titel"] == "Metal Klassiker" and r["art"] == "playlist"
+       and r["satz"] == "Ich spiele die Playlist Metal Klassiker auf Küche Lautsprecher.", (r, plays_namen(n0)))
+    MODUS["leer"] = {"Metal", "Metal Klassiker"}
+    r, n0 = lauf("kueche", anf("Metal"))
+    ok("3417 Genre: erste zwei leer -> dritter Versuch Radiosender 'Metal Radio'", r["status"] == "ok"
+       and plays_namen(n0) == ["Metal", "Metal Klassiker", "Metal Radio"] and r["art"] == "radio"
+       and plays(n0)[2][1]["media_type"] == "radio" and r["satz"] == "Ich spiele den Sender Metal Radio auf Küche Lautsprecher.", (r, plays_namen(n0)))
+    MODUS["leer"] = {"Metal", "Metal Klassiker", "Metal Radio"}
+    r, n0 = lauf("kueche", anf("Metal"))
+    ok("3417 Genre: alles leer -> hoechstens 3 Versuche, ehrliche Ansage, nie 'antwortet nicht'", r["status"] == "kein_treffer"
+       and len(plays_namen(n0)) == 3 and r["satz"].startswith("Zu „Metal“ habe ich nichts Abspielbares gefunden.")
+       and "antwortet nicht" not in r["satz"] and "nothing" not in r["satz"], (r, plays_namen(n0)))
+    MODUS["leer"] = {"Totenstille"}
+    r, n0 = lauf("kueche", anf("Totenstille"))
+    ok("3417 Ein einziger, leerer Treffer: ehrliche Ansage, ein Versuch", r["status"] == "kein_treffer" and plays_namen(n0) == ["Totenstille"]
+       and r["satz"].startswith("Zu „Totenstille“ habe ich nichts Abspielbares gefunden."), (r, plays_namen(n0)))
+    MODUS["leer"] = set()
+    MODUS["play_fehler"] = True
+    import contextlib
+    import io
+    n0 = len(CALLS)
+    puffer = io.StringIO()
+    with contextlib.redirect_stdout(puffer):
+        r = mu.spielen(dev("kueche"), anf("Metal"), rng=random.Random(1))
+    MODUS["play_fehler"] = False
+    ok("3417 HA-500 mit unbekanntem Text: allgemeine Meldung, kein 'antwortet nicht', Text von HA weder gesprochen noch im Log",
+       r["status"] == "fehler" and r["satz"] == "Home Assistant hat einen Fehler gemeldet." and "Geheimer" not in json.dumps(r, ensure_ascii=False)
+       and "Geheimer" not in puffer.getvalue(), (r, puffer.getvalue()))
+    MODUS["such_langsam"] = 3.0
+    n0 = len(CALLS)
+    r = mu.spielen(dev("kueche"), anf("Metal"), ende=time.monotonic() + 1.0, rng=random.Random(1))
+    MODUS["such_langsam"] = 0.0
+    ok("3417 Echter Timeout (Suche antwortet nicht rechtzeitig): 'antwortet nicht', nichts gespielt",
+       r["status"] == "fehler" and r["satz"] == "Home Assistant antwortet nicht." and not plays(n0), r)
+    r, n0 = lauf("kueche", anf("Metal"))
+    ok("3417 Genre 'Metal' ohne Fehler: erster Treffer (Kuenstler) wie bisher, ein Aufruf", r["status"] == "ok" and plays_namen(n0) == ["Metal"], (r, plays_namen(n0)))
 
     # --- Hoerspiel-Folgen ---
     for nr in (1, 8, 12):
@@ -659,7 +714,7 @@ def run():
     l2 = ha.musik_lesen(A, e_ok, CE, "search", {"name": "x", "media_id": "library://x"})
     l3 = ha.musik_lesen(A, e_fremd, CE, "search", {"name": "x"})
     l4 = ha.musik_lesen(A, e_ok, "../ce", "search", {"name": "x"})
-    l5 = ha.musik_lesen(A, e_ok, CE, "search", {"name": "x", "media_type": ["radio"]})
+    l5 = ha.musik_lesen(A, e_ok, CE, "search", {"name": "x", "media_type": ["podcast"]})
     l6 = ha.musik_lesen(A, e_ok, CE, "search", {"name": "x", "limit": 100000})
     ok("musik_lesen: nur search/get_library, nur bekannte Felder und Arten, nur freigegebene Player, geprueftes config_entry",
        all(x["ok"] is False for x in (l1, l2, l3, l4, l5, l6)) and not [c for c in CALLS[n0:] if c[0] == "POST"], (l1, l2, l3, l4, l5, l6))
