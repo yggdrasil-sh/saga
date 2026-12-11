@@ -744,7 +744,7 @@ def part_assistent(did, tok):
     e1 = einst(did)
     ok(f"PUT name/tonfall -> gespeichert, Freigaben bleiben ({e1})", s == 200 and d.get("name") == "Testi"
        and e1.get("assistent") == "Testi" and e1.get("tonfall") == "kurz und frech" and e1.get("listen") == e0.get("listen"), (d, e1))
-    for bad in ({"name": "x" * 31}, {"tonfall": "y" * 2001}, {"farbe": "rot"}, {"name": 5}, {}):
+    for bad in ({"name": "x" * 31}, {"tonfall": "y" * 2001}, {"tonfall": "y" * 2000 + "\nRest"}, {"tonfall": "y" + " " * 2500 + "z"}, {"farbe": "rot"}, {"name": 5}, {}):
         s, d, _, _ = call("PUT", f"/api/settings/raum/{did}/assistent", A, bad)
         ok(f"PUT {str(bad)[:40]} -> 400 ({s})", s == 400 and einst(did) == e1, d)
     s, _, _, _ = call("GET", f"/api/settings/raum/{did}/assistent", C)

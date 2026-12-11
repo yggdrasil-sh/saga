@@ -564,12 +564,14 @@ def _line(v, n):
 
 def _text(v, n):
     """3187: mehrzeiliger Freitext (Tonfall): Zeilenumbrueche bleiben (hoechstens 2 Leerzeilen am Stueck, Zeilenende ohne
-    Leerzeichen), Steuer- und unsichtbare Zeichen weg (wie clean_line), hart auf n Zeichen gekuerzt. Nicht-Text -> ''."""
+    Leerzeichen), Steuer- und unsichtbare Zeichen weg (wie clean_line), hart auf n Zeichen gekuerzt. Nicht-Text -> ''.
+    Nach dem Kuerzen kein weiteres strip: sonst wuerde "2000 Zeichen + Umbruch + Rest" beim PUT still auf 2000 gekuerzt
+    statt mit 400 abgelehnt (der Rest ginge verloren)."""
     if not isinstance(v, str):
         return ""
     v = v.replace("\r\n", "\n").replace("\r", "\n").replace("\x85", "\n").replace("\u2028", "\n").replace("\u2029", "\n")
     v = "\n".join(clean_line(z).strip() if z else "" for z in v.split("\n"))
-    return re.sub(r"\n{4,}", "\n\n\n", v).strip()[:n].strip()
+    return re.sub(r"\n{4,}", "\n\n\n", v).strip()[:n]
 
 
 def _norm(s):
