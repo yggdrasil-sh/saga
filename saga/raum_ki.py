@@ -174,7 +174,9 @@ TEXT_MAX = 500                              # Aeusserung: Zeichen
 # sind grob 500 bis 700 Tokens (Zeichen/3 bis /4) und gehen bei jeder Anfrage und jeder Werkzeug-Runde ungecacht mit - der
 # Tonfall steht im Kontext der user-Nachricht NACH dem Cache-Punkt (cache_control nur am System-Block), nicht im gecachten
 # System-Prompt. Der feste Teil (System rund 5500 Zeichen plus Werkzeuge) kommt zum Lesepreis aus dem Cache, der Tonfall
-# wird voll bezahlt: im Hoechstfall rund 600 Tokens je Runde mehr, bei kurzem Tonfall nichts. Der Kontingent-Schaetzung ist es egal:
+# wird voll bezahlt: im Hoechstfall rund 600 Tokens je Runde mehr, bei kurzem Tonfall nichts. Bei Folgefragen im Gespraech
+# (Verlauf 90 s) steckt jeder fruehere Kontext samt Tonfall im Verlauf, bei der k-ten Folgefrage also bis k x 600 Tokens;
+# ein langer Tonfall fuellt auch GROESSE_MAX schneller, der Verlauf verfaellt dann frueher. Der Kontingent-Schaetzung ist es egal:
 # tokens_schaetzen und _schwer_bremsen messen die tatsaechlich gesendeten
 # Zeichen (len(json.dumps(...))), rechnen also keine feste Groesse fuer den Tonfall.
 NAME_MAX, TON_MAX = 30, 2000

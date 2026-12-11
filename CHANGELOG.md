@@ -28,7 +28,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Raumdisplay: Tonfall bis 2000 Zeichen, mehrzeilig (3187):** Der Tonfall des Assistenten (Display und Echo) darf jetzt
   2000 statt 200 Zeichen lang sein, mit Zeilenumbrüchen und Absätzen (höchstens zwei Leerzeilen am Stück; Steuerzeichen
   fallen weg). Die Einstellungen zeigen ein größeres Feld mit Zähler („412 / 2000“), einem Beispiel und dem Hinweis, dass
-  ein langer Tonfall jede Anfrage etwas teurer macht (bis zu rund 600 Tokens je Runde, nach dem Cache-Punkt). Der Tonfall
+  ein langer Tonfall jede Anfrage etwas teurer macht (bis zu rund 600 Tokens je Runde, nach dem Cache-Punkt; bei Folgefragen im selben Gespräch mehrfach, weil der Verlauf die früheren Kontexte enthält). Der Tonfall
   bleibt Daten im Kontext-Rahmen und nachrangig zu den festen Regeln; Rahmenmarken darin sind maskiert. Bestehende Werte
   bleiben unverändert, die Grenze steht weiter in `grenzen.tonfall`.
 - **Gedächtnis-Archiv, Stufe 1 (2675):** frühere Sitzungen als gefilterte Rohprotokolle, leise Schicht unter den
