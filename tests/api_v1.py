@@ -175,6 +175,16 @@ try:
        call("GET", "/api/v1/search?q=geheimwort", bearer=T)[1]["results"] != [])
     ok("roots: Anlegen ohne parent_id -> 403", call("POST", "/api/v1/pages", bearer=TT, b={"title": "oben"})[0] == 403)
     ok("roots: Anlegen ausserhalb -> 404", call("POST", "/api/v1/pages", bearer=TT, b={"title": "x", "parent_id": O})[0] == 404)
+    # 3479: Suche zeigt parent_id ausserhalb der roots nicht (gleiches Verhalten wie get_page: None)
+    st, d, _, _ = mk(["read:pages"], "Nur Kind", roots=[K]); TK3 = d["token"]
+    sr = call("GET", "/api/v1/search?q=kind-text", bearer=TK3)[1]["results"]
+    sk = [x for x in sr if x["id"] == K]
+    ok("3479: roots=[Unterseite]: Suche findet sie ohne parent_id", len(sk) == 1 and sk[0]["parent_id"] is None, sr)
+    ok("3479: get_page gleiches Verhalten", call("GET", f"/api/v1/pages/{K}", bearer=TK3)[1].get("parent_id") is None)
+    sr = call("GET", "/api/v1/search?q=kind-text", bearer=T)[1]["results"]
+    ok("3479: ohne roots: parent_id wie bisher", [x["parent_id"] for x in sr if x["id"] == K] == [R], sr)
+    sr = call("GET", "/api/v1/search?q=kind-text", bearer=TT)[1]["results"]
+    ok("3479: roots=[Wurzel]: Kind behaelt parent_id", [x["parent_id"] for x in sr if x["id"] == K] == [R], sr)
     ok("roots: Wurzel selbst hat kein parent_id-Leck", call("GET", f"/api/v1/pages/{R}", bearer=TT)[1].get("parent_id") is None)
     ok("roots: fremde Wurzel beim Anlegen -> 404", mk(["read:pages"], roots=[call("POST", "/api/notes", X, {"title": "B2"})[1]["id"]])[0] == 404)
 

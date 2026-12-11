@@ -333,6 +333,13 @@ def me(tok):
                  "scopes": sorted(tok.scopes), "roots": tok.roots, "expires": tok.expires}
 
 
+def _parent_sichtbar(c, tok, owner, pid):
+    """parent_id nur, wenn die Elternseite fuer den Schluessel lesbar ist (roots); sonst None - nicht einmal die ID (3479)."""
+    if pid is None or in_roots(c, tok, owner, pid):
+        return pid
+    return None
+
+
 def search(tok, q, limit=LIMIT_DEFAULT):
     from saga.pages import _note_search
     q = str(q or "").strip().lower()[:100]
@@ -346,9 +353,12 @@ def search(tok, q, limit=LIMIT_DEFAULT):
             owner = acc.owner(h["id"])
             if not owner or not in_roots(c, tok, owner, h["id"]):
                 continue
-            out.append({"id": h["id"], "title": h.get("title") or "", "icon": h.get("icon") or "", "kind": h.get("kind"),
-                        "parent_id": h.get("parent_id"), "updated": h.get("updated"), "snippet": h.get("snippet") or "",
-                        "role": h.get("role") or "owner"})
+            e = {"id": h["id"], "title": h.get("title") or "", "icon": h.get("icon") or "", "kind": h.get("kind"),
+                 "parent_id": _parent_sichtbar(c, tok, owner, h.get("parent_id")), "updated": h.get("updated"),
+                 "snippet": h.get("snippet") or "", "role": h.get("role") or "owner"}
+            if "archived" in h:                         # nur wenn _note_search es liefert (3479)
+                e["archived"] = bool(h["archived"])
+            out.append(e)
             if len(out) >= limit:
                 break
     return 200, {"results": out}
@@ -367,8 +377,7 @@ def page_read(tok, nid, fmt="blocks"):
     out["updated_by"] = _who(d.get("updated_by"), tok.uid)
     if out["parent_id"] is not None:
         with _db() as c:
-            if not in_roots(c, tok, owner, out["parent_id"]):
-                out["parent_id"] = None             # Elternseite ausserhalb der freigegebenen Baeume: nicht einmal die ID
+            out["parent_id"] = _parent_sichtbar(c, tok, owner, out["parent_id"])   # ausserhalb der freigegebenen Baeume: nicht einmal die ID
     if d.get("schema") is not None:
         out["schema"] = schema_out(d["schema"])
     if d.get("props"):

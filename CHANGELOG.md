@@ -1205,6 +1205,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Satzende nicht mehr als Teil des Namens. „Design ändern“ ohne Namen und „Theme Song“/„Designer“ gehen an die KI statt
   „Dieses Design kenne ich nicht“. Englisch: „change theme“ und „theme song“ lösen den Schnellweg nicht mehr aus, ohne Verb
   zählen dort nur bekannte Namen („the Sayuri theme“).
+- **API-Suche (3479):** `GET /api/v1/search` (und MCP `search_pages`) gibt `parent_id` nur noch aus, wenn die Elternseite für den
+  Schlüssel lesbar ist (Seitenbeschränkung `roots`); sonst `null`, wie bei `get_page` (gleiche Hilfsfunktion). Schlüssel ohne
+  Beschränkung sehen `parent_id` wie bisher. Zusätzlich steht `archived` im Treffer, sobald die Suche es liefert (neues Feld;
+  die Apps nutzen `/api/notes/search` und sind nicht betroffen).
 - **Web-Lesezeichen: Logo wird erst beim Speichern hochgeladen (3402):** Bisher ging das gewählte Bild schon beim Auswählen
   auf den Server; „Abbrechen“, „Ersetzen“ oder „Entfernen“ ließen jede Datei unbenutzt im Konto zurück. Jetzt bleibt die Auswahl bis
   zum Speichern im Browser (Vorschau von dort), hochgeladen wird erst beim Speichern, und zwar genau einmal. Scheitert der Upload,
