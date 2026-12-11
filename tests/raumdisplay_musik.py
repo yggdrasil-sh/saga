@@ -701,7 +701,7 @@ def run():
     x1 = ha.musik_spielen(A, e_fremd, [{"was": "play", "uri": "library://album/1", "art": "album", "enqueue": "replace"}])
     x2 = ha.musik_spielen(A, e_ok, [{"was": "play", "uri": "frei gesagter Text", "art": "album", "enqueue": "replace"}])
     x3 = ha.musik_spielen(A, e_ok, [{"was": "play", "uri": "library://album/1", "art": "album", "enqueue": "replace; drop"}])
-    x4 = ha.musik_spielen(A, e_ok, [{"was": "play", "uri": "library://album/1", "art": "radio", "enqueue": "replace"}])
+    x4 = ha.musik_spielen(A, e_ok, [{"was": "play", "uri": "library://album/1", "art": "podcast", "enqueue": "replace"}])
     x5 = ha.musik_spielen(A, e_ok, [{"was": "shuffle", "an": True}])
     x6 = ha.musik_spielen(A, e_ok, [{"was": "dienst", "dienst": "media_player.turn_off"}])
     x7 = ha.musik_spielen(A, e_ok, [])
