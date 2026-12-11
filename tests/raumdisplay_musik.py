@@ -84,7 +84,7 @@ def st(eid, state="idle", bits=MA_BITS, **attr):
 
 
 STATES, CALLS = {}, []
-MODUS = {"tot": False, "artist_400": False, "such_tot": False, "leer": set(), "play_fehler": False, "such_langsam": 0.0, "play_weg": False}
+MODUS = {"tot": False, "artist_400": False, "such_tot": False, "leer": set(), "play_fehler": False, "such_langsam": 0.0, "play_weg": False, "play_status": 0, "leer_de": False}
 MA = {"media_player.kueche_ma", "media_player.kueche2_ma", "media_player.wohnzimmer_ma", "media_player.bad_ma", "media_player.schlaf_ma",
       "media_player.weg_ma", "media_player.alt_ma", "media_player.schlicht_ma"}
 BEREICHE = {"media_player.kueche_ma": "Küche", "media_player.kueche2_ma": "Küche", "media_player.wohnzimmer_ma": "Wohnzimmer",
@@ -245,11 +245,13 @@ class Fake(http.server.BaseHTTPRequestHandler):
                 if MODUS["play_weg"]:                   # Pruefung 3417: Anfrage angekommen, Verbindung ohne Antwort zu (HA koennte spielen)
                     self.close_connection = True
                     return
+                if MODUS["play_status"]:                # 3417: Reverse Proxy vor HA (502/503/504)
+                    return self._send(MODUS["play_status"], {"message": "Service Unavailable"})
                 if MODUS["play_fehler"]:                # HA meldet einen Fehler mit Text, den Saga nie vorlesen darf
                     return self._send(500, {"message": "Geheimer Fehlertext von MA"})
                 x = next((x for x in LIB if x["uri"] == d.get("media_id")), None)
                 if x and x["name"] in MODUS["leer"]:     # Music Assistant: Container ohne Titel
-                    return self._send(500, {"message": "There is nothing to play here."})
+                    return self._send(500, {"message": "Hier gibt es nichts abzuspielen." if MODUS["leer_de"] else "There is nothing to play here."})
                 return self._send(200, [])
             if dom == "media_player" and dienst == "shuffle_set":
                 return self._send(200, [])
@@ -626,6 +628,21 @@ def run():
     MODUS["play_weg"] = False
     ok("3417 play_media ohne Antwort (unbestaetigt): kein Ersatztreffer, genau ein Versuch", r["status"] == "fehler"
        and plays_namen(n0) == ["Metal"] and "Fehler gemeldet" not in r["satz"], (r, plays_namen(n0)))
+    for code in (502, 503, 504):
+        MODUS["play_status"] = code
+        r, n0 = lauf("kueche", anf("Metal"))
+        MODUS["play_status"] = 0
+        ok(f"3417 play_media: HTTP {code} vom Proxy -> genau ein Versuch, 'antwortet nicht'", r["status"] == "fehler"
+           and plays_namen(n0) == ["Metal"] and r["satz"] == "Home Assistant antwortet nicht.", (r, plays_namen(n0)))
+    MODUS["leer"] = {"Metal"}
+    MODUS["play_fehler"] = False
+    MODUS["leer"] = {"Totenstille"}
+    MODUS["leer_de"] = True
+    r, n0 = lauf("kueche", anf("Totenstille"))
+    MODUS["leer_de"] = False
+    ok("3417 deutscher MA-Text 'nichts abzuspielen' wird als leerer Treffer erkannt", r["status"] == "kein_treffer"
+       and r["satz"].startswith("Zu „Totenstille“ habe ich nichts Abspielbares gefunden."), r)
+    MODUS["leer"] = {"Metal"}
     # Pruefung 3417: reicht die Frist nicht mehr fuer einen weiteren Versuch, ehrliche Ansage nach dem ersten
     min_alt = mu.VERSUCH_MIN_S
     mu.VERSUCH_MIN_S = 1e6

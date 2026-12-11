@@ -513,6 +513,10 @@ def _json(z, methode, pfad, json_body=None, grenze=GROESSE, roh=False, cl=None, 
         raise HaFehler("anmeldung", st)
     if st == 404:
         raise HaFehler("nicht_gefunden", st)
+    if st in (502, 503, 504):
+        # 3417: Reverse Proxy vor HA (HA startet neu/ist aus/zu langsam) - wie Netzfehler/Zeitablauf: "antwortet nicht", nie wiederholen.
+        # 504 nach einem POST: der Aufruf kann in HA schon laufen -> "gesendet" (Aktion meldet dann unbestaetigt)
+        raise HaFehler("netz", st, info="gesendet" if st == 504 and methode == "POST" else None)
     if st != 200:
         ex = HaFehler("antwort", st)
         ex.text = b[:400] if isinstance(b, (bytes, bytearray)) else b""      # 3417: nur zum Erkennen bekannter Faelle, nie ausgeben/loggen
@@ -1706,7 +1710,7 @@ class SagaHa(raum_ki.HaBackend):
             r = {"ok": False, "grund": ex.grund, "erledigt": erledigt}
             if ex.grund == "antwort" and ex.status:        # 3417: HA hat geantwortet, aber mit einem Fehler (HTTP) - nicht "antwortet nicht"
                 r["http"] = ex.status
-                if b"nothing to play" in (ex.text or b"").lower():        # Music Assistant: Container ohne Titel
+                if any(x in (ex.text or b"").lower() for x in (b"nothing to play", b"nichts abzuspielen")):        # Music Assistant: Container ohne Titel
                     r["grund"] = "nichts_abspielbar"
             return r
 

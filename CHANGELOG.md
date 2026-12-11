@@ -1215,7 +1215,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   bleibt für Netzfehler und Zeitablauf. Der Fehlertext von HA wird nur zum Erkennen bekannter Fälle gelesen, nie vorgelesen oder
   geloggt. „Spiel X“: Ist der Treffer in Music Assistant leer (ein Künstler „Metal“ ohne Titel), probiert Saga den nächsten (höchstens
   drei Versuche, Playlist/Radio/Titel vor Künstler/Album, solange die Frist reicht) und sagt sonst „Zu „Metal“ habe ich nichts
-  Abspielbares gefunden“. Die Suche nimmt jetzt auch Radiosender mit (Music Assistant hat keinen Genre-Filter).
+  Abspielbares gefunden“. Die Suche nimmt jetzt auch Radiosender mit (Music Assistant hat keinen Genre-Filter). Antwortet ein Proxy vor HA mit 502/503/504, bleibt es bei „antwortet nicht“ (nie wiederholt; 504 nach dem Senden einer Aktion gilt als unbestätigt).
 - **Web-Lesezeichen: Logo wird erst beim Speichern hochgeladen (3402):** Bisher ging das gewählte Bild schon beim Auswählen
   auf den Server; „Abbrechen“, „Ersetzen“ oder „Entfernen“ ließen jede Datei unbenutzt im Konto zurück. Jetzt bleibt die Auswahl bis
   zum Speichern im Browser (Vorschau von dort), hochgeladen wird erst beim Speichern, und zwar genau einmal. Scheitert der Upload,

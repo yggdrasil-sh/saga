@@ -887,6 +887,16 @@ def teil_3080_frist(ha, did, a_licht):
        saetze[0] == "Ich habe es an Home Assistant geschickt, aber keine Bestätigung bekommen. Bitte schau nach, bevor du es "
        "noch einmal versuchst." and "Nicht wiederholen" in (saetze[1] or "") and n_post2 == 1, (saetze, n_post2))
     time.sleep(2.0)                                     # die Attrappe antwortet noch ins Leere
+    # 3417: Reverse Proxy vor HA (502/503/504) heisst "antwortet nicht" (nicht "hat einen Fehler gemeldet"); 504 nach dem POST = unbestaetigt
+    for code, soll in ((502, "netz"), (503, "netz"), (504, "unbestaetigt")):
+        MODUS["post_fehler"] = {"light.kueche": code}
+        n_ = len(CALLS)
+        r = ha.aktion(A, dict(a_licht))
+        MODUS["post_fehler"] = {}
+        ok(f"3417: HTTP {code} beim Schalten -> Grund {soll}, genau ein Dienstaufruf (keine Wiederholung)",
+           r == {"ok": False, "grund": soll} and len(services(n_)) == 1, (r, services(n_)))
+    ok("3417: 502 -> Satz 'antwortet nicht'", de(raum_ki.ha_fehlertext, "netz") == "Home Assistant antwortet nicht."
+       and de(raum_ki.ha_fehlertext, "antwort") == "Home Assistant hat einen Fehler gemeldet.")
 
 
 def licht_raum_3356():
