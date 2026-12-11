@@ -72,6 +72,12 @@ def urlget(u, method="GET"):
     return urllib.request.urlopen(urllib.request.Request(u, method=method, data=b"" if method == "POST" else None), timeout=10).read()
 
 
+def urlget_json(u, body):
+    import urllib.request
+    return urllib.request.urlopen(urllib.request.Request(u, method="POST", data=json.dumps(body).encode(),
+                                                         headers={"Content-Type": "application/json"}), timeout=10).read()
+
+
 def wcount():
     return json.loads(urlget(WURL + "/_count"))["n"]
 
@@ -894,11 +900,27 @@ def part_hinweis_3109(did, tok):
         wait()
         s6, d6, _ = hoeren(tok)
         ok(f"Antwort besteht nur aus dem Hinweis -> leerer Text ({s6}, {d6})", s6 == 200 and d6.get("text") == "", d6)
-        ok("nur_hinweis: echter Satz mit Woertern aus dem Hinweis bleibt",
-           not ai_stt.nur_hinweis("Setz Spülmittel auf die Einkaufsliste", "Spülmittel, Milch, Butter.")
-           and not ai_stt.nur_hinweis("Milch Butter", "Milch, Butter, Quark.")
-           and ai_stt.nur_hinweis("Milch, Butter, Quark", "Spülmittel, Milch, Butter, Quark, Brot.")
-           and not ai_stt.nur_hinweis("Butter, Milch, Quark", "Milch, Butter, Quark."))
+        hw_de, hw_en = raum_woerter.whisper_hinweis({}, "de", mit_listen=False), raum_woerter.whisper_hinweis({}, "en", mit_listen=False)
+        kurz = ("Milch, Butter, Quark.", "Nudeln, Kartoffeln, Zwiebeln, Karotten", "Zahnpasta, Duschgel, Shampoo")
+        ok("nur_hinweis: Folgeantworten (kurze Aufzaehlungen aus Hinweiswoertern) und echte Saetze bleiben Text; langes Echo leer",
+           not ai_stt.nur_hinweis("Milk, butter, eggs.", hw_en) and not any(ai_stt.nur_hinweis(x, hw_de) for x in kurz)
+           and not ai_stt.nur_hinweis("Setz Spülmittel auf die Einkaufsliste", hw_de)
+           and ai_stt.nur_hinweis(hw_de, hw_de) and ai_stt.nur_hinweis(" ".join(hw_de.split()[3:16]), hw_de)
+           and not ai_stt.nur_hinweis(" ".join(hw_de.split()[3:16][::-1]), hw_de)
+           and ai_stt.nur_hinweis(hw_en, hw_en), (hw_de, hw_en))
+        # Folgeantwort ueber beide Wege: Display (durchreichen) und Echo (aus_bytes) - Text bleibt
+        setstt(model="fake-text")
+        wait()
+        for satz, lang in (("Milch, Butter, Quark.", "de"), ("Nudeln, Kartoffeln, Zwiebeln, Karotten", "de"), ("Milk, butter, eggs.", "en")):
+            urlget_json(WURL + "/_text", {"text": satz})
+            s7, d7, _ = hoeren(tok, query="lang=" + lang)
+            p7 = wlast().get("prompt") or ""
+            st7, dd7 = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", lang, ai_stt.cfg(), tag=" test", prompt=p7))
+            ok(f"Folgeantwort '{satz}' ({lang}) bleibt Text: Display {s7} {d7.get('text')!r}, Echo {st7} {dd7.get('text')!r}",
+               s7 == 200 and d7.get("text") == satz and st7 == 200 and dd7.get("text") == satz and len(p7) > 50, (d7, dd7))
+        urlget_json(WURL + "/_text", {"text": hw_de})
+        st8, dd8 = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", "de", ai_stt.cfg(), tag=" test", prompt=hw_de))
+        ok(f"Echo-Weg: Antwort = ganzer Hinweis -> leerer Text ({st8}, {dd8})", st8 == 200 and dd8.get("text") == "", dd8)
         # Echo-Weg (aus_bytes) reicht prompt ebenso durch (im Prozess); Web-Diktat ohne Feld
         setstt()
         st, dd = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", "de", ai_stt.cfg(), tag=" test", prompt="Spülmittel, Milch."))

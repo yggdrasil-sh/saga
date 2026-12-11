@@ -51,6 +51,7 @@ MAX_SLACK = 0.5
 MAX_BYTES = 2 * 1024 * 1024                         # Koerper hoechstens 2 MiB
 BODY_LIMIT = MAX_BYTES + 4096                       # vorgeschaltete Grenze (app.py BodyLimit)
 TEXT_MAX = 1000                                     # Zeichen Text (sonst gekuerzt, cut)
+ECHO_MIN = 6                                        # Woerter: kuerzer ist eine Antwort, kein Echo des Hinweises (nur_hinweis)
 PROMPT_MAX = 600                                    # Zeichen Hinweis an den Dienst (3109; Whisper liest hoechstens 224 Token)
 RESP_MAX = 64 * 1024                                # Antwort des Dienstes hoechstens 64 KB
 RATE_H, RATE_D = 30, 120                            # Diktate je Person und Stunde / Tag
@@ -458,14 +459,16 @@ def clean_text(s):
 
 
 def nur_hinweis(text, prompt):
-    """3109: Whisper gibt bei Stille oder Rauschen gern den Hinweis selbst zurueck. Besteht der Text nur aus mindestens
-    drei aufeinanderfolgenden Woertern des Hinweises (in derselben Reihenfolge), gilt er als leer - ein echter Satz hat
-    Verben und Fuellwoerter, die im Hinweis nicht stehen."""
+    """3109: Whisper gibt bei Stille oder Rauschen gern den Hinweis selbst zurueck - dann einen LANGEN Teil davon (oft
+    alles). Der Text gilt als leer, wenn er ausschliesslich aus einem zusammenhaengenden Stueck des Hinweises besteht
+    (gleiche Woerter, gleiche Reihenfolge) und dieses Stueck mindestens ECHO_MIN Woerter bzw. ein Drittel des Hinweises
+    lang ist. Kurze Aufzaehlungen ("Milk, butter, eggs" als Antwort im Folgemodus) bleiben Text; ein kurzes Teil-Echo,
+    das durchrutscht, ist harmlos (ohne Verb kein Schnellweg-Satz)."""
     if not prompt or not text:
         return False
     w = lambda s: re.findall(r"[^\W_]+", s.casefold())  # noqa: E731
     t, p = w(text), w(prompt)
-    if len(t) < 3:
+    if len(t) < max(ECHO_MIN, -(-len(p) // 3)):
         return False
     return any(p[i:i + len(t)] == t for i in range(len(p) - len(t) + 1))
 
