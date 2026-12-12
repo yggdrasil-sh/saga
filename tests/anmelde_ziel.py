@@ -64,6 +64,16 @@ try:
     # Angemeldet: /login?next=... leitet direkt weiter, auch mit Query
     s, loc, _ = w.req("GET", "/login?next=" + urllib.parse.quote("/notes?settings=calendar", safe="/"))
     ok(f"mit Sitzung: /login?next=/notes?settings=calendar -> {loc}", s == 303 and loc == "/notes?settings=calendar")
+    # 3490: /raum/anruf ohne Sitzung -> 401-Seite mit Anmelde-Link; nach der Anmeldung zurueck auf /raum/anruf?d=<bid>
+    for v, want in [("/raum/anruf?d=" + "a" * 32, "/raum/anruf?d=" + "a" * 32), ("/raum/anruf?d=a/b", "/"), ("/raum/anrufx", "/")]:
+        ok(f"_next({v!r:.50}) -> {want}", _next(v) == want)
+    w4 = Client(B, HOST)
+    s, _, body = w4.req("GET", "/raum/anruf?d=" + "b" * 32)
+    m = re.search(r'id="ra-login" data-login="([^"]*)"', body or "")
+    lg = html.unescape(m.group(1)) if m else ""
+    s2, loc2, _ = w4.post("/login", {"username": "az-user", "password": PW}, src=lg) if lg else (None, None, None)
+    ok(f"/raum/anruf ohne Sitzung: 401 mit Anmelde-Link {lg} -> nach der Anmeldung {loc2}",
+       s == 401 and lg == "/login?next=/raum/anruf%3Fd%3D" + "b" * 32 and s2 == 303 and loc2 == "/raum/anruf?d=" + "b" * 32)
     # Abmelden mit Ziel samt Query: next bleibt eine Angabe (kein zusaetzlicher Parameter)
     w2 = Client(B, HOST)
     s, loc, _ = w2.req("GET", "/logout?next=" + urllib.parse.quote("/notes?a=1&b=2", safe=""))
