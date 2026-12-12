@@ -65,6 +65,10 @@ async function fire(p) {
   await fire(p2); ok(!(await menuHas(p2)), 'display-mode standalone: kein Eintrag');
   await p.goto(BASE + '/notes'); await wait(800);
   await p.evaluate(() => document.body.classList.add('embed')); await fire(p); ok(!(await menuHas(p)), 'Einbettung (body.embed): kein Eintrag');
+  // Huelle (HK.host.kind), auch wenn sie sich erst NACH dem Ereignis meldet: geprueft wird beim Oeffnen des Menues
+  await p.goto(BASE + '/notes'); await wait(800);
+  await fire(p); ok(await menuHas(p), 'Huelle: vor der Meldung der Huelle Eintrag da');
+  await p.evaluate(() => { HK.host.kind = 'tauri'; }); ok(!(await menuHas(p)), 'Huelle meldet sich nach dem Ereignis (HK.host.kind): kein Eintrag');
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
   await b.close();
 
