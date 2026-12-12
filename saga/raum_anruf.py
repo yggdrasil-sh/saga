@@ -358,11 +358,13 @@ def bestaetigen(uid, bid, b, ip):
     return 200, {"ok": True, "display": {"id": r[2], "name": raum.anzeigename(r[7], r[8]), "raum": r[8]}}
 
 
-def _owner(request):
+def _owner(request, mfa_pruefen=True):
+    """Sitzung + X-Saga. mfa_pruefen nur beim Bestaetigen (wie POST /api/settings/raum/koppeln): GET-Routen sperrt bei
+    fehlendem zweiten Faktor allein die strenge Sperre (mfa_gate, Schalter mfa_strict) - tests/zweifaktor_sperre.py."""
     uid = _api_guard(request)
     if not uid:
         return None, _err(401, "unauthorized", "unauthorized")
-    if mfa.setup_needed(uid):
+    if mfa_pruefen and mfa.setup_needed(uid):
         from saga import mfa_gate
         return None, mfa_gate.block_json()
     return uid, None
@@ -371,7 +373,7 @@ def _owner(request):
 @router.get("/api/settings/raum/anruf/bestaetigung/{bid}")
 async def api_ansehen(bid: str, request: Request):
     """Besitzer: Bestaetigungsdaten {bid, display, id, sign_pub, enc_pub, tag, ident_pub, ablauf}; fremde/unbekannte bid 404."""
-    uid, err = _owner(request)
+    uid, err = _owner(request, mfa_pruefen=False)
     if err:
         return err
     st, d = await run_in_threadpool(ansehen, uid, bid, mfa.ip_of(request))

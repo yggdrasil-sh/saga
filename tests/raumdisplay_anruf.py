@@ -454,6 +454,31 @@ def run():
     ok("kein chat_call/chat_device in Migration 58 (Paket 4)", "chat_call" not in mig and "chat_device" not in mig)
 
 
+def mfa_noetig():
+    """Richtlinie verlangt einen zweiten Faktor, strenge Sperre aus: Ansehen (GET) bleibt offen wie jede GET-Route
+    (zweifaktor_sperre.py), Bestaetigen (POST) -> 403 mfa_setup_required wie POST /api/settings/raum/koppeln, nichts verbraucht."""
+    from saga import raum
+    snap_mfa = dict(auth.settings(fresh=True).get("mfa") or {})
+    ia = Ident(A)
+    dm, tm = raum.anlegen(A, "Zweiter Faktor")
+    gm = Geraet(A)
+    s, d, _ = call("POST", "/api/raum/v1/anruf/schluessel", tm, gm.body())
+    bid = d.get("bid")
+    try:
+        auth.save_setting("mfa", {"require": "all", "oidc_mfa": False, "oidc_acr": ""})
+        time.sleep(5.6)
+        s, d, _ = call("GET", f"/api/settings/raum/anruf/bestaetigung/{bid}", A)
+        ok(f"2FA verlangt (Schalter aus): Ansehen bleibt offen ({s})", s == 200 and d.get("bid") == bid, d)
+        s, d, _ = call("POST", f"/api/settings/raum/anruf/bestaetigung/{bid}", A, ia.post(gm))
+        ok(f"2FA verlangt (Schalter aus): Bestaetigen -> 403 mfa_setup_required ({s}, {code(d)})", s == 403
+           and code(d) == "mfa_setup_required" and db1("SELECT state FROM raum_anruf_bestaetigung WHERE id=?", (bid,))[0] == "offen", d)
+    finally:
+        auth.save_setting("mfa", snap_mfa or {"require": "none", "oidc_mfa": False, "oidc_acr": ""})
+        time.sleep(5.6)
+    s, d, _ = call("POST", f"/api/settings/raum/anruf/bestaetigung/{bid}", A, ia.post(gm))
+    ok(f"Richtlinie wieder aus: dieselbe Bestaetigung geht ({s})", s == 200, d)
+
+
 def main():
     cleanup()
     snap_raum = dict(auth.settings(fresh=True).get("raum") or {})
@@ -466,6 +491,7 @@ def main():
     try:
         vektoren()
         run()
+        mfa_noetig()
     finally:
         cleanup()
         auth.save_setting("raum", snap_raum or dict(auth.DEFAULTS["raum"]), clear=() if snap_raum.get("api_key") else ("api_key",))
