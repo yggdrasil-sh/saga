@@ -259,6 +259,7 @@
  "Allgemein": "General",
  "Als Admin löschst du die Nachricht von {name} für alle. Im Chat bleibt der Hinweis „Von einem Admin gelöscht“.": "As an admin you delete {name}'s message for everyone. The chat keeps the note “Deleted by an admin”.",
  "Als alt gilt: älter als {v}.": "Counted as old: older than {v}.",
+ "Als App installieren": "Install as app",
  "Als Aufgabe anlegen": "Create a task instead",
  "Als Aufgabe speichern": "Save as task",
  "Als Aufgabenquelle verwenden": "Use as task source",

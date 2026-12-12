@@ -12,6 +12,23 @@
   // UX-40: Sprache als Untermenue (Liste aus /api/account, beim ersten Oeffnen geholt), Tastenkuerzel, Admin-Bereich (nur
   // Admins: data-admin = ADMIN_URL). Darstellung (Hell/Dunkel) siehe themeItem.
   var acct = null;
+  // 3496: "Als App installieren" (Chromium/Brave/Edge: beforeinstallprompt). Das Ereignis kommt nur, wenn der Browser die
+  // Seite fuer installierbar haelt - nur dann gibt es den Eintrag; nach der Installation, in der installierten App und in
+  // Huellen/Einbettungen nicht. Firefox/Safari kennen das Ereignis nicht: dort bewusst kein Eintrag (kein Hinweistext, der
+  // je nach Version und System falsch waere).
+  var installEv = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEv = e; });
+  window.addEventListener('appinstalled', function () { installEv = null; });
+  function canInstall() {
+    if (!installEv || document.body.classList.contains('embed') || (HK.host && HK.host.kind)) return false;
+    try { if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) return false; } catch (e) { /* egal */ }
+    return !(window.navigator && window.navigator.standalone);
+  }
+  function installApp() {
+    var ev = installEv; installEv = null;                // prompt() geht nur einmal je Ereignis
+    if (!ev) return;
+    try { ev.prompt(); } catch (e) { /* Ereignis verbraucht */ }
+  }
   function langSub(m) {
     function fill(a) {
       m.textContent = '';
@@ -45,6 +62,7 @@
       m.appendChild(themeItem());                     // Hell/Dunkel (Design-Runde 3)
       if (window.HKShortcuts) m.appendChild(HK.menuItem(T('Tastenkürzel'), function () { HKShortcuts.open({ back: btn }); },
         { ic: 'keyboard', hint: (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : T('Strg') + '+') + '/' }));
+      if (canInstall()) m.appendChild(HK.menuItem(T('Als App installieren'), installApp, { ic: 'download' }));
       if (btn.dataset.admin) m.appendChild(HK.menuItem(T('Admin-Bereich') + ' ↗', function () { window.open(btn.dataset.admin, '_blank', 'noopener'); }, { ic: 'shield' }));
       if (H.has('settings')) m.appendChild(HK.menuItem(T('App-Einstellungen'), function () { toApp({ action: 'settings' }); }, { ic: 'smartphone' }));
       m.appendChild(el('div', 'menu-sep'));

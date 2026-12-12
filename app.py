@@ -364,8 +364,15 @@ def i18n_js(lang: str, v: str = ""):
 @app.get("/manifest.webmanifest")
 def manifest():
     t = title()
+    # 3496: Kurzname unter dem Symbol: "Saga", solange der Titel nur eine Saga-Bezeichnung ist (Standard oder
+    # "Saga - Notes"); bei einem eigenen Titel (z. B. "Notizen") der Titel, auf 12 Zeichen gekuerzt
+    t = t.strip()
+    k = t[:12]
+    if len(t) > 12 and t[12] != " " and " " in k:
+        k = k[:k.rindex(" ")]                    # lieber am Wortende kuerzen
+    short = "Saga" if "saga" in t.lower() else (k.rstrip() or "Saga")
     return JSONResponse({
-        "name": t, "short_name": t, "start_url": "/", "scope": "/",
+        "name": t or "Saga", "short_name": short, "start_url": "/", "scope": "/",
         "display": "standalone", "background_color": "#0f141c", "theme_color": "#0f141c",
         "icons": [
             {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},

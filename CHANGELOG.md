@@ -31,6 +31,14 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `POST /api/raum/v1/hallo` meldet zusätzlich `uid` (Konto-Kennung, für Tag und Zertifikat des Displays; ältere Displays
   ignorieren das Feld). Die Seite `/raum/anruf` leitet nie mit 303 weiter, damit das Geheimnis nicht auf die Zielseite wandert.
   Test: `tests/raumdisplay_anruf.py`, `tests/browser_raum_anruf.py`.
+- **Saga als Web-App installieren (3496):** Chromium, Brave und Edge bieten „Saga installieren“ jetzt auf allen Seiten an.
+  Ursache: `/notes`, `/chats` und `/security` verlinkten das Manifest nicht (Chromium meldete dort `no-manifest`);
+  Heute, Dashboard und Anmeldung waren schon installierbar. Neu im Benutzermenü: **„Als App installieren“** – nur sichtbar,
+  wenn der Browser das Installieren anbietet (Ereignis `beforeinstallprompt`), nicht mehr nach der Installation, nicht in
+  der installierten App und nicht in Hüllen oder Einbettungen. Firefox und Safari haben dafür keinen Eintrag. Der
+  Kurzname unter dem Symbol (`short_name`) ist „Saga“, solange der Titel der Instanz „Saga“ enthält; bei einem eigenen
+  Titel (z. B. „Notizen“) der Titel, auf 12 Zeichen gekürzt. `name` bleibt der Titel; die App-Identität (kein `id`),
+  Teilen-Ziel und Service Worker sind unverändert. Tests: `tests/pwa_manifest.py`, `tests/browser_pwa_installieren.js`.
 - **Suche nach Seiten-ID (3158):** `id:3156` (und `#3156`) findet genau die Seite bzw. den Datenbank-Eintrag mit dieser ID,
   keine Volltextsuche nach der Zahl. Gilt mit denselben Rechten wie das Öffnen der Seite: fremde, gelöschte und nicht
   vorhandene IDs ergeben dieselbe leere Antwort; eigene archivierte Seiten kommen in `/api/notes/search` mit `archived: true` (Web: „Archiviert“).

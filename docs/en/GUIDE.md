@@ -1823,6 +1823,15 @@ top left. `/` opens the block menu as a sheet from the bottom – tap an entry, 
 
 <img src="../screenshots/handy.png" width="320" alt="Saga on a phone">
 
+### Installing as an app on a computer
+
+In Chrome, Chromium, Brave and Edge, Saga can be installed like an app: its own window without an address bar and its
+own icon in the app launcher. The **user menu** (your name, top right) has **"Install as app"** for this. The entry only
+appears while the browser offers installing and disappears afterwards. Alternatively the browser offers it in the address bar
+or its menu. The installed app is the same web interface (calls, share target and notifications as in the browser). The
+name under the icon is "Saga", or the instance title if the admin set a custom one (at most 12 characters). Firefox and
+Safari on a computer cannot install Saga as an app; on a phone use "Add to Home Screen".
+
 ## 10. Web search (optional)
 
 The search field can also search the web – through your own SearXNG instance that only Saga can reach:

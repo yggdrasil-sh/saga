@@ -2196,6 +2196,16 @@ weitertippen (filtert) und `Enter`. Reiterleisten (Einstellungen, Admin-Bereich)
 
 <img src="screenshots/handy.png" width="320" alt="Saga auf dem Handy">
 
+### Als App auf dem Computer installieren
+
+In Chrome, Chromium, Brave und Edge lässt sich Saga wie eine App installieren: eigenes Fenster ohne Adressleiste, eigenes
+Symbol in der App-Übersicht. Im **Benutzermenü** (Name oben rechts) steht dafür **„Als App installieren“** – der Eintrag
+erscheint nur, wenn der Browser das Installieren anbietet, und verschwindet danach. Alternativ bietet der Browser es in der
+Adressleiste oder im Browser-Menü an. Die installierte App ist dieselbe Web-Oberfläche (Anrufe, Teilen-Ziel und
+Mitteilungen wie im Browser). Der Name unter dem Symbol ist „Saga“, bei einem eigenen Titel der Instanz dieser Titel
+(höchstens 12 Zeichen). Firefox und Safari am Computer können Saga nicht als App installieren; auf dem Handy: „Zum
+Home-Bildschirm“.
+
 ## 10. Websuche (optional)
 
 Das Suchfeld kann zusätzlich im Web suchen – über eine eigene SearXNG-Instanz, die nur Saga erreicht:
