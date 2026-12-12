@@ -2018,6 +2018,25 @@ CREATE TABLE IF NOT EXISTS mem_archiv_weg (
     uid TEXT NOT NULL, paar_hash TEXT NOT NULL, angelegt DOUBLE PRECISION NOT NULL, PRIMARY KEY (uid, paar_hash));
 SELECT 1 FROM mem_archiv_sitzung, mem_archiv, mem_archiv_sperre, mem_archiv_weg LIMIT 0;
 """,
+    # 3490 (Raumdisplay als Anruf-Geraet, saga/raum_anruf.py, Stufe 1 Paket 1): raum_anruf_geraet = Anruf-Schluessel eines
+    # Displays (eigene Domaene saga-raum/v1/anruf-geraet, nie ein chat_device); cert/ident_pub = Zertifikat des Besitzers
+    # (gilt nur gegen die aktuelle Chat-Identitaet), caps = Faehigkeiten des Displays (JSON, z. B. mikro_aus).
+    # raum_anruf_bestaetigung = offene Bestaetigungen (10 min). Ohne Fremdschluessel wie echo_geraet (Rueckweg mit aelterem
+    # Backup; Aufraeumen ueber die Hooks von saga/raum.py, USER_TABLES und die Anmeldung). Nur neue Tabellen, beliebig oft
+    # ausfuehrbar; Rueckweg: Backup vor-schema-58 oder DROP der beiden Tabellen + schema_version 58.
+    58: """
+CREATE TABLE IF NOT EXISTS raum_anruf_geraet (
+    raum_device_id BIGINT PRIMARY KEY, uid TEXT NOT NULL, device TEXT NOT NULL UNIQUE, sign_pub TEXT NOT NULL,
+    enc_pub TEXT NOT NULL, disp_tag TEXT NOT NULL, cert TEXT, ident_pub TEXT, caps JSONB NOT NULL DEFAULT '{}',
+    created DOUBLE PRECISION NOT NULL, confirmed DOUBLE PRECISION);
+CREATE INDEX IF NOT EXISTS raum_anruf_geraet_uid ON raum_anruf_geraet (uid);
+CREATE TABLE IF NOT EXISTS raum_anruf_bestaetigung (
+    id TEXT PRIMARY KEY, raum_device_id BIGINT NOT NULL, uid TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL,
+    state TEXT NOT NULL DEFAULT 'offen', cert TEXT, mac TEXT, CHECK (state IN ('offen', 'bestaetigt', 'abgeholt')));
+CREATE INDEX IF NOT EXISTS raum_anruf_bestaetigung_geraet ON raum_anruf_bestaetigung (raum_device_id);
+CREATE INDEX IF NOT EXISTS raum_anruf_bestaetigung_uid ON raum_anruf_bestaetigung (uid);
+SELECT 1 FROM raum_anruf_geraet, raum_anruf_bestaetigung LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

@@ -32,7 +32,9 @@ def q(sql, args=(), url=None):
 def state():
     """Vergleichbarer Stand: Probe-Tabelle, Seiten, abgeleitete Daten"""
     return (q("SELECT id, txt FROM sich_probe ORDER BY id"), q("SELECT id, uid, title, body FROM note ORDER BY id"),
-            q("SELECT note_id, search FROM note_derived ORDER BY note_id") if q("SELECT to_regclass('public.note_derived')")[0][0] else None)
+            q("SELECT note_id, search FROM note_derived ORDER BY note_id") if q("SELECT to_regclass('public.note_derived')")[0][0] else None,
+            q("SELECT raum_device_id, uid, device, sign_pub, cert, ident_pub, caps FROM raum_anruf_geraet ORDER BY raum_device_id"),
+            q("SELECT id, raum_device_id, uid, state, cert, mac FROM raum_anruf_bestaetigung ORDER BY id"))
 
 
 made = []
@@ -57,7 +59,12 @@ try:
           (i, f"Seite {i}", f"Text {i} [[{i + 1}]]"))
         q("INSERT INTO note_derived (note_id, search) VALUES (%s, %s)", (i, f"seite {i}"))
         q("INSERT INTO note_link (src, dst) VALUES (%s, %s)", (i, i + 1))
+    # 3490: Anruf-Identitaet der Raumdisplays (Migration 58) laeuft im Backup mit und kommt unveraendert zurueck
+    q("INSERT INTO raum_anruf_geraet (raum_device_id, uid, device, sign_pub, enc_pub, disp_tag, cert, ident_pub, caps, created, confirmed) "
+      "VALUES (7, 'sich-a', %s, 'sp', 'ep', 'tag', 'cert', 'idp', '{\"mikro_aus\": true}', 1, 2)", ("ab" * 16,))
+    q("INSERT INTO raum_anruf_bestaetigung (id, raum_device_id, uid, expires, state, cert, mac) VALUES (%s, 7, 'sich-a', 9, 'bestaetigt', 'c', 'm')", ("cd" * 16,))
     before = state()
+    ok("Anruf-Zeilen im Stand vor dem Backup", len(before[3]) == 1 and len(before[4]) == 1)
 
     p = db.backup("sicherung-test")
     made.append(p)
@@ -71,9 +78,11 @@ try:
     q("INSERT INTO note (id, uid, title, created, updated) VALUES (9, 'sich-a', 'neu', 1, 1)")
     q("INSERT INTO note_derived (note_id, search) VALUES (9, 'neu')")
     q("DROP TABLE sich_probe")
+    q("DELETE FROM raum_anruf_geraet")
+    q("UPDATE raum_anruf_bestaetigung SET state='abgeholt', cert=NULL, mac=NULL")
     db.restore(p)
     ok("Zurueckspielen (pg_restore 17 gegen diesen Server)", True)
-    ok("Daten wieder wie beim Backup (Seiten, abgeleitete Daten, Verweise)", state() == before
+    ok("Daten wieder wie beim Backup (Seiten, abgeleitete Daten, Verweise, Anruf-Zeilen)", state() == before
        and q("SELECT count(*) FROM note_link")[0][0] == 3)
     ok("Steuerzeilen-aehnliche Inhalte unveraendert", q("SELECT txt FROM sich_probe ORDER BY id") == [(t,) for t in TRICKY]
        and q("SELECT txt FROM sich_eine ORDER BY txt") == [("COMMIT;",), ("SET transaction_timeout = 0;",)]

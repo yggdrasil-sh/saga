@@ -29,6 +29,7 @@ from saga import app_api, app_login, bookorbit, bookorbit_pages, calendars, comm
 from saga import ai, ai_chat, avatars, calls, chat, chat_files, federation, horn, horn_ops, i18n, live, mfa, notify, push, push_stream
 from saga import mfa_gate                   # 2777: strenge 2FA-Sperre (Erlaubnisliste) als Abhaengigkeit jeder Route
 from saga import raum                       # 2956: Raumdisplay (sgr_) - zentrale Sperre ausserhalb /api/raum/v1/
+from saga import raum_anruf                # 3490: Anruf-Identitaet des Displays (Schluessel, Bestaetigung)
 from saga import raum_koppeln               # 2957: Raumdisplay koppeln (QR mit Vergleichssymbolen)
 from saga import raum_daten                # 2959: Raumdisplay - Zustand, Listen, Kalender, Rueckgaengig, Freigaben
 from saga import raum_hoeren                # 2972: Raumdisplay - Spracherkennung ueber Saga (Rueckfall, Standard aus)
@@ -470,4 +471,5 @@ app.include_router(raum_bibliothek.router)   # 3192: /api/raum/v1/medien/{id}/bi
 app.include_router(raum_bruecke.router)      # 3128: /api/v1/raum/displays[/{id}/befehl], /api/raum/v1/medien/befehle|meldung|strom/{id}
 app.include_router(echo_geraete.router)      # 3255: /api/settings/echo[/freigeben|/{id}[/koppeln|/config|/sendspin/token]]
 app.include_router(echo_ton.router)          # 3257: /api/echo/v1/ton/<einmal>.wav (Antwort-Ton fuer den Controller)
+app.include_router(raum_anruf.router)        # 3490: /api/raum/v1/anruf/{schluessel,bestaetigung/<bid>}, /api/settings/raum/anruf/bestaetigung/<bid>
 app.include_router(raum_stimme.router)       # 3172: /api/raum/v1/stimme, /api/settings/raum/stimme, /api/settings/raum/{id}/stimme

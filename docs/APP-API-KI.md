@@ -1577,6 +1577,50 @@ Display-Einstellungen (`duck`), ein Neustart von Saga stellt sie beim Start zur�
 pausieren), Besitzer `GET/PUT /api/settings/raum/{id}/ducking` bzw. `…/ducking_pause`; sind beide aus, antwortet `POST /ducking` mit
 `aktiv: false`. Das Display ruft für die spätere lokale Wiedergabe den Haken `Sprachkette.lokales_ducking(an)`.
 
+### 15.7e Raumdisplay – Anruf-Identität (3490, Stufe 1 Paket 1: Schlüssel und Bestätigung, noch keine Anrufe)
+
+Das Display wird **nie** Chat-Gerät. Es hat eigene Schlüssel (Ed25519 zum Signieren, X25519 zum Versiegeln) und eine
+Anruf-Kennung `id` (32 Hex, klein) unter der Domäne `saga-raum/v1/anruf-geraet` (Tabelle `raum_anruf_geraet`, Migration 58).
+Ein Chat-Gerät des Besitzers (mit dem Identitätsschlüssel `ident_sk`) bestätigt sie mit einem Zertifikat. Der Server vermittelt nur.
+Alle Antworten `Cache-Control: no-store`. Binärwerte in JSON: Base64 mit Auffüllung.
+
+Kodierung (`lp` = Längenpräfix wie `saga-chat/v1`, 4 Byte Big-Endian je Feld; Testvektoren `tests/vectors/raum_anruf.json`,
+Gegenprobe `tools/raum_anruf_vectors.py check` und `node tools/raum_anruf_vectors.mjs`):
+
+| Wert | Bildung |
+|---|---|
+| `cert` | Ed25519 mit `ident_sk` über `lp("saga-raum/v1/anruf-geraet", uid, id, enc_pub, sign_pub)` (`id` als Text, Schlüssel roh, 64 Byte) |
+| `tag` | `HMAC-SHA256(s, lp("disp", uid, id, sign_pub, enc_pub))`, `s` = 16 Zufallsbyte, bleibt auf dem Display |
+| `mac` | `HMAC-SHA256(s, lp("owner", ident_pub, cert))` |
+
+Ablauf: Das Display meldet die Schlüssel an und zeigt den QR-Code `<BASE_URL>/raum/anruf?d=<bid>#s=<s>` (das Fragment erreicht
+den Server nie); der Browser des Besitzers prüft `tag` mit `s`, signiert `cert` und sendet `cert`, `ident_pub`, `mac`; das Display
+holt beides, prüft `mac` mit `s` und pinnt `ident_pub`. Die Weboberfläche dazu (`/raum/anruf`) kommt mit Paket 2.
+
+Display (nur `sgr_`, wie die übrigen `/api/raum/v1/`-Routen; gesperrt → 403 `raum_gesperrt`):
+- `POST /api/raum/v1/anruf/schluessel` `{id, sign_pub, enc_pub, tag, caps?}` → `{bestaetigt, bid, ablauf?}`. `caps` = Fähigkeiten
+  (bool: `mikro_aus`, `ton`, `frames`; anderes fällt weg), jede Anmeldung ersetzt sie. Gleiche Schlüssel und gültiges Zertifikat:
+  `{bestaetigt: true, bid: null}` (`tag` darf fehlen). Sonst neue Bestätigung (`bid`, 10 min, eine offene je Display, die alte
+  entfällt); andere Schlüssel verwerfen das Zertifikat. Fehler: 400 `raum_anfrage_ungueltig`, 409 `raum_anruf_kennung_belegt`
+  (Kennung gehört einem anderen Display), 429 `raum_zu_viele` (10 Anmeldungen je Display in 10 min, `Retry-After`).
+  `bestaetigt` ist `false`, sobald sich die Chat-Identität des Kontos geändert hat („Neu beginnen“).
+- `GET /api/raum/v1/anruf/bestaetigung/{bid}` → `{status: "wartet"}` | `{status: "bestaetigt", id, cert, ident_pub, mac}` (genau
+  einmal, danach steht nichts mehr in der Tabelle) | `{status: "abgeholt"}` | 410 `{status: "abgelaufen"}` (Ablauf oder
+  Identitätswechsel dazwischen). Fremde oder unbekannte `bid` (auch eines anderen Displays desselben Kontos) → 404.
+
+Besitzer (Sitzung + `X-Saga`, `sgr_` → 403 `raum_scope`):
+- `GET /api/settings/raum/anruf/bestaetigung/{bid}` → `{bid, display: {id, name, raum}, id, sign_pub, enc_pub, tag, ident_pub, ablauf, uid}`.
+  Nur der Besitzer des Displays, sonst 404; 409 `raum_bestaetigung_benutzt`, 410 `raum_bestaetigung_abgelaufen`,
+  409 `raum_keine_identitaet` (Chats noch nicht eingerichtet).
+- `POST` dieselbe Adresse `{cert, ident_pub, mac}` → `{ok, display}`. Der Server prüft Besitz, `ident_pub` = aktuelle Chat-Identität
+  des Kontos (sonst 409 `raum_identitaet`) und die Signatur von `cert` (sonst 400 `raum_signatur`); einmalig (409). Das schützt den
+  Server nicht gegen sich selbst (er kennt `s` nicht), verhindert aber Müll. Fehlversuche zählen (`auth.too_many`, Bereich
+  `raum_anruf`, 429).
+
+Aufräumen: Entkoppeln (Besitzer oder Display selbst) und Konto löschen entfernen die Zeilen; Sperren lässt sie stehen. Interne
+Haken für Paket 4: `raum_anruf.on_geraet_weg(fn(uid, raum_device_id|None, grund))` (`entkoppelt`, `konto`, `erneuert`) und
+`raum_anruf.bestaetigte(uid)` (gültige Zertifikate gegen die aktuelle Identität). Ältere Displays ohne diese Routen ändern sich nicht.
+
 ### 15.8 Admin und Betrieb (Kurzfassung)
 
 Admin › KI-Assistent › „Diktat“ (Einstellung `ai_stt`, JSON `GET/PUT /api/ai/stt`, `POST /api/ai/stt/test` auf dem

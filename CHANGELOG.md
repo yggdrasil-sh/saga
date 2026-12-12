@@ -20,6 +20,12 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Raumdisplay als Anruf-Gerät, Vorarbeit (3490):** Der Server kennt jetzt die Anruf-Identität eines Raumdisplays: eigene
+  Schlüssel (nie ein Chat-Gerät), Bestätigung durch ein Chat-Gerät des Besitzers (Zertifikat mit dem Identitätsschlüssel),
+  Schema 58 (nur neue Tabellen). Routen `/api/raum/v1/anruf/{schluessel,bestaetigung/<bid>}` und
+  `/api/settings/raum/anruf/bestaetigung/<bid>`, Aufräumen bei Entkoppeln und Konto löschen, Testvektoren
+  `tests/vectors/raum_anruf.json`. Noch keine Anrufe und keine Oberfläche; ältere Displays und Apps merken nichts.
+  Test: `tests/raumdisplay_anruf.py`.
 - **Suche nach Seiten-ID (3158):** `id:3156` (und `#3156`) findet genau die Seite bzw. den Datenbank-Eintrag mit dieser ID,
   keine Volltextsuche nach der Zahl. Gilt mit denselben Rechten wie das Öffnen der Seite: fremde, gelöschte und nicht
   vorhandene IDs ergeben dieselbe leere Antwort; eigene archivierte Seiten kommen in `/api/notes/search` mit `archived: true` (Web: „Archiviert“).
