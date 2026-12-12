@@ -49,7 +49,7 @@ import time
 import urllib.parse
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 import auth
@@ -427,11 +427,15 @@ def anruf_page(request: Request, d: str = ""):
     """QR-Code des Displays <BASE_URL>/raum/anruf?d=<bid>#s=<s>. Der Server sieht nur bid (kein Geheimnis); die Pruefung mit s und
     das Signieren laufen im Browser (static/raum_anruf.js). Nicht angemeldet: kleine Seite, die s in diesem Tab merkt und zur
     Anmeldung fuehrt (das Fragment ginge beim Anmelden sonst verloren)."""
-    if not _BID.fullmatch(d or ""):
-        return _page(request, 400, mode="error", msg=t("Dieser Link ist ungültig. Am Display den QR-Code noch einmal scannen."))
     uid = _session_user(request)
+    gut = bool(_BID.fullmatch(d or ""))
     if not uid:
-        return _page(request, mode="login", nxt=urllib.parse.quote(f"/raum/anruf?d={d}", safe="/"))
+        if not gut:
+            return RedirectResponse("/login", status_code=303, headers=_NOSTORE)
+        # 401 mit kleiner Seite statt Weiterleitung: nur so kann das Skript s aus dem Fragment in diesem Tab merken
+        return _page(request, 401, mode="login", nxt=urllib.parse.quote(f"/raum/anruf?d={d}", safe="/"))
+    if not gut:
+        return _page(request, 400, mode="error", msg=t("Dieser Link ist ungültig. Am Display den QR-Code noch einmal scannen."))
     if (go := mfa.setup_redirect(request, uid)) is not None:
         return go
     if not raum.darf_koppeln(uid):
