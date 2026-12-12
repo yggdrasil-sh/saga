@@ -373,7 +373,7 @@ def status_flow(x):
        ("rk-a", "Kueche Nord", "EG", b64(x.pub)) and dv[0][5] == hashlib.sha256(tok.encode()).hexdigest() and dv[0][6] == "0.1-rk"
        and tok not in flat and tok[4:] not in flat and str(dv[0][0]) in flat, (dv, row))
     s, d = hallo(tok)
-    ok(f"Token geht: hallo -> 200 ({s}, {d})", s == 200 and d == {"name": "Kueche Nord", "raum": "EG", "besitzer_name": "Raum Koppel A"}, d)
+    ok(f"Token geht: hallo -> 200 ({s}, {d})", s == 200 and d == {"name": "Kueche Nord", "raum": "EG", "besitzer_name": "Raum Koppel A", "uid": "rk-a"}, d)
     return tok, dv[0][0]
 
 
@@ -392,7 +392,7 @@ def name_raum():
             r = c.execute("SELECT name, raum FROM raum_device WHERE token_hash=?", (hashlib.sha256(tok.encode()).hexdigest(),)).fetchone()
         ok(f"... gespeichert wird {erw_db!r} (kein leerer Name) ({r})", r and r[0] == erw_db and r[1] == rm, r)
         s, d = hallo(tok)
-        ok(f"... hallo: gleiche Anzeige ({d})", s == 200 and d == {"name": erw_zeigen, "raum": rm, "besitzer_name": "Raum Koppel A"}, d)
+        ok(f"... hallo: gleiche Anzeige ({d})", s == 200 and d == {"name": erw_zeigen, "raum": rm, "besitzer_name": "Raum Koppel A", "uid": "rk-a"}, d)
 
 
 def parallel():

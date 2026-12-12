@@ -475,13 +475,13 @@ def wachwoerter():
        and z.get("wake_word") == "", (d, z.get("wake_word")))
     s, d, _ = call("POST", "/api/raum/v1/hallo", tok, {"app_version": "0.9.0"})
     ok(f"3188 hallo ohne Felder (alte App): 200, nichts gespeichert ({s})", s == 200 and "wach" not in einst_of(did)
-       and set(d) == {"name", "raum", "besitzer_name"}, (d, einst_of(did)))
+       and set(d) == {"name", "raum", "besitzer_name", "uid"}, (d, einst_of(did)))
     call("PUT", f"/api/settings/raum/{did}/sprache", A, {"wake_word": "Hey Saga"})
     call("PUT", f"/api/settings/raum/{did}/assistent", A, {"name": "Wachname"})
     s, d, _ = call("POST", "/api/raum/v1/hallo", tok, {"app_version": "0.9.1", "wachwoerter": jarvis, "wachwort": "hey_jarvis"})
     e = einst_of(did)
     ok(f"3188 hallo mit Modellen: 200, gespeichert, Antwort unveraendert, andere Schluessel bleiben ({s}, {e.get('wach')})",
-       s == 200 and set(d) == {"name", "raum", "besitzer_name"} and e.get("wach") == {"modelle": jarvis, "aktiv": "hey_jarvis"}
+       s == 200 and set(d) == {"name", "raum", "besitzer_name", "uid"} and e.get("wach") == {"modelle": jarvis, "aktiv": "hey_jarvis"}
        and e.get("wake_word") == "Hey Saga" and e.get("assistent") == "Wachname", e)
     s, d, _ = call("GET", f"/api/settings/raum/{did}/sprache", A)
     s2, z, _ = call("GET", "/api/raum/v1/zustand", tok)

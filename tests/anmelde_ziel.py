@@ -74,6 +74,12 @@ try:
     s2, loc2, _ = w4.post("/login", {"username": "az-user", "password": PW}, src=lg) if lg else (None, None, None)
     ok(f"/raum/anruf ohne Sitzung: 401 mit Anmelde-Link {lg} -> nach der Anmeldung {loc2}",
        s == 401 and lg == "/login?next=/raum/anruf%3Fd%3D" + "b" * 32 and s2 == 303 and loc2 == "/raum/anruf?d=" + "b" * 32)
+    # 3490: kaputtes d ohne Sitzung -> ebenfalls die kleine Seite (kein 303: das Fragment #s=... wuerde nach /login mitwandern)
+    for dd in ("", "x", "A" * 32, "a" * 31):
+        s, loc, body = Client(B, HOST).req("GET", "/raum/anruf?d=" + dd)
+        m = re.search(r'id="ra-login" data-login="([^"]*)"', body or "")
+        ok(f"/raum/anruf?d={dd!r:.12} ohne Sitzung: 401-Seite statt 303, Ziel /login ({s}, {loc!r})",
+           s == 401 and not loc and m and html.unescape(m.group(1)) == "/login" and "ra-root" not in (body or ""))
     # Abmelden mit Ziel samt Query: next bleibt eine Angabe (kein zusaetzlicher Parameter)
     w2 = Client(B, HOST)
     s, loc, _ = w2.req("GET", "/logout?next=" + urllib.parse.quote("/notes?a=1&b=2", safe=""))
@@ -94,6 +100,13 @@ try:
         m = re.search(r'id="sec-next" href="([^"]*)"', body)
         got = html.unescape(m.group(1)) if m else None
         ok(f"2FA verlangt: {path} -> /security, Weiter -> {got}", s2 == 303 and loc2 == "/security" and s3 == 200 and got == want)
+    # 3490: /raum/anruf bei offener Pflicht-2FA: 200-Seite statt 303 /security (das Fragment wandert sonst mit), Ziel /security
+    w5 = Client(B, HOST)
+    w5.post("/login", {"username": "az-user", "password": PW}, src="/login?next=/raum/anruf%3Fd%3D" + "c" * 32)
+    s, loc, body = w5.req("GET", "/raum/anruf?d=" + "c" * 32)
+    m = re.search(r'id="ra-login" data-login="([^"]*)"', body or "")
+    ok(f"/raum/anruf bei Pflicht-2FA: 200-Seite statt 303 ({s}, {loc!r}), Ziel {m and m.group(1)}",
+       s == 200 and not loc and m and html.unescape(m.group(1)) == "/security" and "ra-root" not in (body or ""))
 finally:
     try:
         auth.save_setting("mfa", mfa_old if isinstance(mfa_old, dict) else {"require": "none", "oidc_mfa": False, "oidc_acr": ""})

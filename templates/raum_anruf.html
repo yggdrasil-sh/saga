@@ -32,8 +32,8 @@
 <script src="/static/raum_anruf.js?v={{ v }}"></script>
 {% elif mode == "login" %}
 {#- Nicht angemeldet: das Fragment geht beim Anmelden verloren. Das Skript merkt s nur in diesem Tab (sessionStorage) und leitet zur Anmeldung. #}
-<p class="auth-note" id="ra-login" data-login="/login?next={{ nxt }}">{{ _("Bitte melde dich an, um das Display zu bestätigen.") }}</p>
-<a class="btn btn-primary auth-btn" id="ra-login-go" href="/login?next={{ nxt }}">{{ _("Anmelden") }}</a>
+<p class="auth-note" id="ra-login" data-login="{{ ziel }}">{% if weiter == "mfa" %}{{ _("Für dein Konto muss zuerst ein zweiter Faktor eingerichtet werden.") }}{% else %}{{ _("Bitte melde dich an, um das Display zu bestätigen.") }}{% endif %}</p>
+<a class="btn btn-primary auth-btn" id="ra-login-go" href="{{ ziel }}">{% if weiter == "mfa" %}{{ _("Weiter") }}{% else %}{{ _("Anmelden") }}{% endif %}</a>
 <script src="/static/raum_anruf.js?v={{ v }}"></script>
 {% else %}
 <p class="auth-err" role="alert">{{ msg }}</p>

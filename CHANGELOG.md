@@ -28,6 +28,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   (QR-Code des Displays) bestätigt das Display mit den Chat-Schlüsseln dieses Browsers; das Geheimnis steht nur im
   Adress-Fragment und verlässt den Browser nie. Einstellungen › Raumdisplays zeigt „Für Anrufe bestätigt“, „Bestätigung offen“
   bzw. „Konto-Schlüssel geändert – neu bestätigen“. Ein neu gestartetes Display holt eine schon erteilte Bestätigung noch ab.
+  `POST /api/raum/v1/hallo` meldet zusätzlich `uid` (Konto-Kennung, für Tag und Zertifikat des Displays; ältere Displays
+  ignorieren das Feld). Die Seite `/raum/anruf` leitet nie mit 303 weiter, damit das Geheimnis nicht auf die Zielseite wandert.
   Test: `tests/raumdisplay_anruf.py`, `tests/browser_raum_anruf.py`.
 - **Suche nach Seiten-ID (3158):** `id:3156` (und `#3156`) findet genau die Seite bzw. den Datenbank-Eintrag mit dieser ID,
   keine Volltextsuche nach der Zahl. Gilt mit denselben Rechten wie das Öffnen der Seite: fremde, gelöschte und nicht

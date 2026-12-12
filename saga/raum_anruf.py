@@ -49,7 +49,7 @@ import time
 import urllib.parse
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 import auth
@@ -430,14 +430,15 @@ def anruf_page(request: Request, d: str = ""):
     uid = _session_user(request)
     gut = bool(_BID.fullmatch(d or ""))
     if not uid:
-        if not gut:
-            return RedirectResponse("/login", status_code=303, headers=_NOSTORE)
-        # 401 mit kleiner Seite statt Weiterleitung: nur so kann das Skript s aus dem Fragment in diesem Tab merken
-        return _page(request, 401, mode="login", nxt=urllib.parse.quote(f"/raum/anruf?d={d}", safe="/"))
+        # 401 mit kleiner Seite statt 303: nur so kann das Skript das Fragment (s) entfernen, bevor der Browser es auf die
+        # Zielseite uebernimmt, und bei gueltigem d in diesem Tab merken. Ohne gueltiges d geht es nur nach /login.
+        ziel = "/login?next=" + urllib.parse.quote(f"/raum/anruf?d={d}", safe="/") if gut else "/login"
+        return _page(request, 401, mode="login", ziel=ziel)
     if not gut:
         return _page(request, 400, mode="error", msg=t("Dieser Link ist ungültig. Am Display den QR-Code noch einmal scannen."))
     if (go := mfa.setup_redirect(request, uid)) is not None:
-        return go
+        # wie oben: kein 303 (das Fragment mit s wuerde auf /security mitwandern), sondern die Seite, die es zuerst entfernt
+        return _page(request, 200, mode="login", ziel=go.headers.get("location") or "/security", weiter="mfa")
     if not raum.darf_koppeln(uid):
         return _page(request, 403, mode="error", msg=t("Raumdisplays sind für dein Konto nicht freigegeben. Frag deinen Admin."))
     info = user_info(uid) or {}

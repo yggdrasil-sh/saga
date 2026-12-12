@@ -2409,6 +2409,7 @@
  "Für Anrufe bestätigt": "Confirmed for calls",
  "Für APNs Team-ID, Key-ID, Bundle-ID und Schlüssel angeben.": "For APNs, enter Team ID, Key ID, Bundle ID and key.",
  "Für dein Konto ist ein zweiter Faktor vorgeschrieben – richte zuerst einen anderen ein.": "A second factor is required for your account – set up another one first.",
+ "Für dein Konto muss zuerst ein zweiter Faktor eingerichtet werden.": "A second factor must be set up for your account first.",
  "Für den Server {host} ist hier der Notaus für Gjallarhorn-Knoten an.": "The emergency stop for Gjallarhorn nodes is on here for the server {host}.",
  "Für dich gibt es hier noch kein Konto – bitte an den Admin wenden.": "There is no account for you here yet – please contact your admin.",
  "Für dich löschen?": "Delete for you?",

@@ -348,8 +348,8 @@ def flows():
     ok("mfa_gate erkennt sgr_ als Zugang des Besitzers", mfa_gate._token_uid(tok) == "rd-a" and mfa_gate._token_uid("sgr_" + "x" * 43) is None)
     # Positivfall
     s, d, _ = hallo(tok, "1.2.3-test")
-    ok(f"POST /api/raum/v1/hallo -> 200 {{name, raum, besitzer_name}} ({s}, {d})",
-       s == 200 and d == {"name": "Kueche", "raum": "Erdgeschoss", "besitzer_name": "Raum A"}, d)
+    ok(f"POST /api/raum/v1/hallo -> 200 {{name, raum, besitzer_name, uid}} ({s}, {d})",
+       s == 200 and d == {"name": "Kueche", "raum": "Erdgeschoss", "besitzer_name": "Raum A", "uid": "rd-a"}, d)
     r = row(did)
     ok(f"hallo schreibt last_seen und app_version ({r[3]})", r[2] and time.time() - r[2] < 30 and r[3] == "1.2.3-test", r)
     s, d, _ = api("POST", "/api/raum/v1/hallo", {"Cookie": "saga=" + ca})

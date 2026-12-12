@@ -588,16 +588,18 @@ async def api_patch(did: int, request: Request):
 # --- Endpunkte fuer das Display (nur sgr_) -------------------------------------------------------------------------
 @router.post("/api/raum/v1/hallo")
 async def api_hallo(request: Request, dev: dict = Depends(raum_device_still)):
-    """Lebenszeichen {app_version, wachwoerter?, wachwort?} -> {name, raum, besitzer_name}; schreibt last_seen/app_version
+    """Lebenszeichen {app_version, wachwoerter?, wachwort?} -> {name, raum, besitzer_name, uid}; schreibt last_seen/app_version
     (einmal, ungedrosselt). 3188: wachwoerter [{id, name}] = Wake-Word-Modelle des Displays, wachwort = Kennung des aktiven
-    -> einstellungen["wach"] (wach_speichern; Unsinn wird still uebergangen, hallo antwortet trotzdem 200)."""
+    -> einstellungen["wach"] (wach_speichern; Unsinn wird still uebergangen, hallo antwortet trotzdem 200).
+    3490: uid = Konto-Kennung des Besitzers; das Display braucht sie fuer Tag und Zertifikat der Anruf-Identitaet (nie anzeigen).
+    Aeltere Displays lesen nur name/raum/besitzer_name und ignorieren das Feld."""
     b = await _body(request) or {}
     ver = b.get("app_version") if isinstance(b.get("app_version"), str) else None
     await run_in_threadpool(gesehen, dev, ver, True)
     await run_in_threadpool(wach_speichern, dev, b)
     info = await run_in_threadpool(user_info, dev["uid"]) or {}
-    return JSONResponse({"name": anzeigename(dev["name"], dev["raum"]), "raum": dev["raum"], "besitzer_name": info.get("name") or dev["uid"]},
-                        headers={"Cache-Control": "no-store"})
+    return JSONResponse({"name": anzeigename(dev["name"], dev["raum"]), "raum": dev["raum"], "besitzer_name": info.get("name") or dev["uid"],
+                         "uid": dev["uid"]}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/raum/v1/entkoppeln")

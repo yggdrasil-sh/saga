@@ -42,6 +42,12 @@ ok('tag', b(hmac(s, tmsg)) === v.tag);
 const mmsg = C.lp('owner', u(v.ident_pub, 32), u(v.cert, 64));
 ok('mac_msg', hex(mmsg) === v.mac_msg_hex);
 ok('mac', b(hmac(s, mmsg)) === v.mac);
+// Pruefsumme der Display-Schluessel (Anzeige neben dem QR-Code und auf der Bestaetigungsseite): BLAKE2b-8, Vierergruppen
+const pmsg = C.lp('saga-raum/v1/anruf-pruefsumme', u(v.sign_pub, 32), u(v.enc_pub, 32));
+ok('pruefsumme_msg', hex(pmsg) === v.pruefsumme_msg_hex);
+const ph = hex(sodium.crypto_generichash(8, pmsg));
+ok('pruefsumme (BLAKE2b-8)', ph === v.pruefsumme_hex);
+ok('pruefsumme Vierergruppen (wie static/raum_anruf.js)', ph.replace(/(.{4})(?=.)/g, '$1 ') === v.pruefsumme);
 const bad = res.filter((x) => !x).length;
 console.log(bad ? `FEHLER: ${bad}` : 'ALLES GRUEN');
 process.exit(bad ? 1 : 0);

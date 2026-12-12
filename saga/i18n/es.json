@@ -2409,6 +2409,7 @@
  "Für Anrufe bestätigt": "Confirmado para llamadas",
  "Für APNs Team-ID, Key-ID, Bundle-ID und Schlüssel angeben.": "Para APNs, indica Team ID, Key ID, Bundle ID y la clave.",
  "Für dein Konto ist ein zweiter Faktor vorgeschrieben – richte zuerst einen anderen ein.": "Tu cuenta requiere un segundo factor: configura primero otro.",
+ "Für dein Konto muss zuerst ein zweiter Faktor eingerichtet werden.": "Primero hay que configurar un segundo factor para tu cuenta.",
  "Für den Server {host} ist hier der Notaus für Gjallarhorn-Knoten an.": "Aquí está activada la parada de emergencia de los nodos Gjallarhorn para el servidor {host}.",
  "Für dich gibt es hier noch kein Konto – bitte an den Admin wenden.": "Todavía no tienes una cuenta aquí: contacta con el administrador.",
  "Für dich löschen?": "¿Eliminar para ti?",

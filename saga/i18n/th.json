@@ -2409,6 +2409,7 @@
  "Für Anrufe bestätigt": "ยืนยันสำหรับการโทรแล้ว",
  "Für APNs Team-ID, Key-ID, Bundle-ID und Schlüssel angeben.": "สำหรับ APNs ให้ระบุ Team ID, Key ID, Bundle ID และคีย์",
  "Für dein Konto ist ein zweiter Faktor vorgeschrieben – richte zuerst einen anderen ein.": "บัญชีนี้ต้องใช้ปัจจัยที่สอง – ตั้งค่าปัจจัยอื่นก่อน",
+ "Für dein Konto muss zuerst ein zweiter Faktor eingerichtet werden.": "ต้องตั้งค่าปัจจัยที่สองสำหรับบัญชีของคุณก่อน",
  "Für den Server {host} ist hier der Notaus für Gjallarhorn-Knoten an.": "ที่นี่เปิดการหยุดฉุกเฉินของโหนด Gjallarhorn สำหรับเซิร์ฟเวอร์ {host}",
  "Für dich gibt es hier noch kein Konto – bitte an den Admin wenden.": "ยังไม่มีบัญชีของคุณที่นี่ – โปรดติดต่อผู้ดูแลระบบ",
  "Für dich löschen?": "ลบสำหรับคุณหรือไม่",

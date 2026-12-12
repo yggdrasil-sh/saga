@@ -1593,6 +1593,9 @@ Gegenprobe `tools/raum_anruf_vectors.py check` und `node tools/raum_anruf_vector
 | `tag` | `HMAC-SHA256(s, lp("disp", uid, id, sign_pub, enc_pub))`, `s` = 16 Zufallsbyte, bleibt auf dem Display |
 | `mac` | `HMAC-SHA256(s, lp("owner", ident_pub, cert))` |
 
+`POST /api/raum/v1/hallo` liefert dafür `uid` (Konto-Kennung des Besitzers) zusätzlich zu `{name, raum, besitzer_name}`; das Display
+braucht sie für Tag und Zertifikat und zeigt oder loggt sie nie. Ältere Displays lesen nur die drei bekannten Felder und ignorieren `uid`.
+
 Ablauf: Das Display meldet die Schlüssel an und zeigt den QR-Code `<BASE_URL>/raum/anruf?d=<bid>#s=<s>` (das Fragment erreicht
 den Server nie); der Browser des Besitzers prüft `tag` mit `s`, signiert `cert` und sendet `cert`, `ident_pub`, `mac`; das Display
 holt beides, prüft `mac` mit `s` und pinnt `ident_pub`.
@@ -1602,11 +1605,13 @@ steht als **base64url ohne Auffüllung (22 Zeichen)**, alternativ 32 Hex. Der Se
 ohne Inline-Skript) liest `s` aus dem Fragment, entfernt es sofort per `history.replaceState`, prüft `tag` mit `s` (passt es nicht:
 Warnung, nichts wird signiert), liest die Chat-Identität aus IndexedDB `saga-chat` (`keys:<uid>`, je Konto getrennt; sie muss
 `ident_pub` des Servers entsprechen) und sendet nach „Für Anrufe bestätigen“ `cert`/`mac`. Ohne Chat-Einrichtung in diesem Browser
-erklärt sie das und verweist auf `/chats`. Nicht angemeldet: ein kleiner Zwischenschritt merkt `s` nur in `sessionStorage` des Tabs und
-leitet zur Anmeldung (`next=/raum/anruf?d=<bid>`), danach wird der Eintrag gelesen und gelöscht. Angezeigt wird neben Display-Name und
+erklärt sie das und verweist auf `/chats`. Nicht angemeldet (auch bei ungültigem `d`) und bei offener Pflicht-2FA (`mfa.setup_redirect`) gibt es nie ein 303: Der Browser
+würde das Fragment auf die Zielseite übernehmen. Stattdessen liefert die Route eine kleine Seite (401 bzw. 200), die das Fragment
+zuerst entfernt (bei gültigem `d` merkt sie `s` nur in `sessionStorage` des Tabs) und dann weiterleitet (`/login?next=…` bzw. `/security`).
+Die Anmeldung führt mit `next=/raum/anruf?d=<bid>` zurück; dann wird der Eintrag gelesen und gelöscht. Angezeigt wird neben Display-Name und
 Raum eine **Prüfsumme** der Display-Schlüssel (nur zur Sicht, die Sicherheit trägt `tag`):
 `hex(BLAKE2b-64bit(lp("saga-raum/v1/anruf-pruefsumme", sign_pub, enc_pub)))` in Vierergruppen, z. B. `3f9a 01bc 77d2 e5a8`
-(Python: `hashlib.blake2b(msg, digest_size=8)`). Das Display soll sie neben dem QR-Code zeigen. Einstellungen › Raumdisplays:
+(Python: `hashlib.blake2b(msg, digest_size=8)`). Das Display zeigt sie neben dem QR-Code (Vektor mit Vierergruppen: `tests/vectors/raum_anruf.json`, `pruefsumme_*`). Einstellungen › Raumdisplays:
 `GET /api/settings/raum` liefert je Display, das Anruf-Schlüssel gemeldet hat, `anruf`: `"bestaetigt"` | `"offen"` | `"neu"` (Zertifikat
 gehört zu einer früheren Chat-Identität); bei älteren Displays fehlt das Feld.
 
@@ -1620,7 +1625,9 @@ Display (nur `sgr_`, wie die übrigen `/api/raum/v1/`-Routen; gesperrt → 403 `
   **A1:** Hat der Besitzer schon bestätigt und das Display noch nicht abgeholt (z. B. Neustart dazwischen), antwortet dieselbe
   Anmeldung mit denselben Schlüsseln `{bestaetigt: false, bid, abholen: true}` (gleiche `bid`, kein `ablauf`): nicht den QR-Code
   zeigen, sondern `GET …/bestaetigung/{bid}` abholen; danach `{bestaetigt: true, bid: null}`. Ohne `abholen` ist `bestaetigt: false`
-  immer „QR-Code zeigen“ (neue `bid`).
+  immer „QR-Code zeigen“ (neue `bid`). A1 gilt nur, solange die Bestätigung lebt (`_aufraeumen`, etwa 70 min nach dem QR-Code).
+  Meldet der Server `bestaetigt: true`, das Display hat aber keinen Pin oder kein `s` (Ablauf von A1, verlorener Speicher), erzeugt
+  das Display neue Schlüssel und eine neue Kennung (wie bei einer neuen Kopplung) und meldet sich neu an.
 - `GET /api/raum/v1/anruf/bestaetigung/{bid}` → `{status: "wartet"}` | `{status: "bestaetigt", id, cert, ident_pub, mac}` (genau
   einmal, danach steht nichts mehr in der Tabelle) | `{status: "abgeholt"}` | 410 `{status: "abgelaufen"}` (Ablauf oder
   Identitätswechsel dazwischen). Fremde oder unbekannte `bid` (auch eines anderen Displays desselben Kontos) → 404.
