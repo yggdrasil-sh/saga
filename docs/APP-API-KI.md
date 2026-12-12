@@ -1577,7 +1577,7 @@ Display-Einstellungen (`duck`), ein Neustart von Saga stellt sie beim Start zur�
 pausieren), Besitzer `GET/PUT /api/settings/raum/{id}/ducking` bzw. `…/ducking_pause`; sind beide aus, antwortet `POST /ducking` mit
 `aktiv: false`. Das Display ruft für die spätere lokale Wiedergabe den Haken `Sprachkette.lokales_ducking(an)`.
 
-### 15.7e Raumdisplay – Anruf-Identität (3490, Stufe 1 Paket 1: Schlüssel und Bestätigung, noch keine Anrufe)
+### 15.7e Raumdisplay – Anruf-Identität (3490, Stufe 1 Paket 1+2: Schlüssel, Bestätigung und Bestätigungsseite, noch keine Anrufe)
 
 Das Display wird **nie** Chat-Gerät. Es hat eigene Schlüssel (Ed25519 zum Signieren, X25519 zum Versiegeln) und eine
 Anruf-Kennung `id` (32 Hex, klein) unter der Domäne `saga-raum/v1/anruf-geraet` (Tabelle `raum_anruf_geraet`, Migration 58).
@@ -1595,7 +1595,20 @@ Gegenprobe `tools/raum_anruf_vectors.py check` und `node tools/raum_anruf_vector
 
 Ablauf: Das Display meldet die Schlüssel an und zeigt den QR-Code `<BASE_URL>/raum/anruf?d=<bid>#s=<s>` (das Fragment erreicht
 den Server nie); der Browser des Besitzers prüft `tag` mit `s`, signiert `cert` und sendet `cert`, `ident_pub`, `mac`; das Display
-holt beides, prüft `mac` mit `s` und pinnt `ident_pub`. Die Weboberfläche dazu (`/raum/anruf`) kommt mit Paket 2.
+holt beides, prüft `mac` mit `s` und pinnt `ident_pub`.
+
+Bestätigungsseite (Paket 2, Web): `GET /raum/anruf?d=<bid>#s=<s>`. Der QR-Code des Displays enthält genau diese Adresse; `s` (16 Byte)
+steht als **base64url ohne Auffüllung (22 Zeichen)**, alternativ 32 Hex. Der Server sieht nur `d`. Die Seite (`static/raum_anruf.js`,
+ohne Inline-Skript) liest `s` aus dem Fragment, entfernt es sofort per `history.replaceState`, prüft `tag` mit `s` (passt es nicht:
+Warnung, nichts wird signiert), liest die Chat-Identität aus IndexedDB `saga-chat` (`keys:<uid>`, je Konto getrennt; sie muss
+`ident_pub` des Servers entsprechen) und sendet nach „Für Anrufe bestätigen“ `cert`/`mac`. Ohne Chat-Einrichtung in diesem Browser
+erklärt sie das und verweist auf `/chats`. Nicht angemeldet: ein kleiner Zwischenschritt merkt `s` nur in `sessionStorage` des Tabs und
+leitet zur Anmeldung (`next=/raum/anruf?d=<bid>`), danach wird der Eintrag gelesen und gelöscht. Angezeigt wird neben Display-Name und
+Raum eine **Prüfsumme** der Display-Schlüssel (nur zur Sicht, die Sicherheit trägt `tag`):
+`hex(BLAKE2b-64bit(lp("saga-raum/v1/anruf-pruefsumme", sign_pub, enc_pub)))` in Vierergruppen, z. B. `3f9a 01bc 77d2 e5a8`
+(Python: `hashlib.blake2b(msg, digest_size=8)`). Das Display soll sie neben dem QR-Code zeigen. Einstellungen › Raumdisplays:
+`GET /api/settings/raum` liefert je Display, das Anruf-Schlüssel gemeldet hat, `anruf`: `"bestaetigt"` | `"offen"` | `"neu"` (Zertifikat
+gehört zu einer früheren Chat-Identität); bei älteren Displays fehlt das Feld.
 
 Display (nur `sgr_`, wie die übrigen `/api/raum/v1/`-Routen; gesperrt → 403 `raum_gesperrt`):
 - `POST /api/raum/v1/anruf/schluessel` `{id, sign_pub, enc_pub, tag, caps?}` → `{bestaetigt, bid, ablauf?}`. `caps` = Fähigkeiten
@@ -1604,6 +1617,10 @@ Display (nur `sgr_`, wie die übrigen `/api/raum/v1/`-Routen; gesperrt → 403 `
   entfällt); andere Schlüssel verwerfen das Zertifikat. Fehler: 400 `raum_anfrage_ungueltig`, 409 `raum_anruf_kennung_belegt`
   (Kennung gehört einem anderen Display), 429 `raum_zu_viele` (10 Anmeldungen je Display in 10 min, `Retry-After`).
   `bestaetigt` ist `false`, sobald sich die Chat-Identität des Kontos geändert hat („Neu beginnen“).
+  **A1:** Hat der Besitzer schon bestätigt und das Display noch nicht abgeholt (z. B. Neustart dazwischen), antwortet dieselbe
+  Anmeldung mit denselben Schlüsseln `{bestaetigt: false, bid, abholen: true}` (gleiche `bid`, kein `ablauf`): nicht den QR-Code
+  zeigen, sondern `GET …/bestaetigung/{bid}` abholen; danach `{bestaetigt: true, bid: null}`. Ohne `abholen` ist `bestaetigt: false`
+  immer „QR-Code zeigen“ (neue `bid`).
 - `GET /api/raum/v1/anruf/bestaetigung/{bid}` → `{status: "wartet"}` | `{status: "bestaetigt", id, cert, ident_pub, mac}` (genau
   einmal, danach steht nichts mehr in der Tabelle) | `{status: "abgeholt"}` | 410 `{status: "abgelaufen"}` (Ablauf oder
   Identitätswechsel dazwischen). Fremde oder unbekannte `bid` (auch eines anderen Displays desselben Kontos) → 404.

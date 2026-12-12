@@ -1,0 +1,42 @@
+{% extends "_auth_base.html" %}
+{#- 3490 Stufe 1, Paket 2: Raumdisplay fuer Anrufe bestaetigen (saga/raum_anruf.py, static/raum_anruf.js). Das Geheimnis s steht nur im
+    URL-Fragment (#s=...) und wird vom Skript gelesen - nie vom Server. Alle Texte des Skripts kommen ueber T() aus /i18n. #}
+{% block pagetitle %}{{ _("Raumdisplay für Anrufe bestätigen") }}{% endblock %}
+{% block content %}
+<h2 class="auth-h">{{ _("Raumdisplay für Anrufe bestätigen") }}</h2>
+{% if mode == "form" %}
+<div id="ra-root" data-bid="{{ bid }}" data-uid="{{ uid }}">
+  <p class="auth-note" id="ra-load" role="status">{{ _("Wird geprüft …") }}</p>
+  <div id="ra-info" hidden>
+    <dl class="oa-facts">
+      <dt>{{ _("Display") }}</dt><dd id="ra-name"></dd>
+      <dt>{{ _("Raum") }}</dt><dd id="ra-raum"></dd>
+      <dt>{{ _("Angemeldet als") }}</dt><dd>{{ user }}</dd>
+      <dt>{{ _("Prüfsumme") }}</dt><dd><code id="ra-sum"></code></dd>
+    </dl>
+    <p class="auth-note">{{ _("Das Display bekommt damit einen Anruf-Zugang als Gerät deines Kontos: Es kann anrufen und angerufen werden. Es sieht keine Chats.") }}</p>
+    <p class="auth-note">{{ _("Prüfe, dass die Prüfsumme auch auf dem Display steht, und bestätige nur dein eigenes Display.") }}</p>
+    <button class="btn btn-primary auth-btn" type="button" id="ra-go">{{ _("Für Anrufe bestätigen") }}</button>
+  </div>
+  <p class="auth-err oa-warn" id="ra-err" role="alert" hidden></p>
+  <p class="auth-note" id="ra-hint" hidden></p>
+  <p class="auth-note" id="ra-done" role="status" hidden></p>
+  <a class="btn auth-btn" id="ra-chats" href="/chats" hidden>{{ _("Chats öffnen") }}</a>
+  <noscript><p class="auth-err">{{ _("Zum Bestätigen bitte JavaScript einschalten.") }}</p></noscript>
+</div>
+<p class="auth-foot"><a href="/">{{ _("Zur Startseite") }}</a></p>
+<script src="/i18n/{{ lang() }}.js?v={{ i18n_v }}"></script>
+<script src="/static/vendor/libsodium/libsodium-sumo.js?v={{ v }}"></script>
+<script src="/static/vendor/libsodium/libsodium-wrappers.js?v={{ v }}"></script>
+<script src="/static/chat-crypto.js?v={{ v }}"></script>
+<script src="/static/raum_anruf.js?v={{ v }}"></script>
+{% elif mode == "login" %}
+{#- Nicht angemeldet: das Fragment geht beim Anmelden verloren. Das Skript merkt s nur in diesem Tab (sessionStorage) und leitet zur Anmeldung. #}
+<p class="auth-note" id="ra-login" data-login="/login?next={{ nxt }}">{{ _("Bitte melde dich an, um das Display zu bestätigen.") }}</p>
+<a class="btn btn-primary auth-btn" id="ra-login-go" href="/login?next={{ nxt }}">{{ _("Anmelden") }}</a>
+<script src="/static/raum_anruf.js?v={{ v }}"></script>
+{% else %}
+<p class="auth-err" role="alert">{{ msg }}</p>
+<p class="auth-foot"><a href="/">{{ _("Zur Startseite") }}</a></p>
+{% endif %}
+{% endblock %}

@@ -542,7 +542,10 @@ def api_list(request: Request):
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
-    return JSONResponse({"displays": [_view(d) for d in liste(uid)], "darf_koppeln": darf_koppeln(uid)},
+    from saga import raum_anruf             # spaet: raum_anruf importiert raum
+    st = raum_anruf.status_je_display(uid)
+    ds = [dict(_view(d), anruf=st[d["id"]]) if d["id"] in st else _view(d) for d in liste(uid)]   # 3490: nur mit Anruf-Schluesseln
+    return JSONResponse({"displays": ds, "darf_koppeln": darf_koppeln(uid)},
                         headers={"Cache-Control": "no-store"})
 
 

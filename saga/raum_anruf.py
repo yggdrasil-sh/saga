@@ -9,7 +9,9 @@ Ablauf
      POST /api/raum/v1/anruf/schluessel {id, sign_pub, enc_pub, tag, caps?} -> {bestaetigt, bid, ablauf?}.
      bestaetigt = false: bid (Bestaetigung, 10 min gueltig) steht im QR-Code <BASE_URL>/raum/anruf?d=<bid>#s=<s> (das
      Fragment erreicht den Server nie). Gleiche Schluessel und schon bestaetigt: {bestaetigt: true, bid: null}; nur caps
-     (Faehigkeiten, z. B. {"mikro_aus": true}) werden dann aktualisiert. Andere Schluessel oder anderes Konto-Zertifikat:
+     (Faehigkeiten, z. B. {"mikro_aus": true}) werden dann aktualisiert. A1: Hat der Besitzer schon bestaetigt und das Display
+     noch nicht abgeholt (Neustart dazwischen), kommt {bestaetigt: false, bid, abholen: true} - dieselbe bid, ohne Ablauf: das
+     Display zeigt keinen QR-Code, sondern holt GET .../bestaetigung/<bid> ab; danach {bestaetigt: true, bid: null}. Andere Schluessel oder anderes Konto-Zertifikat:
      neue Bestaetigung noetig.
   2. Der Browser des Besitzers (Sitzung + X-Saga) holt GET /api/settings/raum/anruf/bestaetigung/<bid> (oeffentliche
      Schluessel, Tag, Anzeigename des Displays, aktuelle ident_pub), prueft das Tag mit s und signiert
@@ -44,16 +46,17 @@ import json
 import re
 import secrets
 import time
+import urllib.parse
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 import auth
 from db import connect as _db
 from saga import mfa, raum, testclock as _tc
 from saga.chat import _identity, b64d, lp, verify
-from saga.core import _api_guard, _body, t
+from saga.core import _api_guard, _body, _session_user, t, user_info
 from saga.raum import raum_device
 
 router = APIRouter()
@@ -195,6 +198,16 @@ def bestaetigte(uid):
             for r in rows if _gueltig(r[8], ident)]
 
 
+def status_je_display(uid):
+    """Anruf-Status je Display des Kontos fuer die Einstellungen -> {raum_device_id: "bestaetigt" | "offen" | "neu"}.
+    "neu": Zertifikat gehoert zu einer frueheren Chat-Identitaet (Konto-Schluessel geaendert). Displays ohne Anruf-Schluessel
+    (aeltere Version) fehlen im Ergebnis. Keine Schluessel oder Zertifikate in der Antwort."""
+    with _db() as c:
+        ident = _ident_pub(c, uid)
+        rows = c.execute("SELECT raum_device_id, cert, ident_pub FROM raum_anruf_geraet WHERE uid=?", (uid,)).fetchall()
+    return {r[0]: ("offen" if not r[1] else "bestaetigt" if _gueltig(r[2], ident) else "neu") for r in rows}
+
+
 # --- 1. Display: Schluessel anmelden --------------------------------------------------------------------------------
 def anmelden(dev, b):
     """-> (status, json). Schluessel des Displays anmelden bzw. erneuern (siehe Modul-Docstring)."""
@@ -225,6 +238,11 @@ def anmelden(dev, b):
         gleich = bool(cur and cur[0] == anruf_id and cur[1] == sp and cur[2] == ep)
         if gleich and cur[3] and _gueltig(cur[4], ident):
             c.execute("UPDATE raum_anruf_geraet SET caps=?::jsonb WHERE raum_device_id=?", (json.dumps(caps), did))
+            # A1: bestaetigt, aber noch nicht abgeholt (Display neu gestartet): die bid weiter nennen, das Display holt ab
+            off = c.execute("SELECT id FROM raum_anruf_bestaetigung WHERE raum_device_id=? AND uid=? AND state='bestaetigt' "
+                            "ORDER BY expires DESC LIMIT 1", (did, uid)).fetchone()
+            if off:
+                return 200, {"bestaetigt": False, "bid": off[0], "abholen": True}
             return 200, {"bestaetigt": True, "bid": None}
         if tg is None:
             return 400, {"error": t("ungültige Anfrage"), "code": "raum_anfrage_ungueltig"}
@@ -391,3 +409,32 @@ async def api_bestaetigen(bid: str, request: Request):
         return _err(400, "raum_anfrage_ungueltig", t("ungültige Anfrage"))
     st, d = await run_in_threadpool(bestaetigen, uid, bid, b, mfa.ip_of(request))
     return _json(d, st, {"Retry-After": str(d["retry_s"])} if "retry_s" in d else None)
+
+
+# --- 4. Seite am Handy/Rechner des Besitzers (Web, angemeldet) -----------------------------------------------------------
+def _page(request, status=200, **kw):
+    from saga.web_auth import _auth_page        # spaet: web_auth haengt an dashboard/mfa
+    r = _auth_page(request, "raum_anruf.html", status=status, **kw)
+    r.headers.update(_NOSTORE)
+    if kw.get("mode") == "form":     # libsodium.js braucht WebAssembly - nur diese Seite (wie /chats), sonst bleibt die CSP gleich
+        r.headers["Content-Security-Policy"] = r.headers["Content-Security-Policy"].replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+    r.headers["Referrer-Policy"] = "no-referrer"          # s steht im Fragment (geht nie in den Referer) - trotzdem nichts nach aussen
+    return r
+
+
+@router.get("/raum/anruf", response_class=HTMLResponse)
+def anruf_page(request: Request, d: str = ""):
+    """QR-Code des Displays <BASE_URL>/raum/anruf?d=<bid>#s=<s>. Der Server sieht nur bid (kein Geheimnis); die Pruefung mit s und
+    das Signieren laufen im Browser (static/raum_anruf.js). Nicht angemeldet: kleine Seite, die s in diesem Tab merkt und zur
+    Anmeldung fuehrt (das Fragment ginge beim Anmelden sonst verloren)."""
+    if not _BID.fullmatch(d or ""):
+        return _page(request, 400, mode="error", msg=t("Dieser Link ist ungültig. Am Display den QR-Code noch einmal scannen."))
+    uid = _session_user(request)
+    if not uid:
+        return _page(request, mode="login", nxt=urllib.parse.quote(f"/raum/anruf?d={d}", safe="/"))
+    if (go := mfa.setup_redirect(request, uid)) is not None:
+        return go
+    if not raum.darf_koppeln(uid):
+        return _page(request, 403, mode="error", msg=t("Raumdisplays sind für dein Konto nicht freigegeben. Frag deinen Admin."))
+    info = user_info(uid) or {}
+    return _page(request, mode="form", bid=d, uid=uid, user=info.get("name") or uid)

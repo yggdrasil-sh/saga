@@ -454,6 +454,58 @@ def run():
     ok("kein chat_call/chat_device in Migration 58 (Paket 4)", "chat_call" not in mig and "chat_device" not in mig)
 
 
+def a1_und_status():
+    """A1: bestaetigt, aber noch nicht abgeholt -> Anmeldung nennt dieselbe bid mit abholen=true; Status je Display in /api/settings/raum."""
+    from saga import raum
+    ia = Ident(A)
+    d1, t1 = raum.anlegen(A, "A1 Kueche", "Raum A1")
+    d2, t2 = raum.anlegen(A, "A1 Alt")
+    g = Geraet(A)
+    p = "/api/raum/v1/anruf/schluessel"
+    s, st, _ = call("GET", "/api/settings/raum", A)
+    row = {x["id"]: x for x in st.get("displays", [])}
+    ok(f"Liste: Displays ohne Anruf-Schluessel haben kein Feld anruf ({s})", s == 200 and d1 in row and "anruf" not in row[d1] and "anruf" not in row[d2], st)
+    s, d, _ = call("POST", p, t1, g.body())
+    bid = d["bid"]
+    s, st, _ = call("GET", "/api/settings/raum", A)
+    row = {x["id"]: x for x in st["displays"]}
+    ok("Liste: angemeldet, nicht bestaetigt -> anruf=offen, altes Display ohne Feld", row[d1].get("anruf") == "offen" and "anruf" not in row[d2], row)
+    ok("Liste: keine Schluessel, Zertifikate oder Geheimnisse im Feld", not any(k in json.dumps(st) for k in ("sign_pub", "enc_pub", "cert", "ident_pub", "disp_tag")), st)
+    s, d, _ = call("GET", "/api/settings/raum", BB)
+    ok("Liste eines anderen Kontos enthaelt das Display nicht", all(x["id"] != d1 for x in d.get("displays", [])), d)
+    s, d, _ = call("POST", p, t1, g.body())
+    ok(f"A1: noch nicht bestaetigt, erneute Anmeldung -> neue bid, ohne abholen ({s})", d.get("bestaetigt") is False and d.get("bid") != bid and "abholen" not in d, d)
+    bid = d["bid"]
+    s, d, _ = call("POST", f"/api/settings/raum/anruf/bestaetigung/{bid}", A, ia.post(g))
+    ok(f"A1: Besitzer bestaetigt ({s})", s == 200, d)
+    s, st, _ = call("GET", "/api/settings/raum", A)
+    ok("Liste: bestaetigt -> anruf=bestaetigt", {x["id"]: x for x in st["displays"]}[d1].get("anruf") == "bestaetigt", st)
+    s, d, _ = call("POST", p, t1, g.body(caps={"ton": True}))
+    ok(f"A1: Display startet neu, meldet dieselben Schluessel -> dieselbe bid, bestaetigt=false, abholen=true ({s})",
+       s == 200 and d == {"bestaetigt": False, "bid": bid, "abholen": True}, d)
+    ok("A1: Faehigkeiten wurden dabei aktualisiert", db1("SELECT caps FROM raum_anruf_geraet WHERE raum_device_id=?", (d1,))[0] == {"ton": True})
+    s, d, _ = call("POST", p, t1, g.body())
+    ok(f"A1: nochmal vor dem Abholen -> weiter dieselbe bid ({s})", d.get("bid") == bid and d.get("abholen") is True, d)
+    s, d, _ = call("GET", f"/api/raum/v1/anruf/bestaetigung/{bid}", t1)
+    ok(f"A1: Abholen klappt danach ({s})", s == 200 and d.get("status") == "bestaetigt" and d.get("cert") and d.get("mac"), d)
+    s, d, _ = call("POST", p, t1, g.body())
+    ok(f"A1: nach dem Abholen wie bisher bestaetigt=true, bid null ({s})", d == {"bestaetigt": True, "bid": None}, d)
+    # Identitaet wechselt zwischen Bestaetigen und neuem Start: nichts wird mehr angeboten, neue Bestaetigung
+    g3 = Geraet(A)
+    s, d, _ = call("POST", p, t2, g3.body())
+    s, d, _ = call("POST", f"/api/settings/raum/anruf/bestaetigung/{d['bid']}", A, ia.post(g3))
+    ia.neu()
+    s, d, _ = call("POST", p, t2, g3.body())
+    ok(f"A1: Identitaet gewechselt vor dem Abholen -> neue Bestaetigung ohne abholen ({s})", d.get("bestaetigt") is False and "abholen" not in d and d.get("bid"), d)
+    s, st, _ = call("GET", "/api/settings/raum", A)
+    row = {x["id"]: x for x in st["displays"]}
+    ok("Liste: Konto-Schluessel geaendert -> anruf=neu bei dem Display, das noch das alte Zertifikat hat; offen beim neu angemeldeten",
+       row[d1].get("anruf") == "neu" and row[d2].get("anruf") == "offen", row)
+    # fremdes Display kann die bid nicht ueber die Anmeldung erfahren
+    s, d, _ = call("POST", p, t2, Geraet(A).body())
+    ok("A1: andere Schluessel liefern nie eine fremde bid (abholen fehlt)", "abholen" not in d, d)
+
+
 def mfa_noetig():
     """Richtlinie verlangt einen zweiten Faktor, strenge Sperre aus: Ansehen (GET) bleibt offen wie jede GET-Route
     (zweifaktor_sperre.py), Bestaetigen (POST) -> 403 mfa_setup_required wie POST /api/settings/raum/koppeln, nichts verbraucht."""
@@ -491,6 +543,7 @@ def main():
     try:
         vektoren()
         run()
+        a1_und_status()
         mfa_noetig()
     finally:
         cleanup()

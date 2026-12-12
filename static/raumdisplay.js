@@ -970,6 +970,7 @@
     var meta = el('dl', 'hk-rd-meta');
     function row(k) { var w = el('div'); w.appendChild(el('dt', null, k)); var dd = el('dd'); w.appendChild(dd); meta.appendChild(w); return dd; }
     var ddRoom = row(T('Raum')), ddSeen = istEcho ? null : row(T('Zuletzt gesehen')), ddVer = row(istEcho ? T('Gerät') : T('App-Version'));
+    var ddAnruf = dev.anruf ? row(T('Anrufe')) : null;                   // 3490: nur Displays mit Anruf-Schluesseln (aeltere melden keine)
     c.appendChild(meta);
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
     var act = actions(), lock = el('button', 'btn'), un = el('button', 'btn btn-danger', istEcho ? T('Entfernen') : T('Entkoppeln'));
@@ -984,6 +985,11 @@
       pill.textContent = dev.gesperrt ? T('Gesperrt') : T('Aktiv'); pill.className = 'hk-rd-pill ' + (dev.gesperrt ? 'off' : 'on');
       lock.textContent = dev.gesperrt ? T('Entsperren') : T('Sperren');
       if (lockHint) lockHint.textContent = dev.gesperrt ? T('Gesperrt: Der Echo beantwortet keine Fragen mehr (nur ein kurzer Hinweiston), bis du ihn entsperrst.') : T('Sperren: Der Echo beantwortet dann keine Fragen mehr, bis du ihn entsperrst.');
+      if (ddAnruf) {
+        ddAnruf.textContent = dev.anruf === 'bestaetigt' ? T('Für Anrufe bestätigt')
+          : dev.anruf === 'neu' ? T('Konto-Schlüssel geändert – neu bestätigen') : T('Bestätigung offen – QR-Code am Display scannen');
+        ddAnruf.className = 'hk-rd-anruf ' + (dev.anruf === 'bestaetigt' ? 'ok' : 'warn');
+      }
       pill.title = dev.gesperrt && dev.sperrgrund === 'abgemeldet' ? T('Gesperrt, weil alle Anmeldungen deines Kontos widerrufen wurden.') : '';
     }
     paint();
