@@ -2203,8 +2203,8 @@ Symbol in der App-Übersicht. Im **Benutzermenü** (Name oben rechts) steht daf�
 erscheint nur, wenn der Browser das Installieren anbietet, und verschwindet danach. Alternativ bietet der Browser es in der
 Adressleiste oder im Browser-Menü an. Die installierte App ist dieselbe Web-Oberfläche (Anrufe, Teilen-Ziel und
 Mitteilungen wie im Browser). Der Name unter dem Symbol ist „Saga“, bei einem eigenen Titel der Instanz dieser Titel
-(höchstens 12 Zeichen). Firefox und Safari am Computer können Saga nicht als App installieren; auf dem Handy: „Zum
-Home-Bildschirm“.
+(höchstens 12 Zeichen). Firefox und Safari zeigen den Eintrag nicht; Safari am Mac legt Saga über **Ablage → Zum Dock
+hinzufügen** als App ab, auf dem Handy: „Zum Home-Bildschirm“.
 
 ## 10. Websuche (optional)
 

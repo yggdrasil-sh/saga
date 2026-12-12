@@ -1830,7 +1830,8 @@ own icon in the app launcher. The **user menu** (your name, top right) has **"In
 appears while the browser offers installing and disappears afterwards. Alternatively the browser offers it in the address bar
 or its menu. The installed app is the same web interface (calls, share target and notifications as in the browser). The
 name under the icon is "Saga", or the instance title if the admin set a custom one (at most 12 characters). Firefox and
-Safari on a computer cannot install Saga as an app; on a phone use "Add to Home Screen".
+Safari do not show the entry; Safari on a Mac adds Saga as an app via **File → Add to Dock**, on a phone use "Add to
+Home Screen".
 
 ## 10. Web search (optional)
 
