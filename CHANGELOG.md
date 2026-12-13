@@ -1242,8 +1242,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   und die nächste SSO-Anmeldung lief ohne Maske durch. Es verschwindet beim Abmelden und beim „überall abmelden“; ältere
   Sitzungen mit dem Token im Cookie melden weiter ab. (2) Statt „bitte ab- und wieder anmelden“ gibt es in den Dialogen für
   Token und Webhook sowie auf der OAuth/MCP-Zustimmung den Knopf „Neu anmelden“: Er fragt den Anbieter noch einmal
-  (`prompt=login`, `max_age=0`) und führt zurück in den Dialog bzw. zur Zustimmung. Saga prüft dabei `auth_time` im ID-Token;
-  fehlt es oder ist es alt, gilt die Anmeldung nicht als frisch (Meldung statt stillem Erfolg). Gilt auch für den Chat. Das
+  (`prompt=login`, `max_age=0`) und führt zurück in den Dialog bzw. zur Zustimmung. Saga prüft bei „Neu anmelden“ `auth_time` im ID-Token;
+  fehlt es oder ist es alt, gilt diese Neuanmeldung nicht als frisch (Meldung statt stillem Erfolg). Gilt auch für den Chat. Das
   Rückkehrziel bleibt auf die erlaubten eigenen Pfade beschränkt. (3) Die Bestätigung für Token, Webhook und OAuth-Zustimmung
   gilt 15 statt 5 Minuten (SSO- und lokale Konten); Änderungen an Passkeys und Zweitfaktor bleiben bei 5 Minuten.
 - **Textfelder: unsichtbarer Text entfernt (3481):** Titel, Namen, Tonfall und andere einzeilige Felder (`clean_line`) behalten keine Unicode-Tag-Zeichen (U+E0000–E007F) und keine überzähligen Variantenselektoren mehr („ASCII-Smuggling“). Bleiben: gültige Flaggenfolgen (🏴 + Tags + Abschluss, z. B. England), ein einzelner Selektor FE00–FE0F direkt nach einem Zeichen ab U+2070 (Emoji, Symbole, CJK; dazu Ziffern, Myanmar und typografische Anführungszeichen, z. B. ❤️, Tastenkappen) und ein IVS-Selektor nach einem CJK-Zeichen. Verwaiste Tags, Selektoren an Buchstaben oder ohne Basiszeichen und gehäufte Selektoren fallen weg. Live-Bearbeiten: Ein unveränderter Alt-Titel mit solchen Zeichen wird weiter angenommen, nur geänderte Titel müssen die Bereinigung bestehen.
