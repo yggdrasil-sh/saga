@@ -277,7 +277,7 @@
    "push_type": "background",
    "priority": 5,
    "ttl": 14400,
-   "expiration": 1798776000,
+   "expiration": 0,
    "rate": "bg",
    "collapse_tag": "uchat-12",
    "collapse_id": "cR4npr7HZ8BjekDJNLngKUM",

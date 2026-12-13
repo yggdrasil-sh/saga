@@ -527,7 +527,7 @@ try:
     now = int(time.time())
     for case in VEC["cases"]:
         t = tok()
-        exp = now + case["ttl"]
+        exp = case["expiration"] if case["expiration"] == 0 else now + case["ttl"]   # 2525: background 0, sonst jetzt + ttl
         topic = B1 + ".voip" if case["push_type"] == "voip" else B1
         body = {"token": t, "env": "production", "topic": topic, "push_type": case["push_type"], "priority": case["priority"],
                 "expiration": exp, "collapse_id": case["collapse_id"], "rate": case["rate"], "aps": case["apns_body"]["aps"],

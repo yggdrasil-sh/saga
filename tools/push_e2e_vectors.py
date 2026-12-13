@@ -37,7 +37,7 @@ P256 = ec.SECP256R1()
 P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 RFC8291_BODY = ("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_"
                 "yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN")
-NOW = 1798761600                                       # feste "Jetzt"-Zeit der Faelle (expiration = NOW + ttl)
+NOW = 1798761600                                       # feste "Jetzt"-Zeit der Faelle (expiration = NOW + ttl, background: 0)
 
 
 def b64u(b):
@@ -124,6 +124,12 @@ def plan(msg, voip):
     else:
         pt, prio, rate = "alert", 10, "ring" if ring else "alert"
     return pt, prio, int(msg.get("ttl") or TTL), ("u" if update else "") + (msg.get("tag") or ""), rate
+
+
+def expiration(push_type, ttl):
+    """apns-expiration wie saga.push._apns_expiration (Bugs-DB 2188, 2511, 2525): stille Hintergrund-Pushes (background)
+    nur sofort (0), sonst NOW + ttl."""
+    return 0 if push_type == "background" else NOW + ttl
 
 
 def aps_for(msg, push_type):
@@ -221,7 +227,7 @@ def build():
         saga = {"e2e": 1, "k": kid(ua_pub), "c": b64u(body)}
         cases.append({"name": name, "subscription": "apns-voip" if voip else "apns", "msg": msg, "plain": plain.decode(),
                       "plain_len": len(plain), "pad_to": pad, "salt": b64u(salt), "as_priv": b64u(scalar(as_key)),
-                      "push_type": pt, "priority": prio, "ttl": ttl, "expiration": NOW + ttl, "rate": rate,
+                      "push_type": pt, "priority": prio, "ttl": ttl, "expiration": expiration(pt, ttl), "rate": rate,
                       "collapse_tag": ctag, "collapse_id": collapse(auth, ctag), "aps": aps,
                       "apns_body": {"aps": aps, "saga": saga}, "body_len": len(body)})
     out["cases"] = cases

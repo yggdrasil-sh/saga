@@ -231,7 +231,7 @@ Ende entfernen, das letzte Byte muss `0x02` sein (sonst Fehler). Mehr als ein Da
 
 - `apns-expiration` = jetzt + (`ttl` der Mitteilung oder 4 h); stille Hintergrund-Pushes (`background`) immer `0`
   (Bugs-DB 2511: APNs hält für ein Gerät ohne Netz nur eine Mitteilung je App vor – ein stiller Push darf keine wartende
-  echte Mitteilung verdrängen). Die Testvektoren (§ 10) führen `expiration` weiter als `now + ttl`.
+  echte Mitteilung verdrängen). Die Testvektoren (§ 10) führen `expiration` entsprechend: `0` für `background` (Fall „aktualisierung“, Bugs-DB 2525), sonst `now + ttl`.
 - **`voip` nur für `kind ∈ {call, call.group}`** – sonst sendet der Server nicht (`fail`). Aufträge der Kollegin (`job.*`)
   sind nie `voip`.
 - **Keine `thread-id`** im Klartext; die Notification Service Extension setzt `threadIdentifier = thread ?? tag`.
@@ -291,7 +291,7 @@ Topics, `aps` ohne Freitext); Grenzen je Server und Token; Anmelde-Bremse je IP;
 | `params` | `rs`, `pad_steps`, `pad_round`, `e2e_max`, `ttl_default`, `collapse_info`, `rotate_info`, `now`, `loc_keys`, `ring_kinds` |
 | `keys` | fester App-Schlüssel: `ua_priv` (32 Byte Skalar), `ua_pub`, `auth`, `k` |
 | `rfc8291` | RFC 8291 Anhang A (ohne Auffüllen), unverändert |
-| `cases[]` | je Fall: `msg` (innere Felder), `plain` (genaue Bytes), `pad_to`, `salt`, `as_priv` (fester Absender-Schlüssel), `push_type`, `priority`, `ttl`, `expiration` (= `now + ttl`), `rate`, `collapse_tag`, `collapse_id`, `aps`, `apns_body` (vollständiger APNs-Körper mit Chiffrat) |
+| `cases[]` | je Fall: `msg` (innere Felder), `plain` (genaue Bytes), `pad_to`, `salt`, `as_priv` (fester Absender-Schlüssel), `push_type`, `priority`, `ttl`, `expiration` (`0` bei `background`, sonst `now + ttl`), `rate`, `collapse_tag`, `collapse_id`, `aps`, `apns_body` (vollständiger APNs-Körper mit Chiffrat) |
 | `pad` | `[n, pad_to(n)]` |
 | `collapse` | `tag → collapse_id` (u. a. `job-1`/`job-2` verschieden) |
 | `rotate` | Besitznachweis beim Schlüsselwechsel (`new_priv_seed`, `new_pub`, `signed`, `proof`) |

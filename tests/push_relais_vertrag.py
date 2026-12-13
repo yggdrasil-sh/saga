@@ -95,6 +95,10 @@ for c in D["cases"]:
     bo += push._apns_e2e_body(K["ua_pub"], K["auth"], c["msg"], c["push_type"], salt=b64d(c["salt"]), as_key=ak) == c["apns_body"]
 ok(f"push._apns_plan = Vektoren (push-type, priority, ttl, collapse-tag, rate) ({pl}/{len(D['cases'])})", pl == len(D["cases"]))
 ok(f"push._apns_e2e_body = APNs-Koerper der Vektoren ({bo}/{len(D['cases'])})", bo == len(D["cases"]))
+ex = sum(push._apns_expiration(c["push_type"], c["ttl"], now=D["params"]["now"]) == c["expiration"] for c in D["cases"])
+ok(f"push._apns_expiration = Vektoren (background 0, sonst now + ttl) ({ex}/{len(D['cases'])})", ex == len(D["cases"]))
+ok("Vektor 'aktualisierung': background mit expiration 0 (Bugs-DB 2511/2525)",
+   any(c["name"] == "aktualisierung" and c["push_type"] == "background" and c["expiration"] == 0 for c in D["cases"]))
 ok("Waechter: voip nur fuer call/call.group (job.done, chat.message, test -> ValueError)",
    all(raises(lambda k=k: push._apns_plan({"kind": k, "tag": "x"}, True)) for k in ("job.done", "job.ask", "chat.message", "test", "call.missed")))
 big = {"title": "Saga", "body": "x" * 2400, "kind": "chat.message", "tag": "t"}
