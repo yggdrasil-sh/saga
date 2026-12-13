@@ -828,11 +828,12 @@ try:
        and gr[WY]["cfg"]["dbs"][1].get("date") not in (None, "") and gr[WB]["cfg"].get("db") == NDB, (gr[WX]["cfg"], gr[WY]["cfg"]))
     ok("3480 get_widgets mit roots: Wert bleibt no_access (Rechtepruefung sieht die echte Quelle)", gr[WX].get("value", {}).get("error") == "no_access", gr[WX])
     ok("3480 get_widgets mit roots: die ID steht nirgends in der Antwort", f'"db": {D}' not in tool(TRS, "get_widgets", page_id=DASH)[1].replace('\\"', '"'), None)
-    st, pg, _, _ = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)
+    st, pg, _ = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)
     wbl = {b["id"]: b for b in pg.get("blocks") or [] if b.get("type") == "widget"}
     ok("3480 REST /api/v1/pages (blocks) mit roots: Widget-cfg ebenso null", st == 200 and wbl[WX]["data"]["cfg"].get("db") is None
        and [x["db"] for x in wbl[WY]["data"]["cfg"]["dbs"]] == [NDB, None], wbl.get(WX))
-    stt, pgt, _, _ = call("GET", f"/api/v1/pages/{DASH}", bearer=T)
+    TRF = call("POST", "/api/account/api-tokens", A, {"name": "ohne roots lesen", "scopes": ["read:pages", "read:db"]})[1]["token"]
+    stt, pgt, _ = call("GET", f"/api/v1/pages/{DASH}", bearer=TRF)
     ok("3480 REST ohne roots: unveraendert", {b["id"]: b for b in pgt["blocks"]}[WX]["data"]["cfg"].get("db") == D)
     ok("3480 get_page blocks:true mit roots: Gliederung ohne Quell-IDs", f'"db": {D}' not in tool(TRS, "get_page", id=DASH, blocks=True)[1])
     # Schema: Relation auf Datenbank ausserhalb -> target null (get_database_schema, get_page einer Datenbank, update_database_schema)
@@ -852,7 +853,7 @@ try:
     err, txt, _ = tool(TRS, "update_widget", page_id=DASH, block_id=WY, cfg={"dbs": gr[WY]["cfg"]["dbs"]}, title="Gemischt 2")
     ok("3480 update_widget mit gelesenen dbs (Eintrag db null): verborgene Quelle bleibt", not err and [x["db"] for x in {b["id"]: b for b in blocks_of(DASH)}[WY]["data"]["cfg"]["dbs"]] == [NDB, D], txt[:300])
     cur = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)[1]
-    st, _, raw, _ = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"], "rev": cur["rev"]})
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"], "rev": cur["rev"]})
     bb = {b["id"]: b for b in blocks_of(DASH)}
     ok("3480 REST PATCH mit gelesenen Bloecken zurueck: verborgene Quellen bleiben", st == 200 and bb[WX]["data"]["cfg"].get("db") == D
        and [x["db"] for x in bb[WY]["data"]["cfg"]["dbs"]] == [NDB, D], (st, raw[:300]))
