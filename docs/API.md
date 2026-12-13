@@ -17,7 +17,7 @@ Die internen Endpunkte unter `/api/…` (ohne `v1`) gehören der Weboberfläche 
 ## Tokens
 
 Ein Token entsteht unter **Einstellungen → API** (Web). Vorher fragt Saga zur Sicherheit noch einmal nach dem Passwort
-(bzw. einem Code oder Passkey; SSO-Konten: Anmeldung höchstens 5 Minuten alt). Der Token (`sga_…`) wird **genau einmal**
+(bzw. einem Code oder Passkey; SSO-Konten: Anmeldung höchstens 15 Minuten alt, der Knopf „Neu anmelden“ fragt den Anbieter noch einmal). Die Bestätigung gilt 15 Minuten, auch für Webhooks und die OAuth-Zustimmung. Der Token (`sga_…`) wird **genau einmal**
 angezeigt; Saga speichert nur eine Prüfsumme.
 
 - **Bereiche:** `read:pages`, `write:pages`, `read:db`, `write:db`, `read:tasks`, `write:tasks`, `read:files`,
@@ -443,9 +443,9 @@ zurück zur Zustimmung), bekommt den Code mit `state` und `iss` an seine `redire
   Browser zeigt nur eine Fehlerseite. Ist der Speicher offener Anfragen voll, weichen nur ältere (> 60 s). `grant_types` sind immer `authorization_code` und `refresh_token`.
 - **Frische Bestätigung** wie beim Anlegen eines `sga_`-Tokens (`apitok._confirmed`): vor den Rechten fragt Saga nach
   Passwort oder Code aus der Authenticator-App (dieselbe Prüfung wie `POST /api/account/security/confirm`, gilt
-  5 Minuten; die Eingabe zählt zuerst als Passwort, 6 Ziffern danach als Code) oder mit Passkey (dieselben Endpunkte
+  15 Minuten; die Eingabe zählt zuerst als Passwort, 6 Ziffern danach als Code) oder mit Passkey (dieselben Endpunkte
   wie Einstellungen › Sicherheit, `static/oauth.js`); eine frische Anmeldung allein reicht bei Konten mit Passwort nicht. SSO-Konten: Anmeldung höchstens
-  5 Minuten alt, sonst „Neu anmelden“ (danach zurück zur Zustimmung). „Ablehnen“ geht ohne Bestätigung.
+  15 Minuten alt, sonst „Neu anmelden“ (`/login/sso?reauth=1`: `prompt=login`, `max_age=0`, Saga prüft `auth_time`) (danach zurück zur Zustimmung). „Ablehnen“ geht ohne Bestätigung.
 - **Zustimmungsseite:** nennt den (vom Client selbst gewählten) Namen, das angemeldete Konto, die Saga-Adresse, den
   Rücksprung-Host und die Rechte. Schutz: CSRF-Token der Sitzung, `Origin`/`Sec-Fetch-Site`, `frame-ancestors 'none'`;
   `form-action` erlaubt nur Saga und den Origin der `redirect_uri`. Unbekannter Client oder nicht registrierte
