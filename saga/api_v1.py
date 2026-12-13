@@ -692,15 +692,22 @@ def restore_cfg(c, tok, base, new, restored=None):
         # Zuordnung nicht nach Position: wer einen sichtbaren Eintrag entfernt oder die Liste umsortiert, verschiebt die
         # Stellen - ein Eintrag mit db null findet seine verborgene Quelle ueber view/date wieder, sonst die naechste freie
         # (sonst fiele er in clean_data still weg und die Quelle waere verloren)
+        # Zwei Durchgaenge: erst die passenden view/date, dann erst die naechste freie - sonst nimmt ein frueherer
+        # null-Eintrag ohne Treffer (z. B. eine sichtbare Quelle, ausdruecklich auf null gesetzt) einem spaeteren die Quelle weg
         hid = [x for x in bl if isinstance(x, dict) and x.get("db") is not None and not ziel_sichtbar(c, tok, x["db"])]
-        for x in nl:
-            if not hid or not isinstance(x, dict) or "db" not in x or x["db"] is not None:
-                continue
-            h = next((y for y in hid if y.get("date") == x.get("date") and (y.get("view") or "") == (x.get("view") or "")), hid[0])
-            hid.remove(h)
-            x["db"] = h["db"]
-            if restored is not None:
-                restored.append(h["db"])
+        nul = [x for x in nl if isinstance(x, dict) and "db" in x and x["db"] is None]
+        for exact in (True, False):
+            for x in nul:
+                if not hid or x["db"] is not None:
+                    continue
+                h = next((y for y in hid if y.get("date") == x.get("date") and (y.get("view") or "") == (x.get("view") or "")),
+                         None) if exact else hid[0]
+                if h is None:
+                    continue
+                hid.remove(h)
+                x["db"] = h["db"]
+                if restored is not None:
+                    restored.append(h["db"])
     return new
 
 

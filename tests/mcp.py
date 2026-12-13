@@ -870,6 +870,17 @@ try:
     err, txt, _ = tool(TRS, "update_widget", page_id=DASH, block_id=WY, cfg={"dbs": [x for x in gy if x["db"] is None]})
     ok("3480 update_widget: sichtbaren Eintrag entfernt, verborgene Quelle bleibt", not err
        and [x["db"] for x in {b["id"]: b for b in blocks_of(DASH)}[WY]["data"]["cfg"]["dbs"]] == [D], txt[:300])
+    # Zweitpruefer 3480: sichtbare Quelle vorne ausdruecklich auf null gesetzt - die verborgene dahinter behaelt ihr date
+    # (nicht das der sichtbaren, weil der fruehere null-Eintrag sie als "naechste freie" wegnimmt)
+    DD = next(q["id"] for q in call("GET", f"/api/notes/{D}", A)[1]["schema"]["props"] if q["type"] == "date")
+    err, txt, _ = tool(T, "update_widget", page_id=DASH, block_id=WY, cfg={"dbs": [{"db": NDB, "date": "Fällig"}, {"db": D, "date": DD}]})
+    cur = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)[1]
+    for b in cur["blocks"]:
+        if b.get("id") == WY:
+            b["data"]["cfg"]["dbs"][0]["db"] = None
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"], "rev": cur["rev"]})
+    ok("3480 REST PATCH: sichtbare Quelle auf null, verborgene behaelt ihr date", not err and st == 200
+       and [(x["db"], x["date"]) for x in {b["id"]: b for b in blocks_of(DASH)}[WY]["data"]["cfg"]["dbs"]] == [(D, DD)], (txt[:200], st, raw[:300]))
     err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="upcoming", cfg={"tasks": False, "cal": False, "dbs": [{"db": NDB, "date": "Fällig"}]})
     WU = jbody(txt).get("block_id")
     gw3 = {w["block_id"]: w for w in jbody(tool(TWP, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
