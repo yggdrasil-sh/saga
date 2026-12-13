@@ -1487,7 +1487,7 @@ class SagaHa(raum_ki.HaBackend):
             with _Live(z, ende, uid) as live:
                 st = self._medien_lesen(live, eid, wiederher)
                 if str(st.get("state") or "") in ("unavailable", "unknown"):
-                    return {"ok": False, "grund": "nicht_gefunden"}
+                    return {"ok": False, "grund": "nicht_verfuegbar"}
                 ans = medien_ansicht(st)
                 if not ans["bits"] & need or (befehl == "spulen" and "spulen" not in ans["kann"]):
                     return {"ok": False, "grund": "nicht_unterstuetzt"}
@@ -1684,7 +1684,7 @@ class SagaHa(raum_ki.HaBackend):
             with _Live(z, ende, uid) as live:
                 st = self._medien_lesen(live, eid)
                 if str(st.get("state") or "") in ("unavailable", "unknown"):
-                    return {"ok": False, "grund": "nicht_gefunden", "erledigt": 0}
+                    return {"ok": False, "grund": "nicht_verfuegbar", "erledigt": 0}
                 bits = medien_ansicht(st)["bits"]
                 for x in schritte:
                     if not isinstance(x, dict):
@@ -1742,7 +1742,7 @@ class SagaHa(raum_ki.HaBackend):
             with _Live(z, ende, uid) as live:
                 st = self._medien_lesen(live, eid)
                 if str(st.get("state") or "") in ("unavailable", "unknown"):
-                    return {"ok": False, "grund": "nicht_gefunden"}
+                    return {"ok": False, "grund": "nicht_verfuegbar"}
                 stt, b = _anfrage(z, "POST", f"/api/services/media_player/{aktion}?return_response", body,
                                   grenze=MA_ANTWORT_MAX, cl=live.cl, ende=live.frist)
             if stt in (401, 403):
@@ -1775,7 +1775,7 @@ class SagaHa(raum_ki.HaBackend):
             with _Live(z, ende, uid) as live:
                 st = self._medien_lesen(live, eid)
                 if str(st.get("state") or "") in ("unavailable", "unknown"):
-                    return {"ok": False, "grund": "nicht_gefunden"}
+                    return {"ok": False, "grund": "nicht_verfuegbar"}
                 brauch = MF_PLAY_MEDIA | (MF_ENQUEUE if enqueue == "next" else 0)
                 if medien_ansicht(st)["bits"] & brauch != brauch:
                     return {"ok": False, "grund": "nicht_unterstuetzt"}

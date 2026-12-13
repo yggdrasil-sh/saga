@@ -1246,6 +1246,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Mitglieder nicht verfügbar, wird nichts gesendet; sind es nur einige, wird geschaltet und die Antwort ergänzt „N Geräte
   reagieren nicht.“ (Szene bzw. Gruppe wird von HA für die übrigen Mitglieder ausgeführt). Auch das reine Umschalten sagt jetzt „reagiert
   gerade nicht“ statt „ich weiß nicht, ob es an oder aus ist“.
+- **Medien am Raumgerät: getrennter Player (3410):** Ein Player mit dem Zustand „unavailable“ (oder „unknown“) meldete bei Knopf,
+  Sprache (Pause, lauter, Musik spielen) und Bibliothek „Das Gerät gibt es in Home Assistant nicht mehr“ und verleitete dazu, die
+  Freigabe neu einzurichten. Jetzt sagt es „Küche reagiert gerade nicht.“ (mit dem Namen des Players); gesendet wird weiterhin
+  nichts, es gibt keine Erfolgsmeldung und keine Rückgängig-Karte. Player-Gruppen, in denen einzelne Mitglieder getrennt sind,
+  melden weiter ohne Zusatz Erfolg (HA überspringt die Mitglieder).
 - **„Licht an“ in einem Raum ohne Lichter (3369):** Liegt im Raum des Geräts (Echo-Dot oder Display) kein freigegebenes Licht
   – der Bereich fehlt in Home Assistant oder hat keine dieser Lichter –, antwortet „Licht an/aus“ ohne Raumangabe jetzt „Im Raum X
   kenne ich keine Lichter.“ statt still an die KI zu gehen (die womöglich ein Licht in einem anderen Raum schaltete). Ein Gerät

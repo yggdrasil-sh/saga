@@ -413,7 +413,7 @@ def spielen(dev, anf, ende=None, rng=random):
             was = (anf.get("was_voll") or anf.get("was") or "").strip()[:60]
             return {"status": "kein_treffer", "leer": True, "grund": grund, "satz": t(
                 "Zu „{was}“ habe ich nichts Abspielbares gefunden. Sag mir gern einen Künstler, ein Album oder eine Playlist.", was=was)}
-        txt = t("Das kann {name} nicht.", name=r["player"]) if grund == "nicht_unterstuetzt" else raum_ki.ha_fehlertext(grund)
+        txt = t("Das kann {name} nicht.", name=r["player"]) if grund == "nicht_unterstuetzt" else raum_ki.ha_fehlertext(grund, r["player"])
         return {"status": "fehler", "grund": grund, "satz": txt}
 
 
@@ -436,7 +436,7 @@ def _fehlersatz(r, anf):
         return t("Dazu habe ich nichts in der Musikbibliothek gefunden.")
     if r.get("grund") == "kein_admin":
         return t("Home Assistant sagt mir nicht, welche Player Musik abspielen können.")
-    return raum_ki.ha_fehlertext(r.get("grund"))
+    return raum_ki.ha_fehlertext(r.get("grund"), r.get("player"))
 
 
 # --- Trockenlauf (der Betreiber fuehrt ihn im Produktiv-Container selbst aus: tools/musik_trockenlauf.py) -----------------------------

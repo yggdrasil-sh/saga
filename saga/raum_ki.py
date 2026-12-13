@@ -1126,8 +1126,9 @@ def w_timer(dev, lg, inp, st):
     return {"ok": True, "name": name, "sekunden": sek}
 
 
-def ha_fehlertext(grund):
-    """Ehrlicher, kurzer Satz zu einem Fehler von HA.aktion/anzeige (grund aus raum_ha.HaFehler) - ohne Inhalte aus HA."""
+def ha_fehlertext(grund, name=None):
+    """Ehrlicher, kurzer Satz zu einem Fehler von HA.aktion/anzeige (grund aus raum_ha.HaFehler) - ohne Inhalte aus HA.
+    name (3410): Name des Players, dann heisst nicht_verfuegbar "{name} reagiert gerade nicht." """
     if grund == "zeit_knapp":                   # 3080: Frist zu knapp, der Dienstaufruf ging gar nicht erst raus
         return t("Dafür reicht die Zeit nicht mehr – ich habe nichts geschaltet. Bitte sag es noch einmal.")
     if grund == "unbestaetigt":                 # 3080: gesendet, aber keine Antwort - HA hat vielleicht geschaltet
@@ -1151,6 +1152,8 @@ def ha_fehlertext(grund):
     if grund == "nicht_gefunden":
         return t("Das Gerät gibt es in Home Assistant nicht mehr.")
     if grund == "nicht_verfuegbar":             # 3381: Zustand unavailable - HA haette still uebersprungen und 200 gemeldet
+        if name:
+            return t("{name} reagiert gerade nicht.", name=name)
         return t("Das Gerät reagiert gerade nicht.")
     return t("Das hat gerade nicht geklappt.")
 

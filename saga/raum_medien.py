@@ -443,7 +443,7 @@ def _fertig(dev, p, befehl, ende, wert=None):
             return {"status": "fehler", "fehler": t("{name} kennt kein nächstes oder vorheriges Lied.", name=p["name"])}
         if r.get("grund") == "nicht_unterstuetzt":
             return {"status": "fehler", "fehler": t("Das kann {name} nicht.", name=p["name"])}
-        return {"status": "fehler", "fehler": raum_ki.ha_fehlertext(r.get("grund"))}
+        return {"status": "fehler", "fehler": raum_ki.ha_fehlertext(r.get("grund"), p["name"])}
     verwerfen(dev["uid"], p["entity_id"])
     if befehl == "lautstaerke":
         satz = t("Nachts ist bei {prozent} % Schluss.", prozent=round(wert * 100)) if gedeckelt else \
@@ -616,7 +616,7 @@ def _stellen(dev, p, cmd, b):
     if r.get("ok") is not True:
         if r.get("grund") == "nicht_unterstuetzt":
             raise Abgelehnt(409, "raum_medien_nicht_unterstuetzt", t("Das kann dieser Player nicht."))
-        txt = raum_ki.ha_fehlertext(r.get("grund"))
+        txt = raum_ki.ha_fehlertext(r.get("grund"), p["name"])
         return JSONResponse({"error": txt, "code": raum_ki.CODE_HA, "sagen": txt}, status_code=502, headers=_NO_STORE)
     if cmd == "lautstaerke":
         merker_verwerfen(dev["uid"], p["entity_id"])            # der Nutzer hat entschieden: kein Zurueckstellen durch das Ducking
@@ -639,7 +639,7 @@ def befehl(dev, mid, b):
     if r.get("ok") is not True:
         if r.get("grund") == "nicht_unterstuetzt":
             raise Abgelehnt(409, "raum_medien_nicht_unterstuetzt", t("Das kann dieser Player nicht."))
-        txt = raum_ki.ha_fehlertext(r.get("grund"))
+        txt = raum_ki.ha_fehlertext(r.get("grund"), p["name"])
         return JSONResponse({"error": txt, "code": raum_ki.CODE_HA, "sagen": txt}, status_code=502, headers=_NO_STORE)
     verwerfen(dev["uid"], p["entity_id"])
     return JSONResponse({"ok": True}, headers=_NO_STORE)

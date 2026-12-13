@@ -1366,12 +1366,13 @@ def medien_nicht_verfuegbar_3401():
                       ("bibliothek_lesen browse", lambda: ha.bibliothek_lesen(A, e, "browse_media", {}))]
             for name, f in faelle:
                 r, sv, ueb = lauf(f)
-                ok(f"3401 {eid.rsplit('_', 1)[1]} {name}: nicht_gefunden, kein POST, nichts uebersprungen ({r.get('grund')})",
-                   r.get("ok") is False and r.get("grund") == "nicht_gefunden" and sv == 0 and not ueb, (r, sv, ueb))
+                ok(f"3401 {eid.rsplit('_', 1)[1]} {name}: nicht_verfuegbar (3410), kein POST, nichts uebersprungen ({r.get('grund')})",
+                   r.get("ok") is False and r.get("grund") == "nicht_verfuegbar" and sv == 0 and not ueb, (r, sv, ueb))
         # Ebene darueber: Satz bzw. Antwort an die Person ist ein Fehler, nie eine Erfolgsmeldung
         d_ = dev()
         p = next(x for x in raum_ki.medien_spieler(d_) if x["entity_id"] == "media_player.m3401_weg")
         r, sv, ueb = lauf(de, raum_medien._fertig, d_, p, "pausieren", time.monotonic() + 20)
+        r_fertig = r
         ok(f"3401 Sprache/Knopf-Ebene _fertig: Fehler, kein POST ({r})", r.get("status") == "fehler" and "fehler" in r and sv == 0 and not ueb, (r, sv, ueb))
         r, sv, ueb = lauf(de, raum_medien.befehl, d_, p["id"], {"befehl": "pausieren"})
         b = json.loads(r.body) if hasattr(r, "body") else r
@@ -1386,6 +1387,18 @@ def medien_nicht_verfuegbar_3401():
             ok(f"3401 verfuegbarer Player {name}: ok, {n_soll} POST", r.get("ok") is True and sv == n_soll and not ueb, (r, sv, ueb))
         ok("3401 Saetze: nicht_gefunden ist ein Fehlersatz (kein Erfolg)",
            de(raum_ki.ha_fehlertext, "nicht_gefunden") == "Das Gerät gibt es in Home Assistant nicht mehr.")
+        # 3410: getrennter Player heisst "reagiert gerade nicht" (mit Namen), nicht "gibt es nicht mehr"; ohne Namen der Allgemeinsatz
+        ok("3410 Satz mit Namen", de(raum_ki.ha_fehlertext, "nicht_verfuegbar", "Küche") == "Küche reagiert gerade nicht.")
+        ok("3410 Satz ohne Namen", de(raum_ki.ha_fehlertext, "nicht_verfuegbar") == "Das Gerät reagiert gerade nicht.")
+        ok("3410 Fehler-Ebene _fertig nennt den Player",
+           r_fertig.get("fehler") == "Weg reagiert gerade nicht." and "nicht mehr" not in r_fertig.get("fehler", ""), r_fertig)
+        ok("3410 Knopf-Antwort nennt den Player", b.get("error") == "Weg reagiert gerade nicht.", b)
+        from saga import raum_musik
+        ok("3410 Musik-Satz nennt den Player", de(raum_musik._fehlersatz, {"status": "fehler", "grund": "nicht_verfuegbar", "player": "Weg"}, {})
+           == "Weg reagiert gerade nicht.")
+        from saga import raum_bibliothek
+        rb = de(raum_bibliothek._ha_fehler, {"grund": "nicht_verfuegbar"}, "Weg")
+        ok("3410 Bibliothek-Antwort nennt den Player", json.loads(rb.body).get("error") == "Weg reagiert gerade nicht.", rb.body)
     finally:
         raum_ki.HA = ha_orig
         reset_states()

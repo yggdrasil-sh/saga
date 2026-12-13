@@ -137,11 +137,11 @@ def _ha(dev, p, aktion, daten):
                            ende=time.monotonic() + FRIST_S)
     if r.get("ok") is True:
         return r["antwort"], None
-    return None, _ha_fehler(r)
+    return None, _ha_fehler(r, p["name"])
 
 
-def _ha_fehler(r):
-    txt = raum_ki.ha_fehlertext(r.get("grund"))
+def _ha_fehler(r, name=None):
+    txt = raum_ki.ha_fehlertext(r.get("grund"), name)
     return JSONResponse({"error": txt, "code": raum_ki.CODE_HA, "sagen": txt}, status_code=502, headers=_NO_STORE)
 
 
@@ -332,7 +332,7 @@ def spielen(dev, mid, p, k, enqueue):
     if r.get("ok") is not True:
         if r.get("grund") == "nicht_unterstuetzt":
             raise Abgelehnt(409, "raum_medien_nicht_unterstuetzt", t("Das kann dieser Player nicht."))
-        return _ha_fehler(r)
+        return _ha_fehler(r, p["name"])
     raum_medien.verwerfen(dev["uid"], p["entity_id"])
     return JSONResponse({"ok": True}, headers=_NO_STORE)
 
