@@ -800,12 +800,15 @@ def part_perf():
     p90 = sorted(sh)[int(len(sh) * 0.9)]
     note(f"Leistung Schatten 5000 Zeilen / 25000 Kanten: ms.schatten Median {statistics.median(sh):.1f}, p90 {p90:.1f}, max {max(sh):.1f} ms; "
          f"Suche Median {statistics.median(se):.1f}, max {max(se):.1f} ms; Link-Cache {msh.cache_bytes() / 1048576:.1f} MB")
-    # 3416: Last anderer Reihen auf der Maschine streckt Schatten und Suche gleich (gleiche Abrufe, gleicher Prozess): Verhaeltnis
-    # Median(schatten)/Median(suche) lag allein bei ~1,25 und unter 20 Rechenlast-Prozessen auf 16 Kernen ebenfalls (~1,27), die
-    # absoluten 25 ms rissen dort (p90 30,5). Gilt: p90 <= 25 ms ODER Verhaeltnis <= 1,5 (ein Schatten, der 10 ms Rechenzeit dazu bekommt, liegt allein bei ~2,4, unter Last bei ~1,7).
+    # 3416: Last anderer Reihen auf der Maschine streckt Schatten und Suche gleich (gleiche Abrufe, gleicher Prozess). Allein lag
+    # Median(schatten)/Median(suche) bei ~0,9-1,3, unter Last ebenfalls (~1,1-1,3), die absoluten 25 ms rissen dort (p90 30-40).
+    # Gilt: p90 <= 25 ms ODER (Median-Verhaeltnis <= 1,5 UND p90-Verhaeltnis <= 2,0). Das p90-Verhaeltnis (allein 0,9-1,5, unter
+    # Last ~1,2) faengt Ausreisser ab (jeder 4. Aufruf +30 ms: ~2,5); +10 ms CPU auf jeden Aufruf gaben Median-Verhaeltnis 1,99 allein, 1,64 unter Last.
     rel = statistics.median(sh) / max(statistics.median(se), 0.1)
-    note(f"Leistung Schatten relativ: Median schatten/suche {rel:.2f} (Grenze 1,5)")
-    ok("Leistung: ms.schatten p90 <= 25 ms (oder <= 1,5 x Suche im selben Lauf)", p90 <= 25 or rel <= 1.5, (rel, sh, se))
+    rel90 = p90 / max(sorted(se)[int(len(se) * 0.9)], 0.1)
+    note(f"Leistung Schatten relativ: Median schatten/suche {rel:.2f} (Grenze 1,5), p90 schatten/suche {rel90:.2f} (Grenze 2,0)")
+    ok("Leistung: ms.schatten p90 <= 25 ms (oder relativ zur Suche im selben Lauf: Median <= 1,5 x und p90 <= 2,0 x)",
+       p90 <= 25 or (rel <= 1.5 and rel90 <= 2.0), (rel, rel90, sh, se))
     ok("Leistung: Suche + Bewertung <= 150 ms (90 %)", sorted(se)[int(len(se) * 0.9)] <= 150, se)
     ok("Leistung: Treffer und Spuren", ok_n > 20 and pg("SELECT count(*) FROM mem_trace WHERE uid=?", (P,))[0][0] == 26)
     set_embed()
