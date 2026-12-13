@@ -279,7 +279,13 @@
       focusName();
     }
     function focusName() {
-      setTimeout(function () { var n = box.querySelector('.kb-name'); if (n && sec.isConnected) try { n.focus({ preventScroll: true }); } catch (e) { n.focus(); } }, 0);
+      setTimeout(function () { var n = box.querySelector('.kb-name'); if (n && sec.isConnected && !focusTaken(box)) try { n.focus({ preventScroll: true }); } catch (e) { n.focus(); } }, 0);
+    }
+    // Der verzoegerte Start-Fokus darf einen Fokus nicht zurueckholen, den die Person oder eine Rueckfrage schon hat
+    // (Bugs-DB 3510: sonst springt der Fokus aus "Weiter bearbeiten" auf die Ueberschrift)
+    function focusTaken(root) {
+      var a = document.activeElement;
+      return !!document.querySelector('.hk-ask') || !!(a && a !== document.body && root.contains(a));
     }
 
     // --- Formular (Bearbeiten / Neu) --------------------------------------------------------------------------------
@@ -417,7 +423,7 @@
           say(st, err.message);
         });
       });
-      setTimeout(function () { try { (isNew ? nm : h).focus({ preventScroll: true }); } catch (e2) { (isNew ? nm : h).focus(); } }, 0);
+      setTimeout(function () { if (!sec.isConnected || focusTaken(f)) return; try { (isNew ? nm : h).focus({ preventScroll: true }); } catch (e2) { (isNew ? nm : h).focus(); } }, 0);
     }
 
     // --- Live (contacts.changed {id, deleted?}) -----------------------------------------------------------------------

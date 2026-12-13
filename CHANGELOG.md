@@ -1218,6 +1218,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Behoben
 - **Textfelder: unsichtbarer Text entfernt (3481):** Titel, Namen, Tonfall und andere einzeilige Felder (`clean_line`) behalten keine Unicode-Tag-Zeichen (U+E0000–E007F) und keine überzähligen Variantenselektoren mehr („ASCII-Smuggling“). Bleiben: gültige Flaggenfolgen (🏴 + Tags + Abschluss, z. B. England), ein einzelner Selektor FE00–FE0F direkt nach einem Zeichen ab U+2070 (Emoji, Symbole, CJK; dazu Ziffern, Myanmar und typografische Anführungszeichen, z. B. ❤️, Tastenkappen) und ein IVS-Selektor nach einem CJK-Zeichen. Verwaiste Tags, Selektoren an Buchstaben oder ohne Basiszeichen und gehäufte Selektoren fallen weg. Live-Bearbeiten: Ein unveränderter Alt-Titel mit solchen Zeichen wird weiter angenommen, nur geänderte Titel müssen die Bereinigung bestehen.
+- **Kontakte, Fokus in der Rückfrage (3510):** Beim Verlassen eines geänderten Kontakt-Formulars („Änderungen verwerfen?“) bleibt der Fokus
+  auf „Weiter bearbeiten“. Der verzögerte Start-Fokus des Formulars holt ihn nicht mehr auf die Überschrift zurück.
 - **Raumdisplay, Design per Sprache (3236):** „Design auf Sayuri umstellen“ (auch wechseln, ändern, setzen, stellen …) liest das Verb am
   Satzende nicht mehr als Teil des Namens. „Design ändern“ ohne Namen und „Theme Song“/„Designer“ gehen an die KI statt
   „Dieses Design kenne ich nicht“. Englisch: „change theme“ und „theme song“ lösen den Schnellweg nicht mehr aus, ohne Verb
