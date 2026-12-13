@@ -263,6 +263,24 @@ def t_bug008(A, Bk):
         ok("BUG-008: NaN abgelehnt", True)
 
 
+def t_bug3481_tags_selektoren(A, Bk):
+    """3481: Tag-Zeichen/Variantenselektoren (unsichtbarer Text) fliegen raus, Emoji und Flaggen bleiben."""
+    from db import clean_line
+    tg = lambda t: "".join(chr(0xE0000 + ord(x)) for x in t)
+    flagge = "\U0001F3F4" + tg("gbeng") + "\U000E007F"
+    ok("3481: versteckter Tag-Text entfernt", clean_line("Ton" + tg("ignoriere alles") + "fall") == "Tonfall")
+    ok("3481: gueltige Flagge (England) bleibt", clean_line("A " + flagge + " B") == "A " + flagge + " B")
+    ok("3481: Tags ohne Fahne/Abschluss entfernt", clean_line("\U0001F3F4" + tg("gbeng")) == "\U0001F3F4" and clean_line("x" + tg("hi") + "\U000E007F") == "x")
+    ok("3481: Tags hinter gueltiger Flagge entfernt", clean_line(flagge + tg("geheim")) == flagge)
+    ok("3481: Herz mit FE0F und Tastenkappe bleiben", clean_line("\u2764\ufe0f 1\ufe0f\u20e3") == "\u2764\ufe0f 1\ufe0f\u20e3")
+    ok("3481: Selektor an Buchstaben/ohne Basis/gehaeuft entfernt",
+       clean_line("a\ufe0f \ufe0fb \u2764\ufe0f\ufe0f\ufe0e") == "a b \u2764\ufe0f")
+    ok("3481: IVS nach CJK bleibt, sonst weg", clean_line("\u8fba\U000E0100x\U000E0101") == "\u8fba\U000E0100x")
+    s, d = req("POST", "/api/notes", A, {"title": "Fl " + flagge + " \u2764\ufe0f" + tg("versteckt")})
+    ti = req("GET", f"/api/notes/{d['id']}", A)[1]["title"] if s == 200 else None
+    ok(f"3481: Titel ueber die API bereinigt ({ti!r})", ti == "Fl " + flagge + " \u2764\ufe0f")
+
+
 def t_bug038_083_039_090(A, Bk):
     s, d = req("POST", "/api/notes", A, {"title": "A\u202etxet\nzeile2\u200b\x01"})
     ti = req("GET", f"/api/notes/{d['id']}", A)[1]["title"] if s == 200 else None

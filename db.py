@@ -143,11 +143,52 @@ def clean_str(s):
 _LINE_BAD = re.compile("[\x00-\x1f\x7f-\x9f\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ud800-\udfff]")
 
 
+# "ASCII-Smuggling" (3481): Tag-Zeichen U+E0000-E007F und Variantenselektoren tragen unsichtbaren Text. Legitim bleibt:
+# eine Flaggen-Folge (Fahne U+1F3F4 + 2-8 Tags + Abschluss U+E007F, z. B. England), je EIN Selektor FE0E/FE0F direkt nach
+# einem Emoji-/Symbolzeichen (oder Ziffer, # und * fuer Tastenkappen) und je EIN IVS-Selektor E0100-E01EF nach einem CJK-Zeichen.
+_SMUGGLE = re.compile("[\U000e0000-\U000e007f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+_FLAGGE = re.compile("[\U000e0020-\U000e007e]{2,8}\U000e007f")
+_VS_BMP = "\ufe00\ufe01\ufe02\ufe03\ufe04\ufe05\ufe06\ufe07\ufe08\ufe09\ufe0a\ufe0b\ufe0c\ufe0d\ufe0e\ufe0f"
+
+
+def _vs_basis_ok(c):
+    o = ord(c)
+    if c in "#*0123456789\u00a9\u00ae" or o in (0x203c, 0x2049):
+        return True
+    return o >= 0x2070 and not (0xe000 <= o <= 0xf8ff or 0xfe00 <= o <= 0xfe0f or 0xe0000 <= o <= 0xe01ef)
+
+
+def _cjk(c):
+    o = ord(c)
+    return 0x3400 <= o <= 0x4dbf or 0x4e00 <= o <= 0x9fff or 0xf900 <= o <= 0xfaff or 0x20000 <= o <= 0x3134f
+
+
+def _unsichtbar(s):
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        o = ord(c)
+        if 0xe0000 <= o <= 0xe007f:
+            m = _FLAGGE.match(s, i) if out and out[-1] == "\U0001f3f4" else None
+            if m:
+                out.append(m.group()); i = m.end(); continue
+        elif c in _VS_BMP:
+            if out and out[-1][-1] not in _VS_BMP and _vs_basis_ok(out[-1][-1]):
+                out.append(c)
+        elif 0xe0100 <= o <= 0xe01ef:
+            if out and _cjk(out[-1][-1]):
+                out.append(c)
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def clean_line(s):
     s = str(s)
-    if not _LINE_BAD.search(s):
-        return s
-    return _LINE_BAD.sub(lambda m: " " if m.group() in "\t\n\r\x0b\x0c\x85" else "\ufffd" if "\ud800" <= m.group() <= "\udfff" else "", s)
+    if _LINE_BAD.search(s):
+        s = _LINE_BAD.sub(lambda m: " " if m.group() in "\t\n\r\x0b\x0c\x85" else "\ufffd" if "\ud800" <= m.group() <= "\udfff" else "", s)
+    return _unsichtbar(s) if _SMUGGLE.search(s) else s
 
 
 def _arg(a):
