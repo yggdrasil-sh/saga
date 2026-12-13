@@ -3024,7 +3024,7 @@ Felder, ein neuer Endpunkt, neue Fehlerart); ältere Apps funktionieren weiter w
   (auch bei `joinable: false`, `join_block: "full"`); „Hinzufügen“ (Begleitgerät) bleibt gesperrt. Leiste: bei `full`
   mit `takeover` nur „Hierher übernehmen“ zeigen.
 - **Rate:** Übernahmen (`join role handover`, `promote`) haben einen eigenen Topf: 20 je Konto und Minute (sonst
-  Beitritte 6/min). Danach `429` wie bisher.
+  Beitritte 6/min je Gerät und 30/min je Konto). Danach `429` wie bisher.
 
 ### Begleitgerät → Hauptgerät (`promote`, E4)
 `POST /api/calls/{id}/promote {device, dev_class?}` – `device` = eigenes, aktives Gerät im Anruf.
