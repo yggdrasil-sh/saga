@@ -3,6 +3,7 @@
 // page.route (die Anfrage erreicht den Server nicht, zaehlt dort also nicht gegen CALL_RATE).
 //   F1: erstes /join 429 (retry_after 2) -> Hinweis im Fenster, genau ein zweites /join, B ist verbunden
 //   F2: jedes /join 429 -> genau zwei /join, danach Fehlermeldung, Anruf fuer B beendet (kein dritter Versuch)
+//   F4: 429 mit retry_after 60 (> 15 s) -> genau ein /join, kein Hinweis, sofort Fehlermeldung
 //   F3: erstes /join 429 (retry_after 8), B legt waehrend des Wartens auf -> kein zweites /join
 //   SAGA_BASE=... SAGA_USER/PASS SAGA_USER2/PASS2 [PLAYWRIGHT=...] node tests/browser_beitritt_429.js
 'use strict';
@@ -116,6 +117,15 @@ async function sperre(p, n, ra) {
     await sleep(8500);
     ok('F3: nach Auflegen kein zweites /join', z.gesamt === 1, z.gesamt);
     ok('F3: B nicht im Anruf', !(await inRoom(b)));
+
+    // --- F4: retry_after 60 (> 15 s) -> kein Wiederholversuch, sofort Fehler -----------------------------------------------
+    await b.reload(); await until(() => b.evaluate(() => !!(window.HKLive && window.HKLive.state().sse)), 15000);
+    z = await sperre(b, Infinity, 60);
+    await b.evaluate(id => { window.HKCalls.join(id, 'member', true); }, cid);
+    ok('F4: sofort Fehlermeldung des Servers', await until(async () => !(await inRoom(b)) && /zu viele/i.test(await winText(b)), 4000), await winText(b));
+    ok('F4: kein Hinweis "wird gleich wiederholt"', !/gleich wiederholt/.test(await winText(b)));
+    await sleep(2500);
+    ok('F4: genau ein /join', z.gesamt === 1, z.gesamt);
   } catch (e) { ok('Lauf ohne Ausnahme', false, String(e && e.stack || e)); }
   finally { await browser.close().catch(() => {}); }
   const bad = res.filter(x => !x).length;

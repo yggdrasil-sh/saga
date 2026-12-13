@@ -1243,7 +1243,7 @@
       finish(R, (e && e.message) || T('Beitreten ging nicht.'), 'error');
     });
   }
-  // 2785: POST /join mit 429 (Ratenbegrenzung je Konto, CALL_RATE) einmal nach retry_after (Body, gedeckelt auf 15 s, sonst 3 s)
+  // 2785: POST /join mit 429 (Ratenbegrenzung je Konto, CALL_RATE) einmal nach retry_after (Body, sonst 3 s) wiederholen, aber nur bei hoechstens 15 s Wartezeit
   // wiederholen, mit Hinweis im Anruffenster. Legt die Person in der Wartezeit auf (live(R) falsch), gibt es keinen zweiten
   // Versuch; ein zweites 429 geht wie jeder andere Fehler weiter.
   var JOIN_RETRY_MAX_S = 15, JOIN_RETRY_DEF_S = 3;
@@ -1252,8 +1252,9 @@
     return api('POST', url, body).catch(function (e) {
       if (!e || e.status !== 429 || !live(R) || R.ending) throw e;
       var ra = e.data && typeof e.data.retry_after === 'number' && e.data.retry_after > 0 ? e.data.retry_after : JOIN_RETRY_DEF_S;
+      if (ra > JOIN_RETRY_MAX_S) throw e;                 // Server nennt eine lange Wartezeit: sicher wieder 429, gleich den Fehler zeigen
       status(R, T('Zu viele Beitritte – Beitritt wird gleich wiederholt …'));
-      return new Promise(function (ok) { setTimeout(ok, Math.min(JOIN_RETRY_MAX_S, ra) * 1000); }).then(function () {
+      return new Promise(function (ok) { setTimeout(ok, ra * 1000); }).then(function () {
         if (!live(R) || R.ending) throw new Error(T('Beitreten ging nicht.'));       // aufgelegt: kein zweiter Versuch (join() ignoriert es)
         status(R, T('Verbinde …'));
         return api('POST', url, body);
