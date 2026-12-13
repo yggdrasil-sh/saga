@@ -1024,30 +1024,31 @@ def fall_3063(did, tok):
     ok(f"Logzeile 'fehler' gedrosselt: je Schluessel einmal je Pause ({buf.getvalue().split()})",
        buf.getvalue().split() == ["zeile-a", "zeile-b", "zeile-a"])
     # g) im Lauf: wirft eine Seite jede Minute, steht die Zeile nur einmal im Log - das Ergebnis bleibt "fehler"
+    fn = ber(2026, 12, 6, 6, 0)                                  # nach 5:00 Ortszeit (sonst laeuft der Takt nicht)
     pid2 = mkpage(A, "Fehlerseite", [kopf("A"), liste(("F1", True))])
-    Fall(did, pid2, time.time(), seit={"F1": old})
+    Fall(did, pid2, fn, seit={"F1": fn - 20 * 3600})
     orig_seite, RA._log_letzt = RA.seite, {}
 
     def kaputt(*a, **k_):
         raise ValueError("x")
     RA.seite = kaputt
     try:
-        r1 = lauf(time.time())
+        r1 = lauf(fn)
         n1 = lauf.log.count(f"Seite {pid2}: ValueError")
-        r2 = lauf(time.time() + 60)
+        r2 = lauf(fn + 60)
         n2 = lauf.log.count(f"Seite {pid2}: ValueError")
     finally:
         RA.seite = orig_seite
     ok(f"Lauf: Fehler jede Minute, Logzeile nur einmal ({r1.get(pid2)}, {r2.get(pid2)}, {n1}, {n2})",
        r1.get(pid2) == "fehler" and r2.get(pid2) == "fehler" and n1 == 1 and n2 == 1)
     # h) "unbeobachtet": die Seite wird gar nicht erst geladen
-    Fall(did, pid2, time.time(), seit={"F1": old})
+    Fall(did, pid2, fn, seit={"F1": fn - 20 * 3600})
     with connect() as c, c:
-        c.execute("UPDATE raum_device SET last_seen=? WHERE id=?", (time.time() - 3600, did))
+        c.execute("UPDATE raum_device SET last_seen=? WHERE id=?", (fn - 3600, did))
     orig_laden, geladen = RA.raum_seiten.laden, []
     RA.raum_seiten.laden = lambda c, o, p: (geladen.append(p), orig_laden(c, o, p))[1]
     try:
-        r = lauf(time.time())
+        r = lauf(fn)
     finally:
         RA.raum_seiten.laden = orig_laden
     ok(f"unbeobachtet: Seite nicht geladen ({r.get(pid2)}, {geladen})", r.get(pid2) == "unbeobachtet" and pid2 not in geladen)
