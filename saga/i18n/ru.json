@@ -5977,6 +5977,7 @@
  "Zu viele Anfragen – bitte kurz warten.": "Слишком много запросов – подождите немного.",
  "Zu viele Anmeldeversuche – bitte eine Minute warten.": "Слишком много попыток входа – подождите минуту.",
  "Zu viele Anrufe in kurzer Zeit – bitte kurz warten.": "Слишком много звонков за короткое время – подожди немного.",
+ "Zu viele Beitritte – Beitritt wird gleich wiederholt …": "Слишком много попыток входа – повтор через мгновение …",
  "Zu viele Datei-Verweise in einem Aufruf (höchstens {n}).": "Слишком много ссылок на файлы в одном вызове (не более {n}).",
  "Zu viele Dateien (höchstens {n}).": "Слишком много файлов (не более {n}).",
  "Zu viele Datenbank-Einträge für dieses Konto (höchstens {n}).": "Слишком много записей баз данных для этой учётной записи (не более {n}).",

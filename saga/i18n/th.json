@@ -5977,6 +5977,7 @@
  "Zu viele Anfragen – bitte kurz warten.": "คำขอมากเกินไป – โปรดรอสักครู่",
  "Zu viele Anmeldeversuche – bitte eine Minute warten.": "พยายามเข้าสู่ระบบหลายครั้งเกินไป – โปรดรอหนึ่งนาที",
  "Zu viele Anrufe in kurzer Zeit – bitte kurz warten.": "โทรมากเกินไปในเวลาสั้น ๆ – โปรดรอสักครู่",
+ "Zu viele Beitritte – Beitritt wird gleich wiederholt …": "พยายามเข้าร่วมบ่อยเกินไป – กำลังจะลองใหม่อีกครั้ง …",
  "Zu viele Datei-Verweise in einem Aufruf (höchstens {n}).": "อ้างอิงไฟล์มากเกินไปในการเรียกครั้งเดียว (สูงสุด {n})",
  "Zu viele Dateien (höchstens {n}).": "ไฟล์มากเกินไป (สูงสุด {n})",
  "Zu viele Datenbank-Einträge für dieses Konto (höchstens {n}).": "รายการฐานข้อมูลมากเกินไปสำหรับบัญชีนี้ (สูงสุด {n})",

@@ -5977,6 +5977,7 @@
  "Zu viele Anfragen – bitte kurz warten.": "Too many requests – please wait a moment.",
  "Zu viele Anmeldeversuche – bitte eine Minute warten.": "Too many sign-in attempts – please wait a minute.",
  "Zu viele Anrufe in kurzer Zeit – bitte kurz warten.": "Too many calls in a short time – please wait a moment.",
+ "Zu viele Beitritte – Beitritt wird gleich wiederholt …": "Too many join attempts – trying again shortly …",
  "Zu viele Datei-Verweise in einem Aufruf (höchstens {n}).": "Too many file references in one call (at most {n}).",
  "Zu viele Dateien (höchstens {n}).": "Too many files (at most {n}).",
  "Zu viele Datenbank-Einträge für dieses Konto (höchstens {n}).": "Too many database entries for this account (at most {n}).",

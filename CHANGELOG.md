@@ -1229,6 +1229,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Ein Auf- und Abhaken von Web oder Handy innerhalb zweier Abfragen bei laufendem Display bleibt unbeobachtbar. Der Takt
   verbindet sich mit `connect_timeout` (10 s), schreibt dieselbe Fehlerzeile höchstens einmal je Stunde ins Log und lädt
   eine unbeobachtete Seite nicht mehr jede Minute. Tests: `tests/raumdisplay_aufraeumen.py`.
+- **Web: Anruf-Beitritt mit „zu viele Beitritte“ (2785):** Antwortet der Server auf den Beitritt zu einem laufenden Anruf mit 429
+  (Ratenbegrenzung je Konto), wiederholt der Web-Client den Beitritt einmal nach `retry_after` (höchstens 15 s, ohne Angabe 3 s) und zeigt
+  im Anruffenster „Zu viele Beitritte – Beitritt wird gleich wiederholt …“. Auflegen in der Wartezeit beendet den Versuch ohne zweite Anfrage;
+  ein zweites 429 meldet den Fehler wie bisher. Vorher endete der Anruf sofort. Test: `tests/browser_beitritt_429.js`. Die Grenze selbst
+  (6 Beitritte je Minute und Konto) bleibt unverändert.
 - **Raumdisplay, Design per Sprache (3236):** „Design auf Sayuri umstellen“ (auch wechseln, ändern, setzen, stellen …) liest das Verb am
   Satzende nicht mehr als Teil des Namens. „Design ändern“ ohne Namen und „Theme Song“/„Designer“ gehen an die KI statt
   „Dieses Design kenne ich nicht“. Englisch: „change theme“ und „theme song“ lösen den Schnellweg nicht mehr aus, ohne Verb

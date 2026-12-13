@@ -1243,6 +1243,23 @@
       finish(R, (e && e.message) || T('Beitreten ging nicht.'), 'error');
     });
   }
+  // 2785: POST /join mit 429 (Ratenbegrenzung je Konto, CALL_RATE) einmal nach retry_after (Body, gedeckelt auf 15 s, sonst 3 s)
+  // wiederholen, mit Hinweis im Anruffenster. Legt die Person in der Wartezeit auf (live(R) falsch), gibt es keinen zweiten
+  // Versuch; ein zweites 429 geht wie jeder andere Fehler weiter.
+  var JOIN_RETRY_MAX_S = 15, JOIN_RETRY_DEF_S = 3;
+  function joinPost(R, body) {
+    var url = '/api/calls/' + R.id + '/join';
+    return api('POST', url, body).catch(function (e) {
+      if (!e || e.status !== 429 || !live(R) || R.ending) throw e;
+      var ra = e.data && typeof e.data.retry_after === 'number' && e.data.retry_after > 0 ? e.data.retry_after : JOIN_RETRY_DEF_S;
+      status(R, T('Zu viele Beitritte – Beitritt wird gleich wiederholt …'));
+      return new Promise(function (ok) { setTimeout(ok, Math.min(JOIN_RETRY_MAX_S, ra) * 1000); }).then(function () {
+        if (!live(R) || R.ending) throw new Error(T('Beitreten ging nicht.'));       // aufgelegt: kein zweiter Versuch (join() ignoriert es)
+        status(R, T('Verbinde …'));
+        return api('POST', url, body);
+      });
+    });
+  }
   // 2.5: Beitritt zu einem Anruf ueber einen Knoten - ohne Mesh-Angebote, die Antwort traegt die Kandidaten
   function hornJoin(R, role) {
     if (myCaps().indexOf('horn') < 0) return Promise.reject(new Error(T('Dafür braucht dieses Gerät Saga 2.5.')));
@@ -1250,7 +1267,7 @@
     R.joinSent = true;
     var jb = { device: myDev().id, role: role === 'handover' && !R.ho ? 'member' : role, caps: myCaps(), dev_class: mobile ? 'mobile' : 'desktop' };
     if (role === 'handover' && R.ho) jb.replaces = R.ho.rep;
-    return api('POST', '/api/calls/' + R.id + '/join', jb).then(function (r) {
+    return joinPost(R, jb).then(function (r) {
       if (!live(R)) { api('POST', '/api/calls/' + R.id + '/leave', { device: myDev().id }).catch(function () {}); return; }
       R.ready = true; R.inRoom = true; R.call = r.call;
       rosterIn(R, r.call.legs, r.call);
@@ -1290,7 +1307,7 @@
       var body = { device: me_, role: role, caps: myCaps(), signals: sig };
       if (rep && role === 'handover') body.replaces = rep;
       R.joinSent = true;
-      return api('POST', '/api/calls/' + R.id + '/join', body);
+      return joinPost(R, body);
     }).then(function (r) {
       if (!live(R)) { api('POST', '/api/calls/' + R.id + '/leave', { device: me_ }).catch(function () {}); return; }
       R.ready = true; R.inRoom = true; R.call = r.call;

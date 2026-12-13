@@ -5977,6 +5977,7 @@
  "Zu viele Anfragen – bitte kurz warten.": "Demasiadas solicitudes – espera un momento.",
  "Zu viele Anmeldeversuche – bitte eine Minute warten.": "Demasiados intentos de inicio de sesión: espera un minuto.",
  "Zu viele Anrufe in kurzer Zeit – bitte kurz warten.": "Demasiadas llamadas en poco tiempo; espera un momento.",
+ "Zu viele Beitritte – Beitritt wird gleich wiederholt …": "Demasiados intentos de unirse – se reintentará en un momento …",
  "Zu viele Datei-Verweise in einem Aufruf (höchstens {n}).": "Demasiadas referencias a archivos en una llamada (máximo {n}).",
  "Zu viele Dateien (höchstens {n}).": "Demasiados archivos (máximo {n}).",
  "Zu viele Datenbank-Einträge für dieses Konto (höchstens {n}).": "Demasiadas entradas de base de datos para esta cuenta (máximo {n}).",
