@@ -9,7 +9,7 @@ Geprueft:
 - Bereinigung sig_clean/tick: Signale aelter als SIG_KEEP_S verschwinden im LAUFENDEN Anruf, frische und die des Anrufs
   bleiben (Abholung mit after liefert sie weiter), hoechstens alle SIG_CLEAN_S s, je Lauf SIG_CLEAN_BATCH Zeilen, Index da,
   Anruf bleibt aktiv.
-- Beitrittsrate je Konto (CALL_RATE je Minute): eine Gehen-und-Kommen-Schleife bekommt 429 mit retry_after (Body und Kopf).
+- Beitrittsrate je Geraet (JOIN_RATE_DEV je Minute, 3628): eine Gehen-und-Kommen-Schleife bekommt 429 mit retry_after (Body und Kopf).
     PYTHONPATH=tests/pgshim:. python tests/anrufe_signal_deckel.py"""
 import json
 import os
@@ -61,6 +61,30 @@ def logik(CL):
     ok("Gegenprobe: lange im Anruf gewesen -> Wechsel frei", CL.sig_take(k, 2 * o + CL.SIG_LEAVE_PAD, o, T0 + 1.5) == (True, 0))
 
 
+def join_logik(CL):
+    """3628: Beitritte je Geraet (JOIN_RATE_DEV) und je Konto (JOIN_RATE), getrennt von den neuen Anrufen (CALL_RATE)."""
+    CL._hits.clear()
+    ok(f"Grenzen: je Geraet {CL.JOIN_RATE_DEV}, je Konto {CL.JOIN_RATE} (grosszuegiger), neue Anrufe weiter {CL.CALL_RATE}",
+       CL.JOIN_RATE_DEV == 6 and CL.JOIN_RATE > CL.JOIN_RATE_DEV and CL.CALL_RATE == 6)
+    r = [CL.join_wait("u1", "d1") for _ in range(CL.JOIN_RATE_DEV + 1)]
+    ok(f"Ein Geraet: {CL.JOIN_RATE_DEV} Beitritte frei, der naechste mit Wartezeit 1..60 ({r[-1]})",
+       r[:-1] == [None] * CL.JOIN_RATE_DEV and isinstance(r[-1], int) and 1 <= r[-1] <= 60)
+    ok("... ein zweites Geraet desselben Kontos ist davon nicht betroffen", CL.join_wait("u1", "d2") is None)
+    ok("... ein Geraet eines anderen Kontos auch nicht (Schluessel enthaelt das Konto)", CL.join_wait("u2", "d1") is None)
+    ok("... neue Anrufe im Konto sind unberuehrt (Topf call leer)", not CL._hits.get(("call", "u1")))
+    ok("... ein abgelehnter Beitritt zaehlt im Konto-Topf nicht mit", len(CL._hits[("join", "u1")]) == CL.JOIN_RATE_DEV + 1)
+    CL._hits.clear()
+    got = [CL.join_wait("u3", f"g{i}") for i in range(CL.JOIN_RATE // CL.JOIN_RATE_DEV * CL.JOIN_RATE_DEV)]
+    ok(f"Obergrenze je Konto: {len(got)} Beitritte ueber mehrere Geraete frei", all(x is None for x in got))
+    w = CL.join_wait("u3", "neues-geraet")
+    ok(f"... danach auch ein frisches Geraet abgelehnt (Konto-Obergrenze, Wartezeit {w})", isinstance(w, int) and 1 <= w <= 60)
+    ok("... und der Geraete-Topf des abgelehnten Geraets blieb leer", not CL._hits.get(("joind", "u3:neues-geraet")))
+    CL._hits.clear()
+    r = [CL.join_wait("u4", "") for _ in range(CL.JOIN_RATE_DEV + 1)]
+    ok("Ohne Geraet: wie frueher je Konto (6 je Minute)", r[:-1] == [None] * CL.JOIN_RATE_DEV and r[-1] is not None)
+    CL._hits.clear()
+
+
 def legs_of(cid):
     with connect() as c:
         return {r[0]: r[1] for r in c.execute("SELECT device, joined FROM chat_call_leg WHERE call_id=? AND state='active'", (cid,)).fetchall()}
@@ -69,6 +93,7 @@ def legs_of(cid):
 def run():
     from saga import calls as CL
     logik(CL)
+    join_logik(CL)
     A, B = A_.Person("ca-sda"), A_.Person("ca-sdb")
     A2 = A.add_device()
     for p in (A, B):
@@ -149,14 +174,21 @@ def run():
 
     # --- Beitrittsrate: Gehen-und-Kommen-Schleife -> 429 mit retry_after ----------------------------------------------------
     got = None
-    for i in range(CL.CALL_RATE + 3):
+    for i in range(CL.JOIN_RATE_DEV + 3):
         s, d = R_.join(A, A2, cid, [(B, B.dev)], role="companion")
         if s == 429:
             got = d
             break
         req("POST", f"/api/calls/{cid}/leave", A.k, {"device": A2["id"]})
-    ok(f"Schleife: spaetestens nach {CL.CALL_RATE} Beitritten je Minute 429 (Versuch {i + 1})", got is not None and i + 1 <= CL.CALL_RATE)
+    ok(f"Schleife: spaetestens nach {CL.JOIN_RATE_DEV} Beitritten je Minute 429 (Versuch {i + 1})", got is not None and i + 1 <= CL.JOIN_RATE_DEV)
     ok(f"... mit retry_after 1 bis 60 ({(got or {}).get('retry_after')})", isinstance((got or {}).get("retry_after"), int) and 1 <= got["retry_after"] <= 60)
+    # 3628: ein zweites eigenes Geraet ist von der Grenze des ersten nicht betroffen (je Geraet statt je Konto)
+    A3 = A.add_device()
+    R_.caps_put(A, A3)
+    s, d = R_.join(A, A3, cid, [(B, B.dev)], role="companion")
+    ok(f"3628: A2 gebremst, das andere Geraet A3 desselben Kontos tritt bei ({s})", s == 200)
+    s, d = R_.join(A, A2, cid, [(B, B.dev)], role="companion")
+    ok(f"3628: A2 bleibt gebremst ({s})", s == 429)
     req("POST", f"/api/calls/{cid}/end", A.k, {})
 
 

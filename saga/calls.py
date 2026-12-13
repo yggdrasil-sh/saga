@@ -146,7 +146,7 @@ SIG_BURST, SIG_BURST_PEER = 240, 8
 SIG_FILL, SIG_FILL_PEER = 240, 6
 SIG_LEAVE_S, SIG_LEAVE_PAD, SIG_LEAVE_FREE = 30, 4, 12
 # 2783: gratis ist nur ein Abgang, dem kein Beitritt desselben Geraets in diesem Anruf in den letzten SIG_LEAVE_JOIN_S s
-# vorausging (Gehen-und-Kommen-Schleife erschleicht sich sonst das Guthaben); die Beitrittsrate selbst (je Konto CALL_RATE,
+# vorausging (Gehen-und-Kommen-Schleife erschleicht sich sonst das Guthaben); die Beitrittsrate selbst (je Geraet JOIN_RATE_DEV, je Konto JOIN_RATE,
 # Uebernahmen HO_RATE) gibt es schon. Signale im laufenden Anruf werden nach SIG_KEEP_S weggeraeumt (Abholung nach `after`
 # und Live-Ereignis liegen weit darunter; ein Geraet ohne Lebenszeichen verlaesst den Anruf nach ALIVE_GAP), alle SIG_CLEAN_S s.
 SIG_LEAVE_JOIN_S = 60
@@ -154,6 +154,11 @@ SIG_KEEP_S, SIG_CLEAN_S, SIG_CLEAN_BATCH = 600, 30, 20000
 SIG_WAIT_MAX = 60                      # retry_after im Raum hoechstens so viele Sekunden
 SIG_REQ_RATE = 600                     # Sicherheitsnetz im Raum: Anfragen je Geraet und Minute (Beitrittssturm Ton 100 ~300)
 CALL_RATE, CALL_RATE_H = 6, 40         # neue Anrufe je Konto: je Minute / je Stunde
+# 3628: Beitritte (join, nicht Uebernahme) zaehlen je Geraet (6 je Minute: eine Gehen-und-Kommen-Schleife eines Geraets bleibt
+# gebremst) und zusaetzlich je Konto (30 je Minute, Schutz gegen Missbrauch: 5 Geraete duerfen gleichzeitig voll wiederholen).
+# Beides getrennt von den neuen Anrufen (CALL_RATE). Das Geraet ist das vom Server geprueft zum Konto gehoerende (_my_device),
+# nie eine frei erfundene Kennung; ohne Geraet zaehlt der Beitritt wie frueher je Konto mit JOIN_RATE_DEV.
+JOIN_RATE_DEV, JOIN_RATE = 6, 30
 HANDOVER_S = 15                        # Uebernahme darf so lange dauern (config limits.handover_s)
 HORN_RATE = 30                         # 2.5: Kandidaten-Abrufe (/horn) je Geraet und Minute (Datenbank) - Wiederaufbau mit Backoff
                                        # (1/2/4/8/15 s, je Versuch <= 2 Abrufe) und Erneuern (alle ~45 s) bleiben weit darunter
@@ -433,6 +438,24 @@ def _rate(kind, key, n, per=60.0):
     if len(_hits) > 20000:
         _hits.clear()
     return True
+
+
+def _rate_peek(kind, key, n, per=60.0):
+    """3628: wie _rate, zaehlt aber nicht mit (nur pruefen, ob noch Platz ist)."""
+    now = time.time()
+    return len([x for x in _hits.get((kind, key), []) if now - x < per]) < n
+
+
+def join_wait(who, dev):
+    """3628: Beitritt (role member/companion) je Geraet und je Konto zaehlen. -> None (erlaubt, beide gezaehlt) oder Wartezeit in
+    Sekunden (abgelehnt, nichts gezaehlt: ein abgelehnter Beitritt belegt keinen Platz im anderen Topf)."""
+    lim = [("join", who, JOIN_RATE), ("joind", f"{who}:{dev}", JOIN_RATE_DEV)] if dev else [("join", who, JOIN_RATE_DEV)]
+    bad = [(k, key, n) for k, key, n in lim if not _rate_peek(k, key, n)]
+    if bad:
+        return max(_rate_wait(k, key, n) for k, key, n in bad)
+    for k, key, n in lim:
+        _rate(k, key, n)
+    return None
 
 
 def _rate_wait(kind, key, n, per=60.0):
@@ -2300,9 +2323,11 @@ def join_local(c, call, who, dev, role, rep, caps, signals, now, peer_id=None, n
         return _bad(t("ungültige Angabe"))
     if not need <= set(sig):
         return chat._no_store({"error": t("Die Teilnehmenden haben sich geändert – bitte erneut beitreten."), "legs": roster(c, call, who, legs)}, 409)
-    jk, jn = ("handover", HO_RATE) if role == "handover" else ("call", CALL_RATE)
-    if not _rate(jk, who, jn):                         # L5: eigener Topf; 2783: 429 mit retry_after (Clients warten so lange)
-        w = _rate_wait(jk, who, jn)
+    if role == "handover":                             # L5: eigener Topf; 2783: 429 mit retry_after (Clients warten so lange)
+        w = None if _rate("handover", who, HO_RATE) else _rate_wait("handover", who, HO_RATE)
+    else:                                              # 3628: je Geraet und je Konto, nicht mehr im Topf der neuen Anrufe
+        w = join_wait(who, dev)
+    if w is not None:
         return JSONResponse({"error": t("Zu viele Anrufe in kurzer Zeit – bitte kurz warten."), "retry_after": w}, status_code=429,
                             headers={"Retry-After": str(w), "Cache-Control": "no-store"})
     if cur is not None:                                # L5 Wiedereintritt: altes Bein beenden (alte Generation), Liste ohne es
