@@ -136,7 +136,48 @@ try:
 except FC._Unsafe:
     ok("Heim: boeses Folge-Update abgelehnt, Doc unveraendert", r.doc.get_update() == before)
 
-# Awareness: Form wie lokale Clients (collab.aw_fields)
+# 3481: Titel des Heims - erster Zustand nach der Regel von vor 3481 (Alt-Titel mit Tag-Zeichen/Selektoren ja, Steuer-/
+# Bidi-Zeichen nein), danach nur ein unveraenderter Alt-Titel ohne Bereinigung
+def home_t(title):
+    r = Relay()
+    try:
+        FC._checked(r, FC._xform(owner_update([P("p1", "x")], title), r.map.into(None), r.keys))
+        return True, ""
+    except FC._Unsafe as ex:
+        return False, str(ex)
+
+
+tg3481 = lambda t: "".join(chr(0xE0000 + ord(x)) for x in t)  # noqa: E731
+ALT3481 = "Herz ❤️️"
+for nm, ti, want in (("Bidi-Override", "‮Titel", False), ("Steuerzeichen", "A\x01B", False), ("Rand-Leerraum", " T", False),
+                     ("Alt-Titel doppeltes FE0F", ALT3481, True), ("Alt-Titel Tag-Text", "Ton" + tg3481("geheim") + "fall", True),
+                     ("sauber", "Titel", True)):
+    a, why = home_t(ti)
+    ok(f"3481 Heim, erster Zustand: {nm} {'angenommen' if want else 'abgelehnt'} ({why})", a == want)
+r = Relay()
+src = Doc(); src.apply_update(owner_update([P("p1", "x")], ALT3481))
+u = FC._xform(src.get_update(), r.map.into(None), r.keys)
+FC._checked(r, u)
+r.doc = M.new_doc(); r.doc.apply_update(u)
+
+
+def folge3481(fn):
+    sv = src.get_state()
+    with src.transaction():
+        fn(src)
+    uu = FC._xform(src.get_update(sv), r.map.into(None), r.keys, lambda: r.doc.get_update())
+    try:
+        FC._checked(r, uu)
+    except FC._Unsafe:
+        return False
+    r.doc.apply_update(uu)
+    return True
+
+
+from pycrdt import Text as _T3481  # noqa: E402
+ok("3481 Heim: Text-Update bei unveraendertem Alt-Titel angenommen",
+   folge3481(lambda d: next(x for x in list(d.get("prosemirror", type=XmlFragment).children)[0].children if isinstance(x, XmlText)).insert(1, "y")))
+ok("3481 Heim: Alt-Titel geaendert (weiter unsauber) abgelehnt", not folge3481(lambda d: d.get("title", type=_T3481).insert(0, "‮")))
 good_c = {"anchor": {"type": {"client": 1, "clock": 2}, "tname": None, "item": None, "assoc": 0},
           "head": {"type": None, "tname": "prosemirror", "item": {"client": 1, "clock": 5}, "assoc": -1}}
 o = collab.aw_fields({"cursor": good_c, "block": "b1", "typing": False, "evil": 1})

@@ -30,7 +30,7 @@ import time
 from fastapi import APIRouter, Request
 from pycrdt import get_update
 
-from db import connect as _db
+from db import _LINE_BAD, connect as _db
 from saga import collab, collab_model as model, nextcloud, people, sharing, yupd
 from saga import federation as F
 from saga import fed_pages as FP
@@ -845,9 +845,14 @@ def _home_check(relay, doc):
     try:
         blocks_doc, title = model.read(doc)
         raw = json.dumps(blocks_doc, ensure_ascii=False)
-        # unveraendert (gleich dem bisherigen Titel des Heims-Docs, oder erster Zustand) = Altbestand, bleibt bearbeitbar (3481)
-        vor = model.read(relay.doc)[1] if relay.doc is not None else title
-        if len(title) > collab.NOTE_TITLE_MAX or (title != vor and title != pages._title_in(title)):
+        # 3481: unveraendert (gleich dem bisherigen Titel des Heims-Docs) = Altbestand, bleibt bearbeitbar. Erster Zustand:
+        # nur die Regel von vor 3481 (keine Steuer-/Bidi-/unsichtbaren Zeichen aus _LINE_BAD, kein Rand-Leerraum), damit ein
+        # fremdes Heim hier nicht mehr durchbringt als bisher
+        if relay.doc is not None:
+            alt_ok = title == str(relay.doc.get("title", type=model.Text))
+        else:
+            alt_ok = not _LINE_BAD.search(title) and title == title.strip()
+        if len(title) > collab.NOTE_TITLE_MAX or (title != pages._title_in(title) and not alt_ok):
             raise _Unsafe("Titel")
         own = F._rw_out(raw, relay.pid)                        # Form des Eigentuemers: /files/<id>, /notes#<id>
         body, _ = pages.clean_blocks(own, max(len(own), 1))
