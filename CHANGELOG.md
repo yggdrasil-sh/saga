@@ -1246,6 +1246,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   fehlt es oder ist es alt, gilt diese Neuanmeldung nicht als frisch (Meldung statt stillem Erfolg). Gilt auch für den Chat. Das
   Rückkehrziel bleibt auf die erlaubten eigenen Pfade beschränkt. (3) Die Bestätigung für Token, Webhook und OAuth-Zustimmung
   gilt 15 statt 5 Minuten (SSO- und lokale Konten); Änderungen an Passkeys und Zweitfaktor bleiben bei 5 Minuten.
+- **API/MCP: Schlüssel mit Seitenbeschränkung können keine fremden Datenbank-IDs mehr in Blöcke schreiben (3629):** `PATCH /api/v1/pages/{id}`
+  mit `blocks` (und `POST /api/v1/pages` mit `blocks`) übernahm Datenbank-IDs ungeprüft, auch wenn sie außerhalb der `roots`
+  des Schlüssels lagen: Widget-Quelle `cfg.db`/`dbs[].db`, `data.db` eingebetteter Datenbanken, `target` und `tpl` von Schaltflächen.
+  Veröffentlichte Seiten rechnen Widgets mit den Rechten des Besitzers; so hätte ein Schlüssel Werte einer Datenbank öffentlich
+  machen können, die er selbst nicht lesen darf. Jetzt gilt für jeden Schreibweg über Blöcke (roher PATCH, Seite anlegen,
+  `add_widget`/`update_widget`, `embed_database`, `add_button`/`update_button`, `update_block`, `replace_page_content`):
+  Jede neu gesetzte oder geänderte ID muss in den `roots` liegen, sonst gibt es 403 und nichts wird gespeichert. Erlaubt bleibt
+  eine ID, die im gespeicherten Stand derselben Seite am selben Block und an derselben Stelle schon stand (Zurückschreiben des
+  Gelesenen, auch die verborgenen Quellen aus 3480). Ein kopierter Block (neue Block-ID) mit solch einer Quelle zählt als neu
+  gesetzt und wird abgelehnt. Schlüssel ohne `roots`, Web und Apps ändern sich nicht.
 - **API/MCP: Schlüssel mit Seitenbeschränkung sehen keine Datenbank-IDs außerhalb ihrer `roots` (3480):** Bei Relationen steht
   `target` im Schema (`get_page` einer Datenbank, `get_database_schema`, Antworten von `update_database_schema`/`create_database`,
   REST `/api/v1/...`) und in den Widget-Quellen `db`/`dbs` (`get_widgets`, `add_widget`/`update_widget`, Blöcke von
