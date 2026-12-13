@@ -106,7 +106,8 @@ def main():
        and h.count(".") == 2 and len(h) > 2500, (s, loc[:80]))
     ok("... Sitzung beendet, Zeile geloescht, die andere Sitzung unberuehrt",
        c1.api("GET", "/api/account")[0] == 401 and len(rows("st-nr-big")) == 1 and c1b.api("GET", "/api/account")[0] == 200)
-    ok("... id_token_hint ist das echte id_token (Anbieter-Claim pad)", json.loads(base64.urlsafe_b64decode(h.split(".")[1] + "=" * (-len(h.split(".")[1]) % 4))).get("pad") == pad)
+    seg = (h.split(".") + ["", ""])[1]
+    ok("... id_token_hint ist das echte id_token (Anbieter-Claim pad)", bool(seg) and json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4))).get("pad") == pad)
     s, _, body = c1b.req("POST", "/logout", js={})   # Abmelden wie settings.js (X-Saga, Antwort JSON)
     ok("andere Sitzung meldet ebenfalls ab (fetch-Weg, Antwort mit next)", s == 200 and "id_token_hint=" in body and not rows("st-nr-big"), body[:120])
 
