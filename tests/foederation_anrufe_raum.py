@@ -182,6 +182,23 @@ def part_dm(anna, bert, dora):
     PERF["signal_a_b_ms"] = round((time.time() - t0) * 1000)
     ok(f"A -> B: Antwort an Berts Laptop ({s}, {PERF['signal_a_b_ms']} ms)", s == 200)
     ok("B: Antwort angekommen und geprueft", bool(wait(lambda: [b for b in got(bert, b2, cid, anna, anna.dev) if b["t"] == "answer"], 5)))
+    # 3626: 429 des fuehrenden Servers (Beitrittsgrenze je Konto) kommt auf B als 429 mit retry_after + Retry-After an (nicht 502)
+    b3 = add_dev(bert, "Bert-Tablet")                  # eigenes Geraet fuer die Schleife (b2 bleibt unberuehrt im Anruf)
+    caps(bert, b3)
+    rj = {"device": b3["id"], "role": "companion", "caps": CAPS, "signals": offers(cid, bert, b3, [(anna, anna.dev), (bert, bert.dev)])}
+    s = h = dd = None
+    for _ in range(12):
+        s, h, dd = T.hreq("b", "POST", f"/api/calls/{cid}/join", body=rj, hdr={"X-Saga": "1", "X-Saga-Chat": "2"}, cookie=T.ck("b", "fb-bert"))
+        if s != 200:
+            break
+        api("b", "fb-bert", "POST", f"/api/calls/{cid}/leave", {"device": b3["id"]})      # Gehen-und-Kommen-Schleife
+        wait(lambda: b3["id"] not in legs_of(anna, cid), 5)
+    dd = jd(dd)
+    ok(f"B: Beitrittsgrenze des fuehrenden Servers -> 429 statt 502 ({s}, {dd.get('error') if s != 429 else ''})", s == 429)
+    ra = dd.get("retry_after")
+    ok(f"B: retry_after im Body ganze Zahl 1..60 ({ra}) und Retry-After gleich ({h.get('retry-after')})",
+       isinstance(ra, int) and not isinstance(ra, bool) and 1 <= ra <= 60 and h.get("retry-after") == str(ra))
+    ok("B: 429 ohne Zwischenspeicher (no-store), Meldung ohne Code", "no-store" in h.get("cache-control", "") and "(429)" not in str(dd.get("error")))
     # 2.5 Uebergabe (L1): gleiche Generation auf beiden Servern; bedingtes Verlassen mit falscher gen -> stale (Kopie)
     ga = {x["device"]: x.get("gen") for x in (call_of(anna, cid) or {}).get("legs", [])}
     gb = {x["device"]: x.get("gen") for x in (call_of(bert, cid) or {}).get("legs", [])}

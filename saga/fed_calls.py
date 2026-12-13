@@ -356,7 +356,27 @@ def chat_flags(c, ch):
     return why is None, why
 
 
+FED_RETRY_MAX = 60                                  # 3626: fremdes retry_after hoechstens so viele Sekunden (der Wert kommt von aussen)
+
+
+def _retry_fremd(d):
+    """3626: retry_after der Gegenseite als ganze Sekunden 1..FED_RETRY_MAX, sonst None (nichts erfinden: der Client nimmt dann seine 3 s)."""
+    v = d.get("retry_after") if isinstance(d, dict) else None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
+        return None
+    return max(1, min(FED_RETRY_MAX, int(-(-v // 1)))) if v > 0 else None
+
+
 def _err(st, d, host):
+    if st == 429:                                      # 3626: wie join_local (retry_after im Body + Retry-After), damit die Wiederholung im Web greift
+        w = _retry_fremd(d)
+        body = {"error": t("Zu viele Anrufe in kurzer Zeit – bitte kurz warten.")}
+        if w is None:
+            return chat._no_store(body, 429)
+        body["retry_after"] = w
+        r = chat._no_store(body, 429)
+        r.headers["Retry-After"] = str(w)
+        return r
     if st is None:
         return _bad(t("Der Server {host} ist gerade nicht erreichbar.", host=host), 502)
     if isinstance(d, dict) and d.get("join_block") == "full":
