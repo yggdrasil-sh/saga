@@ -163,6 +163,45 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       await rowClick(A, nB);
       x = await detailOpen(A);
       ok('Detail B: Name, feste Saga-Zeile mit "Nachricht", noch keine Nummer', x && x.name === nB && x.saga && x.msg && !x.tel.length, x);
+      // Start-Fokus beim normalen Oeffnen (Detail: Name, Bearbeiten: Ueberschrift) - mit Maus und Tastatur
+      const focCls = () => A.evaluate(() => { const a = document.activeElement; return a && a !== document.body ? a.className : null; });
+      const focIs = cls => until(async () => { const c = await focCls(); return c && c.split(' ').indexOf(cls) >= 0 ? c : null; }, 2000);
+      ok('Fokus: Detail per Klick -> Name', !!(await focIs('kb-name')), await focCls());
+      await A.click('#hk-pane-contacts .kb-edit'); await A.waitForSelector('#hk-pane-contacts .kb-form');
+      ok('Fokus: Bearbeiten per Klick -> Ueberschrift des Formulars', !!(await focIs('kb-form-h')), await focCls());
+      await A.click('#hk-pane-contacts .kb-back'); await detailOpen(A);
+      ok('Fokus: Zurueck ohne Aenderung -> Name', !!(await focIs('kb-name')) && !(await A.$('#hk-pane-contacts .kb-form')), await focCls());
+      await A.focus('#hk-pane-contacts .kb-edit'); await A.keyboard.press('Enter'); await A.waitForSelector('#hk-pane-contacts .kb-form');
+      ok('Fokus: Bearbeiten per Tastatur -> Ueberschrift des Formulars', !!(await focIs('kb-form-h')), await focCls());
+      await A.click('#hk-pane-contacts .kb-back'); await detailOpen(A);
+      // Bugs-DB 3510: der verzoegerte Start-Fokus (setTimeout) holt einen Fokus nicht zurueck, den die Person im Formular
+      // oder eine Rueckfrage schon hat - hier ohne Zeitglueck: Fokus/Rueckfrage im selben Takt wie der Aufbau
+      let f3510 = await A.evaluate(async () => {
+        document.querySelector('#hk-pane-contacts .kb-edit').click();
+        document.querySelector('#hk-pane-contacts .kb-sal').focus();
+        await new Promise(r => setTimeout(r, 200));
+        return document.activeElement && document.activeElement.className;
+      });
+      ok('3510 Formular: Start-Fokus holt den Fokus nicht aus dem Feld zurueck', /\bkb-sal\b/.test(f3510 || ''), f3510);
+      f3510 = await A.evaluate(async () => {
+        document.querySelector('#hk-pane-contacts .kb-back').click();          // unveraendert: Detail, Start-Fokus im setTimeout
+        document.querySelector('#hk-pane-contacts .kb-edit').click();          // gleich wieder Bearbeiten
+        HK.askDiscard();
+        await new Promise(r => setTimeout(r, 200));
+        return document.activeElement && document.activeElement.textContent;
+      });
+      ok('3510 Formular: Start-Fokus holt den Fokus nicht aus der Rueckfrage', f3510 === 'Weiter bearbeiten', f3510);
+      await A.click('.hk-ask .btn:not(.btn-destr)');
+      f3510 = await A.evaluate(async () => {
+        document.querySelector('#hk-pane-contacts .kb-back').click();          // unveraendert: Detail, focusName im setTimeout
+        HK.askDiscard();
+        await new Promise(r => setTimeout(r, 200));
+        return document.activeElement && document.activeElement.textContent;
+      });
+      ok('3510 Detail: Start-Fokus holt den Fokus nicht aus der Rueckfrage', f3510 === 'Weiter bearbeiten', f3510);
+      await A.click('.hk-ask .btn:not(.btn-destr)');
+      x = await detailOpen(A);
+      ok('3510 danach: Detail B offen, keine Rueckfrage', x && x.name === nB && !x.form && !(await A.$('.hk-ask')), x);
       await A.click('#hk-pane-contacts .kb-edit');
       await A.waitForSelector('#hk-pane-contacts .kb-form');
       ok('Formular: Hinweis zur festen Saga-Adresse, Platzhalter = Name der Person', await A.evaluate(() => !!document.querySelector('#hk-pane-contacts .kb-fixed') &&
@@ -279,9 +318,11 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       // Neuer Kontakt: leer ohne Rueckfrage, mit Namen fragt Zurueck; Verwerfen legt nichts an
       await openContacts(A);
       await A.click('#hk-pane-contacts .kb-new'); await A.waitForSelector('#hk-pane-contacts .kb-form');
+      ok('Fokus: Neuer Kontakt per Klick -> Feld Name', !!(await focIs('kb-own')), await focCls());
       await A.click('#hk-pane-contacts .kb-back');
       ok('2398 Neuer Kontakt ohne Eingabe: Zurueck ohne Rueckfrage', await noAsk() && !!(await A.$('#hk-pane-contacts .kb-new')));
-      await A.click('#hk-pane-contacts .kb-new'); await A.waitForSelector('#hk-pane-contacts .kb-form');
+      await A.focus('#hk-pane-contacts .kb-new'); await A.keyboard.press('Enter'); await A.waitForSelector('#hk-pane-contacts .kb-form');
+      ok('Fokus: Neuer Kontakt per Tastatur -> Feld Name', !!(await focIs('kb-own')), await focCls());
       await A.fill('#hk-pane-contacts .kb-own', 'Nie Gespeichert');
       await A.click('#hk-pane-contacts .kb-back');
       up = await askUp(); if (up) await A.click(drop);
