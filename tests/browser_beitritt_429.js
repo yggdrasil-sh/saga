@@ -106,10 +106,9 @@ async function sperre(p, n, ra) {
     await sleep(2500);
     ok('F2: genau zwei /join (kein dritter Versuch)', z.gesamt === 2, z.gesamt);
     ok('F2: B nicht im Anruf', !(await inRoom(b)));
-    await b.evaluate(() => { const w = document.querySelector('.cl-win .cl-close, .cl-win .cl-x'); if (w) w.click(); }).catch(() => {});
 
     // --- F3: Auflegen waehrend des Wartens ------------------------------------------------------------------------------
-    await b.goto(BASE + '/chats#c' + gid); await until(() => b.evaluate(() => !!(window.HKLive && window.HKLive.state().sse)), 15000);
+    await b.reload(); await until(() => b.evaluate(() => !!(window.HKLive && window.HKLive.state().sse)), 15000);   // altes Fenster (F2) weg
     z = await sperre(b, 1, 6);
     await b.evaluate(id => { window.HKCalls.join(id, 'member', true); }, cid);
     ok('F3: Hinweis im Fenster', await until(async () => /gleich wiederholt/.test(await winText(b)), 8000), await winText(b));
