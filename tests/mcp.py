@@ -841,7 +841,7 @@ try:
     tr = jbody(tool(TRS, "get_database_schema", id=NDB)[1])["schema"]["properties"]
     ok("3480 get_database_schema: ohne roots target = D, mit roots null", next(p for p in ts if p["name"] == "Bezug")["target"] == D
        and next(p for p in tr if p["name"] == "Bezug")["target"] is None and "target" in next(p for p in tr if p["name"] == "Bezug"), (ts, tr))
-    ok("3480 get_page einer Datenbank mit roots: target null", next(p for p in jbody(tool(TRS, "get_page", id=NDB)[1])["schema"]["properties"] if p["name"] == "Bezug")["target"] is None)
+    ok("3480 get_page einer Datenbank mit roots: target null", next(p for p in json.loads(tool(TRS, "get_page", id=NDB)[1].split('">\n', 1)[1].split("\n\n---\n\n", 1)[0])["schema"]["properties"] if p["name"] == "Bezug")["target"] is None)
     err, txt, _ = tool(TRS, "update_database_schema", id=NDB, add_properties=[{"name": "Weitere", "type": "text"}])
     ok("3480 update_database_schema (roots): Antwort-Schema ebenfalls ohne target", not err and next(p for p in jbody(txt)["schema"]["properties"] if p["name"] == "Bezug")["target"] is None, txt[:300])
     # Schreibwege: gelesenes Schema/cfg zurueckschicken darf nichts ueberschreiben
