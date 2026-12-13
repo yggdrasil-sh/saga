@@ -140,6 +140,26 @@ def main():
     c6.post("/logout", {}, src="/logout")
     ok("... und nach dem Abmelden bleibt nichts liegen", not rows("st-nr-small"))
 
+    # Pruefer: "ueberall abmelden" (userdata.revoke_user_logins) nimmt die Zeilen des Kontos mit, fremde bleiben
+    from saga import userdata
+    c7, c8 = main_client(), main_client()
+    idp_login(c7, {"preferred_username": "st-nr-small"}, "sub-small")
+    idp_login(c8, {"preferred_username": "st-nr-big"}, "sub-big")
+    n7, n8 = len(rows("st-nr-small")), len(rows("st-nr-big"))
+    userdata.revoke_user_logins("st-nr-small")
+    ok("ueberall abmelden: Zeilen des Kontos weg, die eines anderen Kontos bleiben",
+       n7 == 1 and n8 == 1 and not rows("st-nr-small") and len(rows("st-nr-big")) == 1, (n7, n8, rows("st-nr-small"), rows("st-nr-big")))
+    c8.post("/logout", {}, src="/logout")
+    # Pruefer: verwaiste Zeilen aelter als 30 Tage raeumt das naechste Speichern ab, juengere bleiben
+    with connect() as cn, cn:
+        for u, k, age in (("st-nr-alt", "oidc.idt.talt", 31 * 86400), ("st-nr-jung", "oidc.idt.tjung", 29 * 86400)):
+            cn.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, ?, ?)", (u, k, json.dumps({"at": time.time() - age, "t": "enc:x"})))
+    c9 = main_client()
+    idp_login(c9, {"preferred_username": "st-nr-small"}, "sub-small")
+    ok("naechste SSO-Anmeldung raeumt Zeilen > 30 Tage ab, juengere bleiben", not rows("st-nr-alt") and len(rows("st-nr-jung")) == 1,
+       (rows("st-nr-alt"), rows("st-nr-jung")))
+    c9.post("/logout", {}, src="/logout")
+
     # --- (a) Neu anmelden --------------------------------------------------------------------------------------------
     old = int(time.time()) - 3600
     c = client("st-nr-small", login_at=old)          # Konto gibt es seit der Anmeldung oben
