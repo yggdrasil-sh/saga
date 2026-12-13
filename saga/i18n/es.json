@@ -6599,6 +6599,7 @@
  "„Passwort setzen“ hebt die Sperre ebenfalls auf.": "«Establecer contraseña» también levanta el bloqueo.",
  "„properties“ muss eine Liste sein (höchstens {n}).": "\"properties\" debe ser una lista (como máximo {n}).",
  "„sitzungen“ oder „von“/„bis“ angeben.": "Indica «sitzungen» o «von»/«bis».",
+ "„target“ fehlt oder liegt außerhalb der erlaubten Seitenbäume.": "Falta «target» o está fuera de los árboles de páginas permitidos.",
  "„text“ fehlt.": "Falta «text».",
  "„titel“ fehlt.": "Falta «titel».",
  "„Verbindung testen“ ruft die angebotenen Modelle ab.": "«Probar conexión» obtiene los modelos disponibles.",

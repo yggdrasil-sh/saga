@@ -812,6 +812,48 @@ try:
     ok("get_widgets roots: Diagramm nach Relation nach aussen -> no_access, kein fremder Titel (ohne roots: Werte)",
        "MCP Geheimzeile" in json.dumps(gwt.get(WC), ensure_ascii=False) and gwr.get(WC, {}).get("value", {}).get("error") == "no_access"
        and "MCP Geheimzeile" not in txt and gwr.get(WB, {}).get("value", {}).get("value") is not None, (gwr.get(WC), gwt.get(WC)))
+    # 3480: Schluessel mit roots sehen keine Datenbank-IDs ausserhalb (Relations-target, Widget-cfg db/dbs); ohne roots alles
+    err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="metric", title="Aussen", cfg={"db": D})
+    WX = jbody(txt).get("block_id")
+    err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="upcoming", title="Gemischt", cfg={"tasks": False, "cal": False, "dbs": [{"db": NDB, "date": "Fällig"}, {"db": D, "date": "Fällig"}]})
+    WY = jbody(txt).get("block_id")
+    TRS = call("POST", "/api/account/api-tokens", A, {"name": "roots lesen schreiben", "scopes": ["mcp", "read:pages", "write:pages", "read:db", "write:db"], "roots": [DASH]})[1]["token"]
+    gx = {w["block_id"]: w for w in jbody(tool(T, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
+    gr = {w["block_id"]: w for w in jbody(tool(TRS, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
+    ok("3480 get_widgets ohne roots: db/dbs unveraendert", gx[WX]["cfg"].get("db") == D and [x["db"] for x in gx[WY]["cfg"]["dbs"]] == [NDB, D], (gx[WX]["cfg"], gx[WY]["cfg"]))
+    ok("3480 get_widgets mit roots: db ausserhalb -> null, dbs: Laenge bleibt, erlaubter Eintrag bleibt, verbotener null (view/date bleiben)",
+       gr[WX]["cfg"].get("db") is None and "db" in gr[WX]["cfg"] and [x["db"] for x in gr[WY]["cfg"]["dbs"]] == [NDB, None]
+       and gr[WY]["cfg"]["dbs"][1].get("date") == "Fällig" and gr[WB]["cfg"].get("db") == NDB, (gr[WX]["cfg"], gr[WY]["cfg"]))
+    ok("3480 get_widgets mit roots: Wert bleibt no_access (Rechtepruefung sieht die echte Quelle)", gr[WX].get("value", {}).get("error") == "no_access", gr[WX])
+    ok("3480 get_widgets mit roots: die ID steht nirgends in der Antwort", f'"db": {D}' not in tool(TRS, "get_widgets", page_id=DASH)[1].replace('\\"', '"'), None)
+    st, pg, _, _ = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)
+    wbl = {b["id"]: b for b in pg.get("blocks") or [] if b.get("type") == "widget"}
+    ok("3480 REST /api/v1/pages (blocks) mit roots: Widget-cfg ebenso null", st == 200 and wbl[WX]["data"]["cfg"].get("db") is None
+       and [x["db"] for x in wbl[WY]["data"]["cfg"]["dbs"]] == [NDB, None], wbl.get(WX))
+    stt, pgt, _, _ = call("GET", f"/api/v1/pages/{DASH}", bearer=T)
+    ok("3480 REST ohne roots: unveraendert", {b["id"]: b for b in pgt["blocks"]}[WX]["data"]["cfg"].get("db") == D)
+    ok("3480 get_page blocks:true mit roots: Gliederung ohne Quell-IDs", f'"db": {D}' not in tool(TRS, "get_page", id=DASH, blocks=True)[1])
+    # Schema: Relation auf Datenbank ausserhalb -> target null (get_database_schema, get_page einer Datenbank, update_database_schema)
+    ts = jbody(tool(T, "get_database_schema", id=NDB)[1])["schema"]["properties"]
+    tr = jbody(tool(TRS, "get_database_schema", id=NDB)[1])["schema"]["properties"]
+    ok("3480 get_database_schema: ohne roots target = D, mit roots null", next(p for p in ts if p["name"] == "Bezug")["target"] == D
+       and next(p for p in tr if p["name"] == "Bezug")["target"] is None and "target" in next(p for p in tr if p["name"] == "Bezug"), (ts, tr))
+    ok("3480 get_page einer Datenbank mit roots: target null", next(p for p in jbody(tool(TRS, "get_page", id=NDB)[1])["schema"]["properties"] if p["name"] == "Bezug")["target"] is None)
+    err, txt, _ = tool(TRS, "update_database_schema", id=NDB, add_properties=[{"name": "Weitere", "type": "text"}])
+    ok("3480 update_database_schema (roots): Antwort-Schema ebenfalls ohne target", not err and next(p for p in jbody(txt)["schema"]["properties"] if p["name"] == "Bezug")["target"] is None, txt[:300])
+    # Schreibwege: gelesenes Schema/cfg zurueckschicken darf nichts ueberschreiben
+    err, txt, _ = tool(TRS, "update_database_schema", id=NDB, add_properties=[{"name": "Bezug2", "type": "relation", "target": None}])
+    ok("3480 update_database_schema mit gelesenem target null -> klarer Fehler, nichts geschrieben", err is True and "Bezug2" not in json.dumps(call("GET", f"/api/notes/{NDB}", A)[1]["schema"]), txt[:300])
+    err, txt, _ = tool(TRS, "update_widget", page_id=DASH, block_id=WX, cfg=gr[WX]["cfg"])
+    ok("3480 update_widget mit gelesenem cfg (db null): Quelle bleibt gespeichert", not err and {b["id"]: b for b in blocks_of(DASH)}[WX]["data"]["cfg"].get("db") == D
+       and f'"db": {D}' not in txt, txt[:300])
+    err, txt, _ = tool(TRS, "update_widget", page_id=DASH, block_id=WY, cfg={"dbs": gr[WY]["cfg"]["dbs"]}, title="Gemischt 2")
+    ok("3480 update_widget mit gelesenen dbs (Eintrag db null): verborgene Quelle bleibt", not err and [x["db"] for x in {b["id"]: b for b in blocks_of(DASH)}[WY]["data"]["cfg"]["dbs"]] == [NDB, D], txt[:300])
+    cur = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)[1]
+    st, _, raw, _ = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"], "rev": cur["rev"]})
+    bb = {b["id"]: b for b in blocks_of(DASH)}
+    ok("3480 REST PATCH mit gelesenen Bloecken zurueck: verborgene Quellen bleiben", st == 200 and bb[WX]["data"]["cfg"].get("db") == D
+       and [x["db"] for x in bb[WY]["data"]["cfg"]["dbs"]] == [NDB, D], (st, raw[:300]))
     err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="upcoming", cfg={"tasks": False, "cal": False, "dbs": [{"db": NDB, "date": "Fällig"}]})
     WU = jbody(txt).get("block_id")
     gw3 = {w["block_id"]: w for w in jbody(tool(TWP, "get_widgets", page_id=DASH)[1]).get("widgets") or []}

@@ -6599,6 +6599,7 @@
  "„Passwort setzen“ hebt die Sperre ebenfalls auf.": "“ตั้งรหัสผ่าน” จะยกเลิกการล็อกด้วย",
  "„properties“ muss eine Liste sein (höchstens {n}).": "\"properties\" ต้องเป็นรายการ (ไม่เกิน {n})",
  "„sitzungen“ oder „von“/„bis“ angeben.": "ระบุ “sitzungen” หรือ “von”/“bis”",
+ "„target“ fehlt oder liegt außerhalb der erlaubten Seitenbäume.": "ไม่มี «target» หรืออยู่นอกโครงสร้างหน้าที่อนุญาต",
  "„text“ fehlt.": "ไม่มี „text“",
  "„titel“ fehlt.": "ไม่มี „titel“",
  "„Verbindung testen“ ruft die angebotenen Modelle ab.": "“ทดสอบการเชื่อมต่อ” จะดึงรายการโมเดลที่มี",

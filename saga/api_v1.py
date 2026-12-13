@@ -364,7 +364,7 @@ def search(tok, q, limit=LIMIT_DEFAULT):
     return 200, {"results": out}
 
 
-def page_read(tok, nid, fmt="blocks"):
+def page_read(tok, nid, fmt="blocks", mask=True):
     from saga.pages import note_get
     with _db() as c:
         owner, role = _guard(c, tok, nid, "view")
@@ -379,7 +379,7 @@ def page_read(tok, nid, fmt="blocks"):
         with _db() as c:
             out["parent_id"] = _parent_sichtbar(c, tok, owner, out["parent_id"])   # ausserhalb der freigegebenen Baeume: nicht einmal die ID
     if d.get("schema") is not None:
-        out["schema"] = schema_out(d["schema"])
+        out["schema"] = schema_out(d["schema"], tok)
     if d.get("props"):
         out["properties"] = d["props"]
         par = _parent_db(nid) if tok.roots is not None else None
@@ -403,6 +403,9 @@ def page_read(tok, nid, fmt="blocks"):
     if fmt in ("markdown", "both"):
         out["markdown"] = blocks_to_markdown(blocks)
     if fmt != "markdown":
+        if mask and _roots_lim(tok):            # 3480: Widget-cfg (db/dbs) ausserhalb der roots -> null
+            with _db() as c:
+                mask_blocks(c, tok, blocks)
         out["blocks"] = blocks                  # both (MCP get_page mit blocks: true): fuer die Gliederung
     return 200, out
 
@@ -468,6 +471,11 @@ def page_update(tok, nid, b, keep_version=False):
         owner, role = _guard(c, tok, nid, "edit")
     req = {k: b[k] for k in ("title", "icon", "tags", "rev") if k in b}
     files = MdFiles(tok, owner)                         # 2.6 (Bugs-DB 2569): Bilder im Markdown
+    if isinstance(b.get("blocks"), list) and _roots_lim(tok):     # 3480: gelesene Widget-cfg (db: null) nicht zurueckschreiben
+        cur0 = _relay(note_get(tok.uid, int(nid)))
+        if cur0.get("format") == "blocks":
+            with _db() as c:
+                restore_blocks(c, tok, _json_load(cur0.get("body"), {}).get("blocks") or [], b["blocks"])
     body = _body_in(b, files)
     if b.get("append_markdown") is not None:
         cur = _relay(note_get(tok.uid, int(nid)))
@@ -634,8 +642,90 @@ def _parent_db(nid):
 
 
 # --- Datenbanken -------------------------------------------------------------------------------------------------
-def schema_out(s):
-    """Schema fuer die API: Eigenschaften mit id, name, type (+ options mit id/name, Ziel der Relation), Ansichten."""
+def _roots_lim(tok):
+    """Token mit Seitenbeschraenkung (roots / Auftrags-Tok mit read_roots)? Sonst None-Ergebnis: nichts zu verbergen."""
+    return tok is not None and getattr(tok, "read_roots", tok.roots) is not None
+
+
+def ziel_sichtbar(c, tok, v):
+    """3480: Datenbank-ID v (Relationsziel, Widget-Quelle) fuer ein Token mit roots: liegt sie in seinen roots?
+    Ohne Token oder ohne roots immer ja. Kein ganzzahliger Wert (None) zaehlt als nicht sichtbar."""
+    if not _roots_lim(tok):
+        return True
+    if isinstance(v, bool) or not isinstance(v, (int, str)):
+        return False
+    try:
+        i = int(v)
+    except (TypeError, ValueError):
+        return False
+    o = Access(c, tok.uid).owner(i)
+    return bool(o) and in_roots(c, tok, o, i)
+
+
+def mask_cfg(c, tok, cfg):
+    """3480: Widget-cfg fuer ein Token mit roots: db/dbs[].db einer Datenbank ausserhalb der roots -> None (Listen
+    behalten ihre Laenge und Reihenfolge, ein Eintrag bleibt mit view/date stehen: Clients stuerzen nicht ab und ein
+    Zurueckschreiben findet die Stelle wieder, siehe restore_cfg). Ohne roots unveraendert (dieselbe Antwort)."""
+    if not _roots_lim(tok) or not isinstance(cfg, dict):
+        return cfg
+    out = dict(cfg)
+    if out.get("db") is not None and not ziel_sichtbar(c, tok, out["db"]):
+        out["db"] = None
+    if isinstance(out.get("dbs"), list):
+        out["dbs"] = [dict(x, db=None) if isinstance(x, dict) and x.get("db") is not None and not ziel_sichtbar(c, tok, x["db"]) else x
+                      for x in out["dbs"]]
+    return out
+
+
+def restore_cfg(c, tok, base, new):
+    """3480: Gegenstueck zu mask_cfg beim Schreiben. Ein Token mit roots, das ein gelesenes cfg (db: null) zurueckschreibt,
+    darf die verborgene Quelle nicht loeschen: ein null an der Stelle einer bisherigen Quelle ausserhalb der roots bleibt
+    "unveraendert" (new wird ergaenzt). Eine sichtbare Quelle kann weiter ausdruecklich auf null gesetzt werden."""
+    if not _roots_lim(tok) or not isinstance(base, dict) or not isinstance(new, dict):
+        return new
+    if "db" in new and new["db"] is None and base.get("db") is not None and not ziel_sichtbar(c, tok, base["db"]):
+        new["db"] = base["db"]
+    bl, nl = base.get("dbs"), new.get("dbs")
+    if isinstance(bl, list) and isinstance(nl, list):
+        for i, x in enumerate(nl):
+            if (isinstance(x, dict) and x.get("db") is None and i < len(bl) and isinstance(bl[i], dict)
+                    and bl[i].get("db") is not None and not ziel_sichtbar(c, tok, bl[i]["db"])):
+                x["db"] = bl[i]["db"]
+    return new
+
+
+def mask_blocks(c, tok, blocks):
+    """3480: Widget-Bloecke (auch verschachtelte) einer Seitenantwort: cfg per mask_cfg. Aendert die Liste an Ort und Stelle."""
+    if not _roots_lim(tok):
+        return blocks
+    from saga.notes import _iter_blocks
+    for b in _iter_blocks(blocks):
+        d = b.get("data")
+        if b.get("type") == "widget" and isinstance(d, dict) and isinstance(d.get("cfg"), dict):
+            d["cfg"] = mask_cfg(c, tok, d["cfg"])
+    return blocks
+
+
+def restore_blocks(c, tok, old_blocks, new_blocks):
+    """3480: gelesene (maskierte) Bloecke zurueckgeschrieben: cfg gleicher Widget-Bloecke (gleiche ID, gleiche Art) wie bei
+    restore_cfg ergaenzen. new_blocks wird an Ort und Stelle geaendert."""
+    if not _roots_lim(tok):
+        return new_blocks
+    from saga.notes import _iter_blocks
+    old = {b.get("id"): b for b in _iter_blocks(old_blocks) if b.get("type") == "widget" and isinstance(b.get("data"), dict)}
+    for b in _iter_blocks(new_blocks):
+        d, o = b.get("data"), old.get(b.get("id"))
+        if b.get("type") == "widget" and isinstance(d, dict) and o is not None and b.get("id") and d.get("kind") == o["data"].get("kind"):
+            restore_cfg(c, tok, o["data"].get("cfg"), d.get("cfg"))
+    return new_blocks
+
+
+def schema_out(s, tok=None, c=None):
+    """Schema fuer die API: Eigenschaften mit id, name, type (+ options mit id/name, Ziel der Relation), Ansichten.
+    3480: Token mit roots (tok und c = Datenbankverbindung): target einer Datenbank ausserhalb der roots -> None."""
+    if _roots_lim(tok) and c is None:
+        with _db() as c2:
+            return schema_out(s, tok, c2)
     props = []
     for p in (s or {}).get("props") or []:
         if not isinstance(p, dict):
@@ -646,6 +736,8 @@ def schema_out(s):
         for k in ("target", "rtype", "multi", "range"):
             if k in p:
                 x[k] = p[k]
+        if x.get("target") is not None and not ziel_sichtbar(c, tok, x["target"]):
+            x["target"] = None
         props.append(x)
     return {"title_name": (s or {}).get("title_name") or t("Name"), "properties": props,
             "views": [_view_out(v, s) for v in (s or {}).get("views") or [] if isinstance(v, dict)]}
@@ -818,7 +910,7 @@ def database_get(tok, dbid, templates=False):
         schema = _schema_of(c, owner, int(dbid))
         title = c.execute("SELECT title FROM note WHERE id=?", (int(dbid),)).fetchone()[0]
         tpls = templates_of(c, owner, dbid) if templates else None
-    out = {"id": int(dbid), "title": title or "", "role": role, "schema": schema_out(schema)}
+    out = {"id": int(dbid), "title": title or "", "role": role, "schema": schema_out(schema, tok)}
     if templates:                                   # 2.5 (MCP): Eintrags-Vorlagen fuer create_row (template)
         out["templates"] = tpls
         if schema.get("default_tpl") and any(x["id"] == schema["default_tpl"] for x in tpls):

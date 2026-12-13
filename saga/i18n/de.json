@@ -6599,6 +6599,7 @@
  "„Passwort setzen“ hebt die Sperre ebenfalls auf.": "„Passwort setzen“ hebt die Sperre ebenfalls auf.",
  "„properties“ muss eine Liste sein (höchstens {n}).": "„properties“ muss eine Liste sein (höchstens {n}).",
  "„sitzungen“ oder „von“/„bis“ angeben.": "„sitzungen“ oder „von“/„bis“ angeben.",
+ "„target“ fehlt oder liegt außerhalb der erlaubten Seitenbäume.": "„target“ fehlt oder liegt außerhalb der erlaubten Seitenbäume.",
  "„text“ fehlt.": "„text“ fehlt.",
  "„titel“ fehlt.": "„titel“ fehlt.",
  "„Verbindung testen“ ruft die angebotenen Modelle ab.": "„Verbindung testen“ ruft die angebotenen Modelle ab.",

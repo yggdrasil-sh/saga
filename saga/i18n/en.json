@@ -6599,6 +6599,7 @@
  "„Passwort setzen“ hebt die Sperre ebenfalls auf.": "“Set password” lifts the lock as well.",
  "„properties“ muss eine Liste sein (höchstens {n}).": "\"properties\" must be a list (at most {n}).",
  "„sitzungen“ oder „von“/„bis“ angeben.": "Specify “sitzungen” or “von”/“bis”.",
+ "„target“ fehlt oder liegt außerhalb der erlaubten Seitenbäume.": "\"target\" is missing or outside the permitted page trees.",
  "„text“ fehlt.": "“text” is missing.",
  "„titel“ fehlt.": "“titel” is missing.",
  "„Verbindung testen“ ruft die angebotenen Modelle ab.": "“Test connection” fetches the models on offer.",

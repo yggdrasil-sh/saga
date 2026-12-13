@@ -6599,6 +6599,7 @@
  "„Passwort setzen“ hebt die Sperre ebenfalls auf.": "«Задать пароль» тоже снимает блокировку.",
  "„properties“ muss eine Liste sein (höchstens {n}).": "«properties» должно быть списком (не более {n}).",
  "„sitzungen“ oder „von“/„bis“ angeben.": "Укажите «sitzungen» или «von»/«bis».",
+ "„target“ fehlt oder liegt außerhalb der erlaubten Seitenbäume.": "«target» отсутствует или находится вне разрешённых деревьев страниц.",
  "„text“ fehlt.": "Не указан «text».",
  "„titel“ fehlt.": "Не указан «titel».",
  "„Verbindung testen“ ruft die angebotenen Modelle ab.": "«Проверить соединение» загружает доступные модели.",

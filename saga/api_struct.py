@@ -19,7 +19,7 @@ from datetime import date
 
 from db import connect as _db
 from saga import blockedit, i18n, page_widgets
-from saga.api_v1 import (Fail, _guard, _relay, _schema_of, _template_pick, blocks_edit, hidden_props, md_to_blocks, page_create,
+from saga.api_v1 import (Fail, _guard, _roots_lim, mask_cfg, restore_cfg, _relay, _schema_of, _template_pick, blocks_edit, hidden_props, md_to_blocks, page_create,
                          page_update, schema_out, templates_of)
 from saga.apitok import in_roots
 from saga.core import account_lang, t, user_error
@@ -114,7 +114,10 @@ def prop_spec(tok, raw, used_ids, start=0, lang=None):
         if typ == "status":
             p["status"] = True
     elif typ == "relation":
-        p["target"], _o, _s = _db_target(tok, raw.get("target", raw.get("database_id")))
+        tg = raw.get("target", raw.get("database_id"))
+        if tg is None and _roots_lim(tok):      # 3480: gelesenes Schema (target: null = ausserhalb der roots) zurueckgeschickt
+            raise Fail(400, t("„target“ fehlt oder liegt außerhalb der erlaubten Seitenbäume."))
+        p["target"], _o, _s = _db_target(tok, tg)
         if raw.get("two_way") is True:
             p["two_way"] = True
     elif typ == "date":
@@ -457,7 +460,7 @@ def database_create(tok, b):
         out["embedded"] = {"page_id": int(parent), "block_id": e.get("block_id")}
     with _db() as c:
         owner = Access(c, tok.uid).owner(dbid)
-        out["schema"] = schema_out(_schema_of(c, owner, dbid))
+        out["schema"] = schema_out(_schema_of(c, owner, dbid), tok, c)
     return 201, out
 
 
@@ -539,7 +542,7 @@ def schema_update(tok, dbid, b):
     if tpl_plan:
         _templates_apply(tok, dbid, tpl_plan)
     with _db() as c:
-        out = {"id": int(dbid), "done": did, "schema": schema_out(_schema_of(c, owner, int(dbid)))}
+        out = {"id": int(dbid), "done": did, "schema": schema_out(_schema_of(c, owner, int(dbid)), tok, c)}
         if tpl_plan is not None:
             out["templates"] = templates_of(c, owner, dbid)
     return 200, out
@@ -759,6 +762,9 @@ def widget_data(tok, a, base=None):
         raise Fail(400, t("„cfg“ muss ein Objekt sein."))
     cfg = dict(base.get("cfg") or {}) if base.get("kind") == kind else {}
     cfg.update(cfg_in or {})
+    if _roots_lim(tok) and base.get("kind") == kind:      # 3480: gelesenes cfg (db: null) darf die verborgene Quelle nicht loeschen
+        with _db() as c:
+            restore_cfg(c, tok, base.get("cfg"), cfg)
     # 2661: y (Diagramm) bzw. prop (Kennzahl) ohne agg -> "sum" statt still "count" (das verwirft y/prop); ein
     # ausdruecklich angegebenes agg (auch "count") bleibt, ebenso ein bisheriges agg ausser "count" (ein Aufgaben-agg wie
     # "open" nach Wechsel src tasks -> db gilt als nicht gesetzt)
@@ -770,13 +776,21 @@ def widget_data(tok, a, base=None):
     return page_widgets.clean_data(d)
 
 
+def _w_masked(tok, data):
+    """3480: Widget-data fuer die Antwort: cfg wie bei widgets_get (db/dbs ausserhalb der roots -> null)."""
+    if not _roots_lim(tok) or not isinstance(data, dict) or not isinstance(data.get("cfg"), dict):
+        return data
+    with _db() as c:
+        return dict(data, cfg=mask_cfg(c, tok, data["cfg"]))
+
+
 def widget_add(tok, nid, a):
     data = widget_data(tok, a)
     pos, after = a.get("position"), a.get("after_block")
     if after is not None and not isinstance(after, str):
         raise Fail(400, t("ungültige Angabe"))
     _, d = blocks_edit(tok, nid, lambda blocks: _insert(blocks, {"type": "widget", "data": data}, pos, after), a.get("rev"))
-    return 200, {"ok": True, "rev": d.get("rev"), "block_id": d.get("block_id"), "widget": data}
+    return 200, {"ok": True, "rev": d.get("rev"), "block_id": d.get("block_id"), "widget": _w_masked(tok, data)}
 
 
 def widget_update(tok, nid, a):
@@ -789,13 +803,13 @@ def widget_update(tok, nid, a):
         res["data"] = b["data"] = widget_data(tok, a, b.get("data") if isinstance(b.get("data"), dict) else {})
         return {"block_id": b.get("id")}
     _, d = blocks_edit(tok, nid, fn, a.get("rev"))
-    return 200, {"ok": True, "rev": d.get("rev"), "block_id": d.get("block_id"), "widget": res.get("data")}
+    return 200, {"ok": True, "rev": d.get("rev"), "block_id": d.get("block_id"), "widget": _w_masked(tok, res.get("data"))}
 
 
 def widgets_get(tok, nid, tz=None):
     """Werte der Widgets einer Seite (wie GET /api/notes/{id}/widgets) - eingeschraenkt auf das, was der Token darf."""
     from saga.api_v1 import page_read
-    _, pg = page_read(tok, nid, "blocks")
+    _, pg = page_read(tok, nid, "blocks", mask=False)      # 3480: die Rechtepruefung unten braucht die echten db/dbs, maskiert wird erst bei der Ausgabe
     params = {"tz": tz} if tz else {}
     if tz is not None and not page_widgets.tz_ok(tz):
         raise Fail(400, t("Unbekannte Zeitzone"))
@@ -808,7 +822,7 @@ def widgets_get(tok, nid, tz=None):
                 continue
             d = b["data"]
             cfg = d.get("cfg") if isinstance(d.get("cfg"), dict) else {}
-            e = {"block_id": b.get("id"), "kind": d.get("kind"), "title": d.get("title") or "", "cfg": cfg}
+            e = {"block_id": b.get("id"), "kind": d.get("kind"), "title": d.get("title") or "", "cfg": mask_cfg(c, tok, cfg)}
             w = vals.get(b.get("id"))
             allowed = True
             if d.get("kind") == "upcoming":         # Aufgaben/Termine der Person: nur ohne roots und mit den Bereichen
