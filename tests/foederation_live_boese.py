@@ -178,7 +178,40 @@ from pycrdt import Text as _T3481  # noqa: E402
 ok("3481 Heim: Text-Update bei unveraendertem Alt-Titel angenommen",
    folge3481(lambda d: next(x for x in list(d.get("prosemirror", type=XmlFragment).children)[0].children if isinstance(x, XmlText)).insert(1, "y")))
 ok("3481 Heim: Alt-Titel geaendert (weiter unsauber) abgelehnt", not folge3481(lambda d: d.get("title", type=_T3481).insert(0, "‮")))
-good_c = {"anchor": {"type": {"client": 1, "clock": 2}, "tname": None, "item": None, "assoc": 0},
+
+
+def titel3481(erst, fn):
+    """Frisches Relais mit erstem Titel erst, dann Titel-Aenderung fn(Y.Text) -> (angenommen?, Titel im Heim-Doc)."""
+    s, rr = Doc(), Relay()
+    s.apply_update(owner_update([P("p1", "x")], erst))
+    u0 = FC._xform(s.get_update(), rr.map.into(None), rr.keys)
+    FC._checked(rr, u0)
+    rr.doc = M.new_doc(); rr.doc.apply_update(u0)
+    sv = s.get_state()
+    fn(s.get("title", type=_T3481))
+    uu = FC._xform(s.get_update(sv), rr.map.into(None), rr.keys, lambda: rr.doc.get_update())
+    try:
+        FC._checked(rr, uu)
+    except FC._Unsafe:
+        return False, str(rr.doc.get("title", type=_T3481))
+    rr.doc.apply_update(uu)
+    return True, str(rr.doc.get("title", type=_T3481))
+
+
+def _neu3481(t, neu):
+    del t[0:len(t)]
+    t.insert(0, neu)
+
+
+a, tt = titel3481(ALT3481, lambda t: _neu3481(t, "Herz neu"))
+ok("3481 Heim: Alt-Titel durch sauberen Titel ersetzt angenommen", a and tt == "Herz neu", tt)
+a, tt = titel3481("Titel", lambda t: t.insert(5, tg3481("geheim")))
+ok("3481 Heim: sauberer Titel um Tag-Zeichen ergaenzt abgelehnt (neue Regel nach dem ersten Zustand)", not a and tt == "Titel", tt)
+a, tt = titel3481("", lambda t: t.insert(0, "Neu"))
+ok("3481 Heim: leerer erster Titel, danach sauberer Titel angenommen", a and tt == "Neu", tt)
+
+# Awareness: Form wie lokale Clients (collab.aw_fields)
+good_c ={"anchor": {"type": {"client": 1, "clock": 2}, "tname": None, "item": None, "assoc": 0},
           "head": {"type": None, "tname": "prosemirror", "item": {"client": 1, "clock": 5}, "assoc": -1}}
 o = collab.aw_fields({"cursor": good_c, "block": "b1", "typing": False, "evil": 1})
 ok(f"Awareness: gueltiger Cursor bleibt ({o})", o.get("cursor", {}).get("head", {}).get("item") == {"client": 1, "clock": 5}
