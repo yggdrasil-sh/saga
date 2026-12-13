@@ -47,8 +47,16 @@
         confirmBox.textContent = ''; confirmBox.hidden = false;
         confirmBox.appendChild(el('p', null, T('Zur Sicherheit bitte bestätigen, dass du es bist.')));
         if (S && S.sso) {
-          confirmBox.appendChild(el('p', 'hk-hint', T('Dein Konto meldet sich über SSO an: bitte ab- und wieder anmelden, dann innerhalb von 5 Minuten erneut versuchen.')));
-          confirmBox.appendChild(button(T('Abbrechen'), '', function () { confirmBox.hidden = true; reject(new Error(T('Abgebrochen.'))); }));
+          // 3509: kein Ab- und Anmelden mehr - "Neu anmelden" fragt den Anbieter noch einmal (prompt=login, max_age=0) und
+          // kehrt hierher zurueck (Einstellungen > API); danach gilt die Bestaetigung 15 Minuten
+          confirmBox.appendChild(el('p', 'hk-hint', T('Dein Konto meldet sich über SSO an: bitte kurz neu anmelden. Danach hast du 15 Minuten Zeit, es hier noch einmal zu versuchen.')));
+          var sbar = el('div', 'hk-actions');
+          sbar.appendChild(button(T('Neu anmelden'), 'btn-primary api-reauth-login', function () {
+            var p = location.pathname, back = ['/notes', '/dashboard', '/chats', '/saga'].indexOf(p) >= 0 ? p : '/notes';
+            location.href = '/login/sso?reauth=1&next=' + encodeURIComponent(back + '?settings=api');
+          }));
+          sbar.appendChild(button(T('Abbrechen'), '', function () { confirmBox.hidden = true; reject(new Error(T('Abgebrochen.'))); }));
+          confirmBox.appendChild(sbar);
           return;
         }
         var pw = el('input', 'hk-in'); pw.type = 'password'; pw.autocomplete = 'current-password'; pw.maxLength = 200;

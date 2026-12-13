@@ -36,6 +36,7 @@ PASSKEY_MAX = 20                  # Passkeys je Konto
 CHAL_TTL = 300                    # WebAuthn-Challenge gilt 5 Minuten (und nur einmal)
 PENDING_TTL = 300                 # Zwischenschritt nach dem Passwort: 5 Minuten
 FRESH_SEC = 300                   # Aenderungen an den Faktoren: Anmeldung/Bestaetigung hoechstens 5 Minuten alt
+ACTION_FRESH_SEC = 900            # 3509: Token, Webhook, OAuth-Zustimmung: Anmeldung/Bestaetigung hoechstens 15 Minuten alt
 TOTP_STEP, TOTP_DIGITS, TOTP_WINDOW = 30, 6, 1
 REC_N = 10
 REC_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"      # ohne 0/o, 1/l/i (abschreibbar)
@@ -491,16 +492,16 @@ def _csrf_tok(request):
 
 
 # --- Bestaetigen vor Aenderungen (Passwort, Code oder Passkey) -----------------------------------------------
-def fresh(request):
+def fresh(request, sec=FRESH_SEC):
     now = time.time()
     at = max(int(request.session.get("login_at") or 0), int(request.session.get("sec_at") or 0))
-    return 0 <= now - at <= FRESH_SEC
+    return 0 <= now - at <= sec
 
 
-def confirmed(request):
+def confirmed(request, sec=FRESH_SEC):
     """2.4 (Web-Runde 2, M3): ausdrueckliche Bestaetigung (Passwort, Code oder Passkey ueber /security/confirm) hoechstens
     FRESH_SEC alt - eine frische Anmeldung allein reicht nicht (gekaperte Sitzung direkt nach dem Anmelden)."""
-    return 0 <= time.time() - int(request.session.get("sec_at") or 0) <= FRESH_SEC
+    return 0 <= time.time() - int(request.session.get("sec_at") or 0) <= sec
 
 
 def sess_start(request):

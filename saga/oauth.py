@@ -556,7 +556,7 @@ def _consent(request, rid, err=None):
         return RedirectResponse("/security", status_code=303, headers={"Cache-Control": "no-store"})
     if not apitok._confirmed(request, uid):
         # wie beim Anlegen eines sga_-Tokens (apitok._confirmed): frische Bestaetigung (Passwort oder Code, hoechstens
-        # mfa.FRESH_SEC alt); SSO-Konten: Anmeldung hoechstens so alt -> erst bestaetigen, dann die Rechte
+        # mfa.ACTION_FRESH_SEC alt); SSO-Konten: Anmeldung hoechstens so alt -> erst bestaetigen, dann die Rechte
         sso = not mfa.supported(info)
         have = [] if sso else mfa.methods(uid, request)
         # N4: Passkey ueber dieselben Endpunkte wie Einstellungen > Sicherheit; ohne Passwort und Code nur dieser Weg

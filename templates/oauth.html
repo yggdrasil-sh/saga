@@ -37,10 +37,9 @@
 <p class="auth-note">{{ _("Zur Sicherheit bitte bestätigen, dass du es bist.") }}</p>
 {% if err %}<p class="auth-err" role="alert" id="oa-err">{{ err }}</p>{% endif %}
 {% if sso %}
-<p class="hk-hint">{{ _("Dein Konto meldet sich über SSO an: bitte ab- und wieder anmelden, dann innerhalb von 5 Minuten erneut versuchen.") }}</p>
-<form method="post" action="/logout" class="auth-form"><input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="next" value="/oauth/authorize?r={{ rid }}">
-  <button class="btn btn-primary auth-btn" type="submit">{{ _("Neu anmelden") }}</button></form>
+<p class="hk-hint">{{ _("Dein Konto meldet sich über SSO an: bitte kurz neu anmelden, danach geht es hier weiter. Die Anfrage der App bleibt dafür 10 Minuten gültig.") }}</p>
+{#- 3509: kein Ab- und Anmelden mehr; /login/sso?reauth=1 fragt den Anbieter neu (prompt=login, max_age=0) und kehrt hierher zurueck #}
+<p><a class="btn btn-primary auth-btn oa-reauth" href="/login/sso?reauth=1&amp;next={{ ('/oauth/authorize?r=' ~ rid) | urlencode }}">{{ _("Neu anmelden") }}</a></p>
 {% else %}
 {% if passkey %}
 {#- N4: Passkey ueber dieselben Endpunkte wie Einstellungen > Sicherheit (/api/account/security/options|confirm), static/oauth.js #}

@@ -128,6 +128,8 @@ def revoke_user_logins(uid, keep_device=None):
         else:
             a = c.execute("DELETE FROM device_login WHERE uid=?", (uid,)).rowcount
             b = c.execute("DELETE FROM app_token WHERE uid=?", (uid,)).rowcount
+        # 3509: gespeicherte id_token der Browser-Sitzungen (SSO) mit den Sitzungen weg
+        c.execute("DELETE FROM user_kv WHERE uid=? AND k LIKE 'oidc.idt.%'", (uid,))
         # 2.6 (Bugs-DB 2264): verbundene Apps (OAuth) getrennt - ihre Refresh-Token bekommen keine neuen Zugriffstoken mehr.
         # Vor api_token: dieselbe Sperrreihenfolge wie saga/oauth.py (oauth_grant -> api_token, N5)
         c.execute("UPDATE oauth_grant SET revoked=?, why='logout' WHERE uid=? AND revoked IS NULL", (time.time(), uid))

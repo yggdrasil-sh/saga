@@ -1,4 +1,5 @@
 """Anmeldung im Browser: Login, SSO, Registrierung, Abmelden und das eigene Konto."""
+import json
 import os
 import re
 import secrets
@@ -160,12 +161,51 @@ def _auth_page(request, name, status=200, **kw):
     return HTMLResponse(html, status_code=status, headers=SEC_HEADERS)
 
 
+# 3509: id_token der SSO-Anmeldung serverseitig (verschluesselt in user_kv, Schluessel je Sitzung), nicht im Cookie: ein
+# Keycloak-Token mit Gruppen-/Rollen-Claims sprengt leicht die Cookie-Grenze, und dann blieb das Abmelden beim Anbieter aus.
+# Aeltere Sitzungen tragen es noch als "id_token" im Cookie (nur Lesen beim Abmelden). Verwaiste Zeilen (Sitzung abgelaufen,
+# Passwortwechsel) raeumt das naechste Speichern ab (IDT_KEEP); Abmelden und userdata.revoke_user_logins loeschen sie sofort.
+IDT_PREFIX = "oidc.idt."
+IDT_KEEP = 30 * 86400    # Zeilen aelter als 30 Tage gehoeren zu laengst beendeten Sitzungen
+IDT_MAX = 65536          # laenger nimmt Saga nicht (kein Klartext, kein Missbrauch des Speichers)
+
+
+def _idt_put(uid, lo, id_token):
+    now = time.time()
+    with _db() as c, c:
+        for k, v in c.execute("SELECT k, v FROM user_kv WHERE k LIKE ?", (IDT_PREFIX + "%",)).fetchall():
+            try:
+                at = float(json.loads(v).get("at") or 0)
+            except Exception:  # noqa: BLE001 - kaputte Zeile: weg
+                at = 0
+            if now - at > IDT_KEEP:
+                c.execute("DELETE FROM user_kv WHERE k=?", (k,))
+        c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, ?, ?)",
+                  (uid, IDT_PREFIX + lo, json.dumps({"at": now, "t": auth._enc(id_token)})))
+
+
+def _idt_take(uid, lo):
+    """id_token dieser Sitzung holen und die Zeile loeschen (leer, wenn es keins gibt)."""
+    if not uid or not isinstance(lo, str) or not lo:
+        return ""
+    with _db() as c, c:
+        r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (uid, IDT_PREFIX + lo)).fetchone()
+        c.execute("DELETE FROM user_kv WHERE uid=? AND k=?", (uid, IDT_PREFIX + lo))
+    try:
+        return auth._dec(json.loads(r[0]).get("t")) if r else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _start_session(request, user, id_token=None):
     nxt = _next(request.session.get("next", "/"))
     auth._ui_cache.pop(user["username"], None)
+    # die bisherige Sitzung dieses Browsers endet hier: ihr gespeichertes id_token gehoert nicht mehr dazu
+    if request.session.get("idt"):
+        _idt_take(request.session.get("uid"), request.session.get("lo"))
     keep = {"login_at": int(time.time())}            # frische Anmeldung (Formular/SSO): /app/handoff ohne Rueckfrage
-    if id_token and len(id_token) < 2500:
-        keep["id_token"] = id_token
+    if id_token and len(id_token) <= IDT_MAX:
+        keep["idt"] = 1
     info = user_info(user["username"])
     if info and mfa.required(info) and not mfa.has_mfa(user["username"]):
         # Richtlinie verlangt einen zweiten Faktor, das Konto hat keinen: angemeldet (nicht ausgesperrt), aber zuerst
@@ -173,6 +213,12 @@ def _start_session(request, user, id_token=None):
         keep.update(mfa_setup=1, mfa_next=nxt)
         nxt = "/security"
     _set_session(request, user["username"], user["display_name"] or user["username"], keep)
+    if keep.get("idt"):
+        try:
+            _idt_put(user["username"], request.session["lo"], id_token)
+        except Exception as ex:  # noqa: BLE001 - Anmelden klappt trotzdem; nur das Abmelden beim Anbieter faellt dann aus
+            request.session.pop("idt", None)
+            print(f"sso: id_token nicht gespeichert ({type(ex).__name__})", flush=True)
     return RedirectResponse(nxt, status_code=303)
 
 
@@ -317,6 +363,19 @@ async def login_passkey(request: Request):
     return JSONResponse({"ok": True, "next": resp.headers.get("location") or "/"}, headers={"Cache-Control": "no-store"})
 
 
+REAUTH_SKEW = 60        # Uhrenunterschied zwischen Anbieter und Saga (Sekunden)
+REAUTH_WAIT = 900       # so lange darf die Anmeldung beim Anbieter dauern (Passwort, zweiter Faktor)
+
+
+def _auth_time_ok(auth_time, since):
+    """auth_time (Sekunden seit 1970, OIDC Core 2) liegt nach dem Start der Neuanmeldung (abzueglich Uhrenunterschied) und nicht
+    in der Zukunft; Text, Zahl 0, bool oder Fehlendes gelten nicht."""
+    if isinstance(auth_time, bool) or not isinstance(auth_time, (int, float)):
+        return False
+    now = time.time()
+    return since - REAUTH_SKEW <= auth_time <= now + REAUTH_SKEW and 0 <= now - since <= REAUTH_WAIT
+
+
 @router.get("/login/sso")
 async def login_sso(request: Request):
     cl = await run_in_threadpool(auth.oidc_client)
@@ -324,9 +383,12 @@ async def login_sso(request: Request):
         return RedirectResponse("/login", status_code=303)
     request.session.setdefault("next", "/")
     kw = {}
-    if request.query_params.get("reauth"):            # erneute Anmeldung (z. B. Chats neu beginnen): Anbieter soll neu fragen
+    request.session.pop("sso_reauth", None)
+    if request.query_params.get("reauth"):            # erneute Anmeldung (Chat, Token, Webhook, OAuth): Anbieter soll neu fragen
         request.session["next"] = _next(request.query_params.get("next", "/"))
         kw["prompt"] = "login"
+        kw["max_age"] = "0"                            # 3509: OIDC - dann ist auth_time im id_token Pflicht, Saga prueft es im Callback
+        request.session["sso_reauth"] = int(time.time())
     pol = mfa.policy()
     if pol.get("oidc_mfa") and mfa.oidc_acr_values(pol):
         kw["acr_values"] = mfa.oidc_acr_values(pol)      # Anbieter um eine Anmeldung mit diesem Niveau bitten
@@ -360,6 +422,12 @@ async def callback(request: Request):
     if pol.get("oidc_mfa") and not mfa.oidc_mfa_ok(claims, pol):
         print(f"sso: Anmeldung ohne zweiten Faktor abgewiesen (amr={claims.get('amr')!r}, acr={claims.get('acr')!r})", flush=True)
         return _auth_page(request, "login.html", 403, error=t("Für Saga ist eine Anmeldung mit zweitem Faktor nötig. Dein Anmeldedienst hat keinen bestätigt – bitte dort einen zweiten Faktor einrichten oder an den Admin wenden."))
+    # 3509: bei "Neu anmelden" (max_age=0) zaehlt nur eine Anmeldung, die nach dem Start dieser Anfrage stattfand - ein
+    # fehlendes oder altes auth_time (stille Anmeldung, Anbieter ignoriert prompt/max_age) gilt nicht als frisch
+    since = request.session.pop("sso_reauth", None)
+    if since and not _auth_time_ok(claims.get("auth_time"), since):
+        print(f"sso: Neuanmeldung ohne frisches auth_time abgewiesen (auth_time={claims.get('auth_time')!r})", flush=True)
+        return _auth_page(request, "login.html", 403, error=t("Dein Anmeldedienst hat keine frische Anmeldung bestätigt (auth_time fehlt oder ist zu alt). Bitte noch einmal versuchen; hilft das nicht, den Anmeldedienst (SSO) so einstellen, dass er auth_time im ID-Token liefert."))
     user, err = await run_in_threadpool(auth.oidc_user, claims)
     if not user:
         return _auth_page(request, "login.html", 403, error=err)
@@ -455,7 +523,10 @@ async def logout(request: Request):
 
 
 async def _logout(request, nxt):
+    # 3509: id_token serverseitig (neue Sitzungen) oder noch im Cookie (aeltere Sitzungen) - beides wird hier entfernt
     id_token = request.session.get("id_token")
+    if request.session.get("idt"):
+        id_token = await run_in_threadpool(_idt_take, request.session.get("uid"), request.session.get("lo")) or id_token
     psub, puid = request.session.get("push_sub"), request.session.get("uid")
     if psub and puid:                     # Mitteilungen an diesen Browser enden mit dem Abmelden (saga.push)
         with _db() as c, c:

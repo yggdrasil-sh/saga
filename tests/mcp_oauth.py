@@ -117,17 +117,19 @@ def session(uid, csrf, sec_at=None, login_at=None):
 
 
 def part_fresh(cid):
-    """Bestaetigung laeuft ab wie beim Token (mfa.FRESH_SEC); SSO-Konten: frische Anmeldung statt Passwort."""
+    """Bestaetigung laeuft ab wie beim Token (mfa.ACTION_FRESH_SEC, 3509: 15 Minuten); SSO-Konten: frische Anmeldung statt Passwort."""
     from saga import mfa
     ver, ch = pkce()
-    old = time.time() - mfa.FRESH_SEC - 30
+    old = time.time() - mfa.ACTION_FRESH_SEC - 30
     for name, jar, want in (("Bestaetigung abgelaufen", Jar(session(U, CSRF, sec_at=old, login_at=time.time())), "confirm"),
+                            ("Bestaetigung 14 Minuten alt (3509: gilt 15)", Jar(session(U, CSRF, sec_at=time.time() - 840, login_at=time.time())), "consent"),
                             ("Bestaetigung frisch", Jar(session(U, CSRF)), "consent"),
+                            ("SSO, Anmeldung 14 Minuten alt (3509)", Jar(session(U3, CSRF, sec_at=0, login_at=time.time() - 840)), "consent"),
                             ("SSO, Anmeldung alt", Jar(session(U3, CSRF, sec_at=0, login_at=old)), "sso"),
                             ("SSO, Anmeldung frisch", Jar(session(U3, CSRF, sec_at=0, login_at=time.time())), "consent")):
         st, _, _, hd = req("GET", authorize_url(cid, ch), jar=jar)
         st, _, page, _ = req("GET", hd.get("location") or "/", jar=jar)
-        got = ("sso" if 'action="/logout"' in page and 'name="next"' in page and 'name="secret"' not in page and 'name="scope"' not in page
+        got = ("sso" if 'href="/login/sso?reauth=1&amp;next=' in page and 'name="secret"' not in page and 'name="scope"' not in page
                else "confirm" if 'name="secret"' in page and 'name="scope"' not in page
                else "consent" if 'name="scope" value="read:pages"' in page else "?")
         ok(f"{name} -> {want}", st == 200 and got == want, (st, got, page[:200]))

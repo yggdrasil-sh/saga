@@ -11,7 +11,7 @@
 - Ablauf Pflicht (Standard 90 Tage, Admin-Hoechstwert; "unbegrenzt" nur mit Admin-Freigabe). Ungueltig bei Widerruf,
   Ablauf, gesperrtem/geloeschtem Konto, Admin "ueberall abmelden"/Passwortwechsel mit Abmelden (userdata.revoke_user_logins)
   und wenn der Admin die API abschaltet bzw. das Konto nicht (mehr) in der freigegebenen Gruppe ist.
-- Anlegen nur in der Web-Sitzung mit frischer Bestaetigung (mfa.confirmed; SSO-Konten: Anmeldung hoechstens 5 min alt).
+- Anlegen nur in der Web-Sitzung mit frischer Bestaetigung (mfa.confirmed; SSO-Konten: Anmeldung hoechstens 15 min alt, mfa.ACTION_FRESH_SEC).
 - Ratenbegrenzung im Speicher (Saga laeuft als EIN Prozess): je Token RATE Anfragen und RATE_WRITE Schreibzugriffe je
   Minute, je Konto das Dreifache (Summe aller Tokens) -> 429 + Retry-After.
 
@@ -316,11 +316,12 @@ def visible_ids_filter(c, tok, owner, ids):
 
 # --- Konto-Einstellungen (Web) -----------------------------------------------------------------------------------
 def _confirmed(request, uid):
-    """Frische Bestaetigung: lokale/LDAP-Konten ueber /api/account/security/confirm, SSO-Konten ueber eine frische Anmeldung."""
+    """Frische Bestaetigung (3509: 15 Minuten): lokale/LDAP-Konten ueber /api/account/security/confirm, SSO-Konten ueber
+    eine frische Anmeldung (Knopf 'Neu anmelden': /login/sso?reauth=1)."""
     info = user_info(uid)
     if mfa.supported(info):
-        return mfa.confirmed(request)
-    return mfa.fresh(request)
+        return mfa.confirmed(request, mfa.ACTION_FRESH_SEC)
+    return mfa.fresh(request, mfa.ACTION_FRESH_SEC)
 
 
 def _need_confirm(uid):

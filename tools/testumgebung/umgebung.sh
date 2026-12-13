@@ -98,7 +98,7 @@ lauf() {
   local ART=$1 SLOT=$2 F=${3#tests/} TAG=${4:-}
   case $ART in server|sso|knoten|fed|fedknoten) ;; *) echo "Art unbekannt: $ART"; exit 2;; esac
   # 2925: Reihen, die die LDAP-/OIDC-Attrappen brauchen, laufen auch bei Art server als sso (sonst nur FAIL ohne Aussage)
-  case $ART:$(basename $F) in server:sso_ldap.py|server:avatare.py) echo "Art sso statt server ($(basename $F) braucht LDAP/OIDC)"; ART=sso ;; esac
+  case $ART:$(basename $F) in server:sso_ldap.py|server:avatare.py|server:sso_neuanmeldung.py) echo "Art sso statt server ($(basename $F) braucht LDAP/OIDC)"; ART=sso ;; esac
   # 3297: Reihen, die einen Server hinter dem eingebauten Knoten brauchen (steht im Kopf der Reihe: Art knoten), laufen bei Art server als knoten
   case $ART:$(basename $F) in server:horn_uebergabe_voll_2455.py) echo "Art knoten statt server ($(basename $F) braucht saga-media + eingebauten Knoten)"; ART=knoten ;; esac
   [ "$SLOT" -ge 0 ] 2>/dev/null && [ "$SLOT" -le 8 ] || { echo "Slot 0..8 (Ports 9001+10*slot ... +9)"; exit 2; }
