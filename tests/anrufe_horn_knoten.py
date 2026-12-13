@@ -18,6 +18,7 @@ tests/browser_horn_pegel.js (calls.horn_from 3: Gruppe 3, eine Person ohne Kamer
 danach 2459 PEGEL_MESH=1 direkt: Ring beim Wechsel von 2 auf 3 Personen, stumm sofort aus);
 HORN_BROWSER=pegel laesst den Test mit 5 Personen aus.
 Messwerte (PERF): Startzeiten, Beitritt, Token, CPU/RSS von saga-media, Python und Knoten. Wegwerf-Konten ca-k*."""
+import atexit
 import base64
 import glob
 import http.client
@@ -26,6 +27,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import statistics
@@ -56,6 +58,7 @@ def ok(n, c, info=None):
     print(("OK  " if c else "FAIL"), n + ("" if c or info is None else " -> " + json.dumps(info, default=str)[:1500]), flush=True)
 SECRET = os.environ["SESSION_SECRET"]
 STATE = tempfile.mkdtemp(prefix="horntest-")
+atexit.register(shutil.rmtree, STATE, True)   # eigener Ordner, auch bei Abbruch/Fehler (Bugs-DB 2473)
 CAP = os.path.join(STATE, "capture")
 CAPS = ["reneg", "want", "bye", "screen2", "multi", "horn"]
 CAPS24 = ["reneg", "want", "bye", "screen2", "multi"]
@@ -376,6 +379,8 @@ def capture_check():
 
 # --- Ablauf -----------------------------------------------------------------------------------------------------------
 def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # Abbruch per kill: atexit raeumt STATE auf
+    atexit.register(stop)
     A_.cleanup()
     prev = auth.settings(fresh=True)
     keep = {k: prev.get(k) for k in ("chat_enabled", "share_group_scope", "calls")}
