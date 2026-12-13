@@ -857,6 +857,19 @@ try:
     bb = {b["id"]: b for b in blocks_of(DASH)}
     ok("3480 REST PATCH mit gelesenen Bloecken zurueck: verborgene Quellen bleiben", st == 200 and bb[WX]["data"]["cfg"].get("db") == D
        and [x["db"] for x in bb[WY]["data"]["cfg"]["dbs"]] == [NDB, D], (st, raw[:300]))
+    # Pruefer 3480: Umsortieren bzw. Entfernen eines sichtbaren Eintrags verschiebt die Stellen - die verborgene Quelle
+    # darf dabei nicht still wegfallen (PATCH: clean_data verwirft dbs-Eintraege ohne db) bzw. keinen Fehler ausloesen
+    cur = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)[1]
+    for b in cur["blocks"]:
+        if b.get("id") == WY:
+            b["data"]["cfg"]["dbs"] = list(reversed(b["data"]["cfg"]["dbs"]))
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"], "rev": cur["rev"]})
+    ok("3480 REST PATCH mit umsortierten dbs: verborgene Quelle bleibt", st == 200
+       and [x["db"] for x in {b["id"]: b for b in blocks_of(DASH)}[WY]["data"]["cfg"]["dbs"]] == [D, NDB], (st, raw[:300]))
+    gy = {w["block_id"]: w for w in jbody(tool(TRS, "get_widgets", page_id=DASH)[1]).get("widgets") or []}[WY]["cfg"]["dbs"]
+    err, txt, _ = tool(TRS, "update_widget", page_id=DASH, block_id=WY, cfg={"dbs": [x for x in gy if x["db"] is None]})
+    ok("3480 update_widget: sichtbaren Eintrag entfernt, verborgene Quelle bleibt", not err
+       and [x["db"] for x in {b["id"]: b for b in blocks_of(DASH)}[WY]["data"]["cfg"]["dbs"]] == [D], txt[:300])
     err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="upcoming", cfg={"tasks": False, "cal": False, "dbs": [{"db": NDB, "date": "Fällig"}]})
     WU = jbody(txt).get("block_id")
     gw3 = {w["block_id"]: w for w in jbody(tool(TWP, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
