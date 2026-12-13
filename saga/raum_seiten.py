@@ -327,7 +327,7 @@ def luecke_loeschen(did):
     """3063: einstellungen["luecke_seit"] entfernen (alle Seiten des Displays sind im /zustand abgeglichen)."""
     with _db() as c, c:
         c.execute("UPDATE raum_device SET einstellungen = einstellungen - 'luecke_seit' WHERE id=? "
-                  "AND jsonb_typeof(einstellungen) = 'object' AND einstellungen ? 'luecke_seit'", (did,))
+                  "AND jsonb_typeof(einstellungen) = 'object' AND einstellungen->'luecke_seit' IS NOT NULL", (did,))
 
 
 def seit_vergessen(did, seiten):
