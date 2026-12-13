@@ -3621,6 +3621,7 @@
  "Messwert heute in Einheiten (etwa Zeichen/4): Fragen {a} · Aufträge {j} · Ideen {i}": "Measured today in units (about characters/4): questions {a} · jobs {j} · ideas {i}",
  "Mikrofon an/aus": "Microphone on/off",
  "Mikrofon antippen, um es freizugeben": "Tap the microphone to release it",
+ "Mikrofon bzw. Kamera haben nicht rechtzeitig geantwortet – bitte noch einmal versuchen.": "The microphone or camera did not respond in time – please try again.",
  "Mikrofon einschalten": "Unmute microphone",
  "Mikrofon nicht erlaubt – bitte im Browser (Schloss-Symbol neben der Adresse) für diese Seite erlauben.": "Microphone not allowed – please allow it for this site in the browser (lock icon next to the address).",
  "Mikrofon …": "Microphone …",

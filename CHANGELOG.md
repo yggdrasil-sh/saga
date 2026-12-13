@@ -1254,6 +1254,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   nichts (`update_widget`, `PATCH /api/v1/pages/{id}` mit `blocks`); eine Relation mit `target: null` meldet einen klaren Fehler.
   Links und eingebettete Datenbank-Blöcke im Seitentext bleiben unverändert (der Besitzer hat sie selbst geschrieben).
   Schlüssel ohne `roots` und Web-Sitzungen bekommen dieselben Antworten wie vorher. Test: `tests/mcp.py`.
+- **Web-Anruf: hängende Medienanfrage hat jetzt eine Frist (3403):** Kam `getUserMedia` nie zurück (Tonkarte/Treiber), blieb das
+  Anruffenster ohne Ende bei „Bitte Kamera und Mikrofon im Browser erlauben …“, der Anruf wurde dem Gegenüber nie angekündigt
+  und weitere Anrufe scheiterten mit „Du telefonierst gerade schon“. Jetzt bricht die Anfrage nach 15 s mit einer klaren
+  Meldung ab (beim Anrufen, Annehmen und Beitreten) und der Anruf ist frei. Steht die Freigabe im Browser noch aus
+  (Rückfrage offen) oder lässt sie sich nicht abfragen, gilt eine Frist von 60 s. Ein verspätet eintreffender Stream wird
+  sofort gestoppt, das Mikrofon bleibt nicht offen. Absage im Browser-Dialog und Ablauf beim Gegenüber unverändert.
 - **Textfelder: unsichtbarer Text entfernt (3481):** Titel, Namen, Tonfall und andere einzeilige Felder (`clean_line`) behalten keine Unicode-Tag-Zeichen (U+E0000–E007F) und keine überzähligen Variantenselektoren mehr („ASCII-Smuggling“). Bleiben: gültige Flaggenfolgen (🏴 + Tags + Abschluss, z. B. England), ein einzelner Selektor FE00–FE0F direkt nach einem Zeichen ab U+2070 (Emoji, Symbole, CJK; dazu Ziffern, Myanmar und typografische Anführungszeichen, z. B. ❤️, Tastenkappen) und ein IVS-Selektor nach einem CJK-Zeichen. Verwaiste Tags, Selektoren an Buchstaben oder ohne Basiszeichen und gehäufte Selektoren fallen weg. Live-Bearbeiten: Ein unveränderter Alt-Titel mit solchen Zeichen wird weiter angenommen, nur geänderte Titel müssen die Bereinigung bestehen.
 - **Kontakte, Fokus in der Rückfrage (3510):** Beim Verlassen eines geänderten Kontakt-Formulars („Änderungen verwerfen?“) bleibt der Fokus
   auf „Weiter bearbeiten“. Der verzögerte Start-Fokus des Formulars holt ihn nicht mehr auf die Überschrift zurück.

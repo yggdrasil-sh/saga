@@ -464,13 +464,50 @@
     });
   }
 
-  // getMedia mit Hinweis, wenn die Freigabe-Abfrage des Browsers offen bleibt (Safari fragt oft erst nach dem Klick)
+  // getMedia mit Hinweis, wenn die Freigabe-Abfrage des Browsers offen bleibt (Safari fragt oft erst nach dem Klick),
+  // und mit Frist (3403): haengt getUserMedia (Tonkarte/Treiber), bliebe das Fenster ewig bei "Bitte erlauben", der Anruf
+  // wurde nie angekuendigt und C blieb gesetzt ("Du telefonierst gerade schon"). Nach MEDIA_FRIST.ms ohne Antwort Abbruch
+  // mit Meldung (fail/finish raeumen C auf). Steht die Berechtigung noch auf "prompt" bzw. ist sie nicht abfragbar
+  // (Firefox/Safari kennen 'microphone' nicht), liest die Person womoeglich noch den Dialog: dann bis MEDIA_FRIST.prompt.
+  // Kommt der Stream nach der Frist doch noch, werden seine Spuren sofort gestoppt (Mikrofon nicht offen lassen).
+  // Absage im Browser-Dialog (Fehler vor der Frist) laeuft unveraendert ueber mediaError.
+  var MEDIA_FRIST = { ms: 15000, prompt: 60000 };   // window.HKCalls.mediaFrist ueberschreibt (Tests)
+  function mediaFrist() { var o = window.HKCalls && window.HKCalls.mediaFrist; return { ms: (o && o.ms) || MEDIA_FRIST.ms, prompt: (o && o.prompt) || MEDIA_FRIST.prompt }; }
+  function permOffen(video) {   // true = noch nicht entschieden oder unbekannt (Dialog koennte offen sein)
+    var names = video ? ['microphone', 'camera'] : ['microphone'];
+    if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve(true);
+    return Promise.all(names.map(function (n) {
+      return navigator.permissions.query({ name: n }).then(function (r) { return r.state; }, function () { return 'unknown'; });
+    })).then(function (st) { return st.some(function (x) { return x !== 'granted'; }); }, function () { return true; });
+  }
   function mediaHint(c, video) {
-    var t = setTimeout(function () {
-      if (live(c) && !c.local) status(c, video ? T('Bitte Kamera und Mikrofon im Browser erlauben – die Abfrage steht oben bzw. neben der Adresse.')
-        : T('Bitte das Mikrofon im Browser erlauben – die Abfrage steht oben bzw. neben der Adresse.'));
-    }, 2500);
-    return getMedia(video).then(function (s) { clearTimeout(t); return s; }, function (e) { clearTimeout(t); throw e; });
+    return new Promise(function (resolve, reject) {
+      var done = false, t0 = Date.now(), F = mediaFrist(), tF = null;
+      var t = setTimeout(function () {
+        if (!done && live(c) && !c.local) status(c, video ? T('Bitte Kamera und Mikrofon im Browser erlauben – die Abfrage steht oben bzw. neben der Adresse.')
+          : T('Bitte das Mikrofon im Browser erlauben – die Abfrage steht oben bzw. neben der Adresse.'));
+      }, 2500);
+      function abbruch() {
+        if (done) return;
+        done = true; clearTimeout(t);
+        reject(new Error(T('Mikrofon bzw. Kamera haben nicht rechtzeitig geantwortet – bitte noch einmal versuchen.')));
+      }
+      tF = setTimeout(function () {
+        if (done) return;
+        permOffen(video).then(function (offen) {
+          if (done) return;
+          var rest = F.prompt - (Date.now() - t0);
+          if (offen && rest > 0) tF = setTimeout(abbruch, rest); else abbruch();
+        });
+      }, F.ms);
+      getMedia(video).then(function (s) {
+        if (done) { s.getTracks().forEach(function (x) { x.stop(); }); return; }   // zu spaet: nichts offen lassen
+        done = true; clearTimeout(t); clearTimeout(tF); resolve(s);
+      }, function (e) {
+        if (done) return;
+        done = true; clearTimeout(t); clearTimeout(tF); reject(e);
+      });
+    });
   }
 
   // --- Anruf-Objekt ----------------------------------------------------------------------------------------------
@@ -5967,6 +6004,8 @@
   document.addEventListener('fullscreenchange', function () { var R = C; if (R && R.ui) { R.ui.w.classList.toggle('fs', !!fsEl()); if (R.meshOn) meetSoon(R); idlePoke(R); } });
 
   window.HKCalls = { head: head, start: start,
+  // 3403 (Tests): Fristen der Medienanfrage in ms ({ ms, prompt }), Vorgabe MEDIA_FRIST
+  mediaFrist: null,
   // 2.5 (Anruf-Huelle): laeuft hier ein Anruf bzw. wird er aufgebaut (auch Raum, Knoten, Meeting)?
   busy: function () { return !!(C && !C.done); },
   state: function () {
