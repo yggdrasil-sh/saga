@@ -75,9 +75,16 @@ async function sperre(p, n, ra) {
     await a.waitForSelector('#ct-chat:not([hidden])');
     for (const p of [a, b]) await until(() => p.evaluate(() => !!(window.HKLive && window.HKLive.state().sse)), 15000);
     await until(() => a.evaluate(() => { const v = document.getElementById('ct-call-v'); return v && !v.hidden; }), 10000);
-    await a.click('#ct-call-v'); await sleep(1500);
-    const go = await a.$('.cl-hint .cl-hint-go'); if (go) await go.click();
-    const cid = await until(() => a.evaluate(() => { const r = window.HKCalls.room(); return r && r.id; }), 20000);
+    // A startet einen neuen Anruf (ein 2-Personen-Anruf endet, wenn B ihn verlaesst: je Fall ein frischer)
+    const neu = async () => {
+      await a.goto(BASE + '/chats#c' + gid); await a.waitForSelector('#ct-chat:not([hidden])'); await sleep(800);
+      await a.click('#ct-call-v'); await sleep(1500);
+      const go = await a.$('.cl-hint .cl-hint-go'); if (go) await go.click();
+      return until(() => a.evaluate(() => { const r = window.HKCalls.room(); return r && r.id; }), 20000);
+    };
+    const verbunden = p => p.evaluate(() => { const r = window.HKCalls.room(), h = window.HKCalls.horn && window.HKCalls.horn();
+      return !!r && ((h && h.up) || r.links.some(l => l.connected)); }).catch(() => false);
+    let cid = await neu();
     ok('Anruf von A laeuft', cid, cid);
     if (!cid) throw new Error('kein Anruf');
 
@@ -86,11 +93,11 @@ async function sperre(p, n, ra) {
     await b.evaluate(id => { window.HKCalls.join(id, 'member', true); }, cid);
     ok('F1: Hinweis "wird gleich wiederholt" im Anruffenster', await until(async () => /gleich wiederholt/.test(await winText(b)), 8000), await winText(b));
     ok('F1: nur ein /join im Warten (kein Sofort-Neuversuch)', z.gesamt === 1, z.gesamt);
-    ok('F1: B verbunden', await until(async () => { const s = await st(b); return s && s.connected; }, 30000), await st(b));
+    ok('F1: B verbunden', await until(() => verbunden(b), 30000));
     ok('F1: genau zwei /join, zweites frueh genug nach retry_after (>= 1,8 s)', z.gesamt === 2 && z.t[1] - z.t[0] >= 1800 && z.t[1] - z.t[0] < 6000, z);
     ok('F1: Hinweis nach Erfolg weg', !/gleich wiederholt/.test(await winText(b)), await winText(b));
     await b.click('.cl-win .cl-red'); await until(async () => !(await inRoom(b)), 8000);
-    await sleep(500);
+    await sleep(1500); cid = await neu(); await b.goto(BASE + '/chats#c' + gid); await until(() => b.evaluate(() => !!(window.HKLive && window.HKLive.state().sse)), 15000);
 
     // --- F2: immer 429 -> nur ein Wiederholungsversuch, dann Fehler ----------------------------------------------------
     z = await sperre(b, Infinity, 1);
