@@ -10,6 +10,7 @@ Fehler: {"error": text, "code": kurz} mit passendem Status. Doku: docs/API.md.
 Die Funktionen unten (search, page_read, page_create, ...) nehmen (tok, ...) und liefern (status, dict) - saga.mcp ruft
 dieselben auf, damit API und MCP-Server dieselben Regeln haben."""
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -440,6 +441,9 @@ def page_create(tok, b):
         raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s="write:db"), "insufficient_scope")
     files = MdFiles(tok, owner)                         # 2.6 (Bugs-DB 2569): Bilder im Markdown
     body = _body_in(b, files)                           # vorher pruefen: kaputtes Markdown legt keine leere Seite an
+    if isinstance(b.get("blocks"), list) and _roots_lim(tok):      # 3629: auch beim Anlegen keine Datenbank-IDs ausserhalb der roots
+        with _db() as c:
+            ziele_pruefen(c, tok, [], b["blocks"])
     req = {k: b[k] for k in ("title", "icon", "tags") if k in b}
     req["parent_id"] = parent
     if b.get("kind") == "database":
@@ -473,9 +477,10 @@ def page_update(tok, nid, b, keep_version=False):
     files = MdFiles(tok, owner)                         # 2.6 (Bugs-DB 2569): Bilder im Markdown
     if isinstance(b.get("blocks"), list) and _roots_lim(tok):     # 3480: gelesene Widget-cfg (db: null) nicht zurueckschreiben
         cur0 = _relay(note_get(tok.uid, int(nid)))
-        if cur0.get("format") == "blocks":
-            with _db() as c:
-                restore_blocks(c, tok, _json_load(cur0.get("body"), {}).get("blocks") or [], b["blocks"])
+        alt = _json_load(cur0.get("body"), {}).get("blocks") or [] if cur0.get("format") == "blocks" else []
+        with _db() as c:
+            restore_blocks(c, tok, alt, b["blocks"])
+            ziele_pruefen(c, tok, alt, b["blocks"])     # 3629: neue/geaenderte Datenbank-IDs muessen in den roots liegen (vor dem Speichern)
     body = _body_in(b, files)
     if b.get("append_markdown") is not None:
         cur = _relay(note_get(tok.uid, int(nid)))
@@ -560,12 +565,16 @@ def blocks_edit(tok, nid, fn, rev=None, keep_version=False, own_rev=None):
     if tok.roots is not None and '"synced"' in (cur.get("body") or ""):
         with _db() as c:
             _synced_roots(c, tok, blocks)
+    vorher = copy.deepcopy(blocks) if _roots_lim(tok) else None
     try:
         res = fn(blocks)
     except blockedit.EditError as e:
         raise Fail(e.status, e.msg, extra={"candidates": e.cands} if e.cands else None)
     if res.pop("unchanged", False):
         return 200, dict(res, ok=True, rev=cur.get("rev"))
+    if vorher is not None:                              # 3629: jeder Schreibweg ueber Bloecke (Widget, Knopf, Einbetten, Block ersetzen)
+        with _db() as c:
+            ziele_pruefen(c, tok, vorher, blocks)
     blockedit.strip_view(blocks)
     body = json.dumps({"blocks": blocks}, ensure_ascii=False)
     try:
@@ -735,6 +744,58 @@ def restore_blocks(c, tok, old_blocks, new_blocks):
         if b.get("type") == "widget" and isinstance(d, dict) and o is not None and b.get("id") and d.get("kind") == o["data"].get("kind"):
             restore_cfg(c, tok, o["data"].get("cfg"), d.get("cfg"))
     return new_blocks
+
+
+def _ziel_refs(blocks):
+    """3629: Alle Datenbank-/Ziel-IDs, die Bloecke tragen -> Liste (Block-ID, Stelle, Wert als Text): Widget-cfg db und
+    dbs[].db, data.db eingebetteter Datenbanken, buttons[].target und .tpl. Leere Werte (None, "", 0, False) sind keine
+    Bezuege. Die Stelle ohne Index: Umsortieren innerhalb eines Blocks aendert nichts."""
+    from saga.notes import _iter_blocks
+    out = []
+
+    def add(bid, slot, v):
+        if v is None or v is False or v == "" or v == 0:
+            return
+        out.append((bid, slot, str(v).strip()))
+    for b in _iter_blocks(blocks):
+        d, bid = b.get("data"), b.get("id")
+        if not isinstance(d, dict):
+            continue
+        if b.get("type") == "widget" and isinstance(d.get("cfg"), dict):
+            add(bid, "cfg.db", d["cfg"].get("db"))
+            for x in d["cfg"].get("dbs") if isinstance(d["cfg"].get("dbs"), list) else []:
+                if isinstance(x, dict):
+                    add(bid, "cfg.dbs.db", x.get("db"))
+        elif b.get("type") == "database":
+            add(bid, "data.db", d.get("db"))
+        elif b.get("type") == "buttons":
+            for x in d.get("buttons") if isinstance(d.get("buttons"), list) else []:
+                if isinstance(x, dict):
+                    add(bid, "button.target", x.get("target"))
+                    add(bid, "button.tpl", x.get("tpl"))
+    return out
+
+
+def ziele_pruefen(c, tok, old_blocks, new_blocks):
+    """3629: Ein Token mit roots darf in Bloecke keine Datenbank-/Ziel-ID schreiben, die er selbst nicht lesen darf
+    (veroeffentlichte Seiten rechnen Widgets mit den Rechten des Besitzers). Jede neu gesetzte oder geaenderte ID muss
+    in den roots liegen (ziel_sichtbar); erlaubt bleibt eine ID, die im bisherigen Stand derselben Seite am selben Block
+    und an derselben Stelle schon stand (Zurueckschreiben, auch nach restore_blocks). Ein kopierter Block (neue
+    Block-ID) mit verborgener Quelle gilt als neu gesetzt und wird abgelehnt: der Schluessel sieht die Quelle ja nicht.
+    Wirft Fail(403), bevor etwas gespeichert wird. Ohne roots nichts zu pruefen."""
+    if not _roots_lim(tok):
+        return
+    alt = set(_ziel_refs(old_blocks))
+    ok = {}
+    for ref in _ziel_refs(new_blocks):
+        if ref in alt:
+            continue
+        v = ref[2]
+        if v not in ok:
+            ok[v] = ziel_sichtbar(c, tok, v)
+        if not ok[v]:
+            raise Fail(403, t("Dieser Token darf auf die Datenbank {n} nicht verweisen – sie liegt außerhalb seiner freigegebenen Seitenbäume.", n=v[:20]),
+                       "forbidden")
 
 
 def schema_out(s, tok=None, c=None):

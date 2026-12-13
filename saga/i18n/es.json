@@ -1819,6 +1819,7 @@
  "Dieser Schlüssel passt nicht.": "Esta clave no coincide.",
  "Dieser Sensor ist für Displays gesperrt.": "Este sensor está bloqueado para las pantallas.",
  "Dieser Server": "Este servidor",
+ "Dieser Token darf auf die Datenbank {n} nicht verweisen – sie liegt außerhalb seiner freigegebenen Seitenbäume.": "Este token no puede hacer referencia a la base de datos {n}: está fuera de sus árboles de páginas permitidos.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen anlegen – bitte parent_id angeben.": "Este token solo puede crear páginas dentro de sus árboles de páginas permitidos – indica parent_id.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "Este token solo puede subir en árboles de páginas autorizados: indica page_id.",
  "Dieser Token gehört zu einem Home-Assistant-Administrator. Für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anlegen und dessen Token hier eintragen.": "Este token pertenece a un administrador de Home Assistant. Para el uso continuado, crea un usuario de HA propio sin derechos de administrador e introduce aquí su token.",

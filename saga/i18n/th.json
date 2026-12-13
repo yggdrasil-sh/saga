@@ -1819,6 +1819,7 @@
  "Dieser Schlüssel passt nicht.": "คีย์นี้ไม่ตรงกัน",
  "Dieser Sensor ist für Displays gesperrt.": "เซ็นเซอร์นี้ถูกบล็อกสำหรับจอแสดงผล",
  "Dieser Server": "เซิร์ฟเวอร์นี้",
+ "Dieser Token darf auf die Datenbank {n} nicht verweisen – sie liegt außerhalb seiner freigegebenen Seitenbäume.": "โทเค็นนี้อ้างอิงฐานข้อมูล {n} ไม่ได้ – อยู่นอกแผนผังหน้าที่ได้รับอนุญาต",
  "Dieser Token darf nur in freigegebenen Seitenbäumen anlegen – bitte parent_id angeben.": "โทเค็นนี้สร้างหน้าได้เฉพาะในแผนผังหน้าที่อนุญาตเท่านั้น – โปรดระบุ parent_id",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "โทเค็นนี้อัปโหลดได้เฉพาะในแผนผังหน้าที่อนุญาต – โปรดระบุ page_id",
  "Dieser Token gehört zu einem Home-Assistant-Administrator. Für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anlegen und dessen Token hier eintragen.": "โทเค็นนี้เป็นของผู้ดูแลระบบ Home Assistant สำหรับการใช้งานระยะยาว ให้สร้างผู้ใช้ HA แยกที่ไม่มีสิทธิ์ผู้ดูแลและใส่โทเค็นของผู้ใช้นั้นที่นี่",

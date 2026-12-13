@@ -881,6 +881,71 @@ try:
     st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"], "rev": cur["rev"]})
     ok("3480 REST PATCH: sichtbare Quelle auf null, verborgene behaelt ihr date", not err and st == 200
        and [(x["db"], x["date"]) for x in {b["id"]: b for b in blocks_of(DASH)}[WY]["data"]["cfg"]["dbs"]] == [(D, DD)], (txt[:200], st, raw[:300]))
+    # 3629: Schreiben mit roots - jede neu gesetzte oder geaenderte Datenbank-ID muss in den roots liegen (roher PATCH,
+    # Anlegen, Kopien, data.db, Knoepfe); Zurueckschreiben des Gelesenen und Schluessel ohne roots bleiben unveraendert
+    TW = call("POST", "/api/account/api-tokens", A, {"name": "ohne roots schreiben", "scopes": ["mcp", "read:pages", "write:pages", "read:db", "write:db"]})[1]["token"]
+    err, txt, _ = tool(TW, "embed_database", page_id=DASH, database_id=D)
+    EB = (re.search(r"\"block_id\": \"([^\"]+)\"", txt) or [None, None])[1]
+    err2, txt2, _ = tool(TW, "add_button", page_id=DASH, label="Aussen", action="db", target=D)
+    BB = (re.search(r"\"block_id\": \"([^\"]+)\"", txt2) or [None, None])[1]
+    ok("3629 Vorbereitung: eingebettete Datenbank und Knopf mit Ziel ausserhalb (ohne roots)", bool(not err and not err2 and EB and BB), (err, err2, txt[:100], txt2[-200:]))
+
+    def stand():
+        return json.dumps(blocks_of(DASH), sort_keys=True), call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)[1]["rev"]
+    s0 = stand()
+    cur = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)[1]
+    nb = [dict(b) for b in cur["blocks"]]
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": nb + [{"id": "zz3629a", "type": "widget", "data": {"kind": "metric", "cfg": {"db": D, "agg": "count"}}}], "rev": cur["rev"]})
+    ok("3629 roher PATCH: neues Widget mit db ausserhalb -> 403, nichts gespeichert", st == 403 and stand() == s0, (st, raw[:200]))
+    nb = json.loads(json.dumps(cur["blocks"]))
+    for b in nb:
+        if b.get("id") == WB:
+            b["data"]["cfg"]["db"] = D
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": nb, "rev": cur["rev"]})
+    ok("3629 roher PATCH: sichtbare Quelle eines Widgets auf db ausserhalb geaendert -> 403, nichts gespeichert", st == 403 and stand() == s0, (st, raw[:200]))
+    nb = json.loads(json.dumps(cur["blocks"]))
+    for b in nb:
+        if b.get("id") == WY:
+            b["data"]["cfg"]["dbs"].append({"db": BP, "date": DD})
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": nb, "rev": cur["rev"]})
+    ok("3629 roher PATCH: dbs-Eintrag mit db ausserhalb angehaengt -> 403", st == 403 and stand() == s0, (st, raw[:200]))
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"] + [{"id": "zz3629b", "type": "database", "data": {"db": D}}], "rev": cur["rev"]})
+    ok("3629 roher PATCH: neue eingebettete Datenbank (data.db) ausserhalb -> 403", st == 403 and stand() == s0, (st, raw[:200]))
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"] + [{"id": "zz3629c", "type": "buttons", "data": {"buttons": [{"label": "x", "action": "db", "target": D}]}}], "rev": cur["rev"]})
+    ok("3629 roher PATCH: neuer Knopf mit target ausserhalb -> 403", st == 403 and stand() == s0, (st, raw[:200]))
+    nb = json.loads(json.dumps(cur["blocks"]))
+    kopie = dict(next(b for b in nb if b.get("id") == EB), id="zz3629d")
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": nb + [kopie], "rev": cur["rev"]})
+    ok("3629 Kopie eines Blocks mit verborgener Quelle (neue Block-ID) -> 403, nichts gespeichert", st == 403 and stand() == s0, (st, raw[:200]))
+    kopie = dict(next(b for b in nb if b.get("id") == BB), id="zz3629e")
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": nb + [kopie], "rev": cur["rev"]})
+    ok("3629 Kopie einer Knopfleiste mit Ziel ausserhalb -> 403", st == 403 and stand() == s0, (st, raw[:200]))
+    kopie = json.loads(json.dumps(next(b for b in nb if b.get("id") == WX)))
+    kopie["id"] = "zz3629f"
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": nb + [kopie], "rev": cur["rev"]})
+    ok("3629 Kopie eines gelesenen Widgets (db null, die Quelle bleibt unbekannt) -> ok, die Kopie hat keine Quelle", st == 200
+       and next(b for b in blocks_of(DASH) if b["id"] == "zz3629f")["data"]["cfg"].get("db") is None
+       and {b["id"]: b for b in blocks_of(DASH)}[WX]["data"]["cfg"].get("db") == D, (st, raw[:200]))
+    cur = call("GET", f"/api/v1/pages/{DASH}", bearer=TRS)[1]
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TRS, b={"blocks": cur["blocks"], "rev": cur["rev"]})
+    bb = {b["id"]: b for b in blocks_of(DASH)}
+    ok("3629 Zurueckschreiben des Gelesenen bleibt ok: Widget-, Einbettungs- und Knopf-Quellen bleiben", st == 200
+       and bb[WX]["data"]["cfg"].get("db") == D and bb[EB]["data"].get("db") == D and bb[BB]["data"]["buttons"][0]["target"] == D, (st, raw[:200]))
+    st, _, raw = call("POST", "/api/v1/pages", bearer=TRS, b={"parent_id": DASH, "title": "3629 neu", "blocks": [{"id": "zz3629g", "type": "widget", "data": {"kind": "metric", "cfg": {"db": D, "agg": "count"}}}]})
+    ok("3629 Seite anlegen mit blocks mit db ausserhalb -> 403", st == 403, (st, raw[:200]))
+    s1 = stand()
+    for name, kw in (("add_widget", dict(kind="metric", cfg={"db": D})), ("embed_database", dict(database_id=D)),
+                     ("add_button", dict(label="x", action="db", target=D))):
+        e3, t3, _ = tool(TRS, name, page_id=DASH, **kw)
+        ok(f"3629 MCP {name} mit Ziel ausserhalb -> Fehler, nichts gespeichert", e3 is True and stand() == s1, t3[:200])
+    e3, t3, _ = tool(TRS, "update_widget", page_id=DASH, block_id=WB, cfg={"db": D})
+    ok("3629 MCP update_widget: Quelle auf Datenbank ausserhalb -> Fehler, nichts gespeichert", e3 is True and stand() == s1, t3[:200])
+    curt = call("GET", f"/api/v1/pages/{DASH}", bearer=TW)[1]
+    st, _, raw = call("PATCH", f"/api/v1/pages/{DASH}", bearer=TW, b={"blocks": curt["blocks"] + [{"id": "zz3629h", "type": "widget", "data": {"kind": "metric", "cfg": {"db": D, "agg": "count"}}}], "rev": curt["rev"]})
+    ok("3629 Schluessel ohne roots: PATCH mit db ausserhalb unveraendert erlaubt", st == 200
+       and {b["id"]: b for b in blocks_of(DASH)}["zz3629h"]["data"]["cfg"].get("db") == D, (st, raw[:200]))
+    curt = call("GET", f"/api/v1/pages/{DASH}", bearer=TW)[1]          # aufraeumen: die Bloecke dieses Abschnitts wieder entfernen
+    call("PATCH", f"/api/v1/pages/{DASH}", bearer=TW, b={"blocks": [b for b in curt["blocks"] if b.get("id") not in (EB, BB, "zz3629f", "zz3629h")], "rev": curt["rev"]})
     err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="upcoming", cfg={"tasks": False, "cal": False, "dbs": [{"db": NDB, "date": "Fällig"}]})
     WU = jbody(txt).get("block_id")
     gw3 = {w["block_id"]: w for w in jbody(tool(TWP, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
