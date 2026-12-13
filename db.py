@@ -144,8 +144,8 @@ _LINE_BAD = re.compile("[\x00-\x1f\x7f-\x9f\u200b\u202a-\u202e\u2060-\u2064\u206
 
 
 # "ASCII-Smuggling" (3481): Tag-Zeichen U+E0000-E007F und Variantenselektoren tragen unsichtbaren Text. Legitim bleibt:
-# eine Flaggen-Folge (Fahne U+1F3F4 + 2-8 Tags + Abschluss U+E007F, z. B. England), je EIN Selektor FE0E/FE0F direkt nach
-# einem Emoji-/Symbolzeichen (oder Ziffer, # und * fuer Tastenkappen) und je EIN IVS-Selektor E0100-E01EF nach einem CJK-Zeichen.
+# eine Flaggen-Folge (Fahne U+1F3F4 + 2-8 Tags + Abschluss U+E007F, z. B. England), je EIN Selektor FE00-FE0F direkt nach
+# einem Zeichen ab U+2070 (Emoji, Symbole, CJK ...; dazu Ziffer, # * (c) (R), Myanmar, Anfuehrungszeichen) und je EIN IVS-Selektor E0100-E01EF nach einem CJK-Zeichen.
 _SMUGGLE = re.compile("[\U000e0000-\U000e007f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 _FLAGGE = re.compile("[\U000e0020-\U000e007e]{2,8}\U000e007f")
 _VS_BMP = "\ufe00\ufe01\ufe02\ufe03\ufe04\ufe05\ufe06\ufe07\ufe08\ufe09\ufe0a\ufe0b\ufe0c\ufe0d\ufe0e\ufe0f"
@@ -154,6 +154,8 @@ _VS_BMP = "\ufe00\ufe01\ufe02\ufe03\ufe04\ufe05\ufe06\ufe07\ufe08\ufe09\ufe0a\uf
 def _vs_basis_ok(c):
     o = ord(c)
     if c in "#*0123456789\u00a9\u00ae" or o in (0x203c, 0x2049):
+        return True
+    if 0x1000 <= o <= 0x109f or o in (0x2018, 0x2019, 0x201c, 0x201d):   # Myanmar, Anfuehrungszeichen (StandardizedVariants)
         return True
     return o >= 0x2070 and not (0xe000 <= o <= 0xf8ff or 0xfe00 <= o <= 0xfe0f or 0xe0000 <= o <= 0xe01ef)
 

@@ -475,7 +475,9 @@ def _read_body(c, room, doc):
         raise Rejected("type", type(ex).__name__) from None
     raw = json.dumps(blocks_doc, ensure_ascii=False)
     try:
-        if len(title) > NOTE_TITLE_MAX or title != pages._title_in(title):
+        # unveraenderter Titel (Altbestand mit Zeichen, die clean_line seit 3481 entfernt) bleibt bearbeitbar; nur ein
+        # geaenderter Titel muss die Bereinigung bestehen
+        if len(title) > NOTE_TITLE_MAX or (title != room.base_title and title != pages._title_in(title)):
             raise Rejected("title")
     except ValueError:
         raise Rejected("title") from None

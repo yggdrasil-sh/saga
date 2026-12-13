@@ -651,6 +651,23 @@ try:
     r1 = client(A); h1, _ = subscribe(r1, fz)
     ok("Wiederoeffnen: Zustand aus note_crdt (gleiche gen, gleicher Inhalt)", same(r1.blocks(fz)[0]["blocks"], mat))
     r1.close()
+    # --- 3481: Alt-Titel mit Zeichen, die clean_line jetzt entfernt, blockieren das Live-Bearbeiten nicht ------------------------
+    tg_ = lambda t: "".join(chr(0xE0000 + ord(x)) for x in t)  # noqa: E731
+    for nm_, alt_ in (("doppeltes FE0F", "Herz \u2764\ufe0f\ufe0f"), ("FE0F an Buchstabe", "Ca\ufe0fe"), ("Tag-Text", "Ton" + tg_("geheim") + "fall"),
+                      ("England", "A \U0001F3F4" + tg_("gbeng") + "\U000E007F")):
+        n3481 = page([{"id": "p1", "type": "paragraph", "data": {"text": "Hallo"}}], title="Platzhalter")
+        with connect() as c, c:
+            c.execute("UPDATE note SET title=? WHERE id=?", (alt_, n3481))
+        c3481 = client(A); subscribe(c3481, n3481)
+        def _txt3481(dd):
+            el = list(frag(dd).children)[0]
+            next(x for x in el.children if isinstance(x, XmlText)).insert(5, " Welt")
+        c3481.edit(n3481, _txt3481, "x")
+        m3481 = c3481.wait(("ACK", "REJECT"), n3481)
+        c3481.close()
+        wait_for(lambda: (body_of(n3481)[0] or [{}])[0].get("data", {}).get("text") == "Hallo Welt", 6)
+        ok(f"3481: Text-Edit bei Alt-Titel ({nm_}) live angenommen ({m3481[0] if m3481 else None})",
+           m3481 and m3481[0] == "ACK" and (body_of(n3481)[0] or [{}])[0].get("data", {}).get("text") == "Hallo Welt")
 finally:
     try:
         live(False)

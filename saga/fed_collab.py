@@ -845,7 +845,9 @@ def _home_check(relay, doc):
     try:
         blocks_doc, title = model.read(doc)
         raw = json.dumps(blocks_doc, ensure_ascii=False)
-        if len(title) > collab.NOTE_TITLE_MAX or title != pages._title_in(title):
+        # unveraendert (gleich dem bisherigen Titel des Heims-Docs, oder erster Zustand) = Altbestand, bleibt bearbeitbar (3481)
+        vor = model.read(relay.doc)[1] if relay.doc is not None else title
+        if len(title) > collab.NOTE_TITLE_MAX or (title != vor and title != pages._title_in(title)):
             raise _Unsafe("Titel")
         own = F._rw_out(raw, relay.pid)                        # Form des Eigentuemers: /files/<id>, /notes#<id>
         body, _ = pages.clean_blocks(own, max(len(own), 1))
