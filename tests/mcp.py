@@ -815,8 +815,10 @@ try:
     # 3480: Schluessel mit roots sehen keine Datenbank-IDs ausserhalb (Relations-target, Widget-cfg db/dbs); ohne roots alles
     err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="metric", title="Aussen", cfg={"db": D})
     WX = jbody(txt).get("block_id")
+    ok("3480 Vorbereitung: Widget mit Quelle ausserhalb (ohne roots)", not err and WX, txt[:300])
     err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="upcoming", title="Gemischt", cfg={"tasks": False, "cal": False, "dbs": [{"db": NDB, "date": "Fällig"}, {"db": D, "date": "Datum"}]})
     WY = jbody(txt).get("block_id")
+    ok("3480 Vorbereitung: Anstehendes mit zwei Quellen", not err and WY, txt[:300])
     TRS = call("POST", "/api/account/api-tokens", A, {"name": "roots lesen schreiben", "scopes": ["mcp", "read:pages", "write:pages", "read:db", "write:db"], "roots": [DASH]})[1]["token"]
     gx = {w["block_id"]: w for w in jbody(tool(T, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
     gr = {w["block_id"]: w for w in jbody(tool(TRS, "get_widgets", page_id=DASH)[1]).get("widgets") or []}
