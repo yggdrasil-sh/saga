@@ -135,7 +135,7 @@ def main():
     s, loc, _ = idp_login(c6, {"preferred_username": "st-nr-small", "auth_time": int(time.time())}, "sub-small",
                           "/login/sso?reauth=1&next=%2Fnotes")
     ok("Neu anmelden im selben Browser: alte Zeile weg, neue da (genau eine)", s == 303 and len(rows("st-nr-small")) == 1
-       and rows("st-nr-small")[0][0] != first[0][0], (first, rows("st-nr-small")))
+       and bool(first) and rows("st-nr-small")[0][0] != first[0][0], (first, rows("st-nr-small")))
     c6.post("/logout", {}, src="/logout")
     ok("... und nach dem Abmelden bleibt nichts liegen", not rows("st-nr-small"))
 
