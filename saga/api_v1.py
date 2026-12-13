@@ -677,7 +677,7 @@ def mask_cfg(c, tok, cfg):
     return out
 
 
-def restore_cfg(c, tok, base, new):
+def restore_cfg(c, tok, base, new, restored=None):
     """3480: Gegenstueck zu mask_cfg beim Schreiben. Ein Token mit roots, das ein gelesenes cfg (db: null) zurueckschreibt,
     darf die verborgene Quelle nicht loeschen: ein null an der Stelle einer bisherigen Quelle ausserhalb der roots bleibt
     "unveraendert" (new wird ergaenzt). Eine sichtbare Quelle kann weiter ausdruecklich auf null gesetzt werden."""
@@ -685,12 +685,16 @@ def restore_cfg(c, tok, base, new):
         return new
     if "db" in new and new["db"] is None and base.get("db") is not None and not ziel_sichtbar(c, tok, base["db"]):
         new["db"] = base["db"]
+        if restored is not None:
+            restored.append(base["db"])
     bl, nl = base.get("dbs"), new.get("dbs")
     if isinstance(bl, list) and isinstance(nl, list):
         for i, x in enumerate(nl):
             if (isinstance(x, dict) and x.get("db") is None and i < len(bl) and isinstance(bl[i], dict)
                     and bl[i].get("db") is not None and not ziel_sichtbar(c, tok, bl[i]["db"])):
                 x["db"] = bl[i]["db"]
+                if restored is not None:
+                    restored.append(bl[i]["db"])
     return new
 
 

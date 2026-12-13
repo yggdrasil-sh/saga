@@ -700,8 +700,9 @@ def _w_hidden(c, tok, acc, cfg, dbs):
     return False
 
 
-def _resolve_cfg(tok, kind, cfg):
-    """Namen -> IDs (Ansicht, Eigenschaften) und Rechte der Quellen pruefen."""
+def _resolve_cfg(tok, kind, cfg, skip=()):
+    """Namen -> IDs (Ansicht, Eigenschaften) und Rechte der Quellen pruefen. skip (3480): Quellen, die eben aus dem
+    gespeicherten Widget wiederhergestellt wurden (ausserhalb der roots, schon gespeichert) - nicht neu pruefen."""
     cfg = dict(cfg)
     if cfg.get("src") == "tasks" and not tok.has("read:tasks"):
         raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s="read:tasks"), "insufficient_scope")
@@ -710,10 +711,10 @@ def _resolve_cfg(tok, kind, cfg):
             if on and not tok.has(need):
                 raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s=need), "insufficient_scope")
     srcs = []
-    if kind in ("progress", "metric", "quote", "habit", "chart") and cfg.get("db") is not None:
+    if kind in ("progress", "metric", "quote", "habit", "chart") and cfg.get("db") is not None and cfg.get("db") not in skip:
         srcs.append(cfg)
     if kind == "upcoming":
-        srcs += [x for x in cfg.get("dbs") or [] if isinstance(x, dict)]
+        srcs += [x for x in cfg.get("dbs") or [] if isinstance(x, dict) and x.get("db") not in skip]
     for s in srcs:
         if not tok.has("read:db"):
             raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s="read:db"), "insufficient_scope")
@@ -762,9 +763,10 @@ def widget_data(tok, a, base=None):
         raise Fail(400, t("„cfg“ muss ein Objekt sein."))
     cfg = dict(base.get("cfg") or {}) if base.get("kind") == kind else {}
     cfg.update(cfg_in or {})
+    restored = []
     if _roots_lim(tok) and base.get("kind") == kind:      # 3480: gelesenes cfg (db: null) darf die verborgene Quelle nicht loeschen
         with _db() as c:
-            restore_cfg(c, tok, base.get("cfg"), cfg)
+            restore_cfg(c, tok, base.get("cfg"), cfg, restored)
     # 2661: y (Diagramm) bzw. prop (Kennzahl) ohne agg -> "sum" statt still "count" (das verwirft y/prop); ein
     # ausdruecklich angegebenes agg (auch "count") bleibt, ebenso ein bisheriges agg ausser "count" (ein Aufgaben-agg wie
     # "open" nach Wechsel src tasks -> db gilt als nicht gesetzt)
@@ -772,7 +774,7 @@ def widget_data(tok, a, base=None):
     if (vk and cfg.get("src") != "tasks" and isinstance((cfg_in or {}).get(vk), str) and (cfg_in or {}).get(vk)
             and "agg" not in (cfg_in or {}) and (cfg.get("agg") in (None, "count") or cfg.get("agg") not in page_widgets.AGGS)):
         cfg["agg"] = "sum"
-    d["cfg"] = _resolve_cfg(tok, kind, cfg)
+    d["cfg"] = _resolve_cfg(tok, kind, cfg, restored)
     return page_widgets.clean_data(d)
 
 
