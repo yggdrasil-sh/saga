@@ -999,6 +999,52 @@ def fall_3063(did, tok):
     s, d, _ = call("GET", "/api/raum/v1/zustand", tok)
     ts3 = (einst_of(did)["erledigt_seit"].get(str(pid)) or {}).get(k)
     ok(f"Display-Pause, Seite unveraendert: alter Zeitpunkt bleibt ({ts3})", s == 200 and ts3 == old, einst_of(did))
+    # d2) echter Ablauf nach einem Neustart: zuerst POST /hallo, dann /zustand (die Luecke steht dauerhaft am Geraet)
+    einst_setzen(did, base, last_seen=time.time() - 3600)
+    handy(A, pid, lambda bl: setze(bl, "Wieder", False))
+    handy(A, pid, lambda bl: setze(bl, "Wieder", True))
+    t0 = time.time()
+    sh, _, _ = call("POST", "/api/raum/v1/hallo", tok, {"app_version": "t3063"})
+    ls = einst_of(did).get("luecke_seit")
+    ok(f"hallo nach 1 h Pause: luecke_seit am Geraet gemerkt ({sh}, {ls})", sh == 200 and isinstance(ls, int) and abs(ls - (t0 - 3600)) < 30)
+    s, d, _ = call("GET", "/api/raum/v1/zustand", tok)
+    ts4 = (einst_of(did)["erledigt_seit"].get(str(pid)) or {}).get(k)
+    ok(f"... danach /zustand: Zeitpunkt = Aenderungszeit ({ts4}, alt {old})", s == 200 and isinstance(ts4, int) and ts4 >= int(t0) - 60, einst_of(did))
+    ok("... luecke_seit nach dem Abgleich geloescht", "luecke_seit" not in einst_of(did), einst_of(did))
+    # d3) Long-Poll /medien/befehle vor /zustand (schreibt last_seen ebenfalls), zwei Seiten
+    pid_b = mkpage(A, "Luecke B", [kopf("A"), liste(("Wieder B", True), ("Frei B", False))])
+    kb = str(kennung(pid_b, "Wieder B"))
+    zwei = {"seiten": [pid, pid_b], "erledigt_seit": {str(pid): {k: old}, str(pid_b): {kb: old}},
+            "erledigt_beob": {str(pid): old - 3600, str(pid_b): old - 3600}}
+    einst_setzen(did, zwei, last_seen=time.time() - 3600)
+    for nid, txt in ((pid, "Wieder"), (pid_b, "Wieder B")):
+        handy(A, nid, lambda bl, txt=txt: setze(bl, txt, False))
+        handy(A, nid, lambda bl, txt=txt: setze(bl, txt, True))
+    t0 = time.time()
+    sb, _, _ = call("GET", "/api/raum/v1/medien/befehle?nach=0&epoche=x", tok)
+    s, d, _ = call("GET", "/api/raum/v1/zustand", tok)
+    e2 = einst_of(did)
+    ta, tb = e2["erledigt_seit"][str(pid)].get(k), e2["erledigt_seit"][str(pid_b)].get(kb)
+    ok(f"Long-Poll vor /zustand, zwei Seiten: beide Zeitpunkte = Aenderungszeit ({sb}, {ta}, {tb})",
+       s == 200 and all(isinstance(x, int) and x >= int(t0) - 120 for x in (ta, tb)) and "luecke_seit" not in e2, e2)
+    # d4) Wert 0 (beim ersten Blick abgehakt) in der Luecke auf- und wieder abgehakt: erledigt_beob rueckt nach hinten,
+    # die Anzeige (Wert 0) bleibt unveraendert
+    base0 = {"seiten": [pid], "erledigt_seit": {str(pid): {k: 0}}, "erledigt_beob": {str(pid): old}}
+    einst_setzen(did, base0, last_seen=time.time() - 3600)
+    handy(A, pid, lambda bl: setze(bl, "Wieder", False))
+    handy(A, pid, lambda bl: setze(bl, "Wieder", True))
+    t0 = time.time()
+    call("POST", "/api/raum/v1/hallo", tok, {"app_version": "t3063"})
+    s, d, _ = call("GET", "/api/raum/v1/zustand", tok)
+    with connect() as c:
+        devs = RA.geraete(c, A)
+    sa = (RA.abgehakt_seit(pid, devs, time.time()) or {}).get(k)
+    e3 = einst_of(did)
+    ok(f"Wert 0 + Luecke: Abhakzeit fuer das Aufraeumen nicht vor der Aenderung ({sa}, beob {old})",
+       isinstance(sa, (int, float)) and sa >= int(t0) - 60 and e3["erledigt_seit"][str(pid)][k] == 0, e3)
+    # d5) Uhrsprung: seit_abgleich zieht nie nach vorn
+    ok("seit_abgleich: kein Zeitpunkt wandert nach vorn", RS.seit_abgleich({"1": 900}, [1], 100, 5000) == {"1": 900}
+       or RS.seit_abgleich({"1": 900}, [1], 100, 950) == {"1": 900})
     # e) connect_timeout fuer die Sperr-Verbindung des Takts
     orig, kw = RA.psycopg.connect, []
 

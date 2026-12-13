@@ -1222,9 +1222,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   auf „Weiter bearbeiten“. Der verzögerte Start-Fokus des Formulars holt ihn nicht mehr auf die Überschrift zurück.
 - **Raumdisplay: Aufräumen der Checklisten, Nacharbeiten (3063):** Eine gesperrte Ablage („Aus … entfernt“) blockiert das
   Aufräumen nicht mehr still, es entsteht wie bei einer vollen Ablage eine neue. War ein Display länger als 5 Minuten
-  aus und wurde die Seite inzwischen geändert, gilt der gemerkte Abhak-Zeitpunkt eines Punkts ab der Änderungszeit der
-  Seite (ein Punkt, der zwischendurch offen und wieder abgehakt war, erbt nicht mehr die alte Zeit und wandert nicht zu
-  früh in die Ablage; ein Auf- und Abhaken innerhalb weniger Sekunden bei laufendem Display bleibt unbeobachtbar). Der Takt
+  ohne Lebenszeichen (Display aus, Neustart), merkt Saga das am Gerät (`luecke_seit`, schon beim ersten Lebenszeichen, egal
+  ob `/hallo`, Long-Poll oder `/zustand`). Wurde eine Seite danach geändert, gilt der gemerkte Abhak-Zeitpunkt ihrer
+  Punkte (und der Beginn der Beobachtung bei Punkten mit unbekannter Zeit) frühestens ab der Änderungszeit der Seite: ein
+  Punkt, der zwischendurch offen und wieder abgehakt war, wandert nicht zu früh in die Ablage (nur später, nie früher).
+  Ein Auf- und Abhaken von Web oder Handy innerhalb zweier Abfragen bei laufendem Display bleibt unbeobachtbar. Der Takt
   verbindet sich mit `connect_timeout` (10 s), schreibt dieselbe Fehlerzeile höchstens einmal je Stunde ins Log und lädt
   eine unbeobachtete Seite nicht mehr jede Minute. Tests: `tests/raumdisplay_aufraeumen.py`.
 - **Raumdisplay, Design per Sprache (3236):** „Design auf Sayuri umstellen“ (auch wechseln, ändern, setzen, stellen …) liest das Verb am

@@ -69,7 +69,6 @@ UP_MAX = 30                     # Ebenen aufwaerts bei der Gedaechtnis-Pruefung
 ERLEDIGT_MIN_STANDARD = 60      # Minuten, die ein abgehakter Punkt sichtbar bleibt
 ERLEDIGT_MIN_MAX = 1440
 ERLEDIGT_ANZEIGE_MAX = 30       # sichtbare erledigte Punkte je Seite im Zustand
-LUECKE_S = 300                  # 3063: so lange ohne Lebenszeichen = Luecke in der Beobachtung (Display aus)
 SEIT_MAX = 500                  # gemerkte abgehakte Punkte je Seite und Display
 VERSUCHE = 4                    # Lesen + Speichern, wenn die Seite dazwischen geaendert wurde
 AUFRAEUMEN_UHR = 5              # 3060: abgehakte Punkte markierter Seiten taeglich ab 5:00 Ortszeit des Kontos aufraeumen ...
@@ -260,7 +259,7 @@ def seit_abgleich(alt, ids, jetzt, luecke_ab=None):
     """alt: bisheriger Eintrag der Seite ({kennung(str): zeit}) oder None (erster Blick); ids: Kennungen der jetzt
     abgehakten Punkte -> neuer Eintrag. Erster Blick: alle 0 (unbekannt). Sonst: schon gemerkte behalten, neue = jetzt,
     nicht mehr abgehakte fallen weg.
-    3063: luecke_ab = Aenderungszeit der Seite, wenn das Display laenger nichts gemeldet hat (LUECKE_S) und die Seite
+    3063: luecke_ab = Aenderungszeit der Seite, wenn das Display laenger nichts gemeldet hat (raum.LUECKE_S, einstellungen["luecke_seit"]) und die Seite
     inzwischen geaendert wurde: ein gemerkter Zeitpunkt (> 0) davor ist unsicher - der Punkt kann in der Zwischenzeit
     wieder offen und erneut abgehakt worden sein, ohne dass das Display es sah. Er gilt dann ab luecke_ab (spaeter ist
     sicher, frueher nicht). Wert 0 (unbekannt) bleibt 0."""
@@ -270,7 +269,7 @@ def seit_abgleich(alt, ids, jetzt, luecke_ab=None):
         if alt is not None and isinstance(alt.get(k), int) and not isinstance(alt.get(k), bool):
             neu[k] = alt[k]
             if luecke_ab is not None and 0 < alt[k] < luecke_ab:
-                neu[k] = int(min(luecke_ab, jetzt))
+                neu[k] = max(alt[k], int(min(luecke_ab, jetzt)))     # nie nach vorn (Uhrsprung)
         elif len(neu) < SEIT_MAX:
             neu[k] = 0 if alt is None else int(jetzt)
     return neu
@@ -308,7 +307,10 @@ def seit_speichern(did, pid, ids, jetzt, freigegeben, luecke_ab=None):
         frei = {str(i) for i in freigegeben}
         weg = [k for k in alle_seit if k not in frei]
         beob_weg = [k for k in alle_beob if k not in frei]
-        beob_neu = {} if beob_lesen(e, pid) is not None else {str(pid): int(jetzt)}
+        beob_alt = beob_lesen(e, pid)
+        beob_neu = {} if beob_alt is not None else {str(pid): int(jetzt)}
+        if beob_alt is not None and luecke_ab is not None and beob_alt < luecke_ab:
+            beob_neu = {str(pid): max(int(beob_alt), int(min(luecke_ab, jetzt)))}   # 3063: Wert 0 zaehlt erst ab der Luecke
         if alt != neu or weg:
             c.execute("UPDATE raum_device SET einstellungen = jsonb_set(COALESCE(einstellungen, '{}'::jsonb), '{erledigt_seit}', "
                       "((COALESCE(einstellungen->'erledigt_seit', '{}'::jsonb) || ?::jsonb) - ?::text[]), true) WHERE id=?",
@@ -319,6 +321,13 @@ def seit_speichern(did, pid, ids, jetzt, freigegeben, luecke_ab=None):
                       "ELSE '{}'::jsonb END || ?::jsonb) - ?::text[]), true) WHERE id=?",
                       (json.dumps(beob_neu), beob_weg, did))
         return neu
+
+
+def luecke_loeschen(did):
+    """3063: einstellungen["luecke_seit"] entfernen (alle Seiten des Displays sind im /zustand abgeglichen)."""
+    with _db() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = einstellungen - 'luecke_seit' WHERE id=? "
+                  "AND jsonb_typeof(einstellungen) = 'object' AND einstellungen ? 'luecke_seit'", (did,))
 
 
 def seit_vergessen(did, seiten):

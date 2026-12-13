@@ -210,11 +210,12 @@ def _offen(c, owner, db_id, m, n):
 
 
 def _luecke_ab(dev, pid, owner):
-    """3063: Hatte das Display vor diesem Aufruf laenger als LUECKE_S nichts gemeldet und wurde die Seite seither geaendert?
-    -> Aenderungszeit der Seite (note.updated), sonst None. Mehr als die Seitenzeit gibt es nicht (kein Zeitstempel je
-    Punkt); die Seite war dann eventuell auch an anderen Punkten geaendert - das verschiebt nur spaeter, nie frueher."""
-    vorher = dev.get("last_seen_vorher")
-    if not isinstance(vorher, (int, float)) or time.time() - vorher <= raum_seiten.LUECKE_S or owner is None:
+    """3063: Hatte das Display eine Luecke (einstellungen["luecke_seit"] = letztes Lebenszeichen davor, von raum.gesehen
+    gemerkt) und wurde die Seite seither geaendert? -> Aenderungszeit der Seite (note.updated), sonst None. Mehr als die
+    Seitenzeit gibt es nicht (kein Zeitstempel je Punkt); das verschiebt nur spaeter, nie frueher."""
+    e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    vorher = e.get("luecke_seit")
+    if isinstance(vorher, bool) or not isinstance(vorher, (int, float)) or owner is None:
         return None
     with _db() as c:
         r = c.execute("SELECT updated FROM note WHERE id=? AND uid=?", (pid, owner)).fetchone()
@@ -233,7 +234,8 @@ def _erledigt(dev, pid, alle, freigegeben, owner=None):
     seit = raum_seiten.seit_abgleich(alt, ids, jetzt, luecke)
     stale = isinstance(e.get("erledigt_seit"), dict) and any(k not in {str(i) for i in freigegeben} for k in e["erledigt_seit"])
     # 3060: Beginn der Beobachtung fehlt (erster Blick oder Stand vor 3060) -> mit schreiben (raum_aufraeumen braucht ihn)
-    if seit != alt or stale or raum_seiten.beob_lesen(e, pid) is None:
+    beob = raum_seiten.beob_lesen(e, pid)
+    if seit != alt or stale or beob is None or (luecke is not None and beob < luecke):
         seit = raum_seiten.seit_speichern(dev["id"], pid, ids, jetzt, freigegeben, luecke)
     return raum_seiten.erledigt_sichtbar(alle, seit, raum_seiten.erledigt_min(e), jetzt)
 
@@ -285,6 +287,11 @@ def _listen_zustand(dev):
     # entzogen, unlesbar), vergessen: sonst kaemen beim spaeteren Wiederauftauchen alle inzwischen abgehakten Punkte als
     # "gerade erledigt" (Schwall). Ohne Eintrag gilt wieder der erste Blick (alles 0 = ausgeblendet).
     e = dev.get("einstellungen") if isinstance(dev.get("einstellungen"), dict) else {}
+    if e.get("luecke_seit") is not None:     # 3063: jede gezeigte Seite ist abgeglichen, die uebrigen werden unten vergessen
+        try:
+            raum_seiten.luecke_loeschen(dev["id"])
+        except Exception as ex:  # noqa: BLE001
+            print(f"raum: Luecke {type(ex).__name__}", flush=True)
     weg = [k for k in (e.get("erledigt_seit") or {}) if k not in gezeigt] if isinstance(e.get("erledigt_seit"), dict) else []
     if isinstance(e.get("erledigt_beob"), dict):  # 3060: Beginn der Beobachtung faellt mit dem Eintrag weg
         weg += [k for k in e["erledigt_beob"] if k not in gezeigt and k not in weg]

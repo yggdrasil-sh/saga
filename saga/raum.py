@@ -79,6 +79,7 @@ GRUND_BESITZER = "besitzer"          # sperrgrund: selbst gesperrt (Einstellunge
 GRUND_ABGEMELDET = "abgemeldet"      # sperrgrund: alle Zugaenge des Kontos widerrufen (userdata.revoke_user_logins)
 WS_CLOSE = 4403                      # WebSocket mit sgr_ ausserhalb SCOPE: vor dem Aufbau schliessen (HTTP 403)
 TOKEN_MAX = 100                      # "sgr_" + 43 Zeichen; laengere Werte sind nie ein Token
+LUECKE_S = 300.0                    # 3063: so lange ohne Lebenszeichen = Luecke in der Beobachtung (Display aus)
 SEEN_GAP = 60.0                      # last_seen hoechstens so oft schreiben (app_version-Wechsel sofort)
 NAME_MAX, RAUM_MAX, VER_MAX = 60, 60, 40
 
@@ -300,12 +301,19 @@ def gesehen(dev, app_version=None, force=False):
     changed = ver is not None and ver != dev.get("app_version")
     if not (force or changed or not dev.get("last_seen") or now - dev["last_seen"] >= SEEN_GAP):
         return
+    vorher = dev.get("last_seen")
+    luecke = isinstance(vorher, (int, float)) and now - vorher > LUECKE_S
     with _db() as c, c:
         if changed:
             c.execute("UPDATE raum_device SET last_seen=?, app_version=? WHERE id=?", (now, ver, dev["id"]))
         else:
             c.execute("UPDATE raum_device SET last_seen=? WHERE id=?", (now, dev["id"]))
-    dev["last_seen_vorher"] = dev.get("last_seen")          # 3063: Luecke seit dem letzten Lebenszeichen (raum_daten._erledigt)
+        if luecke:      # 3063: dauerhaft merken (hallo, Long-Poll u. a. kommen vor dem naechsten /zustand); nur der aelteste Wert
+            c.execute("UPDATE raum_device SET einstellungen = jsonb_set(COALESCE(einstellungen, '{}'::jsonb), '{luecke_seit}', "
+                      "?::jsonb, true) WHERE id=? AND (einstellungen IS NULL OR einstellungen->'luecke_seit' IS NULL)",
+                      (json.dumps(int(vorher)), dev["id"]))
+            if isinstance(dev.get("einstellungen"), dict):
+                dev["einstellungen"].setdefault("luecke_seit", int(vorher))
     dev["last_seen"] = now
     if changed:
         dev["app_version"] = ver
