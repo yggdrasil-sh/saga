@@ -209,7 +209,19 @@ def _offen(c, owner, db_id, m, n):
         return out
 
 
-def _erledigt(dev, pid, alle, freigegeben):
+def _luecke_ab(dev, pid, owner):
+    """3063: Hatte das Display vor diesem Aufruf laenger als LUECKE_S nichts gemeldet und wurde die Seite seither geaendert?
+    -> Aenderungszeit der Seite (note.updated), sonst None. Mehr als die Seitenzeit gibt es nicht (kein Zeitstempel je
+    Punkt); die Seite war dann eventuell auch an anderen Punkten geaendert - das verschiebt nur spaeter, nie frueher."""
+    vorher = dev.get("last_seen_vorher")
+    if not isinstance(vorher, (int, float)) or time.time() - vorher <= raum_seiten.LUECKE_S or owner is None:
+        return None
+    with _db() as c:
+        r = c.execute("SELECT updated FROM note WHERE id=? AND uid=?", (pid, owner)).fetchone()
+    return r[0] if r and isinstance(r[0], (int, float)) and r[0] > vorher else None
+
+
+def _erledigt(dev, pid, alle, freigegeben, owner=None):
     """Abgehakte Punkte einer Seite, die das Display noch zeigt (raum_seiten, Nachtrag 3044): nie in "eintraege"/"gruppen"
     (aeltere Displays zeigen jeden Eintrag dort als offen), sondern in "erledigt" mit Restzeit. Der Zeitpunkt wird
     beobachtet und nur bei einer Aenderung gespeichert."""
@@ -217,11 +229,12 @@ def _erledigt(dev, pid, alle, freigegeben):
     jetzt = time.time()
     ids = [p["id"] for p in alle if p["erledigt"]]
     alt = raum_seiten.seit_lesen(e, pid)
-    seit = raum_seiten.seit_abgleich(alt, ids, jetzt)
+    luecke = _luecke_ab(dev, pid, owner) if alt else None
+    seit = raum_seiten.seit_abgleich(alt, ids, jetzt, luecke)
     stale = isinstance(e.get("erledigt_seit"), dict) and any(k not in {str(i) for i in freigegeben} for k in e["erledigt_seit"])
     # 3060: Beginn der Beobachtung fehlt (erster Blick oder Stand vor 3060) -> mit schreiben (raum_aufraeumen braucht ihn)
     if seit != alt or stale or raum_seiten.beob_lesen(e, pid) is None:
-        seit = raum_seiten.seit_speichern(dev["id"], pid, ids, jetzt, freigegeben)
+        seit = raum_seiten.seit_speichern(dev["id"], pid, ids, jetzt, freigegeben, luecke)
     return raum_seiten.erledigt_sichtbar(alle, seit, raum_seiten.erledigt_min(e), jetzt)
 
 
@@ -256,7 +269,7 @@ def _listen_zustand(dev):
                 print(f"raum: Seite im Zustand {type(ex).__name__}", flush=True)
                 continue
             try:
-                erl = _erledigt(dev, pid, alle, fr["seiten"])
+                erl = _erledigt(dev, pid, alle, fr["seiten"], owner)
                 gezeigt.add(str(pid))
             except Exception as ex:  # noqa: BLE001 - die Anzeige erledigter Punkte kippt die offenen Punkte nicht
                 print(f"raum: erledigt im Zustand {type(ex).__name__}", flush=True)

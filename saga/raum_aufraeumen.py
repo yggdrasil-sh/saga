@@ -63,7 +63,21 @@ from saga.sharing import Access
 LOCK_ID = 424260                    # pg_advisory_lock: ein Aufraeum-Lauf zur Zeit je Datenbank
 AKTIV_S = 600.0                     # Display gilt als aktiv, wenn es sich so kurz vorher gemeldet hat (es fragt alle 30 s)
 FRIST_S = raum_seiten.AUFRAEUMEN_FRIST_H * 3600
+CONNECT_TIMEOUT_S = 10                # 3063: DB weg -> der Takt (und die Zusammenfassung dahinter) haengt nicht
+LOG_PAUSE_S = 3600.0                # 3063: gleiche Fehlermeldung hoechstens so oft (der Takt laeuft jede Minute)
 PUNKTE_JE_LAUF = 500                # hoechstens so viele Punkte je Seite und Lauf
+
+
+_log_letzt = {}
+
+
+def _log_selten(schluessel, text, now=None):
+    """3063: Fehlermeldung des Takts hoechstens einmal je LOG_PAUSE_S und Schluessel ins Log (sonst jede Minute dieselbe Zeile)."""
+    now = time.time() if now is None else now
+    if now - _log_letzt.get(schluessel, -LOG_PAUSE_S) < LOG_PAUSE_S:
+        return
+    _log_letzt[schluessel] = now
+    print(text, flush=True)
 
 
 def merker_key(pid):
@@ -186,9 +200,10 @@ def _als_listenpunkt(x):
 # --- Ablage ------------------------------------------------------------------------------------------------------------
 def _ablage_gueltig(c, uid, pid, aid):
     """Gemerkte Ablage noch brauchbar: eigene Block-Seite direkt unter der Liste, nicht im Papierkorb/Archiv, keine Vorlage,
-    nicht unter einem Gedaechtnis."""
+    nicht gesperrt (3063: sonst gaebe es taeglich nur "ablage_fehler" - wie bei "voll" entsteht eine neue), nicht unter
+    einem Gedaechtnis."""
     r = c.execute("SELECT 1 FROM note WHERE id=? AND uid=? AND parent_id=? AND kind='page' AND format='blocks' "
-                  "AND deleted_at IS NULL AND archived IS NULL AND is_template=0", (aid, uid, pid)).fetchone()
+                  "AND deleted_at IS NULL AND archived IS NULL AND is_template=0 AND locked=0", (aid, uid, pid)).fetchone()
     return bool(r) and not raum_seiten.unter_gedaechtnis(c, aid)
 
 
@@ -252,7 +267,7 @@ def sichern(uid, pid, titel, plan, origin, tag):
         try:
             return aid, raum_seiten._aendern(uid, uid, aid, origin, fn)["listen"]
         except raum_seiten.Fehler as ex:
-            if ex.art == "voll" and not versuch:             # Ablage voll: eine neue anlegen
+            if ex.art in ("voll", "nur_lesen") and not versuch:   # Ablage voll/gesperrt: eine neue anlegen
                 continue
             print(f"raum-aufraeumen: Seite {pid}: Ablage {aid} nicht geschrieben ({ex.art})", flush=True)
             return None, None
@@ -315,10 +330,11 @@ def seite(uid, pid, did, devs, now, tag):
             return "geteilt"
         if gesperrt:
             return "gesperrt"
-        blocks, _rev, _ = raum_seiten.laden(c, owner, pid)
     seit = abgehakt_seit(pid, devs, now)
     if seit is None:
-        return "unbeobachtet"
+        return "unbeobachtet"                            # 3063: vor dem Laden der Seite (Takt jede Minute, kein Lesen umsonst)
+    with _db() as c:
+        blocks, _rev, _ = raum_seiten.laden(c, owner, pid)
     plan = planen(pid, blocks, seit, now)
     if not plan:
         _kv_setzen(uid, merker_key(pid), tag)
@@ -354,7 +370,7 @@ def _lauf(now):
                 tz = tasksrc._acct_tz(c, uid, tasksrc.digest_cfg(c, uid))
                 devs = geraete(c, uid)
         except Exception as ex:  # noqa: BLE001 - ein Konto haelt die anderen nicht auf
-            print(f"raum-aufraeumen: Konto: {type(ex).__name__}", flush=True)
+            _log_selten(("konto", uid), f"raum-aufraeumen: Konto: {type(ex).__name__}")
             continue
         loc = datetime.fromtimestamp(now, tz)
         if loc.hour < raum_seiten.AUFRAEUMEN_UHR:
@@ -364,7 +380,7 @@ def _lauf(now):
             try:
                 out[pid] = seite(uid, pid, did, devs, now, tag)
             except Exception as ex:  # noqa: BLE001 - eine Seite haelt die anderen nicht auf (nur Typ ins Log)
-                print(f"raum-aufraeumen: Seite {pid}: {type(ex).__name__}", flush=True)
+                _log_selten(("seite", pid, type(ex).__name__), f"raum-aufraeumen: Seite {pid}: {type(ex).__name__}")
                 out[pid] = "fehler"
     return out
 
@@ -372,7 +388,7 @@ def _lauf(now):
 def lauf(now=None):
     """Ein Takt: alle markierten Seiten pruefen -> {seite: Ergebnis}, oder None (ein anderer Lauf ist gerade dran)."""
     now = time.time() if now is None else now
-    lc = psycopg.connect(db.DATABASE_URL, autocommit=True)
+    lc = psycopg.connect(db.DATABASE_URL, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S)
     try:
         if not lc.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_ID,)).fetchone()[0]:
             return None

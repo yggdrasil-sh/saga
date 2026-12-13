@@ -1220,6 +1220,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Textfelder: unsichtbarer Text entfernt (3481):** Titel, Namen, Tonfall und andere einzeilige Felder (`clean_line`) behalten keine Unicode-Tag-Zeichen (U+E0000–E007F) und keine überzähligen Variantenselektoren mehr („ASCII-Smuggling“). Bleiben: gültige Flaggenfolgen (🏴 + Tags + Abschluss, z. B. England), ein einzelner Selektor FE00–FE0F direkt nach einem Zeichen ab U+2070 (Emoji, Symbole, CJK; dazu Ziffern, Myanmar und typografische Anführungszeichen, z. B. ❤️, Tastenkappen) und ein IVS-Selektor nach einem CJK-Zeichen. Verwaiste Tags, Selektoren an Buchstaben oder ohne Basiszeichen und gehäufte Selektoren fallen weg. Live-Bearbeiten: Ein unveränderter Alt-Titel mit solchen Zeichen wird weiter angenommen, nur geänderte Titel müssen die Bereinigung bestehen.
 - **Kontakte, Fokus in der Rückfrage (3510):** Beim Verlassen eines geänderten Kontakt-Formulars („Änderungen verwerfen?“) bleibt der Fokus
   auf „Weiter bearbeiten“. Der verzögerte Start-Fokus des Formulars holt ihn nicht mehr auf die Überschrift zurück.
+- **Raumdisplay: Aufräumen der Checklisten, Nacharbeiten (3063):** Eine gesperrte Ablage („Aus … entfernt“) blockiert das
+  Aufräumen nicht mehr still, es entsteht wie bei einer vollen Ablage eine neue. War ein Display länger als 5 Minuten
+  aus und wurde die Seite inzwischen geändert, gilt der gemerkte Abhak-Zeitpunkt eines Punkts ab der Änderungszeit der
+  Seite (ein Punkt, der zwischendurch offen und wieder abgehakt war, erbt nicht mehr die alte Zeit und wandert nicht zu
+  früh in die Ablage; ein Auf- und Abhaken innerhalb weniger Sekunden bei laufendem Display bleibt unbeobachtbar). Der Takt
+  verbindet sich mit `connect_timeout` (10 s), schreibt dieselbe Fehlerzeile höchstens einmal je Stunde ins Log und lädt
+  eine unbeobachtete Seite nicht mehr jede Minute. Tests: `tests/raumdisplay_aufraeumen.py`.
 - **Raumdisplay, Design per Sprache (3236):** „Design auf Sayuri umstellen“ (auch wechseln, ändern, setzen, stellen …) liest das Verb am
   Satzende nicht mehr als Teil des Namens. „Design ändern“ ohne Namen und „Theme Song“/„Designer“ gehen an die KI statt
   „Dieses Design kenne ich nicht“. Englisch: „change theme“ und „theme song“ lösen den Schnellweg nicht mehr aus, ohne Verb

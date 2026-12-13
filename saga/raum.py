@@ -305,6 +305,7 @@ def gesehen(dev, app_version=None, force=False):
             c.execute("UPDATE raum_device SET last_seen=?, app_version=? WHERE id=?", (now, ver, dev["id"]))
         else:
             c.execute("UPDATE raum_device SET last_seen=? WHERE id=?", (now, dev["id"]))
+    dev["last_seen_vorher"] = dev.get("last_seen")          # 3063: Luecke seit dem letzten Lebenszeichen (raum_daten._erledigt)
     dev["last_seen"] = now
     if changed:
         dev["app_version"] = ver

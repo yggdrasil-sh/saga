@@ -945,16 +945,112 @@ def fall_angriff(did):
         RA.sichern = orig_sichern
     ok(f"Ablage zwischen den Schritten im Papierkorb: Liste unveraendert ({r.get(pid2)})",
        r.get(pid2) == "ablage_fehler" and js(seite(pid2)["blocks"]) == js(vor["blocks"]) and seite(pid2)["rev"] == vor["rev"])
-    # 4) gesperrte Ablage: nichts entfernt, kein Fehler im Lauf
+    # 4) gesperrte Ablage (3063): wie bei "voll" entsteht eine neue Ablage, die gesperrte bleibt unberuehrt
     pid3 = mkpage(A, "Angriff gesperrt", [kopf("A"), liste(("G1", True))])
     Fall(did, pid3, now, seit={"G1": old})
     RA.ablage(A, pid3, "Angriff gesperrt", f"raum:{did}")
+    gesperrt_id = ablage_von(pid3)
     with connect() as c, c:
-        c.execute("UPDATE note SET locked=1 WHERE id=?", (ablage_von(pid3),))
-    vor3 = seite(pid3)
+        c.execute("UPDATE note SET locked=1 WHERE id=?", (gesperrt_id,))
+    vor_a = seite(gesperrt_id)
     r = lauf(now)
-    ok(f"gesperrte Ablage: Liste unveraendert ({r.get(pid3)})", r.get(pid3) == "ablage_fehler"
-       and js(seite(pid3)["blocks"]) == js(vor3["blocks"]) and seite(pid3)["rev"] == vor3["rev"])
+    neu_id = ablage_von(pid3)
+    ok(f"gesperrte Ablage: neue Ablage angelegt, Punkt verschoben ({r.get(pid3)})", r.get(pid3) == 1
+       and neu_id and neu_id != gesperrt_id and texte(seite(pid3)["blocks"]) == [] and "G1" in texte(seite(neu_id)["blocks"]))
+    ok("... gesperrte Ablage unveraendert", js(seite(gesperrt_id)["blocks"]) == js(vor_a["blocks"]) and seite(gesperrt_id)["rev"] == vor_a["rev"])
+
+
+def fall_3063(did, tok):
+    """Nacharbeiten 3063: Luecke in der Beobachtung, Takt-Kosten (connect_timeout, Logdrosselung, unbeobachtet ohne Laden)."""
+    from saga import raum_aufraeumen as RA, raum_seiten as RS
+    # a) seit_abgleich: Luecke -> gemerkter Zeitpunkt davor gilt ab luecke_ab; 0 bleibt 0; neuere bleiben
+    n = RS.seit_abgleich({"1": 100, "2": 0, "3": 900}, [1, 2, 3], 1000, 500)
+    ok(f"seit_abgleich mit Luecke: 100 -> 500, 0 bleibt, 900 bleibt ({n})", n == {"1": 500, "2": 0, "3": 900})
+    n = RS.seit_abgleich({"1": 100}, [1], 1000, 5000)
+    ok(f"... nie spaeter als jetzt ({n})", n == {"1": 1000})
+    n = RS.seit_abgleich({"1": 100}, [1], 1000)
+    ok(f"... ohne Luecke wie bisher ({n})", n == {"1": 100})
+    # b) /zustand nach Display-Pause: Seite zwischenzeitlich geaendert -> Zeitpunkt = Aenderungszeit der Seite
+    now = time.time()
+    old = int(now - 20 * 3600)
+    pid = mkpage(A, "Luecke", [kopf("A"), liste(("Wieder", True), ("Frei", False))])
+    k = str(kennung(pid, "Wieder"))
+    base = {"seiten": [pid], "erledigt_seit": {str(pid): {k: old}}, "erledigt_beob": {str(pid): old - 3600}}
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET einstellungen = einstellungen - 'aufraeumen' WHERE uid LIKE 'rsa-%'")
+    einst_setzen(did, base, last_seen=now - 3600)
+    handy(A, pid, lambda bl: setze(bl, "Wieder", False))
+    handy(A, pid, lambda bl: setze(bl, "Wieder", True))          # zwischenzeitlich offen und wieder abgehakt, Display aus
+    t0 = time.time()
+    s, d, _ = call("GET", "/api/raum/v1/zustand", tok)
+    ts = (einst_of(did)["erledigt_seit"].get(str(pid)) or {}).get(k)
+    ok(f"Display war 1 h aus, Seite geaendert: Zeitpunkt = Aenderungszeit, nicht der alte ({ts}, alt {old})",
+       s == 200 and isinstance(ts, int) and ts >= int(t0) - 60, einst_of(did))
+    # c) Gegenprobe: Display war nicht weg (last_seen frisch) -> alter Zeitpunkt bleibt
+    einst_setzen(did, base, last_seen=time.time() - 5)
+    handy(A, pid, lambda bl: setze(bl, "Frei", True))
+    s, d, _ = call("GET", "/api/raum/v1/zustand", tok)
+    ts2 = (einst_of(did)["erledigt_seit"].get(str(pid)) or {}).get(k)
+    ok(f"Display ohne Pause, Seite geaendert: alter Zeitpunkt bleibt ({ts2})", s == 200 and ts2 == old, einst_of(did))
+    # d) Pause, Seite aber NICHT seit dem gemerkten Zeitpunkt geaendert -> alter Zeitpunkt bleibt
+    with connect() as c, c:
+        c.execute("UPDATE note SET updated=? WHERE id=?", (old - 7200, pid))
+    einst_setzen(did, base, last_seen=time.time() - 3600)
+    s, d, _ = call("GET", "/api/raum/v1/zustand", tok)
+    ts3 = (einst_of(did)["erledigt_seit"].get(str(pid)) or {}).get(k)
+    ok(f"Display-Pause, Seite unveraendert: alter Zeitpunkt bleibt ({ts3})", s == 200 and ts3 == old, einst_of(did))
+    # e) connect_timeout fuer die Sperr-Verbindung des Takts
+    orig, kw = RA.psycopg.connect, []
+
+    def spion(*a, **k_):
+        kw.append(k_)
+        return orig(*a, **k_)
+    RA.psycopg.connect = spion
+    try:
+        with connect() as c, c:
+            c.execute("UPDATE raum_device SET einstellungen = einstellungen - 'aufraeumen' WHERE uid LIKE 'rsa-%'")
+        lauf(time.time())
+    finally:
+        RA.psycopg.connect = orig
+    ok(f"Takt: psycopg.connect mit connect_timeout ({kw})", kw and kw[0].get("connect_timeout") == RA.CONNECT_TIMEOUT_S and 0 < RA.CONNECT_TIMEOUT_S <= 30)
+    # f) Logdrosselung: gleiche Fehlzeile hoechstens einmal je LOG_PAUSE_S
+    buf = io.StringIO()
+    RA._log_letzt.clear()
+    with contextlib.redirect_stdout(buf):
+        for i in range(5):
+            RA._log_selten(("t", 1), "zeile-a", now=1000.0 + i * 60)
+        RA._log_selten(("t", 2), "zeile-b", now=1000.0)
+        RA._log_selten(("t", 1), "zeile-a", now=1000.0 + RA.LOG_PAUSE_S + 1)
+    ok(f"Logzeile 'fehler' gedrosselt: je Schluessel einmal je Pause ({buf.getvalue().split()})",
+       buf.getvalue().split() == ["zeile-a", "zeile-b", "zeile-a"])
+    # g) im Lauf: wirft eine Seite jede Minute, steht die Zeile nur einmal im Log - das Ergebnis bleibt "fehler"
+    pid2 = mkpage(A, "Fehlerseite", [kopf("A"), liste(("F1", True))])
+    Fall(did, pid2, time.time(), seit={"F1": old})
+    orig_seite, RA._log_letzt = RA.seite, {}
+
+    def kaputt(*a, **k_):
+        raise ValueError("x")
+    RA.seite = kaputt
+    try:
+        r1 = lauf(time.time())
+        n1 = lauf.log.count(f"Seite {pid2}: ValueError")
+        r2 = lauf(time.time() + 60)
+        n2 = lauf.log.count(f"Seite {pid2}: ValueError")
+    finally:
+        RA.seite = orig_seite
+    ok(f"Lauf: Fehler jede Minute, Logzeile nur einmal ({r1.get(pid2)}, {r2.get(pid2)}, {n1}, {n2})",
+       r1.get(pid2) == "fehler" and r2.get(pid2) == "fehler" and n1 == 1 and n2 == 1)
+    # h) "unbeobachtet": die Seite wird gar nicht erst geladen
+    Fall(did, pid2, time.time(), seit={"F1": old})
+    with connect() as c, c:
+        c.execute("UPDATE raum_device SET last_seen=? WHERE id=?", (time.time() - 3600, did))
+    orig_laden, geladen = RA.raum_seiten.laden, []
+    RA.raum_seiten.laden = lambda c, o, p: (geladen.append(p), orig_laden(c, o, p))[1]
+    try:
+        r = lauf(time.time())
+    finally:
+        RA.raum_seiten.laden = orig_laden
+    ok(f"unbeobachtet: Seite nicht geladen ({r.get(pid2)}, {geladen})", r.get(pid2) == "unbeobachtet" and pid2 not in geladen)
 
 
 def run():
@@ -982,6 +1078,7 @@ def run():
     fall_zwei_worker(did)
     fall_uhr(did)
     fall_zustand(did, tok)
+    fall_3063(did, tok)
     fall_takt()
     fall_takt_echt(did)
     ok(f"Datenschutz: keine Punkttexte in den Logzeilen des Laufs ({len(lauf.log)} Zeichen)", MARK not in lauf.log and "Apfel" not in lauf.log,

@@ -69,6 +69,7 @@ UP_MAX = 30                     # Ebenen aufwaerts bei der Gedaechtnis-Pruefung
 ERLEDIGT_MIN_STANDARD = 60      # Minuten, die ein abgehakter Punkt sichtbar bleibt
 ERLEDIGT_MIN_MAX = 1440
 ERLEDIGT_ANZEIGE_MAX = 30       # sichtbare erledigte Punkte je Seite im Zustand
+LUECKE_S = 300                  # 3063: so lange ohne Lebenszeichen = Luecke in der Beobachtung (Display aus)
 SEIT_MAX = 500                  # gemerkte abgehakte Punkte je Seite und Display
 VERSUCHE = 4                    # Lesen + Speichern, wenn die Seite dazwischen geaendert wurde
 AUFRAEUMEN_UHR = 5              # 3060: abgehakte Punkte markierter Seiten taeglich ab 5:00 Ortszeit des Kontos aufraeumen ...
@@ -255,15 +256,21 @@ def erledigt_min(e):
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= ERLEDIGT_MIN_MAX else ERLEDIGT_MIN_STANDARD
 
 
-def seit_abgleich(alt, ids, jetzt):
+def seit_abgleich(alt, ids, jetzt, luecke_ab=None):
     """alt: bisheriger Eintrag der Seite ({kennung(str): zeit}) oder None (erster Blick); ids: Kennungen der jetzt
     abgehakten Punkte -> neuer Eintrag. Erster Blick: alle 0 (unbekannt). Sonst: schon gemerkte behalten, neue = jetzt,
-    nicht mehr abgehakte fallen weg."""
+    nicht mehr abgehakte fallen weg.
+    3063: luecke_ab = Aenderungszeit der Seite, wenn das Display laenger nichts gemeldet hat (LUECKE_S) und die Seite
+    inzwischen geaendert wurde: ein gemerkter Zeitpunkt (> 0) davor ist unsicher - der Punkt kann in der Zwischenzeit
+    wieder offen und erneut abgehakt worden sein, ohne dass das Display es sah. Er gilt dann ab luecke_ab (spaeter ist
+    sicher, frueher nicht). Wert 0 (unbekannt) bleibt 0."""
     neu = {}
     for i in ids:
         k = str(i)
         if alt is not None and isinstance(alt.get(k), int) and not isinstance(alt.get(k), bool):
             neu[k] = alt[k]
+            if luecke_ab is not None and 0 < alt[k] < luecke_ab:
+                neu[k] = int(min(luecke_ab, jetzt))
         elif len(neu) < SEIT_MAX:
             neu[k] = 0 if alt is None else int(jetzt)
     return neu
@@ -283,7 +290,7 @@ def beob_lesen(e, pid):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
 
 
-def seit_speichern(did, pid, ids, jetzt, freigegeben):
+def seit_speichern(did, pid, ids, jetzt, freigegeben, luecke_ab=None):
     """Eintrag der Seite neu berechnen und nur bei Aenderung schreiben (eine Zeile gesperrt: gleichzeitige /zustand
     desselben Displays gehen nicht verloren, andere Schluessel bleiben - jsonb in einer Anweisung). Eintraege von
     Seiten ohne Freigabe fallen weg. -> der gueltige Eintrag.
@@ -295,7 +302,7 @@ def seit_speichern(did, pid, ids, jetzt, freigegeben):
             return {}
         e = r[0] if isinstance(r[0], dict) else _json_load(r[0], {}) or {}
         alt = seit_lesen(e, pid)
-        neu = seit_abgleich(alt, ids, jetzt)
+        neu = seit_abgleich(alt, ids, jetzt, luecke_ab)
         alle_seit = e.get("erledigt_seit") if isinstance(e.get("erledigt_seit"), dict) else {}
         alle_beob = e.get("erledigt_beob") if isinstance(e.get("erledigt_beob"), dict) else {}
         frei = {str(i) for i in freigegeben}
