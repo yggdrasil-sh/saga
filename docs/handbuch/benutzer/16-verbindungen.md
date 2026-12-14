@@ -74,7 +74,8 @@ wieder in **Einstellungen → Kalender** – die Termine im Kalender selbst blei
 1. Öffne in Immich dein Konto und leg einen **API-Schlüssel** an. Er braucht diese Rechte: `album.read`,
    `asset.read`, `asset.view`, `asset.download` und `user.read`.
 2. Öffne in Saga **Einstellungen → Verbundene Dienste → Immich**.
-3. Trag die **Immich-Adresse** und den **API-Schlüssel** ein und speichere.
+3. Klick auf **Verbinden**, trag die **Immich-Adresse** und den **API-Schlüssel** ein und klick noch einmal auf
+   **Verbinden**.
 
 Jetzt gibt es Bilder aus Immich an drei Stellen: im `/`-Menü (**Bild aus Immich**), beim **Titelbild** und beim
 **Symbol** einer Seite.
@@ -98,7 +99,7 @@ alle, die die Seite sehen, sehen auch das Bild.
 ### 3. Nextcloud verknüpfen und Dateien einfügen
 
 1. Öffne **Einstellungen → Verbundene Dienste → Nextcloud**.
-2. Trag die **Nextcloud-Adresse** ein.
+2. Klick auf **Verbinden**, trag die **Nextcloud-Adresse** ein und klick noch einmal auf **Verbinden**.
 3. Saga meldet „Nextcloud gefunden“. Klick auf **In Nextcloud anmelden**.
 4. In einem neuen Tab meldest du dich bei Nextcloud an und erlaubst den Zugriff. Saga bekommt dabei ein eigenes
    App-Passwort – dein echtes Passwort sieht Saga nie.
@@ -138,8 +139,8 @@ Inhalt mehr; Kopien bleiben.
 nur** – es schreibt nie etwas zu BookOrbit zurück.
 
 1. Öffne **Einstellungen → Verbundene Dienste → BookOrbit**.
-2. Trag die **BookOrbit-Adresse** (zum Beispiel `https://bookorbit.example`), deinen **Benutzernamen** und dein
-   **Passwort** ein und klick auf **Verbinden**, dann auf **Anmelden**. Saga meldet sich einmal an und merkt sich nur ein Sitzungs-Token
+2. Klick auf **Verbinden**, trag die **BookOrbit-Adresse** (zum Beispiel `https://bookorbit.example`), deinen
+   **Benutzernamen** und dein **Passwort** ein und klick auf **Anmelden**. Saga meldet sich einmal an und merkt sich nur ein Sitzungs-Token
    (verschlüsselt) – dein Passwort speichert es nicht.
 3. Saga zeigt das Etikett „Verbunden“ mit deinem Konto.
 

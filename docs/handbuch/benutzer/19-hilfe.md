@@ -67,11 +67,15 @@ Unter **Einstellungen → Mein Backup** richtest du deine eigene Sicherung ein.
 
 ![Einstellungen → Mein Backup: Abschnitte Status, Ziel, Verschlüsselung, Was gesichert wird und Zeitplan – noch nicht eingerichtet](../bilder/b19-02-mein-backup.png)
 
-Zuerst brauchst du ein **Ziel**, wohin die Backups gespeichert werden:
+Oben zeigt eine Statuskarte, wie weit du bist (zum Beispiel „0 von 3 Schritten“). Darunter stehen unter **Einrichten**
+drei Schritte: **Ziel verbinden**, **Schlüssel hinterlegen** und **Zeitplan wählen**.
 
-- **Eigene Nextcloud:** Adresse eintragen, auf **In Nextcloud anmelden** klicken, dort anmelden und den Zugriff
-  erlauben. Saga bekommt ein eigenes App-Passwort – dein Passwort sieht Saga nie.
-- **Anderer WebDAV-Speicher:** Adresse des Ordners, Benutzer und Passwort eintragen und **Verbinden**.
+Zuerst brauchst du ein **Ziel**, wohin die Backups gespeichert werden (Schritt 1):
+
+- **Eigene Nextcloud:** Adresse eintragen, **Verbinden** und dann **In Nextcloud anmelden** klicken, dort anmelden und
+  den Zugriff erlauben. Saga bekommt ein eigenes App-Passwort – dein Passwort sieht Saga nie.
+- **Anderer WebDAV-Speicher:** auf **Anderes WebDAV-Ziel mit Benutzer und Passwort** klicken, Adresse des Ordners,
+  Benutzer und Passwort eintragen und **Verbinden**.
 
 Mit **Verbindung prüfen** siehst du, ob alles klappt und wie viel Platz frei ist.
 
@@ -82,7 +86,7 @@ Mit **Verbindung prüfen** siehst du, ob alles klappt und wie viel Platz frei is
 
 Deine Backups werden verschlüsselt. Ohne Schlüssel sichert Saga nicht.
 
-1. Klick bei **Verschlüsselung** auf **Schlüsselpaar erzeugen**.
+1. Klick bei Schritt 2 **Schlüssel hinterlegen** auf **Schlüsselpaar erzeugen**.
 2. Saga zeigt einen **privaten Schlüssel** – nur dieses eine Mal. Saga speichert ihn nicht.
 3. Leg ihn sicher ab: **Als Datei herunterladen**, in deinen Passwort-Manager kopieren oder ausdrucken. Nicht auf dem
    Saga-Server!
@@ -91,26 +95,30 @@ Deine Backups werden verschlüsselt. Ohne Schlüssel sichert Saga nicht.
 > **Wichtig:** Ohne diesen privaten Schlüssel lassen sich deine Backups **nicht** wiederherstellen – auch nicht von
 > deinem Admin. Behandle ihn wie den Wiederherstellungsschlüssel deiner Chats.
 
-Kennst du dich aus, kannst du stattdessen einen **eigenen öffentlichen Schlüssel eintragen** (age oder SSH).
+Kennst du dich aus, kannst du stattdessen über **Eigenen öffentlichen Schlüssel eintragen …** einen eigenen Schlüssel
+(age oder SSH) hinzufügen.
 
 ### 4. Mein Backup: was und wann
 
 Unter **Was gesichert wird** stehen alle Bereiche, die dir gehören: Seiten und Unterseiten samt Datenbanken,
 Vorlagen, Archiv, Papierkorb, Versionen, eigene Dateien und Bilder, Kommentare, Aufgaben, Lesezeichen sowie Profil
-und Einstellungen. Du kannst jeden Bereich abschalten und einzelne Seiten mit **Ausschließen** weglassen.
+und Einstellungen. Du kannst jeden Bereich abschalten und unter **Seiten nicht sichern** einzelne Seiten mit **Ausschließen** weglassen.
+Schalter und Auswahl wirken sofort, ohne Speichern.
 
 **Nie** im Backup: Seiten anderer Personen (auch nicht „Mit mir geteilt“) und Chats. Chats gehören allen
 Beteiligten und lassen sich nur mit den Geräteschlüsseln lesen.
 
-Unter **Zeitplan und Aufbewahrung**:
+Bei Schritt 3 **Zeitplan wählen**:
 
 1. Wähl bei **Automatisch sichern**: aus, wöchentlich oder täglich.
 2. Stell **Uhrzeit** (und bei „wöchentlich“ den **Wochentag**) ein.
 3. Leg fest, wie viele **Backups behalten** werden. Ältere löscht Saga im Ziel.
-4. Klick auf **Speichern**.
 
-Mit **Jetzt sichern** startest du sofort ein Backup. Oben unter **Status** siehst du das letzte erfolgreiche Backup
-und den nächsten Lauf. Schlägt ein Backup fehl, sagt dir die Glocke Bescheid.
+Jede Einstellung wird sofort gespeichert; einen Knopf „Speichern“ gibt es hier nicht.
+
+Mit **Jetzt sichern** startest du sofort ein Backup. Unter **Status** siehst du das letzte erfolgreiche Backup, den
+nächsten Lauf und die letzten Läufe mit Etikett („ok“, „fehlgeschlagen“). Schlägt ein Backup fehl, sagt dir die Glocke
+Bescheid.
 
 ### 5. Ein Backup einspielen
 
@@ -140,11 +148,11 @@ unverändert. Verweise zwischen den Seiten, Datenbanken und Bilder zeigen danach
 **Anna richtet ihr eigenes Backup ein.** Anna möchte ihre Seiten zusätzlich in ihrer eigenen Nextcloud sichern.
 
 1. Sie öffnet **Einstellungen → Mein Backup**.
-2. Bei **Ziel** trägt sie die Adresse ihrer Nextcloud ein, meldet sich an und erlaubt den Zugriff.
-3. Bei **Verschlüsselung** klickt sie auf **Schlüsselpaar erzeugen**, lädt den privaten Schlüssel als Datei herunter
+2. Bei **Ziel verbinden** trägt sie die Adresse ihrer Nextcloud ein, meldet sich an und erlaubt den Zugriff.
+3. Bei **Schlüssel hinterlegen** klickt sie auf **Schlüsselpaar erzeugen**, lädt den privaten Schlüssel als Datei herunter
    und speichert ihn in ihrem Passwort-Manager.
 4. Sie bestätigt mit den letzten 6 Zeichen.
-5. Bei **Zeitplan** wählt sie **täglich, 02:00 Uhr** und **7 Backups behalten**.
+5. Bei **Zeitplan wählen** stellt sie **täglich, 02:00 Uhr** und **7 Backups behalten** ein.
 6. Mit **Jetzt sichern** macht sie gleich das erste Backup. Unter **Status** steht kurz darauf das Datum.
 
 ---
