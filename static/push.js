@@ -96,22 +96,39 @@
   }
   CAT.jobs = T('Mitteilungen von {name}', { name: T('Saga KI') });
   function when(ts) { return ts ? HK.relTime(ts - Date.now() / 1000) : ''; }
-  function row(label, input) {
-    var r = el('label', 'lv-set-row'); r.appendChild(el('span', 'lv-set-t', label)); r.appendChild(input); return r;
+  var sw = HK.sp.sw;
+  function stat(box, txt, cls) { box.textContent = txt || ''; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.dataset.m ? ' sp-card-m' : ''); }
+  function msg() { var m = el('div', 'hk-status sp-card-m'); m.dataset.m = '1'; m.setAttribute('role', 'status'); return m; }
+  // "Name: Erklaerung" bzw. "Name (Erklaerung)" aus den vorhandenen Texten in Name und Satz teilen (alle Sprachen, nichts doppelt uebersetzt)
+  function split(t) {
+    var m = /^([^:(]+?):\s+(.+)$/.exec(t) || /^(.+?)\s+\((.+)\)$/.exec(t);
+    return m ? [m[1], m[2].charAt(0).toUpperCase() + m[2].slice(1) + (/[.!?…]$/.test(m[2]) ? '' : '.')] : [t, ''];
   }
-  function sw(on) { var i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!on; return i; }
-  function stat(box, txt, cls) { box.textContent = txt || ''; box.className = 'hk-status' + (cls ? ' ' + cls : ''); }
+  function head(card, title, sub) {
+    var h = el('div', 'sp-card-hd'); h.appendChild(el('h5', 'sp-card-t', title)); if (sub) h.appendChild(el('p', 'sp-sub', sub)); card.appendChild(h);
+  }
 
   // =========================================================================================================
-  // Einstellungen -> "Mitteilungen"
+  // Einstellungen -> "Mitteilungen" (3681 nach W1): Wohin? Worueber? Wann? Von Saga? und Erreichbarkeit. Schalter und
+  // Auswahlen speichern sofort (PUT /api/push/settings fuehrt Teilobjekte zusammen, jedes Feld schickt nur sich selbst).
   // =========================================================================================================
   function section(body) {
     var sec = el('section', 'hk-set hk-set-push'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Mitteilungen')));
-    sec.appendChild(el('p', 'hk-hint', T('Mitteilungen aufs Handy oder den Computer – auch wenn Saga geschlossen ist. Inhalte von Seiten, Kommentaren und Chats werden nie mitgeschickt.')));
-    var box = el('div', 'ps-box'); sec.appendChild(box);
+    sec.appendChild(el('p', 'hk-hint sp-lead', T('Mitteilungen aufs Handy oder den Computer – auch wenn Saga geschlossen ist. Inhalte von Seiten, Kommentaren und Chats werden nie mitgeschickt.')));
+    // Gruppen in fester Reihenfolge anlegen; der Inhalt kommt nach dem Laden (anderes Skript: live.js, settings.js)
+    function grp(cls, title, sub) {
+      var g = el('div', 'sp-group ' + cls); g.appendChild(el('h4', null, title)); g.appendChild(el('p', 'sp-sub', sub)); return g;
+    }
+    var gWohin = grp('ps-g-wohin', T('Wohin?'), T('Geräte, die Mitteilungen bekommen.')), gWo = grp('ps-g-worueber', T('Worüber?'), T('Wofür Saga dir eine Mitteilung schickt.')),
+        gWann = grp('ps-g-wann', T('Wann?'), T('Wann Saga dich nicht stört.')), gSaga = el('div', 'ps-g-saga');
+    gSaga.hidden = true;
+    var gHost = el('div', 'ps-g-host'), gCats = el('div', 'ps-g-cats'), gBell = el('div', 'ps-g-bell'), gQuiet = el('div', 'ps-g-quiet'), gDigest = el('div', 'ps-g-digest');
+    gWohin.appendChild(gHost); gWo.appendChild(gCats); gWo.appendChild(gBell); gWann.appendChild(gQuiet); gWann.appendChild(gDigest);
+    [gWohin, gWo, gWann, gSaga].forEach(function (g) { sec.appendChild(g); });
+    var box = gHost;
     var S = null;
-    // 2.6 (2029-5): "Erreichbarkeit" (eigener Status) unter den Ruhezeiten - auch, wenn Mitteilungen abgeschaltet sind
+    // 2.6 (2029-5): "Erreichbarkeit" (eigener Status) - auch, wenn Mitteilungen abgeschaltet sind
     // (erst nach den Mitteilungen gezeichnet - sonst springt der Bereich beim Laden nach unten)
     var rbox = el('div', 'ps-box us-reach-box'), reachOn = false; sec.appendChild(rbox);
     function reachGo() {
@@ -130,87 +147,91 @@
     }
 
     function draw() {
-      box.textContent = '';
+      box.textContent = ''; gCats.textContent = ''; gQuiet.textContent = '';
       if (!S.server.enabled) { box.appendChild(el('p', 'hk-hint', T('Mitteilungen sind auf diesem Server abgeschaltet.'))); return; }
-      browserCard();
-      devicesCard();
-      if (S.server.ntfy) ntfyCard();
-      prefsCard();
+      var card = el('div', 'sp-card'); box.appendChild(card);
+      var st = msg();
+      browserRow(card, st);
+      devicesRows(card, st);
+      card.appendChild(st);
+      footer(card);
+      prefsCards();
     }
 
     // --- Dieser Browser ---------------------------------------------------------------------------------
-    function browserCard() {
-      var c = el('div', 'ps-card'); box.appendChild(c);
-      c.appendChild(el('h4', null, T('Dieser Browser')));
-      var line = el('p', 'hk-hint'), bar = el('div', 'hk-actions'), st = el('div', 'hk-status'); st.setAttribute('role', 'status');
-      c.appendChild(line); c.appendChild(bar); c.appendChild(st);
-      if (!S.server.webpush) { line.textContent = T('Browser-Mitteilungen sind auf diesem Server abgeschaltet.'); return; }
-      if (inHost()) { line.textContent = T('In der Saga-App kommen Mitteilungen über die App selbst (siehe Geräte unten).'); return; }
-      if (iosNoPwa()) { line.textContent = T('Auf iPhone und iPad: Saga zuerst zum Home-Bildschirm hinzufügen (Teilen → „Zum Home-Bildschirm“), dann dort öffnen und hier einschalten.'); return; }
-      if (!supported()) { line.textContent = T('Dieser Browser kann keine Mitteilungen empfangen (oder Saga läuft nicht über https).'); return; }
+    function browserRow(card, st) {
+      var tag = HK.sp.tag('off', T('Aus')), nm = el('span'); nm.appendChild(el('span', null, T('Dieser Browser'))); nm.appendChild(document.createTextNode(' ')); nm.appendChild(tag);
+      var ctl = el('span', 'sp-row-c');
+      var row = HK.sp.row(nm, '', ctl, { cls: 'ps-browser' }), line = row.querySelector('.sp-row-d'); card.appendChild(row);
+      function off(txt, kind, label) { line.textContent = txt; tag.className = 'sp-tag sp-tag-' + (kind || 'off'); tag.textContent = label || T('Nicht möglich'); ctl.remove(); }
+      if (!S.server.webpush) return off(T('Browser-Mitteilungen sind auf diesem Server abgeschaltet.'));
+      if (inHost()) return off(T('In der Saga-App kommen Mitteilungen über die App selbst (siehe Geräte unten).'));
+      if (iosNoPwa()) return off(T('Auf iPhone und iPad: Saga zuerst zum Home-Bildschirm hinzufügen (Teilen → „Zum Home-Bildschirm“), dann dort öffnen und hier einschalten.'));
+      if (!supported()) return off(T('Dieser Browser kann keine Mitteilungen empfangen (oder Saga läuft nicht über https).'));
       current().then(function (s) {
         var mine = s && S.devices.some(function (d) { return d.type === 'webpush' && String(d.id) === ls('hk-push-id'); });
         var on = !!(s && mine && Notification.permission === 'granted');
-        if (Notification.permission === 'denied') line.textContent = T('Mitteilungen sind für Saga im Browser blockiert – in den Website-Einstellungen erlauben.');
-        else line.textContent = on ? T('✓ Eingeschaltet – dieser Browser bekommt Mitteilungen.') : T('Ausgeschaltet.');
+        if (Notification.permission === 'denied') return off(T('Mitteilungen sind für Saga im Browser blockiert – in den Website-Einstellungen erlauben.'), 'bad', T('Blockiert'));
+        line.textContent = on ? T('✓ Eingeschaltet – dieser Browser bekommt Mitteilungen.') : T('Ausgeschaltet.');
+        tag.className = 'sp-tag sp-tag-' + (on ? 'ok' : 'off'); tag.textContent = on ? T('An') : T('Aus');
         var go = el('button', 'btn' + (on ? '' : ' btn-primary'), on ? T('Ausschalten') : T('In diesem Browser einschalten')); go.type = 'button';
-        if (Notification.permission === 'denied') { bar.remove(); return; }    // blockiert: nur der Hinweis (Knopf haette keine Wirkung)
-        bar.appendChild(go);
+        var d = on && S.devices.filter(function (x) { return x.type === 'webpush' && String(x.id) === ls('hk-push-id'); })[0];
+        if (d) ctl.appendChild(testBtn(d, st));
+        ctl.appendChild(go);
         go.addEventListener('click', function () {
           go.disabled = true; stat(st, T('Einen Moment …'));
-          (on ? disable() : enable(S.server.vapid_public).then(function (d) { ls('hk-push-id', String(d.id)); }))
+          (on ? disable() : enable(S.server.vapid_public).then(function (d2) { ls('hk-push-id', String(d2.id)); }))
             .then(function () { stat(st, ''); return load(); })
             .catch(function (err) { stat(st, err.message || String(err), 'err'); go.disabled = false; });
         });
       });
     }
+    function testBtn(d, st) {
+      var test = el('button', 'btn', T('Test')); test.type = 'button'; test.title = T('Testmitteilung an dieses Gerät senden');
+      test.addEventListener('click', function () {
+        test.disabled = true; stat(st, T('Sende …'));
+        api('POST', '/api/push/subscriptions/' + d.id + '/test').then(function (x) {
+          stat(st, x.ok ? T('✓ Zugestellt') : T('Nicht zugestellt: {err}', { err: x.error || x.result }), x.ok ? 'ok' : 'err');
+        }).catch(function (err) { stat(st, err.message, 'err'); }).then(function () { setTimeout(function () { test.disabled = false; }, 5000); });
+      });
+      return test;
+    }
 
-    // --- Geraete (alle Abos des Kontos) --------------------------------------------------------------------
-    function devicesCard() {
-      var c = el('div', 'ps-card'); box.appendChild(c);
-      c.appendChild(el('h4', null, T('Geräte')));
-      var list = el('div', 'hk-tok-list'); c.appendChild(list);
-      if (!S.devices.length) list.appendChild(el('p', 'hk-hint', T('Noch kein Gerät. Schalte Mitteilungen in diesem Browser ein, trage ntfy ein oder melde eine App an.')));
+    // --- Geraete (alle Abos des Kontos; dieser Browser steht oben in seiner eigenen Zeile) ------------------------
+    function devicesRows(card, st) {
       S.devices.forEach(function (d) {
-        var r = el('div', 'hk-tok ps-dev'), info = el('div', 'hk-hint');
-        var top = el('div', 'ps-dev-name', (ICON[d.type] || '🔔') + ' ' + (d.name || TYPE[d.type] || d.type));
-        if (d.type === 'webpush' && String(d.id) === ls('hk-push-id')) top.appendChild(el('span', 'ps-tag', T('dieser Browser')));
-        if (d.this_device) top.appendChild(el('span', 'ps-tag', T('dieses Gerät')));
-        info.appendChild(top);
-        var sub = (TYPE[d.type] || d.type) + ' · ' + d.where;
+        var mineB = d.type === 'webpush' && String(d.id) === ls('hk-push-id');
+        if (mineB) return;
+        var nm = el('span'); nm.appendChild(el('span', null, (ICON[d.type] || '🔔') + ' ' + (d.name || TYPE[d.type] || d.type))); nm.appendChild(document.createTextNode(' '));
+        nm.appendChild(d.last_error ? HK.sp.tag('bad', T('Fehler')) : HK.sp.tag('ok', T('An')));
+        if (d.this_device) { nm.appendChild(document.createTextNode(' ')); nm.appendChild(HK.sp.tag('off', T('dieses Gerät'))); }
+        var info = el('span', 'ps-dev'), sub = (TYPE[d.type] || d.type) + ' · ' + d.where;
         if (!d.encrypted) sub += ' · ' + T('ohne Namen (Server sieht den Text)');
-        info.appendChild(el('div', 'ps-dev-sub', sub));
+        info.appendChild(el('span', 'ps-dev-sub', sub));
         var last = d.last_error ? T('Letzter Fehler: {err}', { err: d.last_error }) : d.last_ok ? T('Zuletzt zugestellt {when}', { when: when(d.last_ok) }) : T('Noch nichts zugestellt');
-        info.appendChild(el('div', 'ps-dev-sub' + (d.last_error ? ' err' : ''), last));
-        if (d.type === 'apns' && !S.server.apns) info.appendChild(el('div', 'ps-dev-sub err', T('Mitteilungen an die Apple-App sind auf diesem Server noch nicht eingerichtet (Admin-Bereich).')));
-        r.appendChild(info);
-        var st = el('span', 'hk-status'); st.setAttribute('role', 'status');
-        var test = el('button', 'btn', T('Test')); test.type = 'button'; test.title = T('Testmitteilung an dieses Gerät senden');
-        var del = el('button', 'btn', T('Entfernen')); del.type = 'button';
-        test.addEventListener('click', function () {
-          test.disabled = true; stat(st, T('Sende …'));
-          api('POST', '/api/push/subscriptions/' + d.id + '/test').then(function (x) {
-            stat(st, x.ok ? T('✓ Zugestellt') : T('Nicht zugestellt: {err}', { err: x.error || x.result }), x.ok ? 'ok' : 'err');
-          }).catch(function (err) { stat(st, err.message, 'err'); }).then(function () { setTimeout(function () { test.disabled = false; }, 5000); });
-        });
+        info.appendChild(el('span', 'ps-dev-sub' + (d.last_error ? ' err' : ''), last));
+        if (d.type === 'apns' && !S.server.apns) info.appendChild(el('span', 'ps-dev-sub err', T('Mitteilungen an die Apple-App sind auf diesem Server noch nicht eingerichtet (Admin-Bereich).')));
+        var del = el('button', 'btn btn-danger', T('Entfernen')); del.type = 'button';
         del.addEventListener('click', function () {
           HK.ask({ title: T('Gerät entfernen?'), ok: T('Entfernen'), text: T('„{name}“ bekommt dann keine Mitteilungen mehr.', { name: d.name || TYPE[d.type] }) })
             .then(function (yes) {
               if (!yes) return;
-              var mineBrowser = d.type === 'webpush' && String(d.id) === ls('hk-push-id');
-              (mineBrowser ? disable() : api('DELETE', '/api/push/subscriptions/' + d.id)).then(load).catch(function (err) { stat(st, err.message, 'err'); });
+              api('DELETE', '/api/push/subscriptions/' + d.id).then(load).catch(function (err) { stat(st, err.message, 'err'); });
             });
         });
-        r.appendChild(test); r.appendChild(del); r.appendChild(st);
-        list.appendChild(r);
+        card.appendChild(HK.sp.row(nm, info, [testBtn(d, st), del], { cls: 'ps-devrow' }));
       });
-      if (!S.server.apns) c.appendChild(el('p', 'hk-hint', T('Apps: Android und Linux nutzen ntfy/UnifiedPush; Mitteilungen an die iOS-/macOS-App richtet der Admin ein.')));
     }
 
-    // --- ntfy / UnifiedPush von Hand ------------------------------------------------------------------------
-    function ntfyCard() {
-      var c = el('details', 'hk-more ps-card'); box.appendChild(c);
-      c.appendChild(el('summary', null, T('ntfy hinzufügen')));
+    // --- ntfy / UnifiedPush von Hand (Fusszeile der Karte "Wohin?") -----------------------------------------
+    function footer(card) {
+      if (S.server.apns && !S.server.ntfy) return;
+      var f = el('div', 'sp-card-f'); card.appendChild(f);
+      if (!S.server.apns) f.appendChild(el('span', 'sp-card-fh', T('Apps: Android und Linux nutzen ntfy/UnifiedPush; Mitteilungen an die iOS-/macOS-App richtet der Admin ein.')));
+      else f.appendChild(el('span', 'sp-card-fh'));
+      if (!S.server.ntfy) return;
+      var tg = el('button', 'btn', T('ntfy hinzufügen')); tg.type = 'button'; tg.setAttribute('aria-expanded', 'false'); f.appendChild(tg);
+      var c = el('div', 'sp-setup ps-ntfy'); c.hidden = true; card.appendChild(c);
       c.appendChild(el('p', 'hk-hint', T('Mit der App ntfy (Android, iPhone, Linux) ein Topic mit schwer zu erratendem Namen abonnieren und dessen Adresse hier eintragen. Über ntfy gehen nie Namen – nur „Neue Nachricht“, „Neuer Kommentar“ usw.')));
       var url = el('input', 'hk-in'); url.type = 'url'; url.placeholder = 'https://ntfy.sh/' + T('geheimes-topic'); url.maxLength = 500;
       var tok = el('input', 'hk-in'); tok.type = 'password'; tok.autocomplete = 'off'; tok.placeholder = T('nur bei geschütztem Topic'); tok.maxLength = 200;
@@ -218,6 +239,7 @@
       c.appendChild(field(T('Topic-Adresse'), url)); c.appendChild(field(T('Zugangstoken (optional)'), tok)); c.appendChild(field(T('Name'), nm));
       var bar = el('div', 'hk-actions'), add = el('button', 'btn btn-primary', T('Hinzufügen')); add.type = 'button'; bar.appendChild(add); c.appendChild(bar);
       var st = el('div', 'hk-status'); st.setAttribute('role', 'status'); c.appendChild(st);
+      tg.addEventListener('click', function () { c.hidden = !c.hidden; tg.setAttribute('aria-expanded', c.hidden ? 'false' : 'true'); if (!c.hidden) url.focus(); });
       add.addEventListener('click', function () {
         add.disabled = true; stat(st, T('Prüfe …'));
         api('POST', '/api/push/subscriptions', { type: 'ntfy', url: url.value.trim(), token: tok.value.trim(), name: nm.value.trim() || 'ntfy' })
@@ -227,34 +249,35 @@
     }
     function field(label, input) { var l = el('label', 'hk-field'); l.appendChild(el('span', null, label)); l.appendChild(input); return l; }
 
-    // --- Worueber, Namen, Ruhezeiten ------------------------------------------------------------------------
-    function prefsCard() {
-      var c = el('div', 'ps-card'); box.appendChild(c);
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status');
-      c.appendChild(el('h4', null, T('Worüber?')));
-      var list = el('div', 'lv-set-list'); c.appendChild(list);
+    // --- Worueber (Arten, Namen) und Wann (Ruhezeiten) -----------------------------------------------------
+    function prefsCards() {
+      var c = el('div', 'sp-card'), st = msg(); gCats.appendChild(c);
       S.categories.forEach(function (k) {
-        var s = sw(S.settings.cats[k]), r = row(CAT[k] || k, s); list.appendChild(r);
-        if (k === 'jobs') { s.id = 'ps-cat-jobs'; jobsLabel(r.querySelector('.lv-set-t')); }   // 2270: "Mitteilungen von {Persona}" 
+        if (k === 'jobs' && document.getElementById('hk-saga-njobs')) return;   // steht unter "Von Saga?" (settings.js, ein Schalter fuer dasselbe Feld)
+        var s = sw(S.settings.cats[k]), sp = split(CAT[k] || k), r = HK.sp.row(sp[0], sp[1], s, { label: true });
+        c.appendChild(r);
+        if (k === 'jobs') { s.id = 'ps-cat-jobs'; jobsLabel(r.querySelector('.sp-row-n')); }   // 2270: "Mitteilungen von {Persona}"
         s.addEventListener('change', function () { var b = { cats: {} }; b.cats[k] = s.checked; save(b, st).catch(function () { s.checked = !s.checked; }); });
       });
-      var nl = el('div', 'lv-set-list ps-gap'); c.appendChild(nl);
-      var ns = sw(S.settings.names); nl.appendChild(row(T('Namen zeigen (z. B. „Jonas hat eine Seite mit dir geteilt“)'), ns));
+      var ns = sw(S.settings.names), nt = split(T('Namen zeigen (z. B. „Jonas hat eine Seite mit dir geteilt“)'));
+      c.appendChild(HK.sp.row(nt[0], nt[1], ns, { label: true }));
       ns.addEventListener('change', function () { save({ names: ns.checked }, st).catch(function () { ns.checked = !ns.checked; }); });
-      c.appendChild(el('h4', null, T('Ruhezeiten')));
-      var q = S.settings.quiet, ql = el('div', 'lv-set-list'); c.appendChild(ql);
-      var qs = sw(q.on); ql.appendChild(row(T('In dieser Zeit keine Mitteilungen (die Glocke in Saga zeigt alles)'), qs));
-      var times = el('div', 'hk-actions ps-quiet'), from = el('input', 'hk-in'), to = el('input', 'hk-in');
+      c.appendChild(st);
+
+      // Wann: Ruhezeiten (Schalter und Uhrzeiten speichern beim Umschalten bzw. Verlassen des Feldes, der Server fuehrt Teilobjekte zusammen)
+      var qc = el('div', 'sp-card'); gQuiet.appendChild(qc);
+      var q = S.settings.quiet, qst = msg(), qt = split(T('In dieser Zeit keine Mitteilungen (die Glocke in Saga zeigt alles)'));
+      var qs = sw(q.on); qc.appendChild(HK.sp.row(T('Ruhezeiten'), qt[1] ? qt[0] + '. ' + qt[1] : qt[0], qs, { label: true }));
+      var from = el('input', 'hk-in'), to = el('input', 'hk-in');
       from.type = to.type = 'time'; from.value = q.from; to.value = q.to;
       from.setAttribute('aria-label', T('Ruhezeit von')); to.setAttribute('aria-label', T('Ruhezeit bis'));
-      times.appendChild(el('span', null, T('von'))); times.appendChild(from); times.appendChild(el('span', null, T('bis'))); times.appendChild(to);
-      times.hidden = !q.on; c.appendChild(times);
+      var times = HK.sp.row(T('Zeitraum'), null, [el('span', 'sp-row-v', T('von')), from, el('span', 'sp-row-v', T('bis')), to], { cls: 'ps-quiet' });
+      times.hidden = !q.on; qc.appendChild(times); qc.appendChild(qst);
       var tz = '';
       try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { tz = ''; }
-      function saveQuiet() { save({ quiet: { on: qs.checked, from: from.value || '22:00', to: to.value || '07:00', tz: tz } }, st).catch(function () {}); }
+      function saveQuiet() { save({ quiet: { on: qs.checked, from: from.value || '22:00', to: to.value || '07:00', tz: tz } }, qst).catch(function () {}); }
       qs.addEventListener('change', function () { times.hidden = !qs.checked; saveQuiet(); });
       from.addEventListener('change', saveQuiet); to.addEventListener('change', saveQuiet);
-      c.appendChild(st);
     }
     load();
   }
@@ -297,27 +320,23 @@
   }
   function reachCard(rbox) {
     var U = HK.userStatus, last = '';
-    var c = el('div', 'ps-card us-reach'); c.id = 'us-reach'; rbox.appendChild(c);
+    var c = el('div', 'sp-group us-reach'); c.id = 'us-reach'; rbox.appendChild(c);
     function key(v) { return JSON.stringify([v.prefs, v.exceptions]); }
     function draw() {
       var v = U.view(); if (!v) return;
       last = key(v);
       c.textContent = '';
       c.appendChild(el('h4', null, T('Erreichbarkeit')));
-      c.appendChild(el('p', 'hk-hint', T('Wie dich andere erreichen, während du „Beschäftigt“ oder „Nicht stören“ eingestellt hast, in Ruhezeiten und während du telefonierst. Deinen Status setzt du über das Benutzermenü.')));
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status');
+      c.appendChild(el('p', 'sp-sub', T('Wie dich andere erreichen, während du „Beschäftigt“ oder „Nicht stören“ eingestellt hast, in Ruhezeiten und während du telefonierst. Deinen Status setzt du über das Benutzermenü.')));
+      var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
       var P = v.prefs || {}, L = v.limits || {}, rs = L.repeat_s || [30, 3600];
       function now(k) { var x = U.view(); return x && x.prefs && k in x.prefs ? x.prefs[k] : P[k]; }   // gespeicherter Stand
       function save(b, undo) {
-        st.textContent = ''; st.className = 'hk-status';
-        return U.prefs(b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok'; })
-          .catch(function (err) { st.textContent = err.message; st.className = 'hk-status err'; if (undo) undo(); });
+        st.textContent = ''; st.className = 'hk-status sp-card-m';
+        return U.prefs(b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok sp-card-m'; })
+          .catch(function (err) { st.textContent = err.message; st.className = 'hk-status err sp-card-m'; if (undo) undo(); });
       }
-      function rrow(label, hint, input) {
-        var r = el('label', 'lv-set-row us-row'), t = el('span', 'lv-set-t');
-        t.appendChild(el('span', 'us-row-t', label)); if (hint) t.appendChild(el('span', 'us-row-h', hint));
-        r.appendChild(t); r.appendChild(input); return r;
-      }
+      function rrow(label, hint, input) { return HK.sp.row(label, hint, input, { label: true, cls: 'us-row' }); }
       function swr(k, label, hint) {
         var i = sw(P[k]); i.dataset.k = k;
         i.addEventListener('change', function () { var b = {}; b[k] = i.checked; save(b, function () { i.checked = !!now(k); }); });
@@ -330,32 +349,34 @@
         s.addEventListener('change', function () { var b = {}; b[k] = s.value; save(b, function () { s.value = now(k); }); });
         return rrow(label, hint, s);
       }
-      var l1 = el('div', 'lv-set-list'); c.appendChild(l1);
-      l1.appendChild(swr('quiet_dnd', T('Ruhezeiten zählen als „Nicht stören“'), T('In den Ruhezeiten der Mitteilungen gilt dasselbe wie bei „Nicht stören“: Ausnahmen und wiederholte Anrufe kommen durch.')));
-      l1.appendChild(swr('quiet_digest', T('Sammelmeldung auch nach Ruhezeiten'), T('Nach „Nicht stören“ kommt eine Meldung mit der Zahl verpasster Nachrichten und Anrufe – mit diesem Schalter auch am Ende einer Ruhezeit.')));
-      l1.appendChild(swr('mention_break', T('Erwähnungen kommen durch'), T('Wer dich in einem Chat oder auf einer Seite erwähnt, erreicht dich auch bei „Nicht stören“.')));
-      var l2 = el('div', 'lv-set-list ps-gap'); c.appendChild(l2);
-      l2.appendChild(sel('in_call', T('Anrufe, während du telefonierst'), T('Anklopfen: ein Hinweis im laufenden Gespräch, ohne Klingeln.'),
+      var c1 = el('div', 'sp-card'); c.appendChild(c1);
+      c1.appendChild(swr('quiet_dnd', T('Ruhezeiten zählen als „Nicht stören“'), T('In den Ruhezeiten der Mitteilungen gilt dasselbe wie bei „Nicht stören“: Ausnahmen und wiederholte Anrufe kommen durch.')));
+      c1.appendChild(swr('quiet_digest', T('Sammelmeldung auch nach Ruhezeiten'), T('Nach „Nicht stören“ kommt eine Meldung mit der Zahl verpasster Nachrichten und Anrufe – mit diesem Schalter auch am Ende einer Ruhezeit.')));
+      c1.appendChild(swr('mention_break', T('Erwähnungen kommen durch'), T('Wer dich in einem Chat oder auf einer Seite erwähnt, erreicht dich auch bei „Nicht stören“.')));
+      var c2 = el('div', 'sp-card'); c.appendChild(c2);
+      c2.appendChild(sel('in_call', T('Anrufe, während du telefonierst'), T('Anklopfen: ein Hinweis im laufenden Gespräch, ohne Klingeln.'),
         [['knock', T('Anklopfen lassen')], ['busy', T('Besetzt melden')]]));
-      l2.appendChild(swr('show_call', T('Andere sehen „Im Anruf“'), T('Nur Chat-Partner, und nur, wenn ihr beide den Online-Status zeigt.')));
-      l2.appendChild(sel('busy', T('Bei „Beschäftigt“'), T('„Beschäftigt“ zeigt anderen, dass du gerade wenig Zeit hast.'),
+      c2.appendChild(swr('show_call', T('Andere sehen „Im Anruf“'), T('Nur Chat-Partner, und nur, wenn ihr beide den Online-Status zeigt.')));
+      c2.appendChild(sel('busy', T('Bei „Beschäftigt“'), T('„Beschäftigt“ zeigt anderen, dass du gerade wenig Zeit hast.'),
         [['show', T('Mitteilungen wie sonst')], ['silent', T('Mitteilungen ohne Ton')]]));
-      // Wiederholungsanruf: Schalter + Sekunden in den Grenzen des Servers
+      // Wiederholungsanruf: Schalter + Sekunden in den Grenzen des Servers (Zahlfeld speichert beim Verlassen, nur dieses Feld)
       var rp = sw(P.repeat), sec = el('input', 'hk-in us-repeat-s'); sec.type = 'number'; sec.min = rs[0]; sec.max = rs[1]; sec.step = 1;
       sec.value = P.repeat_s; sec.disabled = !P.repeat; sec.setAttribute('aria-label', T('Zeitraum für wiederholte Anrufe in Sekunden'));
       var rr = rrow(T('Wiederholte Anrufe kommen durch'), T('Ruft dieselbe Person innerhalb von {n} Sekunden noch einmal an, klingelt es trotz „Nicht stören“.', { n: P.repeat_s }), rp);
-      rr.classList.add('us-repeat'); l2.appendChild(rr);
-      var secRow = el('div', 'lv-set-row us-row us-repeat-row'); var sl = el('label', 'lv-set-t', T('Zeitraum in Sekunden ({min}–{max})', { min: rs[0], max: rs[1] }));
-      sl.htmlFor = sec.id = 'us-repeat-s'; secRow.appendChild(sl); secRow.appendChild(sec); l2.appendChild(secRow);
+      rr.classList.add('us-repeat'); c2.appendChild(rr);
+      sec.id = 'us-repeat-s';
+      var secRow = HK.sp.row(T('Zeitraum in Sekunden ({min}–{max})', { min: rs[0], max: rs[1] }), null, sec, { label: true, cls: 'us-row us-repeat-row' });
+      c2.appendChild(secRow);
       rp.dataset.k = 'repeat';
       rp.addEventListener('change', function () { sec.disabled = !rp.checked; save({ repeat: rp.checked }, function () { rp.checked = !!now('repeat'); sec.disabled = !rp.checked; }); });
       sec.addEventListener('change', function () {
         var n = Math.round(Number(sec.value));
-        if (!isFinite(n) || n < rs[0] || n > rs[1]) { st.textContent = T('Bitte eine Zahl von {min} bis {max} eingeben.', { min: rs[0], max: rs[1] }); st.className = 'hk-status err'; sec.value = now('repeat_s'); return; }
+        if (!isFinite(n) || n < rs[0] || n > rs[1]) { st.textContent = T('Bitte eine Zahl von {min} bis {max} eingeben.', { min: rs[0], max: rs[1] }); st.className = 'hk-status err sp-card-m'; sec.value = now('repeat_s'); return; }
         save({ repeat_s: n }, function () { sec.value = now('repeat_s'); });
       });
-      excCard(c, v, save);
-      c.appendChild(st);
+      c2.appendChild(st);
+      var c3 = el('div', 'sp-card'); c.appendChild(c3);
+      excCard(c3, v, save);
     }
     var off = U.on(function (v) {                    // anderes Geraet/Tab: neu zeichnen, solange hier nichts bearbeitet wird
       if (!c.isConnected) { off(); return; }
@@ -367,6 +388,7 @@
   // Ausnahmen: Personen (Handle bzw. Suche wie beim Teilen) und eigene Gruppen - kommen durch "Nicht stoeren" und Ruhezeiten
   function excCard(c, v, save) {
     var max = (v.limits && v.limits.exceptions) || 100, list = (v.exceptions || []).slice();
+    var card = c; c = el('div', 'sp-pad'); card.appendChild(c);
     c.appendChild(el('h5', 'us-exc-h', T('Ausnahmen')));
     c.appendChild(el('p', 'hk-hint', T('Diese Personen und Gruppen erreichen dich auch bei „Nicht stören“ und in Ruhezeiten – mit Anrufen und Mitteilungen.')));
     var ul = el('ul', 'us-exc'); ul.setAttribute('aria-label', T('Ausnahmen')); c.appendChild(ul);

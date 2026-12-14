@@ -162,17 +162,27 @@ function macInit() {
   }
   async function openSet(pg) {
     await pg.goto(BASE + '/');
-    await pg.evaluate(() => HKSettings.open('saga'));
+    await pg.evaluate(() => HKSettings.open('push'));   // 3681: der Block „Von Marin?“ liegt jetzt in Mitteilungen
     return until(() => pg.evaluate(() => { const b = document.getElementById('hk-saga-notify'); return b && !b.hidden && b.getClientRects().length > 0; }), 8000);
   }
   await simQuiet(p);
-  ok('Einstellungen › Saga: Block „Mitteilungen“ sichtbar', await openSet(p));
+  ok('Einstellungen › Mitteilungen: Block „Mitteilungen“ sichtbar', await openSet(p));
   const S1 = await p.evaluate(() => { const b = document.getElementById('hk-saga-notify'), sel = document.getElementById('hk-saga-ncontent');
-    return { h: b.querySelector('h4').textContent, sec: !!b.closest('.hk-set-saga'), sel: sel && sel.value, opts: sel ? [...sel.options].map((o) => o.textContent) : [],
-      lab: sel && sel.closest('label').querySelector('span').textContent, jobs: !!document.getElementById('hk-saga-njobs'),
-      jl: document.getElementById('hk-saga-njobs') ? document.getElementById('hk-saga-njobs').closest('label').textContent : '',
+    return { h: b.querySelector('h4').textContent, sec: !!b.closest('.hk-set-push'), sel: sel && sel.value, opts: sel ? [...sel.options].map((o) => o.textContent) : [],
+      lab: sel && sel.closest('.sp-row').querySelector('.sp-row-n').textContent, jobs: !!document.getElementById('hk-saga-njobs'),
+      jl: document.getElementById('hk-saga-njobs') ? document.getElementById('hk-saga-njobs').closest('.sp-row').querySelector('.sp-row-n').textContent : '',
       q: (document.getElementById('hk-saga-nquiet') || {}).textContent || '', hint: (b.querySelector('.hk-hint') || {}).textContent }; });
-  ok('Block im Abschnitt „Saga“, Überschrift „Mitteilungen“', S1.sec && S1.h === 'Mitteilungen', S1);
+  // 3681: Hinweis mit Knopf an der alten Stelle (Assistentin) und Suche findet den Eintrag unter Mitteilungen
+  await p.evaluate(() => HKSettings.open('saga')); await p.waitForTimeout(700);
+  ok(await p.evaluate(() => { const g = document.querySelector('.hk-set-saga .sg-notify-ptr'); return !!g && /unter Mitteilungen ein/.test(g.textContent) && !!g.querySelector('button'); }), 'Assistentin: Hinweis „unter Mitteilungen ein“ mit Knopf an der alten Stelle');
+  await p.click('.hk-set-saga .sg-notify-ptr button'); await p.waitForTimeout(600);
+  ok(await p.evaluate(() => !document.getElementById('hk-pane-push').hidden && location.search === '?settings=push'), 'Assistentin: Knopf öffnet Mitteilungen');
+  await p.keyboard.press('/'); await p.keyboard.type('Ruhe bis'); await p.waitForTimeout(500);
+  const hit = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit-t')].map(x => x.textContent));
+  ok(hit.some(t => /Ruhe/.test(t)), 'Suche: „Ruhe bis“ findet den Eintrag unter Mitteilungen', hit);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  await openSet(p);
+  ok('Block in Mitteilungen, Gruppe „Von Marin?“', S1.sec && S1.h === 'Von Marin?', S1);
   ok('„Inhalt in Mitteilungen“: Wenn entsperrt / Nie, Standard „Wenn entsperrt“', S1.lab === 'Inhalt in Mitteilungen' && S1.opts.join('|') === 'Wenn entsperrt|Nie' && S1.sel === 'unlocked', S1);
   ok('Hinweis nennt „In Saga ansehen“ und Marin', /In Saga ansehen/.test(S1.hint) && /Marin/.test(S1.hint), S1.hint);
   const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' }).format(new Date(quietAt * 1000));
@@ -208,9 +218,8 @@ function macInit() {
   ok('Fokus nach „Wieder an“ auf der Auswahl (nicht auf <body>)', await p.evaluate(() => document.activeElement && document.activeElement.id === 'hk-saga-ncontent'));
   // Bereich „Mitteilungen“: Bezeichnung des Bereichs jobs
   if (hasCat) {
-    await p.evaluate(() => HKSettings.open('push'));
-    const lab = await until(() => p.evaluate(() => { const s = document.getElementById('ps-cat-jobs'); return s && s.closest('label').textContent; }));
-    ok('Mitteilungen › Worüber: „Mitteilungen von Marin“', lab === 'Mitteilungen von Marin', lab);
+    // 3681: kein zweiter Schalter fuer den Bereich jobs in „Worüber?“ - er steht nur in „Von Marin?“
+    ok('Mitteilungen › Worüber: kein doppelter Schalter für jobs', await p.evaluate(() => !document.getElementById('ps-cat-jobs') && !!document.getElementById('hk-saga-njobs')));
   }
 
   // --- schmal (390 px) -------------------------------------------------------------------------------------------------
@@ -226,7 +235,7 @@ function macInit() {
   await m.keyboard.press('Escape');
   await simQuiet(m);
   if (hasQuiet) await api('PUT', '/api/ai/prefs', { notify_quiet_until: quietAt }, m);
-  ok('schmal: Einstellungen › Saga › Mitteilungen', await openSet(m));
+  ok('schmal: Einstellungen › Mitteilungen › Von Marin?', await openSet(m));
   await m.evaluate(() => document.getElementById('hk-saga-notify').scrollIntoView({ block: 'center' }));
   const ovS = await m.evaluate(() => { const b = document.getElementById('hk-saga-notify').getBoundingClientRect(); return b.right - window.innerWidth; });
   ok('schmal: Block passt in die Breite', ovS <= 1, ovS);

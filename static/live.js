@@ -786,53 +786,55 @@
   }
 
   // =========================================================================================================
-  // Einstellungen -> Konto: "Benachrichtigungen" je Art (static/settings.js ruft das auf)
+  // Einstellungen -> Mitteilungen: "Benachrichtigungen" je Art (unter der Glocke) und die taegliche Zusammenfassung
+  // (3681: Karten in "Worueber?" bzw. "Wann?", Schalter und Auswahlen speichern sofort; static/settings.js ruft das auf)
   // =========================================================================================================
+  function cardHead(card, title, sub) {
+    var h = el('div', 'sp-card-hd'); h.appendChild(el('h5', 'sp-card-t', title)); if (sub) h.appendChild(el('p', 'sp-sub', sub)); card.appendChild(h);
+  }
   function settingsSection(box) {
-    var wrap = el('div', 'hk-notify-set'); wrap.id = 'hk-notify-set'; box.appendChild(wrap);
-    wrap.appendChild(el('h4', null, T('Benachrichtigungen')));
-    wrap.appendChild(el('p', 'hk-hint', T('Erscheinen in Saga unter der Glocke – sofort, solange Saga offen ist.')));
-    var list = el('div', 'lv-set-list'), st = el('div', 'hk-status'); st.setAttribute('role', 'status');
-    wrap.appendChild(list); wrap.appendChild(st);
+    var host = box.querySelector('.ps-g-bell') || box, dh = box.querySelector('.ps-g-digest') || box;
+    var wrap = el('div', 'sp-card hk-notify-set'); wrap.id = 'hk-notify-set'; host.appendChild(wrap);
+    cardHead(wrap, T('Benachrichtigungen'), T('Erscheinen in Saga unter der Glocke – sofort, solange Saga offen ist.'));
+    var st = el('div', 'hk-status sp-card-m'); st.dataset.m = '1'; st.setAttribute('role', 'status');
     api('GET', '/api/notifications/settings').then(function (s) {
       (s.kinds || []).forEach(function (k) {
-        var row = el('label', 'lv-set-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.checked = !!k.on;
-        row.appendChild(el('span', 'lv-set-t', LABEL[k.kind] || k.kind)); row.appendChild(sw); list.appendChild(row);
+        var sw = HK.sp.sw(k.on); wrap.insertBefore(HK.sp.row(LABEL[k.kind] || k.kind, null, sw, { label: true }), st);
         sw.addEventListener('change', function () {
-          var b = {}; b[k.kind] = sw.checked; sw.disabled = true; st.textContent = ''; st.className = 'hk-status';
-          api('PUT', '/api/notifications/settings', b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok'; })
-            .catch(function (err) { sw.checked = !sw.checked; st.textContent = err.message; st.className = 'hk-status err'; })
+          var b = {}; b[k.kind] = sw.checked; sw.disabled = true; st.textContent = ''; st.className = 'hk-status sp-card-m';
+          api('PUT', '/api/notifications/settings', b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok sp-card-m'; })
+            .catch(function (err) { sw.checked = !sw.checked; st.textContent = err.message; st.className = 'hk-status err sp-card-m'; })
             .then(function () { sw.disabled = false; });
         });
       });
     }).catch(function () { wrap.remove(); });
-    digestSection(wrap);
+    wrap.appendChild(st);
+    digestSection(dh);
   }
 
   // 2.5 (Paket 7): taegliche Zusammenfassung "heute faellig / ueberfaellig" (Standard aus, Uhrzeit und Zeitzone je Konto)
-  function digestSection(wrap) {
-    var box = el('div', 'hk-digest'); wrap.appendChild(box);
-    box.appendChild(el('h4', null, T('Tägliche Zusammenfassung der Aufgaben')));
-    box.appendChild(el('p', 'hk-hint', T('Einmal am Tag: wie viele Aufgaben heute fällig oder überfällig sind – aus „Aufgaben“ und deinen Aufgabenquellen. Nur Zahlen, keine Texte.')));
-    var st = el('div', 'hk-status'); st.setAttribute('role', 'status');
+  function digestSection(host) {
+    var box = el('div', 'sp-card hk-digest'); host.appendChild(box);
+    cardHead(box, T('Tägliche Zusammenfassung der Aufgaben'), T('Einmal am Tag: wie viele Aufgaben heute fällig oder überfällig sind – aus „Aufgaben“ und deinen Aufgabenquellen. Nur Zahlen, keine Texte.'));
+    var st = el('div', 'hk-status sp-card-m'); st.dataset.m = '1'; st.setAttribute('role', 'status');
     api('GET', '/api/tasks/digest').then(function (cfg) {
-      var row = el('label', 'lv-set-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.checked = !!cfg.on; sw.id = 'hk-digest-on';
-      row.appendChild(el('span', 'lv-set-t', T('Zusammenfassung schicken'))); row.appendChild(sw); box.appendChild(row);
-      var tr = el('label', 'lv-set-row'), tm = el('input', 'hk-input hk-digest-time'); tm.type = 'time'; tm.value = cfg.time || '07:30'; tm.id = 'hk-digest-time';
-      tr.appendChild(el('span', 'lv-set-t', T('Uhrzeit'))); tr.appendChild(tm); box.appendChild(tr);
-      var zr = el('label', 'lv-set-row'), zs = el('select', 'hk-input'), here = '';
+      var sw = HK.sp.sw(cfg.on); sw.id = 'hk-digest-on';
+      box.appendChild(HK.sp.row(T('Zusammenfassung schicken'), null, sw, { label: true }));
+      var tm = el('input', 'hk-input hk-digest-time'); tm.type = 'time'; tm.value = cfg.time || '07:30'; tm.id = 'hk-digest-time';
+      box.appendChild(HK.sp.row(T('Uhrzeit'), null, tm, { label: true }));
+      var zs = el('select', 'hk-input'), here = '';
       try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { here = ''; }
       var zo = [['', T('Zeitzone der Mitteilungen (Ruhezeiten) bzw. des Servers')]];
       if (here) zo.push([here, here]);
       if (cfg.tz && cfg.tz !== here) zo.push([cfg.tz, cfg.tz]);
       zo.forEach(function (z) { var o = el('option', null, z[1]); o.value = z[0]; zs.appendChild(o); });
       zs.value = cfg.tz || '';
-      zr.appendChild(el('span', 'lv-set-t', T('Zeitzone'))); zr.appendChild(zs); box.appendChild(zr);
+      box.appendChild(HK.sp.row(T('Zeitzone'), null, zs, { label: true }));
       box.appendChild(st);
       function save(b) {
-        st.textContent = ''; st.className = 'hk-status';
-        return api('PUT', '/api/tasks/digest', b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok'; })
-          .catch(function (err) { st.textContent = err.message; st.className = 'hk-status err'; });
+        st.textContent = ''; st.className = 'hk-status sp-card-m';
+        return api('PUT', '/api/tasks/digest', b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok sp-card-m'; })
+          .catch(function (err) { st.textContent = err.message; st.className = 'hk-status err sp-card-m'; });
       }
       sw.addEventListener('change', function () { save({ on: sw.checked }); });
       tm.addEventListener('change', function () { if (/^\d\d:\d\d$/.test(tm.value)) save({ time: tm.value }); });
