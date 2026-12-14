@@ -486,8 +486,9 @@ async function passkeys(browser) {
   await pwLogin();
   ok('2.1 Passkey: Konto ohne 2FA -> Dashboard', !/\/login/.test(p.url()), p.url());
   await p.goto(BASE + '/security'); await p.waitForSelector('#hk-security .mfa-block');
+  await p.click('#hk-security .mfa-block .mfa-add button:has-text("Passkey hinzufügen")');      // 3681: Name erst nach dem Klick
   await p.fill('#hk-security input[aria-label="Name des Passkeys"]', 'Browser-Test');
-  await p.click('#hk-security .mfa-block button:has-text("Passkey hinzufügen")');
+  await p.click('#hk-security .mfa-block button:has-text("Passkey anlegen")');
   await p.waitForSelector('.mfa-codes li', { timeout: 15000 }).catch(() => {});
   ok('2.1 Passkey: angelegt, 10 Wiederherstellungscodes angezeigt', (await p.$$('.mfa-codes li')).length === 10,
     await p.textContent('#hk-security').catch(() => ''));

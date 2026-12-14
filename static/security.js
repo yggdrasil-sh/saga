@@ -161,22 +161,29 @@
       if (prob) { st.className = 'hk-status err sp-card-m'; st.textContent = prob; return; }
       var nm = el('input', 'hk-in'); nm.type = 'text'; nm.maxLength = 60;
       nm.placeholder = T('Name, z. B. „iPhone“ oder „Laptop“'); nm.setAttribute('aria-label', T('Name des Passkeys'));
-      var add = button(T('Passkey hinzufügen'), S.passkeys.length ? '' : 'btn-primary', function () {
-        add.disabled = true; status(st, T('Warte auf den Passkey …'));
+      var go = button(T('Passkey anlegen'), 'btn-primary', function () {
+        go.disabled = true; status(st, T('Warte auf den Passkey …'));
         guarded(function () { return api('POST', '/api/account/passkeys/options'); })
           .then(function (d) { return PK.create(d.options); })
           .then(function (cred) { return guarded(function () { return api('POST', '/api/account/passkeys', { credential: cred, name: nm.value.trim() }); }); })
           .then(function (d) { HK.toast(T('Passkey gespeichert')); return load().then(function () { showCodes(d.recovery); }); })
           .catch(function (e) {
-            add.disabled = false;
+            go.disabled = false;
             status(st, PK.cancelled(e) ? T('Abgebrochen – es wurde kein Passkey angelegt.') :
               (e && e.name === 'InvalidStateError' ? T('Dieses Gerät hat schon einen Passkey für dein Konto.') : e.message), 'err');
           });
       });
+      // Name erst nach dem Klick auf „Passkey hinzufügen“ (optional, ohne Name vergibt der Server „Passkey“)
+      var add = button(T('Passkey hinzufügen'), S.passkeys.length ? '' : 'btn-primary', function () { toggleAdd(area.hidden); });
+      var area = el('div', 'sp-setup mfa-addbox'); area.hidden = true;
+      var abar = el('div', 'hk-actions'), acn = button(T('Abbrechen'), '', function () { toggleAdd(false); });
+      area.appendChild(field(T('Name (optional)'), nm)); abar.appendChild(go); abar.appendChild(acn); area.appendChild(abar);
+      add.setAttribute('aria-expanded', 'false');
+      function toggleAdd(on) { area.hidden = !on; add.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) nm.focus(); else { nm.value = ''; add.focus(); } }
       var more = HK.sp.more(T('Was ist ein Passkey?'), T('Ein Passkey liegt im Passwort-Manager deines Geräts (z. B. iCloud-Schlüsselbund, Google Passwortmanager) oder auf einem Sicherheitsschlüssel. Er funktioniert nur mit dieser Saga – Phishing-Seiten können ihn nicht abgreifen.'));
       var ad = el('span'); ad.appendChild(document.createTextNode(T('Anmelden per Fingerabdruck, Gesicht oder Geräte-PIN.') + ' ')); ad.appendChild(more.link);
-      var row = HK.sp.row(S.passkeys.length ? T('Weiteren Passkey hinzufügen') : T('Passkey hinzufügen'), ad, [nm, add], { cls: 'mfa-add' });
-      row.appendChild(more.text); c.insertBefore(row, st);
+      var row = HK.sp.row(S.passkeys.length ? T('Weiteren Passkey hinzufügen') : T('Passkey hinzufügen'), ad, add, { cls: 'mfa-add' });
+      row.appendChild(more.text); c.insertBefore(row, st); c.insertBefore(area, st);
     }
 
     function factorCard() {

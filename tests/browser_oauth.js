@@ -35,8 +35,9 @@ async function passkeyPart(br) {
   }
   await pwLogin();
   await p.goto(BASE + '/security'); await p.waitForSelector('#hk-security .mfa-block');
+  await p.click('#hk-security .mfa-block .mfa-add button:has-text("Passkey hinzufügen")');      // 3681: Name erst nach dem Klick
   await p.fill('#hk-security input[aria-label="Name des Passkeys"]', 'OAuth-Test');
-  await p.click('#hk-security .mfa-block button:has-text("Passkey hinzufügen")');
+  await p.click('#hk-security .mfa-block button:has-text("Passkey anlegen")');
   await p.waitForSelector('.mfa-codes li', { timeout: 15000 }).catch(() => {});
   await p.click('.mfa-codes-box button:has-text("Ich habe sie gespeichert")').catch(() => {});
   ok('Passkey angelegt (virtueller Authenticator)', /OAuth-Test/.test(await p.textContent('#hk-security').catch(() => '')));
