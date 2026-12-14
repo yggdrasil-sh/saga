@@ -21,7 +21,7 @@
   </section>
   <section class="adm-card" id="mfa">
     <h3>{{ _("Zweiter Faktor (2FA, Passkeys)") }}</h3>
-    <p class="hk-hint">{{ _("Lokale und LDAP-Konten können zusätzlich zum Passwort einen Passkey oder eine Authenticator-App einrichten (Einstellungen → Konto). Mit Passkey geht die Anmeldung auch ganz ohne Passwort.") }}</p>
+    <p class="hk-hint">{{ _("Lokale und LDAP-Konten können zusätzlich zum Passwort einen Passkey oder eine Authenticator-App einrichten (Einstellungen → Sicherheit). Mit Passkey geht die Anmeldung auch ganz ohne Passwort.") }}</p>
     <label class="adm-field"><span>{{ _("2FA verlangen für") }}</span>
       <select class="hk-in" name="mfa_require">
         {% for k, n in (('none', _('niemanden (freiwillig)')), ('admins', _('Admins')), ('all', _('alle lokalen und LDAP-Konten'))) %}
@@ -68,7 +68,7 @@
   </section>
   <section class="adm-card">
     <h3>{{ _("API, Webhooks und MCP") }}</h3>
-    {{ check(_('API-Tokens erlauben'), 'api_enabled', st.api.enabled, _('Personen legen unter Einstellungen → API eigene Tokens mit Bereichen an (/api/v1). Ein Token kann nie mehr als das Konto. Aus: alle Tokens gelten sofort nicht mehr (sie bleiben gespeichert).')) }}
+    {{ check(_('API-Tokens erlauben'), 'api_enabled', st.api.enabled, _('Personen legen unter Einstellungen → API & Zugriffe eigene Tokens mit Bereichen an (/api/v1). Ein Token kann nie mehr als das Konto. Aus: alle Tokens gelten sofort nicht mehr (sie bleiben gespeichert).')) }}
     {{ field(_('Nur für Gruppe'), 'api_group', st.api.group, max=120, hint=_('Leer = alle Konten')) }}
     {{ field(_('Höchstens Tokens je Konto'), 'api_max_tokens', st.api.max_tokens, type='number', max=4) }}
     {{ field(_('Höchste Laufzeit (Tage)'), 'api_max_days', st.api.max_days, type='number', max=5, hint=_('0 = bis 10 Jahre')) }}
@@ -101,7 +101,7 @@
   </section>
   <section class="adm-card">
     <h3>{{ _("Profilbilder") }}</h3>
-    <p class="hk-hint">{{ _("Jede Person kann ein eigenes Bild hochladen (Einstellungen → Konto). Ohne Bild zeigt Saga die farbigen Initialen.") }}</p>
+    <p class="hk-hint">{{ _("Jede Person kann ein eigenes Bild hochladen (Einstellungen → Profil). Ohne Bild zeigt Saga die farbigen Initialen.") }}</p>
     {{ check(_('Gravatar verwenden'), 'avatar_gravatar', st.avatar.gravatar, _('Für Konten mit E-Mail-Adresse ohne eigenes Bild. Der Server holt das Bild bei Gravatar ab und speichert es einen Tag – Browser und Apps fragen nie direkt bei Gravatar. Gravatar erfährt dabei nur den Hash der E-Mail-Adresse, nicht wer sich das Bild ansieht. Jede Person kann es für sich abschalten.')) }}
     {{ check(_('Bild aus dem SSO übernehmen (OIDC „picture“)'), 'avatar_oidc', st.avatar.oidc_picture, _('Bei der Anmeldung über SSO merkt sich Saga die Bildadresse des Anmeldedienstes; der Server holt das Bild ab (interne Adressen nur mit Freigabe unter „Freigegebene interne Hosts“).')) }}
     {{ check(_('Bild aus LDAP übernehmen (jpegPhoto / thumbnailPhoto)'), 'avatar_ldap', st.avatar.ldap_photo, _('Bei der Anmeldung mit LDAP-Konten und beim Erneuern der Gruppen.')) }}

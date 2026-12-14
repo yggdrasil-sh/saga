@@ -73,7 +73,7 @@
     intro.appendChild(document.createTextNode(T('Dein eigener Assistent (z. B. in Claude Code) erinnert sich über Chats hinweg an das, was in einer deiner Datenbanken steht. Zu jeder Frage sucht Saga die passendsten Einträge heraus – nach Bedeutung, nicht nur nach Stichwort.') + ' '));
     var ii = info([
       T('Fachlich: Saga berechnet für jeden Eintrag ein Embedding – einen Zahlenvektor, der den Sinn des Textes abbildet. Ähnliche Bedeutung ergibt ähnliche Vektoren. Ohne eingerichteten Embedding-Dienst vergleicht Saga ähnliche Wörter (Trigramme).'),
-      T('Abrufen kann dein Assistent über die MCP-Werkzeuge recall und remember oder über /api/v1/memory – mit einem API-Token mit dem Bereich „Gedächtnis“ (memory) (Einstellungen › API). Die Datenbank bleibt die Quelle: Saga legt Spalten nur an, wenn du „Gedächtnis einrichten“ wählst, und ändert sonst nur die Zähler „Abrufe“ und „Letzter Abruf“.')
+      T('Abrufen kann dein Assistent über die MCP-Werkzeuge recall und remember oder über /api/v1/memory – mit einem API-Token mit dem Bereich „Gedächtnis“ (memory) (Einstellungen › API & Zugriffe). Die Datenbank bleibt die Quelle: Saga legt Spalten nur an, wenn du „Gedächtnis einrichten“ wählst, und ändert sonst nur die Zähler „Abrufe“ und „Letzter Abruf“.')
     ], T('Mehr zum Gedächtnis'));
     intro.appendChild(ii.btn); sec.appendChild(intro); sec.appendChild(ii.box);
     var box = el('div', 'hk-mem'); sec.appendChild(box);

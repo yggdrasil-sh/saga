@@ -604,7 +604,7 @@ def _notif(c, uid, item, d):
     item["access"] = True
     item["system"] = True
     item["title"] = t("Webhook abgeschaltet")
-    item["text"] = t("Ein Webhook wurde nach {n} fehlgeschlagenen Zustellungen in Folge abgeschaltet. Adresse prüfen und unter Einstellungen → API wieder einschalten.", n=FAIL_OFF)
+    item["text"] = t("Ein Webhook wurde nach {n} fehlgeschlagenen Zustellungen in Folge abgeschaltet. Adresse prüfen und unter Einstellungen → API & Zugriffe wieder einschalten.", n=FAIL_OFF)
     item["url"] = "/notes?settings=api"
 
 

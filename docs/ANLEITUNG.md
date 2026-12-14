@@ -2023,16 +2023,17 @@ Im Benutzermenü oben rechts unter **Einstellungen** (je ein Reiter):
   ändern (siehe „Seiten veröffentlichen“).
 - **Kalender:** CalDAV-Konten verbinden (Nextcloud: `https://cloud.example.org/remote.php/dav/`).
   Am besten ein eigenes App-Passwort nur für Kalender anlegen.
+- **Verbundene Dienste:** Immich, BookOrbit und Nextcloud stehen als Karten nebeneinander; das Etikett („Verbunden“, „Nicht verbunden“, „Anmeldung abgelaufen“) zeigt den Zustand, „Verbinden“ klappt das Formular auf. Unten führt „Zugriff von außen“ zu API-Tokens und Verbundenen Apps.
 - **Immich:** Adresse und einen API-Schlüssel mit den Rechten `album.read`, `asset.read`, `asset.view`,
   `asset.download`, `user.read` eintragen. Dann gibt es Fotos als Bilder und Titelbilder.
 - **Nextcloud:** deine eigene Nextcloud verknüpfen (Login Flow, eigenes App-Passwort; „Trennen“ widerruft es) – für
   Nextcloud-Dateien in Seiten (siehe „Seiten und Datenbanken“).
-- **Mein Backup:** deinen eigenen Workspace verschlüsselt in **dein eigenes** Ziel sichern (siehe „Persönliches
+- **Mein Backup:** deinen eigenen Workspace verschlüsselt in **dein eigenes** Ziel sichern (drei Schritte: Ziel, Schlüssel, Zeitplan; alle Einstellungen dort speichern sofort) (siehe „Persönliches
   Backup“ in Abschnitt 11).
 - **Apps & Geräte:** eine Liste aller angemeldeten Apps. Zu jeder gehört ein kleiner Schlüssel für Widget,
   Teilen-Erweiterung und Kurzbefehle; **Abmelden** entfernt beides. Von Hand erzeugte Schlüssel (z. B. für
-  Skripte) stehen eingeklappt unter „Weitere Schlüssel“.
-- **App per QR-Code anmelden:** unter „Apps & Geräte“ erscheint ein QR-Code, der zwei Minuten gilt
+  Skripte) stehen in der Karte „Weitere Schlüssel“. Geräte, die lange nicht benutzt wurden, tragen das Etikett „Lange nicht benutzt“.
+- **App per QR-Code anmelden:** unter „Apps & Geräte“ zeigt **QR-Code zeigen** einen QR-Code, der zwei Minuten gilt
   und nur einmal benutzt werden kann. Mit der Handy-Kamera scannen – die App übernimmt Serveradresse
   und Anmeldung, ganz ohne Passwort-Eingabe am Gerät. Nach dem Scan zeigt der Browser Gerätename, Plattform
   und Adresse; erst mit **Zulassen** (binnen 90 Sekunden) wird die App angemeldet. Scannen zwei Geräte denselben
@@ -2052,8 +2053,8 @@ Ausgangs-Proxy (`HTTPS_PROXY`/`HTTP_PROXY`) wird für Kalender und Immich **nich
 
 ### API, Webhooks und KI-Werkzeuge (MCP)
 
-Unter **Einstellungen → API** legst du **API-Tokens** für Skripte, Automationen und KI-Werkzeuge an: Name, Bereiche
-(z. B. nur „Seiten lesen“), Laufzeit und optional **nur bestimmte Seitenbäume** (Seiten-IDs; die ID steht in der Adresse
+Unter **Einstellungen → API & Zugriffe** legst du **API-Tokens** für Skripte, Automationen und KI-Werkzeuge an: Name, Bereiche
+(je Bereich „Kein Zugriff“, „Lesen“ oder „Lesen & Schreiben“), Laufzeit und optional **nur bestimmte Seitenbäume** (Seiten-IDs; die ID steht in der Adresse
 hinter `#`). Vorher fragt Saga noch einmal nach dem Passwort. Der Token erscheint **nur einmal** – gleich sicher ablegen.
 Ein Token kann nie mehr als dein Konto; „Widerrufen“ sperrt ihn sofort.
 

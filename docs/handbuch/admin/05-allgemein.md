@@ -74,7 +74,7 @@ und am Ende steht eine Tabelle mit allen Schaltern und ihrem Standardwert.
 
 ![Allgemein → API, Webhooks und MCP mit Schaltern und Grenzen](../bilder/a05-03-api.png)
 
-- **API-Tokens erlauben** – Personen legen unter Einstellungen → API eigene Tokens an (siehe Benutzer-Handbuch,
+- **API-Tokens erlauben** – Personen legen unter Einstellungen → API & Zugriffe eigene Tokens an (siehe Benutzer-Handbuch,
   [B18](../benutzer/18-api-webhooks-mcp.md)). Aus: alle Tokens gelten sofort nicht mehr.
 - **Nur für Gruppe** – leer = alle Konten.
 - **Höchstens Tokens je Konto**, **Höchste Laufzeit (Tage)**, **Tokens ohne Ablauf erlauben**.

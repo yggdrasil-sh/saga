@@ -41,17 +41,17 @@ Alle Einzelheiten zu Endpunkten, Ereignissen und Fehlermeldungen stehen in der
 ### 1. Einen API-Token anlegen
 
 1. Öffne **Einstellungen → API & Zugriffe**.
-2. Klick auf **Neuer API-Token**. Saga fragt zur Sicherheit noch einmal nach deinem Passwort (oder einem Code aus der
+2. Such die Karte **Neuer Token**. Beim Erzeugen fragt Saga zur Sicherheit noch einmal nach deinem Passwort (oder einem Code aus der
    Authenticator-App).
 3. Gib bei ① einen **Namen** ein, an dem du den Token später erkennst – zum Beispiel „Home Assistant“, „n8n“ oder
    „Claude“.
-4. Kreuz bei ② die **Bereiche** an, die das Programm braucht. Nimm so wenige wie möglich.
+4. Wähl bei ② je Bereich **Kein Zugriff**, **Lesen** oder **Lesen & Schreiben** (bei Dateien: **Lesen & Hochladen**); Webhooks, MCP-Server und Gedächtnis sind Schalter. Nimm so wenige wie möglich.
 5. Wähl, wie lange der Token **gültig** ist: 30 Tage, 90 Tage, 180 Tage oder 1 Jahr.
 6. Optional: **Nur diese Seitenbäume** – trag die Nummern (IDs) der Seiten ein, auf die der Token zugreifen darf.
    Unterseiten gehören dazu. Leer heißt: alle deine Seiten.
 7. Klick auf **Token erzeugen**.
 
-![Formular „Neuer API-Token“ mit dem Namen „Home Assistant“ und angekreuzten Bereichen](../bilder/b18-01-api-token-neu.png)
+![Formular „Neuer API-Token“ mit dem Namen „Home Assistant“ und gewählten Bereichen](../bilder/b18-01-api-token-neu.png)
 
 Was die Nummern bedeuten:
 

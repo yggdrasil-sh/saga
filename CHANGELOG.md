@@ -20,6 +20,14 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Einstellungen: Apps & Geräte, Verbundene Dienste, API & Zugriffe und Mein Backup im neuen Muster (3681, Scheibe 2).**
+  Apps & Geräte: Karte „Neue App anmelden“ (QR-Code zeigen), Geräteliste mit Etiketten „Dieses Gerät“ und „Lange nicht
+  benutzt“, „Weitere Schlüssel“ als Karte; Abmelden und Widerrufen fragen wie bisher nach. Verbundene Dienste: Immich,
+  BookOrbit und Nextcloud als Karten im Zweierraster mit Status als Etikett, Hinweis „braucht dich“ bei abgelaufener
+  Anmeldung und Zeilen „Zugriff von außen“. API & Zugriffe: je Bereich „Kein Zugriff | Lesen | Lesen & Schreiben“, Schalter für
+  Webhooks, MCP, Gedächtnis; Tokens, Webhooks und Verbundene Apps als Zeilen. Mein Backup: Statuskarte und drei Schritte
+  (Ziel, Schlüssel, Zeitplan); jede Einstellung speichert sofort und sendet nur sich selbst. Namen von Geräten, Tokens
+  und Diensten erscheinen nur als Text. Verweise auf Einstellungsseiten („API“, „Konto“) nennen jetzt die richtigen Namen.
 - **Einstellungen: Profil, Darstellung & Sprache, Sicherheit und Mitteilungen im neuen Muster (3681).** Karten mit Zeilen
   statt langer Formulare. Profil: Karten „Profilbild“, „Name & Kontakt“ und „Sichtbarkeit“ (Anzeigename, E-Mail und
   öffentlicher Name über einen Speicherbalken mit Verwerfen; Schalter wirken sofort). Darstellung: Farbschema als drei

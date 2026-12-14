@@ -65,7 +65,7 @@ aber (zum Beispiel sagt ein Anruf dann „braucht Saga 2.5“). Bis zum offiziel
 Bist du am Computer schon in Saga angemeldet, geht es noch einfacher:
 
 1. Öffne im Browser **Einstellungen → Apps & Geräte**.
-2. Klick auf **📷 App per QR-Code anmelden**. Ein QR-Code erscheint ①.
+2. Klick in der Karte **Neue App anmelden** auf **QR-Code zeigen**. Ein QR-Code erscheint ①.
 3. **iPhone, iPad, Android:** Tipp in der App auf **Mit QR-Code anmelden** und scanne den Code. Die Kamera-App des
    Handys geht auch.
 4. **Mac und Linux:** Klick unter dem Code auf **Link kopieren** und füg den Link in der App bei der Anmeldung als
@@ -96,7 +96,8 @@ aktiv“.
 
 - **Abmelden** meldet die App ab. Auch Widgets, Teilen und Kurzbefehle auf diesem Gerät verlieren den Zugang.
 - Hast du ein Gerät **verloren**, meld es hier sofort ab.
-- Unter **Weitere Schlüssel** kannst du von Hand Schlüssel für Kurzbefehle oder kleine Skripte erzeugen. Für
+- Geräte, die lange nicht benutzt wurden, tragen das Etikett **Lange nicht benutzt**.
+- In der Karte **Weitere Schlüssel** kannst du von Hand Schlüssel für Kurzbefehle oder kleine Skripte erzeugen. Für
   größere Vorhaben gibt es [API-Tokens](18-api-webhooks-mcp.md).
 
 > **Hinweis:** Zu jeder App gehört ein kleiner Schlüssel für Widgets, Teilen und Kurzbefehle. Er darf nur Dinge
@@ -177,7 +178,7 @@ Weitere Besonderheiten auf Android:
 1. Anna lädt auf Lenas Handy die Datei `Saga-….apk` herunter und installiert sie (dabei erlaubt sie einmal die
    Installation aus dieser Quelle).
 2. Anna meldet sich am Laptop mit Lenas Konto an – oder Lena selbst tut es, Anna hilft.
-3. Im Browser öffnet sie **Einstellungen → Apps & Geräte → 📷 App per QR-Code anmelden**.
+3. Im Browser öffnet sie **Einstellungen → Apps & Geräte → Neue App anmelden → QR-Code zeigen**.
 4. Lena öffnet die App, tippt auf **Mit QR-Code anmelden** und hält das Handy vor den Bildschirm.
 5. Im Browser fragt Saga, ob sich das Gerät anmelden darf. Anna sieht Lenas Handy im Kasten und klickt auf **Zulassen**.
    Kurz danach steht dort „✓ … ist angemeldet“, und Lena sieht ihre Dienste und Chats.

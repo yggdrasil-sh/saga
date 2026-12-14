@@ -9369,7 +9369,7 @@
     ch.cb.addEventListener('change', drawChw); drawChw();
     [ch, chw, ix, pr].forEach(function (x) { opts.appendChild(x); }); box.appendChild(opts);
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status'); box.appendChild(msg);
-    box.appendChild(el('p', 'hk-hint', T('Öffentlicher Name: @{name} – ändern unter Einstellungen → Konto.', { name: st.name })));
+    box.appendChild(el('p', 'hk-hint', T('Öffentlicher Name: @{name} – ändern unter Einstellungen → Profil.', { name: st.name })));
     function newSlug() { return slug.value.trim().toLowerCase(); }
     function drawCard() {
       card.textContent = '';

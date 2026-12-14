@@ -139,9 +139,9 @@ nur** – es schreibt nie etwas zu BookOrbit zurück.
 
 1. Öffne **Einstellungen → Verbundene Dienste → BookOrbit**.
 2. Trag die **BookOrbit-Adresse** (zum Beispiel `https://bookorbit.example`), deinen **Benutzernamen** und dein
-   **Passwort** ein und klick auf **Anmelden**. Saga meldet sich einmal an und merkt sich nur ein Sitzungs-Token
+   **Passwort** ein und klick auf **Verbinden**, dann auf **Anmelden**. Saga meldet sich einmal an und merkt sich nur ein Sitzungs-Token
    (verschlüsselt) – dein Passwort speichert es nicht.
-3. Saga zeigt „✅ Verbunden“.
+3. Saga zeigt das Etikett „Verbunden“ mit deinem Konto.
 
 ![Einstellungen → BookOrbit: „Verbunden als Anna (bookorbit.example)“, darunter „Markierungen als Seite übernehmen“ mit Suche, den Filtern „Mit Markierungen“ und „Gelesen“ und drei Büchern mit „Als Seite“](../bilder/b16-04-bookorbit-verbunden.png)
 
