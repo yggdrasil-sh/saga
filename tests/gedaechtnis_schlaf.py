@@ -704,6 +704,16 @@ def part_http():
        pg("SELECT count(*) FROM note WHERE parent_id=? AND title = ?", (S["db"], "Tageszusammenfassung " + (
            datetime.now(score_.TZ).date() - timedelta(days=10)).isoformat()))[0][0] == 1
        and pg("SELECT count(*) FROM note WHERE id = ANY(?) AND archived IS NOT NULL", (S["snaps"],))[0][0] >= 50)
+    # 3730 (Pruefer): echte Clients - zu Langes kommt ueber REST und MCP durch (frueher 400 bzw. isError), gekuerzt in der Antwort
+    lang_f = " ".join(f"faden{i:03d}" for i in range(30))
+    st, d = req("POST", "/api/v1/memory/nap", {"stimmung": "wach", "gedanke": "REST lang.", "faeden": [lang_f] + [f"f{i}" for i in range(6)]}, bearer=ta)
+    ok("REST nap: Faden 300 Zeichen und 7 Faeden -> 201, gekuerzt [faeden]", st == 201 and d.get("gekuerzt") == ["faeden"], (st, d))
+    st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "nap", "arguments":
+                                 {"stimmung": "froh", "gedanke": "MCP lang " + lang_f, "faeden": [lang_f],
+                                  "momente": [{"text": "m" * 200, "valenz": 0.2}] * 6}}}, bearer=tm)
+    txt = (((d or {}).get("result") or {}).get("content") or [{}])[0].get("text", "")
+    ok("MCP nap: Ueberlaenge und 6 Momente (ohne maxItems/maxLength) -> angelegt, gekuerzt in der Antwort", st == 200
+       and not d["result"].get("isError") and '"gekuerzt"' in txt and "momente" in txt, (st, txt[:300]))
     st, d = req("GET", "/api/account/memory", uid=A)
     ok("GET /api/account/memory: snapshot count/latest", st == 200 and d["snapshot"]["found"] and d["snapshot"]["count"] >= 3     # 2807 B2: frueher >= 63, die alten Tage sind verdichtet (archiviert)
        and d["snapshot"]["latest"], (st, d.get("snapshot") or str(d)[:200]))
