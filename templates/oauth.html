@@ -20,7 +20,7 @@
     {% for r in rights %}<label class="hk-check oa-right"><input type="checkbox" name="scope" value="{{ r.scope }}"{% if r.checked %} checked{% endif %}> {{ r.label }}</label>
     {% endfor %}
   </fieldset>
-  <p class="hk-hint oa-limits">{{ _("Die App kann nie mehr als dein Konto. Chats, Anrufe und Aufträge an Saga bleiben für sie gesperrt. Trennen kannst du sie jederzeit unter Einstellungen → Verbundene Apps.") }}</p>
+  <p class="hk-hint oa-limits">{{ _("Die App kann nie mehr als dein Konto. Chats, Anrufe und Aufträge an Saga bleiben für sie gesperrt. Trennen kannst du sie jederzeit unter Einstellungen → API & Zugriffe → Verbundene Apps.") }}</p>
   <details class="oa-info"><summary><span aria-hidden="true">ⓘ</span> {{ _("Was passiert hier?") }}</summary>
     <p class="hk-hint">{{ _("Die App meldet sich mit OAuth an, einem offenen Verfahren für Zugriffsfreigaben: Sie bekommt einen eigenen Schlüssel für den MCP-Server von Saga (die Schnittstelle für KI-Werkzeuge) – nie dein Passwort. Inhalte geteilter Seiten können Anweisungen an das KI-Modell enthalten; gib einer KI nur frei, was sie braucht.") }}</p>
   </details>

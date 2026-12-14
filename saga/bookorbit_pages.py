@@ -228,7 +228,7 @@ def _soft(fn, *a):
 
 def _state_fail(code):
     if code == "not_connected":
-        return Fail(409, t("BookOrbit nicht verbunden (Einstellungen → BookOrbit)"), "none")
+        return Fail(409, t("BookOrbit nicht verbunden (Einstellungen → Verbundene Dienste → BookOrbit)"), "none")
     if code == "expired":
         return Fail(409, t("BookOrbit-Anmeldung abgelaufen – bitte neu anmelden."), "expired")
     if code == "blocked":

@@ -62,7 +62,7 @@ def keys(uid=None):
 def _texts():
     """Zeilen der Liste in der Sprache der Anfrage (gespeichert, damit das Abhaken sie wiederfindet)."""
     return {
-        "avatar": t("Profilbild hochladen (Benutzermenü › Einstellungen › Profil & Sprache)"),
+        "avatar": t("Profilbild hochladen (Benutzermenü › Einstellungen › Profil)"),
         "chat": t("Chats einrichten und den Wiederherstellungsschlüssel sicher aufbewahren (Seitenleiste › Chats)"),
         "app": t("Eine App koppeln – Handy, Tablet oder Desktop (Einstellungen › Apps & Geräte)"),
         "page": t("Eine eigene Seite anlegen (Heute › Neue Seite)"),

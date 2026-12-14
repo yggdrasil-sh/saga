@@ -568,7 +568,7 @@ async def api_cover(book_id: str, request: Request):
     data, img = await run_in_threadpool(cover, uid, int(book_id))
     if data is None:
         if img in ("not_connected", "expired"):
-            return _bad(t("BookOrbit nicht verbunden (Einstellungen → BookOrbit)"), 409)
+            return _bad(t("BookOrbit nicht verbunden (Einstellungen → Verbundene Dienste → BookOrbit)"), 409)
         return _bad(t("Vorschau nicht verfügbar"), 404)
     return Response(content=data, media_type=img, headers={"Cache-Control": "private, max-age=3600",
                                                            "X-Content-Type-Options": "nosniff"})

@@ -675,7 +675,7 @@ def check_body(uid, nid, old_body, old_fmt, new_body):
             raise Rejected(t("Nextcloud-Dateien sind auf diesem Server abgeschaltet."))
         acct = acct or account(uid)
         if not acct:
-            raise Rejected(t("Nextcloud nicht verbunden (Einstellungen → Nextcloud)."), 409)
+            raise Rejected(t("Nextcloud nicht verbunden (Einstellungen → Verbundene Dienste → Nextcloud)."), 409)
         fid = str(d.get("fileid") or "")
         if not FILEID_RE.match(fid) or (str(d.get("inst") or "").rstrip("/") != acct["server"]):
             raise Rejected(t("Diese Datei liegt nicht in deinem verbundenen Nextcloud."), 400)
@@ -1032,7 +1032,7 @@ def _own(request):
         return None, None, err
     acct = account(uid)
     if not acct:
-        return uid, None, _bad(t("Nextcloud nicht verbunden (Einstellungen → Nextcloud)."), 409)
+        return uid, None, _bad(t("Nextcloud nicht verbunden (Einstellungen → Verbundene Dienste → Nextcloud)."), 409)
     return uid, acct, None
 
 

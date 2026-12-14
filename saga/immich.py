@@ -146,7 +146,7 @@ def _immich_guard(request):
         return None, None, _bad("unauthorized", 401)
     conn = _immich_key(uid)
     if not conn:
-        return uid, None, _bad(t("Immich nicht verbunden (Einstellungen → Immich)"), 409)
+        return uid, None, _bad(t("Immich nicht verbunden (Einstellungen → Verbundene Dienste → Immich)"), 409)
     return uid, conn, None
 
 

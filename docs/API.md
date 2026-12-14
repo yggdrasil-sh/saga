@@ -452,7 +452,7 @@ zurück zur Zustimmung), bekommt den Code mit `state` und `iss` an seine `redire
   `redirect_uri` → Hinweisseite, nie eine Umleitung. Konten ohne API-Freigabe bzw. ohne den vom Admin verlangten
   zweiten Faktor bekommen einen Hinweis und `access_denied`.
 - **Gespeichert** werden Token, Codes und Client-Geheimnisse nur als SHA-256. Verbundene Apps sieht die Person unter
-  Einstellungen → Verbundene Apps (`GET /api/account/oauth-apps`, Trennen `DELETE /api/account/oauth-apps/{id}`,
+  Einstellungen → API & Zugriffe → Verbundene Apps (`GET /api/account/oauth-apps`, Trennen `DELETE /api/account/oauth-apps/{id}`,
   nur mit Sitzung). „Überall abmelden“, Passwortwechsel mit Abmelden, „API-Tokens widerrufen“ im Admin-Bereich und das
   Löschen des Kontos trennen auch alle verbundenen Apps.
 - Bestehende `sga_`-Tokens (auch im Ausweich-Kopf `X-API-Key`) gelten unverändert weiter.
