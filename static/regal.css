@@ -159,6 +159,7 @@ a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);c
   .rg-win{flex:1 1 100%;max-width:300px}
   .rg-shelf{--rg-k:.85;--rg-room:48px;padding:0 .5rem}
   .rg-group{min-width:6rem;padding-right:.9rem}
+  .rg-end{min-width:calc(58px * var(--rg-k) + .5rem);padding-right:0}
   .rg-book{background-position:0 22px,0 calc(100% - 30px)}
   .rg-em{display:none}
   .rg-t{max-height:calc(100% - 50px);font-size:13px}
