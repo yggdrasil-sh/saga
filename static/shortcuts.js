@@ -37,6 +37,7 @@
         [['Mod', ']'], T('Vor')],
         [['Mod', 'Shift', 'U'], T('Übergeordnete Seite')],
         [['/'], T('Seiten durchsuchen (Seitenleiste)')],
+        [['/'], T('Einstellungen durchsuchen (in den Einstellungen)')],
         [['1–9'], T('Lesezeichen öffnen (Heute)')],
         [['N'], T('Neue Seite (Heute)')],
         [['V'], T('Neue Seite aus Vorlage (Heute)')],

@@ -237,7 +237,7 @@ def run(raum):
 def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     nav = pg.evaluate("() => { const b = document.querySelector('#hk-tab-raumdisplay'); const g = b && b.closest('.hk-setnav-g');"
                       " return { has: !!b, group: g && g.querySelector('.hk-setnav-h').textContent, cur: b && b.getAttribute('aria-current'), label: b && b.textContent }; }")
-    ok(f"Eintrag 'Raumdisplays' in der Gruppe Verbindungen, geoeffnet ({nav})", nav["has"] and nav["group"] == "Verbindungen" and nav["cur"] == "page", nav)
+    ok(f"Eintrag 'Raumdisplays' in der Gruppe Geraete & Verbindungen, geoeffnet ({nav})", nav["has"] and nav["group"] == "Geräte & Verbindungen" and nav["cur"] == "page", nav)
     txt = pg.locator(".hk-set-raumdisplay").inner_text()
     ok("fester Hinweis: Notizen, Datenbanken, Chats und Gedaechtnis nie freigebbar", "Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar" in txt, txt[:300])
     dp = pg.locator(".hk-set-raumdisplay details.hk-rd-privat")       # 2969: aufklappbarer Datenschutz-Hinweis

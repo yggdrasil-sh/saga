@@ -278,13 +278,13 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       ok('2398 Fokus in der Rueckfrage auf "Weiter bearbeiten"', foc === 'Weiter bearbeiten', foc);
       await A.click(keep);
       ok('2398 Weiter bearbeiten: Einstellungen offen, Eingabe steht noch', await noAsk() && await setOpen() && await formSal() === 'Moin Ben', await formSal());
-      await A.click('.hk-dialog-set .hk-dlg-head button[aria-label="Schließen"]');
+      await A.click('.hk-dialog-set .hk-dlg-head .sp-home');          // 3680: "Zurueck zu Saga" statt ✕
       up = await askUp();
       await A.keyboard.press('Escape');
-      ok('2398 ✕ fragt, Escape in der Rueckfrage behaelt die Eingabe', up && await noAsk() && await setOpen() && await formSal() === 'Moin Ben');
-      await A.mouse.click(4, 4);                                       // neben den Dialog (Hintergrund der Einstellungen)
+      ok('2398 „Zurück zu Saga“ fragt, Escape in der Rueckfrage behaelt die Eingabe', up && await noAsk() && await setOpen() && await formSal() === 'Moin Ben');
+      await A.evaluate(() => history.back());                         // 3680: ganze Seite - Zurueck im Browser statt Klick daneben
       up = await askUp(); if (up) await A.click(keep);
-      ok('2398 Klick neben die Einstellungen fragt', up && await setOpen() && await formSal() === 'Moin Ben');
+      ok('2398 Zurueck im Browser fragt', up && await setOpen() && await formSal() === 'Moin Ben');
       await A.evaluate(id => HKContacts.open(id), cB.id);             // wie "Kontakt bearbeiten …" im Chat
       up = await askUp(); if (up) await A.click(keep);
       ok('2398 erneutes Oeffnen (HKContacts.open) fragt, Eingabe bleibt', up && await formSal() === 'Moin Ben');

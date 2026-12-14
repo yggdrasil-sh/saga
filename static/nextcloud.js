@@ -190,6 +190,12 @@
       info(true).then(function (s) {
         box.textContent = '';
         var msg = el('p', 'hk-status');
+        // 3680: Etikett im Kopf der Dienst-Karte (Einstellungen > Verbundene Dienste)
+        if (window.HKSettings && HKSettings.badge) {
+          var wait = s.flow && s.flow.state === 'wait' && s.flow.login;
+          HKSettings.badge(sec, s.connected ? 'ok' : wait ? 'warn' : 'off',
+            s.connected ? T('Verbunden') : wait ? T('Anmeldung läuft') : !s.enabled ? T('Abgeschaltet') : T('Nicht verbunden'));
+        }
         if (!s.enabled) { box.appendChild(el('p', 'hk-status err', T('Nextcloud-Dateien sind auf diesem Server abgeschaltet.'))); }
         if (s.flow && s.flow.state === 'wait' && s.flow.login) {
           box.appendChild(el('p', null, T('Nextcloud gefunden. Melde dich dort an und erlaube den Zugriff – Saga bekommt ein eigenes App-Passwort (dein Passwort sieht Saga nie).')));
@@ -229,7 +235,10 @@
             load();
           }).catch(function (e) { if (win) win.close(); msg.textContent = e.message; msg.className = 'hk-status err'; go.disabled = false; });
         });
-      }).catch(function (e) { box.textContent = T('Nicht geladen: {err}', { err: e.message }); });
+      }).catch(function (e) {
+        if (window.HKSettings && HKSettings.badge) HKSettings.badge(sec, null);
+        box.textContent = T('Nicht geladen: {err}', { err: e.message });
+      });
     }
     load();
   }

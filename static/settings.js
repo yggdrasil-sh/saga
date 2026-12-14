@@ -101,7 +101,7 @@
       THEMES.forEach(function (t) { sm.appendChild(HK.menuItem(T(t[1]), function () { HK.theme.set(t[0]); }, { ic: t[2], on: HK.theme.get() === t[0] })); });
     } });
   }
-  function themeField(box) {                       // Einstellungen -> Konto, neben der Sprache
+  function themeField(box) {                       // Einstellungen -> Darstellung & Sprache, unter der Sprache
     var wrap = el('div', 'hk-langsec hk-set-theme');
     wrap.appendChild(el('h4', null, T('Darstellung##Farbe')));
     var sel = el('select', 'hk-in'); sel.id = 'hk-theme'; sel.setAttribute('aria-label', T('Darstellung##Farbe'));
@@ -115,21 +115,104 @@
     box.appendChild(wrap);
   }
 
-  // Adresse ?settings=<reiter> (z. B. Benachrichtigung "Mein Backup fehlgeschlagen"): Einstellungen auf diesem Reiter oeffnen
+  // --- 3680 (UI-Rework 1/5): Einstellungen als eigene Seite ueber der App -----------------------------------------------
+  // Ganzseitig statt als Dialog: oben "Zurueck zu Saga", Titel und Suche (Kuerzel "/"), links die Navigation, in der Mitte
+  // der Bereich (bis 740 px), rechts "Auf dieser Seite" aus den Abschnitten des Bereichs (static/settings-page.css).
+  // Keine eigene Route (/einstellungen): Die Bereiche kommen aus vielen Skripten der jeweiligen App-Seite und arbeiten mit
+  // ihr zusammen (Kontakte und Erste Schritte oeffnen danach eine Seite, Lesezeichen laden "Heute" neu, die Apps oeffnen
+  // ?settings= ohne Neuladen, ungespeicherte Eingaben fragen vor dem Verlassen). Die Adresse traegt ?settings=<k> in einem
+  // eigenen Verlaufseintrag: Neuladen und Lesezeichen oeffnen denselben Bereich, "Zurueck" im Browser schliesst die Seite,
+  // "Vor" oeffnet sie wieder. Alle alten Schluessel gelten weiter (HKSettings.open('<k>'), ?settings=<k>, #hk-tab-<k>,
+  // #hk-pane-<k>); Schluessel, die in einer Sammelseite aufgehen, oeffnen diese und springen zum Abschnitt.
+  // Eintrag: [Schluessel, Name, Symbol, Abschnitte der Sammelseite, Satz darunter]
+  function navGroups() {
+    return [
+      [T('Konto'), [['account', T('Profil'), 'user'], ['appearance', T('Darstellung & Sprache'), 'sun'], ['security', T('Sicherheit'), 'shield'], ['push', T('Mitteilungen'), 'bell']]],
+      ['Saga', [['saga', T('Assistentin'), 'sparkles'], ['memory', T('Gedächtnis'), 'history']]],
+      [T('Arbeitsbereich'), [['pages', T('Seiten'), 'file'], ['calendar', T('Kalender'), 'calendar'], ['bookmarks', T('Lesezeichen'), 'star'], ['contacts', T('Kontakte'), 'users']]],
+      [T('Geräte & Verbindungen'), [['apps', T('Apps & Geräte'), 'smartphone'], ['raumdisplay', T('Raumdisplays'), 'monitor'],
+        ['services', T('Verbundene Dienste'), 'link', ['immich', 'bookorbit', 'nextcloud'], T('Dienste, aus denen Saga Inhalte holt.')],
+        ['access', T('API & Zugriffe'), 'code', ['api', 'oauth'], T('Zugriff für Skripte, Automationen und andere Apps.')]]],
+      [T('Daten & Hilfe'), [['backup', T('Mein Backup'), 'download'], ['help', T('Hilfe'), 'help']]]
+    ];
+  }
+  var ALIAS = { lang: 'appearance', theme: 'appearance', notify: 'push', reach: 'push' };
+  // Symbol und Palettenfarbe der Dienst-Karten (Verbundene Dienste)
+  var SVC = { immich: ['image', 'blue'], bookorbit: ['book', 'purple'], nextcloud: ['paperclip', 'orange'] };
+
+  // Verlauf: ein eigener Eintrag je geoeffneter Einstellungsseite, erkennbar an state.hkSet.id (andere Teile des state,
+  // z. B. die Anruf-Huelle in static/shell.js, bleiben erhalten). Bereichswechsel ersetzen den Eintrag nur.
+  var hid = 0, backPending = false, afterBack = null;
+  function urlWith(k) {
+    var s = location.search.replace(/([?&])settings=[a-z]+&?/, '$1').replace(/[?&]$/, '');
+    return location.pathname + (k ? s + (s ? '&' : '?') + 'settings=' + k : s) + location.hash;
+  }
+  function stateWith(k) {
+    var o = history.state, st = {};
+    if (o && typeof o === 'object') for (var x in o) if (x !== 'hkSet' && Object.prototype.hasOwnProperty.call(o, x)) st[x] = o[x];
+    if (k) st.hkSet = { k: k, id: hid };
+    return st;
+  }
+  function ours() { var s = history.state && history.state.hkSet; return !!(hid && s && s.id === hid); }
+  function histEnter(k, reuse) {
+    try {
+      if (reuse && ours()) { history.replaceState(stateWith(k), '', urlWith(k)); return; }
+      var my = hid = Date.now() + Math.random();
+      var push = function () { if (dlg && hid === my) history.pushState(stateWith(k), '', urlWith(k)); };
+      if (backPending) afterBack = push; else push();          // erst das Zurueck vom letzten Schliessen abwarten
+    } catch (e) { /* ohne Verlauf (sandboxed) geht es auch */ }
+  }
+  function histPage(k) { try { if (ours()) history.replaceState(stateWith(k), '', urlWith(k)); } catch (e) { /* egal */ } }
+  function histLeave(byUser) {
+    try {
+      if (!ours()) {                                          // Eintrag schon weg (Zurueck) oder von der App ersetzt
+        if (/[?&]settings=/.test(location.search)) history.replaceState(history.state, '', urlWith(''));
+        hid = 0; return;
+      }
+      history.replaceState(stateWith(''), '', urlWith(''));   // Adresse sofort sauber (kein Springen nach dem Schliessen)
+      hid = 0;
+      if (!byUser) return;                                    // Programmteile navigieren gleich weiter: nicht zurueckgehen
+      backPending = true; history.back();                     // eigenen Eintrag verlassen: "Zurueck" fuehrt wieder vor die Einstellungen
+      setTimeout(function () { if (backPending) { backPending = false; runAfter(); } }, 800);
+    } catch (e) { hid = 0; }
+  }
+  function runAfter() { var f = afterBack; afterBack = null; if (f) f(); }
+  window.addEventListener('popstate', function (e) {
+    if (backPending) { backPending = false; runAfter(); return; }
+    var s = e.state && e.state.hkSet;
+    if (dlg) {
+      if (s && s.id === hid) return;
+      if (blocked()) {                                        // ungespeichert: Eintrag wiederherstellen, dann fragen
+        try { history.pushState(stateWith(curKey), '', urlWith(curKey)); } catch (x) { /* egal */ }
+        closeByUser(); return;
+      }
+      hid = 0; closeSettings(); return;
+    }
+    if (s && s.k && typeof s.k === 'string') openSettings(s.k, { pop: s.id });   // "Vor": Einstellungen wieder oeffnen
+  });
+
+  // Adresse ?settings=<k> (z. B. Benachrichtigung "Mein Backup fehlgeschlagen"): Einstellungen auf diesem Bereich oeffnen
   window.addEventListener('load', function () {
     var m = /[?&]settings=([a-z]+)/.exec(location.search);
     if (!m) return;
-    try { history.replaceState(null, '', location.pathname + location.search.replace(/([?&])settings=[a-z]+&?/, '$1').replace(/[?&]$/, '') + location.hash); } catch (e) { /* egal */ }
+    try { history.replaceState(history.state, '', urlWith('')); } catch (e) { /* egal */ }
     openSettings(m[1]);
   });
 
-  var dlg = null, gearAt = 0, navDrop = null, guards = [], showPane = null;
+  var dlg = null, gearAt = 0, navDrop = null, guards = [], showPane = null, curKey = '', pageOff = null, byUser = false;
   // Kompatibel mit dem Zahnrad im Mitteilungs-Fenster (static/live.js oeffnet die Einstellungen mit 'account')
   document.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.lv-gear')) gearAt = Date.now(); }, true);
-  function closeSettings() { if (dlg) { dlg.remove(); dlg = null; guards = []; showPane = null; document.removeEventListener('keydown', onKey); btn.focus(); } }
+  function teardown() {
+    if (!dlg) return;
+    if (pageOff) pageOff();
+    dlg.remove(); dlg = null; guards = []; showPane = null; pageOff = null;
+    document.removeEventListener('keydown', onKey);
+  }
+  function closeSettings() { if (dlg) { teardown(); histLeave(byUser); btn.focus(); } }
   // Ungespeicherte Eingaben (Bugs-DB 2398): Bereiche melden sich mit HKSettings.guard('<k>', fn) an, fn() = true solange
-  // beim Schliessen etwas verloren ginge. Schliessen durch die Person (✕, Escape, Klick daneben, erneutes Oeffnen) zeigt
-  // dann diesen Bereich und fragt erst (HK.askDiscard). HKSettings.close() von Programmteilen schliesst ohne Frage.
+  // beim Schliessen etwas verloren ginge. Schliessen durch die Person ("Zurueck zu Saga", Escape, Zurueck im Browser,
+  // erneutes Oeffnen) zeigt dann diesen Bereich und fragt erst (HK.askDiscard). HKSettings.close() von Programmteilen
+  // schliesst ohne Frage.
   function blocked() {
     for (var i = 0; i < guards.length; i++) { try { if (guards[i].fn()) return guards[i].k; } catch (e) { /* egal */ } }
     return null;
@@ -140,25 +223,41 @@
     if (showPane) showPane(k);
     HK.askDiscard().then(function (yes) { if (yes) { guards = []; then(); } });
   }
-  function closeByUser() { leave(function () { closeSettings(); }); }
+  function closeByUser() { leave(function () { byUser = true; try { closeSettings(); } finally { byUser = false; } }); }
   function onKey(e) { if (e.key === 'Escape' && !HK.menuOpen()) { e.preventDefault(); closeByUser(); } }
-  function openSettings(focus) {
-    if (dlg && blocked()) { leave(function () { openSettings(focus); }); return false; }
-    closeSettings();
-    dlg = el('div', 'hk-modal'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', T('Einstellungen'));
-    var card = el('div', 'hk-dialog hk-dialog-set'), head = el('div', 'hk-dlg-head');
-    head.appendChild(el('h2', null, T('Einstellungen')));
-    var x = el('button', 'icon-btn', '✕'); x.type = 'button'; x.setAttribute('aria-label', T('Schließen')); x.addEventListener('click', closeByUser);
-    head.appendChild(x); card.appendChild(head);
-    var body = el('div', 'hk-dlg-body'); card.appendChild(body); dlg.appendChild(card);
-    dlg.addEventListener('mousedown', function (e) { if (e.target === dlg) closeByUser(); });
+  function typingIn(t) { return !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable); }
+  // Text ohne fuehrende Zeichen wie Emoji/Pfeile (Ueberschriften, Bezeichnungen) fuer Suche und Sprungmarken
+  function plain(s) { return String(s || '').replace(/\s+/g, ' ').trim().replace(/^[^\p{L}\p{N}„"(]+/u, '').slice(0, 80); }
+  function fold(s) { return plain(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss'); }
+
+  function openSettings(focus, opt) {
+    opt = opt || {};
+    if (dlg && blocked()) { leave(function () { openSettings(focus, opt); }); return false; }
+    var reuse = !!dlg;
+    teardown();
+    dlg = el('div', 'hk-modal sp-modal'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', T('Einstellungen'));
+    var card = el('div', 'hk-dialog hk-dialog-set sp-page'), head = el('div', 'hk-dlg-head sp-top');
+    // Handy (<= 760 px): erst die Liste, ein Eintrag oeffnet den Bereich mit "‹ Einstellungen" zurueck zur Liste
+    var backB = el('button', 'hk-set-back'); backB.type = 'button'; backB.setAttribute('aria-label', T('Zurück zur Übersicht'));
+    if (HK.iconBox) backB.appendChild(HK.iconBox('i:chevron-left', 'mi-ic', 18)); backB.appendChild(el('span', null, T('Einstellungen')));
+    var home = el('button', 'sp-home'); home.type = 'button';
+    if (HK.iconBox) { home.appendChild(HK.iconBox('i:arrow-left', 'sp-home-ic', 17)); home.appendChild(HK.iconBox('i:x', 'sp-home-x', 20)); }
+    home.appendChild(el('span', 'sp-home-t', T('Zurück zu Saga')));
+    home.addEventListener('click', closeByUser);
+    var title = el('h2', 'sp-title', T('Einstellungen'));
+    var srch = searchBox();
+    head.appendChild(backB); head.appendChild(home); head.appendChild(title); head.appendChild(srch.box);
+    card.appendChild(head);
+    var main = el('div', 'hk-set-main'), nav = el('nav', 'hk-setnav'), body = el('div', 'hk-dlg-body navved');
+    nav.setAttribute('aria-label', T('Bereiche der Einstellungen'));
+    var toc = el('nav', 'sp-toc'); toc.setAttribute('aria-label', T('Auf dieser Seite')); toc.hidden = true;
+    toc.appendChild(el('div', 'sp-toc-h', T('Auf dieser Seite'))); var tocUl = el('ul'); toc.appendChild(tocUl);
+    body.appendChild(toc);
+    main.appendChild(nav); main.appendChild(body); card.appendChild(main); dlg.appendChild(card);
     document.addEventListener('keydown', onKey);
     document.body.appendChild(dlg);
-    // UX-39: Navigation links (wie Notion/Linear) statt Reiter in zwei Zeilen: Gruppen Konto · Arbeitsbereich ·
-    // Verbindungen · Daten · Hilfe. Die Schluessel der Bereiche (HKSettings.open('<k>'), ?settings=<k>, #hk-tab-<k>,
-    // #hk-pane-<k>) bleiben dieselben; neu sind 'security' und 'notify' (= Mitteilungen, dort die Benachrichtigungen).
-    body.classList.add('navved');
     accountSection(body);
+    appearanceSection(body);                                 // 3680: Darstellung & Sprache (Inhalt aus accountSection)
     securitySection(body);                                   // Passwort, Passkeys, Authenticator (fuellt accountSection)
     bookmarkSection(body);
     if (window.HKContacts) HKContacts.section(body);         // 2.6 (2027a): Adressbuch (static/contacts.js)
@@ -184,41 +283,59 @@
       if (!push) { push = el('section', 'hk-set hk-set-push'); push.appendChild(el('h3', null, T('Mitteilungen'))); body.appendChild(push); }
       HKLive.settingsSection(push);
     }
-    var GROUPS = [
-      [T('Konto'), [['account', T('Profil & Sprache'), 'user'], ['security', T('Sicherheit'), 'shield'], ['push', T('Mitteilungen'), 'bell'], ['saga', 'Saga', 'sparkles'], ['memory', T('Gedächtnis'), 'history']]],
-      [T('Arbeitsbereich'), [['pages', T('Seiten'), 'file'], ['calendar', T('Kalender'), 'calendar'], ['bookmarks', T('Lesezeichen'), 'star'], ['contacts', T('Kontakte'), 'users']]],
-      [T('Verbindungen'), [['immich', 'Immich', 'image'], ['bookorbit', 'BookOrbit', 'book'], ['nextcloud', 'Nextcloud', 'link'], ['apps', T('Apps & Geräte'), 'smartphone'], ['raumdisplay', T('Raumdisplays'), 'monitor'], ['oauth', T('Verbundene Apps'), 'link'], ['api', 'API', 'code']]],
-      [T('Daten'), [['backup', T('Mein Backup'), 'download']]],
-      [null, [['help', T('Hilfe'), 'help']]]
-    ];
-    var nav = el('nav', 'hk-setnav'); nav.setAttribute('aria-label', T('Bereiche der Einstellungen'));
-    var main = el('div', 'hk-set-main'); card.insertBefore(main, body); main.appendChild(nav); main.appendChild(body);
-    var KEYS = [], btns = {};
-    GROUPS.forEach(function (g, gi) {
-      var items = g[1].filter(function (t) { return body.querySelector('.hk-set-' + t[0] + ':not(.hk-set-off)'); });
+    // Seiten der Navigation: einzelne Bereiche bzw. Sammelseiten (mehrere Abschnitte untereinander, mit eigenem Kopf).
+    // Die Abschnitte bleiben direkte Kinder von body (manche Bereiche suchen einander dort), nur ihre Reihenfolge folgt der
+    // Navigation. Abschnitte ohne Seite bleiben verborgen.
+    var PAGES = {}, MEMBER = {}, KEYS = [], btns = {}, cur = null;
+    function sec$(k) { return body.querySelector('.hk-set-' + k); }
+    function avail(k) { var s = sec$(k); return !!s && !s.classList.contains('hk-set-off'); }
+    function region(pane, k, member) {
+      pane.id = 'hk-pane-' + k; pane.setAttribute('role', 'region');
+      var h3 = pane.querySelector('h3'); if (h3) { h3.id = 'hk-pane-h-' + k; h3.tabIndex = -1; pane.setAttribute('aria-labelledby', h3.id); }
+      if (member) pane.classList.add('sp-member');
+    }
+    navGroups().forEach(function (g, gi) {
+      var items = g[1].filter(function (t) { return t[3] ? t[3].some(avail) : avail(t[0]); });
       if (!items.length) return;
       var grp = el('div', 'hk-setnav-g'), ul = el('ul');
-      if (g[0]) { var gh = el('div', 'hk-setnav-h', g[0]); gh.id = 'hk-setnav-h' + gi; grp.appendChild(gh); ul.setAttribute('aria-labelledby', gh.id); }
+      var gh = el('div', 'hk-setnav-h', g[0]); gh.id = 'hk-setnav-h' + gi; grp.appendChild(gh); ul.setAttribute('aria-labelledby', gh.id);
       items.forEach(function (t) {
-        var li = el('li'), b = el('button', 'hk-setnav-i'); b.type = 'button'; b.id = 'hk-tab-' + t[0]; b.dataset.k = t[0];
-        b.setAttribute('aria-controls', 'hk-pane-' + t[0]);
+        var k = t[0], li = el('li'), b = el('button', 'hk-setnav-i'); b.type = 'button'; b.id = 'hk-tab-' + k; b.dataset.k = k;
+        b.setAttribute('aria-controls', 'hk-pane-' + k);
         if (HK.iconBox) b.appendChild(HK.iconBox('i:' + t[2], 'hk-setnav-ic', 17));
         b.appendChild(el('span', 'hk-setnav-t', t[1]));
         if (HK.iconBox) b.appendChild(HK.iconBox('i:chevron-right', 'hk-setnav-go', 15));
-        var pane = body.querySelector('.hk-set-' + t[0]);
-        pane.id = 'hk-pane-' + t[0]; pane.setAttribute('role', 'region');
-        var h3 = pane.querySelector('h3'); if (h3) { h3.id = 'hk-pane-h-' + t[0]; h3.tabIndex = -1; pane.setAttribute('aria-labelledby', h3.id); }
-        b.addEventListener('click', function () { show(t[0], true); });
-        li.appendChild(b); ul.appendChild(li); KEYS.push(t[0]); btns[t[0]] = b;
+        var P = PAGES[k] = { k: k, label: t[1], group: g[0], members: t[3] || null, head: null };
+        if (P.members) {                                      // Sammelseite: Kopf mit Ueberschrift, dann die Abschnitte
+          var hd = el('div', 'sp-coll'), h3 = el('h3', null, t[1]); hd.dataset.spPage = k;
+          hd.appendChild(h3); if (t[4]) hd.appendChild(el('p', 'hk-hint sp-lead', t[4]));
+          region(hd, k); P.head = hd; body.appendChild(hd);
+          P.members.forEach(function (m) {
+            var s = sec$(m); if (!s) return;
+            MEMBER[m] = k; s.dataset.spPage = k; region(s, m, true);
+            if (SVC[m]) svcCard(s, m);
+            body.appendChild(s);
+          });
+        } else { var pane = sec$(k); pane.dataset.spPage = k; region(pane, k); body.appendChild(pane); }
+        b.addEventListener('click', function () { show(k, true); histPage(k); });
+        li.appendChild(b); ul.appendChild(li); KEYS.push(k); btns[k] = b;
       });
       grp.appendChild(ul); nav.appendChild(grp);
     });
+    function pageOf(k) { k = ALIAS[k] || k; return MEMBER[k] || k; }
     // Bereich nachtraeglich entfernen (Saga ohne KI, Bugs-DB 2502): Eintrag ganz weg statt eines versteckten 0-px-Eintrags,
-    // auch aus der Pfeil-Reihenfolge; war er offen, zurueck auf "Profil & Sprache"
+    // auch aus der Pfeil-Reihenfolge; war er offen, zurueck auf "Profil". Abschnitt einer Sammelseite: nur er verschwindet,
+    // die Seite erst mit dem letzten.
     navDrop = function (k) {
+      var pk = MEMBER[k];
+      if (pk) {
+        if (PAGES[pk] && PAGES[pk].members.some(avail)) { if (cur === pk) { show(pk, false); } return; }
+        k = pk;
+      }
       var i = KEYS.indexOf(k); if (i >= 0) KEYS.splice(i, 1);
       var b = btns[k]; delete btns[k];
       if (b) { var li = b.parentNode, ul = li && li.parentNode; if (li) li.remove(); if (ul && !ul.children.length && ul.parentNode) ul.parentNode.remove(); }
+      if (PAGES[k] && PAGES[k].head) PAGES[k].head.remove();
       if (cur === k) show('account', false);
     };
     // Pfeil hoch/runter (Pos1/Ende) zwischen den Eintraegen der Navigation
@@ -228,37 +345,158 @@
       if (n === null) return;
       e.preventDefault(); btns[KEYS[(n + KEYS.length) % KEYS.length]].focus();
     });
-    // Handy (<= 760 px): erst die Liste, ein Eintrag oeffnet den Bereich mit "‹ Einstellungen" zurueck zur Liste
     var narrow = window.matchMedia('(max-width: 760px)');
-    var backB = el('button', 'hk-set-back'); backB.type = 'button'; backB.setAttribute('aria-label', T('Zurück zur Übersicht'));
-    if (HK.iconBox) backB.appendChild(HK.iconBox('i:chevron-left', 'mi-ic', 18)); backB.appendChild(el('span', null, T('Einstellungen')));
     head.insertBefore(backB, head.firstChild);
     backB.addEventListener('click', function () { card.classList.add('nav-list'); var b = btns[cur]; if (b) b.focus(); });
-    var cur = null;
+    function heading(k) { return document.getElementById('hk-pane-h-' + k); }
+    function focusEl(h) { if (h) try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); } }
     function show(k, focusHead) {
-      cur = k;
-      KEYS.forEach(function (key) {
-        var on = key === k, pane = body.querySelector('.hk-set-' + key);
-        if (on) btns[key].setAttribute('aria-current', 'page'); else btns[key].removeAttribute('aria-current');
-        if (pane) pane.hidden = !on;
+      cur = curKey = k;
+      KEYS.forEach(function (key) { if (key === k) btns[key].setAttribute('aria-current', 'page'); else btns[key].removeAttribute('aria-current'); });
+      [].forEach.call(body.children, function (c) {
+        if (c === toc) return;
+        c.hidden = c.classList.contains('hk-set-off') || c.dataset.spPage !== k;
       });
       card.classList.remove('nav-list');
-      body.scrollTop = 0;
-      if (focusHead) { var h = $pane(k); if (h) try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); } }
+      body.scrollTop = 0; anchorTok++;
+      tocBuild();
+      if (focusHead) focusEl(heading(k));
     }
-    function $pane(k) { return document.getElementById('hk-pane-h-' + k); }
-    showPane = function (k) { if (btns[k] && cur !== k) show(k, false); else card.classList.remove('nav-list'); };
-    if (focus === 'lang') focusLang = true;                   // Benutzermenue -> Sprache: Konto, Auswahl fokussiert
+    // Sprung zu einem Abschnitt bzw. einer Einstellung: hinscrollen und - solange die Bereiche darueber noch laden und die
+    // Person nicht selbst scrollt - dort bleiben
+    var anchorTok = 0, pinned = null;
+    function jump(t, f) {
+      if (!t) return;
+      var my = ++anchorTok; pinned = t;
+      var go = function () { if (my === anchorTok && t.isConnected) try { t.scrollIntoView({ block: 'start' }); } catch (e) { t.scrollIntoView(); } };
+      go(); if (f) focusEl(f);
+      [250, 700, 1500].forEach(function (ms) { setTimeout(go, ms); });
+    }
+    ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (ev) { body.addEventListener(ev, function () { anchorTok++; pinned = null; }, { passive: true }); });
+
+    // "Auf dieser Seite": Abschnitte des Bereichs (Sammelseite: ihre Abschnitte, sonst die Zwischenueberschriften); ohne
+    // Abschnitte ausgeblendet. Baut sich neu, wenn ein Bereich nachlaedt.
+    var tocSig = '', tocLinks = [];
+    function tocItems() {
+      var P = PAGES[cur]; if (!P) return [];
+      if (P.members) return P.members.filter(avail).map(function (m) {
+        var s = sec$(m), h = s && s.querySelector('h3'); return h && !s.hidden ? { t: s, f: h, text: plain(h.textContent), id: 'hk-tab-' + m } : null;
+      }).filter(Boolean);
+      var s = sec$(cur); if (!s || s.hidden) return [];
+      var seen = {};
+      return [].filter.call(s.querySelectorAll('h4:not([class])'), function (h) {
+        var x = plain(h.textContent); if (!x || seen[x] || !h.getClientRects().length) return false; seen[x] = 1; return true;
+      }).slice(0, 12).map(function (h, i) { if (!h.id) h.id = 'sp-a-' + cur + '-' + i; h.tabIndex = -1; return { t: h, f: h, text: plain(h.textContent) }; });
+    }
+    function tocBuild() {
+      var items = tocItems(), sig = cur + '|' + items.map(function (x) { return x.text; }).join('|');
+      if (sig === tocSig) return;
+      tocSig = sig; tocUl.textContent = ''; tocLinks = [];
+      toc.classList.toggle('sp-toc-coll', !!(PAGES[cur] && PAGES[cur].members));
+      items.forEach(function (x) {
+        var li = el('li'), a = el('a', 'sp-toc-a', x.text); a.href = '#' + (x.t.id || x.f.id);
+        if (x.id) a.id = x.id;
+        a.addEventListener('click', function (e) { e.preventDefault(); jump(x.t, x.f); spy(); });
+        a._t = x.t; li.appendChild(a); tocUl.appendChild(li); tocLinks.push(a);
+      });
+      toc.hidden = !items.length;
+      spy();
+    }
+    // aktive Marke: zuletzt angesprungener Abschnitt, sonst der oberste sichtbare; ganz unten der letzte
+    function spy() {
+      if (!tocLinks.length) return;
+      var on = -1;
+      if (pinned) tocLinks.forEach(function (a, i) { if (a._t === pinned) on = i; });
+      if (on < 0) {
+        on = 0;
+        var top = body.getBoundingClientRect().top + 40;
+        tocLinks.forEach(function (a, i) { if (a._t.getBoundingClientRect().top <= top) on = i; });
+        if (body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 4) on = tocLinks.length - 1;
+      }
+      tocLinks.forEach(function (a, i) { if (i === on) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+    }
+    body.addEventListener('scroll', function () { spy(); }, { passive: true });
+    var tocT = 0, mo = new MutationObserver(function () { clearTimeout(tocT); tocT = setTimeout(function () { if (dlg) tocBuild(); }, 120); });
+    mo.observe(body, { childList: true, subtree: true });
+
+    // Kuerzel "/" fuer die Suche (nicht in Eingabefeldern, nicht unter Menues oder Rueckfragen), und Buchstaben-Kuerzel der
+    // App darunter (1-9, N, E, ... in static/app.js, static/notes.js) wirken nicht in die Einstellungen hinein
+    function onWinKey(e) {
+      if (!dlg || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !e.key || e.key.length !== 1) return;
+      var t = e.target, top = document.querySelectorAll('.hk-modal'), mine = top[top.length - 1] === dlg;
+      if (typingIn(t) || (HK.menuOpen && HK.menuOpen()) || !mine) return;
+      var bare = !t || t === document.body || t === document.documentElement;
+      if (!bare && !dlg.contains(t)) return;
+      if (e.key === '/') { e.preventDefault(); e.stopPropagation(); srch.focus(); return; }
+      if (bare) e.stopPropagation();
+    }
+    window.addEventListener('keydown', onWinKey, true);
+    dlg.addEventListener('keydown', function (e) {           // aus der Seite: erst die eigenen Handler, dann nicht weiter
+      if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.stopPropagation();
+    });
+    pageOff = function () { window.removeEventListener('keydown', onWinKey, true); mo.disconnect(); clearTimeout(tocT); navDrop = null; };
+
+    // Suche ueber Bereichsnamen und die Namen der einzelnen Einstellungen (Ueberschriften, Bezeichnungen der Felder und
+    // Schalter, aufklappbare Bloecke) - aus dem, was die Bereiche gerade zeigen
+    srch.find = function (q) {
+      var words = fold(q).split(' ').filter(Boolean); if (!words.length) return [];
+      var out = [], seen = {};
+      function score(text) {
+        var f = fold(text); if (!words.every(function (w) { return f.indexOf(w) >= 0; })) return -1;
+        return f.indexOf(words[0]) === 0 ? 0 : (' ' + f).indexOf(' ' + words[0]) >= 0 ? 1 : 2;
+      }
+      function add(text, k, t, f, crumb, rank) {
+        var sc = score(text), key = fold(text) + '|' + k; if (sc < 0 || seen[key]) return; seen[key] = 1;
+        out.push({ text: plain(text), k: k, t: t, f: f, crumb: crumb, s: sc * 10 + rank, o: out.length });
+      }
+      KEYS.forEach(function (k) {
+        var P = PAGES[k];
+        add(P.label, k, null, null, P.group, 0);
+        (P.members || [k]).filter(avail).forEach(function (m) {
+          var s = sec$(m); if (!s) return;
+          var h3 = s.querySelector('h3'), crumb = P.members && h3 ? P.label + ' › ' + plain(h3.textContent) : P.label;
+          if (P.members && h3) add(h3.textContent, k, s, h3, P.label, 1);
+          [].forEach.call(s.querySelectorAll('h4:not([class]),h5,summary,.hk-avset-row>span:first-child,label.hk-field>span:first-child,legend'), function (n) {
+            for (var p = n.parentNode; p && p !== s; p = p.parentNode) {
+              if (p.hidden || (p.tagName === 'DETAILS' && !p.open && n.parentNode !== p)) return;
+            }
+            var lab = n.closest('label'), ctl = lab && (lab.control || lab.querySelector('input,select,textarea'));
+            add(n.textContent, k, n.tagName === 'SPAN' ? lab : n, ctl || (/^(H4|H5|SUMMARY)$/.test(n.tagName) ? n : null), crumb, 2);
+          });
+        });
+      });
+      out.sort(function (a, b) { return a.s - b.s || a.o - b.o; });
+      return out.slice(0, 10);
+    };
+    srch.go = function (x) {
+      if (!btns[x.k]) return;
+      if (cur !== x.k) { show(x.k, false); histPage(x.k); } else card.classList.remove('nav-list');
+      if (!x.t) { focusEl(heading(x.k)); return; }
+      var f = x.f;
+      if (f && !/^(INPUT|SELECT|TEXTAREA|BUTTON|SUMMARY|A)$/.test(f.tagName)) f.tabIndex = -1;
+      jump(x.t, f || heading(x.k));
+      x.t.classList.add('sp-flash'); setTimeout(function () { x.t.classList.remove('sp-flash'); }, 1600);
+    };
+
+    showPane = function (k) {
+      var pk = pageOf(k);
+      if (btns[pk] && cur !== pk) show(pk, false); else card.classList.remove('nav-list');
+      if (MEMBER[k]) jump(sec$(k), heading(k));
+    };
+    if (focus === 'lang') focusLang = true;                   // Benutzermenue -> Sprache: Darstellung & Sprache, Auswahl fokussiert
     // Glocke -> Zahnrad (static/live.js oeffnet 'account' und sucht #hk-notify-set): Mitteilungen zeigen
     if (focus === 'account' && Date.now() - gearAt < 800) focus = 'notify';
-    var want = focus === 'lang' ? 'account' : focus === 'notify' || focus === 'reach' ? 'push' : focus;   // reach: Erreichbarkeit (2029-5)
-    var start = typeof want === 'string' && btns[want] ? want : 'account';
+    var want = typeof focus === 'string' ? focus : '';
+    var start = btns[pageOf(want)] ? pageOf(want) : 'account';
+    var wk = ALIAS[want] || want, member = MEMBER[wk] && start === MEMBER[wk] ? wk : '';
     show(start, false);
-    if (narrow.matches && typeof want !== 'string') card.classList.add('nav-list');    // ohne Ziel: am Handy die Liste
+    if (opt.pop) hid = opt.pop; else histEnter(btns[pageOf(want)] ? want : start, reuse);
+    if (narrow.matches && !want) card.classList.add('nav-list');    // ohne Ziel: am Handy die Liste
+    if (member) jump(sec$(member), null);
     setTimeout(function () {
       if (!dlg || card.contains(document.activeElement) && document.activeElement !== card) return;
-      var t = card.classList.contains('nav-list') ? btns[start] : $pane(start);
-      if (t) try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); }
+      var t = card.classList.contains('nav-list') ? btns[start] : heading(member || start);
+      focusEl(t);
     }, 0);
     if (focus === 'notify' || focus === 'reach') {            // Benachrichtigungen je Art bzw. Erreichbarkeit erscheinen nach dem Laden
       var n = 0, tm = setInterval(function () {
@@ -270,6 +508,82 @@
         }
       }, 100);
     }
+  }
+
+  // Suchfeld in der Kopfleiste: Kombinationsfeld mit Trefferliste (Pfeile, Enter, Esc). find/go setzt openSettings.
+  function searchBox() {
+    var box = el('div', 'sp-search'); box.setAttribute('role', 'search');
+    if (HK.iconBox) box.appendChild(HK.iconBox('i:search', 'sp-search-ic', 16));
+    var q = el('input', 'sp-q'); q.type = 'search'; q.id = 'sp-q'; q.autocomplete = 'off'; q.spellcheck = false;
+    q.placeholder = T('Einstellung suchen, z. B. „Passkey“'); q.setAttribute('aria-label', T('Einstellungen durchsuchen'));
+    q.setAttribute('role', 'combobox'); q.setAttribute('aria-autocomplete', 'list'); q.setAttribute('aria-expanded', 'false'); q.setAttribute('aria-controls', 'sp-hits');
+    var kb = el('kbd', 'sp-kbd', '/'); kb.setAttribute('aria-hidden', 'true');
+    var list = el('ul', 'sp-hits'); list.id = 'sp-hits'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', T('Treffer')); list.hidden = true;
+    var live = el('div', 'sr-only'); live.setAttribute('role', 'status');
+    box.appendChild(q); box.appendChild(kb); box.appendChild(list); box.appendChild(live);
+    var S = { box: box, focus: function () { q.focus(); q.select(); }, find: null, go: null }, hits = [], act = -1;
+    function mark(i) {
+      act = i;
+      [].forEach.call(list.children, function (li, j) { li.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      var li = list.children[i];
+      if (li && li.id) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else q.removeAttribute('aria-activedescendant');
+    }
+    function hide() { list.hidden = true; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant'); act = -1; }
+    function render() {
+      var v = q.value.trim();
+      list.textContent = '';
+      if (!v || !S.find) { hits = []; hide(); live.textContent = ''; return; }
+      hits = S.find(v);
+      if (!hits.length) {
+        var none = el('li', 'sp-hit-none', T('Nichts gefunden')); none.setAttribute('role', 'option'); none.setAttribute('aria-disabled', 'true');
+        list.appendChild(none);
+      }
+      hits.forEach(function (x, i) {
+        var li = el('li', 'sp-hit'); li.id = 'sp-hit-' + i; li.setAttribute('role', 'option');
+        li.appendChild(el('span', 'sp-hit-t', x.text)); li.appendChild(el('span', 'sp-hit-c', x.crumb));
+        li.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        li.addEventListener('click', function () { pick(i); });
+        list.appendChild(li);
+      });
+      list.hidden = false; q.setAttribute('aria-expanded', 'true');
+      live.textContent = hits.length ? T('{n} Treffer', { n: hits.length }) : T('Nichts gefunden');
+      mark(hits.length ? 0 : -1);
+    }
+    function pick(i) { var x = hits[i]; if (!x) return; hide(); if (S.go) S.go(x); }
+    q.addEventListener('input', render);
+    q.addEventListener('focus', function () { if (q.value.trim()) render(); });
+    q.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== q) hide(); }, 0); });
+    q.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (list.hidden) { render(); return; }
+        if (!hits.length) return;
+        mark(e.key === 'ArrowDown' ? (act + 1) % hits.length : (act - 1 + hits.length) % hits.length);
+      } else if (e.key === 'Enter') {
+        if (!list.hidden && hits.length) { e.preventDefault(); pick(act < 0 ? 0 : act); }
+      } else if (e.key === 'Escape') {
+        if (!list.hidden) { e.preventDefault(); e.stopPropagation(); hide(); }
+        else if (q.value) { e.preventDefault(); e.stopPropagation(); q.value = ''; render(); }
+      }
+    });
+    return S;
+  }
+
+  // Bausteine (static/settings-page.css): Etikett = Status in Wort und Farbe (ok | warn | bad | off), nie Farbe allein
+  function badge(sec, kind, text) {
+    if (!sec) return;
+    var h = sec.querySelector('.sp-card-h') || sec, b = h.querySelector('.sp-tag');
+    if (!kind) { if (b) b.remove(); return; }
+    if (!b) { b = el('span', 'sp-tag'); h.appendChild(b); }
+    b.className = 'sp-tag sp-tag-' + kind; b.textContent = text;
+  }
+  // Dienst als Karte: Kopf mit Symbol, Name und Etikett; der Inhalt des Bereichs bleibt darunter, wie er ist
+  function svcCard(sec, k) {
+    var h3 = sec.querySelector('h3'); if (!h3 || sec.querySelector('.sp-card-h')) return;
+    sec.classList.add('sp-card', 'sp-svc');
+    var hd = el('div', 'sp-card-h');
+    if (HK.iconBox) { var ic = HK.iconBox('i:' + SVC[k][0], 'sp-svc-ic sp-c-' + SVC[k][1], 20); ic.setAttribute('aria-hidden', 'true'); hd.appendChild(ic); }
+    sec.insertBefore(hd, h3); hd.appendChild(h3);
   }
 
   // --- Abschnitt "Hilfe" (2.5, clientlog1): Version, "Diagnose senden" - schickt die letzten Ereignisse dieses Tabs
@@ -505,6 +819,7 @@
     function load() {
       api('GET', '/api/settings/immich').then(function (s) {
         box.textContent = '';
+        badge(sec, s.connected ? 'ok' : 'off', s.connected ? T('Verbunden') : T('Nicht verbunden'));
         if (s.connected) {
           box.appendChild(el('p', null, (s.name ? T('✅ Verbunden als {name}', { name: s.name }) : T('✅ Verbunden')) + (s.url ? ' (' + s.url.replace(/^https?:\/\//, '') + ')' : '') +
             ' – ' + T('Bilder aus Immich gibt es beim Titelbild, beim Icon und im „/“-Menü („Bild aus Immich“).')));
@@ -525,7 +840,7 @@
           api('POST', '/api/settings/immich', { url: url.value.trim(), apikey: inp.value.trim() }).then(function () { inp.value = ''; load(); })
             .catch(function (e) { msg.textContent = e.message; go.disabled = false; });
         });
-      }).catch(function (e) { box.textContent = T('Nicht geladen: {err}', { err: e.message }); });
+      }).catch(function (e) { badge(sec, null); box.textContent = T('Nicht geladen: {err}', { err: e.message }); });
     }
     load();
   }
@@ -539,6 +854,7 @@
       api('GET', '/api/bookorbit/status').then(function (s) {
         box.textContent = '';
         var host = s.url ? ' (' + s.url.replace(/^https?:\/\//, '') + ')' : '';
+        badge(sec, !s.connected ? 'off' : s.state === 'ok' ? 'ok' : 'warn', !s.connected ? T('Nicht verbunden') : s.state === 'ok' ? T('Verbunden') : T('Anmeldung abgelaufen'));
         if (s.connected && s.state === 'ok') {
           box.appendChild(el('p', 'hk-bo-state', (s.name ? T('✅ Verbunden als {name}', { name: s.name }) : T('✅ Verbunden')) + host + ' – ' +
             T('Deine Leseliste gibt es unter „Heute“ und als Widget „Lesen“ auf Seiten.')));
@@ -574,7 +890,7 @@
             .then(function () { pw.value = ''; load(); })
             .catch(function (e) { pw.value = ''; msg.textContent = e.message; go.disabled = false; });
         });
-      }).catch(function (e) { box.textContent = T('Nicht geladen: {err}', { err: e.message }); });
+      }).catch(function (e) { badge(sec, null); box.textContent = T('Nicht geladen: {err}', { err: e.message }); });
     }
     load();
   }
@@ -857,7 +1173,7 @@
   var focusLang = false;
   function langField(box, a) {
     var wrap = el('div', 'hk-langsec'); box.appendChild(wrap);
-    wrap.appendChild(el('h4', null, '🌐 ' + T('Sprache')));
+    wrap.appendChild(el('h4', null, T('Sprache')));
     var sel = el('select', 'hk-in'); sel.id = 'hk-lang'; sel.setAttribute('aria-label', T('Sprache'));
     var names = {};
     (a.langs || []).forEach(function (l) { names[l.code] = l.name; });
@@ -1127,15 +1443,26 @@
     box.appendChild(el('p', 'hk-hint', T('Lädt …')));
   }
 
-  // --- Abschnitt "Konto": Name, E-Mail, Passwort (nur lokale Konten), Gruppen ------------------------------
+  // --- Abschnitt "Darstellung & Sprache" (3680, frueher oben in "Profil & Sprache"): Sprache der Oberflaeche (braucht
+  //     /api/account, fuellt accountSection) und Hell/Dunkel (nur dieser Browser)
+  function appearanceSection(body) {
+    var sec = el('section', 'hk-set hk-set-appearance'); body.appendChild(sec);
+    sec.appendChild(el('h3', null, T('Darstellung & Sprache')));
+    var lb = el('div', 'hk-look-lang'); lb.appendChild(el('p', 'hk-hint', T('Lädt …'))); sec.appendChild(lb);
+    themeField(sec);
+  }
+  function lookBox(sec) { return sec.parentNode && sec.parentNode.querySelector('.hk-set-appearance > .hk-look-lang'); }
+
+  // --- Abschnitt "Profil" (frueher "Konto"): Name, E-Mail, Profilbild, oeffentlicher Name, Gruppen ------------------
   function accountSection(body) {
     var sec = el('section', 'hk-set hk-set-account'); body.appendChild(sec);
-    sec.appendChild(el('h3', null, T('Profil & Sprache')));
+    sec.appendChild(el('h3', null, T('Profil')));
     var box = el('div'); sec.appendChild(box);
     api('GET', '/api/account').then(function (a) {
       box.appendChild(el('p', 'hk-hint', a.username + ' · ' + a.source_label + (a.groups.length ? ' · ' + T('Gruppen: {list}', { list: a.groups.join(', ') }) : '')));
-      langField(box, a);                                       // Sprache zuerst: gut auffindbar (auch Benutzermenue -> Sprache)
-      themeField(box);                                         // Hell/Dunkel (nur dieser Browser)
+      // 3680: Sprache und Hell/Dunkel stehen unter "Darstellung & Sprache" (appearanceSection; auch Benutzermenue -> Sprache)
+      var lb = lookBox(sec);
+      if (lb) { lb.textContent = ''; langField(lb, a); } else { langField(box, a); themeField(box); }
       avatarField(box, a);
       // UX-39: Passwort und Anmeldung stehen im Bereich "Sicherheit" (securitySection), Benachrichtigungen unter "Mitteilungen"
       var secBox = sec.parentNode && sec.parentNode.querySelector('.hk-set-security > .hk-sec-box') || box;
@@ -1182,6 +1509,7 @@
       });
     }).catch(function (err) {
       box.textContent = T('Nicht geladen: {err}', { err: err.message });
+      var lb = lookBox(sec); if (lb) lb.textContent = box.textContent;
       var sb = sec.parentNode && sec.parentNode.querySelector('.hk-set-security > .hk-sec-box'); if (sb) sb.textContent = box.textContent;
     });
   }
@@ -1342,6 +1670,6 @@
     _close();
     if (changed && document.getElementById('bm-add')) { changed = false; location.reload(); }
   };
-  window.HKSettings = { open: openSettings, close: closeSettings, editBookmark: editBookmark,
+  window.HKSettings = { open: openSettings, close: closeSettings, editBookmark: editBookmark, badge: badge,
                         guard: function (k, fn) { if (dlg) guards.push({ k: k, fn: fn }); } };
 })();

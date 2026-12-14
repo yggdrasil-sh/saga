@@ -101,7 +101,7 @@ const ld = BASE.replace(/\/$/, '');
   await p2.close();
 
   // Einstellungen: Auswahl Darstellung
-  await p.goto(ld + '/notes?settings=account'); await p.waitForTimeout(900);
+  await p.goto(ld + '/notes?settings=theme'); await p.waitForTimeout(900);   // 3680: Darstellung liegt jetzt unter "Darstellung & Sprache" (Schluessel appearance, alt: theme/lang)
   const sel = p.locator('#hk-theme');
   ok(await sel.count() === 1 && await sel.inputValue() === 'auto', 'Einstellungen: Auswahl Darstellung (Automatisch)');
   await sel.selectOption('dark'); await p.waitForTimeout(100); s = await st();
