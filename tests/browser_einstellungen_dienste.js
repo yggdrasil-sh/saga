@@ -303,6 +303,22 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   await until(() => sent('PUT', '/api/account/backup/settings').length >= 1); await p.waitForTimeout(1000);
   ok(await p.inputValue('.ub-plan input[type=number]') === '17' && JSON.stringify(sent('PUT', '/api/account/backup/settings').map(c => c.body)) === JSON.stringify([{ keep: 17 }]),
     'Backup: „Backups behalten“ dreimal Pfeil hoch (14 -> 17): einmal {keep: 17}', { v: await p.inputValue('.ub-plan input[type=number]'), puts: sent('PUT', '/api/account/backup/settings').map(c => c.body) });
+  // Ausstehendes geht nicht verloren: Feld verlassen schickt sofort; ein Zeitplanwechsel direkt nach der Eingabe schickt erst die
+  // Uhrzeit, und der neu aufgebaute Bereich zeigt sie (Attrappe mit Zustand: PUT setzt, GET liefert)
+  M['PUT /api/account/backup/settings'] = body => Object.assign(bk, body);
+  calls.length = 0;
+  await p.click('.ub-plan input[type=time]', { position: { x: 12, y: 10 } });
+  for (const ch of '1045') { await p.keyboard.type(ch); await p.waitForTimeout(60); }
+  await p.focus('.ub-plan input[type=number]'); await p.waitForTimeout(250);          // Feld verlassen (Tab wechselt erst zwischen Stunde und Minute)
+  ok(JSON.stringify(sent('PUT', '/api/account/backup/settings').map(c => c.body)) === JSON.stringify([{ time: '10:45' }]), 'Backup: Uhrzeit verlassen speichert sofort, nicht erst nach der Wartezeit', sent('PUT', '/api/account/backup/settings').map(c => c.body));
+  calls.length = 0;
+  await p.click('.ub-plan input[type=time]', { position: { x: 12, y: 10 } });
+  for (const ch of '1130') { await p.keyboard.type(ch); await p.waitForTimeout(60); }
+  await p.evaluate(() => { const s = document.querySelector('.ub-plan select'); s.value = 'daily'; s.dispatchEvent(new Event('change')); });   // ohne Fokuswechsel
+  await until(() => sent('PUT', '/api/account/backup/settings').length >= 2); await p.waitForTimeout(1200);
+  ok(JSON.stringify(sent('PUT', '/api/account/backup/settings').map(c => c.body)) === JSON.stringify([{ time: '11:30' }, { schedule: 'daily' }]) && await p.inputValue('.ub-plan input[type=time]') === '11:30',
+    'Backup: Zeitplanwechsel direkt nach der Uhrzeit: erst {time}, dann {schedule}; neu aufgebaut steht die neue Uhrzeit da', { puts: sent('PUT', '/api/account/backup/settings').map(c => c.body), v: await p.inputValue('.ub-plan input[type=time]') });
+  M['PUT /api/account/backup/settings'] = {}; Object.assign(bk, { schedule: 'weekly', time: '03:00' }); await open('backup');
   // Schalter
   calls.length = 0; await p.locator('.ub-cat').nth(3).click(); await until(() => sent('PUT', '/api/account/backup/settings').length);
   const sv = await until(async () => /Gespeichert/.test(await text('.ub-g-content .sp-card-m')), 3000);

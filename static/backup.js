@@ -328,11 +328,16 @@
       }
       // Uhrzeit und Zahl: entprellt speichern und das Feld nicht sperren. Chromium meldet "change" schon nach jedem Teil der
       // Uhrzeit (Stunde, Minute) und bei jedem Pfeil im Zahlenfeld; gesperrt verlor das Feld den Fokus, und statt 07:30 blieb 00:40.
+      // Ausstehendes sofort schicken: beim Verlassen des Felds und vor einem Zeitplanwechsel (der laedt neu und baut die Felder
+      // neu auf - sonst zeigten sie den alten Wert, waehrend der neue erst danach gespeichert wird)
+      var pend = [];
       function later(ctl, body) {
         var tmr = null;
-        ctl.addEventListener('change', function () { clearTimeout(tmr); tmr = setTimeout(function () { var b = body(); if (b) put(b, null); }, 600); });
+        function now() { if (!tmr) return; clearTimeout(tmr); tmr = null; var b = body(); if (b) put(b, null); }
+        ctl.addEventListener('change', function () { clearTimeout(tmr); tmr = setTimeout(now, 600); });
+        ctl.addEventListener('blur', now); pend.push(now);
       }
-      sel.addEventListener('change', function () { put({ schedule: sel.value }, sel); });
+      sel.addEventListener('change', function () { pend.forEach(function (f) { f(); }); put({ schedule: sel.value }, sel); });
       later(tm, function () { return /^\d\d:\d\d$/.test(tm.value) ? { time: tm.value } : null; });
       wd.addEventListener('change', function () { put({ weekday: +wd.value }, wd); });
       later(keep, function () { return keep.value !== '' ? { keep: +keep.value } : null; });
