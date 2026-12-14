@@ -238,6 +238,9 @@
     var href = !inNote && a && box.contains(a) && a.getAttribute('href');      // Fokus auf einem Blatt: nach dem Neuaufbau wieder dort
     box.textContent = '';
     sheets(box); photoBox(box); note(box);
+    requestAnimationFrame(function () {                  // gekuerzter Titel (line-clamp): ganzer Titel als Hinweis
+      [].forEach.call(box.querySelectorAll('.rg-sheet-t'), function (t) { if (t.scrollHeight > t.clientHeight + 1) t.closest('.rg-sheet').title = t.textContent; });
+    });
     if (inNote) { var c = box.querySelector('.rg-note input:not([disabled])') || $('rg-note-h'); if (c) c.focus(); }
     else if (href) { var s = [].filter.call(box.querySelectorAll('a[href]'), function (x) { return x.getAttribute('href') === href; })[0]; if (s) s.focus(); }
   }

@@ -29,7 +29,7 @@ body.hz-regal>main.hz{overflow-x:clip}             /* Lampenschein ragt sonst be
 body.hz-regal :is(#hz-recent,.cats,#heute>.empty,.bm-add-row,#hz-parts){display:none}
 
 /* --- Begruessung, Satz zum Tag, Fenster ------------------------------------------------------------------------------- */
-body.hz-regal .hz-top{display:flex;flex-wrap:wrap;align-items:center;gap:1.75rem 2.5rem;margin-bottom:2.4rem}
+body.hz-regal .hz-top{display:flex;flex-wrap:wrap;align-items:center;gap:1.75rem 2.5rem;margin-bottom:2.4rem;container:rg-top/inline-size}
 body.hz-regal .hz-top-text{flex:1 1 20rem;min-width:0;display:flex;flex-direction:column}
 body.hz-regal .hz-lage{order:-1;margin:0 0 .7rem;min-height:0;font-size:var(--fs-xs);letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 body.hz-regal .hz-greet{font-family:var(--rg-serif);font-weight:600;font-size:clamp(2rem,1rem + 1.9vw,3.1rem);line-height:1.1;letter-spacing:0}
@@ -38,6 +38,8 @@ body.hz-regal .rg-say{display:block;margin:.9rem 0 0;max-width:38rem;min-height:
 body.hz-regal .hz-act{border-radius:var(--r-pill);padding-left:.95rem;padding-right:.7rem}
 body.hz-regal .rg-win{display:flex}
 .rg-win{flex:0 1 340px;min-width:240px;margin:2.6rem 0 0;flex-direction:column;gap:.5rem}   /* oben Platz fuer den Umschalter */
+/* Unter den Text umgebrochen (Text 20rem + Abstand 2.5rem + Fenster 340px passen nicht nebeneinander): kein Platz fuer den Umschalter noetig */
+@container rg-top (width < 700px){.rg-win{margin-top:0}}
 .rg-win-pane{position:relative;aspect-ratio:340/236;overflow:hidden;border:12px solid var(--rg-wood);border-bottom:28px solid var(--rg-wood-edge);
   border-radius:6px;background:var(--rg-wood);box-shadow:0 18px 40px var(--rg-shade)}
 .rg-win-pane::before,.rg-win-pane::after{content:"";position:absolute;z-index:2;background:var(--rg-wood)}
@@ -121,12 +123,12 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 
 /* --- Tisch ------------------------------------------------------------------------------------------------------------------- */
 .rg-table{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.5rem 1.2rem;padding:.6rem .3rem 1rem}
-.rg-sheet{--rg-rot:-1.5deg;flex:1 1 172px;min-width:172px;max-width:220px;display:flex;flex-direction:column;gap:6px;padding:16px 14px 18px;
+.rg-sheet{--rg-rot:-1.5deg;flex:1 1 184px;min-width:184px;max-width:220px;display:flex;flex-direction:column;gap:6px;padding:16px 14px 18px;
   border-radius:3px;background:var(--rg-paper);color:var(--rg-paper-fg);text-decoration:none;box-shadow:0 10px 22px var(--rg-shade);
   transform:rotate(var(--rg-rot));transition:transform .16s ease}
 .rg-sheet:nth-child(2){--rg-rot:1deg}.rg-sheet:nth-child(3){--rg-rot:-.6deg}
 a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);color:var(--rg-paper-fg)}
-.rg-sheet-k{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.66rem;letter-spacing:.05em;text-transform:uppercase;color:var(--rg-paper-muted)}
+.rg-sheet-k{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.66rem;letter-spacing:.03em;text-transform:uppercase;color:var(--rg-paper-muted)}
 .rg-sheet-t{font-family:var(--rg-serif);font-size:var(--fs-lg);font-weight:600;line-height:1.25;overflow-wrap:anywhere;
   display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .rg-sheet-s{font-size:var(--fs-sm);color:var(--rg-paper-muted)}
@@ -170,7 +172,7 @@ a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);c
   .rg-em{display:none}
   .rg-t{max-height:calc(100% - 50px);font-size:13px}
   .rg-lamp{display:none}
-  .rg-sheet{flex:1 1 172px;max-width:none}
+  .rg-sheet{flex:1 1 184px;max-width:none}
   .rg-note{flex:1 1 100%;max-width:320px}
   .rg-photo{flex:0 0 180px}
 }

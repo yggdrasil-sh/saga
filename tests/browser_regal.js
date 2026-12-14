@@ -214,6 +214,13 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
       const r = K.map((k) => { e.textContent = k; const h = e.getBoundingClientRect().height; return [k, h <= h1 + 1 && e.scrollWidth <= e.clientWidth + 0.5, h, h1, e.scrollWidth, e.clientWidth]; });
       e.textContent = old; return r; }, KICK);
     ok('Blatt: "Zuletzt geöffnet" einzeilig in de, en, es, ru, th', kick.every((k) => k[1]), kick);
+    // dasselbe bei der Mindestbreite des Blatts (schmalste Lage), mit 6 px Reserve (andere Systeme setzen breiter)
+    const kmin = await p.evaluate((K) => { const sh = document.querySelector('.rg-sheet'), e = sh.querySelector('.rg-sheet-k'), old = e.textContent;
+      sh.style.flex = '0 0 auto'; sh.style.width = getComputedStyle(sh).minWidth;      // nur im Test: Blatt auf die Mindestbreite zwingen
+      e.textContent = 'X'; const h1 = e.getBoundingClientRect().height;
+      const r = K.map((k) => { e.textContent = k; const h = e.getBoundingClientRect().height; return [k, h <= h1 + 1 && e.scrollWidth <= e.clientWidth - 6, e.scrollWidth, e.clientWidth]; });
+      const w = Math.round(sh.getBoundingClientRect().width); e.textContent = old; sh.removeAttribute('style'); return { w, r }; }, KICK);
+    ok('Blatt bei Mindestbreite (' + kmin.w + ' px): "Zuletzt geöffnet" passt in allen 5 Sprachen mit Reserve', kmin.r.every((k) => k[1]), kmin);
     await p.keyboard.press('Shift'); await p.focus('.rg-note input');
     const ring = await p.evaluate((CS) => { const C = eval(CS), i = document.querySelector('.rg-note input'), n = i.closest('.rg-note');   // eslint-disable-line no-eval
       return { fv: i.matches(':focus-visible'), style: getComputedStyle(i).outlineStyle, c: C(getComputedStyle(i).outlineColor, getComputedStyle(n).backgroundColor) }; }, CONTRAST);
@@ -340,8 +347,17 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     await shot(m.p, '3683-schmal');
     await m.ctx.close();
     // Mittlere Breite (ohne Leiste rechts): kein waagrechter Ueberlauf (Lampenschein)
-    const md = await login(br, S.anna, S.pw, { viewport: { width: 900, height: 900 } });
+    const md = await login(br, S.anna, S.pw, { viewport: { width: 900, height: 900 }, recent: [pg2, pg1] });
     await md.p.goto(BASE + '/dashboard'); await md.p.waitForTimeout(1500);
+    for (const w of [900, 1100]) {             // Fenster unter dem Text: Luft wie zwischen den Zeilen, nicht zusaetzlich Platz fuer den Umschalter
+      await md.p.setViewportSize({ width: w, height: 900 }); await md.p.waitForTimeout(400);
+      const g = await md.p.evaluate(() => { const t = document.querySelector('.hz-top-text').getBoundingClientRect(), f = document.getElementById('rg-win').getBoundingClientRect(),
+        v = document.getElementById('hz-view').getBoundingClientRect(); return { below: f.top >= t.bottom - 1, gap: Math.round(f.top - t.bottom), toView: Math.round(f.top - v.bottom) }; });
+      ok('Mittel (' + w + ' px): ' + (g.below ? 'Fenster unter dem Text, Luft darueber <= 32 px' : 'Fenster neben dem Text, Abstand zum Umschalter >= 8 px'),
+        g.below ? g.gap >= 0 && g.gap <= 32 : g.toView >= 8, g);
+    }
+    await md.p.setViewportSize({ width: 900, height: 900 }); await md.p.waitForTimeout(300);
+    await shot(md.p, '3683-mittel');
     const mdw = await md.p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, lamp: getComputedStyle(document.querySelector('.rg-lamp')).display }));
     ok('Mittel (900 px): kein waagrechter Ueberlauf, Lampe steht', mdw.sw <= mdw.cw && mdw.lamp !== 'none', mdw);
     await md.ctx.close();
