@@ -29,7 +29,7 @@ Dieses Kapitel ist für alle, die Saga mit anderen Programmen verbinden möchten
 Ein Token kann **nie mehr als dein Konto**. Und du kannst ihn jederzeit widerrufen.
 
 > **Hinweis:** Ob du API, Webhooks und MCP nutzen darfst, entscheidet dein Admin. Steht unter **Einstellungen →
-> API** „Die API ist auf diesem Server für dein Konto nicht freigegeben“, frag ihn.
+> API & Zugriffe** „Die API ist auf diesem Server für dein Konto nicht freigegeben“, frag ihn.
 
 Alle Einzelheiten zu Endpunkten, Ereignissen und Fehlermeldungen stehen in der
 [API-Beschreibung](../../API.md).
@@ -40,7 +40,7 @@ Alle Einzelheiten zu Endpunkten, Ereignissen und Fehlermeldungen stehen in der
 
 ### 1. Einen API-Token anlegen
 
-1. Öffne **Einstellungen → API**.
+1. Öffne **Einstellungen → API & Zugriffe**.
 2. Klick auf **Neuer API-Token**. Saga fragt zur Sicherheit noch einmal nach deinem Passwort (oder einem Code aus der
    Authenticator-App).
 3. Gib bei ① einen **Namen** ein, an dem du den Token später erkennst – zum Beispiel „Home Assistant“, „n8n“ oder
@@ -85,7 +85,7 @@ curl -H "Authorization: Bearer sga_…" "https://saga.example/api/v1/pages/12?fo
 
 `sga_…` ersetzt du durch deinen Token. Weitere Beispiele stehen in der [API-Beschreibung](../../API.md).
 
-**Tokens verwalten:** Unter **Einstellungen → API** siehst du alle Tokens mit Bereichen, Ablaufdatum und „zuletzt
+**Tokens verwalten:** Unter **Einstellungen → API & Zugriffe** siehst du alle Tokens mit Bereichen, Ablaufdatum und „zuletzt
 benutzt“. **Widerrufen** sperrt einen Token sofort – alle Programme, die ihn nutzen, verlieren den Zugriff.
 
 ### 3. Einen Webhook anlegen
@@ -93,7 +93,7 @@ benutzt“. **Widerrufen** sperrt einen Token sofort – alle Programme, die ihn
 Ein Webhook ist eine Adresse, an die Saga eine kurze Nachricht schickt, sobald etwas passiert – zum Beispiel ein neuer
 Datenbank-Eintrag oder ein neuer Kommentar.
 
-1. Öffne **Einstellungen → API** und scroll zu **Webhooks**.
+1. Öffne **Einstellungen → API & Zugriffe** und scroll zu **Webhooks**.
 2. Trag bei ① die **Adresse** des Empfängers ein, zum Beispiel die Webhook-Adresse aus Home Assistant.
 3. Wähl die **Ereignisse**, die gemeldet werden sollen.
 4. Klick auf ② **Webhook anlegen**.
@@ -203,7 +203,7 @@ mit dem MCP Inspector.
 
 1. Öffne in Claude **Einstellungen → Connectors → Eigenen Connector hinzufügen** und trag die Adresse deines Saga
    mit `/mcp` dahinter ein, zum Beispiel `https://saga.example/mcp`. Die genaue Adresse kopierst du in Saga unter
-   **Einstellungen → Verbundene Apps → So verbindest du Claude**.
+   **Einstellungen → API & Zugriffe → Verbundene Apps → So verbindest du Claude**.
 2. Claude öffnet Saga. Melde dich an, falls nötig – auch mit Passkey, Code oder SSO. Danach fragt Saga wie beim
    Anlegen eines API-Tokens zur Sicherheit noch einmal nach deinem **Passwort** (oder einem Code aus der
    Authenticator-App). Meldest du dich über SSO an, reicht eine Anmeldung der letzten 5 Minuten – sonst wählst du
@@ -214,7 +214,7 @@ mit dem MCP Inspector.
    ist als einziges **nicht angehakt** – setz das Häkchen nur, wenn Claude deine Erinnerungen abrufen und ergänzen
    soll. Nimm die Häkchen weg, die Claude nicht braucht, und wähl **Erlauben** – oder **Ablehnen**.
 
-Danach siehst du Claude unter **Einstellungen → Verbundene Apps** – mit den Rechten und wann es zuletzt etwas getan
+Danach siehst du Claude unter **Einstellungen → API & Zugriffe → Verbundene Apps** – mit den Rechten und wann es zuletzt etwas getan
 hat. **Trennen** nimmt den Zugriff sofort weg; Claude muss dann neu verbunden werden.
 
 Gut zu wissen:
@@ -246,7 +246,7 @@ sobald jemand etwas auf die Einkaufsliste setzt.
 
 1. In Home Assistant legt Ben eine Automation mit dem Auslöser **Webhook** an. Home Assistant zeigt ihm die
    Webhook-Adresse.
-2. In Saga öffnet er **Einstellungen → API → Webhooks**.
+2. In Saga öffnet er **Einstellungen → API & Zugriffe → Webhooks**.
 3. Er trägt die Adresse aus Home Assistant ein und wählt das Ereignis **Datenbank-Eintrag angelegt**.
 4. Er klickt auf **Webhook anlegen** und kopiert das Geheimnis in seine Automation.
 5. Mit **Testen** prüft er die Verbindung – Home Assistant meldet die Probe-Nachricht.
@@ -256,7 +256,7 @@ sobald jemand etwas auf die Einkaufsliste setzt.
 anderes.
 
 1. Clara öffnet ihre Seite „Lernplan Abi“ und notiert sich die Nummer hinter dem `#` in der Adresse.
-2. Unter **Einstellungen → API** legt sie einen Token „Claude“ an, mit **Seiten lesen** und **MCP-Server
+2. Unter **Einstellungen → API & Zugriffe** legt sie einen Token „Claude“ an, mit **Seiten lesen** und **MCP-Server
    (KI-Werkzeuge)**.
 3. Bei **Nur diese Seitenbäume** trägt sie die Nummer ihres Lernplans ein und wählt **90 Tage**.
 4. Sie kopiert den Token und trägt ihn mit der Adresse `https://saga.example/mcp` in Claude ein.

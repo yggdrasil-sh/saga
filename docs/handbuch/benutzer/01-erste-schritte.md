@@ -139,7 +139,7 @@ weiter. Das schützt dich, falls jemand an deinem offenen Laptop sitzt.
 
 ### 5. Profil: Name und Profilbild
 
-Unter **Einstellungen → Profil & Sprache** stellst du ein, wie andere dich sehen.
+Unter **Einstellungen → Profil** stellst du ein, wie andere dich sehen.
 
 **Anzeigename und E-Mail**
 
@@ -191,8 +191,8 @@ Saga spricht Deutsch, Englisch, Spanisch, Russisch und Thai.
 
 ![Einstellungen, Bereich „Profil & Sprache“, Abschnitt „Sprache“ mit der Auswahlliste „Oberfläche“](../bilder/b01-05-sprache.png)
 
-1. Öffne **Einstellungen → Profil & Sprache**. Schneller geht es über das Benutzermenü (dein Name unten links) →
-   **🌐 Sprache**: Dort wählst du die Sprache direkt, **Mehr zur Sprache …** öffnet diese Stelle.
+1. Öffne **Einstellungen → Darstellung & Sprache**. Schneller geht es über das Benutzermenü (dein Name unten
+   links) → **🌐 Sprache**: Dort wählst du die Sprache direkt, **Mehr zur Sprache …** öffnet diese Stelle.
 2. Wähle bei ① in der Liste **Oberfläche** deine Sprache: **Automatisch**, Deutsch, English, Español, Русский
    oder ไทย.
 3. Die Sprache gilt sofort, und zwar für dein Konto auf **allen** Geräten.
@@ -206,7 +206,7 @@ Browsers.
 
 ### 7. Hell oder dunkel
 
-Unter **Einstellungen → Profil & Sprache → Darstellung** (direkt unter der Sprache) wählst du **Automatisch
+Unter **Einstellungen → Darstellung & Sprache → Darstellung** (direkt unter der Sprache) wählst du **Automatisch
 (System)**, **Hell** oder **Dunkel**. Schneller geht es über das Benutzermenü oder mit `Strg`+`Umschalt`+`L`
 (Mac: `⌘`+`⇧`+`L`). Die Wahl gilt nur für **diesen Browser**.
 
@@ -221,26 +221,42 @@ Stellst du dein Gerät auf „automatisch“, wird Saga abends von selbst dunkel
 
 ### 8. Die Einstellungen im Überblick
 
-Alle persönlichen Einstellungen liegen in einem Fenster. Du öffnest es über dein Benutzermenü (dein Name unten
-links in der Seitenleiste) → **⚙ Einstellungen**. Links stehen die Bereiche, rechts der gewählte Bereich.
+Alle persönlichen Einstellungen liegen auf einer eigenen Seite. Du öffnest sie über dein Benutzermenü (dein Name
+unten links in der Seitenleiste) → **⚙ Einstellungen**. Oben steht **← Zurück zu Saga**, daneben ein Suchfeld,
+links die Bereiche, in der Mitte der gewählte Bereich und rechts **Auf dieser Seite** mit den Abschnitten des
+Bereichs zum Hinspringen.
 
 ![Fenster „Einstellungen“ im dunklen Modus: links die Bereiche in den Gruppen Konto, Arbeitsbereich, Verbindungen, Daten und Hilfe, rechts „Profil & Sprache“](../bilder/b01-07-einstellungen-reiter.png)
 
 Die Bereiche bei ①:
 
-- **Konto** – **Profil & Sprache** (Sprache, Darstellung, Profilbild, Name, öffentlicher Name), **Sicherheit**
-  (Passwort, Passkeys, Authenticator-App) und **Mitteilungen** (was dich wann benachrichtigt, siehe
-  [B14](14-benachrichtigungen.md))
-- **Arbeitsbereich** – **Seiten** (Einstellungen zum Seiten-Editor), **Kalender** und **Lesezeichen** (siehe
-  [B16](16-verbindungen.md) und [B03 Lesezeichen](03-lesezeichen.md))
-- **Verbindungen** – **Immich**, **BookOrbit**, **Nextcloud** (siehe [B16](16-verbindungen.md)), **Apps & Geräte**
-  (angemeldete Apps, App per QR-Code anmelden, siehe [B17](17-apps.md)) und **API** (für Fortgeschrittene, siehe
-  [B18](18-api-webhooks-mcp.md))
-- **Daten** – **Mein Backup**: deine eigenen Daten sichern (siehe [B19](19-hilfe.md))
-- **Hilfe** – Saga-Version und „Diagnose senden“, wenn etwas hakt (siehe [B19](19-hilfe.md))
+- **Konto** – **Profil** (Profilbild, Name, öffentlicher Name), **Darstellung & Sprache** (Sprache, Hell oder
+  Dunkel), **Sicherheit** (Passwort, Passkeys, Authenticator-App) und **Mitteilungen** (was dich wann
+  benachrichtigt, siehe [B14](14-benachrichtigungen.md))
+- **Saga** – **Assistentin** (wie der KI-Assistent mit dir spricht, siehe [B15](15-ki-assistent.md)) und
+  **Gedächtnis**
+- **Arbeitsbereich** – **Seiten** (Einstellungen zum Seiten-Editor), **Kalender**, **Lesezeichen** und
+  **Kontakte** (siehe [B16](16-verbindungen.md), [B03 Lesezeichen](03-lesezeichen.md) und [B20](20-kontakte.md))
+- **Geräte & Verbindungen** – **Apps & Geräte** (angemeldete Apps, App per QR-Code anmelden, siehe
+  [B17](17-apps.md)), **Raumdisplays**, **Verbundene Dienste** (Immich, BookOrbit und Nextcloud auf einer Seite,
+  jeder Dienst mit seinem Stand: „Verbunden“, „Nicht verbunden“ oder „Anmeldung abgelaufen“, siehe
+  [B16](16-verbindungen.md)) und **API & Zugriffe** (API-Tokens, Webhooks und verbundene Apps, für Fortgeschrittene,
+  siehe [B18](18-api-webhooks-mcp.md))
+- **Daten & Hilfe** – **Mein Backup** (deine eigenen Daten sichern) und **Hilfe** (Saga-Version und „Diagnose
+  senden“, wenn etwas hakt, siehe [B19](19-hilfe.md))
 
-Welche Bereiche du siehst, hängt davon ab, was dein Admin eingeschaltet hat. Mit den Pfeiltasten wechselst du
-zwischen den Bereichen. Mit **✕** oder der Taste `Esc` schließt du das Fenster.
+Welche Bereiche du siehst, hängt davon ab, was dein Admin eingeschaltet hat.
+
+**Suchen:** Tipp ins Suchfeld oben, zum Beispiel „Passkey“ oder „Sprache“. Saga sucht in den Namen der Bereiche
+und der einzelnen Einstellungen. Mit den Pfeiltasten wählst du einen Treffer, `Enter` springt hin. Die Taste `/`
+bringt dich ins Suchfeld, solange du nicht gerade in einem Eingabefeld schreibst.
+
+**Tastatur:** Mit den Pfeiltasten wechselst du in der Liste links zwischen den Bereichen. Mit **← Zurück zu Saga**,
+der Taste `Esc` oder dem Zurück-Knopf des Browsers kommst du dorthin zurück, wo du vorher warst. Die Adresse zeigt
+den Bereich (zum Beispiel `?settings=calendar`). Lädst du die Seite neu, bleibst du dort.
+
+Am Handy siehst du erst die Liste der Bereiche. Ein Tipp öffnet den Bereich, **‹ Einstellungen** führt zurück zur
+Liste und **✕** schließt die Einstellungen.
 
 ### 9. Abmelden
 
@@ -263,7 +279,7 @@ Saga meldet dich in **diesem** Browser ab. Andere Geräte bleiben angemeldet.
 1. Anna schickt Lena die Adresse `https://saga.example`, den Benutzernamen `lena` und ein Startpasswort.
 2. Lena öffnet die Adresse im Handy-Browser, tippt `lena` und das Startpasswort ein und tippt auf
    **Anmelden**.
-3. Sie tippt auf ihr Profilbild-Kürzel → **⚙ Einstellungen** → **Profil & Sprache** und trägt als
+3. Sie tippt auf ihr Profilbild-Kürzel → **⚙ Einstellungen** → **Profil** und trägt als
    Anzeigenamen „Oma Lena“ ein und tippt auf **Speichern**.
 4. Unter **Sicherheit** → **Passwort ändern** ersetzt sie das Startpasswort durch ein eigenes.
 5. Weiter unten bei **Anmeldung & Sicherheit** schreibt sie in das Namensfeld „Lenas Handy“ und tippt auf

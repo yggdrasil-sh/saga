@@ -28,6 +28,19 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   und mit Immich ein Foto von heute vor einem Jahr. Wahl je Konto (`GET/PUT /api/account/today`), Umschalten ohne
   Neuladen, Tasten `1`–`9` und Schnellaktionen in beiden Ansichten gleich. Neu: `GET /api/today/weather`,
   `GET /api/immich/year-ago`. Schrift Fraunces (OFL) liegt jetzt auch unter `static/fonts`. Handbuch B02.
+- **Einstellungen als eigene Seite (3680, UI-Rework 1/5):** Die Einstellungen füllen jetzt das ganze Fenster: oben
+  „← Zurück zu Saga“, der Titel und ein Suchfeld (Taste `/`, Pfeile, Enter, Esc) über Bereichs- und Einstellungsnamen,
+  links die Bereiche in den Gruppen Konto, Saga, Arbeitsbereich, Geräte & Verbindungen sowie Daten & Hilfe, in der Mitte
+  der Bereich (bis 740 px breit), rechts „Auf dieser Seite“ mit den Abschnitten. Neue Sammelseiten: „Darstellung &
+  Sprache“ (aus „Profil & Sprache“ herausgelöst, der Rest heißt „Profil“), „Verbundene Dienste“ (Immich, BookOrbit,
+  Nextcloud als Karten mit Etikett „Verbunden“, „Nicht verbunden“ bzw. „Anmeldung abgelaufen“) und „API & Zugriffe“ (API,
+  verbundene Apps). Keine neue Adresse: Die Seite bekommt einen eigenen Verlaufseintrag mit `?settings=<bereich>`, der
+  Zurück-Knopf des Browsers schließt sie, Neuladen öffnet denselben Bereich. Alle alten Einstiege bleiben gültig
+  (`HKSettings.open(<alter Schlüssel>)`, `?settings=`, `#hk-tab-…`, `#hk-pane-…`, `saga://settings/<bereich>`); ein
+  alter Schlüssel öffnet die Sammelseite und springt zum Abschnitt. Neue Schlüssel `appearance`, `services`, `access`.
+  Unter 760 px wie bisher erst die Liste, dann der Bereich. Bausteine (Karte, Zeile, Etikett, Fußzeile, Speicherbalken)
+  in `static/settings-page.css` für die nächsten Schritte. Solange die Einstellungen offen sind, lösen Einbuchstaben-
+  Kürzel der Seite dahinter (z. B. `N`) nichts mehr aus.
 - **Raumdisplay als Anruf-Gerät, Vorarbeit (3490):** Der Server kennt jetzt die Anruf-Identität eines Raumdisplays: eigene
   Schlüssel (nie ein Chat-Gerät), Bestätigung durch ein Chat-Gerät des Besitzers (Zertifikat mit dem Identitätsschlüssel),
   Schema 58 (nur neue Tabellen). Routen `/api/raum/v1/anruf/{schluessel,bestaetigung/<bid>}` und

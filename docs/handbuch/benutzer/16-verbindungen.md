@@ -73,7 +73,7 @@ wieder in **Einstellungen → Kalender** – die Termine im Kalender selbst blei
 
 1. Öffne in Immich dein Konto und leg einen **API-Schlüssel** an. Er braucht diese Rechte: `album.read`,
    `asset.read`, `asset.view`, `asset.download` und `user.read`.
-2. Öffne in Saga **Einstellungen → Immich**.
+2. Öffne in Saga **Einstellungen → Verbundene Dienste → Immich**.
 3. Trag die **Immich-Adresse** und den **API-Schlüssel** ein und speichere.
 
 Jetzt gibt es Bilder aus Immich an drei Stellen: im `/`-Menü (**Bild aus Immich**), beim **Titelbild** und beim
@@ -97,7 +97,7 @@ alle, die die Seite sehen, sehen auch das Bild.
 
 ### 3. Nextcloud verknüpfen und Dateien einfügen
 
-1. Öffne **Einstellungen → Nextcloud**.
+1. Öffne **Einstellungen → Verbundene Dienste → Nextcloud**.
 2. Trag die **Nextcloud-Adresse** ein.
 3. Saga meldet „Nextcloud gefunden“. Klick auf **In Nextcloud anmelden**.
 4. In einem neuen Tab meldest du dich bei Nextcloud an und erlaubst den Zugriff. Saga bekommt dabei ein eigenes
@@ -129,7 +129,7 @@ Unter einem Nextcloud-Block, den du eingefügt hast, stehen zwei Schalter (am An
 - **Über verbundene Server zeigen** – Personen auf anderen Saga-Servern, mit denen die Seite geteilt ist, sehen die
   Datei ebenfalls.
 
-**Trennen** in **Einstellungen → Nextcloud** widerruft Sagas App-Passwort. Eingefügte Verweise zeigen danach keinen
+**Trennen** in **Einstellungen → Verbundene Dienste → Nextcloud** widerruft Sagas App-Passwort. Eingefügte Verweise zeigen danach keinen
 Inhalt mehr; Kopien bleiben.
 
 ### 4. BookOrbit verbinden: Leseliste und Markierungen
@@ -137,7 +137,7 @@ Inhalt mehr; Kopien bleiben.
 **BookOrbit** ist eine Leseplattform für E-Books, die man selbst betreiben kann. Saga **liest
 nur** – es schreibt nie etwas zu BookOrbit zurück.
 
-1. Öffne **Einstellungen → Verbindungen → BookOrbit**.
+1. Öffne **Einstellungen → Verbundene Dienste → BookOrbit**.
 2. Trag die **BookOrbit-Adresse** (zum Beispiel `https://bookorbit.example`), deinen **Benutzernamen** und dein
    **Passwort** ein und klick auf **Anmelden**. Saga meldet sich einmal an und merkt sich nur ein Sitzungs-Token
    (verschlüsselt) – dein Passwort speichert es nicht.
@@ -162,7 +162,7 @@ Danach gibt es:
 
 ![Kapitelseite „3 Sturmflut“: die Markierungen aus BookOrbit als Zitate, unter der ersten Annas Notiz dazu](../bilder/b16-06-bookorbit-kapitel.png)
 
-**Trennen** in **Einstellungen → Verbindungen → BookOrbit** meldet Saga auch bei BookOrbit ab. Übernommene
+**Trennen** in **Einstellungen → Verbundene Dienste → BookOrbit** meldet Saga auch bei BookOrbit ab. Übernommene
 Buchseiten bleiben als normale Seiten stehen.
 
 ---
@@ -213,7 +213,7 @@ Seite nicht mehr bearbeiten.
 Dann hat dein Admin die Funktion abgeschaltet.
 
 **Bei BookOrbit steht „Anmeldung abgelaufen – bitte neu anmelden“.**
-Die Anmeldung bei BookOrbit ist abgelaufen. Melde dich unter **Einstellungen → Verbindungen → BookOrbit** einfach
+Die Anmeldung bei BookOrbit ist abgelaufen. Melde dich unter **Einstellungen → Verbundene Dienste → BookOrbit** einfach
 neu an.
 
 ---

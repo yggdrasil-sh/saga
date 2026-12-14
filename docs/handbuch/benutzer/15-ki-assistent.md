@@ -164,9 +164,9 @@ leeren** löschst du es sofort.
 **Wechselt dein Admin die KI** (zum Beispiel vom Heimnetz zu einem Anbieter im Internet), fragt Marin dich noch einmal –
 deine Zustimmung galt ja für die alte Adresse.
 
-### 8. Einstellungen › Saga › Meine Daten
+### 8. Einstellungen › Assistentin › Meine Daten
 
-Unter **Einstellungen › Saga** stellst du ein, ob Marin Ideen zeigt, ob das Gespräch gespeichert wird und was Marin
+Unter **Einstellungen › Assistentin** stellst du ein, ob Marin Ideen zeigt, ob das Gespräch gespeichert wird und was Marin
 lesen darf (Seiten, Aufgaben, Termine, Chat-Nachrichten beim Rufen im Chat). Darunter liegt **Meine Daten**:
 
 - **Einwilligung widerrufen** – Marin erledigt danach keine Aufträge mehr (laufende halten an und warten auf dich; im
