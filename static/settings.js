@@ -101,18 +101,38 @@
       THEMES.forEach(function (t) { sm.appendChild(HK.menuItem(T(t[1]), function () { HK.theme.set(t[0]); }, { ic: t[2], on: HK.theme.get() === t[0] })); });
     } });
   }
+  // 3681 (W2): Farbschema als drei Vorschaubilder (Radiogruppe; die Bilder sind CSS-Zeichnungen aus den Tokens --thm-*)
   function themeField(box) {                       // Einstellungen -> Darstellung & Sprache, unter der Sprache
-    var wrap = el('div', 'hk-langsec hk-set-theme');
-    wrap.appendChild(el('h4', null, T('Darstellung##Farbe')));
-    var sel = el('select', 'hk-in'); sel.id = 'hk-theme'; sel.setAttribute('aria-label', T('Darstellung##Farbe'));
-    THEMES.forEach(function (t) { var o = el('option', null, t[0] === 'auto' ? T('Automatisch (System)') : T(t[1])); o.value = t[0]; sel.appendChild(o); });
-    sel.value = HK.theme.get();
-    sel.addEventListener('change', function () { HK.theme.set(sel.value); });
-    var sync = function () { if (sel.isConnected) sel.value = HK.theme.get(); else window.removeEventListener('hk-theme', sync); };
-    window.addEventListener('hk-theme', sync);
-    wrap.appendChild(sel);
-    wrap.appendChild(el('p', 'hk-hint', T('Gilt nur für diesen Browser. „Automatisch“ folgt der Einstellung des Systems. Kürzel: {k}', { k: (/Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘⇧L' : T('Strg+Umschalt+L')) })));
-    box.appendChild(wrap);
+    var key = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘⇧L' : T('Strg+Umschalt+L');
+    var g = HK.sp.group(T('Farbschema'), T('Gilt nur für diesen Browser. „Automatisch“ folgt der Einstellung des Systems. Kürzel: {k}', { k: key }));
+    g.box.classList.add('hk-set-theme'); g.card.remove();
+    var grp = el('div', 'sp-themes'); grp.id = 'hk-theme'; grp.setAttribute('role', 'radiogroup'); grp.setAttribute('aria-label', T('Farbschema'));
+    var tiles = [];
+    THEMES.forEach(function (t) {
+      var b = el('button', 'sp-theme'); b.type = 'button'; b.setAttribute('role', 'radio'); b.id = 'hk-theme-' + t[0]; b.dataset.mode = t[0];
+      var pv = el('span', 'sp-theme-pv sp-theme-pv-' + t[0]); pv.setAttribute('aria-hidden', 'true');
+      ['d', 'l'].forEach(function (x) {
+        var h = el('span', 'sp-theme-' + x); for (var i = 1; i <= 3; i++) h.appendChild(el('i', 'sp-theme-b' + i)); pv.appendChild(h);
+      });
+      var nm = el('span', 'sp-theme-n'); nm.appendChild(el('span', null, T(t[1])));
+      if (HK.iconBox) nm.appendChild(HK.iconBox('i:check', 'sp-theme-ck', 15));
+      b.appendChild(pv); b.appendChild(nm);
+      b.addEventListener('click', function () { HK.theme.set(t[0]); sync(); });
+      grp.appendChild(b); tiles.push(b);
+    });
+    function sync() {
+      var cur = HK.theme.get();
+      tiles.forEach(function (b) { var on = b.dataset.mode === cur; b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
+    }
+    grp.addEventListener('keydown', function (e) {
+      var d = /^Arrow(Right|Down)$/.test(e.key) ? 1 : /^Arrow(Left|Up)$/.test(e.key) ? -1 : 0; if (!d) return;
+      e.preventDefault();
+      var i = tiles.indexOf(document.activeElement); if (i < 0) i = 0;
+      var n = tiles[(i + d + tiles.length) % tiles.length]; n.focus(); n.click();
+    });
+    var hs = function () { if (grp.isConnected) sync(); else window.removeEventListener('hk-theme', hs); };
+    window.addEventListener('hk-theme', hs);
+    sync(); g.box.appendChild(grp); box.appendChild(g.box);
   }
 
   // --- 3680 (UI-Rework 1/5): Einstellungen als eigene Seite ueber der App -----------------------------------------------
@@ -142,7 +162,7 @@
 
   // Verlauf: ein eigener Eintrag je geoeffneter Einstellungsseite, erkennbar an state.hkSet.id (andere Teile des state,
   // z. B. die Anruf-Huelle in static/shell.js, bleiben erhalten). Bereichswechsel ersetzen den Eintrag nur.
-  var hid = 0, backPending = false, afterBack = null;
+  var hid = 0, backPending = false, afterBack = null, backWait = [];
   function urlWith(k) {
     var s = location.search.replace(/([?&])settings=[a-z]+&?/, '$1').replace(/[?&]$/, '');
     return location.pathname + (k ? s + (s ? '&' : '?') + 'settings=' + k : s) + location.hash;
@@ -163,20 +183,29 @@
     } catch (e) { /* ohne Verlauf (sandboxed) geht es auch */ }
   }
   function histPage(k) { try { if (ours()) history.replaceState(stateWith(k), '', urlWith(k)); } catch (e) { /* egal */ } }
-  function histLeave(byUser) {
+  // Schliessen: der eigene Eintrag wird durch ein Zurueck verlassen (so bleibt kein zusaetzlicher Eintrag zurueck, auch beim
+  // Schliessen aus Programmteilen: HKSettings.close() / closeThen). Antwort: Promise, das nach dem Zurueck (oder nach 800 ms)
+  // erfuellt wird - wer danach navigiert (Seite oeffnen, Hash setzen), wartet darauf.
+  function histLeave() {
     try {
       if (!ours()) {                                          // Eintrag schon weg (Zurueck) oder von der App ersetzt
         if (/[?&]settings=/.test(location.search)) history.replaceState(history.state, '', urlWith(''));
-        hid = 0; return;
+        hid = 0; return Promise.resolve();
       }
       history.replaceState(stateWith(''), '', urlWith(''));   // Adresse sofort sauber (kein Springen nach dem Schliessen)
       hid = 0;
-      if (!byUser) return;                                    // Programmteile navigieren gleich weiter: nicht zurueckgehen
       backPending = true; history.back();                     // eigenen Eintrag verlassen: "Zurueck" fuehrt wieder vor die Einstellungen
-      setTimeout(function () { if (backPending) { backPending = false; runAfter(); } }, 800);
-    } catch (e) { hid = 0; }
+      return new Promise(function (res) {
+        backWait.push(res);
+        setTimeout(function () { if (backPending) { backPending = false; runAfter(); } }, 800);
+      });
+    } catch (e) { hid = 0; return Promise.resolve(); }
   }
-  function runAfter() { var f = afterBack; afterBack = null; if (f) f(); }
+  function runAfter() {
+    var f = afterBack; afterBack = null; var w = backWait; backWait = [];
+    if (f) f();
+    w.forEach(function (r) { r(); });
+  }
   window.addEventListener('popstate', function (e) {
     if (backPending) { backPending = false; runAfter(); return; }
     var s = e.state && e.state.hkSet;
@@ -195,13 +224,26 @@
   window.addEventListener('load', function () {
     var m = /[?&]settings=([a-z]+)/.exec(location.search);
     if (!m) return;
-    // Ohne hkSet: Nach dem Neuladen traegt der Eintrag noch den alten Stand; der Eintrag VOR der Seite darf sie bei einem
-    // spaeteren Zurueck nicht wieder oeffnen (openSettings legt einen eigenen Eintrag an)
+    // Neuladen auf dem eigenen Eintrag (der Stand traegt noch hkSet): den Eintrag behalten und neu besetzen, nichts anhaengen -
+    // sonst fuehrt ein weiteres Zurueck einmal auf dieselbe Seite (3681). Aufruf von aussen (Benachrichtigung, Lesezeichen,
+    // kein hkSet): wie bisher Adresse bereinigen und einen eigenen Eintrag anlegen (der Eintrag davor darf die Seite bei einem
+    // spaeteren Zurueck nicht wieder oeffnen).
+    var mine = history.state && history.state.hkSet && history.state.hkSet.k;
+    if (mine) { openSettings(m[1], { adopt: true }); return; }
     try { history.replaceState(stateWith(''), '', urlWith('')); } catch (e) { /* egal */ }
     openSettings(m[1]);
   });
 
-  var dlg = null, gearAt = 0, navDrop = null, guards = [], showPane = null, curKey = '', pageOff = null, byUser = false;
+  // Letzte Eingabe: Tastatur oder Zeiger. Der Rahmen der Einstellungen traegt sie als data-input; der Fokusrahmen um Titel und
+  // Abschnitte (programmatisch fokussiert) erscheint nur bei der Tastatur (static/settings-page.css, 3681)
+  var kbIn = false;
+  function inputIs(kb) {
+    if (kbIn === kb) return; kbIn = kb;
+    var c = dlg && dlg.querySelector('.sp-page'); if (c) c.dataset.input = kb ? 'keyboard' : 'pointer';
+  }
+  document.addEventListener('keydown', function (e) { if (e.key && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') inputIs(true); }, true);
+  ['pointerdown', 'mousedown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, function () { inputIs(false); }, true); });
+  var dlg = null, gearAt = 0, navDrop = null, guards = [], showPane = null, curKey = '', pageOff = null;
   // Kompatibel mit dem Zahnrad im Mitteilungs-Fenster (static/live.js oeffnet die Einstellungen mit 'account')
   document.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.lv-gear')) gearAt = Date.now(); }, true);
   function teardown() {
@@ -210,11 +252,11 @@
     dlg.remove(); dlg = null; guards = []; showPane = null; pageOff = null;
     document.removeEventListener('keydown', onKey);
   }
-  function closeSettings() { if (dlg) { teardown(); histLeave(byUser); btn.focus(); } }
+  function closeSettings() { if (!dlg) return Promise.resolve(); teardown(); var r = histLeave(); btn.focus(); return r; }
   // Ungespeicherte Eingaben (Bugs-DB 2398): Bereiche melden sich mit HKSettings.guard('<k>', fn) an, fn() = true solange
   // beim Schliessen etwas verloren ginge. Schliessen durch die Person ("Zurueck zu Saga", Escape, Zurueck im Browser,
   // erneutes Oeffnen) zeigt dann diesen Bereich und fragt erst (HK.askDiscard). HKSettings.close() von Programmteilen
-  // schliesst ohne Frage.
+  // schliesst ohne Frage (und gibt ein Promise zurueck; HKSettings.closeThen(fn) navigiert erst danach).
   function blocked() {
     for (var i = 0; i < guards.length; i++) { try { if (guards[i].fn()) return guards[i].k; } catch (e) { /* egal */ } }
     return null;
@@ -225,7 +267,7 @@
     if (showPane) showPane(k);
     HK.askDiscard().then(function (yes) { if (yes) { guards = []; then(); } });
   }
-  function closeByUser() { leave(function () { byUser = true; try { closeSettings(); } finally { byUser = false; } }); }
+  function closeByUser() { leave(function () { closeSettings(); }); }
   function onKey(e) { if (e.key === 'Escape' && !HK.menuOpen()) { e.preventDefault(); closeByUser(); } }
   function typingIn(t) { return !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable); }
   // Text ohne fuehrende Zeichen wie Emoji/Pfeile (Ueberschriften, Bezeichnungen) fuer Suche und Sprungmarken
@@ -239,6 +281,7 @@
     teardown();
     dlg = el('div', 'hk-modal sp-modal'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', T('Einstellungen'));
     var card = el('div', 'hk-dialog hk-dialog-set sp-page'), head = el('div', 'hk-dlg-head sp-top');
+    card.dataset.input = kbIn ? 'keyboard' : 'pointer';
     // Handy (<= 760 px): erst die Liste, ein Eintrag oeffnet den Bereich mit "‹ Einstellungen" zurueck zur Liste
     var backB = el('button', 'hk-set-back'); backB.type = 'button'; backB.setAttribute('aria-label', T('Zurück zur Übersicht'));
     if (HK.iconBox) backB.appendChild(HK.iconBox('i:chevron-left', 'mi-ic', 18)); backB.appendChild(el('span', null, T('Einstellungen')));
@@ -458,10 +501,12 @@
           var s = sec$(m); if (!s) return;
           var h3 = s.querySelector('h3'), crumb = P.members && h3 ? P.label + ' › ' + plain(h3.textContent) : P.label;
           if (P.members && h3) add(h3.textContent, k, s, h3, P.label, 1);
-          [].forEach.call(s.querySelectorAll('h4:not([class]),h5,summary,.hk-avset-row>span:first-child,label.hk-field>span:first-child,legend'), function (n) {
+          [].forEach.call(s.querySelectorAll('h4:not([class]),h5,summary,.hk-avset-row>span:first-child,.sp-row-n,label.hk-field>span:first-child,legend'), function (n) {
             for (var p = n.parentNode; p && p !== s; p = p.parentNode) {
               if (p.hidden || (p.tagName === 'DETAILS' && !p.open && n.parentNode !== p)) return;
             }
+            var sr = n.classList.contains('sp-row-n') && n.closest('.sp-row');      // 3681: Zeile der Bausteine
+            if (sr) { var sc = sr.querySelector('input,select,textarea,button'); add(n.textContent, k, sr, sc, crumb, 2); return; }
             var lab = n.closest('label'), ctl = lab && (lab.control || lab.querySelector('input,select,textarea'));
             add(n.textContent, k, n.tagName === 'SPAN' ? lab : n, ctl || (/^(H4|H5|SUMMARY)$/.test(n.tagName) ? n : null), crumb, 2);
           });
@@ -492,7 +537,9 @@
     var start = btns[pageOf(want)] ? pageOf(want) : 'account';
     var wk = ALIAS[want] || want, member = MEMBER[wk] && start === MEMBER[wk] ? wk : '';
     show(start, false);
-    if (opt.pop) hid = opt.pop; else histEnter(btns[pageOf(want)] ? want : start, reuse);
+    if (opt.pop) hid = opt.pop;
+    else if (opt.adopt) { hid = Date.now() + Math.random(); try { history.replaceState(stateWith(btns[pageOf(want)] ? want : start), '', urlWith(btns[pageOf(want)] ? want : start)); } catch (e) { /* egal */ } }
+    else histEnter(btns[pageOf(want)] ? want : start, reuse);
     if (narrow.matches && !want) card.classList.add('nav-list');    // ohne Ziel: am Handy die Liste
     if (member) jump(sec$(member), null);
     setTimeout(function () {
@@ -717,52 +764,58 @@
     if (navDrop && document.getElementById('hk-tab-saga')) navDrop('saga');
   }
 
-  // --- Abschnitt "Saga" › Mitteilungen (2.6 K-C, Bugs-DB 2270): "Inhalt in Mitteilungen" (wenn entsperrt / nie, PUT
-  //     /api/ai/prefs notify_content), "Mitteilungen von {Persona}" (Bereich jobs der Mitteilungen, PUT /api/push/settings)
-  //     und - solange "Gerade nicht" aus einer Mitteilung gilt - "Ruhe bis 7:00 · Wieder an" (notify_quiet_until: null).
-  //     Nur mit Auftraegen (status.jobs); haengt sich an den Abschnitt "Saga" an.
+  // --- Mitteilungen › "Von Saga?" (2.6 K-C, Bugs-DB 2270; 3681 nach W1 von "Assistentin" nach "Mitteilungen" gezogen): "Inhalt in
+  //     Mitteilungen" (wenn entsperrt / nie, PUT /api/ai/prefs notify_content), "Mitteilungen von {Persona}" (Bereich jobs der
+  //     Mitteilungen, PUT /api/push/settings) und - solange "Gerade nicht" aus einer Mitteilung gilt - "Ruhe bis 7:00 · Wieder
+  //     an" (notify_quiet_until: null). Nur mit Auftraegen (status.jobs). Ohne Bereich "Mitteilungen" (kein static/push.js)
+  //     haengt sich der Block wie frueher an "Assistentin" an.
   function sagaNotifySection(body) {
     var sec = body.querySelector('.hk-set-saga'); if (!sec) return;
-    var box = el('div', 'sg-notify'); box.id = 'hk-saga-notify'; box.hidden = true; sec.appendChild(box);
     var H = window.HKSaga;
     var stP = H && H.st ? Promise.resolve(H.st) : H && H.load ? H.load() : api('GET', '/api/ai/status');
     Promise.all([stP.catch(function () { return null; }), api('GET', '/api/ai/prefs'), api('GET', '/api/push').catch(function () { return null; })]).then(function (r) {
       var st = r[0], d = r[1], ps = r[2];
       if (!st || st.enabled === false || !st.jobs || !d || d.enabled === false || !('notify_content' in d)) return;
+      if (!dlg) return;
+      var host = body.querySelector('.hk-set-push .ps-g-saga') || sec;
       var nm = (st.persona && st.persona.name) || T('Saga KI');
-      var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
+      var g = HK.sp.group(T('Von {name}?', { name: nm }));
+      var box = g.box; box.id = 'hk-saga-notify'; box.classList.add('sg-notify'); host.appendChild(box); host.hidden = false;
+      var ptr = HK.sp.group(null), go = el('button', 'btn', T('Zu Mitteilungen')); go.type = 'button'; ptr.box.classList.add('sg-notify-ptr');
+      go.addEventListener('click', function () { if (window.HKSettings) HKSettings.open('push'); });
+      ptr.card.appendChild(HK.sp.row(T('Mitteilungen von {name}', { name: nm }), T('Mitteilungen von Saga stellst du jetzt unter Mitteilungen ein.'), go));
+      sec.appendChild(ptr.box);                                // Hinweis an der alten Stelle (3681)
+      var card = g.card, msg = el('div', 'hk-status sp-card-m'); msg.setAttribute('role', 'status'); msg.dataset.m = '1';
       function changed() { document.dispatchEvent(new CustomEvent('saga:notify')); }
-      box.appendChild(el('h4', null, T('Mitteilungen')));
       if (ps && ps.server && ps.server.enabled && (ps.categories || []).indexOf('jobs') >= 0) {
-        var jl = el('label', 'hk-avset-row'), js = el('input', 'hk-switch'); js.type = 'checkbox'; js.setAttribute('role', 'switch');
-        js.id = 'hk-saga-njobs'; js.checked = !ps.settings || !ps.settings.cats || ps.settings.cats.jobs !== false;
-        jl.appendChild(el('span', null, T('Mitteilungen von {name}', { name: nm }))); jl.appendChild(js); box.appendChild(jl);
+        var js = HK.sp.sw(!ps.settings || !ps.settings.cats || ps.settings.cats.jobs !== false); js.id = 'hk-saga-njobs';
+        card.appendChild(HK.sp.row(T('Mitteilungen von {name}', { name: nm }), T('Erinnerungen und Hinweise der Assistentin.'), js, { label: true }));
+        var dup = document.getElementById('ps-cat-jobs'); if (dup) { var dr = dup.closest('.sp-row'); if (dr) dr.remove(); }   // derselbe Schalter steht nur einmal
         js.addEventListener('change', function () {
           js.disabled = true;
           api('PUT', '/api/push/settings', { cats: { jobs: js.checked } }).then(function () { status(msg, T('✓ Gespeichert'), 'ok'); changed(); })
             .catch(function (err) { js.checked = !js.checked; status(msg, err.message, 'err'); }).then(function () { js.disabled = false; });
         });
       }
-      var cl = el('label', 'hk-avset-row'); cl.htmlFor = 'hk-saga-ncontent';
-      cl.appendChild(el('span', null, T('Inhalt in Mitteilungen')));
       var cs = el('select', 'hk-in'); cs.id = 'hk-saga-ncontent';
       [['unlocked', T('Wenn entsperrt')], ['never', T('Nie')]].forEach(function (o) { var x = el('option', null, o[1]); x.value = o[0]; cs.appendChild(x); });
       cs.value = d.notify_content === 'never' ? 'never' : 'unlocked';
-      cl.appendChild(cs); box.appendChild(cl);
+      var more = HK.sp.more(T('Mehr dazu'), T('Bei „Nie“ steht in Mitteilungen von {name} nur „In Saga ansehen“ – ohne Titel und ohne die Knöpfe „Passt, los“ und „Rückgängig“.', { name: nm }));
+      more.text.classList.add('hk-hint');
+      var cd = el('span'); cd.appendChild(document.createTextNode(T('Ob der Text schon auf dem Sperrbildschirm steht.') + ' ')); cd.appendChild(more.link);
+      var crow = HK.sp.row(T('Inhalt in Mitteilungen'), cd, cs, { label: true }); crow.appendChild(more.text); card.appendChild(crow);
       cs.addEventListener('change', function () {
         var was = cs.value === 'never' ? 'unlocked' : 'never'; cs.disabled = true;
         api('PUT', '/api/ai/prefs', { notify_content: cs.value }).then(function (x) { d = x || d; status(msg, T('✓ Gespeichert'), 'ok'); changed(); })
           .catch(function (err) { cs.value = was; status(msg, err.message, 'err'); }).then(function () { cs.disabled = false; });
       });
-      box.appendChild(el('p', 'hk-hint', T('Bei „Nie“ steht in Mitteilungen von {name} nur „In Saga ansehen“ – ohne Titel und ohne die Knöpfe „Passt, los“ und „Rückgängig“.', { name: nm })));
       var until = +d.notify_quiet_until || 0;
       if (until * 1000 > Date.now()) {
         var tz = ps && ps.settings && ps.settings.quiet && ps.settings.quiet.tz, tm;
         try { tm = new Intl.DateTimeFormat(HK.locale || undefined, { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined }).format(new Date(until * 1000)); }
         catch (e) { tm = new Date(until * 1000).toLocaleTimeString(HK.locale || undefined, { hour: '2-digit', minute: '2-digit' }); }
-        var qr = el('div', 'hk-avset-row sg-nquiet'); qr.id = 'hk-saga-nquiet';
-        qr.appendChild(el('span', null, T('Ruhe bis {time}', { time: tm })));
-        var on = el('button', 'btn', T('Wieder an')); on.type = 'button'; qr.appendChild(on); box.appendChild(qr);
+        var on = el('button', 'btn', T('Wieder an')); on.type = 'button';
+        var qr = HK.sp.row(T('Ruhe bis {time}', { time: tm }), null, on, { cls: 'sg-nquiet' }); qr.id = 'hk-saga-nquiet'; card.appendChild(qr);
         on.addEventListener('click', function () {
           on.disabled = true;
           api('PUT', '/api/ai/prefs', { notify_quiet_until: null }).then(function () {
@@ -770,7 +823,7 @@
           }).catch(function (err) { on.disabled = false; status(msg, err.message, 'err'); });
         });
       }
-      box.appendChild(msg);
+      card.appendChild(msg);
       box.hidden = false;
     }).catch(function () { /* KI aus: der Abschnitt ist ohnehin verborgen */ });
   }
@@ -919,7 +972,7 @@
 
   function field(label, input) { var l = el('label', 'hk-field'); l.appendChild(el('span', null, label)); l.appendChild(input); return l; }
   function input(type, value, ph) { var i = el('input', 'hk-in'); i.type = type; i.value = value || ''; if (ph) i.placeholder = ph; return i; }
-  function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : ''); }
+  function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.dataset.m ? ' sp-card-m' : ''); }
 
   // Kalenderliste mit "anzeigen" + Farbe + Name
   function calPicker(cals) {
@@ -1170,12 +1223,11 @@
   }
 
   // Sprache der Web-Oberflaeche (Konto-Einstellung; "Automatisch" = Wahl auf der Anmeldeseite, Standard des Servers
-  // bzw. Browsersprache). Eigener Block GANZ OBEN im Konto (vorher unauffaellig zwischen Profilbild und Mitteilungen -
-  // wurde nicht gefunden); erreichbar auch ueber Benutzermenue -> "Sprache" (openSettings('lang')).
+  // bzw. Browsersprache). Erreichbar auch ueber Benutzermenue -> "Sprache" (openSettings('lang')). Auswahl speichert sofort
+  // (die Seite laedt danach neu, damit alles in der neuen Sprache steht).
   var focusLang = false;
   function langField(box, a) {
-    var wrap = el('div', 'hk-langsec'); box.appendChild(wrap);
-    wrap.appendChild(el('h4', null, T('Sprache')));
+    var g = HK.sp.group(T('Sprache')); box.appendChild(g.box);
     var sel = el('select', 'hk-in'); sel.id = 'hk-lang'; sel.setAttribute('aria-label', T('Sprache'));
     var names = {};
     (a.langs || []).forEach(function (l) { names[l.code] = l.name; });
@@ -1187,38 +1239,45 @@
       sel.appendChild(o);
     });
     sel.value = a.lang || '';
-    var st = el('div', 'hk-status'); st.setAttribute('role', 'status');
+    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
     sel.addEventListener('change', function () {
       sel.disabled = true;
       api('PUT', '/api/account/lang', { lang: sel.value }).then(function () { location.reload(); })
         .catch(function (err) { sel.disabled = false; status(st, err.message, 'err'); });
     });
-    wrap.appendChild(field(T('Oberfläche'), sel)); wrap.appendChild(st);
-    wrap.appendChild(el('p', 'hk-hint', T('Gilt für dieses Konto auf allen Geräten. „Automatisch“ nimmt die Sprache, die auf der Anmeldeseite gewählt wurde, sonst die des Browsers.')));
-    if (focusLang) { focusLang = false; setTimeout(function () { wrap.scrollIntoView({ block: 'nearest' }); sel.focus(); }, 0); }
+    var more = HK.sp.more(T('Mehr dazu'), T('Gilt für dieses Konto auf allen Geräten. „Automatisch“ nimmt die Sprache, die auf der Anmeldeseite gewählt wurde, sonst die des Browsers.'));
+    var d = el('span'); d.appendChild(document.createTextNode(T('Gilt für dieses Konto auf allen Geräten.') + ' ')); d.appendChild(more.link);
+    var row = HK.sp.row(T('Sprache der Oberfläche'), d, sel, { label: true }); row.appendChild(more.text);
+    g.card.appendChild(row); g.card.appendChild(st);
+    if (focusLang) { focusLang = false; setTimeout(function () { g.box.scrollIntoView({ block: 'nearest' }); sel.focus(); }, 0); }
   }
 
-  // Oeffentlicher Name (Veroeffentlichen): eigener Block unten im Konto mit eigenem Knopf - steht in jeder oeffentlichen
-  // Adresse /@name/..., nie der Anmeldename. Pruefung (gueltig + frei) schon beim Tippen, Ergebnis direkt unter dem Feld,
-  // dazu live "Neue Adresse: ... (bisher ...)"; Rueckfrage nur beim Aendern eines Namens mit oeffentlichen Seiten.
-  function publicNameField(box) {
-    var wrap = el('div', 'hk-pubname'); box.appendChild(wrap);
-    wrap.appendChild(el('h4', null, T('Öffentlicher Name')));
+  // Oeffentlicher Name (Veroeffentlichen): Zeile in "Name & Kontakt" - steht in jeder oeffentliche Adresse /@name/..., nie der
+  // Anmeldename. Pruefung (gueltig + frei) schon beim Tippen, Ergebnis direkt unter dem Feld, dazu live "Neue Adresse: ... (bisher
+  // ...)"; Rueckfrage nur beim Aendern eines Namens mit oeffentlichen Seiten. Speichert ueber den Speicherbalken (PUT mit dem
+  // ganzen Namen, eigene Rueckfragen), "Aendern ..." klappt das Feld auf.
+  function publicNameField(card, sb) {
+    var host = el('div', 'hk-pubname'); card.appendChild(host);
     api('GET', '/api/account/public-name').then(function (p) {
       var inp = input('text', p.name || '', p.suggested || ''); inp.maxLength = 32; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'off');
       inp.setAttribute('aria-label', T('Öffentlicher Name'));
       var col = el('div', 'pub-fcol'), fm = el('p', 'hk-fieldmsg'), st = el('div', 'hk-status'), live = el('p', 'pub-newurl');
       st.setAttribute('role', 'status');
       col.appendChild(inp); col.appendChild(fm); col.appendChild(st); col.appendChild(live);
-      wrap.appendChild(field(T('Name'), col));
       var setErr = HK.fieldMsg(inp, fm, '');
-      var hint = el('p', 'hk-hint'); wrap.appendChild(hint);
+      var hint = el('span'), warn = el('p', 'pub-warn sp-row-x'); warn.hidden = true;
+      var cur = el('span', 'sp-row-v'), chg = el('button', 'btn', T('Ändern …')); chg.type = 'button';
+      var row = HK.sp.row(T('Öffentlicher Name'), hint, [cur, chg], { cls: 'sp-pubname' }); host.appendChild(row); row.appendChild(warn);
+      var ed = el('div', 'sp-setup sp-pubedit'); ed.appendChild(col); host.appendChild(ed);
+      var editing = !p.name, valid = false;
+      function openEd(on, f) { editing = on; ed.hidden = !on; chg.hidden = !p.name || on; if (on && f) inp.focus(); }
       function urlFor(n) { return (p.url ? p.url.replace(/\/@[^\/]*$/, '') : location.origin) + '/@' + n; }
       function showHint() {
-        hint.textContent = '';
+        hint.textContent = ''; cur.textContent = p.name ? '@' + p.name : '';
+        warn.hidden = true; warn.textContent = '';
         if (p.name && p.is_login && p.name === inp.value.trim().toLowerCase()) {   // 2.4: frueher gewaehlter Name = Anmeldename
-          var w = el('p', 'pub-warn', T('Dein öffentlicher Name ist dein Anmeldename – er steht in öffentlichen Adressen und ist für andere Saga-Server sichtbar. Wähle besser einen anderen; alte Links auf veröffentlichte Seiten funktionieren danach nicht mehr.'));
-          hint.appendChild(w);
+          warn.textContent = T('Dein öffentlicher Name ist dein Anmeldename – er steht in öffentlichen Adressen und ist für andere Saga-Server sichtbar. Wähle besser einen anderen; alte Links auf veröffentlichte Seiten funktionieren danach nicht mehr.');
+          warn.hidden = false;
         }
         if (p.name) hint.appendChild(HK.fmtNodes(T('Steht in den Adressen deiner öffentlichen Seiten ({url}). Beim Ändern funktionieren alte Links nicht mehr.'), { url: HK.urlNode(p.url) }));
         else hint.textContent = T('Steht in den Adressen deiner öffentlichen Seiten (…/@name/…) und ist für alle sichtbar – nicht dein Anmeldename. Wird beim ersten Veröffentlichen festgelegt.');
@@ -1227,62 +1286,65 @@
         live.textContent = ''; live.hidden = !(v && p.name && v !== p.name);
         if (!live.hidden) live.appendChild(HK.fmtNodes(T('Neue Adresse: {url} (bisher {old})'), { url: HK.urlNode(urlFor(v)), old: HK.urlNode(p.url) }));
       }
-      showHint(); showLive('');
-      var bar = el('div', 'hk-actions'), sv = el('button', 'btn', T('Namen speichern')); sv.type = 'button';
-      sv.disabled = true; bar.appendChild(sv); wrap.appendChild(bar);
+      showHint(); showLive(''); openEd(editing);
       var tmr = null;
+      function dirty() { var v = inp.value.trim().toLowerCase(); return editing && v !== '' && v !== (p.name || ''); }
       function check() {
         var v = inp.value.trim().toLowerCase();
-        clearTimeout(tmr); sv.disabled = true; status(st, ''); setErr('');      // alte Meldung verschwindet beim Weitertippen
-        showLive(v);
+        clearTimeout(tmr); valid = false; status(st, ''); setErr('');      // alte Meldung verschwindet beim Weitertippen
+        showLive(v); sb.refresh();
         if (!v || v === p.name) return;
         tmr = setTimeout(function () {
           api('PUT', '/api/account/public-name', { name: v, check: true }).then(function (r) {
             if (inp.value.trim().toLowerCase() !== v) return;
             if (r.ok) status(st, T('✓ Frei'), 'ok'); else setErr(r.error);
-            sv.disabled = !r.ok;
+            valid = !!r.ok;
           }).catch(function (err) { setErr(err.message); });
         }, 250);
       }
       inp.addEventListener('input', check);
-      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !sv.disabled) { e.preventDefault(); sv.click(); } });
-      function save(v) {
-        sv.disabled = true;
-        api('PUT', '/api/account/public-name', { name: v }).then(function (d) {
-          p.name = d.name; p.url = d.url; p.fed_loss = null; inp.value = d.name; showHint(); showLive(''); status(st, T('✓ Gespeichert'), 'ok');
-        }).catch(function (err) { status(st, ''); setErr(err.message); sv.disabled = false; });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && dirty()) { e.preventDefault(); sb.submit(); } });
+      chg.addEventListener('click', function () { openEd(true, true); sb.refresh(); });
+      function put(v) {
+        return api('PUT', '/api/account/public-name', { name: v }).then(function (d) {
+          p.name = d.name; p.url = d.url; p.fed_loss = null; inp.value = d.name; showHint(); showLive(''); status(st, T('✓ Gespeichert'), 'ok'); openEd(false); sb.refresh();
+        }).catch(function (err) { status(st, ''); setErr(err.message); throw err; });
       }
-      sv.addEventListener('click', function () {
-        var v = inp.value.trim().toLowerCase();
-        // 2.5 (W03): Server mit aelterer Saga-Version kennen kein Umbenennen - Freigaben von dort enden mit dem alten Namen
-        var loss = (p.fed_loss && p.fed_loss.n && v !== p.name) ? p.fed_loss : null;
-        var links = p.name && v !== p.name && p.published;
-        if (!links && !loss) { save(v); return; }
-        var txt = [];
-        if (links) txt.push(T('Links auf deine veröffentlichten Seiten ändern sich. Alte Links funktionieren nicht mehr.'));
-        if (loss) txt.push(T('{n} {n:mit dir geteilte Seite|mit dir geteilte Seiten} von anderen Saga-Servern ({hosts}) {n:ist|sind} danach nicht mehr für dich freigegeben, weil diese Server eine ältere Saga-Version haben. Die Eigentümer müssen neu teilen.',
-                             { n: loss.n, hosts: loss.hosts.join(', ') }));
-        HK.ask({ title: p.name ? T('Öffentlichen Namen ändern?') : T('Öffentlichen Namen festlegen?'), ok: p.name ? T('Ändern') : T('Festlegen'),
-                 text: txt.join(' ') })
-          .then(function (yes) { if (yes) save(v); else inp.focus(); });
-      });
-    }).catch(function () { wrap.remove(); });
+      sb.add({ label: T('Öffentlicher Name'), dirty: dirty,
+        reset: function () { clearTimeout(tmr); inp.value = p.name || ''; valid = false; status(st, ''); setErr(''); showLive(''); openEd(!p.name); },
+        save: function () {
+          var v = inp.value.trim().toLowerCase();
+          if (!valid) { inp.focus(); return Promise.reject(new Error('')); }
+          // 2.5 (W03): Server mit aelterer Saga-Version kennen kein Umbenennen - Freigaben von dort enden mit dem alten Namen
+          var loss = (p.fed_loss && p.fed_loss.n && v !== p.name) ? p.fed_loss : null;
+          var links = p.name && v !== p.name && p.published;
+          if (!links && !loss) return put(v);
+          var txt = [];
+          if (links) txt.push(T('Links auf deine veröffentlichten Seiten ändern sich. Alte Links funktionieren nicht mehr.'));
+          if (loss) txt.push(T('{n} {n:mit dir geteilte Seite|mit dir geteilte Seiten} von anderen Saga-Servern ({hosts}) {n:ist|sind} danach nicht mehr für dich freigegeben, weil diese Server eine ältere Saga-Version haben. Die Eigentümer müssen neu teilen.',
+                               { n: loss.n, hosts: loss.hosts.join(', ') }));
+          return HK.ask({ title: p.name ? T('Öffentlichen Namen ändern?') : T('Öffentlichen Namen festlegen?'), ok: p.name ? T('Ändern') : T('Festlegen'),
+                   text: txt.join(' ') })
+            .then(function (yes) { if (yes) return put(v); inp.focus(); return Promise.reject(new Error('')); });
+        } });
+    }).catch(function () { host.remove(); });
   }
 
   // --- Foederation 2.3 (saga/fed_dir.py): "In Adressbuechern verbundener Server erscheinen" (Standard an) ----------------
   // Nur sichtbar, wenn der Server mit anderen Saga-Servern verbunden ist. Gezeigt werden dort Anzeigename, Profilbild und
-  // eine zufaellige Kennung - nie Anmeldename, E-Mail oder Gruppen.
+  // eine zufaellige Kennung - nie Anmeldename, E-Mail oder Gruppen. Schalter: speichert sofort (PUT {directory}).
   function fedField(box) {
     api('GET', '/api/account/federation').then(function (f) {
       if (!f.federation) return;
-      var wrap = el('div', 'hk-fedsec'); box.appendChild(wrap);
-      wrap.appendChild(el('h4', null, T('Verbundene Saga-Server')));
-      var l = el('label', 'hk-avset-row'), i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!f.directory;
-      i.id = 'hk-fed-dir';
-      l.appendChild(el('span', null, T('In Adressbüchern verbundener Server erscheinen'))); l.appendChild(i); wrap.appendChild(l);
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status'); wrap.appendChild(st);
-      wrap.appendChild(el('p', 'hk-hint', T('Personen auf verbundenen Saga-Servern finden dich dann über deinen Anzeigenamen (für Chats und zum Teilen). Sichtbar sind nur Anzeigename, Profilbild und eine zufällige Kennung – nie dein Anmeldename, deine E-Mail-Adresse oder deine Gruppen.')));
-      if (f.handle) wrap.appendChild(el('p', 'hk-hint', T('Deine Kennung für andere Server: {h}', { h: f.handle })));
+      var g = HK.sp.group(T('Sichtbarkeit')); g.box.classList.add('hk-fedsec'); box.appendChild(g.box);
+      var i = HK.sp.sw(f.directory); i.id = 'hk-fed-dir';
+      var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      var more = HK.sp.more(T('Mehr dazu'), T('Personen auf verbundenen Saga-Servern finden dich dann über deinen Anzeigenamen (für Chats und zum Teilen). Sichtbar sind nur Anzeigename, Profilbild und eine zufällige Kennung – nie dein Anmeldename, deine E-Mail-Adresse oder deine Gruppen.'));
+      var d = el('span'); d.appendChild(document.createTextNode(T('Andere Saga-Server können dich per Namen finden und anschreiben.') + ' ')); d.appendChild(more.link);
+      var row = HK.sp.row(T('In Adressbüchern verbundener Server erscheinen'), d, i, { label: true }); row.appendChild(more.text);
+      g.card.appendChild(row);
+      if (f.handle) g.card.appendChild(HK.sp.row(T('Deine Kennung für andere Server: {h}', { h: f.handle }), null, null));
+      g.card.appendChild(st);
       i.addEventListener('change', function () {
         i.disabled = true;
         api('PUT', '/api/account/federation', { directory: i.checked }).then(function (d) {
@@ -1370,24 +1432,25 @@
   }
 
   function avatarField(box, a) {
-    var wrap = el('div', 'hk-avsec'); box.appendChild(wrap);
-    wrap.appendChild(el('h4', null, T('Profilbild')));
-    var row = el('div', 'hk-avset'), side = el('div', 'hk-avset-side');
+    var g = HK.sp.group(T('Profilbild')); g.box.classList.add('hk-avsec'); box.appendChild(g.box); var wrap = g.card;
     var pic = el('span', 'hk-avset-pic', String(a.name || a.username || '?').trim().charAt(0).toUpperCase());
-    pic.setAttribute('aria-hidden', 'true'); pic.style.setProperty('--cm-h', String(hueOf(a.username)));
-    row.appendChild(pic); row.appendChild(side); wrap.appendChild(row);
-    var info = el('p', 'hk-hint'), btns = el('div', 'hk-avset-btns'), st = el('div', 'hk-status'); st.setAttribute('role', 'status');
-    var up = el('button', 'btn', T('Bild hochladen …')), rm = el('button', 'btn', T('Eigenes Bild entfernen'));
+    pic.setAttribute('aria-hidden', 'true'); pic.style.setProperty('--cm-h', String(hueOf(a.username)));   // Laufzeitwert (Farbton je Konto), wie bisher
+    var up = el('button', 'btn', T('Bild hochladen …')), rm = el('button', 'btn btn-danger', T('Eigenes Bild entfernen'));
     up.type = rm.type = 'button';
     var file = el('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,.heic,.heif'; file.hidden = true;
-    btns.appendChild(up); btns.appendChild(rm); side.appendChild(info); side.appendChild(btns); side.appendChild(file); side.appendChild(st);
-    function sw(label, on) {
-      var l = el('label', 'hk-avset-row'), i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!on;
-      l.appendChild(el('span', null, label)); l.appendChild(i); wrap.appendChild(l); return i;
-    }
-    var gsw = sw(T('Gravatar verwenden, wenn ich kein eigenes Bild habe'), false), psw = sw(T('Auch auf meinen veröffentlichten Seiten zeigen'), false);
+    var info = el('span'), top = HK.sp.row(info, T('Erscheint in Chats, Kommentaren und beim Teilen.'), [up, rm, file], { cls: 'sp-avrow' });
+    top.insertBefore(pic, top.firstChild); wrap.appendChild(top);
+    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
     var GHINT = T('Ab Werk aus. Eingeschaltet schickt der Server einen Hash (SHA-256) deiner E-Mail-Adresse an Gravatar (Automattic, USA), um dort nach einem Bild zu fragen. Er speichert das Ergebnis zwischen – dein Browser und die Apps fragen nie direkt bei Gravatar.');
-    wrap.appendChild(el('p', 'hk-hint', GHINT));
+    function sw(name, desc, more) {
+      var i = HK.sp.sw(false), d = el('span'); d.appendChild(document.createTextNode(desc + ' '));
+      var m = more ? HK.sp.more(T('Was wird dabei gesendet?'), more) : null; if (m) d.appendChild(m.link);
+      var r = HK.sp.row(name, d, i, { label: true }); if (m) r.appendChild(m.text);
+      wrap.appendChild(r); return i;
+    }
+    var gsw = sw(T('Gravatar verwenden, wenn ich kein eigenes Bild habe'), T('Nur wenn du kein eigenes Bild hast.'), GHINT);
+    var psw = sw(T('Auch auf meinen veröffentlichten Seiten zeigen'), T('Besucher deiner öffentlichen Seiten sehen dein Bild.'));
+    wrap.appendChild(st);
     var SRC = { upload: T('Eigenes Bild'), sso: T('Bild vom Anmeldedienst'), gravatar: 'Gravatar' };
     function draw(s) {
       var old = pic.querySelector('.hk-av-img'); if (old) old.remove(); pic.classList.remove('hk-av-on');
@@ -1396,12 +1459,12 @@
       info.textContent = s.source ? T('Angezeigt wird: {src}', { src: SRC[s.source] || s.source }) : T('Kein Bild – es werden deine Initialen angezeigt.');
       rm.hidden = !s.upload;
       gsw.checked = s.gravatar; gsw.disabled = !s.gravatar_enabled;
-      gsw.parentNode.hidden = !s.gravatar_enabled;
+      gsw.closest('.sp-row').hidden = !s.gravatar_enabled;
       psw.checked = s.public;
       up.title = T('PNG, JPEG, GIF, WebP oder HEIC, höchstens {n} MB', { n: s.max_mb });
     }
     function fail(err) { status(st, err.message || String(err), 'err'); }
-    api('GET', '/api/account/avatar').then(draw).catch(function () { wrap.remove(); });
+    api('GET', '/api/account/avatar').then(draw).catch(function () { g.box.remove(); });
     up.addEventListener('click', function () { file.value = ''; file.click(); });
     file.addEventListener('change', function () {
       var f = file.files && file.files[0]; if (!f) return;
@@ -1417,6 +1480,7 @@
     rm.addEventListener('click', function () {
       api('DELETE', '/api/account/avatar').then(function (d) { draw(d); status(st, T('✓ Entfernt'), 'ok'); }).catch(fail);
     });
+    // Schalter speichern sofort und einzeln (PATCH mit nur dem einen Feld)
     [[gsw, 'gravatar'], [psw, 'public']].forEach(function (p) {
       p[0].addEventListener('change', function () {
         var b = {}; b[p[1]] = p[0].checked;
@@ -1437,82 +1501,113 @@
     });
   }
 
-  // --- Abschnitt "Sicherheit" (UX-39): Passwort, Passkeys, Authenticator - den Inhalt legt accountSection hinein -------
+  // --- Abschnitt "Sicherheit" (UX-39, 3681 nach C2): Statuskarte, Anmelden (Passwort, Passkeys), Zweiter Faktor - den Inhalt
+  //     legt accountSection hinein (Passwort braucht /api/account), den Rest static/security.js
   function securitySection(body) {
     var sec = el('section', 'hk-set hk-set-security'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Sicherheit')));
+    sec.appendChild(el('p', 'hk-hint sp-lead', T('Wie du dich anmeldest und wie dein Konto geschützt ist.')));
     var box = el('div', 'hk-sec-box'); sec.appendChild(box);
     box.appendChild(el('p', 'hk-hint', T('Lädt …')));
   }
 
-  // --- Abschnitt "Darstellung & Sprache" (3680, frueher oben in "Profil & Sprache"): Sprache der Oberflaeche (braucht
-  //     /api/account, fuellt accountSection) und Hell/Dunkel (nur dieser Browser)
+  // --- Abschnitt "Darstellung & Sprache" (3680, frueher oben in "Profil & Sprache", 3681 nach W2): Sprache der Oberflaeche
+  //     (braucht /api/account, fuellt accountSection) und Farbschema Hell/Dunkel/Automatisch (nur dieser Browser)
   function appearanceSection(body) {
     var sec = el('section', 'hk-set hk-set-appearance'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Darstellung & Sprache')));
+    sec.appendChild(el('p', 'hk-hint sp-lead', T('Wie Saga für dich aussieht.')));
     var lb = el('div', 'hk-look-lang'); lb.appendChild(el('p', 'hk-hint', T('Lädt …'))); sec.appendChild(lb);
     themeField(sec);
   }
   function lookBox(sec) { return sec.parentNode && sec.parentNode.querySelector('.hk-set-appearance > .hk-look-lang'); }
 
-  // --- Abschnitt "Profil" (frueher "Konto"): Name, E-Mail, Profilbild, oeffentlicher Name, Gruppen ------------------
+  // Passwort-Zeile (Karte "Anmelden"): "Aendern ..." klappt die drei Felder auf; das Passwort geht nur an den Server, wenn
+  // die Person auf "Passwort aendern" drueckt (kein Speicherbalken: eigener Vorgang mit Pruefung des bisherigen Passworts)
+  function passwordRow(card) {
+    var tg = el('button', 'btn', T('Ändern …')); tg.type = 'button'; tg.setAttribute('aria-expanded', 'false');
+    var more = HK.sp.more(T('Mehr dazu'), T('Andere Browser-Sitzungen und angemeldete Apps werden danach abgemeldet – außer dieser Sitzung und der App, in der du gerade bist.'));
+    var d = el('span'); d.appendChild(document.createTextNode(T('Mindestens 10 Zeichen.') + ' ')); d.appendChild(more.link);
+    var row = HK.sp.row(T('Passwort'), d, tg, { cls: 'sp-pwrow' }); row.appendChild(more.text); card.appendChild(row);
+    var area = el('div', 'sp-setup'); area.hidden = true; card.appendChild(area);
+    var o = input('password', '', T('Bisheriges Passwort')), n1 = input('password', '', T('mind. 10 Zeichen')), n2 = input('password', '', T('wiederholen'));
+    o.autocomplete = 'current-password'; n1.autocomplete = n2.autocomplete = 'new-password';
+    area.appendChild(field(T('Bisheriges'), o)); area.appendChild(field(T('Neues Passwort'), n1)); area.appendChild(field(T('Wiederholen'), n2));
+    var st2 = el('div', 'hk-status'), bar2 = el('div', 'hk-actions'), pwb = el('button', 'btn btn-primary', T('Passwort ändern')), cn = el('button', 'btn', T('Abbrechen'));
+    pwb.type = cn.type = 'button'; st2.setAttribute('role', 'status');
+    bar2.appendChild(pwb); bar2.appendChild(cn); area.appendChild(bar2); area.appendChild(st2);
+    function toggle(on) { area.hidden = !on; tg.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) o.focus(); else { o.value = n1.value = n2.value = ''; status(st2, ''); tg.focus(); } }
+    tg.addEventListener('click', function () { toggle(area.hidden); });
+    cn.addEventListener('click', function () { toggle(false); });
+    pwb.addEventListener('click', function () {
+      if (n1.value !== n2.value) { status(st2, T('Die neuen Passwörter stimmen nicht überein.'), 'err'); return; }
+      pwb.disabled = true;
+      api('POST', '/api/account/password', { old: o.value, new: n1.value }).then(function () {
+        o.value = n1.value = n2.value = ''; status(st2, T('✓ Passwort geändert'), 'ok');
+      }).catch(function (err) { status(st2, err.message, 'err'); }).then(function () { pwb.disabled = false; });
+    });
+  }
+
+  // --- Abschnitt "Profil" (frueher "Konto", 3681 nach B1): Karten Profilbild, Name & Kontakt, Sichtbarkeit; Name, E-Mail und
+  //     oeffentlicher Name sammeln sich im Speicherbalken (Rueckfrage beim Verlassen), Schalter und Bild speichern sofort
   function accountSection(body) {
     var sec = el('section', 'hk-set hk-set-account'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Profil')));
     var box = el('div'); sec.appendChild(box);
     api('GET', '/api/account').then(function (a) {
-      box.appendChild(el('p', 'hk-hint', a.username + ' · ' + a.source_label + (a.groups.length ? ' · ' + T('Gruppen: {list}', { list: a.groups.join(', ') }) : '')));
+      box.appendChild(el('p', 'hk-hint sp-lead', a.username + ' · ' + a.source_label + (a.groups.length ? ' · ' + T('Gruppen: {list}', { list: a.groups.join(', ') }) : '')));
       // 3680: Sprache und Hell/Dunkel stehen unter "Darstellung & Sprache" (appearanceSection; auch Benutzermenue -> Sprache)
       var lb = lookBox(sec);
       if (lb) { lb.textContent = ''; langField(lb, a); } else { langField(box, a); themeField(box); }
-      avatarField(box, a);
+      var hAv = el('div'), hName = el('div'), hFed = el('div');
+      box.appendChild(hAv); box.appendChild(hName); box.appendChild(hFed);
+      var sb = HK.sp.savebar(box);
+      guards.push({ k: 'account', fn: function () { return sb.dirty(); } });
+      avatarField(hAv, a);
       // UX-39: Passwort und Anmeldung stehen im Bereich "Sicherheit" (securitySection), Benachrichtigungen unter "Mitteilungen"
-      var secBox = sec.parentNode && sec.parentNode.querySelector('.hk-set-security > .hk-sec-box') || box;
-      if (secBox !== box) secBox.textContent = '';
+      var secBox = sec.parentNode && sec.parentNode.querySelector('.hk-set-security > .hk-sec-box');
+      if (secBox) secBox.textContent = '';
+      var g = HK.sp.group(T('Name & Kontakt')); hName.appendChild(g.box); var c = g.card;
       if (!a.can_edit) {
-        box.appendChild(el('p', 'hk-hint', T('Name, E-Mail und Passwort verwaltet dein Anmeldedienst.')));
-        if (secBox !== box) secBox.appendChild(el('p', 'hk-hint', T('Name, E-Mail und Passwort verwaltet dein Anmeldedienst.')));
-        if (window.HKSecurity) HKSecurity.section(secBox);       // Passkeys/2FA (LDAP-Konten; bei SSO nur ein Hinweis)
-        publicNameField(box);
-        fedField(box);
+        c.appendChild(HK.sp.row(T('Name, E-Mail und Passwort verwaltet dein Anmeldedienst.'), null, null));
+        if (secBox) { secBox.appendChild(el('p', 'hk-hint', T('Name, E-Mail und Passwort verwaltet dein Anmeldedienst.'))); if (window.HKSecurity) HKSecurity.section(secBox); }   // Passkeys/2FA (LDAP-Konten; bei SSO nur ein Hinweis)
+        publicNameField(c, sb);
+        fedField(hFed);
         return;
       }
       var nm = input('text', a.name === a.username ? '' : a.name, T('Anzeigename')); nm.maxLength = 120;
       var em = input('email', a.email, 'name@example.org'); em.maxLength = 200;
-      box.appendChild(field(T('Anzeigename'), nm));
-      box.appendChild(el('p', 'hk-hint hk-name-hint', T('Optional – sehen alle, mit denen du chattest.')));   // D01
-      box.appendChild(field(T('E-Mail'), em));
-      var st = el('div', 'hk-status'), bar = el('div', 'hk-actions'), sv = el('button', 'btn btn-primary', T('Speichern')); sv.type = 'button';
-      bar.appendChild(sv); box.appendChild(bar); box.appendChild(st);
-      sv.addEventListener('click', function () {
-        api('PATCH', '/api/account', { name: nm.value.trim(), email: em.value.trim() }).then(function (d) {
-          status(st, T('✓ Gespeichert'), 'ok'); btn.dataset.name = d.name;
-          var nmEl = btn.querySelector('.hk-user-n'); if (nmEl) nmEl.textContent = d.name; else btn.textContent = '👤 ' + d.name + ' ▾';
-          btn.setAttribute('aria-label', btn.dataset.usAria = T('Benutzermenü') + ': ' + d.name);   // usAria: Grundname fuer userstatus.js
-          if (HK.userStatus && HK.userStatus.redraw) HK.userStatus.redraw();                          // Status wieder anhaengen
-        }).catch(function (err) { status(st, err.message, 'err'); });
+      var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      var orig = { name: nm.value, email: em.value };
+      c.appendChild(HK.sp.row(T('Anzeigename'), T('Optional – sehen alle, mit denen du chattest.'), nm, { label: true, cls: 'sp-fieldrow' }));
+      c.appendChild(HK.sp.row(T('E-Mail'), null, em, { label: true, cls: 'sp-fieldrow' }));
+      c.appendChild(st);
+      // PATCH /api/account laesst fehlende Felder unveraendert (D01): jedes Feld speichert einzeln, ohne das andere anzufassen
+      function patch(key, val) {
+        var b = {}; b[key] = val.trim(); status(st, '');
+        return api('PATCH', '/api/account', b).then(function (d) {
+          orig[key] = val; status(st, T('✓ Gespeichert'), 'ok');
+          if (key === 'name') {
+            btn.dataset.name = d.name;
+            var nmEl = btn.querySelector('.hk-user-n'); if (nmEl) nmEl.textContent = d.name; else btn.textContent = '👤 ' + d.name + ' ▾';
+            btn.setAttribute('aria-label', btn.dataset.usAria = T('Benutzermenü') + ': ' + d.name);   // usAria: Grundname fuer userstatus.js
+            if (HK.userStatus && HK.userStatus.redraw) HK.userStatus.redraw();                          // Status wieder anhaengen
+          }
+        }).catch(function (err) { status(st, err.message, 'err'); throw err; });
+      }
+      [[nm, 'name', T('Anzeigename')], [em, 'email', T('E-Mail')]].forEach(function (f) {
+        sb.add({ label: f[2], dirty: function () { return f[0].value.trim() !== orig[f[1]].trim(); },
+                 reset: function () { f[0].value = orig[f[1]]; status(st, ''); }, save: function () { return patch(f[1], f[0].value); } });
+        f[0].addEventListener('input', function () { status(st, ''); sb.refresh(); });
+        f[0].addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (sb.dirty()) sb.submit(); } });
       });
-      secBox.appendChild(el('h4', null, T('Passwort ändern')));
-      var o = input('password', '', T('Bisheriges Passwort')), n1 = input('password', '', T('mind. 10 Zeichen')), n2 = input('password', '', T('wiederholen'));
-      o.autocomplete = 'current-password'; n1.autocomplete = n2.autocomplete = 'new-password';
-      secBox.appendChild(field(T('Bisheriges'), o)); secBox.appendChild(field(T('Neues Passwort'), n1)); secBox.appendChild(field(T('Wiederholen'), n2));
-      var st2 = el('div', 'hk-status'), bar2 = el('div', 'hk-actions'), pwb = el('button', 'btn', T('Passwort ändern')); pwb.type = 'button';
-      bar2.appendChild(pwb); secBox.appendChild(bar2); secBox.appendChild(st2);
-      secBox.appendChild(el('p', 'hk-hint', T('Andere Browser-Sitzungen und angemeldete Apps werden danach abgemeldet – außer dieser Sitzung und der App, in der du gerade bist.')));
-      if (window.HKSecurity) HKSecurity.section(secBox);       // Anmeldung & Sicherheit: Passkeys, Authenticator-App (static/security.js)
-      publicNameField(box);
-      fedField(box);
-      pwb.addEventListener('click', function () {
-        if (n1.value !== n2.value) { status(st2, T('Die neuen Passwörter stimmen nicht überein.'), 'err'); return; }
-        pwb.disabled = true;
-        api('POST', '/api/account/password', { old: o.value, new: n1.value }).then(function () {
-          o.value = n1.value = n2.value = ''; status(st2, T('✓ Passwort geändert'), 'ok');
-        }).catch(function (err) { status(st2, err.message, 'err'); }).then(function () { pwb.disabled = false; });
-      });
+      publicNameField(c, sb);
+      fedField(hFed);
+      if (secBox && window.HKSecurity) HKSecurity.section(secBox, { login: passwordRow });   // Passkeys, Authenticator-App (static/security.js)
     }).catch(function (err) {
       box.textContent = T('Nicht geladen: {err}', { err: err.message });
       var lb = lookBox(sec); if (lb) lb.textContent = box.textContent;
-      var sb = sec.parentNode && sec.parentNode.querySelector('.hk-set-security > .hk-sec-box'); if (sb) sb.textContent = box.textContent;
+      var sb2 = sec.parentNode && sec.parentNode.querySelector('.hk-set-security > .hk-sec-box'); if (sb2) sb2.textContent = box.textContent;
     });
   }
 
@@ -1669,9 +1764,10 @@
   }
   var _close = closeSettings;
   closeSettings = function () {
-    _close();
+    var r = _close();
     if (changed && document.getElementById('bm-add')) { changed = false; location.reload(); }
+    return r;
   };
-  window.HKSettings = { open: openSettings, close: closeSettings, editBookmark: editBookmark, badge: badge,
+  window.HKSettings = { open: openSettings, close: closeSettings, closeThen: function (fn) { closeSettings().then(fn); }, editBookmark: editBookmark, badge: badge,
                         guard: function (k, fn) { if (dlg) guards.push({ k: k, fn: fn }); } };
 })();

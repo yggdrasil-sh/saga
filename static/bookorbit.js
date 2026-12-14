@@ -90,9 +90,11 @@
   }
   function say(msg) { if (HK.toast) HK.toast(msg); }
   function openNote(id) {
-    if (window.HKSettings && window.HKSettings.close) window.HKSettings.close();
-    if (location.pathname === '/notes') { if (location.hash === '#' + id && HK.reloadPage) HK.reloadPage(); else location.hash = '#' + id; }
-    else if (HK.go) HK.go('/notes#' + id); else location.href = '/notes#' + id;
+    var go = function () {
+      if (location.pathname === '/notes') { if (location.hash === '#' + id && HK.reloadPage) HK.reloadPage(); else location.hash = '#' + id; }
+      else if (HK.go) HK.go('/notes#' + id); else location.href = '/notes#' + id;
+    };
+    if (window.HKSettings && window.HKSettings.closeThen) window.HKSettings.closeThen(go); else go();   // erst nach dem Schliessen (kein Eintrag zu viel im Verlauf)
   }
   function resultText(r) {
     var parts = [];

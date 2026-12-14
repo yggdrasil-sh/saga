@@ -102,12 +102,15 @@ const ld = BASE.replace(/\/$/, '');
 
   // Einstellungen: Auswahl Darstellung
   await p.goto(ld + '/notes?settings=theme'); await p.waitForTimeout(900);   // 3680: Darstellung liegt jetzt unter "Darstellung & Sprache" (Schluessel appearance, alt: theme/lang)
-  const sel = p.locator('#hk-theme');
-  ok(await sel.count() === 1 && await sel.inputValue() === 'auto', 'Einstellungen: Auswahl Darstellung (Automatisch)');
-  await sel.selectOption('dark'); await p.waitForTimeout(100); s = await st();
-  ok(s.attr === 'dark', 'Einstellungen: Auswahl setzt Dunkel', s);
+  const sel = p.locator('#hk-theme');       // 3681: drei Vorschaubilder (Radiogruppe) statt Auswahlfeld
+  const on = () => p.evaluate(() => { const r = document.querySelector('#hk-theme [aria-checked=true]'); return r && r.id; });
+  ok(await sel.count() === 1 && await on() === 'hk-theme-auto', 'Einstellungen: Vorschaubilder Darstellung (Automatisch)');
+  await p.click('#hk-theme-dark'); await p.waitForTimeout(100); s = await st();
+  ok(s.attr === 'dark' && await on() === 'hk-theme-dark', 'Einstellungen: Klick auf Dunkel setzt Dunkel', s);
   await p.keyboard.press('Control+Shift+L'); await p.waitForTimeout(100);
-  ok(await sel.inputValue() === 'light', 'Einstellungen: Auswahl folgt dem Kuerzel');
+  ok(await on() === 'hk-theme-light', 'Einstellungen: Auswahl folgt dem Kuerzel');
+  const tk = await p.evaluate(() => { const r = getComputedStyle(document.documentElement); return { l: r.getPropertyValue('--thm-l-bg').trim(), bg: r.getPropertyValue('--bg').trim() }; });
+  ok(tk.l === tk.bg, 'Vorschau „Hell“ nutzt dieselbe Farbe wie das helle Thema (Token --thm-l-bg)', tk);
   await p.evaluate(() => SagaTheme.set('auto'));
 
   // CSS: jede Regel aus @media (prefers-color-scheme) gilt auch erzwungen

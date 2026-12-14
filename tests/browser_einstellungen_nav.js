@@ -175,7 +175,7 @@ const KI = E.KI || '';
   // Einzelseite: Sprungmarken aus den Zwischenueberschriften; ohne Abschnitte ausgeblendet
   await p.click('#hk-tab-account'); await p.waitForTimeout(800);
   const tocA = await p.evaluate(() => { const t = document.querySelector('.sp-toc'); return { hidden: t.hidden, txt: [...t.querySelectorAll('a')].map(a => a.textContent) }; });
-  ok(!tocA.hidden && tocA.txt.indexOf('Öffentlicher Name') >= 0, '3680: Profil: Sprungmarken aus den Abschnitten', tocA);
+  ok(!tocA.hidden && tocA.txt.indexOf('Profilbild') >= 0 && tocA.txt.indexOf('Name & Kontakt') >= 0, '3680/3681: Profil: Sprungmarken Profilbild, Name & Kontakt', tocA);
   await p.click('#hk-tab-pages'); await p.waitForTimeout(600);
   ok(await p.evaluate(() => document.querySelector('.sp-toc').hidden), '3680: Seite ohne Abschnitte: „Auf dieser Seite“ ausgeblendet');
   await p.keyboard.press('Escape'); await closed();

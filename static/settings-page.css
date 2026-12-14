@@ -50,8 +50,12 @@
 .sp-page .hk-dlg-body>[hidden]{display:none}
 
 /* Ueberschriften: der Bereich bzw. die Sammelseite als Seitentitel, Abschnitte einer Sammelseite darunter */
-.sp-page .hk-dlg-body.navved .hk-set:not(.sp-member)>h3,.sp-page .sp-coll>h3{display:table;font-size:var(--fs-2xl);font-weight:600;line-height:1.25;margin:0 0 .35rem;outline:none}
-.sp-page .hk-dlg-body.navved .hk-set:not(.sp-member)>h3:focus-visible,.sp-page .sp-coll>h3:focus-visible,.sp-page .sp-member h3:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+.sp-page .hk-dlg-body.navved .hk-set:not(.sp-member)>h3,.sp-page .sp-coll>h3{display:table;font-size:var(--fs-2xl);font-weight:600;line-height:1.25;margin:0 0 .35rem}
+/* Fokusrahmen um Titel, Abschnitte und Sprungziele (programmatisch fokussiert, tabindex -1) nur bei Tastaturbedienung:
+   data-input am Rahmen (.sp-page) folgt der letzten Eingabe (Tastatur oder Zeiger; settings.js). Die Fokusreihenfolge
+   und die Ansage durch Screenreader bleiben, nur der sichtbare Rahmen entfaellt bei der Maus. */
+.sp-page [tabindex="-1"]:focus,.sp-page .hk-dlg-body.navved [tabindex="-1"]:focus-visible{outline:none}
+.sp-page[data-input="keyboard"] [tabindex="-1"]:focus,.sp-page[data-input="keyboard"] .hk-dlg-body.navved [tabindex="-1"]:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
 .sp-page .sp-coll .sp-lead{font-size:var(--fs-base);margin:0 0 .4rem}
 .sp-page .hk-dlg-body.navved .hk-set.sp-member{margin-top:1.4rem}
 .sp-page .sp-member h3{display:table;font-size:var(--fs-md);font-weight:600;margin:0 0 .5rem;outline:none}
@@ -116,6 +120,7 @@
   .sp-toc-a{margin:0;padding:.2rem .65rem;border:1px solid var(--border);border-radius:var(--r-pill)}
   .sp-toc-a[aria-current]{border-color:var(--accent)}
   .sp-page .hk-dlg-body>.sp-toc[hidden]{display:none}
+  .sp-page .hk-dlg-body>.sp-coll{order:-1}                 /* Sprungmarken unter dem Seitentitel (Sammelseiten), nicht darueber */
 }
 @media (max-width:1099px) and (min-width:761px){
   .sp-page .hk-setnav{width:230px;padding-left:12px}
@@ -140,3 +145,119 @@
   .sp-page .hk-dlg-body.navved .hk-set:not(.sp-member)>h3,.sp-page .sp-coll>h3{font-size:var(--fs-xl)}
 }
 @media (prefers-reduced-motion:reduce){.sp-page .sp-flash{transition:none}}
+
+/* --- 3681 (UI-Rework 2/5): Konto-Bereiche. Alles unter .sp-card bzw. .sp-group, damit nichts mit dem Unterseiten-Widget
+   (.sp-row, .sp-it, .sp-t, .sp-ic, .sp-pv in static/pages.js und style.css) kollidiert. ---------------------------------- */
+.sp-group{margin-top:1.5rem}
+.sp-page .hk-set>.sp-lead+.sp-group,.sp-page .hk-set>div>.sp-group:first-child{margin-top:1.1rem}
+.sp-group>h4{font-size:var(--fs-md);font-weight:600;line-height:1.3;margin:0 0 .5rem;outline:none}
+.sp-sub{color:var(--muted);font-size:var(--fs-sm);line-height:1.4;margin:-.25rem 0 .6rem}
+.sp-card [hidden]{display:none}
+.sp-card .sp-row-c{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:.5rem;margin-left:auto;min-width:0}
+.sp-card .sp-row-c select.hk-in{width:auto;max-width:100%}
+.sp-card .sp-fieldrow .sp-row-c,.sp-card .sp-row-c.sp-grow{flex:1 1 17rem;max-width:22rem}
+.sp-card .sp-fieldrow .hk-in,.sp-card .sp-row-c.sp-grow .hk-in{width:100%;box-sizing:border-box}
+.sp-card .sp-row-x{flex:1 1 100%;margin:0;color:var(--muted);font-size:var(--fs-sm);line-height:1.5}
+.sp-card .sp-row-k{color:var(--muted);font-weight:400}
+.sp-card .sp-row-v{color:var(--muted)}
+.sp-card label.sp-row{cursor:pointer}
+.sp-card label.sp-row:hover{background:var(--card-h)}
+.sp-card>.sp-row:first-child{border-radius:var(--r-md) var(--r-md) 0 0}
+.sp-card>.sp-row:last-child{border-radius:0 0 var(--r-md) var(--r-md)}
+.sp-card>.sp-row:only-child{border-radius:var(--r-md)}
+.sp-link{appearance:none;background:none;border:0;padding:0;margin:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
+.sp-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+.sp-card .sp-card-m{margin:0;padding:0 18px 12px}
+.sp-card .sp-card-m:empty{display:none}
+.sp-card .sp-setup{padding:4px 18px 16px;border-top:1px solid var(--border)}
+.sp-card .sp-setup:empty{display:none}
+.sp-card .sp-setup .hk-field{margin-top:.5rem}
+.sp-card .sp-setup+.sp-row,.sp-card .sp-card-m+.sp-row,.sp-card .hk-pubname+.sp-row{border-top:1px solid var(--border)}
+.sp-card .hk-pubname{margin:0;padding:0;border:0}
+.sp-card .hk-pubname>.sp-row{border-top:1px solid var(--border)}
+.sp-card .hk-pubname .pub-fcol{display:flex;flex-direction:column;gap:.25rem;width:100%}
+.sp-card .hk-pubname .hk-fieldmsg,.sp-card .hk-pubname .pub-newurl,.sp-card .hk-pubname .hk-status{margin:0}
+.sp-card .hk-pubname .pub-warn{margin:0;color:var(--warn)}
+.sp-card .sp-avrow{gap:.6rem 1rem}
+.sp-card .sp-avrow .hk-avset-pic{width:56px;height:56px;font-size:var(--fs-xl)}
+.sp-card .sp-avrow .sp-row-n{font-weight:500}
+.sp-savebar-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .15rem}
+.sp-savebar-h{color:var(--muted);font-weight:400;font-size:var(--fs-sm)}
+.sp-savebar[hidden]{display:none}
+
+/* Statuskarte (Sicherheit) */
+.sp-status{display:flex;align-items:flex-start;gap:14px;margin-top:1rem;padding:16px 18px;background:var(--card);border:1px solid var(--border);border-radius:var(--r-md)}
+.sp-status-ok{border-color:var(--ok)}
+.sp-status-warn{border-color:var(--warn)}
+.sp-status-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:8px;background:var(--bc-gray);color:var(--tc-gray)}
+.sp-status-ok .sp-status-ic{background:var(--bc-green);color:var(--tc-green)}
+.sp-status-warn .sp-status-ic{background:var(--bc-yellow);color:var(--tc-yellow)}
+.sp-status-l{flex:1;min-width:0}
+.sp-status-t{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .6rem;font-weight:600}
+.sp-status .sp-row-d.mfa-state{border:0;border-radius:0;padding:0;margin:.15rem 0 0;background:none;color:var(--muted)}
+.sp-status .sp-row-x{margin:.4rem 0 0}
+.sp-page .mfa{margin:0;padding:0;border:0}
+.sp-card .mfa-setup,.sp-card .sp-setup .mfa-qr{margin-top:.5rem}
+.mfa-confirm,.mfa-codes-box{margin:1rem 0 0}
+
+/* Farbschema: drei Vorschaubilder (Zeichnung aus --thm-* in tokens.css, gleich in jedem Thema) */
+.sp-themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.sp-theme{appearance:none;display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;text-align:left;font:inherit;color:var(--fg);
+  background:var(--card);border:1px solid var(--border);border-radius:var(--r-md);cursor:pointer}
+.sp-theme:hover{background:var(--card-h)}
+.sp-theme[aria-checked="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.sp-theme:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sp-theme-pv{position:relative;display:block;height:76px;overflow:hidden;border:1px solid var(--border);border-radius:var(--r-sm)}
+.sp-theme-d,.sp-theme-l{position:absolute;inset:0;display:flex;flex-direction:column;gap:7px;padding:12px 12px 0}
+.sp-theme-d{background:var(--thm-d-bg)}
+.sp-theme-l{background:var(--thm-l-bg)}
+.sp-theme-d i{display:block;border-radius:3px;background:var(--thm-d-bar)}
+.sp-theme-l i{display:block;border-radius:3px;background:var(--thm-l-bar)}
+.sp-theme-d .sp-theme-b2,.sp-theme-d .sp-theme-b3{background:var(--thm-d-bar2)}
+.sp-theme-l .sp-theme-b2,.sp-theme-l .sp-theme-b3{background:var(--thm-l-bar2)}
+.sp-theme-b1{height:7px;width:46%}
+.sp-theme-b2{height:5px;width:72%}
+.sp-theme-b3{height:5px;width:58%}
+.sp-theme-pv-dark .sp-theme-l,.sp-theme-pv-light .sp-theme-d{display:none}
+.sp-theme-pv-auto .sp-theme-l{clip-path:inset(0 0 0 50%)}
+.sp-theme-n{display:flex;align-items:center;gap:.4rem;font-weight:500}
+.sp-theme-ck{display:none;color:var(--accent)}
+.sp-theme[aria-checked="true"] .sp-theme-ck{display:inline-flex}
+
+@media (max-width:760px){
+  .sp-card .sp-row-c{margin-left:0;justify-content:flex-start;flex:1 1 100%}
+  .sp-card .sp-fieldrow .sp-row-c,.sp-card .sp-row-c.sp-grow{max-width:none}
+  .sp-card .sp-row .btn,.sp-card .sp-row .hk-in{min-height:44px}
+  .sp-card label.sp-row{flex-wrap:nowrap}
+  .sp-card label.sp-row .sp-row-c{flex:none;margin-left:auto}
+  .sp-themes{gap:8px}
+  .sp-theme{padding:8px}
+}
+
+/* Gruppen mit mehreren Karten, Kartenkoepfe, Mitteilungen */
+.sp-page .hk-set .sp-lead{font-size:var(--fs-base);margin:0 0 .4rem}
+.sp-group>*+*{margin-top:.8rem}
+.sp-group>.sp-sub{margin:-.25rem 0 .6rem}
+.sp-group>h4+*,.sp-group>.sp-sub+*{margin-top:0}
+.sp-group>:empty{display:none}
+.sp-card-hd{padding:14px 18px 4px}
+.sp-card-hd .sp-card-t{font-size:var(--fs-md);font-weight:600;margin:0}
+.sp-card-hd .sp-sub{margin:.15rem 0 0}
+.sp-card-hd+.sp-row{margin-top:.5rem;border-top:1px solid var(--border)}
+.sp-card .sp-pad{padding:14px 18px}
+.sp-card .sp-pad .us-exc-h{margin-top:0}
+.sp-card .ps-dev{display:flex;flex-direction:column;gap:.1rem}
+.sp-card .ps-dev-sub{display:block}
+.sp-card .ps-g-bell>.sp-card,.sp-card .ps-g-digest>.sp-card{margin:0}
+.ps-g-bell>.sp-card,.ps-g-digest>.sp-card,.ps-g-cats>.sp-card,.ps-g-quiet>.sp-card{margin-bottom:.8rem}
+.sp-card .ps-ntfy.sp-setup{border-top:1px solid var(--border)}
+.sp-card-f .btn{flex:none}
+.sp-row-d:empty{display:none}
+
+.sp-card .btn:not(.btn-primary):not(.btn-danger){color:var(--fg)}
+.sp-card .btn:not(.btn-primary):not(.btn-danger):hover{border-color:var(--accent)}
+.sp-card .mfa-add .sp-row-c .hk-in{flex:1 1 13rem;min-width:11rem}
+.sp-card .mfa-add .sp-row-c{flex:1 1 22rem}
+.sp-savebar .btn:not(.btn-primary){color:var(--fg)}
+@media (max-width:520px){.sp-savebar-h{display:none}}
+.sp-card .sp-pubedit .hk-in{max-width:24rem}

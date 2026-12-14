@@ -16,6 +16,9 @@
   --fs-xs:.72rem;--fs-sm:.8rem;--fs-base:.875rem;--fs-md:1rem;--fs-lg:1.15rem;--fs-xl:1.3rem;--fs-2xl:1.6rem;
   /* Radien (VD-32/AE-22): Steuerelemente, Karten/Menues/Dialoge, Pillen. Ausnahmen: Avatare 50 %, Sprechblasen, Blaetter. */
   --r-sm:6px;--r-md:10px;--r-pill:999px;
+  /* Vorschaubilder des Farbschemas (Einstellungen, 3681): zeigen Hell und Dunkel in jedem Thema gleich - Werte wie --bg, --fg/--muted
+     und --border des jeweiligen Themas (tests/browser_thema.js vergleicht sie) */
+  --thm-d-bg:#0f141c;--thm-d-bar:#8b97a8;--thm-d-bar2:#5e6b80;--thm-l-bg:#fdfcfa;--thm-l-bar:#5d6878;--thm-l-bar2:#b3bac5;
   /* Anruf-Buehne (static/calls.css): bewusst immer dunkel, unabhaengig vom Farbschema */
   --cl-green:#2ea043;--cl-red:#da3633;--cl-bg:#0b0f15;--cl-panel:#151c27;--cl-pop:#1a2230;--cl-btn:#2a3444;--cl-line:#3a475b;--cl-edge:#263242;--cl-fg:#e6ebf2;--cl-ok:#56d364;--cl-warn:#e3b341;--cl-err:#f85149;--cl-ink:#111}
 :root{

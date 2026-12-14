@@ -72,7 +72,7 @@
       var b = el('button', 'btn hk-fs-open', d.page ? T('Erste Schritte öffnen') : T('Erste Schritte anlegen')); b.type = 'button';
       b.addEventListener('click', function () {
         b.disabled = true;
-        answer(true).then(function (r) { if (window.HKSettings) HKSettings.close(); if (r.page) open(r.page); })
+        answer(true).then(function (r) { var go = function () { if (r.page) open(r.page); }; if (window.HKSettings && HKSettings.closeThen) HKSettings.closeThen(go); else go(); })
           .catch(function (e) { b.disabled = false; HK.toast(e.message); });
       });
       box.appendChild(b);

@@ -676,7 +676,70 @@
       if (!ae || ae === document.body || panel.contains(ae)) try { back.focus(); } catch (e) { /* egal */ }
     } };
   }
-  window.HK = { personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
+  // --- Bausteine der Einstellungen (3681, UI-Rework 2/5; Aussehen: static/settings-page.css) ---------------------------
+  // Gruppe = Ueberschrift (h4 ohne Klasse: "Auf dieser Seite" nimmt sie auf) + ein Satz + Karte; Zeile = links Name und
+  // hoechstens ein Satz, rechts ein Bedienelement; Etikett = Status in Worten und Farbe; Speicherbalken = Textfelder,
+  // die zusammengehoeren (Schalter und Auswahlen speichern sofort und zeigen "Gespeichert").
+  var spN = 0;
+  function spText(node, v) { if (v == null) return; if (typeof v === 'string') node.textContent = v; else node.appendChild(v); }
+  function spTag(kind, text) { return el('span', 'sp-tag sp-tag-' + kind, text); }
+  function spGroup(title, sub) {
+    var g = el('div', 'sp-group'); if (title) g.appendChild(el('h4', null, title));
+    if (sub) g.appendChild(el('p', 'sp-sub', sub));
+    var c = el('div', 'sp-card'); g.appendChild(c);
+    return { box: g, card: c };
+  }
+  // name/desc: Text oder Knoten; ctl: Knoten oder Liste von Knoepfen; o.label: ganze Zeile ist ein Etikett (Schalter, Auswahl)
+  function spRow(name, desc, ctl, o) {
+    o = o || {};
+    var r = el(o.label ? 'label' : 'div', 'sp-row' + (o.cls ? ' ' + o.cls : '')), l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n');
+    n.id = 'sp-n' + (++spN); spText(n, name); l.appendChild(n); r.appendChild(l);
+    var d = null; if (desc != null && desc !== false) { d = el('div', 'sp-row-d'); d.id = 'sp-d' + spN; spText(d, desc); l.appendChild(d); }
+    if (ctl) {
+      var c = el('div', 'sp-row-c');
+      [].concat(ctl).forEach(function (x) { if (x) c.appendChild(x); });
+      r.appendChild(c);
+      if (o.label) [].concat(ctl).forEach(function (x) {
+        if (x && /^(INPUT|SELECT)$/.test(x.tagName)) { x.setAttribute('aria-labelledby', n.id); if (d) x.setAttribute('aria-describedby', d.id); }
+      });
+    }
+    return r;
+  }
+  function spSwitch(on) { var i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!on; return i; }
+  // Langer Erklaertext hinter "Mehr dazu": Knopf (sieht aus wie ein Link) und ein Absatz, der darunter auf-/zuklappt
+  function spMore(label, text) {
+    var b = el('button', 'sp-link', label); b.type = 'button'; b.setAttribute('aria-expanded', 'false');
+    var x = el('div', 'sp-row-x'); spText(x, text); x.hidden = true; x.id = 'sp-x' + (++spN); b.setAttribute('aria-controls', x.id);
+    b.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation(); x.hidden = !x.hidden; b.setAttribute('aria-expanded', x.hidden ? 'false' : 'true');
+    });
+    return { link: b, text: x };
+  }
+  // Speicherbalken: Eintraege {label, dirty(), save() -> Promise, reset()}; erscheint, solange etwas ungespeichert ist.
+  // Speichern geht der Reihe nach, ein Fehler haelt an (der Eintrag zeigt ihn selbst); Verwerfen setzt alle zurueck.
+  function spSavebar(host) {
+    var items = [], busy = false;
+    var bar = el('div', 'sp-savebar'); bar.hidden = true; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', T('Ungespeicherte Änderungen'));
+    var t = el('span', 'sp-savebar-t'), h = el('span', 'sp-savebar-h');
+    t.appendChild(el('span', 'sp-savebar-n')); t.appendChild(h); t.setAttribute('role', 'status');
+    var no = el('button', 'btn', T('Verwerfen')), ok = el('button', 'btn btn-primary', T('Speichern')); no.type = ok.type = 'button';
+    bar.appendChild(t); bar.appendChild(no); bar.appendChild(ok); host.appendChild(bar);
+    function dirty() { return items.filter(function (i) { return i.dirty(); }); }
+    function refresh() {
+      var d = dirty(); bar.hidden = !d.length;
+      t.firstChild.textContent = d.length === 1 ? T('Ungespeicherte Änderung') : T('{n} ungespeicherte Änderungen', { n: d.length });
+      h.textContent = d.length ? ' · ' + d.map(function (i) { return i.label; }).join(', ') : '';
+    }
+    no.addEventListener('click', function () { dirty().forEach(function (i) { i.reset(); }); refresh(); });
+    ok.addEventListener('click', function () {
+      if (busy) return; busy = true; ok.disabled = no.disabled = true;
+      var seq = dirty().reduce(function (p, i) { return p.then(function () { return i.save(); }); }, Promise.resolve());
+      seq.catch(function () { /* der Eintrag zeigt den Fehler */ }).then(function () { busy = false; ok.disabled = no.disabled = false; refresh(); });
+    });
+    return { bar: bar, items: items, refresh: refresh, dirty: function () { return dirty().length > 0; }, submit: function () { ok.click(); },
+             add: function (i) { items.push(i); return i; } };
+  }
+  window.HK = { sp: { group: spGroup, row: spRow, tag: spTag, sw: spSwitch, more: spMore, savebar: spSavebar }, personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
                 openMenu: openMenu, closeMenu: closeMenu, lastMenuOwner: function () { return lastOwner; }, menuItem: menuItem, menuLabel: menuLabel,
                 menuOpen: function () { return !!menuOwner; }, report: report, empty: emptyState, closeSub: closeSub, ask: ask, askDiscard: askDiscard, urlNode: urlNode, fmtNodes: fmtNodes, fieldMsg: fieldMsg,
                 tasks: TS, panelFocus: panelFocus, focusables: focusables, mfaSetup: mfaSetup, MFA_CODE: MFA_CODE, mfaBlocked: false,
