@@ -76,16 +76,18 @@ const fake = http.createServer((q, r) => {
   if (SHOTS) await p.screenshot({ path: SHOTS + '/widget-ohne-verbindung.png' });
   // Hinweis-Knopf oeffnet die Einstellungen beim Bereich BookOrbit
   await p.locator('.wg[data-kind="reading"] .bo-hint .linkbtn').first().click();
-  await until(() => p.locator('#hk-bo-user').count(), 5000);
-  ok('Knopf "Einstellungen öffnen" fuehrt zu BookOrbit', await p.locator('#hk-bo-user').isVisible());
+  await until(() => p.locator('#hk-bo-open').count(), 5000);
+  ok('Knopf "Einstellungen öffnen" fuehrt zu BookOrbit (Karte mit "Verbinden", Etikett "Nicht verbunden")', await p.locator('#hk-bo-open').isVisible() && /Nicht verbunden/.test(await p.locator('.hk-set-bookorbit .sp-tag').textContent()));
+  await p.click('#hk-bo-open');
+  ok('"Verbinden" klappt das Formular auf', await p.locator('#hk-bo-user').isVisible());
   ok('Adresse vorgeschlagen (BOOKORBIT_URL)', (await p.locator('#hk-bo-url').inputValue()) === 'http://127.0.0.1:' + PORT);
   await p.fill('#hk-bo-user', 'leserin'); await p.fill('#hk-bo-pw', 'falsch'); await p.click('#hk-bo-go');
   const err = await until(async () => { const t = await p.locator('.hk-set-bookorbit').textContent(); return /lehnt/.test(t) ? t : null; }, 6000);
   ok('falsches Passwort: Meldung im Formular', !!err);
   ok('Passwortfeld nach Fehlversuch geleert', (await p.locator('#hk-bo-pw').inputValue()) === '');
   await p.fill('#hk-bo-pw', PASS); await p.click('#hk-bo-go');
-  const con = await until(async () => { const t = await p.locator('.hk-set-bookorbit').textContent(); return /Verbunden als Lea Leserin/.test(t) ? t : null; }, 6000);
-  ok('verbunden: "Verbunden als Lea Leserin"', !!con, con);
+  const con = await until(async () => { const t = await p.locator('.hk-set-bookorbit').textContent(); return /Konto: Lea Leserin/.test(t) && /Verbunden/.test(t) ? t : null; }, 6000);
+  ok('verbunden: Etikett "Verbunden", "Konto: Lea Leserin"', !!con, con);
   if (SHOTS) await p.locator('.hk-dialog-set').screenshot({ path: SHOTS + '/einstellungen-verbunden.png' });
   await p.keyboard.press('Escape'); await sleep(300);
 
@@ -130,8 +132,8 @@ const fake = http.createServer((q, r) => {
   await p.evaluate(() => window.HKSettings.open('bookorbit'));
   await until(() => p.locator('#hk-bo-off').count(), 4000);
   await p.click('#hk-bo-off');
-  const off = await until(() => p.locator('#hk-bo-user').count(), 5000);
-  ok('Trennen: Formular wieder da', !!off);
+  const off = await until(() => p.locator('#hk-bo-open').count(), 5000);
+  ok('Trennen: Karte wieder mit "Verbinden"', !!off);
   ok('Trennen: bei BookOrbit abgemeldet (kein gueltiges Token mehr)', tokens.size === 0, tokens.size);
   await p.keyboard.press('Escape');
   await p.goto(BASE + '/dashboard'); await sleep(1200);

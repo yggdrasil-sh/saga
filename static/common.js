@@ -716,6 +716,16 @@
     });
     return { link: b, text: x };
   }
+  // Dienst-Karte (Verbundene Dienste, 3681 B2): ein Satz (mit "Mehr dazu" fuer den langen Text), Angaben (Adresse, Konto) und eine
+  // Knopfleiste. Zeichnet in `box` (ein Dienst je Karte); der Status steht als Etikett im Kopf der Karte, nicht noch einmal im Text.
+  function spSvc(box, desc, detail, more) {
+    var p = el('p', 'sp-svc-d'); spText(p, desc); box.appendChild(p);
+    if (detail) box.appendChild(el('p', 'sp-svc-m', detail));
+    if (more) { var m = spMore(T('Mehr dazu'), more); p.appendChild(document.createTextNode(' ')); p.appendChild(m.link); box.appendChild(m.text); }
+  }
+  function spActions(box, btns) {
+    var a = el('div', 'sp-svc-a'); [].concat(btns).forEach(function (b) { if (b) a.appendChild(b); }); box.appendChild(a); return a;
+  }
   // Speicherbalken: Eintraege {label, dirty(), save() -> Promise, reset()}; erscheint, solange etwas ungespeichert ist.
   // Speichern geht der Reihe nach, ein Fehler haelt an (der Eintrag zeigt ihn selbst); Verwerfen setzt alle zurueck.
   function spSavebar(host) {
@@ -740,7 +750,7 @@
     return { bar: bar, items: items, refresh: refresh, dirty: function () { return dirty().length > 0; }, submit: function () { ok.click(); },
              add: function (i) { items.push(i); return i; } };
   }
-  window.HK = { sp: { group: spGroup, row: spRow, tag: spTag, sw: spSwitch, more: spMore, savebar: spSavebar }, personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
+  window.HK = { sp: { group: spGroup, row: spRow, tag: spTag, sw: spSwitch, more: spMore, savebar: spSavebar, svc: spSvc, actions: spActions }, personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
                 openMenu: openMenu, closeMenu: closeMenu, lastMenuOwner: function () { return lastOwner; }, menuItem: menuItem, menuLabel: menuLabel,
                 menuOpen: function () { return !!menuOwner; }, report: report, empty: emptyState, closeSub: closeSub, ask: ask, askDiscard: askDiscard, urlNode: urlNode, fmtNodes: fmtNodes, fieldMsg: fieldMsg,
                 tasks: TS, panelFocus: panelFocus, focusables: focusables, mfaSetup: mfaSetup, MFA_CODE: MFA_CODE, mfaBlocked: false,

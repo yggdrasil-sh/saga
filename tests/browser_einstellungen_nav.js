@@ -33,7 +33,7 @@ const KI = E.KI || '';
   const state = () => p.evaluate(() => {
     const d = document.querySelector('.hk-dialog-set'); if (!d) return null;
     const cur = [...d.querySelectorAll('.hk-setnav [aria-current="page"]')].map(x => x.dataset.k);
-    const vis = [...d.querySelectorAll('.hk-set')].filter(s => !s.hidden).map(s => (s.id || '').replace('hk-pane-', ''));
+    const vis = [...d.querySelectorAll('.hk-set')].filter(s => !s.closest('[hidden]')).map(s => (s.id || '').replace('hk-pane-', ''));
     const a = document.activeElement;
     return { cur, vis, focus: a ? a.id : null, list: d.classList.contains('nav-list'), url: location.search };
   });
@@ -161,7 +161,7 @@ const KI = E.KI || '';
   for (const m of MEMBERS.services) ok(await p.locator('#hk-pane-' + m).isVisible(), '#hk-pane-' + m + ' sichtbar auf Verbundene Dienste');
   // Sprungmarken: Sammelseite -> Abschnitte, #hk-tab-<abschnitt> springt
   const toc = await p.evaluate(() => { const t = document.querySelector('.sp-toc'); return t && { hidden: t.hidden, ids: [...t.querySelectorAll('a')].map(a => a.id), txt: [...t.querySelectorAll('a')].map(a => a.textContent), label: t.getAttribute('aria-label') }; });
-  ok(toc && !toc.hidden && toc.ids.join() === 'hk-tab-immich,hk-tab-bookorbit,hk-tab-nextcloud' && toc.label === 'Auf dieser Seite', '3680: „Auf dieser Seite“ der Sammelseite: Immich, BookOrbit, Nextcloud', toc);
+  ok(toc && !toc.hidden && toc.ids.slice(0, 3).join() === 'hk-tab-immich,hk-tab-bookorbit,hk-tab-nextcloud' && toc.txt.join() === 'Immich,BookOrbit,Nextcloud,Zugriff von außen' && toc.label === 'Auf dieser Seite', '3680: „Auf dieser Seite“ der Sammelseite: Immich, BookOrbit, Nextcloud, Zugriff von außen', toc);
   await p.click('#hk-tab-nextcloud'); await p.waitForTimeout(500);
   const tj = await p.evaluate(() => ({ cur: (document.querySelector('.sp-toc [aria-current]') || {}).id, f: document.activeElement && document.activeElement.id }));
   ok(await inView('hk-pane-h-nextcloud') && tj.cur === 'hk-tab-nextcloud', '3680: #hk-tab-nextcloud springt zum Abschnitt, Marke aktiv', tj);

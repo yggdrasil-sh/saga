@@ -178,54 +178,58 @@
   }
 
   // --- Einstellungen -> Nextcloud ------------------------------------------------------------------------
+  // 3681 (B2): Karte mit Satz, Angaben und Knoepfen (Status als Etikett im Kopf); "Verbinden" klappt das Formular auf
   function field(label, input) { var l = el('label', 'hk-field'); l.appendChild(el('span', null, label)); l.appendChild(input); return l; }
   function section(body) {
     var sec = el('section', 'hk-set hk-set-nextcloud'); body.appendChild(sec);
     sec.appendChild(el('h3', null, 'Nextcloud'));
-    sec.appendChild(el('p', 'hk-hint', T('Verknüpfe deine eigene Nextcloud, um Dateien daraus in Seiten einzufügen („/“-Menü → „Nextcloud-Datei“ oder einen Nextcloud-Link einfügen). Saga bekommt ein eigenes App-Passwort – dein Passwort sieht Saga nie.')));
-    var box = el('div'); sec.appendChild(box);
+    var box = el('div', 'sp-svc-b'); sec.appendChild(box);
     var timer = null;
     function poll() { clearTimeout(timer); timer = setTimeout(function () { if (document.contains(sec)) load(); }, 2500); }
+    var MORE = T('Verknüpfe deine eigene Nextcloud, um Dateien daraus in Seiten einzufügen („/“-Menü → „Nextcloud-Datei“ oder einen Nextcloud-Link einfügen). Saga bekommt ein eigenes App-Passwort – dein Passwort sieht Saga nie.');
     function load() {
       info(true).then(function (s) {
         box.textContent = '';
-        var msg = el('p', 'hk-status');
+        var msg = el('p', 'hk-status'); msg.setAttribute('aria-live', 'polite');
         // 3680: Etikett im Kopf der Dienst-Karte (Einstellungen > Verbundene Dienste)
         if (window.HKSettings && HKSettings.badge) {
           var wait = s.flow && s.flow.state === 'wait' && s.flow.login;
           HKSettings.badge(sec, s.connected ? 'ok' : wait ? 'warn' : 'off',
             s.connected ? T('Verbunden') : wait ? T('Anmeldung läuft') : !s.enabled ? T('Abgeschaltet') : T('Nicht verbunden'));
         }
-        if (!s.enabled) { box.appendChild(el('p', 'hk-status err', T('Nextcloud-Dateien sind auf diesem Server abgeschaltet.'))); }
+        if (!s.enabled) HK.sp.svc(box, T('Nextcloud-Dateien sind auf diesem Server abgeschaltet.'));
         if (s.flow && s.flow.state === 'wait' && s.flow.login) {
-          box.appendChild(el('p', null, T('Nextcloud gefunden. Melde dich dort an und erlaube den Zugriff – Saga bekommt ein eigenes App-Passwort (dein Passwort sieht Saga nie).')));
+          HK.sp.svc(box, T('Nextcloud gefunden. Melde dich dort an und erlaube den Zugriff – Saga bekommt ein eigenes App-Passwort (dein Passwort sieht Saga nie).'));
           var a = el('a', 'btn btn-primary', T('In Nextcloud anmelden') + ' ↗'); a.href = s.flow.login; a.target = '_blank'; a.rel = 'noopener noreferrer';
           var cancel = el('button', 'btn', T('Abbrechen')); cancel.type = 'button';
           cancel.addEventListener('click', function () { api('POST', '/api/settings/nextcloud/cancel').then(load); });
-          var bar = el('div', 'hk-actions'); bar.appendChild(a); bar.appendChild(cancel); box.appendChild(bar);
+          HK.sp.actions(box, [a, cancel]);
           poll(); return;
         }
         if (s.flow && s.flow.message) { msg.textContent = s.flow.message; msg.className = 'hk-status err'; }
         if (s.connected) {
-          box.appendChild(el('p', null, T('✅ Verbunden als {name}', { name: s.user || '' }) + ' (' + String(s.server || '').replace(/^https?:\/\//, '') + ')'));
+          HK.sp.svc(box, T('Dateien in Seiten verlinken oder als Kopie übernehmen.'),
+            [String(s.server || '').replace(/^https?:\/\//, ''), s.user ? T('Konto: {name}', { name: s.user }) : ''].filter(Boolean).join(' · '), MORE);
           var dl = el('dl', 'ub-dl');
           dl.appendChild(el('dt', null, T('Verknüpft seit'))); dl.appendChild(el('dd', null, when(s.since) || '–'));
           dl.appendChild(el('dt', null, T('Zuletzt genutzt'))); dl.appendChild(el('dd', null, when(s.used) || '–'));
           box.appendChild(dl);
           box.appendChild(el('p', 'hk-hint', T('Alle, die eine Seite sehen, sehen auch die Nextcloud-Dateien, die du dort eingefügt hast. Trennst du die Verknüpfung, zeigen deine eingefügten Dateien nur noch eine Karte ohne Inhalt.')));
-          var off = el('button', 'btn', T('Trennen')); off.type = 'button';
+          var off = el('button', 'btn btn-danger', T('Trennen')); off.type = 'button';
           off.addEventListener('click', function () {
             if (!confirm(T('Nextcloud trennen? Saga widerruft das App-Passwort; deine eingefügten Dateien zeigen dann keinen Inhalt mehr.'))) return;
             off.disabled = true; api('DELETE', '/api/settings/nextcloud').then(load).catch(function (e) { msg.textContent = e.message; off.disabled = false; });
           });
-          var bar2 = el('div', 'hk-actions'); bar2.appendChild(off); box.appendChild(bar2); box.appendChild(msg);
+          HK.sp.actions(box, off); box.appendChild(msg);
           return;
         }
         if (!s.enabled) return;
+        HK.sp.svc(box, T('Dateien in Seiten verlinken oder als Kopie übernehmen.'), '', MORE);
+        var form = el('div', 'sp-svc-form'); form.hidden = true;
         var url = el('input', 'hk-in'); url.type = 'url'; url.placeholder = 'https://cloud.example.org'; url.value = s.suggest || '';
-        box.appendChild(field(T('Nextcloud-Adresse'), url));
-        var go = el('button', 'btn btn-primary', T('Verbinden')); go.type = 'button';
-        var bar3 = el('div', 'hk-actions'); bar3.appendChild(go); box.appendChild(bar3); box.appendChild(msg);
+        form.appendChild(field(T('Nextcloud-Adresse'), url));
+        var go = el('button', 'btn btn-primary', T('Verbinden')); go.type = 'button'; go.id = 'hk-nc-go';
+        var bar3 = el('div', 'hk-actions'); bar3.appendChild(go); form.appendChild(bar3); form.appendChild(msg);
         go.addEventListener('click', function () {
           msg.textContent = T('Prüfe …'); msg.className = 'hk-status'; go.disabled = true;
           // Tab sofort oeffnen (Popup-Sperre), Adresse folgt, sobald Saga den Login-Link hat
@@ -235,6 +239,9 @@
             load();
           }).catch(function (e) { if (win) win.close(); msg.textContent = e.message; msg.className = 'hk-status err'; go.disabled = false; });
         });
+        var open = el('button', 'btn btn-primary', T('Verbinden')); open.type = 'button'; open.id = 'hk-nc-open';
+        open.addEventListener('click', function () { form.hidden = false; open.hidden = true; url.focus(); });
+        HK.sp.actions(box, open); box.appendChild(form);
       }).catch(function (e) {
         if (window.HKSettings && HKSettings.badge) HKSettings.badge(sec, null);
         box.textContent = T('Nicht geladen: {err}', { err: e.message });

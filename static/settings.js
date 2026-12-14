@@ -355,18 +355,44 @@
           var hd = el('div', 'sp-coll'), h3 = el('h3', null, t[1]); hd.dataset.spPage = k;
           hd.appendChild(h3); if (t[4]) hd.appendChild(el('p', 'hk-hint sp-lead', t[4]));
           region(hd, k); P.head = hd; body.appendChild(hd);
+          var host = body;
+          if (k === 'services') { P.grid = host = el('div', 'sp-svcgrid'); P.grid.dataset.spPage = k; body.appendChild(P.grid); }   // Dienste im Zweier-Raster (B2)
           P.members.forEach(function (m) {
             var s = sec$(m); if (!s) return;
             MEMBER[m] = k; s.dataset.spPage = k; region(s, m, true);
             if (SVC[m]) svcCard(s, m);
-            body.appendChild(s);
+            host.appendChild(s);
           });
+          if (k === 'services') svcExtra(P, hd);
         } else { var pane = sec$(k); pane.dataset.spPage = k; region(pane, k); body.appendChild(pane); }
         b.addEventListener('click', function () { show(k, true); histPage(k); });
         li.appendChild(b); ul.appendChild(li); KEYS.push(k); btns[k] = b;
       });
       grp.appendChild(ul); nav.appendChild(grp);
     });
+    // Verbundene Dienste (B2): "braucht dich" (Dienste mit Etikett Anmeldung abgelaufen/laeuft) unter dem Seitentitel und
+    // "Zugriff von aussen" (Sprung zu API-Tokens, Verbundene Apps, Webhooks) unter den Karten
+    function svcExtra(P, hd) {
+      var need = el('div', 'sp-need'); need.hidden = true; need.setAttribute('role', 'status'); hd.appendChild(need);
+      P.grid.spNeed = function () {
+        var bad = [].filter.call(P.grid.querySelectorAll('.sp-svc'), function (c) { var t = c.querySelector('.sp-tag-warn,.sp-tag-bad'); return !!t; });
+        need.hidden = !bad.length; need.textContent = '';
+        if (!bad.length) return;
+        need.appendChild(el('strong', null, T('{n} {n:Dienst braucht|Dienste brauchen} dich', { n: bad.length })));
+        bad.forEach(function (c) { need.appendChild(el('span', 'sp-need-i', c.querySelector('h3').textContent + ': ' + c.querySelector('.sp-tag').textContent)); });
+      };
+      var ext = P.ext = el('div', 'sp-group sp-ext'); ext.dataset.spPage = 'services';
+      var h4 = el('h4', null, T('Zugriff von außen')); h4.tabIndex = -1; h4.id = 'sp-a-services-ext'; ext.appendChild(h4);
+      var card = el('div', 'sp-card'); ext.appendChild(card);
+      [['api', T('API-Tokens'), T('Für Skripte, Automationen und KI-Werkzeuge.')], ['oauth', T('Verbundene Apps'), T('Apps, denen du per Anmeldung Zugriff gegeben hast.')]].forEach(function (r) {
+        var b = el('button', 'sp-go'); b.type = 'button';
+        var l = el('span', 'sp-go-l'); l.appendChild(el('span', 'sp-row-n', r[1])); l.appendChild(el('span', 'sp-row-d', r[2])); b.appendChild(l);
+        if (HK.iconBox) b.appendChild(HK.iconBox('i:chevron-right', 'sp-go-i', 16));
+        b.addEventListener('click', function () { showPane(r[0]); histPage('access'); });
+        card.appendChild(b);
+      });
+      body.appendChild(ext);
+    }
     function pageOf(k) { k = ALIAS[k] || k; return MEMBER[k] || k; }
     // Bereich nachtraeglich entfernen (Saga ohne KI, Bugs-DB 2502): Eintrag ganz weg statt eines versteckten 0-px-Eintrags,
     // auch aus der Pfeil-Reihenfolge; war er offen, zurueck auf "Profil". Abschnitt einer Sammelseite: nur er verschwindet,
@@ -381,6 +407,8 @@
       var b = btns[k]; delete btns[k];
       if (b) { var li = b.parentNode, ul = li && li.parentNode; if (li) li.remove(); if (ul && !ul.children.length && ul.parentNode) ul.parentNode.remove(); }
       if (PAGES[k] && PAGES[k].head) PAGES[k].head.remove();
+      if (PAGES[k] && PAGES[k].grid) PAGES[k].grid.remove();
+      if (PAGES[k] && PAGES[k].ext) PAGES[k].ext.remove();
       if (cur === k) show('account', false);
     };
     // Pfeil hoch/runter (Pos1/Ende) zwischen den Eintraegen der Navigation
@@ -426,7 +454,7 @@
       var P = PAGES[cur]; if (!P) return [];
       if (P.members) return P.members.filter(avail).map(function (m) {
         var s = sec$(m), h = s && s.querySelector('h3'); return h && !s.hidden ? { t: s, f: h, text: plain(h.textContent), id: 'hk-tab-' + m } : null;
-      }).filter(Boolean);
+      }).filter(Boolean).concat(P.ext && P.ext.isConnected ? [{ t: P.ext, f: P.ext.querySelector('h4'), text: plain(P.ext.querySelector('h4').textContent) }] : []);
       var s = sec$(cur); if (!s || s.hidden) return [];
       var seen = {};
       return [].filter.call(s.querySelectorAll('h4:not([class])'), function (h) {
@@ -627,9 +655,10 @@
   function badge(sec, kind, text) {
     if (!sec) return;
     var h = sec.querySelector('.sp-card-h') || sec, b = h.querySelector('.sp-tag');
-    if (!kind) { if (b) b.remove(); return; }
+    if (!kind) { if (b) b.remove(); var g0 = sec.closest && sec.closest('.sp-svcgrid'); if (g0 && g0.spNeed) g0.spNeed(); return; }
     if (!b) { b = el('span', 'sp-tag'); h.appendChild(b); }
     b.className = 'sp-tag sp-tag-' + kind; b.textContent = text;
+    var g = sec.closest && sec.closest('.sp-svcgrid'); if (g && g.spNeed) g.spNeed();
   }
   // Dienst als Karte: Kopf mit Symbol, Name und Etikett; der Inhalt des Bereichs bleibt darunter, wie er ist
   function svcCard(sec, k) {
@@ -872,34 +901,40 @@
   }
 
   // --- Abschnitt "Immich" (eigener API-Schluessel; der Schluessel verlaesst den Server nie wieder) ------------------
+  // 3681 (B2): Karte mit Satz, Adresse/Konto und Knoepfen; "Verbinden" klappt das Formular auf; Status als Etikett im Kopf
+  function bareHost(u) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, ''); }
   function immichSection(body) {
     var sec = el('section', 'hk-set hk-set-immich'); body.appendChild(sec);
     sec.appendChild(el('h3', null, 'Immich'));
-    var box = el('div'); sec.appendChild(box);
+    var box = el('div', 'sp-svc-b'); sec.appendChild(box);
     function load() {
       api('GET', '/api/settings/immich').then(function (s) {
         box.textContent = '';
         badge(sec, s.connected ? 'ok' : 'off', s.connected ? T('Verbunden') : T('Nicht verbunden'));
         if (s.connected) {
-          box.appendChild(el('p', null, (s.name ? T('✅ Verbunden als {name}', { name: s.name }) : T('✅ Verbunden')) + (s.url ? ' (' + s.url.replace(/^https?:\/\//, '') + ')' : '') +
-            ' – ' + T('Bilder aus Immich gibt es beim Titelbild, beim Icon und im „/“-Menü („Bild aus Immich“).')));
-          var off = el('button', 'btn', T('Trennen')); off.type = 'button';
+          HK.sp.svc(box, T('Fotos und Alben in Seiten einbetten.'), [bareHost(s.url), s.name ? T('Konto: {name}', { name: s.name }) : ''].filter(Boolean).join(' · '),
+            T('Bilder aus Immich gibt es beim Titelbild, beim Icon und im „/“-Menü („Bild aus Immich“).'));
+          var off = el('button', 'btn btn-danger', T('Trennen')); off.type = 'button'; off.id = 'hk-im-off';
           off.addEventListener('click', function () { api('DELETE', '/api/settings/immich').then(load); });
-          box.appendChild(off); return;
+          HK.sp.actions(box, off); return;
         }
-        box.appendChild(el('p', 'hk-hint', T('Adresse deines Immich (z. B. https://immich.example.org). In Immich unter Kontoeinstellungen → API-Schlüssel einen neuen Schlüssel anlegen mit den Rechten album.read, asset.read, asset.view, asset.download und user.read, und hier einfügen. Saga sieht dann nur deine eigenen Fotos.')));
-        var url = el('input', 'hk-in'); url.type = 'url'; url.placeholder = 'https://immich.example.org'; url.value = s.suggest || '';
-        box.appendChild(field(T('Immich-Adresse'), url));
-        var inp = el('input', 'hk-in'); inp.type = 'password'; inp.autocomplete = 'off'; inp.placeholder = T('API-Schlüssel');
-        box.appendChild(field(T('API-Schlüssel'), inp));
-        var go = el('button', 'btn btn-primary', T('Verbinden')); go.type = 'button';
-        var goBar = el('div', 'hk-actions'); goBar.appendChild(go); box.appendChild(goBar);
-        var msg = el('p', 'hk-hint'); box.appendChild(msg);
+        HK.sp.svc(box, T('Fotos und Alben in Seiten einbetten.'), '', T('Adresse deines Immich (z. B. https://immich.example.org). In Immich unter Kontoeinstellungen → API-Schlüssel einen neuen Schlüssel anlegen mit den Rechten album.read, asset.read, asset.view, asset.download und user.read, und hier einfügen. Saga sieht dann nur deine eigenen Fotos.'));
+        var form = el('div', 'sp-svc-form'); form.hidden = true;
+        var url = el('input', 'hk-in'); url.type = 'url'; url.id = 'hk-im-url'; url.placeholder = 'https://immich.example.org'; url.value = s.suggest || '';
+        form.appendChild(field(T('Immich-Adresse'), url));
+        var inp = el('input', 'hk-in'); inp.type = 'password'; inp.id = 'hk-im-key'; inp.autocomplete = 'off'; inp.placeholder = T('API-Schlüssel');
+        form.appendChild(field(T('API-Schlüssel'), inp));
+        var go = el('button', 'btn btn-primary', T('Verbinden')); go.type = 'button'; go.id = 'hk-im-go';
+        var goBar = el('div', 'hk-actions'); goBar.appendChild(go); form.appendChild(goBar);
+        var msg = el('p', 'hk-hint'); msg.setAttribute('aria-live', 'polite'); form.appendChild(msg);
         go.addEventListener('click', function () {
           msg.textContent = T('Prüfe …'); go.disabled = true;
           api('POST', '/api/settings/immich', { url: url.value.trim(), apikey: inp.value.trim() }).then(function () { inp.value = ''; load(); })
             .catch(function (e) { msg.textContent = e.message; go.disabled = false; });
         });
+        var open = el('button', 'btn btn-primary', T('Verbinden')); open.type = 'button'; open.id = 'hk-im-open';
+        open.addEventListener('click', function () { form.hidden = false; open.hidden = true; url.focus(); });
+        HK.sp.actions(box, open); box.appendChild(form);
       }).catch(function (e) { badge(sec, null); box.textContent = T('Nicht geladen: {err}', { err: e.message }); });
     }
     load();
@@ -909,47 +944,49 @@
   function bookorbitSection(body) {
     var sec = el('section', 'hk-set hk-set-bookorbit'); body.appendChild(sec);
     sec.appendChild(el('h3', null, 'BookOrbit'));
-    var box = el('div'); sec.appendChild(box);
+    var box = el('div', 'sp-svc-b'); sec.appendChild(box);
     function load() {
       api('GET', '/api/bookorbit/status').then(function (s) {
         box.textContent = '';
-        var host = s.url ? ' (' + s.url.replace(/^https?:\/\//, '') + ')' : '';
+        var host = bareHost(s.url), ok = s.connected && s.state === 'ok';
+        sec.classList.toggle('sp-svc-wide', ok);                 // Markierungen als Seite: die Karte nimmt beide Spalten
         badge(sec, !s.connected ? 'off' : s.state === 'ok' ? 'ok' : 'warn', !s.connected ? T('Nicht verbunden') : s.state === 'ok' ? T('Verbunden') : T('Anmeldung abgelaufen'));
-        if (s.connected && s.state === 'ok') {
-          box.appendChild(el('p', 'hk-bo-state', (s.name ? T('✅ Verbunden als {name}', { name: s.name }) : T('✅ Verbunden')) + host + ' – ' +
-            T('Deine Leseliste gibt es unter „Heute“ und als Widget „Lesen“ auf Seiten.')));
-          if (HK.bookorbit && HK.bookorbit.notesList) {        // 2.5 (bookorbit2): Markierungen eines Buchs als Seite
-            var nl = el('div', 'hk-bo-notes'); nl.id = 'hk-bo-notes';
-            nl.appendChild(el('h4', null, T('Markierungen als Seite übernehmen')));
-            nl.appendChild(el('p', 'hk-hint', T('Je Buch eine Seite unter „Bücher“ – mit einer Unterseite je Kapitel, deinen Markierungen als Zitate und den Lesezeichen. „Aktualisieren“ fügt nur Neues an, deine eigenen Texte bleiben. Saga schreibt nichts zu BookOrbit zurück.')));
-            var nbox = el('div'); nl.appendChild(nbox); box.appendChild(nl);
-            HK.bookorbit.notesList(nbox);
-          }
-        } else if (s.connected) {
-          box.appendChild(el('p', 'hk-bo-state hk-warn', T('⚠️ Anmeldung abgelaufen{host} – bitte neu anmelden.', { host: host })));
+        var desc = ok ? T('Leseliste unter „Heute“ und als Widget „Lesen“ auf Seiten. Nur lesen: Saga ändert nichts in BookOrbit.')
+          : s.connected ? T('Die Anmeldung ist abgelaufen – bitte neu anmelden.') : T('Leseliste und Markierungen als Seiten übernehmen.');
+        HK.sp.svc(box, desc, [host, s.connected && s.name ? T('Konto: {name}', { name: s.name }) : ''].filter(Boolean).join(' · '),
+          ok ? '' : T('Adresse deines BookOrbit (z. B. https://bookorbit.example.org) und dein BookOrbit-Konto. Saga meldet sich einmal an und speichert nur ein Sitzungs-Token (verschlüsselt), nie das Passwort. Saga liest nur: was du gerade liest, dein Leseziel und deine Lesesträhne.'));
+        if (ok && HK.bookorbit && HK.bookorbit.notesList) {        // 2.5 (bookorbit2): Markierungen eines Buchs als Seite
+          var nl = el('div', 'hk-bo-notes'); nl.id = 'hk-bo-notes';
+          nl.appendChild(el('h4', null, T('Markierungen als Seite übernehmen')));
+          nl.appendChild(el('p', 'hk-hint', T('Je Buch eine Seite unter „Bücher“ – mit einer Unterseite je Kapitel, deinen Markierungen als Zitate und den Lesezeichen. „Aktualisieren“ fügt nur Neues an, deine eigenen Texte bleiben. Saga schreibt nichts zu BookOrbit zurück.')));
+          var nbox = el('div'); nl.appendChild(nbox); box.appendChild(nl);
+          HK.bookorbit.notesList(nbox);
         }
+        var off = null;
         if (s.connected) {
-          var off = el('button', 'btn', T('Trennen')); off.type = 'button'; off.id = 'hk-bo-off';
+          off = el('button', 'btn btn-danger', T('Trennen')); off.type = 'button'; off.id = 'hk-bo-off';
           off.addEventListener('click', function () { off.disabled = true; api('POST', '/api/bookorbit/disconnect').then(load, load); });
-          var bar0 = el('div', 'hk-actions'); bar0.appendChild(off); box.appendChild(bar0);
-          if (s.state === 'ok') return;
+          if (ok) { HK.sp.actions(box, off); return; }
         }
-        box.appendChild(el('p', 'hk-hint', T('Adresse deines BookOrbit (z. B. https://bookorbit.example.org) und dein BookOrbit-Konto. Saga meldet sich einmal an und speichert nur ein Sitzungs-Token (verschlüsselt), nie das Passwort. Saga liest nur: was du gerade liest, dein Leseziel und deine Lesesträhne.')));
+        var form = el('div', 'sp-svc-form'); form.hidden = true;
         var url = el('input', 'hk-in'); url.type = 'url'; url.id = 'hk-bo-url'; url.placeholder = 'https://bookorbit.example.org'; url.value = s.url || s.suggest || '';
-        box.appendChild(field(T('BookOrbit-Adresse'), url));
+        form.appendChild(field(T('BookOrbit-Adresse'), url));
         var user = el('input', 'hk-in'); user.type = 'text'; user.id = 'hk-bo-user'; user.autocomplete = 'off'; user.maxLength = 100;
-        box.appendChild(field(T('Benutzername'), user));
+        form.appendChild(field(T('Benutzername'), user));
         var pw = el('input', 'hk-in'); pw.type = 'password'; pw.id = 'hk-bo-pw'; pw.autocomplete = 'off'; pw.maxLength = 1024;
-        box.appendChild(field(T('Passwort'), pw));
+        form.appendChild(field(T('Passwort'), pw));
         var go = el('button', 'btn btn-primary', T('Anmelden')); go.type = 'button'; go.id = 'hk-bo-go';
-        var goBar = el('div', 'hk-actions'); goBar.appendChild(go); box.appendChild(goBar);
-        var msg = el('p', 'hk-hint'); msg.setAttribute('aria-live', 'polite'); box.appendChild(msg);
+        var goBar = el('div', 'hk-actions'); goBar.appendChild(go); form.appendChild(goBar);
+        var msg = el('p', 'hk-hint'); msg.setAttribute('aria-live', 'polite'); form.appendChild(msg);
         go.addEventListener('click', function () {
           msg.textContent = T('Prüfe …'); go.disabled = true;
           api('POST', '/api/bookorbit/connect', { url: url.value.trim(), username: user.value.trim(), password: pw.value })
             .then(function () { pw.value = ''; load(); })
             .catch(function (e) { pw.value = ''; msg.textContent = e.message; go.disabled = false; });
         });
+        var open = el('button', 'btn btn-primary', s.connected ? T('Neu anmelden') : T('Verbinden')); open.type = 'button'; open.id = 'hk-bo-open';
+        open.addEventListener('click', function () { form.hidden = false; open.hidden = true; (s.url ? user : url).focus(); });
+        HK.sp.actions(box, [open, off]); box.appendChild(form);
       }).catch(function (e) { badge(sec, null); box.textContent = T('Nicht geladen: {err}', { err: e.message }); });
     }
     load();
@@ -1079,13 +1116,15 @@
   function tokenSection(body) {
     var sec = el('section', 'hk-set hk-set-apps'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Apps & Geräte')));
-    sec.appendChild(el('p', 'hk-hint', T('Angemeldete Apps bleiben angemeldet. Zu jeder App gehört ein kleiner Schlüssel für Widget, Teilen und Kurzbefehle (darf nur ablegen und „Heute“ lesen). Verlorenes Gerät → abmelden, dann ist beides weg.')));
-    var devs = el('div', 'hk-tok-list'); sec.appendChild(devs);
+    var lead = el('p', 'hk-hint sp-lead', T('Wo du angemeldet bist und wie neue Apps dazukommen.') + ' '), lm = HK.sp.more(T('Mehr dazu'),
+      T('Angemeldete Apps bleiben angemeldet. Zu jeder App gehört ein kleiner Schlüssel für Widget, Teilen und Kurzbefehle (darf nur ablegen und „Heute“ lesen). Verlorenes Gerät → abmelden, dann ist beides weg.'));
+    lead.appendChild(lm.link); sec.appendChild(lead); sec.appendChild(lm.text);
     // App per QR-Code anmelden: Code gilt 2 Minuten und einmal; die App uebernimmt daraus auch die Server-Adresse.
     // 3660: nach dem Scan wartet die App, bis hier "Zulassen" geklickt wird (90 s) - erst dann bekommt sie ihr Token.
-    var qrBar = el('div', 'hk-actions'), qrBtn = el('button', 'btn', T('📷 App per QR-Code anmelden')); qrBtn.type = 'button';
-    qrBar.appendChild(qrBtn); sec.appendChild(qrBar);
-    var qrBox = el('div', 'hk-qr'); qrBox.hidden = true; sec.appendChild(qrBox);
+    var qrBtn = el('button', 'btn btn-primary', T('QR-Code zeigen')); qrBtn.type = 'button'; qrBtn.id = 'hk-qr-go';
+    var gq = HK.sp.group(); gq.box.classList.add('ap-g-qr'); sec.appendChild(gq.box);
+    gq.card.appendChild(HK.sp.row(T('Neue App anmelden'), T('QR-Code in der Saga-App scannen. Danach bestätigst du das Gerät hier, erst dann ist es angemeldet.'), qrBtn, { icon: 'qr', cls: 'ap-qr-row' }));
+    var qrBox = el('div', 'hk-qr sp-setup'); qrBox.hidden = true; gq.card.appendChild(qrBox);
     var qrTimer = null, qrRun = 0;
     function qrStop() { qrRun++; if (qrTimer) { clearTimeout(qrTimer); qrTimer = null; } }
     var PLAT = { ios: 'iOS', macos: 'macOS', android: 'Android', linux: 'Linux' };
@@ -1160,25 +1199,29 @@
         tick();
       }).catch(function (err) { HK.toast(err.message); }).then(function () { qrBtn.disabled = false; });
     });
-    // weitere Schluessel (von Hand, z. B. fuer Kurzbefehle/Skripte oder aeltere Apps) - eingeklappt
-    var more = el('details', 'hk-more'), sum = el('summary', null, T('Weitere Schlüssel')); more.appendChild(sum); sec.appendChild(more);
-    more.appendChild(el('p', 'hk-hint', T('Von Hand erzeugte Schlüssel, z. B. für Kurzbefehle oder Skripte. Sie gehören zu keinem angemeldeten Gerät.')));
-    var list = el('div', 'hk-tok-list'); more.appendChild(list);
-    var bar = el('div', 'hk-actions'), nm = el('input', 'hk-in'); nm.type = 'text'; nm.maxLength = 60; nm.placeholder = T('Name, z. B. „Kurzbefehle“');
-    var add = el('button', 'btn', T('+ Schlüssel erzeugen')); add.type = 'button'; bar.appendChild(nm); bar.appendChild(add); more.appendChild(bar);
-    var out = el('div'); more.appendChild(out);
+    // 3681 (A2): angemeldete Geraete - ein Eintrag je Geraet mit allen Aktionen; darunter die von Hand erzeugten Schluessel
+    var gd = HK.sp.group(T('Angemeldete Geräte')); gd.box.classList.add('ap-g-dev'); sec.appendChild(gd.box);
+    var devs = gd.card, cnt = el('span', 'sp-count'); cnt.setAttribute('aria-hidden', 'true'); gd.box.firstChild.appendChild(document.createTextNode(' ')); gd.box.firstChild.appendChild(cnt);
+    var gk = HK.sp.group(T('Weitere Schlüssel'), T('Von Hand erzeugte Schlüssel, z. B. für Kurzbefehle oder Skripte. Sie gehören zu keinem angemeldeten Gerät.'));
+    gk.box.classList.add('ap-g-key'); sec.appendChild(gk.box);
+    var list = gk.card;
+    var out = el('div'); out.id = 'hk-newkey'; gk.box.appendChild(out);
+    var nm = el('input', 'hk-in'); nm.type = 'text'; nm.maxLength = 60; nm.placeholder = T('Name, z. B. „Kurzbefehle“'); nm.setAttribute('aria-label', T('Name'));
+    var add = el('button', 'btn', T('Schlüssel erzeugen')); add.type = 'button';
+    var addRow = HK.sp.row(T('Neuer Schlüssel'), null, [nm, add], { cls: 'sp-fieldrow ap-addkey' });
     function when(t) { return fDate.format(new Date(t * 1000)); }
+    var LONG = 90 * 86400;                                    // "Lange nicht benutzt": letzte Nutzung (sonst Anmeldung) ueber 90 Tage her
     function load() {
       api('GET', '/api/settings/apps').then(function (d) {
-        devs.textContent = ''; list.textContent = '';
-        if (!d.devices.length) devs.appendChild(el('p', 'hk-hint', T('Keine App angemeldet.')));
+        devs.textContent = ''; list.textContent = ''; if (d.devices.length) cnt.dataset.n = String(d.devices.length); else delete cnt.dataset.n;
+        if (!d.devices.length) devs.appendChild(el('p', 'hk-hint sp-pad', T('Keine App angemeldet.')));
         d.devices.forEach(function (k) {
-          var row = el('div', 'hk-tok');
-          row.appendChild(el('strong', null, k.name));
-          if (k.current) row.appendChild(el('span', 'hk-tok-me', T('Dieses Gerät')));            // BUG-046
-          if (k.prefix) row.appendChild(el('code', null, k.prefix + '…'));                          // unterscheidet gleich benannte
-          row.appendChild(el('span', 'hk-hint', T('angemeldet {date}', { date: when(k.created) }) + (k.last_used ? ' · ' + T('zuletzt aktiv {date}', { date: when(k.last_used) }) : '') +
-            (k.key ? ' · ' + T('mit Widget-Schlüssel') : '')));
+          var nmN = el('span'); nmN.appendChild(el('span', 'ap-name', k.name));                    // Name immer als Text (kein HTML)
+          if (k.current) { nmN.appendChild(document.createTextNode(' ')); nmN.appendChild(HK.sp.tag('ok', T('Dieses Gerät'))); }   // BUG-046
+          if (!k.current && (k.last_used || k.created) < Date.now() / 1000 - LONG) { nmN.appendChild(document.createTextNode(' ')); nmN.appendChild(HK.sp.tag('warn', T('Lange nicht benutzt'))); }
+          if (k.prefix) { nmN.appendChild(document.createTextNode(' ')); nmN.appendChild(el('code', 'ap-prefix', k.prefix + '…')); }   // unterscheidet gleich benannte
+          var info = T('angemeldet {date}', { date: when(k.created) }) + (k.last_used ? ' · ' + T('zuletzt aktiv {date}', { date: when(k.last_used) }) : '') +
+            (k.key ? ' · ' + T('mit Widget-Schlüssel') : '');
           var rv = el('button', 'btn btn-danger', T('Abmelden')); rv.type = 'button';
           rv.addEventListener('click', function () {
             if (!confirm(k.current ? T('Das ist dieses Gerät. „{name}“ abmelden? Du wirst hier sofort abgemeldet und musst dich neu anmelden.', { name: k.name })
@@ -1186,22 +1229,20 @@
             api('DELETE', '/api/settings/devices/' + k.id).then(function () { if (k.current) location.reload(); else load(); })
               .catch(function (err) { HK.toast(err.message); });
           });
-          row.appendChild(rv); devs.appendChild(row);
+          devs.appendChild(HK.sp.row(nmN, info, rv, { icon: k.current ? 'monitor' : 'smartphone', cls: 'ap-dev' }));
         });
-        sum.textContent = T('Weitere Schlüssel') + (d.keys.length ? ' (' + d.keys.length + ')' : '');
-        if (!d.keys.length) list.appendChild(el('p', 'hk-hint', T('Keine.')));
+        if (d.devices.length) devs.appendChild(el('div', 'sp-card-f')).appendChild(el('span', 'sp-card-fh', T('Ein Gerät verloren? Abmelden trennt es sofort.')));
+        if (!d.keys.length) list.appendChild(el('p', 'hk-hint sp-pad', T('Keine.')));
         d.keys.forEach(function (k) {
-          var row = el('div', 'hk-tok');
-          row.appendChild(el('strong', null, k.name));
-          row.appendChild(el('code', null, k.prefix + '…'));
-          row.appendChild(el('span', 'hk-hint', T('erstellt {date}', { date: when(k.created) }) + ' · ' + (k.last_used ? T('zuletzt benutzt {date}', { date: when(k.last_used) }) : T('noch nie benutzt'))));
+          var nmN = el('span'); nmN.appendChild(el('span', 'ap-name', k.name)); nmN.appendChild(document.createTextNode(' ')); nmN.appendChild(el('code', 'ap-prefix', k.prefix + '…'));
           var rv = el('button', 'btn btn-danger', T('Widerrufen')); rv.type = 'button';
           rv.addEventListener('click', function () {
             if (!confirm(T('Schlüssel „{name}“ widerrufen?', { name: k.name }))) return;
             api('DELETE', '/api/settings/tokens/' + k.id).then(load).catch(function (err) { HK.toast(err.message); });
           });
-          row.appendChild(rv); list.appendChild(row);
+          list.appendChild(HK.sp.row(nmN, T('erstellt {date}', { date: when(k.created) }) + ' · ' + (k.last_used ? T('zuletzt benutzt {date}', { date: when(k.last_used) }) : T('noch nie benutzt')), rv, { icon: 'key', cls: 'ap-key' }));
         });
+        list.appendChild(addRow);
       }).catch(function (err) { devs.textContent = T('Nicht geladen: {err}', { err: err.message }); });
     }
     add.addEventListener('click', function () {
@@ -1209,8 +1250,8 @@
       api('POST', '/api/settings/tokens', { name: nm.value.trim() }).then(function (d) {
         nm.value = ''; out.textContent = '';
         var box = el('div', 'hk-newtok');
-        box.appendChild(el('p', null, '🔑 ' + T('Neuer Schlüssel für „{name}“ – nur jetzt sichtbar!', { name: d.name })));
-        var code = el('input', 'hk-in hk-tokval'); code.type = 'text'; code.readOnly = true; code.value = d.token; box.appendChild(code);
+        box.appendChild(el('p', null, T('Neuer Schlüssel für „{name}“ – nur jetzt sichtbar!', { name: d.name })));
+        var code = el('input', 'hk-in hk-tokval'); code.type = 'text'; code.readOnly = true; code.value = d.token; code.setAttribute('aria-label', T('Schlüssel')); box.appendChild(code);
         var cp = el('button', 'btn', T('Kopieren')); cp.type = 'button'; box.appendChild(cp);
         cp.addEventListener('click', function () {
           code.select();

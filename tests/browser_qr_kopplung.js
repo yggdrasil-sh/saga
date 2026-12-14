@@ -1,4 +1,4 @@
-// QR-Kopplung mit Bestaetigung im Web (Ticket 3660): Einstellungen -> Apps & Geraete -> "App per QR-Code anmelden".
+// QR-Kopplung mit Bestaetigung im Web (Ticket 3660): Einstellungen -> Apps & Geraete -> "Neue App anmelden" / "QR-Code zeigen".
 // Die "App" ist hier die Reihe selbst (fetch auf /app/pair und /app/pair/poll mit dem Code aus dem Kopplungslink).
 // Geprueft: nach dem Scan verschwindet der QR-Code, der Wartekasten zeigt Geraet, Plattform, Adresse (gleiche Adresse) und
 // Benutzer; der Geraetename erscheint als Text (kein HTML); "Zulassen" -> die App holt ihr Token ab, das Web meldet
@@ -26,7 +26,7 @@ async function until(fn, ms = 10000, step = 150) { const end = Date.now() + ms; 
     await Promise.all([p.waitForNavigation(), p.press('input[name=password]', 'Enter')]);
     await p.goto(BASE + '/dashboard?settings=apps');
     await p.waitForSelector('.hk-set-apps', { timeout: 15000 });
-    const qrBtn = '.hk-set-apps button:has-text("App per QR-Code anmelden")';
+    const qrBtn = '.hk-set-apps #hk-qr-go';
 
     async function newCode() {
       await p.click(qrBtn);
@@ -57,7 +57,7 @@ async function until(fn, ms = 10000, step = 150) { const end = Date.now() + ms; 
     ok('Zulassen -> App holt Token ab', r && r.d.device_token && r.d.device_token.startsWith('hkd_'), r);
     const done = await until(async () => /ist angemeldet/.test(await st()) && await st(), 8000);
     ok('Web meldet "ist angemeldet"', done, await st());
-    ok('Geraet steht in der Liste', await until(() => p.evaluate(n => [...document.querySelectorAll('.hk-set-apps .hk-tok strong')].some(x => x.textContent === n), dev), 6000));
+    ok('Geraet steht in der Liste', await until(() => p.evaluate(n => [...document.querySelectorAll('.hk-set-apps .ap-dev .ap-name')].some(x => x.textContent === n), dev), 6000));
     ok('Wartekasten weg', !(await ask()));
 
     // --- 2. Ablehnen ----------------------------------------------------------------------------------------------------
