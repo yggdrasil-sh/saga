@@ -511,7 +511,7 @@ async function passkeys(browser) {
   ok('2.1 Passkey: Passwort -> Zwischenschritt', /\/login\/2fa/.test(p.url()), p.url());
   await Promise.all([p.waitForURL(u => !/\/login/.test(String(u)), { timeout: 15000 }).catch(() => {}), p.click('#pk-go')]);
   ok('2.1 Passkey: als zweiter Faktor bestaetigt -> angemeldet', !/\/login/.test(p.url()) && !!(await acct()), p.url());
-  await p.goto(BASE + '/security'); await p.waitForSelector('#hk-security .hk-tok');
+  await p.goto(BASE + '/security'); await p.waitForSelector('#hk-security .mfa-pk');
   // 2.4 (M3b): weiterer Faktor trotz frischer Anmeldung erst nach Bestaetigung -> Dialog, danach geht es weiter
   await p.click('#hk-security .mfa-block button:has-text("Einrichten")');
   const cf = await p.waitForSelector('#hk-security .mfa-confirm:not([hidden])', { timeout: 5000 }).then(() => true, () => false);
@@ -522,7 +522,7 @@ async function passkeys(browser) {
   const qr = await p.waitForSelector('#hk-security .mfa-qr img', { timeout: 8000 }).then(() => true, () => false);
   ok('M3b: nach Bestaetigung mit Passwort -> QR-Code der Einrichtung', qr && await p.$eval('#hk-security .mfa-confirm', e => e.hidden));
   await p.click('#hk-security .mfa-qr ~ .hk-actions button:has-text("Abbrechen")').catch(() => {});
-  await p.click('#hk-security .hk-tok button:has-text("Löschen")');
+  await p.click('#hk-security .mfa-pk button:has-text("Löschen")');
   await p.waitForSelector('.hk-ask', { timeout: 5000 }).catch(() => {});
   ok('Bughunt 2: letzter Passkey -> Rueckfrage nennt "letzter zweiter Faktor"', /letzter zweiter Faktor/.test(await p.textContent('.hk-ask').catch(() => '')));
   await p.click('.hk-ask .btn-destr'); await p.waitForTimeout(1200);

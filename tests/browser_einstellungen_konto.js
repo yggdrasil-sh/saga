@@ -53,8 +53,16 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   await p.setViewportSize({ width: 1440, height: 1000 });
   await p.click('.sp-savebar button:has-text("Verwerfen")');
   ok(await nm.inputValue() === (A0.name === A0.username ? '' : A0.name) && await bar() === '', 'Profil: Verwerfen stellt das Feld zurück, Balken weg', await nm.inputValue());
-  await nm.fill('Anna S.'); await em.fill('anna@sommer.example');
+  // Pruefer 3681: jedes Feld schickt nur sich selbst (PATCH laesst Fehlendes unveraendert - kein Ueberschreiben aus einem anderen Tab)
+  await nm.fill('Anna S.');
+  const patches = [], onPatch = r => { if (r.method() === 'PATCH' && /\/api\/account$/.test(r.url())) patches.push(JSON.parse(r.postData() || '{}')); };
+  p.on('request', onPatch);
+  await p.click('.sp-savebar button:has-text("Speichern")');
+  ok(await until(async () => await bar() === '') && patches.length === 1 && JSON.stringify(patches[0]) === JSON.stringify({ name: 'Anna S.' }), 'Profil: Speicherbalken schickt nur das geänderte Feld (PATCH {name})', patches);
+  p.off('request', onPatch);
+  await em.fill('anna@sommer.example'); await nm.fill('Anna S.!');
   ok(/2 ungespeicherte Änderungen/.test(await bar()), 'Profil: zwei Felder -> „2 ungespeicherte Änderungen“', await bar());
+  await nm.fill('Anna S.');
   await p.click('.sp-savebar button:has-text("Speichern")');
   ok(await until(async () => await bar() === ''), 'Profil: Speichern -> Balken weg');
   ok(/Gespeichert/.test(await p.textContent('#hk-pane-account .sp-card-m').catch(() => '') || await p.evaluate(() => document.getElementById('hk-pane-account').textContent)), 'Profil: „Gespeichert“ steht da');
