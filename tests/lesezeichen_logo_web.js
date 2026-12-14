@@ -29,7 +29,7 @@ const LOGO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAAFaUlEQV
   const made = [];
   try {
     await p.goto(BASE + '/dashboard?t=' + Date.now());
-    await p.click('button[data-settings="bookmarks"]');
+    await p.click('.bm-add-row button[data-settings="bookmarks"]');   // 3683: im Regal gibt es einen zweiten (verborgenen) Knopf
     const sec = p.locator('.hk-set-bookmarks');
     await sec.waitFor();
     await sec.locator('button', { hasText: '+ Lesezeichen' }).click();
