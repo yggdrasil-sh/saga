@@ -48,7 +48,7 @@ try:
     code = urllib.parse.parse_qs(urllib.parse.urlparse(d["link"]).query)["c"][0]
     ok("Link zeigt auf BASE_URL", d["link"].startswith(os.environ["BASE_URL"].rstrip("/") + "/app/pair?c="))
     st = req("GET", f"/api/settings/pair/{d['id']}", A, api=True)[1]
-    ok("Status: noch nicht benutzt", st.get("used_by") is None and st.get("expired") is False and st.get("state") == "open", st)
+    ok("Status: noch nicht benutzt", st.get("used_by") is None and st.get("expired") is False and st.get("state") == "open")
     ok("Andere Person sieht den Status nicht", req("GET", f"/api/settings/pair/{d['id']}", X, api=True)[0] == 404)
     s, html, _ = req("GET", "/app/pair?c=" + code)
     ok("Kamera-Seite: Knopf 'In der App oeffnen', Code dabei nicht verbraucht", s == 200 and "saga://pair?" in html and "hlidskjalf://pair?" in html)
