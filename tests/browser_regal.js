@@ -210,7 +210,9 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
       const a = o.getBoundingClientRect(), b = t.getClientRects()[0]; return { same: Math.abs(a.bottom - b.bottom) <= 3 && b.left > a.right - 1, disp: getComputedStyle(o.parentNode).display }; });
     ok('Zettel: "Überfällig:" und Text als ein Fliesstext (eine Zeile beginnt mit beidem)', !!flow && flow.same && flow.disp !== 'flex', flow);
     const kick = await p.evaluate((K) => { const e = document.querySelector('.rg-sheet .rg-sheet-k'), old = e.textContent;
-      const r = K.map((k) => { e.textContent = k; return [k, e.scrollWidth <= e.clientWidth + 0.5, e.scrollWidth, e.clientWidth]; }); e.textContent = old; return r; }, KICK);
+      e.textContent = 'X'; const h1 = e.getBoundingClientRect().height;                 // Hoehe einer Zeile
+      const r = K.map((k) => { e.textContent = k; const h = e.getBoundingClientRect().height; return [k, h <= h1 + 1 && e.scrollWidth <= e.clientWidth + 0.5, h, h1, e.scrollWidth, e.clientWidth]; });
+      e.textContent = old; return r; }, KICK);
     ok('Blatt: "Zuletzt geöffnet" einzeilig in de, en, es, ru, th', kick.every((k) => k[1]), kick);
     await p.keyboard.press('Shift'); await p.focus('.rg-note input');
     const ring = await p.evaluate((CS) => { const C = eval(CS), i = document.querySelector('.rg-note input'), n = i.closest('.rg-note');   // eslint-disable-line no-eval
@@ -272,11 +274,13 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
 
     // --- Persistenz: neue Anmeldung --------------------------------------------------------------------------------------
     const n2 = await login(br, S.anna, S.pw);
+    // Wetter, Aufgaben und Status kommen absichtlich spaet: so zeigt sich, ob Satz und Bildunterschrift Regal und Tisch verschieben
+    for (const u of ['**/api/today/weather', '**/api/tasks*', '**/api/status*']) await n2.ctx.route(u, async (r) => { await sleep(900); r.continue(); });
     await n2.p.goto(BASE + '/dashboard'); await n2.p.waitForTimeout(1500);
     const pers = await n2.p.evaluate(() => ({ regal: document.body.classList.contains('hz-regal'), pressed: document.querySelector('#hz-view [data-view="regal"]').getAttribute('aria-pressed'),
       books: document.querySelectorAll('#rg-shelf a.rg-book').length, cls: [...document.querySelectorAll('#rg-shelf a.rg-book')].map((a) => (a.className.match(/rg-c-\w+/) || [''])[0]) }));
     ok('Wahl bleibt nach neuer Anmeldung (Regal)', pers.regal && pers.pressed === 'true' && pers.books === 6, pers);
-    await n2.p.waitForTimeout(2600);
+    await n2.p.waitForTimeout(3000);
     const jump = await n2.p.evaluate(() => { const v = window.__jump || []; return { n: v.length, min: Math.min(...v), max: Math.max(...v), say: document.getElementById('rg-say').textContent }; });
     ok('Kein Sprung beim Laden: "Auf dem Tisch" bleibt stehen, bis Satz und Wetter da sind', jump.n > 10 && jump.max - jump.min <= 2 && /Draußen/.test(jump.say), jump);
     for (const h of [19, 2]) {
