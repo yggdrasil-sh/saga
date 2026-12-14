@@ -554,6 +554,11 @@
           clearInterval(tm); if (!sct || !dlg) return;
           sct.scrollIntoView({ block: 'start' });
           var sh = focus === 'reach' && sct.querySelector('h4'); if (sh) { sh.tabIndex = -1; try { sh.focus({ preventScroll: true }); } catch (e) { sh.focus(); } }
+          if (focus === 'notify') {                                  // 3681: die Glocken-Schalter sind zugeklappt - aufklappen, ersten Schalter fokussieren
+            var tgb = sct.querySelector('.hk-bell-head button'), bl = document.getElementById('hk-bell-list');
+            if (tgb && bl && bl.hidden) tgb.click();
+            var f1 = bl && bl.querySelector('input'); if (f1) { try { f1.focus({ preventScroll: true }); } catch (e) { f1.focus(); } } else if (tgb) tgb.focus();
+          }
         }
       }, 100);
     }
@@ -1266,21 +1271,26 @@
       col.appendChild(inp); col.appendChild(fm); col.appendChild(st); col.appendChild(live);
       var setErr = HK.fieldMsg(inp, fm, '');
       var hint = el('span'), warn = el('p', 'pub-warn sp-row-x'); warn.hidden = true;
-      var cur = el('span', 'sp-row-v'), chg = el('button', 'btn', T('Ändern …')); chg.type = 'button';
+      var cur = el('span', 'sp-row-v'), chg = el('button', 'btn', p.name ? T('Ändern …') : T('Festlegen …')); chg.type = 'button'; chg.setAttribute('aria-expanded', 'false');
       var row = HK.sp.row(T('Öffentlicher Name'), hint, [cur, chg], { cls: 'sp-pubname' }); host.appendChild(row); row.appendChild(warn);
       var ed = el('div', 'sp-setup sp-pubedit'); ed.appendChild(col); host.appendChild(ed);
-      var editing = !p.name, valid = false;
-      function openEd(on, f) { editing = on; ed.hidden = !on; chg.hidden = !p.name || on; if (on && f) inp.focus(); }
+      var cnc = el('button', 'btn', T('Abbrechen')); cnc.type = 'button'; ed.appendChild(cnc);
+      var editing = false, valid = false;
+      function openEd(on, f) { editing = on; ed.hidden = !on; chg.hidden = on; chg.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on && f) inp.focus(); else if (!on && f) chg.focus(); }
       function urlFor(n) { return (p.url ? p.url.replace(/\/@[^\/]*$/, '') : location.origin) + '/@' + n; }
       function showHint() {
-        hint.textContent = ''; cur.textContent = p.name ? '@' + p.name : '';
+        hint.textContent = ''; cur.textContent = p.name ? '@' + p.name : T('Noch nicht festgelegt');
         warn.hidden = true; warn.textContent = '';
         if (p.name && p.is_login && p.name === inp.value.trim().toLowerCase()) {   // 2.4: frueher gewaehlter Name = Anmeldename
           warn.textContent = T('Dein öffentlicher Name ist dein Anmeldename – er steht in öffentlichen Adressen und ist für andere Saga-Server sichtbar. Wähle besser einen anderen; alte Links auf veröffentlichte Seiten funktionieren danach nicht mehr.');
           warn.hidden = false;
         }
-        if (p.name) hint.appendChild(HK.fmtNodes(T('Steht in den Adressen deiner öffentlichen Seiten ({url}). Beim Ändern funktionieren alte Links nicht mehr.'), { url: HK.urlNode(p.url) }));
-        else hint.textContent = T('Steht in den Adressen deiner öffentlichen Seiten (…/@name/…) und ist für alle sichtbar – nicht dein Anmeldename. Wird beim ersten Veröffentlichen festgelegt.');
+        var more = HK.sp.more(T('Mehr dazu'), '');
+        more.text.textContent = '';
+        if (p.name) more.text.appendChild(HK.fmtNodes(T('Steht in den Adressen deiner öffentlichen Seiten ({url}). Beim Ändern funktionieren alte Links nicht mehr.'), { url: HK.urlNode(p.url) }));
+        else more.text.textContent = T('Steht in den Adressen deiner öffentlichen Seiten (…/@name/…) und ist für alle sichtbar – nicht dein Anmeldename. Wird beim ersten Veröffentlichen festgelegt.');
+        hint.appendChild(document.createTextNode(T('Erscheint in den Adressen deiner öffentlichen Seiten.') + ' ')); hint.appendChild(more.link);
+        if (more.text.parentNode !== row) { if (row.querySelector('.sp-pub-x')) row.querySelector('.sp-pub-x').remove(); more.text.classList.add('sp-pub-x'); row.appendChild(more.text); }
       }
       function showLive(v) {
         live.textContent = ''; live.hidden = !(v && p.name && v !== p.name);
@@ -1305,13 +1315,14 @@
       inp.addEventListener('input', check);
       inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && dirty()) { e.preventDefault(); sb.submit(); } });
       chg.addEventListener('click', function () { openEd(true, true); sb.refresh(); });
+      cnc.addEventListener('click', function () { clearTimeout(tmr); inp.value = p.name || ''; valid = false; status(st, ''); setErr(''); showLive(''); openEd(false, true); sb.refresh(); });
       function put(v) {
         return api('PUT', '/api/account/public-name', { name: v }).then(function (d) {
           p.name = d.name; p.url = d.url; p.fed_loss = null; inp.value = d.name; showHint(); showLive(''); status(st, T('✓ Gespeichert'), 'ok'); openEd(false); sb.refresh();
         }).catch(function (err) { status(st, ''); setErr(err.message); throw err; });
       }
       sb.add({ label: T('Öffentlicher Name'), dirty: dirty,
-        reset: function () { clearTimeout(tmr); inp.value = p.name || ''; valid = false; status(st, ''); setErr(''); showLive(''); openEd(!p.name); },
+        reset: function () { clearTimeout(tmr); inp.value = p.name || ''; valid = false; status(st, ''); setErr(''); showLive(''); openEd(false); },
         save: function () {
           var v = inp.value.trim().toLowerCase();
           if (!valid) { inp.focus(); return Promise.reject(new Error('')); }

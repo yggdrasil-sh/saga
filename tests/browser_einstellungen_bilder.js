@@ -14,11 +14,16 @@ const MOCK = {
   '/api/push': { server: { enabled: true, webpush: true, ntfy: true, apns: false, vapid_public: 'AAAA' },
     devices: [{ id: 2, type: 'apns', name: 'Annas iPhone', where: 'APNs', encrypted: true, last_ok: NOW - 3600, last_error: '', this_device: false },
       { id: 3, type: 'unifiedpush', name: 'Pixel 8', where: 'ntfy', encrypted: true, last_ok: NOW - 7200, last_error: '', this_device: false }],
-    categories: ['share', 'comment', 'assign', 'chat', 'publish'], settings: { cats: { share: true, comment: true, assign: true, chat: true, publish: true }, names: true,
+    categories: ['share', 'comment', 'assign', 'chat', 'publish', 'jobs'], settings: { cats: { share: true, comment: true, assign: true, chat: true, publish: true, jobs: true }, names: true,
       quiet: { on: true, from: '22:00', to: '07:00', tz: '' } } },
+  // Assistentin und Raumdisplays kommen nur mit KI bzw. gekoppelten Displays in die Navigation (Attrappen, KI=aus laesst sie weg)
+  '/api/ai/status': { enabled: true, jobs: true, persona: { name: 'Marin' }, consent: { state: 'granted' } },
+  '/api/ai/prefs': { enabled: true, notify_content: 'unlocked', notify_quiet_until: null, salutation: '', lively: '', choices: { salutation: ['du', 'sie'], lively: ['sachlich', 'warm', 'verspielt'] }, default: { salutation: 'du', lively: 'warm' } },
+  '/api/settings/raum': { displays: [], darf_koppeln: true },
 };
+if (E.KI === 'aus') for (const k of ['/api/ai/status', '/api/ai/prefs', '/api/settings/raum']) delete MOCK[k];
 const SHOT = [
-  ['profil', 'account', 960], ['darstellung', 'appearance', 780], ['sicherheit', 'security', 1000], ['mitteilungen', 'push', 1700],
+  ['profil', 'account', 960], ['darstellung', 'appearance', 780], ['sicherheit', 'security', 1000], ['mitteilungen', 'push', 2400], ['assistentin', 'saga', 900],
 ];
 (async () => {
   const b = await chromium.launch({ channel: E.PW_CHANNEL || undefined }), errs = [];
@@ -32,6 +37,7 @@ const SHOT = [
       for (const path of Object.keys(MOCK)) await p.route('**' + path, r => r.request().method() === 'GET' ? r.fulfill({ json: MOCK[path] }) : r.continue());
       for (const [name, key, hh] of SHOT) {
         if (only && only.indexOf(name) < 0) continue;
+        if (E.NUR && E.NUR.split(',').indexOf(name) < 0) continue;
         if (!h) await p.setViewportSize({ width: w, height: hh });
         await p.goto(BASE + '/dashboard?settings=' + key); await p.waitForTimeout(1800);
         if (key === 'account') {                       // erfundene Werte in die Felder (ungespeichert), damit der Speicherbalken mit zu sehen ist

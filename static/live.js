@@ -795,18 +795,30 @@
   function settingsSection(box) {
     var host = box.querySelector('.ps-g-bell') || box, dh = box.querySelector('.ps-g-digest') || box;
     var wrap = el('div', 'sp-card hk-notify-set'); wrap.id = 'hk-notify-set'; host.appendChild(wrap);
-    cardHead(wrap, T('Benachrichtigungen'), T('Erscheinen in Saga unter der Glocke – sofort, solange Saga offen ist.'));
+    // 3681: zugeklappte Zeile mit Kurzfassung; die Schalter je Art stehen darunter (Standard zu)
+    var sum = el('span'), tg = el('button', 'btn', T('Anpassen')); tg.type = 'button'; tg.setAttribute('aria-expanded', 'false');
+    var list = el('div', 'hk-bell-list'); list.hidden = true; list.id = 'hk-bell-list'; tg.setAttribute('aria-controls', list.id);
+    var hd = HK.sp.row(T('Auch in Saga unter der Glocke'), sum, tg, { cls: 'hk-bell-head' });
+    sum.textContent = T('Erscheinen in Saga unter der Glocke – sofort, solange Saga offen ist.');
+    wrap.appendChild(hd); wrap.appendChild(list);
+    tg.addEventListener('click', function () { list.hidden = !list.hidden; tg.setAttribute('aria-expanded', list.hidden ? 'false' : 'true'); tg.textContent = list.hidden ? T('Anpassen') : T('Zuklappen'); });
     var st = el('div', 'hk-status sp-card-m'); st.dataset.m = '1'; st.setAttribute('role', 'status');
+    var sws = [];
+    function summary() {
+      var off = sws.filter(function (x) { return !x.checked; }).length;
+      sum.textContent = (off ? T('{n} aus', { n: off }) : T('alle an')) + ' · ' + T('Erscheinen in Saga unter der Glocke – sofort, solange Saga offen ist.');
+    }
     api('GET', '/api/notifications/settings').then(function (s) {
       (s.kinds || []).forEach(function (k) {
-        var sw = HK.sp.sw(k.on); wrap.insertBefore(HK.sp.row(LABEL[k.kind] || k.kind, null, sw, { label: true }), st);
+        var sw = HK.sp.sw(k.on); sws.push(sw); list.appendChild(HK.sp.row(LABEL[k.kind] || k.kind, null, sw, { label: true }));
         sw.addEventListener('change', function () {
-          var b = {}; b[k.kind] = sw.checked; sw.disabled = true; st.textContent = ''; st.className = 'hk-status sp-card-m';
+          var b = {}; b[k.kind] = sw.checked; sw.disabled = true; st.textContent = ''; st.className = 'hk-status sp-card-m'; summary();
           api('PUT', '/api/notifications/settings', b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok sp-card-m'; })
-            .catch(function (err) { sw.checked = !sw.checked; st.textContent = err.message; st.className = 'hk-status err sp-card-m'; })
+            .catch(function (err) { sw.checked = !sw.checked; summary(); st.textContent = err.message; st.className = 'hk-status err sp-card-m'; })
             .then(function () { sw.disabled = false; });
         });
       });
+      summary();
     }).catch(function () { wrap.remove(); });
     wrap.appendChild(st);
     digestSection(dh);
@@ -820,9 +832,9 @@
     api('GET', '/api/tasks/digest').then(function (cfg) {
       var sw = HK.sp.sw(cfg.on); sw.id = 'hk-digest-on';
       box.appendChild(HK.sp.row(T('Zusammenfassung schicken'), null, sw, { label: true }));
-      var tm = el('input', 'hk-input hk-digest-time'); tm.type = 'time'; tm.value = cfg.time || '07:30'; tm.id = 'hk-digest-time';
+      var tm = el('input', 'hk-in hk-digest-time'); tm.type = 'time'; tm.value = cfg.time || '07:30'; tm.id = 'hk-digest-time';
       box.appendChild(HK.sp.row(T('Uhrzeit'), null, tm, { label: true }));
-      var zs = el('select', 'hk-input'), here = '';
+      var zs = el('select', 'hk-in'), here = '';
       try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { here = ''; }
       var zo = [['', T('Zeitzone der Mitteilungen (Ruhezeiten) bzw. des Servers')]];
       if (here) zo.push([here, here]);

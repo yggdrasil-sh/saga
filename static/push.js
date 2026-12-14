@@ -13,7 +13,7 @@
               assign: T('Zuweisungen: jemand trägt mich in einer Datenbank ein'),
               tasks: T('Aufgaben: tägliche Zusammenfassung (heute fällig / überfällig)') };
   var TYPE = { webpush: T('Browser'), ntfy: 'ntfy', unifiedpush: 'UnifiedPush', apns: T('Apple-App') };
-  var ICON = { webpush: '🖥', ntfy: '🔔', unifiedpush: '📱', apns: '📱' };
+  var ICON = { webpush: 'monitor', ntfy: 'bell', unifiedpush: 'smartphone', apns: 'smartphone' };   // Symbole aus HK.iconBox (3681: kein Emoji)
 
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* privat */ } return null; }
   // Desktop-Huelle (static/host.js): kein Browser-Abo (WKWebView/WebView2 haben kein Web-Push) - Mitteilungen kommen
@@ -162,7 +162,7 @@
     function browserRow(card, st) {
       var tag = HK.sp.tag('off', T('Aus')), nm = el('span'); nm.appendChild(el('span', null, T('Dieser Browser'))); nm.appendChild(document.createTextNode(' ')); nm.appendChild(tag);
       var ctl = el('span', 'sp-row-c');
-      var row = HK.sp.row(nm, '', ctl, { cls: 'ps-browser' }), line = row.querySelector('.sp-row-d'); card.appendChild(row);
+      var row = HK.sp.row(nm, '', ctl, { cls: 'ps-browser', icon: 'monitor' }), line = row.querySelector('.sp-row-d'); card.appendChild(row);
       function off(txt, kind, label) { line.textContent = txt; tag.className = 'sp-tag sp-tag-' + (kind || 'off'); tag.textContent = label || T('Nicht möglich'); ctl.remove(); }
       if (!S.server.webpush) return off(T('Browser-Mitteilungen sind auf diesem Server abgeschaltet.'));
       if (inHost()) return off(T('In der Saga-App kommen Mitteilungen über die App selbst (siehe Geräte unten).'));
@@ -202,7 +202,7 @@
       S.devices.forEach(function (d) {
         var mineB = d.type === 'webpush' && String(d.id) === ls('hk-push-id');
         if (mineB) return;
-        var nm = el('span'); nm.appendChild(el('span', null, (ICON[d.type] || '🔔') + ' ' + (d.name || TYPE[d.type] || d.type))); nm.appendChild(document.createTextNode(' '));
+        var nm = el('span'); nm.appendChild(el('span', null, d.name || TYPE[d.type] || d.type)); nm.appendChild(document.createTextNode(' '));
         nm.appendChild(d.last_error ? HK.sp.tag('bad', T('Fehler')) : HK.sp.tag('ok', T('An')));
         if (d.this_device) { nm.appendChild(document.createTextNode(' ')); nm.appendChild(HK.sp.tag('off', T('dieses Gerät'))); }
         var info = el('span', 'ps-dev'), sub = (TYPE[d.type] || d.type) + ' · ' + d.where;
@@ -219,7 +219,7 @@
               api('DELETE', '/api/push/subscriptions/' + d.id).then(load).catch(function (err) { stat(st, err.message, 'err'); });
             });
         });
-        card.appendChild(HK.sp.row(nm, info, [testBtn(d, st), del], { cls: 'ps-devrow' }));
+        card.appendChild(HK.sp.row(nm, info, [testBtn(d, st), del], { cls: 'ps-devrow', icon: ICON[d.type] || 'bell' }));
       });
     }
 

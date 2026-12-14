@@ -693,6 +693,7 @@
   function spRow(name, desc, ctl, o) {
     o = o || {};
     var r = el(o.label ? 'label' : 'div', 'sp-row' + (o.cls ? ' ' + o.cls : '')), l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n');
+    if (o.icon && window.HK && HK.iconBox) { var ic = HK.iconBox('i:' + o.icon, 'sp-row-ic', 18); ic.setAttribute('aria-hidden', 'true'); r.appendChild(ic); }   // Symbol-Kachel links (3681)
     n.id = 'sp-n' + (++spN); spText(n, name); l.appendChild(n); r.appendChild(l);
     var d = null; if (desc != null && desc !== false) { d = el('div', 'sp-row-d'); d.id = 'sp-d' + spN; spText(d, desc); l.appendChild(d); }
     if (ctl) {

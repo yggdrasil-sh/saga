@@ -256,8 +256,14 @@
 
 .sp-card .btn:not(.btn-primary):not(.btn-danger){color:var(--fg)}
 .sp-card .btn:not(.btn-primary):not(.btn-danger):hover{border-color:var(--accent)}
-.sp-card .mfa-add .sp-row-c .hk-in{flex:1 1 13rem;min-width:11rem}
-.sp-card .mfa-add .sp-row-c{flex:1 1 22rem}
 .sp-savebar .btn:not(.btn-primary){color:var(--fg)}
 @media (max-width:520px){.sp-savebar-h{display:none}}
 .sp-card .sp-pubedit .hk-in{max-width:24rem}
+.sp-card .sp-row-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;background:var(--card-h);color:var(--muted)}
+.sp-card .sp-row-ic+.sp-row-l{flex:1 1 12rem}
+.sp-card .sp-row-ic svg{display:block}
+/* Speicherbalken: klebt buendig am unteren Rand (keine Luecke, in der Inhalt durchscheint) und laesst fokussierte Felder darueber scrollen */
+.sp-savebar{bottom:0}
+.sp-page .hk-dlg-body:has(.sp-savebar:not([hidden])){scroll-padding-bottom:6rem}
+@media (max-width:520px){.sp-page .hk-dlg-body:has(.sp-savebar:not([hidden])){scroll-padding-bottom:9rem}}
+.sp-page .hk-dlg-body:has(.sp-savebar:not([hidden])){padding-bottom:0}

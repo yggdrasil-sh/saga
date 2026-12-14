@@ -43,6 +43,14 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   await nm.fill('Anna S.');
   ok(/Ungespeicherte Änderung/.test(await bar()) && /Anzeigename/.test(await bar()), 'Profil: Tippen zeigt den Speicherbalken („Ungespeicherte Änderung · Anzeigename“)', await bar());
   ok((await api('GET', '/api/account')).d.name === A0.name, 'Profil: nichts gespeichert, solange der Balken nicht bedient wird');
+  // 3681 (Pruefung): der Balken deckt die Luecke darunter ab, fokussierte Felder scrollen ueber ihn
+  const under = () => p.evaluate(() => { const b = document.querySelector('.sp-savebar'), r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.bottom + 8); const bd = document.querySelector('.hk-dlg-body.navved'), atEnd = bd.scrollHeight - bd.scrollTop - bd.clientHeight <= 1;   // am Seitenende steht der Balken im Fluss, sonst klebt er bündig unten
+    return { in: window.innerHeight - r.bottom <= 1 || atEnd, gap: window.innerHeight - r.bottom, sp: parseFloat(getComputedStyle(document.querySelector('.hk-dlg-body.navved')).scrollPaddingBottom) || 0, h: r.height }; });
+  let u = await under();
+  ok(u.in && u.sp >= u.h, 'Profil: Balken sitzt bündig unten (keine Lücke, durch die Inhalt scheint), Seitenfuß lässt Platz für den Balken (scroll-padding)', u);
+  await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(300); u = await under();
+  ok(u.in && u.sp >= u.h, 'Profil schmal (390 px): ebenso', u);
+  await p.setViewportSize({ width: 1440, height: 1000 });
   await p.click('.sp-savebar button:has-text("Verwerfen")');
   ok(await nm.inputValue() === (A0.name === A0.username ? '' : A0.name) && await bar() === '', 'Profil: Verwerfen stellt das Feld zurück, Balken weg', await nm.inputValue());
   await nm.fill('Anna S.'); await em.fill('anna@sommer.example');
@@ -69,9 +77,15 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   // Oeffentlicher Name: Feld, Pruefung beim Tippen, ueber den Balken gespeichert
   await open('account');
   const pn0 = (await api('GET', '/api/account/public-name')).d;
-  if (pn0.name) await p.click('#hk-pane-account .sp-pubname button:has-text("Ändern")');
-  const pin = p.locator('#hk-pane-account .sp-pubedit input');
-  ok(await pin.isVisible(), 'Profil: Feld für den öffentlichen Namen');
+  const pin = p.locator('#hk-pane-account .sp-pubedit input'), pbtn = p.locator('#hk-pane-account .sp-pubname button.btn');
+  ok(await pin.isHidden() && /^@/.test(await p.textContent('#hk-pane-account .sp-pubname .sp-row-v')) === !!pn0.name, 'Profil: öffentlicher Name als eine Zeile (@name oder „Noch nicht festgelegt“), Feld zunächst zu');
+  ok((await pbtn.textContent()).trim() === (pn0.name ? 'Ändern …' : 'Festlegen …'), 'Profil: Knopf „Festlegen …“ ohne Namen, „Ändern …“ mit Namen', await pbtn.textContent());
+  ok(await p.isHidden('#hk-pane-account .sp-pubname .sp-row-x') && /Mehr dazu/.test(await p.textContent('#hk-pane-account .sp-pubname')), 'Profil: langer Erklärtext hinter „Mehr dazu“');
+  await pbtn.click();
+  ok(await pin.isVisible() && await pbtn.isHidden(), 'Profil: Klick öffnet das Feld mit Live-Prüfung');
+  await p.click('#hk-pane-account .sp-pubedit button:has-text("Abbrechen")');
+  ok(await pin.isHidden() && await pbtn.isVisible() && await bar() === '', 'Profil: Abbrechen schließt das Feld wieder');
+  await pbtn.click();
   await pin.fill('anna-sommer');
   ok(await until(async () => /Frei/.test(await p.textContent('#hk-pane-account .sp-pubedit').catch(() => ''))), 'Profil: öffentlicher Name wird beim Tippen geprüft („✓ Frei“)');
   ok(/Öffentlicher Name/.test(await bar()), 'Profil: öffentlicher Name sammelt sich im Speicherbalken', await bar());
@@ -165,6 +179,7 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   await open('security');
   g = await cardsOf('security');
   ok(g.map(x => x.h).join() === 'Anmelden,Zweiter Faktor', 'Sicherheit: Karten Anmelden, Zweiter Faktor (Statuskarte darüber)', g.map(x => x.h));
+  const settle = () => p.waitForSelector('#hk-pane-security .mfa-totp', { timeout: 10000 }).then(() => p.waitForTimeout(300)).catch(() => {});
   const stat = () => p.evaluate(() => { const s = document.querySelector('#hk-pane-security .sp-status'); return s && { cls: s.className, t: s.querySelector('.sp-status-t').textContent.replace(/\s+/g, ' ').trim(), tag: s.querySelector('.sp-tag').className, d: s.querySelector('.mfa-state').textContent }; });
   let S0 = await stat();
   ok(S0 && /sp-status-off/.test(S0.cls) && /sp-tag-off/.test(S0.tag) && /Zweiter Faktor aus/.test(S0.t), 'Sicherheit: Statuskarte ohne zweiten Faktor mit Etikett „Zweiter Faktor aus“', S0);
@@ -190,7 +205,11 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   ok(await p.isHidden('#hk-pane-security .sp-setup'), 'Sicherheit: „Abbrechen“ klappt zu');
   // Passkey-Zeile ohne Passkey (nur wenn der Browser/Server Passkeys anbietet: sicherer Kontext)
   if (await p.$('#hk-pane-security .mfa-add')) {
-  ok(/Passkey hinzufügen/.test(await p.textContent('#hk-pane-security .mfa-add')) && !!(await p.$('#hk-pane-security input[aria-label="Name des Passkeys"]')), 'Sicherheit: Zeile „Passkey hinzufügen“ mit Namensfeld (ohne Passkey)');
+  ok(/Passkey hinzufügen/.test(await p.textContent('#hk-pane-security .mfa-add')) && !(await p.isVisible('#hk-pane-security input[aria-label="Name des Passkeys"]')), 'Sicherheit: Zeile „Passkey hinzufügen“ ohne Namensfeld (Name erst nach dem Klick)');
+  await p.click('#hk-pane-security .mfa-add button:has-text("Passkey hinzufügen")');
+  ok(await p.isVisible('#hk-pane-security input[aria-label="Name des Passkeys"]') && await p.isVisible('#hk-pane-security .mfa-addbox button:has-text("Passkey anlegen")'), 'Sicherheit: Klick klappt Namensfeld (optional) und „Passkey anlegen“ auf');
+  await p.click('#hk-pane-security .mfa-addbox button:has-text("Abbrechen")');
+  ok(!(await p.isVisible('#hk-pane-security .mfa-addbox')), 'Sicherheit: „Abbrechen“ klappt zu');
   ok(/Was ist ein Passkey/.test(await p.textContent('#hk-pane-security .mfa-add')) && await p.isHidden('#hk-pane-security .mfa-add .sp-row-x'), 'Sicherheit: Erklärung hinter „Was ist ein Passkey?“');
   await p.click('#hk-pane-security .mfa-add .sp-link');
   ok(await p.isVisible('#hk-pane-security .mfa-add .sp-row-x') && /Phishing/.test(await p.textContent('#hk-pane-security .mfa-add .sp-row-x')), 'Sicherheit: „Was ist ein Passkey?“ zeigt den vollen Text');
@@ -204,8 +223,9 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   await p.click('#hk-security .mfa-qr ~ .hk-actions button:has-text("Bestätigen")');
   ok(await until(async () => (await p.$$('.mfa-codes li')).length === 10, 8000), 'Zweiter Faktor: Code bestätigt -> 10 Wiederherstellungscodes angezeigt');
   await p.click('.mfa-codes-box button:has-text("Ich habe sie gespeichert")');
-  S0 = await until(async () => { const v = await stat(); return v && v.cls !== (S0 || {}).cls ? v : null; }, 6000) || await stat();
+  await settle(); S0 = await until(async () => { const v = await stat(); return v && v.cls !== (S0 || {}).cls ? v : null; }, 6000) || await stat();
   ok(S0 && /sp-status-ok/.test(S0.cls) && /sp-tag-ok/.test(S0.tag) && /gut geschützt/.test(S0.t) && /Authenticator-App/.test(S0.d), 'Sicherheit: Statuskarte jetzt grün „Geschützt“ mit den eingerichteten Faktoren', S0);
+  await settle();
   ok(/Eingerichtet/.test(await p.textContent('#hk-pane-security .mfa-totp')) && /Noch 10 von 10 Codes übrig/.test(await p.textContent('#hk-pane-security .mfa-rec')), 'Zweiter Faktor: Etikett „Eingerichtet“, Zeile Wiederherstellungscodes (10 von 10)');
   await p.click('#hk-pane-security .mfa-rec button:has-text("Neue Codes erzeugen")');
   await p.waitForSelector('.hk-ask'); await p.click('.hk-ask .btn-primary'); await reauth();
@@ -216,7 +236,7 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   ok(/letzter zweiter Faktor/.test(await p.textContent('.hk-ask')) && !!(await p.$('.hk-ask .btn-destr')), 'Zweiter Faktor: Entfernen fragt (rot) und warnt vor dem letzten Faktor');
   await p.click('.hk-ask .btn-destr'); await reauth();
   ok(await until(async () => (await api('GET', '/api/account/security')).d.totp === false), 'Zweiter Faktor: Authenticator entfernt');
-  S0 = await until(async () => { const v = await stat(); return v && v.cls !== (S0 || {}).cls ? v : null; }, 6000) || await stat();
+  await settle(); S0 = await until(async () => { const v = await stat(); return v && v.cls !== (S0 || {}).cls ? v : null; }, 6000) || await stat();
   ok(S0 && /sp-status-off/.test(S0.cls), 'Sicherheit: Statuskarte wieder „Zweiter Faktor aus“', S0);
   // Passkeys in der Liste (Attrappe): Zeile mit Name, Umbenennen, Loeschen; Anfragen
   const reqs = [], SEC = { supported: true, enabled: true, required: false, methods: ['password', 'passkey'], user: 'anna', passkeys: [{ id: 7, name: 'Annas MacBook', created: Math.floor(Date.now() / 1000) - 86400 * 20, last_used: null, synced: true }],
@@ -227,7 +247,7 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   const pk = '#hk-pane-security .mfa-pk';
   ok(/Annas MacBook/.test(await p.textContent(pk)) && /noch nie benutzt/.test(await p.textContent(pk)) && /synchronisiert/.test(await p.textContent(pk)), 'Passkeys: Zeile mit Name, „angelegt …· noch nie benutzt“ und Etikett „synchronisiert“');
   ok(/Weiteren Passkey hinzufügen/.test(await p.textContent('#hk-pane-security .mfa-add')), 'Passkeys: mit Passkey heißt die Zeile „Weiteren Passkey hinzufügen“');
-  S0 = await until(async () => { const v = await stat(); return v && v.cls !== (S0 || {}).cls ? v : null; }, 6000) || await stat();
+  await settle(); S0 = await until(async () => { const v = await stat(); return v && v.cls !== (S0 || {}).cls ? v : null; }, 6000) || await stat();
   ok(/sp-status-warn/.test(S0.cls) && /Wenige Codes übrig/.test(S0.t), 'Sicherheit: Statuskarte gelb mit Etikett „Wenige Codes übrig“ bei nur 2 von 10 Codes', S0);
   p.once('dialog', d => d.accept('Annas Laptop'));
   await p.click(pk + ' button:has-text("Umbenennen")'); await p.waitForTimeout(500);
@@ -255,11 +275,21 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   await sw('push', 'Namen zeigen').click(); await p.waitForTimeout(500);
   ok((await pj()).settings.names === !nm0, 'Worüber?: „Namen zeigen“ speichert sofort');
   await sw('push', 'Namen zeigen').click(); await p.waitForTimeout(400);
-  ok(/Erscheinen in Saga unter der Glocke/.test(await p.textContent('#hk-notify-set')) && await p.locator('#hk-notify-set input[type=checkbox]').count() >= 5, 'Worüber?: Karte „Benachrichtigungen“ (Glocke) mit Schaltern je Art');
+  ok(/Auch in Saga unter der Glocke/.test(await p.textContent('#hk-notify-set')) && await p.isHidden('#hk-bell-list') && /alle an|\d+ aus/.test(await p.textContent('#hk-notify-set .hk-bell-head')), 'Worüber?: Glocke als zugeklappte Zeile mit Kurzfassung („alle an“ / „N aus“)', await p.textContent('#hk-notify-set .hk-bell-head'));
+  await p.click('#hk-notify-set .hk-bell-head button');
+  ok(await p.isVisible('#hk-bell-list') && await p.locator('#hk-bell-list input[type=checkbox]').count() >= 5, 'Worüber?: „Anpassen“ klappt die Schalter je Art auf');
   const bell0 = (await api('GET', '/api/notifications/settings')).d.kinds[0];
-  await p.locator('#hk-notify-set input[type=checkbox]').first().click(); await p.waitForTimeout(500);
-  ok((await api('GET', '/api/notifications/settings')).d.kinds[0].on === !bell0.on, 'Worüber?: Glocke je Art speichert sofort');
-  await p.locator('#hk-notify-set input[type=checkbox]').first().click(); await p.waitForTimeout(400);
+  await p.locator('#hk-bell-list input[type=checkbox]').first().click(); await p.waitForTimeout(500);
+  ok((await api('GET', '/api/notifications/settings')).d.kinds[0].on === !bell0.on && /\d+ aus|alle an/.test(await p.textContent('#hk-notify-set .hk-bell-head')), 'Worüber?: Glocke je Art speichert sofort, Kurzfassung zieht nach');
+  await p.locator('#hk-bell-list input[type=checkbox]').first().click(); await p.waitForTimeout(400);
+  // Geraete mit Symbol-Kachel statt Emoji (Attrappe der Antwort)
+  const real = await pj(), NOWS = Math.floor(Date.now() / 1000);
+  await p.route('**/api/push', r => r.request().method() === 'GET' ? r.fulfill({ json: Object.assign({}, real, { devices: [{ id: 91, type: 'apns', name: 'Annas iPhone', where: 'APNs', encrypted: true, last_ok: NOWS - 3600, last_error: '', this_device: false }, { id: 92, type: 'unifiedpush', name: 'Pixel 8', where: 'ntfy', encrypted: true, last_ok: NOWS - 7200, last_error: '', this_device: false }] }) }) : r.continue());
+  await open('push');
+  ok(await p.locator('#hk-pane-push .ps-devrow .sp-row-ic svg').count() === 2 && await p.locator('#hk-pane-push .ps-browser .sp-row-ic svg').count() === 1, 'Wohin?: Geräte und „Dieser Browser“ mit Symbol-Kachel links', await p.locator('#hk-pane-push .sp-row-ic').count());
+  ok(!/[\u{1F300}-\u{1FAFF}\u{1F5A5}]/u.test(await p.textContent('#hk-pane-push .ps-g-wohin')), 'Wohin?: kein Emoji in den Geräte-Zeilen');
+  await p.unroute('**/api/push');
+  await open('push');
   // Ruhezeiten
   await sw('push', 'Ruhezeiten').first().click(); await p.waitForTimeout(500);
   ok(await p.isVisible('#hk-pane-push .ps-quiet') && (await pj()).settings.quiet.on === true, 'Wann?: Ruhezeiten einschalten zeigt die Uhrzeiten und speichert sofort');
