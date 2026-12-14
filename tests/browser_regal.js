@@ -226,6 +226,7 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     ok('Immich: Suche nach genau dem Tag vor einem Jahr (' + ys + ', Tagesgrenzen in der Zeit des Browsers)', IM.seen.some((b) => b.takenAfter === mid && b.type === 'IMAGE'
       && Date.parse(b.takenBefore) - Date.parse(b.takenAfter) === 86400000), { mid, seen: IM.seen });
     ok('Immich: Zeitverschiebung ausserhalb des Bereichs -> 400', (await api(p, 'GET', '/api/immich/year-ago?day=2026-12-14&tzo=5000')).s === 400);
+    ok('Immich: Tag am Kalenderanfang mit Zeitverschiebung -> 400 (kein 500)', (await api(p, 'GET', '/api/immich/year-ago?day=0002-01-01&tzo=-60')).s === 400);
     await shot(p, '3683-dunkel');
 
     // Abhaken auf dem Zettel wie in der Aufgabenliste

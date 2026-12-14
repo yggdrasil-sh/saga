@@ -267,7 +267,7 @@ def api_immich_year_ago(request: Request, day: str = "", tzo: int = 0):
         d = date.fromisoformat(day) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or "") else None
     except ValueError:
         d = None
-    if d is None or d.year < 2 or not -900 <= tzo <= 900:
+    if d is None or d.year < 3 or not -900 <= tzo <= 900:     # < 3: Jahr 1 minus tzo laege vor datetime.min (500)
         return _bad(t("ungültige Angabe"))
     conn = _immich_key(uid)
     if not conn:
