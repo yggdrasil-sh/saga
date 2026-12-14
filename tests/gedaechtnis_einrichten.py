@@ -7,7 +7,8 @@ ab Werk; remember ueber ein Token mit Bereich memory (alle Felder) legt eine Zei
 wake geht; (b) Fehler mitten im Anlegen: weder Datenbank noch Seite noch Bindung, auch nicht im Papierkorb; (c) zwei gleichzeitige
 Aufrufe: genau ein Gedaechtnis, der andere 409 already_bound; (d) gebundenes Konto: 409, nichts neu; (e) ein zweites Konto sieht,
 findet und liest nichts davon; (f) Herkunft auf Altdatenbanken mit "Marin" wie vorher, auf der neuen "Marin" -> Assistent,
-Datenbank ohne beide wie bisher; (g) Konto auf Englisch: Titel englisch, Spaltennamen deutsch; Rechte (ohne Sitzung 401).
+Datenbank ohne beide wie bisher; (g) Konto auf Englisch: Titel englisch, Spaltennamen deutsch; Rechte (ohne Sitzung 401); (v) verwaiste Bindung;
+(h) halb verwaist (nur Datenbank oder nur Ich-Kern geloescht): 409.
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_einrichten.py"""
 import base64
 import json
@@ -347,6 +348,30 @@ def part_verwaist():
         delete_user_data(U, drop_user=True)
 
 
+def part_halb():
+    """Halb verwaist: Datenbank geloescht, Ich-Kern lebt (und umgekehrt) -> 409 already_bound, nichts neu, Bindung und eigene
+    Zuordnung bleiben; die Ansicht meldet den lebenden Teil (die Seite zeigt dann keinen Knopf, bound() = db || core)."""
+    U = mkuser("ge-halb")
+    try:
+        st, d = memory.account_setup(U)
+        dbid, core = d["db"]["id"], d["core"]["id"]
+        memory.account_put(U, {"map": {"projekt": "Bereich"}})
+        kv0, n0 = kv_of(U), len(notes_of(U))
+        pg("UPDATE note SET deleted_at=? WHERE id=? AND uid=?", (time.time(), dbid, U))
+        st, d = req("POST", "/api/account/memory/setup", uid=U)
+        st2, g = req("GET", "/api/account/memory", uid=U)
+        ok("(h) Datenbank geloescht, Ich-Kern lebt: 409 already_bound, nichts neu, Zuordnung bleibt",
+           st == 409 and d.get("code") == "already_bound" and len(notes_of(U)) == n0 and kv_of(U) == kv0, (st, d, kv_of(U)))
+        ok("(h) Ansicht: db leer, Ich-Kern da (kein Knopf)", st2 == 200 and g["db"] is None and g["core"] and g["core"]["id"] == core, g.get("core"))
+        pg("UPDATE note SET deleted_at=NULL WHERE id=? AND uid=?", (dbid, U))
+        pg("UPDATE note SET deleted_at=? WHERE id=? AND uid=?", (time.time(), core, U))
+        st, d = req("POST", "/api/account/memory/setup", uid=U)
+        ok("(h) Ich-Kern geloescht, Datenbank lebt: 409 already_bound, nichts neu",
+           st == 409 and d.get("code") == "already_bound" and len(notes_of(U)) == n0 and kv_of(U) == kv0, (st, d))
+    finally:
+        delete_user_data(U, drop_user=True)
+
+
 def part_werkzeug():
     from saga import tools
     tl = tools.get("remember")
@@ -357,7 +382,7 @@ def part_werkzeug():
 
 
 def main():
-    for p in (part_neu, part_fehler, part_gleichzeitig, part_sprache, part_herkunft, part_verwaist, part_werkzeug):
+    for p in (part_neu, part_fehler, part_gleichzeitig, part_sprache, part_herkunft, part_verwaist, part_halb, part_werkzeug):
         try:
             p()
         except Exception as ex:  # noqa: BLE001
