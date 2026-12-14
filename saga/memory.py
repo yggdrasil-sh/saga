@@ -35,6 +35,7 @@ import unicodedata
 from collections import OrderedDict, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from html import escape as html_escape
 from urllib.parse import urlparse
 
 import httpx
@@ -1932,22 +1933,25 @@ def _opt_names(p):
     return [str(o.get("name") or "") for o in p.get("options") or [] if isinstance(o, dict)][:100]
 
 
-def _create_row(uid, dbid, titel, props, tok=None, markdown=None):
+def _create_row(uid, dbid, titel, props, tok=None, markdown=None, blocks=None):
     """Zeile in der gebundenen Datenbank anlegen (remember, nap) -> id. Mit Token: Bereich "memory" reicht fuer genau diese
     Zeile (Rechte/roots pruefte _check, die Zeilen-Pruefungen von row_create laufen mit write:db fuer diesen einen Aufruf).
     2691: markdown = Seiteninhalt - ueber den normalen Speicherpfad (pages._note_update: rev, Versionen, note.saved,
-    page.content) wie create_row/create_page; scheitert er, kommt die halbe Zeile in den Papierkorb."""
+    page.content) wie create_row/create_page; scheitert er, kommt die halbe Zeile in den Papierkorb.
+    3730: blocks = fertige Bloecke, die hinter dem Markdown stehen (nap: volle Fassung woertlich, nie als Markdown gelesen)."""
     if tok is not None:
         from saga import apitok
         wt = apitok.Tok(tok.id, tok.uid, tok.name, tok.prefix, set(tok.scopes) | {"read:db", "write:db"}, tok.roots, tok.expires,
                         grant_id=getattr(tok, "grant_id", None))
         b = {"title": titel, "properties": props}
-        if markdown:
+        if blocks:
+            b["blocks"] = (api_v1.md_to_blocks(markdown, api_v1.MdFiles(wt, uid)) if markdown else []) + blocks
+        elif markdown:
             b["markdown"] = markdown
         _st, d2 = api_v1.row_create(wt, dbid, b)
         return d2["id"]
     from saga.pages import _note_update, _Reply, note_create, note_trash
-    body = json.dumps({"blocks": api_v1.md_to_blocks(markdown)}, ensure_ascii=False) if markdown else None   # vorher pruefen
+    body = json.dumps({"blocks": (api_v1.md_to_blocks(markdown) if markdown else []) + (blocks or [])}, ensure_ascii=False) if markdown or blocks else None   # vorher pruefen
     r = note_create(uid, {"title": titel, "parent_id": dbid, "props": props})
     dd = json.loads(r.body)
     if r.status_code >= 400:
@@ -2595,55 +2599,80 @@ def nap_fit(f, lang):
     return g, [k for k in NAP_ORDER if k in cut]
 
 
-_MD_ESC = re.compile(r"([\\`*_{}\[\]()#+\-.!|~=<>$])")        # Zeichen, die md2blocks mit Rueckstrich als Text liest (Gruppe "esc")
-_MD_URL = re.compile(r"(?<![\w/\"'=])https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?\"']")   # wie "bare" in md2blocks._INLINE
+def _blk_text(s):
+    """Text so, wie er kam, als Inhalt eines Blocks (Blocktext ist HTML: & < > werden maskiert, "$ref:"/"$file:" geschuetzt - wie
+    md2blocks es fuer Klartext tut). Nie als Markdown gelesen."""
+    from saga import md2blocks
+    return md2blocks._prot(html_escape(s, quote=False))
 
 
-def _md_lit(s):
-    """Feldtext so maskieren, dass der Markdown-Leser (md2blocks) ihn woertlich als Text liest: jedes Zeichen aus der Escape-
-    Gruppe des Lesers bekommt einen Rueckstrich (---, ```, #, >, -, 1., *, _, [..](..), <b>, \\, | ...). Freie Adressen
-    (http/https) setzt der Leser sonst trotzdem zum Verweis und nimmt dabei Rueckstriche mit (auch den vor dem naechsten
-    maskierten Zeichen): sie stehen darum als <Adresse> (Auto-Verweis), ohne Rueckstriche."""
-    out, pos = [], 0
-    for m in _MD_URL.finditer(s):
-        out.append(_MD_ESC.sub(r"\\\1", s[pos:m.start()]))
-        out.append("<" + m.group(0) + ">")
-        pos = m.end()
-    out.append(_MD_ESC.sub(r"\\\1", s[pos:]))
-    return "".join(out)
+def nap_full_blocks(f, gekuerzt, lang):
+    """Volle Fassung der gekuerzten Felder (3730) -> (Bloecke, Klartext). Die Bloecke werden direkt gebaut (Ueberschrift-Bloecke,
+    Absatz- und Listen-Bloecke), der Feldtext steht WOERTLICH darin - kein Markdown-Leser dazwischen (sonst: %%..%% faellt weg,
+    --- wird Trennlinie, ``` ein Codeblock ...). Klartext = dieselben Zeilen wie als Markdown (fuer die Laengengrenze)."""
+    n = [0]
+
+    def bid():
+        n[0] += 1
+        return f"nap{n[0]}"
+
+    def head(txt, lvl):
+        return {"id": bid(), "type": "header", "data": {"text": _blk_text(txt), "level": lvl}}
+
+    def para(txt):
+        return {"id": bid(), "type": "paragraph", "data": {"text": _blk_text(txt)}}
+
+    def lst(items):
+        return {"id": bid(), "type": "list", "data": {"style": "unordered", "meta": {}, "items": [
+            {"content": _blk_text(x), "meta": {}, "items": []} for x in items]}}
+
+    blocks, plain = [], []
+    with _in_lang(lang):
+        h = t("Vollständige Fassung der gekürzten Angaben")
+        blocks.append(head(h, 2))
+        plain.append("## " + h)
+        for k in gekuerzt:
+            if k in ("stimmung", "ort", "gedanke"):
+                h = {"stimmung": t("Stimmung"), "ort": t("Ort"), "gedanke": t("Letzter Gedanke")}[k]
+                blocks += [head(h, 3), para(f[k])]
+                plain += ["### " + h, f[k]]
+            elif k == "faeden":
+                h = t("Offene Fäden")
+                blocks += [head(h, 3), lst(f["faeden"])]
+                plain += ["### " + h, "\n".join("- " + x for x in f["faeden"])]
+            else:
+                h = t("Momente")
+                ln = []
+                for m in f["momente"]:
+                    nums_ = _nap_num(m["valenz"], lang, True) + (" · " + _nap_num(m["erregung"], lang) if m.get("erregung") is not None else "")
+                    ln.append(f"({nums_}) " + m["text"])
+                blocks += [head(h, 3), lst(ln)]
+                plain += ["### " + h, "\n".join("- " + x for x in ln)]
+    return blocks, "\n\n".join(plain)
+
+
+def _blocks_max():
+    from saga.pages import NOTE_BLOCKS_MAX
+    return NOTE_BLOCKS_MAX
 
 
 def nap_details_md(f, gekuerzt, lang):
-    """Seiteninhalt der Schnappschuss-Zeile: details (wie angegeben) und, wenn etwas gekuerzt wurde, die volle Fassung der
-    betroffenen Felder unter einer eigenen Ueberschrift. None, wenn es nichts zu schreiben gibt. Hoechstens api_v1.MD_MAX (sonst
-    Fail 400 vor dem Anlegen - der volle Text darf nie still abgeschnitten werden)."""
-    parts = [f["details"]] if f.get("details") else []
-    if gekuerzt:
-        with _in_lang(lang):
-            sec = ["## " + t("Vollständige Fassung der gekürzten Angaben")]
-            for k in gekuerzt:
-                if k == "stimmung":
-                    sec += ["### " + t("Stimmung"), _md_lit(f["stimmung"])]
-                elif k == "ort":
-                    sec += ["### " + t("Ort"), _md_lit(f["ort"])]
-                elif k == "gedanke":
-                    sec += ["### " + t("Letzter Gedanke"), _md_lit(f["gedanke"])]
-                elif k == "faeden":
-                    sec += ["### " + t("Offene Fäden"), "\n".join("- " + _md_lit(x).replace("\n", "\n  ") for x in f["faeden"])]
-                else:
-                    ln = []
-                    for m in f["momente"]:
-                        nums_ = _nap_num(m["valenz"], lang, True) + (" · " + _nap_num(m["erregung"], lang) if m.get("erregung") is not None else "")
-                        ln.append(f"- ({nums_}) " + _md_lit(m["text"]).replace("\n", "\n  "))
-                    sec += ["### " + t("Momente"), "\n".join(ln)]
-        parts.append("\n\n".join(sec))
-    md = "\n\n".join(parts)
-    if len(md) > api_v1.MD_MAX:                 # nie still abschneiden (sonst waere der volle Text weg): 400, nichts angelegt
-        rest = api_v1.MD_MAX - len(parts[-1]) - 2 if gekuerzt else 0
-        if f.get("details") and rest > 0:       # details plus volle Fassung zu lang: details kuerzer fassen
+    """Seiteninhalt der Schnappschuss-Zeile -> (details-Markdown oder None, Bloecke der vollen Fassung oder []). details bleibt
+    Markdown (md_to_blocks), die volle Fassung der gekuerzten Felder wird danach als fertige Bloecke angehaengt (nichts kann sich
+    zwischen beiden paaren). Laenge wie bisher hoechstens api_v1.MD_MAX Zeichen Klartext (und das Block-JSON hoechstens
+    NOTE_BLOCKS_MAX); darueber Fail 400 vor dem Anlegen - der volle Text darf nie still abgeschnitten werden."""
+    det = f.get("details") or None
+    blocks, plain = nap_full_blocks(f, gekuerzt, lang) if gekuerzt else ([], "")
+    if not blocks:
+        return det, []
+    total = len(det) + 2 + len(plain) if det else len(plain)
+    if total > api_v1.MD_MAX or len(json.dumps(blocks, ensure_ascii=False)) + len(det or "") * 2 > _blocks_max() - 4000:
+        rest = api_v1.MD_MAX - len(plain) - 2
+        if det and rest > 0 and total > api_v1.MD_MAX:   # details plus volle Fassung zu lang: details kuerzer fassen
             raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="details", n=rest))
-        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="text", n=api_v1.MD_MAX))
-    return md or None
+        k = max(gekuerzt, key=lambda x: len(json.dumps(f[x], ensure_ascii=False)))      # das laengste betroffene Feld nennen
+        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k=k, n=api_v1.MD_MAX))
+    return det, blocks
 
 
 @contextmanager
@@ -2736,7 +2765,7 @@ def nap(uid, a, tok=None):
     g, gekuerzt = nap_fit(f, lang)                 # 3730: Zu langes kuerzen statt ablehnen (Gesamtgrenze: feste Reihenfolge)
     txt = nap_text(g, lang)
     n_lines = txt.count("\n") + 1
-    md = nap_details_md(f, gekuerzt, lang)
+    md, full = nap_details_md(f, gekuerzt, lang)
     unknown, options, ignored = {}, {}, []
     oname = b["map"].get("schnappschuss") or DEFAULT_MAP["schnappschuss"]
     oid = snap_option(cols, b["map"])
@@ -2780,7 +2809,7 @@ def nap(uid, a, tok=None):
         raise Fail(400, t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen."),
                    "unknown_option", extra={"unbekannt": unknown, "optionen": options})
     titel = nap_title(oname, time.time(), zone)
-    nid = _create_row(uid, b["db"], titel, props, tok, md)
+    nid = _create_row(uid, b["db"], titel, props, tok, md, full)
     schedule(uid, [nid])
     print(f"gedaechtnis: Konto {_uh(uid)}: Nickerchen ({n_lines} Zeilen)", flush=True)
     out = {"id": nid, "titel": titel, "zeilen": n_lines, "zeichen": len(txt)}

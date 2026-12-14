@@ -667,11 +667,11 @@ Felder (Leerraum zusammengefasst, Zeilenumbrüche → Leerzeichen, leer = fehlen
 gekürzt (ohne Leerstelle: hart) und mit „…“ am Ende markiert; die Grenze gilt **inklusive** der Markierung. Mehr als 5 Fäden
 oder Momente: die ersten fünf (Reihenfolge des Aufrufs) stehen im Lesezeichen. Der **volle Text** aller betroffenen Felder
 (alle Fäden/Momente, ungekürzt) steht im Seiteninhalt unter der Überschrift „Vollständige Fassung der gekürzten Angaben“
-(Kontosprache), nach `details`. Die Feldtexte stehen dort **wörtlich**: `nap` maskiert sie vor dem Einfügen mit Rückstrich (jedes
-Zeichen aus der Escape-Gruppe von `md2blocks`: `` \ ` * _ { } [ ] ( ) # + - . ! | ~ = < > $ ``), sodass `---`, Codezaun, `*x*`,
-`[a](url)` oder `<b>` weder Trennlinie noch Formatierung werden; als Klartext gelesen (Suche, Vorschau) steht dort genau der
-Originaltext. Freie Adressen (`http://`, `https://`) bleiben unmaskiert und werden vom Leser zum Verweis (Klartext dann mit
-Leerzeichen um die Adresse). `details` ist dagegen absichtlich Markdown. Die Antwort nennt **alle** gekürzten Felder auf einmal: `"gekuerzt": ["stimmung", "ort",
+(Kontosprache), nach `details`. Die Feldtexte stehen dort **wörtlich**: `nap` baut die volle Fassung direkt als Blöcke (Überschrift-, Absatz- und Listen-Blöcke,
+nur `&`, `<`, `>` als Blocktext maskiert) und hängt sie **hinter** `details` an; sie läuft nie durch den Markdown-Leser. So bleiben
+`---`, Codezaun, `*x*`, `[a](url)`, `<b>`, `%%…%%` (Obsidian-Kommentar) und Adressen unverändert, und nichts paart sich zwischen
+`details` und der vollen Fassung. Als Klartext gelesen (Suche, Vorschau) steht dort genau der Originaltext. `details` ist dagegen
+absichtlich Markdown. Die Längengrenze (100 000 Zeichen Klartext) gilt für beides zusammen. Die Antwort nennt **alle** gekürzten Felder auf einmal: `"gekuerzt": ["stimmung", "ort",
 "faeden", "momente", "gedanke"]` (feste Reihenfolge, nur die betroffenen), damit der Assistent beim nächsten Mal kürzer fasst.
 Das Feld fehlt, wenn nichts gekürzt wurde.
 *Gesamtgrenze:* Bleiben alle Felder unter ihrer Grenze, der Text aber über 1 200 Zeichen (ohne Momente) bzw. 2 000 (mit

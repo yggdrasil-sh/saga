@@ -225,7 +225,7 @@ def part_gekuerzt():
     # Zweiter Pruefer: die Meldung nennt genau die noch moegliche Laenge von details (rest) - rest+1 -> 400, rest -> angelegt
     g = words(9000)
     f0 = memory.nap_fields({"stimmung": "x", "gedanke": g})
-    rest = api_v1.MD_MAX - len(memory.nap_details_md(f0, memory.nap_fit(f0, "de")[1], "de")) - 2
+    rest = api_v1.MD_MAX - len(memory.nap_full_blocks(f0, memory.nap_fit(f0, "de")[1], "de")[1]) - 2
     f = fail_of(nap, A, {"stimmung": "x", "gedanke": g, "details": "d" * (rest + 1)})
     ok("details eins ueber der Restlaenge: 400 nennt genau die Restlaenge", f is not None and f.status == 400 and f"{rest} " in f.msg
        and "details" in f.msg and cnt() == n2, f and (f.status, f.msg, rest))
@@ -245,7 +245,8 @@ def body_text(nid):
 
 WOERTLICH = ["---", "```python gedanke", "# Titel", "> Zitat", "- Punkt", "1. Punkt", "*x*", "_x_", "[a](https://example.org)", "<b>x</b>",
              "C:\\pfad\\datei \\n \\*", "|a|b|", "Emoji 😀 Tag", "สวัสดีครับ ใช่ไหม", "a & b &amp; &lt;i&gt;", "$$x$$ und $y$",
-             "~~~ x ~~~", "*** ___", "[[Wiki]] ![bild](x.png) [^1]", "::: note", "1) Punkt", "#tag @name {a} a=b a+b"]
+             "~~~ x ~~~", "*** ___", "for %%i in (*.txt) do echo", "LIKE 'a%%' f6", "50%% und %%", "http://[::1]/a_b", "https://<server>/x", "siehe https://example.org/a_b. Ende",
+             "<!-- x -->", "<b>", "&amp;", "&", "$ref:abc $file:x", "[[Wiki]] ![bild](x.png) [^1]", "::: note", "1) Punkt", "#tag @name {a} a=b a+b"]
 
 
 def part_woertlich():
@@ -256,7 +257,6 @@ def part_woertlich():
     norm = lambda x: re.sub(r"\s+", " ", x).strip()  # noqa: E731
     bad = []
     for c in WOERTLICH:
-        url = "http" in c
         # Faden allein (sechster, nur in der vollen Fassung) und Gedanke am Anfang und am Ende mit dem Text, Rest ueber der Grenze
         faeden = ["f1", "f2", "f3", "f4", "f5", c]
         gedanke = c + " " + words(60) + " " + c
@@ -264,7 +264,7 @@ def part_woertlich():
         t_ = body_text(d["id"])
         want = norm("Vollständige Fassung der gekürzten Angaben Offene Fäden " + " ".join(faeden) + " Letzter Gedanke " + gedanke)
         got = norm(t_)
-        if (got.replace(" ", "") != want.replace(" ", "")) if url else (got != want):
+        if got != want:
             bad.append((c, got[:200], want[:200]))
         txt = inhalt(d["id"])
         pr = memory.parse_nap_text(txt)
@@ -277,9 +277,18 @@ def part_woertlich():
         nums_ = memory._nap_num(-0.2, "de", True)
         want = norm("Vollständige Fassung der gekürzten Angaben Momente " + " ".join(f"({memory._nap_num(0.5, 'de', True)}) m{i}" for i in range(5))
                     + f" ({nums_}) " + c)
-        if (got.replace(" ", "") != want.replace(" ", "")) if url else (got != want):
+        if got != want:
             bad.append((c, "Moment", got[:200], want[:200]))
     ok(f"volle Fassung woertlich ({len(WOERTLICH)} Faelle: Faden, Gedanke, Moment; Klartext gleich Original)", not bad, bad[:3])
+    # Zweiter Pruefer: %%..%% (Obsidian-Kommentar) paart sich ueber Faeden hinweg nicht und nicht zwischen details und voller Fassung
+    fd = ["for %%i in (*.txt) do echo", "f2", "f3", "f4", "f5", "LIKE 'a%%' f6"]
+    st, d = nap(A, {"stimmung": "x", "gedanke": "y", "faeden": fd})
+    ok("%%-Faeden ueber mehrere Felder: Klartext exakt der Originaltext", norm(body_text(d["id"])) == norm(
+        "Vollständige Fassung der gekürzten Angaben Offene Fäden " + " ".join(fd)), body_text(d["id"])[:200])
+    st, d = nap(A, {"stimmung": "x", "gedanke": "a %%b " + words(60) + " c%% d", "details": "vorher %%x nachher"})
+    got = norm(body_text(d["id"]))
+    ok("%% in details und in der vollen Fassung zugleich: nichts paart sich ueber die Grenze", "vorher %%x nachher" in got
+       and "a %%b wort000" in got and "c%% d" in got, got[:300])
     # Stimmung und Ort: ebenfalls woertlich
     st, d = nap(A, {"stimmung": "---" + "x" * 45, "gedanke": "y", "ort": "# " + words(30)})
     got = norm(body_text(d["id"]))
