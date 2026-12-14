@@ -1461,7 +1461,7 @@
    },
    {
     "name": "nap",
-    "description": "Nickerchen: den eigenen Zustand als Schnappschuss im Gedächtnis ablegen (Art „Schnappschuss“) – bei der Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten. Das Lesezeichen bleibt kurz (stimmung 40, gedanke 240, ort 100, bis 5 Fäden je 130, bis 5 Momente je 160 Zeichen, insgesamt 1 200 Zeichen/10 Zeilen); Einzelheiten gehören nach details (Markdown, Seiteninhalt der Zeile). Zu Langes wird nicht abgelehnt: Das Lesezeichen kürzt es mit „…“, der volle Text steht im Seiteninhalt, und die Antwort nennt die gekürzten Felder (gekuerzt) – beim nächsten Mal kürzer fassen.",
+    "description": "Nickerchen: den eigenen Zustand als Schnappschuss im Gedächtnis ablegen (Art „Schnappschuss“) – bei der Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten. Das Lesezeichen bleibt kurz (stimmung 40, gedanke 240, ort 100, bis 5 Fäden je 130, bis 5 Momente je 160 Zeichen, insgesamt 1 200 Zeichen/10 Zeilen); Zu Langes lehnt der Server nicht ab: Er kürzt es im Lesezeichen mit „…“ und legt die volle Fassung der gekürzten Felder selbst in den Seiteninhalt (nichts doppelt schreiben); die Antwort nennt die gekürzten Felder (gekuerzt) – beim nächsten Mal kürzer fassen. details ist nur für zusätzlichen Kontext (Markdown, Seiteninhalt der Zeile).",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1487,7 +1487,7 @@
       },
       "faeden": {
        "type": "array",
-       "description": "Offene Fäden, je eine Zeile (im Lesezeichen höchstens 5, je 130 Zeichen; mehr und Längeres steht in details)",
+       "description": "Offene Fäden, je eine Zeile (im Lesezeichen höchstens 5, je 130 Zeichen; Weiteres und Längeres kürzt der Server, die volle Fassung legt er selbst in den Seiteninhalt)",
        "items": {
         "type": "string"
        }
@@ -1532,7 +1532,7 @@
       },
       "details": {
        "type": "string",
-       "description": "Voller Kontext der Runde als Markdown (Seiteninhalt des Schnappschusses, höchstens 50 000 Zeichen); wake zeigt nur einen Hinweis darauf"
+       "description": "Zusätzlicher Kontext der Runde als Markdown (Seiteninhalt des Schnappschusses, höchstens 50 000 Zeichen); gekürzte Felder hier nicht wiederholen, der Server hängt sie selbst an; wake zeigt nur einen Hinweis darauf"
       }
      },
      "required": [
@@ -1781,7 +1781,7 @@
    }
   ],
   "only": {
-   "sha256": "f8794cc7d209d09140f4edda9cd6d8b336b93e1a453384bd08729c004f04df92",
+   "sha256": "a4ecb712254168f34e5df450f6412d219ff88fea7d01548bb8d617beebbd6696",
    "names": [
     "recall",
     "remember",
@@ -1796,7 +1796,7 @@
    ]
   },
   "full": {
-   "sha256": "309a949ed6f015f3c7bfdc47e489218964a7fa73a42970d1892e634a31ae603a",
+   "sha256": "a802d6935aa16d2cc738790596dff32148e821993ad2273e75648d70fad074a2",
    "names": [
     "search_pages",
     "get_page",
