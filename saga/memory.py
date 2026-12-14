@@ -2595,6 +2595,24 @@ def nap_fit(f, lang):
     return g, [k for k in NAP_ORDER if k in cut]
 
 
+_MD_ESC = re.compile(r"([\\`*_{}\[\]()#+\-.!|~=<>$])")        # Zeichen, die md2blocks mit Rueckstrich als Text liest (Gruppe "esc")
+_MD_URL = re.compile(r"(?<![\w/\"'=])https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?\"']")   # wie "bare" in md2blocks._INLINE
+
+
+def _md_lit(s):
+    """Feldtext so maskieren, dass der Markdown-Leser (md2blocks) ihn woertlich als Text liest: jedes Zeichen aus der Escape-
+    Gruppe des Lesers bekommt einen Rueckstrich (---, ```, #, >, -, 1., *, _, [..](..), <b>, \\, | ...). Freie Adressen
+    (http/https) setzt der Leser sonst trotzdem zum Verweis und nimmt dabei Rueckstriche mit (auch den vor dem naechsten
+    maskierten Zeichen): sie stehen darum als <Adresse> (Auto-Verweis), ohne Rueckstriche."""
+    out, pos = [], 0
+    for m in _MD_URL.finditer(s):
+        out.append(_MD_ESC.sub(r"\\\1", s[pos:m.start()]))
+        out.append("<" + m.group(0) + ">")
+        pos = m.end()
+    out.append(_MD_ESC.sub(r"\\\1", s[pos:]))
+    return "".join(out)
+
+
 def nap_details_md(f, gekuerzt, lang):
     """Seiteninhalt der Schnappschuss-Zeile: details (wie angegeben) und, wenn etwas gekuerzt wurde, die volle Fassung der
     betroffenen Felder unter einer eigenen Ueberschrift. None, wenn es nichts zu schreiben gibt. Hoechstens api_v1.MD_MAX (sonst
@@ -2605,18 +2623,18 @@ def nap_details_md(f, gekuerzt, lang):
             sec = ["## " + t("Vollständige Fassung der gekürzten Angaben")]
             for k in gekuerzt:
                 if k == "stimmung":
-                    sec += ["### " + t("Stimmung"), f["stimmung"]]
+                    sec += ["### " + t("Stimmung"), _md_lit(f["stimmung"])]
                 elif k == "ort":
-                    sec += ["### " + t("Ort"), f["ort"]]
+                    sec += ["### " + t("Ort"), _md_lit(f["ort"])]
                 elif k == "gedanke":
-                    sec += ["### " + t("Letzter Gedanke"), f["gedanke"]]
+                    sec += ["### " + t("Letzter Gedanke"), _md_lit(f["gedanke"])]
                 elif k == "faeden":
-                    sec += ["### " + t("Offene Fäden"), "\n".join("- " + x for x in f["faeden"])]
+                    sec += ["### " + t("Offene Fäden"), "\n".join("- " + _md_lit(x).replace("\n", "\n  ") for x in f["faeden"])]
                 else:
                     ln = []
                     for m in f["momente"]:
                         nums_ = _nap_num(m["valenz"], lang, True) + (" · " + _nap_num(m["erregung"], lang) if m.get("erregung") is not None else "")
-                        ln.append(f"- ({nums_}) {m['text']}")
+                        ln.append(f"- ({nums_}) " + _md_lit(m["text"]).replace("\n", "\n  "))
                     sec += ["### " + t("Momente"), "\n".join(ln)]
         parts.append("\n\n".join(sec))
     md = "\n\n".join(parts)

@@ -226,6 +226,62 @@ def part_gekuerzt():
     return dbid
 
 
+def body_text(nid):
+    """Seiteninhalt der Zeile als Klartext wie bei Suche und Vorschau (notes.blocks_text ueber die gespeicherten Blocks)."""
+    from saga import notes
+    body = pg("SELECT body FROM note WHERE id=?", (nid,))[0][0]
+    return notes.blocks_text(json.loads(body).get("blocks", []))
+
+
+WOERTLICH = ["---", "```python gedanke", "# Titel", "> Zitat", "- Punkt", "1. Punkt", "*x*", "_x_", "[a](https://example.org)", "<b>x</b>",
+             "C:\\pfad\\datei \\n \\*", "|a|b|", "Emoji 😀 Tag", "สวัสดีครับ ใช่ไหม", "a & b &amp; &lt;i&gt;", "$$x$$ und $y$",
+             "~~~ x ~~~", "*** ___", "[[Wiki]] ![bild](x.png) [^1]", "::: note", "1) Punkt", "#tag @name {a} a=b a+b"]
+
+
+def part_woertlich():
+    """Befund 2 (Pruefer): die volle Fassung der gekuerzten Felder steht WOERTLICH im Seiteninhalt - im gespeicherten Seiteninhalt
+    (Blocks), als Klartext gelesen wie bei Suche und Vorschau, steht genau der Originaltext (kein Markdown-Effekt). details bleibt
+    absichtlich Markdown, das Lesezeichen Klartext."""
+    bind(A, "Erinnerungen (woertlich)")
+    norm = lambda x: re.sub(r"\s+", " ", x).strip()  # noqa: E731
+    bad = []
+    for c in WOERTLICH:
+        url = "http" in c
+        # Faden allein (sechster, nur in der vollen Fassung) und Gedanke am Anfang und am Ende mit dem Text, Rest ueber der Grenze
+        faeden = ["f1", "f2", "f3", "f4", "f5", c]
+        gedanke = c + " " + words(60) + " " + c
+        st, d = nap(A, {"stimmung": "x", "gedanke": gedanke, "faeden": faeden})
+        t_ = body_text(d["id"])
+        want = norm("Vollständige Fassung der gekürzten Angaben Offene Fäden " + " ".join(faeden) + " Letzter Gedanke " + gedanke)
+        got = norm(t_)
+        if (got.replace(" ", "") != want.replace(" ", "")) if url else (got != want):
+            bad.append((c, got[:200], want[:200]))
+        txt = inhalt(d["id"])
+        pr = memory.parse_nap_text(txt)
+        if "\\" in txt.replace(c, "") or not pr["gedanke"].startswith(c[:6]):      # Lesezeichen bleibt Klartext (ohne Masken)
+            bad.append((c, "Lesezeichen", txt[:200]))
+        # Moment allein (sechster, nur in der vollen Fassung)
+        mo = [{"text": f"m{i}", "valenz": 0.5} for i in range(5)] + [{"text": c, "valenz": -0.2}]
+        st, d = nap(A, {"stimmung": "x", "gedanke": "y", "momente": mo})
+        got = norm(body_text(d["id"]))
+        nums_ = memory._nap_num(-0.2, "de", True)
+        want = norm("Vollständige Fassung der gekürzten Angaben Momente " + " ".join(f"({memory._nap_num(0.5, 'de', True)}) m{i}" for i in range(5))
+                    + f" ({nums_}) " + c)
+        if (got.replace(" ", "") != want.replace(" ", "")) if url else (got != want):
+            bad.append((c, "Moment", got[:200], want[:200]))
+    ok(f"volle Fassung woertlich ({len(WOERTLICH)} Faelle: Faden, Gedanke, Moment; Klartext gleich Original)", not bad, bad[:3])
+    # Stimmung und Ort: ebenfalls woertlich
+    st, d = nap(A, {"stimmung": "---" + "x" * 45, "gedanke": "y", "ort": "# " + words(30)})
+    got = norm(body_text(d["id"]))
+    ok("Stimmung und Ort woertlich", d.get("gekuerzt") == ["stimmung", "ort"] and "---" + "x" * 45 in got and "# wort000" in got, (d, got[:200]))
+    # details bleibt Markdown (Ueberschrift als Block), die volle Fassung danach als Text
+    st, d = nap(A, {"stimmung": "x", "gedanke": words(60), "details": "# Titel\n\n*fett* und [a](https://example.org)"})
+    blocks = json.loads(pg("SELECT body FROM note WHERE id=?", (d["id"],))[0][0])["blocks"]
+    ok("details bleibt Markdown (Ueberschrift, Formatierung, Verweis)", blocks[0]["type"] == "header" and "<i>fett</i>" in blocks[1]["data"]["text"]
+       and 'href="https://example.org"' in blocks[1]["data"]["text"], blocks[:2])
+    ok("volle Fassung im selben Seiteninhalt woertlich", words(60) in body_text(d["id"]))
+
+
 S = {}
 
 
@@ -389,7 +445,7 @@ def main():
             auth.create_user(u, "Gn-Pass-12345", u)
         score_.set_user_lang(A, "de")
         score_.set_user_lang(B, "de")
-        parts = [part_gleich] if os.environ.get("NAP_GLEICH_WRITE") else [part_gekuerzt, part_sprachen, part_verdichten, part_zweites_konto, part_wake, part_gleich]
+        parts = [part_gleich] if os.environ.get("NAP_GLEICH_WRITE") else [part_gekuerzt, part_woertlich, part_sprachen, part_verdichten, part_zweites_konto, part_wake, part_gleich]
         for p in parts:
             try:
                 p()
