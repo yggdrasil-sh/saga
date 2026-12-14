@@ -218,8 +218,10 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     const kmin = await p.evaluate((K) => { const sh = document.querySelector('.rg-sheet'), e = sh.querySelector('.rg-sheet-k'), old = e.textContent;
       sh.style.flex = '0 0 auto'; sh.style.width = getComputedStyle(sh).minWidth;      // nur im Test: Blatt auf die Mindestbreite zwingen
       e.textContent = 'X'; const h1 = e.getBoundingClientRect().height;
-      const r = K.map((k) => { e.textContent = k; const h = e.getBoundingClientRect().height; return [k, h <= h1 + 1 && e.scrollWidth <= e.clientWidth - 6, e.scrollWidth, e.clientWidth]; });
-      const w = Math.round(sh.getBoundingClientRect().width); e.textContent = old; sh.removeAttribute('style'); return { w, r }; }, KICK);
+      const r = K.map((k) => { e.textContent = k; const h = e.getBoundingClientRect().height, rg = document.createRange(); rg.selectNodeContents(e);
+        const tw = rg.getBoundingClientRect().width;                                     // Breite des Textes selbst (scrollWidth ist hier nie kleiner als die Box)
+        return [k, h <= h1 + 1 && e.scrollWidth <= e.clientWidth + 0.5 && tw <= e.clientWidth - 6, Math.round(tw), e.clientWidth]; });
+      const w = Math.round(sh.offsetWidth); e.textContent = old; sh.removeAttribute('style'); return { w, r }; }, KICK);
     ok('Blatt bei Mindestbreite (' + kmin.w + ' px): "Zuletzt geöffnet" passt in allen 5 Sprachen mit Reserve', kmin.r.every((k) => k[1]), kmin);
     await p.keyboard.press('Shift'); await p.focus('.rg-note input');
     const ring = await p.evaluate((CS) => { const C = eval(CS), i = document.querySelector('.rg-note input'), n = i.closest('.rg-note');   // eslint-disable-line no-eval
