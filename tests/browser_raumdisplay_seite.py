@@ -325,7 +325,7 @@ def seite(pg, did, l_ein, l_fam):
     ok("Freigaben: Home-Assistant-Eintraege mit Bearbeiten und Entfernen",
        pg.locator(".rds-ha").count() == 3 and pg.locator(".rds-ha").first.get_by_role("button", name="Bearbeiten").count() == 1
        and pg.locator(".rds-ha").first.get_by_role("button", name="Entfernen").count() == 1)
-    ok("Home Assistant: neue Geraete duerfen zuerst nichts (Hinweis)", "Neue Geräte dürfen zuerst nichts" in pg.locator(".rds-panel-tab:not([hidden])").inner_text())
+    ok("Home Assistant: Hinweis nur freigegebene Geraete, Fenster/Tore/Tueren zuerst nichts", "Ein Display sieht nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts." in pg.locator(".rds-panel-tab:not([hidden])").inner_text())
     ok("kein Speicherbalken ohne Aenderung", pg.locator(".rds-bar").is_hidden())
     # Liste ausschalten -> Balken, Verwerfen, nochmal, Speichern
     sch = pg.locator(f"#rds-f-{did}-listen-{l_fam}")

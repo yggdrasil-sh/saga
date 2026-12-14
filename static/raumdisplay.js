@@ -333,7 +333,7 @@
         if (!work.anzeigen.length) el0.appendChild(el('p', 'rds-cd', T('Noch nichts freigegeben.')));
         haItems(el0, work.anzeigen, false, ha.grenzen.anzeigen);
       }
-      var f = el('div', 'sp-card-f'), fh = el('span', 'sp-card-fh', T('Neue Geräte dürfen zuerst nichts. Du hakst an, was erlaubt ist.'));
+      var f = el('div', 'sp-card-f'), fh = el('span', 'sp-card-fh', T('Ein Display sieht nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.'));
       f.appendChild(fh);
       var addA = haAdd(el0, work.aktionen, true, ha.grenzen.aktionen);
       if (!istEcho) anz = haAdd(el0, work.anzeigen, false, ha.grenzen.anzeigen);
