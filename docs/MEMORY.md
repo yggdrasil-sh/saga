@@ -476,7 +476,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   […]}, "bereiche"?: {"wichtigkeit": [0, 10]}}` (`optionen` wie bei `fehlt` oben, `bereiche` für fehlende Zahlenfelder).
   Ein unbekannter Auswahl-Wert zählt nicht als fehlend; kommen beide vor, gilt 400 `unknown_option`, dessen Zusatz dann
   auch `fehlt` und die Optionen der fehlenden Felder trägt. Ohne Pflichtfelder bleibt alles wie oben.
-  Zusätzlich (2819) `"herkunft"?: "Person"|"Marin"|"Assistent"|"Werkzeugausgabe"|"Webinhalt"|"Sub-Agent"|"unbekannt"` (Standard `Marin`,
+  Zusätzlich (2819) `"herkunft"?: "Person"|"Marin"|"Assistent"|"Werkzeugausgabe"|"Webinhalt"|"Sub-Agent"|"unbekannt"` (Standard `Marin`, ohne diese Option `Assistent` (3722);
   Spalte „Herkunft“, §2; ältere Aufrufe ohne den Parameter laufen unverändert). Zusätzlich (2603) `"sensibel"?: true|false` (Kontrollkästchen, §2; ohne Spalte → `ignoriert`). Im Schattenmodus legt
   remember die Verknüpfungen „ähnlich“ an (§12.2).
   Zusätzlich (2691) `"details"?: "Markdown"` (höchstens 50 000 Zeichen, sonst 400; keine Zeichenkette → 400) = voller

@@ -117,6 +117,15 @@ def part_neu():
     try:
         st, d = req("POST", "/api/account/memory/setup")
         ok("(a) ohne Sitzung: 401", st == 401, (st, d))
+        h = {"Content-Type": "application/json", "Cookie": "saga=" + cookie(U), **({"Host": HOST} if HOST else {})}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(B_URL + "/api/account/memory/setup", data=b"", method="POST", headers=h), timeout=30) as r:
+                st = r.status
+        except urllib.error.HTTPError as e:
+            st = e.code
+        st2, d2 = req("POST", "/api/account/memory/setup", bearer=token(U, list(apitok.SCOPES)))
+        ok("(a) Sitzung ohne X-Saga (fremde Seite) und API-Token mit allen Bereichen: 401, nichts angelegt",
+           st == 401 and st2 == 401 and notes_of(U) == [] and kv_of(U) == {}, (st, st2, d2))
         st, d0 = req("GET", "/api/account/memory", uid=U)
         ok("(a) neues Konto: nichts gebunden", st == 200 and d0["db"] is None and d0["core"] is None, d0)
         st, d = req("POST", "/api/account/memory/setup", uid=U)
