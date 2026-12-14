@@ -132,7 +132,7 @@ a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);c
   box-shadow:0 10px 22px var(--rg-shade);transform:rotate(3deg)}
 .rg-photo img{display:block;width:100%;aspect-ratio:160/112;object-fit:cover}
 .rg-photo figcaption{margin-top:8px;font-family:var(--rg-serif);font-style:italic;font-weight:400;font-size:var(--fs-sm)}
-.rg-note{position:relative;flex:0 1 230px;min-width:200px;padding:20px 16px 14px;border-radius:2px;background:var(--rg-note);color:var(--rg-paper-fg);
+.rg-note{position:relative;flex:0 1 230px;min-width:200px;padding:20px 16px 14px;border-radius:2px;background:var(--rg-note);color:var(--rg-paper-fg);color-scheme:light;
   box-shadow:0 10px 22px var(--rg-shade);transform:rotate(-1.2deg)}
 .rg-pin{position:absolute;top:-7px;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--rg-pin);box-shadow:0 2px 4px var(--rg-shade)}
 .rg-note-h{margin:0 0 6px;font-family:var(--rg-serif);font-size:var(--fs-md);font-weight:600;color:var(--rg-paper-fg)}
