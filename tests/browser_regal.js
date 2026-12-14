@@ -13,7 +13,9 @@
 // (tools/testumgebung/innen.sh). Env: SAGA_BASE, PY (python), SHOTS=/ordner (Bilder), IMMICH_PORT (Standard 18283 = IMMICH_URL).
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { execFileSync } = require('child_process');
-const http = require('http'), zlib = require('zlib'), path = require('path');
+const http = require('http'), zlib = require('zlib'), path = require('path'), fs = require('fs');
+const I18N = path.join(__dirname, '..', 'saga', 'i18n');
+const KICK = ['de', 'en', 'es', 'ru', 'th'].map((l) => JSON.parse(fs.readFileSync(path.join(I18N, l + '.json'), 'utf8'))['Zuletzt geöffnet'] || 'Zuletzt geöffnet');
 const E = process.env, BASE = E.SAGA_BASE || 'http://127.0.0.1:8099', PY = E.PY || 'python', HERE = __dirname;
 const IMMICH_PORT = +(E.IMMICH_PORT || 18283), KEY = 'TestKey_rg3683';
 const R = [];
@@ -67,6 +69,12 @@ async function login(br, u, pw, opts) {
   opts = opts || {};
   const ctx = await br.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, locale: 'de-DE', timezoneId: 'Europe/Berlin',
     reducedMotion: opts.reduced ? 'reduce' : 'no-preference', isMobile: !!opts.mobile, hasTouch: !!opts.mobile });
+  await ctx.addInitScript(() => {      // Lage von "Auf dem Tisch" ab DOMContentLoaded mitschreiben (Sprung beim Laden); #h=NN stellt die Stunde
+    const m = /[#&]h=(\d+)/.exec(location.hash); if (m) { const h = +m[1]; Date.prototype.getHours = function () { return h; }; }
+    document.addEventListener('DOMContentLoaded', () => { const t0 = performance.now(), v = window.__jump = [];
+      (function tick() { const e = document.getElementById('rg-tisch'); if (e && e.getClientRects().length) v.push(Math.round(e.getBoundingClientRect().top + scrollY));
+        if (performance.now() - t0 < 4000) requestAnimationFrame(tick); })(); });
+  });
   if (opts.theme) await ctx.addInitScript((t) => { try { localStorage.setItem('hk-theme', t); } catch (e) { /* egal */ } }, opts.theme);
   if (opts.recent) await ctx.addInitScript((ids) => { try { if (!localStorage.getItem('hk-pg-recent')) localStorage.setItem('hk-pg-recent', JSON.stringify(ids)); } catch (e) { /* egal */ } }, opts.recent);
   await ctx.route(/https:\/\/[a-z]+\.example\.org\//, (r) => r.fulfill({ contentType: 'text/html', body: '<title>extern</title>ok' }));
@@ -161,8 +169,11 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     const rows = await p.evaluate(() => { const t = (e) => Math.round(e.getBoundingClientRect().top); const s = [...document.querySelectorAll('#rg-shelf .rg-slot')];
       const r = (q) => document.querySelector(q).getBoundingClientRect(), add = r('#rg-shelf .rg-add'), lp = r('.rg-lamp');
       return { books: new Set(s.map(t)).size, end: t(document.querySelector('#rg-shelf .rg-end')), first: s.length ? t(s[0]) : null, endW: Math.round(r('#rg-shelf .rg-end').width),
-        lamp: getComputedStyle(document.querySelector('.rg-lamp')).display, overlap: lp.width > 0 && lp.left < add.right }; });
+        lamp: getComputedStyle(document.querySelector('.rg-lamp')).display, overlap: lp.width > 0 && lp.left < add.right,
+        glow: (() => { const g = getComputedStyle(document.querySelector('.rg-lamp'), '::before'), sh = r('#rg-shelf'), w = parseFloat(g.width), c = lp.left + lp.width / 2;
+          return { inside: c - w / 2 >= sh.left - 0.5 && c + w / 2 <= sh.right + 0.5, w }; })(), shadow: getComputedStyle(document.getElementById('rg-shelf')).boxShadow }; });
     ok('Breit: ein Boden, "+" und Lampe stehen mit darauf (ohne Ueberlappung)', rows.books === 1 && rows.end === rows.first && rows.lamp !== 'none' && !rows.overlap, rows);
+    ok('Lampenschein bleibt im Regal (keine harte Kante am Spaltenrand), kein Kasten um das Regal', rows.glow.inside && rows.shadow === 'none', rows);
     ok('Jedes Buch ein echter Link (neuer Tab) mit Ziffer 1-9', B.every((b, i) => /^https?:\/\//.test(b.href) && b.target === '_blank' && b.keys === String(i + 1)), B);
     const PAL = /\brg-c-(gray|brown|orange|yellow|green|blue|purple|pink|red)\b/;
     ok('Farbe aus den neun Palettenfarben', B.every((b) => PAL.test(b.cls)), B.map((b) => b.cls));
@@ -173,13 +184,19 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     const top = await p.evaluate(() => ({ say: document.getElementById('rg-say').textContent,
       greetFont: getComputedStyle(document.getElementById('hz-greet')).fontFamily,
       pane: document.getElementById('rg-win-pane').className, imgs: [...document.querySelectorAll('#rg-win-pane img')].map((i) => i.getAttribute('src').replace(/^.*\//, '')),
-      cap: document.getElementById('rg-win-cap').hidden ? null : document.getElementById('rg-win-cap').textContent, hour: new Date().getHours() }));
+      cap: document.getElementById('rg-win-cap').classList.contains('is-off') ? null : document.getElementById('rg-win-cap').textContent, hour: new Date().getHours(),
+      cat: (() => { const c = document.querySelector('#rg-win-pane img.rg-win-cat'), pn = document.getElementById('rg-win-pane'); if (!c) return null;
+        const r = c.getBoundingClientRect(), q = pn.getBoundingClientRect(), b = parseFloat(getComputedStyle(pn).borderBottomWidth);
+        return { w: c.naturalWidth, onSill: Math.abs(r.bottom - (q.bottom - b)) <= 1, right: r.left > q.left + q.width / 2, z: getComputedStyle(c).zIndex }; })(),
+      view: Math.round(document.getElementById('hz-view').getBoundingClientRect().bottom), win: Math.round(document.getElementById('rg-win-pane').getBoundingClientRect().top) }));
     const tod = top.hour >= 7 && top.hour < 17 ? 'tag' : (top.hour >= 17 && top.hour < 21) || (top.hour >= 5 && top.hour < 7) ? 'abend' : 'nacht';
     ok('Begruessung in Serifenschrift (Fraunces)', /Fraunces/.test(top.greetFont), top.greetFont);
     ok('Satz: Wetter, gestoerter Dienst, Aufgaben', top.say.indexOf('Draußen: Regen bei 4 °C.') >= 0 && top.say.indexOf('Nur Archiv antwortet gerade nicht.') >= 0
       && top.say.indexOf('2 Aufgaben warten heute auf dich.') >= 0, top.say);
     ok('Fenster: Tageszeit nach der Uhr (' + tod + ') und Regen', top.pane === 'rg-win-pane is-' + tod && top.imgs[0] === 'fenster-' + tod + '.svg'
       && top.imgs.includes('wetter-regen.svg') && top.imgs.includes('wetter-wolken.svg') && !top.imgs.includes('wetter-sonne.svg'), top);
+    ok('Fenster: Katze sitzt rechts auf dem Sims (eigene Zeichnung)', !!top.cat && top.cat.w > 0 && top.cat.onSill && top.cat.right && top.imgs.includes('katze.svg'), top.cat);
+    ok('Umschalter beruehrt das Fenster nicht (Abstand >= 8 px)', top.win - top.view >= 8, { view: top.view, win: top.win });
     ok('Fenster: Ort, Temperatur, Wetter und Quelle', !!top.cap && top.cap.indexOf('Teststadt · 4 °C · Regen') === 0 && /Open-Meteo/.test(top.cap), top.cap);
     ok('Wetter vom Server geholt (Attrappe)', WX.hits >= 1, WX);
     await until(() => p.evaluate(() => { const i = document.querySelector('.rg-photo img'); return !!i && i.complete && i.naturalWidth > 0; }), 6000);
@@ -187,12 +204,26 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
       note: [...document.querySelectorAll('.rg-note li')].map((l) => l.textContent), head: (document.querySelector('.rg-note h3') || {}).textContent,
       photo: (() => { const f = document.querySelector('.rg-photo'); return f ? { cap: f.querySelector('figcaption').textContent, alt: f.querySelector('img').alt, w: f.querySelector('img').naturalWidth } : null; })() }));
     ok('Tisch: zuletzt geoeffnete Seiten als Blaetter (Reihenfolge)', tisch.sheets.length === 2 && tisch.sheets[0][0] === 'Einkaufsliste' && tisch.sheets[1][1] === '/notes#' + pg1, tisch.sheets);
-    ok('Zettel "Heute fällig": ueberfaellig + heute, nicht spaeter', tisch.head === 'Heute fällig' && tisch.note.length === 2 && tisch.note.some((t) => t === 'Überfällig:Blumen giessen')
+    ok('Zettel "Heute fällig": ueberfaellig + heute, nicht spaeter', tisch.head === 'Heute fällig' && tisch.note.length === 2 && tisch.note.some((t) => t === 'Überfällig: Blumen giessen')
       && tisch.note.some((t) => t === 'Paket abholen') && !tisch.note.some((t) => /Fenster/.test(t)), tisch.note);
+    const flow = await p.evaluate(() => { const o = document.querySelector('.rg-note .rg-over'); if (!o) return null; const t = o.parentNode.querySelector('.rg-note-t');
+      const a = o.getBoundingClientRect(), b = t.getClientRects()[0]; return { same: Math.abs(a.bottom - b.bottom) <= 3 && b.left > a.right - 1, disp: getComputedStyle(o.parentNode).display }; });
+    ok('Zettel: "Überfällig:" und Text als ein Fliesstext (eine Zeile beginnt mit beidem)', !!flow && flow.same && flow.disp === 'inline', flow);
+    const kick = await p.evaluate((K) => { const e = document.querySelector('.rg-sheet .rg-sheet-k'), old = e.textContent;
+      const r = K.map((k) => { e.textContent = k; return [k, e.scrollWidth <= e.clientWidth + 0.5, e.scrollWidth, e.clientWidth]; }); e.textContent = old; return r; }, KICK);
+    ok('Blatt: "Zuletzt geöffnet" einzeilig in de, en, es, ru, th', kick.every((k) => k[1]), kick);
+    await p.keyboard.press('Shift'); await p.focus('.rg-note input');
+    const ring = await p.evaluate((CS) => { const C = eval(CS), i = document.querySelector('.rg-note input'), n = i.closest('.rg-note');   // eslint-disable-line no-eval
+      return { fv: i.matches(':focus-visible'), style: getComputedStyle(i).outlineStyle, c: C(getComputedStyle(i).outlineColor, getComputedStyle(n).backgroundColor) }; }, CONTRAST);
+    ok('Zettel: Fokusring sichtbar, Kontrast zum Papier >= 3:1 (dunkel)', ring.fv && ring.style !== 'none' && ring.c >= 3, ring);
+    await p.evaluate(() => document.activeElement.blur());
     ok('Foto "Heute vor einem Jahr" aus Immich', !!tisch.photo && tisch.photo.cap === 'Heute vor einem Jahr' && tisch.photo.w > 0 && !!tisch.photo.alt, tisch.photo);
     const y = new Date(); y.setFullYear(y.getFullYear() - 1);
     const ys = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
-    ok('Immich: Suche nach genau dem Tag vor einem Jahr', IM.seen.some((b) => String(b.takenAfter).indexOf(ys) === 0 && b.type === 'IMAGE'), IM.seen);
+    const mid = await p.evaluate(() => { const t = new Date(); return new Date(t.getFullYear() - 1, t.getMonth(), t.getDate()).toISOString(); });
+    ok('Immich: Suche nach genau dem Tag vor einem Jahr (' + ys + ', Tagesgrenzen in der Zeit des Browsers)', IM.seen.some((b) => b.takenAfter === mid && b.type === 'IMAGE'
+      && Date.parse(b.takenBefore) - Date.parse(b.takenAfter) === 86400000), { mid, seen: IM.seen });
+    ok('Immich: Zeitverschiebung ausserhalb des Bereichs -> 400', (await api(p, 'GET', '/api/immich/year-ago?day=2026-12-14&tzo=5000')).s === 400);
     await shot(p, '3683-dunkel');
 
     // Abhaken auf dem Zettel wie in der Aufgabenliste
@@ -245,6 +276,14 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     const pers = await n2.p.evaluate(() => ({ regal: document.body.classList.contains('hz-regal'), pressed: document.querySelector('#hz-view [data-view="regal"]').getAttribute('aria-pressed'),
       books: document.querySelectorAll('#rg-shelf a.rg-book').length, cls: [...document.querySelectorAll('#rg-shelf a.rg-book')].map((a) => (a.className.match(/rg-c-\w+/) || [''])[0]) }));
     ok('Wahl bleibt nach neuer Anmeldung (Regal)', pers.regal && pers.pressed === 'true' && pers.books === 6, pers);
+    await n2.p.waitForTimeout(2600);
+    const jump = await n2.p.evaluate(() => { const v = window.__jump || []; return { n: v.length, min: Math.min(...v), max: Math.max(...v), say: document.getElementById('rg-say').textContent }; });
+    ok('Kein Sprung beim Laden: "Auf dem Tisch" bleibt stehen, bis Satz und Wetter da sind', jump.n > 10 && jump.max - jump.min <= 2 && /Draußen/.test(jump.say), jump);
+    for (const h of [19, 2]) {
+      await n2.p.goto(BASE + '/dashboard#h=' + h); await n2.p.reload(); await n2.p.waitForTimeout(900);
+      const w = await n2.p.evaluate(() => ({ pane: document.getElementById('rg-win-pane').className, cat: !!document.querySelector('#rg-win-pane img.rg-win-cat') }));
+      ok('Katze auch ' + (h === 2 ? 'nachts' : 'abends'), w.cat && w.pane === 'rg-win-pane is-' + (h === 2 ? 'nacht' : 'abend'), w);
+    }
     ok('Farben stabil je Dienst', pers.cls.join() === B.map((b) => (b.cls.match(/rg-c-\w+/) || [''])[0]).join(), { pers: pers.cls });
     const html = await n2.p.evaluate(async () => (await fetch('/dashboard')).text());
     ok('Klasse hz-regal schon im ersten HTML (kein Umspringen)', /<body class="[^"]*\bhz-regal\b/.test(html));
@@ -318,11 +357,11 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     await api(L.p, 'PUT', '/api/account/today', { view: 'regal' });
     await L.p.goto(BASE + '/dashboard'); await L.p.waitForTimeout(2200);
     const em = await L.p.evaluate(() => ({ books: document.querySelectorAll('#rg-shelf a.rg-book').length, empty: (document.querySelector('#rg-regal .rg-empty') || {}).textContent, emptyIn: !!document.querySelector('#rg-shelf .rg-empty'),
-      add: !!document.querySelector('#rg-shelf .rg-add'), cap: document.getElementById('rg-win-cap').hidden, imgs: document.querySelectorAll('#rg-win-pane img').length,
+      add: !!document.querySelector('#rg-shelf .rg-add'), cap: document.getElementById('rg-win-cap').classList.contains('is-off'), imgs: document.querySelectorAll('#rg-win-pane img').length,
       note: (document.querySelector('.rg-note') || {}).textContent, sheet: !!document.querySelector('.rg-sheet.is-empty'), photo: !!document.querySelector('.rg-photo'),
       say: document.getElementById('rg-say').textContent }));
     ok('Leer: keine Buecher, Hinweis (vor dem Regal) und Platz "Lesezeichen dazustellen"', em.books === 0 && /Lesezeichen/.test(em.empty || '') && !em.emptyIn && em.add, em);
-    ok('Leer: Fenster nur mit Tageszeit (kein Wetter)', em.cap && em.imgs === 1, em);
+    ok('Leer: Fenster nur mit Tageszeit und Katze (kein Wetter)', em.cap && em.imgs === 2, em);
     ok('Leer: Zettel "Nichts Dringendes heute", leeres Blatt, kein Foto', /Nichts Dringendes heute/.test(em.note || '') && em.sheet && !em.photo, em);
     ok('Leer: Satz ohne Wetter und ohne Dienste', em.say === 'Heute wartet keine Aufgabe auf dich.', em.say);
     await shot(L.p, '3683-leer');

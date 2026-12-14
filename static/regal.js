@@ -161,13 +161,14 @@
       pane.className = 'rg-win-pane is-' + time;
       pane.appendChild(img('rg-win-sky', 'fenster-' + time));
       ls.forEach(function (l) { pane.appendChild(img('rg-win-wx rg-wx-' + l, 'wetter-' + l)); });
+      pane.appendChild(img('rg-win-cat', 'katze'));                  // die Katze sitzt zu jeder Tageszeit auf dem Sims
     }
     cap.textContent = '';
     if (ok) {
       cap.appendChild(el('span', 'rg-win-now', [wx.place, temp(wx), wmo(wx.code)].filter(Boolean).join(' · ')));
       cap.appendChild(el('span', 'rg-win-src', T('Wetterdaten: Open-Meteo.com') + (wx.stale ? ' · ' + T('Stand von vorhin') : '')));
     }
-    cap.hidden = !ok;
+    cap.classList.toggle('is-off', !ok); cap.setAttribute('aria-hidden', ok ? 'false' : 'true');   // Platz bleibt (kein Springen)
   }
   function weather() {
     if (Date.now() - wxAt < 30 * 60000) return;
@@ -220,8 +221,10 @@
           cb.disabled = true; H.complete(task);
         });
         lab.appendChild(cb);
-        if (task.overdue) lab.appendChild(el('span', 'rg-over', T('Überfällig') + ':'));
-        lab.appendChild(el('span', 'rg-note-t', task.text || ''));
+        var x = el('span', 'rg-note-x');
+        if (task.overdue) { x.appendChild(el('span', 'rg-over', T('Überfällig') + ':')); x.appendChild(document.createTextNode(' ')); }
+        x.appendChild(el('span', 'rg-note-t', task.text || ''));
+        lab.appendChild(x);
         li.appendChild(lab); ul.appendChild(li);
       });
       if (due.length) n.appendChild(ul);
@@ -242,7 +245,8 @@
     var day = isoDay(new Date());
     if (photoDay === day) return;
     photoDay = day;
-    HK.api('GET', '/api/immich/year-ago?day=' + day).then(function (d) {
+    var t = new Date(), tzo = new Date(t.getFullYear() - 1, t.getMonth(), t.getDate()).getTimezoneOffset();   // Tagesgrenzen in der Zeit des Browsers
+    HK.api('GET', '/api/immich/year-ago?day=' + day + '&tzo=' + tzo).then(function (d) {
       if (!d || d.state !== 'ok') { photo = d; return; }
       return fetch('/api/immich/thumb/' + encodeURIComponent(d.id), { credentials: 'same-origin', headers: { 'X-Saga': '1' } })
         .then(function (r) { return r.ok ? r.blob() : null; })

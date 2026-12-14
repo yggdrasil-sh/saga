@@ -253,11 +253,12 @@ async def api_immich_assets(request: Request):
 
 
 @router.get("/api/immich/year-ago")
-def api_immich_year_ago(request: Request, day: str = ""):
-    """3683 ("Heute" als Regal): ein Foto von heute vor einem Jahr (day = heutiges Datum der Person, JJJJ-MM-TT).
+def api_immich_year_ago(request: Request, day: str = "", tzo: int = 0):
+    """3683 ("Heute" als Regal): ein Foto von heute vor einem Jahr (day = heutiges Datum der Person, JJJJ-MM-TT;
+    tzo = Date.getTimezoneOffset() des Browsers fuer jenen Tag in Minuten, damit die Tagesgrenzen in seiner Zeit liegen).
     Ohne Verbindung still {state: none} (kein Fehler in der Konsole); keins da: {state: empty}; Immich gestoert: {state: error}.
     Nur Metadaten-Suche ueber die vorhandene Verbindung (takenAfter/takenBefore), das Bild holt der Client ueber /thumb."""
-    from datetime import date, timedelta
+    from datetime import date, datetime, timedelta
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
@@ -266,7 +267,7 @@ def api_immich_year_ago(request: Request, day: str = ""):
         d = date.fromisoformat(day) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or "") else None
     except ValueError:
         d = None
-    if d is None or d.year < 2:
+    if d is None or d.year < 2 or not -900 <= tzo <= 900:
         return _bad(t("ungültige Angabe"))
     conn = _immich_key(uid)
     if not conn:
@@ -275,8 +276,10 @@ def api_immich_year_ago(request: Request, day: str = ""):
         y = d.replace(year=d.year - 1)
     except ValueError:                                   # 29. Februar -> 28. Februar
         y = d.replace(year=d.year - 1, day=28)
+    start = datetime(y.year, y.month, y.day) + timedelta(minutes=tzo)     # Mitternacht beim Browser in UTC
+    fmt = "%Y-%m-%dT%H:%M:%S.000Z"
     body = {"page": 1, "size": 1, "type": "IMAGE", "order": "desc",
-            "takenAfter": f"{y.isoformat()}T00:00:00.000Z", "takenBefore": f"{(y + timedelta(days=1)).isoformat()}T00:00:00.000Z"}
+            "takenAfter": start.strftime(fmt), "takenBefore": (start + timedelta(days=1)).strftime(fmt)}
     st, _, data = _immich(conn, "POST", "/search/metadata", body, None, 2 * 1024 * 1024)
     res = _json_or(data, {})
     if st != 200 or not isinstance(res, dict) or not isinstance(res.get("assets") or {}, dict):
