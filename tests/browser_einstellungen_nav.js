@@ -191,6 +191,12 @@ const KI = E.KI || '';
   s = await state(); ok(s && s.cur.join() === 'calendar', '3680: Vor im Browser öffnet sie wieder', s);
   await p.click('.sp-home'); await closed();
   ok(!(await p.$('.hk-dialog-set')) && /\/dashboard$/.test(p.url()), '3680: „Zurück zu Saga“ schließt', p.url());
+  // Pruefer: der Eintrag vor der Seite traegt nach dem Neuladen keinen alten Stand - ein spaeteres Zurueck oeffnet sie nicht
+  await p.evaluate(() => { location.hash = 'nach-neuladen'; }); await p.waitForTimeout(300);
+  await p.goBack(); await p.waitForTimeout(900);
+  const reopened = await p.$('.hk-dialog-set');
+  ok(!reopened, '3680: nach Neuladen und Schließen öffnet ein späteres Zurück die Einstellungen nicht wieder', await p.evaluate(() => JSON.stringify(history.state)));
+  if (reopened) { await p.keyboard.press('Escape'); await closed(); }
 
   // --- Glocke -> Zahnrad: Mitteilungen mit den Schaltern ------------------------------------------------------------------
   if (await p.$('#hk-bell')) {
@@ -276,6 +282,13 @@ const KI = E.KI || '';
     return r;
   });
   ok(Object.keys(kit).every(k => k === 'inline' ? kit[k] === 0 : kit[k]), '3680: Bausteine Karte, Zeile, Etikett, Fußzeile, Speicherbalken mit Token-Farben, keine Inline-Styles', kit);
+  // Pruefer: .sp-row gibt es auch im Unterseiten-Widget (static/pages.js) - der Baustein darf es nicht veraendern
+  const spw = await p.evaluate(() => {
+    const w = document.createElement('div');
+    w.innerHTML = '<ul class="sp-list"><li><a class="sp-it" href="#"><span class="sp-row"><span class="sp-t">T</span></span></a></li></ul>';
+    document.body.appendChild(w); const c = getComputedStyle(w.querySelector('.sp-row')), r = { pad: c.paddingLeft, wrap: c.flexWrap }; w.remove(); return r;
+  });
+  ok(spw.pad === '0px' && spw.wrap === 'nowrap', '3680: Baustein „Zeile“ verändert die Zeilen des Unterseiten-Widgets nicht', spw);
   // Hell: dieselben Seiten
   if (SHOTS) {
     await p.evaluate(() => HK.theme.set('light')); await p.click('#hk-tab-services'); await p.mouse.move(700, 880); await shot('3680-dienste-hell');

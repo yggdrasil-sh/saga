@@ -79,8 +79,9 @@
 .sp-card-h{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem .75rem}
 .sp-card-h>h3,.sp-card-h>.sp-card-t{flex:1;min-width:0;margin:0}
 .sp-card-t{font-size:var(--fs-md);font-weight:600}
-.sp-row{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem 1rem;padding:13px 18px}
-.sp-row+.sp-row{border-top:1px solid var(--border)}
+/* .sp-row nur in der Karte: das Unterseiten-Widget (static/pages.js, style.css .sp-list/.sp-grid) hat eine eigene .sp-row */
+.sp-card .sp-row{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem 1rem;padding:13px 18px}
+.sp-card .sp-row+.sp-row{border-top:1px solid var(--border)}
 .sp-row-l{flex:1 1 14rem;min-width:0}
 .sp-row-n{font-weight:500}
 .sp-row-d{color:var(--muted);font-size:var(--fs-sm);line-height:1.4}

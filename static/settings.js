@@ -195,7 +195,9 @@
   window.addEventListener('load', function () {
     var m = /[?&]settings=([a-z]+)/.exec(location.search);
     if (!m) return;
-    try { history.replaceState(history.state, '', urlWith('')); } catch (e) { /* egal */ }
+    // Ohne hkSet: Nach dem Neuladen traegt der Eintrag noch den alten Stand; der Eintrag VOR der Seite darf sie bei einem
+    // spaeteren Zurueck nicht wieder oeffnen (openSettings legt einen eigenen Eintrag an)
+    try { history.replaceState(stateWith(''), '', urlWith('')); } catch (e) { /* egal */ }
     openSettings(m[1]);
   });
 
