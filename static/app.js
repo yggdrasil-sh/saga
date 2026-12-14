@@ -84,7 +84,7 @@
         action: { label: T('Neue Seite'), href: '/notes?new=1' } }));   // 2031: leerer Zustand mit naechstem Schritt
       e.hidden = !on; box.hidden = on;
     }
-    if (!ids.length) { empty(true); return; }
+    if (!ids.length) { empty(true); share([]); return; }
     HK.api('GET', '/api/notes').then(function (d) {
       var pages = Array.isArray(d) ? d : ((d && d.notes) || []), by = {};
       pages.forEach(function (p) { by[p.id] = p; });
@@ -102,8 +102,11 @@
         box.appendChild(a);
       });
       empty(!list.length);
-    }).catch(function () { empty(true); });
+      share(list);
+    }).catch(function () { empty(true); share([]); });
   }
+  // 3683: dieselbe Liste fuer das Regal (static/regal.js: Blaetter auf dem Tisch)
+  function share(list) { lage.recent = list; document.dispatchEvent(new CustomEvent('hk-heute')); }
   recent();
   var rt = 0; document.addEventListener('hk-live', function (e) {
     var t = e && e.detail && e.detail.type; if (t && /^notes?\./.test(t)) { clearTimeout(rt); rt = setTimeout(recent, 400); }
@@ -153,7 +156,12 @@
     if (HK && HK.menuOpen && HK.menuOpen()) return;
     var k = e.key;
     if (k === '/') { e.preventDefault(); sideSearch(); return; }
-    if (/^[1-9]$/.test(k)) { e.preventDefault(); open(wraps()[+k - 1]); return; }
+    if (/^[1-9]$/.test(k)) {
+      e.preventDefault();
+      var bk = document.body.classList.contains('hz-regal') && document.querySelectorAll('#rg-shelf a.rg-book')[+k - 1];   // 3683: Regal
+      if (bk) window.open(bk.href, '_blank', 'noopener'); else open(wraps()[+k - 1]);
+      return;
+    }
     if (k === 'n' || k === 'N') { e.preventDefault(); HK.go('/notes?new=1'); return; }
     if (k === 'v' || k === 'V') { e.preventDefault(); HK.go('/notes?gallery=1'); return; }
     if (k === 'e' || k === 'E') { e.preventDefault(); newEvent(); return; }
@@ -196,6 +204,7 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d) return;
+        lage.status = d; document.dispatchEvent(new CustomEvent('hk-heute'));      // 3683: Regal (gekippte Buecher, Satz)
         document.querySelectorAll('.tw').forEach(function (w) {
           var s = d[w.dataset.g], dot = w.querySelector('.dot');
           if (!dot) return;                       // eigene Lesezeichen: keine Statuspruefung

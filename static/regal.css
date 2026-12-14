@@ -1,0 +1,163 @@
+/* Saga 3683 - "Heute" als Regal (static/regal.js). Laedt nach style.css nur auf /dashboard. Klassisch bleibt unveraendert:
+   alles mit .rg-only steht nur in der Ansicht Regal (body.hz-regal), dort fallen die klassischen Teile weg.
+   Farben nur aus static/tokens.css (--rg-* je Thema fuer Holz, Buchruecken, Papier; Grundtoene --hue-*). Buchruecken:
+   --hue-* gemischt mit --rg-spine-base (Anteil --rg-spine-pct), Schrift --rg-spine-fg - mind. 4,5:1 fuer alle neun Toene.
+   Bewegung: Buch hebt sich bei Maus und Fokus; mit "Bewegung reduzieren" bleibt alles stehen (auch die Blaetter). */
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/fraunces-latin-600-normal.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/fraunces-latin-ext-600-normal.woff2) format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Fraunces";font-style:italic;font-weight:400;font-display:swap;src:url(fonts/fraunces-latin-400-italic.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Fraunces";font-style:italic;font-weight:400;font-display:swap;src:url(fonts/fraunces-latin-ext-400-italic.woff2) format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+.heute-page{--rg-serif:"Fraunces",ui-serif,Georgia,"Times New Roman",serif}
+
+/* --- Ansicht waehlen (beide Ansichten): klein oben rechts, schiebt Klassisch nicht ---------------------------------- */
+body.heute-page>main.hz{position:relative}
+.hz-view{position:absolute;top:.75rem;right:2.4rem;z-index:1;display:flex;gap:.1rem;padding:.15rem;border:1px solid var(--border);
+  border-radius:var(--r-pill);background:var(--bg)}
+.hz-view-b{appearance:none;border:0;background:none;color:var(--muted);font:inherit;font-size:var(--fs-xs);min-height:24px;padding:.15rem .7rem;
+  border-radius:var(--r-pill);cursor:pointer}
+.hz-view-b:hover{color:var(--fg)}
+.hz-view-b[aria-pressed="true"]{background:var(--card-h);color:var(--fg);font-weight:600}
+
+/* --- Umschalten: Klassisch <-> Regal --------------------------------------------------------------------------------- */
+.rg-only{display:none}
+body.hz-regal{--hz-w:1180px}
+body.hz-regal :is(#hz-recent,.cats,#heute>.empty,.bm-add-row,#hz-parts){display:none}
+
+/* --- Begruessung, Satz zum Tag, Fenster ------------------------------------------------------------------------------- */
+body.hz-regal .hz-top{display:flex;flex-wrap:wrap;align-items:center;gap:1.75rem 3rem;margin-bottom:2.4rem}
+body.hz-regal .hz-top-text{flex:1 1 26rem;min-width:0;display:flex;flex-direction:column}
+body.hz-regal .hz-lage{order:-1;margin:0 0 .7rem;min-height:0;font-size:var(--fs-xs);letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+body.hz-regal .hz-greet{font-family:var(--rg-serif);font-weight:600;font-size:clamp(2.1rem,1.1rem + 2.6vw,3.25rem);line-height:1.1;letter-spacing:0}
+body.hz-regal .rg-say{display:block;margin:.9rem 0 0;max-width:38rem;min-height:1.6em;font-size:var(--fs-lg);line-height:1.6;color:var(--fg)}
+body.hz-regal .hz-act{border-radius:var(--r-pill);padding-left:.95rem;padding-right:.7rem}
+body.hz-regal .rg-win{display:flex}
+.rg-win{flex:0 1 340px;min-width:220px;margin:0;flex-direction:column;gap:.5rem}
+.rg-win-pane{position:relative;aspect-ratio:340/236;overflow:hidden;border:12px solid var(--rg-wood);border-bottom:28px solid var(--rg-wood-edge);
+  border-radius:6px;background:var(--rg-wood);box-shadow:0 18px 40px var(--rg-shade)}
+.rg-win-pane::before,.rg-win-pane::after{content:"";position:absolute;z-index:2;background:var(--rg-wood)}
+.rg-win-pane::before{top:0;bottom:0;left:calc(50% - 4px);width:8px}
+.rg-win-pane::after{left:0;right:0;top:calc(50% - 4px);height:8px}
+.rg-win-pane img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.rg-win-pane.is-abend .rg-wx-wolken{filter:brightness(.7)}
+.rg-win-pane.is-nacht .rg-wx-wolken{filter:brightness(.4)}
+.rg-win-cap{display:flex;flex-direction:column;gap:.1rem;font-size:var(--fs-sm);color:var(--muted)}
+.rg-win-src{font-size:var(--fs-xs)}
+
+/* --- Regal ---------------------------------------------------------------------------------------------------------------- */
+body.hz-regal .rg-sec{display:block;margin:0 0 2.6rem}
+.rg-head{display:flex;align-items:baseline;gap:1rem}
+body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.rg-edit{color:var(--accent)}
+.rg-edit:hover{color:var(--fg)}
+/* Zeilen gleich hoch (Platz ueber den Buechern + Buch + Brett): die Bretter kommen aus dem Hintergrund des Regals und laufen
+   ueber die ganze Breite, auch wenn eine Gruppe in die naechste Zeile umbricht (schmale Bildschirme: mehrere Boeden) */
+.rg-shelf{--rg-k:1;--rg-room:56px;--rg-board:24px;--rg-row:calc(var(--rg-room) + 240px * var(--rg-k) + var(--rg-board));
+  display:flex;flex-wrap:wrap;align-items:flex-start;padding:0 1.25rem;
+  background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--rg-row) - var(--rg-board)),
+    var(--rg-wood-edge) calc(var(--rg-row) - var(--rg-board)) calc(var(--rg-row) - var(--rg-board) + 4px),
+    var(--rg-wood) calc(var(--rg-row) - var(--rg-board) + 4px) var(--rg-row));
+  box-shadow:0 16px 18px -14px var(--rg-shade)}
+.rg-empty{flex:1 1 100%;margin:0;padding:.4rem 0 0;color:var(--muted);font-size:var(--fs-base)}
+.rg-group{position:relative;display:flex;min-width:8.5rem;padding-right:1.6rem}
+.rg-books{display:flex;flex-wrap:wrap;column-gap:5px;margin:0;padding:0;list-style:none}
+.rg-slot{display:flex;align-items:flex-end;height:var(--rg-row);padding:var(--rg-room) 0 var(--rg-board)}
+.rg-label{position:absolute;left:0;top:calc(var(--rg-row) - var(--rg-board));max-width:calc(100% - .4rem);height:var(--rg-board);
+  line-height:var(--rg-board);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-xs);letter-spacing:.16em;
+  text-transform:uppercase;color:var(--rg-wood-fg)}
+
+.rg-book{--rg-hue:var(--hue-gray);position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  width:70px;height:220px;padding:14px 0 12px;border-radius:4px 4px 1px 1px;color:var(--rg-spine-fg);text-decoration:none;
+  background-color:color-mix(in srgb,var(--rg-hue) var(--rg-spine-pct),var(--rg-spine-base));
+  background-image:linear-gradient(var(--accent),var(--accent)),linear-gradient(var(--accent),var(--accent));
+  background-size:100% 2px;background-repeat:no-repeat;background-position:0 54px,0 calc(100% - 34px);
+  box-shadow:inset -7px 0 0 color-mix(in srgb,var(--rg-spine-base) 22%,transparent),inset 3px 0 0 color-mix(in srgb,var(--rg-spine-fg) 10%,transparent);
+  transition:transform .16s ease}
+.rg-book:hover,.rg-book:focus-visible{transform:translateY(-12px);color:var(--rg-spine-fg)}
+.rg-book:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.rg-c-gray{--rg-hue:var(--hue-gray)}.rg-c-brown{--rg-hue:var(--hue-brown)}.rg-c-orange{--rg-hue:var(--hue-orange)}
+.rg-c-yellow{--rg-hue:var(--hue-yellow)}.rg-c-green{--rg-hue:var(--hue-green)}.rg-c-blue{--rg-hue:var(--hue-blue)}
+.rg-c-purple{--rg-hue:var(--hue-purple)}.rg-c-pink{--rg-hue:var(--hue-pink)}.rg-c-red{--rg-hue:var(--hue-red)}
+.rg-w0{width:calc(62px * var(--rg-k))}.rg-w1{width:calc(70px * var(--rg-k))}.rg-w2{width:calc(78px * var(--rg-k))}
+.rg-h0{height:calc(196px * var(--rg-k))}.rg-h1{height:calc(212px * var(--rg-k))}.rg-h2{height:calc(226px * var(--rg-k))}.rg-h3{height:calc(240px * var(--rg-k))}
+.rg-em{display:flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:50%;
+  border:1.5px solid color-mix(in srgb,var(--rg-spine-fg) 65%,transparent);font-family:var(--rg-serif);font-weight:600;font-size:14px;line-height:1}
+.rg-t{flex:0 1 auto;min-height:0;max-height:calc(100% - 100px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--rg-serif);font-weight:600;font-size:15px;letter-spacing:.04em}
+.rg-gem{flex:none;width:10px;height:10px;border-radius:50%}
+.rg-gem.is-up{background:var(--up);box-shadow:0 0 8px var(--up)}
+.rg-gem.is-warn{width:9px;height:9px;border-radius:1px;background:var(--warn);transform:rotate(45deg)}
+.rg-gem.is-down{background:var(--down);box-shadow:0 0 8px var(--down)}
+.rg-gem:is(.is-own,.is-none){border:1.5px solid color-mix(in srgb,var(--rg-spine-fg) 60%,transparent)}
+.rg-gem.is-unk{border:1.5px dashed color-mix(in srgb,var(--rg-spine-fg) 60%,transparent)}
+.rg-rib{position:absolute;bottom:100%;left:62%;width:9px;height:13px;border-radius:2px 2px 0 0;background:var(--accent)}
+/* Gestoert: das Buch kippt und traegt ein Schild (Status auch in Worten; eine Uhrzeit der Stoerung liefert der Server nicht) */
+.rg-sign{display:none;position:absolute;z-index:2;bottom:calc(100% + 12px);left:0;padding:3px 9px;border:1px solid color-mix(in srgb,var(--rg-sign-fg) 45%,transparent);
+  border-radius:var(--r-sm);background:var(--rg-sign-bg);color:var(--rg-sign-fg);font-size:var(--fs-sm);white-space:nowrap;
+  transform:rotate(-7deg);transform-origin:bottom left}
+.rg-book.is-down{margin-right:26px;transform:rotate(7deg);transform-origin:bottom right}
+.rg-book.is-down:hover,.rg-book.is-down:focus-visible{transform:rotate(7deg) translateY(-8px)}
+.rg-book.is-down .rg-sign{display:block}
+
+.rg-end{flex:1 1 auto;align-items:flex-end;gap:1rem;min-width:0;height:var(--rg-row);padding:var(--rg-room) 0 var(--rg-board)}
+.rg-add{display:flex;align-items:center;justify-content:center;flex:none;width:calc(58px * var(--rg-k));height:calc(190px * var(--rg-k));
+  border:1.5px dashed var(--field);border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:1.6rem;cursor:pointer}
+.rg-add:hover,.rg-add:focus-visible{color:var(--fg);border-color:var(--accent)}
+.rg-lamp{position:relative;display:flex;align-items:flex-end;justify-content:center;flex:none;width:150px;height:190px;margin-left:auto}
+.rg-lamp::before{content:"";position:absolute;left:50%;top:38%;width:280px;height:280px;transform:translate(-50%,-50%);
+  background:radial-gradient(closest-side,var(--rg-glow),transparent);pointer-events:none}
+.rg-lamp img{position:relative;width:96px;height:auto}
+
+/* --- Tisch ------------------------------------------------------------------------------------------------------------------- */
+.rg-table{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.5rem 1.6rem;padding:.6rem .3rem 1rem}
+.rg-sheet{--rg-rot:-1.5deg;flex:0 1 196px;min-width:150px;display:flex;flex-direction:column;gap:6px;padding:16px 16px 18px;
+  border-radius:3px;background:var(--rg-paper);color:var(--rg-paper-fg);text-decoration:none;box-shadow:0 10px 22px var(--rg-shade);
+  transform:rotate(var(--rg-rot));transition:transform .16s ease}
+.rg-sheet:nth-child(2){--rg-rot:1deg}.rg-sheet:nth-child(3){--rg-rot:-.6deg}
+a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);color:var(--rg-paper-fg)}
+.rg-sheet-k{font-size:var(--fs-xs);letter-spacing:.12em;text-transform:uppercase;color:var(--rg-paper-muted)}
+.rg-sheet-t{font-family:var(--rg-serif);font-size:var(--fs-lg);font-weight:600;line-height:1.25;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.rg-sheet-s{font-size:var(--fs-sm);color:var(--rg-paper-muted)}
+.rg-sheet.is-empty{flex-basis:250px}
+.rg-sheet-go{align-self:flex-start;color:var(--rg-paper-fg);font-weight:600}
+.rg-photo{flex:0 0 180px;margin:0;padding:10px 10px 12px;border-radius:2px;background:var(--rg-photo);color:var(--rg-paper-fg);
+  box-shadow:0 10px 22px var(--rg-shade);transform:rotate(3deg)}
+.rg-photo img{display:block;width:100%;aspect-ratio:160/112;object-fit:cover}
+.rg-photo figcaption{margin-top:8px;font-family:var(--rg-serif);font-style:italic;font-weight:400;font-size:var(--fs-sm)}
+.rg-note{position:relative;flex:0 1 260px;min-width:200px;padding:20px 16px 14px;border-radius:2px;background:var(--rg-note);color:var(--rg-paper-fg);
+  box-shadow:0 10px 22px var(--rg-shade);transform:rotate(-1.2deg)}
+.rg-pin{position:absolute;top:-7px;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--rg-pin);box-shadow:0 2px 4px var(--rg-shade)}
+.rg-note-h{margin:0 0 6px;font-family:var(--rg-serif);font-size:var(--fs-md);font-weight:600;color:var(--rg-paper-fg)}
+.rg-note-h:focus{outline:none}
+.rg-note-l{margin:0;padding:0;list-style:none}
+.rg-note label{display:flex;align-items:flex-start;gap:.6rem;min-height:34px;padding:.3rem 0;cursor:pointer;line-height:1.35}
+.rg-note input{flex:none;width:18px;height:18px;margin:.05rem 0 0;accent-color:var(--rg-pin)}
+.rg-over{flex:none;color:var(--rg-pin);font-weight:600;font-size:var(--fs-sm)}
+.rg-note-t{overflow-wrap:anywhere}
+.rg-note-e,.rg-note-m{margin:.2rem 0;font-size:var(--fs-sm);color:var(--rg-paper-muted)}
+
+/* --- Bewegung reduzieren: nichts hebt oder dreht sich beim Ueberfahren ---------------------------------------------------- */
+@media (prefers-reduced-motion:reduce){
+  .rg-book:hover,.rg-book:focus-visible{transform:none}
+  .rg-book.is-down:hover,.rg-book.is-down:focus-visible{transform:rotate(7deg)}
+  a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(var(--rg-rot))}
+}
+
+/* --- Schmal: Ansicht-Wahl im Fluss, kleinere Buecher, mehrere Boeden, keine Lampe ------------------------------------------ */
+@media (max-width:760px){
+  .hz-view{position:static;width:max-content;margin:0 0 .8rem auto}
+  .hz-view-b{min-height:32px}
+  body.hz-regal .hz-top{gap:1.4rem}
+  .rg-win{flex:1 1 100%;max-width:360px}
+  .rg-shelf{--rg-k:.78;--rg-room:48px;padding:0 .5rem}
+  .rg-group{min-width:6.5rem;padding-right:.9rem}
+  .rg-t{font-size:13px}
+  .rg-em{width:26px;height:26px;font-size:12px}
+  .rg-lamp{display:none}
+  .rg-sheet{flex:1 1 140px}
+  .rg-note,.rg-photo{flex:1 1 100%;max-width:320px}
+}

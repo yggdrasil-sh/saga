@@ -252,6 +252,41 @@ async def api_immich_assets(request: Request):
     return JSONResponse({"items": items, "next": page + 1 if a.get("nextPage") else None})
 
 
+@router.get("/api/immich/year-ago")
+def api_immich_year_ago(request: Request, day: str = ""):
+    """3683 ("Heute" als Regal): ein Foto von heute vor einem Jahr (day = heutiges Datum der Person, JJJJ-MM-TT).
+    Ohne Verbindung still {state: none} (kein Fehler in der Konsole); keins da: {state: empty}; Immich gestoert: {state: error}.
+    Nur Metadaten-Suche ueber die vorhandene Verbindung (takenAfter/takenBefore), das Bild holt der Client ueber /thumb."""
+    from datetime import date, timedelta
+    uid = _api_guard(request)
+    if not uid:
+        return _bad("unauthorized", 401)
+    h = {"Cache-Control": "no-store"}
+    try:
+        d = date.fromisoformat(day) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or "") else None
+    except ValueError:
+        d = None
+    if d is None or d.year < 2:
+        return _bad(t("ungültige Angabe"))
+    conn = _immich_key(uid)
+    if not conn:
+        return JSONResponse({"state": "none"}, headers=h)
+    try:
+        y = d.replace(year=d.year - 1)
+    except ValueError:                                   # 29. Februar -> 28. Februar
+        y = d.replace(year=d.year - 1, day=28)
+    body = {"page": 1, "size": 1, "type": "IMAGE", "order": "desc",
+            "takenAfter": f"{y.isoformat()}T00:00:00.000Z", "takenBefore": f"{(y + timedelta(days=1)).isoformat()}T00:00:00.000Z"}
+    st, _, data = _immich(conn, "POST", "/search/metadata", body, None, 2 * 1024 * 1024)
+    res = _json_or(data, {})
+    if st != 200 or not isinstance(res, dict) or not isinstance(res.get("assets") or {}, dict):
+        return JSONResponse({"state": "error"}, headers=h)
+    items = [x for x in ((res.get("assets") or {}).get("items") or []) if isinstance(x, dict) and _IMMICH_ID.match(str(x.get("id") or ""))]
+    if not items:
+        return JSONResponse({"state": "empty"}, headers=h)
+    return JSONResponse({"state": "ok", "id": items[0]["id"], "date": y.isoformat()}, headers=h)
+
+
 @router.get("/api/immich/thumb/{aid}")
 def api_immich_thumb(aid: str, request: Request, size: str = "thumbnail"):
     """Bild nur durchreichen (nichts wird gespeichert). size: thumbnail (Raster), preview (gross, z. B. fuer

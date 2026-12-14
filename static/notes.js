@@ -205,6 +205,7 @@
     // "Heute" (static/app.js): Zahlen fuer die Lagezeile
     var td = todayIso(), H = window.HKHeute = window.HKHeute || {};
     H.tasks = n; H.over = over; H.today = openList().filter(function (x) { return !x.overdue && x.due === td; }).length;
+    H.items = openList(); H.complete = complete;       // 3683: Zettel "Heute fällig" im Regal (static/regal.js) hakt genauso ab
     document.dispatchEvent(new CustomEvent('hk-heute'));
   }
 

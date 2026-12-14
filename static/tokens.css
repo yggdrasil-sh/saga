@@ -27,6 +27,11 @@
   --bc-gray:color-mix(in srgb,var(--hue-gray) 30%,transparent);--bc-brown:color-mix(in srgb,var(--hue-brown) 30%,transparent);--bc-orange:color-mix(in srgb,var(--hue-orange) 30%,transparent);--bc-yellow:color-mix(in srgb,var(--hue-yellow) 30%,transparent);--bc-green:color-mix(in srgb,var(--hue-green) 30%,transparent);--bc-blue:color-mix(in srgb,var(--hue-blue) 30%,transparent);--bc-purple:color-mix(in srgb,var(--hue-purple) 30%,transparent);--bc-pink:color-mix(in srgb,var(--hue-pink) 30%,transparent);--bc-red:color-mix(in srgb,var(--hue-red) 30%,transparent);
   --gr-node:#9aa6b8;--gr-db:#b39ddb;--gr-row:#7fb0e0;--gr-tag:#6cc48a;--gr-line:#8b97a8;--gr-line-a:.32;--gr-mem:#f5c25c;--gr-mlink:#d9a23f;--gr-shadow:#5fd3d6;--net-call:#e682bb;
   --syn-c:#7d8799;--syn-s:#98c379;--syn-k:#c678dd;--syn-n:#d19a66;--syn-v:#e5c07b;--syn-p:#61afef;--syn-f:#56b6c2;--syn-t:#e5c07b;--syn-o:#56b6c2;--overdue:#ff7b72;
+  /* 3683 "Heute" als Regal (static/regal.css): Holz, Buchruecken (Grundton --hue-* gemischt mit --rg-spine-base, Text
+     --rg-spine-fg mind. 4,5:1 fuer alle neun Toene), Papier/Zettel/Foto auf dem Tisch, Lampenschein, Schild "antwortet nicht" */
+  --rg-wood:#4a3523;--rg-wood-edge:#5a4129;--rg-wood-fg:#e3c995;--rg-spine-base:var(--bg);--rg-spine-pct:50%;--rg-spine-fg:#f3ead6;
+  --rg-paper:#efe6d2;--rg-paper-fg:#2a2118;--rg-paper-muted:#5b4c3a;--rg-note:#e3cf8e;--rg-pin:#8a2f1d;--rg-photo:#f5f1e8;
+  --rg-glow:rgba(224,191,125,.3);--rg-shade:rgba(0,0,0,.45);--rg-sign-bg:var(--critbg);--rg-sign-fg:var(--tc-red);
   color-scheme:dark}
 @media (prefers-color-scheme: light){:root:where(:not([data-theme=dark])){
   --bg:#fdfcfa;--card:#fff;--card-h:#f6f3ec;--fg:#1d2430;--muted:#5d6878;--accent:#7a5a12;--border:#e7e2d7;--field:#8f8670;--code:#ebe6da;--info:#0b5cad;
@@ -37,6 +42,9 @@
   --bc-gray:#ebeae7;--bc-brown:#f1e6df;--bc-orange:#fae5d3;--bc-yellow:#f8efc8;--bc-green:#ddedea;--bc-blue:#ddebf1;--bc-purple:#eae4f2;--bc-pink:#f6e0eb;--bc-red:#fbe4e4;
   --gr-node:#6a7383;--gr-db:#7b5cc0;--gr-row:#3d72ad;--gr-tag:#2e8049;--gr-line:#5d6878;--gr-line-a:.3;--gr-mem:#e08a00;--gr-mlink:#b36b00;--gr-shadow:#0f8b8d;--net-call:#b0207a;
   --syn-c:#8a8f98;--syn-s:#2f7d32;--syn-k:#8e3cbf;--syn-n:#b35a00;--syn-v:#9a6b00;--syn-p:#1f5fbf;--syn-f:#0e7c86;--syn-t:#9a6b00;--syn-o:#0e7c86;--overdue:#b3121f;
+  --rg-wood:#7d5d3e;--rg-wood-edge:#6b4f34;--rg-wood-fg:#fbf3e4;--rg-spine-base:var(--fg);--rg-spine-pct:54%;--rg-spine-fg:var(--bg);
+  --rg-paper:#f4ecda;--rg-paper-fg:#2a2118;--rg-paper-muted:#5b4c3a;--rg-note:#ecd99a;--rg-pin:#8a2f1d;--rg-photo:#fffdf8;
+  --rg-glow:rgba(201,164,92,.24);--rg-shade:rgba(60,45,20,.2);--rg-sign-bg:var(--critbg);--rg-sign-fg:var(--tc-red);
   color-scheme:light}}
 :root:where([data-theme=light]){
   --bg:#fdfcfa;--card:#fff;--card-h:#f6f3ec;--fg:#1d2430;--muted:#5d6878;--accent:#7a5a12;--border:#e7e2d7;--field:#8f8670;--code:#ebe6da;--info:#0b5cad;
@@ -47,4 +55,7 @@
   --bc-gray:#ebeae7;--bc-brown:#f1e6df;--bc-orange:#fae5d3;--bc-yellow:#f8efc8;--bc-green:#ddedea;--bc-blue:#ddebf1;--bc-purple:#eae4f2;--bc-pink:#f6e0eb;--bc-red:#fbe4e4;
   --gr-node:#6a7383;--gr-db:#7b5cc0;--gr-row:#3d72ad;--gr-tag:#2e8049;--gr-line:#5d6878;--gr-line-a:.3;--gr-mem:#e08a00;--gr-mlink:#b36b00;--gr-shadow:#0f8b8d;--net-call:#b0207a;
   --syn-c:#8a8f98;--syn-s:#2f7d32;--syn-k:#8e3cbf;--syn-n:#b35a00;--syn-v:#9a6b00;--syn-p:#1f5fbf;--syn-f:#0e7c86;--syn-t:#9a6b00;--syn-o:#0e7c86;--overdue:#b3121f;
+  --rg-wood:#7d5d3e;--rg-wood-edge:#6b4f34;--rg-wood-fg:#fbf3e4;--rg-spine-base:var(--fg);--rg-spine-pct:54%;--rg-spine-fg:var(--bg);
+  --rg-paper:#f4ecda;--rg-paper-fg:#2a2118;--rg-paper-muted:#5b4c3a;--rg-note:#ecd99a;--rg-pin:#8a2f1d;--rg-photo:#fffdf8;
+  --rg-glow:rgba(201,164,92,.24);--rg-shade:rgba(60,45,20,.2);--rg-sign-bg:var(--critbg);--rg-sign-fg:var(--tc-red);
   color-scheme:light}

@@ -227,6 +227,100 @@ def set_start_page(uid, nid):
         return True
 
 
+# --- Ansicht von "Heute" (3683): user_kv 'today_view' = classic (Standard) | regal ------------------------------------
+TODAY_VIEWS = ("classic", "regal")
+
+
+def today_view(uid):
+    with _db() as c:
+        r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k='today_view'", (uid,)).fetchone()
+    return r[0] if r and r[0] in TODAY_VIEWS else "classic"
+
+
+def set_today_view(uid, view):
+    with _db() as c, c:
+        if view == "classic":                         # Standard: nichts speichern
+            c.execute("DELETE FROM user_kv WHERE uid=? AND k='today_view'", (uid,))
+        else:
+            c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, 'today_view', ?)", (uid, view))
+
+
+@router.get("/api/account/today")
+def api_today_get(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return JSONResponse({"view": today_view(uid), "views": list(TODAY_VIEWS)}, headers={"Cache-Control": "no-store"})
+
+
+@router.put("/api/account/today")
+async def api_today_put(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        b = await request.json()
+    except Exception:
+        b = None
+    v = b.get("view") if isinstance(b, dict) else None
+    if v not in TODAY_VIEWS:
+        return JSONResponse({"error": t("Ungültige Eingabe.")}, status_code=400)
+    await asyncio.to_thread(set_today_view, uid, v)
+    return JSONResponse({"ok": True, "view": v})
+
+
+# --- Wetter fuers Fenster im Regal (3683): dieselbe Quelle und derselbe Ort wie der Wetter-Baustein ---------------------
+# Kein eigener Ort: der Wetter-Baustein (Widget "weather") auf der zuletzt bearbeiteten EIGENEN Seite gibt Ort und
+# Einheiten vor; abgerufen wird ueber saga.weather (Admin-Schalter, nur der Server ruft ab, Zwischenspeicher 30 min).
+# Ohne Schalter, ohne Baustein oder bei Ausfall: state "none" bzw. "unavailable" - das Fenster zeigt dann nur die Tageszeit.
+WX_SCAN = 30                                             # hoechstens so viele Kandidaten-Seiten lesen
+
+
+def weather_widget_cfg(uid):
+    """-> cfg des Wetter-Bausteins (place, lat, lon, units) auf der zuletzt bearbeiteten eigenen Seite oder None."""
+    from saga.notes import _iter_blocks
+    with _db() as c:
+        rows = c.execute("SELECT body FROM note WHERE uid=? AND deleted_at IS NULL AND is_template=0 AND format='blocks' "
+                         "AND body LIKE ? ORDER BY updated DESC LIMIT ?", (uid, '%"weather"%', WX_SCAN)).fetchall()
+    for (body,) in rows:
+        try:
+            doc = json.loads(body or "{}")
+            blocks = list(_iter_blocks(doc.get("blocks") if isinstance(doc, dict) else []))
+        except ValueError:
+            continue
+        for b in blocks:
+            d = b.get("data") if isinstance(b.get("data"), dict) else {}
+            cfg = d.get("cfg") if isinstance(d.get("cfg"), dict) else {}
+            lat, lon = cfg.get("lat"), cfg.get("lon")
+            if b.get("type") == "widget" and d.get("kind") == "weather" and all(
+                    isinstance(x, (int, float)) and not isinstance(x, bool) for x in (lat, lon)) and -90 <= lat <= 90 and -180 <= lon <= 180:
+                return {"place": str(cfg.get("place") or "")[:80], "lat": float(lat), "lon": float(lon),
+                        "units": "imperial" if cfg.get("units") == "imperial" else "metric"}
+    return None
+
+
+@router.get("/api/today/weather")
+def api_today_weather(request: Request):
+    """{state: ok, t, code, units, place, stale} | {state: none} (kein Schalter/kein Baustein) | {state: unavailable}."""
+    uid = _api_guard(request)
+    if not uid:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    from saga import weather
+    h = {"Cache-Control": "no-store"}
+    if not weather.enabled():
+        return JSONResponse({"state": "none"}, headers=h)
+    cfg = weather_widget_cfg(uid)
+    if not cfg:
+        return JSONResponse({"state": "none"}, headers=h)
+    try:
+        d = weather.forecast(cfg["lat"], cfg["lon"], cfg["units"], 1)
+    except weather.WeatherError as ex:
+        return JSONResponse({"state": "none" if ex.code == "disabled" else "unavailable"}, headers=h)
+    now = d.get("now") or {}
+    return JSONResponse({"state": "ok", "t": now.get("t"), "code": now.get("code"), "units": d.get("units"),
+                         "place": cfg["place"], "stale": bool(d.get("stale"))}, headers=h)
+
+
 def _saga_on(uid):
     from saga import ai_saga
     return ai_saga.side_on(uid)
@@ -312,6 +406,7 @@ def _dashboard(request, start):
         favorites=[mine[k] for k in fav_keys], categories=cats, acct=account_ctx(info),
         search_enabled=bool(SEARXNG_URL), v=ASSET_V, me_avatar=avatars.my_url(uid), side_cur="today",
         saga_on=_saga_on(uid),                       # 2.6 (K-I 2269): Eintrag "Saga" in der Seitenleiste
+        today_view=today_view(uid),                  # 3683: Klassisch | Regal (Klasse am body, kein Umspringen)
     )
     return HTMLResponse(html, headers=icon_csp(SEC_HEADERS, uid))      # img-src: Origins der eigenen Lesezeichen
 

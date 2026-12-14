@@ -19,8 +19,9 @@
 {% if chat_enabled %}<link rel="stylesheet" href="/static/calls.css?v={{ v }}">{% endif %}
 <link rel="stylesheet" href="/static/ai.css?v={{ v }}">
 <link rel="stylesheet" href="/static/saga.css?v={{ v }}">
+<link rel="stylesheet" href="/static/regal.css?v={{ v }}">
 </head>
-<body class="has-side heute-page rail-on" data-v="{{ v }}"{% if search_enabled %} data-web="1"{% endif %}>
+<body class="has-side heute-page rail-on{% if today_view == 'regal' %} hz-regal{% endif %}" data-v="{{ v }}"{% if search_enabled %} data-web="1"{% endif %}>
 {% macro tile(s, cat) -%}
 <div class="tw{% if s.own %} own{% endif %}" data-g="{{ s.key }}" data-q="{{ (s.name ~ ' ' ~ s.host ~ ' ' ~ cat)|lower }}"{% if s.own %} data-bm="{{ s.id }}"{% endif %}>
   <a class="tile" href="{{ s.url }}" target="_blank" rel="noopener">
@@ -54,9 +55,16 @@
 {% include "_side.html" %}
 <main id="heute" class="hz" tabindex="-1">
   <h1 class="sr-only">{{ _("Heute") }}</h1>
+  {# 3683: Ansicht waehlen (je Konto, /api/account/today) - Klassisch (Standard) oder Regal (static/regal.js) #}
+  <div class="hz-view" id="hz-view" role="group" aria-label="{{ _("Ansicht") }}">
+    <button type="button" class="hz-view-b" data-view="classic" aria-pressed="{{ 'false' if today_view == 'regal' else 'true' }}">{{ _("Klassisch") }}</button>
+    <button type="button" class="hz-view-b" data-view="regal" aria-pressed="{{ 'true' if today_view == 'regal' else 'false' }}">{{ _("Regal") }}</button>
+  </div>
   <section class="hz-top" aria-labelledby="hz-greet">
+   <div class="hz-top-text">
     <p class="hz-greet" id="hz-greet" data-first="{{ first_name }}">{{ greeting }}</p>
     <p class="hz-lage" id="hz-lage" aria-live="polite"><span id="hz-date"></span><span id="hz-parts"></span></p>
+    <p class="rg-say rg-only" id="rg-say"></p>
     {# 2.6 (K-D 2271): Tageszeile "Kurz gesagt" + "Wartet auf dich" unter der Lagezeile - fuellt static/heute-kurz.js
        (laeuft hier frueh: Anfrage parallel, zuletzt gemessene Hoehe frei). Ohne Zeile: an der Stelle nichts. #}
     {% if saga_on %}<div class="hz-kurz-box" id="hz-kurz-box" hidden><div class="hz-kurz" id="hz-kurz" hidden></div><p class="hz-wait" id="hz-wait" hidden></p></div>
@@ -68,6 +76,22 @@
       <button type="button" class="hz-act" id="hz-event" aria-keyshortcuts="E"><span class="hz-act-ic" aria-hidden="true">◷</span>{{ _("Termin") }}<kbd class="hz-kbd" aria-hidden="true">E</kbd></button>
       <button type="button" class="hz-act" id="hz-ai" hidden aria-keyshortcuts="M"><span class="hz-act-ic" aria-hidden="true">✦</span><span id="hz-ai-t">{{ _("Frage {name}", name="Saga KI") }}</span><kbd class="hz-kbd" aria-hidden="true">M</kbd></button>
     </div>
+   </div>
+    {# 3683: Fenster (Tageszeit, Wetter wie der Wetter-Baustein) - Bilder static/regal/*.svg, fuellt static/regal.js #}
+    <figure class="rg-win rg-only" id="rg-win">
+      <div class="rg-win-pane" id="rg-win-pane" aria-hidden="true"></div>
+      <figcaption class="rg-win-cap" id="rg-win-cap" hidden></figcaption>
+    </figure>
+  </section>
+
+  {# 3683: "Das Regal" - Buecher aus den Kacheln unten (gleiche Reihenfolge wie 1-9), Tisch mit Blaettern, Zettel, Foto #}
+  <section class="rg-sec rg-only" id="rg-regal" aria-labelledby="rg-regal-h">
+    <div class="rg-head"><h2 id="rg-regal-h">{{ _("Dein Regal") }}</h2><button type="button" class="linkbtn rg-edit" data-settings="bookmarks">{{ _("Regal einräumen") }}</button></div>
+    <div class="rg-shelf" id="rg-shelf"></div>
+  </section>
+  <section class="rg-sec rg-only" id="rg-tisch" aria-labelledby="rg-tisch-h">
+    <h2 id="rg-tisch-h">{{ _("Auf dem Tisch") }}</h2>
+    <div class="rg-table" id="rg-table"></div>
   </section>
 
   {# 2.6 (K-I 2269, K19): Kennenlernen-Karte einmal ueber "Weitermachen" - fuellt static/saga.js #}
@@ -192,6 +216,7 @@
 <script src="/static/security.js?v={{ v }}"></script>
 <script src="/static/apitokens.js?v={{ v }}"></script>
 <script src="/static/notes.js?v={{ v }}"></script>
+<script src="/static/regal.js?v={{ v }}"></script>
 <script src="/static/live.js?v={{ v }}"></script>
 <script src="/static/userstatus.js?v={{ v }}"></script>
 <script src="/static/push.js?v={{ v }}"></script>

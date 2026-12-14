@@ -69,6 +69,8 @@ case $RN in
   bookorbit.py)    REIHE_ENV=(SAGA_BOOKORBIT_CACHE_S=2 SAGA_BOOKORBIT_REFRESH_S=8 SAGA_BOOKORBIT_TICK_S=2) ;;
   bookorbit_seiten.py) REIHE_ENV=(BOOKORBIT_URL=http://127.0.0.1:18645 SAGA_BOOKORBIT_ANN_MAX=250 SAGA_BOOKORBIT_NOTES_RATE=40 SAGA_BOOKORBIT_CH_MAX=20 SAGA_BOOKORBIT_CACHE_S=2) ;;
   browser_bookorbit.js|browser_bookorbit_seiten.js) REIHE_ENV=(BOOKORBIT_URL=http://127.0.0.1:18645) ;;
+  # 3683: Regal - neue Dienste der Reihe sofort sichtbar (Zwischenspeicher 2 s) und echte Statuspruefung alle 3 s
+  browser_regal.js) REIHE_ENV=(CACHE_TTL=2 STATUS_INTERVAL=3) ;;
   # 2925: eingebauter Knoten ohne saga-media - der Server bekommt den Steuerkanal-Schluessel (SAGA_HORN_KEY) und HORN_PORT
   # selbst, die Reihe dieselben Werte (HK_TEST_HORN_KEY, HK_TEST_HORN_PORT)
   horn_udp_hinweis.py) HK=umg-nur-test-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
