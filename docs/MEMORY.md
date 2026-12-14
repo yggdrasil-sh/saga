@@ -657,12 +657,33 @@ Nebenweg (SessionStart zeigt den Aufwach-Teil über `kontext`; PreCompact/Sessio
 `docs/CLAUDE-CODE-HOOKS.md`). Schnappschüsse werden nie gelöscht.
 
 ### 11.1 `nap`
-Felder (Leerraum zusammengefasst, Zeilenumbrüche → Leerzeichen, leer = fehlend): `stimmung` ≤ 40 Zeichen (Pflicht),
-`gedanke` ≤ 240 (Pflicht), `ort` ≤ 100, `faeden` Liste von Texten (leere fallen weg), ≤ 5 je ≤ 130, `valenz` −1…1,
-`erregung` 0…1, `projekt` (vorhandene Option der Spalte „Projekt“, sonst `unknown_option`). Überschreitung → 400
-`bad_request` mit Feldname, **nichts gekürzt**, nichts angelegt.
+Felder (Leerraum zusammengefasst, Zeilenumbrüche → Leerzeichen, leer = fehlend): `stimmung` (Pflicht), `gedanke` (Pflicht),
+`ort`, `faeden` Liste von Texten (leere fallen weg), `valenz` −1…1, `erregung` 0…1, `projekt` (vorhandene Option der Spalte
+„Projekt“, sonst `unknown_option`), `details` (3730, Markdown, ≤ 50 000 Zeichen, Seiteninhalt der Zeile). Das **Lesezeichen**
+(Titel und Spalte „Inhalt“, nur das lädt `wake`) hat feste Grenzen: `stimmung` ≤ 40 Zeichen, `gedanke` ≤ 240, `ort` ≤ 100,
+≤ 5 `faeden` je ≤ 130, ≤ 5 `momente` je ≤ 160, Text ohne Momente ≤ 1 200 Zeichen / 10 Zeilen, insgesamt ≤ 2 000.
 
-`momente` (3159, optional): Liste, ≤ 5 Einträge `{"text" ≤ 160, "valenz" −1…1 (Pflicht), "erregung" 0…1 (optional)}`;
+**Zu Langes wird gespeichert, nicht abgelehnt (3730).** Ein Feld über seiner Grenze wird im Lesezeichen an einer Wortgrenze
+gekürzt (ohne Leerstelle: hart) und mit „…“ am Ende markiert; die Grenze gilt **inklusive** der Markierung. Mehr als 5 Fäden
+oder Momente: die ersten fünf (Reihenfolge des Aufrufs) stehen im Lesezeichen. Der **volle Text** aller betroffenen Felder
+(alle Fäden/Momente, ungekürzt) steht im Seiteninhalt unter der Überschrift „Vollständige Fassung der gekürzten Angaben“
+(Kontosprache), nach `details`. Die Antwort nennt **alle** gekürzten Felder auf einmal: `"gekuerzt": ["stimmung", "ort",
+"faeden", "momente", "gedanke"]` (feste Reihenfolge, nur die betroffenen), damit der Assistent beim nächsten Mal kürzer fasst.
+Das Feld fehlt, wenn nichts gekürzt wurde.
+*Gesamtgrenze:* Bleiben alle Felder unter ihrer Grenze, der Text aber über 1 200 Zeichen (ohne Momente) bzw. 2 000 (mit
+Momenten), kürzt `nap` in fester Reihenfolge nur so viel wie nötig: **Fäden** (der letzte zuerst, bis 20 Zeichen), dann
+**Momente** (letzter zuerst, bis 20), **Ort** (bis 20), **Gedanke** (bis 40), **Stimmung** (bis 12). Reicht auch das nicht, entfallen
+Fäden und Momente aus dem Lesezeichen (sie stehen im Seiteninhalt). Die Momente zählen nur zur Gesamtgrenze von 2 000.
+Beispiel: alle Felder genau an der Grenze plus 5 Momente zu 160 ergibt 2 012 Zeichen – dann sind nur die Fäden gekürzt.
+*Echte Fehler bleiben 400 `bad_request` mit Feldname* (nichts angelegt): fehlende Pflichtangabe (`stimmung`, `gedanke`), keine
+Zeichenkette/Liste, Zahl außerhalb (`valenz`, `erregung`, `momente.valenz`, `momente.erregung`), fehlende Spalte oder Option,
+unlesbare `momente`, ein Moment ohne Valenz, `details` über der Grenze oder kaputtes Markdown. Ein Nickerchen innerhalb der Grenzen
+und ohne `details` ist byteweise wie vor 3730 (kein Seiteninhalt, kein neues Feld in der Antwort).
+Die nächtliche Verdichtung (§ „Tageszusammenfassung“) liest nur das Lesezeichen (`parse_nap_text` erkennt „…“ in jeder Sprache);
+der Seiteninhalt bleibt an der archivierten Originalzeile und ist mit `get_page(id)` lesbar. Er taucht nie in recall-Treffern
+ohne direkte Frage (§ 11.2), nie im Hook-`kontext` und nie als Schlagwort-Nachbar auf; eingebettet wird er wie die Zeile selbst.
+
+`momente` (3159, optional): Liste von `{"text", "valenz" −1…1 (Pflicht), "erregung" 0…1 (optional)}`;
 schöne und schwere Momente stehen im selben Feld, der Gefühlston unterscheidet sie (schwer = negative Valenz; ehrliche
 Information, nie Vorwurf). Kommt die Liste als JSON-Text an, wird sie gelesen; Unlesbares → 400 (`momente`). Im Text
 steht vor „Letzter Gedanke“ ein Abschnitt „Momente:“ mit Zeilen `* (-0,7 · 0,8) Text` (Valenz mit Vorzeichen, Erregung
@@ -680,14 +701,14 @@ Offene Fäden:
 Letzter Gedanke: Morgen zuerst die Vektoren.
 ```
 Zahlen mit 1 Nachkommastelle (Komma de/es/ru, Punkt en/th); Valenz mit Vorzeichen (`+0,4`, `-0,3`; gerundet 0 → `0,0`
-ohne Vorzeichen); fehlt eine Zahl, fehlt ihr Teil in der Klammer, fehlen beide, die Klammer. Nach dem Zusammensetzen hart
-≤ 1 200 Zeichen und ≤ 10 Zeilen, sonst 400 (`text`). Texte und Grenzfälle: `tests/vectors/memory_nap.json`.
+ohne Vorzeichen); fehlt eine Zahl, fehlt ihr Teil in der Klammer, fehlen beide, die Klammer. Das Lesezeichen bleibt
+≤ 1 200 Zeichen und ≤ 10 Zeilen (sonst gekürzt, s. o.). Texte und Grenzfälle: `tests/vectors/memory_nap.json`.
 
 Zeile: Titel `"<Optionsname> JJJJ-MM-TT HH:MM"` in der Konto-Zeitzone; `art` = Schnappschuss-Option, `inhalt` = Text,
 `valenz`/`erregung` zusätzlich in ihre Spalten (ohne Spalte → `ignoriert`), `projekt` optional, `datum` heute (Server-
 Zeitzone), `abrufe` 0, `schlagworte` = die Option „Nickerchen“ (in der Kontosprache, z. B. „Nap“, sonst deutsch), **nur
 wenn es sie schon gibt** (Auswahl-Spalte; nie angelegt, sonst leer – 2627). Wichtigkeit bleibt leer. Kein `aehnlich`, keine Verknüpfung; eingebettet wird im Hintergrund. Antwort 201
-`{"id", "titel", "zeilen", "zeichen", "ignoriert"?}`.
+`{"id", "titel", "zeilen", "zeichen", "ignoriert"?, "gekuerzt"?}`.
 
 ### 11.2 Ausschluss
 Zeilen mit Art = Schnappschuss-Option sind aus allem ausgeschlossen, **bevor** die Kandidaten (`CAND_MAX`) gezählt
@@ -703,7 +724,7 @@ Schattenmodus wertet ihn nicht aus. `wake` ist davon unberührt.
 {"since": "2026-11-26T22:14+01:00" | null, "seit_s": 191400 | null,
  "text": "Letztes Nickerchen: vor 2 Tagen, 5 Stunden. Seitdem 7 Seiten geändert.",
  "schnappschuss": {"id": 90, "titel": "…", "inhalt": "…", "valenz": 0.4 | null, "erregung": 0.6 | null,
-                   "datum": "2026-11-26" | null} | null,
+                   "datum": "2026-11-26" | null, "mehr"?: "Mehr Inhalt auf der Seite: get_page(90)."} | null,
  "anzahl": 12,
  "heute": "<sentence aus /api/ai/today>" | null,
  "geaendert": {"n": 7, "seiten": [{"id": 5, "titel": "…"}]} | null,
@@ -714,6 +735,9 @@ Schattenmodus wertet ihn nicht aus. `wake` ist davon unberührt.
 - Neuester Schnappschuss = größtes `created` unter den lebenden Schnappschuss-Zeilen **fremder Herkunft ausgenommen** (2819; Gleichstand: größere id),
   unabhängig von „Datum“. `since` = dessen Anlage (Konto-Zeitzone, Minuten), `seit_s` = Sekunden bis jetzt, `anzahl` =
   lebende Schnappschüsse. Ohne Option bzw. Spalte: `hinweis: "no_snapshot_option"`, `anzahl` 0.
+- `schnappschuss.mehr` (3730) steht nur, wenn die Zeile Seiteninhalt hat (`details` oder volle Fassung gekürzter Angaben): ein
+  Hinweis in der Kontosprache, der Inhalt selbst wird nicht geladen (`get_page(id)`). Ohne Seiteninhalt fehlt der Schlüssel,
+  `wake` ist byteweise wie vorher; der Hook-`kontext` enthält den Hinweis nicht.
 - `momente` (3159) = die Momente des neuesten Schnappschusses, `fruehere_momente` = die der 3 nächstälteren (nicht fremden)
   Schnappschüsse, die welche haben, mit Datum. Schwere (negative Valenz) zuerst, nichts unterdrückt; alte Schnappschüsse
   ohne Momente → leere Listen. Die Erregung älterer Momente klingt nicht ab (für die Stimmung gibt es keine Abkling-Logik).

@@ -1461,7 +1461,7 @@
    },
    {
     "name": "nap",
-    "description": "Nickerchen: den eigenen Zustand als Schnappschuss im Gedächtnis ablegen (Art „Schnappschuss“) – bei der Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten.",
+    "description": "Nickerchen: den eigenen Zustand als Schnappschuss im Gedächtnis ablegen (Art „Schnappschuss“) – bei der Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten. Das Lesezeichen bleibt kurz (stimmung 40, gedanke 240, ort 100, bis 5 Fäden je 130, bis 5 Momente je 160 Zeichen, insgesamt 1 200 Zeichen/10 Zeilen); Einzelheiten gehören nach details (Markdown, Seiteninhalt der Zeile). Zu Langes wird nicht abgelehnt: Das Lesezeichen kürzt es mit „…“, der volle Text steht im Seiteninhalt, und die Antwort nennt die gekürzten Felder (gekuerzt) – beim nächsten Mal kürzer fassen.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -1487,11 +1487,10 @@
       },
       "faeden": {
        "type": "array",
-       "description": "Offene Fäden, je eine Zeile (höchstens 5, je 130 Zeichen)",
+       "description": "Offene Fäden, je eine Zeile (im Lesezeichen höchstens 5, je 130 Zeichen; mehr und Längeres steht in details)",
        "items": {
         "type": "string"
-       },
-       "maxItems": 5
+       }
       },
       "ort": {
        "type": "string",
@@ -1499,8 +1498,7 @@
       },
       "momente": {
        "type": "array",
-       "description": "Schöne und schwere Momente der Runde (höchstens 5), je mit Text und Gefühlston",
-       "maxItems": 5,
+       "description": "Schöne und schwere Momente der Runde (im Lesezeichen höchstens 5), je mit Text und Gefühlston",
        "items": {
         "type": "object",
         "additionalProperties": false,
@@ -1511,8 +1509,7 @@
         "properties": {
          "text": {
           "type": "string",
-          "description": "Der Moment in einem Satz (höchstens 160 Zeichen)",
-          "maxLength": 160
+          "description": "Der Moment in einem Satz (im Lesezeichen höchstens 160 Zeichen)"
          },
          "valenz": {
           "type": "number",
@@ -1532,6 +1529,10 @@
       "projekt": {
        "type": "string",
        "description": "Projekt (vorhandene Option)"
+      },
+      "details": {
+       "type": "string",
+       "description": "Voller Kontext der Runde als Markdown (Seiteninhalt des Schnappschusses, höchstens 50 000 Zeichen); wake zeigt nur einen Hinweis darauf"
       }
      },
      "required": [
@@ -1780,7 +1781,7 @@
    }
   ],
   "only": {
-   "sha256": "137719917b92be37847a70391d24e0734583da0219f6516a332dc6d0b5bbccda",
+   "sha256": "f8794cc7d209d09140f4edda9cd6d8b336b93e1a453384bd08729c004f04df92",
    "names": [
     "recall",
     "remember",
@@ -1795,7 +1796,7 @@
    ]
   },
   "full": {
-   "sha256": "9f0c44e16137920b97c7efff0c984e3dc8a64d7d1b8275cbc0d65ad9b7a3d896",
+   "sha256": "309a949ed6f015f3c7bfdc47e489218964a7fa73a42970d1892e634a31ae603a",
    "names": [
     "search_pages",
     "get_page",
