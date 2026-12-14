@@ -71,8 +71,9 @@ Bist du am Computer schon in Saga angemeldet, geht es noch einfacher:
 4. **Mac und Linux:** Klick unter dem Code auf **Link kopieren** und füg den Link in der App bei der Anmeldung als
    **Kopplungslink** ein.
 5. Im Browser erscheint ein Kasten: „Gerät ‚…‘ (Plattform) von <Adresse> möchte sich als … anmelden.“ Darunter steht,
-   ob die Adresse dieselbe wie die deines Browsers ist. Prüf den Gerätenamen und klick auf **Zulassen**. Kennst du das
-   Gerät nicht, klick auf **Ablehnen**.
+   ob die Adresse dieselbe wie die deines Browsers ist. Klick nur auf **Zulassen**, wenn deine App gerade „Bitte im
+   Browser bestätigen“ zeigt und der Gerätename stimmt. Sonst, oder wenn du das Gerät nicht kennst, klick auf
+   **Ablehnen** – dann hat vermutlich jemand anderes deinen Code gescannt.
 6. Saga meldet „✓ … ist angemeldet“.
 
 ![Einstellungen → Apps & Geräte mit einem QR-Code zum Anmelden der App und dem Hinweis, dass er 2 Minuten gilt](../bilder/b17-01-qr-kopplung.png)
