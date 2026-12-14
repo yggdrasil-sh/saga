@@ -209,12 +209,12 @@
         if (s.flow && s.flow.message) { msg.textContent = s.flow.message; msg.className = 'hk-status err'; }
         if (s.connected) {
           HK.sp.svc(box, T('Dateien in Seiten verlinken oder als Kopie übernehmen.'),
-            [String(s.server || '').replace(/^https?:\/\//, ''), s.user ? T('Konto: {name}', { name: s.user }) : ''].filter(Boolean).join(' · '), MORE);
+            [String(s.server || '').replace(/^https?:\/\//, ''), s.user ? T('Konto: {name}', { name: s.user }) : ''].filter(Boolean).join(' · '),
+            MORE + ' ' + T('Alle, die eine Seite sehen, sehen auch die Nextcloud-Dateien, die du dort eingefügt hast. Trennst du die Verknüpfung, zeigen deine eingefügten Dateien nur noch eine Karte ohne Inhalt.'));
           var dl = el('dl', 'ub-dl');
           dl.appendChild(el('dt', null, T('Verknüpft seit'))); dl.appendChild(el('dd', null, when(s.since) || '–'));
           dl.appendChild(el('dt', null, T('Zuletzt genutzt'))); dl.appendChild(el('dd', null, when(s.used) || '–'));
           box.appendChild(dl);
-          box.appendChild(el('p', 'hk-hint', T('Alle, die eine Seite sehen, sehen auch die Nextcloud-Dateien, die du dort eingefügt hast. Trennst du die Verknüpfung, zeigen deine eingefügten Dateien nur noch eine Karte ohne Inhalt.')));
           var off = el('button', 'btn btn-danger', T('Trennen')); off.type = 'button';
           off.addEventListener('click', function () {
             if (!confirm(T('Nextcloud trennen? Saga widerruft das App-Passwort; deine eingefügten Dateien zeigen dann keinen Inhalt mehr.'))) return;

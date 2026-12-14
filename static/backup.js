@@ -100,14 +100,20 @@
       show.disabled = !s.target;
       var list = el('div', 'ub-remote sp-pad');
       show.addEventListener('click', function () { remoteList(list, m); });
+      // Letzte Laeufe: eine Zeile je Lauf mit Etikett in Worten; ohne Laeufe eine ruhige Zeile
+      var rr = HK.sp.row(T('Letzte Läufe'), null, el('span', 'sp-row-v', s.runs.length ? '' : T('noch keine')));
+      rr.classList.add('ub-runs-row');
       if (s.runs.length) {
-        var ul = el('ul', 'ub-runs sp-pad');
+        var ul = el('ul', 'ub-runs-l');
         s.runs.slice(0, 5).forEach(function (r) {
-          var txt = when(r.started) + ' · ' + (r.ok ? '✓ ' + size(r.size) : r.finished ? '✗ ' + r.error : '⏳ ' + (r.step || '…'));
-          ul.appendChild(el('li', r.ok ? null : 'ub-bad', txt));
+          var li = el('li'), tg = r.ok ? HK.sp.tag('ok', T('ok')) : r.finished ? HK.sp.tag('bad', T('fehlgeschlagen')) : HK.sp.tag('warn', T('läuft'));
+          li.appendChild(el('span', 'ub-run-t', when(r.started))); li.appendChild(tg);
+          li.appendChild(el('span', 'ub-run-d', r.ok ? size(r.size) : r.finished ? (r.error || '') : (r.step || '')));
+          ul.appendChild(li);
         });
-        card.appendChild(ul);
+        rr.querySelector('.sp-row-v').replaceWith(ul);
       }
+      card.appendChild(rr);
       card.appendChild(m); card.appendChild(list);
       var ft = el('div', 'sp-card-f');
       ft.appendChild(el('span', 'sp-card-fh', s.ready ? T('Sichert sofort, unabhängig vom Zeitplan.') : T('„Jetzt sichern“ geht, sobald Schritt 1 und 2 erledigt sind.')));

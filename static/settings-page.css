@@ -356,3 +356,8 @@
 .sp-card .sp-pad .hk-field:first-child{margin-top:0}
 @media (max-width:760px){.sp-step{padding:14px}.ub-urlrow{flex-direction:column}.ub-urlrow .btn{min-height:44px}.ub-planf .hk-in{width:100%}.ub-planf .hk-field{flex:1 1 100%}}
 .sp-card .sp-row-click{cursor:pointer}
+.sp-card .sp-step-b ul.ub-runs{padding-left:0;list-style:none}
+.sp-card .ub-runs-row{align-items:flex-start}
+.sp-card ul.ub-runs-l{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.35rem;align-items:flex-end}
+.sp-card ul.ub-runs-l li{display:flex;gap:.5rem;align-items:center;color:var(--muted);font-size:var(--fs-sm)}
+.sp-card .ub-run-d{max-width:26ch;overflow-wrap:anywhere}

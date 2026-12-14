@@ -452,9 +452,17 @@
     var tocSig = '', tocLinks = [];
     function tocItems() {
       var P = PAGES[cur]; if (!P) return [];
-      if (P.members) return P.members.filter(avail).map(function (m) {
-        var s = sec$(m), h = s && s.querySelector('h3'); return h && !s.hidden ? { t: s, f: h, text: plain(h.textContent), id: 'hk-tab-' + m } : null;
-      }).filter(Boolean).concat(P.ext && P.ext.isConnected ? [{ t: P.ext, f: P.ext.querySelector('h4'), text: plain(P.ext.querySelector('h4').textContent) }] : []);
+      if (P.members) return P.members.filter(avail).reduce(function (out, m) {
+        var s = sec$(m), h = s && s.querySelector('h3');
+        if (h && !s.hidden) {
+          out.push({ t: s, f: h, text: plain(h.textContent), id: 'hk-tab-' + m });
+          // API-Tokens: Webhooks und MCP-Server sind eigene Abschnitte der Seite, in Seitenreihenfolge
+          if (m === 'api') [].forEach.call(s.querySelectorAll('.api-g-hooks > h4, .api-mcp > h4'), function (x, i) {
+            if (!x.id) x.id = 'sp-a-api-x' + i; x.tabIndex = -1; out.push({ t: x, f: x, text: plain(x.textContent) });
+          });
+        }
+        return out;
+      }, []).concat(P.ext && P.ext.isConnected ? [{ t: P.ext, f: P.ext.querySelector('h4'), text: plain(P.ext.querySelector('h4').textContent) }] : []);
       var s = sec$(cur); if (!s || s.hidden) return [];
       var seen = {};
       return [].filter.call(s.querySelectorAll('h4:not([class])'), function (h) {
