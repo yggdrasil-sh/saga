@@ -292,6 +292,8 @@
 .sp-svc-b .sp-row-x{margin:0;color:var(--muted);font-size:var(--fs-sm);line-height:1.5}
 .sp-svc-b .ub-dl{margin:0;font-size:var(--fs-sm)}
 .sp-svc-b .hk-hint{margin:0}
+.sp-svc-b>.hk-status{margin:0}
+.sp-svc-b>.hk-status:empty{display:none}
 .sp-svc-a{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.25rem}
 .sp-svc-form{display:flex;flex-direction:column;gap:.5rem}
 .sp-svc .sp-tag{margin-left:auto}
