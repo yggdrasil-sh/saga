@@ -63,8 +63,9 @@
   <section class="hz-top" aria-labelledby="hz-greet">
    <div class="hz-top-text">
     <p class="hz-greet" id="hz-greet" data-first="{{ first_name }}">{{ greeting }}</p>
-    <p class="hz-lage" id="hz-lage" aria-live="polite"><span id="hz-date"></span><span id="hz-parts"></span></p>
+    {# 3683: Satz zum Tag (Regal) vor der Lagezeile im DOM - die Lagezeile rueckt im Regal per order nach oben, "Kurz gesagt" folgt ihr weiter direkt #}
     <p class="rg-say rg-only" id="rg-say"></p>
+    <p class="hz-lage" id="hz-lage" aria-live="polite"><span id="hz-date"></span><span id="hz-parts"></span></p>
     {# 2.6 (K-D 2271): Tageszeile "Kurz gesagt" + "Wartet auf dich" unter der Lagezeile - fuellt static/heute-kurz.js
        (laeuft hier frueh: Anfrage parallel, zuletzt gemessene Hoehe frei). Ohne Zeile: an der Stelle nichts. #}
     {% if saga_on %}<div class="hz-kurz-box" id="hz-kurz-box" hidden><div class="hz-kurz" id="hz-kurz" hidden></div><p class="hz-wait" id="hz-wait" hidden></p></div>
