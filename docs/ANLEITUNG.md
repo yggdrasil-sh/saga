@@ -943,8 +943,8 @@ Adresse blass und noch ohne Link, und die Optionen stehen unter „Gilt, sobald 
 - **Öffentlicher Name:** Beim ersten Mal wählst du einen öffentlichen Namen (vorgeschlagen aus deinem
   Anzeigenamen, 2–32 Zeichen `a–z 0–9 - _`). Er steht in jeder Adresse und ist für alle sichtbar – er ist **nie**
   dein Anmeldename (ab 2.4 lässt sich der Anmeldename auch nicht mehr als öffentlicher Name wählen; wer ihn früher
-selbst so gewählt hat, behält ihn und sieht in den Einstellungen einen Hinweis). Ändern unter Einstellungen → Profil im eigenen Block „Öffentlicher Name“ (mit eigenem Knopf
-  „Namen speichern“; Saga prüft schon beim Tippen, ob der Name gültig und frei ist, und zeigt „Neue Adresse: …
+selbst so gewählt hat, behält ihn und sieht in den Einstellungen einen Hinweis). Ändern unter Einstellungen → Profil → Name & Kontakt in der Zeile „Öffentlicher Name“
+  („Ändern …“ öffnet das Feld, gespeichert wird über den Speicherbalken unten; Saga prüft schon beim Tippen, ob der Name gültig und frei ist, und zeigt „Neue Adresse: …
   (bisher …)“); alte Links funktionieren danach nicht mehr. Namen wie `admin`, `api` oder `login` sind gesperrt.
 - **Adresse:** `https://saga.example.org/@name/seiten-adresse`. Die Seiten-Adresse wird aus dem Titel
   vorgeschlagen und lässt sich ändern (2–60 Zeichen): Sobald die Eingabe von der gespeicherten Adresse abweicht,
