@@ -111,9 +111,47 @@ selbst als veraltet, das Web erzeugt beim nächsten Öffnen ein neues Bild. Ohne
 Veröffentlichen: Mathe als MathML vom Server (`latex2mathml`, Positivliste ohne `href`/`maction`/Farben), Mermaid aus
 `render.png` (veraltet oder fehlt → Code-Block).
 
+### Kopplung per QR-Code mit Bestätigung im Web (3660)
+
+Im Web erzeugt man unter „Apps & Geräte“ einen Kopplungs-Code (`POST /api/settings/pair` → `{id, link, qr, expires_in}`,
+`link` = `<BASE_URL>/app/pair?c=<code>`; 192 Bit, gilt 2 Minuten bis zum Scan und nur einmal). **Seit 3660 gibt der Server
+das Token erst heraus, wenn im Browser „Zulassen“ geklickt wurde.** Wer den QR-Code nur abfotografiert, bekommt nichts.
+
+1. **Scan:** `POST /app/pair` (JSON) `{"code", "device", "platform": "ios"|"macos"|"android"|"linux", "app_key"?: true, "confirm": true}`
+   → `202 {"pending": true, "poll": "<Geheimnis>", "interval": 2, "expires_in": 90, "message": "Bitte im Browser bestätigen …"}`.
+   Der Code ist ab jetzt an diese Anfrage gebunden. Der Server speichert nur den Hash von `poll`. Das Geheimnis bleibt nur im
+   Speicher der App.
+2. **Warten:** `POST /app/pair/poll` (JSON) `{"poll"}`, alle `interval` Sekunden, höchstens bis `expires_in` ab der 202-Antwort:
+
+   | Antwort | Bedeutung |
+   |---|---|
+   | `202 {"pending": true, "interval": 2}` | noch nicht entschieden |
+   | `200` wie früher `/app/pair`: `{ok, name, server, device_token, app_key?}` + Sitzungs-Cookie | zugelassen; **einmalig**, danach `410` |
+   | `403 {"denied": true}` | im Browser abgelehnt |
+   | `403 {"mfa_setup": true, …}` oder `403 {"error"}` | Richtlinie zweiter Faktor bzw. Konto gesperrt (beim Abholen frisch geprüft) |
+   | `409 {"conflict": true}` | ein zweites Gerät hat denselben Code gescannt – abgebrochen für beide |
+   | `410 {"expired": true}` | Fenster vorbei (90 s ab Scan, auch wenn schon zugelassen, aber nicht abgeholt) oder schon abgeholt |
+   | `429` (`Retry-After: 1`, `pending: true`) | schneller als etwa einmal je Sekunde gefragt – kein Fehlversuch, einfach weiter |
+
+   Geht die App in den Hintergrund, pausiert sie und fragt danach weiter, solange die Frist läuft (z. B. Link auf demselben Gerät,
+   im Browser zulassen, zurück zur App). Abbruch nur durch den Nutzer, am Fristende oder bei einem Endzustand.
+3. **Ohne `confirm`** (ältere Apps): `426 {"error", "upgrade": true}`. Es gibt kein Token, der Code bleibt unberührt. Diesen Apps
+   bleibt die Anmeldung über den Browser (`/app/login`, PKCE).
+4. Ungültiger, benutzter oder abgelaufener Code: `401`. Unbekanntes `poll`: `401`. Fehlversuche (falscher Code oder `poll`) zählen
+   je Client-Adresse: nach 20 binnen 15 Minuten `429` mit `Retry-After` (auch für richtige Codes von dieser Adresse).
+
+**Web:** `GET /api/settings/pair/{id}` → `{"state": "open"|"waiting"|"approved"|"done"|"denied"|"expired"|"conflict",
+"expires_in", "user", "request"?: {"device", "platform", "ip", "same_ip", "at"}, "used_by", "expired"}` (`request` ab dem Scan,
+`same_ip` = gleiche Adresse wie der fragende Browser, bei IPv6 gleiches /64; `used_by`/`expired` wie früher).
+`POST /api/settings/pair/{id}/decide` `{"allow": true|false}` (Sitzung + `X-Saga`, nur wer den Code erzeugt hat; sonst `404`)
+wirkt nur im Zustand `waiting`, sonst `409 {"state"}`. Das Web fragt im Wartezustand jede Sekunde und blendet den QR-Code ab
+dem Scan aus.
+
+**Alter Server** (vor 3660) antwortet auf `/app/pair` direkt mit `200` und Token: Apps nehmen das wie bisher an.
+
 ### App-Version melden (`X-Saga-App`)
 
-Apps senden bei `/app/resume`, `/app/device`, `/app/exchange` und `/app/pair` den Kopf `X-Saga-App: <plattform>/<version>`
+Apps senden bei `/app/resume`, `/app/device`, `/app/exchange`, `/app/pair` und `/app/pair/poll` den Kopf `X-Saga-App: <plattform>/<version>`
 (`plattform` = `ios`, `android`, `mac`, `windows` oder `linux`; `version` z. B. `2.6.1`, nur Ziffern, Buchstaben, `.+-`, höchstens
 32 Zeichen). Ohne gültigen Kopf liest der Server die Version aus dem User-Agent, soweit er eine trägt (`Saga-Android/<v>`,
 `SagaApp/<v> (…)`, `Hlidskjalf-Linux/<v>`; iOS nur die Build-Nummer als `b<nr>`). Der Server speichert je Geräte-Anmeldung nur

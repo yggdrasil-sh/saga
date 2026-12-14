@@ -70,7 +70,10 @@ Bist du am Computer schon in Saga angemeldet, geht es noch einfacher:
    Handys geht auch.
 4. **Mac und Linux:** Klick unter dem Code auf **Link kopieren** und füg den Link in der App bei der Anmeldung als
    **Kopplungslink** ein.
-5. Saga meldet „✓ … ist angemeldet“.
+5. Im Browser erscheint ein Kasten: „Gerät ‚…‘ (Plattform) von <Adresse> möchte sich als … anmelden.“ Darunter steht,
+   ob die Adresse dieselbe wie die deines Browsers ist. Prüf den Gerätenamen und klick auf **Zulassen**. Kennst du das
+   Gerät nicht, klick auf **Ablehnen**.
+6. Saga meldet „✓ … ist angemeldet“.
 
 ![Einstellungen → Apps & Geräte mit einem QR-Code zum Anmelden der App und dem Hinweis, dass er 2 Minuten gilt](../bilder/b17-01-qr-kopplung.png)
 
@@ -78,8 +81,12 @@ Was die Nummern bedeuten:
 
 - ① Den QR-Code scannst du mit der App.
 
-> **Wichtig:** Der Code gilt **2 Minuten** und nur **einmal**. Zeig ihn niemandem – wer ihn scannt, ist als du
-> angemeldet. Läuft er ab, erzeugst du einfach einen neuen.
+> **Wichtig:** Der Code gilt **2 Minuten** und nur **einmal**. Zeig ihn niemandem. Ohne dein **Zulassen** im
+> Browser wird keine App angemeldet. Für die Entscheidung hast du nach dem Scan 90 Sekunden. Haben **zwei Geräte**
+> denselben Code gescannt, bricht Saga ab, und du erzeugst einen neuen. Das gilt auch, wenn ein Code abläuft.
+>
+> **Ältere Apps** können die Kopplung noch nicht bestätigen lassen. Aktualisiere die App oder melde dich dort über den
+> Browser an (Abschnitt 2).
 
 ### 4. Geräte verwalten und abmelden
 
@@ -171,7 +178,8 @@ Weitere Besonderheiten auf Android:
 2. Anna meldet sich am Laptop mit Lenas Konto an – oder Lena selbst tut es, Anna hilft.
 3. Im Browser öffnet sie **Einstellungen → Apps & Geräte → 📷 App per QR-Code anmelden**.
 4. Lena öffnet die App, tippt auf **Mit QR-Code anmelden** und hält das Handy vor den Bildschirm.
-5. Nach einer Sekunde steht im Browser „✓ … ist angemeldet“. Lena sieht ihre Dienste und Chats.
+5. Im Browser fragt Saga, ob sich das Gerät anmelden darf. Anna sieht Lenas Handy im Kasten und klickt auf **Zulassen**.
+   Kurz danach steht dort „✓ … ist angemeldet“, und Lena sieht ihre Dienste und Chats.
 6. Zum Schluss zieht Anna noch das Widget **Saga: Heute** auf Lenas Startbildschirm. So sieht Lena jeden Morgen ihre
    Termine.
 

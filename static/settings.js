@@ -705,19 +705,22 @@
     sec.appendChild(el('h3', null, T('Apps & Geräte')));
     sec.appendChild(el('p', 'hk-hint', T('Angemeldete Apps bleiben angemeldet. Zu jeder App gehört ein kleiner Schlüssel für Widget, Teilen und Kurzbefehle (darf nur ablegen und „Heute“ lesen). Verlorenes Gerät → abmelden, dann ist beides weg.')));
     var devs = el('div', 'hk-tok-list'); sec.appendChild(devs);
-    // App per QR-Code anmelden: Code gilt 2 Minuten und einmal; die App uebernimmt daraus auch die Server-Adresse
+    // App per QR-Code anmelden: Code gilt 2 Minuten und einmal; die App uebernimmt daraus auch die Server-Adresse.
+    // 3660: nach dem Scan wartet die App, bis hier "Zulassen" geklickt wird (90 s) - erst dann bekommt sie ihr Token.
     var qrBar = el('div', 'hk-actions'), qrBtn = el('button', 'btn', T('📷 App per QR-Code anmelden')); qrBtn.type = 'button';
     qrBar.appendChild(qrBtn); sec.appendChild(qrBar);
     var qrBox = el('div', 'hk-qr'); qrBox.hidden = true; sec.appendChild(qrBox);
-    var qrTimer = null;
-    function qrStop() { if (qrTimer) { clearInterval(qrTimer); qrTimer = null; } }
+    var qrTimer = null, qrRun = 0;
+    function qrStop() { qrRun++; if (qrTimer) { clearTimeout(qrTimer); qrTimer = null; } }
+    var PLAT = { ios: 'iOS', macos: 'macOS', android: 'Android', linux: 'Linux' };
     qrBtn.addEventListener('click', function () {
       qrStop(); qrBtn.disabled = true;
       api('POST', '/api/settings/pair').then(function (d) {
+        var run = ++qrRun;
         qrBox.textContent = ''; qrBox.hidden = false;
         var img = el('img'); img.src = d.qr; img.alt = T('QR-Code zum Anmelden der App'); img.width = 220; img.height = 220;
-        var txt = el('div'), st = el('p', 'hk-status');
-        txt.appendChild(el('p', null, T('In der App (iPhone, iPad, Android) auf „Mit QR-Code anmelden“ tippen und diesen Code scannen – oder mit der Kamera-App scannen.')));
+        var txt = el('div'), st = el('p', 'hk-status'), intro = el('p', null, T('In der App (iPhone, iPad, Android) auf „Mit QR-Code anmelden“ tippen und diesen Code scannen – oder mit der Kamera-App scannen.'));
+        txt.appendChild(intro);
         // Kopplungslink fuer Desktop-Apps (Mac, Linux): gleicher Code, gleiche Regeln (2 Minuten, einmal)
         var lnk = null;
         if (d.link) {
@@ -733,19 +736,52 @@
           });
           row.appendChild(li); row.appendChild(cp); lnk.appendChild(row); txt.appendChild(lnk);
         }
-        txt.appendChild(el('p', 'hk-hint', T('Der Code gilt 2 Minuten und nur einmal. Zeig ihn niemandem – wer ihn scannt, ist als du angemeldet.')));
-        txt.appendChild(st); qrBox.appendChild(img); qrBox.appendChild(txt);
-        var end = Date.now() + d.expires_in * 1000;
-        qrTimer = setInterval(function () {
-          var left = Math.max(0, Math.round((end - Date.now()) / 1000));
+        var warn = el('p', 'hk-hint', T('Der Code gilt 2 Minuten und nur einmal. Zeig ihn niemandem. Nach dem Scan musst du die Anmeldung hier bestätigen.'));
+        txt.appendChild(warn);
+        var ask = el('div', 'hk-pair-ask'); ask.hidden = true; ask.setAttribute('role', 'alert');
+        txt.appendChild(ask); txt.appendChild(st); qrBox.appendChild(img); qrBox.appendChild(txt);
+        var end = Date.now() + d.expires_in * 1000, shown = false, busy = false;
+        function hideCode() { img.remove(); intro.remove(); warn.remove(); if (lnk) { lnk.remove(); lnk = null; } }
+        function finish(msg, cls) { qrStop(); hideCode(); ask.hidden = true; status(st, msg, cls); }
+        function showAsk(s) {
+          if (shown) return;
+          shown = true; hideCode(); ask.textContent = ''; ask.hidden = false;
+          var rq = s.request || {}, plat = PLAT[rq.platform] || T('unbekannte Plattform');
+          ask.appendChild(el('p', 'hk-pair-q', T('Gerät „{name}“ ({platform}) von {ip} ({where}) möchte sich als {user} anmelden.', {
+            name: rq.device || 'App', platform: plat, ip: rq.ip || '?',
+            where: rq.same_ip ? T('gleiche Adresse wie dieser Browser') : T('andere Adresse'), user: s.user || '' })));
+          ask.appendChild(el('p', 'hk-hint', T('Kennst du das Gerät nicht? Ablehnen.')));
+          var bar = el('div', 'hk-actions'), yes = el('button', 'btn btn-primary hk-pair-allow', T('Zulassen')),
+              no = el('button', 'btn btn-danger hk-pair-deny', T('Ablehnen'));
+          yes.type = no.type = 'button';
+          function decide(allow) {
+            if (busy) return;
+            busy = true; yes.disabled = no.disabled = true;
+            api('POST', '/api/settings/pair/' + encodeURIComponent(d.id) + '/decide', { allow: allow }).then(function () {
+              if (!allow) finish(T('Abgelehnt – das Gerät wurde nicht angemeldet.'), 'err');
+              else { ask.hidden = true; status(st, T('Zugelassen – die App meldet sich gerade an …'), 'ok'); }
+            }).catch(function (err) { busy = false; yes.disabled = no.disabled = false; HK.toast(err.message); });
+          }
+          yes.addEventListener('click', function () { decide(true); });
+          no.addEventListener('click', function () { decide(false); });
+          bar.appendChild(yes); bar.appendChild(no); ask.appendChild(bar);
+        }
+        function tick() {
+          if (run !== qrRun) return;
           api('GET', '/api/settings/pair/' + encodeURIComponent(d.id)).then(function (s) {
-            if (s.used_by) {
-              qrStop(); img.remove(); if (lnk) lnk.remove(); status(st, T('✓ „{name}“ ist angemeldet.', { name: s.used_by }), 'ok'); load();
-            } else if (s.expired || !left) {
-              qrStop(); img.remove(); if (lnk) lnk.remove(); status(st, T('Abgelaufen – bei Bedarf einen neuen Code erzeugen.'), 'err');
-            } else { status(st, T('Noch {n} s gültig …', { n: left })); }
-          }).catch(function () {});
-        }, 2000);
+            if (run !== qrRun) return;
+            var state = s.state || (s.used_by ? 'done' : s.expired ? 'expired' : 'open');
+            if (state === 'done') { finish(T('✓ „{name}“ ist angemeldet.', { name: s.used_by || (s.request && s.request.device) || 'App' }), 'ok'); load(); return; }
+            if (state === 'expired') { finish(T('Abgelaufen – bei Bedarf einen neuen Code erzeugen.'), 'err'); return; }
+            if (state === 'denied') { finish(T('Abgelehnt – das Gerät wurde nicht angemeldet.'), 'err'); return; }
+            if (state === 'conflict') { finish(T('Zwei Geräte haben diesen Code gescannt – aus Sicherheitsgründen abgebrochen. Bitte neuen Code erzeugen.'), 'err'); return; }
+            if (state === 'waiting') { showAsk(s); status(st, T('Noch {n} s für die Entscheidung …', { n: s.expires_in })); }
+            else if (state === 'approved') { ask.hidden = true; status(st, T('Zugelassen – die App meldet sich gerade an …'), 'ok'); }
+            else status(st, T('Noch {n} s gültig …', { n: Math.max(0, Math.round((end - Date.now()) / 1000)) }));
+            qrTimer = setTimeout(tick, state === 'open' ? 2000 : 1000);      // ab dem Scan jede Sekunde
+          }).catch(function () { if (run === qrRun) qrTimer = setTimeout(tick, 2000); });
+        }
+        tick();
       }).catch(function (err) { HK.toast(err.message); }).then(function () { qrBtn.disabled = false; });
     });
     // weitere Schluessel (von Hand, z. B. fuer Kurzbefehle/Skripte oder aeltere Apps) - eingeklappt

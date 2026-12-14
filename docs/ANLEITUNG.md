@@ -2025,7 +2025,9 @@ Im Benutzermenü oben rechts unter **Einstellungen** (je ein Reiter):
   Skripte) stehen eingeklappt unter „Weitere Schlüssel“.
 - **App per QR-Code anmelden:** unter „Apps & Geräte“ erscheint ein QR-Code, der zwei Minuten gilt
   und nur einmal benutzt werden kann. Mit der Handy-Kamera scannen – die App übernimmt Serveradresse
-  und Anmeldung, ganz ohne Passwort-Eingabe am Gerät. Für die Mac- und Linux-App gibt es darunter
+  und Anmeldung, ganz ohne Passwort-Eingabe am Gerät. Nach dem Scan zeigt der Browser Gerätename, Plattform
+  und Adresse; erst mit **Zulassen** (binnen 90 Sekunden) wird die App angemeldet. Scannen zwei Geräte denselben
+  Code, bricht Saga ab. Ältere Apps müssen dafür aktualisiert werden oder melden sich über den Browser an. Für die Mac- und Linux-App gibt es darunter
   **„Link kopieren“**: den Kopplungslink in der App bei der Anmeldung einfügen.
 - **Anmeldung in der App über den Browser:** Die App öffnet die Anmeldeseite von Saga. Bist du dort schon
   angemeldet, fragt Saga nach („App anmelden?“) – nur bestätigen, wenn du die Anmeldung gerade selbst in der

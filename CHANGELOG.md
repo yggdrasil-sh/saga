@@ -1236,6 +1236,17 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Sicherheit: QR-Kopplung der Apps nur noch mit „Zulassen“ im Browser (3660):** Wer den QR-Code oder Kopplungslink
+  abfotografierte (Schulterblick, Bildschirmfreigabe, Videocall), bekam bisher sofort eine Geräte-Anmeldung auf dem Konto.
+  Jetzt bindet der erste Scan den Code nur an eine wartende Anfrage. Der Browser zeigt Gerätename, Plattform und Adresse
+  (gleiche oder andere als die des Browsers), und erst nach **Zulassen** holt die App Sitzung und Geräte-Schlüssel ab.
+  Das Fenster dafür sind 90 Sekunden ab dem Scan. Erst beim Abholen entsteht das Token, dabei prüft Saga Sperre und
+  Richtlinie zum zweiten Faktor frisch. Ein zweiter Scan desselben Codes bricht für beide ab. Fehlversuche mit falschem
+  Code werden je Adresse begrenzt (20 in 15 Minuten). Neue Endpunkte: `POST /app/pair/poll`, `POST
+  /api/settings/pair/{id}/decide`. `GET /api/settings/pair/{id}` liefert dazu `state` und `request` (`docs/APP-API.md`). Migration 59
+  (neue Spalten in `pair_code`). **Ältere Apps koppeln per QR erst nach dem Update:** Sie erhalten `426` mit dem Hinweis,
+  die App zu aktualisieren. Der Code bleibt dabei unverbraucht. Die Anmeldung über den Browser („Im Browser anmelden“)
+  funktioniert für alle Apps weiter.
 - **SSO: Abmelden, „Neu anmelden“ und Bestätigung für Token, Webhook und OAuth (3509):** (1) Abmelden meldet bei SSO immer auch
   beim Anbieter ab: Das ID-Token wird serverseitig verschlüsselt an der Sitzung gehalten (`user_kv`, kein Cookie mehr, keine
   Migration), nicht mehr nur bis 2500 Zeichen. Bei Keycloak mit Gruppen- oder Rollen-Claims blieb das Abmelden zuvor stumm,

@@ -7,12 +7,13 @@ import time
 from urllib.parse import urlencode
 from fastapi import Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+import auth
 from db import clean_line, connect as _db
 from fastapi import APIRouter
 from saga.core import (APP_TOKEN_MAX, ASSET_V, BASE_URL, SEC_HEADERS, _api_guard, _bad, _body, _session_user, _set_session, _tok_db,
-                       _tok_hash, forget_device, t, title, tmpl, user_info)
+                       _tok_hash, forget_device, form_site_ok, t, title, tmpl, user_info)
 from saga import appver, mfa, mfa_gate
-from saga.web_auth import _auth_page
+from saga.web_auth import _auth_page, _ip
 
 router = APIRouter()
 
@@ -308,9 +309,61 @@ async def app_device(request: Request):
 
 
 # --- Anmeldung einer App per QR-Code -------------------------------------------------------------------
-# Im Web (angemeldet) einen Kopplungs-Code erzeugen -> QR-Code mit <BASE_URL>/app/pair?c=<code>. Die App scannt ihn,
-# uebernimmt daraus auch die Server-Adresse und tauscht den Code gegen eine Geraete-Anmeldung. Einmalig, 2 Minuten.
+# Im Web (angemeldet) einen Kopplungs-Code erzeugen -> QR-Code mit <BASE_URL>/app/pair?c=<code>. Die App scannt ihn und
+# uebernimmt daraus auch die Server-Adresse. Einmalig, 2 Minuten bis zum Scan.
+# 3660: Wer den QR-Code abfotografiert, bekommt ohne "Zulassen" im Web kein Token. Ablauf:
+#   POST /app/pair {code, device, platform, confirm: true} -> 202 {pending, poll} (Code ist ab jetzt an diese Anfrage
+#   gebunden, Zustand waiting); das Web zeigt Geraet, Plattform und Adresse und entscheidet (POST .../decide);
+#   POST /app/pair/poll {poll} -> 202 solange waiting, nach "Zulassen" einmal 200 mit Sitzung + Geraete-Schluessel.
+# Zustaende (Spalte state): open -> waiting -> approved -> done | waiting -> denied | waiting/approved -> conflict (zweiter
+# Scan). Abgelaufen ergibt sich aus der Zeit (open: expires, waiting und approved: PAIR_DECIDE ab Scan). Alle Uebergaenge
+# sind bedingte UPDATEs (WHERE state=...): gleichzeitige Scans, Polls und Entscheidungen erzeugen hoechstens ein Token. Endzustaende (done, denied, conflict, abgelaufen) haben keinen Weg zurueck.
 PAIR_TTL = 120
+PAIR_DECIDE = 90               # Fenster ab dem Scan: entscheiden UND abholen (expires_in der 202-Antwort). Die App pausiert
+                               # im Hintergrund (Link auf demselben Geraet, im Browser zulassen, zurueck zur App) und holt
+                               # danach ab; nach dem Fenster ist auch ein zugelassener Code abgelaufen - kein Token mehr.
+PAIR_INTERVAL = 2
+PAIR_POLL_GAP = 0.9            # Polls im Wartezustand: hoechstens etwa einer je Sekunde
+PAIR_AREA, PAIR_KEY = "app_pair", "-"     # auth.too_many: Fehlversuche (falscher Code/poll) je Client-Adresse
+PAIR_PLATFORMS = ("ios", "macos", "android", "linux")
+_PAIR_RE = re.compile(r"[A-Za-z0-9_-]{20,64}")
+_NOSTORE = {"Cache-Control": "no-store"}
+
+
+def _pair_end(state, expires, scanned_at):
+    """Ende des Zustands (None = Endzustand)."""
+    if state == "open":
+        return expires
+    if state in ("waiting", "approved"):
+        return (scanned_at or 0) + PAIR_DECIDE
+    return None
+
+
+def _pair_state(state, expires, scanned_at, now):
+    """Gespeicherter Zustand -> wirksamer Zustand (abgelaufen aus der Zeit)."""
+    end = _pair_end(state, expires, scanned_at)
+    return "expired" if end is not None and end <= now else state
+
+
+def _pair_left(state, expires, scanned_at, now):
+    end = _pair_end(state, expires, scanned_at)
+    return max(0, int(end - now)) if end is not None else 0
+
+
+def _pair_json(d, status=200, extra=None):
+    return JSONResponse(d, status_code=status, headers=dict(_NOSTORE, **(extra or {})))
+
+
+def _pair_limited(request):
+    """Fehlversuche dieser Adresse zu viele? -> 429-Antwort, sonst None (Adresse wie ueberall: uvicorn/TRUSTED_PROXIES)."""
+    wait = auth.too_many(PAIR_KEY, _ip(request), PAIR_AREA)
+    if not wait:
+        return None
+    return _pair_json({"error": auth.fail_text(wait), "retry_s": int(wait)}, 429, {"Retry-After": str(int(wait))})
+
+
+def _pair_fail(request):
+    auth.note_fail(PAIR_KEY, _ip(request), PAIR_AREA)
 
 
 @router.post("/api/settings/pair")
@@ -324,64 +377,183 @@ def api_pair_new(request: Request):
     code, pid, now = secrets.token_urlsafe(24), secrets.token_urlsafe(9), time.time()
     with _db() as c, c:
         c.execute("DELETE FROM pair_code WHERE expires < ?", (now - 3600,))
-        if c.execute("SELECT COUNT(*) FROM pair_code WHERE uid=? AND expires > ? AND used_at IS NULL", (uid, now)).fetchone()[0] >= 5:
+        if c.execute("SELECT COUNT(*) FROM pair_code WHERE uid=? AND expires > ? AND state='open'", (uid, now)).fetchone()[0] >= 5:
             return _bad(t("Zu viele offene QR-Codes – bitte kurz warten."), 429)
         c.execute("INSERT INTO pair_code (hash, pid, uid, name, created, expires) VALUES (?,?,?,?,?,?)",
                   (_tok_hash(code), pid, uid, request.session.get("name") or uid, now, now + PAIR_TTL))
     link = f"{BASE_URL}/app/pair?c={code}"
     return JSONResponse({"id": pid, "link": link, "expires_in": PAIR_TTL,
                          "qr": segno.make(link, error="m").svg_data_uri(scale=6, border=2, dark="#000000", light="#ffffff")},
-                        headers={"Cache-Control": "no-store"})
+                        headers=_NOSTORE)
 
 
 @router.get("/api/settings/pair/{pid}")
 def api_pair_status(pid: str, request: Request):
+    """Zustand fuer das Web. request (Geraet, Plattform, Adresse) ab dem Scan; used_by/expired wie bisher (aeltere Seiten)."""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
     with _db() as c:
-        r = c.execute("SELECT used_by, expires FROM pair_code WHERE pid=? AND uid=?", (pid[:40], uid)).fetchone()
+        r = c.execute("SELECT used_by, expires, state, scanned_at, decided_at, req_device, req_platform, req_ip, name "
+                      "FROM pair_code WHERE pid=? AND uid=?", (pid[:40], uid)).fetchone()
     if not r:
         return _bad("not found", 404)
-    return JSONResponse({"used_by": r[0], "expired": r[1] < time.time() and not r[0]}, headers={"Cache-Control": "no-store"})
+    now = time.time()
+    st = _pair_state(r[2], r[1], r[3], now)
+    out = {"state": st, "expires_in": _pair_left(st, r[1], r[3], now), "user": r[8] or uid,
+           "used_by": r[0] if st == "done" else None, "expired": st == "expired"}
+    if r[3]:
+        ip = r[7] or ""
+        # gleiche Adresse wie dieser Browser (IPv6: gleiches /64 wie bei den Fehlversuch-Bremsen)
+        out["request"] = {"device": r[5] or "", "platform": r[6] or "", "ip": ip, "at": r[3],
+                          "same_ip": bool(ip) and auth.ip_bucket(ip) == auth.ip_bucket(_ip(request))}
+    return _pair_json(out)
+
+
+@router.post("/api/settings/pair/{pid}/decide")
+async def api_pair_decide(pid: str, request: Request):
+    """Zulassen/Ablehnen im Web: nur wer den Code erzeugt hat, nur im Zustand waiting (sonst 409)."""
+    uid = _api_guard(request)                     # Sitzung + X-Saga (CORS-Preflight) wie alle Web-POSTs
+    if not uid:
+        return _bad("unauthorized", 401)
+    if not form_site_ok(request):                 # zusaetzlich: keine fremde Seite (Sec-Fetch-Site/Origin)
+        return _bad(t("ungültige Anfrage"), 403)
+    b = await _body(request) or {}
+    allow = b.get("allow")
+    if not isinstance(allow, bool):
+        return _bad(t("ungültige Anfrage"))
+    now, new = time.time(), ("approved" if allow else "denied")
+    with _db() as c, c:
+        n = c.execute("UPDATE pair_code SET state=?, decided_at=? WHERE pid=? AND uid=? AND state='waiting' AND scanned_at>?",
+                      (new, now, pid[:40], uid, now - PAIR_DECIDE)).rowcount
+        r = None if n else c.execute("SELECT state, expires, scanned_at FROM pair_code WHERE pid=? AND uid=?",
+                                     (pid[:40], uid)).fetchone()
+    if n:
+        print(f"app-pair: {uid} -> {'zugelassen' if allow else 'abgelehnt'}", flush=True)
+        return _pair_json({"ok": True, "state": new})
+    if not r:
+        return _bad("not found", 404)
+    return _pair_json({"error": t("Diese Anmeldung kann nicht mehr entschieden werden."),
+                       "state": _pair_state(r[0], r[1], r[2], now)}, 409)
 
 
 @router.get("/app/pair", response_class=HTMLResponse)
 def app_pair_page(request: Request, c: str = ""):
     """QR-Code mit der normalen Kamera gescannt: Seite mit "In der App oeffnen" (der Code wird hier nicht verbraucht)."""
-    ok = bool(re.fullmatch(r"[A-Za-z0-9_-]{20,64}", c))
+    ok = bool(_PAIR_RE.fullmatch(c))
     q = urlencode({"u": BASE_URL, "c": c}) if ok else ""
     return _auth_page(request, "pair.html", ok=ok, links=[("saga", f"saga://pair?{q}"), ("hlidskjalf", f"hlidskjalf://pair?{q}")])
 
 
 @router.post("/app/pair")
 async def app_pair(request: Request):
-    """Kopplungs-Code aus dem QR-Code -> Sitzung + Geraete-Anmeldung (wie /app/exchange)."""
+    """Kopplungs-Code aus dem QR-Code -> wartende Anfrage (202 mit poll). Das Token gibt es erst nach "Zulassen" im Web
+    ueber POST /app/pair/poll (3660)."""
     if (bad := _json_only(request)) is not None:
         return bad
     b = await _body(request) or {}
     code = str(b.get("code") or "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", code):
+    if not _PAIR_RE.fullmatch(code):
         return _bad(t("ungültige Anfrage"))
+    if b.get("confirm") is not True:
+        # aeltere App: kann nicht auf die Bestaetigung warten -> kein Token. Der Code bleibt unberuehrt (die alte App kann
+        # nichts damit anfangen; der Browser-Login /app/login bleibt ihr Weg)
+        return _pair_json({"error": t("Diese App-Version kann die Kopplung noch nicht bestätigen lassen. Bitte die App aktualisieren oder über „Im Browser anmelden“ anmelden."),
+                           "upgrade": True}, 426)
+    if (lim := _pair_limited(request)) is not None:
+        return lim
     dev = re.sub(r"\s+", " ", clean_line(b.get("device") if isinstance(b.get("device"), str) else "")).strip()[:60] or "App"
-    now = time.time()
-    with _db() as c, c:
-        n = c.execute("UPDATE pair_code SET used_by=?, used_at=? WHERE hash=? AND used_at IS NULL AND expires > ?",
-                      (dev, now, _tok_hash(code), now)).rowcount          # einmalig - auch bei gleichzeitigen Versuchen
-        r = c.execute("SELECT uid, name FROM pair_code WHERE hash=?", (_tok_hash(code),)).fetchone() if n else None
+    plat = b.get("platform") if b.get("platform") in PAIR_PLATFORMS else ""
+    h = _tok_hash(code)
+    for _ in range(3):                            # erneut lesen, wenn ein gleichzeitiger Scan dazwischenkam
+        now = time.time()
+        with _db() as c:
+            r = c.execute("SELECT uid, state, expires, scanned_at FROM pair_code WHERE hash=?", (h,)).fetchone()
+        st = _pair_state(r[1], r[2], r[3], now) if r else None
+        if st == "open":
+            if user_info(r[0]) is None:
+                return _bad(t("Kein Zugriff"), 403)
+            if mfa.setup_needed(r[0]):            # Code entstand vor dem Einschalten der Richtlinie
+                return _mfa_block()
+            poll = secrets.token_urlsafe(24)
+            with _db() as c, c:
+                n = c.execute("UPDATE pair_code SET state='waiting', scanned_at=?, used_at=?, poll_hash=?, req_device=?, "
+                              "req_platform=?, req_ip=?, req_app_key=? WHERE hash=? AND state='open' AND expires>?",
+                              (now, now, _tok_hash(poll), dev, plat, _ip(request)[:64], 1 if b.get("app_key") is True else 0,
+                               h, now)).rowcount        # einmalig - auch bei gleichzeitigen Scans bindet nur einer
+            if n:
+                print(f"app-pair: {r[0]} <- Anfrage {dev}", flush=True)
+                return _pair_json({"pending": True, "poll": poll, "interval": PAIR_INTERVAL, "expires_in": PAIR_DECIDE,
+                                   "message": t("Bitte im Browser bestätigen …")}, 202)
+            continue
+        if st in ("waiting", "approved"):
+            # zweiter Scan, solange nicht abgeholt: abbrechen fuer beide (wer zuerst scannte, ist nicht sicher der Besitzer)
+            with _db() as c, c:
+                n = c.execute("UPDATE pair_code SET state='conflict' WHERE hash=? AND state IN ('waiting', 'approved') "
+                              "AND scanned_at>?", (h, now - PAIR_DECIDE)).rowcount
+            if n:
+                print(f"app-pair: {r[0]} - zweiter Scan, abgebrochen", flush=True)
+                return _pair_json({"error": t("Zwei Geräte haben diesen Code gescannt – aus Sicherheitsgründen abgebrochen. Bitte im Web einen neuen Code erzeugen."),
+                                   "conflict": True}, 409)
+            continue
+        break
+    _pair_fail(request)
+    return _bad(t("QR-Code ungültig, schon benutzt oder abgelaufen – bitte im Web einen neuen erzeugen."), 401)
+
+
+@router.post("/app/pair/poll")
+async def app_pair_poll(request: Request):
+    """Wartende Kopplung abfragen: 202 (warten), einmal 200 mit Sitzung + Geraete-Schluessel nach "Zulassen", sonst
+    403 (abgelehnt), 409 (Konflikt), 410 (abgelaufen oder schon abgeholt)."""
+    if (bad := _json_only(request)) is not None:
+        return bad
+    b = await _body(request) or {}
+    poll = str(b.get("poll") or "")
+    if not _PAIR_RE.fullmatch(poll):
+        return _bad(t("ungültige Anfrage"))
+    if (lim := _pair_limited(request)) is not None:
+        return lim
+    h, now = _tok_hash(poll), time.time()
+    with _db() as c:
+        r = c.execute("SELECT uid, name, state, expires, scanned_at, decided_at, req_device, req_app_key FROM pair_code "
+                      "WHERE poll_hash=?", (h,)).fetchone()
     if not r:
-        return _bad(t("QR-Code ungültig, schon benutzt oder abgelaufen – bitte im Web einen neuen erzeugen."), 401)
-    if user_info(r[0], fresh=True) is None:
-        return _bad(t("Kein Zugriff"), 403)
-    if mfa.setup_needed(r[0]):                    # Code entstand vor dem Einschalten der Richtlinie
-        return _mfa_block()
-    _set_session(request, r[0], r[1])
-    out = {"ok": True, "name": r[1], "server": BASE_URL}
-    out.update(_mint_device(r[0], r[1], dict(b, device=dev), request))
-    if out.get("_did"):
-        request.session["did"] = out.pop("_did")
-    print(f"app-pair: {r[0]} -> {dev}", flush=True)
-    return JSONResponse(out)
+        _pair_fail(request)
+        return _bad(t("Anmeldung unbekannt – bitte den QR-Code neu scannen."), 401)
+    st = _pair_state(r[2], r[3], r[4], now)
+    if st == "waiting":
+        with _db() as c, c:
+            n = c.execute("UPDATE pair_code SET last_poll=? WHERE poll_hash=? AND state='waiting' AND (last_poll IS NULL OR last_poll<=?)",
+                          (now, h, now - PAIR_POLL_GAP)).rowcount
+        if not n:                                 # zu schnell (kein Fehlversuch) - oder gerade entschieden: naechster Poll sagt es
+            return _pair_json({"error": t("Zu viele Anfragen – bitte kurz warten."), "pending": True, "interval": PAIR_INTERVAL},
+                              429, {"Retry-After": "1"})
+        return _pair_json({"pending": True, "interval": PAIR_INTERVAL, "expires_in": _pair_left(st, r[3], r[4], now)}, 202)
+    if st == "approved":
+        # erst beim Abholen frisch pruefen (bei LDAP im Verzeichnis): gesperrt/entfernt, Richtlinie zweiter Faktor
+        if user_info(r[0], fresh=True) is None:
+            return _bad(t("Kein Zugriff"), 403)
+        if mfa.setup_needed(r[0]):
+            return _mfa_block()
+        with _db() as c, c:
+            n = c.execute("UPDATE pair_code SET state='done', used_by=? WHERE poll_hash=? AND state='approved' AND scanned_at>?",
+                          (r[6], h, now - PAIR_DECIDE)).rowcount      # einmalig - gleichzeitige Polls: nur einer gewinnt
+        if n:
+            _set_session(request, r[0], r[1])
+            out = {"ok": True, "name": r[1], "server": BASE_URL}
+            out.update(_mint_device(r[0], r[1], {"device": r[6] or "App", "app_key": bool(r[7])}, request))
+            if out.get("_did"):
+                request.session["did"] = out.pop("_did")
+            print(f"app-pair: {r[0]} -> {r[6]}", flush=True)
+            return _pair_json(out)
+        st = "done"
+    if st == "denied":
+        return _pair_json({"error": t("Im Browser abgelehnt."), "denied": True}, 403)
+    if st == "conflict":
+        return _pair_json({"error": t("Zwei Geräte haben diesen Code gescannt – aus Sicherheitsgründen abgebrochen. Bitte im Web einen neuen Code erzeugen."),
+                           "conflict": True}, 409)
+    return _pair_json({"error": t("Die Anmeldung ist abgelaufen oder schon abgeschlossen – bitte im Web einen neuen QR-Code erzeugen."),
+                       "expired": True}, 410)
 
 
 @router.post("/app/forget")

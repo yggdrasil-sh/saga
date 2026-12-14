@@ -468,7 +468,7 @@ CREATE TABLE IF NOT EXISTS file (
 CREATE INDEX IF NOT EXISTS file_uid ON file (uid);
 
 -- App-Anmeldung, Schluessel, Verbindungen ----------------------------------------------------
-CREATE TABLE IF NOT EXISTS pair_code (            -- Anmeldung einer App per QR-Code (einmalig, 2 Minuten)
+CREATE TABLE IF NOT EXISTS pair_code (            -- Anmeldung einer App per QR-Code (einmalig, 2 Minuten; Zustaende: Migration 59)
     hash TEXT PRIMARY KEY, pid TEXT NOT NULL UNIQUE, uid TEXT NOT NULL, name TEXT, created DOUBLE PRECISION NOT NULL,
     expires DOUBLE PRECISION NOT NULL, used_by TEXT, used_at DOUBLE PRECISION);
 CREATE TABLE IF NOT EXISTS app_code (
@@ -2036,6 +2036,25 @@ CREATE TABLE IF NOT EXISTS raum_anruf_bestaetigung (
 CREATE INDEX IF NOT EXISTS raum_anruf_bestaetigung_geraet ON raum_anruf_bestaetigung (raum_device_id);
 CREATE INDEX IF NOT EXISTS raum_anruf_bestaetigung_uid ON raum_anruf_bestaetigung (uid);
 SELECT 1 FROM raum_anruf_geraet, raum_anruf_bestaetigung LIMIT 0;
+""",
+    # 3660 (QR-Kopplung mit Bestaetigung im Web, saga/app_login.py): Zustand des Codes (open -> waiting -> approved -> done,
+    # waiting -> denied, waiting/approved -> conflict; abgelaufen ergibt sich aus der Zeit, 'expired' nur vorsorglich erlaubt),
+    # Poll-Geheimnis der App (nur Hash), Zeitpunkte und die Angaben der Anfrage fuer die Anzeige im Web. Schon benutzte
+    # Codes aelterer Versionen gelten als abgeholt. Nur neue Spalten + ein Index, beliebig oft ausfuehrbar; Rueckweg: Backup
+    # vor-schema-59 (die Codes gelten ohnehin nur Minuten).
+    59: """
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS state TEXT NOT NULL DEFAULT 'open'
+    CHECK (state IN ('open', 'waiting', 'approved', 'done', 'denied', 'conflict', 'expired'));
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS poll_hash TEXT;
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS scanned_at DOUBLE PRECISION;
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS decided_at DOUBLE PRECISION;
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS last_poll DOUBLE PRECISION;
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS req_device TEXT;
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS req_platform TEXT;
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS req_ip TEXT;
+ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS req_app_key INTEGER NOT NULL DEFAULT 0;
+UPDATE pair_code SET state = 'done' WHERE used_at IS NOT NULL AND state = 'open';
+CREATE UNIQUE INDEX IF NOT EXISTS pair_code_poll ON pair_code (poll_hash) WHERE poll_hash IS NOT NULL;
 """,
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])

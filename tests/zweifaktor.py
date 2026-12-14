@@ -765,8 +765,10 @@ def policy_everywhere():
         n = c.execute("SELECT COUNT(*) FROM device_login WHERE uid='zf-plain'").fetchone()[0]
     ok(f"Alle (2710): Geraete-Schluessel (hkd_) per /app/device ohne Faktor -> 403, kein Geraet ({s}, {n})",
        s == 403 and d.get("mfa_setup") is True and "device_token" not in d and n == 1, d)
-    s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/pair", js={"code": "zf-pair-vorher-0123456789abcdef", "device": "zf-Tablet"})
-    ok("Alle: alter Kopplungs-Code (vor der Richtlinie) -> 403, kein Geraet", s == 403 and "hkd_" not in raw)
+    # 3660: neue Apps senden confirm - die Richtlinie greift schon beim Scan (und noch einmal beim Abholen)
+    s, _, raw = Client(S2, f"localhost:{P}").req("POST", "/app/pair", js={"code": "zf-pair-vorher-0123456789abcdef", "device": "zf-Tablet",
+                                                                         "confirm": True})
+    ok("Alle: alter Kopplungs-Code (vor der Richtlinie) -> 403, kein Geraet", s == 403 and "hkd_" not in raw and '"poll"' not in raw)
     hb = client("zf-plain")
     s, loc, _ = app_handoff_start(hb)
     ok(f"Alle: App-Anmeldung mit Browser-Sitzung ohne Faktor -> Einrichtung ({loc})", s == 303 and loc == "/security")

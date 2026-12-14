@@ -400,8 +400,12 @@ LOCK_FAILS, LOCK_IPS, LOCK_WINDOW, LOCK_TTL = 100, 10, 3600, 3600
 # raum_pair (2.6, Bugs-DB 2957, saga/raum_koppeln.py): Kopplungs-Codes eines Raumdisplays einloesen bzw. ansehen - der
 # Fehlversuch ist ein unbekannter, abgelaufener oder schon benutzter Code (6 Zeichen, 10 Minuten gueltig): feste Grenzen
 # je Konto+Adresse, Konto und Adresse, ohne harte Sperre des Kontos.
-AREA_PREFIX = {"admin": "adm:", "mfa": "mfa:", "admin-mfa": "amfa:", "raum_pair": "rp:", "raum_anruf": "ra:"}
-AREA_LIMITS = {"mfa": (5, 10, 30), "admin-mfa": (5, 10, 30), "raum_pair": (10, 20, 30), "raum_anruf": (10, 20, 30)}
+# app_pair (3660, saga/app_login.py): QR-Kopplung der Apps (POST /app/pair, /app/pair/poll) - Fehlversuch = unbekannter,
+# abgelaufener oder benutzter Code bzw. unbekanntes Poll-Geheimnis. Ohne Konto (Schluessel "-"): nur die Grenze je Adresse
+# zaehlt, die Kontogrenze ist bewusst unerreichbar (sonst koennte ein Fremder die Kopplung fuer alle sperren).
+AREA_PREFIX = {"admin": "adm:", "mfa": "mfa:", "admin-mfa": "amfa:", "raum_pair": "rp:", "raum_anruf": "ra:", "app_pair": "ap:"}
+AREA_LIMITS = {"mfa": (5, 10, 30), "admin-mfa": (5, 10, 30), "raum_pair": (10, 20, 30), "raum_anruf": (10, 20, 30),
+               "app_pair": (20, 10 ** 9, 20)}
 
 
 # Admin-Port: zusaetzlich eine feste Grenze je Konto ueber alle Adressen (wie bis 2.3): ab ADMIN_MAX_USER Fehlversuchen
