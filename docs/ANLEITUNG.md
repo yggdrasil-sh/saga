@@ -1921,7 +1921,7 @@ der Auswahl. Der Assistent sieht nur, was für genau dieses Display freigegeben 
 **Home Assistant:** Einmal je Konto trägst du unter Einstellungen › Raumdisplays › Gilt für alle Displays › **Home Assistant** Adresse und einen
 Zugriffstoken ein und prüfst die Verbindung. Nimm dafür einen **eigenen HA-Benutzer ohne Admin-Rechte**: Saga schließt Tore,
 Türen, Schlösser und Alarmanlagen aus, erkennt aber nicht jeden harmlos benannten Schalter. Je Display gibst du dann im Reiter Freigaben (Karte **Zuhause**) einzelne Geräte frei (höchstens 20 Aktionen und 12 Anzeigen): Lampen, Schalter, Ventilatoren, Heizung/Klima, Mediaplayer,
-Rollläden, Staubsauger und Szenen; Gruppen und Szenen nur, wenn jedes Mitglied selbst freigebbar ist. Neue Geräte dürfen zuerst nichts: Du hakst unter „Erweitert“ an, was erlaubt ist. Aktionen erscheinen als
+Rollläden, Staubsauger und Szenen; Gruppen und Szenen nur, wenn jedes Mitglied selbst freigebbar ist. Ein Display bekommt nur Geräte, die du hier freigibst; neue Geräte in Home Assistant sieht es nicht von selbst. Beim Freigeben bekommt ein gewöhnliches Gerät alle seine Aktionen, ein sensibles (z. B. Fenster, Tore und Türen) zuerst keine; unter **Bearbeiten** › „Erweitert“ schränkst du die Aktionen ein oder hakst sie bewusst an. Aktionen erscheinen als
 Knöpfe und per Sprache („Mach das Licht in der Küche an“), Anzeigen als Werte (z. B. Temperatur). Ohne Freigaben oder ohne
 Anbindung zeigt das Display nichts davon.
 
