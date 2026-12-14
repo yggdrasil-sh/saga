@@ -943,7 +943,7 @@ Adresse blass und noch ohne Link, und die Optionen stehen unter „Gilt, sobald 
 - **Öffentlicher Name:** Beim ersten Mal wählst du einen öffentlichen Namen (vorgeschlagen aus deinem
   Anzeigenamen, 2–32 Zeichen `a–z 0–9 - _`). Er steht in jeder Adresse und ist für alle sichtbar – er ist **nie**
   dein Anmeldename (ab 2.4 lässt sich der Anmeldename auch nicht mehr als öffentlicher Name wählen; wer ihn früher
-selbst so gewählt hat, behält ihn und sieht in den Einstellungen einen Hinweis). Ändern unter Einstellungen → Konto im eigenen Block „Öffentlicher Name“ (mit eigenem Knopf
+selbst so gewählt hat, behält ihn und sieht in den Einstellungen einen Hinweis). Ändern unter Einstellungen → Profil im eigenen Block „Öffentlicher Name“ (mit eigenem Knopf
   „Namen speichern“; Saga prüft schon beim Tippen, ob der Name gültig und frei ist, und zeigt „Neue Adresse: …
   (bisher …)“); alte Links funktionieren danach nicht mehr. Namen wie `admin`, `api` oder `login` sind gesperrt.
 - **Adresse:** `https://saga.example.org/@name/seiten-adresse`. Die Seiten-Adresse wird aus dem Titel
@@ -1129,7 +1129,7 @@ Anfragen – nie Inhalte. Interne Adressen (192.168.x, 10.x …) erreicht Saga n
 Person bzw. Gruppe gibt, und zeigt sie mit Herkunft an („Bert (bert@verein.example)“). Mit Servern ab 2.3 findest du
 Personen dort auch über ihren Anzeigenamen (Adressbuch) – dann geht Teilen auch an Personen ohne öffentlichen Namen und
 ohne eigenen öffentlichen Namen (über eine zufällige, feste Kennung, nie den Anmeldenamen). Mit älteren Servern brauchst
-du einen öffentlichen Namen (Einstellungen → Konto). Personen anderer Server erscheinen in „Mit mir geteilt“, in Kommentaren und
+du einen öffentlichen Namen (Einstellungen → Profil). Personen anderer Server erscheinen in „Mit mir geteilt“, in Kommentaren und
 Benachrichtigungen immer mit `@server`, damit niemand mit einem gleichnamigen Konto hier verwechselt wird. Ist „Teilen
 nur innerhalb gemeinsamer Gruppen“ an, geht Teilen mit anderen Servern nicht – außer mit Servern, für die der Admin die
 Ausnahme eingeschaltet hat (siehe unten).
@@ -1148,7 +1148,7 @@ Protokoll, gemeinsame Fähigkeiten und die Schalter:
 - **Adressbuch mit dieser Instanz teilen** – Standard an. Personen dort finden Personen von hier dann über den
   Anzeigenamen (Chat- und Teilen-Suche, „Anna Berg · b.example“). Übertragen werden nur Anzeigename, Profilbild und eine
   zufällige, feste Kennung (`~…@server`) – nie Anmeldenamen, E-Mail-Adressen oder Gruppen. Optional nur Personen aus
-  bestimmten Gruppen. Konten ohne Anzeigenamen, deaktivierte Konten und alle, die unter Einstellungen → Konto →
+  bestimmten Gruppen. Konten ohne Anzeigenamen, deaktivierte Konten und alle, die unter Einstellungen → Profil →
   „In Adressbüchern verbundener Server erscheinen“ widersprechen, erscheinen nie. Abschalten oder Trennen löscht das
   Adressbuch auf beiden Seiten sofort.
 - **Ausnahme von „Teilen nur innerhalb gemeinsamer Gruppen“** – Standard aus. Ist die Beschränkung (Allgemein) an,
@@ -1226,7 +1226,7 @@ innerhalb gemeinsamer Gruppen“**. Jede Änderung wirkt sofort; „Trennen“ b
   handelnden Person, die Gruppen, die er selbst als Ziel einer Freigabe genannt hat, und die Inhalte der Seiten, die mit
   Personen dort geteilt sind. **Nie** Anmeldenamen, E-Mail-Adressen, Passwörter oder andere Gruppen.
 - Im Adressbuch (nur wenn der Schalter an ist): Anzeigename, Profilbild-Stand, Kennung und – falls gesetzt – der
-  öffentliche Name. Wer unter Einstellungen → Konto „In Adressbüchern verbundener Server erscheinen“ ausschaltet,
+  öffentliche Name. Wer unter Einstellungen → Profil → Sichtbarkeit „In Adressbüchern verbundener Server erscheinen“ ausschaltet,
   verschwindet dort sofort; die anderen Server löschen dann auch den gespeicherten Namen, sofern die Person bei ihnen
   nirgends vorkommt (Kommentare und Chat-Verläufe behalten ihn).
 - Chats und Anrufe: nur verschlüsselte Daten und die Kennungen der Beteiligten – Inhalte sieht kein Server.
@@ -1269,7 +1269,7 @@ Saga hält das Dashboard und offene Seiten auf dem neuesten Stand – ohne Neula
   Unterhaltung“). Ein Klick öffnet die Seite (bei Kommentaren gleich die Unterhaltung) und markiert den Eintrag als
   gelesen; **„Alle gelesen“** markiert alles. Titel und Kommentar-Auszug stehen nur da, solange du Zugriff hast – nach
   einem Entzug zeigt der Eintrag „Kein Zugriff mehr“. Benachrichtigungen bleiben 90 Tage gespeichert.
-- **Einstellungen → Konto → Benachrichtigungen:** jede Art einzeln an- oder abschalten.
+- **Einstellungen → Mitteilungen → Worüber?:** jede Art einzeln an- oder abschalten.
 - **Wer gerade hier ist:** Haben andere die Seite offen, stehen ihre Anfangsbuchstaben im Seitenkopf („Bert ist auch
   hier“); ein Ring bedeutet „Bert bearbeitet gerade“.
 - **Die Seite ändert sich, während du sie offen hast:** Ohne ungespeicherte Änderungen lädt Saga die neue Fassung still
@@ -1331,7 +1331,7 @@ speichert nur verschlüsselte Daten. Auch der Admin kann keine Inhalte lesen.
   Gelesen-Bestätigungen bzw. den Online-Status abschaltet, sieht sie bei anderen auch nicht. Die Bestätigung ist
   Ende-zu-Ende-verschlüsselt (der Server sieht nur, dass es eine gibt), der Online-Status gilt nur für Personen, mit
   denen du einen Chat hast. Über Servergrenzen geht beides, wenn beide Server 2.4 haben.
-- Benachrichtigung „Neue Nachricht von Name“ – ohne Inhalt; abschaltbar unter Einstellungen → Konto → Benachrichtigungen.
+- Benachrichtigung „Neue Nachricht von Name“ – ohne Inhalt; abschaltbar unter Einstellungen → Mitteilungen → Worüber?.
 
 **Admin:** Allgemein → „Chats“: **Chats erlauben** (Standard an) und **Nachrichten höchstens aufbewahren (Tage)** – ältere
 Nachrichten und Anhänge löscht der Server stündlich, auch wenn ein Chat eine längere Frist hat. Beim Benutzer stehen nur
@@ -2093,7 +2093,7 @@ Ratenbegrenzung fest und kann alle Tokens eines Kontos widerrufen. Webhook-Ziele
 
 ### Passkeys und Zwei-Faktor-Anmeldung
 
-Unter **Einstellungen → Konto → Anmeldung & Sicherheit** schützt du ein lokales oder LDAP-Konto zusätzlich zum
+Unter **Einstellungen → Sicherheit** schützt du ein lokales oder LDAP-Konto zusätzlich zum
 Passwort (SSO-Konten machen das beim Anmeldedienst, siehe unten):
 
 - **Passkeys:** Der Browser bzw. das Handy legt einen Schlüssel an, der im Passwort-Manager des Geräts liegt
@@ -2153,7 +2153,7 @@ Statt der farbigen Initialen zeigt Saga ein **Profilbild** – in der Kopfzeile,
 auf einer Seite, in Benachrichtigungen, im Teilen-Dialog und in der Personensuche, im Chat (Liste, Unterhaltung,
 Mitglieder) und beim Versionsverlauf („von …“). Ohne Bild bleiben die Initialen.
 
-- **Eigenes Bild:** Einstellungen → Konto → Profilbild → „Bild hochladen …“. Im Browser wählst du einen
+- **Eigenes Bild:** Einstellungen → Profil → Profilbild → „Bild hochladen …“. Im Browser wählst du einen
   quadratischen Ausschnitt (verschieben, zoomen). Erlaubt sind PNG, JPEG, GIF, WebP und HEIC bis `AVATAR_MAX_MB`
   (Standard 5 MB). Der Server kodiert jedes Bild neu (64/128/256 Pixel, WebP und PNG/JPEG) und entfernt dabei alle
   Metadaten (EXIF mit Kamera, Ort, Datum). „Eigenes Bild entfernen“ löscht es wieder.
@@ -2581,7 +2581,7 @@ Reverse Proxy für den Live-Kanal prüfen (Abschnitt 3). Alles Weitere steht im 
 3. **Föderation prüfen:** Verbundene Server mit 2.3 bekommen je Server **Chat, Anrufe und Adressbuch** – standardmäßig
    an. Damit gehen Anzeigenamen und Profilbilder eurer Personen an diese Server. Wenn du das nicht willst, unter
    Admin → Föderation → „Funktionen je Instanz“ abschalten (oder nur bestimmte Gruppen teilen) und die Personen auf den
-   Widerspruch unter Einstellungen → Konto hinweisen. Server mit 2.1 bleiben verbunden wie bisher.
+   Widerspruch unter Einstellungen → Profil hinweisen. Server mit 2.1 bleiben verbunden wie bisher.
 4. **Neue Funktionen einrichten (optional):** verschlüsselte Backups unter Admin → **Backups** (aus, bis ein Ziel
    eingerichtet ist; für ein Ordner-Ziel ein zusätzliches Volume, siehe „Verschlüsselte Backups“). **Persönliche
    Backups** und **Nextcloud-Dateien in Seiten** sind erlaubt, gehen aber nur zu öffentlichen https-Adressen, bis du
@@ -2607,7 +2607,7 @@ solltest:
    Backup `…-vor-schema-14.dump` in `/data/backups`). Backups von 2.3 lassen sich mit 2.4 weiter einspielen.
 3. **Gravatar ist danach für alle Konten aus.** Bis 2.3 war „Gravatar verwenden“ ab Werk an, das war keine
    Einwilligung. Das Update schaltet es deshalb für alle ab und löscht zwischengespeicherte Gravatar-Bilder; wer Gravatar
-   möchte, schaltet es unter Einstellungen → Konto → Profilbild neu ein. Eigene Bilder und Bilder vom Anmeldedienst bleiben.
+   möchte, schaltet es unter Einstellungen → Profil → Profilbild neu ein. Eigene Bilder und Bilder vom Anmeldedienst bleiben.
    Am besten die Personen kurz informieren.
 4. **Neu im Container: saga-media.** Chat-Anhänge und Videos liefert ab jetzt der kleine Dienst saga-media aus
    (Abschnitt 3, „Medienpfad“) – kein neuer Port, nichts am Reverse Proxy zu ändern; nur `TRUSTED_PROXIES` muss wie

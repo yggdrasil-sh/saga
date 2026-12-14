@@ -91,7 +91,7 @@ Du findest alles unter **Einstellungen → Sicherheit**:
 
 ![Bereich „Anmeldung & Sicherheit“: ein Passkey „Annas MacBook“, eine eingerichtete Authenticator-App und 10 übrige Wiederherstellungscodes](../bilder/b01-03-sicherheit.png)
 
-Du siehst drei Bereiche:
+Oben zeigt eine Statuskarte in Worten, wie gut dein Konto geschützt ist („Geschützt“, „Wenige Codes übrig“, „Handlungsbedarf“ oder „Zweiter Faktor aus“); „Mehr dazu“ klappt die Erklärung auf. Darunter stehen die Karten **Anmelden** (Passwort und Passkeys) und **Zweiter Faktor** (Authenticator-App, Wiederherstellungscodes). Du siehst drei Bereiche:
 
 **① Passkeys** – die bequemste Art. Ein Passkey ist ein Schlüssel, den dein Gerät sicher aufbewahrt (zum
 Beispiel im iCloud-Schlüsselbund, im Google Passwortmanager oder auf einem Sicherheitsschlüssel). Du meldest
@@ -99,7 +99,7 @@ dich dann per Fingerabdruck, Gesicht oder Geräte-PIN an – ganz ohne Passwort.
 deinem Saga; eine gefälschte Seite kann ihn nicht abgreifen.
 
 1. Gib dem Passkey einen Namen, an dem du das Gerät erkennst, zum Beispiel „iPhone“ oder „Laptop“.
-2. Klick auf **+ Passkey hinzufügen**.
+2. Klick auf **Passkey hinzufügen**. („Was ist ein Passkey?“ klappt eine Erklärung auf.)
 3. Dein Browser bzw. dein Handy fragt, ob du einen Passkey sichern willst. Bestätige mit Fingerabdruck,
    Gesicht oder PIN.
 4. Fertig – der Passkey steht jetzt in der Liste, mit Datum „angelegt“ und „zuletzt benutzt“.
@@ -139,21 +139,21 @@ weiter. Das schützt dich, falls jemand an deinem offenen Laptop sitzt.
 
 ### 5. Profil: Name und Profilbild
 
-Unter **Einstellungen → Profil** stellst du ein, wie andere dich sehen.
+Unter **Einstellungen → Profil** stellst du ein, wie andere dich sehen. Der Bereich hat drei Karten: **Profilbild**, **Name & Kontakt** und (wenn dein Server mit anderen Saga-Servern verbunden ist) **Sichtbarkeit**. Schalter wirken sofort; Textfelder (Anzeigename, E-Mail, öffentlicher Name) speichert der Balken unten: Sobald du etwas änderst, erscheint „Ungespeicherte Änderung“ mit **Verwerfen** und **Speichern**. Verlässt du die Seite mit Ungespeichertem, fragt Saga nach.
 
 **Anzeigename und E-Mail**
 
 1. Trag bei **Anzeigename** ein, wie du heißen möchtest, zum Beispiel „Anna Sommer“. Den Namen sehen alle, mit
    denen du chattest oder Seiten teilst.
 2. Optional: deine **E-Mail**-Adresse.
-3. Klick auf **Speichern**.
+3. Klick im Balken auf **Speichern** (oder auf **Verwerfen**, um alles zurückzusetzen).
 
 > **Hinweis:** Meldest du dich über einen Anmeldedienst (SSO) oder ein Firmenverzeichnis an, steht dort „Name,
 > E-Mail und Passwort verwaltet dein Anmeldedienst.“ Dann änderst du diese Angaben dort, nicht in Saga.
 
 **Passwort ändern**
 
-1. Gib unter **Einstellungen → Sicherheit** bei **Passwort ändern** dein bisheriges Passwort ein, dann zweimal das
+1. Klick unter **Einstellungen → Sicherheit → Anmelden** in der Zeile **Passwort** auf **Ändern …**. Gib dein bisheriges Passwort ein, dann zweimal das
    neue (mindestens 10 Zeichen).
 2. Klick auf **Passwort ändern**.
 
@@ -193,7 +193,7 @@ Saga spricht Deutsch, Englisch, Spanisch, Russisch und Thai.
 
 1. Öffne **Einstellungen → Darstellung & Sprache**. Schneller geht es über das Benutzermenü (dein Name unten
    links) → **🌐 Sprache**: Dort wählst du die Sprache direkt, **Mehr zur Sprache …** öffnet diese Stelle.
-2. Wähle bei ① in der Liste **Oberfläche** deine Sprache: **Automatisch**, Deutsch, English, Español, Русский
+2. Wähle in der Karte **Sprache** bei **Sprache der Oberfläche** deine Sprache: **Automatisch**, Deutsch, English, Español, Русский
    oder ไทย.
 3. Die Sprache gilt sofort, und zwar für dein Konto auf **allen** Geräten.
 
@@ -206,8 +206,8 @@ Browsers.
 
 ### 7. Hell oder dunkel
 
-Unter **Einstellungen → Darstellung & Sprache → Darstellung** (direkt unter der Sprache) wählst du **Automatisch
-(System)**, **Hell** oder **Dunkel**. Schneller geht es über das Benutzermenü oder mit `Strg`+`Umschalt`+`L`
+Unter **Einstellungen → Darstellung & Sprache → Farbschema** (unter der Sprache) wählst du in drei Vorschaubildern **Automatisch**,
+**Hell** oder **Dunkel**; die Wahl gilt sofort, ohne Speichern. Schneller geht es über das Benutzermenü oder mit `Strg`+`Umschalt`+`L`
 (Mac: `⌘`+`⇧`+`L`). Die Wahl gilt nur für **diesen Browser**.
 
 „Automatisch“ richtet sich nach der Einstellung deines Geräts:
