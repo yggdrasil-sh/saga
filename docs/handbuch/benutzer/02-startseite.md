@@ -161,6 +161,29 @@ zurücksetzen**. Saga meldet: „Startseite zurückgesetzt – Saga startet wied
 > **Hinweis:** Die Startseite gehört zu deinem **Konto**. Sie gilt also auch auf deinen anderen Geräten und in
 > den Apps. Vorlagen lassen sich nicht als Startseite festlegen.
 
+### 7. Ansicht wählen: Klassisch oder Regal (Web)
+
+Oben rechts auf „Heute“ wählst du zwischen zwei Ansichten. **Klassisch** ist die Seite, wie sie oben beschrieben
+ist, und bleibt die Voreinstellung. **Regal** zeigt denselben Tag als kleines Zimmer:
+
+- **Begrüßung und ein Satz zum Tag**, zum Beispiel „Draußen: Regen bei 4 °C. Nur Archiv antwortet gerade nicht.
+  2 Aufgaben warten heute auf dich.“ Der Satz entsteht aus festen Bausteinen, **ohne KI**.
+- **Ein Fenster** zeigt die Tageszeit (Tag, Abend, Nacht). Wetter erscheint darin nur, wenn dein Admin die
+  Wetterdaten eingeschaltet hat und eine deiner Seiten einen **Wetter-Baustein** hat ([B06](06-galerie-widgets.md));
+  Ort und Einheiten kommen aus dem zuletzt bearbeiteten Wetter-Baustein.
+- **Dein Regal:** Jeder Dienst und jedes Lesezeichen ist ein Buch, in derselben Reihenfolge wie die Kacheln und nach
+  denselben Kategorien auf den Böden. Favoriten tragen ein Lesebändchen. Ein grüner Punkt heißt erreichbar, ein
+  leerer Ring heißt Lesezeichen (oder Dienst) ohne Prüfung. Antwortet ein Dienst nicht, kippt sein Buch und trägt
+  das Schild „antwortet nicht“. Die Farbe eines Buchs bleibt immer gleich. **+** stellt ein neues Lesezeichen dazu,
+  **Regal einräumen** öffnet deine Lesezeichen.
+- **Auf dem Tisch:** die zuletzt geöffneten Seiten als Blätter, ein Zettel **Heute fällig** zum Abhaken und – wenn du
+  Immich verbunden hast und es eins gibt – ein Foto von **heute vor einem Jahr**.
+
+Die Tastenkürzel sind in beiden Ansichten gleich: `1` bis `9` öffnen dieselben Dienste (im Regal die ersten neun
+Bücher), `n`, `v`, `t`, `e` und `/` wie gewohnt. Die Leiste rechts mit Terminen und Aufgaben bleibt. Die Wahl
+gehört zu deinem **Konto** und gilt nach der nächsten Anmeldung weiter; das Umschalten geht ohne Neuladen. Hast du in
+deinem System „Bewegung reduzieren“ eingestellt, heben sich die Bücher beim Überfahren nicht an.
+
 ---
 
 ## Beispiel aus dem Alltag
@@ -186,7 +209,7 @@ Anna dagegen behält „Heute“ als Start. Jeder in der Familie entscheidet das
 Die Kürzel funktionieren auf „Heute“, solange du nicht gerade in ein Feld tippst.
 
 - `/` – in „Seiten durchsuchen“ springen
-- `1` … `9` – Kachel mit dieser Nummer öffnen
+- `1` … `9` – Kachel (im Regal: Buch) mit dieser Nummer öffnen
 - `n` – neue Seite
 - `v` – neue Seite aus einer Vorlage
 - `t` – neue Aufgabe

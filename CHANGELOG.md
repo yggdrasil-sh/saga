@@ -20,6 +20,14 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **„Heute“ als Regal (3683):** Oben rechts auf „Heute“ wählst du zwischen **Klassisch** (unverändert, Voreinstellung)
+  und **Regal**: Begrüßung in Serifenschrift mit einem Satz zum Tag aus festen Bausteinen (Wetter, gestörte Dienste,
+  Termine, Aufgaben; ohne KI), ein Fenster mit Tageszeit und Wetter (Ort wie der Wetter-Baustein, Wetter nur mit
+  eingeschalteten Wetterdaten), Dienste und Lesezeichen als Bücher (Favoriten mit Lesebändchen, gestörter Dienst
+  kippt mit Schild, Farbe stabil je Dienst), auf dem Tisch die zuletzt geöffneten Seiten, ein Zettel „Heute fällig“
+  und mit Immich ein Foto von heute vor einem Jahr. Wahl je Konto (`GET/PUT /api/account/today`), Umschalten ohne
+  Neuladen, Tasten `1`–`9` und Schnellaktionen in beiden Ansichten gleich. Neu: `GET /api/today/weather`,
+  `GET /api/immich/year-ago`. Schrift Fraunces (OFL) liegt jetzt auch unter `static/fonts`. Handbuch B02.
 - **Raumdisplay als Anruf-Gerät, Vorarbeit (3490):** Der Server kennt jetzt die Anruf-Identität eines Raumdisplays: eigene
   Schlüssel (nie ein Chat-Gerät), Bestätigung durch ein Chat-Gerät des Besitzers (Zertifikat mit dem Identitätsschlüssel),
   Schema 58 (nur neue Tabellen). Routen `/api/raum/v1/anruf/{schluessel,bestaetigung/<bid>}` und

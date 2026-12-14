@@ -165,5 +165,6 @@ a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);c
   .rg-t{max-height:calc(100% - 50px);font-size:13px}
   .rg-lamp{display:none}
   .rg-sheet{flex:1 1 140px}
-  .rg-note,.rg-photo{flex:1 1 100%;max-width:320px}
+  .rg-note{flex:1 1 100%;max-width:320px}
+  .rg-photo{flex:0 0 180px}
 }
