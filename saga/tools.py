@@ -367,8 +367,8 @@ _RAW = [
      "Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – "
      "beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake "
      "liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten. Das Lesezeichen bleibt kurz (stimmung 40, gedanke 240, ort "
-     "100, bis 5 Fäden je 130, bis 5 Momente je 160 Zeichen, insgesamt 1 200 Zeichen/10 Zeilen); Zu Langes lehnt "
-     "der Server nicht ab: Er kürzt es im Lesezeichen mit „…“ und legt die volle Fassung der gekürzten Felder selbst in den "
+     "100, bis 5 Fäden je 130, bis 5 Momente je 160 Zeichen, insgesamt 1 200 Zeichen/10 Zeilen); was zu lang ist, "
+     "lehnt der Server nicht ab: Er kürzt es im Lesezeichen mit „…“ und legt die volle Fassung der gekürzten Felder selbst in den "
      "Seiteninhalt (nichts doppelt schreiben); die Antwort nennt die gekürzten Felder (gekuerzt) – beim nächsten Mal kürzer "
      "fassen. details ist nur für zusätzlichen Kontext (Markdown, Seiteninhalt der Zeile).",
      {"stimmung": _s("string", "Stimmung in einem Wort (höchstens 40 Zeichen)"),
