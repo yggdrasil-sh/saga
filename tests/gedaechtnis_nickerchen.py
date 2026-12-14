@@ -211,6 +211,17 @@ def part_gekuerzt():
     ok("echte Fehler legen nichts an", cnt() == n1, (n1, cnt()))
     f = fail_of(nap, A, {"stimmung": "x", "gedanke": "y", "details": "d" * memory.DETAILS_MAX})
     ok("details genau an der Grenze: angelegt", f is None)
+    # Pruefer: details an der Grenze plus Kuerzung - die volle Fassung darf nicht still abgeschnitten werden
+    st, d = nap(A, {"stimmung": "x", "gedanke": words(60), "details": "d" * memory.DETAILS_MAX})
+    sp = seite(d["id"])
+    ok("details an der Grenze plus Kuerzung: details und volle Fassung vollstaendig im Seiteninhalt", d.get("gekuerzt") == ["gedanke"]
+       and ("d" * memory.DETAILS_MAX) in sp and words(60) in sp and "Vollständige Fassung" in sp, (d, len(sp), sp[-200:]))
+    n2 = cnt()
+    for name, a in (("details plus volle Fassung ueber MD_MAX", {"stimmung": "x", "gedanke": words(9000), "details": "d" * memory.DETAILS_MAX}),
+                    ("Feld allein ueber MD_MAX", {"stimmung": "x", "gedanke": words(13000)})):
+        f = fail_of(nap, A, a)
+        ok(f"{name}: 400 statt still abgeschnitten", f is not None and f.status == 400, f and (f.status, f.msg))
+    ok("zu lang fuer den Seiteninhalt: nichts angelegt", cnt() == n2, (n2, cnt()))
     ok("MCP nap: gekuerzt steht in der Antwort", '"gekuerzt"' in memory.mcp_nap(tok_obj(A), {"stimmung": "x", "gedanke": words(60)}))
     return dbid
 

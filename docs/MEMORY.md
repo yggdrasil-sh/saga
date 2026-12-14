@@ -677,7 +677,8 @@ Fäden und Momente aus dem Lesezeichen (sie stehen im Seiteninhalt). Die Momente
 Beispiel: alle Felder genau an der Grenze plus 5 Momente zu 160 ergibt 2 012 Zeichen – dann sind nur die Fäden gekürzt.
 *Echte Fehler bleiben 400 `bad_request` mit Feldname* (nichts angelegt): fehlende Pflichtangabe (`stimmung`, `gedanke`), keine
 Zeichenkette/Liste, Zahl außerhalb (`valenz`, `erregung`, `momente.valenz`, `momente.erregung`), fehlende Spalte oder Option,
-unlesbare `momente`, ein Moment ohne Valenz, `details` über der Grenze oder kaputtes Markdown. Ein Nickerchen innerhalb der Grenzen
+unlesbare `momente`, ein Moment ohne Valenz, `details` über der Grenze oder kaputtes Markdown, ein Seiteninhalt (`details` plus
+volle Fassung) über 100 000 Zeichen – er wird nie still abgeschnitten. Ein Nickerchen innerhalb der Grenzen
 und ohne `details` ist byteweise wie vor 3730 (kein Seiteninhalt, kein neues Feld in der Antwort).
 Die nächtliche Verdichtung (§ „Tageszusammenfassung“) liest nur das Lesezeichen (`parse_nap_text` erkennt „…“ in jeder Sprache);
 der Seiteninhalt bleibt an der archivierten Originalzeile und ist mit `get_page(id)` lesbar. Er taucht nie in recall-Treffern

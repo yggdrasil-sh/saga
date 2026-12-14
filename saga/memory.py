@@ -2597,7 +2597,8 @@ def nap_fit(f, lang):
 
 def nap_details_md(f, gekuerzt, lang):
     """Seiteninhalt der Schnappschuss-Zeile: details (wie angegeben) und, wenn etwas gekuerzt wurde, die volle Fassung der
-    betroffenen Felder unter einer eigenen Ueberschrift. None, wenn es nichts zu schreiben gibt. Hoechstens DETAILS_MAX."""
+    betroffenen Felder unter einer eigenen Ueberschrift. None, wenn es nichts zu schreiben gibt. Hoechstens api_v1.MD_MAX (sonst
+    Fail 400 vor dem Anlegen - der volle Text darf nie still abgeschnitten werden)."""
     parts = [f["details"]] if f.get("details") else []
     if gekuerzt:
         with _in_lang(lang):
@@ -2619,8 +2620,11 @@ def nap_details_md(f, gekuerzt, lang):
                     sec += ["### " + t("Momente"), "\n".join(ln)]
         parts.append("\n\n".join(sec))
     md = "\n\n".join(parts)
-    if len(md) > DETAILS_MAX:                   # nur durch sehr lange Felder moeglich: den angehaengten Teil hart begrenzen
-        md = md[:DETAILS_MAX]
+    if len(md) > api_v1.MD_MAX:                 # nie still abschneiden (sonst waere der volle Text weg): 400, nichts angelegt
+        rest = api_v1.MD_MAX - len(parts[-1]) - 2 if gekuerzt else 0
+        if f.get("details") and rest > 0:       # details plus volle Fassung zu lang: details kuerzer fassen
+            raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="details", n=rest))
+        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="text", n=api_v1.MD_MAX))
     return md or None
 
 
