@@ -222,6 +222,16 @@ def part_gekuerzt():
         f = fail_of(nap, A, a)
         ok(f"{name}: 400 statt still abgeschnitten", f is not None and f.status == 400, f and (f.status, f.msg))
     ok("zu lang fuer den Seiteninhalt: nichts angelegt", cnt() == n2, (n2, cnt()))
+    # Zweiter Pruefer: die Meldung nennt genau die noch moegliche Laenge von details (rest) - rest+1 -> 400, rest -> angelegt
+    g = words(9000)
+    f0 = memory.nap_fields({"stimmung": "x", "gedanke": g})
+    rest = api_v1.MD_MAX - len(memory.nap_details_md(f0, memory.nap_fit(f0, "de")[1], "de")) - 2
+    f = fail_of(nap, A, {"stimmung": "x", "gedanke": g, "details": "d" * (rest + 1)})
+    ok("details eins ueber der Restlaenge: 400 nennt genau die Restlaenge", f is not None and f.status == 400 and f"{rest} " in f.msg
+       and "details" in f.msg and cnt() == n2, f and (f.status, f.msg, rest))
+    st, d = nap(A, {"stimmung": "x", "gedanke": g, "details": "d" * rest})
+    ok("details genau mit der Restlaenge: angelegt, details und volle Fassung vollstaendig", st == 201 and g in body_text(d["id"])
+       and ("d" * rest) in seite(d["id"]), (st, d))
     ok("MCP nap: gekuerzt steht in der Antwort", '"gekuerzt"' in memory.mcp_nap(tok_obj(A), {"stimmung": "x", "gedanke": words(60)}))
     return dbid
 
