@@ -77,7 +77,7 @@ Den Weg dorthin findest du auch direkt in der Glocke: **Benachrichtigungen einst
 
 ### 3. Mitteilungen aufs Handy oder den Computer
 
-Mitteilungen richtest du unter **Einstellungen → Mitteilungen** ein. Der Bereich ist in Fragen gegliedert: **Wohin?** (Dieser Browser und deine Geräte, je mit einem Etikett wie „An“ oder „Aus“), **Worüber?** (jede Art einzeln, dazu die Glocke), **Wann?** (Ruhezeiten, tägliche Zusammenfassung), **Von Saga?** (Mitteilungen der Assistentin) und **Erreichbarkeit**. Alle Schalter wirken sofort.
+Mitteilungen richtest du unter **Einstellungen → Mitteilungen** ein. Der Bereich ist in Fragen gegliedert: **Wohin?** (Dieser Browser und deine Geräte, je mit einem Etikett wie „An“ oder „Aus“), **Worüber?** (jede Art einzeln; die Glocke in Saga steht in einer zugeklappten Zeile „Auch in Saga unter der Glocke“ mit **Anpassen**), **Wann?** (Ruhezeiten, tägliche Zusammenfassung), **Von Saga?** (Mitteilungen der Assistentin) und **Erreichbarkeit**. Alle Schalter wirken sofort.
 
 ![Einstellungen → Mitteilungen: Abschnitte „Dieser Browser“, Geräte, ntfy, „Worüber?“ und Ruhezeiten](../bilder/b14-02-mitteilungen-einstellungen.png)
 

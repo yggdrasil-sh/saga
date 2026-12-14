@@ -98,8 +98,8 @@ Beispiel im iCloud-Schlüsselbund, im Google Passwortmanager oder auf einem Sich
 dich dann per Fingerabdruck, Gesicht oder Geräte-PIN an – ganz ohne Passwort. Ein Passkey funktioniert nur mit
 deinem Saga; eine gefälschte Seite kann ihn nicht abgreifen.
 
-1. Gib dem Passkey einen Namen, an dem du das Gerät erkennst, zum Beispiel „iPhone“ oder „Laptop“.
-2. Klick auf **Passkey hinzufügen**. („Was ist ein Passkey?“ klappt eine Erklärung auf.)
+1. Klick auf **Passkey hinzufügen**. („Was ist ein Passkey?“ klappt eine Erklärung auf.)
+2. Gib dem Passkey einen Namen, an dem du das Gerät erkennst, zum Beispiel „iPhone“ oder „Laptop“ (freiwillig), und klick auf **Passkey anlegen**.
 3. Dein Browser bzw. dein Handy fragt, ob du einen Passkey sichern willst. Bestätige mit Fingerabdruck,
    Gesicht oder PIN.
 4. Fertig – der Passkey steht jetzt in der Liste, mit Datum „angelegt“ und „zuletzt benutzt“.
@@ -139,7 +139,7 @@ weiter. Das schützt dich, falls jemand an deinem offenen Laptop sitzt.
 
 ### 5. Profil: Name und Profilbild
 
-Unter **Einstellungen → Profil** stellst du ein, wie andere dich sehen. Der Bereich hat drei Karten: **Profilbild**, **Name & Kontakt** und (wenn dein Server mit anderen Saga-Servern verbunden ist) **Sichtbarkeit**. Schalter wirken sofort; Textfelder (Anzeigename, E-Mail, öffentlicher Name) speichert der Balken unten: Sobald du etwas änderst, erscheint „Ungespeicherte Änderung“ mit **Verwerfen** und **Speichern**. Verlässt du die Seite mit Ungespeichertem, fragt Saga nach.
+Unter **Einstellungen → Profil** stellst du ein, wie andere dich sehen. Der Bereich hat drei Karten: **Profilbild**, **Name & Kontakt** und (wenn dein Server mit anderen Saga-Servern verbunden ist) **Sichtbarkeit**. Der öffentliche Name steht in einer Zeile (**Festlegen …** bzw. **Ändern …** öffnet das Feld mit Prüfung). Schalter wirken sofort; Textfelder (Anzeigename, E-Mail, öffentlicher Name) speichert der Balken unten: Sobald du etwas änderst, erscheint „Ungespeicherte Änderung“ mit **Verwerfen** und **Speichern**. Verlässt du die Seite mit Ungespeichertem, fragt Saga nach.
 
 **Anzeigename und E-Mail**
 
