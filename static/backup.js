@@ -322,14 +322,20 @@
       function vis() { wdf.hidden = sel.value !== 'weekly'; tmf.hidden = sel.value === 'off'; }
       sel.addEventListener('change', vis); vis();
       function put(b, ctl) {
-        say(m, ''); ctl.disabled = true;
+        say(m, ''); if (ctl) ctl.disabled = true;
         api('PUT', '/api/account/backup/settings', b).then(function (d) { S = Object.assign(S, d); say(m, T('✓ Gespeichert'), true); if (b.schedule !== undefined) { HK.toast(T('✓ Gespeichert')); load(); } })
-          .catch(function (e) { say(m, e.message); }).then(function () { ctl.disabled = false; });
+          .catch(function (e) { say(m, e.message); }).then(function () { if (ctl) ctl.disabled = false; });
+      }
+      // Uhrzeit und Zahl: entprellt speichern und das Feld nicht sperren. Chromium meldet "change" schon nach jedem Teil der
+      // Uhrzeit (Stunde, Minute) und bei jedem Pfeil im Zahlenfeld; gesperrt verlor das Feld den Fokus, und statt 07:30 blieb 00:40.
+      function later(ctl, body) {
+        var tmr = null;
+        ctl.addEventListener('change', function () { clearTimeout(tmr); tmr = setTimeout(function () { var b = body(); if (b) put(b, null); }, 600); });
       }
       sel.addEventListener('change', function () { put({ schedule: sel.value }, sel); });
-      tm.addEventListener('change', function () { put({ time: tm.value }, tm); });
+      later(tm, function () { return /^\d\d:\d\d$/.test(tm.value) ? { time: tm.value } : null; });
       wd.addEventListener('change', function () { put({ weekday: +wd.value }, wd); });
-      keep.addEventListener('change', function () { put({ keep: +keep.value }, keep); });
+      later(keep, function () { return keep.value !== '' ? { keep: +keep.value } : null; });
       var f = el('div', 'ub-planf');
       f.appendChild(field(T('Automatisch sichern'), sel)); f.appendChild(wdf); f.appendChild(tmf); f.appendChild(field(T('Backups behalten'), keep));
       w.appendChild(f);

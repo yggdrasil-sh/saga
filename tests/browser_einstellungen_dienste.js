@@ -285,6 +285,20 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   await p.locator('.ub-plan select').nth(1).selectOption('2'); await p.locator('.ub-plan input[type=time]').fill('04:30'); await p.locator('.ub-plan input[type=number]').fill('14'); await p.locator('.ub-plan input[type=number]').blur();
   await until(() => sent('PUT', '/api/account/backup/settings').length >= 3);
   ok(JSON.stringify(sent('PUT', '/api/account/backup/settings').map(c => c.body)) === JSON.stringify([{ weekday: 2 }, { time: '04:30' }, { keep: 14 }]), 'Backup: Zeitplan: Wochentag, Uhrzeit und Aufbewahrung speichern sofort, jedes nur sich selbst', sent('PUT', '/api/account/backup/settings').map(c => c.body));
+  // Uhrzeit per Tastatur wie ein Mensch (nicht fill): Chromium meldet "change" schon nach der Stunde - das Feld bleibt bedienbar,
+  // gespeichert wird einmal der fertige Wert (vorher: Feld gesperrt nach der ersten Ziffer, gespeichert 00:30 statt 07:30)
+  calls.length = 0;
+  await p.click('.ub-plan input[type=time]', { position: { x: 12, y: 10 } });
+  for (const ch of '0730') { await p.keyboard.type(ch); await p.waitForTimeout(120); }
+  const tmSt = await p.evaluate(() => { const i = document.querySelector('.ub-plan input[type=time]'); return { v: i.value, dis: i.disabled, foc: document.activeElement === i }; });
+  await until(() => sent('PUT', '/api/account/backup/settings').length >= 1); await p.waitForTimeout(1000);
+  ok(tmSt.v === '07:30' && !tmSt.dis && tmSt.foc && JSON.stringify(sent('PUT', '/api/account/backup/settings').map(c => c.body)) === JSON.stringify([{ time: '07:30' }]),
+    'Backup: Uhrzeit per Tastatur „0730“: Feld bleibt bedienbar, gespeichert wird einmal {time: "07:30"}', { tmSt, puts: sent('PUT', '/api/account/backup/settings').map(c => c.body) });
+  calls.length = 0; await p.focus('.ub-plan input[type=number]');
+  for (let i = 0; i < 3; i++) { await p.keyboard.press('ArrowUp'); await p.waitForTimeout(100); }
+  await until(() => sent('PUT', '/api/account/backup/settings').length >= 1); await p.waitForTimeout(1000);
+  ok(await p.inputValue('.ub-plan input[type=number]') === '17' && JSON.stringify(sent('PUT', '/api/account/backup/settings').map(c => c.body)) === JSON.stringify([{ keep: 17 }]),
+    'Backup: „Backups behalten“ dreimal Pfeil hoch (14 -> 17): einmal {keep: 17}', { v: await p.inputValue('.ub-plan input[type=number]'), puts: sent('PUT', '/api/account/backup/settings').map(c => c.body) });
   // Schalter
   calls.length = 0; await p.locator('.ub-cat').nth(3).click(); await until(() => sent('PUT', '/api/account/backup/settings').length);
   const sv = await until(async () => /Gespeichert/.test(await text('.ub-g-content .sp-card-m')), 3000);
