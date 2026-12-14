@@ -159,9 +159,10 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     ok('Dienst ohne Pruefung: Ring, "ohne Prüfung"', /is-none/.test(by.Drucker.gem) && by.Drucker.aria === 'Drucker, ohne Prüfung', by.Drucker);
     ok('Nur der gestoerte Dienst zeigt ein Schild', B.filter((b) => b.sign).length === 1);
     const rows = await p.evaluate(() => { const t = (e) => Math.round(e.getBoundingClientRect().top); const s = [...document.querySelectorAll('#rg-shelf .rg-slot')];
-      return { books: new Set(s.map(t)).size, end: t(document.querySelector('#rg-shelf .rg-end')), first: s.length ? t(s[0]) : null,
-        lamp: getComputedStyle(document.querySelector('.rg-lamp')).display }; });
-    ok('Breit: ein Boden, "+" und Lampe stehen mit darauf', rows.books === 1 && rows.end === rows.first && rows.lamp !== 'none', rows);
+      const r = (q) => document.querySelector(q).getBoundingClientRect(), add = r('#rg-shelf .rg-add'), lp = r('.rg-lamp');
+      return { books: new Set(s.map(t)).size, end: t(document.querySelector('#rg-shelf .rg-end')), first: s.length ? t(s[0]) : null, endW: Math.round(r('#rg-shelf .rg-end').width),
+        lamp: getComputedStyle(document.querySelector('.rg-lamp')).display, overlap: lp.width > 0 && lp.left < add.right }; });
+    ok('Breit: ein Boden, "+" und Lampe stehen mit darauf (ohne Ueberlappung)', rows.books === 1 && rows.end === rows.first && rows.lamp !== 'none' && !rows.overlap, rows);
     ok('Jedes Buch ein echter Link (neuer Tab) mit Ziffer 1-9', B.every((b, i) => /^https?:\/\//.test(b.href) && b.target === '_blank' && b.keys === String(i + 1)), B);
     const PAL = /\brg-c-(gray|brown|orange|yellow|green|blue|purple|pink|red)\b/;
     ok('Farbe aus den neun Palettenfarben', B.every((b) => PAL.test(b.cls)), B.map((b) => b.cls));

@@ -109,11 +109,11 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 .rg-add{display:flex;align-items:center;justify-content:center;flex:none;width:calc(58px * var(--rg-k));height:calc(190px * var(--rg-k));
   border:1.5px dashed var(--field);border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:1.6rem;cursor:pointer}
 .rg-add:hover,.rg-add:focus-visible{color:var(--fg);border-color:var(--accent)}
-.rg-lamp{position:absolute;right:0;bottom:var(--rg-board);display:none;align-items:flex-end;justify-content:center;width:110px;height:170px}
-@container (min-width:185px){.rg-lamp{display:flex}}
-.rg-lamp::before{content:"";position:absolute;left:50%;top:38%;width:240px;height:240px;transform:translate(-50%,-50%);
+.rg-lamp{position:absolute;right:0;bottom:var(--rg-board);display:none;align-items:flex-end;justify-content:center;width:84px;height:160px}
+@container (min-width:160px){.rg-lamp{display:flex}}
+.rg-lamp::before{content:"";position:absolute;left:50%;top:38%;width:220px;height:220px;transform:translate(-50%,-50%);
   background:radial-gradient(closest-side,var(--rg-glow),transparent);pointer-events:none}
-.rg-lamp img{position:relative;width:80px;height:auto}
+.rg-lamp img{position:relative;width:72px;height:auto}
 
 /* --- Tisch ------------------------------------------------------------------------------------------------------------------- */
 .rg-table{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.5rem 1.4rem;padding:.6rem .3rem 1rem}
