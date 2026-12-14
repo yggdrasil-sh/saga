@@ -170,7 +170,7 @@ a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);c
   .rg-em{display:none}
   .rg-t{max-height:calc(100% - 50px);font-size:13px}
   .rg-lamp{display:none}
-  .rg-sheet{flex:1 1 140px}
+  .rg-sheet{flex:1 1 172px;max-width:none}
   .rg-note{flex:1 1 100%;max-width:320px}
   .rg-photo{flex:0 0 180px}
 }
