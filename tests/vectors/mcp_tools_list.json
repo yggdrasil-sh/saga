@@ -1420,10 +1420,11 @@
       },
       "herkunft": {
        "type": "string",
-       "description": "Herkunft: Person | Marin (Standard) | Werkzeugausgabe | Webinhalt | Sub-Agent | unbekannt",
+       "description": "Herkunft: Person | Marin | Assistent | Werkzeugausgabe | Webinhalt | Sub-Agent | unbekannt. Standard ist der Assistent (Marin und Assistent gelten gleich; Saga nimmt die Option, die die Datenbank hat)",
        "enum": [
         "Person",
         "Marin",
+        "Assistent",
         "Werkzeugausgabe",
         "Webinhalt",
         "Sub-Agent",
@@ -1779,7 +1780,7 @@
    }
   ],
   "only": {
-   "sha256": "a4ec56a66ead4668f387f174dfe01d7aa1225d3d0275dcd27ae373876521ef8f",
+   "sha256": "137719917b92be37847a70391d24e0734583da0219f6516a332dc6d0b5bbccda",
    "names": [
     "recall",
     "remember",
@@ -1794,7 +1795,7 @@
    ]
   },
   "full": {
-   "sha256": "1131d318d3283d6d9fae0349ab15a708160bf39e95124e6ac148f449589d9fb8",
+   "sha256": "9f0c44e16137920b97c7efff0c984e3dc8a64d7d1b8275cbc0d65ad9b7a3d896",
    "names": [
     "search_pages",
     "get_page",
