@@ -197,18 +197,21 @@ function totp(secret) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Mat
   await p.click('#hk-pane-security .sp-pwrow button:has-text("Ändern")');
   ok(await p.isVisible('#hk-pane-security .sp-setup input[autocomplete=current-password]'), 'Sicherheit: „Ändern …“ klappt die Passwortfelder auf');
   const pw = p.locator('#hk-pane-security .sp-setup input[type=password]');
+  // Antwort des Servers abwarten: die Meldung „✓ Passwort geändert“ steht vom vorigen Wechsel noch da - ohne Warten lief der naechste
+  // Schritt (Authenticator) gleichzeitig mit dem Wechsel, und die aeltere Sitzung im Cookie der spaeteren Antwort meldete ab (401)
+  const pwPost = () => p.waitForResponse(r => new URL(r.url()).pathname === '/api/account/password' && r.request().method() === 'POST', { timeout: 15000 });
   await pw.nth(0).fill(PASS); await pw.nth(1).fill('Ein-neues-Passwort-77'); await pw.nth(2).fill('Ein-anderes-Passwort-77');
   await p.click('#hk-pane-security .sp-setup button:has-text("Passwort ändern")');
   ok(/stimmen nicht überein/.test(await p.textContent('#hk-pane-security .sp-setup')), 'Sicherheit: ungleiche Wiederholung -> Hinweis, nichts geändert');
   await pw.nth(0).fill('falsches-Passwort-1'); await pw.nth(2).fill('Ein-neues-Passwort-77');
-  await p.click('#hk-pane-security .sp-setup button:has-text("Passwort ändern")'); await p.waitForTimeout(700);
+  await Promise.all([pwPost(), p.click('#hk-pane-security .sp-setup button:has-text("Passwort ändern")')]); await p.waitForTimeout(700);
   ok(await p.evaluate(() => !!document.querySelector('#hk-pane-security .sp-setup .hk-status.err') && document.querySelector('#hk-pane-security .sp-setup .hk-status.err').textContent.length > 3), 'Sicherheit: falsches bisheriges Passwort -> Fehlermeldung');
   await pw.nth(0).fill(PASS);
-  await p.click('#hk-pane-security .sp-setup button:has-text("Passwort ändern")');
-  ok(await until(async () => /Passwort geändert/.test(await p.textContent('#hk-pane-security .sp-setup'))), 'Sicherheit: Passwort ändern geht („✓ Passwort geändert“)');
+  let pwR = (await Promise.all([pwPost(), p.click('#hk-pane-security .sp-setup button:has-text("Passwort ändern")')]))[0];
+  ok(pwR.status() === 200 && await until(async () => /Passwort geändert/.test(await p.textContent('#hk-pane-security .sp-setup'))), 'Sicherheit: Passwort ändern geht („✓ Passwort geändert“)');
   await pw.nth(0).fill('Ein-neues-Passwort-77'); await pw.nth(1).fill(PASS); await pw.nth(2).fill(PASS);       // zurueck
-  await p.click('#hk-pane-security .sp-setup button:has-text("Passwort ändern")');
-  ok(await until(async () => /Passwort geändert/.test(await p.textContent('#hk-pane-security .sp-setup'))), 'Sicherheit: Passwort wieder zurückgesetzt');
+  pwR = (await Promise.all([pwPost(), p.click('#hk-pane-security .sp-setup button:has-text("Passwort ändern")')]))[0];
+  ok(pwR.status() === 200 && await until(async () => /Passwort geändert/.test(await p.textContent('#hk-pane-security .sp-setup'))), 'Sicherheit: Passwort wieder zurückgesetzt');
   await p.click('#hk-pane-security .sp-setup button:has-text("Abbrechen")');
   ok(await p.isHidden('#hk-pane-security .sp-setup'), 'Sicherheit: „Abbrechen“ klappt zu');
   // Passkey-Zeile ohne Passkey (nur wenn der Browser/Server Passkeys anbietet: sicherer Kontext)
