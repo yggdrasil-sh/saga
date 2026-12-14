@@ -202,6 +202,12 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     ok('Zettel und Satz aktualisiert', await until(() => p.evaluate(() => document.querySelectorAll('.rg-note li').length === 1
       && document.getElementById('rg-say').textContent.indexOf('1 Aufgabe wartet heute auf dich.') >= 0), 5000));
     await p.waitForTimeout(500);
+    // Fokus auf einem Blatt bleibt, wenn der Tisch neu aufgebaut wird (Statusabfrage alle 60 s, Aufgaben, Termine)
+    await p.focus('#rg-table a.rg-sheet >> nth=1'); const fh = await p.evaluate(() => document.activeElement.getAttribute('href'));
+    await p.evaluate(() => document.dispatchEvent(new CustomEvent('hk-heute'))); await p.waitForTimeout(150);
+    const fa = await p.evaluate(() => ({ cls: document.activeElement.className, href: document.activeElement.getAttribute('href') }));
+    ok('Tisch neu aufgebaut: Fokus bleibt auf dem Blatt', /rg-sheet/.test(fa.cls) && fa.href === fh, { fh, fa });
+    await p.evaluate(() => document.activeElement.blur());
 
     // --- Tastatur: Tab und Fokus, Ziffern ----------------------------------------------------------------------------------
     await p.focus('.rg-edit'); await p.keyboard.press('Tab'); await p.waitForTimeout(400);
@@ -289,6 +295,12 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     ok('Schmal: "+" steht mit auf dem letzten Boden (kein leerer Boden nur fuer das Plus)', nar.end === nar.lastBook, nar);
     await shot(m.p, '3683-schmal');
     await m.ctx.close();
+    // Mittlere Breite (ohne Leiste rechts): kein waagrechter Ueberlauf (Lampenschein)
+    const md = await login(br, S.anna, S.pw, { viewport: { width: 900, height: 900 } });
+    await md.p.goto(BASE + '/dashboard'); await md.p.waitForTimeout(1500);
+    const mdw = await md.p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, lamp: getComputedStyle(document.querySelector('.rg-lamp')).display }));
+    ok('Mittel (900 px): kein waagrechter Ueberlauf, Lampe steht', mdw.sw <= mdw.cw && mdw.lamp !== 'none', mdw);
+    await md.ctx.close();
 
     // --- Zurueck auf Klassisch ---------------------------------------------------------------------------------------------
     await p.click('#hz-view .hz-view-b[data-view="classic"]'); await p.waitForTimeout(600);

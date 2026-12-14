@@ -232,9 +232,11 @@
   function table() {
     var box = $('rg-table'); if (!box) return;
     var a = document.activeElement, inNote = !!(a && a.closest && a.closest('.rg-note'));
+    var href = !inNote && a && box.contains(a) && a.getAttribute('href');      // Fokus auf einem Blatt: nach dem Neuaufbau wieder dort
     box.textContent = '';
     sheets(box); photoBox(box); note(box);
     if (inNote) { var c = box.querySelector('.rg-note input:not([disabled])') || $('rg-note-h'); if (c) c.focus(); }
+    else if (href) { var s = [].filter.call(box.querySelectorAll('a[href]'), function (x) { return x.getAttribute('href') === href; })[0]; if (s) s.focus(); }
   }
   function yearAgo() {
     var day = isoDay(new Date());

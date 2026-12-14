@@ -25,6 +25,7 @@ body.heute-page>main.hz{position:relative}
 /* --- Umschalten: Klassisch <-> Regal --------------------------------------------------------------------------------- */
 .rg-only{display:none}
 body.hz-regal{--hz-w:1180px}
+body.hz-regal>main.hz{overflow-x:clip}             /* Lampenschein ragt sonst bei mittlerer Breite (ohne Leiste) ueber den Rand */
 body.hz-regal :is(#hz-recent,.cats,#heute>.empty,.bm-add-row,#hz-parts){display:none}
 
 /* --- Begruessung, Satz zum Tag, Fenster ------------------------------------------------------------------------------- */
