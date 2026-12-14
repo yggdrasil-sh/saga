@@ -1,7 +1,7 @@
 """Browser: Layout-Editor des Raumdisplays (Bugs-DB 3027, static/raumdisplay.js layoutEditor, saga/raum_layout.py).
 
 Ein Konto mit einem Display (ohne gespeichertes Layout):
-- Block "Layout" zeigt die Vorschau 3:2 mit dem Standard (Uhr 2x1 oben links, Termine 2x2 darunter, Listen 2x2 oben rechts,
+- Reiter "Layout" der Display-Seite (3682) zeigt die Vorschau 3:2 mit dem Standard (Uhr 2x1 oben links, Termine 2x2 darunter, Listen 2x2 oben rechts,
   Zuhause 2x1 darunter), Hinweis "Standard-Layout", Bausteine Timer und "Zuletzt gesagt".
 - Ziehen mit der Maus: Kachel Zuhause entfernen (Entf), Baustein Timer auf das freie Feld unten rechts ziehen -> sitzt dort.
 - Tastatur/Pfeil-Knoepfe: Uhr waehlen, Pfeil nach unten tauscht mit Termine (gleich breit), Pfeiltaste nach oben zurueck,
@@ -80,9 +80,11 @@ def kacheln(pg):
 
 def oeffnen(pg):
     pg.goto(BASE + "/dashboard?settings=raumdisplay")
-    pg.wait_for_selector(".hk-rd-card", timeout=15000)
-    blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk", has=pg.locator("summary", has_text="Layout")).first
-    blk.locator("summary").click()
+    pg.wait_for_selector(".rds-dev-card", timeout=15000)
+    pg.locator(".rds-dev-card").first.get_by_role("button", name="Einrichten").click()
+    pg.wait_for_selector(".rds-crumb", timeout=10000)
+    pg.locator(".rds-tab", has_text="Layout").click()
+    blk = pg.locator(".rds-panel-tab:not([hidden])")
     pg.wait_for_selector(".hk-rl-tile", timeout=10000)
     blk.scroll_into_view_if_needed()
     return blk
@@ -173,8 +175,9 @@ def run(raum):
         ok(f"Baustein per Klick: Zuletzt gesagt im ersten freien Feld ({k.get('zuletzt')})", k.get("zuletzt") == [0, 0, 1, 1], k)
 
         # --- Speichern ------------------------------------------------------------------------------------------------
-        blk.locator(".hk-rd-act .btn-primary").last.click()
-        pg.wait_for_selector(".hk-rd-card .hk-status.ok", timeout=8000)
+        ok("Aenderung am Layout meldet sich im Speicherbalken", "Layout" in pg.locator(".rds-bar:not([hidden]) .sp-savebar-t").inner_text())
+        pg.locator(".rds-bar:not([hidden])").get_by_role("button", name="Speichern").click()
+        pg.wait_for_function("() => document.querySelector('.rds-bar').hidden", timeout=8000)
         shot(blk, "4-gespeichert")
         shot(blk, "4b-gespeichert-meldung", "end")
         e = einst(did).get("layout") or {}
@@ -191,8 +194,8 @@ def run(raum):
         # --- Standard wiederherstellen -------------------------------------------------------------------------------
         blk.locator("button", has_text="Standard wiederherstellen").click()
         ok("Standard wiederherstellen setzt die Vorschau zurueck", kacheln(pg) == STD, kacheln(pg))
-        blk.locator(".hk-rd-act .btn-primary").last.click()
-        pg.wait_for_selector(".hk-rd-card .hk-status.ok", timeout=8000)
+        pg.locator(".rds-bar:not([hidden])").get_by_role("button", name="Speichern").click()
+        pg.wait_for_function("() => document.querySelector('.rds-bar').hidden", timeout=8000)
         ok("Standard gespeichert -> Schluessel weg, /zustand Standard", "layout" not in einst(did) and zustand(tok)["layout"]["standard"] is True)
         ctx.close()
 
@@ -206,7 +209,7 @@ def run(raum):
             pg.locator(".hk-rl-tile[data-typ=liste]").click()
             pg.wait_for_selector(".hk-rl-pfeil")
             if touch:
-                breit = pg.evaluate("() => [...document.querySelectorAll('.hk-set-raumdisplay *')].some(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'auto') || document.documentElement.scrollWidth > innerWidth")
+                breit = pg.evaluate("() => [...document.querySelectorAll('.hk-set-raumdisplay .rds-panel-tab *')].some(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'auto') || document.documentElement.scrollWidth > innerWidth")
                 ok("schmal: kein waagerechtes Scrollen", not breit)
                 klein = pg.evaluate("() => [...document.querySelectorAll('.hk-rl-pfeil, .hk-rl-baustein')].filter(e => e.getBoundingClientRect().height < 40).length")
                 ok(f"schmal: Pfeile und Bausteine mind. 40 px hoch ({klein} zu klein)", klein == 0)

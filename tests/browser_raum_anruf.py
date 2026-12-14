@@ -178,11 +178,11 @@ def run(b):
     # Einstellungen
     pg3 = ctx.new_page()
     pg3.goto(BASE + "/dashboard?settings=raumdisplay")
-    pg3.wait_for_selector(".hk-rd-card", timeout=15000)
-    karten = {pg3.locator(".hk-rd-card").nth(i).get_attribute("aria-label"): pg3.locator(".hk-rd-card").nth(i).locator(".hk-rd-meta").inner_text()
-              for i in range(pg3.locator(".hk-rd-card").count())}
+    pg3.wait_for_selector(".rds-dev-card", timeout=15000)
+    karten = {pg3.locator(".rds-dev-card").nth(i).get_attribute("aria-label"): " ".join(pg3.locator(".rds-dev-card").nth(i).locator(".rds-anruf").all_inner_texts())
+              for i in range(pg3.locator(".rds-dev-card").count())}
     ok("Einstellungen: Kueche 'Fuer Anrufe bestaetigt'; Flur und Altgeraet (noch keine Schluessel) ohne Zeile",
-       "Für Anrufe bestätigt" in karten.get("Kueche", "") and "Anrufe" not in karten.get("Flur", "x") and "Anrufe" not in karten.get("Alt", "x"), karten)
+       "Für Anrufe bestätigt" in karten.get("Kueche", "") and karten.get("Flur", "x") == "" and karten.get("Alt", "x") == "", karten)
     ctx.close()
 
     # --- falsches s ------------------------------------------------------------------------------------------------------
@@ -304,11 +304,11 @@ def run(b):
     ctx = kontext(b, A, viewport={"width": 1300, "height": 900})
     pg = ctx.new_page()
     pg.goto(BASE + "/dashboard?settings=raumdisplay")
-    pg.wait_for_selector(".hk-rd-card", timeout=15000)
-    alle = pg.locator(".hk-rd-card > .hk-rd-meta").all_inner_texts()
+    pg.wait_for_selector(".rds-dev-card", timeout=15000)
+    alle = [" ".join(pg.locator(".rds-dev-card").nth(i).locator(".rds-anruf").all_inner_texts()) for i in range(pg.locator(".rds-dev-card").count())]
     ok("Einstellungen: 'Konto-Schluessel geaendert - neu bestaetigen' bei der Kueche", any("Konto-Schlüssel geändert" in t for t in alle), alle)
     ok("Einstellungen: 'Bestaetigung offen' mit Hinweis QR-Code (Flur)", any("Bestätigung offen" in t and "QR-Code am Display scannen" in t for t in alle), alle)
-    ok("Einstellungen: Altgeraet ohne Anruf-Zeile (3 von 4 Displays mit Zeile)", sum("Anrufe" in t for t in alle) == 3 and len(alle) == 4, (sum("Anrufe" in t for t in alle), len(alle)))
+    ok("Einstellungen: Altgeraet ohne Anruf-Zeile (3 von 4 Displays mit Zeile)", sum(bool(t) for t in alle) == 3 and len(alle) == 4, (sum(bool(t) for t in alle), len(alle)))
     if SHOTS:
         pg.screenshot(path=os.path.join(SHOTS, "raum-anruf-einstellungen.png"))
     ctx.close()

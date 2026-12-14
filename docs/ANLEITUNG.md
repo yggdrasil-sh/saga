@@ -1874,12 +1874,23 @@ Aktivierungswort („Hey Saga“ ab Werk). Es gehört einem Konto (dem Besitzer)
 von Saga – keine Seiten, Chats, Gedächtnis oder Einstellungen. Du verwaltest deine Displays unter Einstellungen ›
 Verbindungen › **Raumdisplays**.
 
+**So ist die Seite aufgebaut:** Oben steht **Display koppeln**, darunter eine Karte je Gerät mit Raum, Zustand (Aktiv oder Gesperrt)
+und einer Zeile **Darf: …**. Sie nennt, was das Display ausrichten darf (z. B. „2 Listen“, „1 Kalender“, „3 Geräte zuhause“, „1 Wert
+angezeigt“). Hat ein neues Display noch nichts bekommen, steht dort **Darf noch nichts** und **Einrichten** ist der Hauptknopf. **Sperren**,
+**Entsperren** und **Entkoppeln** erreichst du direkt auf der Karte, mit einem Klick (Entkoppeln fragt zur Sicherheit nach). Unter
+**Gilt für alle Displays** liegen die Dinge, die du nur einmal einrichtest: Sprachassistent, Stimme (ElevenLabs), Home Assistant und
+der Hinweis „Was passiert mit dem Gesagten?“. **Einrichten** öffnet die Seite des Displays (mit Brotkrumen „Raumdisplays › Küche“ zum
+Zurückgehen) mit den Reitern **Freigaben**, **Assistent & Sprache**, **Layout** und **Name & Raum**; ein Echo-Dot hat kein Layout, dafür
+den Reiter **Echo**. Schalter und Auswahlfelder speichern sofort („✓ Gespeichert“). Alles, was du in Textfelder tippst, sowie die
+Freigaben, die Home-Assistant-Einträge und das Layout, sammelt ein Speicherbalken am unteren Rand: Erst **Speichern** schreibt sie,
+**Verwerfen** nimmt sie zurück, und beim Verlassen der Seite fragt Saga nach, wenn noch etwas offen ist.
+
 **Was der Admin einschalten muss:**
 
 - Admin-Bereich › KI-Assistent › **Raumdisplay-KI** › **Raumdisplays erlauben** (ab Werk aus; ohne Haken kann niemand
   koppeln, gekoppelte Displays ruhen und laufen danach ohne neue Einrichtung weiter). Optional nur für bestimmte Gruppen.
 - Für Sprachantworten ein Anthropic-Schlüssel: der des Admins (gleiche Karte, mit Modell, Standard `claude-haiku-5-5`) oder ein
-  eigener je Besitzer unter Einstellungen › Raumdisplays › Sprachassistent. Ohne Schlüssel sagt das Display „Der
+  eigener je Besitzer unter Einstellungen › Raumdisplays › Gilt für alle Displays › Sprachassistent. Ohne Schlüssel sagt das Display „Der
   Sprachassistent ist nicht eingerichtet.“; Listen, Uhrzeit und Timer gehen trotzdem (per Sprache nur auf Deutsch).
 - Nur für die Spracherkennung über Saga (siehe unten): ein **Diktat-Dienst** (Admin › KI-Assistent › Diktat).
 - Für Home Assistant je Besitzer: eigene Adresse und Token (siehe unten). Interne Adressen und `http` brauchen eine Freigabe
@@ -1890,13 +1901,13 @@ koppeln** (oder den QR-Code scannen), anmelden, **die vier Symbole auf Handy und
 Namen) eintragen, „Symbole stimmen – koppeln“. Stimmen sie nicht überein, abbrechen. **Entkoppeln** (Einstellungen oder am
 Display „Das bin ich nicht – trennen“) nimmt dem Display sofort jeden Zugriff; ein neues Koppeln ist nötig.
 
-**Sperren statt Löschen:** **Sperren** hält ein Display an, ohne es zu löschen – **Entsperren** genügt, neu koppeln ist nicht
+**Sperren statt Löschen:** **Sperren** hält ein Display an, ohne es zu löschen (ein Klick, ohne Rückfrage) – **Entsperren** genügt, neu koppeln ist nicht
 nötig. Saga sperrt auch selbst: Änderst du dein Passwort mit Abmelden der Geräte (Standard) oder meldet der Admin dich überall
 ab, setzt dein Passwort mit Abmelden neu oder sperrt das Konto, sind alle Displays gesperrt; in den Einstellungen nennt
 „Gesperrt“ dann diesen Grund (beim Daraufzeigen). Entzieht der Admin die Freigabe (Haken oder
 Gruppe), ruhen die Displays, bis sie wieder erlaubt ist; eine eigene Sperre bleibt dabei bestehen.
 
-**Freigaben – was ein Display sehen darf:** Unter **Freigaben** wählst du je Display aus. Es bekommt nur das:
+**Freigaben – was ein Display sehen darf:** Auf der Seite des Displays (**Einrichten**) wählst du im Reiter **Freigaben** aus. Es bekommt nur das:
 
 - **Listen:** deine Datenbanken, die als Aufgabenquelle eingerichtet sind (auch geteilte), und einzelne Seiten mit Checklisten
   (ohne Unterseiten). Abhaken und Anlegen geht nur mit Bearbeiten-Recht. Für Seiten kannst du erledigte Punkte täglich
@@ -1907,11 +1918,10 @@ Gruppe), ruhen die Displays, bis sie wieder erlaubt ist; eine eigene Sperre blei
 Notizen, Datenbanken, Chats und das Gedächtnis lassen sich nie freigeben; eine als Gedächtnis gebundene Datenbank fehlt in
 der Auswahl. Der Assistent sieht nur, was für genau dieses Display freigegeben ist.
 
-**Home Assistant:** Einmal je Konto trägst du unter Einstellungen › Raumdisplays › **Home Assistant** Adresse und einen
+**Home Assistant:** Einmal je Konto trägst du unter Einstellungen › Raumdisplays › Gilt für alle Displays › **Home Assistant** Adresse und einen
 Zugriffstoken ein und prüfst die Verbindung. Nimm dafür einen **eigenen HA-Benutzer ohne Admin-Rechte**: Saga schließt Tore,
-Türen, Schlösser und Alarmanlagen aus, erkennt aber nicht jeden harmlos benannten Schalter. Je Display gibst du dann
-einzelne Geräte frei (höchstens 20 Aktionen und 12 Anzeigen): Lampen, Schalter, Ventilatoren, Heizung/Klima, Mediaplayer,
-Rollläden, Staubsauger und Szenen; Gruppen und Szenen nur, wenn jedes Mitglied selbst freigebbar ist. Aktionen erscheinen als
+Türen, Schlösser und Alarmanlagen aus, erkennt aber nicht jeden harmlos benannten Schalter. Je Display gibst du dann im Reiter Freigaben (Karte **Zuhause**) einzelne Geräte frei (höchstens 20 Aktionen und 12 Anzeigen): Lampen, Schalter, Ventilatoren, Heizung/Klima, Mediaplayer,
+Rollläden, Staubsauger und Szenen; Gruppen und Szenen nur, wenn jedes Mitglied selbst freigebbar ist. Neue Geräte dürfen zuerst nichts: Du hakst unter „Erweitert“ an, was erlaubt ist. Aktionen erscheinen als
 Knöpfe und per Sprache („Mach das Licht in der Küche an“), Anzeigen als Werte (z. B. Temperatur). Ohne Freigaben oder ohne
 Anbindung zeigt das Display nichts davon.
 
@@ -1952,9 +1962,8 @@ Zuhören leiser stellen“ und „Player ohne Lautstärkeregelung pausieren“. 
 **Erscheinungsbild** (Theme: Hell, Dunkel, Saga, Sayuri, Pergament; auch per Sprache mit „Theme Pergament“), Bewegung reduzieren, automatische Helligkeit
 und wie lange erledigte Punkte sichtbar bleiben.
 
-**Stimme (ElevenLabs):** Ab Werk spricht das Display mit der lokalen Stimme (Piper auf dem Display). Unter Einstellungen › Raumdisplays ›
-**Stimme** kannst du je Display auf **ElevenLabs** umstellen (Modell `eleven_v4_turbo`). Dann gehen die Antworttexte satzweise über Saga an
-ElevenLabs, einen Cloud-Dienst in den USA – der Hinweis steht an der Auswahl. Den API-Schlüssel trägst du selbst ein; er gilt für dein ganzes
+**Stimme (ElevenLabs):** Ab Werk spricht das Display mit der lokalen Stimme (Piper auf dem Display). Im Reiter **Assistent & Sprache** (Karte **Stimme**) kannst du je Display auf **ElevenLabs** umstellen (Modell `eleven_v4_turbo`). Dann gehen die Antworttexte satzweise über Saga an
+ElevenLabs, einen Cloud-Dienst in den USA – der Hinweis steht an der Auswahl. Den API-Schlüssel trägst du selbst ein, einmal unter Gilt für alle Displays › **Stimme (ElevenLabs)**; er gilt für dein ganzes
 Konto, wird verschlüsselt gespeichert und nie wieder angezeigt (nur „gespeichert“). Ohne eigene Voice-ID spricht eine allgemeine Stimme
 aus der ElevenLabs-Bibliothek; eine eigene Stimme trägst du als Voice-ID ein (leer = wieder die allgemeine). Du kannst eine
 Obergrenze für Zeichen pro Tag und pro Monat setzen; darunter siehst du, wie viele Zeichen heute und in diesem Monat verbraucht sind. Ist

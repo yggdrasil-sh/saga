@@ -42,6 +42,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Unter 760 px wie bisher erst die Liste, dann der Bereich. Bausteine (Karte, Zeile, Etikett, Fußzeile, Speicherbalken)
   in `static/settings-page.css` für die nächsten Schritte. Solange die Einstellungen offen sind, lösen Einbuchstaben-
   Kürzel der Seite dahinter (z. B. `N`) nichts mehr aus.
+- **Raumdisplays neu geordnet (3682, UI-Rework 3/5):** Einstellungen › Raumdisplays zeigt zuerst eine Karte je Gerät mit
+  Raum, Zustand und der Zeile „Darf: …“ (z. B. „2 Listen“, „3 Geräte zuhause“; ohne Freigaben „Darf noch nichts“, dann ist
+  „Einrichten“ der Hauptknopf). Sperren, Entsperren und Entkoppeln (mit Rückfrage) gehen mit einem Klick direkt auf der
+  Karte, „Display koppeln“ steht oben rechts. Was nur einmal gilt, liegt unter „Gilt für alle Displays“: Sprachassistent,
+  Stimme (der ElevenLabs-Schlüssel steht nur noch dort, nicht mehr bei jedem Display), Home Assistant und „Was passiert mit
+  dem Gesagten?“ (Wortlaut unverändert). „Einrichten“ öffnet die Seite des Displays mit Brotkrumen und den Reitern
+  Freigaben, Assistent & Sprache, Layout und Name & Raum (Echo-Dot: kein Layout, dafür „Echo“). Schalter und Auswahlfelder
+  speichern sofort, Textfelder, Freigaben, Home-Assistant-Einträge und Layout sammelt ein Speicherbalken (mit „Verwerfen“
+  und Rückfrage beim Verlassen). Keine Server-Änderung; die Schnittstellen `/api/settings/raum` und `/api/settings/echo`
+  bleiben, neue Geräte dürfen weiter zuerst nichts. Eigene Stile in `static/raumdisplay-settings.css`.
 - **Raumdisplay als Anruf-Gerät, Vorarbeit (3490):** Der Server kennt jetzt die Anruf-Identität eines Raumdisplays: eigene
   Schlüssel (nie ein Chat-Gerät), Bestätigung durch ein Chat-Gerät des Besitzers (Zertifikat mit dem Identitätsschlüssel),
   Schema 58 (nur neue Tabellen). Routen `/api/raum/v1/anruf/{schluessel,bestaetigung/<bid>}` und

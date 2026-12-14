@@ -1,6 +1,6 @@
 """Browser: HA-Freigaben je Geraet (Bugs-DB 3289, static/raumdisplay.js, saga/raum_ha.py).
 
-Einstellungen > Raumdisplays > Display > Home Assistant > Aktionen, mit einer kleinen HA-Attrappe auf Loopback (nur /api/states):
+Einstellungen > Raumdisplays > Display > Freigaben > Zuhause (3682), mit einer kleinen HA-Attrappe auf Loopback (nur /api/states):
 - Anlegen mit Standard: Lampe waehlen -> eine Zeile, Name einmal, "Alle Aktionen erlaubt", "Erweitert" zu; dieselbe Lampe steht
   danach nicht mehr in der Auswahl.
 - Rollladen (cover, device_class shutter): Standard wie bei Lampen - "Alle Aktionen erlaubt", ohne Hinweis "sensibel";
@@ -110,20 +110,48 @@ def cleanup():
 
 
 def ha_block(pg):
-    blk = pg.locator(".hk-rd-card").first.locator("details.hk-rd-blk").filter(
-        has=pg.locator("summary", has_text=re.compile(r"^Home Assistant$"))).first
-    blk.evaluate("e => e.open = true")
-    blk.locator(".hk-rd-ha-add select").first.wait_for(timeout=15000)
+    """Karte 'Zuhause' im Reiter Freigaben der Display-Seite (3682)."""
+    pg.locator(".rds-tab", has_text=re.compile("^Freigaben$")).click()
+    blk = pg.locator(".rds-panel-tab:not([hidden]) .sp-card", has=pg.locator("h4", has_text=re.compile("^Zuhause$")))
+    blk.locator(".rds-ha-add").first.wait_for(state="attached", timeout=15000)
     return blk
 
 
 def zeile(blk, eid):
-    return blk.locator(".hk-rd-opt.hk-rd-ha").filter(has_text=eid).first
+    return blk.locator(".rds-ha").filter(has_text=eid).first
+
+
+def sub(z):
+    return z.locator(".sp-row-d").first.inner_text()
+
+
+def bearb(z):
+    """Bearbeiten-Feld der Zeile (folgt der Zeile), bei Bedarf geoeffnet."""
+    pn = z.locator("xpath=following-sibling::div[1]")
+    if pn.evaluate("e => e.hidden"):
+        z.get_by_role("button", name="Bearbeiten").click()
+    return pn
+
+
+def neu(blk, eid, name=None):
+    blk.get_by_role("button", name="Gerät freigeben").click()
+    add = blk.locator(".rds-ha-add").first
+    add.locator("select").select_option(eid)
+    if name is not None:
+        add.locator("input").fill(name)
+    add.get_by_role("button", name="Hinzufügen").click()
+
+
+def speichern(pg):
+    pg.locator(".rds-bar:not([hidden])").get_by_role("button", name="Speichern").click()
+    pg.wait_for_function("() => document.querySelector('.rds-bar').hidden", timeout=10000)
 
 
 def oeffnen(pg):
     pg.goto(BASE + "/dashboard?settings=raumdisplay")
-    pg.wait_for_selector(".hk-rd-card", timeout=15000)
+    pg.wait_for_selector(".rds-dev-card", timeout=15000)
+    pg.locator(".rds-dev-card").first.get_by_role("button", name="Einrichten").click()
+    pg.wait_for_selector(".rds-crumb", timeout=10000)
     return ha_block(pg)
 
 
@@ -169,105 +197,94 @@ def run(did):
         ok(f"3369 Hinweis: Raum Erdgeschoss ohne Licht -> Warnung ({lh.inner_text() if lh.count() else '-'})",
            lh.count() == 1 and lh.get_attribute("data-lage") == "keine" and "hk-rd-warn" in (lh.get_attribute("class") or "")
            and "„Erdgeschoss“" in lh.inner_text())
-        add = blk.locator(".hk-rd-ha-add").first
-        ok("Aktion hinzufuegen: nur Geraet und Name, keine Aktionsauswahl mehr", add.locator("select").count() == 1, add.inner_html()[:300])
+        blk.get_by_role("button", name="Gerät freigeben").click()
+        add = blk.locator(".rds-ha-add").first
+        ok("Aktion hinzufuegen: nur Geraet und Name, keine Aktionsauswahl mehr", add.locator("select").count() == 1 and add.locator("input[type=checkbox]").count() == 0, add.inner_html()[:300])
 
         # Lampe mit Standard
         add.locator("select").select_option("light.kueche")
         ok("Name aus HA vorbelegt", add.locator("input").input_value() == "Küchenlicht", add.locator("input").input_value())
-        add.locator("button", has_text="Hinzufügen").click()
+        add.get_by_role("button", name="Hinzufügen").click()
         z = zeile(blk, "light.kueche")
         z.wait_for(timeout=5000)
-        ok(f"Lampe: eine Zeile, 'Alle Aktionen erlaubt' ({z.locator('small').first.inner_text()})",
-           "Alle Aktionen erlaubt" in z.locator("small").first.inner_text() and blk.locator(".hk-rd-opt.hk-rd-ha").count() == 1)
-        erw = z.locator("details.hk-rd-ha-erw")
-        ok("Lampe: 'Erweitert' zu, alle drei Aktionen angehakt",
-           erw.evaluate("e => e.open") is False and erw.locator("input[type=checkbox]:checked").count() == 3
-           and erw.locator("input[type=checkbox]").count() == 3)
-        add = blk.locator(".hk-rd-ha-add").first
+        ok(f"Lampe: eine Zeile, 'Alle Aktionen erlaubt' ({sub(z)})",
+           "Alle Aktionen erlaubt" in sub(z) and blk.locator(".rds-ha").count() == 1)
+        pn = bearb(z)
+        ok("Lampe: Bearbeiten zeigt 'Erweitert' mit allen drei Aktionen angehakt",
+           pn.locator("details.hk-rd-ha-erw").count() == 1 and pn.locator("input[type=checkbox]:checked").count() == 3
+           and pn.locator("input[type=checkbox]").count() == 3)
+        blk.get_by_role("button", name="Gerät freigeben").click()
+        add = blk.locator(".rds-ha-add").first
         opts = add.locator("select option").evaluate_all("os => os.map(o => o.value)")
         ok(f"dieselbe Lampe nicht noch einmal waehlbar ({opts})", "light.kueche" not in opts and "light.flur" in opts, opts)
 
         # Rollladen (shutter): nicht sensibel, Standard alle Aktionen; danach wieder entfernen
-        add.locator("select").select_option("cover.rollladen")
-        add.locator("button", has_text="Hinzufügen").click()
+        neu(blk, "cover.rollladen")
         r = zeile(blk, "cover.rollladen")
         r.wait_for(timeout=5000)
-        rerw = r.locator("details.hk-rd-ha-erw")
-        ok(f"Rollladen (shutter): 'Alle Aktionen erlaubt' ({r.locator('small').first.inner_text()})",
-           "Alle Aktionen erlaubt" in r.locator("small").first.inner_text())
-        ok("Rollladen (shutter): 'Erweitert' zu, kein Hinweis sensibel, alle vier Haken",
-           rerw.evaluate("e => e.open") is False and "Sensibles Gerät" not in rerw.inner_text()
+        rerw = bearb(r)
+        ok(f"Rollladen (shutter): 'Alle Aktionen erlaubt' ({sub(r)})", "Alle Aktionen erlaubt" in sub(r))
+        ok("Rollladen (shutter): kein Hinweis sensibel, alle vier Haken",
+           "Sensibles Gerät" not in rerw.inner_text()
            and rerw.locator("input[type=checkbox]:checked").count() == 4 == rerw.locator("input[type=checkbox]").count())
-        r.locator("button", has_text="Entfernen").click()
+        r.get_by_role("button", name="Entfernen").click()
         ok("Rollladen wieder entfernt", zeile(blk, "cover.rollladen").count() == 0)
-        add = blk.locator(".hk-rd-ha-add").first
 
         # Sensibles Geraet
-        add.locator("select").select_option("cover.dachfenster")
-        add.locator("button", has_text="Hinzufügen").click()
+        neu(blk, "cover.dachfenster")
         r = zeile(blk, "cover.dachfenster")
         r.wait_for(timeout=5000)
-        rerw = r.locator("details.hk-rd-ha-erw")
-        ok(f"Dachfenster: keine Aktion, Warnung ({r.locator('small').first.inner_text()})",
-           "Keine Aktion erlaubt" in r.locator("small").first.inner_text())
-        ok("Dachfenster: 'Erweitert' offen, Hinweis sensibel, kein Haken",
-           rerw.evaluate("e => e.open") is True and "Sensibles Gerät" in rerw.inner_text()
+        rerw = bearb(r)
+        ok(f"Dachfenster: keine Aktion, Warnung ({sub(r)})", "Keine Aktion erlaubt" in sub(r))
+        ok("Dachfenster: Hinweis sensibel, kein Haken",
+           "Sensibles Gerät" in rerw.inner_text()
            and rerw.locator("input[type=checkbox]:checked").count() == 0 and rerw.locator("input[type=checkbox]").count() >= 2)
-
         ok("Dachfenster: Hinweis auf echte Bewegung", "echte Türen, Tore und Fenster" in rerw.inner_text(), rerw.inner_text()[:200])
-        add = blk.locator(".hk-rd-ha-add").first
         # Lueftungsklappe (damper): normales Geraet, Standard alle Aktionen
-        add.locator("select").select_option("cover.klappe")
-        add.locator("button", has_text="Hinzufügen").click()
+        neu(blk, "cover.klappe")
         k = zeile(blk, "cover.klappe")
         k.wait_for(timeout=5000)
-        ok(f"Klappe (damper): 'Alle Aktionen erlaubt', 'Erweitert' zu, kein Hinweis ({k.locator('small').first.inner_text()})",
-           "Alle Aktionen erlaubt" in k.locator("small").first.inner_text()
-           and k.locator("details.hk-rd-ha-erw").evaluate("e => e.open") is False
-           and "Sensibles Gerät" not in k.inner_text())
-        k.locator("button", has_text="Entfernen").click()
-        add = blk.locator(".hk-rd-ha-add").first
+        kn = bearb(k)
+        ok(f"Klappe (damper): 'Alle Aktionen erlaubt', kein Hinweis ({sub(k)})",
+           "Alle Aktionen erlaubt" in sub(k) and "Sensibles Gerät" not in kn.inner_text())
+        k.get_by_role("button", name="Entfernen").click()
         # Garagentor: sensibel, aber anhakbar - keine Aktion vorgewaehlt, Hinweis, Haken erst durch die Person
-        add.locator("select").select_option("cover.garage")
-        add.locator("button", has_text="Hinzufügen").click()
+        neu(blk, "cover.garage")
         g = zeile(blk, "cover.garage")
         g.wait_for(timeout=5000)
-        gerw = g.locator("details.hk-rd-ha-erw")
-        ok(f"Garagentor: keine Aktion, 'Erweitert' offen, Hinweis sensibel und echte Bewegung, kein Haken ({g.locator('small').first.inner_text()})",
-           "Keine Aktion erlaubt" in g.locator("small").first.inner_text() and gerw.evaluate("e => e.open") is True
-           and "Sensibles Gerät" in gerw.inner_text() and "echte Türen, Tore und Fenster" in gerw.inner_text()
+        gerw = bearb(g)
+        ok(f"Garagentor: keine Aktion, Hinweis sensibel und echte Bewegung, kein Haken ({sub(g)})",
+           "Keine Aktion erlaubt" in sub(g) and "Sensibles Gerät" in gerw.inner_text() and "echte Türen, Tore und Fenster" in gerw.inner_text()
            and gerw.locator("input[type=checkbox]:checked").count() == 0 and gerw.locator("input[type=checkbox]").count() >= 2)
+        ok("Aenderungen sammeln sich im Speicherbalken (nichts gespeichert, bevor man ihn bedient)",
+           pg.locator(".rds-bar:not([hidden])").count() == 1 and "Zuhause" in pg.locator(".rds-bar .sp-savebar-t").inner_text()
+           and not einst(did).get("ha_aktionen"), pg.locator(".rds-bar .sp-savebar-t").inner_text())
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
-            g.screenshot(path=os.path.join(SHOTS, "ha-freigabe-tor-hinweis.png"))
-        blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
-        blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
+            gerw.screenshot(path=os.path.join(SHOTS, "ha-freigabe-tor-hinweis.png"))
+        speichern(pg)
         akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
         ok(f"Garagentor ungehakt gespeichert: keine Aktion, kein tor_ok ({akt.get('cover.garage')})",
            akt.get("cover.garage", {}).get("dienste") == [] and "tor_ok" not in akt["cover.garage"], akt)
         g = zeile(blk, "cover.garage")
-        if not g.locator("details.hk-rd-ha-erw").evaluate("e => e.open"):
-            g.locator("details.hk-rd-ha-erw > summary").click()
-        g.locator("label", has_text="Öffnen").click()
-        ok(f"Garagentor: 'Öffnen' angehakt ({g.locator('small').first.inner_text()})", g.locator("small").first.inner_text().endswith("· Öffnen"))
+        gerw = bearb(g)
+        gerw.locator("label", has_text="Öffnen").click()
+        ok(f"Garagentor: 'Öffnen' angehakt ({sub(g)})", sub(g).endswith("· Öffnen"))
 
         # Erweitert: einschraenken bzw. bewusst anhaken
         z = zeile(blk, "light.kueche")
-        z.locator("details.hk-rd-ha-erw > summary").click()
-        z.locator("label", has_text="Ausschalten").click()
-        z.locator("label", has_text="Umschalten").click()
-        ok(f"Lampe eingeschraenkt: Zusammenfassung 'Einschalten' ({z.locator('small').first.inner_text()})",
-           z.locator("small").first.inner_text().endswith("· Einschalten"))
+        zn = bearb(z)
+        zn.locator("label", has_text="Ausschalten").click()
+        zn.locator("label", has_text="Umschalten").click()
+        ok(f"Lampe eingeschraenkt: Zusammenfassung 'Einschalten' ({sub(z)})", sub(z).endswith("· Einschalten"))
         r = zeile(blk, "cover.dachfenster")
-        r.locator("label", has_text="Schließen").click()
-        ok(f"Dachfenster: 'Schließen' angehakt ({r.locator('small').first.inner_text()})",
-           r.locator("small").first.inner_text().endswith("· Schließen"))
+        rn = bearb(r)
+        rn.locator("label", has_text="Schließen").click()
+        ok(f"Dachfenster: 'Schließen' angehakt ({sub(r)})", sub(r).endswith("· Schließen"))
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
             blk.screenshot(path=os.path.join(SHOTS, "ha-freigabe-vor-speichern.png"))
-        blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
-        blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
+        speichern(pg)
         akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
         ok(f"gespeichert: Garagentor nur oeffnen mit tor_ok, Dachfenster ohne tor_ok ({akt})",
            akt["cover.garage"]["dienste"] == ["cover.open_cover"] and akt["cover.garage"].get("tor_ok") is True
@@ -280,19 +297,18 @@ def run(did):
         blk = oeffnen(pg)
         z, r = zeile(blk, "light.kueche"), zeile(blk, "cover.dachfenster")
         z.wait_for(timeout=10000)
+        zn, rn = bearb(z), bearb(r)
         ok("nach Neuladen: Lampe 'Einschalten', nur dieser Haken",
-           z.locator("small").first.inner_text().endswith("· Einschalten")
-           and z.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["light.turn_on"])
+           sub(z).endswith("· Einschalten")
+           and zn.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["light.turn_on"])
         ok("nach Neuladen: Dachfenster 'Schließen', nur dieser Haken",
-           r.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.close_cover"])
+           rn.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.close_cover"])
         g = zeile(blk, "cover.garage")
+        gn = bearb(g)
         ok("nach Neuladen: Garagentor 'Öffnen' angehakt (tor_ok bleibt erhalten)",
-           g.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.open_cover"])
-        if not g.locator("details.hk-rd-ha-erw").evaluate("e => e.open"):
-            g.locator("details.hk-rd-ha-erw > summary").click()
-        g.locator("label", has_text="Öffnen").click()
-        blk.locator(".hk-rd-act button", has_text="Speichern").first.click()
-        blk.locator(".hk-status", has_text="Gespeichert").first.wait_for(timeout=10000)
+           gn.locator("input[type=checkbox]:checked").evaluate_all("cs => cs.map(c => c.value)") == ["cover.open_cover"])
+        gn.locator("label", has_text="Öffnen").click()
+        speichern(pg)
         akt = {x["entity_id"]: x for x in einst(did).get("ha_aktionen") or []}
         ok(f"Garagentor wieder abgehakt: keine Aktion, Freischaltung weg ({akt.get('cover.garage')})",
            akt["cover.garage"]["dienste"] == [] and "tor_ok" not in akt["cover.garage"], akt)
@@ -331,14 +347,14 @@ def run(did):
                 blk = oeffnen(pg)
                 z = zeile(blk, "light.kueche")
                 z.wait_for(timeout=10000)
-                z.locator("details.hk-rd-ha-erw > summary").click()
+                zn = bearb(z)
                 tag = f"{'breit' if wide else 'schmal'}-{'hell' if scheme == 'light' else 'dunkel'}"
                 sw = pg.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 ok(f"{tag}: kein waagerechtes Scrollen ({sw})", sw <= 1, sw)
                 if not wide:
-                    hs = z.locator(".hk-rd-ha-dienste label").evaluate_all("ls => ls.map(l => l.getBoundingClientRect().height)")
-                    hs.append(z.locator("details.hk-rd-ha-erw > summary").evaluate("e => e.getBoundingClientRect().height"))
-                    ok(f"{tag}: Haken-Zeilen und 'Erweitert' mindestens 40 px hoch ({hs})", min(hs) >= 40, hs)
+                    hs = zn.locator(".hk-rd-ha-dienste label").evaluate_all("ls => ls.map(l => l.getBoundingClientRect().height)")
+                    hs += z.locator("button").evaluate_all("bs => bs.map(b => b.getBoundingClientRect().height)")
+                    ok(f"{tag}: Haken-Zeilen und Knoepfe mindestens 40 px hoch ({hs})", min(hs) >= 40, hs)
                 if SHOTS:
                     os.makedirs(SHOTS, exist_ok=True)
                     blk.scroll_into_view_if_needed()

@@ -1,0 +1,133 @@
+/* Saga 3682 (UI-Rework 3/5) - Einstellungen > Raumdisplays (static/raumdisplay.js).
+   Nur Ergaenzungen zu den Bausteinen aus static/settings-page.css (.sp-card, .sp-row, .sp-tag, .sp-savebar); Klassen mit
+   Praefix rds-. Laedt nach style.css und settings-page.css. Nur Farben aus static/tokens.css, keine Inline-Styles. */
+
+/* --- Abschnitt: Titel links, "Display koppeln" rechts (nur Uebersicht) ------------------------------------------------- */
+.hk-set-raumdisplay[hidden]{display:none}
+.hk-set-raumdisplay:not(.rds-in-dev){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:start}
+.hk-set-raumdisplay:not(.rds-in-dev)>h3{grid-column:1;grid-row:1}
+.hk-set-raumdisplay:not(.rds-in-dev)>.hk-hint{grid-column:1;grid-row:2}
+.hk-set-raumdisplay:not(.rds-in-dev)>.rds-kop{grid-column:2;grid-row:1 / span 2}
+.hk-set-raumdisplay:not(.rds-in-dev)>.rds-over{grid-column:1 / -1}
+.rds-kop:empty,.rds-in-dev>.rds-kop{display:none}
+.rds-over[hidden],.rds-dev[hidden]{display:none}
+.rds-over>h4,.rds-over .hk-rd-echo>h4{margin:1.6rem 0 .5rem;font-size:var(--fs-md);font-weight:600}
+.rds-over>.hk-hint{margin:.2rem 0 .8rem}
+.rds-nie{margin-top:1rem}
+
+/* --- Uebersicht: ein Eintrag je Geraet ------------------------------------------------------------------------------------- */
+.rds-list{display:grid;gap:.75rem}
+.rds-dev-card{padding:18px}
+.rds-dev-h{display:flex;align-items:flex-start;gap:.9rem}
+.rds-dev-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:8px;
+  background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--muted)}
+.rds-dev-t{flex:1;min-width:0}
+.rds-dev-n{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .6rem}
+.rds-dev-n h5{margin:0;font-size:var(--fs-md);font-weight:600;overflow-wrap:anywhere}
+.rds-meta{margin:.15rem 0 0;color:var(--muted);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
+.rds-anruf{margin:.4rem 0 0}
+.rds-dar{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .6rem;margin-top:.9rem}
+.rds-dar-l{color:var(--muted);font-size:var(--fs-sm)}
+.rds-chips{display:inline-flex;flex-wrap:wrap;gap:.4rem}
+.rds-chip{display:inline-flex;align-items:center;padding:0 .65rem;border:1px solid var(--border);border-radius:var(--r-pill);
+  font-size:var(--fs-xs);line-height:1.8;color:var(--fg)}
+.rds-act{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.9rem}
+.rds-btns{display:flex;flex-wrap:wrap;gap:.5rem}
+
+/* "Gilt fuer alle Displays": Zeilen, die ihren Inhalt aufklappen */
+.rds-item+.rds-item{border-top:1px solid var(--border)}
+.sp-card .sp-row.rds-disc,.rds-disc{appearance:none;width:100%;box-sizing:border-box;border:0;border-radius:0;background:none;color:inherit;
+  font:inherit;text-align:left;cursor:pointer;flex-wrap:nowrap}
+.sp-card .sp-row.rds-disc.rds-top{border-top:1px solid var(--border)}
+.rds-disc:hover{background:color-mix(in srgb,var(--fg) 4%,transparent)}
+.rds-disc:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rds-stat{flex:none;color:var(--muted);font-size:var(--fs-sm)}
+.rds-chev{flex:none;display:inline-flex;color:var(--muted);transition:transform .12s}
+.rds-disc[aria-expanded="true"] .rds-chev{transform:rotate(90deg)}
+.rds-acc{padding:6px 18px 16px;border-top:1px solid var(--border)}
+.rds-acc[hidden]{display:none}
+.rds-acc h5{margin:.9rem 0 .2rem}
+.rds-acc p{max-width:60rem}
+
+/* --- Unteransicht: Brotkrumen, Kopf, Reiter ---------------------------------------------------------------------------------- */
+.rds-crumb ol{display:flex;align-items:center;flex-wrap:wrap;gap:.2rem .35rem;list-style:none;margin:0 0 .35rem;padding:0;font-size:var(--fs-base);color:var(--muted)}
+.rds-crumb li{display:flex;align-items:center;gap:.35rem}
+.rds-crumb li [aria-current]{color:var(--fg)}
+.rds-crumb-b{appearance:none;min-height:32px;margin-left:-.4rem;padding:0 .4rem;border:0;border-radius:var(--r-sm);background:none;color:var(--muted);font:inherit;cursor:pointer}
+.rds-crumb-b:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.rds-crumb-b:focus-visible,.rds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rds-crumb-s{display:inline-flex}
+.rds-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem 1rem;margin:.3rem 0 1.1rem}
+.rds-head-l{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .8rem;min-width:0}
+.rds-head-l .rds-meta{margin:0}
+.rds-lock-hint{margin:-.5rem 0 1rem}
+.rds-tabs{display:flex;gap:.2rem;margin-bottom:1rem;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+.rds-tabs::-webkit-scrollbar{display:none}
+.rds-tab{appearance:none;flex:none;margin-bottom:-1px;padding:.7rem .8rem;border:0;border-bottom:2px solid transparent;border-radius:var(--r-sm) var(--r-sm) 0 0;
+  background:none;color:var(--muted);font:inherit;font-size:var(--fs-base);white-space:nowrap;cursor:pointer}
+.rds-tab:hover{color:var(--fg)}
+.rds-tab[aria-selected="true"]{color:var(--fg);font-weight:600;border-bottom-color:var(--accent)}
+.rds-panel-tab[hidden]{display:none}
+.rds-dev-card .hk-status{min-height:0}
+.rds-dev-card .hk-status:empty{display:none}
+
+/* --- Karten im Reiter ---------------------------------------------------------------------------------------------------------- */
+.rds-stack,.rds-panel-tab{display:flex;flex-direction:column;gap:1rem}
+.rds-card{overflow:hidden}
+.rds-ch{padding:16px 18px 6px}
+.rds-ch>h4{flex:1;min-width:0;margin:0;font-size:var(--fs-md);font-weight:600}
+.rds-cd{margin:0;padding:0 18px 10px;color:var(--muted);font-size:var(--fs-sm);line-height:1.4}
+.rds-card>.hk-hint{margin:0;padding:0 18px 10px}
+.rds-card .sp-row{cursor:default}
+.rds-card label.sp-row{cursor:pointer}
+.rds-ctl{flex:none;width:min(100%,19rem);box-sizing:border-box}
+.sp-card .sp-row.rds-sub,.rds-sub-box .sp-row{padding-left:2.6rem}
+.sp-card .sp-row.rds-stack-row{flex-direction:column;align-items:stretch;gap:.4rem}
+.rds-stack-row textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:5rem;font:inherit}
+.rds-stack-row .hk-hint{margin:0}
+.rds-stack-row .sp-row-l{flex:none}
+.rds-stack-row .rds-ctl{width:100%}
+.rds-nm{display:inline-flex;align-items:center;gap:.5rem}
+.rds-dot{flex:none;width:.8rem;height:.8rem;border-radius:50%}
+.rds-sh{margin:.7rem 18px .2rem;font-size:var(--fs-base)}
+.rds-pad{padding:6px 18px 16px}
+.rds-extra{padding:0 18px}
+.rds-extra:empty{display:none}
+.rds-extra .hk-rd-note{margin:.4rem 0 .8rem}
+
+/* Home Assistant: je Geraet ein Eintrag, Bearbeiten klappt Name und Aktionen auf */
+.rds-ha-edit{padding:0 18px 14px;border-top:1px dashed var(--border)}
+.rds-ha-edit[hidden]{display:none}
+.rds-ha-name{display:grid;gap:.2rem;margin:.7rem 0 .5rem;max-width:26rem}
+.rds-ha-name input{width:100%;box-sizing:border-box}
+.rds-ha-add{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:12px 18px;border-top:1px solid var(--border)}
+.rds-ha-add[hidden]{display:none}
+.rds-ha-add>select,.rds-ha-add>input{flex:1 1 12rem;min-width:0}
+.rds-ha-add .hk-status{flex:1 1 100%;min-height:0}
+
+/* Speicherbalken: Text links, Fehler darunter (Bausteine: .sp-savebar) */
+.rds-bar[hidden]{display:none}
+.rds-bar-l{flex:1;min-width:0;display:flex;flex-direction:column;gap:.1rem}
+.rds-bar-err{color:var(--down);font-size:var(--fs-sm)}
+.rds-bar-err:empty{display:none}
+
+@media (max-width:760px){
+  .rds-card .sp-card-fh{flex:1 1 100%}
+  .hk-set-raumdisplay:not(.rds-in-dev){grid-template-columns:minmax(0,1fr)}
+  .hk-set-raumdisplay:not(.rds-in-dev)>.rds-kop{grid-column:1;grid-row:3;margin:.2rem 0 .4rem}
+  .rds-kop .btn{width:100%;box-sizing:border-box;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+  .rds-dev-card{padding:14px}
+  .rds-act .btn,.rds-head .btn,.rds-ha .btn{min-height:44px;box-sizing:border-box}
+  .rds-act .btn{flex:1 1 auto}
+  .rds-ctl{width:100%}
+  .rds-tab{min-height:44px;padding:.5rem .7rem}
+  .rds-crumb-b{min-height:44px}
+  .sp-card .sp-row{padding:12px 14px}
+  .rds-ch{padding:14px 14px 6px}
+  .rds-cd,.rds-card>.hk-hint{padding-left:14px;padding-right:14px}
+  .rds-acc,.rds-pad,.rds-extra,.rds-ha-edit,.rds-ha-add{padding-left:14px;padding-right:14px}
+  .rds-sh{margin-left:14px;margin-right:14px}
+  .sp-card .sp-row.rds-sub,.rds-sub-box .sp-row{padding-left:1.6rem}
+}
+@media (prefers-reduced-motion:reduce){.rds-chev{transition:none}}
+.hk-set-raumdisplay > h3:focus{outline:none}

@@ -198,15 +198,14 @@ def run(raum):
                     ctx.close()
                     continue
                 open_settings(pg, "raumdisplay")
-                pg.wait_for_selector(".hk-rd-card", timeout=10000)
-                pg.wait_for_selector(".hk-rd-opt", timeout=10000)
+                uebersicht_warten(pg)
                 if scheme == "light" and wide:                  # die ganze Szene einmal (sie veraendert die Daten)
                     szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel)
                 elif not wide and scheme == "light":
                     szene_schmal(pg)
-                ha = pg.locator(".hk-rd-card").first.locator("details.hk-rd-blk").filter(has=pg.locator("summary", has_text=re.compile(r"^Home Assistant$"))).first
-                ha.evaluate("e => e.open = true")
-                zl = ha.locator(".hk-rd-ha").first
+                display_oeffnen(pg, 0, "Freigaben")
+                pg.locator(".rds-ha").first.get_by_role("button", name="Bearbeiten").click()
+                zl = pg.locator(".rds-ha-edit:not([hidden])").first
                 zl.wait_for(timeout=10000)
                 ni = zl.locator("input[type=text]")
                 bx = ni.bounding_box()
@@ -220,18 +219,53 @@ def run(raum):
                     zl.scroll_into_view_if_needed()
                     zl.screenshot(path=os.path.join(SHOTS, f"ha-zeile-{tag}.png"))
                 shot(pg, f"{tag}-nachher")
-                if scheme == "light" and wide:
-                    for d in pg.locator(".hk-rd-blk").all():
-                        d.evaluate("e => e.open = true")
-                    pg.evaluate("""() => { const d = document.querySelector('.hk-dialog-set'); d.style.maxHeight = 'none'; d.style.height = 'auto';
-                        for (const e of d.querySelectorAll('.hk-dlg-body, .hk-set-main')) { e.style.maxHeight = 'none'; e.style.overflow = 'visible'; e.style.height = 'auto'; } }""")
-                    pg.set_viewport_size({"width": 1300, "height": 2300})
-                    pg.wait_for_timeout(800)
-                    if SHOTS:
-                        pg.locator(".hk-dialog-set").screenshot(path=os.path.join(SHOTS, "raumdisplay-breit-hell-nachher-alle-offen.png"))
                 ctx.close()
         b.close()
     ok(f"keine Fehler in der Browser-Konsole ({errs[:3]})", not errs, errs)
+
+
+# --- Hilfen fuer die neue Oberflaeche (3682): Uebersicht, Display-Seite mit Reitern, Speicherbalken ---------------------------
+def uebersicht_warten(pg):
+    pg.wait_for_selector(".rds-dev-card", timeout=15000)
+    pg.wait_for_function("() => document.querySelectorAll('.rds-dar[data-state]').length === document.querySelectorAll('.rds-dev-card').length", timeout=10000)
+
+
+def warten_geladen(pg):
+    pg.wait_for_function("""() => { const p = document.querySelector('.rds-panel-tab:not([hidden])');
+        return !!p && !!p.querySelector('.sp-card') && !p.textContent.includes('Lädt'); }""", timeout=15000)
+
+
+def display_oeffnen(pg, nr, tab=None):
+    """Unteransicht des nr-ten Displays (Zaehlung ab 0) ueber 'Einrichten'; optional gleich ein Reiter."""
+    pg.locator(".rds-dev-card").nth(nr).get_by_role("button", name="Einrichten").click()
+    pg.wait_for_selector(".rds-crumb", timeout=10000)
+    reiter(pg, tab or "Freigaben")
+
+
+def reiter(pg, name):
+    pg.locator(".rds-tab", has_text=re.compile("^" + re.escape(name))).click()
+    warten_geladen(pg)
+    return pg.locator(".rds-panel-tab:not([hidden])")
+
+
+def balken_speichern(pg):
+    pg.locator(".rds-bar:not([hidden])").get_by_role("button", name="Speichern").click()
+    pg.wait_for_function("() => document.querySelector('.rds-bar').hidden", timeout=8000)
+
+
+def zur_uebersicht(pg):
+    pg.locator(".rds-crumb-b").click()
+    uebersicht_warten(pg)
+
+
+def warte_db(did, fn, sek=8):
+    """Sofort gespeicherte Schalter: kurz auf die Datenbank warten."""
+    ende = time.time() + sek
+    while time.time() < ende:
+        if fn(einst(did)[0]):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
@@ -240,10 +274,9 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     ok(f"Eintrag 'Raumdisplays' in der Gruppe Geraete & Verbindungen, geoeffnet ({nav})", nav["has"] and nav["group"] == "Geräte & Verbindungen" and nav["cur"] == "page", nav)
     txt = pg.locator(".hk-set-raumdisplay").inner_text()
     ok("fester Hinweis: Notizen, Datenbanken, Chats und Gedaechtnis nie freigebbar", "Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar" in txt, txt[:300])
-    dp = pg.locator(".hk-set-raumdisplay details.hk-rd-privat")       # 2969: aufklappbarer Datenschutz-Hinweis
-    ok("2969 Hinweis 'Was passiert mit dem Gesagten?': zugeklappt, Titel stimmt",
-       dp.count() == 1 and dp.evaluate("e => !e.open") and dp.locator("summary").inner_text() == "Was passiert mit dem Gesagten?")
-    dp.locator("summary").click()
+    pg.locator("#rds-disc-privat").click()                              # 2969: Hinweis 'Was passiert mit dem Gesagten?', aufklappbar
+    dp = pg.locator("#rds-acc-privat")
+    ok("2969 Hinweis 'Was passiert mit dem Gesagten?': Titel stimmt", pg.locator("#rds-disc-privat .sp-row-n").inner_text() == "Was passiert mit dem Gesagten?")
     dt = dp.inner_text()
     ok("2969 Hinweis aufgeklappt: Ton bleibt am Display, Text an Saga und Anthropic, gespeichert nur Eintraege",
        "Aufnahme bleibt dort" in dt and "Anthropic (Claude)" in dt and "Listeneinträge" in dt and "weder in der Datenbank noch im Log" in dt
@@ -252,106 +285,113 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
         os.makedirs(SHOTS, exist_ok=True)
         dp.scroll_into_view_if_needed()
         dp.screenshot(path=os.path.join(SHOTS, "raumdisplay-hinweis-gesagtes.png"))
-    dp.locator("summary").click()
-    cards = pg.locator(".hk-rd-card")
+    pg.locator("#rds-disc-privat").click()
+    cards = pg.locator(".rds-dev-card")
     ok("zwei Displays", cards.count() == 2, cards.count())
     c1, c2 = cards.nth(0).inner_text(), cards.nth(1).inner_text()
     ok("Display 1: Name, Raum, Aktiv, zuletzt gesehen, App-Version", "Küche" in c1 and "Erdgeschoss" in c1 and "Aktiv" in c1 and "0.3.1" in c1 and "vor" in c1, c1)
     ok("Display 2: Gesperrt, Entsperren-Knopf, vor 3 Tagen", "Gesperrt" in c2 and "Entsperren" in c2 and "Flur" in c2 and "vor 3 Tagen" in c2, c2)
-    opts = pg.locator(".hk-rd-card").first.locator(".hk-rd-opts[aria-label='Listen'] .hk-rd-opt")
+    ok("Display 1: Zeile Darf nennt die HA-Freigaben", "Darf:" in c1 and "1 Gerät zuhause" in c1 and "1 Wert angezeigt" in c1, c1)
+    display_oeffnen(pg, 0, "Freigaben")
+    pn = pg.locator(".rds-panel-tab:not([hidden])")
+    opts = pn.locator("label.sp-row:has(input[data-kind=listen])")
     names = [o.inner_text() for o in opts.all()]
     ok(f"Auswahl: drei Listen, Gedaechtnis-Datenbank fehlt ({names})", len(names) == 3 and not any("Erinnerungen" in n for n in names)
        and any("Einkaufsliste" in n for n in names) and any("Familienliste" in n and "geteilt" in n for n in names)
        and any("Vorratsliste" in n and "nur lesen" in n for n in names), names)
-    ok("kein Kalender verbunden: Hinweis", "Kein Kalender verbunden" in cards.first.inner_text(), cards.first.inner_text()[-300:])
-    # Freigaben speichern
-    opts.nth(0).locator("input").check()
-    fam = [o for o in opts.all() if "Familienliste" in o.inner_text()][0]
-    fam.locator("input").check()
-    sopts = pg.locator(".hk-rd-card").first.locator(".hk-rd-opts[aria-label='Checklisten-Seiten'] .hk-rd-opt")
+    ok("kein Kalender verbunden: Hinweis", "Kein Kalender verbunden" in pn.inner_text(), pn.inner_text()[-300:])
+    # Freigaben speichern: Schalter sammeln sich im Speicherbalken
+    opts.filter(has_text="Einkaufsliste").locator("input").check()
+    opts.filter(has_text="Familienliste").locator("input").check()
+    sopts = pn.locator("label.sp-row:has(input[data-kind=seiten])")
     snames = [o.inner_text() for o in sopts.all()]
     ok(f"Checklisten-Seiten: nur die Seite mit Checkliste ({snames})", len(snames) == 1 and "Einkaufszettel" in snames[0], snames)
     # 3060: Schalter "morgens aufraeumen" je eigener Seite - erst nach dem Haken bei der Seite bedienbar, Standard aus
-    auf = cards.first.locator(".hk-rd-opts[aria-label='Checklisten-Seiten'] .hk-rd-auf input")
+    auf = pn.locator("input[data-kind=aufraeumen]")
     ok(f"Aufraeumen-Schalter: einer, aus und gesperrt, solange die Seite nicht freigegeben ist ({auf.count()})",
        auf.count() == 1 and not auf.is_checked() and auf.is_disabled())
-    hinweis = cards.first.locator(".hk-rd-auf").inner_text()
+    hinweis = pn.locator(".rds-sub").inner_text()
     ok("... Hinweis nennt 5 Uhr und die Ablage", "um 5 Uhr" in hinweis and "„Aus Einkaufszettel entfernt“" in hinweis, hinweis)
-    sopts.nth(0).locator("input").check()
+    sopts.locator("input").check()
     ok("... nach dem Haken bei der Seite bedienbar", auf.is_enabled() and not auf.is_checked())
     auf.check()
-    cards.first.locator(".hk-rd-blk").nth(0).get_by_role("button", name="Speichern").click()
-    pg.wait_for_selector(".hk-rd-card .hk-status.ok", timeout=8000)
+    balken_speichern(pg)
     e, *_ = einst(did1)
     ok(f"Freigaben gespeichert (Listen {e.get('listen')}, Seiten {e.get('seiten')}, aufraeumen {e.get('aufraeumen')})",
        sorted(e.get("listen") or []) == sorted([l_ein, l_fam]) and l_mem not in (e.get("listen") or []) and e.get("seiten") == [p_zettel]
        and e.get("aufraeumen") == [p_zettel], e)
-    auf = cards.first.locator(".hk-rd-opts[aria-label='Checklisten-Seiten'] .hk-rd-auf input")
+    pn = pg.locator(".rds-panel-tab:not([hidden])")
+    auf = pn.locator("input[data-kind=aufraeumen]")
     ok("... nach dem Speichern weiter eingeschaltet", auf.is_checked() and auf.is_enabled())
     # Name und Raum
-    blk = cards.first.locator(".hk-rd-blk").nth(3)
-    blk.locator("summary").click()
-    blk.get_by_label("Eigener Name").fill("Küche unten")
-    blk.get_by_label("Raum", exact=True).fill("Wohnküche")
-    blk.get_by_role("button", name="Speichern").click()
-    pg.wait_for_function("() => document.querySelector('.hk-rd-card h4').textContent === 'Küche unten'", timeout=8000)
+    pn = reiter(pg, "Name & Raum")
+    nm, rm = pg.locator(f"#hk-rd-{did1}-name"), pg.locator(f"#hk-rd-{did1}-raum")
+    nm.fill("Küche unten")
+    rm.fill("Wohnküche")
+    balken_speichern(pg)
+    pg.wait_for_function("() => document.querySelector('.hk-set-raumdisplay > h3').textContent === 'Küche unten'", timeout=8000)
     _, name, raum_, _ = einst(did1)
     ok(f"Name und Raum gespeichert, Titel aktualisiert ({name}, {raum_})", name == "Küche unten" and raum_ == "Wohnküche")
-    blk.get_by_label("Eigener Name").fill("")                    # 3056: leer = der Name folgt dem Raum
-    blk.get_by_role("button", name="Speichern").click()
-    pg.wait_for_function("() => document.querySelector('.hk-rd-card h4').textContent === 'Wohnküche'", timeout=8000)
+    nm.fill("")                                                  # 3056: leer = der Name folgt dem Raum
+    balken_speichern(pg)
+    pg.wait_for_function("() => document.querySelector('.hk-set-raumdisplay > h3').textContent === 'Wohnküche'", timeout=8000)
     ok("leerer Name: gespeichert als Raum", einst(did1)[1] == "Wohnküche" and einst(did1)[2] == "Wohnküche")
     ok("... Namensfeld bleibt leer (Platzhalter = Raum), Hinweis steht da",
-       blk.get_by_label("Eigener Name").input_value() == "" and blk.get_by_label("Eigener Name").get_attribute("placeholder") == "Wohnküche"
-       and "nur nötig bei mehreren displays im selben raum" in blk.inner_text().lower(),
-       (blk.get_by_label("Eigener Name").input_value(), blk.get_by_label("Eigener Name").get_attribute("placeholder"), blk.inner_text()))
-    blk.get_by_label("Raum", exact=True).fill("")
-    blk.get_by_role("button", name="Speichern").click()
-    ok("weder Raum noch Name: Meldung, nichts geaendert", "Bitte einen Raum angeben" in blk.inner_text() and einst(did1)[1] == "Wohnküche")
-    blk.get_by_label("Raum", exact=True).fill("Wohnküche")
-    # Assistent
-    blk = cards.first.locator(".hk-rd-blk").nth(1)
-    blk.locator("summary").click()
-    blk.get_by_label("Aktivierungswort").wait_for(timeout=8000)
-    ww = blk.get_by_label("Aktivierungswort")
-    blk.get_by_label("Name", exact=True).fill("Marin")
-    bt = blk.inner_text()
+       nm.input_value() == "" and nm.get_attribute("placeholder") == "Wohnküche"
+       and "nur nötig bei mehreren displays im selben raum" in pn.inner_text().lower(),
+       (nm.input_value(), nm.get_attribute("placeholder"), pn.inner_text()))
+    rm.fill("")
+    pg.locator(".rds-bar:not([hidden])").get_by_role("button", name="Speichern").click()
+    pg.wait_for_selector(".rds-bar-err:not(:empty)", timeout=5000)
+    ok("weder Raum noch Name: Meldung, nichts geaendert", "Bitte einen Raum angeben" in pg.locator(".rds-bar-err").inner_text() and einst(did1)[1] == "Wohnküche")
+    rm.fill("Wohnküche")
+    pg.wait_for_function("() => document.querySelector('.rds-bar').hidden", timeout=5000)
+    # Assistent & Sprache
+    pn = reiter(pg, "Assistent")
+    pre = f"#hk-rd-{did1}-"
+    ww = pg.locator(pre + "wake")
+    pg.locator(pre + "an").fill("Marin")
+    bt = pn.inner_text()
     # 3188: Display ohne gemeldete Modelle (alte App): Freitext ohne Platzhalter "Hey <Name>", Hinweis zum Aktualisieren
     ok(f"3188 alte App: Freitext ohne Platzhalter, Hinweis 'meldet keine Aktivierungswörter' ({ww.get_attribute('placeholder')!r})",
        ww.evaluate("e => e.tagName") == "INPUT" and not ww.get_attribute("placeholder")
        and "Dieses Display meldet keine Aktivierungswörter (App aktualisieren). Es hört auf sein Standardwort." in bt
        and "Eigene Aktivierungswörter brauchen ein trainiertes Modell." in bt and "Hey Marin" not in bt
-       and blk.locator(".hk-rd-warn:visible").count() == 0, bt[:600])
-    blk.get_by_label("Tonfall").fill("freundlich und kurz")
+       and pn.locator("p.hk-hint.hk-rd-warn:visible").count() == 0, bt[:600])
+    ton = pg.locator(pre + "ton")
+    ton.fill("freundlich und kurz")
     # 3187: Zaehler "n / Grenze" (Grenze vom Server), Kostenhinweis, mehrzeilig, Absaetze bleiben im Feld
-    zl = blk.locator(".hk-rd-zaehler")
+    zl = pn.locator(".hk-rd-zaehler")
     ok(f"3187 Tonfall: Zaehler '19 / 2000' und Kostenhinweis ({zl.inner_text()!r})",
-       zl.inner_text().strip() == "19 / 2000" and "Ein langer Tonfall macht jede Anfrage etwas teurer." in blk.inner_text()
-       and blk.get_by_label("Tonfall").get_attribute("maxlength") == "2000" and int(blk.get_by_label("Tonfall").get_attribute("rows")) >= 5)
-    blk.get_by_label("Tonfall").fill("Zeile eins\n\nZeile zwei")
+       zl.inner_text().strip() == "19 / 2000" and "Ein langer Tonfall macht jede Anfrage etwas teurer." in pn.inner_text()
+       and ton.get_attribute("maxlength") == "2000" and int(ton.get_attribute("rows")) >= 5)
+    ton.fill("Zeile eins\n\nZeile zwei")
     ok(f"3187 Tonfall: Zaehler folgt der Eingabe, Umbrueche bleiben ({zl.inner_text()!r})",
-       zl.inner_text().strip() == "22 / 2000" and blk.get_by_label("Tonfall").input_value() == "Zeile eins\n\nZeile zwei")
-    blk.get_by_label("Tonfall").fill("freundlich und kurz")
-    blk.get_by_label("Aktivierungswort").fill("Hey Marin")
-    blk.get_by_label("Sprache").select_option("th")
-    fsw = blk.get_by_label("Nach einer Antwort weiter zuhören")        # 3045: Folgemodus, Standard an
+       zl.inner_text().strip() == "22 / 2000" and ton.input_value() == "Zeile eins\n\nZeile zwei")
+    ton.fill("freundlich und kurz")
+    ww.fill("Hey Marin")
+    pg.locator(pre + "sp").select_option("th")                           # Auswahl: speichert sofort
+    ok("Sprache Thai speichert sofort", warte_db(did1, lambda e: e.get("sprache") == "th"), einst(did1)[0])
+    fsw = pg.locator(pre + "folge")                                      # 3045: Folgemodus, Standard an
     ok("Folgemodus-Schalter: Standard an", fsw.is_checked())
     fsw.uncheck()
-    rsw = blk.get_by_label("Bewegung reduzieren")                       # 3039: Schalter je Display, Standard aus
-    ok("Bewegung-reduzieren-Schalter: Standard aus, Feld heisst Erscheinungsbild", not rsw.is_checked() and blk.get_by_label("Erscheinungsbild").count() == 1)
+    rsw = pg.locator(pre + "ruhig")                                      # 3039: Schalter je Display, Standard aus
+    ok("Bewegung-reduzieren-Schalter: Standard aus, Feld heisst Erscheinungsbild", not rsw.is_checked() and pn.get_by_label("Erscheinungsbild").count() == 1)
     rsw.check()
-    hsw = blk.get_by_label("Helligkeit automatisch anpassen")           # 3054: Standard aus, Felder erst sichtbar, wenn an
-    ok("Helligkeit-Schalter: Standard aus, Felder verborgen", not hsw.is_checked() and not blk.get_by_label("Mindesthelligkeit (%)").is_visible())
+    hsw = pg.locator(pre + "hell")                                       # 3054: Standard aus, Felder erst sichtbar, wenn an
+    ok("Helligkeit-Schalter: Standard aus, Felder verborgen", not hsw.is_checked() and not pg.locator(pre + "hell-min").is_visible())
     hsw.check()
-    blk.get_by_label("Mindesthelligkeit (%)").fill("20")
-    blk.get_by_label("Nachtzeit von").fill("23:15")
-    esel = blk.get_by_label("Erledigte Punkte zeigen für")             # 3044 (Nachtrag): Dauer abgehakter Punkte, Standard 1 Stunde
+    pg.locator(pre + "hell-min").fill("20")
+    pg.locator(pre + "hell-von").fill("23:15")
+    esel = pg.locator(pre + "erledigt")                                  # 3044 (Nachtrag): Dauer abgehakter Punkte, Standard 1 Stunde
     ok("Erledigt-Auswahl: Standard 1 Stunde", esel.input_value() == "60", esel.input_value())
     esel.select_option("120")
+    bn = pg.locator(".rds-bar .sp-savebar-t").inner_text()
+    ok(f"Textfelder und Helligkeit sammeln sich im Speicherbalken ({bn})", "ungespeicherte" in bn and "Assistent" in bn and "Helligkeit" in bn and "Aktivierungswort" in bn, bn)
     if SHOTS:
-        blk.screenshot(path=os.path.join(SHOTS, "raumdisplay-erledigt-einstellung.png"))
-    blk.get_by_role("button", name="Speichern").click()
-    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+        pn.screenshot(path=os.path.join(SHOTS, "raumdisplay-erledigt-einstellung.png"))
+    balken_speichern(pg)
+    ok("Folgemodus, Bewegung und Erledigt-Dauer sind schon vorher gespeichert", warte_db(did1, lambda e: e.get("folgemodus") is False and e.get("ruhig") is True and e.get("erledigt_min") == 120), einst(did1)[0])
     e, *_ = einst(did1)
     ok(f"Folgemodus aus gespeichert ({e.get('folgemodus')})", e.get("folgemodus") is False, e)
     ok(f"Bewegung reduzieren gespeichert ({e.get('ruhig')})", e.get("ruhig") is True, e)
@@ -363,12 +403,13 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
        and sorted(e.get("listen") or []) == sorted([l_ein, l_fam]), e)
     wachwort_auswahl(pg, did1)
     design_per_sprache(pg, did1)
-    # Spracherkennung ueber Saga
-    blk = cards.first.locator(".hk-rd-blk").nth(2)
-    blk.locator("summary").click()
-    sw = blk.locator("input[role=switch]")
-    sw.wait_for(timeout=8000)
-    t2 = blk.inner_text()
+    # Spracherkennung ueber Saga (Reiter Assistent & Sprache, Karte Zuhoeren)
+    open_settings(pg, "raumdisplay")
+    uebersicht_warten(pg)
+    display_oeffnen(pg, 0, "Assistent")
+    pn = pg.locator(".rds-panel-tab:not([hidden])")
+    sw = pn.locator(f"#hk-rd-{did1}-hoeren")
+    t2 = pn.inner_text()
     ok("Schalter aus (Standard), grund_hinweis 'Diktat nur auf dem Gerät' und Knopf zu Einstellungen > Saga",
        not sw.is_checked() and "Diktat nur auf dem Gerät" in t2 and "Einstellungen › Saga öffnen" in t2, t2)
     sw.check()
@@ -377,41 +418,41 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     ok("Einschalten fragt mit dem Hinweis nach (Audio verlaesst das Tablet)", "Audio verlässt dann das Tablet" in ask, ask)
     pg.locator(".hk-ask .btn:not(.btn-primary)").click()
     pg.wait_for_timeout(400)
-    ok("Abbrechen: bleibt aus", not blk.locator("input[role=switch]").is_checked() and einst(did1)[0].get("whisper_rueckfall") is not True)
-    blk.locator("input[role=switch]").check()
+    ok("Abbrechen: bleibt aus", not pg.locator(f"#hk-rd-{did1}-hoeren").is_checked() and einst(did1)[0].get("whisper_rueckfall") is not True)
+    pg.locator(f"#hk-rd-{did1}-hoeren").check()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     pg.locator(".hk-ask .btn-primary").click()
-    blk.locator(".hk-status.ok").wait_for(timeout=8000)
-    e, *_ = einst(did1)
-    ok("Bestaetigen: an, Zustimmung gespeichert, andere Schluessel bleiben", e.get("whisper_rueckfall") is True and e.get("assistent") == "Marin"
-       and sorted(e.get("listen") or []) == sorted([l_ein, l_fam]), e)
+    ok("Bestaetigen: an, Zustimmung gespeichert, andere Schluessel bleiben", warte_db(did1, lambda e: e.get("whisper_rueckfall") is True and e.get("assistent") == "Marin"
+       and sorted(e.get("listen") or []) == sorted([l_ein, l_fam])), einst(did1)[0])
     shot(pg, "breit-zwischen")
-    # Sperren / Entsperren
-    lock = cards.first.get_by_role("button", name="Sperren", exact=True)
-    lock.click()
-    pg.wait_for_function("() => document.querySelector('.hk-rd-card .hk-rd-pill').textContent === 'Gesperrt'", timeout=8000)
+    zur_uebersicht(pg)
+    # Sperren / Entsperren (ein Klick in der Uebersicht)
+    cards = pg.locator(".rds-dev-card")
+    cards.first.get_by_role("button", name="Sperren", exact=True).click()
+    pg.wait_for_function("() => document.querySelector('.rds-dev-card .rds-state').textContent === 'Gesperrt'", timeout=8000)
     ok("Sperren: Status Gesperrt, in der Datenbank", einst(did1)[3] is True)
-    pg.get_by_role("button", name="Entsperren").first.click()
-    pg.wait_for_function("() => document.querySelector('.hk-rd-card .hk-rd-pill').textContent === 'Aktiv'", timeout=8000)
+    pg.locator(".rds-dev-card").first.get_by_role("button", name="Entsperren").click()
+    pg.wait_for_function("() => document.querySelector('.rds-dev-card .rds-state').textContent === 'Aktiv'", timeout=8000)
     ok("Entsperren: wieder Aktiv", einst(did1)[3] is False)
+    uebersicht_warten(pg)
     # Entkoppeln mit Rueckfrage
-    cards = pg.locator(".hk-rd-card")
+    cards = pg.locator(".rds-dev-card")
     cards.nth(1).get_by_role("button", name="Entkoppeln").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     ok("Entkoppeln fragt nach, mit Namen des Displays", "Flur" in pg.locator(".hk-ask").inner_text())
     pg.locator(".hk-ask .btn:not(.btn-destr)").click()
     pg.wait_for_timeout(400)
-    ok("Abbrechen: Display bleibt", pg.locator(".hk-rd-card").count() == 2 and einst(did2) is not None)
+    ok("Abbrechen: Display bleibt", pg.locator(".rds-dev-card").count() == 2 and einst(did2) is not None)
     cards.nth(1).get_by_role("button", name="Entkoppeln").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     pg.locator(".hk-ask .btn-destr").click()
-    pg.wait_for_function("() => document.querySelectorAll('.hk-rd-card').length === 1", timeout=8000)
+    pg.wait_for_function("() => document.querySelectorAll('.rds-dev-card').length === 1", timeout=8000)
     with connect() as c:
         n = c.execute("SELECT count(*) FROM raum_device WHERE id=?", (did2,)).fetchone()[0]
     ok("Bestaetigen: Display entkoppelt (Eintrag weg)", n == 0)
     ok("Koppeln-Knopf fuehrt zum vorhandenen Weg /raum/koppeln", pg.locator("a.btn-primary[href='/raum/koppeln']").count() == 1)
     # Weg zu Einstellungen > Saga
-    pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(2).locator("summary").click()      # nach dem Neuladen wieder zu
+    display_oeffnen(pg, 0, "Assistent")
     pg.get_by_role("button", name="Einstellungen › Saga öffnen").click()
     pg.wait_for_function("() => document.activeElement && document.activeElement.id === 'hk-saga-dict'", timeout=8000)
     ok("grund_hinweis-Knopf: Einstellungen > Saga offen, Fokus auf 'Diktat nur auf dem Gerät' (#hk-saga-dict)", True)
@@ -420,25 +461,26 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     with connect() as c, c:
         c.execute("UPDATE raum_device SET last_seen=?, gesperrt=TRUE, sperrgrund='besitzer' WHERE uid=? AND name='Flur'", (time.time() - 86400 * 3, A))
     open_settings(pg, "raumdisplay")
-    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
-    # 2963: Sprachassistent fuers Konto - Verbrauch und eigener Schluessel (nur schreibbar), Loeschen mit Rueckfrage
+    uebersicht_warten(pg)
+    # 2963: Sprachassistent fuers Konto (unter "Gilt fuer alle Displays") - Verbrauch und eigener Schluessel (nur schreibbar), Loeschen mit Rueckfrage
     from saga import raum_konto
-    ki = pg.locator(".hk-rd-ki")
-    ki.wait_for(timeout=8000)
+    pg.locator("#rds-disc-ki").click()
+    ki = pg.locator("#rds-acc-ki")
+    pg.wait_for_selector("#rds-acc-ki h5", timeout=8000)
     kt = ki.inner_text()
     ok("Sprachassistent: Verbrauch diesen Monat und eigener Schluessel, ohne Schluessel", "Verbrauch diesen Monat" in kt
        and "Eigener Anthropic-Schlüssel" in kt and "Kein eigener Schlüssel hinterlegt" in kt and ki.count() == 1, kt[:400])
     # 3076: einmaliger Praxis-Hinweis (eigener Workspace mit Ausgabelimit) mit "Verstanden", Quittung im Konto
     ok("Praxis-Hinweis sichtbar, solange nicht quittiert", "Tipp: Lege in der Anthropic-Konsole einen eigenen Workspace" in kt, kt[:400])
     ki.locator(".hk-rd-note").get_by_role("button", name="Verstanden").click()
-    pg.wait_for_function("() => !document.querySelector('.hk-rd-ki').textContent.includes('Tipp: Lege in der Anthropic-Konsole')", timeout=8000)
+    pg.wait_for_function("() => !document.querySelector('#rds-acc-ki').textContent.includes('Tipp: Lege in der Anthropic-Konsole')", timeout=8000)
     with connect() as c:
         q = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (A, raum_konto.KV_HINWEISE)).fetchone()
     ok("... 'Verstanden' blendet ihn aus und speichert die Quittung im Konto", q is not None and "praxis" in q[0], q)
     probe = "sk-ant-api03-browsertest-0123456789abcdef"
     pg.fill("#hk-rd-ki-key", probe)
     ki.get_by_role("button", name="Speichern").click()
-    pg.wait_for_selector(".hk-rd-ki .hk-status.ok", timeout=8000)
+    pg.wait_for_selector("#rds-acc-ki .hk-status.ok", timeout=8000)
     kt = ki.inner_text()
     ok("eigener Schluessel gespeichert: Feld leer, nur 'Hinterlegt am', Wert nirgends auf der Seite, keine Warnung",
        raum_konto.lesen(A)[:2] == ("ok", probe) and pg.input_value("#hk-rd-ki-key") == "" and "Hinterlegt am" in kt
@@ -447,20 +489,22 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     probe2 = "sk-ant-api09-browsertest-0123456789abcdef"
     pg.fill("#hk-rd-ki-key", probe2)
     ki.get_by_role("button", name="Speichern").click()
-    pg.wait_for_selector(".hk-rd-ki .hk-status.ok", timeout=8000)
+    pg.wait_for_selector("#rds-acc-ki .hk-status.ok", timeout=8000)
     kt = ki.inner_text()
     ok("unbekanntes Praefix: gespeichert, Warnung sichtbar, Wert nirgends auf der Seite",
        raum_konto.lesen(A)[:2] == ("ok", probe2) and "nicht die übliche Form" in kt and probe2 not in pg.content(), kt[:400])
     open_settings(pg, "raumdisplay")
-    ki = pg.locator(".hk-rd-ki")
-    pg.wait_for_function("() => { const k = document.querySelector('.hk-rd-ki'); return k && k.textContent.includes('Hinterlegt am'); }", timeout=8000)
+    uebersicht_warten(pg)
+    pg.locator("#rds-disc-ki").click()
+    ki = pg.locator("#rds-acc-ki")
+    pg.wait_for_function("() => { const k = document.querySelector('#rds-acc-ki'); return k && k.textContent.includes('Hinterlegt am'); }", timeout=8000)
     kt = ki.inner_text()
     ok("nach dem Neuladen: kein Praxis-Hinweis mehr, keine Warnung", "Tipp: Lege in der Anthropic-Konsole" not in kt
        and "nicht die übliche Form" not in kt, kt[:400])
     ki.get_by_role("button", name="Schlüssel löschen").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     pg.locator(".hk-ask .btn-destr").click()
-    pg.wait_for_function("() => document.querySelector('.hk-rd-ki').textContent.includes('Kein eigener Schlüssel hinterlegt')", timeout=8000)
+    pg.wait_for_function("() => document.querySelector('#rds-acc-ki').textContent.includes('Kein eigener Schlüssel hinterlegt')", timeout=8000)
     ok("Loeschen mit Rueckfrage: Schluessel weg", raum_konto.lesen(A)[0] == "keiner")
     # 3079: Zahlen und Datum in der Saga-Sprache (de), auch wenn der Browser Englisch (en-US) meldet: "60.277", nicht "60,277"
     from saga import ai_units
@@ -473,8 +517,10 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     ctx2.add_cookies([{"name": "saga", "value": ck(A), "url": BASE}, {"name": i18n.COOKIE, "value": "de", "url": BASE}])
     p2 = ctx2.new_page()
     open_settings(p2, "raumdisplay")
-    p2.wait_for_selector(".hk-rd-ki", timeout=8000)
-    kt2 = p2.locator(".hk-rd-ki").inner_text()
+    p2.wait_for_selector("#rds-disc-ki", timeout=8000)
+    p2.locator("#rds-disc-ki").click()
+    p2.wait_for_selector("#rds-acc-ki h5", timeout=8000)
+    kt2 = p2.locator("#rds-acc-ki").inner_text()
     ctx2.close()
     ok("Verbrauch in Saga-Sprache: 60.277 Tokens bei Browser en-US", "60.277" in kt2 and "60,277" not in kt2, kt2[:300])
 
@@ -498,51 +544,48 @@ def design_per_sprache(pg, did1):
 
     def feld():
         open_settings(pg, "raumdisplay")
-        pg.wait_for_selector(".hk-rd-opt", timeout=10000)
-        blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
-        blk.locator("summary").click()
-        sel = blk.get_by_label("Erscheinungsbild")
+        uebersicht_warten(pg)
+        display_oeffnen(pg, 0, "Assistent")
+        sel = pg.locator(f"#hk-rd-{did1}-theme")
         sel.wait_for(timeout=8000)
-        return blk, sel
+        return sel
     falsch = []
     for th, name in namen.items():
         st, d = sprich(TOK1, f"Aktiviere das Design {name}")
-        blk, sel = feld()
+        sel = feld()
         if not (st == 200 and d.get("sagen") in (f"Design {name} ist an.", f"Design {name} ist schon an.") and sel.input_value() == th):
             falsch.append((th, st, d.get("sagen"), sel.input_value()))
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
-            lab = blk.locator("label.hk-field", has=pg.locator("#" + sel.get_attribute("id"))).bounding_box()
-            pg.screenshot(path=os.path.join(SHOTS, f"raumdisplay-design-{th}.png"),
-                          clip={"x": lab["x"] - 12, "y": lab["y"] - 12, "width": lab["width"] + 24, "height": lab["height"] + 24})
-        blk.locator("summary").click()
+            sel.locator("xpath=ancestor::label[1]").screenshot(path=os.path.join(SHOTS, f"raumdisplay-design-{th}.png"))
     ok(f"3236 'Aktiviere das Design X' fuer alle fuenf: Einstellungsseite zeigt danach X ({falsch})", not falsch, falsch)
     st, d = sprich(TOK1, "Nimm wieder das alte Design")
-    blk, sel = feld()
+    sel = feld()
     e, *_ = einst(did1)
     ok(f"3236 'Nimm wieder das alte Design' -> Sayuri, Einstellungsseite zeigt es ({st}, {d.get('sagen')}, {sel.input_value()})",
        st == 200 and d.get("sagen") == "Design Sayuri ist an." and sel.input_value() == "sayuri" and e.get("theme_vorher") == "pergament", (d, e))
-    blk.get_by_role("button", name="Speichern").click()             # Speichern ohne Aenderung: Design und Vorher bleiben
-    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+    pg.locator(f"#hk-rd-{did1}-an").fill("Marin2")                   # Speichern anderer Felder laesst Design und Vorher stehen
+    balken_speichern(pg)
     e, *_ = einst(did1)
     ok(f"3236 Speichern auf der Einstellungsseite laesst Design und Vorher stehen ({e.get('theme')}, {e.get('theme_vorher')})",
-       e.get("theme") == "sayuri" and e.get("theme_vorher") == "pergament", e)
-    blk.locator("summary").click()
+       e.get("theme") == "sayuri" and e.get("theme_vorher") == "pergament" and e.get("assistent") == "Marin2", e)
+    pg.locator(f"#hk-rd-{did1}-an").fill("Marin")
+    balken_speichern(pg)
 
 
 def wachwort_auswahl(pg, did1):
     """3188: meldet das Display Modelle (hallo), steht statt Freitext eine Auswahl da; das gespeicherte "Hey Marin" hat kein
-    Modell -> bleibt waehlbar, Warnung "es hoert auf Hey Jarvis"; Auswahl eines Modells speichert die Kennung."""
+    Modell -> bleibt waehlbar, Warnung "es hoert auf Hey Jarvis"; Auswahl eines Modells speichert die Kennung (sofort)."""
     st = hallo(TOK1, {"app_version": "0.3.2", "wachwoerter": [{"id": "hey_jarvis", "name": "Hey Jarvis"}], "wachwort": "hey_jarvis"})
     open_settings(pg, "raumdisplay")
-    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
-    blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
-    blk.locator("summary").click()
-    sel = blk.get_by_label("Aktivierungswort")
+    uebersicht_warten(pg)
+    display_oeffnen(pg, 0, "Assistent")
+    pn = pg.locator(".rds-panel-tab:not([hidden])")
+    sel = pg.locator(f"#hk-rd-{did1}-wake")
     sel.wait_for(timeout=8000)
     opts = sel.evaluate("e => [...e.options].map(o => [o.value, o.textContent])")
-    warn = blk.locator("p.hk-rd-warn")
-    bt = blk.inner_text()
+    warn = pn.locator("p.hk-hint.hk-rd-warn")
+    bt = pn.inner_text()
     ok(f"3188 Modelle gemeldet ({st}): Auswahl Standard / Hey Jarvis / gespeichertes Wort ohne Modell ({opts}, {sel.input_value()!r})",
        st == 200 and sel.evaluate("e => e.tagName") == "SELECT"
        and opts == [["", "Standard des Displays"], ["hey_jarvis", "Hey Jarvis"], ["Hey Marin", "Hey Marin (kein Modell)"]]
@@ -550,57 +593,51 @@ def wachwort_auswahl(pg, did1):
     ok(f"3188 Warnung statt still: '{warn.inner_text() if warn.count() else ''}'",
        warn.count() == 1 and warn.is_visible() and warn.inner_text() == "„Hey Marin“ gibt es auf diesem Display nicht – es hört auf „Hey Jarvis“."
        and "meldet keine Aktivierungswörter" not in bt and "Eigene Aktivierungswörter brauchen ein trainiertes Modell." in bt, bt[:600])
+    row = sel.locator("xpath=ancestor::label[1]")
     if SHOTS:
-        lab = blk.locator("label.hk-field", has=pg.locator("#" + sel.get_attribute("id"))).bounding_box()
-        hin = blk.locator("p.hk-hint", has_text="Eigene Aktivierungswörter").bounding_box()
-        clip = {"x": lab["x"] - 12, "y": lab["y"] - 12, "width": lab["width"] + 24, "height": hin["y"] + hin["height"] - lab["y"] + 24}
-        pg.screenshot(path=os.path.join(SHOTS, "raumdisplay-wachwort-warnung.png"), clip=clip)
+        row.screenshot(path=os.path.join(SHOTS, "raumdisplay-wachwort-warnung.png"))
     sel.select_option("hey_jarvis")
-    ok("3188 Modell gewaehlt: Warnung weg", not warn.is_visible())
+    ok("3188 Modell gewaehlt: Warnung weg, sofort gespeichert (Kennung)", not warn.is_visible()
+       and warte_db(did1, lambda e: e.get("wake_word") == "hey_jarvis"), einst(did1)[0])
     if SHOTS:
-        pg.screenshot(path=os.path.join(SHOTS, "raumdisplay-wachwort-auswahl.png"), clip=clip)
-    blk.get_by_role("button", name="Speichern").click()
-    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+        row.screenshot(path=os.path.join(SHOTS, "raumdisplay-wachwort-auswahl.png"))
     e, *_ = einst(did1)
     ok(f"3188 gespeichert als Kennung, Rest unveraendert ({e.get('wake_word')!r})", e.get("wake_word") == "hey_jarvis"
        and e.get("assistent") == "Marin" and e.get("sprache") == "th" and e.get("wach", {}).get("aktiv") == "hey_jarvis", e)
     open_settings(pg, "raumdisplay")
-    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
-    blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
-    blk.locator("summary").click()
-    sel = blk.get_by_label("Aktivierungswort")
+    uebersicht_warten(pg)
+    display_oeffnen(pg, 0, "Assistent")
+    sel = pg.locator(f"#hk-rd-{did1}-wake")
     sel.wait_for(timeout=8000)
     opts = sel.evaluate("e => [...e.options].map(o => o.value)")
     ok(f"3188 nach dem Neuladen: Hey Jarvis gewaehlt, kein Eintrag ohne Modell, keine Warnung ({opts})",
-       sel.input_value() == "hey_jarvis" and opts == ["", "hey_jarvis"] and not blk.locator("p.hk-rd-warn").is_visible(), opts)
+       sel.input_value() == "hey_jarvis" and opts == ["", "hey_jarvis"] and not pg.locator("p.hk-hint.hk-rd-warn").first.is_visible(), opts)
     # "Standard des Displays" ist die Voreinstellung: Auswahl speichert leer, danach steht sie wieder dort (wie bei einem neuen Display)
     sel.select_option("")
-    blk.get_by_role("button", name="Speichern").click()
-    blk.locator(".hk-status.ok").wait_for(timeout=8000)
+    warte_db(did1, lambda e: not e.get("wake_word"))
     e, *_ = einst(did1)
     open_settings(pg, "raumdisplay")
-    pg.wait_for_selector(".hk-rd-opt", timeout=10000)
-    blk = pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1)
-    blk.locator("summary").click()
-    sel = blk.get_by_label("Aktivierungswort")
+    uebersicht_warten(pg)
+    display_oeffnen(pg, 0, "Assistent")
+    sel = pg.locator(f"#hk-rd-{did1}-wake")
     sel.wait_for(timeout=8000)
     ok(f"3188 Standard des Displays ist die Voreinstellung: leer gespeichert, nach dem Neuladen gewaehlt, keine Warnung ({e.get('wake_word')!r}, {sel.input_value()!r})",
        not e.get("wake_word") and sel.input_value() == "" and sel.evaluate("e => e.options[e.selectedIndex].textContent") == "Standard des Displays"
-       and not blk.locator("p.hk-rd-warn").is_visible(), e)
-    blk.locator("summary").click()
+       and not pg.locator("p.hk-hint.hk-rd-warn").first.is_visible(), e)
 
 
 def szene_schmal(pg):
     ok("schmal: Bereich Raumdisplays offen", pg.locator(".hk-set-raumdisplay:not([hidden])").count() == 1)
     ov = pg.evaluate("() => { const d = document.querySelector('.hk-dialog-set .hk-dlg-body'); return { sw: d.scrollWidth, cw: d.clientWidth, doc: document.documentElement.scrollWidth, vw: innerWidth }; }")
     ok(f"schmal: kein waagerechtes Scrollen ({ov})", ov["sw"] <= ov["cw"] + 1 and ov["doc"] <= ov["vw"] + 1, ov)
-    small = pg.evaluate("""() => [...document.querySelectorAll('.hk-set-raumdisplay .hk-rd-opt, .hk-set-raumdisplay .hk-rd-act .btn, .hk-set-raumdisplay summary')]
+    small = pg.evaluate("""() => [...document.querySelectorAll('.hk-set-raumdisplay .rds-act .btn, .hk-set-raumdisplay .rds-disc')]
         .map(e => [e.textContent.trim().slice(0, 20), Math.round(e.getBoundingClientRect().height)]).filter(x => x[1] < 40)""")
-    ok(f"schmal: Haken-Zeilen, Knoepfe und Bloecke mindestens 40 px hoch ({small})", not small, small)
-    pg.locator(".hk-rd-card").first.locator(".hk-rd-blk").nth(1).locator("summary").click()
-    pg.wait_for_selector(".hk-rd-blk[open] input[type=text]", timeout=8000)
+    ok(f"schmal: Knoepfe und Zeilen der Uebersicht mindestens 40 px hoch ({small})", not small, small)
+    display_oeffnen(pg, 0, "Assistent")
+    pg.wait_for_selector(".rds-panel-tab:not([hidden]) input[type=text]", timeout=8000)
     ov = pg.evaluate("() => { const d = document.querySelector('.hk-dialog-set .hk-dlg-body'); return d.scrollWidth <= d.clientWidth + 1; }")
-    ok("schmal: auch mit offenem Assistenten-Block kein waagerechtes Scrollen", ov)
+    ok("schmal: auch auf der Display-Seite (Assistent & Sprache) kein waagerechtes Scrollen", ov)
+    zur_uebersicht(pg)
 
 
 if __name__ == "__main__":

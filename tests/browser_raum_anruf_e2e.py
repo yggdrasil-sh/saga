@@ -332,9 +332,9 @@ def run(b):
 def einstellungen(ctx):
     pg = ctx.new_page()
     pg.goto(BASE + "/dashboard?settings=raumdisplay")
-    pg.wait_for_selector(".hk-rd-card", timeout=15000)
-    karten = {pg.locator(".hk-rd-card").nth(i).get_attribute("aria-label"): pg.locator(".hk-rd-card").nth(i).locator(".hk-rd-meta").inner_text()
-              for i in range(pg.locator(".hk-rd-card").count())}
+    pg.wait_for_selector(".rds-dev-card", timeout=15000)
+    karten = {pg.locator(".rds-dev-card").nth(i).get_attribute("aria-label"): pg.locator(".rds-dev-card").nth(i).inner_text()
+              for i in range(pg.locator(".rds-dev-card").count())}
     pg.close()
     return karten
 

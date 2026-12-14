@@ -101,6 +101,30 @@ def cleanup():
             c.execute(f"DELETE FROM {tb} WHERE uid LIKE 'ebw-%'")
 
 
+# --- Hilfen fuer die neue Oberflaeche (3682): Karte in der Uebersicht, Display-Seite mit Reitern, Speicherbalken ----------------
+def karte_von(pg, name):
+    return pg.locator(f".rds-dev-card[aria-label='{name}']")
+
+
+def reiter(pg, name):
+    pg.locator(".rds-tab", has_text=re.compile("^" + re.escape(name) + "$")).click()
+    pg.wait_for_function("""() => { const p = document.querySelector('.rds-panel-tab:not([hidden])');
+        return !!p && !!p.querySelector('.sp-card') && !p.textContent.includes('Lädt'); }""", timeout=15000)
+    return pg.locator(".rds-panel-tab:not([hidden])")
+
+
+def display(pg, name, tab):
+    """Unteransicht des Geraets ueber 'Einrichten', dann der Reiter; liefert das Feld des Reiters."""
+    karte_von(pg, name).get_by_role("button", name="Einrichten").click()
+    pg.wait_for_selector(".rds-crumb", timeout=10000)
+    return reiter(pg, tab)
+
+
+def balken_speichern(pg):
+    pg.locator(".rds-bar:not([hidden])").get_by_role("button", name="Speichern").click()
+    pg.wait_for_function("() => document.querySelector('.rds-bar').hidden", timeout=10000)
+
+
 def szene(pg):
     sec = pg.locator(".hk-rd-echo")
     ok("Abschnitt Echo-Dots mit Ueberschrift", "Echo-Dots" in sec.locator("h4").first.inner_text())
@@ -117,25 +141,26 @@ def szene(pg):
     ok("Freigeben fragt nach, mit Hinweis zur Aufnahme", "Aufnahme" in frage and "Kontingent" in frage, frage)
     ok(f"Freigeben-Dialog nennt Konto und Raum ({frage[:120]!r})", "Test Person A" in frage and "Raum „Küche“" in frage and "G0…0001" in frage, frage)
     pg.locator(".hk-ask .btn-primary").click()
-    pg.wait_for_selector(".hk-rd-card[aria-label='Küche']", timeout=10000)
+    pg.wait_for_selector(".rds-dev-card[aria-label='Küche']", timeout=10000)
     r = pg_rows("SELECT id, art FROM raum_device WHERE uid=?", (A,))
     ok(f"Saga: Raumgeraet art echo ({r})", len(r) == 1 and r[0][1] == "echo", r)
     ok("Controller: freigegeben mit Label Küche", fdev().get("approved") is True and fdev().get("label") == "Küche", fdev())
     did = r[0][0]
-    c = pg.locator(".hk-rd-card[aria-label='Küche']")
-    meta = c.locator(".hk-rd-meta").first.inner_text()
-    ok(f"Karte: Geraet Echo-Dot, Knopf Entfernen, kein Layout ({meta!r})", "Echo-Dot" in meta
-       and c.get_by_role("button", name="Entfernen").count() == 1
-       and c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Layout$")).count() == 0, meta)
-    # Block Echo
-    c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Echo$")).click()
-    c.locator(".hk-rd-echo-cfg h5").wait_for(timeout=10000)
-    blk = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(r"^Echo$")))
+    c = karte_von(pg, "Küche")
+    meta = c.locator(".rds-meta").first.inner_text()
+    ok(f"Karte: Geraet Echo-Dot, Knopf Entfernen ({meta!r})", "Echo-Dot" in meta and c.get_by_role("button", name="Entfernen").count() == 1, meta)
+    display(pg, "Küche", "Freigaben")
+    tabs = pg.locator(".rds-tab").all_inner_texts()
+    ok(f"Reiter: Freigaben, Assistent & Sprache, Echo, Name & Raum - kein Layout ({tabs})",
+       tabs == ["Freigaben", "Assistent & Sprache", "Echo", "Name & Raum"], tabs)
+    # Reiter Echo
+    blk = reiter(pg, "Echo")
+    blk.locator(".hk-rd-echo-cfg h5").wait_for(timeout=10000)
     bt = blk.inner_text()
     wo = blk.get_by_role("button", name="Wo bist du?")
-    ok(f"Block Echo: Seriennummer, 'Wo bist du?' gesperrt mit Grund ({wo.get_attribute('title')})", D1 in bt and wo.is_disabled()
+    ok(f"Reiter Echo: Seriennummer, 'Wo bist du?' gesperrt mit Grund ({wo.get_attribute('title')})", D1 in bt and wo.is_disabled()
        and "2.28" in (wo.get_attribute("title") or ""), bt[:300])
-    ok("Block Echo: Grund fuer 'Wo bist du?' auch als sichtbarer Text, Schwelle erklaert",
+    ok("Reiter Echo: Grund fuer 'Wo bist du?' auch als sichtbarer Text, Schwelle erklaert",
        blk.locator("p.hk-hint", has_text="Kommt mit EchoMuse 2.28").count() == 1 and "ohne Einheit" in bt, bt[-500:])
     rng = blk.locator("input[type=range]").first
     rng.evaluate("e => { e.value = '40'; e.dispatchEvent(new Event('input', {bubbles: true})); }")
@@ -143,35 +168,31 @@ def szene(pg):
     blk.locator(".hk-rd-echo-cfg .hk-status.ok").wait_for(timeout=10000)
     ok("Lautstaerke 40 beim Controller", fdev().get("config", {}).get("startupVolume") == 40, fdev().get("config"))
     # Assistent ohne Bildschirm-Felder
-    c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Assistent$")).click()
-    asb = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(r"^Assistent$")))
-    asb.get_by_role("button", name="Speichern").wait_for(timeout=10000)
+    asb = reiter(pg, "Assistent & Sprache")
+    asb.locator(f"#hk-rd-{did}-ton").wait_for(timeout=10000)
     at = asb.inner_text()
     ok("Assistent: Name/Tonfall/Sprache, ohne Erscheinungsbild und Display-Aktivierungswort",
        "Tonfall" in at and "Sprache" in at and "Erscheinungsbild" not in at and "Hey Saga" not in at, at[:400])
-    # Name und Raum
-    c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Name und Raum$")).click()
-    nb = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(r"^Name und Raum$")))
-    nb.locator(f"#hk-rd-{did}-raum").fill("Wohnzimmer")
-    nb.get_by_role("button", name="Speichern").click()
-    # die Karte heisst danach anders (aria-label = Name) - Block ueber das Feld finden
-    pg.locator(f"#hk-rd-{did}-raum").locator("xpath=ancestor::details[1]").locator(".hk-status.ok").wait_for(timeout=10000)
+    # Name und Raum (Textfeld: sammelt sich im Speicherbalken)
+    reiter(pg, "Name & Raum")
+    pg.locator(f"#hk-rd-{did}-raum").fill("Wohnzimmer")
+    balken_speichern(pg)
     ok("Raum Wohnzimmer -> Label beim Controller", fdev().get("label") == "Wohnzimmer", fdev().get("label"))
-    # Entfernen
-    c = pg.locator(".hk-rd-card[aria-label='Wohnzimmer']")
-    c.get_by_role("button", name="Entfernen").click()
+    # Entfernen (Knopf im Kopf der Display-Seite)
+    kopf = pg.locator(".rds-head")
+    kopf.get_by_role("button", name="Entfernen").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     ok("Entfernen fragt nach, mit Namen", "Wohnzimmer" in pg.locator(".hk-ask").inner_text())
     pg.locator(".hk-ask .btn:not(.btn-destr)").click()
     pg.wait_for_timeout(400)
     ok("Abbrechen: Echo bleibt (Saga und Controller)", pg_rows("SELECT 1 FROM raum_device WHERE uid=?", (A,))
        and fdev().get("approved") is True)
-    c.get_by_role("button", name="Entfernen").click()
+    kopf.get_by_role("button", name="Entfernen").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     pg.locator(".hk-ask .btn-destr").click()
-    pg.wait_for_selector(".hk-rd-card[aria-label='Wohnzimmer']", state="detached", timeout=10000)
-    ok("entfernt: kein Raumgeraet, beim Controller nicht mehr freigegeben",
-       not pg_rows("SELECT 1 FROM raum_device WHERE uid=?", (A,)) and fdev().get("approved") is False, fdev())
+    pg.wait_for_selector(".rds-crumb", state="detached", timeout=10000)
+    ok("entfernt: zurueck in der Uebersicht, kein Raumgeraet, beim Controller nicht mehr freigegeben",
+       karte_von(pg, "Wohnzimmer").count() == 0 and not pg_rows("SELECT 1 FROM raum_device WHERE uid=?", (A,)) and fdev().get("approved") is False, fdev())
 
 
 def szene_sendspin(pg):
@@ -187,10 +208,8 @@ def szene_sendspin(pg):
     w.get_by_role("button", name="Übernehmen").click()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     pg.locator(".hk-ask .btn-primary").click()
-    pg.wait_for_selector(".hk-rd-card[aria-label='Arbeitszimmer']", timeout=10000)
-    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
-    c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Echo$")).click()
-    blk = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(r"^Echo$")))
+    pg.wait_for_selector(".rds-dev-card[aria-label='Arbeitszimmer']", timeout=10000)
+    blk = display(pg, "Arbeitszimmer", "Echo")
     cfg = blk.locator(".hk-rd-echo-cfg")
     cfg.locator("h5").wait_for(timeout=10000)
     knopf = blk.get_by_role("button", name="Sendspin-Token anzeigen")
@@ -208,19 +227,9 @@ def szene_sendspin(pg):
     ok("Token angezeigt", blk.locator(".hk-rd-echo-token code").inner_text() == "SENDSPIN-KANARIE-0002",
        blk.locator(".hk-rd-echo-token").inner_text())
     open_settings(pg)
-    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
-    c.locator("details.hk-rd-blk > summary", has_text=re.compile(r"^Echo$")).click()
-    blk = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(r"^Echo$")))
+    blk = display(pg, "Arbeitszimmer", "Echo")
     blk.locator(".hk-rd-echo-cfg h5").wait_for(timeout=10000)
     ok("nach Neuladen: genau ein Token-Knopf (beim Schalter)", blk.get_by_role("button", name="Sendspin-Token anzeigen").count() == 1)
-
-
-def block(c, pg, name):
-    """Block (details) der Karte c aufklappen -> Locator des Blocks"""
-    b = c.locator("details.hk-rd-blk", has=pg.locator("summary", has_text=re.compile(f"^{name}$")))
-    if b.get_attribute("open") is None:                                  # der erste Block der ersten Karte ist schon offen
-        b.locator("summary").click()
-    return b
 
 
 def echo_did():
@@ -228,51 +237,56 @@ def echo_did():
 
 
 def szene_blocke(pg):
-    """Echo-Karte (D2, Arbeitszimmer): Bloecke ohne Display-Texte, nichts Wirkungsloses schaltbar."""
+    """Echo (D2, Arbeitszimmer): Reiter ohne Display-Texte, nichts Wirkungsloses schaltbar."""
     open_settings(pg)
-    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
-    ct = c.inner_text()
-    ok("Sperren erklaert (Echo antwortet nicht mehr)", "beantwortet dann keine Fragen mehr" in ct, ct[-300:])
-    st = block(c, pg, "Stimme")
-    st.get_by_role("button", name="Speichern").wait_for(timeout=10000)
-    sel = st.locator("select").first
+    did = echo_did()
+    asb = display(pg, "Arbeitszimmer", "Freigaben")
+    kt = pg.locator(".rds-lock-hint").inner_text()
+    ok("Sperren erklaert (Echo antwortet nicht mehr)", "beantwortet dann keine Fragen mehr" in kt, kt)
+    fb = pg.locator(".rds-panel-tab:not([hidden])")
+    fb.locator("h4").first.wait_for(timeout=10000)
+    ft = fb.inner_text()
+    ok("Freigaben: Echo-Texte, kein 'Display'", "Der Echo" in ft and "Display" not in ft, ft[:300])
+    ha = fb.locator(".sp-card", has=pg.locator("h4", has_text=re.compile("^Zuhause$")))
+    htx = ha.inner_text()
+    ok("Home Assistant: keine Anzeigen, kein 'Display'", "Display" not in htx and "Anzeigen" not in htx, htx[:300])
+    # Reiter Assistent & Sprache: Stimme und Spracherkennung
+    asb = reiter(pg, "Assistent & Sprache")
+    sel = pg.locator(f"#hk-rd-{did}-st-an")
+    sel.wait_for(timeout=10000)
+    st = asb.locator(".sp-card", has=pg.locator("h4", has_text=re.compile("^Stimme$")))
     t = st.inner_text()
     ok(f"Stimme: Geraete-Auswahl ausgegraut mit Begruendung, kein 'lokale Stimme' ({t[:100]!r})", sel.is_disabled()
        and "immer mit der ElevenLabs-Stimme deines Kontos" in t and "lokale Stimme" not in t, t)
-    ok("Stimme: Schluessel und Voice-ID bleiben bedienbar", st.locator("input[type=password]").is_enabled()
-       and st.locator("input[type=text]").first.is_enabled())
-    ho = block(c, pg, "Spracherkennung")
-    ho.get_by_role("switch").wait_for(timeout=10000)
+    hs = pg.locator(f"#hk-rd-{did}-hoeren")
+    ho = asb.locator(".sp-card", has=hs)
     ht = ho.inner_text()
-    ok(f"Spracherkennung: Schalter an und gesperrt, Echo-Text statt 'Tablet' ({ht[:90]!r})", ho.get_by_role("switch").is_checked()
-       and ho.get_by_role("switch").is_disabled() and "Tablet" not in ht and "versteht ein Echo nichts" in ht, ht)
-    asb = block(c, pg, "Assistent")
-    asb.get_by_role("button", name="Speichern").wait_for(timeout=10000)
-    at = asb.inner_text()
-    ok("Assistent: Echo-Text beim Leiserstellen, kein 'Display'", "Hört der Echo zu" in at and "Display" not in at and "Tablet" not in at, at[-400:])
-    nb = block(c, pg, "Name und Raum")
-    nb.locator("input").first.wait_for(timeout=10000)
+    ok(f"Spracherkennung: Schalter an und gesperrt, Echo-Text statt 'Tablet' ({ht[:90]!r})", hs.is_checked() and hs.is_disabled()
+       and "Tablet" not in ht and "versteht ein Echo nichts" in ht, ht)
+    at = asb.locator(".sp-card", has=pg.locator("h4", has_text=re.compile("^Assistent$"))).inner_text() + ht
+    ok("Assistent: Echo-Text beim Leiserstellen, kein 'Display', kein 'Tablet'", "Hört der Echo zu" in at and "Display" not in at and "Tablet" not in at, at[-400:])
+    nb = reiter(pg, "Name & Raum")
     ok("Name und Raum: 'Geraeten' statt 'Displays'", "mehreren Geräten" in nb.inner_text() and "Displays" not in nb.inner_text(), nb.inner_text())
-    fb = block(c, pg, "Freigaben")
-    fb.locator("h5").first.wait_for(timeout=10000)
-    ft = fb.inner_text()
-    ok("Freigaben: Echo-Texte, kein 'Display'", "Der Echo" in ft and "Display" not in ft, ft[:300])
-    ha = block(c, pg, "Home Assistant")
-    ha.locator("h5").first.wait_for(timeout=10000)
-    htx = ha.inner_text()
-    ok("Home Assistant: keine Anzeigen, kein 'Display'", "Display" not in htx and "Anzeigen" not in htx, htx[:300])
     # Pruefer: gespeicherte (ausgeblendete) Anzeigen bleiben beim Speichern der HA-Freigaben erhalten
-    did = echo_did()
     anz = [{"id": "z1", "name": "Temperatur", "entity_id": "sensor.ebw_temp", "device_class": ""}]
+    akt = [{"id": "a1", "name": "Lampe", "entity_id": "light.ebw", "dienste": ["light.turn_on"]}]
     with connect() as cx, cx:
         cx.execute("UPDATE raum_device SET einstellungen = COALESCE(einstellungen, '{}'::jsonb) || ?::jsonb WHERE id=?",
-                   (json.dumps({"ha_anzeigen": anz}), did))
-    ha.get_by_role("button", name="Speichern").click()
-    ha.get_by_text("Gespeichert").wait_for(timeout=10000)
+                   (json.dumps({"ha_anzeigen": anz, "ha_aktionen": akt}), did))
+    open_settings(pg)
+    display(pg, "Arbeitszimmer", "Freigaben")
+    pg.locator(".rds-ha").first.get_by_role("button", name="Bearbeiten").click()
+    pg.locator(f"#hk-rd-ha-{did}-a0").fill("Lampe 2")
+    balken_speichern(pg)
     e = pg_rows("SELECT einstellungen FROM raum_device WHERE id=?", (did,))[0][0]
-    ok("Home Assistant speichern: ausgeblendete Anzeigen bleiben erhalten", e.get("ha_anzeigen") == anz, e.get("ha_anzeigen"))
+    ok("Home Assistant speichern: ausgeblendete Anzeigen bleiben erhalten", e.get("ha_anzeigen") == anz and e.get("ha_aktionen", [{}])[0].get("name") == "Lampe 2", (e.get("ha_anzeigen"), e.get("ha_aktionen")))
+    # Schluessel und Voice-ID (ElevenLabs) gelten fuers Konto: nur einmal, unter "Gilt fuer alle Displays", bedienbar
+    pg.locator(".rds-crumb-b").click()
+    pg.wait_for_selector("#rds-disc-stimme", timeout=10000)
+    pg.locator("#rds-disc-stimme").click()
+    pg.locator("#hk-rd-st-key").wait_for(timeout=10000)
+    ok("Stimme (Konto): Schluessel und Voice-ID bleiben bedienbar", pg.locator("#hk-rd-st-key").is_enabled() and pg.locator("#hk-rd-st-voice").is_enabled())
     # Server: Geraete-Stimme und Ausschalten der Spracherkennung beim Echo abgelehnt (nie still ins Leere)
-    did = echo_did()
     s1, d1 = hreq("PUT", f"/api/settings/raum/{did}/stimme", A, {"stimme": "lokal"})
     s2, d2 = hreq("PUT", f"/api/settings/raum/{did}/hoeren", A, {"an": False})
     ok(f"Server lehnt Geraete-Stimme und Spracherkennung-aus beim Echo ab ({s1}/{s2})",
@@ -288,8 +302,7 @@ def szene_zurueck(pg):
     echo.anfrage("DELETE", echo.geraete_pfad(D2))                       # beim Controller geloescht, der Dot waehlt neu
     time.sleep(6)
     open_settings(pg)
-    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
-    blk = block(c, pg, "Echo")
+    blk = display(pg, "Arbeitszimmer", "Echo")
     blk.get_by_role("button", name="Erneut freigeben").wait_for(timeout=10000)
     t = blk.inner_text()
     ok(f"Karte: 'wartet auf Freigabe (dort geloescht oder zurueckgesetzt)', kein Widerspruch ({t[:140]!r})",
@@ -323,12 +336,11 @@ def szene_ausfall(pg):
     ban = box.locator(".hk-rd-echo-banner")
     bt = ban.inner_text() if ban.count() else ""
     ok(f"Banner oben: Controller nicht erreichbar, genau einmal ({bt[:100]!r})", ban.count() == 1 and bt.count("nicht erreichbar") == 1, bt)
-    erste = box.locator(".hk-rd-echo-banner, .hk-rd-card").first.get_attribute("class") or ""
+    erste = box.locator(".hk-rd-echo-banner, .rds-dev-card").first.get_attribute("class") or ""
     ok("Banner steht vor der ersten Karte", "banner" in erste, erste)
     sec = pg.locator(".hk-rd-echo").inner_text()
     ok("Abschnitt: kein 'Kein Echo wartet'", "Kein Echo wartet" not in sec and "lässt sich gerade nicht sagen" in sec, sec)
-    c = pg.locator(".hk-rd-card[aria-label='Arbeitszimmer']")
-    blk = block(c, pg, "Echo")
+    blk = display(pg, "Arbeitszimmer", "Echo")
     blk.get_by_text("nicht erreichbar – Stand unbekannt").wait_for(timeout=10000)
     t = blk.inner_text()
     ok("Karte: 'nicht erreichbar', nicht 'geloescht', keine Einstellungen", "gelöscht" not in t and "Echo-Einstellungen" not in t and "Keine Verbindung" not in t, t)
@@ -375,7 +387,7 @@ def main():
             pg = ctx.new_page()
             pg.on("pageerror", lambda e: errs.append(str(e)))
             open_settings(pg)
-            pg.wait_for_selector(".hk-rd-echo .hk-rd-card", timeout=10000)
+            pg.wait_for_selector(".rds-dev-card", timeout=10000)
             ov = pg.evaluate("() => { const d = document.querySelector('.hk-dialog-set .hk-dlg-body'); return d.scrollWidth <= d.clientWidth + 1; }")
             ok("schmal (390 px, dunkel): kein waagerechtes Scrollen", ov)
             ctx.close()
