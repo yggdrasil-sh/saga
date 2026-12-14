@@ -31,7 +31,7 @@ body.hz-regal :is(#hz-recent,.cats,#heute>.empty,.bm-add-row,#hz-parts){display:
 body.hz-regal .hz-top{display:flex;flex-wrap:wrap;align-items:center;gap:1.75rem 2.5rem;margin-bottom:2.4rem}
 body.hz-regal .hz-top-text{flex:1 1 20rem;min-width:0;display:flex;flex-direction:column}
 body.hz-regal .hz-lage{order:-1;margin:0 0 .7rem;min-height:0;font-size:var(--fs-xs);letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
-body.hz-regal .hz-greet{font-family:var(--rg-serif);font-weight:600;font-size:clamp(2.1rem,1.1rem + 2.6vw,3.25rem);line-height:1.1;letter-spacing:0}
+body.hz-regal .hz-greet{font-family:var(--rg-serif);font-weight:600;font-size:clamp(2rem,1rem + 1.9vw,3.1rem);line-height:1.1;letter-spacing:0}
 body.hz-regal .rg-say{display:block;margin:.9rem 0 0;max-width:38rem;min-height:1.6em;font-size:var(--fs-lg);line-height:1.6;color:var(--fg)}
 body.hz-regal .hz-act{border-radius:var(--r-pill);padding-left:.95rem;padding-right:.7rem}
 body.hz-regal .rg-win{display:flex}
@@ -56,13 +56,13 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 /* Zeilen gleich hoch (Platz ueber den Buechern + Buch + Brett): die Bretter kommen aus dem Hintergrund des Regals und laufen
    ueber die ganze Breite, auch wenn eine Gruppe in die naechste Zeile umbricht (schmale Bildschirme: mehrere Boeden) */
 .rg-shelf{--rg-k:1;--rg-room:56px;--rg-board:24px;--rg-row:calc(var(--rg-room) + 240px * var(--rg-k) + var(--rg-board));
-  display:flex;flex-wrap:wrap;align-items:flex-start;padding:0 1.25rem;
+  display:flex;flex-wrap:wrap;align-items:flex-start;padding:0 1rem;
   background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--rg-row) - var(--rg-board)),
     var(--rg-wood-edge) calc(var(--rg-row) - var(--rg-board)) calc(var(--rg-row) - var(--rg-board) + 4px),
     var(--rg-wood) calc(var(--rg-row) - var(--rg-board) + 4px) var(--rg-row));
   box-shadow:0 16px 18px -14px var(--rg-shade)}
 .rg-empty{margin:.2rem 0 0;color:var(--muted);font-size:var(--fs-base)}
-.rg-group{position:relative;display:flex;min-width:7rem;padding-right:1.25rem}
+.rg-group{position:relative;display:flex;min-width:7rem;padding-right:1rem}
 .rg-books{display:flex;flex-wrap:wrap;column-gap:5px;margin:0;padding:0;list-style:none}
 .rg-slot{display:flex;align-items:flex-end;height:var(--rg-row);padding:var(--rg-room) 0 var(--rg-board)}
 .rg-label{position:absolute;left:0;top:calc(var(--rg-row) - var(--rg-board));max-width:calc(100% - .4rem);height:var(--rg-board);
@@ -98,7 +98,7 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 .rg-sign{display:none;position:absolute;z-index:2;bottom:calc(100% + 12px);left:0;padding:3px 9px;border:1px solid color-mix(in srgb,var(--rg-sign-fg) 45%,transparent);
   border-radius:var(--r-sm);background:var(--rg-sign-bg);color:var(--rg-sign-fg);font-size:var(--fs-sm);white-space:nowrap;
   transform:rotate(-7deg);transform-origin:bottom left}
-.rg-book.is-down{margin-right:26px;transform:rotate(7deg);transform-origin:bottom right}
+.rg-book.is-down{margin-right:18px;transform:rotate(7deg);transform-origin:bottom right}
 .rg-book.is-down:hover,.rg-book.is-down:focus-visible{transform:rotate(7deg) translateY(-8px)}
 .rg-book.is-down .rg-sign{display:block}
 
@@ -109,15 +109,15 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 .rg-add{display:flex;align-items:center;justify-content:center;flex:none;width:calc(58px * var(--rg-k));height:calc(190px * var(--rg-k));
   border:1.5px dashed var(--field);border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:1.6rem;cursor:pointer}
 .rg-add:hover,.rg-add:focus-visible{color:var(--fg);border-color:var(--accent)}
-.rg-lamp{position:absolute;right:0;bottom:var(--rg-board);display:none;align-items:flex-end;justify-content:center;width:150px;height:190px}
-@container (min-width:250px){.rg-lamp{display:flex}}
-.rg-lamp::before{content:"";position:absolute;left:50%;top:38%;width:280px;height:280px;transform:translate(-50%,-50%);
+.rg-lamp{position:absolute;right:0;bottom:var(--rg-board);display:none;align-items:flex-end;justify-content:center;width:110px;height:170px}
+@container (min-width:185px){.rg-lamp{display:flex}}
+.rg-lamp::before{content:"";position:absolute;left:50%;top:38%;width:240px;height:240px;transform:translate(-50%,-50%);
   background:radial-gradient(closest-side,var(--rg-glow),transparent);pointer-events:none}
-.rg-lamp img{position:relative;width:96px;height:auto}
+.rg-lamp img{position:relative;width:80px;height:auto}
 
 /* --- Tisch ------------------------------------------------------------------------------------------------------------------- */
-.rg-table{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.5rem 1.6rem;padding:.6rem .3rem 1rem}
-.rg-sheet{--rg-rot:-1.5deg;flex:0 1 196px;min-width:150px;display:flex;flex-direction:column;gap:6px;padding:16px 16px 18px;
+.rg-table{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.5rem 1.4rem;padding:.6rem .3rem 1rem}
+.rg-sheet{--rg-rot:-1.5deg;flex:0 1 160px;min-width:140px;display:flex;flex-direction:column;gap:6px;padding:16px 16px 18px;
   border-radius:3px;background:var(--rg-paper);color:var(--rg-paper-fg);text-decoration:none;box-shadow:0 10px 22px var(--rg-shade);
   transform:rotate(var(--rg-rot));transition:transform .16s ease}
 .rg-sheet:nth-child(2){--rg-rot:1deg}.rg-sheet:nth-child(3){--rg-rot:-.6deg}
@@ -128,11 +128,11 @@ a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);c
 .rg-sheet-s{font-size:var(--fs-sm);color:var(--rg-paper-muted)}
 .rg-sheet.is-empty{flex-basis:250px}
 .rg-sheet-go{align-self:flex-start;color:var(--rg-paper-fg);font-weight:600}
-.rg-photo{flex:0 0 180px;margin:0;padding:10px 10px 12px;border-radius:2px;background:var(--rg-photo);color:var(--rg-paper-fg);
+.rg-photo{flex:0 0 160px;margin:0;padding:10px 10px 12px;border-radius:2px;background:var(--rg-photo);color:var(--rg-paper-fg);
   box-shadow:0 10px 22px var(--rg-shade);transform:rotate(3deg)}
 .rg-photo img{display:block;width:100%;aspect-ratio:160/112;object-fit:cover}
 .rg-photo figcaption{margin-top:8px;font-family:var(--rg-serif);font-style:italic;font-weight:400;font-size:var(--fs-sm)}
-.rg-note{position:relative;flex:0 1 260px;min-width:200px;padding:20px 16px 14px;border-radius:2px;background:var(--rg-note);color:var(--rg-paper-fg);
+.rg-note{position:relative;flex:0 1 230px;min-width:200px;padding:20px 16px 14px;border-radius:2px;background:var(--rg-note);color:var(--rg-paper-fg);
   box-shadow:0 10px 22px var(--rg-shade);transform:rotate(-1.2deg)}
 .rg-pin{position:absolute;top:-7px;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--rg-pin);box-shadow:0 2px 4px var(--rg-shade)}
 .rg-note-h{margin:0 0 6px;font-family:var(--rg-serif);font-size:var(--fs-md);font-weight:600;color:var(--rg-paper-fg)}
