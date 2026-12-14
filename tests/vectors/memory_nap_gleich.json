@@ -1,0 +1,812 @@
+[
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 180,
+   "zeilen": 6
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "alle Felder",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.6,
+   "Inhalt": "Stimmung: neugierig (Valenz +0,4 · Erregung 0,6)\nOrt: Saga – Gedächtnis Stufe 3\nOffene Fäden:\n- Migration 43 prüfen\n- Gold neu erzeugen\nLetzter Gedanke: Morgen zuerst die Vektoren.",
+   "Projekt": "Saga",
+   "Valenz": 0.4
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 30,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "minimal",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Stimmung: x\nLetzter Gedanke: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 77,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "emotional ohne Momente (Hinweis)",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.9,
+   "Inhalt": "Stimmung: aufgewuehlt (Valenz -0,8 · Erregung 0,9)\nLetzter Gedanke: Viel los.",
+   "Valenz": -0.8
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 135,
+   "zeilen": 7
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "Momente",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Stimmung: froh\nOffene Fäden:\n- eins\nMomente:\n* (+0,8 · 0,6) Der Test lief endlich durch.\n* (-0,7) Knapp gerettet.\nLetzter Gedanke: Gut."
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 57,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "Momente als JSON-Text",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Stimmung: x\nMomente:\n* (-0,4) als Text\nLetzter Gedanke: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 1122,
+   "zeilen": 9
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "Grenzen genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 1,
+   "Inhalt": "Stimmung: ssssssssssssssssssssssssssssssssssssssss (Valenz +1,0 · Erregung 1,0)\nOrt: oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\nOffene Fäden:\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nLetzter Gedanke: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+   "Valenz": 1
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 919,
+   "zeilen": 8
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "5 Momente genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Stimmung: x\nMomente:\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nLetzter Gedanke: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 54,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "de",
+  "name": "Leerraum",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Stimmung: a b\nOffene Fäden:\n- e f\nLetzter Gedanke: c d"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 175,
+   "zeilen": 6
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "alle Felder",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.6,
+   "Inhalt": "Mood: neugierig (valence +0.4 · arousal 0.6)\nPlace: Saga – Gedächtnis Stufe 3\nOpen threads:\n- Migration 43 prüfen\n- Gold neu erzeugen\nLast thought: Morgen zuerst die Vektoren.",
+   "Projekt": "Saga",
+   "Valenz": 0.4
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 23,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "minimal",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Mood: x\nLast thought: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 70,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "emotional ohne Momente (Hinweis)",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.9,
+   "Inhalt": "Mood: aufgewuehlt (valence -0.8 · arousal 0.9)\nLast thought: Viel los.",
+   "Valenz": -0.8
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 128,
+   "zeilen": 7
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "Momente",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Mood: froh\nOpen threads:\n- eins\nMoments:\n* (+0.8 · 0.6) Der Test lief endlich durch.\n* (-0.7) Knapp gerettet.\nLast thought: Gut."
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 50,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "Momente als JSON-Text",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Mood: x\nMoments:\n* (-0.4) als Text\nLast thought: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 1117,
+   "zeilen": 9
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "Grenzen genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 1,
+   "Inhalt": "Mood: ssssssssssssssssssssssssssssssssssssssss (valence +1.0 · arousal 1.0)\nPlace: oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\nOpen threads:\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nLast thought: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+   "Valenz": 1
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 912,
+   "zeilen": 8
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "5 Momente genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Mood: x\nMoments:\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nLast thought: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 47,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "en",
+  "name": "Leerraum",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Mood: a b\nOpen threads:\n- e f\nLast thought: c d"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 198,
+   "zeilen": 6
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "alle Felder",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.6,
+   "Inhalt": "Estado de ánimo: neugierig (valencia +0,4 · activación 0,6)\nLugar: Saga – Gedächtnis Stufe 3\nHilos abiertos:\n- Migration 43 prüfen\n- Gold neu erzeugen\nÚltimo pensamiento: Morgen zuerst die Vektoren.",
+   "Projekt": "Saga",
+   "Valenz": 0.4
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 40,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "minimal",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Estado de ánimo: x\nÚltimo pensamiento: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 91,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "emotional ohne Momente (Hinweis)",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.9,
+   "Inhalt": "Estado de ánimo: aufgewuehlt (valencia -0,8 · activación 0,9)\nÚltimo pensamiento: Viel los.",
+   "Valenz": -0.8
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 148,
+   "zeilen": 7
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "Momente",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Estado de ánimo: froh\nHilos abiertos:\n- eins\nMomentos:\n* (+0,8 · 0,6) Der Test lief endlich durch.\n* (-0,7) Knapp gerettet.\nÚltimo pensamiento: Gut."
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 68,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "Momente als JSON-Text",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Estado de ánimo: x\nMomentos:\n* (-0,4) als Text\nÚltimo pensamiento: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 1140,
+   "zeilen": 9
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "Grenzen genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 1,
+   "Inhalt": "Estado de ánimo: ssssssssssssssssssssssssssssssssssssssss (valencia +1,0 · activación 1,0)\nLugar: oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\nHilos abiertos:\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nÚltimo pensamiento: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+   "Valenz": 1
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 930,
+   "zeilen": 8
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "5 Momente genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Estado de ánimo: x\nMomentos:\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nÚltimo pensamiento: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 66,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "es",
+  "name": "Leerraum",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Estado de ánimo: a b\nHilos abiertos:\n- e f\nÚltimo pensamiento: c d"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 193,
+   "zeilen": 6
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "alle Felder",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.6,
+   "Inhalt": "Настроение: neugierig (валентность +0,4 · возбуждение 0,6)\nМесто: Saga – Gedächtnis Stufe 3\nОткрытые нити:\n- Migration 43 prüfen\n- Gold neu erzeugen\nПоследняя мысль: Morgen zuerst die Vektoren.",
+   "Projekt": "Saga",
+   "Valenz": 0.4
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 32,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "minimal",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Настроение: x\nПоследняя мысль: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 87,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "emotional ohne Momente (Hinweis)",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.9,
+   "Inhalt": "Настроение: aufgewuehlt (валентность -0,8 · возбуждение 0,9)\nПоследняя мысль: Viel los.",
+   "Valenz": -0.8
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 138,
+   "zeilen": 7
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "Momente",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Настроение: froh\nОткрытые нити:\n- eins\nМоменты:\n* (+0,8 · 0,6) Der Test lief endlich durch.\n* (-0,7) Knapp gerettet.\nПоследняя мысль: Gut."
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 59,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "Momente als JSON-Text",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Настроение: x\nМоменты:\n* (-0,4) als Text\nПоследняя мысль: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 1135,
+   "zeilen": 9
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "Grenzen genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 1,
+   "Inhalt": "Настроение: ssssssssssssssssssssssssssssssssssssssss (валентность +1,0 · возбуждение 1,0)\nМесто: oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\nОткрытые нити:\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nПоследняя мысль: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+   "Valenz": 1
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 921,
+   "zeilen": 8
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "5 Momente genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Настроение: x\nМоменты:\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1,0 · 1,0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nПоследняя мысль: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 57,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "ru",
+  "name": "Leerraum",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "Настроение: a b\nОткрытые нити:\n- e f\nПоследняя мысль: c d"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 190,
+   "zeilen": 6
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "alle Felder",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.6,
+   "Inhalt": "อารมณ์: neugierig (วาเลนซ์ +0.4 · ความตื่นตัว 0.6)\nสถานที่: Saga – Gedächtnis Stufe 3\nเรื่องที่ค้างอยู่:\n- Migration 43 prüfen\n- Gold neu erzeugen\nความคิดสุดท้าย: Morgen zuerst die Vektoren.",
+   "Projekt": "Saga",
+   "Valenz": 0.4
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 27,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "minimal",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "อารมณ์: x\nความคิดสุดท้าย: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 78,
+   "zeilen": 2
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "emotional ohne Momente (Hinweis)",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 0.9,
+   "Inhalt": "อารมณ์: aufgewuehlt (วาเลนซ์ -0.8 · ความตื่นตัว 0.9)\nความคิดสุดท้าย: Viel los.",
+   "Valenz": -0.8
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 143,
+   "zeilen": 7
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "Momente",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "อารมณ์: froh\nเรื่องที่ค้างอยู่:\n- eins\nช่วงเวลาสำคัญ:\n* (+0.8 · 0.6) Der Test lief endlich durch.\n* (-0.7) Knapp gerettet.\nความคิดสุดท้าย: Gut."
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 60,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "Momente als JSON-Text",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "อารมณ์: x\nช่วงเวลาสำคัญ:\n* (-0.4) als Text\nความคิดสุดท้าย: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "hinweis": "Tip: with your next nap, feel free to add lovely or hard moments from this session (field \"momente\", each with an emotional tone) - both belong in.",
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 1132,
+   "zeilen": 9
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "Grenzen genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Erregung": 1,
+   "Inhalt": "อารมณ์: ssssssssssssssssssssssssssssssssssssssss (วาเลนซ์ +1.0 · ความตื่นตัว 1.0)\nสถานที่: oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\nเรื่องที่ค้างอยู่:\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n- ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nความคิดสุดท้าย: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+   "Valenz": 1
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 922,
+   "zeilen": 8
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "5 Momente genau",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "อารมณ์: x\nช่วงเวลาสำคัญ:\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\n* (-1.0 · 1.0) mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nความคิดสุดท้าย: y"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ },
+ {
+  "antwort": {
+   "titel": "Schnappschuss <zeit>",
+   "zeichen": 56,
+   "zeilen": 4
+  },
+  "body": "{\"blocks\": []}",
+  "format": "blocks",
+  "lang": "th",
+  "name": "Leerraum",
+  "props": {
+   "Abrufe": 0,
+   "Art": "Schnappschuss",
+   "Datum": "<heute>",
+   "Inhalt": "อารมณ์: a b\nเรื่องที่ค้างอยู่:\n- e f\nความคิดสุดท้าย: c d"
+  },
+  "status": 201,
+  "titel": "Schnappschuss <zeit>"
+ }
+]

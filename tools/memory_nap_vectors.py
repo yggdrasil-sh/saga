@@ -163,18 +163,11 @@ TEXTS = [
 BAD = [
     ("stimmung fehlt", {"gedanke": "x"}),
     ("stimmung leer (nur Leerraum)", {"stimmung": " \n ", "gedanke": "x"}),
-    ("stimmung 41", {"stimmung": "x" * 41, "gedanke": "x"}),
     ("stimmung keine Zeichenkette", {"stimmung": 5, "gedanke": "x"}),
     ("gedanke fehlt", {"stimmung": "x"}),
-    ("gedanke 241", {"stimmung": "x", "gedanke": "g" * 241}),
-    ("ort 101", {"stimmung": "x", "gedanke": "x", "ort": "o" * 101}),
     ("ort keine Zeichenkette", {"stimmung": "x", "gedanke": "x", "ort": ["a"]}),
-    ("6 Faeden", {"stimmung": "x", "gedanke": "x", "faeden": ["a", "b", "c", "d", "e", "f"]}),
-    ("Faden 131", {"stimmung": "x", "gedanke": "x", "faeden": ["f" * 131]}),
     ("faeden keine Liste", {"stimmung": "x", "gedanke": "x", "faeden": "a, b"}),
     ("faeden mit Zahl", {"stimmung": "x", "gedanke": "x", "faeden": ["a", 3]}),
-    ("6 Momente", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a", "valenz": 0}] * 6}),
-    ("Moment 161", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "m" * 161, "valenz": 0}]}),
     ("Moment ohne Valenz", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a"}]}),
     ("Moment Valenz 1,5", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a", "valenz": 1.5}]}),
     ("Moment Erregung -0,1", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a", "valenz": 0, "erregung": -0.1}]}),
@@ -185,6 +178,16 @@ BAD = [
     ("valenz true", {"stimmung": "x", "gedanke": "x", "valenz": True}),
     ("erregung -0,1", {"stimmung": "x", "gedanke": "x", "erregung": -0.1}),
 ]
+# 3730: frueher 400, jetzt gespeichert: das Lesezeichen wird gekuerzt, der volle Text kommt in den Seiteninhalt; gekuerzt = Felder
+UEBERLANG = [
+    ("stimmung 41", {"stimmung": "x" * 41, "gedanke": "x"}, ["stimmung"]),
+    ("gedanke 241", {"stimmung": "x", "gedanke": "g" * 241}, ["gedanke"]),
+    ("ort 101", {"stimmung": "x", "gedanke": "x", "ort": "o" * 101}, ["ort"]),
+    ("6 Faeden", {"stimmung": "x", "gedanke": "x", "faeden": ["a", "b", "c", "d", "e", "f"]}, ["faeden"]),
+    ("Faden 131", {"stimmung": "x", "gedanke": "x", "faeden": ["f" * 131]}, ["faeden"]),
+    ("6 Momente", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "a", "valenz": 0}] * 6}, ["momente"]),
+    ("Moment 161", {"stimmung": "x", "gedanke": "x", "momente": [{"text": "m" * 161, "valenz": 0}]}, ["momente"]),
+]
 D, H, M = 86400, 3600, 60
 WANN = [("30 s", 30), ("61 s", 61), ("59 min", 59 * M), ("1 h", H), ("1 h 1 min", H + M), ("5 h 7 min", 5 * H + 7 * M),
         ("23 h 59 min 59 s", D - 1), ("1 d", D), ("2 d 5 h", 2 * D + 5 * H), ("6 d 23 h 59 min", 7 * D - 60),
@@ -193,7 +196,7 @@ WANN = [("30 s", 30), ("61 s", 61), ("59 min", 59 * M), ("1 h", H), ("1 h 1 min"
 
 def main():
     out = {"note": "Nickerchen/Aufwachen (Bugs-DB 2601, docs/MEMORY.md 11) - Referenz unabhaengig von saga/", "grenzen": LIM,
-           "texte": [], "fehler": [], "wann": [], "satz": [], "titel": []}
+           "texte": [], "fehler": [], "ueberlang": [], "wann": [], "satz": [], "titel": []}
     for name, a in TEXTS:
         for lang in ("de", "en"):
             txt, err = text(a, lang)
@@ -204,6 +207,8 @@ def main():
         txt, err = text(a, "de")
         assert txt is None, name
         out["fehler"].append({"name": name, "in": a, "feld": err})
+    for name, a, gk in UEBERLANG:
+        out["ueberlang"].append({"name": name, "in": a, "gekuerzt": gk})
     for name, s in WANN:
         out["wann"].append({"name": name, "sekunden": s, "de": wann(s, "de"), "en": wann(s, "en")})
     for name, s, n in (("mit geaenderten Seiten", 2 * D + 5 * H, 7), ("eine Seite", 3 * M, 1), ("keine Seite", 30, 0),

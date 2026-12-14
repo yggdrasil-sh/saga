@@ -82,8 +82,7 @@ def part_nap():
        txt.splitlines()[-1].startswith("Letzter Gedanke") and "Momente:\n* (+0,8 · 0,6) Der Test lief endlich durch." in txt
        and "* (-0,7 · 0,9) Beinahe Daten verloren, knapp gerettet." in txt and "* (+0,2) Ruhiges Aufraeumen." in txt, txt)
     n1 = cnt()
-    bad = {"6 Momente": [{"text": "a", "valenz": 0}] * 6, "Moment 161": [{"text": "m" * 161, "valenz": 0}],
-           "ohne Valenz": [{"text": "a"}], "Valenz 2": [{"text": "a", "valenz": 2}], "Valenz true": [{"text": "a", "valenz": True}],
+    bad = {"ohne Valenz": [{"text": "a"}], "Valenz 2": [{"text": "a", "valenz": 2}], "Valenz true": [{"text": "a", "valenz": True}],
            "Erregung 1,5": [{"text": "a", "valenz": 0, "erregung": 1.5}], "Erregung -0,1": [{"text": "a", "valenz": 0, "erregung": -0.1}],
            "kein Objekt": ["a"], "keine Liste": {"text": "a"}, "Text kein String": [{"text": 5, "valenz": 0}],
            "kein JSON": "das sind Momente"}
@@ -116,8 +115,8 @@ def part_nap():
         ok(f"emotional ({name}): Hinweis", st == 201 and hin(d), d)
     st, d = nap(A, {"stimmung": "x", "gedanke": "y", "valenz": -0.9, "erregung": 0.9, "momente": MIX})
     ok("emotional, aber mit Momenten: kein Hinweis", st == 201 and "hinweis" not in d, d)
-    f = fail_of(nap, A, {"stimmung": "x" * 41, "gedanke": "y", "momente": MIX})
-    ok("Vertragsgrenzen gelten weiter (Stimmung 41 -> 400)", f is not None and f.status == 400 and "stimmung" in f.msg)
+    f = fail_of(nap, A, {"stimmung": "x", "momente": MIX})
+    ok("Pflichtangabe gilt weiter (ohne gedanke -> 400)", f is not None and f.status == 400 and "gedanke" in f.msg)
     mt = memory.mcp_nap(tok_obj(A), {"stimmung": "x", "gedanke": "y", "momente": MIX})
     ok("MCP nap: Rahmen, Titel", 'source="memory"' in mt and '"titel"' in mt and "hinweis" not in mt, mt[:200])
 

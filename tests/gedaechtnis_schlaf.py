@@ -159,6 +159,16 @@ def part_vectors():
         if f is None or f.status != 400 or x["feld"] not in f.msg:
             bad.append((x["name"], f and (f.status, f.msg)))
     ok(f"Vektoren: {len(V['fehler'])} Grenzfaelle -> 400 mit Feldname", not bad, bad[:3])
+    bad = []
+    for x in V["ueberlang"]:                  # 3730: frueher 400, jetzt kein Fehler in nap_fields; nap_fit nennt das Feld
+        try:
+            g, gk = memory.nap_fit(memory.nap_fields(x["in"]), "de")
+        except Fail as ex:
+            bad.append((x["name"], ex.msg))
+            continue
+        if gk != x["gekuerzt"] or len(memory.nap_text(dict(g, momente=[]), "de")) > memory.NAP_LIM["zeichen"]:
+            bad.append((x["name"], gk))
+    ok(f"Vektoren: {len(V['ueberlang'])} Ueberlaengen -> gekuerzt statt 400, Feldnamen wie Vorlage", not bad, bad[:3])
     bad = [(x["name"], memory.ago_text(x["sekunden"], lg), x[lg]) for x in V["wann"] for lg in ("de", "en")
            if memory.ago_text(x["sekunden"], lg) != x[lg]]
     ok(f"Vektoren: {len(V['wann'])} Zeitangaben de/en", not bad, bad[:3])
@@ -170,7 +180,8 @@ def part_vectors():
            if memory.nap_title(x["option"], x["ts"], ZoneInfo(x["zone"])) != x["titel"]]
     ok("Vektoren: Titel in Konto-Zeitzone", not bad, bad)
     f5 = memory.nap_fields({"stimmung": "x", "gedanke": "g" * 240, "faeden": ["f" * 130] * 5})
-    ok("Grenzwerte genau: nichts gekuerzt", len(f5["gedanke"]) == 240 and f5["faeden"] == ["f" * 130] * 5)
+    ok("Grenzwerte genau: nichts gekuerzt", len(f5["gedanke"]) == 240 and f5["faeden"] == ["f" * 130] * 5
+       and memory.nap_fit(f5, "de") == (f5, []))
 
 
 # --- 2. nap ----------------------------------------------------------------------------------------------------------
@@ -685,8 +696,8 @@ def part_http():
     txt = (((d or {}).get("result") or {}).get("content") or [{}])[0].get("text", "")
     ok("MCP nap: angelegt, Rahmen memory", st == 200 and not d["result"].get("isError") and 'source="memory"' in txt and '"titel"' in txt, (st, txt[:300]))
     st, d = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "nap", "arguments":
-                                 {"stimmung": "x" * 41, "gedanke": "y"}}}, bearer=tm)
-    ok("MCP nap zu lang: isError", st == 200 and d["result"].get("isError"), d)
+                                 {"stimmung": "x"}}}, bearer=tm)
+    ok("MCP nap ohne gedanke: isError", st == 200 and d["result"].get("isError"), d)
     n1 = pg(cnt, (S["db"],))[0][0]
     ok("REST/MCP nap: genau 2 Zeilen mehr", n1 == n0 + 2, (n0, n1))
     ok("2807 B2: Altbestand (60 Schnappschuesse an einem 10 Tage alten Tag) -> Tageszusammenfassung, Originale archiviert",

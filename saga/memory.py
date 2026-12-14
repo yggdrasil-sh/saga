@@ -2449,8 +2449,9 @@ def _unit(v, k, lo, hi):
 
 
 def _momente_in(m):
-    """3159: Momente von nap -> [{"text", "valenz", "erregung"}] (hoechstens 5, text <= 160, valenz Pflicht, erregung optional).
-    Kommt die Liste als JSON-Text an (Connector ohne neues Schema), wird sie gelesen; sonst klarer 400 mit Feldname."""
+    """3159: Momente von nap -> [{"text", "valenz", "erregung"}] (valenz Pflicht, erregung optional). 3730: Anzahl und Laenge
+    pruefen wir hier nicht mehr - nap_fit kuerzt das Lesezeichen (5 Momente, je 160 Zeichen), der volle Text kommt in den
+    Seiteninhalt. Kommt die Liste als JSON-Text an (Connector ohne neues Schema), wird sie gelesen; sonst klarer 400 mit Feldname."""
     if m is None or m == "":
         return []
     if isinstance(m, str):
@@ -2467,18 +2468,16 @@ def _momente_in(m):
         tx = _norm_ws(x["text"])
         if not tx:
             continue
-        if len(tx) > NAP_LIM["moment"]:
-            raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="momente", n=NAP_LIM["moment"]))
         if x.get("valenz") is None:
             raise Fail(400, t("„{k}“ fehlt.", k="momente.valenz"))
         out.append({"text": tx, "valenz": _unit(x["valenz"], "momente.valenz", -1, 1), "erregung": _unit(x.get("erregung"), "momente.erregung", 0, 1)})
-    if len(out) > NAP_LIM["momente"]:
-        raise Fail(400, t("„{k}“: höchstens {n} Einträge.", k="momente", n=NAP_LIM["momente"]))
     return out
 
 
 def nap_fields(a):
-    """Angaben von nap pruefen und normalisieren -> dict (Fail 400 mit Feldname; nichts wird gekuerzt)."""
+    """Angaben von nap pruefen und normalisieren -> dict (Fail 400 mit Feldname bei echten Fehlern: Pflichtangabe fehlt, Typ,
+    Zahl ausserhalb, unlesbare momente, details zu lang). 3730: Zu langes wird hier nicht mehr abgelehnt und nicht gekuerzt -
+    das macht nap_fit fuers Lesezeichen, der volle Text bleibt in f."""
     if not isinstance(a, dict):
         raise Fail(400, t("ungültige Angabe"))
     out = {}
@@ -2489,9 +2488,6 @@ def nap_fields(a):
         v = _norm_ws(v or "")
         if k != "ort" and not v:
             raise Fail(400, t("„{k}“ fehlt.", k=k))
-        lim = NAP_LIM[k]
-        if len(v) > lim:
-            raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k=k, n=lim))
         out[k] = v
     fd = a.get("faeden")
     if fd is None:
@@ -2499,10 +2495,6 @@ def nap_fields(a):
     if not isinstance(fd, list) or not all(isinstance(x, str) for x in fd):
         raise Fail(400, t("ungültige Angabe") + " (faeden)")
     fd = [y for y in (_norm_ws(x) for x in fd) if y]
-    if len(fd) > NAP_LIM["faeden"]:
-        raise Fail(400, t("„{k}“: höchstens {n} Einträge.", k="faeden", n=NAP_LIM["faeden"]))
-    if any(len(x) > NAP_LIM["faden"] for x in fd):
-        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="faeden", n=NAP_LIM["faden"]))
     out["faeden"] = fd
     for k, lo, hi in (("valenz", -1, 1), ("erregung", 0, 1)):
         out[k] = _unit(a.get(k), k, lo, hi)
@@ -2511,7 +2503,125 @@ def nap_fields(a):
     if pr not in (None, "") and not isinstance(pr, str):
         raise Fail(400, t("ungültige Angabe") + " (projekt)")
     out["projekt"] = pr.strip() if isinstance(pr, str) and pr.strip() else None
+    det = a.get("details")                       # 3730: voller Kontext -> Seiteninhalt (wie remember, 2691)
+    if det is not None and not isinstance(det, str):
+        raise Fail(400, t("ungültige Angabe") + " (details)")
+    det = (det or "").strip()
+    if len(det) > DETAILS_MAX:
+        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="details", n=DETAILS_MAX))
+    if det:
+        api_v1.md_to_blocks(det)                 # kaputtes Markdown -> 400, bevor etwas angelegt ist
+    out["details"] = det
     return out
+
+
+# 3730: Zu langes wird gespeichert statt abgelehnt. Das Lesezeichen (Spalte "Inhalt") bleibt in den Grenzen von NAP_LIM, gekuerzt
+# an einer Wortgrenze und mit "…" am Ende (Grenze inklusive Zeichen); der volle Text steht im Seiteninhalt.
+NAP_MARK = "…"
+NAP_FLOOR = {"faeden": 20, "momente": 20, "ort": 20, "gedanke": 40, "stimmung": 12}   # nie kuerzer als das (inkl. Markierung)
+# Reihenfolge, wenn der Text trotz Feldgrenzen zu lang bleibt (Gesamtgrenze): zuerst Faeden (letzter zuerst), dann Momente,
+# Ort, Gedanke, Stimmung; ein Feld wird nur so weit gekuerzt, wie noetig. Zuletzt entfallen Faeden/Momente aus dem Lesezeichen.
+NAP_SQUEEZE = ("faeden", "momente", "ort", "gedanke", "stimmung")
+NAP_ORDER = ("stimmung", "ort", "faeden", "momente", "gedanke")           # Reihenfolge in gekuerzt
+
+
+def _shorten(s_, lim):
+    """s_ auf hoechstens lim Zeichen einschliesslich "…" kuerzen, an einer Wortgrenze (sonst hart)."""
+    if len(s_) <= lim:
+        return s_
+    if lim <= 1:
+        return NAP_MARK[:max(lim, 0)]
+    cut = s_[:lim - 1]
+    if s_[lim - 1] != " ":
+        sp = cut.rfind(" ")
+        if sp >= (lim - 1) // 3:
+            cut = cut[:sp]
+    return cut.rstrip(" ,;:.-–—") + NAP_MARK
+
+
+def _nap_len(f, lang):
+    """(Laenge, Zeilen) des Lesezeichens ohne Momente und Laenge mit Momenten."""
+    base = nap_text(dict(f, momente=[]), lang)
+    return len(base), base.count("\n") + 1, len(nap_text(f, lang))
+
+
+def nap_fit(f, lang):
+    """f (nap_fields) -> (g, gekuerzt): g = Felder fuers Lesezeichen, innerhalb der Grenzen; gekuerzt = Namen aller Felder, die
+    kuerzer oder weniger sind als angegeben (feste Reihenfolge NAP_ORDER). Innerhalb der Grenzen ist g == f."""
+    g = dict(f)
+    cut = set()
+    for k in ("stimmung", "gedanke", "ort"):
+        g[k] = _shorten(f[k], NAP_LIM[k])
+        if g[k] != f[k]:
+            cut.add(k)
+    g["faeden"] = [_shorten(x, NAP_LIM["faden"]) for x in f["faeden"][:NAP_LIM["faeden"]]]
+    if g["faeden"] != f["faeden"]:
+        cut.add("faeden")
+    g["momente"] = [dict(m, text=_shorten(m["text"], NAP_LIM["moment"])) for m in f["momente"][:NAP_LIM["momente"]]]
+    if g["momente"] != f["momente"]:
+        cut.add("momente")
+
+    def over(grp):
+        b, zl, tot = _nap_len(g, lang)
+        o = tot - CONTENT_MAX
+        if grp != "momente":                    # Momente zaehlen nicht zur Grenze von 1 200 Zeichen / 10 Zeilen (Vertrag)
+            o = max(o, b - NAP_LIM["zeichen"])
+        return max(o, 1 if zl > NAP_LIM["zeilen"] else 0)
+
+    for grp in NAP_SQUEEZE:                     # Gesamtgrenze: feste Reihenfolge, nur so viel wie noetig
+        if not over(grp):
+            continue
+        items = g[grp] if isinstance(g[grp], list) else None
+        idx = range(len(items) - 1, -1, -1) if items is not None else (None,)
+        for i in idx:
+            o = over(grp)
+            if o <= 0:
+                break
+            cur = g[grp] if i is None else (items[i]["text"] if grp == "momente" else items[i])
+            new = _shorten(cur, max(NAP_FLOOR[grp], len(cur) - o))
+            if new == cur:
+                continue
+            if i is None:
+                g[grp] = new
+            elif grp == "momente":
+                items[i] = dict(items[i], text=new)
+            else:
+                items[i] = new
+            cut.add(grp)
+    for grp in ("faeden", "momente"):           # Notbremse (mit den Untergrenzen nicht erreichbar): Eintraege aus dem Lesezeichen
+        while g[grp] and over(grp):
+            g[grp] = g[grp][:-1]
+            cut.add(grp)
+    return g, [k for k in NAP_ORDER if k in cut]
+
+
+def nap_details_md(f, gekuerzt, lang):
+    """Seiteninhalt der Schnappschuss-Zeile: details (wie angegeben) und, wenn etwas gekuerzt wurde, die volle Fassung der
+    betroffenen Felder unter einer eigenen Ueberschrift. None, wenn es nichts zu schreiben gibt. Hoechstens DETAILS_MAX."""
+    parts = [f["details"]] if f.get("details") else []
+    if gekuerzt:
+        with _in_lang(lang):
+            sec = ["## " + t("Vollständige Fassung der gekürzten Angaben")]
+            for k in gekuerzt:
+                if k == "stimmung":
+                    sec += ["### " + t("Stimmung"), f["stimmung"]]
+                elif k == "ort":
+                    sec += ["### " + t("Ort"), f["ort"]]
+                elif k == "gedanke":
+                    sec += ["### " + t("Letzter Gedanke"), f["gedanke"]]
+                elif k == "faeden":
+                    sec += ["### " + t("Offene Fäden"), "\n".join("- " + x for x in f["faeden"])]
+                else:
+                    ln = []
+                    for m in f["momente"]:
+                        nums_ = _nap_num(m["valenz"], lang, True) + (" · " + _nap_num(m["erregung"], lang) if m.get("erregung") is not None else "")
+                        ln.append(f"- ({nums_}) {m['text']}")
+                    sec += ["### " + t("Momente"), "\n".join(ln)]
+        parts.append("\n\n".join(sec))
+    md = "\n\n".join(parts)
+    if len(md) > DETAILS_MAX:                   # nur durch sehr lange Felder moeglich: den angehaengten Teil hart begrenzen
+        md = md[:DETAILS_MAX]
+    return md or None
 
 
 @contextmanager
@@ -2584,8 +2694,9 @@ def _nap_emotional(f):
 
 
 def nap(uid, a, tok=None):
-    """Schnappschuss anlegen -> (201, {"id", "titel", "zeilen", "zeichen", "ignoriert"?}). Nichts geloescht, kein aehnlich,
-    keine Verknuepfung; eingebettet wird im Hintergrund."""
+    """Schnappschuss anlegen -> (201, {"id", "titel", "zeilen", "zeichen", "ignoriert"?, "gekuerzt"?}). Nichts geloescht, kein
+    aehnlich, keine Verknuepfung; eingebettet wird im Hintergrund. 3730: Zu langes wird im Lesezeichen gekuerzt (gekuerzt), der
+    volle Text und details stehen im Seiteninhalt."""
     f = nap_fields(a)
     with _db() as c:
         b = binding(uid, c)
@@ -2600,13 +2711,10 @@ def nap(uid, a, tok=None):
     for k in ("art", "inhalt"):
         if not cols.get(k):
             raise Fail(400, t("Die Gedächtnis-Datenbank hat keine passende Spalte „{name}“.", name=b["map"][k]), "missing_column")
-    base = nap_text(dict(f, momente=[]), lang)      # die Grenzen des Vertrags gelten fuer den Text ohne Momente
-    if len(base) > NAP_LIM["zeichen"] or base.count("\n") + 1 > NAP_LIM["zeilen"]:
-        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="text", n=NAP_LIM["zeichen"]))
-    txt = nap_text(f, lang)
+    g, gekuerzt = nap_fit(f, lang)                 # 3730: Zu langes kuerzen statt ablehnen (Gesamtgrenze: feste Reihenfolge)
+    txt = nap_text(g, lang)
     n_lines = txt.count("\n") + 1
-    if len(txt) > CONTENT_MAX:
-        raise Fail(400, t("„{k}“: höchstens {n} Zeichen.", k="text", n=CONTENT_MAX))
+    md = nap_details_md(f, gekuerzt, lang)
     unknown, options, ignored = {}, {}, []
     oname = b["map"].get("schnappschuss") or DEFAULT_MAP["schnappschuss"]
     oid = snap_option(cols, b["map"])
@@ -2650,12 +2758,14 @@ def nap(uid, a, tok=None):
         raise Fail(400, t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen."),
                    "unknown_option", extra={"unbekannt": unknown, "optionen": options})
     titel = nap_title(oname, time.time(), zone)
-    nid = _create_row(uid, b["db"], titel, props, tok)
+    nid = _create_row(uid, b["db"], titel, props, tok, md)
     schedule(uid, [nid])
     print(f"gedaechtnis: Konto {_uh(uid)}: Nickerchen ({n_lines} Zeilen)", flush=True)
     out = {"id": nid, "titel": titel, "zeilen": n_lines, "zeichen": len(txt)}
     if ignored:
         out["ignoriert"] = ignored
+    if gekuerzt:                               # 3730: alle gekuerzten Felder auf einmal (nur wenn etwas gekuerzt wurde)
+        out["gekuerzt"] = gekuerzt
     if not f["momente"] and _nap_emotional(f):  # 3159: freundlicher Hinweis, kein Fehler - nur bei deutlich emotionaler Runde
         out["hinweis"] = t("Tipp: Gib beim nächsten Nickerchen gern schöne oder schwere Momente der Runde mit (Feld „momente“, je mit Gefühlston) – beides darf hinein.")
     try:                                       # 2807 B2: fruehere Tage verdichten - ein Fehler hier laesst nap nie scheitern
@@ -2967,6 +3077,19 @@ def _wake_momente(cols, rows, zone):
         return [], []
 
 
+def _has_body(c, uid, nid):
+    """3730: Hat die Zeile Seiteninhalt (nicht leer)? Liest nur nach, ob etwas da ist."""
+    r = c.execute("SELECT format, body FROM note WHERE id=? AND uid=?", (nid, uid)).fetchone()
+    if not r or not r[1]:
+        return False
+    if r[0] == "blocks":
+        try:
+            return bool(json.loads(r[1]).get("blocks"))
+        except (ValueError, AttributeError):
+            return False
+    return bool(str(r[1]).strip())
+
+
 def wake(uid, tok=None, now=None):
     """Aufwachen (docs/MEMORY.md 11.3) -> dict oder None (keine gebundene/erreichbare Datenbank). Ein Fehler in einem Teil
     macht nur diesen Teil null. Wartet nie auf Kalender (ai_today nimmt nur calendars.cached)."""
@@ -3006,6 +3129,12 @@ def wake(uid, tok=None, now=None):
             out["seit_s"] = max(0, int(now - since))
             out["schnappschuss"] = {"id": last[0], "titel": f["titel"], "inhalt": f["inhalt"][:CONTENT_MAX], "valenz": f["valenz"],
                                     "erregung": f["erregung"], "datum": f["datum"]}
+            try:                                   # 3730: Seiteninhalt vorhanden? Nur ein Hinweis, der Inhalt wird nicht geladen
+                if _has_body(c, uid, last[0]):
+                    with _in_lang(lang):
+                        out["schnappschuss"]["mehr"] = t("Mehr Inhalt auf der Seite: get_page({id}).", id=last[0])
+            except Exception as ex:  # noqa: BLE001 - nur dieser Teil
+                print(f"gedaechtnis: Aufwachen Seiteninhalt {type(ex).__name__}", flush=True)
             try:
                 lim_roots = _roots_of(tok) is not None
                 rows = c.execute(

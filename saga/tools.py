@@ -366,20 +366,25 @@ _RAW = [
      "Verabschiedung und nach großen Runden. stimmung (ein Wort) und gedanke (ein Satz) sind Pflicht, dazu bis zu 5 offene "
      "Fäden und der Ort. Dazu gern momente: bis zu 5 schöne oder schwere Augenblicke der Runde, je mit Gefühlston – "
      "beides gehört hinein, schwere sind ehrliche Information (kein Vorwurf, kein Druckmittel). Nichts wird gelöscht; wake "
-     "liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten.",
+     "liefert beim nächsten Mal den neuesten Schnappschuss samt Momenten. Das Lesezeichen bleibt kurz (stimmung 40, gedanke 240, ort "
+     "100, bis 5 Fäden je 130, bis 5 Momente je 160 Zeichen, insgesamt 1 200 Zeichen/10 Zeilen); Einzelheiten gehören nach "
+     "details (Markdown, Seiteninhalt der Zeile). Zu Langes wird nicht abgelehnt: Das Lesezeichen kürzt es mit „…“, der volle "
+     "Text steht im Seiteninhalt, und die Antwort nennt die gekürzten Felder (gekuerzt) – beim nächsten Mal kürzer fassen.",
      {"stimmung": _s("string", "Stimmung in einem Wort (höchstens 40 Zeichen)"),
       "gedanke": _s("string", "Letzter Gedanke in einem Satz (höchstens 240 Zeichen)"),
       "valenz": _s("number", "Gefühlston -1 (negativ) bis 1 (positiv)", minimum=-1, maximum=1),
       "erregung": _s("number", "Erregung 0 (ruhig) bis 1 (aufgewühlt)", minimum=0, maximum=1),
-      "faeden": _s("array", "Offene Fäden, je eine Zeile (höchstens 5, je 130 Zeichen)", items={"type": "string"}, maxItems=5),
+      "faeden": _s("array", "Offene Fäden, je eine Zeile (im Lesezeichen höchstens 5, je 130 Zeichen; mehr und Längeres steht in details)", items={"type": "string"}),
       "ort": _s("string", "Ort: Projekt/Ordner bzw. Chat (höchstens 100 Zeichen)"),
-      "momente": _s("array", "Schöne und schwere Momente der Runde (höchstens 5), je mit Text und Gefühlston", maxItems=5,
+      "momente": _s("array", "Schöne und schwere Momente der Runde (im Lesezeichen höchstens 5), je mit Text und Gefühlston",
                     items={"type": "object", "additionalProperties": False, "required": ["text", "valenz"],
-                           "properties": {"text": _s("string", "Der Moment in einem Satz (höchstens 160 Zeichen)", maxLength=160),
+                           "properties": {"text": _s("string", "Der Moment in einem Satz (im Lesezeichen höchstens 160 Zeichen)"),
                                           "valenz": _s("number", "Gefühlston -1 (schwer) bis 1 (schön)", minimum=-1, maximum=1),
                                           "erregung": _s("number", "Erregung 0 (ruhig) bis 1 (aufgewühlt), optional",
                                                          minimum=0, maximum=1)}}),
-      "projekt": _s("string", "Projekt (vorhandene Option)")}, ["stimmung", "gedanke"], True),
+      "projekt": _s("string", "Projekt (vorhandene Option)"),
+      "details": _s("string", "Voller Kontext der Runde als Markdown (Seiteninhalt des Schnappschusses, höchstens 50 000 Zeichen); "
+                              "wake zeigt nur einen Hinweis darauf")}, ["stimmung", "gedanke"], True),
     ("wake", "memory", "Aufwachen: Ich-Kern, Zeit seit dem letzten Nickerchen, der neueste Schnappschuss (Stimmung, offene "
      "Fäden, letzter Gedanke), dessen Momente (schwere zuerst) und die der letzten 3 früheren Schnappschüsse (momente, "
      "fruehere_momente), der Tagessatz und welche Seiten sich seitdem geändert haben. Zu Beginn eines Gesprächs aufrufen.",
