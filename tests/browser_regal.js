@@ -280,9 +280,13 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     await m.p.goto(BASE + '/dashboard'); await m.p.waitForTimeout(1800);
     const nar = await m.p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
       rows: new Set([...document.querySelectorAll('#rg-shelf .rg-slot, #rg-shelf .rg-end')].map((s) => Math.round(s.getBoundingClientRect().top))).size,
-      lamp: getComputedStyle(document.querySelector('.rg-lamp')).display, view: document.getElementById('hz-view').getBoundingClientRect().height }));
+      lamp: getComputedStyle(document.querySelector('.rg-lamp')).display, view: document.getElementById('hz-view').getBoundingClientRect().height,
+      lastBook: Math.round([...document.querySelectorAll('#rg-shelf .rg-slot')].pop().getBoundingClientRect().top), end: Math.round(document.querySelector('#rg-shelf .rg-end').getBoundingClientRect().top),
+      g: [...document.querySelectorAll('#rg-shelf .rg-group')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; }),
+      shelf: Math.round(document.getElementById('rg-shelf').getBoundingClientRect().width) }));
     ok('Schmal: mehrere Boeden', nar.rows >= 2, nar);
     ok('Schmal: kein waagrechter Ueberlauf, keine Lampe', nar.sw <= nar.cw && nar.lamp === 'none', nar);
+    ok('Schmal: "+" steht mit auf dem letzten Boden (kein leerer Boden nur fuer das Plus)', nar.end === nar.lastBook, nar);
     await shot(m.p, '3683-schmal');
     await m.ctx.close();
 
