@@ -51,6 +51,7 @@
     var c = e && e.data && e.data.code;
     if (c === 'not_found') return T('Nicht gefunden – liegt sie vielleicht im Papierkorb?');
     if (c === 'not_bound') return T('Wähle zuerst eine Datenbank.');
+    if (c === 'already_bound') return T('Es ist schon ein Gedächtnis eingerichtet.');
     return (e && e.message) || T('Fehler');
   }
   function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : ''); }
@@ -72,12 +73,12 @@
     intro.appendChild(document.createTextNode(T('Dein eigener Assistent (z. B. in Claude Code) erinnert sich über Chats hinweg an das, was in einer deiner Datenbanken steht. Zu jeder Frage sucht Saga die passendsten Einträge heraus – nach Bedeutung, nicht nur nach Stichwort.') + ' '));
     var ii = info([
       T('Fachlich: Saga berechnet für jeden Eintrag ein Embedding – einen Zahlenvektor, der den Sinn des Textes abbildet. Ähnliche Bedeutung ergibt ähnliche Vektoren. Ohne eingerichteten Embedding-Dienst vergleicht Saga ähnliche Wörter (Trigramme).'),
-      T('Abrufen kann dein Assistent über die MCP-Werkzeuge recall und remember oder über /api/v1/memory – mit einem API-Token mit dem Bereich „Gedächtnis“ (memory) (Einstellungen › API). Die Datenbank bleibt die Quelle: Saga legt keine Spalten an und ändert nur die Zähler „Abrufe“ und „Letzter Abruf“.')
+      T('Abrufen kann dein Assistent über die MCP-Werkzeuge recall und remember oder über /api/v1/memory – mit einem API-Token mit dem Bereich „Gedächtnis“ (memory) (Einstellungen › API). Die Datenbank bleibt die Quelle: Saga legt Spalten nur an, wenn du „Gedächtnis einrichten“ wählst, und ändert sonst nur die Zähler „Abrufe“ und „Letzter Abruf“.')
     ], T('Mehr zum Gedächtnis'));
     intro.appendChild(ii.btn); sec.appendChild(intro); sec.appendChild(ii.box);
     var box = el('div', 'hk-mem'); sec.appendChild(box);
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
-    var d = null, pages = null, open = false, poll = null, polls = 0, grace = 0, coreQ = '', embedWait = false, ui = {}, us = {}, shGrace = 0;
+    var d = null, pages = null, open = false, poll = null, polls = 0, grace = 0, coreQ = '', embedWait = false, ui = {}, us = {}, shGrace = 0, fresh = false, settingUp = false;
 
     function load() {
       return api('GET', '/api/account/memory').then(function (x) { d = x; render(); }, function (e) {
@@ -100,9 +101,58 @@
     }
     function bound() { return !!(d && (d.db || d.core)); }
 
+    // 3722: Karte "Gedaechtnis einrichten" (solange nichts gebunden ist). Ein Klick legt Datenbank und Ich-Kern an und bindet
+    // beide (POST /api/account/memory/setup); der Knopf ist waehrend der Anfrage gesperrt (Doppelklick).
+    function setupCard() {
+      var card = el('div', 'sp-card hk-mem-setup'), row = el('div', 'sp-row'), l = el('div', 'sp-row-l');
+      l.appendChild(el('div', 'sp-row-n', T('Gedächtnis einrichten')));
+      l.appendChild(el('div', 'sp-row-d', T('Saga legt dir eine Datenbank „Gedächtnis“ und eine Seite „Ich-Kern“ an und verbindet beide. Danach kann sich dein Assistent Dinge merken. Vorhandene Seiten und Datenbanken bleiben unberührt.')));
+      var go = el('button', 'btn btn-primary', T('Gedächtnis einrichten')); go.type = 'button'; go.id = 'hk-mem-setup'; go.disabled = settingUp;
+      go.addEventListener('click', function () {
+        if (settingUp) return;
+        settingUp = true; go.disabled = true;
+        status(msg, T('Wird eingerichtet …'));
+        api('POST', '/api/account/memory/setup').then(function (x) {
+          settingUp = false; d = x; fresh = true; render(); refocus('hk-mem-fresh'); status(msg, T('✓ Gedächtnis eingerichtet'), 'ok'); polls = 0; grace = 5; schedulePoll();
+        }, function (e) {
+          settingUp = false;
+          if (e.status === 409 && e.data && e.data.code === 'already_bound') { load(); return; }   // inzwischen gebunden (anderer Tab): neu zeigen
+          go.disabled = false; status(msg, errText(e), 'err');
+        });
+      });
+      row.appendChild(l); row.appendChild(go); card.appendChild(row); box.appendChild(card);
+    }
+    // 3722: nach dem Einrichten - zwei Schritte bis zum ersten Merken (Zugang anlegen, Assistent verbinden)
+    function freshCard() {
+      var card = el('div', 'sp-card hk-mem-fresh'); card.id = 'hk-mem-fresh'; card.tabIndex = -1;
+      function row(n, name, desc, act) {
+        var r = el('div', 'sp-row'), l = el('div', 'sp-row-l');
+        l.appendChild(el('div', 'sp-row-n', n + '. ' + name)); l.appendChild(el('div', 'sp-row-d', desc));
+        r.appendChild(l); if (act) r.appendChild(act); card.appendChild(r);
+      }
+      var h = el('div', 'sp-row'), hl = el('div', 'sp-row-l');
+      hl.appendChild(el('div', 'sp-row-n', T('Dein Gedächtnis ist eingerichtet.')));
+      hl.appendChild(el('div', 'sp-row-d', T('Zwei Schritte noch, dann erinnert sich dein Assistent:')));
+      h.appendChild(hl); h.appendChild(el('span', 'sp-tag sp-tag-ok', T('Eingerichtet'))); card.appendChild(h);
+      var api_ = null;
+      if (window.HKSettings && HKSettings.open) {
+        api_ = el('button', 'btn', T('API & Zugriffe öffnen')); api_.type = 'button'; api_.id = 'hk-mem-open-api';
+        api_.addEventListener('click', function () { HKSettings.open('api'); });
+      }
+      row(1, T('Zugang anlegen'), T('Lege unter Einstellungen › API & Zugriffe einen Zugang mit dem Bereich „Gedächtnis“ an.'), api_);
+      row(2, T('Assistenten verbinden'), T('Trage den Zugang in deinem Assistenten ein, zum Beispiel als MCP-Verbindung in Claude. Wie das geht, steht im Handbuch unter „Gedächtnis einrichten“.'));
+      if (((d && d.status) || {}).source === 'trigramm') {
+        var f = el('div', 'sp-card-f');
+        f.appendChild(el('span', 'sp-card-fh', T('Saga findet Erinnerungen im Moment über ähnliche Wörter. Richtet die Verwaltung eine Bedeutungssuche ein, findet sie auch Umschreibungen.')));
+        card.appendChild(f);
+      }
+      box.appendChild(card);
+    }
+
     function render() {
       var keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
       box.textContent = '';
+      if (!bound()) { fresh = false; setupCard(); } else if (fresh) freshCard();
       var on = open || bound();
       var l = el('label', 'hk-avset-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch');
       sw.id = 'hk-mem-on'; sw.checked = on; l.htmlFor = sw.id;
@@ -205,7 +255,7 @@
         var w = el('p', 'hk-hint hk-mem-warn', T('Ohne Text-Spalte „{name}“ kann dein Assistent keine neuen Erinnerungen anlegen. Finden geht trotzdem – dann nur über den Titel.', { name: (cols.inhalt && cols.inhalt.name) || 'Inhalt' }));
         w.setAttribute('role', 'note'); box.appendChild(w);
       } else {
-        box.appendChild(el('p', 'hk-hint', T('Fehlende Spalten sind kein Fehler – sie zählen dann einfach nicht mit. Saga legt keine Spalten an.')));
+        box.appendChild(el('p', 'hk-hint', T('Fehlende Spalten sind kein Fehler – sie zählen dann einfach nicht mit. Saga ergänzt sie in einer vorhandenen Datenbank nicht.')));
       }
     }
 

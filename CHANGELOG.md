@@ -20,6 +20,7 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis einrichten mit einem Klick (3722).** Einstellungen › Gedächtnis zeigt, solange nichts gebunden ist, die Karte „Gedächtnis einrichten“: Ein Klick legt die Datenbank „Gedächtnis“ (alle Spalten, Auswahl-Optionen ab Werk), die Seite „Ich-Kern“ (neutrales Gerüst) an und bindet beide – in einem Zug, ganz oder gar nicht, je Konto genau einmal (`POST /api/account/memory/setup`, 409 `already_bound` bei gebundenem Konto; kein MCP-Werkzeug). Danach erklärt ein Hinweis in zwei Schritten den Zugang (Bereich „Gedächtnis“) und das Verbinden des Assistenten. Titel in der Sprache des Kontos, Spaltennamen bleiben deutsch. Neue Herkunft „Assistent“ (gleichwertig zu „Marin“, Standard bei `remember`, wenn die Spalte „Marin“ nicht hat); vorhandene Datenbanken verhalten sich wie vorher. Handbuch B18 Abschnitt 6.
 - **„Heute“ als Regal (3683):** Oben rechts auf „Heute“ wählst du zwischen **Klassisch** (unverändert, Voreinstellung)
   und **Regal**: Begrüßung in Serifenschrift mit einem Satz zum Tag aus festen Bausteinen (Wetter, gestörte Dienste,
   Termine, Aufgaben; ohne KI), ein Fenster mit Tageszeit und Wetter (Ort wie der Wetter-Baustein, Wetter nur mit

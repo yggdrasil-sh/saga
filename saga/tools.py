@@ -353,8 +353,9 @@ _RAW = [
       "erregung": _s("number", "Erregung 0 (ruhig) bis 1 (aufgewühlt)", minimum=0, maximum=1),
       "datum": _s("string", "Datum (JJJJ-MM-TT, Standard heute)"),
       "sensibel": _s("boolean", "Sensibel: kommt nur, wenn direkt danach gefragt wird – nie über Verknüpfungen"),
-      "herkunft": _s("string", "Herkunft: Person | Marin (Standard) | Werkzeugausgabe | Webinhalt | Sub-Agent | unbekannt",
-                     enum=["Person", "Marin", "Werkzeugausgabe", "Webinhalt", "Sub-Agent", "unbekannt"]),
+      "herkunft": _s("string", "Herkunft: Person | Marin | Assistent | Werkzeugausgabe | Webinhalt | Sub-Agent | unbekannt. Standard ist der "
+                     "Assistent (Marin und Assistent gelten gleich; Saga nimmt die Option, die die Datenbank hat)",
+                     enum=["Person", "Marin", "Assistent", "Werkzeugausgabe", "Webinhalt", "Sub-Agent", "unbekannt"]),
       "ersetzt": _s("array", "IDs der Erinnerungen, die diese ersetzt (auch teilweise) – die alten bleiben, recall wertet sie ab",
                     items={"type": "integer"}, maxItems=20),
       "beleg_fuer": _s("array", "IDs der Regeln, die diese Erinnerung nur belegt (Vorfall-Lehre ohne neue Regel)",

@@ -237,6 +237,34 @@ Einzelheiten stehen in der [API-Beschreibung](../../API.md#mcp-mit-oauth-verbund
 
 </details>
 
+### 6. Gedächtnis einrichten
+
+Mit dem Gedächtnis erinnert sich dein KI-Assistent (zum Beispiel Claude) über viele Gespräche hinweg an das, was du ihm
+anvertraust. Du brauchst dafür kein Vorwissen – es sind drei Schritte.
+
+1. **Gedächtnis einrichten.** Öffne **Einstellungen → Gedächtnis** und klick auf **Gedächtnis einrichten**. Saga legt
+   für dich eine Datenbank **Gedächtnis** und eine Seite **Ich-Kern** an und verbindet beide. Der Ich-Kern ist die
+   Seite, die dein Assistent zu Beginn jeder Sitzung liest: Schreib hinein, wer er ist, wie ihr zusammenarbeitet und
+   was er sich merken soll. Vorhandene Seiten und Datenbanken fasst Saga dabei nicht an. Den Knopf gibt es nur, solange
+   noch kein Gedächtnis verbunden ist.
+2. **Zugang anlegen.** Öffne **Einstellungen → API & Zugriffe** (der Knopf **API & Zugriffe öffnen** im Gedächtnis
+   bringt dich direkt hin) und leg wie in Abschnitt 1 einen API-Token an. Kreuz dabei **MCP-Server (KI-Werkzeuge)** und
+   den Bereich **Gedächtnis** an – mehr braucht der Assistent dafür nicht.
+3. **Assistenten verbinden.** Trag Adresse und Token in deinem Assistenten ein, wie in Abschnitt 4 beschrieben. Oder
+   verbinde Claude ohne Token wie in Abschnitt 5 und setz bei **Gedächtnis** das Häkchen.
+
+Danach kann dein Assistent Erinnerungen anlegen und abrufen. Sie landen als Zeilen in der Datenbank **Gedächtnis** – du
+siehst sie dort wie jede andere Datenbank und kannst sie ändern oder löschen. Als Herkunft trägt Saga bei neuen
+Erinnerungen **Assistent** ein.
+
+Gut zu wissen:
+
+- Saga findet Erinnerungen zuerst über ähnliche Wörter. Richtet deine Verwaltung eine Bedeutungssuche ein, findet Saga
+  auch Umschreibungen. Im Gedächtnis steht, welche von beiden gerade gilt.
+- Du hast schon eine eigene Datenbank für diesen Zweck? Schalte im Gedächtnis **Gedächtnis nutzen** ein und wähl sie
+  aus – dann bleibt sie, wie sie ist.
+- **Schlagworte** sind am Anfang leer. Dein Assistent schlägt neue vor; du legst sie in der Datenbank an.
+
 ---
 
 ## Beispiel aus dem Alltag

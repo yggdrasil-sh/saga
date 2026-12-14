@@ -461,6 +461,67 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   ok('Alles abgewählt: „✓ Nichts mehr Pflicht“, Server required []', !!await until(async () => /✓ Nichts mehr Pflicht/.test(await msgOf()), 6000)
      && (await api(p, 'GET', '/api/account/memory')).d.required.length === 0, await msgOf());
 
+  // --- 12. Gedaechtnis einrichten (3722): Karte, Knopf, Doppelklick, Hinweis in zwei Schritten, gebunden = kein Knopf ---------------
+  const unbind = () => api(p, 'PUT', '/api/account/memory', { db: null, core: null, required: null });
+  const setupInfo = (pg) => pg.evaluate(() => {
+    const st = (n) => [...document.querySelectorAll('#hk-pane-memory ' + n)];
+    const f = document.getElementById('hk-mem-fresh');
+    return { btn: !!document.getElementById('hk-mem-setup'), dis: (document.getElementById('hk-mem-setup') || {}).disabled,
+      card: !!document.querySelector('#hk-pane-memory .sp-card.hk-mem-setup'), fresh: !!f, rows: f ? f.querySelectorAll('.sp-row').length : 0,
+      ftxt: f ? f.textContent : '', openApi: !!document.getElementById('hk-mem-open-api'), tag: f ? (f.querySelector('.sp-tag') || {}).textContent : null,
+      dbSel: !!document.getElementById('hk-mem-db'), sw: (document.getElementById('hk-mem-on') || {}).checked,
+      inl: document.querySelectorAll('#hk-pane-memory [style]').length, hint: f ? !!f.querySelector('.sp-card-f') : false, n: st('.sp-card').length };
+  });
+  await unbind();
+  const posts = [];
+  p.on('request', (r) => { if (r.method() === 'POST' && /\/api\/account\/memory\/setup$/.test(r.url())) posts.push(r.url()); });
+  await openSet(p, 'memory');
+  await until(() => p.evaluate(() => !!document.getElementById('hk-mem-setup')), 8000);
+  const e0 = await setupInfo(p);
+  ok('Einrichten (3722): ungebunden zeigt die Karte mit Knopf „Gedächtnis einrichten“ (Bausteine .sp-card, kein Inline-Style)',
+     e0.btn && e0.card && !e0.fresh && e0.inl === 0 && await p.evaluate(() => document.getElementById('hk-mem-setup').textContent === 'Gedächtnis einrichten'), e0);
+  await shot(p, 'einrichten-vorher-hell', { el: '#hk-pane-memory' });
+  // zweiter Tab mit demselben Stand (Knopf noch da): Klick erst, wenn der erste eingerichtet hat -> 409 -> zeigt den gebundenen Stand
+  const c2 = await ctxFor({}), q2 = await login(c2);
+  await openSet(q2, 'memory'); await until(() => q2.evaluate(() => !!document.getElementById('hk-mem-setup')), 8000);
+  await p.dblclick('#hk-mem-setup');
+  await until(() => p.evaluate(() => !!document.getElementById('hk-mem-fresh')), 10000);
+  await sleep(400);
+  const e1 = await setupInfo(p), g1 = (await api(p, 'GET', '/api/account/memory')).d;
+  ok('Doppelklick: genau eine Anfrage, genau ein Gedächtnis', posts.length === 1 && (g1.databases || []).filter((x) => x.title === 'Gedächtnis').length === 1, [posts.length, g1.databases]);
+  ok('Danach: gebundener Zustand (Datenbank „Gedächtnis“, Ich-Kern „Ich-Kern“), Knopf weg, alle Spalten gefunden',
+     g1.db && g1.db.title === 'Gedächtnis' && g1.core && g1.core.title === 'Ich-Kern' && !e1.btn && !e1.card && e1.dbSel && e1.sw === true
+     && Object.values(g1.columns).filter((c) => c.ok).length === 13, [e1, g1.db, g1.core]);
+  ok('Hinweis in zwei Schritten: „Zugang anlegen“ mit Knopf „API & Zugriffe öffnen“, „Assistenten verbinden“, Etikett „Eingerichtet“',
+     e1.fresh && e1.rows === 3 && /1\. Zugang anlegen/.test(e1.ftxt) && /Bereich „Gedächtnis“/.test(e1.ftxt) && /2\. Assistenten verbinden/.test(e1.ftxt) && e1.openApi && e1.tag === 'Eingerichtet' && e1.inl === 0, e1);
+  ok('Hinweis zur Suche nur ohne Bedeutungssuche, ohne Fachwort',
+     e1.hint === ((g1.status || {}).source === 'trigramm') && !/Embedding|Vektor|Trigramm/i.test(e1.ftxt), [e1.hint, (g1.status || {}).source]);
+  await shot(p, 'einrichten-nachher-hell', { el: '#hk-pane-memory' });
+  await p.click('#hk-mem-open-api');
+  ok('„API & Zugriffe öffnen“ öffnet den Bereich API', !!await until(() => p.evaluate(() => /settings=(api|access)/.test(location.search) || (document.querySelector('.hk-setnav [aria-current="page"]') || {}).dataset && document.querySelector('.hk-setnav [aria-current="page"]').dataset.k === 'access'), 4000), await p.evaluate(() => location.search));
+  await q2.click('#hk-mem-setup');                     // veralteter Tab: Server meldet 409, die Seite zeigt den gebundenen Stand
+  await until(() => q2.evaluate(() => !document.getElementById('hk-mem-setup') && !!document.getElementById('hk-mem-db')), 8000);
+  ok('Veralteter Tab: Klick -> 409 -> gebundener Stand, keine Fehlermeldung, weiterhin ein Gedächtnis',
+     await q2.evaluate(() => !document.getElementById('hk-mem-setup') && !/Fehler/.test(document.querySelector('#hk-pane-memory .hk-status').textContent))
+     && ((await api(p, 'GET', '/api/account/memory')).d.databases || []).filter((x) => x.title === 'Gedächtnis').length === 1);
+  await c2.close();
+  await openSet(p, 'memory'); await until(() => p.evaluate(() => !!document.getElementById('hk-mem-db')), 8000);
+  const e2 = await setupInfo(p);
+  ok('Neu geladen: gebunden, kein Knopf, kein Hinweis mehr', !e2.btn && !e2.card && !e2.fresh && e2.dbSel, e2);
+  // Bilder: Hell/Dunkel/Handy, vorher (Knopf) und nachher (Hinweis)
+  for (const o of [{ n: 'dunkel', dark: true }, { n: 'schmal-hell', narrow: true }, { n: 'schmal-dunkel', narrow: true, dark: true }]) {
+    await unbind();
+    const c = await ctxFor(o), q = await login(c);
+    await openSet(q, 'memory'); await until(() => q.evaluate(() => !!document.getElementById('hk-mem-setup')), 8000);
+    ok('Karte „Gedächtnis einrichten“ ' + o.n + ': kein waagrechtes Scrollen', await hscroll(q) <= 0);
+    await shot(q, 'einrichten-vorher-' + o.n, { el: '#hk-pane-memory' });
+    await q.click('#hk-mem-setup');
+    await until(() => q.evaluate(() => !!document.getElementById('hk-mem-fresh')), 10000); await sleep(300);
+    ok('Hinweis nach dem Einrichten ' + o.n + ': kein waagrechtes Scrollen', await hscroll(q) <= 0);
+    await shot(q, 'einrichten-nachher-' + o.n, { el: '#hk-pane-memory' });
+    await c.close();
+  }
+
   // --- Aufraeumen der Bindung ------------------------------------------------------------------------------------------------
   await api(p, 'PUT', '/api/account/memory', { db: null, core: null, required: null });
   ok('Keine Skriptfehler', !errs.length, errs);

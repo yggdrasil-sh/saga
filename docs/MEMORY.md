@@ -9,7 +9,8 @@ erzeugt von `tools/memory_{score,nap,shadow}_vectors.py` unabhängig von `saga/`
 **Kurz:** Jede Person kann *eine eigene* Datenbank als Gedächtnis und *eine* Seite als Ich-Kern binden. Saga holt zu
 einem Text die passendsten Einträge (höchstens 5) – nach Bedeutung (Embeddings, OpenAI-kompatibel oder Ollama) oder,
 ohne eingetragenen Endpunkt, nach Wortähnlichkeit (Trigramme). **Die Datenbank bleibt die Quelle der Wahrheit**; Saga
-legt nie selbst Spalten oder Auswahl-Optionen an. Ab Werk ist nichts gebunden (= aus). Kein neuer Port, kein Container.
+legt nie selbst Spalten oder Auswahl-Optionen an – außer beim ausdrücklichen „Gedächtnis einrichten“ (§1.2, 3722), das eine
+neue Datenbank samt Ich-Kern anlegt und nie etwas Vorhandenes verändert. Ab Werk ist nichts gebunden (= aus). Kein neuer Port, kein Container.
 
 ## 1. Einstellungen
 
@@ -105,6 +106,19 @@ Web-Endpunkte (Sitzung + `X-Saga: 1`):
   Zusätzlich (2626) `"required": ["projekt", "art", …] | [] | null` = Pflichtfelder für `remember` (nur Werte aus
   `requirable`, sonst 400 `bad_request`); `[]`/`null` löscht `memory.required` (nichts Pflicht). Gilt für die jeweils
   gebundene Datenbank des Kontos; ein Pflichtfeld ohne passende Spalte (§2) wird nicht verlangt.
+- `POST /api/account/memory/setup` (3722, „Gedächtnis einrichten“; Sitzung wie `PUT`, kein MCP-Werkzeug) – legt in **einer
+  Transaktion** unter einer Sperre je Konto an: die Datenbank „Gedächtnis“ (Titel in der Sprache des Kontos) mit allen
+  13 Spalten aus §2 (Standardnamen, jeweils der erste Typ, `Schlagworte` = Mehrfachauswahl, Tabellenansicht), die
+  Seite „Ich-Kern“ (Titel und Gerüst in der Sprache des Kontos: ein Satz zum Zweck und die Überschriften „Wer ich bin“,
+  „Wie ich arbeite“, „Was ich mir merke“; nichts aus anderen Konten) und die Bindung `memory.db`/`memory.core`.
+  Auswahl-Optionen ab Werk: `Art` = Fakt, Episode, Entscheidung, Ablauf, Lehre, Schnappschuss; `Herkunft` = Person,
+  Assistent, Werkzeugausgabe, Webinhalt, Sub-Agent, unbekannt; `Projekt` = ein Startwert („Persönlich“, in der Sprache des
+  Kontos); `Schlagworte` leer. Spaltennamen und die festen Werte von `Art`/`Herkunft` bleiben in allen Sprachen
+  deutsch (die Zuordnung läuft nach Namen, §2; `memory.map` bleibt leer). → wie `GET`. Scheitert etwas, bleibt nichts
+  zurück (auch nichts im Papierkorb); Live-Ereignisse und der Abgleich laufen erst nach dem Commit. Ist das Konto
+  schon gebunden (Datenbank oder Ich-Kern, die noch existieren), 409 `already_bound` und es wird nichts angelegt; zwei
+  gleichzeitige Aufrufe ergeben genau ein Gedächtnis. 409 `limit` bei erreichter Seitengrenze, 401 ohne Sitzung.
+  Die Web-Oberfläche zeigt dazu die Karte „Gedächtnis einrichten“, solange nichts gebunden ist.
 - `POST /api/account/memory/embed` → `{"ok": true, "queued": n}` (Bestand jetzt abgleichen, z. B. Knopf „Jetzt
   einbetten“). Ohne Bindung 409 `not_bound`.
 
@@ -129,11 +143,14 @@ Web-Endpunkte (Sitzung + `X-Saga: 1`):
 `sensibel` wirkt nach §12.6 (nie über Verknüpfungen, nur bei direkter Nennung). Es steht **nicht** im eingebetteten Text
 (`text_hash` bleibt gleich). `remember` nimmt `sensibel` (bool); ohne Spalte → `ignoriert`.
 
-**Herkunft und Vertrauensstufe (2819):** Die Auswahl-Spalte `Herkunft` kennt die Optionen `Person`, `Marin`,
-`Werkzeugausgabe`, `Webinhalt`, `Sub-Agent`, `unbekannt` (Saga legt sie nie an). `remember` nimmt `herkunft` (Standard
-`Marin`; ohne die Option „Marin“ in der Spalte bleibt die Zeile leer, nichts scheitert; ein Wert außerhalb der sechs oder
+**Herkunft und Vertrauensstufe (2819):** Die Auswahl-Spalte `Herkunft` kennt die Optionen `Person`, `Marin`, `Assistent`,
+`Werkzeugausgabe`, `Webinhalt`, `Sub-Agent`, `unbekannt` (Saga legt sie nur beim „Gedächtnis einrichten“ an, §1.2 – dort
+ohne „Marin“, mit „Assistent“). 3722: „Assistent“ ist der neutrale Name für „Marin“ und gilt gleich (`eigen`); bei der Eingabe sind
+beide gleichwertig, Saga nimmt die Option, die die Spalte hat (Altdatenbanken mit „Marin“ verhalten sich wie vorher).
+`remember` nimmt `herkunft` (Standard: „Marin“, wenn die Spalte die Option hat, sonst „Assistent“; hat sie beide nicht,
+bleibt die Zeile leer, nichts scheitert; ein Wert außerhalb der sieben oder
 ohne passende Option → 400 `unknown_option`, nichts angelegt; ohne Spalte → `ignoriert`). Die **Vertrauensstufe wird nie
-gespeichert**, sondern aus der Herkunft abgeleitet: `eigen` (Person, Marin), `fremd` (Werkzeugausgabe, Webinhalt,
+gespeichert**, sondern aus der Herkunft abgeleitet: `eigen` (Person, Marin, Assistent), `fremd` (Werkzeugausgabe, Webinhalt,
 Sub-Agent), sonst `unbekannt` – auch für Zeilen ohne Wert und ohne Spalte (Altbestand wird nicht beschriftet, keine
 Migration). Jeder recall-Treffer (MCP, REST) trägt `herkunft` und bei fremder Herkunft `fremd: true`; der Hook-Text
 (`kontext`) hängt nur bei fremden Treffern `[fremd]` an. Die Bewertung (§4) kennt die Herkunft nicht, der `score` ändert
@@ -459,7 +476,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   […]}, "bereiche"?: {"wichtigkeit": [0, 10]}}` (`optionen` wie bei `fehlt` oben, `bereiche` für fehlende Zahlenfelder).
   Ein unbekannter Auswahl-Wert zählt nicht als fehlend; kommen beide vor, gilt 400 `unknown_option`, dessen Zusatz dann
   auch `fehlt` und die Optionen der fehlenden Felder trägt. Ohne Pflichtfelder bleibt alles wie oben.
-  Zusätzlich (2819) `"herkunft"?: "Person"|"Marin"|"Werkzeugausgabe"|"Webinhalt"|"Sub-Agent"|"unbekannt"` (Standard `Marin`,
+  Zusätzlich (2819) `"herkunft"?: "Person"|"Marin"|"Assistent"|"Werkzeugausgabe"|"Webinhalt"|"Sub-Agent"|"unbekannt"` (Standard `Marin`,
   Spalte „Herkunft“, §2; ältere Aufrufe ohne den Parameter laufen unverändert). Zusätzlich (2603) `"sensibel"?: true|false` (Kontrollkästchen, §2; ohne Spalte → `ignoriert`). Im Schattenmodus legt
   remember die Verknüpfungen „ähnlich“ an (§12.2).
   Zusätzlich (2691) `"details"?: "Markdown"` (höchstens 50 000 Zeichen, sonst 400; keine Zeichenkette → 400) = voller

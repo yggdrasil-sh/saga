@@ -65,12 +65,14 @@ TYPES = {"inhalt": ("text",), "schlagworte": ("multi_select", "text"), "projekt"
          "letzter_abruf": ("date",), "abrufe": ("number",), "sensibel": ("checkbox",), "herkunft": ("select",),
          "kanal": ("text",)}
 # 2819: Herkunft je Erinnerung (Auswahl-Spalte "Herkunft", optional) und daraus abgeleitete Vertrauensstufe (nie gespeichert):
-# eigen = Person/Marin, fremd = Werkzeugausgabe/Webinhalt/Sub-Agent, sonst unbekannt (auch Zeilen ohne Wert und ohne Spalte).
+# eigen = Person/Marin/Assistent, fremd = Werkzeugausgabe/Webinhalt/Sub-Agent, sonst unbekannt (auch Zeilen ohne Wert und ohne
+# Spalte). 3722: "Assistent" ist der neutrale Name fuer "Marin" (neue Gedaechtnisse legen nur ihn an); beide gelten gleich.
 # Die Bewertung (score) kennt die Herkunft nicht. "Kanal" (Text-Spalte, optional) schreibt nur der Server beim Anlegen.
-HERKUNFT = ("Person", "Marin", "Werkzeugausgabe", "Webinhalt", "Sub-Agent", "unbekannt")
-HERKUNFT_EIGEN = ("Person", "Marin")
+HERKUNFT = ("Person", "Marin", "Assistent", "Werkzeugausgabe", "Webinhalt", "Sub-Agent", "unbekannt")
+HERKUNFT_EIGEN = ("Person", "Marin", "Assistent")
 HERKUNFT_FREMD = ("Werkzeugausgabe", "Webinhalt", "Sub-Agent")
-HERKUNFT_STD = "Marin"
+HERKUNFT_STD = "Marin"                           # Standard von remember: "Marin", wenn die Spalte die Option hat, sonst "Assistent"
+HERKUNFT_GLEICH = {"Marin": ("Marin", "Assistent"), "Assistent": ("Assistent", "Marin")}      # 3722: gleichwertig, die vorhandene gilt
 WEIGHTS = {"rel": 0.55, "fresh": 0.15, "freq": 0.10, "imp": 0.20, "proj": 0.10, "rel_min": 0.45, "rel_min_trgm": 0.25,
            "score_min": 0.35, "half_life_days": 30, "spec_min": 0.15, "spec_full": 0.25, "rel_gap": 0.10,
            "dauer_max": 0.0, "spec_abzug": 0.5, "dauer_half_life_days": 14, "dauer_ein_min": 5, "dauer_notbremse": 0.20,
@@ -2263,14 +2265,14 @@ def remember(uid, a, tok=None, weg=None):
         elif not cols.get("herkunft"):
             ignored.append("herkunft")
         else:
-            oid = _opt_match(cols["herkunft"], hn)
+            oid = next((o for o in (_opt_match(cols["herkunft"], x) for x in HERKUNFT_GLEICH.get(hn, (hn,))) if o is not None), None)
             if oid is None:
                 unknown["herkunft"] = [hn]
                 options["herkunft"] = _opt_names(cols["herkunft"])
             else:
                 props[cols["herkunft"]["id"]] = oid
-    elif cols.get("herkunft"):                   # Standard: Marin - fehlt die Option, bleibt es leer (= unbekannt), kein Fehler
-        oid = _opt_match(cols["herkunft"], HERKUNFT_STD)
+    elif cols.get("herkunft"):                   # Standard: Marin, sonst Assistent (3722) - fehlen beide, bleibt es leer (= unbekannt)
+        oid = next((o for o in (_opt_match(cols["herkunft"], x) for x in HERKUNFT_GLEICH[HERKUNFT_STD]) if o is not None), None)
         if oid is not None:
             props[cols["herkunft"]["id"]] = oid
     if cols.get("kanal"):
@@ -3778,6 +3780,99 @@ def account_put(uid, b):
     return 200, account_view(uid)
 
 
+# --- 3722: "Gedaechtnis einrichten" - Datenbank, Ich-Kern und Bindung in einem Zug ------------------------------------------
+SETUP_ART = ("Fakt", "Episode", "Entscheidung", "Ablauf", "Lehre", DEFAULT_MAP["schnappschuss"])
+SETUP_HERKUNFT = tuple(h for h in HERKUNFT if h != "Marin")      # neue Datenbanken: "Assistent" statt "Marin"
+SETUP_COLORS = ("blue", "green", "purple", "orange", "pink", "yellow", "red", "brown", "gray")
+_SETUP_OPT_ID = re.compile(r"[^a-z0-9]+")
+
+
+def _setup_options(names, first=0):
+    out = []
+    for i, n in enumerate(names):
+        oid = _SETUP_OPT_ID.sub("_", n.casefold()).strip("_") or f"o{i}"
+        out.append({"id": oid[:24], "name": n, "color": SETUP_COLORS[(i + first) % len(SETUP_COLORS)]})
+    return out
+
+
+def _setup_schema(uid):
+    """Schema der neuen Gedaechtnis-Datenbank im Format der anderen Wege (notes._clean_schema, _schema_stamp): Spalten mit den
+    Standardnamen (DEFAULT_MAP, die Zuordnung laeuft nach Namen) und dem ersten Typ aus TYPES. Namen der Auswahlwerte
+    (Art, Herkunft) bleiben deutsche feste Namen; nur "Persönlich" (Startwert Projekt; "Privat" hiesse in anderen Sprachen "Zuhause") wird in der Kontosprache gespeichert."""
+    from saga.notes import _clean_schema, _schema_stamp
+    opts = {"art": _setup_options(SETUP_ART), "herkunft": _setup_options(SETUP_HERKUNFT),
+            "projekt": _setup_options([t("Persönlich")])}
+    props = []
+    for f in FIELDS:
+        p = {"id": f, "name": DEFAULT_MAP[f], "type": TYPES[f][0]}
+        if f in opts:
+            p["options"] = opts[f]
+        elif p["type"] == "multi_select":
+            p["options"] = []
+        props.append(p)
+    sch = _clean_schema({"props": props, "views": [{"id": "tabelle", "name": t("Tabelle"), "type": "table"}]})
+    sch["views"] = [{"id": "tabelle", "name": t("Tabelle"), "type": "table"}]
+    return _schema_stamp({}, sch, uid)
+
+
+def _setup_core_body():
+    """Neutrales Geruest des Ich-Kerns (nichts aus anderen Konten): ein Satz und drei Ueberschriften."""
+    satz = t("Diese Seite liest dein Assistent zu Beginn jeder Sitzung. Schreib hier auf, wer er ist, wie ihr zusammenarbeitet und was er sich merken soll.")
+    md = satz + "\n\n## " + t("Wer ich bin") + "\n\n## " + t("Wie ich arbeite") + "\n\n## " + t("Was ich mir merke") + "\n"
+    from saga.pages import clean_blocks
+    return clean_blocks(json.dumps({"blocks": api_v1.md_to_blocks(md)}, ensure_ascii=False))[0]
+
+
+def _setup_bound(c, uid, b):
+    """Gibt es schon eine Bindung, die noch etwas Lebendes trifft? (Ein Verweis auf eine geloeschte Datenbank/Seite blockiert nicht.)"""
+    for k in ("db", "core"):
+        if b[k] and c.execute("SELECT 1 FROM note WHERE id=? AND uid=? AND deleted_at IS NULL", (b[k], uid)).fetchone():
+            return True
+    return False
+
+
+def account_setup(uid):
+    """POST /api/account/memory/setup -> (status, dict wie account_view). Legt Datenbank "Gedaechtnis" (alle Spalten, Auswahl-
+    Optionen) und Seite "Ich-Kern" an und bindet beide - in EINER Transaktion unter einer Sperre je Konto: scheitert etwas,
+    bleibt nichts zurueck (auch nicht im Papierkorb); ein zweiter, gleichzeitiger Aufruf sieht danach die Bindung (409).
+    Live-Ereignisse und der Abgleich laufen erst nach dem Commit. Vorhandenes wird nie veraendert."""
+    from saga import actor
+    from saga.core import account_lang
+    from saga.notes import note_limit_error, tree_changed
+    lang = account_lang(uid)
+    with _in_lang(lang):
+        title_db, title_core = t("Gedächtnis"), t("Ich-Kern")
+        schema, body = _setup_schema(uid), _setup_core_body()
+    now = time.time()
+    with _db() as c, c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (f"memory-setup:{uid}",))
+        if _setup_bound(c, uid, binding(uid, c)):
+            return 409, {"error": t("Es ist schon ein Gedächtnis eingerichtet."), "code": "already_bound"}
+        lim = note_limit_error(c, uid, None)
+        if lim:
+            return 409, {"error": lim, "code": "limit"}
+        ids = []
+        for title, kind, sch, bd in ((title_db, "database", schema, json.dumps({"blocks": []})), (title_core, "page", None, body)):
+            cur = c.execute("INSERT INTO note (uid, title, body, format, icon, parent_id, sort, tags, kind, schema, props, cover, cover_pos, "
+                            "created, updated, updated_by, created_by, updated_actor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (uid, title, bd, "blocks", None, None, now, "[]", kind,
+                             json.dumps(sch, ensure_ascii=False) if sch else None, None, None, None, now, now, uid, uid,
+                             actor.note_actor()))
+            ids.append(cur.lastrowid)
+        _set_kv(c, uid, "memory.db", str(ids[0]))
+        _set_kv(c, uid, "memory.core", str(ids[1]))
+        _set_kv(c, uid, EW_KV, None)
+        _set_kv(c, uid, EINBL_KV, None)
+        tree_changed(c, uid, ids, "created")
+    _load_bound()
+    with _bound_lock:
+        _bound[uid] = ids[0]
+    forget(uid)
+    schedule(uid, whole=True, delay=0.5)
+    print(f"gedaechtnis: Konto {_uh(uid)}: eingerichtet", flush=True)
+    return 200, account_view(uid)
+
+
 def bind_restored(uid, dbid):
     """Persoenliches Backup hat eine Bindung eingespielt (saga.userbackup._import_memory): Zuhoerer + Abgleich (+ Nachziehen
     der Verknuepfungen, wenn memory.shadow mitkam - Links/Spuren selbst gehen nicht mit, 2603)."""
@@ -3808,6 +3903,15 @@ async def api_memory_put(request: Request):
         return _resp(401, {"error": "unauthorized"})
     b = await _body(request)
     st, d = await run_in_threadpool(account_put, uid, b)
+    return _resp(st, d)
+
+
+@router.post("/api/account/memory/setup")
+async def api_memory_setup(request: Request):
+    uid = _api_guard(request)
+    if not uid:
+        return _resp(401, {"error": "unauthorized"})
+    st, d = await run_in_threadpool(account_setup, uid)
     return _resp(st, d)
 
 
