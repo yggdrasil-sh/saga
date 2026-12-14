@@ -137,6 +137,10 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   await until(() => sent('POST', '/api/settings/nextcloud').length);
   ok(JSON.stringify(sent('POST', '/api/settings/nextcloud')[0].body) === JSON.stringify({ url: 'https://cloud.example.org' }), 'Dienste: Nextcloud verbinden schickt {url}');
   ok(await until(async () => /Anmeldung läuft/.test(await text('.hk-set-nextcloud .sp-tag')) && /warn/.test(await p.getAttribute('.hk-set-nextcloud .sp-tag', 'class')), 4000) && await p.evaluate(() => { const a = document.querySelector('.hk-set-nextcloud .sp-svc-a a'); return a && a.rel.includes('noopener') && a.target === '_blank'; }), 'Dienste: Anmeldung läuft: Etikett (gelb) und Link mit noopener');
+  // Login in Nextcloud gescheitert/abgelaufen: der Server meldet den Grund nur einmal - er muss sichtbar sein, auch bei zugeklapptem Formular
+  nc = { enabled: true, connected: false, suggest: 'https://cloud.example.org', flow: { state: '', login: null, message: 'Anmeldung abgelaufen – bitte neu verbinden.' } };
+  ok(await until(async () => /Nicht verbunden/.test(await text('.hk-set-nextcloud .sp-tag')) && await p.locator('.hk-set-nextcloud .hk-status.err').isVisible() && /Anmeldung abgelaufen/.test(await text('.hk-set-nextcloud .hk-status.err')), 6000),
+    'Dienste: Nextcloud-Login abgelaufen: Meldung sichtbar (nicht im zugeklappten Formular versteckt)', await text('.hk-set-nextcloud'));
   // Zugriff von aussen: springt zu den Abschnitten von API & Zugriffe
   await p.click('.sp-ext .sp-go >> nth=1'); await p.waitForTimeout(500);
   ok(await p.evaluate(() => document.getElementById('hk-tab-access').getAttribute('aria-current') === 'page' && /settings=access/.test(location.search)) && await p.locator('#hk-pane-oauth').isVisible(), 'Dienste: „Zugriff von außen“ → Verbundene Apps öffnet API & Zugriffe beim Abschnitt');

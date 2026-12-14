@@ -229,7 +229,7 @@
         var url = el('input', 'hk-in'); url.type = 'url'; url.placeholder = 'https://cloud.example.org'; url.value = s.suggest || '';
         form.appendChild(field(T('Nextcloud-Adresse'), url));
         var go = el('button', 'btn btn-primary', T('Verbinden')); go.type = 'button'; go.id = 'hk-nc-go';
-        var bar3 = el('div', 'hk-actions'); bar3.appendChild(go); form.appendChild(bar3); form.appendChild(msg);
+        var bar3 = el('div', 'hk-actions'); bar3.appendChild(go); form.appendChild(bar3);
         go.addEventListener('click', function () {
           msg.textContent = T('Prüfe …'); msg.className = 'hk-status'; go.disabled = true;
           // Tab sofort oeffnen (Popup-Sperre), Adresse folgt, sobald Saga den Login-Link hat
@@ -242,6 +242,7 @@
         var open = el('button', 'btn btn-primary', T('Verbinden')); open.type = 'button'; open.id = 'hk-nc-open';
         open.addEventListener('click', function () { form.hidden = false; open.hidden = true; url.focus(); });
         HK.sp.actions(box, open); box.appendChild(form);
+        box.appendChild(msg);                                   // ausserhalb des zugeklappten Formulars: die Meldung eines gescheiterten Logins (kommt nur einmal) bleibt sichtbar
       }).catch(function (e) {
         if (window.HKSettings && HKSettings.badge) HKSettings.badge(sec, null);
         box.textContent = T('Nicht geladen: {err}', { err: e.message });
