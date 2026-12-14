@@ -233,6 +233,13 @@ def part_gekuerzt():
     ok("details genau mit der Restlaenge: angelegt, details und volle Fassung vollstaendig", st == 201 and g in body_text(d["id"])
        and ("d" * rest) in seite(d["id"]), (st, d))
     ok("MCP nap: gekuerzt steht in der Antwort", '"gekuerzt"' in memory.mcp_nap(tok_obj(A), {"stimmung": "x", "gedanke": words(60)}))
+    # Dritter Pruefer: Klartext unter MD_MAX, Block-JSON aber ueber der Seitengrenze (& -> &amp;) - 400 vor dem Anlegen, keine halbe
+    # Zeile (auch nicht im Papierkorb); ohne die JSON-Grenze kaeme 413 erst beim Speichern
+    n3 = cnt()
+    g = ("& " * 45000).strip()
+    f = fail_of(nap, A, {"stimmung": "x", "gedanke": g})
+    ok("Klartext unter MD_MAX, Block-JSON zu gross: 400 vor dem Anlegen, nichts angelegt, Meldung nennt gedanke", len(g) < api_v1.MD_MAX
+       and f is not None and f.status == 400 and "gedanke" in f.msg and cnt() == n3, f and (f.status, f.msg, n3, cnt()))
     return dbid
 
 
