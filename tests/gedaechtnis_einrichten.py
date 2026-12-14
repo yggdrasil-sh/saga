@@ -24,7 +24,7 @@ import db
 
 db.wait_ready()
 import auth  # noqa: E402
-from saga import api_struct, apitok, memory  # noqa: E402
+from saga import api_struct, api_v1, apitok, memory  # noqa: E402
 from saga.api_v1 import Fail  # noqa: E402
 from saga.core import _tok_hash  # noqa: E402
 from saga.userdata import delete_user_data  # noqa: E402
@@ -313,6 +313,31 @@ def part_herkunft():
         delete_user_data(U, drop_user=True)
 
 
+def part_verwaist():
+    """Bindung auf eine geloeschte Datenbank/Seite (mit eigener Spalten-Zuordnung) blockiert nicht; die neue Datenbank wird
+    mit Standardnamen erkannt (memory.map leer), die alte bleibt unveraendert im Papierkorb."""
+    U = mkuser("ge-verw")
+    tk = tok_of(U, 3)
+    try:
+        props = [{"name": "Text", "type": "text"}, {"name": "Stichworte", "type": "multi_select", "options": []}]
+        old = api_struct.database_create(tk, {"title": "Altes Gedaechtnis", "properties": props})[1]["id"]
+        oldcore = api_v1.page_create(tk, {"title": "Alter Kern"})[1]["id"]
+        st, _d = memory.account_put(U, {"db": old, "core": oldcore, "map": {"inhalt": "Text", "schlagworte": "Stichworte"}})
+        ok("(v) Vorbereitung: Altdatenbank mit eigener Zuordnung gebunden", st == 200 and _d["columns"]["inhalt"]["ok"], _d.get("columns"))
+        before = pg("SELECT title, schema, body FROM note WHERE id IN (?, ?) ORDER BY id", (old, oldcore))
+        pg("UPDATE note SET deleted_at=? WHERE id IN (?, ?) AND uid=?", (time.time(), old, oldcore, U))
+        st, d = memory.account_setup(U)
+        ok("(v) Bindung auf Geloeschtes: Einrichten geht (200)", st == 200 and d["db"] and d["db"]["id"] != old and d["core"]["id"] != oldcore, (st, d.get("db")))
+        ok("(v) neue Datenbank: alle 13 Spalten erkannt, Inhalt da (alte Zuordnung weg)",
+           st == 200 and len(d["columns"]) == 13 and all(c["ok"] for c in d["columns"].values()) and d["missing_required"] == []
+           and "memory.map" not in kv_of(U), (d.get("columns"), kv_of(U)))
+        after = pg("SELECT title, schema, body FROM note WHERE id IN (?, ?) ORDER BY id", (old, oldcore))
+        ok("(v) Altdatenbank und alter Kern unveraendert im Papierkorb", before == after
+           and all(r[0] for r in pg("SELECT deleted_at FROM note WHERE id IN (?, ?)", (old, oldcore))), (before, after))
+    finally:
+        delete_user_data(U, drop_user=True)
+
+
 def part_werkzeug():
     from saga import tools
     tl = tools.get("remember")
@@ -323,7 +348,7 @@ def part_werkzeug():
 
 
 def main():
-    for p in (part_neu, part_fehler, part_gleichzeitig, part_sprache, part_herkunft, part_werkzeug):
+    for p in (part_neu, part_fehler, part_gleichzeitig, part_sprache, part_herkunft, part_verwaist, part_werkzeug):
         try:
             p()
         except Exception as ex:  # noqa: BLE001

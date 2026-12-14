@@ -3861,6 +3861,7 @@ def account_setup(uid):
             ids.append(cur.lastrowid)
         _set_kv(c, uid, "memory.db", str(ids[0]))
         _set_kv(c, uid, "memory.core", str(ids[1]))
+        _set_kv(c, uid, "memory.map", None)      # Standardnamen; eine Zuordnung der alten (geloeschten) Datenbank passte nicht
         _set_kv(c, uid, EW_KV, None)
         _set_kv(c, uid, EINBL_KV, None)
         tree_changed(c, uid, ids, "created")
