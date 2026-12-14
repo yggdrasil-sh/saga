@@ -112,10 +112,10 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 .rg-add{display:flex;align-items:center;justify-content:center;flex:none;width:calc(58px * var(--rg-k));height:calc(190px * var(--rg-k));
   border:1.5px dashed var(--field);border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:1.6rem;cursor:pointer}
 .rg-add:hover,.rg-add:focus-visible{color:var(--fg);border-color:var(--accent)}
-.rg-lamp{position:absolute;right:0;bottom:var(--rg-board);display:none;align-items:flex-end;justify-content:center;width:84px;height:160px}
-@container (min-width:160px){.rg-lamp{display:flex}}
+.rg-lamp{position:absolute;right:18px;bottom:var(--rg-board);display:none;align-items:flex-end;justify-content:center;width:72px;height:160px}
+@container (min-width:166px){.rg-lamp{display:flex}}
 /* Schein laeuft weich aus und bleibt innerhalb des Regals (sonst schneidet der Rand der Spalte ihn hart ab) */
-.rg-lamp::before{content:"";position:absolute;left:50%;top:40%;width:168px;height:200px;transform:translate(-50%,-50%);
+.rg-lamp::before{content:"";position:absolute;left:50%;top:40%;width:140px;height:190px;transform:translate(-50%,-50%);
   background:radial-gradient(closest-side,var(--rg-glow),color-mix(in srgb,var(--rg-glow) 45%,transparent) 50%,transparent);pointer-events:none}
 .rg-lamp img{position:relative;width:72px;height:auto}
 

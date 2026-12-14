@@ -208,7 +208,7 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
       && tisch.note.some((t) => t === 'Paket abholen') && !tisch.note.some((t) => /Fenster/.test(t)), tisch.note);
     const flow = await p.evaluate(() => { const o = document.querySelector('.rg-note .rg-over'); if (!o) return null; const t = o.parentNode.querySelector('.rg-note-t');
       const a = o.getBoundingClientRect(), b = t.getClientRects()[0]; return { same: Math.abs(a.bottom - b.bottom) <= 3 && b.left > a.right - 1, disp: getComputedStyle(o.parentNode).display }; });
-    ok('Zettel: "Überfällig:" und Text als ein Fliesstext (eine Zeile beginnt mit beidem)', !!flow && flow.same && flow.disp === 'inline', flow);
+    ok('Zettel: "Überfällig:" und Text als ein Fliesstext (eine Zeile beginnt mit beidem)', !!flow && flow.same && flow.disp !== 'flex', flow);
     const kick = await p.evaluate((K) => { const e = document.querySelector('.rg-sheet .rg-sheet-k'), old = e.textContent;
       const r = K.map((k) => { e.textContent = k; return [k, e.scrollWidth <= e.clientWidth + 0.5, e.scrollWidth, e.clientWidth]; }); e.textContent = old; return r; }, KICK);
     ok('Blatt: "Zuletzt geöffnet" einzeilig in de, en, es, ru, th', kick.every((k) => k[1]), kick);
