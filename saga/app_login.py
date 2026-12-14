@@ -523,9 +523,9 @@ async def app_pair_poll(request: Request):
     st = _pair_state(r[2], r[3], r[4], now)
     if st == "waiting":
         with _db() as c, c:
-            n = c.execute("UPDATE pair_code SET last_poll=? WHERE poll_hash=? AND state='waiting' AND (last_poll IS NULL OR last_poll<=?)",
+            n = c.execute("UPDATE pair_code SET last_poll=? WHERE poll_hash=? AND (last_poll IS NULL OR last_poll<=?)",
                           (now, h, now - PAIR_POLL_GAP)).rowcount
-        if not n:                                 # zu schnell (kein Fehlversuch) - oder gerade entschieden: naechster Poll sagt es
+        if not n:                                 # zu schnell - kein Fehlversuch, die App fragt einfach weiter
             return _pair_json({"error": t("Zu viele Anfragen – bitte kurz warten."), "pending": True, "interval": PAIR_INTERVAL},
                               429, {"Retry-After": "1"})
         return _pair_json({"pending": True, "interval": PAIR_INTERVAL, "expires_in": _pair_left(st, r[3], r[4], now)}, 202)
