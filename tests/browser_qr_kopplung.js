@@ -47,7 +47,7 @@ async function until(fn, ms = 10000, step = 150) { const end = Date.now() + ms; 
     const txt = await until(ask, 8000);
     ok('Wartekasten erscheint mit Geraet, Plattform, Adresse, gleicher Adresse und Benutzer',
        txt && txt.includes(dev) && /Android/.test(txt) && /127\.0\.0\.1/.test(txt) && /gleiche Adresse wie dieser Browser/.test(txt)
-       && /möchte sich als .+ anmelden/.test(txt) && /Kennst du das Gerät nicht\? Ablehnen\./.test(txt), txt);
+       && /möchte sich als .+ anmelden/.test(txt) && /Nur zulassen, wenn deine App gerade „Bitte im Browser bestätigen“ zeigt\./.test(txt), txt);
     ok('Geraetename als Text, nicht als HTML', await p.evaluate(() => !document.querySelector('.hk-pair-ask b')));
     ok('QR-Code und Kopplungslink ab dem Scan ausgeblendet', await p.evaluate(() => !document.querySelector('.hk-qr img') && !document.querySelector('.hk-qr-link')));
     r = await app('/app/pair/poll', { poll });

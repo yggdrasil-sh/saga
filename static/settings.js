@@ -750,7 +750,7 @@
           ask.appendChild(el('p', 'hk-pair-q', T('Gerät „{name}“ ({platform}) von {ip} ({where}) möchte sich als {user} anmelden.', {
             name: rq.device || 'App', platform: plat, ip: rq.ip || '?',
             where: rq.same_ip ? T('gleiche Adresse wie dieser Browser') : T('andere Adresse'), user: s.user || '' })));
-          ask.appendChild(el('p', 'hk-hint', T('Kennst du das Gerät nicht? Ablehnen.')));
+          ask.appendChild(el('p', 'hk-hint', T('Nur zulassen, wenn deine App gerade „Bitte im Browser bestätigen“ zeigt. Sonst – oder wenn du das Gerät nicht kennst – ablehnen.')));
           var bar = el('div', 'hk-actions'), yes = el('button', 'btn btn-primary hk-pair-allow', T('Zulassen')),
               no = el('button', 'btn btn-danger hk-pair-deny', T('Ablehnen'));
           yes.type = no.type = 'button';
