@@ -28,14 +28,14 @@ body.hz-regal{--hz-w:1180px}
 body.hz-regal :is(#hz-recent,.cats,#heute>.empty,.bm-add-row,#hz-parts){display:none}
 
 /* --- Begruessung, Satz zum Tag, Fenster ------------------------------------------------------------------------------- */
-body.hz-regal .hz-top{display:flex;flex-wrap:wrap;align-items:center;gap:1.75rem 3rem;margin-bottom:2.4rem}
-body.hz-regal .hz-top-text{flex:1 1 26rem;min-width:0;display:flex;flex-direction:column}
+body.hz-regal .hz-top{display:flex;flex-wrap:wrap;align-items:center;gap:1.75rem 2.5rem;margin-bottom:2.4rem}
+body.hz-regal .hz-top-text{flex:1 1 20rem;min-width:0;display:flex;flex-direction:column}
 body.hz-regal .hz-lage{order:-1;margin:0 0 .7rem;min-height:0;font-size:var(--fs-xs);letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 body.hz-regal .hz-greet{font-family:var(--rg-serif);font-weight:600;font-size:clamp(2.1rem,1.1rem + 2.6vw,3.25rem);line-height:1.1;letter-spacing:0}
 body.hz-regal .rg-say{display:block;margin:.9rem 0 0;max-width:38rem;min-height:1.6em;font-size:var(--fs-lg);line-height:1.6;color:var(--fg)}
 body.hz-regal .hz-act{border-radius:var(--r-pill);padding-left:.95rem;padding-right:.7rem}
 body.hz-regal .rg-win{display:flex}
-.rg-win{flex:0 1 340px;min-width:220px;margin:0;flex-direction:column;gap:.5rem}
+.rg-win{flex:0 1 340px;min-width:240px;margin:0;flex-direction:column;gap:.5rem}
 .rg-win-pane{position:relative;aspect-ratio:340/236;overflow:hidden;border:12px solid var(--rg-wood);border-bottom:28px solid var(--rg-wood-edge);
   border-radius:6px;background:var(--rg-wood);box-shadow:0 18px 40px var(--rg-shade)}
 .rg-win-pane::before,.rg-win-pane::after{content:"";position:absolute;z-index:2;background:var(--rg-wood)}
@@ -61,8 +61,8 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
     var(--rg-wood-edge) calc(var(--rg-row) - var(--rg-board)) calc(var(--rg-row) - var(--rg-board) + 4px),
     var(--rg-wood) calc(var(--rg-row) - var(--rg-board) + 4px) var(--rg-row));
   box-shadow:0 16px 18px -14px var(--rg-shade)}
-.rg-empty{flex:1 1 100%;margin:0;padding:.4rem 0 0;color:var(--muted);font-size:var(--fs-base)}
-.rg-group{position:relative;display:flex;min-width:8.5rem;padding-right:1.6rem}
+.rg-empty{margin:.2rem 0 0;color:var(--muted);font-size:var(--fs-base)}
+.rg-group{position:relative;display:flex;min-width:7rem;padding-right:1.25rem}
 .rg-books{display:flex;flex-wrap:wrap;column-gap:5px;margin:0;padding:0;list-style:none}
 .rg-slot{display:flex;align-items:flex-end;height:var(--rg-row);padding:var(--rg-room) 0 var(--rg-board)}
 .rg-label{position:absolute;left:0;top:calc(var(--rg-row) - var(--rg-board));max-width:calc(100% - .4rem);height:var(--rg-board);
@@ -82,11 +82,11 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 .rg-c-yellow{--rg-hue:var(--hue-yellow)}.rg-c-green{--rg-hue:var(--hue-green)}.rg-c-blue{--rg-hue:var(--hue-blue)}
 .rg-c-purple{--rg-hue:var(--hue-purple)}.rg-c-pink{--rg-hue:var(--hue-pink)}.rg-c-red{--rg-hue:var(--hue-red)}
 .rg-w0{width:calc(62px * var(--rg-k))}.rg-w1{width:calc(70px * var(--rg-k))}.rg-w2{width:calc(78px * var(--rg-k))}
-.rg-h0{height:calc(196px * var(--rg-k))}.rg-h1{height:calc(212px * var(--rg-k))}.rg-h2{height:calc(226px * var(--rg-k))}.rg-h3{height:calc(240px * var(--rg-k))}
+.rg-h0{height:calc(204px * var(--rg-k))}.rg-h1{height:calc(216px * var(--rg-k))}.rg-h2{height:calc(228px * var(--rg-k))}.rg-h3{height:calc(240px * var(--rg-k))}
 .rg-em{display:flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:50%;
   border:1.5px solid color-mix(in srgb,var(--rg-spine-fg) 65%,transparent);font-family:var(--rg-serif);font-weight:600;font-size:14px;line-height:1}
-.rg-t{flex:0 1 auto;min-height:0;max-height:calc(100% - 100px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--rg-serif);font-weight:600;font-size:15px;letter-spacing:.04em}
+.rg-t{flex:0 1 auto;min-height:0;max-height:calc(100% - 84px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--rg-serif);font-weight:600;font-size:14px;letter-spacing:.04em}
 .rg-gem{flex:none;width:10px;height:10px;border-radius:50%}
 .rg-gem.is-up{background:var(--up);box-shadow:0 0 8px var(--up)}
 .rg-gem.is-warn{width:9px;height:9px;border-radius:1px;background:var(--warn);transform:rotate(45deg)}
@@ -102,11 +102,15 @@ body.heute-page main .rg-sec h2{flex:1;margin:0 0 .3rem;font-size:var(--fs-xs);f
 .rg-book.is-down:hover,.rg-book.is-down:focus-visible{transform:rotate(7deg) translateY(-8px)}
 .rg-book.is-down .rg-sign{display:block}
 
-.rg-end{flex:1 1 auto;align-items:flex-end;gap:1rem;min-width:0;height:var(--rg-row);padding:var(--rg-room) 0 var(--rg-board)}
+/* Ende des Regals: "+" und die Lampe. Die Gruppe nimmt den Rest der Zeile (Container), die Lampe steht nur da, wenn Platz ist -
+   so bekommt "+" keinen eigenen leeren Boden */
+.rg-end{flex:1 1 auto;align-items:flex-end;gap:1rem;min-width:calc(58px * var(--rg-k) + .5rem);height:var(--rg-row);padding:var(--rg-room) 0 var(--rg-board);
+  container-type:inline-size}
 .rg-add{display:flex;align-items:center;justify-content:center;flex:none;width:calc(58px * var(--rg-k));height:calc(190px * var(--rg-k));
   border:1.5px dashed var(--field);border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:1.6rem;cursor:pointer}
 .rg-add:hover,.rg-add:focus-visible{color:var(--fg);border-color:var(--accent)}
-.rg-lamp{position:relative;display:flex;align-items:flex-end;justify-content:center;flex:none;width:150px;height:190px;margin-left:auto}
+.rg-lamp{position:absolute;right:0;bottom:var(--rg-board);display:none;align-items:flex-end;justify-content:center;width:150px;height:190px}
+@container (min-width:250px){.rg-lamp{display:flex}}
 .rg-lamp::before{content:"";position:absolute;left:50%;top:38%;width:280px;height:280px;transform:translate(-50%,-50%);
   background:radial-gradient(closest-side,var(--rg-glow),transparent);pointer-events:none}
 .rg-lamp img{position:relative;width:96px;height:auto}
@@ -152,11 +156,12 @@ a.rg-sheet:hover,a.rg-sheet:focus-visible{transform:rotate(0) translateY(-3px);c
   .hz-view{position:static;width:max-content;margin:0 0 .8rem auto}
   .hz-view-b{min-height:32px}
   body.hz-regal .hz-top{gap:1.4rem}
-  .rg-win{flex:1 1 100%;max-width:360px}
-  .rg-shelf{--rg-k:.78;--rg-room:48px;padding:0 .5rem}
-  .rg-group{min-width:6.5rem;padding-right:.9rem}
-  .rg-t{font-size:13px}
-  .rg-em{width:26px;height:26px;font-size:12px}
+  .rg-win{flex:1 1 100%;max-width:300px}
+  .rg-shelf{--rg-k:.85;--rg-room:48px;padding:0 .5rem}
+  .rg-group{min-width:6rem;padding-right:.9rem}
+  .rg-book{background-position:0 22px,0 calc(100% - 30px)}
+  .rg-em{display:none}
+  .rg-t{max-height:calc(100% - 50px);font-size:13px}
   .rg-lamp{display:none}
   .rg-sheet{flex:1 1 140px}
   .rg-note,.rg-photo{flex:1 1 100%;max-width:320px}

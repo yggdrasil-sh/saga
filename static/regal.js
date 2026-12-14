@@ -93,9 +93,10 @@
   function addBookmark() { if (window.HKSettings) window.HKSettings.editBookmark(null); }
   function buildShelf() {
     shelf.textContent = ''; books = [];
-    var groups = collect(), n = 0;
-    if (!groups.length) {
-      shelf.appendChild(el('p', 'rg-empty', T('Für dich sind noch keine Dienste freigeschaltet – lege dir eigene Lesezeichen an.')));
+    var groups = collect(), n = 0, old = document.querySelector('#rg-regal .rg-empty');
+    if (old) old.remove();
+    if (!groups.length) {                               // vor dem Regal (im Regal wuerde der Satz die Boeden verschieben)
+      shelf.parentNode.insertBefore(el('p', 'rg-empty', T('Für dich sind noch keine Dienste freigeschaltet – lege dir eigene Lesezeichen an.')), shelf);
     }
     groups.forEach(function (g) {
       var box = el('div', 'rg-group'), ul = el('ul', 'rg-books');

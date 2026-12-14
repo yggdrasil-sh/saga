@@ -68,6 +68,7 @@ async function login(br, u, pw, opts) {
   const ctx = await br.newContext({ viewport: opts.viewport || { width: 1440, height: 900 }, locale: 'de-DE', timezoneId: 'Europe/Berlin',
     reducedMotion: opts.reduced ? 'reduce' : 'no-preference', isMobile: !!opts.mobile, hasTouch: !!opts.mobile });
   if (opts.theme) await ctx.addInitScript((t) => { try { localStorage.setItem('hk-theme', t); } catch (e) { /* egal */ } }, opts.theme);
+  if (opts.recent) await ctx.addInitScript((ids) => { try { if (!localStorage.getItem('hk-pg-recent')) localStorage.setItem('hk-pg-recent', JSON.stringify(ids)); } catch (e) { /* egal */ } }, opts.recent);
   await ctx.route(/https:\/\/[a-z]+\.example\.org\//, (r) => r.fulfill({ contentType: 'text/html', body: '<title>extern</title>ok' }));
   const p = await ctx.newPage(); p.on('pageerror', (e) => { errs.push(e.message); console.log('[err]', e.message); });
   await p.goto(BASE + '/login'); await p.fill('input[name=username]', u); await p.fill('input[name=password]', pw);
@@ -157,6 +158,10 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     ok('Lesezeichen: leerer Ring, "Lesezeichen ohne Prüfung"', /is-own/.test(by.Elternportal.gem) && by.Elternportal.aria === 'Elternportal, Lesezeichen ohne Prüfung', by.Elternportal);
     ok('Dienst ohne Pruefung: Ring, "ohne Prüfung"', /is-none/.test(by.Drucker.gem) && by.Drucker.aria === 'Drucker, ohne Prüfung', by.Drucker);
     ok('Nur der gestoerte Dienst zeigt ein Schild', B.filter((b) => b.sign).length === 1);
+    const rows = await p.evaluate(() => { const t = (e) => Math.round(e.getBoundingClientRect().top); const s = [...document.querySelectorAll('#rg-shelf .rg-slot')];
+      return { books: new Set(s.map(t)).size, end: t(document.querySelector('#rg-shelf .rg-end')), first: s.length ? t(s[0]) : null,
+        lamp: getComputedStyle(document.querySelector('.rg-lamp')).display }; });
+    ok('Breit: ein Boden, "+" und Lampe stehen mit darauf', rows.books === 1 && rows.end === rows.first && rows.lamp !== 'none', rows);
     ok('Jedes Buch ein echter Link (neuer Tab) mit Ziffer 1-9', B.every((b, i) => /^https?:\/\//.test(b.href) && b.target === '_blank' && b.keys === String(i + 1)), B);
     const PAL = /\brg-c-(gray|brown|orange|yellow|green|blue|purple|pink|red)\b/;
     ok('Farbe aus den neun Palettenfarben', B.every((b) => PAL.test(b.cls)), B.map((b) => b.cls));
@@ -240,11 +245,12 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
 
     // --- Themen: Kontraste (hell, dunkel) ------------------------------------------------------------------------------------
     for (const theme of ['dark', 'light']) {
-      const t = await login(br, S.anna, S.pw, { theme });
+      const t = await login(br, S.anna, S.pw, { theme, recent: [pg2, pg1] });
       await t.p.goto(BASE + '/dashboard'); await t.p.waitForTimeout(2200);
       const cr = await t.p.evaluate((CS) => { const C = eval(CS); const g = (e, k) => getComputedStyle(e)[k];   // eslint-disable-line no-eval
         const bk = [...document.querySelectorAll('#rg-shelf a.rg-book')].map((a) => C(g(a, 'color'), g(a, 'backgroundColor')));
-        const lab = [...document.querySelectorAll('.rg-label')].map((l) => C(g(l, 'color'), getComputedStyle(document.documentElement).getPropertyValue('--rg-wood').trim()));
+        const pr = document.createElement('div'); pr.style.backgroundColor = 'var(--rg-wood)'; document.body.appendChild(pr); const wood = g(pr, 'backgroundColor'); pr.remove();
+        const lab = [...document.querySelectorAll('.rg-label')].map((l) => C(g(l, 'color'), wood));
         const s = document.querySelector('.rg-book.is-down .rg-sign'); const sign = s ? C(g(s, 'color'), g(s, 'backgroundColor')) : 0;
         const sh = [...document.querySelectorAll('.rg-sheet .rg-sheet-s, .rg-sheet .rg-sheet-k')].map((e) => C(g(e, 'color'), g(e.closest('.rg-sheet'), 'backgroundColor')));
         const say = C(g(document.getElementById('rg-say'), 'color'), g(document.body, 'backgroundColor'));
@@ -269,7 +275,7 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     ok('Maus hebt das Buch', /matrix\(1, 0, 0, 1, 0, -12\)/.test(await p.evaluate(() => getComputedStyle(document.querySelectorAll('#rg-shelf a.rg-book')[2]).transform)));
 
     // --- Schmal: mehrere Boeden ------------------------------------------------------------------------------------------------
-    const m = await login(br, S.anna, S.pw, { viewport: { width: 390, height: 844 }, mobile: true });
+    const m = await login(br, S.anna, S.pw, { viewport: { width: 390, height: 844 }, mobile: true, recent: [pg2, pg1] });
     await m.p.goto(BASE + '/dashboard'); await m.p.waitForTimeout(1800);
     const nar = await m.p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
       rows: new Set([...document.querySelectorAll('#rg-shelf .rg-slot, #rg-shelf .rg-end')].map((s) => Math.round(s.getBoundingClientRect().top))).size,
@@ -294,11 +300,11 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
     ok('Immich: ungueltiges Datum -> 400', (await api(L.p, 'GET', '/api/immich/year-ago?day=gestern')).s === 400);
     await api(L.p, 'PUT', '/api/account/today', { view: 'regal' });
     await L.p.goto(BASE + '/dashboard'); await L.p.waitForTimeout(2200);
-    const em = await L.p.evaluate(() => ({ books: document.querySelectorAll('#rg-shelf a.rg-book').length, empty: (document.querySelector('.rg-empty') || {}).textContent,
+    const em = await L.p.evaluate(() => ({ books: document.querySelectorAll('#rg-shelf a.rg-book').length, empty: (document.querySelector('#rg-regal .rg-empty') || {}).textContent, emptyIn: !!document.querySelector('#rg-shelf .rg-empty'),
       add: !!document.querySelector('#rg-shelf .rg-add'), cap: document.getElementById('rg-win-cap').hidden, imgs: document.querySelectorAll('#rg-win-pane img').length,
       note: (document.querySelector('.rg-note') || {}).textContent, sheet: !!document.querySelector('.rg-sheet.is-empty'), photo: !!document.querySelector('.rg-photo'),
       say: document.getElementById('rg-say').textContent }));
-    ok('Leer: keine Buecher, Hinweis und Platz "Lesezeichen dazustellen"', em.books === 0 && /Lesezeichen/.test(em.empty || '') && em.add, em);
+    ok('Leer: keine Buecher, Hinweis (vor dem Regal) und Platz "Lesezeichen dazustellen"', em.books === 0 && /Lesezeichen/.test(em.empty || '') && !em.emptyIn && em.add, em);
     ok('Leer: Fenster nur mit Tageszeit (kein Wetter)', em.cap && em.imgs === 1, em);
     ok('Leer: Zettel "Nichts Dringendes heute", leeres Blatt, kein Foto', /Nichts Dringendes heute/.test(em.note || '') && em.sheet && !em.photo, em);
     ok('Leer: Satz ohne Wetter und ohne Dienste', em.say === 'Heute wartet keine Aufgabe auf dich.', em.say);
