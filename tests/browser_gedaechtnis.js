@@ -348,7 +348,7 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   // --- 9. Einstellungen > API: Token-Bereich "memory" heisst "Gedaechtnis" ------------------------------------------------
   await openSet(p, 'api');
   const sc = await until(() => p.evaluate(() => { const pane = document.getElementById('hk-pane-api'); if (!pane) return null;
-    const ls = [...pane.querySelectorAll('label')].map((l) => l.textContent.trim()); return ls.length ? ls : null; }), 6000);
+    const ls = [...pane.querySelectorAll('label, .api-sw .sp-row-n')].map((l) => l.textContent.trim()); return ls.length ? ls : null; }), 6000);
   ok('API-Token: Bereich „memory“ beschriftet als „Gedächtnis“', sc && sc.indexOf('Gedächtnis') >= 0 && sc.indexOf('memory') < 0, sc);
 
   // --- 10. Stufe 3: Sensibel, Nickerchen, Schattenmodus (2601/2603) --------------------------------------------------------
