@@ -38,11 +38,11 @@
   }
 
   var seq = 0;
-  // ⓘ-Knopf mit aufklappbarem Text (wie static/saga.js, aber ohne saga.css - die Einstellungen gibt es auch auf /notes)
+  // "Mehr dazu" mit aufklappbarem Text (3681: wie der Baustein HK.sp.more, frueher ein ⓘ-Knopf); das aria-label nennt die Frage
   function info(lines, label) {
-    var b = el('button', 'hk-mem-ib', 'ⓘ'); b.type = 'button';
+    var b = el('button', 'hk-mem-ib sp-link', T('Mehr dazu')); b.type = 'button';
     b.setAttribute('aria-label', label || T('Mehr dazu')); b.setAttribute('aria-expanded', 'false');
-    var box = el('div', 'hk-mem-ibox'); box.hidden = true; box.id = 'hk-mem-i' + (++seq); b.setAttribute('aria-controls', box.id);
+    var box = el('div', 'hk-mem-ibox sp-row-x'); box.hidden = true; box.id = 'hk-mem-i' + (++seq); b.setAttribute('aria-controls', box.id);
     lines.forEach(function (l) { box.appendChild(el('p', null, l)); });
     b.addEventListener('click', function () { box.hidden = !box.hidden; b.setAttribute('aria-expanded', box.hidden ? 'false' : 'true'); });
     return { btn: b, box: box };
@@ -54,7 +54,7 @@
     if (c === 'already_bound') return T('Es ist schon ein Gedächtnis eingerichtet.');
     return (e && e.message) || T('Fehler');
   }
-  function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : ''); }
+  function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.dataset.m ? ' sp-card-m' : ''); }
   // Eigene Seiten fuer den Ich-Kern: GET /api/notes?rows=0 (schlank, ohne Zeilen von Datenbanken, saga/treesync.py) - keine
   // Datenbanken, keine Vorlagen, nichts Archiviertes; neueste zuerst. Gezeigt werden hoechstens SHOW, das Suchfeld filtert
   // ueber alle (auch aeltere Seiten bleiben waehlbar).
@@ -69,7 +69,7 @@
   function section(body, drop) {
     var sec = el('section', 'hk-set hk-set-memory'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Gedächtnis')));
-    var intro = el('p', 'hk-hint hk-mem-intro');
+    var intro = el('p', 'hk-hint sp-lead hk-mem-intro');
     intro.appendChild(document.createTextNode(T('Dein eigener Assistent (z. B. in Claude Code) erinnert sich über Chats hinweg an das, was in einer deiner Datenbanken steht. Zu jeder Frage sucht Saga die passendsten Einträge heraus – nach Bedeutung, nicht nur nach Stichwort.') + ' '));
     var ii = info([
       T('Fachlich: Saga berechnet für jeden Eintrag ein Embedding – einen Zahlenvektor, der den Sinn des Textes abbildet. Ähnliche Bedeutung ergibt ähnliche Vektoren. Ohne eingerichteten Embedding-Dienst vergleicht Saga ähnliche Wörter (Trigramme).'),
@@ -149,14 +149,22 @@
       box.appendChild(card);
     }
 
+    // 3681 (Scheibe 3): Karte "Gedaechtnis nutzen" (Schalter, Datenbank, Ich-Kern als Zeilen; Meldung darunter), dann je eine
+    // Gruppe Spalten, Pflichtfelder, Stand, Nickerchen, Schattenmodus. Alles speichert sofort wie bisher.
+    function grp(title, sub) {
+      var g = HK.sp.group(title); if (sub) g.box.insertBefore(sub, g.card); box.appendChild(g.box); return g.card;
+    }
+    function lrow(name, desc, ctl, id, cls) {         // Zeile als <label for=id> (Klick auf die Zeile = Bedienelement)
+      var r = HK.sp.row(name, desc, ctl, { label: true, cls: cls }); if (id) r.htmlFor = id; return r;
+    }
     function render() {
       var keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
       box.textContent = '';
       if (!bound()) { fresh = false; setupCard(); } else if (fresh) freshCard();
       var on = open || bound();
-      var l = el('label', 'hk-avset-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch');
-      sw.id = 'hk-mem-on'; sw.checked = on; l.htmlFor = sw.id;
-      l.appendChild(el('span', null, T('Gedächtnis nutzen'))); l.appendChild(sw); box.appendChild(l);
+      var card = grp(null);
+      var sw = HK.sp.sw(on); sw.id = 'hk-mem-on';
+      card.appendChild(lrow(T('Gedächtnis nutzen'), on ? null : T('Aus: Dein Assistent bekommt keine Erinnerungen und keinen Ich-Kern von Saga.'), sw, sw.id, 'hk-mem-onrow'));
       sw.addEventListener('change', function () {
         if (sw.checked) { open = true; render(); var s = document.getElementById('hk-mem-db'); if (s) s.focus(); return; }
         open = false;
@@ -167,8 +175,7 @@
         });
       });
       if (!on) {
-        box.appendChild(el('p', 'hk-hint', T('Aus: Dein Assistent bekommt keine Erinnerungen und keinen Ich-Kern von Saga.')));
-        box.appendChild(msg);
+        card.appendChild(msg); msg.dataset.m = '1'; msg.classList.add('sp-card-m');
         refocus(keep);
         return;
       }
@@ -179,8 +186,8 @@
       dbs.forEach(function (x) { sel.appendChild(option(x.id, x.title || T('Unbenannt'))); });
       if (d.db && !dbs.some(function (x) { return x.id === d.db.id; })) sel.appendChild(option(d.db.id, d.db.title || T('Unbenannt')));
       sel.value = d.db ? String(d.db.id) : '';
-      var fl = el('label', 'hk-field'); fl.htmlFor = sel.id;
-      fl.appendChild(el('span', null, T('Datenbank fürs Gedächtnis'))); fl.appendChild(sel); box.appendChild(fl);
+      card.appendChild(lrow(T('Datenbank fürs Gedächtnis'), !dbs.length && !d.db ? T('Du hast noch keine eigene Datenbank. Lege eine an – am besten mit einer Text-Spalte „Inhalt“ – und wähle sie dann hier.')
+        : T('Nur eigene Datenbanken – geteilte gehen nicht.'), sel, sel.id, 'sp-fieldrow hk-mem-dbrow'));
       sel.addEventListener('change', function () {
         if (!sel.value) return;
         var to = +sel.value;
@@ -194,19 +201,17 @@
           sel.disabled = true; put({ db: to }, null, sel.id);
         });
       });
-      if (!dbs.length && !d.db) {
-        box.appendChild(el('p', 'hk-hint', T('Du hast noch keine eigene Datenbank. Lege eine an – am besten mit einer Text-Spalte „Inhalt“ – und wähle sie dann hier.')));
-      } else {
-        box.appendChild(el('p', 'hk-hint', T('Nur eigene Datenbanken – geteilte gehen nicht.')));
-      }
-      // Ich-Kern
+      // Ich-Kern: Suchfeld und Auswahl untereinander rechts in der Zeile
       var cs = el('select', 'hk-in'); cs.id = 'hk-mem-core';
       var cq = el('input', 'hk-in hk-mem-coreq'); cq.type = 'search'; cq.id = 'hk-mem-core-q'; cq.value = coreQ;
       cq.placeholder = T('Seite suchen …'); cq.setAttribute('aria-label', T('Ich-Kern-Seite suchen')); cq.setAttribute('aria-controls', cs.id);
       cq.autocomplete = 'off';
-      var cl = el('label', 'hk-field'); cl.htmlFor = cs.id;
-      cl.appendChild(el('span', null, T('Ich-Kern-Seite'))); box.appendChild(cl); box.appendChild(cq); box.appendChild(cs);
-      var cn = el('p', 'hk-hint hk-mem-coren'); cn.setAttribute('aria-live', 'polite'); box.appendChild(cn);
+      var cn = el('p', 'hk-hint hk-mem-coren'); cn.setAttribute('aria-live', 'polite');
+      var cc = el('div', 'hk-mem-corec'); cc.appendChild(cq); cc.appendChild(cs); cc.appendChild(cn);
+      var crow = HK.sp.row(T('Ich-Kern-Seite'), T('Diese Seite liest dein Assistent zu Beginn jeder Sitzung – wer er ist und was ihm wichtig ist. Nur eigene Seiten.'), cc, { cls: 'sp-fieldrow hk-mem-corerow' });
+      var cnm = crow.querySelector('.sp-row-n'), cl = el('label', 'sp-row-n'); cl.htmlFor = cs.id; cl.id = cnm.id; cl.textContent = cnm.textContent; cnm.parentNode.replaceChild(cl, cnm);
+      cs.setAttribute('aria-describedby', crow.querySelector('.sp-row-d').id);
+      card.appendChild(crow);
       var fillCore = function () {
         var q = norm(cq.value.trim()), all = pages || [], hit = 0;
         cs.textContent = '';
@@ -227,36 +232,36 @@
       fillCore();
       loadPages().then(function () { if (cs.isConnected) fillCore(); });
       cs.addEventListener('change', function () { cs.disabled = true; put({ core: cs.value ? +cs.value : null }, null, cs.id); });
-      box.appendChild(el('p', 'hk-hint', T('Diese Seite liest dein Assistent zu Beginn jeder Sitzung – wer er ist und was ihm wichtig ist. Nur eigene Seiten.')));
+      card.appendChild(msg); msg.dataset.m = '1'; msg.classList.add('sp-card-m');
       if (d.db) { columns(); required(); state(); nap(); shadow(); }
-      box.appendChild(msg);
       refocus(keep);
     }
     function refocus(id) { if (!id) return; var x = document.getElementById(id); if (x && !x.disabled) try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); } }
 
-    // Gefundene/fehlende Spalten (columns[x].ok = gefunden und Typ passt)
+    // Gefundene/fehlende Spalten (columns[x].ok = gefunden und Typ passt) - je Spalte eine Zeile mit Etikett in Worten
     function columns() {
-      box.appendChild(el('h4', null, T('Spalten in „{db}“', { db: d.db.title || T('Unbenannt') })));
-      var ul = el('ul', 'hk-mem-cols'); ul.setAttribute('aria-label', T('Erkannte Spalten'));
+      var ul = el('ul', 'hk-mem-cols sp-card'); ul.setAttribute('aria-label', T('Erkannte Spalten'));
+      var g = HK.sp.group(T('Spalten in „{db}“', { db: d.db.title || T('Unbenannt') })); g.box.replaceChild(ul, g.card); box.appendChild(g.box);
       var cols = d.columns || {};
       COLS.forEach(function (c) {
         var ci = cols[c[0]] || { name: c[0], found: false, ok: false };
-        var li = el('li', 'hk-mem-col ' + (ci.ok ? 'ok' : ci.found ? 'miss wrong' : 'miss')); li.dataset.f = c[0];
-        var mk = el('span', 'hk-mem-mk', ci.ok ? '✓' : ci.found ? '!' : '–'); mk.setAttribute('aria-hidden', 'true'); li.appendChild(mk);
-        var nm = el('span', 'hk-mem-cn', ci.name); li.appendChild(nm);
-        var st = ci.ok ? T('gefunden') : ci.found ? T('falscher Typ – erwartet: {type}', { type: TYPE[WANT[c[0]]] || WANT[c[0]] }) : T('fehlt');
-        li.appendChild(el('span', 'hk-mem-cs', st));
+        var li = el('li', 'sp-row hk-mem-col ' + (ci.ok ? 'ok' : ci.found ? 'miss wrong' : 'miss')); li.dataset.f = c[0];
+        var l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n'); n.appendChild(el('span', 'hk-mem-cn', ci.name)); l.appendChild(n);
         var ib = info([c[1]], T('Wozu „{name}“?', { name: ci.name }));
-        li.appendChild(ib.btn); li.appendChild(ib.box);
+        var dd = el('div', 'sp-row-d'); dd.appendChild(ib.btn); l.appendChild(dd); li.appendChild(l);
+        var st = ci.ok ? T('gefunden') : ci.found ? T('falscher Typ – erwartet: {type}', { type: TYPE[WANT[c[0]]] || WANT[c[0]] }) : T('fehlt');
+        var rc = el('div', 'sp-row-c'); rc.appendChild(el('span', 'sp-tag hk-mem-cs sp-tag-' + (ci.ok ? 'ok' : ci.found ? 'warn' : 'off'), st)); li.appendChild(rc);
+        li.appendChild(ib.box);
         ul.appendChild(li);
       });
-      box.appendChild(ul);
+      var f = el('li', 'sp-card-f');
       if ((d.missing_required || []).length) {
-        var w = el('p', 'hk-hint hk-mem-warn', T('Ohne Text-Spalte „{name}“ kann dein Assistent keine neuen Erinnerungen anlegen. Finden geht trotzdem – dann nur über den Titel.', { name: (cols.inhalt && cols.inhalt.name) || 'Inhalt' }));
-        w.setAttribute('role', 'note'); box.appendChild(w);
+        var w = el('p', 'hk-hint hk-mem-warn sp-card-fh', T('Ohne Text-Spalte „{name}“ kann dein Assistent keine neuen Erinnerungen anlegen. Finden geht trotzdem – dann nur über den Titel.', { name: (cols.inhalt && cols.inhalt.name) || 'Inhalt' }));
+        w.setAttribute('role', 'note'); f.appendChild(w);
       } else {
-        box.appendChild(el('p', 'hk-hint', T('Fehlende Spalten sind kein Fehler – sie zählen dann einfach nicht mit. Saga ergänzt sie in einer vorhandenen Datenbank nicht.')));
+        f.appendChild(el('p', 'hk-hint sp-card-fh', T('Fehlende Spalten sind kein Fehler – sie zählen dann einfach nicht mit. Saga ergänzt sie in einer vorhandenen Datenbank nicht.')));
       }
+      ul.appendChild(f);
     }
 
     // 2626: Pflichtfelder fuer remember (ab Werk keine). Ohne passende Spalte nicht waehlbar - ein schon gesetztes bleibt
@@ -264,19 +269,18 @@
     function required() {
       var all = d.requirable || ['projekt', 'art', 'schlagworte', 'wichtigkeit', 'valenz', 'erregung'];
       var cur = d.required || [], cols = d.columns || {};
-      box.appendChild(el('h4', null, T('Pflichtfelder')));
-      var p = el('p', 'hk-hint hk-mem-req-intro');
+      var p = el('p', 'hk-hint sp-sub hk-mem-req-intro');
       p.appendChild(document.createTextNode(T('Fehlt eines der gewählten Felder, legt dein Assistent die Erinnerung nicht an, sondern bekommt die fehlenden Felder und die gültigen Werte genannt – und kann es gleich richtig machen. Ab Werk ist nichts Pflicht.') + ' '));
       var ri = info([T('Gilt für das Werkzeug remember (MCP und /api/v1/memory). Ein Feld ohne passende Spalte in der Datenbank wird nicht verlangt.')], T('Wann gilt das?'));
-      p.appendChild(ri.btn); box.appendChild(p); box.appendChild(ri.box);
-      var fs = el('fieldset', 'hk-mem-req'); fs.id = 'hk-mem-req';
-      fs.appendChild(el('legend', null, T('Pflicht beim Anlegen')));
+      p.appendChild(ri.btn);
+      var g = HK.sp.group(T('Pflichtfelder')); g.box.insertBefore(p, g.card); g.box.insertBefore(ri.box, g.card); box.appendChild(g.box);
+      var fs = el('fieldset', 'hk-mem-req sp-card'); fs.id = 'hk-mem-req'; g.box.replaceChild(fs, g.card);
+      fs.appendChild(el('legend', 'sp-card-sh', T('Pflicht beim Anlegen')));
       all.forEach(function (f) {
         var ci = cols[f] || { name: f, ok: false }, on = cur.indexOf(f) >= 0;
-        var l = el('label', 'hk-check hk-mem-req-f'), cb = el('input'); cb.type = 'checkbox'; cb.id = 'hk-mem-req-' + f; cb.value = f;
-        cb.checked = on; cb.disabled = !ci.ok && !on; l.dataset.f = f;
-        l.appendChild(cb); l.appendChild(document.createTextNode(' ' + (ci.name || f)));
-        if (!ci.ok) l.appendChild(el('span', 'hk-mem-cs', ' ' + (on ? T('Spalte fehlt – wird nicht verlangt') : T('Spalte fehlt'))));
+        var cb = HK.sp.sw(on); cb.id = 'hk-mem-req-' + f; cb.value = f; cb.disabled = !ci.ok && !on;
+        var tag = !ci.ok ? el('span', 'sp-tag sp-tag-off hk-mem-cs', on ? T('Spalte fehlt – wird nicht verlangt') : T('Spalte fehlt')) : null;
+        var l = lrow(ci.name || f, null, [tag, cb], cb.id, 'hk-check hk-mem-req-f'); l.dataset.f = f;
         cb.addEventListener('change', function () {
           var next = all.filter(function (x) { return x === f ? cb.checked : cur.indexOf(x) >= 0; });
           cb.disabled = true;
@@ -284,7 +288,6 @@
         });
         fs.appendChild(l);
       });
-      box.appendChild(fs);
     }
 
     // Stand: "n von m Erinnerungen vorbereitet" bzw. Rueckfall ohne Embeddings. Die Teile, die sich beim Nachfragen
@@ -293,28 +296,28 @@
     function state() {
       var s = d.status || {};
       ui = { source: s.source };
-      box.appendChild(el('h4', null, T('Stand')));
+      var card = grp(T('Stand'));
       var p = el('p', 'hk-mem-state'); p.id = 'hk-mem-state';
       ui.text = document.createTextNode('');
       p.appendChild(ui.text);
+      var row = el('div', 'sp-row hk-mem-staterow'), l = el('div', 'sp-row-l'), nm = el('div', 'sp-row-n'); nm.appendChild(p); l.appendChild(nm); row.appendChild(l); card.appendChild(row);
       if (s.source === 'trigramm') {
-        box.appendChild(p);
-        var fb = el('p', 'hk-hint hk-mem-fallback');
+        var fb = el('p', 'hk-hint hk-mem-fallback sp-row-d');
         fb.appendChild(document.createTextNode(T('Auf diesem Server ist die Suche nach Bedeutung nicht eingerichtet. Saga sucht deshalb nach ähnlichen Wörtern – das findet weniger, funktioniert aber.') + ' '));
         var fi = info([T('Der Admin kann unter Admin › KI-Assistent › Embeddings einen Embedding-Dienst eintragen (z. B. Ollama im eigenen Netz). Danach bereitet Saga deine Erinnerungen von selbst vor.')], T('Was fehlt?'));
-        fb.appendChild(fi.btn); box.appendChild(fb); box.appendChild(fi.box);
+        fb.appendChild(fi.btn); l.appendChild(fb); row.appendChild(fi.box);
         updateState();
         return;
       }
       var si = info([T('Vorbereitet heißt: Saga hat für die Erinnerung ein Embedding berechnet (Modell: {model}) und findet sie nach Bedeutung. Neue und geänderte Erinnerungen bereitet Saga nach ein paar Sekunden von selbst vor.', { model: s.model || '?' })], T('Was heißt vorbereitet?'));
-      p.appendChild(si.btn); box.appendChild(p); box.appendChild(si.box);
-      ui.run = el('p', 'hk-hint hk-mem-run', T('Wird gerade vorbereitet …'));
-      ui.warn = el('p', 'hk-hint hk-mem-warn', T('Der Dienst für die Suche nach Bedeutung ist gerade nicht erreichbar. Saga sucht solange nach ähnlichen Wörtern.'));
-      ui.pend = el('p', 'hk-hint hk-mem-pend', T('Noch nicht alle Erinnerungen sind vorbereitet. Ist der Dienst gerade nicht erreichbar, sucht Saga solange nach ähnlichen Wörtern.'));
-      box.appendChild(ui.run); box.appendChild(ui.warn); box.appendChild(ui.pend);
-      var act = el('div', 'hk-actions'), go = el('button', 'btn', T('Jetzt vorbereiten')); go.type = 'button'; go.id = 'hk-mem-embed';
+      p.appendChild(si.btn);
+      ui.run = el('p', 'hk-hint hk-mem-run sp-row-d', T('Wird gerade vorbereitet …'));
+      ui.warn = el('p', 'hk-hint hk-mem-warn sp-row-d', T('Der Dienst für die Suche nach Bedeutung ist gerade nicht erreichbar. Saga sucht solange nach ähnlichen Wörtern.'));
+      ui.pend = el('p', 'hk-hint hk-mem-pend sp-row-d', T('Noch nicht alle Erinnerungen sind vorbereitet. Ist der Dienst gerade nicht erreichbar, sucht Saga solange nach ähnlichen Wörtern.'));
+      l.appendChild(ui.run); l.appendChild(ui.warn); l.appendChild(ui.pend);
+      var act = el('div', 'sp-row-c hk-actions'), go = el('button', 'btn', T('Jetzt vorbereiten')); go.type = 'button'; go.id = 'hk-mem-embed';
       ui.go = go;
-      act.appendChild(go); box.appendChild(act);
+      act.appendChild(go); row.appendChild(act); row.appendChild(si.box);
       go.addEventListener('click', function () {
         go.disabled = true; embedWait = true;
         status(msg, T('Wird vorbereitet …'));
@@ -334,11 +337,11 @@
     // 2601: Nickerchen - Schnappschuesse (Option in der Spalte "Art"), die der Assistent vor einer Pause ablegt
     function nap() {
       var sn = d.snapshot; if (!sn) return;
-      box.appendChild(el('h4', null, T('Nickerchen')));
-      var p = el('p', 'hk-hint hk-mem-nap-intro');
+      var p = el('p', 'hk-hint sp-sub hk-mem-nap-intro');
       p.appendChild(document.createTextNode(T('Vor einer Pause kann dein Assistent einen Schnappschuss ablegen – Stimmung, offene Fäden, letzter Gedanke – und beim nächsten Start daran anknüpfen.') + ' '));
       var ni = info([T('Dein Assistent ruft dafür das Werkzeug nap auf; beim Aufwachen (wake) bekommt er den neuesten Schnappschuss und was sich seitdem geändert hat. Schnappschüsse bleiben alle erhalten, tauchen aber nie als Erinnerung auf.')], T('Wie funktioniert das Nickerchen?'));
-      p.appendChild(ni.btn); box.appendChild(p); box.appendChild(ni.box);
+      p.appendChild(ni.btn);
+      var g = HK.sp.group(T('Nickerchen')); g.box.insertBefore(p, g.card); g.box.insertBefore(ni.box, g.card); box.appendChild(g.box);
       var st = el('p', 'hk-mem-state hk-mem-nap'); st.id = 'hk-mem-nap';
       var cols = d.columns || {}, art = cols.art || {};
       if (!sn.found) {
@@ -350,24 +353,25 @@
       } else {
         st.textContent = T('{n} {n:Schnappschuss|Schnappschüsse}', { n: sn.count }) + (sn.latest ? ' · ' + T('zuletzt {when}', { when: when(sn.latest) }) : '');
       }
-      box.appendChild(st);
+      g.card.appendChild(HK.sp.row(st, null, null, { cls: 'hk-mem-naprow' }));
     }
     // 2603: Schattenmodus (Probelauf) - misst nur, aendert keine Antwort. Stand/Aufbau aendert updateShadow() (ohne Neuaufbau).
     function shadow() {
       var sh = d.shadow; us = {}; if (!sh) return;
-      box.appendChild(el('h4', null, T('Schattenmodus (Probelauf)')));
-      var l = el('label', 'hk-avset-row'), sw = el('input', 'hk-switch'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch');
-      sw.id = 'hk-mem-shadow'; sw.checked = !!sh.on; l.htmlFor = sw.id;
-      l.appendChild(el('span', null, T('Schattenmodus'))); l.appendChild(sw); box.appendChild(l);
-      var p = el('p', 'hk-hint hk-mem-shadow-txt');
+      var p = el('p', 'hk-hint sp-sub hk-mem-shadow-txt');
       p.appendChild(document.createTextNode(T('Saga probiert im Hintergrund aus, ob verknüpfte Erinnerungen deinem Assistenten helfen würden. Antworten ändern sich nicht; gespeichert werden 30 Tage lang nur Zahlen und Stichworte, nie die Fragen.') + ' '));
       var si = info([T('Saga verknüpft ähnliche und oft gemeinsam gebrauchte Erinnerungen und merkt sich bei jedem Abruf, was zusätzlich aufgetaucht wäre. Meldet dein Assistent mit recall_used, was geholfen hat, werden diese Verknüpfungen stärker. Die Auswertung holt er mit shadow_report.'),
                      T('Erinnerungen mit „{name}“ werden nie verknüpft. Ausschalten behält Verknüpfungen und Spuren; Spuren verfallen nach 30 Tagen.', { name: ((d.columns || {}).sensibel || {}).name || 'Sensibel' })], T('Was misst der Schattenmodus?'));
-      p.appendChild(si.btn); box.appendChild(p); box.appendChild(si.box);
-      us.state = el('p', 'hk-mem-state hk-mem-shadow-state'); us.state.id = 'hk-mem-shadow-state'; box.appendChild(us.state);
-      us.run = el('p', 'hk-hint hk-mem-shadow-run', T('Wird aufgebaut …')); box.appendChild(us.run);
-      var act = el('div', 'hk-actions'), fg = el('button', 'btn', T('Spuren löschen')); fg.type = 'button'; fg.id = 'hk-mem-forget';
-      act.appendChild(fg); box.appendChild(act); us.act = act; us.go = fg;
+      p.appendChild(si.btn);
+      var g = HK.sp.group(T('Schattenmodus (Probelauf)')); g.box.insertBefore(p, g.card); g.box.insertBefore(si.box, g.card); box.appendChild(g.box);
+      var sw = HK.sp.sw(!!sh.on); sw.id = 'hk-mem-shadow';
+      us.state = el('span', 'hk-mem-state hk-mem-shadow-state'); us.state.id = 'hk-mem-shadow-state';
+      us.run = el('span', 'hk-mem-shadow-run', T('Wird aufgebaut …'));
+      var dd = el('span'); dd.appendChild(us.state); dd.appendChild(us.run);
+      g.card.appendChild(lrow(T('Schattenmodus'), dd, sw, sw.id, 'hk-mem-shadowrow'));
+      var fg = el('button', 'btn btn-danger', T('Spuren löschen')); fg.type = 'button'; fg.id = 'hk-mem-forget';
+      var act = HK.sp.row(T('Spuren löschen'), null, fg, { cls: 'hk-actions hk-mem-forgetrow' });
+      g.card.appendChild(act); us.act = act; us.go = fg;
       sw.addEventListener('change', function () {
         var on = sw.checked; sw.disabled = true;
         put({ shadow: on }, on ? T('✓ Schattenmodus an – Saga baut die Verknüpfungen auf.') : T('✓ Schattenmodus aus – Verknüpfungen und Spuren bleiben.'), sw.id);

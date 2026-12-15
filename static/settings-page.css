@@ -375,3 +375,32 @@
 .sp-card .sp-row-d.hk-hint,.sp-card p.sp-row-d{margin:0}
 .sp-card .sp-row-x.hk-hint{margin:0}
 
+/* Gedaechtnis: "Mehr dazu" statt ⓘ (Trefferflaeche mind. 30 px, am Touchgeraet 44 px, ohne die Zeile aufzublaehen) */
+.sp-page .hk-mem-ib.sp-link{display:inline-flex;align-items:center;min-width:0;min-height:30px;margin:-5px 0;padding:0;border-radius:2px;background:none;vertical-align:baseline}
+@media (pointer:coarse){.sp-page .hk-mem-ib.sp-link{min-height:44px;margin:-12px 0}}
+.sp-page .hk-mem-ibox{margin:.3rem 0 .5rem;padding:0;border:0;background:none;color:var(--muted);font-size:var(--fs-sm);line-height:1.5}
+.sp-page .hk-mem-ibox p{margin:.2rem 0}
+.sp-page .sp-group>.hk-mem-ibox{margin:-.3rem 0 .6rem}
+/* Spalten: zwei Spalten wie bisher (kompakt), Trennlinie oben je Zeile als Schatten - faellt bei der ersten auf den Kartenrand */
+.sp-card.hk-mem-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));list-style:none;margin:0;padding:0}
+.sp-card .sp-row.hk-mem-col{min-width:0;padding:9px 18px;border-top:0;border-bottom:0;border-radius:0;box-shadow:0 -1px 0 var(--border)}
+.sp-card .hk-mem-col .sp-row-l{flex:1 1 0;display:flex;align-items:baseline;flex-wrap:wrap;gap:.1rem .7rem}
+.sp-card.hk-mem-cols>.sp-card-f{grid-column:1/-1}
+@media (max-width:760px){.sp-card .hk-mem-col>.sp-row-c{flex:none;margin-left:auto}}   /* Etikett bleibt rechts neben dem Namen */
+.sp-card .hk-mem-col .hk-mem-ibox{flex:1 1 100%;margin:0}
+.sp-card .hk-mem-cn{font-weight:500}
+.sp-card .sp-tag.hk-mem-cs{flex:none;font-size:var(--fs-xs)}
+.sp-card .hk-mem-col.ok .sp-tag.hk-mem-cs{color:var(--ok)}
+.sp-card .hk-mem-col.wrong .sp-tag.hk-mem-cs{color:var(--warn)}
+.sp-card .sp-card-f .hk-hint{margin:0}
+.sp-card.hk-mem-req{display:block;min-width:0;margin:0;padding:0}
+.sp-card.hk-mem-req>legend{float:left;width:100%;box-sizing:border-box;margin:0;padding:10px 18px;border-top:0;border-radius:var(--r-md) var(--r-md) 0 0;font-size:var(--fs-sm)}
+.sp-card.hk-mem-req>legend+*{clear:both;border-top:1px solid var(--border)}
+.sp-card .hk-mem-req-f{display:flex}
+.sp-card .hk-mem-state{margin:0;font-size:var(--fs-base)}
+.sp-card .hk-mem-corec{display:flex;flex-direction:column;gap:.4rem;width:100%}
+.sp-card .hk-mem-corec .hk-hint{margin:0}
+.sp-card .hk-mem-corec .hk-hint:empty{display:none}
+.sp-card .hk-mem-shadow-state+.hk-mem-shadow-run:not([hidden])::before{content:" · "}
+.sp-card .hk-mem-staterow .sp-row-c{flex:none}
+
