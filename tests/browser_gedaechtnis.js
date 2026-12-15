@@ -348,7 +348,7 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   // --- 9. Einstellungen > API: Token-Bereich "memory" heisst "Gedaechtnis" ------------------------------------------------
   await openSet(p, 'api');
   const sc = await until(() => p.evaluate(() => { const pane = document.getElementById('hk-pane-api'); if (!pane) return null;
-    const ls = [...pane.querySelectorAll('label, .api-sw .sp-row-n')].map((l) => l.textContent.trim()); return ls.length ? ls : null; }), 6000);
+    const ls = [...pane.querySelectorAll('label, .api-sw .es-row-n')].map((l) => l.textContent.trim()); return ls.length ? ls : null; }), 6000);
   ok('API-Token: Bereich „memory“ beschriftet als „Gedächtnis“', sc && sc.indexOf('Gedächtnis') >= 0 && sc.indexOf('memory') < 0, sc);
 
   // --- 10. Stufe 3: Sensibel, Nickerchen, Schattenmodus (2601/2603) --------------------------------------------------------
@@ -470,10 +470,10 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
     const st = (n) => [...document.querySelectorAll('#hk-pane-memory ' + n)];
     const f = document.getElementById('hk-mem-fresh');
     return { btn: !!document.getElementById('hk-mem-setup'), dis: (document.getElementById('hk-mem-setup') || {}).disabled,
-      card: !!document.querySelector('#hk-pane-memory .sp-card.hk-mem-setup'), fresh: !!f, rows: f ? f.querySelectorAll('.sp-row').length : 0,
-      ftxt: f ? f.textContent : '', openApi: !!document.getElementById('hk-mem-open-api'), tag: f ? (f.querySelector('.sp-tag') || {}).textContent : null,
+      card: !!document.querySelector('#hk-pane-memory .es-card.hk-mem-setup'), fresh: !!f, rows: f ? f.querySelectorAll('.es-row').length : 0,
+      ftxt: f ? f.textContent : '', openApi: !!document.getElementById('hk-mem-open-api'), tag: f ? (f.querySelector('.es-tag') || {}).textContent : null,
       dbSel: !!document.getElementById('hk-mem-db'), sw: (document.getElementById('hk-mem-on') || {}).checked,
-      inl: document.querySelectorAll('#hk-pane-memory [style]').length, hint: f ? !!f.querySelector('.sp-card-f') : false, n: st('.sp-card').length };
+      inl: document.querySelectorAll('#hk-pane-memory [style]').length, hint: f ? !!f.querySelector('.es-card-f') : false, n: st('.es-card').length };
   });
   await unbind();
   const posts = [];
@@ -481,7 +481,7 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   await openSet(p, 'memory');
   await until(() => p.evaluate(() => !!document.getElementById('hk-mem-setup')), 8000);
   const e0 = await setupInfo(p);
-  ok('Einrichten (3722): ungebunden zeigt die Karte mit Knopf „Gedächtnis einrichten“ (Bausteine .sp-card, kein Inline-Style)',
+  ok('Einrichten (3722): ungebunden zeigt die Karte mit Knopf „Gedächtnis einrichten“ (Bausteine .es-card, kein Inline-Style)',
      e0.btn && e0.card && !e0.fresh && e0.inl === 0 && await p.evaluate(() => document.getElementById('hk-mem-setup').textContent === 'Gedächtnis einrichten'), e0);
   await shot(p, 'einrichten-vorher-hell', { el: '#hk-pane-memory' });
   // zweiter Tab mit demselben Stand (Knopf noch da): Klick erst, wenn der erste eingerichtet hat -> 409 -> zeigt den gebundenen Stand

@@ -109,7 +109,7 @@ def karte_von(pg, name):
 def reiter(pg, name):
     pg.locator(".rds-tab", has_text=re.compile("^" + re.escape(name) + "$")).click()
     pg.wait_for_function("""() => { const p = document.querySelector('.rds-panel-tab:not([hidden])');
-        return !!p && !!p.querySelector('.sp-card') && !p.textContent.includes('Lädt'); }""", timeout=15000)
+        return !!p && !!p.querySelector('.es-card') && !p.textContent.includes('Lädt'); }""", timeout=15000)
     return pg.locator(".rds-panel-tab:not([hidden])")
 
 
@@ -247,23 +247,23 @@ def szene_blocke(pg):
     fb.locator("h4").first.wait_for(timeout=10000)
     ft = fb.inner_text()
     ok("Freigaben: Echo-Texte, kein 'Display'", "Der Echo" in ft and "Display" not in ft, ft[:300])
-    ha = fb.locator(".sp-card", has=pg.locator("h4", has_text=re.compile("^Zuhause$")))
+    ha = fb.locator(".es-card", has=pg.locator("h4", has_text=re.compile("^Zuhause$")))
     htx = ha.inner_text()
     ok("Home Assistant: keine Anzeigen, kein 'Display'", "Display" not in htx and "Anzeigen" not in htx, htx[:300])
     # Reiter Assistent & Sprache: Stimme und Spracherkennung
     asb = reiter(pg, "Assistent & Sprache")
     sel = pg.locator(f"#hk-rd-{did}-st-an")
     sel.wait_for(timeout=10000)
-    st = asb.locator(".sp-card", has=pg.locator("h4", has_text=re.compile("^Stimme$")))
+    st = asb.locator(".es-card", has=pg.locator("h4", has_text=re.compile("^Stimme$")))
     t = st.inner_text()
     ok(f"Stimme: Geraete-Auswahl ausgegraut mit Begruendung, kein 'lokale Stimme' ({t[:100]!r})", sel.is_disabled()
        and "immer mit der ElevenLabs-Stimme deines Kontos" in t and "lokale Stimme" not in t, t)
     hs = pg.locator(f"#hk-rd-{did}-hoeren")
-    ho = asb.locator(".sp-card", has=hs)
+    ho = asb.locator(".es-card", has=hs)
     ht = ho.inner_text()
     ok(f"Spracherkennung: Schalter an und gesperrt, Echo-Text statt 'Tablet' ({ht[:90]!r})", hs.is_checked() and hs.is_disabled()
        and "Tablet" not in ht and "versteht ein Echo nichts" in ht, ht)
-    at = asb.locator(".sp-card", has=pg.locator("h4", has_text=re.compile("^Assistent$"))).inner_text() + ht
+    at = asb.locator(".es-card", has=pg.locator("h4", has_text=re.compile("^Assistent$"))).inner_text() + ht
     ok("Assistent: Echo-Text beim Leiserstellen, kein 'Display', kein 'Tablet'", "Hört der Echo zu" in at and "Display" not in at and "Tablet" not in at, at[-400:])
     nb = reiter(pg, "Name & Raum")
     ok("Name und Raum: 'Geraeten' statt 'Displays'", "mehreren Geräten" in nb.inner_text() and "Displays" not in nb.inner_text(), nb.inner_text())

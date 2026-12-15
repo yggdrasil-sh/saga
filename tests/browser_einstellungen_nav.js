@@ -66,13 +66,13 @@ const KI = E.KI || '';
   const zero = await p.evaluate(() => [...document.querySelectorAll('.hk-dialog-set .hk-setnav-i')].filter(x => !x.getClientRects().length || x.getBoundingClientRect().height < 1).map(x => x.dataset.k));
   ok(!zero.length, '2502: kein Eintrag der Navigation mit 0 px (versteckt)', zero);
   const frame = await p.evaluate(() => {
-    const d = document.querySelector('.hk-dialog-set'), r = d.getBoundingClientRect(), top = d.querySelector('.sp-top');
-    const sec = document.getElementById('hk-pane-account').getBoundingClientRect(), toc = document.querySelector('.sp-toc');
+    const d = document.querySelector('.hk-dialog-set'), r = d.getBoundingClientRect(), top = d.querySelector('.es-top');
+    const sec = document.getElementById('hk-pane-account').getBoundingClientRect(), toc = document.querySelector('.es-toc');
     const tr = toc && !toc.hidden ? toc.getBoundingClientRect() : null;
-    return { full: Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2, home: (top.querySelector('.sp-home') || {}).textContent,
-      title: (top.querySelector('h2') || {}).textContent, search: !!top.querySelector('input#sp-q[role="combobox"]'), w: Math.round(sec.width),
-      toc: tr && tr.left >= sec.right, tocH: toc && (toc.querySelector('.sp-toc-h') || {}).textContent,
-      role: document.querySelector('.hk-modal.sp-modal').getAttribute('role'), url: location.search };
+    return { full: Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2, home: (top.querySelector('.es-home') || {}).textContent,
+      title: (top.querySelector('h2') || {}).textContent, search: !!top.querySelector('input#es-q[role="combobox"]'), w: Math.round(sec.width),
+      toc: tr && tr.left >= sec.right, tocH: toc && (toc.querySelector('.es-toc-h') || {}).textContent,
+      role: document.querySelector('.hk-modal.es-modal').getAttribute('role'), url: location.search };
   });
   ok(frame.full && frame.role === 'dialog', '3680: ganze Seite über der App (Fenstergröße)', frame);
   ok(frame.home === 'Zurück zu Saga' && frame.title === 'Einstellungen' && frame.search, '3680: obere Leiste mit „Zurück zu Saga“, Titel und Suchfeld', frame);
@@ -160,24 +160,24 @@ const KI = E.KI || '';
   if (SHOTS) { await p.evaluate(() => HK.theme.set('dark')); await p.mouse.move(700, 880); await p.waitForTimeout(600); await shot('3680-dienste-dunkel'); }
   for (const m of MEMBERS.services) ok(await p.locator('#hk-pane-' + m).isVisible(), '#hk-pane-' + m + ' sichtbar auf Verbundene Dienste');
   // Sprungmarken: Sammelseite -> Abschnitte, #hk-tab-<abschnitt> springt
-  const toc = await p.evaluate(() => { const t = document.querySelector('.sp-toc'); return t && { hidden: t.hidden, ids: [...t.querySelectorAll('a')].map(a => a.id), txt: [...t.querySelectorAll('a')].map(a => a.textContent), label: t.getAttribute('aria-label') }; });
+  const toc = await p.evaluate(() => { const t = document.querySelector('.es-toc'); return t && { hidden: t.hidden, ids: [...t.querySelectorAll('a')].map(a => a.id), txt: [...t.querySelectorAll('a')].map(a => a.textContent), label: t.getAttribute('aria-label') }; });
   ok(toc && !toc.hidden && toc.ids.slice(0, 3).join() === 'hk-tab-immich,hk-tab-bookorbit,hk-tab-nextcloud' && toc.txt.join() === 'Immich,BookOrbit,Nextcloud,Zugriff von außen' && toc.label === 'Auf dieser Seite', '3680: „Auf dieser Seite“ der Sammelseite: Immich, BookOrbit, Nextcloud, Zugriff von außen', toc);
   await p.click('#hk-tab-nextcloud'); await p.waitForTimeout(500);
-  const tj = await p.evaluate(() => ({ cur: (document.querySelector('.sp-toc [aria-current]') || {}).id, f: document.activeElement && document.activeElement.id }));
+  const tj = await p.evaluate(() => ({ cur: (document.querySelector('.es-toc [aria-current]') || {}).id, f: document.activeElement && document.activeElement.id }));
   ok(await inView('hk-pane-h-nextcloud') && tj.cur === 'hk-tab-nextcloud', '3680: #hk-tab-nextcloud springt zum Abschnitt, Marke aktiv', tj);
   // Bausteine auf "Verbundene Dienste": Karte mit Symbol, Name und Etikett (Wort + Farbe)
   const svc = await p.evaluate(() => ['immich', 'bookorbit', 'nextcloud'].map(k => {
-    const s = document.getElementById('hk-pane-' + k), t = s && s.querySelector('.sp-card-h .sp-tag');
-    return { k, card: !!s && s.classList.contains('sp-card'), ic: !!(s && s.querySelector('.sp-card-h .sp-svc-ic svg')), tag: t && t.textContent, cls: t && t.className };
+    const s = document.getElementById('hk-pane-' + k), t = s && s.querySelector('.es-card-h .es-tag');
+    return { k, card: !!s && s.classList.contains('es-card'), ic: !!(s && s.querySelector('.es-card-h .es-svc-ic svg')), tag: t && t.textContent, cls: t && t.className };
   }));
-  ok(svc.every(x => x.card && x.ic && x.tag && /sp-tag-(ok|warn|off|bad)/.test(x.cls)), '3680: Dienste als Karte mit Symbol und Etikett', svc);
-  ok(svc.filter(x => x.k !== 'nextcloud').every(x => x.tag === 'Nicht verbunden' && /sp-tag-off/.test(x.cls)), '3680: ohne Verbindung Etikett „Nicht verbunden“ (grau)', svc);
+  ok(svc.every(x => x.card && x.ic && x.tag && /es-tag-(ok|warn|off|bad)/.test(x.cls)), '3680: Dienste als Karte mit Symbol und Etikett', svc);
+  ok(svc.filter(x => x.k !== 'nextcloud').every(x => x.tag === 'Nicht verbunden' && /es-tag-off/.test(x.cls)), '3680: ohne Verbindung Etikett „Nicht verbunden“ (grau)', svc);
   // Einzelseite: Sprungmarken aus den Zwischenueberschriften; ohne Abschnitte ausgeblendet
   await p.click('#hk-tab-account'); await p.waitForTimeout(800);
-  const tocA = await p.evaluate(() => { const t = document.querySelector('.sp-toc'); return { hidden: t.hidden, txt: [...t.querySelectorAll('a')].map(a => a.textContent) }; });
+  const tocA = await p.evaluate(() => { const t = document.querySelector('.es-toc'); return { hidden: t.hidden, txt: [...t.querySelectorAll('a')].map(a => a.textContent) }; });
   ok(!tocA.hidden && tocA.txt.indexOf('Profilbild') >= 0 && tocA.txt.indexOf('Name & Kontakt') >= 0, '3680/3681: Profil: Sprungmarken Profilbild, Name & Kontakt', tocA);
   await p.click('#hk-tab-pages'); await p.waitForTimeout(600);
-  ok(await p.evaluate(() => document.querySelector('.sp-toc').hidden), '3680: Seite ohne Abschnitte: „Auf dieser Seite“ ausgeblendet');
+  ok(await p.evaluate(() => document.querySelector('.es-toc').hidden), '3680: Seite ohne Abschnitte: „Auf dieser Seite“ ausgeblendet');
   await p.keyboard.press('Escape'); await closed();
 
   // --- Zurueck/Vor/Neuladen im Browser --------------------------------------------------------------------------------
@@ -189,7 +189,7 @@ const KI = E.KI || '';
   ok(!(await p.$('.hk-dialog-set')) && /\/dashboard$/.test(p.url()), '3680: Zurück im Browser schließt die Einstellungen', p.url());
   await p.goForward(); await p.waitForTimeout(600);
   s = await state(); ok(s && s.cur.join() === 'calendar', '3680: Vor im Browser öffnet sie wieder', s);
-  await p.click('.sp-home'); await closed();
+  await p.click('.es-home'); await closed();
   ok(!(await p.$('.hk-dialog-set')) && /\/dashboard$/.test(p.url()), '3680: „Zurück zu Saga“ schließt', p.url());
   // Pruefer: der Eintrag vor der Seite traegt nach dem Neuladen keinen alten Stand - ein spaeteres Zurueck oeffnet sie nicht
   await p.evaluate(() => { location.hash = 'nach-neuladen'; }); await p.waitForTimeout(300);
@@ -218,20 +218,20 @@ const KI = E.KI || '';
 
   // --- Suche und Kuerzel "/" --------------------------------------------------------------------------------------------
   await p.focus('#hk-tab-account'); await p.keyboard.press('/'); await p.waitForTimeout(100);
-  ok(await p.evaluate(() => document.activeElement && document.activeElement.id) === 'sp-q', '3680: „/“ springt ins Suchfeld');
+  ok(await p.evaluate(() => document.activeElement && document.activeElement.id) === 'es-q', '3680: „/“ springt ins Suchfeld');
   await p.keyboard.type('immich'); await p.waitForTimeout(150);
-  let hits = await p.evaluate(() => ({ exp: document.getElementById('sp-q').getAttribute('aria-expanded'), list: [...document.querySelectorAll('#sp-hits [role=option]')].map(o => [o.querySelector('.sp-hit-t') && o.querySelector('.sp-hit-t').textContent, o.getAttribute('aria-selected')]), ad: document.getElementById('sp-q').getAttribute('aria-activedescendant') }));
-  ok(hits.exp === 'true' && hits.list.length && hits.list[0][0] === 'Immich' && hits.list[0][1] === 'true' && hits.ad === 'sp-hit-0', '3680: Suche „immich“: Treffer Immich zuerst, markiert', hits);
+  let hits = await p.evaluate(() => ({ exp: document.getElementById('es-q').getAttribute('aria-expanded'), list: [...document.querySelectorAll('#es-hits [role=option]')].map(o => [o.querySelector('.es-hit-t') && o.querySelector('.es-hit-t').textContent, o.getAttribute('aria-selected')]), ad: document.getElementById('es-q').getAttribute('aria-activedescendant') }));
+  ok(hits.exp === 'true' && hits.list.length && hits.list[0][0] === 'Immich' && hits.list[0][1] === 'true' && hits.ad === 'es-hit-0', '3680: Suche „immich“: Treffer Immich zuerst, markiert', hits);
   await p.keyboard.press('Enter'); await p.waitForTimeout(700);
   s = await state();
   ok(s.cur.join() === 'services' && await inView('hk-pane-h-immich') && s.focus === 'hk-pane-h-immich', '3680: Enter öffnet Verbundene Dienste bei Immich', s);
   await p.keyboard.press('/'); await p.keyboard.press('Control+a'); await p.keyboard.type('sprache'); await p.waitForTimeout(150);
-  hits = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit')].map(o => [o.querySelector('.sp-hit-t').textContent, o.querySelector('.sp-hit-c').textContent, o.getAttribute('aria-selected')]));
+  hits = await p.evaluate(() => [...document.querySelectorAll('#es-hits .es-hit')].map(o => [o.querySelector('.es-hit-t').textContent, o.querySelector('.es-hit-c').textContent, o.getAttribute('aria-selected')]));
   ok(hits.length >= 2 && hits.some(h => h[0] === 'Darstellung & Sprache') && hits.some(h => h[0] === 'Sprache' && /Darstellung & Sprache/.test(h[1])), '3680: Suche „sprache“: Bereich und Einstellung mit Ort', hits);
   await p.keyboard.press('ArrowDown');
-  const sel1 = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit')].findIndex(o => o.getAttribute('aria-selected') === 'true'));
+  const sel1 = await p.evaluate(() => [...document.querySelectorAll('#es-hits .es-hit')].findIndex(o => o.getAttribute('aria-selected') === 'true'));
   await p.keyboard.press('ArrowUp');
-  const sel0 = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit')].findIndex(o => o.getAttribute('aria-selected') === 'true'));
+  const sel0 = await p.evaluate(() => [...document.querySelectorAll('#es-hits .es-hit')].findIndex(o => o.getAttribute('aria-selected') === 'true'));
   ok(sel1 === 1 && sel0 === 0, '3680: Pfeile wählen den Treffer', { sel1, sel0 });
   const iSp = hits.findIndex(h => h[0] === 'Sprache');
   for (let i = 0; i < iSp; i++) await p.keyboard.press('ArrowDown');
@@ -240,11 +240,11 @@ const KI = E.KI || '';
   const fa = await p.evaluate(() => { const a = document.activeElement; return a && a.tagName + ':' + a.textContent; });
   ok(s.cur.join() === 'appearance' && fa === 'H4:Sprache', '3680: Treffer „Sprache“ öffnet Darstellung & Sprache, Fokus auf dem Abschnitt', { s, fa });
   await p.keyboard.press('/'); await p.keyboard.press('Control+a'); await p.keyboard.type('xyzzy'); await p.waitForTimeout(150);
-  ok(await p.evaluate(() => (document.querySelector('#sp-hits .sp-hit-none') || {}).textContent) === 'Nichts gefunden', '3680: ohne Treffer „Nichts gefunden“');
+  ok(await p.evaluate(() => (document.querySelector('#es-hits .es-hit-none') || {}).textContent) === 'Nichts gefunden', '3680: ohne Treffer „Nichts gefunden“');
   await p.keyboard.press('Escape');
-  const e1 = await p.evaluate(() => ({ open: !!document.querySelector('.hk-dialog-set'), list: document.getElementById('sp-hits').hidden, v: document.getElementById('sp-q').value }));
+  const e1 = await p.evaluate(() => ({ open: !!document.querySelector('.hk-dialog-set'), list: document.getElementById('es-hits').hidden, v: document.getElementById('es-q').value }));
   await p.keyboard.press('Escape');
-  const e2 = await p.evaluate(() => ({ open: !!document.querySelector('.hk-dialog-set'), v: document.getElementById('sp-q').value }));
+  const e2 = await p.evaluate(() => ({ open: !!document.querySelector('.hk-dialog-set'), v: document.getElementById('es-q').value }));
   ok(e1.open && e1.list && e1.v === 'xyzzy' && e2.open && e2.v === '', '3680: Esc schließt erst die Liste, dann leert es das Feld', { e1, e2 });
   // "/" in einem Eingabefeld bleibt ein Zeichen
   await p.click('#hk-tab-account'); await p.waitForTimeout(400);
@@ -252,37 +252,38 @@ const KI = E.KI || '';
   if (fld) {
     await fld.click(); await p.keyboard.press('End'); await p.keyboard.type('/');
     const v = await fld.inputValue();
-    ok(/\/$/.test(v) && await p.evaluate(() => document.activeElement.id) !== 'sp-q', '3680: „/“ im Eingabefeld bleibt ein Zeichen', v);
+    ok(/\/$/.test(v) && await p.evaluate(() => document.activeElement.id) !== 'es-q', '3680: „/“ im Eingabefeld bleibt ein Zeichen', v);
     await fld.press('Backspace');
   }
   await p.keyboard.press('Escape'); await closed();
   // ohne Einstellungen: "/" wie bisher (Suche der Seitenleiste), nicht die Einstellungen
   await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.keyboard.press('/'); await p.waitForTimeout(300);
-  ok(!(await p.$('.hk-dialog-set')) && await p.evaluate(() => (document.activeElement || {}).id) !== 'sp-q', '3680: außerhalb der Einstellungen bleibt „/“ die Seitensuche');
+  ok(!(await p.$('.hk-dialog-set')) && await p.evaluate(() => (document.activeElement || {}).id) !== 'es-q', '3680: außerhalb der Einstellungen bleibt „/“ die Seitensuche');
   await p.keyboard.press('Escape');
 
   // --- Bausteine: Farben nur aus den Tokens, keine Inline-Styles ------------------------------------------------------------
   await p.evaluate(() => window.HKSettings.open('services')); await p.waitForTimeout(600);
   const kit = await p.evaluate(() => {
-    const host = document.querySelector('.hk-set-main > .hk-dlg-body'), d = document.createElement('div'); d.className = 'sp-kit';
-    d.innerHTML = '<div class="sp-card"><div class="sp-row"><div class="sp-row-l"><div class="sp-row-n">N</div><div class="sp-row-d">D</div></div><button class="btn">x</button></div>'
-      + '<div class="sp-row"><div class="sp-row-l"><div class="sp-row-n">N2</div></div></div><div class="sp-card-f"><span class="sp-card-fh">H</span><button class="btn">y</button></div></div>'
-      + '<span class="sp-tag sp-tag-ok">a</span><span class="sp-tag sp-tag-warn">b</span><span class="sp-tag sp-tag-bad">c</span><span class="sp-tag sp-tag-off">d</span>'
-      + '<div class="sp-savebar"><span class="sp-savebar-t">U</span><button class="btn">V</button></div>';
+    const host = document.querySelector('.hk-set-main > .hk-dlg-body'), d = document.createElement('div'); d.className = 'es-kit';
+    d.innerHTML = '<div class="es-card"><div class="es-row"><div class="es-row-l"><div class="es-row-n">N</div><div class="es-row-d">D</div></div><button class="btn">x</button></div>'
+      + '<div class="es-row"><div class="es-row-l"><div class="es-row-n">N2</div></div></div><div class="es-card-f"><span class="es-card-fh">H</span><button class="btn">y</button></div></div>'
+      + '<span class="es-tag es-tag-ok">a</span><span class="es-tag es-tag-warn">b</span><span class="es-tag es-tag-bad">c</span><span class="es-tag es-tag-off">d</span>'
+      + '<div class="es-savebar"><span class="es-savebar-t">U</span><button class="btn">V</button></div>';
     host.appendChild(d);
     const tok = n => { const x = document.createElement('i'); x.style.color = 'var(' + n + ')'; d.appendChild(x); const c = getComputedStyle(x).color; x.remove(); return c; };
     const cs = s => getComputedStyle(d.querySelector(s));
-    const r = { card: cs('.sp-card').backgroundColor === tok('--card'), border: cs('.sp-card').borderTopColor === tok('--border'),
-      row: cs('.sp-row').display === 'flex' && cs('.sp-row + .sp-row').borderTopStyle === 'solid', d: cs('.sp-row-d').color === tok('--muted'),
-      foot: cs('.sp-card-f').display === 'flex' && cs('.sp-card-f').borderTopStyle === 'solid', ok: cs('.sp-tag-ok').color === tok('--ok'),
-      warn: cs('.sp-tag-warn').color === tok('--warn'), bad: cs('.sp-tag-bad').color === tok('--tc-red'), off: cs('.sp-tag-off').color === tok('--muted'),
-      bar: cs('.sp-savebar').position === 'sticky' && cs('.sp-savebar').borderTopColor === tok('--accent') };
+    const r = { card: cs('.es-card').backgroundColor === tok('--card'), border: cs('.es-card').borderTopColor === tok('--border'),
+      row: cs('.es-row').display === 'flex' && cs('.es-row + .es-row').borderTopStyle === 'solid', d: cs('.es-row-d').color === tok('--muted'),
+      foot: cs('.es-card-f').display === 'flex' && cs('.es-card-f').borderTopStyle === 'solid', ok: cs('.es-tag-ok').color === tok('--ok'),
+      warn: cs('.es-tag-warn').color === tok('--warn'), bad: cs('.es-tag-bad').color === tok('--tc-red'), off: cs('.es-tag-off').color === tok('--muted'),
+      bar: cs('.es-savebar').position === 'sticky' && cs('.es-savebar').borderTopColor === tok('--accent') };
     d.remove();
-    r.inline = [...document.querySelectorAll('.sp-top [style], .hk-setnav [style], .sp-toc [style], .sp-coll [style], .sp-card-h [style]')].length;
+    r.inline = [...document.querySelectorAll('.es-top [style], .hk-setnav [style], .es-toc [style], .es-coll [style], .es-card-h [style]')].length;
     return r;
   });
   ok(Object.keys(kit).every(k => k === 'inline' ? kit[k] === 0 : kit[k]), '3680: Bausteine Karte, Zeile, Etikett, Fußzeile, Speicherbalken mit Token-Farben, keine Inline-Styles', kit);
-  // Pruefer: .sp-row gibt es auch im Unterseiten-Widget (static/pages.js) - der Baustein darf es nicht veraendern
+  // Pruefer: Das Unterseiten-Widget (static/pages.js) hat eigene .sp-row/.sp-it/.sp-t - der Baustein (seit 3681 B-3 Praefix es-)
+  // darf sie nicht veraendern
   const spw = await p.evaluate(() => {
     const w = document.createElement('div');
     w.innerHTML = '<ul class="sp-list"><li><a class="sp-it" href="#"><span class="sp-row"><span class="sp-t">T</span></span></a></li></ul>';
@@ -304,7 +305,7 @@ const KI = E.KI || '';
   const m1 = await p.evaluate(() => {
     const d = document.querySelector('.hk-dialog-set'), r = d.getBoundingClientRect();
     const items = [...d.querySelectorAll('.hk-setnav-i')].map(x => x.getBoundingClientRect().height);
-    const q = document.getElementById('sp-q').getBoundingClientRect(), h = d.querySelector('.sp-home').getBoundingClientRect();
+    const q = document.getElementById('es-q').getBoundingClientRect(), h = d.querySelector('.es-home').getBoundingClientRect();
     return { min: Math.min.apply(null, items), body: d.querySelector('.hk-set-main > .hk-dlg-body').getClientRects().length, w: r.width, vw: innerWidth,
       over: document.documentElement.scrollWidth > innerWidth, q: q.width > 300, home: h.height >= 44 };
   });
@@ -313,7 +314,7 @@ const KI = E.KI || '';
   await shot('3680-schmal-liste');
   await p.click('#hk-tab-calendar'); await p.waitForTimeout(300);
   s = await state();
-  const m2 = await p.evaluate(() => { const bk = document.querySelector('.hk-set-back'), n = document.querySelector('.hk-setnav'), h = document.querySelector('.sp-home');
+  const m2 = await p.evaluate(() => { const bk = document.querySelector('.hk-set-back'), n = document.querySelector('.hk-setnav'), h = document.querySelector('.es-home');
     return { back: bk.getClientRects().length ? bk.getBoundingClientRect().height : 0, nav: n.getClientRects().length, home: h.getBoundingClientRect().height, over: document.documentElement.scrollWidth > innerWidth }; });
   ok(!s.list && s.vis.join() === 'calendar' && s.focus === 'hk-pane-h-calendar' && m2.back >= 44 && m2.nav === 0 && m2.home >= 44 && !m2.over, 'Handy: Bereich mit Zurück (44 px), Liste weg, Schließen 44 px', { s, m2 });
   await p.click('.hk-set-back'); await p.waitForTimeout(200);
@@ -321,10 +322,10 @@ const KI = E.KI || '';
   await p.keyboard.press('Escape'); await closed();
   await p.evaluate(() => window.HKSettings.open('immich')); await p.waitForTimeout(800);
   s = await state(); ok(s && !s.list && s.cur.join() === 'services' && s.vis.indexOf('immich') >= 0 && await inView('hk-pane-h-immich'), 'Handy: alter Schlüssel öffnet die Sammelseite direkt beim Abschnitt', s);
-  const tocN = await p.evaluate(() => { const t = document.querySelector('.sp-toc'); return t && !t.hidden && t.getClientRects().length > 0; });
+  const tocN = await p.evaluate(() => { const t = document.querySelector('.es-toc'); return t && !t.hidden && t.getClientRects().length > 0; });
   ok(tocN, '3680: Handy: Sprungmarken der Sammelseite über dem Inhalt');
   await shot('3680-schmal');
-  await p.click('.sp-home'); await closed();
+  await p.click('.es-home'); await closed();
   ok(!(await p.$('.hk-dialog-set')), 'Handy: Schließen-Knopf schließt');
 
   ok(!errs.length, 'keine Skriptfehler ' + errs.join(' | '));

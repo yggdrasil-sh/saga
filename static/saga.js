@@ -1183,9 +1183,9 @@
     // --- Meine Daten ---
     var md = HK.sp.group(T('Meine Daten'), T('Hier siehst und steuerst du, was {name} über dich gespeichert hat: Einwilligung, Gespräch, Aufträge und Verlauf.', { name: name })).box;
     md.classList.add('sg-mydata'); md.id = 'sg-mydata';
-    var mcard = md.querySelector('.sp-card');
-    var exp = [], acts = el('div', 'sp-card-f sg-md-acts');
-    acts.appendChild(el('span', 'sp-card-fh'));
+    var mcard = md.querySelector('.es-card');
+    var exp = [], acts = el('div', 'es-card-f sg-md-acts');
+    acts.appendChild(el('span', 'es-card-fh'));
     if (c.state === 'granted' || c.state === 'stale') {
       var wd = el('button', 'btn', T('Einwilligung widerrufen')); wd.type = 'button';
       wd.addEventListener('click', function () {

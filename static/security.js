@@ -7,7 +7,7 @@
   var fDate = new Intl.DateTimeFormat(window.SAGA_LOCALE, { day: '2-digit', month: '2-digit', year: 'numeric' });
   function when(t) { return fDate.format(new Date(t * 1000)); }
   function button(txt, cls, fn) { var b = el('button', 'btn' + (cls ? ' ' + cls : ''), txt); b.type = 'button'; if (fn) b.addEventListener('click', fn); return b; }
-  function status(box, txt, cls) { box.textContent = txt || ''; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.classList.contains('sp-card-m') ? ' sp-card-m' : ''); }
+  function status(box, txt, cls) { box.textContent = txt || ''; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.classList.contains('es-card-m') ? ' es-card-m' : ''); }
   function field(label, input) { var l = el('label', 'hk-field'); l.appendChild(el('span', null, label)); l.appendChild(input); return l; }
   function originMsg(S) {
     return PK && S.origin ? PK.originProblem(S.origin, T('Diese Seite wurde über {here} geöffnet, Saga ist aber für {base} eingerichtet (BASE_URL). Passkeys gehen nur über {base}.')) : '';
@@ -105,9 +105,9 @@
     function statusCard() {
       var low = S.enabled && S.recovery_left <= 3;
       var kind = S.enabled ? (low ? 'warn' : 'ok') : (S.required ? 'warn' : 'off');
-      var c = el('div', 'sp-status sp-status-' + kind); body.appendChild(c);
-      if (HK.iconBox) { var ic = HK.iconBox('i:shield', 'sp-status-ic', 20); ic.setAttribute('aria-hidden', 'true'); c.appendChild(ic); }
-      var tx = el('div', 'sp-status-l'), h = el('div', 'sp-status-t');
+      var c = el('div', 'es-status es-status-' + kind); body.appendChild(c);
+      if (HK.iconBox) { var ic = HK.iconBox('i:shield', 'es-status-ic', 20); ic.setAttribute('aria-hidden', 'true'); c.appendChild(ic); }
+      var tx = el('div', 'es-status-l'), h = el('div', 'es-status-t');
       h.appendChild(el('span', null, S.enabled ? T('Dein Konto ist gut geschützt') : S.required ? T('Dein Konto braucht einen zweiten Faktor') : T('Dein Konto ist nur mit dem Passwort geschützt')));
       h.appendChild(HK.sp.tag(kind, S.enabled ? (low ? T('Wenige Codes übrig') : T('Geschützt')) : S.required ? T('Handlungsbedarf') : T('Zweiter Faktor aus')));
       tx.appendChild(h);
@@ -116,7 +116,7 @@
       if (S.totp) parts.push(T('Authenticator-App'));
       var sentence = S.enabled ? T('Eingerichtet: {list}.', { list: parts.join(', ') }) + ' ' + T('Noch {n} von {total} Codes übrig.', { n: S.recovery_left, total: S.recovery_total })
         : S.required ? T('Dein Admin verlangt einen zweiten Faktor – bitte richte einen Passkey oder eine Authenticator-App ein.') : T('Zweiter Faktor ist aus.');
-      var d = el('div', 'sp-row-d mfa-state ' + (S.enabled ? 'on' : S.required ? 'warn' : 'off'), sentence + ' '); d.setAttribute('role', 'status'); tx.appendChild(d);
+      var d = el('div', 'es-row-d mfa-state ' + (S.enabled ? 'on' : S.required ? 'warn' : 'off'), sentence + ' '); d.setAttribute('role', 'status'); tx.appendChild(d);
       var m = HK.sp.more(T('Mehr dazu'), T('Schütze dein Konto zusätzlich zum Passwort. Mit einem Passkey meldest du dich per Fingerabdruck, Gesicht oder Geräte-PIN an – ganz ohne Passwort. Alternativ fragt Saga nach dem Passwort einen Code aus einer Authenticator-App ab.'));
       d.appendChild(m.link); tx.appendChild(m.text);
       c.appendChild(tx);
@@ -129,8 +129,8 @@
       n.appendChild(el('strong', 'mfa-last', T('Das ist dein letzter zweiter Faktor: Danach ist die Zwei-Faktor-Anmeldung aus und deine Wiederherstellungscodes verfallen.')));
       return n;
     }
-    function nameOf(name, kind) { var n = el('span'); n.appendChild(el('span', null, name)); if (kind) n.appendChild(el('span', 'sp-row-k', ' · ' + kind)); return n; }
-    function msgBox(card) { var m = el('div', 'hk-status sp-card-m'); m.setAttribute('role', 'status'); card.appendChild(m); return m; }
+    function nameOf(name, kind) { var n = el('span'); n.appendChild(el('span', null, name)); if (kind) n.appendChild(el('span', 'es-row-k', ' · ' + kind)); return n; }
+    function msgBox(card) { var m = el('div', 'hk-status es-card-m'); m.setAttribute('role', 'status'); card.appendChild(m); return m; }
 
     function loginCard() {
       var g = HK.sp.group(T('Anmelden')), c = g.card; c.classList.add('mfa-block'); body.appendChild(g.box);
@@ -158,7 +158,7 @@
       var st = msgBox(c);
       var prob = S.passkey_problem || (PK && PK.inApp() ? T('In der App-Ansicht lassen sich keine Passkeys anlegen – bitte Saga dafür im Browser öffnen. Anmelden mit Passkey geht danach auch in der App.') :
         !PK || !PK.supported() ? T('Dieser Browser kann keine Passkeys verwenden.') : originMsg(S));
-      if (prob) { st.className = 'hk-status err sp-card-m'; st.textContent = prob; return; }
+      if (prob) { st.className = 'hk-status err es-card-m'; st.textContent = prob; return; }
       var nm = el('input', 'hk-in'); nm.type = 'text'; nm.maxLength = 60;
       nm.placeholder = T('Name, z. B. „iPhone“ oder „Laptop“'); nm.setAttribute('aria-label', T('Name des Passkeys'));
       var go = button(T('Passkey anlegen'), 'btn-primary', function () {
@@ -175,7 +175,7 @@
       });
       // Name erst nach dem Klick auf „Passkey hinzufügen“ (optional, ohne Name vergibt der Server „Passkey“)
       var add = button(T('Passkey hinzufügen'), S.passkeys.length ? '' : 'btn-primary', function () { toggleAdd(area.hidden); });
-      var area = el('div', 'sp-setup mfa-addbox'); area.hidden = true;
+      var area = el('div', 'es-setup mfa-addbox'); area.hidden = true;
       var abar = el('div', 'hk-actions'), acn = button(T('Abbrechen'), '', function () { toggleAdd(false); });
       area.appendChild(field(T('Name (optional)'), nm)); abar.appendChild(go); abar.appendChild(acn); area.appendChild(abar);
       add.setAttribute('aria-expanded', 'false');
@@ -188,7 +188,7 @@
 
     function factorCard() {
       var g = HK.sp.group(T('Zweiter Faktor')), c = g.card; c.classList.add('mfa-block'); body.appendChild(g.box);
-      var area = el('div', 'sp-setup'), st = msgBox(c);
+      var area = el('div', 'es-setup'), st = msgBox(c);
       var nameN = el('span'); nameN.appendChild(el('span', null, T('Authenticator-App'))); nameN.appendChild(document.createTextNode(' '));
       nameN.appendChild(S.totp ? HK.sp.tag('ok', T('Eingerichtet')) : HK.sp.tag('off', T('Nicht eingerichtet')));
       var more = HK.sp.more(T('Mehr dazu'), T('Apps wie Aegis, 2FAS, Google Authenticator oder Microsoft Authenticator zeigen alle 30 Sekunden einen neuen 6-stelligen Code. Saga fragt ihn nach dem Passwort ab.'));

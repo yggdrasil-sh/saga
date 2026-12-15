@@ -175,7 +175,7 @@ def run(raum):
         ok(f"Baustein per Klick: Zuletzt gesagt im ersten freien Feld ({k.get('zuletzt')})", k.get("zuletzt") == [0, 0, 1, 1], k)
 
         # --- Speichern ------------------------------------------------------------------------------------------------
-        ok("Aenderung am Layout meldet sich im Speicherbalken", "Layout" in pg.locator(".rds-bar:not([hidden]) .sp-savebar-t").inner_text())
+        ok("Aenderung am Layout meldet sich im Speicherbalken", "Layout" in pg.locator(".rds-bar:not([hidden]) .es-savebar-t").inner_text())
         pg.locator(".rds-bar:not([hidden])").get_by_role("button", name="Speichern").click()
         pg.wait_for_function("() => document.querySelector('.rds-bar').hidden", timeout=8000)
         shot(blk, "4-gespeichert")

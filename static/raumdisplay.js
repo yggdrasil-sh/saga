@@ -14,7 +14,7 @@
 // (saga/raum_koppeln.py, static/raum_koppeln.js) - das Display zeigt den QR-Code, hier steht nur der Link.
 // static/settings.js ruft HKRaum.section(body, drop) auf; drop(k) nimmt den Eintrag aus der Navigation, wenn es hier nichts
 // zu tun gibt (Raumdisplays fuers Konto aus und keins gekoppelt). Alle Texte per textContent. Bausteine: static/settings-page.css
-// (.sp-card, .sp-row, .sp-tag, .sp-savebar), eigene Ergaenzungen mit Praefix rds- in static/raumdisplay-settings.css.
+// (.es-card, .es-row, .es-tag, .es-savebar), eigene Ergaenzungen mit Praefix rds- in static/raumdisplay-settings.css.
 (function () {
   'use strict';
   var HK = window.HK; if (!HK || !document.getElementById('hk-user')) return;
@@ -43,13 +43,13 @@
   function num(n) { try { return Number(n || 0).toLocaleString(loc()); } catch (e) { return String(Number(n || 0)); } }
 
   // --- Bausteine: Karte, Zeile, Schalter, Etikett (Klassen aus settings-page.css, Ergaenzungen rds-) ---------------------
-  function tag(kind, txt) { return el('span', 'sp-tag sp-tag-' + kind, txt); }
+  function tag(kind, txt) { return el('span', 'es-tag es-tag-' + kind, txt); }
   function icon(name, px, cls) { return HK.iconBox ? HK.iconBox('i:' + name, cls || 'rds-ic', px || 18) : el('span', cls || 'rds-ic'); }
   function mkSwitch(id, on) {
     var s = el('input', 'hk-switch'); s.type = 'checkbox'; s.setAttribute('role', 'switch'); s.id = id; s.checked = !!on; return s;
   }
   function card(title, desc) {                      // Karte mit Titel (h4 ohne Klasse: erscheint in "Auf dieser Seite")
-    var c = el('div', 'sp-card rds-card'), h = el('div', 'sp-card-h rds-ch');
+    var c = el('div', 'es-card rds-card'), h = el('div', 'es-card-h rds-ch');
     h.appendChild(el('h4', null, title)); c.appendChild(h);
     if (desc) c.appendChild(el('p', 'rds-cd', desc));
     return { el: c, head: h };
@@ -57,10 +57,10 @@
   // Zeile: links Name und ein Satz, rechts das Bedienelement; Eingabefelder machen die Zeile zum label (Klick fokussiert)
   function row(name, desc, ctl) {
     var inl = ctl && /^(INPUT|SELECT|TEXTAREA)$/.test(ctl.tagName);
-    var r = el(inl ? 'label' : 'div', 'sp-row'), l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n'); n.id = 'rds-n' + (++seq);
+    var r = el(inl ? 'label' : 'div', 'es-row'), l = el('div', 'es-row-l'), n = el('div', 'es-row-n'); n.id = 'rds-n' + (++seq);
     if (name && name.nodeType) n.appendChild(name); else n.textContent = name;
     l.appendChild(n);
-    if (desc) { var d = el('div', 'sp-row-d', desc); d.id = 'rds-d' + (++seq); l.appendChild(d); if (ctl) ctl.setAttribute('aria-describedby', d.id); }
+    if (desc) { var d = el('div', 'es-row-d', desc); d.id = 'rds-d' + (++seq); l.appendChild(d); if (ctl) ctl.setAttribute('aria-describedby', d.id); }
     r.appendChild(l);
     if (ctl) { ctl.setAttribute('aria-labelledby', n.id); r.appendChild(ctl); }
     return r;
@@ -267,8 +267,8 @@
     }
     function haItems(c, items, mitDienst, max) {
       items.forEach(function (x, i) {
-        var r = el('div', 'sp-row rds-ha'), l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n', x.name);
-        var sub = el('div', 'sp-row-d' + (mitDienst && !(x.dienste || []).length ? ' hk-rd-warn' : ''), x.entity_id + (mitDienst ? ' · ' + erlaubtText(x) : ''));
+        var r = el('div', 'es-row rds-ha'), l = el('div', 'es-row-l'), n = el('div', 'es-row-n', x.name);
+        var sub = el('div', 'es-row-d' + (mitDienst && !(x.dienste || []).length ? ' hk-rd-warn' : ''), x.entity_id + (mitDienst ? ' · ' + erlaubtText(x) : ''));
         l.appendChild(n); l.appendChild(sub); r.appendChild(l);
         var bt = el('div', 'rds-btns'), ed = btn(T('Bearbeiten')), rm = btn(T('Entfernen'), 'btn-danger');
         ed.setAttribute('aria-expanded', 'false'); bt.appendChild(ed); bt.appendChild(rm); r.appendChild(bt);
@@ -333,7 +333,7 @@
         if (!work.anzeigen.length) el0.appendChild(el('p', 'rds-cd', T('Noch nichts freigegeben.')));
         haItems(el0, work.anzeigen, false, ha.grenzen.anzeigen);
       }
-      var f = el('div', 'sp-card-f'), fh = el('span', 'sp-card-fh', T('Ein Display sieht nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.'));
+      var f = el('div', 'es-card-f'), fh = el('span', 'es-card-fh', T('Ein Display sieht nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.'));
       f.appendChild(fh);
       var addA = haAdd(el0, work.aktionen, true, ha.grenzen.aktionen);
       if (!istEcho) anz = haAdd(el0, work.anzeigen, false, ha.grenzen.anzeigen);
@@ -387,7 +387,7 @@
       }
       name.addEventListener('input', checkA); ton.addEventListener('input', checkA);
       ca.el.appendChild(row(T('Name'), '', name));
-      var tr = el('div', 'sp-row rds-stack-row'), tl = el('div', 'sp-row-l'), tn = el('label', 'sp-row-n', T('Tonfall')); tn.htmlFor = ton.id;
+      var tr = el('div', 'es-row rds-stack-row'), tl = el('div', 'es-row-l'), tn = el('label', 'es-row-n', T('Tonfall')); tn.htmlFor = ton.id;
       tl.appendChild(tn); tr.appendChild(tl); tr.appendChild(ton); tr.appendChild(tonZahl);
       tr.appendChild(el('p', 'hk-hint', T('Ein langer Tonfall macht jede Anfrage etwas teurer.')));
       ca.el.appendChild(tr);
@@ -464,10 +464,10 @@
       }
       sthinweis();
       // R3: Verweis auf die Stelle, an der Schluessel und Grenzen gepflegt werden (nur dort, einmal fuers Konto)
-      var lk = el('button', 'sp-row rds-disc'); lk.type = 'button';
-      var ll = el('div', 'sp-row-l');
-      ll.appendChild(el('div', 'sp-row-n', ko.elevenlabs.has_key ? T('ElevenLabs ist eingerichtet') : T('ElevenLabs ist noch nicht eingerichtet')));
-      ll.appendChild(el('div', 'sp-row-d', T('Schlüssel und Grenzen gelten für alle Displays und stehen unter „Gilt für alle Displays“.')));
+      var lk = el('button', 'es-row rds-disc'); lk.type = 'button';
+      var ll = el('div', 'es-row-l');
+      ll.appendChild(el('div', 'es-row-n', ko.elevenlabs.has_key ? T('ElevenLabs ist eingerichtet') : T('ElevenLabs ist noch nicht eingerichtet')));
+      ll.appendChild(el('div', 'es-row-d', T('Schlüssel und Grenzen gelten für alle Displays und stehen unter „Gilt für alle Displays“.')));
       lk.classList.add('rds-top'); lk.appendChild(ll); lk.appendChild(icon('chevron-right', 15, 'rds-chev'));
       lk.addEventListener('click', function () { V.zuStimme(); });
       cst.el.appendChild(lk);
@@ -1177,7 +1177,7 @@
     }
 
     // ---- Speicherbalken
-    var bar = el('div', 'sp-savebar rds-bar'), bt = el('span', 'sp-savebar-t'), be = el('span', 'rds-bar-err'), bv = btn(T('Verwerfen')), bs = saveBtn();
+    var bar = el('div', 'es-savebar rds-bar'), bt = el('span', 'es-savebar-t'), be = el('span', 'rds-bar-err'), bv = btn(T('Verwerfen')), bs = saveBtn();
     bar.hidden = true; bt.setAttribute('role', 'status'); be.setAttribute('role', 'alert');
     var bl = el('span', 'rds-bar-l'); bl.appendChild(bt); bl.appendChild(be);
     bar.appendChild(bl); bar.appendChild(bv); bar.appendChild(bs); host.appendChild(bar);
@@ -1263,11 +1263,11 @@
     function gilt(box, opt) {                          // "Gilt fuer alle Displays": Sprachassistent, Stimme, Home Assistant, Datenschutz
       var h = el('h4', null, T('Gilt für alle Displays')); box.appendChild(h);
       box.appendChild(el('p', 'hk-hint', T('Einmal einrichten, alle Displays nutzen es.')));
-      var c = el('div', 'sp-card rds-card'); box.appendChild(c);
+      var c = el('div', 'es-card rds-card'); box.appendChild(c);
       var items = {};
       function item(id, name, desc) {
-        var it = el('div', 'rds-item'), r = el('button', 'sp-row rds-disc'); r.type = 'button'; r.id = 'rds-disc-' + id;
-        var l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n', name), d = el('div', 'sp-row-d', desc || ''); l.appendChild(n); l.appendChild(d);
+        var it = el('div', 'rds-item'), r = el('button', 'es-row rds-disc'); r.type = 'button'; r.id = 'rds-disc-' + id;
+        var l = el('div', 'es-row-l'), n = el('div', 'es-row-n', name), d = el('div', 'es-row-d', desc || ''); l.appendChild(n); l.appendChild(d);
         var stat = el('span', 'rds-stat'); r.appendChild(l); r.appendChild(stat); r.appendChild(icon('chevron-right', 15, 'rds-chev'));
         var pnl = el('div', 'rds-acc hk-rd-blk-body'); pnl.id = 'rds-acc-' + id; pnl.hidden = true;
         r.setAttribute('aria-expanded', 'false'); r.setAttribute('aria-controls', pnl.id);
@@ -1311,7 +1311,7 @@
     // (die Schnittstellen der Unteransicht, keine neuen Daten); ohne alles steht dort "Darf noch nichts".
     function eintrag(dev, echoD) {
       var istEcho = dev.art === 'echo' && !!window.HKEcho;
-      var c = el('article', 'sp-card rds-dev-card'); c.setAttribute('aria-label', dev.name);
+      var c = el('article', 'es-card rds-dev-card'); c.setAttribute('aria-label', dev.name);
       var h = el('div', 'rds-dev-h'); h.appendChild(icon(istEcho ? 'mic' : 'smartphone', 22, 'rds-dev-ic'));
       var tt = el('div', 'rds-dev-t'), hr = el('div', 'rds-dev-n'); hr.appendChild(el('h5', null, dev.name));
       var t = tag(dev.gesperrt ? 'bad' : 'ok', dev.gesperrt ? T('Gesperrt') : T('Aktiv')); t.classList.add('rds-state');

@@ -106,16 +106,16 @@
     var key = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘⇧L' : T('Strg+Umschalt+L');
     var g = HK.sp.group(T('Farbschema'), T('Gilt nur für diesen Browser. „Automatisch“ folgt der Einstellung des Systems. Kürzel: {k}', { k: key }));
     g.box.classList.add('hk-set-theme'); g.card.remove();
-    var grp = el('div', 'sp-themes'); grp.id = 'hk-theme'; grp.setAttribute('role', 'radiogroup'); grp.setAttribute('aria-label', T('Farbschema'));
+    var grp = el('div', 'es-themes'); grp.id = 'hk-theme'; grp.setAttribute('role', 'radiogroup'); grp.setAttribute('aria-label', T('Farbschema'));
     var tiles = [];
     THEMES.forEach(function (t) {
-      var b = el('button', 'sp-theme'); b.type = 'button'; b.setAttribute('role', 'radio'); b.id = 'hk-theme-' + t[0]; b.dataset.mode = t[0];
-      var pv = el('span', 'sp-theme-pv sp-theme-pv-' + t[0]); pv.setAttribute('aria-hidden', 'true');
+      var b = el('button', 'es-theme'); b.type = 'button'; b.setAttribute('role', 'radio'); b.id = 'hk-theme-' + t[0]; b.dataset.mode = t[0];
+      var pv = el('span', 'es-theme-pv es-theme-pv-' + t[0]); pv.setAttribute('aria-hidden', 'true');
       ['d', 'l'].forEach(function (x) {
-        var h = el('span', 'sp-theme-' + x); for (var i = 1; i <= 3; i++) h.appendChild(el('i', 'sp-theme-b' + i)); pv.appendChild(h);
+        var h = el('span', 'es-theme-' + x); for (var i = 1; i <= 3; i++) h.appendChild(el('i', 'es-theme-b' + i)); pv.appendChild(h);
       });
-      var nm = el('span', 'sp-theme-n'); nm.appendChild(el('span', null, T(t[1])));
-      if (HK.iconBox) nm.appendChild(HK.iconBox('i:check', 'sp-theme-ck', 15));
+      var nm = el('span', 'es-theme-n'); nm.appendChild(el('span', null, T(t[1])));
+      if (HK.iconBox) nm.appendChild(HK.iconBox('i:check', 'es-theme-ck', 15));
       b.appendChild(pv); b.appendChild(nm);
       b.addEventListener('click', function () { HK.theme.set(t[0]); sync(); });
       grp.appendChild(b); tiles.push(b);
@@ -239,7 +239,7 @@
   var kbIn = false;
   function inputIs(kb) {
     if (kbIn === kb) return; kbIn = kb;
-    var c = dlg && dlg.querySelector('.sp-page'); if (c) c.dataset.input = kb ? 'keyboard' : 'pointer';
+    var c = dlg && dlg.querySelector('.es-page'); if (c) c.dataset.input = kb ? 'keyboard' : 'pointer';
   }
   document.addEventListener('keydown', function (e) { if (e.key && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') inputIs(true); }, true);
   ['pointerdown', 'mousedown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, function () { inputIs(false); }, true); });
@@ -279,24 +279,24 @@
     if (dlg && blocked()) { leave(function () { openSettings(focus, opt); }); return false; }
     var reuse = !!dlg;
     teardown();
-    dlg = el('div', 'hk-modal sp-modal'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', T('Einstellungen'));
-    var card = el('div', 'hk-dialog hk-dialog-set sp-page'), head = el('div', 'hk-dlg-head sp-top');
+    dlg = el('div', 'hk-modal es-modal'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', T('Einstellungen'));
+    var card = el('div', 'hk-dialog hk-dialog-set es-page'), head = el('div', 'hk-dlg-head es-top');
     card.dataset.input = kbIn ? 'keyboard' : 'pointer';
     // Handy (<= 760 px): erst die Liste, ein Eintrag oeffnet den Bereich mit "‹ Einstellungen" zurueck zur Liste
     var backB = el('button', 'hk-set-back'); backB.type = 'button'; backB.setAttribute('aria-label', T('Zurück zur Übersicht'));
     if (HK.iconBox) backB.appendChild(HK.iconBox('i:chevron-left', 'mi-ic', 18)); backB.appendChild(el('span', null, T('Einstellungen')));
-    var home = el('button', 'sp-home'); home.type = 'button';
-    if (HK.iconBox) { home.appendChild(HK.iconBox('i:arrow-left', 'sp-home-ic', 17)); home.appendChild(HK.iconBox('i:x', 'sp-home-x', 20)); }
-    home.appendChild(el('span', 'sp-home-t', T('Zurück zu Saga')));
+    var home = el('button', 'es-home'); home.type = 'button';
+    if (HK.iconBox) { home.appendChild(HK.iconBox('i:arrow-left', 'es-home-ic', 17)); home.appendChild(HK.iconBox('i:x', 'es-home-x', 20)); }
+    home.appendChild(el('span', 'es-home-t', T('Zurück zu Saga')));
     home.addEventListener('click', closeByUser);
-    var title = el('h2', 'sp-title', T('Einstellungen'));
+    var title = el('h2', 'es-title', T('Einstellungen'));
     var srch = searchBox();
     head.appendChild(backB); head.appendChild(home); head.appendChild(title); head.appendChild(srch.box);
     card.appendChild(head);
     var main = el('div', 'hk-set-main'), nav = el('nav', 'hk-setnav'), body = el('div', 'hk-dlg-body navved');
     nav.setAttribute('aria-label', T('Bereiche der Einstellungen'));
-    var toc = el('nav', 'sp-toc'); toc.setAttribute('aria-label', T('Auf dieser Seite')); toc.hidden = true;
-    toc.appendChild(el('div', 'sp-toc-h', T('Auf dieser Seite'))); var tocUl = el('ul'); toc.appendChild(tocUl);
+    var toc = el('nav', 'es-toc'); toc.setAttribute('aria-label', T('Auf dieser Seite')); toc.hidden = true;
+    toc.appendChild(el('div', 'es-toc-h', T('Auf dieser Seite'))); var tocUl = el('ul'); toc.appendChild(tocUl);
     body.appendChild(toc);
     main.appendChild(nav); main.appendChild(body); card.appendChild(main); dlg.appendChild(card);
     document.addEventListener('keydown', onKey);
@@ -337,7 +337,7 @@
     function region(pane, k, member) {
       pane.id = 'hk-pane-' + k; pane.setAttribute('role', 'region');
       var h3 = pane.querySelector('h3'); if (h3) { h3.id = 'hk-pane-h-' + k; h3.tabIndex = -1; pane.setAttribute('aria-labelledby', h3.id); }
-      if (member) pane.classList.add('sp-member');
+      if (member) pane.classList.add('es-member');
     }
     navGroups().forEach(function (g, gi) {
       var items = g[1].filter(function (t) { return t[3] ? t[3].some(avail) : avail(t[0]); });
@@ -352,11 +352,11 @@
         if (HK.iconBox) b.appendChild(HK.iconBox('i:chevron-right', 'hk-setnav-go', 15));
         var P = PAGES[k] = { k: k, label: t[1], group: g[0], members: t[3] || null, head: null };
         if (P.members) {                                      // Sammelseite: Kopf mit Ueberschrift, dann die Abschnitte
-          var hd = el('div', 'sp-coll'), h3 = el('h3', null, t[1]); hd.dataset.spPage = k;
-          hd.appendChild(h3); if (t[4]) hd.appendChild(el('p', 'hk-hint sp-lead', t[4]));
+          var hd = el('div', 'es-coll'), h3 = el('h3', null, t[1]); hd.dataset.spPage = k;
+          hd.appendChild(h3); if (t[4]) hd.appendChild(el('p', 'hk-hint es-lead', t[4]));
           region(hd, k); P.head = hd; body.appendChild(hd);
           var host = body;
-          if (k === 'services') { P.grid = host = el('div', 'sp-svcgrid'); P.grid.dataset.spPage = k; body.appendChild(P.grid); }   // Dienste im Zweier-Raster (B2)
+          if (k === 'services') { P.grid = host = el('div', 'es-svcgrid'); P.grid.dataset.spPage = k; body.appendChild(P.grid); }   // Dienste im Zweier-Raster (B2)
           P.members.forEach(function (m) {
             var s = sec$(m); if (!s) return;
             MEMBER[m] = k; s.dataset.spPage = k; region(s, m, true);
@@ -373,21 +373,21 @@
     // Verbundene Dienste (B2): "braucht dich" (Dienste mit Etikett Anmeldung abgelaufen/laeuft) unter dem Seitentitel und
     // "Zugriff von aussen" (Sprung zu API-Tokens, Verbundene Apps, Webhooks) unter den Karten
     function svcExtra(P, hd) {
-      var need = el('div', 'sp-need'); need.hidden = true; need.setAttribute('role', 'status'); hd.appendChild(need);
+      var need = el('div', 'es-need'); need.hidden = true; need.setAttribute('role', 'status'); hd.appendChild(need);
       P.grid.spNeed = function () {
-        var bad = [].filter.call(P.grid.querySelectorAll('.sp-svc'), function (c) { var t = c.querySelector('.sp-tag-warn,.sp-tag-bad'); return !!t; });
+        var bad = [].filter.call(P.grid.querySelectorAll('.es-svc'), function (c) { var t = c.querySelector('.es-tag-warn,.es-tag-bad'); return !!t; });
         need.hidden = !bad.length; need.textContent = '';
         if (!bad.length) return;
         need.appendChild(el('strong', null, T('{n} {n:Dienst braucht|Dienste brauchen} dich', { n: bad.length })));
-        bad.forEach(function (c) { need.appendChild(el('span', 'sp-need-i', c.querySelector('h3').textContent + ': ' + c.querySelector('.sp-tag').textContent)); });
+        bad.forEach(function (c) { need.appendChild(el('span', 'es-need-i', c.querySelector('h3').textContent + ': ' + c.querySelector('.es-tag').textContent)); });
       };
-      var ext = P.ext = el('div', 'sp-group sp-ext'); ext.dataset.spPage = 'services';
-      var h4 = el('h4', null, T('Zugriff von außen')); h4.tabIndex = -1; h4.id = 'sp-a-services-ext'; ext.appendChild(h4);
-      var card = el('div', 'sp-card'); ext.appendChild(card);
+      var ext = P.ext = el('div', 'es-group es-ext'); ext.dataset.spPage = 'services';
+      var h4 = el('h4', null, T('Zugriff von außen')); h4.tabIndex = -1; h4.id = 'es-a-services-ext'; ext.appendChild(h4);
+      var card = el('div', 'es-card'); ext.appendChild(card);
       [['api', T('API-Tokens'), T('Für Skripte, Automationen und KI-Werkzeuge.')], ['oauth', T('Verbundene Apps'), T('Apps, denen du per Anmeldung Zugriff gegeben hast.')]].forEach(function (r) {
-        var b = el('button', 'sp-go'); b.type = 'button';
-        var l = el('span', 'sp-go-l'); l.appendChild(el('span', 'sp-row-n', r[1])); l.appendChild(el('span', 'sp-row-d', r[2])); b.appendChild(l);
-        if (HK.iconBox) b.appendChild(HK.iconBox('i:chevron-right', 'sp-go-i', 16));
+        var b = el('button', 'es-go'); b.type = 'button';
+        var l = el('span', 'es-go-l'); l.appendChild(el('span', 'es-row-n', r[1])); l.appendChild(el('span', 'es-row-d', r[2])); b.appendChild(l);
+        if (HK.iconBox) b.appendChild(HK.iconBox('i:chevron-right', 'es-go-i', 16));
         b.addEventListener('click', function () { showPane(r[0]); histPage('access'); });
         card.appendChild(b);
       });
@@ -458,7 +458,7 @@
           out.push({ t: s, f: h, text: plain(h.textContent), id: 'hk-tab-' + m });
           // API-Tokens: Webhooks und MCP-Server sind eigene Abschnitte der Seite, in Seitenreihenfolge
           if (m === 'api') [].forEach.call(s.querySelectorAll('.api-g-hooks > h4, .api-mcp > h4'), function (x, i) {
-            if (!x.id) x.id = 'sp-a-api-x' + i; x.tabIndex = -1; out.push({ t: x, f: x, text: plain(x.textContent) });
+            if (!x.id) x.id = 'es-a-api-x' + i; x.tabIndex = -1; out.push({ t: x, f: x, text: plain(x.textContent) });
           });
         }
         return out;
@@ -467,15 +467,15 @@
       var seen = {};
       return [].filter.call(s.querySelectorAll('h4:not([class])'), function (h) {
         var x = plain(h.textContent); if (!x || seen[x] || !h.getClientRects().length) return false; seen[x] = 1; return true;
-      }).slice(0, 12).map(function (h, i) { if (!h.id) h.id = 'sp-a-' + cur + '-' + i; h.tabIndex = -1; return { t: h, f: h, text: plain(h.textContent) }; });
+      }).slice(0, 12).map(function (h, i) { if (!h.id) h.id = 'es-a-' + cur + '-' + i; h.tabIndex = -1; return { t: h, f: h, text: plain(h.textContent) }; });
     }
     function tocBuild() {
       var items = tocItems(), sig = cur + '|' + items.map(function (x) { return x.text; }).join('|');
       if (sig === tocSig) return;
       tocSig = sig; tocUl.textContent = ''; tocLinks = [];
-      toc.classList.toggle('sp-toc-coll', !!(PAGES[cur] && PAGES[cur].members));
+      toc.classList.toggle('es-toc-coll', !!(PAGES[cur] && PAGES[cur].members));
       items.forEach(function (x) {
-        var li = el('li'), a = el('a', 'sp-toc-a', x.text); a.href = '#' + (x.t.id || x.f.id);
+        var li = el('li'), a = el('a', 'es-toc-a', x.text); a.href = '#' + (x.t.id || x.f.id);
         if (x.id) a.id = x.id;
         a.addEventListener('click', function (e) { e.preventDefault(); jump(x.t, x.f); spy(); });
         a._t = x.t; li.appendChild(a); tocUl.appendChild(li); tocLinks.push(a);
@@ -540,13 +540,13 @@
           var s = sec$(m); if (!s) return;
           var h3 = s.querySelector('h3'), crumb = P.members && h3 ? P.label + ' › ' + plain(h3.textContent) : P.label;
           if (P.members && h3) add(h3.textContent, k, s, h3, P.label, 1);
-          [].forEach.call(s.querySelectorAll('h4:not([class]),h5,summary,.hk-avset-row>span:first-child,.sp-row-n,label.hk-field>span:first-child,legend'), function (n) {
+          [].forEach.call(s.querySelectorAll('h4:not([class]),h5,summary,.hk-avset-row>span:first-child,.es-row-n,label.hk-field>span:first-child,legend'), function (n) {
             for (var p = n.parentNode; p && p !== s; p = p.parentNode) {
               if (p.hidden || (p.tagName === 'DETAILS' && !p.open && n.parentNode !== p)) return;
             }
-            var sr = n.classList.contains('sp-row-n') && n.closest('.sp-row');      // 3681: Zeile der Bausteine
+            var sr = n.classList.contains('es-row-n') && n.closest('.es-row');      // 3681: Zeile der Bausteine
             if (sr) {
-              var sc = sr.querySelector('input,select,textarea,button'), sd = sr.querySelector('.sp-row-d');
+              var sc = sr.querySelector('input,select,textarea,button'), sd = sr.querySelector('.es-row-d');
               add(n.textContent, k, sr, sc, crumb, 2);
               if (sd && sd.textContent.trim()) add(n.textContent, k, sr, sc, crumb, 3, n.textContent + ' ' + sd.textContent);   // auch ueber ihren Satz (z. B. "QR")
               return;
@@ -558,8 +558,8 @@
         // Abschnitte der Sammelseite ausserhalb der Bereiche (Verbundene Dienste: "Zugriff von aussen" mit seinen Zeilen)
         if (P.ext && P.ext.isConnected) {
           var eh = P.ext.querySelector('h4'); if (eh) add(eh.textContent, k, P.ext, eh, P.label, 1);
-          [].forEach.call(P.ext.querySelectorAll('.sp-go'), function (b) {
-            var gn = b.querySelector('.sp-row-n'), gd = b.querySelector('.sp-row-d'); if (!gn) return;
+          [].forEach.call(P.ext.querySelectorAll('.es-go'), function (b) {
+            var gn = b.querySelector('.es-row-n'), gd = b.querySelector('.es-row-d'); if (!gn) return;
             add(gn.textContent, k, b, b, P.label + ' › ' + plain(eh ? eh.textContent : ''), 2, gn.textContent + ' ' + (gd ? gd.textContent : ''));
           });
         }
@@ -574,7 +574,7 @@
       var f = x.f;
       if (f && !/^(INPUT|SELECT|TEXTAREA|BUTTON|SUMMARY|A)$/.test(f.tagName)) f.tabIndex = -1;
       jump(x.t, f || heading(x.k));
-      x.t.classList.add('sp-flash'); setTimeout(function () { x.t.classList.remove('sp-flash'); }, 1600);
+      x.t.classList.add('es-flash'); setTimeout(function () { x.t.classList.remove('es-flash'); }, 1600);
     };
 
     showPane = function (k) {
@@ -618,13 +618,13 @@
 
   // Suchfeld in der Kopfleiste: Kombinationsfeld mit Trefferliste (Pfeile, Enter, Esc). find/go setzt openSettings.
   function searchBox() {
-    var box = el('div', 'sp-search'); box.setAttribute('role', 'search');
-    if (HK.iconBox) box.appendChild(HK.iconBox('i:search', 'sp-search-ic', 16));
-    var q = el('input', 'sp-q'); q.type = 'search'; q.id = 'sp-q'; q.autocomplete = 'off'; q.spellcheck = false;
+    var box = el('div', 'es-search'); box.setAttribute('role', 'search');
+    if (HK.iconBox) box.appendChild(HK.iconBox('i:search', 'es-search-ic', 16));
+    var q = el('input', 'es-q'); q.type = 'search'; q.id = 'es-q'; q.autocomplete = 'off'; q.spellcheck = false;
     q.placeholder = T('Einstellung suchen, z. B. „Passkey“'); q.setAttribute('aria-label', T('Einstellungen durchsuchen'));
-    q.setAttribute('role', 'combobox'); q.setAttribute('aria-autocomplete', 'list'); q.setAttribute('aria-expanded', 'false'); q.setAttribute('aria-controls', 'sp-hits');
-    var kb = el('kbd', 'sp-kbd', '/'); kb.setAttribute('aria-hidden', 'true');
-    var list = el('ul', 'sp-hits'); list.id = 'sp-hits'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', T('Treffer')); list.hidden = true;
+    q.setAttribute('role', 'combobox'); q.setAttribute('aria-autocomplete', 'list'); q.setAttribute('aria-expanded', 'false'); q.setAttribute('aria-controls', 'es-hits');
+    var kb = el('kbd', 'es-kbd', '/'); kb.setAttribute('aria-hidden', 'true');
+    var list = el('ul', 'es-hits'); list.id = 'es-hits'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', T('Treffer')); list.hidden = true;
     var live = el('div', 'sr-only'); live.setAttribute('role', 'status');
     box.appendChild(q); box.appendChild(kb); box.appendChild(list); box.appendChild(live);
     var S = { box: box, focus: function () { q.focus(); q.select(); }, find: null, go: null }, hits = [], act = -1;
@@ -641,12 +641,12 @@
       if (!v || !S.find) { hits = []; hide(); live.textContent = ''; return; }
       hits = S.find(v);
       if (!hits.length) {
-        var none = el('li', 'sp-hit-none', T('Nichts gefunden')); none.setAttribute('role', 'option'); none.setAttribute('aria-disabled', 'true');
+        var none = el('li', 'es-hit-none', T('Nichts gefunden')); none.setAttribute('role', 'option'); none.setAttribute('aria-disabled', 'true');
         list.appendChild(none);
       }
       hits.forEach(function (x, i) {
-        var li = el('li', 'sp-hit'); li.id = 'sp-hit-' + i; li.setAttribute('role', 'option');
-        li.appendChild(el('span', 'sp-hit-t', x.text)); li.appendChild(el('span', 'sp-hit-c', x.crumb));
+        var li = el('li', 'es-hit'); li.id = 'es-hit-' + i; li.setAttribute('role', 'option');
+        li.appendChild(el('span', 'es-hit-t', x.text)); li.appendChild(el('span', 'es-hit-c', x.crumb));
         li.addEventListener('mousedown', function (e) { e.preventDefault(); });
         li.addEventListener('click', function () { pick(i); });
         list.appendChild(li);
@@ -678,18 +678,18 @@
   // Bausteine (static/settings-page.css): Etikett = Status in Wort und Farbe (ok | warn | bad | off), nie Farbe allein
   function badge(sec, kind, text) {
     if (!sec) return;
-    var h = sec.querySelector('.sp-card-h') || sec, b = h.querySelector('.sp-tag');
-    if (!kind) { if (b) b.remove(); var g0 = sec.closest && sec.closest('.sp-svcgrid'); if (g0 && g0.spNeed) g0.spNeed(); return; }
-    if (!b) { b = el('span', 'sp-tag'); h.appendChild(b); }
-    b.className = 'sp-tag sp-tag-' + kind; b.textContent = text;
-    var g = sec.closest && sec.closest('.sp-svcgrid'); if (g && g.spNeed) g.spNeed();
+    var h = sec.querySelector('.es-card-h') || sec, b = h.querySelector('.es-tag');
+    if (!kind) { if (b) b.remove(); var g0 = sec.closest && sec.closest('.es-svcgrid'); if (g0 && g0.spNeed) g0.spNeed(); return; }
+    if (!b) { b = el('span', 'es-tag'); h.appendChild(b); }
+    b.className = 'es-tag es-tag-' + kind; b.textContent = text;
+    var g = sec.closest && sec.closest('.es-svcgrid'); if (g && g.spNeed) g.spNeed();
   }
   // Dienst als Karte: Kopf mit Symbol, Name und Etikett; der Inhalt des Bereichs bleibt darunter, wie er ist
   function svcCard(sec, k) {
-    var h3 = sec.querySelector('h3'); if (!h3 || sec.querySelector('.sp-card-h')) return;
-    sec.classList.add('sp-card', 'sp-svc');
-    var hd = el('div', 'sp-card-h');
-    if (HK.iconBox) { var ic = HK.iconBox('i:' + SVC[k][0], 'sp-svc-ic sp-c-' + SVC[k][1], 20); ic.setAttribute('aria-hidden', 'true'); hd.appendChild(ic); }
+    var h3 = sec.querySelector('h3'); if (!h3 || sec.querySelector('.es-card-h')) return;
+    sec.classList.add('es-card', 'es-svc');
+    var hd = el('div', 'es-card-h');
+    if (HK.iconBox) { var ic = HK.iconBox('i:' + SVC[k][0], 'es-svc-ic es-c-' + SVC[k][1], 20); ic.setAttribute('aria-hidden', 'true'); hd.appendChild(ic); }
     sec.insertBefore(hd, h3); hd.appendChild(h3);
   }
 
@@ -701,19 +701,19 @@
   function helpSection(body) {
     var sec = el('section', 'hk-set hk-set-help'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Hilfe')));
-    var verP = el('p', 'hk-hint sp-lead'); sec.appendChild(verP);
+    var verP = el('p', 'hk-hint es-lead'); sec.appendChild(verP);
     api('GET', '/api/version').then(function (v) { verP.textContent = T('Saga {version}', { version: v.version || '?' }); }).catch(function () { verP.remove(); });
     if (window.HKFirstSteps) HKFirstSteps.section(sec);       // 2.6 (2031): Erste Schritte wieder abrufen
-    var box = el('div', 'hk-diag sp-group'); sec.appendChild(box);
+    var box = el('div', 'hk-diag es-group'); sec.appendChild(box);
     if (!window.HKLog) return;
     HKLog.enabled().then(function (on) {
-      if (!on) { var off = el('div', 'sp-card'); off.appendChild(HK.sp.row(T('Diagnose ist auf diesem Server abgeschaltet.'), null, null)); box.appendChild(off); return; }
+      if (!on) { var off = el('div', 'es-card'); off.appendChild(HK.sp.row(T('Diagnose ist auf diesem Server abgeschaltet.'), null, null)); box.appendChild(off); return; }
       box.appendChild(el('h4', null, T('Diagnose senden')));
       // Testlabor 2.11.: "ohne Inhalte, Titel, Namen" gilt nur fuer die automatisch erfassten Ereignisse - der Freitext
       // geht so an den Admin, wie er geschrieben ist (nur Adressen, E-Mail und Schluessel unkenntlich, saga/clientlog.py)
-      box.appendChild(el('p', 'hk-hint sp-sub', T('Hilft dem Admin, ein Problem zu finden: Saga schickt die letzten Ereignisse dieses Fensters – Fehlermeldungen, Antwortcodes des Servers, Ansichtswechsel, Verbindungsstatus. Diese automatischen Angaben enthalten keine Inhalte, Titel, Namen oder Adressen. Gespeichert wird nur eine Zeile im Server-Log.')));
-      var card = el('div', 'sp-card'); box.appendChild(card);
-      var pad = el('div', 'sp-pad'); card.appendChild(pad);
+      box.appendChild(el('p', 'hk-hint es-sub', T('Hilft dem Admin, ein Problem zu finden: Saga schickt die letzten Ereignisse dieses Fensters – Fehlermeldungen, Antwortcodes des Servers, Ansichtswechsel, Verbindungsstatus. Diese automatischen Angaben enthalten keine Inhalte, Titel, Namen oder Adressen. Gespeichert wird nur eine Zeile im Server-Log.')));
+      var card = el('div', 'es-card'); box.appendChild(card);
+      var pad = el('div', 'es-pad'); card.appendChild(pad);
       var note = el('textarea', 'hk-in hk-diag-note'); note.maxLength = 1000; note.rows = 3;
       note.placeholder = T('Was ist passiert? (optional, nur für den Admin)');
       note.setAttribute('aria-label', T('Was ist passiert? (optional, nur für den Admin)'));
@@ -722,14 +722,14 @@
       nh.id = 'hk-diag-notehint'; note.setAttribute('aria-describedby', nh.id);
       pad.appendChild(nh);
       var go = el('button', 'btn btn-primary', T('Diagnose senden')); go.type = 'button';
-      var st = el('p', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
-      var ft = el('div', 'sp-card-f'); ft.appendChild(el('span', 'sp-card-fh')); ft.appendChild(go);
+      var st = el('p', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      var ft = el('div', 'es-card-f'); ft.appendChild(el('span', 'es-card-fh')); ft.appendChild(go);
       card.appendChild(st); card.appendChild(ft);
       go.addEventListener('click', function () {
         go.disabled = true; status(st, T('Wird gesendet …'));
         HKLog.diag(note.value).then(function (d) {
           note.value = '';
-          st.textContent = ''; st.className = 'hk-status ok sp-card-m';
+          st.textContent = ''; st.className = 'hk-status ok es-card-m';
           st.appendChild(document.createTextNode(T('Gesendet. Nenne dem Admin diese Kennung:') + ' '));
           var code = el('code', 'hk-diag-id', d.id || '?'); st.appendChild(code);
         }).catch(function (e) {
@@ -747,10 +747,10 @@
   function sagaSection(body) {
     var sec = el('section', 'hk-set hk-set-saga'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Assistent')));               // 3681 (Teil B-1): Bereich heisst "Assistent"
-    var lead = el('p', 'hk-hint sp-lead', T('So spricht die KI in ihren Sätzen mit dir – in Rückmeldungen, Plänen und Rückfragen.')); lead.hidden = true; sec.appendChild(lead);
+    var lead = el('p', 'hk-hint es-lead', T('So spricht die KI in ihren Sätzen mit dir – in Rückmeldungen, Plänen und Rückfragen.')); lead.hidden = true; sec.appendChild(lead);
     var box = el('div', 'sg-set-prefs'); sec.appendChild(box);
     var day = HK.sp.group(null); day.box.classList.add('sg-set-day'); sec.appendChild(day.box);
-    var dmsg = el('div', 'hk-status sp-card-m'); dmsg.setAttribute('role', 'status'); dmsg.dataset.m = '1';
+    var dmsg = el('div', 'hk-status es-card-m'); dmsg.setAttribute('role', 'status'); dmsg.dataset.m = '1';
     var dk = { card: day.card, msg: dmsg };
     api('GET', '/api/ai/prefs').then(function (d) {
       if (!d || d.enabled === false) { hideSaga(sec); return; }
@@ -758,7 +758,7 @@
       var LV = { sachlich: T('sachlich'), warm: T('warm'), verspielt: T('verspielt') };
       var AD = { du: T('du'), sie: T('Sie##Anrede') };
       var g = HK.sp.group(null); box.appendChild(g.box);
-      var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
       function row(label, id, key, opts, names, def) {
         var sel = el('select', 'hk-in'); sel.id = id;
         var o0 = el('option', null, T('Standard ({v})', { v: names[def] || def })); o0.value = ''; sel.appendChild(o0);
@@ -774,7 +774,7 @@
       row(T('Anrede'), 'hk-saga-sal', 'salutation', d.choices.salutation, AD, d['default'].salutation);
       if (d.choices.lively.length > 1) row(T('Lebhaftigkeit'), 'hk-saga-lively', 'lively', d.choices.lively, LV, d['default'].lively);
       g.card.appendChild(st);
-      var f = el('div', 'sp-card-f'); f.appendChild(el('span', 'sp-card-fh', T('Entwürfe in deinem Namen richten sich nach der Anrede im Kontakt, nicht nach dieser Einstellung.')));
+      var f = el('div', 'es-card-f'); f.appendChild(el('span', 'es-card-fh', T('Entwürfe in deinem Namen richten sich nach der Anrede im Kontakt, nicht nach dieser Einstellung.')));
       g.card.appendChild(f);
     }).catch(function () { hideSaga(sec); });
     todayLine(dk);
@@ -793,7 +793,7 @@
       if (!r[0] || !d || d.enabled === false || !('dictation' in d)) { kd.remove(); return; }
       var i = HK.sp.sw(d.dictation === 'device'); i.id = 'hk-saga-dict';
       var row = HK.sp.row(T('Diktat nur auf dem Gerät'), T('Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.'), i, { label: true, cls: 'hk-saga-dict' });
-      var h = row.querySelector('.sp-row-d'); h.id = 'hk-saga-dict-h'; i.setAttribute('aria-describedby', h.id);
+      var h = row.querySelector('.es-row-d'); h.id = 'hk-saga-dict-h'; i.setAttribute('aria-describedby', h.id);
       card.replaceChild(row, kd);
       // fester Platz: direkt unter "Tageszeile auf Heute" (bzw. deren Platzhalter), egal welcher Block zuerst fertig wird
       var td = card.querySelector('.hk-saga-today');
@@ -815,7 +815,7 @@
       if (!d || d.enabled === false || typeof d.on !== 'boolean') { kd.remove(); return; }
       var i = HK.sp.sw(d.on); i.id = 'hk-saga-today';
       var row = HK.sp.row(T('Tageszeile auf „Heute“'), d.info || null, i, { label: true, cls: 'hk-saga-today' });
-      var h = row.querySelector('.sp-row-d'); if (h) { h.id = 'hk-saga-today-h'; i.setAttribute('aria-describedby', h.id); }
+      var h = row.querySelector('.es-row-d'); if (h) { h.id = 'hk-saga-today-h'; i.setAttribute('aria-describedby', h.id); }
       card.replaceChild(row, kd);
       i.addEventListener('change', function () {
         i.disabled = true;
@@ -828,7 +828,7 @@
   }
   function hideSaga(sec) {
     sec.hidden = true; sec.classList.add('hk-set-off');
-    var ld = sec.querySelector('.sp-lead[hidden]'); if (ld) ld.remove();
+    var ld = sec.querySelector('.es-lead[hidden]'); if (ld) ld.remove();
     if (!sec.querySelector('.hk-hint')) sec.appendChild(el('p', 'hk-hint', T('Der KI-Assistent ist für dich nicht eingeschaltet.')));
     if (navDrop && document.getElementById('hk-tab-saga')) navDrop('saga');
   }
@@ -854,12 +854,12 @@
       go.addEventListener('click', function () { if (window.HKSettings) HKSettings.open('push'); });
       ptr.card.appendChild(HK.sp.row(T('Mitteilungen von {name}', { name: nm }), T('Mitteilungen von Saga stellst du jetzt unter Mitteilungen ein.'), go));
       sec.appendChild(ptr.box);                                // Hinweis an der alten Stelle (3681)
-      var card = g.card, msg = el('div', 'hk-status sp-card-m'); msg.setAttribute('role', 'status'); msg.dataset.m = '1';
+      var card = g.card, msg = el('div', 'hk-status es-card-m'); msg.setAttribute('role', 'status'); msg.dataset.m = '1';
       function changed() { document.dispatchEvent(new CustomEvent('saga:notify')); }
       if (ps && ps.server && ps.server.enabled && (ps.categories || []).indexOf('jobs') >= 0) {
         var js = HK.sp.sw(!ps.settings || !ps.settings.cats || ps.settings.cats.jobs !== false); js.id = 'hk-saga-njobs';
         card.appendChild(HK.sp.row(T('Mitteilungen von {name}', { name: nm }), T('Erinnerungen und Hinweise des Assistenten.'), js, { label: true }));
-        var dup = document.getElementById('ps-cat-jobs'); if (dup) { var dr = dup.closest('.sp-row'); if (dr) dr.remove(); }   // derselbe Schalter steht nur einmal
+        var dup = document.getElementById('ps-cat-jobs'); if (dup) { var dr = dup.closest('.es-row'); if (dr) dr.remove(); }   // derselbe Schalter steht nur einmal
         js.addEventListener('change', function () {
           js.disabled = true;
           api('PUT', '/api/push/settings', { cats: { jobs: js.checked } }).then(function () { status(msg, T('✓ Gespeichert'), 'ok'); changed(); })
@@ -915,7 +915,7 @@
     sec.appendChild(el('h3', null, T('Seiten')));
     var g = HK.sp.group(null); sec.appendChild(g.box);
     var cv = el('div', 'hk-pg-cover'), box = el('div', 'hk-pg-editor'); cv.hidden = box.hidden = true;
-    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+    var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
     g.card.appendChild(cv); g.card.appendChild(box); g.card.appendChild(st);
     // 2.5: neue Seiten mit zufaelligem Bild aus der Titelbild-Galerie (Standard an)
     api('GET', '/api/account/pages').then(function (d) {
@@ -951,7 +951,7 @@
   function immichSection(body) {
     var sec = el('section', 'hk-set hk-set-immich'); body.appendChild(sec);
     sec.appendChild(el('h3', null, 'Immich'));
-    var box = el('div', 'sp-svc-b'); sec.appendChild(box);
+    var box = el('div', 'es-svc-b'); sec.appendChild(box);
     function load() {
       api('GET', '/api/settings/immich').then(function (s) {
         box.textContent = '';
@@ -964,7 +964,7 @@
           HK.sp.actions(box, off); return;
         }
         HK.sp.svc(box, T('Fotos und Alben in Seiten einbetten.'), '', T('Adresse deines Immich (z. B. https://immich.example.org). In Immich unter Kontoeinstellungen → API-Schlüssel einen neuen Schlüssel anlegen mit den Rechten album.read, asset.read, asset.view, asset.download und user.read, und hier einfügen. Saga sieht dann nur deine eigenen Fotos.'));
-        var form = el('div', 'sp-svc-form'); form.hidden = true;
+        var form = el('div', 'es-svc-form'); form.hidden = true;
         var url = el('input', 'hk-in'); url.type = 'url'; url.id = 'hk-im-url'; url.placeholder = 'https://immich.example.org'; url.value = s.suggest || '';
         form.appendChild(field(T('Immich-Adresse'), url));
         var inp = el('input', 'hk-in'); inp.type = 'password'; inp.id = 'hk-im-key'; inp.autocomplete = 'off'; inp.placeholder = T('API-Schlüssel');
@@ -989,12 +989,12 @@
   function bookorbitSection(body) {
     var sec = el('section', 'hk-set hk-set-bookorbit'); body.appendChild(sec);
     sec.appendChild(el('h3', null, 'BookOrbit'));
-    var box = el('div', 'sp-svc-b'); sec.appendChild(box);
+    var box = el('div', 'es-svc-b'); sec.appendChild(box);
     function load() {
       api('GET', '/api/bookorbit/status').then(function (s) {
         box.textContent = '';
         var host = bareHost(s.url), ok = s.connected && s.state === 'ok';
-        sec.classList.toggle('sp-svc-wide', ok);                 // Markierungen als Seite: die Karte nimmt beide Spalten
+        sec.classList.toggle('es-svc-wide', ok);                 // Markierungen als Seite: die Karte nimmt beide Spalten
         badge(sec, !s.connected ? 'off' : s.state === 'ok' ? 'ok' : 'warn', !s.connected ? T('Nicht verbunden') : s.state === 'ok' ? T('Verbunden') : T('Anmeldung abgelaufen'));
         var desc = ok ? T('Leseliste unter „Heute“ und als Widget „Lesen“ auf Seiten. Nur lesen: Saga ändert nichts in BookOrbit.')
           : s.connected ? T('Die Anmeldung ist abgelaufen – bitte neu anmelden.') : T('Leseliste und Markierungen als Seiten übernehmen.');
@@ -1013,7 +1013,7 @@
           off.addEventListener('click', function () { off.disabled = true; api('POST', '/api/bookorbit/disconnect').then(load, load); });
           if (ok) { HK.sp.actions(box, off); return; }
         }
-        var form = el('div', 'sp-svc-form'); form.hidden = true;
+        var form = el('div', 'es-svc-form'); form.hidden = true;
         var url = el('input', 'hk-in'); url.type = 'url'; url.id = 'hk-bo-url'; url.placeholder = 'https://bookorbit.example.org'; url.value = s.url || s.suggest || '';
         form.appendChild(field(T('BookOrbit-Adresse'), url));
         var user = el('input', 'hk-in'); user.type = 'text'; user.id = 'hk-bo-user'; user.autocomplete = 'off'; user.maxLength = 100;
@@ -1044,11 +1044,11 @@
   function calendarSection(body) {
     var sec = el('section', 'hk-set hk-set-calendar'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Kalender')));
-    sec.appendChild(el('p', 'hk-hint sp-lead', T('Externe Kalender (CalDAV) wie Nextcloud, mailcow, Radicale oder iCloud verbinden. Saga zeigt deren Termine an und kann Termine anlegen und ändern. Tipp: Ein eigenes App-Passwort nur für Kalender/DAV anlegen.')));
+    sec.appendChild(el('p', 'hk-hint es-lead', T('Externe Kalender (CalDAV) wie Nextcloud, mailcow, Radicale oder iCloud verbinden. Saga zeigt deren Termine an und kann Termine anlegen und ändern. Tipp: Ein eigenes App-Passwort nur für Kalender/DAV anlegen.')));
     var list = el('div', 'hk-cal-list'); sec.appendChild(list);
-    var acts = el('div', 'sp-svc-a hk-cal-acts'); sec.appendChild(acts);
+    var acts = el('div', 'es-svc-a hk-cal-acts'); sec.appendChild(acts);
     var addBtn = el('button', 'btn btn-primary', T('+ Kalender verbinden')); addBtn.type = 'button'; acts.appendChild(addBtn);
-    var form = el('div', 'hk-cal-form sp-card sp-pad'); form.hidden = true; sec.appendChild(form);
+    var form = el('div', 'hk-cal-form es-card es-pad'); form.hidden = true; sec.appendChild(form);
     var sb = HK.sp.savebar(sec);
     guards.push({ k: 'calendar', fn: function () { return sb.dirty(); } });
     var allowed = { hosts: [], private: false };
@@ -1056,7 +1056,7 @@
       api('GET', '/api/settings/calendars').then(function (d) {
         allowed = { hosts: d.allowed || [], private: !!d.private }; list.textContent = '';
         sb.items.length = 0; sb.refresh();
-        if (!d.accounts.length) { var e = el('div', 'sp-card'); e.appendChild(HK.sp.row(T('Noch kein Kalender verbunden.'), null, null)); list.appendChild(e); }
+        if (!d.accounts.length) { var e = el('div', 'es-card'); e.appendChild(HK.sp.row(T('Noch kein Kalender verbunden.'), null, null)); list.appendChild(e); }
         d.accounts.forEach(function (a) { list.appendChild(accountCard(a, load, sb)); });
       }).catch(function (err) { list.textContent = T('Nicht geladen: {err}', { err: err.message }); });
     }
@@ -1066,22 +1066,22 @@
 
   function field(label, input) { var l = el('label', 'hk-field'); l.appendChild(el('span', null, label)); l.appendChild(input); return l; }
   function input(type, value, ph) { var i = el('input', 'hk-in'); i.type = type; i.value = value || ''; if (ph) i.placeholder = ph; return i; }
-  function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.dataset.m ? ' sp-card-m' : ''); }
+  function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.dataset.m ? ' es-card-m' : ''); }
 
   // Kalenderliste: je Kalender eine Zeile mit Farbe, Name und Schalter "anzeigen" (3681: Zeilen der Karte statt loser Reihen)
   function calPicker(cals, onChange) {
     var wrap = el('div', 'hk-cals');
     cals.forEach(function (c) {
       // 3681 B-2: sichtbare Beschriftung "Im Kalender anzeigen" am Schalter; der zugaengliche Name beginnt mit ihr und nennt den Kalender
-      var row = el('div', 'sp-row hk-cal-row'), cb = HK.sp.sw(c.show !== false);
+      var row = el('div', 'es-row hk-cal-row'), cb = HK.sp.sw(c.show !== false);
       var showName = function (n) { cb.setAttribute('aria-label', T('Im Kalender anzeigen: {name}', { name: n || c.name })); };
       showName(c.name);
       var sl = el('label', 'hk-cal-show'); sl.appendChild(el('span', 'hk-cal-show-t', T('Im Kalender anzeigen'))); sl.appendChild(cb);
       var col = el('input', 'hk-cal-col'); col.type = 'color'; col.value = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#4184e4'; col.setAttribute('aria-label', T('Farbe für {name}', { name: c.name }));
       var nm = input('text', c.name); nm.maxLength = 80; nm.setAttribute('aria-label', T('Anzeigename'));
-      var l = el('div', 'sp-row-l hk-cal-l'); l.appendChild(col); l.appendChild(nm); row.appendChild(l);
-      var ctl = el('div', 'sp-row-c');
-      if (c.writable === false) ctl.appendChild(el('span', 'sp-tag sp-tag-off', T('nur lesen')));
+      var l = el('div', 'es-row-l hk-cal-l'); l.appendChild(col); l.appendChild(nm); row.appendChild(l);
+      var ctl = el('div', 'es-row-c');
+      if (c.writable === false) ctl.appendChild(el('span', 'es-tag es-tag-off', T('nur lesen')));
       ctl.appendChild(sl); row.appendChild(ctl);
       nm.addEventListener('input', function () { showName(nm.value.trim()); });
       row._get = function () { return { href: c.href, name: nm.value.trim(), color: col.value, show: cb.checked }; };
@@ -1132,18 +1132,18 @@
   }
 
   function accountCard(a, reload, sb) {
-    var card = el('div', 'sp-card hk-acc'), name = a.label || a.username;
-    var head = HK.sp.row(name, a.username + ' · ' + a.base_url.replace(/^https?:\/\//, '').split('/')[0], el('span', 'sp-tag sp-tag-ok', T('Passwort gespeichert')), { icon: 'calendar', cls: 'hk-acc-head' });
+    var card = el('div', 'es-card hk-acc'), name = a.label || a.username;
+    var head = HK.sp.row(name, a.username + ' · ' + a.base_url.replace(/^https?:\/\//, '').split('/')[0], el('span', 'es-tag es-tag-ok', T('Passwort gespeichert')), { icon: 'calendar', cls: 'hk-acc-head' });
     card.appendChild(head);
-    card.appendChild(el('div', 'sp-card-sh', T('Kalender')));
+    card.appendChild(el('div', 'es-card-sh', T('Kalender')));
     var saved = a.calendars, picker = null;
     function norm(l) { return JSON.stringify(l.map(function (c) { return { href: c.href, name: (c.name || '').trim(), color: (/^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#4184e4').toLowerCase(), show: c.show !== false }; })); }
     function same() { return norm(picker.value()) === norm(saved); }
     function setPicker(cals) { var np = calPicker(cals, function () { sb.refresh(); }); if (picker) card.replaceChild(np, picker); else card.insertBefore(np, st); picker = np; }
-    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1'; card.appendChild(st);
+    var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1'; card.appendChild(st);
     setPicker(saved);
-    var ft = el('div', 'sp-card-f'), more = el('button', 'btn', T('Neu einlesen')), pwb = el('button', 'btn', T('Passwort ändern')), del = el('button', 'btn btn-danger', T('Entfernen'));
-    ft.appendChild(el('span', 'sp-card-fh'));
+    var ft = el('div', 'es-card-f'), more = el('button', 'btn', T('Neu einlesen')), pwb = el('button', 'btn', T('Passwort ändern')), del = el('button', 'btn btn-danger', T('Entfernen'));
+    ft.appendChild(el('span', 'es-card-fh'));
     [more, pwb, del].forEach(function (b) { b.type = 'button'; ft.appendChild(b); });
     card.appendChild(ft);
     sb.add({ label: T('Kalender „{name}“', { name: name }), dirty: function () { return !!picker && !same(); },
@@ -1168,7 +1168,7 @@
       if (card.querySelector('.hk-cal-pw')) { card.querySelector('.hk-cal-pw input').focus(); return; }
       var pw = input('password', '', T('Neues App-Passwort')); pw.autocomplete = 'new-password'; pw.setAttribute('aria-label', T('Neues App-Passwort'));
       var ok = el('button', 'btn btn-primary', T('Prüfen & speichern')); ok.type = 'button';
-      var row = el('div', 'sp-setup hk-cal-pw'), bar = el('div', 'hk-actions'); bar.appendChild(pw); bar.appendChild(ok); row.appendChild(bar);
+      var row = el('div', 'es-setup hk-cal-pw'), bar = el('div', 'hk-actions'); bar.appendChild(pw); bar.appendChild(ok); row.appendChild(bar);
       card.insertBefore(row, st); pw.focus();
       ok.addEventListener('click', function () {
         status(st, T('Prüfe …'));
@@ -1187,7 +1187,7 @@
   function tokenSection(body) {
     var sec = el('section', 'hk-set hk-set-apps'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Apps & Geräte')));
-    var lead = el('p', 'hk-hint sp-lead', T('Wo du angemeldet bist und wie neue Apps dazukommen.') + ' '), lm = HK.sp.more(T('Mehr dazu'),
+    var lead = el('p', 'hk-hint es-lead', T('Wo du angemeldet bist und wie neue Apps dazukommen.') + ' '), lm = HK.sp.more(T('Mehr dazu'),
       T('Angemeldete Apps bleiben angemeldet. Zu jeder App gehört ein kleiner Schlüssel für Widget, Teilen und Kurzbefehle (darf nur ablegen und „Heute“ lesen). Verlorenes Gerät → abmelden, dann ist beides weg.'));
     lead.appendChild(lm.link); sec.appendChild(lead); sec.appendChild(lm.text);
     // App per QR-Code anmelden: Code gilt 2 Minuten und einmal; die App uebernimmt daraus auch die Server-Adresse.
@@ -1195,7 +1195,7 @@
     var qrBtn = el('button', 'btn btn-primary', T('QR-Code zeigen')); qrBtn.type = 'button'; qrBtn.id = 'hk-qr-go';
     var gq = HK.sp.group(); gq.box.classList.add('ap-g-qr'); sec.appendChild(gq.box);
     gq.card.appendChild(HK.sp.row(T('Neue App anmelden'), T('QR-Code in der Saga-App scannen. Danach bestätigst du das Gerät hier, erst dann ist es angemeldet.'), qrBtn, { icon: 'qr', cls: 'ap-qr-row' }));
-    var qrBox = el('div', 'hk-qr sp-setup'); qrBox.hidden = true; gq.card.appendChild(qrBox);
+    var qrBox = el('div', 'hk-qr es-setup'); qrBox.hidden = true; gq.card.appendChild(qrBox);
     var qrTimer = null, qrRun = 0;
     function qrStop() { qrRun++; if (qrTimer) { clearTimeout(qrTimer); qrTimer = null; } }
     var PLAT = { ios: 'iOS', macos: 'macOS', android: 'Android', linux: 'Linux' };
@@ -1272,20 +1272,20 @@
     });
     // 3681 (A2): angemeldete Geraete - ein Eintrag je Geraet mit allen Aktionen; darunter die von Hand erzeugten Schluessel
     var gd = HK.sp.group(T('Angemeldete Geräte')); gd.box.classList.add('ap-g-dev'); sec.appendChild(gd.box);
-    var devs = gd.card, cnt = el('span', 'sp-count'); cnt.setAttribute('aria-hidden', 'true'); gd.box.firstChild.appendChild(document.createTextNode(' ')); gd.box.firstChild.appendChild(cnt);
+    var devs = gd.card, cnt = el('span', 'es-count'); cnt.setAttribute('aria-hidden', 'true'); gd.box.firstChild.appendChild(document.createTextNode(' ')); gd.box.firstChild.appendChild(cnt);
     var gk = HK.sp.group(T('Weitere Schlüssel'), T('Von Hand erzeugte Schlüssel, z. B. für Kurzbefehle oder Skripte. Sie gehören zu keinem angemeldeten Gerät.'));
     gk.box.classList.add('ap-g-key'); sec.appendChild(gk.box);
     var list = gk.card;
     var out = el('div'); out.id = 'hk-newkey'; gk.box.appendChild(out);
     var nm = el('input', 'hk-in'); nm.type = 'text'; nm.maxLength = 60; nm.placeholder = T('Name, z. B. „Kurzbefehle“'); nm.setAttribute('aria-label', T('Name'));
     var add = el('button', 'btn', T('Schlüssel erzeugen')); add.type = 'button';
-    var addRow = HK.sp.row(T('Neuer Schlüssel'), null, [nm, add], { cls: 'sp-fieldrow ap-addkey' });
+    var addRow = HK.sp.row(T('Neuer Schlüssel'), null, [nm, add], { cls: 'es-fieldrow ap-addkey' });
     function when(t) { return fDate.format(new Date(t * 1000)); }
     var LONG = 90 * 86400;                                    // "Lange nicht benutzt": letzte Nutzung (sonst Anmeldung) ueber 90 Tage her
     function load() {
       api('GET', '/api/settings/apps').then(function (d) {
         devs.textContent = ''; list.textContent = ''; if (d.devices.length) cnt.dataset.n = String(d.devices.length); else delete cnt.dataset.n;
-        if (!d.devices.length) devs.appendChild(el('p', 'hk-hint sp-pad', T('Keine App angemeldet.')));
+        if (!d.devices.length) devs.appendChild(el('p', 'hk-hint es-pad', T('Keine App angemeldet.')));
         d.devices.forEach(function (k) {
           var nmN = el('span'); nmN.appendChild(el('span', 'ap-name', k.name));                    // Name immer als Text (kein HTML)
           if (k.current) { nmN.appendChild(document.createTextNode(' ')); nmN.appendChild(HK.sp.tag('ok', T('Dieses Gerät'))); }   // BUG-046
@@ -1302,8 +1302,8 @@
           });
           devs.appendChild(HK.sp.row(nmN, info, rv, { icon: k.current ? 'monitor' : 'smartphone', cls: 'ap-dev' }));
         });
-        if (d.devices.length) devs.appendChild(el('div', 'sp-card-f')).appendChild(el('span', 'sp-card-fh', T('Ein Gerät verloren? Abmelden trennt es sofort.')));
-        if (!d.keys.length) list.appendChild(el('p', 'hk-hint sp-pad', T('Keine.')));
+        if (d.devices.length) devs.appendChild(el('div', 'es-card-f')).appendChild(el('span', 'es-card-fh', T('Ein Gerät verloren? Abmelden trennt es sofort.')));
+        if (!d.keys.length) list.appendChild(el('p', 'hk-hint es-pad', T('Keine.')));
         d.keys.forEach(function (k) {
           var nmN = el('span'); nmN.appendChild(el('span', 'ap-name', k.name)); nmN.appendChild(document.createTextNode(' ')); nmN.appendChild(el('code', 'ap-prefix', k.prefix + '…'));
           var rv = el('button', 'btn btn-danger', T('Widerrufen')); rv.type = 'button';
@@ -1356,7 +1356,7 @@
       sel.appendChild(o);
     });
     sel.value = a.lang || '';
-    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+    var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
     sel.addEventListener('change', function () {
       sel.disabled = true;
       api('PUT', '/api/account/lang', { lang: sel.value }).then(function () { location.reload(); })
@@ -1382,10 +1382,10 @@
       st.setAttribute('role', 'status');
       col.appendChild(inp); col.appendChild(fm); col.appendChild(st); col.appendChild(live);
       var setErr = HK.fieldMsg(inp, fm, '');
-      var hint = el('span'), warn = el('p', 'pub-warn sp-row-x'); warn.hidden = true;
-      var cur = el('span', 'sp-row-v'), chg = el('button', 'btn', p.name ? T('Ändern …') : T('Festlegen …')); chg.type = 'button'; chg.setAttribute('aria-expanded', 'false');
-      var row = HK.sp.row(T('Öffentlicher Name'), hint, [cur, chg], { cls: 'sp-pubname' }); host.appendChild(row); row.appendChild(warn);
-      var ed = el('div', 'sp-setup sp-pubedit'); ed.appendChild(col); host.appendChild(ed);
+      var hint = el('span'), warn = el('p', 'pub-warn es-row-x'); warn.hidden = true;
+      var cur = el('span', 'es-row-v'), chg = el('button', 'btn', p.name ? T('Ändern …') : T('Festlegen …')); chg.type = 'button'; chg.setAttribute('aria-expanded', 'false');
+      var row = HK.sp.row(T('Öffentlicher Name'), hint, [cur, chg], { cls: 'es-pubname' }); host.appendChild(row); row.appendChild(warn);
+      var ed = el('div', 'es-setup es-pubedit'); ed.appendChild(col); host.appendChild(ed);
       var cnc = el('button', 'btn', T('Abbrechen')); cnc.type = 'button'; ed.appendChild(cnc);
       var editing = false, valid = false;
       function openEd(on, f) { editing = on; ed.hidden = !on; chg.hidden = on; chg.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on && f) inp.focus(); else if (!on && f) chg.focus(); }
@@ -1402,7 +1402,7 @@
         if (p.name) more.text.appendChild(HK.fmtNodes(T('Steht in den Adressen deiner öffentlichen Seiten ({url}). Beim Ändern funktionieren alte Links nicht mehr.'), { url: HK.urlNode(p.url) }));
         else more.text.textContent = T('Steht in den Adressen deiner öffentlichen Seiten (…/@name/…) und ist für alle sichtbar – nicht dein Anmeldename. Wird beim ersten Veröffentlichen festgelegt.');
         hint.appendChild(document.createTextNode(T('Erscheint in den Adressen deiner öffentlichen Seiten.') + ' ')); hint.appendChild(more.link);
-        if (more.text.parentNode !== row) { if (row.querySelector('.sp-pub-x')) row.querySelector('.sp-pub-x').remove(); more.text.classList.add('sp-pub-x'); row.appendChild(more.text); }
+        if (more.text.parentNode !== row) { if (row.querySelector('.es-pub-x')) row.querySelector('.es-pub-x').remove(); more.text.classList.add('es-pub-x'); row.appendChild(more.text); }
       }
       function showLive(v) {
         live.textContent = ''; live.hidden = !(v && p.name && v !== p.name);
@@ -1461,7 +1461,7 @@
       if (!f.federation) return;
       var g = HK.sp.group(T('Sichtbarkeit')); g.box.classList.add('hk-fedsec'); box.appendChild(g.box);
       var i = HK.sp.sw(f.directory); i.id = 'hk-fed-dir';
-      var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
       var more = HK.sp.more(T('Mehr dazu'), T('Personen auf verbundenen Saga-Servern finden dich dann über deinen Anzeigenamen (für Chats und zum Teilen). Sichtbar sind nur Anzeigename, Profilbild und eine zufällige Kennung – nie dein Anmeldename, deine E-Mail-Adresse oder deine Gruppen.'));
       var d = el('span'); d.appendChild(document.createTextNode(T('Andere Saga-Server können dich per Namen finden und anschreiben.') + ' ')); d.appendChild(more.link);
       var row = HK.sp.row(T('In Adressbüchern verbundener Server erscheinen'), d, i, { label: true }); row.appendChild(more.text);
@@ -1561,9 +1561,9 @@
     var up = el('button', 'btn', T('Bild hochladen …')), rm = el('button', 'btn btn-danger', T('Eigenes Bild entfernen'));
     up.type = rm.type = 'button';
     var file = el('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,.heic,.heif'; file.hidden = true;
-    var info = el('span'), top = HK.sp.row(info, T('Erscheint in Chats, Kommentaren und beim Teilen.'), [up, rm, file], { cls: 'sp-avrow' });
+    var info = el('span'), top = HK.sp.row(info, T('Erscheint in Chats, Kommentaren und beim Teilen.'), [up, rm, file], { cls: 'es-avrow' });
     top.insertBefore(pic, top.firstChild); wrap.appendChild(top);
-    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+    var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
     var GHINT = T('Ab Werk aus. Eingeschaltet schickt der Server einen Hash (SHA-256) deiner E-Mail-Adresse an Gravatar (Automattic, USA), um dort nach einem Bild zu fragen. Er speichert das Ergebnis zwischen – dein Browser und die Apps fragen nie direkt bei Gravatar.');
     function sw(name, desc, more) {
       var i = HK.sp.sw(false), d = el('span'); d.appendChild(document.createTextNode(desc + ' '));
@@ -1582,7 +1582,7 @@
       info.textContent = s.source ? T('Angezeigt wird: {src}', { src: SRC[s.source] || s.source }) : T('Kein Bild – es werden deine Initialen angezeigt.');
       rm.hidden = !s.upload;
       gsw.checked = s.gravatar; gsw.disabled = !s.gravatar_enabled;
-      gsw.closest('.sp-row').hidden = !s.gravatar_enabled;
+      gsw.closest('.es-row').hidden = !s.gravatar_enabled;
       psw.checked = s.public;
       up.title = T('PNG, JPEG, GIF, WebP oder HEIC, höchstens {n} MB', { n: s.max_mb });
     }
@@ -1629,7 +1629,7 @@
   function securitySection(body) {
     var sec = el('section', 'hk-set hk-set-security'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Sicherheit')));
-    sec.appendChild(el('p', 'hk-hint sp-lead', T('Wie du dich anmeldest und wie dein Konto geschützt ist.')));
+    sec.appendChild(el('p', 'hk-hint es-lead', T('Wie du dich anmeldest und wie dein Konto geschützt ist.')));
     var box = el('div', 'hk-sec-box'); sec.appendChild(box);
     box.appendChild(el('p', 'hk-hint', T('Lädt …')));
   }
@@ -1639,7 +1639,7 @@
   function appearanceSection(body) {
     var sec = el('section', 'hk-set hk-set-appearance'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Darstellung & Sprache')));
-    sec.appendChild(el('p', 'hk-hint sp-lead', T('Wie Saga für dich aussieht.')));
+    sec.appendChild(el('p', 'hk-hint es-lead', T('Wie Saga für dich aussieht.')));
     var lb = el('div', 'hk-look-lang'); lb.appendChild(el('p', 'hk-hint', T('Lädt …'))); sec.appendChild(lb);
     themeField(sec);
   }
@@ -1651,8 +1651,8 @@
     var tg = el('button', 'btn', T('Ändern …')); tg.type = 'button'; tg.setAttribute('aria-expanded', 'false');
     var more = HK.sp.more(T('Mehr dazu'), T('Andere Browser-Sitzungen und angemeldete Apps werden danach abgemeldet – außer dieser Sitzung und der App, in der du gerade bist.'));
     var d = el('span'); d.appendChild(document.createTextNode(T('Mindestens 10 Zeichen.') + ' ')); d.appendChild(more.link);
-    var row = HK.sp.row(T('Passwort'), d, tg, { cls: 'sp-pwrow' }); row.appendChild(more.text); card.appendChild(row);
-    var area = el('div', 'sp-setup'); area.hidden = true; card.appendChild(area);
+    var row = HK.sp.row(T('Passwort'), d, tg, { cls: 'es-pwrow' }); row.appendChild(more.text); card.appendChild(row);
+    var area = el('div', 'es-setup'); area.hidden = true; card.appendChild(area);
     var o = input('password', '', T('Bisheriges Passwort')), n1 = input('password', '', T('mind. 10 Zeichen')), n2 = input('password', '', T('wiederholen'));
     o.autocomplete = 'current-password'; n1.autocomplete = n2.autocomplete = 'new-password';
     area.appendChild(field(T('Bisheriges'), o)); area.appendChild(field(T('Neues Passwort'), n1)); area.appendChild(field(T('Wiederholen'), n2));
@@ -1678,7 +1678,7 @@
     sec.appendChild(el('h3', null, T('Profil')));
     var box = el('div'); sec.appendChild(box);
     api('GET', '/api/account').then(function (a) {
-      box.appendChild(el('p', 'hk-hint sp-lead', a.username + ' · ' + a.source_label + (a.groups.length ? ' · ' + T('Gruppen: {list}', { list: a.groups.join(', ') }) : '')));
+      box.appendChild(el('p', 'hk-hint es-lead', a.username + ' · ' + a.source_label + (a.groups.length ? ' · ' + T('Gruppen: {list}', { list: a.groups.join(', ') }) : '')));
       // 3680: Sprache und Hell/Dunkel stehen unter "Darstellung & Sprache" (appearanceSection; auch Benutzermenue -> Sprache)
       var lb = lookBox(sec);
       if (lb) { lb.textContent = ''; langField(lb, a); } else { langField(box, a); themeField(box); }
@@ -1700,10 +1700,10 @@
       }
       var nm = input('text', a.name === a.username ? '' : a.name, T('Anzeigename')); nm.maxLength = 120;
       var em = input('email', a.email, 'name@example.org'); em.maxLength = 200;
-      var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
       var orig = { name: nm.value, email: em.value };
-      c.appendChild(HK.sp.row(T('Anzeigename'), T('Optional – sehen alle, mit denen du chattest.'), nm, { label: true, cls: 'sp-fieldrow' }));
-      c.appendChild(HK.sp.row(T('E-Mail'), null, em, { label: true, cls: 'sp-fieldrow' }));
+      c.appendChild(HK.sp.row(T('Anzeigename'), T('Optional – sehen alle, mit denen du chattest.'), nm, { label: true, cls: 'es-fieldrow' }));
+      c.appendChild(HK.sp.row(T('E-Mail'), null, em, { label: true, cls: 'es-fieldrow' }));
       c.appendChild(st);
       // PATCH /api/account laesst fehlende Felder unveraendert (D01): jedes Feld speichert einzeln, ohne das andere anzufassen
       function patch(key, val) {
@@ -1758,9 +1758,9 @@
   function bookmarkSection(body) {
     var sec = el('section', 'hk-set hk-set-bookmarks'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Lesezeichen')));
-    sec.appendChild(el('p', 'hk-hint sp-lead', T('Eigene Kacheln auf „Heute“ – nur für dich sichtbar, auch in den Apps. Symbol: Name von selfh.st/icons (z. B. „jellyfin“), leer = automatisch (passendes Symbol oder Favicon der Seite). Oder ein eigenes Bild als Logo hochladen.')));
-    var list = el('div', 'sp-card hk-bm-list'); sec.appendChild(list);
-    var acts = el('div', 'sp-svc-a hk-bm-acts'); sec.appendChild(acts);
+    sec.appendChild(el('p', 'hk-hint es-lead', T('Eigene Kacheln auf „Heute“ – nur für dich sichtbar, auch in den Apps. Symbol: Name von selfh.st/icons (z. B. „jellyfin“), leer = automatisch (passendes Symbol oder Favicon der Seite). Oder ein eigenes Bild als Logo hochladen.')));
+    var list = el('div', 'es-card hk-bm-list'); sec.appendChild(list);
+    var acts = el('div', 'es-svc-a hk-bm-acts'); sec.appendChild(acts);
     var add = el('button', 'btn btn-primary', T('+ Lesezeichen')); add.type = 'button'; acts.appendChild(add);
     var formBox = el('div', 'hk-bm-formbox'); sec.appendChild(formBox);
     function load() {
@@ -1786,7 +1786,7 @@
   var changed = false;              // Lesezeichen geaendert -> Dashboard beim Schliessen neu laden
   function bmForm(box, b, done) {
     box.textContent = '';
-    var f = el('div', 'hk-cal-form hk-bm-form sp-card sp-pad');
+    var f = el('div', 'hk-cal-form hk-bm-form es-card es-pad');
     var nm = input('text', b ? b.name : '', T('z. B. Router')), url = input('url', b ? b.url : '', 'https://…');
     // 2.6 (Bugs-DB 1530): eigenes Logo = hochgeladenes Bild (/files/<id>, Feld icon wie bei Seiten-Symbolen); ersetzt das Symbol
     var logo = b && /^\/files\/[0-9a-f]{24}$/.test(b.icon || '') ? b.icon : '';

@@ -48,14 +48,14 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     { id: 13, name: 'Laptop im Arbeitszimmer', created: NOW - 300 * D, last_used: NOW - 200 * D, key: null, current: false, prefix: 'hkd_7c8d' }],
     keys: [{ id: 21, name: 'Kurzbefehle', prefix: 'hk_9z8y', created: NOW - 20 * D, last_used: null }, { id: 22, name: XSS, prefix: 'hk_1x2y', created: NOW - 5 * D, last_used: NOW - D }] };
   await open('apps');
-  const g = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-apps .sp-group')].map(x => ({ h: (x.querySelector('h4') || {}).textContent, card: !!x.querySelector('.sp-card'), rows: x.querySelectorAll('.sp-row').length })));
+  const g = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-apps .es-group')].map(x => ({ h: (x.querySelector('h4') || {}).textContent, card: !!x.querySelector('.es-card'), rows: x.querySelectorAll('.es-row').length })));
   ok(g.length === 3 && g[0].h == null && g[0].rows === 1 && /Angemeldete Geräte/.test(g[1].h) && g[1].rows === 3 && /Weitere Schlüssel/.test(g[2].h) && g[2].rows === 3, 'Apps: Karten „Neue App anmelden“, „Angemeldete Geräte“ (3 Einträge), „Weitere Schlüssel“ (2 Schlüssel + Zeile Neuer Schlüssel)', g);
   ok(/Neue App anmelden/.test(await text('#hk-pane-apps .ap-qr-row')) && await p.locator('#hk-qr-go').isVisible() && await p.locator('#hk-qr-go').textContent() === 'QR-Code zeigen', 'Apps: Zeile „Neue App anmelden“ mit Knopf „QR-Code zeigen“');
   ok((await noInline('apps')).length === 0, 'Apps: keine Inline-Styles', await noInline('apps'));
-  const devs = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-apps .ap-dev')].map(r => ({ n: r.querySelector('.ap-name').textContent, tags: [...r.querySelectorAll('.sp-tag')].map(t => t.textContent), btn: r.querySelector('.btn').textContent, ic: !!r.querySelector('.sp-row-ic svg') })));
+  const devs = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-apps .ap-dev')].map(r => ({ n: r.querySelector('.ap-name').textContent, tags: [...r.querySelectorAll('.es-tag')].map(t => t.textContent), btn: r.querySelector('.btn').textContent, ic: !!r.querySelector('.es-row-ic svg') })));
   ok(devs[0].tags.join() === 'Dieses Gerät' && devs[2].tags.join() === 'Lange nicht benutzt' && devs[1].tags.length === 0 && devs.every(d => d.btn === 'Abmelden' && d.ic), 'Apps: Etiketten in Worten („Dieses Gerät“, „Lange nicht benutzt“), je Gerät Symbol und „Abmelden“', devs);
-  ok(/mit Widget-Schlüssel/.test(await text('.ap-dev:nth-of-type(2)')) && /Ein Gerät verloren/.test(await text('#hk-pane-apps .ap-g-dev .sp-card-f')), 'Apps: Widget-Schlüssel und Fußzeile „Ein Gerät verloren?“');
-  ok(await p.evaluate(() => document.querySelector('#hk-pane-apps .ap-g-dev h4').textContent.replace(/\s+/g, '') === 'AngemeldeteGeräte' && getComputedStyle(document.querySelector('#hk-pane-apps .sp-count'), '::after').content === '"3"'), 'Apps: Zähler 3 an der Überschrift (nicht im Text der Sprungmarke)');
+  ok(/mit Widget-Schlüssel/.test(await text('.ap-dev:nth-of-type(2)')) && /Ein Gerät verloren/.test(await text('#hk-pane-apps .ap-g-dev .es-card-f')), 'Apps: Widget-Schlüssel und Fußzeile „Ein Gerät verloren?“');
+  ok(await p.evaluate(() => document.querySelector('#hk-pane-apps .ap-g-dev h4').textContent.replace(/\s+/g, '') === 'AngemeldeteGeräte' && getComputedStyle(document.querySelector('#hk-pane-apps .es-count'), '::after').content === '"3"'), 'Apps: Zähler 3 an der Überschrift (nicht im Text der Sprungmarke)');
   await noXss('#hk-pane-apps', 'Apps (Gerät und Schlüssel)');
   ok(await p.evaluate(() => [...document.querySelectorAll('#hk-pane-apps .ap-name')].some(x => x.textContent === '<img src=x onerror="window.__xss=1">')), 'Apps: der Name steht wörtlich da');
   // Rueckfrage bleibt: Abbrechen -> keine Anfrage; Zulassen -> DELETE; das eigene Geraet warnt vor dem Abmelden hier
@@ -98,19 +98,19 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   M['DELETE /api/settings/nextcloud'] = () => { nc = { enabled: true, connected: false, suggest: 'https://cloud.example.org', flow: {} }; return { ok: true }; };
   M['POST /api/settings/nextcloud'] = () => { nc = { enabled: true, connected: false, flow: { state: 'wait', login: 'https://cloud.sommer.example/login/v2/flow/abc' } }; return { flow: 'https://cloud.sommer.example/login/v2/flow/abc' }; };
   await open('services');
-  const grid = await p.evaluate(() => { const g = document.querySelector('.sp-svcgrid'); return g && { cols: getComputedStyle(g).gridTemplateColumns.split(' ').length, cards: [...g.querySelectorAll(':scope > .sp-card')].map(c => ({ h: c.querySelector('h3').textContent, tag: (c.querySelector('.sp-tag') || {}).textContent, kind: (c.querySelector('.sp-tag') || {}).className })) }; });
+  const grid = await p.evaluate(() => { const g = document.querySelector('.es-svcgrid'); return g && { cols: getComputedStyle(g).gridTemplateColumns.split(' ').length, cards: [...g.querySelectorAll(':scope > .es-card')].map(c => ({ h: c.querySelector('h3').textContent, tag: (c.querySelector('.es-tag') || {}).textContent, kind: (c.querySelector('.es-tag') || {}).className })) }; });
   ok(grid && grid.cols === 2 && grid.cards.map(c => c.h).join() === 'Immich,BookOrbit,Nextcloud', 'Dienste: Zweier-Raster mit drei Karten (Immich, BookOrbit, Nextcloud)', grid);
   ok(grid.cards[0].tag === 'Verbunden' && /ok/.test(grid.cards[0].kind) && grid.cards[1].tag === 'Anmeldung abgelaufen' && /warn/.test(grid.cards[1].kind) && grid.cards[2].tag === 'Verbunden', 'Dienste: Status je Karte als Etikett in Worten', grid.cards);
   const card0 = await text('.hk-set-immich');
-  ok(await p.evaluate(() => { const c = document.querySelector('.hk-set-nextcloud'), x = c.querySelector('.sp-row-x'); return !!x && x.hidden && /sehen auch die Nextcloud-Dateien/.test(x.textContent) && ![...c.querySelectorAll('p')].some(q => /sehen auch die Nextcloud-Dateien/.test(q.textContent) && !x.contains(q)); }), 'Dienste: Sichtbarkeits-Hinweis der Nextcloud steht hinter „Mehr dazu“ (nicht mehr als Absatz)');
+  ok(await p.evaluate(() => { const c = document.querySelector('.hk-set-nextcloud'), x = c.querySelector('.es-row-x'); return !!x && x.hidden && /sehen auch die Nextcloud-Dateien/.test(x.textContent) && ![...c.querySelectorAll('p')].some(q => /sehen auch die Nextcloud-Dateien/.test(q.textContent) && !x.contains(q)); }), 'Dienste: Sichtbarkeits-Hinweis der Nextcloud steht hinter „Mehr dazu“ (nicht mehr als Absatz)');
   ok(!/✅|Verbunden als/.test(card0) && /Konto: /.test(card0) && (card0.match(/Verbunden/g) || []).length === 1, 'Dienste: „Verbunden“ steht nur einmal (Etikett), kein „✅ Verbunden als …“', card0);
   await noXss('#hk-pane-immich', 'Dienste (Immich: Konto und Adresse)');
-  ok(/braucht dich/.test(await text('.sp-need')) && /BookOrbit: Anmeldung abgelaufen/.test(await text('.sp-need')) && /^1 Dienst braucht dich/.test(await text('.sp-need')), 'Dienste: „1 Dienst braucht dich“ mit BookOrbit: Anmeldung abgelaufen', await text('.sp-need'));
-  ok((await p.evaluate(() => [...document.querySelectorAll('.sp-toc-a')].map(a => a.textContent))).join() === 'Immich,BookOrbit,Nextcloud,Zugriff von außen', 'Dienste: Sprungmarken Immich, BookOrbit, Nextcloud, Zugriff von außen');
-  ok((await noInline('services')).length === 0 && await p.evaluate(() => !document.querySelector('.sp-svcgrid [style], .sp-ext [style]')), 'Dienste: keine Inline-Styles');
+  ok(/braucht dich/.test(await text('.es-need')) && /BookOrbit: Anmeldung abgelaufen/.test(await text('.es-need')) && /^1 Dienst braucht dich/.test(await text('.es-need')), 'Dienste: „1 Dienst braucht dich“ mit BookOrbit: Anmeldung abgelaufen', await text('.es-need'));
+  ok((await p.evaluate(() => [...document.querySelectorAll('.es-toc-a')].map(a => a.textContent))).join() === 'Immich,BookOrbit,Nextcloud,Zugriff von außen', 'Dienste: Sprungmarken Immich, BookOrbit, Nextcloud, Zugriff von außen');
+  ok((await noInline('services')).length === 0 && await p.evaluate(() => !document.querySelector('.es-svcgrid [style], .es-ext [style]')), 'Dienste: keine Inline-Styles');
   // Immich trennen, dann verbinden (Formular klappt auf; die Felder gehen unveraendert an die Schnittstelle)
   await p.click('#hk-im-off'); await until(() => p.locator('#hk-im-open').count());
-  ok(sent('DELETE', '/api/settings/immich').length === 1 && /Nicht verbunden/.test(await text('.hk-set-immich .sp-tag')) && await p.locator('#hk-im-url').isHidden(), 'Dienste: Immich trennen -> Etikett „Nicht verbunden“, Formular erst nach „Verbinden“');
+  ok(sent('DELETE', '/api/settings/immich').length === 1 && /Nicht verbunden/.test(await text('.hk-set-immich .es-tag')) && await p.locator('#hk-im-url').isHidden(), 'Dienste: Immich trennen -> Etikett „Nicht verbunden“, Formular erst nach „Verbinden“');
   await p.click('#hk-im-open');
   ok(await p.locator('#hk-im-url').isVisible() && await p.locator('#hk-im-url').inputValue() === 'https://immich.example.org' && await p.locator('#hk-im-open').isHidden(), 'Dienste: „Verbinden“ klappt Adresse und Schlüssel auf (Adresse vorgeschlagen)');
   M['POST /api/settings/immich'] = { status: 400, json: { error: 'Schlüssel abgelehnt' } };
@@ -123,26 +123,26 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   await p.fill('#hk-bo-user', 'anna'); await p.fill('#hk-bo-pw', 'geheim'); await p.click('#hk-bo-go');
   await until(() => sent('POST', '/api/bookorbit/connect').length);
   ok(JSON.stringify(sent('POST', '/api/bookorbit/connect')[0].body) === JSON.stringify({ url: 'https://buecher.sommer.example', username: 'anna', password: 'geheim' }), 'Dienste: BookOrbit anmelden schickt {url, username, password}');
-  ok(await until(async () => /Verbunden/.test(await text('.hk-set-bookorbit .sp-tag')) && await p.locator('.sp-need').isHidden(), 4000), 'Dienste: danach Etikett „Verbunden“, „braucht dich“ verschwindet');
+  ok(await until(async () => /Verbunden/.test(await text('.hk-set-bookorbit .es-tag')) && await p.locator('.es-need').isHidden(), 4000), 'Dienste: danach Etikett „Verbunden“, „braucht dich“ verschwindet');
   await p.click('#hk-bo-off'); await until(() => sent('POST', '/api/bookorbit/disconnect').length);
   ok(sent('POST', '/api/bookorbit/disconnect').length === 1 && await until(() => p.locator('#hk-bo-open').count()), 'Dienste: BookOrbit trennen -> POST /api/bookorbit/disconnect');
   // Nextcloud: Rueckfrage beim Trennen; Verbinden oeffnet den Login-Link
-  t = dlg(false); await p.locator('.hk-set-nextcloud .sp-svc-a .btn-danger').click(); msg = await t;
+  t = dlg(false); await p.locator('.hk-set-nextcloud .es-svc-a .btn-danger').click(); msg = await t;
   ok(/Nextcloud trennen\?/.test(msg) && sent('DELETE', '/api/settings/nextcloud').length === 0, 'Dienste: Nextcloud trennen fragt nach; Abbrechen sendet nichts', msg);
-  t = dlg(true); await p.locator('.hk-set-nextcloud .sp-svc-a .btn-danger').click(); await t; await until(() => p.locator('#hk-nc-open').count());
-  ok(sent('DELETE', '/api/settings/nextcloud').length === 1 && /Nicht verbunden/.test(await text('.hk-set-nextcloud .sp-tag')), 'Dienste: nach Bestätigen DELETE, Etikett „Nicht verbunden“');
+  t = dlg(true); await p.locator('.hk-set-nextcloud .es-svc-a .btn-danger').click(); await t; await until(() => p.locator('#hk-nc-open').count());
+  ok(sent('DELETE', '/api/settings/nextcloud').length === 1 && /Nicht verbunden/.test(await text('.hk-set-nextcloud .es-tag')), 'Dienste: nach Bestätigen DELETE, Etikett „Nicht verbunden“');
   await p.click('#hk-nc-open');
   const pop = ctx.waitForEvent('page', { timeout: 5000 }).catch(() => null);
   await p.click('#hk-nc-go'); const pg = await pop; if (pg) await pg.close().catch(() => {});
   await until(() => sent('POST', '/api/settings/nextcloud').length);
   ok(JSON.stringify(sent('POST', '/api/settings/nextcloud')[0].body) === JSON.stringify({ url: 'https://cloud.example.org' }), 'Dienste: Nextcloud verbinden schickt {url}');
-  ok(await until(async () => /Anmeldung läuft/.test(await text('.hk-set-nextcloud .sp-tag')) && /warn/.test(await p.getAttribute('.hk-set-nextcloud .sp-tag', 'class')), 4000) && await p.evaluate(() => { const a = document.querySelector('.hk-set-nextcloud .sp-svc-a a'); return a && a.rel.includes('noopener') && a.target === '_blank'; }), 'Dienste: Anmeldung läuft: Etikett (gelb) und Link mit noopener');
+  ok(await until(async () => /Anmeldung läuft/.test(await text('.hk-set-nextcloud .es-tag')) && /warn/.test(await p.getAttribute('.hk-set-nextcloud .es-tag', 'class')), 4000) && await p.evaluate(() => { const a = document.querySelector('.hk-set-nextcloud .es-svc-a a'); return a && a.rel.includes('noopener') && a.target === '_blank'; }), 'Dienste: Anmeldung läuft: Etikett (gelb) und Link mit noopener');
   // Login in Nextcloud gescheitert/abgelaufen: der Server meldet den Grund nur einmal - er muss sichtbar sein, auch bei zugeklapptem Formular
   nc = { enabled: true, connected: false, suggest: 'https://cloud.example.org', flow: { state: '', login: null, message: 'Anmeldung abgelaufen – bitte neu verbinden.' } };
-  ok(await until(async () => /Nicht verbunden/.test(await text('.hk-set-nextcloud .sp-tag')) && await p.locator('.hk-set-nextcloud .hk-status.err').isVisible() && /Anmeldung abgelaufen/.test(await text('.hk-set-nextcloud .hk-status.err')), 6000),
+  ok(await until(async () => /Nicht verbunden/.test(await text('.hk-set-nextcloud .es-tag')) && await p.locator('.hk-set-nextcloud .hk-status.err').isVisible() && /Anmeldung abgelaufen/.test(await text('.hk-set-nextcloud .hk-status.err')), 6000),
     'Dienste: Nextcloud-Login abgelaufen: Meldung sichtbar (nicht im zugeklappten Formular versteckt)', await text('.hk-set-nextcloud'));
   // Zugriff von aussen: springt zu den Abschnitten von API & Zugriffe
-  await p.click('.sp-ext .sp-go >> nth=1'); await p.waitForTimeout(500);
+  await p.click('.es-ext .es-go >> nth=1'); await p.waitForTimeout(500);
   ok(await p.evaluate(() => document.getElementById('hk-tab-access').getAttribute('aria-current') === 'page' && /settings=access/.test(location.search)) && await p.locator('#hk-pane-oauth').isVisible(), 'Dienste: „Zugriff von außen“ → Verbundene Apps öffnet API & Zugriffe beim Abschnitt');
   for (const k of ['GET /api/settings/immich', 'DELETE /api/settings/immich', 'GET /api/bookorbit/status', 'POST /api/bookorbit/connect', 'POST /api/bookorbit/disconnect', 'GET /api/settings/nextcloud', 'DELETE /api/settings/nextcloud', 'POST /api/settings/nextcloud', 'POST /api/settings/immich']) delete M[k];
 
@@ -158,47 +158,47 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   M['POST /api/account/api-tokens'] = b => ({ token: 'sga_TESTTOKEN', name: b.name });
   await open('access');
   ok(await p.evaluate(() => document.querySelector('#hk-pane-api h3').textContent === 'API-Tokens' && !!document.querySelector('#hk-pane-oauth')), 'API: Seite API & Zugriffe mit Abschnitten API-Tokens und Verbundene Apps');
-  ok(await until(async () => (await p.evaluate(() => [...document.querySelectorAll('.sp-toc-a')].map(x => x.textContent))).join() === 'API-Tokens,Webhooks,MCP-Server für KI-Werkzeuge,Verbundene Apps', 3000), 'API: Sprungmarken in Seitenreihenfolge: API-Tokens, Webhooks, MCP-Server, Verbundene Apps', await p.evaluate(() => [...document.querySelectorAll('.sp-toc-a')].map(x => x.textContent)));
+  ok(await until(async () => (await p.evaluate(() => [...document.querySelectorAll('.es-toc-a')].map(x => x.textContent))).join() === 'API-Tokens,Webhooks,MCP-Server für KI-Werkzeuge,Verbundene Apps', 3000), 'API: Sprungmarken in Seitenreihenfolge: API-Tokens, Webhooks, MCP-Server, Verbundene Apps', await p.evaluate(() => [...document.querySelectorAll('.es-toc-a')].map(x => x.textContent)));
   const gh = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-api h4')].map(x => x.textContent));
   ok(['Deine Tokens', 'Neuer Token', 'Webhooks', 'MCP-Server für KI-Werkzeuge'].every((x, i) => gh[i] === x), 'API: Gruppen Deine Tokens, Neuer Token, Webhooks, MCP-Server', gh);
   ok((await noInline('api')).length === 0 && (await noInline('oauth')).length === 0, 'API: keine Inline-Styles');
   await noXss('#hk-pane-api', 'API (Token, Seitenbaum, Webhook)'); await noXss('#hk-pane-oauth', 'Verbundene Apps');
-  const toks = await p.evaluate(() => [...document.querySelectorAll('.api-tok')].map(r => ({ tags: [...r.querySelectorAll('.sp-tag')].map(t => t.textContent), d: r.querySelector('.sp-row-d').textContent, btn: r.querySelector('.btn').textContent })));
+  const toks = await p.evaluate(() => [...document.querySelectorAll('.api-tok')].map(r => ({ tags: [...r.querySelectorAll('.es-tag')].map(t => t.textContent), d: r.querySelector('.es-row-d').textContent, btn: r.querySelector('.btn').textContent })));
   ok(toks.length === 2 && toks[0].tags.length === 0 && toks[0].d.includes('Aufgaben lesen, Aufgaben schreiben') && toks[1].tags.join() === 'Läuft bald ab' && /nur: <img/.test(toks[1].d) && toks.every(x => x.btn === 'Widerrufen'), 'API: Tokens mit Rechten, Etikett „Läuft bald ab“, Seitenbaum, „Widerrufen“', toks);
   // je Bereich Kein Zugriff | Lesen | Lesen & Schreiben
-  const areas = await p.evaluate(() => [...document.querySelectorAll('.api-area')].map(r => ({ n: r.querySelector('.sp-row-n').textContent, o: [...r.querySelectorAll('.sp-seg-o')].map(o => o.textContent), c: r.querySelector('input:checked').dataset.level })));
+  const areas = await p.evaluate(() => [...document.querySelectorAll('.api-area')].map(r => ({ n: r.querySelector('.es-row-n').textContent, o: [...r.querySelectorAll('.es-seg-o')].map(o => o.textContent), c: r.querySelector('input:checked').dataset.level })));
   ok(areas.map(a => a.n).join() === 'Seiten,Datenbanken,Aufgaben,Dateien,Kommentare,Kalender' && areas.every(a => a.c === '') && areas.every(a => a.o.length === 3 && a.o[0] === 'Kein Zugriff' && a.o[1] === 'Lesen') &&
      areas[3].o[2] === 'Lesen & Hochladen' && areas[0].o[2] === 'Lesen & Schreiben', 'API: je Bereich „Kein Zugriff | Lesen | Lesen & Schreiben“ (Dateien: „… & Hochladen“), zu Anfang überall Kein Zugriff', areas);
-  const sw = await p.evaluate(() => [...document.querySelectorAll('.api-sw')].map(r => r.querySelector('.sp-row-n').textContent + ':' + r.querySelector('input').checked));
+  const sw = await p.evaluate(() => [...document.querySelectorAll('.api-sw')].map(r => r.querySelector('.es-row-n').textContent + ':' + r.querySelector('input').checked));
   ok(sw.join() === 'Webhooks verwalten:false,MCP-Server (KI-Werkzeuge):false,Gedächtnis:false,Raumdisplays als Lautsprecher (Home Assistant):false', 'API: Webhooks, MCP, Gedächtnis und Raumdisplay-Lautsprecher bleiben Schalter (aus)', sw);
   // Tastatur: Pfeil rechts in der Gruppe waehlt „Lesen“
   await p.locator('.api-area').first().locator('input[data-level=""]').focus(); await p.keyboard.press('ArrowRight');
   ok(await p.evaluate(() => document.querySelector('.api-area input:checked').dataset.level === 'read' && document.activeElement.value === 'read:pages'), 'API: Pfeil rechts wählt „Lesen“ (Radiogruppe, mit Tastatur bedienbar)');
-  await p.locator('.api-area').first().locator('.sp-seg-o').nth(0).click();
+  await p.locator('.api-area').first().locator('.es-seg-o').nth(0).click();
   // Zuordnung zu den Bereichen (unveraendert technisch): Attrappe fuer POST
   await p.fill('.api-name', 'Mit <b>Zeichen</b>');
-  await p.locator('.api-area').nth(0).locator('.sp-seg-o').nth(1).click();     // Seiten: Lesen
-  await p.locator('.api-area').nth(2).locator('.sp-seg-o').nth(2).click();     // Aufgaben: Lesen & Schreiben
-  await p.locator('.api-area').nth(3).locator('.sp-seg-o').nth(2).click();     // Dateien: Lesen & Hochladen
-  await p.locator('.api-sw').nth(1).locator('.sp-row-n').click();              // MCP (Klick auf den Namen der Zeile)
+  await p.locator('.api-area').nth(0).locator('.es-seg-o').nth(1).click();     // Seiten: Lesen
+  await p.locator('.api-area').nth(2).locator('.es-seg-o').nth(2).click();     // Aufgaben: Lesen & Schreiben
+  await p.locator('.api-area').nth(3).locator('.es-seg-o').nth(2).click();     // Dateien: Lesen & Hochladen
+  await p.locator('.api-sw').nth(1).locator('.es-row-n').click();              // MCP (Klick auf den Namen der Zeile)
   await p.locator('.api-sw').nth(2).click();                                   // Gedaechtnis
   await p.selectOption('.api-days', '30'); await p.fill('.api-roots', '12, 40');
   await p.click('.api-create'); await until(() => sent('POST', '/api/account/api-tokens').length);
   const pb = (sent('POST', '/api/account/api-tokens')[0] || {}).body;
   ok(pb && JSON.stringify(pb) === JSON.stringify({ name: 'Mit <b>Zeichen</b>', scopes: ['read:pages', 'read:tasks', 'write:tasks', 'read:files', 'write:files', 'mcp', 'memory'], days: 30, roots: [12, 40] }), 'API: Token erzeugen schickt Name, Bereiche (read:/write: wie bisher), Laufzeit und Seitenbäume', pb);
   ok(await until(async () => await p.locator('.api-newtok input').count() === 1 && await p.locator('.api-newtok input').inputValue() === 'sga_TESTTOKEN', 4000) && /nur jetzt sichtbar/.test(await text('.api-newtok')) && /Authorization: Bearer/.test(await text('.api-newtok')) && await p.evaluate(() => !document.querySelector('.api-newtok b')), 'API: der Token wird einmal angezeigt (Name als Text)');
-  ok(/Der Token wird nur einmal angezeigt/.test(await text('.api-g-new .sp-card-f')), 'API: Fußzeile „Der Token wird nur einmal angezeigt.“');
+  ok(/Der Token wird nur einmal angezeigt/.test(await text('.api-g-new .es-card-f')), 'API: Fußzeile „Der Token wird nur einmal angezeigt.“');
   // nach dem Erzeugen ist das Formular wieder leer (alles „Kein Zugriff“, Schalter aus); Kalender Lesen + Raumdisplays
   ok(await p.evaluate(() => [...document.querySelectorAll('.api-area input:checked')].every(i => i.dataset.level === '') && [...document.querySelectorAll('.api-sw input')].every(i => !i.checked) && document.querySelector('.api-name').value === ''), 'API: nach dem Erzeugen ist das Formular wieder leer');
   calls.length = 0; await p.fill('.api-name', 'leer');
-  await p.locator('.api-area').nth(5).locator('.sp-seg-o').nth(1).click(); await p.locator('.api-sw').nth(3).click(); await p.click('.api-create'); await until(() => sent('POST', '/api/account/api-tokens').length);
+  await p.locator('.api-area').nth(5).locator('.es-seg-o').nth(1).click(); await p.locator('.api-sw').nth(3).click(); await p.click('.api-create'); await until(() => sent('POST', '/api/account/api-tokens').length);
   ok(JSON.stringify(sent('POST', '/api/account/api-tokens')[0].body.scopes) === JSON.stringify(['read:calendar', 'raum_medien']), 'API: Kalender Lesen + Raumdisplays -> [read:calendar, raum_medien]', sent('POST', '/api/account/api-tokens')[0].body);
   // Widerrufen / Webhooks / Verbundene Apps: Rueckfrage, danach die Anfrage
   t = dlg(false); await p.locator('.api-tok').nth(0).locator('.btn-danger').click(); msg = await t;
   ok(/widerrufen\?/.test(msg) && sent('DELETE', /api-tokens/).length === 0, 'API: Widerrufen fragt nach; Abbrechen sendet nichts', msg);
   t = dlg(true); await p.locator('.api-tok').nth(0).locator('.btn-danger').click(); await t;
   ok(sent('DELETE', '/api/account/api-tokens/1').length === 1, 'API: nach Bestätigen DELETE /api/account/api-tokens/1');
-  const hk = await p.evaluate(() => { const r = document.querySelector('.api-hook'); return r && { tags: [...r.querySelectorAll('.sp-tag')].map(x => x.textContent), btns: [...r.querySelectorAll('.btn')].map(x => x.textContent) }; });
+  const hk = await p.evaluate(() => { const r = document.querySelector('.api-hook'); return r && { tags: [...r.querySelectorAll('.es-tag')].map(x => x.textContent), btns: [...r.querySelectorAll('.btn')].map(x => x.textContent) }; });
   ok(hk && hk.tags.join() === 'aktiv' && hk.btns.join() === 'Testen,Ausschalten,Löschen', 'API: Webhook mit Etikett „aktiv“ und Testen/Ausschalten/Löschen', hk);
   await p.locator('.api-hook .btn', { hasText: 'Ausschalten' }).click(); await until(() => sent('PATCH', '/api/account/webhooks/7').length);
   ok(JSON.stringify(sent('PATCH', '/api/account/webhooks/7')[0].body) === JSON.stringify({ active: false }), 'API: Ausschalten schickt {active: false}');
@@ -217,14 +217,14 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   let first = true;
   M['POST /api/account/api-tokens'] = b => { if (first) { first = false; return { status: 403, json: { error: 'reauth', reauth: true } }; } return { token: 'sga_ZWEI', name: b.name }; };
   M['POST /api/account/security/confirm'] = { ok: true };
-  calls.length = 0; await p.fill('.api-name', 'Zweiter'); await p.locator('.api-area').nth(1).locator('.sp-seg-o').nth(1).click(); await p.click('.api-create');
+  calls.length = 0; await p.fill('.api-name', 'Zweiter'); await p.locator('.api-area').nth(1).locator('.es-seg-o').nth(1).click(); await p.click('.api-create');
   ok(await until(() => p.locator('#hk-api-tokens .mfa-confirm:not([hidden]) input[type=password]').count(), 4000) && sent('POST', '/api/account/api-tokens').length === 1, 'API: ohne frische Bestätigung kommt die Passwortabfrage, es wird noch nichts erzeugt');
   await p.fill('#hk-api-tokens .mfa-confirm input[type=password]', 'x'); await p.click('#hk-api-tokens .mfa-confirm .btn-primary');
   ok(await until(async () => sent('POST', '/api/account/security/confirm').length === 1 && sent('POST', '/api/account/api-tokens').length === 2 && await p.locator('.api-newtok input').inputValue() === 'sga_ZWEI', 5000), 'API: nach „Bestätigen“ wird der Token erzeugt (zweiter Versuch)');
   // echter Server: ein Token von Anfang bis Ende
   for (const k of Object.keys(M)) delete M[k];
   await open('access');
-  await p.fill('.api-name', XSS); await p.locator('.api-area').nth(0).locator('.sp-seg-o').nth(1).click(); await p.locator('.api-area').nth(2).locator('.sp-seg-o').nth(2).click(); await p.click('.api-create');
+  await p.fill('.api-name', XSS); await p.locator('.api-area').nth(0).locator('.es-seg-o').nth(1).click(); await p.locator('.api-area').nth(2).locator('.es-seg-o').nth(2).click(); await p.click('.api-create');
   await p.waitForSelector('#hk-api-tokens .mfa-confirm input[type=password], #hk-api-tokens .api-newtok', { timeout: 8000 });
   if (await p.$('#hk-api-tokens .mfa-confirm:not([hidden]) input[type=password]')) { await p.fill('#hk-api-tokens .mfa-confirm input[type=password]', PASS); await p.click('#hk-api-tokens .mfa-confirm .btn-primary'); }
   await p.waitForSelector('#hk-api-tokens .api-newtok input', { timeout: 8000 });
@@ -246,14 +246,14 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   M['GET /api/account/backup/remote'] = { items: [{ name: 'saga-' + XSS + '.age', size: 1024, complete: true }] };
   M['PUT /api/account/backup/settings'] = {};
   await open('backup');
-  let st = await p.evaluate(() => ({ card: document.querySelector('.ub-state').textContent, tag: document.querySelector('.ub-state .sp-tag').textContent, steps: [...document.querySelectorAll('.sp-step')].map(s => s.querySelector('.sp-step-n').textContent + ':' + s.querySelector('.sp-row-n span').textContent), groups: [...document.querySelectorAll('#hk-pane-backup h4')].map(h => h.textContent), run: document.getElementById('ub-run').disabled, why: document.querySelector('.ub-g-status .sp-card-f').textContent }));
+  let st = await p.evaluate(() => ({ card: document.querySelector('.ub-state').textContent, tag: document.querySelector('.ub-state .es-tag').textContent, steps: [...document.querySelectorAll('.es-step')].map(s => s.querySelector('.es-step-n').textContent + ':' + s.querySelector('.es-row-n span').textContent), groups: [...document.querySelectorAll('#hk-pane-backup h4')].map(h => h.textContent), run: document.getElementById('ub-run').disabled, why: document.querySelector('.ub-g-status .es-card-f').textContent }));
   ok(/Noch nicht eingerichtet/.test(st.card) && st.tag === '0 von 3 Schritten' && st.steps.join() === '1:Ziel verbinden,2:Schlüssel hinterlegen,3:Zeitplan wählen', 'Backup: Statuskarte „Noch nicht eingerichtet · 0 von 3 Schritten“, drei nummerierte Schritte', st);
   ok(['Einrichten', 'Status', 'Was gesichert wird', 'Seiten nicht sichern', 'Backup einspielen'].every(x => st.groups.includes(x)) && st.run && /Schritt 1 und 2 erledigt/.test(st.why), 'Backup: Gruppen Einrichten, Status, Was gesichert wird, Seiten nicht sichern, Backup einspielen; „Jetzt sichern“ aus, der Grund steht daneben', st);
   ok((await noInline('backup')).length === 0, 'Backup: keine Inline-Styles');
-  ok(await p.evaluate(() => { const r = [...document.querySelectorAll('.ub-g-status .sp-row')].find(x => /Letzte Läufe/.test(x.textContent)); return !!r && /noch keine/.test(r.textContent); }), 'Backup: Status: Zeile „Letzte Läufe“ („noch keine“, solange nichts lief)');
+  ok(await p.evaluate(() => { const r = [...document.querySelectorAll('.ub-g-status .es-row')].find(x => /Letzte Läufe/.test(x.textContent)); return !!r && /noch keine/.test(r.textContent); }), 'Backup: Status: Zeile „Letzte Läufe“ („noch keine“, solange nichts lief)');
   // Schritt 1: Nextcloud-Adresse, oder anderes WebDAV mit Benutzer und Passwort, Ordner
   ok(await p.locator('.ub-target input[type=url]').isVisible() && await p.locator('.ub-target input[type=password]').isHidden(), 'Backup: Schritt 1 zeigt nur die Adresse, Benutzer/Passwort/Ordner erst nach „Anderes WebDAV-Ziel …“');
-  await p.click('.ub-target .sp-link');
+  await p.click('.ub-target .es-link');
   ok(await p.locator('.ub-target input[type=password]').isVisible() && await p.locator('.ub-target input[type=text]').count() === 2, 'Backup: „Anderes WebDAV-Ziel“ klappt Benutzer, Passwort und Ordner auf');
   M['POST /api/account/backup/connect'] = {};
   await p.fill('.ub-target input[type=url]', 'https://dav.example.org/f'); await p.locator('.ub-target input[type=text]').nth(0).fill('anna'); await p.fill('.ub-target input[type=password]', 'pw'); await p.locator('.ub-target .btn-primary').click();
@@ -267,20 +267,20 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   ok(JSON.stringify(sent('POST', '/api/account/backup/key/confirm')[0].body) === JSON.stringify({ last6: 'ABCDEF' }), 'Backup: Bestätigung mit den letzten 6 Zeichen {last6}');
   await open('backup');
   ok(await p.locator('.ub-keys textarea').isHidden(), 'Backup: eigener öffentlicher Schlüssel erst nach dem Link „Eigenen öffentlichen Schlüssel eintragen …“');
-  await p.locator('.ub-keys .sp-link').click(); await p.locator('.ub-keys textarea').fill('age1abc'); await p.locator('.ub-keys .ub-more .btn').click(); await until(() => sent('POST', '/api/account/backup/key').length);
+  await p.locator('.ub-keys .es-link').click(); await p.locator('.ub-keys textarea').fill('age1abc'); await p.locator('.ub-keys .ub-more .btn').click(); await until(() => sent('POST', '/api/account/backup/key').length);
   ok(JSON.stringify(sent('POST', '/api/account/backup/key')[0].body) === JSON.stringify({ key: 'age1abc' }), 'Backup: Hinzufügen schickt {key}');
   // eingerichtet: Status, Zeitplan, Rueckfragen
   bk = BK({ target: { kind: 'nextcloud', address: 'cloud.example.org', user: XSS, folder: XSS, flow: true, allowed: true }, keys: [{ short: 'age1x…q9', fp: XSS }], schedule: 'weekly', weekday: 6, last_ok: NOW - 2 * D, next: NOW + 5 * D, ready: true, runs: [{ started: NOW - 2 * D, finished: NOW - 2 * D + 5, ok: true, size: 2048, step: '', error: '' }] });
   await open('backup');
-  st = await p.evaluate(() => ({ card: document.querySelector('.ub-state').textContent, tag: document.querySelector('.ub-state .sp-tag').textContent, done: document.querySelectorAll('.sp-step-ok').length, run: document.getElementById('ub-run').disabled }));
+  st = await p.evaluate(() => ({ card: document.querySelector('.ub-state').textContent, tag: document.querySelector('.ub-state .es-tag').textContent, done: document.querySelectorAll('.es-step-ok').length, run: document.getElementById('ub-run').disabled }));
   ok(/Backup ist eingerichtet/.test(st.card) && st.tag === '3 von 3 Schritten' && st.done === 3 && !st.run, 'Backup: eingerichtet: „3 von 3 Schritten“, drei erledigte Schritte, „Jetzt sichern“ aktiv', st);
-  const runs = await p.evaluate(() => { const r = [...document.querySelectorAll('.ub-g-status .sp-row')].find(x => /Letzte Läufe/.test(x.textContent)); return r && [...r.querySelectorAll('li')].map(l => [...l.querySelectorAll('.sp-tag')].map(t => t.textContent).join() + '|' + l.textContent); });
+  const runs = await p.evaluate(() => { const r = [...document.querySelectorAll('.ub-g-status .es-row')].find(x => /Letzte Läufe/.test(x.textContent)); return r && [...r.querySelectorAll('li')].map(l => [...l.querySelectorAll('.es-tag')].map(t => t.textContent).join() + '|' + l.textContent); });
   ok(runs && runs.length === 1 && /^ok\|/.test(runs[0]) && !/✓/.test(runs[0]), 'Backup: letzter Lauf als Zeile mit Etikett „ok“ (kein ✓)', runs);
   ok(await p.evaluate(() => { const li = document.querySelector('.ub-keys ul.ub-runs li'), p = document.querySelector('.ub-keys'); return !!li && Math.abs(li.getBoundingClientRect().left - p.getBoundingClientRect().left) < 2; }), 'Backup: Schlüsselzeile steht bündig mit dem Text der Karte');
   await noXss('#hk-pane-backup', 'Backup (Ziel, Schlüssel, Seiten)');
   M['POST /api/account/backup/run'] = {}; await p.click('#ub-run'); await until(() => sent('POST', '/api/account/backup/run').length);
   ok(sent('POST', '/api/account/backup/run').length === 1, 'Backup: „Jetzt sichern“ schickt POST /api/account/backup/run');
-  await p.click('.ub-g-status .sp-card-f .btn:not(.btn-primary)'); await p.waitForTimeout(500);
+  await p.click('.ub-g-status .es-card-f .btn:not(.btn-primary)'); await p.waitForTimeout(500);
   ok(await p.evaluate(() => !!document.querySelector('.ub-remote code') && !document.querySelector('.ub-remote img')), 'Backup: „Backups im Ziel anzeigen“ listet die Backups als Text');
   // Zeitplan: jede Einstellung schickt nur sich selbst
   calls.length = 0;
@@ -321,7 +321,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   M['PUT /api/account/backup/settings'] = {}; Object.assign(bk, { schedule: 'weekly', time: '03:00' }); await open('backup');
   // Schalter
   calls.length = 0; await p.locator('.ub-cat').nth(3).click(); await until(() => sent('PUT', '/api/account/backup/settings').length);
-  const sv = await until(async () => /Gespeichert/.test(await text('.ub-g-content .sp-card-m')), 3000);
+  const sv = await until(async () => /Gespeichert/.test(await text('.ub-g-content .es-card-m')), 3000);
   ok(JSON.stringify(sent('PUT', '/api/account/backup/settings')[0].body) === JSON.stringify({ cats: { trash: true } }) && sv, 'Backup: Schalter „Papierkorb“ speichert sofort {cats: {trash: true}}, „Gespeichert“', { b: sent('PUT', '/api/account/backup/settings')[0].body, t: await text('.ub-g-content') });
   calls.length = 0; await p.locator('.ub-g-exclude select').selectOption('5'); await until(() => sent('PUT', '/api/account/backup/settings').length);
   ok(JSON.stringify(sent('PUT', '/api/account/backup/settings')[0].body) === JSON.stringify({ exclude: [5] }) && /Reisen/.test(await text('.ub-g-exclude')), 'Backup: Seite ausschließen speichert sofort {exclude: [5]}');
@@ -338,15 +338,15 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   // Einspielen
   M['POST /api/account/backup/restore/upload'] = { token: 'up1' }; M['POST /api/account/backup/restore'] = { pages: 3, files: 1 };
   await p.locator('.ub-g-restore input[type=file]').setInputFiles({ name: 'b.age', mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
-  await p.locator('.ub-g-restore textarea').fill('AGE-SECRET-KEY-1XYZ'); await p.locator('.ub-g-restore label.sp-row').nth(1).click();   // Papierkorb mit einspielen
-  await p.locator('.ub-g-restore .sp-card-f .btn-primary').click(); await until(() => sent('POST', '/api/account/backup/restore').length);
+  await p.locator('.ub-g-restore textarea').fill('AGE-SECRET-KEY-1XYZ'); await p.locator('.ub-g-restore label.es-row').nth(1).click();   // Papierkorb mit einspielen
+  await p.locator('.ub-g-restore .es-card-f .btn-primary').click(); await until(() => sent('POST', '/api/account/backup/restore').length);
   ok(JSON.stringify(sent('POST', '/api/account/backup/restore')[0].body) === JSON.stringify({ key: 'AGE-SECRET-KEY-1XYZ', folder: true, trash: true, tasks: false, bookmarks: false, contacts: false, token: 'up1' }), 'Backup: Einspielen schickt Schlüssel, Auswahl und Upload-Kennung', sent('POST', '/api/account/backup/restore')[0].body);
-  ok(await until(async () => /Eingespielt: 3 Seiten, 1 Dateien/.test(await text('.ub-g-restore .sp-card-m')), 3000), 'Backup: Rückmeldung „Eingespielt: 3 Seiten, 1 Dateien.“');
+  ok(await until(async () => /Eingespielt: 3 Seiten, 1 Dateien/.test(await text('.ub-g-restore .es-card-m')), 3000), 'Backup: Rückmeldung „Eingespielt: 3 Seiten, 1 Dateien.“');
   // laufendes Backup / Fehler: Statuskarte
   bk = BK({ target: { kind: 'webdav', address: 'https://dav.example.org', user: '', folder: 'x', flow: false, allowed: true }, keys: [{ short: 'a', fp: 'f' }], ready: true, runs: [{ started: NOW - 60, finished: NOW - 30, ok: false, size: 0, step: '', error: 'Ziel nicht erreichbar' }] });
   await open('backup');
-  ok(await p.evaluate(() => [...document.querySelectorAll('.ub-g-status li .sp-tag')].map(t => t.textContent).join() === 'fehlgeschlagen'), 'Backup: fehlgeschlagener Lauf trägt das Etikett „fehlgeschlagen“');
-  ok(/Das letzte Backup ist fehlgeschlagen/.test(await text('.ub-state')) && /Fehler/.test(await text('.ub-state .sp-tag')) && /Ziel nicht erreichbar/.test(await text('.ub-state')), 'Backup: Fehlerfall: Statuskarte „Das letzte Backup ist fehlgeschlagen · Fehler“ mit dem Grund');
+  ok(await p.evaluate(() => [...document.querySelectorAll('.ub-g-status li .es-tag')].map(t => t.textContent).join() === 'fehlgeschlagen'), 'Backup: fehlgeschlagener Lauf trägt das Etikett „fehlgeschlagen“');
+  ok(/Das letzte Backup ist fehlgeschlagen/.test(await text('.ub-state')) && /Fehler/.test(await text('.ub-state .es-tag')) && /Ziel nicht erreichbar/.test(await text('.ub-state')), 'Backup: Fehlerfall: Statuskarte „Das letzte Backup ist fehlgeschlagen · Fehler“ mit dem Grund');
   bk = BK({ allowed: false }); await open('backup');
   ok(/abgeschaltet/.test(await text('#hk-pane-backup .ub')), 'Backup: vom Admin abgeschaltet: Hinweis statt Bereich');
   for (const k of Object.keys(M)) delete M[k];
@@ -357,7 +357,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   ok(await p.evaluate(() => { const b = document.querySelector('.hk-dlg-body.navved'); return b.scrollWidth - b.clientWidth <= 1; }), 'Handy (390 px): API & Zugriffe ohne waagrechtes Scrollen');
   await open('apps'); ok(await p.evaluate(() => { const b = document.querySelector('.hk-dlg-body.navved'); return b.scrollWidth - b.clientWidth <= 1; }), 'Handy (390 px): Apps & Geräte ohne waagrechtes Scrollen');
   await open('backup'); ok(await p.evaluate(() => { const b = document.querySelector('.hk-dlg-body.navved'); return b.scrollWidth - b.clientWidth <= 1; }), 'Handy (390 px): Mein Backup ohne waagrechtes Scrollen');
-  await open('services'); ok(await p.evaluate(() => { const b = document.querySelector('.hk-dlg-body.navved'); return b.scrollWidth - b.clientWidth <= 1 && getComputedStyle(document.querySelector('.sp-svcgrid')).gridTemplateColumns.split(' ').length === 1; }), 'Handy (390 px): Verbundene Dienste einspaltig ohne waagrechtes Scrollen');
+  await open('services'); ok(await p.evaluate(() => { const b = document.querySelector('.hk-dlg-body.navved'); return b.scrollWidth - b.clientWidth <= 1 && getComputedStyle(document.querySelector('.es-svcgrid')).gridTemplateColumns.split(' ').length === 1; }), 'Handy (390 px): Verbundene Dienste einspaltig ohne waagrechtes Scrollen');
 
   await b.close();
   ok(errs.length === 0, 'keine Skriptfehler auf der Seite', errs);

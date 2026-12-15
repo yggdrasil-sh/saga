@@ -49,9 +49,9 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   const open = async k => { calls.length = 0; await p.goto(BASE + '/dashboard?settings=' + k); await p.waitForSelector('.hk-dialog-set'); await p.waitForTimeout(1500); };
   const noInline = pane => p.evaluate(pane => [...document.querySelectorAll('#hk-pane-' + pane + ' [style]:not(.kb-av)')].map(x => x.className + ':' + x.getAttribute('style')), pane);
   const text = sel => p.evaluate(s => (document.querySelector(s) || {}).textContent || '', sel);
-  const bar = pane => p.evaluate(pn => { const s = document.querySelector('#hk-pane-' + pn + ' .sp-savebar'); return s && !s.hidden ? s.textContent.replace(/\s+/g, ' ').trim() : ''; }, pane);
-  // Zeile der Bausteine, in der ein Steuerelement steht: Schalter (role=switch) bzw. Auswahl in .sp-row mit Name
-  const rowOf = sel => p.evaluate(s => { const i = document.querySelector(s); const r = i && i.closest('.sp-row'); return r ? { n: (r.querySelector('.sp-row-n') || {}).textContent || '', sw: i.classList.contains('hk-switch') && i.getAttribute('role') === 'switch', card: !!r.closest('.sp-card') } : null; }, sel);
+  const bar = pane => p.evaluate(pn => { const s = document.querySelector('#hk-pane-' + pn + ' .es-savebar'); return s && !s.hidden ? s.textContent.replace(/\s+/g, ' ').trim() : ''; }, pane);
+  // Zeile der Bausteine, in der ein Steuerelement steht: Schalter (role=switch) bzw. Auswahl in .es-row mit Name
+  const rowOf = sel => p.evaluate(s => { const i = document.querySelector(s); const r = i && i.closest('.es-row'); return r ? { n: (r.querySelector('.es-row-n') || {}).textContent || '', sw: i.classList.contains('hk-switch') && i.getAttribute('role') === 'switch', card: !!r.closest('.es-card') } : null; }, sel);
 
   // ============================================================================================ Assistent
   await area('Assistent', async () => {
@@ -70,25 +70,25 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     ok(r && r.sw && /Tageszeile/.test(r.n), 'Assistent: „Tageszeile auf Heute“ ist ein Schalter in einer Zeile', r);
     ok(await p.evaluate(() => { const i = document.getElementById('hk-saga-today'), h = document.getElementById('hk-saga-today-h'); return !!h && i.getAttribute('aria-describedby') === h.id && /Ohne KI/.test(h.textContent); }), 'Assistent: Erklärung der Tageszeile hängt am Schalter (aria-describedby)');
     const t0 = await p.isChecked('#hk-saga-today');
-    calls.length = 0; await p.click('#hk-pane-saga .hk-saga-today .sp-row-n');
+    calls.length = 0; await p.click('#hk-pane-saga .hk-saga-today .es-row-n');
     ok(await until(() => sent('PUT', '/api/ai/today').length === 1 && sent('PUT', '/api/ai/today')[0].body.on === !t0), 'Assistent: Klick auf den Namen schaltet die Tageszeile (PUT /api/ai/today)', sent('PUT', '/api/ai/today'));
     await until(async () => !(await p.isDisabled('#hk-saga-today'))); await p.click('#hk-saga-today'); await p.waitForTimeout(500);
-    const cs = await p.evaluate(() => { const r = document.querySelector('#hk-pane-saga .sg-set-consent'); return r && { tag: (r.querySelector('.sp-tag') || {}).className + ':' + (r.querySelector('.sp-tag') || {}).textContent, st: (r.querySelector('.sg-set-state') || {}).textContent }; });
-    ok(cs && cs.tag === 'sp-tag sp-tag-ok:Erteilt' && /Du nutzt .* seit/.test(cs.st), 'Assistent: Einwilligung als Zeile mit Etikett „Erteilt“ und dem Satz „Du nutzt … seit …“', cs);
-    const hist = await p.evaluate(() => { const r = [...document.querySelectorAll('#hk-pane-saga .sg-set-row')].find(x => /Verlauf speichern/.test(x.textContent)); const i = r && r.querySelector('input[type=checkbox]'); return r && i ? { sw: i.getAttribute('role'), on: i.checked, d: (r.querySelector('.sp-row-d') || {}).textContent } : null; });
+    const cs = await p.evaluate(() => { const r = document.querySelector('#hk-pane-saga .sg-set-consent'); return r && { tag: (r.querySelector('.es-tag') || {}).className + ':' + (r.querySelector('.es-tag') || {}).textContent, st: (r.querySelector('.sg-set-state') || {}).textContent }; });
+    ok(cs && cs.tag === 'es-tag es-tag-ok:Erteilt' && /Du nutzt .* seit/.test(cs.st), 'Assistent: Einwilligung als Zeile mit Etikett „Erteilt“ und dem Satz „Du nutzt … seit …“', cs);
+    const hist = await p.evaluate(() => { const r = [...document.querySelectorAll('#hk-pane-saga .sg-set-row')].find(x => /Verlauf speichern/.test(x.textContent)); const i = r && r.querySelector('input[type=checkbox]'); return r && i ? { sw: i.getAttribute('role'), on: i.checked, d: (r.querySelector('.es-row-d') || {}).textContent } : null; });
     ok(hist && hist.sw === 'switch' && /24 Stunden/.test(hist.d), 'Assistent: „Verlauf speichern“ als Schalterzeile mit Satz', hist);
     calls.length = 0;
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Verlauf speichern' }).locator('input').click();
     ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.history === !hist.on)), 'Assistent: Verlauf speichern sofort (PUT /api/ai/prefs {history})');
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Verlauf speichern' }).locator('input').click(); await p.waitForTimeout(400);
-    const src = await p.evaluate(() => { const g = [...document.querySelectorAll('#hk-pane-saga .sp-group')].find(x => /lesen darf/.test((x.querySelector('h4') || {}).textContent || '')); return g ? [...g.querySelectorAll('.sp-row')].map(r => r.querySelector('.sp-row-n').textContent + ':' + (r.querySelector('.hk-switch') || {}).checked) : null; });
+    const src = await p.evaluate(() => { const g = [...document.querySelectorAll('#hk-pane-saga .es-group')].find(x => /lesen darf/.test((x.querySelector('h4') || {}).textContent || '')); return g ? [...g.querySelectorAll('.es-row')].map(r => r.querySelector('.es-row-n').textContent + ':' + (r.querySelector('.hk-switch') || {}).checked) : null; });
     ok(src && src.length === 4 && src.every(x => /:true$/.test(x)) && /^Aufgaben/.test(src[1]), 'Assistent: Gruppe „Was … lesen darf“ mit vier Schaltern (Seiten, Aufgaben, Termine, Chat)', src);
     calls.length = 0;
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Aufgaben' }).locator('.hk-switch').click();
     ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.sources && c.body.sources.tasks === false && Object.keys(c.body.sources).length === 1)), 'Assistent: eine Quelle aus schickt nur sie (sources {tasks:false})', calls);
     ok(await until(async () => (await api('GET', '/api/ai/prefs')).d.sources.tasks === false), 'Assistent: Quelle ist gespeichert', (await api('GET', '/api/ai/prefs')).d.sources);
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Aufgaben' }).locator('.hk-switch').click(); await p.waitForTimeout(400);
-    const md = await p.evaluate(() => { const m = document.getElementById('sg-mydata'); return m && { grp: m.classList.contains('sp-group'), h: m.querySelector('h4').textContent, card: !!m.querySelector('.sp-card'), btns: [...m.querySelectorAll('.btn')].map(b => b.textContent), destr: !!m.querySelector('.sp-card-f .btn-destr'), adm: (m.querySelector('.sp-card .sg-admin summary') || {}).textContent }; });
+    const md = await p.evaluate(() => { const m = document.getElementById('sg-mydata'); return m && { grp: m.classList.contains('es-group'), h: m.querySelector('h4').textContent, card: !!m.querySelector('.es-card'), btns: [...m.querySelectorAll('.btn')].map(b => b.textContent), destr: !!m.querySelector('.es-card-f .btn-destr'), adm: (m.querySelector('.es-card .sg-admin summary') || {}).textContent }; });
     ok(md && md.grp && md.h === 'Meine Daten' && md.card && md.destr && md.adm === 'Was mein Admin sehen kann'
       && ['Einwilligung widerrufen', 'Verlauf und Aufträge exportieren (JSON)', 'Alles löschen'].every(x => md.btns.indexOf(x) >= 0), 'Assistent: „Meine Daten“ als Gruppe mit Karte: Export, Widerrufen, Alles löschen (Fußzeile), „Was mein Admin sehen kann“', md);
     await p.click('#sg-mydata .btn-destr'); await until(() => p.$('.hk-ask'), 3000);
@@ -105,7 +105,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     r = await rowOf('#hk-mem-on');
     ok(r && r.sw && r.n === 'Gedächtnis nutzen' && r.card, 'Gedächtnis: „Gedächtnis nutzen“ als Schalterzeile einer Karte', r);
     ok(await p.evaluate(() => !!document.querySelector('label[for=hk-mem-on]') && !!document.querySelector('label[for=hk-mem-db]') && !!document.querySelector('.hk-mem-corec #hk-mem-core')), 'Gedächtnis: Datenbank und Ich-Kern-Seite als Zeilen mit Etikett');
-    const cols = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-memory .hk-mem-cols li.sp-row')].map(li => ({ f: li.dataset.f, n: li.querySelector('.sp-row-n').textContent, tag: (li.querySelector('.sp-tag') || {}).textContent, ib: (li.querySelector('.sp-row-n .hk-mem-ib') || {}).textContent, lab: (li.querySelector('.hk-mem-ib') || { getAttribute: () => '' }).getAttribute('aria-label') })));
+    const cols = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-memory .hk-mem-cols li.es-row')].map(li => ({ f: li.dataset.f, n: li.querySelector('.es-row-n').textContent, tag: (li.querySelector('.es-tag') || {}).textContent, ib: (li.querySelector('.es-row-n .hk-mem-ib') || {}).textContent, lab: (li.querySelector('.hk-mem-ib') || { getAttribute: () => '' }).getAttribute('aria-label') })));
     ok(cols.length >= 10 && cols.every(c => c.tag === 'gefunden'), 'Gedächtnis: Spalten als Zeilen mit Etikett „gefunden“', cols.slice(0, 3));
     // 3681 B-2: je Spalte das kleine ⓘ (wie auf main) statt elfmal „Mehr dazu“; aria-label nennt die Frage
     ok(cols.every(c => c.ib === 'ⓘ' && /^Wozu „.+“\?$/.test(c.lab)) && !/Mehr dazu/.test(await text('#hk-pane-memory .hk-mem-cols')), 'Gedächtnis: je Spalte ein ⓘ neben dem Namen (aria-label „Wozu …?“), kein „Mehr dazu“', cols.slice(0, 2));
@@ -115,9 +115,9 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     await ib.focus(); await p.keyboard.press('Enter');
     ok(await p.evaluate(() => { const b = document.querySelector('#hk-pane-memory .hk-mem-cols .hk-mem-ib'); return document.activeElement === b && b.getAttribute('aria-expanded') === 'false' && document.getElementById(b.getAttribute('aria-controls')).hidden; }), 'Gedächtnis: ⓘ per Tastatur (Enter) wieder zu');
     // Pflichtfelder zugeklappt wie die Glocken (HK.sp.fold): Kurzfassung, „Anpassen“, Schalter speichern sofort
-    const reqOf = () => p.evaluate(() => { const f = document.getElementById('hk-mem-req'), c = f && f.closest('.sp-card'), h = c && c.querySelector('.hk-mem-req-head'), b = h && h.querySelector('button');
-      return f && { card: !!c, sum: h && h.querySelector('.sp-row-n').textContent, hid: f.hidden, btn: b && b.textContent, exp: b && b.getAttribute('aria-expanded'), ctl: b && b.getAttribute('aria-controls'), lg: f.querySelector('legend').textContent,
-        rows: [...f.querySelectorAll('.sp-row')].map(r => r.dataset.f + ':' + (r.querySelector('.hk-switch') || {}).checked) }; });
+    const reqOf = () => p.evaluate(() => { const f = document.getElementById('hk-mem-req'), c = f && f.closest('.es-card'), h = c && c.querySelector('.hk-mem-req-head'), b = h && h.querySelector('button');
+      return f && { card: !!c, sum: h && h.querySelector('.es-row-n').textContent, hid: f.hidden, btn: b && b.textContent, exp: b && b.getAttribute('aria-expanded'), ctl: b && b.getAttribute('aria-controls'), lg: f.querySelector('legend').textContent,
+        rows: [...f.querySelectorAll('.es-row')].map(r => r.dataset.f + ':' + (r.querySelector('.hk-switch') || {}).checked) }; });
     let req = await reqOf();
     ok(req && req.card && req.sum === 'Pflicht beim Anlegen: keine' && req.hid && req.btn === 'Anpassen' && req.exp === 'false' && req.ctl === 'hk-mem-req', 'Gedächtnis: Pflichtfelder zugeklappt mit „Pflicht beim Anlegen: keine“ und „Anpassen“', req);
     await p.click('#hk-pane-memory .hk-mem-req-head button');
@@ -140,7 +140,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     ok(req && req.hid && req.sum === 'Pflicht beim Anlegen: Projekt, Art' && req.rows.join() === 'projekt:true,art:true,schlagworte:false,wichtigkeit:false,valenz:false,erregung:false', 'Gedächtnis: nach dem Neuladen zugeklappt, Kurzfassung und Schalter wie gespeichert', req);
     await api('PUT', '/api/account/memory', { required: [] });
     await open('memory'); await until(() => p.$('#hk-mem-req'), 6000);
-    const hs = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-memory .sp-group > h4')].map(h => h.textContent));
+    const hs = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-memory .es-group > h4')].map(h => h.textContent));
     ok(['Pflichtfelder', 'Stand', 'Nickerchen', 'Schattenmodus (Probelauf)'].every(x => hs.indexOf(x) >= 0) && hs.some(h => /^Spalten in/.test(h)), 'Gedächtnis: Gruppen Spalten, Pflichtfelder, Stand, Nickerchen, Schattenmodus', hs);
     r = await rowOf('#hk-mem-shadow');
     ok(r && r.sw && r.n === 'Schattenmodus', 'Gedächtnis: Schattenmodus als Schalterzeile', r);
@@ -157,15 +157,15 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     await open('pages'); await until(() => p.$('#hk-random-cover'), 6000);
     r = await rowOf('#hk-random-cover');
     ok(r && r.sw && /zufälligem Titelbild/.test(r.n) && r.card, 'Seiten: „Neue Seiten mit zufälligem Titelbild“ als Schalterzeile', r);
-    ok(await p.evaluate(() => { const x = document.querySelector('#hk-pane-pages .hk-pg-cover .sp-row-x'); return !!x && x.hidden && /Titelbild-Galerie/.test(x.textContent); }), 'Seiten: Erklärung vollständig hinter „Mehr dazu“');
+    ok(await p.evaluate(() => { const x = document.querySelector('#hk-pane-pages .hk-pg-cover .es-row-x'); return !!x && x.hidden && /Titelbild-Galerie/.test(x.textContent); }), 'Seiten: Erklärung vollständig hinter „Mehr dazu“');
     const rc = await p.isChecked('#hk-random-cover');
-    await p.click('#hk-pane-pages .hk-pg-cover .sp-link');
-    ok(await p.isChecked('#hk-random-cover') === rc && await p.isVisible('#hk-pane-pages .hk-pg-cover .sp-row-x'), 'Seiten: „Mehr dazu“ klappt auf, ohne den Schalter umzulegen');
-    calls.length = 0; await p.click('#hk-pane-pages .hk-pg-cover .sp-row-n');
+    await p.click('#hk-pane-pages .hk-pg-cover .es-link');
+    ok(await p.isChecked('#hk-random-cover') === rc && await p.isVisible('#hk-pane-pages .hk-pg-cover .es-row-x'), 'Seiten: „Mehr dazu“ klappt auf, ohne den Schalter umzulegen');
+    calls.length = 0; await p.click('#hk-pane-pages .hk-pg-cover .es-row-n');
     ok(await until(() => sent('PUT', '/api/account/pages').some(c => c.body.random_cover === !rc)) && (await api('GET', '/api/account/pages')).d.random_cover === !rc, 'Seiten: Klick auf den Namen schaltet und speichert sofort (PUT /api/account/pages)');
     await until(async () => !(await p.isDisabled('#hk-random-cover'))); await p.click('#hk-random-cover'); await p.waitForTimeout(400);
     ok(/Gespeichert/.test(await text('#hk-pane-pages .hk-status')), 'Seiten: Meldung „Gespeichert“ in der Karte');
-    const ed = await p.evaluate(() => { const r = document.querySelector('#hk-pane-pages .hk-pg-editor'); return r ? { n: (r.querySelector('.sp-row-n') || {}).textContent, d: (r.querySelector('.sp-row-d') || {}).textContent || '', sw: !!r.querySelector('#hk-editor-tiptap') } : null; });
+    const ed = await p.evaluate(() => { const r = document.querySelector('#hk-pane-pages .hk-pg-editor'); return r ? { n: (r.querySelector('.es-row-n') || {}).textContent, d: (r.querySelector('.es-row-d') || {}).textContent || '', sw: !!r.querySelector('#hk-editor-tiptap') } : null; });
     ok(ed && (ed.sw ? /Tiptap/.test(ed.n) : ed.n === 'Seiten-Editor' && /^Standard \(Tiptap\) – festgelegt vom Admin\.$|^Klassisch \(Editor\.js\) – festgelegt vom Admin\.$/.test(ed.d)), 'Seiten: Seiten-Editor als Zeile mit Titel und Beschreibung (Schalter oder „… – festgelegt vom Admin.“)', ed);
     ok((await noInline('pages')).length === 0, 'Seiten: keine Inline-Styles', await noInline('pages'));
 
@@ -178,7 +178,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
       const a = await api('POST', '/api/settings/calendars', { base_url: S.caldav, username: S.radUser, password: S.radPw, label: 'Familie ' + XSS, calendars: cals });
       ok(a.s === 200 && cals.length >= 2, 'Kalender: Konto mit zwei Kalendern angelegt (Radicale)', { s: a.s, n: cals.length });
       await open('calendar'); await until(() => p.$('#hk-pane-calendar .hk-acc'), 6000);
-      const acc = await p.evaluate(() => { const c = document.querySelector('#hk-pane-calendar .hk-acc'); return c && { card: c.classList.contains('sp-card'), n: c.querySelector('.hk-acc-head .sp-row-n').textContent, tag: (c.querySelector('.hk-acc-head .sp-tag') || {}).textContent, rows: c.querySelectorAll('.hk-cal-row').length, sw: [...c.querySelectorAll('.hk-cal-row .hk-switch')].map(i => i.checked), btns: [...c.querySelectorAll('.sp-card-f .btn')].map(b => b.textContent), img: !!c.querySelector('img'), xss: !!window.__xss }; });
+      const acc = await p.evaluate(() => { const c = document.querySelector('#hk-pane-calendar .hk-acc'); return c && { card: c.classList.contains('es-card'), n: c.querySelector('.hk-acc-head .es-row-n').textContent, tag: (c.querySelector('.hk-acc-head .es-tag') || {}).textContent, rows: c.querySelectorAll('.hk-cal-row').length, sw: [...c.querySelectorAll('.hk-cal-row .hk-switch')].map(i => i.checked), btns: [...c.querySelectorAll('.es-card-f .btn')].map(b => b.textContent), img: !!c.querySelector('img'), xss: !!window.__xss }; });
       ok(acc && acc.card && acc.n === 'Familie ' + XSS && !acc.img && !acc.xss, 'Kalender: Konto als Karte, Name als Text', acc);
       ok(acc && acc.tag === 'Passwort gespeichert' && acc.rows >= 2 && acc.sw.every(Boolean), 'Kalender: Etikett „Passwort gespeichert“, je Kalender eine Zeile mit Schalter', acc);
       ok(acc && ['Neu einlesen', 'Passwort ändern', 'Entfernen'].every(x => acc.btns.indexOf(x) >= 0) && acc.btns.indexOf('Auswahl speichern') < 0, 'Kalender: Knöpfe Neu einlesen, Passwort ändern, Entfernen; „Auswahl speichern“ übernimmt der Speicherbalken', acc && acc.btns);
@@ -201,7 +201,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
       await p.keyboard.press('Escape');
       ok(await until(() => p.$('.hk-ask'), 3000) && /verwerfen/i.test(await text('.hk-ask-t')), 'Kalender: Schließen mit Ungespeichertem fragt zuerst');
       await p.click('.hk-ask button:has-text("Weiter bearbeiten")'); await p.waitForTimeout(300);
-      await p.click('#hk-pane-calendar .sp-savebar button:has-text("Speichern")');
+      await p.click('#hk-pane-calendar .es-savebar button:has-text("Speichern")');
       ok(await until(() => sent('PATCH', /\/api\/settings\/calendars\/\d+$/).length === 1, 6000), 'Kalender: „Speichern“ schickt einen PATCH für das Konto');
       const pb = (sent('PATCH', /calendars/)[0] || {}).body || {};
       ok(pb.calendars && pb.calendars.length >= 2 && pb.calendars[0].name === 'Zuhause' && pb.calendars[1].show === false && Object.keys(pb).join() === 'calendars', 'Kalender: PATCH enthält nur die Auswahl (Name, Anzeigen)', pb);
@@ -210,7 +210,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
       ok(sv && sv.calendars[0].name === 'Zuhause' && sv.calendars[1].show === false, 'Kalender: Auswahl ist gespeichert', sv && sv.calendars);
       // Verwerfen
       await p.locator('#hk-pane-calendar .hk-cal-row .hk-in').first().fill('Anders');
-      await p.click('#hk-pane-calendar .sp-savebar button:has-text("Verwerfen")'); await p.waitForTimeout(300);
+      await p.click('#hk-pane-calendar .es-savebar button:has-text("Verwerfen")'); await p.waitForTimeout(300);
       ok(await p.locator('#hk-pane-calendar .hk-cal-row .hk-in').first().inputValue() === 'Zuhause' && await bar('calendar') === '', 'Kalender: „Verwerfen“ stellt den gespeicherten Stand her');
       calls.length = 0; await p.click('#hk-pane-calendar .hk-acc .btn:has-text("Neu einlesen")');
       ok(await until(() => sent('POST', '/api/settings/calendars/test').length === 1) && await until(async () => /Kalender eingelesen/.test(await text('#hk-pane-calendar .hk-acc .hk-status'))), 'Kalender: „Neu einlesen“ fragt den Server und meldet das Ergebnis', await text('#hk-pane-calendar .hk-acc .hk-status'));
@@ -230,15 +230,15 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     for (const x of [['Router', 'https://router.example', 'Netz'], [XSS, 'https://fotos.example', 'Medien']])
       await api('POST', '/api/bookmarks', { name: x[0], url: x[1], category: x[2], icon: '' });
     await open('bookmarks'); await until(() => p.$('#hk-pane-bookmarks .hk-bm-row'), 6000);
-    const bm = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-bookmarks .sp-card.hk-bm-list > .hk-bm-row')].map(r => ({ n: r.querySelector('.sp-row-n').textContent, d: r.querySelector('.sp-row-d').textContent, btns: r.querySelectorAll('.sp-row-c .btn, .sp-row-c button').length })));
+    const bm = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-bookmarks .es-card.hk-bm-list > .hk-bm-row')].map(r => ({ n: r.querySelector('.es-row-n').textContent, d: r.querySelector('.es-row-d').textContent, btns: r.querySelectorAll('.es-row-c .btn, .es-row-c button').length })));
     ok(bm.length === 2 && bm.some(x => x.n === 'Router' && /Netz · https:\/\/router\.example/.test(x.d)) && bm.every(x => x.btns >= 2), 'Lesezeichen: Liste als Karte, je Eintrag eine Zeile (Name, Kategorie · Adresse, Bearbeiten/Löschen)', bm);
-    ok(await p.evaluate(() => !document.querySelector('#hk-pane-bookmarks .hk-bm-row .sp-row-n img') && !window.__xss) && bm.some(x => x.n === XSS), 'Lesezeichen: Name als Text');
+    ok(await p.evaluate(() => !document.querySelector('#hk-pane-bookmarks .hk-bm-row .es-row-n img') && !window.__xss) && bm.some(x => x.n === XSS), 'Lesezeichen: Name als Text');
     await p.click('#hk-pane-bookmarks .hk-bm-acts .btn-primary');
     ok(await p.isVisible('#hk-pane-bookmarks .hk-bm-formbox .hk-cal-form'), 'Lesezeichen: „+ Lesezeichen“ öffnet das Formular');
     const fm = p.locator('#hk-pane-bookmarks .hk-bm-formbox .hk-cal-form');
     await fm.locator('input[type=url]').fill('https://wiki.example'); await fm.locator('input[type=text]').first().fill('Wiki');
     calls.length = 0; await fm.locator('.btn-primary').click();
-    ok(await until(() => sent('POST', '/api/bookmarks').length === 1) && await until(() => p.evaluate(() => [...document.querySelectorAll('#hk-pane-bookmarks .hk-bm-row .sp-row-n')].some(x => x.textContent === 'Wiki'))), 'Lesezeichen: Anlegen schickt POST und zeigt den Eintrag', sent('POST', '/api/bookmarks'));
+    ok(await until(() => sent('POST', '/api/bookmarks').length === 1) && await until(() => p.evaluate(() => [...document.querySelectorAll('#hk-pane-bookmarks .hk-bm-row .es-row-n')].some(x => x.textContent === 'Wiki'))), 'Lesezeichen: Anlegen schickt POST und zeigt den Eintrag', sent('POST', '/api/bookmarks'));
     let bmsg = null; p.once('dialog', async d => { bmsg = d.message(); await d.dismiss(); });
     await p.locator('#hk-pane-bookmarks .hk-bm-row').first().locator('.btn-danger, button[aria-label*="öschen"]').first().click(); await p.waitForTimeout(400);
     ok(sent('DELETE', /bookmarks/).length === 0, 'Lesezeichen: Löschen fragt nach; Abbrechen löscht nichts', bmsg);
@@ -250,12 +250,12 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     await api('POST', '/api/contacts', { own_name: 'Anna Beispiel', addrs: [{ kind: 'e164', value: '+49 170 1234567', type: 'mobile' }] });
     await api('PUT', '/api/contacts/settings', { cc: '49' });
     await open('contacts'); await until(() => p.$('#hk-pane-contacts .kb-cc-in'), 6000);
-    const cc = await p.evaluate(() => { const g = document.querySelector('#hk-pane-contacts .kb-cc'); return g && { grp: g.classList.contains('sp-group'), h: g.querySelector('h4').textContent, row: !!g.querySelector('.sp-card .sp-row .kb-cc-in'), save: !!document.querySelector('.kb-cc-save'), list: !!document.querySelector('#hk-pane-contacts ul.kb-list.sp-card') }; });
+    const cc = await p.evaluate(() => { const g = document.querySelector('#hk-pane-contacts .kb-cc'); return g && { grp: g.classList.contains('es-group'), h: g.querySelector('h4').textContent, row: !!g.querySelector('.es-card .es-row .kb-cc-in'), save: !!document.querySelector('.kb-cc-save'), list: !!document.querySelector('#hk-pane-contacts ul.kb-list.es-card') }; });
     ok(cc && cc.grp && cc.h === 'Landesvorwahl' && cc.row && !cc.save && cc.list, 'Kontakte: Liste als Karte, Landesvorwahl als Gruppe mit Zeile (ohne eigenen Speichern-Knopf)', cc);
     ok(await p.inputValue('#hk-pane-contacts .kb-cc-in') === '49' && await bar('contacts') === '', 'Kontakte: gespeicherte Vorwahl steht da, kein Speicherbalken');
     calls.length = 0; await p.fill('#hk-pane-contacts .kb-cc-in', '43');
     ok(/Landesvorwahl/.test(await bar('contacts')) && sent('PUT', '/api/contacts/settings').length === 0, 'Kontakte: Änderung erscheint im Speicherbalken, noch keine Anfrage', await bar('contacts'));
-    await p.click('#hk-pane-contacts .sp-savebar button:has-text("Speichern")');
+    await p.click('#hk-pane-contacts .es-savebar button:has-text("Speichern")');
     ok(await until(() => sent('PUT', '/api/contacts/settings').some(c => c.body.cc === '43')) && await until(async () => /Gespeichert: \+43/.test(await text('#hk-pane-contacts .kb-cc .hk-status'))), 'Kontakte: „Speichern“ schickt PUT {cc:"43"} und meldet „Gespeichert: +43“');
     ok((await api('GET', '/api/contacts/settings')).d.cc === '43' && await bar('contacts') === '', 'Kontakte: Vorwahl gespeichert, Balken weg');
     await p.fill('#hk-pane-contacts .kb-cc-in', '41'); calls.length = 0; await p.press('#hk-pane-contacts .kb-cc-in', 'Enter');
@@ -266,16 +266,16 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     ok((await api('GET', '/api/contacts/settings')).d.cc === '41', 'Kontakte: Verwerfen speichert nichts');
     await open('contacts'); await until(() => p.$('#hk-pane-contacts .kb-item'), 6000);
     await p.click('#hk-pane-contacts .kb-item'); await until(() => p.$('#hk-pane-contacts .kb-lines'), 4000);
-    ok(await p.evaluate(() => !!document.querySelector('#hk-pane-contacts ul.kb-lines.sp-card')), 'Kontakte: Detail mit Karte der Rufnummern/Adressen');
+    ok(await p.evaluate(() => !!document.querySelector('#hk-pane-contacts ul.kb-lines.es-card')), 'Kontakte: Detail mit Karte der Rufnummern/Adressen');
     ok((await noInline('contacts')).length === 0, 'Kontakte: keine Inline-Styles', await noInline('contacts'));
 
   });
   // ============================================================================================ Hilfe
   await area('Hilfe', async () => {
     await open('help'); await until(() => p.$('#hk-pane-help .hk-diag'), 6000);
-    const fs = await until(() => p.evaluate(() => { const r = document.querySelector('#hk-pane-help .hk-fs-row'); return r && { n: r.querySelector('.sp-row-n').textContent, d: (r.querySelector('.sp-row-d') || {}).textContent, b: !!r.querySelector('.hk-fs-open') }; }), 5000);
+    const fs = await until(() => p.evaluate(() => { const r = document.querySelector('#hk-pane-help .hk-fs-row'); return r && { n: r.querySelector('.es-row-n').textContent, d: (r.querySelector('.es-row-d') || {}).textContent, b: !!r.querySelector('.hk-fs-open') }; }), 5000);
     ok(fs && fs.n === 'Erste Schritte' && /Häkchen für den Anfang|von \d+ erledigt/.test(fs.d) && fs.b, 'Hilfe: „Erste Schritte“ als Zeile mit Titel, Beschreibung und Knopf', fs);
-    const hp = await p.evaluate(() => { const d = document.querySelector('#hk-pane-help .hk-diag'); return d && { grp: d.classList.contains('sp-group'), h: (d.querySelector('h4') || {}).textContent, card: !!d.querySelector('.sp-card textarea.hk-diag-note'), btn: (d.querySelector('.sp-card-f .btn-primary') || {}).textContent, hint: (d.querySelector('.hk-hint') || {}).textContent }; });
+    const hp = await p.evaluate(() => { const d = document.querySelector('#hk-pane-help .hk-diag'); return d && { grp: d.classList.contains('es-group'), h: (d.querySelector('h4') || {}).textContent, card: !!d.querySelector('.es-card textarea.hk-diag-note'), btn: (d.querySelector('.es-card-f .btn-primary') || {}).textContent, hint: (d.querySelector('.hk-hint') || {}).textContent }; });
     ok(hp && hp.grp && hp.h === 'Diagnose senden' && hp.card && hp.btn === 'Diagnose senden' && /keine Inhalte/.test(hp.hint), 'Hilfe: „Diagnose senden“ als Gruppe mit Karte (Notiz, Knopf in der Fußzeile)', hp);
     calls.length = 0; await p.fill('#hk-pane-help .hk-diag-note', 'Testnotiz'); await p.click('#hk-pane-help .hk-diag .btn-primary');
     ok(await until(() => sent('POST', '/api/client/diag').length === 1, 6000) && await until(() => p.$('#hk-pane-help .hk-diag-id'), 6000), 'Hilfe: Senden schickt POST /api/client/diag und zeigt die Kennung');
@@ -288,7 +288,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     await open('account');
     for (const [q, want] of [['QR', /Neue App anmelden/], ['Zugriff von außen', /Zugriff von außen/], ['API-Tokens', /API-Tokens/], ['Assistentin', /^Assistent$/], ['Saga', /^Assistent$/]]) {
       await p.focus('#hk-tab-account'); await p.keyboard.press('/'); await p.keyboard.type(q); await p.waitForTimeout(400);
-      const hits = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit-t')].map(x => x.textContent));
+      const hits = await p.evaluate(() => [...document.querySelectorAll('#es-hits .es-hit-t')].map(x => x.textContent));
       ok(hits.some(h => want.test(h)), 'Suche: „' + q + '“ findet ' + want.source, hits);
       await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     }

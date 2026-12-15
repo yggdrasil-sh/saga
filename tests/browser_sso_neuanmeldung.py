@@ -58,7 +58,7 @@ def main():
         p.goto(BASE + "/notes?settings=api")
         p.wait_for_selector(".api-create", timeout=15000)
         p.fill(".api-name", "Browser")
-        p.locator(".api-scopes .sp-seg-o:has(input[value=\"read:pages\"])").click()
+        p.locator(".api-scopes .es-seg-o:has(input[value=\"read:pages\"])").click()
         p.click(".api-create")
         p.wait_for_selector("#hk-api-tokens .mfa-confirm .api-reauth-login", timeout=10000)
         box = p.locator("#hk-api-tokens .mfa-confirm")

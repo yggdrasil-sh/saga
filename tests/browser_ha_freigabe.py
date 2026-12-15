@@ -112,7 +112,7 @@ def cleanup():
 def ha_block(pg):
     """Karte 'Zuhause' im Reiter Freigaben der Display-Seite (3682)."""
     pg.locator(".rds-tab", has_text=re.compile("^Freigaben$")).click()
-    blk = pg.locator(".rds-panel-tab:not([hidden]) .sp-card", has=pg.locator("h4", has_text=re.compile("^Zuhause$")))
+    blk = pg.locator(".rds-panel-tab:not([hidden]) .es-card", has=pg.locator("h4", has_text=re.compile("^Zuhause$")))
     blk.locator(".rds-ha-add").first.wait_for(state="attached", timeout=15000)
     return blk
 
@@ -122,7 +122,7 @@ def zeile(blk, eid):
 
 
 def sub(z):
-    return z.locator(".sp-row-d").first.inner_text()
+    return z.locator(".es-row-d").first.inner_text()
 
 
 def bearb(z):
@@ -257,8 +257,8 @@ def run(did):
            "Keine Aktion erlaubt" in sub(g) and "Sensibles Gerät" in gerw.inner_text() and "echte Türen, Tore und Fenster" in gerw.inner_text()
            and gerw.locator("input[type=checkbox]:checked").count() == 0 and gerw.locator("input[type=checkbox]").count() >= 2)
         ok("Aenderungen sammeln sich im Speicherbalken (nichts gespeichert, bevor man ihn bedient)",
-           pg.locator(".rds-bar:not([hidden])").count() == 1 and "Zuhause" in pg.locator(".rds-bar .sp-savebar-t").inner_text()
-           and not einst(did).get("ha_aktionen"), pg.locator(".rds-bar .sp-savebar-t").inner_text())
+           pg.locator(".rds-bar:not([hidden])").count() == 1 and "Zuhause" in pg.locator(".rds-bar .es-savebar-t").inner_text()
+           and not einst(did).get("ha_aktionen"), pg.locator(".rds-bar .es-savebar-t").inner_text())
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
             gerw.screenshot(path=os.path.join(SHOTS, "ha-freigabe-tor-hinweis.png"))

@@ -183,7 +183,7 @@
   function section(body) {
     var sec = el('section', 'hk-set hk-set-nextcloud'); body.appendChild(sec);
     sec.appendChild(el('h3', null, 'Nextcloud'));
-    var box = el('div', 'sp-svc-b'); sec.appendChild(box);
+    var box = el('div', 'es-svc-b'); sec.appendChild(box);
     var timer = null;
     function poll() { clearTimeout(timer); timer = setTimeout(function () { if (document.contains(sec)) load(); }, 2500); }
     var MORE = T('Verknüpfe deine eigene Nextcloud, um Dateien daraus in Seiten einzufügen („/“-Menü → „Nextcloud-Datei“ oder einen Nextcloud-Link einfügen). Saga bekommt ein eigenes App-Passwort – dein Passwort sieht Saga nie.');
@@ -225,7 +225,7 @@
         }
         if (!s.enabled) return;
         HK.sp.svc(box, T('Dateien in Seiten verlinken oder als Kopie übernehmen.'), '', MORE);
-        var form = el('div', 'sp-svc-form'); form.hidden = true;
+        var form = el('div', 'es-svc-form'); form.hidden = true;
         var url = el('input', 'hk-in'); url.type = 'url'; url.placeholder = 'https://cloud.example.org'; url.value = s.suggest || '';
         form.appendChild(field(T('Nextcloud-Adresse'), url));
         var go = el('button', 'btn btn-primary', T('Verbinden')); go.type = 'button'; go.id = 'hk-nc-go';

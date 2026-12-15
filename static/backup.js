@@ -29,12 +29,12 @@
   function button(txt, primary) { var b = el('button', primary ? 'btn btn-primary' : 'btn', txt); b.type = 'button'; return b; }
   function bar() { var b = el('div', 'hk-actions'); for (var i = 0; i < arguments.length; i++) b.appendChild(arguments[i]); return b; }
   function msgBox() { return el('p', 'hk-status'); }
-  function say(m, text, ok) { m.textContent = text || ''; m.className = 'hk-status' + (text ? (ok ? ' ok' : ' err') : '') + (m.dataset.m ? ' sp-card-m' : ''); }
+  function say(m, text, ok) { m.textContent = text || ''; m.className = 'hk-status' + (text ? (ok ? ' ok' : ' err') : '') + (m.dataset.m ? ' es-card-m' : ''); }
 
   function section(body) {
     var sec = el('section', 'hk-set hk-set-backup'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Mein Backup')));
-    var lead = el('p', 'hk-hint sp-lead', T('Sichert deinen eigenen Arbeitsbereich verschlüsselt in deine Nextcloud oder ein anderes WebDAV-Ziel.') + ' '),
+    var lead = el('p', 'hk-hint es-lead', T('Sichert deinen eigenen Arbeitsbereich verschlüsselt in deine Nextcloud oder ein anderes WebDAV-Ziel.') + ' '),
         lm = HK.sp.more(T('Mehr dazu'), T('Sichere deinen eigenen Workspace verschlüsselt in deine eigene Nextcloud oder ein anderes WebDAV-Ziel. Enthalten ist nur, was dir gehört – was andere mit dir geteilt haben, bleibt außen vor. Lesbar nur mit deinem privaten Schlüssel, auch ohne Saga.'));
     lead.appendChild(lm.link); sec.appendChild(lead); sec.appendChild(lm.text);
     var box = el('div', 'ub'); sec.appendChild(box);
@@ -63,12 +63,12 @@
 
     // Schritt (W4): Nummer bzw. Haken, Titel, ein Satz und der Inhalt des Schritts
     function step(n, title, desc, ok, content) {
-      var r = el('div', 'sp-step' + (ok ? ' sp-step-ok' : '')), num = el('span', 'sp-step-n');
-      if (ok && HK.iconBox) { num.appendChild(HK.iconBox('i:check', 'sp-step-ck', 16)); num.setAttribute('role', 'img'); num.setAttribute('aria-label', T('Erledigt##Schritt')); }
+      var r = el('div', 'es-step' + (ok ? ' es-step-ok' : '')), num = el('span', 'es-step-n');
+      if (ok && HK.iconBox) { num.appendChild(HK.iconBox('i:check', 'es-step-ck', 16)); num.setAttribute('role', 'img'); num.setAttribute('aria-label', T('Erledigt##Schritt')); }
       else num.textContent = String(n);
-      var b = el('div', 'sp-step-b'), h = el('div', 'sp-row-n'); h.appendChild(el('span', null, title));
+      var b = el('div', 'es-step-b'), h = el('div', 'es-row-n'); h.appendChild(el('span', null, title));
       if (ok) { h.appendChild(document.createTextNode(' ')); h.appendChild(HK.sp.tag('ok', T('Erledigt##Schritt'))); }
-      b.appendChild(h); b.appendChild(el('div', 'sp-row-d', desc)); b.appendChild(content);
+      b.appendChild(h); b.appendChild(el('div', 'es-row-d', desc)); b.appendChild(content);
       r.appendChild(num); r.appendChild(b); return r;
     }
 
@@ -79,22 +79,22 @@
       var title = s.running ? T('Backup läuft') : failed ? T('Das letzte Backup ist fehlgeschlagen') : !s.ready ? T('Noch nicht eingerichtet') : T('Backup ist eingerichtet');
       var desc = s.running ? ((last && last.step) || '…') : failed ? last.error : !s.ready ? T('Es fehlen noch Ziel und Schlüssel. Danach kann Saga sichern.')
         : (s.last_ok ? T('Letztes erfolgreiches Backup: {date}', { date: when(s.last_ok) }) : T('Noch kein Backup gemacht.'));
-      var c = el('div', 'sp-status ub-state sp-status-' + (kind === 'bad' ? 'warn' : kind)); c.setAttribute('role', 'status');
-      if (HK.iconBox) { var ic = HK.iconBox('i:' + (s.ready && !failed ? 'download' : 'shield'), 'sp-status-ic', 20); ic.setAttribute('aria-hidden', 'true'); c.appendChild(ic); }
-      var tx = el('div', 'sp-status-l'), h = el('div', 'sp-status-t');
+      var c = el('div', 'es-status ub-state es-status-' + (kind === 'bad' ? 'warn' : kind)); c.setAttribute('role', 'status');
+      if (HK.iconBox) { var ic = HK.iconBox('i:' + (s.ready && !failed ? 'download' : 'shield'), 'es-status-ic', 20); ic.setAttribute('aria-hidden', 'true'); c.appendChild(ic); }
+      var tx = el('div', 'es-status-l'), h = el('div', 'es-status-t');
       h.appendChild(el('span', null, title)); h.appendChild(HK.sp.tag(kind, failed ? T('Fehler') : T('{n} von 3 Schritten', { n: n })));
-      tx.appendChild(h); tx.appendChild(el('div', 'sp-row-d', desc)); c.appendChild(tx); return c;
+      tx.appendChild(h); tx.appendChild(el('div', 'es-row-d', desc)); c.appendChild(tx); return c;
     }
 
     // --- Status + Jetzt sichern ---
     function statusPart(s, card) {
-      card.appendChild(HK.sp.row(T('Letztes erfolgreiches Backup'), null, el('span', 'sp-row-v', s.last_ok ? when(s.last_ok) : T('noch keines'))));
-      card.appendChild(HK.sp.row(T('Nächster Lauf'), null, el('span', 'sp-row-v', s.next ? when(s.next) : T('Zeitplan aus'))));
+      card.appendChild(HK.sp.row(T('Letztes erfolgreiches Backup'), null, el('span', 'es-row-v', s.last_ok ? when(s.last_ok) : T('noch keines'))));
+      card.appendChild(HK.sp.row(T('Nächster Lauf'), null, el('span', 'es-row-v', s.next ? when(s.next) : T('Zeitplan aus'))));
       var last = s.runs[0];
-      if (s.running && last) card.appendChild(el('p', 'hk-status sp-card-m', '⏳ ' + T('Backup läuft:') + ' ' + (last.step || '…')));
-      else if (last && last.finished && !last.ok) card.appendChild(el('p', 'hk-status err sp-card-m', '✗ ' + last.error));
+      if (s.running && last) card.appendChild(el('p', 'hk-status es-card-m', '⏳ ' + T('Backup läuft:') + ' ' + (last.step || '…')));
+      else if (last && last.finished && !last.ok) card.appendChild(el('p', 'hk-status err es-card-m', '✗ ' + last.error));
       var m = msgBox(), go = button(T('Jetzt sichern'), true);
-      m.classList.add('sp-card-m'); m.dataset.m = '1';
+      m.classList.add('es-card-m'); m.dataset.m = '1';
       go.disabled = !s.ready || s.running; go.id = 'ub-run';
       go.addEventListener('click', function () {
         go.disabled = true; say(m, T('Gestartet …'), true);
@@ -102,10 +102,10 @@
       });
       var show = button(T('Backups im Ziel anzeigen'));
       show.disabled = !s.target;
-      var list = el('div', 'ub-remote sp-pad');
+      var list = el('div', 'ub-remote es-pad');
       show.addEventListener('click', function () { remoteList(list, m); });
       // Letzte Laeufe: eine Zeile je Lauf mit Etikett in Worten; ohne Laeufe eine ruhige Zeile
-      var rr = HK.sp.row(T('Letzte Läufe'), null, el('span', 'sp-row-v', s.runs.length ? '' : T('noch keine')));
+      var rr = HK.sp.row(T('Letzte Läufe'), null, el('span', 'es-row-v', s.runs.length ? '' : T('noch keine')));
       rr.classList.add('ub-runs-row');
       if (s.runs.length) {
         var ul = el('ul', 'ub-runs-l');
@@ -115,12 +115,12 @@
           li.appendChild(el('span', 'ub-run-d', r.ok ? size(r.size) : r.finished ? (r.error || '') : (r.step || '')));
           ul.appendChild(li);
         });
-        rr.querySelector('.sp-row-v').replaceWith(ul);
+        rr.querySelector('.es-row-v').replaceWith(ul);
       }
       card.appendChild(rr);
       card.appendChild(m); card.appendChild(list);
-      var ft = el('div', 'sp-card-f');
-      ft.appendChild(el('span', 'sp-card-fh', s.ready ? T('Sichert sofort, unabhängig vom Zeitplan.') : T('„Jetzt sichern“ geht, sobald Schritt 1 und 2 erledigt sind.')));
+      var ft = el('div', 'es-card-f');
+      ft.appendChild(el('span', 'es-card-fh', s.ready ? T('Sichert sofort, unabhängig vom Zeitplan.') : T('„Jetzt sichern“ geht, sobald Schritt 1 und 2 erledigt sind.')));
       ft.appendChild(show); ft.appendChild(go); card.appendChild(ft);
     }
 
@@ -190,7 +190,7 @@
       user.autocomplete = 'off'; pw.autocomplete = 'new-password'; url.setAttribute('aria-label', T('Adresse'));
       var go = button(T('Verbinden'), true), row = el('div', 'ub-urlrow'); row.appendChild(url); row.appendChild(go); w.appendChild(row);
       var ex = HK.sp.more(T('Anderes WebDAV-Ziel mit Benutzer und Passwort'), T('Anderes WebDAV: Adresse des Ordners plus Benutzer und Passwort. Nur https-Adressen im Internet (interne Server nur, wenn der Admin sie freigibt).'));
-      w.appendChild(el('p', 'sp-step-l')).appendChild(ex.link);
+      w.appendChild(el('p', 'es-step-l')).appendChild(ex.link);
       var more = el('div', 'ub-more'); more.hidden = true;
       more.appendChild(field(T('Benutzer'), user)); more.appendChild(field(T('Passwort'), pw)); more.appendChild(field(T('Ordner'), folder));
       ex.link.addEventListener('click', function () { more.hidden = ex.text.hidden; });
@@ -265,7 +265,7 @@
 
     // --- Inhalt: Kategorien (Schalter, jeder schickt nur sich selbst: PUT fuehrt cats zusammen) + ausgeschlossene Seitenbaeume ---
     function contentPart(s, card) {
-      var m = msgBox(); m.classList.add('sp-card-m'); m.dataset.m = '1'; m.setAttribute('role', 'status');
+      var m = msgBox(); m.classList.add('es-card-m'); m.dataset.m = '1'; m.setAttribute('role', 'status');
       CATS.forEach(function (c) {
         var hint = c[0] === 'comments_others' ? T('Standard aus – die Kommentare gehören den Personen, die sie geschrieben haben.') : null;
         var cb = HK.sp.sw(s.cats[c[0]]); cb.dataset.cat = c[0];
@@ -277,11 +277,11 @@
         card.appendChild(HK.sp.row(c[1], hint, cb, { label: true, cls: 'ub-cat' }));
       });
       card.appendChild(m);
-      card.appendChild(el('p', 'hk-hint sp-pad', T('Nie enthalten: Seiten und Dateien anderer Personen (auch „Mit mir geteilt“) und Chats – sie sind Ende-zu-Ende-verschlüsselt und gehören allen Beteiligten.')));
+      card.appendChild(el('p', 'hk-hint es-pad', T('Nie enthalten: Seiten und Dateien anderer Personen (auch „Mit mir geteilt“) und Chats – sie sind Ende-zu-Ende-verschlüsselt und gehören allen Beteiligten.')));
       var g = HK.sp.group(T('Seiten nicht sichern')); g.box.classList.add('ub-g-exclude'); box.appendChild(g.box);
       var ex = (s.exclude || []).slice(), byId = {};
       (s.pages || []).forEach(function (p) { byId[p.id] = p; });
-      var list = el('ul', 'ub-runs sp-pad');
+      var list = el('ul', 'ub-runs es-pad');
       function saveEx() {
         api('PUT', '/api/account/backup/settings', { exclude: ex }).then(function (d) { S = Object.assign(S, d); say(m, T('✓ Gespeichert'), true); }).catch(function (e) { say(m, e.message); });
       }
@@ -355,7 +355,7 @@
 
     // --- Einspielen ---
     function restorePart(s, card) {
-      var w = el('div', 'sp-pad ub-part');
+      var w = el('div', 'es-pad ub-part');
       var file = el('input', 'hk-in'); file.type = 'file'; file.accept = '.age,.zip';
       w.appendChild(field(T('Backup-Datei'), file));
       var remote = el('select', 'hk-in'), r0 = el('option', null, T('– oder aus dem eigenen Ziel –')); r0.value = ''; remote.appendChild(r0);
@@ -373,7 +373,7 @@
       [[T('In eine neue Seite „Wiederhergestellt <Datum>“'), fo], [T('Papierkorb mit einspielen'), tr], [T('Aufgaben übernehmen'), ta], [T('Lesezeichen übernehmen'), bm], [T('Chat-Kontakte übernehmen'), ko]]
         .forEach(function (x) { card.appendChild(HK.sp.row(x[0], null, x[1], { label: true })); });
       var m = msgBox(), go = button(T('Einspielen'), true);
-      m.classList.add('sp-card-m'); m.dataset.m = '1'; m.setAttribute('role', 'status');
+      m.classList.add('es-card-m'); m.dataset.m = '1'; m.setAttribute('role', 'status');
       go.addEventListener('click', function () {
         var f = file.files && file.files[0];
         if (!f && !remote.value) { say(m, T('Bitte eine Backup-Datei wählen.')); return; }
@@ -390,7 +390,7 @@
           }).catch(function (e) { say(m, e.message); go.disabled = false; });
       });
       card.appendChild(m);
-      var ft = el('div', 'sp-card-f'); ft.appendChild(el('span', 'sp-card-fh', T('Bestehende Seiten bleiben unverändert.'))); ft.appendChild(go); card.appendChild(ft);
+      var ft = el('div', 'es-card-f'); ft.appendChild(el('span', 'es-card-fh', T('Bestehende Seiten bleiben unverändert.'))); ft.appendChild(go); card.appendChild(ft);
     }
 
     load();

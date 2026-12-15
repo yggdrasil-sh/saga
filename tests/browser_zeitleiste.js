@@ -127,7 +127,7 @@ function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDat
     await p.evaluate(() => window.HKSettings ? window.HKSettings.open('api') : (window.openSettings && window.openSettings('api')));
     await p.waitForSelector('#hk-api-tokens', { timeout: 8000 });
     await p.fill('#hk-api-tokens .api-name', 'Browser-Test');
-    await p.click('#hk-api-tokens .sp-seg-o:has(input[value="read:pages"])');
+    await p.click('#hk-api-tokens .es-seg-o:has(input[value="read:pages"])');
     await p.click('#hk-api-tokens .api-create');
     // Bestaetigung (Passwort) erscheint, danach Klartext einmal
     await p.waitForSelector('#hk-api-tokens .mfa-confirm input[type=password], #hk-api-tokens .api-newtok', { timeout: 8000 });

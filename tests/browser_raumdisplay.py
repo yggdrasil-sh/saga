@@ -232,7 +232,7 @@ def uebersicht_warten(pg):
 
 def warten_geladen(pg):
     pg.wait_for_function("""() => { const p = document.querySelector('.rds-panel-tab:not([hidden])');
-        return !!p && !!p.querySelector('.sp-card') && !p.textContent.includes('Lädt'); }""", timeout=15000)
+        return !!p && !!p.querySelector('.es-card') && !p.textContent.includes('Lädt'); }""", timeout=15000)
 
 
 def display_oeffnen(pg, nr, tab=None):
@@ -276,7 +276,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     ok("fester Hinweis: Notizen, Datenbanken, Chats und Gedaechtnis nie freigebbar", "Notizen, Datenbanken, Chats und Gedächtnis sind für Displays grundsätzlich nicht freigebbar" in txt, txt[:300])
     pg.locator("#rds-disc-privat").click()                              # 2969: Hinweis 'Was passiert mit dem Gesagten?', aufklappbar
     dp = pg.locator("#rds-acc-privat")
-    ok("2969 Hinweis 'Was passiert mit dem Gesagten?': Titel stimmt", pg.locator("#rds-disc-privat .sp-row-n").inner_text() == "Was passiert mit dem Gesagten?")
+    ok("2969 Hinweis 'Was passiert mit dem Gesagten?': Titel stimmt", pg.locator("#rds-disc-privat .es-row-n").inner_text() == "Was passiert mit dem Gesagten?")
     dt = dp.inner_text()
     ok("2969 Hinweis aufgeklappt: Ton bleibt am Display, Text an Saga und Anthropic, gespeichert nur Eintraege",
        "Aufnahme bleibt dort" in dt and "Anthropic (Claude)" in dt and "Listeneinträge" in dt and "weder in der Datenbank noch im Log" in dt
@@ -294,7 +294,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     ok("Display 1: Zeile Darf nennt die HA-Freigaben", "Darf:" in c1 and "1 Gerät zuhause" in c1 and "1 Wert angezeigt" in c1, c1)
     display_oeffnen(pg, 0, "Freigaben")
     pn = pg.locator(".rds-panel-tab:not([hidden])")
-    opts = pn.locator("label.sp-row:has(input[data-kind=listen])")
+    opts = pn.locator("label.es-row:has(input[data-kind=listen])")
     names = [o.inner_text() for o in opts.all()]
     ok(f"Auswahl: drei Listen, Gedaechtnis-Datenbank fehlt ({names})", len(names) == 3 and not any("Erinnerungen" in n for n in names)
        and any("Einkaufsliste" in n for n in names) and any("Familienliste" in n and "geteilt" in n for n in names)
@@ -303,7 +303,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     # Freigaben speichern: Schalter sammeln sich im Speicherbalken
     opts.filter(has_text="Einkaufsliste").locator("input").check()
     opts.filter(has_text="Familienliste").locator("input").check()
-    sopts = pn.locator("label.sp-row:has(input[data-kind=seiten])")
+    sopts = pn.locator("label.es-row:has(input[data-kind=seiten])")
     snames = [o.inner_text() for o in sopts.all()]
     ok(f"Checklisten-Seiten: nur die Seite mit Checkliste ({snames})", len(snames) == 1 and "Einkaufszettel" in snames[0], snames)
     # 3060: Schalter "morgens aufraeumen" je eigener Seite - erst nach dem Haken bei der Seite bedienbar, Standard aus
@@ -386,7 +386,7 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     esel = pg.locator(pre + "erledigt")                                  # 3044 (Nachtrag): Dauer abgehakter Punkte, Standard 1 Stunde
     ok("Erledigt-Auswahl: Standard 1 Stunde", esel.input_value() == "60", esel.input_value())
     esel.select_option("120")
-    bn = pg.locator(".rds-bar .sp-savebar-t").inner_text()
+    bn = pg.locator(".rds-bar .es-savebar-t").inner_text()
     ok(f"Textfelder und Helligkeit sammeln sich im Speicherbalken ({bn})", "ungespeicherte" in bn and "Assistent" in bn and "Helligkeit" in bn and "Aktivierungswort" in bn, bn)
     if SHOTS:
         pn.screenshot(path=os.path.join(SHOTS, "raumdisplay-erledigt-einstellung.png"))

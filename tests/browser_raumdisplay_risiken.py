@@ -193,7 +193,7 @@ def run(raum):
         pg.locator(".hk-rl-tile[data-typ=zuhause]").focus()
         pg.keyboard.press("Delete")
         pg.wait_for_selector(".rds-bar:not([hidden])")
-        ok("T1 Layout: Entfernen meldet sich im Balken", "Layout" in pg.locator(".rds-bar .sp-savebar-t").inner_text())
+        ok("T1 Layout: Entfernen meldet sich im Balken", "Layout" in pg.locator(".rds-bar .es-savebar-t").inner_text())
         pg.locator(".rds-tab", has_text="Freigaben").click()
         pg.wait_for_selector(".rds-panel-tab:not([hidden]) .rds-ha")
         pg.locator(".rds-tab", has_text="Layout").click()

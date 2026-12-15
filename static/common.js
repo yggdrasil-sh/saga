@@ -682,22 +682,22 @@
   // die zusammengehoeren (Schalter und Auswahlen speichern sofort und zeigen "Gespeichert").
   var spN = 0;
   function spText(node, v) { if (v == null) return; if (typeof v === 'string') node.textContent = v; else node.appendChild(v); }
-  function spTag(kind, text) { return el('span', 'sp-tag sp-tag-' + kind, text); }
+  function spTag(kind, text) { return el('span', 'es-tag es-tag-' + kind, text); }
   function spGroup(title, sub) {
-    var g = el('div', 'sp-group'); if (title) g.appendChild(el('h4', null, title));
-    if (sub) g.appendChild(el('p', 'sp-sub', sub));
-    var c = el('div', 'sp-card'); g.appendChild(c);
+    var g = el('div', 'es-group'); if (title) g.appendChild(el('h4', null, title));
+    if (sub) g.appendChild(el('p', 'es-sub', sub));
+    var c = el('div', 'es-card'); g.appendChild(c);
     return { box: g, card: c };
   }
   // name/desc: Text oder Knoten; ctl: Knoten oder Liste von Knoepfen; o.label: ganze Zeile ist ein Etikett (Schalter, Auswahl)
   function spRow(name, desc, ctl, o) {
     o = o || {};
-    var r = el(o.label ? 'label' : 'div', 'sp-row' + (o.cls ? ' ' + o.cls : '')), l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n');
-    if (o.icon && window.HK && HK.iconBox) { var ic = HK.iconBox('i:' + o.icon, 'sp-row-ic', 18); ic.setAttribute('aria-hidden', 'true'); r.appendChild(ic); }   // Symbol-Kachel links (3681)
-    n.id = 'sp-n' + (++spN); spText(n, name); l.appendChild(n); r.appendChild(l);
-    var d = null; if (desc != null && desc !== false) { d = el('div', 'sp-row-d'); d.id = 'sp-d' + spN; spText(d, desc); l.appendChild(d); }
+    var r = el(o.label ? 'label' : 'div', 'es-row' + (o.cls ? ' ' + o.cls : '')), l = el('div', 'es-row-l'), n = el('div', 'es-row-n');
+    if (o.icon && window.HK && HK.iconBox) { var ic = HK.iconBox('i:' + o.icon, 'es-row-ic', 18); ic.setAttribute('aria-hidden', 'true'); r.appendChild(ic); }   // Symbol-Kachel links (3681)
+    n.id = 'es-n' + (++spN); spText(n, name); l.appendChild(n); r.appendChild(l);
+    var d = null; if (desc != null && desc !== false) { d = el('div', 'es-row-d'); d.id = 'es-d' + spN; spText(d, desc); l.appendChild(d); }
     if (ctl) {
-      var c = el('div', 'sp-row-c');
+      var c = el('div', 'es-row-c');
       [].concat(ctl).forEach(function (x) { if (x) c.appendChild(x); });
       r.appendChild(c);
       if (o.label) [].concat(ctl).forEach(function (x) {
@@ -712,7 +712,7 @@
   function spFold(name, desc, o) {
     o = o || {};
     var tg = el('button', 'btn', T('Anpassen')); tg.type = 'button';
-    var list = o.list || el('div'); list.id = o.id || list.id || 'sp-fold' + (++spN); tg.setAttribute('aria-controls', list.id);
+    var list = o.list || el('div'); list.id = o.id || list.id || 'es-fold' + (++spN); tg.setAttribute('aria-controls', list.id);
     function set(open) { list.hidden = !open; tg.setAttribute('aria-expanded', open ? 'true' : 'false'); tg.textContent = open ? T('Zuklappen') : T('Anpassen'); }
     tg.addEventListener('click', function () { set(list.hidden); if (o.onToggle) o.onToggle(!list.hidden); });
     set(!!o.open);
@@ -721,8 +721,8 @@
   function spSwitch(on) { var i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!on; return i; }
   // Langer Erklaertext hinter "Mehr dazu": Knopf (sieht aus wie ein Link) und ein Absatz, der darunter auf-/zuklappt
   function spMore(label, text) {
-    var b = el('button', 'sp-link', label); b.type = 'button'; b.setAttribute('aria-expanded', 'false');
-    var x = el('div', 'sp-row-x'); spText(x, text); x.hidden = true; x.id = 'sp-x' + (++spN); b.setAttribute('aria-controls', x.id);
+    var b = el('button', 'es-link', label); b.type = 'button'; b.setAttribute('aria-expanded', 'false');
+    var x = el('div', 'es-row-x'); spText(x, text); x.hidden = true; x.id = 'es-x' + (++spN); b.setAttribute('aria-controls', x.id);
     b.addEventListener('click', function (e) {
       e.preventDefault(); e.stopPropagation(); x.hidden = !x.hidden; b.setAttribute('aria-expanded', x.hidden ? 'false' : 'true');
     });
@@ -731,20 +731,20 @@
   // Dienst-Karte (Verbundene Dienste, 3681 B2): ein Satz (mit "Mehr dazu" fuer den langen Text), Angaben (Adresse, Konto) und eine
   // Knopfleiste. Zeichnet in `box` (ein Dienst je Karte); der Status steht als Etikett im Kopf der Karte, nicht noch einmal im Text.
   function spSvc(box, desc, detail, more) {
-    var p = el('p', 'sp-svc-d'); spText(p, desc); box.appendChild(p);
-    if (detail) box.appendChild(el('p', 'sp-svc-m', detail));
+    var p = el('p', 'es-svc-d'); spText(p, desc); box.appendChild(p);
+    if (detail) box.appendChild(el('p', 'es-svc-m', detail));
     if (more) { var m = spMore(T('Mehr dazu'), more); p.appendChild(document.createTextNode(' ')); p.appendChild(m.link); box.appendChild(m.text); }
   }
   function spActions(box, btns) {
-    var a = el('div', 'sp-svc-a'); [].concat(btns).forEach(function (b) { if (b) a.appendChild(b); }); box.appendChild(a); return a;
+    var a = el('div', 'es-svc-a'); [].concat(btns).forEach(function (b) { if (b) a.appendChild(b); }); box.appendChild(a); return a;
   }
   // Speicherbalken: Eintraege {label, dirty(), save() -> Promise, reset()}; erscheint, solange etwas ungespeichert ist.
   // Speichern geht der Reihe nach, ein Fehler haelt an (der Eintrag zeigt ihn selbst); Verwerfen setzt alle zurueck.
   function spSavebar(host) {
     var items = [], busy = false;
-    var bar = el('div', 'sp-savebar'); bar.hidden = true; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', T('Ungespeicherte Änderungen'));
-    var t = el('span', 'sp-savebar-t'), h = el('span', 'sp-savebar-h');
-    t.appendChild(el('span', 'sp-savebar-n')); t.appendChild(h); t.setAttribute('role', 'status');
+    var bar = el('div', 'es-savebar'); bar.hidden = true; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', T('Ungespeicherte Änderungen'));
+    var t = el('span', 'es-savebar-t'), h = el('span', 'es-savebar-h');
+    t.appendChild(el('span', 'es-savebar-n')); t.appendChild(h); t.setAttribute('role', 'status');
     var no = el('button', 'btn', T('Verwerfen')), ok = el('button', 'btn btn-primary', T('Speichern')); no.type = ok.type = 'button';
     bar.appendChild(t); bar.appendChild(no); bar.appendChild(ok); host.appendChild(bar);
     function dirty() { return items.filter(function (i) { return i.dirty(); }); }

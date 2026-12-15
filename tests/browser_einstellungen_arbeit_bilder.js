@@ -11,7 +11,7 @@ if (!BASE || !SHOTS) { console.error('SAGA_BASE, SHOTS setzen'); process.exit(2)
 const py = (a) => JSON.parse(execFileSync(PY, [path.join(__dirname, 'einstellungen_arbeit_setup.py'), a], { env: E, encoding: 'utf8' }).trim().split('\n').pop());
 const MOCK = { '/api/settings/raum': { displays: [], darf_koppeln: true } };
 const SHOT = [['assistent', 'saga'], ['gedaechtnis', 'memory'], ['seiten', 'pages'], ['kalender', 'calendar'], ['lesezeichen', 'bookmarks'],
-  ['kontakte', 'contacts'], ['hilfe', 'help']];
+  ['kontakte', 'contacts'], ['hilfe', 'help'], ['profil', 'account', 1], ['dienste', 'services', 1]];   // 1 = nur mit NUR (Vergleich vor/nach)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
@@ -53,8 +53,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const theme of themes) {
       if (narrow && theme !== 'dark') continue;
       const { ctx, p } = await login(theme, w, narrow ? 844 : 900);
-      for (const [name, key] of SHOT) {
-        if (E.NUR && E.NUR.split(',').indexOf(name) < 0) continue;
+      for (const [name, key, extra] of SHOT) {
+        if ((E.NUR || extra) && (E.NUR || '').split(',').indexOf(name) < 0) continue;
         await p.setViewportSize({ width: w, height: narrow ? 844 : 900 });
         await p.goto(BASE + '/dashboard?settings=' + key); await p.waitForSelector('.hk-dialog-set'); await sleep(2200);
         if (narrow && await p.isVisible('.hk-setnav-i[data-k="' + key + '"]')) { await p.click('.hk-setnav-i[data-k="' + key + '"]'); await sleep(500); }
@@ -65,7 +65,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const file = SHOTS + '/' + PRE + name + '-' + (narrow ? 'schmal' : theme === 'dark' ? 'dunkel' : 'hell') + '.png';
         await p.screenshot({ path: file }); console.log('Bild', file);
         if (!narrow && theme === 'dark' && key === 'memory' && await p.$('#hk-mem-req')) {   // Pflichtfelder zu und auf (3681 B-2)
-          const g = p.locator('.sp-group:has(#hk-mem-req)');
+          const g = p.locator('.es-group:has(#hk-mem-req)');
           await g.screenshot({ path: SHOTS + '/' + PRE + 'pflichtfelder-zu.png' }); console.log('Bild pflichtfelder-zu');
           if (await p.$('.hk-mem-req-head button')) { await p.click('.hk-mem-req-head button'); await sleep(300); await p.mouse.move(0, 0); }
           await g.screenshot({ path: SHOTS + '/' + PRE + 'pflichtfelder-auf.png' }); console.log('Bild pflichtfelder-auf');

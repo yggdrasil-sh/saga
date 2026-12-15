@@ -77,7 +77,7 @@ const fake = http.createServer((q, r) => {
   // Hinweis-Knopf oeffnet die Einstellungen beim Bereich BookOrbit
   await p.locator('.wg[data-kind="reading"] .bo-hint .linkbtn').first().click();
   await until(() => p.locator('#hk-bo-open').count(), 5000);
-  ok('Knopf "Einstellungen öffnen" fuehrt zu BookOrbit (Karte mit "Verbinden", Etikett "Nicht verbunden")', await p.locator('#hk-bo-open').isVisible() && /Nicht verbunden/.test(await p.locator('.hk-set-bookorbit .sp-tag').textContent()));
+  ok('Knopf "Einstellungen öffnen" fuehrt zu BookOrbit (Karte mit "Verbinden", Etikett "Nicht verbunden")', await p.locator('#hk-bo-open').isVisible() && /Nicht verbunden/.test(await p.locator('.hk-set-bookorbit .es-tag').textContent()));
   await p.click('#hk-bo-open');
   ok('"Verbinden" klappt das Formular auf', await p.locator('#hk-bo-user').isVisible());
   ok('Adresse vorgeschlagen (BOOKORBIT_URL)', (await p.locator('#hk-bo-url').inputValue()) === 'http://127.0.0.1:' + PORT);

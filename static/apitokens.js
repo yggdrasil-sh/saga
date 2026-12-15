@@ -32,7 +32,7 @@
     var sec = el('section', 'hk-set hk-set-api'); body.appendChild(sec);
     var wrap = el('div'); wrap.id = 'hk-api-tokens'; sec.appendChild(wrap);
     wrap.appendChild(el('h3', null, T('API-Tokens')));
-    var lead = el('p', 'hk-hint sp-lead', T('Für Skripte, Automationen und KI-Werkzeuge. Ein Token hat nie mehr Rechte als dein Konto.') + ' '),
+    var lead = el('p', 'hk-hint es-lead', T('Für Skripte, Automationen und KI-Werkzeuge. Ein Token hat nie mehr Rechte als dein Konto.') + ' '),
         lm = HK.sp.more(T('Mehr dazu'), T('Mit einem API-Token greifen Skripte, Automationen und KI-Werkzeuge auf deine Seiten zu – nur mit den Bereichen, die du auswählst, und nie mit mehr Rechten als dein Konto. Der Token wird nur einmal angezeigt.'));
     lead.appendChild(lm.link); wrap.appendChild(lead); wrap.appendChild(lm.text);
     var confirmBox = el('div', 'mfa-confirm'); confirmBox.hidden = true; wrap.appendChild(confirmBox);
@@ -99,9 +99,9 @@
     var SWITCH = ['webhooks', 'mcp', 'memory', 'raum_medien'];
     // Auswahl "Kein Zugriff | Lesen | Lesen & Schreiben" je Bereich (Radiogruppe; die Bereiche read:x/write:x bleiben technisch dieselben)
     function seg(area, label, files) {
-      var g = el('div', 'sp-seg'); g.setAttribute('role', 'radiogroup');
+      var g = el('div', 'es-seg'); g.setAttribute('role', 'radiogroup');
       [['', T('Kein Zugriff')], ['read', T('Lesen')], ['write', files ? T('Lesen & Hochladen') : T('Lesen & Schreiben')]].forEach(function (o) {
-        var l = el('label', 'sp-seg-o'), i = el('input'); i.type = 'radio'; i.name = 'api-sc-' + area; i.checked = !o[0];
+        var l = el('label', 'es-seg-o'), i = el('input'); i.type = 'radio'; i.name = 'api-sc-' + area; i.checked = !o[0];
         i.value = o[0] ? o[0] + ':' + area : ''; i.dataset.level = o[0];
         l.appendChild(i); l.appendChild(el('span', null, o[1])); g.appendChild(l);
       });
@@ -111,7 +111,7 @@
       list.textContent = ''; form.textContent = '';
       off.hidden = S.enabled;
       off.textContent = T('Die API ist auf diesem Server für dein Konto nicht freigegeben.');
-      if (!S.tokens.length) list.appendChild(el('p', 'hk-hint sp-pad', T('Noch keine API-Tokens.')));
+      if (!S.tokens.length) list.appendChild(el('p', 'hk-hint es-pad', T('Noch keine API-Tokens.')));
       var nowS = Date.now() / 1000;
       S.tokens.forEach(function (k) {
         var nmN = el('span'); nmN.appendChild(el('span', 'api-tok-n', k.name)); nmN.appendChild(document.createTextNode(' '));
@@ -135,9 +135,9 @@
       // Neuer Token
       var gn = HK.sp.group(T('Neuer Token')); gn.box.classList.add('api-g-new'); form.appendChild(gn.box);
       var nm = el('input', 'hk-in api-name'); nm.type = 'text'; nm.maxLength = 60; nm.placeholder = T('Name, z. B. „n8n“ oder „Claude“');
-      gn.card.appendChild(HK.sp.row(T('Name'), null, nm, { label: true, cls: 'sp-fieldrow' }));
+      gn.card.appendChild(HK.sp.row(T('Name'), null, nm, { label: true, cls: 'es-fieldrow' }));
       var box = el('div', 'api-scopes'); gn.card.appendChild(box);
-      box.appendChild(el('div', 'sp-card-sh', T('Was darf er?')));
+      box.appendChild(el('div', 'es-card-sh', T('Was darf er?')));
       AREAS.forEach(function (a) {
         if (S.scopes.indexOf('read:' + a[0]) < 0 && S.scopes.indexOf('write:' + a[0]) < 0) return;
         box.appendChild(HK.sp.row(a[1], null, seg(a[0], a[1], a[0] === 'files'), { cls: 'api-area', icon: null }));
@@ -149,8 +149,8 @@
         var d = null;
         if (sc === 'mcp') { var tip = HK.sp.more(T('Mehr dazu'), T('Tipp für KI-Werkzeuge: nur die nötigen Seitenbäume und möglichst nur Lese-Bereiche freigeben – Inhalte geteilter Seiten können Anweisungen an das KI-Modell enthalten.')); d = el('span'); d.appendChild(document.createTextNode(T('Für Claude und andere KI-Werkzeuge.') + ' ')); d.appendChild(tip.link); d.appendChild(el('br')); d.appendChild(tip.text); }
         // kein <label>: das "Mehr dazu" (Knopf) stuende sonst vor dem Schalter und wuerde beim Klick auf die Zeile statt seiner angesprochen
-        var r = HK.sp.row(SCOPE_TXT[sc] || sc, d, cb, { cls: 'api-sw' }), rn = r.querySelector('.sp-row-n');
-        cb.setAttribute('aria-labelledby', rn.id); rn.classList.add('sp-row-click');
+        var r = HK.sp.row(SCOPE_TXT[sc] || sc, d, cb, { cls: 'api-sw' }), rn = r.querySelector('.es-row-n');
+        cb.setAttribute('aria-labelledby', rn.id); rn.classList.add('es-row-click');
         rn.addEventListener('click', function () { cb.click(); });
         box.appendChild(r);
       });
@@ -162,14 +162,14 @@
       if (S.unlimited) { var x = el('option', null, T('ohne Ablauf')); x.value = '0'; days.appendChild(x); }
       gn.card.appendChild(HK.sp.row(T('Gültig'), null, days, { label: true }));
       var roots = el('input', 'hk-in api-roots'); roots.type = 'text'; roots.placeholder = T('leer = alle Seiten, sonst Seiten-IDs, z. B. 12, 40');
-      gn.card.appendChild(HK.sp.row(T('Nur diese Seitenbäume'), T('Leer bedeutet: alle Seiten.'), roots, { label: true, cls: 'sp-fieldrow' }));
+      gn.card.appendChild(HK.sp.row(T('Nur diese Seitenbäume'), T('Leer bedeutet: alle Seiten.'), roots, { label: true, cls: 'es-fieldrow' }));
       var st = el('div', 'hk-status'); st.setAttribute('role', 'status');
       var go = button(T('Token erzeugen'), 'btn-primary api-create');
-      var ft = el('div', 'sp-card-f'); ft.appendChild(el('span', 'sp-card-fh', T('Der Token wird nur einmal angezeigt.'))); ft.appendChild(go); gn.card.appendChild(ft);
+      var ft = el('div', 'es-card-f'); ft.appendChild(el('span', 'es-card-fh', T('Der Token wird nur einmal angezeigt.'))); ft.appendChild(go); gn.card.appendChild(ft);
       form.appendChild(st);
       go.addEventListener('click', function () {
         var scopes = [];
-        [].forEach.call(box.querySelectorAll('.sp-seg input:checked'), function (c) {
+        [].forEach.call(box.querySelectorAll('.es-seg input:checked'), function (c) {
           if (!c.value) return;
           var area = c.value.split(':')[1];
           if (c.dataset.level === 'write') scopes.push('read:' + area);
@@ -195,7 +195,7 @@
       if (S.mcp) {
         var gm = HK.sp.group(T('MCP-Server für KI-Werkzeuge'), T('Adresse für Claude und andere MCP-Clients (Streamable HTTP). Token mit Bereich „MCP-Server“ und den gewünschten Datenbereichen anlegen.'));
         gm.box.classList.add('api-mcp'); mcpBox.appendChild(gm.box);
-        var pad = el('div', 'sp-pad'); pad.appendChild(copyRow(location.origin + '/mcp', 'MCP'));
+        var pad = el('div', 'es-pad'); pad.appendChild(copyRow(location.origin + '/mcp', 'MCP'));
         var pre = el('pre', 'api-snippet');
         pre.textContent = JSON.stringify({ mcpServers: { saga: { type: 'http', url: location.origin + '/mcp', headers: { Authorization: 'Bearer sga_…' } } } }, null, 2);
         pad.appendChild(pre);
@@ -212,7 +212,7 @@
         hooks.textContent = '';
         var gh = HK.sp.group(T('Webhooks'), T('Saga meldet Änderungen per HTTP-POST an deine Adresse (signiert mit HMAC-SHA256). Die Meldung enthält nur IDs, Titel und wer es war – Inhalte holt der Empfänger per API.'));
         gh.box.classList.add('api-g-hooks'); hooks.appendChild(gh.box);
-        if (!d.hooks.length) gh.card.appendChild(el('p', 'hk-hint sp-pad', T('Noch keine Webhooks.')));
+        if (!d.hooks.length) gh.card.appendChild(el('p', 'hk-hint es-pad', T('Noch keine Webhooks.')));
         d.hooks.forEach(function (h) {
           var nmN = el('span'); nmN.appendChild(el('span', 'api-hook-n', h.name || h.url)); nmN.appendChild(document.createTextNode(' '));
           nmN.appendChild(HK.sp.tag(h.active ? 'ok' : 'off', h.active ? T('aktiv') : T('aus')));
@@ -230,8 +230,8 @@
           gh.card.appendChild(HK.sp.row(nmN, info, acts, { icon: 'link', cls: 'api-hook' }));
         });
         var url = el('input', 'hk-in api-hook-url'); url.type = 'url'; url.maxLength = 500; url.placeholder = 'https://example.org/saga-hook';
-        gh.card.appendChild(HK.sp.row(T('Adresse'), null, url, { label: true, cls: 'sp-fieldrow' }));
-        var ev = el('fieldset', 'api-events sp-pad'); ev.appendChild(el('legend', 'sp-sub', T('Ereignisse')));
+        gh.card.appendChild(HK.sp.row(T('Adresse'), null, url, { label: true, cls: 'es-fieldrow' }));
+        var ev = el('fieldset', 'api-events es-pad'); ev.appendChild(el('legend', 'es-sub', T('Ereignisse')));
         d.events.forEach(function (e) {
           var l = el('label', 'hk-check'), cb = el('input'); cb.type = 'checkbox'; cb.value = e; cb.checked = true;
           l.appendChild(cb); l.appendChild(document.createTextNode(' ' + e)); ev.appendChild(l);
@@ -239,7 +239,7 @@
         gh.card.appendChild(ev);
         var st = el('div', 'hk-status'), add = button(T('Webhook anlegen'), 'btn-primary');
         st.setAttribute('role', 'status');
-        var ft = el('div', 'sp-card-f'); ft.appendChild(el('span', 'sp-card-fh', T('Das Geheimnis für die Signatur wird nur einmal angezeigt.'))); ft.appendChild(add); gh.card.appendChild(ft);
+        var ft = el('div', 'es-card-f'); ft.appendChild(el('span', 'es-card-fh', T('Das Geheimnis für die Signatur wird nur einmal angezeigt.'))); ft.appendChild(add); gh.card.appendChild(ft);
         hooks.appendChild(st);
         add.addEventListener('click', function () {
           var b = { url: url.value.trim(), events: [].map.call(ev.querySelectorAll('input:checked'), function (c) { return c.value; }) };
@@ -264,7 +264,7 @@
   function oauthSection(body) {
     var sec = el('section', 'hk-set hk-set-oauth'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Verbundene Apps')));
-    sec.appendChild(el('p', 'hk-hint sp-lead', T('KI-Werkzeuge wie Claude, die du über „App verbinden“ zugelassen hast. Sie sehen und ändern nur, was du dabei erlaubt hast – nie mehr als dein Konto.')));
+    sec.appendChild(el('p', 'hk-hint es-lead', T('KI-Werkzeuge wie Claude, die du über „App verbinden“ zugelassen hast. Sie sehen und ändern nur, was du dabei erlaubt hast – nie mehr als dein Konto.')));
     var gl = HK.sp.group(); sec.appendChild(gl.box);
     var list = gl.card; list.classList.add('oa-list');
     var how = el('div', 'oa-how-g'); sec.appendChild(how);
@@ -274,7 +274,7 @@
     }
     function render(d) {
       list.textContent = ''; how.textContent = '';
-      if (!d.apps.length) list.appendChild(el('p', 'hk-hint sp-pad', d.enabled ? T('Noch keine verbundenen Apps.') : T('Verbundene Apps sind auf diesem Server für dein Konto nicht freigegeben.')));
+      if (!d.apps.length) list.appendChild(el('p', 'hk-hint es-pad', d.enabled ? T('Noch keine verbundenen Apps.') : T('Verbundene Apps sind auf diesem Server für dein Konto nicht freigegeben.')));
       d.apps.forEach(function (a) {
         var nmN = el('span'); nmN.appendChild(el('span', 'oa-name', a.name));
         if (a.host) { nmN.appendChild(document.createTextNode(' ')); nmN.appendChild(el('span', 'oa-host', a.host)); }
@@ -289,7 +289,7 @@
       if (d.enabled) {
         var gh = HK.sp.group(T('So verbindest du Claude'), T('In Claude unter Einstellungen → Connectors „Eigenen Connector hinzufügen“ wählen und diese Adresse eintragen. Claude öffnet dann Saga; dort meldest du dich an und wählst, was Claude darf.'));
         gh.box.classList.add('oa-how'); how.appendChild(gh.box);
-        var pad = el('div', 'sp-pad'); pad.appendChild(copyRow(d.mcp_url, T('Adresse für Claude'))); gh.card.appendChild(pad);
+        var pad = el('div', 'es-pad'); pad.appendChild(copyRow(d.mcp_url, T('Adresse für Claude'))); gh.card.appendChild(pad);
       }
     }
     load();

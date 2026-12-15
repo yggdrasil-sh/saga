@@ -278,7 +278,7 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       ok('2398 Fokus in der Rueckfrage auf "Weiter bearbeiten"', foc === 'Weiter bearbeiten', foc);
       await A.click(keep);
       ok('2398 Weiter bearbeiten: Einstellungen offen, Eingabe steht noch', await noAsk() && await setOpen() && await formSal() === 'Moin Ben', await formSal());
-      await A.click('.hk-dialog-set .hk-dlg-head .sp-home');          // 3680: "Zurueck zu Saga" statt ✕
+      await A.click('.hk-dialog-set .hk-dlg-head .es-home');          // 3680: "Zurueck zu Saga" statt ✕
       up = await askUp();
       await A.keyboard.press('Escape');
       ok('2398 „Zurück zu Saga“ fragt, Escape in der Rueckfrage behaelt die Eingabe', up && await noAsk() && await setOpen() && await formSal() === 'Moin Ben');
@@ -354,7 +354,7 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       await A.waitForSelector('#hk-pane-contacts .kb-cc-in');
       // 3681 (Scheibe 3): gespeichert wird ueber den Speicherbalken (erscheint nur, wenn sich die Vorwahl aendert)
       await A.fill('#hk-pane-contacts .kb-cc-in', '49');
-      if (await A.isVisible('#hk-pane-contacts .sp-savebar')) await A.click('#hk-pane-contacts .sp-savebar button:has-text("Speichern")');
+      if (await A.isVisible('#hk-pane-contacts .es-savebar')) await A.click('#hk-pane-contacts .es-savebar button:has-text("Speichern")');
       ok('Landesvorwahl gespeichert', await until(async () => (await papi(A, 'GET', '/api/contacts/settings')).d.cc === '49', 4000));
       await A.click('#hk-pane-contacts .kb-new'); await A.waitForSelector('#hk-pane-contacts .kb-form');
       await A.fill('#hk-pane-contacts .kb-own', 'Carla Test');

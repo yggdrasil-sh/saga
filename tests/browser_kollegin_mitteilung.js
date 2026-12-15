@@ -169,8 +169,8 @@ function macInit() {
   ok('Einstellungen › Mitteilungen: Block „Mitteilungen“ sichtbar', await openSet(p));
   const S1 = await p.evaluate(() => { const b = document.getElementById('hk-saga-notify'), sel = document.getElementById('hk-saga-ncontent');
     return { h: b.querySelector('h4').textContent, sec: !!b.closest('.hk-set-push'), sel: sel && sel.value, opts: sel ? [...sel.options].map((o) => o.textContent) : [],
-      lab: sel && sel.closest('.sp-row').querySelector('.sp-row-n').textContent, jobs: !!document.getElementById('hk-saga-njobs'),
-      jl: document.getElementById('hk-saga-njobs') ? document.getElementById('hk-saga-njobs').closest('.sp-row').querySelector('.sp-row-n').textContent : '',
+      lab: sel && sel.closest('.es-row').querySelector('.es-row-n').textContent, jobs: !!document.getElementById('hk-saga-njobs'),
+      jl: document.getElementById('hk-saga-njobs') ? document.getElementById('hk-saga-njobs').closest('.es-row').querySelector('.es-row-n').textContent : '',
       q: (document.getElementById('hk-saga-nquiet') || {}).textContent || '', hint: (b.querySelector('.hk-hint') || {}).textContent }; });
   // 3681: Hinweis mit Knopf an der alten Stelle (Assistent) und Suche findet den Eintrag unter Mitteilungen
   await p.evaluate(() => HKSettings.open('saga')); await p.waitForTimeout(700);
@@ -178,7 +178,7 @@ function macInit() {
   await p.click('.hk-set-saga .sg-notify-ptr button'); await p.waitForTimeout(600);
   ok(await p.evaluate(() => !document.getElementById('hk-pane-push').hidden && location.search === '?settings=push'), 'Assistent: Knopf öffnet Mitteilungen');
   await p.keyboard.press('/'); await p.keyboard.type('Ruhe bis'); await p.waitForTimeout(500);
-  const hit = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit-t')].map(x => x.textContent));
+  const hit = await p.evaluate(() => [...document.querySelectorAll('#es-hits .es-hit-t')].map(x => x.textContent));
   ok(hit.some(t => /Ruhe/.test(t)), 'Suche: „Ruhe bis“ findet den Eintrag unter Mitteilungen', hit);
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   await openSet(p);

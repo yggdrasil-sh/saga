@@ -17,12 +17,12 @@ const ok = (c, m, x) => { n++; if (c) console.log('OK  ', m); else { fails++; co
   await Promise.all([p.waitForNavigation(), p.press('input[name=password]', 'Enter')]);
   const gone = async () => { for (let i = 0; i < 30; i++) { if (!(await p.$('.hk-dialog-set'))) return true; await p.waitForTimeout(100); } return false; };
   const isOpen = async () => !!(await p.$('.hk-dialog-set'));
-  const ring = () => p.evaluate(() => { const a = document.activeElement, c = getComputedStyle(a); return { id: a.id, st: c.outlineStyle, w: c.outlineWidth, di: (document.querySelector('.sp-page') || {}).dataset && document.querySelector('.sp-page').dataset.input }; });
+  const ring = () => p.evaluate(() => { const a = document.activeElement, c = getComputedStyle(a); return { id: a.id, st: c.outlineStyle, w: c.outlineWidth, di: (document.querySelector('.es-page') || {}).dataset && document.querySelector('.es-page').dataset.input }; });
 
   // ---- 1. Fokusring
   await p.goto(BASE + '/dashboard'); await p.waitForTimeout(800);
   await p.mouse.click(5, 300);                                         // Mausklick auf die Seite
-  await p.evaluate(() => HKSettings.open('security')); await p.waitForTimeout(2600);   // nach dem Aufblitzen (sp-flash) des Abschnitts
+  await p.evaluate(() => HKSettings.open('security')); await p.waitForTimeout(2600);   // nach dem Aufblitzen (es-flash) des Abschnitts
   let r = await ring();
   ok(r.id === 'hk-pane-h-security' && r.st === 'none', 'Fokus: Titel hat den Fokus, per Maus/Programm geöffnet -> kein Ring', r.st === 'none' ? r : { r, cls: await p.evaluate(() => { const e = document.activeElement, o = [e.className]; for (const sh of document.styleSheets) { let rs; try { rs = sh.cssRules; } catch (x) { continue; } for (const ru of rs) { if (ru.selectorText && /outline/.test(ru.cssText) && (() => { try { return e.matches(ru.selectorText.replace(/:focus(-visible)?/g, '')) } catch (x) { return false } })()) o.push(ru.cssText.slice(0, 160)); } } return o; }) });
   await p.click('#hk-tab-push'); await p.waitForTimeout(500);
@@ -70,7 +70,7 @@ const ok = (c, m, x) => { n++; if (c) console.log('OK  ', m); else { fails++; co
 
   // ---- 3. Sprungmarken unter dem Titel
   const pos = () => p.evaluate(() => {
-    const h = document.querySelector('.hk-dialog-set .sp-coll'), c = document.querySelector('.hk-dialog-set .sp-toc-coll');
+    const h = document.querySelector('.hk-dialog-set .es-coll'), c = document.querySelector('.hk-dialog-set .es-toc-coll');
     return h && c && { h: Math.round(h.getBoundingClientRect().top), c: Math.round(c.getBoundingClientRect().top), vis: c.getClientRects().length > 0, toc: getComputedStyle(c).display };
   });
   await p.setViewportSize({ width: 1000, height: 900 });
