@@ -89,7 +89,7 @@ Du findest alles unter **Einstellungen → Sicherheit**:
 1. Klick unten links in der Seitenleiste auf deinen Namen (das Benutzermenü) und dann auf **⚙ Einstellungen**.
 2. Wähl links unter **Konto** den Bereich **Sicherheit**.
 
-![Bereich „Anmeldung & Sicherheit“: ein Passkey „Annas MacBook“, eine eingerichtete Authenticator-App und 10 übrige Wiederherstellungscodes](../bilder/b01-03-sicherheit.png)
+![Bereich „Anmeldung & Sicherheit“: oben die Statuskarte „Dein Konto ist gut geschützt“, darunter in der Karte „Anmelden“ der Passkey „Annas MacBook“ und in der Karte „Zweiter Faktor“ die eingerichtete Authenticator-App und 10 übrige Wiederherstellungscodes](../bilder/b01-03-sicherheit.png)
 
 Oben zeigt eine Statuskarte in Worten, wie gut dein Konto geschützt ist („Geschützt“, „Wenige Codes übrig“, „Handlungsbedarf“ oder „Zweiter Faktor aus“); „Mehr dazu“ klappt die Erklärung auf. Darunter stehen die Karten **Anmelden** (Passwort und Passkeys) und **Zweiter Faktor** (Authenticator-App, Wiederherstellungscodes). Du siehst drei Bereiche:
 
@@ -189,7 +189,7 @@ dazu in [B10 Teilen, Rechte, Kommentare, Veröffentlichen](10-teilen.md#5-eine-s
 
 Saga spricht Deutsch, Englisch, Spanisch, Russisch und Thai.
 
-![Einstellungen, Bereich „Profil & Sprache“, Abschnitt „Sprache“ mit der Auswahlliste „Oberfläche“](../bilder/b01-05-sprache.png)
+![Einstellungen, Bereich „Darstellung & Sprache“: Karte „Sprache“ mit der Auswahlliste „Sprache der Oberfläche“, darunter das Farbschema](../bilder/b01-05-sprache.png)
 
 1. Öffne **Einstellungen → Darstellung & Sprache**. Schneller geht es über das Benutzermenü (dein Name unten
    links) → **🌐 Sprache**: Dort wählst du die Sprache direkt, **Mehr zur Sprache …** öffnet diese Stelle.
@@ -226,7 +226,7 @@ unten links in der Seitenleiste) → **⚙ Einstellungen**. Oben steht **← Zur
 links die Bereiche, in der Mitte der gewählte Bereich und rechts **Auf dieser Seite** mit den Abschnitten des
 Bereichs zum Hinspringen.
 
-![Fenster „Einstellungen“ im dunklen Modus: links die Bereiche in den Gruppen Konto, Arbeitsbereich, Verbindungen, Daten und Hilfe, rechts „Profil & Sprache“](../bilder/b01-07-einstellungen-reiter.png)
+![Einstellungsseite im dunklen Modus: links die Bereiche in den Gruppen Konto, Saga, Arbeitsbereich, Geräte & Verbindungen sowie Daten & Hilfe, in der Mitte der Bereich „Profil“](../bilder/b01-07-einstellungen-reiter.png)
 
 Die Bereiche bei ①:
 

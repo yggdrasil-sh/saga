@@ -40,7 +40,7 @@ Am besten sendest du die Diagnose gleich, nachdem der Fehler passiert ist – im
 4. Saga antwortet: „Gesendet. Nenne dem Admin diese Kennung:“ – zum Beispiel `D-7K3FM`.
 5. Schick die Kennung deinem Admin, etwa per Chat.
 
-![Einstellungen → Hilfe: Textfeld „Was ist passiert?“ und der Knopf „Diagnose senden“](../bilder/b19-01-diagnose-senden.png)
+![Einstellungen → Hilfe: oben die Saga-Version und „Erste Schritte“, darunter „Diagnose senden“ mit dem Textfeld und dem Knopf „Diagnose senden“](../bilder/b19-01-diagnose-senden.png)
 
 Was die Nummern bedeuten:
 
@@ -65,7 +65,7 @@ dich nicht kümmern.
 
 Unter **Einstellungen → Mein Backup** richtest du deine eigene Sicherung ein.
 
-![Einstellungen → Mein Backup: Abschnitte Status, Ziel, Verschlüsselung, Was gesichert wird und Zeitplan – noch nicht eingerichtet](../bilder/b19-02-mein-backup.png)
+![Einstellungen → Mein Backup: oben die Statuskarte „Noch nicht eingerichtet – 0 von 3 Schritten“, darunter unter „Einrichten“ die Schritte Ziel verbinden, Schlüssel hinterlegen und Zeitplan wählen](../bilder/b19-02-mein-backup.png)
 
 Oben zeigt eine Statuskarte, wie weit du bist (zum Beispiel „0 von 3 Schritten“). Darunter stehen unter **Einrichten**
 drei Schritte: **Ziel verbinden**, **Schlüssel hinterlegen** und **Zeitplan wählen**.

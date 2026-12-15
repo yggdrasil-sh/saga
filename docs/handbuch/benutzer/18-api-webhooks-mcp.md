@@ -51,7 +51,7 @@ Alle Einzelheiten zu Endpunkten, Ereignissen und Fehlermeldungen stehen in der
    Unterseiten gehören dazu. Leer heißt: alle deine Seiten.
 7. Klick auf **Token erzeugen**.
 
-![Formular „Neuer API-Token“ mit dem Namen „Home Assistant“ und gewählten Bereichen](../bilder/b18-01-api-token-neu.png)
+![Karte „Neuer Token“ mit dem Namen „Home Assistant“, darunter „Was darf er?“: Aufgaben „Lesen & Schreiben“, Kalender „Lesen“, alle anderen Bereiche „Kein Zugriff“](../bilder/b18-01-api-token-neu.png)
 
 Was die Nummern bedeuten:
 
@@ -100,7 +100,7 @@ Datenbank-Eintrag oder ein neuer Kommentar.
 5. Saga zeigt einmalig das **Geheimnis für die Signatur** („nur jetzt sichtbar!“). Kopier es in dein empfangendes
    Programm.
 
-![Formular „Webhook anlegen“ mit Adresse und Auswahl der Ereignisse](../bilder/b18-02-webhook.png)
+![Abschnitt „Webhooks“: Adresse des Empfängers, darunter die Ereignisse zum Ankreuzen und der Knopf „Webhook anlegen“](../bilder/b18-02-webhook.png)
 
 Was die Nummern bedeuten:
 

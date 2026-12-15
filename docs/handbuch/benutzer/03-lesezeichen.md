@@ -32,7 +32,7 @@ So erkennst du auf einen Blick, was von dir stammt.
 
 1. Klick auf „Heute“ unter den Kacheln auf **+ Lesezeichen**.
    (Oder: Benutzermenü unten links → **⚙ Einstellungen** → **Lesezeichen** → **+ Lesezeichen**.)
-2. Das Fenster **Einstellungen** öffnet sich im Bereich **Lesezeichen**, darunter ein leeres Formular. Der
+2. Die Seite **Einstellungen** öffnet sich im Bereich **Lesezeichen**, darunter ein leeres Formular. Der
    Cursor steht schon im Feld **Adresse**.
 
 ![Einstellungen, Bereich Lesezeichen: oben zwei vorhandene Lesezeichen „Vertretungsplan“ und „Mensa“, darunter das Formular mit Adresse, Name, Symbol, Logo und Kategorie](../bilder/b03-01-lesezeichen-dialog.png)
@@ -47,7 +47,7 @@ So erkennst du auf einen Blick, was von dir stammt.
    „Lesezeichen“. Du kannst jeden Namen eintragen, zum Beispiel „Schule“.
 7. Klick auf **Hinzufügen** (oder drück `Enter`).
 
-Saga meldet „Lesezeichen hinzugefügt“. Wenn du das Einstellungsfenster schließt, steht die neue Kachel auf
+Saga meldet „Lesezeichen hinzugefügt“. Wenn du mit **← Zurück zu Saga** zurückgehst, steht die neue Kachel auf
 „Heute“.
 
 ![Claras „Heute“: in der Kategorie „Schule“ die eigenen Lesezeichen „Mensa“ und „Vertretungsplan“ mit gestricheltem Rahmen, darunter der Knopf „+ Lesezeichen“](../bilder/b03-02-kacheln.png)

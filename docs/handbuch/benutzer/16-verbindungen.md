@@ -46,10 +46,10 @@ Saga liest Kalender über **CalDAV** – das können Nextcloud, mailcow und viel
 4. Trag bei ② die **CalDAV-Adresse** ein. Bei Nextcloud sieht sie so aus:
    `https://cloud.example.org/remote.php/dav/`
 5. Trag deinen Benutzernamen und ein **App-Passwort** ein.
-6. Saga meldet „✓ Verbunden – 3 Kalender gefunden“. Kreuz an, welche Kalender du sehen willst, und **speichere die
-   Auswahl**.
+6. Saga meldet „✓ Verbunden – 3 Kalender gefunden. Auswählen und speichern:“. Schalte bei jedem Kalender, den du sehen
+   willst, **Im Kalender anzeigen** ein, und klick auf **Verbinden & speichern**.
 
-![Einstellungen → Kalender: oben der verbundene Kalender „Familie“, darunter das Formular für einen zweiten CalDAV-Kalender](../bilder/b16-01-kalender-verbinden.png)
+![Einstellungen → Kalender: oben der verbundene Kalender „Familie“ mit Farbe, Namen und dem Schalter „Im Kalender anzeigen“, darunter das Formular für einen zweiten CalDAV-Kalender](../bilder/b16-01-kalender-verbinden.png)
 
 Was die Nummern bedeuten:
 
@@ -144,7 +144,7 @@ nur** – es schreibt nie etwas zu BookOrbit zurück.
    (verschlüsselt) – dein Passwort speichert es nicht.
 3. Saga zeigt das Etikett „Verbunden“ mit deinem Konto.
 
-![Einstellungen → BookOrbit: „Verbunden als Anna (bookorbit.example)“, darunter „Markierungen als Seite übernehmen“ mit Suche, den Filtern „Mit Markierungen“ und „Gelesen“ und drei Büchern mit „Als Seite“](../bilder/b16-04-bookorbit-verbunden.png)
+![Einstellungen → Verbundene Dienste → BookOrbit: Etikett „Verbunden“, darunter „bookorbit.example · Konto: Anna“, darunter „Markierungen als Seite übernehmen“ mit Suche, den Filtern „Mit Markierungen“ und „Gelesen“ und drei Büchern mit „Als Seite“](../bilder/b16-04-bookorbit-verbunden.png)
 
 Danach gibt es:
 

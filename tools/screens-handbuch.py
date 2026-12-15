@@ -442,9 +442,11 @@ def factors(run):
     w.p.goto(run.base + "/security")
     w.p.wait_for_load_state("networkidle")
     w.p.wait_for_selector("#hk-security .mfa-block", timeout=10000)
+    # 3681: "Passkey hinzufuegen" klappt erst das Namensfeld auf, angelegt wird mit "Passkey anlegen"
+    w.p.locator("#hk-security .mfa-add button", has_text="Passkey hinzufügen").click()
     w.p.locator("#hk-security input[aria-label='Name des Passkeys']").fill("Annas MacBook")
-    w.p.locator("#hk-security button", has_text="Passkey hinzufügen").click()
-    until(lambda: w.p.locator("#hk-security .hk-tok", has_text="Annas MacBook").count(), 20000)
+    w.p.locator("#hk-security button", has_text="Passkey anlegen").click()
+    until(lambda: w.p.locator("#hk-security .mfa-pk", has_text="Annas MacBook").count(), 20000)
     w.close()                                           # Codes-Anzeige (erster Faktor) verschwindet mit dem Kontext
     from saga import mfa
     key = mfa.totp_begin("anna")["secret"].replace(" ", "")
@@ -482,8 +484,9 @@ def b01_03(run):
     w.p.wait_for_selector("#hk-security .mfa-block", timeout=10000)
     w.p.wait_for_timeout(800)
     w.blur(True)
-    bl = w.p.locator("#hk-security .mfa-block")
-    w.mark([(bl.nth(0), "1", 4), (bl.nth(1), "2", 4), (bl.nth(2), "3", 4)])
+    bl = w.p.locator("#hk-security .mfa-block")       # 3681: Karten "Anmelden" (Passkeys) und "Zweiter Faktor" (App + Codes)
+    w.mark([(bl.nth(0), "1", 4), (w.p.locator("#hk-security .mfa-totp").first, "2", 4),
+            (w.p.locator("#hk-security .mfa-rec").first, "3", 4)])
     run.shot(w.p, "b01-03-sicherheit")
     w.close()
     factors_off(run)
@@ -569,9 +572,9 @@ def b17_01(run):
     a = run.who("anna")
     a.go("/")
     dlg = a.settings("apps")
-    a.p.get_by_role("button", name=re.compile("QR-Code anmelden")).click()
-    a.p.wait_for_selector(".hk-set-apps canvas, .hk-set-apps svg, .hk-set-apps img", timeout=8000)
-    qr = a.p.locator(".hk-set-apps canvas, .hk-set-apps svg, .hk-set-apps img").first
+    a.p.locator("#hk-qr-go").click()                  # 3681: Zeile "Neue App anmelden", Knopf "QR-Code zeigen"
+    a.p.wait_for_selector(".hk-qr canvas, .hk-qr svg, .hk-qr img", timeout=8000)
+    qr = a.p.locator(".hk-qr canvas, .hk-qr svg, .hk-qr img").first
     a.mark([(qr, "1", 8)])
     run.shot(a.p, "b17-01-qr-kopplung", el=dlg)
     a.close()
@@ -584,11 +587,12 @@ def b18_01(run):
     dlg = a.settings("api", wait=1500)
     nm = a.p.locator(".api-name").first
     nm.fill("Home Assistant")
-    for s in ("read:tasks", "write:tasks", "read:calendar"):
-        cb = a.p.locator(f".hk-set-api input[type=checkbox][value='{s}']")
-        if cb.count():
-            cb.first.check()
-    scopes = a.p.locator(".hk-set-api fieldset.api-scopes").first
+    for s in ("write:tasks", "read:calendar"):           # 3681: je Bereich eine Auswahl statt Haekchen
+        rb = a.p.locator(f".hk-set-api .es-seg input[type=radio][value='{s}']")
+        if rb.count():
+            rb.first.locator("xpath=..").click()
+    a.p.mouse.move(0, 0)
+    scopes = a.p.locator(".hk-set-api .api-scopes").first
     a.mark([(nm, "1"), (scopes, "2")])
     run.shot(a.p, "b18-01-api-token-neu", el=dlg)
     a.close()
@@ -627,6 +631,64 @@ def b19_02(run):
     a.go("/")
     dlg = a.settings("backup", wait=1500)
     run.shot(a.p, "b19-02-mein-backup", el=dlg)
+    a.close()
+
+
+def api_as(w, method, path, body=None):
+    """Anfrage im Namen der Person (Sitzung des Browser-Kontexts)."""
+    return w.p.evaluate("""async ([m, u, b]) => { const r = await fetch(u, { method: m, credentials: 'same-origin',
+        headers: { 'X-Saga': '1', 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+        return { s: r.status, d: await r.json().catch(() => ({})) }; }""", [method, path, body])
+
+
+@scene("b03-06-eigenes-logo", "familie")
+def b03_06(run):
+    """3681: Formular "NAS" mit hochgeladenem eigenem Logo (gezeichnetes Bild) - nur das Formular, nichts wird gespeichert."""
+    import fakes
+    a = run.who("anna")
+    a.go("/")
+    a.settings("bookmarks", wait=1200)
+    pane = a.p.locator(".hk-set-bookmarks")
+    pane.get_by_role("button", name=re.compile(r"^\+ Lesezeichen")).first.click()
+    form = pane.locator(".hk-bm-form").first
+    form.locator("input[type=url]").first.fill("https://nas.saga.example")
+    form.locator("input[type=text]").first.fill("NAS")
+    path = "/tmp/hb-nas-logo.png"
+    with open(path, "wb") as fh:
+        fh.write(fakes.avatar("NAS", (70, 110, 160), (40, 70, 120), size=256))
+    form.locator(".hk-bm-logo input[type=file]").set_input_files(path)
+    a.p.wait_for_selector(".hk-bm-logo img", timeout=8000)
+    a.blur(True)
+    run.shot(a.p, "b03-06-eigenes-logo", el=form, pad=8)
+    a.close()
+
+
+def contacts_demo(a):
+    """Anna: ein selbst angelegter Kontakt (erfunden) neben den Kontakten aus Chats; Landesvorwahl 49."""
+    api_as(a, "PUT", "/api/contacts/settings", {"cc": "49"})
+    have = api_as(a, "GET", "/api/contacts").get("d") or {}
+    if not any((c.get("own_name") or "") == "Familie Wendt" for c in (have.get("contacts") or [])):
+        api_as(a, "POST", "/api/contacts", {"own_name": "Familie Wendt", "addrs": [{"kind": "e164", "value": "+49 451 1234567", "type": "home"},
+                                                                                  {"kind": "email", "value": "wendt@nachbarn.example", "type": "home"}]})
+
+
+@scene("b20-01-kontakte-liste", "familie")
+def b20_01(run):
+    a = run.who("anna")
+    a.go("/")
+    contacts_demo(a)
+    dlg = a.settings("contacts", wait=1500)
+    run.shot(a.p, "b20-01-kontakte-liste", el=dlg)
+    a.close()
+
+
+@scene("b20-05-kontakte-handy", "familie")
+def b20_05(run):
+    a = run.who("anna", dark=True, form=PHONE)
+    a.go("/")
+    contacts_demo(a)
+    a.settings("contacts", wait=1500)
+    run.shot(a.p, "b20-05-kontakte-handy")
     a.close()
 
 
@@ -1419,7 +1481,10 @@ def bookorbit_connect(run, a):
     pane = a.p.locator(".hk-set-bookorbit")
     if "Verbunden" in pane.inner_text():
         return pane
-    ins = pane.locator("input")
+    op = a.p.locator("#hk-bo-open")                   # 3681: Karte "BookOrbit" - "Verbinden" klappt das Formular auf
+    if op.count() and op.is_visible():
+        op.click()
+    ins = pane.locator(".es-svc-form input")
     vals = {"url": "http://bookorbit.example", "text": "anna", "password": run.bo_pw}
     for i in range(ins.count()):
         e = ins.nth(i)
@@ -1430,7 +1495,7 @@ def bookorbit_connect(run, a):
             e.fill(vals["url"])
         elif t == "text":
             e.fill(vals["text"])
-    pane.get_by_role("button", name=re.compile("Anmelden|Verbinden")).first.click()
+    a.p.locator("#hk-bo-go").click()
     a.p.wait_for_timeout(2500)
     return pane
 
@@ -2627,7 +2692,8 @@ def b14_status(run):
     a.p.locator("#us-reach").evaluate("""e => { for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) {
         x.style.maxHeight = 'none'; x.style.height = 'auto'; x.style.overflow = 'visible'; } e.scrollIntoView({block: 'start'}); }""")
     a.p.wait_for_timeout(600)
-    a.mark([(a.p.locator("#us-reach .lv-set-list").first, "1", 3), (a.p.locator("#us-reach ul.us-exc"), "2", 3)])
+    a.p.mouse.move(0, 0)                               # keine Hover-Markierung einer Zeile im Bild
+    a.mark([(a.p.locator("#us-reach .es-card").first, "1", 3), (a.p.locator("#us-reach ul.us-exc"), "2", 3)])   # 3681: Karten statt Liste
     run.shot(a.p, "b14-06-erreichbarkeit", el=a.p.locator("#us-reach"), pad=12)
     a.unmark()
     a.close()

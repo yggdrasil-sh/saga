@@ -71,11 +71,11 @@ tools/handbuch-stack.sh                              # alle bekannten Bilder
 | a10-01-update-hinweis.png | A10 | Web | hell | Update-Hinweis im Admin-Bereich (nachgestellt: 2.5.1 verfügbar) | 1 = Hinweis mit „Was ist neu?“ und Befehl |
 | b01-01-login.png | B01 | Web | hell | Anmeldeseite von saga.example mit Passwort und „Mit Passkey anmelden“ | 1 = Benutzername; 2 = Passwort; 3 = Mit Passkey anmelden; 4 = Sprache vor der Anmeldung |
 | b01-02-login-2fa.png | B01 | Web | hell | Zweiter Schritt der Anmeldung: Code aus der Authenticator-App oder Passkey | 1 = Code aus der App (oder Wiederherstellungscode); 2 = stattdessen mit Passkey bestätigen |
-| b01-03-sicherheit.png | B01 | Web | hell | Anmeldung & Sicherheit: Passkey „Annas MacBook“, Authenticator-App, Wiederherstellungscodes | 1 = Passkeys; 2 = Authenticator-App; 3 = Wiederherstellungscodes / Bestätigen |
+| b01-03-sicherheit.png | B01 | Web | hell | Anmeldung & Sicherheit: Statuskarte „Geschützt“, Karte „Anmelden“ mit Passkey „Annas MacBook“, Karte „Zweiter Faktor“ mit Authenticator-App und Wiederherstellungscodes | 1 = Passkeys; 2 = Authenticator-App; 3 = Wiederherstellungscodes |
 | b01-04-profilbild-zuschneiden.png | B01 | Web | hell | Profilbild zuschneiden: Ausschnitt verschieben und zoomen | 1 = Ausschnitt (ziehen); 2 = Zoom |
-| b01-05-sprache.png | B01 | Web | hell | Einstellungen → Profil & Sprache → Sprache (Automatisch, Deutsch, English, Español, Русский, ไทย), darunter Darstellung | 1 = Sprache (Automatisch folgt dem Browser) |
+| b01-05-sprache.png | B01 | Web | hell | Einstellungen → Darstellung & Sprache: Karte „Sprache“ (Sprache der Oberfläche: Automatisch, Deutsch, English, Español, Русский, ไทย), darunter das Farbschema | 1 = Sprache (Automatisch folgt dem Browser) |
 | b01-06-login-handy.png | B01 | Handy | dunkel | Anmeldeseite von saga.example mit Passwort und „Mit Passkey anmelden“ | 1 = Benutzername; 2 = Passwort; 3 = Mit Passkey anmelden; 4 = Sprache vor der Anmeldung |
-| b01-07-einstellungen-reiter.png | B01 | Web | dunkel | Einstellungen mit der Navigation links (Konto bis Hilfe), rechts „Profil & Sprache“ | 1 = Bereiche: Konto (Profil & Sprache · Sicherheit · Mitteilungen) · Arbeitsbereich (Seiten · Kalender · Lesezeichen) · Verbindungen (Immich · BookOrbit · Nextcloud · Apps & Geräte · API) · Daten (Mein Backup) · Hilfe |
+| b01-07-einstellungen-reiter.png | B01 | Web | dunkel | Einstellungsseite mit der Navigation links (Konto bis Daten & Hilfe), in der Mitte „Profil“ | 1 = Bereiche: Konto (Profil · Darstellung & Sprache · Sicherheit · Mitteilungen) · Saga (Assistent · Gedächtnis) · Arbeitsbereich (Seiten · Kalender · Lesezeichen · Kontakte) · Geräte & Verbindungen (Apps & Geräte · Verbundene Dienste · API & Zugriffe) · Daten & Hilfe (Mein Backup · Hilfe) |
 | b02-01-dashboard.png | B02 | Web | hell | „Heute“ von Anna: Seitenleiste links, Begrüßung, Schnellaktionen (mit Frage Saga KI), Weitermachen, Kacheln (Familie, Freizeit, Haus, Urlaub), rechts offene Aufgaben | 1 = Heute · Chats · Aufgaben · Termine; 2 = Schnellaktionen (N, V, T, E, M); 3 = Kacheln der Dienste; 4 = Leiste einklappen; 5 = Glocke mit Zahl der ungelesenen Benachrichtigungen |
 | b02-02-dashboard-dunkel.png | B02 | Web | dunkel | „Heute“ dunkel | – |
 | b02-03-dashboard-handy.png | B02 | Handy | hell | „Heute“ auf dem Handy: Begrüßung, Schnellaktionen, Weitermachen, Kasten Aufgaben, Kacheln; unten Heute · Seiten · Suchen · Chats | – |
@@ -156,32 +156,32 @@ tools/handbuch-stack.sh                              # alle bekannten Bilder
 | b13-11-anklopfen.png | B13 | Web | dunkel | Videoanruf Anna ↔ Ben (direkt, Art server), Clara ruft Anna an: Leiste „Clara Sommer klopft an“ im Anruffenster | 1 = Ablehnen; 2 = Beenden und annehmen |
 | b13-12-anklopfen-ios.png | B13 | iOS | dunkel | iPhone-App (Simulator, Konten „… Beispiel“): Leiste „Bruno Beispiel klopft an“ im Gespräch, darunter Teilnehmerliste | – |
 | b14-01-glocke.png | B14 | Web | hell | Glocke oben in der Seitenleiste: geteilte Seite, neue Kommentare – „Alle gelesen“ | 1 = Glocke mit Zahl (die Zahl oben an der Glocke gehört zu Saga, die Nummer steht links daneben); 2 = Alle gelesen |
-| b14-02-mitteilungen-einstellungen.png | B14 | Web | hell | Einstellungen → Mitteilungen: dieser Browser, Geräte, ntfy, Kategorien, Ruhezeiten | – |
+| b14-02-mitteilungen-einstellungen.png | B14 | Web | hell | Einstellungen → Mitteilungen: Wohin? (Dieser Browser, ntfy hinzufügen), Worüber? (ein Schalter je Art) | – |
 | b14-03-glocke-handy.png | B14 | Handy | dunkel | Glocke auf dem Handy (dunkel, Liste von unten) | – |
 | b14-04-status-menue.png | B14 | Web | hell | Benutzermenü von Anna mit dem Status „Nicht stören – bis …“ (roter Punkt, auch am Namen unten) | 1 = eigener Status (Klick öffnet „Mein Status“) |
 | b14-05-mein-status.png | B14 | Web | hell | Fenster „Mein Status“: Nicht stören, 1 Stunde, eigener Text „Im Kundentermin“ (vor dem Speichern) | 1 = Status; 2 = Dauer; 3 = eigener Text |
-| b14-06-erreichbarkeit.png | B14 | Web | hell | Einstellungen → Mitteilungen → Erreichbarkeit (ganze Karte; Höhengrenze des Dialogs nur für die Aufnahme aufgehoben) mit der Ausnahme Oma Lena | 1 = Einstellungen; 2 = Ausnahmen |
+| b14-06-erreichbarkeit.png | B14 | Web | hell | Einstellungen → Mitteilungen → Erreichbarkeit (ganze Gruppe; Höhengrenzen nur für die Aufnahme aufgehoben) mit der Ausnahme Oma Lena | 1 = Einstellungen (erste Karte); 2 = Ausnahmen |
 | b14-08-erreichbarkeit-android.png | B14 | Android | hell | Android-App (Emulator): Erreichbarkeit mit „System-Nicht-stören übernehmen“ (an) und den Konto-Einstellungen | – |
 | b14-09-status-linux.png | B14 | Linux | hell | Linux-App (Schein-Server, Konten „… Beispiel“): Blatt „Mein Status“ mit Nicht stören und „Im Kundentermin“ | – |
 | b15-01-ki-seite.png | B15 | Web | hell | Frage Saga KI (Attrappe ki.saga.example): Antwort zum „Sommerfest“ mit Verweisen [2] auf die Seite „Sommerfest“; Quellen: zitierte zuerst, darunter blasser die übrigen durchsuchten Seiten | 1 = Bereiche: Frag deine Seiten · Diese Seite; 2 = Verweis auf die Quelle; 3 = Quellen |
 | b15-02-ki-websuche.png | B15 | Web | hell | KI mit Websuche auf „Heute“: Wetter am Wochenende an der Lübecker Bucht, Web-Quellen wetter.example.org / kueste.example.org (SearXNG-Attrappe), Adresse der KI ki.saga.example | 1 = Im Web suchen; 2 = Web-Quelle |
 | b15-03-ki-chat.png | B15 | Web | hell | KI im Familienchat auf Zuruf: Ben fragt „`@Saga KI` – was ist ein gutes Rezept für 8 Personen ohne Fleisch?“ (Attrappe), Annas Sicht – Antwort für alle sichtbar, „gefragt von Ben Sommer“ | – |
-| b16-01-kalender-verbinden.png | B16 | Web | hell | Einstellungen → Kalender: Familienkalender verbunden, zweiten Kalender (CalDAV) hinzufügen | 1 = verbundener Kalender „Familie“; 2 = Adresse des CalDAV-Servers (Passwort: App-Passwort, hier leer) |
+| b16-01-kalender-verbinden.png | B16 | Web | hell | Einstellungen → Kalender: Familienkalender verbunden (Schalter „Im Kalender anzeigen“), zweiten Kalender (CalDAV) hinzufügen | 1 = verbundener Kalender „Familie“; 2 = Adresse des CalDAV-Servers (Passwort: App-Passwort, hier leer) |
 | b16-02-immich.png | B16 | Web | hell | Bild aus Immich: Album „Ostsee 2026“ (Attrappe fotos.saga.example, gezeichnete Fotos), Foto wählen → wird in die Seite kopiert | 1 = Alben; 2 = gewähltes Album; 3 = Foto anklicken |
 | b16-03-nextcloud-datei.png | B16 | Web | hell | Nextcloud-Datei als Verweis in „Ferienwohnung Möwe“: Karte mit Vorschau, Herunterladen, In Nextcloud öffnen (Attrappe cloud.saga.example) | – |
-| b16-04-bookorbit-verbunden.png | B16 | Web | hell | Einstellungen → BookOrbit: verbunden (Attrappe bookorbit.example), „Markierungen als Seite übernehmen“ mit drei Büchern | – |
+| b16-04-bookorbit-verbunden.png | B16 | Web | hell | Einstellungen → Verbundene Dienste → BookOrbit: verbunden (Attrappe bookorbit.example), „Markierungen als Seite übernehmen“ mit drei Büchern | – |
 | b16-05-bookorbit-buchseite.png | B16 | Web | hell | Buchseite „Das Leuchtfeuer von Hiddensee“ unter „Bücher“: Cover, Autorin, Notiz, Kapitel-Unterseiten mit Zahl der Markierungen | – |
 | b16-06-bookorbit-kapitel.png | B16 | Web | hell | Kapitelseite „3 Sturmflut“: Markierungen als Zitate, Notiz zur Markierung darunter | – |
 | b17-01-qr-kopplung.png | B17 | Web | hell | Apps & Geräte: App per QR-Code anmelden (Code gilt 2 Minuten, nur einmal) | 1 = QR-Code mit der App scannen |
-| b18-01-api-token-neu.png | B18 | Web | hell | Neuer API-Token „Home Assistant“: Bereiche wählen (Token selbst wird nicht gezeigt) | 1 = Name; 2 = Bereiche (nie mehr Rechte als dein Konto) |
+| b18-01-api-token-neu.png | B18 | Web | hell | Neuer API-Token „Home Assistant“: je Bereich Kein Zugriff/Lesen/Lesen & Schreiben (Aufgaben schreiben, Kalender lesen; Token selbst wird nicht gezeigt) | 1 = Name; 2 = Bereiche (nie mehr Rechte als dein Konto) |
 | b18-02-webhook.png | B18 | Web | hell | Webhook anlegen: Adresse und Ereignisse (Signatur mit eigenem Geheimnis) | 1 = Adresse des Empfängers; 2 = Webhook anlegen |
 | b19-01-diagnose-senden.png | B19 | Web | hell | Einstellungen → Hilfe: Diagnose senden (Text + letzte Ereignisse, keine Inhalte) | 1 = kurze Beschreibung; 2 = Diagnose senden → Kennung D-XXXXX für den Admin |
-| b19-02-mein-backup.png | B19 | Web | hell | Mein Backup: Ziel (Nextcloud/WebDAV), Schlüssel, Zeitplan – noch nicht eingerichtet | – |
-| b20-01-kontakte-liste.png | B20 | Web | hell | Einstellungen → Kontakte (Testkonto Anna Ahorn): Hinweis, Suche, Neuer Kontakt, „Benni“ (aus Chat, mit Nummer) und „Carla Test“ (selbst angelegt), Landesvorwahl 49 | – |
+| b19-02-mein-backup.png | B19 | Web | hell | Mein Backup: Statuskarte „0 von 3 Schritten“, Einrichten in drei Schritten (Ziel, Schlüssel, Zeitplan) – noch nicht eingerichtet | – |
+| b20-01-kontakte-liste.png | B20 | Web | hell | Einstellungen → Kontakte (Anna, Familie Sommer): Hinweis, Suche, Neuer Kontakt, „Familie Wendt“ (selbst angelegt, mit Nummer), Landesvorwahl 49 | – |
 | b20-02-kontakt-detail.png | B20 | Web | hell | Kontakt „Benni“: Saga-Zeile mit „Nachricht“, Nummer (Mobil), Mail (Arbeit), Name für mich, Anrede du, Grußform | – |
 | b20-03-kontakt-bearbeiten.png | B20 | Web | hell | „Benni bearbeiten“: Name für mich, Anrede, Grußform, Nummern und Mails mit Art, Speichern/Abbrechen (Formular nach unten gerollt) | – |
 | b20-04-chat-kontakt-bearbeiten.png | B20 | Web | hell | Chats → Neue Unterhaltung: Menü „⋯“ an Ben Birke mit „Kontakt bearbeiten …“ und „Aus Kontakten entfernen“ | – |
-| b20-05-kontakte-handy.png | B20 | Handy | dunkel | Kontakte im Handy-Browser (390×844, Faktor 1) | – |
+| b20-05-kontakte-handy.png | B20 | Handy | dunkel | Kontakte im Handy-Browser (390×844, auf Faktor 1 verkleinert) mit „Familie Wendt“ | – |
 | b20-06-kontakte-ios.png | B20 | iOS | hell | iPhone-App (Simulator, Testkonten): Kontaktliste mit zwei selbst angelegten und vier Kontakten aus Chats, Landesvorwahl, Suche | – |
 | b20-07-kontakt-android.png | B20 | Android | hell | Android-App (Emulator, Testkonto): Kontakt Anna Berg mit Nachricht, Nummer, Mail, Anrede und Grußform | – |
 | b20-08-kontakte-linux.png | B20 | Linux | hell | Linux-App (Testkonten): Kontaktliste mit Person auf anderem Server und Landesvorwahl-Vorschlag | – |
@@ -195,7 +195,7 @@ tools/handbuch-stack.sh                              # alle bekannten Bilder
   „Wochenplan Fahrdienst“.
 - b07-05: Zeitleiste des Familienkalenders statt „Umzug“; b07-06: Diagramm „Aufwand je Raum“ (Hausputz) statt
   Haushaltsbuch.
-- b01-05: „Sprache“ im Benutzermenü öffnet die Einstellungen (Konto → Sprache, Auswahlliste); kein eigenes Menü.
+- b01-05: „Sprache“ im Benutzermenü wählt die Sprache direkt; „Mehr zur Sprache …“ öffnet Einstellungen → Darstellung & Sprache.
 - b02-01: Aufgabenleiste zeigt „Fähre buchen“ u. a. statt „Milch kaufen“ und die Beispielaufgaben der Vorlage
   „Home-Dashboard“ (Aufgabenquelle, mit festen Daten im November – daher „überfällig“); ohne CalDAV-Attrappe keine Termine.
 - b08-02: Optionen (Priorität/Wiederholung/Datum) gibt es nur im Aufgaben-Bereich (Handy/schmale Ansicht), nicht in der
@@ -216,7 +216,7 @@ tools/handbuch-stack.sh                              # alle bekannten Bilder
   setzt die Szene am Ende zurück. App-Bilder aus den App-Durchgängen 2029-6/7/8 übernommen (nur Demo-Konten,
   verkleinert, ohne Metadaten): b13-12 (iOS), b14-08 (Android), b14-09 (Linux). Noch offen: b13-13 (Android Anklopfen),
   b14-07 (iOS Mein Status).
-- Kontakte (2.6, Bugs-DB 2027a-8): b20-01 … b20-08 stammen nicht aus `tools/handbuch-stack.sh`, sondern aus den
+- Kontakte (2.6, Bugs-DB 2027a-8; b20-01 und b20-05 seit 3681 aus der Szene, siehe unten): b20-01 … b20-08 stammen nicht aus `tools/handbuch-stack.sh`, sondern aus den
   Testläufen der Schritte 2027a-4 (Web, Chromium 1440×900 bzw. 390×844, Faktor 1), 2027a-5 (iOS-Simulator), 2027a-6
   (Android-Emulator) und 2027a-7 (Linux) – mit Testkonten („Anna Ahorn“, „Ben Birke“, „Anna Berg“ …) statt Familie
   Sommer, Nummern und Mails erfunden (`example.org`). App-Bilder verkleinert, alle ohne Metadaten. Eine Szene in
@@ -358,3 +358,20 @@ seit 2263 nicht mehr; neu nur mit dem iOS-Simulator.
   Pixelvergleich gegen die eingecheckten Bilder. In der Demo hat nur das Rezept im Peek (b07-09) ein Titelbild ohne Icon;
   alle anderen Abweichungen sind Folgen des vollen Laufs (Uhrzeiten, „vor … Minuten“, Glocken-Zahl, aufgeklappter
   Seitenbaum, frühere Anrufe/Chats aus demselben Lauf) – diese Bilder bleiben, wie sie sind.
+
+## Durchgang 6 (15.12.2026, neue Einstellungen – 3681 Scheibe 3)
+
+- Neu aufgenommen, weil die Einstellungen jetzt eine eigene Seite sind (Navigation links mit den Gruppen Konto, Saga,
+  Arbeitsbereich, Geräte & Verbindungen, Daten & Hilfe; rechts „Auf dieser Seite“): b01-03, b01-04, b01-05, b01-07,
+  b03-01, b03-06, b14-02, b14-06, b16-01, b16-04, b17-01, b18-01, b18-02, b19-01, b19-02, b20-01, b20-05.
+- Größe: Die Einstellungs-Bilder am Computer zeigen jetzt die ganze Seite (1440×900, Faktor 2 = 2880×1800) statt des
+  früheren Dialogs (1760×1360); Ausschnitte (b03-06 Formular, b14-06 Gruppe Erreichbarkeit) bleiben Ausschnitte.
+  b20-01/b20-05 wie bisher auf Faktor 1 verkleinert (1440×900 bzw. 390×844).
+- Neue Szenen im Skript: b03-06 (Lesezeichen „NAS“ mit gezeichnetem Logo), b20-01 und b20-05 (Anna mit dem selbst
+  angelegten, erfundenen Kontakt „Familie Wendt“, Nummer und Mail unter `nachbarn.example`) – damit Familie Sommer statt
+  der Testkonten aus 2027a.
+- Szenen an die neue Oberfläche angepasst: b01-03 (Passkey über „Passkey hinzufügen“, Markierungen ② App-Zeile, ③
+  Codes-Zeile), b17-01 („QR-Code zeigen“), b16-04 (BookOrbit-Formular hinter „Verbinden“), b18-01 (Auswahl je Bereich
+  statt Häkchen), b14-06 (① markiert die erste Karte).
+- Aufgenommen mit einer Kopie von `tools/handbuch-stack.sh` ohne `pip`/`curl`/`go build` (vorhandene Binaries und
+  Schriften); PNG-Verkleinerung mit Pillow statt oxipng.

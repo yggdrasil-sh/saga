@@ -44,7 +44,7 @@ Wichtig vorab:
 1. Klick unten links auf deinen Namen (das Benutzermenü) und dann auf **⚙ Einstellungen**.
 2. Wähl links unter **Arbeitsbereich** den Eintrag **Kontakte**.
 
-![Einstellungen, Bereich Kontakte (Testkonto Anna Ahorn): oben der Hinweis „Dein Adressbuch – nur für dich sichtbar …“, darunter die Suche und der Knopf „Neuer Kontakt“, die Liste mit „Benni“ (Saga-Adresse und Nummer) und „Carla Test“ (nur Nummer) und unten die Landesvorwahl 49](../bilder/b20-01-kontakte-liste.png)
+![Einstellungen, Bereich Kontakte: oben der Hinweis „Dein Adressbuch – nur für dich sichtbar …“, darunter die Suche und der Knopf „Neuer Kontakt“, die Liste mit dem selbst angelegten Kontakt „Familie Wendt“ (mit Nummer) und unten die Landesvorwahl 49](../bilder/b20-01-kontakte-liste.png)
 
 Was du hier siehst:
 
@@ -215,7 +215,7 @@ ab. Saga-Adresse, Anrede und Grußform gehen nicht mit. Anrufe ins Telefonnetz �
 
 Im Handy-Browser öffnen die Einstellungen als ganze Seite; die Kontakte sehen aus wie am Computer, nur schmaler.
 
-<img src="../bilder/b20-05-kontakte-handy.png" width="320" alt="Kontakte im Handy-Browser (dunkel): Hinweis, Suche, Neuer Kontakt, die Kontakte Benni und Carla Test und darunter die Landesvorwahl">
+<img src="../bilder/b20-05-kontakte-handy.png" width="320" alt="Kontakte im Handy-Browser (dunkel): Hinweis, Suche, Neuer Kontakt, der Kontakt Familie Wendt und darunter die Landesvorwahl">
 
 **iPhone, iPad und Mac**
 
