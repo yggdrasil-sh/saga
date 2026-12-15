@@ -139,7 +139,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   hochgeladen. Neue Sitzungsmarke `sitzung_sensibel` (Migration 60): markierte Sitzungen kommen bei `recall` mit
   `archiv: auto` nie, nur mit `immer` und beim Lesen; ein Upload setzt sie nur, zurück nur über
   `POST /api/v1/memory/archiv/markieren` bzw. das neue MCP-Werkzeug `archiv_markieren`. Das Stück-Feld `sensibel`
-  (geschwärzt) bleibt unverändert. docs/MEMORY.md 15.7, docs/CLAUDE-CODE-HOOKS.md 7.1.
+  (geschwärzt) bleibt unverändert. Vor dem ersten `sensibel`-Upload prüft der Client, ob der Server die Marke kennt
+  (Migration 60), und prüft jede Antwort; sonst bricht er laut ab (Exit 1, `ServerZuAlt`), statt still ohne Marke
+  hochzuladen. Eine markierte Sitzung, die durch Löschen eines Zeitraums leer wird, bleibt samt Marke stehen; markierte
+  Stücke belegen keine Plätze in der Vektor-Vorauswahl. `--liste`/`--trocken` zählen `ohne_text` und
+  `sender_unbekannt`. docs/MEMORY.md 15.7, docs/CLAUDE-CODE-HOOKS.md 7.1.
 - **Gedächtnis-Archiv, Stufe 1 (2675):** frühere Sitzungen als gefilterte Rohprotokolle, leise Schicht unter den
   Erinnerungen (docs/MEMORY.md 15). Je Konto aus, bis `PUT /api/account/memory {"archiv": true}`. Ablegen über
   `POST /api/v1/memory/archiv` (nur Schlüssel mit Bereich `memory` ohne Seitenbeschränkung; Geheimnisse werden im Client
