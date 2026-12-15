@@ -494,6 +494,17 @@ def p_server(cl, tmp, z):
     st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": "neu-markiert-1", "sitzung_sensibel": True,
                                                   "paare": [dict(p, zeit=NOW - 7200)]}, bearer=S["ta"])
     ok("neue Sitzung mit Marke: gleich beim Anlegen markiert", st == 200 and sid(A, "neu-markiert-1")[1] is True, d)
+    # bestehende unmarkierte Sitzung (rein -> sensibel): ein Upload mit Marke markiert sie in der Datenbank, auch ohne neue Paare
+    ps = {"nr": 0, "zeit": NOW - 9000, "bloecke": [{"art": "nutzer", "text": "Spaeter sensibel spaetmarke-5151"}]}
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": "spaet-markiert-1", "paare": [ps]}, bearer=S["ta"])
+    vorher = sid(A, "spaet-markiert-1")[1]
+    st2, d2 = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": "spaet-markiert-1", "sitzung_sensibel": True,
+                                                    "paare": [ps]}, bearer=S["ta"])
+    r_ = {"treffer": [], "hinweis": "x"}
+    MA.zu_recall(A, r_, "Was war mit spaetmarke-5151?", None, None, "auto", count=False)
+    ok("bestehende unmarkierte Sitzung: Upload mit Marke markiert sie (DB), auto findet sie nicht mehr", st == st2 == 200
+       and vorher is False and d2.get("unveraendert") == 1 and d2.get("sitzung_sensibel") is True
+       and sid(A, "spaet-markiert-1")[1] is True and r_.get("archiv") == [], (d, d2, r_.get("archiv")))
     # Konten getrennt: B laedt dieselbe uuid als rein -> B unmarkiert, A bleibt markiert
     st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": U2, "paare": [p]}, bearer=S["tb"])
     ok("Konten getrennt: B eigene, unmarkierte Sitzung; A bleibt markiert", st == 200 and sid(B, U2)[1] is False and sid(A, U2)[1] is True)
