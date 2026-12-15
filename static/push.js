@@ -328,36 +328,38 @@
       c.textContent = '';
       c.appendChild(el('h4', null, T('Erreichbarkeit')));
       c.appendChild(el('p', 'es-sub', T('Wie dich andere erreichen, während du „Beschäftigt“ oder „Nicht stören“ eingestellt hast, in Ruhezeiten und während du telefonierst. Deinen Status setzt du über das Benutzermenü.')));
-      var st = el('div', 'hk-status es-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      // Rueckmeldung je Karte (3681 B-6): "✓ Gespeichert" bzw. der Fehler steht in der Karte, deren Feld gespeichert wurde
+      function stEl() { var x = el('div', 'hk-status es-card-m'); x.setAttribute('role', 'status'); x.dataset.m = '1'; return x; }
       var P = v.prefs || {}, L = v.limits || {}, rs = L.repeat_s || [30, 3600];
       function now(k) { var x = U.view(); return x && x.prefs && k in x.prefs ? x.prefs[k] : P[k]; }   // gespeicherter Stand
-      function save(b, undo) {
+      function save(st, b, undo) {
         st.textContent = ''; st.className = 'hk-status es-card-m';
         return U.prefs(b).then(function () { st.textContent = T('✓ Gespeichert'); st.className = 'hk-status ok es-card-m'; })
           .catch(function (err) { st.textContent = err.message; st.className = 'hk-status err es-card-m'; if (undo) undo(); });
       }
       function rrow(label, hint, input) { return HK.sp.row(label, hint, input, { label: true, cls: 'us-row' }); }
-      function swr(k, label, hint) {
+      function swr(st, k, label, hint) {
         var i = sw(P[k]); i.dataset.k = k;
-        i.addEventListener('change', function () { var b = {}; b[k] = i.checked; save(b, function () { i.checked = !!now(k); }); });
+        i.addEventListener('change', function () { var b = {}; b[k] = i.checked; save(st, b, function () { i.checked = !!now(k); }); });
         return rrow(label, hint, i);
       }
-      function sel(k, label, hint, opts) {
+      function sel(st, k, label, hint, opts) {
         var s = el('select', 'hk-in us-sel'); s.dataset.k = k;
         opts.forEach(function (o) { var x = el('option', null, o[1]); x.value = o[0]; s.appendChild(x); });
         s.value = P[k];
-        s.addEventListener('change', function () { var b = {}; b[k] = s.value; save(b, function () { s.value = now(k); }); });
+        s.addEventListener('change', function () { var b = {}; b[k] = s.value; save(st, b, function () { s.value = now(k); }); });
         return rrow(label, hint, s);
       }
-      var c1 = el('div', 'es-card'); c.appendChild(c1);
-      c1.appendChild(swr('quiet_dnd', T('Ruhezeiten zählen als „Nicht stören“'), T('In den Ruhezeiten der Mitteilungen gilt dasselbe wie bei „Nicht stören“: Ausnahmen und wiederholte Anrufe kommen durch.')));
-      c1.appendChild(swr('quiet_digest', T('Sammelmeldung auch nach Ruhezeiten'), T('Nach „Nicht stören“ kommt eine Meldung mit der Zahl verpasster Nachrichten und Anrufe – mit diesem Schalter auch am Ende einer Ruhezeit.')));
-      c1.appendChild(swr('mention_break', T('Erwähnungen kommen durch'), T('Wer dich in einem Chat oder auf einer Seite erwähnt, erreicht dich auch bei „Nicht stören“.')));
-      var c2 = el('div', 'es-card'); c.appendChild(c2);
-      c2.appendChild(sel('in_call', T('Anrufe, während du telefonierst'), T('Anklopfen: ein Hinweis im laufenden Gespräch, ohne Klingeln.'),
+      var c1 = el('div', 'es-card'), st1 = stEl(); c.appendChild(c1);
+      c1.appendChild(swr(st1, 'quiet_dnd', T('Ruhezeiten zählen als „Nicht stören“'), T('In den Ruhezeiten der Mitteilungen gilt dasselbe wie bei „Nicht stören“: Ausnahmen und wiederholte Anrufe kommen durch.')));
+      c1.appendChild(swr(st1, 'quiet_digest', T('Sammelmeldung auch nach Ruhezeiten'), T('Nach „Nicht stören“ kommt eine Meldung mit der Zahl verpasster Nachrichten und Anrufe – mit diesem Schalter auch am Ende einer Ruhezeit.')));
+      c1.appendChild(swr(st1, 'mention_break', T('Erwähnungen kommen durch'), T('Wer dich in einem Chat oder auf einer Seite erwähnt, erreicht dich auch bei „Nicht stören“.')));
+      c1.appendChild(st1);
+      var c2 = el('div', 'es-card'), st = stEl(); c.appendChild(c2);
+      c2.appendChild(sel(st, 'in_call', T('Anrufe, während du telefonierst'), T('Anklopfen: ein Hinweis im laufenden Gespräch, ohne Klingeln.'),
         [['knock', T('Anklopfen lassen')], ['busy', T('Besetzt melden')]]));
-      c2.appendChild(swr('show_call', T('Andere sehen „Im Anruf“'), T('Nur Chat-Partner, und nur, wenn ihr beide den Online-Status zeigt.')));
-      c2.appendChild(sel('busy', T('Bei „Beschäftigt“'), T('„Beschäftigt“ zeigt anderen, dass du gerade wenig Zeit hast.'),
+      c2.appendChild(swr(st, 'show_call', T('Andere sehen „Im Anruf“'), T('Nur Chat-Partner, und nur, wenn ihr beide den Online-Status zeigt.')));
+      c2.appendChild(sel(st, 'busy', T('Bei „Beschäftigt“'), T('„Beschäftigt“ zeigt anderen, dass du gerade wenig Zeit hast.'),
         [['show', T('Mitteilungen wie sonst')], ['silent', T('Mitteilungen ohne Ton')]]));
       // Wiederholungsanruf: Schalter + Sekunden in den Grenzen des Servers (Zahlfeld speichert beim Verlassen, nur dieses Feld)
       var rp = sw(P.repeat), sec = el('input', 'hk-in us-repeat-s'); sec.type = 'number'; sec.min = rs[0]; sec.max = rs[1]; sec.step = 1;
@@ -368,15 +370,16 @@
       var secRow = HK.sp.row(T('Zeitraum in Sekunden ({min}–{max})', { min: rs[0], max: rs[1] }), null, sec, { label: true, cls: 'us-row us-repeat-row' });
       c2.appendChild(secRow);
       rp.dataset.k = 'repeat';
-      rp.addEventListener('change', function () { sec.disabled = !rp.checked; save({ repeat: rp.checked }, function () { rp.checked = !!now('repeat'); sec.disabled = !rp.checked; }); });
+      rp.addEventListener('change', function () { sec.disabled = !rp.checked; save(st, { repeat: rp.checked }, function () { rp.checked = !!now('repeat'); sec.disabled = !rp.checked; }); });
       sec.addEventListener('change', function () {
         var n = Math.round(Number(sec.value));
         if (!isFinite(n) || n < rs[0] || n > rs[1]) { st.textContent = T('Bitte eine Zahl von {min} bis {max} eingeben.', { min: rs[0], max: rs[1] }); st.className = 'hk-status err es-card-m'; sec.value = now('repeat_s'); return; }
-        save({ repeat_s: n }, function () { sec.value = now('repeat_s'); });
+        save(st, { repeat_s: n }, function () { sec.value = now('repeat_s'); });
       });
       c2.appendChild(st);
-      var c3 = el('div', 'es-card'); c.appendChild(c3);
-      excCard(c3, v, save);
+      var c3 = el('div', 'es-card'), st3 = stEl(); c.appendChild(c3);
+      excCard(c3, v, function (b) { return save(st3, b); });
+      c3.appendChild(st3);                             // unter der Ausnahmen-Suche (wie vor dem Umbau)
     }
     var off = U.on(function (v) {                    // anderes Geraet/Tab: neu zeichnen, solange hier nichts bearbeitet wird
       if (!c.isConnected) { off(); return; }

@@ -1307,6 +1307,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Mitteilungen › Erreichbarkeit: „✓ Gespeichert“ steht wieder beim gespeicherten Feld (3681).** Seit dem Umbau der
+  Einstellungen erschien die Rückmeldung (und jede Fehlermeldung) immer unter „Zeitraum in Sekunden“, auch nach einer
+  geänderten Ausnahme. Jetzt hat jede Karte ihre eigene Statuszeile; bei den Ausnahmen steht sie unter der Suche.
 - **Echo: Fußzeile der Karte „Zuhause“ spricht vom Echo (3788).** Seit dem neuen Raumdisplay-Text stand dort auch beim
   Echo „Ein Display sieht nur Geräte …“. Jetzt: „Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen
   dürfen zuerst nichts.“ (alle fünf Sprachen); bei Displays bleibt der bisherige Text.

@@ -409,15 +409,22 @@ async function bilder(browser) {
     w = saveR(); await a.selectOption('#us-reach select[data-k=busy]', 'silent'); await w;
     w = saveR(); await a.fill('#us-repeat-s', '120'); await a.press('#us-repeat-s', 'Tab'); await w;
     w = saveR(); await a.getByRole('switch', { name: /Erwähnungen kommen durch/ }).click(); await w;
+    // 3681 B-6: Rueckmeldung in der Karte des gespeicherten Felds (Statuszeile je Karte)
+    const stOf = sel => a.evaluate(q => { const c = document.querySelector(q); const k = c && c.closest('.es-card'); const s = k && k.querySelector(':scope > .hk-status'); return s ? s.textContent : null; }, sel);
+    await until(async () => /Gespeichert/.test(await stOf('#us-reach input[data-k=mention_break]') || ''), 3000);
+    ok('Erreichbarkeit: „Gespeichert“ beim Schalter in dessen Karte', /Gespeichert/.test(await stOf('#us-reach input[data-k=mention_break]') || ''), await stOf('#us-reach input[data-k=mention_break]'));
     // Grenze: 10 Sekunden -> Hinweis, nichts gespeichert
     await a.fill('#us-repeat-s', '10'); await a.press('#us-repeat-s', 'Tab'); await a.waitForTimeout(300);
-    ok('Erreichbarkeit: Sekunden ausserhalb der Grenzen -> Hinweis, Wert zurueck', /von 30 bis 3600/.test(await a.textContent('#us-reach .hk-status')) && await a.inputValue('#us-repeat-s') === '120');
+    ok('Erreichbarkeit: Sekunden ausserhalb der Grenzen -> Hinweis, Wert zurueck', /von 30 bis 3600/.test(await stOf('#us-repeat-s') || '') && await a.inputValue('#us-repeat-s') === '120');
     // Ausnahme: Person per Suche
     const nm3 = E.SAGA_NAME3 || 'Cora';
     await a.fill('#us-exc-q', nm3.split(' ')[0]);
     const opt = await until(() => a.evaluate(() => { const o = document.querySelector('#us-exc-res [role=option]'); return o ? o.textContent : null; }), 6000);
     ok('Ausnahmen: Suche findet die Person', !!opt && opt.indexOf(nm3.split(' ')[0]) >= 0, opt);
     w = saveR(); await a.press('#us-exc-q', 'ArrowDown'); await a.press('#us-exc-q', 'Enter'); await w; await a.waitForTimeout(300);
+    await until(async () => /Gespeichert/.test(await stOf('#us-exc-q') || ''), 3000);
+    ok('Ausnahmen: „Gespeichert“ in der Ausnahmen-Karte, nicht bei „Zeitraum“', /Gespeichert/.test(await stOf('#us-exc-q') || '') && !/Gespeichert/.test(await stOf('#us-repeat-s') || ''),
+       { exc: await stOf('#us-exc-q'), zeitraum: await stOf('#us-repeat-s') });
     ok('Ausnahmen: Person als Eintrag, Fokus zurueck im Suchfeld', await a.evaluate(n => [...document.querySelectorAll('#us-reach .us-exc-i')].some(li => li.textContent.indexOf(n) >= 0), nm3.split(' ')[0]) && await ae(a) === 'us-exc-q');
     const pv = (await papi(a, 'GET', '/api/account/status')).d;
     ok('Server: Einstellungen gespeichert', pv.prefs.show_call === false && pv.prefs.in_call === 'busy' && pv.prefs.busy === 'silent' && pv.prefs.repeat_s === 120 && pv.prefs.mention_break === true &&
