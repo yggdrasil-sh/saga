@@ -410,3 +410,29 @@
 .sp-card .hk-diag-notehint{margin:.4rem 0 0}
 .sp-card .hk-diag-id{font-size:inherit}
 
+/* Kalender: je Konto eine Karte, je Kalender eine Zeile (Farbe, Name, "nur lesen", anzeigen) */
+.sp-card.hk-acc{padding:0;margin:0 0 1rem}
+.hk-cal-list{margin-top:1.1rem}
+.sp-card .sp-row.hk-acc-head{display:flex;align-items:center;margin:0}
+.sp-card .hk-acc-head .sp-row-n{overflow-wrap:anywhere}
+.sp-card .hk-cals{display:block;margin:0}
+.sp-card .sp-row.hk-cal-row{display:flex;grid-template-columns:none}
+.sp-card .hk-cal-l{display:flex;align-items:center;gap:.6rem;flex:1 1 14rem}
+.sp-card .hk-cal-l .hk-in{flex:1;min-width:0;max-width:24rem}
+.sp-card .hk-cal-row input[type=color]{flex:none;width:2.25rem;height:2rem;border:1px solid var(--border);border-radius:var(--r-sm);background:none;padding:0;cursor:pointer}
+.sp-card .hk-cal-pw .hk-in{flex:1 1 14rem;min-width:0;max-width:22rem}
+.sp-card.hk-cal-form{border-style:solid;margin:0 0 1rem;padding:16px 18px;gap:.5rem}
+.sp-card.hk-cal-form[hidden]{display:none}
+.sp-card .hk-cal-form .hk-cals,.sp-card.hk-cal-form .hk-cals{border:1px solid var(--border);border-radius:var(--r-md)}
+.hk-cal-acts,.hk-bm-acts{margin:0 0 .5rem}
+.hk-cal-acts[hidden]{display:none}
+
+/* Lesezeichen: Eintraege mit Symbol, Name, Kategorie und Adresse */
+.sp-card.hk-bm-list{margin:1.1rem 0 1rem}
+.sp-card .sp-row.hk-bm-row{display:flex;grid-template-columns:none;border-bottom:0}
+.sp-card .hk-bm-row .ic{flex:none;width:36px;height:36px;border-radius:8px}
+.sp-card .hk-bm-row .sp-row-l{flex:1 1 12rem}
+.sp-card .hk-bm-row .sp-row-n,.sp-card .hk-bm-row .sp-row-d{overflow-wrap:anywhere}
+.sp-card.hk-bm-form{border-style:solid;margin:0 0 1rem;padding:16px 18px}
+
+@media (max-width:760px){.sp-card .sp-row.hk-cal-row{flex-wrap:nowrap}.sp-card .hk-cal-l{flex:1 1 0}.sp-card .hk-cal-row .sp-row-c{flex:none;margin-left:auto}.sp-card .sp-row.hk-bm-row .sp-row-c{flex:1 1 100%}}

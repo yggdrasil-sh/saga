@@ -1022,22 +1022,29 @@
   }
 
   // --- Abschnitt "Kalender" ----------------------------------------------------------
+  // 3681 (Scheibe 3): je Kalenderkonto eine Karte (Kopf mit Name, Adresse und Etikett, je Kalender eine Zeile, Knoepfe in der
+  // Fusszeile). Anzeigen, Farbe und Name eines Kontos gehoeren zusammen (ein PATCH, der Server prueft dabei den Zugang) und
+  // sammeln sich im Speicherbalken; "Neu einlesen" stellt neue Kalender dazu, gespeichert wird erst dort.
   function calendarSection(body) {
     var sec = el('section', 'hk-set hk-set-calendar'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Kalender')));
-    sec.appendChild(el('p', 'hk-hint', T('Externe Kalender (CalDAV) wie Nextcloud, mailcow, Radicale oder iCloud verbinden. Saga zeigt deren Termine an und kann Termine anlegen und ändern. Tipp: Ein eigenes App-Passwort nur für Kalender/DAV anlegen.')));
+    sec.appendChild(el('p', 'hk-hint sp-lead', T('Externe Kalender (CalDAV) wie Nextcloud, mailcow, Radicale oder iCloud verbinden. Saga zeigt deren Termine an und kann Termine anlegen und ändern. Tipp: Ein eigenes App-Passwort nur für Kalender/DAV anlegen.')));
     var list = el('div', 'hk-cal-list'); sec.appendChild(list);
-    var addBtn = el('button', 'btn', T('+ Kalender verbinden')); addBtn.type = 'button'; sec.appendChild(addBtn);
-    var form = el('div', 'hk-cal-form'); form.hidden = true; sec.appendChild(form);
+    var acts = el('div', 'sp-svc-a hk-cal-acts'); sec.appendChild(acts);
+    var addBtn = el('button', 'btn btn-primary', T('+ Kalender verbinden')); addBtn.type = 'button'; acts.appendChild(addBtn);
+    var form = el('div', 'hk-cal-form sp-card sp-pad'); form.hidden = true; sec.appendChild(form);
+    var sb = HK.sp.savebar(sec);
+    guards.push({ k: 'calendar', fn: function () { return sb.dirty(); } });
     var allowed = { hosts: [], private: false };
     function load() {
       api('GET', '/api/settings/calendars').then(function (d) {
         allowed = { hosts: d.allowed || [], private: !!d.private }; list.textContent = '';
-        if (!d.accounts.length) list.appendChild(el('p', 'hk-hint', T('Noch kein Kalender verbunden.')));
-        d.accounts.forEach(function (a) { list.appendChild(accountCard(a, load)); });
+        sb.items.length = 0; sb.refresh();
+        if (!d.accounts.length) { var e = el('div', 'sp-card'); e.appendChild(HK.sp.row(T('Noch kein Kalender verbunden.'), null, null)); list.appendChild(e); }
+        d.accounts.forEach(function (a) { list.appendChild(accountCard(a, load, sb)); });
       }).catch(function (err) { list.textContent = T('Nicht geladen: {err}', { err: err.message }); });
     }
-    addBtn.addEventListener('click', function () { form.hidden = false; addBtn.hidden = true; newForm(form, allowed, function () { form.hidden = true; addBtn.hidden = false; load(); }); });
+    addBtn.addEventListener('click', function () { form.hidden = false; acts.hidden = true; newForm(form, allowed, function () { form.hidden = true; acts.hidden = false; addBtn.focus(); load(); }); });
     load();
   }
 
@@ -1045,16 +1052,19 @@
   function input(type, value, ph) { var i = el('input', 'hk-in'); i.type = type; i.value = value || ''; if (ph) i.placeholder = ph; return i; }
   function status(box, txt, cls) { box.textContent = txt; box.className = 'hk-status' + (cls ? ' ' + cls : '') + (box.dataset.m ? ' sp-card-m' : ''); }
 
-  // Kalenderliste mit "anzeigen" + Farbe + Name
-  function calPicker(cals) {
+  // Kalenderliste: je Kalender eine Zeile mit Farbe, Name und Schalter "anzeigen" (3681: Zeilen der Karte statt loser Reihen)
+  function calPicker(cals, onChange) {
     var wrap = el('div', 'hk-cals');
     cals.forEach(function (c) {
-      var row = el('div', 'hk-cal-row'), cb = el('input'); cb.type = 'checkbox'; cb.checked = c.show !== false; cb.setAttribute('aria-label', T('{name} anzeigen', { name: c.name }));
-      var col = el('input'); col.type = 'color'; col.value = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#4184e4'; col.setAttribute('aria-label', T('Farbe für {name}', { name: c.name }));
+      var row = el('div', 'sp-row hk-cal-row'), cb = HK.sp.sw(c.show !== false); cb.setAttribute('aria-label', T('{name} anzeigen', { name: c.name }));
+      var col = el('input', 'hk-cal-col'); col.type = 'color'; col.value = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#4184e4'; col.setAttribute('aria-label', T('Farbe für {name}', { name: c.name }));
       var nm = input('text', c.name); nm.maxLength = 80; nm.setAttribute('aria-label', T('Anzeigename'));
-      row.appendChild(cb); row.appendChild(col); row.appendChild(nm);
-      if (c.writable === false) row.appendChild(el('span', 'hk-hint', T('nur lesen')));
+      var l = el('div', 'sp-row-l hk-cal-l'); l.appendChild(col); l.appendChild(nm); row.appendChild(l);
+      var ctl = el('div', 'sp-row-c');
+      if (c.writable === false) ctl.appendChild(el('span', 'sp-tag sp-tag-off', T('nur lesen')));
+      ctl.appendChild(cb); row.appendChild(ctl);
       row._get = function () { return { href: c.href, name: nm.value.trim(), color: col.value, show: cb.checked }; };
+      if (onChange) [cb, col, nm].forEach(function (x) { x.addEventListener(x === nm ? 'input' : 'change', onChange); });
       wrap.appendChild(row);
     });
     wrap.value = function () { return [].map.call(wrap.children, function (r) { return r._get(); }); };
@@ -1100,34 +1110,45 @@
     });
   }
 
-  function accountCard(a, reload) {
-    var card = el('div', 'hk-acc'), h = el('div', 'hk-acc-head');
-    h.appendChild(el('strong', null, a.label || a.username));
-    h.appendChild(el('span', 'hk-hint', a.username + ' · ' + a.base_url.replace(/^https?:\/\//, '').split('/')[0] + ' · ' + T('Passwort gespeichert ✓')));
-    card.appendChild(h);
-    var picker = calPicker(a.calendars); card.appendChild(picker);
-    var st = el('div', 'hk-status'), bar = el('div', 'hk-actions');
-    var save = el('button', 'btn', T('Auswahl speichern')), more = el('button', 'btn', T('Neu einlesen')), pwb = el('button', 'btn', T('Passwort ändern')), del = el('button', 'btn btn-danger', T('Entfernen'));
-    [save, more, pwb, del].forEach(function (b) { b.type = 'button'; bar.appendChild(b); });
-    card.appendChild(bar); card.appendChild(st);
-    save.addEventListener('click', function () {
-      status(st, T('Speichere …'));
-      api('PATCH', '/api/settings/calendars/' + a.id, { calendars: picker.value() }).then(function () { status(st, T('✓ Gespeichert'), 'ok'); })
-        .catch(function (err) { status(st, err.message, 'err'); });
-    });
+  function accountCard(a, reload, sb) {
+    var card = el('div', 'sp-card hk-acc'), name = a.label || a.username;
+    var head = HK.sp.row(name, a.username + ' · ' + a.base_url.replace(/^https?:\/\//, '').split('/')[0], el('span', 'sp-tag sp-tag-ok', T('Passwort gespeichert')), { icon: 'calendar', cls: 'hk-acc-head' });
+    card.appendChild(head);
+    card.appendChild(el('div', 'sp-card-sh', T('Kalender')));
+    var saved = a.calendars, picker = null;
+    function norm(l) { return JSON.stringify(l.map(function (c) { return { href: c.href, name: (c.name || '').trim(), color: (/^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#4184e4').toLowerCase(), show: c.show !== false }; })); }
+    function same() { return norm(picker.value()) === norm(saved); }
+    function setPicker(cals) { var np = calPicker(cals, function () { sb.refresh(); }); if (picker) card.replaceChild(np, picker); else card.insertBefore(np, st); picker = np; }
+    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1'; card.appendChild(st);
+    setPicker(saved);
+    var ft = el('div', 'sp-card-f'), more = el('button', 'btn', T('Neu einlesen')), pwb = el('button', 'btn', T('Passwort ändern')), del = el('button', 'btn btn-danger', T('Entfernen'));
+    ft.appendChild(el('span', 'sp-card-fh'));
+    [more, pwb, del].forEach(function (b) { b.type = 'button'; ft.appendChild(b); });
+    card.appendChild(ft);
+    sb.add({ label: T('Kalender „{name}“', { name: name }), dirty: function () { return !!picker && !same(); },
+             reset: function () { setPicker(saved); status(st, ''); },
+             save: function () {
+               status(st, T('Speichere …'));
+               var v = picker.value();
+               return api('PATCH', '/api/settings/calendars/' + a.id, { calendars: v }).then(function (r) {
+                 saved = (r && r.calendars) || v; setPicker(saved); status(st, T('✓ Gespeichert'), 'ok');
+               }).catch(function (err) { status(st, err.message, 'err'); throw err; });
+             } });
     more.addEventListener('click', function () {          // neu angelegte Kalender des Kontos holen
       status(st, T('Lese Kalender …'));
       api('POST', '/api/settings/calendars/test', { id: a.id }).then(function (d) {
         var cur = picker.value(), by = {}; cur.forEach(function (c) { by[c.href] = c; });
         var merged = d.calendars.map(function (c) { return by[c.href] ? Object.assign({}, c, by[c.href]) : Object.assign({}, c, { show: false }); });
-        var np = calPicker(merged); card.replaceChild(np, picker); picker = np;
-        status(st, T('{n} Kalender – Auswahl speichern nicht vergessen.', { n: d.calendars.length }), 'ok');
+        setPicker(merged); sb.refresh();
+        status(st, T('{n} Kalender eingelesen.', { n: d.calendars.length }), 'ok');
       }).catch(function (err) { status(st, err.message, 'err'); });
     });
     pwb.addEventListener('click', function () {
-      var pw = input('password', '', T('Neues App-Passwort')); pw.autocomplete = 'new-password';
-      var ok = el('button', 'btn', T('Prüfen & speichern')); ok.type = 'button';
-      var row = el('div', 'hk-actions'); row.appendChild(pw); row.appendChild(ok); card.insertBefore(row, st); pw.focus();
+      if (card.querySelector('.hk-cal-pw')) { card.querySelector('.hk-cal-pw input').focus(); return; }
+      var pw = input('password', '', T('Neues App-Passwort')); pw.autocomplete = 'new-password'; pw.setAttribute('aria-label', T('Neues App-Passwort'));
+      var ok = el('button', 'btn btn-primary', T('Prüfen & speichern')); ok.type = 'button';
+      var row = el('div', 'sp-setup hk-cal-pw'), bar = el('div', 'hk-actions'); bar.appendChild(pw); bar.appendChild(ok); row.appendChild(bar);
+      card.insertBefore(row, st); pw.focus();
       ok.addEventListener('click', function () {
         status(st, T('Prüfe …'));
         api('PATCH', '/api/settings/calendars/' + a.id, { password: pw.value }).then(function () { pw.value = ''; row.remove(); status(st, T('✓ Neues Passwort gespeichert'), 'ok'); })
@@ -1135,7 +1156,7 @@
       });
     });
     del.addEventListener('click', function () {
-      if (!confirm(T('Kalender-Zugang „{name}“ entfernen? (Die Termine im Kalender selbst bleiben erhalten.)', { name: a.label || a.username }))) return;
+      if (!confirm(T('Kalender-Zugang „{name}“ entfernen? (Die Termine im Kalender selbst bleiben erhalten.)', { name: name }))) return;
       api('DELETE', '/api/settings/calendars/' + a.id).then(reload).catch(function (err) { status(st, err.message, 'err'); });
     });
     return card;
@@ -1711,29 +1732,32 @@
     } else ic.textContent = (b.name || '?').charAt(0).toUpperCase();
     return ic;
   }
+  // 3681 (Scheibe 3): ein Eintrag je Lesezeichen (Symbol, Name, Kategorie und Adresse, Bearbeiten, Loeschen) in einer Karte;
+  // "+ Lesezeichen" darunter, das Formular als eigene Karte (eigener Vorgang mit Speichern/Abbrechen wie bisher).
   function bookmarkSection(body) {
     var sec = el('section', 'hk-set hk-set-bookmarks'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Lesezeichen')));
-    sec.appendChild(el('p', 'hk-hint', T('Eigene Kacheln auf „Heute“ – nur für dich sichtbar, auch in den Apps. Symbol: Name von selfh.st/icons (z. B. „jellyfin“), leer = automatisch (passendes Symbol oder Favicon der Seite). Oder ein eigenes Bild als Logo hochladen.')));
-    var list = el('div'); sec.appendChild(list);
-    var add = el('button', 'btn', T('+ Lesezeichen')); add.type = 'button'; sec.appendChild(add);
-    var formBox = el('div'); sec.appendChild(formBox);
+    sec.appendChild(el('p', 'hk-hint sp-lead', T('Eigene Kacheln auf „Heute“ – nur für dich sichtbar, auch in den Apps. Symbol: Name von selfh.st/icons (z. B. „jellyfin“), leer = automatisch (passendes Symbol oder Favicon der Seite). Oder ein eigenes Bild als Logo hochladen.')));
+    var list = el('div', 'sp-card hk-bm-list'); sec.appendChild(list);
+    var acts = el('div', 'sp-svc-a hk-bm-acts'); sec.appendChild(acts);
+    var add = el('button', 'btn btn-primary', T('+ Lesezeichen')); add.type = 'button'; acts.appendChild(add);
+    var formBox = el('div', 'hk-bm-formbox'); sec.appendChild(formBox);
     function load() {
       api('GET', '/api/bookmarks').then(function (d) {
         list.textContent = '';
-        if (!d.length) list.appendChild(el('p', 'hk-hint', T('Noch keine Lesezeichen.')));
+        if (!d.length) list.appendChild(HK.sp.row(T('Noch keine Lesezeichen.'), null, null));
         d.forEach(function (b) {
-          var row = el('div', 'hk-bm-row'), txt = el('div');
-          txt.appendChild(el('strong', null, b.name)); txt.appendChild(el('div', 'hk-hint', b.category + ' · ' + b.url));
           var ed = el('button', 'btn', T('Bearbeiten')), del = el('button', 'btn btn-danger', T('Löschen')); ed.type = del.type = 'button';
           ed.addEventListener('click', function () { bmForm(formBox, b, function () { load(); changed = true; }); });
           del.addEventListener('click', function () {
             if (!confirm(T('Lesezeichen „{name}“ löschen?', { name: b.name }))) return;
             api('DELETE', '/api/bookmarks/' + b.id).then(function () { load(); changed = true; }).catch(function (err) { HK.toast(err.message); });
           });
-          row.appendChild(bmIcon(b)); row.appendChild(txt); row.appendChild(ed); row.appendChild(del); list.appendChild(row);
+          var row = HK.sp.row(b.name, b.category + ' · ' + b.url, [ed, del], { cls: 'hk-bm-row' });
+          row.insertBefore(bmIcon(b), row.firstChild);
+          list.appendChild(row);
         });
-      }).catch(function (err) { list.textContent = T('Nicht geladen: {err}', { err: err.message }); });
+      }).catch(function (err) { list.textContent = ''; list.appendChild(HK.sp.row(T('Nicht geladen: {err}', { err: err.message }), null, null)); });
     }
     add.addEventListener('click', function () { bmForm(formBox, null, function () { load(); changed = true; }); });
     load();
@@ -1741,7 +1765,7 @@
   var changed = false;              // Lesezeichen geaendert -> Dashboard beim Schliessen neu laden
   function bmForm(box, b, done) {
     box.textContent = '';
-    var f = el('div', 'hk-cal-form');
+    var f = el('div', 'hk-cal-form hk-bm-form sp-card sp-pad');
     var nm = input('text', b ? b.name : '', T('z. B. Router')), url = input('url', b ? b.url : '', 'https://…');
     // 2.6 (Bugs-DB 1530): eigenes Logo = hochgeladenes Bild (/files/<id>, Feld icon wie bei Seiten-Symbolen); ersetzt das Symbol
     var logo = b && /^\/files\/[0-9a-f]{24}$/.test(b.icon || '') ? b.icon : '';
@@ -1835,7 +1859,7 @@
   // Einzelnes Lesezeichen direkt vom Dashboard aus bearbeiten/anlegen (✎ an der Kachel, "+ Lesezeichen")
   function editBookmark(id) {
     if (openSettings('bookmarks') === false) return;              // erst Rueckfrage wegen ungespeicherter Eingaben (2398)
-    var box = dlg && dlg.querySelector('.hk-set-bookmarks > div:last-child');
+    var box = dlg && dlg.querySelector('.hk-set-bookmarks > .hk-bm-formbox');
     if (!box) return;
     if (!id) { bmForm(box, null, function () { changed = true; closeSettings(); }); return; }
     api('GET', '/api/bookmarks').then(function (d) {
