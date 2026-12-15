@@ -393,9 +393,10 @@
 .sp-card .hk-mem-col.ok .sp-tag.hk-mem-cs{color:var(--ok)}
 .sp-card .hk-mem-col.wrong .sp-tag.hk-mem-cs{color:var(--warn)}
 .sp-card .sp-card-f .hk-hint{margin:0}
-.sp-card.hk-mem-req{display:block;min-width:0;margin:0;padding:0}
-.sp-card.hk-mem-req>legend{float:left;width:100%;box-sizing:border-box;margin:0;padding:10px 18px;border-top:0;border-radius:var(--r-md) var(--r-md) 0 0;font-size:var(--fs-sm)}
-.sp-card.hk-mem-req>legend+*{clear:both;border-top:1px solid var(--border)}
+/* Pflichtfelder (3681 B-2): Kopfzeile mit Kurzfassung und "Anpassen", darunter die Schalter (zugeklappt wie die Glocken) */
+.sp-card .hk-mem-req{display:block;min-width:0;margin:0;padding:0;border:0;border-top:1px solid var(--border)}
+.sp-card .hk-mem-req[hidden]{display:none}
+.sp-card .hk-mem-col .hk-mem-ib{margin:-.45rem 0 -.45rem .1rem;font-size:var(--fs-base)}
 .sp-card .hk-mem-req-f{display:flex}
 .sp-card .hk-mem-state{margin:0;font-size:var(--fs-base)}
 .sp-card .hk-mem-corec{display:flex;flex-direction:column;gap:.4rem;width:100%}
@@ -420,6 +421,7 @@
 .sp-card .hk-cal-l{display:flex;align-items:center;gap:.6rem;flex:1 1 14rem}
 .sp-card .hk-cal-l .hk-in{flex:1;min-width:0;max-width:24rem}
 .sp-card .hk-cal-row input[type=color]{flex:none;width:2.25rem;height:2rem;border:1px solid var(--border);border-radius:var(--r-sm);background:none;padding:0;cursor:pointer}
+.sp-card .hk-cal-show{display:inline-flex;align-items:center;gap:.5rem;font-size:var(--fs-sm);color:var(--muted);cursor:pointer;white-space:nowrap}
 .sp-card .hk-cal-pw .hk-in{flex:1 1 14rem;min-width:0;max-width:22rem}
 .sp-card.hk-cal-form{border-style:solid;margin:0 0 1rem;padding:16px 18px;gap:.5rem}
 .sp-card.hk-cal-form[hidden]{display:none}

@@ -421,6 +421,9 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   // --- 11. Pflichtfelder fuer remember (2626): ab Werk nichts, ohne Spalte nicht waehlbar, speichern/abwaehlen ----------------
   await openSet(p, 'memory');
   await until(() => p.evaluate(() => !!document.getElementById('hk-mem-req')), 8000);
+  // 3681 B-2: die Schalter sind zugeklappt (wie die Glocken) - "Anpassen" oeffnet sie, offen bleibt es ueber das Speichern
+  const reqOpen = (pg) => (pg || p).evaluate(() => { const f = document.getElementById('hk-mem-req'); if (f && f.hidden) document.querySelector('.hk-mem-req-head button').click(); });
+  await reqOpen();
   const rq = (pg) => (pg || p).evaluate(() => {
     const o = {}; document.querySelectorAll('#hk-mem-req .hk-mem-req-f').forEach((l) => { const cb = l.querySelector('input');
       o[l.dataset.f] = { on: cb.checked, dis: cb.disabled, t: l.textContent.trim() }; });
@@ -450,7 +453,7 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
     await until(() => q.evaluate(() => !!document.getElementById('hk-mem-req')), 8000);
     const rn = await rq(q);
     ok('Pflichtfelder schmal (390 px, dunkel): angehakt wie gespeichert, kein waagrechtes Scrollen', rn.o.projekt.on && rn.o.art.on && await hscroll(q) <= 0, rn.o);
-    await q.evaluate(() => document.getElementById('hk-mem-req').scrollIntoView());
+    await reqOpen(q); await q.evaluate(() => document.getElementById('hk-mem-req').scrollIntoView());
     await shot(q, 'einstellungen-gedaechtnis-pflicht-schmal-dunkel');
     await c.close();
   }

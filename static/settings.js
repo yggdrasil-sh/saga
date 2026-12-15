@@ -1072,13 +1072,18 @@
   function calPicker(cals, onChange) {
     var wrap = el('div', 'hk-cals');
     cals.forEach(function (c) {
-      var row = el('div', 'sp-row hk-cal-row'), cb = HK.sp.sw(c.show !== false); cb.setAttribute('aria-label', T('{name} anzeigen', { name: c.name }));
+      // 3681 B-2: sichtbare Beschriftung "Im Kalender anzeigen" am Schalter; der zugaengliche Name beginnt mit ihr und nennt den Kalender
+      var row = el('div', 'sp-row hk-cal-row'), cb = HK.sp.sw(c.show !== false);
+      var showName = function (n) { cb.setAttribute('aria-label', T('Im Kalender anzeigen: {name}', { name: n || c.name })); };
+      showName(c.name);
+      var sl = el('label', 'hk-cal-show'); sl.appendChild(el('span', 'hk-cal-show-t', T('Im Kalender anzeigen'))); sl.appendChild(cb);
       var col = el('input', 'hk-cal-col'); col.type = 'color'; col.value = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#4184e4'; col.setAttribute('aria-label', T('Farbe für {name}', { name: c.name }));
       var nm = input('text', c.name); nm.maxLength = 80; nm.setAttribute('aria-label', T('Anzeigename'));
       var l = el('div', 'sp-row-l hk-cal-l'); l.appendChild(col); l.appendChild(nm); row.appendChild(l);
       var ctl = el('div', 'sp-row-c');
       if (c.writable === false) ctl.appendChild(el('span', 'sp-tag sp-tag-off', T('nur lesen')));
-      ctl.appendChild(cb); row.appendChild(ctl);
+      ctl.appendChild(sl); row.appendChild(ctl);
+      nm.addEventListener('input', function () { showName(nm.value.trim()); });
       row._get = function () { return { href: c.href, name: nm.value.trim(), color: col.value, show: cb.checked }; };
       if (onChange) [cb, col, nm].forEach(function (x) { x.addEventListener(x === nm ? 'input' : 'change', onChange); });
       wrap.appendChild(row);

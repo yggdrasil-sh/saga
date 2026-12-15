@@ -796,12 +796,10 @@
     var host = box.querySelector('.ps-g-bell') || box, dh = box.querySelector('.ps-g-digest') || box;
     var wrap = el('div', 'sp-card hk-notify-set'); wrap.id = 'hk-notify-set'; host.appendChild(wrap);
     // 3681: zugeklappte Zeile mit Kurzfassung; die Schalter je Art stehen darunter (Standard zu)
-    var sum = el('span'), tg = el('button', 'btn', T('Anpassen')); tg.type = 'button'; tg.setAttribute('aria-expanded', 'false');
-    var list = el('div', 'hk-bell-list'); list.hidden = true; list.id = 'hk-bell-list'; tg.setAttribute('aria-controls', list.id);
-    var hd = HK.sp.row(T('Auch in Saga unter der Glocke'), sum, tg, { cls: 'hk-bell-head' });
+    var sum = el('span'), fold = HK.sp.fold(T('Auch in Saga unter der Glocke'), sum, { cls: 'hk-bell-head', id: 'hk-bell-list' }), list = fold.list;
+    list.className = 'hk-bell-list';
     sum.textContent = T('Erscheinen in Saga unter der Glocke – sofort, solange Saga offen ist.');
-    wrap.appendChild(hd); wrap.appendChild(list);
-    tg.addEventListener('click', function () { list.hidden = !list.hidden; tg.setAttribute('aria-expanded', list.hidden ? 'false' : 'true'); tg.textContent = list.hidden ? T('Anpassen') : T('Zuklappen'); });
+    wrap.appendChild(fold.row); wrap.appendChild(list);
     var st = el('div', 'hk-status sp-card-m'); st.dataset.m = '1'; st.setAttribute('role', 'status');
     var sws = [];
     function summary() {

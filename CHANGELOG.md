@@ -25,6 +25,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Raumdisplay, im Widerruf-Hinweis, beim Admin, in Anleitung, API-Doku und Handbuch) in allen fünf Sprachen. Der Name der
   KI-Persona und die Gruppe „Saga“ links bleiben. Seiten: „Seiten-Editor“ und Hilfe: „Erste Schritte“ als Zeilen mit
   Titel und Beschreibung.
+- **Einstellungen: Gedächtnis und Kalender nachgeschärft (3681).** Die Spalten erklären sich wieder über ein kleines ⓘ
+  statt elfmal „Mehr dazu“. Die Pflichtfelder sind zugeklappt wie die Glocken bei Mitteilungen („Pflicht beim Anlegen:
+  Projekt, Art“, „Anpassen“), die Kurzfassung folgt jedem Schalter sofort; zwei schnelle Klicks speichern beide. Der
+  Kalender-Schalter heißt sichtbar „Im Kalender anzeigen“ und nennt im zugänglichen Namen den Kalender.
 - **Einstellungen: Assistentin, Gedächtnis, Seiten, Kalender, Lesezeichen, Kontakte und Hilfe im neuen Muster (3681,
   Scheibe 3).** Karten mit Zeilen und Schaltern statt Haken und loser Formulare; Schalter und Auswahlen speichern wie bisher
   sofort. Assistentin: Einwilligung als Zeile mit Etikett („Erteilt“, „Widerrufen“ …), „Was … lesen darf“ als Schalter,

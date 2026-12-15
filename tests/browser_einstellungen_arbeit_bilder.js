@@ -39,6 +39,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await api(p, 'POST', '/api/contacts', { own_name: 'Ben Muster', addrs: [{ kind: 'email', value: 'ben@beispiel.example', type: 'work' }] });
     await api(p, 'PUT', '/api/contacts/settings', { cc: '49' });
     await api(p, 'POST', '/api/account/memory/setup');
+    await api(p, 'PUT', '/api/account/memory', { required: ['projekt', 'art'] });       // Pflichtfelder: zwei gewaehlt (Kurzfassung)
     if (S.caldav) {
       const t = await api(p, 'POST', '/api/settings/calendars/test', { base_url: S.caldav, username: S.radUser, password: S.radPw });
       const cals = ((t.d || {}).calendars || []).map((c, i) => Object.assign({}, c, { show: true, color: ['#3b82f6', '#16a34a'][i % 2] }));
@@ -63,6 +64,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         await p.evaluate(() => { const a = document.activeElement; if (a && a.blur) a.blur(); });
         const file = SHOTS + '/' + PRE + name + '-' + (narrow ? 'schmal' : theme === 'dark' ? 'dunkel' : 'hell') + '.png';
         await p.screenshot({ path: file }); console.log('Bild', file);
+        if (!narrow && theme === 'dark' && key === 'memory' && await p.$('#hk-mem-req')) {   // Pflichtfelder zu und auf (3681 B-2)
+          const g = p.locator('.sp-group:has(#hk-mem-req)');
+          await g.screenshot({ path: SHOTS + '/' + PRE + 'pflichtfelder-zu.png' }); console.log('Bild pflichtfelder-zu');
+          if (await p.$('.hk-mem-req-head button')) { await p.click('.hk-mem-req-head button'); await sleep(300); await p.mouse.move(0, 0); }
+          await g.screenshot({ path: SHOTS + '/' + PRE + 'pflichtfelder-auf.png' }); console.log('Bild pflichtfelder-auf');
+        }
         if (narrow && key === 'saga' && await p.isVisible('.hk-set-back')) {      // schmal: Liste der Bereiche (Navigation)
           await p.setViewportSize({ width: w, height: 1100 }); await p.click('.hk-set-back'); await sleep(600);
           const nf = SHOTS + '/' + PRE + 'navigation-schmal.png'; await p.screenshot({ path: nf }); console.log('Bild', nf);

@@ -38,9 +38,10 @@
   }
 
   var seq = 0;
-  // "Mehr dazu" mit aufklappbarem Text (3681: wie der Baustein HK.sp.more, frueher ein ⓘ-Knopf); das aria-label nennt die Frage
-  function info(lines, label) {
-    var b = el('button', 'hk-mem-ib sp-link', T('Mehr dazu')); b.type = 'button';
+  // "Mehr dazu" mit aufklappbarem Text (3681: wie der Baustein HK.sp.more); icon = kleines ⓘ wie frueher (3681 B-2: je
+  // Spalte, sonst stuende elfmal "Mehr dazu" untereinander). Das aria-label nennt die Frage.
+  function info(lines, label, icon) {
+    var b = el('button', icon ? 'hk-mem-ib' : 'hk-mem-ib sp-link', icon ? 'ⓘ' : T('Mehr dazu')); b.type = 'button';
     b.setAttribute('aria-label', label || T('Mehr dazu')); b.setAttribute('aria-expanded', 'false');
     var box = el('div', 'hk-mem-ibox sp-row-x'); box.hidden = true; box.id = 'hk-mem-i' + (++seq); b.setAttribute('aria-controls', box.id);
     lines.forEach(function (l) { box.appendChild(el('p', null, l)); });
@@ -78,7 +79,7 @@
     intro.appendChild(ii.btn); sec.appendChild(intro); sec.appendChild(ii.box);
     var box = el('div', 'hk-mem'); sec.appendChild(box);
     var msg = el('div', 'hk-status'); msg.setAttribute('role', 'status');
-    var d = null, pages = null, open = false, poll = null, polls = 0, grace = 0, coreQ = '', embedWait = false, ui = {}, us = {}, shGrace = 0, fresh = false, settingUp = false;
+    var d = null, pages = null, open = false, poll = null, polls = 0, grace = 0, coreQ = '', reqOpen = false, embedWait = false, ui = {}, us = {}, shGrace = 0, fresh = false, settingUp = false;
 
     function load() {
       return api('GET', '/api/account/memory').then(function (x) { d = x; render(); }, function (e) {
@@ -247,8 +248,8 @@
         var ci = cols[c[0]] || { name: c[0], found: false, ok: false };
         var li = el('li', 'sp-row hk-mem-col ' + (ci.ok ? 'ok' : ci.found ? 'miss wrong' : 'miss')); li.dataset.f = c[0];
         var l = el('div', 'sp-row-l'), n = el('div', 'sp-row-n'); n.appendChild(el('span', 'hk-mem-cn', ci.name)); l.appendChild(n);
-        var ib = info([c[1]], T('Wozu „{name}“?', { name: ci.name }));
-        var dd = el('div', 'sp-row-d'); dd.appendChild(ib.btn); l.appendChild(dd); li.appendChild(l);
+        var ib = info([c[1]], T('Wozu „{name}“?', { name: ci.name }), true);
+        n.appendChild(document.createTextNode(' ')); n.appendChild(ib.btn); li.appendChild(l);
         var st = ci.ok ? T('gefunden') : ci.found ? T('falscher Typ – erwartet: {type}', { type: TYPE[WANT[c[0]]] || WANT[c[0]] }) : T('fehlt');
         var rc = el('div', 'sp-row-c'); rc.appendChild(el('span', 'sp-tag hk-mem-cs sp-tag-' + (ci.ok ? 'ok' : ci.found ? 'warn' : 'off'), st)); li.appendChild(rc);
         li.appendChild(ib.box);
@@ -274,20 +275,33 @@
       var ri = info([T('Gilt für das Werkzeug remember (MCP und /api/v1/memory). Ein Feld ohne passende Spalte in der Datenbank wird nicht verlangt.')], T('Wann gilt das?'));
       p.appendChild(ri.btn);
       var g = HK.sp.group(T('Pflichtfelder')); g.box.insertBefore(p, g.card); g.box.insertBefore(ri.box, g.card); box.appendChild(g.box);
-      var fs = el('fieldset', 'hk-mem-req sp-card'); fs.id = 'hk-mem-req'; g.box.replaceChild(fs, g.card);
-      fs.appendChild(el('legend', 'sp-card-sh', T('Pflicht beim Anlegen')));
+      // 3681 B-2: zugeklappt wie die Glocken bei Mitteilungen (HK.sp.fold) - Kurzfassung "Pflicht beim Anlegen: …", die
+      // Schalter darunter speichern sofort; offen/zu bleibt ueber das Neuzeichnen nach dem Speichern erhalten (reqOpen)
+      var fs = el('fieldset', 'hk-mem-req'); fs.id = 'hk-mem-req';
+      fs.appendChild(el('legend', 'sr-only', T('Pflicht beim Anlegen')));
+      var sum = el('span', 'hk-mem-req-sum');
+      var fold = HK.sp.fold(sum, null, { cls: 'hk-mem-req-head', list: fs, open: reqOpen, onToggle: function (o) { reqOpen = o; } });
+      var card = el('div', 'sp-card hk-mem-reqc'); card.appendChild(fold.row); card.appendChild(fs); g.box.replaceChild(card, g.card);
+      var sws = [];
+      function summary() {
+        var on = sws.filter(function (x) { return x.cb.checked; }).map(function (x) { return x.name; });
+        sum.textContent = on.length ? T('Pflicht beim Anlegen: {felder}', { felder: on.join(', ') }) : T('Pflicht beim Anlegen: keine');
+      }
       all.forEach(function (f) {
         var ci = cols[f] || { name: f, ok: false }, on = cur.indexOf(f) >= 0;
         var cb = HK.sp.sw(on); cb.id = 'hk-mem-req-' + f; cb.value = f; cb.disabled = !ci.ok && !on;
         var tag = !ci.ok ? el('span', 'sp-tag sp-tag-off hk-mem-cs', on ? T('Spalte fehlt – wird nicht verlangt') : T('Spalte fehlt')) : null;
         var l = lrow(ci.name || f, null, [tag, cb], cb.id, 'hk-check hk-mem-req-f'); l.dataset.f = f;
+        sws.push({ cb: cb, f: f, name: ci.name || f });
         cb.addEventListener('change', function () {
-          var next = all.filter(function (x) { return x === f ? cb.checked : cur.indexOf(x) >= 0; });
-          cb.disabled = true;
+          // aus allen Schaltern (nicht aus dem Stand beim Zeichnen): zwei schnelle Klicks vor der Antwort gehen beide mit
+          var next = sws.filter(function (x) { return x.cb.checked; }).map(function (x) { return x.f; });
+          cb.disabled = true; summary();
           put({ required: next }, next.length ? T('✓ Pflichtfelder gespeichert') : T('✓ Nichts mehr Pflicht'), cb.id);
         });
         fs.appendChild(l);
       });
+      summary();
     }
 
     // Stand: "n von m Erinnerungen vorbereitet" bzw. Rueckfall ohne Embeddings. Die Teile, die sich beim Nachfragen

@@ -706,6 +706,18 @@
     }
     return r;
   }
+  // Zugeklappte Zeile mit Kurzfassung und Knopf "Anpassen"/"Zuklappen", darunter die Liste (3681: Glocken-Schalter bei
+  // Mitteilungen, Pflichtfelder im Gedaechtnis). o.list = vorhandenes Element als Liste, o.id = dessen id, o.open = offen
+  // starten, o.onToggle(offen) meldet das Umschalten (z. B. um den Zustand ueber ein Neuzeichnen zu behalten).
+  function spFold(name, desc, o) {
+    o = o || {};
+    var tg = el('button', 'btn', T('Anpassen')); tg.type = 'button';
+    var list = o.list || el('div'); list.id = o.id || list.id || 'sp-fold' + (++spN); tg.setAttribute('aria-controls', list.id);
+    function set(open) { list.hidden = !open; tg.setAttribute('aria-expanded', open ? 'true' : 'false'); tg.textContent = open ? T('Zuklappen') : T('Anpassen'); }
+    tg.addEventListener('click', function () { set(list.hidden); if (o.onToggle) o.onToggle(!list.hidden); });
+    set(!!o.open);
+    return { row: spRow(name, desc, tg, { cls: o.cls }), btn: tg, list: list, set: set };
+  }
   function spSwitch(on) { var i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!on; return i; }
   // Langer Erklaertext hinter "Mehr dazu": Knopf (sieht aus wie ein Link) und ein Absatz, der darunter auf-/zuklappt
   function spMore(label, text) {
@@ -750,7 +762,7 @@
     return { bar: bar, items: items, refresh: refresh, dirty: function () { return dirty().length > 0; }, submit: function () { ok.click(); },
              add: function (i) { items.push(i); return i; } };
   }
-  window.HK = { sp: { group: spGroup, row: spRow, tag: spTag, sw: spSwitch, more: spMore, savebar: spSavebar, svc: spSvc, actions: spActions }, personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
+  window.HK = { sp: { group: spGroup, row: spRow, tag: spTag, sw: spSwitch, fold: spFold, more: spMore, savebar: spSavebar, svc: spSvc, actions: spActions }, personName: personName, tab: TAB, avatarImg: avatarImg, parseNum: parseNum, editNum: editNum, scrollFade: scrollFade, $: $, el: el, t: window.T, lang: window.SAGA_LANG, locale: LOC, weekdaysShort: weekdaysShort, relTime: relTime, api: api, store: store, fUpd: fUpd, escapeHtml: escapeHtml, toast: toast,
                 openMenu: openMenu, closeMenu: closeMenu, lastMenuOwner: function () { return lastOwner; }, menuItem: menuItem, menuLabel: menuLabel,
                 menuOpen: function () { return !!menuOwner; }, report: report, empty: emptyState, closeSub: closeSub, ask: ask, askDiscard: askDiscard, urlNode: urlNode, fmtNodes: fmtNodes, fieldMsg: fieldMsg,
                 tasks: TS, panelFocus: panelFocus, focusables: focusables, mfaSetup: mfaSetup, MFA_CODE: MFA_CODE, mfaBlocked: false,

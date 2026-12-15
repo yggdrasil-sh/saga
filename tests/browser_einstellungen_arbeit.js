@@ -31,11 +31,12 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   }, [m, u, body]);
   const until = async (fn, ms) => { const t = Date.now() + (ms || 5000); for (;;) { const v = await fn(); if (v || Date.now() > t) return v; await p.waitForTimeout(100); } };
   // alle Anfragen an /api/ mitschreiben; Attrappen: "METHODE /pfad" -> Antwort
-  const M = {}, calls = [];
+  const M = {}, calls = [], DELAY = {};               // DELAY["METHODE /pfad"] = ms: echte Anfrage verzoegert weiterreichen
   await p.route(u => /^\/api\//.test(new URL(u).pathname), async r => {
     const q = r.request(), pth = new URL(q.url()).pathname, key = q.method() + ' ' + pth;
     let body = null; try { body = q.postData() ? JSON.parse(q.postData()) : null; } catch (e) { body = q.postData(); }
     if (q.method() !== 'GET') calls.push({ m: q.method(), path: pth, body });
+    if (DELAY[key]) await sleep(DELAY[key]);
     if (!(key in M)) return r.continue();
     const v = typeof M[key] === 'function' ? M[key](body) : M[key];
     if (v && v.status) return r.fulfill({ status: v.status, json: v.json });
@@ -104,16 +105,41 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     r = await rowOf('#hk-mem-on');
     ok(r && r.sw && r.n === 'Gedächtnis nutzen' && r.card, 'Gedächtnis: „Gedächtnis nutzen“ als Schalterzeile einer Karte', r);
     ok(await p.evaluate(() => !!document.querySelector('label[for=hk-mem-on]') && !!document.querySelector('label[for=hk-mem-db]') && !!document.querySelector('.hk-mem-corec #hk-mem-core')), 'Gedächtnis: Datenbank und Ich-Kern-Seite als Zeilen mit Etikett');
-    const cols = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-memory .hk-mem-cols li.sp-row')].map(li => ({ f: li.dataset.f, n: li.querySelector('.sp-row-n').textContent, tag: (li.querySelector('.sp-tag') || {}).textContent, more: (li.querySelector('.hk-mem-ib') || {}).textContent })));
-    ok(cols.length >= 10 && cols.every(c => c.tag === 'gefunden' && c.more === 'Mehr dazu'), 'Gedächtnis: Spalten als Zeilen mit Etikett „gefunden“ und „Mehr dazu“', cols.slice(0, 3));
+    const cols = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-memory .hk-mem-cols li.sp-row')].map(li => ({ f: li.dataset.f, n: li.querySelector('.sp-row-n').textContent, tag: (li.querySelector('.sp-tag') || {}).textContent, ib: (li.querySelector('.sp-row-n .hk-mem-ib') || {}).textContent, lab: (li.querySelector('.hk-mem-ib') || { getAttribute: () => '' }).getAttribute('aria-label') })));
+    ok(cols.length >= 10 && cols.every(c => c.tag === 'gefunden'), 'Gedächtnis: Spalten als Zeilen mit Etikett „gefunden“', cols.slice(0, 3));
+    // 3681 B-2: je Spalte das kleine ⓘ (wie auf main) statt elfmal „Mehr dazu“; aria-label nennt die Frage
+    ok(cols.every(c => c.ib === 'ⓘ' && /^Wozu „.+“\?$/.test(c.lab)) && !/Mehr dazu/.test(await text('#hk-pane-memory .hk-mem-cols')), 'Gedächtnis: je Spalte ein ⓘ neben dem Namen (aria-label „Wozu …?“), kein „Mehr dazu“', cols.slice(0, 2));
     const ib = p.locator('#hk-pane-memory .hk-mem-cols .hk-mem-ib').first();
     await ib.click();
-    ok(await p.evaluate(() => { const b = document.querySelector('#hk-pane-memory .hk-mem-cols .hk-mem-ib'), x = document.getElementById(b.getAttribute('aria-controls')); return b.getAttribute('aria-expanded') === 'true' && x && !x.hidden && x.textContent.length > 20; }), 'Gedächtnis: „Mehr dazu“ klappt die Erklärung auf (aria-expanded, aria-controls)');
-    const req = await p.evaluate(() => { const f = document.getElementById('hk-mem-req'); return f && { card: f.classList.contains('sp-card'), lg: f.querySelector('legend').textContent, rows: [...f.querySelectorAll('.sp-row')].map(r => r.dataset.f + ':' + (r.querySelector('.hk-switch') || {}).checked) }; });
-    ok(req && req.card && req.lg === 'Pflicht beim Anlegen' && req.rows.length === 6 && req.rows.every(x => /:false$/.test(x)), 'Gedächtnis: Pflichtfelder als Karte mit sechs Schaltern (ab Werk aus)', req);
-    calls.length = 0; await p.click('label[data-f=projekt]');
+    ok(await p.evaluate(() => { const b = document.querySelector('#hk-pane-memory .hk-mem-cols .hk-mem-ib'), x = document.getElementById(b.getAttribute('aria-controls')); return b.tagName === 'BUTTON' && b.getAttribute('aria-expanded') === 'true' && x && !x.hidden && x.textContent.length > 20; }), 'Gedächtnis: ⓘ klappt die Erklärung auf (Knopf, aria-expanded, aria-controls)');
+    await ib.focus(); await p.keyboard.press('Enter');
+    ok(await p.evaluate(() => { const b = document.querySelector('#hk-pane-memory .hk-mem-cols .hk-mem-ib'); return document.activeElement === b && b.getAttribute('aria-expanded') === 'false' && document.getElementById(b.getAttribute('aria-controls')).hidden; }), 'Gedächtnis: ⓘ per Tastatur (Enter) wieder zu');
+    // Pflichtfelder zugeklappt wie die Glocken (HK.sp.fold): Kurzfassung, „Anpassen“, Schalter speichern sofort
+    const reqOf = () => p.evaluate(() => { const f = document.getElementById('hk-mem-req'), c = f && f.closest('.sp-card'), h = c && c.querySelector('.hk-mem-req-head'), b = h && h.querySelector('button');
+      return f && { card: !!c, sum: h && h.querySelector('.sp-row-n').textContent, hid: f.hidden, btn: b && b.textContent, exp: b && b.getAttribute('aria-expanded'), ctl: b && b.getAttribute('aria-controls'), lg: f.querySelector('legend').textContent,
+        rows: [...f.querySelectorAll('.sp-row')].map(r => r.dataset.f + ':' + (r.querySelector('.hk-switch') || {}).checked) }; });
+    let req = await reqOf();
+    ok(req && req.card && req.sum === 'Pflicht beim Anlegen: keine' && req.hid && req.btn === 'Anpassen' && req.exp === 'false' && req.ctl === 'hk-mem-req', 'Gedächtnis: Pflichtfelder zugeklappt mit „Pflicht beim Anlegen: keine“ und „Anpassen“', req);
+    await p.click('#hk-pane-memory .hk-mem-req-head button');
+    req = await reqOf();
+    ok(req && !req.hid && req.exp === 'true' && req.btn === 'Zuklappen' && req.lg === 'Pflicht beim Anlegen' && req.rows.length === 6 && req.rows.every(x => /:false$/.test(x)), 'Gedächtnis: „Anpassen“ zeigt sechs Schalter (ab Werk aus)', req);
+    DELAY['PUT /api/account/memory'] = 1500; calls.length = 0;
+    await p.click('label[data-f=projekt]');
+    ok((await reqOf()).sum === 'Pflicht beim Anlegen: Projekt', 'Gedächtnis: Kurzfassung ändert sich sofort beim Schalten (vor der Antwort)', await reqOf());
     ok(await until(() => sent('PUT', '/api/account/memory').some(c => JSON.stringify(c.body.required) === '["projekt"]')), 'Gedächtnis: Pflichtfeld „Projekt“ speichert sofort (PUT required)', calls);
-    await p.waitForTimeout(400); await p.click('label[data-f=projekt]'); await p.waitForTimeout(400);
+    await until(() => p.evaluate(() => { const x = document.getElementById('hk-mem-req-art'); return x && !x.disabled; }), 4000);
+    await p.click('label[data-f=art]');
+    ok((await reqOf()).sum === 'Pflicht beim Anlegen: Projekt, Art', 'Gedächtnis: zwei Felder – „Pflicht beim Anlegen: Projekt, Art“', await reqOf());
+    delete DELAY['PUT /api/account/memory'];
+    ok(await until(async () => ((await api('GET', '/api/account/memory')).d.required || []).join() === 'projekt,art', 6000), 'Gedächtnis: Server hat Projekt und Art als Pflicht');
+    await until(() => p.evaluate(() => { const x = document.getElementById('hk-mem-req-art'); return x && !x.disabled; }), 4000);
+    req = await reqOf();
+    ok(req && !req.hid && req.sum === 'Pflicht beim Anlegen: Projekt, Art', 'Gedächtnis: nach dem Speichern bleibt die Liste offen, Kurzfassung stimmt', req);
+    await open('memory'); await until(() => p.$('#hk-mem-req'), 6000);
+    req = await reqOf();
+    ok(req && req.hid && req.sum === 'Pflicht beim Anlegen: Projekt, Art' && req.rows.join() === 'projekt:true,art:true,schlagworte:false,wichtigkeit:false,valenz:false,erregung:false', 'Gedächtnis: nach dem Neuladen zugeklappt, Kurzfassung und Schalter wie gespeichert', req);
+    await api('PUT', '/api/account/memory', { required: [] });
+    await open('memory'); await until(() => p.$('#hk-mem-req'), 6000);
     const hs = await p.evaluate(() => [...document.querySelectorAll('#hk-pane-memory .sp-group > h4')].map(h => h.textContent));
     ok(['Pflichtfelder', 'Stand', 'Nickerchen', 'Schattenmodus (Probelauf)'].every(x => hs.indexOf(x) >= 0) && hs.some(h => /^Spalten in/.test(h)), 'Gedächtnis: Gruppen Spalten, Pflichtfelder, Stand, Nickerchen, Schattenmodus', hs);
     r = await rowOf('#hk-mem-shadow');
@@ -157,9 +183,19 @@ const XSS = '<img src=x onerror="window.__xss=1">';
       ok(acc && acc.tag === 'Passwort gespeichert' && acc.rows >= 2 && acc.sw.every(Boolean), 'Kalender: Etikett „Passwort gespeichert“, je Kalender eine Zeile mit Schalter', acc);
       ok(acc && ['Neu einlesen', 'Passwort ändern', 'Entfernen'].every(x => acc.btns.indexOf(x) >= 0) && acc.btns.indexOf('Auswahl speichern') < 0, 'Kalender: Knöpfe Neu einlesen, Passwort ändern, Entfernen; „Auswahl speichern“ übernimmt der Speicherbalken', acc && acc.btns);
       ok(await bar('calendar') === '', 'Kalender: ohne Änderung kein Speicherbalken');
+      // 3681 B-2: sichtbare Beschriftung am Schalter, zugaenglicher Name mit dem Kalendernamen (auch bei 390 px)
+      const calLab = () => p.evaluate(() => [...document.querySelectorAll('#hk-pane-calendar .hk-acc .hk-cal-row')].map(r => { const sw = r.querySelector('.hk-switch'), t = r.querySelector('.hk-cal-show-t'), b = t && t.getBoundingClientRect();
+        return { t: t && t.textContent, vis: !!b && b.width > 0 && b.right <= innerWidth && b.left >= 0, inLabel: !!(sw && t && sw.closest('label') === t.closest('label')), al: sw && sw.getAttribute('aria-label'), nm: r.querySelector('.hk-in').value }; }));
+      let cl = await calLab();
+      ok(cl.length >= 2 && cl.every(c => c.t === 'Im Kalender anzeigen' && c.vis && c.inLabel && c.al === 'Im Kalender anzeigen: ' + c.nm), 'Kalender: Schalter mit sichtbarer Beschriftung „Im Kalender anzeigen“, Name nennt den Kalender', cl);
+      await p.setViewportSize({ width: 390, height: 900 }); await p.waitForTimeout(400);
+      cl = await calLab();
+      ok(cl.length >= 2 && cl.every(c => c.t === 'Im Kalender anzeigen' && c.vis), 'Kalender: Beschriftung auch bei 390 px sichtbar und im Bild', cl);
+      await p.setViewportSize({ width: 1440, height: 1000 }); await p.waitForTimeout(300);
       calls.length = 0;
       await p.locator('#hk-pane-calendar .hk-cal-row .hk-switch').nth(1).click();
       await p.locator('#hk-pane-calendar .hk-cal-row .hk-in').first().fill('Zuhause');
+      ok((await calLab())[0].al === 'Im Kalender anzeigen: Zuhause', 'Kalender: neuer Name geht in den zugänglichen Namen des Schalters ein', (await calLab())[0]);
       ok(/Ungespeicherte Änderung/.test(await bar('calendar')) && /Kalender „Familie/.test(await bar('calendar')) && sent('PATCH', /calendars/).length === 0, 'Kalender: Schalter und Name sammeln sich im Speicherbalken, noch keine Anfrage', await bar('calendar'));
       // Schliessen mit Ungespeichertem fragt
       await p.keyboard.press('Escape');
