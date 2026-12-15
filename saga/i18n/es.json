@@ -2254,6 +2254,7 @@
  "Erledigt = Optionen der Gruppe „Erledigt“.": "Hecha = opciones del grupo «Hecho».",
  "Erledigt diese Woche von allen, die diese Woche fällig sind – jede Person sieht ihre eigenen Aufgaben.": "Hechas esta semana de todas las que vencen esta semana: cada persona ve sus propias tareas.",
  "Erledigt von {name}": "Resuelto por {name}",
+ "Erledigt##Schritt": "Hecho",
  "Erledigt, wenn": "Hecha cuando",
  "Erledigt.": "Hecho.",
  "Erledigt. Nächstes Mal: {date}": "Hecho. Próxima vez: {date}",

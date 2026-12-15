@@ -526,8 +526,9 @@
         var f = fold(text); if (!words.every(function (w) { return f.indexOf(w) >= 0; })) return -1;
         return f.indexOf(words[0]) === 0 ? 0 : (' ' + f).indexOf(' ' + words[0]) >= 0 ? 1 : 2;
       }
-      function add(text, k, t, f, crumb, rank) {
-        var sc = score(text), key = fold(text) + '|' + k; if (sc < 0 || seen[key]) return; seen[key] = 1;
+      // hay: wird statt text durchsucht (Zeilen: Name und ihr Satz), angezeigt wird text
+      function add(text, k, t, f, crumb, rank, hay) {
+        var sc = score(hay || text), key = fold(text) + '|' + k; if (sc < 0 || seen[key]) return; seen[key] = 1;
         out.push({ text: plain(text), k: k, t: t, f: f, crumb: crumb, s: sc * 10 + rank, o: out.length });
       }
       KEYS.forEach(function (k) {
@@ -542,11 +543,24 @@
               if (p.hidden || (p.tagName === 'DETAILS' && !p.open && n.parentNode !== p)) return;
             }
             var sr = n.classList.contains('sp-row-n') && n.closest('.sp-row');      // 3681: Zeile der Bausteine
-            if (sr) { var sc = sr.querySelector('input,select,textarea,button'); add(n.textContent, k, sr, sc, crumb, 2); return; }
+            if (sr) {
+              var sc = sr.querySelector('input,select,textarea,button'), sd = sr.querySelector('.sp-row-d');
+              add(n.textContent, k, sr, sc, crumb, 2);
+              if (sd && sd.textContent.trim()) add(n.textContent, k, sr, sc, crumb, 3, n.textContent + ' ' + sd.textContent);   // auch ueber ihren Satz (z. B. "QR")
+              return;
+            }
             var lab = n.closest('label'), ctl = lab && (lab.control || lab.querySelector('input,select,textarea'));
             add(n.textContent, k, n.tagName === 'SPAN' ? lab : n, ctl || (/^(H4|H5|SUMMARY)$/.test(n.tagName) ? n : null), crumb, 2);
           });
         });
+        // Abschnitte der Sammelseite ausserhalb der Bereiche (Verbundene Dienste: "Zugriff von aussen" mit seinen Zeilen)
+        if (P.ext && P.ext.isConnected) {
+          var eh = P.ext.querySelector('h4'); if (eh) add(eh.textContent, k, P.ext, eh, P.label, 1);
+          [].forEach.call(P.ext.querySelectorAll('.sp-go'), function (b) {
+            var gn = b.querySelector('.sp-row-n'), gd = b.querySelector('.sp-row-d'); if (!gn) return;
+            add(gn.textContent, k, b, b, P.label + ' › ' + plain(eh ? eh.textContent : ''), 2, gn.textContent + ' ' + (gd ? gd.textContent : ''));
+          });
+        }
       });
       out.sort(function (a, b) { return a.s - b.s || a.o - b.o; });
       return out.slice(0, 10);

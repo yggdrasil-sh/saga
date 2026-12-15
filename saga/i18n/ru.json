@@ -2254,6 +2254,7 @@
  "Erledigt = Optionen der Gruppe „Erledigt“.": "Готово = варианты группы «Готово».",
  "Erledigt diese Woche von allen, die diese Woche fällig sind – jede Person sieht ihre eigenen Aufgaben.": "Сделано на этой неделе из всех задач с этой недели – каждый видит свои задачи.",
  "Erledigt von {name}": "Решено · {name}",
+ "Erledigt##Schritt": "Готово",
  "Erledigt, wenn": "Готово, когда",
  "Erledigt.": "Готово.",
  "Erledigt. Nächstes Mal: {date}": "Готово. В следующий раз: {date}",

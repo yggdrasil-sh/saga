@@ -12,6 +12,10 @@
               ['comments_others', T('Kommentare anderer Personen auf meinen Seiten')], ['tasks', T('Aufgaben')], ['bookmarks', T('Lesezeichen')],
               ['settings', T('Profil und Einstellungen')]];
   var WD = [T('Montag'), T('Dienstag'), T('Mittwoch'), T('Donnerstag'), T('Freitag'), T('Samstag'), T('Sonntag')];
+  // 3681 (Scheibe 3): Ausstehendes des Zeitplans (Uhrzeit, Backups behalten; entprellt 600 ms) beim Verlassen der Seite sofort
+  // schicken - Neuladen oder Schliessen binnen 0,6 s verliert sonst den Wert. common.js schaltet dann keepalive an (leave()).
+  var PEND = [];
+  window.addEventListener('pagehide', function () { PEND.forEach(function (f) { f(); }); });
 
   function size(n) {
     if (n == null) return '?';
@@ -60,10 +64,10 @@
     // Schritt (W4): Nummer bzw. Haken, Titel, ein Satz und der Inhalt des Schritts
     function step(n, title, desc, ok, content) {
       var r = el('div', 'sp-step' + (ok ? ' sp-step-ok' : '')), num = el('span', 'sp-step-n');
-      if (ok && HK.iconBox) { num.appendChild(HK.iconBox('i:check', 'sp-step-ck', 16)); num.setAttribute('role', 'img'); num.setAttribute('aria-label', T('Erledigt')); }
+      if (ok && HK.iconBox) { num.appendChild(HK.iconBox('i:check', 'sp-step-ck', 16)); num.setAttribute('role', 'img'); num.setAttribute('aria-label', T('Erledigt##Schritt')); }
       else num.textContent = String(n);
       var b = el('div', 'sp-step-b'), h = el('div', 'sp-row-n'); h.appendChild(el('span', null, title));
-      if (ok) { h.appendChild(document.createTextNode(' ')); h.appendChild(HK.sp.tag('ok', T('Erledigt'))); }
+      if (ok) { h.appendChild(document.createTextNode(' ')); h.appendChild(HK.sp.tag('ok', T('Erledigt##Schritt'))); }
       b.appendChild(h); b.appendChild(el('div', 'sp-row-d', desc)); b.appendChild(content);
       r.appendChild(num); r.appendChild(b); return r;
     }
@@ -330,7 +334,7 @@
       // Uhrzeit (Stunde, Minute) und bei jedem Pfeil im Zahlenfeld; gesperrt verlor das Feld den Fokus, und statt 07:30 blieb 00:40.
       // Ausstehendes sofort schicken: beim Verlassen des Felds und vor einem Zeitplanwechsel (der laedt neu und baut die Felder
       // neu auf - sonst zeigten sie den alten Wert, waehrend der neue erst danach gespeichert wird)
-      var pend = [];
+      var pend = PEND = [];
       function later(ctl, body) {
         var tmr = null;
         function now() { if (!tmr) return; clearTimeout(tmr); tmr = null; var b = body(); if (b) put(b, null); }
