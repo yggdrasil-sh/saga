@@ -680,35 +680,40 @@
   // --- Abschnitt "Hilfe" (2.5, clientlog1): Version, "Diagnose senden" - schickt die letzten Ereignisse dieses Tabs
   //     (Fehler, Status je Endpunkt-Muster, Ansichtswechsel, Live-Kanal, Speichern; ohne Inhalte) und einen optionalen
   //     Freitext an den Server; der antwortet mit einer Kennung D-XXXXX fuer den Admin (Server-Log "clientdiag")
+  //     3681 (Scheibe 3): Version als Satz unter dem Titel, "Erste Schritte" und "Diagnose senden" je als Karte. Der Freitext
+  //     ist keine Einstellung (kein Speicherbalken): er geht nur mit "Diagnose senden" an den Server.
   function helpSection(body) {
     var sec = el('section', 'hk-set hk-set-help'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Hilfe')));
-    var verP = el('p', 'hk-hint'); sec.appendChild(verP);
+    var verP = el('p', 'hk-hint sp-lead'); sec.appendChild(verP);
     api('GET', '/api/version').then(function (v) { verP.textContent = T('Saga {version}', { version: v.version || '?' }); }).catch(function () { verP.remove(); });
     if (window.HKFirstSteps) HKFirstSteps.section(sec);       // 2.6 (2031): Erste Schritte wieder abrufen
-    var box = el('div', 'hk-diag'); sec.appendChild(box);
+    var box = el('div', 'hk-diag sp-group'); sec.appendChild(box);
     if (!window.HKLog) return;
     HKLog.enabled().then(function (on) {
-      if (!on) { box.appendChild(el('p', 'hk-hint', T('Diagnose ist auf diesem Server abgeschaltet.'))); return; }
+      if (!on) { var off = el('div', 'sp-card'); off.appendChild(HK.sp.row(T('Diagnose ist auf diesem Server abgeschaltet.'), null, null)); box.appendChild(off); return; }
       box.appendChild(el('h4', null, T('Diagnose senden')));
       // Testlabor 2.11.: "ohne Inhalte, Titel, Namen" gilt nur fuer die automatisch erfassten Ereignisse - der Freitext
       // geht so an den Admin, wie er geschrieben ist (nur Adressen, E-Mail und Schluessel unkenntlich, saga/clientlog.py)
-      box.appendChild(el('p', 'hk-hint', T('Hilft dem Admin, ein Problem zu finden: Saga schickt die letzten Ereignisse dieses Fensters – Fehlermeldungen, Antwortcodes des Servers, Ansichtswechsel, Verbindungsstatus. Diese automatischen Angaben enthalten keine Inhalte, Titel, Namen oder Adressen. Gespeichert wird nur eine Zeile im Server-Log.')));
+      box.appendChild(el('p', 'hk-hint sp-sub', T('Hilft dem Admin, ein Problem zu finden: Saga schickt die letzten Ereignisse dieses Fensters – Fehlermeldungen, Antwortcodes des Servers, Ansichtswechsel, Verbindungsstatus. Diese automatischen Angaben enthalten keine Inhalte, Titel, Namen oder Adressen. Gespeichert wird nur eine Zeile im Server-Log.')));
+      var card = el('div', 'sp-card'); box.appendChild(card);
+      var pad = el('div', 'sp-pad'); card.appendChild(pad);
       var note = el('textarea', 'hk-in hk-diag-note'); note.maxLength = 1000; note.rows = 3;
       note.placeholder = T('Was ist passiert? (optional, nur für den Admin)');
       note.setAttribute('aria-label', T('Was ist passiert? (optional, nur für den Admin)'));
-      box.appendChild(note);
+      pad.appendChild(note);
       var nh = el('p', 'hk-hint hk-diag-notehint', T('Deinen Text sieht der Admin so, wie du ihn schreibst – nur Internet-Adressen, E-Mail-Adressen und Schlüssel werden unkenntlich gemacht. Schreib nichts hinein, was der Admin nicht lesen soll.'));
       nh.id = 'hk-diag-notehint'; note.setAttribute('aria-describedby', nh.id);
-      box.appendChild(nh);
-      var go = el('button', 'btn', T('Diagnose senden')); go.type = 'button';
-      var st = el('p', 'hk-status'); st.setAttribute('role', 'status');
-      box.appendChild(go); box.appendChild(st);
+      pad.appendChild(nh);
+      var go = el('button', 'btn btn-primary', T('Diagnose senden')); go.type = 'button';
+      var st = el('p', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+      var ft = el('div', 'sp-card-f'); ft.appendChild(el('span', 'sp-card-fh')); ft.appendChild(go);
+      card.appendChild(st); card.appendChild(ft);
       go.addEventListener('click', function () {
         go.disabled = true; status(st, T('Wird gesendet …'));
         HKLog.diag(note.value).then(function (d) {
           note.value = '';
-          st.textContent = ''; st.className = 'hk-status ok';
+          st.textContent = ''; st.className = 'hk-status ok sp-card-m';
           st.appendChild(document.createTextNode(T('Gesendet. Nenne dem Admin diese Kennung:') + ' '));
           var code = el('code', 'hk-diag-id', d.id || '?'); st.appendChild(code);
         }).catch(function (e) {
@@ -878,18 +883,28 @@
 
   // --- Abschnitt "Seiten" (2.5, Tiptap-Umbau T2): neuer Seiten-Editor an/aus, nur wenn der Admin die Wahl freigibt
   //     (editor.engine = choice). Gilt ab dem naechsten Laden der Seiten.
+  //     3681 (Scheibe 3): beide Schalter als Zeilen einer Karte, die Erklaerungen hinter "Mehr dazu"; speichern sofort.
+  // Zeile mit Schalter (sofort speichern) und "Mehr dazu" fuer den Erklaertext; slot = Platzhalter in der Karte (feste Reihenfolge)
+  function swRow(slot, name, more, on, id, cls) {
+    var i = HK.sp.sw(on); i.id = id;
+    var m = more ? HK.sp.more(T('Mehr dazu'), more) : null;
+    var row = HK.sp.row(name, m ? m.link : null, i, { label: true, cls: cls });
+    row.htmlFor = id;                                        // sonst gehoerte das Etikett dem ersten Knopf darin ("Mehr dazu")
+    if (m) row.appendChild(m.text);
+    slot.parentNode.replaceChild(row, slot);
+    return i;
+  }
   function pagesSection(body) {
     var sec = el('section', 'hk-set hk-set-pages'); body.appendChild(sec);
     sec.appendChild(el('h3', null, T('Seiten')));
-    var cv = el('div'); sec.appendChild(cv);
-    var box = el('div'); sec.appendChild(box);
+    var g = HK.sp.group(null); sec.appendChild(g.box);
+    var cv = el('div', 'hk-pg-cover'), box = el('div', 'hk-pg-editor'); cv.hidden = box.hidden = true;
+    var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
+    g.card.appendChild(cv); g.card.appendChild(box); g.card.appendChild(st);
     // 2.5: neue Seiten mit zufaelligem Bild aus der Titelbild-Galerie (Standard an)
     api('GET', '/api/account/pages').then(function (d) {
-      var l = el('label', 'hk-avset-row'), i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!d.random_cover;
-      i.id = 'hk-random-cover';
-      l.appendChild(el('span', null, T('Neue Seiten mit zufälligem Titelbild'))); l.appendChild(i); cv.appendChild(l);
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status'); cv.appendChild(st);
-      cv.appendChild(el('p', 'hk-hint', T('Neue Seiten bekommen ein Bild aus der Titelbild-Galerie, außer die Vorlage bringt eines mit. Datenbank-Einträge, Importe und Kopien bleiben ohne.')));
+      var i = swRow(cv, T('Neue Seiten mit zufälligem Titelbild'), T('Neue Seiten bekommen ein Bild aus der Titelbild-Galerie, außer die Vorlage bringt eines mit. Datenbank-Einträge, Importe und Kopien bleiben ohne.'),
+        !!d.random_cover, 'hk-random-cover', 'hk-pg-cover');
       i.addEventListener('change', function () {
         i.disabled = true;
         api('PUT', '/api/account/pages', { random_cover: i.checked }).then(function (r) {
@@ -899,12 +914,12 @@
     }).catch(function () { cv.remove(); });
     api('GET', '/api/account/editor').then(function (d) {
       var NAMES = { editorjs: T('Klassisch (Editor.js)'), tiptap: T('Standard (Tiptap)') };
-      if (!d.choice) { box.appendChild(el('p', 'hk-hint', T('Seiten-Editor: {name} – festgelegt vom Admin.', { name: NAMES[d.engine] || d.engine }))); return; }
-      var l = el('label', 'hk-avset-row'), i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.checked = !!d.tiptap;
-      i.id = 'hk-editor-tiptap';
-      l.appendChild(el('span', null, T('Neuen Seiten-Editor verwenden (Tiptap)'))); l.appendChild(i); box.appendChild(l);
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status'); box.appendChild(st);
-      box.appendChild(el('p', 'hk-hint', T('Tiptap ist der Standard. Aus: klassischer Editor.js (wird in einer späteren Version entfernt). Blöcke, die Tiptap noch nicht kann, zeigt er als Karte und lässt sie unverändert. Gespeichert wird in beiden Fällen dasselbe. Gilt ab dem nächsten Laden der Seite.')));
+      if (!d.choice) {
+        var fx = HK.sp.row(T('Seiten-Editor: {name} – festgelegt vom Admin.', { name: NAMES[d.engine] || d.engine }), null, null, { cls: 'hk-pg-editor' });
+        box.parentNode.replaceChild(fx, box); return;
+      }
+      var i = swRow(box, T('Neuen Seiten-Editor verwenden (Tiptap)'), T('Tiptap ist der Standard. Aus: klassischer Editor.js (wird in einer späteren Version entfernt). Blöcke, die Tiptap noch nicht kann, zeigt er als Karte und lässt sie unverändert. Gespeichert wird in beiden Fällen dasselbe. Gilt ab dem nächsten Laden der Seite.'),
+        !!d.tiptap, 'hk-editor-tiptap', 'hk-pg-editor');
       i.addEventListener('change', function () {
         i.disabled = true;
         api('PUT', '/api/account/editor', { tiptap: i.checked }).then(function (r) {

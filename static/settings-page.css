@@ -404,3 +404,9 @@
 .sp-card .hk-mem-shadow-state+.hk-mem-shadow-run:not([hidden])::before{content:" · "}
 .sp-card .hk-mem-staterow .sp-row-c{flex:none}
 
+/* Seiten, Hilfe */
+.sp-page .hk-set-help>.sp-lead{margin-bottom:.2rem}
+.sp-card .hk-diag-note{width:100%;box-sizing:border-box}
+.sp-card .hk-diag-notehint{margin:.4rem 0 0}
+.sp-card .hk-diag-id{font-size:inherit}
+
