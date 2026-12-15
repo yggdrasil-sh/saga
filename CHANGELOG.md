@@ -1307,6 +1307,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Echo: Fußzeile der Karte „Zuhause“ spricht vom Echo (3788).** Seit dem neuen Raumdisplay-Text stand dort auch beim
+  Echo „Ein Display sieht nur Geräte …“. Jetzt: „Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen
+  dürfen zuerst nichts.“ (alle fünf Sprachen); bei Displays bleibt der bisherige Text.
 - **Sicherheit: QR-Kopplung der Apps nur noch mit „Zulassen“ im Browser (3660):** Wer den QR-Code oder Kopplungslink
   abfotografierte (Schulterblick, Bildschirmfreigabe, Videocall), bekam bisher sofort eine Geräte-Anmeldung auf dem Konto.
   Jetzt bindet der erste Scan den Code nur an eine wartende Anfrage. Der Browser zeigt Gerätename, Plattform und Adresse

@@ -250,6 +250,8 @@ def szene_blocke(pg):
     ha = fb.locator(".es-card", has=pg.locator("h4", has_text=re.compile("^Zuhause$")))
     htx = ha.inner_text()
     ok("Home Assistant: keine Anzeigen, kein 'Display'", "Display" not in htx and "Anzeigen" not in htx, htx[:300])
+    fh = ha.locator(".es-card-fh").inner_text()       # 3788: Fusszeile der Karte "Zuhause" mit Echo-Text
+    ok("Zuhause: Fusszeile mit Echo-Text", fh.strip() == "Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.", fh)
     # Reiter Assistent & Sprache: Stimme und Spracherkennung
     asb = reiter(pg, "Assistent & Sprache")
     sel = pg.locator(f"#hk-rd-{did}-st-an")

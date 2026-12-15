@@ -333,7 +333,9 @@
         if (!work.anzeigen.length) el0.appendChild(el('p', 'rds-cd', T('Noch nichts freigegeben.')));
         haItems(el0, work.anzeigen, false, ha.grenzen.anzeigen);
       }
-      var f = el('div', 'es-card-f'), fh = el('span', 'es-card-fh', T('Ein Display sieht nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.'));
+      var f = el('div', 'es-card-f'), fh = el('span', 'es-card-fh', istEcho   // 3788: Echo-Wortlaut wie in den anderen Karten
+        ? T('Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.')
+        : T('Ein Display sieht nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.'));
       f.appendChild(fh);
       var addA = haAdd(el0, work.aktionen, true, ha.grenzen.aktionen);
       if (!istEcho) anz = haAdd(el0, work.anzeigen, false, ha.grenzen.anzeigen);
