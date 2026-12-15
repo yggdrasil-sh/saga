@@ -16,7 +16,7 @@ const res = []; function ok(n, c, i) { res.push(!!c); console.log((c ? 'OK  ' : 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t0 > (ms || 6000)) return v; await sleep(150); } }
 // Rueckmeldung der Auswahl Anrede/Lebhaftigkeit: der Abschnitt hat weitere .hk-status (Tageszeile, Diktat, Mitteilungen)
-const SAL_ST = '#hk-pane-saga div:has(> label > #hk-saga-sal) > .hk-status';
+const SAL_ST = '#hk-pane-saga .sg-set-prefs .hk-status';     // 3681 (Scheibe 3): Meldung in der Karte von Anrede/Lebhaftigkeit
 async function reihe(br, CKA) {
   for (const scheme of ['light', 'dark']) {
     const ctx = await br.newContext({ viewport: { width: 1280, height: 860 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', colorScheme: scheme });

@@ -721,19 +721,24 @@
   // --- Abschnitt "Saga" (2.6 K-H, Bugs-DB 2268): wie die KI diese Person anspricht - Anrede du/Sie und eine ruhigere
   //     Lebhaftigkeit (hoechstens die des Admins). Nur wenn die KI fuer die Person an ist; sonst verschwindet der Eintrag.
   //     Die Anrede gilt fuer Saetze der KI an dich, nie fuer Entwuerfe an andere (die richten sich nach dem Kontakt).
+  // 3681 (Scheibe 3): Karte "Ansprache" (Anrede, Lebhaftigkeit; Hinweis zu Entwuerfen in der Fusszeile), darunter eine Karte
+  // mit den Schaltern "Tageszeile auf Heute" und "Diktat nur auf dem Geraet". Auswahl und Schalter speichern sofort.
   function sagaSection(body) {
     var sec = el('section', 'hk-set hk-set-saga'); body.appendChild(sec);
     sec.appendChild(el('h3', null, 'Saga'));
-    var box = el('div'); sec.appendChild(box);
+    var lead = el('p', 'hk-hint sp-lead', T('So spricht die KI in ihren Sätzen mit dir – in Rückmeldungen, Plänen und Rückfragen.')); lead.hidden = true; sec.appendChild(lead);
+    var box = el('div', 'sg-set-prefs'); sec.appendChild(box);
+    var day = HK.sp.group(null); day.box.classList.add('sg-set-day'); sec.appendChild(day.box);
+    var dmsg = el('div', 'hk-status sp-card-m'); dmsg.setAttribute('role', 'status'); dmsg.dataset.m = '1';
+    var dk = { card: day.card, msg: dmsg };
     api('GET', '/api/ai/prefs').then(function (d) {
       if (!d || d.enabled === false) { hideSaga(sec); return; }
-      box.appendChild(el('p', 'hk-hint', T('So spricht die KI in ihren Sätzen mit dir – in Rückmeldungen, Plänen und Rückfragen.')));
+      lead.hidden = false;
       var LV = { sachlich: T('sachlich'), warm: T('warm'), verspielt: T('verspielt') };
       var AD = { du: T('du'), sie: T('Sie##Anrede') };
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status');
+      var g = HK.sp.group(null); box.appendChild(g.box);
+      var st = el('div', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); st.dataset.m = '1';
       function row(label, id, key, opts, names, def) {
-        var l = el('label', 'hk-avset-row'); l.htmlFor = id;
-        l.appendChild(el('span', null, label));
         var sel = el('select', 'hk-in'); sel.id = id;
         var o0 = el('option', null, T('Standard ({v})', { v: names[def] || def })); o0.value = ''; sel.appendChild(o0);
         opts.forEach(function (v) { var o = el('option', null, names[v] || v); o.value = v; sel.appendChild(o); });
@@ -743,65 +748,66 @@
           api('PUT', '/api/ai/prefs', b).then(function (r) { d = r; sel.value = r[key] || ''; status(st, T('✓ Gespeichert'), 'ok'); })
             .catch(function (err) { sel.value = d[key] || ''; status(st, err.message, 'err'); }).then(function () { sel.disabled = false; });
         });
-        l.appendChild(sel); box.appendChild(l);
+        g.card.appendChild(HK.sp.row(label, null, sel, { label: true }));
       }
       row(T('Anrede'), 'hk-saga-sal', 'salutation', d.choices.salutation, AD, d['default'].salutation);
       if (d.choices.lively.length > 1) row(T('Lebhaftigkeit'), 'hk-saga-lively', 'lively', d.choices.lively, LV, d['default'].lively);
-      box.appendChild(st);
-      box.appendChild(el('p', 'hk-hint', T('Entwürfe in deinem Namen richten sich nach der Anrede im Kontakt, nicht nach dieser Einstellung.')));
+      g.card.appendChild(st);
+      var f = el('div', 'sp-card-f'); f.appendChild(el('span', 'sp-card-fh', T('Entwürfe in deinem Namen richten sich nach der Anrede im Kontakt, nicht nach dieser Einstellung.')));
+      g.card.appendChild(f);
     }).catch(function () { hideSaga(sec); });
-    todayLine(sec);
-    dictLine(sec);
+    todayLine(dk);
+    dictLine(dk);
+    day.card.appendChild(dmsg);
   }
   // 2.6 (K-F, Bugs-DB 2274, APP-API-KI 15.7): "Diktat nur auf dem Geraet" (an = ai_prefs.dictation "device": keine Aufnahme
   //     geht an den Server; ohne Geraete-Weg dann kein Knopf). Nur mit aistt1 - ohne Server-Weg aendert der Schalter nichts.
-  function dictLine(sec) {
-    var kd = el('div', 'hk-saga-dict'); sec.appendChild(kd);
+  //     3681: eine Zeile der Karte unter "Ansprache" (dk = {card, msg}); die Zeile traegt die Klasse hk-saga-dict.
+  function dictLine(dk) {
+    var card = dk.card, kd = el('div', 'hk-saga-dict'); kd.hidden = true; card.appendChild(kd);
     var feat = fetch('/api/version', { credentials: 'same-origin' }).then(function (r) { return r.json(); })
       .then(function (v) { return (v.features || []).indexOf('aistt1') >= 0; }).catch(function () { return false; });
     Promise.all([feat, api('GET', '/api/ai/prefs')]).then(function (r) {
       var d = r[1];
       if (!r[0] || !d || d.enabled === false || !('dictation' in d)) { kd.remove(); return; }
+      var i = HK.sp.sw(d.dictation === 'device'); i.id = 'hk-saga-dict';
+      var row = HK.sp.row(T('Diktat nur auf dem Gerät'), T('Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.'), i, { label: true, cls: 'hk-saga-dict' });
+      var h = row.querySelector('.sp-row-d'); h.id = 'hk-saga-dict-h'; i.setAttribute('aria-describedby', h.id);
+      card.replaceChild(row, kd);
       // fester Platz: direkt unter "Tageszeile auf Heute" (bzw. deren Platzhalter), egal welcher Block zuerst fertig wird
-      var td = sec.querySelector('.hk-saga-today');
-      if (td && td.parentNode === sec && td.nextSibling !== kd) sec.insertBefore(kd, td.nextSibling);
-      var l = el('label', 'hk-avset-row'), i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch');
-      i.id = 'hk-saga-dict'; i.checked = d.dictation === 'device'; l.htmlFor = i.id;
-      l.appendChild(el('span', null, T('Diktat nur auf dem Gerät'))); l.appendChild(i); kd.appendChild(l);
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status'); kd.appendChild(st);
-      var h = el('p', 'hk-hint', T('Dann geht keine Aufnahme an den Server. Kann dein Gerät nicht selbst diktieren, gibt es dort keinen Knopf „Diktieren“.'));
-      h.id = 'hk-saga-dict-h'; i.setAttribute('aria-describedby', h.id); kd.appendChild(h);
+      var td = card.querySelector('.hk-saga-today');
+      if (td && td.nextSibling !== row) card.insertBefore(row, td.nextSibling);
       i.addEventListener('change', function () {
         i.disabled = true;
         api('PUT', '/api/ai/prefs', { dictation: i.checked ? 'device' : 'server' }).then(function (x) {
-          i.checked = !!x && x.dictation === 'device'; status(st, T('✓ Gespeichert'), 'ok');
+          i.checked = !!x && x.dictation === 'device'; status(dk.msg, T('✓ Gespeichert'), 'ok');
           document.dispatchEvent(new CustomEvent('saga:prefs', { detail: { prefs: x } }));   // Ort "Saga" entscheidet neu
-        }).catch(function (err) { i.checked = !i.checked; status(st, err.message, 'err'); }).then(function () { i.disabled = false; });
+        }).catch(function (err) { i.checked = !i.checked; status(dk.msg, err.message, 'err'); }).then(function () { i.disabled = false; });
       });
     }).catch(function () { kd.remove(); });
   }
   // 2.6 (K-D, Bugs-DB 2271): Tageszeile "Kurz gesagt" auf "Heute" an/aus (PUT /api/ai/today {on}). Erklaerung = info des
-  //     Servers (ohne KI berechnet). Alter Server (404) oder Konto ohne ai: kein Schalter. Eigener Block - K-C haengt eigene an.
-  function todayLine(sec) {
-    var kd = el('div', 'hk-saga-today'); sec.appendChild(kd);
+  //     Servers (ohne KI berechnet). Alter Server (404) oder Konto ohne ai: kein Schalter. 3681: Zeile mit Klasse hk-saga-today.
+  function todayLine(dk) {
+    var card = dk.card, kd = el('div', 'hk-saga-today'); kd.hidden = true; card.appendChild(kd);
     api('GET', '/api/ai/today').then(function (d) {
       if (!d || d.enabled === false || typeof d.on !== 'boolean') { kd.remove(); return; }
-      var l = el('label', 'hk-avset-row'), i = el('input', 'hk-switch'); i.type = 'checkbox'; i.setAttribute('role', 'switch');
-      i.id = 'hk-saga-today'; i.checked = d.on; l.htmlFor = i.id;
-      l.appendChild(el('span', null, T('Tageszeile auf „Heute“'))); l.appendChild(i); kd.appendChild(l);
-      var st = el('div', 'hk-status'); st.setAttribute('role', 'status'); kd.appendChild(st);
-      if (d.info) { var h = el('p', 'hk-hint', d.info); h.id = 'hk-saga-today-h'; i.setAttribute('aria-describedby', h.id); kd.appendChild(h); }
+      var i = HK.sp.sw(d.on); i.id = 'hk-saga-today';
+      var row = HK.sp.row(T('Tageszeile auf „Heute“'), d.info || null, i, { label: true, cls: 'hk-saga-today' });
+      var h = row.querySelector('.sp-row-d'); if (h) { h.id = 'hk-saga-today-h'; i.setAttribute('aria-describedby', h.id); }
+      card.replaceChild(row, kd);
       i.addEventListener('change', function () {
         i.disabled = true;
         api('PUT', '/api/ai/today', { on: i.checked }).then(function (r) {
-          i.checked = !!r.on; status(st, T('✓ Gespeichert'), 'ok');
+          i.checked = !!r.on; status(dk.msg, T('✓ Gespeichert'), 'ok');
           if (window.HKKurz) HKKurz.reload();                 // "Heute" dahinter gleich auf den neuen Stand (Zone des Geraets)
-        }).catch(function (err) { i.checked = !i.checked; status(st, err.message, 'err'); }).then(function () { i.disabled = false; });
+        }).catch(function (err) { i.checked = !i.checked; status(dk.msg, err.message, 'err'); }).then(function () { i.disabled = false; });
       });
     }).catch(function () { kd.remove(); });
   }
   function hideSaga(sec) {
     sec.hidden = true; sec.classList.add('hk-set-off');
+    var ld = sec.querySelector('.sp-lead[hidden]'); if (ld) ld.remove();
     if (!sec.querySelector('.hk-hint')) sec.appendChild(el('p', 'hk-hint', T('Der KI-Assistent ist für dich nicht eingeschaltet.')));
     if (navDrop && document.getElementById('hk-tab-saga')) navDrop('saga');
   }

@@ -1129,13 +1129,12 @@
   // --- Einstellungen > Saga (+ "Meine Daten", M7) -------------------------------------------------------------------
   // Der Abschnitt entsteht sofort (die Navigation der Einstellungen zaehlt die Bereiche beim Oeffnen), gefuellt wird er,
   // sobald /api/ai/prefs da ist. Ohne Faehigkeit ai (kein Eintrag "Saga" in der Seitenleiste) gibt es ihn nicht.
+  // 3681 (Scheibe 3): Zeilen der Bausteine (HK.sp.row) - links Name und ein Satz, rechts der Schalter; die ganze Zeile ist das Etikett
   function row(label, ctl, hint) {
-    var l = el('label', 'hk-row sg-set-row'); l.appendChild(ctl); l.appendChild(el('span', null, label));
-    if (hint) l.appendChild(el('small', 'hk-hint', hint));
-    return l;
+    return HK.sp.row(label, hint || null, ctl, { label: true, cls: 'sg-set-row' });
   }
   function check(on, fn) {
-    var i = el('input'); i.type = 'checkbox'; i.checked = !!on;
+    var i = HK.sp.sw(on);
     i.addEventListener('change', function () { fn(i.checked, i); });
     return i;
   }
@@ -1144,43 +1143,49 @@
       HK.toast(e.message); if (ctl && ctl.type === 'checkbox') ctl.checked = !ctl.checked; throw e;
     });
   }
+  // Karte "Einwilligung" (Stand als Etikett und Satz, Ideen, Verlauf), Gruppe "Was {name} lesen darf" (je Quelle ein Schalter),
+  // Gruppe "Meine Daten" (Export, Widerrufen, Alles loeschen; "Was mein Admin sehen kann" klappt auf). Alles speichert sofort.
   function fillSettings(sec, d) {
     var box = sec.querySelector('.sg-set-body'); box.textContent = '';
     if (!d || d.enabled === false) { box.remove(); return; }           // KI aus: den Abschnitt blendet settings.js aus
     var c = d.consent || {}, name = P().name;
-    var st = el('p', 'hk-hint sg-set-state');
+    var g0 = HK.sp.group(null); box.appendChild(g0.box);
+    var st = el('span', 'sg-set-state');
     if (c.state === 'granted') st.textContent = T('Du nutzt {name} seit {date}.', { name: name, date: new Date(c.at * 1000).toLocaleDateString() });
     else if (c.state === 'withdrawn') st.textContent = T('Du hast die Einwilligung widerrufen: {name} erledigt keine Aufträge, bringt keine Ideen, und das Gespräch im Ort „Saga“ ist aus. Fragen an anderen Stellen, etwa „Frag deine Seiten“, gehen weiter an {host} – nur, wenn du sie stellst.', { name: name, host: hostLabel() });
     else if (c.state === 'stale') st.textContent = T('Der Admin hat die KI umgestellt – lerne {name} noch einmal kennen, bevor es weitergeht.', { name: name });
     else st.textContent = T('Du hast {name} noch nicht kennengelernt.', { name: name });
-    box.appendChild(st);
+    var TAG = { granted: ['ok', T('Erteilt##Einwilligung')], withdrawn: ['off', T('Widerrufen##Status')], stale: ['warn', T('Bitte neu kennenlernen')] };
+    var tg = TAG[c.state] || ['off', T('Noch nicht kennengelernt')];
+    var ctl = [HK.sp.tag(tg[0], tg[1])];
     if (c.state !== 'granted') {
-      var go = el('a', 'btn', T('{name} kennenlernen', { name: name })); go.href = '/saga'; box.appendChild(go);
+      var go = el('a', 'btn', T('{name} kennenlernen', { name: name })); go.href = '/saga'; ctl.push(go);
     }
+    g0.card.appendChild(HK.sp.row(T('Einwilligung'), st, ctl, { cls: 'sg-set-consent' }));
     if (c.state === 'granted' && d.ideas_allowed) {
       var sel = el('select', 'hk-in'); sel.setAttribute('aria-label', T('Ideen von {name}', { name: name }));
       [['off', T('Aus')], ['today', T('Nur auf Heute')]].forEach(function (o) {
         var op = el('option', null, o[1]); op.value = o[0]; op.selected = d.ideas === o[0]; sel.appendChild(op);
       });
       sel.addEventListener('change', function () { put({ ideas: sel.value }).catch(function () { sel.value = d.ideas; }); });
-      var lab = el('label', 'hk-row sg-set-row'); lab.appendChild(el('span', null, T('Ideen von {name}', { name: name }))); lab.appendChild(sel);
-      box.appendChild(lab);
+      g0.card.appendChild(row(T('Ideen von {name}', { name: name }), sel));
     }
-    if (d.history_allowed) box.appendChild(row(T('Verlauf speichern'), check(d.history, function (v, i) {
+    if (d.history_allowed) g0.card.appendChild(row(T('Verlauf speichern'), check(d.history, function (v, i) {
       put({ history: v }, i).then(function (r) { emit('saga:prefs', { prefs: r }); }).catch(function () { /* Hinweis kam schon */ });   // 2515
     }),
       T('Aus: Das Gespräch verschwindet nach 24 Stunden. Ausschalten löscht den gespeicherten Verlauf.')));
-    var srcH = el('h4', null, T('Was {name} lesen darf', { name: name })); box.appendChild(srcH);
+    var g1 = HK.sp.group(T('Was {name} lesen darf', { name: name })); box.appendChild(g1.box);
     var SRC = [['pages', T('Seiten (eigene und für dich geteilte)')], ['tasks', T('Aufgaben')], ['calendar', T('Termine')],
                ['chat', T('Chat-Nachrichten, wenn du die KI im Chat rufst')]];
     SRC.forEach(function (s) {
-      box.appendChild(row(s[1], check((d.sources || {})[s[0]] !== false, function (v, i) { var o = {}; o[s[0]] = v; put({ sources: o }, i); })));
+      g1.card.appendChild(row(s[1], check((d.sources || {})[s[0]] !== false, function (v, i) { var o = {}; o[s[0]] = v; put({ sources: o }, i); })));
     });
     // --- Meine Daten ---
-    var md = el('div', 'sg-mydata'); md.id = 'sg-mydata';
-    md.appendChild(el('h4', null, T('Meine Daten')));
-    md.appendChild(el('p', 'hk-hint', T('Hier siehst und steuerst du, was {name} über dich gespeichert hat: Einwilligung, Gespräch, Aufträge und Verlauf.', { name: name })));
-    var acts = el('div', 'sg-md-acts');
+    var md = HK.sp.group(T('Meine Daten'), T('Hier siehst und steuerst du, was {name} über dich gespeichert hat: Einwilligung, Gespräch, Aufträge und Verlauf.', { name: name })).box;
+    md.classList.add('sg-mydata'); md.id = 'sg-mydata';
+    var mcard = md.querySelector('.sp-card');
+    var exp = [], acts = el('div', 'sp-card-f sg-md-acts');
+    acts.appendChild(el('span', 'sp-card-fh'));
     if (c.state === 'granted' || c.state === 'stale') {
       var wd = el('button', 'btn', T('Einwilligung widerrufen')); wd.type = 'button';
       wd.addEventListener('click', function () {
@@ -1209,9 +1214,10 @@
           });
         }).catch(function (err) { HK.toast(err.message); });
       });
-      acts.appendChild(a);
+      exp.push(a);
     });
-    var del = el('button', 'btn btn-destr', T('Alles löschen')); del.type = 'button';
+    mcard.appendChild(HK.sp.row(T('Exportieren'), null, exp, { cls: 'sg-md-export' }));
+    var del = el('button', 'btn btn-destr btn-danger', T('Alles löschen')); del.type = 'button';
     del.addEventListener('click', function () {
       HK.ask({ title: T('Alles löschen?'), text: T('Gelöscht werden deine Aufträge mit ihrem Protokoll, das Gespräch mit {name} und dein Verlauf. Nachrichten, die schon gesendet wurden, bleiben bei den Empfängern. Das lässt sich nicht rückgängig machen.', { name: name }),
                ok: T('Alles löschen'), danger: true }).then(function (yes) {
@@ -1221,14 +1227,14 @@
       });
     });
     acts.appendChild(del);
-    md.appendChild(acts);
     var adm = el('details', 'sg-admin'); adm.appendChild(el('summary', null, T('Was mein Admin sehen kann')));
     [T('Dein Admin betreibt diesen Server. Technisch kann er alles lesen, was auf dem Server liegt – auch deine Seiten, Aufgaben und Termine, deine Aufträge und das Gespräch mit {name}, solange es gespeichert ist.', { name: name }),
      T('Deine Chats sind Ende-zu-Ende verschlüsselt – die kann er nicht lesen. Ausnahme: Nachrichten, in denen du die KI im Chat rufst, gehen im Klartext an die KI.'),
      T('In der Admin-Seite sieht er nur Zahlen (Anfragen pro Tag), keine Inhalte; auf Servern mit weniger als 5 Konten nur Summen.'),
      T('Was du {name} gibst, sieht auch der Dienst, der die KI betreibt: {where}.', { name: name, where: (S.st && S.st.endpoint && S.st.endpoint.label) || '–' })]
       .forEach(function (s) { adm.appendChild(el('p', null, s)); });
-    md.appendChild(adm);
+    mcard.appendChild(adm);
+    mcard.appendChild(acts);
     box.appendChild(md);
   }
   function loadSettings(sec) {

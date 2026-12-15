@@ -363,3 +363,15 @@
 .sp-card ul.ub-runs-l{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.35rem;align-items:flex-end}
 .sp-card ul.ub-runs-l li{display:flex;gap:.5rem;align-items:center;color:var(--muted);font-size:var(--fs-sm)}
 .sp-card .ub-run-d{max-width:26ch;overflow-wrap:anywhere}
+
+/* --- 3681 (Scheibe 3): Assistentin, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte, Hilfe ------------------------- */
+.sg-set-day .sp-card:not(:has(.sp-row)){display:none}                 /* weder Tageszeile noch Diktat: keine leere Karte */
+.sp-page .hk-set-saga>.sg-set-prefs>.sp-group:first-child,.sp-page .hk-set-saga>.sg-set-body>.sp-group:first-child{margin-top:1.1rem}
+.sp-card .sg-set-consent .sg-set-state{display:block}
+.sp-card .sg-admin{margin:0;padding:13px 18px;border-top:1px solid var(--border)}
+.sp-card .sg-admin p{color:var(--muted);font-size:var(--fs-sm);line-height:1.5}
+.sp-card .btn.btn-destr{background:none;border-color:var(--border);color:var(--down);font-weight:400}
+.sp-card .btn.btn-destr:hover{color:var(--down);border-color:var(--down);filter:none}
+.sp-card .sp-row-d.hk-hint,.sp-card p.sp-row-d{margin:0}
+.sp-card .sp-row-x.hk-hint{margin:0}
+
