@@ -2,7 +2,7 @@
 // job.needs_you: Satz vom Server, Persona-Symbol, „Marin · KI“, nie gebuendelt), Sprung zum Auftrag (/saga?tab=jobs&job=<id>
 // von jeder Seite; im Ort „Saga“ ohne Neuladen; Deep-Links saga://job/<id>), Desktop-Huelle mit notify (neutraler Titel,
 // Satz nur bei „Inhalt in Mitteilungen: wenn entsperrt“, sonst „In Saga ansehen“; neuer Eintrag ersetzt den alten),
-// Einstellungen › Saga › Mitteilungen („Inhalt in Mitteilungen“ wenn entsperrt / nie, „Mitteilungen von Marin“,
+// Einstellungen › Assistent › Mitteilungen („Inhalt in Mitteilungen“ wenn entsperrt / nie, „Mitteilungen von Marin“,
 // „Ruhe bis 7:00 · Wieder an“), hell/dunkel, schmal (390 px), 200 % Schrift, keine Skriptfehler. Chromium und Firefox (BR=firefox).
 // Server ohne Glocken-Eintraege fuer Auftraege (vor kc-srv S4 ai_notify) bzw. ohne notify_quiet_until/cats.jobs: die
 // fehlenden Teile werden an die echte Antwort angehaengt (Ausgabe „SIM“) - mit dem Server-Endstand laeuft alles echt.
@@ -146,7 +146,7 @@ function macInit() {
   const wantDl = {}; V.deeplinks.forEach((d) => { wantDl[d.link] = d.route; }); wantDl['saga://job/abc'] = '/saga?tab=jobs'; wantDl['hlidskjalf://job/7'] = '/saga?tab=jobs&job=7';
   ok('Deep-Links saga://saga, saga://jobs, saga://job/<id> (sonst /saga?tab=jobs)', dl.every(([l, r]) => r === wantDl[l]), dl);
 
-  // --- Einstellungen › Saga › Mitteilungen -------------------------------------------------------------------------
+  // --- Einstellungen › Assistent › Mitteilungen -------------------------------------------------------------------------
   const prefs0 = (await api('GET', '/api/ai/prefs')).d, push0 = (await api('GET', '/api/push')).d;
   const hasQuiet = prefs0 && 'notify_quiet_until' in prefs0, hasCat = (push0.categories || []).includes('jobs');
   console.log((hasQuiet ? 'ECHT' : 'SIM ') + ' notify_quiet_until · ' + (hasCat ? 'ECHT' : 'OFFEN') + ' cats.jobs (Server ' + (hasCat ? 'kennt' : 'kennt noch nicht') + ' den Bereich)');
@@ -172,11 +172,11 @@ function macInit() {
       lab: sel && sel.closest('.sp-row').querySelector('.sp-row-n').textContent, jobs: !!document.getElementById('hk-saga-njobs'),
       jl: document.getElementById('hk-saga-njobs') ? document.getElementById('hk-saga-njobs').closest('.sp-row').querySelector('.sp-row-n').textContent : '',
       q: (document.getElementById('hk-saga-nquiet') || {}).textContent || '', hint: (b.querySelector('.hk-hint') || {}).textContent }; });
-  // 3681: Hinweis mit Knopf an der alten Stelle (Assistentin) und Suche findet den Eintrag unter Mitteilungen
+  // 3681: Hinweis mit Knopf an der alten Stelle (Assistent) und Suche findet den Eintrag unter Mitteilungen
   await p.evaluate(() => HKSettings.open('saga')); await p.waitForTimeout(700);
-  ok(await p.evaluate(() => { const g = document.querySelector('.hk-set-saga .sg-notify-ptr'); return !!g && /unter Mitteilungen ein/.test(g.textContent) && !!g.querySelector('button'); }), 'Assistentin: Hinweis „unter Mitteilungen ein“ mit Knopf an der alten Stelle');
+  ok(await p.evaluate(() => { const g = document.querySelector('.hk-set-saga .sg-notify-ptr'); return !!g && /unter Mitteilungen ein/.test(g.textContent) && !!g.querySelector('button'); }), 'Assistent: Hinweis „unter Mitteilungen ein“ mit Knopf an der alten Stelle');
   await p.click('.hk-set-saga .sg-notify-ptr button'); await p.waitForTimeout(600);
-  ok(await p.evaluate(() => !document.getElementById('hk-pane-push').hidden && location.search === '?settings=push'), 'Assistentin: Knopf öffnet Mitteilungen');
+  ok(await p.evaluate(() => !document.getElementById('hk-pane-push').hidden && location.search === '?settings=push'), 'Assistent: Knopf öffnet Mitteilungen');
   await p.keyboard.press('/'); await p.keyboard.type('Ruhe bis'); await p.waitForTimeout(500);
   const hit = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit-t')].map(x => x.textContent));
   ok(hit.some(t => /Ruhe/.test(t)), 'Suche: „Ruhe bis“ findet den Eintrag unter Mitteilungen', hit);

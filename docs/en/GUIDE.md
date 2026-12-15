@@ -1620,9 +1620,9 @@ appears in the chat list and is not end-to-end encrypted.
   From 6 PM it shows tomorrow's first appointment if nothing else is coming today; on quiet days the line stays away.
   Saga works it out **without AI** from your tasks, appointments and jobs – nothing goes to a language model (ⓘ).
   **✕** (swipe in the apps) hides it until 5 AM tomorrow on all your devices; after the third ✕ in two weeks Saga asks
-  once whether to hide it for good. On/off: **⋯** on the line or **Settings › Saga**. “1 job is waiting for you ›”
+  once whether to hide it for good. On/off: **⋯** on the line or **Settings › Assistant**. “1 job is waiting for you ›”
   stays visible even when the line is off.
-- **Settings › Saga › My data:** withdraw consent (Marin no longer carries out jobs – running ones pause –, brings no
+- **Settings › Assistant › My data:** withdraw consent (Marin no longer carries out jobs – running ones pause –, brings no
   ideas, and the conversation in Saga is off; questions elsewhere such as “Ask your pages” still go to the AI, but only
   when you ask them, with the same notice “What you ask here is read by the AI at …”), export history and jobs
   (JSON or Markdown), delete everything (with confirmation; the consent log stays as proof), and an honest note on

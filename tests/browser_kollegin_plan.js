@@ -11,7 +11,7 @@
 // Chat 18 (Bugs-DB 2515/2508): „geändert – bitte neu freigeben“ auch nach dem Neuladen (edited vom Server); 409 stale ->
 // neuer Plan mit Hinweis (nicht still); 409 state -> jetziger Stand statt aktivem „Passt, los“; Rückmeldung ohne
 // Live-Ereignis nach live.hello; Kontrast der Knöpfe auf der KI-Karte (dunkel/hell, Kante >= 3:1, Text >= 4,5:1);
-// „Verlauf an/aus“ folgt Einstellungen › Saga; KI-Bereich einer Seite -> „… soll sich kümmern …“ -> Ort „Saga“ mit
+// „Verlauf an/aus“ folgt Einstellungen › Assistent; KI-Bereich einer Seite -> „… soll sich kümmern …“ -> Ort „Saga“ mit
 // context.note. Bilder dazu: saga-409-stale-dunkel, ki-seite-auftrag-dunkel, saga-seite-auftrag-dunkel.
 // Richtet sich selbst ein (2720): tests/kollegin_wartet_web_rig.py "setup sommerfest" (frisches Konto kp-web mit Seite
 // „Sommerfest“, Einwilligung, Fake-Modell fake-plan auf HK_FAKEAI_PORT, Stufe „Pläne“), am Ende „clean“.
@@ -259,7 +259,7 @@ async function reihe(br) {
   ok('2515: hello holt nur offene Aufträge, jeden einmal, keine erledigten (' + JSON.stringify({ gets, fe }) + ')', fe.all > fe.open.length
     && gets.length === fe.open.length && gets.every((x) => fe.open.indexOf(x) >= 0) && gets.indexOf(j3) >= 0, { gets, fe });
   await p.unroute('**/api/events**');
-  // --- 2515: „Verlauf an/aus“ folgt Einstellungen › Saga ----------------------------------------------------------------
+  // --- 2515: „Verlauf an/aus“ folgt Einstellungen › Assistent ----------------------------------------------------------------
   await openSaga();
   const keep0 = await p.evaluate(() => document.getElementById('sg-keep').textContent);
   await p.evaluate(() => window.HKSettings && HKSettings.open('saga'));
@@ -270,7 +270,7 @@ async function reihe(br) {
     ok('2515: „Verlauf an/aus“ im Gespräch wechselt nach der Einstellung (ohne Neuladen)', keep1 && /Verlauf (an|aus)/.test(keep1) && keep1.slice(0, 11) !== keep0.slice(0, 11), { keep0, keep1 });
     await p.evaluate(() => { const r = [...document.querySelectorAll('.sg-set-row')].find((x) => /Verlauf speichern/.test(x.textContent)); r.querySelector('input[type=checkbox]').click(); });
     await sleep(800);
-  } else ok('2515: Einstellungen › Saga mit „Verlauf speichern“ (Admin: Verlauf erlaubt)', false, keep0);
+  } else ok('2515: Einstellungen › Assistent mit „Verlauf speichern“ (Admin: Verlauf erlaubt)', false, keep0);
   await p.keyboard.press('Escape'); await sleep(300);
   // --- 2508: KI-Bereich einer Seite -> „… soll sich kümmern …“ -> Ort „Saga“ mit context.note --------------------------
   const pg = (await api('POST', '/api/notes', { title: 'Pavillon-Liste' })).d;

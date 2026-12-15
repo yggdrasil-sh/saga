@@ -1,4 +1,4 @@
-/* Ort "Saga" (2.6, Bugs-DB 2269 K-I): Kennenlernen-Karte, Gespraech, Leiste B6, Einstellungen > Saga.
+/* Ort "Saga" (2.6, Bugs-DB 2269 K-I): Kennenlernen-Karte, Gespraech, Leiste B6, Einstellungen > Assistent.
    Farben nach UX §6: Kartenflaeche --ai-tint (hell #f7f0df, dunkel #1e2530), Kante --ai-edge (hell #a07c2c, dunkel
    #8f7440). Kommen die Tokens spaeter in tokens.css (gemeinsam mit der Plan-Karte), gelten sie hier automatisch. */
 :root{--sg-tint:#1e2530;--sg-edge:#8f7440;--sg-btn-edge:#a3864f;--sg-quiet-edge:#717d90}
@@ -155,7 +155,7 @@ body.saga-page>main.sg:focus{outline:none}
 .sg-dict-rec .btn{min-height:2.75rem}
 .sg-dict-err{margin:0;font-size:.9rem;color:var(--fg)}
 
-/* Einstellungen > Saga: Zeilen, Karten und Gruppen kommen aus den Bausteinen (static/settings-page.css, 3681 Scheibe 3) */
+/* Einstellungen > Assistent: Zeilen, Karten und Gruppen kommen aus den Bausteinen (static/settings-page.css, 3681 Scheibe 3) */
 .sg-admin summary{cursor:pointer;color:var(--accent)}
 .sg-admin p{margin:.35rem 0;font-size:.875rem}
 

@@ -1,4 +1,4 @@
-// Saga 3681 (UI-Rework 2/5, Scheibe 3) - Bilder von Assistentin, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte und Hilfe:
+// Saga 3681 (UI-Rework 2/5, Scheibe 3) - Bilder von Assistent, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte und Hilfe:
 // 1440 px Dunkel und Hell, 390 px schmal (Dunkel). KI ist an (tests/einstellungen_arbeit_setup.py: Konto eaw-web mit Einwilligung),
 // Raumdisplays als Attrappe (Eintrag in der Navigation). Erfundene, neutrale Daten: Lesezeichen, Kontakte, Kalender (Radicale des
 // Laufs), Gedaechtnis ("Gedaechtnis einrichten"). Laeuft auch auf aelteren Staenden (Vorher-Bilder: NUR_DUNKEL=1 PREFIX=vorher-).
@@ -10,7 +10,7 @@ const E = process.env, BASE = E.SAGA_BASE, SHOTS = E.SHOTS, PY = E.PY || 'python
 if (!BASE || !SHOTS) { console.error('SAGA_BASE, SHOTS setzen'); process.exit(2); }
 const py = (a) => JSON.parse(execFileSync(PY, [path.join(__dirname, 'einstellungen_arbeit_setup.py'), a], { env: E, encoding: 'utf8' }).trim().split('\n').pop());
 const MOCK = { '/api/settings/raum': { displays: [], darf_koppeln: true } };
-const SHOT = [['assistentin', 'saga'], ['gedaechtnis', 'memory'], ['seiten', 'pages'], ['kalender', 'calendar'], ['lesezeichen', 'bookmarks'],
+const SHOT = [['assistent', 'saga'], ['gedaechtnis', 'memory'], ['seiten', 'pages'], ['kalender', 'calendar'], ['lesezeichen', 'bookmarks'],
   ['kontakte', 'contacts'], ['hilfe', 'help']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -63,6 +63,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         await p.evaluate(() => { const a = document.activeElement; if (a && a.blur) a.blur(); });
         const file = SHOTS + '/' + PRE + name + '-' + (narrow ? 'schmal' : theme === 'dark' ? 'dunkel' : 'hell') + '.png';
         await p.screenshot({ path: file }); console.log('Bild', file);
+        if (narrow && key === 'saga' && await p.isVisible('.hk-set-back')) {      // schmal: Liste der Bereiche (Navigation)
+          await p.setViewportSize({ width: w, height: 1100 }); await p.click('.hk-set-back'); await sleep(600);
+          const nf = SHOTS + '/' + PRE + 'navigation-schmal.png'; await p.screenshot({ path: nf }); console.log('Bild', nf);
+        }
       }
       await ctx.close();
     }

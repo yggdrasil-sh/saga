@@ -10,7 +10,7 @@ Gedaechtnis gebundenen Datenbank (darf nicht erscheinen) und gesetztem "Diktat n
   Aktivierungswort (3188): alte App = Freitext ohne Platzhalter mit Hinweis; gemeldete Modelle = Auswahl, gespeichertes
   Wort ohne Modell als Warnung, Auswahl speichert die Kennung,
   Sperren/Entsperren, Entkoppeln mit Rueckfrage (Abbrechen aendert nichts), Schalter Spracherkennung ueber Saga: Rueckfrage mit
-  Hinweis, grund_hinweis mit Knopf zu Einstellungen > Saga (Fokus auf #hk-saga-dict).
+  Hinweis, grund_hinweis mit Knopf zu Einstellungen > Assistent (Fokus auf #hk-saga-dict).
 - Sprachassistent fuers Konto (2963): Verbrauch, eigener Schluessel speichern (Feld danach leer, Wert nie auf der Seite)
   und loeschen mit Rueckfrage.
 - Design per Sprache (3236): "Aktiviere das Design X" (alle fuenf) -> Feld Erscheinungsbild zeigt X; "Nimm wieder das alte
@@ -132,7 +132,7 @@ def main():
     auth.save_setting("share_enabled", True)
     prev_ai = dict(auth.settings(fresh=True)["ai"])
     # KI-Assistent eingerichtet (Faehigkeit ai fuer den Besitzer; das Modell wird hier nie aufgerufen) - sonst ist der Grund
-    # "keine KI" und es gibt keinen Weg zu Einstellungen > Saga
+    # "keine KI" und es gibt keinen Weg zu Einstellungen > Assistent
     auth.save_setting("ai", {"enabled": True, "provider": "openai", "url": "http://127.0.0.1:9/v1", "model": "fake-plan", "api_key": "",
                              "groups": [], "timeout": 10, "quota": 0, "context": 8000, "history": False,
                              "pinned": ["127.0.0.1"], "chat": False, "web": False, "caps": {}})
@@ -410,8 +410,8 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
     pn = pg.locator(".rds-panel-tab:not([hidden])")
     sw = pn.locator(f"#hk-rd-{did1}-hoeren")
     t2 = pn.inner_text()
-    ok("Schalter aus (Standard), grund_hinweis 'Diktat nur auf dem Gerät' und Knopf zu Einstellungen > Saga",
-       not sw.is_checked() and "Diktat nur auf dem Gerät" in t2 and "Einstellungen › Saga öffnen" in t2, t2)
+    ok("Schalter aus (Standard), grund_hinweis 'Diktat nur auf dem Gerät' und Knopf zu Einstellungen > Assistent",
+       not sw.is_checked() and "Diktat nur auf dem Gerät" in t2 and "Einstellungen › Assistent öffnen" in t2, t2)
     sw.check()
     pg.wait_for_selector(".hk-ask", timeout=5000)
     ask = pg.locator(".hk-ask").inner_text()
@@ -451,11 +451,11 @@ def szene_breit(raum, pg, did1, did2, l_ein, l_fam, l_lesen, l_mem, p_zettel):
         n = c.execute("SELECT count(*) FROM raum_device WHERE id=?", (did2,)).fetchone()[0]
     ok("Bestaetigen: Display entkoppelt (Eintrag weg)", n == 0)
     ok("Koppeln-Knopf fuehrt zum vorhandenen Weg /raum/koppeln", pg.locator("a.btn-primary[href='/raum/koppeln']").count() == 1)
-    # Weg zu Einstellungen > Saga
+    # Weg zu Einstellungen > Assistent
     display_oeffnen(pg, 0, "Assistent")
-    pg.get_by_role("button", name="Einstellungen › Saga öffnen").click()
+    pg.get_by_role("button", name="Einstellungen › Assistent öffnen").click()
     pg.wait_for_function("() => document.activeElement && document.activeElement.id === 'hk-saga-dict'", timeout=8000)
-    ok("grund_hinweis-Knopf: Einstellungen > Saga offen, Fokus auf 'Diktat nur auf dem Gerät' (#hk-saga-dict)", True)
+    ok("grund_hinweis-Knopf: Einstellungen > Assistent offen, Fokus auf 'Diktat nur auf dem Gerät' (#hk-saga-dict)", True)
     # fuer die Bilder wieder den alten Stand herstellen: ein zweites Display, Freigaben und Aktivierungswort bleiben
     raum.anlegen(A, "Flur", "Obergeschoss", app_version="0.3.0")
     with connect() as c, c:

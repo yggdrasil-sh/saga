@@ -1993,7 +1993,7 @@ Home-Assistant-Freigaben, übernimmt eine Nachbarkachel die Fläche von „Zuhau
 
 - **Spracherkennung** läuft ab Werk auf dem Display selbst. Der Schalter **Spracherkennung über Saga** (je Display, ab Werk
   aus) schickt die Aufnahme stattdessen an Saga und den Diktat-Dienst des Admins. Er braucht diesen Dienst, die KI-Gruppe des
-  Admins für dein Konto und ausgeschaltetes „Diktat nur auf dem Gerät“ (Einstellungen › Saga); ändert der Admin den Dienst, musst
+  Admins für dein Konto und ausgeschaltetes „Diktat nur auf dem Gerät“ (Einstellungen › Assistent); ändert der Admin den Dienst, musst
   du neu bestätigen.
 - **Diktat-Kontingent:** Aufnahmen über Saga zählen für **dich als Besitzer**, nicht je Display: 30 pro Stunde und 120 pro Tag
   gemeinsam für Web-Diktat und alle deine Displays. Gleichzeitig darf jedes Display **eine** Aufnahme senden, du insgesamt

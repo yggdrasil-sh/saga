@@ -264,7 +264,7 @@
       <small>{{ _("Sachlich: ohne Begrüßung und Ausrufezeichen. Warm: kurze Begrüßung. Verspielt: wie warm, bei Ideen selten ein Augenzwinkern. Fehlermeldungen bleiben immer sachlich; jede Person kann für sich eine ruhigere Stufe wählen.") }}</small></label>
     <label class="adm-field"><span>{{ _("Anrede (Standard)") }}</span>
       <select class="hk-in" name="salutation">{% for v, l in (("du", _("du")), ("sie", _("Sie##Anrede"))) %}<option value="{{ v }}"{% if p.salutation == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-      <small>{{ _("Gilt für alle, die nichts anderes eingestellt haben. Jede Person kann es in ihren Einstellungen unter „Saga“ ändern.") }}</small></label>
+      <small>{{ _("Gilt für alle, die nichts anderes eingestellt haben. Jede Person kann es in ihren Einstellungen unter „Assistent“ ändern.") }}</small></label>
   </section>
   <div class="adm-actions">
     <button class="btn btn-primary" type="submit" name="action" value="save">{{ _("Persona speichern") }}</button>

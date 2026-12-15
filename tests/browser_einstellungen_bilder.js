@@ -16,7 +16,7 @@ const MOCK = {
       { id: 3, type: 'unifiedpush', name: 'Pixel 8', where: 'ntfy', encrypted: true, last_ok: NOW - 7200, last_error: '', this_device: false }],
     categories: ['share', 'comment', 'assign', 'chat', 'publish', 'jobs'], settings: { cats: { share: true, comment: true, assign: true, chat: true, publish: true, jobs: true }, names: true,
       quiet: { on: true, from: '22:00', to: '07:00', tz: '' } } },
-  // Assistentin und Raumdisplays kommen nur mit KI bzw. gekoppelten Displays in die Navigation (Attrappen, KI=aus laesst sie weg)
+  // Assistent und Raumdisplays kommen nur mit KI bzw. gekoppelten Displays in die Navigation (Attrappen, KI=aus laesst sie weg)
   '/api/ai/status': { enabled: true, jobs: true, persona: { name: 'Marin' }, consent: { state: 'granted' } },
   '/api/ai/prefs': { enabled: true, notify_content: 'unlocked', notify_quiet_until: null, salutation: '', lively: '', choices: { salutation: ['du', 'sie'], lively: ['sachlich', 'warm', 'verspielt'] }, default: { salutation: 'du', lively: 'warm' } },
   '/api/settings/raum': { displays: [], darf_koppeln: true },

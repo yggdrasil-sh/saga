@@ -148,7 +148,7 @@
   function navGroups() {
     return [
       [T('Konto'), [['account', T('Profil'), 'user'], ['appearance', T('Darstellung & Sprache'), 'sun'], ['security', T('Sicherheit'), 'shield'], ['push', T('Mitteilungen'), 'bell']]],
-      ['Saga', [['saga', T('Assistentin'), 'sparkles'], ['memory', T('Gedächtnis'), 'history']]],
+      ['Saga', [['saga', T('Assistent'), 'sparkles'], ['memory', T('Gedächtnis'), 'history']]],
       [T('Arbeitsbereich'), [['pages', T('Seiten'), 'file'], ['calendar', T('Kalender'), 'calendar'], ['bookmarks', T('Lesezeichen'), 'star'], ['contacts', T('Kontakte'), 'users']]],
       [T('Geräte & Verbindungen'), [['apps', T('Apps & Geräte'), 'smartphone'], ['raumdisplay', T('Raumdisplays'), 'monitor'],
         ['services', T('Verbundene Dienste'), 'link', ['immich', 'bookorbit', 'nextcloud'], T('Dienste, aus denen Saga Inhalte holt.')],
@@ -519,6 +519,8 @@
 
     // Suche ueber Bereichsnamen und die Namen der einzelnen Einstellungen (Ueberschriften, Bezeichnungen der Felder und
     // Schalter, aufklappbare Bloecke) - aus dem, was die Bereiche gerade zeigen
+    // fruehere Namen eines Bereichs, damit die Suche weiter trifft (3681 Teil B-1: "Assistentin"/"Saga" -> "Assistent")
+    var FINDALSO = { saga: 'Assistentin Saga' };
     srch.find = function (q) {
       var words = fold(q).split(' ').filter(Boolean); if (!words.length) return [];
       var out = [], seen = {};
@@ -533,7 +535,7 @@
       }
       KEYS.forEach(function (k) {
         var P = PAGES[k];
-        add(P.label, k, null, null, P.group, 0);
+        add(P.label, k, null, null, P.group, 0, FINDALSO[k] ? P.label + ' ' + FINDALSO[k] : null);
         (P.members || [k]).filter(avail).forEach(function (m) {
           var s = sec$(m); if (!s) return;
           var h3 = s.querySelector('h3'), crumb = P.members && h3 ? P.label + ' › ' + plain(h3.textContent) : P.label;
@@ -744,7 +746,7 @@
   // mit den Schaltern "Tageszeile auf Heute" und "Diktat nur auf dem Geraet". Auswahl und Schalter speichern sofort.
   function sagaSection(body) {
     var sec = el('section', 'hk-set hk-set-saga'); body.appendChild(sec);
-    sec.appendChild(el('h3', null, 'Saga'));
+    sec.appendChild(el('h3', null, T('Assistent')));               // 3681 (Teil B-1): Bereich heisst "Assistent"
     var lead = el('p', 'hk-hint sp-lead', T('So spricht die KI in ihren Sätzen mit dir – in Rückmeldungen, Plänen und Rückfragen.')); lead.hidden = true; sec.appendChild(lead);
     var box = el('div', 'sg-set-prefs'); sec.appendChild(box);
     var day = HK.sp.group(null); day.box.classList.add('sg-set-day'); sec.appendChild(day.box);
@@ -831,11 +833,11 @@
     if (navDrop && document.getElementById('hk-tab-saga')) navDrop('saga');
   }
 
-  // --- Mitteilungen › "Von Saga?" (2.6 K-C, Bugs-DB 2270; 3681 nach W1 von "Assistentin" nach "Mitteilungen" gezogen): "Inhalt in
+  // --- Mitteilungen › "Von Saga?" (2.6 K-C, Bugs-DB 2270; 3681 nach W1 von "Assistent" nach "Mitteilungen" gezogen): "Inhalt in
   //     Mitteilungen" (wenn entsperrt / nie, PUT /api/ai/prefs notify_content), "Mitteilungen von {Persona}" (Bereich jobs der
   //     Mitteilungen, PUT /api/push/settings) und - solange "Gerade nicht" aus einer Mitteilung gilt - "Ruhe bis 7:00 · Wieder
   //     an" (notify_quiet_until: null). Nur mit Auftraegen (status.jobs). Ohne Bereich "Mitteilungen" (kein static/push.js)
-  //     haengt sich der Block wie frueher an "Assistentin" an.
+  //     haengt sich der Block wie frueher an "Assistent" an.
   function sagaNotifySection(body) {
     var sec = body.querySelector('.hk-set-saga'); if (!sec) return;
     var H = window.HKSaga;
@@ -856,7 +858,7 @@
       function changed() { document.dispatchEvent(new CustomEvent('saga:notify')); }
       if (ps && ps.server && ps.server.enabled && (ps.categories || []).indexOf('jobs') >= 0) {
         var js = HK.sp.sw(!ps.settings || !ps.settings.cats || ps.settings.cats.jobs !== false); js.id = 'hk-saga-njobs';
-        card.appendChild(HK.sp.row(T('Mitteilungen von {name}', { name: nm }), T('Erinnerungen und Hinweise der Assistentin.'), js, { label: true }));
+        card.appendChild(HK.sp.row(T('Mitteilungen von {name}', { name: nm }), T('Erinnerungen und Hinweise des Assistenten.'), js, { label: true }));
         var dup = document.getElementById('ps-cat-jobs'); if (dup) { var dr = dup.closest('.sp-row'); if (dr) dr.remove(); }   // derselbe Schalter steht nur einmal
         js.addEventListener('change', function () {
           js.disabled = true;
@@ -929,7 +931,7 @@
     api('GET', '/api/account/editor').then(function (d) {
       var NAMES = { editorjs: T('Klassisch (Editor.js)'), tiptap: T('Standard (Tiptap)') };
       if (!d.choice) {
-        var fx = HK.sp.row(T('Seiten-Editor: {name} – festgelegt vom Admin.', { name: NAMES[d.engine] || d.engine }), null, null, { cls: 'hk-pg-editor' });
+        var fx = HK.sp.row(T('Seiten-Editor'), T('{name} – festgelegt vom Admin.', { name: NAMES[d.engine] || d.engine }), null, { cls: 'hk-pg-editor' });
         box.parentNode.replaceChild(fx, box); return;
       }
       var i = swRow(box, T('Neuen Seiten-Editor verwenden (Tiptap)'), T('Tiptap ist der Standard. Aus: klassischer Editor.js (wird in einer späteren Version entfernt). Blöcke, die Tiptap noch nicht kann, zeigt er als Karte und lässt sie unverändert. Gespeichert wird in beiden Fällen dasselbe. Gilt ab dem nächsten Laden der Seite.'),

@@ -1,4 +1,4 @@
-// Kollegin-Bausteine (2.6, Bugs-DB 2268 K-H) im Web: Einstellungen › Saga (Anrede du/Sie, ruhigere Lebhaftigkeit) -
+// Kollegin-Bausteine (2.6, Bugs-DB 2268 K-H) im Web: Einstellungen › Assistent (Anrede du/Sie, ruhigere Lebhaftigkeit) -
 // Auswahl speichert ueber PUT /api/ai/prefs, "Standard (…)" setzt zurueck, Stufen nur bis zur Admin-Stufe; Admin › KI ›
 // Persona zeigt Sprachform, Lebhaftigkeit, Standard-Anrede. Bilder nach SHOTS (optional). Keine Seiten-/CSP-Fehler.
 // Richtet sich selbst ein (2604, wie browser_kollegin_plan.js): tests/kollegin_wartet_web_rig.py "setup leer" (frisches

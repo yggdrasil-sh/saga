@@ -11,7 +11,7 @@
 // - Harte Grenze 60 s (ohne Tippen beendet, Dauer im Kopf <= 60 s), Abbrechen ohne Anfrage, Stille ohne Anfrage
 //   (ui.nothing), Mikrofon verweigert (ui.mic_denied), jeder Fehler der Tabelle laesst den Text im Feld stehen (error bzw.
 //   ui-Text), 429 mit Retry-After sperrt ohne neue Anfrage, 404 off / 409 device_only blenden den Knopf aus.
-// - Einstellungen › Saga: Schalter „Diktat nur auf dem Gerät“ (PUT /api/ai/prefs dictation) - Knopf verschwindet/erscheint auf
+// - Einstellungen › Assistent: Schalter „Diktat nur auf dem Gerät“ (PUT /api/ai/prefs dictation) - Knopf verschwindet/erscheint auf
 //   derselben Seite; ohne aistt1 kein Schalter. Texte in 5 Sprachen wortgleich zu ui.
 // - Mac-Huelle (Attrappe HK.host, Faehigkeit dictate): Knopf auch ohne Server-Diktat, Start sofort mit ui.device,
 //   dictate.start/stop/cancel {v:1,id,lang}, state/level/partial (Vorschau nicht im Feld)/done, fremde und alte id verworfen,
@@ -480,7 +480,7 @@ async function partA(br, name, BRK) {
     ok('60 s: ui.limit angesagt, Text eingefuegt, nicht gesendet', sawLimit && (await field(p)) === V.examples.ok.body.text && seen.posts.length === 5);
   } else skip('60 s', 'LIMIT=0');
 
-  // --- Einstellungen › Saga: Schalter ---
+  // --- Einstellungen › Assistent: Schalter ---
   await gotoSaga(p);
   await p.evaluate(() => HKSettings.open('saga'));
   const sw = await until(() => p.$('#hk-saga-dict'), 8000);

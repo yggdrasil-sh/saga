@@ -306,7 +306,7 @@ Kennzeichnungen und Fehlerarten bleiben Systemtext (i18n) – Apps bauen keine P
   `du`/`sie` vom Gerät; unbekannt = Sie. Entwürfe sind kurz, ohne Unterschrift und ohne „Danke!“-Bot-Ton (M9).
 - **Identitätsfragen** („Bist du ein Mensch?“, „Bist du Anna?“, „Hast du Gefühle?“) erkennt der Server ohne Modell
   (`detect_ident`) und antwortet immer aus der Vorlage; „im Auftrag von Anna“ nur mit gültigem `agent`-Beleg.
-- Web: Einstellungen › Saga (Anrede, ruhigere Lebhaftigkeit). Apps zeigen dieselben zwei Einstellungen über
+- Web: Einstellungen › Assistent (Anrede, ruhigere Lebhaftigkeit). Apps zeigen dieselben zwei Einstellungen über
   `/api/ai/prefs`; für Englisch gibt es keine Anrede-Unterscheidung (Auswahl darf dort entfallen).
 
 ## 10. Aufträge (2.6, Bugs-DB 2267 K-B – Abbruchpunkt A)
@@ -509,7 +509,7 @@ Schlüssel bleiben stehen. `notify_content` und `dictation` werden gespeichert u
   Tageszähler (nur Zahlen; 7 bzw. 90 Tage). Ohne `confirm: true` → 400.
 - Aufbewahrung (M11): Gespräch ohne Verlauf 24 h, Aufträge über `jobs.cleanup` (Klartext 30, Protokoll 90 Tage).
   Kontolöschung räumt `ai_consent`, `ai_thread`, `ai_turn` ab.
-- Web: Einstellungen › Saga › „Meine Daten“ mit „Einwilligung widerrufen“, Export (JSON/Markdown), „Alles löschen“
+- Web: Einstellungen › Assistent › „Meine Daten“ mit „Einwilligung widerrufen“, Export (JSON/Markdown), „Alles löschen“
   (Rückfrage) und dem Hinweis „Was mein Admin sehen kann“. Die Apps zeichnen denselben Bereich (Runde 2).
 - `waits[]` (web-saga): worauf ein Auftrag wartet – `{step, on, ref, until, paused_at, hit_at, data}` (Tabelle `job_wait`).
 
@@ -692,7 +692,7 @@ ignorieren (`ideas` ist für „Ideen“ reserviert).
 |---|---|
 | `POST /api/ai/today/quiet?tz=…` | ✕ an der Zeile (Wischen = ✕): Ruhe **bis morgen 05:00 Ortszeit**, auf allen Geräten der Person. Beim dritten ✕ in 14 Tagen kommt einmal `ask`. |
 | `DELETE /api/ai/today/quiet?tz=…` | „Wieder an“ an der Pille. |
-| `PUT /api/ai/today {on?, asked?}` | `on: false` = ausblenden (⋯, Frage „Ja“, Einstellungen › Saga), `on: true` = wieder einblenden (hebt auch die Ruhe auf). `asked: true` = Frage beantwortet, kommt nie wieder. Frage „Ja“ → `{on: false, asked: true}`, „Nein“ → `{asked: true}`. Andere Felder oder Werte → 400 (vor jedem Schreiben). |
+| `PUT /api/ai/today {on?, asked?}` | `on: false` = ausblenden (⋯, Frage „Ja“, Einstellungen › Assistent), `on: true` = wieder einblenden (hebt auch die Ruhe auf). `asked: true` = Frage beantwortet, kommt nie wieder. Frage „Ja“ → `{on: false, asked: true}`, „Nein“ → `{asked: true}`. Andere Felder oder Werte → 400 (vor jedem Schreiben). |
 
 Ohne Fähigkeit `ai` → 403. Gespeichert in `user_kv` `ai_today` (`{off?, x: [≤ 3 Zeitpunkte], asked?}`; Ruhe über den
 gemeinsamen Ruhe-Helfer, Ort `today`). Steht im Export „Meine Daten“, Kontolöschung räumt ab. Nur die Tageszeile ruht –
@@ -1081,7 +1081,7 @@ Web prüft `HK.host.has('dictate')` und setzt dann `device_ok = true`.
 ### 15.7 Einstellung der Person – `ai_prefs.dictation`
 
 `GET/PUT /api/ai/prefs` `dictation: "server" | "device"` (11.5, Standard `server`, gilt fürs Konto auf allen Geräten).
-Clients zeigen ihn unter Einstellungen › Saga als Schalter `ui.setting` („Diktat nur auf dem Gerät“, an = `device`)
+Clients zeigen ihn unter Einstellungen › Assistent als Schalter `ui.setting` („Diktat nur auf dem Gerät“, an = `device`)
 mit `ui.setting_hint`. `device` → `decide` liefert ohne Geräte-Weg `none`, und der Server lehnt `transcribe` mit 409
 `device_only` ab. Der Schalter erscheint nur mit `aistt1` (ohne Server-Weg ändert er nichts).
 

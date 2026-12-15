@@ -1,6 +1,6 @@
 // Saga 2.5 (Design-Runde, UX-39) - Einstellungen mit Seitennavigation; 3680 (UI-Rework 1/5): Einstellungen als eigene
 // Seite ueber der App - oben "Zurueck zu Saga", Titel und Suche (Kuerzel "/"), links die Navigation mit den Gruppen
-// Konto (Profil, Darstellung & Sprache, Sicherheit, Mitteilungen) · Saga (Assistentin, Gedaechtnis) · Arbeitsbereich ·
+// Konto (Profil, Darstellung & Sprache, Sicherheit, Mitteilungen) · Saga (Assistent, Gedaechtnis) · Arbeitsbereich ·
 // Geraete & Verbindungen (Apps & Geraete, Raumdisplays, Verbundene Dienste = immich/bookorbit/nextcloud, API & Zugriffe =
 // api/oauth) · Daten & Hilfe, Bereich bis 740 px, rechts "Auf dieser Seite".
 // Geprueft: alle Bereiche erreichbar, aria-current, Fokus auf die Ueberschrift, Pfeiltasten; jeder alte Einstieg
@@ -8,7 +8,7 @@
 // Sprache), Sammelseite mit Sprung zum Abschnitt, Suche (Pfeile, Enter, Esc), Sprungmarken, Kuerzel "/" (nicht in
 // Eingabefeldern, App-Kuerzel wirken nicht hinein), Zurueck/Vor/Neuladen im Browser, Bausteine (Karte, Etikett, Zeile,
 // Fusszeile, Speicherbalken) mit Farben aus den Tokens, keine Inline-Styles; am Handy Liste -> Bereich mit Zurueck, 44 px.
-// W2 (web-saga, Bugs-DB 2502): mit KI=an steht „Assistentin“ (saga) in der Gruppe Saga und ist erreichbar; mit KI=aus fehlt
+// W2 (web-saga, Bugs-DB 2502): mit KI=an steht „Assistent“ (saga) in der Gruppe Saga und ist erreichbar; mit KI=aus fehlt
 // der Eintrag ganz (kein versteckter 0-px-Eintrag, nicht in der Pfeil-Reihenfolge).
 //   SAGA_BASE=… SAGA_USER=… SAGA_PASS=… [KI=an|aus] [SHOTS=<ordner>] node tests/browser_einstellungen_nav.js
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
@@ -81,11 +81,11 @@ const KI = E.KI || '';
   if (KI) {
     const has = nav && nav.keys.indexOf('saga') >= 0;
     ok(KI === 'an' ? has && nav.keys.indexOf('memory') === nav.keys.indexOf('saga') + 1 : !has && !(await p.$('#hk-tab-saga')),
-      KI === 'an' ? 'KI an: „Assistentin“ in der Gruppe Saga vor Gedächtnis' : 'KI aus: kein Eintrag „Assistentin“ (auch nicht versteckt)', nav && nav.keys);
+      KI === 'an' ? 'KI an: „Assistent“ in der Gruppe Saga vor Gedächtnis' : 'KI aus: kein Eintrag „Assistent“ (auch nicht versteckt)', nav && nav.keys);
     if (KI === 'an') {
       await p.click('#hk-tab-saga'); await p.waitForTimeout(150);
       const ss = await state();
-      ok(ss.cur.join() === 'saga' && ss.vis.join() === 'saga' && ss.focus === 'hk-pane-h-saga', 'KI an: Bereich Assistentin erreichbar', ss);
+      ok(ss.cur.join() === 'saga' && ss.vis.join() === 'saga' && ss.focus === 'hk-pane-h-saga', 'KI an: Bereich Assistent erreichbar', ss);
       await p.click('#hk-tab-account'); await p.waitForTimeout(150);
     } else {
       await p.focus('#hk-tab-push'); await p.keyboard.press('ArrowDown');

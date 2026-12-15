@@ -15,7 +15,7 @@
 // Voraussetzung: tests/gedaechtnis_web_rig.py setup; tests/fakeai.py laeuft auf FAKE_PORT; auf DEAD_PORT lauscht nichts.
 //   SAGA_BASE=http://127.0.0.1:8910 SAGA_ADMIN=http://127.0.0.1:8911 SAGA_ADMIN_COOKIE=... SAGA_USER=gw-web SAGA_PASS=...
 //   FAKE_PORT=8915 DEAD_PORT=8919 [SHOTS=/tmp/x] [PRE=nachher] [VORHER=1] [BR=firefox] node tests/browser_gedaechtnis.js
-// VORHER=1: nur Bilder vom Stand ohne Gedaechtnis-Oberflaeche (Einstellungen > Saga, Admin > KI-Assistent).
+// VORHER=1: nur Bilder vom Stand ohne Gedaechtnis-Oberflaeche (Einstellungen > Assistent, Admin > KI-Assistent).
 'use strict';
 const PW = require(process.env.PLAYWRIGHT || 'playwright');
 const { execFileSync } = require('child_process');

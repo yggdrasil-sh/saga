@@ -1,4 +1,4 @@
-// Saga 3681 (UI-Rework 2/5, Scheibe 3) - Assistentin, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte und Hilfe im neuen
+// Saga 3681 (UI-Rework 2/5, Scheibe 3) - Assistent, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte und Hilfe im neuen
 // Muster der Einstellungen. Je Bereich: alles, was er vorher konnte, geht weiter (dieselben Anfragen, jede Einstellung schickt nur
 // sich selbst), Aufbau aus den Bausteinen (Gruppen, Karten, Zeilen, Schalter, Etiketten in Worten, "Mehr dazu"); Schalter und
 // Auswahlen speichern sofort, was zusammengehoert (Kalender eines Kontos, Landesvorwahl) geht ueber den Speicherbalken.
@@ -52,46 +52,49 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   // Zeile der Bausteine, in der ein Steuerelement steht: Schalter (role=switch) bzw. Auswahl in .sp-row mit Name
   const rowOf = sel => p.evaluate(s => { const i = document.querySelector(s); const r = i && i.closest('.sp-row'); return r ? { n: (r.querySelector('.sp-row-n') || {}).textContent || '', sw: i.classList.contains('hk-switch') && i.getAttribute('role') === 'switch', card: !!r.closest('.sp-card') } : null; }, sel);
 
-  // ============================================================================================ Assistentin
-  await area('Assistentin', async () => {
+  // ============================================================================================ Assistent
+  await area('Assistent', async () => {
     await open('saga');
+    // 3681 Teil B-1: der Bereich heisst "Assistent" (Navigation und Ueberschrift), die Gruppe links bleibt "Saga"
+    const nm = await p.evaluate(() => { const b = document.getElementById('hk-tab-saga'), g = b && b.closest('.hk-setnav-g'); return { nav: b && b.querySelector('.hk-setnav-t').textContent, grp: g && g.querySelector('.hk-setnav-h').textContent, h: (document.getElementById('hk-pane-h-saga') || {}).textContent }; });
+    ok(nm.nav === 'Assistent' && nm.h === 'Assistent' && nm.grp === 'Saga', 'Assistent: Navigation und Überschrift „Assistent“, Gruppe links bleibt „Saga“', nm);
     await until(() => p.$('#hk-pane-saga .sg-set-consent'), 6000);
     r = await rowOf('#hk-saga-sal');
-    ok(r && r.n === 'Anrede' && r.card, 'Assistentin: Anrede als Zeile einer Karte', r);
+    ok(r && r.n === 'Anrede' && r.card, 'Assistent: Anrede als Zeile einer Karte', r);
     await p.selectOption('#hk-saga-sal', 'sie');
-    ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.salutation === 'sie')) && await until(async () => /Gespeichert/.test(await text('#hk-pane-saga .sg-set-prefs .hk-status'))), 'Assistentin: Anrede speichert sofort (PUT /api/ai/prefs {salutation}) und meldet „Gespeichert“ in der Karte');
-    ok(await until(async () => (await api('GET', '/api/ai/prefs')).d.salutation === 'sie'), 'Assistentin: Anrede ist gespeichert');
+    ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.salutation === 'sie')) && await until(async () => /Gespeichert/.test(await text('#hk-pane-saga .sg-set-prefs .hk-status'))), 'Assistent: Anrede speichert sofort (PUT /api/ai/prefs {salutation}) und meldet „Gespeichert“ in der Karte');
+    ok(await until(async () => (await api('GET', '/api/ai/prefs')).d.salutation === 'sie'), 'Assistent: Anrede ist gespeichert');
     await p.selectOption('#hk-saga-sal', '');
     r = await rowOf('#hk-saga-today');
-    ok(r && r.sw && /Tageszeile/.test(r.n), 'Assistentin: „Tageszeile auf Heute“ ist ein Schalter in einer Zeile', r);
-    ok(await p.evaluate(() => { const i = document.getElementById('hk-saga-today'), h = document.getElementById('hk-saga-today-h'); return !!h && i.getAttribute('aria-describedby') === h.id && /Ohne KI/.test(h.textContent); }), 'Assistentin: Erklärung der Tageszeile hängt am Schalter (aria-describedby)');
+    ok(r && r.sw && /Tageszeile/.test(r.n), 'Assistent: „Tageszeile auf Heute“ ist ein Schalter in einer Zeile', r);
+    ok(await p.evaluate(() => { const i = document.getElementById('hk-saga-today'), h = document.getElementById('hk-saga-today-h'); return !!h && i.getAttribute('aria-describedby') === h.id && /Ohne KI/.test(h.textContent); }), 'Assistent: Erklärung der Tageszeile hängt am Schalter (aria-describedby)');
     const t0 = await p.isChecked('#hk-saga-today');
     calls.length = 0; await p.click('#hk-pane-saga .hk-saga-today .sp-row-n');
-    ok(await until(() => sent('PUT', '/api/ai/today').length === 1 && sent('PUT', '/api/ai/today')[0].body.on === !t0), 'Assistentin: Klick auf den Namen schaltet die Tageszeile (PUT /api/ai/today)', sent('PUT', '/api/ai/today'));
+    ok(await until(() => sent('PUT', '/api/ai/today').length === 1 && sent('PUT', '/api/ai/today')[0].body.on === !t0), 'Assistent: Klick auf den Namen schaltet die Tageszeile (PUT /api/ai/today)', sent('PUT', '/api/ai/today'));
     await until(async () => !(await p.isDisabled('#hk-saga-today'))); await p.click('#hk-saga-today'); await p.waitForTimeout(500);
     const cs = await p.evaluate(() => { const r = document.querySelector('#hk-pane-saga .sg-set-consent'); return r && { tag: (r.querySelector('.sp-tag') || {}).className + ':' + (r.querySelector('.sp-tag') || {}).textContent, st: (r.querySelector('.sg-set-state') || {}).textContent }; });
-    ok(cs && cs.tag === 'sp-tag sp-tag-ok:Erteilt' && /Du nutzt .* seit/.test(cs.st), 'Assistentin: Einwilligung als Zeile mit Etikett „Erteilt“ und dem Satz „Du nutzt … seit …“', cs);
+    ok(cs && cs.tag === 'sp-tag sp-tag-ok:Erteilt' && /Du nutzt .* seit/.test(cs.st), 'Assistent: Einwilligung als Zeile mit Etikett „Erteilt“ und dem Satz „Du nutzt … seit …“', cs);
     const hist = await p.evaluate(() => { const r = [...document.querySelectorAll('#hk-pane-saga .sg-set-row')].find(x => /Verlauf speichern/.test(x.textContent)); const i = r && r.querySelector('input[type=checkbox]'); return r && i ? { sw: i.getAttribute('role'), on: i.checked, d: (r.querySelector('.sp-row-d') || {}).textContent } : null; });
-    ok(hist && hist.sw === 'switch' && /24 Stunden/.test(hist.d), 'Assistentin: „Verlauf speichern“ als Schalterzeile mit Satz', hist);
+    ok(hist && hist.sw === 'switch' && /24 Stunden/.test(hist.d), 'Assistent: „Verlauf speichern“ als Schalterzeile mit Satz', hist);
     calls.length = 0;
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Verlauf speichern' }).locator('input').click();
-    ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.history === !hist.on)), 'Assistentin: Verlauf speichern sofort (PUT /api/ai/prefs {history})');
+    ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.history === !hist.on)), 'Assistent: Verlauf speichern sofort (PUT /api/ai/prefs {history})');
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Verlauf speichern' }).locator('input').click(); await p.waitForTimeout(400);
     const src = await p.evaluate(() => { const g = [...document.querySelectorAll('#hk-pane-saga .sp-group')].find(x => /lesen darf/.test((x.querySelector('h4') || {}).textContent || '')); return g ? [...g.querySelectorAll('.sp-row')].map(r => r.querySelector('.sp-row-n').textContent + ':' + (r.querySelector('.hk-switch') || {}).checked) : null; });
-    ok(src && src.length === 4 && src.every(x => /:true$/.test(x)) && /^Aufgaben/.test(src[1]), 'Assistentin: Gruppe „Was … lesen darf“ mit vier Schaltern (Seiten, Aufgaben, Termine, Chat)', src);
+    ok(src && src.length === 4 && src.every(x => /:true$/.test(x)) && /^Aufgaben/.test(src[1]), 'Assistent: Gruppe „Was … lesen darf“ mit vier Schaltern (Seiten, Aufgaben, Termine, Chat)', src);
     calls.length = 0;
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Aufgaben' }).locator('.hk-switch').click();
-    ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.sources && c.body.sources.tasks === false && Object.keys(c.body.sources).length === 1)), 'Assistentin: eine Quelle aus schickt nur sie (sources {tasks:false})', calls);
-    ok(await until(async () => (await api('GET', '/api/ai/prefs')).d.sources.tasks === false), 'Assistentin: Quelle ist gespeichert', (await api('GET', '/api/ai/prefs')).d.sources);
+    ok(await until(() => sent('PUT', '/api/ai/prefs').some(c => c.body.sources && c.body.sources.tasks === false && Object.keys(c.body.sources).length === 1)), 'Assistent: eine Quelle aus schickt nur sie (sources {tasks:false})', calls);
+    ok(await until(async () => (await api('GET', '/api/ai/prefs')).d.sources.tasks === false), 'Assistent: Quelle ist gespeichert', (await api('GET', '/api/ai/prefs')).d.sources);
     await p.locator('#hk-pane-saga .sg-set-row', { hasText: 'Aufgaben' }).locator('.hk-switch').click(); await p.waitForTimeout(400);
     const md = await p.evaluate(() => { const m = document.getElementById('sg-mydata'); return m && { grp: m.classList.contains('sp-group'), h: m.querySelector('h4').textContent, card: !!m.querySelector('.sp-card'), btns: [...m.querySelectorAll('.btn')].map(b => b.textContent), destr: !!m.querySelector('.sp-card-f .btn-destr'), adm: (m.querySelector('.sp-card .sg-admin summary') || {}).textContent }; });
     ok(md && md.grp && md.h === 'Meine Daten' && md.card && md.destr && md.adm === 'Was mein Admin sehen kann'
-      && ['Einwilligung widerrufen', 'Verlauf und Aufträge exportieren (JSON)', 'Alles löschen'].every(x => md.btns.indexOf(x) >= 0), 'Assistentin: „Meine Daten“ als Gruppe mit Karte: Export, Widerrufen, Alles löschen (Fußzeile), „Was mein Admin sehen kann“', md);
+      && ['Einwilligung widerrufen', 'Verlauf und Aufträge exportieren (JSON)', 'Alles löschen'].every(x => md.btns.indexOf(x) >= 0), 'Assistent: „Meine Daten“ als Gruppe mit Karte: Export, Widerrufen, Alles löschen (Fußzeile), „Was mein Admin sehen kann“', md);
     await p.click('#sg-mydata .btn-destr'); await until(() => p.$('.hk-ask'), 3000);
-    ok(/Alles löschen\?/.test(await text('.hk-ask-t')), 'Assistentin: „Alles löschen“ fragt nach');
+    ok(/Alles löschen\?/.test(await text('.hk-ask-t')), 'Assistent: „Alles löschen“ fragt nach');
     await p.locator('.hk-ask .btn', { hasText: 'Abbrechen' }).click(); await p.waitForTimeout(300);
-    ok(sent('DELETE', /\/api\/ai\//).length === 0, 'Assistentin: Abbrechen löscht nichts');
-    ok((await noInline('saga')).length === 0, 'Assistentin: keine Inline-Styles', await noInline('saga'));
+    ok(sent('DELETE', /\/api\/ai\//).length === 0, 'Assistent: Abbrechen löscht nichts');
+    ok((await noInline('saga')).length === 0, 'Assistent: keine Inline-Styles', await noInline('saga'));
 
   });
   // ============================================================================================ Gedaechtnis
@@ -136,8 +139,8 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     ok(await until(() => sent('PUT', '/api/account/pages').some(c => c.body.random_cover === !rc)) && (await api('GET', '/api/account/pages')).d.random_cover === !rc, 'Seiten: Klick auf den Namen schaltet und speichert sofort (PUT /api/account/pages)');
     await until(async () => !(await p.isDisabled('#hk-random-cover'))); await p.click('#hk-random-cover'); await p.waitForTimeout(400);
     ok(/Gespeichert/.test(await text('#hk-pane-pages .hk-status')), 'Seiten: Meldung „Gespeichert“ in der Karte');
-    const ed = await p.evaluate(() => { const r = document.querySelector('#hk-pane-pages .hk-pg-editor'); return r ? r.textContent : null; });
-    ok(ed && (/festgelegt vom Admin/.test(ed) || /Tiptap/.test(ed)), 'Seiten: Zeile zum Seiten-Editor (Schalter oder „festgelegt vom Admin“)', ed);
+    const ed = await p.evaluate(() => { const r = document.querySelector('#hk-pane-pages .hk-pg-editor'); return r ? { n: (r.querySelector('.sp-row-n') || {}).textContent, d: (r.querySelector('.sp-row-d') || {}).textContent || '', sw: !!r.querySelector('#hk-editor-tiptap') } : null; });
+    ok(ed && (ed.sw ? /Tiptap/.test(ed.n) : ed.n === 'Seiten-Editor' && /^Standard \(Tiptap\) – festgelegt vom Admin\.$|^Klassisch \(Editor\.js\) – festgelegt vom Admin\.$/.test(ed.d)), 'Seiten: Seiten-Editor als Zeile mit Titel und Beschreibung (Schalter oder „… – festgelegt vom Admin.“)', ed);
     ok((await noInline('pages')).length === 0, 'Seiten: keine Inline-Styles', await noInline('pages'));
 
   });
@@ -220,7 +223,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
     ok(await until(() => sent('PUT', '/api/contacts/settings').some(c => c.body.cc === '43')) && await until(async () => /Gespeichert: \+43/.test(await text('#hk-pane-contacts .kb-cc .hk-status'))), 'Kontakte: „Speichern“ schickt PUT {cc:"43"} und meldet „Gespeichert: +43“');
     ok((await api('GET', '/api/contacts/settings')).d.cc === '43' && await bar('contacts') === '', 'Kontakte: Vorwahl gespeichert, Balken weg');
     await p.fill('#hk-pane-contacts .kb-cc-in', '41'); calls.length = 0; await p.press('#hk-pane-contacts .kb-cc-in', 'Enter');
-    ok(await until(() => sent('PUT', '/api/contacts/settings').some(c => c.body.cc === '41')), 'Kontakte: Enter im Feld speichert wie bisher');
+    ok(await until(() => sent('PUT', '/api/contacts/settings').some(c => c.body.cc === '41')) && await until(async () => /Gespeichert: \+41/.test(await text('#hk-pane-contacts .kb-cc .hk-status'))), 'Kontakte: Enter im Feld speichert wie bisher');   // Antwort abwarten: sie setzt das Feld neu
     await p.fill('#hk-pane-contacts .kb-cc-in', '33'); await p.keyboard.press('Escape');
     ok(await until(() => p.$('.hk-ask'), 3000), 'Kontakte: Schließen mit ungespeicherter Vorwahl fragt zuerst');
     await p.click('.hk-ask .btn-destr'); await p.waitForTimeout(600);
@@ -234,6 +237,8 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   // ============================================================================================ Hilfe
   await area('Hilfe', async () => {
     await open('help'); await until(() => p.$('#hk-pane-help .hk-diag'), 6000);
+    const fs = await until(() => p.evaluate(() => { const r = document.querySelector('#hk-pane-help .hk-fs-row'); return r && { n: r.querySelector('.sp-row-n').textContent, d: (r.querySelector('.sp-row-d') || {}).textContent, b: !!r.querySelector('.hk-fs-open') }; }), 5000);
+    ok(fs && fs.n === 'Erste Schritte' && /Häkchen für den Anfang|von \d+ erledigt/.test(fs.d) && fs.b, 'Hilfe: „Erste Schritte“ als Zeile mit Titel, Beschreibung und Knopf', fs);
     const hp = await p.evaluate(() => { const d = document.querySelector('#hk-pane-help .hk-diag'); return d && { grp: d.classList.contains('sp-group'), h: (d.querySelector('h4') || {}).textContent, card: !!d.querySelector('.sp-card textarea.hk-diag-note'), btn: (d.querySelector('.sp-card-f .btn-primary') || {}).textContent, hint: (d.querySelector('.hk-hint') || {}).textContent }; });
     ok(hp && hp.grp && hp.h === 'Diagnose senden' && hp.card && hp.btn === 'Diagnose senden' && /keine Inhalte/.test(hp.hint), 'Hilfe: „Diagnose senden“ als Gruppe mit Karte (Notiz, Knopf in der Fußzeile)', hp);
     calls.length = 0; await p.fill('#hk-pane-help .hk-diag-note', 'Testnotiz'); await p.click('#hk-pane-help .hk-diag .btn-primary');
@@ -245,7 +250,7 @@ const XSS = '<img src=x onerror="window.__xss=1">';
   await area('offene Punkte aus Scheibe 2', async () => {
     // Suche: "QR" (Satz der Zeile "Neue App anmelden") und "Zugriff von aussen" (Abschnitt der Sammelseite Verbundene Dienste)
     await open('account');
-    for (const [q, want] of [['QR', /Neue App anmelden/], ['Zugriff von außen', /Zugriff von außen/], ['API-Tokens', /API-Tokens/]]) {
+    for (const [q, want] of [['QR', /Neue App anmelden/], ['Zugriff von außen', /Zugriff von außen/], ['API-Tokens', /API-Tokens/], ['Assistentin', /^Assistent$/], ['Saga', /^Assistent$/]]) {
       await p.focus('#hk-tab-account'); await p.keyboard.press('/'); await p.keyboard.type(q); await p.waitForTimeout(400);
       const hits = await p.evaluate(() => [...document.querySelectorAll('#sp-hits .sp-hit-t')].map(x => x.textContent));
       ok(hits.some(h => want.test(h)), 'Suche: „' + q + '“ findet ' + want.source, hits);

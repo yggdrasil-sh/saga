@@ -1685,8 +1685,8 @@ es un chat**: no aparece en la lista de chats y no está cifrada de extremo a ex
   aparece. Saga la calcula **sin IA** a partir de tus tareas, citas y encargos: nada va a un modelo de lenguaje (ⓘ).
   **✕** (en las apps también deslizando) la oculta hasta mañana a las 5:00 en todos tus dispositivos; tras el tercer ✕
   en dos semanas Saga pregunta una vez si quieres ocultarla del todo. Activar/desactivar: **⋯** en la línea o **Ajustes
-  › Saga**. «1 encargo te espera ›» sigue visible aunque la línea esté desactivada.
-- **Ajustes › Saga › Mis datos:** retirar el consentimiento (Marin ya no hace encargos – los que estén en curso se
+  › Asistente**. «1 encargo te espera ›» sigue visible aunque la línea esté desactivada.
+- **Ajustes › Asistente › Mis datos:** retirar el consentimiento (Marin ya no hace encargos – los que estén en curso se
   pausan –, no trae ideas y la conversación en Saga queda desactivada; las preguntas en otros sitios, como «Pregunta a
   tus páginas», siguen yendo a la IA, solo cuando las haces tú, con el mismo aviso «Lo que preguntas aquí lo lee la IA
   en …»),

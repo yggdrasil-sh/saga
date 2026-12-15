@@ -3,7 +3,7 @@
 //   "Wartet auf dich"); 404/403/enabled false -> nichts; unbekanntes Ziel -> Teil kein Knopf.
 // - Echter Server (Konto kdw-an): unter der Lagezeile, keine KI-Marke, ohne aria-live, nie Fokus; Tipp oeffnet nur (hakt nichts
 //   ab); XSS im Titel bleibt Text; ✕ -> Pille gleicher Hoehe, auch nach Neuladen und in einem zweiten Kontext; "Wieder an";
-//   3x ✕ -> genau einmal die Frage; ⋯ "Warum sehe ich das?" / "Tageszeile ausblenden"; Einstellungen › Saga Schalter.
+//   3x ✕ -> genau einmal die Frage; ⋯ "Warum sehe ich das?" / "Tageszeile ausblenden"; Einstellungen › Assistent Schalter.
 // - Sie-Konto (kdw-sie): "… warten auf Sie"; Konto ohne ai (kdw-aus): kein Element, Lagezeile unveraendert.
 // - Ruhiger Tag (Vektor): kein Element; Layout-Shift < 0,05 (nur Chromium); Live ai.today.changed entprellt (400 ms) und aus
 //   einem zweiten Tab (sobald der Server es sendet - sonst OFFEN); 390 px, 200 % Zoom, hell/dunkel (Kontrast), Thai >= 1,6.
@@ -273,11 +273,11 @@ async function breite(br, cfg, pre) {
     await p.click('.menu:not([hidden]) .menu-item >> text=Tageszeile ausblenden'); await until(async () => !(await read(p)).kurz, 4000);
     r = await read(p);
     ok('"Tageszeile ausblenden" -> Zeile weg, keine Pille, "Wartet" bleibt', !r.kurz && !r.pill && !r.ask && !!r.waiting, r);
-    // Einstellungen › Saga: Schalter aus -> an
+    // Einstellungen › Assistent: Schalter aus -> an
     await p.evaluate(() => window.HKSettings.open('saga'));
     const sw = await until(() => p.$('#hk-saga-today'), 6000);
     const swSt = sw ? await p.evaluate(() => { const i = document.getElementById('hk-saga-today'); return { on: i.checked, lab: i.closest('label').textContent, hint: (document.getElementById('hk-saga-today-h') || {}).textContent }; }) : null;
-    ok('Einstellungen › Saga: Schalter "Tageszeile auf „Heute“" (aus), Hinweis = info', !!swSt && !swSt.on && /Tageszeile auf „Heute“/.test(swSt.lab) && /Ohne KI berechnet/.test(swSt.hint || ''), swSt);
+    ok('Einstellungen › Assistent: Schalter "Tageszeile auf „Heute“" (aus), Hinweis = info', !!swSt && !swSt.on && /Tageszeile auf „Heute“/.test(swSt.lab) && /Ohne KI berechnet/.test(swSt.hint || ''), swSt);
     if (sw) { await sw.click(); await p.waitForTimeout(900); }
     await p.evaluate(() => window.HKSettings.close()); await p.waitForTimeout(300);
     r = await read(p);

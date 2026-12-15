@@ -364,7 +364,7 @@
 .sp-card ul.ub-runs-l li{display:flex;gap:.5rem;align-items:center;color:var(--muted);font-size:var(--fs-sm)}
 .sp-card .ub-run-d{max-width:26ch;overflow-wrap:anywhere}
 
-/* --- 3681 (Scheibe 3): Assistentin, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte, Hilfe ------------------------- */
+/* --- 3681 (Scheibe 3): Assistent, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte, Hilfe ------------------------- */
 .sg-set-day .sp-card:not(:has(.sp-row)){display:none}                 /* weder Tageszeile noch Diktat: keine leere Karte */
 .sp-page .hk-set-saga>.sg-set-prefs>.sp-group:first-child,.sp-page .hk-set-saga>.sg-set-body>.sp-group:first-child{margin-top:1.1rem}
 .sp-card .sg-set-consent .sg-set-state{display:block}

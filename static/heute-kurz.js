@@ -214,7 +214,7 @@
     });
     setInterval(function () { if (lastDay !== localDay()) { lastDay = localDay(); load(); } }, 60000);   // Tageswechsel
     var rw = 0; window.addEventListener('resize', function () { clearTimeout(rw); rw = setTimeout(keepH, 300); });
-    window.HKKurz = { reload: load, show: set };              // Einstellungen › Saga: Schalter zeigt die Antwort sofort
+    window.HKKurz = { reload: load, show: set };              // Einstellungen › Assistent: Schalter zeigt die Antwort sofort
   }
   if (window.T && window.HK) start();
   else document.addEventListener('DOMContentLoaded', start);

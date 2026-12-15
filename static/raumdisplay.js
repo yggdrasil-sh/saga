@@ -558,7 +558,7 @@
         var g = el('div', 'hk-rd-note hk-rd-warn'); g.appendChild(el('p', null, d.grund_hinweis));
         g.appendChild(el('p', 'hk-hint', T('Der Schalter wird trotzdem gespeichert und wirkt, sobald das nicht mehr im Weg steht.')));
         if (d.grund_einstellung === 'ai_dictation') {
-          var gb = btn(T('Einstellungen › Saga öffnen')); g.appendChild(gb);
+          var gb = btn(T('Einstellungen › Assistent öffnen')); g.appendChild(gb);
           gb.addEventListener('click', function () {      // baut die Einstellungen neu auf (dieser Bereich geht zu), dann zum Schalter
             if (!window.HKSettings) return;
             window.HKSettings.open('saga');

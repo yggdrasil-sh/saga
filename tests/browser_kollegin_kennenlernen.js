@@ -6,9 +6,9 @@
 // - Ort "Saga": vor der Einwilligung nur die Karte (keine Eingabe), Leiste B6 oben; "Ja, mit Ideen" -> Eingabe + Beispiele,
 //   Karte nie wieder (auch nicht auf Heute); Frage -> Antwort mit "Marin · KI" + Bild/KI-Marke.
 // - Erste Schritte (2031): mit KI zusaetzlich "Marin kennenlernen", ohne KI vollstaendig ohne KI-Zeile.
-// - Einstellungen › Saga › Meine Daten: Widerruf (haelt den laufenden Auftrag an: wartet_dich 'einwilligung'), Export JSON
+// - Einstellungen › Assistent › Meine Daten: Widerruf (haelt den laufenden Auftrag an: wartet_dich 'einwilligung'), Export JSON
 //   und Markdown, Alles loeschen mit Bestaetigung, "Was mein Admin sehen kann".
-// - KI aus (Konto ohne Gruppe): kein Eintrag, keine Karte, keine Einstellungen › Saga, /saga -> /dashboard.
+// - KI aus (Konto ohne Gruppe): kein Eintrag, keine Karte, keine Einstellungen › Assistent, /saga -> /dashboard.
 // Richtet sich selbst ein: tests/kollegin_einwilligung.py --browser-setup/--browser-teardown, Fake-Modell tests/fakeai.py.
 // Env: SAGA_BASE, BASE_URL (Saga-Domain), HK_FAKEAI_PORT (Standard 8925), PY (python), SHOTS=/ordner (Bilder hell/dunkel,
 // Desktop/schmal), NUR_BILDER=1 (nur Bilder vom Stand ohne K-I: Heute/Chats/Einstellungen - fuer "vorher").
@@ -245,7 +245,7 @@ async function vorher(br, cfg) {          // Stand ohne K-I: dieselben Ansichten
       await L.ctx.close();
     }
 
-    // ================= Einstellungen › Saga › Meine Daten =================
+    // ================= Einstellungen › Assistent › Meine Daten =================
     await p.evaluate(() => window.HKSettings.open('saga'));
     await until(() => p.evaluate(() => !!document.getElementById('sg-mydata')), 6000);
     const md = await p.evaluate(() => {
@@ -253,7 +253,7 @@ async function vorher(br, cfg) {          // Stand ohne K-I: dieselben Ansichten
       return { nav: !!document.getElementById('hk-tab-saga'), btns: [].map.call(b.querySelectorAll('.btn'), x => x.textContent),
         admin: (b.querySelector('.sg-admin summary') || {}).textContent, pane: !document.getElementById('hk-pane-saga').hidden };
     });
-    ok('Einstellungen › Saga › Meine Daten: Widerrufen, Export, Alles löschen, „Was mein Admin sehen kann“',
+    ok('Einstellungen › Assistent › Meine Daten: Widerrufen, Export, Alles löschen, „Was mein Admin sehen kann“',
       md.nav && md.pane && md.btns.indexOf('Einwilligung widerrufen') >= 0 && md.btns.indexOf('Verlauf und Aufträge exportieren (JSON)') >= 0
       && md.btns.indexOf('Alles löschen') >= 0 && md.admin === 'Was mein Admin sehen kann', md);
     await p.click('#sg-mydata .sg-admin summary');
@@ -323,7 +323,7 @@ async function vorher(br, cfg) {          // Stand ohne K-I: dieselben Ansichten
     await p.evaluate(() => window.HKSettings.open('account')); await p.waitForTimeout(600);
     const offSet = await p.evaluate(() => { const b = document.getElementById('hk-tab-saga'); return !!b && b.getClientRects().length > 0; });
     const offTab = await p.evaluate(() => !!document.querySelector('#mob-tabs [data-act="saga"]'));
-    ok('KI aus: kein Eintrag „Saga“, kein Tab „Saga“, keine Karte, keine Einstellungen › Saga', !off.nav && !offTab && !off.slot && !off.card && !offSet, { off, offSet, offTab });
+    ok('KI aus: kein Eintrag „Saga“, kein Tab „Saga“, keine Karte, keine Einstellungen › Assistent', !off.nav && !offTab && !off.slot && !off.card && !offSet, { off, offSet, offTab });
     await p.keyboard.press('Escape');
     for (const th of ['dark', 'light']) for (const [vn, vp] of VIEWS) {
       const L = await login(br, cfg.off, cfg.pw, { viewport: vp, theme: th });

@@ -1,6 +1,6 @@
 /* Ort "Saga" (2.6, Bugs-DB 2269 K-I, Konzept K10/K11/K19, M1/M3/M4/M7): Kennenlernen-Karte (auf "Heute" einmal ueber
    "Weitermachen", im Ort "Saga" solange keine Einwilligung), das Gespraech mit der KI (/saga, eigene Tabelle, kein
-   E2E-Chat) und Einstellungen > Saga > "Meine Daten". Alle Texte zum Anbieter/Host kommen fertig vom Server
+   E2E-Chat) und Einstellungen > Assistent > "Meine Daten". Alle Texte zum Anbieter/Host kommen fertig vom Server
    (/api/ai/status: endpoint, consent, intro) - der Client baut nie selbst "im Heimnetz" oder "lokal".
    Einhaengepunkt fuer andere Bauteile (Plan-Karte/Rueckmeldung, Rolle kb): Container #sg-cards und
    HKSaga.mount(node) (haengt an den Verlauf an), Ereignisse auf document: "saga:status" {status}, "saga:turn" {turn},
@@ -711,7 +711,7 @@
               api('DELETE', '/api/ai/thread').then(function () { G.turns = []; renderFeed(); }).catch(function (e) { HK.toast(e.message); });
             });
         }, { ic: 'trash' }));
-        m.appendChild(HK.menuItem(T('Einstellungen › Saga'), openSettings, { ic: 'settings' }));
+        m.appendChild(HK.menuItem(T('Einstellungen › Assistent'), openSettings, { ic: 'settings' }));
       });
     });
   }
@@ -1118,7 +1118,7 @@
     tabsInit();
     $('sg-stop').addEventListener('click', function () { if (G.run) G.run.abort(); });
     moreMenu();
-    // 2515: "Verlauf an/aus" unter dem Gespraech folgt der Einstellung (Einstellungen › Saga auf derselben Seite)
+    // 2515: "Verlauf an/aus" unter dem Gespraech folgt der Einstellung (Einstellungen › Assistent auf derselben Seite)
     document.addEventListener('saga:prefs', function () {
       if (!consentOk() || $('sg-ask').hidden) return;
       api('GET', '/api/ai/thread').then(keepLine).catch(function () { /* naechstes Laden */ });
@@ -1126,7 +1126,7 @@
     S.load().then(page).catch(function (e) { HK.toast(e.message); }).then(shareFromUrl);
   }
 
-  // --- Einstellungen > Saga (+ "Meine Daten", M7) -------------------------------------------------------------------
+  // --- Einstellungen > Assistent (+ "Meine Daten", M7) -------------------------------------------------------------------
   // Der Abschnitt entsteht sofort (die Navigation der Einstellungen zaehlt die Bereiche beim Oeffnen), gefuellt wird er,
   // sobald /api/ai/prefs da ist. Ohne Faehigkeit ai (kein Eintrag "Saga" in der Seitenleiste) gibt es ihn nicht.
   // 3681 (Scheibe 3): Zeilen der Bausteine (HK.sp.row) - links Name und ein Satz, rechts der Schalter; die ganze Zeile ist das Etikett
@@ -1246,7 +1246,7 @@
   S.settingsSection = function (body) {
     if (!sideOn && !onPage) return;
     var sec = body.querySelector('.hk-set-saga');
-    if (!sec) { sec = el('section', 'hk-set hk-set-saga'); sec.appendChild(el('h3', null, T('Saga'))); body.appendChild(sec); }
+    if (!sec) { sec = el('section', 'hk-set hk-set-saga'); sec.appendChild(el('h3', null, T('Assistent'))); body.appendChild(sec); }
     var b = el('div', 'sg-set-body'); b.appendChild(el('p', 'hk-hint', T('Lädt …'))); sec.appendChild(b);
     loadSettings(sec);
   };

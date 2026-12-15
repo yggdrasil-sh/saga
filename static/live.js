@@ -616,7 +616,7 @@
     if (f === t) return false;
     return f < t ? (f <= m && m < t) : (m >= f || m < t);
   }
-  // 2270: "Inhalt in Mitteilungen" und "Gerade nicht" (GET /api/ai/prefs, 5 min gemerkt; Einstellungen › Saga setzt neu)
+  // 2270: "Inhalt in Mitteilungen" und "Gerade nicht" (GET /api/ai/prefs, 5 min gemerkt; Einstellungen › Assistent setzt neu)
   var AP = { at: 0, p: null };
   function aiPrefs() {
     if (AP.p && Date.now() - AP.at < 300000) return AP.p;

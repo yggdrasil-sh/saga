@@ -20,6 +20,11 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Einstellungen: Der Bereich „Saga“/„Assistentin“ heißt jetzt „Assistent“ (3681).** Navigation, Überschrift, Suche
+  (findet auch „Assistentin“ und „Saga“) und alle Verweise („Einstellungen › Assistent“ im ⋯-Menü des Gesprächs, am
+  Raumdisplay, im Widerruf-Hinweis, beim Admin, in Anleitung, API-Doku und Handbuch) in allen fünf Sprachen. Der Name der
+  KI-Persona und die Gruppe „Saga“ links bleiben. Seiten: „Seiten-Editor“ und Hilfe: „Erste Schritte“ als Zeilen mit
+  Titel und Beschreibung.
 - **Einstellungen: Assistentin, Gedächtnis, Seiten, Kalender, Lesezeichen, Kontakte und Hilfe im neuen Muster (3681,
   Scheibe 3).** Karten mit Zeilen und Schaltern statt Haken und loser Formulare; Schalter und Auswahlen speichern wie bisher
   sofort. Assistentin: Einwilligung als Zeile mit Etikett („Erteilt“, „Widerrufen“ …), „Was … lesen darf“ als Schalter,

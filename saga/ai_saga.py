@@ -5,7 +5,7 @@ Einwilligung (K19, Apple 5.1.2(i), Art. 7 DSGVO) - je Person in ai_consent (Prot
   grant    Kennenlernen-Karte "Ja, mit Ideen" / "Ja, ohne Ideen": Zeitpunkt, Fassung des Textes (CONSENT_V), Host und Art
            des Endpunkts, die die Karte nannte (Nachweis, was die Person gelesen hat)
   later    "Jetzt nicht": keine Einwilligung; "Heute" zeigt die Karte nicht mehr, jeder Einstieg in den Ort "Saga" schon
-  withdraw Einstellungen > Saga > Meine Daten: Widerruf -> jobs.pause_all(uid, "einwilligung") (RT-36), Ideen aus
+  withdraw Einstellungen > Assistent > Meine Daten: Widerruf -> jobs.pause_all(uid, "einwilligung") (RT-36), Ideen aus
   Zustand (consent): none | later | granted | withdrawn | stale. stale = erteilt, aber fuer einen ANDEREN Host: hat der
   Admin den Endpunkt gewechselt, gilt die alte Einwilligung nicht mehr (die Daten gingen sonst an jemand anderen) - die
   Karte erscheint wieder, laufende Auftraege halten beim naechsten Schritt an (jobs._precheck -> consent_ok). Ebenso
@@ -405,7 +405,7 @@ def intro(uid, conn=None, cfg=None):
                                    host=host), name=name, host=host),
                form("intro.what", t("Was genau rausgeht: deine Frage, die letzten Sätze dieses Gesprächs und Ausschnitte aus Seiten, Aufgaben und Terminen, die zur Frage passen – nur, was du selbst sehen darfst, und nur aus Quellen, die du eingeschaltet hast. Chats und Seiten von anderen Servern liest sie nicht.")),  # noqa: E501
                form("intro.home", _net_line(h)) if h and h["net"] == "home" else _net_line(h)]
-    details.append(form("intro.withdraw", t("Widerrufen kannst du jederzeit unter Einstellungen › Saga › Meine Daten. Dann erledigt {name} keine Aufträge mehr, bringt keine Ideen, und das Gespräch hier ist aus. Fragen an anderen Stellen, etwa „Frag deine Seiten“, gehen weiter an die KI – aber nur, wenn du sie stellst.", name=name), name=name))  # noqa: E501
+    details.append(form("intro.withdraw", t("Widerrufen kannst du jederzeit unter Einstellungen › Assistent › Meine Daten. Dann erledigt {name} keine Aufträge mehr, bringt keine Ideen, und das Gespräch hier ist aus. Fragen an anderen Stellen, etwa „Frag deine Seiten“, gehen weiter an die KI – aber nur, wenn du sie stellst.", name=name), name=name))  # noqa: E501
     out = {"version": CONSENT_V, "host": host, "lines": lines, "details": details, "ideas_allowed": ideas_cap,
            "question": form("intro.question", t("Soll ich dir ab und zu Ideen zeigen – nur auf „Heute“, nie als Mitteilung?")) if ideas_cap else None,
            "bar": form("intro.bar", t("Was du hier schreibst, liest die KI auf {where}", where=where), where=where)}

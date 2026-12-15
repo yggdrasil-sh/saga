@@ -233,7 +233,7 @@ Die Bereiche bei ①:
 - **Konto** – **Profil** (Profilbild, Name, öffentlicher Name), **Darstellung & Sprache** (Sprache, Hell oder
   Dunkel), **Sicherheit** (Passwort, Passkeys, Authenticator-App) und **Mitteilungen** (was dich wann
   benachrichtigt, siehe [B14](14-benachrichtigungen.md))
-- **Saga** – **Assistentin** (wie der KI-Assistent mit dir spricht, siehe [B15](15-ki-assistent.md)) und
+- **Saga** – **Assistent** (wie der KI-Assistent mit dir spricht, siehe [B15](15-ki-assistent.md)) und
   **Gedächtnis**
 - **Arbeitsbereich** – **Seiten** (Einstellungen zum Seiten-Editor), **Kalender**, **Lesezeichen** und
   **Kontakte** (siehe [B16](16-verbindungen.md), [B03 Lesezeichen](03-lesezeichen.md) und [B20](20-kontakte.md))

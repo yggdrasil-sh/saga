@@ -1,7 +1,7 @@
 """Einrichtung fuer tests/browser_einstellungen_arbeit.js und tests/browser_einstellungen_arbeit_bilder.js (3681, UI-Rework 2/5,
-Scheibe 3: Assistentin, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte, Hilfe).
+Scheibe 3: Assistent, Gedaechtnis, Seiten, Kalender, Lesezeichen, Kontakte, Hilfe).
 
-  --setup     KI an (kein Modell noetig - die Einstellungen rufen keins), Konto eaw-web mit Einwilligung (Bereich "Assistentin"
+  --setup     KI an (kein Modell noetig - die Einstellungen rufen keins), Konto eaw-web mit Einwilligung (Bereich "Assistent"
               vollstaendig: Einwilligung, Ideen, Verlauf, Quellen, Meine Daten), Radicale des Laufs freigegeben (127.0.0.1:5232)
               mit zwei Kalendern "Familie" und "Arbeit" -> JSON auf stdout.
   --teardown  Konto weg, KI-Einstellung und freigegebene Hosts zurueck.

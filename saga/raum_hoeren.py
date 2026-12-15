@@ -20,7 +20,7 @@ Netz auch die Eintraege der freigegebenen Listen dieses Displays (saga.raum_woer
 Zusaetzlich zur Freigabe fuer Displays (Admin-Schalter "raum" samt Gruppen, geprueft bei jeder Anfrage in
 raum.raum_device) und dem Schalter des Besitzers je Display gelten fuer den Besitzer (Ticket 2990, Entscheidung 01.12.):
   - Faehigkeit "ai" (caps.can: KI-Gruppe des Admins) - ohne sie 403 raum_hoeren_keine_ki, verfuegbar false;
-  - ai_prefs.dictation = "device" ("Diktat nur auf dem Geraet" in Einstellungen > Saga): dann geht keine Aufnahme an den
+  - ai_prefs.dictation = "device" ("Diktat nur auf dem Geraet" in Einstellungen > Assistent): dann geht keine Aufnahme an den
     Server, auch nicht ueber ein Display -> 403 raum_hoeren_nur_geraet, verfuegbar false.
 Beide Pruefungen laufen vor dem Lesen des Koerpers UND direkt vor dem Senden (Haken pruefe in ai_stt.durchreichen): Wird
 waehrend des Hochladens die Gruppe entzogen oder "nur auf dem Geraet" eingeschaltet, geht nichts an den Dienst. GET
@@ -112,12 +112,12 @@ def grund_text(g):
     if g == CODE_KEINE_KI:
         return t("Dein Konto darf den KI-Assistenten nicht nutzen (KI-Gruppe des Admins) – damit geht auch die Spracherkennung über Saga für Raumdisplays nicht. Bitte den Admin fragen.")
     if g == CODE_NUR_GERAET:
-        return t("„Diktat nur auf dem Gerät“ ist in deinen Einstellungen (Saga) eingeschaltet – dann geht keine Aufnahme an den Server, auch nicht von einem Raumdisplay. Schalte es dort aus, wenn die Spracherkennung über Saga laufen soll.")
+        return t("„Diktat nur auf dem Gerät“ ist in deinen Einstellungen (Assistent) eingeschaltet – dann geht keine Aufnahme an den Server, auch nicht von einem Raumdisplay. Schalte es dort aus, wenn die Spracherkennung über Saga laufen soll.")
     return ""
 
 
 def grund_einstellung(g):
-    """Wo der Besitzer es aendern kann: "ai_dictation" = Einstellungen > Saga > "Diktat nur auf dem Geraet"; None = beim Admin."""
+    """Wo der Besitzer es aendern kann: "ai_dictation" = Einstellungen > Assistent > "Diktat nur auf dem Geraet"; None = beim Admin."""
     return "ai_dictation" if g == CODE_NUR_GERAET else None
 
 

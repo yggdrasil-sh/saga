@@ -20,7 +20,7 @@
  "intro.e2e": {"sie": "Sin cifrado de extremo a extremo: lo que usted escribe a {name} lo lee en texto claro la IA en {host}."},
  "intro.what": {"sie": "Qué se envía exactamente: su pregunta, las últimas frases de esta conversación y fragmentos de páginas, tareas y citas que encajan con la pregunta – solo lo que usted puede ver y solo de las fuentes que ha activado. No lee chats ni páginas de otros servidores."},
  "intro.home": {"sie": "La dirección está en su red doméstica."},
- "intro.withdraw": {"sie": "Puede retirarlo cuando quiera en Ajustes › Saga › Mis datos. Entonces {name} ya no hace encargos, no trae ideas y esta conversación queda desactivada. Las preguntas en otros sitios, como «Pregunta a tus páginas», siguen yendo a la IA, pero solo cuando las hace usted."},
+ "intro.withdraw": {"sie": "Puede retirarlo cuando quiera en Ajustes › Asistente › Mis datos. Entonces {name} ya no hace encargos, no trae ideas y esta conversación queda desactivada. Las preguntas en otros sitios, como «Pregunta a tus páginas», siguen yendo a la IA, pero solo cuando las hace usted."},
 
  "greet.morning": {"": "Buenos días, {person}.", "sie": "Buenos días, {person}."},
  "greet.day": "Hola, {person}.",

@@ -58,7 +58,7 @@ Außerdem siehst du auf „Heute“:
   nichts mehr kommt; an ruhigen Tagen bleibt die Zeile weg. Die Zeile rechnet Saga **ohne KI** aus deinen Aufgaben,
   Terminen und Aufträgen – nichts davon geht an ein Sprachmodell (ⓘ). **✕** (in den Apps auch Wischen) blendet sie bis
   morgen früh 5 Uhr auf allen Geräten aus („Ruhe bis morgen · Wieder an“); nach dem dritten ✕ in zwei Wochen fragt
-  Saga einmal, ob die Zeile ganz weg soll. Ein- und ausschalten: **⋯** an der Zeile oder **Einstellungen › Assistentin**.
+  Saga einmal, ob die Zeile ganz weg soll. Ein- und ausschalten: **⋯** an der Zeile oder **Einstellungen › Assistent**.
   Darunter steht „1 Auftrag wartet auf dich ›“, wenn Marin auf dein OK oder deine Antwort wartet – das bleibt auch,
   wenn die Zeile aus ist.
 - **Weitermachen** – die Seiten, die du zuletzt geöffnet hast. Ein Klick öffnet sie.

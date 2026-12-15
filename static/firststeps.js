@@ -59,19 +59,18 @@
     }).catch(function () { return null; });
   };
   // Einstellungen > Hilfe: "Erste Schritte öffnen" (legt die Seite neu an, wenn sie fehlt)
-  // 3681 (Scheibe 3): Gruppe "Erste Schritte" mit einer Zeile (Stand bzw. Satz, rechts der Knopf) - Bausteine HK.sp
+  // 3681 (Scheibe 3, Teil B-1): eine Zeile "Erste Schritte" mit Stand bzw. Satz als Beschreibung, rechts der Knopf - Bausteine HK.sp
   F.section = function (sec) {
     var box = el('div', 'hk-fs sp-group'); box.hidden = true; sec.appendChild(box);
     (F.st ? Promise.resolve(F.st) : api('GET', '/api/first-steps')).then(function (d) {
       F.st = d;
       if (!d || !d.enabled) return;
       box.hidden = false;
-      box.appendChild(el('h4', null, T('Erste Schritte')));
       var n = (d.items || []).filter(function (x) { return x.done; }).length, all = (d.items || []).length;
       var b = el('button', 'btn hk-fs-open', d.page ? T('Erste Schritte öffnen') : T('Erste Schritte anlegen')); b.type = 'button';
       var card = el('div', 'sp-card'); box.appendChild(card);
-      card.appendChild(HK.sp.row(d.page ? T('Deine Seite „Erste Schritte“: {n} von {all} erledigt.', { n: n, all: all })
-        : T('Eine Seite mit ein paar Häkchen für den Anfang – Saga hakt Erledigtes selbst ab.'), null, b));
+      card.appendChild(HK.sp.row(T('Erste Schritte'), d.page ? T('Deine Seite „Erste Schritte“: {n} von {all} erledigt.', { n: n, all: all })
+        : T('Eine Seite mit ein paar Häkchen für den Anfang – Saga hakt Erledigtes selbst ab.'), b, { cls: 'hk-fs-row' }));
       b.addEventListener('click', function () {
         b.disabled = true;
         answer(true).then(function (r) { var go = function () { if (r.page) open(r.page); }; if (window.HKSettings && HKSettings.closeThen) HKSettings.closeThen(go); else go(); })
