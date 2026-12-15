@@ -1066,5 +1066,19 @@ Stichwortsuche. Gespeichert: float16-Vektor und die Vorzeichen-Bits (1024 Dimens
 - **Migration 60** fügt nur die Spalte hinzu (`ADD COLUMN IF NOT EXISTS`, wiederholbar); bestehende Sitzungen bleiben
   unmarkiert. Rückweg: Backup `vor-schema-60` oder `ALTER TABLE mem_archiv_sitzung DROP COLUMN IF EXISTS
   sitzung_sensibel` und `schema_version` 60 entfernen (ältere Saga-Versionen starten sonst nicht: SchemaTooNew).
-- Bleibt offen: Wird ein Zeitraum gelöscht und die Sitzung dadurch leer, verschwindet die Sitzungszeile samt Marke; der
-  Client schickt die Marke bei jedem Upload eines „sensibel“-Chats wieder mit.
+- Löschen eines Zeitraums: Eine dadurch leere, **markierte** Sitzung bleibt als leere Zeile stehen (0 Paare/Stücke, in
+  `archiv_sitzungen` sichtbar) und trägt die Marke weiter; die Sperre des Zeitraums gilt wie sonst. Ein späterer Upload
+  (auch ohne Marke) legt neue Paare in dieser Sitzung ab, also weiter markiert. Unmarkierte leere Sitzungen werden wie
+  bisher entfernt. Ganz löschen (Grabstein) wie bisher mit `sitzungen`.
+- Vorauswahl: Bei `auto` lässt schon die Bit-Vorauswahl die Stücke markierter Sitzungen aus (Maske im Bit-Cache, neu
+  geladen nach jeder Änderung der Marke); verbindlich bleibt die SQL-Bedingung.
+- Client und alter Server: Steht ein „sensibel“-Chat an, prüft der Client vor dem ersten Upload des Laufs, ob der Server
+  die Marke kennt (`POST …/markieren` mit leerer Liste muss 400 geben; ein alter Server antwortet 405) – sonst bricht er
+  ab (Exit 1, nichts hochgeladen, kein Stand). Nennt eine Upload-Antwort zu einem „sensibel“-Chat nicht
+  `sitzung_sensibel: true`, bricht er ebenfalls ab, ohne den Stand dieses Chats zu speichern.
+- Zähler je Chat (`--liste`) bzw. als Summe (`--trocken`): `ohne_text` (Nachrichten, aus denen nichts ins Archiv kommt,
+  z. B. nur Gedankengang oder Text an einer unbekannten Stelle) und `sender_unbekannt` (z. B. `system`; nicht im Archiv).
+- Bekannte Grenzen: Fehlt `created_at` einer Nutzer-Nachricht, nimmt der Client die Zeit des vorigen Paars (bzw. des
+  Chats) plus einen kleinen Versatz aus der Nachrichten-uuid (stabil über Exporte, unterscheidet sonst gleiche Anfänge);
+  ohne uuid zählt die Position. Wird eine Nachricht in claude.ai bearbeitet, gilt künftig der neue Zweig; schon
+  hochgeladene Paare des alten Zweigs bleiben im Archiv (löschen mit `archiv_loeschen`).

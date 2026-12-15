@@ -1310,18 +1310,22 @@ class ClaudeAiExport:
         roh = g.get("chat_messages")
         if not isinstance(roh, list):
             raise ValueError("ohne chat_messages")
-        msgs = []
+        msgs, unbekannt = [], 0
         for i, m in enumerate(roh):
             if not isinstance(m, dict):
                 raise ValueError("Nachricht")
             rolle = {"human": "nutzer", "user": "nutzer", "assistant": "assistent"}.get(m.get("sender"))
-            if rolle is None:
+            if rolle is None:                     # system o. ae.: nicht im Archiv, aber gezaehlt
+                unbekannt += 1
                 continue
             par = m.get("parent_message_uuid")
             msgs.append({"i": i, "uuid": m.get("uuid") if isinstance(m.get("uuid"), str) else None,
                          "parent": par if isinstance(par, str) and par else None, "rolle": rolle,
                          "zeit": _zeit(m.get("created_at")), "teile": _cai_teile(m)})
         pfad, verzweigt = _pfad(msgs)
+        # Nachrichten, aus denen nichts ins Archiv kommt (kein Text, kein Werkzeug, kein Anhang - z. B. nur thinking oder Text
+        # an einer unbekannten Stelle): nur gezaehlt
+        ohne_text = sum(1 for m in pfad if not any(t["t"] in ("text", "werkzeug", "ergebnis", "anhang") for t in m["teile"]))
         proj = None
         pr = g.get("project")
         puid = g.get("project_uuid") or (pr.get("uuid") if isinstance(pr, dict) else None)
@@ -1332,7 +1336,7 @@ class ClaudeAiExport:
         titel = g.get("name") if isinstance(g.get("name"), str) else ""
         return {"uuid": g["uuid"].strip()[:200], "titel": titel, "projekt": proj if isinstance(proj, str) and proj.strip() else None,
                 "geaendert": str(g.get("updated_at") or ""), "erstellt": _zeit(g.get("created_at")),
-                "verzweigt": verzweigt, "nachrichten": pfad}
+                "verzweigt": verzweigt, "nachrichten": pfad, "ohne_text": ohne_text, "sender_unbekannt": unbekannt}
 
 
 ADAPTER = (ClaudeAiExport,)                 # Andockpunkt: weitere Formate (z. B. Browser-Plugin) hier anfuegen
@@ -1432,11 +1436,16 @@ def chat_paare(g):
     zaehler = [0]
     letzte = [g.get("erstellt") or 0.0]
 
-    def neu(zeit):
+    def neu(zeit, muid=None):
         nonlocal cur
-        z = zeit or letzte[0] or 0.0
-        letzte[0] = z
-        cur = {"nr": len(paare), "zeit": z, "bloecke": [], "_m": -1}
+        if not zeit:
+            # ohne created_at: Zeit des vorigen Paars (bzw. des Gespraechs) + ein kleiner Versatz aus der Nachrichten-uuid,
+            # damit zwei Paare mit gleichem Anfang nicht denselben paar_hash bekommen (stabil ueber Exporte)
+            import hashlib
+            v = int(hashlib.sha256(str(muid or len(paare)).encode()).hexdigest()[:8], 16) % 997 + 1
+            zeit = (letzte[0] or 0.0) + v / 1000.0
+        letzte[0] = zeit
+        cur = {"nr": len(paare), "zeit": zeit, "bloecke": [], "_m": -1}
         paare.append(cur)
 
     def add(art, text, name=None, ref=None):
@@ -1458,7 +1467,7 @@ def chat_paare(g):
 
     for mi, m in enumerate(g["nachrichten"]):
         if m["rolle"] == "nutzer":
-            neu(m["zeit"])
+            neu(m["zeit"], m.get("uuid"))
             texte = [t["text"].strip() for t in m["teile"] if t["t"] == "text" and t["text"].strip()]
             texte += [_anhang_text(t) for t in m["teile"] if t["t"] == "anhang"]
             texte += [_vermerk(t.get("typ")) for t in m["teile"] if t["t"] == "vermerk"]
@@ -1630,7 +1639,8 @@ def liste(quelle, ziel, auswahl_pfad=None):
                           "projekt": schwaerzen(g["projekt"])[0][:200] if g["projekt"] else None,
                           "nachrichten": len(g["nachrichten"]), "verzweigt": g["verzweigt"],
                           "zeichen": sum(len(b["text"]) for p in paare for b in p["bloecke"]),
-                          "geschwaerzt": meta["geschwaerzt"], "anfang": erst[:ANFANG],
+                          "geschwaerzt": meta["geschwaerzt"], "ohne_text": g.get("ohne_text", 0),
+                          "sender_unbekannt": g.get("sender_unbekannt", 0), "anfang": erst[:ANFANG],
                           "schon_entschieden": ausw.get(g["uuid"])})
         if g["uuid"] not in ausw:
             z["unentschieden"] += 1
@@ -1639,20 +1649,67 @@ def liste(quelle, ziel, auswahl_pfad=None):
     return z
 
 
-def claude_export(quelle, trocken=False, neu="fragen", auswahl_pfad=None, stand=None, sender=None):
+class ServerZuAlt(RuntimeError):
+    """Der Server kennt die Sitzungsmarke nicht (vor Migration 60): ein "sensibel"-Chat wuerde still ohne Marke abgelegt."""
+
+
+MELDUNG_ALT = ("Der Server kennt die Sitzungsmarke sitzung_sensibel noch nicht (Saga vor 2675 Stufe 1b). Nichts hochgeladen - "
+               "erst den Server aktualisieren.")
+
+
+def _verbindung(cfg):
+    """-> (sender(body) -> Antwort, probe() -> HTTP-Status der Faehigkeitsprobe) mit dem Zugang aus hooks.json."""
+    import ssl
+    import urllib.error
+    import urllib.request
+    import saga_hooks
+    url = os.environ.get("SAGA_URL") or cfg.get("url")
+    if not url:
+        raise LookupError("keine Adresse")
+    tok = saga_hooks.token(cfg, 5.0)
+
+    def sender(b):
+        return _post(url, tok, b)
+
+    def probe():
+        rq = urllib.request.Request(url.rstrip("/") + "/api/v1/memory/archiv/markieren", data=_bytes({"sitzungen": [], "sensibel": True}),
+                                    method="POST", headers={"Authorization": "Bearer " + tok, "Accept": "application/json",
+                                                            "Content-Type": "application/json", "User-Agent": CLIENT})
+        opener = urllib.request.build_opener(saga_hooks._NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+        try:
+            with opener.open(rq, timeout=30) as r:
+                return r.status
+        except urllib.error.HTTPError as ex:
+            return ex.code
+    return sender, probe
+
+
+def _probe_pruefen(probe):
+    """Faehigkeitsprobe: markieren mit leerer Liste -> der neue Server antwortet 400 (ungueltige Angabe). 405/404 = Endpunkt
+    fehlt (alter Server); alles andere ebenfalls Abbruch - lieber nichts hochladen als still ohne Marke."""
+    st = probe()
+    if st != 400:
+        raise ServerZuAlt(MELDUNG_ALT if st in (404, 405) else f"Faehigkeitsprobe unerwartet (HTTP {st}) - nichts hochgeladen.")
+
+
+def claude_export(quelle, trocken=False, neu="fragen", auswahl_pfad=None, stand=None, sender=None, probe=None):
     """Chats nach Auswahl hochladen (Kanal chat). -> Zahlen (bei trocken nur Zahlen, sonst dazu die uuids der
-    unentschiedenen). sender(body) -> Antwort (Tests); sonst POST an den Server."""
+    unentschiedenen). sender(body) -> Antwort, probe() -> HTTP-Status (Tests); sonst POST an den Server.
+    Erst wird geplant, dann gesendet: steht ein "sensibel"-Chat im Plan, prueft eine Faehigkeitsprobe VOR dem ersten Upload,
+    ob der Server die Marke kennt (sonst ServerZuAlt, nichts gesendet, kein Stand). Jede Antwort zu einem "sensibel"-Chat
+    muss sitzung_sensibel: true nennen, sonst ServerZuAlt (Stand dieses Chats bleibt ungeschrieben)."""
     if neu not in NEU_MODI:
         raise ValueError("--neu fragen|rein|sensibel")
     ausw = auswahl_laden(auswahl_pfad)
     stand = _stand_laden() if stand is None else stand
     z = {k: 0 for k in ("gespraeche", "kaputt", "rein", "sensibel", "weg", "unentschieden", "leer", "unveraendert", "gesendet",
                         "paare", "bloecke", "zeichen", "geschwaerzt", "uebersprungen", "ausgelassen", "gesperrt",
-                        "marke_bleibt", "weg_schon_hochgeladen")}
-    offen, neu_ent = [], {}
-    cfg = {}
+                        "marke_bleibt", "weg_schon_hochgeladen", "ohne_text", "sender_unbekannt")}
+    offen, neu_ent, plan = [], {}, []
     for g, (meta, paare) in _gespraeche(quelle, z):
         z["gespraeche"] += 1
+        z["ohne_text"] += g.get("ohne_text", 0)
+        z["sender_unbekannt"] += g.get("sender_unbekannt", 0)
         key = "chat:" + g["uuid"]
         alt = stand.get(key) if isinstance(stand.get(key), dict) else {}
         ent = ausw.get(g["uuid"])
@@ -1688,15 +1745,21 @@ def claude_export(quelle, trocken=False, neu="fragen", auswahl_pfad=None, stand=
         z["zeichen"] += sum(len(b["text"]) for p in senden for b in p["bloecke"])
         z["geschwaerzt"] += meta["geschwaerzt"]
         z["ausgelassen"] += meta["ausgelassen"]
-        if trocken:
-            continue
+        plan.append((g, ent, senden))
+    if not trocken and plan:
         if sender is None:
             try:
                 import saga_hooks
                 cfg = saga_hooks.load_config()
             except ImportError:
                 cfg = {}
-            sender = _sender(cfg)
+            sender, probe0 = _verbindung(cfg)
+            probe = probe or probe0
+        if any(ent == "sensibel" for _, ent, _ in plan):
+            if probe is None:
+                raise ServerZuAlt("Faehigkeitsprobe fehlt - nichts hochgeladen.")
+            _probe_pruefen(probe)
+    for g, ent, senden in plan if not trocken else ():
         body0 = {"kanal": CHAT_KANAL, "sitzung": g["uuid"], "client": CHAT_CLIENT}
         if g["projekt"]:
             body0["projekt"] = g["projekt"][:200]
@@ -1709,12 +1772,15 @@ def claude_export(quelle, trocken=False, neu="fragen", auswahl_pfad=None, stand=
             z["uebersprungen"] += len(weg)
             log("claude-export: ein Gespraech ganz abgelehnt")
             continue                                  # Stand bleibt: beim naechsten Lauf erneut
+        if ent == "sensibel" and not all(isinstance(a, dict) and a.get("sitzung_sensibel") is True for a in antworten):
+            log("claude-export: Server bestaetigt die Marke nicht - Abbruch")
+            raise ServerZuAlt(MELDUNG_ALT.replace("Nichts hochgeladen", "Abgebrochen, Stand dieses Chats nicht gespeichert"))
         z["uebersprungen"] += len(weg)
         z["gesendet"] += 1
         if any(isinstance(a, dict) and a.get("gesperrt") for a in antworten):
             z["gesperrt"] += 1
-        stand[key] = {"geaendert": g["geaendert"], "n": len(g["nachrichten"]), "kette": _kette(g, len(g["nachrichten"])),
-                      "marke": ent}
+        stand["chat:" + g["uuid"]] = {"geaendert": g["geaendert"], "n": len(g["nachrichten"]),
+                                      "kette": _kette(g, len(g["nachrichten"])), "marke": ent}
         _stand_speichern(stand)
         if g["uuid"] in neu_ent:
             ausw[g["uuid"]] = ent
@@ -1785,10 +1851,12 @@ def main(argv):
     if args[0] in ("claude-export", "auswahl"):
         try:
             return _chat_main(args, trocken)
-        except (OSError, ValueError, LookupError) as ex:
-            # nur der Typ und eine feste Meldung (keine Inhalte); ValueError-Texte stammen aus diesem Skript
-            print(json.dumps({"fehler": type(ex).__name__, "meldung": str(ex)[:200] if isinstance(ex, ValueError) else ""},
-                             ensure_ascii=False))
+        except (OSError, ValueError, LookupError, ServerZuAlt) as ex:
+            # nur der Typ und eine feste Meldung (keine Inhalte); ValueError-/ServerZuAlt-Texte stammen aus diesem Skript
+            print(json.dumps({"fehler": type(ex).__name__,
+                              "meldung": str(ex)[:300] if isinstance(ex, (ValueError, ServerZuAlt)) else ""}, ensure_ascii=False))
+            if isinstance(ex, ServerZuAlt):
+                print("FEHLER: " + str(ex), file=sys.stderr)
             return 1
     print(__doc__)
     return 2

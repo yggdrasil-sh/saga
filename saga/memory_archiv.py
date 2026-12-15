@@ -348,6 +348,7 @@ def ablegen(uid, b, tok=None, now=None):
     fertig = [(p, paar_hash(kanal, p["zeit"], p["bloecke"]), *stuecke(p["bloecke"], bekannte, kanal)) for p in paare]
     out = {"sitzung_id": None, "neu": 0, "aktualisiert": 0, "unveraendert": 0, "doppelt": 0, "gesperrt_paare": 0,
            "stuecke": 0, "geschwaerzt": 0}
+    neu_markiert = False
     with _db() as c, c:
         _sperren(c, uid)
         _an_pruefen(c, uid)
@@ -358,6 +359,7 @@ def ablegen(uid, b, tok=None, now=None):
                                             "AND sitzung=?", (uid, kanal, sid)).fetchone()
         if marke and not s_sens:          # in derselben Transaktion wie die Stuecke: nie ein Augenblick ohne Marke
             c.execute("UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE WHERE id=?", (sitz,))
+            neu_markiert = True
         out["sitzung_id"] = sitz
         out["sitzung_sensibel"] = bool(marke or s_sens)
         if geloescht is not None and not erneut:
@@ -417,6 +419,8 @@ def ablegen(uid, b, tok=None, now=None):
           f"{out['gesperrt_paare']} gesperrt), {out['geschwaerzt']} geschwaerzt", flush=True)
     if out["neu"] or out["aktualisiert"]:
         _nach_ablegen(uid)
+    elif neu_markiert:
+        _marke_geaendert(uid)
     return out
 
 
@@ -531,9 +535,11 @@ def loeschen(uid, b, tok=None, now=None):
                 else:
                     c.execute("INSERT INTO mem_archiv_sperre (uid, kanal, projekt, von, bis, angelegt) VALUES (?,?,?,?,?,?)",
                               (uid, kanal, projekt, v0, b0, now))
-                if sitz:                     # leer gewordene Sitzungen ganz entfernen (die Sperre haelt den Zeitraum frei)
-                    c.execute("DELETE FROM mem_archiv_sitzung WHERE uid=? AND id = ANY(?) AND stuecke=0 AND geloescht IS NULL",
-                              (uid, sitz))
+                if sitz:                     # leer gewordene Sitzungen ganz entfernen (die Sperre haelt den Zeitraum frei) -
+                    # ausser markierten (sitzung_sensibel): die leere Zeile traegt die Marke weiter, sonst legte der naechste
+                    # Upload (ohne Marke) eine unmarkierte Sitzung an und neue Paare kaemen bei recall auto
+                    c.execute("DELETE FROM mem_archiv_sitzung WHERE uid=? AND id = ANY(?) AND stuecke=0 AND geloescht IS NULL "
+                              "AND NOT sitzung_sensibel", (uid, sitz))
             res = {"sitzungen": len(sitz), "stuecke": len(rows), "trocken": trocken}
     if not trocken:
         print(f"archiv: Konto {_uh(uid)}: {res['stuecke']} Stuecke aus {res['sitzungen']} Sitzungen geloescht", flush=True)
@@ -564,7 +570,18 @@ def markieren(uid, b, tok=None, now=None):
         n = c.execute("UPDATE mem_archiv_sitzung SET sitzung_sensibel=(?<>0), geaendert=? WHERE uid=? AND id = ANY(?) "
                       "AND geloescht IS NULL AND sitzung_sensibel <> (?<>0)", (sens, now, uid, list(ids), sens)).rowcount
     print(f"archiv: Konto {_uh(uid)}: Marke sensibel={'ja' if sens else 'nein'} fuer {n} von {treffer} Sitzungen", flush=True)
+    if n:
+        _marke_geaendert(uid)
     return {"sitzungen": int(treffer), "geaendert": int(n or 0), "sensibel": sens}
+
+
+def _marke_geaendert(uid):
+    """Bit-Cache neu laden (Maske der markierten Stuecke fuer die Vorauswahl bei auto)."""
+    try:
+        from saga import memory_archiv_embed
+    except ImportError:
+        return
+    memory_archiv_embed.bump(uid)
 
 
 def _nach_loeschen(uid):
@@ -848,8 +865,9 @@ def bewerten(text, rel, rare, kws, bezug, now, mit_vek, w=None):
 def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None, bis=None, projekt=None, now=None, voll=False,
           mit_sensiblen=True):
     """Archiv-Treffer zur Frage -> Liste (docs/MEMORY.md 15.5). qv = eingebettete Frage (float32, Laenge 1) oder None.
-    mit_sensiblen=False (recall archiv "auto"): nie Stuecke aus Sitzungen mit sitzung_sensibel (schon in der SQL-Bedingung,
-    also auch nicht als Kandidat, der einen anderen verdraengt)."""
+    mit_sensiblen=False (recall archiv "auto"): nie Stuecke aus Sitzungen mit sitzung_sensibel - die Bit-Vorauswahl laesst sie
+    ueber die Maske im Bit-Cache aus (sie belegen keine Kandidatenplaetze), die SQL-Bedingung schliesst sie verbindlich aus
+    (auch bei einer gerade geaenderten Marke, bevor der Cache neu geladen ist)."""
     from saga import memory, memory_archiv_embed as E
     now = now or time.time()
     w = A_W
@@ -879,9 +897,9 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
         cand = set()
         hat_vek = False
         if qv is not None and model:
-            ids, mat = E.bits(c, uid, model)
+            ids, mat, sens = E.bits(c, uid, model, mit_maske=True)
             hat_vek = len(ids) > 0
-            cand.update(E.vorauswahl(ids, mat, qv, K_BIN))
+            cand.update(E.vorauswahl(ids, mat, qv, K_BIN, None if mit_sensiblen else sens))
         tq = " || ".join(["plainto_tsquery('simple', ?)"] * len(worte))
         if worte:
             rows = c.execute(f"SELECT id FROM mem_archiv WHERE {where} AND tsv @@ ({tq}) ORDER BY ts_rank_cd(tsv, ({tq}), 32) DESC, id DESC "

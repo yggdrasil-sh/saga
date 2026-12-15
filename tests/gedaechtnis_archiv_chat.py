@@ -11,7 +11,9 @@ rein haelt die Entscheidung fest, Stand je Chat (unveraendert -> nichts, gewachs
 Server: Migration 60, Marke beim Hochladen (klebrig: ohne/false setzt nicht zurueck), recall auto nie aus markierten
 Sitzungen, immer/Lesen mit sitzung_sensibel, Stueck-Feld sensibel unveraendert, archiv_sitzungen mit Marke, markieren
 (REST/MCP, Konten getrennt, roots 403, Eingaben 400, Log ohne Inhalte), archiv_loeschen unveraendert.
-Alles synthetisch (erfundene Chats, Test-Konten hk-test-a/-b).
+Nachbau Pruefer: Faehigkeitsprobe und Antwortpruefung gegen alten Server (lauter Abbruch, kein Stand), leere markierte
+Sitzung bleibt beim Zeitraum-Loeschen, Bit-Vorauswahl mit Maske, Zaehler ohne_text/sender_unbekannt, Ersatzzeit ohne
+created_at. Alles synthetisch (erfundene Chats, Test-Konten hk-test-a/-b).
 Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_chat.py"""
 import contextlib
 import importlib.util
@@ -157,7 +159,9 @@ def export():
         msg("s2", "assistant", 4060, "", [{"type": "tool_use", "name": "conversation_search", "input": {"query": "specht"}},
                                           {"type": "tool_result", "name": "conversation_search",
                                            "content": [{"type": "text", "text": "ZITAT-ANDERER-CHAT-NIE WEG-INHALT-NIE"}]},
-                                          {"type": "text", "text": "Zum specht-6060 gab es nur eine Notiz."}])]}
+                                          {"type": "text", "text": "Zum specht-6060 gab es nur eine Notiz."}]),
+        msg("s3", "system", 4070, "SYSTEM-NIE"),
+        msg("s4", "assistant", 4080, "", [{"type": "thinking", "thinking": "GEDANKE-NIE nur Gedanke"}])]}
     return [c1, c2, c3, c4, c5, c6, "kein-objekt"], [{"uuid": "proj-0001", "name": "Testprojekt Kranich",
                                                        "docs": [{"content": "PROJEKTDOKU-NIE"}]}]
 
@@ -181,7 +185,7 @@ def alles(paare):
 
 
 VERBOTEN = ("ANHANG-INHALT-NIE", GH, "AnhangPw-777", "GEDANKE-NIE", "ERINNERUNG-ECHO-NIE", "REMEMBER-ECHO-NIE",
-            "STIMME-INHALT-NIE", "ALTER-ZWEIG-NIE", NAS_PW, "ZITAT-ANDERER-CHAT-NIE", "PROJEKTDOKU-NIE")
+            "STIMME-INHALT-NIE", "ALTER-ZWEIG-NIE", NAS_PW, "ZITAT-ANDERER-CHAT-NIE", "PROJEKTDOKU-NIE", "SYSTEM-NIE")
 
 
 # --- Client ohne Server --------------------------------------------------------------------------------------------------
@@ -220,6 +224,11 @@ def p_client(cl, tmp):
     t6 = alles(gs[U6][1][1])
     ok("Chat-Suche (conversation_search) nur als Vermerk - Zitat eines weg-Chats kommt nicht hinein",
        "ZITAT-ANDERER" not in t6 and "WEG-INHALT" not in t6 and cl.ECHO_TEXT in t6, t6)
+    ng = {"uuid": "x", "titel": "", "projekt": None, "geaendert": "", "erstellt": 1796000000.0, "verzweigt": False, "nachrichten": [
+        {"rolle": "nutzer", "zeit": None, "uuid": f"q{i}", "teile": [{"t": "text", "text": "Gleicher Anfang"}]} for i in range(3)]}
+    z1 = [p["zeit"] for p in cl.chat_paare(ng)[1]]
+    ok("ohne created_at: Ersatzzeit verschieden je Nachricht (kein gleicher paar_hash), stabil", len(set(z1)) == 3
+       and z1 == [p["zeit"] for p in cl.chat_paare(ng)[1]] and all(1796000000 < t_ < 1796000010 for t_ in z1), z1)
     ok("Zeiten: 6, 3 und 0 Nachkommastellen, Z", cl._zeit("2026-01-02T03:04:05.123456Z") and cl._zeit("2026-01-02T03:04:05.1Z")
        and cl._zeit("2026-01-02T03:04:05.123456789+00:00") and cl._zeit("2026-01-02T03:04:05") and cl._zeit("Unsinn") is None
        and abs(gs[U2][1][1][0]["zeit"] - (NOW - 5 * 86400 + 1000)) < 2)
@@ -270,6 +279,8 @@ def p_liste(cl, tmp, z):
     ok("--liste: Felder je Chat", set(x) >= {"uuid", "titel", "datum", "projekt", "nachrichten", "zeichen", "geschwaerzt", "anfang",
                                               "schon_entschieden"} and x["projekt"] == "Testprojekt Kranich" and x["nachrichten"] == 4
        and x["geschwaerzt"] >= 1 and x["zeichen"] > 100 and x["datum"]["erste"] < x["datum"]["letzte"], x)
+    ok("--liste: Zaehler ohne_text / sender_unbekannt je Chat", e[U6]["ohne_text"] == 1 and e[U6]["sender_unbekannt"] == 1
+       and x["ohne_text"] == 0 and x["sender_unbekannt"] == 0, e[U6])
     ok("--liste: schon_entschieden rein/weg/None", x["schon_entschieden"] == "rein" and e[U3]["schon_entschieden"] == "weg"
        and e[U4]["schon_entschieden"] is None)
     ok("--liste: anfang (<= 300) beginnt mit der ersten Nutzer-Nachricht, nie Anhang-Inhalt/Passwort",
@@ -302,7 +313,8 @@ def p_cli(cl, tmp, z):
     except ValueError:
         d = {}
     ok("CLI --trocken: Zahlen (rein 1, sensibel 1, weg 1, unentschieden 2, kaputt 2)", p.returncode == 0 and d.get("rein") == 1
-       and d.get("sensibel") == 1 and d.get("weg") == 1 and d.get("unentschieden") == 2 and d.get("kaputt") == 2 and d.get("gesendet") == 0,
+       and d.get("sensibel") == 1 and d.get("weg") == 1 and d.get("unentschieden") == 2 and d.get("kaputt") == 2 and d.get("gesendet") == 0
+       and d.get("ohne_text") == 1 and d.get("sender_unbekannt") == 1,
        (p.returncode, p.stdout[:300], p.stderr[-300:]))
     out = p.stdout + p.stderr
     ok("CLI --trocken: keine Titel, uuids, Inhalte", all(isinstance(v, int) for v in d.values()) and not any(
@@ -324,12 +336,13 @@ def p_auswahl_logik(cl, tmp, z):
     cl.LOG = os.path.join(tmp, "log.txt")
     cl.AUSWAHL = os.path.join(tmp, "cfg2", "auswahl.json")
     cl.auswahl_setzen([(U1, "rein"), (U2, "sensibel"), (U3, "weg")])
-    gesendet = []
+    gesendet, marken = [], {}
 
-    def sender(b):
+    def sender(b):                      # wie der neue Server: Marke klebrig, Antwort nennt den Stand
         gesendet.append(json.loads(json.dumps(b)))
-        return {"neu": len(b["paare"])}
-    r = cl.claude_export(z, sender=sender)
+        marken[b["sitzung"]] = marken.get(b["sitzung"], False) or b.get("sitzung_sensibel") is True
+        return {"neu": len(b["paare"]), "sitzung_sensibel": marken[b["sitzung"]]}
+    r = cl.claude_export(z, sender=sender, probe=lambda: 400)
     sitz = {b["sitzung"] for b in gesendet}
     roh = json.dumps(gesendet, ensure_ascii=False)
     ok("nur rein/sensibel gesendet, nie weg oder unentschieden", sitz == {U1, U2} and r["gesendet"] == 2 and r["weg"] == 1
@@ -345,7 +358,7 @@ def p_auswahl_logik(cl, tmp, z):
     ok("Stand je Chat (uuid, updated_at, Marke)", st.get("chat:" + U1, {}).get("marke") == "rein" and st["chat:" + U2]["marke"] == "sensibel"
        and "chat:" + U3 not in st, list(st))
     gesendet.clear()
-    r = cl.claude_export(z, sender=sender)
+    r = cl.claude_export(z, sender=sender, probe=lambda: 400)
     ok("zweiter Lauf: unveraendert, nichts gesendet", not gesendet and r["unveraendert"] == 2, r)
     # gewachsener Chat: zwei neue Nachrichten an c1 -> nur das letzte und das neue Paar
     conv, proj = export()
@@ -357,25 +370,70 @@ def p_auswahl_logik(cl, tmp, z):
     os.makedirs(d2, exist_ok=True)
     _json_datei(d2, "conversations.json", conv)
     _json_datei(d2, "projects.json", proj)
-    r = cl.claude_export(d2, sender=sender)
+    r = cl.claude_export(d2, sender=sender, probe=lambda: 400)
     ok("gewachsener Chat: nur letztes + neues Paar gesendet", len(gesendet) == 1 and [p["nr"] for p in gesendet[0]["paare"]] == [1, 2]
        and r["unveraendert"] == 1, (r, [[p["nr"] for p in b["paare"]] for b in gesendet]))
     gesendet.clear()
-    r = cl.claude_export(d2, sender=sender, neu="rein")
+    r = cl.claude_export(d2, sender=sender, neu="rein", probe=lambda: 400)
     ok("--neu rein: die unentschiedenen gesendet und festgehalten, weg weiter nie", {b["sitzung"] for b in gesendet} == {U4, U6}
        and cl.auswahl_laden()[U4] == "rein" and r["weg"] == 1 and U3 not in {b["sitzung"] for b in gesendet}, r)
     # Marke aendern: rein -> sensibel schickt das letzte Paar mit Marke; sensibel -> rein zaehlt marke_bleibt
     gesendet.clear()
     cl.auswahl_setzen([(U1, "sensibel"), (U2, "rein")])
-    r = cl.claude_export(d2, sender=sender)
+    r = cl.claude_export(d2, sender=sender, probe=lambda: 400)
     ok("rein -> sensibel: letztes Paar mit Marke; sensibel -> rein: nichts gesendet, marke_bleibt",
        len(gesendet) == 1 and gesendet[0]["sitzung"] == U1 and gesendet[0].get("sitzung_sensibel") is True
        and len(gesendet[0]["paare"]) == 1 and r["marke_bleibt"] == 1, (r, [b["sitzung"] for b in gesendet]))
     gesendet.clear()
     cl.auswahl_setzen([(U1, "weg")])
-    r = cl.claude_export(d2, sender=sender)
+    r = cl.claude_export(d2, sender=sender, probe=lambda: 400)
     ok("spaeter weg: nicht mehr gesendet, als schon hochgeladen gemeldet", not gesendet and r["weg_schon_hochgeladen"] == 1, r)
     ok("--neu ungueltig -> Fehler", _wirft(lambda: cl.claude_export(d2, sender=sender, neu="weg")))
+
+
+def p_alter_server(cl, tmp, z):
+    """Neuer Client gegen alten Server (vor Migration 60): lauter Abbruch statt still ohne Marke."""
+    cl.STAND = os.path.join(tmp, "stand-alt.json")
+    cl.AUSWAHL = os.path.join(tmp, "cfg-alt", "auswahl.json")
+    cl.auswahl_setzen([(U1, "rein"), (U2, "sensibel")])
+    gesendet = []
+
+    def alt_sender(b):                  # alter Server: kennt das Feld nicht, Antwort ohne sitzung_sensibel
+        gesendet.append(b["sitzung"])
+        return {"neu": len(b["paare"])}
+    for st_ in (405, 404, 401, 200):
+        gesendet.clear()
+        try:
+            cl.claude_export(z, sender=alt_sender, probe=lambda: st_)
+            ok(f"Probe {st_}: Abbruch", False)
+        except cl.ServerZuAlt as ex:
+            ok(f"Probe {st_}: ServerZuAlt, nichts gesendet, kein Stand", not gesendet and not os.path.exists(cl.STAND)
+               and (st_ not in (404, 405) or "aktualisieren" in str(ex)), (gesendet, str(ex)))
+    try:
+        cl.claude_export(z, sender=alt_sender, probe=lambda: 400)
+        ok("Antwort ohne sitzung_sensibel: Abbruch", False)
+    except cl.ServerZuAlt:
+        st = json.load(open(cl.STAND, encoding="utf-8")) if os.path.exists(cl.STAND) else {}
+        ok("Antwort ohne sitzung_sensibel: Abbruch, Stand des sensibel-Chats nicht gespeichert", "chat:" + U2 not in st
+           and U2 in gesendet, (list(st), gesendet))
+    os.remove(cl.STAND) if os.path.exists(cl.STAND) else None
+    cl.auswahl_setzen([(U2, "rein")])
+    gesendet.clear()
+    r = cl.claude_export(z, sender=alt_sender, probe=lambda: 405)
+    ok("nur rein-Chats: keine Probe noetig, alter Server geht", r["gesendet"] == 2 and set(gesendet) == {U1, U2}, r)
+    # Kommandozeile: Exit 1 mit Meldung
+    cl.auswahl_setzen([(U2, "sensibel")])
+    os.remove(cl.STAND)
+    alt = cl._verbindung
+    cl._verbindung = lambda cfg: (alt_sender, lambda: 405)
+    buf, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            rc = cl.main(["claude-export", z])
+    finally:
+        cl._verbindung = alt
+    ok("CLI gegen alten Server: Exit 1, Meldung, nichts gesendet", rc == 1 and '"ServerZuAlt"' in buf.getvalue()
+       and "aktualisieren" in err.getvalue() and not os.path.exists(cl.STAND), (rc, buf.getvalue()[:200]))
 
 
 # --- Server --------------------------------------------------------------------------------------------------------------
@@ -411,7 +469,9 @@ def p_server(cl, tmp, z):
     cl.STAND = os.path.join(tmp, "stand-s.json")
     cl.AUSWAHL = os.path.join(tmp, "cfg3", "auswahl.json")
     cl.auswahl_setzen([(U1, "rein"), (U2, "sensibel"), (U3, "weg")])
-    r = cl.claude_export(z, sender=http_sender(S["ta"]))
+    probe = lambda: req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [], "sensibel": True}, bearer=S["ta"])[0]  # noqa: E731
+    ok("Faehigkeitsprobe: neuer Server antwortet 400", probe() == 400)
+    r = cl.claude_export(z, sender=http_sender(S["ta"]), probe=probe)
     ok("Client -> Server: zwei Chats abgelegt", r["gesendet"] == 2 and r["uebersprungen"] == 0, r)
     rows = pg("SELECT a.text, a.kanal, a.projekt, s.sitzung FROM mem_archiv a JOIN mem_archiv_sitzung s ON s.id=a.sitzung_id WHERE a.uid=?", (A,))
     txt = "\n".join(x[0] for x in rows)
@@ -523,6 +583,91 @@ def p_markieren():
     ok("geloeschte Sitzung (Grabstein) wird nicht markiert", st == 200 and d["sitzungen"] == 0, d)
 
 
+def tag(ts_):
+    from datetime import datetime
+    from saga.core import TZ
+    return datetime.fromtimestamp(ts_, TZ).strftime("%Y-%m-%d")
+
+
+def p_loeschen_marke():
+    """Zeitraum loeschen: eine leer gewordene MARKIERTE Sitzung bleibt (traegt die Marke), unmarkierte werden entfernt."""
+    t3 = NOW - 3 * 86400
+    for sid_, q in (("cc-mark-1", "Wo liegt bachstelze-8181?"), ("cc-offen-1", "Wo liegt rotkehlchen-9191?")):
+        st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": sid_, "paare": [
+            {"nr": 0, "zeit": t3, "bloecke": [{"art": "nutzer", "text": q}, {"art": "text", "text": "Im Keller."}]}]}, bearer=S["ta"])
+        S[sid_] = d.get("sitzung_id")
+    st, d = req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [S["cc-mark-1"]], "sensibel": True}, bearer=S["ta"])
+    ok("claude-code-Sitzung nur auf dem Server markiert", d.get("geaendert") == 1, d)
+    st, d = req("POST", "/api/v1/memory/archiv/loeschen", {"von": tag(t3), "bis": tag(t3), "kanal": "claude-code"}, bearer=S["ta"])
+    ok("Zeitraum geloescht", st == 200 and d.get("stuecke") == 2, d)
+    r = pg("SELECT stuecke, paare, sitzung_sensibel, geloescht FROM mem_archiv_sitzung WHERE id=?", (S["cc-mark-1"],))
+    ok("leere markierte Sitzung bleibt (Marke, 0 Stuecke, kein Grabstein); unmarkierte entfernt",
+       r and r[0][0] == 0 and r[0][1] == 0 and r[0][2] is True and r[0][3] is None
+       and not pg("SELECT 1 FROM mem_archiv_sitzung WHERE id=?", (S["cc-offen-1"],)), r)
+    st, d = req("GET", "/api/v1/memory/archiv/sitzungen?kanal=claude-code", bearer=S["ta"])
+    e = [x for x in d.get("sitzungen") or [] if x["sitzung"] == "cc-mark-1"]
+    ok("Sitzungsliste mit der leeren markierten Zeile sauber", st == 200 and e and e[0]["stuecke"] == 0 and e[0]["paare"] == 0
+       and e[0]["sitzung_sensibel"] is True and e[0]["beginn"] and d["gesamt"]["sitzungen"] >= 1, e)
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": "cc-mark-1", "paare": [
+        {"nr": 1, "zeit": NOW - 1800, "bloecke": [{"art": "nutzer", "text": "Und bachstelze-8181 heute?"}]}]}, bearer=S["ta"])
+    ok("spaeterer Upload ohne Marke: gleiche Sitzung, weiter markiert", st == 200 and d.get("sitzung_id") == S["cc-mark-1"]
+       and d.get("neu") == 1 and d.get("sitzung_sensibel") is True, d)
+    r = recall_archiv(A, "Was ist mit bachstelze-8181?", "auto")
+    ok("neue Paare der markierten Sitzung nicht bei auto", r.get("archiv") == [], r.get("archiv"))
+    r = recall_archiv(A, "Was ist mit bachstelze-8181?", "immer")
+    ok("... aber bei immer", any(x["sitzung_id"] == S["cc-mark-1"] for x in r.get("archiv") or []), r.get("archiv"))
+
+
+def p_maske():
+    """Bit-Vorauswahl bei auto ohne markierte Stuecke (sie belegen keine Kandidatenplaetze)."""
+    import numpy as np
+    from saga import memory_archiv_embed as E
+    model = "chat-maske-64"
+    rows = []
+    try:
+        ids = []
+        for nm, sens in (("maske-mark", True), ("maske-offen", False)):
+            with db.connect() as c, c:
+                ids.append(c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert, "
+                                     "sitzung_sensibel) VALUES (?,?,?,?,?,?,?,(?<>0)) RETURNING id",
+                                     (A, "chat", nm, NOW, NOW, NOW, NOW, sens)).fetchone()[0])
+        e1 = np.zeros(64, np.float32)
+        e1[0] = 1
+        nah = e1.copy()
+        weiter = e1.copy()
+        weiter[1] = 0.3
+        weiter /= np.linalg.norm(weiter)
+        daten = [(ids[0], nah, f"Markiertes Stueck {i}") for i in range(3)] + [(ids[1], weiter, "Offenes Stueck")]
+        with db.connect() as c, c:
+            for i, (sid_, v, txt) in enumerate(daten):
+                vb, bb = E.to_bytes(v)
+                rows.append(c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, projekt, nr, teil, zeit, paar_hash, text, vec, bits, "
+                                      "model, text_hash, angelegt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+                                      (A, sid_, "chat", "", i, 0, NOW, f"maske-{i}", txt, vb, bb, model, f"mt{i}", NOW)).fetchone()[0])
+        with db.connect() as c:
+            bi, mat, sens = E.bits(c, A, model, mit_maske=True)
+        ok("Bit-Cache mit Maske (markierte Stuecke)", list(bi) == rows and list(sens) == [True, True, True, False], (list(bi), list(sens)))
+        ok("vorauswahl(ohne=Maske): markierte belegen keine Plaetze", E.vorauswahl(bi, mat, e1, 2, sens) == [rows[3]]
+           and len(E.vorauswahl(bi, mat, e1, 2)) == 2 and rows[3] not in E.vorauswahl(bi, mat, e1, 2))
+        k0 = MA.K_BIN
+        MA.K_BIN = 2
+        try:
+            out = MA.suche(A, "qqq", e1, model, 5, mit_sensiblen=False)
+            ok("suche auto (K_BIN 2, drei naehere markierte): das offene Stueck wird gefunden", [x["archiv_id"] for x in out] == [rows[3]], out)
+            out = MA.suche(A, "qqq", e1, model, 5)
+            ok("suche immer: markierte vorn, mit sitzung_sensibel", out and out[0].get("sitzung_sensibel") is True, out)
+        finally:
+            MA.K_BIN = k0
+        MA.markieren(A, {"sitzungen": [ids[1]], "sensibel": True})
+        with db.connect() as c:
+            sens2 = E.bits(c, A, model, mit_maske=True)[2]
+        ok("nach markieren: Bit-Cache neu geladen (Maske aktuell)", bool(sens2.all()), list(sens2))
+    finally:
+        pg("DELETE FROM mem_archiv WHERE uid=? AND model=?", (A, model))
+        pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung IN ('maske-mark', 'maske-offen')", (A,))
+        E.vergessen(A)
+
+
 def aufraeumen():
     for u in (A, B):
         pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
@@ -548,7 +693,8 @@ def main():
                 ok(f"{name}: Ausnahme {type(ex).__name__}: {ex}", False)
         if z:
             for p in (lambda: p_liste(cl, tmp, z), lambda: p_cli(cl, tmp, z), lambda: p_auswahl_logik(cl, tmp, z),
-                      lambda: p_server(cl, tmp, z), p_suche, p_markieren):
+                      lambda: p_alter_server(cl, tmp, z),
+                      lambda: p_server(cl, tmp, z), p_suche, p_markieren, p_loeschen_marke, p_maske):
                 try:
                     p()
                 except Exception as ex:  # noqa: BLE001

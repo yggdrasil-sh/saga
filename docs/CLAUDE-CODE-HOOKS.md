@@ -197,6 +197,9 @@ und der Server erkennt Doppel ohnehin. Ablauf:
    auf `rein` gesetzt, bleibt die Marke auf dem Server (Zahl `marke_bleibt`) – entfernen mit `archiv_markieren`. Wird
    ein schon hochgeladener Chat später `weg`, meldet der Client `weg_schon_hochgeladen`; löschen mit `archiv_loeschen`.
 
+Kennt der Server die Sitzungsmarke noch nicht (Saga vor dieser Version), bricht der Client bei „sensibel“-Chats vor dem
+ersten Upload ab (Meldung, Exit 1) – erst den Server aktualisieren.
+
 Nicht im Archiv: Gedankengänge, der Inhalt von Anhängen (nur `[Anhang: Name, Größe]`), Bilder (`[Bild]`), Ausgaben von
 Gedächtnis-Werkzeugen und der Chat-Suche (nur ein Vermerk). Ein kaputtes Gespräch im Export wird gezählt und
 übersprungen. Andere Formate (z. B. ein Browser-Plugin für einzelne Chats) docken im Client als eigener Adapter an

@@ -28,7 +28,7 @@ _wake = threading.Event()
 _stop = threading.Event()
 _thread = [None]
 _gen = {}                          # uid -> Zaehler (steigt bei jeder Aenderung der Vektoren/Stuecke)
-_bits = OrderedDict()              # uid -> (model, gen, stamp, ids, bits)
+_bits = OrderedDict()              # uid -> (model, gen, stamp, ids, bits, sens) - sens = Stueck aus markierter Sitzung (2675 1b)
 _block = threading.Lock()
 
 
@@ -155,8 +155,9 @@ def stop():
 
 
 # --- Vorauswahl ------------------------------------------------------------------------------------------------------------
-def bits(c, uid, model):
-    """(ids int64[n], bits uint8[n, dim/8]) des Kontos fuer das Modell, im Speicher (neu geladen, wenn sich etwas aenderte)."""
+def bits(c, uid, model, mit_maske=False):
+    """(ids int64[n], bits uint8[n, dim/8]) des Kontos fuer das Modell, im Speicher (neu geladen, wenn sich etwas aenderte).
+    mit_maske: dazu sens bool[n] = Stueck aus einer Sitzung mit sitzung_sensibel (Aenderungen der Marke: bump)."""
     with _block:
         g = _gen.get(uid, 0)
     st = c.execute("SELECT count(*), COALESCE(max(id), 0) FROM mem_archiv WHERE uid=? AND model=? AND bits IS NOT NULL",
@@ -166,36 +167,47 @@ def bits(c, uid, model):
         hit = _bits.get(uid)
         if hit and hit[0] == model and hit[1] == g and hit[2] == stamp:
             _bits.move_to_end(uid)
-            return hit[3], hit[4]
-    rows = c.execute("SELECT id, bits FROM mem_archiv WHERE uid=? AND model=? AND bits IS NOT NULL ORDER BY id", (uid, model)).fetchall()
+            return (hit[3], hit[4], hit[5]) if mit_maske else (hit[3], hit[4])
+    rows = c.execute("SELECT a.id, a.bits, COALESCE(s.sitzung_sensibel, FALSE) FROM mem_archiv a LEFT JOIN mem_archiv_sitzung s "
+                     "ON s.id = a.sitzung_id WHERE a.uid=? AND a.model=? AND a.bits IS NOT NULL ORDER BY a.id", (uid, model)).fetchall()
     n = len({len(bytes(r[1])) for r in rows})
     if n > 1:                            # gemischte Laengen (anderes Modell gleichen Namens): nur die haeufigste
         best = max({len(bytes(r[1])) for r in rows}, key=lambda k: sum(1 for r in rows if len(bytes(r[1])) == k))
         rows = [r for r in rows if len(bytes(r[1])) == best]
     ids = np.array([r[0] for r in rows], dtype=np.int64)
+    sens = np.array([bool(r[2]) for r in rows], dtype=bool)
     w = len(bytes(rows[0][1])) if rows else 0
     mat = np.frombuffer(b"".join(bytes(r[1]) for r in rows), dtype=np.uint8).reshape(len(rows), w) if rows else np.zeros((0, 0), np.uint8)
     with _block:
-        _bits[uid] = (model, g, stamp, ids, mat)
+        _bits[uid] = (model, g, stamp, ids, mat, sens)
         _bits.move_to_end(uid)
-        total = sum(x[4].nbytes + x[3].nbytes for x in _bits.values())
+        total = sum(x[4].nbytes + x[3].nbytes + x[5].nbytes for x in _bits.values())
         while total > CACHE_MAX and len(_bits) > 1:
             k, x = next(iter(_bits.items()))
             if k == uid:
                 break
             _bits.pop(k)
-            total -= x[4].nbytes + x[3].nbytes
-    return ids, mat
+            total -= x[4].nbytes + x[3].nbytes + x[5].nbytes
+    return (ids, mat, sens) if mit_maske else (ids, mat)
 
 
-def vorauswahl(ids, mat, qv, k):
-    """Die k Stuecke mit dem kleinsten Hamming-Abstand der Vorzeichen-Bits zur Frage."""
+def vorauswahl(ids, mat, qv, k, ohne=None):
+    """Die k Stuecke mit dem kleinsten Hamming-Abstand der Vorzeichen-Bits zur Frage. ohne = bool[n]: diese Stuecke nie
+    (markierte Sitzungen bei recall auto) - sie belegen keinen der k Plaetze."""
     if not len(ids) or mat.shape[1] * 8 != len(qv):
         return []
     qb = np.packbits(np.asarray(qv) > 0)
     d = np.bitwise_count(np.bitwise_xor(mat, qb)).sum(axis=1, dtype=np.int32)
+    weg = ohne is not None and len(ohne) == len(ids) and bool(ohne.any())
+    if weg:
+        d[ohne] = np.iinfo(np.int32).max
+        k = min(k, int(len(ids) - ohne.sum()))
+        if k <= 0:
+            return []
     if len(ids) > k:
         idx = np.argpartition(d, k)[:k]
     else:
         idx = np.arange(len(ids))
+    if weg:
+        idx = idx[~ohne[idx]]
     return [int(x) for x in ids[idx]]
