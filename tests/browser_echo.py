@@ -251,7 +251,7 @@ def szene_blocke(pg):
     htx = ha.inner_text()
     ok("Home Assistant: keine Anzeigen, kein 'Display'", "Display" not in htx and "Anzeigen" not in htx, htx[:300])
     fh = ha.locator(".es-card-fh").inner_text()       # 3788: Fusszeile der Karte "Zuhause" mit Echo-Text
-    ok("Zuhause: Fusszeile mit Echo-Text", fh.strip() == "Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.", fh)
+    ok("Zuhause: Fusszeile mit Echo-Text", fh.strip() == "Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen kann er erst steuern, wenn du es ausdrücklich erlaubst.", fh)
     # Reiter Assistent & Sprache: Stimme und Spracherkennung
     asb = reiter(pg, "Assistent & Sprache")
     sel = pg.locator(f"#hk-rd-{did}-st-an")

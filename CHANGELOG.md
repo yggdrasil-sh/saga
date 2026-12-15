@@ -1312,7 +1312,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   geänderten Ausnahme. Jetzt hat jede Karte ihre eigene Statuszeile; bei den Ausnahmen steht sie unter der Suche.
 - **Echo: Fußzeile der Karte „Zuhause“ spricht vom Echo (3788).** Seit dem neuen Raumdisplay-Text stand dort auch beim
   Echo „Ein Display sieht nur Geräte …“. Jetzt: „Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen
-  dürfen zuerst nichts.“ (alle fünf Sprachen); bei Displays bleibt der bisherige Text.
+  kann er erst steuern, wenn du es ausdrücklich erlaubst.“ (alle fünf Sprachen); bei Displays bleibt der bisherige Text.
 - **Sicherheit: QR-Kopplung der Apps nur noch mit „Zulassen“ im Browser (3660):** Wer den QR-Code oder Kopplungslink
   abfotografierte (Schulterblick, Bildschirmfreigabe, Videocall), bekam bisher sofort eine Geräte-Anmeldung auf dem Konto.
   Jetzt bindet der erste Scan den Code nur an eine wartende Anfrage. Der Browser zeigt Gerätename, Plattform und Adresse

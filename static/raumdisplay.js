@@ -334,7 +334,7 @@
         haItems(el0, work.anzeigen, false, ha.grenzen.anzeigen);
       }
       var f = el('div', 'es-card-f'), fh = el('span', 'es-card-fh', istEcho   // 3788: Echo-Wortlaut wie in den anderen Karten
-        ? T('Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.')
+        ? T('Der Echo kennt nur Geräte, die du hier freigibst. Fenster, Tore und Türen kann er erst steuern, wenn du es ausdrücklich erlaubst.')
         : T('Ein Display sieht nur Geräte, die du hier freigibst. Fenster, Tore und Türen dürfen zuerst nichts.'));
       f.appendChild(fh);
       var addA = haAdd(el0, work.aktionen, true, ha.grenzen.aktionen);
