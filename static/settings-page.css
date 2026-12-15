@@ -436,3 +436,17 @@
 .sp-card.hk-bm-form{border-style:solid;margin:0 0 1rem;padding:16px 18px}
 
 @media (max-width:760px){.sp-card .sp-row.hk-cal-row{flex-wrap:nowrap}.sp-card .hk-cal-l{flex:1 1 0}.sp-card .hk-cal-row .sp-row-c{flex:none;margin-left:auto}.sp-card .sp-row.hk-bm-row .sp-row-c{flex:1 1 100%}}
+/* Kontakte: Liste als Karte, Landesvorwahl als Gruppe, Detail und Formular als Karte */
+.sp-card.kb-list{margin:0 0 .4rem}
+.sp-card.kb-list:empty{display:none}
+.sp-card .kb-item{padding:.55rem 18px;border-radius:0}
+.sp-card>.kb-row:first-child .kb-item{border-radius:var(--r-md) var(--r-md) 0 0}
+.sp-card>.kb-row:last-child .kb-item{border-radius:0 0 var(--r-md) var(--r-md)}
+.sp-card>.kb-row:only-child .kb-item{border-radius:var(--r-md)}
+.kb-cc.sp-group{margin-top:1.5rem;padding-top:0;border-top:0}
+.sp-card .kb-cc-row{display:inline-flex;align-items:center;gap:.4rem}
+.sp-card .kb-cc-r .sp-row-d .linkbtn{padding:0;min-height:0;font-size:inherit}
+.sp-card.kb-lines{border-color:var(--border)}
+.sp-card.kb-facts{padding:14px 18px}
+.sp-card.kb-form{padding:16px 18px;gap:.3rem}
+.sp-card.kb-form .kb-fs{background:none}

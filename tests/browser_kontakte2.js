@@ -352,7 +352,9 @@ async function hscroll(p) { return p.evaluate(() => [document.documentElement.sc
       // --- Landesvorwahl, Neuer Kontakt, doppelter Wert --------------------------------------------------------------
       await A.click('#hk-pane-contacts .kb-back');
       await A.waitForSelector('#hk-pane-contacts .kb-cc-in');
-      await A.fill('#hk-pane-contacts .kb-cc-in', '49'); await A.click('#hk-pane-contacts .kb-cc-save');
+      // 3681 (Scheibe 3): gespeichert wird ueber den Speicherbalken (erscheint nur, wenn sich die Vorwahl aendert)
+      await A.fill('#hk-pane-contacts .kb-cc-in', '49');
+      if (await A.isVisible('#hk-pane-contacts .sp-savebar')) await A.click('#hk-pane-contacts .sp-savebar button:has-text("Speichern")');
       ok('Landesvorwahl gespeichert', await until(async () => (await papi(A, 'GET', '/api/contacts/settings')).d.cc === '49', 4000));
       await A.click('#hk-pane-contacts .kb-new'); await A.waitForSelector('#hk-pane-contacts .kb-form');
       await A.fill('#hk-pane-contacts .kb-own', 'Carla Test');

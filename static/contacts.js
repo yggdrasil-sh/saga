@@ -78,12 +78,13 @@
     sec.appendChild(el('h3', null, T('Kontakte')));
     var box = el('div', 'kb'); sec.appendChild(box);
     var S = { view: 'list', q: '', list: null, total: 0, cur: null, cc: undefined, seq: 0, unsaved: null };
-    var me = { sec: sec, changed: changed, unsaved: function () { return sec.isConnected && dirty(); },
-               discard: function () { S.unsaved = null; } };
+    var me = { sec: sec, changed: changed, unsaved: function () { return sec.isConnected && anyDirty(); },
+               discard: function () { S.unsaved = null; if (S.ccReset) S.ccReset(); } };
     live.push(me);
     // Ungespeicherte Eingaben im Formular (Bugs-DB 2398): Schliessen der Einstellungen fragt erst (static/settings.js)
     if (window.HKSettings && HKSettings.guard) HKSettings.guard('contacts', me.unsaved);
     function dirty() { return S.view === 'form' && !!S.unsaved && S.unsaved(); }
+    function anyDirty() { return dirty() || (S.view === 'list' && !!S.ccDirty && S.ccDirty()); }
     // Formular verlassen (Zurueck, Abbrechen, "Zum Kontakt"): mit Aenderungen erst fragen, "Verwerfen" geht ohne Speichern
     function leaveForm(go) {
       if (!dirty()) { go(); return; }
@@ -94,7 +95,7 @@
     var listBox = null, listUl = null, countP = null, qIn = null;
     function showList(focusQ) {
       S.view = 'list'; S.cur = null; box.textContent = '';
-      box.appendChild(el('p', 'hk-hint', T('Dein Adressbuch – nur für dich sichtbar. Personen aus gemeinsamen Chats kommen von selbst dazu; Nummern, E-Mail-Adressen und die Anrede trägst du selbst ein. Kontakte verlassen diesen Server nie, und die Person erfährt nichts davon.')));
+      box.appendChild(el('p', 'hk-hint sp-lead', T('Dein Adressbuch – nur für dich sichtbar. Personen aus gemeinsamen Chats kommen von selbst dazu; Nummern, E-Mail-Adressen und die Anrede trägst du selbst ein. Kontakte verlassen diesen Server nie, und die Person erfährt nichts davon.')));
       var bar = el('div', 'kb-bar');
       qIn = el('input', 'hk-in kb-q'); qIn.type = 'search'; qIn.placeholder = T('Kontakte durchsuchen');
       qIn.setAttribute('aria-label', T('Kontakte durchsuchen')); qIn.value = S.q; qIn.maxLength = 100;
@@ -102,7 +103,7 @@
       add.appendChild(ic('plus', 'mi-ic', 16)); add.appendChild(el('span', null, T('Neuer Kontakt')));
       bar.appendChild(qIn); bar.appendChild(add); box.appendChild(bar);
       countP = el('p', 'hk-hint kb-count'); countP.setAttribute('role', 'status'); box.appendChild(countP);
-      listUl = el('ul', 'kb-list'); listUl.setAttribute('aria-label', T('Kontakte')); box.appendChild(listUl);
+      listUl = el('ul', 'kb-list sp-card'); listUl.setAttribute('aria-label', T('Kontakte')); box.appendChild(listUl);
       listBox = box;
       var tm = null;
       // entprellt (der Server sieht fuer eine Suche bis zu 5000 Kontakte durch), gleicher Begriff fragt nicht erneut
@@ -152,33 +153,42 @@
     }
 
     // --- Landesvorwahl ----------------------------------------------------------------------------------------------
+    // 3681 (Scheibe 3): Gruppe "Landesvorwahl" mit einer Zeile; das Feld geht ueber den Speicherbalken (Enter speichert sofort),
+    // "Vorschlag: +49 uebernehmen" speichert sofort
     function ccPart(into) {
-      var wrap = el('div', 'kb-cc'); into.appendChild(wrap);
+      var wrap = el('div', 'kb-cc sp-group'); into.appendChild(wrap);
       wrap.appendChild(el('h4', null, T('Landesvorwahl')));
-      var p = el('p', 'hk-hint', T('Für Nummern ohne + (z. B. 0170 …): Saga setzt diese Landesvorwahl davor.')); p.id = 'kb-cc-hint';
+      var p = el('p', 'sp-sub', T('Für Nummern ohne + (z. B. 0170 …): Saga setzt diese Landesvorwahl davor.')); p.id = 'kb-cc-hint';
       wrap.appendChild(p);
-      var row = el('div', 'kb-cc-row'), pl = el('span', 'kb-cc-plus', '+');
+      var card = el('div', 'sp-card'); wrap.appendChild(card);
+      var ctl = el('span', 'kb-cc-row'), pl = el('span', 'kb-cc-plus', '+');
       var inp = el('input', 'hk-in kb-cc-in'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = 4; inp.placeholder = '49';
       inp.setAttribute('aria-label', T('Landesvorwahl')); inp.setAttribute('aria-describedby', p.id); inp.autocomplete = 'off';
-      var sv = el('button', 'btn kb-cc-save', T('Speichern')); sv.type = 'button';
       var sug = el('button', 'linkbtn kb-cc-sug'); sug.type = 'button'; sug.hidden = true;
-      row.appendChild(pl); row.appendChild(inp); row.appendChild(sv); row.appendChild(sug); wrap.appendChild(row);
-      var st = el('p', 'hk-status'); st.setAttribute('role', 'status'); wrap.appendChild(st);
+      ctl.appendChild(pl); ctl.appendChild(inp);
+      card.appendChild(HK.sp.row(T('Landesvorwahl'), sug, ctl, { cls: 'kb-cc-r' }));
+      var st = el('p', 'hk-status sp-card-m'); st.setAttribute('role', 'status'); card.appendChild(st);
+      var sb = HK.sp.savebar(into);
+      function val() { return inp.value.trim().replace(/^\+/, ''); }
+      sb.add({ label: T('Landesvorwahl'), dirty: function () { return S.cc !== undefined && val() !== (S.cc || ''); },
+               reset: function () { fill(); say(st, ''); }, save: function () { return save(val()); } });
+      S.ccDirty = function () { return box.contains(wrap) && sb.dirty(); };
+      S.ccReset = function () { if (box.contains(wrap)) fill(); };
       function fill() {
         inp.value = S.cc || '';
         var r = CC[region()];
         sug.hidden = !!S.cc || !r;
         if (r) sug.textContent = T('Vorschlag: +{cc} übernehmen', { cc: r });
         sug.onclick = function () { save(r); };
+        sb.refresh();
       }
       function save(v) {
-        sv.disabled = true;
-        api('PUT', '/api/contacts/settings', { cc: v ? String(v).replace(/^\+/, '') : null }).then(function (r) {
+        return api('PUT', '/api/contacts/settings', { cc: v ? String(v).replace(/^\+/, '') : null }).then(function (r) {
           S.cc = r.cc || null; fill(); say(st, S.cc ? T('Gespeichert: +{cc}', { cc: S.cc }) : T('Landesvorwahl entfernt.'), 'ok');
-        }).catch(function (e) { say(st, e.message); }).then(function () { sv.disabled = false; });
+        }).catch(function (e) { say(st, e.message); throw e; });
       }
-      sv.addEventListener('click', function () { save(inp.value.trim()); });
-      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(inp.value.trim()); } });
+      inp.addEventListener('input', function () { say(st, ''); sb.refresh(); });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (sb.dirty()) sb.submit(); } });
       if (S.cc !== undefined) fill();
       else api('GET', '/api/contacts/settings').then(function (r) { S.cc = r.cc || null; if (wrap.isConnected) fill(); }).catch(function () { wrap.hidden = true; });
     }
@@ -233,7 +243,7 @@
       S.view = 'detail'; S.cur = c; S.unsaved = null; box.textContent = '';
       box.appendChild(backBtn(T('Alle Kontakte'), function () { showList(true); }));
       box.appendChild(head(c));
-      var ul = el('ul', 'kb-lines'); ul.setAttribute('aria-label', T('Adressen'));
+      var ul = el('ul', 'kb-lines sp-card'); ul.setAttribute('aria-label', T('Adressen'));
       (c.addrs || []).forEach(function (a) {
         if (a.kind === 'saga' || a.kind === 'fed') {
           var s = c.saga && c.saga.ref === a.value ? c.saga : null;
@@ -253,7 +263,7 @@
         }
       });
       if (ul.childNodes.length) box.appendChild(ul);
-      var dl = el('dl', 'kb-facts');
+      var dl = el('dl', 'kb-facts sp-card sp-pad');
       function fact(k, v) { dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', v ? null : 'kb-none', v || '—')); }
       if (c.saga && c.own_name) fact(T('Name für mich'), c.own_name);
       fact(T('Anrede'), c.form === 'informal' ? T('du##Anrede') : c.form === 'formal' ? T('Sie##Anrede') : '');
@@ -356,7 +366,7 @@
       box.appendChild(backBtn(isNew ? T('Alle Kontakte') : T('Zurück zum Kontakt'), cancel));
       var h = el('h4', 'kb-name kb-form-h', isNew ? T('Neuer Kontakt') : T('{name} bearbeiten', { name: c.name })); h.tabIndex = -1;
       box.appendChild(h);
-      var f = el('form', 'kb-form'); f.noValidate = true; box.appendChild(f);
+      var f = el('form', 'kb-form sp-card sp-pad'); f.noValidate = true; box.appendChild(f);
       if (c && c.saga) f.appendChild(el('p', 'hk-hint kb-fixed', T('Die Saga-Adresse stammt aus einem gemeinsamen Chat und lässt sich nicht ändern.')));
       var nm = el('input', 'hk-in kb-own'); nm.type = 'text'; nm.maxLength = 120; nm.value = c ? (c.own_name || '') : '';
       nm.autocomplete = 'off';
