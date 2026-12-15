@@ -20,6 +20,16 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Einstellungen: Assistentin, Gedächtnis, Seiten, Kalender, Lesezeichen, Kontakte und Hilfe im neuen Muster (3681,
+  Scheibe 3).** Karten mit Zeilen und Schaltern statt Haken und loser Formulare; Schalter und Auswahlen speichern wie bisher
+  sofort. Assistentin: Einwilligung als Zeile mit Etikett („Erteilt“, „Widerrufen“ …), „Was … lesen darf“ als Schalter,
+  „Meine Daten“ als Karte (Export, Widerrufen, Alles löschen mit Rückfrage). Gedächtnis: Spalten mit Etikett („gefunden“,
+  „fehlt“, „falscher Typ“) und „Mehr dazu“ statt ⓘ, Pflichtfelder als Schalter. Seiten: Erklärtexte hinter „Mehr dazu“.
+  Kalender: je Konto eine Karte; Anzeigen, Farbe und Name der Kalender gehen jetzt über den Speicherbalken (statt „Auswahl
+  speichern“), Schließen mit Ungespeichertem fragt nach. Kontakte: Liste, Detail und Formular als Karten, die
+  Landesvorwahl speichert über den Speicherbalken (Enter wie bisher). Lesezeichen und Hilfe („Diagnose senden“) als Karten.
+  Die Suche der Einstellungen findet auch über den Satz einer Zeile („QR“) und „Zugriff von außen“; Mein Backup schickt
+  eine gerade geänderte Uhrzeit oder Anzahl auch beim Verlassen der Seite; es: Schritt „Hecho“ statt „Hecha“.
 - **Einstellungen: Apps & Geräte, Verbundene Dienste, API & Zugriffe und Mein Backup im neuen Muster (3681, Scheibe 2).**
   Apps & Geräte: Karte „Neue App anmelden“ (QR-Code zeigen), Geräteliste mit Etiketten „Dieses Gerät“ und „Lange nicht
   benutzt“, „Weitere Schlüssel“ als Karte; Abmelden und Widerrufen fragen wie bisher nach. Verbundene Dienste: Immich,
