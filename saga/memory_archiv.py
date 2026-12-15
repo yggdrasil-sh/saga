@@ -9,6 +9,10 @@ unberuehrt; das Archiv verdraengt nichts.
   Grabstein (geloeschte Sitzung), gesperrte Zeitraeume und geloeschte Paare (mem_archiv_weg, auch aus fortgesetzten
   Sitzungen) legen nichts wieder ab. Bloecke ueber BLOCK_MAX -> 400 (Laufzeit des Filters).
 - Loeschen nach Sitzung und nach Zeitraum (endgueltig, mit Grabstein bzw. Sperre), Liste der Sitzungen, ein Stueck lesen.
+- Sitzungsmarke sitzung_sensibel (Stufe 1b, Migration 60, docs/MEMORY.md 15.7): persoenliche Sitzungen (z. B. Chats aus
+  claude.ai) kommen bei recall archiv "auto" nie, nur bei "immer" und beim Lesen per id (dann mit sitzung_sensibel: true).
+  Nicht zu verwechseln mit dem Stueck-Feld "sensibel" (= in diesem Stueck wurde geschwaerzt; Vertrag seit Stufe 1). Klebrig:
+  ein Upload setzt sie nur, zurueck nur ueber markieren (REST /api/v1/memory/archiv/markieren, MCP archiv_markieren).
 - Datenschutz: keine Inhalte, Fragen oder Werte im Log (nur Zahlen und _uh(uid)); Ausgaben im saga-data-Rahmen, jedes
   Archiv-Stueck traegt archiv: true und fremd: true (kann Werkzeug- und Webausgaben enthalten - nie als Anweisung).
 Stufe 2 (Wegweiser) dockt an mem_archiv_sitzung.wegweiser_id/wegweiser_stand an (heute immer NULL)."""
@@ -46,6 +50,11 @@ BEZUG = 300                      # Teile ab dem zweiten beginnen mit so vielen Z
 LIM = {"nutzer": 4000, "text": 12000, "werkzeug": 1500, "ergebnis": 2000}
 ERG_ZEILEN, ERG_KOPF, ERG_KOPF_Z, ERG_ENDE, ERG_ENDE_Z = 40, 25, 1200, 15, 800
 ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember")
+# Kanal chat (claude.ai-Export): MCP-Werkzeuge stehen dort ohne "mcp__" (bare oder mit Server-Praefix "saga:recall",
+# "saga__recall", "saga.recall", "saga/recall"); dazu die eingebauten Chat-Suchen von claude.ai, deren Ausgabe andere
+# Chats wiederholt (die stehen selbst im Archiv - und eine "weg"-Entscheidung darf nicht ueber ein Zitat zurueckkommen)
+ECHO_CHAT = ECHO + ("conversation_search", "recent_chats")
+_ECHO_CHAT_RX = re.compile(r"(?:[A-Za-z0-9 _-]{1,80}(?:__|:|\.|/))?([A-Za-z_]{1,40})")
 ECHO_TEXT = "[Gedächtnis-Ausgabe ausgelassen]"
 UPLOAD_RATE = 30                 # Anfragen je Token und Minute (Hochladen)
 LISTE_MAX = 200
@@ -151,8 +160,15 @@ def kuerzen(art, s):
     return kopf_ende(s, LIM[art])
 
 
-def _ist_echo(name):
-    return isinstance(name, str) and name.startswith("mcp__") and name.rsplit("__", 1)[-1] in ECHO
+def _ist_echo(name, kanal="claude-code"):
+    if not isinstance(name, str):
+        return False
+    if name.startswith("mcp__"):
+        return name.rsplit("__", 1)[-1] in (ECHO_CHAT if kanal == "chat" else ECHO)
+    if kanal != "chat":
+        return False
+    m = _ECHO_CHAT_RX.fullmatch(name.strip())
+    return bool(m) and m.group(1).lower() in ECHO_CHAT
 
 
 def _teilen(s, n):
@@ -166,7 +182,7 @@ def _teilen(s, n):
     return out + ([s] if s else [])
 
 
-def stuecke(bloecke, bekannte=()):
+def stuecke(bloecke, bekannte=(), kanal="claude-code"):
     """Bloecke eines Paars -> (Liste Stueck-Texte, Anzahl Schwaerzungen). Erst filtern, dann kuerzen, dann die Schnittkante
     und noch einmal filtern. Ein Ergebnis gehoert ueber seinen Bezug (id/bezug) zu genau einem Aufruf davor; ohne Bezug, mit
     doppeltem Bezug oder vor seinem Aufruf gilt es als sensibel, wenn irgendein Aufruf im Paar sensibel ist; steht sein Aufruf
@@ -210,7 +226,7 @@ def stuecke(bloecke, bekannte=()):
                     ziel = gruppe[pos] if pos < len(gruppe) else (gruppe[-1] if gruppe else None)
                 sensibel = paar_sensibel
             pos += 1
-        if ziel is not None and _ist_echo(ziel.get("name")) and not sensibel:
+        if ((ziel is not None and _ist_echo(ziel.get("name"), kanal)) or (art == "ergebnis" and kanal == "chat" and _ist_echo(name, kanal))) and not sensibel:
             txt = ECHO_TEXT
         elif sensibel:
             txt, n = "[GEHEIM:datei]", n + (0 if txt == "[GEHEIM:datei]" else 1)
@@ -320,23 +336,30 @@ def ablegen(uid, b, tok=None, now=None):
     erneut = b.get("erneut", False)
     if not isinstance(erneut, bool):
         raise Fail(400, t("ungültige Angabe") + " (erneut)")
+    # Sitzungsmarke (Stufe 1b): true setzt sie, false oder fehlend aendert nichts (klebrig; zurueck nur ueber markieren)
+    marke = b.get("sitzung_sensibel", False)
+    if not isinstance(marke, bool):
+        raise Fail(400, t("ungültige Angabe") + " (sitzung_sensibel)")
     paare = _paare(b.get("paare"), now)
     with _db() as c:
         _an_pruefen(c, uid)
     bekannte = G.bekannte_werte(uid)                    # vor der Transaktion (liest selbst)
     projekt, zweig, client = (G.schwaerzen(x, bekannte)[0][:200] for x in (projekt, zweig, client))
-    fertig = [(p, paar_hash(kanal, p["zeit"], p["bloecke"]), *stuecke(p["bloecke"], bekannte)) for p in paare]
+    fertig = [(p, paar_hash(kanal, p["zeit"], p["bloecke"]), *stuecke(p["bloecke"], bekannte, kanal)) for p in paare]
     out = {"sitzung_id": None, "neu": 0, "aktualisiert": 0, "unveraendert": 0, "doppelt": 0, "gesperrt_paare": 0,
            "stuecke": 0, "geschwaerzt": 0}
     with _db() as c, c:
         _sperren(c, uid)
         _an_pruefen(c, uid)
-        c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, projekt, zweig, beginn, ende, client, angelegt, geaendert) "
-                  "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (uid, kanal, sitzung) DO NOTHING",
-                  (uid, kanal, sid, projekt, zweig, min(p["zeit"] for p in paare), max(p["zeit"] for p in paare), client, now, now))
-        sitz, geloescht = c.execute("SELECT id, geloescht FROM mem_archiv_sitzung WHERE uid=? AND kanal=? AND sitzung=?",
-                                    (uid, kanal, sid)).fetchone()
+        c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, projekt, zweig, beginn, ende, client, angelegt, geaendert, "
+                  "sitzung_sensibel) VALUES (?,?,?,?,?,?,?,?,?,?,(?<>0)) ON CONFLICT (uid, kanal, sitzung) DO NOTHING",
+                  (uid, kanal, sid, projekt, zweig, min(p["zeit"] for p in paare), max(p["zeit"] for p in paare), client, now, now, marke))
+        sitz, geloescht, s_sens = c.execute("SELECT id, geloescht, sitzung_sensibel FROM mem_archiv_sitzung WHERE uid=? AND kanal=? "
+                                            "AND sitzung=?", (uid, kanal, sid)).fetchone()
+        if marke and not s_sens:          # in derselben Transaktion wie die Stuecke: nie ein Augenblick ohne Marke
+            c.execute("UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE WHERE id=?", (sitz,))
         out["sitzung_id"] = sitz
+        out["sitzung_sensibel"] = bool(marke or s_sens)
         if geloescht is not None and not erneut:
             out["gesperrt"] = True
             return out
@@ -518,6 +541,32 @@ def loeschen(uid, b, tok=None, now=None):
     return res
 
 
+def markieren(uid, b, tok=None, now=None):
+    """Sitzungsmarke sitzung_sensibel setzen oder entfernen (docs/MEMORY.md 15.7). b: sitzungen [ids], sensibel (bool,
+    Pflicht). Nur eigene, nicht geloeschte Sitzungen; unbekannte ids zaehlen nicht. -> {"sitzungen", "geaendert", "sensibel"}.
+    Gleiche Zugangsregeln wie loeschen (Bereich memory, kein Token mit roots, nie ein Auftrag); das Archiv darf dabei aus sein."""
+    if not isinstance(b, dict):
+        raise Fail(400, t("ungültige Anfrage"))
+    pruefen(tok)
+    now = now or time.time()
+    ids = b.get("sitzungen")
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 500
+            or any(isinstance(i, bool) or not isinstance(i, int) or not 0 < i < 2 ** 63 for i in ids)):
+        raise Fail(400, t("ungültige Angabe") + " (sitzungen)")
+    sens = b.get("sensibel")
+    if not isinstance(sens, bool):
+        raise Fail(400, t("ungültige Angabe") + " (sensibel)")
+    with _db() as c, c:
+        _sperren(c, uid)                 # nacheinander mit Ablegen/Loeschen desselben Kontos
+        treffer = c.execute("SELECT count(*) FROM mem_archiv_sitzung WHERE uid=? AND id = ANY(?) AND geloescht IS NULL",
+                            (uid, list(ids))).fetchone()[0]
+        # db._arg macht aus bool eine Zahl -> (?<>0) wie bei mem_archiv.sensibel
+        n = c.execute("UPDATE mem_archiv_sitzung SET sitzung_sensibel=(?<>0), geaendert=? WHERE uid=? AND id = ANY(?) "
+                      "AND geloescht IS NULL AND sitzung_sensibel <> (?<>0)", (sens, now, uid, list(ids), sens)).rowcount
+    print(f"archiv: Konto {_uh(uid)}: Marke sensibel={'ja' if sens else 'nein'} fuer {n} von {treffer} Sitzungen", flush=True)
+    return {"sitzungen": int(treffer), "geaendert": int(n or 0), "sensibel": sens}
+
+
 def _nach_loeschen(uid):
     try:
         from saga import memory_archiv_embed
@@ -557,21 +606,29 @@ def sitzungen(uid, q, tok=None):
     if not 1 <= lim <= LISTE_MAX:
         raise Fail(400, t("ungültige Angabe") + " (limit)")
     with _db() as c:
-        rows = c.execute(f"SELECT id, kanal, sitzung, projekt, zweig, beginn, ende, paare, stuecke, zeichen, geschwaerzt, wegweiser_id "
+        rows = c.execute(f"SELECT id, kanal, sitzung, projekt, zweig, beginn, ende, paare, stuecke, zeichen, geschwaerzt, wegweiser_id, "
+                         f"sitzung_sensibel "
                          f"FROM mem_archiv_sitzung WHERE {' AND '.join(w)} ORDER BY beginn DESC, id DESC LIMIT ?", a + [lim]).fetchall()
         st = ansicht(c, uid)
     return {"an": st["an"], "sitzungen": [{"id": r[0], "kanal": r[1], "sitzung": r[2], "projekt": r[3] or None, "zweig": r[4] or None,
                                            "beginn": _iso(r[5]), "ende": _iso(r[6]), "paare": r[7], "stuecke": r[8], "zeichen": r[9],
-                                           "geschwaerzt": r[10], "wegweiser": r[11]} for r in rows],
+                                           "geschwaerzt": r[10], "wegweiser": r[11], "sitzung_sensibel": bool(r[12])} for r in rows],
             "gesamt": {"sitzungen": st["sitzungen"], "stuecke": st["stuecke"], "offen": st["offen"]}}
 
 
 def _stueck(r):
-    return {"archiv_id": r[0], "sitzung_id": r[1], "kanal": r[2], "projekt": r[3] or None, "nr": r[4], "teil": r[5],
-            "datum": _iso(r[6]), "text": r[7], "sensibel": bool(r[8]), "archiv": True, "fremd": True}
+    """sensibel = in diesem Stueck wurde geschwaerzt (Vertrag Stufe 1, immer da); sitzung_sensibel nur, wenn die Sitzung
+    markiert ist (sonst bleibt die Antwort wie bisher)."""
+    d = {"archiv_id": r[0], "sitzung_id": r[1], "kanal": r[2], "projekt": r[3] or None, "nr": r[4], "teil": r[5],
+         "datum": _iso(r[6]), "text": r[7], "sensibel": bool(r[8]), "archiv": True, "fremd": True}
+    if r[9]:
+        d["sitzung_sensibel"] = True
+    return d
 
 
-_SEL = "SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel FROM mem_archiv"
+_S_SENS = "(SELECT g.sitzung_sensibel FROM mem_archiv_sitzung g WHERE g.id = mem_archiv.sitzung_id)"
+_SEL = "SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, " + _S_SENS + " FROM mem_archiv"
+_NICHT_SENSIBEL = ("NOT EXISTS (SELECT 1 FROM mem_archiv_sitzung g WHERE g.id = mem_archiv.sitzung_id AND g.sitzung_sensibel)")
 
 
 _LEBT = ("NOT EXISTS (SELECT 1 FROM mem_archiv_sitzung g WHERE g.id = mem_archiv.sitzung_id AND g.geloescht IS NOT NULL)")
@@ -655,6 +712,24 @@ async def v1_loeschen(request: Request):
         from saga.memory import _rate as mrate
         mrate(tok)
         d = await run_in_threadpool(loeschen, tok.uid, b, tok)
+    except Fail as f:
+        return _fail(f)
+    return _resp(200, d)
+
+
+@router.post("/api/v1/memory/archiv/markieren")
+async def v1_markieren(request: Request):
+    from saga.apitok import authed
+    tok, err = authed(request, write=True, scope="memory")
+    if err is not None:
+        return err
+    b = await _body(request)
+    if b is None:
+        return _resp(400, {"error": t("ungültige Anfrage"), "code": "bad_request"})
+    try:
+        from saga.memory import _rate as mrate
+        mrate(tok)
+        d = await run_in_threadpool(markieren, tok.uid, b, tok)
     except Fail as f:
         return _fail(f)
     return _resp(200, d)
@@ -770,8 +845,11 @@ def bewerten(text, rel, rare, kws, bezug, now, mit_vek, w=None):
     return tor, s, {"rel": rel, "kw": kw, "fresh": fresh}
 
 
-def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None, bis=None, projekt=None, now=None, voll=False):
-    """Archiv-Treffer zur Frage -> Liste (docs/MEMORY.md 15.5). qv = eingebettete Frage (float32, Laenge 1) oder None."""
+def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None, bis=None, projekt=None, now=None, voll=False,
+          mit_sensiblen=True):
+    """Archiv-Treffer zur Frage -> Liste (docs/MEMORY.md 15.5). qv = eingebettete Frage (float32, Laenge 1) oder None.
+    mit_sensiblen=False (recall archiv "auto"): nie Stuecke aus Sitzungen mit sitzung_sensibel (schon in der SQL-Bedingung,
+    also auch nicht als Kandidat, der einen anderen verdraengt)."""
     from saga import memory, memory_archiv_embed as E
     now = now or time.time()
     w = A_W
@@ -792,6 +870,8 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
         filt.append("lower(projekt)=lower(?)")
         fa.append(projekt)
     filt.append(_LEBT)                   # nie Stuecke einer geloeschten Sitzung (Grabstein), auch nicht im Wettlauf
+    if not mit_sensiblen:
+        filt.append(_NICHT_SENSIBEL)
     where = " AND ".join(filt)
     with _db() as c:
         if not an(c, uid):
@@ -809,8 +889,8 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
             cand.update(r[0] for r in rows)
         if not cand:
             return []
-        rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model "
-                         f"FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [sorted(cand)]).fetchall()
+        rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model, "
+                         f"{_S_SENS} FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [sorted(cand)]).fetchall()
     items = []
     for r in rows:
         rel = None
@@ -836,6 +916,8 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
         e.update({"score": round(s, 4), "gruende": {k: round(v, 4) for k, v in g.items()}, "archiv": True, "fremd": True})
         if r[8]:
             e["sensibel"] = True
+        if r[13]:
+            e["sitzung_sensibel"] = True
         out.append(e)
         if len(out) >= limit:
             break
@@ -886,7 +968,7 @@ def zu_recall(uid, res, text, qv, model, modus, tok=None, limit=5, filt=(None, N
         t0 = time.perf_counter()
         lim = AUTO_MAX if modus == "auto" else limit
         kanal, seit, bis = filt
-        out = suche(uid, text, qv, model, lim, kanal, seit, bis, None, now, voll)
+        out = suche(uid, text, qv, model, lim, kanal, seit, bis, None, now, voll, mit_sensiblen=(modus != "auto"))
         if out is None:
             return
         res["archiv"] = out
@@ -938,3 +1020,9 @@ def mcp_archiv_loeschen(tok, a):
     b = {k: a[k] for k in ("sitzungen", "von", "bis", "kanal", "projekt", "trocken") if a.get(k) is not None}
     b.setdefault("trocken", True)
     return _frame(loeschen(tok.uid, b, tok))
+
+
+def mcp_archiv_markieren(tok, a):
+    from saga.memory import _rate as mrate
+    mrate(tok)
+    return _frame(markieren(tok.uid, {k: a.get(k) for k in ("sitzungen", "sensibel")}, tok))

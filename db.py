@@ -2056,6 +2056,16 @@ ALTER TABLE pair_code ADD COLUMN IF NOT EXISTS req_app_key INTEGER NOT NULL DEFA
 UPDATE pair_code SET state = 'done' WHERE used_at IS NOT NULL AND state = 'open';
 CREATE UNIQUE INDEX IF NOT EXISTS pair_code_poll ON pair_code (poll_hash) WHERE poll_hash IS NOT NULL;
 """,
+    # 2675 Stufe 1b (Chats aus claude.ai, saga/memory_archiv.py, docs/MEMORY.md 15.7): Sitzungsmarke sitzung_sensibel - Stuecke
+    # einer so markierten Sitzung (persoenliche Chats) erscheinen bei recall archiv "auto" nie, nur bei "immer" und beim Lesen
+    # per id. Eigener Name, weil mem_archiv.sensibel schon "in diesem Stueck wurde geschwaerzt" heisst. Klebrig: ein Upload
+    # setzt sie nur auf TRUE, zurueck nur ueber archiv_markieren. Nur eine neue Spalte mit Standard FALSE (bestehende Sitzungen
+    # bleiben unmarkiert), beliebig oft ausfuehrbar. Rueckweg: Backup vor-schema-60 oder
+    # ALTER TABLE mem_archiv_sitzung DROP COLUMN IF EXISTS sitzung_sensibel + schema_version 60 entfernen.
+    60: """
+ALTER TABLE mem_archiv_sitzung ADD COLUMN IF NOT EXISTS sitzung_sensibel BOOLEAN NOT NULL DEFAULT FALSE;
+SELECT sitzung_sensibel FROM mem_archiv_sitzung LIMIT 0;
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")

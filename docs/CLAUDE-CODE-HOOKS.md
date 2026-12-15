@@ -162,3 +162,42 @@ Netz oder bei ausgeschaltetem Archiv hält er Claude Code nicht auf.
 
 Löschen: `archiv_sitzungen` zeigt die Sitzungen, `archiv_loeschen` löscht ganze Sitzungen oder Zeiträume (Standard
 Probelauf). Gelöschtes wird beim nächsten Hochladen nicht wieder abgelegt.
+
+### 7.1 Chats aus claude.ai
+
+Die Claude-App hat keine Hooks. Ihre Chats kommen über den **Datenexport** ins Archiv (claude.ai: Einstellungen →
+Datenschutz → Daten exportieren; per Mail kommt ein ZIP mit `conversations.json`, `projects.json`, `users.json`). Ein
+späterer Export bringt nur Neues: der Stand je Chat (uuid, `updated_at`) liegt in `~/.cache/saga-archiv-stand.json`,
+und der Server erkennt Doppel ohnehin. Ablauf:
+
+1. **Liste erzeugen** – lokal, nur für den Besitzer lesbar (600), **nie ins Repo und nicht weitergeben** (Titel und
+   Anfänge der Chats). Der Client lehnt einen Zielpfad in einem Git-Repo ab:
+   ```sh
+   python3 ~/.config/saga/saga_archiv.py claude-export ~/Downloads/claude-export.zip --liste ~/.cache/saga-chats.json
+   ```
+   Je Chat: `uuid`, `titel`, `datum` (erste/letzte Nachricht), `projekt`, `nachrichten`, `zeichen`, `geschwaerzt`,
+   `anfang` (erste 300 Zeichen der ersten Nutzer-Nachricht, nach dem Geheimnisfilter), `schon_entschieden`.
+2. **Entscheiden** je Chat: `rein` (normal ins Archiv), `sensibel` (ins Archiv mit Sitzungsmarke – kommt bei `recall`
+   nur auf direkte Frage, docs/MEMORY.md 15.7) oder `weg` (nie hochladen, auch nicht bei späteren Exporten). Die
+   Entscheidungen stehen in `~/.config/saga/archiv-auswahl.json` (600, bleibt über Exporte erhalten):
+   ```sh
+   python3 ~/.config/saga/saga_archiv.py auswahl <uuid>=rein <uuid>=sensibel <uuid>=weg
+   python3 ~/.config/saga/saga_archiv.py auswahl --von entscheidungen.json      # {"<uuid>": "rein", ...}
+   ```
+   Ein `weg` lässt sich nur mit `--erzwingen` ändern.
+3. **Prüfen und hochladen** – `--trocken` gibt nur Zahlen aus (rein, sensibel, weg, unentschieden, kaputt, Paare,
+   Schwärzungen), nie Titel oder Inhalte:
+   ```sh
+   python3 ~/.config/saga/saga_archiv.py claude-export ~/Downloads/claude-export.zip --trocken
+   python3 ~/.config/saga/saga_archiv.py claude-export ~/Downloads/claude-export.zip
+   ```
+   Chats ohne Entscheidung werden **nicht** hochgeladen, sondern als `unentschieden` gezählt (ihre uuids stehen in der
+   Ausgabe; Titel zeigt die Liste). Mit `--neu rein` bzw. `--neu sensibel` gehen sie mit dieser Entscheidung hoch, und
+   sie wird in der Auswahl-Datei festgehalten; `weg` bleibt immer draußen. Wird ein Chat nachträglich von `sensibel`
+   auf `rein` gesetzt, bleibt die Marke auf dem Server (Zahl `marke_bleibt`) – entfernen mit `archiv_markieren`. Wird
+   ein schon hochgeladener Chat später `weg`, meldet der Client `weg_schon_hochgeladen`; löschen mit `archiv_loeschen`.
+
+Nicht im Archiv: Gedankengänge, der Inhalt von Anhängen (nur `[Anhang: Name, Größe]`), Bilder (`[Bild]`), Ausgaben von
+Gedächtnis-Werkzeugen und der Chat-Suche (nur ein Vermerk). Ein kaputtes Gespräch im Export wird gezählt und
+übersprungen. Andere Formate (z. B. ein Browser-Plugin für einzelne Chats) docken im Client als eigener Adapter an
+(`ADAPTER` in `saga_archiv.py`).

@@ -17,7 +17,24 @@ bzw. Token-Datei, Token mit Bereich "memory"; das Archiv muss im Konto eingescha
                                                       arbeitet im Hintergrund weiter, beendet sich sofort (exit 0)
 --trocken: nichts senden, nur Zahlen ausgeben (Paare, Bloecke, Zeichen, Schwaerzungen) - nie Inhalte.
 Stand je Datei: ~/.cache/saga-archiv-stand.json (Groesse, Zeit, letztes Paar). Log ohne Inhalte: ~/.cache/saga-archiv.log.
-Dieses Skript richtet KEINEN Hook ein - siehe docs/CLAUDE-CODE-HOOKS.md."""
+Dieses Skript richtet KEINEN Hook ein - siehe docs/CLAUDE-CODE-HOOKS.md.
+
+Chats aus claude.ai (Kanal "chat"; Datenexport aus Einstellungen > Datenschutz, ZIP mit conversations.json):
+  saga_archiv.py claude-export <zip|ordner|conversations.json> --liste <datei>
+        schreibt eine LOKALE Liste (chmod 600) je Chat: uuid, titel, datum, projekt, nachrichten, zeichen, geschwaerzt,
+        anfang (erste 300 Zeichen der ersten Nutzer-Nachricht, nach dem Geheimnisfilter), schon_entschieden.
+        ACHTUNG: Liste und Auswahl enthalten Titel und Anfaenge der Chats - nie ins Repo, nicht weitergeben.
+  saga_archiv.py auswahl <uuid>=rein|sensibel|weg ... [--von <datei.json>] [--erzwingen]
+        Entscheidungen in die Auswahl-Datei schreiben (~/.config/saga/archiv-auswahl.json, chmod 600); "weg" bleibt weg,
+        ausser mit --erzwingen.
+  saga_archiv.py claude-export <quelle> [--trocken] [--neu fragen|rein|sensibel]
+        hochladen nach Auswahl: rein = normal, sensibel = mit Sitzungsmarke sitzung_sensibel (kommt bei recall nur auf
+        direkte Frage), weg = nie. Ohne Entscheidung (Standard --neu fragen): nicht hochgeladen, nur gezaehlt (uuid in der
+        Ausgabe, Titel mit --liste). Stand je Chat (uuid + updated_at) in der Stand-Datei: ein spaeterer Export schickt
+        nur Neues.
+  Weitere Option: --auswahl <datei> (andere Auswahl-Datei). Anhaenge nur als Vermerk (Dateiname, Groesse), nie ihr Inhalt;
+  Bilder als [Bild]; Gedankengaenge (thinking) nie; Ausgaben der Gedaechtnis-Werkzeuge und der Chat-Suche nur als
+  Vermerk."""
 import json
 import os
 import sys
@@ -26,7 +43,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-VERSION = "1"
+VERSION = "2"
 CLIENT = "saga-archiv/" + VERSION
 KANAL = "claude-code"
 PROJEKTE = os.path.expanduser("~/.claude/projects")
@@ -1087,14 +1104,7 @@ def datei(pfad, trocken=False, stand=None, sender=None):
     if projekt:
         body0["projekt"] = projekt[:200]
     if sender is None:
-        import saga_hooks
-        url = os.environ.get("SAGA_URL") or cfg.get("url")
-        if not url:
-            raise LookupError("keine Adresse")
-        tok = saga_hooks.token(cfg, 5.0)
-
-        def sender(b):
-            return _post(url, tok, b)
+        sender = _sender(cfg)
     weg = []
     antworten = [a for teil in stapel(neu) for a in _senden(sender, body0, teil, weg)]
     if weg and not antworten:
@@ -1127,6 +1137,592 @@ def alle(seit=None, trocken=False):
                 summe[k] = summe.get(k, 0) + v
         summe["dateien"] = summe.get("dateien", 0) + 1
     return summe
+
+
+def _sender(cfg):
+    """POST an den Server mit dem Zugang aus hooks.json (wie saga_hooks.py)."""
+    import saga_hooks
+    url = os.environ.get("SAGA_URL") or cfg.get("url")
+    if not url:
+        raise LookupError("keine Adresse")
+    tok = saga_hooks.token(cfg, 5.0)
+
+    def sender(b):
+        return _post(url, tok, b)
+    return sender
+
+
+# --- Chats aus claude.ai (Kanal chat, 2675 Stufe 1b; docs/CLAUDE-CODE-HOOKS.md 7.1) -------------------------------------
+# Formate als Adapter (ADAPTER): erkennen(daten) -> bool, gespraeche(daten, kontext) -> je Gespraech ein normales dict oder
+# eine Ausnahme (kaputt: gezaehlt, uebersprungen). Ein zweites Format (Browser-Plugin "Chat-Exporter", einzelne Chats) dockt
+# hier mit einem eigenen Adapter an - die Paare, der Filter, Auswahl, Stand und Hochladen bleiben gemeinsam.
+# Normales Gespraech: {"uuid", "titel", "projekt", "geaendert" (Text fuer den Stand), "erstellt" (ts), "verzweigt",
+#   "nachrichten": [{"rolle": "nutzer"|"assistent", "zeit", "uuid", "teile": [{"t": "text", "text"} | {"t": "werkzeug",
+#   "name", "input", "id"} | {"t": "ergebnis", "name", "inhalt", "bezug", "fehler"} | {"t": "anhang", "name", "groesse",
+#   "bild"} | {"t": "vermerk", "typ"}]}]} - die Nachrichten schon auf dem gewaehlten Pfad (Verzweigungen aufgeloest).
+CHAT_KANAL = "chat"
+CHAT_CLIENT = CLIENT + " claude.ai-export/1"
+AUSWAHL = os.path.expanduser("~/.config/saga/archiv-auswahl.json")
+ENTSCHEIDUNGEN = ("rein", "sensibel", "weg")
+NEU_MODI = ("fragen", "rein", "sensibel")
+ANFANG = 300                         # Zeichen der ersten Nutzer-Nachricht in der Liste
+EXPORT_MAX = 2 * 1024 ** 3           # groesste conversations.json (entpackt), die gelesen wird
+# Chat: MCP-Werkzeuge ohne "mcp__" (bare oder mit Server-Praefix) und die Chat-Suchen von claude.ai (wiederholen andere
+# Chats - auch solche mit "weg"); gleich in saga/memory_archiv.py ECHO_CHAT
+ECHO_CHAT = ECHO + ("conversation_search", "recent_chats")
+_ECHO_CHAT_RX = _re.compile(r"(?:[A-Za-z0-9 _-]{1,80}(?:__|:|\.|/))?([A-Za-z_]{1,40})")
+_BILD_ENDUNG = {"png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg", "avif"}
+
+
+def ist_echo_chat(name):
+    """recall, saga:recall, saga__recall, mcp__saga__recall, conversation_search ... (Kanal chat)."""
+    if not isinstance(name, str):
+        return False
+    if name.startswith("mcp__"):
+        return name.rsplit("__", 1)[-1] in ECHO_CHAT
+    m = _ECHO_CHAT_RX.fullmatch(name.strip())
+    return bool(m) and m.group(1).lower() in ECHO_CHAT
+
+
+def _zeit(v):
+    """ISO-Zeit (Z, beliebig viele Nachkommastellen, ohne Zone = UTC) oder Zahl (s, ms) -> Sekunden; sonst None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        if not _math.isfinite(v) or v <= 0:
+            return None
+        return float(v) / 1000 if v > 1e12 else float(v)
+    if not isinstance(v, str) or not v.strip():
+        return None
+    st = v.strip().replace("Z", "+00:00").replace("z", "+00:00")
+    st = _re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], st, count=1)
+    try:
+        d = datetime.fromisoformat(st)
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        from datetime import timezone
+        d = d.replace(tzinfo=timezone.utc)
+    t_ = d.timestamp()
+    return t_ if t_ > 0 else None
+
+
+def _groesse(n):
+    if isinstance(n, bool) or not isinstance(n, (int, float)) or n < 0:
+        return ""
+    if n < 1024:
+        return f"{int(n)} B"
+    if n < 1024 ** 2:
+        return f"{n / 1024:.0f} KB"
+    return f"{n / 1024 ** 2:.1f} MB"
+
+
+def _ist_bild(name, typ, art):
+    if isinstance(art, str) and art.lower() == "image":
+        return True
+    if isinstance(typ, str) and typ.lower().startswith("image/"):
+        return True
+    return isinstance(name, str) and "." in name and name.rsplit(".", 1)[1].lower() in _BILD_ENDUNG
+
+
+def _anhaenge(m):
+    """attachments/files/files_v2 einer Nachricht -> Teile {"t": "anhang"}; NIE extracted_content oder anderer Inhalt."""
+    out, seen = [], set()
+    for k in ("attachments", "files", "files_v2"):
+        for a in m.get(k) or ():
+            if not isinstance(a, dict):
+                continue
+            name = a.get("file_name") or a.get("name") or ""
+            name = name if isinstance(name, str) else ""
+            key = (a.get("file_uuid") or a.get("uuid") or "") or name
+            if key and key in seen:
+                continue
+            seen.add(key)
+            out.append({"t": "anhang", "name": name[:300], "groesse": a.get("file_size", a.get("size")),
+                        "bild": _ist_bild(name, a.get("file_type"), a.get("file_kind"))})
+    return out
+
+
+def _cai_teile(m):
+    """Eine claude.ai-Nachricht -> Teile. Bekannte Bloecke: text, thinking (weg), tool_use/*_tool_use, tool_result/
+    *_tool_result, image; andere als Vermerk. Ohne Textblock gilt das Feld text (aeltere Exporte)."""
+    teile, hat_text = [], False
+    for b in m.get("content") if isinstance(m.get("content"), list) else ():
+        if not isinstance(b, dict):
+            continue
+        typ = b.get("type")
+        typ = typ if isinstance(typ, str) else ""
+        if typ == "text":
+            hat_text = True
+            if isinstance(b.get("text"), str) and b["text"].strip():
+                teile.append({"t": "text", "text": b["text"]})
+        elif typ in ("thinking", "redacted_thinking"):
+            continue
+        elif typ == "tool_use" or typ.endswith("_tool_use"):
+            teile.append({"t": "werkzeug", "name": b.get("name"), "input": b.get("input"),
+                          "id": b.get("id") or b.get("tool_use_id")})
+        elif typ == "tool_result" or typ.endswith("_tool_result"):
+            teile.append({"t": "ergebnis", "name": b.get("name"), "inhalt": b.get("content"), "bezug": b.get("tool_use_id"),
+                          "fehler": b.get("is_error") is True})
+        elif typ == "image":
+            teile.append({"t": "anhang", "name": "", "groesse": None, "bild": True})
+        else:
+            teile.append({"t": "vermerk", "typ": typ})
+    if not hat_text and isinstance(m.get("text"), str) and m["text"].strip():
+        teile.insert(0, {"t": "text", "text": m["text"]})
+    return teile + _anhaenge(m)
+
+
+def _pfad(msgs):
+    """Verzweigungen (bearbeitete oder neu erzeugte Nachrichten): der Pfad zum neuesten Blatt (spaetestes created_at, bei
+    Gleichstand das spaetere in der Liste). Ohne parent_message_uuid: die Liste, wie sie ist. -> (Pfad, verzweigt)."""
+    if not any(m["parent"] for m in msgs):
+        return msgs, False
+    by = {m["uuid"]: m for m in msgs if m["uuid"]}
+    eltern = {m["parent"] for m in msgs if m["parent"] in by}
+    blaetter = [m for m in msgs if m["uuid"] not in eltern]
+    if not blaetter:                          # nur ein Kreis: die Liste, wie sie ist
+        return msgs, True
+    cur = max(blaetter, key=lambda m: (m["zeit"] or 0.0, m["i"]))
+    pfad, seen = [], set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        pfad.append(cur)
+        cur = by.get(cur["parent"])
+    pfad.reverse()
+    return pfad, len(blaetter) > 1
+
+
+class ClaudeAiExport:
+    """claude.ai-Datenexport: conversations.json = Liste von Gespraechen {uuid, name, created_at, updated_at, chat_messages:
+    [{uuid, sender, text, content, created_at, attachments, files, parent_message_uuid}]}; projects.json {uuid, name}.
+    Unbekannte Felder werden uebergangen."""
+    name = "claude.ai"
+
+    @staticmethod
+    def erkennen(daten):
+        return isinstance(daten, list) and (not daten or any(isinstance(g, dict) and "chat_messages" in g for g in daten[:50]))
+
+    @staticmethod
+    def gespraech(g, kontext):
+        if not isinstance(g, dict) or not isinstance(g.get("uuid"), str) or not g["uuid"].strip():
+            raise ValueError("ohne uuid")
+        roh = g.get("chat_messages")
+        if not isinstance(roh, list):
+            raise ValueError("ohne chat_messages")
+        msgs = []
+        for i, m in enumerate(roh):
+            if not isinstance(m, dict):
+                raise ValueError("Nachricht")
+            rolle = {"human": "nutzer", "user": "nutzer", "assistant": "assistent"}.get(m.get("sender"))
+            if rolle is None:
+                continue
+            par = m.get("parent_message_uuid")
+            msgs.append({"i": i, "uuid": m.get("uuid") if isinstance(m.get("uuid"), str) else None,
+                         "parent": par if isinstance(par, str) and par else None, "rolle": rolle,
+                         "zeit": _zeit(m.get("created_at")), "teile": _cai_teile(m)})
+        pfad, verzweigt = _pfad(msgs)
+        proj = None
+        pr = g.get("project")
+        puid = g.get("project_uuid") or (pr.get("uuid") if isinstance(pr, dict) else None)
+        if isinstance(puid, str):
+            proj = (kontext.get("projekte") or {}).get(puid)
+        if proj is None and isinstance(pr, dict) and isinstance(pr.get("name"), str):
+            proj = pr["name"]
+        titel = g.get("name") if isinstance(g.get("name"), str) else ""
+        return {"uuid": g["uuid"].strip()[:200], "titel": titel, "projekt": proj if isinstance(proj, str) and proj.strip() else None,
+                "geaendert": str(g.get("updated_at") or ""), "erstellt": _zeit(g.get("created_at")),
+                "verzweigt": verzweigt, "nachrichten": pfad}
+
+
+ADAPTER = (ClaudeAiExport,)                 # Andockpunkt: weitere Formate (z. B. Browser-Plugin) hier anfuegen
+
+
+def _json_lesen(f, groesse=None):
+    if groesse is not None and groesse > EXPORT_MAX:
+        raise ValueError("zu gross")
+    return json.load(f)
+
+
+def export_lesen(quelle):
+    """ZIP, Ordner oder einzelne JSON-Datei -> (Adapter, Rohliste, kontext). Aus dem ZIP wird nichts entpackt, nur die zwei
+    Dateien gelesen; projects.json nur fuer uuid und Name (nie die Projektdokumente)."""
+    import zipfile
+    conv, proj = None, None
+    if os.path.isdir(quelle):
+        with open(os.path.join(quelle, "conversations.json"), encoding="utf-8") as f:
+            conv = _json_lesen(f, os.path.getsize(os.path.join(quelle, "conversations.json")))
+        pp = os.path.join(quelle, "projects.json")
+        if os.path.isfile(pp):
+            with open(pp, encoding="utf-8") as f:
+                proj = _json_lesen(f, os.path.getsize(pp))
+    elif zipfile.is_zipfile(quelle):
+        import io as _io
+        with zipfile.ZipFile(quelle) as z:
+            def finde(n):
+                k = [i for i in z.infolist() if i.filename == n or i.filename.endswith("/" + n)]
+                return min(k, key=lambda i: len(i.filename)) if k else None
+            ic, ip = finde("conversations.json"), finde("projects.json")
+            if ic is None:
+                raise ValueError("keine conversations.json im ZIP")
+            with z.open(ic) as f:
+                conv = _json_lesen(_io.TextIOWrapper(f, encoding="utf-8"), ic.file_size)
+            if ip is not None:
+                with z.open(ip) as f:
+                    proj = _json_lesen(_io.TextIOWrapper(f, encoding="utf-8"), ip.file_size)
+    else:
+        with open(quelle, encoding="utf-8") as f:
+            conv = _json_lesen(f, os.path.getsize(quelle))
+        pp = os.path.join(os.path.dirname(os.path.abspath(quelle)), "projects.json")
+        if os.path.basename(quelle) == "conversations.json" and os.path.isfile(pp):
+            with open(pp, encoding="utf-8") as f:
+                proj = _json_lesen(f, os.path.getsize(pp))
+    if isinstance(conv, dict) and isinstance(conv.get("conversations"), list):
+        conv = conv["conversations"]
+    projekte = {}
+    for p_ in proj if isinstance(proj, list) else ():
+        if isinstance(p_, dict) and isinstance(p_.get("uuid"), str) and isinstance(p_.get("name"), str):
+            projekte[p_["uuid"]] = p_["name"]
+    for a in ADAPTER:
+        if a.erkennen(conv):
+            return a, conv, {"projekte": projekte}
+    raise ValueError("unbekanntes Format")
+
+
+def _chat_ergebnis_text(c):
+    """Inhalt eines Werkzeug-Ergebnisses (claude.ai): Text, Bilder als [Bild], andere Bloecke mit Textfeld als Text."""
+    if isinstance(c, str):
+        return c
+    if isinstance(c, dict):
+        c = [c]
+    out = []
+    for b in c if isinstance(c, list) else ():
+        if isinstance(b, str):
+            out.append(b)
+        elif isinstance(b, dict) and b.get("type") == "image":
+            out.append("[Bild]")
+        elif isinstance(b, dict) and isinstance(b.get("text"), str):
+            out.append(b["text"])
+        elif isinstance(b, dict):
+            typ = _re.sub(r"[^\w.-]", "", str(b.get("type") or ""))[:40] or "?"
+            out.append(f"[{typ}]")
+    return "\n".join(out)
+
+
+def _vermerk(typ):
+    """Unbekannter Block: nur sein Typ (bereinigt), nie sein Inhalt."""
+    return "[Block: " + (_re.sub(r"[^\w.-]", "", str(typ or ""))[:40] or "?") + "]"
+
+
+def _anhang_text(a):
+    """Vermerk statt Inhalt: [Bild] bzw. [Anhang: <Dateiname gefiltert>, <Groesse>]."""
+    if a.get("bild"):
+        return "[Bild]"
+    name = schwaerzen(" ".join(str(a.get("name") or "").split())[:200])[0] or "ohne Namen"
+    g = _groesse(a.get("groesse"))
+    return f"[Anhang: {name}" + (f", {g}]" if g else "]")
+
+
+def chat_paare(g):
+    """Normales Gespraech -> (meta, paare) wie zerlegen(): eine Nutzer-Nachricht + die folgenden Antworten = ein Paar;
+    Bloecke geschwaerzt und vorgekuerzt. paare tragen intern "_m" = Index der letzten Nachricht (Stand)."""
+    meta = {"geschwaerzt": 0, "ausgelassen": 0}
+    paare, cur = [], None
+    offen = []                                   # Werkzeugaufrufe ohne Ergebnis: [id, name, pruef]
+    zaehler = [0]
+    letzte = [g.get("erstellt") or 0.0]
+
+    def neu(zeit):
+        nonlocal cur
+        z = zeit or letzte[0] or 0.0
+        letzte[0] = z
+        cur = {"nr": len(paare), "zeit": z, "bloecke": [], "_m": -1}
+        paare.append(cur)
+
+    def add(art, text, name=None, ref=None):
+        if cur is None:
+            neu(None)
+        if not text:
+            return
+        if len(text) > ROH_MAX:
+            text = kopf_ende(text, ROH_MAX)
+        t_, n = schwaerzen(text)
+        t_, n2 = schnitt(kopf_ende(t_, VOR[art]))
+        meta["geschwaerzt"] += n + n2 + (text.count("[GEHEIM:") if art == "werkzeug" else 0)
+        b = {"art": art, "text": t_}
+        if name:
+            b["name"] = name
+        if ref:
+            b["id" if art == "werkzeug" else "bezug"] = ref
+        cur["bloecke"].append(b)
+
+    for mi, m in enumerate(g["nachrichten"]):
+        if m["rolle"] == "nutzer":
+            neu(m["zeit"])
+            texte = [t["text"].strip() for t in m["teile"] if t["t"] == "text" and t["text"].strip()]
+            texte += [_anhang_text(t) for t in m["teile"] if t["t"] == "anhang"]
+            texte += [_vermerk(t.get("typ")) for t in m["teile"] if t["t"] == "vermerk"]
+            add("nutzer", "\n".join(texte))
+        for t in m["teile"]:
+            if m["rolle"] == "nutzer" and t["t"] in ("text", "anhang", "vermerk"):
+                continue
+            if t["t"] == "text":
+                add("text", t["text"].strip())
+            elif t["t"] == "anhang":
+                add("text", _anhang_text(t))
+            elif t["t"] == "vermerk":
+                add("text", _vermerk(t.get("typ")))
+            elif t["t"] == "werkzeug":
+                name = str(t.get("name") or "?")[:100]
+                zaehler[0] += 1
+                wid = _ref(t.get("id")) or f"w{zaehler[0]}"
+                roh = t.get("input") if isinstance(t.get("input"), dict) else {}
+                eing = werkzeug_text(name, t.get("input"))
+                pruef = str(roh.get("command") or roh.get("file_path") or roh.get("path") or "")[:ROH_MAX] or eing
+                offen.append([wid, name, pruef])
+                add("werkzeug", eing or "-", name=name, ref=wid)
+            elif t["t"] == "ergebnis":
+                bez = _ref(t.get("bezug"))
+                ziel = next((w for w in offen if w[0] == bez), None) if bez else None
+                if ziel is None:                     # ohne (bekannten) Bezug: der erste offene Aufruf gleichen Namens, sonst der erste
+                    ziel = next((w for w in offen if t.get("name") and w[1] == t.get("name")), None) or (offen[0] if offen else None)
+                if ziel is not None:
+                    offen.remove(ziel)
+                    bez = ziel[0]
+                if ist_echo_chat(t.get("name")) or (ziel is not None and ist_echo_chat(ziel[1])):
+                    add("ergebnis", ECHO_TEXT, ref=bez)
+                elif ziel is not None and sensible_quelle(ziel[2]):
+                    meta["geschwaerzt"] += 1
+                    add("ergebnis", "[GEHEIM:datei]", ref=bez)
+                else:
+                    s_ = _chat_ergebnis_text(t.get("inhalt"))
+                    add("ergebnis", ("Fehler: " if t.get("fehler") else "") + s_ if s_ else "", ref=bez)
+        if cur is not None:
+            cur["_m"] = mi
+    paare = [p for p in paare if p["bloecke"]]
+    for i, p in enumerate(paare):
+        p["nr"] = i
+        meta["ausgelassen"] += begrenzen(p)
+    return meta, paare
+
+
+def _kette(g, bis):
+    import hashlib
+    return hashlib.sha256("\n".join(str(m.get("uuid") or "") for m in g["nachrichten"][:bis]).encode()).hexdigest()[:32]
+
+
+def _datei_600(pfad, daten):
+    """JSON schreiben, nur fuer den Besitzer lesbar (auch wenn die Datei vorher offener war)."""
+    pfad = os.path.abspath(os.path.expanduser(pfad))
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    tmp = pfad + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(daten, f, ensure_ascii=False, indent=1)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, pfad)
+    os.chmod(pfad, 0o600)
+
+
+def _im_git(pfad):
+    """Liegt der Pfad in einem Git-Arbeitsbaum unterhalb des Home-Ordners (z. B. ~/src/saga)? Liste und Auswahl gehoeren
+    nie in ein Repo. Ein Repo im Home-Ordner selbst (Dotfiles) zaehlt nicht, sonst ginge kein Pfad unter ~."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    d = os.path.realpath(os.path.dirname(os.path.abspath(os.path.expanduser(pfad))))
+    while d != home:
+        if os.path.exists(os.path.join(d, ".git")):
+            return True
+        n = os.path.dirname(d)
+        if n == d:
+            return False
+        d = n
+    return False
+
+
+def auswahl_laden(pfad=None):
+    """Auswahl-Datei -> {uuid: "rein"|"sensibel"|"weg"} (fehlt sie: leer). Ungueltige Werte: ValueError (nie raten).
+    Zu offene Rechte werden auf 600 gesetzt."""
+    pfad = os.path.expanduser(pfad or AUSWAHL)
+    try:
+        st = os.stat(pfad)
+    except OSError:
+        return {}
+    if st.st_mode & 0o077:
+        os.chmod(pfad, 0o600)
+    with open(pfad, encoding="utf-8") as f:
+        d = json.load(f)
+    if isinstance(d, dict) and isinstance(d.get("auswahl"), dict):
+        d = d["auswahl"]
+    if not isinstance(d, dict):
+        raise ValueError("Auswahl: kein Objekt")
+    out = {}
+    for k, v in d.items():
+        if k.startswith("_"):                     # Kommentare
+            continue
+        if v not in ENTSCHEIDUNGEN:
+            raise ValueError("Auswahl: ungueltiger Wert")
+        out[k] = v
+    return out
+
+
+def auswahl_speichern(d, pfad=None):
+    pfad = pfad or AUSWAHL
+    if _im_git(pfad):
+        raise ValueError("Auswahl-Datei liegt in einem Git-Repo")
+    _datei_600(pfad, {"_hinweis": "Lokal, nicht ins Repo: Entscheidung je claude.ai-Chat (uuid) rein | sensibel | weg",
+                      "auswahl": dict(sorted(d.items()))})
+
+
+def auswahl_setzen(paare_, pfad=None, erzwingen=False):
+    """uuid=wert ... in die Auswahl-Datei. "weg" bleibt weg (ausser erzwingen). -> Zahlen."""
+    d = auswahl_laden(pfad)
+    z = {"gesetzt": 0, "weg_bleibt": 0}
+    for uuid, wert in paare_:
+        if wert not in ENTSCHEIDUNGEN or not uuid or len(uuid) > 200:
+            raise ValueError("ungueltig: uuid=rein|sensibel|weg")
+        if d.get(uuid) == "weg" and wert != "weg" and not erzwingen:
+            z["weg_bleibt"] += 1
+            continue
+        d[uuid] = wert
+        z["gesetzt"] += 1
+    auswahl_speichern(d, pfad)
+    return z
+
+
+def _iso_lokal(ts_):
+    return datetime.fromtimestamp(ts_).isoformat(timespec="minutes") if ts_ else None
+
+
+def _gespraeche(quelle, z):
+    """Alle Gespraeche des Exports normal, kaputte gezaehlt (z["kaputt"]) und uebersprungen."""
+    adapter, roh, kontext = export_lesen(quelle)
+    out = []
+    for g in roh:
+        try:
+            n = adapter.gespraech(g, kontext)
+            out.append((n, chat_paare(n)))
+        except Exception:  # noqa: BLE001 - ein kaputtes Gespraech haelt die anderen nicht auf
+            z["kaputt"] += 1
+    return out
+
+
+def liste(quelle, ziel, auswahl_pfad=None):
+    """--liste: lokale JSON-Datei (600) zum Entscheiden; Ausgabe nur Zahlen."""
+    if _im_git(ziel):
+        raise ValueError("Liste liegt in einem Git-Repo - bitte ausserhalb ablegen")
+    ausw = auswahl_laden(auswahl_pfad)
+    z = {"gespraeche": 0, "kaputt": 0, "unentschieden": 0}
+    eintraege = []
+    for g, (meta, paare) in _gespraeche(quelle, z):
+        z["gespraeche"] += 1
+        zeiten = [m["zeit"] for m in g["nachrichten"] if m["zeit"]]
+        erst = next((b["text"] for p in paare for b in p["bloecke"] if b["art"] == "nutzer"), "")
+        eintraege.append({"uuid": g["uuid"], "titel": schwaerzen(g["titel"])[0][:300],
+                          "datum": {"erste": _iso_lokal(min(zeiten)) if zeiten else None,
+                                    "letzte": _iso_lokal(max(zeiten)) if zeiten else None},
+                          "projekt": schwaerzen(g["projekt"])[0][:200] if g["projekt"] else None,
+                          "nachrichten": len(g["nachrichten"]), "verzweigt": g["verzweigt"],
+                          "zeichen": sum(len(b["text"]) for p in paare for b in p["bloecke"]),
+                          "geschwaerzt": meta["geschwaerzt"], "anfang": erst[:ANFANG],
+                          "schon_entschieden": ausw.get(g["uuid"])})
+        if g["uuid"] not in ausw:
+            z["unentschieden"] += 1
+    _datei_600(ziel, {"_hinweis": "Lokal, nicht ins Repo und nicht weitergeben: Titel und Anfaenge der Chats (gefiltert).",
+                      "quelle": "claude.ai", "kaputt": z["kaputt"], "gespraeche": eintraege})
+    return z
+
+
+def claude_export(quelle, trocken=False, neu="fragen", auswahl_pfad=None, stand=None, sender=None):
+    """Chats nach Auswahl hochladen (Kanal chat). -> Zahlen (bei trocken nur Zahlen, sonst dazu die uuids der
+    unentschiedenen). sender(body) -> Antwort (Tests); sonst POST an den Server."""
+    if neu not in NEU_MODI:
+        raise ValueError("--neu fragen|rein|sensibel")
+    ausw = auswahl_laden(auswahl_pfad)
+    stand = _stand_laden() if stand is None else stand
+    z = {k: 0 for k in ("gespraeche", "kaputt", "rein", "sensibel", "weg", "unentschieden", "leer", "unveraendert", "gesendet",
+                        "paare", "bloecke", "zeichen", "geschwaerzt", "uebersprungen", "ausgelassen", "gesperrt",
+                        "marke_bleibt", "weg_schon_hochgeladen")}
+    offen, neu_ent = [], {}
+    cfg = {}
+    for g, (meta, paare) in _gespraeche(quelle, z):
+        z["gespraeche"] += 1
+        key = "chat:" + g["uuid"]
+        alt = stand.get(key) if isinstance(stand.get(key), dict) else {}
+        ent = ausw.get(g["uuid"])
+        if ent == "weg":
+            z["weg"] += 1
+            if alt:
+                z["weg_schon_hochgeladen"] += 1
+            continue
+        if ent is None:
+            if neu == "fragen":
+                z["unentschieden"] += 1
+                offen.append(g["uuid"])
+                continue
+            ent = neu_ent[g["uuid"]] = neu
+        z[ent] += 1
+        if not paare:
+            z["leer"] += 1
+            continue
+        if alt.get("marke") == "sensibel" and ent == "rein":
+            z["marke_bleibt"] += 1                # klebrig: zurueck nur ueber archiv_markieren
+        n_alt = alt.get("n") if isinstance(alt.get("n"), int) else 0
+        gleich = alt.get("geaendert") == g["geaendert"] and 0 < n_alt <= len(g["nachrichten"]) \
+            and alt.get("kette") == _kette(g, n_alt)
+        if gleich and n_alt == len(g["nachrichten"]) and (alt.get("marke") == ent or ent == "rein"):
+            z["unveraendert"] += 1
+            continue
+        if gleich or (n_alt and alt.get("kette") == _kette(g, n_alt)):
+            senden = [p for p in paare if p["_m"] >= n_alt - 1] or paare[-1:]   # nur Neues (letztes Paar kann gewachsen sein)
+        else:
+            senden = paare                                                    # Pfad geaendert (Verzweigung): alles, Server erkennt Doppel
+        z["paare"] += len(senden)
+        z["bloecke"] += sum(len(p["bloecke"]) for p in senden)
+        z["zeichen"] += sum(len(b["text"]) for p in senden for b in p["bloecke"])
+        z["geschwaerzt"] += meta["geschwaerzt"]
+        z["ausgelassen"] += meta["ausgelassen"]
+        if trocken:
+            continue
+        if sender is None:
+            try:
+                import saga_hooks
+                cfg = saga_hooks.load_config()
+            except ImportError:
+                cfg = {}
+            sender = _sender(cfg)
+        body0 = {"kanal": CHAT_KANAL, "sitzung": g["uuid"], "client": CHAT_CLIENT}
+        if g["projekt"]:
+            body0["projekt"] = g["projekt"][:200]
+        if ent == "sensibel":
+            body0["sitzung_sensibel"] = True
+        weg = []
+        teile = [[{k: v for k, v in p.items() if k != "_m"} for p in s_] for s_ in stapel(senden)]
+        antworten = [a for teil in teile for a in _senden(sender, body0, teil, weg)]
+        if weg and not antworten:
+            z["uebersprungen"] += len(weg)
+            log("claude-export: ein Gespraech ganz abgelehnt")
+            continue                                  # Stand bleibt: beim naechsten Lauf erneut
+        z["uebersprungen"] += len(weg)
+        z["gesendet"] += 1
+        if any(isinstance(a, dict) and a.get("gesperrt") for a in antworten):
+            z["gesperrt"] += 1
+        stand[key] = {"geaendert": g["geaendert"], "n": len(g["nachrichten"]), "kette": _kette(g, len(g["nachrichten"])),
+                      "marke": ent}
+        _stand_speichern(stand)
+        if g["uuid"] in neu_ent:
+            ausw[g["uuid"]] = ent
+            auswahl_speichern(ausw, auswahl_pfad)
+    log("claude-export: " + ", ".join(f"{k} {v}" for k, v in z.items() if v))
+    if not trocken and offen:
+        z["unentschieden_uuids"] = offen[:100]
+    return z
 
 
 def _pfad_ok(p):
@@ -1186,8 +1782,61 @@ def main(argv):
         seit = args[args.index("--seit") + 1] if "--seit" in args and args.index("--seit") + 1 < len(args) else None
         print(json.dumps(alle(seit, trocken), ensure_ascii=False))
         return 0
+    if args[0] in ("claude-export", "auswahl"):
+        try:
+            return _chat_main(args, trocken)
+        except (OSError, ValueError, LookupError) as ex:
+            # nur der Typ und eine feste Meldung (keine Inhalte); ValueError-Texte stammen aus diesem Skript
+            print(json.dumps({"fehler": type(ex).__name__, "meldung": str(ex)[:200] if isinstance(ex, ValueError) else ""},
+                             ensure_ascii=False))
+            return 1
     print(__doc__)
     return 2
+
+
+def _opt(args, name):
+    """--name wert aus args nehmen -> wert (oder None)."""
+    if name not in args:
+        return None
+    i = args.index(name)
+    if i + 1 >= len(args):
+        raise ValueError(name + " ohne Wert")
+    v = args[i + 1]
+    del args[i:i + 2]
+    return v
+
+
+def _chat_main(args, trocken):
+    args = list(args)
+    ausw = _opt(args, "--auswahl")
+    if args[0] == "auswahl":
+        erzw = "--erzwingen" in args
+        args = [a for a in args if a != "--erzwingen"]
+        von = _opt(args, "--von")
+        paare_ = []
+        if von:
+            with open(von, encoding="utf-8") as f:
+                d = json.load(f)
+            d = d.get("auswahl", d) if isinstance(d, dict) else d
+            if not isinstance(d, dict):
+                raise ValueError("--von: kein Objekt uuid -> wert")
+            paare_ += [(k, v) for k, v in d.items() if not k.startswith("_")]
+        for a in args[1:]:
+            if "=" not in a:
+                raise ValueError("uuid=rein|sensibel|weg")
+            k, v = a.split("=", 1)
+            paare_.append((k.strip(), v.strip()))
+        print(json.dumps(auswahl_setzen(paare_, ausw, erzw), ensure_ascii=False))
+        return 0
+    ziel = _opt(args, "--liste")
+    neu = _opt(args, "--neu") or "fragen"
+    if len(args) != 2:
+        raise ValueError("claude-export <zip|ordner|conversations.json>")
+    if ziel:
+        print(json.dumps(liste(args[1], ziel, ausw), ensure_ascii=False))
+    else:
+        print(json.dumps(claude_export(args[1], trocken, neu, ausw), ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":

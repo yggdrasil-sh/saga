@@ -930,7 +930,8 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
                                                          {"art": "werkzeug", "name": "Bash", "text": "…", "id": "t1"},
                                                          {"art": "ergebnis", "text": "…", "bezug": "t1"}]}]}
 ```
-- Kanäle `claude-code`, `chat`, `sprache` (die beiden letzten werden in Stufe 1 nur angenommen, es gibt noch keinen Client).
+- Kanäle `claude-code`, `chat` (Chats aus dem claude.ai-Datenexport, Abschnitt 15.7), `sprache` (wird nur angenommen, es gibt
+  noch keinen Erzeuger).
 - Höchstens 200 Paare je Aufruf und 400 Blöcke je Paar (die ganze Anfrage höchstens 2 MB), 30 Aufrufe je Minute und
   Schlüssel.
   Ein Block darf höchstens 20 000 Zeichen (`werkzeug`, `ergebnis`) bzw. 100 000 Zeichen (`nutzer`, `text`) lang sein, sonst
@@ -994,8 +995,8 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   Grabstein und die Sperre der hochgeladenen Paare hebt nur `"erneut": true` im Upload auf (gesperrte Zeiträume bleiben). Ablegen und
   Löschen eines Kontos laufen nacheinander (Transaktions-Sperre je Konto); Suche und Lesen zeigen nie Stücke einer
   Sitzung mit Grabstein.
-- MCP: `archiv_lesen`, `archiv_sitzungen`, `archiv_loeschen` (destruktiv, Standard `trocken: true`), alle nur Bereich
-  `memory`, nie für die Kollegin.
+- MCP: `archiv_lesen`, `archiv_sitzungen`, `archiv_loeschen` (destruktiv, Standard `trocken: true`), `archiv_markieren`
+  (Abschnitt 15.7), alle nur Bereich `memory`, nie für die Kollegin.
 
 ### 15.4 Einbetten
 
@@ -1009,7 +1010,8 @@ Stichwortsuche. Gespeichert: float16-Vektor und die Vorzeichen-Bits (1024 Dimens
   `seit`, `bis` als Filter. `auto` sucht nur, wenn die Erinnerungen nichts Starkes liefern (kein echter Treffer, bester
   score < 0,55 oder ein seltenes Stichwort der Frage – Zahl, Hostname, Befehl – steht in keinem Treffer).
 - Ergebnis als **eigenes Feld** `archiv` (höchstens 3 bei `auto`): `archiv_id, sitzung_id, kanal, projekt, datum, nr, teil,
-  kurz` (bzw. `text` mit `voll`), `score`, `gruende {rel, kw, fresh}`, `archiv: true`, `fremd: true`, ggf. `sensibel`.
+  kurz` (bzw. `text` mit `voll`), `score`, `gruende {rel, kw, fresh}`, `archiv: true`, `fremd: true`, ggf. `sensibel`
+  (= in diesem Stück wurde geschwärzt) und `sitzung_sensibel` (nur bei `immer`, Abschnitt 15.7).
   Nie in `treffer`, nie im `kontext` der Hooks. `treffer`, `hinweis`, Zähler, Schatten und Graph sind byteweise dieselben
   wie ohne Archiv (Test `tests/gedaechtnis_archiv.py`, `p_byte_gleich`).
 - Kandidaten: Volltext (`tsvector 'simple'`, Stichworte der Frage) und Bit-Vorauswahl (Hamming, 400 Kandidaten), dann
@@ -1031,3 +1033,38 @@ Stichwortsuche. Gespeichert: float16-Vektor und die Vorzeichen-Bits (1024 Dimens
 
 `tools/claude-code/saga_archiv.py` (nur Standardbibliothek, Zugang wie `saga_hooks.py`) – siehe
 [CLAUDE-CODE-HOOKS.md](CLAUDE-CODE-HOOKS.md) Abschnitt 7. Ohne Gedankengänge (thinking) und ohne Sub-Agenten-Protokolle.
+
+### 15.7 Chats aus claude.ai und Sitzungsmarke `sitzung_sensibel` (Stufe 1b)
+
+- **Kanal `chat`:** derselbe Client liest den claude.ai-Datenexport (ZIP, Ordner oder `conversations.json`) und lädt je
+  Chat eine Sitzung hoch: `sitzung` = uuid des Chats, `projekt` = Name des claude.ai-Projekts (aus `projects.json`, wenn
+  zuordenbar), `client` = `saga-archiv/2 claude.ai-export/1`, `zeit` je Paar aus `created_at` der Nutzer-Nachricht. Ein
+  Paar ist eine Nutzer-Nachricht mit den folgenden Antworten; bei Verzweigungen (bearbeitete oder neu erzeugte
+  Nachrichten, `parent_message_uuid`) zählt der Pfad zum neuesten Blatt. Gedankengänge nie; Werkzeugblöcke als
+  `werkzeug`/`ergebnis` mit `bezug`; Anhänge nur als Vermerk `[Anhang: <Dateiname>, <Größe>]` (der Name läuft durch den
+  Filter, `extracted_content` wird nie gelesen), Bilder als `[Bild]`, unbekannte Blöcke als `[Block: <typ>]`.
+  Ablauf (Liste, Auswahl, Hochladen): [CLAUDE-CODE-HOOKS.md](CLAUDE-CODE-HOOKS.md) Abschnitt 7.1.
+- **Echo-Sperre im Kanal `chat`:** im Export stehen MCP-Werkzeuge ohne `mcp__` – ohne Präfix (`recall`) oder mit
+  Server-Präfix (`saga:recall`, `saga__recall`, `saga.recall`, `saga/recall`). Server (`_ist_echo(name, "chat")`) und
+  Client erkennen diese Formen; dazu die Chat-Suchen von claude.ai (`conversation_search`, `recent_chats`), deren Ausgabe
+  andere Chats wiederholt – sonst käme ein Chat mit der Entscheidung „weg“ als Zitat zurück. Im Kanal `claude-code`
+  bleibt es bei `mcp__<server>__<werkzeug>`.
+- **Sitzungsmarke `sitzung_sensibel`** (Migration 60, `mem_archiv_sitzung.sitzung_sensibel`, Standard `false`):
+  persönliche Sitzungen kommen nur auf direkte Frage. Bei `recall` mit `archiv: auto` **nie** (schon in der
+  SQL-Bedingung, auch mit Kanalfilter), bei `archiv: immer` und beim Lesen (`GET /api/v1/memory/archiv/{id}`,
+  `archiv_lesen`, auch die Nachbarn) ja, dann mit `sitzung_sensibel: true`. Das Feld fehlt bei unmarkierten Sitzungen,
+  damit deren Antworten byteweise bleiben. `archiv_sitzungen` zeigt `sitzung_sensibel` (true/false) je Sitzung.
+- **Warum nicht `sensibel`:** Das Feld `sensibel` an Stücken und Treffern heißt seit Stufe 1 „in diesem Stück wurde
+  geschwärzt“ (`geschwaerzt > 0`) und bleibt so (Vertrag). Die Marke betrifft die ganze Sitzung und hat eine andere
+  Bedeutung (wie `sensibel` bei `remember`), deshalb ein eigener Name.
+- **Setzen:** beim Hochladen mit `"sitzung_sensibel": true` (in derselben Transaktion wie die Stücke). **Klebrig:**
+  ein späteres Hochladen ohne Marke oder mit `false` setzt sie nicht zurück; die Antwort nennt den Stand
+  (`sitzung_sensibel`). Ändern nur ausdrücklich: `POST /api/v1/memory/archiv/markieren {"sitzungen": [ids], "sensibel":
+  true|false}` bzw. MCP `archiv_markieren` – gleiche Zugangsregeln wie Löschen (Bereich `memory`, kein Schlüssel mit
+  Seitenbeschränkung, nie die Kollegin), nur eigene, nicht gelöschte Sitzungen; Antwort `{sitzungen, geaendert,
+  sensibel}`. Das Archiv darf dabei ausgeschaltet sein. `archiv_loeschen` gilt unverändert auch für markierte Sitzungen.
+- **Migration 60** fügt nur die Spalte hinzu (`ADD COLUMN IF NOT EXISTS`, wiederholbar); bestehende Sitzungen bleiben
+  unmarkiert. Rückweg: Backup `vor-schema-60` oder `ALTER TABLE mem_archiv_sitzung DROP COLUMN IF EXISTS
+  sitzung_sensibel` und `schema_version` 60 entfernen (ältere Saga-Versionen starten sonst nicht: SchemaTooNew).
+- Bleibt offen: Wird ein Zeitraum gelöscht und die Sitzung dadurch leer, verschwindet die Sitzungszeile samt Marke; der
+  Client schickt die Marke bei jedem Upload eines „sensibel“-Chats wieder mit.

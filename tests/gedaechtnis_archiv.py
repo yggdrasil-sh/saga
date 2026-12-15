@@ -646,7 +646,8 @@ def p_used():
 def p_mcp():
     from saga import tools
     names = [x.name for x in tools.for_mcp()]
-    ok("MCP: Archiv-Werkzeuge nach den Gedaechtnis-Werkzeugen", names[-3:] == ["archiv_lesen", "archiv_sitzungen", "archiv_loeschen"], names[-5:])
+    ok("MCP: Archiv-Werkzeuge nach den Gedaechtnis-Werkzeugen (Stufe 1b: + archiv_markieren)",
+       names[-4:] == ["archiv_lesen", "archiv_sitzungen", "archiv_loeschen", "archiv_markieren"], names[-5:])
     ok("MCP: archiv_loeschen destruktiv, nie Kollegin", tools.get("archiv_loeschen").destructive
        and not any(x.kollegin for x in tools.REGISTRY if x.name.startswith("archiv_")))
     out = tools.call(TA, "recall", {"text": "Welche Portnummer hat der Kranich Dienst? 48213", "projekt": "Beispiel"})

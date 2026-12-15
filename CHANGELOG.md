@@ -131,6 +131,15 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   „Spracherkennung über Saga“, Echo-Dots), bekommt der Whisper-Dienst gängige Einkaufswörter und – nur im eigenen Netz –
   die Einträge der freigegebenen Listen dieses Geräts als Hinweis (`prompt`, höchstens 400 Zeichen; de/en); gibt der
   Dienst bei Stille nur den Hinweis zurück, gilt der Text als leer.
+- **Gedächtnis-Archiv: Chats aus claude.ai (2675, Stufe 1b).** `tools/claude-code/saga_archiv.py claude-export` liest
+  den claude.ai-Datenexport (ZIP, Ordner oder `conversations.json`) und lädt die Chats im Kanal `chat` hoch (Pfad zum
+  neuesten Blatt bei Verzweigungen, ohne Gedankengänge, Anhänge nur als Vermerk mit Name und Größe, Echo-Sperre auch für
+  MCP-Namen ohne `mcp__` und die Chat-Suche). Nachimport mit Auswahl: `--liste` schreibt eine lokale Liste (600) zum
+  Entscheiden, die Auswahl-Datei hält je Chat `rein`, `sensibel` oder `weg` fest; Chats ohne Entscheidung werden nicht
+  hochgeladen. Neue Sitzungsmarke `sitzung_sensibel` (Migration 60): markierte Sitzungen kommen bei `recall` mit
+  `archiv: auto` nie, nur mit `immer` und beim Lesen; ein Upload setzt sie nur, zurück nur über
+  `POST /api/v1/memory/archiv/markieren` bzw. das neue MCP-Werkzeug `archiv_markieren`. Das Stück-Feld `sensibel`
+  (geschwärzt) bleibt unverändert. docs/MEMORY.md 15.7, docs/CLAUDE-CODE-HOOKS.md 7.1.
 - **Gedächtnis-Archiv, Stufe 1 (2675):** frühere Sitzungen als gefilterte Rohprotokolle, leise Schicht unter den
   Erinnerungen (docs/MEMORY.md 15). Je Konto aus, bis `PUT /api/account/memory {"archiv": true}`. Ablegen über
   `POST /api/v1/memory/archiv` (nur Schlüssel mit Bereich `memory` ohne Seitenbeschränkung; Geheimnisse werden im Client

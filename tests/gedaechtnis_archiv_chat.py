@@ -1,0 +1,570 @@
+"""Gedaechtnis-Archiv Stufe 1b (2675): Chats aus dem claude.ai-Datenexport (Kanal chat), Nachimport mit Auswahl und
+Sitzungsmarke sitzung_sensibel (Migration 60, docs/MEMORY.md 15.7, docs/CLAUDE-CODE-HOOKS.md 7.1).
+
+Client (tools/claude-code/saga_archiv.py): Export als ZIP, Ordner und conversations.json; kaputtes Gespraech gezaehlt und
+uebersprungen; Verzweigung -> Pfad zum neuesten Blatt; thinking nie; Werkzeugbloecke als werkzeug/ergebnis mit Bezug;
+Echo-Sperre fuer MCP-Namen ohne mcp__ (bare, saga:recall ...) und die Chat-Suche; Anhaenge nur als Vermerk (Dateiname
+gefiltert, Groesse), NIE extracted_content; Bilder als [Bild]; unbekannte Bloecke als Vermerk; Passwort in natuerlicher
+Sprache geschwaerzt; Unicode; Zeiten mit beliebig vielen Nachkommastellen. --liste (600, nicht in einem Git-Repo, Felder,
+anfang gefiltert), Auswahl-Datei (600, "weg" bleibt weg), --trocken nur Zahlen, unentschieden/weg nie hochgeladen, --neu
+rein haelt die Entscheidung fest, Stand je Chat (unveraendert -> nichts, gewachsen -> nur Neues), Log ohne Inhalte.
+Server: Migration 60, Marke beim Hochladen (klebrig: ohne/false setzt nicht zurueck), recall auto nie aus markierten
+Sitzungen, immer/Lesen mit sitzung_sensibel, Stueck-Feld sensibel unveraendert, archiv_sitzungen mit Marke, markieren
+(REST/MCP, Konten getrennt, roots 403, Eingaben 400, Log ohne Inhalte), archiv_loeschen unveraendert.
+Alles synthetisch (erfundene Chats, Test-Konten hk-test-a/-b).
+Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_archiv_chat.py"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import secrets
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+
+import db  # noqa: E402
+
+db.wait_ready()
+from saga import apitok, memory_archiv as MA  # noqa: E402
+from saga.core import _tok_hash  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CDIR = os.path.join(HERE, "..", "tools", "claude-code")
+CLIENT = os.path.join(CDIR, "saga_archiv.py")
+B_URL = os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8080")
+HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc if "BASE_URL" in os.environ else None
+A, B = "hk-test-a", "hk-test-b"
+GH = "gh" + "p_" + "Wq8m" * 9                    # synthetisch, in Teilen (Secret-Scanner)
+NAS_PW = "Kiefer-Nadel-93"
+NOW = time.time()
+res = []
+S = {}
+TA = apitok.Tok(10 ** 9 + 2677, A, "chat", "sga_chat", apitok.SCOPES, None, None)
+TB = apitok.Tok(10 ** 9 + 2678, B, "chat", "sga_chat", apitok.SCOPES, None, None)
+U1, U2, U3, U4, U6 = (f"0c0c0c0c-0000-4000-8000-00000000c00{i}" for i in (1, 2, 3, 4, 6))
+
+
+def ok(n, c, info=""):
+    res.append(bool(c))
+    print(("OK  " if c else "FAIL"), n, "" if c else str(info)[:500], flush=True)
+
+
+def pg(sql, args=()):
+    with db.connect() as c, c:
+        return c.execute(sql, args).fetchall()
+
+
+def req(m, p, b=None, bearer=None):
+    h = {"Content-Type": "application/json", "Accept": "application/json"}
+    if HOST:
+        h["Host"] = HOST
+    if bearer:
+        h["Authorization"] = "Bearer " + bearer
+    data = json.dumps(b).encode() if b is not None else None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(B_URL + p, data=data, method=m, headers=h), timeout=60) as r:
+            body, st = r.read(), r.status
+    except urllib.error.HTTPError as e:
+        body, st = e.read(), e.code
+    try:
+        return st, json.loads(body or b"null")
+    except ValueError:
+        return st, {"_raw": body[:300].decode("utf-8", "replace")}
+
+
+def token(uid, scopes, roots=None, name="chat-test"):
+    raw = apitok.PREFIX + secrets.token_urlsafe(32)
+    pg("INSERT INTO api_token (uid, name, hash, prefix, scopes, roots, created, expires) VALUES (?,?,?,?,?,?,?,?)",
+       (uid, name, _tok_hash(raw), raw[:12], json.dumps(apitok.norm_scopes(scopes)), json.dumps(roots) if roots else None,
+        time.time(), time.time() + 3600))
+    return raw
+
+
+def modul():
+    sys.path.insert(0, CDIR)
+    sp = importlib.util.spec_from_file_location("saga_archiv_chat_t", CLIENT)
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def iso(sek, nachkomma=6):
+    t_ = NOW - 5 * 86400 + sek
+    base = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t_))
+    return base + ("." + f"{int((t_ % 1) * 1e6):06d}"[:nachkomma] if nachkomma else "") + "Z"
+
+
+def msg(uuid, sender, sek, text="", content=None, parent=None, **kw):
+    d = {"uuid": uuid, "sender": sender, "text": text, "created_at": iso(sek), "updated_at": iso(sek),
+         "attachments": [], "files": [], "unbekanntes_feld": {"x": 1}}
+    if content is not None:
+        d["content"] = content
+    if parent is not None:
+        d["parent_message_uuid"] = parent
+    d.update(kw)
+    return d
+
+
+def export():
+    """Erfundener claude.ai-Export (Format laut Doku, Inhalte synthetisch)."""
+    wurzel = "00000000-0000-4000-8000-000000000000"
+    c1 = {"uuid": U1, "name": "Kranich Dienst einrichten 🦊", "created_at": iso(0), "updated_at": iso(900),
+          "project_uuid": "proj-0001", "account": {"uuid": "acc-x"}, "chat_messages": [
+              msg("m1", "human", 0, "Wie richte ich den Kranich Dienst kranich-5521 ein? Grüße, 日本語 und Кириллица.",
+                  [{"type": "text", "text": "Wie richte ich den Kranich Dienst kranich-5521 ein? Grüße, 日本語 und Кириллица."}],
+                  parent=wurzel,
+                  attachments=[{"file_name": "notizen-kranich.txt", "file_size": 2048, "file_type": "text/plain",
+                                "extracted_content": f"ANHANG-INHALT-NIE {GH} Das Passwort ist AnhangPw-777"}],
+                  files=[{"file_name": "bildschirm.png", "file_uuid": "f-1"}]),
+              msg("a1", "assistant", 60, "", [
+                  {"type": "thinking", "thinking": "GEDANKE-NIE-ARCHIVIEREN"},
+                  {"type": "text", "text": "Ich suche kurz nach."},
+                  {"type": "tool_use", "id": "tu-1", "name": "web_search", "input": {"query": "kranich-5521 Einrichtung"}},
+                  {"type": "tool_result", "tool_use_id": "tu-1", "name": "web_search",
+                   "content": [{"type": "knowledge", "title": "Doku", "url": "https://doku.example.test/k", "text": "WEBERGEBNIS-ZEILE"}]},
+                  {"type": "tool_use", "id": "tu-2", "name": "recall", "input": {"text": "Kranich"}},
+                  {"type": "tool_result", "tool_use_id": "tu-2", "name": "recall",
+                   "content": [{"type": "text", "text": "ERINNERUNG-ECHO-NIE"}]},
+                  {"type": "tool_use", "name": "Saga:remember", "input": {"titel": "x"}},
+                  {"type": "tool_result", "name": "Saga:remember", "content": "REMEMBER-ECHO-NIE"},
+                  {"type": "voice_note", "data": "STIMME-INHALT-NIE"},
+                  {"type": "text", "text": "Der Dienst lauscht auf Port 48213."}], parent="m1"),
+              # Verzweigung: m2a (aelter, verworfen) und m2b (neuer, bearbeitet) haengen beide an a1
+              msg("m2a", "human", 120, "ALTER-ZWEIG-NIE: und die Firewall?", parent="a1"),
+              msg("a2a", "assistant", 180, "Antwort im alten Zweig ALTER-ZWEIG-NIE.", parent="m2a"),
+              msg("m2b", "human", 300, f"Das Passwort für den NAS ist {NAS_PW}! Und die Firewall?", parent="a1"),
+              msg("a2b", "assistant", 360, "", [{"type": "text", "text": "Neuer Zweig: Port 48213 in der Firewall freigeben."}],
+                  parent="m2b"),
+          ]}
+    c2 = {"uuid": U2, "name": "Privates Tagebuch", "created_at": iso(1000), "updated_at": iso(1100), "chat_messages": [
+        msg("p1", "human", 1000, "Ganz privat: der zaunkoenig-4711 ist mein Spitzname.", created_at=iso(1000, 3)),
+        msg("p2", "assistant", 1060, "Verstanden, zaunkoenig-4711 bleibt unter uns.", created_at=iso(1060, 0)),
+    ]}
+    c3 = {"uuid": U3, "name": "Weg damit", "created_at": iso(2000), "updated_at": iso(2000), "chat_messages": [
+        msg("w1", "human", 2000, "WEG-INHALT-NIE amsel-3333"), msg("w2", "assistant", 2060, "WEG-ANTWORT-NIE")]}
+    c4 = {"uuid": U4, "name": "Noch unentschieden", "created_at": iso(3000), "updated_at": iso(3000), "chat_messages": [
+        msg("n1", "human", 3000, "UNENTSCHIEDEN-INHALT-NIE drossel-2222"), msg("n2", "assistant", 3060, "Antwort")]}
+    c5 = {"name": "Kaputt ohne uuid", "chat_messages": "kaputt"}
+    c6 = {"uuid": U6, "name": "Suche in alten Chats", "created_at": iso(4000), "updated_at": iso(4000), "chat_messages": [
+        msg("s1", "human", 4000, "Was hatten wir zum specht-6060 besprochen?"),
+        msg("s2", "assistant", 4060, "", [{"type": "tool_use", "name": "conversation_search", "input": {"query": "specht"}},
+                                          {"type": "tool_result", "name": "conversation_search",
+                                           "content": [{"type": "text", "text": "ZITAT-ANDERER-CHAT-NIE WEG-INHALT-NIE"}]},
+                                          {"type": "text", "text": "Zum specht-6060 gab es nur eine Notiz."}])]}
+    return [c1, c2, c3, c4, c5, c6, "kein-objekt"], [{"uuid": "proj-0001", "name": "Testprojekt Kranich",
+                                                       "docs": [{"content": "PROJEKTDOKU-NIE"}]}]
+
+
+def schreibe_export(tmp):
+    conv, proj = export()
+    d = os.path.join(tmp, "export")
+    os.makedirs(d, exist_ok=True)
+    for n, o in (("conversations.json", conv), ("projects.json", proj), ("users.json", [{"uuid": "u", "full_name": "Test"}])):
+        with open(os.path.join(d, n), "w", encoding="utf-8") as f:
+            json.dump(o, f, ensure_ascii=False)
+    z = os.path.join(tmp, "export.zip")
+    with zipfile.ZipFile(z, "w") as zf:
+        for n in ("conversations.json", "projects.json", "users.json"):
+            zf.write(os.path.join(d, n), "data-2026/" + n)
+    return d, z
+
+
+def alles(paare):
+    return "\n".join(b["text"] + " " + b.get("name", "") for p in paare for b in p["bloecke"])
+
+
+VERBOTEN = ("ANHANG-INHALT-NIE", GH, "AnhangPw-777", "GEDANKE-NIE", "ERINNERUNG-ECHO-NIE", "REMEMBER-ECHO-NIE",
+            "STIMME-INHALT-NIE", "ALTER-ZWEIG-NIE", NAS_PW, "ZITAT-ANDERER-CHAT-NIE", "PROJEKTDOKU-NIE")
+
+
+# --- Client ohne Server --------------------------------------------------------------------------------------------------
+def p_client(cl, tmp):
+    d, z = schreibe_export(tmp)
+    a1, roh1, k1 = cl.export_lesen(z)
+    a2, roh2, _ = cl.export_lesen(d)
+    a3, roh3, _ = cl.export_lesen(os.path.join(d, "conversations.json"))
+    ok("Export: ZIP (Unterordner), Ordner, conversations.json gleich; Adapter claude.ai; Projekte nur uuid/Name",
+       a1 is a2 is a3 is cl.ClaudeAiExport and roh1 == roh2 == roh3 and k1["projekte"] == {"proj-0001": "Testprojekt Kranich"}, k1)
+    ok("Andockpunkt: ADAPTER-Liste, unbekanntes Format -> Fehler", cl.ADAPTER[0] is cl.ClaudeAiExport
+       and _wirft(lambda: cl.export_lesen(_json_datei(tmp, "fremd.json", {"messages": []}))))
+    z_ = {"kaputt": 0}
+    gs = {g["uuid"]: (g, p) for g, p in cl._gespraeche(z, z_)}
+    ok("kaputtes Gespraech + Nicht-Objekt gezaehlt und uebersprungen, die anderen da", z_["kaputt"] == 2
+       and set(gs) == {U1, U2, U3, U4, U6}, (z_, list(gs)))
+    g1, p1 = gs[U1][0], gs[U1][1][1]
+    t1 = alles(p1)
+    ok("Verzweigung: Pfad zum neuesten Blatt (m2b), alter Zweig fehlt", g1["verzweigt"] and [m["uuid"] for m in g1["nachrichten"]]
+       == ["m1", "a1", "m2b", "a2b"] and "ALTER-ZWEIG" not in t1 and "Neuer Zweig" in t1, [m["uuid"] for m in g1["nachrichten"]])
+    ok("Projekt aus projects.json", g1["projekt"] == "Testprojekt Kranich")
+    leck = [v for v in VERBOTEN if v in t1]
+    ok("nie: Anhang-Inhalt, Token, thinking, Echo (bare und Saga:remember), unbekannter Blockinhalt, Passwort, Projektdoku",
+       not leck, leck)
+    ok("Anhang als Vermerk mit Name und Groesse, Bild als [Bild]", "[Anhang: notizen-kranich.txt, 2 KB]" in t1 and "[Bild]" in t1, t1[:600])
+    ok("Echo-Vermerk und unbekannter Block als Vermerk", t1.count(cl.ECHO_TEXT) == 2 and "[Block: voice_note]" in t1, t1)
+    ok("Passwort in natuerlicher Sprache geschwaerzt", "[GEHEIM:wert]" in t1 and NAS_PW not in t1)
+    ok("Unicode bleibt (Emoji im Titel, CJK, Kyrillisch)", "日本語 und Кириллица" in t1 and "🦊" in g1["titel"])
+    bl = [b for p in p1 for b in p["bloecke"]]
+    ws = [b for b in bl if b["art"] == "werkzeug"]
+    es = [b for b in bl if b["art"] == "ergebnis"]
+    ok("Werkzeug/Ergebnis mit Bezug (auch ohne id: zugeordnet)", len(ws) == 3 and len(es) == 3
+       and [b["id"] for b in ws] == [b["bezug"] for b in es] and ws[0]["name"] == "web_search" and "WEBERGEBNIS-ZEILE" in es[0]["text"], (ws, es))
+    ok("Paare: zwei (je Nutzer-Nachricht), nr 0/1, zeit aus created_at", [p["nr"] for p in p1] == [0, 1]
+       and abs(p1[0]["zeit"] - (NOW - 5 * 86400)) < 2 and abs(p1[1]["zeit"] - (NOW - 5 * 86400 + 300)) < 2, [(p["nr"], p["zeit"]) for p in p1])
+    t6 = alles(gs[U6][1][1])
+    ok("Chat-Suche (conversation_search) nur als Vermerk - Zitat eines weg-Chats kommt nicht hinein",
+       "ZITAT-ANDERER" not in t6 and "WEG-INHALT" not in t6 and cl.ECHO_TEXT in t6, t6)
+    ok("Zeiten: 6, 3 und 0 Nachkommastellen, Z", cl._zeit("2026-01-02T03:04:05.123456Z") and cl._zeit("2026-01-02T03:04:05.1Z")
+       and cl._zeit("2026-01-02T03:04:05.123456789+00:00") and cl._zeit("2026-01-02T03:04:05") and cl._zeit("Unsinn") is None
+       and abs(gs[U2][1][1][0]["zeit"] - (NOW - 5 * 86400 + 1000)) < 2)
+    ok("ist_echo_chat: bare, Praefix, mcp__, Chat-Suche; nicht web_search/get_page",
+       all(cl.ist_echo_chat(n) for n in ("recall", "saga:recall", "Saga:remember", "saga__wake", "mcp__saga__nap", "saga/recall_used",
+                                         "saga.shadow_report", "conversation_search", "recent_chats"))
+       and not any(cl.ist_echo_chat(n) for n in ("web_search", "get_page", "saga:get_page", "recallx", None, "")))
+    ok("Claude Code unveraendert: ist_echo('recall') bleibt False", not cl.ist_echo("recall") and cl.ist_echo("mcp__saga__recall"))
+    ok("Server-Echo: Kanal chat erkennt bare/Praefix, claude-code wie bisher", MA._ist_echo("recall", "chat")
+       and MA._ist_echo("Saga:remember", "chat") and MA._ist_echo("conversation_search", "chat") and not MA._ist_echo("recall")
+       and not MA._ist_echo("mcp__saga__conversation_search") and MA._ist_echo("mcp__saga__recall")
+       and not MA._ist_echo("saga:get_page", "chat"))
+    # Server-Gleichlauf: ECHO_CHAT gleich
+    ok("ECHO_CHAT Client == Server", tuple(cl.ECHO_CHAT) == tuple(MA.ECHO_CHAT))
+    return d, z
+
+
+def _json_datei(tmp, n, o):
+    p = os.path.join(tmp, n)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(o, f)
+    return p
+
+
+def _wirft(fn):
+    try:
+        fn()
+    except Exception:  # noqa: BLE001
+        return True
+    return False
+
+
+def _modus(p):
+    return stat.S_IMODE(os.stat(p).st_mode)
+
+
+def p_liste(cl, tmp, z):
+    cl.AUSWAHL = os.path.join(tmp, "cfg", "archiv-auswahl.json")
+    cl.auswahl_setzen([(U1, "rein"), (U3, "weg")])
+    ok("Auswahl-Datei 600", _modus(cl.AUSWAHL) == 0o600, oct(_modus(cl.AUSWAHL)))
+    li = os.path.join(tmp, "liste.json")
+    zz = cl.liste(z, li)
+    d = json.load(open(li, encoding="utf-8"))
+    e = {x["uuid"]: x for x in d["gespraeche"]}
+    ok("--liste: 600, Zahlen, kaputt gezaehlt", _modus(li) == 0o600 and zz == {"gespraeche": 5, "kaputt": 2, "unentschieden": 3}
+       and d["kaputt"] == 2, (oct(_modus(li)), zz))
+    x = e[U1]
+    ok("--liste: Felder je Chat", set(x) >= {"uuid", "titel", "datum", "projekt", "nachrichten", "zeichen", "geschwaerzt", "anfang",
+                                              "schon_entschieden"} and x["projekt"] == "Testprojekt Kranich" and x["nachrichten"] == 4
+       and x["geschwaerzt"] >= 1 and x["zeichen"] > 100 and x["datum"]["erste"] < x["datum"]["letzte"], x)
+    ok("--liste: schon_entschieden rein/weg/None", x["schon_entschieden"] == "rein" and e[U3]["schon_entschieden"] == "weg"
+       and e[U4]["schon_entschieden"] is None)
+    ok("--liste: anfang (<= 300) beginnt mit der ersten Nutzer-Nachricht, nie Anhang-Inhalt/Passwort",
+       x["anfang"].startswith("Wie richte ich den Kranich") and len(x["anfang"]) <= 300
+       and not any(v in json.dumps(d, ensure_ascii=False) for v in VERBOTEN), x["anfang"])
+    e2 = e[U2]
+    ok("--liste: anfang nach dem Filter", "zaunkoenig-4711" in e2["anfang"])
+    git = os.path.join(tmp, "repo")
+    os.makedirs(os.path.join(git, ".git"), exist_ok=True)
+    ok("--liste in einem Git-Repo -> abgelehnt, nichts geschrieben", _wirft(lambda: cl.liste(z, os.path.join(git, "l.json")))
+       and not os.path.exists(os.path.join(git, "l.json")))
+    r = cl.auswahl_setzen([(U3, "rein"), (U2, "sensibel")])
+    ok("Auswahl: weg bleibt weg (ohne --erzwingen)", r == {"gesetzt": 1, "weg_bleibt": 1} and cl.auswahl_laden()[U3] == "weg", r)
+    os.chmod(cl.AUSWAHL, 0o644)
+    cl.auswahl_laden()
+    ok("Auswahl: zu offene Rechte -> 600", _modus(cl.AUSWAHL) == 0o600)
+    ok("Auswahl: ungueltiger Wert -> Fehler", _wirft(lambda: cl.auswahl_setzen([(U4, "vielleicht")])))
+
+
+def p_cli(cl, tmp, z):
+    """--trocken ueber die Kommandozeile: nur Zahlen, nie Titel, uuids oder Inhalte (eigenes HOME)."""
+    home = os.path.join(tmp, "home")
+    os.makedirs(os.path.join(home, ".config", "saga"), exist_ok=True)
+    env = dict(os.environ, HOME=home)
+    subprocess.run([sys.executable, "-I", CLIENT, "auswahl", f"{U1}=rein", f"{U2}=sensibel", f"{U3}=weg"], env=env,
+                   capture_output=True, text=True, timeout=60)
+    p = subprocess.run([sys.executable, "-I", CLIENT, "claude-export", z, "--trocken"], env=env, capture_output=True, text=True, timeout=120)
+    try:
+        d = json.loads(p.stdout)
+    except ValueError:
+        d = {}
+    ok("CLI --trocken: Zahlen (rein 1, sensibel 1, weg 1, unentschieden 2, kaputt 2)", p.returncode == 0 and d.get("rein") == 1
+       and d.get("sensibel") == 1 and d.get("weg") == 1 and d.get("unentschieden") == 2 and d.get("kaputt") == 2 and d.get("gesendet") == 0,
+       (p.returncode, p.stdout[:300], p.stderr[-300:]))
+    out = p.stdout + p.stderr
+    ok("CLI --trocken: keine Titel, uuids, Inhalte", all(isinstance(v, int) for v in d.values()) and not any(
+        x in out for x in ("Kranich", "zaunkoenig", "Privates", U1, U4, "WEG-INHALT", "notizen")), out[:300])
+    log = open(os.path.join(home, ".cache", "saga-archiv.log"), encoding="utf-8").read()
+    ok("Log ohne Inhalte", "claude-export" in log and not any(x in log for x in ("Kranich", "zaunkoenig", U1, NAS_PW, "notizen")), log[-300:])
+    os.makedirs(os.path.join(home, ".git"), exist_ok=True)          # Dotfiles-Repo im Home-Ordner selbst zaehlt nicht
+    p = subprocess.run([sys.executable, "-I", CLIENT, "claude-export", z, "--liste", os.path.join(home, "l.json")], env=env,
+                       capture_output=True, text=True, timeout=120)
+    ok("CLI --liste (Home ist ein Dotfiles-Repo): Ausgabe nur Zahlen", p.returncode == 0 and "Kranich" not in p.stdout and json.loads(p.stdout).get("gespraeche") == 5,
+       p.stdout[:300])
+    p = subprocess.run([sys.executable, "-I", CLIENT, "--help"], capture_output=True, text=True, timeout=30)
+    ok("Hilfetext: Hinweis nicht ins Repo", "nie ins Repo" in p.stdout and "claude-export" in p.stdout)
+
+
+def p_auswahl_logik(cl, tmp, z):
+    """Hochladen nach Auswahl mit einer Attrappe (zaehlt, was gesendet wuerde)."""
+    cl.STAND = os.path.join(tmp, "stand.json")
+    cl.LOG = os.path.join(tmp, "log.txt")
+    cl.AUSWAHL = os.path.join(tmp, "cfg2", "auswahl.json")
+    cl.auswahl_setzen([(U1, "rein"), (U2, "sensibel"), (U3, "weg")])
+    gesendet = []
+
+    def sender(b):
+        gesendet.append(json.loads(json.dumps(b)))
+        return {"neu": len(b["paare"])}
+    r = cl.claude_export(z, sender=sender)
+    sitz = {b["sitzung"] for b in gesendet}
+    roh = json.dumps(gesendet, ensure_ascii=False)
+    ok("nur rein/sensibel gesendet, nie weg oder unentschieden", sitz == {U1, U2} and r["gesendet"] == 2 and r["weg"] == 1
+       and r["unentschieden"] == 2 and sorted(r["unentschieden_uuids"]) == sorted([U4, U6]) and "WEG-INHALT" not in roh
+       and "UNENTSCHIEDEN-INHALT" not in roh, (sitz, r))
+    b1 = [b for b in gesendet if b["sitzung"] == U1][0]
+    b2 = [b for b in gesendet if b["sitzung"] == U2][0]
+    ok("Koerper: kanal chat, projekt, client mit Version, Marke nur bei sensibel, kein _m", b1["kanal"] == "chat"
+       and b1["projekt"] == "Testprojekt Kranich" and b1["client"].startswith("saga-archiv/2 claude.ai-export/")
+       and "sitzung_sensibel" not in b1 and b2.get("sitzung_sensibel") is True and "_m" not in roh, (b1.get("client"), b2.keys()))
+    ok("gesendet: nie Anhang-Inhalt, Token, Passwort, thinking, Echo", not any(v in roh for v in VERBOTEN))
+    st = json.load(open(cl.STAND, encoding="utf-8"))
+    ok("Stand je Chat (uuid, updated_at, Marke)", st.get("chat:" + U1, {}).get("marke") == "rein" and st["chat:" + U2]["marke"] == "sensibel"
+       and "chat:" + U3 not in st, list(st))
+    gesendet.clear()
+    r = cl.claude_export(z, sender=sender)
+    ok("zweiter Lauf: unveraendert, nichts gesendet", not gesendet and r["unveraendert"] == 2, r)
+    # gewachsener Chat: zwei neue Nachrichten an c1 -> nur das letzte und das neue Paar
+    conv, proj = export()
+    c1 = conv[0]
+    c1["updated_at"] = iso(2000)
+    c1["chat_messages"] += [msg("m3", "human", 1900, "Neue Frage zum kranich-5521 Backup?", parent="a2b"),
+                            msg("a3", "assistant", 1960, "Backup taeglich.", parent="m3")]
+    d2 = os.path.join(tmp, "export2")
+    os.makedirs(d2, exist_ok=True)
+    _json_datei(d2, "conversations.json", conv)
+    _json_datei(d2, "projects.json", proj)
+    r = cl.claude_export(d2, sender=sender)
+    ok("gewachsener Chat: nur letztes + neues Paar gesendet", len(gesendet) == 1 and [p["nr"] for p in gesendet[0]["paare"]] == [1, 2]
+       and r["unveraendert"] == 1, (r, [[p["nr"] for p in b["paare"]] for b in gesendet]))
+    gesendet.clear()
+    r = cl.claude_export(d2, sender=sender, neu="rein")
+    ok("--neu rein: die unentschiedenen gesendet und festgehalten, weg weiter nie", {b["sitzung"] for b in gesendet} == {U4, U6}
+       and cl.auswahl_laden()[U4] == "rein" and r["weg"] == 1 and U3 not in {b["sitzung"] for b in gesendet}, r)
+    # Marke aendern: rein -> sensibel schickt das letzte Paar mit Marke; sensibel -> rein zaehlt marke_bleibt
+    gesendet.clear()
+    cl.auswahl_setzen([(U1, "sensibel"), (U2, "rein")])
+    r = cl.claude_export(d2, sender=sender)
+    ok("rein -> sensibel: letztes Paar mit Marke; sensibel -> rein: nichts gesendet, marke_bleibt",
+       len(gesendet) == 1 and gesendet[0]["sitzung"] == U1 and gesendet[0].get("sitzung_sensibel") is True
+       and len(gesendet[0]["paare"]) == 1 and r["marke_bleibt"] == 1, (r, [b["sitzung"] for b in gesendet]))
+    gesendet.clear()
+    cl.auswahl_setzen([(U1, "weg")])
+    r = cl.claude_export(d2, sender=sender)
+    ok("spaeter weg: nicht mehr gesendet, als schon hochgeladen gemeldet", not gesendet and r["weg_schon_hochgeladen"] == 1, r)
+    ok("--neu ungueltig -> Fehler", _wirft(lambda: cl.claude_export(d2, sender=sender, neu="weg")))
+
+
+# --- Server --------------------------------------------------------------------------------------------------------------
+def http_sender(tok):
+    def s(b):
+        st, d = req("POST", "/api/v1/memory/archiv", b, bearer=tok)
+        if st != 200:
+            raise urllib.error.HTTPError(B_URL, st, str(d)[:100], {}, None)
+        return d
+    return s
+
+
+def sid(uid, uuid):
+    r = pg("SELECT id, sitzung_sensibel FROM mem_archiv_sitzung WHERE uid=? AND kanal='chat' AND sitzung=?", (uid, uuid))
+    return r[0] if r else (None, None)
+
+
+def p_server(cl, tmp, z):
+    v = pg("SELECT max(v) FROM schema_version")[0][0]
+    col = pg("SELECT data_type, column_default, is_nullable FROM information_schema.columns WHERE table_name='mem_archiv_sitzung' "
+             "AND column_name='sitzung_sensibel'")
+    ok(f"Migration 60: Schema {v}, Spalte sitzung_sensibel boolean default false not null", v >= 60 and 60 in db.MIGRATIONS
+       and col and col[0][0] == "boolean" and "false" in (col[0][1] or "") and col[0][2] == "NO", col)
+    import psycopg
+    with psycopg.connect(db.DATABASE_URL) as c:          # wie init_schema (mehrere Anweisungen, ohne Parameter)
+        c.execute(db.MIGRATIONS[60])
+        c.execute(db.MIGRATIONS[60])
+    ok("Migration 60 wiederholbar, Marken bleiben", sid(A, U2)[1] in (None, True))
+    for u in (A, B):
+        with db.connect() as c, c:
+            MA.setzen(c, u, True)
+    S["ta"], S["tb"] = token(A, ["memory"]), token(B, ["memory"])
+    cl.STAND = os.path.join(tmp, "stand-s.json")
+    cl.AUSWAHL = os.path.join(tmp, "cfg3", "auswahl.json")
+    cl.auswahl_setzen([(U1, "rein"), (U2, "sensibel"), (U3, "weg")])
+    r = cl.claude_export(z, sender=http_sender(S["ta"]))
+    ok("Client -> Server: zwei Chats abgelegt", r["gesendet"] == 2 and r["uebersprungen"] == 0, r)
+    rows = pg("SELECT a.text, a.kanal, a.projekt, s.sitzung FROM mem_archiv a JOIN mem_archiv_sitzung s ON s.id=a.sitzung_id WHERE a.uid=?", (A,))
+    txt = "\n".join(x[0] for x in rows)
+    ok("Server: nie Anhang-Inhalt, Token, Passwort, Echo, weg/unentschieden", not any(v_ in txt for v_ in VERBOTEN)
+       and "WEG-INHALT" not in txt and "UNENTSCHIEDEN" not in txt and "[Anhang: notizen-kranich.txt, 2 KB]" in txt, [v_ for v_ in VERBOTEN if v_ in txt])
+    ok("Server: Kanal chat, Projekt, Sitzung = uuid", {x[1] for x in rows} == {"chat"} and {x[3] for x in rows} == {U1, U2}
+       and any(x[2] == "Testprojekt Kranich" for x in rows))
+    s1, m1 = sid(A, U1)
+    s2, m2 = sid(A, U2)
+    ok("Marke: sensibel-Chat markiert, rein-Chat nicht", m2 is True and m1 is False, (m1, m2))
+    S["s1"], S["s2"] = s1, s2
+    # klebrig: Upload ohne Marke und mit false setzt nicht zurueck
+    p = {"nr": 0, "zeit": NOW - 86400, "bloecke": [{"art": "nutzer", "text": "Nachtrag zaunkoenig-4711"}]}
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": U2, "paare": [p]}, bearer=S["ta"])
+    st2, d2 = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": U2, "paare": [p], "sitzung_sensibel": False}, bearer=S["ta"])
+    ok("klebrig: Upload ohne Marke / mit false -> bleibt markiert (Antwort sitzung_sensibel true)", st == st2 == 200
+       and sid(A, U2)[1] is True and d.get("sitzung_sensibel") is True and d2.get("sitzung_sensibel") is True, (d, d2))
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": U2, "paare": [p], "sitzung_sensibel": "ja"}, bearer=S["ta"])
+    ok("sitzung_sensibel kein bool -> 400", st == 400, (st, d))
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": "neu-markiert-1", "sitzung_sensibel": True,
+                                                  "paare": [dict(p, zeit=NOW - 7200)]}, bearer=S["ta"])
+    ok("neue Sitzung mit Marke: gleich beim Anlegen markiert", st == 200 and sid(A, "neu-markiert-1")[1] is True, d)
+    # Konten getrennt: B laedt dieselbe uuid als rein -> B unmarkiert, A bleibt markiert
+    st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "chat", "sitzung": U2, "paare": [p]}, bearer=S["tb"])
+    ok("Konten getrennt: B eigene, unmarkierte Sitzung; A bleibt markiert", st == 200 and sid(B, U2)[1] is False and sid(A, U2)[1] is True)
+
+
+def recall_archiv(uid, text, modus, filt=(None, None, None)):
+    r = {"treffer": [], "hinweis": "x"}
+    MA.zu_recall(uid, r, text, None, None, modus, filt=filt, count=False)
+    return r
+
+
+def p_suche():
+    r = recall_archiv(A, "Was war mit zaunkoenig-4711?", "auto")
+    ok("auto: markierte Sitzung nie (Feld da, leer)", r.get("archiv") == [] and r["treffer"] == [] and r["hinweis"] == "x", r)
+    r = recall_archiv(A, "Was war mit zaunkoenig-4711?", "auto", ("chat", None, None))
+    ok("auto mit Kanalfilter chat: trotzdem nie", r.get("archiv") == [], r)
+    r = recall_archiv(A, "Was war mit zaunkoenig-4711?", "immer")
+    ar = r.get("archiv") or []
+    ok("immer: markierte Sitzungen mit sitzung_sensibel: true, archiv/fremd wie bisher", ar and all(x.get("sitzung_sensibel") is True
+       and x["archiv"] and x["fremd"] for x in ar) and any(x["sitzung_id"] == S["s2"] for x in ar), ar)
+    r = recall_archiv(A, "Wie richte ich kranich-5521 ein?", "auto")
+    ar = r.get("archiv") or []
+    ok("auto: unmarkierter Chat gefunden, ohne Feld sitzung_sensibel", ar and ar[0]["sitzung_id"] == S["s1"]
+       and "sitzung_sensibel" not in ar[0] and ar[0]["kanal"] == "chat", ar)
+    ok("suche(mit_sensiblen=False) filtert schon in SQL (auch ohne Vektor)", MA.suche(A, "zaunkoenig-4711", mit_sensiblen=False) == []
+       and MA.suche(A, "zaunkoenig-4711"))
+    aid = pg("SELECT id FROM mem_archiv WHERE sitzung_id=? ORDER BY nr LIMIT 1", (S["s2"],))[0][0]
+    st, d = req("GET", f"/api/v1/memory/archiv/{aid}?nachbarn=1", bearer=S["ta"])
+    ok("Lesen per id: markiertes Stueck mit sitzung_sensibel, Feld sensibel (geschwaerzt) unveraendert da",
+       st == 200 and d.get("sitzung_sensibel") is True and isinstance(d.get("sensibel"), bool)
+       and all(x.get("sitzung_sensibel") is True for x in d.get("nachher") or []), d)
+    aid1 = pg("SELECT id FROM mem_archiv WHERE sitzung_id=? ORDER BY nr LIMIT 1", (S["s1"],))[0][0]
+    st, d = req("GET", f"/api/v1/memory/archiv/{aid1}", bearer=S["ta"])
+    ok("Lesen unmarkiert: Antwort wie bisher (kein sitzung_sensibel)", st == 200 and "sitzung_sensibel" not in d
+       and set(d) == {"archiv_id", "sitzung_id", "kanal", "projekt", "nr", "teil", "datum", "text", "sensibel", "archiv", "fremd"}, d)
+    st, d = req("GET", "/api/v1/memory/archiv/sitzungen?kanal=chat", bearer=S["ta"])
+    m = {x["sitzung"]: x.get("sitzung_sensibel") for x in d.get("sitzungen") or []}
+    ok("archiv_sitzungen zeigt die Marke", st == 200 and m.get(U2) is True and m.get(U1) is False, m)
+
+
+def p_markieren():
+    st, d = req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [S["s2"]], "sensibel": False}, bearer=S["tb"])
+    ok("B markiert Sitzung von A -> 0, A unveraendert", st == 200 and d == {"sitzungen": 0, "geaendert": 0, "sensibel": False}
+       and sid(A, U2)[1] is True, (st, d))
+    for b, name in (({"sitzungen": [S["s2"]]}, "ohne sensibel"), ({"sitzungen": [], "sensibel": True}, "leer"),
+                    ({"sitzungen": [True], "sensibel": True}, "bool-id"), ({"sitzungen": "x", "sensibel": True}, "keine Liste"),
+                    ({"sitzungen": [S["s2"]], "sensibel": "ja"}, "sensibel Text")):
+        st, d = req("POST", "/api/v1/memory/archiv/markieren", b, bearer=S["ta"])
+        ok(f"markieren ungueltig ({name}) -> 400", st == 400, (st, d))
+    st, d = req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [S["s2"]], "sensibel": False},
+                bearer=token(A, ["memory"], roots=[1]))
+    ok("markieren mit roots-Token -> 403", st == 403, (st, d))
+    st, d = req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [S["s2"]], "sensibel": False})
+    ok("markieren ohne Token -> 401", st == 401, st)
+    st, d = req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [S["s2"], S["s1"], 999999999], "sensibel": False}, bearer=S["ta"])
+    ok("REST: Marke entfernt (2 Treffer, 1 geaendert, Unbekanntes zaehlt nicht)", st == 200 and d == {"sitzungen": 2, "geaendert": 1,
+       "sensibel": False} and sid(A, U2)[1] is False, d)
+    r = recall_archiv(A, "Was war mit zaunkoenig-4711?", "auto")
+    ok("nach Entfernen: auto findet den Chat", any(x["sitzung_id"] == S["s2"] for x in r.get("archiv") or []), r.get("archiv"))
+    from saga import tools
+    out = tools.call(TA, "archiv_markieren", {"sitzungen": [S["s2"]], "sensibel": True})
+    ok("MCP archiv_markieren im Rahmen, Marke gesetzt", 'source="memory:archiv"' in out and '"geaendert": 1' in out and sid(A, U2)[1] is True, out[-300:])
+    t = tools.get("archiv_markieren")
+    names = [x.name for x in tools.for_mcp()]
+    ok("MCP: archiv_markieren nach archiv_loeschen, nicht destruktiv, nie Kollegin, Bereich memory",
+       names[-4:] == ["archiv_lesen", "archiv_sitzungen", "archiv_loeschen", "archiv_markieren"] and not t.destructive and not t.kollegin
+       and t.scope == "memory", names[-5:])
+    try:
+        tools.call(TA, "archiv_markieren", {"sitzungen": [S["s2"]]})
+        ok("MCP ohne sensibel -> Fehler", False)
+    except Exception as ex:  # noqa: BLE001
+        ok("MCP ohne sensibel -> 400", getattr(ex, "status", None) == 400, ex)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        MA.markieren(A, {"sitzungen": [S["s2"]], "sensibel": True})
+        MA.ablegen(A, {"kanal": "chat", "sitzung": U2, "sitzung_sensibel": True,
+                       "paare": [{"nr": 5, "zeit": NOW - 3600, "bloecke": [{"art": "nutzer", "text": "Log-Probe zaunkoenig-4711 " + GH}]}]})
+    out = buf.getvalue()
+    ok("Log nur Zahlen (keine uuid, keine Inhalte, kein Konto)", "archiv:" in out and U2 not in out and "zaunkoenig" not in out
+       and GH not in out and A not in out, out)
+    # archiv_loeschen unveraendert auf markierter Sitzung
+    st, d = req("POST", "/api/v1/memory/archiv/loeschen", {"sitzungen": [S["s2"]], "trocken": True}, bearer=S["ta"])
+    st2, d2 = req("POST", "/api/v1/memory/archiv/loeschen", {"sitzungen": [S["s2"]]}, bearer=S["ta"])
+    ok("archiv_loeschen auf markierter Sitzung wie bisher (trocken, dann Grabstein)", st == st2 == 200 and d["trocken"] is True
+       and d2["sitzungen"] == 1 and not pg("SELECT 1 FROM mem_archiv WHERE sitzung_id=?", (S["s2"],)), (d, d2))
+    st, d = req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [S["s2"]], "sensibel": False}, bearer=S["ta"])
+    ok("geloeschte Sitzung (Grabstein) wird nicht markiert", st == 200 and d["sitzungen"] == 0, d)
+
+
+def aufraeumen():
+    for u in (A, B):
+        pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
+        pg("DELETE FROM mem_archiv_sitzung WHERE uid=?", (u,))
+        pg("DELETE FROM mem_archiv_sperre WHERE uid=?", (u,))
+        pg("DELETE FROM mem_archiv_weg WHERE uid=?", (u,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k='memory.archiv'", (u,))
+        pg("DELETE FROM api_token WHERE uid=? AND name LIKE 'chat-%'", (u,))
+
+
+def main():
+    cl = modul()
+    tmp = tempfile.mkdtemp(prefix="archiv-chat-")
+    try:
+        aufraeumen()
+        d = z = None
+        for name, fn in (("client", lambda: p_client(cl, tmp)),):
+            try:
+                d, z = fn()
+            except Exception as ex:  # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                ok(f"{name}: Ausnahme {type(ex).__name__}: {ex}", False)
+        if z:
+            for p in (lambda: p_liste(cl, tmp, z), lambda: p_cli(cl, tmp, z), lambda: p_auswahl_logik(cl, tmp, z),
+                      lambda: p_server(cl, tmp, z), p_suche, p_markieren):
+                try:
+                    p()
+                except Exception as ex:  # noqa: BLE001
+                    import traceback
+                    traceback.print_exc()
+                    ok(f"Ausnahme {type(ex).__name__}: {ex}", False)
+    finally:
+        try:
+            aufraeumen()
+        except Exception as ex:  # noqa: BLE001
+            print("Aufraeumen:", ex)
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"\nGedaechtnis-Archiv Chat {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    return 0 if res and all(res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
