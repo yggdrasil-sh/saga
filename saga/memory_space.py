@@ -193,6 +193,7 @@ def project(ids, mat, core_mask, tags, titles):
         return out, clouds
     x = _unit(np.asarray(mat, dtype=np.float64))
     core_idx = np.flatnonzero(core_mask)
+    name_idx = core_idx                                     # Namen nur aus Zeilen, die fuer Wolken zaehlen (nie sensible)
     k = k_of(len(core_idx))
     rng = np.random.default_rng(3771)
     if k == 0:                                              # nur Schnappschuesse/sensible: alle in eine Wolke ohne Namen
@@ -242,13 +243,13 @@ def project(ids, mat, core_mask, tags, titles):
     # Namen: kennzeichnendes Schlagwort (nur Zeilen, die fuer Wolken zaehlen), jedes hoechstens einmal
     all_cnt = {}
     per = [dict() for _ in range(k)]
-    for i in core_idx:
+    for i in name_idx:
         for tg in tags.get(int(ids[i]), ()):
             all_cnt[tg] = all_cnt.get(tg, 0) + 1
             per[lab[i]][tg] = per[lab[i]].get(tg, 0) + 1
     used = set()
     for j in range(k):
-        m_core = [i for i in core_idx if lab[i] == j]
+        m_core = [i for i in name_idx if lab[i] == j]
         cand = sorted((-(c_ * c_ / all_cnt[tg]), -c_, tg.casefold(), tg) for tg, c_ in per[j].items()
                       if tg.casefold() not in used and (c_ >= 2 or len(m_core) < 4))
         if cand:

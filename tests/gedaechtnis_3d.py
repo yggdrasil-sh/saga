@@ -364,6 +364,12 @@ def main():
            ([w["name"] for w in d2["wolken"]], [w["name"] for w in d["wolken"]]))
         ok("sens=1 wird nicht gemerkt", space(CA).get("sens") is False)
         ok("Zwischenspeicher: zweiter Abruf ohne Neuberechnung", (space(CA).get("ms") or {}).get("zwischenspeicher") is True)
+        # Pruefer 3771: nur sensible/Schnappschuesse mit Vektor -> Wolke ohne Namen (sonst kaeme der Titel einer sensiblen Zeile
+        # aus einem sens=1-Abruf ueber den Zwischenspeicher - gleicher Schluessel - auch in die Antwort ohne Schalter)
+        from saga import memory_space as msp
+        _o, wl = msp.project(np.array([11, 12, 13], dtype=np.int64), np.random.default_rng(1).standard_normal((3, 16)), np.zeros(3, dtype=bool),
+                             {}, {11: "Erfundener sensibler Titel", 12: "Erfundener Schnappschuss", 13: "Noch ein sensibler Titel"})
+        ok("ohne zaehlende Zeilen (nur sensible/Schnappschuesse): eine Wolke ohne Namen", [w["name"] for w in wl] == [""], wl)
 
         # --- Anordnung je Konto --------------------------------------------------------------------------------------
         st, r = req("PUT", "/api/memory/space", CA, {"layout": "aehnlich"})

@@ -238,6 +238,13 @@ const target = (p) => p.evaluate(() => {
 
     // --- Handy -----------------------------------------------------------------------------------------------------------
     const h = await session(br, E.SAGA_USER, E.SAGA_PASS, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    // Pruefer 3771: Erreichbarkeit am Handy - die Tab-Leiste hat keinen Eintrag, der Weg fuehrt ueber die Seitenleiste
+    await h.goto(BASE + '/notes'); await sleep(800);
+    await h.tap('.mob-tab[data-act=pages]'); await sleep(700);
+    const mbN = await h.isVisible('#pg-mem-btn');
+    ok('Handy: Seiten -> Seitenleiste -> Menuepunkt "Gedächtnis" sichtbar', mbN);
+    if (mbN) await Promise.all([h.waitForURL(/\/gedaechtnis/, { timeout: 8000 }).catch(() => {}), h.tap('#pg-mem-btn')]);
+    ok('Handy: Antippen in den Seiten fuehrt zu /gedaechtnis', /\/gedaechtnis/.test(h.url()), h.url());
     await openRaum(h);
     s = await st(h);
     ok('Handy: Legende aus, Kamera weiter weg (>= 36)', !(await h.isVisible('#m3-legend')) && s.goalR >= 36, s);
