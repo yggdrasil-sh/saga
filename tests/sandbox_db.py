@@ -364,11 +364,11 @@ def server_env(url, state, sandbox):
                      ADMIN_HOST="127.0.0.1", BASE_URL=f"http://127.0.0.1:{PORT}", CANONICAL_REDIRECT="false")
 
 
-def server(url, state, sandbox, tag):
-    """Server starten -> (laeuft?, log, proc). Laeuft er, beendet ihn stop()."""
+def server(url, state, sandbox, tag, argv=("run.py",)):
+    """Server starten -> (laeuft?, log, proc). Laeuft er, beendet ihn stop(). argv: anderer Einstieg (z. B. uvicorn app:app)."""
     log = os.path.join(state, f"server-{tag}.log")
     lf = open(log, "w")
-    p = subprocess.Popen([sys.executable, "run.py"], cwd=APP, env=server_env(url, state, sandbox), stdout=lf, stderr=subprocess.STDOUT)
+    p = subprocess.Popen([sys.executable, *argv], cwd=APP, env=server_env(url, state, sandbox), stdout=lf, stderr=subprocess.STDOUT)
     t0 = time.time()
     up = False
     while time.time() - t0 < 60 and p.poll() is None:
@@ -469,6 +469,18 @@ def marke():
         lg = text(log)
         ok("Mit Sandbox, mit Marke: Serverstart bricht ab (Exit != 0, Meldung nennt sandbox entschaerfen)",
            not up and rc not in (None, 0) and "Produktiv-Marke" in lg and "sandbox entschaerfen" in lg, (rc, lg[-500:]))
+        # Pruefer 2928: anderer Einstieg ohne run.py - uvicorn app:app direkt (Waechter im lifespan von app.py)
+        up, log, p = server(url, state, True, "mit-mit-uvicorn",
+                            argv=("-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", str(PORT)))
+        try:
+            rc = p.wait(30) if not up else None
+        except subprocess.TimeoutExpired:
+            rc = None
+        finally:
+            stop(p)
+        lg = text(log)
+        ok("Mit Sandbox, mit Marke: auch uvicorn app:app direkt bricht ab (lifespan, Exit != 0)",
+           not up and rc not in (None, 0) and "Produktiv-Marke" in lg, (rc, lg[-500:]))
         r = py("import db; db.init_schema(); print('{}')", child_env(True, DATABASE_URL=url, STATE_DIR=state))
         ok("Mit Sandbox, mit Marke: init_schema (Migrationen ohne Server) laeuft", r.returncode == 0, r.stderr[-300:])
         n_users = q(url, "SELECT count(*) FROM users")[0][0]
