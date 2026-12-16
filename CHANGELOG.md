@@ -20,6 +20,16 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis als Raum: 3D-Ansicht zum Durchfliegen (3771).** Neue Seite `/gedaechtnis` (Menüpunkt „Gedächtnis“ in der
+  Seitenleiste, den Seiten und der Befehlspalette – nur mit gebundenem Gedächtnis) zeigt die eigenen Erinnerungen als
+  Sternenhimmel um den Ich-Kern: Abstand = Bewusstheit (Frische, Häufigkeit, Wichtigkeit), Größe nach Abrufen,
+  Nachleuchten 24 h, Fäden aus dem Schattenmodus, Schalen „Bewusst“/„Unterbewusst“. Umschalter „Nach Projekt / Nach
+  Ähnlichkeit“ (Wolken aus den Embeddings, nur numpy) wird je Konto gemerkt, Färbung Art/Projekt/Gefühl, Legende als Filter,
+  Schnappschüsse und sensible Erinnerungen nur auf Knopfdruck (sensibel wird nicht gemerkt). Echte Abrufe lassen die
+  Treffer live zum Kern aufsteigen; das Suchfeld „Woran denkst du gerade?“ hebt nur hervor und zählt nicht als Abruf.
+  Eigenes WebGL ohne Bibliothek, schlafende Zeichenschleife, `prefers-reduced-motion`, Handy-Ansicht. Endpunkte
+  `GET/PUT /api/memory/space`, `POST /api/memory/space/search` (docs/MEMORY.md §16). Der Graph bleibt unverändert. Keine
+  Migration.
 - **Sandbox-Modus: Datenbank nur aus einer Erlaubnisliste, Produktiv-Marke, Kopien entschärfen (2928).** Mit
   `SAGA_SANDBOX=1` akzeptiert Saga nur noch Unix-Sockets, Loopback, den Compose-Namen `db` und die neue Liste
   `SAGA_SANDBOX_DB_ALLOW=host[:port],…` (getrennt von `SAGA_SANDBOX_ALLOW`); jede andere Datenbank-Adresse bricht den Start

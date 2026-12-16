@@ -25,7 +25,7 @@ router = APIRouter()
 # (verhindert Open-Redirect ueber praeparierte Login-Links)
 # /raum/koppeln (2.6, Bugs-DB 2957): QR-Code eines Raumdisplays, mit ?c=<Code> (schlichte Query, _NEXT_QUERY);
 # /raum/anruf (3490): Anruf-Bestaetigung eines Displays, mit ?d=<bid>
-NEXT_ALLOWED = {"/", "/notes", "/app/handoff", "/security", "/chats", "/dashboard", "/saga", "/raum/koppeln", "/raum/anruf"}
+NEXT_ALLOWED = {"/", "/notes", "/app/handoff", "/security", "/chats", "/dashboard", "/saga", "/gedaechtnis", "/raum/koppeln", "/raum/anruf"}
 EMAIL_RE = re.compile(r"[^@\s]{1,100}@[^@\s]{1,150}\.[^@\s]{2,40}")
 
 

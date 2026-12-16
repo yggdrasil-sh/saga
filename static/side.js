@@ -167,6 +167,7 @@
     add(T('Aufgaben'), '✓', function () { go('/notes?v=tasks'); }, { kw: 'tasks todo' });
     add(T('Termine'), '🗓', function () { go('/notes?v=events'); }, { kw: 'events kalender calendar' });
     add(T('Graph'), '✳', function () { go('/notes?graph=1'); }, { kw: 'graph netz verbindungen links obsidian' });
+    if (side.querySelector('a[href="/gedaechtnis"]')) add(T('Gedächtnis'), '◎', function () { go('/gedaechtnis'); }, { kw: 'memory gedaechtnis erinnerungen 3d raum' });   // 3771
     add(T('Archiv anzeigen'), '📦', function () { go('/notes?archive=1'); }, { kw: 'archiv archive' });
     add(T('Papierkorb'), '🗑', function () { go('/notes?trash=1'); }, { kw: 'trash geloescht' });
     add(T('Seitenleiste ein/aus'), '◧', function () { setSide(body.classList.contains('side-hidden')); }, { kw: 'sidebar', kbd: mk + '\\' });

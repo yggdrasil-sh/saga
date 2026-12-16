@@ -1,0 +1,125 @@
+/* 3771: Gedaechtnis als Raum (templates/gedaechtnis.html, static/mem3d.js). Der Bereich #m3 ist in beiden Themes ein
+   dunkler Nachthimmel (eigene Farben, color-scheme dark); Seitenleiste und Kopf bleiben im Theme der Person. Keine
+   externen Schriften (system-ui). Positionen der Beschriftungen setzt mem3d.js ueber element.style (CSP style-src 'self'). */
+body.mem3d-page{overflow:hidden}
+.m3{--m3-bg:#05080d;--m3-panel:rgba(11,17,26,.82);--m3-line:rgba(150,175,200,.16);--m3-ink:#e8eef5;--m3-mut:#93a2b4;--m3-acc:#3ee0a1;
+  color-scheme:dark;position:fixed;top:0;right:0;bottom:0;left:0;z-index:1;overflow:hidden;color:var(--m3-ink);
+  background:radial-gradient(ellipse at 50% 45%,#0c1a20 0%,#070c12 45%,var(--m3-bg) 100%);
+  font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.m3:focus{outline:none}
+@media (min-width:761px){
+  /* Platz fuer die Seitenleiste: style.css (body.has-side>main) verschiebt per margin-left, auch beim Einklappen */
+  body.mem3d-page.side-hidden:not(.embed) .m3-top{left:3.6rem}
+}
+@media (max-width:760px){
+  .m3{top:var(--m3-top,3.4rem);bottom:var(--m3-bot,4.2rem)}
+}
+.m3 *{box-sizing:border-box;min-width:0}
+.m3 button,.m3 input{font:inherit;color:inherit}
+.m3 button{cursor:pointer}
+.m3 :is(h1,h2,h3){text-transform:none;letter-spacing:normal;font-family:inherit}
+.m3 :focus-visible{outline:2px solid var(--m3-acc);outline-offset:2px}
+.m3-cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.m3-cv:focus-visible{outline-offset:-3px}
+.m3-glass{background:var(--m3-panel);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--m3-line);border-radius:16px}
+
+/* Beschriftungen und Tooltip */
+.m3-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.m3-lb{position:absolute;left:0;top:0;transform:translate(-50%,-140%);font-size:12px;color:#cfd9e4;white-space:nowrap;
+  text-shadow:0 1px 6px #000,0 0 2px #000;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.m3-lb.sec{font-size:15px;font-weight:700;letter-spacing:.02em;opacity:.55;transform:translate(-50%,-50%)}
+.m3-lb.ring{font-size:12px;color:var(--m3-mut);opacity:.75;transform:translate(8px,-50%)}
+.m3-lb.core{font-weight:700;color:#fff;font-size:13px}
+.m3-tip{position:absolute;left:0;top:0;pointer-events:none;padding:6px 10px;font-size:13px;border-radius:10px;opacity:0;
+  transition:opacity .12s;max-width:280px;z-index:5}
+.m3-tip.on{opacity:1}
+.m3-tip b{display:block;font-weight:600}
+.m3-tip span{color:var(--m3-mut)}
+
+/* Kopf: Titel und Werkzeuge */
+.m3-top{position:absolute;top:14px;left:14px;right:14px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;
+  pointer-events:none;z-index:4}
+.m3-top>*{pointer-events:auto}
+.m3-brand{padding:12px 16px;max-width:22rem}
+.m3-brand h1{margin:0;font-size:22px;line-height:1.1;font-weight:700;color:var(--m3-ink)}
+.m3-brand p{margin:2px 0 0;color:var(--m3-mut);font-size:13px}
+.m3-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:6px}
+.m3-seg{display:flex;border-radius:12px;background:rgba(255,255,255,.04);padding:3px}
+.m3-seg button,.m3-tg{border:0;background:none;padding:8px 12px;border-radius:9px;min-height:38px;font-size:14px;color:var(--m3-mut)}
+.m3-seg button[aria-pressed=true]{background:rgba(62,224,161,.16);color:#fff}
+.m3-tg{border:1px solid var(--m3-line)}
+.m3-tg[aria-pressed=true]{color:#fff;border-color:rgba(62,224,161,.5)}
+.m3-seg button:hover,.m3-tg:hover{color:#fff}
+
+/* Legende = Filter */
+.m3-legend{position:absolute;left:14px;bottom:96px;display:flex;flex-direction:column;gap:4px;padding:10px;z-index:4;max-height:calc(100% - 200px);overflow:auto}
+.m3-legend b{font-size:12px;color:var(--m3-mut);font-weight:600;padding:0 6px 2px}
+.m3-lg{display:flex;align-items:center;gap:8px;border:0;background:none;padding:5px 8px;border-radius:8px;font-size:13px;text-align:left;min-height:32px}
+.m3-lg i,.m3-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.m3-lg span{color:var(--m3-mut);margin-left:auto;font-size:12px;padding-left:10px}
+.m3-lg[aria-pressed=false]{opacity:.35}
+.m3-lg:hover{background:rgba(255,255,255,.05)}
+
+/* Seitenleiste (Details) */
+.m3-side{position:absolute;right:14px;top:84px;bottom:96px;width:340px;padding:18px;overflow:auto;z-index:4;transition:transform .25s,opacity .25s}
+.m3-side.off{transform:translateX(24px);opacity:0;pointer-events:none;visibility:hidden}
+.m3-side .m3-x{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:10px;background:rgba(255,255,255,.05);font-size:18px;color:var(--m3-ink)}
+.m3-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.06);margin:0 4px 4px 0}
+.m3-chip .m3-dot{width:8px;height:8px}
+.m3-side h2{font-size:20px;line-height:1.2;margin:10px 40px 8px 0;color:var(--m3-ink)}
+.m3-side p{margin:0 0 14px;color:#c9d4df}
+.m3-meta{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px;margin:0 0 14px}
+.m3-meta dt{color:var(--m3-mut)}
+.m3-meta dd{margin:0}
+.m3-val{height:6px;border-radius:3px;background:linear-gradient(90deg,#ff6f61,#7d8a9c 50%,#7ef0a8);position:relative;margin:6px 0 16px}
+.m3-val i{position:absolute;top:-4px;width:3px;height:14px;background:#fff;border-radius:2px;box-shadow:0 0 6px #fff}
+.m3-side h3{font-size:13px;color:var(--m3-mut);font-weight:600;margin:12px 0 6px}
+.m3-lk{display:flex;gap:8px;align-items:center;width:100%;border:0;background:none;text-align:left;padding:7px 6px;border-radius:8px;font-size:13px;min-height:36px}
+.m3-lk:hover{background:rgba(255,255,255,.05)}
+.m3-lk .m3-dot{width:8px;height:8px}
+.m3-lk .m3-lk-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m3-lk .m3-lk-n{margin-left:auto;color:var(--m3-mut);font-size:12px;flex:none}
+.m3-open{display:inline-flex;align-items:center;gap:6px;margin:4px 0 2px;padding:7px 12px;border-radius:10px;border:1px solid rgba(62,224,161,.45);
+  color:#fff;text-decoration:none;font-size:13px;min-height:36px}
+.m3-open:hover{background:rgba(62,224,161,.12)}
+.m3-note{font-size:12px;color:var(--m3-mut);border-top:1px solid var(--m3-line);padding-top:10px;margin-top:14px}
+
+/* Suche, Hinweise, leerer Zustand */
+.m3-find{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(560px,calc(100% - 28px));padding:8px;z-index:4}
+.m3-find form{display:flex;gap:8px}
+.m3-find input{flex:1;font-size:16px;padding:9px 14px;border-radius:11px;border:1px solid var(--m3-line);background:rgba(0,0,0,.3);min-height:44px;color:var(--m3-ink)}
+.m3-find input::placeholder{color:var(--m3-mut)}
+.m3-find button{border:0;border-radius:11px;padding:0 18px;background:var(--m3-acc);color:#04130c;font-weight:700;min-height:44px}
+.m3-find button:disabled{opacity:.6}
+.m3-hint{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);margin:0;padding:6px 12px;border-radius:99px;font-size:12px;
+  color:var(--m3-mut);background:rgba(5,8,13,.55);z-index:3;max-width:calc(100% - 28px);text-align:center;pointer-events:none}
+.m3-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;z-index:6;
+  background:radial-gradient(ellipse at 50% 45%,#0c1a20 0%,#070c12 45%,var(--m3-bg) 100%)}
+.m3-empty[hidden]{display:none}
+.m3-empty>div{max-width:30rem;padding:24px 26px;text-align:center}
+.m3-empty h2{margin:0 0 8px;font-size:20px;color:var(--m3-ink)}
+.m3-empty p{margin:0 0 16px;color:#c9d4df}
+.m3-empty a,.m3-empty button{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:11px;border:0;background:var(--m3-acc);
+  color:#04130c;font-weight:700;text-decoration:none}
+
+/* Handy: Legende aus, Details als Feld unten (hoechstens 42 %), Ziele >= 44 px */
+@media (max-width:760px){
+  .m3-legend{display:none}
+  .m3-brand p{display:none}
+  .m3-brand{padding:0 12px;flex:none;min-height:54px;display:flex;align-items:center}
+  .m3-brand h1{font-size:16px}
+  .m3-top{top:8px;left:8px;right:8px;gap:6px;align-items:stretch}
+  .m3-tools{flex:1;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:4px;scrollbar-width:none;overscroll-behavior-x:contain}
+  .m3-tools::-webkit-scrollbar{display:none}
+  .m3-seg{flex:none}
+  .m3-seg button,.m3-tg{min-height:44px;padding:8px 10px;font-size:13px;white-space:nowrap;flex:none}
+  .m3-side{left:10px;right:10px;width:auto;top:auto;bottom:76px;max-height:42%}
+  .m3-side.off{transform:translateY(24px)}
+  .m3-find{bottom:10px}
+  .m3-hint{bottom:70px}
+  .m3-lk{min-height:44px}
+  .m3-side .m3-x{width:44px;height:44px;top:6px;right:6px}
+}
+@media (prefers-reduced-motion:reduce){
+  .m3 *,.m3 *::before,.m3 *::after{transition:none!important;animation:none!important}
+}

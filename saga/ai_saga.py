@@ -869,7 +869,7 @@ def side_on(uid):
 
 @router.get("/saga", response_class=HTMLResponse)
 def saga_page(request: Request):
-    from saga import avatars, chat, mfa
+    from saga import avatars, chat, memory_space, mfa
     from saga.core import ASSET_V, SEC_HEADERS, _session_user, remember_ui_lang, title, tmpl
     uid = _session_user(request)
     key = request.query_params.get("share") or ""
@@ -887,7 +887,7 @@ def saga_page(request: Request):
         n_chat = chat.unread_total(c, uid)
     html = tmpl.get_template("saga.html").render(title=title(), name=request.session.get("name", uid), uid=uid, v=ASSET_V,
                                                  chat_enabled=chat.enabled(), chat_unread=n_chat, me_avatar=avatars.my_url(uid),
-                                                 side_cur="saga", saga_on=on)
+                                                 side_cur="saga", saga_on=on, mem_on=memory_space.nav_on(uid))   # 3771
     return HTMLResponse(html, headers=dict(SEC_HEADERS))
 
 

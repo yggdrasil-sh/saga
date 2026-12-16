@@ -1082,3 +1082,84 @@ Stichwortsuche. Gespeichert: float16-Vektor und die Vorzeichen-Bits (1024 Dimens
   Chats) plus einen kleinen Versatz aus der Nachrichten-uuid (stabil über Exporte, unterscheidet sonst gleiche Anfänge);
   ohne uuid zählt die Position. Wird eine Nachricht in claude.ai bearbeitet, gilt künftig der neue Zweig; schon
   hochgeladene Paare des alten Zweigs bleiben im Archiv (löschen mit `archiv_loeschen`).
+
+## 16. Gedächtnis als Raum – 3D-Ansicht (Bugs-DB 3771)
+
+Zusätzlich zum Graphen (§10, bleibt unverändert): eine eigene Seite `/gedaechtnis`, die die **eigene** gebundene
+Gedächtnis-Datenbank als Sternenhimmel um den Ich-Kern zeigt. Menüpunkt „Gedächtnis“ in der Seitenleiste (Fuß, neben
+Graph), in den Seiten und in der Befehlspalette – nur sichtbar, wenn das Konto ein Gedächtnis gebunden hat (eigene
+Datenbank, nicht im Papierkorb). Ohne Anmeldung leitet die Seite zur Anmeldung um (Rücksprung hierher), ohne Bindung zeigt
+sie einen Hinweis mit dem Weg zu Einstellungen › Gedächtnis. Server: `saga/memory_space.py`, Web: `templates/gedaechtnis.html`,
+`static/mem3d.js`, `static/mem3d.css`. Keine Migration, keine neue Tabelle.
+
+### 16.1 `GET /api/memory/space[?sens=1]`
+Sitzung + `X-Saga: 1` (wie alle Web-APIs), sonst 401. Nur Zeilen der eigenen gebundenen Datenbank; Zeilen, Zähler und
+Fäden anderer Konten kommen nie vor, auch nicht über eine Freigabe oder eine Bindung auf eine fremde Datenbank
+(dann `bound: false`). Antwort (gekürzt):
+```json
+{"bound": true, "db": 12, "now": 1764300000, "layout": "projekt", "layouts": ["projekt", "aehnlich"],
+ "felder": ["id", "titel", "kurz", "art", "projekt", "schlagworte", "wichtigkeit", "valenz", "abrufe", "letzter_abruf",
+            "angelegt", "bewusstheit", "merker", "richtung", "wolke"],
+ "nodes": [[77, "Titel", "Kurzfassung …", 0, 2, [0, 3], 7, 0.4, 12, 1764290000, 1760000000, 0.6312, 0, [0.12, -0.8, 0.58], 3]],
+ "arten": ["Fakt", "Episode"], "projekte": ["Saga", "…"], "schlagworte": ["…"],
+ "wolken": [{"name": "Garten", "richtung": [0.1, 0.9, -0.4], "n": 42}],
+ "links": [[77, 81, 0.412]], "links_total": 312, "shadow": true,
+ "core": {"id": 40, "titel": "Ich-Kern", "text": "erste ~420 Zeichen der Seite"},
+ "sens": false, "sens_n": 3, "truncated": false, "ohne_vektor": 0, "quelle": "embeddings",
+ "ms": {"gesamt": 104.6, "richtung": 78.5, "zwischenspeicher": false}}
+```
+- `nodes`: je Zeile ein Feld-Array in der Reihenfolge von `felder` (kompakt, auch bei 5 000 Zeilen). `art`/`projekt` =
+  Index in `arten`/`projekte` (Optionen der Spalte, deren Reihenfolge) oder −1; `schlagworte` = Indizes in `schlagworte`.
+  `abrufe`/`letzter_abruf` **live aus `mem_vec`** (wie §10.1; ohne `mem_vec`-Zeile die Spalten). `angelegt`, `letzter_abruf`
+  in Unix-Sekunden. `merker` = Bits: 1 Schnappschuss (§11; die Ansicht blendet sie ab Werk aus), 2 sensibel (nur mit
+  `sens=1`), 4 ohne Vektor (Ersatzrichtung). Höchstens 5 000 Zeilen (die neuesten), sonst `truncated: true`.
+- `bewusstheit` 0..1 (§16.2), `richtung` = Einheitsvektor für „Nach Ähnlichkeit“, `wolke` = Index in `wolken` oder −1.
+- `links` nur bei eingeschaltetem Schattenmodus (§12): `[a, b, w_eff]` wie §10.4, nur zwischen gelieferten Knoten, nie zu
+  sensiblen Zeilen (auch nicht mit `sens=1`), höchstens 20 000 (die stärksten), nach (a, b). Aus: `links: []`, die Ansicht
+  zeigt einen ruhigen Hinweis.
+- `sens=1` liefert sensible Zeilen mit (Schalter „Sensible“ in der Ansicht, wird **nicht** gemerkt); `sens_n` nennt nur
+  ihre Anzahl. Wolken, ihre Namen und alle Richtungen werden immer ohne sensible Zeilen und ohne Schnappschüsse gerechnet –
+  mit und ohne `sens=1` gleich, ein Schlagwort einer sensiblen Zeile wird nie Wolkenname.
+- `core`: Titel und Anfang der gebundenen Ich-Kern-Seite (eigene Seite, nicht im Papierkorb), sonst `null`. Keine festen Texte.
+
+### 16.2 Bewusstheit (Abstand zum Kern)
+`b = 0,5 · Frische + 0,32 · Häufigkeit + 0,18 · Wichtigkeit/10` (Wichtigkeit ohne Wert: 5), mit
+`Frische = max(exp(−Tage seit letztem Abruf / 5), 0,55 · exp(−Alter in Tagen / 3))` (nie abgerufen: nur der zweite Teil – neue
+Erinnerungen starten nah am Kern und sinken in einigen Tagen) und `Häufigkeit = min(1, ln(1 + Abrufe) / ln(30))`. Die Ansicht
+rechnet dieselbe Formel nach einem Live-Abruf nach (`static/mem3d.js aware`).
+
+### 16.3 Anordnung „Nach Ähnlichkeit“
+Aus den Embeddings in `mem_vec` (Modell wie recall), nur numpy: normieren; sphärisches k-means im vollen Raum
+(k = min(8, round(√(n/6))), deterministisch, Start k-means++ mit festem Seed) über Zeilen ohne Schnappschüsse und ohne
+sensible; alle Zeilen der nächsten Mitte zugeordnet. Wolken-Richtungen = 3D-Hauptachsen (PCA, geweißt) der Mitten, auf der
+Kugel auseinandergeschoben; je Wolke lokale 2D-PCA als Versatz in der Tangentialebene (begrenzt). Name einer Wolke = ihr
+kennzeichnendes Schlagwort (häufig in der Wolke, selten außerhalb), sonst der Titel der mittigsten Erinnerung. Ergebnis je
+Konto zwischengespeichert (Schlüssel: Modell, Stand von `mem_vec`, Zeilenmenge, Schlagworte/Titel). Zeilen ohne Vektor (noch
+nicht eingebettet, anderes Modell, ohne Embedding-Dienst: alle) bekommen eine feste Ersatzrichtung aus ihrer ID (Merker 4,
+`ohne_vektor`), die Ansicht nennt die Zahl. Messung (Testmaschine, 1 046 Zeilen, 1024 Dim., 3 000 Fäden): kalt ~110 ms,
+warm ~40 ms (aus dem Zwischenspeicher), Antwort ~190 KB vor gzip.
+
+### 16.4 `PUT /api/memory/space` und `POST /api/memory/space/search`
+- `PUT {"layout": "projekt" | "aehnlich"}` merkt die Anordnung je Konto (`user_kv memory.space`; Standard `projekt`). Alles
+  andere: 400 `bad_request`. Färbung und Drehen merkt der Browser (`saga-mem3d`). Der Schlüssel fällt unter `memory.*`
+  der Kontoliste in `saga/geheimnisse.py` (Sandbox, Bugs-DB 2928) und gehört nicht ins persönliche Backup (reine Ansicht, wie
+  andere Anzeige-Einstellungen).
+- `POST {"text", "sens"?}` = Feld „Woran denkst du gerade?“: ruft recall mit `count=False` (höchstens 10 Treffer) und gibt
+  `{"treffer": [[id, score] | [id, score, 1 (schwach)]], "quelle", "hinweis"}`. **Zählt nicht als Abruf:** kein Ring für
+  `recall_used`, keine Zähler, keine Schatten-Spur, kein Live-Ereignis; die Ansicht hebt die Treffer nur hervor und sagt
+  das. Sensible Treffer nur mit `sens: true`. 20 Anfragen je Minute und Konto (429), ohne Bindung 409 `not_bound`.
+
+### 16.5 Darstellung (Web)
+- Eigenes kleines WebGL (keine Bibliothek, kein CDN): Sterne als `gl.POINTS` mit Shader (Größe nach Abrufen
+  0,55 + 0,3·√min(Abrufe, 50), Glühen, Nachleuchten 24 h als Hof, Abblenden nicht verknüpfter Sterne bei Auswahl),
+  Fäden und Strahlen als `gl.LINES`, Schalen „Bewusst“/„Unterbewusst“ gestrichelt, Sternenstaub. Auswahl über die
+  Bildschirm-Projektion (nächster Stern im Radius). Nachthimmel in beiden Themes, Schrift `system-ui`.
+- „Nach Projekt“: Sektor je Projekt, Höhe je Art, Abstand = Bewusstheit. „Nach Ähnlichkeit“: Richtung vom Server,
+  Abstand = Bewusstheit, Wolken beschriftet. Färbung Art / Projekt / Gefühl (Valenz); Legende = Filter.
+- Live: `memory.recalled` (§10.2) → Treffer steigen ~6 s zum Kern, Puls-Ringe, Strahlen vom Kern, Abrufe + 1, Bewusstheit
+  nachgerechnet, danach sinken sie näher als vorher zurück. `prefers-reduced-motion`: kein Drehen, kein Aufsteigen, kein
+  Atmen, statt Puls ein ruhiger Ring (~4 s) ohne Animationsschleife.
+- Die Zeichenschleife läuft nur, solange sich etwas bewegt (Drehen, Gleiten, Puls) und nie im verborgenen Tab.
+- Handy (≤ 760 px): Legende aus, Details als Blatt unten (höchstens 42 %), Auswahl rückt über das Blatt, Kamera passt
+  die Schalen in die schmale Seite, zwei Finger zoomen, Ziele ≥ 44 px, Tab-Leiste bleibt erreichbar.
+- Ohne WebGL: freundlicher Hinweis mit Link zum Graphen.

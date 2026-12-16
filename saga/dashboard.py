@@ -326,6 +326,11 @@ def _saga_on(uid):
     return ai_saga.side_on(uid)
 
 
+def _mem_on(uid):
+    from saga import memory_space                    # 3771: nur mit gebundenem, eigenem Gedaechtnis
+    return memory_space.nav_on(uid)
+
+
 def _login_next(request, path):
     """Bugs-DB 2343: zur Anmeldung mit Pfad UND Query als Ruecksprungziel (web_auth._next prueft beim Ankommen)."""
     from saga.web_auth import _NEXT_QUERY                 # spaet: web_auth importiert dashboard
@@ -353,6 +358,7 @@ def notes_page(request: Request):
                                                   admin_url=ADMIN_URL if user_info(uid)["is_admin"] else "",
                                                   editor=editor_engine(uid),      # 2.5 (T2): editorjs | tiptap
                                                   saga_on=_saga_on(uid),          # 2.6 (K-I 2269): Seitenleiste "Saga"
+                                                  mem_on=_mem_on(uid),            # 3771: Menuepunkt "Gedaechtnis" (3D-Ansicht)
                                                   search_enabled=bool(SEARXNG_URL))   # Websuche in der Schnellsuche (SearXNG)
     headers = icon_csp(SEC_HEADERS, uid)             # Einstellungen -> Lesezeichen: Symbole direkt von der Seite
     if embed:
@@ -406,6 +412,7 @@ def _dashboard(request, start):
         favorites=[mine[k] for k in fav_keys], categories=cats, acct=account_ctx(info),
         search_enabled=bool(SEARXNG_URL), v=ASSET_V, me_avatar=avatars.my_url(uid), side_cur="today",
         saga_on=_saga_on(uid),                       # 2.6 (K-I 2269): Eintrag "Saga" in der Seitenleiste
+        mem_on=_mem_on(uid),                         # 3771: Menuepunkt "Gedaechtnis" (3D-Ansicht)
         today_view=today_view(uid),                  # 3683: Klassisch | Regal (Klasse am body, kein Umspringen)
     )
     return HTMLResponse(html, headers=icon_csp(SEC_HEADERS, uid))      # img-src: Origins der eigenen Lesezeichen
