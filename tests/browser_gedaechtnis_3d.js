@@ -150,6 +150,15 @@ const target = (p) => p.evaluate(() => {
       ok('"Seite öffnen" verweist auf die Zeile', side.href === '/notes#' + tg.id, side.href);
       await until(async () => !(await st(p)).running, 6000);
       await shot(p, 'auswahl');
+      // Pruefer 3771: Stern-Namen liegen nie auf anderen Beschriftungen (Projekt-Namen sind mittig verschoben, nicht nach oben)
+      const lap = await p.evaluate(() => {
+        const L = [...document.querySelectorAll('#m3-labels .m3-lb')].filter((e) => e.style.display !== 'none' && e.offsetWidth)
+          .map((e) => ({ t: e.textContent, star: e.className === 'm3-lb', r: e.getBoundingClientRect() }));
+        const out = [];
+        L.forEach((a) => { if (a.star) L.forEach((b) => { if (a !== b && Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 4 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 4) out.push([a.t, b.t]); }); });
+        return out;
+      });
+      ok('Stern-Beschriftungen ueberdecken keine anderen Beschriftungen', !lap.length, lap);
       const lk = await p.$('#m3-side .m3-lk');
       if (lk) {
         const lid = +(await lk.getAttribute('data-id'));

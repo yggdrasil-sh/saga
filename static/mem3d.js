@@ -279,14 +279,15 @@
   }
   function placeLabels() {                                   // Namen nur, wo sie nichts anderes ueberdecken (Breite grob geschaetzt)
     var boxes = [];
-    function free(s, txt) {
-      var w = Math.min(220, txt.length * 6.6) / 2 + 6, y = s.y - 14;
-      for (var i = 0; i < boxes.length; i++) { var b = boxes[i]; if (Math.abs(b[0] - s.x) < b[2] + w && Math.abs(b[1] - y) < 16) return false; }
-      boxes.push([s.x, y, w]); return true;
+    function free(s, txt, kind) {                            // Mitte der Box wie die Verschiebung in mem3d.css (.m3-lb, .sec, .ring)
+      var w = Math.min(220, txt.length * (kind === 'sec' ? 8.6 : 6.6)) / 2 + 6;
+      var x = kind === 'ring' ? s.x + 8 + w : s.x, y = kind === 'sec' || kind === 'ring' ? s.y : s.y - 14;
+      for (var i = 0; i < boxes.length; i++) { var b = boxes[i]; if (Math.abs(b[0] - x) < b[2] + w && Math.abs(b[1] - y) < 16) return false; }
+      boxes.push([x, y, w]); return true;
     }
     fixedL.forEach(function (f) {
       placeL(f.e, f.p);
-      var s = proj(f.p); if (s) free(s, f.e.textContent);
+      var s = proj(f.p), cl = f.e.classList; if (s) free(s, f.e.textContent, cl.contains('sec') ? 'sec' : cl.contains('ring') ? 'ring' : '');
     });
     namedL.forEach(function (f) {
       var s = f.n.show && proj(f.n.pos);
