@@ -4,6 +4,7 @@
 body.mem3d-page{overflow:hidden}
 .m3{--m3-bg:#05080d;--m3-panel:rgba(11,17,26,.82);--m3-line:rgba(150,175,200,.16);--m3-ink:#e8eef5;--m3-mut:#93a2b4;--m3-acc:#3ee0a1;
   color-scheme:dark;position:fixed;top:0;right:0;bottom:0;left:0;z-index:1;overflow:hidden;color:var(--m3-ink);
+  max-width:none;padding:0;               /* 3895: #m3 ist ein <main> - die globale Regel main{max-width:1200px} (style.css) nicht erben */
   background:radial-gradient(ellipse at 50% 45%,#0c1a20 0%,#070c12 45%,var(--m3-bg) 100%);
   font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .m3:focus{outline:none}

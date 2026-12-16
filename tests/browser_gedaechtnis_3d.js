@@ -112,6 +112,19 @@ const target = (p) => p.evaluate(() => {
     const px = await p.evaluate(() => window.HKMem3D.pixels());
     ok('Zeichenflaeche zeichnet (leuchtende Pixel, gruener Kern/Faeden)', px.lit > 2000 && px.green > 50, px);
     INFO(`WebGL: ${await p.evaluate(() => window.HKMem3D.renderer())}; Pixel ${JSON.stringify(px)}`);
+    // 3895: volle Breite auch ueber 1200 px (die globale Regel main{max-width:1200px} galt frueher auch fuer #m3)
+    const brt = () => p.evaluate(() => { const r = document.getElementById('m3').getBoundingClientRect(), sd = document.querySelector('.pages-side');
+      return { l: Math.round(r.left), r: Math.round(r.right), vw: innerWidth, hid: document.body.classList.contains('side-hidden'),
+               sw: sd ? Math.round(sd.getBoundingClientRect().right) : 0 }; });
+    const voll = (b) => b.r === b.vw && (b.hid ? b.l === 0 : b.l >= b.sw - 1);
+    await p.setViewportSize({ width: 1920, height: 900 }); await sleep(400);
+    const b0 = await brt();
+    ok('Breites Fenster (1920): Ansicht bis zum rechten Rand, links neben der Seitenleiste (3895)', voll(b0), b0);
+    await p.click('#pg-side-btn'); await sleep(500);
+    const b1 = await brt();
+    ok('Breites Fenster, Seitenleiste umgeschaltet: weiter volle Breite (3895)', b1.hid !== b0.hid && voll(b1), b1);
+    await p.click('#pg-side-btn'); await sleep(500);
+    await p.setViewportSize({ width: 1440, height: 900 }); await sleep(400);
     ok('Startanordnung "Nach Projekt" (aria-pressed)', s.layout === 'projekt' && await p.evaluate(() => document.querySelector('#m3-lay [data-l=projekt]').getAttribute('aria-pressed') === 'true'), s.layout);
     const legend = await p.evaluate(() => [...document.querySelectorAll('#m3-legend button')].map((b) => b.textContent));
     ok('Legende mit Arten und Anzahl', legend.length >= 5 && legend.some((t) => /^.*Fakt\d+$/.test(t)), legend);

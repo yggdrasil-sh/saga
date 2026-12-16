@@ -1345,6 +1345,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis als Raum: Ansicht nutzt die ganze Fensterbreite (3895).** Ab etwa 1200 px Fensterbreite endete die
+  3D-Ansicht `/gedaechtnis` vorzeitig, rechts blieb ein leerer dunkler Balken (am deutlichsten mit eingeklappter
+  Seitenleiste). Die Ansicht übernahm die Breitengrenze normaler Seiten; jetzt reicht sie immer bis zum rechten Rand.
 - **Mitteilungen › Erreichbarkeit: „✓ Gespeichert“ steht wieder beim gespeicherten Feld (3681).** Seit dem Umbau der
   Einstellungen erschien die Rückmeldung (und jede Fehlermeldung) immer unter „Zeitraum in Sekunden“, auch nach einer
   geänderten Ausnahme. Jetzt hat jede Karte ihre eigene Statuszeile; bei den Ausnahmen steht sie unter der Suche.
