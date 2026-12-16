@@ -58,7 +58,10 @@ Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 
   Reihen liegen alle auf Loopback und brauchen keine Freigabe; `um0` (`10.78.<slot>.1`) gilt als „außen“ (Senken von
   `sandbox_sperre.py`). Weil der Namensraum keinen Weg nach außen hat, darf der eingebaute Knoten trotzdem laufen
   (`SAGA_SANDBOX_HORN=1`). Aus mit `UMG_SANDBOX=0`. Probe: `umgebung.sh lauf server <slot> sandbox_sperre.py` (root,
-  braucht `um0`; mit `SAGA_MEDIA_BIN`/`GJALLARHORN_BIN` auch die Go-Proben).
+  braucht `um0`; mit `SAGA_MEDIA_BIN`/`GJALLARHORN_BIN` auch die Go-Proben). Die Datenbank des Laufs liegt am Unix-Socket
+  (`host=/tmp&port=55432`) bzw. auf Loopback (`pgfwd.py`) und ist damit ab Werk erlaubt (Bugs-DB 2928); eine andere
+  Datenbank-Adresse bricht den Start ab. Probe: `umgebung.sh lauf server <slot> sandbox_db.py` (Erlaubnisliste,
+  Produktiv-Marke, `sandbox entschaerfen`, Wächter für geheime Spalten).
 - In allen Arten läuft **Radicale** (CalDAV) im Namensraum auf `127.0.0.1:5232` (Konto `test`, nur Test-Passwort wie in
   den Reihen), `HK_TEST_CALDAV` ist gesetzt; dann sind fehlende Kalender in `mcp.py`/`mcp_nach.py` ein Fehler, ohne
   `HK_TEST_CALDAV` nur `SKIP`. Aus mit `UMG_CALDAV=0`. Braucht Radicale im System-Python (`/usr/bin/python3 -m radicale`; anderes mit

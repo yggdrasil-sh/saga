@@ -20,6 +20,21 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Sandbox-Modus: Datenbank nur aus einer Erlaubnisliste, Produktiv-Marke, Kopien entschärfen (2928).** Mit
+  `SAGA_SANDBOX=1` akzeptiert Saga nur noch Unix-Sockets, Loopback, den Compose-Namen `db` und die neue Liste
+  `SAGA_SANDBOX_DB_ALLOW=host[:port],…` (getrennt von `SAGA_SANDBOX_ALLOW`); jede andere Datenbank-Adresse bricht den Start
+  ab, bevor verbunden oder aufgelöst wird – auch über `host=a,b`, `hostaddr=`, `PGHOST`/`PGHOSTADDR`, `service=`/`PGSERVICE`
+  oder `POSTGRES_HOST`, und vor jeder späteren Verbindung (Werkzeuge, Pool, `pg_dump`/`psql`). Neue Produktiv-Marke in der
+  Datenbank (Migration 61, Tabelle `instanz`), die mit jedem Dump, Backup und Klon mitwandert: gesetzt nur von Hand mit
+  `python run.py sandbox markieren`; mit Sandbox startet der Server auf einer markierten Datenbank nicht, schreibende
+  `run.py`-Befehle verweigern dort, Migrationen ohne Server bleiben möglich. **Ohne Sandbox startet alles wie bisher.** Fehlt
+  die Marke, warnen Log und Admin-Bereich („Produktiv-Marke fehlt“, mit dem Befehl), bis sie gesetzt ist – **nach dem
+  Update einmal `docker compose exec saga python run.py sandbox markieren` auf der echten Instanz** (UPGRADE-2.6.md).
+  `python run.py sandbox entschaerfen --ja <dbname>` (nur mit Sandbox) löscht in einer Kopie alles, was das neue Verzeichnis
+  `saga/geheimnisse.py` als geheim führt (Föderations-Schlüssel, alle Tokens, Push-Abos, Zugänge, Geheimnisse in Einstellungen
+  und Konten), leert die Ausgangskörbe, beendet alle Sitzungen und entfernt zuletzt die Marke – in einer Transaktion. Ein
+  Wächter-Test (`tests/sandbox_db.py`) schlägt an, wenn eine Spalte oder ein Schlüssel mit Geheimnis-Namen nicht im
+  Verzeichnis steht.
 - **Einstellungen: Der Bereich „Saga“/„Assistentin“ heißt jetzt „Assistent“ (3681).** Navigation, Überschrift, Suche
   (findet auch „Assistentin“ und „Saga“) und alle Verweise („Einstellungen › Assistent“ im ⋯-Menü des Gesprächs, am
   Raumdisplay, im Widerruf-Hinweis, beim Admin, in Anleitung, API-Doku und Handbuch) in allen fünf Sprachen. Der Name der
