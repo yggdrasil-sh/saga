@@ -11,9 +11,16 @@ urllib, ldap3, smtplib, asyncio, websockets ...), auch in Hintergrund-Threads un
   sonst gar keine DNS-Anfrage (sie ginge an den Resolver und verriete den Namen), sondern socket.gaierror.
 - Gesperrt: connect/connect_ex/sendto/sendmsg an andere Ziele (ConnectionRefusedError bzw. ECONNREFUSED) - mit einer
   gedrosselten Log-Zeile: Art, Ziel host:port, Modul/Funktion des Aufrufers. Nie Inhalte, Pfade oder Zugangsdaten.
-- Nicht erfasst (bewusst, docs/ANLEITUNG.md "Sandbox-Modus"): die Datenbank (libpq in C, pg_dump/psql) - sie ist immer
-  erreichbar; Kindprozesse (age, tar, Bildverarbeitung: ohne Netz); saga-media/gjallarhorn (Go, lesen SAGA_SANDBOX
-  selbst: kein eingebauter Knoten ohne SAGA_SANDBOX_HORN=1, Foederations-Downloads nur an erlaubte Ziele).
+- Datenbank (Bugs-DB 2928): libpq verbindet in C, an der Socket-Sperre vorbei. Deshalb eine eigene Erlaubnisliste fuer
+  die Datenbank-Adresse, geprueft OHNE Verbindung und ohne DNS: Unix-Sockets (host=/..., leerer Host), Loopback
+  (localhost, 127.0.0.0/8, ::1), der Compose-Name db und SAGA_SANDBOX_DB_ALLOW=host[:port],... (getrennt von
+  SAGA_SANDBOX_ALLOW: eine Netzfreigabe gibt keine Datenbank frei). Jede andere Adresse - auch nur einer von mehreren
+  Hosts, hostaddr=, PGHOST/PGHOSTADDR aus der Umgebung - bricht den Start ab (beim Import dieses Moduls); service=/
+  PGSERVICE wird abgelehnt. Dieselbe Pruefung vor jeder psycopg-Verbindung (auch mit spaeter geaenderter Adresse) und
+  vor pg_dump/psql (db._pg_env). Zweite Linie: Produktiv-Marke in der Datenbank (Tabelle instanz, server_guard).
+- Nicht erfasst (bewusst, docs/ANLEITUNG.md "Sandbox-Modus"): Kindprozesse (age, tar, Bildverarbeitung: ohne Netz);
+  saga-media/gjallarhorn (Go, lesen SAGA_SANDBOX selbst: kein eingebauter Knoten ohne SAGA_SANDBOX_HORN=1,
+  Foederations-Downloads nur an erlaubte Ziele; beide oeffnen keine Datenbank-Verbindung).
 - Fachlich (saga/federation.py, saga/webhooks.py, saga/push.py): Ausgangskoerbe stellen an gesperrte Ziele nicht zu,
   sondern halten zurueck (HELD) - auch nach einem spaeteren Start ohne Sandbox geht davon nichts von selbst hinaus;
   freigeben bzw. verwerfen mit python run.py sandbox freigeben|verwerfen.
@@ -23,6 +30,7 @@ Saga-Modulen beim Import (nur in den Funktionen fuer Datenbank und Startbericht)
 """
 import errno
 import ipaddress
+import json
 import os
 import socket
 import sys
@@ -93,35 +101,184 @@ for _h, _p in ALLOW:
     (_ALLOW_IP.setdefault(_a, set()) if _a is not None else _ALLOW_NAME.setdefault(_h, set())).add(_p)
 
 
-def _db_names():
-    """Namen der Datenbank-Hosts (DATABASE_URL bzw. POSTGRES_HOST/PORT wie db.py) -> [(name, port)]. psycopg loest sie
-    selbst mit socket.getaddrinfo auf (z. B. 'db' in Docker Compose ueber den Docker-DNS) - ohne Freigabe faende Saga im
-    Sandbox-Modus die Datenbank nicht. IP-Literale und Unix-Sockets brauchen keine Freigabe (libpq verbindet in C)."""
-    url = os.environ.get("DATABASE_URL")
-    try:
-        if url:
-            from psycopg.conninfo import conninfo_to_dict
-            d = conninfo_to_dict(url)
-            hosts = str(d.get("host") or os.environ.get("PGHOST") or "")
-            ports = str(d.get("port") or os.environ.get("PGPORT") or "")
-        else:
-            hosts, ports = os.environ.get("POSTGRES_HOST", "db"), os.environ.get("POSTGRES_PORT", "5432")
-    except Exception:  # noqa: BLE001 - unlesbare Adresse: db.py meldet den Fehler selbst
-        return []
-    pl = [p.strip() for p in ports.split(",")] if ports else []
+# --- Datenbank: Erlaubnisliste (Bugs-DB 2928) -------------------------------------------------------------------------
+DB_DEFAULT_NAMES = ("localhost", "db")   # Loopback-Name und Compose-Dienst; dazu Unix-Sockets und Loopback-IPs
+_CONN_ARGS = ("autocommit", "prepare_threshold", "context", "row_factory", "cursor_factory")   # psycopg, keine conninfo
+
+
+def _parse_db_allow(raw):
+    """'db2, 10.0.0.5:5432, [fd00::5]:*' -> [(host, port|None)] - wie SAGA_SANDBOX_ALLOW, der Port ist aber freiwillig
+    (ohne Port: jeder). Fehler -> SystemExit (Startabbruch)."""
     out = []
-    for i, h in enumerate(x.strip() for x in hosts.split(",")):
-        n = h.lower().rstrip(".")
-        if not n or n.startswith("/") or n.startswith("@") or n[1:2] == ":" or _ip(n) is not None:
+    for part in (raw or "").split(","):
+        e = part.strip()
+        if not e:
             continue
-        p = pl[i] if i < len(pl) else (pl[0] if len(pl) == 1 else "")
-        out.append((n, int(p) if p.isdigit() else 5432))
+        if _ip(e) is not None and not e.startswith("["):      # IP ohne Port (auch IPv6 ohne Klammern)
+            host, port, ok = e, "*", True
+        elif e.startswith("["):
+            host, sep, rest = e[1:].partition("]")
+            ok = bool(sep) and (rest == "" or rest.startswith(":"))
+            port = rest[1:] if rest else "*"
+        else:
+            host, sep, port = e.partition(":")
+            ok = ":" not in port
+            port = port if sep else "*"
+        host = host.strip().lower().rstrip(".")
+        if ok and host and port == "*":
+            p = None
+        elif ok and host and port.isdigit() and 0 < int(port) < 65536:
+            p = int(port)
+        else:
+            raise SystemExit(f"Saga: SAGA_SANDBOX_DB_ALLOW: Eintrag {e[:80]!r} ungueltig - erwartet host, host:port oder "
+                             "[ipv6]:port (port = Zahl oder *), getrennt durch Kommas. Saga startet nicht.")
+        if _ip(host) is None and not all(ch.isalnum() or ch in "-._" for ch in host):
+            raise SystemExit(f"Saga: SAGA_SANDBOX_DB_ALLOW: Name {host[:80]!r} ungueltig. Saga startet nicht.")
+        out.append((host, p))
     return out
 
 
-if ON:                                   # 2915 Pruefung: Datenbank per Name (Docker Compose: POSTGRES_HOST=db) erreichbar
-    for _h, _p in _db_names():
-        _ALLOW_NAME.setdefault(_h, set()).add(_p)
+DB_ALLOW = _parse_db_allow(os.environ.get("SAGA_SANDBOX_DB_ALLOW", ""))
+_DB_ALLOW_IP = {}                        # ipaddress -> {port|None}
+_DB_ALLOW_NAME = {}                      # name -> {port|None}
+for _h, _p in DB_ALLOW:
+    _a = _ip(_h)
+    (_DB_ALLOW_IP.setdefault(_a, set()) if _a is not None else _DB_ALLOW_NAME.setdefault(_h, set())).add(_p)
+
+
+def env_dsn(env=None):
+    """Datenbank-Adresse wie db.py sie benutzt: DATABASE_URL, sonst aus POSTGRES_USER/PASSWORD/HOST/PORT/DB (Compose).
+    -> (dsn, quelle fuer Meldungen)."""
+    e = os.environ if env is None else env
+    if e.get("DATABASE_URL"):
+        return e["DATABASE_URL"], "DATABASE_URL"
+    return ("postgresql://{u}:{p}@{h}:{port}/{d}".format(
+        u=e.get("POSTGRES_USER", "saga"), p=e.get("POSTGRES_PASSWORD", ""), h=e.get("POSTGRES_HOST", "db"),
+        port=e.get("POSTGRES_PORT", "5432"), d=e.get("POSTGRES_DB", "saga")), "POSTGRES_HOST")
+
+
+def _db_host_ok(host, port):
+    """Ein Host-Eintrag der Datenbank-Adresse (ohne DNS): Unix-Socket, Loopback, localhost, db oder SAGA_SANDBOX_DB_ALLOW."""
+    n = _norm_name(host)
+    if not n or n.startswith("/") or n.startswith("@"):     # leer = Standard-Socket; /pfad = Socket-Ordner; @ = abstrakt
+        return True
+    a = _ip(n)
+    if a is not None:
+        return a.is_loopback or _ports_ok(_DB_ALLOW_IP.get(a), port)
+    if _local_name(n) or n in DB_DEFAULT_NAMES:
+        return True
+    return _ports_ok(_DB_ALLOW_NAME.get(n), port)
+
+
+def _split(v):
+    return [x.strip() for x in str(v).split(",")] if v not in (None, "") else []
+
+
+def db_problems(d, env=None, label="DATABASE_URL"):
+    """Verbindungsparameter (conninfo_to_dict) + Umgebung -> Liste der Beanstandungen (leer = erlaubt). Ohne Verbindung,
+    ohne DNS. Streng: JEDE Quelle, die libpq fuer das Ziel nutzen koennte, muss erlaubt sein - Hosts der Adresse (alle
+    bei host=a,b), hostaddr= (libpq verbindet dann dorthin, ohne host aufzuloesen), PGHOST/PGHOSTADDR aus der Umgebung
+    (auch wenn die Adresse einen Host nennt). service=/PGSERVICE (Dienstdatei) wird nicht aufgeloest, sondern abgelehnt."""
+    env = os.environ if env is None else env
+    out = []
+    if d.get("service") or env.get("PGSERVICE"):
+        out.append("service=/PGSERVICE (Dienstdatei pg_service.conf) ist im Sandbox-Modus nicht erlaubt - Adresse direkt angeben")
+    ports = {p for p in _split(d.get("port")) + _split(env.get("PGPORT")) if p} or {"5432"}
+    pints = [int(p) if p.isdigit() else None for p in sorted(ports)]
+
+    def check(src, val, addr):
+        for h in _split(val):
+            if addr and h and _ip(h) is None:
+                out.append(f"{src}: {_clean(h, 60)} ist keine IP-Adresse")
+                continue
+            for p in pints:
+                if not _db_host_ok(h, p):
+                    out.append(f"{src}: {_clean(_norm_name(h), 80)}:{p if p is not None else '?'} nicht freigegeben")
+                    break
+    check(label, d.get("host"), False)
+    check("hostaddr", d.get("hostaddr"), True)
+    check("PGHOST", env.get("PGHOST"), False)
+    check("PGHOSTADDR", env.get("PGHOSTADDR"), True)
+    return out
+
+
+def _conn_dict(conninfo, kw):
+    from psycopg.conninfo import conninfo_to_dict
+    return conninfo_to_dict(conninfo or "", **{k: v for k, v in kw.items() if k not in _CONN_ARGS and v is not None})
+
+
+def db_check(conninfo="", env=None, label="DATABASE_URL", **kw):
+    """Adresse (conninfo/URL + Schluesselwoerter wie bei psycopg.connect) pruefen -> Beanstandungen (leer = erlaubt)."""
+    try:
+        d = _conn_dict(conninfo, kw)
+    except Exception as ex:  # noqa: BLE001 - unlesbar: im Sandbox-Modus nicht verbinden
+        return [f"{label}: Adresse nicht lesbar ({type(ex).__name__})"]
+    return db_problems(d, env, label)
+
+
+def _allow_db_names(conninfo="", **kw):
+    """Erlaubte Datenbank-Namen fuer die Namensaufloesung freigeben: psycopg loest Hosts selbst mit socket.getaddrinfo
+    auf (z. B. 'db' in Docker Compose ueber den Docker-DNS). Nur nach bestandener db_check - also nie fremde Namen."""
+    try:
+        d = _conn_dict(conninfo, kw)
+    except Exception:  # noqa: BLE001
+        return
+    pl = _split(d.get("port") or os.environ.get("PGPORT"))
+    for i, h in enumerate(_split(d.get("host")) + _split(os.environ.get("PGHOST"))):
+        n = _norm_name(h)
+        if not n or n.startswith(("/", "@")) or _ip(n) is not None or _local_name(n):
+            continue
+        p = pl[i] if i < len(pl) else (pl[0] if len(pl) == 1 else "5432")
+        with _lock:
+            _ALLOW_NAME.setdefault(n, set()).add(int(p) if p.isdigit() else 5432)
+
+
+class DBBlocked(ConnectionRefusedError):
+    """Datenbank-Verbindung durch den Sandbox-Modus gesperrt (Adresse nicht auf der Erlaubnisliste)."""
+
+
+def db_guard(conninfo="", **kw):
+    """Vor jeder Datenbank-Verbindung (psycopg.connect, Pool, pg_dump/psql ueber db._pg_env): im Sandbox-Modus nur an
+    erlaubte Adressen. Gesperrt -> DBBlocked (mit Log-Zeile, ohne Zugangsdaten)."""
+    if not ON:
+        return
+    probs = db_check(conninfo, **kw)
+    if probs:
+        note("db", "; ".join(probs)[:120], 0, _caller(1))
+        raise DBBlocked(errno.ECONNREFUSED, "SAGA_SANDBOX: Datenbank nicht freigegeben - " + "; ".join(probs))
+    _allow_db_names(conninfo, **kw)
+
+
+def db_guard_env(env):
+    """Fuer Kindprozesse (pg_dump, pg_restore, psql): Ziel steht nur in der Umgebung (PGHOST/PGHOSTADDR/PGPORT/PGSERVICE)."""
+    if not ON:
+        return
+    probs = db_problems({}, env, "PGHOST")
+    if probs:
+        note("db", "; ".join(probs)[:120], 0, _caller(1))
+        raise DBBlocked(errno.ECONNREFUSED, "SAGA_SANDBOX: Datenbank nicht freigegeben - " + "; ".join(probs))
+
+
+def db_allow_list():
+    """Erlaubte Datenbank-Ziele zur Anzeige."""
+    return ["Unix-Socket", "Loopback", *DB_DEFAULT_NAMES[1:]] + [(f"[{h}]" if ":" in h else h) + (f":{p}" if p else "")
+                                                                   for h, p in DB_ALLOW]
+
+
+DB_ABORT_HINT = ("Erlaubt sind Unix-Sockets, Loopback (localhost, 127.0.0.0/8, ::1), der Compose-Name db und "
+                 "SAGA_SANDBOX_DB_ALLOW=host[:port],...")
+
+
+def _db_startup_check():
+    """Beim Import im Sandbox-Modus: Datenbank-Adresse aus der Umgebung pruefen, BEVOR irgendetwas verbindet."""
+    dsn, label = env_dsn()
+    probs = db_check(dsn, label=label)
+    if probs:
+        raise SystemExit("Saga: SAGA_SANDBOX=1 - Datenbank-Adresse nicht freigegeben: " + "; ".join(probs) + ". "
+                         + DB_ABORT_HINT + " Saga startet nicht.")
+    _allow_db_names(dsn)
+
+
 _RESOLVED = {}                           # IP eines erlaubten Namens -> {port|None} (aus getaddrinfo)
 _lock = threading.Lock()
 STATS = {"since": time.time(), "blocked": 0, "kinds": {}, "last": None, "suppressed": 0}
@@ -463,7 +620,39 @@ def allow_list():
     return [(f"[{h}]" if ":" in h else h) + f":{p or '*'}" for h, p in ALLOW]
 
 
-INSTALLED = {"socket": False, "uvloop": None}
+def _wrap_connect(og, is_async):
+    """psycopg Connection.connect/AsyncConnection.connect: erst db_guard, dann verbinden (auch der Pool nutzt connect)."""
+    if is_async:
+        async def connect(cls, conninfo="", **kw):
+            db_guard(conninfo, **kw)
+            return await og(cls, conninfo, **kw)
+    else:
+        def connect(cls, conninfo="", **kw):
+            db_guard(conninfo, **kw)
+            return og(cls, conninfo, **kw)
+    connect.__doc__ = og.__doc__
+    return classmethod(connect)
+
+
+def _patch_psycopg():
+    """2928: jede psycopg-Verbindung (psycopg.connect, Connection.connect, AsyncConnection.connect, psycopg_pool) geht
+    zuerst durch db_guard - auch wenn ein Werkzeug db.DATABASE_URL zur Laufzeit aendert."""
+    try:
+        import psycopg
+    except ImportError:
+        return "nicht installiert"
+    for cls, is_async in ((psycopg.Connection, False), (psycopg.AsyncConnection, True)):
+        if cls.__dict__.get("_saga_sandbox"):
+            continue
+        raw = cls.__dict__.get("connect")
+        og = raw.__func__ if isinstance(raw, classmethod) else getattr(cls, "connect").__func__
+        cls.connect = _wrap_connect(og, is_async)
+        cls._saga_sandbox = True
+    psycopg.connect = psycopg.Connection.connect
+    return "ok"
+
+
+INSTALLED = {"socket": False, "uvloop": None, "psycopg": None}
 
 
 def install():
@@ -478,17 +667,21 @@ def install():
     INSTALLED["socket"] = True
     _patch_asyncio()
     INSTALLED["uvloop"] = _patch_uvloop()
+    INSTALLED["psycopg"] = _patch_psycopg()
     allow = ", ".join(allow_list()) or "-"
     print("sandbox: SAGA_SANDBOX=1 - Sandbox-Modus AN: kein Verkehr nach aussen. Erlaubt: Loopback, Unix-Sockets, "
-          f"Datenbank (libpq), SAGA_SANDBOX_ALLOW: {allow}", file=sys.stderr, flush=True)
+          f"SAGA_SANDBOX_ALLOW: {allow}; Datenbank nur: {', '.join(db_allow_list())}", file=sys.stderr, flush=True)
     if HORN:
         print("sandbox: ACHTUNG SAGA_SANDBOX_HORN=1 - der eingebaute Gjallarhorn-Knoten (Go) startet trotz Sandbox und baut "
               "eigene Verbindungen auf (ACME, Kaskade, TURN, Update), die diese Sperre NICHT erfasst - nur in isolierten Netzen",
               file=sys.stderr, flush=True)
 
 
-if not ON and (os.environ.get("SAGA_SANDBOX_ALLOW") or HORN):
-    print("sandbox: SAGA_SANDBOX_ALLOW/SAGA_SANDBOX_HORN gesetzt, aber SAGA_SANDBOX ist aus - wirkungslos", file=sys.stderr, flush=True)
+if not ON and (os.environ.get("SAGA_SANDBOX_ALLOW") or os.environ.get("SAGA_SANDBOX_DB_ALLOW") or HORN):
+    print("sandbox: SAGA_SANDBOX_ALLOW/SAGA_SANDBOX_DB_ALLOW/SAGA_SANDBOX_HORN gesetzt, aber SAGA_SANDBOX ist aus - wirkungslos",
+          file=sys.stderr, flush=True)
+if ON:
+    _db_startup_check()                  # 2928: vor jeder Verbindung (auch vor der Socket-Sperre: kein DNS, kein Verbinden)
 install()
 
 
@@ -518,11 +711,95 @@ def discard(c):
     return {"fed": f, "webhook": w}
 
 
+# --- Datenbank: Produktiv-Marke (Bugs-DB 2928) ------------------------------------------------------------------------
+MARK_K = "produktiv"                     # instanz.k der Marke (Migration 61)
+MARK_CMD = "python run.py sandbox markieren"
+DEFUSE_CMD = "python run.py sandbox entschaerfen"
+
+
+def mark_get(c):
+    """Produktiv-Marke dieser Datenbank -> {"at": Zeitpunkt, "v": Vermerk} oder None. Datenbank vor Migration 61 (Tabelle
+    fehlt): None - dort kann es keine Marke geben. c: db.Conn."""
+    if c.execute("SELECT to_regclass('public.instanz')").fetchone()[0] is None:
+        return None
+    r = c.execute("SELECT v, at FROM instanz WHERE k=?", (MARK_K,)).fetchone()
+    return {"v": r[0], "at": float(r[1] or 0)} if r else None
+
+
+def mark_set(c, by="cli"):
+    """Marke setzen (nur per Befehl, nie automatisch). -> True = neu gesetzt, False = war schon gesetzt."""
+    n = c.execute("INSERT INTO instanz (k, v, at) VALUES (?, ?, ?) ON CONFLICT (k) DO NOTHING",
+                  (MARK_K, json.dumps({"by": _clean(by, 40)}), time.time())).rowcount
+    return bool(n)
+
+
+def mark_remove(c):
+    return c.execute("DELETE FROM instanz WHERE k=?", (MARK_K,)).rowcount
+
+
+def _when(ts):
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(ts)))
+    except (TypeError, ValueError, OverflowError):
+        return "?"
+
+
+def marked_message(m, what="Saga startet"):
+    return (f"Saga: SAGA_SANDBOX=1, aber diese Datenbank traegt die Produktiv-Marke (gesetzt {_when(m.get('at'))}): Sie ist die "
+            f"Produktivdatenbank oder eine Kopie davon. {what} im Sandbox-Modus darauf nicht. Fuer eine Kopie: {DEFUSE_CMD} "
+            "(loescht alle Geheimnisse, Tokens, Sitzungen, Abos und Ausgangskoerbe, zuletzt die Marke).")
+
+
+def server_guard():
+    """Serverstart (run.py, app.py lifespan): mit SAGA_SANDBOX=1 nie auf einer markierten Datenbank -> SystemExit.
+    Ohne Sandbox: nichts (auch die Produktion startet mit Marke wie bisher). Migrationen ohne Server (db.init_schema)
+    bleiben erlaubt."""
+    if not ON:
+        return
+    import db
+    with db.connect() as c:
+        m = mark_get(c)
+    if m:
+        raise SystemExit(marked_message(m, "Der Server startet") + " Saga startet nicht.")
+
+
+def refuse_marked(what):
+    """run.py-Befehle, die in die Datenbank schreiben: mit SAGA_SANDBOX=1 auf markierter Datenbank verweigern."""
+    if not ON:
+        return
+    import db
+    with db.connect() as c:
+        m = mark_get(c)
+    if m:
+        raise SystemExit(marked_message(m, f"„{what}“ laeuft") + " Nichts geaendert.")
+
+
+def mark_missing(c):
+    """Warnung "Produktiv-Marke fehlt": nur ohne Sandbox und ohne Marke (mit Marke oder mit Sandbox: keine)."""
+    if ON:
+        return False
+    try:
+        return mark_get(c) is None
+    except Exception:  # noqa: BLE001 - Datenbank kurz weg: lieber keine Fehlwarnung
+        return False
+
+
+MARK_WARNING = ("saga: WARNUNG Produktiv-Marke fehlt - diese Datenbank ist nicht als Produktivdatenbank gekennzeichnet. "
+                "Ohne Marke wuerde eine Testinstanz mit SAGA_SANDBOX=1 auch auf einer Kopie dieser Daten starten. Einmal "
+                f"ausfuehren (Docker: docker compose exec saga {MARK_CMD}): {MARK_CMD}")
+
+
 def info(c=None):
     """Fuer Admin-Banner und Kommandozeile: Zustand, Erlaubnisliste, Zaehler, zurueckgehaltene Zeilen (mit Cursor)."""
     d = {"on": ON, "horn": HORN, "allow": allow_list(), "blocked": STATS["blocked"],
-         "last": STATS["last"], "held": None, "embed_blocked": False}
+         "last": STATS["last"], "held": None, "embed_blocked": False, "db_allow": db_allow_list(), "mark": None,
+         "mark_missing": False}
     if c is not None:
+        try:
+            d["mark"] = mark_get(c)
+            d["mark_missing"] = not ON and d["mark"] is None
+        except Exception:  # noqa: BLE001 - Datenbank kurz weg: keine Aussage (keine Fehlwarnung)
+            d["mark"] = None
         try:
             d["held"] = held_counts(c)
         except Exception:  # noqa: BLE001 - Tabelle fehlt (frische DB) o. ae.: nur keine Zahl
@@ -546,10 +823,11 @@ def embed_blocked():
 
 def start_report():
     """Beim Start (app.py lifespan): laut melden, was zurueckgehalten wird und was ohne Freigabe nicht geht. Ohne Sandbox
-    nur, wenn noch Zeilen aus einem Sandbox-Lauf warten."""
+    nur, wenn noch Zeilen aus einem Sandbox-Lauf warten - und (2928) die Warnung "Produktiv-Marke fehlt"."""
     import db
     try:
         with db.connect() as c:
+            missing = mark_missing(c)
             held = held_counts(c)
             if ON:
                 n_peer = c.execute("SELECT COUNT(*) FROM fed_peer WHERE status='active'").fetchone()[0]
@@ -560,6 +838,8 @@ def start_report():
         print(f"sandbox: Startbericht nicht moeglich ({type(ex).__name__})", file=sys.stderr, flush=True)
         return
     n_held = held["fed"] + held["webhook"]
+    if missing:                          # 2928: ohne Sandbox und ohne Marke - bei jedem Start, bis die Marke gesetzt ist
+        print(MARK_WARNING, file=sys.stderr, flush=True)
     if not ON:
         if n_held:
             print(f"sandbox: {held['fed']} Foederations- und {held['webhook']} Webhook-Zustellung(en) aus einem Sandbox-Lauf werden "

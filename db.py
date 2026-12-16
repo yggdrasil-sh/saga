@@ -25,11 +25,9 @@ from psycopg_pool import ConnectionPool
 
 _sandbox.install()                    # (idempotent; schon beim Import gesetzt)
 
-DATABASE_URL = os.environ.get("DATABASE_URL") or (
-    "postgresql://{u}:{p}@{h}:{port}/{d}".format(
-        u=os.environ.get("POSTGRES_USER", "saga"), p=os.environ.get("POSTGRES_PASSWORD", ""),
-        h=os.environ.get("POSTGRES_HOST", "db"), port=os.environ.get("POSTGRES_PORT", "5432"),
-        d=os.environ.get("POSTGRES_DB", "saga")))
+# DATABASE_URL, sonst aus POSTGRES_USER/PASSWORD/HOST/PORT/DB (Compose). Dieselbe Regel prueft die Sandbox (2928) beim
+# Import: mit SAGA_SANDBOX=1 bricht der Start schon dort ab, wenn die Adresse nicht auf der Erlaubnisliste steht.
+DATABASE_URL = _sandbox.env_dsn()[0]
 
 _pool = None
 _pool_lock = threading.Lock()
@@ -2066,6 +2064,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS pair_code_poll ON pair_code (poll_hash) WHERE 
 ALTER TABLE mem_archiv_sitzung ADD COLUMN IF NOT EXISTS sitzung_sensibel BOOLEAN NOT NULL DEFAULT FALSE;
 SELECT sitzung_sensibel FROM mem_archiv_sitzung LIMIT 0;
 """,
+    # 2928: Instanz-Eintraege, zuerst die Produktiv-Marke (k='produktiv'). Eigene Tabelle in der Datenbank (nicht STATE_DIR,
+    # nicht setting): wandert mit jedem vollstaendigen Dump, jeder Sicherung und jedem Klon mit. Gesetzt nur per
+    # python run.py sandbox markieren, entfernt nur von python run.py sandbox entschaerfen. Mit SAGA_SANDBOX=1 startet
+    # der Server auf einer markierten Datenbank nicht (saga/sandbox.py server_guard). Nur eine neue Tabelle, beliebig oft
+    # ausfuehrbar; Rueckweg: DROP TABLE IF EXISTS instanz + schema_version 61 entfernen.
+    61: """
+CREATE TABLE IF NOT EXISTS instanz (k TEXT PRIMARY KEY, v TEXT NOT NULL, at DOUBLE PRECISION NOT NULL);
+""",
 }
 SCHEMA_VERSION = max([1, *MIGRATIONS])
 BACKUP_DIR = os.path.join(os.environ.get("STATE_DIR", "/data"), "backups")
@@ -2094,6 +2100,7 @@ def _pg_env():
     for k, e in (("host", "PGHOST"), ("port", "PGPORT"), ("user", "PGUSER"), ("password", "PGPASSWORD"), ("dbname", "PGDATABASE")):
         if d.get(k):
             env[e] = str(d[k])
+    _sandbox.db_guard_env(env)           # 2928: pg_dump/pg_restore/psql verbinden in C - Ziel vorher pruefen
     return env
 
 

@@ -144,8 +144,9 @@ _sbx = {"at": 0.0, "d": None}
 
 
 def _sandbox_banner():
-    """2915: Banner im Admin-Bereich - Sandbox an (immer) bzw. aus, aber Zurueckgehaltenes wartet. Hoechstens alle 10 s
-    neu gezaehlt. -> dict oder None."""
+    """2915: Banner im Admin-Bereich - Sandbox an (immer) bzw. aus, aber Zurueckgehaltenes wartet; 2928: ohne Sandbox und
+    ohne Produktiv-Marke die Warnung "Produktiv-Marke fehlt" (nicht wegklickbar, bis die Marke gesetzt ist). Hoechstens
+    alle 10 s neu gezaehlt. -> dict oder None."""
     if time.time() - _sbx["at"] > 10:
         try:
             with _db() as c:
@@ -156,7 +157,7 @@ def _sandbox_banner():
         d["held_n"] = int(held.get("fed") or 0) + int(held.get("webhook") or 0)
         _sbx.update(at=time.time(), d=d)
     d = _sbx["d"]
-    return d if d and (d["on"] or d["held_n"]) else None
+    return d if d and (d["on"] or d["held_n"] or d.get("mark_missing")) else None
 
 
 def _page(request, name, me=None, status=200, connect=None, **kw):

@@ -37,8 +37,11 @@
     {% if sandbox.blocked %}<br>{{ _("Gesperrte Verbindungen seit dem Start: {n} (zuletzt {target}).", n=sandbox.blocked, target=sandbox.last.target if sandbox.last else "-") }}{% endif %}
     {% if sandbox.embed_blocked %}<br>{{ _("Gedächtnis: Der Embedding-Dienst ist nicht freigegeben – recall nutzt nur Trigramme.") }}{% endif %}
     {% if sandbox.horn %}<br>{{ _("Der eingebaute Gjallarhorn-Knoten läuft trotz Sandbox (SAGA_SANDBOX_HORN=1) und verbindet sich selbst nach außen.") }}{% endif %}</div>
-  {% elif sandbox %}<p class="adm-sandbox" role="status">🧪 {{ _("Aus einem Sandbox-Lauf werden {fed} Föderations- und {hook} Webhook-Zustellungen zurückgehalten und nicht gesendet. Freigeben oder verwerfen auf der Kommandozeile:", fed=sandbox.held.fed, hook=sandbox.held.webhook) }}
+  {% elif sandbox and sandbox.held_n %}<p class="adm-sandbox" role="status">🧪 {{ _("Aus einem Sandbox-Lauf werden {fed} Föderations- und {hook} Webhook-Zustellungen zurückgehalten und nicht gesendet. Freigeben oder verwerfen auf der Kommandozeile:", fed=sandbox.held.fed, hook=sandbox.held.webhook) }}
     <code>python run.py sandbox freigeben</code> · <code>python run.py sandbox verwerfen</code></p>{% endif %}
+  {% if sandbox and sandbox.mark_missing %}<p class="adm-sandbox adm-mark" role="status"><strong>{{ _("Produktiv-Marke fehlt.") }}</strong>
+    {{ _("Diese Datenbank ist nicht als Produktivdatenbank gekennzeichnet. Ohne Marke würde eine Testinstanz im Sandbox-Modus auch mit einer Kopie dieser Daten starten. Einmal auf dem Server ausführen:") }}
+    <code>docker compose exec saga python run.py sandbox markieren</code></p>{% endif %}
   {% if update %}<p class="adm-flash" role="status">🎉 {{ _("Saga {new} ist erschienen (installiert: {cur})", new=update.version, cur=version_label) }} –
     <a href="{{ update.url }}" target="_blank" rel="noopener">{{ _("Was ist neu?") }}</a> · {{ _("Aktualisieren:") }} <code>docker compose pull &amp;&amp; docker compose up -d</code></p>{% endif %}
   {% if flash %}<p class="adm-flash {{ flash[1] }}" role="status">{{ flash[0] }}</p>{% endif %}

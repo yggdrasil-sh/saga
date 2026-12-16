@@ -59,6 +59,10 @@ def _config(app, host, port, lifespan, behind_media=False):
 
 
 async def main():
+    if sandbox.ON:            # 2928: nie auf einer markierten (Produktiv-)DB - vor allem anderen, mit Exit-Code 1
+        import db
+        db.wait_ready()       # (blockiert bewusst: noch laeuft nichts in der Schleife)
+        sandbox.server_guard()
     import app as hk          # prueft die Konfiguration (BASE_URL, SECRET_KEY ...)
     import admin
 
@@ -92,9 +96,7 @@ async def main():
 def reset_admin(name):
     """python run.py admin-passwort [benutzer]  - neues Zufallspasswort fuer ein Admin-Konto (Notfall)."""
     import auth
-    import db
-    db.wait_ready(30)
-    db.init_schema()
+    _db_write("admin-passwort")
     user, pw = auth.reset_admin(name)
     print(f"Admin-Konto „{user}“ – neues Passwort: {pw}")
     print(f"(steht auch in {auth.PW_FILE}; nach dem Anmelden im Admin-Bereich ändern)")
@@ -104,9 +106,7 @@ def reset_mfa(name):
     """python run.py 2fa-zuruecksetzen <benutzer>  - zweiten Faktor eines Kontos entfernen (Notfall; Passwort bleibt).
     Verlangt die Richtlinie einen Faktor, fuehrt die naechste Anmeldung zur Einrichtung (auch im Admin-Bereich)."""
     import auth
-    import db
-    db.wait_ready(30)
-    db.init_schema()
+    _db_write("2fa-zuruecksetzen")
     u = auth.get_user(auth.norm_username(name) or "")
     if not u:
         sys.exit(f"Kein Konto „{name}“")
@@ -121,9 +121,7 @@ def reset_mfa(name):
 def mfa_policy(value):
     """python run.py 2fa-richtlinie [none|admins|all]  - Richtlinie "2FA verlangen" anzeigen bzw. setzen (Notfall)."""
     import auth
-    import db
-    db.wait_ready(30)
-    db.init_schema()
+    _db_write("2fa-richtlinie")
     cur = dict(auth.settings(fresh=True).get("mfa") or {})
     if value:
         if value not in ("none", "admins", "all"):
@@ -144,9 +142,7 @@ def set_settings(args):
     """python run.py einstellen [schluessel=wert ...]  - ausgewaehlte Schalter ohne Admin-Oberflaeche setzen
     (Testlabor, Automatisierung). Ohne Argumente: aktuelle Werte anzeigen."""
     import auth
-    import db
-    db.wait_ready(30)
-    db.init_schema()
+    _db_write("einstellen")
     want = {}
     for a in args:
         k, sep, v = a.partition("=")
@@ -200,14 +196,12 @@ def create_users(args):
     Das Passwort kommt von stdin (eine Zeile, gilt fuer alle genannten Konten), nie als Argument. Vorhandene Konten
     werden uebersprungen."""
     import auth
-    import db
     if not args or any(a.startswith("-") for a in args):
         sys.exit("Aufruf: echo <passwort> | python run.py benutzer-anlegen <name> [<name> ...]")
     pw = sys.stdin.readline().rstrip("\r\n")
     if not pw:
         sys.exit("Passwort auf stdin fehlt")
-    db.wait_ready(30)
-    db.init_schema()
+    _db_write("benutzer-anlegen")
     bad = 0
     for name in args:
         if auth.get_user(auth.norm_username(name) or name):
@@ -222,12 +216,10 @@ def create_users(args):
 def horn_pair(args):
     """python run.py horn-koppeln <name> [--teilen] [--ohne-udp]  - Kopplungs-Code fuer einen weiteren Knoten wie
     Admin -> Anrufe -> Erweitern; gibt das Docker-Deploy-Skript (mit dem einmaligen Code, 30 min gueltig) auf stdout aus."""
-    import db
     names = [a for a in args if not a.startswith("--")]
     if len(names) != 1 or any(a not in ("--teilen", "--ohne-udp") for a in args if a.startswith("--")):
         sys.exit("Aufruf: python run.py horn-koppeln <name> [--teilen] [--ohne-udp]")
-    db.wait_ready(30)
-    db.init_schema()
+    _db_write("horn-koppeln")
     from saga import horn_ops
     import contextlib
     try:
@@ -279,6 +271,7 @@ def do_restore(path):
     docker compose stop saga && docker compose run --rm saga python run.py restore /data/backups/<datei>"""
     import db
     db.wait_ready(30)
+    sandbox.refuse_marked("restore")              # 2928: nie eine markierte DB im Sandbox-Modus ueberschreiben
     try:
         db.restore(path)
     except RuntimeError as ex:              # kein/fremdes/kaputtes Backup: Meldung statt Traceback, nichts geaendert
@@ -298,17 +291,30 @@ def _opt(args, name):
     return None, args
 
 
-def _backups():
+def _db_write(what):
+    """Fuer Befehle, die in die Datenbank schreiben: warten, mit SAGA_SANDBOX=1 auf einer markierten (Produktiv-)DB
+    verweigern (2928, vor jeder Migration), dann Schema auf Stand bringen."""
     import db
     db.wait_ready(30)
+    sandbox.refuse_marked(what)
     db.init_schema()
+
+
+def _backups(write=None):
+    """write: Name des Befehls, wenn er in die Datenbank schreibt (restore --schluessel, backup-extern) - dann wie _db_write."""
+    import db
+    if write:
+        _db_write(write)
+    else:
+        db.wait_ready(30)
+        db.init_schema()
     from saga import backups
     return backups
 
 
 def do_backup_extern():
     """python run.py backup-extern  - verschluesseltes Backup jetzt ins eingerichtete Ziel (Admin -> Backups)."""
-    bk = _backups()
+    bk = _backups("backup-extern")
     ok, res = bk.run("cli")
     if ok:
         print(f"Backup {res['name']} im Ziel ({bk.size_text(res['total'])}).")
@@ -346,26 +352,93 @@ def do_backup_check(args):
 
 
 def sandbox_cmd(args):
-    """python run.py sandbox [status|freigeben|verwerfen]  - Sandbox-Modus (2915): Zustand und zurueckgehaltene Zustellungen.
+    """python run.py sandbox [status|freigeben|verwerfen|markieren|entschaerfen [--ja <dbname>]]  - Sandbox-Modus (2915, 2928).
     freigeben: zurueckgehaltene Foederations-/Webhook-Zustellungen wieder in den Ausgangskorb (nur ohne SAGA_SANDBOX=1);
-    verwerfen: sie endgueltig verwerfen (Foederation geloescht, Webhooks als dropped im Protokoll)."""
+    verwerfen: sie endgueltig verwerfen (Foederation geloescht, Webhooks als dropped im Protokoll);
+    markieren: diese Datenbank als Produktivdatenbank kennzeichnen (einmal auf der Produktion; nie automatisch);
+    entschaerfen: Kopie der Produktivdaten fuer die Sandbox - alles Geheime loeschen, dann die Marke (nur mit SAGA_SANDBOX=1)."""
     import db
     what = args[0] if args else "status"
-    if what not in ("status", "freigeben", "verwerfen") or len(args) > 1:
-        sys.exit("Aufruf: python run.py sandbox [status|freigeben|verwerfen]")
+    rest = args[1:]
+    if what not in ("status", "freigeben", "verwerfen", "markieren", "entschaerfen") or (rest and what != "entschaerfen"):
+        sys.exit("Aufruf: python run.py sandbox [status|freigeben|verwerfen|markieren|entschaerfen [--ja <dbname>]]")
+    if what == "entschaerfen":
+        return sandbox_defuse(rest)
+    if what == "verwerfen":
+        db.wait_ready(30)
+        sandbox.refuse_marked("sandbox verwerfen")
     db.wait_ready(30)
     db.init_schema()
     with db.connect() as c, c:
         if what == "status":
             d = sandbox.info(c)
             print(f"Sandbox-Modus: {'an' if d['on'] else 'aus'}" + (f" (SAGA_SANDBOX_ALLOW: {', '.join(d['allow'])})" if d["allow"] else ""))
+            if d["on"]:
+                print(f"Datenbank erlaubt: {', '.join(d['db_allow'])}")
+            m = d["mark"]
+            print("Produktiv-Marke: " + (f"gesetzt ({sandbox._when(m['at'])})" if m else "nicht gesetzt")
+                  + (f" - setzen: {sandbox.MARK_CMD}" if d["mark_missing"] else ""))
             print(f"Zurueckgehalten: {d['held']['fed']} Foederation, {d['held']['webhook']} Webhook")
+            return
+        if what == "markieren":
+            new = sandbox.mark_set(c, "cli")
+            m = sandbox.mark_get(c)
+            if new:
+                print(f"Produktiv-Marke gesetzt ({sandbox._when(m['at'])}). Diese Datenbank und jede Kopie davon (Dump, Backup, "
+                      "Klon) startet mit SAGA_SANDBOX=1 nicht mehr als Server; die Warnung „Produktiv-Marke fehlt“ "
+                      "verschwindet (im Admin-Bereich nach spaetestens 10 Sekunden).")
+            else:
+                print(f"Produktiv-Marke: schon markiert (seit {sandbox._when(m['at'])}). Nichts geaendert.")
             return
         if what == "freigeben" and sandbox.ON:
             sys.exit("Freigeben nur ohne SAGA_SANDBOX=1 (im Sandbox-Modus wuerde alles sofort wieder zurueckgehalten)")
         n = sandbox.release(c) if what == "freigeben" else sandbox.discard(c)
     print(f"{'Freigegeben' if what == 'freigeben' else 'Verworfen'}: {n['fed']} Foederation, {n['webhook']} Webhook"
           + (" (gilt im laufenden Saga sofort; Foederation beim naechsten Durchlauf)" if what == "freigeben" else ""))
+
+
+def sandbox_defuse(args):
+    """python run.py sandbox entschaerfen [--ja <dbname>]  - Kopie der Produktivdaten entschaerfen (2928): loescht alles,
+    was saga/geheimnisse.py als geheim fuehrt (Schluessel, Tokens, Zugaenge, Abos, Geheimnisse in Einstellungen), leert die
+    Ausgangskoerbe, beendet alle Sitzungen und entfernt zuletzt die Produktiv-Marke - alles in EINER Transaktion. Nur mit
+    SAGA_SANDBOX=1; verlangt den Namen der Datenbank (--ja <dbname> oder Eingabe)."""
+    if not sandbox.ON:
+        sys.exit("Verweigert: entschaerfen laeuft nur mit SAGA_SANDBOX=1 (nie auf der Produktion). Nichts geaendert.")
+    ja, rest = _opt(args, "--ja")
+    if rest:
+        sys.exit("Aufruf: python run.py sandbox entschaerfen [--ja <dbname>]")
+    import db
+    from saga import geheimnisse
+    db.wait_ready(30)
+    db.init_schema()                                   # Migrationen erlaubt (auch auf markierter DB); Verzeichnis passt zum Schema
+    with db.connect() as c:
+        name = c.execute("SELECT current_database()").fetchone()[0]
+        m = sandbox.mark_get(c)
+        try:
+            plan = geheimnisse.schritte(c)
+        except RuntimeError as ex:
+            sys.exit(f"Entschaerfen abgebrochen (nichts geaendert): {ex}")
+    print(f"Datenbank: {name} - Produktiv-Marke: " + (f"gesetzt ({sandbox._when(m['at'])})" if m else "nicht gesetzt"))
+    print("entschaerfen loescht bzw. leert (nur Anzahlen):")
+    for art, ziel, why, n in plan:
+        print(f"  {n:>7}  {ziel:<40} {why}")
+    if m:
+        print(f"  {'':>7}  {'instanz.produktiv':<40} Produktiv-Marke entfernen (zuletzt)")
+    if ja is None:
+        if not sys.stdin.isatty():
+            sys.exit("Verweigert: Bestaetigung fehlt - Namen der Datenbank mit --ja <dbname> angeben. Nichts geaendert.")
+        ja = input(f"Zum Bestaetigen den Namen der Datenbank eingeben ({name}): ").strip()
+    if ja != name:
+        sys.exit(f"Verweigert: „{ja}“ ist nicht der Name dieser Datenbank. Nichts geaendert.")
+    try:
+        with db.connect() as c, c:
+            done = geheimnisse.ausfuehren(c)
+            removed = sandbox.mark_remove(c)               # ganz zuletzt, in derselben Transaktion
+    except Exception as ex:  # noqa: BLE001 - alles zurueckgerollt (with c:), auch die Marke bleibt
+        sys.exit(f"Entschaerfen fehlgeschlagen, alles zurueckgerollt (nichts geaendert, Marke bleibt): {type(ex).__name__}: {ex}")
+    total = sum(n for *_, n in done)
+    print(f"Entschaerft: {total} Zeilen/Werte in {len(done)} Schritten" + ("; Produktiv-Marke entfernt." if removed else "."))
+    print("Hinweis: Dateien in STATE_DIR (z. B. Backups, Schluesseldateien) sind davon nicht betroffen.")
 
 
 if __name__ == "__main__":
@@ -386,7 +459,7 @@ if __name__ == "__main__":
         if key:                                    # verschluesselter Lauf aus dem Backup-Ziel (saga/backups.py)
             if len(rest) > 1:
                 sys.exit("Aufruf: python run.py restore --schluessel <datei> [<lauf>|<ordner>]")
-            _backups().restore_cmd(key, rest[0] if rest else None)
+            _backups("restore").restore_cmd(key, rest[0] if rest else None)
         else:
             if len(sys.argv) < 3:
                 sys.exit("Aufruf: python run.py restore /data/backups/<datei>.dump  |  restore --schluessel <datei> <lauf>")
@@ -406,6 +479,7 @@ if __name__ == "__main__":
     elif cmd == "gedaechtnis":                     # 2.6 (Bugs-DB 2581): Bestand einbetten; 2603: verknuepfen (docs/MEMORY.md)
         import db
         db.wait_ready()
+        sandbox.refuse_marked("gedaechtnis")      # 2928
         from saga import memory
         memory.cli(sys.argv[2:])
     elif cmd == "sandbox":                         # 2915: Sandbox-Modus, zurueckgehaltene Zustellungen

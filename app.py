@@ -106,6 +106,7 @@ __all__ = ["app", "files_gc", "ADMIN_URL", "ASSET_V", "BASE_URL", "CA_FILE", "EM
 @asynccontextmanager
 async def lifespan(_app):
     await asyncio.to_thread(db.wait_ready)
+    await asyncio.to_thread(sandbox.server_guard)            # 2928: SAGA_SANDBOX=1 nie auf einer markierten (Produktiv-)DB
     await asyncio.to_thread(db.init_schema)
     await asyncio.to_thread(auth.bootstrap_admin)
     await asyncio.to_thread(sandbox.start_report)            # 2915: Sandbox-Modus bzw. Zurueckgehaltenes laut melden
