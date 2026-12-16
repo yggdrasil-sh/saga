@@ -124,6 +124,21 @@ const target = (p) => p.evaluate(() => {
     const b1 = await brt();
     ok('Breites Fenster, Seitenleiste umgeschaltet: weiter volle Breite (3895)', b1.hid !== b0.hid && voll(b1), b1);
     await p.click('#pg-side-btn'); await sleep(500);
+    // 3895 Nachtrag (zweiter Pruefer): ein offenes Chat-Panel darf die Ansicht samt Detailfeld nicht ueberdecken
+    if (await p.$('.cd-btn')) {
+      await p.click('.cd-btn'); await sleep(600);
+      const geo = () => p.evaluate(() => { const m = document.getElementById('m3').getBoundingClientRect(), cp = document.querySelector('.cd-panel'),
+        t = document.getElementById('m3-tools').getBoundingClientRect(), sd = document.getElementById('m3-side');   // Lage ohne Ausblend-Verschiebung (.off)
+        const r = cp && !cp.hidden ? cp.getBoundingClientRect() : null;
+        return { open: document.body.classList.contains('cd-open'), mr: Math.round(m.right), vw: innerWidth, pl: r ? Math.round(r.left) : null,
+                 tr: Math.round(t.right), sr: Math.round(m.left + sd.offsetLeft + sd.offsetWidth) }; });
+      const c = await geo();
+      ok('Chat-Panel offen (1920): Ansicht endet am Panel, Werkzeuge und Detailfeld davor (3895)', c.open && c.pl !== null
+         && Math.abs(c.mr - c.pl) <= 1 && c.tr <= c.pl && c.sr <= c.pl, c);
+      await p.click('.cd-close'); await sleep(600);
+      const c2 = await geo();
+      ok('Chat-Panel geschlossen: wieder volle Breite (3895)', !c2.open && c2.mr === c2.vw, c2);
+    } else ok('Chat-Knopf vorhanden (Chat an)', false);
     await p.setViewportSize({ width: 1440, height: 900 }); await sleep(400);
     ok('Startanordnung "Nach Projekt" (aria-pressed)', s.layout === 'projekt' && await p.evaluate(() => document.querySelector('#m3-lay [data-l=projekt]').getAttribute('aria-pressed') === 'true'), s.layout);
     const legend = await p.evaluate(() => [...document.querySelectorAll('#m3-legend button')].map((b) => b.textContent));

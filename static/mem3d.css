@@ -8,6 +8,9 @@ body.mem3d-page{overflow:hidden}
   background:radial-gradient(ellipse at 50% 45%,#0c1a20 0%,#070c12 45%,var(--m3-bg) 100%);
   font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .m3:focus{outline:none}
+/* 3895: offenes Chat-Panel (chatdock.js, rechts 400 px) ueberdeckt die Ansicht sonst; wie style.css bei den anderen Seiten
+   erst ab 1180 px, darunter liegt das Panel wie ueberall ueber dem Inhalt. Die Zeichenflaeche passt sich per ResizeObserver an. */
+@media (min-width:1180px){body.cd-open.has-side:not(.embed)>.m3{right:400px}}
 @media (min-width:761px){
   /* Platz fuer die Seitenleiste: style.css (body.has-side>main) verschiebt per margin-left, auch beim Einklappen */
   body.mem3d-page.side-hidden:not(.embed) .m3-top{left:3.6rem}

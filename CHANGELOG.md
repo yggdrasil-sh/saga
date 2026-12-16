@@ -1347,7 +1347,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Behoben
 - **Gedächtnis als Raum: Ansicht nutzt die ganze Fensterbreite (3895).** Ab etwa 1200 px Fensterbreite endete die
   3D-Ansicht `/gedaechtnis` vorzeitig, rechts blieb ein leerer dunkler Balken (am deutlichsten mit eingeklappter
-  Seitenleiste). Die Ansicht übernahm die Breitengrenze normaler Seiten; jetzt reicht sie immer bis zum rechten Rand.
+  Seitenleiste). Die Ansicht übernahm die Breitengrenze normaler Seiten; jetzt reicht sie bis zum rechten Rand – bei
+  offenem Chat-Panel (ab 1180 px) bis an das Panel, damit Werkzeuge und Detailfeld nicht darunter verschwinden.
 - **Mitteilungen › Erreichbarkeit: „✓ Gespeichert“ steht wieder beim gespeicherten Feld (3681).** Seit dem Umbau der
   Einstellungen erschien die Rückmeldung (und jede Fehlermeldung) immer unter „Zeitraum in Sekunden“, auch nach einer
   geänderten Ausnahme. Jetzt hat jede Karte ihre eigene Statuszeile; bei den Ausnahmen steht sie unter der Suche.
