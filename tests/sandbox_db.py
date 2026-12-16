@@ -165,7 +165,9 @@ try:
 except SystemExit as e:
     out["abort"] = str(e)[:700]
 out["dns"] = calls["dns"]
-print(json.dumps(out))
+print(json.dumps(out), flush=True)
+if out.get("abort"):
+    raise SystemExit(out["abort"])
 """
 
 
@@ -535,7 +537,10 @@ with db.connect() as c, c:
             elif nul == "NO" and dflt is None:
                 vals[col] = {"double precision": time.time(), "boolean": False}.get(typ, 1)
         ks = list(vals)
-        r = c.execute(f"INSERT INTO {t} ({', '.join(ks)}) VALUES ({', '.join('?' for _ in ks)})", tuple(vals[k] for k in ks))
+        typ = {col: ty for col, ty, _, _ in cols[t]}
+        ph = ["?::boolean" if typ.get(k) == "boolean" else "?" for k in ks]        # db.Conn macht aus bool eine Zahl
+        args = [("true" if vals[k] else "false") if typ.get(k) == "boolean" else vals[k] for k in ks]
+        r = c.execute(f"INSERT INTO {t} ({', '.join(ks)}) VALUES ({', '.join(ph)})", tuple(args))
         return getattr(r, "lastrowid", None)
     # normale Daten (bleiben)
     now = time.time()
@@ -730,8 +735,11 @@ for p in files:
         for m in re.finditer(r"^\s*((?:_?KV\w*|\w+_KV|KEY|IDT_PREFIX|[A-Z_]+_K)(?:\s*,\s*\w+)*)\s*=\s*((?:[\"'][^\"']+[\"']\s*,?\s*)+)(?:#.*)?$", s, re.M):
             for v in re.findall(r"[\"']([^\"']+)[\"']", m.group(2)):
                 kkeys.add(v + ("*" if v.endswith((".", ":")) else ""))
-        for m in re.finditer(r"return f[\"']([\w.:]+)\{", s):
-            kkeys.add(m.group(1) + "*")
+        for m in re.finditer(r"return f[\"']([\w.:]+)\{", s):     # Schluessel mit Kennung: raum.ablage:<id> (nur mit Punkt)
+            if "." in m.group(1):
+                kkeys.add(m.group(1) + "*")
+        for m in re.finditer(r"^\s*KV_KEYS\s*=\s*\(([^)]*)\)", s, re.M):            # Liste (saga/userbackup.py)
+            kkeys.update(re.findall(r"[\"']([^\"']+)[\"']", m.group(1)))
 skeys |= {x[4:] for x in extra if x.startswith("set:")}
 kkeys |= {x[3:] for x in extra if x.startswith("kv:")}
 def kv_known(k):

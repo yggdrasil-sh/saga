@@ -31,6 +31,19 @@ With `SAGA_VERSION=2` (the default) 2.6 arrives by itself; if you pinned `2.5`, 
 contacts from the chats once on first start and holds the start until done – about 0.25 ms per chat contact, e.g.
 47,000 in about 11 s.
 
+**Then, once: set the production mark.** After the update the admin area shows "Produktiv-Marke fehlt" (production mark
+missing), and the log repeats it on every start. The mark labels this database as the production database; it travels with
+every backup and copy, and a test instance in sandbox mode (`SAGA_SANDBOX=1`) refuses to start on a database carrying it.
+It changes nothing for normal operation. Run once on the server; the warning disappears within a few seconds:
+
+```sh
+docker compose exec saga python run.py sandbox markieren   # "Produktiv-Marke gesetzt" (second run: "schon markiert")
+```
+
+Only on the real instance, never on a test or copied database. New for people running a sandbox with a copy of the data:
+`SAGA_SANDBOX_DB_ALLOW` (allowed database hosts) and `python run.py sandbox entschaerfen` (removes every secret from the copy,
+then the mark) – see the German guide, section 11 "Sandbox-Modus".
+
 ## 3. Gjallarhorn on by default
 
 From 2.6, **"Large group calls via Gjallarhorn"** (Admin › Calls) is on by default. That means:

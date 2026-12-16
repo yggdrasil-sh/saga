@@ -45,6 +45,20 @@ Mit `SAGA_VERSION=2` (Standard) kommt 2.6 von selbst; wer auf `2.5` festgenagelt
 ersten Start einmal die Kontakte aus den Chats und hält den Start so lange an – etwa 0,25 ms je Chat-Kontakt, z. B.
 47.000 in rund 11 s.
 
+**Danach einmal: Produktiv-Marke setzen.** Nach dem Update zeigt der Admin-Bereich „Produktiv-Marke fehlt“, das Log sagt
+es bei jedem Start. Die Marke kennzeichnet diese Datenbank als Produktivdatenbank; sie wandert mit jedem Backup und jeder
+Kopie mit, und eine Testinstanz im Sandbox-Modus (`SAGA_SANDBOX=1`) startet auf einer so gekennzeichneten Datenbank nicht.
+Am laufenden Betrieb ändert sie nichts. Einmal auf dem Server ausführen, die Warnung verschwindet nach wenigen Sekunden:
+
+```sh
+docker compose exec saga python run.py sandbox markieren   # "Produktiv-Marke gesetzt" (zweiter Aufruf: "schon markiert")
+docker compose exec saga python run.py sandbox status      # "Produktiv-Marke: gesetzt (…)"
+```
+
+Nur auf der echten Instanz, nie auf einer Test- oder Kopie-Datenbank. Wer selbst eine Sandbox mit einer Kopie der Daten
+betreibt: Neu sind `SAGA_SANDBOX_DB_ALLOW` (erlaubte Datenbank-Hosts) und `python run.py sandbox entschaerfen` (löscht in der
+Kopie alles Geheime und dann die Marke) – [Anleitung, „Sandbox-Modus“](ANLEITUNG.md#11-sicherung-wiederherstellung-updates).
+
 ## 3. Gjallarhorn ab Werk an
 
 Ab 2.6 ist **„Große Gruppenanrufe über Gjallarhorn“** (Admin › Anrufe) ab Werk an. Das heißt:

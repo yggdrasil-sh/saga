@@ -2409,10 +2409,39 @@ Health-Check, Testmaschine) sperrt Saga **jeden** ausgehenden Verkehr technisch,
 Saga-Prozess auf Socket-Ebene und greift beim Start vor allem anderen – für Server, Admin-Bereich, Hintergrundarbeiten und
 `run.py` auf der Kommandozeile, auch für Bibliotheken wie LDAP, OIDC, KI, CalDAV, Immich, Avatare, Wetter und Websuche.
 
-- **Erlaubt** sind nur Loopback (`127.0.0.0/8`, `::1`), Unix-Sockets, die Datenbank und die Liste
+- **Erlaubt** sind nur Loopback (`127.0.0.0/8`, `::1`), Unix-Sockets, die Datenbank (siehe unten) und die Liste
   `SAGA_SANDBOX_ALLOW=host:port,…` (Name oder IP, IPv6 in `[]`, Port als Zahl oder `*`), etwa für einen Ollama mit bge-m3 im
   eigenen Netz. Namen werden nur aufgelöst, wenn sie in dieser Liste oder in `/etc/hosts` stehen; sonst geht nicht einmal
   eine DNS-Anfrage hinaus.
+- **Datenbank nur aus einer Erlaubnisliste:** Unix-Sockets (`host=/…` oder ohne Host), Loopback (`localhost`, `127.0.0.0/8`,
+  `::1`), der Compose-Name `db` und die eigene Liste `SAGA_SANDBOX_DB_ALLOW=host[:port],…` (ohne Port: jeder). Eine Freigabe
+  in `SAGA_SANDBOX_ALLOW` gibt **keine** Datenbank frei. Steht die Adresse aus `DATABASE_URL` bzw. `POSTGRES_HOST` nicht auf
+  der Liste, bricht Saga den Start mit einer Meldung ab, bevor es irgendetwas verbindet oder auflöst. Geprüft wird jeder
+  Weg: alle Hosts bei `host=a,b`, `hostaddr=`, `PGHOST`/`PGHOSTADDR` aus der Umgebung (auch wenn die Adresse selbst einen
+  Host nennt); `service=`/`PGSERVICE` (Dienstdatei) lehnt Saga im Sandbox-Modus ab – dort die Adresse direkt angeben.
+  Dieselbe Prüfung läuft vor jeder späteren Verbindung (auch der Werkzeuge) und vor `pg_dump`/`psql`.
+- **Produktiv-Marke:** Die Erlaubnisliste allein schützt nicht vor einer Sandbox im Compose-Netz der Produktion (dort heißt
+  die Datenbank auch `db`) und nicht vor einer Kopie der Produktivdaten. Deshalb trägt die Produktivdatenbank eine Marke, die
+  in der Datenbank selbst steht und mit jedem Dump, jedem Backup und jedem Klon mitwandert. Gesetzt wird sie nur von Hand,
+  einmal auf der Produktion: `docker compose exec saga python run.py sandbox markieren` (ein zweiter Aufruf meldet „schon
+  markiert“). Mit `SAGA_SANDBOX=1` startet der **Server** auf einer markierten Datenbank nicht; Migrationen ohne Server
+  (`db.init_schema()`) bleiben erlaubt, ebenso `sandbox status`, `sandbox entschaerfen` und `backup` (liest nur). Befehle,
+  die schreiben (`einstellen`, `benutzer-anlegen`, `admin-passwort`, `2fa-…`, `horn-koppeln`, `restore`, `backup-extern`,
+  `gedaechtnis`, `sandbox verwerfen`), verweigern dort die Arbeit. **Ohne Sandbox** startet alles wie bisher, mit oder ohne
+  Marke. Fehlt die Marke, warnt Saga ohne Sandbox bei jedem Start im Log und im Admin-Bereich („Produktiv-Marke fehlt“, mit
+  dem Befehl) – bis die Marke gesetzt ist. Nach dem Zurückspielen eines Backups von vor der Marke die Marke neu setzen.
+- **Kopie entschärfen:** Wer eine Kopie der Produktivdaten in der Sandbox braucht, entschärft sie zuerst – nur mit
+  `SAGA_SANDBOX=1` und mit dem Namen der Datenbank als Bestätigung:
+  `python run.py sandbox entschaerfen --ja <dbname>` (ohne `--ja` fragt Saga im Terminal nach). Vorher zeigt Saga, was es
+  löscht (nur Anzahlen). Gelöscht wird alles, was im Verzeichnis `saga/geheimnisse.py` als geheim steht: Föderations-Schlüssel
+  der Instanz (privat; öffentliche Schlüssel und Partner bleiben), alle Tokens (API/`sga_`, OAuth/MCP, App-Anmeldungen,
+  Kopplungen), Push-Abos und der VAPID-/Relay-Schlüssel, Kalender-, Nextcloud-, Immich- und BookOrbit-Zugänge, TOTP-Geheimnisse,
+  Webhook-Geheimnisse, Home-Assistant- und Backup-Zugänge der Konten, Tokens von Raumdisplays, die Geheimnisse in den
+  Einstellungen (LDAP-Bind-Passwort, OIDC-Client-Geheimnis, KI-/Wetter-/Diktat-Schlüssel, Backup-Ziel, TURN, APNs,
+  Cloudflare, Echo) und in den Konten (eigene KI- und Stimm-Schlüssel, ID-Token des Anmeldeanbieters); die Ausgangskörbe
+  (Föderation, Push, Webhooks) werden geleert, alle Sitzungen enden. Seiten, Konten (mit Passwort-Hash), Chats und alle
+  übrigen Daten bleiben. Alles läuft in **einer** Transaktion, die Marke wird zuletzt entfernt; scheitert ein Schritt,
+  bleibt alles samt Marke stehen. Danach startet die Kopie als Sandbox-Server. Dateien in `STATE_DIR` betrifft das nicht.
 - **Statt zu senden** schreibt Saga eine Zeile ins Log (höchstens eine je Minute und Ziel), z. B.
   `sandbox: gesperrt federation partner.example:443 (saga.federation:_send)` – mit Art, Ziel und aufrufendem Modul, nie mit
   Inhalten oder Zugangsdaten.
@@ -2432,7 +2461,7 @@ Saga-Prozess auf Socket-Ebene und greift beim Start vor allem anderen – für S
   trotzdem. `SAGA_TLS=1` braucht den Knoten und bricht im Sandbox-Modus ohne diese Variable den Start ab.
 - **Nicht erfasst:** der Browser der Nutzer (lädt selbst, z. B. eingebettete Bilder) und eigenständige Dienste außerhalb des
   Containers (Push-Relais, externe Knoten). Andere Kindprozesse von Saga (`pg_dump`, `psql`, `age`, `tar`, Bildverarbeitung)
-  haben kein eigenes Netz außer der Datenbank.
+  haben kein eigenes Netz außer der Datenbank (deren Adresse geprüft ist). Die Go-Teile öffnen keine Datenbank-Verbindung.
 - `SAGA_SANDBOX`: leer oder `0` = aus (Standard), `1` = an. Jeder andere Wert (auch `true` oder `yes`) bricht den Start mit
   einer Meldung ab, ebenso ein ungültiger Eintrag in `SAGA_SANDBOX_ALLOW`. So lähmt ein Tippfehler nie still einen Server
   und schaltet die Sperre nie still ab.
@@ -2844,6 +2873,7 @@ offene Tabs mit demselben Konto schalten die ältesten auf Abfrage um.
 | `SAGA_RESTORE_TEST` | – | `1` = Testwiederherstellung: keine ausgehenden Verbindungen (Föderation, Mitteilungen, Backups, Versionshinweis, Kalender, KI, Immich, Websuche, Avatare); nur Lesen vom Backup-Ziel per Kommandozeile erlaubt |
 | `SAGA_SANDBOX` | aus | `1` = Sandbox-Modus: jeder ausgehende Verkehr gesperrt, Ausgangskörbe halten zurück (Abschnitt 11, „Sandbox-Modus“); nur `1`/`0`/leer, sonst Startabbruch |
 | `SAGA_SANDBOX_ALLOW` | – | Im Sandbox-Modus erlaubte Ziele `host:port,…` (IPv6 in `[]`, Port `*` = jeder), z. B. `ollama.lan:11434` |
+| `SAGA_SANDBOX_DB_ALLOW` | – | Im Sandbox-Modus zusätzlich erlaubte Datenbank-Hosts `host[:port],…` (ohne Port = jeder); ab Werk erlaubt: Unix-Socket, Loopback, `db` |
 | `SAGA_SANDBOX_HORN` | aus | `1` = eingebauten Gjallarhorn-Knoten trotz Sandbox starten (nur in Netzen ohne Weg nach außen) |
 | `SAGA_UPDATE_CHECK` | `1` | `0` = nie bei GitHub nach neuen Versionen fragen (auch im Admin-Bereich abschaltbar) |
 | `ADMIN_SESSION_HOURS` | `4` | Gültigkeit einer Sitzung im Admin-Bereich |

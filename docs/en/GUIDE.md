@@ -2399,6 +2399,7 @@ with the same account also switch the oldest ones to polling.
 | `SAGA_RESTORE_TEST` | – | `1` = test restore: no outgoing connections (federation, notifications, backups, version check, calendars, AI, Immich, web search, avatars); only reading from the backup target on the command line is allowed |
 | `SAGA_SANDBOX` | off | `1` = sandbox mode: all outgoing traffic blocked, outboxes hold back (German guide, section 11 "Sandbox-Modus"); only `1`/`0`/empty, anything else aborts the start |
 | `SAGA_SANDBOX_ALLOW` | – | Targets allowed in sandbox mode `host:port,…` (IPv6 in `[]`, port `*` = any), e.g. `ollama.lan:11434` |
+| `SAGA_SANDBOX_DB_ALLOW` | – | Database hosts additionally allowed in sandbox mode `host[:port],…` (no port = any); allowed by default: Unix socket, loopback, `db`. Any other database address aborts the start |
 | `SAGA_SANDBOX_HORN` | off | `1` = start the built-in Gjallarhorn node despite the sandbox (only in networks without a way out) |
 | `SAGA_UPDATE_CHECK` | `1` | `0` = never ask GitHub for new versions (can also be turned off in the admin area) |
 | `ADMIN_SESSION_HOURS` | `4` | Lifetime of a session in the admin area |

@@ -226,6 +226,9 @@ KONTO_KV = {
     "task_due": _K + "Einstellungen",
     "task_due_sent": _K + "Merker",
     "today_view": _K + "Einstellung",
+    "chat_receipts": _K + "Schalter",
+    "chat_online": _K + "Schalter",
+    "raum.aufgeraeumt:*": _K + "Merker (Datum)",
 }
 
 SITZUNGEN = ("users", "logout_at")
