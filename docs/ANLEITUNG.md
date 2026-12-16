@@ -2433,7 +2433,8 @@ Saga-Prozess auf Socket-Ebene und greift beim Start vor allem anderen – für S
 - **Kopie entschärfen:** Wer eine Kopie der Produktivdaten in der Sandbox braucht, entschärft sie zuerst – nur mit
   `SAGA_SANDBOX=1` und mit dem Namen der Datenbank als Bestätigung:
   `python run.py sandbox entschaerfen --ja <dbname>` (ohne `--ja` fragt Saga im Terminal nach). Vorher zeigt Saga, was es
-  löscht (nur Anzahlen). Gelöscht wird alles, was im Verzeichnis `saga/geheimnisse.py` als geheim steht: Föderations-Schlüssel
+  löscht (nur Anzahlen), und auf welchem Datenbank-Server (Host und Port) es arbeitet. Prüfe das: Produktion und Kopie
+  heißen oft gleich (`saga`), nur der Server unterscheidet sie. Gelöscht wird alles, was im Verzeichnis `saga/geheimnisse.py` als geheim steht: Föderations-Schlüssel
   der Instanz (privat; öffentliche Schlüssel und Partner bleiben), alle Tokens (API/`sga_`, OAuth/MCP, App-Anmeldungen,
   Kopplungen), Push-Abos und der VAPID-/Relay-Schlüssel, Kalender-, Nextcloud-, Immich- und BookOrbit-Zugänge, TOTP-Geheimnisse,
   Webhook-Geheimnisse, Home-Assistant- und Backup-Zugänge der Konten, Tokens von Raumdisplays, die Geheimnisse in den
@@ -2441,7 +2442,8 @@ Saga-Prozess auf Socket-Ebene und greift beim Start vor allem anderen – für S
   Cloudflare, Echo) und in den Konten (eigene KI- und Stimm-Schlüssel, ID-Token des Anmeldeanbieters); die Ausgangskörbe
   (Föderation, Push, Webhooks) werden geleert, alle Sitzungen enden. Seiten, Konten (mit Passwort-Hash), Chats und alle
   übrigen Daten bleiben. Alles läuft in **einer** Transaktion, die Marke wird zuletzt entfernt; scheitert ein Schritt,
-  bleibt alles samt Marke stehen. Danach startet die Kopie als Sandbox-Server. Dateien in `STATE_DIR` betrifft das nicht.
+  bleibt alles samt Marke stehen. Danach startet die Kopie als Sandbox-Server. Dateien in `STATE_DIR` betrifft das nicht,
+  auch nicht das Backup, das Saga vor einer Migration dort anlegt (es enthält die Geheimnisse noch; bei Bedarf löschen).
 - **Statt zu senden** schreibt Saga eine Zeile ins Log (höchstens eine je Minute und Ziel), z. B.
   `sandbox: gesperrt federation partner.example:443 (saga.federation:_send)` – mit Art, Ziel und aufrufendem Modul, nie mit
   Inhalten oder Zugangsdaten.

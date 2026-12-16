@@ -413,17 +413,19 @@ def sandbox_defuse(args):
     db.init_schema()                                   # Migrationen erlaubt (auch auf markierter DB); Verzeichnis passt zum Schema
     with db.connect() as c:
         name = c.execute("SELECT current_database()").fetchone()[0]
+        wo = f"{c.info.host or '(Socket)'}:{c.info.port}"   # Pruefer 2928: Server zeigen, damit niemand die Produktion trifft
         m = sandbox.mark_get(c)
         try:
             plan = geheimnisse.schritte(c)
         except RuntimeError as ex:
             sys.exit(f"Entschaerfen abgebrochen (nichts geaendert): {ex}")
-    print(f"Datenbank: {name} - Produktiv-Marke: " + (f"gesetzt ({sandbox._when(m['at'])})" if m else "nicht gesetzt"))
+    print(f"Datenbank: {name} auf {wo} - Produktiv-Marke: " + (f"gesetzt ({sandbox._when(m['at'])})" if m else "nicht gesetzt"))
     print("entschaerfen loescht bzw. leert (nur Anzahlen):")
     for art, ziel, why, n in plan:
         print(f"  {n:>7}  {ziel:<40} {why}")
     if m:
         print(f"  {'':>7}  {'instanz.produktiv':<40} Produktiv-Marke entfernen (zuletzt)")
+    print(f"ACHTUNG: Ist {name} auf {wo} die Produktion und keine Kopie, jetzt abbrechen - entschaerfen ist nicht umkehrbar.")
     if ja is None:
         if not sys.stdin.isatty():
             sys.exit("Verweigert: Bestaetigung fehlt - Namen der Datenbank mit --ja <dbname> angeben. Nichts geaendert.")
@@ -438,7 +440,8 @@ def sandbox_defuse(args):
         sys.exit(f"Entschaerfen fehlgeschlagen, alles zurueckgerollt (nichts geaendert, Marke bleibt): {type(ex).__name__}: {ex}")
     total = sum(n for *_, n in done)
     print(f"Entschaerft: {total} Zeilen/Werte in {len(done)} Schritten" + ("; Produktiv-Marke entfernt." if removed else "."))
-    print("Hinweis: Dateien in STATE_DIR (z. B. Backups, Schluesseldateien) sind davon nicht betroffen.")
+    print("Hinweis: Dateien in STATE_DIR (z. B. Backups, Schluesseldateien) sind davon nicht betroffen - auch nicht das Backup,"
+          " das init_schema vor einer Migration anlegt (es enthaelt die Geheimnisse noch).")
 
 
 if __name__ == "__main__":
