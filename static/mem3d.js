@@ -626,7 +626,8 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf); gl.enableVertexAttribArray(0); gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);       // Bildschirm-Mischung (vormultipliziert)
-    var fog = 0.022, tn = serverNow(), selN = sel && sel !== 'core' ? sel : null;
+    // Nebel relativ zur Kameraentfernung (Handy steht weiter weg)
+    var fog = 0.022 * 30 / Math.max(12, view.R), tn = serverNow(), selN = sel && sel !== 'core' ? sel : null;
     // Linien: Schalen, Faeden, Hervorhebung, Strahlen
     nln = 0;
     var nShow = 0; for (var q = 0; q < N.length; q++) if (N[q].show) nShow++;
