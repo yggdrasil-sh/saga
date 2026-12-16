@@ -95,6 +95,12 @@ const target = (p) => p.evaluate(() => {
     const p = await session(br, E.SAGA_USER, E.SAGA_PASS);
     await p.goto(BASE + '/notes'); await p.waitForSelector('#pg-mem-btn', { timeout: 8000 }).catch(() => {});
     ok('Menuepunkt "Gedächtnis" in den Seiten', !!(await p.$('#pg-mem-btn')));
+    // Befehlspalette der Seiten (am Handy der Tab "Suchen" -> /notes?qs=1) kennt "Gedächtnis"
+    await p.keyboard.press('Control+k'); await sleep(400);
+    await p.keyboard.type('>Gedächtnis'); await sleep(300);
+    const qsCmds = await p.$$eval('#pg-qs-list .picker-item', l => l.map(x => x.textContent));
+    ok('Befehlspalette der Seiten: Befehl "Gedächtnis"', qsCmds.some(t => /Gedächtnis/.test(t)), qsCmds);
+    await p.keyboard.press('Escape'); await sleep(200);
     await p.goto(BASE + '/dashboard'); await sleep(500);
     ok('Menuepunkt in der Seitenleiste (Heute)', !!(await p.$('#sh-mem-btn')));
     await Promise.all([p.waitForURL(/\/gedaechtnis/), p.click('#sh-mem-btn')]);

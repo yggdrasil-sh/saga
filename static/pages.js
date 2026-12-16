@@ -9930,6 +9930,7 @@
       if (window.HKGraph && !remoteId(c.id)) add(T('Lokaler Graph'), '✳', HKGraph.openLocal, { kw: 'graph local nachbarn verbindungen links' });
     }
     if (window.HKGraph && !EMBED) add(T('Graph'), '✳', function () { HKGraph.open({ mode: 'all', id: c && !remoteId(c.id) ? c.id : null }); }, { kw: 'graph netz verbindungen links obsidian' });
+    if (!EMBED && $('pg-mem-btn')) add(T('Gedächtnis'), '◎', function () { location.href = '/gedaechtnis'; }, { kw: 'memory gedaechtnis erinnerungen 3d raum' });   // 3771: auch am Handy (Tab „Suchen“)
     if (!EMBED) {
       add(T('Zurück'), '←', function () { history.back(); }, { kw: 'back', kbd: mk + '[' });
       add(T('Vor'), '→', function () { history.forward(); }, { kw: 'forward', kbd: mk + ']' });
