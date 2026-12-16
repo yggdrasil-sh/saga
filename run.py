@@ -413,7 +413,7 @@ def sandbox_defuse(args):
     db.init_schema()                                   # Migrationen erlaubt (auch auf markierter DB); Verzeichnis passt zum Schema
     with db.connect() as c:
         name = c.execute("SELECT current_database()").fetchone()[0]
-        wo = f"{c.info.host or '(Socket)'}:{c.info.port}"   # Pruefer 2928: Server zeigen, damit niemand die Produktion trifft
+        wo = f"{c.pg.info.host or '(Socket)'}:{c.pg.info.port}"   # Pruefer 2928: Server zeigen, damit niemand die Produktion trifft
         m = sandbox.mark_get(c)
         try:
             plan = geheimnisse.schritte(c)
