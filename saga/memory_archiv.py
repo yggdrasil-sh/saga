@@ -49,7 +49,8 @@ BEZUG = 300                      # Teile ab dem zweiten beginnen mit so vielen Z
 # Verbindliche Kuerzung je Block: Zeichen gesamt; Ergebnisse zusaetzlich nach Zeilen (Kopf 25 / Ende 15)
 LIM = {"nutzer": 4000, "text": 12000, "werkzeug": 1500, "ergebnis": 2000}
 ERG_ZEILEN, ERG_KOPF, ERG_KOPF_Z, ERG_ENDE, ERG_ENDE_Z = 40, 25, 1200, 15, 800
-ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember")
+ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember",
+        "doppel_kandidaten", "doppel_urteil")        # 3916: Doppel-Kandidaten wiederholen Titel und Kurzfassungen
 # Kanal chat (claude.ai-Export): MCP-Werkzeuge stehen dort ohne "mcp__" (bare oder mit Server-Praefix "saga:recall",
 # "saga__recall", "saga.recall", "saga/recall"); dazu die eingebauten Chat-Suchen von claude.ai, deren Ausgabe andere
 # Chats wiederholt (die stehen selbst im Archiv - und eine "weg"-Entscheidung darf nicht ueber ein Zitat zurueckkommen)

@@ -2336,6 +2336,7 @@
  "Es entsteht eine neue Gruppe mit euch beiden – der Anruf läuft ohne Unterbrechung weiter.": "Es entsteht eine neue Gruppe mit euch beiden – der Anruf läuft ohne Unterbrechung weiter.",
  "Es fehlen noch Ziel und Schlüssel. Danach kann Saga sichern.": "Es fehlen noch Ziel und Schlüssel. Danach kann Saga sichern.",
  "Es gibt einen bereiten Anruf-Knoten – bitte darüber neu verbinden.": "Es gibt einen bereiten Anruf-Knoten – bitte darüber neu verbinden.",
+ "Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).": "Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).",
  "Es ist keine Anmeldeart eingerichtet – bitte im Admin-Bereich festlegen.": "Es ist keine Anmeldeart eingerichtet – bitte im Admin-Bereich festlegen.",
  "Es ist nichts pausiert.": "Es ist nichts pausiert.",
  "Es ist noch kein Schlüssel gespeichert.": "Es ist noch kein Schlüssel gespeichert.",

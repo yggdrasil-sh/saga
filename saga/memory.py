@@ -3209,7 +3209,20 @@ def wake(uid, tok=None, now=None):
                 out["heute"] = d.get("sentence") or None if isinstance(d, dict) else None
         except Exception as ex:  # noqa: BLE001 - nur dieser Teil
             print(f"gedaechtnis: Aufwachen heute {type(ex).__name__}", flush=True)
+        dp = None
+        try:                                       # 3916: Doppel-Kandidaten, nur ohne Tagesmarke und mit offenen Paaren
+            from saga import memory_doppel
+            dp = memory_doppel.wake_teil(c, uid, b, cols, zone, now)
+        except Exception as ex:  # noqa: BLE001 - nur dieser Teil (das Feld fehlt dann)
+            print(f"gedaechtnis: Aufwachen Doppel {type(ex).__name__}", flush=True)
+            dp = None
+        if dp:
+            out["doppel"] = dp
     out["text"] = wake_text(out["seit_s"], (out["geaendert"] or {}).get("n") if out["geaendert"] is not None else None, lang)
+    if out.get("doppel"):
+        with _in_lang(lang):
+            out["text"] += " " + t("Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).",
+                                   n=out["doppel"]["neu"])
     return out
 
 

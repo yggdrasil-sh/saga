@@ -2336,6 +2336,7 @@
  "Es entsteht eine neue Gruppe mit euch beiden – der Anruf läuft ohne Unterbrechung weiter.": "Se crea un grupo nuevo con vosotros dos: la llamada continúa sin interrupción.",
  "Es fehlen noch Ziel und Schlüssel. Danach kann Saga sichern.": "Faltan el destino y la clave. Después Saga puede guardar.",
  "Es gibt einen bereiten Anruf-Knoten – bitte darüber neu verbinden.": "Hay un nodo de llamada disponible – vuelve a conectar a través de él.",
+ "Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).": "Hay {n} {n:posible duplicado|posibles duplicados} en la memoria (doppel_kandidaten).",
  "Es ist keine Anmeldeart eingerichtet – bitte im Admin-Bereich festlegen.": "No hay ningún método de inicio de sesión configurado: defínelo en el área de administración.",
  "Es ist nichts pausiert.": "No hay nada en pausa.",
  "Es ist noch kein Schlüssel gespeichert.": "Todavía no hay ninguna clave guardada.",

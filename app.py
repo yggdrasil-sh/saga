@@ -89,6 +89,7 @@ from saga import widget_push                  # 2.6 (Bugs-DB 2188): stiller Widg
 from saga import memory                       # 2.6 (Bugs-DB 2581): Gedaechtnis /api/v1/memory/..., /api/account/memory
 from saga import memory_archiv               # 2675: Gedaechtnis-Archiv /api/v1/memory/archiv...
 from saga import memory_space                # 3771: Gedaechtnis als Raum (3D-Ansicht) /gedaechtnis, /api/memory/space
+from saga import memory_doppel               # 3916: Doppel-Kandidaten /api/v1/memory/doppel...
 
 # Re-Exporte fuer admin.py ("import app as hk"), run.py, Tests (app.files_gc, app.delete_user_data)
 # und tools/migrate_hlidskjalf.py (app._cal_fernet)
@@ -465,6 +466,7 @@ app.include_router(mcp.router)               # 2.5 (Paket 1 E7): MCP-Server POST
 app.include_router(memory.router)            # 2.6 (Bugs-DB 2581): /api/v1/memory/{core,recall,remember}, /api/account/memory
 app.include_router(memory_archiv.router)     # 2675: /api/v1/memory/archiv (Ablegen, Sitzungen, Loeschen, Lesen)
 app.include_router(memory_space.router)      # 3771: /gedaechtnis (3D-Ansicht), /api/memory/space
+app.include_router(memory_doppel.router)     # 3916: /api/v1/memory/doppel, .../urteil, .../erledigt
 app.include_router(oauth.router)             # 2.6 (Bugs-DB 2264): OAuth fuer MCP-Clients, /api/account/oauth-apps
 app.include_router(raum_koppeln.router)      # 2.6 (Bugs-DB 2957): Kopplung /api/raum/v1/koppeln/*, /raum/koppeln, /api/settings/raum/koppeln
 app.include_router(raum.router)              # 2.6 (Bugs-DB 2956): Raumdisplay /api/raum/v1/... (nur sgr_), /api/settings/raum...

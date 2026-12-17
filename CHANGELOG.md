@@ -20,6 +20,15 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: Doppel-Kandidaten („Unterbewusstsein“ Stufe 1, 3916).** Saga sucht in den gespeicherten Embeddings der
+  eigenen Gedächtnis-Datenbank nach Erinnerungen mit sehr ähnlicher Bedeutung (Kosinus ≥ 0,80) – ohne Nachtjob, ohne
+  Sprachmodell, je Konto getrennt. Schnappschüsse, Tageszusammenfassungen, sensible Einträge, Episoden verschiedener Tage,
+  Paare mit „ersetzt“/„belegt“ und schon beurteilte Paare fallen heraus. `wake` nennt neue Kandidaten, bis die Durchsicht
+  für heute als erledigt markiert ist. Neue MCP-Werkzeuge `doppel_kandidaten` und `doppel_urteil` (Bereich `memory`, nie für
+  die Kollegin) sowie `GET /api/v1/memory/doppel`, `POST /api/v1/memory/doppel/urteil` und `.../erledigt`. Zusammengeführt
+  wird nie automatisch, sondern nur nach ausdrücklichem Ja über `update_row` mit `ersetzt`. Urteile und Tagesmarke liegen
+  in `user_kv` (keine Migration). Die Claude-App sieht die Werkzeuge nach dem Neuverbinden des Connectors
+  ([docs/MEMORY.md](docs/MEMORY.md) §17).
 - **Gedächtnis als Raum: 3D-Ansicht zum Durchfliegen (3771).** Neue Seite `/gedaechtnis` (Menüpunkt „Gedächtnis“ in der
   Seitenleiste, den Seiten und der Befehlspalette – nur mit gebundenem Gedächtnis) zeigt die eigenen Erinnerungen als
   Sternenhimmel um den Ich-Kern: Abstand = Bewusstheit (Frische, Häufigkeit, Wichtigkeit), Größe nach Abrufen,

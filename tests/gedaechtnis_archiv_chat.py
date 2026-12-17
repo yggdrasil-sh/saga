@@ -570,8 +570,8 @@ def p_markieren():
     t = tools.get("archiv_markieren")
     names = [x.name for x in tools.for_mcp()]
     ok("MCP: archiv_markieren nach archiv_loeschen, nicht destruktiv, nie Kollegin, Bereich memory",
-       names[-4:] == ["archiv_lesen", "archiv_sitzungen", "archiv_loeschen", "archiv_markieren"] and not t.destructive and not t.kollegin
-       and t.scope == "memory", names[-5:])
+       names[-6:-2] == ["archiv_lesen", "archiv_sitzungen", "archiv_loeschen", "archiv_markieren"] and not t.destructive and not t.kollegin
+       and t.scope == "memory", names[-7:])
     try:
         tools.call(TA, "archiv_markieren", {"sitzungen": [S["s2"]]})
         ok("MCP ohne sensibel -> Fehler", False)

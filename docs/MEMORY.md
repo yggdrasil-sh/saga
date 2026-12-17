@@ -520,6 +520,8 @@ Stufe 3 (2601/2603):
 | `shadow_report` (2603) | read | – | `tage`? (1–30, Std. 14), `stichproben`? (0–20, Std. 8), `stunden`? (1–72, geht vor `tage`, 2715) |
 | `update_row` (3123, Schema der Datenbank-Werkzeuge, Bereich `write:db`) | own | undo | zusätzlich `ersetzt`?, `beleg_fuer`? (array integer ≤ 20; nur Gedächtnis-Zeilen, Token mit `memory`; neuer Stand, `[]` entfernt) |
 | `recall_eval` (2816) | read | – | `database_id`, `limit`? (1–10, Std. 5), `gewichte`? (Objekt), `ohne_dauer`? (boolean) – siehe 14 |
+| `doppel_kandidaten` (3916) | read | – | `doppel_min`? (0,70–0,99, Std. 0,80), `limit`? (1–200, Std. 40), `details`? (boolean) – siehe 17 |
+| `doppel_urteil` (3916) | own (nur Urteilsspeicher) | final | `urteile`? (array `{a, b, urteil}`, 1–50; `urteil` = `kein_doppel` \| `ergaenzung` \| `spaeter`), `fertig`? (boolean) – siehe 17 |
 
 Antworten im `saga-data`-Rahmen (`source="memory"`), Inhalt = JSON wie REST ohne `kontext`/`ms`. Fehler als
 `isError` mit `code: Meldung`. Ohne Bindung: Meldung, wie man unter Einstellungen › Gedächtnis bindet.
@@ -735,8 +737,12 @@ Schattenmodus wertet ihn nicht aus. `wake` ist davon unberührt.
  "geaendert": {"n": 7, "seiten": [{"id": 5, "titel": "…"}]} | null,
  "momente": [{"text": "…", "valenz": -0.7, "erregung": 0.8 | null}],
  "fruehere_momente": [{"id": 88, "datum": "2026-11-25", "momente": [{"text": "…", "valenz": 0.6, "erregung": null}]}],
+ "doppel"?: {"neu": 24, "heute_erledigt": false},
  "hinweis"?: "no_snapshot_option"}
 ```
+- `doppel` (3916, §17.4) steht **nur**, wenn die Tagesmarke für heute nicht gesetzt ist und es mindestens einen offenen
+  Doppel-Kandidaten gibt; `text` bekommt dann den Satz „Es gibt {n} mögliche Doppel im Gedächtnis (doppel_kandidaten).“
+  (Kontosprache; damit auch im Hook-`kontext`). Sonst fehlen Feld und Satz ganz.
 - Neuester Schnappschuss = größtes `created` unter den lebenden Schnappschuss-Zeilen **fremder Herkunft ausgenommen** (2819; Gleichstand: größere id),
   unabhängig von „Datum“. `since` = dessen Anlage (Konto-Zeitzone, Minuten), `seit_s` = Sekunden bis jetzt, `anzahl` =
   lebende Schnappschüsse. Ohne Option bzw. Spalte: `hinweis: "no_snapshot_option"`, `anzahl` 0.
@@ -1163,3 +1169,76 @@ warm ~40 ms (aus dem Zwischenspeicher), Antwort ~190 KB vor gzip.
 - Handy (≤ 760 px): Legende aus, Details als Blatt unten (höchstens 42 %), Auswahl rückt über das Blatt, Kamera passt
   die Schalen in die schmale Seite, zwei Finger zoomen, Ziele ≥ 44 px, Tab-Leiste bleibt erreichbar.
 - Ohne WebGL: freundlicher Hinweis mit Link zum Graphen.
+
+## 17. Unterbewusstsein Stufe 1 – Doppel-Kandidaten (Bugs-DB 3916)
+
+Saga sucht selbst nach möglichen Doppeln im eigenen Gedächtnis – **nur aus den gespeicherten Vektoren** (`mem_vec`), ohne
+Nachtjob, ohne Sprachmodell und ohne Aufruf des Embedding-Endpunkts. Geurteilt wird im ersten Gespräch des Tages: Claude
+geht die Kandidaten mit der Person durch. **Zusammengeführt wird nur nach deren ausdrücklichem Ja**, und zwar über das
+vorhandene `update_row` (bzw. `remember`) mit `ersetzt` auf den bleibenden Eintrag, der die fehlenden Angaben übernimmt
+(§4.6) – danach filtert die Kante das Paar von selbst heraus. Die Doppel-Werkzeuge selbst ändern, löschen oder führen
+**nie** eine Erinnerung zusammen; sie schreiben nur den eigenen Urteilsspeicher. Code: `saga/memory_doppel.py`, Reihe
+`tests/gedaechtnis_doppel.py`.
+
+### 17.1 `GET /api/v1/memory/doppel?doppel_min=0.8&limit=40&details=0` · MCP `doppel_kandidaten`
+Bereich `memory` (lesend, recall-Topf 60/min je Token), Rechte wie `recall` (§5; ohne Bindung 409 `not_bound`).
+```json
+{"paare": [{"a": {"id": 12, "titel": "…", "kurz": "…", "art": "Lehre" | null, "projekt": "Saga" | null, "datum": "2026-12-10"},
+            "b": {…}, "aehnlichkeit": 0.9312}],
+ "gesamt": 24, "unbeurteilt": 22, "spaeter_heute": 2, "doppel_min": 0.8, "limit": 40,
+ "heute": "2026-12-17", "heute_erledigt": false, "hinweis"?: "no_embeddings"}
+```
+- Paare mit `a.id < b.id`, ähnlichste zuerst (Gleichstand: kleinere ids). `kurz` = Kurzfassung des Inhalts (160 Zeichen),
+  `datum` = Spalte „Datum“, sonst Anlagetag (Konto-Zeitzone). `details: true` zusätzlich `inhalt` (2 000 Zeichen),
+  `schlagworte`, `wichtigkeit` und `seite` (Anfang des Seiteninhalts, 1 500 Zeichen).
+- `gesamt` = Paare nach allen Filtern (§17.2), `spaeter_heute` = davon heute mit `spaeter` beurteilt, `unbeurteilt` =
+  `gesamt − spaeter_heute` = Länge der vollen Liste; `limit` kürzt nur die Liste. Ungültig (400): `doppel_min` außerhalb
+  0,70–0,99, `limit` außerhalb 1–200, `details` kein Wahrheitswert.
+- Ohne Embedding-Dienst (kein aktuelles Modell): leere Liste mit `hinweis: "no_embeddings"`.
+
+### 17.2 Was ein Kandidat ist
+Kosinus ≥ `doppel_min` zwischen zwei lebenden Zeilen der eigenen gebundenen Datenbank (nicht archiviert, nicht im
+Papierkorb, keine Vorlage), beide mit Vektor des **aktuellen Modells** (bei gemischten Dimensionen die häufigste, wie
+recall). Verwaiste `mem_vec`-Zeilen und Vektoren anderer Modelle zählen nicht. Heraus fallen:
+- Schnappschüsse (Art-Option „Schnappschuss“, §11.2),
+- **Tageszusammenfassungen** = Titel „Tageszusammenfassung JJJJ-MM-TT“ (der Mechanismus der Verdichtung, `day_sums`, §11),
+- sensible Zeilen – ganz, also auch als Partner; sie zählen in keiner Zahl mit,
+- zwei Episoden (Art „Episode“) **verschiedener Tage**; ebenso zwei Tagesberichte (Titel beginnt mit „Tag“ und einer
+  Ziffer, z. B. „Tag 12 …“) verschiedener Tage. Gleicher Tag bleibt Kandidat. Tag = §17.1 `datum`,
+- Paare mit einer Kante in `mem_bezug` (ersetzt oder belegt, in beiden Richtungen),
+- endgültig beurteilte Paare (`kein_doppel`, `ergaenzung`).
+
+### 17.3 `POST /api/v1/memory/doppel/urteil` · `POST /api/v1/memory/doppel/erledigt` · MCP `doppel_urteil`
+Bereich `memory` (schreibend, recall-Topf). Körper `{"urteile": [{"a": 12, "b": 40, "urteil": "kein_doppel"}], "fertig"?: true}`
+(höchstens 50; ein einzelnes Urteil auch direkt als `{"a", "b", "urteil"}`); `/erledigt` ohne Körper = nur `fertig`.
+Antwort `{"gespeichert": 1, "ignoriert": [{"a", "b", "grund": "fremd" | "gleich"}], "heute", "heute_erledigt", "urteile_gesamt"}`.
+- Paare werden normalisiert (`a < b`). Gilt nur für Zeilen der **eigenen** gebundenen Datenbank (nicht im Papierkorb):
+  fremde ids (anderes Konto, andere Datenbank) landen unter `ignoriert`, `grund: "fremd"`. Ist nichts gültig und kein
+  `fertig` dabei, bleibt der Speicher byteweise unverändert.
+- `kein_doppel` und `ergaenzung` kommen **nie** wieder. `spaeter` gilt nur für den Tag des Urteils: an diesem Tag zählt das
+  Paar nicht als offen (nicht in der Liste, nicht in `wake`), ab dem nächsten Tag ist es wieder ein normaler Kandidat.
+- `fertig: true` setzt die **Tagesmarke** „heute geprüft“. Der Tag richtet sich nach der Zeitzone des Kontos (wie
+  `wake`, „Heute“). Danach nennt `wake` bis zum nächsten Tag keine Doppel mehr.
+- Ungültig (400): Urteil unbekannt, id keine positive Ganzzahl, leere oder zu lange Liste ohne `fertig`.
+
+### 17.4 `wake`
+Feld `doppel: {"neu": n, "heute_erledigt": false}` und ein Satz im `text` nur, wenn die Tagesmarke für heute fehlt **und**
+`n` ≥ 1 offene Kandidaten (Standard-Schwelle 0,80) da sind. Sonst fehlen beide ganz: Ist die Durchsicht erledigt oder
+nichts offen, soll `wake` nicht ablenken (ein knappes `heute_erledigt: true` hätte keine Handlung zur Folge). Ein Fehler in
+der Suche (auch ein kaputter Speicher) lässt nur das Feld weg, `wake` liefert den Rest. recall, remember, Schattenmodus
+und Bewertung bleiben unverändert.
+
+### 17.5 Speicher und Grenzen
+- **Ohne Migration** in `user_kv`, Schlüssel `memory.doppel`:
+  `{"v": 1, "p": {"<a>-<b>": [urteil, "JJJJ-MM-TT", zeit]}, "erledigt": "JJJJ-MM-TT" | null}`. Kaputtes JSON gilt als leer.
+  Beim Schreiben fallen Urteile zu Zeilen weg, die es in der gebundenen Datenbank nicht mehr gibt (Papierkorb, gelöscht,
+  andere Bindung), und abgelaufene `spaeter`; höchstens 5 000 Urteile (darüber fallen die ältesten weg).
+- Die Vollsicherung (`pg_dump`) enthält `user_kv`; das persönliche Backup nicht (der Speicher hängt an Zeilen-ids, die
+  beim Einspielen neu vergeben werden – wie `memory.space`). Die Kontolöschung räumt `user_kv` mit ab.
+- Rechnen: Matrixprodukt der normierten Vektoren in Blöcken zu 512 Zeilen, nur das obere Dreieck – Speicher 512 · n
+  statt n²; höchstens 20 000 rohe Paare (die ähnlichsten). Zwischenspeicher je Konto (16 Konten): Paare nach den festen
+  Filtern, Schlüssel = Modell, Stand von `mem_vec`, Zeilen-Stempel der Datenbank, Stand von `mem_bezug`, Spalten,
+  Zeitzone, Schwelle. Urteile und Tagesmarke gelten bei jedem Aufruf frisch.
+- Messung (Testmaschine, 1024 Dim., erfundene Vektoren): 700 Zeilen kalt ~22 ms, warm ~3 ms; 3 000 Zeilen kalt ~110 ms,
+  warm ~5 ms. `wake` mit Doppel-Teil warm +0,5 ms (48 Zeilen), bei 3 000 Zeilen warm ~7 ms.
+- Die Gedächtnis-Ausgaben beider Werkzeuge gehören zu den Echo-Werkzeugen des Archivs (§15, nicht abgelegt).

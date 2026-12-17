@@ -2336,6 +2336,7 @@
  "Es entsteht eine neue Gruppe mit euch beiden – der Anruf läuft ohne Unterbrechung weiter.": "Будет создана новая группа с вами обоими — звонок продолжится без перерыва.",
  "Es fehlen noch Ziel und Schlüssel. Danach kann Saga sichern.": "Не хватает хранилища и ключа. После этого Saga сможет сохранять.",
  "Es gibt einen bereiten Anruf-Knoten – bitte darüber neu verbinden.": "Есть доступный узел звонка – переподключитесь через него.",
+ "Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).": "В памяти {n} {n:возможный дубликат|возможных дубликата|возможных дубликатов} (doppel_kandidaten).",
  "Es ist keine Anmeldeart eingerichtet – bitte im Admin-Bereich festlegen.": "Не настроен ни один способ входа – задай его в панели администратора.",
  "Es ist nichts pausiert.": "Ничего не стоит на паузе.",
  "Es ist noch kein Schlüssel gespeichert.": "Ключ ещё не сохранён.",

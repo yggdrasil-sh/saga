@@ -1809,10 +1809,94 @@
      "destructiveHint": false,
      "openWorldHint": false
     }
+   },
+   {
+    "name": "doppel_kandidaten",
+    "description": "Mögliche Doppel im eigenen Gedächtnis (Paare mit sehr ähnlicher Bedeutung aus den gespeicherten Embeddings), ähnlichste zuerst: je Paar a und b mit id, Titel, Kurzfassung, Art, Projekt, Datum und aehnlichkeit, dazu gesamt, unbeurteilt und die Tagesmarke. Ohne Schnappschüsse, Tageszusammenfassungen und sensible Einträge, ohne Episoden verschiedener Tage, ohne Paare mit ersetzt/belegt und ohne schon beurteilte. Ändert nichts. Im ersten Gespräch des Tages (wake nennt doppel) mit der Person durchgehen; zusammengeführt wird nur nach ihrem ausdrücklichen Ja, mit update_row (ersetzt) auf den bleibenden Eintrag, der die fehlenden Angaben übernimmt – nie automatisch. Urteile danach mit doppel_urteil melden.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "doppel_min": {
+       "type": "number",
+       "description": "Kosinus-Schwelle (0,70-0,99, Standard 0,80)",
+       "minimum": 0.7,
+       "maximum": 0.99
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Höchstzahl Paare (1-200, Standard 40)",
+       "minimum": 1,
+       "maximum": 200
+      },
+      "details": {
+       "type": "boolean",
+       "description": "true = zusätzlich Inhalt, Schlagworte, Wichtigkeit und Anfang des Seiteninhalts"
+      }
+     },
+     "required": []
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false
+    }
+   },
+   {
+    "name": "doppel_urteil",
+    "description": "Urteile zu Doppel-Kandidaten speichern (nur der eigene Urteilsspeicher – ändert, löscht oder führt keine Erinnerung zusammen): kein_doppel und ergaenzung kommen nie wieder, spaeter erst an einem späteren Tag. fertig: true setzt die Tagesmarke „heute geprüft“, dann nennt wake bis morgen keine Doppel mehr. Zusammenführen nur nach ausdrücklichem Ja der Person mit update_row (ersetzt); danach erscheint das Paar von selbst nicht mehr.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "urteile": {
+       "type": "array",
+       "description": "Urteile (1-50)",
+       "minItems": 1,
+       "maxItems": 50,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "a",
+         "b",
+         "urteil"
+        ],
+        "properties": {
+         "a": {
+          "type": "integer",
+          "description": "id der einen Erinnerung"
+         },
+         "b": {
+          "type": "integer",
+          "description": "id der anderen Erinnerung"
+         },
+         "urteil": {
+          "type": "string",
+          "description": "kein_doppel | ergaenzung | spaeter",
+          "enum": [
+           "kein_doppel",
+           "ergaenzung",
+           "spaeter"
+          ]
+         }
+        }
+       }
+      },
+      "fertig": {
+       "type": "boolean",
+       "description": "true = Durchsicht für heute erledigt (Tagesmarke)"
+      }
+     },
+     "required": []
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": false
+    }
    }
   ],
   "only": {
-   "sha256": "8164687965d956c907182e49d65c35d0be1b4ebb19c2757dd0933124819d45e5",
+   "sha256": "213e23ab24800b4fe895e06c80922bc7b1f5236df144dd5ce0918548e5754749",
    "names": [
     "recall",
     "remember",
@@ -1824,11 +1908,13 @@
     "archiv_lesen",
     "archiv_sitzungen",
     "archiv_loeschen",
-    "archiv_markieren"
+    "archiv_markieren",
+    "doppel_kandidaten",
+    "doppel_urteil"
    ]
   },
   "full": {
-   "sha256": "6b5c1407ab42299f317295f5337faccb9344d686682696148900ece2904f22cd",
+   "sha256": "fc3f52736bf85726966bfe7719afc1eeeb13a8fd37688970dbc1785af86d5acf",
    "names": [
     "search_pages",
     "get_page",
@@ -1874,7 +1960,9 @@
     "archiv_lesen",
     "archiv_sitzungen",
     "archiv_loeschen",
-    "archiv_markieren"
+    "archiv_markieren",
+    "doppel_kandidaten",
+    "doppel_urteil"
    ]
   }
  },

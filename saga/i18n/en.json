@@ -2336,6 +2336,7 @@
  "Es entsteht eine neue Gruppe mit euch beiden – der Anruf läuft ohne Unterbrechung weiter.": "This creates a new group with both of you – the call continues without interruption.",
  "Es fehlen noch Ziel und Schlüssel. Danach kann Saga sichern.": "A target and a key are still missing. Then Saga can back up.",
  "Es gibt einen bereiten Anruf-Knoten – bitte darüber neu verbinden.": "A call node is available – please reconnect through it.",
+ "Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).": "There {n:is|are} {n} possible {n:duplicate|duplicates} in memory (doppel_kandidaten).",
  "Es ist keine Anmeldeart eingerichtet – bitte im Admin-Bereich festlegen.": "No sign-in method is set up – please configure one in the admin area.",
  "Es ist nichts pausiert.": "Nothing is paused.",
  "Es ist noch kein Schlüssel gespeichert.": "No key has been saved yet.",

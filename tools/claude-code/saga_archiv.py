@@ -56,7 +56,8 @@ PAAR_BYTES = 1_200_000               # je Paar (unter BATCH_BYTES); laengere Paa
 # Vorkuerzung im Client (grosszuegiger als der Server, der verbindlich kuerzt)
 VOR = {"nutzer": 8000, "text": 40000, "werkzeug": 3000, "ergebnis": 4000}
 # Werkzeuge, deren Ausgabe Gedaechtnis-Inhalte wiederholt (sonst stuenden Ich-Kern und Erinnerungen in jeder Sitzung)
-ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember")
+ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember",
+        "doppel_kandidaten", "doppel_urteil")        # 3916: Doppel-Kandidaten wiederholen Titel und Kurzfassungen
 ECHO_TEXT = "[Gedächtnis-Ausgabe ausgelassen]"
 
 # --- GEHEIM-ANFANG (gleich in tools/claude-code/saga_archiv.py) ---
