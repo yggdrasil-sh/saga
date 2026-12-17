@@ -744,6 +744,10 @@ def main():
                r0["gespeichert"] == 1 and r0["heute"] == vor and a1 == (vor, 0, 1) and a2 == (um, 1, 0)
                and (wn.get("doppel") or {}).get("neu") == 1 and r1["gespeichert"] == 1 and r1["heute"] == um
                and a3 == (um, 0, 1) and a4 == (nach, 1, 0), (r0["heute"], a1, a2, wn.get("doppel"), r1["heute"], a3, a4))
+        # das simulierte spaeter vom 31.10.2027 wieder entfernen - die Folgepruefungen laufen mit der echten Uhrzeit
+        st_dst = json.loads(kv(D))
+        st_dst["p"].pop(f"{min(dp)}-{max(dp)}", None)
+        pg("UPDATE user_kv SET v=? WHERE uid=? AND k='memory.doppel'", (json.dumps(st_dst), D))
 
         # --- Wettlauf: Zeile wird sensibel zwischen Zaehlung und Inhalt; A-B gezeigt (limit 1), A-C nicht --------------
         q_, _r = np.linalg.qr(RNG.standard_normal((DIM, 3)))
@@ -841,6 +845,16 @@ def main():
             map_zurueck()
         ok("Umbindung hin und zurueck waehrend _bound: verwendeter Stand weicht ab -> hinweis geaendert",
            dg4["paare"] == [] and dg4["gesamt"] == 0 and dg4.get("hinweis") == "geaendert", dg4)
+        # wake_teil zaehlt nur fuer die Datenbank, fuer die wake das Token geprueft hat (Umbindung VOR wake_teil)
+        with db.connect() as c:
+            b_ok = memory.binding(D, c)
+            dst_ = memory._db_state(c, D, b_ok["db"])
+            cols_ = memory.columns(dst_[0], b_ok["map"])[0]
+            zone_ = memory._acct(c, D)[1]
+            wt_ok = memory_doppel.wake_teil(c, D, b_ok, cols_, zone_)
+            wt_alt = memory_doppel.wake_teil(c, D, dict(b_ok, db=b_ok["db"] + 987654), cols_, zone_)
+        ok("wake_teil: andere Datenbank als die von wake gepruefte -> nichts; gleiche Datenbank -> Zahl",
+           bool(wt_ok) and wt_alt is None, (wt_ok, wt_alt))
         orig_basis = memory_doppel._basis
         w_vor = (memory.wake(D, td) or {}).get("doppel")
 
