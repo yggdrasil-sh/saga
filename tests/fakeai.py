@@ -50,6 +50,11 @@ klein) zaehlt +1 in einer Hash-Stelle mit Vorzeichen (SHA-256), Laenge 1 - gleic
   fake-embed-slow (3 s Pause), fake-embed-500 (HTTP 500), fake-embed-auth (verlangt Bearer sk-test-123),
   fake-embed-bad (falsche Anzahl Vektoren), fake-embed-drip (Antwort in Stuecken alle 0,3 s ueber ~3 s - kein einzelner
   Lesevorgang dauert lange, nur die Summe: prueft die Gesamtfrist). Zaehler GET /_count {embed (Anfragen), embed_inputs (Texte)}.
+  3954 (Ollama /api/embed wie bge-m3): fake-embed-413 liefert 413 {"error":"the input length exceeds the context length"}, wenn ein
+  Text laenger als num_batch "Tokens" ist (Schaetzung Zeichen/3; ohne options.num_batch gilt 512 wie bei Ollama) - mit
+  options {num_ctx, num_batch} 8192 laeuft alles; fake-embed-413x lehnt jeden Text > 3000 Zeichen ab (egal welche options),
+  fake-embed-413z jeden Text > 150 Zeichen (auch gekuerzt), fake-embed-400 jeden Aufruf mit HTTP 400. /_count meldet zusaetzlich
+  embed_413 (Zahl der 413-Antworten).
 Pruefhilfen: GET /_last (letzte Anfrage: Pfad, Authorization, JSON), GET /_count, POST /_reset.
 Aufruf: python fakeai.py <port>"""
 import hashlib
@@ -61,7 +66,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-LOG = {"last": None, "n": 0, "decide": 0, "plan": 0, "embed": 0, "embed_inputs": 0}
+LOG = {"last": None, "n": 0, "decide": 0, "plan": 0, "embed": 0, "embed_inputs": 0, "embed_413": 0}
 LOCK = threading.Lock()
 
 
@@ -365,7 +370,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, LOG["last"] or {})
         if self.path == "/_count":
             return self._json(200, {"n": LOG["n"], "decide": LOG["decide"], "plan": LOG["plan"], "embed": LOG["embed"],
-                                    "embed_inputs": LOG["embed_inputs"]})
+                                    "embed_inputs": LOG["embed_inputs"], "embed_413": LOG["embed_413"]})
         if self.path in ("/v1/models", "/models"):
             names = ["fake", "fake-demo", "fake-slow", "fake-auth"] + [f"fake-x{i:02d}" for i in range(25)]
             return self._json(200, {"object": "list", "data": [{"id": m} for m in names]})
@@ -378,7 +383,7 @@ class H(BaseHTTPRequestHandler):
         raw = self.rfile.read(ln) if ln else b""
         if self.path == "/_reset":
             with LOCK:
-                LOG.update(last=None, n=0, decide=0, plan=0, embed=0, embed_inputs=0)
+                LOG.update(last=None, n=0, decide=0, plan=0, embed=0, embed_inputs=0, embed_413=0)
             return self._json(200, {})
         try:
             body = json.loads(raw or b"{}")
@@ -490,6 +495,16 @@ class H(BaseHTTPRequestHandler):
             return self._json(401, {"error": "unauthorized"})
         if model == "fake-embed-slow":
             time.sleep(3)
+        if model == "fake-embed-400":
+            return self._json(400, {"error": "bad request"})
+        if model in ("fake-embed-413", "fake-embed-413x", "fake-embed-413z"):
+            opt = body.get("options") if isinstance(body.get("options"), dict) else {}
+            nb = int(opt.get("num_batch") or 512)
+            lim = {"fake-embed-413": nb * 3, "fake-embed-413x": 3000, "fake-embed-413z": 150}[model]
+            if any(len(str(x)) > lim for x in inp):
+                with LOCK:
+                    LOG["embed_413"] += 1
+                return self._json(413, {"error": "the input length exceeds the context length"})
         vecs = [fake_embed(x, model) for x in inp]
         if model == "fake-embed-bad":
             vecs = vecs[:-1]

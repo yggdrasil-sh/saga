@@ -28,6 +28,7 @@ import hashlib
 import ipaddress
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -137,6 +138,8 @@ LIMIT_DEF = 5
 TEXT_MAX = 4000                  # Frage (recall), Rest abgeschnitten
 ENVELOPE_SCAN = 16 * TEXT_MAX    # 2715: so viel Text wird nach Huellen durchsucht (danach erst auf TEXT_MAX gekappt)
 SCHWACH_MAX = 2                  # 2701: kein echter Treffer -> hoechstens so viele schwache Kandidaten (spec > 0)
+OLLAMA_NUM_CTX = max(512, min(131072, int(os.environ.get("SAGA_EMBED_NUM_CTX", "8192") or 8192)))   # 3954
+EMBED_KUERZ = 2000               # 3954: ein Stueck, das der Endpunkt als Ganzes ablehnt (4xx), wird auf so viele Zeichen gekuerzt
 EMBED_TEXT_MAX = 8000            # eingebetteter Text je Zeile
 CONTENT_MAX = 2000               # Inhalt in der Antwort (Text-Spalten haben hoechstens 2000 Zeichen)
 DETAILS_MAX = 50_000             # 2691: remember details (Markdown -> Seiteninhalt der Zeile)
@@ -579,6 +582,9 @@ def _embed_http(texts, c, tmo):
         h["Authorization"] = "Bearer " + c["api_key"]
     if c.get("provider") == "ollama":
         url, body = base + "/api/embed", {"model": c["model"], "input": list(texts), "truncate": True}
+        # 3954: Ollama laesst den Text sonst nicht in EINEN Batch (num_batch klein) und antwortet 413 trotz truncate;
+        # num_ctx + num_batch = Kontextlaenge des Modells (bge-m3: 8192) behebt das. options kennt /api/embed seit 0.3.
+        body["options"] = {"num_ctx": OLLAMA_NUM_CTX, "num_batch": OLLAMA_NUM_CTX}
         ka = str(c.get("keep_alive") or "").strip()
         if ka and KEEP_RE.fullmatch(ka):
             body["keep_alive"] = int(ka) if ka.lstrip("-").isdigit() else ka
@@ -612,6 +618,50 @@ def _embed_http(texts, c, tmo):
     n = np.linalg.norm(m, axis=1, keepdims=True)
     n[n == 0] = 1.0
     return (m / n).astype(np.float32)
+
+
+def embed_tolerant(texts, c=None, timeout=None):
+    """3954: wie embed(), aber ein einzelnes Stueck, das der Endpunkt ablehnt (HTTP 400/413/422), blockiert nicht den Stapel:
+    der Stapel wird halbiert, ein einzelnes Stueck auf EMBED_KUERZ Zeichen gekuerzt, scheitert auch das -> None.
+    -> (Liste: normierter Vektor oder None je Text, Anzahl gekuerzt). Netz-/Dienstfehler (unreachable, timeout, 5xx, 401 ...)
+    gehen als EmbedError durch (nichts wird uebersprungen). Lehnt der Endpunkt jeden Text eines Stapels ab (>= 3), geht der
+    Fehler durch: dann liegt es am Endpunkt, nicht an den Stuecken."""
+    texts = list(texts)
+    out = [None] * len(texts)
+    kuerz = [0]
+    first = [None]
+
+    def lokal(ex):
+        return ex.code == "http" and str(ex) in ("400", "413", "422")
+
+    def go(idx):
+        try:
+            m = embed([texts[i] for i in idx], c, timeout=timeout)
+        except EmbedError as ex:
+            if not lokal(ex):
+                raise
+            first[0] = first[0] or ex
+            if len(idx) > 1:
+                h = len(idx) // 2
+                go(idx[:h])
+                go(idx[h:])
+                return
+            t = texts[idx[0]]
+            if len(t) > EMBED_KUERZ:
+                try:
+                    out[idx[0]] = embed([t[:EMBED_KUERZ]], c, timeout=timeout)[0]
+                    kuerz[0] += 1
+                except EmbedError as e2:
+                    if not lokal(e2):
+                        raise
+            return
+        for i, v in zip(idx, m):
+            out[i] = v
+
+    go(list(range(len(texts))))
+    if len(texts) >= 3 and all(v is None for v in out) and first[0] is not None:
+        raise first[0]
+    return out, kuerz[0]
 
 
 _qcache = OrderedDict()          # (modell, text) -> Vektor der Frage
@@ -970,38 +1020,44 @@ def sync(uid, ids=None, log=None, c_embed=None):
             dropped = len(gone)
     need = [r for r in live if have.get(r[0]) != (model, r[2])] if model else []
     done = failed = 0
+    got_ids = []
     if need:
         _running[uid] = time.time()
         try:
             for i in range(0, len(need), BATCH):
                 part = need[i:i + BATCH]
                 try:
-                    mat = embed([r[1] for r in part], ec)
+                    vecs, kz = embed_tolerant([r[1] for r in part], ec)      # 3954: ein abgelehntes Stueck blockiert nicht den Stapel
                     _errors.pop(uid, None)
                 except EmbedError as ex:
                     _note_error(uid, ex)
                     failed += len(need) - i
                     print(f"gedaechtnis: Konto {_uh(uid)}: Einbetten gescheitert ({ex.code}) nach {done}/{len(need)}", flush=True)
                     break
-                with _db() as c, c:
-                    _upsert(c, uid, [(r[0], r[2], r[3]["abrufe"], r[3]["letzter_abruf"]) for r in part], model, mat)
+                gut = [(r, v) for r, v in zip(part, vecs) if v is not None]
+                if gut:
+                    with _db() as c, c:
+                        _upsert(c, uid, [(r[0], r[2], r[3]["abrufe"], r[3]["letzter_abruf"]) for r, _ in gut], model, np.asarray([v for _, v in gut]))
+                got_ids.extend(r[0] for r, _ in gut)
+                if kz or len(gut) < len(part):
+                    print(f"gedaechtnis: Konto {_uh(uid)}: {len(gut)} eingebettet, {kz} gekuerzt, {len(part) - len(gut)} uebersprungen", flush=True)
                 done += len(part)
                 if (log is not None or len(need) > BATCH) and (done == len(need) or done % (BATCH * 10) == 0):
                     msg = f"gedaechtnis: Konto {_uh(uid)}: {done}/{len(need)} eingebettet"
                     log(msg) if log is not None else print(msg, flush=True)
         finally:
             _running.pop(uid, None)
-    if done and b.get("shadow"):                 # 2603: neue/geaenderte Vektoren -> Verknuepfungen "aehnlich"
+    if got_ids and b.get("shadow"):                 # 2603: neue/geaenderte Vektoren -> Verknuepfungen "aehnlich"
         try:
             from saga import memory_shadow
-            got = [r[0] for r in need[:done]]
+            got = got_ids
             if len(got) > 256:
                 memory_shadow.backfill(uid)
             else:
                 memory_shadow.link_new(uid, got)
         except Exception as ex:  # noqa: BLE001
             print(f"gedaechtnis: Schatten {type(ex).__name__}", flush=True)
-    return {"rows": len(live), "embedded": done, "dropped": dropped, "failed": failed}
+    return {"rows": len(live), "embedded": len(got_ids), "dropped": dropped, "failed": failed}
 
 
 def status(uid):

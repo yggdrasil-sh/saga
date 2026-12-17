@@ -1354,6 +1354,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Einbetten: Ollama-Fehler 413 „input length exceeds the context length“ blockiert nicht mehr das ganze Konto (3954).** Saga schickt bei Ollama
+  `options` `num_ctx`/`num_batch` (8192, über `SAGA_EMBED_NUM_CTX` änderbar) mit; lehnt der Endpunkt ein einzelnes Stück ab (HTTP 400/413/422),
+  wird der Stapel halbiert, das Stück auf 2000 Zeichen gekürzt und sonst bis zum Neustart übersprungen (Archiv und Gedächtnis-Abgleich).
+  Netz- und Dienstfehler überspringen nichts. Log nur mit Zahlen. Keine Migration.
 - **Gedächtnis als Raum: Ansicht nutzt die ganze Fensterbreite (3895).** Ab etwa 1200 px Fensterbreite endete die
   3D-Ansicht `/gedaechtnis` vorzeitig, rechts blieb ein leerer dunkler Balken (am deutlichsten mit eingeklappter
   Seitenleiste). Die Ansicht übernahm die Breitengrenze normaler Seiten; jetzt reicht sie bis zum rechten Rand – bei

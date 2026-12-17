@@ -30,6 +30,8 @@ _thread = [None]
 _gen = {}                          # uid -> Zaehler (steigt bei jeder Aenderung der Vektoren/Stuecke)
 _bits = OrderedDict()              # uid -> (model, gen, stamp, ids, bits, sens) - sens = Stueck aus markierter Sitzung (2675 1b)
 _block = threading.Lock()
+_skip = {}                         # uid -> {(id, text_hash)}: 3954 vom Endpunkt abgelehnte Stuecke (nur im Speicher, nach Neustart ein neuer Versuch)
+SKIP_MAX = 5000
 
 
 def _uh(uid):
@@ -80,21 +82,35 @@ def einbetten(uid, n_max=None, ec=None):
     model = memory.model_key(ec)
     done = 0
     while not _stop.is_set():
+        sk = _skip.get(uid) or set()
         with _db() as c:
             from saga.memory_archiv import an
             if not an(c, uid):               # Archiv ausgeschaltet: nichts einbetten (Abgelegtes bleibt ohne Vektor)
                 break
-            rows = c.execute("SELECT id, text, text_hash FROM mem_archiv WHERE uid=? AND (vec IS NULL OR model<>?) ORDER BY id LIMIT ?",
-                             (uid, model, BATCH)).fetchall()
+            rows = c.execute("SELECT id, text, text_hash FROM mem_archiv WHERE uid=? AND (vec IS NULL OR model<>?) "
+                             "AND NOT ((id::text || ':' || text_hash) = ANY(?)) ORDER BY id LIMIT ?",
+                             (uid, model, [f"{k[0]}:{k[1]}" for k in sk] or ["-"], BATCH)).fetchall()
+        rows = [r for r in rows if (r[0], r[2]) not in sk]
         if not rows:
             break
-        mat = memory.embed([r[1] for r in rows], ec, timeout=TIMEOUT)
+        # 3954: ein vom Endpunkt abgelehntes Stueck (413 ...) blockiert nicht den Stapel; Netz-/Dienstfehler gehen als EmbedError durch
+        vecs, kz = memory.embed_tolerant([r[1] for r in rows], ec, timeout=TIMEOUT)
+        gut = 0
         with _db() as c, c:
-            for r, v in zip(rows, mat):
+            for r, v in zip(rows, vecs):
+                if v is None:
+                    if len(sk) >= SKIP_MAX:
+                        sk.clear()
+                    sk.add((r[0], r[2]))
+                    _skip[uid] = sk
+                    continue
                 vb, bb = to_bytes(v)
                 # nur, wenn der Text inzwischen nicht geaendert wurde (text_hash gleich)
                 c.execute("UPDATE mem_archiv SET vec=?, bits=?, model=? WHERE id=? AND uid=? AND text_hash=?", (vb, bb, model, r[0], uid, r[2]))
-        done += len(rows)
+                gut += 1
+        if kz or gut < len(rows):
+            print(f"archiv: Konto {_uh(uid)}: {gut} eingebettet, {kz} gekuerzt, {len(rows) - gut} uebersprungen", flush=True)
+        done += gut
         bump(uid)
         if n_max is not None and done >= n_max:
             break

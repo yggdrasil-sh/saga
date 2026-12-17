@@ -1,0 +1,268 @@
+"""Einbetten bei abgelehnten Stuecken (3954): Ollama antwortet 413, wenn ein Text nicht in EINEN Batch passt (num_batch).
+
+Prueft (alles synthetisch, Fake-Ollama tests/fakeai.py auf MEM_FAKE_PORT, Test-Konten hk-test-a/-b):
+- _embed_http (Ollama) schickt options num_ctx/num_batch 8192; der OpenAI-Weg bleibt ohne options.
+- Archiv: ein zu langes Stueck unter 16 normalen: alle normalen bekommen einen Vektor (je Konto, B bleibt unberuehrt), das lange
+  wird gekuerzt (413x) bzw. uebersprungen (413z); ein zweiter Lauf stoesst nicht erneut an (keine Endlosschleife), ein geaendertes
+  Stueck wird wieder versucht; HTTP 400 auf alles -> Fehler statt Ueberspringen.
+- Endpunkt down / 500 / Zeitlimit: nichts wird uebersprungen, ein spaeterer Lauf holt alles nach.
+- mem_vec (sync): ein langes Gedaechtnis-Stueck blockiert die anderen nicht.
+- Log ohne Inhalte.
+Aufruf (saga-test): tools/testumgebung/umgebung.sh lauf server <slot> gedaechtnis_einbetten_413.py"""
+import base64
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+if os.environ.get("SAGA_SANDBOX", "").strip() == "1":
+    os.environ["SAGA_SANDBOX_ALLOW"] = ",".join([x for x in [os.environ.get("SAGA_SANDBOX_ALLOW", "").strip()] if x])
+
+import db  # noqa: E402
+
+db.wait_ready()
+import auth  # noqa: E402
+from saga import api_struct, apitok, memory, memory_archiv as MA  # noqa: E402
+from saga import memory_archiv_embed as E  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+B_URL = os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8080")
+HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc if "BASE_URL" in os.environ else None
+FP = int(os.environ.get("MEM_FAKE_PORT", "8905"))
+A, B = "hk-test-a", "hk-test-b"
+res = []
+NOW = time.time()
+LANG = "Port 48213 Knoten 7 Schluessel 0xAB12CD34; " * 100         # ~4300 Zeichen, synthetisch
+GEHEIM_WORT = "Zebrastreifenwort"
+
+
+def ok(n, c, info=""):
+    res.append(bool(c))
+    print(("OK  " if c else "FAIL"), n, "" if c else str(info)[:500], flush=True)
+
+
+def pg(sql, args=()):
+    with db.connect() as c, c:
+        return c.execute(sql, args).fetchall()
+
+
+def cookie(uid):
+    from itsdangerous import TimestampSigner
+    s = TimestampSigner(os.environ["SESSION_SECRET"])
+    return s.sign(base64.b64encode(json.dumps({"uid": uid, "sec_at": int(time.time())}).encode())).decode()
+
+
+def req(m, p, b=None, uid=None):
+    h = {"Content-Type": "application/json", "Accept": "application/json"}
+    if HOST:
+        h["Host"] = HOST
+    if uid:
+        h["Cookie"] = "saga=" + cookie(uid)
+        h["X-Saga"] = "1"
+    data = json.dumps(b).encode() if b is not None else None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(B_URL + p, data=data, method=m, headers=h), timeout=60) as r:
+            body, st = r.read(), r.status
+    except urllib.error.HTTPError as e:
+        body, st = e.read(), e.code
+    try:
+        return st, json.loads(body or b"null")
+    except ValueError:
+        return st, {}
+
+
+def fake(path, b=None):
+    m = "POST" if b is not None else "GET"
+    with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{FP}{path}", data=json.dumps(b).encode() if b is not None else None,
+                                                       method=m), timeout=10) as r:
+        return json.loads(r.read())
+
+
+def cfg(model, provider="ollama", url=None, **kw):
+    v = {"enabled": True, "provider": provider, "url": url or f"http://127.0.0.1:{FP}" + ("/v1" if provider == "openai" else ""),
+         "model": model, "api_key": "", "keep_alive": "30m", "timeout": 5, "query_timeout_ms": 1200, "pinned": ["127.0.0.1"]}
+    v.update(kw)
+    return v
+
+
+def lege(uid, texte, tag):
+    """Stuecke ohne Vektor anlegen -> ids."""
+    ids = []
+    with db.connect() as c, c:
+        MA.setzen(c, uid, True)
+        sid = c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert) VALUES (?,?,?,?,?,?,?) RETURNING id",
+                        (uid, "claude-code", "e413-" + tag, NOW, NOW, NOW, NOW)).fetchone()[0]
+        for i, t in enumerate(texte):
+            ids.append(c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, projekt, nr, teil, zeit, paar_hash, text, text_hash, angelegt) "
+                                 "VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+                                 (uid, sid, "claude-code", "", i, 0, NOW - i, f"{tag}-{i}", t, memory.text_hash(t), NOW)).fetchone()[0])
+    return ids
+
+
+def offen(uid):
+    return pg("SELECT count(*) FROM mem_archiv WHERE uid=? AND vec IS NULL", (uid,))[0][0]
+
+
+def lauf(uid, ec):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        n = E.einbetten(uid, ec=ec)
+    return n, buf.getvalue()
+
+
+def aufraeumen():
+    for u in (A, B):
+        pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
+        pg("DELETE FROM mem_archiv_sitzung WHERE uid=?", (u,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k LIKE 'memory.%'", (u,))
+    E._skip.clear()
+
+
+def p_options():
+    fake("/_reset", {})
+    ec = cfg("fake-embed-413")
+    m = memory._embed_http(["hallo welt eins"], ec, 5.0)
+    last = fake("/_last")
+    j = (last.get("json") or last.get("body") or last)
+    opt = j.get("options") if isinstance(j, dict) else None
+    ok("Ollama: options num_ctx/num_batch kommen an", m.shape == (1, 256) and opt == {"num_ctx": 8192, "num_batch": 8192}, last)
+    memory._embed_http(["hallo welt eins"], cfg("fake-embed", "openai"), 5.0)
+    last = fake("/_last")
+    ok("OpenAI-Weg bleibt ohne options", "options" not in json.dumps(last), last)
+    fake("/_reset", {})
+    m = memory._embed_http(["x" * 2500 + " wort"], ec, 5.0)
+    ok("langer Text (> 512 Tokens-Schaetzung) laeuft mit options durch (kein 413)", m.shape[0] == 1 and fake("/_count")["embed_413"] == 0)
+
+
+def p_archiv():
+    aufraeumen()
+    normal = [f"Normales Stueck {i} {GEHEIM_WORT} Thema{i}" for i in range(15)]
+    texte = normal[:7] + [LANG] + normal[7:]
+    ids = lege(A, texte, "a")
+    idsb = lege(B, ["Stueck von Konto B eins", "Stueck von Konto B zwei"], "b")
+    ec = cfg("fake-embed-413x")                      # lehnt > 3000 Zeichen ab, egal welche options: kuerzen
+    fake("/_reset", {})
+    n, log = lauf(A, ec)
+    lang_id = ids[7]
+    ok("413x: 15 normale + 1 gekuerztes eingebettet", n == 16 and offen(A) == 0, (n, offen(A)))
+    ok("Konto B unberuehrt (kein Vektor)", offen(B) == len(idsb))
+    ok("Log nur Zahlen, ohne Inhalte", "1 gekuerzt" in log and "0 uebersprungen" in log and GEHEIM_WORT not in log and "48213" not in log, log)
+    ok("gekuerztes Stueck hat Vektor des Modells", pg("SELECT model, length(vec) FROM mem_archiv WHERE id=?", (lang_id,))[0] == ("fake-embed-413x", 512))
+    # nur kuerzen reicht nicht: 413z lehnt alles > 150 Zeichen ab (auch gekuerzt) -> uebersprungen
+    pg("UPDATE mem_archiv SET vec=NULL, bits=NULL, model='' WHERE uid=?", (A,))
+    ec = cfg("fake-embed-413z")
+    fake("/_reset", {})
+    n, log = lauf(A, ec)
+    c1 = fake("/_count")["embed"]
+    ok("413z: 15 normale eingebettet, das lange uebersprungen, Lauf endet", n == 15 and offen(A) == 1 and "1 uebersprungen" in log, (n, offen(A), log))
+    ok("uebersprungenes Stueck ist das lange", pg("SELECT vec IS NULL FROM mem_archiv WHERE id=?", (lang_id,))[0][0] is True)
+    n, log = lauf(A, ec)
+    c2 = fake("/_count")["embed"]
+    ok("zweiter Lauf: keine neuen Aufrufe, kein Stillstand", n == 0 and c2 == c1 and log == "", (n, c1, c2, log))
+    # Text geaendert -> wieder versucht (kurz genug)
+    kurz = "Jetzt kurz Thema9999"
+    pg("UPDATE mem_archiv SET text=?, text_hash=? WHERE id=?", (kurz, memory.text_hash(kurz), lang_id))
+    n, log = lauf(A, ec)
+    ok("geaendertes Stueck wird wieder versucht und eingebettet", n == 1 and offen(A) == 0, (n, log))
+    # Alles abgelehnt (400 auf jeden Aufruf): Fehler, nichts uebersprungen
+    pg("UPDATE mem_archiv SET vec=NULL, bits=NULL, model='' WHERE uid=?", (A,))
+    E._skip.clear()
+    try:
+        lauf(A, cfg("fake-embed-400"))
+        ok("400 auf alles: EmbedError statt Ueberspringen", False)
+    except memory.EmbedError as ex:
+        ok("400 auf alles: EmbedError statt Ueberspringen", ex.code == "http" and not E._skip.get(A), (ex.code, E._skip))
+    ok("nach 400-Fehler bleiben alle offen", offen(A) == 16)
+    # Konto B mit demselben Modell: bekommt seine Vektoren, A ist nicht betroffen
+    n, _ = lauf(B, cfg("fake-embed-413"))
+    ok("Konto B wird eigenstaendig eingebettet", n == 2 and offen(B) == 0 and offen(A) == 16, (n, offen(A), offen(B)))
+
+
+def p_ausfall():
+    aufraeumen()
+    E.TIMEOUT = 1.5                                  # Gesamtfrist je Stapel (sonst 60 s)
+    lege(A, [f"Stueck {i} Wort{i}" for i in range(5)] + [LANG], "d")
+    for modell, was in (("fake-embed-500", "HTTP 500"), ("fake-embed-slow", "Zeitlimit")):
+        ec = cfg(modell, timeout=2)
+        try:
+            lauf(A, ec)
+            ok(f"{was}: EmbedError", False)
+        except memory.EmbedError as ex:
+            ok(f"{was}: EmbedError ({ex.code}), nichts uebersprungen", not E._skip.get(A) and offen(A) == 6, (ex.code, E._skip))
+    try:
+        lauf(A, cfg("fake-embed", url="http://127.0.0.1:1"))
+        ok("Endpunkt down: EmbedError", False)
+    except memory.EmbedError as ex:
+        ok(f"Endpunkt down: EmbedError ({ex.code}), nichts uebersprungen", not E._skip.get(A) and offen(A) == 6, (ex.code, E._skip))
+    n, _ = lauf(A, cfg("fake-embed-413"))
+    ok("spaeterer Lauf holt alles nach (auch das lange, dank options)", n == 6 and offen(A) == 0, (n, offen(A)))
+
+
+def p_memvec():
+    aufraeumen()
+    TA = apitok.Tok(10 ** 9 + 3954, A, "e413", "sga_e413", apitok.SCOPES, None, None)
+    auth.save_setting("ai_embed", cfg("fake-embed-413x"))
+    memory.forget()
+    time.sleep(5.4)
+    props = [{"name": "Inhalt", "type": "text"}, {"name": "Projekt", "type": "select", "options": ["Beispiel"]},
+             {"name": "Art", "type": "select", "options": ["Erkenntnis"]}, {"name": "Wichtigkeit", "type": "number"}]
+    dbid = api_struct.database_create(TA, {"title": "Erinnerungen (Test 3954)", "properties": props})[1]["id"]
+    st, d = req("PUT", "/api/account/memory", {"db": dbid}, uid=A)
+    ok("Gedaechtnis gebunden", st == 200, (st, d))
+    for i in range(5):
+        memory.remember(A, {"titel": f"Kurze Erinnerung {i}", "inhalt": f"Inhalt {i} Thema{i}", "projekt": "Beispiel", "art": "Erkenntnis", "wichtigkeit": 5}, TA)
+    st, d = memory.remember(A, {"titel": "Lange Erinnerung", "inhalt": "Platzhalter lang", "projekt": "Beispiel", "art": "Erkenntnis", "wichtigkeit": 5}, TA)
+    pr = pg("SELECT props FROM note WHERE id=?", (d["id"],))[0][0]
+    pr = pr if isinstance(pr, str) else json.dumps(pr)
+    pg("UPDATE note SET props=? WHERE id=?", (pr.replace("Platzhalter lang", LANG), d["id"]))      # laenger als das Eingabelimit der API (2000)
+    pg("DELETE FROM mem_vec WHERE uid=?", (A,))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r = memory.sync(A)
+    n = pg("SELECT count(*) FROM mem_vec WHERE uid=?", (A,))[0][0]
+    ok("mem_vec: lange Erinnerung (413x) wird gekuerzt eingebettet, alle 6 haben Vektor", n == 6 and r["embedded"] == 6 and r["failed"] == 0, (n, r, buf.getvalue()))
+    ok("mem_vec: Log ohne Inhalte", "Zebra" not in buf.getvalue() and "48213" not in buf.getvalue() and "1 gekuerzt" in buf.getvalue(), buf.getvalue())
+    pg("DELETE FROM mem_vec WHERE uid=?", (A,))
+    auth.save_setting("ai_embed", cfg("fake-embed-413z"))
+    memory.forget()
+    time.sleep(5.4)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r = memory.sync(A)
+    n = pg("SELECT count(*) FROM mem_vec WHERE uid=?", (A,))[0][0]
+    ok("mem_vec: das lange wird uebersprungen, die 5 anderen laufen", r["embedded"] == 5 and r["failed"] == 0 and "1 uebersprungen" in buf.getvalue()
+       and "Zebra" not in buf.getvalue(), (n, r, buf.getvalue()))     # n nicht gezaehlt: der Server-Abgleich im Hintergrund kann dazwischenfunken
+    pg("DELETE FROM note WHERE id=?", (dbid,))
+
+
+def main():
+    fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.0)
+        for p in (p_options, p_archiv, p_ausfall, p_memvec):
+            try:
+                p()
+            except Exception as ex:  # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                ok(f"{p.__name__}: Ausnahme {type(ex).__name__}: {ex}", False)
+    finally:
+        fk.terminate()
+        try:
+            aufraeumen()
+            auth.save_setting("ai_embed", dict(auth.DEFAULTS["ai_embed"]))
+            memory.forget()
+        except Exception as ex:  # noqa: BLE001
+            print("Aufraeumen:", ex)
+    print(f"\nEinbetten 413 {sum(res)}/{len(res)}", "- ALLES GRUEN" if res and all(res) else "- FEHLER")
+    return 0 if res and all(res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
