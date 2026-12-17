@@ -154,6 +154,15 @@ def p_archiv():
     ok("Konto B unberuehrt (kein Vektor)", offen(B) == len(idsb))
     ok("Log nur Zahlen, ohne Inhalte", "1 gekuerzt" in log and "0 uebersprungen" in log and GEHEIM_WORT not in log and "48213" not in log, log)
     ok("gekuerztes Stueck hat Vektor des Modells", pg("SELECT model, length(vec) FROM mem_archiv WHERE id=?", (lang_id,))[0] == ("fake-embed-413x", 512))
+    # Pruefer: nach dem Halbieren gehoert jeder Vektor zu seinem eigenen Text (keine Verschiebung der Reihenfolge)
+    import numpy as np
+    falsch = []
+    for i, t in zip(ids, texte):
+        v = np.frombuffer(pg("SELECT vec FROM mem_archiv WHERE id=?", (i,))[0][0], dtype="<f2").astype(np.float32)
+        soll = memory.embed([t if i != lang_id else t[:memory.EMBED_KUERZ]], ec)[0]
+        if float(np.dot(v, soll)) < 0.999:
+            falsch.append(i)
+    ok("Vektoren nach dem Halbieren den richtigen Stuecken zugeordnet (auch das gekuerzte)", not falsch, falsch)
     # nur kuerzen reicht nicht: 413z lehnt alles > 150 Zeichen ab (auch gekuerzt) -> uebersprungen
     pg("UPDATE mem_archiv SET vec=NULL, bits=NULL, model='' WHERE uid=?", (A,))
     ec = cfg("fake-embed-413z")
