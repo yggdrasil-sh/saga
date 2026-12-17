@@ -24,15 +24,21 @@ MCP doppel_kandidaten / doppel_urteil (saga/tools.py, Bereich memory, nie fuer d
   Zwischenspeicher je Konto: Paare nach den festen Filtern, Schluessel = Modell, Stand von mem_vec, Zeilen-Stempel, Stand
   von mem_bezug, Spalten samt Optionen (Art, Sensibel, Datum, ...), Zuordnung, Zeitzone, Schwelle. Urteile und Tagesmarke
   werden bei jedem Aufruf frisch angewandt. Die Filter Episoden/Tagesberichte verschiedener Tage und mem_bezug greifen schon
-  beim blockweisen Sammeln (vor der Grenze TREFFER_MAX).
+  beim blockweisen Sammeln (vor der Grenze TREFFER_MAX), ebenso endgueltig beurteilte Paare (deren Stand gehoert zum
+  Schluessel). Greift die Grenze trotzdem, steht "gekappt": true in der Antwort bzw. "mindestens": true in wake - die
+  Zahlen sind dann Mindestzahlen, nie stillschweigend falsch.
 - Grenze des Zwischenspeichers: der Zeilen-Stempel (Anzahl, max(updated)) sieht Schreibvorgaenge ohne neues "updated" nicht
   (z. B. Papierkorb einer Zeile und Wiederherstellen einer anderen). Deshalb prueft jede Ausgabe (Liste, details, Zahl in
   wake) die betroffenen Zeilen frisch aus note: lebend (nicht im Papierkorb, nicht archiviert), nicht sensibel, kein
   Schnappschuss, keine Tageszusammenfassung - Titel und Inhalt kommen ebenfalls frisch. Schlimmstenfalls fehlt ein Paar bis
   zum naechsten Stempelwechsel, nie erscheint eine Zeile, die gerade sensibel, geloescht oder archiviert ist.
 - Ausgabe: die Antwort bleibt unter AUSGABE_MAX Zeichen (MCP kuerzt bei 100 000 mitten im Text): sonst fallen hinten
-  Paare weg ("abgeschnitten": true); "weitere" nennt immer, wie viele offene Paare nicht in der Liste stehen.
+  Paare weg ("abgeschnitten": true); "weitere" nennt immer, wie viele offene Paare nicht in der Liste stehen. Die Felder
+  weitere, abgeschnitten und gekappt stehen immer da (auch ohne Embedding-Dienst).
+- details: Pruefung (sensibel, Papierkorb, Archiv, Art, Titel) und Seiteninhalt kommen aus EINEM Statement (frisch mit
+  body=True) - ein PATCH zwischen Pruefung und Lesen des Inhalts kann so nichts Sensibles durchlassen.
 Keine Inhalte im Log."""
+import hashlib
 import json
 import re
 import threading
@@ -127,11 +133,12 @@ def _tagesart(f):
 def paare_roh(mat, thr, cap=None, block=BLOCK, tagesart=None, tag=None, kanten=None):
     """Zeilen (normiert) -> [(i, j, s)] mit i < j und s >= thr, aehnlichste zuerst, hoechstens cap. Speicher block * n.
     Filter vor der Grenze: tagesart (bool je Zeile) und tag (int je Zeile) -> zwei Tagesarten verschiedener Tage fallen weg;
-    kanten = sortierte int64-Schluessel i * n + j (i < j) -> diese Paare fallen weg."""
+    kanten = sortierte int64-Schluessel i * n + j (i < j) -> diese Paare fallen weg (mem_bezug-Kanten und endgueltig
+    beurteilte Paare). -> (paare, gekappt): gekappt = es gab mehr als cap Paare (die Liste ist dann eine Auswahl)."""
     cap = TREFFER_MAX if cap is None else cap
     n = mat.shape[0]
     ii, jj, ss = [], [], []
-    held = 0
+    held, gekappt = 0, False
     for s0 in range(0, n, block):
         blk = mat[s0:s0 + block] @ mat[s0:].T
         r, cc = np.nonzero(blk >= thr)
@@ -153,28 +160,35 @@ def paare_roh(mat, thr, cap=None, block=BLOCK, tagesart=None, tag=None, kanten=N
             if held > 2 * cap:                   # zwischendurch auf die staerksten kuerzen
                 i_, j_, s_ = np.concatenate(ii), np.concatenate(jj), np.concatenate(ss)
                 o = np.argsort(-s_, kind="stable")[:cap]
-                ii, jj, ss, held = [i_[o]], [j_[o]], [s_[o]], cap
+                ii, jj, ss, held, gekappt = [i_[o]], [j_[o]], [s_[o]], cap, True
     if not ii:
-        return []
+        return [], False
     i_, j_, s_ = np.concatenate(ii), np.concatenate(jj), np.concatenate(ss)
+    gekappt = gekappt or len(s_) > cap
     o = np.lexsort((j_, i_, -s_))[:cap]
-    return [(int(i_[k]), int(j_[k]), float(s_[k])) for k in o]
+    return [(int(i_[k]), int(j_[k]), float(s_[k])) for k in o], gekappt
 
 
-def _basis(c, uid, b, cols, zone, thr):
-    """-> (paare [(a, b, s)] nach den festen Filtern, zeilen {id: (felder, tag)}) - zwischengespeichert je Konto."""
+def _endg(st):
+    """Urteilsspeicher -> sortiertes Tupel der endgueltig beurteilten Paare (a, b)."""
+    return tuple(sorted(tuple(int(i) for i in k.split("-")) for k, v in st["p"].items() if v[0] in ENDGUELTIG))
+
+
+def _basis(c, uid, b, cols, zone, thr, endg=()):
+    """-> (paare [(a, b, s)] nach den festen Filtern und ohne endgueltig beurteilte (endg), zeilen {id: (felder, tag)},
+    gekappt) - zwischengespeichert je Konto; der Stand der endgueltigen Urteile gehoert zum Schluessel."""
     model = memory.model_key()
     if not model:
         return None
     colkey = json.dumps([cols.get(f) for f in ("art", "sensibel", "datum", "inhalt", "projekt", "schlagworte")] + [b["map"]],
                         sort_keys=True, default=str)
     key = (b["db"], model, memory._stamp(c, uid, model), memory._rows_stamp(c, uid, b["db"]), _bezug_stamp(c, uid), colkey,
-           memory.snap_option(cols, b["map"]), str(zone), thr)
+           memory.snap_option(cols, b["map"]), str(zone), thr, hashlib.sha1(repr(endg).encode()).hexdigest())
     with _lock:
         x = _cache.get(uid)
         if x is not None and x[0] == key:
             _cache.move_to_end(uid)
-            return x[1], x[2]
+            return x[1], x[2], x[3]
     snaps, sens = memory.excluded(c, uid, b["db"], cols, b["map"])
     weg = set(snaps) | set(sens) | set(memory.day_sums(c, uid, b["db"]))
     zeilen = {}
@@ -187,7 +201,7 @@ def _basis(c, uid, b, cols, zone, thr):
         zeilen[nid] = (f, _tag_of(f, created, zone))
     v = memory.vectors(c, uid, model)
     idx = [k for k, nid in enumerate(v.ids.tolist()) if nid in zeilen]
-    paare = []
+    paare, gekappt = [], False
     if len(idx) >= 2:
         mat = v.mat[idx].astype(np.float32, copy=True)       # nie den geteilten Zwischenspeicher von recall aendern
         nrm = np.linalg.norm(mat, axis=1, keepdims=True)
@@ -200,18 +214,23 @@ def _basis(c, uid, b, cols, zone, thr):
             if x in pos and y in pos and x != y:
                 i, j = sorted((pos[x], pos[y]))
                 kk.append(i * n + j)
+        for x, y in endg:                                     # endgueltig beurteilte zaehlen nicht gegen die Grenze
+            if x in pos and y in pos:
+                i, j = sorted((pos[x], pos[y]))
+                kk.append(i * n + j)
         tagesart = np.array([_tagesart(zeilen[nid][0]) for nid in ids], dtype=bool)
         tagnr = {}
         tag = np.array([tagnr.setdefault(zeilen[nid][1], len(tagnr)) for nid in ids], dtype=np.int64)
-        for i, j, s in paare_roh(mat, thr, tagesart=tagesart, tag=tag, kanten=np.unique(np.array(kk, dtype=np.int64))):
+        roh, gekappt = paare_roh(mat, thr, tagesart=tagesart, tag=tag, kanten=np.unique(np.array(kk, dtype=np.int64)))
+        for i, j, s in roh:
             a, b_ = ids[i], ids[j]
             paare.append((min(a, b_), max(a, b_), round(min(1.0, s), 4)))
     with _lock:
-        _cache[uid] = (key, paare, zeilen)
+        _cache[uid] = (key, paare, zeilen, gekappt)
         _cache.move_to_end(uid)
         while len(_cache) > CACHE_KONTEN:
             _cache.popitem(last=False)
-    return paare, zeilen
+    return paare, zeilen, gekappt
 
 
 def forget(uid=None):
@@ -258,30 +277,32 @@ def _bool_arg(v, k):
     raise Fail(400, t("ungültige Angabe") + f" ({k})")
 
 
-def _zeile(nid, f, tag, details, body=None):
+def _zeile(nid, f, tag, body, details):
     out = {"id": nid, "titel": f["titel"], "kurz": memory.kurz(f["inhalt"]), "art": f["art"], "projekt": f["projekt"], "datum": tag}
     if details:
         out["inhalt"] = f["inhalt"][:INHALT_DETAILS]
         out["schlagworte"] = f["schlagworte"]
         out["wichtigkeit"] = f["wichtigkeit"]
-        if body:
+        if body and body[1]:
             out["seite"] = memory.page_text(body[0], body[1])[:SEITE_DETAILS]
     return out
 
 
-def frisch(c, uid, b, cols, zone, ids):
-    """Frische Pruefung (nicht aus dem Zwischenspeicher): ids -> {id: (felder, tag)} nur fuer Zeilen, die JETZT lebend
+def frisch(c, uid, b, cols, zone, ids, body=False):
+    """Frische Pruefung (nicht aus dem Zwischenspeicher): ids -> {id: (felder, tag, seite)} nur fuer Zeilen, die JETZT lebend
     (nicht im Papierkorb, nicht archiviert, keine Vorlage) in der gebundenen Datenbank stehen und weder sensibel noch
-    Schnappschuss noch Tageszusammenfassung sind. Titel und Werte kommen frisch."""
+    Schnappschuss noch Tageszusammenfassung sind. Titel und Werte kommen frisch. body=True: der Seiteninhalt (format, body)
+    kommt aus DERSELBEN Abfrage wie die Pruefung (ein Statement = ein Stand: kein Wettlauf mit einem PATCH dazwischen)."""
     if not ids:
         return {}
     snap = str(b["map"].get("schnappschuss") or memory.DEFAULT_MAP["schnappschuss"]).strip().casefold()
     out = {}
-    for nid, title, props, created in c.execute(memory._ROWS_SQL + " AND id = ANY(?)", (uid, b["db"], sorted(ids))).fetchall():
-        f = memory.fields_of(cols, title, _json_load(props, {}))
+    sql = (memory._ROWS_BODY_SQL if body else memory._ROWS_SQL) + " AND id = ANY(?)"
+    for r in c.execute(sql, (uid, b["db"], sorted(ids))).fetchall():
+        f = memory.fields_of(cols, r[1], _json_load(r[2], {}))
         if f["sensibel"] or (f["art"] or "").strip().casefold() == snap or f["titel"].startswith(memory.CONDENSE_TITLE + " "):
             continue
-        out[nid] = (f, _tag_of(f, created, zone))
+        out[r[0]] = (f, _tag_of(f, r[3], zone), (r[4], r[5]) if body else None)
     return out
 
 
@@ -318,27 +339,27 @@ def kandidaten(uid, a=None, tok=None, now=None):
         tag = heute(zone, now)
         st = _read(c, uid)
         out = {"paare": [], "gesamt": 0, "unbeurteilt": 0, "spaeter_heute": 0, "doppel_min": thr, "limit": lim, "heute": tag,
-               "heute_erledigt": st["erledigt"] == tag}
-        bas = _basis(c, uid, b, cols, zone, thr)
+               "heute_erledigt": st["erledigt"] == tag, "gekappt": False}
+        bas = _basis(c, uid, b, cols, zone, thr, _endg(st))
         if bas is None:
             out["hinweis"] = "no_embeddings"
-            return out
-        paare = bas[0]
-        # endgueltig beurteilte vorher heraus (billig), dann alle verbleibenden Zeilen frisch pruefen (Zahlen stimmen so auch)
-        paare = [p for p in paare if (st["p"].get(f"{p[0]}-{p[1]}") or ("",))[0] not in ENDGUELTIG]
+            return _kappen(out)
+        paare, _zeilen, out["gekappt"] = bas
+        # alle Zeilen der Paare frisch pruefen (Zahlen stimmen so auch); endgueltig beurteilte fehlen schon in der Basis
         z = frisch(c, uid, b, cols, zone, {x for p in paare for x in p[:2]})
         offen, out["gesamt"], out["spaeter_heute"] = _zaehlen(_gueltig(paare, z), st, tag)
-        out["unbeurteilt"] = len(offen)
         zeig = offen[:lim]
-        bodies = {}
         if details and zeig:
-            ids = sorted({x for p in zeig for x in p[:2]})
-            bodies = {r[0]: (r[1], r[2]) for r in c.execute(
-                "SELECT id, format, body FROM note WHERE uid=? AND parent_id=? AND id = ANY(?) AND deleted_at IS NULL AND archived IS NULL",
-                (uid, b["db"], ids)).fetchall()}
+            # Inhalt und Pruefung aus EINER Abfrage; was jetzt nicht mehr gueltig ist, faellt aus Liste und Zahlen
+            z = frisch(c, uid, b, cols, zone, {x for p in zeig for x in p[:2]}, body=True)
+            weg = [p for p in zeig if p not in _gueltig([p], z)]
+            if weg:
+                zeig = [p for p in zeig if p not in weg]
+                offen = [p for p in offen if p not in weg]
+                out["gesamt"] -= len(weg)
+        out["unbeurteilt"] = len(offen)
         for a_, b_, s in zeig:
-            out["paare"].append({"a": _zeile(a_, *z[a_], details, bodies.get(a_)),
-                                 "b": _zeile(b_, *z[b_], details, bodies.get(b_)), "aehnlichkeit": s})
+            out["paare"].append({"a": _zeile(a_, *z[a_], details), "b": _zeile(b_, *z[b_], details), "aehnlichkeit": s})
     return _kappen(out)
 
 
@@ -348,6 +369,7 @@ def _kappen(out):
     def groesse(o):
         return len(json.dumps(o, ensure_ascii=False, indent=1))
     out["weitere"] = out["unbeurteilt"] - len(out["paare"])
+    out["abgeschnitten"] = False
     while out["paare"] and groesse(out) > AUSGABE_MAX:
         per = [groesse(p) + 8 for p in out["paare"]]
         zu_viel, k = groesse(out) - AUSGABE_MAX, len(per)
@@ -367,7 +389,7 @@ def wake_teil(c, uid, b, cols, zone, now=None):
     st = _read(c, uid)
     if st["erledigt"] == tag:
         return None
-    bas = _basis(c, uid, b, cols, zone, MIN_DEF)
+    bas = _basis(c, uid, b, cols, zone, MIN_DEF, _endg(st))
     if bas is None:
         return None
     paare = [p for p in bas[0] if not _gilt(st["p"].get(f"{p[0]}-{p[1]}"), tag)]
@@ -375,7 +397,12 @@ def wake_teil(c, uid, b, cols, zone, now=None):
         return None
     z = frisch(c, uid, b, cols, zone, {x for p in paare for x in p[:2]})
     offen, _g, _s = _zaehlen(_gueltig(paare, z), st, tag)
-    return {"neu": len(offen), "heute_erledigt": False} if offen else None
+    if not offen:
+        return None
+    out = {"neu": len(offen), "heute_erledigt": False}
+    if bas[2]:
+        out["mindestens"] = True                 # Rohpaar-Grenze griff: neu ist eine Mindestzahl
+    return out
 
 
 # --- Urteile --------------------------------------------------------------------------------------------------------

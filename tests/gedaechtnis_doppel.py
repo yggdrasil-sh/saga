@@ -29,7 +29,7 @@ B_ = urllib.parse.urlparse(os.environ.get("HK_TEST_BASE", "http://127.0.0.1:8099
 HOST = urllib.parse.urlparse(os.environ["BASE_URL"]).netloc
 S = TimestampSigner(os.environ["SESSION_SECRET"])
 FP = int(os.environ.get("MEM_FAKE_PORT", "8909"))
-A, B, C = "gd-anna", "gd-bert", "gd-cara"
+A, B, C, D = "gd-anna", "gd-bert", "gd-cara", "gd-dora"
 DAY = 86400
 res, INFO = [], []
 PROPS = [{"name": "Inhalt", "type": "text"},
@@ -74,7 +74,7 @@ def pg(sql, args=()):
 
 
 def tok_obj(uid):
-    return apitok.Tok(10 ** 9 + 39160 + {A: 0, B: 1, C: 2}[uid], uid, "gd", "sga_gd", apitok.SCOPES, None, None)
+    return apitok.Tok(10 ** 9 + 39160 + {A: 0, B: 1, C: 2, D: 3}[uid], uid, "gd", "sga_gd", apitok.SCOPES, None, None)
 
 
 def token(uid, scopes):
@@ -87,7 +87,8 @@ def token(uid, scopes):
 
 def set_embed(model="fake-embed"):
     auth.save_setting("ai_embed", {"enabled": True, "provider": "openai", "url": f"http://127.0.0.1:{FP}/v1", "model": model, "api_key": "",
-                                   "keep_alive": "30m", "timeout": 15, "query_timeout_ms": 3000, "pinned": ["127.0.0.1"]})
+                                   "keep_alive": "30m", "timeout": 15, "query_timeout_ms": 3000, "pinned": ["127.0.0.1"]},
+                      clear=("api_key",))      # nie einen vorhandenen Schluessel an den Fake-Endpunkt schicken (/_last)
     memory.forget()
     memory_doppel.forget()
     time.sleep(5.4)                       # Einstellungen sind im Server 5 s zwischengespeichert
@@ -112,7 +113,7 @@ def fake_count():
 
 def cleanup():
     from saga.userdata import delete_user_data
-    for u in (A, B, C):
+    for u in (A, B, C, D):
         if auth.get_user(u):
             delete_user_data(u, drop_user=True)
 
@@ -214,12 +215,24 @@ def opt_id(col, name):
     return next(o["id"] for o in col["options"] if o.get("name") == name)
 
 
-def vec_ruhig(uid, sec=1.5):
-    """bis mem_vec des Kontos seit sec Sekunden unveraendert ist (Abgleich des Servers nach dem Binden durch)."""
-    def still():
-        r = pg("SELECT COALESCE(max(updated), 0) FROM mem_vec WHERE uid=?", (uid,))[0][0]
-        return time.time() - float(r) >= sec
-    return until(still, 30, 0.3)
+def server_ruhig(uid):
+    """bis kein Einbett-Abgleich des Servers fuer das Konto mehr laeuft (GET /api/account/memory, status.running). Aufrufen,
+    NACHDEM die Reihe selbst alles eingebettet hat: ein spaeter startender Abgleich liest den vollstaendigen Stand und
+    schreibt nichts (gleiche text_hash); nur ein schon laufender mit altem Stand koennte nachtraeglich schreiben."""
+    def frei():
+        st_, d_ = req("GET", "/api/account/memory", cookie=ck(uid))
+        return st_ == 200 and (d_.get("status") or {}).get("running") is False
+    return until(frei, 60, 0.3)
+
+
+def mittag(uid, tage, ab=None):
+    """12:00 Ortszeit des Kontos, tage Kalendertage nach dem Tag von ab (Standard jetzt) - fester Kalenderzeitpunkt statt
+    + n * 86 400 s (Sommerzeit: ein Tag hat 23 oder 25 Stunden)."""
+    from datetime import datetime, timedelta
+    with db.connect() as c:
+        zone = memory._acct(c, uid)[1]
+    d_ = datetime.fromtimestamp(time.time() if ab is None else ab, zone).date() + timedelta(days=tage)
+    return datetime(d_.year, d_.month, d_.day, 12, tzinfo=zone).timestamp()
 
 
 def zaehler_ruhig():
@@ -317,7 +330,7 @@ def main():
         memory.sync(B)
         ok("Bert: alle Zeilen eingebettet", until(lambda: (memory.status(B).get("embedded") or 0) >= len(RB), 60), memory.status(B))
 
-        ok("Abgleich des Servers nach dem Binden ist durch (mem_vec ruhig)", vec_ruhig(A) and vec_ruhig(B))
+        ok("Abgleich des Servers nach dem Binden ist durch (status.running false)", server_ruhig(A) and server_ruhig(B))
         # --- Vektoren setzen ------------------------------------------------------------------------------------------
         COS = {"p1": 0.97, "p2": 0.93, "p3": 0.88, "p4": 0.82, "near": 0.75, "j1": 0.95, "j2": 0.94, "j3": 0.91,
                "bz1": 0.96, "bz2": 0.96, "bz3": 0.96, "bz4": 0.96}
@@ -487,6 +500,30 @@ def main():
             c.execute("UPDATE note SET archived=NULL WHERE id=?", (x4,))
             c.execute("UPDATE note SET archived=? WHERE id=?", (ay4, y4))
         ok("danach wieder alle 8 Paare", pairs_of(kand(A)) == WANT, pairs_of(kand(A)))
+        # Wettlauf: zwischen der Zaehl-Pruefung und dem Lesen des Inhalts (details) wird eine gezeigte Zeile sensibel und
+        # bekommt neuen Inhalt - der Inhalt muss aus derselben Abfrage kommen wie die Pruefung
+        x_id = R["p1a"]
+        props0, upd0 = pg("SELECT props, updated FROM note WHERE id=?", (x_id,))[0]
+        pr = json.loads(props0) if isinstance(props0, str) else dict(props0)
+        pr[CA_["sensibel"]["id"]] = True
+        pr[CA_["inhalt"]["id"]] = "NEUGEHEIM2 Inhalt im Wettlauf"
+        orig_frisch, calls = memory_doppel.frisch, []
+
+        def frisch_dazwischen(*a_, **k_):
+            out_ = orig_frisch(*a_, **k_)
+            calls.append(k_.get("body", False))
+            if len(calls) == 1:                   # nach der ersten Pruefung, vor dem Lesen des Inhalts
+                pg("UPDATE note SET props=?, updated=? WHERE id=?", (json.dumps(pr), upd0, x_id))
+            return out_
+        memory_doppel.frisch = frisch_dazwischen
+        try:
+            dw = kand(A, details=True)
+        finally:
+            memory_doppel.frisch = orig_frisch
+            pg("UPDATE note SET props=?, updated=? WHERE id=?", (props0 if isinstance(props0, str) else json.dumps(props0), upd0, x_id))
+        ok("Wettlauf zwischen Pruefung und Inhalt: Zeile weder mit Inhalt noch als Partner, Zahlen ohne sie",
+           calls == [False, True] and x_id not in ids_in(dw) and "NEUGEHEIM2" not in json.dumps(dw, ensure_ascii=False)
+           and dw["unbeurteilt"] == 7 and dw["gesamt"] == 7 and len(dw["paare"]) == 7, (calls, pairs_of(dw), dw["gesamt"]))
 
         # --- wake -----------------------------------------------------------------------------------------------------
         st, w = req("GET", "/api/v1/memory/wake", bearer=ta)
@@ -527,10 +564,10 @@ def main():
            (d["gesamt"], d["unbeurteilt"], d["spaeter_heute"]) == (6, 5, 1)
            and not {P("j1a", "j1b"), P("j2a", "j2b"), P("j3a", "j3b")} & set(pairs_of(d)), (d["gesamt"], d["unbeurteilt"], d["spaeter_heute"], pairs_of(d), WANT, kv(A)))
         now = time.time()
-        d1 = kand(A, now=now + DAY)
+        d1 = kand(A, now=mittag(A, 1, now))
         ok("Folgetag: spaeter kommt wieder, kein_doppel/ergaenzung nie (unbeurteilt 6)", P("j3a", "j3b") in pairs_of(d1)
            and d1["unbeurteilt"] == 6 and d1["spaeter_heute"] == 0 and not {P("j1a", "j1b"), P("j2a", "j2b")} & set(pairs_of(d1)), d1)
-        d9 = kand(A, now=now + 30 * DAY)
+        d9 = kand(A, now=mittag(A, 30, now))
         ok("nach 30 Tagen: kein_doppel/ergaenzung kommen weiter nie", not {P("j1a", "j1b"), P("j2a", "j2b")} & set(pairs_of(d9)), pairs_of(d9))
         ok("Bert unberuehrt von Annas Urteilen", pairs_of(kand(B)) == pairs_of(db_) and kv(B) == kv_b0)
         st, r = mcp(tm, "tools/call", {"name": "doppel_urteil", "arguments": {"urteile": [{"a": R["p4a"], "b": R["p4b"], "urteil": "spaeter"}]}})
@@ -548,16 +585,16 @@ def main():
         ok("Kandidaten nach erledigt: heute_erledigt true, Liste weiter abrufbar", kand(A)["heute_erledigt"] is True and kand(A)["unbeurteilt"] == 4)
         ok("Tagesmarke von Anna beeinflusst Bert nicht", (memory.wake(B, tok_obj(B)) or {}).get("doppel") == {"neu": 2, "heute_erledigt": False}
            and kand(B)["heute_erledigt"] is False and kv(B) == kv_b0)
-        w1 = memory.wake(A, tok_obj(A), now=now + DAY)
+        w1 = memory.wake(A, tok_obj(A), now=mittag(A, 1, now))
         ok("Folgetag: doppel wieder da (neu 6 = mit den beiden spaeter), Satz im Text", w1.get("doppel") == {"neu": 6, "heute_erledigt": False}
            and " 6 " in w1["text"] and SATZ in w1["text"], (w1.get("doppel"), w1.get("text")))
-        rest = [{"a": a_, "b": b_, "urteil": "kein_doppel"} for a_, b_ in pairs_of(kand(A, now=now + DAY))]
-        r = memory_doppel.urteil(A, {"urteile": rest}, tok_obj(A), now=now + DAY)
+        rest = [{"a": a_, "b": b_, "urteil": "kein_doppel"} for a_, b_ in pairs_of(kand(A, now=mittag(A, 1, now)))]
+        r = memory_doppel.urteil(A, {"urteile": rest}, tok_obj(A), now=mittag(A, 1, now))
         ok("Folgetag: alle uebrigen als kein_doppel beurteilt", r["gespeichert"] == 6, r)
-        w2 = memory.wake(A, tok_obj(A), now=now + 2 * DAY)
+        w2 = memory.wake(A, tok_obj(A), now=mittag(A, 2, now))
         ok("danach ohne unbeurteilte Kandidaten: kein Feld doppel, kein Satz (auch ohne Tagesmarke)", "doppel" not in w2
            and SATZ not in w2["text"], (w2.get("doppel"), w2.get("text")))
-        ok("Urteil mit fertig: Tagesmarke an dem Tag gesetzt", memory_doppel.urteil(A, {"fertig": True}, tok_obj(A), now=now + 2 * DAY)["heute_erledigt"] is True)
+        ok("Urteil mit fertig: Tagesmarke an dem Tag gesetzt", memory_doppel.urteil(A, {"fertig": True}, tok_obj(A), now=mittag(A, 2, now))["heute_erledigt"] is True)
 
         # --- keine Aenderung an Erinnerungen, kein Embedding-Aufruf --------------------------------------------------------
         ok("Werkzeuge aendern keine Erinnerung, keinen Vektor, keine Beziehung (Anna und Bert)", snapshot(A, mem_a) == before
@@ -566,10 +603,10 @@ def main():
 
         # --- Aufraeumen beim Schreiben -------------------------------------------------------------------------------
         pg("UPDATE note SET deleted_at=? WHERE id=?", (time.time(), R["j1a"]))
-        memory_doppel.urteil(A, {"urteile": [{"a": R["p1a"], "b": R["p1b"], "urteil": "spaeter"}]}, tok_obj(A), now=now + 3 * DAY)
+        memory_doppel.urteil(A, {"urteile": [{"a": R["p1a"], "b": R["p1b"], "urteil": "spaeter"}]}, tok_obj(A), now=mittag(A, 3, now))
         raw = json.loads(kv(A))
         with db.connect() as c:
-            tag3 = memory_doppel.heute(memory._acct(c, A)[1], now + 3 * DAY)
+            tag3 = memory_doppel.heute(memory._acct(c, A)[1], mittag(A, 3, now))
         ok("Aufraeumen: Urteil zur geloeschten Zeile weg, abgelaufene spaeter weg, neues spaeter da",
            f"{min(R['j1a'], R['j1b'])}-{max(R['j1a'], R['j1b'])}" not in raw["p"]
            and all(v[0] != "spaeter" or v[1] >= tag3 for v in raw["p"].values())
@@ -632,7 +669,8 @@ def main():
            and 0 < len(dl["paare"]) < 43 and dl["weitere"] == 43 - len(dl["paare"]) and "gekürzt" not in txt,
            (len(txt), None if dl is None else (dl["gesamt"], len(dl["paare"]), dl.get("weitere"), dl.get("abgeschnitten"))))
         st, r = req("GET", "/api/v1/memory/doppel?limit=3", bearer=token(B, ["memory"]))
-        ok("ohne Kuerzung: weitere = unbeurteilt - gezeigt, kein abgeschnitten", st == 200 and r["weitere"] == 40 and "abgeschnitten" not in r, r)
+        ok("ohne Kuerzung: weitere = unbeurteilt - gezeigt, kein abgeschnitten", st == 200 and r["weitere"] == 40 and r["abgeschnitten"] is False
+           and r["gekappt"] is False, r)
 
         # --- Endgueltige Urteile gehen nie verloren (Bert, Grenze klein) ---------------------------------------------------
         tb = tok_obj(B)
@@ -664,6 +702,55 @@ def main():
                r3_["gespeichert"] == 0 and [x["grund"] for x in r3_["ignoriert"]] == ["voll"] and p3 == p2, (r3_, p3))
         finally:
             memory_doppel.URTEILE_MAX = old_max
+
+        # --- Konto Dora: Folgetag ueber die Sommerzeitumstellung (Europe/Berlin) ------------------------------------------
+        auth.create_user(D, "Gd-Mem-Pass-12345", "Dora Doppel")
+        mem_d, st_d = bind(D, "Erinnerungen Dora (Doppel-Test)")
+        pg("INSERT INTO user_kv (uid, k, v) VALUES (?, 'task_due', ?) ON CONFLICT (uid, k) DO UPDATE SET v=EXCLUDED.v",
+           (D, json.dumps({"tz": "Europe/Berlin"})))
+        CD_ = cols_of(D, mem_d)
+        dp = rows_direct(D, mem_d, [("Dora Paar eins", {CD_["inhalt"]["id"]: "eins"}), ("Dora Paar zwei", {CD_["inhalt"]["id"]: "zwei"})])
+        va, vb = pair_vecs(0.93)
+        set_vec(dp[0], va); set_vec(dp[1], vb)
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo
+        BER = ZoneInfo("Europe/Berlin")
+        td = tok_obj(D)
+        with db.connect() as c:
+            ok("Dora: Kontozeitzone Europe/Berlin", str(memory._acct(c, D)[1]) == "Europe/Berlin", memory._acct(c, D)[1])
+        for name, t0, t_gleich, t1 in (("Fruehling", _dt(2027, 3, 27, 23, 30, tzinfo=BER), _dt(2027, 3, 27, 23, 59, tzinfo=BER),
+                                        _dt(2027, 3, 28, 0, 30, tzinfo=BER)),
+                                       ("Herbst", _dt(2027, 10, 30, 23, 30, tzinfo=BER), _dt(2027, 10, 30, 23, 59, tzinfo=BER),
+                                        _dt(2027, 10, 31, 0, 30, tzinfo=BER))):
+            r = memory_doppel.urteil(D, {"a": dp[0], "b": dp[1], "urteil": "spaeter"}, td, now=t0.timestamp())
+            same = memory_doppel.kandidaten(D, {}, td, now=t_gleich.timestamp())
+            nxt = memory_doppel.kandidaten(D, {}, td, now=t1.timestamp())
+            wn = memory.wake(D, td, now=t1.timestamp())
+            ok(f"Sommerzeit ({name}): spaeter gilt bis 23:59 desselben Tages, ab 0:30 des Folgetags (eine Stunde spaeter) wieder offen",
+               r["gespeichert"] == 1 and r["heute"] == t0.date().isoformat() and same["unbeurteilt"] == 0 and same["spaeter_heute"] == 1
+               and nxt["heute"] == t1.date().isoformat() and nxt["unbeurteilt"] == 1 and (wn.get("doppel") or {}).get("neu") == 1,
+               (r, same["unbeurteilt"], nxt["heute"], nxt["unbeurteilt"], wn.get("doppel")))
+
+        # --- Rohpaar-Grenze mit endgueltigen Urteilen (Dora) -----------------------------------------------------------
+        viele = rows_direct(D, mem_d, [(f"Gleiche Notiz {i:03d}", {CD_["inhalt"]["id"]: "gleich"}) for i in range(201)])
+        gl = unit(RNG.standard_normal(DIM))
+        for nid in viele:
+            set_vec(nid, gl)
+        roh = 201 * 200 // 2 + 1                  # dazu das Paar von oben
+        dk = memory_doppel.kandidaten(D, {}, td)
+        wd = memory.wake(D, td)
+        ok("Grenze greift (20 101 Paare > 20 000): gekappt true, wake neu als Mindestzahl gekennzeichnet",
+           roh > memory_doppel.TREFFER_MAX and dk["gekappt"] is True and dk["gesamt"] == memory_doppel.TREFFER_MAX
+           and wd["doppel"].get("mindestens") is True, (dk["gekappt"], dk["gesamt"], wd.get("doppel")))
+        weg_ = [{"a": viele[0], "b": viele[k], "urteil": "kein_doppel"} for k in range(1, 161)]
+        for i in range(0, 160, 50):
+            memory_doppel.urteil(D, {"urteile": weg_[i:i + 50]}, td)
+        dk2 = memory_doppel.kandidaten(D, {}, td)
+        wd2 = memory.wake(D, td)
+        ok("160 endgueltige Urteile zaehlen nicht gegen die Grenze: Zahl exakt (20 101 - 160), nicht gekappt, wake ohne mindestens",
+           dk2["gekappt"] is False and dk2["gesamt"] == roh - 160 and dk2["unbeurteilt"] == roh - 160
+           and wd2["doppel"] == {"neu": roh - 160, "heute_erledigt": False} and not set(map(tuple, (sorted((x["a"], x["b"])) for x in weg_))) & set(pairs_of(dk2)),
+           (dk2["gekappt"], dk2["gesamt"], wd2.get("doppel")))
 
         # --- Leistung: wake mit/ohne Doppel-Teil (Anna) ------------------------------------------------------------------
         pg("DELETE FROM user_kv WHERE uid=? AND k='memory.doppel'", (A,))
@@ -723,12 +810,18 @@ def main():
             ok(f"Leistung {n1}: Fast-Doppel gefunden ({n1 // 50}), kalt <= 5 s, warm <= 0,5 s, wake neu = gesamt",
                dk["gesamt"] == n1 // 50 and kalt <= 5000 and warm <= 500 and (wc.get("doppel") or {}).get("neu") == n1 // 50 and st == 200,
                (dk["gesamt"], kalt, warm, wc.get("doppel"), st))
+        auth.save_setting("ai_embed", dict(auth.DEFAULTS["ai_embed"]))
+        memory.forget(); memory_doppel.forget()
+        dn = memory_doppel.kandidaten(C, {}, tc)
+        ok("ohne Embedding-Dienst: hinweis no_embeddings, gleiches Format (weitere 0, abgeschnitten/gekappt false)",
+           dn.get("hinweis") == "no_embeddings" and dn["paare"] == [] and dn["weitere"] == 0 and dn["abgeschnitten"] is False
+           and dn["gekappt"] is False, dn)
         big = np.asarray(RNG.standard_normal((1200, 64)), dtype=np.float32)
         big /= np.linalg.norm(big, axis=1, keepdims=True)
         big[600:] = big[:600]                            # 600 echte Doppel, dazu Schwelle tief: viele rohe Paare
-        rp = memory_doppel.paare_roh(big, 0.0, cap=500, block=128)
+        rp, gk = memory_doppel.paare_roh(big, 0.0, cap=500, block=128)
         ok("paare_roh: Obergrenze greift, die aehnlichsten bleiben, nur i < j", len(rp) == 500 and all(i < j for i, j, _s in rp)
-           and rp[0][2] > 0.999 and [x[2] for x in rp] == sorted((x[2] for x in rp), reverse=True), rp[:3])
+           and rp[0][2] > 0.999 and [x[2] for x in rp] == sorted((x[2] for x in rp), reverse=True) and gk is True, rp[:3])
     except Exception as ex:  # noqa: BLE001
         import traceback
         traceback.print_exc()
