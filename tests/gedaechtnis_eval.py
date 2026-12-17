@@ -326,9 +326,11 @@ def main():
             tk = apitok.Tok(1, U, "x", "sga_x", scopes, None, None)
             r = mcp.handle(tk, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
             return [x["name"] for x in r["result"]["tools"]]
-        ok("tools/list: recall_eval nur mit Bereich memory, am Ende (2675: danach nur archiv_*)", "recall_eval" not in tools_of(["mcp", "read:pages"])
-           and tools_of(["mcp", "memory"])[-4] == "recall_eval" and all(n.startswith("archiv_") for n in tools_of(["mcp", "memory"])[-3:]),
-           tools_of(["mcp", "memory"]))
+        _mem = tools_of(["mcp", "memory"])
+        _nach = _mem[_mem.index("recall_eval") + 1:] if "recall_eval" in _mem else None
+        ok("tools/list: recall_eval nur mit Bereich memory, am Ende (2675: danach nur archiv_*, 3916: doppel_*)",
+           "recall_eval" not in tools_of(["mcp", "read:pages"]) and _nach is not None and len(_nach) >= 1
+           and all(n.startswith(("archiv_", "doppel_")) for n in _nach), _mem)
         tk = apitok.Tok(3, U, "x", "sga_x", ["mcp", "memory"], None, None)
         r = mcp.handle(tk, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                             "params": {"name": "recall_eval", "arguments": {"database_id": dbc, "gewichte": W}}})
