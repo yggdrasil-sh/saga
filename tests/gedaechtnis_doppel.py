@@ -826,6 +826,21 @@ def main():
             map_zurueck()
         ok("Umbindung direkt vor _bound: hinweis geaendert, keine Paare",
            dg3["paare"] == [] and dg3["gesamt"] == 0 and dg3.get("hinweis") == "geaendert", dg3)
+
+        def bound_hin_und_zurueck(*a_, **k_):    # S1 -> S2 (gelesen von _bound) -> wieder S1: beide _stand sehen S1
+            umbinden()
+            try:
+                return orig_bound(*a_, **k_)
+            finally:
+                map_zurueck()
+        memory_doppel._bound = bound_hin_und_zurueck
+        try:
+            dg4 = memory_doppel.kandidaten(D, {"details": True}, td)
+        finally:
+            memory_doppel._bound = orig_bound
+            map_zurueck()
+        ok("Umbindung hin und zurueck waehrend _bound: verwendeter Stand weicht ab -> hinweis geaendert",
+           dg4["paare"] == [] and dg4["gesamt"] == 0 and dg4.get("hinweis") == "geaendert", dg4)
         orig_basis = memory_doppel._basis
         w_vor = (memory.wake(D, td) or {}).get("doppel")
 

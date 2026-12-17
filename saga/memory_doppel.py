@@ -252,7 +252,7 @@ def _bound(c, uid, tok):
     if st is None:
         raise memory._db_gone()
     cols, _info = memory.columns(st[0], b["map"])
-    return b, cols
+    return b, cols, _stand_von(b, st[0])
 
 
 def _float_arg(v, k, lo, hi, d):
@@ -295,7 +295,13 @@ def _stand(c, uid):
     (z. B. eine andere Spalte als "Sensibel"), passt die Pruefung nicht mehr zum Stand."""
     b = memory.binding(uid, c)
     st = memory._db_state(c, uid, b["db"]) if b["db"] else None
-    return json.dumps([b["db"], b["map"], st[0] if st else None], sort_keys=True, default=str)
+    return _stand_von(b, st[0] if st else None)
+
+
+def _stand_von(b, schema):
+    """Vergleichswert aus genau der Bindung und dem Schema, mit denen gerechnet wird (auch ein Wechsel hin und zurueck
+    zwischen den beiden _stand-Lesungen faellt so auf: der verwendete Stand muss dem Ausgangsstand gleichen)."""
+    return json.dumps([b["db"], b["map"], schema], sort_keys=True, default=str)
 
 
 def frisch(c, uid, b, cols, zone, ids, body=False):
@@ -345,7 +351,7 @@ def kandidaten(uid, a=None, tok=None, now=None):
     details = _bool_arg(a.get("details"), "details")
     with _db() as c:
         stand = _stand(c, uid)                 # VOR _bound: eine Umbindung dazwischen sieht der Vergleich unten
-        b, cols = _bound(c, uid, tok)
+        b, cols, benutzt = _bound(c, uid, tok)
         zone = memory._acct(c, uid)[1]
         tag = heute(zone, now)
         st = _read(c, uid)
@@ -373,7 +379,7 @@ def kandidaten(uid, a=None, tok=None, now=None):
             zeig = [p for p in offen if p in alt]    # nur Paare, deren Inhalt eben mitgelesen wurde
         else:
             zeig = offen[:lim]
-        if _stand(c, uid) != stand:
+        if benutzt != stand or _stand(c, uid) != stand:
             # waehrend der Abfrage umgebunden (Datenbank, Zuordnung, Spalten): Pruefung passt nicht zum Stand -> nichts zeigen
             out.update(paare=[], gesamt=0, unbeurteilt=0, spaeter_heute=0, gekappt=False, hinweis="geaendert")
             return _kappen(out)
@@ -411,9 +417,10 @@ def wake_teil(c, uid, b, cols, zone, now=None):
         return None
     # wie kandidaten(): Stand VOR dem Lesen von Bindung und Spalten, frisch gelesen (nicht die von wake), am Ende verglichen
     stand = _stand(c, uid)
+    db_wake = b["db"]                          # fuer diese Datenbank hat wake das Token geprueft
     b = memory.binding(uid, c)
     dst = memory._db_state(c, uid, b["db"]) if b["db"] else None
-    if dst is None:
+    if dst is None or b["db"] != db_wake or _stand_von(b, dst[0]) != stand:
         return None
     cols = memory.columns(dst[0], b["map"])[0]
     bas = _basis(c, uid, b, cols, zone, MIN_DEF, _endg(st))
@@ -458,7 +465,7 @@ def urteil(uid, a, tok=None, now=None):
             continue
         neu.append((min(x["a"], x["b"]), max(x["a"], x["b"]), x["urteil"]))
     with _db() as c:
-        b, _cols = _bound(c, uid, tok)
+        b, _cols, _s = _bound(c, uid, tok)
         zone = memory._acct(c, uid)[1]
         tag = heute(zone, now)
         ids = sorted({i for p in neu for i in p[:2]})
@@ -480,7 +487,7 @@ def urteil(uid, a, tok=None, now=None):
             st = _read(c, uid, lock=True)
             # Bindung und Eigentum NACH der Sperre neu lesen: eine verzoegerte Anfrage aus der Zeit vor einer Umbindung
             # prueft so gegen die aktuelle Datenbank (ihre IDs sind dann fremd) und raeumt nur dort auf
-            b, _cols = _bound(c, uid, tok)
+            b, _cols, _s = _bound(c, uid, tok)
             eigen = {r[0] for r in c.execute("SELECT id FROM note WHERE uid=? AND parent_id=? AND id = ANY(?) AND deleted_at IS NULL "
                                              "AND is_template=0", (uid, b["db"], ids)).fetchall()} if ids else set()
             for p_ in [p_ for p_ in gut if not (p_[0] in eigen and p_[1] in eigen)]:
