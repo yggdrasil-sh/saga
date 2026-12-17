@@ -344,8 +344,8 @@ def kandidaten(uid, a=None, tok=None, now=None):
     lim = memory._int_arg(a.get("limit"), "limit", 1, LIMIT_MAX, LIMIT_DEF)
     details = _bool_arg(a.get("details"), "details")
     with _db() as c:
+        stand = _stand(c, uid)                 # VOR _bound: eine Umbindung dazwischen sieht der Vergleich unten
         b, cols = _bound(c, uid, tok)
-        stand = _stand(c, uid)
         zone = memory._acct(c, uid)[1]
         tag = heute(zone, now)
         st = _read(c, uid)
@@ -409,6 +409,13 @@ def wake_teil(c, uid, b, cols, zone, now=None):
     st = _read(c, uid)
     if st["erledigt"] == tag:
         return None
+    # wie kandidaten(): Stand VOR dem Lesen von Bindung und Spalten, frisch gelesen (nicht die von wake), am Ende verglichen
+    stand = _stand(c, uid)
+    b = memory.binding(uid, c)
+    dst = memory._db_state(c, uid, b["db"]) if b["db"] else None
+    if dst is None:
+        return None
+    cols = memory.columns(dst[0], b["map"])[0]
     bas = _basis(c, uid, b, cols, zone, MIN_DEF, _endg(st))
     if bas is None:
         return None
@@ -417,7 +424,7 @@ def wake_teil(c, uid, b, cols, zone, now=None):
         return None
     z = frisch(c, uid, b, cols, zone, {x for p in paare for x in p[:2]})
     offen, _g, _s = _zaehlen(_gueltig(paare, z), st, tag)
-    if not offen:
+    if not offen or _stand(c, uid) != stand:   # waehrend wake umgebunden: lieber nichts melden
         return None
     out = {"neu": len(offen), "heute_erledigt": False}
     if bas[2]:

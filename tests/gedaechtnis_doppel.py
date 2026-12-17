@@ -802,6 +802,46 @@ def main():
            calls == [False, True] and dg["paare"] == [] and dg["gesamt"] == 0 and dg["unbeurteilt"] == 0 and dg["weitere"] == 0
            and dg.get("hinweis") == "geaendert" and dg2.get("hinweis") is None and dg2["gesamt"] == 1, (dg, dg2.get("hinweis"), dg2["gesamt"]))
 
+        # Umbindung zwischen dem ersten Stand und dem Lesen von Bindung/Spalten (kandidaten: _bound; wake: _basis) - der
+        # Ausgangsstand muss VOR dem Lesen genommen sein, sonst sehen beide Vergleiche schon die neue Zuordnung
+        def umbinden():
+            pg("INSERT INTO user_kv (uid, k, v) VALUES (?, 'memory.map', ?) ON CONFLICT (uid, k) DO UPDATE SET v=EXCLUDED.v",
+               (D, json.dumps({"sensibel": "Projekt"})))
+
+        def map_zurueck():
+            if map0:
+                pg("UPDATE user_kv SET v=? WHERE uid=? AND k='memory.map'", (map0[0][0], D))
+            else:
+                pg("DELETE FROM user_kv WHERE uid=? AND k='memory.map'", (D,))
+        orig_bound = memory_doppel._bound
+
+        def bound_umbinden(*a_, **k_):
+            umbinden()
+            return orig_bound(*a_, **k_)
+        memory_doppel._bound = bound_umbinden
+        try:
+            dg3 = memory_doppel.kandidaten(D, {"details": True}, td)
+        finally:
+            memory_doppel._bound = orig_bound
+            map_zurueck()
+        ok("Umbindung direkt vor _bound: hinweis geaendert, keine Paare",
+           dg3["paare"] == [] and dg3["gesamt"] == 0 and dg3.get("hinweis") == "geaendert", dg3)
+        orig_basis = memory_doppel._basis
+        w_vor = (memory.wake(D, td) or {}).get("doppel")
+
+        def basis_umbinden(*a_, **k_):
+            umbinden()
+            return orig_basis(*a_, **k_)
+        memory_doppel._basis = basis_umbinden
+        try:
+            w_um = memory.wake(D, td)
+        finally:
+            memory_doppel._basis = orig_basis
+            map_zurueck()
+        w_nach = (memory.wake(D, td) or {}).get("doppel")
+        ok("wake: Umbindung waehrend des Doppel-Teils -> kein doppel-Feld; davor und danach normal",
+           bool(w_vor) and w_um is not None and "doppel" not in w_um and w_nach == w_vor, (w_vor, (w_um or {}).get("doppel"), w_nach))
+
         # --- Urteil bei paralleler Umbindung: Bindung nach der Sperre, Urteile anderer Bindungen bleiben -------------------
         mem_e = api_struct.database_create(td, {"title": "Erinnerungen Dora zweite (Doppel-Test)", "properties": PROPS})[1]["id"]
         CE_ = cols_of(D, mem_e)
