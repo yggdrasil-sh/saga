@@ -2336,6 +2336,7 @@
  "Es entsteht eine neue Gruppe mit euch beiden – der Anruf läuft ohne Unterbrechung weiter.": "จะสร้างกลุ่มใหม่ที่มีคุณทั้งสอง – การโทรดำเนินต่อโดยไม่สะดุด",
  "Es fehlen noch Ziel und Schlüssel. Danach kann Saga sichern.": "ยังขาดปลายทางและกุญแจ หลังจากนั้น Saga จึงจะสำรองข้อมูลได้",
  "Es gibt einen bereiten Anruf-Knoten – bitte darüber neu verbinden.": "มีโหนดการโทรที่พร้อมใช้งาน – โปรดเชื่อมต่อใหม่ผ่านโหนดนั้น",
+ "Es gibt mindestens {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).": "มีรายการที่อาจซ้ำกันอย่างน้อย {n} {n:รายการ} ในความจำ (doppel_kandidaten)",
  "Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).": "มีรายการที่อาจซ้ำกัน {n} {n:รายการ} ในความจำ (doppel_kandidaten)",
  "Es ist keine Anmeldeart eingerichtet – bitte im Admin-Bereich festlegen.": "ยังไม่ได้ตั้งค่าวิธีเข้าสู่ระบบ – โปรดกำหนดในส่วนผู้ดูแลระบบ",
  "Es ist nichts pausiert.": "ไม่มีอะไรหยุดชั่วคราวอยู่",

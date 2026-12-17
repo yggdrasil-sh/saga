@@ -85,14 +85,16 @@ def _key(a, b):
 
 
 def _store(raw):
-    """user_kv-Wert -> {"p": {key: [urteil, tag, zeit]}, "erledigt": tag|None}; Kaputtes zaehlt als leer."""
+    """user_kv-Wert -> {"p": {key: [urteil, tag, zeit, db]}, "erledigt": tag|None}; Kaputtes zaehlt als leer. db = gebundene
+    Gedaechtnis-Datenbank beim Urteil (0 = unbekannt); aufgeraeumt wird nur in der jeweils eigenen."""
     d = _json_load(raw, {})
     p = d.get("p") if isinstance(d.get("p"), dict) else {}
     out = {}
     for k, v in p.items():
         if (isinstance(k, str) and re.fullmatch(r"\d{1,19}-\d{1,19}", k) and isinstance(v, list) and len(v) >= 2
                 and v[0] in URTEILE and isinstance(v[1], str)):
-            out[k] = [v[0], v[1][:10], v[2] if len(v) > 2 and isinstance(v[2], (int, float)) else 0]
+            out[k] = [v[0], v[1][:10], v[2] if len(v) > 2 and isinstance(v[2], (int, float)) else 0,
+                      v[3] if len(v) > 3 and isinstance(v[3], int) and not isinstance(v[3], bool) else 0]
     e = d.get("erledigt")
     return {"p": out, "erledigt": e[:10] if isinstance(e, str) else None}
 
@@ -288,6 +290,14 @@ def _zeile(nid, f, tag, body, details):
     return out
 
 
+def _stand(c, uid):
+    """Bindung (Datenbank, Zuordnung) und Spalten-Definitionen als Vergleichswert: wird waehrend einer Abfrage umgebunden
+    (z. B. eine andere Spalte als "Sensibel"), passt die Pruefung nicht mehr zum Stand."""
+    b = memory.binding(uid, c)
+    st = memory._db_state(c, uid, b["db"]) if b["db"] else None
+    return json.dumps([b["db"], b["map"], st[0] if st else None], sort_keys=True, default=str)
+
+
 def frisch(c, uid, b, cols, zone, ids, body=False):
     """Frische Pruefung (nicht aus dem Zwischenspeicher): ids -> {id: (felder, tag, seite)} nur fuer Zeilen, die JETZT lebend
     (nicht im Papierkorb, nicht archiviert, keine Vorlage) in der gebundenen Datenbank stehen und weder sensibel noch
@@ -335,6 +345,7 @@ def kandidaten(uid, a=None, tok=None, now=None):
     details = _bool_arg(a.get("details"), "details")
     with _db() as c:
         b, cols = _bound(c, uid, tok)
+        stand = _stand(c, uid)
         zone = memory._acct(c, uid)[1]
         tag = heute(zone, now)
         st = _read(c, uid)
@@ -347,16 +358,25 @@ def kandidaten(uid, a=None, tok=None, now=None):
         paare, _zeilen, out["gekappt"] = bas
         # alle Zeilen der Paare frisch pruefen (Zahlen stimmen so auch); endgueltig beurteilte fehlen schon in der Basis
         z = frisch(c, uid, b, cols, zone, {x for p in paare for x in p[:2]})
-        offen, out["gesamt"], out["spaeter_heute"] = _zaehlen(_gueltig(paare, z), st, tag)
+        offen = _zaehlen(_gueltig(paare, z), st, tag)[0]
         zeig = offen[:lim]
         if details and zeig:
-            # Inhalt und Pruefung aus EINER Abfrage; was jetzt nicht mehr gueltig ist, faellt aus Liste und Zahlen
-            z = frisch(c, uid, b, cols, zone, {x for p in zeig for x in p[:2]}, body=True)
-            weg = [p for p in zeig if p not in _gueltig([p], z)]
-            if weg:
-                zeig = [p for p in zeig if p not in weg]
-                offen = [p for p in offen if p not in weg]
-                out["gesamt"] -= len(weg)
+            # Inhalt und Pruefung aus EINER Abfrage; die frischeren Werte ersetzen die der ersten Pruefung - eine Zeile, die
+            # inzwischen ungueltig ist, faellt dann aus ALLEN Paaren (auch nicht gezeigten) und damit aus den Zahlen
+            zid = {x for p in zeig for x in p[:2]}
+            zb = frisch(c, uid, b, cols, zone, zid, body=True)
+            z = {k: v for k, v in z.items() if k not in zid}
+            z.update(zb)
+            alt = set(zeig)
+        offen, out["gesamt"], out["spaeter_heute"] = _zaehlen(_gueltig(paare, z), st, tag)
+        if details and zeig:
+            zeig = [p for p in offen if p in alt]    # nur Paare, deren Inhalt eben mitgelesen wurde
+        else:
+            zeig = offen[:lim]
+        if _stand(c, uid) != stand:
+            # waehrend der Abfrage umgebunden (Datenbank, Zuordnung, Spalten): Pruefung passt nicht zum Stand -> nichts zeigen
+            out.update(paare=[], gesamt=0, unbeurteilt=0, spaeter_heute=0, gekappt=False, hinweis="geaendert")
+            return _kappen(out)
         out["unbeurteilt"] = len(offen)
         for a_, b_, s in zeig:
             out["paare"].append({"a": _zeile(a_, *z[a_], details), "b": _zeile(b_, *z[b_], details), "aehnlichkeit": s})
@@ -451,14 +471,23 @@ def urteil(uid, a, tok=None, now=None):
         with c:
             c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, ?, ?) ON CONFLICT (uid, k) DO NOTHING", (uid, KV, "{}"))
             st = _read(c, uid, lock=True)
+            # Bindung und Eigentum NACH der Sperre neu lesen: eine verzoegerte Anfrage aus der Zeit vor einer Umbindung
+            # prueft so gegen die aktuelle Datenbank (ihre IDs sind dann fremd) und raeumt nur dort auf
+            b, _cols = _bound(c, uid, tok)
+            eigen = {r[0] for r in c.execute("SELECT id FROM note WHERE uid=? AND parent_id=? AND id = ANY(?) AND deleted_at IS NULL "
+                                             "AND is_template=0", (uid, b["db"], ids)).fetchall()} if ids else set()
+            for p_ in [p_ for p_ in gut if not (p_[0] in eigen and p_[1] in eigen)]:
+                gut.remove(p_)
+                ign.append({"a": p_[0], "b": p_[1], "grund": "fremd"})
             if fertig:
                 st["erledigt"] = tag
-            # erst aufraeumen: abgelaufene "spaeter", Zeilen, die es in der gebundenen Datenbank nicht mehr gibt
+            # erst aufraeumen: abgelaufene "spaeter"; Urteile der gebundenen Datenbank, deren Zeilen es dort nicht mehr gibt.
+            # Urteile einer anderen Bindung (db) bleiben unberuehrt.
             p = {k: v for k, v in st["p"].items() if v[0] in ENDGUELTIG or v[1] >= tag}
-            alle = sorted({int(i) for k in p for i in k.split("-")})
+            alle = sorted({int(i) for k, v in p.items() if v[3] == b["db"] for i in k.split("-")})
             da = {r[0] for r in c.execute("SELECT id FROM note WHERE uid=? AND parent_id=? AND id = ANY(?) AND deleted_at IS NULL",
                                           (uid, b["db"], alle)).fetchall()} if alle else set()
-            p = {k: v for k, v in p.items() if all(int(i) in da for i in k.split("-"))}
+            p = {k: v for k, v in p.items() if v[3] != b["db"] or all(int(i) in da for i in k.split("-"))}
             n_gut = 0
             for x, y, u in gut:
                 k = f"{x}-{y}"
@@ -472,7 +501,7 @@ def urteil(uid, a, tok=None, now=None):
                         ign.append({"a": x, "b": y, "grund": "voll"})        # nie ein endgueltiges Urteil verdraengen
                         continue
                     del p[weich[0][0]]
-                p[k] = [u, tag, ts]
+                p[k] = [u, tag, ts, b["db"]]
                 n_gut += 1
             st["p"] = p
             c.execute("UPDATE user_kv SET v=? WHERE uid=? AND k=?",

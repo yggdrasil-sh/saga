@@ -3221,8 +3221,12 @@ def wake(uid, tok=None, now=None):
     out["text"] = wake_text(out["seit_s"], (out["geaendert"] or {}).get("n") if out["geaendert"] is not None else None, lang)
     if out.get("doppel"):
         with _in_lang(lang):
-            out["text"] += " " + t("Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).",
-                                   n=out["doppel"]["neu"])
+            if out["doppel"].get("mindestens"):    # Rohpaar-Grenze griff: keine scheinbar genaue Zahl
+                out["text"] += " " + t("Es gibt mindestens {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).",
+                                       n=out["doppel"]["neu"])
+            else:
+                out["text"] += " " + t("Es gibt {n} {n:mögliches Doppel|mögliche Doppel} im Gedächtnis (doppel_kandidaten).",
+                                       n=out["doppel"]["neu"])
     return out
 
 

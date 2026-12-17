@@ -215,14 +215,17 @@ def opt_id(col, name):
     return next(o["id"] for o in col["options"] if o.get("name") == name)
 
 
-def server_ruhig(uid):
-    """bis kein Einbett-Abgleich des Servers fuer das Konto mehr laeuft (GET /api/account/memory, status.running). Aufrufen,
-    NACHDEM die Reihe selbst alles eingebettet hat: ein spaeter startender Abgleich liest den vollstaendigen Stand und
-    schreibt nichts (gleiche text_hash); nur ein schon laufender mit altem Stand koennte nachtraeglich schreiben."""
+def server_ruhig(uid, n):
+    """bis der Einbett-Abgleich des Servers fuer das Konto durch ist: kein Lauf aktiv (status.running), keine Auftraege in
+    der Warteschlange des Servers (memory._pending, hier im selben Prozess nicht sichtbar -> ueber mem_vec): genau n
+    lebende Zeilen, alle mit aktuellem text_hash und Modell (embedded == rows == n, stale 0), zweimal hintereinander."""
     def frei():
         st_, d_ = req("GET", "/api/account/memory", cookie=ck(uid))
-        return st_ == 200 and (d_.get("status") or {}).get("running") is False
-    return until(frei, 60, 0.3)
+        s_ = d_.get("status") or {} if st_ == 200 else {}
+        n_vec = pg("SELECT count(*) FROM mem_vec WHERE uid=?", (uid,))[0][0]
+        return (st_ == 200 and s_.get("running") is False and s_.get("rows") == n and s_.get("embedded") == n
+                and s_.get("stale") == 0 and n_vec == n)
+    return until(lambda: frei() and (time.sleep(0.5) or frei()), 60, 0.3)
 
 
 def mittag(uid, tage, ab=None):
@@ -330,7 +333,8 @@ def main():
         memory.sync(B)
         ok("Bert: alle Zeilen eingebettet", until(lambda: (memory.status(B).get("embedded") or 0) >= len(RB), 60), memory.status(B))
 
-        ok("Abgleich des Servers nach dem Binden ist durch (status.running false)", server_ruhig(A) and server_ruhig(B))
+        ok("Abgleich des Servers nach dem Binden ist durch (status.running false)", server_ruhig(A, len(R)) and server_ruhig(B, len(RB)),
+           [(memory.status(u), pg("SELECT count(*) FROM mem_vec WHERE uid=?", (u,))[0][0]) for u in (A, B)])
         # --- Vektoren setzen ------------------------------------------------------------------------------------------
         COS = {"p1": 0.97, "p2": 0.93, "p3": 0.88, "p4": 0.82, "near": 0.75, "j1": 0.95, "j2": 0.94, "j3": 0.91,
                "bz1": 0.96, "bz2": 0.96, "bz3": 0.96, "bz4": 0.96}
@@ -712,24 +716,130 @@ def main():
         dp = rows_direct(D, mem_d, [("Dora Paar eins", {CD_["inhalt"]["id"]: "eins"}), ("Dora Paar zwei", {CD_["inhalt"]["id"]: "zwei"})])
         va, vb = pair_vecs(0.93)
         set_vec(dp[0], va); set_vec(dp[1], vb)
-        from datetime import datetime as _dt
+        from datetime import datetime as _dt, timedelta
         from zoneinfo import ZoneInfo
         BER = ZoneInfo("Europe/Berlin")
         td = tok_obj(D)
         with db.connect() as c:
             ok("Dora: Kontozeitzone Europe/Berlin", str(memory._acct(c, D)[1]) == "Europe/Berlin", memory._acct(c, D)[1])
-        for name, t0, t_gleich, t1 in (("Fruehling", _dt(2027, 3, 27, 23, 30, tzinfo=BER), _dt(2027, 3, 27, 23, 59, tzinfo=BER),
-                                        _dt(2027, 3, 28, 0, 30, tzinfo=BER)),
-                                       ("Herbst", _dt(2027, 10, 30, 23, 30, tzinfo=BER), _dt(2027, 10, 30, 23, 59, tzinfo=BER),
-                                        _dt(2027, 10, 31, 0, 30, tzinfo=BER))):
-            r = memory_doppel.urteil(D, {"a": dp[0], "b": dp[1], "urteil": "spaeter"}, td, now=t0.timestamp())
-            same = memory_doppel.kandidaten(D, {}, td, now=t_gleich.timestamp())
-            nxt = memory_doppel.kandidaten(D, {}, td, now=t1.timestamp())
-            wn = memory.wake(D, td, now=t1.timestamp())
-            ok(f"Sommerzeit ({name}): spaeter gilt bis 23:59 desselben Tages, ab 0:30 des Folgetags (eine Stunde spaeter) wieder offen",
-               r["gespeichert"] == 1 and r["heute"] == t0.date().isoformat() and same["unbeurteilt"] == 0 and same["spaeter_heute"] == 1
-               and nxt["heute"] == t1.date().isoformat() and nxt["unbeurteilt"] == 1 and (wn.get("doppel") or {}).get("neu") == 1,
-               (r, same["unbeurteilt"], nxt["heute"], nxt["unbeurteilt"], wn.get("doppel")))
+        def spaeter_bei(t_):
+            return memory_doppel.urteil(D, {"a": dp[0], "b": dp[1], "urteil": "spaeter"}, td, now=t_.timestamp())
+
+        def offen_bei(t_):
+            k_ = memory_doppel.kandidaten(D, {}, td, now=t_.timestamp())
+            return k_["heute"], k_["unbeurteilt"], k_["spaeter_heute"]
+        # Umstellung 28.03.2027 02:00 -> 03:00 (Tag mit 23 h) und 31.10.2027 03:00 -> 02:00 (Tag mit 25 h)
+        for name, tg in (("Fruehling", 28), ("Herbst", 31)):
+            mo = 3 if name == "Fruehling" else 10
+            vor, um, nach = f"2027-{mo:02d}-{tg - 1:02d}", f"2027-{mo:02d}-{tg:02d}", "2027-03-29" if mo == 3 else "2027-11-01"
+            r0 = spaeter_bei(_dt(2027, mo, tg - 1, 23, 30, tzinfo=BER))
+            a1 = offen_bei(_dt(2027, mo, tg - 1, 23, 59, tzinfo=BER))
+            a2 = offen_bei(_dt(2027, mo, tg, 4, 0, tzinfo=BER))                      # nach der Umstellung
+            wn = memory.wake(D, td, now=_dt(2027, mo, tg, 4, 0, tzinfo=BER).timestamp())
+            r1 = spaeter_bei(_dt(2027, mo, tg, 0, 30, tzinfo=BER))                   # vor der Umstellung
+            a3 = offen_bei(_dt(2027, mo, tg, 23, 30, tzinfo=BER))                    # nach der Umstellung, derselbe Tag
+            a4 = offen_bei(_dt(2027, mo, tg, 0, 30, tzinfo=BER) + timedelta(days=1))
+            ok(f"Sommerzeit ({name}): Tagesgrenze ueber die Umstellung - spaeter vom Vortag 23:30 gilt um 23:59, ab 4:00 offen; "
+               f"spaeter von 0:30 gilt nach der Umstellung bis 23:30, am Folgetag 0:30 offen",
+               r0["gespeichert"] == 1 and r0["heute"] == vor and a1 == (vor, 0, 1) and a2 == (um, 1, 0)
+               and (wn.get("doppel") or {}).get("neu") == 1 and r1["gespeichert"] == 1 and r1["heute"] == um
+               and a3 == (um, 0, 1) and a4 == (nach, 1, 0), (r0["heute"], a1, a2, wn.get("doppel"), r1["heute"], a3, a4))
+
+        # --- Wettlauf: Zeile wird sensibel zwischen Zaehlung und Inhalt; A-B gezeigt (limit 1), A-C nicht --------------
+        q_, _r = np.linalg.qr(RNG.standard_normal((DIM, 3)))
+        e1, e2 = q_[:, 0], q_[:, 1]
+        tri = rows_direct(D, mem_d, [(f"Dora Dreieck {k}", {CD_["inhalt"]["id"]: k}) for k in ("A", "B", "C")])
+        set_vec(tri[0], e1)
+        set_vec(tri[1], 0.97 * e1 + np.sqrt(1 - 0.97 ** 2) * e2)
+        set_vec(tri[2], 0.97 * e1 - np.sqrt(1 - 0.97 ** 2) * e2)   # B-C: 0.97^2 - 0.0591 = 0.88 > 0.8 -> nur mit hoeherer Schwelle
+        vorher = memory_doppel.kandidaten(D, {"doppel_min": 0.9}, td)
+        ok("Aufbau Dreieck: A-B und A-C (0.97), B-C unter 0.9, dazu das Dora-Paar (0.93)",
+           sorted(pairs_of(vorher)) == sorted([tuple(sorted((tri[0], tri[1]))), tuple(sorted((tri[0], tri[2]))), tuple(sorted(dp))])
+           and vorher["gesamt"] == 3, (pairs_of(vorher), tri, dp))
+        props_a, upd_a = pg("SELECT props, updated FROM note WHERE id=?", (tri[0],))[0]
+        pa = json.loads(props_a) if isinstance(props_a, str) else dict(props_a)
+        pa[CD_["sensibel"]["id"]] = True
+        orig_frisch, calls = memory_doppel.frisch, []
+
+        def frisch_sens(*a_, **k_):
+            out_ = orig_frisch(*a_, **k_)
+            calls.append(k_.get("body", False))
+            if len(calls) == 1:
+                pg("UPDATE note SET props=?, updated=? WHERE id=?", (json.dumps(pa), upd_a, tri[0]))
+            return out_
+        memory_doppel.frisch = frisch_sens
+        try:
+            dw = memory_doppel.kandidaten(D, {"doppel_min": 0.9, "limit": 1, "details": True}, td)
+        finally:
+            memory_doppel.frisch = orig_frisch
+        ok("Wettlauf mit limit 1: A-B nicht gezeigt, A-C (nicht gezeigt) auch nicht mitgezaehlt - nur das Dora-Paar bleibt",
+           calls == [False, True] and dw["paare"] == [] and dw["gesamt"] == 1 and dw["unbeurteilt"] == 1 and dw["weitere"] == 1
+           and dw["spaeter_heute"] == 0 and tri[0] not in ids_in(dw), (calls, dw))
+        pg("UPDATE note SET deleted_at=? WHERE id = ANY(?)", (time.time(), tri))
+
+        # --- Umbindung waehrend der Abfrage: Zuordnung der Spalten veraltet -> hinweis geaendert -------------------------
+        map0 = pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.map'", (D,))
+        calls = []
+
+        def frisch_umbinden(*a_, **k_):
+            out_ = orig_frisch(*a_, **k_)
+            calls.append(k_.get("body", False))
+            if len(calls) == 1:                   # eine andere Spalte wird zu "Sensibel"
+                pg("INSERT INTO user_kv (uid, k, v) VALUES (?, 'memory.map', ?) ON CONFLICT (uid, k) DO UPDATE SET v=EXCLUDED.v",
+                   (D, json.dumps({"sensibel": "Projekt"})))
+            return out_
+        memory_doppel.frisch = frisch_umbinden
+        try:
+            dg = memory_doppel.kandidaten(D, {"details": True}, td)
+        finally:
+            memory_doppel.frisch = orig_frisch
+            if map0:
+                pg("UPDATE user_kv SET v=? WHERE uid=? AND k='memory.map'", (map0[0][0], D))
+            else:
+                pg("DELETE FROM user_kv WHERE uid=? AND k='memory.map'", (D,))
+        dg2 = memory_doppel.kandidaten(D, {"details": True}, td)
+        ok("Zuordnung waehrend der Abfrage geaendert: keine Paare, Zahlen 0, hinweis geaendert; danach wieder normal",
+           calls == [False, True] and dg["paare"] == [] and dg["gesamt"] == 0 and dg["unbeurteilt"] == 0 and dg["weitere"] == 0
+           and dg.get("hinweis") == "geaendert" and dg2.get("hinweis") is None and dg2["gesamt"] == 1, (dg, dg2.get("hinweis"), dg2["gesamt"]))
+
+        # --- Urteil bei paralleler Umbindung: Bindung nach der Sperre, Urteile anderer Bindungen bleiben -------------------
+        mem_e = api_struct.database_create(td, {"title": "Erinnerungen Dora zweite (Doppel-Test)", "properties": PROPS})[1]["id"]
+        CE_ = cols_of(D, mem_e)
+        ep = rows_direct(D, mem_e, [("Dora E eins", {CE_["inhalt"]["id"]: "e1"}), ("Dora E zwei", {CE_["inhalt"]["id"]: "e2"})])
+
+        def set_db(x):
+            pg("UPDATE user_kv SET v=? WHERE uid=? AND k='memory.db'", (str(x), D))
+        set_db(mem_e)
+        re_ = memory_doppel.urteil(D, {"a": ep[0], "b": ep[1], "urteil": "kein_doppel"}, td)
+        set_db(mem_d)
+        rd_ = memory_doppel.urteil(D, {"a": dp[0], "b": dp[1], "urteil": "ergaenzung"}, td)
+        k_e, k_d = f"{min(ep)}-{max(ep)}", f"{min(dp)}-{max(dp)}"
+        p0 = json.loads(kv(D))["p"]
+        ok("Urteile tragen ihre Datenbank; ein Urteil in E bleibt beim Urteilen in D erhalten",
+           re_["gespeichert"] == 1 and rd_["gespeichert"] == 1 and p0[k_e][0] == "kein_doppel" and p0[k_e][3] == mem_e
+           and p0[k_d][0] == "ergaenzung" and p0[k_d][3] == mem_d, p0)
+        orig_read = memory_doppel._read
+
+        def read_umbinden(c_, uid_, lock=False):
+            if lock:                              # die Anfrage hat D gesehen, beim Sperren ist schon E gebunden
+                c_.execute("UPDATE user_kv SET v=? WHERE uid=? AND k='memory.db'", (str(mem_e), uid_))
+            return orig_read(c_, uid_, lock)
+        tri_vor = rows_direct(D, mem_d, [("Dora spaet eins", {}), ("Dora spaet zwei", {})])
+        memory_doppel._read = read_umbinden
+        try:
+            rs = memory_doppel.urteil(D, {"a": tri_vor[0], "b": tri_vor[1], "urteil": "kein_doppel"}, td)
+        finally:
+            memory_doppel._read = orig_read
+            set_db(mem_d)
+        p1_ = json.loads(kv(D))["p"]
+        ok("Verzoegerte Anfrage aus der alten Bindung: Zeilen fremd, nichts gespeichert, Urteile beider Datenbanken bleiben",
+           rs["gespeichert"] == 0 and [x["grund"] for x in rs["ignoriert"]] == ["fremd"] and p1_.get(k_e) == p0[k_e]
+           and p1_.get(k_d) == p0[k_d] and f"{min(tri_vor)}-{max(tri_vor)}" not in p1_, (rs, p1_))
+        pg("UPDATE note SET deleted_at=? WHERE id = ANY(?)", (time.time(), tri_vor))
+        # Dora-Paar fuer die folgenden Tests wieder offen: das endgueltige Urteil direkt aus dem Speicher nehmen
+        pk = json.loads(kv(D))
+        pk["p"].pop(k_d, None)
+        pg("UPDATE user_kv SET v=? WHERE uid=? AND k='memory.doppel'", (json.dumps(pk), D))
 
         # --- Rohpaar-Grenze mit endgueltigen Urteilen (Dora) -----------------------------------------------------------
         viele = rows_direct(D, mem_d, [(f"Gleiche Notiz {i:03d}", {CD_["inhalt"]["id"]: "gleich"}) for i in range(201)])
@@ -741,7 +851,8 @@ def main():
         wd = memory.wake(D, td)
         ok("Grenze greift (20 101 Paare > 20 000): gekappt true, wake neu als Mindestzahl gekennzeichnet",
            roh > memory_doppel.TREFFER_MAX and dk["gekappt"] is True and dk["gesamt"] == memory_doppel.TREFFER_MAX
-           and wd["doppel"].get("mindestens") is True, (dk["gekappt"], dk["gesamt"], wd.get("doppel")))
+           and wd["doppel"].get("mindestens") is True and ("mindestens" in wd["text"] or "at least" in wd["text"]),
+           (dk["gekappt"], dk["gesamt"], wd.get("doppel"), wd.get("text")))
         weg_ = [{"a": viele[0], "b": viele[k], "urteil": "kein_doppel"} for k in range(1, 161)]
         for i in range(0, 160, 50):
             memory_doppel.urteil(D, {"urteile": weg_[i:i + 50]}, td)
@@ -749,7 +860,8 @@ def main():
         wd2 = memory.wake(D, td)
         ok("160 endgueltige Urteile zaehlen nicht gegen die Grenze: Zahl exakt (20 101 - 160), nicht gekappt, wake ohne mindestens",
            dk2["gekappt"] is False and dk2["gesamt"] == roh - 160 and dk2["unbeurteilt"] == roh - 160
-           and wd2["doppel"] == {"neu": roh - 160, "heute_erledigt": False} and not set(map(tuple, (sorted((x["a"], x["b"])) for x in weg_))) & set(pairs_of(dk2)),
+           and wd2["doppel"] == {"neu": roh - 160, "heute_erledigt": False} and "mindestens" not in wd2["text"]
+           and "at least" not in wd2["text"] and not set(map(tuple, (sorted((x["a"], x["b"])) for x in weg_))) & set(pairs_of(dk2)),
            (dk2["gekappt"], dk2["gesamt"], wd2.get("doppel")))
 
         # --- Leistung: wake mit/ohne Doppel-Teil (Anna) ------------------------------------------------------------------

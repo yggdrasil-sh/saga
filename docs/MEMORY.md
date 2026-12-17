@@ -1187,7 +1187,7 @@ Bereich `memory` (lesend, recall-Topf 60/min je Token), Rechte wie `recall` (§5
             "b": {…}, "aehnlichkeit": 0.9312}],
  "gesamt": 24, "unbeurteilt": 22, "spaeter_heute": 2, "doppel_min": 0.8, "limit": 40,
  "weitere": 0, "abgeschnitten": false, "gekappt": false,
- "heute": "2026-12-17", "heute_erledigt": false, "hinweis"?: "no_embeddings"}
+ "heute": "2026-12-17", "heute_erledigt": false, "hinweis"?: "no_embeddings" | "geaendert"}
 ```
 - Paare mit `a.id < b.id`, ähnlichste zuerst (Gleichstand: kleinere ids). `kurz` = Kurzfassung des Inhalts (160 Zeichen),
   `datum` = Spalte „Datum“, sonst Anlagetag (Konto-Zeitzone). `details: true` zusätzlich `inhalt` (2 000 Zeichen),
@@ -1205,6 +1205,8 @@ Bereich `memory` (lesend, recall-Topf 60/min je Token), Rechte wie `recall` (§5
   für die Liste, `details`, die Zahlen und `wake`. Mit `details` kommen Prüfung und Seiteninhalt der gezeigten Zeilen aus
   **einer** Abfrage (ein Stand); was dabei nicht mehr gültig ist, fällt auch aus den Zahlen.
 - Ohne Embedding-Dienst (kein aktuelles Modell): leere Liste mit `hinweis: "no_embeddings"`.
+- Wird während der Abfrage umgebunden (Datenbank, Zuordnung, Spalten-Definitionen; Vergleich vor und nach dem letzten
+  Lesen): leere Liste, Zahlen 0, `hinweis: "geaendert"` – einfach erneut aufrufen.
 
 ### 17.2 Was ein Kandidat ist
 Kosinus ≥ `doppel_min` zwischen zwei lebenden Zeilen der eigenen gebundenen Datenbank (nicht archiviert, nicht im
@@ -1230,11 +1232,13 @@ Antwort `{"gespeichert": 1, "ignoriert": [{"a", "b", "grund": "fremd" | "gleich"
   Paar nicht als offen (nicht in der Liste, nicht in `wake`), ab dem nächsten Tag ist es wieder ein normaler Kandidat.
 - `fertig: true` setzt die **Tagesmarke** „heute geprüft“. Der Tag richtet sich nach der Zeitzone des Kontos (wie
   `wake`, „Heute“). Danach nennt `wake` bis zum nächsten Tag keine Doppel mehr.
+- Bindung und Eigentum der ids werden **nach** der Sperre des Speichers in derselben Transaktion gelesen: eine verzögerte
+  Anfrage aus der Zeit vor einer Umbindung prüft gegen die aktuelle Datenbank (ihre ids sind dann `fremd`).
 - Ungültig (400): Urteil unbekannt, id keine positive Ganzzahl, leere oder zu lange Liste ohne `fertig`.
 
 ### 17.4 `wake`
 Feld `doppel: {"neu": n, "heute_erledigt": false, "mindestens"?: true}` (`mindestens` nur, wenn die Rohpaar-Grenze griff)
-und ein Satz im `text` nur, wenn die Tagesmarke für heute fehlt **und**
+und ein Satz im `text` („Es gibt {n} …“, mit `mindestens` „Es gibt mindestens {n} …“) nur, wenn die Tagesmarke für heute fehlt **und**
 `n` ≥ 1 offene Kandidaten (Standard-Schwelle 0,80) da sind. Sonst fehlen beide ganz: Ist die Durchsicht erledigt oder
 nichts offen, soll `wake` nicht ablenken (ein knappes `heute_erledigt: true` hätte keine Handlung zur Folge). Ein Fehler in
 der Suche (auch ein kaputter Speicher) lässt nur das Feld weg, `wake` liefert den Rest. recall, remember, Schattenmodus
@@ -1242,9 +1246,9 @@ und Bewertung bleiben unverändert.
 
 ### 17.5 Speicher und Grenzen
 - **Ohne Migration** in `user_kv`, Schlüssel `memory.doppel`:
-  `{"v": 1, "p": {"<a>-<b>": [urteil, "JJJJ-MM-TT", zeit]}, "erledigt": "JJJJ-MM-TT" | null}`. Kaputtes JSON gilt als leer.
-  Beim Schreiben fallen Urteile zu Zeilen weg, die es in der gebundenen Datenbank nicht mehr gibt (Papierkorb, gelöscht,
-  andere Bindung), und abgelaufene `spaeter`. Höchstens 5 000 Urteile; ist der Speicher voll, weicht zuerst das älteste
+  `{"v": 1, "p": {"<a>-<b>": [urteil, "JJJJ-MM-TT", zeit, db]}, "erledigt": "JJJJ-MM-TT" | null}`. Kaputtes JSON gilt als leer.
+  `db` = gebundene Datenbank beim Urteil. Beim Schreiben fallen abgelaufene `spaeter` weg und Urteile **der gebundenen
+  Datenbank**, deren Zeilen es dort nicht mehr gibt (Papierkorb, gelöscht); Urteile einer anderen Bindung bleiben unberührt. Höchstens 5 000 Urteile; ist der Speicher voll, weicht zuerst das älteste
   `spaeter` (das Paar zählt dann heute wieder als offen), gibt es keins, wird das neue Urteil abgelehnt (`ignoriert`,
   `grund: "voll"`) – ein endgültiges Urteil wird nie verdrängt.
 - Die Vollsicherung (`pg_dump`) enthält `user_kv`; das persönliche Backup nicht (der Speicher hängt an Zeilen-ids, die
