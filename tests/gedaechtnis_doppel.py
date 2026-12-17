@@ -184,6 +184,71 @@ def snapshot(uid, dbid):
             pg("SELECT von, nach, art FROM mem_bezug WHERE uid=? ORDER BY von, nach, art", (uid,)))
 
 
+def ids_in(obj):
+    """alle Werte unter "id" (rekursiv) aus geparstem JSON - fuer echte ID-Vergleiche statt Teilstrings."""
+    out = set()
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "id" and isinstance(v, int):
+                out.add(v)
+            else:
+                out |= ids_in(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            out |= ids_in(v)
+    return out
+
+
+def store_ids(uid):
+    r = kv(uid)
+    return {int(i) for k in (json.loads(r).get("p") or {}) for i in k.split("-")} if r else set()
+
+
+def cols_of(uid, dbid):
+    with db.connect() as c:
+        st_ = memory._db_state(c, uid, dbid)
+        return memory.columns(st_[0], memory.binding(uid, c)["map"])[0]
+
+
+def opt_id(col, name):
+    return next(o["id"] for o in col["options"] if o.get("name") == name)
+
+
+def vec_ruhig(uid, sec=1.5):
+    """bis mem_vec des Kontos seit sec Sekunden unveraendert ist (Abgleich des Servers nach dem Binden durch)."""
+    def still():
+        r = pg("SELECT COALESCE(max(updated), 0) FROM mem_vec WHERE uid=?", (uid,))[0][0]
+        return time.time() - float(r) >= sec
+    return until(still, 30, 0.3)
+
+
+def zaehler_ruhig():
+    """bis der Zaehler des Fake-Endpunkts zwischen zwei Abfragen gleich bleibt."""
+    last = [fake_count()]
+
+    def same():
+        time.sleep(0.4)
+        n = fake_count()
+        ok_ = n == last[0]
+        last[0] = n
+        return ok_
+    until(same, 15, 0)
+    return last[0]
+
+
+def rows_direct(uid, dbid, rows):
+    """Zeilen direkt anlegen: rows = [(titel, props)] -> ids; Vektor danach mit set_vec (text_hash stimmt, nichts wird neu eingebettet)."""
+    tn = time.time()
+    with db.connect() as c, c:
+        ids = [c.execute("INSERT INTO note (uid, title, body, parent_id, created, updated, props) VALUES (?,?,?,?,?,?,?) RETURNING id",
+                         (uid, t_, "", dbid, tn, tn, json.dumps(pr))).fetchone()[0] for t_, pr in rows]
+        cols = memory.columns(memory._db_state(c, uid, dbid)[0], memory.binding(uid, c)["map"])[0]
+        for nid, _txt, h, _f in memory._live_rows(c, uid, dbid, cols, ids):
+            c.execute("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, updated) VALUES (?,?,'fake-embed',?,?,?,?)",
+                      (nid, uid, DIM, unit(RNG.standard_normal(DIM)).astype("<f4").tobytes(), h, tn))
+    return ids
+
+
 def kv(uid):
     r = pg("SELECT v FROM user_kv WHERE uid=? AND k='memory.doppel'", (uid,))
     return r[0][0] if r else None
@@ -252,7 +317,7 @@ def main():
         memory.sync(B)
         ok("Bert: alle Zeilen eingebettet", until(lambda: (memory.status(B).get("embedded") or 0) >= len(RB), 60), memory.status(B))
 
-        time.sleep(3)                    # Abgleich des Servers nach dem Binden ist sicher durch
+        ok("Abgleich des Servers nach dem Binden ist durch (mem_vec ruhig)", vec_ruhig(A) and vec_ruhig(B))
         # --- Vektoren setzen ------------------------------------------------------------------------------------------
         COS = {"p1": 0.97, "p2": 0.93, "p3": 0.88, "p4": 0.82, "near": 0.75, "j1": 0.95, "j2": 0.94, "j3": 0.91,
                "bz1": 0.96, "bz2": 0.96, "bz3": 0.96, "bz4": 0.96}
@@ -292,8 +357,7 @@ def main():
                 P("p3a", "p3b"), P("p4a", "p4b")]
         before = snapshot(A, mem_a)
         bsnap = snapshot(B, mem_b)
-        time.sleep(1.0)
-        e0 = fake_count()
+        e0 = zaehler_ruhig()
 
         # --- Kandidaten (Anna) ----------------------------------------------------------------------------------------
         d = kand(A)
@@ -320,10 +384,9 @@ def main():
         d70 = kand(A, doppel_min=0.70, limit=200, details=True)
         js = json.dumps(d70, ensure_ascii=False)
         ok("Filter sensibel: auch als Partner nie, auch nicht mit details und Schwelle 0,70 (kein Titel, keine id)",
-           "GEHEIMMARKE" not in js and all(R["sens"] not in x and R["sens_p"] not in x for x in pairs_of(d70))
-           and str(R["sens"]) not in js, js[:400])
+           "GEHEIMMARKE" not in js and not {R["sens"], R["sens_p"]} & ids_in(d70), js[:400])
         ok("Kontotrennung: Anna sieht nichts von Bert (keine BERTMARKE, keine Bert-id)", "BERTMARKE" not in js
-           and not set(RB.values()) & {i for x in pairs_of(d70) for i in x} and set(i for x in pairs_of(d70) for i in x) <= alle, js[:300])
+           and not set(RB.values()) & ids_in(d70) and ids_in(d70) <= alle, js[:300])
         ok("doppel_min 0,70: Paar mit 0,75 kommt dazu", P("neara", "nearb") in pairs_of(d70) and d70["gesamt"] == 9, pairs_of(d70))
         ok("details: inhalt, schlagworte, wichtigkeit", "inhalt" in d70["paare"][0]["a"] and "schlagworte" in d70["paare"][0]["a"],
            d70["paare"][0]["a"])
@@ -382,6 +445,49 @@ def main():
         ok("Beschreibung nennt update_row, ersetzt und das ausdrueckliche Ja", all("update_row" in tk_[n].desc and "ersetzt" in tk_[n].desc
                                                                                    and "ausdrückliche" in tk_[n].desc for n in ("doppel_kandidaten", "doppel_urteil")))
 
+        # --- frische Pruefung bei warmem Zwischenspeicher (Zeilen-Stempel unveraendert) -------------------------------
+        CA_ = cols_of(A, mem_a)
+        kand(A, details=True); req("GET", "/api/v1/memory/doppel?details=1", bearer=ta)      # beide Zwischenspeicher warm
+        x_id = R["p2a"]
+        props0, upd0 = pg("SELECT props, updated FROM note WHERE id=?", (x_id,))[0]
+        pr = json.loads(props0) if isinstance(props0, str) else dict(props0)
+        pr[CA_["sensibel"]["id"]] = True
+        pr[CA_["inhalt"]["id"]] = "NEUGEHEIM Inhalt nach dem Umschalten"
+        pg("UPDATE note SET props=?, updated=? WHERE id=?", (json.dumps(pr), upd0, x_id))
+        ok("Test-Aufbau: Zeilen-Stempel unveraendert (updated gleich)", pg("SELECT updated FROM note WHERE id=?", (x_id,))[0][0] == upd0)
+
+        def nie(d_, x):
+            return x not in ids_in(d_) and "NEUGEHEIM" not in json.dumps(d_, ensure_ascii=False)
+        st, rr = req("GET", "/api/v1/memory/doppel?details=1", bearer=ta)
+        st2, rr2 = req("GET", "/api/v1/memory/doppel", bearer=ta)
+        st3, r3 = mcp(tm, "tools/call", {"name": "doppel_kandidaten", "arguments": {"details": True}})
+        wk_ = memory.wake(A, tok_obj(A))
+        ok("frisch sensibel (Zwischenspeicher warm): Zeile nie, auch nicht als Partner, mit/ohne details, REST, MCP; wake zaehlt sie nicht",
+           nie(kand(A), x_id) and nie(kand(A, details=True), x_id) and st == 200 and nie(rr, x_id) and st2 == 200 and nie(rr2, x_id)
+           and nie(unframe(r3["result"]["content"][0]["text"]), x_id) and wk_["doppel"]["neu"] == 7 and rr["unbeurteilt"] == 7,
+           (pairs_of(kand(A)), wk_.get("doppel"), rr.get("unbeurteilt")))
+        pg("UPDATE note SET props=?, updated=? WHERE id=?", (props0 if isinstance(props0, str) else json.dumps(props0), upd0, x_id))
+        # X (p3a) in den Papierkorb und gleichzeitig Y (trash) wiederherstellen; X2 (p1b) archivieren und das Archivierte zurueck
+        x3, y3, x4, y4 = R["p3a"], R["trash"], R["p1b"], R["arch"]
+        dy3, ay4 = pg("SELECT deleted_at FROM note WHERE id=?", (y3,))[0][0], pg("SELECT archived FROM note WHERE id=?", (y4,))[0][0]
+        with db.connect() as c, c:
+            c.execute("UPDATE note SET deleted_at=? WHERE id=?", (dy3, x3))
+            c.execute("UPDATE note SET deleted_at=NULL WHERE id=?", (y3,))
+            c.execute("UPDATE note SET archived=? WHERE id=?", (ay4, x4))
+            c.execute("UPDATE note SET archived=NULL WHERE id=?", (y4,))
+        st, rr = req("GET", "/api/v1/memory/doppel?details=1&limit=200", bearer=ta)
+        dd = kand(A, details=True, limit=200)
+        ok("Papierkorb/Archiv bei warmem Zwischenspeicher: X im Papierkorb und X2 archiviert erscheinen nie (REST, Modul, wake)",
+           st == 200 and not {x3, x4} & ids_in(rr) and not {x3, x4} & ids_in(dd) and dd["unbeurteilt"] >= 6
+           and memory.wake(A, tok_obj(A))["doppel"]["neu"] == dd["unbeurteilt"] and P("p3a", "p3b") not in pairs_of(dd),
+           (pairs_of(rr), pairs_of(dd)))
+        with db.connect() as c, c:
+            c.execute("UPDATE note SET deleted_at=NULL WHERE id=?", (x3,))
+            c.execute("UPDATE note SET deleted_at=? WHERE id=?", (dy3, y3))
+            c.execute("UPDATE note SET archived=NULL WHERE id=?", (x4,))
+            c.execute("UPDATE note SET archived=? WHERE id=?", (ay4, y4))
+        ok("danach wieder alle 8 Paare", pairs_of(kand(A)) == WANT, pairs_of(kand(A)))
+
         # --- wake -----------------------------------------------------------------------------------------------------
         st, w = req("GET", "/api/v1/memory/wake", bearer=ta)
         wk = (w or {}).get("wake") or {}
@@ -406,7 +512,7 @@ def main():
            and [x["grund"] for x in r["ignoriert"]] == ["fremd"], (st, r))
         raw = json.loads(kv(A))
         ok("Speicher: Paar normalisiert (a < b), nur drei Eintraege, kein Bert", sorted(raw["p"]) == sorted(
-            f"{min(R[k + 'a'], R[k + 'b'])}-{max(R[k + 'a'], R[k + 'b'])}" for k in ("j1", "j2", "j3")) and str(RB["q1a"]) not in kv(A), raw)
+            f"{min(R[k + 'a'], R[k + 'b'])}-{max(R[k + 'a'], R[k + 'b'])}" for k in ("j1", "j2", "j3")) and not set(RB.values()) & store_ids(A), raw)
         k0 = kv(A)
         st, r = req("POST", "/api/v1/memory/doppel/urteil", {"urteile": [{"a": RB["q2a"], "b": RB["q2b"], "urteil": "ergaenzung"}]}, bearer=ta)
         ok("Urteil nur ueber fremde ids bei vorhandenem Speicher: Speicher byteweise gleich", st == 200 and r["gespeichert"] == 0 and kv(A) == k0, (r, kv(A)))
@@ -488,6 +594,77 @@ def main():
            and w3.get("text") and w3.get("anzahl") == 1, w3)
         memory_doppel.urteil(A, {"fertig": True}, tok_obj(A))      # Speicher wieder heil
 
+        # --- Rohpaar-Grenze: Filter vor der Grenze (Bert) -----------------------------------------------------------------
+        CB_ = cols_of(B, mem_b)
+        epi_o, art_c, dat_c, inh_c = opt_id(CB_["art"], "Episode"), CB_["art"]["id"], CB_["datum"]["id"], CB_["inhalt"]["id"]
+        from datetime import date, timedelta
+        d0 = date(2025, 1, 1)
+        epis = rows_direct(B, mem_b, [(f"Gartentag Nummer {i}", {art_c: epi_o, dat_c: (d0 + timedelta(days=i)).isoformat(), inh_c: "Gleiche Episode"})
+                                      for i in range(201)])
+        gleich = unit(RNG.standard_normal(DIM))
+        for nid in epis:
+            set_vec(nid, gleich)
+        echt = rows_direct(B, mem_b, [("Echtes Paar eins", {inh_c: "echt"}), ("Echtes Paar zwei", {inh_c: "echt auch"})])
+        va, vb = pair_vecs(0.9)
+        set_vec(echt[0], va); set_vec(echt[1], vb)
+        ok("Aufbau: 201 gleiche Episoden verschiedener Tage = 20 100 Rohpaare > Grenze", 201 * 200 // 2 > memory_doppel.TREFFER_MAX)
+        dbx = kand(B, limit=200)
+        wb = memory.wake(B, tok_obj(B))
+        ok("201 Episoden verschiedener Tage verdraengen das echte Paar nicht (gesamt 3, wake neu 3)",
+           tuple(sorted(echt)) in pairs_of(dbx) and dbx["gesamt"] == 3 and dbx["unbeurteilt"] == 3 and not set(epis) & ids_in(dbx)
+           and wb["doppel"]["neu"] == 3, (pairs_of(dbx), dbx["gesamt"], wb.get("doppel")))
+
+        # --- lange Inhalte: MCP-Antwort bleibt gueltiges JSON (Bert) --------------------------------------------------------
+        lang = ('Ein „langer" Absatz mit "Anfuehrungszeichen" und\nZeilenumbruechen. ' * 40)[:1990]
+        langs = rows_direct(B, mem_b, [(f"Langer Eintrag {i:02d} {'xy' * 40}", {inh_c: lang}) for i in range(80)])
+        for i in range(40):
+            u_, w_ = pair_vecs(0.95)
+            set_vec(langs[2 * i], u_); set_vec(langs[2 * i + 1], w_)
+        tmb = token(B, ["mcp", "memory"])
+        st, r = mcp(tmb, "tools/call", {"name": "doppel_kandidaten", "arguments": {"details": True, "limit": 200}})
+        txt = r["result"]["content"][0]["text"]
+        try:
+            dl = unframe(txt)
+        except ValueError:
+            dl = None
+        ok("MCP details mit 40 langen Paaren: gueltiges JSON unter 100 000 Zeichen, Zahlen vollstaendig, abgeschnitten/weitere stimmen",
+           dl is not None and len(txt) < 100_000 and dl["gesamt"] == 43 and dl["unbeurteilt"] == 43 and dl.get("abgeschnitten") is True
+           and 0 < len(dl["paare"]) < 43 and dl["weitere"] == 43 - len(dl["paare"]) and "gekürzt" not in txt,
+           (len(txt), None if dl is None else (dl["gesamt"], len(dl["paare"]), dl.get("weitere"), dl.get("abgeschnitten"))))
+        st, r = req("GET", "/api/v1/memory/doppel?limit=3", bearer=token(B, ["memory"]))
+        ok("ohne Kuerzung: weitere = unbeurteilt - gezeigt, kein abgeschnitten", st == 200 and r["weitere"] == 40 and "abgeschnitten" not in r, r)
+
+        # --- Endgueltige Urteile gehen nie verloren (Bert, Grenze klein) ---------------------------------------------------
+        tb = tok_obj(B)
+        q1, q2 = (RB["q1a"], RB["q1b"]), (RB["q2a"], RB["q2b"])
+        memory_doppel.urteil(B, {"a": q1[0], "b": q1[1], "urteil": "kein_doppel"}, tb)
+        r = memory_doppel.urteil(B, {"a": q1[1], "b": q1[0], "urteil": "spaeter"}, tb)
+        ok("spaeter ueberschreibt kein kein_doppel (ignoriert, grund endgueltig)", r["gespeichert"] == 0
+           and [x["grund"] for x in r["ignoriert"]] == ["endgueltig"] and json.loads(kv(B))["p"][f"{min(q1)}-{max(q1)}"][0] == "kein_doppel", (r, kv(B)))
+        r = memory_doppel.urteil(B, {"a": q1[0], "b": q1[1], "urteil": "ergaenzung"}, tb)
+        ok("endgueltig darf endgueltig aendern (kein_doppel -> ergaenzung)", r["gespeichert"] == 1
+           and json.loads(kv(B))["p"][f"{min(q1)}-{max(q1)}"][0] == "ergaenzung", kv(B))
+        old_max = memory_doppel.URTEILE_MAX
+        memory_doppel.URTEILE_MAX = 3
+        try:
+            tn = time.time()
+            kp = RB["kopie"]
+            memory_doppel.urteil(B, {"a": q2[0], "b": q2[1], "urteil": "spaeter"}, tb, now=tn)
+            memory_doppel.urteil(B, {"a": q1[0], "b": kp, "urteil": "spaeter"}, tb, now=tn + 0.01)
+            r1 = memory_doppel.urteil(B, {"a": q2[0], "b": kp, "urteil": "kein_doppel"}, tb, now=tn + 0.02)
+            p1 = json.loads(kv(B))["p"]
+            r2 = memory_doppel.urteil(B, {"a": q1[1], "b": kp, "urteil": "kein_doppel"}, tb, now=tn + 0.03)
+            p2 = json.loads(kv(B))["p"]
+            r3_ = memory_doppel.urteil(B, {"a": q2[1], "b": kp, "urteil": "ergaenzung"}, tb, now=tn + 0.04)
+            p3 = json.loads(kv(B))["p"]
+            ok("Speicher voll: zuerst weicht das aelteste spaeter, dann das naechste",
+               r1["gespeichert"] == 1 and f"{min(q2)}-{max(q2)}" not in p1 and len(p1) == 3
+               and r2["gespeichert"] == 1 and all(v[0] in ("kein_doppel", "ergaenzung") for v in p2.values()) and len(p2) == 3, (p1, p2))
+            ok("Speicher voll nur mit Endgueltigem: neues Urteil abgelehnt (grund voll), nichts Endgueltiges verdraengt",
+               r3_["gespeichert"] == 0 and [x["grund"] for x in r3_["ignoriert"]] == ["voll"] and p3 == p2, (r3_, p3))
+        finally:
+            memory_doppel.URTEILE_MAX = old_max
+
         # --- Leistung: wake mit/ohne Doppel-Teil (Anna) ------------------------------------------------------------------
         pg("DELETE FROM user_kv WHERE uid=? AND k='memory.doppel'", (A,))
 
@@ -510,7 +687,6 @@ def main():
         set_embed("fake-embed-1024")
         mem_c, st_c = bind(C, "Erinnerungen Cara (Leistung)")
         ok("Cara bindet ihr Gedaechtnis", st_c == 200, st_c)
-        time.sleep(4)                    # Abgleich des Servers nach dem Binden (leere Datenbank) abwarten
         rng = np.random.default_rng(39160)
 
         def fill(n0, n1):
@@ -529,8 +705,9 @@ def main():
                         v = rng.standard_normal(1024)
                     v = unit(v)
                     prev = v
-                    rows.append((nid, C, v.astype("<f4").tobytes(), tn))
-                c.executemany("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, updated) VALUES (?,?,'fake-embed-1024',1024,?,'x',?)", rows)
+                    # text_hash wie der Server (eingebetteter Text = Titel): sein Abgleich nach dem Binden bettet nichts neu ein
+                    rows.append((nid, C, v.astype("<f4").tobytes(), memory.text_hash(f"Erfundene Erinnerung {i:05d}"), tn))
+                c.executemany("INSERT INTO mem_vec (note_id, uid, model, dim, vec, text_hash, updated) VALUES (?,?,'fake-embed-1024',1024,?,?,?)", rows)
         tc = tok_obj(C)
         for n0, n1 in ((0, 700), (700, 3000)):
             fill(n0, n1)

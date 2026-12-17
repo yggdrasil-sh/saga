@@ -1186,6 +1186,7 @@ Bereich `memory` (lesend, recall-Topf 60/min je Token), Rechte wie `recall` (§5
 {"paare": [{"a": {"id": 12, "titel": "…", "kurz": "…", "art": "Lehre" | null, "projekt": "Saga" | null, "datum": "2026-12-10"},
             "b": {…}, "aehnlichkeit": 0.9312}],
  "gesamt": 24, "unbeurteilt": 22, "spaeter_heute": 2, "doppel_min": 0.8, "limit": 40,
+ "weitere": 0, "abgeschnitten"?: true,
  "heute": "2026-12-17", "heute_erledigt": false, "hinweis"?: "no_embeddings"}
 ```
 - Paare mit `a.id < b.id`, ähnlichste zuerst (Gleichstand: kleinere ids). `kurz` = Kurzfassung des Inhalts (160 Zeichen),
@@ -1194,6 +1195,12 @@ Bereich `memory` (lesend, recall-Topf 60/min je Token), Rechte wie `recall` (§5
 - `gesamt` = Paare nach allen Filtern (§17.2), `spaeter_heute` = davon heute mit `spaeter` beurteilt, `unbeurteilt` =
   `gesamt − spaeter_heute` = Länge der vollen Liste; `limit` kürzt nur die Liste. Ungültig (400): `doppel_min` außerhalb
   0,70–0,99, `limit` außerhalb 1–200, `details` kein Wahrheitswert.
+- `weitere` = offene Paare, die nicht in der Liste stehen. Die Antwort bleibt unter 80 000 Zeichen (JSON wie im MCP-Rahmen,
+  der bei 100 000 schneidet): sonst fallen hinten Paare weg und `abgeschnitten: true` steht da – Zahlen und Stand sind immer
+  vollständig, das JSON immer gültig (mit `details` passen etwa 15 Paare mit vollem Inhalt).
+- Jede Ausgabe prüft die Zeilen der Paare **frisch** (nicht aus dem Zwischenspeicher, §17.5): lebend, nicht archiviert,
+  nicht sensibel, kein Schnappschuss, keine Tageszusammenfassung; Titel, Inhalt und Seiteninhalt kommen frisch. Das gilt
+  für die Liste, `details`, die Zahlen und `wake`.
 - Ohne Embedding-Dienst (kein aktuelles Modell): leere Liste mit `hinweis: "no_embeddings"`.
 
 ### 17.2 Was ein Kandidat ist
@@ -1215,7 +1222,8 @@ Antwort `{"gespeichert": 1, "ignoriert": [{"a", "b", "grund": "fremd" | "gleich"
 - Paare werden normalisiert (`a < b`). Gilt nur für Zeilen der **eigenen** gebundenen Datenbank (nicht im Papierkorb):
   fremde ids (anderes Konto, andere Datenbank) landen unter `ignoriert`, `grund: "fremd"`. Ist nichts gültig und kein
   `fertig` dabei, bleibt der Speicher byteweise unverändert.
-- `kein_doppel` und `ergaenzung` kommen **nie** wieder. `spaeter` gilt nur für den Tag des Urteils: an diesem Tag zählt das
+- `kein_doppel` und `ergaenzung` kommen **nie** wieder; Endgültiges gewinnt: `spaeter` überschreibt sie nicht
+  (`ignoriert`, `grund: "endgueltig"`), ein endgültiges Urteil darf ein anderes endgültiges ersetzen. `spaeter` gilt nur für den Tag des Urteils: an diesem Tag zählt das
   Paar nicht als offen (nicht in der Liste, nicht in `wake`), ab dem nächsten Tag ist es wieder ein normaler Kandidat.
 - `fertig: true` setzt die **Tagesmarke** „heute geprüft“. Der Tag richtet sich nach der Zeitzone des Kontos (wie
   `wake`, „Heute“). Danach nennt `wake` bis zum nächsten Tag keine Doppel mehr.
@@ -1232,13 +1240,20 @@ und Bewertung bleiben unverändert.
 - **Ohne Migration** in `user_kv`, Schlüssel `memory.doppel`:
   `{"v": 1, "p": {"<a>-<b>": [urteil, "JJJJ-MM-TT", zeit]}, "erledigt": "JJJJ-MM-TT" | null}`. Kaputtes JSON gilt als leer.
   Beim Schreiben fallen Urteile zu Zeilen weg, die es in der gebundenen Datenbank nicht mehr gibt (Papierkorb, gelöscht,
-  andere Bindung), und abgelaufene `spaeter`; höchstens 5 000 Urteile (darüber fallen die ältesten weg).
+  andere Bindung), und abgelaufene `spaeter`. Höchstens 5 000 Urteile; ist der Speicher voll, weicht zuerst das älteste
+  `spaeter` (das Paar zählt dann heute wieder als offen), gibt es keins, wird das neue Urteil abgelehnt (`ignoriert`,
+  `grund: "voll"`) – ein endgültiges Urteil wird nie verdrängt.
 - Die Vollsicherung (`pg_dump`) enthält `user_kv`; das persönliche Backup nicht (der Speicher hängt an Zeilen-ids, die
   beim Einspielen neu vergeben werden – wie `memory.space`). Die Kontolöschung räumt `user_kv` mit ab.
 - Rechnen: Matrixprodukt der normierten Vektoren in Blöcken zu 512 Zeilen, nur das obere Dreieck – Speicher 512 · n
-  statt n²; höchstens 20 000 rohe Paare (die ähnlichsten). Zwischenspeicher je Konto (16 Konten): Paare nach den festen
-  Filtern, Schlüssel = Modell, Stand von `mem_vec`, Zeilen-Stempel der Datenbank, Stand von `mem_bezug`, Spalten,
-  Zeitzone, Schwelle. Urteile und Tagesmarke gelten bei jedem Aufruf frisch.
-- Messung (Testmaschine, 1024 Dim., erfundene Vektoren): 700 Zeilen kalt ~22 ms, warm ~3 ms; 3 000 Zeilen kalt ~110 ms,
-  warm ~5 ms. `wake` mit Doppel-Teil warm +0,5 ms (48 Zeilen), bei 3 000 Zeilen warm ~7 ms.
+  statt n². Die Paar-Filter (Episoden/Tagesberichte verschiedener Tage, `mem_bezug`) greifen schon beim Sammeln, danach
+  höchstens 20 000 rohe Paare (die ähnlichsten) – viele gefilterte Paare verdrängen also kein echtes. Zwischenspeicher je
+  Konto (16 Konten): Paare nach den festen Filtern, Schlüssel = Modell, Stand von `mem_vec`, Zeilen-Stempel der Datenbank
+  (Anzahl, jüngstes `updated`), Stand von `mem_bezug`, Spalten samt Optionen (Art, Sensibel, Datum, Inhalt, Projekt,
+  Schlagworte), Zuordnung, Zeitzone, Schwelle. Urteile und Tagesmarke gelten bei jedem Aufruf frisch.
+- Grenze des Zwischenspeichers: Schreibvorgänge ohne neues `updated` (z. B. eine Zeile in den Papierkorb und zugleich eine
+  andere zurück) sieht der Zeilen-Stempel nicht. Darum die frische Prüfung jeder Ausgabe (§17.1): schlimmstenfalls fehlt
+  ein Paar bis zum nächsten Stempelwechsel, nie erscheint eine Zeile, die gerade sensibel, gelöscht oder archiviert ist.
+- Messung (Testmaschine, 1024 Dim., erfundene Vektoren): 700 Zeilen kalt ~24 ms, warm ~4 ms; 3 000 Zeilen kalt ~130 ms,
+  warm ~11 ms (mit frischer Prüfung). `wake` mit Doppel-Teil warm +1 ms (48 Zeilen), bei 3 000 Zeilen warm ~12 ms.
 - Die Gedächtnis-Ausgaben beider Werkzeuge gehören zu den Echo-Werkzeugen des Archivs (§15, nicht abgelegt).
