@@ -3272,6 +3272,39 @@
    "bleibt": [
     "Passwort:"
    ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile: Buchstaben mit Doppelpunkt (keine bekannte Beschriftung)",
+   "text": [
+    "Passwort:\n",
+    "Wolken-Farn",
+    ":"
+   ],
+   "weg": [
+    [
+     "Wolken-Farn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 Passwort ist + Beschriftung root password: in der Folgezeile",
+   "text": [
+    "Das Passwort ist\nroot password:\n  ",
+    "Birkenrot7"
+   ],
+   "weg": [
+    [
+     "Birkenrot7"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "root password:"
+   ]
   }
  ],
  "negativ": [

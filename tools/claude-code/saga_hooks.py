@@ -254,7 +254,8 @@ YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?:-[ \t]+)?" + NAME + r"[ \t]*
                          r"((?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$)|(?:[ \t]*\n)+(?=(?P=ind)[ \t]+\S))+)", _I | _re.M)   # 3986: Leerzeilen
 TOML_BLOCK = _re.compile(r"(" + NAME + r"[ \t]*=[ \t]*(?P<q>\"\"\"|'''))([^\x00]{1,4000}?)(?=(?P=q))", _I)
 NAECHSTE_ZEILE = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw|pass)(?:[ \t]*:|[ \t]+(?:ist|lautet|is))[ \t]*\r?\n[ \t]*)"
-                            r"((?![A-Za-z_][A-Za-z0-9_.-]{0,80}=[\"']?\[GEHEIM:[a-z]+\][\"']?(?=[ \t]*\r?$))(?![A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß_-]{1,40}:(?=[ \t]*\r?$))[^\s]{4,200})(?=[ \t]*\r?$)",
+                            r"((?![A-Za-z_][A-Za-z0-9_.-]{0,80}=[\"']?\[GEHEIM:[a-z]+\][\"']?(?=[ \t]*\r?$))(?!(?:[A-Za-z]{1,20}[ _-])?(?:passw(?:or)?d|passwort|kennwort|passphrase|pw|pass|pin|secret|token|key|(?:recovery|backup|"
+                            r"wiederherstellungs?)[ _-]?codes?|(?:totp|otp|2fa|mfa)[ _-]?(?:secret|seed|key)?|setup[ _-]?key):(?=[ \t]*\r?$))[^\s]{4,200})(?=[ \t]*\r?$)",
                              _I | _re.M)
 # Vorpruefung (Laufzeit): eine Regel laeuft nur, wenn eines dieser Woerter (klein) im Text steht - in der Reihenfolge der
 # Listen; None = immer. Die Woerter sind Pflichtteile der jeweiligen Regel.

@@ -1148,9 +1148,16 @@ def _nf_echo(text, kanal, st):
             out.append(text[m.start():zl])
             out.append(fortsetzung(zl, ende))
             continue
-        if st["echo"] and kopf in ("Nutzer", "Antwort", "Ergebnis"):
-            if kopf == "Ergebnis":                # kann das echte Ergebnis eines parallelen 'neu'-Aufrufs sein: abraeumen
-                weg("neu", "alt", "")
+        if st["echo"] and kopf == "Ergebnis":
+            # kann das echte Ergebnis eines parallelen Aufrufs sein: eigener Vermerk (die Zahl der Ergebnisse bleibt, das
+            # macht einen zweiten Lauf gleich), Aufruf abraeumen; das alte Echo laeuft weiter bis zum naechsten Werkzeug
+            inhalt = text[m.end():ende]
+            if inhalt.rstrip("\n") != ECHO_TEXT:
+                n += 1
+            out.append(m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else ""))
+            weg("neu", "alt", "")
+            continue
+        if st["echo"] and kopf in ("Nutzer", "Antwort"):
             continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg
         seg = text[m.start():ende]
         if kopf.startswith("Werkzeug"):
@@ -1160,12 +1167,7 @@ def _nf_echo(text, kanal, st):
             inhalt = text[m.end():ende]
             st["echo"] = False
             if inhalt.rstrip("\n") == ECHO_TEXT:
-                if "alt" in st["offen"]:
-                    weg("alt")
-                elif "neu" in st["offen"]:           # ein gespeicherter Vermerk deckt alle offenen 'neu'-Aufrufe der Gruppe
-                    st["offen"] = [x for x in st["offen"] if x != "neu"]   # (beim ersten Lauf zusammengefasst) - idempotent
-                else:
-                    weg("")
+                weg("alt", "neu", "")
             elif "neu" in st["offen"]:
                 seg = m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else "")
                 n += 1
