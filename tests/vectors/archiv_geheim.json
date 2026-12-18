@@ -3567,6 +3567,97 @@
     "curl -H 'Cookie: ",
     "' https://e.invalid"
    ]
+  },
+  {
+   "name": "3986 YAML-Listeneintrag eingerueckt (erste Zeile ohne Einzug), Geschwister bleiben (Codex 25)",
+   "text": [
+    "- secret: | # Zugang\n        ",
+    "Farn8Kiesel",
+    "\n\n      name: dienst\n      port: 8080"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "      name: dienst\n      port: 8080"
+   ]
+  },
+  {
+   "name": "3986 curl -u mit E-Mail in JSON: Folgefelder bleiben (Codex 25)",
+   "text": [
+    "{\"command\":\"curl https://e.invalid -u eva@example.invalid:",
+    "Wald7Farn",
+    "\",\"status\":200,\"ok\":true}"
+   ],
+   "weg": [
+    [
+     "Wald7Farn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "\",\"status\":200,\"ok\":true}"
+   ]
+  },
+  {
+   "name": "3986 curl -u in Anfuehrungszeichen mit Hochkomma im Passwort (Codex 25 B2)",
+   "text": [
+    "curl -u \"eva@example.invalid:",
+    "Schnee'Farn37",
+    "\" https://e.invalid"
+   ],
+   "weg": [
+    [
+     "Schnee"
+    ],
+    [
+     "Farn37"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "\" https://e.invalid"
+   ]
+  },
+  {
+   "name": "3986 curl -u mit Passwort in Anfuehrungszeichen",
+   "text": [
+    "curl -u bob:\"",
+    "Farn8 Kiesel",
+    "\" https://e.invalid"
+   ],
+   "weg": [
+    [
+     "Farn8"
+    ],
+    [
+     "Kiesel"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    " https://e.invalid"
+   ]
+  },
+  {
+   "name": "3986 Cookie mit Base64-Padding und Folgebefehl (Codex 25)",
+   "text": [
+    "curl -H \"Cookie: sid=",
+    "RmFybjhLaWVzZWw=",
+    "\" https://e.invalid && echo \"\""
+   ],
+   "weg": [
+    [
+     "RmFybjhLaWVzZWw"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "\" https://e.invalid && echo \"\""
+   ]
   }
  ],
  "negativ": [
