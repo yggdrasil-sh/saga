@@ -1358,6 +1358,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis-Archiv: Geheimnisfilter nachgeschärft (3986, Bestandsprüfung mit Codex).** Ausgaben von `archiv_lesen`/
+  `archiv_sitzungen` (und im Chat-Import `read_conversation`) werden nie erneut abgelegt – sonst kam Inhalt einer sensiblen
+  Sitzung über eine normale Sitzung zurück. Der Prompt-Hook (Version 4) schickt Eingaben nur noch geschwärzt, und der Server
+  schwärzt jede recall-Frage, bevor sie eingebettet, zwischengespeichert oder als Stichwort in die Schatten-Spur geht.
+  Neue Muster: Authorization in JSON, Cookie-Zeilen, `curl -u` mit E-Mail, DSN ohne Schema, `TOKEN=<Ziffern>`, TOTP-Seeds,
+  Wiederherstellungscodes, Passwort in der Folgezeile, YAML-Block mit Kommentar, weiches Trennzeichen.
 - **Gedächtnis: Schattenmodus lernt „gemeinsam“-Kanten durch bloßes Auftauchen nur aus verschiedenen Fragen (3984).**
   Eine solche Kante entsteht erst, wenn ein Paar in Spuren aus mindestens drei verschiedenen Fragen auftaucht; dieselbe,
   wiederholte Frage zählt einmal. Kanten aus gemeldeter Nutzung (`recall_used`) bleiben unverändert.

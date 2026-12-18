@@ -2632,6 +2632,177 @@
    "bleibt": [
     "sshpass -e ssh host"
    ]
+  },
+  {
+   "name": "3986 JSON Authorization Basic",
+   "text": [
+    "{\"Authorization\":\"Basic ",
+    "ZmlrOnJvdDc",
+    "=\"}"
+   ],
+   "weg": [
+    [
+     "ZmlrOnJvdDc"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "{\"Authorization\":\""
+   ]
+  },
+  {
+   "name": "3986 Set-Cookie mit Anfuehrungszeichen",
+   "text": [
+    "Set-Cookie: sid=\"",
+    "Birkenrot7",
+    "\"; Path=/"
+   ],
+   "weg": [
+    [
+     "Birkenrot7"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "Set-Cookie: "
+   ]
+  },
+  {
+   "name": "3986 curl -u mit E-Mail als Benutzer",
+   "text": [
+    "curl -u eva@example.invalid:",
+    "Moos7xyz",
+    " https://x.invalid/api"
+   ],
+   "weg": [
+    [
+     "Moos7xyz"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "curl -u eva@example.invalid:",
+    "https://x.invalid/api"
+   ]
+  },
+  {
+   "name": "3986 Go-MySQL-DSN ohne Schema",
+   "text": [
+    "anna:",
+    "Moos7xyz",
+    "@tcp(db:3306)/lager"
+   ],
+   "weg": [
+    [
+     "Moos7xyz"
+    ]
+   ],
+   "art": "url",
+   "bleibt": [
+    "anna:",
+    "@tcp(db:3306)/lager"
+   ]
+  },
+  {
+   "name": "3986 TOKEN mit Ziffern",
+   "text": [
+    "TOKEN=",
+    "482916"
+   ],
+   "weg": [
+    [
+     "482916"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOKEN="
+   ]
+  },
+  {
+   "name": "3986 TOTP-Seed",
+   "text": [
+    "TOTP-Seed: ",
+    "ABCDEFGH234567XY"
+   ],
+   "weg": [
+    [
+     "ABCDEFGH234567XY"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Seed:"
+   ]
+  },
+  {
+   "name": "3986 Wiederherstellungscodes als Zifferngruppen",
+   "text": [
+    "Recovery codes:\n",
+    "8241 6290",
+    "\n",
+    "1734 5520",
+    "\n"
+   ],
+   "weg": [
+    [
+     "8241 6290"
+    ],
+    [
+     "1734 5520"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Recovery codes:"
+   ]
+  },
+  {
+   "name": "3986 Passwort ist + Wert in der naechsten Zeile",
+   "text": [
+    "Das Passwort ist\n",
+    "Birkenrot7!"
+   ],
+   "weg": [
+    [
+     "Birkenrot7"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Das Passwort ist"
+   ]
+  },
+  {
+   "name": "3986 YAML-Block mit Kommentar",
+   "text": [
+    "secret: | # Zugang\n  ",
+    "Birkenrot7",
+    "\n"
+   ],
+   "weg": [
+    [
+     "Birkenrot7"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "secret: | # Zugang"
+   ]
+  },
+  {
+   "name": "3986 weiches Trennzeichen im Schluesselnamen",
+   "text": [
+    "pass­word=",
+    "Birkenrot7"
+   ],
+   "weg": [
+    [
+     "Birkenrot7"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": []
   }
  ],
  "negativ": [
@@ -2899,6 +3070,41 @@
   {
    "name": "sudo -S mit Variable",
    "text": "echo $PW | sudo -S id",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 max_tokens bleibt",
+   "text": "max_tokens=4096",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 tokens-Zaehler bleibt",
+   "text": "input_tokens: 1234",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 KeyboardInterrupt neben UUID bleibt",
+   "text": "KeyboardInterrupt 3f2a1c4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Passwort ist + falsch in der naechsten Zeile",
+   "text": "Das Passwort ist\nfalsch",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Recovery-Hinweis ohne Ziffern",
+   "text": "Recovery codes:\nBitte sicher aufbewahren\n",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 authority bleibt",
+   "text": "authority: example.invalid",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Authorization Bearer behaelt das Schema-Wort",
+   "text": "Authorization: Bearer [GEHEIM:header]",
    "unveraendert": true
   }
  ]
