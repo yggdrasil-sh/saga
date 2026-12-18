@@ -3513,6 +3513,60 @@
    "bleibt": [
     "\" https://example.invalid/"
    ]
+  },
+  {
+   "name": "3986 YAML-Listeneintrag: nur der Block, Geschwister nach Leerzeile bleiben (Codex 24)",
+   "text": [
+    "- secret: |\n    ",
+    "Farn8Kiesel",
+    "\n\n  name: dienst\n  port: 8080\n- name: naechster\n"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "- secret: |",
+    "  name: dienst\n  port: 8080\n- name: naechster"
+   ]
+  },
+  {
+   "name": "3986 curl -u mit E-Mail und / im Passwort (Codex 24 B1)",
+   "text": [
+    "curl -u eva@example.invalid:",
+    "aB47/cD82Farn",
+    " https://e.invalid"
+   ],
+   "weg": [
+    [
+     "aB47/cD82Farn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "curl -u eva@example.invalid:",
+    " https://e.invalid"
+   ]
+  },
+  {
+   "name": "3986 Cookie-Wert in Anfuehrungszeichen vor Shell-Hochkomma (Codex 24 B2)",
+   "text": [
+    "curl -H 'Cookie: sid=\"",
+    "Farn8Kiesel",
+    "\"' https://e.invalid"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "curl -H 'Cookie: ",
+    "' https://e.invalid"
+   ]
   }
  ],
  "negativ": [
@@ -3883,13 +3937,23 @@
    "unveraendert": true
   },
   {
-   "name": "3986 git push -u mit scp-Adresse bleibt (Codex 23 B1)",
+   "name": "3986 requires-authorization ist kein Schluessel (Codex 23 B2)",
+   "text": "{\"requires-authorization\":\"admin\"}",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 git push -u mit scp-Adresse bleibt (Codex 23/24 B1)",
    "text": "git push -u git@example.invalid:team/repo.git main",
    "unveraendert": true
   },
   {
-   "name": "3986 requires-authorization ist kein Schluessel (Codex 23 B2)",
-   "text": "{\"requires-authorization\":\"admin\"}",
+   "name": "3986 git push -u mit scp-Adresse ohne Pfad bleibt (Codex 24 B1)",
+   "text": "git push -u git@example.invalid:repo.git main",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 YAML-Listeneintrag: Geschwister nach Leerzeile bleiben (Codex 24), Bestand v3",
+   "text": "- secret: |\n    [GEHEIM:wert]\n\n  name: dienst\n  port: 8080\n- name: naechster\n",
    "unveraendert": true
   }
  ]

@@ -61,7 +61,7 @@ _ARG_EQ = r"(?:" + _ARG_Q + r"|[^\s\"']\S*)"
 # dessen Gegenstueck (bedingte Gruppe uq)
 def _benutzer(option, trenner):
     return (option + r"(?![\"']?\d{1,10}" + trenner + r"\d{1,10}[\"']?(?:\s|$))"     # docker -u 1000:1000 (uid:gid)
-            r"(?![\"']?[\w.-]{1,100}@[\w.-]{1,200}" + trenner + r"[\w.~-]*/)"   # 3986: git push -u git@host:team/repo.git
+            r"(?![\"']?[\w.-]{1,100}@[\w.-]{1,200}" + trenner + r"[\w./~-]*\.git(?:\s|$))"   # 3986: git push -u git@host:team/repo.git
             r"(?P<uq>[\"'])?[^\s" + trenner + r"\"']{1,200}" + trenner +      # 3986: Benutzer darf @ enthalten
             r"(?P<v>(?(uq)[^\"'\n]{1,400}|" + _ARG_EQ + r"))")
 
@@ -86,8 +86,8 @@ KOEPFE = (
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
     # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Zeilenende), zusaetzlich an \\\", \" und \n (maskierte
     # Shell-/JSON-Grenzen; \t, \u0026, "\ " und die Zeilenfortsetzung \<Umbruch> bzw. \\\n bleiben Teil des Werts); dazu ein direkt nach "=" stehender, geschlossener Wert in
-    # Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON - danach ; , Ende); nie eine Marke mit Leerraum danach
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\\n|\\\\\\n|\\\\(?!\\\")|\\(?![\\\"n])|(?<==)\\?\"[^\"\n\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|\s*[,}\]]))+)", _I | _re.M)),
+    # Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON - danach ; , ' Ende); nie eine Marke mit Leerraum danach
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\\n|\\\\\\n|\\\\(?!\\\")|\\(?![\\\"n])|(?<==)\\?\"[^\"\n\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|'|\s*[,}\]]))+)", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -210,8 +210,11 @@ FAMILIE = _re.compile(r"(?P<k>" + _START + r"(?:export\s+|\$env:)?" + _FAM_NAME 
                       r"|(?P<oq>[\"'])(?![ \t])(?=(?P<of>[^\"'\n]+))(?P=of)(?=\n|$))", _I | _re.M)
 # Mehrzeilige Werte: YAML-Block (password: | bzw. >, die eingerueckten Folgezeilen), TOML """...""", "Passwort:" mit dem
 # Wert allein in der naechsten Zeile
-YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?:-[ \t]+)?" + NAME + r"[ \t]*:[ \t]*[|>][+-]?\d?[ \t]*(?:#[^\n]*)?\n)"
-                         r"((?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$)|(?:[ \t]*\n)+(?=(?P=ind)[ \t]+\S))+)", _I | _re.M)   # 3986: Leerzeilen
+# 3986: Kommentar hinter |, Leerzeilen im Block; als Listeneintrag ("- key: |") zaehlt die Spalte des Schluessels - Folgezeilen
+# muessen tiefer stehen als er (sonst nahm der Block die Geschwister-Schluessel name:/port: mit)
+YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?P<li>-(?P<lisp>[ \t]+))?" + NAME + r"[ \t]*:[ \t]*[|>][+-]?\d?[ \t]*(?:#[^\n]*)?\n)"
+                         r"((?:(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S[^\n]*(?:\n|$)|(?:[ \t]*\n)+(?=(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S))+)",
+                         _I | _re.M)
 TOML_BLOCK = _re.compile(r"(" + NAME + r"[ \t]*=[ \t]*(?P<q>\"\"\"|'''))([^\x00]{1,4000}?)(?=(?P=q))", _I)
 NAECHSTE_ZEILE = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw|pass)[ \t]*:[ \t]*\n[ \t]*)([^\s]{4,200})[ \t]*$",
                              _I | _re.M)                # 3986: wie main (Erweiterungen "ist"/CRLF -> Folgeticket)
@@ -621,7 +624,8 @@ def _schwaerzen(text, bekannte):
             if _nur_marken(v) or _ist_platzhalter(v.strip()) or v.strip().casefold() in _KEIN_WERT:
                 return m.group(0)
             n[0] += 1
-            return (m.group(1) + (m.group("ind") + "  " if einzug else "") + _marke("wert")
+            tief = "  " + (" " + m.group("lisp") if einzug and m.group("li") else "")    # 3986: unter dem Listen-Schluessel
+            return (m.group(1) + (m.group("ind") + tief if einzug else "") + _marke("wert")
                     + ("\n" if m.group(0).endswith("\n") else ""))
         return f
     if tor(("|", ">")):
