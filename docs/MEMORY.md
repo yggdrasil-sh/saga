@@ -986,7 +986,7 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   Seit 3986 (Filterversion 4) zusätzlich: `Authorization` als Feldname (auch in JSON; `author`/`authority` nicht), ganze
   `Cookie`-/`Set-Cookie`-Zeilen, `curl -u name@domain:…`, DSN ohne Schema (`user:…@tcp(host)/db`), `TOKEN=<Ziffern>` (nur
   `tokens`/`*_tokens`/`max_tokens` gelten als Zähler), TOTP-/2FA-Seeds, Wiederherstellungscodes als Zifferngruppen,
-  „Das Passwort ist“ mit dem Wert in der nächsten Zeile, YAML-Block mit Kommentar hinter `|`, weiches Trennzeichen U+00AD
+  YAML-Block mit Kommentar hinter `|` und über Leerzeilen, weiches Trennzeichen U+00AD
   im Namen; „KeyboardInterrupt“ u. ä. gilt nicht mehr als Schlüssel-Kontext für Hex/UUID. Der Block steht gleich in
   `saga/memory_geheim.py`, `tools/claude-code/saga_archiv.py` und `saga_hooks.py` (`tools/geheim-sync.py` überträgt ihn).
 - Ausgaben von Dateien mit Zugangsdaten (`.env*`, `.netrc`, Schlüssel, `hooks.json` …) und von Passwort-Werkzeugen

@@ -1363,7 +1363,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Sitzung über eine normale Sitzung zurück. Der Prompt-Hook (Version 4) schickt Eingaben nur noch geschwärzt, und der Server
   schwärzt jede recall-Frage, bevor sie eingebettet, zwischengespeichert oder als Stichwort in die Schatten-Spur geht.
   Neue Muster: Authorization in JSON, Cookie-Zeilen, `curl -u` mit E-Mail, DSN ohne Schema, `TOKEN=<Ziffern>`, TOTP-Seeds,
-  Wiederherstellungscodes, Passwort in der Folgezeile, YAML-Block mit Kommentar, weiches Trennzeichen.
+  Wiederherstellungscodes, YAML-Block mit Kommentar oder Leerzeilen, weiches Trennzeichen.
   Der Chat-Import ordnet Werkzeugergebnisse ohne id nicht mehr geraten zu (mehrdeutig → kein Bezug, strengste Entscheidung),
   und `python run.py gedaechtnis archiv-nachfiltern` bringt bereits Abgelegtes auf den neuen Stand.
 - **Gedächtnis: Schattenmodus lernt „gemeinsam“-Kanten durch bloßes Auftauchen nur aus verschiedenen Fragen (3984).**

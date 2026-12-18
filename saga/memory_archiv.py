@@ -1148,6 +1148,8 @@ def _nf_echo(text, kanal, st):
             out.append(text[m.start():zl])
             out.append(fortsetzung(zl, ende))
             continue
+        if kopf == "Ergebnis":
+            st["erg"] = True
         if st["echo"] and kopf == "Ergebnis":
             # kann das echte Ergebnis eines parallelen Aufrufs sein: eigener Vermerk (die Zahl der Ergebnisse bleibt, das
             # macht einen zweiten Lauf gleich), Aufruf abraeumen; das alte Echo laeuft weiter bis zum naechsten Werkzeug
@@ -1162,6 +1164,8 @@ def _nf_echo(text, kanal, st):
         seg = text[m.start():ende]
         if kopf.startswith("Werkzeug"):
             st["echo"] = False
+            if st.get("erg"):                    # neue Werkzeugrunde: Aufrufe der vorigen ohne Ergebnis (leere Ausgaben laesst
+                st["offen"], st["erg"] = [], False   # der Client weg) verfallen - sonst ersetzten sie spaetere Ergebnisse
             st["offen"].append(_nf_art(kopf[len("Werkzeug"):].strip(), kanal))
         elif kopf == "Ergebnis":
             inhalt = text[m.end():ende]
@@ -1213,7 +1217,7 @@ def nachfiltern(uid, trocken=False, log=print):
                              "WHERE id = ANY(?) ORDER BY paar_hash, teil", (ids[i:i + 200],)).fetchall()
             for rid, kanal, ph, teil, text, gs, th, sid in rows:
                 if ph != letzter:
-                    letzter, st = ph, {"offen": [], "echo": False}
+                    letzter, st = ph, {"offen": [], "echo": False, "erg": False}
                 out["stuecke"] += 1
                 t1, ne = _nf_echo(text, kanal, st)
                 t2, ng = _nf_schwaerzen(t1, bekannte)

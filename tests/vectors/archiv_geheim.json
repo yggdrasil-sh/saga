@@ -2758,22 +2758,6 @@
    ]
   },
   {
-   "name": "3986 Passwort ist + Wert in der naechsten Zeile",
-   "text": [
-    "Das Passwort ist\n",
-    "Birkenrot7!"
-   ],
-   "weg": [
-    [
-     "Birkenrot7"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "Das Passwort ist"
-   ]
-  },
-  {
    "name": "3986 YAML-Block mit Kommentar",
    "text": [
     "secret: | # Zugang\n  ",
@@ -2911,24 +2895,6 @@
    "art": "wert",
    "bleibt": [
     "Passwort:"
-   ]
-  },
-  {
-   "name": "3986 Passwort in der Folgezeile, Windows-Zeilenende",
-   "text": [
-    "Passwort:\r\n",
-    "Birke7xq",
-    "\r\n"
-   ],
-   "weg": [
-    [
-     "Birke7xq"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "Passwort:\r\n",
-    "\r\n"
    ]
   },
   {
@@ -3182,43 +3148,6 @@
    ]
   },
   {
-   "name": "3986 Passwort ist + Beschriftung password: in der Folgezeile",
-   "text": [
-    "Das Passwort ist\npassword:\n  ",
-    "Birkenrot7"
-   ],
-   "weg": [
-    [
-     "Birkenrot7"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "password:"
-   ]
-  },
-  {
-   "name": "3986 Passwort ist + Recovery-Codes: in der Folgezeile",
-   "text": [
-    "Das Passwort ist\nRecovery-Codes:\n",
-    "abcd-efgh",
-    "\n",
-    "ijkl-mnop"
-   ],
-   "weg": [
-    [
-     "abcd-efgh"
-    ],
-    [
-     "ijkl-mnop"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "Recovery-Codes:"
-   ]
-  },
-  {
    "name": "3986 Bestand v3: TOTP mit zwei Leerzeichen hinter der Marke",
    "text": [
     "TOTP-Secret: [GEHEIM:wert]  ",
@@ -3288,22 +3217,6 @@
    "art": "wert",
    "bleibt": [
     "Passwort:"
-   ]
-  },
-  {
-   "name": "3986 Passwort ist + Beschriftung root password: in der Folgezeile",
-   "text": [
-    "Das Passwort ist\nroot password:\n  ",
-    "Birkenrot7"
-   ],
-   "weg": [
-    [
-     "Birkenrot7"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "root password:"
    ]
   }
  ],

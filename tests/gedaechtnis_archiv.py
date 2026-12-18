@@ -745,6 +745,8 @@ def p_nachfiltern():
                 "Ergebnis: NF-ZN2\nWerkzeug Bash: pwd\nErgebnis: NF-PWD3-BLEIBT\nAntwort: NF-SCHLUSS3-BLEIBT")
     gemischt = ("Nutzer: m\nWerkzeug mcp__saga__archiv_lesen: {}\nWerkzeug mcp__saga__recall: {}\nErgebnis: NF-GEM-ZITAT\nErgebnis: "
                 + MA.ECHO_TEXT + "\nWerkzeug Bash: pwd\nErgebnis: NF-ARBEIT-BLEIBT\nAntwort: NF-FERTIG-BLEIBT")
+    leer = ("Nutzer: l\nWerkzeug Bash: true\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: NF-LEER-ZITAT\n"
+            "Werkzeug Bash: pwd\nErgebnis: NF-PWD4-BLEIBT\nAntwort: NF-SCHLUSS4-BLEIBT")      # leere Ausgabe von true fehlt
     yaml_ = "Nutzer: secret: | # Zugang\n  NF-YAML-Birkenrot7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     try:
@@ -757,7 +759,8 @@ def p_nachfiltern():
                                          ("nf-d", 0, parallel, "claude-code"), ("nf-e", 0, yaml_, "claude-code"),
                                          ("nf-f", 0, zitat0, "chat"), ("nf-f", 1, zitat1, "chat"), ("nf-g", 0, zitat2, "chat"),
                                          ("nf-h", 0, richtig, "claude-code"), ("nf-i", 0, richtig2, "claude-code"),
-                                         ("nf-j", 0, zwei_neu, "claude-code"), ("nf-k", 0, gemischt, "claude-code")):
+                                         ("nf-j", 0, zwei_neu, "claude-code"), ("nf-k", 0, gemischt, "claude-code"),
+                                         ("nf-l", 0, leer, "claude-code")):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, kanal, 0, teil, NOW, ph, txt, "x", NOW))
 
@@ -766,9 +769,9 @@ def p_nachfiltern():
                       "ORDER BY paar_hash, teil", (U,))
         s0 = stand()
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
-        ok("3986 nachfiltern trocken: zaehlt 10 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 10 and stand() == s0, tr)
+        ok("3986 nachfiltern trocken: zaehlt 11 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 11 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0, i0, j0, k0) = stand()
+        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0, i0, j0, k0, l0) = stand()
         ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
            and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" not in a1[2], (a0[2], a1[2]))
@@ -783,7 +786,8 @@ def p_nachfiltern():
            and "NF-Z2" not in g0[2] and "NF-Privater" not in g0[2] and "NF-LS-BLEIBT" in g0[2]
            and h0[2] == s0[9][2] and i0[2] == s0[10][2]
            and "NF-ZN" not in j0[2] and "NF-PWD3-BLEIBT" in j0[2] and "NF-SCHLUSS3-BLEIBT" in j0[2]
-           and "NF-GEM-ZITAT" not in k0[2] and "NF-ARBEIT-BLEIBT" in k0[2] and "NF-FERTIG-BLEIBT" in k0[2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, i0, o))
+           and "NF-GEM-ZITAT" not in k0[2] and "NF-ARBEIT-BLEIBT" in k0[2] and "NF-FERTIG-BLEIBT" in k0[2]
+           and "NF-LEER-ZITAT" not in l0[2] and "NF-PWD4-BLEIBT" in l0[2] and "NF-SCHLUSS4-BLEIBT" in l0[2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, i0, o))
         o2 = MA.nachfiltern(U, log=lambda *_: None)
         ok("3986 nachfiltern zweimal: nichts mehr geaendert (idempotent)", o2["geaendert"] == 0, o2)
     finally:
