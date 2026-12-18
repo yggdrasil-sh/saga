@@ -357,15 +357,17 @@ def part_on():
     tid = d["id"]
     pg("DELETE FROM mem_link WHERE uid=? AND (a=? OR b=?)", (U, tid, tid))
     pg("DELETE FROM mem_vec WHERE uid=? AND note_id=?", (U, tid))
+    with memory._cv:
+        memory._pending.pop(U, None)
     rf = memory.recall(U, "tomaten sorten garten", count=False)
-    for _ in range(80):
-        if sorted(k for k in links(U) if tid in k) == sorted(new):
-            break
-        time.sleep(0.1)
+    with memory._cv:                         # im Testprozess laeuft kein Hintergrund-Abgleich: geplanten Auftrag selbst ausfuehren
+        job = memory._pending.pop(U, None)
+    if job:
+        memory._work_one(U, job)
     back = [k for k in links(U) if tid in k]
     vec = pg("SELECT count(*) FROM mem_vec WHERE uid=? AND note_id=?", (U, tid))[0][0]
-    ok("3984 count=False holt fehlenden Vektor nach und verknuepft ihn („aehnlich“ wie vorher)",
-       vec == 1 and sorted(back) == sorted(new), (rf.get("hinweis"), vec, back, new))
+    ok("3984 count=False holt fehlenden Vektor nach, plant die Verknuepfung ein und sie entsteht („aehnlich“ wie vorher)",
+       vec == 1 and job and tid in (job.get("links") or ()) and sorted(back) == sorted(new), (rf.get("hinweis"), vec, job, back, new))
     st, d = memory.remember(U, {"titel": "Y2", "inhalt": "tomaten garten beet sonne geheim", "sensibel": True}, tok_obj(U))
     ok("remember sensibel: keine Links", not [k for k in links(U) if d["id"] in k] and d["id"] in excl(U)[1], d)
 
