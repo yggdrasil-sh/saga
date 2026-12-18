@@ -1187,9 +1187,7 @@ def _part_zaehlen():
         rows = pg("SELECT note_id, ein_ew, gen_ew, hook_ew, hits FROM mem_vec WHERE uid=? ORDER BY note_id", (A,))
         kvs = pg("SELECT k, v FROM user_kv WHERE uid=? AND k IN (?, ?) ORDER BY k", (A, EW, EB))
         spur = pg("SELECT count(*) FROM mem_trace WHERE uid=?", (A,))[0][0]
-        with memory._ring_lock:
-            ring = [(e[0], sorted(e[2])) for e in memory._ring.get(A, ())]
-        return rows, kvs, spur, ring
+        return rows, kvs, spur                   # Ring liegt im Server: geprueft ueber recall_used
     pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
     pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, EW, EB))
     with memory._ring_lock:
@@ -1208,9 +1206,11 @@ def _part_zaehlen():
     ok("zaehlen: false gewinnt gegen Einblendung (Feld und Hook-User-Agent): auch hook_ew/einblendungen_ew bleiben",
        st == 200 and [x["id"] for x in dh["treffer"]] == ids and stand() == s0, (st, stand()))
     st, dt = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": True}, bearer=tok)
-    ok("zaehlen: true wie ohne Feld: gleiche Treffer und Felder, ein_ew 1 je gezeigter Zeile, Ring gefuellt",
+    st2, du2 = req("POST", "/api/v1/memory/recall_used", {"ids": ids[:1]}, bearer=tok)
+    ok("zaehlen: true wie ohne Feld: gleiche Treffer und Felder, ein_ew 1 je gezeigter Zeile, Ring gefuellt (recall_used zaehlt 1)",
        st == 200 and [x["id"] for x in dt["treffer"]] == ids and set(dt) == set(d)
-       and all(r[1] > 0.99 for r in stand()[0] if r[0] in ids) and stand()[3], (st, stand()))
+       and all(r[1] > 0.99 for r in stand()[0] if r[0] in ids) and st2 == 200 and du2.get("gezaehlt") == 1
+       and stand()[2] == s0[2] + 1, (st, du2, s0[2], stand()))      # Spur + 1: Schatten ist fuer A an, die Spur-Pruefung greift
     s1 = stand()
     bad = []
     for v in ("nein", "false", 0, 1.0, [], {}):
