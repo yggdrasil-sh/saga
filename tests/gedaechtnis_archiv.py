@@ -795,14 +795,17 @@ def p_filterwechsel():
         ok("3986 gleiche Sitzung, Paar unter altem paar_hash: uebernommen (neuer Hash), nicht doppelt abgelegt",
            d1["neu"] == 1 and d2["neu"] == 0 and rows == [(ph1,)], (d1, d2, rows))
         # Codex 31 A1: markierte Sitzung unter altem Filterstand, unmarkierte Fortsetzung mit kopiertem Verlauf -> nicht doppelt
-        pg("UPDATE mem_archiv SET paar_hash='alter-filterstand-2' WHERE uid=?", (U,))
+        pg("UPDATE mem_archiv SET paar_hash='alter-filterstand-2', text=replace(text, '[GEHEIM:wert]', '4829') WHERE uid=?", (U,))   # v3 kannte TOKEN=<Ziffern> nicht
         pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE WHERE uid=? AND sitzung='fw-1'", (U,))
         df = MA.ablegen(U, b("fw-fort", "Setz TOKEN=4829 bitte"), now=NOW)
         nf = pg("SELECT count(*) FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id WHERE s.uid=? AND x.sitzung='fw-fort'", (U,))
         ok("3986 Fortsetzung einer Sitzung nach Filterwechsel: kopiertes Paar (gleicher Zeitpunkt) gilt als doppelt, nichts neu",
            df["doppelt"] == 1 and df["neu"] == 0 and nf == [(0,)], (df, nf))
         pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=FALSE WHERE uid=? AND sitzung='fw-1'", (U,))
-        pg("UPDATE mem_archiv SET paar_hash=? WHERE uid=?", (ph1, U))
+        pg("UPDATE mem_archiv SET paar_hash=?, text=replace(text, '4829', '[GEHEIM:wert]') WHERE uid=?", (ph1, U))
+        dn = MA.ablegen(U, b("fw-anders", "Ganz anderer Text zur selben Zeit"), now=NOW)
+        ok("3986 ... anderer Inhalt zur selben Zeit in anderer Sitzung bleibt ein eigenes Paar", dn["neu"] == 1 and dn["doppelt"] == 0, dn)
+        pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-anders'", (U,))
         # zwei verschiedene Paare derselben Sitzung mit gleichem Zeitpunkt (mehrere Textbloecke einer Nachricht): nie zusammengelegt
         zwei = {"kanal": "claude-code", "sitzung": "fw-z", "client": "saga-archiv/1", "paare": [
             {"nr": 0, "zeit": T0 + 9.5, "bloecke": [{"art": "nutzer", "text": "Erster Block ZWILLING-A"}]},

@@ -427,11 +427,14 @@ def ablegen(uid, b, tok=None, now=None):
                     c.execute("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND paar_hash=?", (ph, uid, g[0]))
                 if gl:
                     alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
-            if not alt and c.execute("SELECT 1 FROM mem_archiv WHERE uid=? AND kanal=? AND sitzung_id<>? AND teil=0 AND zeit BETWEEN ? "
-                                     "AND ? LIMIT 1", (uid, kanal, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchone():
+            if not alt and texte and any(
+                    _nf_schwaerzen(r[0], bekannte)[0] == texte[0]
+                    for r in c.execute("SELECT text FROM mem_archiv WHERE uid=? AND kanal=? AND sitzung_id<>? AND teil=0 AND zeit "
+                                       "BETWEEN ? AND ? LIMIT 20", (uid, kanal, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()):
                 # 3986: kopierter Verlauf einer fortgesetzten Sitzung, abgelegt unter einem frueheren Filterstand (anderer
-                # paar_hash): gleicher Kanal und Zeitpunkt in einer anderen Sitzung gilt als dasselbe Paar - sonst kaeme z. B. der
-                # Inhalt einer markierten Sitzung ueber die unmarkierte Fortsetzung wieder in recall auto
+                # paar_hash): gleicher Kanal und Zeitpunkt in einer anderen Sitzung, und der alte erste Teil ergibt mit dem
+                # aktuellen Filter genau den neuen - dasselbe Paar. Sonst kaeme z. B. der Inhalt einer markierten Sitzung ueber
+                # die unmarkierte Fortsetzung wieder in recall auto
                 out["doppelt"] += 1
                 continue
             if any(r[1] != sitz for r in alt):
