@@ -1023,10 +1023,12 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   (Abschnitt 15.7), alle nur Bereich `memory`, nie für die Kollegin.
 
 - **Bestand nachfiltern (3986):** `python run.py gedaechtnis archiv-nachfiltern [--konto <name>] [--trocken]` – nach einer
-  Filter-Änderung (`GEHEIM_VERSION`) oder einer erweiterten Echo-Sperre: ersetzt Ergebnisse von Echo-Werkzeugen durch den
-  Vermerk (auch über die Teilgrenze eines Paars), schwärzt mit den aktuellen Mustern und den bekannten Werten des Kontos;
+  Filter-Änderung (`GEHEIM_VERSION`): schwärzt jeden Abschnitt mit den aktuellen Mustern und den bekannten Werten des Kontos;
   geänderte Stücke werden sensibel und verlieren ihren Vektor (der Worker bettet neu ein). Löscht nichts, beliebig oft.
-  `--trocken` zählt nur.
+  `--trocken` zählt nur. Echo-Kopien im Bestand (Ergebnisse von `archiv_lesen`/`archiv_sitzungen`/`read_conversation` aus
+  der Zeit vor der erweiterten Echo-Sperre) erkennt es bewusst nicht: ohne Werkzeug-ids ist die Zuordnung im gespeicherten
+  Text nicht sicher, eine Heuristik hat harmlose Ausgaben und Antworten mitgelöscht. Solche Paare räumt man gezielt mit
+  `archiv_loeschen` auf (Folgeticket).
 - **Filter-Update und paar_hash (3986):** `paar_hash` hängt am gefilterten Text, ein Filter-Update kann ihn für dasselbe
   Paar ändern. Darum steht beim Löschen zusätzlich ein vom Filter unabhängiger Zeit-Schlüssel (`z` + SHA-256 aus Kanal und
   Zeitpunkt) in `mem_archiv_weg` (gleiche Spalte, keine Migration); ein Paar mit diesem Zeitpunkt kommt nicht wieder, `erneut`

@@ -1094,111 +1094,11 @@ def mcp_archiv_markieren(tok, a):
 
 # --- 3986: Bestand nachfiltern (python run.py gedaechtnis archiv-nachfiltern [--konto <name>] [--trocken]) ---------------
 # Gespeicherte Stuecke sind "Nutzer: ...", "Antwort: ...", "Werkzeug <name>: ...", "Ergebnis: ..." (ab dem zweiten Teil davor
-# "Nutzer (Bezug): ..."). Nach einer Filter-Aenderung (GEHEIM_VERSION) oder einer erweiterten Echo-Sperre gilt der neue Stand
-# sonst nur fuer kuenftige Uploads. Nachfiltern: Ergebnisse von Echo-Werkzeugen durch den Vermerk ersetzen (auch ueber die
-# Teilgrenze eines Paars), dann mit den aktuellen Mustern und den bekannten Werten des Kontos schwaerzen. Geaenderte Stuecke
-# verlieren ihren Vektor (der Worker bettet neu ein) und werden sensibel, wenn etwas geschwaerzt wurde. Nichts wird geloescht.
+# "Nutzer (Bezug): ..."). Nach einer Filter-Aenderung (GEHEIM_VERSION) gilt der neue Stand sonst nur fuer kuenftige Uploads.
+# Nachfiltern schwaerzt jeden Abschnitt fuer sich (wie das Ablegen je Block) mit den aktuellen Mustern und den bekannten Werten
+# des Kontos; geaenderte Stuecke verlieren ihren Vektor (der Worker bettet neu ein) und werden sensibel. Nichts wird geloescht,
+# Struktur und Echo-Vermerke bleiben, wie sie sind (Echo-Kopien im Bestand: eigenes Aufraeumen, nicht hier).
 _NF_KOPF = re.compile(r"^(Nutzer \(Bezug\)|Nutzer|Antwort|Werkzeug(?: [^\n]{1,200}?)?|Ergebnis): ", re.M)   # Name auch saga:x
-
-
-# 3986: Werkzeuge, deren Ausgabe erst seit 3986 als Echo gilt - nur ihre Ergebnisse koennen im Bestand noch im Klartext stehen;
-# die uebrigen Echo-Werkzeuge wurden schon immer beim Ablegen durch den Vermerk ersetzt
-_NF_NEU = ("archiv_lesen", "archiv_sitzungen", "read_conversation")
-
-
-# Ausgaben von archiv_lesen/archiv_sitzungen am Inhalt erkennen (falls eine fruehere Kuerzung den Werkzeug-Kopf entfernt hat)
-_NF_ARCHIV = re.compile(r'"archiv_id"\s*:\s*\d|"sitzung_sensibel"\s*:\s*(?:true|false)')
-
-
-def _nf_art(name, kanal):
-    """'neu' (Echo seit 3986, im Bestand evtl. Klartext), 'alt' (Echo, schon immer als Vermerk gespeichert), '' (normal)."""
-    if not name or not _ist_echo(name, kanal):
-        return ""
-    m = _ECHO_CHAT_RX.fullmatch(name.strip())
-    kurz = (name.rsplit("__", 1)[-1] if name.startswith("mcp__") else (m.group(1) if m else name)).lower()
-    return "neu" if kurz in _NF_NEU else "alt"
-
-
-def _nf_echo(text, kanal, st):
-    """-> (text, n_ersetzt). st = {"offen": [...], "echo": bool} je Paar, wird fortgeschrieben (ueber die Teilgrenze).
-    offen: unbeantwortete Aufrufe ('neu' / 'alt' / '' wie _nf_art). Ein Ergebnis im Klartext wird ersetzt, solange ein
-    'neu'-Aufruf offen ist (bei parallelen Aufrufen ist die Zuordnung im gespeicherten Text nicht sicher: streng). Ein schon
-    gespeicherter Vermerk beantwortet zuerst einen 'alt'-Aufruf, ein Klartext-Ergebnis zuerst einen normalen. echo: ein
-    gerade ersetztes altes Ergebnis laeuft noch - darin zitierte Nutzer-/Antwort-/Ergebnis-Zeilen gehoeren dazu, ebenso die
-    Fortsetzung im naechsten Teil hinter "Nutzer (Bezug): ..."; erst ein Werkzeug-Kopf beendet es."""
-    koepfe = list(_NF_KOPF.finditer(text))
-    out, n = [], 0
-
-    def fortsetzung(a, b):
-        nonlocal n
-        seg = text[a:b]
-        if st["echo"] and seg.strip():
-            n += 1
-            return ECHO_TEXT + ("\n" if seg.endswith("\n") else "")
-        return seg
-
-    def gedeckt(i):
-        """Decken die schon gespeicherten Vermerke im Rest dieser Runde alle offenen Echo-Aufrufe? Dann ist der Bestand schon
-        richtig abgelegt (neuer Client) und ein Klartext-Ergebnis gehoert zu einem normalen Aufruf."""
-        rest = 0
-        for k in koepfe[i + 1:]:
-            if k.group(1).startswith("Werkzeug"):
-                break
-            if k.group(1) == "Ergebnis":
-                e_ = next((x.start() for x in koepfe if x.start() > k.start()), len(text))
-                rest += text[k.end():e_].rstrip("\n") == ECHO_TEXT
-        return rest >= sum(1 for x in st["offen"] if x in ("neu", "alt"))
-
-    def weg(*reihenfolge):
-        for x in reihenfolge:
-            if x in st["offen"]:
-                st["offen"].remove(x)
-                return
-    out.append(fortsetzung(0, koepfe[0].start() if koepfe else len(text)))
-    for i, m in enumerate(koepfe):
-        ende = koepfe[i + 1].start() if i + 1 < len(koepfe) else len(text)
-        kopf = m.group(1)
-        if kopf == "Nutzer (Bezug)":
-            zl = text.find("\n", m.end())
-            zl = ende if zl < 0 or zl + 1 > ende else zl + 1
-            out.append(text[m.start():zl])
-            out.append(fortsetzung(zl, ende))
-            continue
-        if kopf == "Ergebnis":
-            st["erg"] = True
-        if st["echo"] and kopf == "Ergebnis":
-            # kann das echte Ergebnis eines parallelen Aufrufs sein: eigener Vermerk (die Zahl der Ergebnisse bleibt, das
-            # macht einen zweiten Lauf gleich), Aufruf abraeumen; das alte Echo laeuft weiter bis zum naechsten Werkzeug
-            inhalt = text[m.end():ende]
-            if inhalt.rstrip("\n") != ECHO_TEXT:
-                n += 1
-            out.append(m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else ""))
-            weg("neu", "alt", "")
-            continue
-        if st["echo"] and kopf in ("Nutzer", "Antwort"):
-            continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg
-        seg = text[m.start():ende]
-        if kopf.startswith("Werkzeug"):
-            st["echo"] = False
-            if st.get("erg"):                    # neue Werkzeugrunde: Aufrufe der vorigen ohne Ergebnis (leere Ausgaben laesst
-                st["offen"], st["erg"] = [], False   # der Client weg) verfallen - sonst ersetzten sie spaetere Ergebnisse
-            st["offen"].append(_nf_art(kopf[len("Werkzeug"):].strip(), kanal))
-        elif kopf == "Ergebnis":
-            inhalt = text[m.end():ende]
-            st["echo"] = False
-            if inhalt.rstrip("\n") == ECHO_TEXT:
-                weg("alt", "neu", "")
-            elif ("neu" in st["offen"] and not gedeckt(i)) or _NF_ARCHIV.search(inhalt):
-                seg = m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else "")
-                n += 1
-                st["echo"] = True
-                weg("", "neu", "alt")
-            else:
-                weg("", "alt", "neu")
-        else:
-            st["echo"] = False
-        out.append(seg)
-    return "".join(out), n
 
 
 def _nf_schwaerzen(text, bekannte):
@@ -1220,34 +1120,30 @@ def _nf_schwaerzen(text, bekannte):
 
 
 def nachfiltern(uid, trocken=False, log=print):
-    """-> {"stuecke", "geaendert", "echo", "geschwaerzt", "uebersprungen"}; je Paar in Teil-Reihenfolge (Zustand ueber die
-    Pakete hinweg), kleine Transaktionen; ein inzwischen geaendertes Stueck (anderer text_hash) bleibt unangetastet."""
+    """-> {"stuecke", "geaendert", "geschwaerzt", "uebersprungen"}; kleine Transaktionen; ein inzwischen geaendertes Stueck
+    (anderer text_hash) bleibt unangetastet."""
     bekannte = G.bekannte_werte(uid)
-    out = {"stuecke": 0, "geaendert": 0, "echo": 0, "geschwaerzt": 0, "uebersprungen": 0}
+    out = {"stuecke": 0, "geaendert": 0, "geschwaerzt": 0, "uebersprungen": 0}
     with _db() as c:
         ids = [r[0] for r in c.execute("SELECT id FROM mem_archiv WHERE uid=? ORDER BY paar_hash, teil", (uid,)).fetchall()]
-    letzter, st, sitzungen = None, None, set()
+    sitzungen = set()
     for i in range(0, len(ids), 200):
         with _db() as c, c:
             rows = c.execute("SELECT id, kanal, paar_hash, teil, text, geschwaerzt, text_hash, sitzung_id FROM mem_archiv "
                              "WHERE id = ANY(?) ORDER BY paar_hash, teil", (ids[i:i + 200],)).fetchall()
             for rid, kanal, ph, teil, text, gs, th, sid in rows:
-                if ph != letzter:
-                    letzter, st = ph, {"offen": [], "echo": False, "erg": False}
                 out["stuecke"] += 1
-                t1, ne = _nf_echo(text, kanal, st)
-                t2, ng = _nf_schwaerzen(t1, bekannte)
+                t2, ng = _nf_schwaerzen(text, bekannte)
                 if len(t2) > 8000:                   # Marken koennen verlaengern: wie beim Ablegen kuerzen, Kante, nochmal filtern
                     t2 = G.schwaerzen(G.schnitt(kopf_ende(t2, 7900))[0], bekannte)[0][:8000]
                 if t2 == text:
                     continue
                 out["geaendert"] += 1
-                out["echo"] += ne
                 out["geschwaerzt"] += ng
                 if not trocken:
                     k = c.execute("UPDATE mem_archiv SET text=?, text_hash=?, geschwaerzt=?, sensibel=(sensibel OR ?<>0), vec=NULL, "
                                   "bits=NULL, model='' WHERE id=? AND text_hash=?",
-                                  (t2, _text_hash(t2), min(int(gs or 0) + ng + ne, 32767), 1 if (ng or ne) else 0, rid, th)).rowcount
+                                  (t2, _text_hash(t2), min(int(gs or 0) + ng, 32767), 1 if ng else 0, rid, th)).rowcount
                     if k:
                         sitzungen.add(sid)
                     else:
@@ -1265,6 +1161,6 @@ def nachfiltern(uid, trocken=False, log=print):
         except Exception:  # noqa: BLE001
             pass
     log(f"archiv-nachfiltern: Konto {_uh(uid)}: {out['stuecke']} Stuecke, {out['geaendert']} geaendert "
-        f"({out['echo']} Echo-Ausgaben, {out['geschwaerzt']} Schwaerzungen, {out['uebersprungen']} inzwischen geaendert)"
+        f"({out['geschwaerzt']} Schwaerzungen, {out['uebersprungen']} inzwischen geaendert)"
         f"{' - trocken, nichts geschrieben' if trocken else ' - neue Vektoren bettet der Server ein (laufend bzw. beim naechsten Start)'}")
     return out

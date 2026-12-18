@@ -726,31 +726,16 @@ def aufraeumen():
 
 
 def p_nachfiltern():
-    """3986: Bestand nachfiltern - alte Stuecke (vor Filter v4 / erweiterter Echo-Sperre) bekommen den neuen Stand."""
+    """3986: Bestand nachfiltern - alte Stuecke (vor Filter v4) bekommen den neuen Filterstand; sonst bleibt alles, wie es ist
+    (keine Echo-Erkennung im Bestand: die hat in Codex-Runde 13 harmlose Ausgaben und Antworten verschluckt)."""
     U = "arch-nf-" + secrets.token_hex(3)
     teil0 = ("Nutzer: alter Stand\nWerkzeug mcp__saga__archiv_lesen: {\"archiv_id\": 7}\nErgebnis: NF-ZITAT Privatklinik\n"
-             "Antwort: weiter\nWerkzeug Bash: env | grep TOKEN\nErgebnis: TOKEN=482916\nAntwort: fertig\nWerkzeug mcp__Saga__archiv_sitzungen: {}")
-    teil1 = "Nutzer (Bezug): alter Stand\nErgebnis: NF-SITZUNGSLISTE Tagebuch\nAntwort: danach"
-    chat = "Nutzer: y\nWerkzeug saga:read_conversation: {}\nErgebnis: NF-CHATZITAT"
-    parallel = ("Nutzer: z\nWerkzeug Bash: ls\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: a.txt\nErgebnis: NF-PARALLEL-ZITAT\n"
-                "Werkzeug Bash: pwd\nErgebnis: NF-PWD-BLEIBT\nAntwort: NF-SCHLUSS-BLEIBT")
-    zitat0 = "Nutzer: such\nWerkzeug read_conversation: {}\nErgebnis: NF-Z1\nNutzer: NF-Privatklinik im Juni\nAntwort: NF-Termin"
-    zitat1 = "Nutzer (Bezug): such\nNF-FORTSETZUNG\nNutzer: NF-NOCHMEHR"
-    zitat2 = "Nutzer: q\nWerkzeug read_conversation: {}\nErgebnis: NF-Z2\nErgebnis: NF-Privater Befund\nWerkzeug Bash: ls\nErgebnis: NF-LS-BLEIBT"
-    richtig = ("Nutzer: r\nWerkzeug mcp__saga__recall: {}\nWerkzeug Bash: cat README.md\nErgebnis: " + MA.ECHO_TEXT +
-               "\nErgebnis: NF-README-BLEIBT\nAntwort: NF-ANTWORT-BLEIBT")
-    richtig2 = ("Nutzer: r2\nWerkzeug Bash: cat README.md\nWerkzeug mcp__saga__recall: {}\nErgebnis: NF-README2-BLEIBT\nErgebnis: "
-                + MA.ECHO_TEXT + "\nAntwort: NF-ANTWORT2-BLEIBT\nWerkzeug Bash: ls\nErgebnis: NF-LS2-BLEIBT")
-    zwei_neu = ("Nutzer: zz\nWerkzeug mcp__saga__archiv_lesen: {}\nWerkzeug mcp__saga__archiv_sitzungen: {}\nErgebnis: NF-ZN1\n"
-                "Ergebnis: NF-ZN2\nWerkzeug Bash: pwd\nErgebnis: NF-PWD3-BLEIBT\nAntwort: NF-SCHLUSS3-BLEIBT")
-    gemischt = ("Nutzer: m\nWerkzeug mcp__saga__archiv_lesen: {}\nWerkzeug mcp__saga__recall: {}\nErgebnis: NF-GEM-ZITAT\nErgebnis: "
-                + MA.ECHO_TEXT + "\nWerkzeug Bash: pwd\nErgebnis: NF-ARBEIT-BLEIBT\nAntwort: NF-FERTIG-BLEIBT")
-    leer = ("Nutzer: l\nWerkzeug Bash: true\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: NF-LEER-ZITAT\n"
-            "Werkzeug Bash: pwd\nErgebnis: NF-PWD4-BLEIBT\nAntwort: NF-SCHLUSS4-BLEIBT")      # leere Ausgabe von true fehlt
-    v4 = ("Nutzer: v4\nWerkzeug Bash: pwd\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: NF-V4PWD-BLEIBT\nErgebnis: " + MA.ECHO_TEXT
-          + "\nAntwort: NF-V4ANTWORT-BLEIBT")                    # schon richtig abgelegt (neuer Client)
-    ohnekopf = ('Nutzer: k\nWerkzeug Bash: a\nErgebnis: x\n[… 3 Blöcke ausgelassen …]\nErgebnis: {"archiv_id": 7, "sitzung_id": 3, '
-                '"text": "NF-OHNEKOPF-PRIVAT"}\nWerkzeug Bash: b\nErgebnis: NF-B-BLEIBT')   # Kopf von archiv_lesen weggekuerzt
+             "Antwort: weiter\nWerkzeug Bash: env | grep TOKEN\nErgebnis: TOKEN=482916\nAntwort: fertig")
+    teil1 = "Nutzer (Bezug): alter Stand\nErgebnis: NF-SITZUNGSLISTE\nAntwort: danach"
+    fixture = ('Nutzer: f\nWerkzeug Bash: cat fixture.json\nErgebnis: {"archiv_id":7,"status":"offen"}\nAntwort: NF-FIX-BLEIBT')
+    lang = ("Nutzer: p\nAntwort: " + "x" * 5850 + "\nWerkzeug Bash: pwd\nWerkzeug mcp__saga__archiv_lesen: {}\n"
+            "Ergebnis: NF-PWD-BLEIBT")
+    lang1 = "Nutzer (Bezug): p\nErgebnis: " + MA.ECHO_TEXT + "\nAntwort: NF-SCHLUSS-BLEIBT"
     yaml_ = "Nutzer: secret: | # Zugang\n  NF-YAML-Birkenrot7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     try:
@@ -758,42 +743,27 @@ def p_nachfiltern():
             MA.setzen(c, U, True)
             sid = c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert) VALUES (?,?,?,?,?,?,?) "
                             "RETURNING id", (U, "claude-code", "nf", NOW, NOW, NOW, NOW)).fetchone()[0]
-            for ph, teil, txt, kanal in (("nf-a", 0, teil0, "claude-code"), ("nf-a", 1, teil1, "claude-code"),
-                                         ("nf-b", 0, sauber, "claude-code"), ("nf-c", 0, chat, "chat"),
-                                         ("nf-d", 0, parallel, "claude-code"), ("nf-e", 0, yaml_, "claude-code"),
-                                         ("nf-f", 0, zitat0, "chat"), ("nf-f", 1, zitat1, "chat"), ("nf-g", 0, zitat2, "chat"),
-                                         ("nf-h", 0, richtig, "claude-code"), ("nf-i", 0, richtig2, "claude-code"),
-                                         ("nf-j", 0, zwei_neu, "claude-code"), ("nf-k", 0, gemischt, "claude-code"),
-                                         ("nf-l", 0, leer, "claude-code"), ("nf-m", 0, v4, "claude-code"),
-                                         ("nf-n", 0, ohnekopf, "claude-code")):
+            for ph, teil, txt in (("nf-a", 0, teil0), ("nf-a", 1, teil1), ("nf-b", 0, sauber), ("nf-c", 0, fixture),
+                                  ("nf-d", 0, lang), ("nf-d", 1, lang1), ("nf-e", 0, yaml_)):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
-                          "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, kanal, 0, teil, NOW, ph, txt, "x", NOW))
+                          "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, "claude-code", 0, teil, NOW, ph, txt, "x", NOW))
 
         def stand():
             return pg("SELECT paar_hash, teil, text, sensibel, geschwaerzt, vec IS NULL, model, text_hash FROM mem_archiv WHERE uid=? "
                       "ORDER BY paar_hash, teil", (U,))
         s0 = stand()
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
-        ok("3986 nachfiltern trocken: zaehlt 12 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 12 and stand() == s0, tr)
+        ok("3986 nachfiltern trocken: zaehlt 2 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 2 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0, i0, j0, k0, l0, m0, n0) = stand()
-        ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
-           "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
-           and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" not in a1[2], (a0[2], a1[2]))
+        (a0, a1, b0, c0, d0, d1, e0) = stand()
+        ok("3986 nachfiltern: TOKEN-Ziffern und YAML-Block geschwaerzt, sonst Wort fuer Wort wie vorher",
+           a0[2] == teil0.replace("TOKEN=482916", "TOKEN=[GEHEIM:wert]") and "NF-YAML" not in e0[2] and "secret: | # Zugang" in e0[2]
+           and "Antwort: ok" in e0[2], (a0[2], e0[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
-           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] >= 9
-           and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
-           and "NF-PARALLEL-ZITAT" not in d0[2] and "a.txt" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 2
-           and "NF-PWD-BLEIBT" in d0[2] and "NF-SCHLUSS-BLEIBT" in d0[2]
-           and "NF-YAML" not in e0[2] and "secret: | # Zugang" in e0[2]
-           and not any(x in f0[2] + f1[2] for x in ("NF-Z1", "NF-Privatklinik", "NF-Termin", "NF-FORTSETZUNG", "NF-NOCHMEHR"))
-           and f1[2].startswith("Nutzer (Bezug): such\n")
-           and "NF-Z2" not in g0[2] and "NF-Privater" not in g0[2] and "NF-LS-BLEIBT" in g0[2]
-           and h0[2] == s0[9][2] and i0[2] == s0[10][2]
-           and "NF-ZN" not in j0[2] and "NF-PWD3-BLEIBT" in j0[2] and "NF-SCHLUSS3-BLEIBT" in j0[2]
-           and "NF-GEM-ZITAT" not in k0[2] and "NF-ARBEIT-BLEIBT" in k0[2] and "NF-FERTIG-BLEIBT" in k0[2]
-           and "NF-LEER-ZITAT" not in l0[2] and "NF-PWD4-BLEIBT" in l0[2] and "NF-SCHLUSS4-BLEIBT" in l0[2]
-           and m0[2] == s0[14][2] and "NF-OHNEKOPF" not in n0[2] and "NF-B-BLEIBT" in n0[2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, i0, o))
+           a0[3] and e0[3] and a0[5] and e0[5] and a0[6] == "" and a0[7] != "x" and o["geaendert"] == 2
+           and [a1, b0, c0, d0, d1] == [s0[1], s0[2], s0[3], s0[4], s0[5]], (a0[3:], e0[3:], o))
+        ok("3986 nachfiltern: harmlose Ausgaben (archiv_id im Fixture, pwd vor Teilgrenze) und Antworten bleiben (Codex 13 A1/A2)",
+           "NF-FIX-BLEIBT" in c0[2] and '"archiv_id":7' in c0[2] and "NF-PWD-BLEIBT" in d0[2] and "NF-SCHLUSS-BLEIBT" in d1[2], (c0, d0[2][-120:], d1))
         o2 = MA.nachfiltern(U, log=lambda *_: None)
         ok("3986 nachfiltern zweimal: nichts mehr geaendert (idempotent)", o2["geaendert"] == 0, o2)
     finally:
