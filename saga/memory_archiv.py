@@ -362,8 +362,9 @@ def ablegen(uid, b, tok=None, now=None):
     bekannte = G.bekannte_werte(uid)                    # vor der Transaktion (liest selbst)
     projekt, zweig, client = (G.schwaerzen(x, bekannte)[0][:200] for x in (projekt, zweig, client))
     fertig = [(p, paar_hash(kanal, p["zeit"], p["bloecke"]), *stuecke(p["bloecke"], bekannte, kanal)) for p in paare]
-    gesehen = set()                     # 3986: Zwillinge (gleicher Zeitpunkt, nach dem Schwaerzen gleicher Anfang) nie zusammenlegen
+    gesehen, basis_ph = set(), {}      # 3986: Zwillinge (gleicher Zeitpunkt, nach dem Schwaerzen gleicher Anfang) nie zusammenlegen
     for i, (p, ph, texte, n) in enumerate(fertig):
+        basis_ph[id(p)] = ph                # Basis-Hash bleibt fuer die Loeschsperre (unter v3 teilten Zwillinge ihn)
         if ph in gesehen:
             ph = hashlib.sha256(f"{ph}#{p['nr']}".encode()).hexdigest()
             fertig[i] = (p, ph, texte, n)
@@ -394,7 +395,8 @@ def ablegen(uid, b, tok=None, now=None):
                             "(projekt IS NULL OR lower(projekt)=lower(?)) AND (sitzung IS NULL OR sitzung=?)",
                             (uid, kanal, proj or "", sid)).fetchall()
         # Geloeschte Paare (paar_hash) kommen nicht wieder - auch nicht ueber eine fortgesetzte Sitzung; erneut hebt das auf
-        hs = sorted({ph for _, ph, _, _ in fertig} | {zeit_schluessel(kanal, p["zeit"]) for p, _, _, _ in fertig})   # 3986: + Zeit
+        hs = sorted({ph for _, ph, _, _ in fertig} | {zeit_schluessel(kanal, p["zeit"]) for p, _, _, _ in fertig}
+                    | set(basis_ph.values()))                                                          # 3986: + Zeit, Basis
         if erneut:
             c.execute("DELETE FROM mem_archiv_weg WHERE uid=? AND paar_hash = ANY(?)", (uid, hs))
             weg_ = set()
@@ -404,11 +406,13 @@ def ablegen(uid, b, tok=None, now=None):
             # 3986: Zwilling aus einem frueheren Upload? Gehoert der paar_hash in DIESER Sitzung schon einem Paar mit anderer
             # Nummer (gleicher Zeitpunkt, nach dem Schwaerzen gleicher Anfang), bekommt dieses Paar seinen eigenen Hash -
             # sonst ueberschriebe ein einzeln erneut gesendeter Zwilling den anderen
+            basis = basis_ph.get(id(p), ph)
             nrs = [r[0] for r in c.execute("SELECT DISTINCT nr FROM mem_archiv WHERE uid=? AND sitzung_id=? AND paar_hash=? AND teil=0",
                                            (uid, sitz, ph)).fetchall()]
             if nrs and p["nr"] not in nrs:
                 ph = hashlib.sha256(f"{ph}#{p['nr']}".encode()).hexdigest()
-            if ph in weg_ or zeit_schluessel(kanal, p["zeit"]) in weg_ or any(v <= p["zeit"] <= bi for v, bi in sperren):
+            if (ph in weg_ or basis in weg_ or zeit_schluessel(kanal, p["zeit"]) in weg_
+                    or any(v <= p["zeit"] <= bi for v, bi in sperren)):
                 out["gesperrt_paare"] += 1
                 continue
             alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
@@ -1145,6 +1149,8 @@ def _nf_echo(text, kanal, st):
             out.append(fortsetzung(zl, ende))
             continue
         if st["echo"] and kopf in ("Nutzer", "Antwort", "Ergebnis"):
+            if kopf == "Ergebnis":                # kann das echte Ergebnis eines parallelen 'neu'-Aufrufs sein: abraeumen
+                weg("neu", "alt", "")
             continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg
         seg = text[m.start():ende]
         if kopf.startswith("Werkzeug"):

@@ -1738,7 +1738,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
     text = strip_envelopes(text[:ENVELOPE_SCAN])     # 2715: Huellen weg, auch fuer alte Hook-Versionen
     cut = big or len(text) > TEXT_MAX
     from saga import memory_geheim               # 3986: Frage geschwaerzt (vor dem Kuerzen - sonst wird ein Token an der
-    text = memory_geheim.schwaerzen(text)[0][:TEXT_MAX]   # Kante unkenntlich), bevor sie eingebettet, zwischengespeichert,
+    text = memory_geheim.schwaerzen(text)[0]     # Kante unkenntlich), bevor sie eingebettet, zwischengespeichert,
+    cut = cut or len(text) > TEXT_MAX            # Marken koennen verlaengern
+    text = text[:TEXT_MAX]
     #                                              als Stichwort in die Schatten-Spur oder in die Archiv-Suche geht
     now = now or time.time()
     ec = ecfg()

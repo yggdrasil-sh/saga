@@ -524,6 +524,9 @@ def part_used():
     ok("3986 Frage-Hash aus der geschwaerzten Frage (gleicher Hash wie mit anderem Geheimwert)",
        len(tr) > n0 and msh.frage_hash(U, memory_geheim.schwaerzen("brot mehl Passwort ist Andersgeheim55zz sowie GH ghp_" + "c3D4" * 9)[0])
        == tr[-1][3], tr[-1][3] if len(tr) > n0 else None)
+    # 3986: Marken verlaengern die Frage - ueber 4000 Zeichen geschwaerzt heisst abgeschnitten
+    rk = memory.recall(U, "b" * 3990 + " TOKEN=1234", count=False)
+    ok("3986 recall: Frage durch Marken ueber 4000 Zeichen -> abgeschnitten true", rk.get("abgeschnitten") is True, rk.get("abgeschnitten"))
     # 3984: ungezaehlter recall (REST zaehlen:false -> count=False) hinterlaesst keine Spur und keine Kante, gezaehlter eine Spur
     n0, l0 = len(traces(U)), links(U)
     for qq in ("brot hefe salz", "mehl salz hefe", "salz brot wasser hefe"):

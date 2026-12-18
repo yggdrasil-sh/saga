@@ -732,7 +732,8 @@ def p_nachfiltern():
              "Antwort: weiter\nWerkzeug Bash: env | grep TOKEN\nErgebnis: TOKEN=482916\nAntwort: fertig\nWerkzeug mcp__Saga__archiv_sitzungen: {}")
     teil1 = "Nutzer (Bezug): alter Stand\nErgebnis: NF-SITZUNGSLISTE Tagebuch\nAntwort: danach"
     chat = "Nutzer: y\nWerkzeug saga:read_conversation: {}\nErgebnis: NF-CHATZITAT"
-    parallel = "Nutzer: z\nWerkzeug Bash: ls\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: a.txt\nErgebnis: NF-PARALLEL-ZITAT"
+    parallel = ("Nutzer: z\nWerkzeug Bash: ls\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: a.txt\nErgebnis: NF-PARALLEL-ZITAT\n"
+                "Werkzeug Bash: pwd\nErgebnis: NF-PWD-BLEIBT\nAntwort: NF-SCHLUSS-BLEIBT")
     zitat0 = "Nutzer: such\nWerkzeug read_conversation: {}\nErgebnis: NF-Z1\nNutzer: NF-Privatklinik im Juni\nAntwort: NF-Termin"
     zitat1 = "Nutzer (Bezug): such\nNF-FORTSETZUNG\nNutzer: NF-NOCHMEHR"
     zitat2 = "Nutzer: q\nWerkzeug read_conversation: {}\nErgebnis: NF-Z2\nErgebnis: NF-Privater Befund\nWerkzeug Bash: ls\nErgebnis: NF-LS-BLEIBT"
@@ -770,6 +771,7 @@ def p_nachfiltern():
            a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 7
            and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
            and "NF-PARALLEL-ZITAT" not in d0[2] and "a.txt" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 1
+           and "NF-PWD-BLEIBT" in d0[2] and "NF-SCHLUSS-BLEIBT" in d0[2]
            and "NF-YAML" not in e0[2] and "secret: | # Zugang" in e0[2]
            and not any(x in f0[2] + f1[2] for x in ("NF-Z1", "NF-Privatklinik", "NF-Termin", "NF-FORTSETZUNG", "NF-NOCHMEHR"))
            and f1[2].startswith("Nutzer (Bezug): such\n")
@@ -830,6 +832,12 @@ def p_filterwechsel():
                                      "WHERE s.uid=? AND x.sitzung='fw-t'", (U,)))
         ok("3986 Zwilling einzeln erneut gesendet: aktualisiert nur sich selbst, der andere bleibt",
            dt3["aktualisiert"] == 1 and dt3["neu"] == 0 and len(tt) == 2 and "eins" in tt[0] and "zwei, ergaenzt" in tt[1], (dt3, tt))
+        bh = MA.paar_hash("claude-code", zw2["paare"][0]["zeit"], zw2["paare"][0]["bloecke"])
+        pg("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) VALUES (?,?,?)", (U, bh, NOW))     # wie eine Loeschung vor 3986
+        dv = MA.ablegen(U, {**zw2, "sitzung": "fw-t2"}, now=NOW)
+        ok("3986 alte Loeschsperre ueber den Basis-Hash sperrt beide Zwillinge (auch den mit eigenem Hash)",
+           dv["gesperrt_paare"] == 2 and dv["neu"] == 0, dv)
+        pg("DELETE FROM mem_archiv_weg WHERE uid=? AND paar_hash=?", (U, bh))
         sid = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-1'", (U,))[0][0]
         MA.loeschen(U, {"sitzungen": [sid]}, now=NOW)
         weg = [r[0] for r in pg("SELECT paar_hash FROM mem_archiv_weg WHERE uid=?", (U,))]

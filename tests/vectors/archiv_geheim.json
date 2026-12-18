@@ -3180,6 +3180,81 @@
    "bleibt": [
     "ACCOUNT_TOKEN="
    ]
+  },
+  {
+   "name": "3986 Passwort ist + Beschriftung password: in der Folgezeile",
+   "text": [
+    "Das Passwort ist\npassword:\n  ",
+    "Birkenrot7"
+   ],
+   "weg": [
+    [
+     "Birkenrot7"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "password:"
+   ]
+  },
+  {
+   "name": "3986 Passwort ist + Recovery-Codes: in der Folgezeile",
+   "text": [
+    "Das Passwort ist\nRecovery-Codes:\n",
+    "abcd-efgh",
+    "\n",
+    "ijkl-mnop"
+   ],
+   "weg": [
+    [
+     "abcd-efgh"
+    ],
+    [
+     "ijkl-mnop"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Recovery-Codes:"
+   ]
+  },
+  {
+   "name": "3986 Bestand v3: TOTP mit zwei Leerzeichen hinter der Marke",
+   "text": [
+    "TOTP-Secret: [GEHEIM:wert]  ",
+    "EFGH2345"
+   ],
+   "weg": [
+    [
+     "EFGH2345"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Secret:"
+   ]
+  },
+  {
+   "name": "3986 YAML-Block mit zwei Leerzeilen",
+   "text": [
+    "secret: |\n  ",
+    "z1Geheim",
+    "\n\n\n  ",
+    "z2Geheim",
+    "\nx: 1"
+   ],
+   "weg": [
+    [
+     "z1Geheim"
+    ],
+    [
+     "z2Geheim"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "x: 1"
+   ]
   }
  ],
  "negativ": [
