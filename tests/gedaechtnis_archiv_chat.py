@@ -723,9 +723,10 @@ def tag(ts_):
 def p_loeschen_marke():
     """Zeitraum loeschen: eine leer gewordene MARKIERTE Sitzung bleibt (traegt die Marke), unmarkierte werden entfernt."""
     t3 = NOW - 3 * 86400
-    for sid_, q in (("cc-mark-1", "Wo liegt bachstelze-8181?"), ("cc-offen-1", "Wo liegt rotkehlchen-9191?")):
+    # verschiedene Zeitpunkte (gleicher Zeitpunkt in zwei Sitzungen gilt seit 3986 als kopierter Verlauf, die Marke wandert mit)
+    for sid_, q, dt_ in (("cc-mark-1", "Wo liegt bachstelze-8181?", 0), ("cc-offen-1", "Wo liegt rotkehlchen-9191?", 1)):
         st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": sid_, "paare": [
-            {"nr": 0, "zeit": t3, "bloecke": [{"art": "nutzer", "text": q}, {"art": "text", "text": "Im Keller."}]}]}, bearer=S["ta"])
+            {"nr": 0, "zeit": t3 + dt_, "bloecke": [{"art": "nutzer", "text": q}, {"art": "text", "text": "Im Keller."}]}]}, bearer=S["ta"])
         S[sid_] = d.get("sitzung_id")
     st, d = req("POST", "/api/v1/memory/archiv/markieren", {"sitzungen": [S["cc-mark-1"]], "sensibel": True}, bearer=S["ta"])
     ok("claude-code-Sitzung nur auf dem Server markiert", d.get("geaendert") == 1, d)
