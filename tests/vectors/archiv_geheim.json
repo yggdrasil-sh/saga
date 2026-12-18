@@ -2968,6 +2968,78 @@
    "bleibt": [
     "TOTP-Secret:"
    ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile mit = im Wert",
+   "text": [
+    "Passwort:\n",
+    "s7Dvp=K19!"
+   ],
+   "weg": [
+    [
+     "s7Dvp=K19"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 TOTP-Secret mit Bindestrichen",
+   "text": [
+    "TOTP-Secret: ",
+    "ABCD-EFGH-2345-67XY"
+   ],
+   "weg": [
+    [
+     "EFGH-2345"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Secret:"
+   ]
+  },
+  {
+   "name": "3986 DSN ohne Schema, Passwort mit /",
+   "text": [
+    "user:",
+    "Abc/Def7",
+    "@tcp(db:3306)/lager"
+   ],
+   "weg": [
+    [
+     "Abc/Def7"
+    ]
+   ],
+   "art": "url",
+   "bleibt": [
+    "@tcp(db:3306)/lager"
+   ]
+  },
+  {
+   "name": "3986 YAML-Block mit Leerzeile",
+   "text": [
+    "secret: |\n  ",
+    "zeile1Geheim",
+    "\n\n  ",
+    "zeile2Geheim",
+    "\nweiter: 1"
+   ],
+   "weg": [
+    [
+     "zeile1Geheim"
+    ],
+    [
+     "zeile2Geheim"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "secret: |",
+    "weiter: 1"
+   ]
   }
  ],
  "negativ": [

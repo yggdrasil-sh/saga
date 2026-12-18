@@ -362,6 +362,12 @@ def ablegen(uid, b, tok=None, now=None):
     bekannte = G.bekannte_werte(uid)                    # vor der Transaktion (liest selbst)
     projekt, zweig, client = (G.schwaerzen(x, bekannte)[0][:200] for x in (projekt, zweig, client))
     fertig = [(p, paar_hash(kanal, p["zeit"], p["bloecke"]), *stuecke(p["bloecke"], bekannte, kanal)) for p in paare]
+    gesehen = set()                     # 3986: Zwillinge (gleicher Zeitpunkt, nach dem Schwaerzen gleicher Anfang) nie zusammenlegen
+    for i, (p, ph, texte, n) in enumerate(fertig):
+        if ph in gesehen:
+            ph = hashlib.sha256(f"{ph}#{p['nr']}".encode()).hexdigest()
+            fertig[i] = (p, ph, texte, n)
+        gesehen.add(ph)
     out = {"sitzung_id": None, "neu": 0, "aktualisiert": 0, "unveraendert": 0, "doppelt": 0, "gesperrt_paare": 0,
            "stuecke": 0, "geschwaerzt": 0}
     neu_markiert = False
@@ -1084,30 +1090,52 @@ def mcp_archiv_markieren(tok, a):
 _NF_KOPF = re.compile(r"^(Nutzer \(Bezug\)|Nutzer|Antwort|Werkzeug(?: [^\n]{1,200}?)?|Ergebnis): ", re.M)   # Name auch saga:x
 
 
-def _nf_echo(text, kanal, offen):
-    """-> (text, n_ersetzt). offen: Liste der noch unbeantworteten Aufrufe des Paars (True = Echo-Werkzeug), wird
-    fortgeschrieben (ueber die Teilgrenze). Ein Ergebnis wird ersetzt, solange IRGENDEIN offener Aufruf ein Echo ist -
-    bei parallelen Aufrufen ist die Zuordnung im gespeicherten Text nicht mehr sicher; beantwortet gilt zuerst ein
-    Nicht-Echo, damit das Echo bis zuletzt offen (und streng) bleibt."""
+def _nf_echo(text, kanal, st):
+    """-> (text, n_ersetzt). st = {"offen": [...], "echo": bool} je Paar, wird fortgeschrieben (ueber die Teilgrenze).
+    offen: unbeantwortete Aufrufe (True = Echo-Werkzeug); ein Ergebnis wird ersetzt, solange IRGENDEIN offener Aufruf ein
+    Echo ist (bei parallelen Aufrufen ist die Zuordnung im gespeicherten Text nicht sicher; beantwortet gilt zuerst ein
+    Nicht-Echo). echo: ein gerade ersetztes ALTES Echo-Ergebnis laeuft noch - darin zitierte "Nutzer:"/"Antwort:"-Zeilen
+    (Chat-Zitate) gehoeren dazu, ebenso die Fortsetzung im naechsten Teil hinter "Nutzer (Bezug): ...". Bereits als Vermerk
+    gespeicherte Ergebnisse (neue Uploads) bleiben samt folgender Antwort unberuehrt."""
     koepfe = list(_NF_KOPF.finditer(text))
-    if not koepfe:
-        return text, 0
-    out, n = [text[:koepfe[0].start()]], 0
+    out, n = [], 0
+
+    def fortsetzung(a, b):
+        nonlocal n
+        seg = text[a:b]
+        if st["echo"] and seg.strip():
+            n += 1
+            return ECHO_TEXT + ("\n" if seg.endswith("\n") else "")
+        return seg
+    out.append(fortsetzung(0, koepfe[0].start() if koepfe else len(text)))
     for i, m in enumerate(koepfe):
         ende = koepfe[i + 1].start() if i + 1 < len(koepfe) else len(text)
         kopf = m.group(1)
-        stueck = text[m.start():ende]
+        if kopf == "Nutzer (Bezug)":
+            zl = text.find("\n", m.end())
+            zl = ende if zl < 0 or zl + 1 > ende else zl + 1
+            out.append(text[m.start():zl])
+            out.append(fortsetzung(zl, ende))
+            continue
+        if st["echo"] and kopf in ("Nutzer", "Antwort"):
+            continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg
+        seg = text[m.start():ende]
         if kopf.startswith("Werkzeug"):
+            st["echo"] = False
             name = kopf[len("Werkzeug"):].strip()
-            offen.append(bool(name) and _ist_echo(name, kanal))
+            st["offen"].append(bool(name) and _ist_echo(name, kanal))
         elif kopf == "Ergebnis":
-            if any(offen):
-                if text[m.end():ende].rstrip("\n") != ECHO_TEXT:
-                    stueck = m.group(0) + ECHO_TEXT + ("\n" if text[m.end():ende].endswith("\n") else "")
-                    n += 1
-            if offen:
-                offen.remove(False if False in offen else True)
-        out.append(stueck)
+            inhalt = text[m.end():ende]
+            st["echo"] = False
+            if any(st["offen"]) and inhalt.rstrip("\n") != ECHO_TEXT:
+                seg = m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else "")
+                n += 1
+                st["echo"] = True
+            if st["offen"]:
+                st["offen"].remove(False if False in st["offen"] else True)
+        else:
+            st["echo"] = False
+        out.append(seg)
     return "".join(out), n
 
 
@@ -1136,16 +1164,16 @@ def nachfiltern(uid, trocken=False, log=print):
     out = {"stuecke": 0, "geaendert": 0, "echo": 0, "geschwaerzt": 0, "uebersprungen": 0}
     with _db() as c:
         ids = [r[0] for r in c.execute("SELECT id FROM mem_archiv WHERE uid=? ORDER BY paar_hash, teil", (uid,)).fetchall()]
-    letzter, offen, sitzungen = None, [], set()
+    letzter, st, sitzungen = None, None, set()
     for i in range(0, len(ids), 200):
         with _db() as c, c:
             rows = c.execute("SELECT id, kanal, paar_hash, teil, text, geschwaerzt, text_hash, sitzung_id FROM mem_archiv "
                              "WHERE id = ANY(?) ORDER BY paar_hash, teil", (ids[i:i + 200],)).fetchall()
             for rid, kanal, ph, teil, text, gs, th, sid in rows:
                 if ph != letzter:
-                    letzter, offen = ph, []
+                    letzter, st = ph, {"offen": [], "echo": False}
                 out["stuecke"] += 1
-                t1, ne = _nf_echo(text, kanal, offen)
+                t1, ne = _nf_echo(text, kanal, st)
                 t2, ng = _nf_schwaerzen(t1, bekannte)
                 if len(t2) > 8000:                   # Marken koennen verlaengern: wie beim Ablegen kuerzen, Kante, nochmal filtern
                     t2 = G.schwaerzen(G.schnitt(kopf_ende(t2, 7900))[0], bekannte)[0][:8000]
