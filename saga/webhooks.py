@@ -281,6 +281,11 @@ def _held_hook(c, hid):
 def _enqueue_one(c, hid, kind, note_id, db_id, actor, changed, now, debounce=True):
     held = _held_hook(c, hid)
     st = sandbox.HELD if held else "pending"
+    if held and note_id is not None:
+        # 3987 (Pruefer): aeltere wartende Zustellungen dieses Hooks fuer dieselbe Seite (z. B. aus dem geklonten Stand) laden
+        # beim Senden den jetzigen, in der Sandbox geaenderten Stand - mit zurueckhalten (Autosave fasst dann darin zusammen)
+        c.execute("UPDATE webhook_delivery SET status=?, last_error=?, next_try=NULL, locked_until=NULL WHERE hook_id=? AND note_id=? "
+                  "AND status='pending' AND (locked_until IS NULL OR locked_until<?)", (sandbox.HELD, sandbox.HELD, hid, note_id, now))
     if debounce and note_id is not None:
         r = c.execute("SELECT id, changed FROM webhook_delivery WHERE hook_id=? AND note_id=? AND kind=? AND status=? "
                       "AND attempts=0 AND locked_until IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE", (hid, note_id, kind, st)).fetchone()

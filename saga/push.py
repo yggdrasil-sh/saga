@@ -520,7 +520,9 @@ def _sandbox_keep(c, sids):
     keep = set()
     for r in rows:
         tgt = _sandbox_target(tuple(r))
-        if tgt is None or sandbox.url_ok(tgt, "push"):
+        # nur die eigene Push-Verbindung ist wirklich lokal; APNs ohne Weg (None) bleibt gesperrt - der Weg kann bis zum
+        # Zustellen wiederkommen (Relais wieder an), dann ginge der Auftrag nach einem Start ohne Sandbox hinaus (Pruefer)
+        if r[2] == "stream" or (tgt is not None and sandbox.url_ok(tgt, "push")):
             keep.add(r[0])
     return [s for s in sids if s in keep]
 
