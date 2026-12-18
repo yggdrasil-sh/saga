@@ -1038,7 +1038,9 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   älteren Filterstands bleibt liegen (wirkungslos, da der neue Hash anders ist; Aufräumen: Folgeticket). Kopierter Verlauf
   einer fortgesetzten Sitzung, der unter einem früheren Filterstand abgelegt wurde, gilt als doppelt, wenn eine andere
   Sitzung desselben Kanals zum selben Zeitpunkt ein Paar hat, dessen erster Teil (nachgeschwärzt, Marken als Platzhalter)
-  am Anfang des neuen steht. Reihenfolge beim Filterwechsel: erst den Server aktualisieren, dann die Clients (ein neuer
+  am Anfang des neuen steht. Erkennt der Vergleich eine Kopie nicht (verschobene Stückgrenze, Echo-Vermerk statt Ausgabe),
+  greift ein Sicherheitsnetz: ein neues Paar zum selben Zeitpunkt wie ein Paar einer markierten Sitzung markiert die neue
+  Sitzung ebenfalls (`sitzung_sensibel`). Reihenfolge beim Filterwechsel: erst den Server aktualisieren, dann die Clients (ein neuer
   Client an einem alten Server erzeugt sonst neue Hashes, die der alte Server nicht zuordnet). Lädt dieselbe Sitzung ein Paar mit gleicher Nummer und gleichem Zeitpunkt unter neuem `paar_hash` hoch,
   werden die vorhandenen Zeilen übernommen (kein Duplikat). Grenze: Löschungen von vor 3986 haben keinen Zeit-Schlüssel; ein
   solches Paar könnte nur über eine fortgesetzte Sitzung und nur dann zurückkommen, wenn seine erste Nutzer-Eingabe unter

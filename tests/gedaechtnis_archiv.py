@@ -801,6 +801,11 @@ def p_filterwechsel():
         nf = pg("SELECT count(*) FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id WHERE s.uid=? AND x.sitzung='fw-fort'", (U,))
         ok("3986 Fortsetzung einer Sitzung nach Filterwechsel: kopiertes Paar (gleicher Zeitpunkt) gilt als doppelt, nichts neu",
            df["doppelt"] == 1 and df["neu"] == 0 and nf == [(0,)], (df, nf))
+        df2 = MA.ablegen(U, b("fw-fort2", "Ganz anders geschnitten, Echo-Vermerk statt Ausgabe"), now=NOW)
+        sm = pg("SELECT sitzung_sensibel FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-fort2'", (U,))
+        ok("3986 Fortsetzung, die der Vergleich nicht erkennt: neues Paar zum Zeitpunkt einer markierten Sitzung -> markiert",
+           df2["neu"] == 1 and df2["sitzung_sensibel"] is True and sm == [(True,)], (df2, sm))
+        pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-fort2'", (U,))
         pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=FALSE WHERE uid=? AND sitzung='fw-1'", (U,))
         pg("UPDATE mem_archiv SET paar_hash=?, text=replace(text, '4829', '[GEHEIM:wert]') WHERE uid=?", (ph1, U))
         uu = "3f2a9c1e-1b2c-4d5e-8f90-123456789abc"

@@ -437,6 +437,16 @@ def ablegen(uid, b, tok=None, now=None):
                 # die unmarkierte Fortsetzung wieder in recall auto
                 out["doppelt"] += 1
                 continue
+            if not alt and not out["sitzung_sensibel"] and c.execute(
+                    "SELECT 1 FROM mem_archiv a JOIN mem_archiv_sitzung s ON s.id=a.sitzung_id WHERE a.uid=? AND a.kanal=? AND "
+                    "a.sitzung_id<>? AND a.zeit BETWEEN ? AND ? AND s.sitzung_sensibel LIMIT 1",
+                    (uid, kanal, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchone():
+                # 3986: Sicherheitsnetz, wenn der Vergleich oben die Kopie nicht erkennt (Stueckgrenze, Echo-Vermerk, Filter):
+                # ein neues Paar zum selben Zeitpunkt wie ein Paar einer MARKIERTEN Sitzung macht diese Sitzung ebenfalls
+                # markiert - die Fortsetzung einer persoenlichen Sitzung kommt nie in recall auto (nur Sichtbarkeit, kein Verlust)
+                c.execute("UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE WHERE id=?", (sitz,))
+                out["sitzung_sensibel"] = True
+                neu_markiert = True
             if any(r[1] != sitz for r in alt):
                 out["doppelt"] += 1
                 continue
