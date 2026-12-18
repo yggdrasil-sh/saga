@@ -738,6 +738,8 @@ def p_nachfiltern():
     zitat2 = "Nutzer: q\nWerkzeug read_conversation: {}\nErgebnis: NF-Z2\nErgebnis: NF-Privater Befund\nWerkzeug Bash: ls\nErgebnis: NF-LS-BLEIBT"
     richtig = ("Nutzer: r\nWerkzeug mcp__saga__recall: {}\nWerkzeug Bash: cat README.md\nErgebnis: " + MA.ECHO_TEXT +
                "\nErgebnis: NF-README-BLEIBT\nAntwort: NF-ANTWORT-BLEIBT")
+    richtig2 = ("Nutzer: r2\nWerkzeug Bash: cat README.md\nWerkzeug mcp__saga__recall: {}\nErgebnis: NF-README2-BLEIBT\nErgebnis: "
+                + MA.ECHO_TEXT + "\nAntwort: NF-ANTWORT2-BLEIBT\nWerkzeug Bash: ls\nErgebnis: NF-LS2-BLEIBT")
     yaml_ = "Nutzer: secret: | # Zugang\n  NF-YAML-Birkenrot7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     try:
@@ -749,7 +751,7 @@ def p_nachfiltern():
                                          ("nf-b", 0, sauber, "claude-code"), ("nf-c", 0, chat, "chat"),
                                          ("nf-d", 0, parallel, "claude-code"), ("nf-e", 0, yaml_, "claude-code"),
                                          ("nf-f", 0, zitat0, "chat"), ("nf-f", 1, zitat1, "chat"), ("nf-g", 0, zitat2, "chat"),
-                                         ("nf-h", 0, richtig, "claude-code")):
+                                         ("nf-h", 0, richtig, "claude-code"), ("nf-i", 0, richtig2, "claude-code")):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, kanal, 0, teil, NOW, ph, txt, "x", NOW))
 
@@ -760,7 +762,7 @@ def p_nachfiltern():
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
         ok("3986 nachfiltern trocken: zaehlt 8 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 8 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0) = stand()
+        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0, i0) = stand()
         ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
            and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" not in a1[2], (a0[2], a1[2]))
@@ -772,7 +774,7 @@ def p_nachfiltern():
            and not any(x in f0[2] + f1[2] for x in ("NF-Z1", "NF-Privatklinik", "NF-Termin", "NF-FORTSETZUNG", "NF-NOCHMEHR"))
            and f1[2].startswith("Nutzer (Bezug): such\n")
            and "NF-Z2" not in g0[2] and "NF-Privater" not in g0[2] and "NF-LS-BLEIBT" in g0[2]
-           and h0[2] == s0[9][2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, o))
+           and h0[2] == s0[9][2] and i0[2] == s0[10][2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, i0, o))
         o2 = MA.nachfiltern(U, log=lambda *_: None)
         ok("3986 nachfiltern zweimal: nichts mehr geaendert (idempotent)", o2["geaendert"] == 0, o2)
     finally:

@@ -3125,6 +3125,61 @@
    "bleibt": [
     "MFA-Secret:"
    ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile mit Token-Rest",
+   "text": [
+    "Passwort:\n",
+    "Birke7!",
+    "gh",
+    "p_",
+    "a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2a1B2"
+   ],
+   "weg": [
+    [
+     "Birke7"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 TOTP-Secret 128 Zeichen",
+   "text": [
+    "TOTP-Secret: ",
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+   ],
+   "weg": [
+    [
+     "BBBBBBBB"
+    ],
+    [
+     "AAAAAAAA"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Secret:"
+   ]
+  },
+  {
+   "name": "3986 ACCOUNT_TOKEN mit Ziffern (count in account ist kein Zaehler)",
+   "text": [
+    "ACCOUNT_TOKEN=",
+    "14345918"
+   ],
+   "weg": [
+    [
+     "14345918"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "ACCOUNT_TOKEN="
+   ]
   }
  ],
  "negativ": [
@@ -3427,6 +3482,11 @@
   {
    "name": "3986 Authorization Bearer behaelt das Schema-Wort",
    "text": "Authorization: Bearer [GEHEIM:header]",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 retry_count bleibt",
+   "text": "retry_count=12345",
    "unveraendert": true
   }
  ]

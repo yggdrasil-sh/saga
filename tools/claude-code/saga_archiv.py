@@ -228,7 +228,7 @@ ZUWEISUNGEN = (
     # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (3986: vor "haupt", sonst nimmt diese nur das erste Wort) (Rest der Zeile bzw. die folgenden Code-Zeilen)
     ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
                          r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\[GEHEIM:[a-z]+\][ \t]?)*)"
-                         r"(\S(?:[^\n]{0,118}\S)?)", _I)),        # 3986: ganzer Rest der Zeile
+                         r"(\S(?:[^\n]{0,2000}\S)?)", _I)),       # 3986: ganzer Rest der Zeile
     ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\r?\n)"
                          r"([ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\r?\n[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*)*)(?=\r?\n|$)", _I)),   # 3986: 8241 6290; letzter Umbruch bleibt
     # "key": "wert" - auch offen bis zum Zeilenende (abgeschnittene Ausgabe: "api_key": "pLIix6ME)
@@ -259,7 +259,7 @@ YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?:-[ \t]+)?" + NAME + r"[ \t]*
                          r"((?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$)|[ \t]*\n(?=(?P=ind)[ \t]+\S))+)", _I | _re.M)   # 3986: Leerzeilen
 TOML_BLOCK = _re.compile(r"(" + NAME + r"[ \t]*=[ \t]*(?P<q>\"\"\"|'''))([^\x00]{1,4000}?)(?=(?P=q))", _I)
 NAECHSTE_ZEILE = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw|pass)(?:[ \t]*:|[ \t]+(?:ist|lautet|is))[ \t]*\r?\n[ \t]*)"
-                            r"((?![^\s]*\[GEHEIM:)[^\s]{4,200})(?=[ \t]*\r?$)",
+                            r"((?![A-Za-z_][A-Za-z0-9_.-]{0,80}=[\"']?\[GEHEIM:[a-z]+\][\"']?(?=[ \t]*\r?$))[^\s]{4,200})(?=[ \t]*\r?$)",
                              _I | _re.M)
 # Vorpruefung (Laufzeit): eine Regel laeuft nur, wenn eines dieser Woerter (klein) im Text steht - in der Reihenfolge der
 # Listen; None = immer. Die Woerter sind Pflichtteile der jeweiligen Regel.
@@ -314,7 +314,7 @@ def schnitt(s, ende=False):
 # Werte, die keine Geheimnisse sind (Platzhalter, Variablen, Zaehler wie "tokens: 1234")
 _PLATZHALTER = _re.compile(r"^(?:\*+|x{3,}|\.{3}|…|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%\(?[A-Za-z_]*\)?s?|null|none|nil|true|"
                            r"false|yes|no|ja|nein|undefined|redacted|\[geheim:[a-z]+\]|changeme|\d{1,3})$", _I)
-_ZAEHLER = _re.compile(r"tokens\W*$|_tokens$|^max_tokens|count|anzahl|_ms$|_len$|[_-](?:ttl|timeout|port|size|length|lifetime|"
+_ZAEHLER = _re.compile(r"tokens\W*$|_tokens$|^max_tokens|(?<!ac)count|anzahl|_ms$|_len$|[_-](?:ttl|timeout|port|size|length|lifetime|"
                       r"age|days|hours|minutes|seconds|secs?|expir\w*|version|id)\W*$", _I)
 _ENV_ZEILE = _re.compile(r"^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]{2,})[ \t]*=[ \t]*[\"']?([^\s\"']*)[\"']?[ \t]*$", _re.M)
 _KANDIDAT = _re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])")

@@ -1097,13 +1097,27 @@ def mcp_archiv_markieren(tok, a):
 _NF_KOPF = re.compile(r"^(Nutzer \(Bezug\)|Nutzer|Antwort|Werkzeug(?: [^\n]{1,200}?)?|Ergebnis): ", re.M)   # Name auch saga:x
 
 
+# 3986: Werkzeuge, deren Ausgabe erst seit 3986 als Echo gilt - nur ihre Ergebnisse koennen im Bestand noch im Klartext stehen;
+# die uebrigen Echo-Werkzeuge wurden schon immer beim Ablegen durch den Vermerk ersetzt
+_NF_NEU = ("archiv_lesen", "archiv_sitzungen", "read_conversation")
+
+
+def _nf_art(name, kanal):
+    """'neu' (Echo seit 3986, im Bestand evtl. Klartext), 'alt' (Echo, schon immer als Vermerk gespeichert), '' (normal)."""
+    if not name or not _ist_echo(name, kanal):
+        return ""
+    m = _ECHO_CHAT_RX.fullmatch(name.strip())
+    kurz = (name.rsplit("__", 1)[-1] if name.startswith("mcp__") else (m.group(1) if m else name)).lower()
+    return "neu" if kurz in _NF_NEU else "alt"
+
+
 def _nf_echo(text, kanal, st):
     """-> (text, n_ersetzt). st = {"offen": [...], "echo": bool} je Paar, wird fortgeschrieben (ueber die Teilgrenze).
-    offen: unbeantwortete Aufrufe (True = Echo-Werkzeug); ein Ergebnis wird ersetzt, solange IRGENDEIN offener Aufruf ein
-    Echo ist (bei parallelen Aufrufen ist die Zuordnung im gespeicherten Text nicht sicher; beantwortet gilt zuerst ein
-    Nicht-Echo). echo: ein gerade ersetztes ALTES Echo-Ergebnis laeuft noch - darin zitierte "Nutzer:"/"Antwort:"-Zeilen
-    (Chat-Zitate) gehoeren dazu, ebenso die Fortsetzung im naechsten Teil hinter "Nutzer (Bezug): ...". Bereits als Vermerk
-    gespeicherte Ergebnisse (neue Uploads) bleiben samt folgender Antwort unberuehrt."""
+    offen: unbeantwortete Aufrufe ('neu' / 'alt' / '' wie _nf_art). Ein Ergebnis im Klartext wird ersetzt, solange ein
+    'neu'-Aufruf offen ist (bei parallelen Aufrufen ist die Zuordnung im gespeicherten Text nicht sicher: streng). Ein schon
+    gespeicherter Vermerk beantwortet zuerst einen 'alt'-Aufruf, ein Klartext-Ergebnis zuerst einen normalen. echo: ein
+    gerade ersetztes altes Ergebnis laeuft noch - darin zitierte Nutzer-/Antwort-/Ergebnis-Zeilen gehoeren dazu, ebenso die
+    Fortsetzung im naechsten Teil hinter "Nutzer (Bezug): ..."; erst ein Werkzeug-Kopf beendet es."""
     koepfe = list(_NF_KOPF.finditer(text))
     out, n = [], 0
 
@@ -1114,6 +1128,12 @@ def _nf_echo(text, kanal, st):
             n += 1
             return ECHO_TEXT + ("\n" if seg.endswith("\n") else "")
         return seg
+
+    def weg(*reihenfolge):
+        for x in reihenfolge:
+            if x in st["offen"]:
+                st["offen"].remove(x)
+                return
     out.append(fortsetzung(0, koepfe[0].start() if koepfe else len(text)))
     for i, m in enumerate(koepfe):
         ende = koepfe[i + 1].start() if i + 1 < len(koepfe) else len(text)
@@ -1125,25 +1145,23 @@ def _nf_echo(text, kanal, st):
             out.append(fortsetzung(zl, ende))
             continue
         if st["echo"] and kopf in ("Nutzer", "Antwort", "Ergebnis"):
-            continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg (erst ein Werkzeug-Kopf endet es)
+            continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg
         seg = text[m.start():ende]
         if kopf.startswith("Werkzeug"):
             st["echo"] = False
-            name = kopf[len("Werkzeug"):].strip()
-            st["offen"].append(bool(name) and _ist_echo(name, kanal))
+            st["offen"].append(_nf_art(kopf[len("Werkzeug"):].strip(), kanal))
         elif kopf == "Ergebnis":
             inhalt = text[m.end():ende]
             st["echo"] = False
-            schon = inhalt.rstrip("\n") == ECHO_TEXT
-            if any(st["offen"]) and not schon:
+            if inhalt.rstrip("\n") == ECHO_TEXT:
+                weg("alt", "neu", "")
+            elif "neu" in st["offen"]:
                 seg = m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else "")
                 n += 1
                 st["echo"] = True
-            if st["offen"]:
-                # ein schon gespeicherter Vermerk gehoert sicher zu einem Echo-Aufruf; sonst gilt zuerst ein Nicht-Echo als
-                # beantwortet (das Echo bleibt bis zuletzt offen und damit streng)
-                weg = (True if True in st["offen"] else False) if schon else (False if False in st["offen"] else True)
-                st["offen"].remove(weg)
+                weg("", "neu", "alt")
+            else:
+                weg("", "alt", "neu")
         else:
             st["echo"] = False
         out.append(seg)
