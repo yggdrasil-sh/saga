@@ -787,6 +787,10 @@ def p_filterwechsel():
     try:
         with db.connect() as c, c:
             MA.setzen(c, U, True)
+        from saga import memory as M_
+        fr = "Warum scheitert der Drucker mit TOKEN=[GEHEIM:wert]?"
+        ok("3986 Schwaerzungsmarken der (geschwaerzten) Frage sind keine Stichworte (selten/keywords)",
+           not any("geheim" in w or w == "wert" for w in MA.selten(fr) + M_.keywords(fr)), (MA.selten(fr), M_.keywords(fr)))
         d1 = MA.ablegen(U, b("fw-1", "Setz TOKEN=4829 bitte"), now=NOW)
         ph1 = pg("SELECT paar_hash FROM mem_archiv WHERE uid=?", (U,))[0][0]
         pg("UPDATE mem_archiv SET paar_hash='alter-filterstand' WHERE uid=?", (U,))      # wie unter einem frueheren Filter
@@ -834,7 +838,12 @@ def p_filterwechsel():
         mk = MA.markieren(U, {"sitzungen": [s1], "sensibel": True}, now=NOW)
         km = pg("SELECT sitzung_sensibel FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-kopie'", (U,))
         ok("3986 Original nachtraeglich markiert: Sitzung mit Paar zum selben Zeitpunkt (Kopie) ebenfalls markiert",
-           mk["sitzungen"] == 1 and km == [(True,)], (mk, km))
+           mk["sitzungen"] == 1 and mk["geaendert"] == 1 and mk["kopien"] == 1 and km == [(True,)], (mk, km))
+        # dasselbe ueber den Upload mit Marke (Chat-Import)
+        pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=FALSE WHERE uid=? AND sitzung IN ('fw-1', 'fw-kopie')", (U,))
+        MA.ablegen(U, {**b("fw-1", "Setz TOKEN=4829 bitte"), "sitzung_sensibel": True}, now=NOW)
+        km = pg("SELECT sitzung_sensibel FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-kopie'", (U,))
+        ok("3986 Upload mit Marke markiert vorhandene Kopie ebenfalls", km == [(True,)], km)
         pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-kopie'", (U,))
         pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE WHERE uid=? AND sitzung='fw-1'", (U,))
         pg("UPDATE mem_archiv SET paar_hash='alter-filterstand-2', text=replace(text, '[GEHEIM:wert]', '4829') WHERE uid=?", (U,))

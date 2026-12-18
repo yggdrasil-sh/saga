@@ -495,6 +495,8 @@ def ablegen(uid, b, tok=None, now=None):
                 out["unveraendert"] += 1
             out["stuecke"] += len(texte)
             out["geschwaerzt"] += n
+        if out["sitzung_sensibel"] and _marke_kopien(c, uid, [sitz], now):     # 3986: wie markieren()
+            neu_markiert = True
         _zaehlen(c, sitz, now)
     print(f"archiv: Konto {_uh(uid)}: {len(paare)} Paare ({out['neu']} neu, {out['aktualisiert']} aktualisiert, {out['doppelt']} doppelt, "
           f"{out['gesperrt_paare']} gesperrt), {out['geschwaerzt']} geschwaerzt", flush=True)
@@ -670,21 +672,25 @@ def markieren(uid, b, tok=None, now=None):
         # db._arg macht aus bool eine Zahl -> (?<>0) wie bei mem_archiv.sensibel
         n = c.execute("UPDATE mem_archiv_sitzung SET sitzung_sensibel=(?<>0), geaendert=? WHERE uid=? AND id = ANY(?) "
                       "AND geloescht IS NULL AND sitzung_sensibel <> (?<>0)", (sens, now, uid, list(ids), sens)).rowcount
-        if sens:
-            # 3986: Kopien (fortgesetzte Sitzung, nach einem Filterwechsel unter anderem paar_hash abgelegt) tragen die Marke mit:
-            # Sitzungen mit einem Paar zum selben Zeitpunkt (gleicher Kanal) wie ein Paar der markierten
-            n_k = c.execute(
-                "UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE, geaendert=? WHERE uid=? AND geloescht IS NULL AND NOT "
-                "sitzung_sensibel AND id IN (SELECT DISTINCT k.sitzung_id FROM mem_archiv a JOIN mem_archiv k ON k.uid=a.uid AND "
-                "k.kanal=a.kanal AND k.sitzung_id<>a.sitzung_id AND k.teil=0 AND k.zeit BETWEEN a.zeit-0.0005 AND a.zeit+0.0005 "
-                "WHERE a.uid=? AND a.sitzung_id = ANY(?) AND a.teil=0 AND a.zeit > 0)", (now, uid, uid, list(ids))).rowcount
-            if n_k:
-                print(f"archiv: Konto {_uh(uid)}: Marke auch fuer {n_k} Sitzungen mit kopiertem Verlauf", flush=True)
-                n = n or n_k
+        n_k = _marke_kopien(c, uid, list(ids), now) if sens else 0
     print(f"archiv: Konto {_uh(uid)}: Marke sensibel={'ja' if sens else 'nein'} fuer {n} von {treffer} Sitzungen", flush=True)
-    if n:
+    if n or n_k:
         _marke_geaendert(uid)
-    return {"sitzungen": int(treffer), "geaendert": int(n or 0), "sensibel": sens}
+    return {"sitzungen": int(treffer), "geaendert": int(n or 0), "sensibel": sens, "kopien": int(n_k or 0)}
+
+
+def _marke_kopien(c, uid, ids, now):
+    """3986: Kopien markierter Sitzungen (fortgesetzte Sitzung, nach einem Filterwechsel unter anderem paar_hash abgelegt) tragen
+    die Marke mit: Sitzungen mit einem Paar zum selben Zeitpunkt (gleicher Kanal, echter Zeitpunkt) wie ein Paar einer der
+    markierten. Fuer markieren() und fuer ablegen() mit Marke. -> Anzahl neu markierter Sitzungen."""
+    n_k = c.execute(
+        "UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE, geaendert=? WHERE uid=? AND geloescht IS NULL AND NOT "
+        "sitzung_sensibel AND id IN (SELECT DISTINCT k.sitzung_id FROM mem_archiv a JOIN mem_archiv k ON k.uid=a.uid AND "
+        "k.kanal=a.kanal AND k.sitzung_id<>a.sitzung_id AND k.teil=0 AND k.zeit BETWEEN a.zeit-0.0005 AND a.zeit+0.0005 "
+        "WHERE a.uid=? AND a.sitzung_id = ANY(?) AND a.teil=0 AND a.zeit > 0)", (now, uid, uid, ids)).rowcount
+    if n_k:
+        print(f"archiv: Konto {_uh(uid)}: Marke auch fuer {n_k} Sitzungen mit kopiertem Verlauf", flush=True)
+    return n_k or 0
 
 
 def _marke_geaendert(uid):
@@ -907,7 +913,7 @@ _SELTEN = re.compile(r"[^\s\"'`(){}\[\],;!?]*\d[^\s\"'`(){}\[\],;!?]*|[^\W\d_][\
 def selten(text):
     """Seltene Stichworte der Frage: mit Ziffer (Ticketnummer, Port, Version) oder mit . _ / : - (Hostname, Befehl, Pfad)."""
     out = []
-    for m in _SELTEN.findall(text or ""):
+    for m in _SELTEN.findall(_MARKE_RX.sub(" ", text or "")):     # 3986: Schwaerzungsmarken sind keine Stichworte
         w = m.strip(".:-/").casefold()
         if len(w) >= 3 and w not in out:
             out.append(w)

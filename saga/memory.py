@@ -787,9 +787,12 @@ def trigrams(w):
     return frozenset(p[i:i + 3] for i in range(len(p) - 2))
 
 
+_GEHEIM_MARKE = re.compile(r"\[GEHEIM:[a-z]+\]|\[Daten\]")
+
+
 def keywords(q):
     out = []
-    for w in words(q):
+    for w in words(_GEHEIM_MARKE.sub(" ", q or "")):        # 3986: Schwaerzungsmarken sind keine Stichworte
         if w not in _STOP and w not in out:
             out.append(w)
     return out[:KW_MAX]

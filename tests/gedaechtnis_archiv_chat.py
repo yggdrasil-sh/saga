@@ -722,7 +722,9 @@ def tag(ts_):
 
 def p_loeschen_marke():
     """Zeitraum loeschen: eine leer gewordene MARKIERTE Sitzung bleibt (traegt die Marke), unmarkierte werden entfernt."""
-    t3 = NOW - 3 * 86400
+    from datetime import datetime
+    from saga.core import TZ
+    t3 = datetime.fromtimestamp(NOW - 3 * 86400, TZ).replace(hour=12, minute=0, second=0, microsecond=0).timestamp()   # Mittag
     # verschiedene Zeitpunkte (gleicher Zeitpunkt in zwei Sitzungen gilt seit 3986 als kopierter Verlauf, die Marke wandert mit)
     for sid_, q, dt_ in (("cc-mark-1", "Wo liegt bachstelze-8181?", 0), ("cc-offen-1", "Wo liegt rotkehlchen-9191?", 1)):
         st, d = req("POST", "/api/v1/memory/archiv", {"kanal": "claude-code", "sitzung": sid_, "paare": [
