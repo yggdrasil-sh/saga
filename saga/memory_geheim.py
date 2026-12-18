@@ -89,7 +89,7 @@ KOEPFE = (
                            r"(?:(?!(?P=q))(?:\\.|[^\n\\]))+)", _I)),
     # ohne Anfuehrungszeichen davor: sid="w"; Path=/ bis Zeilenende oder JSON-Ende; Bestand v3: nur der direkt an der Marke
     # klebende Rest bis Zeilenende ("Cookie: [GEHEIM:header]\"x\"; sid=y"), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
-    ("header", _re.compile(r"((?<![\"'\w-])(?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$)|"
+    ("header", _re.compile(r"((?<![\"'])(?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$)|"
                            r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$))", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),

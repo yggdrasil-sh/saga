@@ -139,7 +139,7 @@ KOEPFE = (
                            r"(?:(?!(?P=q))(?:\\.|[^\n\\]))+)", _I)),
     # ohne Anfuehrungszeichen davor: sid="w"; Path=/ bis Zeilenende oder JSON-Ende; Bestand v3: nur der direkt an der Marke
     # klebende Rest bis Zeilenende ("Cookie: [GEHEIM:header]\"x\"; sid=y"), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
-    ("header", _re.compile(r"((?<![\"'\w-])(?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$)|"
+    ("header", _re.compile(r"((?<![\"'])(?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$)|"
                            r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$))", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
@@ -1529,15 +1529,19 @@ def chat_paare(g):
                 kand = [ziel] if ziel is not None else []
                 rest = [w for w in gruppe_von.pop(bez, []) if w in offen] if bez and ziel is None else []
                 if rest:
-                    # 3986: expliziter Bezug auf einen Aufruf, der bei einer mehrdeutigen Zuordnung als verbraucht galt - dann
-                    # gehoerte das fruehere Ergebnis zu einem der uebrigen; einen davon schliessen, streng entscheiden
+                    # 3986: expliziter Bezug auf einen Aufruf, der bei einer vermuteten Zuordnung als verbraucht galt - dann
+                    # gehoerte das fruehere Ergebnis zu einem der uebrigen; einen davon schliessen, so streng wie die Runde
+                    # (die uebrigen tragen nach einer mehrdeutigen Zuordnung die strenge Entscheidung)
                     offen.remove(rest[0])
-                    u = {_chat_urteil(w, t.get("name")) for w in rest} | {rest[0][3] or "geheim"}
+                    u = {_chat_urteil(w, t.get("name")) for w in rest}
                     if "echo" in u:
                         add("ergebnis", ECHO_TEXT, ref=bez)
-                    else:
+                    elif "geheim" in u:
                         meta["geschwaerzt"] += 1
                         add("ergebnis", "[GEHEIM:datei]", ref=bez)
+                    else:
+                        s_ = _chat_ergebnis_text(t.get("inhalt"))
+                        add("ergebnis", ("Fehler: " if t.get("fehler") else "") + s_ if s_ else "", ref=bez)
                     continue
                 if bez and ziel is None and not any(w[0] == bez for w in offen):
                     # 3986: Bezug auf einen Aufruf, der im Export fehlt - wie der Server ("steht sein Aufruf gar nicht im Paar,
@@ -1560,6 +1564,8 @@ def chat_paare(g):
                 urteile = {_chat_urteil(w, t.get("name")) for w in kand} or {_chat_urteil(None, t.get("name"))}
                 urteil = "echo" if "echo" in urteile else "geheim" if "geheim" in urteile else "normal"
                 if ziel is not None:
+                    if len(kand) > 1:
+                        gruppe_von[ziel[0]] = [w for w in kand if w is not ziel]
                     offen.remove(ziel)
                     bez = ziel[0] if not ziel[3] or _ref(t.get("bezug")) else None   # geerbt: Zuordnung nur vermutet
                 elif kand:

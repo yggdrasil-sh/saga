@@ -292,6 +292,14 @@ def p_client(cl, tmp):
     ok("3986 gemischte Bezuege: Runde geschlossen, Wert weg, spaeteres pwd bleibt",
        len(bm) == 3 and bm[0]["text"] == "[GEHEIM:datei]" and bm[2]["text"] == "/arbeit/PWD4-BLEIBT"
        and not any("Birke7xq" in b["text"] for b in alle_), bm)
+    # Codex 18 B2: zwei harmlose Aufrufe, erstes Ergebnis ohne Bezug (vermutet ls), zweites mit Bezug auf ls - Inhalt bleibt
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "id": "tu-a", "input": {"command": "ls"}},
+                                      {"t": "werkzeug", "name": "bash", "id": "tu-b", "input": {"command": "pwd"}},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "/arbeit/PWD5-BLEIBT"},
+                                      {"t": "ergebnis", "name": "bash", "bezug": "tu-a", "inhalt": "LS5-BLEIBT"}]
+    bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
+    ok("3986 vermutete Zuordnung, dann expliziter Bezug: harmlose Inhalte bleiben",
+       [b["text"] for b in bm] == ["/arbeit/PWD5-BLEIBT", "LS5-BLEIBT"] and bm[1].get("bezug") == "tu-a", bm)
     # Codex 14 B2: Name weicht ab (bash/Bash) - dann alle offenen Aufrufe als Kandidaten, streng
     ngm["nachrichten"] = ngm["nachrichten"][:2]
     ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}},

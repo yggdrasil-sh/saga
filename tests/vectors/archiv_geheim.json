@@ -3309,6 +3309,40 @@
    "bleibt": [
     "Cookie: "
    ]
+  },
+  {
+   "name": "3986 Cookie nach Bindestrich (Codex 18)",
+   "text": [
+    "-Cookie: lang=de; sid=",
+    "Farn8Kiesel"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "-Cookie: "
+   ]
+  },
+  {
+   "name": "3986 Cookie nach JSON-Zeilenumbruch \\n (Codex 18)",
+   "text": [
+    "{\"trace\":\"request\\nCookie: lang=de; sid=",
+    "Farn8Kiesel",
+    "\"}"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "{\"trace\":\"request\\nCookie: ",
+    "\"}"
+   ]
   }
  ],
  "negativ": [
