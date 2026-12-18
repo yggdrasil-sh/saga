@@ -1120,10 +1120,10 @@ def _nf_schwaerzen(text, bekannte):
 
 
 def nachfiltern(uid, trocken=False, log=print):
-    """-> {"stuecke", "geaendert", "geschwaerzt", "uebersprungen"}; kleine Transaktionen; ein inzwischen geaendertes Stueck
+    """-> {"stuecke", "geaendert", "geschwaerzt", "uebersprungen", "zu_lang" [Stueck-ids]}; kleine Transaktionen; ein inzwischen geaendertes Stueck
     (anderer text_hash) bleibt unangetastet."""
     bekannte = G.bekannte_werte(uid)
-    out = {"stuecke": 0, "geaendert": 0, "geschwaerzt": 0, "uebersprungen": 0}
+    out = {"stuecke": 0, "geaendert": 0, "geschwaerzt": 0, "uebersprungen": 0, "zu_lang": []}
     with _db() as c:
         ids = [r[0] for r in c.execute("SELECT id FROM mem_archiv WHERE uid=? ORDER BY paar_hash, teil", (uid,)).fetchall()]
     sitzungen = set()
@@ -1134,9 +1134,12 @@ def nachfiltern(uid, trocken=False, log=print):
             for rid, kanal, ph, teil, text, gs, th, sid in rows:
                 out["stuecke"] += 1
                 t2, ng = _nf_schwaerzen(text, bekannte)
-                if len(t2) > 8000:                   # Marken koennen verlaengern: wie beim Ablegen kuerzen, Kante, nochmal filtern
-                    t2 = G.schwaerzen(G.schnitt(kopf_ende(t2, 7900))[0], bekannte)[0][:8000]
                 if t2 == text:
+                    continue
+                if len(t2) > 8000:
+                    # Marken koennen verlaengern; kuerzen wuerde harmlosen Text dauerhaft verlieren (Codex 14). Nichts aendern,
+                    # nur melden (Stueck-id) - aufraeumen gezielt mit archiv_loeschen / Sitzung markieren.
+                    out["zu_lang"].append(rid)
                     continue
                 out["geaendert"] += 1
                 out["geschwaerzt"] += ng
@@ -1149,6 +1152,7 @@ def nachfiltern(uid, trocken=False, log=print):
                     else:
                         out["uebersprungen"] += 1
                         out["geaendert"] -= 1
+                        out["geschwaerzt"] -= ng
         if sitzungen and not trocken:
             with _db() as c, c:
                 for sid in sitzungen:
@@ -1161,6 +1165,7 @@ def nachfiltern(uid, trocken=False, log=print):
         except Exception:  # noqa: BLE001
             pass
     log(f"archiv-nachfiltern: Konto {_uh(uid)}: {out['stuecke']} Stuecke, {out['geaendert']} geaendert "
-        f"({out['geschwaerzt']} Schwaerzungen, {out['uebersprungen']} inzwischen geaendert)"
+        f"({out['geschwaerzt']} Schwaerzungen, {out['uebersprungen']} inzwischen geaendert"
+        f"{', ' + str(len(out['zu_lang'])) + ' zu lang und NICHT geaendert, Stueck-ids ' + ','.join(map(str, out['zu_lang'][:50])) if out['zu_lang'] else ''})"
         f"{' - trocken, nichts geschrieben' if trocken else ' - neue Vektoren bettet der Server ein (laufend bzw. beim naechsten Start)'}")
     return out

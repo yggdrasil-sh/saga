@@ -1025,7 +1025,8 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 - **Bestand nachfiltern (3986):** `python run.py gedaechtnis archiv-nachfiltern [--konto <name>] [--trocken]` – nach einer
   Filter-Änderung (`GEHEIM_VERSION`): schwärzt jeden Abschnitt mit den aktuellen Mustern und den bekannten Werten des Kontos;
   geänderte Stücke werden sensibel und verlieren ihren Vektor (der Worker bettet neu ein). Löscht nichts, beliebig oft.
-  `--trocken` zählt nur. Echo-Kopien im Bestand (Ergebnisse von `archiv_lesen`/`archiv_sitzungen`/`read_conversation` aus
+  `--trocken` zählt nur. Würde ein Stück durch die Marken länger als 8000 Zeichen, bleibt es unverändert und wird mit
+  seiner Stück-id gemeldet (kürzen hieße harmlosen Text verlieren). Echo-Kopien im Bestand (Ergebnisse von `archiv_lesen`/`archiv_sitzungen`/`read_conversation` aus
   der Zeit vor der erweiterten Echo-Sperre) erkennt es bewusst nicht: ohne Werkzeug-ids ist die Zuordnung im gespeicherten
   Text nicht sicher, eine Heuristik hat harmlose Ausgaben und Antworten mitgelöscht. Solche Paare räumt man gezielt mit
   `archiv_loeschen` auf (Folgeticket).

@@ -4357,7 +4357,7 @@ def cli(args):
         rest.remove("--trocken")
     if rest:
         sys.exit(f"Unbekannte Angabe: {' '.join(rest)}\n{CLI_USAGE}")
-    if args[0] == "archiv-nachfiltern":          # 3986: Bestand mit dem aktuellen Filter und der Echo-Sperre nachbearbeiten
+    if args[0] == "archiv-nachfiltern":          # 3986: Bestand mit dem aktuellen Filter nachschwaerzen
         from saga import memory_archiv
         with _db() as c:
             alle = [r[0] for r in c.execute("SELECT DISTINCT uid FROM mem_archiv ORDER BY uid").fetchall()]

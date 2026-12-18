@@ -738,13 +738,15 @@ def p_nachfiltern():
     lang1 = "Nutzer (Bezug): p\nErgebnis: " + MA.ECHO_TEXT + "\nAntwort: NF-SCHLUSS-BLEIBT"
     yaml_ = "Nutzer: secret: | # Zugang\n  NF-YAML-Birkenrot7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
+    viel = "Nutzer: v\nErgebnis: " + "TOKEN=123456\n" * 250 + "NF-MITTE-BLEIBT\n" + "TOKEN=123456\n" * 250 + "Antwort: NF-ENDE"
+    assert len(viel) < 8000
     try:
         with db.connect() as c, c:
             MA.setzen(c, U, True)
             sid = c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert) VALUES (?,?,?,?,?,?,?) "
                             "RETURNING id", (U, "claude-code", "nf", NOW, NOW, NOW, NOW)).fetchone()[0]
             for ph, teil, txt in (("nf-a", 0, teil0), ("nf-a", 1, teil1), ("nf-b", 0, sauber), ("nf-c", 0, fixture),
-                                  ("nf-d", 0, lang), ("nf-d", 1, lang1), ("nf-e", 0, yaml_)):
+                                  ("nf-d", 0, lang), ("nf-d", 1, lang1), ("nf-e", 0, yaml_), ("nf-f", 0, viel)):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, "claude-code", 0, teil, NOW, ph, txt, "x", NOW))
 
@@ -755,13 +757,15 @@ def p_nachfiltern():
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
         ok("3986 nachfiltern trocken: zaehlt 2 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 2 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0, d0, d1, e0) = stand()
+        (a0, a1, b0, c0, d0, d1, e0, f0) = stand()
         ok("3986 nachfiltern: TOKEN-Ziffern und YAML-Block geschwaerzt, sonst Wort fuer Wort wie vorher",
            a0[2] == teil0.replace("TOKEN=482916", "TOKEN=[GEHEIM:wert]") and "NF-YAML" not in e0[2] and "secret: | # Zugang" in e0[2]
            and "Antwort: ok" in e0[2], (a0[2], e0[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
            a0[3] and e0[3] and a0[5] and e0[5] and a0[6] == "" and a0[7] != "x" and o["geaendert"] == 2
            and [a1, b0, c0, d0, d1] == [s0[1], s0[2], s0[3], s0[4], s0[5]], (a0[3:], e0[3:], o))
+        ok("3986 nachfiltern: wuerde ein Stueck durch Marken zu lang, bleibt es ganz unveraendert und wird mit id gemeldet (Codex 14)",
+           f0 == s0[7] and len(o["zu_lang"]) == 1 and len(tr["zu_lang"]) == 1 and "NF-MITTE-BLEIBT" in f0[2], (o, f0[3:]))
         ok("3986 nachfiltern: harmlose Ausgaben (archiv_id im Fixture, pwd vor Teilgrenze) und Antworten bleiben (Codex 13 A1/A2)",
            "NF-FIX-BLEIBT" in c0[2] and '"archiv_id":7' in c0[2] and "NF-PWD-BLEIBT" in d0[2] and "NF-SCHLUSS-BLEIBT" in d1[2], (c0, d0[2][-120:], d1))
         o2 = MA.nachfiltern(U, log=lambda *_: None)

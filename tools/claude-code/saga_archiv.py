@@ -1475,6 +1475,7 @@ def chat_paare(g):
     for mi, m in enumerate(g["nachrichten"]):
         if m["rolle"] == "nutzer":
             neu(m["zeit"], m.get("uuid"))
+            offen.clear()                        # 3986: offene (auch mehrdeutige) Aufrufe gelten nur im eigenen Paar
             texte = [t["text"].strip() for t in m["teile"] if t["t"] == "text" and t["text"].strip()]
             texte += [_anhang_text(t) for t in m["teile"] if t["t"] == "anhang"]
             texte += [_vermerk(t.get("typ")) for t in m["teile"] if t["t"] == "vermerk"]
@@ -1512,7 +1513,9 @@ def chat_paare(g):
                     # Namen genau ein offener Aufruf). Mehrdeutig: kein Bezug (der Server behandelt das Ergebnis paarweit
                     # vorsichtig) und hier die strengste Entscheidung aller Kandidaten - sonst konnte die Ausgabe von
                     # "cat .env" als Ergebnis eines harmlosen "ls" gelten.
-                    kand = [w for w in offen if w[1] == t.get("name")] if t.get("name") else list(offen)
+                    nm = str(t.get("name") or "").casefold()
+                    kand = [w for w in offen if w[1].casefold() == nm] if nm else []
+                    kand = kand or list(offen)       # Name weicht ab (bash/Bash, anderer Name): alle offenen, streng
                     if len(kand) == 1:
                         ziel = kand[0]
                     bez = None

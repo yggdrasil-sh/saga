@@ -252,6 +252,27 @@ def p_client(cl, tmp):
     ok("3986 unbekannter Bezug (Aufruf fehlt im Export): nie umgebogen, Inhalt ersetzt, Bezug bleibt; der echte Bezug passt",
        len(bm) == 2 and bm[0] == {"art": "ergebnis", "text": "[GEHEIM:datei]", "bezug": "tu-fehlt"}
        and bm[1].get("bezug") == "tu-ls" and bm[1]["text"] == "a.txt", bm)
+    # Codex 14 A2: Mehrdeutigkeit bleibt im eigenen Paar - ein eindeutiges pwd der naechsten Frage wird nicht mitgeschwaerzt
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "input": {"command": "ls"}},
+                                      {"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "KASSE=Birke7xqWALD"},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "a.txt b.txt"}]
+    ngm["nachrichten"] += [{"rolle": "nutzer", "zeit": 1796000010.0, "uuid": "k3", "teile": [{"t": "text", "text": "Wo bin ich?"}]},
+                           {"rolle": "assistent", "zeit": 1796000011.0, "uuid": "k4", "teile": [
+                               {"t": "werkzeug", "name": "bash", "input": {"command": "pwd"}},
+                               {"t": "ergebnis", "name": "bash", "inhalt": "/arbeit/PWD-BLEIBT"}]}]
+    pp = cl.chat_paare(ngm)[1]
+    b2 = [b for b in pp[1]["bloecke"] if b["art"] == "ergebnis"]
+    ok("3986 offene mehrdeutige Aufrufe enden mit dem Paar: pwd der naechsten Frage eindeutig zugeordnet, Text bleibt",
+       len(pp) == 2 and len(b2) == 1 and b2[0].get("bezug") and b2[0]["text"] == "/arbeit/PWD-BLEIBT"
+       and not any("Birke7xq" in b["text"] for b in pp[0]["bloecke"]), b2)
+    # Codex 14 B2: Name weicht ab (bash/Bash) - dann alle offenen Aufrufe als Kandidaten, streng
+    ngm["nachrichten"] = ngm["nachrichten"][:2]
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}},
+                                      {"t": "ergebnis", "name": "Bash", "inhalt": "KASSE=Birke7xqWALD"}]
+    bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
+    ok("3986 abweichende Schreibweise des Namens: zugeordnet, sensibles Ergebnis ersetzt",
+       len(bm) == 1 and bm[0]["text"] == "[GEHEIM:datei]" and bm[0].get("bezug"), bm)
     z1 = [p["zeit"] for p in cl.chat_paare(ng)[1]]
     ok("ohne created_at: Ersatzzeit verschieden je Nachricht (kein gleicher paar_hash), stabil", len(set(z1)) == 3
        and z1 == [p["zeit"] for p in cl.chat_paare(ng)[1]] and all(1796000000 < t_ < 1796000010 for t_ in z1), z1)
