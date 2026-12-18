@@ -3343,6 +3343,40 @@
     "{\"trace\":\"request\\nCookie: ",
     "\"}"
    ]
+  },
+  {
+   "name": "3986 JSON-maskierter Cookie-Header: nur der Wert (Codex 19)",
+   "text": [
+    "{\"command\":\"curl -H \\\"Cookie: sid=",
+    "Farn8Kiesel",
+    "\\\" https://example.invalid/r -o report.txt\",\"status\":\"ok\"}"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "\\\" https://example.invalid/r -o report.txt\",\"status\":\"ok\"}"
+   ]
+  },
+  {
+   "name": "3986 TOTP-Seed in Anfuehrungszeichen (Codex 19 B2)",
+   "text": [
+    "TOTP-Seed: \"",
+    "KIESELFARNWALD82",
+    "\""
+   ],
+   "weg": [
+    [
+     "KIESELFARNWALD82"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Seed: \""
+   ]
   }
  ],
  "negativ": [
@@ -3680,6 +3714,21 @@
   {
    "name": "3986 Bestand v3: TOTP-Marke in JSON, weitere Felder bleiben (Codex 17)",
    "text": "{\"message\":\"TOTP-Secret: [GEHEIM:wert]\",\"status\":\"ok\"}",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Unauthorized ist kein Schluessel (Codex 19)",
+   "text": "HTTP 401 Unauthorized: Access denied",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 authorization_endpoint ist oeffentlich (Codex 19)",
+   "text": "\"authorization_endpoint\": \"https://saga.example.invalid/oauth/authorize\"",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 JSON-maskierte Cookie-Marke: zweiter Lauf aendert nichts (Codex 19)",
+   "text": "{\"command\":\"curl -H \\\"Cookie: [GEHEIM:header]\\\" https://example.invalid/r -o report.txt\",\"status\":\"ok\"}",
    "unveraendert": true
   }
  ]

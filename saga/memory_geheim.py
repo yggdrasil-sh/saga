@@ -85,7 +85,7 @@ KOEPFE = (
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
     # 3986: in Anfuehrungszeichen ("Cookie: ..." in Shell oder JSON): Wert bis zum passenden schliessenden Zeichen (\" im
     # JSON-Text ist Inhalt, kein Ende) - der Rest der Zeile (Folgebefehl, URL, weitere JSON-Felder) bleibt
-    ("header", _re.compile(r"((?P<q>\\?[\"'])(?:set-)?cookie\s*:\s*(?!\s))(?P<v>(?!\[GEHEIM:[a-z]+\](?:\s|(?P=q)|$))(?=\[GEHEIM:|(?:(?!(?P=q))(?:\\.|[^\n\\]))*?=)"
+    ("header", _re.compile(r"((?<!\\)(?P<q>\\?[\"'])(?:set-)?cookie\s*:\s*(?!\s))(?P<v>(?!\[GEHEIM:[a-z]+\](?:\s|(?P=q)|$))(?=\[GEHEIM:|(?:(?!(?P=q))(?:\\.|[^\n\\]))*?=)"
                            r"(?:(?!(?P=q))(?:\\.|[^\n\\]))+)", _I)),
     # ohne Anfuehrungszeichen davor: sid="w"; Path=/ bis Zeilenende oder JSON-Ende; Bestand v3: nur der direkt an der Marke
     # klebende Rest bis Zeilenende ("Cookie: [GEHEIM:header]\"x\"; sid=y"), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
@@ -168,9 +168,10 @@ _KEIN_WERT = {"falsch", "richtig", "korrekt", "abgelaufen", "leer", "ungueltig",
               "empty", "invalid", "set", "not", "too", "still", "the", "a", "an", "now", "same", "required", "pflicht", "optional",
               "neu", "new", "alt", "old", "geheim", "secret", "sicher", "secure", "schwach", "weak", "stark", "strong", "hier",
               "here", "unten", "oben", "below", "above", "bekannt", "known", "unbekannt", "unknown"}
-# Name einer Zuweisung, deren Wert geschwaerzt wird (author/authority sind keine Geheimnisse)
+# Name einer Zuweisung, deren Wert geschwaerzt wird (author/authority/Unauthorized/authorization_endpoint sind keine
+# Geheimnisse; 3986: genau "authorization" schon)
 _NAME_KW = (r"(?:passw(?:or)?d|passwort|kennwort|passphrase|sshpass|(?<![a-z])pass(?![a-z])|(?<![a-z])pw(?![a-z])|psk|pwd|secret|geheim|"
-            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or(?!iz))|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
+            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|authorization(?![\w-])|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
             r"conn(?:ection)?[_-]?str(?:ing)?)")
 # Ganzer Bezeichner (Wortanfang, hoechstens 80 Zeichen), der ein Stichwort enthaelt. Der Bezeichner wird ueber
 # (?=(?P<nm>...))(?P=nm) am Stueck genommen (wie eine atomare Gruppe): scheitert der Rest, wird nicht zurueckverfolgt
@@ -184,7 +185,7 @@ _GLEICH = r"\s*(?:[=\uff1d]|[:\uff1a](?!//))[ \t\u00a0\u3000]*"   # = : (auch Vo
 ZUWEISUNGEN = (
     # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (3986: vor "haupt", sonst nimmt diese nur das erste Wort) (Rest der Zeile bzw. die folgenden Code-Zeilen)
     ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
-                         r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\[GEHEIM:[a-z]+\][ \t]*)*)"
+                         r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\\?[\"'])?(?:\[GEHEIM:[a-z]+\][ \t]*)*)"
                          r"([^\s\"'\\](?:[^\n\"'\\]{0,2000}[^\s\"'\\])?)", _I)),   # 3986: Rest der Zeile bis zu " ' \ (JSON-Grenze)
     ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\r?\n)"
                          r"([ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\r?\n[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*)*)(?=\r?\n|$)", _I)),   # 3986: 8241 6290; letzter Umbruch bleibt

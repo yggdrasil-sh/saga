@@ -300,6 +300,16 @@ def p_client(cl, tmp):
     bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
     ok("3986 vermutete Zuordnung, dann expliziter Bezug: harmlose Inhalte bleiben",
        [b["text"] for b in bm] == ["/arbeit/PWD5-BLEIBT", "LS5-BLEIBT"] and bm[1].get("bezug") == "tu-a", bm)
+    # Codex 19 B1: drei harmlose Aufrufe, Ergebnisse ohne Bezug, dann mit Bezug auf ls, dann auf pwd - alle Inhalte bleiben
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "id": "tu-a", "input": {"command": "ls"}},
+                                      {"t": "werkzeug", "name": "bash", "id": "tu-b", "input": {"command": "pwd"}},
+                                      {"t": "werkzeug", "name": "bash", "id": "tu-c", "input": {"command": "date"}},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "DATE6-BLEIBT"},
+                                      {"t": "ergebnis", "name": "bash", "bezug": "tu-a", "inhalt": "LS6-BLEIBT"},
+                                      {"t": "ergebnis", "name": "bash", "bezug": "tu-b", "inhalt": "/arbeit/PWD6-BLEIBT"}]
+    bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
+    ok("3986 vermutete Zuordnung, dann zwei explizite Bezuege: harmlose Inhalte bleiben",
+       [b["text"] for b in bm] == ["DATE6-BLEIBT", "LS6-BLEIBT", "/arbeit/PWD6-BLEIBT"], bm)
     # Codex 14 B2: Name weicht ab (bash/Bash) - dann alle offenen Aufrufe als Kandidaten, streng
     ngm["nachrichten"] = ngm["nachrichten"][:2]
     ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}},
