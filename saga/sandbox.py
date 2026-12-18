@@ -879,7 +879,10 @@ def embed_blocked():
 
 def start_report():
     """Beim Start (app.py lifespan): laut melden, was zurueckgehalten wird und was ohne Freigabe nicht geht. Ohne Sandbox
-    nur, wenn noch Zeilen aus einem Sandbox-Lauf warten - und (2928) die Warnung "Produktiv-Marke fehlt"."""
+    nur, wenn noch Zeilen aus einem Sandbox-Lauf warten - und (2928) die Warnung "Produktiv-Marke fehlt".
+    3987: start_hold (Sandbox) bzw. after_run (ohne Sandbox) laufen bewusst AUSSERHALB des try - schlagen sie fehl, startet
+    Saga nicht (sonst gingen Sandbox-Daten hinaus). Ohne Vermerk macht after_run nur ein SELECT. Nur der Bericht darunter
+    haelt den Start nie auf."""
     import db
     if ON:
         # 3987: vor allen Arbeitern zurueckhalten, was noch wartet - schlaegt das fehl, startet die Sandbox nicht (kein try)
