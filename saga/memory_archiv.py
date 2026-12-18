@@ -413,7 +413,12 @@ def ablegen(uid, b, tok=None, now=None):
                                            (uid, sitz, ph)).fetchall()]
             if nrs and p["nr"] not in nrs:
                 ph = hashlib.sha256(f"{ph}#{p['nr']}".encode()).hexdigest()
-            if (ph in weg_ or basis in weg_ or (p["zeit"] > 0 and zeit_schluessel(kanal, p["zeit"]) in weg_)
+            # 3986: lebt das Paar (gleiche Nummer, gleicher Zeitpunkt) noch in DIESER Sitzung, gilt eine Loeschsperre nicht -
+            # sie stammt dann von einer anderen Sitzung (z. B. einer geloeschten Kopie unter neuem Filterstand)
+            eigen = p["zeit"] > 0 and c.execute(
+                "SELECT 1 FROM mem_archiv WHERE uid=? AND sitzung_id=? AND nr=? AND teil=0 AND zeit BETWEEN ? AND ? LIMIT 1",
+                (uid, sitz, p["nr"], p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchone()
+            if ((not eigen and (ph in weg_ or basis in weg_ or (p["zeit"] > 0 and zeit_schluessel(kanal, p["zeit"]) in weg_)))
                     or any(v <= p["zeit"] <= bi for v, bi in sperren)):
                 out["gesperrt_paare"] += 1
                 continue
@@ -665,6 +670,17 @@ def markieren(uid, b, tok=None, now=None):
         # db._arg macht aus bool eine Zahl -> (?<>0) wie bei mem_archiv.sensibel
         n = c.execute("UPDATE mem_archiv_sitzung SET sitzung_sensibel=(?<>0), geaendert=? WHERE uid=? AND id = ANY(?) "
                       "AND geloescht IS NULL AND sitzung_sensibel <> (?<>0)", (sens, now, uid, list(ids), sens)).rowcount
+        if sens:
+            # 3986: Kopien (fortgesetzte Sitzung, nach einem Filterwechsel unter anderem paar_hash abgelegt) tragen die Marke mit:
+            # Sitzungen mit einem Paar zum selben Zeitpunkt (gleicher Kanal) wie ein Paar der markierten
+            n_k = c.execute(
+                "UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE, geaendert=? WHERE uid=? AND geloescht IS NULL AND NOT "
+                "sitzung_sensibel AND id IN (SELECT DISTINCT k.sitzung_id FROM mem_archiv a JOIN mem_archiv k ON k.uid=a.uid AND "
+                "k.kanal=a.kanal AND k.sitzung_id<>a.sitzung_id AND k.teil=0 AND k.zeit BETWEEN a.zeit-0.0005 AND a.zeit+0.0005 "
+                "WHERE a.uid=? AND a.sitzung_id = ANY(?) AND a.teil=0 AND a.zeit > 0)", (now, uid, uid, list(ids))).rowcount
+            if n_k:
+                print(f"archiv: Konto {_uh(uid)}: Marke auch fuer {n_k} Sitzungen mit kopiertem Verlauf", flush=True)
+                n = n or n_k
     print(f"archiv: Konto {_uh(uid)}: Marke sensibel={'ja' if sens else 'nein'} fuer {n} von {treffer} Sitzungen", flush=True)
     if n:
         _marke_geaendert(uid)

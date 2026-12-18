@@ -815,8 +815,28 @@ def p_filterwechsel():
                                 "AND x.sitzung='fw-1'", (U,))]
         ok("3986 Ursprungssitzung waechst, ihr neuer Hash gehoert schon der Kopie: eigener Hash, Nachtrag nicht verloren",
            dg["doppelt"] == 0 and dg["aktualisiert"] == 1 and any("NACHTRAG-URSPRUNG" in x for x in tg) and len(tg) == 1, (dg, tg))
+        # Codex 35 A1: Kopie regulaer loeschen (Sperren fuer Basis-Hash/Zeit) - das Original waechst trotzdem weiter
+        sk = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-fort2'", (U,))[0][0]
+        MA.loeschen(U, {"sitzungen": [sk]}, now=NOW)
+        gw["paare"][0]["bloecke"].append({"art": "text", "text": "NACHTRAG-ZWEI"})
+        dg2 = MA.ablegen(U, gw, now=NOW)
+        tg = " ".join(r[0] for r in pg("SELECT s.text FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id WHERE s.uid=? "
+                                       "AND x.sitzung='fw-1'", (U,)))
+        ok("3986 nach Loeschen der Kopie: Original waechst weiter (Sperre der Kopie gilt nicht fuer die lebende Ursprungssitzung)",
+           dg2["gesperrt_paare"] == 0 and dg2["aktualisiert"] == 1 and "NACHTRAG-ZWEI" in tg, (dg2, tg[-200:]))
         pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-fort2'", (U,))
+        pg("DELETE FROM mem_archiv_weg WHERE uid=?", (U,))
         MA.ablegen(U, b("fw-1", "Setz TOKEN=4829 bitte"), now=NOW)
+        # Codex 35 A2: Original und Kopie unmarkiert, dann nur das Original markieren -> die Kopie traegt die Marke mit
+        pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=FALSE WHERE uid=? AND sitzung='fw-1'", (U,))
+        MA.ablegen(U, b("fw-kopie", "Ganz andere Fassung derselben Nachricht"), now=NOW)
+        s1 = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-1'", (U,))[0][0]
+        mk = MA.markieren(U, {"sitzungen": [s1], "sensibel": True}, now=NOW)
+        km = pg("SELECT sitzung_sensibel FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-kopie'", (U,))
+        ok("3986 Original nachtraeglich markiert: Sitzung mit Paar zum selben Zeitpunkt (Kopie) ebenfalls markiert",
+           mk["sitzungen"] == 1 and km == [(True,)], (mk, km))
+        pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-kopie'", (U,))
+        pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=TRUE WHERE uid=? AND sitzung='fw-1'", (U,))
         pg("UPDATE mem_archiv SET paar_hash='alter-filterstand-2', text=replace(text, '[GEHEIM:wert]', '4829') WHERE uid=?", (U,))
         pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=FALSE WHERE uid=? AND sitzung='fw-1'", (U,))
         pg("UPDATE mem_archiv SET paar_hash=?, text=replace(text, '4829', '[GEHEIM:wert]') WHERE uid=?", (ph1, U))
