@@ -550,6 +550,9 @@ with _db() as c, c:
     c.execute("INSERT INTO note_mention (note_id, person, block_id, first_by, first_at) VALUES (?, 'sbx-bob', '', 'sbx-anna', ?)",
               (nid, time.time()))
     run_k = c.execute("SELECT at FROM instanz WHERE k='sandbox_lauf'").fetchone()
+    # Push-Auftrag aus dem Lauf an ein (damals) freigegebenes Ziel - nach dem Lauf neu bestimmt (Relais): verwerfen
+    c.execute("INSERT INTO push_queue (uid, sub_id, kind, data, created, next_at) VALUES ('sbx-anna', ?, 'job.done', '{}', ?, ?)",
+              (sid, time.time(), time.time() + 3600))
 with _db() as c:
     fed_alt = c.execute("SELECT last_error FROM fed_outbox WHERE payload LIKE ?", ("%" + mark + "-alt%",)).fetchone()[0]
     pq_alt = c.execute("SELECT COUNT(*) FROM push_queue WHERE kind='chat.message'").fetchone()[0]
@@ -682,6 +685,8 @@ def server_probe():
            [r["path"] for r in sinks["fed"].reqs])
         ok("Lauf 2: die zurueckgehaltene Webhook-Zustellung ging NICHT hinaus", not sinks["hook"].body_has("evt_" + mark), len(sinks["hook"].reqs))
         if k4:
+            jd = q(dburl, "SELECT count(*) FROM push_queue WHERE kind='job.done'")
+            ok("Lauf 2 (K4): Push-Auftrag aus dem Sandbox-Lauf verworfen (Ziel wird beim Senden neu bestimmt)", jd[0][0] == 0, jd)
             mn = q(dburl, "SELECT notified FROM note_mention WHERE note_id=%s", (k4["nid"],))
             rk = q(dburl, "SELECT count(*) FROM instanz WHERE k='sandbox_lauf'")
             ok("Lauf 2 (K4): wartende Erwaehnung aus dem Sandbox-Lauf entfaellt (notified gesetzt, Hinweis im Log, Vermerk weg)",

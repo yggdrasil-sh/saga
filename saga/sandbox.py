@@ -733,15 +733,20 @@ def run_mark(c):
 def after_run(c):
     """3987 (Pruefer): erster Start OHNE Sandbox nach einem Sandbox-Lauf - verzoegerte Erzeuger aus dem Lauf entfallen, statt
     jetzt erst hinauszugehen: Seitenerwaehnungen, die noch auf ihre Wartezeit warteten (mentions.DELAY), gelten als
-    mitgeteilt (eine Mitteilung von damals waere ohnehin falsch, wie verworfener Push). -> {"mentions": n} oder None."""
+    mitgeteilt (eine Mitteilung von damals waere ohnehin falsch, wie verworfener Push); Push-Auftraege aus dem Lauf werden
+    verworfen. -> {"mentions": n, "push": n} oder None."""
     if c.execute("SELECT to_regclass('public.instanz')").fetchone()[0] is None:
         return None
     r = c.execute("SELECT at FROM instanz WHERE k=?", (RUN_K,)).fetchone()
     if not r:
         return None
-    m = c.execute("UPDATE note_mention SET notified=? WHERE notified IS NULL AND first_at>=?", (time.time(), float(r[0]))).rowcount
+    since = float(r[0])
+    m = c.execute("UPDATE note_mention SET notified=? WHERE notified IS NULL AND first_at>=?", (time.time(), since)).rowcount
+    # Push-Auftraege aus dem Lauf (auch an damals freigegebene Ziele): die Warteschlange kennt nur das Abo, das Ziel (z. B. das
+    # Relais) wird beim Senden neu bestimmt und kann jetzt ein anderes sein - wie im Sandbox-Arbeiter verwerfen
+    p = c.execute("DELETE FROM push_queue WHERE created>=?", (since,)).rowcount
     c.execute("DELETE FROM instanz WHERE k=?", (RUN_K,))
-    return {"mentions": m}
+    return {"mentions": m, "push": p}
 
 
 def release(c):
@@ -890,7 +895,7 @@ def start_report():
             a = after_run(c)
         if a is not None:
             print(f"sandbox: Start nach einem Sandbox-Lauf - {a['mentions']} noch wartende Erwaehnung(en) aus dem Lauf entfallen "
-                  "(keine Mitteilung, kein Foederations-Ereignis)", file=sys.stderr, flush=True)
+                  f"(keine Mitteilung, kein Foederations-Ereignis), {a['push']} Push-Auftrag/-Auftraege verworfen", file=sys.stderr, flush=True)
     try:
         with db.connect() as c:
             missing = mark_missing(c)
