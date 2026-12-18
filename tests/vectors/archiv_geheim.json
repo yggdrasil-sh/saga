@@ -3381,6 +3381,58 @@
    "bleibt": [
     "\\\" on response\",\"status\":200}"
    ]
+  },
+  {
+   "name": "3986 Cookie mit maskiertem Leerzeichen in der Shell (Codex 21)",
+   "text": [
+    "curl -H Cookie:\\ sid=",
+    "Farn8Kiesel"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "curl -H Cookie:"
+   ]
+  },
+  {
+   "name": "3986 Cookie in JSON mit \\t und \\u0026 im Wert (Codex 21)",
+   "text": [
+    "{\"h\":\"Cookie: a=1;\\tb=2\\u0026sid=",
+    "Farn8Kiesel",
+    "\"}"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "{\"h\":\"Cookie: ",
+    "\"}"
+   ]
+  },
+  {
+   "name": "3986 Cookie mit Base64-Padding: URL dahinter bleibt (Codex 21)",
+   "text": [
+    "curl -H \"Cookie: sid=",
+    "RmFybjhLaWVzZWw=",
+    "\" \"https://example.invalid/report\" -o out.txt"
+   ],
+   "weg": [
+    [
+     "RmFybjhLaWVzZWw"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "curl -H \"Cookie: ",
+    "\" \"https://example.invalid/report\" -o out.txt"
+   ]
   }
  ],
  "negativ": [
@@ -3743,6 +3795,11 @@
   {
    "name": "3986 preauthorization und authorization.url sind keine Schluessel (Codex 20)",
    "text": "{\"preauthorization\": \"ja-bitte-pruefen\", \"authorization.url\": \"https://e.invalid/auth\"}",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 requires_authorization ist kein Schluessel (Codex 21 B1)",
+   "text": "{\"requires_authorization\":\"admin\"}",
    "unveraendert": true
   }
  ]

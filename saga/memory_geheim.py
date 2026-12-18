@@ -83,10 +83,10 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Backslash, Zeilenende - Shell- und JSON-Grenzen bleiben),
-    # dazu ein direkt nach "=" stehender Wert in Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON); nie eine Marke
-    # mit Leerraum danach (Idempotenz)
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|(?<==)\\?\"[^\"\n\\]{0,200}\\?\")+)", _I)),
+    # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Zeilenende), zusaetzlich an \\, \" und \n (maskierte
+    # Shell-/JSON-Grenzen; \t, \u0026, "\ " bleiben Teil des Werts); dazu ein direkt nach "=" stehender, geschlossener Wert in
+    # Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON - danach ; , Ende); nie eine Marke mit Leerraum danach
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\(?![\\\"n])|(?<==)\\?\"[^\"\n\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|\s*[,}\]]))+)", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -165,9 +165,9 @@ _KEIN_WERT = {"falsch", "richtig", "korrekt", "abgelaufen", "leer", "ungueltig",
               "neu", "new", "alt", "old", "geheim", "secret", "sicher", "secure", "schwach", "weak", "stark", "strong", "hier",
               "here", "unten", "oben", "below", "above", "bekannt", "known", "unbekannt", "unknown"}
 # Name einer Zuweisung, deren Wert geschwaerzt wird (author/authority/Unauthorized/authorization_endpoint sind keine
-# Geheimnisse, preauthorization/authorization.url auch nicht; 3986: genau "authorization" schon)
+# Geheimnisse, preauthorization/requires_authorization/authorization.url auch nicht; 3986: genau "authorization" schon)
 _NAME_KW = (r"(?:passw(?:or)?d|passwort|kennwort|passphrase|sshpass|(?<![a-z])pass(?![a-z])|(?<![a-z])pw(?![a-z])|psk|pwd|secret|geheim|"
-            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|(?<![a-z])authorization(?![\w.-])|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
+            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|(?<![\w.])authorization(?![\w.-])|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
             r"conn(?:ection)?[_-]?str(?:ing)?)")
 # Ganzer Bezeichner (Wortanfang, hoechstens 80 Zeichen), der ein Stichwort enthaelt. Der Bezeichner wird ueber
 # (?=(?P<nm>...))(?P=nm) am Stueck genommen (wie eine atomare Gruppe): scheitert der Rest, wird nicht zurueckverfolgt
