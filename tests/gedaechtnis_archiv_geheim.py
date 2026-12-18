@@ -326,6 +326,9 @@ def main():
     out, n = G.schwaerzen(gross, bekannte=tuple("W" + secrets.token_hex(8) for _ in range(40)))
     dt = time.perf_counter() - t0
     ok(f"200 KB Text in {dt * 1000:.0f} ms (< 1000), unveraendert", dt < 1.0 and out == gross and n == 0, n)
+    w_ = G.schwaerzen("\uff21\uff0b\uff22\uff1d\uff23\uff01 x\u00ady")
+    ok("3986 weiches Trennzeichen + Vollbreite: sichtbarer Text bleibt Vollbreite, nur das Trennzeichen geht (Codex 15 B1)",
+       w_ == ("\uff21\uff0b\uff22\uff1d\uff23\uff01 xy", 0), w_)
     for name, x in (("lange Bezeichner mit token", "x_token_y-" * 20000), ("Woerter mit token", "x_token_y- " * 20000),
                     ("password am Stueck", "password" * 25000), ("viele key=", "key=" * 50000), ("viele a:b@", "a:b@" * 50000),
                     ("viele Kopfzeilen", "Authorization: " * 13000), ("mysql langer Befehl", "mysql " + "x " * 99000),

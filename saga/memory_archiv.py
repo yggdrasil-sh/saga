@@ -1166,6 +1166,6 @@ def nachfiltern(uid, trocken=False, log=print):
             pass
     log(f"archiv-nachfiltern: Konto {_uh(uid)}: {out['stuecke']} Stuecke, {out['geaendert']} geaendert "
         f"({out['geschwaerzt']} Schwaerzungen, {out['uebersprungen']} inzwischen geaendert"
-        f"{', ' + str(len(out['zu_lang'])) + ' zu lang und NICHT geaendert, Stueck-ids ' + ','.join(map(str, out['zu_lang'][:50])) if out['zu_lang'] else ''})"
+        f"{', ' + str(len(out['zu_lang'])) + ' zu lang und NICHT geaendert, Stueck-ids ' + ','.join(map(str, out['zu_lang'])) if out['zu_lang'] else ''})"
         f"{' - trocken, nichts geschrieben' if trocken else ' - neue Vektoren bettet der Server ein (laufend bzw. beim naechsten Start)'}")
     return out

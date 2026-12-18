@@ -128,7 +128,10 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)((?=[^\n]*=|\[GEHEIM:)[^\n]+?)(?=\\?\"\s*[,}\]]|$)", _I | _re.M)),   # 3986: sid="w"; Path=/
+    # 3986: sid="w"; Path=/ (Wert bis JSON-Ende, ' vor Leerraum oder Zeilenende); Bestand v3: nur der direkt an der Marke
+    # klebende Rest ("Cookie: [GEHEIM:header]\"x\""), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])\S+?(?=\\?\"\s*[,}\]]|'(?=\s|$)|\s|$)|"
+                           r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|'(?=\s|$)|$))", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -508,6 +511,10 @@ def _varianten(v):
 
 _VOLL = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}         # Vollbreite -> ASCII (gleiche Laenge)
 _VOLL_RX = _re.compile("[\uff01-\uff5e]")
+# wie _UNSICHTBAR, aber auch neben Vollbreite-Zeichen: vor der ASCII-Pruefung entfernt, damit Original und ASCII-Form
+# gleich lang bleiben (sonst kam die ASCII-Form ungeschwaerzt zurueck)
+_UNSICHTBAR_V = _re.compile("(?<=[\x21-\x7e\uff01-\uff5e])[\u00ad\u180e\u200b\u200c\u200d\u2060-\u2064\ufeff]{1,8}"
+                            "(?=[\x21-\x7e\uff01-\uff5e])")
 
 
 _ERSATZ_RX = _re.compile(r"(\[GEHEIM:[a-z]+\]|\[Daten\])")
@@ -538,6 +545,7 @@ def schwaerzen(text, bekannte=()):
     if not text:
         return text or "", 0
     if _VOLL_RX.search(text):
+        text = _UNSICHTBAR_V.sub("", text)
         a = text.translate(_VOLL)
         erg, k = _schwaerzen(a, [x.translate(_VOLL) for x in bekannte if isinstance(x, str)])
         if erg == a:

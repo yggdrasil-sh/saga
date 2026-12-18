@@ -273,6 +273,32 @@ def p_client(cl, tmp):
     bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
     ok("3986 abweichende Schreibweise des Namens: zugeordnet, sensibles Ergebnis ersetzt",
        len(bm) == 1 and bm[0]["text"] == "[GEHEIM:datei]" and bm[0].get("bezug"), bm)
+    # Codex 15 A3: Ergebnis ohne id in einer Nutzer-Nachricht gehoert noch zum Aufruf davor - bleibt geschwaerzt
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}}]
+    ngm["nachrichten"].append({"rolle": "nutzer", "zeit": 1796000005.0, "uuid": "k5", "teile": [
+        {"t": "ergebnis", "name": "bash", "inhalt": "KASSE=Birke7xqWALD"}]})
+    alle_ = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"]]
+    bm = [b for b in alle_ if b["art"] == "ergebnis"]
+    ok("3986 Ergebnis in der folgenden Nutzer-Nachricht: dem offenen cat .env zugeordnet, Wert weg",
+       len(bm) == 1 and bm[0]["text"] == "[GEHEIM:datei]" and not any("Birke7xq" in b["text"] for b in alle_), alle_)
+    # Codex 15 A2: paralleles recall + zwei harmlose bash, benannte Ergebnisse ohne id zuerst - Bezug gesetzt (der Server
+    # raet sonst ueber die Position und haelt pwd fuer die recall-Ausgabe)
+    ngm["nachrichten"] = ngm["nachrichten"][:2]
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "recall", "input": {"query": "x"}},
+                                      {"t": "werkzeug", "name": "bash", "input": {"command": "pwd"}},
+                                      {"t": "werkzeug", "name": "bash", "input": {"command": "ls"}},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "/arbeit/PWD2-BLEIBT"},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "LS2-BLEIBT"},
+                                      {"t": "ergebnis", "name": "recall", "inhalt": "ERINNERUNG-ZITAT"}]
+    pp = cl.chat_paare(ngm)[1]
+    bm = [b for p in pp for b in p["bloecke"] if b["art"] == "ergebnis"]
+    ws = [b for p in pp for b in p["bloecke"] if b["art"] == "werkzeug"]
+    ok("3986 mehrdeutig, aber gleiche Entscheidung: Bezug gesetzt, Texte bleiben; recall als Vermerk",
+       [b["text"] for b in bm] == ["/arbeit/PWD2-BLEIBT", "LS2-BLEIBT", cl.ECHO_TEXT]
+       and [b.get("bezug") for b in bm] == [ws[1]["id"], ws[2]["id"], ws[0]["id"]], (bm, ws))
+    st_ = MA.stuecke(pp[0]["bloecke"], kanal="chat")[0]
+    ok("3986 ... und der Server ordnet ueber den Bezug zu (pwd nicht als recall-Ausgabe verworfen)",
+       "PWD2-BLEIBT" in "".join(st_) and "LS2-BLEIBT" in "".join(st_) and "ERINNERUNG-ZITAT" not in "".join(st_), st_)
     z1 = [p["zeit"] for p in cl.chat_paare(ng)[1]]
     ok("ohne created_at: Ersatzzeit verschieden je Nachricht (kein gleicher paar_hash), stabil", len(set(z1)) == 3
        and z1 == [p["zeit"] for p in cl.chat_paare(ng)[1]] and all(1796000000 < t_ < 1796000010 for t_ in z1), z1)

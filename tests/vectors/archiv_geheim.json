@@ -3218,6 +3218,24 @@
    "bleibt": [
     "Passwort:"
    ]
+  },
+  {
+   "name": "3986 Cookie im curl-Hochkomma: nur der Wert, URL dahinter bleibt",
+   "text": [
+    "curl -H 'Cookie: sid=",
+    "Farn8Kiesel",
+    "' https://example.invalid/r -o r.txt"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "curl -H 'Cookie: ",
+    "' https://example.invalid/r -o r.txt"
+   ]
   }
  ],
  "negativ": [
@@ -3525,6 +3543,21 @@
   {
    "name": "3986 retry_count bleibt",
    "text": "retry_count=12345",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Bestand v3: Cookie-Marke mit Leerraum danach - URL und Option bleiben (Codex 15)",
+   "text": "curl -H 'Cookie: [GEHEIM:header] https://example.invalid/report -o report.txt",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Bestand v3: Cookie-Marke vor schliessendem Hochkomma bleibt",
+   "text": "curl -H 'Cookie: [GEHEIM:header]' https://example.invalid/r",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Cookie-Marke am JSON-Ende bleibt (Idempotenz)",
+   "text": "{\"h\": \"Cookie: [GEHEIM:header]\", \"x\": 1}",
    "unveraendert": true
   }
  ]
