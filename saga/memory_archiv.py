@@ -400,14 +400,10 @@ def ablegen(uid, b, tok=None, now=None):
                 continue
             alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
             if not alt:
-                # 3986: dasselbe Paar unter altem paar_hash (vor einem Filter-Update gefiltert)? Gleicher Kanal und Zeitpunkt.
-                # Andere Sitzung -> doppelt wie bisher; dieselbe Sitzung -> die Zeilen uebernehmen (paar_hash neu), statt sie
-                # ein zweites Mal abzulegen
-                gl = c.execute("SELECT DISTINCT paar_hash, sitzung_id FROM mem_archiv WHERE uid=? AND kanal=? AND teil=0 AND "
-                               "zeit BETWEEN ? AND ?", (uid, kanal, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()
-                if any(g[1] != sitz for g in gl):
-                    out["doppelt"] += 1
-                    continue
+                # 3986: dasselbe Paar DIESER Sitzung unter altem paar_hash (vor einem Filter-Update gefiltert)? Gleicher
+                # Zeitpunkt in derselben Sitzung -> die Zeilen uebernehmen (paar_hash neu), statt sie ein zweites Mal abzulegen
+                gl = c.execute("SELECT DISTINCT paar_hash, sitzung_id FROM mem_archiv WHERE uid=? AND sitzung_id=? AND teil=0 AND "
+                               "zeit BETWEEN ? AND ?", (uid, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()
                 for g in gl:
                     c.execute("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND paar_hash=?", (ph, uid, g[0]))
                 if gl:
