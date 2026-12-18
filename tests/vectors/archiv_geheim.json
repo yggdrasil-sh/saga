@@ -3073,6 +3073,58 @@
    "bleibt": [
     "MFA-Secret:"
    ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile: TOKEN=(...)",
+   "text": [
+    "Passwort:\nTOKEN=(",
+    "Baum231",
+    "!)"
+   ],
+   "weg": [
+    [
+     "Baum231"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile: ACCOUNT_TOKEN=Ziffern",
+   "text": [
+    "Passwort:\nACCOUNT_TOKEN=",
+    "14345918"
+   ],
+   "weg": [
+    [
+     "14345918"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 MFA-Secret mit Unterstrich",
+   "text": [
+    "MFA-Secret: ABCD_12345-",
+    "XjthuS67MxC0lzQ"
+   ],
+   "weg": [
+    [
+     "XjthuS67MxC0lzQ"
+    ],
+    [
+     "12345"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "MFA-Secret:"
+   ]
   }
  ],
  "negativ": [

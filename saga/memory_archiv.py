@@ -1124,8 +1124,8 @@ def _nf_echo(text, kanal, st):
             out.append(text[m.start():zl])
             out.append(fortsetzung(zl, ende))
             continue
-        if st["echo"] and kopf in ("Nutzer", "Antwort"):
-            continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg
+        if st["echo"] and kopf in ("Nutzer", "Antwort", "Ergebnis"):
+            continue                              # Zitat innerhalb eines alten Echo-Ergebnisses: mit weg (erst ein Werkzeug-Kopf endet es)
         seg = text[m.start():ende]
         if kopf.startswith("Werkzeug"):
             st["echo"] = False
@@ -1134,12 +1134,16 @@ def _nf_echo(text, kanal, st):
         elif kopf == "Ergebnis":
             inhalt = text[m.end():ende]
             st["echo"] = False
-            if any(st["offen"]) and inhalt.rstrip("\n") != ECHO_TEXT:
+            schon = inhalt.rstrip("\n") == ECHO_TEXT
+            if any(st["offen"]) and not schon:
                 seg = m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else "")
                 n += 1
                 st["echo"] = True
             if st["offen"]:
-                st["offen"].remove(False if False in st["offen"] else True)
+                # ein schon gespeicherter Vermerk gehoert sicher zu einem Echo-Aufruf; sonst gilt zuerst ein Nicht-Echo als
+                # beantwortet (das Echo bleibt bis zuletzt offen und damit streng)
+                weg = (True if True in st["offen"] else False) if schon else (False if False in st["offen"] else True)
+                st["offen"].remove(weg)
         else:
             st["echo"] = False
         out.append(seg)

@@ -735,6 +735,9 @@ def p_nachfiltern():
     parallel = "Nutzer: z\nWerkzeug Bash: ls\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: a.txt\nErgebnis: NF-PARALLEL-ZITAT"
     zitat0 = "Nutzer: such\nWerkzeug read_conversation: {}\nErgebnis: NF-Z1\nNutzer: NF-Privatklinik im Juni\nAntwort: NF-Termin"
     zitat1 = "Nutzer (Bezug): such\nNF-FORTSETZUNG\nNutzer: NF-NOCHMEHR"
+    zitat2 = "Nutzer: q\nWerkzeug read_conversation: {}\nErgebnis: NF-Z2\nErgebnis: NF-Privater Befund\nWerkzeug Bash: ls\nErgebnis: NF-LS-BLEIBT"
+    richtig = ("Nutzer: r\nWerkzeug mcp__saga__recall: {}\nWerkzeug Bash: cat README.md\nErgebnis: " + MA.ECHO_TEXT +
+               "\nErgebnis: NF-README-BLEIBT\nAntwort: NF-ANTWORT-BLEIBT")
     yaml_ = "Nutzer: secret: | # Zugang\n  NF-YAML-Birkenrot7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     try:
@@ -745,7 +748,8 @@ def p_nachfiltern():
             for ph, teil, txt, kanal in (("nf-a", 0, teil0, "claude-code"), ("nf-a", 1, teil1, "claude-code"),
                                          ("nf-b", 0, sauber, "claude-code"), ("nf-c", 0, chat, "chat"),
                                          ("nf-d", 0, parallel, "claude-code"), ("nf-e", 0, yaml_, "claude-code"),
-                                         ("nf-f", 0, zitat0, "chat"), ("nf-f", 1, zitat1, "chat")):
+                                         ("nf-f", 0, zitat0, "chat"), ("nf-f", 1, zitat1, "chat"), ("nf-g", 0, zitat2, "chat"),
+                                         ("nf-h", 0, richtig, "claude-code")):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, kanal, 0, teil, NOW, ph, txt, "x", NOW))
 
@@ -754,19 +758,21 @@ def p_nachfiltern():
                       "ORDER BY paar_hash, teil", (U,))
         s0 = stand()
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
-        ok("3986 nachfiltern trocken: zaehlt 7 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 7 and stand() == s0, tr)
+        ok("3986 nachfiltern trocken: zaehlt 8 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 8 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0, d0, e0, f0, f1) = stand()
+        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0) = stand()
         ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
            and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" not in a1[2], (a0[2], a1[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
-           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 7
+           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 8
            and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
            and "NF-PARALLEL-ZITAT" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 2
            and "NF-YAML" not in e0[2] and "secret: | # Zugang" in e0[2]
            and not any(x in f0[2] + f1[2] for x in ("NF-Z1", "NF-Privatklinik", "NF-Termin", "NF-FORTSETZUNG", "NF-NOCHMEHR"))
-           and f1[2].startswith("Nutzer (Bezug): such\n"), (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, o))
+           and f1[2].startswith("Nutzer (Bezug): such\n")
+           and "NF-Z2" not in g0[2] and "NF-Privater" not in g0[2] and "NF-LS-BLEIBT" in g0[2]
+           and h0[2] == s0[9][2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, o))
         o2 = MA.nachfiltern(U, log=lambda *_: None)
         ok("3986 nachfiltern zweimal: nichts mehr geaendert (idempotent)", o2["geaendert"] == 0, o2)
     finally:
@@ -805,15 +811,18 @@ def p_filterwechsel():
         ok("3986 zwei Paare gleicher Zeit in einer Sitzung: beide bleiben, nur das mit altem Hash wird uebernommen (Nummer zaehlt)",
            dz["neu"] == 2 and dz2["neu"] == 0 and len(tz) == 2 and "ZWILLING-A" in tz[0] and "ZWILLING-B" in tz[1], (dz, dz2, tz))
         zw2 = {"kanal": "claude-code", "sitzung": "fw-t", "client": "saga-archiv/1", "paare": [
-            {"nr": 0, "zeit": T0 + 11.5, "bloecke": [{"art": "nutzer", "text": "TOKEN=482916"}, {"art": "text", "text": "eins"}]},
-            {"nr": 1, "zeit": T0 + 11.5, "bloecke": [{"art": "nutzer", "text": "TOKEN=854612"}, {"art": "text", "text": "zwei"}]}]}
+            {"nr": 0, "zeit": T0 + 11.5, "bloecke": [{"art": "nutzer", "text": "TOKEN=[GEHEIM:wert]"}, {"art": "text", "text": "eins"}]},
+            {"nr": 1, "zeit": T0 + 11.5, "bloecke": [{"art": "nutzer", "text": "TOKEN=[GEHEIM:wert]"}, {"art": "text", "text": "zwei"}]}]}
+        ok("Testaufbau: Zwillinge haben denselben Basis-Hash (wie vom Client schon geschwaerzt)",
+           MA.paar_hash("claude-code", zw2["paare"][0]["zeit"], zw2["paare"][0]["bloecke"])
+           == MA.paar_hash("claude-code", zw2["paare"][1]["zeit"], zw2["paare"][1]["bloecke"]))
         dt = MA.ablegen(U, zw2, now=NOW)
         dt2 = MA.ablegen(U, zw2, now=NOW)
         tt = sorted(r[0] for r in pg("SELECT s.text FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id "
                                      "WHERE s.uid=? AND x.sitzung='fw-t'", (U,)))
         ok("3986 Zwillinge, die erst nach dem Schwaerzen gleich sind: zwei Paare, erneutes Hochladen unveraendert",
            dt["neu"] == 2 and dt2["unveraendert"] == 2 and len(tt) == 2 and "eins" in tt[0] and "zwei" in tt[1], (dt, dt2, tt))
-        einzeln = {**zw2, "paare": [dict(zw2["paare"][1], bloecke=[{"art": "nutzer", "text": "TOKEN=854612"}, {"art": "text", "text": "zwei, ergaenzt"}])]}
+        einzeln = {**zw2, "paare": [dict(zw2["paare"][1], bloecke=[{"art": "nutzer", "text": "TOKEN=[GEHEIM:wert]"}, {"art": "text", "text": "zwei, ergaenzt"}])]}
         dt3 = MA.ablegen(U, einzeln, now=NOW)          # der Client schickt das letzte Paar beim naechsten Lauf allein
         tt = sorted(r[0] for r in pg("SELECT s.text FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id "
                                      "WHERE s.uid=? AND x.sitzung='fw-t'", (U,)))
