@@ -2895,6 +2895,79 @@
    "bleibt": [
     "TOTP-Secret:"
    ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile, Base64 mit ==",
+   "text": [
+    "Passwort:\n",
+    "QUJDREVGR0hJSg",
+    "=="
+   ],
+   "weg": [
+    [
+     "QUJDREVGR0hJSg"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile, Windows-Zeilenende",
+   "text": [
+    "Passwort:\r\n",
+    "Birke7xq",
+    "\r\n"
+   ],
+   "weg": [
+    [
+     "Birke7xq"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:\r\n",
+    "\r\n"
+   ]
+  },
+  {
+   "name": "3986 Recovery-Codes mit Windows-Zeilenende",
+   "text": [
+    "Recovery codes:\r\n",
+    "8241 6290",
+    "\r\n",
+    "1734 5520",
+    "\r\n"
+   ],
+   "weg": [
+    [
+     "8241 6290"
+    ],
+    [
+     "1734 5520"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Recovery codes:"
+   ]
+  },
+  {
+   "name": "3986 Bestand v3: TOTP-Secret mit Marke vorn, kurzer Rest",
+   "text": [
+    "TOTP-Secret: [GEHEIM:wert] ",
+    "ABCDEFGH"
+   ],
+   "weg": [
+    [
+     "ABCDEFGH"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Secret:"
+   ]
   }
  ],
  "negativ": [

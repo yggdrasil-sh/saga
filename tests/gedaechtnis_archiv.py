@@ -733,6 +733,7 @@ def p_nachfiltern():
     teil1 = "Nutzer (Bezug): alter Stand\nErgebnis: NF-SITZUNGSLISTE Tagebuch\nAntwort: danach"
     chat = "Nutzer: y\nWerkzeug saga:read_conversation: {}\nErgebnis: NF-CHATZITAT"
     parallel = "Nutzer: z\nWerkzeug Bash: ls\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: a.txt\nErgebnis: NF-PARALLEL-ZITAT"
+    yaml_ = "Nutzer: secret: | # Zugang\n  NF-YAML-Birkenrot7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     try:
         with db.connect() as c, c:
@@ -741,7 +742,7 @@ def p_nachfiltern():
                             "RETURNING id", (U, "claude-code", "nf", NOW, NOW, NOW, NOW)).fetchone()[0]
             for ph, teil, txt, kanal in (("nf-a", 0, teil0, "claude-code"), ("nf-a", 1, teil1, "claude-code"),
                                          ("nf-b", 0, sauber, "claude-code"), ("nf-c", 0, chat, "chat"),
-                                         ("nf-d", 0, parallel, "claude-code")):
+                                         ("nf-d", 0, parallel, "claude-code"), ("nf-e", 0, yaml_, "claude-code")):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, kanal, 0, teil, NOW, ph, txt, "x", NOW))
 
@@ -750,16 +751,17 @@ def p_nachfiltern():
                       "ORDER BY paar_hash, teil", (U,))
         s0 = stand()
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
-        ok("3986 nachfiltern trocken: zaehlt 4 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 4 and stand() == s0, tr)
+        ok("3986 nachfiltern trocken: zaehlt 5 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 5 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0, d0) = stand()
+        (a0, a1, b0, c0, d0, e0) = stand()
         ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
            and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" in a1[2], (a0[2], a1[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
            a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 5
            and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
-           and "NF-PARALLEL-ZITAT" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 2, (a0[3:], a1[3:], b0, c0, d0, o))
+           and "NF-PARALLEL-ZITAT" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 2
+           and "NF-YAML" not in e0[2] and "secret: | # Zugang" in e0[2], (a0[3:], a1[3:], b0, c0, d0, e0, o))
         o2 = MA.nachfiltern(U, log=lambda *_: None)
         ok("3986 nachfiltern zweimal: nichts mehr geaendert (idempotent)", o2["geaendert"] == 0, o2)
     finally:
@@ -786,6 +788,17 @@ def p_filterwechsel():
         rows = pg("SELECT paar_hash FROM mem_archiv WHERE uid=?", (U,))
         ok("3986 gleiche Sitzung, Paar unter altem paar_hash: uebernommen (neuer Hash), nicht doppelt abgelegt",
            d1["neu"] == 1 and d2["neu"] == 0 and rows == [(ph1,)], (d1, d2, rows))
+        # zwei verschiedene Paare derselben Sitzung mit gleichem Zeitpunkt (mehrere Textbloecke einer Nachricht): nie zusammengelegt
+        zwei = {"kanal": "claude-code", "sitzung": "fw-z", "client": "saga-archiv/1", "paare": [
+            {"nr": 0, "zeit": T0 + 9.5, "bloecke": [{"art": "nutzer", "text": "Erster Block ZWILLING-A"}]},
+            {"nr": 1, "zeit": T0 + 9.5, "bloecke": [{"art": "nutzer", "text": "Zweiter Block ZWILLING-B"}]}]}
+        dz = MA.ablegen(U, zwei, now=NOW)
+        pg("UPDATE mem_archiv SET paar_hash='alt-zwilling-a' WHERE uid=? AND text LIKE '%ZWILLING-A%'", (U,))
+        dz2 = MA.ablegen(U, zwei, now=NOW)
+        tz = sorted(r[0] for r in pg("SELECT text FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id "
+                                     "WHERE s.uid=? AND x.sitzung='fw-z'", (U,)))
+        ok("3986 zwei Paare gleicher Zeit in einer Sitzung: beide bleiben, nur das mit altem Hash wird uebernommen (Nummer zaehlt)",
+           dz["neu"] == 2 and dz2["neu"] == 0 and len(tz) == 2 and "ZWILLING-A" in tz[0] and "ZWILLING-B" in tz[1], (dz, dz2, tz))
         sid = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-1'", (U,))[0][0]
         MA.loeschen(U, {"sitzungen": [sid]}, now=NOW)
         weg = [r[0] for r in pg("SELECT paar_hash FROM mem_archiv_weg WHERE uid=?", (U,))]

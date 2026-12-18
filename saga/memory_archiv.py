@@ -400,10 +400,12 @@ def ablegen(uid, b, tok=None, now=None):
                 continue
             alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
             if not alt:
-                # 3986: dasselbe Paar DIESER Sitzung unter altem paar_hash (vor einem Filter-Update gefiltert)? Gleicher
-                # Zeitpunkt in derselben Sitzung -> die Zeilen uebernehmen (paar_hash neu), statt sie ein zweites Mal abzulegen
-                gl = c.execute("SELECT DISTINCT paar_hash, sitzung_id FROM mem_archiv WHERE uid=? AND sitzung_id=? AND teil=0 AND "
-                               "zeit BETWEEN ? AND ?", (uid, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()
+                # 3986: dasselbe Paar DIESER Sitzung unter altem paar_hash (vor einem Filter-Update gefiltert)? Gleiche Nummer
+                # und gleicher Zeitpunkt in derselben Sitzung (mehrere Paare einer Nachricht teilen den Zeitpunkt, nicht die
+                # Nummer) -> die Zeilen uebernehmen (paar_hash neu), statt sie ein zweites Mal abzulegen
+                gl = c.execute("SELECT DISTINCT paar_hash, sitzung_id FROM mem_archiv WHERE uid=? AND sitzung_id=? AND nr=? AND "
+                               "teil=0 AND zeit BETWEEN ? AND ?", (uid, sitz, p["nr"], p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()
+                gl = gl if len(gl) == 1 else []          # nur eindeutig
                 for g in gl:
                     c.execute("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND paar_hash=?", (ph, uid, g[0]))
                 if gl:
@@ -1109,6 +1111,24 @@ def _nf_echo(text, kanal, offen):
     return "".join(out), n
 
 
+def _nf_schwaerzen(text, bekannte):
+    """Wie beim Ablegen je Block: jeden Abschnitt ("Label: Inhalt") fuer sich schwaerzen - sonst verfehlen Regeln mit
+    Zeilenanfang (YAML-Block, KEY=wert) die erste Zeile hinter dem Label. -> (text, n)."""
+    koepfe = list(_NF_KOPF.finditer(text))
+    if not koepfe:
+        return G.schwaerzen(text, bekannte)
+    teile, n = [], 0
+    vor, k0 = G.schwaerzen(text[:koepfe[0].start()], bekannte)
+    teile.append(vor)
+    n += k0
+    for i, m in enumerate(koepfe):
+        ende = koepfe[i + 1].start() if i + 1 < len(koepfe) else len(text)
+        inhalt, k = G.schwaerzen(text[m.end():ende], bekannte)
+        teile.append(m.group(0) + inhalt)
+        n += k
+    return "".join(teile), n
+
+
 def nachfiltern(uid, trocken=False, log=print):
     """-> {"stuecke", "geaendert", "echo", "geschwaerzt", "uebersprungen"}; je Paar in Teil-Reihenfolge (Zustand ueber die
     Pakete hinweg), kleine Transaktionen; ein inzwischen geaendertes Stueck (anderer text_hash) bleibt unangetastet."""
@@ -1126,7 +1146,7 @@ def nachfiltern(uid, trocken=False, log=print):
                     letzter, offen = ph, []
                 out["stuecke"] += 1
                 t1, ne = _nf_echo(text, kanal, offen)
-                t2, ng = G.schwaerzen(t1, bekannte)
+                t2, ng = _nf_schwaerzen(t1, bekannte)
                 if len(t2) > 8000:                   # Marken koennen verlaengern: wie beim Ablegen kuerzen, Kante, nochmal filtern
                     t2 = G.schwaerzen(G.schnitt(kopf_ende(t2, 7900))[0], bekannte)[0][:8000]
                 if t2 == text:
