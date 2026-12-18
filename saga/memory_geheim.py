@@ -83,10 +83,10 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: sid="w"; Path=/ (Wert bis JSON-Ende, ' vor Leerraum oder Zeilenende); Bestand v3: nur der direkt an der Marke
+    # 3986: sid="w"; Path=/ (Wert bis JSON-Ende oder ' bzw. " vor Leerraum/Zeilenende); Bestand v3: nur der direkt an der Marke
     # klebende Rest ("Cookie: [GEHEIM:header]\"x\""), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])\S+?(?=\\?\"\s*[,}\]]|'(?=\s|$)|\s|$)|"
-                           r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|'(?=\s|$)|$))", _I | _re.M)),
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])\S+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|\s|$)|"
+                           r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$))", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),

@@ -133,10 +133,10 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: sid="w"; Path=/ (Wert bis JSON-Ende, ' vor Leerraum oder Zeilenende); Bestand v3: nur der direkt an der Marke
+    # 3986: sid="w"; Path=/ (Wert bis JSON-Ende oder ' bzw. " vor Leerraum/Zeilenende); Bestand v3: nur der direkt an der Marke
     # klebende Rest ("Cookie: [GEHEIM:header]\"x\""), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])\S+?(?=\\?\"\s*[,}\]]|'(?=\s|$)|\s|$)|"
-                           r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|'(?=\s|$)|$))", _I | _re.M)),
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])\S+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|\s|$)|"
+                           r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$))", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -1443,10 +1443,13 @@ def _anhang_text(a):
 
 
 def _chat_urteil(w, name):
-    """Entscheidung fuer ein Ergebnis, wenn es zum offenen Aufruf w = [id, name, pruef] gehoert: echo / geheim / normal."""
-    if ist_echo_chat(name) or ist_echo_chat(w[1]):
+    """Entscheidung fuer ein Ergebnis, wenn es zum offenen Aufruf w = [id, name, pruef, geerbt] gehoert: echo / geheim /
+    normal (geerbt: strengere Entscheidung aus einer mehrdeutigen Runde)."""
+    if ist_echo_chat(name) or (w is not None and ist_echo_chat(w[1])):
         return "echo"
-    return "geheim" if sensible_quelle(w[2]) else "normal"
+    if w is None:
+        return "normal"
+    return w[3] or ("geheim" if sensible_quelle(w[2]) else "normal")
 
 
 def chat_paare(g):
@@ -1454,7 +1457,7 @@ def chat_paare(g):
     Bloecke geschwaerzt und vorgekuerzt. paare tragen intern "_m" = Index der letzten Nachricht (Stand)."""
     meta = {"geschwaerzt": 0, "ausgelassen": 0}
     paare, cur = [], None
-    offen = []                                   # Werkzeugaufrufe ohne Ergebnis: [id, name, pruef]
+    offen = []                                   # Werkzeugaufrufe ohne Ergebnis: [id, name, pruef, geerbt]
     zaehler = [0]
     letzte = [g.get("erstellt") or 0.0]
 
@@ -1513,7 +1516,7 @@ def chat_paare(g):
                 roh = t.get("input") if isinstance(t.get("input"), dict) else {}
                 eing = werkzeug_text(name, t.get("input"))
                 pruef = str(roh.get("command") or roh.get("file_path") or roh.get("path") or "")[:ROH_MAX] or eing
-                offen.append([wid, name, pruef])
+                offen.append([wid, name, pruef, None])      # [id, name, pruef, geerbte Entscheidung]
                 add("werkzeug", eing or "-", name=name, ref=wid)
             elif t["t"] == "ergebnis":
                 bez = _ref(t.get("bezug"))
@@ -1526,27 +1529,29 @@ def chat_paare(g):
                     add("ergebnis", "[GEHEIM:datei]", ref=bez)
                     continue
                 if ziel is None:
-                    # 3986: ohne (bekannten) Bezug nur zuordnen, wenn es genau EINEN offenen Kandidaten gibt (gleicher Name, ohne
-                    # Namen genau ein offener Aufruf). Mehrdeutig: kein Bezug (der Server behandelt das Ergebnis paarweit
-                    # vorsichtig) und hier die strengste Entscheidung aller Kandidaten - sonst konnte die Ausgabe von
-                    # "cat .env" als Ergebnis eines harmlosen "ls" gelten.
+                    # 3986: ohne (bekannten) Bezug: gleicher Name (ohne Gross/Klein; sonst alle offenen Aufrufe). Ein Kandidat
+                    # oder alle mit derselben Entscheidung: zuordnen (Bezug gesetzt). Sonst mehrdeutig: kein Bezug, die
+                    # strengste Entscheidung; ein Kandidat gilt als verbraucht, die uebrigen erben die strenge Entscheidung -
+                    # so kann die Ausgabe von "cat .env" nie als Ergebnis eines harmlosen "ls" durchgehen, und die Runde
+                    # bleibt nach ihren Ergebnissen nicht offen (ein spaeteres pwd ist wieder eindeutig).
                     nm = str(t.get("name") or "").casefold()
                     kand = [w for w in offen if w[1].casefold() == nm] if nm else []
-                    kand = kand or list(offen)       # Name weicht ab (bash/Bash, anderer Name): alle offenen, streng
-                    if len(kand) == 1:
-                        ziel = kand[0]
-                    elif kand and len({_chat_urteil(w, t.get("name")) for w in kand}) == 1:
-                        ziel = kand[0]           # mehrdeutig, aber jede Zuordnung ergibt dasselbe: Bezug setzen (sonst raet der
-                                                 # Server ueber die Position, z. B. auf einen parallelen recall)
+                    kand = kand or list(offen)
                     bez = None
+                    if kand and len({_chat_urteil(w, t.get("name")) for w in kand}) == 1:
+                        ziel = kand[0]
+                urteile = {_chat_urteil(w, t.get("name")) for w in kand} or {_chat_urteil(None, t.get("name"))}
+                urteil = "echo" if "echo" in urteile else "geheim" if "geheim" in urteile else "normal"
                 if ziel is not None:
                     offen.remove(ziel)
-                    bez = ziel[0]
-                # mehrdeutig: alle Kandidaten bleiben offen - sonst wuerde das naechste Ergebnis wieder (womoeglich falsch)
-                # eindeutig zugeordnet; so bleibt auch es mehrdeutig und streng behandelt
-                if ist_echo_chat(t.get("name")) or any(ist_echo_chat(w[1]) for w in kand):
+                    bez = ziel[0] if not ziel[3] or _ref(t.get("bezug")) else None   # geerbt: Zuordnung nur vermutet
+                elif kand:
+                    offen.remove(kand[0])
+                    for w in kand[1:]:
+                        w[3] = urteil if w[3] != "echo" else w[3]
+                if urteil == "echo":
                     add("ergebnis", ECHO_TEXT, ref=bez)
-                elif any(sensible_quelle(w[2]) for w in kand):
+                elif urteil == "geheim":
                     meta["geschwaerzt"] += 1
                     add("ergebnis", "[GEHEIM:datei]", ref=bez)
                 else:

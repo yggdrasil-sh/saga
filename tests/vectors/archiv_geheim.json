@@ -3236,6 +3236,24 @@
     "curl -H 'Cookie: ",
     "' https://example.invalid/r -o r.txt"
    ]
+  },
+  {
+   "name": "3986 Cookie in doppelten Anfuehrungszeichen: nur der Wert, URL und Option bleiben (Codex 16)",
+   "text": [
+    "curl -H \"Cookie: sid=",
+    "Farn8Kiesel",
+    "\" https://example.invalid/report?foo=bar -o out.txt"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "curl -H \"Cookie: ",
+    "\" https://example.invalid/report?foo=bar -o out.txt"
+   ]
   }
  ],
  "negativ": [
@@ -3558,6 +3576,11 @@
   {
    "name": "3986 Cookie-Marke am JSON-Ende bleibt (Idempotenz)",
    "text": "{\"h\": \"Cookie: [GEHEIM:header]\", \"x\": 1}",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Bestand v3: Cookie-Marke in doppelten Anfuehrungszeichen, URL mit ?foo=bar bleibt (Codex 16)",
+   "text": "curl -H \"Cookie: [GEHEIM:header]\" https://example.invalid/report?foo=bar -o out.txt",
    "unveraendert": true
   }
  ]
