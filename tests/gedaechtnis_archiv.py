@@ -803,6 +803,13 @@ def p_filterwechsel():
            df["doppelt"] == 1 and df["neu"] == 0 and nf == [(0,)], (df, nf))
         pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=FALSE WHERE uid=? AND sitzung='fw-1'", (U,))
         pg("UPDATE mem_archiv SET paar_hash=?, text=replace(text, '4829', '[GEHEIM:wert]') WHERE uid=?", (ph1, U))
+        uu = "3f2a9c1e-1b2c-4d5e-8f90-123456789abc"
+        ok("3986 _gleiches_paar: alter Filter schwaerzte mehr (UUID), verschobene Kuerzung, anderer Inhalt",
+           MA._gleiches_paar("Nutzer: KeyboardInterrupt bei [GEHEIM:entropie] im Lauf\nAntwort: ok",
+                             f"Nutzer: KeyboardInterrupt bei {uu} im Lauf\nAntwort: ok", ())
+           and MA._gleiches_paar("Nutzer: " + "x" * 3990 + " TOKEN=4829 ende", "Nutzer: " + "x" * 3990 + " TOKEN=[GEHE", ())
+           and not MA._gleiches_paar("Nutzer: Wo liegt bachstelze-8181?\nAntwort: Im Keller.",
+                                     "Nutzer: Wo liegt rotkehlchen-9191?\nAntwort: Im Keller.", ()))
         dn = MA.ablegen(U, b("fw-anders", "Ganz anderer Text zur selben Zeit"), now=NOW)
         ok("3986 ... anderer Inhalt zur selben Zeit in anderer Sitzung bleibt ein eigenes Paar", dn["neu"] == 1 and dn["doppelt"] == 0, dn)
         pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-anders'", (U,))

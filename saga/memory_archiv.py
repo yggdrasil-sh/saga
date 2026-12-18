@@ -428,12 +428,12 @@ def ablegen(uid, b, tok=None, now=None):
                 if gl:
                     alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
             if not alt and texte and any(
-                    _nf_schwaerzen(r[0], bekannte)[0] == texte[0]
+                    _gleiches_paar(r[0], texte[0], bekannte)
                     for r in c.execute("SELECT text FROM mem_archiv WHERE uid=? AND kanal=? AND sitzung_id<>? AND teil=0 AND zeit "
                                        "BETWEEN ? AND ? LIMIT 20", (uid, kanal, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()):
                 # 3986: kopierter Verlauf einer fortgesetzten Sitzung, abgelegt unter einem frueheren Filterstand (anderer
-                # paar_hash): gleicher Kanal und Zeitpunkt in einer anderen Sitzung, und der alte erste Teil ergibt mit dem
-                # aktuellen Filter genau den neuen - dasselbe Paar. Sonst kaeme z. B. der Inhalt einer markierten Sitzung ueber
+                # paar_hash): gleicher Kanal und Zeitpunkt in einer anderen Sitzung und praktisch derselbe erste Teil
+                # (_gleiches_paar) - dasselbe Paar. Sonst kaeme z. B. der Inhalt einer markierten Sitzung ueber
                 # die unmarkierte Fortsetzung wieder in recall auto
                 out["doppelt"] += 1
                 continue
@@ -476,6 +476,24 @@ def ablegen(uid, b, tok=None, now=None):
     elif neu_markiert:
         _marke_geaendert(uid)
     return out
+
+
+_MARKE_RX = re.compile(r"\[GEHEIM:[a-z]+\]|\[Daten\]")
+
+
+def _gleiches_paar(alt, neu, bekannte):
+    """3986: Ist der erste Teil eines frueher (anderer Filterstand) abgelegten Paars derselbe wie der neue? Der alte Text wird
+    mit dem aktuellen Filter nachgeschwaerzt; jede Marke darin steht fuer beliebigen Text (der alte Filter schwaerzte evtl.
+    mehr), alles andere muss woertlich am Anfang des neuen stehen (erste 1500 Zeichen - eine verschobene Kuerzungsgrenze
+    stoert nicht). Gleicher Kanal und Zeitpunkt sind Voraussetzung (Aufrufer)."""
+    a = _nf_schwaerzen(alt, bekannte)[0]
+    if a == neu:
+        return True
+    a = a[:1500]
+    teile = _MARKE_RX.split(a)
+    if len(teile) > 40 or len("".join(teile)) < 20:
+        return False
+    return re.match(".{0,800}?".join(re.escape(t) for t in teile), neu, re.S) is not None
 
 
 def _sperren(c, uid):
