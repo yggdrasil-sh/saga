@@ -765,9 +765,9 @@ def p_nachfiltern():
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
            and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" not in a1[2], (a0[2], a1[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
-           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 8
+           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 7
            and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
-           and "NF-PARALLEL-ZITAT" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 2
+           and "NF-PARALLEL-ZITAT" not in d0[2] and "a.txt" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 1
            and "NF-YAML" not in e0[2] and "secret: | # Zugang" in e0[2]
            and not any(x in f0[2] + f1[2] for x in ("NF-Z1", "NF-Privatklinik", "NF-Termin", "NF-FORTSETZUNG", "NF-NOCHMEHR"))
            and f1[2].startswith("Nutzer (Bezug): such\n")
