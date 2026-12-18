@@ -719,6 +719,31 @@ def start_hold(c):
     return {"fed": len(fed), "webhook": wh, "push": ps}
 
 
+RUN_K = "sandbox_lauf"                   # instanz.k: seit wann diese DB in einem Sandbox-Lauf war (fruehester Beginn)
+
+
+def run_mark(c):
+    """3987: Sandbox-Start - Beginn des Laufs in der DB vermerken (bleibt bei weiteren Sandbox-Starts der frueheste). Ein
+    spaeterer Start ohne Sandbox raeumt damit verzoegerte Erzeuger auf (after_run). Vor Migration 61: nichts."""
+    if c.execute("SELECT to_regclass('public.instanz')").fetchone()[0] is None:
+        return
+    c.execute("INSERT INTO instanz (k, v, at) VALUES (?, ?, ?) ON CONFLICT (k) DO NOTHING", (RUN_K, "", time.time()))
+
+
+def after_run(c):
+    """3987 (Pruefer): erster Start OHNE Sandbox nach einem Sandbox-Lauf - verzoegerte Erzeuger aus dem Lauf entfallen, statt
+    jetzt erst hinauszugehen: Seitenerwaehnungen, die noch auf ihre Wartezeit warteten (mentions.DELAY), gelten als
+    mitgeteilt (eine Mitteilung von damals waere ohnehin falsch, wie verworfener Push). -> {"mentions": n} oder None."""
+    if c.execute("SELECT to_regclass('public.instanz')").fetchone()[0] is None:
+        return None
+    r = c.execute("SELECT at FROM instanz WHERE k=?", (RUN_K,)).fetchone()
+    if not r:
+        return None
+    m = c.execute("UPDATE note_mention SET notified=? WHERE notified IS NULL AND first_at>=?", (time.time(), float(r[0]))).rowcount
+    c.execute("DELETE FROM instanz WHERE k=?", (RUN_K,))
+    return {"mentions": m}
+
+
 def release(c):
     """Zurueckgehaltenes wieder zustellen lassen (nur ohne Sandbox sinnvoll). -> Zahlen wie held_counts."""
     now = time.time()
@@ -854,10 +879,18 @@ def start_report():
     if ON:
         # 3987: vor allen Arbeitern zurueckhalten, was noch wartet - schlaegt das fehl, startet die Sandbox nicht (kein try)
         with db.connect() as c, c:
+            run_mark(c)
             n = start_hold(c)
         if any(n.values()):
             print(f"sandbox: beim Start zurueckgehalten: {n['fed']} Foederation, {n['webhook']} Webhook; Push verworfen: {n['push']}",
                   file=sys.stderr, flush=True)
+    else:
+        # 3987: erster Start ohne Sandbox nach einem Sandbox-Lauf - vor den Arbeitern (mentions.start) aufraeumen, kein try
+        with db.connect() as c, c:
+            a = after_run(c)
+        if a is not None:
+            print(f"sandbox: Start nach einem Sandbox-Lauf - {a['mentions']} noch wartende Erwaehnung(en) aus dem Lauf entfallen "
+                  "(keine Mitteilung, kein Foederations-Ereignis)", file=sys.stderr, flush=True)
     try:
         with db.connect() as c:
             missing = mark_missing(c)

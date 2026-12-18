@@ -544,13 +544,19 @@ with _db() as c, c:
     swept = sandbox.start_hold(c)
 with _db() as c, c:
     webhooks._enqueue_one(c, hid, "ping", 4343, None, "sbx-anna", ["neu"], time.time())
+    # verzoegerter Erzeuger: Erwaehnung aus dem Sandbox-Lauf, die noch auf ihre Wartezeit wartet (notified NULL)
+    nid = c.execute("INSERT INTO note (uid, title, body, created, updated) VALUES ('sbx-anna', 'K4', '', ?, ?) RETURNING id",
+                    (time.time(), time.time())).fetchone()[0]
+    c.execute("INSERT INTO note_mention (note_id, person, block_id, first_by, first_at) VALUES (?, 'sbx-bob', '', 'sbx-anna', ?)",
+              (nid, time.time()))
+    run_k = c.execute("SELECT at FROM instanz WHERE k='sandbox_lauf'").fetchone()
 with _db() as c:
     fed_alt = c.execute("SELECT last_error FROM fed_outbox WHERE payload LIKE ?", ("%" + mark + "-alt%",)).fetchone()[0]
     pq_alt = c.execute("SELECT COUNT(*) FROM push_queue WHERE kind='chat.message'").fetchone()[0]
     w43 = c.execute("SELECT status, next_try, changed FROM webhook_delivery WHERE note_id=4343").fetchall()
 print(json.dumps({"on": sandbox.ON, "fed": list(fed), "wd": [list(r) for r in wd], "n42": n42, "eid": eid, "eid2": eid2,
                   "routed": routed, "sid": sid, "pq": [r[0] for r in pq], "apns_keep": apns_keep, "w43": [list(r) for r in w43],
-                  "swept": swept, "fed_alt": fed_alt, "pq_alt": pq_alt}))
+                  "swept": swept, "fed_alt": fed_alt, "pq_alt": pq_alt, "nid": nid, "run_k": run_k[0] if run_k else None}))
 '''
 
 
@@ -657,6 +663,7 @@ def server_probe():
             ok("K4: Autosave fasst danach in der zurueckgehaltenen Altzeile zusammen (eine Zeile, alt+neu, kein next_try)",
                len(k4["w43"]) == 1 and k4["w43"][0][0] == "sandbox" and k4["w43"][0][1] is None
                and json.loads(k4["w43"][0][2]) == ["alt", "neu"], k4["w43"])
+            ok("K4: Sandbox-Start vermerkt den Lauf in der DB (instanz sandbox_lauf)", k4["run_k"] is not None, k4["run_k"])
             ok("K4: Push-Buendeln haengt keinen Auftrag fuer ein gesperrtes Ziel auf das neue Ereignis um (alter Auftrag weg)",
                k4["pq"] == [], k4["pq"])
 
@@ -675,6 +682,11 @@ def server_probe():
            [r["path"] for r in sinks["fed"].reqs])
         ok("Lauf 2: die zurueckgehaltene Webhook-Zustellung ging NICHT hinaus", not sinks["hook"].body_has("evt_" + mark), len(sinks["hook"].reqs))
         if k4:
+            mn = q(dburl, "SELECT notified FROM note_mention WHERE note_id=%s", (k4["nid"],))
+            rk = q(dburl, "SELECT count(*) FROM instanz WHERE k='sandbox_lauf'")
+            ok("Lauf 2 (K4): wartende Erwaehnung aus dem Sandbox-Lauf entfaellt (notified gesetzt, Hinweis im Log, Vermerk weg)",
+               mn and mn[0][0] is not None and "1 noch wartende Erwaehnung(en) aus dem Lauf entfallen" in txt and rk[0][0] == 0,
+               (mn, rk, txt[-800:]))
             ok("Lauf 2 (K4): das beim Einreihen zurueckgehaltene Foederations-Ereignis ging NICHT hinaus",
                not sinks["fed"].body_has(mark + "-k4"), [x["path"] for x in sinks["fed"].reqs])
             ok("Lauf 2 (K4): die beim Einreihen zurueckgehaltenen Webhooks gingen NICHT hinaus",
