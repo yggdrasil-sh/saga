@@ -787,12 +787,17 @@ def trigrams(w):
     return frozenset(p[i:i + 3] for i in range(len(p) - 2))
 
 
-_GEHEIM_MARKE = re.compile(r"\[GEHEIM:[a-z]+\]|\[Daten\]|\[GEHEIM?:?[a-z]{0,12}$|\[GEH?E?I?$")   # auch abgeschnitten am Ende
+# 3986: Schwaerzungsmarken (auch am Ende abgeschnitten: [GEHEIM:w, [GEHE, [Dat) - keine Stichworte (keywords, Archiv selten)
+_GEHEIM_MARKE = re.compile(r"\[GEHEIM:[a-z]+\]|\[Daten\]|\[G(?:E(?:H(?:E(?:I(?:M(?::[a-z]*)?)?)?)?)?)?$|\[D(?:a(?:t(?:e(?:n)?)?)?)?$")
+
+
+def ohne_marken(text):
+    return _GEHEIM_MARKE.sub(" ", text or "")
 
 
 def keywords(q):
     out = []
-    for w in words(_GEHEIM_MARKE.sub(" ", q or "")):        # 3986: Schwaerzungsmarken sind keine Stichworte
+    for w in words(ohne_marken(q)):        # 3986: Schwaerzungsmarken sind keine Stichworte
         if w not in _STOP and w not in out:
             out.append(w)
     return out[:KW_MAX]

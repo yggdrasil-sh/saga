@@ -926,7 +926,8 @@ _SELTEN = re.compile(r"[^\s\"'`(){}\[\],;!?]*\d[^\s\"'`(){}\[\],;!?]*|[^\W\d_][\
 def selten(text):
     """Seltene Stichworte der Frage: mit Ziffer (Ticketnummer, Port, Version) oder mit . _ / : - (Hostname, Befehl, Pfad)."""
     out = []
-    for m in _SELTEN.findall(_MARKE_RX.sub(" ", text or "")):     # 3986: Schwaerzungsmarken sind keine Stichworte
+    from saga.memory import ohne_marken
+    for m in _SELTEN.findall(ohne_marken(text)):     # 3986: Schwaerzungsmarken (auch abgeschnitten) sind keine Stichworte
         w = m.strip(".:-/").casefold()
         if len(w) >= 3 and w not in out:
             out.append(w)
