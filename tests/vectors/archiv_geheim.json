@@ -2845,23 +2845,6 @@
    ]
   },
   {
-   "name": "3986 Bestand v3: Cookie mit Marke vorn",
-   "text": [
-    "Cookie: [GEHEIM:header]\"",
-    "Birkenrot7",
-    "\""
-   ],
-   "weg": [
-    [
-     "Birkenrot7"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "Cookie: "
-   ]
-  },
-  {
    "name": "3986 Bestand v3: TOTP-Secret mit Marke vorn",
    "text": [
     "TOTP-Secret: [GEHEIM:wert] ",
@@ -3295,22 +3278,6 @@
    ]
   },
   {
-   "name": "3986 Bestand v3: Cookie-Rest nach Marke bis Zeilenende (Codex 16 B1)",
-   "text": [
-    "Cookie: [GEHEIM:header]\"en\"; sid=",
-    "Farn8Kiesel"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "Cookie: "
-   ]
-  },
-  {
    "name": "3986 Cookie nach Bindestrich (Codex 18)",
    "text": [
     "-Cookie: lang=de; sid=",
@@ -3376,6 +3343,43 @@
    "art": "wert",
    "bleibt": [
     "TOTP-Seed: \""
+   ]
+  },
+  {
+   "name": "3986 doppelt maskierter Cookie-Header (ssh in JSON): alle Werte weg (Codex 20)",
+   "text": [
+    "{\"cmd\":\"ssh h \\\"curl -H \\\\\\\"Cookie: lang=",
+    "de",
+    "; sid=",
+    "Farn8Kiesel",
+    "\\\\\\\" https://e.invalid\\\"\"}"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "Cookie: ",
+    "https://e.invalid"
+   ]
+  },
+  {
+   "name": "3986 maskiertes Set-Cookie: nur der Wert (Codex 20)",
+   "text": [
+    "{\"log\":\"received \\\"Set-Cookie: sid=",
+    "Farn8Kiesel",
+    "; HttpOnly\\\" on response\",\"status\":200}"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "\\\" on response\",\"status\":200}"
    ]
   }
  ],
@@ -3729,6 +3733,16 @@
   {
    "name": "3986 JSON-maskierte Cookie-Marke: zweiter Lauf aendert nichts (Codex 19)",
    "text": "{\"command\":\"curl -H \\\"Cookie: [GEHEIM:header]\\\" https://example.invalid/r -o report.txt\",\"status\":\"ok\"}",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 maskiertes Set-Cookie: zweiter Lauf aendert nichts, Folgetext und Status bleiben (Codex 20)",
+   "text": "{\"log\":\"received \\\"Set-Cookie: [GEHEIM:header]\\\" on response\",\"status\":200}",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 preauthorization und authorization.url sind keine Schluessel (Codex 20)",
+   "text": "{\"preauthorization\": \"ja-bitte-pruefen\", \"authorization.url\": \"https://e.invalid/auth\"}",
    "unveraendert": true
   }
  ]

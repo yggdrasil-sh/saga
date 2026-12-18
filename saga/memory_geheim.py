@@ -83,14 +83,10 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: in Anfuehrungszeichen ("Cookie: ..." in Shell oder JSON): Wert bis zum passenden schliessenden Zeichen (\" im
-    # JSON-Text ist Inhalt, kein Ende) - der Rest der Zeile (Folgebefehl, URL, weitere JSON-Felder) bleibt
-    ("header", _re.compile(r"((?<!\\)(?P<q>\\?[\"'])(?:set-)?cookie\s*:\s*(?!\s))(?P<v>(?!\[GEHEIM:[a-z]+\](?:\s|(?P=q)|$))(?=\[GEHEIM:|(?:(?!(?P=q))(?:\\.|[^\n\\]))*?=)"
-                           r"(?:(?!(?P=q))(?:\\.|[^\n\\]))+)", _I)),
-    # ohne Anfuehrungszeichen davor: sid="w"; Path=/ bis Zeilenende oder JSON-Ende; Bestand v3: nur der direkt an der Marke
-    # klebende Rest bis Zeilenende ("Cookie: [GEHEIM:header]\"x\"; sid=y"), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
-    ("header", _re.compile(r"((?<![\"'])(?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$)|"
-                           r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$))", _I | _re.M)),
+    # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Backslash, Zeilenende - Shell- und JSON-Grenzen bleiben),
+    # dazu ein direkt nach "=" stehender Wert in Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON); nie eine Marke
+    # mit Leerraum danach (Idempotenz)
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|(?<==)\\?\"[^\"\n\\]{0,200}\\?\")+)", _I)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -169,9 +165,9 @@ _KEIN_WERT = {"falsch", "richtig", "korrekt", "abgelaufen", "leer", "ungueltig",
               "neu", "new", "alt", "old", "geheim", "secret", "sicher", "secure", "schwach", "weak", "stark", "strong", "hier",
               "here", "unten", "oben", "below", "above", "bekannt", "known", "unbekannt", "unknown"}
 # Name einer Zuweisung, deren Wert geschwaerzt wird (author/authority/Unauthorized/authorization_endpoint sind keine
-# Geheimnisse; 3986: genau "authorization" schon)
+# Geheimnisse, preauthorization/authorization.url auch nicht; 3986: genau "authorization" schon)
 _NAME_KW = (r"(?:passw(?:or)?d|passwort|kennwort|passphrase|sshpass|(?<![a-z])pass(?![a-z])|(?<![a-z])pw(?![a-z])|psk|pwd|secret|geheim|"
-            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|authorization(?![\w-])|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
+            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|(?<![a-z])authorization(?![\w.-])|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
             r"conn(?:ection)?[_-]?str(?:ing)?)")
 # Ganzer Bezeichner (Wortanfang, hoechstens 80 Zeichen), der ein Stichwort enthaelt. Der Bezeichner wird ueber
 # (?=(?P<nm>...))(?P=nm) am Stueck genommen (wie eine atomare Gruppe): scheitert der Rest, wird nicht zurueckverfolgt
@@ -225,7 +221,7 @@ _TORE_TOKENS = {"github": ("gh", "github_pat"), "anthropic": ("sk-ant",), "opena
                 "aws": ("akia", "asia", "agpa", "aida", "aroa", "anpa"), "google": ("aiza",), "gitlab": ("glpat",),
                 "huggingface": ("hf_",), "npm": ("npm_",), "stripe": ("_live_", "_test_"), "sendgrid": ("sg.",),
                 "telegram": (":aa",), "jwt": ("eyj",), "saga": ("_",), "hash": ("$",)}
-_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
+_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
                 ("pass", "pw", "secret", "token", "key", "psk", "pin", "puk"), ("sshpass",), ("mysql", "mariadb", "7z"),
                 ("login", "mongo", "usermod", "useradd"), ("zip", "mosquitto"), ("redis-cli",), ("passw", "pubkey", "cryptsetup", "sudo", "kinit", "smbclient", "pass", "load-key", "htdigest", "stdin"),
                 ("chpasswd",), ("<<<",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("wpa_passphrase",), ("rclone",), ("-pass",), ("'",),
