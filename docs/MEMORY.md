@@ -446,7 +446,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer für `recall_used` und schreibt die Dauerbrenner-Zähler (§4.5).
   `einblendung` (2918, boolean, sonst 400): `true` = Einblendung des Hooks – zählt als `hook_ew` statt als gezeigt (§4.5);
   ebenso jeder Aufruf mit User-Agent `saga-hooks/…`. Antwort gleich. Ältere Server ignorieren das Feld.
-  `zaehlen` (3984, `true`/`false`; fehlend oder `null` = `true` wie bei `einblendung`; anderer Typ 400): `false` = Messabruf
+  `zaehlen` (3984, `true`/`false`; fehlend oder `null` = `true` – `null` gilt wie bei `einblendung` als fehlend; anderer Typ 400): `false` = Messabruf
   (Monitoring, Kalibrierung) – wie `count=False` in `recall_eval`: dieser Abruf kommt nicht in den Ring (ein späteres
   `recall_used` zählt nur Treffer früherer, gezählter Abrufe), schreibt keine Dauerbrenner-Zähler (auch nicht als Einblendung,
   gewinnt gegen `einblendung` und den Hook-User-Agent), keine Schatten-Spur (`ms.schatten` fehlt) und daraus keine

@@ -1166,9 +1166,12 @@ def part_zaehlen():
     """3984: REST-recall mit "zaehlen": false (Messabruf) - gleiche Antwort, aber kein Ring-Eintrag (recall_used zaehlt nichts),
     keine dauerhaften Zaehler (auch nicht als Einblendung mit Hook-User-Agent); ungueltiges zaehlen -> 400. Spuren und Kanten
     (Schatten an) prueft tests/gedaechtnis_schatten.py."""
+    vorher = pg("SELECT note_id, hits, last_hit FROM mem_vec WHERE uid=?", (A,))    # recall_used im Vorlauf aendert hits/last_hit
     try:
         _part_zaehlen()
     finally:
+        for nid, h, lh in vorher:
+            pg("UPDATE mem_vec SET hits=?, last_hit=? WHERE note_id=? AND uid=?", (h, lh, nid, A))
         pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
         pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, memory.EW_KV, memory.EINBL_KV))
 
