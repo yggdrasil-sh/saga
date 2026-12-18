@@ -1107,8 +1107,8 @@ def nachfiltern(uid, trocken=False, log=print):
                 out["echo"] += ne
                 out["geschwaerzt"] += ng
                 if not trocken:
-                    c.execute("UPDATE mem_archiv SET text=?, text_hash=?, geschwaerzt=?, sensibel=(sensibel OR ?), vec=NULL, bits=NULL, "
-                              "model='' WHERE id=?", (t2, _text_hash(t2), min(int(gs or 0) + ng + ne, 32767), bool(ng or ne), rid))
+                    c.execute("UPDATE mem_archiv SET text=?, text_hash=?, geschwaerzt=?, sensibel=(sensibel OR ?<>0), vec=NULL, bits=NULL, "
+                              "model='' WHERE id=?", (t2, _text_hash(t2), min(int(gs or 0) + ng + ne, 32767), 1 if (ng or ne) else 0, rid))
     log(f"archiv-nachfiltern: Konto {_uh(uid)}: {out['stuecke']} Stuecke, {out['geaendert']} geaendert "
         f"({out['echo']} Echo-Ausgaben, {out['geschwaerzt']} Schwaerzungen){' - trocken, nichts geschrieben' if trocken else ''}")
     return out
