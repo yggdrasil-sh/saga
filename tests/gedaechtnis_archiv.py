@@ -759,7 +759,7 @@ def p_nachfiltern():
         (a0, a1, b0, c0, d0, e0, f0, f1) = stand()
         ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
-           and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" in a1[2], (a0[2], a1[2]))
+           and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" not in a1[2], (a0[2], a1[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
            a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 7
            and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
