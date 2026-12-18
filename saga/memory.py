@@ -1480,6 +1480,15 @@ def einblendung_of(v, ua):
     return v is True or (ua or "").startswith(HOOK_UA)
 
 
+def zaehlen_of(v):
+    """3984: REST-recall zaehlt? Feld "zaehlen" (true/fehlt -> ja, false -> nein, anderer Typ -> 400). Nein = wie count=False:
+    kein Ring (recall_used greift nicht), keine dauerhaften Zaehler (auch nicht als Einblendung), keine Schatten-Spur, kein
+    Graph-Puls, Archiv-Treffer ungezaehlt - fuer Messlaeufe und Monitoring. Antwort sonst gleich."""
+    if v is not None and not isinstance(v, bool):
+        raise Fail(400, t("ungültige Angabe") + " (zaehlen)")
+    return v is not False
+
+
 def _ew_recall(c, uid, shown, now, w, einblendung=False):
     """Ein gezaehlter recall: Konto-Zaehler + 1, je gezeigter Zeile ein_ew + 1 (gen_ew, hook_ew klingen nur ab); vorher alles
     auf now abklingen lassen. 2918: einblendung (Hook) -> statt dessen memory.einblendungen_ew + 1 und hook_ew + 1, ein_ew
@@ -3464,11 +3473,12 @@ async def v1_recall(request: Request):
     try:
         _rate(tok)
         eb = einblendung_of(b.get("einblendung"), request.headers.get("user-agent"))      # 2918: Hook-Einblendung
+        zl = zaehlen_of(b.get("zaehlen"))         # 3984: false = Messabruf, nichts merken und nichts zaehlen
         from saga import memory_archiv           # 2675: REST Standard "nie" (Hooks unveraendert)
         am = memory_archiv.modus_of(b.get("archiv"), "nie")
         af = memory_archiv.filter_of(b)
-        d = await run_in_threadpool(recall, tok.uid, b.get("text"), b.get("projekt"), b.get("limit"), tok, None, True,
-                                    _voll(b.get("voll")), einblendung=eb, archiv=am, archiv_filter=af)
+        d = await run_in_threadpool(recall, tok.uid, b.get("text"), b.get("projekt"), b.get("limit"), tok, None, zl,
+                                    _voll(b.get("voll")), einblendung=eb and zl, archiv=am, archiv_filter=af)
     except Fail as f:
         return _fail(f)
     d["kontext"] = recall_context(d)

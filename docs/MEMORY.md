@@ -413,7 +413,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
 
 - `GET /api/v1/memory/core` → `{"id", "title", "markdown", "updated", "kontext"}`
   `kontext` = Ich-Kern im `saga-data`-Rahmen (für Hooks, fertig entschärft).
-- `POST /api/v1/memory/recall` `{"text": "…", "projekt"?: "…", "limit"?: 1–10, "voll"?: false, "einblendung"?: false}` →
+- `POST /api/v1/memory/recall` `{"text": "…", "projekt"?: "…", "limit"?: 1–10, "voll"?: false, "einblendung"?: false, "zaehlen"?: true}` →
   ```json
   {"quelle": "embeddings" | "trigramm", "modell": "bge-m3" | null, "abgeschnitten": false,
    "treffer": [{"id": 77, "titel": "…", "kurz": "…", "projekt": "Saga" | null, "art": "Erkenntnis" | null,
@@ -446,6 +446,11 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer für `recall_used` und schreibt die Dauerbrenner-Zähler (§4.5).
   `einblendung` (2918, boolean, sonst 400): `true` = Einblendung des Hooks – zählt als `hook_ew` statt als gezeigt (§4.5);
   ebenso jeder Aufruf mit User-Agent `saga-hooks/…`. Antwort gleich. Ältere Server ignorieren das Feld.
+  `zaehlen` (3984, boolean, sonst 400; Standard `true`): `false` = Messabruf (Monitoring, Kalibrierung) – wie `count=False`
+  in `recall_eval`: kein Ring (ein späteres `recall_used` für diese Treffer zählt nicht), keine Dauerbrenner-Zähler (auch nicht
+  als Einblendung, gewinnt gegen `einblendung` und den Hook-User-Agent), keine Schatten-Spur und keine Kante, kein Graph-Puls;
+  Archiv-Treffer kommen wie sonst, ungezählt. Fehlende Vektoren werden wie sonst nachgeholt. Antwort gleich. Ältere Server
+  ignorieren das Feld (und zählen).
   `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
   Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
   **Ersetzt und Beleg (3123, §4.6):** Treffer können `"ersetzt_durch": id` (abgelöst, der Nachfolger steht davor) oder
@@ -787,7 +792,8 @@ Nie zu Schnappschüssen, nie zu sensiblen Zeilen, nie zu sich selbst. Entstehen 
 - **Nachziehen:** beim Einschalten (Hintergrund, `shadow.running`) und mit `python run.py gedaechtnis verknuepfen
   [--konto <name>]` für den ganzen Bestand, Blöcke à 256, Log nur Zahlen.
 - **gemeinsam:** ein Paar aus den **Basis-Treffern** eines recall (nie aus der Schatten-Menge – Rückkopplung), noch ohne
-  Link, das in ≥ 3 Spuren der letzten 30 Tage gemeinsam unter `treffer` steht (die aktuelle zählt mit): `g0 = 0,15`,
+  Link, das in Spuren aus ≥ 3 **verschiedenen Fragen** (`frage_hash`, 3984 – dieselbe Frage zählt nur einmal, auch
+  anders geschrieben) der letzten 30 Tage gemeinsam unter `treffer` steht (die aktuelle zählt mit): `g0 = 0,15`,
   `u = 0,05`. Auftauchen allein verändert vorhandene Links nie.
 - **genutzt:** §12.4.
 

@@ -5,7 +5,7 @@ sensiblem Knoten/Schnappschuss/Hub, Gleichstand, Rueckweg, Obergrenze, neu/neu_l
 Spur, keine Links; Einschalten ohne Bindung 409; Einschalten zieht nach (K, Schwelle, a < b, ohne Schnappschuesse/sensible)
 + CLI verknuepfen; 20 Fragen ein/aus: treffer byteweise gleich (ms.schatten nur an); Spur ohne Fragetext (keine Spalte),
 Stichworte, HMAC stabil, Server-Log ohne Frage; recall_used (Vektorfolge, ignoriert, genutzt, neues Paar, 2-h-Fenster);
-10 recalls ohne recall_used -> Gewichte unveraendert; Auftauchen 3x legt Link "gemeinsam" an (2x nicht); sensibel; lazy
+10 recalls ohne recall_used -> Gewichte unveraendert; Auftauchen in 3 verschiedenen Fragen legt Link "gemeinsam" an (2 nicht, dieselbe Frage nur einmal, 3984); sensibel; lazy
 ohne Schreiben (now); 30-Tage-Aufraeumen + Links zu geloeschten Zeilen; forget_traces; aus behaelt Links/Spuren;
 Konto loeschen; persoenliches Backup (memory.shadow kommt an, Links/Spuren nicht); Fehler eingeschleust -> recall ok;
 Bericht (Schluessel, Zahlen, deterministische Stichproben, Grenzen, "(gelöscht)", aus = Nullen) ueber REST/MCP/Rate;
@@ -177,6 +177,14 @@ def part_vectors():
         if got != x["out"]:
             bad.append((x["name"], got))
     ok("Vektoren: gemeinsam 2 vs. 3 Spuren, 30 Tage, vorhandener Link", not bad, bad)
+    # 3984: dieselbe Frage zaehlt nur einmal (Messtimer mit fester Frage), Spuren ohne Hash gelten je als eigene Frage
+    gp = msh.gemeinsam_pairs
+    ok("3984 gemeinsam: 5 Spuren derselben Frage -> keine Kante; 3 verschiedene Fragen -> Kante; 2 Fragen + 1 ohne Hash -> Kante; "
+       "2 verschiedene Fragen (eine dreimal) -> keine",
+       gp([1, 2], [("h1", [1, 2])] * 5, []) == [] and gp([1, 2], [("h1", [1, 2]), ("h2", [1, 2, 3]), ("h3", [2, 1])], []) == [(1, 2)]
+       and gp([1, 2], [("h1", [1, 2]), ("h2", [1, 2]), (None, [1, 2])], []) == [(1, 2)]
+       and gp([1, 2], [("h1", [1, 2]), ("h1", [1, 2]), ("h1", [1, 2]), ("h2", [1, 2])], []) == [],
+       [gp([1, 2], [("h1", [1, 2])] * 5, []), gp([1, 2], [("h1", [1, 2]), ("h2", [1, 2, 3]), ("h3", [2, 1])], [])])
     ok("Stichproben-Indizes: round(i(m-1)/(n-1)), deterministisch", msh.sample_idx(10, 4) == [0, 3, 6, 9] and msh.sample_idx(3, 8) == [0, 1, 2]
        and msh.sample_idx(5, 1) == [0] and msh.sample_idx(0, 8) == [])
 
@@ -474,13 +482,22 @@ def part_used():
     p = tuple(sorted(hit[:2]))
     pg("DELETE FROM mem_trace WHERE uid=?", (U,))
     pg("DELETE FROM mem_link WHERE uid=? AND a=? AND b=?", (U, *p))
-    memory.recall(U, q)
-    memory.recall(U, q)
-    two = p in links(U)
-    memory.recall(U, q)
+    for _ in range(4):                       # 3984: dieselbe Frage (auch anders geschrieben) zaehlt nur einmal
+        memory.recall(U, q.upper() if _ % 2 else q)
+    same = p in links(U)
+    ok("3984 Auftauchen: 4x dieselbe Frage (Gross/Klein egal) -> kein Link „gemeinsam“", not same, links(U).get(p))
+    pg("DELETE FROM mem_trace WHERE uid=?", (U,))
+    qs = [q, "mehl wasser brot", "wasser brot mehl"]
+    basis = []
+    for i, qq in enumerate(qs):
+        r = memory.recall(U, qq)
+        basis.append({x["id"] for x in r["treffer"]})
+        if i == 1:
+            two = p in links(U)
     L3 = links(U)
-    ok("Auftauchen: 2x kein Link, 3x Link „gemeinsam“ (g 0,15, u 0,05)", not two and p in L3 and L3[p][4] == "gemeinsam"
-       and L3[p][:2] == (0.15, 0.05), (two, L3.get(p)))
+    ok("Testaufbau: das Paar steht in allen drei verschiedenen Fragen unter den Treffern", all(set(p) <= b for b in basis), basis)
+    ok("Auftauchen: 2 verschiedene Fragen kein Link, 3 verschiedene Fragen Link „gemeinsam“ (g 0,15, u 0,05)",
+       not two and p in L3 and L3[p][4] == "gemeinsam" and L3[p][:2] == (0.15, 0.05), (two, L3.get(p)))
     # Pruefer (pruef-mem3): Token mit roots ohne die Gedaechtnis-Datenbank - wie recall 404, keine Titel, keine Wirkung
     other = api_v1.page_create(tok_obj(U), {"title": "Anderswo", "markdown": "x"})[1]["id"]
     tro = apitok.Tok(10 ** 9 + 26091, U, "gx", "sga_gx", apitok.SCOPES, [other], None)

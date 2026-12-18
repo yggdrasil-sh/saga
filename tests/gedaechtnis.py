@@ -1162,6 +1162,64 @@ def part_einblendung():
         pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, memory.EW_KV, memory.EINBL_KV))
 
 
+def part_zaehlen():
+    """3984: REST-recall mit "zaehlen": false (Messabruf) - gleiche Antwort, aber kein Ring (recall_used zaehlt nichts), keine
+    dauerhaften Zaehler (auch nicht als Einblendung mit Hook-User-Agent), keine Schatten-Spur; ungueltiges zaehlen -> 400."""
+    with memory._ring_lock:
+        ring0 = [list(e) for e in memory._ring.get(A, ())] if A in memory._ring else None
+    try:
+        _part_zaehlen()
+    finally:
+        with memory._ring_lock:
+            if ring0 is None:
+                memory._ring.pop(A, None)
+            else:
+                memory._ring[A] = memory.deque(([e[0], e[1], set(e[2])] for e in ring0), maxlen=memory.RING)
+        pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
+        pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, memory.EW_KV, memory.EINBL_KV))
+
+
+def _part_zaehlen():
+    q = "Proxmox Cluster drei Knoten Ceph Speicher Homelab"
+    EW, EB = memory.EW_KV, memory.EINBL_KV
+
+    def stand():
+        rows = pg("SELECT note_id, ein_ew, gen_ew, hook_ew, hits FROM mem_vec WHERE uid=? ORDER BY note_id", (A,))
+        kvs = pg("SELECT k, v FROM user_kv WHERE uid=? AND k IN (?, ?) ORDER BY k", (A, EW, EB))
+        spur = pg("SELECT count(*) FROM mem_trace WHERE uid=?", (A,))[0][0]
+        with memory._ring_lock:
+            ring = [(e[0], sorted(e[2])) for e in memory._ring.get(A, ())]
+        return rows, kvs, spur, ring
+    pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
+    pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, EW, EB))
+    with memory._ring_lock:
+        memory._ring.pop(A, None)
+    tok = token(A, ["memory"], name="mem-zaehlen")
+    s0 = stand()
+    st, d = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": False}, bearer=tok)
+    ids = [x["id"] for x in d.get("treffer", [])] if st == 200 else []
+    ok("zaehlen: false -> 200 mit Treffern und kontext; Ring, ein_ew/hook_ew/hits, Konto-Zaehler und Spuren unveraendert",
+       st == 200 and ids and d.get("kontext") and stand() == s0, (st, d, s0, stand()))
+    st, du = req("POST", "/api/v1/memory/recall_used", {"ids": ids[:1]}, bearer=tok)
+    ok("recall_used nach ungezaehltem recall: nichts gezaehlt (id nicht im Ring), Zaehler unveraendert",
+       st == 200 and du.get("gezaehlt") == 0 and stand()[0] == s0[0], (st, du, stand()[0]))
+    st, dh = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": False, "einblendung": True}, bearer=tok,
+                 ua="saga-hooks/2")
+    ok("zaehlen: false gewinnt gegen Einblendung (Feld und Hook-User-Agent): auch hook_ew/einblendungen_ew bleiben",
+       st == 200 and [x["id"] for x in dh["treffer"]] == ids and stand() == s0, (st, stand()))
+    st, dt = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": True}, bearer=tok)
+    ok("zaehlen: true wie ohne Feld: gleiche Treffer und Felder, ein_ew 1 je gezeigter Zeile, Ring gefuellt",
+       st == 200 and [x["id"] for x in dt["treffer"]] == ids and set(dt) == set(d)
+       and all(r[1] > 0.99 for r in stand()[0] if r[0] in ids) and stand()[3], (st, stand()))
+    s1 = stand()
+    bad = []
+    for v in ("nein", "false", 0, 1.0, [], {}):
+        st, dx = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": v}, bearer=tok)
+        if st != 400 or "zaehlen" not in (dx.get("error") or ""):
+            bad.append((v, st, dx))
+    ok("ungueltiges zaehlen (Text, Zahl, Liste, Objekt) -> 400 mit Feldname, nichts gezaehlt", not bad and stand() == s1, (bad, s1))
+
+
 def _part_einblendung():
     import psycopg
     import re
@@ -2235,7 +2293,7 @@ def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: _alive(), 10, 0.1)
-        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_einblendung, part_spez, part_details, part_herkunft, part_ersetzt, part_http, part_server_bg,
+        for p in (part_vectors, part_binding, part_remember, part_recall, part_counters, part_ew, part_malus, part_einblendung, part_zaehlen, part_spez, part_details, part_herkunft, part_ersetzt, part_http, part_server_bg,
                   part_model_change, part_fallback, part_details_fallback, part_endpoint_errors, part_userbackup, part_userbackup_bezug, part_admin, part_kollegin_cli_schema, part_perf):
             try:
                 p()

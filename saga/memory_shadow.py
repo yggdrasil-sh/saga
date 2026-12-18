@@ -260,14 +260,19 @@ def classify(kept, basis, hit_plain):
 
 
 def gemeinsam_pairs(aktuell, spuren, vorhanden):
-    """Paare der aktuellen Basis-Treffer ohne Link, die in >= GEM_N Spuren (spuren: Listen von IDs, aktuelle mit) stehen."""
+    """Paare der aktuellen Basis-Treffer ohne Link, die in Spuren aus >= GEM_N verschiedenen Fragen stehen (aktuelle mit).
+    spuren: je Spur (frage_hash, Liste von IDs) - 3984: dieselbe Frage zaehlt nur einmal, sonst lernt eine Routine mit fester
+    Frage (Messtimer) Kanten aus Wiederholung; eine blosse Liste von IDs gilt als eigene Frage (ohne Hash, wie vorher)."""
     ids = sorted(set(aktuell))
     have = {tuple(sorted(p)) for p in vorhanden}
-    sets = [set(s) for s in spuren]
+    sets = []
+    for n, s in enumerate(spuren):
+        h, s = s if isinstance(s, tuple) else (None, s)
+        sets.append((("h", h) if h else ("n", n), set(s)))
     out = []
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
-            if (a, b) not in have and sum(1 for s in sets if a in s and b in s) >= GEM_N:
+            if (a, b) not in have and len({k for k, s in sets if a in s and b in s}) >= GEM_N:
                 out.append((a, b))
     return out
 
@@ -498,9 +503,9 @@ def _gemeinsam(c, uid, basis, now):
     if not miss:
         return []
     cond = " OR ".join(["treffer @> CAST(? AS JSONB)"] * len(miss))
-    spuren = [r[0] for r in c.execute(f"SELECT treffer FROM mem_trace WHERE uid=? AND at >= ? AND ({cond})",
-                                      (uid, now - GEM_DAYS * 86400, *[json.dumps([a, b]) for a, b in miss])).fetchall()]
-    spuren = [s if isinstance(s, list) else json.loads(s) for s in spuren]
+    rows = c.execute(f"SELECT frage_hash, treffer FROM mem_trace WHERE uid=? AND at >= ? AND ({cond})",
+                     (uid, now - GEM_DAYS * 86400, *[json.dumps([a, b]) for a, b in miss])).fetchall()
+    spuren = [(h, s if isinstance(s, list) else json.loads(s)) for h, s in rows]      # 3984: je Spur mit Frage-Hash
     made = []
     for a, b in gemeinsam_pairs(ids, spuren, have):
         if c.execute("INSERT INTO mem_link (a, b, uid, gewicht, untergrenze, treffer, zuletzt, angelegt, herkunft) "

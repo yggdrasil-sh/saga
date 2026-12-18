@@ -20,6 +20,10 @@ Update von 2.5: kurze Anleitung [docs/UPGRADE-2.6.md](docs/UPGRADE-2.6.md) (Back
 Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; English: [docs/en/UPGRADE-2.6.md](docs/en/UPGRADE-2.6.md)).
 
 ### Neu
+- **Gedächtnis: Messabrufe ohne Zählung (3984).** `POST /api/v1/memory/recall` nimmt `"zaehlen": false` – für Messläufe und
+  Monitoring: gleiche Antwort, aber kein Ring für `recall_used`, keine Dauerbrenner-Zähler, keine Schatten-Spur, kein
+  Graph-Puls. Bisher zählte jeder REST-Abruf; ein Messtimer mit drei festen Fragen alle 30 Minuten machte so rund drei
+  Viertel aller Abrufe aus und verfälschte Dauerbrenner-Liste, Nutzungsquote und Schattenbericht.
 - **Gedächtnis: Doppel-Kandidaten („Unterbewusstsein“ Stufe 1, 3916).** Saga sucht in den gespeicherten Embeddings der
   eigenen Gedächtnis-Datenbank nach Erinnerungen mit sehr ähnlicher Bedeutung (Kosinus ≥ 0,80) – ohne Nachtjob, ohne
   Sprachmodell, je Konto getrennt. Schnappschüsse, Tageszusammenfassungen, sensible Einträge, Episoden verschiedener Tage,
@@ -1354,6 +1358,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis: Schattenmodus lernt „gemeinsam“-Kanten nur aus verschiedenen Fragen (3984).** Eine Kante entsteht erst,
+  wenn ein Paar in Spuren aus mindestens drei verschiedenen Fragen auftaucht; dieselbe, wiederholte Frage zählt einmal.
 - **Einbetten: Ollama-Fehler 413 „input length exceeds the context length“ blockiert nicht mehr das ganze Konto (3954).** Saga schickt bei Ollama
   `options` `num_ctx`/`num_batch` (8192, über `SAGA_EMBED_NUM_CTX` änderbar) mit; lehnt der Endpunkt ein einzelnes Stück ab (HTTP 400/413/422),
   wird der Stapel halbiert, das Stück auf 2000 Zeichen gekürzt und sonst bis zum Neustart übersprungen (Archiv und Gedächtnis-Abgleich).
