@@ -61,9 +61,8 @@ _ARG_EQ = r"(?:" + _ARG_Q + r"|[^\s\"']\S*)"
 # dessen Gegenstueck (bedingte Gruppe uq)
 def _benutzer(option, trenner):
     return (option + r"(?![\"']?\d{1,10}" + trenner + r"\d{1,10}[\"']?(?:\s|$))"     # docker -u 1000:1000 (uid:gid)
-            r"(?![\"']?[\w.-]{1,100}@[\w.-]{1,200}" + trenner + r"[\w./~-]*\.git(?:\s|$))"   # 3986: git push -u git@host:team/repo.git
-            r"(?P<uq>[\"'])?[^\s" + trenner + r"\"']{1,200}" + trenner +      # 3986: Benutzer darf @ enthalten
-            r"(?P<v>(?(uq)(?:(?!(?P=uq))[^\n]){1,400}|(?:" + _ARG_Q + r"|\\\"[^\"\\\n]{1,400}\\\"|(?:\\.|[^\s\\\"]|\"(?![,}\]:]|\s|$)){1,400})))")   # 3986: bis zum passenden Zeichen; ohne: wie main bis Leerraum, aber vor dem JSON-Ende ", (\x bleibt Teil)
+            r"(?P<uq>[\"'])?[^\s" + trenner + r"\"'@]{1,200}" + trenner +
+            r"(?P<v>(?(uq)[^\"'\n]{1,400}|" + _ARG_EQ + r"))")
 
 
 # Befehle, die ein Passwort von der Standardeingabe lesen (fuer echo ... | X und X ... <<< wert)
@@ -84,12 +83,9 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Zeilenende), zusaetzlich an \\\", \" und \n (maskierte
-    # Shell-/JSON-Grenzen; \t, \u0026, "\ " und die Zeilenfortsetzung \<Umbruch> bzw. \\\n bleiben Teil des Werts); dazu ein direkt nach "=" stehender, geschlossener Wert (RFC 6265: ohne Leerraum ; ,) in
-    # Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON - danach ; , ' Ende); nie eine Marke mit Leerraum danach
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\\n|\\\\\\n|\\\\(?!\\\")|\\(?![\\\"n])|(?<==)\\?\"[^\"\s;,\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|'|\s*[,}\]]))+)", _I | _re.M)),
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)([^\n\"']+)", _I)),   # 3986: wie main (Erweiterungen -> Folgeticket)
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
-    ("wert", _re.compile(_benutzer(r"(?:(?<!\bpush)\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),   # 3986: git push -u ist kein Benutzer
+    ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
     ("url", _re.compile(r"([?&](?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|client_secret|password|"
                         r"passwd|pwd|sig|signature|auth)=)([^&\s\"'#]+)", _I)),
@@ -210,16 +206,8 @@ FAMILIE = _re.compile(r"(?P<k>" + _START + r"(?:export\s+|\$env:)?" + _FAM_NAME 
                       r"|(?P<oq>[\"'])(?![ \t])(?=(?P<of>[^\"'\n]+))(?P=of)(?=\n|$))", _I | _re.M)
 # Mehrzeilige Werte: YAML-Block (password: | bzw. >, die eingerueckten Folgezeilen), TOML """...""", "Passwort:" mit dem
 # Wert allein in der naechsten Zeile
-# 3986: Kommentar hinter |, Leerzeilen im Block (auch vor der ersten Inhaltszeile); die erste Inhaltszeile muss tiefer stehen als
-# der Schluessel (als Listeneintrag "- key: |" zaehlt seine Spalte), alle weiteren (auch nach Leerzeilen) mindestens so tief wie
-# sie (YAML-Blockeinzug) - sonst nahm der Block Geschwister-Schluessel wie name:/port: mit. Mit Einzugsziffer (|2) wie main:
-# jede tiefer als der Schluessel stehende Zeile gehoert dazu (der Einzug der ersten Zeile sagt dann nichts)
-YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?P<li>-(?P<lisp>[ \t]+))?" + NAME
-                         + r"[ \t]*:[ \t]*[|>](?:(?=[+-]?\d)(?P<dig>)|)[+-]?\d?[+-]?[ \t]*(?:#[^\n]*)?\n)"
-                         r"(?P<wert>(?(dig)(?:(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S[^\n]*(?:\n|$))+|"
-                         r"(?:[ \t]*\n)*(?=(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S)(?P<cind>[ \t]+)\S[^\n]*(?:\n|$)"
-                         r"(?:(?P=cind)[^\n]*\S[^\n]*(?:\n|$)|(?:[ \t]*\n)+(?=(?P=cind)[ \t]*\S))*))",
-                         _I | _re.M)
+YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?:-[ \t]+)?" + NAME + r"[ \t]*:[ \t]*[|>][+-]?\d?[ \t]*\n)"
+                         r"((?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$))+)", _I | _re.M)   # 3986: wie main (Kommentar/Leerzeilen/Listenspalte -> Folgeticket)
 TOML_BLOCK = _re.compile(r"(" + NAME + r"[ \t]*=[ \t]*(?P<q>\"\"\"|'''))([^\x00]{1,4000}?)(?=(?P=q))", _I)
 NAECHSTE_ZEILE = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw|pass)[ \t]*:[ \t]*\n[ \t]*)([^\s]{4,200})[ \t]*$",
                              _I | _re.M)                # 3986: wie main (Erweiterungen "ist"/CRLF -> Folgeticket)
@@ -625,12 +613,11 @@ def _schwaerzen(text, bekannte):
     # wie "tokens: 12" bleiben
     def block(einzug=False):
         def f(m):
-            v = m.group("wert") if "wert" in m.re.groupindex else m.group(m.re.groups)
+            v = m.group(m.re.groups)
             if _nur_marken(v) or _ist_platzhalter(v.strip()) or v.strip().casefold() in _KEIN_WERT:
                 return m.group(0)
             n[0] += 1
-            # 3986: Marke mit dem Einzug der ersten Inhaltszeile (Blockeinzug bleibt, ein zweiter Lauf sieht dieselbe Grenze)
-            return (m.group(1) + ((m.group("cind") or m.group("ind") + "  ") if einzug else "") + _marke("wert")
+            return (m.group(1) + (m.group("ind") + "  " if einzug else "") + _marke("wert")
                     + ("\n" if m.group(0).endswith("\n") else ""))
         return f
     if tor(("|", ">")):
