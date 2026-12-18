@@ -741,6 +741,8 @@ def p_nachfiltern():
                "\nErgebnis: NF-README-BLEIBT\nAntwort: NF-ANTWORT-BLEIBT")
     richtig2 = ("Nutzer: r2\nWerkzeug Bash: cat README.md\nWerkzeug mcp__saga__recall: {}\nErgebnis: NF-README2-BLEIBT\nErgebnis: "
                 + MA.ECHO_TEXT + "\nAntwort: NF-ANTWORT2-BLEIBT\nWerkzeug Bash: ls\nErgebnis: NF-LS2-BLEIBT")
+    zwei_neu = ("Nutzer: zz\nWerkzeug mcp__saga__archiv_lesen: {}\nWerkzeug mcp__saga__archiv_sitzungen: {}\nErgebnis: NF-ZN1\n"
+                "Ergebnis: NF-ZN2\nWerkzeug Bash: pwd\nErgebnis: NF-PWD3-BLEIBT\nAntwort: NF-SCHLUSS3-BLEIBT")
     yaml_ = "Nutzer: secret: | # Zugang\n  NF-YAML-Birkenrot7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     try:
@@ -752,7 +754,8 @@ def p_nachfiltern():
                                          ("nf-b", 0, sauber, "claude-code"), ("nf-c", 0, chat, "chat"),
                                          ("nf-d", 0, parallel, "claude-code"), ("nf-e", 0, yaml_, "claude-code"),
                                          ("nf-f", 0, zitat0, "chat"), ("nf-f", 1, zitat1, "chat"), ("nf-g", 0, zitat2, "chat"),
-                                         ("nf-h", 0, richtig, "claude-code"), ("nf-i", 0, richtig2, "claude-code")):
+                                         ("nf-h", 0, richtig, "claude-code"), ("nf-i", 0, richtig2, "claude-code"),
+                                         ("nf-j", 0, zwei_neu, "claude-code")):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, kanal, 0, teil, NOW, ph, txt, "x", NOW))
 
@@ -761,14 +764,14 @@ def p_nachfiltern():
                       "ORDER BY paar_hash, teil", (U,))
         s0 = stand()
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
-        ok("3986 nachfiltern trocken: zaehlt 8 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 8 and stand() == s0, tr)
+        ok("3986 nachfiltern trocken: zaehlt 9 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 9 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0, i0) = stand()
+        (a0, a1, b0, c0, d0, e0, f0, f1, g0, h0, i0, j0) = stand()
         ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
            and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" not in a1[2], (a0[2], a1[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
-           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 7
+           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 8
            and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
            and "NF-PARALLEL-ZITAT" not in d0[2] and "a.txt" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 1
            and "NF-PWD-BLEIBT" in d0[2] and "NF-SCHLUSS-BLEIBT" in d0[2]
@@ -776,7 +779,8 @@ def p_nachfiltern():
            and not any(x in f0[2] + f1[2] for x in ("NF-Z1", "NF-Privatklinik", "NF-Termin", "NF-FORTSETZUNG", "NF-NOCHMEHR"))
            and f1[2].startswith("Nutzer (Bezug): such\n")
            and "NF-Z2" not in g0[2] and "NF-Privater" not in g0[2] and "NF-LS-BLEIBT" in g0[2]
-           and h0[2] == s0[9][2] and i0[2] == s0[10][2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, i0, o))
+           and h0[2] == s0[9][2] and i0[2] == s0[10][2]
+           and "NF-ZN" not in j0[2] and "NF-PWD3-BLEIBT" in j0[2] and "NF-SCHLUSS3-BLEIBT" in j0[2], (a0[3:], a1[3:], b0, c0, d0, e0, f0, f1, g0, h0, i0, o))
         o2 = MA.nachfiltern(U, log=lambda *_: None)
         ok("3986 nachfiltern zweimal: nichts mehr geaendert (idempotent)", o2["geaendert"] == 0, o2)
     finally:

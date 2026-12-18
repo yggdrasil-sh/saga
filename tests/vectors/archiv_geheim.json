@@ -3255,6 +3255,23 @@
    "bleibt": [
     "x: 1"
    ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile endet auf Doppelpunkt",
+   "text": [
+    "Passwort:\n",
+    "Farn9!x",
+    ":"
+   ],
+   "weg": [
+    [
+     "Farn9!x"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
   }
  ],
  "negativ": [
