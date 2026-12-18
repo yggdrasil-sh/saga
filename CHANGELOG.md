@@ -1362,8 +1362,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   `archiv_sitzungen` (und im Chat-Import `read_conversation`) werden nie erneut abgelegt – sonst kam Inhalt einer sensiblen
   Sitzung über eine normale Sitzung zurück. Der Prompt-Hook (Version 4) schickt Eingaben nur noch geschwärzt, und der Server
   schwärzt jede recall-Frage, bevor sie eingebettet, zwischengespeichert oder als Stichwort in die Schatten-Spur geht.
-  Neue Muster: Authorization in JSON, DSN ohne Schema, `TOKEN=<Ziffern>`, TOTP-Seeds, Wiederherstellungscodes, weiches
-  Trennzeichen.
+  Neue Muster: Authorization in JSON, DSN ohne Schema, `TOKEN=<Ziffern>`, Wiederherstellungscodes als Zifferngruppen,
+  weiches Trennzeichen.
   Der Chat-Import ordnet Werkzeugergebnisse ohne id nicht mehr geraten zu (mehrdeutig → kein Bezug, strengste Entscheidung),
   und `python run.py gedaechtnis archiv-nachfiltern` bringt bereits Abgelegtes auf den neuen Filterstand (Echo-Kopien im
   Bestand erkennt es nicht, siehe docs/MEMORY.md).

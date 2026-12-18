@@ -2685,22 +2685,6 @@
    ]
   },
   {
-   "name": "3986 TOTP-Seed",
-   "text": [
-    "TOTP-Seed: ",
-    "ABCDEFGH234567XY"
-   ],
-   "weg": [
-    [
-     "ABCDEFGH234567XY"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "TOTP-Seed:"
-   ]
-  },
-  {
    "name": "3986 Wiederherstellungscodes als Zifferngruppen",
    "text": [
     "Recovery codes:\n",
@@ -2793,25 +2777,6 @@
    ]
   },
   {
-   "name": "3986 Bestand v3: TOTP-Secret mit Marke vorn",
-   "text": [
-    "TOTP-Secret: [GEHEIM:wert] ",
-    "EFGH 2345 67XY"
-   ],
-   "weg": [
-    [
-     "EFGH"
-    ],
-    [
-     "67XY"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "TOTP-Secret:"
-   ]
-  },
-  {
    "name": "3986 Passwort in der Folgezeile, Base64 mit ==",
    "text": [
     "Passwort:\n",
@@ -2848,22 +2813,6 @@
    "art": "wert",
    "bleibt": [
     "Recovery codes:"
-   ]
-  },
-  {
-   "name": "3986 Bestand v3: TOTP-Secret mit Marke vorn, kurzer Rest",
-   "text": [
-    "TOTP-Secret: [GEHEIM:wert] ",
-    "ABCDEFGH"
-   ],
-   "weg": [
-    [
-     "ABCDEFGH"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "TOTP-Secret:"
    ]
   },
   {
@@ -3056,22 +3005,6 @@
    ]
   },
   {
-   "name": "3986 Bestand v3: TOTP mit zwei Leerzeichen hinter der Marke",
-   "text": [
-    "TOTP-Secret: [GEHEIM:wert]  ",
-    "EFGH2345"
-   ],
-   "weg": [
-    [
-     "EFGH2345"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "TOTP-Secret:"
-   ]
-  },
-  {
    "name": "3986 Passwort in der Folgezeile endet auf Doppelpunkt",
    "text": [
     "Passwort:\n",
@@ -3160,27 +3093,6 @@
    ]
   },
   {
-   "name": "3986 TOTP-Secret in JSON: nur bis zum Feldende (Codex 17)",
-   "text": [
-    "{\"message\":\"TOTP-Secret: ",
-    "KIES ELFA RN82",
-    "\",\"status\":\"ok\"}"
-   ],
-   "weg": [
-    [
-     "KIES"
-    ],
-    [
-     "RN82"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "{\"message\":\"TOTP-Secret: ",
-    "\",\"status\":\"ok\"}"
-   ]
-  },
-  {
    "name": "3986 Cookie nach Bindestrich (Codex 18)",
    "text": [
     "-Cookie: lang=de; sid=",
@@ -3212,23 +3124,6 @@
    "bleibt": [
     "{\"trace\":\"request\\nCookie: ",
     "\"}"
-   ]
-  },
-  {
-   "name": "3986 TOTP-Seed in Anfuehrungszeichen (Codex 19 B2)",
-   "text": [
-    "TOTP-Seed: \"",
-    "KIESELFARNWALD82",
-    "\""
-   ],
-   "weg": [
-    [
-     "KIESELFARNWALD82"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "TOTP-Seed: \""
    ]
   },
   {

@@ -986,9 +986,9 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   Seit 3986 (Filterversion 4) zusätzlich: genau `authorization` als Feldname (auch in JSON; `author`/`authority`,
   `Unauthorized`, `authorization_endpoint`, `requires_authorization` nicht), DSN ohne Schema (`user:…@tcp(host)/db`),
   `TOKEN=<Ziffern>` ab vier Ziffern (kürzere Zahlen gelten als Platzhalter; nur `tokens`/`*_tokens`/`max_tokens` gelten als
-  Zähler), TOTP-/2FA-Seeds (bis zur JSON-Feldgrenze), Wiederherstellungscodes als Zifferngruppen, weiches Trennzeichen U+00AD
-  im Namen; YAML-Indikatoren wie `|2-` gelten nicht als Wert. Cookie-, `curl -u`- und YAML-Block-Regel sind bewusst wie in
-  Version 3 (Erweiterungen für `sid="w"`, `-u name@domain:…`, Kommentar/Leerzeilen im YAML-Block: Folgeticket); „KeyboardInterrupt“ u. ä. gilt nicht mehr als Schlüssel-Kontext für Hex/UUID. Der Block steht gleich in
+  Zähler), Wiederherstellungscodes als Zifferngruppen, weiches Trennzeichen U+00AD im Namen. Cookie-, `curl -u`-, TOTP- und
+  YAML-Block-Regel sind bewusst wie in Version 3 (Erweiterungen für `sid="w"`, `-u name@domain:…`, `TOTP-Secret:`/2FA-Seeds,
+  Kommentar/Leerzeilen im YAML-Block: Folgeticket); „KeyboardInterrupt“ u. ä. gilt nicht mehr als Schlüssel-Kontext für Hex/UUID. Der Block steht gleich in
   `saga/memory_geheim.py`, `tools/claude-code/saga_archiv.py` und `saga_hooks.py` (`tools/geheim-sync.py` überträgt ihn).
 - Ausgaben von Dateien mit Zugangsdaten (`.env*`, `.netrc`, Schlüssel, `hooks.json` …) und von Passwort-Werkzeugen
   (`security … -w`, `bw get`, `pass`, `rbw get`, `secret-tool lookup`, `op read`, `vault kv get`, `kubectl get secret`,
