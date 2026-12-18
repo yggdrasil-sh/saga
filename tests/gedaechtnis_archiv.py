@@ -863,7 +863,7 @@ def p_filterwechsel():
            MA._gleiches_paar(t_alt, t_neu, ()) is False and time.time() - t0_ < 0.5, time.time() - t0_)
         ok("3986 abgeschnittene Marke am Ende ist kein Stichwort (keywords und selten, auch [Daten)",
            all(not any("gehe" in w or "dat" == w[:3] for w in M_.keywords(q_) + MA.selten(q_))
-               for q_ in ("Frage zu TOKEN=[GEHEI", "ab " * 1328 + " TOKEN=[GEHEIM:w", "Bild data [Dat")),
+               for q_ in ("Frage zu TOKEN=[GEHEI", "ab " * 1328 + " TOKEN=[GEHEIM:w", "Bild [Dat")),
            [(M_.keywords(q_), MA.selten(q_)) for q_ in ("Frage zu TOKEN=[GEHEI", "x TOKEN=[GEHEIM:w", "Bild [Dat")])
         dn = MA.ablegen(U, b("fw-anders", "Ganz anderer Text zur selben Zeit"), now=NOW)
         ok("3986 ... anderer Inhalt zur selben Zeit in anderer Sitzung bleibt ein eigenes Paar", dn["neu"] == 1 and dn["doppelt"] == 0, dn)
