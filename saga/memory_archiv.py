@@ -1106,6 +1106,10 @@ _NF_KOPF = re.compile(r"^(Nutzer \(Bezug\)|Nutzer|Antwort|Werkzeug(?: [^\n]{1,20
 _NF_NEU = ("archiv_lesen", "archiv_sitzungen", "read_conversation")
 
 
+# Ausgaben von archiv_lesen/archiv_sitzungen am Inhalt erkennen (falls eine fruehere Kuerzung den Werkzeug-Kopf entfernt hat)
+_NF_ARCHIV = re.compile(r'"archiv_id"\s*:\s*\d|"sitzung_sensibel"\s*:\s*(?:true|false)')
+
+
 def _nf_art(name, kanal):
     """'neu' (Echo seit 3986, im Bestand evtl. Klartext), 'alt' (Echo, schon immer als Vermerk gespeichert), '' (normal)."""
     if not name or not _ist_echo(name, kanal):
@@ -1132,6 +1136,18 @@ def _nf_echo(text, kanal, st):
             n += 1
             return ECHO_TEXT + ("\n" if seg.endswith("\n") else "")
         return seg
+
+    def gedeckt(i):
+        """Decken die schon gespeicherten Vermerke im Rest dieser Runde alle offenen Echo-Aufrufe? Dann ist der Bestand schon
+        richtig abgelegt (neuer Client) und ein Klartext-Ergebnis gehoert zu einem normalen Aufruf."""
+        rest = 0
+        for k in koepfe[i + 1:]:
+            if k.group(1).startswith("Werkzeug"):
+                break
+            if k.group(1) == "Ergebnis":
+                e_ = next((x.start() for x in koepfe if x.start() > k.start()), len(text))
+                rest += text[k.end():e_].rstrip("\n") == ECHO_TEXT
+        return rest >= sum(1 for x in st["offen"] if x in ("neu", "alt"))
 
     def weg(*reihenfolge):
         for x in reihenfolge:
@@ -1172,7 +1188,7 @@ def _nf_echo(text, kanal, st):
             st["echo"] = False
             if inhalt.rstrip("\n") == ECHO_TEXT:
                 weg("alt", "neu", "")
-            elif "neu" in st["offen"]:
+            elif ("neu" in st["offen"] and not gedeckt(i)) or _NF_ARCHIV.search(inhalt):
                 seg = m.group(0) + ECHO_TEXT + ("\n" if inhalt.endswith("\n") else "")
                 n += 1
                 st["echo"] = True
