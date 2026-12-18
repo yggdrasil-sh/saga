@@ -732,6 +732,7 @@ def p_nachfiltern():
              "Antwort: weiter\nWerkzeug Bash: env | grep TOKEN\nErgebnis: TOKEN=482916\nAntwort: fertig\nWerkzeug mcp__Saga__archiv_sitzungen: {}")
     teil1 = "Nutzer (Bezug): alter Stand\nErgebnis: NF-SITZUNGSLISTE Tagebuch\nAntwort: danach"
     chat = "Nutzer: y\nWerkzeug saga:read_conversation: {}\nErgebnis: NF-CHATZITAT"
+    parallel = "Nutzer: z\nWerkzeug Bash: ls\nWerkzeug mcp__saga__archiv_lesen: {}\nErgebnis: a.txt\nErgebnis: NF-PARALLEL-ZITAT"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     try:
         with db.connect() as c, c:
@@ -739,7 +740,8 @@ def p_nachfiltern():
             sid = c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert) VALUES (?,?,?,?,?,?,?) "
                             "RETURNING id", (U, "claude-code", "nf", NOW, NOW, NOW, NOW)).fetchone()[0]
             for ph, teil, txt, kanal in (("nf-a", 0, teil0, "claude-code"), ("nf-a", 1, teil1, "claude-code"),
-                                         ("nf-b", 0, sauber, "claude-code"), ("nf-c", 0, chat, "chat")):
+                                         ("nf-b", 0, sauber, "claude-code"), ("nf-c", 0, chat, "chat"),
+                                         ("nf-d", 0, parallel, "claude-code")):
                 c.execute("INSERT INTO mem_archiv (uid, sitzung_id, kanal, nr, teil, zeit, paar_hash, text, text_hash, angelegt, vec, model) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,decode('00','hex'),'m')", (U, sid, kanal, 0, teil, NOW, ph, txt, "x", NOW))
 
@@ -748,15 +750,16 @@ def p_nachfiltern():
                       "ORDER BY paar_hash, teil", (U,))
         s0 = stand()
         tr = MA.nachfiltern(U, trocken=True, log=lambda *_: None)
-        ok("3986 nachfiltern trocken: zaehlt 3 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 3 and stand() == s0, tr)
+        ok("3986 nachfiltern trocken: zaehlt 4 geaenderte Stuecke, schreibt nichts", tr["geaendert"] == 4 and stand() == s0, tr)
         o = MA.nachfiltern(U, log=lambda *_: None)
-        (a0, a1, b0, c0) = stand()
+        (a0, a1, b0, c0, d0) = stand()
         ok("3986 nachfiltern: Echo-Ergebnisse (auch ueber die Teilgrenze, Server-Name gross) durch Vermerk, TOKEN-Ziffern geschwaerzt",
            "NF-ZITAT" not in a0[2] and "NF-SITZUNGSLISTE" not in a1[2] and a0[2].count(MA.ECHO_TEXT) == 1 and MA.ECHO_TEXT in a1[2]
            and "TOKEN=[GEHEIM:wert]" in a0[2] and "Antwort: fertig" in a0[2] and "Antwort: danach" in a1[2], (a0[2], a1[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
-           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 3
-           and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2], (a0[3:], a1[3:], b0, c0, o))
+           a0[3] and a1[3] and a0[5] and a1[5] and a0[6] == "" and a0[7] != "x" and b0 == s0[2] and o["echo"] == 5
+           and "NF-CHATZITAT" not in c0[2] and MA.ECHO_TEXT in c0[2]
+           and "NF-PARALLEL-ZITAT" not in d0[2] and d0[2].count(MA.ECHO_TEXT) == 2, (a0[3:], a1[3:], b0, c0, d0, o))
         o2 = MA.nachfiltern(U, log=lambda *_: None)
         ok("3986 nachfiltern zweimal: nichts mehr geaendert (idempotent)", o2["geaendert"] == 0, o2)
     finally:
