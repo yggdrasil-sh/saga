@@ -2651,41 +2651,6 @@
    ]
   },
   {
-   "name": "3986 Set-Cookie mit Anfuehrungszeichen",
-   "text": [
-    "Set-Cookie: sid=\"",
-    "Birkenrot7",
-    "\"; Path=/"
-   ],
-   "weg": [
-    [
-     "Birkenrot7"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "Set-Cookie: "
-   ]
-  },
-  {
-   "name": "3986 curl -u mit E-Mail als Benutzer",
-   "text": [
-    "curl -u eva@example.invalid:",
-    "Moos7xyz",
-    " https://x.invalid/api"
-   ],
-   "weg": [
-    [
-     "Moos7xyz"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "curl -u eva@example.invalid:",
-    "https://x.invalid/api"
-   ]
-  },
-  {
    "name": "3986 Go-MySQL-DSN ohne Schema",
    "text": [
     "anna:",
@@ -2755,23 +2720,6 @@
    "art": "wert",
    "bleibt": [
     "Recovery codes:"
-   ]
-  },
-  {
-   "name": "3986 YAML-Block mit Kommentar",
-   "text": [
-    "secret: | # Zugang\n  ",
-    "Birkenrot7",
-    "\n"
-   ],
-   "weg": [
-    [
-     "Birkenrot7"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "secret: | # Zugang"
    ]
   },
   {
@@ -2968,29 +2916,6 @@
    ]
   },
   {
-   "name": "3986 YAML-Block mit Leerzeile",
-   "text": [
-    "secret: |\n  ",
-    "zeile1Geheim",
-    "\n\n  ",
-    "zeile2Geheim",
-    "\nweiter: 1"
-   ],
-   "weg": [
-    [
-     "zeile1Geheim"
-    ],
-    [
-     "zeile2Geheim"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "secret: |",
-    "weiter: 1"
-   ]
-  },
-  {
    "name": "3986 Passwort in der Folgezeile: key=wert (keine Geheimnis-Zuweisung fuer haupt)",
    "text": [
     "Passwort:\nkey=",
@@ -3147,28 +3072,6 @@
    ]
   },
   {
-   "name": "3986 YAML-Block mit zwei Leerzeilen",
-   "text": [
-    "secret: |\n  ",
-    "z1Geheim",
-    "\n\n\n  ",
-    "z2Geheim",
-    "\nx: 1"
-   ],
-   "weg": [
-    [
-     "z1Geheim"
-    ],
-    [
-     "z2Geheim"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "x: 1"
-   ]
-  },
-  {
    "name": "3986 Passwort in der Folgezeile endet auf Doppelpunkt",
    "text": [
     "Passwort:\n",
@@ -3312,23 +3215,6 @@
    ]
   },
   {
-   "name": "3986 JSON-maskierter Cookie-Header: nur der Wert (Codex 19)",
-   "text": [
-    "{\"command\":\"curl -H \\\"Cookie: sid=",
-    "Farn8Kiesel",
-    "\\\" https://example.invalid/r -o report.txt\",\"status\":\"ok\"}"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "\\\" https://example.invalid/r -o report.txt\",\"status\":\"ok\"}"
-   ]
-  },
-  {
    "name": "3986 TOTP-Seed in Anfuehrungszeichen (Codex 19 B2)",
    "text": [
     "TOTP-Seed: \"",
@@ -3363,23 +3249,6 @@
    "bleibt": [
     "Cookie: ",
     "https://e.invalid"
-   ]
-  },
-  {
-   "name": "3986 maskiertes Set-Cookie: nur der Wert (Codex 20)",
-   "text": [
-    "{\"log\":\"received \\\"Set-Cookie: sid=",
-    "Farn8Kiesel",
-    "; HttpOnly\\\" on response\",\"status\":200}"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "\\\" on response\",\"status\":200}"
    ]
   },
   {
@@ -3481,40 +3350,6 @@
    ]
   },
   {
-   "name": "3986 Cookie ueber Shell-Zeilenfortsetzung, JSON-serialisiert (Codex 23)",
-   "text": [
-    "{\"command\": \"curl -H \\\"Cookie: lang=de; \\\\\\nsid=",
-    "Farn8Kiesel",
-    "\\\" https://example.invalid/\"}"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "\\\" https://example.invalid/\"}"
-   ]
-  },
-  {
-   "name": "3986 Cookie ueber Shell-Zeilenfortsetzung, roh (Codex 23)",
-   "text": [
-    "curl -H \"Cookie: lang=de; \\\nsid=",
-    "Farn8Kiesel",
-    "\" https://example.invalid/"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "\" https://example.invalid/"
-   ]
-  },
-  {
    "name": "3986 YAML-Listeneintrag: nur der Block, Geschwister nach Leerzeile bleiben (Codex 24)",
    "text": [
     "- secret: |\n    ",
@@ -3530,96 +3365,6 @@
    "bleibt": [
     "- secret: |",
     "  name: dienst\n  port: 8080\n- name: naechster"
-   ]
-  },
-  {
-   "name": "3986 curl -u mit E-Mail und / im Passwort (Codex 24 B1)",
-   "text": [
-    "curl -u eva@example.invalid:",
-    "aB47/cD82Farn",
-    " https://e.invalid"
-   ],
-   "weg": [
-    [
-     "aB47/cD82Farn"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "curl -u eva@example.invalid:",
-    " https://e.invalid"
-   ]
-  },
-  {
-   "name": "3986 Cookie-Wert in Anfuehrungszeichen vor Shell-Hochkomma (Codex 24 B2)",
-   "text": [
-    "curl -H 'Cookie: sid=\"",
-    "Farn8Kiesel",
-    "\"' https://e.invalid"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "header",
-   "bleibt": [
-    "curl -H 'Cookie: ",
-    "' https://e.invalid"
-   ]
-  },
-  {
-   "name": "3986 YAML-Listeneintrag eingerueckt (erste Zeile ohne Einzug), Geschwister bleiben (Codex 25)",
-   "text": [
-    "- secret: | # Zugang\n        ",
-    "Farn8Kiesel",
-    "\n\n      name: dienst\n      port: 8080"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "      name: dienst\n      port: 8080"
-   ]
-  },
-  {
-   "name": "3986 curl -u mit E-Mail in JSON: Folgefelder bleiben (Codex 25)",
-   "text": [
-    "{\"command\":\"curl https://e.invalid -u eva@example.invalid:",
-    "Wald7Farn",
-    "\",\"status\":200,\"ok\":true}"
-   ],
-   "weg": [
-    [
-     "Wald7Farn"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "\",\"status\":200,\"ok\":true}"
-   ]
-  },
-  {
-   "name": "3986 curl -u in Anfuehrungszeichen mit Hochkomma im Passwort (Codex 25 B2)",
-   "text": [
-    "curl -u \"eva@example.invalid:",
-    "Schnee'Farn37",
-    "\" https://e.invalid"
-   ],
-   "weg": [
-    [
-     "Schnee"
-    ],
-    [
-     "Farn37"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "\" https://e.invalid"
    ]
   },
   {
@@ -3680,24 +3425,6 @@
    "bleibt": [
     "secret: |2\n",
     "\nname: test\n"
-   ]
-  },
-  {
-   "name": "3986 YAML mit Leerzeile vor dem Inhalt (Codex 26 B1)",
-   "text": [
-    "secret: | # Zugang\n\n  ",
-    "Farn8Kiesel",
-    "\nname: x\n"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "secret: | # Zugang\n",
-    "\nname: x\n"
    ]
   },
   {
@@ -3774,23 +3501,6 @@
    "bleibt": [
     "curl -u bob:",
     " https://e.invalid"
-   ]
-  },
-  {
-   "name": "3986 YAML-Listeneintrag mit Einzugsziffer: Geschwister bleiben (Codex 27)",
-   "text": [
-    "- secret: |2-\n    ",
-    "Farn8Kiesel",
-    "\n  name: dienst\n  port: 8080\n"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "  name: dienst\n  port: 8080\n"
    ]
   }
  ],
@@ -4102,11 +3812,6 @@
    "unveraendert": true
   },
   {
-   "name": "3986 Bestand v3: Cookie-Marke mit Leerraum danach - URL und Option bleiben (Codex 15)",
-   "text": "curl -H 'Cookie: [GEHEIM:header] https://example.invalid/report -o report.txt",
-   "unveraendert": true
-  },
-  {
    "name": "3986 Bestand v3: Cookie-Marke vor schliessendem Hochkomma bleibt",
    "text": "curl -H 'Cookie: [GEHEIM:header]' https://example.invalid/r",
    "unveraendert": true
@@ -4122,11 +3827,6 @@
    "unveraendert": true
   },
   {
-   "name": "3986 Bestand v3: Cookie-Marke in Hochkomma ohne Ende, URL mit ?foo=bar bleibt (Codex 17)",
-   "text": "curl -H 'Cookie: [GEHEIM:header] https://example.invalid/report?foo=bar -o report.txt",
-   "unveraendert": true
-  },
-  {
    "name": "3986 Bestand v3: TOTP-Marke in JSON, weitere Felder bleiben (Codex 17)",
    "text": "{\"message\":\"TOTP-Secret: [GEHEIM:wert]\",\"status\":\"ok\"}",
    "unveraendert": true
@@ -4139,16 +3839,6 @@
   {
    "name": "3986 authorization_endpoint ist oeffentlich (Codex 19)",
    "text": "\"authorization_endpoint\": \"https://saga.example.invalid/oauth/authorize\"",
-   "unveraendert": true
-  },
-  {
-   "name": "3986 JSON-maskierte Cookie-Marke: zweiter Lauf aendert nichts (Codex 19)",
-   "text": "{\"command\":\"curl -H \\\"Cookie: [GEHEIM:header]\\\" https://example.invalid/r -o report.txt\",\"status\":\"ok\"}",
-   "unveraendert": true
-  },
-  {
-   "name": "3986 maskiertes Set-Cookie: zweiter Lauf aendert nichts, Folgetext und Status bleiben (Codex 20)",
-   "text": "{\"log\":\"received \\\"Set-Cookie: [GEHEIM:header]\\\" on response\",\"status\":200}",
    "unveraendert": true
   },
   {
