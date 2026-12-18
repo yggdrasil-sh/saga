@@ -1791,8 +1791,8 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
                 with _db() as c, c:
                     _upsert(c, uid, [(r[0], r[2], r[3]["abrufe"], r[3]["letzter_abruf"]) for r in fill_rows], model, mat)
                 hint = "nachgeholt"
-                if b.get("shadow") and count:
-                    schedule(uid, links=[r[0] for r in fill_rows], delay=1)
+                if b.get("shadow"):              # 3984: auch ungezaehlt - der Vektor ist gespeichert, der Abgleich
+                    schedule(uid, links=[r[0] for r in fill_rows], delay=1)    # haelt ihn fuer aktuell und verknuepft nicht mehr
             except EmbedError:
                 more = True
         elif fill_rows:

@@ -352,6 +352,20 @@ def part_on():
     new = [k for k in links(U) if d["id"] in k]
     ok("remember bei an: Links „aehnlich“ zur neuen Zeile (nie zu sensibel/Schnappschuss)", new and not any(set(k) & bad for k in new), new)
     S["toms"] = d["id"]
+    # 3984 (Pruefer): ein ungezaehlter recall (count=False, REST zaehlen:false), der fehlende Vektoren nachholt, verknuepft sie auch -
+    # sonst haelt der spaetere Abgleich den Vektor fuer aktuell und die Zeile bliebe ohne „aehnlich“-Kanten
+    tid = d["id"]
+    pg("DELETE FROM mem_link WHERE uid=? AND (a=? OR b=?)", (U, tid, tid))
+    pg("DELETE FROM mem_vec WHERE uid=? AND note_id=?", (U, tid))
+    rf = memory.recall(U, "tomaten sorten garten", count=False)
+    for _ in range(80):
+        if sorted(k for k in links(U) if tid in k) == sorted(new):
+            break
+        time.sleep(0.1)
+    back = [k for k in links(U) if tid in k]
+    vec = pg("SELECT count(*) FROM mem_vec WHERE uid=? AND note_id=?", (U, tid))[0][0]
+    ok("3984 count=False holt fehlenden Vektor nach und verknuepft ihn („aehnlich“ wie vorher)",
+       vec == 1 and sorted(back) == sorted(new), (rf.get("hinweis"), vec, back, new))
     st, d = memory.remember(U, {"titel": "Y2", "inhalt": "tomaten garten beet sonne geheim", "sensibel": True}, tok_obj(U))
     ok("remember sensibel: keine Links", not [k for k in links(U) if d["id"] in k] and d["id"] in excl(U)[1], d)
 

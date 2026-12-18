@@ -1163,18 +1163,12 @@ def part_einblendung():
 
 
 def part_zaehlen():
-    """3984: REST-recall mit "zaehlen": false (Messabruf) - gleiche Antwort, aber kein Ring (recall_used zaehlt nichts), keine
-    dauerhaften Zaehler (auch nicht als Einblendung mit Hook-User-Agent), keine Schatten-Spur; ungueltiges zaehlen -> 400."""
-    with memory._ring_lock:
-        ring0 = [list(e) for e in memory._ring.get(A, ())] if A in memory._ring else None
+    """3984: REST-recall mit "zaehlen": false (Messabruf) - gleiche Antwort, aber kein Ring-Eintrag (recall_used zaehlt nichts),
+    keine dauerhaften Zaehler (auch nicht als Einblendung mit Hook-User-Agent); ungueltiges zaehlen -> 400. Spuren und Kanten
+    (Schatten an) prueft tests/gedaechtnis_schatten.py."""
     try:
         _part_zaehlen()
     finally:
-        with memory._ring_lock:
-            if ring0 is None:
-                memory._ring.pop(A, None)
-            else:
-                memory._ring[A] = memory.deque(([e[0], e[1], set(e[2])] for e in ring0), maxlen=memory.RING)
         pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
         pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, memory.EW_KV, memory.EINBL_KV))
 
@@ -1190,27 +1184,27 @@ def _part_zaehlen():
         return rows, kvs, spur                   # Ring liegt im Server: geprueft ueber recall_used
     pg("UPDATE mem_vec SET ein_ew=0, gen_ew=0, hook_ew=0, ew_at=NULL WHERE uid=?", (A,))
     pg("DELETE FROM user_kv WHERE uid=? AND k IN (?, ?)", (A, EW, EB))
-    with memory._ring_lock:
-        memory._ring.pop(A, None)
     tok = token(A, ["memory"], name="mem-zaehlen")
+    # Ring liegt im Server und haelt fruehere Abrufe: erst eine gezaehlte Runde, deren Treffer gemeldet werden - danach steht
+    # jede id im juengsten Ring-Eintrag als schon gemeldet; nur ein NEUER Ring-Eintrag liesse recall_used wieder zaehlen
+    st, d0 = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": True}, bearer=tok)
+    ids = [x["id"] for x in d0.get("treffer", [])] if st == 200 else []
+    st2, du0 = req("POST", "/api/v1/memory/recall_used", {"ids": ids}, bearer=tok)
+    ok("zaehlen: true (Vorlauf): Treffer, recall_used zaehlt alle gezeigten (Ring gefuellt)",
+       st == 200 and ids and st2 == 200 and du0.get("gezaehlt") == len(ids), (st, d0, du0))
     s0 = stand()
     st, d = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": False}, bearer=tok)
-    ids = [x["id"] for x in d.get("treffer", [])] if st == 200 else []
-    ok("zaehlen: false -> 200 mit Treffern und kontext; Ring, ein_ew/hook_ew/hits, Konto-Zaehler und Spuren unveraendert",
-       st == 200 and ids and d.get("kontext") and stand() == s0, (st, d, s0, stand()))
-    st, du = req("POST", "/api/v1/memory/recall_used", {"ids": ids[:1]}, bearer=tok)
-    ok("recall_used nach ungezaehltem recall: nichts gezaehlt (id nicht im Ring), Zaehler unveraendert",
+    ok("zaehlen: false -> 200, gleiche Treffer und Felder, kontext; ein_ew/hook_ew/hits, Konto-Zaehler und Spuren unveraendert",
+       st == 200 and [x["id"] for x in d.get("treffer", [])] == ids and set(d) == set(d0) and d.get("kontext") and stand() == s0,
+       (st, d, s0, stand()))
+    st, du = req("POST", "/api/v1/memory/recall_used", {"ids": ids}, bearer=tok)
+    ok("recall_used nach ungezaehltem recall: 0 gezaehlt (kein neuer Ring-Eintrag), Zaehler unveraendert",
        st == 200 and du.get("gezaehlt") == 0 and stand()[0] == s0[0], (st, du, stand()[0]))
     st, dh = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": False, "einblendung": True}, bearer=tok,
                  ua="saga-hooks/2")
-    ok("zaehlen: false gewinnt gegen Einblendung (Feld und Hook-User-Agent): auch hook_ew/einblendungen_ew bleiben",
-       st == 200 and [x["id"] for x in dh["treffer"]] == ids and stand() == s0, (st, stand()))
-    st, dt = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": True}, bearer=tok)
-    st2, du2 = req("POST", "/api/v1/memory/recall_used", {"ids": ids[:1]}, bearer=tok)
-    ok("zaehlen: true wie ohne Feld: gleiche Treffer und Felder, ein_ew 1 je gezeigter Zeile, Ring gefuellt (recall_used zaehlt 1)",
-       st == 200 and [x["id"] for x in dt["treffer"]] == ids and set(dt) == set(d)
-       and all(r[1] > 0.99 for r in stand()[0] if r[0] in ids) and st2 == 200 and du2.get("gezaehlt") == 1,
-       (st, du2, stand()))                    # Spuren (Schatten an) prueft tests/gedaechtnis_schatten.py
+    st2, du2 = req("POST", "/api/v1/memory/recall_used", {"ids": ids}, bearer=tok)
+    ok("zaehlen: false gewinnt gegen Einblendung (Feld und Hook-User-Agent): hook_ew/einblendungen_ew bleiben, kein Ring-Eintrag",
+       st == 200 and [x["id"] for x in dh["treffer"]] == ids and du2.get("gezaehlt") == 0 and stand() == s0, (st, du2, stand()))
     s1 = stand()
     bad = []
     st, dn = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": None}, bearer=tok)
