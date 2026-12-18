@@ -1046,3 +1046,69 @@ def mcp_archiv_markieren(tok, a):
     from saga.memory import _rate as mrate
     mrate(tok)
     return _frame(markieren(tok.uid, {k: a.get(k) for k in ("sitzungen", "sensibel")}, tok))
+
+
+# --- 3986: Bestand nachfiltern (python run.py gedaechtnis archiv-nachfiltern [--konto <name>] [--trocken]) ---------------
+# Gespeicherte Stuecke sind "Nutzer: ...", "Antwort: ...", "Werkzeug <name>: ...", "Ergebnis: ..." (ab dem zweiten Teil davor
+# "Nutzer (Bezug): ..."). Nach einer Filter-Aenderung (GEHEIM_VERSION) oder einer erweiterten Echo-Sperre gilt der neue Stand
+# sonst nur fuer kuenftige Uploads. Nachfiltern: Ergebnisse von Echo-Werkzeugen durch den Vermerk ersetzen (auch ueber die
+# Teilgrenze eines Paars), dann mit den aktuellen Mustern und den bekannten Werten des Kontos schwaerzen. Geaenderte Stuecke
+# verlieren ihren Vektor (der Worker bettet neu ein) und werden sensibel, wenn etwas geschwaerzt wurde. Nichts wird geloescht.
+_NF_KOPF = re.compile(r"^(Nutzer \(Bezug\)|Nutzer|Antwort|Werkzeug(?: [^\n]{1,200}?)?|Ergebnis): ", re.M)   # Name auch saga:x
+
+
+def _nf_echo(text, kanal, echo_vorher):
+    """-> (text, n_ersetzt, echo_am_ende). echo_vorher: der letzte Werkzeug-Kopf des vorigen Teils war ein Echo-Werkzeug."""
+    koepfe = list(_NF_KOPF.finditer(text))
+    if not koepfe:
+        return text, 0, echo_vorher
+    out, n, echo = [text[:koepfe[0].start()]], 0, echo_vorher
+    for i, m in enumerate(koepfe):
+        ende = koepfe[i + 1].start() if i + 1 < len(koepfe) else len(text)
+        kopf = m.group(1)
+        stueck = text[m.start():ende]
+        if kopf.startswith("Werkzeug"):
+            name = kopf[len("Werkzeug"):].strip()
+            echo = bool(name) and _ist_echo(name, kanal)
+        elif kopf == "Ergebnis":
+            if echo:
+                inhalt = text[m.end():ende].rstrip("\n")
+                if inhalt != ECHO_TEXT:
+                    stueck = m.group(0) + ECHO_TEXT + ("\n" if text[m.end():ende].endswith("\n") else "")
+                    n += 1
+            echo = False
+        elif kopf != "Nutzer (Bezug)":
+            echo = False
+        out.append(stueck)
+    return "".join(out), n, echo
+
+
+def nachfiltern(uid, trocken=False, log=print):
+    """-> {"stuecke", "geaendert", "echo", "geschwaerzt"}; je Paar in Teil-Reihenfolge, kleine Transaktionen."""
+    bekannte = G.bekannte_werte(uid)
+    out = {"stuecke": 0, "geaendert": 0, "echo": 0, "geschwaerzt": 0}
+    with _db() as c:
+        ids = [r[0] for r in c.execute("SELECT id FROM mem_archiv WHERE uid=? ORDER BY paar_hash, teil", (uid,)).fetchall()]
+    for i in range(0, len(ids), 200):
+        with _db() as c, c:
+            rows = c.execute("SELECT id, kanal, paar_hash, teil, text, geschwaerzt FROM mem_archiv WHERE id = ANY(?) "
+                             "ORDER BY paar_hash, teil", (ids[i:i + 200],)).fetchall()
+            letzter, echo = None, False
+            for rid, kanal, ph, teil, text, gs in rows:
+                if ph != letzter:
+                    letzter, echo = ph, False
+                out["stuecke"] += 1
+                t1, ne, echo = _nf_echo(text, kanal, echo)
+                t2, ng = G.schwaerzen(t1, bekannte)
+                if t2 == text:
+                    continue
+                t2 = t2[:8000]
+                out["geaendert"] += 1
+                out["echo"] += ne
+                out["geschwaerzt"] += ng
+                if not trocken:
+                    c.execute("UPDATE mem_archiv SET text=?, text_hash=?, geschwaerzt=?, sensibel=(sensibel OR ?), vec=NULL, bits=NULL, "
+                              "model='' WHERE id=?", (t2, _text_hash(t2), min(int(gs or 0) + ng + ne, 32767), bool(ng or ne), rid))
+    log(f"archiv-nachfiltern: Konto {_uh(uid)}: {out['stuecke']} Stuecke, {out['geaendert']} geaendert "
+        f"({out['echo']} Echo-Ausgaben, {out['geschwaerzt']} Schwaerzungen){' - trocken, nichts geschrieben' if trocken else ''}")
+    return out

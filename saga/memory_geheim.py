@@ -122,7 +122,7 @@ KOEPFE = (
     ("wert", _re.compile(r"(^[ \t]*password[ \t]+)(\S+)[ \t]*$", _re.M)),
     ("wert", _re.compile(r"(^[^\s:]+:(?:\d{1,5}|\*):[^\s:]+:[^\s:]+:)(\S+)$", _re.M)),
     # 3986: DSN ohne Schema (Go/MySQL): user:pw@tcp(host:port)/db, user:pw@unix(/pfad)/db
-    ("url", _re.compile(r"((?<![\w.@-])[A-Za-z0-9_.-]{1,64}:)([^\s:@/\"'<>]{1,200})(?=@(?:tcp6?|unix|udp)\()")),
+    ("url", _re.compile(r"((?<![\w.@\[-])[A-Za-z0-9_.-]{1,64}:)([^\s:@/\"'<>\[\]]{1,200})(?=@(?:tcp6?|unix|udp)\()")),
 )
 # Passwort-Familie (Passphrasen mit Leerzeichen, Werte mit , ; ' oder ( ): Namen, deren Wert ohne Anfuehrungszeichen bis zum
 # Zeilenende reicht (ohne einen abschliessenden " #Kommentar")

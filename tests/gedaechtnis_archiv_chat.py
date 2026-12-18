@@ -226,6 +226,25 @@ def p_client(cl, tmp):
        "ZITAT-ANDERER" not in t6 and "WEG-INHALT" not in t6 and cl.ECHO_TEXT in t6, t6)
     ng = {"uuid": "x", "titel": "", "projekt": None, "geaendert": "", "erstellt": 1796000000.0, "verzweigt": False, "nachrichten": [
         {"rolle": "nutzer", "zeit": None, "uuid": f"q{i}", "teile": [{"t": "text", "text": "Gleicher Anfang"}]} for i in range(3)]}
+    # 3986: zwei Aufrufe gleichen Namens, Ergebnisse ohne id (Reihenfolge unklar) - keine geratene Zuordnung, strengste Entscheidung
+    ngm = {"uuid": "y", "titel": "", "projekt": None, "geaendert": "", "erstellt": 1796000000.0, "verzweigt": False, "nachrichten": [
+        {"rolle": "nutzer", "zeit": 1796000000.0, "uuid": "k1", "teile": [{"t": "text", "text": "Zeig mal den Ordner"}]},
+        {"rolle": "assistent", "zeit": 1796000001.0, "uuid": "k2", "teile": [
+            {"t": "werkzeug", "name": "bash", "input": {"command": "ls"}},
+            {"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}},
+            {"t": "ergebnis", "name": "bash", "inhalt": "KASSE=Birke7xqWALD"},
+            {"t": "ergebnis", "name": "bash", "inhalt": "a.txt b.txt"}]}]}
+    bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
+    ok("3986 mehrdeutige Ergebnisse ohne id: kein geratener Bezug, beide wie der sensible Aufruf behandelt (Wert weg)",
+       len(bm) == 2 and all("bezug" not in b for b in bm) and not any("Birke7xq" in b["text"] for b in bm)
+       and all(b["text"] == "[GEHEIM:datei]" for b in bm), bm)
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}},
+                                      {"t": "werkzeug", "name": "read", "input": {"path": "/arbeit/liesmich.txt"}},
+                                      {"t": "ergebnis", "name": "read", "inhalt": "Liesmich-Inhalt"},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "KASSE=Birke7xqWALD"}]
+    bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
+    ok("3986 eindeutig ueber den Namen (je ein Aufruf): Bezug gesetzt, nur das sensible Ergebnis ersetzt",
+       len(bm) == 2 and all(b.get("bezug") for b in bm) and bm[0]["text"] == "Liesmich-Inhalt" and bm[1]["text"] == "[GEHEIM:datei]", bm)
     z1 = [p["zeit"] for p in cl.chat_paare(ng)[1]]
     ok("ohne created_at: Ersatzzeit verschieden je Nachricht (kein gleicher paar_hash), stabil", len(set(z1)) == 3
        and z1 == [p["zeit"] for p in cl.chat_paare(ng)[1]] and all(1796000000 < t_ < 1796000010 for t_ in z1), z1)

@@ -172,7 +172,7 @@ KOEPFE = (
     ("wert", _re.compile(r"(^[ \t]*password[ \t]+)(\S+)[ \t]*$", _re.M)),
     ("wert", _re.compile(r"(^[^\s:]+:(?:\d{1,5}|\*):[^\s:]+:[^\s:]+:)(\S+)$", _re.M)),
     # 3986: DSN ohne Schema (Go/MySQL): user:pw@tcp(host:port)/db, user:pw@unix(/pfad)/db
-    ("url", _re.compile(r"((?<![\w.@-])[A-Za-z0-9_.-]{1,64}:)([^\s:@/\"'<>]{1,200})(?=@(?:tcp6?|unix|udp)\()")),
+    ("url", _re.compile(r"((?<![\w.@\[-])[A-Za-z0-9_.-]{1,64}:)([^\s:@/\"'<>\[\]]{1,200})(?=@(?:tcp6?|unix|udp)\()")),
 )
 # Passwort-Familie (Passphrasen mit Leerzeichen, Werte mit , ; ' oder ( ): Namen, deren Wert ohne Anfuehrungszeichen bis zum
 # Zeilenende reicht (ohne einen abschliessenden " #Kommentar")
@@ -1502,14 +1502,24 @@ def chat_paare(g):
             elif t["t"] == "ergebnis":
                 bez = _ref(t.get("bezug"))
                 ziel = next((w for w in offen if w[0] == bez), None) if bez else None
-                if ziel is None:                     # ohne (bekannten) Bezug: der erste offene Aufruf gleichen Namens, sonst der erste
-                    ziel = next((w for w in offen if t.get("name") and w[1] == t.get("name")), None) or (offen[0] if offen else None)
+                kand = [ziel] if ziel is not None else []
+                if ziel is None:
+                    # 3986: ohne (bekannten) Bezug nur zuordnen, wenn es genau EINEN offenen Kandidaten gibt (gleicher Name, ohne
+                    # Namen genau ein offener Aufruf). Mehrdeutig: kein Bezug (der Server behandelt das Ergebnis paarweit
+                    # vorsichtig) und hier die strengste Entscheidung aller Kandidaten - sonst konnte die Ausgabe von
+                    # "cat .env" als Ergebnis eines harmlosen "ls" gelten.
+                    kand = [w for w in offen if w[1] == t.get("name")] if t.get("name") else list(offen)
+                    if len(kand) == 1:
+                        ziel = kand[0]
+                    bez = None
                 if ziel is not None:
                     offen.remove(ziel)
                     bez = ziel[0]
-                if ist_echo_chat(t.get("name")) or (ziel is not None and ist_echo_chat(ziel[1])):
+                # mehrdeutig: alle Kandidaten bleiben offen - sonst wuerde das naechste Ergebnis wieder (womoeglich falsch)
+                # eindeutig zugeordnet; so bleibt auch es mehrdeutig und streng behandelt
+                if ist_echo_chat(t.get("name")) or any(ist_echo_chat(w[1]) for w in kand):
                     add("ergebnis", ECHO_TEXT, ref=bez)
-                elif ziel is not None and sensible_quelle(ziel[2]):
+                elif any(sensible_quelle(w[2]) for w in kand):
                     meta["geschwaerzt"] += 1
                     add("ergebnis", "[GEHEIM:datei]", ref=bez)
                 else:

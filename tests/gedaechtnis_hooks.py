@@ -146,8 +146,8 @@ def part_einblendung(home, cfg, q, uid):
     finally:
         fs.shutdown()
     b = got[0][2] if got else {}
-    ok("Hook 3: POST /api/v1/memory/recall mit einblendung: true, User-Agent saga-hooks/3, sonst wie bisher (text, limit)",
-       rc == 0 and len(got) == 1 and got[0][0] == "/api/v1/memory/recall" and got[0][1] == "saga-hooks/3"
+    ok("Hook 3: POST /api/v1/memory/recall mit einblendung: true, User-Agent saga-hooks/4 (3986: Version 4), sonst wie bisher (text, limit)",
+       rc == 0 and len(got) == 1 and got[0][0] == "/api/v1/memory/recall" and got[0][1] == "saga-hooks/4"
        and b.get("einblendung") is True and b.get("text") == q and b.get("limit") == 5, (rc, got, err[-200:]))
     with open(os.path.join(home, ".config", "saga", "hooks.json"), "w", encoding="utf-8") as f:
         json.dump(cfg, f)

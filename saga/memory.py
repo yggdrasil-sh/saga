@@ -4336,12 +4336,12 @@ def _embed_msg(ex):
 
 
 # --- Kommandozeile: python run.py gedaechtnis einbetten [--konto <name>] --------------------------------------------
-CLI_USAGE = "Aufruf: python run.py gedaechtnis einbetten|verknuepfen [--konto <name>]"
+CLI_USAGE = "Aufruf: python run.py gedaechtnis einbetten|verknuepfen|archiv-nachfiltern [--konto <name>] [--trocken]"
 
 
 def cli(args):
     import sys
-    if not args or args[0] not in ("einbetten", "verknuepfen"):
+    if not args or args[0] not in ("einbetten", "verknuepfen", "archiv-nachfiltern"):
         sys.exit(CLI_USAGE)
     konto = None
     if "--konto" in args:
@@ -4349,6 +4349,13 @@ def cli(args):
         if i + 1 >= len(args):
             sys.exit(CLI_USAGE)
         konto = args[i + 1]
+    if args[0] == "archiv-nachfiltern":          # 3986: Bestand mit dem aktuellen Filter und der Echo-Sperre nachbearbeiten
+        from saga import memory_archiv
+        with _db() as c:
+            alle = [r[0] for r in c.execute("SELECT DISTINCT uid FROM mem_archiv ORDER BY uid").fetchall()]
+        for uid in ([konto] if konto else alle):
+            memory_archiv.nachfiltern(uid, trocken="--trocken" in args)
+        return
     _load_bound()
     uids = [konto] if konto else sorted(bound_uids())
     if args[0] == "verknuepfen":                 # 2603: Verknuepfungen "aehnlich" nachziehen (nur Konten mit Schattenmodus)
