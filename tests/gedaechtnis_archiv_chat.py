@@ -234,13 +234,16 @@ def p_client(cl, tmp):
        and abs(gs[U2][1][1][0]["zeit"] - (NOW - 5 * 86400 + 1000)) < 2)
     ok("ist_echo_chat: bare, Praefix, mcp__, Chat-Suche; nicht web_search/get_page",
        all(cl.ist_echo_chat(n) for n in ("recall", "saga:recall", "Saga:remember", "saga__wake", "mcp__saga__nap", "saga/recall_used",
-                                         "saga.shadow_report", "conversation_search", "recent_chats"))
+                                         "saga.shadow_report", "conversation_search", "recent_chats",
+                                         "read_conversation", "saga:archiv_lesen", "Saga:archiv_sitzungen"))   # 3986
        and not any(cl.ist_echo_chat(n) for n in ("web_search", "get_page", "saga:get_page", "recallx", None, "")))
     ok("Claude Code unveraendert: ist_echo('recall') bleibt False", not cl.ist_echo("recall") and cl.ist_echo("mcp__saga__recall"))
     ok("Server-Echo: Kanal chat erkennt bare/Praefix, claude-code wie bisher", MA._ist_echo("recall", "chat")
        and MA._ist_echo("Saga:remember", "chat") and MA._ist_echo("conversation_search", "chat") and not MA._ist_echo("recall")
        and not MA._ist_echo("mcp__saga__conversation_search") and MA._ist_echo("mcp__saga__recall")
-       and not MA._ist_echo("saga:get_page", "chat"))
+       and not MA._ist_echo("saga:get_page", "chat")
+       and MA._ist_echo("read_conversation", "chat") and MA._ist_echo("mcp__saga__archiv_lesen")
+       and MA._ist_echo("mcp__Saga__archiv_sitzungen") and MA._ist_echo("saga:archiv_lesen", "chat"))   # 3986
     # Server-Gleichlauf: ECHO_CHAT gleich
     ok("ECHO_CHAT Client == Server", tuple(cl.ECHO_CHAT) == tuple(MA.ECHO_CHAT))
     return d, z

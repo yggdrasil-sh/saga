@@ -31,6 +31,7 @@ from saga import memory_geheim as G  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLIENT = os.path.join(HERE, "..", "tools", "claude-code", "saga_archiv.py")
+HOOKS = os.path.join(HERE, "..", "tools", "claude-code", "saga_hooks.py")
 res = []
 
 
@@ -41,6 +42,13 @@ def ok(n, c, info=""):
 
 def j(x):
     return "".join(x) if isinstance(x, list) else x
+
+
+def lade(pfad, name):
+    sp = importlib.util.spec_from_file_location(name, pfad)
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
 
 
 def client_modul():
@@ -192,6 +200,20 @@ def main():
        block(CLIENT) == block(os.path.join(HERE, "..", "saga", "memory_geheim.py")))
     ok("Client: gleiche Musterliste und Version", [(a, r.pattern) for a, r in cl.TOKENS] == [(a, r.pattern) for a, r in G.TOKENS]
        and cl.GEHEIM_VERSION == G.GEHEIM_VERSION)
+    # 3986: der Prompt-Hook (saga_hooks.py) traegt denselben Block und schickt die Eingabe nur geschwaerzt
+    ok("Hook-Block GEHEIM-ANFANG..ENDE Zeichen fuer Zeichen wie saga/memory_geheim.py",
+       block(HOOKS) == block(os.path.join(HERE, "..", "saga", "memory_geheim.py")))
+    hk = lade(HOOKS, "saga_hooks_3986")
+    gesendet = []
+    hk.load_config = lambda: {"url": "https://saga.example.invalid", "timeout": 5}
+    hk.token = lambda cfg, budget: "sga_test"
+    hk.call = lambda url, tok, method, path, body, budget: gesendet.append((path, body)) or {}
+    hk.run({"hook_event_name": "UserPromptSubmit", "prompt": "Mein Passwort ist Wolkenfarn73xq, export GH_TOKEN=ghp_" + "a1B2" * 9
+            + " - bitte die Konfiguration anpassen", "cwd": "/"})
+    txt = gesendet[0][1]["text"] if gesendet else ""
+    ok("3986 Hook: Prompt geht geschwaerzt an recall (Passwort-Wert und Token weg, Marken da, Rest bleibt)",
+       gesendet and gesendet[0][0] == "/api/v1/memory/recall" and "Wolkenfarn73xq" not in txt and "ghp_" not in txt
+       and "[GEHEIM:" in txt and "Konfiguration anpassen" in txt and hk.VERSION == "4", (gesendet, ))
     # --- sensible Quellen -----------------------------------------------------------------------------------------------
     for s in ("cat .env", "/home/x/app/.env.production", "~/.ssh/id_ed25519", "cat ~/.config/saga/hooks.json", "less server.pem",
               "security find-generic-password -s saga -w", "printenv", "env | sort", "cat ~/.netrc", "kubectl get secret db -o yaml",

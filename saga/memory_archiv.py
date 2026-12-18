@@ -50,11 +50,12 @@ BEZUG = 300                      # Teile ab dem zweiten beginnen mit so vielen Z
 LIM = {"nutzer": 4000, "text": 12000, "werkzeug": 1500, "ergebnis": 2000}
 ERG_ZEILEN, ERG_KOPF, ERG_KOPF_Z, ERG_ENDE, ERG_ENDE_Z = 40, 25, 1200, 15, 800
 ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember",
-        "doppel_kandidaten", "doppel_urteil")        # 3916: Doppel-Kandidaten wiederholen Titel und Kurzfassungen
+        "doppel_kandidaten", "doppel_urteil",       # 3916: Doppel-Kandidaten wiederholen Titel und Kurzfassungen
+        "archiv_lesen", "archiv_sitzungen")         # 3986: Archiv-Ausgaben (auch aus sensiblen Sitzungen) nie erneut ablegen
 # Kanal chat (claude.ai-Export): MCP-Werkzeuge stehen dort ohne "mcp__" (bare oder mit Server-Praefix "saga:recall",
 # "saga__recall", "saga.recall", "saga/recall"); dazu die eingebauten Chat-Suchen von claude.ai, deren Ausgabe andere
 # Chats wiederholt (die stehen selbst im Archiv - und eine "weg"-Entscheidung darf nicht ueber ein Zitat zurueckkommen)
-ECHO_CHAT = ECHO + ("conversation_search", "recent_chats")
+ECHO_CHAT = ECHO + ("conversation_search", "recent_chats", "read_conversation")   # 3986: read_conversation
 _ECHO_CHAT_RX = re.compile(r"(?:[A-Za-z0-9 _-]{1,80}(?:__|:|\.|/))?([A-Za-z_]{1,40})")
 ECHO_TEXT = "[Gedächtnis-Ausgabe ausgelassen]"
 UPLOAD_RATE = 30                 # Anfragen je Token und Minute (Hochladen)

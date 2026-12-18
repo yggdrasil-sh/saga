@@ -109,6 +109,7 @@ def sitzung_a():
              [("Bash", f"export GH_TOKEN={GH} && psql -c 'select 1'", "1 Zeile"),
               ("Read", "/arbeit/beispiel/.env", "DB_PASSWORD=EnvGeheim-Wert-123"),
               ("mcp__saga__recall", "{\"text\": \"Leuchtturm\"}", "ECHO-ERINNERUNG Inhalt"),
+              ("mcp__saga__archiv_lesen", "{\"archiv_id\": 7}", "SENSIBEL-ARCHIV-ZITAT Privatklinik"),   # 3986
               ("Bash", "pytest -q", lang)]),
         paar(1, T0 + 60, "Und der Index auf der Leuchtturm-Tabelle?", "GIN-Index auf tsv, dann ist die Suche schnell."),
         paar(2, T0 + 120, "Was steht im Immich-Schluessel?", "Der Schluessel lautet " + S["immich"] + " und bleibt geheim."),
@@ -184,6 +185,8 @@ def p_ablegen():
     ok("Token geschwaerzt", GH not in alles and "[GEHEIM:github]" in alles)
     ok(".env-Ausgabe ganz ersetzt", "EnvGeheim" not in alles and "[GEHEIM:datei]" in alles)
     ok("recall-Ausgabe nur als Vermerk", "ECHO-ERINNERUNG" not in alles and MA.ECHO_TEXT in alles)
+    ok("3986: archiv_lesen-Ausgabe nur als Vermerk (sensible Sitzung kommt nicht ueber eine normale zurueck)",
+       "SENSIBEL-ARCHIV-ZITAT" not in alles and "Privatklinik" not in alles)
     ok("bekannter Wert des Kontos (Immich-Schluessel) geschwaerzt", S["immich"] not in alles and "[GEHEIM:bekannt]" in alles)
     ok("lange Ausgabe: Kopf, Ende, Vermerk", "Protokollzeile 001" in alles and "Protokollzeile 300" in alles
        and "Protokollzeile 150" not in alles and "gekürzt" in alles)

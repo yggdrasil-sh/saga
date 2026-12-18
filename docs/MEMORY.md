@@ -453,7 +453,9 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   „gemeinsam“-Kante, keinen Graph-Puls; Archiv-Treffer kommen wie sonst, ungezählt. Fehlende Vektoren werden wie sonst
   nachgeholt (samt Hintergrund-Abgleich und den davon abhängigen Ähnlichkeits-Kanten, die nicht von der Frage abhängen).
   Antwort gleich. Ältere Server ignorieren das Feld (und zählen).
-  `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
+  `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`); seit 3986 wird `text` vor allem anderen mit
+  dem Geheimnisfilter des Archivs geschwärzt (Embedding, Zwischenspeicher, Schatten-Stichworte und Frage-Hash sehen nur
+  die geschwärzte Frage). `kontext` leer ohne Treffer, sonst je
   Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
   **Ersetzt und Beleg (3123, §4.6):** Treffer können `"ersetzt_durch": id` (abgelöst, der Nachfolger steht davor) oder
   `"beleg_fuer": id` (nur Beleg zur davor stehenden Regel) tragen; `gruende` dann zusätzlich `ersetzt`/`beleg`/`ablauf` = 1.
@@ -991,7 +993,9 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   `tool_use_id`) zu genau einem Aufruf davor. Ohne Bezug, mit doppeltem Bezug oder vor seinem Aufruf gilt ein Ergebnis als
   sensibel, wenn irgendein Aufruf im Paar sensibel ist; steht sein Aufruf gar nicht im Paar, wird es immer ersetzt. Einen
   falschen, aber vorhandenen Bezug kann der Server nicht erkennen (der Client ist für seine Angaben verantwortlich).
-- Lange Ausgaben auf Kopf und Ende, Ausgaben der Gedächtnis-Werkzeuge nur als Vermerk. Stücke bis 6000 Zeichen; ein langes
+- Lange Ausgaben auf Kopf und Ende, Ausgaben der Gedächtnis-Werkzeuge nur als Vermerk (`wake`, `recall`, `recall_used`, `nap`,
+  `shadow_report`, `recall_eval`, `remember`, `doppel_*` und seit 3986 `archiv_lesen`/`archiv_sitzungen` – sonst käme Inhalt
+  einer sensiblen Sitzung über eine normale Sitzung wieder ins Archiv). Stücke bis 6000 Zeichen; ein langes
   Paar wird geteilt, jedes Teil trägt den Anfang der Nutzer-Eingabe als Bezug.
 - Wiederholtes Senden ist unschädlich (gleiches Paar = gleicher `paar_hash`, Text geändert → neu eingebettet).
   Antwort: Zahlen (`neu`, `aktualisiert`, `doppelt`, `gesperrt`, `geschwaerzt`), nie Inhalte; das Log ebenso.
@@ -1060,7 +1064,8 @@ Stichwortsuche. Gespeichert: float16-Vektor und die Vorzeichen-Bits (1024 Dimens
   Ablauf (Liste, Auswahl, Hochladen): [CLAUDE-CODE-HOOKS.md](CLAUDE-CODE-HOOKS.md) Abschnitt 7.1.
 - **Echo-Sperre im Kanal `chat`:** im Export stehen MCP-Werkzeuge ohne `mcp__` – ohne Präfix (`recall`) oder mit
   Server-Präfix (`saga:recall`, `saga__recall`, `saga.recall`, `saga/recall`). Server (`_ist_echo(name, "chat")`) und
-  Client erkennen diese Formen; dazu die Chat-Suchen von claude.ai (`conversation_search`, `recent_chats`), deren Ausgabe
+  Client erkennen diese Formen; dazu die Chat-Suchen von claude.ai (`conversation_search`, `recent_chats`, seit 3986
+  `read_conversation`), deren Ausgabe
   andere Chats wiederholt – sonst käme ein Chat mit der Entscheidung „weg“ als Zitat zurück. Im Kanal `claude-code`
   bleibt es bei `mcp__<server>__<werkzeug>`.
 - **Sitzungsmarke `sitzung_sensibel`** (Migration 60, `mem_archiv_sitzung.sitzung_sensibel`, Standard `false`):

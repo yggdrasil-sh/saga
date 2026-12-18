@@ -57,7 +57,8 @@ PAAR_BYTES = 1_200_000               # je Paar (unter BATCH_BYTES); laengere Paa
 VOR = {"nutzer": 8000, "text": 40000, "werkzeug": 3000, "ergebnis": 4000}
 # Werkzeuge, deren Ausgabe Gedaechtnis-Inhalte wiederholt (sonst stuenden Ich-Kern und Erinnerungen in jeder Sitzung)
 ECHO = ("wake", "recall", "recall_used", "nap", "shadow_report", "recall_eval", "remember",
-        "doppel_kandidaten", "doppel_urteil")        # 3916: Doppel-Kandidaten wiederholen Titel und Kurzfassungen
+        "doppel_kandidaten", "doppel_urteil",       # 3916: Doppel-Kandidaten wiederholen Titel und Kurzfassungen
+        "archiv_lesen", "archiv_sitzungen")         # 3986: Archiv-Ausgaben (auch aus sensiblen Sitzungen) nie erneut ablegen
 ECHO_TEXT = "[Gedächtnis-Ausgabe ausgelassen]"
 
 # --- GEHEIM-ANFANG (gleich in tools/claude-code/saga_archiv.py) ---
@@ -1170,7 +1171,7 @@ ANFANG = 300                         # Zeichen der ersten Nutzer-Nachricht in de
 EXPORT_MAX = 2 * 1024 ** 3           # groesste conversations.json (entpackt), die gelesen wird
 # Chat: MCP-Werkzeuge ohne "mcp__" (bare oder mit Server-Praefix) und die Chat-Suchen von claude.ai (wiederholen andere
 # Chats - auch solche mit "weg"); gleich in saga/memory_archiv.py ECHO_CHAT
-ECHO_CHAT = ECHO + ("conversation_search", "recent_chats")
+ECHO_CHAT = ECHO + ("conversation_search", "recent_chats", "read_conversation")   # 3986: read_conversation
 _ECHO_CHAT_RX = _re.compile(r"(?:[A-Za-z0-9 _-]{1,80}(?:__|:|\.|/))?([A-Za-z_]{1,40})")
 _BILD_ENDUNG = {"png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg", "avif"}
 

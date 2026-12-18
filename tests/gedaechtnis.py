@@ -369,6 +369,14 @@ def part_recall():
        and set(r["treffer"][0]) == {"id", "titel", "kurz", "projekt", "art", "herkunft", "datum", "wichtigkeit", "score", "gruende"}
        and r["treffer"][0]["projekt"] == "Homelab" and r["treffer"][0]["wichtigkeit"] == 7
        and set(r["treffer"][0]["gruende"]) == {"rel", "fresh", "freq", "imp", "proj", "spec"}, r)
+    # 3986: Geheimnis in der Frage geht nicht an den Embedding-Endpunkt (Frage wird vorher geschwaerzt), Treffer bleiben;
+    # der Zwischenspeicher der Frage-Vektoren ist genau der eingebettete Text
+    rg = rec(A, q + " Passwort ist Wolkenfarn73xq", count=False)
+    with memory._qlock if hasattr(memory, "_qlock") else memory._ring_lock:
+        keys = [k[1] for k in memory._qcache]
+    ok("3986 recall: eingebettete Frage geschwaerzt (kein Passwort-Wert, Marke da), Treffer wie ohne",
+       not any("Wolkenfarn73xq" in k for k in keys) and any(k.startswith(q) and "[GEHEIM:" in k for k in keys)
+       and rg["treffer"] and rg["treffer"][0]["id"] == m[0], ([k for k in keys if "GEHEIM" in k or "Wolken" in k], rg.get("treffer", [])[:1]))
     rv = memory.recall(A, q, count=False, voll=True)
     ok("recall voll: inhalt und schlagworte statt kurz (2679)",
        set(rv["treffer"][0]) == {"id", "titel", "inhalt", "projekt", "art", "herkunft", "schlagworte", "datum", "wichtigkeit", "score", "gruende"}

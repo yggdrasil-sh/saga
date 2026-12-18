@@ -29,7 +29,7 @@ import db
 db.wait_ready()
 import auth  # noqa: E402
 import numpy as np  # noqa: E402
-from saga import api_struct, api_v1, apitok, memory, memory_shadow as msh  # noqa: E402
+from saga import api_struct, api_v1, apitok, memory, memory_geheim, memory_shadow as msh  # noqa: E402
 from saga.api_v1 import Fail  # noqa: E402
 from saga.core import _tok_hash, set_user_lang  # noqa: E402
 
@@ -514,6 +514,16 @@ def part_used():
     ok("Testaufbau: das Paar steht in allen drei verschiedenen Fragen unter den Treffern", all(set(p) <= b for b in basis), basis)
     ok("Auftauchen: 2 verschiedene Fragen kein Link, 3 verschiedene Fragen Link „gemeinsam“ (g 0,15, u 0,05)",
        not two and p in L3 and L3[p][4] == "gemeinsam" and L3[p][:2] == (0.15, 0.05), (two, L3.get(p)))
+    # 3986: Geheimnisse in der Frage landen nicht als Stichworte in der Spur (und nicht im Frage-Hash)
+    n0 = len(traces(U))
+    memory.recall(U, "brot mehl Passwort ist Wolkenfarn73xq sowie GH ghp_" + "a1B2" * 9)
+    tr = traces(U)
+    sw = (tr[-1][4] or "").lower() if len(tr) > n0 else None
+    ok("3986 Spur-Stichworte ohne Geheimnis (Passwort-Wert, GitHub-Token), Spur geschrieben",
+       sw is not None and "wolkenfarn" not in sw and "ghp_" not in sw and "a1b2" not in sw, sw)
+    ok("3986 Frage-Hash aus der geschwaerzten Frage (gleicher Hash wie mit anderem Geheimwert)",
+       len(tr) > n0 and msh.frage_hash(U, memory_geheim.schwaerzen("brot mehl Passwort ist Andersgeheim55zz sowie GH ghp_" + "c3D4" * 9)[0])
+       == tr[-1][3], tr[-1][3] if len(tr) > n0 else None)
     # 3984: ungezaehlter recall (REST zaehlen:false -> count=False) hinterlaesst keine Spur und keine Kante, gezaehlter eine Spur
     n0, l0 = len(traces(U)), links(U)
     for qq in ("brot hefe salz", "mehl salz hefe", "salz brot wasser hefe"):
