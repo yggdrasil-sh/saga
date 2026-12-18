@@ -4344,18 +4344,23 @@ def cli(args):
     import sys
     if not args or args[0] not in ("einbetten", "verknuepfen", "archiv-nachfiltern"):
         sys.exit(CLI_USAGE)
-    konto = None
-    if "--konto" in args:
-        i = args.index("--konto")
-        if i + 1 >= len(args):
+    konto, rest = None, list(args[1:])          # 3986: streng - Unbekanntes bricht ab (sonst liefe es still fuer alle Konten)
+    if "--konto" in rest:
+        i = rest.index("--konto")
+        if i + 1 >= len(rest) or not rest[i + 1].strip() or rest[i + 1].startswith("-"):
             sys.exit(CLI_USAGE)
-        konto = args[i + 1]
+        konto = rest[i + 1]
+        del rest[i:i + 2]
+    if args[0] == "archiv-nachfiltern" and "--trocken" in rest:
+        rest.remove("--trocken")
+    if rest:
+        sys.exit(f"Unbekannte Angabe: {' '.join(rest)}\n{CLI_USAGE}")
     if args[0] == "archiv-nachfiltern":          # 3986: Bestand mit dem aktuellen Filter und der Echo-Sperre nachbearbeiten
         from saga import memory_archiv
         with _db() as c:
             alle = [r[0] for r in c.execute("SELECT DISTINCT uid FROM mem_archiv ORDER BY uid").fetchall()]
         for uid in ([konto] if konto else alle):
-            memory_archiv.nachfiltern(uid, trocken="--trocken" in args)
+            memory_archiv.nachfiltern(uid, trocken="--trocken" in args[1:])
         return
     _load_bound()
     uids = [konto] if konto else sorted(bound_uids())

@@ -133,7 +133,7 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)((?=[^\n]*=)[^\n]+?)(?=\\?\"\s*[,}\]]|$)", _I | _re.M)),   # 3986: sid="w"; Path=/
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)((?=[^\n]*=|\[GEHEIM:)[^\n]+?)(?=\\?\"\s*[,}\]]|$)", _I | _re.M)),   # 3986: sid="w"; Path=/
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -227,11 +227,10 @@ _GLEICH = r"\s*(?:[=\uff1d]|[:\uff1a](?!//))[ \t\u00a0\u3000]*"   # = : (auch Vo
 ZUWEISUNGEN = (
     # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (3986: vor "haupt", sonst nimmt diese nur das erste Wort) (Rest der Zeile bzw. die folgenden Code-Zeilen)
     ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
-                         r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*)"
+                         r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\[GEHEIM:[a-z]+\][ \t]?)*)"
                          r"([A-Za-z0-9][A-Za-z0-9 ]{7,120}[A-Za-z0-9])", _I)),
     ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\n)"
-                         r"((?:[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}"
-                         r"(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\n|$))+)", _I)),   # 3986: 8241 6290
+                         r"([ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\n[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*)*)(?=\n|$)", _I)),   # 3986: 8241 6290; letzter Umbruch bleibt
     # "key": "wert" - auch offen bis zum Zeilenende (abgeschnittene Ausgabe: "api_key": "pLIix6ME)
     ("wert", _re.compile(r"(\"" + NAME + r"\"\s*:\s*\")((?:[^\"\\\n]|\\.){1,4000})(?=\"|$)", _I | _re.M)),
     ("wert", _re.compile(r"('" + NAME + r"'\s*:\s*')([^'\n]{1,4000})(?=')", _I)),
@@ -260,7 +259,7 @@ YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?:-[ \t]+)?" + NAME + r"[ \t]*
                          r"((?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$))+)", _I | _re.M)
 TOML_BLOCK = _re.compile(r"(" + NAME + r"[ \t]*=[ \t]*(?P<q>\"\"\"|'''))([^\x00]{1,4000}?)(?=(?P=q))", _I)
 NAECHSTE_ZEILE = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw|pass)(?:[ \t]*:|[ \t]+(?:ist|lautet|is))[ \t]*\n[ \t]*)"
-                            r"([^\s=\"']{4,200})[ \t]*$",
+                            r"((?![A-Za-z_][A-Za-z0-9_]{1,40}=\S)[^\s]{4,200})[ \t]*$",
                              _I | _re.M)
 # Vorpruefung (Laufzeit): eine Regel laeuft nur, wenn eines dieser Woerter (klein) im Text steht - in der Reihenfolge der
 # Listen; None = immer. Die Woerter sind Pflichtteile der jeweiligen Regel.

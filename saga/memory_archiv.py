@@ -266,6 +266,20 @@ def paar_hash(kanal, zeit, bloecke):
     return hashlib.sha256(f"{kanal}\n{zeit:.3f}\n{erst[:2000]}".encode()).hexdigest()
 
 
+def zeit_schluessel(kanal, zeit):
+    """3986: vom Filter unabhaengiger Schluessel eines Paars (Kanal + Zeitpunkt der Nutzer-Nachricht). paar_hash haengt am
+    gefilterten Text - nach einem Filter-Update bekommt dasselbe Paar einen anderen paar_hash. Steht zusaetzlich (Praefix z)
+    in mem_archiv_weg, damit Geloeschtes auch dann nicht zurueckkommt."""
+    return "z" + hashlib.sha256(f"{kanal}\n{float(zeit):.3f}".encode()).hexdigest()[:40]
+
+
+def _weg_zeit(c, uid, wo, args, now):
+    """3986: zu loeschenden Stuecken (WHERE wo) die Zeit-Schluessel in mem_archiv_weg eintragen (vor dem DELETE)."""
+    for kanal, zeit in c.execute(f"SELECT DISTINCT kanal, zeit FROM mem_archiv WHERE uid=? AND {wo}", (uid, *args)).fetchall():
+        c.execute("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) VALUES (?,?,?) ON CONFLICT (uid, paar_hash) DO NOTHING",
+                  (uid, zeit_schluessel(kanal, zeit), now))
+
+
 def _text_hash(s):
     return hashlib.sha256(s.encode()).hexdigest()[:32]
 
@@ -374,17 +388,30 @@ def ablegen(uid, b, tok=None, now=None):
                             "(projekt IS NULL OR lower(projekt)=lower(?)) AND (sitzung IS NULL OR sitzung=?)",
                             (uid, kanal, proj or "", sid)).fetchall()
         # Geloeschte Paare (paar_hash) kommen nicht wieder - auch nicht ueber eine fortgesetzte Sitzung; erneut hebt das auf
-        hs = sorted({ph for _, ph, _, _ in fertig})
+        hs = sorted({ph for _, ph, _, _ in fertig} | {zeit_schluessel(kanal, p["zeit"]) for p, _, _, _ in fertig})   # 3986: + Zeit
         if erneut:
             c.execute("DELETE FROM mem_archiv_weg WHERE uid=? AND paar_hash = ANY(?)", (uid, hs))
             weg_ = set()
         else:
             weg_ = {r[0] for r in c.execute("SELECT paar_hash FROM mem_archiv_weg WHERE uid=? AND paar_hash = ANY(?)", (uid, hs))}
         for p, ph, texte, n in fertig:
-            if ph in weg_ or any(v <= p["zeit"] <= bi for v, bi in sperren):
+            if ph in weg_ or zeit_schluessel(kanal, p["zeit"]) in weg_ or any(v <= p["zeit"] <= bi for v, bi in sperren):
                 out["gesperrt_paare"] += 1
                 continue
             alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
+            if not alt:
+                # 3986: dasselbe Paar unter altem paar_hash (vor einem Filter-Update gefiltert)? Gleicher Kanal und Zeitpunkt.
+                # Andere Sitzung -> doppelt wie bisher; dieselbe Sitzung -> die Zeilen uebernehmen (paar_hash neu), statt sie
+                # ein zweites Mal abzulegen
+                gl = c.execute("SELECT DISTINCT paar_hash, sitzung_id FROM mem_archiv WHERE uid=? AND kanal=? AND teil=0 AND "
+                               "zeit BETWEEN ? AND ?", (uid, kanal, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()
+                if any(g[1] != sitz for g in gl):
+                    out["doppelt"] += 1
+                    continue
+                for g in gl:
+                    c.execute("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND paar_hash=?", (ph, uid, g[0]))
+                if gl:
+                    alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
             if any(r[1] != sitz for r in alt):
                 out["doppelt"] += 1
                 continue
@@ -503,6 +530,7 @@ def loeschen(uid, b, tok=None, now=None):
             if not trocken and sitz:
                 c.execute("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) SELECT DISTINCT uid, paar_hash, ? FROM mem_archiv "
                           "WHERE uid=? AND sitzung_id = ANY(?) ON CONFLICT (uid, paar_hash) DO NOTHING", (now, uid, sitz))
+                _weg_zeit(c, uid, "sitzung_id = ANY(?)", (sitz,), now)
                 c.execute("DELETE FROM mem_archiv WHERE uid=? AND sitzung_id = ANY(?)", (uid, sitz))
                 c.execute("UPDATE mem_archiv_sitzung SET geloescht=?, paare=0, stuecke=0, zeichen=0, geschwaerzt=0, geaendert=? "
                           "WHERE uid=? AND id = ANY(?)", (now, now, uid, sitz))
@@ -521,6 +549,7 @@ def loeschen(uid, b, tok=None, now=None):
             if not trocken and rows:
                 c.execute("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) SELECT DISTINCT uid, paar_hash, ? FROM mem_archiv "
                           "WHERE uid=? AND id = ANY(?) ON CONFLICT (uid, paar_hash) DO NOTHING", (now, uid, [r[0] for r in rows]))
+                _weg_zeit(c, uid, "id = ANY(?)", ([r[0] for r in rows],), now)
                 c.execute("DELETE FROM mem_archiv WHERE uid=? AND id = ANY(?)", (uid, [r[0] for r in rows]))
                 for s in sitz:
                     _zaehlen(c, s, now)

@@ -2803,6 +2803,98 @@
    ],
    "art": "wert",
    "bleibt": []
+  },
+  {
+   "name": "3986 Passwort allein in der Folgezeile, in Anfuehrungszeichen",
+   "text": [
+    "Passwort:\n\"",
+    "Birke7xq",
+    "\""
+   ],
+   "weg": [
+    [
+     "Birke7xq"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 Passwort allein in der Folgezeile, endet auf =",
+   "text": [
+    "Passwort:\n",
+    "Birke7xq",
+    "="
+   ],
+   "weg": [
+    [
+     "Birke7xq"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 Recovery-Codes, danach eine Zuweisung",
+   "text": [
+    "Recovery codes:\n",
+    "8241 6290",
+    "\nAPI_TOKEN=",
+    "Birke7xq"
+   ],
+   "weg": [
+    [
+     "8241 6290"
+    ],
+    [
+     "Birke7xq"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Recovery codes:",
+    "API_TOKEN="
+   ]
+  },
+  {
+   "name": "3986 Bestand v3: Cookie mit Marke vorn",
+   "text": [
+    "Cookie: [GEHEIM:header]\"",
+    "Birkenrot7",
+    "\""
+   ],
+   "weg": [
+    [
+     "Birkenrot7"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "Cookie: "
+   ]
+  },
+  {
+   "name": "3986 Bestand v3: TOTP-Secret mit Marke vorn",
+   "text": [
+    "TOTP-Secret: [GEHEIM:wert] ",
+    "EFGH 2345 67XY"
+   ],
+   "weg": [
+    [
+     "EFGH"
+    ],
+    [
+     "67XY"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Secret:"
+   ]
   }
  ],
  "negativ": [

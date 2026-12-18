@@ -768,8 +768,45 @@ def p_nachfiltern():
             c.execute("DELETE FROM user_kv WHERE uid=?", (U,))
 
 
+def p_filterwechsel():
+    """3986: paar_hash haengt am gefilterten Text. Nach einem Filter-Update (anderer Text, gleicher Zeitpunkt) kommt ein
+    geloeschtes Paar trotzdem nicht zurueck (Zeit-Schluessel in mem_archiv_weg), und dieselbe Sitzung legt es nicht doppelt ab."""
+    U = "arch-fw-" + secrets.token_hex(3)
+
+    def b(sitzung, nutzer):
+        return {"kanal": "claude-code", "sitzung": sitzung, "client": "saga-archiv/1",
+                "paare": [{"nr": 0, "zeit": T0 + 5.123, "bloecke": [{"art": "nutzer", "text": nutzer}, {"art": "text", "text": "ok"}]}]}
+    try:
+        with db.connect() as c, c:
+            MA.setzen(c, U, True)
+        alt, neu = "Setz TOKEN=4829 bitte", "Setz TOKEN=[GEHEIM:wert] bitte"      # wie v3 bzw. v4 gefiltert
+        d1 = MA.ablegen(U, b("fw-1", alt), now=NOW)
+        d2 = MA.ablegen(U, b("fw-1", neu), now=NOW)
+        rows = pg("SELECT paar_hash, text FROM mem_archiv WHERE uid=?", (U,))
+        ok("3986 gleiche Sitzung, Text nach Filter-Update anders: Paar uebernommen (aktualisiert), nicht doppelt",
+           d1["neu"] == 1 and d2["neu"] == 0 and d2["aktualisiert"] == 1 and len(rows) == 1 and "[GEHEIM:wert]" in rows[0][1], (d1, d2, rows))
+        d3 = MA.ablegen(U, b("fw-2", alt), now=NOW)
+        ok("3986 andere Sitzung, alter Text: doppelt wie bisher", d3["doppelt"] == 1 and d3["neu"] == 0, d3)
+        sid = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-1'", (U,))[0][0]
+        MA.loeschen(U, {"sitzungen": [sid]}, now=NOW)
+        weg = [r[0] for r in pg("SELECT paar_hash FROM mem_archiv_weg WHERE uid=?", (U,))]
+        ok("3986 Loeschen: paar_hash und Zeit-Schluessel in mem_archiv_weg", any(w.startswith("z") for w in weg) and len(weg) == 2, weg)
+        d4 = MA.ablegen(U, b("fw-3", "Setz TOKEN=noch-anders bitte"), now=NOW)
+        ok("3986 geloeschtes Paar mit anderem Text (anderer paar_hash), neue Sitzung: gesperrt (Zeit-Schluessel), nichts abgelegt",
+           d4["gesperrt_paare"] == 1 and d4["neu"] == 0 and not pg("SELECT 1 FROM mem_archiv WHERE uid=?", (U,)), d4)
+        d5 = MA.ablegen(U, {**b("fw-3", "Setz TOKEN=noch-anders bitte"), "erneut": True}, now=NOW)
+        ok("3986 mit erneut: wieder abgelegt, Zeit-Schluessel aufgehoben", d5["neu"] == 1
+           and not any(w.startswith("z") for w in (r[0] for r in pg("SELECT paar_hash FROM mem_archiv_weg WHERE uid=?", (U,)))), d5)
+    finally:
+        with db.connect() as c, c:
+            c.execute("DELETE FROM mem_archiv_sitzung WHERE uid=?", (U,))
+            c.execute("DELETE FROM mem_archiv_weg WHERE uid=?", (U,))
+            c.execute("DELETE FROM mem_archiv_sperre WHERE uid=?", (U,))
+            c.execute("DELETE FROM user_kv WHERE uid=?", (U,))
+
+
 PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen, p_pruefung, p_runde3, p_orakel, p_suche_vorbereiten, p_byte_gleich, p_suche, p_used,
-         p_mcp, p_nachfiltern, p_leistung]
+         p_mcp, p_nachfiltern, p_filterwechsel, p_leistung]
 
 
 def main():
