@@ -1022,6 +1022,12 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
 - MCP: `archiv_lesen`, `archiv_sitzungen`, `archiv_loeschen` (destruktiv, Standard `trocken: true`), `archiv_markieren`
   (Abschnitt 15.7), alle nur Bereich `memory`, nie für die Kollegin.
 
+- **Bestand nachfiltern (3986):** `python run.py gedaechtnis archiv-nachfiltern [--konto <name>] [--trocken]` – nach einer
+  Filter-Änderung (`GEHEIM_VERSION`) oder einer erweiterten Echo-Sperre: ersetzt Ergebnisse von Echo-Werkzeugen durch den
+  Vermerk (auch über die Teilgrenze eines Paars), schwärzt mit den aktuellen Mustern und den bekannten Werten des Kontos;
+  geänderte Stücke werden sensibel und verlieren ihren Vektor (der Worker bettet neu ein). Löscht nichts, beliebig oft.
+  `--trocken` zählt nur.
+
 ### 15.4 Einbetten
 
 Im Hintergrund (`saga/memory_archiv_embed.py`), Stapel zu 16 mit 2 s Pause. **Nur, wenn der Embedding-Endpunkt im
