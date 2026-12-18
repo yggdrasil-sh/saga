@@ -1865,8 +1865,17 @@ def _enqueue(c, peer_id, ev, chain=None, express=True):
                             "DO UPDATE SET seq=fed_chain_out.seq+1, epoch=CASE WHEN fed_chain_out.epoch='' THEN EXCLUDED.epoch "
                             "ELSE fed_chain_out.epoch END RETURNING seq, epoch", (peer_id, chain, secrets.token_hex(8))).fetchone()
         ev.update(chain=chain, cseq=int(seq), cep=ep)
-    oid = c.execute("INSERT INTO fed_outbox (peer_id, payload, created, next_try, chain, ev_id) VALUES (?,?,?,?,?,?)",
-                    (peer_id, json.dumps(ev, ensure_ascii=False), now, now, chain, ev["id"])).lastrowid
+    # 3987 (K4): Sandbox - schon beim Einreihen zurueckhalten (in derselben Transaktion). Sonst stellt ein Neustart ohne
+    # Sandbox zu, was der Arbeiter noch nicht markiert hatte (Prozessabbruch, Rueckstand). Freigabe nur mit run.py sandbox.
+    held = False
+    if sandbox.ON:
+        p = peer_by(c, "id", peer_id)
+        held = not p or _sandboxed(p)
+    oid = c.execute("INSERT INTO fed_outbox (peer_id, payload, created, next_try, chain, ev_id, last_error) VALUES (?,?,?,?,?,?,?)",
+                    (peer_id, json.dumps(ev, ensure_ascii=False), now, sandbox.HOLD_UNTIL if held else now, chain, ev["id"],
+                     sandbox.HELD if held else None)).lastrowid
+    if held:
+        return oid
     after = getattr(c, "after_commit", None)
     if after:
         after((lambda: _express_submit(peer_id, oid)) if express else _wake.set)

@@ -269,18 +269,35 @@ def _hooks_for(c, kind):
         "SELECT id, uid, roots FROM webhook WHERE active=1 AND events LIKE ?", (f'%"{kind}"%',)).fetchall()]
 
 
+def _held_hook(c, hid):
+    """3987 (K4): Sandbox und das Ziel dieses Hooks ist nicht freigegeben -> schon beim Einreihen zurueckhalten (sonst
+    stellt ein Neustart ohne Sandbox zu, was waehrend der Wartezeit DEBOUNCE noch auf 'pending' stand)."""
+    if not sandbox.ON:
+        return False
+    r = c.execute("SELECT url FROM webhook WHERE id=?", (hid,)).fetchone()
+    return not r or not sandbox.url_ok(r[0], "webhook")
+
+
 def _enqueue_one(c, hid, kind, note_id, db_id, actor, changed, now, debounce=True):
+    held = _held_hook(c, hid)
+    st = sandbox.HELD if held else "pending"
     if debounce and note_id is not None:
-        r = c.execute("SELECT id, changed FROM webhook_delivery WHERE hook_id=? AND note_id=? AND kind=? AND status='pending' "
-                      "AND attempts=0 AND locked_until IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE", (hid, note_id, kind)).fetchone()
+        r = c.execute("SELECT id, changed FROM webhook_delivery WHERE hook_id=? AND note_id=? AND kind=? AND status=? "
+                      "AND attempts=0 AND locked_until IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE", (hid, note_id, kind, st)).fetchone()
         if r:                                       # Autosave: zusammenfassen und Zustellung nach hinten schieben
             ch = list(dict.fromkeys(_json_load(r[1], []) + list(changed or [])))[:100]
-            c.execute("UPDATE webhook_delivery SET changed=?, actor=?, next_try=? WHERE id=?", (json.dumps(ch), actor, now + DEBOUNCE, r[0]))
+            c.execute("UPDATE webhook_delivery SET changed=?, actor=?, next_try=? WHERE id=?",
+                      (json.dumps(ch), actor, None if held else now + DEBOUNCE, r[0]))
             return None
     eid = "evt_" + uuid.uuid4().hex
-    c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, note_id, db_id, actor, changed, created, next_try) VALUES (?,?,?,?,?,?,?,?,?)",
-              (hid, eid, kind, note_id, db_id, actor, json.dumps(list(changed or [])[:100]), now, now + (DEBOUNCE if debounce else 0)))
-    c.after_commit(_wake.set)
+    c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, note_id, db_id, actor, changed, created, next_try, status, last_error) "
+              "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+              (hid, eid, kind, note_id, db_id, actor, json.dumps(list(changed or [])[:100]), now,
+               None if held else now + (DEBOUNCE if debounce else 0), st, sandbox.HELD if held else ""))
+    if held:
+        _trim(c, hid)                               # wie beim Zurueckhalten im Arbeiter: Protokoll bleibt begrenzt
+    else:
+        c.after_commit(_wake.set)
     return eid
 
 
@@ -362,10 +379,7 @@ def _on_task(kind):
         now = time.time()
         for hid, huid, _r in _hooks_for(c, kind):
             if huid == uid:
-                eid = "evt_" + uuid.uuid4().hex
-                c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, note_id, actor, changed, created, next_try) "
-                          "VALUES (?,?,?,?,?,?,?,?)", (hid, eid, kind, task_id, uid, '["recurring"]' if recurring else "[]", now, now))
-                c.after_commit(_wake.set)
+                _enqueue_one(c, hid, kind, task_id, None, uid, ["recurring"] if recurring else [], now, debounce=False)
     fn.__name__ = "_on_" + kind.replace(".", "_")
     fn.__qualname__ = fn.__name__
     return fn

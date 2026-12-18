@@ -506,9 +506,23 @@ def _route(c, sids, kind):
     up_dev = {r[2] for r in rows if r[1] == "unifiedpush" and r[2] is not None}      # 2.5: Verteiler geht vor
     rows = [r for r in rows if not (r[1] == "stream" and r[2] in up_dev)]
     if kind not in RING_KINDS:
-        return [r[0] for r in rows if r[1] != "apns-voip"]
+        return _sandbox_keep(c, [r[0] for r in rows if r[1] != "apns-voip"])
     voip_dev = {r[2] for r in rows if r[1] == "apns-voip" and r[2] is not None}
-    return [r[0] for r in rows if not (r[1] == "apns" and r[2] in voip_dev)]
+    return _sandbox_keep(c, [r[0] for r in rows if not (r[1] == "apns" and r[2] in voip_dev)])
+
+
+def _sandbox_keep(c, sids):
+    """3987 (K4): Sandbox - Abos, deren Ziel nicht freigegeben ist, bekommen gar keinen Auftrag. Sonst stellt ein Neustart
+    ohne Sandbox zu, was noch in push_queue wartet. Gleiche Pruefung wie send() (lokale Wege bleiben, _sandbox_target)."""
+    if not sandbox.ON or not sids:
+        return sids
+    rows = c.execute(f"SELECT {SUB_COLS} FROM push_sub WHERE id IN ({','.join('?' * len(sids))})", tuple(sids)).fetchall()
+    keep = set()
+    for r in rows:
+        tgt = _sandbox_target(tuple(r))
+        if tgt is None or sandbox.url_ok(tgt, "push"):
+            keep.add(r[0])
+    return [s for s in sids if s in keep]
 
 
 def _call_id(data):

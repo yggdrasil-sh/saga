@@ -500,6 +500,38 @@ def q(dburl, sql, args=()):
         return cur.fetchall() if cur.description else None
 
 
+# 3987 (K4): neue Ereignisse direkt einreihen, ohne dass ein Server-Arbeiter laeuft - die Marke muss schon beim Einreihen
+# stehen (sonst stellt ein Start ohne Sandbox zu). argv: Marke. Ausgabe: JSON mit den Zeilen, wie sie nach dem Commit stehen.
+ENQ = r'''
+import json, sys, time
+mark = sys.argv[1]
+from db import connect as _db
+from saga import federation, push, sandbox, webhooks
+with _db() as c, c:
+    oid = federation._enqueue(c, 7, {"t": "dir.update", "probe": mark + "-k4"})
+    hid = c.execute("SELECT id FROM webhook WHERE uid='sbx-anna'").fetchone()[0]
+    eid = webhooks._enqueue_one(c, hid, "ping", None, None, "sbx-anna", ["k4"], time.time(), debounce=False)
+    eid2 = webhooks._enqueue_one(c, hid, "ping", 4242, None, "sbx-anna", ["a"], time.time())
+    webhooks._enqueue_one(c, hid, "ping", 4242, None, "sbx-anna", ["b"], time.time())      # Autosave: zusammenfassen
+    sid = c.execute("SELECT id FROM push_sub WHERE uid='sbx-anna'").fetchone()[0]
+    routed = push._route(c, [sid], "test")
+with _db() as c:
+    fed = c.execute("SELECT last_error, next_try, attempts FROM fed_outbox WHERE id=?", (oid,)).fetchone()
+    wd = c.execute("SELECT status, next_try, last_error, changed FROM webhook_delivery WHERE event_id IN (?, ?) ORDER BY id", (eid, eid2)).fetchall()
+    n42 = c.execute("SELECT COUNT(*) FROM webhook_delivery WHERE note_id=4242").fetchone()[0]
+print(json.dumps({"on": sandbox.ON, "fed": list(fed), "wd": [list(r) for r in wd], "n42": n42, "eid": eid, "eid2": eid2,
+                  "routed": routed, "sid": sid}))
+'''
+
+
+def enq(env, mark):
+    r = subprocess.run([sys.executable, "-W", "ignore", "-c", ENQ, mark], cwd=APP, env=env, capture_output=True, text=True, timeout=60)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1]), r
+    except Exception:  # noqa: BLE001
+        return None, r
+
+
 def server_probe():
     import psycopg
     from psycopg.conninfo import make_conninfo
@@ -577,6 +609,18 @@ def server_probe():
         ok("run.py sandbox freigeben verweigert im Sandbox-Modus", r.returncode != 0 and "ohne SAGA_SANDBOX" in r.stderr, r.stderr[-300:])
         stop(p)
 
+        # --- 3987 (K4): ohne laufenden Arbeiter einreihen - die Marke steht schon beim Einreihen -------------------
+        k4, r = enq(server_env(dburl, state, port, True), mark)
+        ok("K4: Einreihen mit Sandbox ohne Fehler", k4 is not None and k4["on"] is True, (r.stdout[-300:], r.stderr[-800:]))
+        if k4:
+            ok("K4: Foederation sofort zurueckgehalten (Marke sandbox, next_try weit hinten, kein Versuch)",
+               k4["fed"][0] == "sandbox" and k4["fed"][1] > 4e9 and k4["fed"][2] == 0, k4["fed"])
+            ok("K4: Webhook (ohne und mit Wartezeit) sofort zurueckgehalten (status sandbox, kein next_try)",
+               len(k4["wd"]) == 2 and all(w[0] == "sandbox" and w[1] is None and w[2] == "sandbox" for w in k4["wd"]), k4["wd"])
+            ok("K4: Autosave auf zurueckgehaltener Zeile fasst zusammen (eine Zeile, beide Aenderungen)",
+               k4["n42"] == 1 and json.loads(k4["wd"][1][3]) == ["a", "b"], (k4["n42"], k4["wd"]))
+            ok("K4: Push - Abo mit nicht freigegebenem Ziel bekommt gar keinen Auftrag (_route leer)", k4["routed"] == [], k4["routed"])
+
         # --- Lauf 2: dieselbe DB OHNE Sandbox - nichts Altes geht von selbst hinaus ----------------------------------
         log2 = os.path.join(state, "server2.log")
         logs.append(log2)
@@ -586,11 +630,21 @@ def server_probe():
         ok("Lauf 2 (ohne Sandbox): Server startet, /api/version sandbox false", up and json.loads(req(port, "GET", "/api/version")[1]).get("sandbox") is False)
         time.sleep(12)
         txt = open(log2, encoding="utf-8", errors="replace").read()
-        ok("Lauf 2: Hinweis auf zurueckgehaltene Zustellungen im Log", "1 Foederations- und 1 Webhook-Zustellung(en) aus einem Sandbox-Lauf" in txt,
+        ok("Lauf 2: Hinweis auf zurueckgehaltene Zustellungen im Log (Seed + K4)", "2 Foederations- und 3 Webhook-Zustellung(en) aus einem Sandbox-Lauf" in txt,
            txt[-1200:])
         ok("Lauf 2: das zurueckgehaltene Foederations-Ereignis ging NICHT hinaus", not sinks["fed"].body_has(mark + "-fed"),
            [r["path"] for r in sinks["fed"].reqs])
         ok("Lauf 2: die zurueckgehaltene Webhook-Zustellung ging NICHT hinaus", not sinks["hook"].body_has("evt_" + mark), len(sinks["hook"].reqs))
+        if k4:
+            ok("Lauf 2 (K4): das beim Einreihen zurueckgehaltene Foederations-Ereignis ging NICHT hinaus",
+               not sinks["fed"].body_has(mark + "-k4"), [x["path"] for x in sinks["fed"].reqs])
+            ok("Lauf 2 (K4): die beim Einreihen zurueckgehaltenen Webhooks gingen NICHT hinaus",
+               not sinks["hook"].body_has(k4["eid"]) and not sinks["hook"].body_has(k4["eid2"]), len(sinks["hook"].reqs))
+            r = subprocess.run([sys.executable, "-W", "ignore", "-c", "import json\nfrom db import connect as _db\nfrom saga import push\n"
+                                "with _db() as c, c:\n    print(json.dumps(push._route(c, [%d], 'test')))" % k4["sid"]],
+                               cwd=APP, env=server_env(dburl, state, port, False), capture_output=True, text=True, timeout=60)
+            ok("Lauf 2 (K4): ohne Sandbox bekommt dasselbe Abo wieder Auftraege (_route unveraendert)",
+               r.stdout.strip().endswith(f"[{k4['sid']}]"), (r.stdout[-200:], r.stderr[-500:]))
         st, page, _ = req(port + 1, "GET", "/", admin=adm_ck("sbx-adm"))
         ok("Lauf 2: Admin-Banner nennt Zurueckgehaltenes und die Befehle", st == 200 and "python run.py sandbox freigeben" in page, page[:300])
         n0 = sinks["ntfy"].conns
@@ -603,7 +657,7 @@ def server_probe():
 
         # --- Freigeben: jetzt geht das Zurueckgehaltene hinaus -------------------------------------------------------
         r = run_py(server_env(dburl, state, port, False), ("sandbox", "freigeben"))
-        ok("run.py sandbox freigeben: 1 Foederation, 1 Webhook", r.returncode == 0 and "Freigegeben: 1 Foederation, 1 Webhook" in r.stdout,
+        ok("run.py sandbox freigeben: 2 Foederation, 3 Webhook (Seed + K4)", r.returncode == 0 and "Freigegeben: 2 Foederation, 3 Webhook" in r.stdout,
            (r.stdout, r.stderr[-300:]))
         ok("Nach dem Freigeben: Foederations-Ereignis kommt an", wait_for(lambda: sinks["fed"].body_has(mark + "-fed"), 20),
            [x["path"] for x in sinks["fed"].reqs])
