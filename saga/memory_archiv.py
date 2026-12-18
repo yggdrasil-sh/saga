@@ -427,6 +427,13 @@ def ablegen(uid, b, tok=None, now=None):
                     c.execute("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND paar_hash=?", (ph, uid, g[0]))
                 if gl:
                     alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
+            if not alt and c.execute("SELECT 1 FROM mem_archiv WHERE uid=? AND kanal=? AND sitzung_id<>? AND teil=0 AND zeit BETWEEN ? "
+                                     "AND ? LIMIT 1", (uid, kanal, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchone():
+                # 3986: kopierter Verlauf einer fortgesetzten Sitzung, abgelegt unter einem frueheren Filterstand (anderer
+                # paar_hash): gleicher Kanal und Zeitpunkt in einer anderen Sitzung gilt als dasselbe Paar - sonst kaeme z. B. der
+                # Inhalt einer markierten Sitzung ueber die unmarkierte Fortsetzung wieder in recall auto
+                out["doppelt"] += 1
+                continue
             if any(r[1] != sitz for r in alt):
                 out["doppelt"] += 1
                 continue
@@ -1129,6 +1136,7 @@ def nachfiltern(uid, trocken=False, log=print):
     sitzungen = set()
     for i in range(0, len(ids), 200):
         with _db() as c, c:
+            _sperren(c, uid)                     # wie ablegen/loeschen: nacheinander je Konto (keine Verklemmung mit einem Upload)
             rows = c.execute("SELECT id, kanal, paar_hash, teil, text, geschwaerzt, text_hash, sitzung_id FROM mem_archiv "
                              "WHERE id = ANY(?) ORDER BY paar_hash, teil", (ids[i:i + 200],)).fetchall()
             for rid, kanal, ph, teil, text, gs, th, sid in rows:
