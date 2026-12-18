@@ -524,10 +524,19 @@ with _db() as c, c:
                     "RETURNING id", (time.time(),)).fetchone()[0]
     apns_keep = push._sandbox_keep(c, [aid])
     c.execute("DELETE FROM push_sub WHERE id=?", (aid,))
-    # aeltere wartende Webhook-Zustellung fuer dieselbe Seite (geklonter Stand) wird mit zurueckgehalten, Autosave fasst darin zusammen
-    old = c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, note_id, actor, changed, created, next_try) "
-                    "VALUES (?, ?, 'ping', 4343, 'sbx-anna', '[\"alt\"]', ?, ?) RETURNING id", (hid, "evt_alt" + mark, time.time(), time.time() + 3600)).fetchone()[0]
-    webhooks._enqueue_one(c, hid, "ping", 4343, None, "sbx-anna", ["neu"], time.time())        # ref ist notification.id (BIGINT)
+    # Altzeilen aus dem geklonten Stand (laden beim Senden den jetzigen Stand): der Sandbox-Start haelt sie zurueck bzw. verwirft
+    # Push - hier direkt aufgerufen (im Server: start_report vor allen Arbeitern); danach fasst Autosave in der Altzeile zusammen
+    c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, note_id, actor, changed, created, next_try, locked_until) "
+              "VALUES (?, ?, 'ping', 4343, 'sbx-anna', '[\"alt\"]', ?, ?, ?)", (hid, "evt_alt" + mark, time.time(), time.time() + 3600,
+                                                                              time.time() + 60))   # auch eine reservierte
+    c.execute("INSERT INTO fed_outbox (peer_id, payload, created, next_try) VALUES (7, ?, ?, ?)",
+              (json.dumps({"t": "dir.update", "probe": mark + "-alt", "id": "alt" + mark}), time.time(), time.time() + 3600))
+    c.execute("INSERT INTO push_queue (uid, sub_id, kind, data, created, next_at) VALUES ('sbx-anna', ?, 'chat.message', '{}', ?, ?)",
+              (sid, time.time(), time.time() + 3600))
+    swept = sandbox.start_hold(c)
+    webhooks._enqueue_one(c, hid, "ping", 4343, None, "sbx-anna", ["neu"], time.time())
+    fed_alt = c.execute("SELECT last_error FROM fed_outbox WHERE payload LIKE ?", ("%" + mark + "-alt%",)).fetchone()[0]
+    pq_alt = c.execute("SELECT COUNT(*) FROM push_queue WHERE kind='chat.message'").fetchone()[0]        # ref ist notification.id (BIGINT)
 with _db() as c:
     fed = c.execute("SELECT last_error, next_try, attempts FROM fed_outbox WHERE id=?", (oid,)).fetchone()
     wd = c.execute("SELECT status, next_try, last_error, changed FROM webhook_delivery WHERE event_id IN (?, ?) ORDER BY id", (eid, eid2)).fetchall()
@@ -535,7 +544,8 @@ with _db() as c:
     pq = c.execute("SELECT ref FROM push_queue WHERE uid='sbx-anna' AND kind='comment.reply'").fetchall()
     w43 = c.execute("SELECT status, next_try, changed FROM webhook_delivery WHERE note_id=4343").fetchall()
 print(json.dumps({"on": sandbox.ON, "fed": list(fed), "wd": [list(r) for r in wd], "n42": n42, "eid": eid, "eid2": eid2,
-                  "routed": routed, "sid": sid, "pq": [r[0] for r in pq], "apns_keep": apns_keep, "w43": [list(r) for r in w43]}))
+                  "routed": routed, "sid": sid, "pq": [r[0] for r in pq], "apns_keep": apns_keep, "w43": [list(r) for r in w43],
+                  "swept": swept, "fed_alt": fed_alt, "pq_alt": pq_alt}))
 '''
 
 
@@ -636,7 +646,10 @@ def server_probe():
                k4["n42"] == 1 and json.loads(k4["wd"][1][3]) == ["a", "b"], (k4["n42"], k4["wd"]))
             ok("K4: Push - Abo mit nicht freigegebenem Ziel bekommt gar keinen Auftrag (_route leer)", k4["routed"] == [], k4["routed"])
             ok("K4: APNs ohne Weg gilt nicht als lokal (bekommt in der Sandbox keinen Auftrag)", k4["apns_keep"] == [], k4["apns_keep"])
-            ok("K4: aeltere wartende Webhook-Zustellung derselben Seite mit zurueckgehalten, Autosave darin zusammengefasst",
+            ok("K4: Sandbox-Start haelt Altzeilen zurueck (Foederation, Webhook auch reserviert) und verwirft alten Push",
+               k4["fed_alt"] == "sandbox" and k4["pq_alt"] == 0 and k4["swept"]["fed"] >= 1 and k4["swept"]["webhook"] >= 1
+               and k4["swept"]["push"] >= 1, (k4["swept"], k4["fed_alt"], k4["pq_alt"]))
+            ok("K4: Autosave fasst danach in der zurueckgehaltenen Altzeile zusammen (eine Zeile, alt+neu, kein next_try)",
                len(k4["w43"]) == 1 and k4["w43"][0][0] == "sandbox" and k4["w43"][0][1] is None
                and json.loads(k4["w43"][0][2]) == ["alt", "neu"], k4["w43"])
             ok("K4: Push-Buendeln haengt keinen Auftrag fuer ein gesperrtes Ziel auf das neue Ereignis um (alter Auftrag weg)",
@@ -651,7 +664,7 @@ def server_probe():
         ok("Lauf 2 (ohne Sandbox): Server startet, /api/version sandbox false", up and json.loads(req(port, "GET", "/api/version")[1]).get("sandbox") is False)
         time.sleep(12)
         txt = open(log2, encoding="utf-8", errors="replace").read()
-        ok("Lauf 2: Hinweis auf zurueckgehaltene Zustellungen im Log (Seed + K4)", "2 Foederations- und 4 Webhook-Zustellung(en) aus einem Sandbox-Lauf" in txt,
+        ok("Lauf 2: Hinweis auf zurueckgehaltene Zustellungen im Log (Seed + K4)", "3 Foederations- und 4 Webhook-Zustellung(en) aus einem Sandbox-Lauf" in txt,
            txt[-1200:])
         ok("Lauf 2: das zurueckgehaltene Foederations-Ereignis ging NICHT hinaus", not sinks["fed"].body_has(mark + "-fed"),
            [r["path"] for r in sinks["fed"].reqs])
@@ -678,7 +691,7 @@ def server_probe():
 
         # --- Freigeben: jetzt geht das Zurueckgehaltene hinaus -------------------------------------------------------
         r = run_py(server_env(dburl, state, port, False), ("sandbox", "freigeben"))
-        ok("run.py sandbox freigeben: 2 Foederation, 4 Webhook (Seed + K4)", r.returncode == 0 and "Freigegeben: 2 Foederation, 4 Webhook" in r.stdout,
+        ok("run.py sandbox freigeben: 3 Foederation, 4 Webhook (Seed + K4)", r.returncode == 0 and "Freigegeben: 3 Foederation, 4 Webhook" in r.stdout,
            (r.stdout, r.stderr[-300:]))
         ok("Nach dem Freigeben: Foederations-Ereignis kommt an", wait_for(lambda: sinks["fed"].body_has(mark + "-fed"), 20),
            [x["path"] for x in sinks["fed"].reqs])

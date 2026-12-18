@@ -693,6 +693,32 @@ def held_counts(c):
     return {"fed": int(f or 0), "webhook": int(w or 0)}
 
 
+def start_hold(c):
+    """3987 (K4): Sandbox-Start, bevor Arbeiter oder Anfragen laufen - alles, was aus dem (geklonten) Stand noch wartet und an
+    ein nicht freigegebenes Ziel ginge, sofort zurueckhalten (Foederation, Webhooks) bzw. verwerfen (Push, wie im Arbeiter).
+    Alte Auftraege laden beim Senden den jetzigen Stand (Titel, Zaehler) - ohne das gingen in der Sandbox geaenderte Daten nach
+    einem Start ohne Sandbox doch hinaus. Neue Ereignisse markieren die Einreih-Stellen selbst. -> {"fed", "webhook", "push"}."""
+    if not ON:
+        return {"fed": 0, "webhook": 0, "push": 0}
+    from saga import push                                      # spaet: push importiert sandbox
+    fed = [r[0] for r in c.execute("SELECT o.id, p.base_url FROM fed_outbox o LEFT JOIN fed_peer p ON p.id=o.peer_id "
+                                   "WHERE o.last_error IS DISTINCT FROM ?", (HELD,)).fetchall()
+           if not r[1] or not url_ok(r[1], "federation")]
+    for k in range(0, len(fed), 500):
+        part = fed[k:k + 500]
+        c.execute(f"UPDATE fed_outbox SET next_try=?, locked_until=0, last_error=? WHERE id IN ({','.join('?' * len(part))})",
+                  (HOLD_UNTIL, HELD, *part))
+    hooks = [r[0] for r in c.execute("SELECT DISTINCT w.id, w.url FROM webhook w JOIN webhook_delivery d ON d.hook_id=w.id "
+                                     "WHERE d.status='pending'").fetchall() if not url_ok(r[1], "webhook")]
+    wh = c.execute("UPDATE webhook_delivery SET status=?, last_error=?, next_try=NULL, locked_until=NULL WHERE status='pending' "
+                   "AND hook_id = ANY(?)", (HELD, HELD, hooks)).rowcount if hooks else 0
+    sids = [r[0] for r in c.execute("SELECT DISTINCT sub_id FROM push_queue").fetchall()]
+    keep = set(push._sandbox_keep(c, sids))
+    drop = [s for s in sids if s not in keep]
+    ps = c.execute("DELETE FROM push_queue WHERE sub_id = ANY(?)", (drop,)).rowcount if drop else 0
+    return {"fed": len(fed), "webhook": wh, "push": ps}
+
+
 def release(c):
     """Zurueckgehaltenes wieder zustellen lassen (nur ohne Sandbox sinnvoll). -> Zahlen wie held_counts."""
     now = time.time()
@@ -825,6 +851,13 @@ def start_report():
     """Beim Start (app.py lifespan): laut melden, was zurueckgehalten wird und was ohne Freigabe nicht geht. Ohne Sandbox
     nur, wenn noch Zeilen aus einem Sandbox-Lauf warten - und (2928) die Warnung "Produktiv-Marke fehlt"."""
     import db
+    if ON:
+        # 3987: vor allen Arbeitern zurueckhalten, was noch wartet - schlaegt das fehl, startet die Sandbox nicht (kein try)
+        with db.connect() as c, c:
+            n = start_hold(c)
+        if any(n.values()):
+            print(f"sandbox: beim Start zurueckgehalten: {n['fed']} Foederation, {n['webhook']} Webhook; Push verworfen: {n['push']}",
+                  file=sys.stderr, flush=True)
     try:
         with db.connect() as c:
             missing = mark_missing(c)
