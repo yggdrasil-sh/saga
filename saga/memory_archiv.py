@@ -1153,10 +1153,8 @@ def nachfiltern(uid, trocken=False, log=print):
                         out["uebersprungen"] += 1
                         out["geaendert"] -= 1
                         out["geschwaerzt"] -= ng
-        if sitzungen and not trocken:
-            with _db() as c, c:
-                for sid in sitzungen:
-                    _zaehlen(c, sid, time.time())
+            for sid in sitzungen:                # Zaehler in derselben Transaktion wie die Stuecke (Abbruch: beides oder nichts)
+                _zaehlen(c, sid, time.time())
             sitzungen = set()
     if out["geaendert"] and not trocken:
         try:                                     # im Serverprozess: gleich einbetten; als CLI holt der Server es beim Start nach
