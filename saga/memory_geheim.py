@@ -63,7 +63,7 @@ def _benutzer(option, trenner):
     return (option + r"(?![\"']?\d{1,10}" + trenner + r"\d{1,10}[\"']?(?:\s|$))"     # docker -u 1000:1000 (uid:gid)
             r"(?![\"']?[\w.-]{1,100}@[\w.-]{1,200}" + trenner + r"[\w./~-]*\.git(?:\s|$))"   # 3986: git push -u git@host:team/repo.git
             r"(?P<uq>[\"'])?[^\s" + trenner + r"\"']{1,200}" + trenner +      # 3986: Benutzer darf @ enthalten
-            r"(?P<v>(?(uq)(?:(?!(?P=uq))[^\n]){1,400}|(?:" + _ARG_Q + r"|[^\s\"'\\]{1,400})))")   # 3986: bis zum passenden Zeichen bzw. JSON-Grenze
+            r"(?P<v>(?(uq)(?:(?!(?P=uq))[^\n]){1,400}|(?:" + _ARG_Q + r"|\\\"[^\"\\\n]{1,400}\\\"|(?:[^\s\"'\\]|\\(?![\\\"n])){1,400})))")   # 3986: bis zum passenden Zeichen bzw. JSON-Grenze (\$ bleibt Teil, \"..\" in JSON)
 
 
 # Befehle, die ein Passwort von der Standardeingabe lesen (fuer echo ... | X und X ... <<< wert)
@@ -210,12 +210,15 @@ FAMILIE = _re.compile(r"(?P<k>" + _START + r"(?:export\s+|\$env:)?" + _FAM_NAME 
                       r"|(?P<oq>[\"'])(?![ \t])(?=(?P<of>[^\"'\n]+))(?P=of)(?=\n|$))", _I | _re.M)
 # Mehrzeilige Werte: YAML-Block (password: | bzw. >, die eingerueckten Folgezeilen), TOML """...""", "Passwort:" mit dem
 # Wert allein in der naechsten Zeile
-# 3986: Kommentar hinter |, Leerzeilen im Block; die erste Inhaltszeile muss tiefer stehen als der Schluessel (als Listeneintrag
-# "- key: |" zaehlt seine Spalte), alle weiteren (auch nach Leerzeilen) mindestens so tief wie sie (YAML-Blockeinzug) - sonst
-# nahm der Block Geschwister-Schluessel wie name:/port: mit
-YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?P<li>-(?P<lisp>[ \t]+))?" + NAME + r"[ \t]*:[ \t]*[|>][+-]?\d?[ \t]*(?:#[^\n]*)?\n)"
-                         r"(?P<wert>(?=(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S)(?P<cind>[ \t]+)\S[^\n]*(?:\n|$)"
-                         r"(?:(?P=cind)[^\n]*\S[^\n]*(?:\n|$)|(?:[ \t]*\n)+(?=(?P=cind)[ \t]*\S))*)",
+# 3986: Kommentar hinter |, Leerzeilen im Block (auch vor der ersten Inhaltszeile); die erste Inhaltszeile muss tiefer stehen als
+# der Schluessel (als Listeneintrag "- key: |" zaehlt seine Spalte), alle weiteren (auch nach Leerzeilen) mindestens so tief wie
+# sie (YAML-Blockeinzug) - sonst nahm der Block Geschwister-Schluessel wie name:/port: mit. Mit Einzugsziffer (|2) wie main:
+# jede tiefer stehende Zeile gehoert dazu (der Einzug der ersten Zeile sagt dann nichts)
+YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?P<li>-(?P<lisp>[ \t]+))?" + NAME
+                         + r"[ \t]*:[ \t]*[|>](?:(?=[+-]?\d)(?P<dig>)|)[+-]?\d?[+-]?[ \t]*(?:#[^\n]*)?\n)"
+                         r"(?P<wert>(?(dig)(?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$))+|"
+                         r"(?:[ \t]*\n)*(?=(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S)(?P<cind>[ \t]+)\S[^\n]*(?:\n|$)"
+                         r"(?:(?P=cind)[^\n]*\S[^\n]*(?:\n|$)|(?:[ \t]*\n)+(?=(?P=cind)[ \t]*\S))*))",
                          _I | _re.M)
 TOML_BLOCK = _re.compile(r"(" + NAME + r"[ \t]*=[ \t]*(?P<q>\"\"\"|'''))([^\x00]{1,4000}?)(?=(?P=q))", _I)
 NAECHSTE_ZEILE = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw|pass)[ \t]*:[ \t]*\n[ \t]*)([^\s]{4,200})[ \t]*$",
@@ -272,7 +275,7 @@ def schnitt(s, ende=False):
     return ("\n" + SCHNITT).join(teile), n
 # Werte, die keine Geheimnisse sind (Platzhalter, Variablen, Zaehler wie "tokens: 1234")
 _PLATZHALTER = _re.compile(r"^(?:\*+|x{3,}|\.{3}|…|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%\(?[A-Za-z_]*\)?s?|null|none|nil|true|"
-                           r"false|yes|no|ja|nein|undefined|redacted|\[geheim:[a-z]+\]|changeme|\d{1,3})$", _I)
+                           r"false|yes|no|ja|nein|undefined|redacted|\[geheim:[a-z]+\]|changeme|\d{1,3}|[|>][+-]?\d?[+-]?)$", _I)   # 3986: YAML |2-
 _ZAEHLER = _re.compile(r"tokens\W*$|_tokens$|^max_tokens|(?<!ac)count|anzahl|_ms$|_len$|[_-](?:ttl|timeout|port|size|length|lifetime|"
                       r"age|days|hours|minutes|seconds|secs?|expir\w*|version|id)\W*$", _I)
 _ENV_ZEILE = _re.compile(r"^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]{2,})[ \t]*=[ \t]*[\"']?([^\s\"']*)[\"']?[ \t]*$", _re.M)
@@ -627,7 +630,7 @@ def _schwaerzen(text, bekannte):
                 return m.group(0)
             n[0] += 1
             # 3986: Marke mit dem Einzug der ersten Inhaltszeile (Blockeinzug bleibt, ein zweiter Lauf sieht dieselbe Grenze)
-            return (m.group(1) + (m.group("cind") if einzug else "") + _marke("wert")
+            return (m.group(1) + ((m.group("cind") or m.group("ind") + "  ") if einzug else "") + _marke("wert")
                     + ("\n" if m.group(0).endswith("\n") else ""))
         return f
     if tor(("|", ">")):

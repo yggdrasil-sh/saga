@@ -3658,6 +3658,83 @@
    "bleibt": [
     "\" https://e.invalid && echo \"\""
    ]
+  },
+  {
+   "name": "3986 YAML mit Einzugsziffer |2: alle tieferen Zeilen (Codex 26)",
+   "text": [
+    "secret: |2\n    ",
+    "Farn8Kiesel",
+    "\n  ",
+    "SchneeFarn37",
+    "\nname: test\n"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ],
+    [
+     "SchneeFarn37"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "secret: |2\n",
+    "\nname: test\n"
+   ]
+  },
+  {
+   "name": "3986 YAML mit Leerzeile vor dem Inhalt (Codex 26 B1)",
+   "text": [
+    "secret: | # Zugang\n\n  ",
+    "Farn8Kiesel",
+    "\nname: x\n"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "secret: | # Zugang\n",
+    "\nname: x\n"
+   ]
+  },
+  {
+   "name": "3986 curl -u mit maskiertem $ im Passwort (Codex 26)",
+   "text": [
+    "curl -u bob:",
+    "\\$Winter37Farn",
+    " https://e.invalid"
+   ],
+   "weg": [
+    [
+     "Winter37Farn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "curl -u bob:",
+    " https://e.invalid"
+   ]
+  },
+  {
+   "name": "3986 curl -u mit Passwort in maskierten Anfuehrungszeichen (JSON, Codex 26)",
+   "text": [
+    "{\"command\": \"curl -u bob:\\\"",
+    "SchneeFarn37",
+    "\\\" https://e.invalid\"}"
+   ],
+   "weg": [
+    [
+     "SchneeFarn37"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "{\"command\": \"curl -u bob:",
+    " https://e.invalid\"}"
+   ]
   }
  ],
  "negativ": [
