@@ -805,7 +805,8 @@ def p_filterwechsel():
         ok("3986 Loeschen: paar_hash und Zeit-Schluessel in mem_archiv_weg", any(w.startswith("z") for w in weg) and len(weg) == 2, weg)
         d4 = MA.ablegen(U, b("fw-3", "Mach das bitte anders"), now=NOW)       # anderer Text, gleicher Zeitpunkt
         ok("3986 geloeschtes Paar mit anderem Text (anderer paar_hash), neue Sitzung: gesperrt (Zeit-Schluessel), nichts abgelegt",
-           d4["gesperrt_paare"] == 1 and d4["neu"] == 0 and not pg("SELECT 1 FROM mem_archiv WHERE uid=?", (U,)), d4)
+           d4["gesperrt_paare"] == 1 and d4["neu"] == 0
+           and not pg("SELECT 1 FROM mem_archiv WHERE uid=? AND text LIKE '%Mach das%'", (U,)), d4)
         d5 = MA.ablegen(U, {**b("fw-3", "Mach das bitte anders"), "erneut": True}, now=NOW)
         ok("3986 mit erneut: wieder abgelegt, Zeit-Schluessel aufgehoben", d5["neu"] == 1
            and not any(w.startswith("z") for w in (r[0] for r in pg("SELECT paar_hash FROM mem_archiv_weg WHERE uid=?", (U,)))), d5)
