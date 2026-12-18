@@ -495,8 +495,11 @@ def ablegen(uid, b, tok=None, now=None):
                 out["unveraendert"] += 1
             out["stuecke"] += len(texte)
             out["geschwaerzt"] += n
-        if out["sitzung_sensibel"] and _marke_kopien(c, uid, [sitz], now):     # 3986: wie markieren()
-            neu_markiert = True
+        if out["sitzung_sensibel"]:                # 3986: wie markieren()
+            n_k = _marke_kopien(c, uid, [sitz], now)
+            if n_k:
+                out["kopien"] = n_k
+                neu_markiert = True
         _zaehlen(c, sitz, now)
     print(f"archiv: Konto {_uh(uid)}: {len(paare)} Paare ({out['neu']} neu, {out['aktualisiert']} aktualisiert, {out['doppelt']} doppelt, "
           f"{out['gesperrt_paare']} gesperrt), {out['geschwaerzt']} geschwaerzt", flush=True)
@@ -518,11 +521,18 @@ def _gleiches_paar(alt, neu, bekannte):
     a = _nf_schwaerzen(alt, bekannte)[0]
     if a == neu:
         return True
-    a = a[:1500]
-    teile = _MARKE_RX.split(a)
-    if len(teile) > 40 or len("".join(teile)) < 20:
+    teile = _MARKE_RX.split(a[:1500])
+    if len("".join(teile)) < 20 or not neu.startswith(teile[0]):
         return False
-    return re.match(".{0,800}?".join(re.escape(t) for t in teile), neu, re.S) is not None
+    pos = len(teile[0])
+    for t_ in teile[1:]:                         # linear: jedes Stueck frueheste Fundstelle nach der vorigen (Luecke <= 800)
+        if not t_:
+            continue
+        j = neu.find(t_, pos, pos + 800 + len(t_))
+        if j < 0:
+            return False
+        pos = j + len(t_)
+    return True
 
 
 def _sperren(c, uid):

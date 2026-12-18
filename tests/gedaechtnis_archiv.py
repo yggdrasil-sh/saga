@@ -856,6 +856,12 @@ def p_filterwechsel():
            and MA._gleiches_paar("Nutzer: " + "x" * 3990 + " TOKEN=4829 ende", "Nutzer: " + "x" * 3990 + " TOKEN=[GEHE", ())
            and not MA._gleiches_paar("Nutzer: Wo liegt bachstelze-8181?\nAntwort: Im Keller.",
                                      "Nutzer: Wo liegt rotkehlchen-9191?\nAntwort: Im Keller.", ()))
+        t_alt = "Nutzer: lauf " + " x [GEHEIM:wert]" * 60 + " ende A"
+        t_neu = "Nutzer: lauf " + " x [GEHEIM:wert]" * 60 + " ende B mit Vermerk"
+        t0_ = time.time()
+        ok("3986 _gleiches_paar linear (viele Marken, abweichendes Ende): schnell und False",
+           MA._gleiches_paar(t_alt, t_neu, ()) is False and time.time() - t0_ < 0.5, time.time() - t0_)
+        ok("3986 abgeschnittene Marke am Ende ist kein Stichwort", not any(w.startswith("gehe") for w in M_.keywords("Frage zu TOKEN=[GEHEI")))
         dn = MA.ablegen(U, b("fw-anders", "Ganz anderer Text zur selben Zeit"), now=NOW)
         ok("3986 ... anderer Inhalt zur selben Zeit in anderer Sitzung bleibt ein eigenes Paar", dn["neu"] == 1 and dn["doppelt"] == 0, dn)
         pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-anders'", (U,))

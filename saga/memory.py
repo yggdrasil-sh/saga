@@ -787,7 +787,7 @@ def trigrams(w):
     return frozenset(p[i:i + 3] for i in range(len(p) - 2))
 
 
-_GEHEIM_MARKE = re.compile(r"\[GEHEIM:[a-z]+\]|\[Daten\]")
+_GEHEIM_MARKE = re.compile(r"\[GEHEIM:[a-z]+\]|\[Daten\]|\[GEHEIM?:?[a-z]{0,12}$|\[GEH?E?I?$")   # auch abgeschnitten am Ende
 
 
 def keywords(q):
