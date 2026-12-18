@@ -3433,6 +3433,52 @@
     "curl -H \"Cookie: ",
     "\" \"https://example.invalid/report\" -o out.txt"
    ]
+  },
+  {
+   "name": "3986 Cookie mit maskiertem Leerzeichen, JSON-serialisiert (Codex 22)",
+   "text": [
+    "{\"command\": \"curl -H Cookie:\\\\ sid=",
+    "Farn8Kiesel",
+    "\"}"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "{\"command\": \"curl -H Cookie:",
+    "\"}"
+   ]
+  },
+  {
+   "name": "3986 TOTP mit JSON-Tabulatoren zwischen den Gruppen (Codex 22)",
+   "text": [
+    "{\"m\": \"TOTP-Secret: ",
+    "KIES",
+    "\\t",
+    "ELFA",
+    "\\t",
+    "RN82",
+    "\", \"s\": 1}"
+   ],
+   "weg": [
+    [
+     "KIES"
+    ],
+    [
+     "ELFA"
+    ],
+    [
+     "RN82"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "{\"m\": \"TOTP-Secret: ",
+    "\", \"s\": 1}"
+   ]
   }
  ],
  "negativ": [

@@ -83,10 +83,10 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Zeilenende), zusaetzlich an \\, \" und \n (maskierte
+    # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Zeilenende), zusaetzlich an \\\", \" und \n (maskierte
     # Shell-/JSON-Grenzen; \t, \u0026, "\ " bleiben Teil des Werts); dazu ein direkt nach "=" stehender, geschlossener Wert in
     # Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON - danach ; , Ende); nie eine Marke mit Leerraum danach
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\(?![\\\"n])|(?<==)\\?\"[^\"\n\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|\s*[,}\]]))+)", _I | _re.M)),
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\\\(?!\\\")|\\(?![\\\"n])|(?<==)\\?\"[^\"\n\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|\s*[,}\]]))+)", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -182,7 +182,7 @@ ZUWEISUNGEN = (
     # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (3986: vor "haupt", sonst nimmt diese nur das erste Wort) (Rest der Zeile bzw. die folgenden Code-Zeilen)
     ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
                          r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\\?[\"'])?(?:\[GEHEIM:[a-z]+\][ \t]*)*)"
-                         r"([^\s\"'\\](?:[^\n\"'\\]{0,2000}[^\s\"'\\])?)", _I)),   # 3986: Rest der Zeile bis zu " ' \ (JSON-Grenze)
+                         r"([^\s\"'\\](?:(?:[^\n\"'\\]|\\(?![\\\"n'])){0,2000}[^\s\"'\\])?)", _I)),   # 3986: Rest der Zeile bis zu " ' \ (JSON-Grenze)
     ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\r?\n)"
                          r"([ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\r?\n[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*)*)(?=\r?\n|$)", _I)),   # 3986: 8241 6290; letzter Umbruch bleibt
     # "key": "wert" - auch offen bis zum Zeilenende (abgeschnittene Ausgabe: "api_key": "pLIix6ME)

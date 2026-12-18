@@ -983,9 +983,10 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   Wert allein in der nächsten Zeile. Lange Hex-Werte und UUIDs neben „token“, „secret“, „key“ oder „passw…“ ohne
   Hash-Kontext (sha, digest, commit, integrity) werden geschwärzt. Vollbreite Zeichen (`ｐａｓｓｗｏｒｄ＝…`) werden in
   ASCII-Form geprüft, ersetzt werden nur die Fundstellen (CJK-Satzzeichen bleiben).
-  Seit 3986 (Filterversion 4) zusätzlich: `Authorization` als Feldname (auch in JSON; `author`/`authority` nicht), ganze
-  `Cookie`-/`Set-Cookie`-Zeilen, `curl -u name@domain:…`, DSN ohne Schema (`user:…@tcp(host)/db`), `TOKEN=<Ziffern>` (nur
-  `tokens`/`*_tokens`/`max_tokens` gelten als Zähler), TOTP-/2FA-Seeds, Wiederherstellungscodes als Zifferngruppen,
+  Seit 3986 (Filterversion 4) zusätzlich: genau `authorization` als Feldname (auch in JSON; `author`/`authority`,
+  `Unauthorized`, `authorization_endpoint`, `requires_authorization` nicht), `Cookie`-/`Set-Cookie`-Werte auch mit
+  `sid="w"` (Ende an Anführungszeichen bzw. maskierten Shell-/JSON-Grenzen), `curl -u name@domain:…`, DSN ohne Schema (`user:…@tcp(host)/db`), `TOKEN=<Ziffern>` ab vier
+  Ziffern (kürzere Zahlen gelten als Platzhalter; nur `tokens`/`*_tokens`/`max_tokens` gelten als Zähler), TOTP-/2FA-Seeds, Wiederherstellungscodes als Zifferngruppen,
   YAML-Block mit Kommentar hinter `|` und über Leerzeilen, weiches Trennzeichen U+00AD
   im Namen; „KeyboardInterrupt“ u. ä. gilt nicht mehr als Schlüssel-Kontext für Hex/UUID. Der Block steht gleich in
   `saga/memory_geheim.py`, `tools/claude-code/saga_archiv.py` und `saga_hooks.py` (`tools/geheim-sync.py` überträgt ihn).
