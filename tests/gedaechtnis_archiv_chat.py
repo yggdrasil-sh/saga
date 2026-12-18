@@ -280,6 +280,18 @@ def p_client(cl, tmp):
         ok(f"3986 mehrdeutige Runde ({reihe[0]} zuerst): beide streng, Wert weg; spaeteres pwd eindeutig mit Bezug, Text bleibt",
            [b["text"] for b in bm] == ["[GEHEIM:datei]", "[GEHEIM:datei]", "/arbeit/PWD3-BLEIBT"] and "bezug" not in bm[0]
            and "bezug" not in bm[1] and bm[2].get("bezug") and not any("Birke7xq" in b["text"] for b in alle_), bm)
+    # Codex 17 B1: erst Ergebnis ohne Bezug (mehrdeutig), dann expliziter Bezug auf den als verbraucht geltenden Aufruf
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "id": "tu-a", "input": {"command": "ls"}},
+                                      {"t": "werkzeug", "name": "bash", "id": "tu-b", "input": {"command": "cat .env"}},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "KASSE=Birke7xqWALD"},
+                                      {"t": "ergebnis", "name": "bash", "bezug": "tu-a", "inhalt": "a.txt"},
+                                      {"t": "werkzeug", "name": "bash", "input": {"command": "pwd"}},
+                                      {"t": "ergebnis", "name": "bash", "inhalt": "/arbeit/PWD4-BLEIBT"}]
+    alle_ = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"]]
+    bm = [b for b in alle_ if b["art"] == "ergebnis"]
+    ok("3986 gemischte Bezuege: Runde geschlossen, Wert weg, spaeteres pwd bleibt",
+       len(bm) == 3 and bm[0]["text"] == "[GEHEIM:datei]" and bm[2]["text"] == "/arbeit/PWD4-BLEIBT"
+       and not any("Birke7xq" in b["text"] for b in alle_), bm)
     # Codex 14 B2: Name weicht ab (bash/Bash) - dann alle offenen Aufrufe als Kandidaten, streng
     ngm["nachrichten"] = ngm["nachrichten"][:2]
     ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "input": {"command": "cat .env"}},

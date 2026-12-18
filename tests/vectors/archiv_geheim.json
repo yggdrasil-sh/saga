@@ -3254,6 +3254,61 @@
     "curl -H \"Cookie: ",
     "\" https://example.invalid/report?foo=bar -o out.txt"
    ]
+  },
+  {
+   "name": "3986 Cookie in Anfuehrungszeichen, danach Folgebefehl: nur der Wert (Codex 17)",
+   "text": [
+    "curl https://example.invalid -H \"Cookie: sid=",
+    "Farn8Kiesel",
+    "\"; echo fertig"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "curl https://example.invalid -H \"Cookie: ",
+    "\"; echo fertig"
+   ]
+  },
+  {
+   "name": "3986 TOTP-Secret in JSON: nur bis zum Feldende (Codex 17)",
+   "text": [
+    "{\"message\":\"TOTP-Secret: ",
+    "KIES ELFA RN82",
+    "\",\"status\":\"ok\"}"
+   ],
+   "weg": [
+    [
+     "KIES"
+    ],
+    [
+     "RN82"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "{\"message\":\"TOTP-Secret: ",
+    "\",\"status\":\"ok\"}"
+   ]
+  },
+  {
+   "name": "3986 Bestand v3: Cookie-Rest nach Marke bis Zeilenende (Codex 16 B1)",
+   "text": [
+    "Cookie: [GEHEIM:header]\"en\"; sid=",
+    "Farn8Kiesel"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "Cookie: "
+   ]
   }
  ],
  "negativ": [
@@ -3581,6 +3636,16 @@
   {
    "name": "3986 Bestand v3: Cookie-Marke in doppelten Anfuehrungszeichen, URL mit ?foo=bar bleibt (Codex 16)",
    "text": "curl -H \"Cookie: [GEHEIM:header]\" https://example.invalid/report?foo=bar -o out.txt",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Bestand v3: Cookie-Marke in Hochkomma ohne Ende, URL mit ?foo=bar bleibt (Codex 17)",
+   "text": "curl -H 'Cookie: [GEHEIM:header] https://example.invalid/report?foo=bar -o report.txt",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Bestand v3: TOTP-Marke in JSON, weitere Felder bleiben (Codex 17)",
+   "text": "{\"message\":\"TOTP-Secret: [GEHEIM:wert]\",\"status\":\"ok\"}",
    "unveraendert": true
   }
  ]

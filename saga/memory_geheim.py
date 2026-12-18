@@ -83,9 +83,13 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: sid="w"; Path=/ (Wert bis JSON-Ende oder ' bzw. " vor Leerraum/Zeilenende); Bestand v3: nur der direkt an der Marke
-    # klebende Rest ("Cookie: [GEHEIM:header]\"x\""), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])\S+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|\s|$)|"
+    # 3986: in Anfuehrungszeichen ("Cookie: ..." in Shell oder JSON): Wert bis zum passenden schliessenden Zeichen (\" im
+    # JSON-Text ist Inhalt, kein Ende) - der Rest der Zeile (Folgebefehl, URL, weitere JSON-Felder) bleibt
+    ("header", _re.compile(r"((?P<q>\\?[\"'])(?:set-)?cookie\s*:\s*(?!\s))(?P<v>(?!\[GEHEIM:[a-z]+\](?:\s|(?P=q)|$))(?=\[GEHEIM:|(?:(?!(?P=q))(?:\\.|[^\n\\]))*?=)"
+                           r"(?:(?!(?P=q))(?:\\.|[^\n\\]))+)", _I)),
+    # ohne Anfuehrungszeichen davor: sid="w"; Path=/ bis Zeilenende oder JSON-Ende; Bestand v3: nur der direkt an der Marke
+    # klebende Rest bis Zeilenende ("Cookie: [GEHEIM:header]\"x\"; sid=y"), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
+    ("header", _re.compile(r"((?<![\"'\w-])(?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$)|"
                            r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$))", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
@@ -181,7 +185,7 @@ ZUWEISUNGEN = (
     # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (3986: vor "haupt", sonst nimmt diese nur das erste Wort) (Rest der Zeile bzw. die folgenden Code-Zeilen)
     ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
                          r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\[GEHEIM:[a-z]+\][ \t]*)*)"
-                         r"(\S(?:[^\n]{0,2000}\S)?)", _I)),       # 3986: ganzer Rest der Zeile
+                         r"([^\s\"'\\](?:[^\n\"'\\]{0,2000}[^\s\"'\\])?)", _I)),   # 3986: Rest der Zeile bis zu " ' \ (JSON-Grenze)
     ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\r?\n)"
                          r"([ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\r?\n[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*)*)(?=\r?\n|$)", _I)),   # 3986: 8241 6290; letzter Umbruch bleibt
     # "key": "wert" - auch offen bis zum Zeilenende (abgeschnittene Ausgabe: "api_key": "pLIix6ME)
@@ -220,7 +224,7 @@ _TORE_TOKENS = {"github": ("gh", "github_pat"), "anthropic": ("sk-ant",), "opena
                 "aws": ("akia", "asia", "agpa", "aida", "aroa", "anpa"), "google": ("aiza",), "gitlab": ("glpat",),
                 "huggingface": ("hf_",), "npm": ("npm_",), "stripe": ("_live_", "_test_"), "sendgrid": ("sg.",),
                 "telegram": (":aa",), "jwt": ("eyj",), "saga": ("_",), "hash": ("$",)}
-_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
+_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
                 ("pass", "pw", "secret", "token", "key", "psk", "pin", "puk"), ("sshpass",), ("mysql", "mariadb", "7z"),
                 ("login", "mongo", "usermod", "useradd"), ("zip", "mosquitto"), ("redis-cli",), ("passw", "pubkey", "cryptsetup", "sudo", "kinit", "smbclient", "pass", "load-key", "htdigest", "stdin"),
                 ("chpasswd",), ("<<<",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("wpa_passphrase",), ("rclone",), ("-pass",), ("'",),

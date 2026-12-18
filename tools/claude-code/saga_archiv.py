@@ -133,9 +133,13 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    # 3986: sid="w"; Path=/ (Wert bis JSON-Ende oder ' bzw. " vor Leerraum/Zeilenende); Bestand v3: nur der direkt an der Marke
-    # klebende Rest ("Cookie: [GEHEIM:header]\"x\""), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])\S+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|\s|$)|"
+    # 3986: in Anfuehrungszeichen ("Cookie: ..." in Shell oder JSON): Wert bis zum passenden schliessenden Zeichen (\" im
+    # JSON-Text ist Inhalt, kein Ende) - der Rest der Zeile (Folgebefehl, URL, weitere JSON-Felder) bleibt
+    ("header", _re.compile(r"((?P<q>\\?[\"'])(?:set-)?cookie\s*:\s*(?!\s))(?P<v>(?!\[GEHEIM:[a-z]+\](?:\s|(?P=q)|$))(?=\[GEHEIM:|(?:(?!(?P=q))(?:\\.|[^\n\\]))*?=)"
+                           r"(?:(?!(?P=q))(?:\\.|[^\n\\]))+)", _I)),
+    # ohne Anfuehrungszeichen davor: sid="w"; Path=/ bis Zeilenende oder JSON-Ende; Bestand v3: nur der direkt an der Marke
+    # klebende Rest bis Zeilenende ("Cookie: [GEHEIM:header]\"x\"; sid=y"), nie eine Marke mit Leerraum danach (Idempotenz, URL dahinter bleibt)
+    ("header", _re.compile(r"((?<![\"'\w-])(?:set-)?cookie\s*:\s*(?!\s))(\[GEHEIM:[a-z]+\](?!['\"]?(?:\s|$)|\\?\"\s*[,}\]])[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$)|"
                            r"(?!\[GEHEIM:)(?=[^\n]*=)[^\n]+?(?=\\?\"\s*[,}\]]|['\"](?=\s|$)|$))", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
@@ -231,7 +235,7 @@ ZUWEISUNGEN = (
     # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (3986: vor "haupt", sonst nimmt diese nur das erste Wort) (Rest der Zeile bzw. die folgenden Code-Zeilen)
     ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
                          r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\[GEHEIM:[a-z]+\][ \t]*)*)"
-                         r"(\S(?:[^\n]{0,2000}\S)?)", _I)),       # 3986: ganzer Rest der Zeile
+                         r"([^\s\"'\\](?:[^\n\"'\\]{0,2000}[^\s\"'\\])?)", _I)),   # 3986: Rest der Zeile bis zu " ' \ (JSON-Grenze)
     ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\r?\n)"
                          r"([ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\r?\n[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*)*)(?=\r?\n|$)", _I)),   # 3986: 8241 6290; letzter Umbruch bleibt
     # "key": "wert" - auch offen bis zum Zeilenende (abgeschnittene Ausgabe: "api_key": "pLIix6ME)
@@ -270,7 +274,7 @@ _TORE_TOKENS = {"github": ("gh", "github_pat"), "anthropic": ("sk-ant",), "opena
                 "aws": ("akia", "asia", "agpa", "aida", "aroa", "anpa"), "google": ("aiza",), "gitlab": ("glpat",),
                 "huggingface": ("hf_",), "npm": ("npm_",), "stripe": ("_live_", "_test_"), "sendgrid": ("sg.",),
                 "telegram": (":aa",), "jwt": ("eyj",), "saga": ("_",), "hash": ("$",)}
-_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
+_TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("cookie",), ("x-",), ("-u",), ("://",), ("?", "&"),
                 ("pass", "pw", "secret", "token", "key", "psk", "pin", "puk"), ("sshpass",), ("mysql", "mariadb", "7z"),
                 ("login", "mongo", "usermod", "useradd"), ("zip", "mosquitto"), ("redis-cli",), ("passw", "pubkey", "cryptsetup", "sudo", "kinit", "smbclient", "pass", "load-key", "htdigest", "stdin"),
                 ("chpasswd",), ("<<<",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("wpa_passphrase",), ("rclone",), ("-pass",), ("'",),
@@ -1458,6 +1462,7 @@ def chat_paare(g):
     meta = {"geschwaerzt": 0, "ausgelassen": 0}
     paare, cur = [], None
     offen = []                                   # Werkzeugaufrufe ohne Ergebnis: [id, name, pruef, geerbt]
+    gruppe_von = {}                              # bei Mehrdeutigkeit verbrauchte id -> die uebrigen Kandidaten ihrer Runde
     zaehler = [0]
     letzte = [g.get("erstellt") or 0.0]
 
@@ -1522,6 +1527,18 @@ def chat_paare(g):
                 bez = _ref(t.get("bezug"))
                 ziel = next((w for w in offen if w[0] == bez), None) if bez else None
                 kand = [ziel] if ziel is not None else []
+                rest = [w for w in gruppe_von.pop(bez, []) if w in offen] if bez and ziel is None else []
+                if rest:
+                    # 3986: expliziter Bezug auf einen Aufruf, der bei einer mehrdeutigen Zuordnung als verbraucht galt - dann
+                    # gehoerte das fruehere Ergebnis zu einem der uebrigen; einen davon schliessen, streng entscheiden
+                    offen.remove(rest[0])
+                    u = {_chat_urteil(w, t.get("name")) for w in rest} | {rest[0][3] or "geheim"}
+                    if "echo" in u:
+                        add("ergebnis", ECHO_TEXT, ref=bez)
+                    else:
+                        meta["geschwaerzt"] += 1
+                        add("ergebnis", "[GEHEIM:datei]", ref=bez)
+                    continue
                 if bez and ziel is None and not any(w[0] == bez for w in offen):
                     # 3986: Bezug auf einen Aufruf, der im Export fehlt - wie der Server ("steht sein Aufruf gar nicht im Paar,
                     # wird es immer ersetzt"): nie einem anderen Aufruf zuordnen, Inhalt nie senden
@@ -1547,6 +1564,7 @@ def chat_paare(g):
                     bez = ziel[0] if not ziel[3] or _ref(t.get("bezug")) else None   # geerbt: Zuordnung nur vermutet
                 elif kand:
                     offen.remove(kand[0])
+                    gruppe_von[kand[0][0]] = kand[1:]
                     for w in kand[1:]:
                         w[3] = urteil if w[3] != "echo" else w[3]
                 if urteil == "echo":
