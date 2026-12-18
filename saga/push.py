@@ -629,6 +629,16 @@ def enqueue(c, uid, kind, actor=None, ref=None, data=None, replaces=None, delay=
     if not srv["enabled"]:
         return 0
     if replaces:
+        if sandbox.ON:
+            # 3987 (K4, Pruefer): nicht an einen wartenden Auftrag fuer ein gesperrtes Ziel umhaengen - der faellt im
+            # Sandbox-Lauf ohnehin weg (run_once: "sandbox"), ein Neustart ohne Sandbox stellte sonst das Neue zu
+            sids = [r[0] for r in c.execute("SELECT DISTINCT sub_id FROM push_queue WHERE uid=? AND kind=? AND ref=? AND tries=0",
+                                             (uid, kind, replaces)).fetchall()]
+            keep = set(_sandbox_keep(c, sids))
+            drop = [s for s in sids if s not in keep]
+            if drop:
+                c.execute("DELETE FROM push_queue WHERE uid=? AND kind=? AND ref=? AND tries=0 AND sub_id = ANY(?)",
+                          (uid, kind, replaces, drop))
         n = c.execute("UPDATE push_queue SET ref=?, actor=? WHERE uid=? AND kind=? AND ref=? AND tries=0",
                       (ref, actor, uid, kind, replaces)).rowcount
         if n:

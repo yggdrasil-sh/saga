@@ -508,19 +508,24 @@ mark = sys.argv[1]
 from db import connect as _db
 from saga import federation, push, sandbox, webhooks
 with _db() as c, c:
-    oid = federation._enqueue(c, 7, {"t": "dir.update", "probe": mark + "-k4"})
+    oid = federation._enqueue(c, 7, {"t": "dir.update", "probe": mark + "-k4"}, express=False)   # alter Express-Weg markiert nicht vor
     hid = c.execute("SELECT id FROM webhook WHERE uid='sbx-anna'").fetchone()[0]
     eid = webhooks._enqueue_one(c, hid, "ping", None, None, "sbx-anna", ["k4"], time.time(), debounce=False)
     eid2 = webhooks._enqueue_one(c, hid, "ping", 4242, None, "sbx-anna", ["a"], time.time())
     webhooks._enqueue_one(c, hid, "ping", 4242, None, "sbx-anna", ["b"], time.time())      # Autosave: zusammenfassen
     sid = c.execute("SELECT id FROM push_sub WHERE uid='sbx-anna'").fetchone()[0]
     routed = push._route(c, [sid], "test")
+    # Buendeln (replaces): ein wartender Auftrag fuer ein gesperrtes Ziel wird nicht umgehaengt, sondern faellt weg
+    c.execute("INSERT INTO push_queue (uid, sub_id, kind, ref, actor, created, next_at) VALUES ('sbx-anna', ?, 'comment.reply', ?, "
+              "'sbx-bob', ?, ?)", (sid, mark + "-alt", time.time(), time.time() + 3600))
+    push.enqueue(c, "sbx-anna", "comment.reply", actor="sbx-bob", ref=mark + "-neu", replaces=mark + "-alt")
 with _db() as c:
     fed = c.execute("SELECT last_error, next_try, attempts FROM fed_outbox WHERE id=?", (oid,)).fetchone()
     wd = c.execute("SELECT status, next_try, last_error, changed FROM webhook_delivery WHERE event_id IN (?, ?) ORDER BY id", (eid, eid2)).fetchall()
     n42 = c.execute("SELECT COUNT(*) FROM webhook_delivery WHERE note_id=4242").fetchone()[0]
+    pq = c.execute("SELECT ref FROM push_queue WHERE uid='sbx-anna' AND kind='comment.reply'").fetchall()
 print(json.dumps({"on": sandbox.ON, "fed": list(fed), "wd": [list(r) for r in wd], "n42": n42, "eid": eid, "eid2": eid2,
-                  "routed": routed, "sid": sid}))
+                  "routed": routed, "sid": sid, "pq": [r[0] for r in pq]}))
 '''
 
 
@@ -620,6 +625,8 @@ def server_probe():
             ok("K4: Autosave auf zurueckgehaltener Zeile fasst zusammen (eine Zeile, beide Aenderungen)",
                k4["n42"] == 1 and json.loads(k4["wd"][1][3]) == ["a", "b"], (k4["n42"], k4["wd"]))
             ok("K4: Push - Abo mit nicht freigegebenem Ziel bekommt gar keinen Auftrag (_route leer)", k4["routed"] == [], k4["routed"])
+            ok("K4: Push-Buendeln haengt keinen Auftrag fuer ein gesperrtes Ziel auf das neue Ereignis um (alter Auftrag weg)",
+               k4["pq"] == [], k4["pq"])
 
         # --- Lauf 2: dieselbe DB OHNE Sandbox - nichts Altes geht von selbst hinaus ----------------------------------
         log2 = os.path.join(state, "server2.log")
@@ -663,6 +670,11 @@ def server_probe():
            [x["path"] for x in sinks["fed"].reqs])
         ok("Nach dem Freigeben: Webhook-Zustellung kommt an (Saga-Delivery)", wait_for(lambda: sinks["hook"].body_has("evt_" + mark), 20),
            len(sinks["hook"].reqs))
+        if k4:
+            ok("Nach dem Freigeben (K4): das beim Einreihen zurueckgehaltene Foederations-Ereignis kommt an",
+               wait_for(lambda: sinks["fed"].body_has(mark + "-k4"), 20), [x["path"] for x in sinks["fed"].reqs])
+            ok("Nach dem Freigeben (K4): die zurueckgehaltene Webhook-Zustellung ohne Seite kommt an",
+               wait_for(lambda: sinks["hook"].body_has(k4["eid"]), 20), len(sinks["hook"].reqs))
         r = run_py(server_env(dburl, state, port, False), ("sandbox", "status"))
         ok("run.py sandbox status: aus, nichts mehr zurueckgehalten", r.returncode == 0 and "Sandbox-Modus: aus" in r.stdout
            and "Zurueckgehalten: 0 Foederation, 0 Webhook" in r.stdout, r.stdout)
