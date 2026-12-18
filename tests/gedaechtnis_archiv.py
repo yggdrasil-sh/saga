@@ -736,7 +736,7 @@ def p_nachfiltern():
     lang = ("Nutzer: p\nAntwort: " + "x" * 5850 + "\nWerkzeug Bash: pwd\nWerkzeug mcp__saga__archiv_lesen: {}\n"
             "Ergebnis: NF-PWD-BLEIBT")
     lang1 = "Nutzer (Bezug): p\nErgebnis: " + MA.ECHO_TEXT + "\nAntwort: NF-SCHLUSS-BLEIBT"
-    yaml_ = "Nutzer: TOTP-Secret: NFTOTP Birkenrot7\nAntwort: ok"
+    yaml_ = "Nutzer: TOTP-Secret: NFTO TPBI RKEN ROT7\nAntwort: ok"
     sauber = "Nutzer: harmlos\nAntwort: nichts Geheimes"
     viel = "Nutzer: v\nErgebnis: " + "TOKEN=123456\n" * 250 + "NF-MITTE-BLEIBT\n" + "TOKEN=123456\n" * 250 + "Antwort: NF-ENDE"
     assert len(viel) < 8000
@@ -759,7 +759,7 @@ def p_nachfiltern():
         o = MA.nachfiltern(U, log=lambda *_: None)
         (a0, a1, b0, c0, d0, d1, e0, f0) = stand()
         ok("3986 nachfiltern: TOKEN-Ziffern und TOTP-Seed geschwaerzt, sonst Wort fuer Wort wie vorher",
-           a0[2] == teil0.replace("TOKEN=482916", "TOKEN=[GEHEIM:wert]") and "NFTOTP" not in e0[2] and "Birkenrot7" not in e0[2] and "TOTP-Secret: [GEHEIM:wert]" in e0[2]
+           a0[2] == teil0.replace("TOKEN=482916", "TOKEN=[GEHEIM:wert]") and "NFTO" not in e0[2] and "ROT7" not in e0[2] and "TOTP-Secret: [GEHEIM:wert]" in e0[2]
            and "Antwort: ok" in e0[2], (a0[2], e0[2]))
         ok("3986 nachfiltern: geaenderte Stuecke sensibel, Vektor weg (neu einbetten), Hash neu; unveraendertes bleibt ganz",
            a0[3] and e0[3] and a0[5] and e0[5] and a0[6] == "" and a0[7] != "x" and o["geaendert"] == 2

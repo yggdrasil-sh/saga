@@ -181,8 +181,10 @@ ZUWEISUNGEN = (
                          r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*(?:\\?[\"'])?(?P<tm>(?:\[GEHEIM:[a-z]+\][ \t]*)+)?)"
                          # 3986: Gruppen in Grossbuchstaben/Ziffern (EFGH 2345 67XY, auch \t aus JSON), vier und mehr kleine
                          # Vierergruppen (abcd efgh ijkl mnop) oder ein Stueck - nie der Rest des Satzes oder ein weiteres Feld
-                         # (hinter einer alten Marke nur Gruppen - ein einzelnes Wort danach ist Text)
+                         # (hinter einer alten Marke ein einzelnes Stueck nur in Grossbuchstaben/Ziffern oder mit Ziffer - ein
+                         # Wort wie "bitte" danach ist Text)
                          r"((?-i:[A-Z0-9]{2,8}(?:(?:[ \t]|\\t)[A-Z0-9]{2,8})+|[a-z0-9]{4}(?:(?:[ \t]|\\t)[a-z0-9]{4}){3,})"
+                         r"|(?(tm)(?-i:[A-Z0-9]{4,400})(?![A-Za-z0-9+/=_-])|(?=[A-Za-z]*\d)[A-Za-z0-9+/=_-]{4,400})"
                          r"|(?(tm)(?!)|[A-Za-z0-9+/=_-]{4,400}))", _I)),
     ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\r?\n)"
                          r"([ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\r?\n[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*)*)(?=\r?\n|$)", _I)),   # 3986: 8241 6290; letzter Umbruch bleibt

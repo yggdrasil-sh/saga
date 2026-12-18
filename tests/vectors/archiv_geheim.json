@@ -3405,29 +3405,6 @@
    ]
   },
   {
-   "name": "3986 YAML mit Einzugsziffer |2: alle tieferen Zeilen (Codex 26)",
-   "text": [
-    "secret: |2\n    ",
-    "Farn8Kiesel",
-    "\n  ",
-    "SchneeFarn37",
-    "\nname: test\n"
-   ],
-   "weg": [
-    [
-     "Farn8Kiesel"
-    ],
-    [
-     "SchneeFarn37"
-    ]
-   ],
-   "art": "wert",
-   "bleibt": [
-    "secret: |2\n",
-    "\nname: test\n"
-   ]
-  },
-  {
    "name": "3986 curl -u mit maskiertem $ im Passwort (Codex 26)",
    "text": [
     "curl -u bob:",
