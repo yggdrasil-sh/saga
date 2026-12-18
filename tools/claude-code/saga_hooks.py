@@ -128,7 +128,7 @@ KOEPFE = (
     ("header", _re.compile(r"((?:proxy-)?authorization\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|bot|digest|apikey)\s+)?)"
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)([^\n]+)", _I)),   # 3986: ganze Zeile (auch sid="wert"; Path=/)
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*)((?=[^\n]*=)[^\n]+?)(?=\\?\"\s*[,}\]]|$)", _I | _re.M)),   # 3986: sid="w"; Path=/
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -167,7 +167,7 @@ KOEPFE = (
     ("wert", _re.compile(r"(^[ \t]*password[ \t]+)(\S+)[ \t]*$", _re.M)),
     ("wert", _re.compile(r"(^[^\s:]+:(?:\d{1,5}|\*):[^\s:]+:[^\s:]+:)(\S+)$", _re.M)),
     # 3986: DSN ohne Schema (Go/MySQL): user:pw@tcp(host:port)/db, user:pw@unix(/pfad)/db
-    ("url", _re.compile(r"((?<![\w.@\[-])[A-Za-z0-9_.-]{1,64}:)([^\s:@/\"'<>\[\]]{1,200})(?=@(?:tcp6?|unix|udp)\()")),
+    ("url", _re.compile(r"((?<![\w.@\[-])[A-Za-z0-9_.-]{1,64}:)((?!\[GEHEIM:)[^\s/\"'<>\[\]]{1,200}?)(?=@(?:tcp6?|unix|udp)\()")),
 )
 # Passwort-Familie (Passphrasen mit Leerzeichen, Werte mit , ; ' oder ( ): Namen, deren Wert ohne Anfuehrungszeichen bis zum
 # Zeilenende reicht (ohne einen abschliessenden " #Kommentar")
@@ -220,6 +220,13 @@ _TRENNER = _re.compile("[=:\uff1d\uff1a]")
 _START = r"(?:^|(?<=[\s;,{():\"'|&=\x00]))"          # davor: Zeilenanfang, Trenner, grep-Ausgabe (datei:12:), "...", NUL
 _GLEICH = r"\s*(?:[=\uff1d]|[:\uff1a](?!//))[ \t\u00a0\u3000]*"   # = : (auch Vollbreite), danach auch NBSP
 ZUWEISUNGEN = (
+    # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (3986: vor "haupt", sonst nimmt diese nur das erste Wort) (Rest der Zeile bzw. die folgenden Code-Zeilen)
+    ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
+                         r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*)"
+                         r"([A-Za-z0-9][A-Za-z0-9 ]{7,120}[A-Za-z0-9])", _I)),
+    ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\n)"
+                         r"((?:[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}"
+                         r"(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\n|$))+)", _I)),   # 3986: 8241 6290
     # "key": "wert" - auch offen bis zum Zeilenende (abgeschnittene Ausgabe: "api_key": "pLIix6ME)
     ("wert", _re.compile(r"(\"" + NAME + r"\"\s*:\s*\")((?:[^\"\\\n]|\\.){1,4000})(?=\"|$)", _I | _re.M)),
     ("wert", _re.compile(r"('" + NAME + r"'\s*:\s*')([^'\n]{1,4000})(?=')", _I)),
@@ -232,13 +239,6 @@ ZUWEISUNGEN = (
                           _I | _re.M)),
     ("wert", _re.compile(r"(\bset\s+-x\s+" + NAME + r"[ \t]+[\"']?)([^\s\"',;]+)", _I)),
     ("wert", _re.compile(r"(\bauth\s*=\s*\(\s*[\"'][^\"'\n]*[\"']\s*,\s*[\"'])([^\"'\n]{1,400})(?=[\"'])", _I)),   # auth=('u', 'pw')
-    # Beschriftete Zeilen: TOTP-Schluessel, Wiederherstellungscodes (Rest der Zeile bzw. die folgenden Code-Zeilen)
-    ("wert", _re.compile(r"((?:geheime[rs]?[ \t]+schl(?:ü|ue)ssel|setup-?key|secret[ \t]+key|(?:totp|otp|2fa|mfa)[- \t]?"
-                         r"(?:secret|seed|key|schl(?:ü|ue)ssel))[ \t]*:[ \t]*)"
-                         r"([A-Za-z0-9][A-Za-z0-9 ]{7,120}[A-Za-z0-9])", _I)),
-    ("wert", _re.compile(r"((?:recovery|backup|wiederherstellungs?)[- ]?codes?[ \t]*:?[ \t]*\n)"
-                         r"((?:[ \t]*(?:[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+|(?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12}"
-                         r"(?:[ \t](?=[A-Za-z]{0,11}\d)[A-Za-z0-9]{4,12})*)[ \t]*(?:\n|$))+)", _I)),   # 3986: 8241 6290
 )
 # Passwort-Familie ohne Anfuehrungszeichen: der Wert reicht bis zum Zeilenende (laeuft vor "haupt" auf denselben Zeilen);
 # nicht bei "== x" (Vergleich; password==X ohne Leerzeichen gilt als Wert), | > (YAML-Block, eigene Regel) und Werten in
@@ -255,7 +255,7 @@ YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?:-[ \t]+)?" + NAME + r"[ \t]*
                          r"((?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$))+)", _I | _re.M)
 TOML_BLOCK = _re.compile(r"(" + NAME + r"[ \t]*=[ \t]*(?P<q>\"\"\"|'''))([^\x00]{1,4000}?)(?=(?P=q))", _I)
 NAECHSTE_ZEILE = _re.compile(r"(\b(?:passwort|kennwort|password|passphrase|pw|pass)(?:[ \t]*:|[ \t]+(?:ist|lautet|is))[ \t]*\n[ \t]*)"
-                            r"([^\s]{4,200})[ \t]*$",
+                            r"([^\s=\"']{4,200})[ \t]*$",
                              _I | _re.M)
 # Vorpruefung (Laufzeit): eine Regel laeuft nur, wenn eines dieser Woerter (klein) im Text steht - in der Reihenfolge der
 # Listen; None = immer. Die Woerter sind Pflichtteile der jeweiligen Regel.
@@ -269,7 +269,7 @@ _TORE_KOEPFE = (("authoriz",), ("bearer",), ("cookie",), ("x-",), ("-u",), ("://
                 ("login", "mongo", "usermod", "useradd"), ("zip", "mosquitto"), ("redis-cli",), ("passw", "pubkey", "cryptsetup", "sudo", "kinit", "smbclient", "pass", "load-key", "htdigest", "stdin"),
                 ("chpasswd",), ("<<<",), ("ldap",), ("%",), ("htpasswd",), ("nmcli",), ("wpa_passphrase",), ("rclone",), ("-pass",), ("'",),
                 ("login",), ("password",), (":",), ("@tcp", "@unix", "@udp"))
-_TORE_ZUW = (('"',), ("'",), ('\\"',), None, ("set",), ("auth",), ("schl", "key", "totp", "otp", "2fa", "mfa", "seed"), ("code",))
+_TORE_ZUW = (("schl", "key", "totp", "otp", "2fa", "mfa", "seed"), ("code",), ('"',), ("'",), ('\\"',), None, ("set",), ("auth",))
 # Markdown-Tabelle | DB_PASSWORD | x |: nur Werte, die nach Passwort aussehen (mindestens 6 Zeichen, zwei Zeichenklassen)
 TABELLE = _re.compile(r"(\|[ \t]*" + NAME + r"[ \t]*\|[ \t]*)([^\s|]{6,400})", _I)
 # Token-Anfang am Schnitt (abgeschnittene Ausgabe): der Rest hinter dem Praefix wird geschwaerzt - auch ohne Wortgrenze
@@ -684,7 +684,7 @@ def _schwaerzen(text, bekannte):
                 break
         vor = m.group("o") if vor is None else vor
         if v in _YAML_ZEICHEN or _go_test(m, "nm", v) or _ist_platzhalter(v) or v.startswith("[GEHEIM:") or (_ZAEHLER.search(k.rstrip("\"': =\t")) and v.isdigit()) \
-                or v.casefold() in _AUTH_SCHEMA:     # 3986: "Authorization: Bearer <...>" - das Schema-Wort ist kein Wert
+                or (v.casefold() in _AUTH_SCHEMA and "authoriz" in k.casefold()):     # 3986: "Authorization: Bearer <...>"
             return m.group(0)
         n[0] += 1
         return k + vor + _marke("wert")

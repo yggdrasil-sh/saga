@@ -1057,58 +1057,79 @@ def mcp_archiv_markieren(tok, a):
 _NF_KOPF = re.compile(r"^(Nutzer \(Bezug\)|Nutzer|Antwort|Werkzeug(?: [^\n]{1,200}?)?|Ergebnis): ", re.M)   # Name auch saga:x
 
 
-def _nf_echo(text, kanal, echo_vorher):
-    """-> (text, n_ersetzt, echo_am_ende). echo_vorher: der letzte Werkzeug-Kopf des vorigen Teils war ein Echo-Werkzeug."""
+def _nf_echo(text, kanal, offen):
+    """-> (text, n_ersetzt). offen: Liste der noch unbeantworteten Aufrufe des Paars (True = Echo-Werkzeug), wird
+    fortgeschrieben (ueber die Teilgrenze). Ein Ergebnis wird ersetzt, solange IRGENDEIN offener Aufruf ein Echo ist -
+    bei parallelen Aufrufen ist die Zuordnung im gespeicherten Text nicht mehr sicher; beantwortet gilt zuerst ein
+    Nicht-Echo, damit das Echo bis zuletzt offen (und streng) bleibt."""
     koepfe = list(_NF_KOPF.finditer(text))
     if not koepfe:
-        return text, 0, echo_vorher
-    out, n, echo = [text[:koepfe[0].start()]], 0, echo_vorher
+        return text, 0
+    out, n = [text[:koepfe[0].start()]], 0
     for i, m in enumerate(koepfe):
         ende = koepfe[i + 1].start() if i + 1 < len(koepfe) else len(text)
         kopf = m.group(1)
         stueck = text[m.start():ende]
         if kopf.startswith("Werkzeug"):
             name = kopf[len("Werkzeug"):].strip()
-            echo = bool(name) and _ist_echo(name, kanal)
+            offen.append(bool(name) and _ist_echo(name, kanal))
         elif kopf == "Ergebnis":
-            if echo:
-                inhalt = text[m.end():ende].rstrip("\n")
-                if inhalt != ECHO_TEXT:
+            if any(offen):
+                if text[m.end():ende].rstrip("\n") != ECHO_TEXT:
                     stueck = m.group(0) + ECHO_TEXT + ("\n" if text[m.end():ende].endswith("\n") else "")
                     n += 1
-            echo = False
-        elif kopf != "Nutzer (Bezug)":
-            echo = False
+            if offen:
+                offen.remove(False if False in offen else True)
         out.append(stueck)
-    return "".join(out), n, echo
+    return "".join(out), n
 
 
 def nachfiltern(uid, trocken=False, log=print):
-    """-> {"stuecke", "geaendert", "echo", "geschwaerzt"}; je Paar in Teil-Reihenfolge, kleine Transaktionen."""
+    """-> {"stuecke", "geaendert", "echo", "geschwaerzt", "uebersprungen"}; je Paar in Teil-Reihenfolge (Zustand ueber die
+    Pakete hinweg), kleine Transaktionen; ein inzwischen geaendertes Stueck (anderer text_hash) bleibt unangetastet."""
     bekannte = G.bekannte_werte(uid)
-    out = {"stuecke": 0, "geaendert": 0, "echo": 0, "geschwaerzt": 0}
+    out = {"stuecke": 0, "geaendert": 0, "echo": 0, "geschwaerzt": 0, "uebersprungen": 0}
     with _db() as c:
         ids = [r[0] for r in c.execute("SELECT id FROM mem_archiv WHERE uid=? ORDER BY paar_hash, teil", (uid,)).fetchall()]
+    letzter, offen, sitzungen = None, [], set()
     for i in range(0, len(ids), 200):
         with _db() as c, c:
-            rows = c.execute("SELECT id, kanal, paar_hash, teil, text, geschwaerzt FROM mem_archiv WHERE id = ANY(?) "
-                             "ORDER BY paar_hash, teil", (ids[i:i + 200],)).fetchall()
-            letzter, echo = None, False
-            for rid, kanal, ph, teil, text, gs in rows:
+            rows = c.execute("SELECT id, kanal, paar_hash, teil, text, geschwaerzt, text_hash, sitzung_id FROM mem_archiv "
+                             "WHERE id = ANY(?) ORDER BY paar_hash, teil", (ids[i:i + 200],)).fetchall()
+            for rid, kanal, ph, teil, text, gs, th, sid in rows:
                 if ph != letzter:
-                    letzter, echo = ph, False
+                    letzter, offen = ph, []
                 out["stuecke"] += 1
-                t1, ne, echo = _nf_echo(text, kanal, echo)
+                t1, ne = _nf_echo(text, kanal, offen)
                 t2, ng = G.schwaerzen(t1, bekannte)
+                if len(t2) > 8000:                   # Marken koennen verlaengern: wie beim Ablegen kuerzen, Kante, nochmal filtern
+                    t2 = G.schwaerzen(G.schnitt(kopf_ende(t2, 7900))[0], bekannte)[0][:8000]
                 if t2 == text:
                     continue
-                t2 = t2[:8000]
                 out["geaendert"] += 1
                 out["echo"] += ne
                 out["geschwaerzt"] += ng
                 if not trocken:
-                    c.execute("UPDATE mem_archiv SET text=?, text_hash=?, geschwaerzt=?, sensibel=(sensibel OR ?<>0), vec=NULL, bits=NULL, "
-                              "model='' WHERE id=?", (t2, _text_hash(t2), min(int(gs or 0) + ng + ne, 32767), 1 if (ng or ne) else 0, rid))
+                    k = c.execute("UPDATE mem_archiv SET text=?, text_hash=?, geschwaerzt=?, sensibel=(sensibel OR ?<>0), vec=NULL, "
+                                  "bits=NULL, model='' WHERE id=? AND text_hash=?",
+                                  (t2, _text_hash(t2), min(int(gs or 0) + ng + ne, 32767), 1 if (ng or ne) else 0, rid, th)).rowcount
+                    if k:
+                        sitzungen.add(sid)
+                    else:
+                        out["uebersprungen"] += 1
+                        out["geaendert"] -= 1
+        if sitzungen and not trocken:
+            with _db() as c, c:
+                for sid in sitzungen:
+                    _zaehlen(c, sid, time.time())
+            sitzungen = set()
+    if out["geaendert"] and not trocken:
+        try:                                     # im Serverprozess: gleich einbetten; als CLI holt der Server es beim Start nach
+            from saga import memory_archiv_embed
+            memory_archiv_embed.schedule(uid)
+        except Exception:  # noqa: BLE001
+            pass
     log(f"archiv-nachfiltern: Konto {_uh(uid)}: {out['stuecke']} Stuecke, {out['geaendert']} geaendert "
-        f"({out['echo']} Echo-Ausgaben, {out['geschwaerzt']} Schwaerzungen){' - trocken, nichts geschrieben' if trocken else ''}")
+        f"({out['echo']} Echo-Ausgaben, {out['geschwaerzt']} Schwaerzungen, {out['uebersprungen']} inzwischen geaendert)"
+        f"{' - trocken, nichts geschrieben' if trocken else ' - neue Vektoren bettet der Server ein (laufend bzw. beim naechsten Start)'}")
     return out

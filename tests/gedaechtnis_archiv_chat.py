@@ -245,6 +245,13 @@ def p_client(cl, tmp):
     bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
     ok("3986 eindeutig ueber den Namen (je ein Aufruf): Bezug gesetzt, nur das sensible Ergebnis ersetzt",
        len(bm) == 2 and all(b.get("bezug") for b in bm) and bm[0]["text"] == "Liesmich-Inhalt" and bm[1]["text"] == "[GEHEIM:datei]", bm)
+    ngm["nachrichten"][1]["teile"] = [{"t": "werkzeug", "name": "bash", "id": "tu-ls", "input": {"command": "ls"}},
+                                      {"t": "ergebnis", "name": "bash", "bezug": "tu-fehlt", "inhalt": "KASSE=Birke7xqWALD"},
+                                      {"t": "ergebnis", "name": "bash", "bezug": "tu-ls", "inhalt": "a.txt"}]
+    bm = [b for p in cl.chat_paare(ngm)[1] for b in p["bloecke"] if b["art"] == "ergebnis"]
+    ok("3986 unbekannter Bezug (Aufruf fehlt im Export): nie umgebogen, Inhalt ersetzt, Bezug bleibt; der echte Bezug passt",
+       len(bm) == 2 and bm[0] == {"art": "ergebnis", "text": "[GEHEIM:datei]", "bezug": "tu-fehlt"}
+       and bm[1].get("bezug") == "tu-ls" and bm[1]["text"] == "a.txt", bm)
     z1 = [p["zeit"] for p in cl.chat_paare(ng)[1]]
     ok("ohne created_at: Ersatzzeit verschieden je Nachricht (kein gleicher paar_hash), stabil", len(set(z1)) == 3
        and z1 == [p["zeit"] for p in cl.chat_paare(ng)[1]] and all(1796000000 < t_ < 1796000010 for t_ in z1), z1)

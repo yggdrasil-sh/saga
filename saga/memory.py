@@ -1737,9 +1737,9 @@ def recall(uid, text, projekt=None, limit=None, tok=None, now=None, count=True, 
     big = len(text) > ENVELOPE_SCAN
     text = strip_envelopes(text[:ENVELOPE_SCAN])     # 2715: Huellen weg, auch fuer alte Hook-Versionen
     cut = big or len(text) > TEXT_MAX
-    text = text[:TEXT_MAX]
-    from saga import memory_geheim               # 3986: Frage geschwaerzt, bevor sie eingebettet, zwischengespeichert, als
-    text = memory_geheim.schwaerzen(text)[0]     # Stichwort in die Schatten-Spur oder in die Archiv-Suche geht
+    from saga import memory_geheim               # 3986: Frage geschwaerzt (vor dem Kuerzen - sonst wird ein Token an der
+    text = memory_geheim.schwaerzen(text)[0][:TEXT_MAX]   # Kante unkenntlich), bevor sie eingebettet, zwischengespeichert,
+    #                                              als Stichwort in die Schatten-Spur oder in die Archiv-Suche geht
     now = now or time.time()
     ec = ecfg()
     model = model_key(ec)
@@ -3667,7 +3667,8 @@ def _eval_warm(ec, model, fragen):
         return
     texts = []
     for q in fragen:
-        x = strip_envelopes(q[:ENVELOPE_SCAN])[:TEXT_MAX]
+        from saga import memory_geheim           # 3986: wie recall() - nur die geschwaerzte Frage wird eingebettet
+        x = memory_geheim.schwaerzen(strip_envelopes(q[:ENVELOPE_SCAN]))[0][:TEXT_MAX]
         if x.strip() and _qget((model, x)) is None and x not in texts:
             texts.append(x)
     for i in range(0, len(texts), BATCH):
