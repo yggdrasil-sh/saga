@@ -1358,8 +1358,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
-- **Gedächtnis: Schattenmodus lernt „gemeinsam“-Kanten nur aus verschiedenen Fragen (3984).** Eine Kante entsteht erst,
-  wenn ein Paar in Spuren aus mindestens drei verschiedenen Fragen auftaucht; dieselbe, wiederholte Frage zählt einmal.
+- **Gedächtnis: Schattenmodus lernt „gemeinsam“-Kanten durch bloßes Auftauchen nur aus verschiedenen Fragen (3984).**
+  Eine solche Kante entsteht erst, wenn ein Paar in Spuren aus mindestens drei verschiedenen Fragen auftaucht; dieselbe,
+  wiederholte Frage zählt einmal. Kanten aus gemeldeter Nutzung (`recall_used`) bleiben unverändert.
 - **Einbetten: Ollama-Fehler 413 „input length exceeds the context length“ blockiert nicht mehr das ganze Konto (3954).** Saga schickt bei Ollama
   `options` `num_ctx`/`num_batch` (8192, über `SAGA_EMBED_NUM_CTX` änderbar) mit; lehnt der Endpunkt ein einzelnes Stück ab (HTTP 400/413/422),
   wird der Stapel halbiert, das Stück auf 2000 Zeichen gekürzt und sonst bis zum Neustart übersprungen (Archiv und Gedächtnis-Abgleich).

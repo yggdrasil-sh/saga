@@ -498,6 +498,14 @@ def part_used():
     ok("Testaufbau: das Paar steht in allen drei verschiedenen Fragen unter den Treffern", all(set(p) <= b for b in basis), basis)
     ok("Auftauchen: 2 verschiedene Fragen kein Link, 3 verschiedene Fragen Link „gemeinsam“ (g 0,15, u 0,05)",
        not two and p in L3 and L3[p][4] == "gemeinsam" and L3[p][:2] == (0.15, 0.05), (two, L3.get(p)))
+    # 3984: ungezaehlter recall (REST zaehlen:false -> count=False) hinterlaesst keine Spur und keine Kante, gezaehlter eine Spur
+    n0, l0 = len(traces(U)), links(U)
+    for qq in ("brot hefe salz", "mehl salz hefe", "salz brot wasser hefe"):
+        memory.recall(U, qq, count=False)
+    n1, l1 = len(traces(U)), links(U)
+    memory.recall(U, "brot hefe salz")
+    ok("3984 count=False (Schatten an): 3 verschiedene Fragen -> keine Spur, keine neue Kante; danach gezaehlt -> Spur + 1",
+       n1 == n0 and l1 == l0 and len(traces(U)) == n0 + 1, (n0, n1, len(traces(U)), [k for k in l1 if k not in l0]))
     # Pruefer (pruef-mem3): Token mit roots ohne die Gedaechtnis-Datenbank - wie recall 404, keine Titel, keine Wirkung
     other = api_v1.page_create(tok_obj(U), {"title": "Anderswo", "markdown": "x"})[1]["id"]
     tro = apitok.Tok(10 ** 9 + 26091, U, "gx", "sga_gx", apitok.SCOPES, [other], None)

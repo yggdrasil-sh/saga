@@ -1209,10 +1209,13 @@ def _part_zaehlen():
     st2, du2 = req("POST", "/api/v1/memory/recall_used", {"ids": ids[:1]}, bearer=tok)
     ok("zaehlen: true wie ohne Feld: gleiche Treffer und Felder, ein_ew 1 je gezeigter Zeile, Ring gefuellt (recall_used zaehlt 1)",
        st == 200 and [x["id"] for x in dt["treffer"]] == ids and set(dt) == set(d)
-       and all(r[1] > 0.99 for r in stand()[0] if r[0] in ids) and st2 == 200 and du2.get("gezaehlt") == 1
-       and stand()[2] == s0[2] + 1, (st, du2, s0[2], stand()))      # Spur + 1: Schatten ist fuer A an, die Spur-Pruefung greift
+       and all(r[1] > 0.99 for r in stand()[0] if r[0] in ids) and st2 == 200 and du2.get("gezaehlt") == 1,
+       (st, du2, stand()))                    # Spuren (Schatten an) prueft tests/gedaechtnis_schatten.py
     s1 = stand()
     bad = []
+    st, dn = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": None}, bearer=tok)
+    ok("zaehlen: null wie fehlend (wie einblendung): 200, zaehlt", st == 200 and stand() != s1, (st, dn))
+    s1 = stand()
     for v in ("nein", "false", 0, 1.0, [], {}):
         st, dx = req("POST", "/api/v1/memory/recall", {"text": q, "limit": 3, "zaehlen": v}, bearer=tok)
         if st != 400 or "zaehlen" not in (dx.get("error") or ""):

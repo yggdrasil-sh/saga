@@ -446,11 +446,13 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   Der recall zählt nicht als Abruf (§4.3), er merkt sich die Treffer für `recall_used` und schreibt die Dauerbrenner-Zähler (§4.5).
   `einblendung` (2918, boolean, sonst 400): `true` = Einblendung des Hooks – zählt als `hook_ew` statt als gezeigt (§4.5);
   ebenso jeder Aufruf mit User-Agent `saga-hooks/…`. Antwort gleich. Ältere Server ignorieren das Feld.
-  `zaehlen` (3984, boolean, sonst 400; Standard `true`): `false` = Messabruf (Monitoring, Kalibrierung) – wie `count=False`
-  in `recall_eval`: kein Ring (ein späteres `recall_used` für diese Treffer zählt nicht), keine Dauerbrenner-Zähler (auch nicht
-  als Einblendung, gewinnt gegen `einblendung` und den Hook-User-Agent), keine Schatten-Spur und keine Kante, kein Graph-Puls;
-  Archiv-Treffer kommen wie sonst, ungezählt. Fehlende Vektoren werden wie sonst nachgeholt. Antwort gleich. Ältere Server
-  ignorieren das Feld (und zählen).
+  `zaehlen` (3984, `true`/`false`; fehlend oder `null` = `true` wie bei `einblendung`; anderer Typ 400): `false` = Messabruf
+  (Monitoring, Kalibrierung) – wie `count=False` in `recall_eval`: dieser Abruf kommt nicht in den Ring (ein späteres
+  `recall_used` zählt nur Treffer früherer, gezählter Abrufe), schreibt keine Dauerbrenner-Zähler (auch nicht als Einblendung,
+  gewinnt gegen `einblendung` und den Hook-User-Agent), keine Schatten-Spur (`ms.schatten` fehlt) und daraus keine
+  „gemeinsam“-Kante, keinen Graph-Puls; Archiv-Treffer kommen wie sonst, ungezählt. Fehlende Vektoren werden wie sonst
+  nachgeholt (samt Hintergrund-Abgleich und den davon abhängigen Ähnlichkeits-Kanten, die nicht von der Frage abhängen).
+  Antwort gleich. Ältere Server ignorieren das Feld (und zählen).
   `text` höchstens 4 000 Zeichen (Rest abgeschnitten, `abgeschnitten: true`). `kontext` leer ohne Treffer, sonst je
   Treffer Titel, Metadaten und `kurz` (bzw. `inhalt` bei `voll`).
   **Ersetzt und Beleg (3123, §4.6):** Treffer können `"ersetzt_durch": id` (abgelöst, der Nachfolger steht davor) oder
