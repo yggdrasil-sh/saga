@@ -676,7 +676,10 @@ def markieren(uid, b, tok=None, now=None):
     print(f"archiv: Konto {_uh(uid)}: Marke sensibel={'ja' if sens else 'nein'} fuer {n} von {treffer} Sitzungen", flush=True)
     if n or n_k:
         _marke_geaendert(uid)
-    return {"sitzungen": int(treffer), "geaendert": int(n or 0), "sensibel": sens, "kopien": int(n_k or 0)}
+    out = {"sitzungen": int(treffer), "geaendert": int(n or 0), "sensibel": sens}
+    if n_k:
+        out["kopien"] = int(n_k)                 # 3986: zusaetzlich markierte Kopien (nur wenn es welche gab)
+    return out
 
 
 def _marke_kopien(c, uid, ids, now):
