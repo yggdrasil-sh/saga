@@ -518,14 +518,21 @@ with _db() as c, c:
     # Buendeln (replaces): ein wartender Auftrag fuer ein gesperrtes Ziel wird nicht umgehaengt, sondern faellt weg
     c.execute("INSERT INTO push_queue (uid, sub_id, kind, ref, actor, created, next_at) VALUES ('sbx-anna', ?, 'comment.reply', ?, "
               "'sbx-bob', ?, ?)", (sid, 910001, time.time(), time.time() + 3600))
-    push.enqueue(c, "sbx-anna", "comment.reply", actor="sbx-bob", ref=910002, replaces=910001)
+    push.enqueue(c, "sbx-anna", "comment.reply", actor="sbx-bob", ref=910002, replaces=910001)   # ref ist notification.id (BIGINT)
     # APNs ohne Weg (kein Schluessel, kein Relais): kein lokaler Weg - bleibt gesperrt (der Weg kann wiederkommen)
     aid = c.execute("INSERT INTO push_sub (uid, kind, endpoint, name, created) VALUES ('sbx-anna', 'apns', 'apns:production:k4', 'K4', ?) "
                     "RETURNING id", (time.time(),)).fetchone()[0]
     apns_keep = push._sandbox_keep(c, [aid])
     c.execute("DELETE FROM push_sub WHERE id=?", (aid,))
-    # Altzeilen aus dem geklonten Stand (laden beim Senden den jetzigen Stand): der Sandbox-Start haelt sie zurueck bzw. verwirft
-    # Push - hier direkt aufgerufen (im Server: start_report vor allen Arbeitern); danach fasst Autosave in der Altzeile zusammen
+# Stand der neuen Zeilen OHNE start_hold (sonst bestuenden diese Pruefungen auch ohne Einreihsperre)
+with _db() as c:
+    fed = c.execute("SELECT last_error, next_try, attempts FROM fed_outbox WHERE id=?", (oid,)).fetchone()
+    wd = c.execute("SELECT status, next_try, last_error, changed FROM webhook_delivery WHERE event_id IN (?, ?) ORDER BY id", (eid, eid2)).fetchall()
+    n42 = c.execute("SELECT COUNT(*) FROM webhook_delivery WHERE note_id=4242").fetchone()[0]
+    pq = c.execute("SELECT ref FROM push_queue WHERE uid='sbx-anna' AND kind='comment.reply'").fetchall()
+# Altzeilen aus dem geklonten Stand (laden beim Senden den jetzigen Stand): der Sandbox-Start haelt sie zurueck bzw. verwirft
+# Push - hier direkt aufgerufen (im Server: start_report vor allen Arbeitern); danach fasst Autosave in der Altzeile zusammen
+with _db() as c, c:
     c.execute("INSERT INTO webhook_delivery (hook_id, event_id, kind, note_id, actor, changed, created, next_try, locked_until) "
               "VALUES (?, ?, 'ping', 4343, 'sbx-anna', '[\"alt\"]', ?, ?, ?)", (hid, "evt_alt" + mark, time.time(), time.time() + 3600,
                                                                               time.time() + 60))   # auch eine reservierte
@@ -533,15 +540,13 @@ with _db() as c, c:
               (json.dumps({"t": "dir.update", "probe": mark + "-alt", "id": "alt" + mark}), time.time(), time.time() + 3600))
     c.execute("INSERT INTO push_queue (uid, sub_id, kind, data, created, next_at) VALUES ('sbx-anna', ?, 'chat.message', '{}', ?, ?)",
               (sid, time.time(), time.time() + 3600))
+with _db() as c, c:
     swept = sandbox.start_hold(c)
+with _db() as c, c:
     webhooks._enqueue_one(c, hid, "ping", 4343, None, "sbx-anna", ["neu"], time.time())
-    fed_alt = c.execute("SELECT last_error FROM fed_outbox WHERE payload LIKE ?", ("%" + mark + "-alt%",)).fetchone()[0]
-    pq_alt = c.execute("SELECT COUNT(*) FROM push_queue WHERE kind='chat.message'").fetchone()[0]        # ref ist notification.id (BIGINT)
 with _db() as c:
-    fed = c.execute("SELECT last_error, next_try, attempts FROM fed_outbox WHERE id=?", (oid,)).fetchone()
-    wd = c.execute("SELECT status, next_try, last_error, changed FROM webhook_delivery WHERE event_id IN (?, ?) ORDER BY id", (eid, eid2)).fetchall()
-    n42 = c.execute("SELECT COUNT(*) FROM webhook_delivery WHERE note_id=4242").fetchone()[0]
-    pq = c.execute("SELECT ref FROM push_queue WHERE uid='sbx-anna' AND kind='comment.reply'").fetchall()
+    fed_alt = c.execute("SELECT last_error FROM fed_outbox WHERE payload LIKE ?", ("%" + mark + "-alt%",)).fetchone()[0]
+    pq_alt = c.execute("SELECT COUNT(*) FROM push_queue WHERE kind='chat.message'").fetchone()[0]
     w43 = c.execute("SELECT status, next_try, changed FROM webhook_delivery WHERE note_id=4343").fetchall()
 print(json.dumps({"on": sandbox.ON, "fed": list(fed), "wd": [list(r) for r in wd], "n42": n42, "eid": eid, "eid2": eid2,
                   "routed": routed, "sid": sid, "pq": [r[0] for r in pq], "apns_keep": apns_keep, "w43": [list(r) for r in w43],
