@@ -276,6 +276,8 @@ def zeit_schluessel(kanal, zeit):
 def _weg_zeit(c, uid, wo, args, now):
     """3986: zu loeschenden Stuecken (WHERE wo) die Zeit-Schluessel in mem_archiv_weg eintragen (vor dem DELETE)."""
     for kanal, zeit in c.execute(f"SELECT DISTINCT kanal, zeit FROM mem_archiv WHERE uid=? AND {wo}", (uid, *args)).fetchall():
+        if not zeit or zeit <= 0:                # Ersatzwert ohne Zeitstempel: kein gemeinsamer Schluessel fuer Fremdes
+            continue
         c.execute("INSERT INTO mem_archiv_weg (uid, paar_hash, angelegt) VALUES (?,?,?) ON CONFLICT (uid, paar_hash) DO NOTHING",
                   (uid, zeit_schluessel(kanal, zeit), now))
 
@@ -395,7 +397,7 @@ def ablegen(uid, b, tok=None, now=None):
                             "(projekt IS NULL OR lower(projekt)=lower(?)) AND (sitzung IS NULL OR sitzung=?)",
                             (uid, kanal, proj or "", sid)).fetchall()
         # Geloeschte Paare (paar_hash) kommen nicht wieder - auch nicht ueber eine fortgesetzte Sitzung; erneut hebt das auf
-        hs = sorted({ph for _, ph, _, _ in fertig} | {zeit_schluessel(kanal, p["zeit"]) for p, _, _, _ in fertig}
+        hs = sorted({ph for _, ph, _, _ in fertig} | {zeit_schluessel(kanal, p["zeit"]) for p, _, _, _ in fertig if p["zeit"] > 0}
                     | set(basis_ph.values()))                                                          # 3986: + Zeit, Basis
         if erneut:
             c.execute("DELETE FROM mem_archiv_weg WHERE uid=? AND paar_hash = ANY(?)", (uid, hs))
@@ -411,7 +413,7 @@ def ablegen(uid, b, tok=None, now=None):
                                            (uid, sitz, ph)).fetchall()]
             if nrs and p["nr"] not in nrs:
                 ph = hashlib.sha256(f"{ph}#{p['nr']}".encode()).hexdigest()
-            if (ph in weg_ or basis in weg_ or zeit_schluessel(kanal, p["zeit"]) in weg_
+            if (ph in weg_ or basis in weg_ or (p["zeit"] > 0 and zeit_schluessel(kanal, p["zeit"]) in weg_)
                     or any(v <= p["zeit"] <= bi for v, bi in sperren)):
                 out["gesperrt_paare"] += 1
                 continue
@@ -427,7 +429,17 @@ def ablegen(uid, b, tok=None, now=None):
                     c.execute("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND paar_hash=?", (ph, uid, g[0]))
                 if gl:
                     alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
-            if not alt and texte and any(
+            if alt and all(r[1] != sitz for r in alt) and p["zeit"] > 0:
+                # 3986: der neue paar_hash gehoert schon einer ANDEREN Sitzung (deren Kopie unter dem neuen Filter), DIESE Sitzung
+                # hat das Paar aber noch unter altem Hash (gleiche Nummer, gleicher Zeitpunkt): eigenen Hash nehmen und die
+                # eigenen Zeilen uebernehmen - sonst ginge ein Nachtrag zum Ursprungspaar als "doppelt" verloren
+                gl = c.execute("SELECT DISTINCT paar_hash FROM mem_archiv WHERE uid=? AND sitzung_id=? AND nr=? AND teil=0 AND "
+                               "zeit BETWEEN ? AND ?", (uid, sitz, p["nr"], p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()
+                if len(gl) == 1:
+                    ph = hashlib.sha256(f"{ph}@{sitz}".encode()).hexdigest()
+                    c.execute("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND sitzung_id=? AND paar_hash=?", (ph, uid, sitz, gl[0][0]))
+                    alt = c.execute("SELECT id, sitzung_id, teil, text_hash FROM mem_archiv WHERE uid=? AND paar_hash=?", (uid, ph)).fetchall()
+            if not alt and texte and p["zeit"] > 0 and any(
                     _gleiches_paar(r[0], texte[0], bekannte)
                     for r in c.execute("SELECT text FROM mem_archiv WHERE uid=? AND kanal=? AND sitzung_id<>? AND teil=0 AND zeit "
                                        "BETWEEN ? AND ? LIMIT 20", (uid, kanal, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchall()):
@@ -437,7 +449,7 @@ def ablegen(uid, b, tok=None, now=None):
                 # die unmarkierte Fortsetzung wieder in recall auto
                 out["doppelt"] += 1
                 continue
-            if not alt and not out["sitzung_sensibel"] and c.execute(
+            if not alt and not out["sitzung_sensibel"] and p["zeit"] > 0 and c.execute(
                     "SELECT 1 FROM mem_archiv a JOIN mem_archiv_sitzung s ON s.id=a.sitzung_id WHERE a.uid=? AND a.kanal=? AND "
                     "a.sitzung_id<>? AND a.zeit BETWEEN ? AND ? AND s.sitzung_sensibel LIMIT 1",
                     (uid, kanal, sitz, p["zeit"] - 0.0005, p["zeit"] + 0.0005)).fetchone():

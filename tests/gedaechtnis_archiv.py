@@ -805,7 +805,19 @@ def p_filterwechsel():
         sm = pg("SELECT sitzung_sensibel FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-fort2'", (U,))
         ok("3986 Fortsetzung, die der Vergleich nicht erkennt: neues Paar zum Zeitpunkt einer markierten Sitzung -> markiert",
            df2["neu"] == 1 and df2["sitzung_sensibel"] is True and sm == [(True,)], (df2, sm))
+        # Codex 34 A1: die Kopie (fw-fort2) belegt den neuen Hash, die Ursprungssitzung waechst danach -> Nachtrag in fw-1
+        gw = b("fw-1", "Setz TOKEN=4829 bitte")
+        gw["paare"][0]["bloecke"].append({"art": "text", "text": "NACHTRAG-URSPRUNG"})
+        pg("UPDATE mem_archiv SET paar_hash=? WHERE uid=? AND sitzung_id=(SELECT id FROM mem_archiv_sitzung WHERE uid=? AND "
+           "sitzung='fw-fort2')", (MA.paar_hash("claude-code", T0 + 5.123, gw["paare"][0]["bloecke"]), U, U))
+        dg = MA.ablegen(U, gw, now=NOW)
+        tg = [r[0] for r in pg("SELECT s.text FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id WHERE s.uid=? "
+                                "AND x.sitzung='fw-1'", (U,))]
+        ok("3986 Ursprungssitzung waechst, ihr neuer Hash gehoert schon der Kopie: eigener Hash, Nachtrag nicht verloren",
+           dg["doppelt"] == 0 and dg["aktualisiert"] == 1 and any("NACHTRAG-URSPRUNG" in x for x in tg) and len(tg) == 1, (dg, tg))
         pg("DELETE FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-fort2'", (U,))
+        MA.ablegen(U, b("fw-1", "Setz TOKEN=4829 bitte"), now=NOW)
+        pg("UPDATE mem_archiv SET paar_hash='alter-filterstand-2', text=replace(text, '[GEHEIM:wert]', '4829') WHERE uid=?", (U,))
         pg("UPDATE mem_archiv_sitzung SET sitzung_sensibel=FALSE WHERE uid=? AND sitzung='fw-1'", (U,))
         pg("UPDATE mem_archiv SET paar_hash=?, text=replace(text, '4829', '[GEHEIM:wert]') WHERE uid=?", (ph1, U))
         uu = "3f2a9c1e-1b2c-4d5e-8f90-123456789abc"
