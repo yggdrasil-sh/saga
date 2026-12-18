@@ -517,8 +517,8 @@ with _db() as c, c:
     routed = push._route(c, [sid], "test")
     # Buendeln (replaces): ein wartender Auftrag fuer ein gesperrtes Ziel wird nicht umgehaengt, sondern faellt weg
     c.execute("INSERT INTO push_queue (uid, sub_id, kind, ref, actor, created, next_at) VALUES ('sbx-anna', ?, 'comment.reply', ?, "
-              "'sbx-bob', ?, ?)", (sid, mark + "-alt", time.time(), time.time() + 3600))
-    push.enqueue(c, "sbx-anna", "comment.reply", actor="sbx-bob", ref=mark + "-neu", replaces=mark + "-alt")
+              "'sbx-bob', ?, ?)", (sid, 910001, time.time(), time.time() + 3600))
+    push.enqueue(c, "sbx-anna", "comment.reply", actor="sbx-bob", ref=910002, replaces=910001)        # ref ist notification.id (BIGINT)
 with _db() as c:
     fed = c.execute("SELECT last_error, next_try, attempts FROM fed_outbox WHERE id=?", (oid,)).fetchone()
     wd = c.execute("SELECT status, next_try, last_error, changed FROM webhook_delivery WHERE event_id IN (?, ?) ORDER BY id", (eid, eid2)).fetchall()
