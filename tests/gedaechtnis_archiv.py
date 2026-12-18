@@ -813,6 +813,12 @@ def p_filterwechsel():
                                      "WHERE s.uid=? AND x.sitzung='fw-t'", (U,)))
         ok("3986 Zwillinge, die erst nach dem Schwaerzen gleich sind: zwei Paare, erneutes Hochladen unveraendert",
            dt["neu"] == 2 and dt2["unveraendert"] == 2 and len(tt) == 2 and "eins" in tt[0] and "zwei" in tt[1], (dt, dt2, tt))
+        einzeln = {**zw2, "paare": [dict(zw2["paare"][1], bloecke=[{"art": "nutzer", "text": "TOKEN=854612"}, {"art": "text", "text": "zwei, ergaenzt"}])]}
+        dt3 = MA.ablegen(U, einzeln, now=NOW)          # der Client schickt das letzte Paar beim naechsten Lauf allein
+        tt = sorted(r[0] for r in pg("SELECT s.text FROM mem_archiv s JOIN mem_archiv_sitzung x ON x.id=s.sitzung_id "
+                                     "WHERE s.uid=? AND x.sitzung='fw-t'", (U,)))
+        ok("3986 Zwilling einzeln erneut gesendet: aktualisiert nur sich selbst, der andere bleibt",
+           dt3["aktualisiert"] == 1 and dt3["neu"] == 0 and len(tt) == 2 and "eins" in tt[0] and "zwei, ergaenzt" in tt[1], (dt3, tt))
         sid = pg("SELECT id FROM mem_archiv_sitzung WHERE uid=? AND sitzung='fw-1'", (U,))[0][0]
         MA.loeschen(U, {"sitzungen": [sid]}, now=NOW)
         weg = [r[0] for r in pg("SELECT paar_hash FROM mem_archiv_weg WHERE uid=?", (U,))]

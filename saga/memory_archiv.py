@@ -401,6 +401,13 @@ def ablegen(uid, b, tok=None, now=None):
         else:
             weg_ = {r[0] for r in c.execute("SELECT paar_hash FROM mem_archiv_weg WHERE uid=? AND paar_hash = ANY(?)", (uid, hs))}
         for p, ph, texte, n in fertig:
+            # 3986: Zwilling aus einem frueheren Upload? Gehoert der paar_hash in DIESER Sitzung schon einem Paar mit anderer
+            # Nummer (gleicher Zeitpunkt, nach dem Schwaerzen gleicher Anfang), bekommt dieses Paar seinen eigenen Hash -
+            # sonst ueberschriebe ein einzeln erneut gesendeter Zwilling den anderen
+            nrs = [r[0] for r in c.execute("SELECT DISTINCT nr FROM mem_archiv WHERE uid=? AND sitzung_id=? AND paar_hash=? AND teil=0",
+                                           (uid, sitz, ph)).fetchall()]
+            if nrs and p["nr"] not in nrs:
+                ph = hashlib.sha256(f"{ph}#{p['nr']}".encode()).hexdigest()
             if ph in weg_ or zeit_schluessel(kanal, p["zeit"]) in weg_ or any(v <= p["zeit"] <= bi for v, bi in sperren):
                 out["gesperrt_paare"] += 1
                 continue

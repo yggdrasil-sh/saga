@@ -3040,6 +3040,39 @@
     "secret: |",
     "weiter: 1"
    ]
+  },
+  {
+   "name": "3986 Passwort in der Folgezeile: key=wert (keine Geheimnis-Zuweisung fuer haupt)",
+   "text": [
+    "Passwort:\nkey=",
+    "abc12345",
+    "!"
+   ],
+   "weg": [
+    [
+     "abc12345"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "Passwort:"
+   ]
+  },
+  {
+   "name": "3986 MFA-Secret mit Base64-Zeichen",
+   "text": [
+    "MFA-Secret: ",
+    "ABCD+12345/X="
+   ],
+   "weg": [
+    [
+     "12345/X"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "MFA-Secret:"
+   ]
   }
  ],
  "negativ": [
