@@ -3502,6 +3502,29 @@
     "curl -u bob:",
     " https://e.invalid"
    ]
+  },
+  {
+   "name": "3986 TOTP und weiteres Feld in einer Zeile: beide Werte weg, Feldname bleibt (Codex 29)",
+   "text": [
+    "TOTP-Secret: ",
+    "JBSWY3DPFARNK3PX",
+    ", API-Key: \"",
+    "BlauerFarn84",
+    "\""
+   ],
+   "weg": [
+    [
+     "JBSWY3DPFARNK3PX"
+    ],
+    [
+     "BlauerFarn84"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "TOTP-Secret: ",
+    ", API-Key: \""
+   ]
   }
  ],
  "negativ": [
@@ -3874,6 +3897,16 @@
   {
    "name": "3986 git push -u mit scp-Adresse ohne .git bleibt (Codex 27 B2)",
    "text": "git push -u git@example.invalid:team/projekt main",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Bestand v3: TOTP-Marke mit Satz dahinter bleibt (Codex 29)",
+   "text": "TOTP-Secret: [GEHEIM:wert]; bitte prüfe anschließend die DNS-Einstellungen.",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 Bestand v3: TOTP-Marke mit einzelnem Wort dahinter bleibt",
+   "text": "TOTP-Secret: [GEHEIM:wert] bitte merken",
    "unveraendert": true
   }
  ]

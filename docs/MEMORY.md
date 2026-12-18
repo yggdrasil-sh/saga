@@ -1033,8 +1033,9 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   `archiv_loeschen` auf (Folgeticket).
 - **Filter-Update und paar_hash (3986):** `paar_hash` hängt am gefilterten Text, ein Filter-Update kann ihn für dasselbe
   Paar ändern. Darum steht beim Löschen zusätzlich ein vom Filter unabhängiger Zeit-Schlüssel (`z` + SHA-256 aus Kanal und
-  Zeitpunkt) in `mem_archiv_weg` (gleiche Spalte, keine Migration); ein Paar mit diesem Zeitpunkt kommt nicht wieder, `erneut`
-  hebt beides auf. Lädt dieselbe Sitzung ein Paar mit gleicher Nummer und gleichem Zeitpunkt unter neuem `paar_hash` hoch,
+  Zeitpunkt) in `mem_archiv_weg` (gleiche Spalte, keine Migration); ein Paar mit diesem Zeitpunkt kommt nicht wieder. `erneut`
+  hebt den Zeit-Schlüssel und die Sperre unter dem aktuell berechneten `paar_hash` auf; eine Sperre unter dem `paar_hash` eines
+  älteren Filterstands bleibt liegen (wirkungslos, da der neue Hash anders ist; Aufräumen: Folgeticket). Lädt dieselbe Sitzung ein Paar mit gleicher Nummer und gleichem Zeitpunkt unter neuem `paar_hash` hoch,
   werden die vorhandenen Zeilen übernommen (kein Duplikat). Grenze: Löschungen von vor 3986 haben keinen Zeit-Schlüssel; ein
   solches Paar könnte nur über eine fortgesetzte Sitzung und nur dann zurückkommen, wenn seine erste Nutzer-Eingabe unter
   dem neuen Filter anders geschwärzt wird – dann schon nach dem neuen Filter.
