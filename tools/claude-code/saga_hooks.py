@@ -108,7 +108,7 @@ def _benutzer(option, trenner):
     return (option + r"(?![\"']?\d{1,10}" + trenner + r"\d{1,10}[\"']?(?:\s|$))"     # docker -u 1000:1000 (uid:gid)
             r"(?![\"']?[\w.-]{1,100}@[\w.-]{1,200}" + trenner + r"[\w./~-]*\.git(?:\s|$))"   # 3986: git push -u git@host:team/repo.git
             r"(?P<uq>[\"'])?[^\s" + trenner + r"\"']{1,200}" + trenner +      # 3986: Benutzer darf @ enthalten
-            r"(?P<v>(?(uq)(?:(?!(?P=uq))[^\n]){1,400}|(?:" + _ARG_Q + r"|\\\"[^\"\\\n]{1,400}\\\"|(?:[^\s\"'\\]|\\(?![\\\"n])){1,400})))")   # 3986: bis zum passenden Zeichen bzw. JSON-Grenze (\$ bleibt Teil, \"..\" in JSON)
+            r"(?P<v>(?(uq)(?:(?!(?P=uq))[^\n]){1,400}|(?:" + _ARG_Q + r"|\\\"[^\"\\\n]{1,400}\\\"|(?:\\.|[^\s\\\"]|\"(?![,}\]:]|\s|$)){1,400})))")   # 3986: bis zum passenden Zeichen; ohne: wie main bis Leerraum, aber vor dem JSON-Ende ", (\x bleibt Teil)
 
 
 # Befehle, die ein Passwort von der Standardeingabe lesen (fuer echo ... | X und X ... <<< wert)
@@ -134,7 +134,7 @@ KOEPFE = (
     # Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON - danach ; , ' Ende); nie eine Marke mit Leerraum danach
     ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\\n|\\\\\\n|\\\\(?!\\\")|\\(?![\\\"n])|(?<==)\\?\"[^\"\s;,\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|'|\s*[,}\]]))+)", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
-    ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
+    ("wert", _re.compile(_benutzer(r"(?:(?<!\bpush)\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),   # 3986: git push -u ist kein Benutzer
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
     ("url", _re.compile(r"([?&](?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|client_secret|password|"
                         r"passwd|pwd|sig|signature|auth)=)([^&\s\"'#]+)", _I)),
@@ -258,10 +258,10 @@ FAMILIE = _re.compile(r"(?P<k>" + _START + r"(?:export\s+|\$env:)?" + _FAM_NAME 
 # 3986: Kommentar hinter |, Leerzeilen im Block (auch vor der ersten Inhaltszeile); die erste Inhaltszeile muss tiefer stehen als
 # der Schluessel (als Listeneintrag "- key: |" zaehlt seine Spalte), alle weiteren (auch nach Leerzeilen) mindestens so tief wie
 # sie (YAML-Blockeinzug) - sonst nahm der Block Geschwister-Schluessel wie name:/port: mit. Mit Einzugsziffer (|2) wie main:
-# jede tiefer stehende Zeile gehoert dazu (der Einzug der ersten Zeile sagt dann nichts)
+# jede tiefer als der Schluessel stehende Zeile gehoert dazu (der Einzug der ersten Zeile sagt dann nichts)
 YAML_BLOCK = _re.compile(r"(^(?P<ind>[ \t]{0,40})(?P<li>-(?P<lisp>[ \t]+))?" + NAME
                          + r"[ \t]*:[ \t]*[|>](?:(?=[+-]?\d)(?P<dig>)|)[+-]?\d?[+-]?[ \t]*(?:#[^\n]*)?\n)"
-                         r"(?P<wert>(?(dig)(?:(?P=ind)[ \t]+\S[^\n]*(?:\n|$))+|"
+                         r"(?P<wert>(?(dig)(?:(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S[^\n]*(?:\n|$))+|"
                          r"(?:[ \t]*\n)*(?=(?P=ind)(?(li)[ \t](?P=lisp))[ \t]+\S)(?P<cind>[ \t]+)\S[^\n]*(?:\n|$)"
                          r"(?:(?P=cind)[^\n]*\S[^\n]*(?:\n|$)|(?:[ \t]*\n)+(?=(?P=cind)[ \t]*\S))*))",
                          _I | _re.M)

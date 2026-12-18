@@ -3735,6 +3735,63 @@
     "{\"command\": \"curl -u bob:",
     " https://e.invalid\"}"
    ]
+  },
+  {
+   "name": "3986 curl -u mit maskiertem $ JSON-serialisiert (Codex 27)",
+   "text": [
+    "{\"command\": \"curl -u bob:\\\\$",
+    "Winter37Farn",
+    " https://e.invalid\"}"
+   ],
+   "weg": [
+    [
+     "Winter37Farn"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    " https://e.invalid\"}"
+   ]
+  },
+  {
+   "name": "3986 curl -u mit maskiertem Anfuehrungszeichen im Passwort (Codex 27)",
+   "text": [
+    "curl -u bob:",
+    "Mai",
+    "\\\"",
+    "Winter37Farn",
+    " https://e.invalid"
+   ],
+   "weg": [
+    [
+     "Winter37Farn"
+    ],
+    [
+     "Mai"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "curl -u bob:",
+    " https://e.invalid"
+   ]
+  },
+  {
+   "name": "3986 YAML-Listeneintrag mit Einzugsziffer: Geschwister bleiben (Codex 27)",
+   "text": [
+    "- secret: |2-\n    ",
+    "Farn8Kiesel",
+    "\n  name: dienst\n  port: 8080\n"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "wert",
+   "bleibt": [
+    "  name: dienst\n  port: 8080\n"
+   ]
   }
  ],
  "negativ": [
@@ -4122,6 +4179,11 @@
   {
    "name": "3986 YAML-Listeneintrag: Geschwister nach Leerzeile bleiben (Codex 24), Bestand v3",
    "text": "- secret: |\n    [GEHEIM:wert]\n\n  name: dienst\n  port: 8080\n- name: naechster\n",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 git push -u mit scp-Adresse ohne .git bleibt (Codex 27 B2)",
+   "text": "git push -u git@example.invalid:team/projekt main",
    "unveraendert": true
   }
  ]
