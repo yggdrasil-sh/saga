@@ -3479,6 +3479,40 @@
     "{\"m\": \"TOTP-Secret: ",
     "\", \"s\": 1}"
    ]
+  },
+  {
+   "name": "3986 Cookie ueber Shell-Zeilenfortsetzung, JSON-serialisiert (Codex 23)",
+   "text": [
+    "{\"command\": \"curl -H \\\"Cookie: lang=de; \\\\\\nsid=",
+    "Farn8Kiesel",
+    "\\\" https://example.invalid/\"}"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "\\\" https://example.invalid/\"}"
+   ]
+  },
+  {
+   "name": "3986 Cookie ueber Shell-Zeilenfortsetzung, roh (Codex 23)",
+   "text": [
+    "curl -H \"Cookie: lang=de; \\\nsid=",
+    "Farn8Kiesel",
+    "\" https://example.invalid/"
+   ],
+   "weg": [
+    [
+     "Farn8Kiesel"
+    ]
+   ],
+   "art": "header",
+   "bleibt": [
+    "\" https://example.invalid/"
+   ]
   }
  ],
  "negativ": [
@@ -3846,6 +3880,16 @@
   {
    "name": "3986 requires_authorization ist kein Schluessel (Codex 21 B1)",
    "text": "{\"requires_authorization\":\"admin\"}",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 git push -u mit scp-Adresse bleibt (Codex 23 B1)",
+   "text": "git push -u git@example.invalid:team/repo.git main",
+   "unveraendert": true
+  },
+  {
+   "name": "3986 requires-authorization ist kein Schluessel (Codex 23 B2)",
+   "text": "{\"requires-authorization\":\"admin\"}",
    "unveraendert": true
   }
  ]

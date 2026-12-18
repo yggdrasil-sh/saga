@@ -61,6 +61,7 @@ _ARG_EQ = r"(?:" + _ARG_Q + r"|[^\s\"']\S*)"
 # dessen Gegenstueck (bedingte Gruppe uq)
 def _benutzer(option, trenner):
     return (option + r"(?![\"']?\d{1,10}" + trenner + r"\d{1,10}[\"']?(?:\s|$))"     # docker -u 1000:1000 (uid:gid)
+            r"(?![\"']?[\w.-]{1,100}@[\w.-]{1,200}" + trenner + r"[\w.~-]*/)"   # 3986: git push -u git@host:team/repo.git
             r"(?P<uq>[\"'])?[^\s" + trenner + r"\"']{1,200}" + trenner +      # 3986: Benutzer darf @ enthalten
             r"(?P<v>(?(uq)[^\"'\n]{1,400}|" + _ARG_EQ + r"))")
 
@@ -84,9 +85,9 @@ KOEPFE = (
                            r"([^\s\"',;]+)", _I)),
     ("header", _re.compile(r"(\bbearer\s+)([A-Za-z0-9._~+/=-]{12,})", _I)),
     # 3986: wie main (Wert endet an Anfuehrungszeichen, Hochkomma, Zeilenende), zusaetzlich an \\\", \" und \n (maskierte
-    # Shell-/JSON-Grenzen; \t, \u0026, "\ " bleiben Teil des Werts); dazu ein direkt nach "=" stehender, geschlossener Wert in
+    # Shell-/JSON-Grenzen; \t, \u0026, "\ " und die Zeilenfortsetzung \<Umbruch> bzw. \\\n bleiben Teil des Werts); dazu ein direkt nach "=" stehender, geschlossener Wert in
     # Anfuehrungszeichen (sid="w"; Path=/, auch \"w\" in JSON - danach ; , Ende); nie eine Marke mit Leerraum danach
-    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\\\(?!\\\")|\\(?![\\\"n])|(?<==)\\?\"[^\"\n\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|\s*[,}\]]))+)", _I | _re.M)),
+    ("header", _re.compile(r"((?:set-)?cookie\s*:\s*(?!\s))((?!\[GEHEIM:[a-z]+\](?:\s|$))(?:[^\n\"'\\]|\\\n|\\\\\\n|\\\\(?!\\\")|\\(?![\\\"n])|(?<==)\\?\"[^\"\n\\]{0,200}\\?\"(?=\s*;|\s*$|\\?\"|\s*[,}\]]))+)", _I | _re.M)),
     ("header", _re.compile(r"(x-(?:api|auth|access)-(?:key|token)\s*[:=]\s*[\"']?)([^\s\"']+)", _I)),
     ("wert", _re.compile(_benutzer(r"(?:\s-u[ \t]*|--user(?:=|[ \t]+))", ":"))),
     ("url", _re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\"'<>\[]{0,200}:)([^\s@/\"'<>]{1,400})(?=@)", _I)),
@@ -165,9 +166,9 @@ _KEIN_WERT = {"falsch", "richtig", "korrekt", "abgelaufen", "leer", "ungueltig",
               "neu", "new", "alt", "old", "geheim", "secret", "sicher", "secure", "schwach", "weak", "stark", "strong", "hier",
               "here", "unten", "oben", "below", "above", "bekannt", "known", "unbekannt", "unknown"}
 # Name einer Zuweisung, deren Wert geschwaerzt wird (author/authority/Unauthorized/authorization_endpoint sind keine
-# Geheimnisse, preauthorization/requires_authorization/authorization.url auch nicht; 3986: genau "authorization" schon)
+# Geheimnisse, preauthorization/requires_authorization/requires-authorization/authorization.url auch nicht; 3986: genau "authorization" schon)
 _NAME_KW = (r"(?:passw(?:or)?d|passwort|kennwort|passphrase|sshpass|(?<![a-z])pass(?![a-z])|(?<![a-z])pw(?![a-z])|psk|pwd|secret|geheim|"
-            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|(?<![\w.])authorization(?![\w.-])|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
+            r"token|api[_-]?key|apikey|private[_-]?key|credential|auth(?!or)|(?<![\w.-])authorization(?![\w.-])|cookie|session[_-]?(?:id|key|secret)|salt|dsn|"
             r"conn(?:ection)?[_-]?str(?:ing)?)")
 # Ganzer Bezeichner (Wortanfang, hoechstens 80 Zeichen), der ein Stichwort enthaelt. Der Bezeichner wird ueber
 # (?=(?P<nm>...))(?P=nm) am Stueck genommen (wie eine atomare Gruppe): scheitert der Rest, wird nicht zurueckverfolgt
