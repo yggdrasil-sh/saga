@@ -416,8 +416,11 @@ class Strom:
         """4151: eigene Stimme - erster Abschnitt sofort, alles Weitere gesammelt und nach ende() als ein Abschnitt (bzw.
         so wenige Teile bis stimme_server.TEXT_MAX wie noetig). Kommt ende() nicht in der Frist, endet der Strom (wie oben)."""
         text = await self._naechster(ende)
-        if not text or not await self._server_oder_ersatz(text, ende):
+        if not text:
             return
+        for teil in stimme_server.teilen(text, stimme_server.TEXT_MAX):     # ein ueberlanger erster "Satz" ohne Satzzeichen
+            if not await self._server_oder_ersatz(teil, ende):
+                return
         rest, n = [], 0
         while True:
             text = await self._naechster(ende)
