@@ -25,10 +25,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   serverweit unter KI-Assistent › „Eigene Stimme (Server im LAN)“ ein (mit Verbindungstest); die Auswahl trifft jede Person je
   Gerät. Nur private Adressen, beim Speichern aufgelöst und festgehalten, verbunden wird nur mit genau diesen (netguard, keine
   Weiterleitungen, Einstellung je Aufruf genau einmal gelesen). Echo-Dots: eigene Stimme → Piper → Fehlerton, erster Satz
-  sofort, der Rest als ein Abschnitt. Raumdisplays: `/zustand` meldet den Server für die ausgerollte App als
-  `anbieter: "elevenlabs"` mit `raten: [24000]` und `quelle: "server"`; die App holt Ton von Saga aber nur in der Rate ihrer
-  lokalen Stimme (Piper, 22,05 kHz) und bleibt deshalb vorerst bei der lokalen Stimme (offen). Keine Migration (Einstellung
-  `stimme_server`).
+  sofort, der Rest als ein Abschnitt. Raumdisplays ohne App-Update: `/zustand` meldet den Server für die ausgerollte App als
+  `anbieter: "elevenlabs"` mit `raten: [22050, 24000]` und `quelle: "server"`; weil die App Ton nur in der Rate ihrer
+  lokalen Stimme (Piper, 22,05 kHz) holt, rechnet Saga den 24-kHz-Strom beim Durchreichen gestreamt um (Tiefpass gegen
+  Aliasing, lineare Interpolation 160:147, Länge auf den Abtastwert genau). Das Display holt je Satz einzeln. Keine
+  Migration (Einstellung `stimme_server`).
 - **Gedächtnis: Messabrufe ohne Zählung (3984).** `POST /api/v1/memory/recall` nimmt `"zaehlen": false` – für Messläufe und
   Monitoring: gleiche Antwort, aber kein Ring für `recall_used`, keine Dauerbrenner-Zähler, keine Schatten-Spur, kein
   Graph-Puls. Bisher zählte jeder REST-Abruf; ein Messtimer mit drei festen Fragen alle 30 Minuten machte so rund drei

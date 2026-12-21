@@ -30,7 +30,16 @@ netguard (die Sicherheitsgrenze dieser Funktion):
 Grenzen: hoechstens PARALLEL_MAX Aufrufe gleichzeitig serverweit (einer laeuft, einer wartet beim Dienst), dazu die Plaetze
 je Display in raum_stimme. TEXT_MAX Zeichen je Anfrage (Grenze des Dienstes). Fristen: Verbindung VERBINDEN_S, erstes Byte
 ERSTES_S (der Dienst laesst eine zweite Anfrage warten), gesamt GESAMT_S. Logzeilen nur mit Zahlen und Codes (raum_stimme._log
-mit quelle=server), nie Text oder Adresse."""
+mit quelle=server), nie Text oder Adresse.
+
+Umrechnung fuer Raumdisplays (Umrechner): Der ausgerollte Display-Client holt Ton von Saga nur in der Rate seiner lokalen
+Stimme (Piper, 22050 Hz). Fuer rate 22050 rechnet Saga den 24-kHz-Strom des Dienstes beim Durchreichen um, gestreamt:
+Stueck fuer Stueck, Zustand (ungerades Byte, Filter-Gedaechtnis, Phase) ueber Stueckgrenzen, nie der ganze Ton im Speicher.
+Verfahren: FIR-Tiefpass (UM_TAPS Taps, Blackman-gefensterter sinc, Grenze UM_FC; bis 9 kHz flach, 11-12 kHz -24 bis -74 dB)
+gegen Aliasing - die neue Nyquist-Grenze 11025 Hz liegt unter der alten 12000 Hz -, mittig ausgerichtet (Gruppenlaufzeit
+wird verworfen, am Ende mit Nullen nachgeschoben), danach lineare Interpolation mit festem ganzzahligem Phasenzaehler
+(Ausgabe k liegt bei Eingang k*160/147). N Eingangswerte ergeben genau ceil(N*147/160) Ausgangswerte, unabhaengig von der
+Stueckelung (48000 Bytes -> 22050 Werte); das Ergebnis ist Byte fuer Byte gleich, egal wie der Strom zerteilt ankommt."""
 import ipaddress
 import os
 import re
@@ -41,6 +50,7 @@ from collections import deque
 from urllib.parse import urlsplit
 
 import httpx
+import numpy as np
 
 import auth
 from saga import netguard
@@ -56,6 +66,9 @@ URL_MAX = 300
 ERSTES_S, GESAMT_S, VERBINDEN_S = 8.0, 120.0, 3.0
 PARALLEL_MAX = 2                             # serverweit: einer laeuft, einer wartet beim Dienst
 TEST_TEXT, TEST_PRO_MIN = "Hallo.", 6
+DISPLAY_RATE = 22050                         # Rate der lokalen Display-Stimme (Piper): Umrechner
+UM_AUF, UM_AB = 147, 160                     # 22050 / 24000 = 147 / 160
+UM_TAPS, UM_FC = 47, 10300.0                 # Tiefpass vor der Umrechnung (ungerade Tap-Zahl: ganzzahlige Laufzeit)
 _LAN = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
 _LOOP = tuple(ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128"))
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -381,3 +394,78 @@ def teilen(text, n):
     if cur:
         out.append(cur)
     return [x for x in out if x]
+
+
+def _fir():
+    k = np.arange(UM_TAPS) - (UM_TAPS - 1) / 2
+    h = np.sinc(2 * UM_FC / RATE * k) * np.blackman(UM_TAPS)
+    return h / h.sum()
+
+
+_FIR = _fir()
+
+
+class Umrechner:
+    """PCM S16LE mono 24000 -> 22050 Hz, gestreamt (siehe Kopf). dazu(stueck) -> bytes (auch b""), schluss() -> Rest."""
+
+    def __init__(self):
+        self.ueber = b""                                # ungerades Byte aus dem vorigen Stueck
+        self.gedaechtnis = np.zeros(UM_TAPS - 1)        # letzte Eingangswerte fuer den Filter (anfangs Stille)
+        self.verwerfen = (UM_TAPS - 1) // 2             # Gruppenlaufzeit: so viele gefilterte Werte am Anfang weglassen
+        self.y = np.zeros(0)                            # gefilterte Werte ab Index self.basis (nur der noch noetige Rest)
+        self.basis = 0
+        self.ny = 0                                     # gefilterte Werte insgesamt (mittig ausgerichtet)
+        self.n_ein = 0                                  # Eingangswerte insgesamt
+        self.k = 0                                      # naechster Ausgangswert
+        self.fertig = False
+
+    def _filtern(self, x):
+        buf = np.concatenate((self.gedaechtnis, x))
+        z = np.convolve(buf, _FIR, mode="valid")        # len(x) Werte, kausal
+        self.gedaechtnis = buf[len(buf) - (UM_TAPS - 1):]
+        if self.verwerfen:
+            weg = min(self.verwerfen, len(z))
+            z = z[weg:]
+            self.verwerfen -= weg
+        if len(z):
+            self.y = np.concatenate((self.y, z))
+            self.ny += len(z)
+
+    def _ausgeben(self, kend):
+        if kend <= self.k:
+            return b""
+        p = np.arange(self.k, kend, dtype=np.int64) * UM_AB
+        i = p // UM_AUF
+        fr = (p % UM_AUF) / UM_AUF
+        j = np.minimum(i + 1, self.ny - 1)
+        a, b = self.y[i - self.basis], self.y[j - self.basis]
+        out = a + (b - a) * fr
+        self.k = kend
+        neu = (kend * UM_AB) // UM_AUF                  # erster Eingangswert, den der naechste Ausgangswert braucht
+        if neu > self.basis:
+            self.y = self.y[neu - self.basis:]
+            self.basis = neu
+        return np.clip(np.rint(out), -32768, 32767).astype("<i2").tobytes()
+
+    def dazu(self, stueck):
+        if self.fertig or not stueck:
+            return b""
+        daten = self.ueber + bytes(stueck)
+        n = len(daten) // 2
+        self.ueber = daten[n * 2:]
+        if n == 0:
+            return b""
+        self.n_ein += n
+        self._filtern(np.frombuffer(daten[:n * 2], dtype="<i2").astype(np.float64))
+        if self.ny < 2:
+            return b""
+        return self._ausgeben(-(-(self.ny - 1) * UM_AUF // UM_AB))   # alle k mit k*160 < (ny-1)*147: Nachbarwert da
+
+    def schluss(self):
+        if self.fertig:
+            return b""
+        self.fertig = True
+        if self.n_ein == 0:
+            return b""
+        self._filtern(np.zeros((UM_TAPS - 1) // 2))     # Laufzeit nachschieben (Stille): danach ny == n_ein
+        return self._ausgeben(-(-self.n_ein * UM_AUF // UM_AB))     # alle k mit k*160 < N*147

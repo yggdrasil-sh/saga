@@ -1983,8 +1983,10 @@ die Texte verlassen das Heimnetz dann nicht. Die Adresse trägt der Admin einmal
 beim Speichern löst Saga den Namen auf, merkt sich die Adressen und verbindet sich später nur mit genau diesen – ohne Weiterleitungen.
 **Verbindung testen** schickt einen kurzen Satz und zeigt, nach wie vielen Millisekunden der erste Ton kam (ohne zu speichern).
 Danach wählt jede Person in der Karte **Stimme** je Gerät **Eigene Stimme (Server)**: Echo-Dots wahlweise ElevenLabs (Standard) oder
-die eigene Stimme; Displays wie bei ElevenLabs mit Rückfall auf die lokale Stimme, ohne Zeichenkontingent (die heutige Display-App
-holt fremden Ton nur in der Rate ihrer lokalen Stimme, 22,05 kHz, und spricht deshalb vorerst weiter lokal). Beim Echo spricht bei einem
+die eigene Stimme; Displays wie bei ElevenLabs mit Rückfall auf die lokale Stimme, ohne Zeichenkontingent (Saga rechnet den Ton
+dafür auf die 22,05 kHz der Display-Stimme um). Das Display holt jeden Satz einzeln; springt die eigene Stimme bei einem Satz
+nicht an (z. B. zu langsam), spricht dieser eine Satz lokal und der nächste wieder mit der eigenen Stimme – ein Wechsel der
+Stimme mitten in einer Antwort ist dort also möglich. Beim Echo spricht bei einem
 Ausfall Piper (falls eingeschaltet), sonst kommt der Fehlerton. Ein Echo schickt den ersten Satz sofort und den Rest der Antwort in
 einem Stück, weil der Dienst nur eine Anfrage gleichzeitig erzeugt. Fehlt die Adresse, steht an der Auswahl ein Hinweis.
 

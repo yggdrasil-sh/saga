@@ -10,9 +10,13 @@ Prueft:
 - Admin (Port ADMIN, Formular mit CSRF): Nicht-Admin und ohne CSRF aendern nichts; oeffentliche Adresse, Metadaten-Adresse,
   Adresse mit Zugangsdaten abgelehnt; private Adresse gespeichert und festgehalten; Verbindungstest (erster Ton in ms, Fehler
   mit Status) ohne Speichern; 6 Tests je Minute; Seite zeigt die Karte.
-- Je Display: PUT/GET "server" (bereit), Konto-GET mit server.bereit, /zustand: anbieter elevenlabs, raten [24000],
+- Je Display: PUT/GET "server" (bereit), Konto-GET mit server.bereit, /zustand: anbieter elevenlabs, raten [22050, 24000],
   quelle server (Kompatibilitaet mit dem ausgerollten Client); ohne Adresse lokal.
-- POST /api/raum/v1/stimme bei "server": PCM unveraendert durch, Pfad /tts-strom und {"text"} an der Attrappe, kein
+- Umrechner 24000 -> 22050 (im Prozess): Sinus 440 Hz in zufaelligen Stueckgroessen (1, 3, 4097 ...) -> Laenge genau
+  ceil(N*147/160), Frequenz (FFT-Spitze, Nulldurchgaenge), Amplitude, Ergebnis unabhaengig von der Stueckelung, Aliasing
+  (11,5 kHz) gedaempft, kurze und ungerade Eingaben. Ueber den Endpunkt: rate 22050 -> audio/L16 22050, umgerechnet wie im
+  Prozess; rate 24000 -> unveraendert.
+- POST /api/raum/v1/stimme bei "server" (rate 24000): PCM unveraendert durch, Pfad /tts-strom und {"text"} an der Attrappe, kein
   Schluessel, kein Zaehler; andere Rate -> 400 anfrage ohne Aufruf; 500 / Weiterleitung (B bekommt nichts) / leer / falsche
   X-Sample-Rate -> 502 anbieter; zu langsam -> 504 zeit; Abbruch durch das Display beendet den Aufruf; serverweit 2
   gleichzeitig (drei Displays -> 429 zu_viele); keine Adresse -> 409 aus.
@@ -37,6 +41,7 @@ import ki as K  # noqa: E402
 
 import auth  # noqa: E402
 import httpx  # noqa: E402
+import numpy as np  # noqa: E402
 from db import connect  # noqa: E402
 from saga import netguard, raum, raum_stimme, stimme_server as SS  # noqa: E402
 
@@ -46,6 +51,8 @@ PORT = int(os.environ.get("HK_FAKESTIMME_PORT", "18294"))
 PORT_B = PORT - 1
 URL_A, URL_B = f"http://127.0.0.1:{PORT}", f"http://127.0.0.1:{PORT_B}"
 PCM = bytes((i * 11) % 256 for i in range(9600))
+SINUS = (10000 * np.sin(2 * np.pi * 440 * np.arange(24000) / 24000)).astype("<i2").tobytes()   # 1 s 440 Hz bei 24 kHz
+SINUS_STUECKE = (1, 3, 4097, 777, 2, 12001)           # krumme Stuecke der Attrappe, Rest am Ende
 STIMME = "/api/raum/v1/stimme"
 MARK = "svm" + os.urandom(3).hex() + "x"           # Text-Kanarie fuers Log
 res = K.res
@@ -99,6 +106,14 @@ class H(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(b"\x00" * 2000)
                     self.wfile.flush()
                     time.sleep(0.1)
+                return
+            if "#SINUS" in text:
+                i = 0
+                for g in SINUS_STUECKE + (len(SINUS),):
+                    self.wfile.write(SINUS[i:i + g])
+                    self.wfile.flush()
+                    i += g
+                    time.sleep(0.01)
                 return
             pause = 1.0 if "#GLEICH" in text else 0.03
             for i in range(0, len(PCM), 3200):
@@ -337,8 +352,8 @@ def part_einstellung(did, tok):
     ok(f"Konto-GET: server.bereit und elevenlabs unveraendert ({k.get('server')})", k.get("server") == {"bereit": True}
        and k["elevenlabs"]["has_key"] is False, k)
     st = zustand(tok)
-    ok(f"/zustand: anbieter elevenlabs (Kompatibilitaet), raten [24000], quelle server ({st})",
-       st == {"anbieter": "elevenlabs", "raten": [24000], "quelle": "server"}, st)
+    ok(f"/zustand: anbieter elevenlabs (Kompatibilitaet), raten [22050, 24000], quelle server ({st})",
+       st == {"anbieter": "elevenlabs", "raten": [22050, 24000], "quelle": "server"}, st)
 
 
 def part_strom(tok):
@@ -352,13 +367,85 @@ def part_strom(tok):
        and c["path"] == "/tts-strom" and c["body"] == {"text": text} and "xi-api-key" not in c["hdr"] and "authorization" not in c["hdr"], c)
     z = K.req("GET", "/api/settings/raum/stimme", K.ck(A))[1]["elevenlabs"]["zaehler"]
     ok(f"kein Zeichenzaehler ({z})", z["tag"] == 0 and z["monat"] == 0, z)
-    for rate in (16000, 22050, 44100, "24000"):
+    for rate in (16000, 44100, 22051, "22050", "24000"):
         st, d, _ = stimme(tok, "Kurz.", rate)
         ok(f"Rate {rate!r} bei server -> 400 anfrage ({st})", st == 400 and d == {"fehler": "anfrage"}, d)
     st, d, _ = stimme(tok, "a" * 601)
     ok(f"Text zu lang -> 400 ({st})", st == 400, d)
     ok("nichts davon an die Attrappe", n_a() == n0 + 1, n_a() - n0)
 
+
+
+def _umrechnen(daten, stuecke):
+    u, out, i = SS.Umrechner(), b"", 0
+    for g in stuecke:
+        out += u.dazu(daten[i:i + g])
+        i += g
+    return out + u.dazu(daten[i:]) + u.schluss()
+
+
+def _spitze_hz(pcm, rate):
+    y = np.frombuffer(pcm, "<i2").astype(float)
+    return float(np.argmax(np.abs(np.fft.rfft(y)))) * rate / len(y)
+
+
+def part_umrechnen():
+    """Umrechner 24000 -> 22050 im Prozess (stimme_server.Umrechner)."""
+    import random
+    rnd = random.Random(4151)
+    ganz = _umrechnen(SINUS, ())
+    y = np.frombuffer(ganz, "<i2")
+    ok(f"Umrechner: 1 s (48000 Bytes) -> 22050 Werte ({len(y)})", len(y) == 22050, len(y))
+    ok(f"Umrechner: FFT-Spitze 440 Hz ({_spitze_hz(ganz, 22050)})", abs(_spitze_hz(ganz, 22050) - 440) <= 1)
+    nd = int(np.sum(np.diff(np.signbit(y[100:-100]).astype(np.int8)) != 0))
+    ok(f"Umrechner: Nulldurchgaenge passend zu 440 Hz ({nd})", abs(nd - 880 * (len(y) - 200) / 22050) <= 3, nd)
+    amp = int(np.abs(y[1000:-1000]).max())
+    ok(f"Umrechner: Amplitude erhalten ({amp})", 9800 <= amp <= 10100, amp)
+    ok("Umrechner: Anfang ohne Versatz (erster Wert ~0, wie der Eingang)", abs(int(y[0])) <= 50, int(y[0]))
+    for runde in range(5):
+        st = [1, 3, 4097] + [rnd.randint(1, 6000) for _ in range(40)]
+        rnd.shuffle(st)
+        out = _umrechnen(SINUS, st)
+        ok(f"Umrechner: zufaellige Stuecke (Runde {runde + 1}) -> Byte fuer Byte gleich ({len(out) // 2} Werte)", out == ganz,
+           (len(out), len(ganz)))
+    out = _umrechnen(SINUS, [1] * 999 + [3] * 333)
+    ok("Umrechner: viele 1- und 3-Byte-Stuecke -> gleich", out == ganz)
+    for n_b in (0, 1, 2, 3, 45, 47, 48, 320, 24691, 48001):
+        d = bytes(rnd.randrange(256) for _ in range(n_b))
+        n = n_b // 2
+        soll = -(-n * 147 // 160)
+        o1, o2 = _umrechnen(d, ()), _umrechnen(d, [1] * min(n_b, 400) + [7] * 50)
+        ok(f"Umrechner: {n_b} Bytes -> {soll} Werte, Stueckelung egal ({len(o1) // 2}, {len(o2) // 2})",
+           len(o1) == 2 * soll and o1 == o2, (len(o1), len(o2)))
+    hoch = (10000 * np.sin(2 * np.pi * 11500 * np.arange(24000) / 24000)).astype("<i2").tobytes()
+    yh = np.frombuffer(_umrechnen(hoch, ()), "<i2").astype(float)
+    verh = float(np.sqrt((yh[1000:-1000] ** 2).mean()) / (10000 / np.sqrt(2)))
+    ok(f"Umrechner: 11,5 kHz (wuerde auf 10,55 kHz falten) stark gedaempft ({verh:.4f})", verh < 0.02, verh)
+    voll = (np.where(np.arange(24000) % 40 < 20, 32767, -32768)).astype("<i2").tobytes()
+    yv = np.frombuffer(_umrechnen(voll, ()), "<i2")
+    ok(f"Umrechner: Vollaussteuerung ohne Ueberlauf (Rechteck, {int(yv.min())}..{int(yv.max())})",
+       len(yv) == 22050 and int(yv.max()) <= 32767 and int(yv.min()) >= -32768 and int(yv.max()) > 30000)
+    u = SS.Umrechner()
+    ok("Umrechner: nach schluss() nichts mehr", u.dazu(SINUS[:4800]) and u.schluss() is not None and u.dazu(SINUS) == b""
+       and u.schluss() == b"")
+
+
+def part_umrechnen_endpunkt(tok):
+    n0 = n_a()
+    st, data, hd = stimme(tok, "Ein Ton #SINUS.", 22050)
+    ok(f"rate 22050: 200, audio/L16 22050 ({st}, {hd.get('content-type')})",
+       st == 200 and hd.get("content-type") == "audio/L16; rate=22050; channels=1", hd)
+    ok(f"rate 22050: 1 s Eingang -> 44100 Bytes ({len(data) if isinstance(data, bytes) else data})",
+       isinstance(data, bytes) and len(data) == 44100)
+    ok("rate 22050: gleich der Umrechnung im Prozess (Stueckelung der Attrappe egal)",
+       isinstance(data, bytes) and data == _umrechnen(SINUS, ()))
+    ok(f"rate 22050: FFT-Spitze 440 Hz ({_spitze_hz(data, 22050) if isinstance(data, bytes) and data else '-'})",
+       isinstance(data, bytes) and len(data) > 0 and abs(_spitze_hz(data, 22050) - 440) <= 1)
+    st, data, hd = stimme(tok, "Ein Ton #SINUS.", 24000)
+    ok(f"rate 24000: unveraendert durchgereicht ({st}, {len(data) if isinstance(data, bytes) else data})",
+       st == 200 and data == SINUS and hd.get("content-type") == "audio/L16; rate=24000; channels=1", hd)
+    ok("je Rate genau ein Aufruf an die Attrappe, Text unveraendert", n_a() == n0 + 2
+       and calls[-1]["body"] == {"text": "Ein Ton #SINUS."}, n_a() - n0)
 
 def part_fehler(tok):
     for marke, code, fehler in (("#E500", 502, "anbieter"), ("#LEER", 502, "anbieter"), ("#RATE", 502, "anbieter")):
@@ -533,11 +620,13 @@ def main():
         (did, tok), (did2, tok2), (did3, tok3) = devs
         K.test_flush()
         part_regeln()
+        part_umrechnen()
         part_admin(K.Admin(ADM), K.Admin(A))
         part_einstellung(did, tok)
         for d_ in (did2, did3):
             dsp("PUT", d_, {"stimme": "server"})
         part_strom(tok)
+        part_umrechnen_endpunkt(tok)
         part_fehler(tok)
         part_abbruch(tok)
         part_parallel([tok, tok2, tok3])

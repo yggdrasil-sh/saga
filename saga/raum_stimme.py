@@ -39,10 +39,12 @@ Stimme (Server im LAN)", serverweit; Einstellung, netguard und Aufruf in saga/st
 (einstellungen["stimme"] = "server"); Echo-Dots: "elevenlabs" (Standard) oder "server", "lokal" -> 409 raum_echo_stimme.
   KOMPATIBILITAET mit dem ausgerollten Display-Client (saga-raum kennt nur anbieter "elevenlabs" = "Ton bei Saga holen"
   und "lokal"): Steht ein Display auf "server" und ist die Adresse eingetragen, meldet /zustand
-  {"anbieter": "elevenlabs", "raten": [24000], "quelle": "server"} - das Feld anbieter heisst aus Kompatibilitaetsgruenden
-  so und bedeutet hier "Ton von Saga holen"; quelle nennt den wirklichen Anbieter. Ohne Adresse: anbieter "lokal".
-  Der Display-Rechner holt die Cloud-Stimme nur in der Rate seiner lokalen Stimme (rechner.py: st.rate in raten).
-  POST /api/raum/v1/stimme verzweigt nach der Einstellung des Displays: bei "server" nur rate 24000 (sonst 400 anfrage),
+  {"anbieter": "elevenlabs", "raten": [22050, 24000], "quelle": "server"} - das Feld anbieter heisst aus
+  Kompatibilitaetsgruenden so und bedeutet hier "Ton von Saga holen"; quelle nennt den wirklichen Anbieter. Ohne Adresse:
+  anbieter "lokal". Der Display-Rechner holt Ton von Saga nur in der Rate seiner lokalen Stimme (rechner.py: st.rate in
+  raten; Piper 22050 Hz) - deshalb rechnet Saga bei rate 22050 den 24-kHz-Strom beim Durchreichen gestreamt um
+  (stimme_server.Umrechner); bei 24000 reines Durchreichen. Das Display holt je Satz einzeln.
+  POST /api/raum/v1/stimme verzweigt nach der Einstellung des Displays: bei "server" rate 22050 oder 24000 (sonst 400 anfrage),
   Text wie oben 1-600 Zeichen; 409 aus (keine Adresse), 429 zu_viele (2 je Display, dazu serverweit
   stimme_server.PARALLEL_MAX), 502 anbieter (Status != 200, Weiterleitung, Verbindung, netguard), 504 zeit. Kein
   Zeichenkontingent, kein Zaehler, kein "letzter Fehler" beim Konto. Fristen und Groesse: stimme_server.ERSTES_S /
@@ -315,7 +317,7 @@ def _zustand(dev):
         return {}
     a = anbieter(dev.get("einstellungen"))
     if a == "server" and stimme_server.bereit():
-        return {"stimme": {"anbieter": "elevenlabs", "raten": [stimme_server.RATE], "quelle": "server"}}
+        return {"stimme": {"anbieter": "elevenlabs", "raten": [stimme_server.DISPLAY_RATE, stimme_server.RATE], "quelle": "server"}}
     ok = a == "elevenlabs" and bereit(dev["uid"])
     return {"stimme": {"anbieter": "elevenlabs" if ok else "lokal", "raten": list(RATEN)}}
 
@@ -606,7 +608,7 @@ async def _api_stimme_server(request, did):
     text = b.get("text") if b else None
     rate = b.get("rate") if b else None
     if (not isinstance(text, str) or not 1 <= len(text) <= TEXT_MAX or not text.strip()
-            or not isinstance(rate, int) or isinstance(rate, bool) or rate != stimme_server.RATE):
+            or not isinstance(rate, int) or isinstance(rate, bool) or rate not in (stimme_server.DISPLAY_RATE, stimme_server.RATE)):
         return _fehler(400, "anfrage")
     if not _belegen(did):
         return _fehler(429, "zu_viele", **{"Retry-After": "2"})
@@ -618,11 +620,14 @@ async def _api_stimme_server(request, did):
         _log(did, len(text), ms, ms, ex.status, ex, quelle="server")
         return _fehler(ex.status, ex.code, **({"Retry-After": "2"} if ex.code == "zu_viele" else {}))
     erst_ms = round((time.monotonic() - t0) * 1000)
-    return _durchreichen(request, did, len(text), rate, offen, it, erst, t0, erst_ms, t0 + stimme_server.GESAMT_S, quelle="server")
+    wandler = stimme_server.Umrechner() if rate == stimme_server.DISPLAY_RATE else None
+    return _durchreichen(request, did, len(text), rate, offen, it, erst, t0, erst_ms, t0 + stimme_server.GESAMT_S, quelle="server",
+                         wandler=wandler)
 
 
-def _durchreichen(request, did, n, rate, offen, it, erst, t0, erst_ms, ende, quelle=""):
-    """PCM als Strom ans Display; Trennung durch das Display beendet den Aufruf beim Anbieter (ElevenLabs und eigene Stimme)."""
+def _durchreichen(request, did, n, rate, offen, it, erst, t0, erst_ms, ende, quelle="", wandler=None):
+    """PCM als Strom ans Display; Trennung durch das Display beendet den Aufruf beim Anbieter (ElevenLabs und eigene Stimme).
+    wandler (nur eigene Stimme bei rate 22050): stimme_server.Umrechner, Stueck fuer Stueck; ANTWORT_MAX zaehlt den Eingang."""
 
     async def lauschen():
         """Starlette hoert (ASGI >= 2.4) nicht mehr selbst auf http.disconnect: hier warten, bei Trennung den Aufruf schliessen."""
@@ -641,7 +646,9 @@ def _durchreichen(request, did, n, rate, offen, it, erst, t0, erst_ms, ende, que
         gesamt = len(erst)
         wache = asyncio.ensure_future(lauschen())
         try:
-            yield erst
+            aus = wandler.dazu(erst) if wandler else erst
+            if aus or not wandler:                   # ElevenLabs wie bisher: erstes Stueck immer
+                yield aus
             while time.monotonic() < ende and not offen.zu:
                 ch = await run_in_threadpool(_weiter, it)
                 if ch is None:
@@ -649,7 +656,13 @@ def _durchreichen(request, did, n, rate, offen, it, erst, t0, erst_ms, ende, que
                 gesamt += len(ch)
                 if gesamt > ANTWORT_MAX:
                     break
-                yield ch
+                aus = wandler.dazu(ch) if wandler else ch
+                if aus or not wandler:
+                    yield aus
+            if wandler and not offen.zu:
+                aus = wandler.schluss()
+                if aus:
+                    yield aus
         except (httpx.HTTPError, OSError):
             pass
         finally:                                     # auch bei Abbruch durch das Display (Task abgebrochen)
