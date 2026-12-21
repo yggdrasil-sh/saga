@@ -3,7 +3,7 @@
 {% block pagetitle %}{{ _("KI-Assistent") }}{% endblock %}
 {% block content %}
 <h2>{{ _("KI-Assistent") }}</h2>
-<p class="hk-hint">{% for href, label in [('embeddings', _('Embeddings')), ('diktat', _('Diktat')), ('raumdisplay', _('Raumdisplay-KI')), ('echo', _('Echo-Dots (EchoMuse-Controller)')), ('piper', _('Ersatzstimme Piper (lokal)')), ('auftraege', _('Aufträge')), ('persona', _('Persona'))] %}<a href="#{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<p class="hk-hint">{% for href, label in [('embeddings', _('Embeddings')), ('diktat', _('Diktat')), ('raumdisplay', _('Raumdisplay-KI')), ('echo', _('Echo-Dots (EchoMuse-Controller)')), ('piper', _('Ersatzstimme Piper (lokal)')), ('stimme-server', _('Eigene Stimme (Server im LAN)')), ('auftraege', _('Aufträge')), ('persona', _('Persona'))] %}<a href="#{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 <p class="hk-hint">{{ _("Saga fragt ein Sprachmodell, das du hier einträgst – z. B. Ollama im eigenen Netz oder einen OpenAI-kompatiblen Dienst. Saga baut dazu nur ausgehende Verbindungen zu dieser Adresse auf; es gibt keinen zusätzlichen Port.") }}</p>
 <p class="adm-flash err" role="note">{{ _("Wichtig: Fragen und die dazu passenden Seiteninhalte gehen an diesen Endpunkt. Trage nur einen Dienst ein, dem du diese Inhalte anvertrauen darfst. Personen sehen den Hinweis bei jeder Nutzung.") }}</p>
 {% if test %}<pre class="adm-test">{% for l in test %}{{ l }}
@@ -210,6 +210,23 @@
     <button class="btn btn-primary" type="submit" name="action" value="save">{{ _("Speichern") }}</button>
     {% if piper.zustand in ('fehlt', 'fehler') %}<button class="btn" type="submit" name="action" value="laden">{{ _("Stimme laden") }}</button>{% endif %}
     {% if piper.stimme_da and piper.zustand != 'laedt' %}<button class="btn" type="submit" name="action" value="loeschen" data-confirm="{{ _('Stimme von der Platte löschen? Zum erneuten Einschalten wird sie neu geladen.') }}">{{ _("Stimme löschen") }}</button>{% endif %}
+  </div>
+</form>
+{% endif %}
+{# 4151: Eigene Stimme (saga/stimme_server.py) - TTS-Server im eigenen Netz fuer Raumdisplays und Echo-Dots, Auswahl je Geraet #}
+{% if sts %}
+<form method="post" action="/settings/ai/stimme-server" class="adm-form" id="stimme-server">
+  {{ csrf_field() }}
+  <section class="adm-card">
+    <h3>{{ _("Eigene Stimme (Server im LAN)") }}</h3>
+    {% if sts_flash %}<p class="adm-flash {{ sts_flash[1] }}" role="status">{{ sts_flash[0] }}</p>{% endif %}
+    <p class="hk-hint">{{ _("Ein eigener Sprachdienst im Heimnetz (TTS-Server), der Antworttexte als Ton liefert. Raumdisplays und Echo-Dots können ihn statt ElevenLabs nutzen – die Auswahl trifft jede Person je Gerät. Die Texte verlassen dabei das Heimnetz nicht.") }}</p>
+    {{ field(_('Adresse'), 'url', (sts_flash[2] if sts_flash and sts_flash[2] else sts.url), max=300, ph='http://stimme.lan:8003', hint=_('Basis des Dienstes, leer = aus. Saga hängt /tts-strom an. Nur Adressen im eigenen Netz; Saga merkt sich beim Speichern die aufgelösten Adressen und verbindet sich nur mit genau diesen.')) }}
+    <p class="hk-hint adm-indent" role="status">{% if sts.bereit %}{{ _("Eingerichtet: Saga verbindet sich nur mit {ips}.", ips=sts.pinned|join(', ')) }}{% else %}{{ _("Aus.") }}{% endif %}</p>
+  </section>
+  <div class="adm-actions">
+    <button class="btn btn-primary" type="submit" name="action" value="save">{{ _("Speichern") }}</button>
+    <button class="btn" type="submit" name="action" value="test">{{ _("Verbindung testen") }}</button>
   </div>
 </form>
 {% endif %}

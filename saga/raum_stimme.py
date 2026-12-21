@@ -32,7 +32,23 @@ Display (nur sgr_):
 Grenzen: 2 gleichzeitige Anfragen und 120 je Minute je Display, Antwort hoechstens 10 MB, erstes Byte nach 5 s /
 gesamt 30 s -> 504. Bricht das Display ab, wird der Aufruf an ElevenLabs beendet.
 Ausgehend nur an die feste Basis https://api.elevenlabs.io (netguard: nur oeffentliche Adressen, keine Weiterleitung);
-nur Tests: SAGA_ELEVENLABS_URL, wenn sie auf Loopback (http, mit Port) zeigt."""
+nur Tests: SAGA_ELEVENLABS_URL, wenn sie auf Loopback (http, mit Port) zeigt.
+
+Dritter Anbieter "server" (Ticket 4151): eigene Stimme auf einem TTS-Server im eigenen Netz (Admin > KI-Assistent > "Eigene
+Stimme (Server im LAN)", serverweit; Einstellung, netguard und Aufruf in saga/stimme_server.py). Je Display waehlbar
+(einstellungen["stimme"] = "server"); Echo-Dots: "elevenlabs" (Standard) oder "server", "lokal" -> 409 raum_echo_stimme.
+  KOMPATIBILITAET mit dem ausgerollten Display-Client (saga-raum kennt nur anbieter "elevenlabs" = "Ton bei Saga holen"
+  und "lokal"): Steht ein Display auf "server" und ist die Adresse eingetragen, meldet /zustand
+  {"anbieter": "elevenlabs", "raten": [24000], "quelle": "server"} - das Feld anbieter heisst aus Kompatibilitaetsgruenden
+  so und bedeutet hier "Ton von Saga holen"; quelle nennt den wirklichen Anbieter. Ohne Adresse: anbieter "lokal".
+  Der Display-Rechner holt die Cloud-Stimme nur in der Rate seiner lokalen Stimme (rechner.py: st.rate in raten).
+  POST /api/raum/v1/stimme verzweigt nach der Einstellung des Displays: bei "server" nur rate 24000 (sonst 400 anfrage),
+  Text wie oben 1-600 Zeichen; 409 aus (keine Adresse), 429 zu_viele (2 je Display, dazu serverweit
+  stimme_server.PARALLEL_MAX), 502 anbieter (Status != 200, Weiterleitung, Verbindung, netguard), 504 zeit. Kein
+  Zeichenkontingent, kein Zaehler, kein "letzter Fehler" beim Konto. Fristen und Groesse: stimme_server.ERSTES_S /
+  GESAMT_S, ANTWORT_MAX wie oben. Logzeile wie oben mit quelle=server (nur Zahlen und Codes).
+  GET /api/settings/raum/{id}/stimme: bereit je nach gewaehlter Quelle (server: Adresse eingetragen); beim Echo die
+  wirksame Quelle (elevenlabs, wenn nichts gesetzt ist). GET /api/settings/raum/stimme traegt dazu {"server": {"bereit"}}."""
 import asyncio
 import json
 import os
@@ -50,7 +66,7 @@ from starlette.concurrency import run_in_threadpool
 
 import auth
 from db import connect as _db
-from saga import netguard, raum_daten
+from saga import netguard, raum_daten, stimme_server
 from saga.core import TZ, _api_guard, _bad, _body, _json_load, t
 from saga.raum import raum_device
 
@@ -75,7 +91,8 @@ MELDEN = ("schluessel", "stimme_unbekannt", "kontingent", "grenze", "anbieter", 
 TEST_TEXT, TEST_RATE, TEST_PRO_MIN = "Hallo.", 24000, 6
 _ANB_CODE_RX = re.compile(r"[a-z][a-z0-9_]{0,39}")
 SCHLUESSEL = "stimme"                       # in raum_device.einstellungen
-ANBIETER = ("lokal", "elevenlabs")
+ANBIETER = ("lokal", "elevenlabs", "server")
+ECHO_ANBIETER = ("elevenlabs", "server")       # 4151: ein Echo hat keine Stimme auf dem Geraet
 _VOICE_RX = re.compile(r"[A-Za-z0-9]{10,40}")
 _KEY_RX = re.compile(r"[\x21-\x7e]{1,200}")
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -181,12 +198,22 @@ def anbieter(e):
     return e.get(SCHLUESSEL) if isinstance(e, dict) and e.get(SCHLUESSEL) in ANBIETER else "lokal"
 
 
+def echo_quelle(e):
+    """4151: Stimme eines Echo-Dots -> "server" (eigene Stimme) oder "elevenlabs" (Standard, auch wenn nichts gesetzt ist)."""
+    return "server" if isinstance(e, dict) and e.get(SCHLUESSEL) == "server" else "elevenlabs"
+
+
+def _bereit_fuer(uid, quelle):
+    return stimme_server.bereit() if quelle == "server" else bereit(uid)
+
+
 def _ansicht(uid):
     k = konto(uid)
     f, ok = status(uid)
     return {"elevenlabs": {"has_key": bool(k["key"]), "voice_id": k["voice_id"], "voice_standard": k["voice_id"] == STANDARD_VOICE, "model": MODEL,
                            "limit_tag": k["limit_tag"], "limit_monat": k["limit_monat"], "zaehler": zaehler(uid),
-                           "letzter_fehler": f, "letzter_erfolg": ok}}
+                           "letzter_fehler": f, "letzter_erfolg": ok},
+            "server": {"bereit": stimme_server.bereit()}}           # 4151: eigene Stimme (Admin-Einstellung, serverweit)
 
 
 @router.get("/api/settings/raum/stimme")
@@ -247,19 +274,21 @@ def _einst(uid, did):
 
 @router.get("/api/settings/raum/{did}/stimme")
 def api_display_get(did: int, request: Request):
-    """-> {stimme: lokal|elevenlabs, bereit}"""
+    """-> {stimme: lokal|elevenlabs|server, bereit} (bereit fuer die gewaehlte Quelle; Echo: wirksame Quelle, 4151)"""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
     e = _einst(uid, did)
     if e is None:
         return _bad("not found", 404)
-    return JSONResponse({"stimme": anbieter(e), "bereit": bereit(uid)}, headers=_NO_STORE)
+    from saga import raum
+    st = echo_quelle(e) if raum.ist_echo(uid, did) else anbieter(e)
+    return JSONResponse({"stimme": st, "bereit": _bereit_fuer(uid, st)}, headers=_NO_STORE)
 
 
 @router.put("/api/settings/raum/{did}/stimme")
 async def api_display_put(did: int, request: Request):
-    """{stimme: "lokal"|"elevenlabs"} -> wie GET. Nur dieser Schluessel (jsonb ||)."""
+    """{stimme: "lokal"|"elevenlabs"|"server"} -> wie GET. Nur dieser Schluessel (jsonb ||). Echo: nur elevenlabs|server."""
     uid = _api_guard(request)
     if not uid:
         return _bad("unauthorized", 401)
@@ -267,8 +296,8 @@ async def api_display_put(did: int, request: Request):
     if not b or set(b) != {"stimme"} or b["stimme"] not in ANBIETER:
         return _bad(t("ungültige Anfrage"))
     from saga import raum
-    if await run_in_threadpool(raum.ist_echo, uid, did):         # Echo: nie still ins Leere schreiben (echo_ton liest nur das Konto)
-        return JSONResponse({"error": t("Ein Echo spricht immer mit der ElevenLabs-Stimme deines Kontos. Die Stimme je Gerät gilt nur für Displays."),
+    if b["stimme"] not in ECHO_ANBIETER and await run_in_threadpool(raum.ist_echo, uid, did):   # Echo: keine Stimme auf dem Geraet
+        return JSONResponse({"error": t("Ein Echo hat keine Stimme auf dem Gerät: Wähle ElevenLabs oder die eigene Stimme (Server)."),
                              "code": "raum_echo_stimme"}, status_code=409, headers=_NO_STORE)
 
     def schreiben():
@@ -277,14 +306,17 @@ async def api_display_put(did: int, request: Request):
                              "WHERE id=? AND uid=?", (json.dumps({SCHLUESSEL: b["stimme"]}), did, uid)).rowcount
     if not await run_in_threadpool(schreiben):
         return _bad("not found", 404)
-    return JSONResponse({"stimme": b["stimme"], "bereit": await run_in_threadpool(bereit, uid)}, headers=_NO_STORE)
+    return JSONResponse({"stimme": b["stimme"], "bereit": await run_in_threadpool(_bereit_fuer, uid, b["stimme"])}, headers=_NO_STORE)
 
 
 def _zustand(dev):
-    """Feld fuer /zustand: nur mit ?kann=stimme."""
+    """Feld fuer /zustand: nur mit ?kann=stimme. 4151: "server" meldet sich als anbieter "elevenlabs" (siehe Kopf)."""
     if "stimme" not in (dev.get("kann") or ()):
         return {}
-    ok = anbieter(dev.get("einstellungen")) == "elevenlabs" and bereit(dev["uid"])
+    a = anbieter(dev.get("einstellungen"))
+    if a == "server" and stimme_server.bereit():
+        return {"stimme": {"anbieter": "elevenlabs", "raten": [stimme_server.RATE], "quelle": "server"}}
+    ok = a == "elevenlabs" and bereit(dev["uid"])
     return {"stimme": {"anbieter": "elevenlabs" if ok else "lokal", "raten": list(RATEN)}}
 
 
@@ -340,8 +372,9 @@ def _einordnen(status, koerper):
 class _Offen:
     """Verbindung zu ElevenLabs samt Platz im Zaehler des Displays - wird genau einmal freigegeben."""
 
-    def __init__(self, cl, r, did):
+    def __init__(self, cl, r, did, nachher=None):
         self.cl, self.r, self.did, self.zu, self._l = cl, r, did, False, threading.Lock()
+        self.nachher = nachher                       # 4151: zusaetzlicher Platz (serverweit, eigene Stimme)
 
     def schliessen(self):
         with self._l:
@@ -359,6 +392,8 @@ class _Offen:
             pass
         finally:
             _frei(self.did)
+            if self.nachher is not None:
+                self.nachher()
 
     def __del__(self):
         try:
@@ -482,12 +517,36 @@ def _weiter(it):
     return None
 
 
-def _log(did, n, erst_ms, ges_ms, status, ex=None):
-    """Eine Zeile je Aufruf: nur Zahlen und Codes (nie Text, Schluessel oder Antwort von ElevenLabs)."""
+def _oeffnen_server(did, snap, text):
+    """4151: Anfrage an die eigene Stimme (blockierend, im Threadpool) -> (_Offen, Iterator der Bytes, erstes Stueck). Wirft
+    _Fehler. Der Platz je Display (did) ist schon belegt; hier kommt der serverweite dazu - beide gibt _Offen genau einmal
+    frei. snap = stimme_server.stand(), vom Aufrufer GENAU EINMAL gelesen: er allein bestimmt Ziel, ip_ok und Hook."""
+    if snap is None:
+        _frei(did)
+        raise _Fehler(409, "aus")
+    if not stimme_server.belegen():
+        _frei(did)
+        raise _Fehler(429, "zu_viele")
+    offen = _Offen(None, None, did, nachher=stimme_server.frei)
+    try:
+        try:
+            it, erst = stimme_server.oeffnen(snap, text, offen)
+        except stimme_server.Fehler as ex:
+            raise _Fehler(ex.status, ex.code, anbieter=ex.anbieter, phase=ex.phase) from None
+        return offen, it, erst
+    except BaseException:
+        offen.schliessen()
+        raise
+
+
+def _log(did, n, erst_ms, ges_ms, status, ex=None, quelle=""):
+    """Eine Zeile je Aufruf: nur Zahlen und Codes (nie Text, Schluessel oder Antwort von ElevenLabs). quelle: "server" (4151)."""
     zusatz = ""
     if ex is not None:
         zusatz = f" grund={ex.code}" + (f" phase={ex.phase}" if ex.phase else "") \
             + (f" anbieter_status={ex.anbieter}" if ex.anbieter else "") + (f" anbieter_code={ex.anbieter_code}" if ex.anbieter_code else "")
+    if quelle:
+        zusatz += f" quelle={quelle}"
     print(f"stimme: display={did} zeichen={n} erstes_byte_ms={erst_ms} gesamt_ms={ges_ms} status={status}{zusatz}", flush=True)
 
 
@@ -501,7 +560,10 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
     did, uid = dev["id"], dev["uid"]
     if not _bremse(did):
         return _fehler(429, "zu_viele", **{"Retry-After": "10"})
-    if anbieter(dev.get("einstellungen")) != "elevenlabs":
+    a = anbieter(dev.get("einstellungen"))
+    if a == "server":
+        return await _api_stimme_server(request, did)
+    if a != "elevenlabs":
         return _fehler(409, "aus")
     k = await run_in_threadpool(konto, uid)
     if not k["key"]:
@@ -532,7 +594,35 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
         await run_in_threadpool(_zaehlen, uid, len(text))
     except Exception:  # noqa: BLE001 - Zaehlen darf die Antwort nicht kippen
         print(f"stimme: display={did} zaehlen fehlgeschlagen", flush=True)
-    ende = t0 + GESAMT_S
+    return _durchreichen(request, did, len(text), rate, offen, it, erst, t0, erst_ms, t0 + GESAMT_S)
+
+
+async def _api_stimme_server(request, did):
+    """4151: wie oben mit der eigenen Stimme. Die Einstellung wird fuer diesen Aufruf genau einmal gelesen (snap)."""
+    snap = await run_in_threadpool(stimme_server.stand)
+    if snap is None:
+        return _fehler(409, "aus")
+    b = await _body(request)
+    text = b.get("text") if b else None
+    rate = b.get("rate") if b else None
+    if (not isinstance(text, str) or not 1 <= len(text) <= TEXT_MAX or not text.strip()
+            or not isinstance(rate, int) or isinstance(rate, bool) or rate != stimme_server.RATE):
+        return _fehler(400, "anfrage")
+    if not _belegen(did):
+        return _fehler(429, "zu_viele", **{"Retry-After": "2"})
+    t0 = time.monotonic()
+    try:
+        offen, it, erst = await run_in_threadpool(_oeffnen_server, did, snap, text)
+    except _Fehler as ex:                                   # _oeffnen_server hat die Plaetze schon freigegeben
+        ms = round((time.monotonic() - t0) * 1000)
+        _log(did, len(text), ms, ms, ex.status, ex, quelle="server")
+        return _fehler(ex.status, ex.code, **({"Retry-After": "2"} if ex.code == "zu_viele" else {}))
+    erst_ms = round((time.monotonic() - t0) * 1000)
+    return _durchreichen(request, did, len(text), rate, offen, it, erst, t0, erst_ms, t0 + stimme_server.GESAMT_S, quelle="server")
+
+
+def _durchreichen(request, did, n, rate, offen, it, erst, t0, erst_ms, ende, quelle=""):
+    """PCM als Strom ans Display; Trennung durch das Display beendet den Aufruf beim Anbieter (ElevenLabs und eigene Stimme)."""
 
     async def lauschen():
         """Starlette hoert (ASGI >= 2.4) nicht mehr selbst auf http.disconnect: hier warten, bei Trennung den Aufruf schliessen."""
@@ -565,7 +655,7 @@ async def api_stimme(request: Request, dev: dict = Depends(raum_device)):
         finally:                                     # auch bei Abbruch durch das Display (Task abgebrochen)
             wache.cancel()
             offen.schliessen()
-            _log(did, len(text), erst_ms, round((time.monotonic() - t0) * 1000), 200)
+            _log(did, n, erst_ms, round((time.monotonic() - t0) * 1000), 200, quelle=quelle)
     return StreamingResponse(strom(), media_type=f"audio/L16; rate={rate}; channels=1",
                              headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 

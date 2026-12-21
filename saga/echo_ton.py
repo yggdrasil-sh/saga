@@ -28,7 +28,17 @@ je Antwort; laeuft der Puffer des Dots leer, spielt er Stille und zaehlt einen U
 wie bei Home Assistant zwischen zwei Saetzen, em_earlytts). Keine Stille-Bloecke: sie wuerden echten Ton nach hinten
 schieben. Liefert ElevenLabs fuer einen Abschnitt keinen Ton, spricht Piper (3261) diesen und alle weiteren Abschnitte
 (Strom._ersatz; der Inhalt geht vor der einheitlichen Stimme). Scheitert auch Piper: Fehlerton nur, wenn noch nichts
-gesprochen wurde, sonst endet der Ton still."""
+gesprochen wurde, sonst endet der Ton still.
+Eigene Stimme (4151, Auswahl je Echo: raum_device.einstellungen["stimme"] = "server", sonst ElevenLabs; raum_stimme.echo_quelle,
+gelesen beim Ausgeben der Adresse): Ton vom eigenen TTS-Server im LAN (saga/stimme_server.py, PCM 24 kHz wie ElevenLabs ->
+verdoppeln). Reihenfolge eigene Stimme -> Piper -> Fehlerton wie oben; kein Schluessel, kein Zaehler. Text bis
+stimme_server.TEXT_MAX (1500) je Anfrage statt raum_stimme.TEXT_MAX. Moeglichst wenige Abschnitte, denn der Dienst erzeugt
+nur eine Anfrage gleichzeitig und jeder Abschnitt kostet einen Anlauf: Im Strom geht der erste Abschnitt sofort raus
+(schneller Start); alles Weitere sammelt der Erzeuger (auch waehrend Abschnitt 1 noch laeuft, nichts geht verloren) und
+erzeugt es nach ende() als EINEN Abschnitt - laenger als TEXT_MAX: an Satzgrenzen in so wenige Teile wie noetig
+(stimme_server.teilen), gesammelt hoechstens SERVER_REST_MAX Zeichen. Strom hoechstens STROM_MAX_S_SERVER (laengere
+Abschnitte). Piper bekommt beim Rueckfall Stuecke bis raum_stimme.TEXT_MAX. Die Einstellung (Adresse, festgehaltene IPs)
+wird je Abschnitt genau einmal gelesen (stimme_server.stand)."""
 import asyncio
 import math
 import secrets
@@ -41,7 +51,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from saga import echo, raum_stimme, server_piper
+from saga import echo, raum_stimme, server_piper, stimme_server
 
 router = APIRouter()
 
@@ -55,6 +65,8 @@ WAV_KOPF = (b"RIFF" + b"\xff\xff\xff\xff" + b"WAVE" + b"fmt " + struct.pack("<IH
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 STROM_MAX_S = 75.0                      # 3260: Strom hoechstens so lange offen (KI raum_ki.GESAMT_S + Ton)
+STROM_MAX_S_SERVER = 150.0              # 4151: eigene Stimme - der Rest kommt als ein langer Abschnitt
+SERVER_REST_MAX = 3 * stimme_server.TEXT_MAX   # 4151: so viele Zeichen sammelt der Strom hoechstens nach dem ersten Abschnitt
 
 _lock = threading.Lock()
 _offen = {}                             # token -> {did, uid, text, art, bis, runde} (art "strom": dazu "strom")
@@ -82,16 +94,19 @@ FEHLERTON = _fehlerton_pcm()
 
 
 def adresse(dev, text, runde, sprache="de", art="stimme"):
-    """Einmal-Adresse fuer eine Antwort -> URL. art "stimme" (ElevenLabs, sonst Fehlerton) oder "fehler" (nur der Ton)."""
+    """Einmal-Adresse fuer eine Antwort -> URL. art "stimme" (ElevenLabs bzw. eigene Stimme, sonst Fehlerton) oder "fehler"
+    (nur der Ton)."""
     tok = secrets.token_urlsafe(16)
     now = time.monotonic()
+    quelle = raum_stimme.echo_quelle(dev.get("einstellungen"))
+    n = stimme_server.TEXT_MAX if quelle == "server" else raum_stimme.TEXT_MAX
     with _lock:
         for k in [k for k, v in _offen.items() if v["bis"] < now]:
             _offen.pop(k, None)
         while len(_offen) >= MAX_OFFEN:
             _offen.pop(next(iter(_offen)))
-        _offen[tok] = {"did": dev["id"], "uid": dev["uid"], "text": (text or "")[:raum_stimme.TEXT_MAX], "art": art,
-                       "bis": now + GUELTIG_S, "runde": runde, "sprache": sprache, "t": now}
+        _offen[tok] = {"did": dev["id"], "uid": dev["uid"], "text": (text or "")[:n], "art": art,
+                       "bis": now + GUELTIG_S, "runde": runde, "sprache": sprache, "t": now, "quelle": quelle}
     return f"{echo.basis_ton()}{PFAD}{tok}.wav"
 
 
@@ -199,19 +214,31 @@ async def _ersatz(e):
         _messen(e, "fehlerton")
         return _wav(FEHLERTON)
     t0 = time.monotonic()
-    try:
-        pcm = await run_in_threadpool(server_piper.sprechen, text)
-    except server_piper.PiperFehler as ex:
-        print(f"echo-ton: geraet={did} piper nein {ex.code}", flush=True)
-        _messen(e, "fehlerton")
-        return _wav(FEHLERTON)
+    pcm = b""
+    for stueck in _piper_stuecke(text):                # ElevenLabs-Texte sind ein Stueck (bis TEXT_MAX), eigene Stimme bis 1500
+        try:
+            pcm += await run_in_threadpool(server_piper.sprechen, stueck)
+        except server_piper.PiperFehler as ex:
+            print(f"echo-ton: geraet={did} piper nein {ex.code}", flush=True)
+            if not pcm:
+                _messen(e, "fehlerton")
+                return _wav(FEHLERTON)
+            break
     print(f"echo-ton: geraet={did} piper ok zeichen={len(text)} ms={round((time.monotonic() - t0) * 1000)}", flush=True)
     _messen(e, "piper")
     return _wav(pcm)
 
 
+def _piper_stuecke(text):
+    """Text fuer Piper: bis raum_stimme.TEXT_MAX ein Stueck (wie bisher), laenger (eigene Stimme) an Satzgrenzen geteilt."""
+    return [text] if len(text) <= raum_stimme.TEXT_MAX else stimme_server.teilen(text, raum_stimme.TEXT_MAX)
+
+
 async def _stimme(e):
-    """ElevenLabs (Konto des Besitzers) -> WAV 48 kHz gestreamt; jeder Fehler vor dem ersten Ton -> Piper, sonst Fehlerton."""
+    """ElevenLabs (Konto des Besitzers) -> WAV 48 kHz gestreamt; jeder Fehler vor dem ersten Ton -> Piper, sonst Fehlerton.
+    4151: Echo auf "server" -> eigene Stimme statt ElevenLabs."""
+    if e.get("quelle") == "server":
+        return await _stimme_server(e)
     did, uid, text = e["did"], e["uid"], e["text"]
     k = await run_in_threadpool(raum_stimme.konto, uid)
     if not k["key"]:
@@ -236,7 +263,30 @@ async def _stimme(e):
         await run_in_threadpool(raum_stimme._zaehlen, uid, len(text))
     except Exception:  # noqa: BLE001
         print(f"echo-ton: geraet={did} zaehlen fehlgeschlagen", flush=True)
-    ende = t0 + raum_stimme.GESAMT_S
+    return _wav_strom(did, len(text), offen, it, erst, t0, erst_ms, t0 + raum_stimme.GESAMT_S)
+
+
+async def _stimme_server(e):
+    """4151: eigene Stimme -> WAV 48 kHz gestreamt; jeder Fehler vor dem ersten Ton (auch keine Adresse) -> Piper, sonst
+    Fehlerton. Die Einstellung wird fuer diesen Aufruf genau einmal gelesen."""
+    did, text = e["did"], e["text"]
+    snap = await run_in_threadpool(stimme_server.stand)
+    if snap is None or not raum_stimme._belegen(did):
+        return await _ersatz(e)
+    t0 = time.monotonic()
+    try:
+        offen, it, erst = await run_in_threadpool(raum_stimme._oeffnen_server, did, snap, text)
+    except raum_stimme._Fehler as ex:                    # _oeffnen_server hat die Plaetze schon freigegeben
+        ms = round((time.monotonic() - t0) * 1000)
+        raum_stimme._log(did, len(text), ms, ms, ex.status, ex, quelle="server")
+        return await _ersatz(e)
+    erst_ms = round((time.monotonic() - t0) * 1000)
+    _messen(e, "stimme")
+    return _wav_strom(did, len(text), offen, it, erst, t0, erst_ms, t0 + stimme_server.GESAMT_S, quelle="server")
+
+
+def _wav_strom(did, n, offen, it, erst, t0, erst_ms, ende, quelle=""):
+    """PCM 24 kHz vom Anbieter -> WAV 48 kHz als Strom (ElevenLabs und eigene Stimme)."""
 
     async def strom():
         gesamt = len(erst)
@@ -263,7 +313,7 @@ async def _stimme(e):
             pass
         finally:
             offen.schliessen()
-            raum_stimme._log(did, len(text), erst_ms, round((time.monotonic() - t0) * 1000), 200)
+            raum_stimme._log(did, n, erst_ms, round((time.monotonic() - t0) * 1000), 200, quelle=quelle)
     return StreamingResponse(strom(), media_type="audio/wav", headers=_NO_STORE)
 
 
@@ -300,12 +350,14 @@ class Strom:
         self.gesprochen = False
         self.abgeholt = False
         self.piper = False                  # ElevenLabs hat versagt - ab da spricht Piper
+        self.quelle = raum_stimme.echo_quelle(dev.get("einstellungen"))    # 4151: "server" = eigene Stimme
         self.task = asyncio.ensure_future(self._erzeugen())
         self._verfall = asyncio.get_running_loop().call_later(GUELTIG_S, self._verfallen)
 
     def dazu(self, text):
         if isinstance(text, str) and text.strip():
-            self.texte.put_nowait(text.strip()[:raum_stimme.TEXT_MAX])
+            n = SERVER_REST_MAX if self.quelle == "server" else raum_stimme.TEXT_MAX
+            self.texte.put_nowait(text.strip()[:n])
 
     def ende(self):
         self.texte.put_nowait(None)
@@ -325,20 +377,12 @@ class Strom:
             self.ton.put_nowait(pcm)
 
     async def _erzeugen(self):
-        ende = self.t + STROM_MAX_S
+        ende = self.t + (STROM_MAX_S_SERVER if self.quelle == "server" else STROM_MAX_S)
         try:
-            while True:
-                try:
-                    text = await asyncio.wait_for(self.texte.get(), max(0.1, ende - time.monotonic()))
-                except asyncio.TimeoutError:
-                    print(f"echo-ton: geraet={self.did} strom ohne Ende", flush=True)
-                    break
-                if text is None:
-                    break
-                if self.piper or not await self._abschnitt(text, ende):
-                    self.piper = True
-                    if not await self._ersatz(text):
-                        break
+            if self.quelle == "server":
+                await self._erzeugen_server(ende)
+            else:
+                await self._erzeugen_el(ende)
         except asyncio.CancelledError:
             raise
         except Exception as ex:  # noqa: BLE001 - nie Inhalte ins Log
@@ -348,6 +392,56 @@ class Strom:
             with _lock:
                 if _stroeme.get((self.did, self.runde)) is self:
                     _stroeme.pop((self.did, self.runde), None)
+
+    async def _naechster(self, ende):
+        """Naechster Text aus der Schlange, None = ende(); False = Frist abgelaufen."""
+        try:
+            return await asyncio.wait_for(self.texte.get(), max(0.1, ende - time.monotonic()))
+        except asyncio.TimeoutError:
+            print(f"echo-ton: geraet={self.did} strom ohne Ende", flush=True)
+            return False
+
+    async def _erzeugen_el(self, ende):
+        """ElevenLabs: jeder Abschnitt einzeln, sobald er da ist."""
+        while True:
+            text = await self._naechster(ende)
+            if not text:
+                break
+            if self.piper or not await self._abschnitt(text, ende):
+                self.piper = True
+                if not await self._ersatz(text):
+                    break
+
+    async def _erzeugen_server(self, ende):
+        """4151: eigene Stimme - erster Abschnitt sofort, alles Weitere gesammelt und nach ende() als ein Abschnitt (bzw.
+        so wenige Teile bis stimme_server.TEXT_MAX wie noetig). Kommt ende() nicht in der Frist, endet der Strom (wie oben)."""
+        text = await self._naechster(ende)
+        if not text or not await self._server_oder_ersatz(text, ende):
+            return
+        rest, n = [], 0
+        while True:
+            text = await self._naechster(ende)
+            if text is False:
+                return
+            if text is None:
+                break
+            if n < SERVER_REST_MAX:
+                rest.append(text[:SERVER_REST_MAX - n])
+                n += len(rest[-1]) + 1
+        for teil in stimme_server.teilen(" ".join(rest), stimme_server.TEXT_MAX):
+            if not await self._server_oder_ersatz(teil, ende):
+                return
+
+    async def _server_oder_ersatz(self, text, ende):
+        """Ein Abschnitt ueber die eigene Stimme; ohne Ton Piper (dieser und alle weiteren Abschnitte, in Stuecken bis
+        raum_stimme.TEXT_MAX) -> False, wenn auch das scheitert (der Strom endet)."""
+        if not self.piper and await self._abschnitt_server(text, ende):
+            return True
+        self.piper = True
+        for stueck in _piper_stuecke(text):
+            if not await self._ersatz(stueck):
+                return False
+        return True
 
     async def _ersatz(self, text):
         """Abschnitt ohne ElevenLabs: Piper (falls an und die Stimme geladen ist) -> True; sonst Fehlerton, aber nur, wenn
@@ -396,6 +490,29 @@ class Strom:
             await run_in_threadpool(raum_stimme._zaehlen, uid, len(text))   # je Abschnitt, sobald ElevenLabs liefert
         except Exception:  # noqa: BLE001
             print(f"echo-ton: geraet={did} zaehlen fehlgeschlagen", flush=True)
+        await self._einlegen(offen, it, erst, ende, len(text), t0, erst_ms)
+        return True
+
+    async def _abschnitt_server(self, text, ende):
+        """4151: einen Abschnitt ueber die eigene Stimme holen -> True, wenn Ton kam. Einstellung genau einmal gelesen."""
+        did = self.did
+        snap = await run_in_threadpool(stimme_server.stand)
+        if snap is None or not raum_stimme._belegen(did):
+            return False
+        t0 = time.monotonic()
+        try:
+            offen, it, erst = await run_in_threadpool(raum_stimme._oeffnen_server, did, snap, text)
+        except raum_stimme._Fehler as ex:                    # _oeffnen_server hat die Plaetze schon freigegeben
+            ms = round((time.monotonic() - t0) * 1000)
+            raum_stimme._log(did, len(text), ms, ms, ex.status, ex, quelle="server")
+            return False
+        erst_ms = round((time.monotonic() - t0) * 1000)
+        await self._einlegen(offen, it, erst, ende, len(text), t0, erst_ms, quelle="server")
+        return True
+
+    async def _einlegen(self, offen, it, erst, ende, n, t0, erst_ms, quelle=""):
+        """Ton eines Abschnitts (24 kHz) als 48 kHz in die Schlange legen, bis Ende, Frist oder Obergrenze."""
+        did = self.did
         gesamt, rest = len(erst), (None, b"")
         try:
             teil, rest = verdoppeln(erst, rest)
@@ -417,8 +534,7 @@ class Strom:
             pass
         finally:
             offen.schliessen()
-            raum_stimme._log(did, len(text), erst_ms, round((time.monotonic() - t0) * 1000), 200)
-        return True
+            raum_stimme._log(did, n, erst_ms, round((time.monotonic() - t0) * 1000), 200, quelle=quelle)
 
 
 def _strom_antwort(e):

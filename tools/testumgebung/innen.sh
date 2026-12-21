@@ -62,7 +62,10 @@ case $RN in
   # 3172: Attrappe der ElevenLabs-API (startet die Reihe auf Loopback); nur Loopback wird als Basis angenommen
   raumdisplay_stimme.py) REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299) ;;
   # 3254-3258: Echo-Dots - Attrappe des EchoMuse-Controllers (startet die Reihe im Prozess) und ElevenLabs-Attrappe der Reihe
-  echo.py|echo_strom.py) REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299 SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298 SAGA_PIPER_TEST_URL=http://127.0.0.1:18297) ;;
+  # 4151: dazu die Attrappe der eigenen Stimme (TTS-Server, Loopback 18294) - SAGA_STIMME_SERVER_TEST=1 erlaubt Loopback nur im Test
+  echo.py|echo_strom.py) REIHE_ENV=(SAGA_ELEVENLABS_URL=http://127.0.0.1:18299 SAGA_RAUM_KI_TEST_URL=http://127.0.0.1:18298 SAGA_PIPER_TEST_URL=http://127.0.0.1:18297 SAGA_STIMME_SERVER_TEST=1) ;;
+  # 4151: eigene Stimme - Attrappen des TTS-Servers startet die Reihe selbst (Loopback 18294, 18293)
+  raumdisplay_stimme_server.py) REIHE_ENV=(SAGA_STIMME_SERVER_TEST=1) ;;
   # 2925: BookOrbit-Attrappe der Reihen auf 127.0.0.1:18645 (BOOKORBIT_TEST_PORT); Phase 1 mit kurzen Zeiten (Zwischenspeicher,
   # Erneuerung im Hintergrund) und OHNE BOOKORBIT_URL (die Reihe prueft die Sperre ohne Freigabe), Phase 2 und die
   # Browser-Reihen mit BOOKORBIT_URL (Vorschlag = automatisch frei) und den Grenzen aus dem Kopf der Reihe

@@ -1976,6 +1976,18 @@ testen** holt einen kurzen Satz mit deinem Schlüssel und deiner Stimme und zeig
 (zählt wie sonst ein paar Zeichen). Saga schreibt weder Texte noch den
 Schlüssel ins Log; die Logzeile `stimme: display=… zeichen=… erstes_byte_ms=… gesamt_ms=… status=…` enthält nur Zahlen und Fehlercodes.
 
+**Eigene Stimme (Server im LAN):** Statt ElevenLabs kann ein eigener Sprachdienst (TTS-Server) im Heimnetz die Antworten sprechen –
+die Texte verlassen das Heimnetz dann nicht. Die Adresse trägt der Admin einmal für den ganzen Server ein: Admin-Bereich › KI-Assistent ›
+**Eigene Stimme (Server im LAN)**, z. B. `http://stimme.lan:8003` (leer = aus). Saga hängt `/tts-strom` an und erwartet rohen Ton
+(PCM, 16 Bit, mono, 24 kHz) als Strom. Erlaubt sind nur Adressen im eigenen Netz (privat: 10.x, 172.16–31.x, 192.168.x, IPv6 fc00::/7);
+beim Speichern löst Saga den Namen auf, merkt sich die Adressen und verbindet sich später nur mit genau diesen – ohne Weiterleitungen.
+**Verbindung testen** schickt einen kurzen Satz und zeigt, nach wie vielen Millisekunden der erste Ton kam (ohne zu speichern).
+Danach wählt jede Person in der Karte **Stimme** je Gerät **Eigene Stimme (Server)**: Echo-Dots wahlweise ElevenLabs (Standard) oder
+die eigene Stimme; Displays wie bei ElevenLabs mit Rückfall auf die lokale Stimme, ohne Zeichenkontingent (die heutige Display-App
+holt fremden Ton nur in der Rate ihrer lokalen Stimme, 22,05 kHz, und spricht deshalb vorerst weiter lokal). Beim Echo spricht bei einem
+Ausfall Piper (falls eingeschaltet), sonst kommt der Fehlerton. Ein Echo schickt den ersten Satz sofort und den Rest der Antwort in
+einem Stück, weil der Dienst nur eine Anfrage gleichzeitig erzeugt. Fehlt die Adresse, steht an der Auswahl ein Hinweis.
+
 **Layout-Editor:** Unter **Layout** legst du fest, was der Ruhebildschirm zeigt: ein Raster aus **4 × 3 Feldern**, in das
 Kacheln einrasten (Uhr und Datum, Termine, Listen, Zuhause, Timer, „Zuletzt gesagt“; je Typ höchstens eine). Standard: links
 oben Uhr, darunter Termine, rechts oben Liste, darunter Zuhause. Bedienen:

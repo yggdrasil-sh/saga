@@ -1940,7 +1940,8 @@ def ai_page(request: Request):
                  rd=_raum_view(),        # 2.6 (Bugs-DB 2956): Raumdisplay-KI (saga/raum.py)
                  echo=_echo_view(request.session.pop("echo_entwurf", None)),   # 3254: EchoMuse-Controller (saga/echo.py)
                  echo_flash=request.session.pop("echo_flash", None),    # Rueckmeldung im Echo-Formular selbst
-                 piper=_piper_view(), piper_flash=request.session.pop("piper_flash", None))    # 3261: Ersatzstimme Piper
+                 piper=_piper_view(), piper_flash=request.session.pop("piper_flash", None),    # 3261: Ersatzstimme Piper
+                 sts=_stimme_server_view(), sts_flash=request.session.pop("stimme_server_flash", None))   # 4151: eigene Stimme
 
 
 def _echo_flash(request, msg, kind="ok"):
@@ -2238,6 +2239,39 @@ async def ai_piper_post(request: Request):
     else:
         melden(t("Gespeichert. Die Stimme wird geladen …"))
     return _go("/settings/ai#piper")
+
+
+def _stimme_server_view():
+    from saga import stimme_server
+    try:
+        return stimme_server.admin_view()
+    except Exception as ex:  # noqa: BLE001 - die Seite bleibt benutzbar
+        print(f"admin: stimme_server {type(ex).__name__}", flush=True)
+        return None
+
+
+@admin.post("/settings/ai/stimme-server")
+async def ai_stimme_server_post(request: Request):
+    """4151: Eigene Stimme (TTS-Server im LAN, saga/stimme_server.py). action save (url leer = aus; aufloesen und nur
+    private Adressen festhalten) | test (Adresse aus dem Formular, ungespeichert: erster Ton in ms). Mit CSRF-Token."""
+    from saga import stimme_server
+    me = _me(request)
+    if not me:
+        return _go("/login")
+    f = await _form(request)
+    if f is None:
+        return _go("/settings/ai#stimme-server")
+    url = _s(f, "url", stimme_server.URL_MAX + 50)
+    if str(f.get("action") or "save") == "test":
+        ok, msg = await run_in_threadpool(stimme_server.admin_testen, url)
+        print(f"admin: {me['username']} testet die eigene Stimme (ok={ok})", flush=True)
+    else:
+        ok, msg = await run_in_threadpool(stimme_server.admin_speichern, url)
+        if ok:
+            print(f"admin: {me['username']} speichert die eigene Stimme (an={bool(url)})", flush=True)
+    eingabe = "" if ok and str(f.get("action") or "save") != "test" else url     # nach dem Speichern: gespeicherte Adresse zeigen
+    request.session["stimme_server_flash"] = [str(msg)[:500], "ok" if ok else "err", eingabe]
+    return _go("/settings/ai#stimme-server")
 
 
 @admin.post("/settings/ai/plan")

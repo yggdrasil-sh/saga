@@ -103,6 +103,9 @@ DEFAULTS = {
     # 3261: Ersatzstimme Piper (saga/server_piper.py; Admin > KI-Assistent): enabled = Piper spricht, wenn ElevenLabs ausfaellt; beim
     # Einschalten laedt Saga die Stimme (nicht im Image) ins Datenvolumen
     "echo_piper": {"enabled": False},
+    # 4151: eigene Stimme (saga/stimme_server.py; Admin > KI-Assistent): url = TTS-Server im eigenen Netz (leer = aus),
+    # pinned = beim Speichern aufgeloeste private Adressen - verbunden wird nur mit diesen
+    "stimme_server": {"url": "", "pinned": []},
     # Eigene Freigabe-Liste des Controllers (host bzw. host:port, Komma-getrennt wie allowed_hosts) - allowed_hosts und
     # allow_private_hosts gelten fuer den Controller nicht, Benutzer-Verbindungen zum Controller sind gesperrt (saga/echo.py)
     "echo_hosts": "",

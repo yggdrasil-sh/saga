@@ -258,8 +258,10 @@ def szene_blocke(pg):
     sel.wait_for(timeout=10000)
     st = asb.locator(".es-card", has=pg.locator("h4", has_text=re.compile("^Stimme$")))
     t = st.inner_text()
-    ok(f"Stimme: Geraete-Auswahl ausgegraut mit Begruendung, kein 'lokale Stimme' ({t[:100]!r})", sel.is_disabled()
-       and "immer mit der ElevenLabs-Stimme deines Kontos" in t and "lokale Stimme" not in t, t)
+    opts = sel.locator("option").evaluate_all("os => os.map(o => o.value)")
+    ok(f"Stimme (4151): Auswahl ElevenLabs oder eigene Stimme, ohne 'lokal', kein 'lokale Stimme' ({opts}, {t[:100]!r})",
+       sel.is_enabled() and opts == ["elevenlabs", "server"] and sel.input_value() == "elevenlabs"
+       and "Hinweiston" in t and "lokale Stimme" not in t, (opts, t))
     hs = pg.locator(f"#hk-rd-{did}-hoeren")
     ho = asb.locator(".es-card", has=hs)
     ht = ho.inner_text()

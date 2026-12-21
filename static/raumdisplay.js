@@ -450,18 +450,26 @@
 
       // ---- Stimme
       var cst = card(T('Stimme'), T('Womit dieses Display antwortet.'));
-      var ssel = selectOf(pre + 'st-an', [['lokal', T('Lokal (Standard)')], ['elevenlabs', 'ElevenLabs']], istEcho ? 'elevenlabs' : st.stimme);
-      var shd = istEcho ? T('Ein Echo spricht immer mit der ElevenLabs-Stimme deines Kontos. Ohne Schlüssel kommt nur ein kurzer Hinweiston.') : T('Lokal: wird auf dem Display selbst erzeugt.');
-      if (istEcho) ssel.disabled = true;               // wirkt beim Echo nicht (echo_ton liest nur das Konto)
-      else sofort(ssel, function () { return ssel.value; }, function (v) { ssel.value = v; }, function (v) { return api('PUT', '/api/settings/raum/' + did + '/stimme', { stimme: v }).then(function (x) { st = x; sthinweis(); }); });
-      cst.el.appendChild(row(T('Stimme dieses Displays'), shd, ssel));
-      if (istEcho) cst.el.appendChild(el('p', 'rds-cd', T('Antworten von Saga gehen als Text an ElevenLabs (Cloud-Dienst in den USA).')));
-      else cst.el.appendChild(el('p', 'rds-cd', T('Antworten von Saga gehen dann als Text an ElevenLabs (Cloud-Dienst in den USA). Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn ElevenLabs nicht erreichbar, zu langsam oder das Kontingent aufgebraucht ist.')));
+      // 4151: dritte Quelle "Eigene Stimme (Server)" (Admin-Einstellung, serverweit); beim Echo ElevenLabs (Standard) oder Server
+      var sopts = istEcho ? [['elevenlabs', T('ElevenLabs (Standard)')], ['server', T('Eigene Stimme (Server)')]]
+        : [['lokal', T('Lokal (Standard)')], ['elevenlabs', 'ElevenLabs'], ['server', T('Eigene Stimme (Server)')]];
+      var ssel = selectOf(pre + 'st-an', sopts, istEcho && st.stimme !== 'server' ? 'elevenlabs' : st.stimme);
+      var shd = istEcho ? T('ElevenLabs nutzt Schlüssel und Stimme deines Kontos, die eigene Stimme den Sprachdienst im Heimnetz. Klappt beides nicht, kommt nur ein kurzer Hinweiston.') : T('Lokal: wird auf dem Display selbst erzeugt.');
+      sofort(ssel, function () { return ssel.value; }, function (v) { ssel.value = v; }, function (v) { return api('PUT', '/api/settings/raum/' + did + '/stimme', { stimme: v }).then(function (x) { st = x; sthinweis(); }); });
+      cst.el.appendChild(row(istEcho ? T('Stimme dieses Echos') : T('Stimme dieses Displays'), shd, ssel));
+      var sto = el('p', 'rds-cd'); cst.el.appendChild(sto);
       var stw = el('p', 'rds-cd hk-rd-warn'); cst.el.appendChild(stw);
       function sthinweis() {
-        var weg = (istEcho && !st.bereit) || (!istEcho && st.stimme === 'elevenlabs' && !st.bereit);
+        var srv = st.stimme === 'server';
+        if (istEcho) sto.textContent = srv ? T('Antworten von Saga gehen als Text an den eigenen Sprachdienst im Heimnetz, nicht ins Internet.')
+          : T('Antworten von Saga gehen als Text an ElevenLabs (Cloud-Dienst in den USA).');
+        else sto.textContent = srv ? T('Antworten von Saga gehen dann als Text an den eigenen Sprachdienst im Heimnetz, nicht ins Internet. Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn der Dienst nicht erreichbar oder zu langsam ist.')
+          : T('Antworten von Saga gehen dann als Text an ElevenLabs (Cloud-Dienst in den USA). Timer, Fehlersätze und „nicht verstanden“ spricht weiter die lokale Stimme. Sie springt auch ein, wenn ElevenLabs nicht erreichbar, zu langsam oder das Kontingent aufgebraucht ist.');
+        var weg = !st.bereit && (istEcho || st.stimme !== 'lokal');
         stw.hidden = !weg;
-        stw.textContent = istEcho ? T('ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin hört der Echo nur einen kurzen Hinweiston.')
+        if (srv) stw.textContent = istEcho ? T('Die eigene Stimme ist noch nicht eingerichtet – im Admin-Bereich unter KI-Assistent › „Eigene Stimme (Server im LAN)“ eintragen. Bis dahin hört der Echo nur einen kurzen Hinweiston.')
+          : T('Die eigene Stimme ist noch nicht eingerichtet – im Admin-Bereich unter KI-Assistent › „Eigene Stimme (Server im LAN)“ eintragen. Bis dahin spricht die lokale Stimme.');
+        else stw.textContent = istEcho ? T('ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin hört der Echo nur einen kurzen Hinweiston.')
           : T('ElevenLabs ist noch nicht bereit: Es fehlt ein Schlüssel oder die Grenze ist erreicht. Bis dahin spricht die lokale Stimme.');
       }
       sthinweis();

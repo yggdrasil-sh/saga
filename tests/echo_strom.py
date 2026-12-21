@@ -14,6 +14,12 @@ Prueft:
 - Fehler vor dem ersten Satz: alter Weg (eine Adresse, Ereignisfolge wie bisher).
 - Router (schwere_frage): Fuellsatz als erster Abschnitt, dann die Antwort des starken Modells.
 - Messzeilen ohne Text (raum_ki Runde, echo-ton strom, echo-sprache zeiten).
+- 4151 eigene Stimme (Attrappe des TTS-Servers auf Loopback, SV_PORT; SAGA_STIMME_SERVER_TEST=1 fuer Server und Reihe):
+  Stimme je Echo (lokal 409, server/elevenlabs 200); Echo auf "server": erster Satz sofort, Rest als EIN Aufruf, kein
+  ElevenLabs-Aufruf und kein Zeichenzaehler; Router: Fuellsatz, dann Antwort als ein Abschnitt; alter Weg (Fehler vor
+  dem ersten Satz) ueber die eigene Stimme; Dienst scheitert beim ersten Abschnitt -> Fehlerton, erst beim zweiten -> Ton
+  endet nach Satz 1; im Prozess: Rest laenger als 1500 Zeichen -> so wenige Teile wie noetig, Rest kommt waehrend Satz 1
+  noch laeuft und geht nicht verloren, Abbruch verwirft auch Gesammeltes, ohne Adresse spricht Piper (Stuecke bis 600).
 Messung (MESSUNG-Zeilen, Feldtest-nahe Zeiten: erstes Token 0,6 s, 100 Tokens/s, ElevenLabs 0,35 s bis zum ersten Byte):
 "Ende STT -> erster Ton-Block" je Szenario (Median aus 3 Runden). ECHO_STROM_NUR_MESSEN=1: nur die Messung - laeuft so
 auch gegen einen Stand ohne Satz-Streaming (Vorher-Zahlen).
@@ -39,10 +45,11 @@ import ki as K  # noqa: E402
 
 import auth  # noqa: E402
 import httpx  # noqa: E402
-from saga import echo, echo_proto as P, echo_ton, raum_stimme  # noqa: E402
+from saga import echo, echo_proto as P, echo_ton, raum_stimme, stimme_server  # noqa: E402
 
 A, GROUP = E.A, E.GROUP
 D1, D2 = "G0TESTS000000011", "G0TESTS000000012"
+D3 = "G0TESTS000000013"                     # 4151: eigener Dot (Bremse 10 Runden je Minute und Geraet)
 EL_ERST_S = 0.35                       # ElevenLabs: Zeit bis zum ersten Byte
 NUR_MESSEN = os.environ.get("ECHO_STROM_NUR_MESSEN") == "1"
 MARK = "esm" + os.urandom(3).hex() + "x"   # Antworttexte - nicht ins Log (Buchstabe am Ende: "7." waere kein Satzende)
@@ -94,6 +101,49 @@ class ElH(http.server.BaseHTTPRequestHandler):
             time.sleep(0.025)
 
 
+SV_PORT = 18294                               # 4151: Attrappe der eigenen Stimme (TTS-Server im LAN)
+SV = {"calls": [], "fehler_ab": None}
+sv_lock = threading.Lock()
+
+
+class SvH(http.server.BaseHTTPRequestHandler):
+    """4151: POST /tts-strom {text} -> PCM 24 kHz wie el_pcm (gleiche Laenge je Text), erstes Byte nach EL_ERST_S."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        n = int(self.headers.get("content-length") or 0)
+        body = json.loads(self.rfile.read(n) or b"{}")
+        with sv_lock:
+            SV["calls"].append({"text": body.get("text"), "path": urlsplit(self.path).path, "keys": sorted(body)})
+            nr = len(SV["calls"])
+            kaputt = SV["fehler_ab"] is not None and nr >= SV["fehler_ab"]
+        time.sleep(EL_ERST_S)
+        if kaputt:
+            self.send_response(500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("X-Sample-Rate", "24000")
+        self.end_headers()
+        pcm = el_pcm(body.get("text") or "")
+        try:
+            for i in range(0, len(pcm), 4800):
+                self.wfile.write(pcm[i:i + 4800])
+                self.wfile.flush()
+                time.sleep(0.025)
+        except OSError:
+            pass
+
+
+def sv_calls():
+    with sv_lock:
+        return [x["text"] for x in SV["calls"]]
+
+
 class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -109,19 +159,25 @@ def antwort(txt, stop="end_turn", **zeiten):
     return dict({"content": [{"type": "text", "text": txt}], "stop_reason": stop, "erstes_s": 0.6, "tokens_s": 100}, **zeiten)
 
 
-def runde(did, text, *skript, el_fehler_ab=None):
-    """Eine Sprachrunde am Dot did mit Diktat text und KI-Skript -> (Ergebnis der Attrappe, ElevenLabs-Aufrufe)."""
+def runde(did, text, *skript, el_fehler_ab=None, sv_fehler_ab=None):
+    """Eine Sprachrunde am Dot did mit Diktat text und KI-Skript -> (Ergebnis der Attrappe, ElevenLabs-Aufrufe).
+    4151: die Aufrufe der eigenen Stimme stehen danach in sv_calls()."""
     ant("POST", "/_reset", {})
     ant("POST", "/_skript", {"antworten": list(skript)})
     E.whisper("/_text", {"text": text})
     with el_lock:
         EL["calls"].clear()
         EL["fehler_ab"] = el_fehler_ab
+    with sv_lock:
+        SV["calls"].clear()
+        SV["fehler_ab"] = sv_fehler_ab
     r = E.fake("/_fake/runde", {"device_id": did, "ms": 400, "ton": True, "warte_s": 30}, timeout=90)
     time.sleep(0.3)
     with el_lock:
         c = [x["text"] for x in EL["calls"]]
         EL["fehler_ab"] = None
+    with sv_lock:
+        SV["fehler_ab"] = None
     return r, c
 
 
@@ -278,6 +334,123 @@ def part_piper():
         raum_stimme.konto, server_piper.aktiv, server_piper.sprechen = alt
 
 
+def part_server(did3):
+    """4151: Echo auf der eigenen Stimme (Server-Prozess, Attrappe SV_PORT) am eigenen Dot D3."""
+    fehl = "Das hat gerade nicht geklappt. Bitte versuch es gleich noch einmal."
+    fuell = "Moment, da denk ich kurz nach."
+    ok_, msg = stimme_server.admin_speichern(f"http://127.0.0.1:{SV_PORT}")
+    ok(f"eigene Stimme eingetragen (Attrappe, Testschalter) ({msg})", ok_, msg)
+    time.sleep(K.WAIT)
+    pfad = f"/api/settings/raum/{did3}/stimme"
+    s, x = E.api("GET", pfad, A)
+    ok(f"Echo ohne Auswahl: GET elevenlabs ({x})", s == 200 and x.get("stimme") == "elevenlabs", x)
+    s, x = E.api("PUT", pfad, A, {"stimme": "lokal"})
+    ok(f"Echo: lokal -> 409 raum_echo_stimme ({s})", s == 409 and x.get("code") == "raum_echo_stimme", x)
+    s, x = E.api("PUT", pfad, A, {"stimme": "server"})
+    ok(f"Echo: server -> 200, bereit ({x})", s == 200 and x == {"stimme": "server", "bereit": True}, x)
+    s, x = E.api("GET", pfad, A)
+    ok(f"Echo: GET server ({x})", s == 200 and x == {"stimme": "server", "bereit": True}, x)
+    zaehler0 = raum_stimme.zaehler(A)["tag"]
+    r, c = runde(D3, "Wie wird das Wetter morgen?", antwort(f"{S1} {S2}", tokens_s=15))
+    sv = sv_calls()
+    ok(f"server: erster Satz sofort, Rest als ein Aufruf, kein ElevenLabs ({sv}, {c})", sv == [S1, S2] and c == [], (sv, c))
+    with sv_lock:
+        pf = {(x["path"], tuple(x["keys"])) for x in SV["calls"]}
+    ok(f"server: Pfad /tts-strom, nur text ({pf})", pf == {("/tts-strom", ("text",))}, pf)
+    t = r.get("ton") or {}
+    soll = (len(el_pcm(S1)) + len(el_pcm(S2))) // 2 * 4
+    ok(f"server: Ton WAV 48 kHz mit beiden Abschnitten ({t.get('pcm')} / {soll})", t.get("status") == 200 and t.get("rate") == 48000
+       and t.get("pcm") == soll, t)
+    ok("server: kein Zeichenzaehler", raum_stimme.zaehler(A)["tag"] == zaehler0, raum_stimme.zaehler(A))
+    r, c = runde(D3, "Wie viel Zinsen zahle ich?", dict(antwort(""), content=[{"type": "tool_use", "name": "schwere_frage", "input": {}}],
+                                                       stop_reason="tool_use"), dict(antwort(f"{S1} {S2}"), erstes_s=1.5))
+    sv = sv_calls()
+    ok(f"server, Router: Fuellsatz, dann die Antwort als EIN Abschnitt ({sv})", sv == [fuell, f"{S1} {S2}"], sv)
+    t = r.get("ton") or {}
+    soll = (len(el_pcm(fuell)) + len(el_pcm(f"{S1} {S2}"))) // 2 * 4
+    ok(f"server, Router: Ton mit beiden ({t.get('pcm')} / {soll})", t.get("pcm") == soll, t)
+    r, c = runde(D3, "Hallo du.", {"status": 529, "nicht_wiederholen": True})
+    ok(f"server, Fehler vor dem ersten Satz (alter Weg): eine Anfrage an die eigene Stimme ({sv_calls()}, {c})",
+       sv_calls() == [fehl] and c == [], (sv_calls(), c))
+    t = r.get("ton") or {}
+    ok(f"... Ton ({t.get('pcm')})", t.get("pcm") == len(el_pcm(fehl)) // 2 * 4, t)
+    r, c = runde(D3, "Wie wird das Wetter?", antwort(f"{S1} {S2}"), sv_fehler_ab=1)
+    roh = pcm_von(r)
+    ok(f"server scheitert beim ersten Abschnitt (Piper aus) -> Fehlerton ({sv_calls()})", roh and roh == echo_ton.FEHLERTON[:len(roh)]
+       and c == [], len(roh))
+    r, c = runde(D3, "Wie wird das Wetter?", antwort(f"{S1} {S2}", tokens_s=25), sv_fehler_ab=2)
+    t = r.get("ton") or {}
+    soll = len(el_pcm(S1)) // 2 * 4
+    ok(f"server scheitert beim zweiten -> kein Fehlerton, Ton endet nach Satz 1 ({t.get('pcm')} / {soll})",
+       t.get("pcm") == soll and not pcm_von(r).startswith(echo_ton.FEHLERTON[:100]) and c == [], (t, sv_calls()))
+    s, x = E.api("PUT", pfad, A, {"stimme": "elevenlabs"})
+    r, c = runde(D3, "Wie wird das Wetter morgen?", antwort(f"{S1} {S2}", tokens_s=15))
+    ok(f"zurueck auf elevenlabs: ElevenLabs je Abschnitt, eigene Stimme nicht ({c}, {sv_calls()})", s == 200 and c == [S1, S2]
+       and sv_calls() == [], (c, sv_calls()))
+
+
+def part_server_prozess():
+    """4151 im Prozess: Strom mit der eigenen Stimme (Attrappe SV_PORT) - Teilen, Sammeln waehrend Satz 1, Abbruch, Piper."""
+    import asyncio
+    from saga import server_piper
+    dev = {"id": 999451, "uid": "esp-server", "einstellungen": {"stimme": "server"}}
+    lang = " ".join(f"Dann kommt noch Satz Nummer {i} mit ein paar Worten." for i in range(45))
+
+    async def strom(texte, warte_s=0.0, abbrechen=False):
+        st = echo_ton.Strom(dev, "r1")
+        st.dazu(texte[0])
+        if warte_s:
+            await asyncio.sleep(warte_s)
+        for x in texte[1:]:
+            st.dazu(x)
+        if abbrechen:
+            st.abbrechen()
+            await asyncio.sleep(1.5)
+            return b""
+        st.ende()
+        out = []
+        while (ch := await asyncio.wait_for(st.ton.get(), 30)) is not None:
+            out.append(ch)
+        st.abbrechen()
+        return b"".join(out)
+    with sv_lock:
+        SV["calls"].clear()
+    ton = asyncio.run(strom([S1, lang]))
+    sv = sv_calls()
+    teile = stimme_server.teilen(lang, stimme_server.TEXT_MAX)
+    ok(f"Rest laenger als {stimme_server.TEXT_MAX}: Satz 1, dann so wenige Teile wie noetig ({[len(x) for x in sv]})",
+       sv[:1] == [S1] and sv[1:] == teile and len(teile) == -(-len(lang) // stimme_server.TEXT_MAX)
+       and all(len(x) <= stimme_server.TEXT_MAX for x in sv), [len(x) for x in sv])
+    ok("... Ton fuer alle Teile", len(ton) == sum(len(el_pcm(x)) for x in sv) // 2 * 4, len(ton))
+    with sv_lock:
+        SV["calls"].clear()
+    asyncio.run(strom([S1, "Zweiter Satz.", "Dritter Satz."], warte_s=0.15))
+    ok(f"Rest kommt, waehrend Satz 1 noch laeuft: nichts verloren, ein Aufruf ({sv_calls()})",
+       sv_calls() == [S1, "Zweiter Satz. Dritter Satz."], sv_calls())
+    with sv_lock:
+        SV["calls"].clear()
+    asyncio.run(strom([S1, "Zweiter Satz."], warte_s=0.1, abbrechen=True))
+    ok(f"Abbruch: Gesammeltes wird verworfen, kein weiterer Aufruf ({sv_calls()})", sv_calls() == [S1], sv_calls())
+    alt = (stimme_server.stand, server_piper.aktiv, server_piper.sprechen)
+    rufe = []
+
+    def spr(t):
+        rufe.append(t)
+        return b"\x05\x00" * 100
+    try:
+        stimme_server.stand = lambda c=None: None
+        server_piper.aktiv = lambda: True
+        server_piper.sprechen = spr
+        with sv_lock:
+            SV["calls"].clear()
+        ton = asyncio.run(strom([S1, lang]))
+        ok(f"ohne Adresse: Piper spricht, Rest in Stuecken bis {raum_stimme.TEXT_MAX} ({[len(x) for x in rufe]})",
+           rufe[0] == S1 and len(rufe) > 2 and all(len(x) <= raum_stimme.TEXT_MAX for x in rufe[1:])
+           and " ".join(rufe[1:]) == lang and sv_calls() == [] and ton == b"\x05\x00" * 100 * len(rufe), [len(x) for x in rufe])
+    finally:
+        stimme_server.stand, server_piper.aktiv, server_piper.sprechen = alt
+
+
 def part_log():
     lg = E.log_text()
     if lg is None:
@@ -330,6 +503,9 @@ def main():
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     el = Srv(("127.0.0.1", E.EL_PORT), ElH)
     threading.Thread(target=el.serve_forever, daemon=True).start()
+    sv = Srv(("127.0.0.1", SV_PORT), SvH)
+    threading.Thread(target=sv.serve_forever, daemon=True).start()
+    pv_sts = dict(prev.get(stimme_server.SCHLUESSEL) or auth.DEFAULTS[stimme_server.SCHLUESSEL])
     try:
         for port in (E.W, E.FPORT, E.AN_PORT):
             for _ in range(50):
@@ -357,6 +533,8 @@ def main():
             part_fehler()
             part_schwer()
             part_piper()
+            part_server(dot(D3, "Bad"))
+            part_server_prozess()
         messen(did2)
         if not NUR_MESSEN:
             part_log()
@@ -367,6 +545,8 @@ def main():
         proc.terminate()
         proc_an.terminate()
         el.shutdown()
+        sv.shutdown()
+        auth.save_setting(stimme_server.SCHLUESSEL, pv_sts)
         auth.save_setting("ai", pv["ai"])
         K.key_raw(pv["ai"].get("api_key") or "")
         auth.save_setting("ai_stt", pv["ai_stt"] or dict(auth.DEFAULTS["ai_stt"]))
