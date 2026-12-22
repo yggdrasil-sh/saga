@@ -1370,14 +1370,15 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Behoben
 - **Gedächtnis als Raum: Projekt- und Ringnamen besser lesbar (3906).** „Bewusst“, „Unterbewusst“ und die Projektnamen sind
   heller und weich dunkel hinterlegt, auch über hellen Sternhaufen.
-- **Gedächtnis als Raum: Beschriftungen vollständig und ohne Überlappung (3888, 3906).** Namen am Rand rücken ins Bild, statt
-  abgeschnitten zu werden, und liegen nicht mehr übereinander oder auf Kopf, Legende, Detailfeld und Suche; fehlt der Platz,
-  entfällt der weniger wichtige. Der gewählte Stern trägt jetzt immer zuerst seinen Namen – bisher fehlte er oft, und am
-  Auswahlring stand der eines Nachbarn.
+- **Gedächtnis als Raum: Beschriftungen nicht mehr am Rand abgeschnitten und ohne Überlappung (3888, 3906).** Namen am Rand
+  rücken ins Bild und liegen nicht mehr übereinander oder auf Kopf, Legende, Detailfeld und Suche; fehlt der Platz, entfällt
+  der weniger wichtige. Sehr lange Namen enden weiterhin mit „…“. Der gewählte Stern trägt jetzt immer zuerst seinen
+  Namen – bisher fehlte er oft, und am Auswahlring stand der eines Nachbarn.
 - **Gedächtnis als Raum: alles erreichbar, auch bei wenig Platz (3900).** Mit offener Seitenleiste und offenem Chat lag das
   Detailfeld über den Werkzeugen und der Legende, der Titel war abgeschnitten. Die Ansicht richtet sich jetzt nach ihrer
   eigenen Breite statt nach der des Fensters: Schmal erscheinen die Details als Blatt unten, und das Detailfeld beginnt immer
-  unter den Werkzeugen. „Seite öffnen“ bleibt im Blatt stehen, am Handy zeigt ein Verlauf weitere Werkzeuge an.
+  unter den Werkzeugen. „Seite öffnen“ bleibt im Blatt stehen, am Handy zeigt ein Verlauf weitere Werkzeuge an. In niedrigen
+  Ansichten (Handy quer, starker Zoom) stehen die Details rechts, und die Werkzeuge rollen in einer Zeile.
 - **Gedächtnis: tröpfelnder Embedding-Endpunkt gibt seinen Platz nach der Frist frei (2586).** Schickte der Endpunkt alle
   paar Sekunden ein Byte, lief der Aufruf im Hintergrund weiter und konnte alle vier Plätze belegen. Auch Namensauflösung
   und Verbindungsaufbau bekommen nur noch die Restzeit der Frist (4258).

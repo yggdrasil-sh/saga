@@ -279,10 +279,27 @@
       .forEach(function (n) { if (n.abr > 0 && n !== sel) mkL('', n.t, null, n); });
   }
   function placeLabels() {                                   // nur ganz sichtbar und ohne Ueberdeckung, sonst weglassen (3888, 3906)
-    var boxes = fest.slice();
+    var boxes = fest.slice(), sp = sel && sel !== 'core' ? proj(sel.pos) : null, ring = sp ? Math.min(48, size(sel) * 1.6 * KPX / sp.w) : 0;
     function free(b) {
       for (var i = 0; i < boxes.length; i++) { var c = boxes[i]; if (b[0] < c[2] + 3 && c[0] < b[2] + 3 && b[1] < c[3] + 1 && c[1] < b[3] + 1) return false; }
       return true;
+    }
+    // Gewaehlter Stern: ist ueber und unter ihm belegt (hohe Legende), die naechste freie Stelle nehmen - neben dem Ring oder an der
+    // Kante eines Bedienfelds. Nur weglassen, wenn der Stern selbst verdeckt ist.
+    function naechste(s, w, h) {
+      var xs = [s.x - w / 2, s.x + ring + 4, s.x - ring - 4 - w], ys = [s.y - 1.4 * h, s.y + 0.4 * h, s.y - h / 2], best = null, bc = 1e9;
+      function weg(l, r, v) { return Math.max(l - v, 0, v - r); }
+      if (s.x < 0 || s.x > W || s.y < 0 || s.y > H || boxes.some(function (c) { return !weg(c[0], c[2], s.x) && !weg(c[1], c[3], s.y); })) return null;
+      boxes.forEach(function (c) { xs.push(c[2] + 3, c[0] - w - 3); ys.push(c[3] + 1, c[1] - h - 1); });
+      xs.forEach(function (x) {
+        x = Math.max(4, Math.min(W - w - 4, x));
+        ys.forEach(function (y) {
+          var b = [x, y, x + w, y + h], d = Math.hypot(weg(x, x + w, s.x), weg(y, y + h, s.y));
+          var k = d + (d < 3 ? 200 : 0) + 0.2 * Math.hypot(x + w / 2 - s.x, y + h / 2 - s.y);       // nah dran, aber nicht auf dem Stern
+          if (k < bc && y >= 0 && y + h <= H && free(b)) { bc = k; best = b; }
+        });
+      });
+      return best;
     }
     labels.forEach(function (f) {
       var s = (!f.n || f.n.show) && proj(f.n ? f.n.pos : f.p), b = null, w = f.w, h = f.h, wahl = f.n && f.n === sel;
@@ -293,14 +310,13 @@
         if (x < W && x + w > 0) {                            // am Rand: hineinschieben statt abschneiden
           x = Math.max(4, Math.min(W - w - 4, x));
           for (var i = 0; i < ys.length && !b; i++) { b = [x, ys[i], x + w, ys[i] + h]; if (b[1] < 0 || b[3] > H || !free(b)) b = null; }
+          if (!b && wahl) b = naechste(s, w, h);
         }
       }
       f.e.style.display = b ? '' : 'none';
       if (b) { f.e.style.left = b[0].toFixed(1) + 'px'; f.e.style.top = b[1].toFixed(1) + 'px'; boxes.push(b); }
-      if (f.k === 'core' && sel && sel !== 'core') {         // am Auswahlring kein fremder Name: sieht sonst aus wie der des gewaehlten Sterns
-        var c = proj(sel.pos), q = c && Math.min(48, size(sel) * 1.6 * KPX / c.w);
-        if (c) boxes.push([c.x - q, c.y - q, c.x + q, c.y + q]);
-      }
+      // am Auswahlring kein fremder Name: sieht sonst aus wie der des gewaehlten Sterns
+      if (f.k === 'core' && sp) boxes.push([sp.x - ring, sp.y - ring, sp.x + ring, sp.y + ring]);
     });
   }
 
@@ -548,27 +564,35 @@
   }
   function sideShift() {
     if (!sideB) return [0, 0];
-    if (schmal()) return [0, Math.min(0.55, 1 - (toolB + sideB[1]) / H)];          // Mitte zwischen Werkzeugen und Detailfeld
-    return [-Math.min(0.45, (sideB[2] - sideB[0] + 28) / W), 0];
+    if (sideB[0] < W / 3) return [0, Math.min(0.55, 1 - (toolB + sideB[1]) / H)];  // Blatt unten: Mitte zwischen Werkzeugen und Blatt
+    var x = sideB[0] / 2;                                                          // rechts: Mitte des Rests, mit Abstand zu einer hohen Legende
+    if (legB && legB[1] < H / 2 + 60) x = Math.max(x, Math.min((legB[2] + sideB[0]) / 2, legB[2] + 60));
+    return [Math.max(-0.6, 2 * x / W - 1), schmal() ? 1 - (toolB + findT) / H : 0];
   }
   // Lage der Bedienfelder: nur messen, wenn sich etwas geaendert hat (mess), nie in jedem Bild
-  var mess = true, sideB = null, toolB = 72, tools = $('m3-tools');
+  var mess = true, sideB = null, legB = null, toolB = 72, findT = 0, tools = $('m3-tools');
   function lage(e, dx, dy) { return e.offsetWidth ? [e.offsetLeft + dx, e.offsetTop + dy, e.offsetLeft + dx + e.offsetWidth, e.offsetTop + dy + e.offsetHeight] : null; }
   function mehr() { tools.classList.toggle('mehr', tools.scrollLeft + tools.clientWidth < tools.scrollWidth - 4); }
   function messen() {
     mess = false;
-    var top = tools.parentNode, find = $('m3-findbox');
+    var top = tools.parentNode, r0 = root.getBoundingClientRect();
+    function rand(e) { var r = e.getBoundingClientRect(); return r.width ? [r.left - r0.left, r.top - r0.top, r.right - r0.left, r.bottom - r0.top] : null; }
     toolB = top.offsetTop + tools.offsetTop + tools.offsetHeight;
     root.style.setProperty('--m3-th', toolB + 'px');
     mehr();
     sideB = side.classList.contains('off') ? null : lage(side, 0, 0);
-    // Suche und Hinweis sind per translateX(-50%) mittig (mem3d.css)
-    fest = [lage(tools, top.offsetLeft, top.offsetTop), lage(top.firstElementChild, top.offsetLeft, top.offsetTop), lage(leg, 0, 0),
-            lage(find, -find.offsetWidth / 2, 0), lage(hint, -hint.offsetWidth / 2, 0), sideB].filter(Boolean);
+    legB = lage(leg, 0, 0);
+    var fb = rand($('m3-findbox')); findT = fb ? fb[1] : H;  // Suche und Hinweis stehen per transform mittig: Rechteck statt offsetLeft
+    fest = [lage(tools, top.offsetLeft, top.offsetTop), lage(top.firstElementChild, top.offsetLeft, top.offsetTop), legB, fb, rand(hint), sideB]
+      .concat([].map.call(document.querySelectorAll('.cd-btn, .ai-btn'), rand)).filter(Boolean);              // auch die schwebenden Knoepfe unten rechts
     labels.forEach(function (f) { f.e.style.display = ''; });
     labels.forEach(function (f) { f.w = f.e.offsetWidth; f.h = f.e.offsetHeight; });
   }
   tools.addEventListener('scroll', mehr, { passive: true });
+  tools.addEventListener('wheel', function (e) {             // einzeilige Leiste (niedrige Ansicht): Mausrad rollt seitlich
+    if (e.deltaX || e.ctrlKey || tools.scrollWidth <= tools.clientWidth + 4) return;
+    e.preventDefault(); tools.scrollLeft += e.deltaY;
+  }, { passive: false });
   function proj(p) {                                         // Welt -> CSS-Pixel im Bereich (oder null: hinter der Kamera)
     if (!M) return null;
     var x = M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], y = M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13];
@@ -786,7 +810,7 @@
   if (window.ResizeObserver) {
     new ResizeObserver(function () { resize(); }).observe(root);
     var ro = new ResizeObserver(function () { mess = true; wake(); });
-    [tools, tools.parentNode, side, leg, hint].forEach(function (e) { ro.observe(e); });
+    [tools, tools.parentNode, side, leg, hint, $('m3-findbox')].forEach(function (e) { ro.observe(e); });
   } else window.addEventListener('resize', resize);
   if (NARROW.addEventListener) NARROW.addEventListener('change', function () { fitted = false; resize(); });
   resize();
