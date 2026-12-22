@@ -261,7 +261,7 @@ wird gespeichert (auch nicht die Seite selbst). Eingaben behalten und die Meldun
 Synchronisierte Blöcke in synchronisierten Blöcken löst der Server auf. Verschieben des Originals (`blocks/move`) führt
 die Kopien nach. Liegt in einem synchronisierten Block ein Ausklappblock mit einem weiteren synchronisierten Block, gehört
 dieser beim Bearbeiten in der Kopie zum Inhalt des äußeren: die App schickt ihn mit allen Daten zurück, wie sie ihn gelesen
-hat.
+hat. Innen weggelassenes `blocks` behält den Inhalt, `[]` leert ihn.
 
 **Andere Lesepfade.** Suche/Rückverweise: Inhalt zählt nur für A. Veröffentlichen von B: Inhalt nur, wenn A demselben
 Konto gehört oder selbst veröffentlicht ist. Export/Markdown: Inhalt nach den Rechten der exportierenden Person.

@@ -134,11 +134,18 @@ def _originale(blocks):
             if isinstance(x["data"].get("sid"), str) and isinstance(x["data"].get("blocks"), list)}
 
 
+def _uebernehmbar(c, acc, uid, r_owner, r_nid, r_gone):
+    """Darf uid ein Original, das an seiner bisherigen Stelle fehlt, an eine neue mitnehmen? (wie in prepare)"""
+    return r_gone is not None and (uid == r_owner or RANK.get(acc.role(r_nid) or "", 0) >= RANK["edit"]) and _darf(c, r_nid)
+
+
 def _innere(c, acc, a, uid, mine, theirs):
     """4330: synchronisierte Bloecke IM Inhalt einer Kopie (in Ausklappbloecken, Spalten) werden nie einzeln
     durchgeschrieben, sie gehen als Teil des Inhalts mit ins Original auf Seite a (aendert mine):
     - steht der innere Block dort mit Inhalt, bleibt er ein Original; ohne data.blocks geschickt behaelt er seinen Inhalt.
-    - liegt sein Original auf einer anderen Seite, bleibt nur der Verweis {sid} (nichts wird dorthin geschrieben).
+    - liegt sein Original auf einer anderen Seite, bleibt nur der Verweis {sid} (nichts wird dorthin geschrieben). Fehlt
+      es dort (ausgeschnitten), geht der Inhalt nur mit, wenn die Person das Original mitnehmen darf - sonst koennte sich
+      jemand mit erfundenem Inhalt ein fremdes Original aneignen.
     - ein neuer Verweis auf ein Original, das die Person nicht lesen darf, faellt weg."""
     stehen = _originale(theirs)
     bekannt = {x["data"].get("sid") for x in _synced({"blocks": theirs})}
@@ -155,19 +162,14 @@ def _innere(c, acc, a, uid, mine, theirs):
             if not has:
                 d["blocks"] = json.loads(json.dumps(stehen[sid]["data"]["blocks"]))
             continue
-        r = c.execute("SELECT owner, note_id FROM synced_block WHERE sid=?", (sid,)).fetchone()
+        r = c.execute("SELECT owner, note_id, gone_at FROM synced_block WHERE sid=?", (sid,)).fetchone()
         if not r or r[1] == a:
             continue
         if sid not in bekannt and (not acc.role(r[1]) and uid != r[0] or not _darf(c, r[1])):
             weg.add(id(x))
             continue
-        if has:                                          # Inhalt nur weg, wenn er dort wirklich noch steht
-            n = c.execute("SELECT body FROM note WHERE id=? AND format='blocks' AND deleted_at IS NULL", (r[1],)).fetchone()
-            try:
-                if n and _find(json.loads(n[0]), sid):
-                    d.pop("blocks")
-            except ValueError:
-                pass
+        if has and not _uebernehmbar(c, acc, uid, r[0], r[1], r[2]):
+            d.pop("blocks")
     if weg:
         for lst in _lists(mine):
             lst[:] = [x for x in lst if id(x) not in weg]
@@ -196,6 +198,21 @@ def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
                                                f"({','.join('?' * len(sids))}) FOR UPDATE", tuple(sids)).fetchall()}
     drop, seen_orig, seen_any = set(), set(), set()
     drin = set()                                         # 4330: Bloecke im Inhalt einer Kopie gehoeren zu deren Inhalt
+    # 4341: Original, das hier MIT Inhalt gespeichert ist, aber noch auf der Seite eingetragen ist, von der es stammt (dort
+    # ausgeschnitten): der Inhalt bleibt hier, auch wenn diese Person die alte Seite nicht sehen darf und ihn deshalb
+    # nicht zurueckschickt - die Eintragung geht auf diese Seite ueber
+    behalten = set()
+    try:
+        alt = _originale(json.loads(old_body)["blocks"]) if old_sids else {}
+    except (ValueError, KeyError, TypeError):
+        alt = {}
+    for b in blocks:
+        d = b["data"]
+        r = rows.get(d.get("sid")) if isinstance(d.get("sid"), str) else None
+        if r is not None and d.get("sid") in alt and r[1] != nid and r[4] is not None:
+            behalten.add(d["sid"])
+            if not isinstance(d.get("blocks"), list):
+                d["blocks"] = json.loads(json.dumps(alt[d["sid"]]["data"]["blocks"]))
     # Bloecke mit Inhalt zuerst: steht eine Kopie derselben sid VOR dem Original, faellt die Kopie weg, nicht das Original
     for b in sorted(blocks, key=lambda x: not isinstance(x["data"].get("blocks"), list)):
         if id(b) in drin:
@@ -233,8 +250,8 @@ def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
             seen_orig.add(sid)                           # Original dieser Seite
             plan["originals"][sid] = (b.get("id") or "", d["blocks"])
             continue
-        if r_gone is not None and has and sid not in seen_orig and "sync1" in caps and (
-                uid == r_owner or RANK.get(acc.role(r_nid) or "", 0) >= RANK["edit"]) and _darf(c, r_nid):
+        if r_gone is not None and has and sid not in seen_orig and (
+                sid in behalten or "sync1" in caps and _uebernehmbar(c, acc, uid, r_owner, r_nid, r_gone)):
             seen_orig.add(sid)                           # Original war weg (z. B. ausgeschnitten): diese Seite wird seine Heimat
             plan["originals"][sid] = (b.get("id") or "", d["blocks"])
             continue
@@ -418,21 +435,33 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
             new_body = nextcloud.check_body(uid, a, row[1], row[2], new_body)
         except nextcloud.Rejected:
             return "denied"
+    vorher, eintragen = _originale(theirs), {}           # 4330/4341: innere Originale dieser Seite
+    for s2, x in _originale(merged).items():
+        if s2 == sid or not SID_RE.fullmatch(s2):
+            continue
+        r2 = c.execute("SELECT owner, note_id, gone_at FROM synced_block WHERE sid=? FOR UPDATE", (s2,)).fetchone()
+        if r2 is None:                                   # neu: gleich eintragen, sonst zeigt eine Kopie "nicht gefunden"
+            eintragen[s2] = x
+        elif r2[1] == a:
+            if s2 not in vorher or vorher[s2]["data"]["blocks"] != x["data"]["blocks"]:
+                eintragen[s2] = x
+        elif _uebernehmbar(c, acc, uid, *r2):
+            eintragen[s2] = x
+    neu = heimat_rev(c, row[3] + 1, eintragen, a)        # 4341: zugezogenes Original hebt die Revision an
     _snapshot(c, owner_a, a, row[:3], now, force=bool(info.get("conflicts") or info.get("lost")), author=row[5], by=uid)
-    c.execute("UPDATE note SET body=?, rev=rev+1, updated_by=?, updated_actor=?, updated=? WHERE id=? AND uid=?",
-              (new_body, uid, actor.note_actor(), now, a, owner_a))
-    keep_base(c, a, row[3] + 1, row[0], new_body, "blocks", now, (row[3], row[0], row[1], row[2]))
+    c.execute("UPDATE note SET body=?, rev=?, updated_by=?, updated_actor=?, updated=? WHERE id=? AND uid=?",
+              (new_body, neu, uid, actor.note_actor(), now, a, owner_a))
+    keep_base(c, a, neu, row[0], new_body, "blocks", now, (row[3], row[0], row[1], row[2]))
     mentions.sync(c, owner_a, a, row[1], new_body, uid)
     c.execute("UPDATE synced_block SET content=?, rev=?, updated=? WHERE sid=?",
-              (json.dumps(merged, ensure_ascii=False)[:CONTENT_MAX], row[3] + 1, now, sid))
-    vorher, innen = _originale(theirs), []               # 4330: innere Originale dieser Seite nachfuehren
-    for s2, x in _originale(merged).items():
-        content = json.dumps(x["data"]["blocks"], ensure_ascii=False)
-        if s2 != sid and (s2 not in vorher or vorher[s2]["data"]["blocks"] != x["data"]["blocks"]):
-            c.execute("UPDATE synced_block SET content=?, rev=?, updated=? WHERE sid=? AND note_id=?",
-                      (content[:CONTENT_MAX], row[3] + 1, now, s2, a))
-            innen.append(s2)
-    bus.fire("note.saved", c, note_id=a, owner=owner_a, rev=row[3] + 1, by=uid, updated=now, origin=origin)
+              (json.dumps(merged, ensure_ascii=False)[:CONTENT_MAX], neu, now, sid))
+    for s2, x in eintragen.items():
+        c.execute("INSERT INTO synced_block (sid, owner, note_id, block_id, content, rev, updated) VALUES (?,?,?,?,?,?,?) "
+                  "ON CONFLICT (sid) DO UPDATE SET owner=excluded.owner, note_id=excluded.note_id, block_id=excluded.block_id, "
+                  "content=excluded.content, rev=excluded.rev, updated=excluded.updated, gone_at=NULL",
+                  (s2, owner_a, a, x.get("id") or "", json.dumps(x["data"]["blocks"], ensure_ascii=False)[:CONTENT_MAX], neu, now))
+    innen = list(eintragen)
+    bus.fire("note.saved", c, note_id=a, owner=owner_a, rev=neu, by=uid, updated=now, origin=origin)
     bus.fire("page.content", c, owner=owner_a, note_id=a, by=uid)        # Webhooks page.updated (A)
     notify_refs(c, [sid] + innen, uid, now, origin, skip=skip)
     return "merged" if info.get("conflicts") else "ok"

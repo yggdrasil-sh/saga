@@ -1368,6 +1368,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **In eine Kopie verschobenes Original bleibt erhalten (4341).** Wurde ein synchronisierter Block ausgeschnitten und in die
+  Kopie eines anderen eingefügt, sah dessen Eigentümer ohne Zugriff auf die alte Seite „kein Zugriff“, und sein nächstes
+  Speichern entfernte den Text.
 - **Verschobenes Original eines synchronisierten Blocks: offene Kopien überschreiben nichts mehr (4341).** Zog das Original
   auf eine andere Seite (Blöcke verschieben oder Ausschneiden und Einfügen), konnte Weitertippen in einer noch offenen Kopie
   fremde Änderungen dort ohne Hinweis zurücksetzen.
