@@ -713,6 +713,57 @@ def p_leistung():
         E.vergessen(U)
 
 
+def p_leistung_lang():
+    """4007: Stuecke in echter Laenge (ausgelagerter tsvector). Frueher las die Stichwortsuche jeden tsvector (Seq-Scan und
+    ts_rank_cd): Sekunden je Frage. Dazu Rang der Kandidaten, Konto- und Filtergrenze, Planer-Schalter danach wieder normal."""
+    import numpy as np
+    U, V, N = "arch-lang-" + secrets.token_hex(3), "arch-lang2-" + secrets.token_hex(3), 6000
+    rng = np.random.default_rng(4007)
+    haeufig = [f"alltag{chr(97 + i)}" for i in range(14)]                       # je Wort in rund einem Viertel der Stuecke
+    vok = np.array([f"wort{i}" for i in range(20000)])
+    ziel = "Kranich Kolibri Laterne Zielstueck"
+    try:
+        with db.connect() as c, c:
+            for u in (U, V):
+                MA.setzen(c, u, True)
+                sid = c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert) VALUES (?,?,?,?,?,?,?) RETURNING id",
+                                (u, "claude-code", "lang", NOW, NOW, NOW, NOW)).fetchone()[0]
+                rows = []
+                for i in range(N if u == U else 3):
+                    w = list(vok[rng.integers(0, len(vok), 420)]) + [h for h in haeufig if rng.random() < 0.25]
+                    if i == 1 or u == V:                                         # das aelteste Stueck mit allen Worten der Frage
+                        w += ziel.split() + haeufig[:3]
+                    rows.append((u, sid, "claude-code", "", i, 0, NOW - (N - i), f"l{i}", " ".join(w), f"lt{i}", NOW))
+                c.executemany("INSERT INTO mem_archiv (uid, sitzung_id, kanal, projekt, nr, teil, zeit, paar_hash, text, text_hash, angelegt) "
+                              "VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+        with db.connect() as c:                                                  # wie Autovacuum (Statistik fuer den Planer)
+            c.execute("ANALYZE mem_archiv")
+            c.commit()
+        frage = ziel + " " + " ".join(haeufig[:12])
+        ts = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            MA.suche(U, " ".join(haeufig) + " Kranich", None, None, 5)
+            ts.append((time.perf_counter() - t0) * 1000)
+        ts.sort()
+        ok(f"4007 Leistung: {N} lange Stuecke, 15 Worte, Median {ts[1]:.0f} ms (<= 400)", ts[1] <= 400, ts)
+        out = MA.suche(U, ziel + " " + " ".join(haeufig[:3]), None, None, 5)
+        ok("4007 Stueck mit allen Worten steht vorn, obwohl Tausende einzelne Worte treffen", out and out[0]["nr"] == 1, out)
+        with db.connect() as c:
+            worte = memory.keywords(frage)
+            ids = MA._stichwort_ids(c, worte, 0, worte, "uid=?", [U])
+            wem = {r[0] for r in c.execute("SELECT DISTINCT uid FROM mem_archiv WHERE id = ANY(?)", (ids,)).fetchall()}
+            ok("4007 Kandidaten: hoechstens K_KW und nur aus dem eigenen Konto", len(ids) == MA.K_KW and wem == {U}, (len(ids), wem))
+            ok("4007 Kandidaten: Filter gilt vor dem Kappen", MA._stichwort_ids(c, worte, 0, worte, "uid=? AND nr=?", [U, 1]) == [ids[0]], ids[:3])
+            an = [c.execute(f"SHOW {x}").fetchone()[0] for x in ("enable_seqscan", "enable_indexscan")]
+            ok("4007 Planer-Schalter nach der Abfrage wieder an", an == ["on", "on"], an)
+    finally:
+        for u in (U, V):
+            pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
+            pg("DELETE FROM mem_archiv_sitzung WHERE uid=?", (u,))
+            pg("DELETE FROM user_kv WHERE uid=?", (u,))
+
+
 def aufraeumen():
     for u in (A, B):
         pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
@@ -923,7 +974,7 @@ def p_filterwechsel():
 
 
 PARTS = [p_schema, p_schalter, p_rechte, p_ablegen, p_konten, p_lesen, p_loeschen, p_pruefung, p_runde3, p_orakel, p_suche_vorbereiten, p_byte_gleich, p_suche, p_used,
-         p_mcp, p_nachfiltern, p_filterwechsel, p_leistung]
+         p_mcp, p_nachfiltern, p_filterwechsel, p_leistung, p_leistung_lang]
 
 
 def main():

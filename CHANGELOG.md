@@ -1368,6 +1368,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv
+  weiter, dauerte das bei einem Archiv aus etwa 15 000 Stücken 0,6 bis 6 Sekunden, je mehr Wörter die Frage hatte. Die
+  Stichwortsuche nutzt jetzt nur noch den Volltext-Index und liest die Suchvektoren der Stücke nicht mehr. Gemessen: 0,15
+  bis 0,3 Sekunden. Vorausgewählt werden die Stücke, die die meisten Wörter der Frage enthalten. Dadurch fallen gute
+  Treffer nicht mehr aus der Vorauswahl. Keine Migration.
 - **In eine Kopie verschobenes Original bleibt erhalten (4341).** Wurde ein synchronisierter Block ausgeschnitten und in die
   Kopie eines anderen eingefügt, sah dessen Eigentümer ohne Zugriff auf die alte Seite „kein Zugriff“, und sein nächstes
   Speichern entfernte den Text.

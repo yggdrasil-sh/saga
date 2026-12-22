@@ -994,6 +994,38 @@ def bewerten(text, rel, rare, kws, bezug, now, mit_vek, w=None):
     return tor, s, {"rel": rel, "kw": kw, "fresh": fresh}
 
 
+def _stichwort_ids(c, worte, n_rare, kws, where, fa, k=K_KW):
+    """Kandidaten aus dem Volltext -> hoechstens k ids, beste Abdeckung zuerst (4007). worte = seltene Stichworte (die ersten
+    n_rare) und Stichworte der Frage.
+
+    Nur der GIN-Index sagt, welches Wort in welchem Stueck steht: tsv wird dabei nie gelesen. Frueher sortierte ts_rank_cd alle
+    Treffer; das entpackte je Stueck den ausgelagerten tsvector, und der Planer nahm dazu einen Seq-Scan (er kennt die Kosten
+    des Entpackens nicht) - Sekunden je Frage, wachsend mit Archiv und Zahl der Worte. Deshalb hier die Planer-Schalter, nur in
+    dieser Transaktion und nur fuer diese eine Abfrage (jit: die kuenstlich hohen Kosten wuerden sonst jedes Mal uebersetzt).
+    Rang wie in bewerten: groesserer Anteil der gefundenen Worte (seltene bzw. alle), dann Summe der Wortseltenheit, dann neuer."""
+    for x in ("enable_seqscan", "enable_indexscan", "jit"):
+        c.execute(f"SET LOCAL {x} = off")
+    rows = c.execute("SELECT m.id, bit_or(1::bigint << (w.i - 1)::int) FROM unnest(?::text[]) WITH ORDINALITY AS w(t, i) "
+                     "JOIN mem_archiv m ON m.tsv @@ plainto_tsquery('simple', w.t) GROUP BY m.id", (worte,)).fetchall()
+    for x in ("enable_seqscan", "enable_indexscan", "jit"):
+        c.execute(f"SET LOCAL {x} = DEFAULT")
+    if not rows:
+        return []
+    masken = dict(rows)                  # der Volltext-Index kennt kein Konto: erst hier uid, Filter, Grabstein und Marke
+    ids = [r[0] for r in c.execute(f"SELECT id FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [list(masken)]).fetchall()]
+    if len(ids) <= k:
+        return ids
+    ids = np.array(ids, dtype=np.int64)
+    m = np.array([masken[i] for i in ids.tolist()], dtype=np.int64)
+    da = ((m[:, None] >> np.arange(len(worte))) & 1).astype(np.float64)          # Stueck x Wort
+    idf = np.log1p(len(ids) / (1.0 + da.sum(axis=0)))
+    kwi = [worte.index(x) for x in kws]
+    anteil = da[:, kwi].mean(axis=1) if kwi else np.zeros(len(ids))
+    if n_rare:
+        anteil = np.maximum(anteil, da[:, :n_rare].mean(axis=1))
+    return ids[np.lexsort((-ids, -(da @ idf), -anteil))[:k]].tolist()
+
+
 def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None, bis=None, projekt=None, now=None, voll=False,
           mit_sensiblen=True):
     """Archiv-Treffer zur Frage -> Liste (docs/MEMORY.md 15.5). qv = eingebettete Frage (float32, Laenge 1) oder None.
@@ -1032,11 +1064,8 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
             ids, mat, sens = E.bits(c, uid, model, mit_maske=True)
             hat_vek = len(ids) > 0
             cand.update(E.vorauswahl(ids, mat, qv, K_BIN, None if mit_sensiblen else sens))
-        tq = " || ".join(["plainto_tsquery('simple', ?)"] * len(worte))
         if worte:
-            rows = c.execute(f"SELECT id FROM mem_archiv WHERE {where} AND tsv @@ ({tq}) ORDER BY ts_rank_cd(tsv, ({tq}), 32) DESC, id DESC "
-                             "LIMIT ?", fa + worte + worte + [K_KW]).fetchall()
-            cand.update(r[0] for r in rows)
+            cand.update(_stichwort_ids(c, worte, len(rare), kws, where, fa))
         if not cand:
             return []
         rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model, "
