@@ -1232,7 +1232,9 @@ warm ~40 ms (aus dem Zwischenspeicher), Antwort ~190 KB vor gzip.
   meistgenutzte Sterne. Maße der Namen und Bedienfelder werden nur bei Änderungen gelesen, nicht je Bild.
 - Platz: maßgeblich ist die Breite der Ansicht (`@container m3`), nicht des Fensters. Schmal (≤ 760 px, auch am Rechner mit
   Seitenleiste und Chat): Details als Blatt unten (höchstens 42 %, „Seite öffnen“ bleibt stehen), Werkzeuge brechen mit der
-  Maus um und rollen am Touchgerät seitlich, Legende nur ohne offenes Blatt. Breiter beginnt das Detailfeld unter den Werkzeugen.
+  Maus um und rollen am Touchgerät seitlich, Legende nur ohne offenes Blatt. Niedrig (≤ 620 px): Werkzeuge einzeilig; ≤ 540 px:
+  „Seite öffnen“ rollt mit; ≤ 460 px: Details rechts statt unten (bei sehr schmaler Ansicht erst ≤ 360 px).
+  Breiter als 760 px beginnt das Detailfeld unter den Werkzeugen.
 - Handy (Fenster ≤ 760 px): Legende aus, Auswahl rückt über das Blatt, Kamera passt
   die Schalen in die schmale Seite, zwei Finger zoomen, Ziele ≥ 44 px, Tab-Leiste bleibt erreichbar.
 - Ohne WebGL: freundlicher Hinweis mit Link zum Graphen.
