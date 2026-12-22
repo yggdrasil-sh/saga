@@ -4,6 +4,7 @@
 #                                                 aus E0/2.3, Ton-Datei, Knoten-Binaries; prueft age, Python-Playwright, pg_trgm
 #   umgebung.sh lauf <art> <slot> <reihe> [tag]  eine Reihe (slot 0-8) in eigenem Netz-Namensraum <UMG_NS><slot> laufen lassen
 #                                                 (<reihe> mit oder ohne tests/; ein Slot = ein Lauf zur Zeit, Sperre je Namensraum)
+#                                                 Exit-Code: 0 nur bei gruener Reihe, 2 = Reihe fehlt, 3 = Slot belegt, sonst wie die Reihe
 #   umgebung.sh stop <slot>                       Reste eines Laufs beenden (nur PIDs im Namensraum), Namensraum loeschen
 #   umgebung.sh env                               verwendete Pfade/Variablen zeigen
 # Arten: server (ein Server), sso (+ LDAP-Attrappe ldap.test:389 mit StartTLS, OIDC-Attrappe mockoidc:8080),
@@ -35,26 +36,44 @@ export UMG_NS=${UMG_NS:-um} UMG_DB=${UMG_DB:-saga_umg}
 E0_REF=${UMG_E0_REF:-cfac8b11}       # Spitze von feature/24-e0 (Merge ff6e4282); calls.js = 07fbfe53 "2.4 E0 Web"
 PGSOCK=${UMG_PGSOCK:-/tmp/.s.PGSQL.55432}
 
+ca_frisch() {   # ca_frisch <sekunden>: CA und Serverzertifikat sind da und noch mindestens so lange gueltig
+  local C; for C in ca srv; do openssl x509 -in $UMG/ca/$C.pem -noout -checkend "$1" > /dev/null 2>&1 || return 1; done
+}
+
+ca_erneuern() {   # ca_erneuern <sekunden>: Test-CA, Serverzertifikat und NSS-DB neu, wenn sie fehlen oder so bald ablaufen
+  mkdir -p $UMG/ca $UMG/home/.pki
+  (
+    flock 9
+    if ! ca_frisch "$1"; then
+      # Nur Test-Schluessel, nur fuer localhost/ldap.test/mockoidc - liegt nie im Repo. Vorhandene Schluessel bleiben: schon
+      # ausgestellte Zertifikate (tools/handbuch-stack.sh) gelten so auch nach dem Erneuern. Erst fertig bauen, dann tauschen.
+      T=$(mktemp -d $UMG/ca/neu.XXXXXX) || exit 1
+      for K in ca srv; do
+        [ -s $UMG/ca/$K.key ] && cp $UMG/ca/$K.key $T/$K.key || openssl genrsa -out $T/$K.key 2048 2>/dev/null
+      done
+      printf 'subjectAltName=DNS:localhost,DNS:ldap.test,DNS:mockoidc,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > $T/srv.ext
+      openssl req -x509 -new -key $T/ca.key -days 365 -subj "/CN=Saga Testumgebung CA (nur Test)" -out $T/ca.pem \
+          -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null &&
+        openssl req -new -key $T/srv.key -subj "/CN=localhost" -out $T/srv.csr 2>/dev/null &&
+        openssl x509 -req -in $T/srv.csr -CA $T/ca.pem -CAkey $T/ca.key -CAserial $T/ca.srl -CAcreateserial -days 365 -extfile $T/srv.ext \
+          -out $T/srv.pem 2>/dev/null && chmod 600 $T/*.key && mv -f $T/* $UMG/ca/ || { echo "WARNUNG: Test-CA nicht erneuert"; rm -rf $T; exit 1; }
+      rmdir $T
+      rm -f $UMG/home/.pki/nssdb/cert9.db        # Chromium soll der neuen CA vertrauen
+      echo "Test-CA neu: $(openssl x509 -in $UMG/ca/ca.pem -noout -enddate)"
+    fi
+    # Chromium (Playwright) vertraut der Test-CA nur ueber die NSS-DB im HOME des Laufs (HOME=$UMG/home), nicht systemweit
+    if [ ! -f $UMG/home/.pki/nssdb/cert9.db ]; then
+      N=$(mktemp -d $UMG/home/.pki/neu.XXXXXX) &&
+        certutil -d sql:$N -N --empty-password && certutil -d sql:$N -A -n saga-umg-test-ca -t "C,," -i $UMG/ca/ca.pem &&
+        chmod 755 $N && rm -rf $UMG/home/.pki/nssdb && mv $N $UMG/home/.pki/nssdb || { echo "WARNUNG: NSS-DB nicht erneuert"; exit 1; }
+    fi
+  ) 9> $UMG/ca/.lock
+}
+
 einrichten() {
   mkdir -p $UMG/ca $UMG/home $UMG/e0 $UMG/log $UMG/run
-  if [ ! -f $UMG/ca/ca.pem ]; then
-    # Nur Test-Schluessel, 30 Tage, nur fuer localhost/ldap.test/mockoidc - liegt nie im Repo
-    openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Saga Testumgebung CA (nur Test)" -keyout $UMG/ca/ca.key \
-      -out $UMG/ca/ca.pem -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
-    openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout $UMG/ca/srv.key -out $UMG/ca/srv.csr 2>/dev/null
-    printf 'subjectAltName=DNS:localhost,DNS:ldap.test,DNS:mockoidc,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > $UMG/ca/srv.ext
-    openssl x509 -req -in $UMG/ca/srv.csr -CA $UMG/ca/ca.pem -CAkey $UMG/ca/ca.key -CAcreateserial -days 30 -extfile $UMG/ca/srv.ext \
-      -out $UMG/ca/srv.pem 2>/dev/null
-    chmod 600 $UMG/ca/*.key
-    rm -rf $UMG/home/.pki
-  fi
+  ca_erneuern $((30*86400))
   echo "CA: $(openssl x509 -in $UMG/ca/ca.pem -noout -subject -enddate | tr '\n' ' ')"
-  # Chromium (Playwright) vertraut der Test-CA nur ueber die NSS-DB im HOME des Laufs (HOME=$UMG/home), nicht systemweit
-  if [ ! -d $UMG/home/.pki/nssdb ]; then
-    mkdir -p $UMG/home/.pki/nssdb
-    certutil -d sql:$UMG/home/.pki/nssdb -N --empty-password
-    certutil -d sql:$UMG/home/.pki/nssdb -A -n saga-umg-test-ca -t "C,," -i $UMG/ca/ca.pem
-  fi
   echo "NSS: $(certutil -d sql:$UMG/home/.pki/nssdb -L | grep -c saga-umg) Eintrag"
   # LDAP-Attrappe: ldaptor/twisted/pyOpenSSL nur unter $UMG/pylib (nicht im venv)
   PYTHONPATH=$UMG/pylib python -c "import ldaptor, twisted, OpenSSL" 2>/dev/null || pip install -q --target $UMG/pylib ldaptor
@@ -108,6 +127,12 @@ lauf() {
   # Nur die ersten 5 Zeilen zaehlen (ein Kommentar "# labor: ..." weiter unten soll eine Reihe nicht still ueberspringen).
   local TFP=$WT/tests/$F KIND
   case $F in /*) TFP=$F;; esac
+  # 3748: eine Reihe, die es nicht gibt (Tippfehler), lief frueher bis zu Server und Datenbank und endete mit Exit 0
+  if [ ! -f "$TFP" ]; then
+    echo "Reihe nicht gefunden: $TFP"; mkdir -p $UMG
+    printf '%s\t%s\t%s\trc=2\tok=0\tfail=0\tskip=0\ttb=-\t0s\t%s\t%s\n' "$(basename $F)${TAG:+.$TAG}" fehlt "$SLOT" "$(date +%T)" - | tee -a $UMG/ergebnis.tsv
+    return 2
+  fi
   KIND=$(head -n 5 "$TFP" 2>/dev/null | grep -a -m1 -E '^(//|#) (treiber|labor):' | sed -E 's#^(//|\#) (treiber|labor): *#\2\t#')
   if [ -n "$KIND" ] && [ "${UMG_TREIBER:-0}" != 1 ]; then
     local W=${KIND%%$'\t'*} WHY=${KIND#*$'\t'} NM=$(basename $F)${TAG:+.$TAG} LG
@@ -130,6 +155,10 @@ lauf() {
   # 3297: Reihen, die selbst saga-media/gjallarhorn aus UMG_BIN starten (eigene Instanz, SAGA_MEDIA_BIN), brauchen die Binaries auch bei Art server
   case $(basename $F) in einport.py|horn_admin_eingebaut.py) bauen || echo "WARNUNG: ohne Binaries bauen diese Reihen selbst (go build)" ;; esac
   case $ART in knoten|fedknoten) bauen || { echo "ohne gjallarhorn/saga-media kein Lauf der Art $ART (UMG_BIN=$UMG_BIN)"; exit 2; } ;; esac
+  # Test-CA abgelaufen (oder in der naechsten Stunde): jetzt erneuern, sonst scheitern alle Reihen mit TLS ohne klare Ursache
+  [ ! -f $UMG/ca/ca.pem ] || ca_frisch 3600 || ca_erneuern 3600
+  # Python-Reihen mit Browser brauchen Playwright aus UMG_PWLIB - auch ohne UMG_PYX von Hand
+  case $F in *.py) [ -z "${UMG_PYX:-}" ] && grep -qE '^ *(from|import) playwright' "$TFP" && export UMG_PYX=$UMG_PWLIB ;; esac
   local RUN=$UMG/run/$SLOT LOG=$UMG/log/$SLOT/$NAME.log     # je Slot: dieselbe Reihe in zwei Slots ueberschreibt sich nicht (Bugs-DB 2810)
   mkdir -p $UMG/log/$SLOT
   local T0=$(date +%s)
@@ -159,7 +188,12 @@ lauf() {
   [ "$NOK" = 0 ] && NOK=$(sed -nE 's/.*ALLES OK \(([0-9]+) Pr.*/\1/p; s/^[^0-9]*[0-9]+\/([0-9]+) .*ALLES GRUEN.*/\1/p' "$LOG" | tail -1) && NOK=${NOK:-0}
   local SL=$(ls $RUN/server.log $RUN/fed/*/server.log 2>/dev/null)
   [ -n "$SL" ] && TB=$(cat $SL | grep -a -c Traceback)
+  # 3748: gruen ohne eine einzige gezaehlte Pruefung ist kein Beleg - in der Tabelle als ok=leer
+  [ "${RC:-?}" = 0 ] && [ "$NOK$NF$NS_" = 000 ] && { NOK=leer; echo "HINWEIS $NAME: rc=0, aber keine Pruefung gezaehlt - kein Beleg"; }
   printf '%s\t%s\t%s\trc=%s\tok=%s\tfail=%s\tskip=%s\ttb=%s\t%ss\t%s\t%s\n' "$NAME" "$ART" "$SLOT" "${RC:-?}" "$NOK" "$NF" "$NS_" "$TB" "$(($(date +%s)-T0))" "$(date +%T)" "$LOG" | tee -a $UMG/ergebnis.tsv
+  # 3748: Exit-Code wie die Reihe; ohne Ergebnis (Abbruch vor dem Test) oder mit gezaehlten Fehlern nie 0
+  [ "${RC:-1}" = 0 ] && [ "$NF" != 0 ] && return 1
+  return ${RC:-1}
 }
 
 case ${1:-} in
@@ -167,5 +201,5 @@ case ${1:-} in
   lauf) shift; lauf "$@" ;;
   stop) aufraeumen $UMG_NS${2:?slot}; echo "$UMG_NS$2 weg" ;;
   env) echo "UMG=$UMG UMG_BIN=$UMG_BIN UMG_GOBIN=$UMG_GOBIN UMG_PWLIB=$UMG_PWLIB UMG_NS=$UMG_NS UMG_DB=$UMG_DB E0=$E0_REF WT=$WT" ;;
-  *) sed -n 2,24p "$0" ;;
+  *) sed -n 2,25p "$0" ;;
 esac

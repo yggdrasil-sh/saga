@@ -96,6 +96,9 @@ def aussen(nur):
                                cwd=os.path.join(ROOT, d), env=dict(env, CGO_ENABLED="0"), check=True)
     # Zertifikat des eingebauten Knotens fuer node.saga.example (Test-CA der Umgebung, 30 Tage, nur im Lauf)
     hc = os.path.join(hb, "node-saga")
+    if os.path.exists(hc + ".pem") and subprocess.run(["openssl", "x509", "-in", hc + ".pem", "-noout", "-checkend", "86400"],
+                                                     stdout=subprocess.DEVNULL).returncode:
+        os.remove(hc + ".pem")                  # laeuft binnen eines Tages ab: neu ausstellen
     if not os.path.exists(hc + ".pem") and os.path.exists(os.path.join(umg, "ca", "ca.key")):
         sh = (f'openssl req -newkey rsa:2048 -nodes -subj "/CN={NODE}" -keyout {hc}.key -out {hc}.csr 2>/dev/null && '
               f"printf 'subjectAltName=DNS:{NODE},DNS:localhost\\nextendedKeyUsage=serverAuth\\nbasicConstraints=CA:FALSE\\n' > {hc}.ext && "

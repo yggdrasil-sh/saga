@@ -47,6 +47,10 @@ if [ -z "${UMG_BIN:-}" ]; then
   fi
 fi
 HCERT=$HB_DIR/knoten-verein
+# Zertifikate laufen nach 30 Tagen ab: rechtzeitig neu ausstellen
+for C in "$HCERT" "$HB_DIR/tls-anzeige"; do
+  [ ! -s "$C.pem" ] || openssl x509 -in "$C.pem" -noout -checkend 86400 > /dev/null || rm -f "$C.pem"
+done
 if [ ! -s "$HCERT.pem" ] && [ -s "$UMG/ca/ca.key" ]; then
   openssl req -newkey rsa:2048 -nodes -subj "/CN=knoten.verein.example" -keyout "$HCERT.key" -out "$HCERT.csr" 2>/dev/null &&
     printf 'subjectAltName=DNS:knoten.verein.example,DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > "$HCERT.ext" &&

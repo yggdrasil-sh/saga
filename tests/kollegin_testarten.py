@@ -1,3 +1,4 @@
+# treiber: kollegin_jobs.py und kollegin_fehler.py (gemeinsame Hilfen, keine eigene Reihe)
 """Gemeinsame Test-Arten und Hilfen fuer tests/kollegin_jobs.py und tests/kollegin_fehler.py (2.6, Bugs-DB 2266 K-A2) -
 keine eigene Reihe. Auftragsarten ohne saga/tools.py:
   test.echo   erledigt sofort, Ergebnis = args, units = args.units

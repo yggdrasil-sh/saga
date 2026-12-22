@@ -46,5 +46,6 @@ wait $P
 REST=$(( $(wc -l < $Q/liste) - $(wc -l < $Q/pos) ))     # nur >0, wenn alle Arbeiter wegen belegter Slots endeten
 rm -rf $Q
 ROT=$(awk -F'\t' '$4!="rc=0" || $6!="fail=0"' $OUT | wc -l)
+LEER=$(awk -F'\t' '$5=="ok=leer" {print $1}' $OUT | tr '\n' ' '); [ -n "$LEER" ] && echo "ohne gezaehlte Pruefung (kein Beleg): $LEER"
 echo "fertig: $(wc -l < $OUT) Reihen, rot: $ROT, nicht gelaufen: $REST (siehe $OUT)"; [ -s $OUT.belegt ] && echo "belegte Slots: $OUT.belegt"
 [ "$ROT" = 0 ] && [ "$REST" = 0 ]   # Exit-Code 0 nur ohne Rot und ohne ungelaufene Reihen

@@ -43,6 +43,12 @@ Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 
 - **Editor (3296):** Server-Standard ist Tiptap. Reihen, die `useEditor`/`setEditor`/`SAGA_EDITOR`/`editor.engine` nutzen, bekommen
   automatisch Admin `editor.engine = choice` (`UMG_EDITOR=choice`; von Hand `editorjs|tiptap|choice`, `konten.py`), die Konto-Wahl stellt
   die Reihe selbst um (`SAGA_EDITOR`, Standard `editorjs`). `browser_tiptap_*.js` und `browser_pm_diag.js` laufen mit `SAGA_EDITOR=tiptap`.
+- **Exit-Code (3748):** `lauf` endet nur bei einer grünen Reihe mit 0, sonst mit dem Code der Reihe (1, wenn sie Fehler zählt oder
+  gar nicht bis zum Test kam). Eine Reihe, die es nicht gibt, meldet sofort `Reihe nicht gefunden` und endet mit 2, ohne etwas zu
+  starten. 3 heißt: Slot belegt. `rc=0` mit `skip=1` (Treiber, Labor) oder `ok=leer` ist kein Beleg.
+- **Test-CA:** gilt 365 Tage. `einrichten` erneuert sie 30 Tage vor dem Ablauf, `lauf` spätestens in der letzten Stunde. Die Schlüssel
+  bleiben dabei gleich.
+- **Selbsttest:** `tools/testumgebung/selbsttest.sh` prüft beides mit eigenem Ordner, Namensraum und eigener DB.
 - **Ein Slot = ein Lauf zur Zeit:** Namensraum `um<slot>`, DB `saga_umg_<slot>`, `run/<slot>` und Ports gehören dem Slot.
   Ein zweiter Lauf auf einem belegten Slot bricht mit „Slot … ist belegt“ ab (Sperre `/run/lock/saga-umgebung-um<slot>.lock`,
   auch über verschiedene `UMG`-Ordner hinweg; dazu je `$UMG/run/<slot>` und je DB, damit auch ein Lauf mit anderem `UMG_NS`
@@ -132,7 +138,7 @@ Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 
 - **Konten-Variablen** (`konten.py`): `CK`/`CK2`/`CK3` (Sitzungen `hk-test-a`, `hk-test-b`, `um-cora`), `HANDLE1`/`HANDLE2`, `U2`/`U3`
   (Handles von `hk-test-b`/`um-cora`), `SAGA_USER`..`SAGA_USER4` (`um-anna`, `um-ben`, `um-cora`, `um-dora`), `SAGA_PEER`/`SAGA_PEER2`
   (Anzeigenamen zum Einladen), `SAGA_OTHER`/`SAGA_OTHER_NAME`/`SAGA_OTHER_LOGIN` (`um-ben`).
-- Ergebnis je Lauf: `$UMG/log/<slot>/<reihe>[.<tag>].log` (je Slot, gleiche Reihe in zwei Slots ueberschreibt sich nicht; die Zahlen kommen nur aus dem eigenen Log), Zeile in `$UMG/ergebnis.tsv` (Reihe, Art, Slot, rc, ok, fail, skip, Tracebacks, Dauer, Uhrzeit, Log-Pfad als letzte Spalte; gezaehlt werden `OK `/`FAIL`, `  ok:`/`  FEHLT:`/`FEHL ` und die Schlusszeilen `ALLES OK (N Pruefungen)` bzw. `... a/b ... ALLES GRUEN`; Reihen ohne einzelne Pruefzeilen wie `browser_seitenleiste.js` zeigen weiter `ok=0` bei `rc=0`),
+- Ergebnis je Lauf: `$UMG/log/<slot>/<reihe>[.<tag>].log` (je Slot, gleiche Reihe in zwei Slots ueberschreibt sich nicht; die Zahlen kommen nur aus dem eigenen Log), Zeile in `$UMG/ergebnis.tsv` (Reihe, Art, Slot, rc, ok, fail, skip, Tracebacks, Dauer, Uhrzeit, Log-Pfad als letzte Spalte; gezaehlt werden `OK `/`FAIL`, `  ok:`/`  FEHLT:`/`FEHL ` und die Schlusszeilen `ALLES OK (N Pruefungen)` bzw. `... a/b ... ALLES GRUEN`; Reihen ohne einzelne Pruefzeilen wie `browser_seitenleiste.js` zeigen `ok=leer` bei `rc=0`: kein Beleg, Log lesen),
   Server-Log/Bilder unter `$UMG/run/<slot>/` (beim nächsten Lauf auf dem Slot gelöscht; eigener `UMG` oder `tag` je
   Rolle, wenn mehrere dieselbe Reihe laufen lassen).
 - Variablen: `UMG` (Standard `/srv/saga-test/tmp/umgebung`), `UMG_BIN`, `UMG_GOBIN`, `UMG_PWLIB`, `UMG_NS` (`um`),
