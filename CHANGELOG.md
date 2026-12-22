@@ -2112,6 +2112,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Modellaufruf).
 
 ### Sicherheit
+- **API/MCP: Synchronisierte Blöcke und Schlüssel mit Seitenbeschränkung (4219).** Liegt das Original außerhalb der `roots`,
+  bleibt eine vorhandene Kopie beim Zurückschreiben erhalten, ihr geänderter Inhalt wird aber nicht übernommen; `PATCH`
+  meldet dann `synced: {sid: "denied"}`. Neue synchronisierte Blöcke legt ein solcher Schlüssel ohne `sid` an.
+- **API/MCP: Widgets und Schlüssel mit Seitenbeschränkung (3645).** Liegt die Quelle eines vorhandenen Widgets außerhalb der
+  `roots`, lassen sich Titel, Größe, Stil, Farbe und Zahlenformat ändern; andere Einstellungen dieser Quelle zu ändern gibt 403. `update_widget` kann das jetzt
+  auch (bisher „not found“). Eine eingebettete Datenbank außerhalb lässt sich nur unverändert zurückschreiben oder entfernen.
 
 - **Verlangter zweiter Faktor: strenge Sperre als Erlaubnisliste (2777, 2787):** Neuer Server-Schalter „Strenge
   Sperre bis zur Einrichtung“ (Admin-Bereich › Allgemein › Zweiter Faktor, `python run.py einstellen mfa_strict=1`),

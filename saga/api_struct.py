@@ -19,7 +19,7 @@ from datetime import date
 
 from db import connect as _db
 from saga import blockedit, i18n, page_widgets
-from saga.api_v1 import (Fail, _guard, _roots_lim, mask_cfg, restore_cfg, _relay, _schema_of, _template_pick, blocks_edit, hidden_props, md_to_blocks, page_create,
+from saga.api_v1 import (Fail, _cfg_quellen, _guard, _roots_lim, mask_cfg, restore_cfg, ziel_sichtbar, _relay, _widget_quelle_403, _schema_of, _template_pick, blocks_edit, hidden_props, md_to_blocks, page_create,
                          page_update, schema_out, templates_of)
 from saga.apitok import in_roots
 from saga.core import account_lang, t, user_error
@@ -765,8 +765,17 @@ def widget_data(tok, a, base=None):
     cfg.update(cfg_in or {})
     restored = []
     if _roots_lim(tok) and base.get("kind") == kind:      # 3480: gelesenes cfg (db: null) darf die verborgene Quelle nicht loeschen
+        # 3645: selbst mitgeschickte Quellen ausserhalb der roots immer pruefen (nie ueber den gespeicherten Stand
+        # erlauben), Antwort immer gleich
         with _db() as c:
-            restore_cfg(c, tok, base.get("cfg"), cfg, restored)
+            fremd = [v for _f, v, _x in _cfg_quellen(cfg_in) if not ziel_sichtbar(c, tok, v)]
+        for v in fremd:
+            _db_target(tok, v)                            # wirft 404 wie beim Anlegen
+        with _db() as c:
+            restore_cfg(c, tok, base.get("cfg"), cfg)
+            # aus dem Gespeicherten behaltene verborgene Quellen nicht aufloesen (sonst 404 schon beim Umbenennen);
+            # ob die Aenderung damit erlaubt ist, prueft ziele_pruefen in blocks_edit
+            restored = [v for _f, v, _x in _cfg_quellen(cfg) if not ziel_sichtbar(c, tok, v)]
     # 2661: y (Diagramm) bzw. prop (Kennzahl) ohne agg -> "sum" statt still "count" (das verwirft y/prop); ein
     # ausdruecklich angegebenes agg (auch "count") bleibt, ebenso ein bisheriges agg ausser "count" (ein Aufgaben-agg wie
     # "open" nach Wechsel src tasks -> db gilt als nicht gesetzt)
@@ -775,7 +784,11 @@ def widget_data(tok, a, base=None):
             and "agg" not in (cfg_in or {}) and (cfg.get("agg") in (None, "count") or cfg.get("agg") not in page_widgets.AGGS)):
         cfg["agg"] = "sum"
     d["cfg"] = _resolve_cfg(tok, kind, cfg, restored)
-    return page_widgets.clean_data(d)
+    d = page_widgets.clean_data(d)
+    # 3645: eine behaltene verborgene Quelle darf beim Bereinigen nicht still wegfallen (z. B. dbs-Eintrag mit leerem Datum)
+    if len(restored) > sum(v in restored for _f, v, _x in _cfg_quellen(d.get("cfg"))):
+        raise _widget_quelle_403()
+    return d
 
 
 def _w_masked(tok, data):

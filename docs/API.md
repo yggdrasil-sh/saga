@@ -95,6 +95,11 @@ Alle Antworten sind JSON. IDs sind Zahlen. **Personen** erscheinen nur als Handl
 | `POST` | `/api/v1/pages/{id}/checkbox` | Kästchen setzen `{block_id?, item \| text, checked, rev?}` (wie MCP `set_checkbox`) → `{rev, block_id, item, checked, changed}` |
 | `POST` | `/api/v1/pages/{id}/archive` | archivieren `{archived: true}` (Standard) bzw. zurückholen `{archived: false}` (nur der Eigentümer, mit Unterseiten) |
 
+Synchronisierte Blöcke und Schlüssel mit `roots`: Liegt das Original außerhalb, bleibt eine vorhandene Kopie beim
+Zurückschreiben erhalten, ihr geänderter Inhalt wird aber nicht ins Original übernommen; die Antwort des `PATCH` nennt dann
+`"synced": {"<sid>": "denied"}`. Eine solche `sid` an anderer Stelle einzusetzen gibt `403`, ebenso eine unbekannte. Ein neues
+Original legt so ein Schlüssel ohne `sid` an, der Server vergibt sie.
+
 Lesen liefert `{id, title, icon, kind, parent_id, created, updated, rev, tags, archived, locked, role, owner, updated_by,
 blocks | markdown}`, bei Datenbank-Einträgen zusätzlich `properties` (Werte nach Eigenschafts-ID) und `props_rev` (zählt nur Änderungen der
 Eigenschaften; `rev` bleibt Inhalt/Titel, die Kollegin prüft beides) und bei Datenbanken
@@ -339,7 +344,8 @@ Operator, der nicht zum Typ passt, oder ein fehlender/falscher Wert (Datum `JJJJ
 + `read:db`) setzt einen Datenbank-Block in eine Seite. `add_widget`/`update_widget` (`write:pages`) setzen Widget-Blöcke
 (Arten und `cfg` wie in `docs/APP-API.md` „Widgets in Seiten“; Eigenschaften und Ansichten per Name oder ID; Position
 `end`, `start` oder `after_block`); eine Datenbank als Quelle braucht `read:db` (und liegt in den `roots`), Saga-Aufgaben
-`read:tasks`. `add_button`/`update_button` (`write:pages`, 2371) setzen und ändern Schaltflächen-Blöcke im selben Format wie das Web
+`read:tasks`. Liegt die Quelle eines vorhandenen Widgets außerhalb der `roots`, lassen sich nur Titel, Größe, Stil, Farbe und
+Zahlenformat ändern, sonst `403`; eine eingebettete Datenbank außerhalb lässt sich nur unverändert zurückschreiben oder entfernen. `add_button`/`update_button` (`write:pages`, 2371) setzen und ändern Schaltflächen-Blöcke im selben Format wie das Web
 (`label`, `icon`, `action` `db` = neuer Eintrag in `target` mit optional `template`, `title` (`{datum}`) und `open`, `task`, `page`;
 mit `block_id` wird eine Leiste ergänzt, `update_button` ändert per `index` oder entfernt mit `remove`). `db` braucht `write:db`,
 `task` `write:tasks`; die Ziel-Datenbank muss der Token bearbeiten dürfen (Rolle, `roots`). Eine Vorlage nur aus den

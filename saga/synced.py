@@ -21,6 +21,10 @@ durchgeschrieben (Basis = Stand von A zu src.rev, aus note_base), sofern die spe
 und A nicht gesperrt ist; sonst ignoriert. Clients/Gegenstellen ohne sync1 (aeltere Apps) -> data.blocks ignoriert.
 Danach: A rev+1, Version, Basis, Erwaehnungen, Live-Ereignisse an A und alle Seiten mit Kopien, Webhook page.updated fuer A.
 
+Begrenzte Schreiber (4219, Schluessel mit roots / Auftraege): begrenzt(darf) gilt fuer alle Speichervorgaenge im Kontext.
+Ein Original, dessen Seite darf(c, seite) nicht erlaubt, wird weder beschrieben ("denied") noch uebernommen noch neu als
+Kopie auf eine Seite gesetzt. Gesetzt wird das an den Eingaengen der Schluessel (api_v1.schranke), nicht je Schreibweg.
+
 Rechte beim Anlegen: eine NEUE Kopie (sid stand vorher nicht in der Seite) braucht mindestens 'Lesen' auf A - sonst faellt
 der Block weg. Veroeffentlichen (publish_blocks): Inhalt nur, wenn A demselben Konto gehoert oder selbst veroeffentlicht ist.
 Foederation: Kopien nur auf Seiten derselben Instanz (sids gelten je Server); fremde Betrachter bekommen den Inhalt nach
@@ -29,6 +33,8 @@ import json
 import re
 import secrets
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from saga import actor, bus
 from saga.core import t
@@ -39,6 +45,24 @@ SID_RE = re.compile(r"[A-Za-z0-9]{16}")
 _SID_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 CONTENT_MAX = 100_000                      # Zeichen JSON je synchronisiertem Inhalt (Zwischenspeicher)
 REFS_FIRE_MAX = 200                        # Live-Ereignisse an hoechstens so viele Seiten mit Kopien
+
+
+_DARF = ContextVar("saga_synced_darf", default=None)     # None = keine Schranke (Web, Live, Foederation)
+
+
+@contextmanager
+def begrenzt(darf):
+    """Speichern im with-Block beruehrt nur Originale auf Seiten mit darf(c, seite) (4219)."""
+    tok = _DARF.set(darf)
+    try:
+        yield
+    finally:
+        _DARF.reset(tok)
+
+
+def _darf(c, nid):
+    f = _DARF.get()
+    return f is None or f(c, nid)
 
 
 def new_sid():
@@ -155,15 +179,15 @@ def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
             plan["originals"][sid] = (b.get("id") or "", d["blocks"])
             continue
         if r_gone is not None and has and sid not in seen_orig and "sync1" in caps and (
-                uid == r_owner or RANK.get(acc.role(r_nid) or "", 0) >= RANK["edit"]):
+                uid == r_owner or RANK.get(acc.role(r_nid) or "", 0) >= RANK["edit"]) and _darf(c, r_nid):
             seen_orig.add(sid)                           # Original war weg (z. B. ausgeschnitten): diese Seite wird seine Heimat
             plan["originals"][sid] = (b.get("id") or "", d["blocks"])
             continue
         # Kopie
-        if sid not in old_sids and r_nid != nid and not acc.role(r_nid) and uid != r_owner:
-            drop.add(id(b))                              # neue Kopie ohne Lesezugriff auf das Original
+        if sid not in old_sids and r_nid != nid and (not acc.role(r_nid) and uid != r_owner or not _darf(c, r_nid)):
+            drop.add(id(b))                              # neue Kopie ohne Lesezugriff auf das Original (bzw. 4219)
             continue
-        if has and "sync1" in caps and r_nid != nid and r_gone is None:
+        if has and "sync1" in caps and r_nid != nid and (r_gone is None or not _darf(c, r_nid)):
             plan["through"].append((sid, d["blocks"], srev if isinstance(srev, int) and not isinstance(srev, bool) else None))
         d.pop("blocks", None)
         for k in [k for k in d if k != "sid"]:
@@ -231,9 +255,13 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
     from saga.core import local_ref
     from saga.sharing import is_remote
     r = c.execute("SELECT note_id, rev, gone_at, content FROM synced_block WHERE sid=? FOR UPDATE", (sid,)).fetchone()
-    if not r or r[2] is not None:
+    if not r:
         return "gone"
     a = r[0]
+    if not _darf(c, a):                  # 4219: vor allen anderen Pruefungen
+        return "denied"
+    if r[2] is not None:
+        return "gone"
     acc = Access(c, uid)
     role = acc.role(a)
     if RANK.get(role or "", 0) < RANK["edit"]:

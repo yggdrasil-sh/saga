@@ -23,6 +23,7 @@ Aufbau (ein Prozess, ein Worker - Zustand im Speicher, wie saga.live):
 - Titel-Leck: Verweise auf Seiten und Erwaehnungen stehen ohne Text im Zustand; die Materialisierung setzt die Titel
   aus Sicht des Eigentuemers ein (wie restore_links), angezeigt wird beim Client aus der Seitenliste/people."""
 import asyncio
+import contextvars
 import hashlib
 import json
 import secrets
@@ -1232,7 +1233,9 @@ def _in_loop(fn, *a):
     if loop is None:
         return
     try:
-        loop.call_soon_threadsafe(lambda: loop.create_task(fn(*a)))
+        # leerer Kontext: sonst erbte die Aufgabe Akteur und Schluessel-Schranke (synced.begrenzt, 4219) der Anfrage,
+        # die sie ausloest (siehe saga.actor, Kontext-Kopien)
+        loop.call_soon_threadsafe(lambda: loop.create_task(fn(*a)), context=contextvars.Context())
     except RuntimeError:
         pass
 

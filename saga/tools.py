@@ -978,12 +978,14 @@ def call(tok, name, a):
         _job_gate(tok, spec, a)
         cur = actor.current()
         if cur is not None and cur.actor == "svc:kollegin" and cur.on_behalf_of == tok.uid and cur.job_id == tok.job_id:
-            return _dispatch(tok, name, a)
-        with actor.acting(actor.Actor("service", "svc:kollegin", on_behalf_of=tok.uid, job_id=tok.job_id)):
+            with api_v1.schranke(tok):
+                return _dispatch(tok, name, a)
+        with api_v1.schranke(tok), actor.acting(actor.Actor("service", "svc:kollegin", on_behalf_of=tok.uid, job_id=tok.job_id)):
             return _dispatch(tok, name, a)
     if spec is None or not spec.mcp or not has_scope(tok, spec.scope):
         raise Fail(404, "unknown tool")
-    return _dispatch(tok, name, a)
+    with api_v1.schranke(tok):                          # 4219
+        return _dispatch(tok, name, a)
 
 
 _AREA_KINDS = ("task", "tasks", "cal", "event")       # Ziele ohne Seitenbaum: nur mit genau der Kennung aus dem Plan

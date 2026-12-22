@@ -251,6 +251,7 @@ Rückfall-Karte, `data.blocks` wird ignoriert.
 
 **Anlegen** (Web; Apps später): neues Original = Block mit `blocks` und ohne bzw. mit selbst erzeugter `sid`
 (16 Zeichen `[A-Za-z0-9]`); Kopie = Block nur mit `sid` (braucht mindestens `view` auf A, sonst fällt er weg).
+API-Schlüssel mit `roots` legen ein Original ohne `sid` an, siehe `docs/API.md`.
 Synchronisierte Blöcke in synchronisierten Blöcken löst der Server auf. Verschieben des Originals (`blocks/move`) führt
 die Kopien nach.
 

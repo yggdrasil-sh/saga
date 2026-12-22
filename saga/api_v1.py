@@ -10,6 +10,7 @@ Fehler: {"error": text, "code": kurz} mit passendem Status. Doku: docs/API.md.
 Die Funktionen unten (search, page_read, page_create, ...) nehmen (tok, ...) und liefern (status, dict) - saga.mcp ruft
 dieselben auf, damit API und MCP-Server dieselben Regeln haben."""
 import base64
+import contextlib
 import copy
 import hashlib
 import json
@@ -21,9 +22,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
-from saga import md2blocks
+from saga import md2blocks, page_widgets, synced
 from saga.apitok import authed, in_roots, node_role
-from saga.core import BASE_URL, REQUEST_MAX, _body, _json_load, local_ref, t
+from saga.core import BASE_URL, REQUEST_MAX, _body, _json_load, local_ref, t, user_error
 from saga.notes import FILE_MAX, FILES_DIR
 from saga.sharing import Access
 
@@ -443,6 +444,7 @@ def page_create(tok, b):
     body = _body_in(b, files)                           # vorher pruefen: kaputtes Markdown legt keine leere Seite an
     if isinstance(b.get("blocks"), list) and _roots_lim(tok):      # 3629: auch beim Anlegen keine Datenbank-IDs ausserhalb der roots
         with _db() as c:
+            typen_pruefen(b["blocks"])
             ziele_pruefen(c, tok, [], b["blocks"])
     req = {k: b[k] for k in ("title", "icon", "tags") if k in b}
     req["parent_id"] = parent
@@ -479,6 +481,12 @@ def page_update(tok, nid, b, keep_version=False):
         cur0 = _relay(note_get(tok.uid, int(nid)))
         alt = _json_load(cur0.get("body"), {}).get("blocks") or [] if cur0.get("format") == "blocks" else []
         with _db() as c:
+            typen_pruefen(b["blocks"])
+            quellen_pruefen(c, tok, b["blocks"])        # 3645: selbst gesendete Widget-Quellen (vor dem Ergaenzen und vor rev)
+            # veraltete rev: 409 vor den uebrigen Pruefungen (4219: eine inzwischen im Web entfernte Kopie gaebe sonst 403,
+            # und der Client laese nie neu) - fuer jeden Inhalt gleich
+            if type(b.get("rev")) is int and b["rev"] != cur0.get("rev"):
+                raise Fail(409, conflict_msg(tok, nid))
             restore_blocks(c, tok, alt, b["blocks"])
             ziele_pruefen(c, tok, alt, b["blocks"])     # 3629: neue/geaenderte Datenbank-IDs muessen in den roots liegen (vor dem Speichern)
     body = _body_in(b, files)
@@ -505,6 +513,10 @@ def page_update(tok, nid, b, keep_version=False):
     out = {"ok": True, "rev": d.get("rev"), "updated": d.get("updated")}
     if d.get("props_rev") is not None:                      # Bugs-DB 2351: Stand der Eigenschaften nach diesem Schreiben
         out["props_rev"] = d["props_rev"]
+    if tok.roots is not None and isinstance(b.get("blocks"), list):      # 4219: abgelehntes Durchschreiben nicht still
+        abgelehnt = {s: r for s, r in (d.get("synced") or {}).items() if r == "denied"}
+        if abgelehnt:
+            out["synced"] = abgelehnt
     if d.get("calc") and tok.roots is None:                 # roots: berechnete Werte koennten fremde Seitenbaeume zeigen
         out["calc"] = d["calc"]
     if files.hints():
@@ -651,6 +663,18 @@ def _parent_db(nid):
 
 
 # --- Datenbanken -------------------------------------------------------------------------------------------------
+def schranke(tok):
+    """4219: Kontext fuer alles, was ein Schluessel bzw. Auftrag schreibt - synchronisierte Bloecke erreichen nur Originale
+    auf Seiten in seinen roots (Schreiben). Ohne roots ohne Wirkung. Eingaenge: _run (REST) und tools.call (MCP, Auftraege)."""
+    if tok.roots is None:
+        return contextlib.nullcontext()
+
+    def darf(c, nid):
+        owner = Access(c, tok.uid).owner(nid)
+        return bool(owner) and in_roots(c, tok, owner, nid, write=True)
+    return synced.begrenzt(darf)
+
+
 def _roots_lim(tok):
     """Token mit Seitenbeschraenkung (roots / Auftrags-Tok mit read_roots)? Sonst None-Ergebnis: nichts zu verbergen."""
     return tok is not None and getattr(tok, "read_roots", tok.roots) is not None
@@ -701,16 +725,16 @@ def restore_cfg(c, tok, base, new, restored=None):
         # Zuordnung nicht nach Position: wer einen sichtbaren Eintrag entfernt oder die Liste umsortiert, verschiebt die
         # Stellen - ein Eintrag mit db null findet seine verborgene Quelle ueber view/date wieder, sonst die naechste freie
         # (sonst fiele er in clean_data still weg und die Quelle waere verloren)
-        # Zwei Durchgaenge: erst die passenden view/date, dann erst die naechste freie - sonst nimmt ein frueherer
-        # null-Eintrag ohne Treffer (z. B. eine sichtbare Quelle, ausdruecklich auf null gesetzt) einem spaeteren die Quelle weg
+        # Durchgaenge: erst gleiche view/date/mine (3645: sonst vertauscht Umsortieren zwei Quellen, die sich nur in mine
+        # unterscheiden), dann view/date, dann erst die naechste freie - sonst nimmt ein frueherer null-Eintrag ohne Treffer
+        # (z. B. eine sichtbare Quelle, ausdruecklich auf null gesetzt) einem spaeteren die Quelle weg
         hid = [x for x in bl if isinstance(x, dict) and x.get("db") is not None and not ziel_sichtbar(c, tok, x["db"])]
         nul = [x for x in nl if isinstance(x, dict) and "db" in x and x["db"] is None]
-        for exact in (True, False):
+        for felder in (("date", "view", "mine"), ("date", "view"), ()):
             for x in nul:
                 if not hid or x["db"] is not None:
                     continue
-                h = next((y for y in hid if y.get("date") == x.get("date") and (y.get("view") or "") == (x.get("view") or "")),
-                         None) if exact else hid[0]
+                h = next((y for y in hid if all((y.get(k) or None) == (x.get(k) or None) for k in felder)), None)
                 if h is None:
                     continue
                 hid.remove(h)
@@ -746,56 +770,172 @@ def restore_blocks(c, tok, old_blocks, new_blocks):
     return new_blocks
 
 
+# 3645: Felder eines Widgets, die nur die Darstellung betreffen (Erlaubnisliste - alles andere gilt als inhaltsbestimmend,
+# auch neue Felder). title/size/style/accent stehen am Widget, fmt (Zahl, Prozent, Euro) in cfg und formatiert nur den Wert.
+WIDGET_KOSMETIK = ("title", "size", "style", "accent")
+WIDGET_CFG_KOSMETIK = ("fmt",)
+
+
+def _cfg_quellen(cfg):
+    """Datenbank-Werte eines Widget-cfg: [(Stelle, Wert, dbs-Eintrag oder None)]; leere (None, "", 0, False) zaehlen nicht."""
+    if not isinstance(cfg, dict):
+        return []
+    out = [("cfg.db", cfg.get("db"), None)]
+    out += [("cfg.dbs.db", x.get("db"), x) for x in (cfg.get("dbs") if isinstance(cfg.get("dbs"), list) else [])
+            if isinstance(x, dict)]
+    return [q for q in out if not (q[1] is None or q[1] is False or q[1] == "" or q[1] == 0)]
+
+
+def _abdruck_text(x):
+    """Wert als vergleichbarer Text; 180.0 und 180 gelten gleich (JavaScript schickt ganze Kommazahlen ohne ".0" zurueck)."""
+    def glatt(v):
+        if isinstance(v, dict):
+            return {k: glatt(y) for k, y in v.items()}
+        if isinstance(v, list):
+            return [glatt(y) for y in v]
+        return int(v) if isinstance(v, float) and v.is_integer() else v
+    return json.dumps(glatt(x), sort_keys=True, ensure_ascii=False)
+
+
+def _widget_quelle_403():
+    """3645: behaltene Quelle eines Widgets - die ID nicht nennen (3480)."""
+    return Fail(403, t("Die Quelle dieses Widgets liegt außerhalb der freigegebenen Seitenbäume dieses Tokens. Ändern lassen sich nur Titel, Größe, Stil, Farbe und Zahlenformat."),
+                "forbidden")
+
+
+def _widget_abdruck(data, eintrag=None):
+    """3645: inhaltsbestimmender Teil eines Widgets als Text, so bereinigt wie beim Speichern (pages.clean_blocks) - ohne
+    Kosmetik und ohne die Quell-IDs. eintrag: dbs-Eintrag (Anstehendes), dessen Ansicht/Datum/mine mit dazugehoeren; die
+    anderen Eintraege zaehlen nicht (Umsortieren, sichtbare Quellen entfernen). Nicht bereinigbar -> eigener Wert."""
+    from saga.pages import _json_depth_ok, _sanitize_value
+    if not _json_depth_ok(data):
+        return object()
+    try:
+        d = page_widgets.clean_data(_sanitize_value(data))
+        cfg = d.get("cfg") if isinstance(d.get("cfg"), dict) else {}
+        if d.get("kind") in page_widgets.KINDS:         # unbekannte Art: nichts davon gilt als Kosmetik
+            d = {k: v for k, v in d.items() if k not in WIDGET_KOSMETIK}
+            d["cfg"] = {k: v for k, v in cfg.items() if k not in WIDGET_CFG_KOSMETIK + ("db", "dbs")}
+        if eintrag is not None:
+            x = page_widgets.clean_data({"kind": "upcoming", "cfg": {"dbs": [dict(_sanitize_value(eintrag), db=1)]}})["cfg"]["dbs"]
+            d = [d, x]
+        return _abdruck_text(d)
+    except (TypeError, ValueError, AttributeError, KeyError, OverflowError):
+        return object()
+
+
+def _sid_von(v):
+    """sid eines synced-Blocks so, wie sie gespeichert wuerde (pages.clean_blocks entfernt Markup) oder None."""
+    if not isinstance(v, str):
+        return None
+    from saga.pages import sanitize_inline
+    v = sanitize_inline(v)
+    return v if synced.SID_RE.fullmatch(v) else None
+
+
+def _sid_sichtbar(c, tok, sid):
+    """4219: liegt die Seite des Originals in den roots? Unbekannte sid zaehlt wie verborgen."""
+    r = c.execute("SELECT note_id FROM synced_block WHERE sid=?", (sid,)).fetchone()
+    return bool(r) and ziel_sichtbar(c, tok, r[0])
+
+
 def _ziel_refs(blocks):
-    """3629: Alle Datenbank-/Ziel-IDs, die Bloecke tragen -> Liste (Block-ID, Stelle, Wert als Text): Widget-cfg db und
-    dbs[].db, data.db eingebetteter Datenbanken, buttons[].target und .tpl. Leere Werte (None, "", 0, False) sind keine
-    Bezuege. Die Stelle ohne Index: Umsortieren innerhalb eines Blocks aendert nichts."""
+    """3629: Alle Datenbank-/Ziel-Bezuege, die Bloecke tragen -> Liste (Stelle, Abdruck, Werte). Stelle = (Block-ID, Feld,
+    Wert als Text) ohne Index: Umsortieren innerhalb eines Blocks aendert nichts. Werte = die zu pruefenden IDs.
+    3645: Abdruck = was am Bezug unveraendert sein muss, damit er allein ueber den alten Stand erlaubt bleibt (Widget: Art
+    und inhaltsbestimmende cfg; eingebettete Datenbank: alle Felder; Knopf: Aktion, target und tpl als Paar).
+    4219: synchronisierte Bloecke als Feld "synced.sid" (Wert = sid)."""
     from saga.notes import _iter_blocks
     out = []
 
-    def add(bid, slot, v):
-        if v is None or v is False or v == "" or v == 0:
-            return
-        out.append((bid, slot, str(v).strip()))
+    def leer(v):
+        return v is None or v is False or v == "" or v == 0
     for b in _iter_blocks(blocks):
-        d, bid = b.get("data"), b.get("id")
+        d, bid = b.get("data"), b.get("id") if isinstance(b.get("id"), str) else None
         if not isinstance(d, dict):
             continue
-        if b.get("type") == "widget" and isinstance(d.get("cfg"), dict):
-            add(bid, "cfg.db", d["cfg"].get("db"))
-            for x in d["cfg"].get("dbs") if isinstance(d["cfg"].get("dbs"), list) else []:
-                if isinstance(x, dict):
-                    add(bid, "cfg.dbs.db", x.get("db"))
-        elif b.get("type") == "database":
-            add(bid, "data.db", d.get("db"))
+        if b.get("type") == "widget":
+            for feld, v, x in _cfg_quellen(d.get("cfg")):
+                v = str(v).strip()
+                out.append(((bid, feld, v), _widget_abdruck(d, x), (v,)))
+        elif b.get("type") == "synced" and _sid_von(d.get("sid")):
+            v = _sid_von(d["sid"])
+            out.append(((bid, "synced.sid", v), "", (v,)))
+        elif b.get("type") == "database" and not leer(d.get("db")):
+            v = str(d["db"]).strip()
+            # Ansicht, Filter, Spalten und hide_title sind inhaltsbestimmend: alles bleibt fest
+            rest = {k: x for k, x in d.items() if k != "db" and x not in (None, "", False, [], {})}
+            out.append(((bid, "data.db", v), _abdruck_text(rest), (v,)))
         elif b.get("type") == "buttons":
             for x in d.get("buttons") if isinstance(d.get("buttons"), list) else []:
-                if isinstance(x, dict):
-                    add(bid, "button.target", x.get("target"))
-                    add(bid, "button.tpl", x.get("tpl"))
+                if not isinstance(x, dict):
+                    continue
+                paar = tuple("" if leer(x.get(k)) else str(x[k]).strip() for k in ("target", "tpl"))
+                if any(paar):
+                    out.append(((bid, "button", str(x.get("action"))) + paar, "", tuple(v for v in paar if v)))
     return out
+
+
+def _verweis_403(v):
+    return Fail(403, t("Dieser Token darf auf die Datenbank {n} nicht verweisen – sie liegt außerhalb seiner freigegebenen Seitenbäume.", n=str(v)[:20]),
+                "forbidden")
+
+
+def typen_pruefen(blocks):
+    """4219: Ein type, den die Bereinigung beim Speichern (clean_blocks) aendern wuerde, wird abgelehnt - geprueft und
+    gespeichert werden so dieselben Bloecke."""
+    from saga.notes import _iter_blocks
+    from saga.pages import _sanitize_value
+    try:
+        for b in _iter_blocks(blocks):
+            if isinstance(b.get("type"), str) and _sanitize_value(b["type"], "type") != b["type"]:
+                raise Fail(400, t("ungültiger Block"))
+    except ValueError as e:                             # zu tief verschachtelt: 400 wie ohne roots, nicht 500
+        raise Fail(400, user_error(e, t("ungültige Angabe")))
+
+
+def quellen_pruefen(c, tok, blocks):
+    """3645: Widget-Quellen, die der Aufrufer selbst mitschickt (vor restore_blocks), muessen in den roots liegen - auch
+    wenn sie so schon gespeichert sind (Lesen liefert fuer verborgene Quellen nur null, 3480). Die Antwort ist immer gleich."""
+    from saga.notes import _iter_blocks
+    for b in _iter_blocks(blocks):
+        d = b.get("data")
+        if b.get("type") == "widget" and isinstance(d, dict):
+            for _feld, v, _x in _cfg_quellen(d.get("cfg")):
+                if not ziel_sichtbar(c, tok, v):
+                    raise _verweis_403(str(v).strip())
 
 
 def ziele_pruefen(c, tok, old_blocks, new_blocks):
     """3629: Ein Token mit roots darf in Bloecke keine Datenbank-/Ziel-ID schreiben, die er selbst nicht lesen darf
     (veroeffentlichte Seiten rechnen Widgets mit den Rechten des Besitzers). Jede neu gesetzte oder geaenderte ID muss
     in den roots liegen (ziel_sichtbar); erlaubt bleibt eine ID, die im bisherigen Stand derselben Seite am selben Block
-    und an derselben Stelle schon stand (Zurueckschreiben, auch nach restore_blocks). Ein kopierter Block (neue
-    Block-ID) mit verborgener Quelle gilt als neu gesetzt und wird abgelehnt: der Schluessel sieht die Quelle ja nicht.
+    und an derselben Stelle schon stand (Zurueckschreiben, auch nach restore_blocks) - 3645: nur solange Widget-Art und
+    inhaltsbestimmende cfg bzw. das Knopf-Paar unveraendert sind (_ziel_refs). Ein kopierter Block (neue Block-ID) mit
+    verborgener Quelle gilt als neu gesetzt und wird abgelehnt: der Schluessel sieht die Quelle ja nicht.
+    4219: ebenso die sid eines synchronisierten Blocks, dessen Original ausserhalb liegt. Neue Originale legt ein solcher Schluessel ohne sid an (der Server vergibt sie).
     Wirft Fail(403), bevor etwas gespeichert wird. Ohne roots nichts zu pruefen."""
     if not _roots_lim(tok):
         return
-    alt = set(_ziel_refs(old_blocks))
+    alt = _ziel_refs(old_blocks)
+    stellen = {r[0] for r in alt}
+    alt = {(r[0], r[1]) for r in alt}
     ok = {}
-    for ref in _ziel_refs(new_blocks):
-        if ref in alt:
+    for stelle, abdruck, werte in _ziel_refs(new_blocks):
+        if (stelle, abdruck) in alt:
             continue
-        v = ref[2]
-        if v not in ok:
-            ok[v] = ziel_sichtbar(c, tok, v)
-        if not ok[v]:
-            raise Fail(403, t("Dieser Token darf auf die Datenbank {n} nicht verweisen – sie liegt außerhalb seiner freigegebenen Seitenbäume.", n=v[:20]),
-                       "forbidden")
+        for v in werte:
+            sync = stelle[1] == "synced.sid"
+            if (sync, v) not in ok:
+                ok[sync, v] = (_sid_sichtbar if sync else ziel_sichtbar)(c, tok, v)
+            if ok[sync, v]:
+                continue
+            if sync:                                                    # ohne sid: Antwort immer gleich
+                raise Fail(403, t("Dieser Token darf diesen synchronisierten Block nicht einsetzen: Sein Original liegt außerhalb der freigegebenen Seitenbäume."),
+                           "forbidden")
+            if stelle in stellen and stelle[1].startswith("cfg."):
+                raise _widget_quelle_403()
+            raise _verweis_403(v)
 
 
 def schema_out(s, tok=None, c=None):
@@ -1161,7 +1301,8 @@ async def _run(request, scope, write, fn, *args):
     if err is not None:
         return err
     try:
-        st, data = await run_in_threadpool(fn, tok, *args)
+        with schranke(tok):                             # 4219 (run_in_threadpool nimmt den Kontext mit)
+            st, data = await run_in_threadpool(fn, tok, *args)
     except Fail as f:
         return _resp(f.status, dict(f.extra, error=f.msg, code=f.code))
     return _resp(st, data)
