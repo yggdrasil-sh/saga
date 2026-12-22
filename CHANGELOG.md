@@ -1384,7 +1384,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   ihre Zahl (nicht bei Schlüsseln mit Seitenbeschränkung). Die Beschreibungen von `get_page` und `update_row`
   nennen jetzt `ersetzt_durch` und das Lesen vor dem Schreiben.
 - **Graph und Einstellungen (2621).** Der Schatten-Puls übersteht eine geänderte Einstellung, „Wird aufgebaut …“ bleibt
-  nach langen Läufen nicht stehen, und gekappte Verknüpfungen erscheinen als „gekürzt“.
+  nach langen Läufen nicht stehen, und gekappte Verknüpfungen erscheinen als „gekürzt“ (nur, solange sie eingeblendet
+  sind, 4258).
 - **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv
   weiter, dauerte das bei einem Archiv aus etwa 15 000 Stücken 0,6 bis 6 Sekunden, je mehr Wörter die Frage hatte. Die
   Stichwortsuche fragt jetzt den Volltext-Index, statt die gespeicherten Suchvektoren aller Treffer zu lesen. Gemessen:

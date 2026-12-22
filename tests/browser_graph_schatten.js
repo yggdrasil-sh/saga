@@ -312,6 +312,13 @@ let R = null;
     await openGraph(g);
     const s1 = await g.textContent('.gr-stat');
     ok('Kopfzeile: gekappte Verknüpfungen zeigen „gekürzt“, sonst nicht', !/gekürzt/.test(s0) && /gekürzt/.test(s1), [s0, s1]);
+    await panelOpen(g);
+    const sl = sw(g, 'Verknüpfungen (Schattenmodus)');
+    await sl.click(); await sleep(300);
+    const s2 = await g.textContent('.gr-stat');
+    await sl.click(); await sleep(300);
+    const s3 = await g.textContent('.gr-stat');
+    ok('Verknüpfungen ausgeblendet: nichts Sichtbares gekappt, kein „gekürzt“; wieder an: „gekürzt“', !/gekürzt/.test(s2) && /gekürzt/.test(s3), [s2, s3]);
     await g.context().close();
     // --- Schattenmodus aus: keine Schalter, keine Kanten, keine Ringe ------------------------------------------------------
     const R2 = rig('setup', '--aus');

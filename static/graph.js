@@ -932,7 +932,8 @@
       var counts = T('{n} {n:Seite|Seiten}', { n: nm }) + ' · ' + T('{n} {n:Verbindung|Verbindungen}', { n: ed })
         + (mk ? ' · ' + T('{n} {n:Verknüpfung|Verknüpfungen}', { n: mk }) : '');
       // 2621: auch gekappte Verknuepfungen (links_total) als „gekuerzt“ zeigen
-      var cut = DATA.truncated || !!(DATA.mem && (DATA.mem.links_total || 0) > (DATA.mem.links || []).length);
+      // 4258: nur, wenn die Verknuepfungen auch eingeblendet sind
+      var cut = DATA.truncated || !!(DATA.mem && DATA.mem.shadow && P.memlinks && (DATA.mem.links_total || 0) > (DATA.mem.links || []).length);
       stat.textContent = (loc ? '' : counts) + (cut && !loc ? ' · ' + T('gekürzt') : '');
       if (loc) { stat.textContent = ''; stat.appendChild(el('b', null, title(S.id))); stat.appendChild(document.createTextNode(' · ' + counts)); }
       cv.setAttribute('aria-label', loc ? T('Lokaler Graph von „{name}“: {n} verbundene {n:Seite|Seiten}', { name: title(S.id), n: Math.max(0, nm - 1) })
