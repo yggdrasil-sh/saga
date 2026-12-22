@@ -2219,6 +2219,27 @@ def _bezug_schreiben(uid, nid, ersetzt, beleg, leeren=False, now=None):
                           (nid, i, art, uid, now))
 
 
+def bezug_lesen(tok, rid):
+    """4066: Beziehungen einer Erinnerung fuer get_page -> {"ersetzt"?, "ersetzt_durch"?, "beleg_fuer"?} (IDs lebender Zeilen).
+    Nur eigene Gedaechtnis-Zeilen und Token mit Bereich "memory", sonst {}. update_row ersetzt die Liste als Ganzes -
+    so laesst sie sich vorher lesen."""
+    if not tok.has("memory"):
+        return {}
+    with _db() as c:
+        b = binding(tok.uid, c)
+        if not b["db"] or not _live_ids(c, tok.uid, b["db"], [rid]):
+            return {}
+        rows = c.execute("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND (von=? OR nach=?)", (tok.uid, rid, rid)).fetchall()
+        live = _live_ids(c, tok.uid, b["db"], {x for r in rows for x in r[:2]})
+    out = {}
+    for von, nach, art in rows:
+        if von == rid and nach in live:
+            out.setdefault("ersetzt" if art == mb.EDGE_ERSETZT else "beleg_fuer", []).append(nach)
+        elif nach == rid and von in live and art == mb.EDGE_ERSETZT:
+            out.setdefault("ersetzt_durch", []).append(von)
+    return {k: sorted(v) for k, v in out.items()}
+
+
 def bezug_vorbereiten(tok, rid, a):
     """MCP update_row mit ersetzt / beleg_fuer: alles pruefen, BEVOR die Zeile geaendert wird -> (ersetzt, beleg_fuer).
     Nur fuer Zeilen der eigenen Gedaechtnis-Datenbank und Token mit Bereich "memory"."""

@@ -13,7 +13,8 @@ MCP doppel_kandidaten / doppel_urteil (saga/tools.py, Bereich memory, nie fuer d
   nicht im Papierkorb, keine Vorlage) mit Vektor des aktuellen Modells (haeufigste Dimension, wie recall). Heraus: Schnapp-
   schuesse, Tageszusammenfassungen (memory.day_sums: Titel "Tageszusammenfassung JJJJ-MM-TT"), sensible Zeilen (auch als
   Partner; sie zaehlen nirgends mit), zwei Episoden (Art "Episode") bzw. zwei Tagesberichte (Titel "Tag <Ziffer>...")
-  verschiedener Tage, Paare mit einer mem_bezug-Kante (ersetzt/belegt, beide Richtungen), endgueltig beurteilte Paare
+  verschiedener Tage, Paare mit einer mem_bezug-Kante (ersetzt/belegt, beide Richtungen), abgeloeste Zeilen (4066: mit
+  lebendem, nicht sensiblem Nachfolger ueber "ersetzt"), endgueltig beurteilte Paare
   (kein_doppel, ergaenzung). "spaeter" gilt nur fuer den Tag des Urteils.
 - Speicher ohne Migration: user_kv "memory.doppel" (JSON {"v": 1, "p": {"<a>-<b>": [urteil, tag, zeit]}, "erledigt": tag}).
   Beim Schreiben fallen Urteile zu Zeilen weg, die es in der gebundenen Datenbank nicht mehr gibt (Papierkorb oder
@@ -52,6 +53,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db import connect as _db
 from saga import memory
+from saga import memory_bezug as mb
 from saga.api_v1 import Fail
 from saga.core import _body, _json_load, t
 
@@ -201,8 +203,12 @@ def _basis(c, uid, b, cols, zone, thr, endg=()):
         if f["sensibel"]:
             continue
         zeilen[nid] = (f, _tag_of(f, created, zone))
+    kanten = c.execute("SELECT von, nach, art FROM mem_bezug WHERE uid=?", (uid,)).fetchall()
+    # 4066: abgeloeste Zeilen brauchen keine Pruefung mehr - wie recall nur bei lebendem, nicht sensiblem Nachfolger (zeilen)
+    bz = mb.Bezug(kanten)
+    alt = {nid for nid in bz.ers if nid in zeilen and bz.nachfolger(nid, zeilen) is not None}
     v = memory.vectors(c, uid, model)
-    idx = [k for k, nid in enumerate(v.ids.tolist()) if nid in zeilen]
+    idx = [k for k, nid in enumerate(v.ids.tolist()) if nid in zeilen and nid not in alt]
     paare, gekappt = [], False
     if len(idx) >= 2:
         mat = v.mat[idx].astype(np.float32, copy=True)       # nie den geteilten Zwischenspeicher von recall aendern
@@ -212,7 +218,7 @@ def _basis(c, uid, b, cols, zone, thr, endg=()):
         pos = {nid: k for k, nid in enumerate(ids)}
         n = len(ids)
         kk = []
-        for x, y in c.execute("SELECT von, nach FROM mem_bezug WHERE uid=?", (uid,)).fetchall():
+        for x, y, _art in kanten:
             if x in pos and y in pos and x != y:
                 i, j = sorted((pos[x], pos[y]))
                 kk.append(i * n + j)

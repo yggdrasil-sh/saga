@@ -352,7 +352,9 @@ von IDs, höchstens 20; die Zeilen müssen lebende Erinnerungen der gebundenen D
 nichts angelegt) und MCP `update_row` (dieselben Parameter, nur für Zeilen der Gedächtnis-Datenbank und mit Bereich `memory`
 des Tokens, sonst 400 bzw. 403; nie die Kollegin; die Liste ist der **neue Stand**, `[]` entfernt, fehlt der Parameter, bleibt die
 Art unberührt; `update_row` darf auch nur diese Parameter ohne Eigenschaften bekommen). Eine Zeile kann sich nicht selbst ersetzen
-(400). Die Antwort nennt `ersetzt` bzw. `beleg_fuer`. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
+(400). Die Antwort nennt `ersetzt` bzw. `beleg_fuer`. Den bisherigen Stand zeigt MCP `get_page` (4066, nur eigene
+Gedächtnis-Zeilen und Token mit Bereich `memory`): `ersetzt`?, `beleg_fuer`? und `ersetzt_durch`? (IDs der lebenden Zeilen) –
+vor `update_row` lesen und die Liste ergänzen. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
 Papierkorb, archiviert, gelöscht) stören nicht – recall zählt nur lebende Zeilen.
 
 **recall:**
@@ -1271,6 +1273,8 @@ recall). Verwaiste `mem_vec`-Zeilen und Vektoren anderer Modelle zählen nicht. 
 - zwei Episoden (Art „Episode“) **verschiedener Tage**; ebenso zwei Tagesberichte (Titel beginnt mit „Tag“ und einer
   Ziffer, z. B. „Tag 12 …“) verschiedener Tage. Gleicher Tag bleibt Kandidat. Tag = §17.1 `datum`,
 - Paare mit einer Kante in `mem_bezug` (ersetzt oder belegt, in beiden Richtungen),
+- abgelöste Zeilen (4066): wer über `ersetzt` einen lebenden, nicht sensiblen Nachfolger hat (wie recall, §4.6), ist in
+  keinem Paar mehr,
 - endgültig beurteilte Paare (`kein_doppel`, `ergaenzung`).
 
 ### 17.3 `POST /api/v1/memory/doppel/urteil` · `POST /api/v1/memory/doppel/erledigt` · MCP `doppel_urteil`

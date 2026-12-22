@@ -424,6 +424,38 @@ def main():
            pairs_of(db_) == [tuple(sorted((RB["q1a"], RB["q1b"]))), tuple(sorted((RB["q2a"], RB["q2b"])))]
            and "Tomatenbeet Notiz" not in jb and not alle & {i for x in pairs_of(db_) for i in x}, jb[:400])
 
+        # --- 4066: abgeloeste Zeilen -----------------------------------------------------------------------------------
+        def kante(von, nach):
+            pg("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,'ersetzt',?,?)", (von, nach, A, time.time()))
+
+        def weg(von, nach):
+            pg("DELETE FROM mem_bezug WHERE uid=? AND von=? AND nach=?", (A, von, nach))
+        for ziel in ("p2a", "p2b"):
+            kante(R["x0"], R[ziel])
+            d = kand(A)
+            ok(f"4066: {ziel} von Dritter ersetzt - Paar faellt weg", P("p2a", "p2b") not in pairs_of(d) and d["gesamt"] == 7, pairs_of(d))
+            weg(R["x0"], R[ziel])
+        kante(R["trash"], R["p2a"])
+        ok("4066: Nachfolger im Papierkorb - Paar bleibt", P("p2a", "p2b") in pairs_of(kand(A)))
+        weg(R["trash"], R["p2a"])
+        kante(R["sens"], R["p2a"])
+        ok("4066: sensibler Nachfolger - Paar bleibt (wie recall)", P("p2a", "p2b") in pairs_of(kand(A)))
+        weg(R["sens"], R["p2a"])
+        ok("4066: ohne die Kanten wieder alle acht", pairs_of(kand(A)) == WANT)
+
+        def seite(t_, nid):
+            txt = mcp(t_, "tools/call", {"name": "get_page", "arguments": {"id": nid}})[1]["result"]["content"][0]["text"]
+            i = txt.index("\n{") + 1
+            return json.JSONDecoder().raw_decode(txt[i:])[0]
+        tg = token(A, ["mcp", "memory", "read:pages"])
+        neu, alt_ = seite(tg, R["bz1b"]), seite(tg, R["bz1a"])
+        ok("4066: get_page nennt ersetzt bzw. ersetzt_durch", neu.get("ersetzt") == [R["bz1a"]] and "ersetzt_durch" not in neu
+           and alt_.get("ersetzt_durch") == [R["bz1b"]] and "ersetzt" not in alt_, (neu, alt_))
+        bel = seite(tg, R["bz3b"])
+        ok("4066: get_page nennt beleg_fuer", bel.get("beleg_fuer") == [R["bz3a"]], bel)
+        ohne = seite(token(A, ["mcp", "read:pages"]), R["bz1b"])
+        ok("4066: ohne Bereich memory keine Beziehungen", "ersetzt" not in ohne and ohne.get("id") == R["bz1b"], ohne)
+
         # --- REST und MCP ---------------------------------------------------------------------------------------------
         ta = token(A, ["memory"])
         st, r = req("GET", "/api/v1/memory/doppel?limit=3", bearer=ta)

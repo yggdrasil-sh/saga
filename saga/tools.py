@@ -743,6 +743,8 @@ def _dispatch(tok, name, a):
         with_blocks = a.get("blocks") is True
         _, d = api_v1.page_read(tok, _int(a, "id"), "both" if with_blocks else "markdown")
         md = d.pop("markdown", "")
+        from saga import memory
+        d.update(memory.bezug_lesen(tok, _int(a, "id")))       # 4066
         if with_blocks:
             d["outline"] = blockedit.outline(d.pop("blocks", []))
         imgs = _page_images(md)
