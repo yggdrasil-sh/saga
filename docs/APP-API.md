@@ -253,7 +253,9 @@ Rückfall-Karte, `data.blocks` wird ignoriert.
 (16 Zeichen `[A-Za-z0-9]`); Kopie = Block nur mit `sid` (braucht mindestens `view` auf A, sonst fällt er weg).
 API-Schlüssel mit `roots` legen ein Original ohne `sid` an, siehe `docs/API.md`.
 Synchronisierte Blöcke in synchronisierten Blöcken löst der Server auf. Verschieben des Originals (`blocks/move`) führt
-die Kopien nach.
+die Kopien nach. Liegt in einem synchronisierten Block ein Ausklappblock mit einem weiteren synchronisierten Block, gehört
+dieser beim Bearbeiten in der Kopie zum Inhalt des äußeren: die App schickt ihn mit allen Daten zurück, wie sie ihn gelesen
+hat.
 
 **Andere Lesepfade.** Suche/Rückverweise: Inhalt zählt nur für A. Veröffentlichen von B: Inhalt nur, wenn A demselben
 Konto gehört oder selbst veröffentlicht ist. Export/Markdown: Inhalt nach den Rechten der exportierenden Person.

@@ -1368,6 +1368,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Synchronisierter Block in einem Ausklappblock behält im Original seinen Inhalt (4330).** Stand ein synchronisierter
+  Block in einem Ausklappblock, der selbst synchronisiert war, leerte Tippen auf einer Seite mit dessen Kopie den inneren
+  Block im Original. Bereits geleerte Blöcke stellt dieses Update nicht wieder her; eventuell hilft eine frühere Version
+  der Seite.
 - **Weitere 15-Sekunden-Staus bei vielen gleichzeitigen Anfragen behoben (4345).** Etwa bei „Erste Schritte“, beim
   Übernehmen aus BookOrbit, bei Mitteilungen, Statuswechseln und Widgets konnten alle Datenbankverbindungen aufeinander
   warten.
