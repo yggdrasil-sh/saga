@@ -43,8 +43,8 @@ RESTORE_TEST = os.environ.get("SAGA_RESTORE_TEST", "").strip().lower() in ("1", 
 
 
 class Blocked(httpcore.ConnectError):
-    """Ziel-Adresse nicht erlaubt (intern ohne Freigabe). ip: die abgelehnte Adresse, falls bekannt."""
-    ip = None
+    """Ziel-Adresse nicht erlaubt (intern ohne Freigabe). ips: alle Adressen, die der Name geliefert hat, falls bekannt."""
+    ips = ()
 
 
 class Reserviert(Blocked):
@@ -235,16 +235,19 @@ class GuardBackend(httpcore.SyncBackend):
         except (OSError, UnicodeError) as ex:
             raise httpcore.ConnectError(str(ex))
         ips = []
-        for i in infos:
-            ip = i[4][0]
+        zu = None
+        for i in infos:                                   # 2533: erst ALLE Adressen ansehen (ip_ok merkt sich einen Umzug ins
+            ip = i[4][0]                                  # Internet), dann entscheiden - unabhaengig von der Reihenfolge
+            if ip in ips:
+                continue
+            ips.append(ip)
             if not self.reserviert_ok and reserviert(ip, port):
-                raise Reserviert(f"Ziel {host}:{port} ist fuer einen Saga-Dienst reserviert")
-            if not self.ip_ok(ip, host, port):
-                ex = Blocked(f"Ziel {host} ({ip}) nicht freigegeben")
-                ex.ip = ip
-                raise ex
-            if ip not in ips:
-                ips.append(ip)
+                zu = Reserviert(f"Ziel {host}:{port} ist fuer einen Saga-Dienst reserviert")
+            elif not self.ip_ok(ip, host, port) and zu is None:
+                zu = Blocked(f"Ziel {host} ({ip}) nicht freigegeben")
+        if zu is not None:                                # eine einzige abgelehnte Adresse genuegt: keine Verbindung
+            zu.ips = tuple(ips)
+            raise zu
         if not ips:
             raise httpcore.ConnectError(f"{host}: keine Adresse")
         last = None

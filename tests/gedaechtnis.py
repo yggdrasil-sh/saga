@@ -29,7 +29,7 @@ import urllib.request
 # (loest nur hier im Prozess auf 127.0.0.1 auf); alles andere bleibt gesperrt
 if os.environ.get("SAGA_SANDBOX", "").strip() == "1":
     os.environ["SAGA_SANDBOX_ALLOW"] = ",".join([x for x in [os.environ.get("SAGA_SANDBOX_ALLOW", "").strip()] if x]
-                                                + ["emb-neu.example.test:*"])
+                                                + ["emb-neu.example.test:*", "mem-heim.example:*"])
 
 import db  # noqa: E402
 
@@ -831,6 +831,22 @@ def part_endpoint_errors():
     c1 = auth.settings(fresh=True)["ai_embed"]
     ok("Heimnetz-Name loest oeffentlich auf: Verbindung verweigert, left_home markiert, where internet",
        allowed is False and (c1.get("left_home") or {}).get("ip") == "8.8.8.8" and memory.where(c1) == "internet", (allowed, c1.get("left_home")))
+    real = socket.getaddrinfo
+    for ips, mark in ((("0.0.0.0", "8.8.8.8"), "8.8.8.8"), (("8.8.8.8", "0.0.0.0"), "8.8.8.8"), (("0.0.0.0", "::"), None)):
+        auth.save_setting("ai_embed", c0)                   # ohne Markierung; gemischte DNS-Antwort, beide Reihenfolgen
+        socket.getaddrinfo = lambda h, p, *a, ips=ips, **k: ([(socket.AF_INET6 if ":" in x else socket.AF_INET, socket.SOCK_STREAM, 6, "", (x, p)) for x in ips]
+                                                         if str(h) == "mem-heim.example" else real(h, p, *a, **k))
+        try:
+            memory._embed_http(["x"], c0, 5.0)
+            err = ""
+        except memory.EmbedError as ex:
+            err = str(ex)
+        finally:
+            socket.getaddrinfo = real
+        c1 = auth.settings(fresh=True)["ai_embed"]
+        ok(f"2533: Embeddings {ips}: blocked, Markierung {mark}", "blocked" in err and (c1.get("left_home") or {}).get("ip") == mark
+           and memory.where(c1) == ("internet" if mark else "home"), (err, c1.get("left_home")))
+    auth.save_setting("ai_embed", dict(c0, left_home={"url": c0["url"], "pinned": ["127.0.0.1"], "ip": "8.8.8.8", "at": 1.0}))
     st, v = memory.admin_save({"enabled": True, "provider": "openai", "url": f"http://127.0.0.1:{FP}/v1", "model": "fake-embed",
                                "clear_key": True})      # andere Gegenstelle als mem-heim.example: ohne Schluessel (Bugs-DB 2632)
     ok("Neu speichern entfernt die Markierung", st == 200 and v["where"] == "home" and "left_home" not in auth.settings(fresh=True)["ai_embed"], v)

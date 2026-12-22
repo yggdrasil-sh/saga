@@ -773,6 +773,19 @@ def part_inproc():
         setstt(url=f"http://{HOSTNAME_T}:{W}", pinned=["127.0.0.1"], left_home=None)
         s, d, _ = local(A, ogg(1.0))
     ok(f"eine von mehreren IPs oeffentlich -> blocked ({s})", s == 502 and d.get("code") == "blocked" and wcount()[0] == n0, d)
+    for ips in (("0.0.0.0", "8.8.8.8"), ("8.8.8.8", "0.0.0.0")):      # 2533: gemischt mit Sperrfilter-Adresse, beide Reihenfolgen
+        setstt(url=f"http://{HOSTNAME_T}:{W}", pinned=["127.0.0.1"], left_home=None)
+        with Dns(HOSTNAME_T, *ips):
+            s, d, _ = local(A, ogg(1.0))
+        cur = auth.settings(fresh=True)["ai_stt"]
+        ok(f"2533: {ips} -> blocked, nichts gesendet, left_home ({s})", s == 502 and d.get("code") == "blocked" and wcount()[0] == n0
+           and (ai_saga.left_home(cur) or {}).get("ip") == "8.8.8.8", (d, cur.get("left_home")))
+    setstt(url=f"http://{HOSTNAME_T}:{W}", pinned=["127.0.0.1"], left_home=None)
+    with Dns(HOSTNAME_T, "0.0.0.0", "::"):
+        s, d, _ = local(A, ogg(1.0))
+    cur = auth.settings(fresh=True)["ai_stt"]
+    ok(f"2533: nur Sperrfilter-Adressen -> blocked, nichts gesendet, keine Markierung ({s})", s == 502 and d.get("code") == "blocked"
+       and wcount()[0] == n0 and not cur.get("left_home"), (d, cur.get("left_home")))
     # Metadaten-Adresse: auch festgehalten nie
     setstt(url=f"http://meta.example.test:{W}", pinned=["169.254.169.254"], left_home=None)
     with Dns("meta.example.test", "169.254.169.254"):

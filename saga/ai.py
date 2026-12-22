@@ -178,9 +178,9 @@ def ip_checker(c):
     return ok
 
 
-def blocked_error(c, ip=None):
+def blocked_error(c, ips=()):
     """Verbindung von netguard verweigert -> verstaendliche Meldung (2494: eigener Text, wenn der Name jetzt oeffentlich
-    aufloest, obwohl er beim Speichern im Heimnetz lag; 2533: ebenso, wenn ip die Antwort eines Sperrfilters ist)."""
+    aufloest, obwohl er beim Speichern im Heimnetz lag; 2533: ebenso, wenn ips nur Antworten eines Sperrfilters sind)."""
     from saga import ai_saga
     try:
         cur = auth.settings(fresh=True).get("ai") or {}
@@ -189,7 +189,7 @@ def blocked_error(c, ip=None):
     if cur.get("url") == c.get("url") and ai_saga.left_home(cur):
         msg = t("Der Modell-Endpunkt liegt jetzt im Internet statt im Heimnetz – es wurde nichts gesendet. Bitte im Admin-Bereich prüfen und neu speichern.")
         return AIError(msg)
-    if ai_saga.leere_adresse(ip):
+    if ips and all(ai_saga.leere_adresse(ip) for ip in ips):
         return AIError(t("Der Name des Modell-Endpunkts führt gerade zu keiner gültigen Adresse, vielleicht blockt ihn ein DNS-Filter – es wurde nichts gesendet. Bitte DNS und Sperrlisten prüfen."))  # noqa: E501
     return AIError(t("Verbindung zum Modell-Endpunkt nicht erlaubt (Adresse geändert? Im Admin-Bereich neu speichern)."))
 
@@ -1844,7 +1844,7 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
                       else t("Zeitlimit erreicht – die Antwort ist unvollständig."))
     except httpx.HTTPError as ex:
         if isinstance(ex.__cause__, Blocked):
-            raise blocked_error(c, ex.__cause__.ip)
+            raise blocked_error(c, ex.__cause__.ips)
         raise AIError(t("Modell-Endpunkt nicht erreichbar."))
     finally:
         cl.close()
@@ -1960,7 +1960,7 @@ def list_models(c):
         raise
     except (ValueError, httpx.HTTPError) as ex:
         if isinstance(ex, httpx.HTTPError) and isinstance(ex.__cause__, Blocked):
-            raise blocked_error(c, ex.__cause__.ip)
+            raise blocked_error(c, ex.__cause__.ips)
         raise AIError(t("Modell-Endpunkt nicht erreichbar."))
     finally:
         cl.close()

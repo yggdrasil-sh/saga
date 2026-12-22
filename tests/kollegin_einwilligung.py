@@ -739,6 +739,23 @@ def dns_case(ai_saga):
         cur = auth.settings(fresh=True)["ai"]
         ok(f"2533: {ip} wie bisher: abgelehnt, 'im Internet', Einwilligung neu", "im Internet statt im Heimnetz" in err
            and ai_saga.endpoint_net(cur) == "internet" and ai_saga.consent(D)["state"] == "stale", (err, cur.get("left_home")))
+    # gemischte Antwort: die Reihenfolge der Adressen darf nichts aendern (sie wechselt je Anfrage)
+    for ips in (("0.0.0.0", "8.8.8.8"), ("8.8.8.8", "0.0.0.0"), ("::", "10.20.30.40", "8.8.8.8"), ("10.20.30.41", "8.8.8.8")):
+        setai(pinned=["10.20.30.40"], left_home=None)
+        vorher = ai_saga.consent(D)["state"]
+        err = model(*ips)
+        cur = auth.settings(fresh=True)["ai"]
+        ok(f"2533: {ips}: abgelehnt, oeffentliche Adresse zaehlt, Einwilligung neu", vorher == "granted" and "im Internet statt im Heimnetz" in err
+           and (ai_saga.left_home(cur) or {}).get("ip") == "8.8.8.8" and ai_saga.consent(D)["state"] == "stale", (vorher, err, cur.get("left_home")))
+    for ips, filt in ((("0.0.0.0", "::"), True), (("10.20.30.40", "0.0.0.0"), False), (("0.0.0.0", "10.20.30.40"), False)):
+        setai(pinned=["10.20.30.40"], left_home=None)
+        err = model(*ips)
+        cur = auth.settings(fresh=True)["ai"]
+        ok(f"2533: {ips}: abgelehnt, keine Markierung, DNS-Filter-Meldung {'ja' if filt else 'nein'}", ("DNS-Filter" in err) == filt
+           and ("nichts gesendet" in err if filt else "nicht erlaubt" in err) and not cur.get("left_home") and ai_saga.consent(D)["state"] == "granted",
+           (err, cur.get("left_home")))
+    setai(pinned=["10.20.30.40"], left_home=None)
+    model("8.8.8.8")
     err = model("0.0.0.0")
     ok("2533: Sperrfilter-Antwort hebt eine echte Markierung nicht auf", "im Internet statt im Heimnetz" in err
        and ai_saga.consent(D)["state"] == "stale", err)
