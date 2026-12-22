@@ -476,14 +476,17 @@ _DUE = {"owners": set(), "uids": set(), "all": False}
 _DUE_LOCK, _DUE_WAKE = threading.Lock(), threading.Event()
 _GEN, _WORKER = 0, None
 _TRIES = {}                          # uid -> gescheiterte Pruefungen in Folge
+_GONE = {}                           # (uid, Datenbank) -> Stand beim Abbestellen
 
 
 def _remember(uid, seen, gen):
     """Nur ergaenzen - entfernt wird allein nach der Meldung (sonst verschluckt das Neuladen in EINEM Tab die Meldung an
-    die anderen). gen: kam waehrend des Rechnens ein Signal, wird die Person gleich noch einmal geprueft."""
-    if not seen:
-        return
+    die anderen). gen: kam waehrend des Rechnens ein Signal, wird die Person gleich noch einmal geprueft; was seitdem
+    abbestellt wurde, kommt nicht wieder hinein."""
     with _DUE_LOCK:
+        seen = {d: o for d, o in seen.items() if _GONE.get((uid, d), 0) <= gen}
+        if not seen:
+            return
         _SEEN.setdefault(uid, {}).update(seen)
         late = gen != _GEN
     if late:
@@ -491,12 +494,29 @@ def _remember(uid, seen, gen):
 
 
 def _forget(uid, db_id):
-    """Abbestellt: die Quelle steht in keiner Zeile mehr - ein spaeterer Entzug geht die Person nichts mehr an."""
+    """Abbestellt (nach dem Commit): vergessen, ein spaeterer Entzug geht die Person nichts mehr an - darum jetzt einmal
+    Bescheid geben, ein anderes Geraet zeigt die Zeile noch."""
+    global _GEN
+    from saga import widget_push
     with _DUE_LOCK:
+        _GEN += 1
+        _GONE[uid, db_id] = _GEN
         left = _SEEN.get(uid, {})
         left.pop(db_id, None)
         if not left:
             _SEEN.pop(uid, None)
+    try:
+        with _db() as c, c:
+            widget_push.mark(c, uid, today=True)
+    except Exception as ex:  # noqa: BLE001 - das Abbestellen ist schon gespeichert
+        print(f"ai_today: forget {type(ex).__name__}: {ex}", flush=True)
+    _tell(uid)
+
+
+def _tell(uid):
+    """ai.today.changed ohne Inhalt: ohne zu rechnen und ohne v - endet mit dem Zugriff auch die Faehigkeit "ai" (dieselbe
+    Gruppe gab beides), haette compute() nichts mehr zu melden; der Client laedt neu und raeumt die Zeile weg."""
+    bus.emit("direct", {"uids": [uid], "typ": "ai.today.changed", "data": {"v": ""}})
 
 
 def _later(owners=(), uids=(), all_=False):
@@ -566,9 +586,7 @@ def recheck(owners=(), uids=(), all_=False):
                 if not left:
                     _SEEN.pop(uid, None)
             told.append(uid)
-            # Ohne zu rechnen und ohne v: endet mit dem Zugriff auch die Faehigkeit "ai" (dieselbe Gruppe gab beides),
-            # haette compute() nichts mehr zu melden - der Client laedt neu und raeumt die Zeile weg
-            bus.emit("direct", {"uids": [uid], "typ": "ai.today.changed", "data": {"v": ""}})
+            _tell(uid)
         except Exception as ex:  # noqa: BLE001 - ein Konto darf die uebrigen nicht aufhalten
             print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
             failed.add(uid)
@@ -599,6 +617,7 @@ def seed():
     from saga import tasksrc
     from saga.sharing import Access
     try:
+        gen = _GEN                       # vor dem Lesen der Abos (Abbestellen dazwischen)
         with _db() as c:
             rows = c.execute("SELECT s.uid, s.db_id, n.uid FROM task_source s JOIN note n ON n.id=s.db_id "
                              "WHERE n.uid<>s.uid ORDER BY s.uid").fetchall()
@@ -606,7 +625,6 @@ def seed():
         for uid, db_id, owner in rows:
             by.setdefault(uid, {})[db_id] = owner
         for uid, dbs in by.items():
-            gen = _GEN
             with _db() as c:
                 acc = Access(c, uid)
                 seen = {d: o for d, o in dbs.items() if tasksrc._db_row(c, acc, d) is not None}

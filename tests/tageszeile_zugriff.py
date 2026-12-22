@@ -418,12 +418,31 @@ def server():
         for weg, ab in (("DELETE", lambda s: req("DELETE", f"/api/notes/{s.db}/tasksource", A)),
                         ("PUT subscribe false", lambda s: req("PUT", f"/api/notes/{s.db}/tasksource", A, {"subscribe": False}))):
             s = szene("abbestellt-" + weg.split()[0])
-            st, _d, _ = ab(s)
+            st = []
+            mine, _ = s.run(lambda: st.append(ab(s)[0]))
+            ok(f"Abbestellt ({weg}): einmal Bescheid (das andere Geraet zeigt die Zeile noch)",
+               st == [200] and mine == [{"v": ""}], (st, mine))
             mine, _ = s.run(lambda: unshare(s.shared))
-            ok(f"Abbestellt ({weg}), dann Entzug: kein Ereignis", st == 200 and not mine, (st, mine))
+            ok(f"Abbestellt ({weg}), dann Entzug: kein Ereignis", not mine, mine)
+
+        # --- Abbestellen (im Prozess): Widget-Push, laufendes Lesen --------------------------------------------------
+        from saga import tasksrc
+        s = szene("wettlauf")
+        ai_today._SEEN.clear()
+        stand = tasksrc.WATCH[0]()                      # ein collect() beginnt ...
+        marks, orig = [], widget_push.mark
+        widget_push.mark = lambda c, uid, ids=(), today=False, every=False: marks.append((uid, today))
+        try:
+            tasksrc.WATCH[2](A, s.db)                   # ... waehrenddessen wird abbestellt ...
+        finally:
+            widget_push.mark = orig
+        tasksrc.WATCH[1](A, {s.db: BEN}, stand)         # ... und danach traegt es seinen Fund ein
+        ok("Abbestellen: ein Widget-Push", marks == [(A, True)], marks)
+        ok("Laufendes Lesen traegt die abbestellte Quelle nicht wieder ein", s.db not in ai_today._SEEN.get(A, {}), ai_today._SEEN)
+        tasksrc.WATCH[1](A, {s.db: BEN}, tasksrc.WATCH[0]())
+        ok("Spaeteres Lesen (neu abonniert) merkt sie wieder", s.db in ai_today._SEEN.get(A, {}), ai_today._SEEN)
 
         # --- Datenbank weg waehrend der Pruefung (im Prozess) --------------------------------------------------------
-        from saga import tasksrc
         s = szene("stoerung")
         ai_today._SEEN.clear()
         ai_today.seed()

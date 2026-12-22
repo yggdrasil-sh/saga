@@ -700,17 +700,18 @@ def put_source(uid, db_id, b, origin=None):
                 return r.resp
             if res.status_code != 200:
                 return res
+    gone = 0
     with _db() as c, c:
         if b.get("subscribe", True) is not False:
             _, err = subscribe(c, uid, db_id, b.get("scope"))
             if err is not None and not ("map" in b and b["map"] is None):
                 return err
         else:
-            c.execute("DELETE FROM task_source WHERE uid=? AND db_id=?", (uid, db_id))
+            gone = c.execute("DELETE FROM task_source WHERE uid=? AND db_id=?", (uid, db_id)).rowcount
         if "map" in b and b["map"] is None:
-            c.execute("DELETE FROM task_source WHERE uid=? AND db_id=?", (uid, db_id))
+            gone += c.execute("DELETE FROM task_source WHERE uid=? AND db_id=?", (uid, db_id)).rowcount
         out = _source_info(c, uid, db_id)
-    if WATCH and out and out["scope"] is None:
+    if gone and WATCH:
         WATCH[2](uid, db_id)
     return JSONResponse(out or {"ok": True})
 
