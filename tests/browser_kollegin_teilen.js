@@ -115,10 +115,16 @@ async function swReady(p) {
     { await p.goto(BASE + '/saga'); await until(() => p.evaluate(() => !!(window.HKSaga && HKSaga.hostOf)));
       const HV = [['https://www.verein.example:8443/x', 'verein.example'], ['https://www.example/', 'www.example'], ['https://WWW.Schule.Example/a', 'schule.example'],
         ['http://www.a.b.example', 'a.b.example'], ['https://user:pw@www.x.example:1/', 'x.example'], ['https://wwwx.example/', 'wwwx.example'],
-        ['https://www./', 'www'], ['https://www/', 'www'], ['https://example.org./', 'example.org'], ['ftp://www.x.example/', ''], ['kein link', '']];
+        ['https://www./', 'www'], ['https://www/', 'www'], ['https://example.org./', 'example.org'], ['ftp://www.x.example/', ''], ['kein link', ''],
+        // 2598: Nicht-ASCII-Hosts - der Server zeigt, was der Browser aus der Adresse macht; '' = beide lehnen ab
+        ['https://\u0430pple.example/', 'xn--pple-43d.example'], ['https://\u039f\u03a32.example/', 'xn--2-rmbm.example'],
+        ['https://user:pw@stra\u00dfe.example:8443/', 'xn--strae-oqa.example'], ['https://i\u2764.ws/', 'xn--i-7iq.ws'],
+        ['https://\u0915\u094d\u200d\u0937.example/', 'xn--11b2ezcw70k.example'],
+        ['https://a\u202eb.example/', ''], ['https://pay\u200dpal.example/', ''], ['https://pay\u200cpal.example/', ''],
+        ['https://\uff1cimg\uff1e.example/', ''], ['https://a\uff05b.example/', ''], ['https://\ud83d\udc68\u200d\ud83d\udc69.example/', '']];
       const got = await p.evaluate((hv) => hv.map((x) => HKSaga.hostOf(x[0])), HV);
       const py = JSON.parse(rig('hosts', JSON.stringify(HV.map((x) => x[0]))));
-      const bad = HV.filter((x, i) => got[i] !== x[1] || (x[1] && py[i] !== x[1]));
+      const bad = HV.filter((x, i) => got[i] !== x[1] || ((x[1] || /[^\x00-\x7f]/.test(x[0])) && (py[i] || '') !== x[1]));
       ok('Host-Anzeige wie der Server (ai_plan.share_host): www. nur vor einem weiteren Punkt, ohne Port/Zugang/Randpunkt', !bad.length, { bad, got, py }); }
 
     // --- Manifest -------------------------------------------------------------------------------------------------------

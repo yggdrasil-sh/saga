@@ -391,7 +391,10 @@ def _ascii_host(h):
     Doppelgaenger-Buchstaben bleiben so erkennbar. Bidi- und andere verbotene Zeichen -> "" (Adresse ungueltig)."""
     try:
         h = idna.uts46_remap(h, std3_rules=False)
-    except idna.IDNAError:
+        if any(c in "\u200c\u200d" and not idna.valid_contextj(x, i)          # Verbinder nur, wo der Browser sie annimmt
+               for x in h.split(".") for i, c in enumerate(x)):
+            return ""
+    except ValueError:                               # IDNAError ist ein ValueError
         return ""
     if any(c in _HOST_VERBOTEN or c.isspace() or c < " " or c == "\x7f" for c in h):  # U+00A8 -> Leerzeichen + Akzent
         return ""
