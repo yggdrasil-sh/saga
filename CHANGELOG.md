@@ -2246,7 +2246,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   erfinden. Jede Nachricht zählt dabei aufs Tageskontingent. „Frag deine Seiten“ bleibt wie bisher (ohne Treffer kein
   Modellaufruf).
 - **Teilen: Zugangsdaten in Adressen werden entfernt (4237).** `name:passwort@` in der geteilten Adresse, im Text und im
-  Titel fällt beim Annehmen weg – vor dem Speichern und vor dem Modell. Parameter in der Adresse bleiben.
+  Titel fällt beim Annehmen weg – vor dem Speichern und vor dem Modell. Parameter in der Adresse und Namen ohne Passwort außerhalb von Web-Adressen
+  (`ssh://git@host`) bleiben.
 - **KI-Datenrahmen: Erkennung der Markierung vereinheitlicht (2532).** Normale Texte bleiben unverändert.
 - **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.
 - **Kurztitel und Emoji (2534).** Eine Bitte mit zusammengesetztem Emoji (Familie, Beruf, Flagge) bekommt wieder „Als

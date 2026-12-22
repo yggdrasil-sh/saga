@@ -318,6 +318,32 @@ def part_zugang(cA):
        and "Siehehttps://verein.example/x und ftp://datei.example, (https://z.example) https://t.example" in sh["text"]
        and sh["title"] == "Seite https://titel.example", sh)
     ok("4237: Mail-Adressen, @ im Pfad und Parameter bleiben", err is None and sh["text"].endswith(harmlos), sh and sh["text"])
+    # Nacharbeit: der Zugangsteil laeuft nicht ueber Trennzeichen des umgebenden Texts, Namen ohne Passwort bleiben
+    heil = ("|https://shop.example|info@firma.example|", "https://x.example,anna@b.example", "https://x.example;anna@b.example",
+            "[x](https://x.example)@anna", "(https://x.example)@anna", "`https://x.example`@anna", "'https://x.example'@anna",
+            "{https://x.example}@anna", "https://x.example:8443,anna@b.example", "http://192.0.2.1,anna@b.example",
+            "http://localhost:3000,anna@b.example", "http://[2001:db8::1],anna@b.example", "http://intranet,anna@b.example",
+            "ssh://git@host.example/x.git", "git+ssh://git@host.example/x.git", "ftp://anonymous@datei.example/x",
+            "clone ssh://git@host.example:22/x.git und https://x.example|a@b.example")
+    for v in heil:
+        sh, err = ai_jobs.parse_shared({"shared": {"text": v}}, "share")
+        ok(f"4237: bleibt {v}", err is None and sh["text"] == v, sh)
+    weg = (("https://u:Geheim,pw@z.example/x", "https://z.example/x"), ("https://u:Geheim;pw@z.example", "https://z.example"),
+           ("https://u:(Geheim)@z.example", "https://z.example"), ("https://u:Ge[h]{e}im`'@z.example", "https://z.example"),
+           ("https://u:Geheim@z.example,anna@b.example", "https://z.example,anna@b.example"),
+           ("(https://u:Geheim@z.example)@anna", "(https://z.example)@anna"),
+           ("https://Geheimtoken@z.example/x.git", "https://z.example/x.git"), ("http://Geheimtoken@z.example", "http://z.example"),
+           ("git+https://Geheimtoken@z.example", "git+https://z.example"), ("redis://:Geheim@z.example", "redis://z.example"),
+           ("ssh://git:Geheim@z.example/x.git", "ssh://z.example/x.git"), ("https://max@z.example:Geheim@z.example", "https://z.example"),
+           ("https://anna.b:Geheim,1@z.example", "https://z.example"), ("|https://u:Geheim@z.example|a@b.example|", "|https://z.example|a@b.example|"))
+    for v, soll in weg:
+        sh, err = ai_jobs.parse_shared({"shared": {"text": v}}, "share")
+        ok(f"4237: entfernt aus {v}", err is None and sh["text"] == soll, sh)
+    t0 = time.monotonic()
+    for v in ("https://" + "a@" * 100000, "https://u:p@" + "a.example," * 20000 + "@", "a://," * 40000):
+        ai_jobs.parse_shared({"shared": {"text": v[:20000]}}, "share")
+        ai_jobs._ohne_zugang(v[:200000])
+    ok("4237: linear (200 KB)", time.monotonic() - t0 < 1.0, time.monotonic() - t0)
     sh, err = ai_jobs.parse_shared({"shared": {"url": "https://anna:Geheim@"}}, "share")
     ok("4237: nur Zugangsdaten ohne Host -> 400", sh is None and err is not None and err.status_code == 400, sh)
     lang = "https://a.example/" + "a://" * 4000

@@ -24,7 +24,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from db import connect as _db
-from saga import ai, ai_plan, ai_stt, ai_undo, caps, jobs
+from saga import ai, ai_frame, ai_plan, ai_stt, ai_undo, caps, jobs
 from saga.core import _api_guard, _bad, _body, t
 
 router = APIRouter()
@@ -278,14 +278,44 @@ SHARE_TITLE_MAX = 200
 SHARE_FROM = ("app", "web")
 _URL_OK = re.compile(r"https?://[^\s<>\"\\^`{|}\x00-\x1f\x7f]+", re.I)
 _SHARE_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-# 4237: "schema://benutzer:passwort@" -> "schema://". Der Zugangsteil endet am letzten "@" vor dem ersten "/", "?", "#",
-# "\" oder Leerraum - "@" in Pfad oder Parametern und Mail-Adressen (ohne "://") bleiben. Linear: jeder Versuch endet am "/".
-_USERINFO = re.compile(r"([a-z][a-z0-9+.\-]{0,20}://)[^\s/?#\\<>\"]*@", re.I)
+# 4237: "schema://benutzer:passwort@" -> "schema://". Kandidat ist alles bis zum letzten "@" vor dem ersten "/", "?", "#",
+# "\\", "|", "<", ">", Anfuehrungszeichen oder Leerraum - "@" in Pfad oder Parametern und Mail-Adressen (ohne "://")
+# bleiben. Linear: jeder Versuch endet spaetestens am naechsten "/".
+_USERINFO = re.compile(r"([a-z][a-z0-9+.\-]{0,20}://)([^\s/?#\\<>\"|]*)@", re.I)
+# Zeichen, die auch Text UM eine Adresse trennen koennen (in einem Passwort aber erlaubt sind)
+_TRENNER = re.compile(r"[,;()\[\]{}`']")
+_HOST = re.compile(r"(?:localhost|(?:[0-9]{1,3}\.){3}[0-9]{1,3}|\[[0-9a-f:.]{2,45}\]|"
+                   r"(?:[^\W_](?:[\w\-]{0,61}[^\W_])?\.){1,8}(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?::[0-9]{1,5})?", re.I)
+_TOKEN_SCHEMA = ("http://", "https://", "ws://", "wss://")
+
+
+def _ganzer_host(m):
+    tld = m.group("tld")
+    return tld is None or tld.lower().startswith("xn--") or ai_frame._TLDS is None or tld.lower() in ai_frame._TLDS
+
+
+def _zugang(m):
+    schema, rumpf = m.group(1), m.group(2)
+    ende, i = len(rumpf), rumpf.find("@")
+    while i >= 0:                       # "u:pw@host.example,anna@b": nach dem "@" steht schon der Host, dann ein Trenner
+        h = _HOST.match(rumpf, i + 1)
+        if h and _ganzer_host(h) and _TRENNER.match(rumpf, h.end()):
+            ende = i
+            break
+        i = rumpf.find("@", i + 1)
+    zugang, rest = rumpf[:ende], rumpf[ende + 1:] + "@" if ende < len(rumpf) else ""
+    doppel, trenner = zugang.find(":"), _TRENNER.search(zugang)
+    if trenner is None:                 # Name ohne Passwort bleibt (ssh://git@host) - ausser bei Web-Adressen (Token)
+        weg = doppel >= 0 or schema.lower().endswith(_TOKEN_SCHEMA)
+    else:                               # nur "name:passwort", und davor steht nicht schon ein Host ("https://x.de,a@b")
+        davor = _HOST.fullmatch(zugang, 0, trenner.start())
+        weg = 0 <= doppel < trenner.start() and not (davor and _ganzer_host(davor))
+    return schema + rest if weg else m.group(0)
 
 
 def _ohne_zugang(s):
     """Zugangsdaten aus jeder Adresse in s entfernen - vor dem Speichern und vor dem Modell (4237)."""
-    return _USERINFO.sub(r"\1", s)
+    return _USERINFO.sub(_zugang, s)
 
 
 def _share_bad(code, msg=None):
