@@ -6419,6 +6419,7 @@
  "zurückgestellt": "เลื่อนออกไป",
  "zurückgestellt bis morgen": "เลื่อนไปพรุ่งนี้",
  "Zurückholen": "นำกลับมา",
+ "Zurückholen geht mit diesem Schlüssel erst, wenn die darüberliegenden Seiten nicht mehr archiviert sind.": "คีย์นี้กู้คืนหน้าได้ก็ต่อเมื่อหน้าที่อยู่เหนือขึ้นไปไม่ได้ถูกเก็บถาวรแล้ว",
  "Zurückrufen": "โทรกลับ",
  "Zurücksetzen": "รีเซ็ต",
  "Zurückziehen": "ถอน",

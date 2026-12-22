@@ -1368,6 +1368,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **API/MCP: Schlüssel mit Seitenbeschränkung können Archiviertes zurückholen (4269).** Bisher ging nur Archivieren,
+  Zurückholen gab `404`. Jetzt geht es für eigene Seiten innerhalb der freigegebenen Seitenbäume. Müsste die Seite dafür
+  nach oben gehängt werden oder bliebe sie unsichtbar, weil darüber noch Archiviertes liegt, antwortet die API mit `409`.
+- **API/MCP: Zeilen von Vorlagen-Datenbanken lassen sich öffnen (4269).** Die Abfrage zeigte sie, das Öffnen gab `404`.
+  Sie sind für Schlüssel mit Seitenbeschränkung nur lesbar.
 - **Nach dem Löschen eines Kontos entsteht kein Gespräch mehr neu (4353).** Lief beim Löschen noch eine Frage oder ein
   Auftrag, legte Saga Gespräch und Zähler gleich wieder an. Wird der Name sofort neu vergeben, landet die alte Antwort
   auf eine Frage nicht im neuen Konto. Gleichzeitiges Leeren, „Alles löschen“, Abschalten des Verlaufs und Fragen führen

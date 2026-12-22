@@ -1647,16 +1647,23 @@ async def api_note_archive(nid: int, request: Request):
     return await run_in_threadpool(note_archive, uid, nid, bool(b.get("archived", True)), origin_of(request))
 
 
-def note_archive(uid, nid, on=True, origin=None):
-    """Archivieren/Zurueckholen (nur der Eigentuemer) - Weboberflaeche und MCP (archive_page)."""
+def note_archive(uid, nid, on=True, origin=None, pruefe=None):
+    """Archivieren/Zurueckholen (nur der Eigentuemer) - Weboberflaeche und MCP (archive_page). pruefe(c, owner, nid)
+    (4269, Schluessel mit roots): Fehlerantwort oder None, vor dem Zurueckholen in derselben Transaktion; mit pruefe wird
+    die Seite nie nach oben gehaengt."""
     owner = uid                              # Archivieren: nur der Eigentuemer
     with _db() as c, c:
         _, _, err = access(c, uid, nid, "owner")
         if err is not None:
             return err
-        me = c.execute("SELECT archived, parent_id FROM note WHERE id=? AND uid=? AND deleted_at IS NULL", (nid, owner)).fetchone()
+        me = c.execute("SELECT archived, parent_id FROM note WHERE id=? AND uid=? AND deleted_at IS NULL"
+                       + (" FOR UPDATE" if pruefe else ""), (nid, owner)).fetchone()
         if not me:
             return _bad("not found", 404)
+        if pruefe is not None and not on and me[0] is not None:
+            err = pruefe(c, owner, nid)
+            if err is not None:
+                return err
         ids = [r[0] for r in c.execute(
             "WITH RECURSIVE t(id) AS (SELECT id FROM note WHERE id=? AND uid=? AND deleted_at IS NULL "
             "UNION SELECT n.id FROM note n JOIN t ON n.parent_id=t.id WHERE n.uid=? AND n.deleted_at IS NULL) SELECT id FROM t",
@@ -1673,7 +1680,7 @@ def note_archive(uid, nid, on=True, origin=None):
             return JSONResponse({"ok": True, "restored": 0})
         n = sum(c.execute("UPDATE note SET archived=NULL WHERE id=? AND uid=? AND archived=?", (i, owner, me[0])).rowcount for i in ids)
         before = None
-        if me[1]:             # Eltern noch archiviert (und keine Datenbank): Seite nach oben holen, sonst waere sie unsichtbar
+        if me[1] and pruefe is None:     # Eltern noch archiviert (und keine Datenbank): Seite nach oben holen, sonst waere sie unsichtbar
             par = c.execute("SELECT archived, kind FROM note WHERE id=? AND uid=?", (me[1], owner)).fetchone()
             if par and par[0] is not None and par[1] != "database":
                 before = share_targets(c, owner, [nid])                 # Kette vorher (Live)

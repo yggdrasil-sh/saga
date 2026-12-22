@@ -6419,6 +6419,7 @@
  "zurückgestellt": "aplazado",
  "zurückgestellt bis morgen": "aplazado hasta mañana",
  "Zurückholen": "Recuperar",
+ "Zurückholen geht mit diesem Schlüssel erst, wenn die darüberliegenden Seiten nicht mehr archiviert sind.": "Con esta clave la página solo se puede restaurar cuando las páginas superiores ya no estén archivadas.",
  "Zurückrufen": "Devolver llamada",
  "Zurücksetzen": "Restablecer",
  "Zurückziehen": "Retirar",

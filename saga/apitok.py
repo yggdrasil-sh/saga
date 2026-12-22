@@ -291,18 +291,53 @@ def _vorlagen_kette(c, owner, nid):
     return [int(nid)] + kette if kette else []
 
 
+def _vorlagen_zeile(c, owner, nid):
+    """4269: Zeile einer Vorlagen-Datenbank (Eintrags-Vorlage, die selbst eine Datenbank ist) - [nid] + Kette der
+    Vorlage, sonst []. Die Abfrage zeigt solche Zeilen; oeffnen darf ein Schluessel sie auch, aber nur lesend."""
+    r = c.execute("SELECT d.id FROM note n JOIN note d ON d.id=n.parent_id AND d.uid=n.uid WHERE n.id=? AND n.uid=? "
+                  "AND n.is_template=0 AND n.deleted_at IS NULL AND n.archived IS NULL AND d.kind='database' "
+                  "AND d.is_template<>0", (nid, owner)).fetchone()
+    kette = _vorlagen_kette(c, owner, r[0]) if r else []
+    return [int(nid)] + kette if kette else []
+
+
+def archiviert_in_roots(c, tok, owner, nid):
+    """4269: gehoert die (archivierte) Seite zu den Seitenbaeumen des Schluessels? Wie in_roots(write, vorlage), aber das
+    Archiv unterbricht die Kette nicht. Massgeblich ist, wo die Seite JETZT liegt; Geloeschtes und Vorlagen darueber
+    unterbrechen weiterhin, eine Vorlage selbst zaehlt nur als Eintrags-Vorlage ihrer Datenbank."""
+    rows = c.execute(
+        "WITH RECURSIVE t(id, parent_id, weg, vorl, depth) AS ("
+        " SELECT id, parent_id, deleted_at IS NOT NULL, is_template<>0, 0 FROM note WHERE id=? AND uid=?"
+        " UNION ALL SELECT n.id, n.parent_id, n.deleted_at IS NOT NULL, n.is_template<>0, t.depth + 1"
+        " FROM note n JOIN t ON n.id=t.parent_id WHERE n.uid=? AND t.depth < 64)"
+        " SELECT t.id, t.weg, t.vorl, p.kind FROM t LEFT JOIN note p ON p.id=t.parent_id AND p.uid=? ORDER BY t.depth",
+        (nid, owner, owner, owner)).fetchall()
+    for tiefe, (i, weg, vorl, art) in enumerate(rows):
+        if weg or (vorl and (tiefe or art != "database")):
+            return False
+        if i in (tok.roots or ()):
+            return True
+    return False
+
+
 def in_roots(c, tok, owner, nid, write=False, vorlage=False):
     """Liegt Seite nid (von owner) in den roots des Tokens? roots None = ja; [] = nie (RT-27). Lesen (write=False)
     darf ein Token zusaetzlich in read_roots (saga.tools.JobTok: Ziel-Seiten + "Ich lese dafuer"); API-Tokens haben
     keine read_roots - fuer sie gilt beim Lesen und Schreiben dasselbe.
     vorlage=True (4256): Eintrags-Vorlagen zaehlen zum Baum ihrer Datenbank (Seite lesen/aendern, ihre Dateien) - Suche,
-    Listen und Webhooks fragen ohne und bleiben wie bisher."""
+    Listen und Webhooks fragen ohne und bleiben wie bisher. Zeilen von Vorlagen-Datenbanken (4269) nur beim Lesen."""
     roots = tok.roots if write else getattr(tok, "read_roots", tok.roots)
     if roots is None:
         return True
     if not roots:
         return False
-    chain = note_chain(c, owner, nid) or (_vorlagen_kette(c, owner, nid) if vorlage else [])
+    chain = note_chain(c, owner, nid)
+    if any(r in chain for r in roots):
+        return True
+    if not vorlage:
+        return False
+    # Zeile unter einer Vorlage: note_chain liefert nur [nid], die Kette der Vorlage kommt aus _vorlagen_zeile
+    chain = _vorlagen_kette(c, owner, nid) or ([] if write else _vorlagen_zeile(c, owner, nid))
     return any(r in chain for r in roots)
 
 

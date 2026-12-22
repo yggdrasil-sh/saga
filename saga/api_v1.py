@@ -27,9 +27,9 @@ from starlette.concurrency import run_in_threadpool
 import db
 from db import connect as _db
 from saga import apitok, md2blocks, page_widgets, synced
-from saga.apitok import authed, in_roots, node_role
-from saga.core import BASE_URL, REQUEST_MAX, _body, _json_load, local_ref, t, user_error
-from saga.notes import _FILE_URL, FILE_MAX, FILES_DIR, dateien_begrenzt, setze_dateigrenze
+from saga.apitok import archiviert_in_roots, authed, in_roots, node_role
+from saga.core import BASE_URL, REQUEST_MAX, _bad, _body, _json_load, local_ref, t, user_error
+from saga.notes import _FILE_URL, FILE_MAX, FILES_DIR, dateien_begrenzt, note_chain, setze_dateigrenze
 from saga.sharing import Access
 
 router = APIRouter()
@@ -77,6 +77,15 @@ def _guard(c, tok, nid, minimum="view"):
     if err is not None:
         raise Fail(err.status_code, json.loads(err.body).get("error") or "error")
     return owner, role
+
+
+def _guard_weg(c, tok, nid):
+    """Archivieren und Loeschen schreiben, obwohl schon Leserecht am Knoten genuegt (Eigentum prueft note_archive bzw.
+    note_trash): die Seite muss zusaetzlich zum SCHREIBEN in den roots liegen (4269: Zeilen von Vorlagen-Datenbanken
+    sind nur lesbar)."""
+    owner, _ = _guard(c, tok, nid, "view")
+    if tok.roots is not None and not in_roots(c, tok, owner, int(nid), write=True, vorlage=True):
+        raise Fail(404, "not found")
 
 
 def _who(p, uid):
@@ -579,7 +588,7 @@ def page_update(tok, nid, b, keep_version=False, md=None):
 def page_delete(tok, nid):
     from saga.pages import note_trash
     with _db() as c:
-        _guard(c, tok, nid, "view")
+        _guard_weg(c, tok, nid)
     d = _relay(note_trash(tok.uid, int(nid), "api"))
     return 200, {"ok": True, "trashed": d.get("deleted", 0)}
 
@@ -702,11 +711,34 @@ def checkbox_set(tok, nid, b):
     return blocks_edit(tok, nid, fn, b.get("rev"))
 
 
+def _zurueck_pruefen(tok):
+    """4269: ein Schluessel mit roots holt Archiviertes nur innerhalb seiner Seitenbaeume zurueck (pruefe fuer
+    note_archive, in dessen Transaktion). Liegt die Seite nicht darin (auch: inzwischen hinausverschoben) -> 404. Bliebe
+    sie danach fuer ihn unsichtbar oder muesste sie dafuer nach oben gehaengt werden (Elternseite noch archiviert) ->
+    409, geaendert wird dann nichts."""
+    def pruefe(c, owner, nid):
+        if not archiviert_in_roots(c, tok, owner, nid):
+            return _bad("not found", 404)
+        par = c.execute("SELECT p.id, p.archived, p.kind FROM note n JOIN note p ON p.id=n.parent_id AND p.uid=n.uid "
+                        "WHERE n.id=? AND n.uid=?", (nid, owner)).fetchone()
+        danach = [nid] + (note_chain(c, owner, par[0]) if par else [])
+        if (par and par[1] is not None and par[2] != "database") or not any(r in danach for r in tok.roots):
+            return _bad(t("Zurückholen geht mit diesem Schlüssel erst, wenn die darüberliegenden Seiten nicht mehr archiviert sind."), 409)
+        return None
+    return pruefe
+
+
 def page_archive(tok, nid, on=True):
     from saga.pages import note_archive
+    nid, pruefe = int(nid), None
     with _db() as c:
-        _guard(c, tok, nid, "view")
-    d = _relay(note_archive(tok.uid, int(nid), bool(on), "api"))
+        if not on and tok.roots is not None and 0 < nid < 2 ** 63 and c.execute(
+                "SELECT 1 FROM note WHERE id=? AND uid=? AND deleted_at IS NULL AND archived IS NOT NULL",
+                (nid, tok.uid)).fetchone():
+            pruefe = _zurueck_pruefen(tok)          # archiviert ist fuer node_role wie nicht vorhanden
+        else:
+            _guard_weg(c, tok, nid)
+    d = _relay(note_archive(tok.uid, nid, bool(on), "api", pruefe=pruefe))
     return 200, {"ok": True, "archived": bool(on), "count": d.get("archived", d.get("restored", 0))}
 
 

@@ -6419,6 +6419,7 @@
  "zurückgestellt": "postponed",
  "zurückgestellt bis morgen": "postponed until tomorrow",
  "Zurückholen": "Restore",
+ "Zurückholen geht mit diesem Schlüssel erst, wenn die darüberliegenden Seiten nicht mehr archiviert sind.": "This key can only restore the page once the pages above it are no longer archived.",
  "Zurückrufen": "Call back",
  "Zurücksetzen": "Reset",
  "Zurückziehen": "Withdraw",

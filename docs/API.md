@@ -113,6 +113,15 @@ Eintrags-Vorlagen gehören für Schlüssel mit `roots` zum Baum ihrer Datenbank.
 Datenbanken; in geteilten Datenbanken antwortet die API mit `404`. Zeilen aus einer Vorlage anlegen geht in beiden (Rolle
 „bearbeiten“), die Dateien der Vorlage kommen dabei mit.
 
+Ist eine Eintrags-Vorlage selbst eine Datenbank, lassen sich ihre Zeilen abfragen und öffnen (samt Kommentaren und
+Dateien), aber nicht ändern, kommentieren, archivieren oder löschen (`404`).
+
+Archivieren und Zurückholen mit `roots`: Zurückholen geht nur für eigene Seiten, die jetzt in den `roots` liegen
+(mit ihren Unterseiten, die zugleich archiviert wurden). Ist eine Seite darüber noch archiviert, sodass die Seite
+danach unsichtbar bliebe oder nach oben gehängt werden müsste, antwortet die API mit `409` und ändert nichts.
+Archivierte Seiten tauchen in Suche und Listen nicht auf; die ID muss bekannt sein. Seiten im Papierkorb bleiben
+für Schlüssel nicht erreichbar.
+
 **Widgets:** „Anstehendes“ hat höchstens fünf Datenbank-Quellen (`cfg.dbs`); mehr lehnt die API mit `400` ab.
 
 Lesen liefert `{id, title, icon, kind, parent_id, created, updated, rev, tags, archived, locked, role, owner, updated_by,

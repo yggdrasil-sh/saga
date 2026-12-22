@@ -6419,6 +6419,7 @@
  "zurückgestellt": "отложено",
  "zurückgestellt bis morgen": "отложено до завтра",
  "Zurückholen": "Вернуть",
+ "Zurückholen geht mit diesem Schlüssel erst, wenn die darüberliegenden Seiten nicht mehr archiviert sind.": "С этим ключом страницу можно восстановить только после того, как вышестоящие страницы перестанут быть в архиве.",
  "Zurückrufen": "Перезвонить",
  "Zurücksetzen": "Сбросить",
  "Zurückziehen": "Снять",
