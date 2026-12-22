@@ -488,6 +488,15 @@ def _remember(uid, seen, gen):
         _later(uids={uid})
 
 
+def _forget(uid, db_id):
+    """Abbestellt: die Quelle steht in keiner Zeile mehr - ein spaeterer Entzug geht die Person nichts mehr an."""
+    with _DUE_LOCK:
+        left = _SEEN.get(uid, {})
+        left.pop(db_id, None)
+        if not left:
+            _SEEN.pop(uid, None)
+
+
 def _later(owners=(), uids=(), all_=False):
     global _GEN, _WORKER
     with _DUE_LOCK:
@@ -589,7 +598,7 @@ def start():
 def _hooks():
     from saga import live, tasksrc
     live.ACCESS_HOOK = _access_signal
-    tasksrc.WATCH = (lambda: _GEN, _remember)
+    tasksrc.WATCH = (lambda: _GEN, _remember, _forget)
 
 
 _hooks()

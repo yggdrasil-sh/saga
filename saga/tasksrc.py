@@ -710,6 +710,8 @@ def put_source(uid, db_id, b, origin=None):
         if "map" in b and b["map"] is None:
             c.execute("DELETE FROM task_source WHERE uid=? AND db_id=?", (uid, db_id))
         out = _source_info(c, uid, db_id)
+    if WATCH and out and out["scope"] is None:
+        WATCH[2](uid, db_id)
     return JSONResponse(out or {"ok": True})
 
 
@@ -732,6 +734,8 @@ def api_source_delete(db_id: int, request: Request):
         return _bad("unauthorized", 401)
     with _db() as c, c:
         n = c.execute("DELETE FROM task_source WHERE uid=? AND db_id=?", (uid, db_id)).rowcount
+    if n and WATCH:
+        WATCH[2](uid, db_id)
     return JSONResponse({"ok": True}) if n else _bad("not found", 404)
 
 

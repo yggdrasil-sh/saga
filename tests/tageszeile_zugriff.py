@@ -408,6 +408,14 @@ def server():
         ev = emil(lambda: unshare(wdb, target=EMIL))
         ok("Erneuter Entzug nach Zugriff zurueck: wieder genau eine", len(ev) == 1, ev)
 
+        # --- abbestellt: danach geht ein Entzug die Person nichts mehr an ---------------------------------------------
+        for weg, ab in (("DELETE", lambda s: req("DELETE", f"/api/notes/{s.db}/tasksource", A)),
+                        ("PUT subscribe false", lambda s: req("PUT", f"/api/notes/{s.db}/tasksource", A, {"subscribe": False}))):
+            s = szene("abbestellt-" + weg.split()[0])
+            st, _d, _ = ab(s)
+            mine, _ = s.run(lambda: unshare(s.shared))
+            ok(f"Abbestellt ({weg}), dann Entzug: kein Ereignis", st == 200 and not mine, (st, mine))
+
         ok("Unbeteiligte sieht ihre Zeile weiter", "Zeile Cora" in line(CORA))
     finally:
         for st_ in streams.values():
