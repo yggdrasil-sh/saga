@@ -405,6 +405,17 @@ def server():
         ok("Erneuter Entzug danach: wieder genau einmal", len(mine) == 1, mine)
         share(s.shared)
         time.sleep(1.5)
+        # das Abo raeumt inzwischen die Aufgabenliste auf: der gemerkte Verlust verfaellt, ein neues Abo meldet nichts nach
+        s = szene("abo-weg")
+        s.run(lambda: unshare(s.shared))
+        q("DELETE FROM task_source WHERE uid=? AND db_id=?", (A, s.db))         # wie die Aufgabenliste: ohne Meldung
+        mine, _ = s.run(lambda: share(s.shared))
+        ok("Verlorene Quelle ohne Abo: Rueckkehr meldet nichts", not mine, mine)
+        subscribe(s.db)
+        andere = note(BEN, "Ohne Quelle")
+        mine, _ = s.run(lambda: share(andere))
+        ok("Neu abonniert: das naechste Signal meldet nichts nach", not mine, mine)
+
         # eine Gruppe, die NUR die KI gibt (an AI_GROUP selbst haengt seit "beides" noch eine Freigabe - das verdeckte es)
         nur = "tz-nurki"
         adm.ki_gruppen([AI_GROUP, nur])

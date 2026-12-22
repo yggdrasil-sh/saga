@@ -622,18 +622,21 @@ def recheck(owners=(), uids=(), all_=False):
                 acc = Access(c, uid)
                 da = {d: tasksrc._db_row(c, acc, d) is not None for d in {*dbs, *gone}}
                 lost = [d for d in dbs if not da[d]]
-                back = [d for d in gone if da[d] and c.execute("SELECT 1 FROM task_source WHERE uid=? AND db_id=?",
-                                                               (uid, d)).fetchone()]
+                abos = {r[0] for r in c.execute("SELECT db_id FROM task_source WHERE uid=?", (uid,)).fetchall()} if gone else ()
+                weg_ab = [d for d in gone if d not in abos]         # Abo inzwischen aufgeraeumt: nicht weiter merken
+                back = [d for d in gone if da[d] and d in abos]
                 if lost or back or aus:
                     widget_push.mark(c, uid, today=True)
             _TRIES.pop(uid, None)
-            if not (lost or back or aus):
+            if not (lost or back or aus or weg_ab):
                 continue
             with _DUE_LOCK:
                 seen, weg = _SEEN.setdefault(uid, {}), _LOST.setdefault(uid, {})
                 for d in lost:
                     if d in seen:
                         weg[d] = seen.pop(d)
+                for d in weg_ab:
+                    weg.pop(d, None)
                 for d in back:
                     if d in weg:
                         seen[d] = weg.pop(d)
@@ -642,8 +645,9 @@ def recheck(owners=(), uids=(), all_=False):
                         del m[uid]
                 if aus:
                     _AI.discard(uid)
-            told.append(uid)
-            _tell(uid)
+            if lost or back or aus:
+                told.append(uid)
+                _tell(uid)
         except Exception as ex:  # noqa: BLE001 - ein Konto darf die uebrigen nicht aufhalten
             print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
             failed.add(uid)
