@@ -74,6 +74,7 @@ KEEP_OFF = 86400                 # s: Gespraech ohne Verlauf (Rueckbezuege)
 TURNS_MAX = 200                  # Zuege je Person mit Verlauf (wie ai.HISTORY_MAX)
 CONTEXT_TURNS = 6                # so viele fruehere Zuege gehen als Gespraech an das Modell
 TURN_TEXT_MAX = 1500             # Zeichen je frueherem Zug im Modell-Kontext
+FAILED_DAY_MAX = 100             # 2540: Fragen ohne Antwort (Modellfehler) je 24 h - zaehlen nicht oben mit, sind aber begrenzt
 TURNS_DAY_MAX = 200              # eigene Fragen je 24 h im Ort "Saga" (Obergrenze auch ohne Verlauf; Kontingent zaehlt zusaetzlich)
 EXPORT_JOBS = 500                # Auftraege je Export (neueste zuerst)
 
@@ -728,11 +729,12 @@ def turns(uid, conn=None, since=None):
              "created": r[7], "expires": r[8]} for r in rows]
 
 
-def turns_today(uid):
-    """Eigene Fragen der letzten 24 h (auch ohne Verlauf gezaehlt, solange die Zuege noch da sind)."""
+def turns_today(uid, failed=False):
+    """Eigene Fragen der letzten 24 h (auch ohne Verlauf gezaehlt, solange die Zuege noch da sind); failed: stattdessen die
+    ohne Antwort gescheiterten."""
     with _db() as c:
         return c.execute("SELECT COUNT(*) FROM ai_turn WHERE uid=? AND role='me' AND created > ? "
-                         "AND COALESCE(fields->>'failed', '') <> 'true'", (uid, time.time() - KEEP_OFF)).fetchone()[0]
+                         "AND COALESCE(fields->>'failed', '') " + ("=" if failed else "<>") + " 'true'", (uid, time.time() - KEEP_OFF)).fetchone()[0]
 
 
 def conversation_data(uid):
@@ -1060,7 +1062,8 @@ async def api_thread_ask(request: Request):
         return _noai()
     if not await asyncio.to_thread(consent_ok, uid):        # K19: vor der Einwilligung geht nichts ans Modell
         return consent_needed()
-    if await asyncio.to_thread(turns_today, uid) >= TURNS_DAY_MAX:
+    if (await asyncio.to_thread(turns_today, uid) >= TURNS_DAY_MAX
+            or await asyncio.to_thread(turns_today, uid, True) >= FAILED_DAY_MAX):
         return _bad(t("Für heute ist das Gespräch voll – morgen geht es weiter."), 429)
     c, err = await ai._gate(uid)
     if err is not None:

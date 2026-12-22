@@ -699,7 +699,7 @@
       if (err && err.name === 'AbortError') { card.classList.add('sg-stopped'); return; }
       var p = el('p', 'sg-err', err.message); p.setAttribute('role', 'alert');
       card.appendChild(p); card.classList.remove('sg-live');
-      if (!text && !ta.value) { ta.value = q; DI.dictated = dictated; }   // 2540: ohne Antwort - zum erneuten Senden
+      if (!text && !ta.value && card.isConnected) { ta.value = q; DI.dictated = dictated; }   // 2540: zum erneuten Senden, nicht nach "Gespraech leeren"
       if (err.status === 403 && err.data && err.data.consent === 'needed') S.load().then(page);
     }).then(function () { G.run = null; busy(false); try { ta.focus({ preventScroll: true }); } catch (x) { ta.focus(); } });
   }

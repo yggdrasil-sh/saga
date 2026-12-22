@@ -63,6 +63,20 @@ const STATE = () => {
     await open();
     s = await p.evaluate(STATE);
     ok('2540: Frage mit Teilantwort ist nicht markiert', s.mine.length === 2 && s.mine[1].t === 'Und das Fest?' && s.mine[1].mark === '', s);
+    // Codex: waehrend der Wartezeit geleert - die geloeschte Frage kommt nicht ins Eingabefeld zurueck
+    let los; const warte = new Promise(r => { los = r; });
+    const spaet = (rt) => rt.request().method() === 'POST' ? warte.then(() => rt.abort()) : rt.continue();
+    await p.route('**/api/ai/thread', spaet);
+    await p.fill('#sg-ta', 'Bitte vergessen'); await p.press('#sg-ta', 'Enter');
+    await until(() => p.evaluate(() => !document.getElementById('sg-stop').hidden), 5000);
+    await p.click('#sg-more'); await p.getByText('Gespräch leeren', { exact: true }).first().click();
+    await p.getByRole('button', { name: 'Leeren', exact: true }).click();
+    await until(() => p.evaluate(() => !document.querySelectorAll('#sg-feed .sg-me').length), 8000);
+    los();
+    await until(() => p.evaluate(() => document.getElementById('sg-stop').hidden), 8000);
+    s = await p.evaluate(STATE);
+    ok('2540: geleertes Gespräch - die Frage kommt nach dem Fehler nicht zurück', s.val === '' && !s.mine.length && !s.busy, s);
+    await p.unroute('**/api/ai/thread', spaet);
     ok('keine Skriptfehler', errs.length === 0, errs);
   } catch (e) {
     ok('Ausnahme', false, String(e && e.stack || e));
