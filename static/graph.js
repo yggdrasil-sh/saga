@@ -196,7 +196,7 @@
     var R = Math.sqrt(g.nodes.length + 1) * 18, self = this;
     g.nodes.forEach(function (n, i) {
       var o = old[n.id];
-      if (o) { n.x = o.x; n.y = o.y; n.vx = o.vx; n.vy = o.vy; n.e = o.e; n.g = o.g; n.pz = o.pz; n.pr = o.pr; n.sz = o.sz; n.sr = o.sr; }
+      if (o) { n.x = o.x; n.y = o.y; n.vx = o.vx; n.vy = o.vy; n.e = o.e; n.g = o.g; n.pz = o.pz; n.pr = o.pr; if (n.sh) { n.sz = o.sz; n.sr = o.sr; } }
       else { var a = i * 2.399963, rr = R * Math.sqrt((i + 0.5) / g.nodes.length); n.x = Math.cos(a) * rr; n.y = Math.sin(a) * rr; n.vx = 0; n.vy = 0; n.e = 0; n.g = 0; }
       if (n.id === self.focus && !o) { n.x = 0; n.y = 0; }
     });

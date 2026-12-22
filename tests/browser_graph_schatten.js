@@ -245,9 +245,11 @@ let R = null;
     const so = await edgeAt(ROW.Tomaten, ROW.Basilikum), lgo = await p.textContent('.gr-legend');
     ok('Verknüpfungen aus: keine Kanten m, keine bernsteinfarbenen Pixel an der Kantenmitte, Legende ohne „Verknüpfung“', offL === 0 && so && so.sum < 60 && !/Verknüpfung/.test(lgo), [offL, so, lgo]);
     await panelOpen(p);
+    await p.evaluate((id) => { const n = HKGraph.current().view.byId(id); n.sr = performance.now() + 60000; }, ROW.Hochbeet);     // laufender Ring
     await sS.click(); await sleep(300); await settled(p);
     await p.click('.gr-panel-btn'); await sleep(200);
     const tHo = await ringOf(ROW.Hochbeet), hS = await node(p, ROW.Hochbeet);
+    ok('Schatten-Treffer aus: auch ein laufender Ring ist sofort weg', !hS.sr && !hS.sz && (await p.evaluate((id) => window.__ring(id, 6, 'teal'), ROW.Hochbeet)) < 0.03, hS);
     ok('Schatten-Treffer aus: kein Ring, Legende ohne „Wäre aufgetaucht“', tHo < 0.03 && !hS.sh && !/Wäre aufgetaucht/.test(await p.textContent('.gr-legend')), [tHo, hS]);
     await p.evaluate(() => { const v = HKGraph.current().view; v.user(); v.fit(true); }); await sleep(200);
     await shot(p, 'graph-schalter-aus');
