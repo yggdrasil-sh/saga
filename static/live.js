@@ -151,14 +151,14 @@
   }
   var fTime = new Intl.DateTimeFormat(HK.locale, { hour: '2-digit', minute: '2-digit' });
   function groupSentence(it) {
-    var n = it.count, unit = String(it.group_key).split(':')[0], s, who = whoList(it);
-    if (unit === 'chat') s = it.chat && it.chat.kind !== 'dm' && who.length ? T('{n} neue Nachrichten (von {names})') : T('{n} neue Nachrichten');
-    else if (unit === 'call') s = it.media === 'video' ? T('{n} verpasste Videoanrufe') : T('{n} verpasste Anrufe');
-    else s = it.mention ? T('{n} neue Kommentare (mit Erwähnung)') : T('{n} neue Kommentare');
+    var n = it.count, unit = String(it.group_key).split(':')[0], s, who = whoList(it), N1 = { n: n };   // 4255: T braucht n fuer die Pluralform (ru)
+    if (unit === 'chat') s = it.chat && it.chat.kind !== 'dm' && who.length ? T('{n} neue Nachrichten (von {names})', N1) : T('{n} neue Nachrichten', N1);
+    else if (unit === 'call') s = it.media === 'video' ? T('{n} verpasste Videoanrufe', N1) : T('{n} verpasste Anrufe', N1);
+    else s = it.mention ? T('{n} neue Kommentare (mit Erwähnung)', N1) : T('{n} neue Kommentare', N1);
     var f = document.createDocumentFragment();
     f.appendChild(el('b', null, it.title || (it.note && it.note.title) || T('Unbenannt')));
     f.appendChild(document.createTextNode(' · '));
-    f.appendChild(HK.fmtNodes(s, { n: n, names: who.slice(0, 3).join(', ') + (who.length > 3 ? ' …' : '') }));
+    f.appendChild(HK.fmtNodes(s, { names: who.slice(0, 3).join(', ') + (who.length > 3 ? ' …' : '') }));
     if (unit === 'call') f.appendChild(document.createTextNode(' · ' + T('zuletzt {time}', { time: fTime.format(new Date(it.created * 1000)) })));
     return f;
   }
@@ -166,22 +166,22 @@
     if (isJob(it)) return document.createTextNode(it.text || '');   // 2270: Systemtext vom Server, nie hier gebaut
     if (isGroup(it)) return groupSentence(it);
     // dieselben Schluessel wie saga/notify.py (_text) - hier mit fettem Namen
-    var name = el('b', null, it.actor ? it.actor.name : T('Gelöschtes Konto')), n = it.count || 1, s;
+    var name = el('b', null, it.actor ? it.actor.name : T('Gelöschtes Konto')), n = it.count || 1, s, N1 = { n: n };
     if (it.kind === 'share.added') s = T('{name} hat eine Seite mit dir geteilt ({role})');
     else if (it.kind === 'share.role') s = T('{name} hat deine Rolle geändert: {role}');
-    else if (it.kind === 'comment.new') s = n > 1 ? T('{n} neue Kommentare auf deiner Seite') : T('{name} hat deine Seite kommentiert');
-    else if (it.kind === 'comment.reply') s = n > 1 ? T('{n} neue Antworten in einer Unterhaltung') : T('{name} hat in einer Unterhaltung geantwortet');
+    else if (it.kind === 'comment.new') s = n > 1 ? T('{n} neue Kommentare auf deiner Seite', N1) : T('{name} hat deine Seite kommentiert');
+    else if (it.kind === 'comment.reply') s = n > 1 ? T('{n} neue Antworten in einer Unterhaltung', N1) : T('{name} hat in einer Unterhaltung geantwortet');
     else if (it.kind === 'comment.mention') s = T('{name} hat dich in einem Kommentar erwähnt');
     else if (it.kind === 'page.mention') s = T('{name} hat dich erwähnt');
     else if (it.kind === 'publish.withdrawn') s = T('Ein Admin hat deine Veröffentlichung zurückgezogen');
-    else if (it.kind === 'chat.message') s = n > 1 ? T('{n} neue Nachrichten') : T('Neue Nachricht von {name}');
+    else if (it.kind === 'chat.message') s = n > 1 ? T('{n} neue Nachrichten', N1) : T('Neue Nachricht von {name}');
     else if (it.kind === 'chat.mention') s = T('{name} hat dich in einem Chat erwähnt');
     else if (it.kind === 'call.missed') s = T('Verpasster Anruf von {name}');
-    else if (it.kind === 'db.assigned') s = n > 1 ? T('{name} hat dich {n}-mal eingetragen') : T('{name} hat dich eingetragen');
+    else if (it.kind === 'db.assigned') s = n > 1 ? T('{name} hat dich {n}-mal eingetragen', N1) : T('{name} hat dich eingetragen');
     else if (it.kind === 'backup.failed') return document.createTextNode(it.text || T('Backup fehlgeschlagen'));   // Text vom Server (Admins)
     else if (it.kind === 'task.due') return document.createTextNode(it.text || T('Aufgaben'));       // 2.5: Zusammenfassung (Zahlen vom Server)
     else return document.createTextNode(it.text || it.kind);
-    return HK.fmtNodes(s, { name: name, role: ROLE[it.role] || '', n: n });
+    return HK.fmtNodes(s, { name: name, role: ROLE[it.role] || '' });
   }
   var fFull = new Intl.DateTimeFormat(HK.locale, { dateStyle: 'medium', timeStyle: 'short' });
   function itemNode(it) {

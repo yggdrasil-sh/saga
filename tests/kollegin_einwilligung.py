@@ -575,7 +575,15 @@ def run():
     st, ev = sse("/api/ai/thread", B, {"q": "Leere Antwort?"})
     ok("2540: leere Antwort des Modells -> auch fehlgeschlagen", (get(ev, "error") or {}).get("partial") is False
        and failed(B, "Leere Antwort?"), (ev, mine(B, "Leere Antwort?")))
-    setai(model="fake-hang", timeout=5)
+    setai(model="fake-blank", quota=500)                                # 4255: nur Leerraum = keine Antwort
+    n0 = q("SELECT COALESCE(SUM(n), 0) FROM ai_usage WHERE uid=?", (B,))[0][0]
+    st, ev = sse("/api/ai/thread", B, {"q": "Nur Leerraum?"})
+    ok("4255: Antwort nur aus Leerraum -> wie leere Antwort (Fehler, fehlgeschlagen, zaehlt nicht aufs Kontingent)",
+       (get(ev, "error") or {}).get("partial") is False and get(ev, "done") is None and failed(B, "Nur Leerraum?")
+       and q("SELECT COALESCE(SUM(n), 0) FROM ai_usage WHERE uid=?", (B,))[0][0] == n0, (ev, mine(B, "Nur Leerraum?"), n0))
+    with connect() as c, c:
+        c.execute("DELETE FROM ai_turn WHERE uid=? AND text=?", (B, "Nur Leerraum?"))
+    setai(model="fake-hang", timeout=5, quota=0)
     st, ev = sse("/api/ai/thread", B, {"q": "Nur halb?"})
     ok("2540: Fehler nach Teilantwort -> der eigene Zug behaelt seinen Platz", (get(ev, "error") or {}).get("partial") is True
        and len(mine(B, "Nur halb?")) == 1 and not failed(B, "Nur halb?"), (ev, mine(B, "Nur halb?")))

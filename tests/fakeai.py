@@ -13,6 +13,7 @@ Verhalten nach Modellname:
   fake-tagtext   woertliches '<think>' mitten in der Antwort
   fake-reason    Denkphase im eigenen Feld (OpenAI delta.reasoning_content, Ollama message.thinking), dann Antwort
   fake-empty     keine Antwort (nur Ende)
+  fake-blank     Antwort nur aus Leerraum (4255)
   fake-length    Antwort, dann finish_reason/done_reason "length"
   fake-kappt     die gewoehnliche Antwort (mit Platzhaltern), aber finish_reason "length" (4237)
   fake-drip      6 Stuecke im Abstand von 2 s (insgesamt laenger als ein Zeitlimit von 5 s)
@@ -450,6 +451,8 @@ class H(BaseHTTPRequestHandler):
             parts = ["Der Tag <thi", "nk> wird", " von Modellen benutzt [1]."]
         elif model == "fake-empty":
             parts = []
+        elif model == "fake-blank":
+            parts = [" ", "\n", " \n"]
         elif model == "fake-length":
             parts = ["Abgeschnittene ", "Antw"]
         elif model == "fake-drip":

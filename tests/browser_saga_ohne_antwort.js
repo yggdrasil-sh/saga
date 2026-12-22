@@ -30,11 +30,12 @@ const STATE = () => {
 
 (async () => {
   const fk = spawn(PY, [path.join(HERE, 'fakeai.py'), PORT], { stdio: 'ignore' });
-  await sleep(800);
-  const cfg = py('--browser-setup');
-  setai("model='fake-500'");
-  const br = await chromium.launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
-  try {
+  let br = null;
+  try {                                                // 4255: auch Einrichtung und Browserstart - sonst bleiben Attrappe und Konten stehen
+    await sleep(800);
+    const cfg = py('--browser-setup');
+    setai("model='fake-500'");
+    br = await chromium.launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
     const ctx = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
     const p = await ctx.newPage(); p.on('pageerror', e => { errs.push(e.message); console.log('[err]', e.message); });
     await p.goto(BASE + '/login'); await p.fill('input[name=username]', cfg.a); await p.fill('input[name=password]', cfg.pw);
@@ -56,6 +57,17 @@ const STATE = () => {
     await open();
     s = await p.evaluate(STATE);
     ok('2540: nach dem Neuladen „Ohne Antwort“ an der Frage', s.mine.length === 1 && s.mine[0].mark === 'Ohne Antwort', s);
+    const FS = () => ['.sg-me-t', '.sg-me-shared'].map(q => parseFloat(getComputedStyle(document.querySelector('#sg-feed ' + q)).fontSize));
+    const f1 = await p.evaluate(FS);
+    await p.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const f2 = await p.evaluate(FS);
+    ok('4255: große Schrift - die Frage wächst mit und bleibt größer als „Ohne Antwort“', f1[0] === 15 && f2[0] === 30 && f2[0] > f2[1], [f1, f2]);
+    await p.setViewportSize({ width: 390, height: 844 }); await sleep(500);
+    const breit = await p.evaluate(() => { const w = document.documentElement.clientWidth;
+      return { over: document.documentElement.scrollWidth - w, wer: [...document.querySelectorAll('main.sg *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > w + 1)
+        .map(x => x.tagName + '#' + x.id + '.' + String(x.className)).slice(0, 12) }; });
+    ok('4255: 390 px mit 200 % Schrift - nichts ragt rechts hinaus', breit.over <= 0 && !breit.wer.length, breit);
+    await p.setViewportSize({ width: 1280, height: 900 });
     setai("model='fake-hang', timeout=5");
     await ask('Und das Fest?');
     s = await p.evaluate(STATE);
@@ -72,12 +84,37 @@ const STATE = () => {
       await p.fill('#sg-ta', 'Sehr früh gefragt'); await p.press('#sg-ta', 'Enter');
       await until(() => p.evaluate(() => !document.getElementById('sg-stop').hidden), 5000);
       await p.evaluate(() => { document.querySelector('#sg-feed .sg-live').id = 'alt-karte'; });
-      los1(); const neu = await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== '' && !document.getElementById('alt-karte')), 8000);
+      los1(); const neu = await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== ''), 8000);
       los2(); await until(() => p.evaluate(() => document.getElementById('sg-stop').hidden), 8000);
       s = await p.evaluate(STATE);
       ok('2540: Verlauf kommt nach dem Absenden - Text steht nach dem Fehler wieder im Feld', neu && s.val === 'Sehr früh gefragt', [neu, s]);
+      ok('4255: … die Karte mit dem Fehler bleibt unter dem Verlauf stehen', s.errs === 1 && s.mine.length === 3 && s.mine[2].t === 'Sehr früh gefragt'
+        && await p.evaluate(() => { const l = document.getElementById('alt-karte'); return !!l && l === document.getElementById('sg-feed').lastElementChild && !!l.querySelector('.sg-err'); }), s);
     } else ok('2540: Eingabe vor dem Laden des Verlaufs benutzbar', false);
     await p.unroute('**/api/ai/thread', lahm);
+    // 4255: erfolgreiche Antwort, waehrend der Verlauf noch laedt - sie bleibt sichtbar, der Verlauf kommt davor, nichts doppelt.
+    // Einmal ist der Verlauf VOR der Frage gelesen (nur die Antwort haengt), einmal danach (enthaelt Frage und Antwort schon)
+    setai("model='fake-nichts', timeout=10");
+    let vor = 2;
+    for (const [art, frage] of [['vorher gelesen', 'Wer bringt Salat?'], ['nachher gelesen', 'Wer bringt Brot?']]) {
+      let frei; const tor = new Promise(r => { frei = r; });
+      const spaeter = async (rt) => { if (rt.request().method() !== 'GET') return rt.continue();
+        if (art === 'vorher gelesen') { const a = await rt.fetch(); await tor; return rt.fulfill({ response: a }); }
+        await tor; return rt.continue(); };
+      await p.route('**/api/ai/thread', spaeter);
+      await p.goto(BASE + '/saga');
+      await until(() => p.evaluate(() => { const t = document.getElementById('sg-ta'); return !!t && t.offsetParent !== null && !document.getElementById('sg-ask').hidden; }), 8000);
+      await sleep(500);
+      await p.fill('#sg-ta', frage); await p.press('#sg-ta', 'Enter');
+      const da = await until(() => p.evaluate(() => { const c = document.querySelector('#sg-feed .sg-ai:not(.sg-live) .sg-answer'); return c && c.textContent; }), 15000);
+      frei(); await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== ''), 8000);
+      s = await p.evaluate(STATE);
+      const letzte = await p.evaluate(() => { const l = document.getElementById('sg-feed').lastElementChild; return l.classList.contains('sg-ai') && (l.querySelector('.sg-answer') || {}).textContent; });
+      vor += 1;
+      ok('4255: Verlauf ' + art + ' - Antwort bleibt, Verlauf davor, nichts doppelt', /nichts gefunden/.test(da || '') && letzte === da
+        && s.mine.length === vor && s.mine[0].t === 'Wann ist der Elternabend?' && s.mine[vor - 1].t === frage, [da, letzte, vor, s]);
+      await p.unroute('**/api/ai/thread', spaeter);
+    }
     await open();
     // Codex: waehrend der Wartezeit geleert - die geloeschte Frage kommt nicht ins Eingabefeld zurueck
     let los; const warte = new Promise(r => { los = r; });
@@ -97,7 +134,7 @@ const STATE = () => {
   } catch (e) {
     ok('Ausnahme', false, String(e && e.stack || e));
   } finally {
-    await br.close().catch(() => {});
+    if (br) await br.close().catch(() => {});
     try { py('--browser-teardown'); } catch (e) { console.log('[teardown]', String(e).slice(0, 300)); }
     fk.kill();
   }

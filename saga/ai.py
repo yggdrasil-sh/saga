@@ -2070,12 +2070,14 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, fa
     gibt die Nachrichten fuer das Modell zurueck (None = messages) oder {text, extra} = Antwort ohne Modell.
     finish(text) -> Felder fuer 'done' (ueberschreiben quota_left, z. B. nach einer Websuche); eine Liste unter "sources"
     geht stattdessen vorher als zweites Ereignis 'sources' (ersetzt das vom Anfang - Clients ueberschreiben, 2542).
-    failed() (2540): Fehler ohne ein einziges Stueck Antwort - vor dem Ereignis 'error' (nicht bei Abbruch durch Client)."""
+    failed() (2540): Fehler ohne ein einziges Stueck Antwort - vor dem Ereignis 'error' (nicht bei Abbruch durch Client).
+    Eine Antwort nur aus Leerraum gilt als keine Antwort (4255)."""
     loop = asyncio.get_running_loop()
     q = asyncio.Queue()
     halt = threading.Event()
     ctx = contextvars.copy_context()                       # Sprache der Anfrage auch fuer Meldungen aus dem Thread
     state = {"released": False}
+    nothing = t("Das Modell hat keine Antwort geliefert (bei Modellen mit Denkphase: Antwortlänge zu knapp?).")
 
     def release():
         if not state["released"]:
@@ -2121,6 +2123,9 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, fa
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
                     continue
+                blank = not "".join(text).strip() if kind in ("end", "err") else None
+                if kind == "end" and text and blank and not (val or {}).get("extra"):
+                    kind, val = "err", nothing
                 if kind == "ev":
                     yield val
                 elif kind == "d":
@@ -2134,15 +2139,15 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, fa
                     yield _fmt("status", {"thinking": True})
                 elif kind == "err":
                     left = quota_left
-                    if not text and quota:                 # nichts bekommen: Anfrage nicht aufs Kontingent anrechnen
+                    if blank and quota:                 # nichts bekommen: Anfrage nicht aufs Kontingent anrechnen
                         await asyncio.to_thread(_refund, uid)
                         left = None if quota_left is None else min(quota, quota_left + 1)
-                    if not text and failed:
+                    if blank and failed:
                         try:
                             await asyncio.to_thread(failed)
                         except Exception as ex:  # noqa: BLE001 - die Fehlermeldung geht trotzdem raus
                             print(f"ai: {type(ex).__name__}", flush=True)
-                    yield _fmt("error", {"error": val, "partial": bool(text), "quota_left": left})
+                    yield _fmt("error", {"error": val, "partial": not blank, "quota_left": left})
                     return
                 else:
                     full = "".join(text)

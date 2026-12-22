@@ -472,7 +472,7 @@ Anrede `/api/ai/status` neu laden.
   **403** `{error, consent: "needed"}` – nichts geht ans Modell. Höchstens 200 eigene Fragen je 24 h (429); der eigene
   Zug wird erst nach bestandener Kontingent-Prüfung gespeichert.
   Kontingent, Spur und Fehler wie bei `/api/ai/ask`. Keine Websuche (kommt später).
-  Scheitert das Modell ohne ein Stück Antwort (`error` mit `partial: false`), bleibt der eigene Zug erhalten und bekommt
+  Scheitert das Modell ohne ein Stück Antwort (`error` mit `partial: false`; eine Antwort nur aus Leerraum zählt auch so, 4255), bleibt der eigene Zug erhalten und bekommt
   `fields: {failed: true}` (2540): Er zählt nicht für die 200 Fragen (höchstens 100 solche je 24 h, danach 429), geht nicht in den Gesprächskontext, und das Web
   zeigt „Ohne Antwort“. Nach einer Teilantwort oder einem Abbruch durch den Client bleibt der Zug unmarkiert.
   Anders als `/api/ai/ask` geht **jede** Nachricht ans Modell, auch ohne passende Seite und ohne früheren Zug (2538):

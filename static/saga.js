@@ -732,7 +732,7 @@
       if (err && err.name === 'AbortError') { card.classList.add('sg-stopped'); return; }
       var p = el('p', 'sg-err', err.message); p.setAttribute('role', 'alert');
       card.appendChild(p); card.classList.remove('sg-live');
-      if (!text && !ta.value && leer === G.leer) { ta.value = q; DI.dictated = dictated; }   // 2540: zum erneuten Senden
+      if (!text.trim() && !ta.value && leer === G.leer) { ta.value = q; DI.dictated = dictated; }   // 2540: zum erneuten Senden
       if (err.status === 403 && err.data && err.data.consent === 'needed') S.load().then(page);
     }).then(function () { G.run = null; busy(false); try { ta.focus({ preventScroll: true }); } catch (x) { ta.focus(); } });
   }
@@ -811,8 +811,20 @@
     tab(jobsOn() && /[?&]tab=jobs\b/.test(location.search) ? 'jobs' : G.tab, false);
     jobFromUrl();
     noteFromUrl();
+    var feed = $('sg-feed'), alt = [].slice.call(feed.childNodes), n0 = G.turns.length, leer = G.leer;
     api('GET', '/api/ai/thread').then(function (d) {
-      G.turns = d.turns || []; renderFeed(); keepLine(d);
+      // 4255: wer schon fragt, bevor der Verlauf da ist, behaelt seine Karten - der Verlauf kommt davor. Hat der Server die
+      // Frage schon mitgeliefert, zaehlt die Karte (sie zeigt Antwort bzw. Fehler).
+      var own = [].filter.call(feed.childNodes, function (x) { return alt.indexOf(x) < 0 && x.id !== 'sg-empty'; });
+      var qs = own.map(function (x) { return x.querySelector('.sg-me-t'); }).filter(Boolean), t = leer === G.leer ? d.turns || [] : [];
+      for (var i = t.length - 1; qs.length && i >= 0 && i >= t.length - 2 * qs.length; i--)
+        if (t[i].role === 'me' && t[i].text === qs[0].textContent) { t = t.slice(0, i); break; }
+      G.turns = own.length ? t.concat(G.turns.slice(n0)) : t;
+      if (own.length) {                                // eigene Karten nicht anfassen (Fokus, laufende Antwort)
+        [].slice.call(feed.childNodes).forEach(function (x) { if (own.indexOf(x) < 0) x.remove(); });
+        t.forEach(function (tn) { feed.insertBefore(turnNode(tn), own[0]); });
+      } else renderFeed();
+      keepLine(d);
     }).catch(function (e) { HK.toast(e.message); });
   }
   // --- Diktat (2.6, Bugs-DB 2274 K-F, APP-API-KI 15, Vektoren tests/vectors/stt_contract.json) -----------------------

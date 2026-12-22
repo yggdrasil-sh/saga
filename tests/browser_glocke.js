@@ -89,6 +89,13 @@ const R = []; const ok = (n, c, x) => { R.push(!!c); console.log((c ? 'OK  ' : '
     await p.setViewportSize({ width: 1360, height: 860 }); await p.waitForTimeout(300);
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
     ok('Escape: zu, Fokus zurueck auf der Glocke', await p.evaluate(() => document.activeElement.id === 'hk-bell' && document.getElementById('lv-panel').hidden));
+    // 4255: Russisch - Pluralform statt der rohen Vorlage "{n:…|…}"
+    await p.evaluate(() => HK.api('PUT', '/api/account/lang', { lang: 'ru' }));
+    await p.reload(); await p.waitForTimeout(2500); await p.click('#hk-bell'); await p.waitForTimeout(1200);
+    const ru = await p.$$eval('.lv-item .lv-text', l => l.map(b => b.textContent));
+    ok('4255: Russisch mit richtiger Mehrzahl, keine Vorlage sichtbar', ru.length >= 4 && !ru.some(t => /[{}|]/.test(t))
+      && ['3 новых сообщения', '5 пропущенных видеозвонков', '4 новых комментария'].every(w => ru.some(t => t.includes(w))), ru);
+    await p.evaluate(() => HK.api('PUT', '/api/account/lang', { lang: 'de' }));
     ok('keine Skriptfehler', !errs.length, errs);
   } finally {
     await br.close();

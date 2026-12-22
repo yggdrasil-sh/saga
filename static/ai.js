@@ -176,7 +176,7 @@
           } else p.appendChild(document.createTextNode('[' + n + ']'));
         });
       } else if (x.charAt(0) === '`') p.appendChild(el('code', null, x.slice(1, -1)));
-      else p.appendChild(el('strong', null, x.slice(2, -2)));
+      else { var st = el('strong'); inline(st, x.slice(2, -2), byN, cited); p.appendChild(st); }   // 4255: [n] auch in Fett
       last = re.lastIndex;
     }
     if (last < s.length) p.appendChild(document.createTextNode(s.slice(last)));
@@ -316,7 +316,7 @@
     A.run.done.then(function () {
       fin = true;
       var cited = {};
-      if (text) { var n = answerNode(text, srcs, null, cited); item.replaceChild(n, ans); ans = n; }
+      if (text.trim()) { var n = answerNode(text, srcs, null, cited); item.replaceChild(n, ans); ans = n; }
       else if (ans.parentNode) item.removeChild(ans);                 // nur Fehler: kein leerer Antwortkasten
       if (info.cut) item.insertBefore(el('p', 'ai-hint', T('Die Antwort wurde abgeschnitten (Längengrenze des Modells).')), ans.nextSibling);
       if (info.notice) item.insertBefore(el('p', 'ai-hint', info.notice), ans.nextSibling);   // z. B. Websuche nicht erreichbar
@@ -324,7 +324,7 @@
       if (srcNode && srcNode.parentNode) { if (sn) item.replaceChild(sn, srcNode); else item.removeChild(srcNode); }
       else if (sn) item.appendChild(sn);
       srcNode = sn;
-      if (text && !info.no_match) item.appendChild(reportBtn(text, 'ask'));       // 2258a
+      if (text.trim() && !info.no_match) item.appendChild(reportBtn(text, 'ask'));       // 2258a
     }).catch(function (err) {
       fin = true;
       ans.classList.remove('ai-pending', 'ai-live');

@@ -172,6 +172,22 @@ const same = (a, b) => a && b && Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b
       md && md.text === 'Am Freitag [1] steht arr[2] und x[2].' && md.bold.join() === '/notes#11' && md.links === 1 && md.inCode === 0
       && md.code.join() === 'arr[2],x[2]', md);
     await p.unroute('**/api/ai/thread');
+    // 4255: dasselbe bei "Frag deine Seiten" (static/ai.js) - die Quelle gilt dort dann auch als zitiert
+    const SSE = (ev, d) => `event: ${ev}\ndata: ${JSON.stringify(d)}\n\n`;
+    await p.route('**/api/ai/ask', (r) => r.fulfill({ contentType: 'text/event-stream', body:
+      SSE('sources', { sources: [{ n: 1, id: 11, title: 'Eins' }, { n: 2, id: 12, title: 'Zwei' }] })
+      + SSE('delta', { t: '**Am Freitag [1]** steht **`x[2]`**.' }) + SSE('done', {}) }));
+    await p.goto(BASE + '/dashboard');
+    await until(() => p.evaluate(() => !!(window.HKAI && HKAI.state())), 8000);
+    await p.evaluate(() => HKAI.open('ask')); await p.fill('.ai-ta', 'Wann?'); await p.click('.ai-send');
+    const as = await until(() => p.evaluate(() => { const i = document.querySelector('.ai-item'), a = i && i.querySelector('.ai-answer');
+      if (!a || a.classList.contains('ai-pending') || a.classList.contains('ai-live')) return null;
+      return { text: a.textContent, bold: [...a.querySelectorAll('strong a.ai-cite')].map(x => x.getAttribute('href')), inCode: a.querySelectorAll('code a').length,
+        un: [...i.querySelectorAll('.ai-src-uncited')].map(x => x.textContent) }; }), 8000);
+    ok('4255: Frag deine Seiten - [1] in Fett ist ein Link und zählt als zitiert, [2] in Inline-Code nicht',
+      as && as.text === 'Am Freitag [1] steht x[2].' && as.bold.join() === '/notes#11' && !as.inCode && as.un.length === 1 && /Zwei/.test(as.un[0]), as);
+    await p.unroute('**/api/ai/ask');
+    await p.goto(BASE + '/saga');
     await p.reload(); await openSaga(p);
 
     // ---------- 2541: Lage der Spalte ----------

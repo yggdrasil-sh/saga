@@ -64,7 +64,7 @@ body.saga-page>main.sg:focus{outline:none}
 .sg-title{font-size:1.3rem;margin:0;font-weight:600}
 .sg-feed{display:flex;flex-direction:column;gap:.8rem;flex:1 0 auto}
 .sg-me{align-self:flex-end;max-width:80%;background:var(--card);border:1px solid var(--border);border-radius:var(--r-md);padding:.55rem .85rem}
-.sg-me-t{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.sg-me-t{margin:0;font-size:.9375rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .sg-ai{align-self:stretch}
 .sg-answer{overflow-wrap:anywhere}
 .sg-answer .ai-p{margin:.3rem 0}
@@ -107,7 +107,7 @@ body.saga-page>main.sg:focus{outline:none}
 }
 
 /* web-saga (UX §2/R3): Reiter Gespraech / Auftraege, Umschalter "Als Auftrag", Auftraege im Verlauf (static/ai-jobs.js) */
-.sg-tabs{display:flex;gap:.2rem;border-bottom:1px solid var(--border)}
+.sg-tabs{display:flex;flex-wrap:wrap;gap:.2rem;border-bottom:1px solid var(--border)}
 .sg-tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:.45rem .7rem;min-height:2.25rem;
   font:inherit;font-size:1rem;color:var(--muted);cursor:pointer}
 .sg-tab:hover{color:var(--fg)}
