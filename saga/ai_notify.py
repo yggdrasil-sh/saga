@@ -275,7 +275,8 @@ def build(c, uid, kind, data, sub, lang, created, silent):
         steps = [(k, u, cl) for k, u, cl in c.execute("SELECT klass, undo_class, client FROM job_step WHERE job_id=? ORDER BY n",
                                                       (jid,)).fetchall()]
         again = data.get("again") if isinstance(data.get("again"), int) else 0
-        acts = actions_for(c, job, steps, detail, again)
+        # 2554: approve/undo nur an App-Abos (mit Geraet) - ein Browser-Abo zeigt sie nicht und braucht kein Token dafuer
+        acts = actions_for(c, job, steps, detail and sub.get("device") is not None, again)
         if acts:
             now = ai_act.now()
             exp = now + ACT_TTL

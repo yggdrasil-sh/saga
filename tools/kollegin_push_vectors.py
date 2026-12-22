@@ -219,24 +219,24 @@ def tok_hash(t):
 LOCAL_SOURCES = ("saga", "share")
 
 
-def issue(state, source, steps, e2e, caps, content="unlocked", changes=1):
+def issue(state, source, steps, e2e, caps, content="unlocked", changes=1, device=True):
     """Was der Server beim Zustellen an EIN Abo mitgibt -> None (keine Mitteilung) oder
     {group, kind, detail: bool, actions: [..], category, channel}. steps: [(klass, undo_class)], read-Schritte undo_class None."""
     if state in SILENT_STATES or state not in GROUP_OF or (state == "wartet_ok" and source in LOCAL_SOURCES):
         return None
-    group = GROUP_OF[state]
+    group = GROUP_OF[state]                        # device False: Browser-Abo (2554) - nie approve/undo
     detail = bool(e2e and "detail" in caps and content != "never")
     acts = []
     if e2e and "actions" in caps:
         own = [u for k, u in steps if k == "own"]
         if state == "wartet_ok":
-            if detail and source != "share" and steps and all(k in ("read", "own") for k, _ in steps) and all(u == "undo" for u in own):
+            if detail and device and source != "share" and steps and all(k in ("read", "own") for k, _ in steps) and all(u == "undo" for u in own):
                 acts.append("approve")
             acts.append("later")
         elif state == "wartet_dich":
             acts.append("later")
         elif state == "erledigt":
-            if detail and changes and own and all(u == "undo" for u in own) and all(k in ("read", "own") for k, _ in steps):
+            if detail and device and changes and own and all(u == "undo" for u in own) and all(k in ("read", "own") for k, _ in steps):
                 acts.append("undo")
             acts.append("quiet")
     return {"group": group, "kind": KINDS[group], "detail": detail, "actions": acts, "category": category(group, acts),
@@ -495,6 +495,10 @@ def build_issue():
         r = issue(state, source, steps, e2e, caps, content)
         rows.append({"state": state, "source": source, "steps": [{"klass": k, "undo_class": u} for k, u in steps], "e2e": e2e,
                      "caps": caps, "notify_content": content, "push": r})
+    for state, source in (("wartet_ok", "api"), ("erledigt", "saga")):        # 2554: Browser-Abo (ohne Geraet)
+        r = issue(state, source, own_undo, True, SUB_FULL, "unlocked", device=False)
+        rows.append({"state": state, "source": source, "steps": [{"klass": k, "undo_class": u} for k, u in own_undo], "e2e": True,
+                     "caps": SUB_FULL, "notify_content": "unlocked", "device": False, "push": r})
     return rows
 
 

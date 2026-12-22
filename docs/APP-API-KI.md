@@ -584,7 +584,9 @@ POST /api/ai/jobs/42/act   {"action": "undo", "atok": "WuKANryrN8RlH60qY3vFUDoR"
 
 **Zugänge:** Geräte-Schlüssel `Authorization: Bearer hkd_…` (Apps im Hintergrund, auch ohne Sitzung) oder Sitzung mit
 `X-Saga: 1` (Web, Service Worker, Hülle). Ein Token mit Gerät gilt nur für **dieses** Gerät; ein Token ohne Gerät
-(Browser-Abo) nur mit Sitzung. Widget-Schlüssel `hk_…` nur `later`/`quiet`. `sga_`, MCP, OAuth: `403` (RT-42).
+(Browser-Abo) nur mit Sitzung; Token für `approve`/`undo` bekommen nur App-Abos mit Gerät, Browser-Abos höchstens
+`later`/`quiet`. Widget-Schlüssel `hk_…` nur `later`/`quiet`, und zwar **ohne Gerätebindung**: Mit `hk_` gilt auch das
+Token eines anderen Geräts desselben Kontos (beide Aktionen ändern nichts an Inhalten). `sga_`, MCP, OAuth: `403` (RT-42).
 
 | Aktion | Wirkung | Antwort 200 |
 |---|---|---|

@@ -19,6 +19,7 @@ import http.client
 import http.server
 import json
 import os
+import secrets
 import sys
 import threading
 import time
@@ -50,6 +51,8 @@ PW = "Kp-Pass-12345"
 CAN_T = "Grillkohle-KANARIE-T7"          # Auftragstitel
 CAN_P = "Sommerfest-KANARIE-P3"          # Titel einer Aufgabe/Seite im Ergebnis
 CAN_N = "Mira-KANARIE-N5"                # Name einer Person im Plan
+from saga.core import _tok_hash  # noqa: E402
+
 VEC = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vectors", "push_kollegin.json"), encoding="utf-8"))
 res = []
 got = []                                 # (name, inhalt, koepfe, laenge)
@@ -207,7 +210,13 @@ SUBS = {}
 
 
 def subscribe(cA):
-    for name, typ, caps, keys, path in (("w1", "webpush", ["update", "detail", "actions"], True, "/wp/w1"),
+    # 2554: App-Abos haengen an einer Geraete-Anmeldung (hkd_); "b1" ist ein Browser-Abo (Sitzung, ohne Geraet)
+    hkd = "hkd_" + secrets.token_urlsafe(32)
+    with connect() as c, c:
+        c.execute("INSERT INTO device_login (uid, uname, name, hash, prefix, created) VALUES (?, ?, 'kc-app', ?, ?, ?)",
+                  (A, A, _tok_hash(hkd), hkd[:8], time.time()))
+    for name, typ, caps, keys, path in (("b1", "webpush", ["update", "detail", "actions"], True, "/wp/b1"),
+                                        ("w1", "webpush", ["update", "detail", "actions"], True, "/wp/w1"),
                                         ("w0", "webpush", [], True, "/wp/w0"),
                                         ("u1", "unifiedpush", ["update", "detail", "actions"], True, "/upk/u1"),
                                         ("u0", "unifiedpush", ["update", "detail", "actions"], False, "/up/u0"),
@@ -219,7 +228,8 @@ def subscribe(cA):
             b["endpoint"] = FAKE + path
         if keys:
             b["keys"] = new_keys(name)
-        s, d = req("POST", "/api/push/subscriptions", cA, b)
+        s, d = (req("POST", "/api/push/subscriptions", cA, b) if name == "b1" else
+                req("POST", "/api/push/subscriptions", None, b, hdr={"Authorization": "Bearer " + hkd}))
         SUBS[name] = d.get("id") if isinstance(d, dict) else None
         ok(f"Abo {name} ({typ}, caps {caps}) angelegt ({s})", s in (200, 201), d)
 
@@ -298,7 +308,10 @@ def part_done(cA):
     with connect() as c:
         toks = c.execute("SELECT action, sub_id, plan_v, used_at FROM ai_act_token WHERE job_id=? ORDER BY action", (jid,)).fetchall()
     ok("Token in der DB: je Abo mit actions je Knopf, nur Hash", sorted({r[0] for r in toks}) == ["quiet", "undo"] and
-       {r[1] for r in toks} == {SUBS["w1"], SUBS["u1"]} and all(r[3] is None for r in toks), toks)
+       {r[1] for r in toks} == {SUBS["w1"], SUBS["u1"], SUBS["b1"]} and all(r[3] is None for r in toks), toks)
+    gb = wait_for("b1", lambda m: m.get("job") == jid, 0)
+    ok("2554: Browser-Abo bekommt nie undo (nur quiet)", gb is not None and [a["a"] for a in gb[1].get("actions") or []] == ["quiet"]
+       and {r[0] for r in toks if r[1] == SUBS["b1"]} == {"quiet"}, (gb and gb[1], toks))
     b = [x for x in bell(cA) if x.get("job") == jid]
     ok("Glocke: Erledigt: Titel", len(b) == 1 and b[0]["text"] == f"Erledigt: {CAN_T}", b)
     from saga import i18n, notify
@@ -417,6 +430,9 @@ def part_status(cA):
     jid = done_job()
     g = wait_for("w1", lambda m: m.get("job") == jid, n0)
     ok(f"Beschaeftigt ohne Ton -> silent ({s})", g is not None and g[1].get("silent") is True, g and g[1])
+    # erst wenn der Auftrag ueberall da ist, sonst zaehlt eine spaete Zustellung unten mit
+    for x in ("w0", "u1", "b1"):
+        wait_for(x, lambda m: m.get("job") == jid, n0)
     # Nicht stoeren -> zurueckgehalten, Sammelmeldung mit jobs
     s, _ = req("PUT", "/api/account/status", cA, {"state": "dnd"})
     n1 = len(got)
@@ -510,6 +526,7 @@ def cleanup():
         c.execute("DELETE FROM notification WHERE uid=?", (A,))
         c.execute("DELETE FROM push_queue WHERE uid=?", (A,))
         c.execute("DELETE FROM push_sub WHERE uid=?", (A,))
+        c.execute("DELETE FROM device_login WHERE uid=?", (A,))
         c.execute("DELETE FROM user_kv WHERE uid=? AND k IN ('ai_quiet', 'status_held', 'push')", (A,))
         c.execute("DELETE FROM user_status WHERE uid=?", (A,))
 

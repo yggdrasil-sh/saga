@@ -2526,6 +2526,70 @@
    ],
    "notify_content": "unlocked",
    "push": null
+  },
+  {
+   "state": "wartet_ok",
+   "source": "api",
+   "steps": [
+    {
+     "klass": "read",
+     "undo_class": null
+    },
+    {
+     "klass": "own",
+     "undo_class": "undo"
+    }
+   ],
+   "e2e": true,
+   "caps": [
+    "update",
+    "detail",
+    "actions"
+   ],
+   "notify_content": "unlocked",
+   "device": false,
+   "push": {
+    "group": "needs",
+    "kind": "job.needs_you",
+    "detail": true,
+    "actions": [
+     "later"
+    ],
+    "category": "saga.job.needs",
+    "channel": "saga.jobs.needs.v1"
+   }
+  },
+  {
+   "state": "erledigt",
+   "source": "saga",
+   "steps": [
+    {
+     "klass": "read",
+     "undo_class": null
+    },
+    {
+     "klass": "own",
+     "undo_class": "undo"
+    }
+   ],
+   "e2e": true,
+   "caps": [
+    "update",
+    "detail",
+    "actions"
+   ],
+   "notify_content": "unlocked",
+   "device": false,
+   "push": {
+    "group": "done",
+    "kind": "job.done",
+    "detail": true,
+    "actions": [
+     "quiet"
+    ],
+    "category": "saga.job.done.plain",
+    "channel": "saga.jobs.feedback.v1"
+   }
   }
  ],
  "k15": [

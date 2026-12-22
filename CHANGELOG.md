@@ -2251,6 +2251,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.
 - **Kurztitel und Emoji (2534).** Eine Bitte mit zusammengesetztem Emoji (Familie, Beruf, Flagge) bekommt wieder „Als
   Aufgabe anlegen“; gekürzte Thai-Titel enden nicht mehr mit einem allein stehenden Vokal.
+- **Mitteilungen: Browser-Abos ohne Freigabe-Token (2554).** Token zum Freigeben und Rückgängigmachen gehen nur noch an
+  App-Abos mit Gerät; der Browser hat diese Knöpfe nie gezeigt.
 
 ### Sicherheit
 - **API/MCP: Strengere Datei-Regeln für Schlüssel mit Seitenbeschränkung (4220).** Ein Schlüssel mit `roots` setzt eine
