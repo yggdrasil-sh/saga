@@ -43,6 +43,9 @@ OPEN_MAX = 500                     # offene Zeilen je Quelle (darueber: truncate
 SCAN_MAX = 5000                    # so viele Zeilen je Quelle werden hoechstens gelesen
 SCOPES = ("all", "assigned")
 TEXT_MAX = 500
+# 4252 (saga.ai_today): (stand(), merken(uid, {datenbank: eigentuemer}, stand)) - welche fremden Quellen jemand zu sehen
+# bekam (Liste, Widget, Tageszeile); vergessen(uid, datenbank) beim Abbestellen
+WATCH = None
 DIGEST_KIND = "task.due"
 DIGEST_DEF = {"on": False, "time": "07:30", "tz": ""}
 TICK = max(5.0, float(os.environ.get("SAGA_TASKDUE_TICK", "60")))
@@ -258,6 +261,7 @@ def collect(c, uid, today, tz, acc=None, open_only=True, with_inbox=True, clean=
     clean: Abos ohne Zugriff entfernen (nur in einer schreibenden Transaktion). until (JJJJ-MM-TT, Tageszeile K-D 2271): nur
     Eintraege mit Faelligkeit bis until (Zeilen ohne Datums-Zuordnung fallen weg), ohne Personen (assignees/people)."""
     acc = acc or Access(c, uid)
+    stand = WATCH[0]() if WATCH else None
     t0 = today.isoformat()
     items, sources, canons, gone = [], [], [], []
     if with_inbox:
@@ -326,6 +330,8 @@ def collect(c, uid, today, tz, acc=None, open_only=True, with_inbox=True, clean=
         c.execute(f"DELETE FROM task_source WHERE uid=? AND db_id IN ({','.join('?' * len(gone))})", (uid, *gone))
     if until is None:                        # Tageszeile (until) sortiert selbst
         items.sort(key=lambda x: _sort_key(x, t0))
+    if WATCH:
+        WATCH[1](uid, {x["db"]: acc.owner(x["db"]) for x in sources if not x["own"] and x["map"]}, stand)
     return items, sources, people.label_map(c, canons, uid) if canons else {}
 
 

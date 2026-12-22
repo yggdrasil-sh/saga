@@ -32,7 +32,7 @@ import db                                       # noqa: E402
 from db import connect                          # noqa: E402
 
 PW = "tz-Passwort-4252!"
-A, BEN, CORA, DORA, ADM = "tz-anna", "tz-ben", "tz-cora", "tz-dora", "tz-adm"
+A, BEN, CORA, DORA, ADM, EMIL = "tz-anna", "tz-ben", "tz-cora", "tz-dora", "tz-adm", "tz-emil"
 AI_GROUP = "tz-ki"
 HEUTE = datetime.now(ZoneInfo("Europe/Berlin")).date().isoformat()
 
@@ -51,7 +51,7 @@ def cleanup():
     for u in [r[0] for r in q("SELECT username FROM users WHERE username LIKE 'tz-%'")]:
         delete_user_data(u)
     with connect() as c, c:
-        for t_ in ("user_kv", "task", "task_source", "note"):
+        for t_ in ("user_kv", "task", "task_source", "app_token", "note"):
             c.execute(f"DELETE FROM {t_} WHERE uid LIKE 'tz-%'")
         c.execute("DELETE FROM users WHERE username LIKE 'tz-%'")
         c.execute("DELETE FROM groups WHERE name LIKE 'tz-%'")
@@ -376,6 +376,37 @@ def server():
         d = req("GET", "/api/ai/today", A)[1]
         ok("... und das Neuladen liefert nichts mehr (enabled false)", d == {"enabled": False}, d)
         adm.groups(A, [AI_GROUP])
+
+        # --- Quelle nur ueber das Widget gelesen (sources=1, nie die Tageszeile) --------------------------------------
+        auth.create_user(EMIL, PW, "Emil")
+        streams[EMIL] = Stream(EMIL)
+        wdb = database(BEN, "Liste widget")
+        row(BEN, wdb, "Zeile widget")
+        share(wdb, target=EMIL)
+        subscribe(wdb, EMIL)
+
+        from saga.core import _tok_hash
+        tok = "hk_" + secrets.token_urlsafe(24)                # das Widget meldet sich mit App-Schluessel an
+        q("INSERT INTO app_token (uid, name, hash, prefix, created) VALUES (?, 'tz', ?, 'hk_', ?)", (EMIL, _tok_hash(tok), time.time()))
+
+        def widget_liest():
+            d = req("GET", "/api/app/today?sources=1", hdr={"Authorization": "Bearer " + tok})[1]
+            return "Zeile widget" in json.dumps(d, ensure_ascii=False)
+
+        def emil(fn):
+            time.sleep(1.0)
+            mark = len(streams[EMIL].ev)
+            fn()
+            time.sleep(2.0)
+            return [d for t_, d in streams[EMIL].ev[mark:] if t_ == "ai.today.changed"]
+
+        ok("Widget sieht die Quelle", widget_liest())
+        ev = emil(lambda: unshare(wdb, target=EMIL))
+        ok("Nur vom Widget gelesen, dann Entzug: genau eine Meldung (Widget-Push)", len(ev) == 1, ev)
+        share(wdb, target=EMIL)
+        ok("Zugriff zurueck, Widget liest wieder", widget_liest())
+        ev = emil(lambda: unshare(wdb, target=EMIL))
+        ok("Erneuter Entzug nach Zugriff zurueck: wieder genau eine", len(ev) == 1, ev)
 
         ok("Unbeteiligte sieht ihre Zeile weiter", "Zeile Cora" in line(CORA))
     finally:

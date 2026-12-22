@@ -171,16 +171,10 @@ def _event_facts(events, loc):
     return out
 
 
-def _task_facts(c, uid, D, tz, seen=None):
-    """Offene Aufgaben (Eingang + Aufgabenquellen, Rechte wie die Aufgabenliste) -> over / due.
-    seen (dict): bekommt {Datenbank: Eigentuemer} der fremden Quellen, die dabei sichtbar waren (4252)."""
+def _task_facts(c, uid, D, tz):
+    """Offene Aufgaben (Eingang + Aufgabenquellen, Rechte wie die Aufgabenliste) -> over / due."""
     from saga import tasksrc
-    from saga.sharing import Access
-    acc = Access(c, uid)
-    items, src, _ppl = tasksrc.collect(c, uid, D, tz, acc=acc, clean=False,
-                                       until=(D + timedelta(days=1)).isoformat())                     # schlanker Weg
-    if seen is not None:
-        seen.update((s["db"], acc.owner(s["db"])) for s in src if not s["own"] and s["map"])
+    items, _src, _ppl = tasksrc.collect(c, uid, D, tz, clean=False, until=(D + timedelta(days=1)).isoformat())   # schlanker Weg
     d0 = D.isoformat()
     out = []
     for it in items:
@@ -201,10 +195,10 @@ def _task_facts(c, uid, D, tz, seen=None):
     return out                           # Titel ungekuerzt; render/_short glaettet Leerraum
 
 
-def facts(c, uid, now, tz, events=None, seen=None):
+def facts(c, uid, now, tz, events=None):
     """Vorfilter ohne Modell: Fakten des Tages der Person (Zone tz) - Termine nur, wenn events (aus dem Speicher) da sind."""
     loc = datetime.fromtimestamp(now, tz)
-    return (_event_facts(events, loc) if events is not None else []) + _task_facts(c, uid, loc.date(), tz, seen)
+    return (_event_facts(events, loc) if events is not None else []) + _task_facts(c, uid, loc.date(), tz)
 
 
 # --- Text ---------------------------------------------------------------------------------------------------------
@@ -360,9 +354,7 @@ def compute(uid, tz=None, lang=None, now=None, conn=None):
     now = testclock.now() if now is None else now
     z = _zone(c, uid, tz)
     evs, n_ev = _events(uid, now, z, c)
-    gen, seen = _GEN, {}
-    fs = facts(c, uid, now, z, evs, seen)
-    _remember(uid, seen, gen)
+    fs = facts(c, uid, now, z, evs)
     return build(fs, now=now, tz=z, lang=lang or i18n.get_lang(), persona=ai_say.persona_for(uid, c), name=_name(uid, c),
                  st=_state(c, uid), quiet_until=ai_saga.quiet_until(uid, QUIET_WHERE, c), waiting_n=_n_waiting(c, uid),
                  pending=() if evs is not None else ("calendar",), events_n=n_ev)
@@ -594,12 +586,13 @@ def start():
     threading.Thread(target=seed, name="ai-today-seed", daemon=True).start()
 
 
-def _hook_live():
-    from saga import live
+def _hooks():
+    from saga import live, tasksrc
     live.ACCESS_HOOK = _access_signal
+    tasksrc.WATCH = (lambda: _GEN, _remember)
 
 
-_hook_live()
+_hooks()
 
 
 # --- Schreiben ----------------------------------------------------------------------------------------------------
