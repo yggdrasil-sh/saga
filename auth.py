@@ -21,7 +21,7 @@ import threading
 import time
 from urllib.parse import urlparse
 
-from db import clean_line, connect as _db
+from db import clean_line, connect as _db, einstellungen_verbindung
 from saga.i18n import t
 
 E = os.environ
@@ -208,10 +208,17 @@ def _dec(v):
 
 def settings(fresh=False):
     """Alle Einstellungen (Standardwerte + gespeicherte), Geheimnisse entschluesselt. 5 s zwischengespeichert."""
-    if not fresh and _settings_cache["v"] is not None and time.time() - _settings_cache["t"] < 5:
-        return _settings_cache["v"]
-    out = copy.deepcopy(DEFAULTS)
-    with _db() as c:
+    def frisch():
+        v = _settings_cache["v"]
+        return v if v is not None and time.time() - _settings_cache["t"] < 5 else None
+
+    if not fresh and (v := frisch()) is not None:
+        return v
+    with einstellungen_verbindung() as c:     # nie aus dem Pool (4323) - eine Verbindung, also laedt immer nur einer
+        if not fresh and (v := frisch()) is not None:
+            return v                          # geladen, waehrend wir gewartet haben
+        gen = _settings_cache.get("gen")
+        out = copy.deepcopy(DEFAULTS)
         for k, v in c.execute("SELECT k, v FROM setting").fetchall():
             try:
                 val = json.loads(v)
@@ -221,9 +228,10 @@ def settings(fresh=False):
                 out[k].update(val)
             else:
                 out[k] = val
-    for sec, f in SECRET_FIELDS:
-        out[sec][f] = _dec(out[sec].get(f))
-    _settings_cache.update(t=time.time(), v=out)
+        for sec, f in SECRET_FIELDS:
+            out[sec][f] = _dec(out[sec].get(f))
+        if _settings_cache.get("gen") == gen:     # dazwischen gespeichert: den alten Stand nicht als frisch ablegen
+            _settings_cache.update(t=time.time(), v=out)
     return out
 
 
@@ -238,7 +246,7 @@ def save_setting(k, v, clear=()):
                 v[f] = _enc(v[f]) if v[f] else _enc("" if f in clear else cur.get(f, ""))
     with _db() as c, c:
         c.execute("INSERT OR REPLACE INTO setting (k, v) VALUES (?, ?)", (k, json.dumps(v, ensure_ascii=False)))
-    _settings_cache["v"] = None
+    _settings_cache.update(v=None, gen=object())
     _ui_cache.clear()
 
 

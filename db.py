@@ -31,6 +31,7 @@ _sandbox.install()                    # (idempotent; schon beim Import gesetzt)
 DATABASE_URL = _sandbox.env_dsn()[0]
 
 _pool = None
+_neben = None                         # 4323: Nebenverbindung nur fuer die Einstellungen (s. einstellungen_verbindung)
 _pool_lock = threading.Lock()
 
 # Tabellen mit Ganzzahl-Schluessel "id" -> INSERT liefert die neue id (cur.lastrowid)
@@ -58,8 +59,9 @@ def pool():
 
 @atexit.register
 def _close_pool():
-    if _pool is not None:
-        _pool.close(timeout=2)
+    for p in (_pool, _neben):
+        if p is not None:
+            p.close(timeout=2)
 
 
 def wait_ready(seconds=90):
@@ -275,6 +277,28 @@ def gemeinsam():
             _GEMEINSAM.reset(tok)
         c.gemeinsam = False
         c.commit()
+
+
+@contextmanager
+def einstellungen_verbindung():
+    """Zum Lesen der Einstellungen (auth.settings): eine eigene Verbindung ausserhalb des Pools. Nachgeladen wird naemlich
+    auch, waehrend der Aufrufer schon eine Pool-Verbindung haelt - eine zweite aus demselben Pool liesse bei vollem Pool
+    alle aufeinander warten (4323). Wer hier wartet, wartet nur auf ein kurzes Laden, das sonst nichts braucht.
+    In gemeinsam() wie connect(): die gemeinsame Verbindung (eigene Aenderungen sichtbar)."""
+    global _neben
+    geteilt = _GEMEINSAM.get()
+    if geteilt is not None:
+        yield geteilt
+        return
+    with _pool_lock:
+        if _neben is None:
+            _neben = ConnectionPool(DATABASE_URL, min_size=1, max_size=1, kwargs={"autocommit": False}, open=True, timeout=15)
+    with _neben.connection() as pg:
+        try:
+            yield Conn(pg)
+        finally:
+            if pg.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                pg.rollback()
 
 
 def nicht_gemeinsam(was):

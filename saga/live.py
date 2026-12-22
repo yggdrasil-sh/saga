@@ -351,13 +351,20 @@ def _tree_flush(uid):
         _tree_send(uid, p, p["ids"] | p["check"])
 
 
+_tree_fail_logged = -60.0
+
+
 async def _tree_send_checked(uid, p):
     """Seiten anderer (Freigaben): Rechte beim Versand pruefen - zwischen Ereignis und gesammeltem Versand kann der
     Zugriff entzogen worden sein (dann diese IDs nicht mehr melden)."""
+    global _tree_fail_logged
     try:
         ok = await asyncio.to_thread(_allowed, uid, p["check"])
-    except Exception:  # noqa: BLE001 - Datenbank gerade weg: nur die ungeprueften Eigentuemer-/Weg-IDs
+    except Exception as ex:  # noqa: BLE001 - Datenbank gerade weg: nur die ungeprueften Eigentuemer-/Weg-IDs
         ok = set()
+        if time.monotonic() - _tree_fail_logged >= 60:       # hoechstens eine Zeile je Minute, ohne Inhalte (4323)
+            _tree_fail_logged = time.monotonic()
+            print(f"live: Baum-Pruefung gescheitert ({type(ex).__name__}) - Ereignis ohne ungepruefte Seiten", flush=True)
     _tree_send(uid, p, p["ids"] | ok)
 
 

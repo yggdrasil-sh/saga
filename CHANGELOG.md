@@ -1368,6 +1368,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Kein 15-Sekunden-Stau mehr beim Nachladen der Einstellungen (4323).** Sahen viele gleichzeitig verbundene Konten
+  dieselbe Seite, konnten alle Datenbankverbindungen aufeinander warten; die Meldung zum Seitenbaum ging dann ohne Eintrag
+  im Protokoll verloren. Die Einstellungen werden jetzt über eine eigene zusätzliche Datenbankverbindung nachgeladen, und
+  eine gescheiterte Prüfung steht im Protokoll.
 - **LDAP: Anmeldung mit falschem Passwort zeigt die richtige Meldung (4301).** Statt „Verzeichnisdienst (LDAP) gerade
   nicht erreichbar“ heißt es „Benutzername oder Passwort falsch“. Ist das Verzeichnis oder das Dienstkonto gestört,
   bleibt die bisherige Meldung.
