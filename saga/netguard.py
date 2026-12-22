@@ -230,7 +230,7 @@ class GuardBackend(httpcore.SyncBackend):
             raise Blocked(f"Ziel {host}: SAGA_RESTORE_TEST=1")
         try:
             ct = kw.get("timeout", args[0] if args else None)       # Verbindungs-Zeitlimit des Clients, falls kuerzer
-            infos = resolve(host, port, min(DNS_TIMEOUT, ct) if ct else DNS_TIMEOUT)
+            infos = resolve(host, port, _rest(min(DNS_TIMEOUT, ct) if ct else DNS_TIMEOUT, httpcore.ConnectTimeout))
         except (OSError, UnicodeError) as ex:
             raise httpcore.ConnectError(str(ex))
         ips = []
@@ -246,8 +246,12 @@ class GuardBackend(httpcore.SyncBackend):
             raise httpcore.ConnectError(f"{host}: keine Adresse")
         last = None
         for ip in ips[:3]:                                # wie create_connection: naechste Adresse, wenn eine nicht antwortet
+            a, k = args, kw
+            if getattr(_frist, "bis", None) is not None:  # 4258: je Versuch nur die Restzeit, abgelaufen -> ConnectTimeout
+                rest = _rest(ct, httpcore.ConnectTimeout)
+                a, k = ((rest, *args[1:]), kw) if args else (args, {**kw, "timeout": rest})
             try:
-                st = super().connect_tcp(ip, port, *args, **kw)
+                st = super().connect_tcp(ip, port, *a, **k)
                 return st if getattr(_frist, "bis", None) is None else _FristStream(st)
             except httpcore.ConnectError as ex:
                 last = ex

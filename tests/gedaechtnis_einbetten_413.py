@@ -326,6 +326,47 @@ def p_frist():
             stop()
     memory._embed_http(["hallo"], cfg("fake-embed", "openai"), 5.0)
     ok("normaler Endpunkt danach unveraendert", True)
+    p_frist_verbindung()
+
+
+def p_frist_verbindung():
+    """4258: Namensaufloesung und Verbindungsaufbau bekommen nur die Restzeit der Gesamtfrist (netguard.frist)."""
+    import httpcore
+    from saga import netguard
+    alt_res, alt_con = netguard.resolve, httpcore.SyncBackend.connect_tcp
+    zeiten = []
+
+    def res_(host, port, timeout=netguard.DNS_TIMEOUT):
+        zeiten.append(("dns", timeout))
+        time.sleep(0.4)
+        return [(2, 1, 6, "", ("127.0.0.1", port)), (2, 1, 6, "", ("127.0.0.2", port))]
+
+    def con_(self, host, port, timeout=None, **kw):
+        zeiten.append(("tcp", timeout))
+        time.sleep(0.4)
+        raise httpcore.ConnectError("nichts da")
+
+    def lauf():
+        zeiten.clear()
+        try:
+            netguard.GuardBackend(lambda *a: True).connect_tcp("frist.example", 443, timeout=5.0)
+        except (httpcore.ConnectError, httpcore.ConnectTimeout) as ex:
+            return type(ex).__name__
+    netguard.resolve, httpcore.SyncBackend.connect_tcp = res_, con_
+    try:
+        with netguard.frist(1.0):
+            art = lauf()
+        t_ = [z for _, z in zeiten]
+        ok("Frist: Aufloesung und jede Adresse bekommen nur die Restzeit", len(t_) == 3 and t_[0] <= 1.0 and t_[1] <= 0.65
+           and t_[2] <= 0.25, zeiten)
+        with netguard.frist(0.3):
+            art = lauf()
+        ok("Frist abgelaufen: keine weitere Verbindung, ConnectTimeout", art == "ConnectTimeout" and [a for a, _ in zeiten] == ["dns"],
+           (art, zeiten))
+        lauf()
+        ok("ohne Frist unveraendert: Zeitlimit des Clients je Adresse", [z for _, z in zeiten] == [netguard.DNS_TIMEOUT, 5.0, 5.0], zeiten)
+    finally:
+        netguard.resolve, httpcore.SyncBackend.connect_tcp = alt_res, alt_con
 
 
 def p_kleiner_stapel():
