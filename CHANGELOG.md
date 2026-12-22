@@ -1378,6 +1378,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Spalte rechts Platz für den schwebenden Knopf frei.
 - **Glocke bei großer Schrift (2551).** Der Kopf der Liste bricht um, statt „Alle gelesen“, Zahnrad und Schließen rechts
   hinauszuschieben.
+- **Ort „Saga“: Aufträge melden sich auch ohne Live-Verbindung zurück (2528).** Steht im Web keine Ereignis-Quelle (z. B.
+  hinter einem puffernden Proxy), sieht Saga nach offenen Aufträgen selbst nach: erst nach 10 Sekunden, dann immer seltener
+  (höchstens alle 5 Minuten), nur bei sichtbarem Tab. Nach einer Unterbrechung steht ein anderswo zurückgenommener Auftrag
+  nicht mehr als „Erledigt“ da.
 - **Kennenlernen-Karte: Text passt zu jeder Persona-Form (2529).** „Was genau rausgeht“ sagt jetzt „liest die KI nicht“
   statt „liest sie nicht“ (de, ru) – auch wenn die Persona auf „er“ oder „neutral“ steht.
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder

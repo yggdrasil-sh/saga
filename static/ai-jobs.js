@@ -344,7 +344,7 @@
   }
 
   // --- Ort "Auftraege": Eingabe, Liste in 4 Gruppen, Detail ---------------------------------------------------------
-  // mount(container, opts) -> {el, refresh, open(id), give(text)}; opts.note = aktuelle Seite (Kontext), opts.examples.
+  // mount(container, opts) -> {el, refresh, open(id), give(text), sync(), pending()}; opts.note = aktuelle Seite (Kontext), opts.examples.
   // opts.form === false (Ort "Saga", Reiter "Auftraege"): ohne eigene Eingabe - Auftraege gibt man im Gespraech;
   // opts.give(text) nimmt dann den Beispiel-Chip des leeren Zustands entgegen.
   function mount(container, opts) {
@@ -400,8 +400,15 @@
     }
     function onDone(state, job) { if (state === 'laeuft') watch[job] = 1; refresh(); }
 
+    var listSig = null, offen = '';                  // 2528: gezeigter Stand der Liste; offene Auftraege darin ("id:zustand,…")
+    var ENDS = ['erledigt', 'zurueckgenommen', 'abgebrochen', 'fehlgeschlagen'];
     function refresh() {
       return api('GET', '/api/ai/jobs').then(function (d) {
+        var sg = JSON.stringify(d.groups);
+        if (sg === listSig && listEl.firstChild) return;   // unveraendert: nicht neu zeichnen (Fokus in der Liste bleibt)
+        listSig = sg;
+        offen = [].concat.apply([], d.groups.map(function (g) { return g.items; })).filter(function (it) { return ENDS.indexOf(it.state) < 0; })
+          .map(function (it) { return it.id + ':' + it.state; }).join();
         listEl.textContent = '';
         var total = 0;
         d.groups.forEach(function (g) { total += g.items.length; });
@@ -561,6 +568,11 @@
       if (old) old.replaceWith(fb); else { stage.textContent = ''; stage.appendChild(fb); }
       say(live, x.report ? x.report.text : x.state_text);
     }
+    function sync() {                                // Liste, offenes Detail und erwartete Rueckmeldungen einmal neu holen
+      refresh();
+      reopen();
+      Object.keys(watch).forEach(function (id) { load(id).then(function (x) { if (x && x.state !== 'laeuft' && watch[id]) landed(id, x); }); });
+    }
     document.addEventListener('hk-live', function (e) {
       var t = e.detail && e.detail.type;
       if (!root.isConnected) return;
@@ -569,9 +581,7 @@
       if (t === 'live.hello' || t === 'resync') {
         // auch das erste hello: zwischen Laden der Seite und Aufbau der Ereignis-Quelle kann ein Auftrag fertig werden (wie
         // live.js Nr. 173) - neu gezeichnet wird nur bei neuem Stand (reopen), also ohne Zuklappen
-        refresh();
-        reopen();
-        Object.keys(watch).forEach(function (id) { load(id).then(function (x) { if (x && x.state !== 'laeuft' && watch[id]) landed(id, x); }); });
+        sync();
         return;
       }
       var d = t === 'ai.job.changed' ? e.detail.data || e.detail : null;
@@ -583,7 +593,7 @@
       }
     });
     refresh();
-    return { el: root, refresh: refresh, open: open, give: give };
+    return { el: root, refresh: refresh, open: open, give: give, sync: sync, pending: function () { return offen; } };
   }
 
   window.HKJobs = { mount: mount, planCard: planCard, feedback: feedback, post: post, askCard: askCardOf, refuseCard: refuseCardOf, head: head };

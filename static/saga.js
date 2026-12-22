@@ -607,20 +607,53 @@
     });
     // 2515: Bausteine im Verlauf, deren Auftrag noch nicht am Ende ist (End-Zustaende und "weg" nie neu holen)
     var ENDS = ['erledigt', 'zurueckgenommen', 'abgebrochen', 'fehlgeschlagen', 'weg'];
-    function openJobs() {
-      return [].filter.call(document.querySelectorAll('#sg-feed .sg-job[data-job]'), function (w) {
-        return ENDS.indexOf(w.dataset.state) < 0 && !w.querySelector('.kj-editbox');
-      });
+    function feedJobs() {
+      return [].filter.call(document.querySelectorAll('#sg-feed .sg-job[data-job]'), function (w) { return !w.querySelector('.kj-editbox'); });
+    }
+    function done(w) { return w.dataset.state === 'erledigt'; }
+    function isOpen(w) { return ENDS.indexOf(w.dataset.state) < 0; }
+    function openJobs() { return feedJobs().filter(isOpen); }
+    // 2528: Verlauf mit der Auftragsliste abgleichen - eine Anfrage, einzeln geholt werden nur Bausteine mit anderem Zustand
+    function syncFeed(which) {
+      return api('GET', '/api/ai/jobs').then(function (d) {
+        var now = {};
+        (d.groups || []).forEach(function (g) { g.items.forEach(function (it) { now[it.id] = it.state; }); });
+        feedJobs().filter(which || Boolean).forEach(function (w) {
+          var s = now[w.dataset.job];
+          if (s ? s !== w.dataset.state : isOpen(w)) refreshJob(w);
+        });
+      }).catch(function () { /* naechstes Mal */ });
+    }
+    // 2528: im Abfrage-Modus (static/live.js ohne Ereignis-Quelle) kommt ai.job.changed nie. Solange der Tab sichtbar und ein
+    // Auftrag offen ist, selbst nachsehen: nach 10 s, dann in doppelten Abstaenden bis 5 min; ein neuer oder geaenderter
+    // offener Auftrag faengt wieder bei 10 s an. Der 2-s-Takt schaut nur nach, er fragt nichts ab. Mit Ereignis-Quelle aus.
+    var POLL_MIN = 10000, POLL_MAX = 300000, poll = null;
+    function pollStop() { if (poll) { clearInterval(poll.t); poll = null; } }
+    function pollTick() {
+      if (!window.HKLive || !HKLive.state().poll) { pollStop(); return; }
+      if (document.hidden) return;
+      var list = G.tab === 'jobs' && G.jobs;
+      var sig = list ? G.jobs.pending() : openJobs().map(function (w) { return w.dataset.job + ':' + (w.dataset.state || ''); }).join();
+      if (sig !== poll.sig) { poll.sig = sig; poll.wait = POLL_MIN; poll.at = Date.now() + POLL_MIN; }
+      if (!sig || Date.now() < poll.at) return;
+      poll.wait = Math.min(poll.wait * 2, POLL_MAX); poll.at = Date.now() + poll.wait;
+      if (list) G.jobs.sync(); else syncFeed();
     }
     document.addEventListener('visibilitychange', function () {   // wieder sichtbar - offene Auftraege abgleichen
-      if (!document.hidden) openJobs().forEach(refreshJob);
+      if (document.hidden) return;
+      openJobs().forEach(refreshJob);
+      if (poll && G.tab !== 'jobs') poll.at = Date.now() + poll.wait;   // gerade geholt
     });
     document.addEventListener('hk-live', function (e) {   // ai.job.changed: Baustein im Verlauf auf den neuen Stand
       var t = e.detail && e.detail.type;
+      if (t === 'live.poll') { if (!poll) poll = { t: setInterval(pollTick, 2000), sig: null, wait: POLL_MIN, at: 0 }; return; }   // 2528
       if (t === 'live.hello' || t === 'resync') {        // 2515: nach (Wieder-)Verbinden einmal neu holen - Ereignisse dazwischen fehlen
         // nur offene Auftraege - End-Zustaende aendern sich nicht von selbst. Auch beim ersten hello: zwischen Laden der Seite
         // und Aufbau der Ereignis-Quelle kann ein freigegebener Auftrag schon fertig sein (sonst fehlt die Rueckmeldung)
         openJobs().forEach(refreshJob);
+        // 2528: nach einer Unterbrechung auch Erledigte - anderswo zurueckgenommen, blieben sie sonst "Erledigt"
+        if ((t === 'resync' || poll) && feedJobs().some(done)) syncFeed(done);
+        pollStop();
         return;
       }
       var d = t === 'ai.job.changed' ? (e.detail.data || {}) : null;

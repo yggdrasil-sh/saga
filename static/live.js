@@ -486,6 +486,7 @@
   function startPoll() {
     if (L.pollT || L.stopped || HK.mfaBlocked) return;
     L.pollT = setInterval(pollOnce, POLL);
+    document.dispatchEvent(new CustomEvent('hk-live', { detail: { type: 'live.poll', data: {} } }));   // 2528: Ort "Saga" fragt Auftraege selbst ab
     pollOnce();
   }
   function stopPoll() { if (L.pollT) { clearInterval(L.pollT); L.pollT = null; } }
