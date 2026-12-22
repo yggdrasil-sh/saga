@@ -353,6 +353,7 @@ class Ctx:
         self.c, self.uid, self.name, self.pub, self.base = c, uid, name, pub, base
         self.pubs = {r[0]: _pub_dict(r) for r in c.execute(f"SELECT {PUB_COLS} FROM note_publish WHERE uid=? AND active=1", (uid,))}
         self._chains, self._urls, self.images, self.n_db = {}, {}, set(), 0
+        self.in_copy = False                # gerade im Inhalt einer Kopie eines synchronisierten Blocks
 
     def chain(self, nid):
         if nid not in self._chains:
@@ -572,9 +573,17 @@ def _block(ctx, typ, d, depth):
     if typ == "synced":                            # 2.5 (P6-6): Original mit Inhalt; Kopie nur, wenn das Original demselben
         if isinstance(d.get("blocks"), list):      # Konto gehoert oder selbst veroeffentlicht ist (synced.publish_blocks)
             return _blocks(ctx, d["blocks"], depth + 1)
+        if ctx.in_copy:                            # wie synced.expand: im Inhalt einer Kopie keine weiteren einsetzen
+            return ""
         from saga import synced
         inner = synced.publish_blocks(ctx.c, ctx.uid, d.get("sid"))
-        return _blocks(ctx, inner, depth + 1) if inner else ""
+        if not inner:
+            return ""
+        ctx.in_copy = True
+        try:
+            return _blocks(ctx, inner, depth + 1)
+        finally:
+            ctx.in_copy = False
     if typ == "delimiter":
         return "<hr>"
     if typ == "image":

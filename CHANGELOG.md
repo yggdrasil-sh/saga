@@ -1417,8 +1417,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Saga „zu tief verschachtelt“, und das Getippte ging verloren.
 - **Bearbeiten in einer Kopie kann das Original nicht mehr zu tief machen (4288).** Stattdessen erscheint eine Meldung, und
   nichts wird gespeichert. Vorher wurde das Original gespeichert und ließ sich danach nicht mehr richtig lesen.
+- **Veröffentlichte Seiten mit synchronisierten Blöcken werden jetzt wie in der App aufgebaut:** Im Inhalt einer Kopie
+  wird keine weitere Kopie eingesetzt.
 - **Web: Widgets in einer Kopie zeigen keine Werte eines Widgets der Seite mehr (4288).**
-- **Tief verschachtelte Kopien auf veröffentlichten Seiten und bei Servern im Verbund erscheinen vollständig (4302).**
+- **Tief verschachtelte Kopien erscheinen auf veröffentlichten Seiten und bei Servern im Verbund mit ihrem Text (4302).**
 - **API/MCP: Seiten mit tief verschachtelter Kopie eines synchronisierten Blocks (4283):** Schlüssel mit Seitenbeschränkung
   können solche Seiten lesen und bearbeiten, `get_widgets` antwortet für jeden Schlüssel; Anfügen (`append_markdown`,
   `append_to_page`) geht dort ebenfalls. Eingaben mit zu tiefer Verschachtelung werden weiter mit 400 abgelehnt.
