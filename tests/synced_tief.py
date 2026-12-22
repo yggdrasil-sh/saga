@@ -212,6 +212,33 @@ def merge_tiefe():
     ok("4288 merge: tiefer als erlaubt -> Fehler statt still abschneiden", zu)
 
 
+def kopie_im_original():
+    """Kopie in einem tiefen Original, ihr eigenes Original ist ebenfalls tief: speichern und im Verbund lesen."""
+    from saga import federation
+    liste = {"id": "li", "type": "list", "data": {"style": "unordered", "items": [
+        {"content": "punkt-eins", "items": [{"content": "punkt-zwei", "items": []}]}]}}
+    for aussen, innen in ((5, 7), (6, 6), (6, 7)):
+        name = f"4288 Kopie im Original {aussen}/{innen}"
+        ni = page(name + " innen", [{"id": "is", "type": "synced", "data": {"blocks": tog(innen, [liste], "i")}}])
+        with connect() as c:
+            sid = c.execute("SELECT sid FROM synced_block WHERE note_id=?", (ni,)).fetchone()[0]
+        na = page(name + " aussen", [P("w", "wichtig"), {"id": "as", "type": "synced", "data": {
+            "blocks": tog(aussen, [{"id": "k", "type": "synced", "data": {"sid": sid}}], "a")}}])
+        body, vorher, orig = get(na, A)["body"], row(na)[1], row(ni)[1]
+        s, d = save(na, blocks(get(na, A)), A, hdr=SYNC)
+        ok(f"{name}: unveraendert zurueckspeichern geht ({s}), nichts geht verloren", s == 200 and row(ni)[1] == orig
+           and "wichtig" in row(na)[1] and sid in row(na)[1] and len(row(na)[1]) >= len(vorher) - 40, (s, d))
+        out = federation._clean_remote_body(body, "blocks")
+        ok(f"{name}: im Verbund nicht leer", "wichtig" in out and "punkt-zwei" in out, out[:200])
+    from saga import pages
+    try:
+        pages.clean_blocks('{"blocks":' + "[" * 60000 + "]" * 60000 + "}", kopien=True)
+        got = "angenommen"
+    except Exception as ex:  # noqa: BLE001
+        got = type(ex).__name__
+    ok("4288 60000 Klammern: abgelehnt statt Serverfehler", got == "ValueError", got)
+
+
 def lesewege():
     """Veroeffentlichen, Foederation und Zusammenfuehren lassen den Inhalt tiefer Kopien nicht still weg."""
     from saga import federation
@@ -263,7 +290,7 @@ def main():
     auth.create_user(A, "Tief-Pass-1234", "Tina Tief")
     time.sleep(5.6)
     try:
-        for teil in (speichern, original_grenze, echte_tiefe, schluessel, merge_tiefe, lesewege):
+        for teil in (speichern, original_grenze, echte_tiefe, schluessel, merge_tiefe, kopie_im_original, lesewege):
             try:
                 teil()
             except Exception:
