@@ -170,23 +170,17 @@ def _sanitize_value(v, key=None):
     return v
 
 
-def _json_depth_ok(obj, limit=MAX_JSON_DEPTH, kopien=False):
-    """Iterativ (ohne Rekursion) pruefen, dass JSON nicht absurd tief verschachtelt ist.
-    kopien=True (4288, Eingabe mit eingesetzten Kopien): die Blockliste eines synchronisierten Blocks zaehlt fuer sich -
-    nur einmal je Pfad, insgesamt also hoechstens doppelt so tief."""
-    stack = [(obj, 1, kopien)]
+def _json_depth_ok(obj, limit=MAX_JSON_DEPTH):
+    """Iterativ (ohne Rekursion) pruefen, dass JSON nicht absurd tief verschachtelt ist."""
+    stack = [(obj, 1)]
     while stack:
-        o, d, neu = stack.pop()
+        o, d = stack.pop()
         if d > limit:
             return False
         if isinstance(o, dict):
-            data = o.get("data")
-            if neu and o.get("type") == "synced" and isinstance(data, dict) and isinstance(data.get("blocks"), list):
-                stack.append((data["blocks"], 1, False))
-                o = dict(o, data={k: v for k, v in data.items() if k != "blocks"})
-            stack.extend((v, d + 1, neu) for v in o.values())
+            stack.extend((v, d + 1) for v in o.values())
         elif isinstance(o, list):
-            stack.extend((v, d + 1, neu) for v in o)
+            stack.extend((v, d + 1) for v in o)
     return True
 
 
@@ -196,13 +190,18 @@ class TooLarge(ValueError):
 
 def clean_blocks(raw, limit=NOTE_BLOCKS_MAX, kopien=False):
     """JSON-String pruefen und bereinigen -> (json_string, plaintext). ValueError bei Unsinn.
-    kopien=True: nur fuer Eingaben, die danach durch body_checks laufen (dort die Grenze fuer das Gespeicherte)."""
+    kopien=True: Eingabe mit eingesetzten Kopien (4288), hoechstens doppelt so tief - Seite und Inhalt der Kopie sind
+    gespeichert je hoechstens MAX_JSON_DEPTH tief, eingesetzt wird nur eine Stufe. Nur fuer Eingaben, die danach durch
+    body_checks laufen (dort die Grenze fuer das Gespeicherte), oder zum Lesen."""
     if len(raw) > limit:
         raise TooLarge(t("Seite zu groß"))
-    d = json.loads(raw)
+    try:
+        d = json.loads(raw)
+    except RecursionError:
+        raise ValueError(t("zu tief verschachtelt")) from None
     if not isinstance(d, dict) or not isinstance(d.get("blocks"), list):
         raise ValueError(t("kein Block-Dokument"))
-    if not _json_depth_ok(d, kopien=kopien):
+    if not _json_depth_ok(d, 2 * MAX_JSON_DEPTH if kopien else MAX_JSON_DEPTH):
         raise ValueError(t("zu tief verschachtelt"))
     blocks = []
     for b in d["blocks"]:
