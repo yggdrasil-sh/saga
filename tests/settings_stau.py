@@ -167,6 +167,37 @@ def main():
     auth._settings_cache["t"] = time.time() - 5.1
     ok("Aelter als 5 s: frisch gelesen", auth.settings().get("st4_marke") == "neu")
 
+    # Laedt ein anderer zwischen den beiden Lesezugriffen, darf kein alter Stand mit neuem Zeitstempel herauskommen
+    echt_cache = auth._settings_cache
+
+    class Dazwischen(dict):
+        scharf = True
+
+        def __getitem__(self, k):
+            wert = dict.__getitem__(self, k)
+            if self.scharf and k in ("t", "v"):
+                self.scharf = False
+                dict.update(self, v={"st4_marke": "vom anderen geladen"}, t=time.time())
+            return wert
+
+    auth._settings_cache = Dazwischen(t=time.time() - 3600, v={"st4_marke": "uralt"})
+    try:
+        got = auth.settings().get("st4_marke")
+    finally:
+        auth._settings_cache = echt_cache
+    ok("Laden zwischen den Lesezugriffen: nie der uralte Stand", got != "uralt", got)
+
+    # --- Wechsel der Datenbank: beide Pools schliessen ---------------------------------------------------------------
+    auth.settings(fresh=True)
+    with connect() as c:
+        c.execute("SELECT 1")
+    alt = (db._pool, db._neben)
+    db.pools_schliessen()
+    ok("pools_schliessen: beide zu und vergessen", all(p is not None and p.closed for p in alt)
+       and db._pool is None and db._neben is None, alt)
+    ok("... und der naechste Zugriff oeffnet sie neu", auth.settings(fresh=True).get("st4_marke") == "neu"
+       and db._neben is not alt[1])
+
     # Speichern, waehrend gerade geladen wird: der alte Stand darf nicht als frisch liegen bleiben
     marke("vorher")
     auth._settings_cache["t"] = time.time() - 6

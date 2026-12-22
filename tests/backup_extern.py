@@ -865,11 +865,9 @@ finally:
         srv_proc.kill()
     db.DATABASE_URL = REAL
     try:
-        if db._pool is not None:
-            db._pool.close(timeout=2)
+        db.pools_schliessen()
     except Exception:  # noqa: BLE001
         pass
-    db._pool = None
     for n in (NAME, FRESH):
         try:
             q(f"DROP DATABASE IF EXISTS {n} WITH (FORCE)", url=REAL)
