@@ -35,7 +35,7 @@ from saga import avatars, bus, covers, dbcalc, i18n, mathml, nextcloud, page_wid
 from saga.core import (ASSET_V, BASE_URL, E, PUBLIC_HOSTS, TZ, _api_guard, _bad, _body, _json_load, seen_lang, server_lang, t, title,
                        tmpl, user_lang)
 from saga.files import _thumb, _thumb_mime, _thumb_w
-from saga.notes import FILES_DIR, MAX_NEST, MAX_NEST_GELESEN, PALETTE, STYLE_TYPES, _FILE_URL, _calc_value, _clean_views, _iter_blocks, note_chain
+from saga.notes import FILES_DIR, MAX_NEST_GELESEN, PALETTE, STYLE_TYPES, _FILE_URL, _calc_value, _clean_views, _iter_blocks, note_chain
 from saga.sharing import access, edit_shared
 
 router = APIRouter()
@@ -500,7 +500,7 @@ def _col_cls(cols):
 
 
 def _items(ctx, items, style, depth):
-    if depth > MAX_NEST or not isinstance(items, list) or not items:
+    if depth > MAX_NEST_GELESEN or not isinstance(items, list) or not items:
         return ""
     tag = "ol" if style == "ordered" else "ul"
     out = [f"<{tag}" + (' class="pub-check"' if style == "checklist" else "") + ">"]
