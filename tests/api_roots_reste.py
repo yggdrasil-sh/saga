@@ -4,7 +4,8 @@
 Pruefungen fuer Schluessel mit roots sehen dabei jeden Block. Zu tiefe EINGABEN bleiben 400.
 4269: unter Vorlagen legt ein solcher Schluessel nichts an; Titel aendern bzw. Unterseite anlegen, waehrend die
 Elternseite gleichzeitig gespeichert wird; Vorlagen mit Datei-Adresse im Titel bzw. geloeschter Datei.
-get_widgets: ein Wert steht nur bei genau dem Widget, aus dessen Einstellungen er berechnet wurde."""
+get_widgets: ein Wert steht nur bei genau dem Widget, aus dessen Einstellungen er berechnet wurde.
+4269: Archiviertes zurueckholen innerhalb der roots; Zeilen von Vorlagen-Datenbanken nur lesen."""
 import base64
 import io
 import json
@@ -402,6 +403,192 @@ def aelter(color):
     return f
 
 
+def arch(tok, nid, on=True):
+    return call("POST", f"/api/v1/pages/{nid}/archive", {"archived": on}, bearer=tok)
+
+
+def web_arch(nid, on=True, uid=UA):
+    st, d = call("POST", f"/api/notes/{nid}/archive", {"archived": on}, uid=uid)
+    assert st == 200, (st, d)
+
+
+def stand(nid):
+    """(archiviert, Elternseite, im Papierkorb)"""
+    r = q("SELECT archived, parent_id, deleted_at FROM note WHERE id=?", (nid,))[0]
+    return r[0] is not None, r[1], r[2] is not None
+
+
+def part_zurueck():
+    """4269: ein Schluessel mit roots holt Archiviertes zurueck - nur innerhalb seiner Seitenbaeume."""
+    R, O = page(f"Wurzel A {TAG}"), page(f"Aussen A {TAG}")
+    T, TF = token("4269 archiv", SCOPES, [R]), token("4269 archiv frei", SCOPES)
+
+    A = page("A", R)
+    A1, A2 = page("A1", A), page("A2", A)
+    web_arch(A2)
+    st, d = arch(T, A)
+    ok("archivieren wie bisher", st == 200 and stand(A)[0] and stand(A1)[0], (st, d))
+    st, d = arch(T, A, False)
+    ok("zurueckholen in den roots -> 200 samt Unterseite",
+       st == 200 and d.get("count") == 2 and stand(A) == (False, R, False) and stand(A1) == (False, A, False), (st, d))
+    ok("die frueher einzeln archivierte Unterseite bleibt archiviert", stand(A2)[0])
+    st, d = arch(T, A2, False)
+    ok("... und laesst sich einzeln zurueckholen", st == 200 and stand(A2) == (False, A, False), (st, d))
+    st, d = arch(T, A, False)
+    ok("nicht archiviert -> 200, nichts zu tun", st == 200 and d.get("count") == 0, (st, d))
+    web_arch(A)
+    err, m = tool(T, "archive_page", id=A, archived=False)
+    ok("MCP archive_page archived=false ebenso", not err and not stand(A)[0] and not stand(A1)[0], m)
+
+    X = page("X", O)
+    web_arch(X)
+    st, d = arch(T, X, False)
+    st2, d2 = arch(T, 10 ** 12, False)
+    ok("ausserhalb der roots -> 404, bleibt archiviert, wie eine erfundene ID",
+       st == 404 and (st2, d2) == (st, d) and stand(X) == (True, O, False), (st, d, st2, d2))
+    err, m = tool(T, "archive_page", id=X, archived=False)
+    ok("... MCP ebenso", mcp_nein(err, m, "not_found") and stand(X)[0], m)
+    st, d = arch(TF, X, False)
+    ok("ohne roots wie bisher", st == 200 and not stand(X)[0], (st, d))
+
+    W = page("verschoben", R)
+    web_arch(W)
+    q("UPDATE note SET parent_id=? WHERE id=?", (O, W))
+    st, d = arch(T, W, False)
+    ok("inzwischen hinausverschoben -> 404", st == 404 and stand(W) == (True, O, False), (st, d))
+
+    P = page("geloescht", R)
+    web_arch(P)
+    st, d = call("DELETE", f"/api/notes/{P}", uid=UA)
+    assert st == 200, (st, d)
+    st, d = arch(T, P, False)
+    ok("im Papierkorb -> 404, Papierkorb unveraendert", st == 404 and stand(P) == (True, R, True), (st, d))
+
+    E = page("Eltern", R)
+    K = page("Kind", E)
+    K1 = page("Enkel", K)
+    web_arch(E)
+    st, d = arch(T, K, False)
+    ok("Elternseite noch archiviert -> 409, nichts nach oben gehaengt",
+       nein(st, d, 409, d.get("code")) and stand(K) == (True, E, False) and stand(K1)[0], (st, d))
+    st, d = arch(T, K1, False)
+    ok("... auch zwei Ebenen darunter", st == 409 and stand(K1) == (True, K, False), (st, d))
+    err, m = tool(T, "archive_page", id=K, archived=False)
+    ok("... MCP ebenso", err is True and stand(K) == (True, E, False), m)
+    st, d = arch(T, E, False)
+    ok("erst die Elternseite: alles wieder da", st == 200 and d.get("count") == 3 and not stand(K1)[0], (st, d))
+
+    OP = page("oben aussen", O)
+    RR = page("eigene Wurzel", OP)
+    T2 = token("4269 archiv tief", SCOPES, [RR])
+    web_arch(OP)
+    st, d = arch(T2, RR, False)
+    ok("Wurzel mit archivierter Elternseite ausserhalb -> 409, haengt weiter dort",
+       st == 409 and stand(RR) == (True, OP, False), (st, d))
+    web_arch(OP, False)
+    web_arch(RR)
+    st, d = arch(T2, RR, False)
+    ok("Wurzel allein archiviert -> 200", st == 200 and stand(RR) == (False, OP, False), (st, d))
+
+    D = page("Datenbank", R, kind="database")
+    Z = page("Zeile", D)
+    st, d = arch(T, Z)
+    st2, d2 = arch(T, Z, False)
+    ok("Zeile archivieren und zurueckholen", st == 200 and st2 == 200 and stand(Z) == (False, D, False), (st, d, st2, d2))
+    web_arch(D)
+    st, d = arch(T, Z, False)
+    ok("Zeile einer archivierten Datenbank -> 409", st == 409 and stand(Z) == (True, D, False), (st, d))
+    web_arch(D, False)
+
+    V = vorlage(D, "Eintrags-Vorlage")
+    st, d = arch(T, V)
+    st2, d2 = arch(T, V, False)
+    ok("Eintrags-Vorlage archivieren und zurueckholen", st == 200 and st2 == 200 and not stand(V)[0], (st, d, st2, d2))
+
+    FR = page("fremd", uid=UB)
+    FA = page("fremd Kind", FR, uid=UB)
+    st, d = call("PUT", f"/api/notes/{FR}/shares", {"type": "user", "target": UA, "role": "edit"}, uid=UB)
+    assert st == 200, (st, d)
+    T3 = token("4269 archiv geteilt", SCOPES, [FR])
+    web_arch(FA, uid=UB)
+    st, d = arch(T3, FA, False)
+    ok("geteilte Seite: Zurueckholen bleibt dem Eigentuemer", st in (403, 404) and stand(FA)[0], (st, d))
+    web_arch(FA, False, uid=UB)
+    st, d = arch(T3, FA)
+    ok("... Archivieren ebenso", st == 403 and not stand(FA)[0], (st, d))
+
+    web_arch(A)
+    nur = token("4269 archiv lesen", ["read:pages"], [R])
+    st, d = arch(nur, A, False)
+    ok("ohne write:pages -> 403", st == 403 and stand(A)[0], (st, d))
+
+
+def part_zeilen():
+    """4269: Zeilen einer Vorlagen-Datenbank oeffnen, nur lesend."""
+    R, O = page(f"Wurzel Z {TAG}"), page(f"Aussen Z {TAG}")
+    D = page("Datenbank", R, kind="database")
+    VDB = vorlage(D, "Vorlage als Datenbank", kind="database")
+    wort = "Zeilenwort" + secrets.token_hex(3)
+    Z = page(wort, VDB)
+    F = upload(UA, Z, (3, 9, 3))
+    web_save(Z, [para("Inhalt der Zeile", "p1"), img(F, "b1"),
+                 {"id": "c1", "type": "checklist", "data": {"items": [{"text": "eins", "checked": False}]}}])
+    st, d = call("POST", f"/api/notes/{Z}/comments", {"body": "Hinweis", "block_id": "p1"}, uid=UA)
+    assert st in (200, 201), (st, d)
+    T = token("4269 zeilen", SCOPES + ["read:files", "write:files", "write:comments", "read:comments"], [R])
+    TO = token("4269 zeilen aussen", SCOPES + ["read:comments"], [O])
+
+    st, d = call("POST", f"/api/v1/databases/{VDB}/query", {}, bearer=T)
+    ok("Abfrage zeigt die Zeile (wie bisher)", st == 200 and Z in [x["id"] for x in d["rows"]], (st, d))
+    st, d = call("GET", f"/api/v1/pages/{Z}", bearer=T)
+    ok("Zeile oeffnen -> 200", st == 200 and "Inhalt der Zeile" in json.dumps(d.get("blocks")), (st, d))
+    ok("... ohne die ID der Vorlage als Elternseite", st == 200 and d.get("parent_id") is None, d)
+    err, m = tool(T, "get_page", id=Z)
+    ok("MCP get_page", not err and "Inhalt der Zeile" in m, m[:200])
+    st, d = call("GET", f"/api/v1/pages/{Z}/comments", bearer=T)
+    ok("Kommentare lesen", st == 200 and "Hinweis" in json.dumps(d), (st, d))
+    st, d = call("GET", f"/api/v1/files/{F}?page={Z}", bearer=T)
+    ok("Anhang lesen", st == 200, st)
+    st, d = call("GET", "/api/v1/search?q=" + wort, bearer=T)
+    ok("Suche zeigt die Zeile weiter nicht", st == 200 and Z not in [x["id"] for x in d["results"]], d)
+    for wer in (TO,):
+        st, d = call("GET", f"/api/v1/pages/{Z}", bearer=wer)
+        ok("Schluessel mit anderen roots -> 404", st == 404, (st, d))
+
+    def bild():
+        return (q("SELECT title, body, props, icon, archived, deleted_at, parent_id, rev, props_rev FROM note WHERE id=?", (Z,)),
+                q("SELECT count(*) FROM note_comment WHERE note_id=?", (Z,)), q("SELECT count(*) FROM note WHERE parent_id=?", (Z,)))
+    vorher = bild()
+    for name, fn in (
+            ("Titel", lambda: v1(T, Z, title="neu")),
+            ("Inhalt", lambda: v1(T, Z, [para("neu")])),
+            ("append_markdown", lambda: v1(T, Z, append_markdown="mehr")),
+            ("Block", lambda: call("POST", f"/api/v1/pages/{Z}/blocks", {"block_id": "p1", "markdown": "x", "mode": "insert_after"}, bearer=T)),
+            ("Kaestchen", lambda: call("POST", f"/api/v1/pages/{Z}/checkbox", {"text": "eins", "checked": True}, bearer=T)),
+            ("Zeile", lambda: call("PATCH", f"/api/v1/rows/{Z}", {"title": "neu"}, bearer=T)),
+            ("Kommentar", lambda: call("POST", f"/api/v1/pages/{Z}/comments", {"text": "x"}, bearer=T)),
+            ("Archivieren", lambda: arch(T, Z)),
+            ("Loeschen", lambda: call("DELETE", f"/api/v1/pages/{Z}", bearer=T)),
+            ("Unterseite", lambda: call("POST", "/api/v1/pages", {"title": "u", "parent_id": Z}, bearer=T))):
+        st, d = fn()
+        ok(f"nur lesend: {name} -> 404, nichts geaendert", st == 404 and bild() == vorher, (st, d))
+    for name, args in (("update_page_title", {"id": Z, "title": "neu"}), ("append_to_page", {"id": Z, "markdown": "x"}),
+                       ("replace_page_content", {"id": Z, "markdown": "x", "rev": q("SELECT rev FROM note WHERE id=?", (Z,))[0][0]}), ("set_checkbox", {"id": Z, "text": "eins", "checked": True}),
+                       ("update_row", {"id": Z, "title": "neu"}), ("add_comment", {"page_id": Z, "text": "x"}),
+                       ("archive_page", {"id": Z}), ("trash_page", {"id": Z})):
+        err, m = tool(T, name, **args)
+        ok(f"nur lesend: MCP {name} -> not_found, nichts geaendert", mcp_nein(err, m, "not_found") and bild() == vorher, m)
+    web_arch(Z)
+    st, d = arch(T, Z, False)
+    ok("archivierte Vorlagen-Zeile: Zurueckholen -> 404 (nur lesend)", st == 404 and stand(Z)[0], (st, d))
+    st, d = call("GET", f"/api/v1/pages/{Z}", bearer=T)
+    ok("... und archiviert auch nicht zu oeffnen", st == 404, (st, d))
+    web_arch(Z, False)
+    st, d = call("DELETE", f"/api/notes/{Z}", uid=UA)
+    st, d = call("GET", f"/api/v1/pages/{Z}", bearer=T)
+    ok("geloeschte Vorlagen-Zeile -> 404", st == 404, (st, d))
+
+
 def part_gleichzeitig():
     R = page(f"Wurzel G {TAG}")
     T = token("4269 gleichzeitig", SCOPES, [R])
@@ -525,7 +712,7 @@ ALT = [tuple(r) for r in q("SELECT k, v FROM setting WHERE k='api'")]
 try:
     auth.save_setting("api", {"rate": 3000, "rate_write": 1000, "max_tokens": 50})
     time.sleep(5.6)
-    for part in (part_tief, part_werte, part_vorlagen, part_gleichzeitig):
+    for part in (part_tief, part_werte, part_vorlagen, part_zurueck, part_zeilen, part_gleichzeitig):
         try:
             part()
         except Exception as ex:  # noqa: BLE001
