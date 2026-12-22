@@ -689,6 +689,12 @@ def server():
             ok(f"Zugriff ueber {was}: ai.today.changed kommt an", ben_row("ueber " + was, nid))
             ok(f"Zugriff ueber {was}: Widget-Push fuer Anna", widget_marks(nid) == [A], widget_marks(nid))
 
+        # 2564 (Codex 2): als Vorlage markiert ist die Datenbank keine Aufgabenquelle mehr
+        q("UPDATE note SET is_template=1 WHERE id=?", (gdb,))
+        ok("Als Vorlage markierte Quelle: kein Widget-Push", widget_marks(gdb) == [], widget_marks(gdb))
+        q("UPDATE note SET is_template=0 WHERE id=?", (gdb,))
+        ok("Wieder normale Datenbank: Widget-Push fuer Anna", widget_marks(gdb) == [A], widget_marks(gdb))
+
         # 2564: je Ereignis wird der Zugriff der Abonnenten einmal geprueft, Live-Ereignis und Widget-Push teilen das
         from saga import ai_today, tasksrc
         gesehen, echt, orig = [], tasksrc.Access, widget_push.mark

@@ -216,7 +216,8 @@ def subscribers(c, db_id, event=None):
     if event is not None and memo and memo[0] == (db_id, event):
         return memo[1]
     uids = [u for (u,) in c.execute("SELECT uid FROM task_source WHERE db_id=?", (db_id,)).fetchall()]
-    r = c.execute("SELECT 1 FROM note WHERE id=? AND kind='database' AND deleted_at IS NULL", (db_id,)).fetchone() if uids else None
+    r = c.execute("SELECT 1 FROM note WHERE id=? AND kind='database' AND is_template=0 AND deleted_at IS NULL",
+                  (db_id,)).fetchone() if uids else None
     out = [u for u in uids if Access(c, u).role(db_id)] if r else []
     if event is not None:
         c.tx["tasksrc.subs"] = ((db_id, event), out)
