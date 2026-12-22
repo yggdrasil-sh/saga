@@ -12,6 +12,7 @@ Aufruf (saga-test): umgebung.sh lauf server <slot> pool_zweitverbindung.py"""
 import base64
 import contextlib
 import http.client
+import importlib
 import json
 import os
 import sys
@@ -151,7 +152,7 @@ def wache():
 
 def speicherwege(url):
     """Die ueblichen Speicherwege im Prozess (app: alle Zuhoerer wie im Server angemeldet)."""
-    import app                                   # noqa: F401
+    importlib.import_module("app")
     from saga import gallery, import_common, pages
     from saga.core import local_ref
     from saga.sharing import Access
