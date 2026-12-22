@@ -71,10 +71,11 @@ const STATE = () => {
     if (await until(() => p.evaluate(() => { const t = document.getElementById('sg-ta'); return !!t && t.offsetParent !== null && !document.getElementById('sg-ask').hidden; }), 8000)) {
       await p.fill('#sg-ta', 'Sehr früh gefragt'); await p.press('#sg-ta', 'Enter');
       await until(() => p.evaluate(() => !document.getElementById('sg-stop').hidden), 5000);
-      los1(); await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== ''), 8000);
+      await p.evaluate(() => { document.querySelector('#sg-feed .sg-live').id = 'alt-karte'; });
+      los1(); const neu = await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== '' && !document.getElementById('alt-karte')), 8000);
       los2(); await until(() => p.evaluate(() => document.getElementById('sg-stop').hidden), 8000);
       s = await p.evaluate(STATE);
-      ok('2540: Verlauf kommt nach dem Absenden - Text steht nach dem Fehler wieder im Feld', s.val === 'Sehr früh gefragt', s);
+      ok('2540: Verlauf kommt nach dem Absenden - Text steht nach dem Fehler wieder im Feld', neu && s.val === 'Sehr früh gefragt', [neu, s]);
     } else ok('2540: Eingabe vor dem Laden des Verlaufs benutzbar', false);
     await p.unroute('**/api/ai/thread', lahm);
     await open();
