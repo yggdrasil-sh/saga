@@ -105,7 +105,9 @@ _RAW = [
     ("get_page", "read:pages", "Eine Seite als Markdown lesen (mit Eigenschaften, wenn es ein Datenbank-Eintrag ist). "
      "Bilder stehen als Links im Markdown; das Feld images nennt ihre Datei-IDs – ansehen mit get_image. "
      "Mit blocks: true zusätzlich die Gliederung (outline) mit Block-IDs, Überschriften-Ebenen und Checklisten-Punkten – "
-     "nötig für update_block und set_checkbox. rev = Stand der Seite (für replace_page_content/update_block).",
+     "nötig für update_block und set_checkbox. rev = Stand der Seite (für replace_page_content/update_block). Bei einer "
+     "Erinnerung (Token mit Bereich memory) zusätzlich ersetzt, beleg_fuer und ersetzt_durch (IDs; ersetzt_durch = von dieser "
+     "abgelöst).",
      {"id": _s("integer", "ID der Seite"), "blocks": _s("boolean", "true = Gliederung mit Block-IDs mitliefern")}, ["id"], False),
     ("get_image", "read:pages", "Ein Bild aus einer Seite ansehen (z. B. Screenshot in einer Fehlermeldung). file = Datei-ID aus "
      "get_page (images) oder die /files/…-Adresse aus dem Markdown. Liefert das Bild verkleinert (höchstens 1568 px).",
@@ -263,7 +265,8 @@ _RAW = [
      "(Emoji oder Saga-Siegel, leerer Text entfernt es). Nur für Einträge der Gedächtnis-Datenbank (Token mit Bereich "
      "memory): ersetzt = IDs der Erinnerungen, die dieser Eintrag ablöst (auch teilweise; die alten bleiben, recall wertet sie "
      "ab und stellt diesen Eintrag voran), beleg_fuer = IDs der Regeln, die dieser Eintrag nur belegt (Vorfall-Lehre); die "
-     "Liste ist der neue Stand, [] entfernt die Beziehung.",
+     "Liste ist der neue Stand, [] entfernt die Beziehung. Vorher mit get_page lesen (ersetzt_durch wird beim Nachfolger "
+     "gesetzt); Beziehungen zu archivierten oder gelöschten Einträgen, die get_page nicht nennt, bleiben.",
      {"id": _s("integer", "ID des Eintrags"), "properties": _s("object", "Werte nach Eigenschaftsname"), "title": _s("string", "Neuer Titel"),
       "icon": _s("string", _ICON_DESC),
       "ersetzt": _s("array", "Gedächtnis: IDs der Erinnerungen, die dieser Eintrag ersetzt (neuer Stand, [] = keine)", items={"type": "integer"},

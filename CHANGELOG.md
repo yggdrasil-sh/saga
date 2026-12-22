@@ -1381,7 +1381,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Gedächtnis: Zurückschreiben verliert keine verborgenen Beziehungen mehr (4258).** Wer `ersetzt` bzw. `beleg_fuer` mit
   `update_row` neu setzt (auch mit `[]`), entfernt nur noch Beziehungen, die `get_page` auch nennt. Solche zu archivierten
   oder im Papierkorb liegenden Erinnerungen bleiben und wirken wieder, wenn die Erinnerung zurückkommt. Die Antwort nennt
-  ihre Zahl (nicht bei Schlüsseln mit Seitenbeschränkung).
+  ihre Zahl (nicht bei Schlüsseln mit Seitenbeschränkung). Die Beschreibungen von `get_page` und `update_row`
+  nennen jetzt `ersetzt_durch` und das Lesen vor dem Schreiben.
 - **Graph und Einstellungen (2621).** Der Schatten-Puls übersteht eine geänderte Einstellung, „Wird aufgebaut …“ bleibt
   nach langen Läufen nicht stehen, und gekappte Verknüpfungen erscheinen als „gekürzt“.
 - **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv

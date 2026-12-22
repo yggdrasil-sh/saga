@@ -555,6 +555,9 @@ def main():
         ok("Beschreibung nennt update_row, ersetzt und das ausdrueckliche Ja", all("update_row" in tk_[n].desc and "ersetzt" in tk_[n].desc
                                                                                    and "ausdrückliche" in tk_[n].desc for n in ("doppel_kandidaten", "doppel_urteil")))
 
+        ok("4258: Beschreibungen nennen ersetzt_durch und get_page", "ersetzt_durch" in {x.name: x for x in tools.for_mcp()}["get_page"].desc
+           and all(w in {x.name: x for x in tools.for_mcp()}["update_row"].desc for w in ("get_page", "ersetzt_durch", "bleiben")))
+
         # --- frische Pruefung bei warmem Zwischenspeicher (Zeilen-Stempel unveraendert) -------------------------------
         CA_ = cols_of(A, mem_a)
         kand(A, details=True); req("GET", "/api/v1/memory/doppel?details=1", bearer=ta)      # beide Zwischenspeicher warm
