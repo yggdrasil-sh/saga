@@ -103,10 +103,11 @@ def speichern():
         bl, rev = gelesen(nb)
         s0, d0 = save(nb, bl + [P("neu", "von woanders")], A, rev=rev, hdr=SYNC)
         leaf([bl[1]])["data"]["text"] = "nach dem Zusammenfuehren"
+        a0 = row(na)
         s, d = save(nb, bl + [P("meins", "meins")], A, rev=rev, hdr=SYNC, merge=True)
         ok(f"4288 {n}+{m}: merge: 1 -> 200, beide Bloecke, Kopie ohne Inhalt, nichts still ({s0}/{s})",
            s0 == 200 and s == 200 and {"neu", "meins"} <= {b["id"] for b in stored(nb)} and '"nach dem' not in row(nb)[1]
-           and (d.get("synced") or {}).get(sid) in ("ok", "merged", "stale"), (s, d.get("synced"), stored(na)))
+           and (d.get("synced") or {}).get(sid) == "stale" and row(na) == a0, (s, d.get("synced"), stored(na)))
 
 
 def original_grenze():
@@ -220,6 +221,16 @@ def lesewege():
     s, d = req("PUT", f"/api/notes/{nb}/publish", A, {})
     s2, html = req("GET", sb.urllib.parse.urlparse(d.get("url") or "").path, None, raw=True)
     ok(f"4288 veroeffentlicht: Inhalt der tiefen Kopie erscheint ({s}/{s2})", s2 == 200 and "innen" in html, (s, d))
+    punkte = {"id": "li", "type": "list", "data": {"style": "unordered", "items": [
+        {"content": "punkt-eins", "items": [{"content": "punkt-zwei", "items": []}]}]}}
+    ln = page("4302 Liste Original", [{"id": "ls", "type": "synced", "data": {"blocks": tog(7, [punkte], "l")}}])
+    with connect() as c:
+        lsid = c.execute("SELECT sid FROM synced_block WHERE note_id=?", (ln,)).fetchone()[0]
+    lk = kopie_seite(lsid, 5)
+    s, d = req("PUT", f"/api/notes/{lk}/publish", A, {})
+    s2, html = req("GET", sb.urllib.parse.urlparse(d.get("url") or "").path, None, raw=True)
+    ok(f"4302 veroeffentlicht: Listenpunkte in der tiefen Kopie erscheinen ({s}/{s2})",
+       s2 == 200 and "punkt-eins" in html and "punkt-zwei" in html, (s, s2))
     body = get(nb, A)["body"]
     out = federation._clean_remote_body(body, "blocks")
     ok("4288 Foederation: Bereinigung fremder Seiten behaelt die tiefe Kopie", '"innen"' in out, out[:300])
