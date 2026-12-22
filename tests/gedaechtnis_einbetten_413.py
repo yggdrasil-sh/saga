@@ -367,6 +367,10 @@ def p_kleiner_stapel():
         r = memory.sync(A, ids=[lang], c_embed=ec)
     ok("Abgleich nur mit dem abgelehnten Text: kein status.error", r["embedded"] == 0 and memory.last_error(A) is None,
        (r, memory.last_error(A)))
+    memory._note_error(A, memory.EmbedError("unreachable"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        memory.sync(A, ids=[lang], c_embed=ec)
+    ok("Dienst antwortet wieder (Probe gelingt): alte Stoerungsmeldung weg", memory.last_error(A) is None, memory.last_error(A))
     auth.save_setting("ai_embed", cfg("fake-embed"))
     memory.forget()
     time.sleep(5.4)

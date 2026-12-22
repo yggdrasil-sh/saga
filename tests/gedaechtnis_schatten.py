@@ -899,6 +899,11 @@ def part_cache():
         msh._lcache["cache-probe"] = g
         memory.CACHE_MAX = 3 * v().nbytes() + g.nbytes() // 2
         vor = memory.admin_stats()["cache"]["mb"]
+        ok("Admin-Zahl der Konten: nur Links zaehlt als eins", memory.admin_stats()["cache"]["accounts"] == 1, memory.admin_stats()["cache"])
+        memory._vcache["cache-probe"] = v()
+        ok("Admin-Zahl der Konten: Links und Vektoren desselben Kontos zaehlen einmal", memory.admin_stats()["cache"]["accounts"] == 1,
+           memory.admin_stats()["cache"])
+        memory._vcache.clear()
         memory._vput("v1", v())
         memory._vput("v2", v())
         ok("Links zaehlen mit: aelteres Vektor-Konto weicht, das neue bleibt", list(memory._vcache) == ["v2"], list(memory._vcache))

@@ -729,7 +729,7 @@ def _vput(uid, v):
 
 def cache_total():
     with _vlock:
-        return sum(x.nbytes() for x in _vcache.values()), len(_vcache)
+        return sum(x.nbytes() for x in _vcache.values()), set(_vcache)
 
 
 def _stamp(c, uid, model):
@@ -1074,6 +1074,7 @@ def sync(uid, ids=None, log=None, c_embed=None):
                 if abgelehnt and not got_ids:       # 3957: nichts eingebettet, alles abgelehnt
                     try:                            # ein einzelner untauglicher Text ist kein Endpunktfehler: Probe
                         embed([PROBE_TEXT], ec)
+                        _errors.pop(uid, None)      # der Dienst antwortet: eine aeltere Stoerung ist vorbei
                     except EmbedError as ex:
                         _note_error(uid, ex)
         finally:
@@ -4286,12 +4287,12 @@ def admin_stats():
             rows += c.execute("SELECT count(*) FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL AND archived IS NULL "
                               "AND is_template=0", (uid, dbid)).fetchone()[0]
     emb = models.get(model, 0) if model else 0
-    cb, cn = cache_total()
     from saga import memory_shadow
-    cb += memory_shadow.cache_bytes()
+    cb, konten = cache_total()
+    cb, konten = cb + memory_shadow.cache_bytes(), konten | memory_shadow.cache_accounts()      # 2617: Vektoren und Links
     return {"accounts": n_acc, "rows": rows, "embedded": emb, "stale": max(0, rows - emb) if model else 0,
             "running": bool(_running), "models": models,
-            "cache": {"mb": round(cb / 1048576, 1), "accounts": cn, "max_mb": CACHE_MAX // 1048576}}
+            "cache": {"mb": round(cb / 1048576, 1), "accounts": len(konten), "max_mb": CACHE_MAX // 1048576}}
 
 
 def admin_view():

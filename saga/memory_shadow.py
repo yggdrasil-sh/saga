@@ -363,6 +363,11 @@ def cache_bytes():
         return sum(x.nbytes() for x in _lcache.values())
 
 
+def cache_accounts():
+    with _llock:
+        return set(_lcache)
+
+
 # --- Auswertung je recall (aus saga.memory.recall Schritt 3, nach dem Commit der Zaehler) -------------------------------
 def evaluate(c, uid, ctx):
     """ctx (siehe saga.memory.recall) -> {"neu": [ids], "ms": float} oder None bei Fehler (gefangen, Log nur der Typ)."""
