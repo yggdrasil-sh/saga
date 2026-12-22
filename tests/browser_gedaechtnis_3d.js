@@ -9,13 +9,17 @@
 // Wenig Platz (3888, 3900, 3906; allein mit G3_NUR=platz): Fenster 1180/1280/1440 mit Seitenleiste und Chat, 1100 ohne Chat,
 // Hoehen 700-800 mit Faerbung "Projekt" (hohe Legende), niedrige Ansichten (200 % Zoom, Handy quer), Handy - Knoepfe per
 // elementFromPoint, Beschriftungen gemessen (im Bild, ohne Ueberdeckung), Name am Auswahlring.
+// Kleine Reste (4275; allein mit G3_NUR=reste): 16 Projekte, langer Projektname, Tastatur in der Werkzeugleiste, kleinste Ansichten.
+// Firefox: BR=firefox, nur mit G3_NUR=platz oder reste (ohne isMobile, das kann Playwright nur in Chromium; ohne GPU-Treiber mit
+// WebGL-Attrappe: Layout und Beschriftungen echt, Sterne unsichtbar).
 // Testdaten: tests/gedaechtnis_3d_rig.py (erfunden), Fake-Embeddings: tests/fakeai.py (startet diese Reihe selbst).
 //   SAGA_BASE=... SAGA_USER=... SAGA_PASS=... SAGA_USER2=... SAGA_PASS2=... [SHOTS=/ordner] [G3_N=1000] node tests/browser_gedaechtnis_3d.js
 'use strict';
 const PW = require(process.env.PLAYWRIGHT || 'playwright-core');
 const { execFileSync, spawn } = require('child_process');
-const E = process.env, BASE = E.SAGA_BASE || E.BASE_URL, NROWS = +(E.G3_N || 1000), FPORT = +(E.G3_FAKE_PORT || 8908);
+const E = process.env, FF = E.BR === 'firefox', BASE = E.SAGA_BASE || E.BASE_URL, NROWS = +(E.G3_N || 1000), FPORT = +(E.G3_FAKE_PORT || 8908);
 if (!BASE || !E.SAGA_USER || !E.SAGA_PASS) { console.error('SAGA_BASE, SAGA_USER, SAGA_PASS setzen'); process.exit(2); }
+if (FF && !['platz', 'reste'].includes(E.G3_NUR)) { console.error('BR=firefox nur mit G3_NUR=platz oder G3_NUR=reste'); process.exit(2); }
 const res = []; function ok(n, c, i) { res.push(!!c); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c || i === undefined ? '' : ' -> ' + JSON.stringify(i).slice(0, 700))); }
 const info = []; const INFO = (s) => { info.push(s); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,8 +30,18 @@ function rig(...a) {
   try { return JSON.parse(last); } catch (e) { return last; }
 }
 async function session(br, user, pass, opts) {
-  const ctx = await br.newContext(Object.assign({ viewport: { width: 1440, height: 900 }, locale: 'de-DE' }, opts || {}));
+  const o = Object.assign({ viewport: { width: 1440, height: 900 }, locale: 'de-DE' }, opts || {}); if (FF) delete o.isMobile;
+  const ctx = await br.newContext(o);
   await ctx.addInitScript(() => { window.__live = []; document.addEventListener('hk-live', (e) => { window.__live.push(e.detail && e.detail.type); }); });
+  if (FF) await ctx.addInitScript(() => {                  // Firefox ohne GPU-Treiber hat kein WebGL: Attrappe, damit Layout und Beschriftungen laufen
+    const alt = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (art, o) {
+      const g = alt.call(this, art, o); if (g || !/webgl/.test(art)) return g;
+      window.__glAttrappe = true;
+      const eigen = { getShaderParameter: () => true, getProgramParameter: () => 1, getActiveUniform: () => ({ name: 'u' }), getParameter: () => null, getExtension: () => null };
+      return new Proxy({}, { get: (_z, k) => eigen[k] || (/^[A-Z]/.test(String(k)) ? 1 : () => ({})) });
+    };
+  });
   const p = await ctx.newPage(); p.errs = [];
   p.on('pageerror', (e) => p.errs.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/favicon|401|Failed to load resource/.test(m.text())) p.errs.push('console: ' + m.text()); });
@@ -37,7 +51,7 @@ async function session(br, user, pass, opts) {
   await p.waitForTimeout(800);
   return p;
 }
-async function shot(p, n) { if (E.SHOTS) await p.screenshot({ path: E.SHOTS + '/raum-' + n + '.png' }); }
+async function shot(p, n) { if (E.SHOTS) await p.screenshot({ path: E.SHOTS + '/raum-' + n + (FF ? '-firefox' : '') + '.png' }); }
 const st = (p) => p.evaluate(() => window.HKMem3D && window.HKMem3D.state ? window.HKMem3D.state() : null);
 const node = (p, id) => p.evaluate((id) => window.HKMem3D.node(id), id);
 async function openRaum(p) {
@@ -306,9 +320,75 @@ async function platz(br) {
   }
 }
 
+// --- kleine Reste (4275) ---------------------------------------------------------------------------------------------------
+const P16 = ['Sternwarte', 'Drachenpost', 'Nebelgarten', 'Kristallbahn', 'Mondbäckerei', 'Wolkenwerft', 'Leuchtturm-Archiv', 'Uhrenhof', 'Funkenmühle',
+  'Silberhafen', 'Moosbibliothek', 'Kometenbahnhof', 'Glaswald', 'Windkontor', 'Tintenfabrik', 'Laternenamt'];
+// Seite mit anderen Projekten: nur die Antwort an den Browser wird umgeschrieben, die Testdaten bleiben
+async function mitProjekten(br, opts, projekte) {
+  const p = await session(br, E.SAGA_USER, E.SAGA_PASS, opts);
+  if (projekte) await p.route('**/api/memory/space*', async (r) => {
+    if (r.request().method() !== 'GET') return r.continue();
+    const a = await r.fetch(), d = await a.json(), k = d.felder.indexOf('projekt');
+    d.projekte = projekte; d.nodes.forEach((n, i) => { n[k] = i % projekte.length; });
+    return r.fulfill({ response: a, json: d });
+  });
+  await openRaum(p); await still(p);
+  if (await p.evaluate(() => window.__glAttrappe)) p.attrappe = true;
+  if ((await st(p)).layout !== 'projekt') { await p.evaluate(() => document.querySelector('#m3-lay [data-l=projekt]').click()); await sleep(600); }
+  return p;
+}
+const ruhe = async (p) => { await sleep(250); await until(async () => !(await st(p)).running, 8000); };
+// sichtbaren Stern waehlen: breit = mit dem breitesten Namen, sonst mit dem schmalsten
+const nachBreite = (p, breit) => p.evaluate((breit) => {
+  const H = window.HKMem3D, g = document.createElement('canvas').getContext('2d'); g.font = '12px ' + getComputedStyle(document.getElementById('m3')).fontFamily;
+  const N = H.ids().map(H.node).filter((n) => n.show).map((n) => [g.measureText(n.t).width, n.id]).sort((a, b) => a[0] - b[0]);
+  H.select(N[breit ? N.length - 1 : 0][1]);
+}, breit);
+// Name des gewaehlten Sterns: Abstand zum Stern, sichtbare und volle Breite
+const wahlName = (p) => p.evaluate(() => {
+  const H = window.HKMem3D, n = H.node(H.state().sel), e = [...document.querySelectorAll('#m3-labels .m3-lb')].find((x) => x.className === 'm3-lb' && x.offsetWidth && x.textContent === n.t);
+  if (!e) return null;
+  const r = e.getBoundingClientRect();
+  return { t: n.t, d: Math.round(Math.hypot(Math.max(r.left - n.x, 0, n.x - r.right), Math.max(r.top - n.y, 0, n.y - r.bottom))), breit: Math.round(r.width), voll: e.scrollWidth, punkte: getComputedStyle(e).textOverflow };
+});
+async function resteName(br) {
+  const p = await mitProjekten(br, { viewport: { width: 1031, height: 600 } }, P16);
+  if (p.attrappe) INFO('kein WebGL in diesem Browser: Attrappe, Sterne unsichtbar');
+  await p.click('#m3-col [data-c=proj]');
+  for (const [w, hh] of [[1031, 600], [1031, 800], [1045, 700], [1100, 600], [1280, 720]]) {
+    await p.setViewportSize({ width: w, height: hh });
+    for (const breit of [true, false]) {
+      await nachBreite(p, breit); await ruhe(p);
+      const x = await wahlName(p), a = (await st(p)).W, name = `16 Projekte, Fenster ${w}x${hh} (Ansicht ${a}), ${breit ? 'langer' : 'kurzer'} Name`;
+      INFO(name + ': ' + JSON.stringify(x));
+      ok(name + ': steht am gewaehlten Stern (4275)', x && x.d <= 48, x);
+      ok(name + ': ' + (breit ? 'unter 220 px nur, wenn die Luecke schmaler ist, mit "…"' : 'ungekuerzt') + ' (4275)', x && x.breit >= (breit && a < 800 ? 150 : Math.min(x.voll, 220) - 1) && x.punkte === 'ellipsis', x);
+      if (breit) await shot(p, `reste-name-${w}x${hh}`);
+      const S = [];                                         // drei Blickwinkel (nicht rundum(): der Kern zieht bei manchen Sternen dicht an der Kamera vorbei)
+      await p.evaluate(() => document.getElementById('m3-cv').focus());
+      for (let i = 0; i < 3; i++) {
+        for (let k = 0; k < 10; k++) await p.keyboard.press('ArrowLeft');
+        await until(async () => !(await st(p)).running, 6000);
+        const y = await schrift(p), z = await wahlName(p);
+        if (y.raus.length || y.lap.length || y.zu.length || y.wahl.fremd.length || !z || z.d > 48) S.push([y, z]);
+      }
+      ok(name + ': beim Drehen im Bild, ohne Ueberdeckung, kein fremder Name am Ring (4275)', !S.length, S);
+    }
+  }
+  await p.setViewportSize({ width: 1280, height: 720 }); await nachBreite(p, true); await ruhe(p);
+  const z = await wahlName(p);
+  ok('16 Projekte: nach dem Verbreitern hat der Name wieder die alte Breite (hoechstens 220 px, 4275)', z && z.breit >= Math.min(z.voll, 220) - 1, z);
+  await p.click('#m3-col [data-c=art]');
+  ok('16 Projekte: keine Seitenfehler', !p.errs.length, p.errs);
+  await p.context().close();
+}
+async function reste4275(br) {
+  await resteName(br);
+}
+
 (async () => {
   const fake = spawn('python', ['tests/fakeai.py', String(FPORT)], { stdio: 'ignore' });
-  const br = await PW.chromium.launch();
+  const br = await PW[FF ? 'firefox' : 'chromium'].launch();
   let R = null;
   ablauf: try {
     await sleep(600);
@@ -318,6 +398,7 @@ async function platz(br) {
     await sleep(5600);                                     // Einstellungen (Embeddings) sind im Server 5 s zwischengespeichert
 
     if (E.G3_NUR === 'platz') { await platz(br); break ablauf; }
+    if (E.G3_NUR === 'reste') { await reste4275(br); break ablauf; }
 
     // --- zweites Konto ohne Gedaechtnis -------------------------------------------------------------------------------
     if (E.SAGA_USER2) {
@@ -575,6 +656,7 @@ async function platz(br) {
     ok('Graph: keine Seitenfehler', !g.errs.length, g.errs);
     await g.context().close();
     await platz(br);                                       // zuletzt: stellt Anordnung und Faerbung um
+    await reste4275(br);
   } catch (e) {
     console.error(e);
     ok('Ablauf ohne Ausnahme', false, String(e && e.stack || e));

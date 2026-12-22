@@ -289,7 +289,6 @@
     function naechste(s, w, h) {
       var xs = [s.x - w / 2, s.x + ring + 4, s.x - ring - 4 - w], ys = [s.y - 1.4 * h, s.y + 0.4 * h, s.y - h / 2], best = null, bc = 1e9;
       function weg(l, r, v) { return Math.max(l - v, 0, v - r); }
-      if (s.x < 0 || s.x > W || s.y < 0 || s.y > H || boxes.some(function (c) { return !weg(c[0], c[2], s.x) && !weg(c[1], c[3], s.y); })) return null;
       boxes.forEach(function (c) { xs.push(c[2] + 3, c[0] - w - 3); ys.push(c[3] + 1, c[1] - h - 1); });
       xs.forEach(function (x) {
         x = Math.max(4, Math.min(W - w - 4, x));
@@ -301,6 +300,24 @@
       });
       return best;
     }
+    // Name breiter als der Platz zwischen zwei Bedienfeldern (4275): ueber oder unter dem Stern auf die Luecke kuerzen ("…").
+    // Bleibt fast nichts uebrig (unter 72 px): null. Der volle Name steht im Detailfeld.
+    function luecke(s, w, h) {
+      var best = null;
+      [s.y - 1.4 * h, s.y + 0.4 * h].forEach(function (y) {
+        var l = 4, r = W - 4;
+        boxes.forEach(function (c) {
+          if (y >= c[3] + 1 || c[1] >= y + h + 1) return;
+          if ((c[0] + c[2]) / 2 < s.x) l = Math.max(l, c[2] + 3); else r = Math.min(r, c[0] - 3);
+        });
+        var g = Math.min(w, r - l), x = Math.max(l, Math.min(r - g, s.x - g / 2));
+        if (y < 0 || y + h > H || s.x < l || s.x > r || g < Math.min(w, 72)) return;
+        if (!best || g > best[2] - best[0]) best = [x, y, x + g, y + h];
+      });
+      return best;
+    }
+    function verdeckt(s) { return s.x < 0 || s.x > W || s.y < 0 || s.y > H || boxes.some(function (c) { return !fern(c, s); }); }
+    function fern(b, s) { return Math.hypot(Math.max(b[0] - s.x, 0, s.x - b[2]), Math.max(b[1] - s.y, 0, s.y - b[3])); }
     labels.forEach(function (f) {
       var s = (!f.n || f.n.show) && proj(f.n ? f.n.pos : f.p), b = null, w = f.w, h = f.h, wahl = f.n && f.n === sel;
       if (s) {
@@ -310,10 +327,14 @@
         if (x < W && x + w > 0) {                            // am Rand: hineinschieben statt abschneiden
           x = Math.max(4, Math.min(W - w - 4, x));
           for (var i = 0; i < ys.length && !b; i++) { b = [x, ys[i], x + w, ys[i] + h]; if (b[1] < 0 || b[3] > H || !free(b)) b = null; }
-          if (!b && wahl) b = naechste(s, w, h);
+          if (!b && wahl && !verdeckt(s)) {                  // ganz, solange der Name am Ring bleibt (hoechstens 48 px), sonst gekuerzt
+            b = naechste(s, w, h);
+            if (!b || fern(b, s) > 48) b = luecke(s, w, h) || b;
+          }
         }
       }
       f.e.style.display = b ? '' : 'none';
+      if (wahl) f.e.style.maxWidth = b && b[2] - b[0] < w ? (b[2] - b[0]).toFixed(1) + 'px' : '';
       if (b) { f.e.style.left = b[0].toFixed(1) + 'px'; f.e.style.top = b[1].toFixed(1) + 'px'; boxes.push(b); }
       // am Auswahlring kein fremder Name: sieht sonst aus wie der des gewaehlten Sterns
       if (f.k === 'core' && sp) boxes.push([sp.x - ring, sp.y - ring, sp.x + ring, sp.y + ring]);
@@ -585,7 +606,7 @@
     var fb = rand($('m3-findbox')); findT = fb ? fb[1] : H;  // Suche und Hinweis stehen per transform mittig: Rechteck statt offsetLeft
     fest = [lage(tools, top.offsetLeft, top.offsetTop), lage(top.firstElementChild, top.offsetLeft, top.offsetTop), legB, fb, rand(hint), sideB]
       .concat([].map.call(document.querySelectorAll('.cd-btn, .ai-btn'), rand)).filter(Boolean);              // auch die schwebenden Knoepfe unten rechts
-    labels.forEach(function (f) { f.e.style.display = ''; });
+    labels.forEach(function (f) { f.e.style.display = f.e.style.maxWidth = ''; });
     labels.forEach(function (f) { f.w = f.e.offsetWidth; f.h = f.e.offsetHeight; });
   }
   tools.addEventListener('scroll', mehr, { passive: true });
