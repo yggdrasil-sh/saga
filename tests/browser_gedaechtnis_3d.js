@@ -431,10 +431,45 @@ async function resteKlein(br) {
   ok('Klein: keine Seitenfehler', !p.errs.length, p.errs);
   await p.context().close();
 }
+// ein Wort ohne Leerzeichen als Projekt, Titel, Text und Schlagwort bleibt in Marke und Detailfeld; normale Marken bleiben einzeilig
+async function resteLang(br) {
+  const lang = 'Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenverleihungsurkunde2026';
+  for (const [w, hh, handy] of [[1440, 900], [390, 844, true], [320, 360, true]]) {
+    const p = await mitProjekten(br, { viewport: { width: w, height: hh }, hasTouch: !!handy, isMobile: !!handy }, [lang, 'Sternwarte']);
+    const mess = () => p.evaluate(() => { const s = document.getElementById('m3-side'), q = s.getBoundingClientRect(), rand = q.right - parseFloat(getComputedStyle(s).paddingRight), r = document.createRange();
+      return { zuBreit: s.scrollWidth - s.clientWidth, marken: [...s.querySelectorAll('.m3-chip')].map((c) => { const k = c.getBoundingClientRect(); r.selectNodeContents(c); const t = r.getBoundingClientRect();
+        return { t: c.textContent.slice(0, 12), raus: Math.round(Math.max(k.right - rand, t.right - k.right, t.bottom - k.bottom)), hoch: Math.round(k.height) }; }),
+        dt: Math.max(...[...s.querySelectorAll('dt')].map((e) => { r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().height); })) }; });
+    const waehle = (i) => p.evaluate((i) => { const H = window.HKMem3D, s = H.ids().filter((id) => { if (!H.node(id).show) return false; H.select(id); return document.querySelectorAll('#m3-side > .m3-chip')[1].textContent.length > 40 === (i === 0); }); H.select(s[0]); }, i);
+    await waehle(0); await ruhe(p); await shot(p, `reste-lang-${w}`);
+    const a = await mess(), langeMarke = a.marken.find((m) => m.t === lang.slice(0, 12));
+    ok(`Langer Projektname ${w}x${hh}: bricht in der Marke um, nichts laeuft aus dem Detailfeld (4275)`, langeMarke && langeMarke.hoch > 30 && a.zuBreit <= 0 && a.marken.every((m) => m.raus <= 1), a);
+    await p.evaluate((lang) => { const s = document.getElementById('m3-side'); ['h2', 'p', 'div .m3-chip'].forEach((q) => { const e = s.querySelector(q); if (e) e.textContent = lang; }); }, lang);
+    const b = await mess();
+    ok(`Langes Wort ${w}x${hh}: auch Titel, Text und Schlagwort bleiben im Detailfeld (4275)`, b.zuBreit <= 0 && b.marken.every((m) => m.raus <= 1), b);
+    await waehle(1); await ruhe(p);
+    const c = await mess();
+    ok(`Normale Namen ${w}x${hh}: Marken und Bezeichnungen weiter einzeilig (4275)`, c.marken.length >= 2 && c.marken.every((m) => m.hoch <= 26) && c.dt <= 22, c);
+    // Woerter, die ins Feld passen, brechen nicht (vierzig Sterne; am breiten Feld auch ein 26 Buchstaben langes Titelwort)
+    const bruch = await p.evaluate((breit) => { const H = window.HKMem3D, s = document.getElementById('m3-side'), kaputt = [], r = document.createRange(), g = document.createElement('canvas').getContext('2d');
+      const pruefe = (wo) => { const tw = document.createTreeWalker(s, NodeFilter.SHOW_TEXT); let k; while ((k = tw.nextNode())) { const e = k.parentNode, c = getComputedStyle(e); if (e.closest('.m3-lk, .m3-x')) continue;
+        const platz = e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - (e.closest('.m3-chip') ? 14 : 0); g.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+        for (const m of k.data.matchAll(/[^\s-]+/g)) { if (!e.closest('.m3-meta') && g.measureText(m[0]).width > platz - 1) continue; r.setStart(k, m.index); r.setEnd(k, m.index + m[0].length); if (new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1) kaputt.push([wo, m[0]]); } } };
+      H.ids().filter((id) => H.node(id).show).slice(0, 40).forEach((id) => { H.select(id); pruefe(id); });
+      if (breit) { s.querySelector('h2').textContent = 'Neue Geschwindigkeitsbegrenzung im Turm'; pruefe('Titelwort'); }
+      s.querySelectorAll(':scope > .m3-chip').forEach((e) => e.remove());      // ohne Art und Projekt steht der Titel ganz oben: nicht unter dem Kreuz
+      const h = s.querySelector('h2'); h.textContent = 'Stille Laterne am alten Kai hinter dem Wasserfall'; r.selectNodeContents(h); const x = s.querySelector('.m3-x').getBoundingClientRect();
+      return { kaputt, kreuz: [...r.getClientRects()].some((q) => q.right > x.left && q.top < x.bottom && q.bottom > x.top) }; }, w > 760);
+    ok(`Normale Namen ${w}x${hh}: kein passendes Wort bricht, Titel ohne Marken nicht unter dem Kreuz (4275)`, !bruch.kaputt.length && !bruch.kreuz, bruch);
+    ok(`Langer Projektname ${w}x${hh}: keine Seitenfehler`, !p.errs.length, p.errs);
+    await p.context().close();
+  }
+}
 async function reste4275(br) {
   await resteName(br);
   await resteTasten(br);
   await resteKlein(br);
+  await resteLang(br);
 }
 
 (async () => {

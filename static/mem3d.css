@@ -69,15 +69,16 @@ body.mem3d-page{overflow:hidden}
 .m3-lg:hover{background:rgba(255,255,255,.05)}
 
 /* Seitenleiste (Details); --m3-th = Unterkante der Werkzeuge (mem3d.js messen, 3900: die Leiste kann umbrechen) */
-.m3-side{position:absolute;right:14px;top:calc(var(--m3-th,72px) + 12px);bottom:96px;width:340px;padding:18px;overflow:auto;z-index:4;transition:transform .25s,opacity .25s}
+.m3-side{position:absolute;right:14px;top:calc(var(--m3-th,72px) + 12px);bottom:96px;width:340px;padding:18px;overflow:auto;z-index:4;transition:transform .25s,opacity .25s;
+  overflow-wrap:anywhere}      /* 4275: Woerter breiter als das Feld (Projekt, Titel, Adressen) brechen um, statt herauszulaufen */
 .m3-side.off{transform:translateX(24px);opacity:0;pointer-events:none;visibility:hidden}
 .m3-side .m3-x{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:10px;background:rgba(255,255,255,.05);font-size:18px;color:var(--m3-ink)}
 .m3-side::before{content:"";float:right;width:32px;height:28px}      /* Platz fuer das Schliessen-Kreuz: Marken brechen davor um */
-.m3-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.06);margin:0 4px 4px 0}
+.m3-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:12px;background:rgba(255,255,255,.06);margin:0 4px 4px 0}      /* 12 px: einzeilig rund wie bisher, mehrzeilig bleiben die Ecken am Text */
 .m3-chip .m3-dot{width:8px;height:8px}
-.m3-side h2{font-size:20px;line-height:1.2;margin:10px 40px 8px 0;color:var(--m3-ink)}
+.m3-side h2{font-size:20px;line-height:1.2;margin:10px 0 8px;color:var(--m3-ink)}      /* volle Breite, damit kein Wort bricht, das ins Feld passt; dem Kreuz weicht der Text ueber ::before aus */
 .m3-side p{margin:0 0 14px;color:#c9d4df}
-.m3-meta{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px;margin:0 0 14px}
+.m3-meta{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px;margin:0 0 14px;overflow-wrap:normal}      /* nur Datum und Zahlen: nie mitten im Wert umbrechen */
 .m3-meta dt{color:var(--m3-mut)}
 .m3-meta dd{margin:0}
 .m3-val{height:6px;border-radius:3px;background:linear-gradient(90deg,#ff6f61,#7d8a9c 50%,#7ef0a8);position:relative;margin:6px 0 16px}
