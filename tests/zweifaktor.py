@@ -426,6 +426,10 @@ def flows():
     ok("Admin richtet Authenticator ein -> Codes", s == 200 and len(d.get("recovery") or []) == 10)
     s, loc, _ = wn.req("GET", "/")
     ok("Danach: Dashboard ohne Umweg", s == 200)
+    s, _, _ = wt.req("GET", "/saga?share=" + sk)          # die Sitzung von oben kehrt zum Geteilten zurueck
+    html = wt.req("GET", "/security")[2]
+    ok(f"2605: nach Einrichtung und Rueckkehr zeigt Weiter nicht mehr auf das Geteilte ({s})",
+       s == 200 and 'id="sec-next" href="/"' in html)
     if STRICT:
         ok("2777: danach sofort frei - alte Sitzung und gekoppeltes Geraet", oldsess.api("GET", "/api/notes")[0] == 200
            and Client(S2, f"localhost:{P}").req("POST", "/app/resume", js={"device_token": "hkd_zf-alt-geraet"})[0] == 200)

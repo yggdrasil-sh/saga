@@ -464,6 +464,7 @@ def setup_redirect(request, uid):
     if info and required(info) and not has_mfa(uid):
         return RedirectResponse("/security", status_code=303)
     request.session.pop("mfa_setup", None)
+    request.session.pop("mfa_next", None)     # 2605: Ziel ist erreicht - "Weiter" zeigt spaeter nicht auf Verbrauchtes
     return None
 
 
