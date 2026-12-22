@@ -2255,6 +2255,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **KI im Heimnetz: Sperrfilter ist kein Umzug (2533).** Antwortet ein DNS-Filter (Pi-hole, AdGuard) für den Namen des
   Modell-Endpunkts mit `0.0.0.0` oder `::`, meldet Saga das jetzt so, statt „liegt jetzt im Internet“. Gesendet wird
   weiterhin nichts, aber niemand muss deshalb neu einwilligen.
+- **Spanisch: Hinweis auf das Heimnetz ohne Anrede (2629).** In gesiezten Sätzen stand „en tu red doméstica“.
 - **KI im Chat erwähnt niemanden (4257).** Wiederholte die KI eine Erwähnung aus dem Chat, stand in ihrer Antwort beim
   Genannten eine echte Erwähnung („Erwähnt dich“). Jetzt steht dort nur noch der Name als Text.
 - **Mitteilungen: Browser-Abos ohne Freigabe-Token (2554).** Token zum Freigeben und Rückgängigmachen gehen nur noch an

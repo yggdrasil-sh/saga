@@ -1673,7 +1673,7 @@ es un chat**: no aparece en la lista de chats y no está cifrada de extremo a ex
 
 - **Conocer a Marin (consentimiento):** la primera vez, una tarjeta en **Hoy** (encima de «Seguir») y en **Saga** dice
   quién es Marin, que «tu pregunta y los fragmentos adecuados de tus páginas, tareas y citas se envían a {host}» y que
-  Marin no cambia nada sin tu OK. El aviso del host lo forma Saga a partir de la dirección del modelo: «en tu red
+  Marin no cambia nada sin tu OK. El aviso del host lo forma Saga a partir de la dirección del modelo: «en la red
   doméstica» solo con una dirección privada; proveedores conocidos con nombre y país (p. ej. «api.anthropic.com
   (Anthropic, EE. UU.)»); el admin puede añadir una frase, que se descarta si afirma «local» con una dirección pública.
   Botones: **Sí, con ideas** · **Sí, sin ideas** · **Ahora no** (no se envía nada a la IA). Si el admin cambia de

@@ -6465,7 +6465,7 @@
  "{emoji} von {names}": "{emoji} de {names}",
  "{farbe} (Hintergrund)": "{farbe} (fondo)",
  "{hosts} hat keinen bereiten Knoten und darf die Knoten dieses Servers nicht nutzen (Erlaubt-Liste).": "{hosts} no tiene ningún nodo listo y no puede usar los nodos de este servidor (lista de permitidos).",
- "{host} (im Heimnetz)": "{host} (en tu red doméstica)",
+ "{host} (im Heimnetz)": "{host} (en la red doméstica)",
  "{host} (im Internet)": "{host} (en internet)",
  "{host} ({provider})": "{host} ({provider})",
  "{host} ({provider}, im Internet)": "{host} ({provider}, en internet)",

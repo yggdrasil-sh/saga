@@ -1324,12 +1324,12 @@
    }
   },
   "es": {
-   "notice_home": "Tu grabación va a whisper.lan:8000 (en tu red doméstica) y allí se convierte en texto. Saga no la guarda.",
-   "notice_home_sie": "Su grabación va a whisper.lan:8000 (en tu red doméstica) y allí se convierte en texto. Saga no la guarda.",
+   "notice_home": "Tu grabación va a whisper.lan:8000 (en la red doméstica) y allí se convierte en texto. Saga no la guarda.",
+   "notice_home_sie": "Su grabación va a whisper.lan:8000 (en la red doméstica) y allí se convierte en texto. Saga no la guarda.",
    "notice_internet": "Tu grabación va por internet a api.openai.com (OpenAI, EE. UU.) y allí se convierte en texto. Saga no la guarda.",
    "notice_internet_sie": "Su grabación va por internet a api.openai.com (OpenAI, EE. UU.) y allí se convierte en texto. Saga no la guarda.",
    "notice_internet_plain": "Tu grabación va por internet a stt.example.net y allí se convierte en texto. Saga no la guarda.",
-   "label_home": "whisper.lan:8000 (en tu red doméstica)",
+   "label_home": "whisper.lan:8000 (en la red doméstica)",
    "label_internet": "api.openai.com (OpenAI, EE. UU.)",
    "label_internet_plain": "stt.example.net (en internet)",
    "origin": "Dictado",

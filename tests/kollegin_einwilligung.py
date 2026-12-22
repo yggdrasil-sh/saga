@@ -470,6 +470,9 @@ def run():
     ok("2515 Anrede Sie: es (usted) in bar/question/details",
        ite.get("bar", "").startswith("Lo que usted escribe") and (ite.get("question") or "").startswith("¿Le muestro")
        and "Puede retirarlo" in " ".join(ite.get("details") or []) and "su red doméstica" in " ".join(ite.get("details") or []), ite)
+    ok("2629: es - Netz-Label neutral, kein Du in der Sie-Karte", (se.get("endpoint") or {}).get("net") == "home"
+       and "(en la red doméstica)" in ite.get("bar", "") and not re.search(r"\b(tu|tus|te|ti)\b", re.sub("«[^»]*»", "", " ".join(
+           [ite.get("bar", ""), ite.get("question") or "", *(ite.get("lines") or []), *(ite.get("details") or [])])).lower()), ite)
     _s, sn = req("GET", "/api/ai/status", A, hdr={"Accept-Language": "en"})
     ok("2515 Anrede Sie: en ohne Formunterscheidung (Systemtext)", (sn.get("intro") or {}).get("bar", "").startswith("What you write here"),
        sn.get("intro"))
