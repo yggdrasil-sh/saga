@@ -150,7 +150,7 @@ const klickziel = (q, sel) => q.evaluate(sel => {
         await sleep(1500); const d1 = [await dsec(a), await dsec(b)]; await sleep(3000); const d2 = [await dsec(a), await dsec(b)];
         durs.push({ d1, d2 });
         await a.click('.cl-ctl .cl-red').catch(() => {});
-      } else if (await a.isVisible('.cl-win.cl-done .cl-ctl .cl-pill')) {
+      } else if (!rang && await a.isVisible('.cl-win.cl-done .cl-ctl .cl-pill')) {
         // 3694: gescheiterter Anruf (z. B. Bremse des Servers) - das Fenster mit der Meldung bleibt ueber der ganzen Seite, bis die
         // Person es schliesst; ohne das traf der naechste Klick auf #ct-call-v das Fenster. Als Fehler zaehlt die Runde trotzdem (miss).
         await a.click('.cl-win.cl-done .cl-ctl .cl-pill', { timeout: 4000 }).catch(() => {});   // "Schliessen"
