@@ -1372,6 +1372,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   paar Sekunden ein Byte, lief der Aufruf im Hintergrund weiter und konnte alle vier Plätze belegen.
 - **Gedächtnis: abgelehnte Einbettungen bei 1–2 Zeilen werden gemeldet (3957).** Ein Endpunkt, der alles ablehnt, blieb bei
   kleinen Stapeln unsichtbar und löschte sogar einen schon angezeigten Fehler.
+- **Gedächtnis: Kleinigkeiten im Schattenmodus (2617).** Verknüpfungen zählen in `SAGA_MEMORY_CACHE_MB` und in der
+  Admin-Statistik mit; die Spalte „Datum“ eines Schnappschusses nennt den Tag der Konto-Zeitzone wie der Titel.
 - **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv
   weiter, dauerte das bei einem Archiv aus etwa 15 000 Stücken 0,6 bis 6 Sekunden, je mehr Wörter die Frage hatte. Die
   Stichwortsuche fragt jetzt den Volltext-Index, statt die gespeicherten Suchvektoren aller Treffer zu lesen. Gemessen:

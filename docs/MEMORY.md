@@ -577,7 +577,7 @@ Bindung → 409 `not_bound`; `shadow: true` ohne Datenbank → 409 `not_bound`.
   Endpunkt belegt seinen Platz nicht darüber hinaus. Während des Aufrufs hält
   recall keine Datenbank-Verbindung und keine Transaktion.
 - Zwischenspeicher im Prozess: Vektoren aller Konten zusammen höchstens `SAGA_MEMORY_CACHE_MB` (Standard 256 MB ≈ ein
-  Dutzend Gedächtnisse mit 5 000 Einträgen), verdrängt wird das am längsten unbenutzte Konto (danach einmal Nachladen,
+  Dutzend Gedächtnisse mit 5 000 Einträgen; die Verknüpfungen des Schattenmodus zählen mit), verdrängt wird das am längsten unbenutzte Konto (danach einmal Nachladen,
   ~130 ms bei 5 000); Trigramm-Indizes höchstens 64 Konten. Admin-Statistik: `stats.cache {mb, accounts, max_mb}`.
 - Fehlertexte (404 usw.) auf Deutsch bzw. in der Sprache des Kontos, `code` bleibt englisch (`not_found` …).
 - Persönliches Backup: `memory.*` geht mit; beim Einspielen werden `memory.db`/`memory.core` nur über die neuen IDs der

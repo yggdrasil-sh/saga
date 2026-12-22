@@ -458,6 +458,24 @@ def part_gleich():
        and all(not x["body"] or x["body"] in ("", '{"blocks": []}', '{"blocks":[]}') for x in dump), [x["body"] for x in dump][:3])
 
 
+def part_zone():
+    """2617: "Datum" des Schnappschusses in der Konto-Zeitzone (wie der Titel), nicht in der des Servers."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    hier = datetime.now(memory.TZ).date()
+    zone = next(z for z in (ZoneInfo("Pacific/Kiritimati"), ZoneInfo("Etc/GMT+12")) if datetime.now(z).date() != hier)
+    alt = memory._acct
+    memory._acct = lambda c, uid: ("de", zone)
+    try:
+        st, d = nap(A, {"stimmung": "x", "gedanke": "Zeitzone"})
+    finally:
+        memory._acct = alt
+    title, props = pg("SELECT title, props FROM note WHERE id=?", (d["id"],))[0]
+    tag = str(datetime.now(zone).date())
+    ok("Zeitzone: Titel und Datum nennen denselben Tag (Konto)", st == 201 and tag in title and tag in json.dumps(json.loads(props))
+       and str(hier) not in json.dumps(json.loads(props)), (title, props, tag))
+
+
 def cleanup():
     from saga.userdata import delete_user_data
     for u in (A, B, S.get("cara"), S.get("dora"), *S.get("gl", [])):
@@ -471,7 +489,7 @@ def main():
             auth.create_user(u, "Gn-Pass-12345", u)
         score_.set_user_lang(A, "de")
         score_.set_user_lang(B, "de")
-        parts = [part_gleich] if os.environ.get("NAP_GLEICH_WRITE") else [part_gekuerzt, part_woertlich, part_sprachen, part_verdichten, part_zweites_konto, part_wake, part_gleich]
+        parts = [part_gleich] if os.environ.get("NAP_GLEICH_WRITE") else [part_gekuerzt, part_woertlich, part_sprachen, part_verdichten, part_zweites_konto, part_wake, part_zone, part_gleich]
         for p in parts:
             try:
                 p()

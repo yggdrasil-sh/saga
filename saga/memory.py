@@ -712,10 +712,12 @@ WCACHE_MAX = 64
 
 
 def _vput(uid, v):
+    from saga import memory_shadow
+    links = memory_shadow.cache_bytes()     # 2617: Links zaehlen mit; VOR _vlock (graph_of sperrt in der anderen Reihenfolge)
     with _vlock:
         _vcache[uid] = v
         _vcache.move_to_end(uid)
-        total = sum(x.nbytes() for x in _vcache.values())
+        total = links + sum(x.nbytes() for x in _vcache.values())
         while total > CACHE_MAX and len(_vcache) > 1:
             _old, x = _vcache.popitem(last=False)
             total -= x.nbytes()
@@ -876,6 +878,8 @@ def excluded(c, uid, dbid, cols, mp):
     snap = snap_option(cols, mp)
     art, sens = (cols.get("art") or {}).get("id"), (cols.get("sensibel") or {}).get("id")
     if not snap and not sens:
+        with _xlock:
+            _xcache.pop(uid, None)          # 2617: sonst liefert rows_count() einen alten Stand
         return frozenset(), frozenset()
     st = _rows_stamp(c, uid, dbid) + (art, snap, sens)
     with _xlock:
@@ -2883,7 +2887,7 @@ def nap(uid, a, tok=None):
         else:
             ignored.append(k)
     if cols.get("datum"):
-        props[cols["datum"]["id"]] = datetime.now(TZ).date().isoformat()
+        props[cols["datum"]["id"]] = datetime.now(zone).date().isoformat()     # 2617: Zone wie der Titel
     if cols.get("abrufe"):
         props[cols["abrufe"]["id"]] = 0
     sw = cols.get("schlagworte")               # 2627: Schlagwort "Nickerchen" nur, wenn es die Option schon gibt (nie anlegen)
@@ -4246,6 +4250,8 @@ def admin_stats():
                               "AND is_template=0", (uid, dbid)).fetchone()[0]
     emb = models.get(model, 0) if model else 0
     cb, cn = cache_total()
+    from saga import memory_shadow
+    cb += memory_shadow.cache_bytes()
     return {"accounts": n_acc, "rows": rows, "embedded": emb, "stale": max(0, rows - emb) if model else 0,
             "running": bool(_running), "models": models,
             "cache": {"mb": round(cb / 1048576, 1), "accounts": cn, "max_mb": CACHE_MAX // 1048576}}

@@ -886,6 +886,31 @@ def _alive():
         return False
 
 
+def part_cache():
+    """2617: Links zaehlen in SAGA_MEMORY_CACHE_MB auch beim Ablegen von Vektoren mit; rows_count ohne alten Stand."""
+    import numpy as np
+    from collections import OrderedDict
+    msh.forget()
+    g = msh.Graph([(i, i + 1, 0.5, 0.0, 0.0, False, "aehnlich", 0) for i in range(1, 2000)], (0, 0, 0))
+    v = lambda: memory._Vecs("m", np.zeros(10, np.int64), np.zeros((10, 100), np.float32), (0, 0))  # noqa: E731
+    alt_max, alt_cache = memory.CACHE_MAX, memory._vcache
+    try:
+        memory._vcache = OrderedDict()
+        msh._lcache["cache-probe"] = g
+        memory.CACHE_MAX = 3 * v().nbytes() + g.nbytes() // 2
+        vor = memory.admin_stats()["cache"]["mb"]
+        memory._vput("v1", v())
+        memory._vput("v2", v())
+        ok("Links zaehlen mit: aelteres Vektor-Konto weicht, das neue bleibt", list(memory._vcache) == ["v2"], list(memory._vcache))
+        ok("Admin-Zahl enthaelt die Links", vor >= round(g.nbytes() / 1048576, 1) > 0, (vor, g.nbytes()))
+    finally:
+        memory.CACHE_MAX, memory._vcache = alt_max, alt_cache
+        msh.forget()
+    memory._xcache["cache-probe"] = ((1, 99, 0.0, None, None, None), frozenset(), frozenset())
+    memory.excluded(None, "cache-probe", 1, {}, dict(memory.DEFAULT_MAP))
+    ok("ohne Option und Spalte kein alter rows_count-Stand", memory.rows_count("cache-probe") is None, memory.rows_count("cache-probe"))
+
+
 def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     emb0 = auth.settings(fresh=True).get("ai_embed")
@@ -899,7 +924,7 @@ def main():
             set_user_lang(u, "de")
         set_embed(wait=True)
         for p in (part_vectors, part_setup_off, part_on, part_same, part_used, part_sens_lazy_err, part_cleanup_forget,
-                  part_backup_delete, part_report, part_rest_log, part_delete, part_perf):
+                  part_backup_delete, part_report, part_rest_log, part_delete, part_perf, part_cache):
             try:
                 p()
             except Exception as ex:  # noqa: BLE001
