@@ -2,15 +2,18 @@
 // Blase + Fehler im Verlauf, Text wieder im Eingabefeld (erneut senden), nach dem Neuladen "Ohne Antwort" an der Frage.
 // Nach einer Teilantwort bleibt das Feld leer und die Frage unmarkiert.
 // 4289: in einem anderen Reiter geleert - die offene Auftragskarte bleibt.
+// 4291: neue Anrede/neuer Name der KI (ai.persona.changed) ohne Neuladen in Karte (Heute, Saga), Leiste, Kopf und Feld;
+// KI im Admin-Bereich aus und wieder an, waehrend der Ort offen ist.
 // Richtet sich selbst ein: tests/kollegin_einwilligung.py --browser-setup/--browser-teardown, Fake-Modell tests/fakeai.py
 // ("fake-500" = Fehler ohne Antwort, "fake-hang" mit Zeitlimit 5 s = Fehler nach Teilantwort).
-// Env: SAGA_BASE, BASE_URL (Saga-Domain), HK_FAKEAI_PORT (Standard 8955), PY (python).
+// Env: SAGA_BASE, HK_TEST_ADMIN (Admin-Bereich), BASE_URL (Saga-Domain), HK_FAKEAI_PORT (Standard 8955), PY (python).
 const PWL = require(process.env.PLAYWRIGHT || 'playwright');
 const FF = process.env.BR === 'firefox', chromium = FF ? PWL.firefox : PWL.chromium;
 const { execFileSync, spawn } = require('child_process');
 const path = require('path');
 const E = Object.assign({}, process.env, { HK_FAKEAI_PORT: process.env.HK_FAKEAI_PORT || '8955' });
 const BASE = E.SAGA_BASE || 'http://127.0.0.1:8950';
+const ADM = E.HK_TEST_ADMIN || 'http://127.0.0.1:8951';
 const PORT = E.HK_FAKEAI_PORT; const PY = E.PY || 'python';
 const HERE = __dirname;
 const R = []; const ok = (n, c, x) => { R.push([n, !!c]); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' ' + JSON.stringify(x === undefined ? '' : x).slice(0, 700))); };
@@ -20,6 +23,10 @@ const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 
 const py = (...a) => JSON.parse(execFileSync(PY, [path.join(HERE, 'kollegin_einwilligung.py'), ...a], { env: E, encoding: 'utf8' }).trim().split('\n').pop());
 const setai = (kw) => execFileSync(PY, ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); import kollegin_einwilligung as k; k.setai(wait=True, ' + kw + ')', HERE],
   { env: E, encoding: 'utf8' });
+// Wegwerf-Admin (tests/kollegin_wartet_web_rig.py admin) -> Cookie; das Live-Ereignis ai.persona.changed geht nur im Server-Prozess
+const adminCookie = () => execFileSync(PY, [path.join(HERE, 'kollegin_wartet_web_rig.py'), 'admin'], { env: Object.assign({}, E, { KW_USER: 'kw-b', KW_PASS: 'Kw-Pass-12345-test' }), encoding: 'utf8' }).trim().split('\n').pop();
+const ohneEinwilligung = () => execFileSync(PY, ['-c', `import sys; sys.path.insert(0, sys.argv[1]); import kollegin_einwilligung as k
+with k.connect() as c, c: c.execute("DELETE FROM ai_consent WHERE uid=?", (k.BA,))`, HERE], { env: E, encoding: 'utf8' });
 const api = (p, m, u, b) => p.evaluate(([m, u, b]) => fetch(u, { method: m, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Saga': '1' },
   body: b ? JSON.stringify(b) : undefined }).then(r => r.text().then(t => { let d = null; try { d = JSON.parse(t); } catch (e) { d = t; } return { s: r.status, d }; })), [m, u, b]);
 const STATE = () => {                                  // nur was wirklich zu sehen ist (nicht bloss im DOM steht)
@@ -171,6 +178,96 @@ const STATE = () => {                                  // nur was wirklich zu se
     s = await p.evaluate(STATE);
     ok('4289: anderswo geleert, nächste Frage bekommt dieselbe Nummer - die Auftragskarte bleibt', plan && s.folge === 'F:Erinnere mich Freitag an den Pavillon | A | F:Wer bringt Salat? | A'
       && await p.evaluate(() => !!document.querySelector('#sg-feed .sg-job .kj-plan .kj-go')), [plan, s]);
+    // --- 4291: neue Anrede ohne Neuladen -------------------------------------------------------------------------------------
+    const ac = await br.newContext({ locale: 'de-DE' }), ap = await ac.newPage();
+    await ac.addCookies([{ name: 'hk_admin', value: adminCookie(), domain: new URL(ADM).hostname, path: '/' }]);
+    const persona = async (name, sal) => { await ap.goto(ADM + '/settings/ai'); await ap.fill('#persona [name=name]', name); await ap.selectOption('#persona [name=salutation]', sal);
+      await Promise.all([ap.waitForNavigation(), ap.click('#persona [name=action][value=save]')]); };
+    const liveDa = () => until(() => p.evaluate(() => !!window.HKLive && HKLive.state().sse), 10000);
+    const kopf = (name) => until(() => p.evaluate((n) => document.getElementById('sg-title').textContent === n, name + ' · KI'), 5000);
+    const karte = (sel) => p.evaluate((sel) => { const k = document.querySelector(sel + ' .sg-intro'), a = document.activeElement;
+      return k && { t: k.textContent, name: k.querySelector('.sg-who-n').textContent, info: !k.querySelector('.sg-info-box').hidden,
+        fokus: k.contains(a) ? a.textContent : '', n: document.querySelectorAll('.sg-intro').length }; }, sel);
+    setai("model='fake-plan'");
+    ohneEinwilligung();
+    for (const [ort, sel, name, sal, satz] of [['/dashboard', '#hz-saga-intro', 'Mira', 'sie', /was Sie sehen dürfen/], ['/saga', '#sg-intro', 'Marin', 'du', /was du sehen darfst/]]) {
+      await p.goto(BASE + ort); await until(() => karte(sel), 8000); await liveDa();
+      const vor = await karte(sel);
+      await p.click(sel + ' .sg-info-b'); await p.focus(sel + ' .sg-later');
+      await persona(name, sal);
+      const da = await until(async () => { const k = await karte(sel); return k && k.name === name + ' · KI' && k; }, 5000), k = da || await karte(sel);
+      ok(`4291: ${ort} - Kennenlernen-Karte übernimmt Name und Anrede, ⓘ und Fokus bleiben`, vor && !satz.test(vor.t) && da && satz.test(k.t) && k.info && k.fokus === 'Jetzt nicht' && k.n === 1, [vor, k]);
+      if (ort === '/saga') ok('4291: … Leiste und Kopf auch', await kopf(name) && /Was du hier schreibst/.test(await p.textContent('#sg-bar .sg-bar-tx')), await p.textContent('#sg-bar'));
+    }
+    await p.click('#sg-intro .sg-intro-bar .btn-primary'); await bereit(); await leeren();
+    for (const q of ['Eins?', 'Zwei?', 'Drei?']) await extern(q);
+    await p.setViewportSize({ width: 1280, height: 420 }); await open(); await auftrag(); await liveDa();
+    await p.click('#sg-feed .kj-edit'); await p.fill('#sg-feed .kj-editbox input', 'Lampions');
+    await p.fill('#sg-ta', 'Angefangener Satz');
+    const LAGE = () => { const t = document.getElementById('sg-ta'), e = document.querySelector('#sg-feed .kj-editbox input');
+      return { val: t.value, wahl: [t.selectionStart, t.selectionEnd].join(), fokus: document.activeElement.id, y: Math.round(scrollY), edit: e && e === window.__edit && e.value,
+        folge: document.querySelectorAll('#sg-feed > *').length }; };
+    await p.evaluate(() => { const t = document.getElementById('sg-ta'); window.__edit = document.querySelector('#sg-feed .kj-editbox input');
+      t.focus(); t.setSelectionRange(3, 8); scrollTo(0, 90); });
+    await sleep(300); const l1 = await p.evaluate(LAGE);
+    await persona('Mira', 'sie');
+    const kb = await kopf('Mira'); await sleep(300);
+    const l2 = await p.evaluate(LAGE), feld = await p.evaluate(() => [document.querySelector('#sg-bar .sg-bar-tx').textContent, document.getElementById('sg-ta').placeholder]);
+    ok('4291: im Gespräch - Kopf, Leiste und Feld übernehmen Name und Anrede', kb && /Was Sie hier schreiben/.test(feld[0]) && /Mira/.test(feld[1]), [kb, feld]);
+    ok('4291: … Eingabe, Auswahl, Fokus, Rollposition und die offene Auftragskarte („Ändern“) bleiben', l1.val === 'Angefangener Satz' && l1.wahl === '3,8' && l1.fokus === 'sg-ta'
+      && l1.y > 0 && l1.edit === 'Lampions' && JSON.stringify(l1) === JSON.stringify(l2), [l1, l2]);
+    {                                                  // laufende Antwort
+      const [tor, auf] = zu();
+      const post = async (rt) => { if (rt.request().method() !== 'POST') return rt.fallback(); const a = await rt.fetch(); await tor; return rt.fulfill({ response: a }); };
+      await p.route('**/api/ai/thread', post); await p.click('#sg-mode'); await frag('Läuft das?');
+      await p.evaluate(() => { document.querySelector('#sg-feed .sg-live').id = 'lauf-karte'; });
+      await persona('Marin', 'du');
+      const da = await kopf('Marin'), mitte = await p.evaluate(() => !!document.querySelector('#sg-feed #lauf-karte') && !document.getElementById('sg-stop').hidden);
+      auf(); await fertig(); await p.unroute('**/api/ai/thread', post); s = await p.evaluate(STATE);
+      ok('4291: … eine laufende Antwort läuft weiter und kommt an', da && mitte && /F:Läuft das\? \| A$/.test(s.folge) && !s.errs, [da, mitte, s]);
+    }
+    await p.fill('#sg-ta', 'Noch nicht gesendet');       // Einwilligung in einem anderen Reiter widerrufen
+    await api(p, 'DELETE', '/api/ai/consent'); await persona('Mira', 'sie');
+    const ka = await until(() => karte('#sg-intro'), 5000), zu2 = await p.evaluate(() => document.getElementById('sg-ask').hidden);
+    await api(p, 'POST', '/api/ai/consent', { answer: 'no_ideas', version: st.d.intro.version, host: st.d.intro.host }); await persona('Marin', 'du');
+    const wieder = await until(() => p.evaluate(() => !document.getElementById('sg-ask').hidden && !document.querySelector('.sg-intro')), 5000);
+    ok('4291: anderswo widerrufen bzw. wieder eingewilligt - Karte bzw. Gespräch erscheint, der angefangene Text bleibt',
+      ka && zu2 && wieder && await p.inputValue('#sg-ta') === 'Noch nicht gesendet', [ka, zu2, wieder]);
+    await p.setViewportSize({ width: 1280, height: 900 });
+    // KI im Admin-Bereich aus und wieder an, waehrend der Ort offen ist
+    const ki = async (an) => { await ap.goto(ADM + '/settings/ai'); const f = ap.locator('form.adm-form').first(); await f.locator('[name=enabled]').setChecked(an, { force: true });
+      await Promise.all([ap.waitForNavigation(), f.locator('[name=action][value=save]').click()]); };
+    const SICHT = () => { const da = (x) => !!x && x.getClientRects().length > 0;
+      return ['sg-feed', 'sg-keep', 'sg-tabs', 'sg-ask', 'sg-jobs'].filter((i) => da(document.getElementById(i))).join()
+        + (da(document.querySelector('#sg-intro .sg-err')) ? '+Hinweis' : '') + (da(document.querySelector('#sg-intro .sg-intro')) ? '+Karte' : ''); };
+    const sicht = async (soll) => { await until(async () => await p.evaluate(SICHT) === soll, 5000); return p.evaluate(SICHT); };
+    const folge = async (soll) => { await until(async () => (await p.evaluate(STATE)).folge === soll, 5000); return (await p.evaluate(STATE)).folge; };
+    const erster = async () => {                       // Ort oeffnen, der erste Verlauf bleibt haengen -> loslassen()
+      const [tor, auf] = zu(); let da, n = 0; const gelesen = new Promise((r) => { da = r; });
+      const h = async (rt) => { if (rt.request().method() !== 'GET' || n++) return rt.fallback(); const a = await rt.fetch(); da(); await tor; return rt.fulfill({ response: a }); };
+      await p.route('**/api/ai/thread', h); await p.goto(BASE + '/saga'); await bereit(); await gelesen; await liveDa();
+      return async () => { auf(); await sleep(500); await p.unroute('**/api/ai/thread', h); };
+    };
+    const ALLES = 'sg-feed,sg-keep,sg-tabs,sg-ask', AUS = '+Hinweis', ZUEGE = 'F:Ohne? | F:Mit? | A';
+    setai("model='fake-500'"); await leeren(); await extern('Ohne?'); setai("model='fake-nichts', timeout=10"); await extern('Mit?');
+    for (const k of ['talk', 'jobs']) {
+      await open(); await liveDa(); await p.fill('#sg-ta', 'Entwurf'); if (k === 'jobs') { await p.click('#sg-tab-jobs'); await sicht('sg-tabs,sg-jobs'); }
+      await ki(false); const aus = await sicht(AUS); await ki(true);
+      const an = await sicht(ALLES), f = await folge(ZUEGE), v = await p.inputValue('#sg-ta');
+      ok(`4291: KI abgeschaltet (Reiter ${k}) - nur der Hinweis ist zu sehen, nach dem Einschalten ist alles wieder da`, aus === AUS && an === ALLES && f === ZUEGE && v === 'Entwurf', [aus, an, f, v]);
+    }
+    {
+      let los1 = await erster(); await ki(false); const a1 = await sicht(AUS); await los1(); const a2 = await p.evaluate(SICHT);
+      await ki(true); const a3 = await sicht(ALLES), a4 = await folge(ZUEGE);
+      ok('4291: … ein ausstehender Verlauf blendet ihn nicht wieder ein', a1 === AUS && a2 === AUS && a3 === ALLES && a4 === ZUEGE, [a1, a2, a3, a4]);
+      los1 = await erster(); await ki(false); await sicht(AUS); await ki(true); const b1 = await folge(ZUEGE); await los1(); const b2 = (await p.evaluate(STATE)).folge;
+      ok('4291: … ein überholter Verlauf kommt nach dem Einschalten nicht doppelt', b1 === ZUEGE && b2 === ZUEGE, [b1, b2]);
+      los1 = await erster(); await api(p, 'DELETE', '/api/ai/consent'); await persona('Mira', 'sie'); await until(() => karte('#sg-intro'), 5000); const c1 = await p.evaluate(SICHT);
+      await los1(); const c2 = await p.evaluate(SICHT);
+      ok('4291: … auch hinter der Kennenlernen-Karte nicht', [c1, c2].every((x) => /\+Karte$/.test(x) && !/sg-feed|sg-keep|sg-ask/.test(x)), [c1, c2]);
+      await api(p, 'POST', '/api/ai/consent', { answer: 'no_ideas', version: st.d.intro.version, host: st.d.intro.host }); await persona('Marin', 'du');
+      ok('4291: … nach der Einwilligung steht der Verlauf wieder da', await sicht(ALLES) === ALLES && await folge(ZUEGE) === ZUEGE, await p.evaluate(SICHT));
+    }
     await open();
     // Codex: waehrend der Wartezeit geleert - die geloeschte Frage kommt nicht ins Eingabefeld zurueck
     let los; const warte = new Promise(r => { los = r; });

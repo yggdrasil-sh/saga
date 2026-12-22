@@ -35,8 +35,12 @@
   function hostLabel() { return (S.st && S.st.endpoint && S.st.endpoint.label) || (S.st && S.st.host) || '–'; }
   function consentOk() { return !!(S.st && S.st.consent && S.st.consent.state === 'granted'); }
 
+  var loadSeq = 0, loadSeen = 0;
   S.load = function () {
+    var nr = ++loadSeq;
     return api('GET', '/api/ai/status').then(function (d) {
+      if (nr < loadSeen) return S.st;                  // 4291: eine spaeter gestellte Anfrage ist schon beantwortet
+      loadSeen = nr;
       S.st = d && d.enabled ? d : null;
       emit('saga:status', { status: S.st });
       return S.st;
@@ -132,24 +136,60 @@
 
   // --- Heute: Karte einmal ueber "Weitermachen" (R1) ----------------------------------------------------------------
   function today() {
+    S.load().then(todayCard).catch(function () { /* KI nicht erreichbar: keine Karte */ });
+  }
+  function todayCard(st) {
     var slot = $('hz-saga-intro');
-    S.load().then(function (st) {
-      if (!st || !st.consent || ['none', 'stale'].indexOf(st.consent.state) < 0 || !st.intro) return;
-      slot.textContent = '';
-      slot.appendChild(S.introCard({
-        later: function () { slot.hidden = true; slot.textContent = ''; },
-        done: function () {
-          slot.textContent = '';
-          var ok = el('div', 'sg-card sg-intro-done'); ok.setAttribute('role', 'status');
-          ok.appendChild(head(24));
-          var p = el('p', null, T('Schön, dass wir uns kennen. Du findest mich in der Seitenleiste unter „Saga“.'));
-          ok.appendChild(p);
-          var a = el('a', 'btn', T('Zu Saga')); a.href = '/saga'; ok.appendChild(a);
-          slot.appendChild(ok);
-        },
-        reload: today }));
-      slot.hidden = false;
-    }).catch(function () { /* KI nicht erreichbar: keine Karte */ });
+    if (!st || !st.consent || ['none', 'stale'].indexOf(st.consent.state) < 0 || !st.intro) return;
+    slot.textContent = '';
+    slot.appendChild(S.introCard({
+      later: function () { slot.hidden = true; slot.textContent = ''; },
+      done: function () {
+        slot.textContent = '';
+        var ok = el('div', 'sg-card sg-intro-done'); ok.setAttribute('role', 'status');
+        ok.appendChild(head(24));
+        var p = el('p', null, T('Schön, dass wir uns kennen. Du findest mich in der Seitenleiste unter „Saga“.'));
+        ok.appendChild(p);
+        var a = el('a', 'btn', T('Zu Saga')); a.href = '/saga'; ok.appendChild(a);
+        slot.appendChild(ok);
+      },
+      reload: today }));
+    slot.hidden = false;
+  }
+
+  // --- 4291: Name, Bild oder Anrede der KI geaendert (ai.persona.changed) - Karte, Leiste, Kopf und Feld neu, ohne Neuladen.
+  // Verlauf, Auftragskarten und Eingabe bleiben unangetastet. ----------------------------------------------------------
+  function redraw(box, draw) {                       // neu zeichnen; aufgeklapptes ⓘ und Fokus bleiben
+    function key(x) { return x.getAttribute('aria-label') || x.textContent; }
+    var a = document.activeElement, k = box.contains(a) ? key(a) : null, open = !!box.querySelector('.sg-info-b[aria-expanded="true"]');
+    draw();
+    var i = open && box.querySelector('.sg-info-b[aria-expanded="false"]'); if (i) i.click();
+    if (k === null || a.isConnected) return;
+    var b = [].filter.call(box.querySelectorAll('button'), function (x) { return key(x) === k; })[0];
+    if (b) b.focus({ preventScroll: true });
+  }
+  function personaChanged(st) {
+    var slot = onPage ? $('sg-intro') : $('hz-saga-intro'), card = slot.querySelector('.sg-intro');
+    var sent = card && card.querySelector('.sg-intro-bar button:disabled');   // Antwort auf die Karte unterwegs: danach kommt der neue Stand
+    if (!onPage) {                                   // anderswo beantwortet: Karte weg
+      if (card && !sent) redraw(slot, function () { slot.hidden = true; slot.textContent = ''; todayCard(st); });
+      return;
+    }
+    if (!G.shown || sent) return;                    // vor dem ersten page() bzw. gleich danach
+    var was = !$('sg-ask').hidden ? 'talk' : card ? 'card' : 'off', now = !st ? 'off' : consentOk() ? 'talk' : 'card';
+    if (was !== now && !G.run) { dictAway(); page(); return; }   // KI aus/an, Einwilligung anderswo geaendert (Eingabe bleibt im Feld)
+    if (!st) return;
+    pageHead();
+    if (card) redraw(slot, pageIntro);
+    else redraw($('sg-ask'), function () {
+      $('sg-mode').hidden = $('sg-tabs').hidden = !jobsOn(); if (!jobsOn()) tab('talk', false);   // Rechte koennen sich mitgeaendert haben
+      setMode(G.mode);
+    });
+  }
+  function personaLive() {
+    document.addEventListener('hk-live', function (e) {
+      if (e.detail && e.detail.type === 'ai.persona.changed') S.load().then(personaChanged).catch(function () { /* naechstes Laden */ });
+    });
   }
 
   // --- Gespraech (Ort "Saga") ---------------------------------------------------------------------------------------
@@ -296,7 +336,7 @@
     feed.appendChild(node); return node;
   };
 
-  var G = { run: null, kopien: [], turns: [], mode: 'ask', tab: 'talk', jobs: null, note: null, share: null };
+  var G = { run: null, kopien: [], verlauf: 0, turns: [], mode: 'ask', tab: 'talk', jobs: null, note: null, share: null };
   function shareLabel(host, title) {                 // "Geteilt: schule.example" (Titel nur, wenn es keinen Host gibt)
     return host ? T('Geteilt: {what}', { what: host }) : title ? T('Geteilt: {what}', { what: '„' + title + '“' }) : T('Geteilt');
   }
@@ -668,7 +708,7 @@
     });
   }
   function empty() {
-    var feed = $('sg-feed'); feed.textContent = ''; feed.hidden = false;
+    var feed = $('sg-feed'); feed.textContent = ''; feed.hidden = $('sg-ask').hidden;
     var w = el('div', 'sg-empty'); w.id = 'sg-empty';
     w.appendChild(av(56));
     w.appendChild(el('p', 'sg-empty-t', T('Sag mir, was du brauchst – zum Beispiel:')));
@@ -690,7 +730,7 @@
   function renderFeed() {
     var feed = $('sg-feed');
     if (!G.turns.length) { empty(); return; }
-    feed.textContent = ''; feed.hidden = false;
+    feed.textContent = ''; feed.hidden = $('sg-ask').hidden;   // 4291: ohne KI bzw. hinter der Karte bleibt er verborgen
     G.turns.forEach(function (tn) { feed.appendChild(turnNode(tn)); });
   }
   function meText(x) { var t = x && x.classList.contains('sg-me') && x.querySelector('.sg-me-t'); return t ? t.textContent : null; }
@@ -736,7 +776,7 @@
     });
   }
   function keepLine(d) {
-    var k = $('sg-keep');
+    var k = $('sg-keep'); if ($('sg-ask').hidden) return;
     k.textContent = '';
     k.appendChild(document.createTextNode(d.history ? T('Verlauf an – das Gespräch bleibt gespeichert.')
       : T('Verlauf aus – das Gespräch verschwindet nach 24 Stunden.') + ' '));
@@ -818,7 +858,7 @@
     if (!jobsOn()) return;
     api('GET', '/api/ai/jobs').then(function (d) {
       var n = 0; Object.keys(d.counts || {}).forEach(function (k) { n += d.counts[k] || 0; });
-      if (!n || consentOk()) return;
+      if (!n || consentOk() || !jobsOn()) return;
       var c = (S.st && S.st.consent) || {}, name = P().name;
       jobsNote(c.state === 'withdrawn' ? T('Deine Aufträge sind angehalten, weil du die Einwilligung widerrufen hast. Ansehen, abbrechen und rückgängig machen geht weiter – neue Aufträge erst, wenn du {name} wieder kennenlernst.', { name: name })
         : c.state === 'stale' ? T('Der Admin hat die KI umgestellt – deine Aufträge warten, bis du {name} noch einmal kennenlernst.', { name: name })
@@ -827,26 +867,35 @@
       if (/[?&]tab=jobs\b/.test(location.search)) { tab('jobs', false); jobFromUrl(); }
     }).catch(function () { /* keine Liste: nur die Karte */ });
   }
-  function page() {
-    var st = S.st;
+  function pageHead() {
     var avBox = $('sg-av'); avBox.textContent = ''; avBox.appendChild(av(36));
     $('sg-title').textContent = kiName();
-    bar();
+    redraw($('sg-bar'), bar);
+  }
+  function pageIntro() {
+    var slot = $('sg-intro');
+    slot.textContent = '';
+    slot.appendChild(S.introCard({ done: function () {        // Bugs-DB 2503: danach steht der Fokus im Eingabefeld
+        S.load().then(function () { page(); var ta = $('sg-ta'); if (!$('sg-ask').hidden) try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); } });
+      }, reload: function () { page(); },
+      later: function () { location.href = '/dashboard'; } }));
+    slot.hidden = false;
+  }
+  function page() {
+    var st = S.st;
+    G.shown = true;
+    pageHead();
     var slot = $('sg-intro'), form = $('sg-ask');
     if (!st) {                                         // 2275: zum Teilen auch ohne KI hier (nur Seite / Aufgabe)
       slot.hidden = false; slot.textContent = ''; form.hidden = true; $('sg-title').textContent = T('Saga');
+      $('sg-feed').hidden = $('sg-keep').hidden = $('sg-tabs').hidden = true; tab('talk', false);   // 4291: im offenen Ort abgeschaltet
       slot.appendChild(el('p', SHARE_Q ? 'hk-hint' : 'sg-err', T('Der KI-Assistent ist für dich nicht eingeschaltet.')));
       return;
     }
     $('sg-mode').hidden = !jobsOn(); setMode(G.mode);
     if (!consentOk()) {                                // vor der Einwilligung: nur die Karte, keine Eingabe (nichts ans Modell)
       form.hidden = true; $('sg-feed').hidden = true; $('sg-keep').hidden = true; $('sg-tabs').hidden = true; tab('talk', false);
-      slot.textContent = '';
-      slot.appendChild(S.introCard({ done: function () {        // Bugs-DB 2503: danach steht der Fokus im Eingabefeld
-          S.load().then(function () { page(); var ta = $('sg-ta'); if (!$('sg-ask').hidden) try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); } });
-        }, reload: function () { page(); },
-        later: function () { location.href = '/dashboard'; } }));
-      slot.hidden = false;
+      pageIntro();
       pausedJobs();
       return;
     }
@@ -857,14 +906,15 @@
     tab(jobsOn() && /[?&]tab=jobs\b/.test(location.search) ? 'jobs' : G.tab, false);
     jobFromUrl();
     noteFromUrl();
-    var feed = $('sg-feed'), alt = [].slice.call(feed.childNodes), leer = G.leer;
+    var feed = $('sg-feed'), alt = [].slice.call(feed.childNodes), leer = G.leer, nr = ++G.verlauf;
     api('GET', '/api/ai/thread').then(function (d) {
+      if (nr !== G.verlauf) return;                     // 4291: inzwischen aus und wieder an - der neuere Abruf zeichnet
       // 4255: wer schon fragt, bevor der Verlauf da ist, behaelt seine Karten - der Verlauf kommt darum herum
       var own = [].filter.call(feed.childNodes, function (x) { return alt.indexOf(x) < 0 && x.id !== 'sg-empty'; });
       G.turns = leer === G.leer ? d.turns || [] : [];
       if (own.length) mergeFeed(own, G.turns); else renderFeed();
       keepLine(d);
-    }).catch(function (e) { HK.toast(e.message); });
+    }).catch(function (e) { if (nr === G.verlauf && !form.hidden) HK.toast(e.message); });
   }
   // --- Diktat (2.6, Bugs-DB 2274 K-F, APP-API-KI 15, Vektoren tests/vectors/stt_contract.json) -----------------------
   // Mikro-Knopf "Diktieren" am Feld (Frage und "Als Auftrag", nicht im Teilen-Modus). Entscheidung wie decide: Geraet (nur
@@ -1338,6 +1388,6 @@
     loadSettings(sec);
   };
 
-  if (onPage) pageInit();
-  else if (onToday && sideOn) setTimeout(today, 300);
+  if (onPage) { pageInit(); personaLive(); }
+  else if (onToday && sideOn) { setTimeout(today, 300); personaLive(); }
 })();

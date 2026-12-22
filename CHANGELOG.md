@@ -1390,6 +1390,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   nicht mehr als „Erledigt“ da.
 - **Ort „Saga“: nach „Gespräch leeren“ in einem anderen Reiter stimmt die Anzeige (4289).** Ein Auftrag, der auf dein OK
   wartet, verschwindet nicht mehr mit der nächsten Frage.
+- **Ort „Saga“ und Kennenlernen-Karte übernehmen eine neue Anrede sofort (4291).** Ändert der Admin Name, Bild oder Anrede der
+  KI, ziehen Karte (auch auf „Heute“), Leiste, Kopf und Eingabefeld ohne Neuladen nach. Angefangener Text, eine laufende
+  Antwort und offene Aufträge bleiben, wie sie sind. Schaltet der Admin die KI ab, zeigt der offene Ort nur noch den Hinweis
+  dazu und nach dem Einschalten wieder das Gespräch.
 - **Kennenlernen-Karte: Text passt zu jeder Persona-Form (2529).** „Was genau rausgeht“ sagt jetzt „liest die KI nicht“
   statt „liest sie nicht“ (de, ru) – auch wenn die Persona auf „er“ oder „neutral“ steht.
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder
