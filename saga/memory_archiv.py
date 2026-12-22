@@ -916,8 +916,7 @@ A_W = {"rel": 0.75, "kw": 0.25, "kw_allein": 0.7, "fresh_basis": 0.6, "half_life
 # UND score >= score_min. auto: gesucht wird nur, wenn recall nichts Starkes hat (kein echter Treffer, bester score < ab,
 # oder ein seltenes Stichwort der Frage steht in keinem echten Treffer).
 K_BIN = 400                      # Kandidaten aus der Bit-Vorauswahl
-K_KW = 100                       # Kandidaten aus dem Volltext (je Runde, siehe suche)
-K_KW_MAX = 500                   # hoechstens so viele, wenn die ersten Runden zu wenige Treffer liefern
+K_KW = 500                       # Kandidaten aus dem Volltext
 AUTO_MAX = 3                     # Archiv-Treffer bei auto
 JE_SITZUNG = 2
 KURZ_ARCHIV = 300
@@ -995,7 +994,7 @@ def bewerten(text, rel, rare, kws, bezug, now, mit_vek, w=None):
     return tor, s, {"rel": rel, "kw": kw, "fresh": fresh}
 
 
-def _stichwort_ids(c, worte, n_rare, kws, where, fa, now, mit_vek, w=None, k=K_KW_MAX):
+def _stichwort_ids(c, worte, n_rare, kws, where, fa, now, mit_vek, w=None, k=K_KW):
     """Kandidaten aus dem Volltext -> hoechstens k ids, beste zuerst (4007). worte = seltene Stichworte (die ersten n_rare)
     und Stichworte der Frage; where/fa = Konto, Filter, Grabstein und Marke.
 
@@ -1007,7 +1006,7 @@ def _stichwort_ids(c, worte, n_rare, kws, where, fa, now, mit_vek, w=None, k=K_K
     Konto filtert der aeussere Teil derselben Abfrage.
     Rang wie der Stichwort-Teil von bewerten: zuerst, was dessen Schwelle (kw_tor) erreicht, dann Anteil der Worte mal
     Frische, dann Summe der Wortseltenheit, dann neuer. Das bleibt eine Naeherung (der Index zerlegt "pg_dump" in zwei Worte,
-    bewerten sucht Teilwoerter woertlich) - deshalb prueft suche() weitere Kandidaten, solange Treffer fehlen."""
+    bewerten sucht Teilwoerter woertlich) - deshalb sind es grosszuegig K_KW Kandidaten, und suche() bewertet alle."""
     w = w or A_W
     for x in ("enable_seqscan", "enable_indexscan", "jit"):
         c.execute(f"SET LOCAL {x} = off")
@@ -1064,31 +1063,17 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
     with _db() as c:
         if not an(c, uid):
             return None
-        cand, kand, hat_vek = set(), [], False
+        cand, hat_vek = set(), False
         if qv is not None and model:
             ids, mat, sens = E.bits(c, uid, model, mit_maske=True)
             hat_vek = len(ids) > 0
             cand.update(E.vorauswahl(ids, mat, qv, K_BIN, None if mit_sensiblen else sens))
         if worte:
-            kand = _stichwort_ids(c, worte, len(rare), kws, where, fa, now, hat_vek, w)
-        items, fertig, out = [], set(), []
-        # 4007: Die Reihenfolge der Stichwort-Kandidaten ist nur eine Naeherung an bewerten. Runden zu K_KW, bis genug Treffer
-        # da sind - sonst koennten Stuecke, die bewerten verwirft, die echten Treffer dahinter verdecken.
-        for ab in range(0, max(1, len(kand)), K_KW):
-            neu = (cand | set(kand[ab:ab + K_KW])) - fertig
-            if neu:
-                fertig |= neu
-                rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model, "
-                                 f"{_S_SENS} FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [sorted(neu)]).fetchall()
-                items += _treffer(rows, qv, model, rare, kws, now, hat_vek, w)
-                out = _auswahl(items, limit, worte, voll)
-            if len(out) >= limit:
-                break
-    return out
-
-
-def _treffer(rows, qv, model, rare, kws, now, hat_vek, w):
-    """Zeilen aus suche() bewerten -> [(score, rel, Zeile, gruende)], nur Treffer."""
+            cand.update(_stichwort_ids(c, worte, len(rare), kws, where, fa, now, hat_vek, w))
+        if not cand:
+            return []
+        rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model, "
+                         f"{_S_SENS} FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [sorted(cand)]).fetchall()
     items = []
     for r in rows:
         rel = None
@@ -1099,13 +1084,9 @@ def _treffer(rows, qv, model, rare, kws, now, hat_vek, w):
         tor, s, g = bewerten(r[7], rel, rare, kws, max(r[6] or 0.0, r[9] or 0.0), now, hat_vek or rel is not None, w)
         if tor:
             items.append((s, g["rel"], r, g))
-    return items
-
-
-def _auswahl(items, limit, worte, voll):
-    """Beste Treffer: gleicher Text nur einmal, je Sitzung hoechstens JE_SITZUNG."""
+    items.sort(key=lambda x: (-x[0], -x[1], x[2][0]))
     out, seen, je = [], set(), {}
-    for s, _rel, r, g in sorted(items, key=lambda x: (-x[0], -x[1], x[2][0])):
+    for s, _rel, r, g in items:
         if r[10] in seen or je.get(r[1], 0) >= JE_SITZUNG:
             continue
         seen.add(r[10])

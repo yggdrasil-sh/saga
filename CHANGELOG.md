@@ -1371,8 +1371,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv
   weiter, dauerte das bei einem Archiv aus etwa 15 000 Stücken 0,6 bis 6 Sekunden, je mehr Wörter die Frage hatte. Die
   Stichwortsuche fragt jetzt den Volltext-Index, statt die gespeicherten Suchvektoren aller Treffer zu lesen. Gemessen:
-  0,15 bis 0,3 Sekunden. Die Vorauswahl ordnet nach derselben Rechnung wie die Endbewertung, dadurch fallen gute Treffer
-  seltener heraus. Keine Migration.
+  0,2 bis 0,5 Sekunden. Statt 100 werden 500 Stichwort-Kandidaten bewertet, dadurch fallen gute Treffer seltener heraus.
+  Keine Migration.
 - **In eine Kopie verschobenes Original bleibt erhalten (4341).** Wurde ein synchronisierter Block ausgeschnitten und in die
   Kopie eines anderen eingefügt, sah dessen Eigentümer ohne Zugriff auf die alte Seite „kein Zugriff“, und sein nächstes
   Speichern entfernte den Text.

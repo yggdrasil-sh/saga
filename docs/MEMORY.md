@@ -1077,8 +1077,8 @@ Stichwortsuche. Gespeichert: float16-Vektor und die Vorzeichen-Bits (1024 Dimens
 - Volltext-Kandidaten (4007): Welches Wort in welchem Stück steht, sagt der GIN-Index; der gespeicherte `tsvector` wird
   dafür in der Regel nicht gelesen (Ausnahme: Bitmaps, die nicht in `work_mem` passen). Rang angelehnt an
   den Stichwort-Teil von `bewerten`: zuerst Stücke, die dessen Schwelle erreichen, dann Wortanteil mal Frische, dann
-  Seltenheit der Wörter. Bewertet werden 100, bei zu wenigen Treffern in Runden bis 500. Vorher sortierte `ts_rank_cd` alle Treffer und entpackte dafür jeden ausgelagerten
-  `tsvector`: bei 15 600 echten Stücken 0,6 s (5 Wörter) bis 6 s (16 Wörter), jetzt 0,15–0,3 s für die ganze Suche.
+  Seltenheit der Wörter; die ersten 500 werden bewertet. Vorher sortierte `ts_rank_cd` alle Treffer und entpackte dafür jeden ausgelagerten
+  `tsvector`: bei 15 600 echten Stücken 0,6 s (5 Wörter) bis 6 s (16 Wörter), jetzt 0,2–0,5 s für die ganze Suche.
 - `recall_used` nimmt zusätzlich `archiv: [archiv_id…]` (eigener Ring, 2 h; zählt `hits`, setzt `last_hit` – ein
   gemeldetes Stück wird wieder frisch). Ohne `ids` nur das Archiv.
 - Leistung (Test): 50 000 Stücke mit 1024 Dimensionen, Suche im Median 45 ms; Bits im Speicher 6,3 MB
