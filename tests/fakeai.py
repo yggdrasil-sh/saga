@@ -13,7 +13,8 @@ Verhalten nach Modellname:
   fake-tagtext   woertliches '<think>' mitten in der Antwort
   fake-reason    Denkphase im eigenen Feld (OpenAI delta.reasoning_content, Ollama message.thinking), dann Antwort
   fake-empty     keine Antwort (nur Ende)
-  fake-blank     Antwort nur aus Leerraum (4255)
+  fake-blank     Antwort nur aus Leerraum (4255); fake-webblank, fake-webhang: wie fake-blank/fake-hang, aber erst nach der
+                 Entscheidung ueber eine Websuche (die kommt normal)
   fake-length    Antwort, dann finish_reason/done_reason "length"
   fake-kappt     die gewoehnliche Antwort (mit Platzhaltern), aber finish_reason "length" (4237)
   fake-drip      6 Stuecke im Abstand von 2 s (insgesamt laenger als ein Zeitlimit von 5 s)
@@ -443,6 +444,8 @@ class H(BaseHTTPRequestHandler):
                     dl["reasoning_content"] = thinking
                 send("data: " + json.dumps({"choices": [{"index": 0, "delta": dl, "finish_reason": None}]}) + "\n\n")
         parts = pieces(text)
+        if model in ("fake-webblank", "fake-webhang") and "needs a web search" not in str(body.get("messages")):
+            model = "fake-" + model[8:]
         if model == "fake-think":
             parts = ["<thi", "nk>geheime Über", "legung</thi", "nk>\n\nAntwort nach", " dem Denken [1]."]
         elif str(model).startswith("fake-openthink"):         # auch fake-openthink-<zufall> (eigener Merker im Server je Lauf)

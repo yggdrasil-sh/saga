@@ -1380,7 +1380,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   hinauszuschieben.
 - **Ort „Saga“ und Glocke: Reste (4255).** Wer schon fragt, während der Verlauf noch lädt, sieht seine Antwort (oder den
   Fehler) weiter; der Verlauf erscheint darüber. Eine Antwort nur aus Leerraum gilt wie eine leere: Fehlermeldung, Text
-  zurück im Feld, nicht aufs Kontingent. Die russische Glocke zeigt die richtige Mehrzahl statt der rohen Vorlage. `[n]` in
+  zurück im Feld, nicht aufs Kontingent. Scheitert eine Antwort nach einer Websuche, stimmt das angezeigte
+  Restkontingent. Die russische Glocke zeigt die richtige Mehrzahl statt der rohen Vorlage. `[n]` in
   Fett ist auch bei „Frag deine Seiten“ ein Link. Bei großer Schrift wächst die eigene Frage mit, und auf dem Handy ragt
   nichts mehr rechts hinaus.
 - **Ort „Saga“: Aufträge melden sich auch ohne Live-Verbindung zurück (2528).** Steht im Web keine Ereignis-Quelle (z. B.

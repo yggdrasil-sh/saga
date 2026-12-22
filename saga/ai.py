@@ -2138,10 +2138,9 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, fa
                 elif kind == "s":
                     yield _fmt("status", {"thinking": True})
                 elif kind == "err":
-                    left = quota_left
-                    if blank and quota:                 # nichts bekommen: Anfrage nicht aufs Kontingent anrechnen
+                    if blank and quota:                    # nichts bekommen: Anfrage nicht aufs Kontingent anrechnen
                         await asyncio.to_thread(_refund, uid)
-                        left = None if quota_left is None else min(quota, quota_left + 1)
+                    left = await asyncio.to_thread(_quota_left, uid) if quota else None   # 4255: samt gebuchter Websuche
                     if blank and failed:
                         try:
                             await asyncio.to_thread(failed)

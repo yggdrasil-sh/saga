@@ -306,6 +306,15 @@ def run():
     done = K.get(ev, "done") or {}
     ok(f"Kontingent: Websuche zaehlt als weitere Anfrage ({u0} -> {K.used('ki-wa')}, quota_left={done.get('quota_left')})",
        K.used("ki-wa") == u0 + 2 and done.get("quota_left") == 50 - u0 - 2)
+    for mod, teil, weg in (("fake-webblank", False, 1), ("fake-webhang", True, 2)):   # 4255: die Suche lief und zaehlt
+        K.setai(model=mod, timeout=5)
+        SEEN.clear()
+        u0 = K.used("ki-wa")
+        s, ev, _ = K.ask(A, "Wetter in Testort?")
+        er = K.get(ev, "error") or {}
+        ok(f"4255: Websuche, dann {mod}: Restkontingent im Fehler wie gebucht ({u0} -> {K.used('ki-wa')}, {er.get('quota_left')})",
+           bool(SEEN) and er.get("partial") is teil and K.used("ki-wa") == u0 + weg and er.get("quota_left") == 50 - u0 - weg)
+    K.setai(model="fake", timeout=10)
     MODE["fail"] = True
     SEEN.clear()
     u0 = K.used("ki-wa")
