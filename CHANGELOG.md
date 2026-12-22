@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis als Raum: Projekt- und Ringnamen besser lesbar (3906).** „Bewusst“, „Unterbewusst“ und die Projektnamen sind
+  heller und weich dunkel hinterlegt, auch über hellen Sternhaufen.
 - **Gedächtnis als Raum: Beschriftungen vollständig und ohne Überlappung (3888, 3906).** Namen am Rand rücken ins Bild, statt
   abgeschnitten zu werden, und liegen nicht mehr übereinander oder auf Kopf, Legende, Detailfeld und Suche; fehlt der Platz,
   entfällt der weniger wichtige. Der gewählte Stern trägt jetzt immer zuerst seinen Namen – bisher fehlte er oft, und am

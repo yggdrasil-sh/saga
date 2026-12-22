@@ -169,6 +169,9 @@ async function platz(br) {
   await rundum(p, 'Nach Ähnlichkeit');
   await shot(p, 'platz-aehnlich');
   await p.click('#m3-lay [data-l=projekt]'); await leise(p); await sleep(500);
+  const stil = await p.evaluate(() => { const f = (s) => { const c = getComputedStyle(document.querySelector('#m3-labels ' + s)); return { o: +c.opacity, bg: c.backgroundColor }; }; return { sec: f('.sec'), ring: f('.ring') }; });
+  ok('Kontrast: Projektnamen 0,8, Ringe voll, beide dunkel hinterlegt (3906)', stil.sec.o >= 0.8 && stil.ring.o === 1
+    && stil.sec.bg === 'rgba(5, 8, 13, 0.5)' && stil.ring.bg === 'rgba(5, 8, 13, 0.5)', stil);
   // Kosten: beim Drehen mit offenem Detailfeld liest die Schleife keine Layout-Masse je Bild
   await p.evaluate(() => document.getElementById('m3-spin').click()); await sleep(2500);
   const mass = await p.evaluate(async () => {
