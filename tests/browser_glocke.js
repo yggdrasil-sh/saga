@@ -70,6 +70,23 @@ const R = []; const ok = (n, c, x) => { R.push(!!c); console.log((c ? 'OK  ' : '
     ok('Klick auf "4 neue Kommentare": alle vier gelesen (Server)', st.unread_groups === 2 && st.unread === 4, st);
     ok('... Zaehler 2', await p.textContent('#hk-bell .hk-bell-n') === '2');
     await p.click('#hk-bell'); await p.waitForTimeout(1200);
+    // 2551: Kopf der Liste - bei 100 % eine Zeile, bei 200 % Schrift bricht er um statt rechts hinauszurutschen
+    const KOPF = () => { const pn = document.getElementById('lv-panel'), pr = pn.getBoundingClientRect(), h = pn.querySelector('.lv-head');
+      const teile = ['.lv-title-h', '.lv-allread', '.lv-gear', '.lv-close'].map(s => h.querySelector(s)).filter(e => getComputedStyle(e).display !== 'none');
+      const r = teile.map(e => e.getBoundingClientRect());
+      return { over: h.scrollWidth - h.clientWidth, raus: Math.round(Math.max(...r.map(x => x.right)) - pr.right),
+        zeile: Math.max(...r.map(x => x.top)) < Math.min(...r.map(x => x.bottom)), n: teile.length }; };
+    const k1 = await p.evaluate(KOPF);
+    ok('2551: 100 % - Titel, "Alle gelesen" und Zahnrad in einer Zeile', k1.zeile && k1.over <= 1 && k1.raus <= 0, k1);
+    for (const [w, h] of [[1360, 860], [390, 844]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.evaluate(() => { document.documentElement.style.fontSize = '200%'; }); await p.waitForTimeout(400);
+      const k2 = await p.evaluate(KOPF);
+      ok('2551: 200 % Schrift, ' + w + ' px - Kopf ohne waagerechte Ueberbreite, alle Knoepfe in der Liste', k2.over <= 1 && k2.raus <= 0, k2);
+      if (E.SHOT) await p.screenshot({ path: E.SHOT.replace(/\.png$/, '-200-' + w + '.png') });
+      await p.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    }
+    await p.setViewportSize({ width: 1360, height: 860 }); await p.waitForTimeout(300);
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
     ok('Escape: zu, Fokus zurueck auf der Glocke', await p.evaluate(() => document.activeElement.id === 'hk-bell' && document.getElementById('lv-panel').hidden));
     ok('keine Skriptfehler', !errs.length, errs);

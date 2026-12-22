@@ -19,9 +19,9 @@
 .lv-panel[hidden]{display:none}
 .lv-scrim{position:fixed;inset:0;z-index:69;background:rgba(0,0,0,.4)}
 .lv-scrim[hidden]{display:none}
-.lv-head{display:flex;align-items:center;gap:.5rem;padding:.7rem .6rem .65rem 1rem;border-bottom:1px solid var(--border)}
+.lv-head{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:.5rem;padding:.7rem .6rem .65rem 1rem;border-bottom:1px solid var(--border)}
 .lv-grip{display:none}
-.lv-title-h{flex:1;margin:0;font-size:var(--fs-md);font-weight:600;letter-spacing:0;text-transform:none;color:var(--fg)}
+.lv-title-h{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;margin:0;font-size:var(--fs-md);font-weight:600;letter-spacing:0;text-transform:none;color:var(--fg)}
 .lv-allread{font-size:var(--fs-sm);padding:.2rem .3rem}
 .lv-allread:disabled{opacity:.45;cursor:default;text-decoration:none}
 .lv-gear{padding:.3rem}

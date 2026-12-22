@@ -1375,6 +1375,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Beleg unter „aus:“; `[n]` in fett gesetztem Text ist im Web jetzt ein Link.
 - **Ort „Saga“: Chat-Knopf verdeckt „Senden“ nicht mehr (2550).** In schmalen Fenstern (auch bei 200 % Zoom) hält die
   Spalte rechts Platz für den schwebenden Knopf frei.
+- **Glocke bei großer Schrift (2551).** Der Kopf der Liste bricht um, statt „Alle gelesen“, Zahnrad und Schließen rechts
+  hinauszuschieben.
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder
   Doppelgänger-Buchstaben) erscheint wie in der Adresszeile als Punycode (`xn--…`). Bidi- und andere dort verbotene Zeichen
   im Host werden beim Teilen abgelehnt (`400 shared`).
