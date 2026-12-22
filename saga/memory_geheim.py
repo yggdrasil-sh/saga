@@ -507,7 +507,7 @@ TOTP = _re.compile(r"(?i:\b(?:totp|otp|2fa|mfa)[ _-]?(?:seed|secret|key|schl(?:u
 
 # Der Treffer ist nur das Ende einer Ersatzmarke ("[GEHEIM:" + "wert]`,"): nicht zerschneiden (sonst aendert ein zweiter
 # Lauf den Text)
-_MARKENREST = _re.compile(r"[a-z]+\](?:\\+[nrt\"']|[^A-Za-z0-9\\])*\\*")
+_MARKENREST = _re.compile(r"[a-z]+\](?:\\+[nrt\"']|[^\w\\])*\\*")
 
 
 def _markenrest(m, g):
@@ -520,6 +520,7 @@ def _markenrest(m, g):
 # ausschliesslich der Wert selbst.
 _BZ_MAX = 500                       # hoechstens so viele Zeichen je Kommando (Laufzeit linear)
 _BZ_WOERTER = 40
+_BZ_TRENNER = ("", " ", "\t", "\r", "\n", ";", "|", "&", "<", ">", "(", ")", '"', "'", "`")
 # zwischen Woertern: Leerraum, Zeilenfortsetzung (roh oder JSON-maskiert: \\ \\ \\ n), JSON-Tabulator
 _BZ_LEER = _re.compile(r"(?:[ \t]+|\\\r?\n|(?<!\\)(?:\\{3}(?:r\\)?|\\{6}(?:r\\\\)?)n|(?<!\\)\\{1,4}t)+")
 _BZ_ENDE = _re.compile(r"\r?\n|(?<!\\)(?:\\{4}|\\{1,2})[rn]")          # Zeilenende, auch als JSON-Text
@@ -627,8 +628,8 @@ def _bz_kommando(s, i, bis=None):
                 continue
             return w, j, m.group(0)
         e = _bz_wort(s, j, grenze)
-        if e <= j:
-            break
+        if e <= j or (e >= grenze and grenze == i + _BZ_MAX and s[e:e + 1] not in _BZ_TRENNER):
+            break                                            # an der Laengengrenze abgeschnitten: nie einen halben Wert ersetzen
         if not ziel:
             w.append((j, e))
         j, ziel = e, False
@@ -907,7 +908,7 @@ _COOKIE_Q = _re.compile(r"\bcookie[ \t]*:[ \t]*(?:\[GEHEIM:header\]|[A-Za-z0-9_.
                         r"(?P<v>[^\"'\\\s,;]{1,400})(?=\\{0,8}(?P=q))", _I)
 # Fortsetzung: gesucht im urspruenglichen Text (die Cookie-Regel nimmt den Backslash mit, danach waere sie nicht erkennbar)
 _COOKIE_F = _re.compile(r"\bcookie[ \t]*:[ \t]*[^\n\"' \t][^\n\"']{0,300}?;[ \t]*\\\r?\n[ \t]*"
-                        r"(?P<nv>[A-Za-z0-9_.-]{1,64}=(?P<v>[^\"'\\\s;,]{1,400}))", _I)
+                        r"(?P<nv>[A-Za-z0-9_.-]{1,64}=(?P<v>[^\"'\\\s;,]{1,400}))(?=[\"'\\\s;,]|$)", _I)
 # Passwort-Wort direkt hinter Buchstaben (qm set --cipassword X), nicht --nopassword, --askpassword ...
 _LANGOPT = _re.compile(r"(?<![\w-])--(?!(?:no|ask|skip|show|prompt|reset|change|forgot|has|use|with|allow|require|generate|gen|"
                        r"store|without|remove|delete|disable|enable))[a-z]{1,20}(?:password|passwd|passphrase)"
@@ -936,7 +937,8 @@ def _spaete_spannen(s, roh):
         for nv, laenge in sorted(fortsetzungen)[:50]:               # begrenzt: Laufzeit
             p_ = s.find(nv)
             while p_ >= 0:
-                out.append((p_ + len(nv) - laenge, p_ + len(nv)))
+                if not _re.match(r"[\w.-]", s[p_ - 1:p_]) and s[p_ + len(nv):p_ + len(nv) + 1] in ("", " ", "\t", "\r", "\n", ";", ",", '"', "'", "\\"):
+                    out.append((p_ + len(nv) - laenge, p_ + len(nv)))     # nur als ganzes name=wert, nicht in xlang=deutsch
                 p_ = s.find(nv, p_ + len(nv))
     if any(w in low for w in ("totp", "otp", "2fa", "mfa")):
         for m in TOTP.finditer(s):

@@ -394,14 +394,33 @@ def rueckschritte(cl):
         for k in ALLE:
             e_ = esc(t, k)
             ok(f"Marke bleibt Stufe {k}: {t!r}", G.schwaerzen(e_) == (e_, 0), G.schwaerzen(e_)[0])
+    # Codex 2: Wert ohne ASCII-Buchstaben direkt hinter einer Marke ist kein Satzzeichen
+    aws = "AKIA" + "A" * 16
+    for wert in ("\u51ac\u65e5\u6a59\u5b50", "\u043f\u0430\u0440\u043e\u043b\u044c", "\u00c4\u00d6\u00dc\u00df"):
+        out = G.schwaerzen(f"curl -u {aws}:{wert} https://example.invalid")[0]
+        ok(f"Wert ohne ASCII hinter einer Marke faellt ({ascii(wert)})", wert not in out, out)
+    # Codex 2: an der Laengengrenze des Zerlegers nie einen halben Wert ersetzen (der Server erkennt ihn sonst nicht mehr)
+    halb = []
+    for n in range(380, 520):
+        for opt in ("-u eva@example.invalid:", "--oauth2-bearer "):
+            t = f"curl https://example.invalid/{'a' * n} {opt}Farn8KieselMoos37Wald"
+            out = G.schwaerzen(t)[0]
+            if ("Moos37Wald" in out and "Farn8KieselMoos37Wald" not in out) or G.schwaerzen(out)[0] != out:
+                halb.append((n, opt, out[-60:]))
+    ok("Laengengrenze: Wert ganz oder gar nicht ersetzt, zweiter Lauf gleich", not halb, halb[:3])
+    lang = "Farn8Kiesel" * 40
+    out = G.schwaerzen("Cookie: theme=x; \\\nlang=" + lang)[0]
+    ok("Cookie-Fortsetzung: ueberlanger Wert ganz oder gar nicht", lang in out or "Farn8" not in out, out[-80:])
+    out = G.schwaerzen("Cookie: theme=x; \\\nlang=de\nurl?xlang=deutsch lang=deutsch")[0]
+    ok("Cookie-Fortsetzung: aehnliche Namen und laengere Werte bleiben", out.endswith("url?xlang=deutsch lang=deutsch"), out)
     for muster in ("curl `", "curl`", "`curl ", "x`curl -u "):
         t = muster * (200_000 // len(muster))
         ok(f"Laufzeit {muster!r} bei 200 KB unter 1 s", dauer(t) < 1.0, dauer(t))
 
 
-GEHEIM_TEILE = ["Farn8Kiesel", "Moos37Wald", "IRSWQ", "NVXVZ", "QJ7K"]
+GEHEIM_TEILE = ["Farn8Kiesel", "Moos37Wald", "IRSWQ", "NVXVZ", "QJ7K", "\u51ac\u65e5\u6a59", "\u043f\u0430\u0440\u043e\u043b\u044c"]
 DIFF_BAUSTEINE = [
-    "Farn8Kiesel", "Moos37Wald", "IRSWQ 232X ", "NVXVZ OZLS ", "QJ7K", " QJ7K\"", "TOTP-Secret: ", "TOTP-Seed: ", "2FA-Key: ",
+    "Farn8Kiesel", "Moos37Wald", "\u51ac\u65e5\u6a59", "\u043f\u0430\u0440\u043e\u043b\u044c", "AKIA" + "A" * 16, "b" * 470, "IRSWQ 232X ", "NVXVZ OZLS ", "QJ7K", " QJ7K\"", "TOTP-Secret: ", "TOTP-Seed: ", "2FA-Key: ",
     "OTP secret: ", "Cookie: ", "Set-Cookie:", "sid=", "; ", "sid=\"", "password: ", "Passwort:\r\n", "Passwort:\n", "PASS: ",
     "token=", "secret: ", "--cipassword ", "--password ", "- password: |2", "key: |", "secret: >", "\n", "\r\n", "  ", "    ",
     " " * 40, "a" * 210, "credentials", ".json", "cat /srv/", "\"", "'", "\\\"", "\\n", "\\", " \\\n", "[GEHEIM:wert]",
