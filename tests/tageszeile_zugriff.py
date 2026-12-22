@@ -416,6 +416,38 @@ def server():
             mine, _ = s.run(lambda: unshare(s.shared))
             ok(f"Abbestellt ({weg}), dann Entzug: kein Ereignis", st == 200 and not mine, (st, mine))
 
+        # --- Datenbank weg waehrend der Pruefung (im Prozess) --------------------------------------------------------
+        from saga import tasksrc
+        s = szene("stoerung")
+        ai_today._SEEN.clear()
+        ai_today.seed()
+        q("DELETE FROM note_share WHERE note_id=?", (s.db,))            # ohne Signal
+        echt, orig, pausen = tasksrc._db_row, widget_push.mark, getattr(ai_today, "RETRY_PAUSES", None)
+        n, kaputt, marks = [0], [1], []
+
+        def wackelig(c, acc, db_id):
+            if db_id == s.db:
+                n[0] += 1
+                if n[0] <= kaputt[0]:
+                    raise RuntimeError("Datenbank kurz weg (Test)")
+            return echt(c, acc, db_id)
+
+        tasksrc._db_row, ai_today.RETRY_PAUSES = wackelig, (0.2, 0.2, 0.2)
+        widget_push.mark = lambda c, uid, ids=(), today=False, every=False: marks.append(uid)
+        try:
+            ai_today.recheck(uids={A})
+            time.sleep(1.5)
+            ok("Pruefung scheitert einmal: nach der Pause nachgeholt, genau ein Widget-Push",
+               marks == [A] and s.db not in ai_today._SEEN.get(A, {}), (n, marks))
+            ai_today._SEEN.setdefault(A, {})[s.db] = 0
+            n[0], kaputt[0] = 0, 10 ** 6
+            ai_today.recheck(uids={A})
+            time.sleep(3.0)
+            ok("Pruefung scheitert dauernd: drei Wiederholungen, dann Ruhe (kein Kreisen)", n[0] == 4, n)
+        finally:
+            tasksrc._db_row, widget_push.mark, ai_today.RETRY_PAUSES = echt, orig, pausen
+            ai_today._SEEN.clear()
+
         ok("Unbeteiligte sieht ihre Zeile weiter", "Zeile Cora" in line(CORA))
     finally:
         for st_ in streams.values():

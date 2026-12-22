@@ -50,6 +50,7 @@ TARGETS = ("task", "row", "tasks", "events", "jobs")
 WAITING_STATES = ("wartet_ok", "wartet_dich")
 WIDGET_KEYS = ("enabled", "on", "line", "waiting", "counts", "quiet", "v")
 DEBOUNCE = 0.3                       # s: ai.today.changed je Person zusammenfassen
+RETRY_PAUSES = (2.0, 10.0, 60.0)     # s: Pausen, wenn die Pruefung nach Zugriffsende an der Datenbank scheitert (4252)
 
 
 @dataclass
@@ -474,6 +475,7 @@ _SEEN = {}                           # uid -> {Datenbank: Eigentuemer}
 _DUE = {"owners": set(), "uids": set(), "all": False}
 _DUE_LOCK, _DUE_WAKE = threading.Lock(), threading.Event()
 _GEN, _WORKER = 0, None
+_TRIES = {}                          # uid -> gescheiterte Pruefungen in Folge
 
 
 def _remember(uid, seen, gen):
@@ -546,15 +548,17 @@ def recheck(owners=(), uids=(), all_=False):
     owners, uids = set(owners), set(uids)
     with _DUE_LOCK:
         todo = [(u, list(s)) for u, s in _SEEN.items() if all_ or u in uids or not owners.isdisjoint(s.values())]
-    told = []
+    told, failed = [], set()
     for uid, dbs in todo:
         try:
             with _db() as c, c:
                 acc = Access(c, uid)
                 lost = [d for d in dbs if tasksrc._db_row(c, acc, d) is None]
-                if not lost:
-                    continue
-                widget_push.mark(c, uid, today=True)
+                if lost:
+                    widget_push.mark(c, uid, today=True)
+            _TRIES.pop(uid, None)
+            if not lost:
+                continue
             with _DUE_LOCK:
                 left = _SEEN.get(uid, {})
                 for d in lost:
@@ -567,7 +571,27 @@ def recheck(owners=(), uids=(), all_=False):
             bus.emit("direct", {"uids": [uid], "typ": "ai.today.changed", "data": {"v": ""}})
         except Exception as ex:  # noqa: BLE001 - ein Konto darf die uebrigen nicht aufhalten
             print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
+            failed.add(uid)
+    _retry(failed)
     return told
+
+
+def _retry(failed):
+    """Gescheiterte Konten nach einer Pause erneut vormerken - hoechstens len(RETRY_PAUSES) Mal, danach erst wieder beim
+    naechsten Signal. Ein Zeitgeber je Durchlauf, nicht je Konto."""
+    again, pause = set(), 0.0
+    for uid in failed:
+        n = _TRIES.get(uid, 0)
+        if n < len(RETRY_PAUSES):
+            _TRIES[uid] = n + 1
+            again.add(uid)
+            pause = max(pause, RETRY_PAUSES[n])
+        else:
+            _TRIES.pop(uid, None)
+    if again:
+        tm = threading.Timer(pause, _later, kwargs={"uids": again})
+        tm.daemon = True
+        tm.start()
 
 
 def seed():
