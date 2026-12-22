@@ -383,6 +383,9 @@ def share_request():
     return t("Kümmere dich darum.")
 
 
+_HOST_VERBOTEN = frozenset('#%/:<>?@[\\]^`{|}"')      # wie im Browser; nach UTS46 auch aus Vollbreite-Zeichen moeglich
+
+
 def _ascii_host(h):
     """2598: Host mit Nicht-ASCII-Zeichen so, wie ihn die Adresszeile zeigt: UTS46 wie im Browser, dann Punycode je Label -
     Doppelgaenger-Buchstaben bleiben so erkennbar. Bidi- und andere verbotene Zeichen -> "" (Adresse ungueltig)."""
@@ -390,7 +393,7 @@ def _ascii_host(h):
         h = idna.uts46_remap(h, std3_rules=False)
     except idna.IDNAError:
         return ""
-    if any(c.isspace() for c in h):                  # z. B. U+00A8 -> Leerzeichen + Akzent
+    if any(c in _HOST_VERBOTEN or c.isspace() or c < " " or c == "\x7f" for c in h):  # U+00A8 -> Leerzeichen + Akzent
         return ""
     return ".".join(x if x.isascii() else "xn--" + x.encode("punycode").decode("ascii") for x in h.split("."))
 

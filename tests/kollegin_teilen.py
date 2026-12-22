@@ -171,7 +171,8 @@ def part_texts(cA):
     got = {u: ai_plan.share_host(u) for u in idn}
     ok("share_host: IDN als Punycode, Darstellungsformen wie im Browser zusammengefuehrt", got == idn, ascii(got))
     boese = ["https://a\u202eb.example/", "https://\u2066schule.example/", "https://schule\u200e.example/", "https://a\ue000.example/",
-             "https://\u00ad/", "https://a\u00a8.example/", "https://a\ud800.example/"]
+             "https://\u00ad/", "https://a\u00a8.example/", "https://a\ud800.example/",
+             "https://\uff1cimg\uff1e.example/", "https://a\uff05b.example/"]                     # Vollbreite < > %
     got = [ai_plan.share_host(u) for u in boese]
     ok("share_host: Bidi-/Format-/verbotene Zeichen im Host -> None", got == [None] * len(boese), ascii(got))
     for sal in ("du", "sie"):
