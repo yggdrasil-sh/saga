@@ -610,6 +610,9 @@
     labels.forEach(function (f) { f.w = f.e.offsetWidth; f.h = f.e.offsetHeight; });
   }
   tools.addEventListener('scroll', mehr, { passive: true });
+  tools.addEventListener('focusin', function (e) {           // 4275: Tab laesst halb sichtbare Knoepfe sonst angeschnitten; nicht bei Maus und Finger
+    if (tools.scrollWidth > tools.clientWidth + 4 && e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   tools.addEventListener('wheel', function (e) {             // einzeilige Leiste (niedrige Ansicht): Mausrad rollt seitlich
     if (e.deltaX || e.ctrlKey || tools.scrollWidth <= tools.clientWidth + 4) return;
     e.preventDefault(); tools.scrollLeft += e.deltaY;

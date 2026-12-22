@@ -382,8 +382,42 @@ async function resteName(br) {
   ok('16 Projekte: keine Seitenfehler', !p.errs.length, p.errs);
   await p.context().close();
 }
+// Werkzeugleiste nur mit Tab und Umschalt+Tab: jeder Knopf ganz im Bild und nicht unter dem Verlauf am Rand (sein Text, 10 px Innenabstand)
+async function resteTasten(br) {
+  for (const [w, hh, handy] of [[800, 400], [960, 540], [640, 400], [400, 300], [390, 844, true]]) {
+    const p = await mitProjekten(br, { viewport: { width: w, height: hh }, hasTouch: !!handy, isMobile: !!handy }), schlecht = [];
+    let n = 0;
+    for (const taste of ['Tab', 'Shift+Tab']) {
+      await p.evaluate((vor) => { const b = [...document.querySelectorAll('#m3-tools button')].filter((e) => e.offsetWidth); b[vor ? 0 : b.length - 1].focus(); }, taste === 'Tab');
+      for (let i = 0; i < 12; i++) {
+        await sleep(100);
+        const x = await p.evaluate(() => { const t = document.getElementById('m3-tools'), a = document.activeElement; if (!t.contains(a)) return null; if (a === t) return 'leiste';      // Firefox: die rollbare Leiste ist selbst ein Tab-Halt
+          const r = a.getBoundingClientRect(), q = t.getBoundingClientRect(), c = getComputedStyle(t), m = c.maskImage || c.webkitMaskImage || 'none';
+          return { b: a.textContent, links: Math.round(r.left - q.left), rechts: Math.round(q.right - r.right), breit: Math.round(r.width), platz: Math.round(q.width), verlauf: m !== 'none' }; });
+        if (!x) break;
+        if (x === 'leiste') { await p.keyboard.press(taste); continue; }
+        n++;
+        if (x.links < 0 || x.rechts < 0 || (x.verlauf && x.rechts < 44 - 10)) schlecht.push([taste, x]);
+        if (taste === 'Tab' && x.b === 'Drehen') await shot(p, `reste-tab-${w}x${hh}`);
+        await p.keyboard.press(taste);
+      }
+    }
+    ok(`Tastatur ${w}x${hh}: jeder Werkzeugknopf nach Tab ganz sichtbar (4275)`, n >= 14 && !schlecht.length, [n, schlecht]);
+    ok(`Tastatur ${w}x${hh}: keine Seitenfehler`, !p.errs.length, p.errs);
+    if (w === 800) {                                       // Maus: ein Klick auf einen halb sichtbaren Knopf rollt ihn nicht unter dem Zeiger weg
+      const r = await p.evaluate(() => { const t = document.getElementById('m3-tools'); document.activeElement.blur(); t.scrollLeft = 0;
+        const q = t.getBoundingClientRect(), b = [...t.querySelectorAll('button')].find((e) => e.offsetWidth && e.getBoundingClientRect().right > q.right), k = b.getBoundingClientRect(); return { b: b.textContent, x: k.left + 8, y: k.top + k.height / 2 }; });
+      await sleep(100); await p.mouse.click(r.x, r.y); await sleep(200);
+      const s = await p.evaluate(() => [document.getElementById('m3-tools').scrollLeft, window.HKMem3D.state().mode]);
+      ok('Maus: Klick auf den halb sichtbaren Knopf wirkt, Leiste bleibt stehen (4275)', r.b === 'Gefühl' && s[0] === 0 && s[1] === 'gef', [r, s]);
+      await p.evaluate(() => document.querySelector('#m3-col [data-c=art]').click());
+    }
+    await p.context().close();
+  }
+}
 async function reste4275(br) {
   await resteName(br);
+  await resteTasten(br);
 }
 
 (async () => {

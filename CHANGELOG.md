@@ -1370,6 +1370,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Behoben
 - **Gedächtnis als Raum: Name bleibt beim gewählten Stern (4275).** Mit vielen Projekten und wenig Breite stand ein langer
   Name weit weg über der Legende. Jetzt wird er am Stern auf den freien Platz gekürzt; ganz steht er im Detailfeld.
+- **Gedächtnis als Raum: Werkzeuge mit der Tastatur ganz sichtbar (4275).** In der einzeiligen Leiste blieb ein Knopf nach
+  Tab mitunter angeschnitten; er rollt jetzt ganz ins Bild.
 - **Gedächtnis als Raum: Projekt- und Ringnamen besser lesbar (3906).** „Bewusst“, „Unterbewusst“ und die Projektnamen sind
   heller und weich dunkel hinterlegt, auch über hellen Sternhaufen.
 - **Gedächtnis als Raum: Beschriftungen nicht mehr am Rand abgeschnitten und ohne Überlappung (3888, 3906).** Namen am Rand

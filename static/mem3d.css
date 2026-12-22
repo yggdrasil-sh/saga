@@ -117,7 +117,8 @@ body.mem3d-page{overflow:hidden}
   .m3-brand{padding:0 12px;min-height:54px;display:flex;align-items:center}
   .m3-brand h1{font-size:16px}
   .m3-top{top:8px;left:8px;right:8px;gap:6px;align-items:stretch}
-  .m3-tools{flex:1;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:4px;scrollbar-width:none;overscroll-behavior-x:contain}
+  .m3-tools{flex:1;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:4px;scrollbar-width:none;overscroll-behavior-x:contain;
+    scroll-padding-inline:8px 44px}      /* 4275: Knopf mit Tastaturfokus steht vor dem Verlauf (44 px), siehe focusin in mem3d.js */
   .m3-tools::-webkit-scrollbar{display:none}
   .m3-tools.mehr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}
   .m3-seg{flex:none}
