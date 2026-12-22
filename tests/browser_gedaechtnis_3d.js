@@ -415,9 +415,26 @@ async function resteTasten(br) {
     await p.context().close();
   }
 }
+// kleinste Ansichten (Fenster 320 breit, starker Zoom): Suchfeld brauchbar breit, auch der laengste Name steht am Stern
+async function resteKlein(br) {
+  const p = await mitProjekten(br, { viewport: { width: 320, height: 360 }, hasTouch: true, isMobile: true });
+  for (const [w, hh] of [[320, 360], [320, 410], [360, 360], [440, 400], [320, 480]]) {
+    await p.setViewportSize({ width: w, height: hh }); await sleep(300);
+    await niedrig(p, w, hh);
+    await nachBreite(p, true); await ruhe(p);
+    const x = await wahlName(p), f = await p.evaluate(() => { const g = (i) => Math.round(document.getElementById(i).getBoundingClientRect().width), s = window.HKMem3D.state(); return { ansicht: [s.W, s.H], feld: g('m3-q'), knopf: g('m3-go') }; });
+    INFO(`Klein ${w}x${hh}: ${JSON.stringify([f, x])}`);
+    ok(`Klein ${w}x${hh}: Suchfeld neben offenem Detailfeld mindestens 150 px breit (4275)`, f.feld >= 150 && f.knopf >= 80, f);
+    ok(`Klein ${w}x${hh}: der laengste Name steht am Stern (4275)`, x && x.d <= 48 && x.breit >= 72, x);
+    await shot(p, `reste-klein-${w}x${hh}`);
+  }
+  ok('Klein: keine Seitenfehler', !p.errs.length, p.errs);
+  await p.context().close();
+}
 async function reste4275(br) {
   await resteName(br);
   await resteTasten(br);
+  await resteKlein(br);
 }
 
 (async () => {

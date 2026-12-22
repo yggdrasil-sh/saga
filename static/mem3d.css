@@ -156,6 +156,12 @@ body.mem3d-page{overflow:hidden}
   .m3-side:not(.off) ~ .m3-find{left:8px;right:calc(max(45%,180px) + 16px);width:auto;transform:none}
   .m3-lb{max-width:160px}
 }
+/* 4275: unter 480 px Breite bleiben neben dem Detailfeld nur 30-100 px fuers Suchfeld - dort steht die Suche darunter in voller
+   Breite. Nicht unter 260 px Hoehe, das Detailfeld waere sonst keine 100 px hoch */
+@container m3 (width < 480px) and (min-height:260px) and (max-height:360px){
+  .m3-side{bottom:76px}
+  .m3-side:not(.off) ~ .m3-find{right:8px}
+}
 /* Rechner ohne offenes Panel rechts: unten rechts schwebt der Chat-Knopf (.cd-btn), mit KI zwei Knoepfe - Suche und Detailfeld
    lassen sie frei. :where(), damit die Suche neben dem Detailfeld (oben) Vorrang behaelt */
 @media (min-width:761px){
