@@ -47,6 +47,14 @@ body.saga-page>main.sg{display:flex;flex-direction:column;gap:.9rem;max-width:va
   body.saga-page.has-side:not(.embed)>main.sg{margin-left:max(var(--side-w),calc((100% + var(--side-w) - var(--sg-w)) / 2))}
   body.saga-page.has-side.side-hidden:not(.embed)>main.sg{margin-left:max(0px,calc((100% - var(--sg-w)) / 2))}
 }
+/* 2550: Chat-Knopf unten rechts (.cd-btn, 1.25rem + 2.9rem) - so viel Platz rechts, dass er Eingabe und "Senden" nicht
+   verdeckt. Vom Polster geht ab, was neben der mittigen Spalte ohnehin frei ist; breite Fenster bleiben bei 2.2rem. */
+@media (min-width:761px){
+  body.saga-page:has(>.cd-btn):not(.cd-open):not(.ai-open):not(.embed)>main.sg{
+    padding-right:clamp(2.2rem,calc(4.6rem - (100% - var(--side-w) - var(--sg-w)) / 2),4.6rem)}
+  body.saga-page.side-hidden:has(>.cd-btn):not(.cd-open):not(.ai-open):not(.embed)>main.sg{
+    padding-right:clamp(2.2rem,calc(4.6rem - (100% - var(--sg-w)) / 2),4.6rem)}
+}
 body.saga-page>main.sg:focus{outline:none}
 .sg-bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:.35rem 0;border-bottom:1px solid var(--border)}
 .sg-bar-t{margin:0;display:flex;align-items:center;gap:.3rem;font-size:.875rem;color:var(--muted)}

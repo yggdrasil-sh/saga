@@ -1373,6 +1373,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Gesprächskontext. Im Web steht der Text wieder im Eingabefeld zum erneuten Senden. Keine Migration.
 - **Ort „Saga“: Quellen und Links passen zusammen (2549).** `[n]` in Inline-Code (z. B. `arr[2]`) gilt nicht mehr als
   Beleg unter „aus:“; `[n]` in fett gesetztem Text ist im Web jetzt ein Link.
+- **Ort „Saga“: Chat-Knopf verdeckt „Senden“ nicht mehr (2550).** In schmalen Fenstern (auch bei 200 % Zoom) hält die
+  Spalte rechts Platz für den schwebenden Knopf frei.
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder
   Doppelgänger-Buchstaben) erscheint wie in der Adresszeile als Punycode (`xn--…`). Bidi- und andere dort verbotene Zeichen
   im Host werden beim Teilen abgelehnt (`400 shared`).

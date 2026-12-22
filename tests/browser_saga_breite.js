@@ -219,6 +219,31 @@ const same = (a, b) => a && b && Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b
     ok('2542 390 px: 3 Quellen + „{n} weitere“', sm && sm.vis === 3 && sm.btn === `${N - 3} weitere`, sm);
     await ctx.close();
 
+    // ---------- 2550: der Chat-Knopf unten rechts (.cd-btn) verdeckt Eingabefeld und "Senden" nicht ----------
+    // 761-960 CSS-px = 200 % Zoom auf 1522-1920 px
+    ({ ctx, p } = await login(br, cfg.a, cfg.pw, { viewport: { width: 1400, height: 700 }, theme: 'dark' }));
+    await openSaga(p);
+    const knopf = await until(() => p.evaluate(() => !!document.querySelector('.cd-btn')), 5000);
+    ok('2550: Vorbedingung - Chat-Knopf da', !!knopf);
+    const UEBER = () => { const c = document.querySelector('.cd-btn').getBoundingClientRect();
+      const o = (id) => { const r = document.getElementById(id).getBoundingClientRect();
+        return Math.round(Math.max(0, Math.min(r.right, c.right) - Math.max(r.left, c.left)) * Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top))); };
+      return { ta: o('sg-ta'), send: o('sg-send'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; };
+    for (const side of ['mit', 'ohne']) {
+      if (side === 'ohne') await sideOff(p);
+      const bad = [];
+      for (const w of [761, 800, 890, 920, 960, 1000, 1100, 1160, 1200, 1280, 1400]) {
+        await p.setViewportSize({ width: w, height: 700 }); await p.mouse.move(w / 2, 300); await p.waitForTimeout(450);
+        for (const y of [0, 100000]) {
+          await p.evaluate((n) => window.scrollTo(0, n), y); await p.waitForTimeout(100);
+          const u = await p.evaluate(UEBER);
+          if (u.ta || u.send || u.over > 0) bad.push({ w, y, u });
+        }
+      }
+      ok(`2550 ${side} Seitenleiste, 761-1400 px (oben und unten): Ueberlappung Knopf/Eingabe = 0`, bad.length === 0, bad.slice(0, 6));
+    }
+    await shot(p, 'saga-knopf-1400'); await ctx.close();
+
     // ---------- Bilder ----------
     if (E.SHOTS) {
       for (const thm of ['dark', 'light']) {
