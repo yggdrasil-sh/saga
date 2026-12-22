@@ -60,6 +60,13 @@ def horn_all_off():
     time.sleep(5.6)
 
 
+# 3694: Reihen, in denen A und B sich 1:1 anrufen. Der Server erlaubt hoechstens PAIR_RATE (3) Anrufe je Minute an dieselbe
+# Person und zaehlt im Speicher (wipe setzt das nicht zurueck). Folgte browser_klingeln.js direkt auf browser_calls.js, zaehlte
+# dessen letzter Anruf noch mit: der 3. Anruf bekam 429, das Fenster "Zu viele Anrufe ..." blieb ueber dem Chat stehen und der
+# naechste Klick auf #ct-call-v lief in den Timeout. Deshalb die Minute nach der vorigen Anruf-Reihe abwarten.
+CALL_JS, PAIR_S = ("browser_calls.js", "browser_klingeln.js", "browser_calls3.js"), 61
+
+
 def trust3(a, b):
     """Vertrauens-Uebernahme im Browser: Phase 1 mit chat_v3 aus (Chat v1), umstellen (saga.chat.convert_v3), Phase 2."""
     import shutil, tempfile
@@ -102,8 +109,11 @@ def main():
             trust3(a, b)
             auth.save_setting("chat_v3", True)
             time.sleep(5.6)
+        called = 0.0                                      # Ende der vorigen Reihe mit 1:1-Anrufen
         for js in [x for x in all_js if not E.get("BV3_JS") or x in E["BV3_JS"].split(",")]:
             wipe(a, b)
+            if js in CALL_JS:
+                time.sleep(max(0.0, called + PAIR_S - time.time()))
             mesh = js == "browser_calls3.js"
             raw = calls_raw() if mesh else None
             if mesh:
@@ -111,6 +121,8 @@ def main():
             try:
                 r = subprocess.run(["node", os.path.join(HERE, js)], capture_output=True, text=True, timeout=900, env=dict(E))
             finally:
+                if js in CALL_JS:
+                    called = time.time()
                 if mesh:
                     calls_restore(raw)
             last = (r.stdout.strip().splitlines() or ["?"])[-1]
