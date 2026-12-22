@@ -689,14 +689,22 @@ def server():
             ok(f"Zugriff ueber {was}: ai.today.changed kommt an", ben_row("ueber " + was, nid))
             ok(f"Zugriff ueber {was}: Widget-Push fuer Anna", widget_marks(nid) == [A], widget_marks(nid))
 
-        # 2564 (Codex 2): als Vorlage markiert ist die Datenbank keine Aufgabenquelle mehr
+        from saga import ai_today, tasksrc
+        # 2564 (Codex 2): als Vorlage markiert ist die Datenbank keine Aufgabenquelle mehr - zeigt sich am Abo des Eigentuemers,
+        # der seine Rolle behaelt (bei Anna faellt mit der Vorlage schon der Zugriff weg)
+        def empfaenger():
+            with connect() as c, c:
+                return sorted(tasksrc.subscribers(c, gdb)), sorted(widget_marks(gdb))
+        s_, r_, _ = req("PUT", f"/api/notes/{gdb}/tasksource", BEN, {})
+        beide = sorted([A, BEN])
+        ok("Abo des Eigentuemers: Live und Widget-Push fuer beide", s_ == 200 and empfaenger() == (beide, beide), (s_, r_, empfaenger()))
         q("UPDATE note SET is_template=1 WHERE id=?", (gdb,))
-        ok("Als Vorlage markierte Quelle: kein Widget-Push", widget_marks(gdb) == [], widget_marks(gdb))
+        ok("Als Vorlage markierte Quelle: weder Live noch Widget-Push", empfaenger() == ([], []), empfaenger())
         q("UPDATE note SET is_template=0 WHERE id=?", (gdb,))
-        ok("Wieder normale Datenbank: Widget-Push fuer Anna", widget_marks(gdb) == [A], widget_marks(gdb))
+        ok("Wieder normale Datenbank: beide wieder dabei", empfaenger() == (beide, beide), empfaenger())
+        req("DELETE", f"/api/notes/{gdb}/tasksource", BEN, {})
 
         # 2564: je Ereignis wird der Zugriff der Abonnenten einmal geprueft, Live-Ereignis und Widget-Push teilen das
-        from saga import ai_today, tasksrc
         gesehen, echt, orig = [], tasksrc.Access, widget_push.mark
 
         class Zaehler(echt):
