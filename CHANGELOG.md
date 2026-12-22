@@ -1373,7 +1373,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   und Verbindungsaufbau bekommen nur noch die Restzeit der Frist (4258).
 - **Gedächtnis: abgelehnte Einbettungen bei 1–2 Zeilen werden gemeldet (3957).** Ein Endpunkt, der alles ablehnt, blieb bei
   kleinen Stapeln unsichtbar und löschte sogar einen schon angezeigten Fehler. Ein einzelner untauglicher Text zählt nicht
-  als Endpunktfehler (Probe mit kurzem Text).
+  als Endpunktfehler (Probe mit kurzem Text). Scheitert auch die Probe, meldet der Abgleich die Zeilen als gescheitert
+  statt „0 gescheitert“ (4258).
 - **Gedächtnis: Kleinigkeiten im Schattenmodus (2617).** Verknüpfungen zählen in `SAGA_MEMORY_CACHE_MB` und in der
   Admin-Statistik mit; die Spalte „Datum“ eines Schnappschusses nennt den Tag der Konto-Zeitzone wie der Titel, ebenso das
   Standard-Datum von `remember`.

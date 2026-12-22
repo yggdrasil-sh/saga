@@ -388,6 +388,7 @@ def p_kleiner_stapel():
     with contextlib.redirect_stdout(io.StringIO()):
         r = memory.sync(A, ids=[rid], c_embed=cfg("fake-embed-400"))
     ok("1 Zeile, alles 400: status.error gesetzt", r["embedded"] == 0 and "400" in (memory.last_error(A) or ""), (r, memory.last_error(A)))
+    ok("1 Zeile, alles 400, Probe scheitert: als gescheitert gezaehlt (4258)", r["failed"] == 1, r)
     memory._note_error(A, memory.EmbedError("unreachable"))
     with contextlib.redirect_stdout(io.StringIO()):
         memory.sync(A, ids=[rid], c_embed=cfg("fake-embed-400"))
@@ -406,8 +407,8 @@ def p_kleiner_stapel():
     fake("/_reset", {})
     with contextlib.redirect_stdout(io.StringIO()):
         r = memory.sync(A, ids=[lang], c_embed=ec)
-    ok("Abgleich nur mit dem abgelehnten Text: kein status.error", r["embedded"] == 0 and memory.last_error(A) is None,
-       (r, memory.last_error(A)))
+    ok("Abgleich nur mit dem abgelehnten Text: kein status.error", r["embedded"] == 0 and r["failed"] == 0
+       and memory.last_error(A) is None, (r, memory.last_error(A)))
     memory._note_error(A, memory.EmbedError("unreachable"))
     with contextlib.redirect_stdout(io.StringIO()):
         memory.sync(A, ids=[lang], c_embed=ec)

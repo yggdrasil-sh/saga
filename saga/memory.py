@@ -1077,6 +1077,7 @@ def sync(uid, ids=None, log=None, c_embed=None):
                         _errors.pop(uid, None)      # der Dienst antwortet: eine aeltere Stoerung ist vorbei
                     except EmbedError as ex:
                         _note_error(uid, ex)
+                        failed = len(need)          # 4258: sonst meldet die CLI "0 gescheitert"
         finally:
             _running.pop(uid, None)
     if got_ids and b.get("shadow"):                 # 2603: neue/geaenderte Vektoren -> Verknuepfungen "aehnlich"
