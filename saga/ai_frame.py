@@ -250,6 +250,15 @@ _DOMAIN = re.compile(r"(?<![a-z0-9_/.@\-])(?P<host>(?:[a-z0-9\u00c0-\u024f](?:[a
                      r"(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?::[0-9]{1,5})?/[^\s<>\"'`)\]]*", re.I)
 
 
+# Bugs-DB 2527: Adresse ohne Schema "//evil.example" (Endung wie bei _DOMAIN geprueft) und nackte IPv4 mit Pfad. Ein
+# Netz in CIDR-Schreibweise ("192.0.2.0/24") ist keine Adresse (nach "/" nicht nur ein bis zwei Ziffern), "IP/IP" auch nicht.
+_PROTO = re.compile(r"(?<![a-z0-9_:/\\.])//(?P<host>(?:[a-z0-9\u00c0-\u024f](?:[a-z0-9\u00c0-\u024f\-]{0,61}[a-z0-9\u00c0-\u024f])?\.){1,8}"
+                    r"(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?![a-z0-9_\-@])(?::[0-9]{1,5})?(?:[/?#][^\s<>\"'`)\]]*)?", re.I)
+_OKTETT = r"(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])"
+_IP = re.compile(r"(?<![a-z0-9_/.@\-])(?:" + _OKTETT + r"\.){3}" + _OKTETT +
+                 r"(?::[0-9]{1,5})?/(?![0-9]{1,2}(?![a-z0-9/])|(?:" + _OKTETT + r"\.){3})[^\s<>\"'`)\]]*", re.I)
+
+
 def _load_tlds():
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tlds.txt"), encoding="utf-8") as f:
@@ -280,50 +289,53 @@ def no_images(text):
 _DOTS = frozenset("\u3002\uff0e\uff61")
 
 
-def _nfkc(s):
-    """-> (Kopie fuer die Link-Suche, Index ins Original je Zeichen der Kopie; None = gleiche Stellen). NFKC je Zeichen
-    (Vollbreite "ｈｔｔｐｓ：／／" -> "https://", "［ｘ］（…）" -> "[x](…)"), unsichtbare Zeichen und Unicode-Tag-Zeichen
-    wie ihr ASCII-Zeichen bzw. weg. Anders als fold() ohne Akzent-Abbau und casefold: "Dr.Müller/Team" bleibt ohne
-    ASCII-Endung. Nur zum Suchen - ersetzt wird im Original, Thai/Russisch/Spanisch bleiben unveraendert."""
-    if s.isascii():
+def _nfkc_zeichen(ch):
+    if ch < "\x80":
+        return ch
+    o = ord(ch)
+    if 0xE0020 <= o <= 0xE007E:
+        return chr(o - 0xE0000)
+    if 0xE0000 <= o <= 0xE007F or _INVISIBLE.match(ch):
+        return ""
+    if ch in _DOTS:                                      # wie IDNA: ideographischer/Vollbreite-Punkt = "."
+        return "."
+    return unicodedata.normalize("NFKC", ch)
+
+
+# Zeichenverweise, wie ein Markdown-/HTML-Renderer sie liest ("h&#116;tps", "&colon;") - nur fuer die Adressregeln:
+# "&lt;a&gt;" als erklaerter HTML-Text bleibt fuer _HTML stehen
+_TOK_ADRESSE = re.compile(_VERWEIS)
+
+
+def _nfkc(s, tok=None):
+    """-> (Kopie fuer die Link-Suche, Stellen (anfang, ende) im Original je Zeichen der Kopie; None = gleiche Stellen).
+    NFKC je Zeichen (Vollbreite "ｈｔｔｐｓ：／／" -> "https://", "［ｘ］（…）" -> "[x](…)"), unsichtbare Zeichen und
+    Unicode-Tag-Zeichen wie ihr ASCII-Zeichen bzw. weg; mit tok auch Zeichenverweise. Anders als fold() ohne
+    Akzent-Abbau und casefold: "Dr.Müller/Team" bleibt ohne ASCII-Endung. Nur zum Suchen - ersetzt wird im Original,
+    Thai/Russisch/Spanisch bleiben unveraendert."""
+    if s.isascii() and not (tok and tok.search(s)):
         return s, None
-    out, idx = [], []
-    for i, ch in enumerate(s):
-        if ch < "\x80":
-            n = ch
-        else:
-            o = ord(ch)
-            if 0xE0020 <= o <= 0xE007E:
-                n = chr(o - 0xE0000)
-            elif 0xE0000 <= o <= 0xE007F or _INVISIBLE.match(ch):
-                continue
-            elif ch in _DOTS:                                # wie IDNA: ideographischer/Vollbreite-Punkt = "."
-                n = "."
-            else:
-                n = unicodedata.normalize("NFKC", ch)
-        out.append(n)
-        idx.extend([i] * len(n))
-    return "".join(out), idx
+    return _abbild(s, tok, _nfkc_zeichen)
 
 
-def _sub(s, rx, fn, keep=None):
-    """rx in der NFKC-Kopie suchen, Treffer im Original ersetzen. fn(m, orig) -> Ersatz; orig(gruppe) = Originaltext der
-    Gruppe. keep(m) False -> Treffer bleibt stehen. Reiner ASCII-Text: wie rx.sub."""
-    low, idx = _nfkc(s)
+def _sub(s, rx, fn, keep=None, tok=None):
+    """rx in der normalisierten Kopie suchen, Treffer im Original ersetzen. fn(m, orig) -> Ersatz; orig(gruppe) =
+    Originaltext der Gruppe. keep(m) False -> Treffer bleibt stehen. Reiner ASCII-Text ohne Verweise: wie rx.sub."""
+    low, idx = _nfkc(s, tok)
     if idx is None:
         return rx.sub(lambda m: fn(m, m.group) if keep is None or keep(m) else m.group(0), s)
     out, pos = [], 0
     for m in rx.finditer(low):
         if m.end() <= m.start() or (keep is not None and not keep(m)):
             continue
-        a, b = idx[m.start()], idx[m.end() - 1] + 1
+        a, b = idx[m.start()][0], idx[m.end() - 1][1]
         if a < pos:
             continue
 
         def orig(g, m=m):
             if m.start(g) < 0 or m.end(g) <= m.start(g):
                 return ""
-            return s[idx[m.start(g)]:idx[m.end(g) - 1] + 1]
+            return s[idx[m.start(g)][0]:idx[m.end(g) - 1][1]]
         out.append(s[pos:a])
         out.append(fn(m, orig))
         pos = b
@@ -339,29 +351,41 @@ def _wiki_text(m, orig):
     return (t.split("|", 1)[1] if "|" in t else re.split(r"[#^]", t, 1)[0]).strip()
 
 
+# Adressregeln: (Muster, Ersatz aus (m, orig, repl), Zusatzpruefung) - no_links und has_links nutzen dieselbe Liste
+def _weg(m, orig, repl):
+    return ""
+
+
+def _ersatz(m, orig, repl):
+    return repl
+
+
+_ADRESSEN = ((_URL, _ersatz, None), (_DOMAIN, _ersatz, _domain_ok), (_PROTO, _ersatz, _domain_ok), (_IP, _ersatz, None))
+
+
 def no_links(text, repl="[Link entfernt]"):
     """Text des Modells fuer aussen: Bilder weg, Markdown-Links und Seitenverweise [[…]] -> nur der Linktext, Adressen
-    (auch nackte Domains mit Pfad) -> repl, HTML-Tags weg. Gesucht wird in einer NFKC-Kopie (Vollbreite-URL), ersetzt
-    im Original. Quellen-Nummern [n] bleiben."""
+    (auch nackte Domains mit Pfad, "//host", IP mit Pfad) -> repl, HTML-Tags weg. Gesucht wird in einer normalisierten
+    Kopie (NFKC, bei Adressen auch Zeichenverweise), ersetzt im Original. Quellen-Nummern [n] bleiben."""
     s = str(text or "")
-    s = _sub(s, _MD_IMG, lambda m, o: "")
-    s = _sub(s, _MD_LINK, lambda m, o: o(1))
+    s = _sub(s, _MD_IMG, lambda m, o: "", tok=_TOK_ADRESSE)
+    s = _sub(s, _MD_LINK, lambda m, o: o(1), tok=_TOK_ADRESSE)
     s = _sub(s, _WIKI, _wiki_text)
-    s = _sub(s, _REF, lambda m, o: "")
+    s = _sub(s, _REF, lambda m, o: "", tok=_TOK_ADRESSE)
     s = _sub(s, _HTML, lambda m, o: "")
-    s = _sub(s, _URL, lambda m, o: repl)
-    s = _sub(s, _DOMAIN, lambda m, o: repl, _domain_ok)
+    for rx, fn, keep in _ADRESSEN:
+        s = _sub(s, rx, lambda m, o, fn=fn: fn(m, o, repl), keep, tok=_TOK_ADRESSE)
     return re.sub(r"[ \t]{2,}", " ", s)
 
 
 def has_links(text, wiki=True):
     """Gemeinsame Pruefung (RT-20, Bugs-DB 2490/2504) fuer Aufrufer, die ablehnen statt ersetzen (ai_plan._bad_text):
-    Adresse, nackte Domain mit Pfad, Markdown-Link/-Verweis, Bild, HTML oder - mit wiki - Seitenverweis [[…]], auch in
-    Vollbreite (NFKC). Findet genau das, was no_links() entfernen wuerde."""
+    findet genau das, was no_links() entfernen wuerde (wiki=False ohne Seitenverweise [[…]])."""
     s = str(text or "")
-    low = _nfkc(s)[0]
-    rxs = (_URL, _MD_LINK, _MD_IMG, _HTML, _REF) + ((_WIKI,) if wiki else ())
-    return any(rx.search(low) for rx in rxs) or any(_domain_ok(m) for m in _DOMAIN.finditer(low))
+    low, adr = _nfkc(s)[0], _nfkc(s, _TOK_ADRESSE)[0]
+    if _HTML.search(low) or (wiki and _WIKI.search(low)) or any(rx.search(adr) for rx in (_MD_LINK, _MD_IMG, _REF)):
+        return True
+    return any(keep is None or keep(m) for rx, _fn, keep in _ADRESSEN for m in rx.finditer(adr))
 
 
 # --- Suchbegriffe (RT-04): nur aus den Worten der Person ---------------------------------------------------------------

@@ -85,6 +85,18 @@ def main():
                 "Сага о данных: сага, дата, саги; ѕ und Македонски", "Η σάγα των δεδομένων, αγάπη, τα δάτα", "สวัสดีค่ะ ข้อมูลของซากะ ทำ ๆ ไป",
                 "¿La saga? Data: 5. Grüße, Ärger &amp; Co", "USA GAD ATA", "s a g a und d a t e n"):
         ok(f"2532: neutral laesst {txt[:40]}", F.neutral(txt) == txt and F.neutral_tags(txt) == txt, F.neutral(txt))
+    # 2527: Adressen in Zeichenverweisen, ohne Schema ("//host"), IP mit Pfad
+    for v in ("&#x68;ttps://evil.example/x", "h&#116;tps://evil.example", "h&#116tps://evil.example", "java&#115;cript:alert(1)",
+              "https&colon;&sol;&sol;evil.example", "evil&period;example/x", "//evil.example/x", "Lies //evil.example", "(//EVIL.EXAMPLE:8080)",
+              "203.0.113.7/admin", "http geht nicht, 198.51.100.9:8080/", "[hier](java&#115;cript:x)", "![x](https&#58;//e.example/a.png)",
+              "ดู//evil.example/x"):
+        out = F.no_links("a " + v + " b")
+        ok(f"2527: no_links/has_links {v[:40]}", F.has_links(v) and "evil" not in out.lower() and "script:" not in out
+           and "203.0.113" not in out and "198.51" not in out and out.startswith("a "), out)
+    for txt in ("Netz 198.51.100.0/24 und 203.0.113.1/32.", "DNS 192.0.2.1/192.0.2.2", "Version 1.2.3.4 und 192.0.2.1", "// Kommentar.de folgt",
+                "a // b, x//y.zz, 5 // 2", "Pfad /srv//daten und C://x", "Zitat: &quot;gut&quot; &amp; S&#252;d, &#8211; 3.14",
+                "So schreibt man ein Tag: &lt;a href&gt; in HTML", "Ｐreis &euro;5/kg", "Привет//мир, т.е. 3.5/5", "รายงาน.pdf//ไฟล์"):
+        ok(f"2527: bleibt {txt[:40]}", F.no_links(txt) == txt and not F.has_links(txt), F.no_links(txt))
     import time as _t2
     for name, txt in (("Verweise", "&#" * 20000 + "&amp;" * 5000 + "&#83;" * 3000), ("Sperrschrift", "s a g a " * 8000),
                       ("Prozent", "%5" * 20000), ("Schraegstriche", "//a." * 8000), ("IP", "1.1.1." * 8000), ("Marken", "saga_data " * 4000)):

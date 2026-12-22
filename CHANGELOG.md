@@ -2248,6 +2248,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Teilen: Zugangsdaten in Adressen werden entfernt (4237).** `name:passwort@` in der geteilten Adresse, im Text und im
   Titel fällt beim Annehmen weg – vor dem Speichern und vor dem Modell. Parameter in der Adresse bleiben.
 - **KI-Datenrahmen: Erkennung der Markierung vereinheitlicht (2532).** Normale Texte bleiben unverändert.
+- **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.
 
 ### Sicherheit
 - **API/MCP: Strengere Datei-Regeln für Schlüssel mit Seitenbeschränkung (4220).** Ein Schlüssel mit `roots` setzt eine
