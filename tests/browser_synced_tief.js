@@ -81,6 +81,20 @@ function tog(n, inner, pre) {
   bad.splice(0);
   p.on('dialog', (d) => d.accept());
 
+  // 5: gleiche Block-ID beim Widget der Seite und im Original (Kennzahl: der Wert kommt vom Server, je Block-ID)
+  const db = async (title, n) => { const id = (await api('POST', '/api/notes', { title, kind: 'database' })).id; made.push(id); for (let i = 0; i < n; i++) made.push((await api('POST', '/api/notes', { title: 'z' + i, parent_id: id })).id); return id; };
+  const d7 = await db('TS4288 sieben', 7), d2 = await db('TS4288 zwei', 2);
+  const kz = (dbid, title) => ({ id: 'wg', type: 'widget', data: { kind: 'metric', title, cfg: { db: dbid, agg: 'count' } } });
+  const wa = await mk('TS4288 Widget Original', [{ id: 'o', type: 'synced', data: { blocks: [kz(d2, 'Im Original')] } }]);
+  const wsid = (await get(wa))[0].data.sid;
+  const wb = await mk('TS4288 Widget Kopie', [P('oben', 'Seite'), kz(d7, 'Der Seite'), { id: 'k', type: 'synced', data: { sid: wsid } }]);
+  await open(wb); await sleep(2500);
+  const lesen = () => p.evaluate(() => Array.from(document.querySelectorAll('#pg-editor .wg-blk')).map((w) => ({ copy: !!w.closest('.hk-sync.copy'), text: w.innerText.replace(/\s+/g, ' ') })));
+  const wv = await lesen();
+  const seite = wv.find((x) => !x.copy), kopie = wv.find((x) => x.copy);
+  ok('Widget der Seite zeigt seinen Wert', !!seite && /7/.test(seite.text), wv);
+  ok('Widget in der Kopie zeigt nicht den Wert des Seiten-Widgets', !!kopie && !/7/.test(kopie.text), wv);
+
   ok('keine Seitenfehler', errs.length === 0, errs.slice(0, 5));
   for (const id of made.reverse()) await api('DELETE', '/api/notes/' + id).catch(() => {});
   await br.close();

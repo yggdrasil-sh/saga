@@ -7438,6 +7438,9 @@
     this.card = el('div'); w.appendChild(this.card);
     this.card.addEventListener('click', function (e) { if (e.target.closest('a')) return; if (self.editable() && !self.panel) self.openPanel(); });
     WG.add(this); this.draw();
+    (function wait(n) {                                   // 4288: ob es in einer Kopie steht, zeigt sich erst eingehaengt
+      setTimeout(function () { if (w.isConnected) { if (wgInCopy(self) && !self.panel) self.draw(); } else if (n > 0) wait(n - 1); }, 80);
+    })(25);
     if (wgServer(this.data) && !S.loading && S.cur && !(this.block && S.wvals && this.block.id in S.wvals)) wgSoon();   // z. B. im eben aufgeklappten Toggle
     if (wgMine(this) && this.editable()) (function wait(n) {
       setTimeout(function () {
@@ -7459,8 +7462,12 @@
     if (this.data.kind === 'chart' && this.data.cfg && typeof this.data.cfg === 'object') wgChartClean(this.data.cfg);
     if (this.block && this.block.dispatchChange) this.block.dispatchChange(); else { S.dirtyBody = true; schedule(); }
   };
+  // 4288: Werte gibt es nur fuer die Widgets, die die Seite selbst speichert. Der Inhalt einer Kopie gehoert nicht dazu -
+  // ein Widget darin kann dieselbe Block-ID wie eines der Seite haben
+  function wgInCopy(x) { return !!(x.w && x.w.closest('.hk-sync.copy')); }
   WidgetTool.prototype.value = function () {
     if (this.pv) return this.pv;
+    if (wgInCopy(this)) return null;
     var bid = this.block && this.block.id;
     return (S.wvals && bid && S.wvals[bid]) || null;
   };
