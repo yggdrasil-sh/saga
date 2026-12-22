@@ -2221,13 +2221,18 @@ def _bezug_schreiben(uid, nid, ersetzt, beleg, leeren=False, now=None):
 
 def bezug_lesen(tok, rid):
     """4066: Beziehungen einer Erinnerung fuer get_page -> {"ersetzt"?, "ersetzt_durch"?, "beleg_fuer"?} (IDs lebender Zeilen).
-    Nur eigene Gedaechtnis-Zeilen und Token mit Bereich "memory", sonst {}. update_row ersetzt die Liste als Ganzes -
-    so laesst sie sich vorher lesen."""
+    Nur eigene Gedaechtnis-Zeilen und Token mit Bereich "memory", das die gebundene Datenbank lesen darf (wie recall; mit
+    roots auf nur einzelne Zeilen also nie), sonst {}. Archivierte und geloeschte Zeilen fehlen: wer die Liste so
+    zurueckschreibt (update_row ersetzt sie als Ganzes), entfernt die Beziehungen zu ihnen."""
     if not tok.has("memory"):
         return {}
     with _db() as c:
         b = binding(tok.uid, c)
         if not b["db"] or not _live_ids(c, tok.uid, b["db"], [rid]):
+            return {}
+        try:
+            _check(c, tok, tok.uid, b["db"], "view")      # roots: ohne die Datenbank keine IDs anderer Zeilen
+        except Fail:
             return {}
         rows = c.execute("SELECT von, nach, art FROM mem_bezug WHERE uid=? AND (von=? OR nach=?)", (tok.uid, rid, rid)).fetchall()
         live = _live_ids(c, tok.uid, b["db"], {x for r in rows for x in r[:2]})

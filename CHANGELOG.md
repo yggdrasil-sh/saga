@@ -1375,7 +1375,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Gedächtnis: Kleinigkeiten im Schattenmodus (2617).** Verknüpfungen zählen in `SAGA_MEMORY_CACHE_MB` und in der
   Admin-Statistik mit; die Spalte „Datum“ eines Schnappschusses nennt den Tag der Konto-Zeitzone wie der Titel.
 - **Gedächtnis: Doppel-Kandidaten ohne abgelöste Einträge (4066).** `get_page` zeigt jetzt `ersetzt`, `beleg_fuer` und
-  `ersetzt_durch`, damit sich die Liste vor einem `update_row` lesen lässt.
+  `ersetzt_durch` (nur für Schlüssel, die die Gedächtnis-Datenbank lesen dürfen). Genannt werden nur lebende Zeilen: wer die
+  Liste mit `update_row` zurückschreibt, löscht Beziehungen zu archivierten oder gelöschten Zeilen.
 - **Graph und Einstellungen (2621).** Der Schatten-Puls übersteht eine geänderte Einstellung, „Wird aufgebaut …“ bleibt
   nach langen Läufen nicht stehen, und gekappte Verknüpfungen erscheinen als „gekürzt“.
 - **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv

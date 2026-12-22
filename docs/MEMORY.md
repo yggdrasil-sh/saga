@@ -353,8 +353,10 @@ nichts angelegt) und MCP `update_row` (dieselben Parameter, nur für Zeilen der 
 des Tokens, sonst 400 bzw. 403; nie die Kollegin; die Liste ist der **neue Stand**, `[]` entfernt, fehlt der Parameter, bleibt die
 Art unberührt; `update_row` darf auch nur diese Parameter ohne Eigenschaften bekommen). Eine Zeile kann sich nicht selbst ersetzen
 (400). Die Antwort nennt `ersetzt` bzw. `beleg_fuer`. Den bisherigen Stand zeigt MCP `get_page` (4066, nur eigene
-Gedächtnis-Zeilen und Token mit Bereich `memory`): `ersetzt`?, `beleg_fuer`? und `ersetzt_durch`? (IDs der lebenden Zeilen) –
-vor `update_row` lesen und die Liste ergänzen. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
+Gedächtnis-Zeilen, Token mit Bereich `memory`, das die gebundene Datenbank lesen darf – mit `roots` auf einzelne Zeilen
+also nicht): `ersetzt`?, `beleg_fuer`? und `ersetzt_durch`?. **Vorsicht:** Genannt werden nur lebende Zeilen. Wer die Liste
+ergänzt und mit `update_row` zurückschreibt, löscht damit die Beziehungen zu archivierten oder gelöschten Zeilen, die
+`get_page` nicht nennt. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
 Papierkorb, archiviert, gelöscht) stören nicht – recall zählt nur lebende Zeilen.
 
 **recall:**

@@ -77,11 +77,11 @@ def tok_obj(uid):
     return apitok.Tok(10 ** 9 + 39160 + {A: 0, B: 1, C: 2, D: 3}[uid], uid, "gd", "sga_gd", apitok.SCOPES, None, None)
 
 
-def token(uid, scopes):
+def token(uid, scopes, roots=None):
     import secrets
     raw = apitok.PREFIX + secrets.token_urlsafe(32)
     pg("INSERT INTO api_token (uid, name, hash, prefix, scopes, roots, created, expires) VALUES (?,?,?,?,?,?,?,?)",
-       (uid, "gd-test", _tok_hash(raw), raw[:12], json.dumps(apitok.norm_scopes(scopes)), None, time.time(), time.time() + 3600))
+       (uid, "gd-test", _tok_hash(raw), raw[:12], json.dumps(apitok.norm_scopes(scopes)), json.dumps(roots) if roots else None, time.time(), time.time() + 3600))
     return raw
 
 
@@ -455,6 +455,30 @@ def main():
         ok("4066: get_page nennt beleg_fuer", bel.get("beleg_fuer") == [R["bz3a"]], bel)
         ohne = seite(token(A, ["mcp", "read:pages"]), R["bz1b"])
         ok("4066: ohne Bereich memory keine Beziehungen", "ersetzt" not in ohne and ohne.get("id") == R["bz1b"], ohne)
+
+        # roots und Sichtbarkeit: sensibel, Papierkorb, archiviert - in beiden Richtungen
+        felder = ("ersetzt", "ersetzt_durch", "beleg_fuer")
+        for ziel in ("sens", "trash", "arch"):
+            kante(R["bz1b"], R[ziel])
+        kante(R["sens"], R["bz1a"])
+        kante(R["trash"], R["bz1a"])
+        kante(R["arch"], R["bz1a"])
+        sc = ["mcp", "memory", "read:pages"]
+        for name, roots in (("eine Zeile", [R["bz1b"]]), ("beide Zeilen", [R["bz1b"], R["bz1a"]])):
+            tr_ = token(A, sc, roots)
+            for k in ("bz1b", "bz1a"):
+                if R[k] not in roots:
+                    continue
+                s_ = seite(tr_, R[k])
+                ok(f"4066: roots auf {name}: {k} ohne Beziehungsfelder", s_.get("id") == R[k] and not set(felder) & set(s_), s_)
+        tdb = token(A, sc, [mem_a])
+        for name, t_ in (("roots auf die Datenbank", tdb), ("ohne roots", tg)):
+            a_, b_ = seite(t_, R["bz1b"]), seite(t_, R["bz1a"])
+            ok(f"4066: {name}: nur lebende IDs (sensibel ja, geloescht und archiviert nie)",
+               a_.get("ersetzt") == sorted([R["bz1a"], R["sens"]]) and b_.get("ersetzt_durch") == sorted([R["bz1b"], R["sens"]]), (a_, b_))
+        ok("4066: jede genannte ID laesst sich mit demselben Schluessel oeffnen", seite(tdb, R["sens"]).get("id") == R["sens"])
+        for von, nach in (("bz1b", "sens"), ("bz1b", "trash"), ("bz1b", "arch"), ("sens", "bz1a"), ("trash", "bz1a"), ("arch", "bz1a")):
+            weg(R[von], R[nach])
 
         # --- REST und MCP ---------------------------------------------------------------------------------------------
         ta = token(A, ["memory"])
