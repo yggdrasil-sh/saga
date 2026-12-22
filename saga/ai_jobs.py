@@ -283,9 +283,11 @@ _SHARE_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # bleiben. Linear: jeder Versuch endet spaetestens am naechsten "/".
 _USERINFO = re.compile(r"([a-z][a-z0-9+.\-]{0,20}://)([^\s/?#\\<>\"|]*)@", re.I)
 # Zeichen, die auch Text UM eine Adresse trennen koennen (in einem Passwort aber erlaubt sind)
-_TRENNER = re.compile(r"[,;()\[\]{}`']")
+_TRENNER = re.compile(r"[,;()\[\]{}`'„“”»«]")
 _HOST = re.compile(r"(?:localhost|(?:[0-9]{1,3}\.){3}[0-9]{1,3}|\[[0-9a-f:.]{2,45}\]|"
                    r"(?:[^\W_](?:[\w\-]{0,61}[^\W_])?\.){1,8}(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?::[0-9]{1,5})?", re.I)
+# einfacher Rechnername gilt nur MIT Port als Host ("intranet:8080,"); ohne Port waere es ein Benutzername
+_NAME_PORT = re.compile(r"[^\W_](?:[\w\-]{0,61}[^\W_])?:(?P<port>[0-9]{1,5})")
 _TOKEN_SCHEMA = ("http://", "https://", "ws://", "wss://")
 
 
@@ -294,12 +296,20 @@ def _ganzer_host(m):
     return tld is None or tld.lower().startswith("xn--") or ai_frame._TLDS is None or tld.lower() in ai_frame._TLDS
 
 
+def _host_vor_trenner(s, pos):
+    """Steht ab pos ein Host (oder Name:Port, 1-65535) und direkt danach ein Trennzeichen?"""
+    h = _HOST.match(s, pos)
+    if h and _ganzer_host(h) and _TRENNER.match(s, h.end()):
+        return True
+    n = _NAME_PORT.match(s, pos)
+    return bool(n and 0 < int(n.group("port")) <= 65535 and _TRENNER.match(s, n.end()))
+
+
 def _zugang(m):
     schema, rumpf = m.group(1), m.group(2)
     ende, i = len(rumpf), rumpf.find("@")
     while i >= 0:                       # "u:pw@host.example,anna@b": nach dem "@" steht schon der Host, dann ein Trenner
-        h = _HOST.match(rumpf, i + 1)
-        if h and _ganzer_host(h) and _TRENNER.match(rumpf, h.end()):
+        if _host_vor_trenner(rumpf, i + 1):
             ende = i
             break
         i = rumpf.find("@", i + 1)
@@ -308,8 +318,7 @@ def _zugang(m):
     if trenner is None:                 # Name ohne Passwort bleibt (ssh://git@host) - ausser bei Web-Adressen (Token)
         weg = doppel >= 0 or schema.lower().endswith(_TOKEN_SCHEMA)
     else:                               # nur "name:passwort", und davor steht nicht schon ein Host ("https://x.de,a@b")
-        davor = _HOST.fullmatch(zugang, 0, trenner.start())
-        weg = 0 <= doppel < trenner.start() and not (davor and _ganzer_host(davor))
+        weg = 0 <= doppel < trenner.start() and not _host_vor_trenner(zugang, 0)
     return schema + rest if weg else m.group(0)
 
 

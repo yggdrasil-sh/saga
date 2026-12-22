@@ -324,7 +324,11 @@ def part_zugang(cA):
             "{https://x.example}@anna", "https://x.example:8443,anna@b.example", "http://192.0.2.1,anna@b.example",
             "http://localhost:3000,anna@b.example", "http://[2001:db8::1],anna@b.example", "http://intranet,anna@b.example",
             "ssh://git@host.example/x.git", "git+ssh://git@host.example/x.git", "ftp://anonymous@datei.example/x",
-            "clone ssh://git@host.example:22/x.git und https://x.example|a@b.example")
+            "clone ssh://git@host.example:22/x.git und https://x.example|a@b.example",
+            # einfacher Rechnername mit Port vor einem Trennzeichen ist ein Host
+            "Server: http://intranet:8080,anna@firma.example", "[lokal](http://intranet:8080)@anna", "http://nas:5000;a@b.example",
+            "http://nas:65535,a@b.example", "http://intranet:8080“@anna", "„http://x.example“@anna", "»http://x.example«@anna",
+            "http://x.example”@anna", "«http://x.example»@anna")
     for v in heil:
         sh, err = ai_jobs.parse_shared({"shared": {"text": v}}, "share")
         ok(f"4237: bleibt {v}", err is None and sh["text"] == v, sh)
@@ -335,7 +339,11 @@ def part_zugang(cA):
            ("https://Geheimtoken@z.example/x.git", "https://z.example/x.git"), ("http://Geheimtoken@z.example", "http://z.example"),
            ("git+https://Geheimtoken@z.example", "git+https://z.example"), ("redis://:Geheim@z.example", "redis://z.example"),
            ("ssh://git:Geheim@z.example/x.git", "ssh://z.example/x.git"), ("https://max@z.example:Geheim@z.example", "https://z.example"),
-           ("https://anna.b:Geheim,1@z.example", "https://z.example"), ("|https://u:Geheim@z.example|a@b.example|", "|https://z.example|a@b.example|"))
+           ("https://anna.b:Geheim,1@z.example", "https://z.example"), ("|https://u:Geheim@z.example|a@b.example|", "|https://z.example|a@b.example|"),
+           ("http://anna:8080geheim@z.example", "http://z.example"), ("http://anna:12345@z.example", "http://z.example"),
+           ("http://anna:8080geheim,x@z.example", "http://z.example"), ("http://anna:70000,x@z.example", "http://z.example"),
+           ("http://anna:0,x@z.example", "http://z.example"), ("https://u:Geheim@nas:5000,a@b.example", "https://nas:5000,a@b.example"),
+           ("https://u:Ge“heim»@z.example", "https://z.example"))
     for v, soll in weg:
         sh, err = ai_jobs.parse_shared({"shared": {"text": v}}, "share")
         ok(f"4237: entfernt aus {v}", err is None and sh["text"] == soll, sh)
