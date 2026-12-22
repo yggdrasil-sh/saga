@@ -4417,6 +4417,7 @@
  "Oft abgerufene Erinnerungen größer, kürzlich abgerufene leuchten": "ความจำที่ถูกเรียกบ่อยจะใหญ่ขึ้น ความจำที่เพิ่งถูกเรียกจะเรืองแสง",
  "ohne /.well-known/openid-configuration": "ไม่ต้องใส่ /.well-known/openid-configuration",
  "ohne Ablauf": "ไม่มีวันหมดอายุ",
+ "Ohne Antwort": "ไม่มีคำตอบ",
  "Ohne Art": "ไม่มีประเภท",
  "Ohne Cloudflare-Token (unten unter „DNS“) holt der Knoten es per TLS-ALPN-01 – das klappt nur, wenn {name}:443 bei Saga ankommt. Mit Token geht es per DNS-01 auch vorher.": "หากไม่มีโทเค็น Cloudflare (ด้านล่างที่ \"DNS\") โหนดจะขอใบรับรองด้วย TLS-ALPN-01 – ได้เฉพาะเมื่อ {name}:443 มาถึง Saga หากมีโทเค็นจะใช้ DNS-01 ได้ก่อนหน้านั้น",
  "Ohne diese Seite": "ไม่ใช้หน้านี้",

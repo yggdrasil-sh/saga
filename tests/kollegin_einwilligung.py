@@ -531,6 +531,51 @@ def run():
        and q("SELECT COALESCE(SUM(n), 0) FROM ai_usage WHERE uid=?", (B,))[0][0] == used1
        and len(q("SELECT 1 FROM ai_turn WHERE uid=? AND role='ai'", (B,))) == nt, (st, ev, used1))
     setai(url=FAKE + "/v1", pinned=["127.0.0.1"])
+    # --- 2540: Modellfehler ohne Antwort - der eigene Zug ist als fehlgeschlagen markiert, zaehlt nicht, kein Kontext ------
+    def mine(u, text):
+        return [r for r in q("SELECT fields FROM ai_turn WHERE uid=? AND role='me' AND text=?", (u, text))]
+
+    def failed(u, text):
+        rows_ = mine(u, text)
+        f = rows_[-1][0] if rows_ else None
+        f = json.loads(f) if isinstance(f, str) else f
+        return bool(rows_) and bool((f or {}).get("failed"))
+
+    ok("2540: Modellfehler ohne Antwort -> eigener Zug bleibt erhalten und traegt fields.failed", failed(B, "Hallo nochmal"),
+       mine(B, "Hallo nochmal"))
+    th = req("GET", "/api/ai/thread", B)[1]
+    last = [x for x in th.get("turns", []) if x.get("text") == "Hallo nochmal"]
+    ok("2540: GET /api/ai/thread liefert Text und fields.failed", len(last) == 1 and (last[0].get("fields") or {}).get("failed") is True,
+       last)
+    n_all = len(q("SELECT 1 FROM ai_turn WHERE uid=? AND role='me'", (B,)))
+    ok("2540: fehlgeschlagene Frage zaehlt nicht fuer die 200 je 24 h", ai_saga.turns_today(B) == n_all - 1,
+       (ai_saga.turns_today(B), n_all))
+    st, ev = sse("/api/ai/thread", B, {"q": "Bist du wieder da?"})
+    msgs = ((fake("GET", "/_last") or {}).get("body") or {}).get("messages") or []
+    um = msgs[-1]["content"] if msgs else ""
+    ok("2540: fehlgeschlagene Frage nicht im Gespraechskontext, beantwortete schon", get(ev, "done") is not None
+       and "Hallo nochmal" not in um and "> Danke!" in um and not failed(B, "Bist du wieder da?"), um[-900:])
+    setai(model="fake-empty")
+    st, ev = sse("/api/ai/thread", B, {"q": "Leere Antwort?"})
+    ok("2540: leere Antwort des Modells -> auch fehlgeschlagen", (get(ev, "error") or {}).get("partial") is False
+       and failed(B, "Leere Antwort?"), (ev, mine(B, "Leere Antwort?")))
+    setai(model="fake-hang", timeout=5)
+    st, ev = sse("/api/ai/thread", B, {"q": "Nur halb?"})
+    ok("2540: Fehler nach Teilantwort -> der eigene Zug behaelt seinen Platz", (get(ev, "error") or {}).get("partial") is True
+       and len(mine(B, "Nur halb?")) == 1 and not failed(B, "Nur halb?"), (ev, mine(B, "Nur halb?")))
+    setai(model="fake-slow", timeout=30)
+    c = http.client.HTTPConnection(B_.hostname, B_.port, timeout=20)
+    c.request("POST", "/api/ai/thread", body=json.dumps({"q": "Doch nicht"}), headers={
+        "Host": HOST, "Accept-Language": "de", "Content-Type": "application/json", "Cookie": "saga=" + ck(B), "X-Saga": "1"})
+    r = c.getresponse()
+    r.readline()
+    time.sleep(1)
+    r.close()
+    c.close()
+    time.sleep(10)
+    ok("2540: Abbruch durch den Menschen -> Zug bleibt und zaehlt", len(mine(B, "Doch nicht")) == 1 and not failed(B, "Doch nicht"),
+       mine(B, "Doch nicht"))
+    setai(model="fake", timeout=10)
     ta = ai_saga.thread_task(A, "Hello, what can you do?")
     ok("2538: thread_task: Sie-Anrede aus den Einstellungen; Auftrags-Schalter in der Sprache der Frage nur, wenn Auftraege an",
        "Address the person formally" in ta and (("«As a job»" in ta) == bool(ai_plan.jobs_on(A))) and "pages, tasks and appointments" in ta, ta)

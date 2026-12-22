@@ -272,6 +272,7 @@
       me.appendChild(el('p', 'sg-me-t', tn.text));
       var shf = tn.fields && tn.fields.shared;            // 2275: Auftrag zu geteiltem Inhalt (nur Host, nie der Text)
       if (shf) me.appendChild(el('p', 'sg-me-shared', shareLabel(shf.host, shf.title)));
+      if (tn.fields && tn.fields.failed) me.appendChild(el('p', 'sg-me-shared', T('Ohne Antwort')));   // 2540
       return me;
     }
     if (jobsOn() && (tn.zug === 'plan' && tn.job_id || tn.zug === 'ask' || tn.zug === 'refuse')) return jobTurn(tn);
@@ -676,6 +677,7 @@
     if (!q || G.run) return;
     var feed = $('sg-feed'), e = $('sg-empty'); if (e) e.remove();
     feed.appendChild(turnNode({ role: 'me', text: q }));
+    var dictated = DI.dictated;                        // 2540: kommt bei einem Fehler mit dem Text zurueck
     ta.value = ''; DI.dictated = false;                // /api/ai/thread hat kein input (15.5) - diktierte Fragen wie getippte
     var card = el('article', 'sg-card sg-ai sg-live'); card.appendChild(head(24));
     var body = el('div', 'sg-answer'); card.appendChild(body); feed.appendChild(card);
@@ -697,6 +699,7 @@
       if (err && err.name === 'AbortError') { card.classList.add('sg-stopped'); return; }
       var p = el('p', 'sg-err', err.message); p.setAttribute('role', 'alert');
       card.appendChild(p); card.classList.remove('sg-live');
+      if (!text && !ta.value) { ta.value = q; DI.dictated = dictated; }   // 2540: ohne Antwort - zum erneuten Senden
       if (err.status === 403 && err.data && err.data.consent === 'needed') S.load().then(page);
     }).then(function () { G.run = null; busy(false); try { ta.focus({ preventScroll: true }); } catch (x) { ta.focus(); } });
   }

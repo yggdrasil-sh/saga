@@ -4417,6 +4417,7 @@
  "Oft abgerufene Erinnerungen größer, kürzlich abgerufene leuchten": "Часто вызываемые воспоминания крупнее, недавно вызванные светятся",
  "ohne /.well-known/openid-configuration": "без /.well-known/openid-configuration",
  "ohne Ablauf": "без срока действия",
+ "Ohne Antwort": "Без ответа",
  "Ohne Art": "Без типа",
  "Ohne Cloudflare-Token (unten unter „DNS“) holt der Knoten es per TLS-ALPN-01 – das klappt nur, wenn {name}:443 bei Saga ankommt. Mit Token geht es per DNS-01 auch vorher.": "Без токена Cloudflare (ниже в разделе «DNS») узел получает его через TLS-ALPN-01 — это работает, только если {name}:443 доходит до Saga. С токеном через DNS-01 — и раньше.",
  "Ohne diese Seite": "Без этой страницы",

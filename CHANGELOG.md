@@ -1368,6 +1368,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Ort „Saga“: Frage ohne Antwort zählt nicht mehr (2540).** Bricht das Modell ohne ein Stück Antwort ab, bleibt die
+  eigene Frage sichtbar („Ohne Antwort“), zählt aber nicht für die 200 Fragen je 24 Stunden und geht nicht in den nächsten
+  Gesprächskontext. Im Web steht der Text wieder im Eingabefeld zum erneuten Senden. Keine Migration.
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder
   Doppelgänger-Buchstaben) erscheint wie in der Adresszeile als Punycode (`xn--…`). Bidi- und andere dort verbotene Zeichen
   im Host werden beim Teilen abgelehnt (`400 shared`).

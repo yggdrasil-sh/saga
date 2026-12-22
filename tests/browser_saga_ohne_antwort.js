@@ -1,0 +1,77 @@
+// Bugs-DB 2540 - Ort "Saga": scheitert das Modell ohne ein Stueck Antwort, bleibt der Text der Person erhalten:
+// Blase + Fehler im Verlauf, Text wieder im Eingabefeld (erneut senden), nach dem Neuladen "Ohne Antwort" an der Frage.
+// Nach einer Teilantwort bleibt das Feld leer und die Frage unmarkiert.
+// Richtet sich selbst ein: tests/kollegin_einwilligung.py --browser-setup/--browser-teardown, Fake-Modell tests/fakeai.py
+// ("fake-500" = Fehler ohne Antwort, "fake-hang" mit Zeitlimit 5 s = Fehler nach Teilantwort).
+// Env: SAGA_BASE, BASE_URL (Saga-Domain), HK_FAKEAI_PORT (Standard 8955), PY (python).
+const PWL = require(process.env.PLAYWRIGHT || 'playwright');
+const FF = process.env.BR === 'firefox', chromium = FF ? PWL.firefox : PWL.chromium;
+const { execFileSync, spawn } = require('child_process');
+const path = require('path');
+const E = Object.assign({}, process.env, { HK_FAKEAI_PORT: process.env.HK_FAKEAI_PORT || '8955' });
+const BASE = E.SAGA_BASE || 'http://127.0.0.1:8950';
+const PORT = E.HK_FAKEAI_PORT; const PY = E.PY || 'python';
+const HERE = __dirname;
+const R = []; const ok = (n, c, x) => { R.push([n, !!c]); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' ' + JSON.stringify(x === undefined ? '' : x).slice(0, 700))); };
+const errs = [];
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(150); } return null; };
+const py = (...a) => JSON.parse(execFileSync(PY, [path.join(HERE, 'kollegin_einwilligung.py'), ...a], { env: E, encoding: 'utf8' }).trim().split('\n').pop());
+const setai = (kw) => execFileSync(PY, ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); import kollegin_einwilligung as k; k.setai(wait=True, ' + kw + ')', HERE],
+  { env: E, encoding: 'utf8' });
+const api = (p, m, u, b) => p.evaluate(([m, u, b]) => fetch(u, { method: m, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Saga': '1' },
+  body: b ? JSON.stringify(b) : undefined }).then(r => r.text().then(t => { let d = null; try { d = JSON.parse(t); } catch (e) { d = t; } return { s: r.status, d }; })), [m, u, b]);
+const STATE = () => {
+  const mes = [].slice.call(document.querySelectorAll('#sg-feed .sg-me'));
+  return { val: document.getElementById('sg-ta').value, busy: !document.getElementById('sg-stop').hidden,
+    errs: document.querySelectorAll('#sg-feed .sg-err').length,
+    mine: mes.map(m => ({ t: (m.querySelector('.sg-me-t') || {}).textContent, mark: (m.querySelector('.sg-me-shared') || {}).textContent || '' })) };
+};
+
+(async () => {
+  const fk = spawn(PY, [path.join(HERE, 'fakeai.py'), PORT], { stdio: 'ignore' });
+  await sleep(800);
+  const cfg = py('--browser-setup');
+  setai("model='fake-500'");
+  const br = await chromium.launch(!FF && E.PW_CHANNEL ? { channel: E.PW_CHANNEL } : {});
+  try {
+    const ctx = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE' });
+    const p = await ctx.newPage(); p.on('pageerror', e => { errs.push(e.message); console.log('[err]', e.message); });
+    await p.goto(BASE + '/login'); await p.fill('input[name=username]', cfg.a); await p.fill('input[name=password]', cfg.pw);
+    await Promise.all([p.waitForNavigation(), p.press('input[name=password]', 'Enter')]);
+    await api(p, 'PUT', '/api/account/lang', { lang: 'de' });
+    await api(p, 'POST', '/api/first-steps', { answer: 'no' });
+    const st = await api(p, 'GET', '/api/ai/status');
+    if (st.d && st.d.intro && (!st.d.consent || st.d.consent.state !== 'granted'))
+      await api(p, 'POST', '/api/ai/consent', { answer: 'no_ideas', version: st.d.intro.version, host: st.d.intro.host });
+    const open = async () => { await p.goto(BASE + '/saga');
+      await until(() => p.evaluate(() => !document.getElementById('sg-ask').hidden && document.getElementById('sg-keep').textContent !== ''), 10000); };
+    const ask = async (q) => { await p.fill('#sg-ta', q); await p.press('#sg-ta', 'Enter');
+      await until(() => p.evaluate(() => document.getElementById('sg-stop').hidden && document.querySelectorAll('#sg-feed .sg-err').length > 0), 20000); };
+    await open();
+    await ask('Wann ist der Elternabend?');
+    let s = await p.evaluate(STATE);
+    ok('2540: Fehler ohne Antwort - Frage bleibt im Verlauf, Fehler sichtbar', s.errs === 1 && s.mine.length === 1 && s.mine[0].t === 'Wann ist der Elternabend?', s);
+    ok('2540: Text steht wieder im Eingabefeld', s.val === 'Wann ist der Elternabend?', s);
+    await open();
+    s = await p.evaluate(STATE);
+    ok('2540: nach dem Neuladen „Ohne Antwort“ an der Frage', s.mine.length === 1 && s.mine[0].mark === 'Ohne Antwort', s);
+    setai("model='fake-hang', timeout=5");
+    await ask('Und das Fest?');
+    s = await p.evaluate(STATE);
+    ok('2540: Fehler nach Teilantwort - Eingabefeld bleibt leer', s.errs === 1 && s.val === '', s);
+    await open();
+    s = await p.evaluate(STATE);
+    ok('2540: Frage mit Teilantwort ist nicht markiert', s.mine.length === 2 && s.mine[1].t === 'Und das Fest?' && s.mine[1].mark === '', s);
+    ok('keine Skriptfehler', errs.length === 0, errs);
+  } catch (e) {
+    ok('Ausnahme', false, String(e && e.stack || e));
+  } finally {
+    await br.close().catch(() => {});
+    try { py('--browser-teardown'); } catch (e) { console.log('[teardown]', String(e).slice(0, 300)); }
+    fk.kill();
+  }
+  const bad = R.filter(r => !r[1]).length;
+  console.log(`== ${R.length - bad}/${R.length} OK`);
+  process.exit(bad ? 1 : 0);
+})();

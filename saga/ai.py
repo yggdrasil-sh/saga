@@ -2062,14 +2062,15 @@ def _refund(uid):
         c.execute("UPDATE ai_usage SET n = n - 1 WHERE uid=? AND day=? AND n > 0", (uid, _today()))
 
 
-def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None):
+def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, failed=None):
     """Antwort als SSE: Anfrage an das Modell im Thread, Stuecke ueber eine Warteschlange in die Event-Schleife.
     Der Platz aus _gate wird am Ende freigegeben (auch bei Abbruch durch den Client). Ereignis 'status' {thinking}
     meldet eine Denkphase des Modells; 'done' enthaelt cut=true, wenn die Antwort abgeschnitten wurde.
     prep(emit, stop) (2.1, Websuche): laeuft vorher im selben Thread, darf Ereignisse schicken (emit(typ, daten)) und
     gibt die Nachrichten fuer das Modell zurueck (None = messages) oder {text, extra} = Antwort ohne Modell.
     finish(text) -> Felder fuer 'done' (ueberschreiben quota_left, z. B. nach einer Websuche); eine Liste unter "sources"
-    geht stattdessen vorher als zweites Ereignis 'sources' (ersetzt das vom Anfang - Clients ueberschreiben, 2542)."""
+    geht stattdessen vorher als zweites Ereignis 'sources' (ersetzt das vom Anfang - Clients ueberschreiben, 2542).
+    failed() (2540): Fehler ohne ein einziges Stueck Antwort - vor dem Ereignis 'error' (nicht bei Abbruch durch Client)."""
     loop = asyncio.get_running_loop()
     q = asyncio.Queue()
     halt = threading.Event()
@@ -2136,6 +2137,11 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None):
                     if not text and quota:                 # nichts bekommen: Anfrage nicht aufs Kontingent anrechnen
                         await asyncio.to_thread(_refund, uid)
                         left = None if quota_left is None else min(quota, quota_left + 1)
+                    if not text and failed:
+                        try:
+                            await asyncio.to_thread(failed)
+                        except Exception as ex:  # noqa: BLE001 - die Fehlermeldung geht trotzdem raus
+                            print(f"ai: {type(ex).__name__}", flush=True)
                     yield _fmt("error", {"error": val, "partial": bool(text), "quota_left": left})
                     return
                 else:
