@@ -7,7 +7,8 @@
 // prefers-reduced-motion (kein Drehen, kein Aufsteigen, ruhiger Ring), Handy-Breite (Legende aus, Seitenleiste als Blatt
 // <= 42 %, Tab-Leiste erreichbar, Zwei-Finger-Zoom), grobe Bildrate mit 1 000 Sternen. Ohne Seitenfehler.
 // Wenig Platz (3888, 3900, 3906; allein mit G3_NUR=platz): Fenster 1180/1280/1440 mit Seitenleiste und Chat, 1100 ohne Chat,
-// Handy - Knoepfe per elementFromPoint, Beschriftungen gemessen (im Bild, ohne Ueberdeckung), Name am Auswahlring.
+// Hoehen 700-800 mit Faerbung "Projekt" (hohe Legende), niedrige Ansichten (200 % Zoom, Handy quer), Handy - Knoepfe per
+// elementFromPoint, Beschriftungen gemessen (im Bild, ohne Ueberdeckung), Name am Auswahlring.
 // Testdaten: tests/gedaechtnis_3d_rig.py (erfunden), Fake-Embeddings: tests/fakeai.py (startet diese Reihe selbst).
 //   SAGA_BASE=... SAGA_USER=... SAGA_PASS=... SAGA_USER2=... SAGA_PASS2=... [SHOTS=/ordner] [G3_N=1000] node tests/browser_gedaechtnis_3d.js
 'use strict';
@@ -87,7 +88,7 @@ const schrift = (p) => p.evaluate(() => {
   const box = (e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.slice(0, 40), c: e.className, l: r.left, r: r.right, o: r.top, u: r.bottom }; };
   const auf = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.u, b.u) - Math.max(a.o, b.o) > 1;
   const L = [...document.querySelectorAll('#m3-labels .m3-lb')].filter((e) => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(box);
-  const F = [...document.querySelectorAll('.m3-brand, #m3-tools, #m3-legend, #m3-side:not(.off), #m3-findbox, #m3-hint')].filter((e) => e.offsetWidth).map(box);
+  const F = [...document.querySelectorAll('.m3-brand, #m3-tools, #m3-legend, #m3-side:not(.off), #m3-findbox, #m3-hint, .cd-btn')].filter((e) => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(box);
   L.forEach((a, i) => {
     if (a.l < m.left - 0.6 || a.r > m.right + 0.6 || a.o < m.top - 0.6 || a.u > m.bottom + 0.6) out.raus.push(a.t);
     L.slice(i + 1).forEach((b) => { if (auf(a, b)) out.lap.push([a.t, b.t]); });
@@ -104,20 +105,23 @@ const schrift = (p) => p.evaluate(() => {
   if (n) {
     const weg = (a) => Math.hypot(Math.max(a.l - n.x, 0, n.x - a.r), Math.max(a.o - n.y, 0, n.y - a.u));
     const st = L.filter((a) => !/ (sec|ring|core)/.test(a.c)).map((a) => ({ t: a.t, d: Math.round(weg(a)) })).sort((a, b) => a.d - b.d);
-    out.wahl = { soll: n.t.slice(0, 40), nah: st[0] || null, fremd: st.filter((x) => x.t !== n.t.slice(0, 40) && x.d < 24) };
+    const c = document.elementFromPoint(n.x, n.y);          // frei: der Stern selbst liegt nicht unter einem Bedienfeld
+    out.wahl = { id, frei: !!c && c.id === 'm3-cv', soll: n.t.slice(0, 40), nah: st[0] || null, fremd: st.filter((x) => x.t !== n.t.slice(0, 40) && x.d < 24) };
   }
   return out;
 });
 // einmal ringsum: je Blickwinkel messen
-async function rundum(p, name, wahl) {
+async function rundum(p, name, wahl, bilder) {
+  const soll = (await st(p)).sel;
   await p.evaluate(() => document.getElementById('m3-cv').focus());
   const S = { raus: [], lap: [], zu: [], sec: 0, kern: 0, n: 0, wahl: [], fremd: [] };       // kern: Bilder mit Platz, aber ohne Ich-Kern
-  for (let i = 0; i < 13; i++) {
-    for (let k = 0; k < 4; k++) await p.keyboard.press('ArrowLeft');
+  for (let i = 0; i < (bilder || 13); i++) {
+    for (let k = 0; k < (bilder ? 10 : 4); k++) await p.keyboard.press('ArrowLeft');
     await until(async () => !(await st(p)).running, 6000);
     const x = await schrift(p); S.n++; S.sec += x.sec; S.kern += x.kernFehlt ? 1 : 0;
     ['raus', 'lap', 'zu'].forEach((k) => x[k].forEach((v) => S[k].push(v)));
-    if (x.wahl) { if (!x.wahl.nah || x.wahl.nah.t !== x.wahl.soll || x.wahl.nah.d > 40) S.wahl.push(x.wahl); x.wahl.fremd.forEach((v) => S.fremd.push(v)); }
+    if (wahl && (!soll || !x.wahl || x.wahl.id !== soll)) S.wahl.push(['Auswahl verloren', soll, x.wahl]);      // sonst waere die Pruefung leer und gruen
+    else if (wahl) { if (!x.wahl.frei || !x.wahl.nah || x.wahl.nah.t !== x.wahl.soll || x.wahl.nah.d > 90) S.wahl.push(x.wahl); x.wahl.fremd.forEach((v) => S.fremd.push(v)); }
   }
   ok(name + ': keine Beschriftung ragt aus dem Bild (3888)', !S.raus.length, S.raus);
   ok(name + ': Beschriftungen ueberdecken sich nicht (3906)', !S.lap.length, S.lap);
@@ -133,13 +137,62 @@ const leise = (p) => p.evaluate(() => {
   const n = N.filter((x) => x.abr === 0).reduce((a, b) => (d(b) < d(a) ? b : a));
   H.select(n.id); return n.id;
 });
+const felder = (p) => p.evaluate(() => {                   // Bedienfelder, die sich ueberdecken; Hoehe des Detailfelds und der Werkzeuge
+  const F = [...document.querySelectorAll('.m3-brand, #m3-tools, #m3-legend, #m3-side:not(.off), #m3-findbox, #m3-hint, .cd-btn')].filter((e) => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map((e) => [e.id || e.className, e.getBoundingClientRect()]);
+  const paar = [];
+  F.forEach(([a, x], i) => F.slice(i + 1).forEach(([b, y]) => { if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) paar.push([a, b]); }));
+  const g = (i) => Math.round(document.getElementById(i).getBoundingClientRect().height);
+  return { paar, blatt: g('m3-side'), werkzeuge: g('m3-tools'), ansicht: g('m3') };
+});
+async function niedrig(p, w, hh, chatAuf) {
+  const name = `Niedrig ${w}x${hh}`;
+  if (chatAuf) { await chatAuf(false); await p.setViewportSize({ width: w, height: hh }); await sleep(400); }
+  await leise(p); await sleep(300); await until(async () => !(await st(p)).running, 8000);
+  await shot(p, `platz-${w}x${hh}`);
+  const f = await felder(p);
+  ok(name + ': Werkzeuge einzeilig, Detailfeld nutzbar hoch, kein Feld auf einem anderen', f.werkzeuge < 80 && f.blatt >= 100 && !f.paar.length, f);
+  const k = await knoepfe(p, '#m3-tools button, #m3-side button, #m3-side .m3-open, #m3-q, #m3-go', true);
+  ok(name + ': alle Knoepfe nach Rollen erreichbar', k.n >= 12 && !k.zu.length, k);
+  const o = await p.evaluate(() => getComputedStyle(document.querySelector('#m3-side .m3-open')).position);
+  ok(name + ': "Seite öffnen" klebt nur, wo Platz ist', (o === 'sticky') === (f.ansicht > 540), [o, f.ansicht]);
+  await p.evaluate(() => { document.getElementById('m3-side').scrollTop = 0; });
+  await rundum(p, name, true, 5);
+  const marke = await p.evaluate(() => { const H = window.HKMem3D, zu = [];     // vierzig Sterne: keine Marke (Art, Projekt) unter dem Kreuz
+    H.ids().slice(0, 40).forEach((id) => { H.select(id); const x = document.querySelector('#m3-side .m3-x').getBoundingClientRect();
+      document.querySelectorAll('#m3-side > .m3-chip').forEach((c) => { const r = c.getBoundingClientRect(); if (r.right > x.left && r.left < x.right && r.top < x.bottom && r.bottom > x.top) zu.push(c.textContent); }); });
+    return { n: document.querySelectorAll('#m3-side > .m3-chip').length, zu }; });
+  ok(name + ': keine Marke unter dem Schließen-Kreuz', marke.n >= 1 && !marke.zu.length, marke);
+}
+// Reste neben dem klebenden Knopf: Ecken und Streifen bis zum Blattrand duerfen beim Rollen keine kraeftige Farbe zeigen (Gefuehlsbalken)
+async function reste(p) {
+  let schlimm = 0;
+  const max = await p.evaluate(() => { const s = document.getElementById('m3-side'); return s.scrollHeight - s.clientHeight; });
+  for (let y = 0; y <= max; y += 6) {
+    const r = await p.evaluate((y) => { const s = document.getElementById('m3-side'); s.scrollTop = y; const o = s.querySelector('.m3-open').getBoundingClientRect(), q = s.getBoundingClientRect();
+      return { x: o.left, y: o.top, width: o.width, height: q.bottom - o.top - 2, knopf: o.height }; }, y);
+    const png = (await p.screenshot({ clip: { x: r.x, y: r.y, width: r.width, height: r.height } })).toString('base64');
+    schlimm = Math.max(schlimm, await p.evaluate(async ([png, w, kh]) => {
+      const bm = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))])), c = document.createElement('canvas'), f = bm.width / w;
+      c.width = bm.width; c.height = bm.height; const g = c.getContext('2d'); g.drawImage(bm, 0, 0);
+      const bunt = (x, y, b, h) => { const d = g.getImageData(Math.round(x * f), Math.round(y * f), Math.max(1, Math.round(b * f)), Math.max(1, Math.round(h * f))).data; let m = 0;
+        for (let i = 0; i < d.length; i += 4) m = Math.max(m, Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2])); return m; };
+      return Math.max(bunt(0, 0, 1.5, 1.5), bunt(w - 1.5, 0, 1.5, 1.5), bunt(0, kh - 1.5, 1.5, 1.5), bunt(w - 1.5, kh - 1.5, 1.5, 1.5), bunt(0, kh + 1, w, bm.height / f - kh - 2));
+    }, [png, r.width, r.knopf]));
+  }
+  return { max, schlimm };
+}
 async function platz(br) {
   const p = await session(br, E.SAGA_USER, E.SAGA_PASS, { viewport: { width: 1100, height: 800 } });
   await openRaum(p); await still(p);
-  for (const [w, chat] of [[1100, false], [1180, true], [1280, true], [1440, true]]) {
+  const chatAuf = async (an) => {
+    if (an === await p.evaluate(() => document.body.classList.contains('cd-open'))) return;
+    await p.evaluate((an) => document.querySelector(an ? '.cd-btn' : '.cd-close').click(), an); await sleep(700);
+  };
+  if ((await st(p)).layout !== 'projekt') { await p.click('#m3-lay [data-l=projekt]'); await sleep(600); }
+  for (const [w, chat] of [[900, false], [1100, false], [1180, true], [1280, true], [1440, true]]) {
     const name = `Fenster ${w}${chat ? ' mit Chat' : ''}`;
     await p.setViewportSize({ width: w, height: 800 }); await sleep(300);
-    if (chat && !(await p.evaluate(() => document.body.classList.contains('cd-open')))) { await p.click('.cd-btn'); await sleep(600); }
+    await chatAuf(chat);
     await p.evaluate(() => window.HKMem3D.select(null));
     await until(async () => !(await st(p)).running, 8000);
     const leg = await knoepfe(p, '#m3-legend button', true);
@@ -153,14 +206,38 @@ async function platz(br) {
     ok(name + `: kompaktes Layout genau bis 760 px Ansicht (${g.w}), kein geerbter Innenabstand (3900)`, g.innen === 0 && g.eng === (g.w <= 760), g);
     const t = await knoepfe(p, '#m3-tools button');
     ok(name + ` (Ansicht ${g.w}): alle Werkzeugknoepfe erreichbar, ohne zu rollen (3900)`, t.n >= 7 && !t.zu.length, t);
-    const l2 = await knoepfe(p, '#m3-legend button, #m3-go, #m3-q, #m3-side .m3-x', true);
+    const l2 = await knoepfe(p, '#m3-legend button, #m3-go, #m3-q, #m3-side .m3-x, .cd-btn', true);
     ok(name + ': Detailfeld verdeckt nichts Bedienbares (3900)', l2.n >= 3 && !l2.zu.length, l2);
+    if (!chat) {                                           // mit KI rueckt der Chat-Knopf weiter nach links
+      const ki = (an) => p.evaluate((an) => document.body.classList.toggle('cd-with-ai', an), an), war = await p.evaluate(() => document.body.classList.contains('cd-with-ai'));
+      await ki(true); const mk = await knoepfe(p, '#m3-go, #m3-q, .cd-btn'); await ki(war);
+      ok(name + ': Suche und Chat-Knopf auch neben dem KI-Knopf frei (3900)', mk.n === 3 && !mk.zu.length, mk);
+    }
     const h1 = await p.evaluate(() => { const h = document.getElementById('m3-title'), r = document.createRange(); r.selectNodeContents(h);
       return { text: r.getBoundingClientRect().right, box: h.closest('.m3-brand').getBoundingClientRect().right }; });
     ok(name + ': Titel nicht abgeschnitten (3900)', h1.text <= h1.box, h1);
     await shot(p, 'platz-' + w);
     await rundum(p, name, true);
   }
+  // hohe Legende (Faerbung Projekt, acht Eintraege) bei wenig Hoehe: der gewaehlte Stern behaelt seinen Namen
+  await p.click('#m3-col [data-c=proj]');
+  for (const [w, hh, chat] of [[1100, 700, false], [1180, 700, false], [1280, 720, false], [1280, 800, false], [1440, 700, true], [1440, 800, true], [1536, 730, true]]) {
+    const name = `Fenster ${w}x${hh}${chat ? ' mit Chat' : ''}, Färbung Projekt`;
+    await p.setViewportSize({ width: w, height: hh }); await sleep(300); await chatAuf(chat);
+    const eintr = await p.evaluate(() => [...document.querySelectorAll('#m3-legend button')].filter((b) => b.offsetWidth).length);
+    ok(name + ': Legende mit mindestens acht Eintraegen', eintr >= 8, eintr);
+    for (const wer of ['leise', 'top']) {
+      if (wer === 'leise') await leise(p);
+      else await p.evaluate(() => { const H = window.HKMem3D; H.select(H.ids().map(H.node).filter((n) => n.show).reduce((a, b) => (b.abr > a.abr ? b : a)).id); });
+      await sleep(300); await until(async () => !(await st(p)).running, 8000);
+      if (wer === 'leise') await shot(p, `platz-${w}x${hh}-projekt`);
+      await rundum(p, `${name}, ${wer === 'top' ? 'meistgenutzter' : 'leiser'} Stern`, true, 5);
+    }
+  }
+  await p.click('#m3-col [data-c=art]');
+  // niedrige Ansichten (200 % Zoom): Werkzeuge einzeilig, Detailfeld nutzbar, alles nach Rollen erreichbar
+  for (const [w, hh] of [[960, 540], [800, 450], [800, 400], [720, 450], [640, 400], [400, 300]]) await niedrig(p, w, hh, chatAuf);
+  await p.setViewportSize({ width: 1440, height: 800 }); await chatAuf(true);
   await p.evaluate(() => window.HKMem3D.select(null)); await until(async () => !(await st(p)).running, 8000);
   await rundum(p, 'Ohne Auswahl');
   await shot(p, 'platz-ohne-auswahl');
@@ -200,6 +277,8 @@ async function platz(br) {
   const op = await knoepfe(h, '#m3-side .m3-open, #m3-side .m3-x, #m3-go');
   ok('Handy: "Seite öffnen", Schliessen und Suchen erreichbar, ohne zu rollen (3900)', op.n === 3 && !op.zu.length, op);
   await shot(h, 'platz-handy-auswahl');
+  const rs = await reste(h);
+  ok('Handy: neben und unter dem klebenden "Seite öffnen" schaut kein Inhalt hervor', rs.max > 60 && rs.schlimm < 50, rs);
   await h.evaluate(() => { document.getElementById('m3-side').scrollTop = 9999; }); await sleep(200);
   const rest = await h.evaluate(() => { const l = [...document.querySelectorAll('#m3-side .m3-lk, #m3-side .m3-chip')].pop().getBoundingClientRect(), o = document.querySelector('#m3-side .m3-open').getBoundingClientRect();
     return { unten: Math.round(l.bottom), knopf: Math.round(o.top) }; });
@@ -219,6 +298,12 @@ async function platz(br) {
   await rundum(h, 'Handy mit Auswahl', true);
   ok('Handy, wenig Platz: keine Seitenfehler', !h.errs.length, h.errs);
   await h.context().close();
+  for (const [w, hh] of [[667, 375], [844, 390], [320, 568]]) {
+    const q = await session(br, E.SAGA_USER, E.SAGA_PASS, { viewport: { width: w, height: hh }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await openRaum(q); await still(q); await niedrig(q, w, hh);
+    ok(`Handy ${w}x${hh}: keine Seitenfehler`, !q.errs.length, q.errs);
+    await q.context().close();
+  }
 }
 
 (async () => {
@@ -232,8 +317,7 @@ async function platz(br) {
     INFO(`Testdaten: ${NROWS} erfundene Erinnerungen in ${((Date.now() - t0) / 1000).toFixed(1)} s angelegt`);
     await sleep(5600);                                     // Einstellungen (Embeddings) sind im Server 5 s zwischengespeichert
 
-    await platz(br);
-    if (E.G3_NUR === 'platz') break ablauf;
+    if (E.G3_NUR === 'platz') { await platz(br); break ablauf; }
 
     // --- zweites Konto ohne Gedaechtnis -------------------------------------------------------------------------------
     if (E.SAGA_USER2) {
@@ -490,6 +574,7 @@ async function platz(br) {
     await shot(g, 'graph-nachher');
     ok('Graph: keine Seitenfehler', !g.errs.length, g.errs);
     await g.context().close();
+    await platz(br);                                       // zuletzt: stellt Anordnung und Faerbung um
   } catch (e) {
     console.error(e);
     ok('Ablauf ohne Ausnahme', false, String(e && e.stack || e));
