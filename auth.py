@@ -209,8 +209,10 @@ def _dec(v):
 def settings(fresh=False):
     """Alle Einstellungen (Standardwerte + gespeicherte), Geheimnisse entschluesselt. 5 s zwischengespeichert."""
     def frisch():
-        v = _settings_cache["v"]
-        return v if v is not None and time.time() - _settings_cache["t"] < 5 else None
+        # erst t, dann v (geschrieben wird umgekehrt): laedt dazwischen ein anderer, kommt nie ein alter Stand mit
+        # neuem Zeitstempel heraus
+        t_, v = _settings_cache["t"], _settings_cache["v"]
+        return v if v is not None and time.time() - t_ < 5 else None
 
     if not fresh and (v := frisch()) is not None:
         return v
@@ -231,7 +233,8 @@ def settings(fresh=False):
         for sec, f in SECRET_FIELDS:
             out[sec][f] = _dec(out[sec].get(f))
         if _settings_cache.get("gen") == gen:     # dazwischen gespeichert: den alten Stand nicht als frisch ablegen
-            _settings_cache.update(t=time.time(), v=out)
+            _settings_cache["v"] = out       # Reihenfolge: s. frisch()
+            _settings_cache["t"] = time.time()
     return out
 
 

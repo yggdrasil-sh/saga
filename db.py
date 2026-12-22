@@ -58,8 +58,13 @@ def pool():
 
 
 @atexit.register
-def _close_pool():
-    for p in (_pool, _neben):
+def pools_schliessen():
+    """Beide Pools schliessen und vergessen - der naechste Zugriff oeffnet sie neu (Programmende; Tests, die die
+    Datenbank wechseln)."""
+    global _pool, _neben
+    with _pool_lock:
+        alt, _pool, _neben = (_pool, _neben), None, None
+    for p in alt:
         if p is not None:
             p.close(timeout=2)
 
