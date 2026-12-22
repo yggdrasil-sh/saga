@@ -128,6 +128,24 @@ def main():
                     (f"<<@{h2}>>", f"@{h1}>"), (f"<@{h1}<@{h2}>>", None), (f"<@{h1}<@{h2}>x>", None), (f"<<<@{h1}", None)):
         n = F.mentions_to_text(v, namen.get)
         ok(f"4257: {v}", not client.search(n) and "<@~" not in n and (want is None or n == want), n)
+    # 4257 Nacharbeit: ein Name ist frei waehlbar und wird nach dem Linkfilter eingesetzt -> reiner Text
+    klick = re.compile(r"\[\[note:([1-9][0-9]{0,17})\]\]|(https?:\/\/[^\s<>\"'`]+[^\s<>\"'`.,;:!?)\]])|<@(~[a-z2-7]{16}(?:@[a-z0-9.:\-]{1,260})?)>", re.I)
+    for nm in ("Anna", "Anna-Lena M.", "Dr. Jörg Müller", "max_m", "a*b", "O'Neil", "สมชาย ใจดี", "น้ำผึ้ง", "Иван", "Bob (b.example)",
+               "Person auf b.example (qqqq)", "anna.b", "Ben KI", "Anna [AFK]", "Eva 🌸", "Dr.Müller/Team"):
+        ok(f"4257: gewoehnlicher Name bleibt ({nm})", F.name_text(nm) == nm, F.name_text(nm))
+    for nm, want in (("https://evil.example/x", ""), ("https://", ""), ("[[note:5]]", "note:5"), (f"<@{h1}>", ""), ("  ", ""), (None, ""),
+                     ("Anna https://evil.example", "Anna"), ("*Anna*", "Anna"), ("_Anna_ ~B~", "Anna B"), ("O`Neil", "O'Neil"),
+                     ("An\nna\t> x", "An na > x"), ("[*[note:5]]", "[note:5]]"), ("[x](https://evil.example)", "x"),
+                     ("ht[[a|]]tps://evil.example", ""), ("ｈｔｔｐｓ：／／evil.example", "")):
+        n = F.name_text(nm)
+        ok(f"4257: Name als reiner Text ({nm!r})", n == want and not klick.search(n), n)
+    for nm, v in (("https", "<@%s>://evil.example/x"), ("x http", "<@%s>s://evil.example"), ("https:", "<@%s>//evil.example"),
+                  ("x[", "<@%s>[note:5]]"), ("[[note", "<@%s>:5]]"), ("https://", "<@%s><@%s>"), ("https:/", "<@%s>/<@%s>"), ("https:/", "<@%s>/<@~evil.example")):
+        v = v.replace("%s", h1)
+        n = F.mentions_to_text(v, lambda _k, nm=nm: F.name_text(nm) or "Unbekannt")
+        ok(f"4257: auch mit dem Text dahinter nichts Klickbares ({nm!r} in {v!r})", not klick.search(n) and n.startswith("@"), n)
+    n = F.mentions_to_text(f"<@{h1}>https://quelle.example/a", namen.get)
+    ok("4257: Webquelle direkt hinter dem Namen bleibt", n == "@Annahttps://quelle.example/a", n)
     for txt in ("a < b, <b>, <@anna>, x<@, mail@b.example", "Preis <5 @ Markt"):
         ok(f"4257: bleibt {txt}", F.mentions_to_text(txt, namen.get) == txt, F.mentions_to_text(txt, namen.get))
     import time as _t2

@@ -399,11 +399,34 @@ def has_links(text, wiki=True):
 _ERWAEHNUNG = re.compile(r"<@(~[a-z2-7]{16}(?:@[a-z0-9.:\-]{1,260})?)>")
 
 
+# Was die Clients im Chat anklickbar machen (static/chat.js TOKEN) und wo eine Formatmarke wirkt (static/chat-fmt.js INL:
+# nur am Wortrand - "max_m" und "a*b" sind keine Marken)
+_KLICKBAR = re.compile(r"\[\[note:[1-9][0-9]{0,17}\]\]|https?://[^\s<>\"'`]+[^\s<>\"'`.,;:!?)\]]", re.I)
+_NAHT = re.compile(r"\[\[note:|https?://", re.I)            # Anfang davon - genuegt an der Naht zwischen Name und Text
+_MARKE = re.compile(r"(?:^|(?<=[\s(\[{\"']))[*_~]+|[*_~]+(?=$|[\s)\]}\"'.,;:!?])")
+
+
+def name_text(name):
+    """Anzeigename (frei waehlbar) als reiner Text fuer eine KI-Antwort: ohne Adressen, Seitenverweise, Erwaehnungen und
+    Formatmarken, einzeilig. Gewoehnliche Namen ("Anna-Lena M.", "max_m", "Bob (b.example)", Thai) bleiben unveraendert.
+    "" = nichts uebrig (der Aufrufer setzt "Unbekannt" ein)."""
+    s = re.sub(r"[\s\x00-\x1f\x7f]+", " ", str(name or "")).replace("`", "'")
+    s = no_links(_ERWAEHNUNG.sub("", s), "")
+    s = re.sub(r"\[{2,}", "[", _MARKE.sub("", s)).strip()
+    return "" if has_links(s) or _KLICKBAR.search(s) else s
+
+
 def mentions_to_text(text, name):
-    """Erwaehnungs-Zeichen -> "@Name" als reiner Text; name(kennung) -> Anzeigename. Das "<" vor jedem uebrigen "@~" faellt
-    weg, damit auch aus Resten (verschachtelt, ein Name mit "<") kein neues Zeichen entsteht."""
-    s = _ERWAEHNUNG.sub(lambda m: "@" + str(name(m.group(1))), str(text or ""))
-    return re.sub(r"<+(?=@~)", "", s)
+    """Erwaehnungs-Zeichen -> "@Name" als reiner Text; name(kennung) -> Anzeigename (schon durch name_text). Das "<" vor
+    jedem uebrigen "@~" faellt weg, damit auch aus Resten (verschachtelt, ein Name mit "<") kein neues Zeichen entsteht.
+    Ergaebe der Name erst mit dem Text dahinter etwas Anklickbares ("https" + "://..."), kommt ein Leerzeichen dazwischen."""
+    s = str(text or "")
+
+    def ersatz(m):
+        n = "@" + str(name(m.group(1)))
+        k = _NAHT.search(n + s[m.end():m.end() + 16])
+        return n + " " if k and k.start() < len(n) else n
+    return re.sub(r"<+(?=@~)", "", _ERWAEHNUNG.sub(ersatz, s))
 
 
 # --- Suchbegriffe (RT-04): nur aus den Worten der Person ---------------------------------------------------------------

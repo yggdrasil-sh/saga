@@ -119,7 +119,8 @@ NAMES_MAX = 50                   # so viele verschiedene Erwaehnungen einer Antw
 
 def mention_namer(c, chat_id):
     """-> name(kennung) fuer ai_frame.mentions_to_text: Anzeigename, wenn die Kennung zu einem jetzigen Mitglied dieses
-    Chats gehoert (auch ueber Servergrenzen), sonst "Unbekannt" - so wie die Clients Erwaehnungen beschriften."""
+    Chats gehoert (auch ueber Servergrenzen), sonst "Unbekannt" - so wie die Clients Erwaehnungen beschriften. Der Name
+    ist frei waehlbar und kommt nach dem Linkfilter dazu: nur als reiner Text (ai_frame.name_text)."""
     seen = {}
 
     def name(ref):
@@ -130,7 +131,7 @@ def mention_namer(c, chat_id):
             who = loc[0] if loc else "@" + ref
             if not loc and not c.execute("SELECT 1 FROM chat_member WHERE chat_id=? AND uid=? AND left_at IS NULL", (chat_id, who)).fetchone():
                 who = None
-            seen[ref] = (sharing.names(c, [who]).get(who) if who else None) or t("Unbekannt")
+            seen[ref] = ai_frame.name_text(sharing.names(c, [who]).get(who) if who else "") or t("Unbekannt")
         return seen[ref]
     return name
 

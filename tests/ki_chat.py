@@ -210,6 +210,30 @@ def run():
     ok(f"4257: Antwort ohne Erwaehnungs-Zeichen, Mitglied mit Namen, sonst Unbekannt ({text4!r})", s == 200 and "<@" not in text4
        and "frag @Ben KI und @Unbekannt" in text4 and "Dora" not in text4)
     ok("4257: Beleg gilt fuer den bereinigten Text", (done4.get("reply") or {}).get("sha256") == hashlib.sha256(text4.encode()).hexdigest())
+    # Nacharbeit: der Name ist frei waehlbar - er kommt nach dem Linkfilter dazu und bleibt reiner Text
+    def benenne(n):
+        with connect() as c, c:
+            c.execute("UPDATE users SET display_name=? WHERE username='ki-cb'", (n,))
+    try:
+        benenne("Ben https://evil.example/x [[note:5]] *B*")
+        s, ev, _ = ask(B.k, dm, {"q": f"@Marin frag <@{rb}> bitte"})
+        done4 = K.get(ev, "done") or {}
+        text4 = done4.get("text") or ""
+        ok(f"4257: Name mit Adresse und Seitenverweis steht als reiner Text da ({s}, {text4!r})", s == 200 and "frag @Ben note:5 B bitte" in text4
+           and "://" not in text4 and "[[" not in text4)
+        ok("4257: Beleg passt auch dann zum gelieferten Text", (done4.get("reply") or {}).get("sha256") == hashlib.sha256(text4.encode()).hexdigest())
+        got = []
+        for n in ("https://evil.example/x", "[[note:5]]", "Dr. Jörg-Ben สมชาย"):
+            benenne(n)
+            tok = i18n.set_lang("de")
+            try:
+                with connect() as c:
+                    got.append(ai_chat.mention_namer(c, dm)(rb))
+            finally:
+                i18n._cur.reset(tok)
+        ok(f"4257: vom Namen bleibt nichts -> Unbekannt, gewoehnlicher Name unveraendert ({got})", got == ["Unbekannt", "note:5", "Dr. Jörg-Ben สมชาย"])
+    finally:
+        benenne("Ben KI")
     with connect() as c, c:                                  # Mitglied einer anderen Instanz: Name aus fed_person bzw. Kennung
         c.execute("INSERT INTO chat_member (chat_id, uid, joined) VALUES (?,?,?)", (free, "@~" + "q" * 16 + "@b.example", time.time()))
         nm, tok = ai_chat.mention_namer(c, free), i18n.set_lang("de")
