@@ -520,6 +520,33 @@ def server():
         eigen = next((t_ - t0 for u, t_ in kam if u == A), 99)
         ok("Eigene Aenderung wartet nicht auf die Schlange", eigen < 1.2, eigen)
 
+        # --- eine haengende Rechnung nach dem Speichern haelt die Zugriffspruefung nicht auf (im Prozess) ------------
+        s = szene("haengt")
+        ai_today._SEEN.clear()
+        ai_today.compute(A, "Europe/Berlin")
+        q("DELETE FROM note_share WHERE note_id=?", (s.db,))            # ohne Signal
+        frei, haengt, gemeldet = threading.Event(), [], []
+        senden, abos, melden = ai_today._send, tasksrc.subscribers, ai_today._tell
+        ai_today._send = lambda uid: (haengt.append(uid), frei.wait(6))
+        ai_today._tell = lambda uid: gemeldet.append((uid, time.time()))
+        tasksrc.subscribers = lambda c, db_id, event=None: ["tz-q00"]
+        try:
+            with connect() as c, c:
+                ai_today._on_note_saved(c, note_id=s.db, row=1, updated=9.0)
+            time.sleep(1.0)
+            t0 = time.time()
+            ai_today._later(uids={A})
+            while not gemeldet and time.time() - t0 < 8:
+                time.sleep(0.05)
+            dauer = gemeldet[0][1] - t0 if gemeldet else 99
+            ok("Haengende Rechnung: die Zugriffspruefung meldet trotzdem sofort", haengt == ["tz-q00"] and dauer < 1.5,
+               (haengt, dauer))
+        finally:
+            frei.set()
+            time.sleep(1.0)
+            ai_today._send, tasksrc.subscribers, ai_today._tell = senden, abos, melden
+            ai_today._SEEN.clear()
+
         # --- Datenbank weg waehrend der Pruefung (im Prozess) --------------------------------------------------------
         s = szene("stoerung")
         ai_today._SEEN.clear()
