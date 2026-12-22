@@ -1,0 +1,348 @@
+"""Tageszeile "Kurz gesagt" (4252): endet der Zugriff auf eine fremde Aufgabenquelle, bekommt die betroffene Person
+GENAU EINMAL ai.today.changed - egal auf welchem Weg (Freigabe entfernt, Gruppe verlassen/geloescht, verschoben,
+Papierkorb, Archiv, Vorlage, Konto des Eigentuemers geloescht). Eigentuemer und Unbeteiligte bekommen nichts, das
+Ereignis traegt nur v, spaetere Aenderungen verraten nichts, und kommt der Zugriff zurueck, steht die Zeile wieder da.
+
+Braucht einen Server samt Admin-Bereich (HK_TEST_BASE, HK_TEST_ADMIN, SESSION_SECRET). Konten tz-*.
+Aufruf (saga-test): PYTHONPATH=tests/pgshim:. python tests/tageszeile_zugriff.py
+--setup / --teardown: Konten fuer tests/browser_tageszeile_zugriff.js anlegen bzw. entfernen."""
+import base64
+import hashlib
+import http.client
+import importlib.util
+import json
+import os
+import secrets
+import sys
+import time
+import urllib.parse
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("kollegin_ideen", os.path.join(HERE, "kollegin_ideen.py"))
+K = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(K)                      # nur die Helfer: ok, req, Stream
+ok, req, Stream = K.ok, K.req, K.Stream
+
+import auth                                     # noqa: E402
+import db                                       # noqa: E402
+from db import connect                          # noqa: E402
+
+PW = "tz-Passwort-4252!"
+A, BEN, CORA, DORA, ADM = "tz-anna", "tz-ben", "tz-cora", "tz-dora", "tz-adm"
+AI_GROUP = "tz-ki"
+HEUTE = datetime.now(ZoneInfo("Europe/Berlin")).date().isoformat()
+
+
+def q(sql, args=()):
+    with connect() as c, c:
+        cur = c.execute(sql, args)
+        try:
+            return cur.fetchall()
+        except Exception:  # noqa: BLE001
+            return []
+
+
+def cleanup():
+    from saga.userdata import delete_user_data
+    for u in [r[0] for r in q("SELECT username FROM users WHERE username LIKE 'tz-%'")]:
+        delete_user_data(u)
+    with connect() as c, c:
+        for t_ in ("user_kv", "task", "task_source", "note"):
+            c.execute(f"DELETE FROM {t_} WHERE uid LIKE 'tz-%'")
+        c.execute("DELETE FROM users WHERE username LIKE 'tz-%'")
+        c.execute("DELETE FROM groups WHERE name LIKE 'tz-%'")
+
+
+def setup():
+    db.wait_ready()
+    cleanup()
+    prev = auth.settings(fresh=True).get("ai")
+    for u in (A, BEN, CORA, DORA):
+        auth.create_user(u, PW, u.replace("tz-", "").title())
+    auth.create_user(ADM, PW, "Tz Admin", is_admin=True)
+    auth.set_user_groups(auth.get_user(A)["id"], [AI_GROUP])
+    auth.set_user_groups(auth.get_user(CORA)["id"], [AI_GROUP])
+    ai = dict(prev or {})
+    ai.update(enabled=True, provider="openai", url="http://127.0.0.1:9/v1", model="fake", pinned=["127.0.0.1"],
+              groups=[AI_GROUP], quota=5, timeout=5, endpoint_note="")
+    auth.save_setting("ai", ai)
+    time.sleep(5.6)                             # Einstellungen im Server 5 s zwischengespeichert
+    return prev
+
+
+def teardown(prev=None):
+    cleanup()
+    if prev is not None:
+        auth.save_setting("ai", prev)
+
+
+# --- Admin-Bereich ------------------------------------------------------------------------------------------------
+class Admin:
+    def __init__(self):
+        from itsdangerous import TimestampSigner
+        self.url = urllib.parse.urlparse(os.environ["HK_TEST_ADMIN"])
+        signer = TimestampSigner(hashlib.sha256(("hk-admin|" + os.environ["SESSION_SECRET"]).encode()).hexdigest())
+        self.csrf = "tz-csrf-" + secrets.token_hex(6)
+        data = {"aid": ADM, "ep": time.time() + 5, "csrf": self.csrf}
+        self.cookie = "hk_admin=" + signer.sign(base64.b64encode(json.dumps(data).encode())).decode()
+
+    def call(self, path, form=None):
+        c = http.client.HTTPConnection(self.url.hostname, self.url.port, timeout=60)
+        h, body = {"Cookie": self.cookie, "Accept-Language": "de"}, None
+        if form is not None:
+            body = urllib.parse.urlencode(list(form) + [("csrf", self.csrf)])
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+        c.request("POST" if form is not None else "GET", path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read().decode("utf-8", "replace")
+        if r.getheader("set-cookie"):
+            self.cookie = r.getheader("set-cookie").split(";")[0]
+        loc = r.getheader("location")
+        c.close()
+        return self.call(loc.split("#")[0]) if r.status == 303 and loc else (r.status, data)
+
+    def groups(self, u, names, disabled=False):
+        uid = auth.get_user(u)["id"]
+        form = [("action", "save"), ("name", u.replace("tz-", "").title()), ("email", "")] + [("groups", g) for g in names]
+        return self.call(f"/users/{uid}", form + ([("disabled", "1")] if disabled else []))[0]
+
+    def drop_group(self, name):
+        gid = q("SELECT id FROM groups WHERE name=?", (name,))[0][0]
+        return self.call("/groups", [("action", "delete"), ("id", str(gid))])[0]
+
+    def delete_user(self, u):
+        return self.call(f"/users/{auth.get_user(u)['id']}", [("action", "delete"), ("confirm", u)])[0]
+
+
+# --- Ablaeufe -----------------------------------------------------------------------------------------------------
+def note(u, title, parent=None, **extra):
+    st, d, _ = req("POST", "/api/notes", u, dict({"title": title, "parent_id": parent}, **extra))
+    assert st == 200, ("anlegen", title, st, d)
+    return d["id"]
+
+
+def database(u, title, parent=None):
+    nid = note(u, title, parent, kind="database")
+    st, d, _ = req("PATCH", f"/api/notes/{nid}", u, {"schema": {
+        "props": [{"id": "ok", "name": "Erledigt", "type": "checkbox"}, {"id": "d", "name": "Datum", "type": "date"}],
+        "views": [{"id": "a", "name": "A", "type": "table"}], "tasks": {"done": "ok", "due": "d"}}})
+    assert st == 200, ("Schema", st, d)
+    return nid
+
+
+def row(u, db_id, title):
+    note(u, title, db_id, props={"d": HEUTE})
+
+
+def share(nid, typ="user", target=A, role="view", owner=BEN):
+    from saga.core import local_ref
+    st, d, _ = req("PUT", f"/api/notes/{nid}/shares", owner,
+                   {"type": typ, "target": local_ref(target) if typ == "user" else target, "role": role})
+    assert st == 200, ("teilen", st, d)
+
+
+def unshare(nid, typ="user", target=A, owner=BEN):
+    from saga.core import local_ref
+    st, d, _ = req("DELETE", f"/api/notes/{nid}/shares", owner,
+                   {"type": typ, "target": local_ref(target) if typ == "user" else target})
+    assert st == 200, ("entfernen", st, d)
+
+
+def line(u=A):
+    return json.dumps(req("GET", "/api/ai/today?tz=Europe/Berlin", u)[1], ensure_ascii=False)
+
+
+def subscribe(db_id, u=A):
+    st, d, _ = req("PUT", f"/api/notes/{db_id}/tasksource", u, {"scope": "all"})
+    assert st == 200, ("Quelle", st, d)
+
+
+class Szene:
+    """Eine Aufgabenquelle von owner mit einer Zeile, die Anna abonniert hat und in ihrer Tageszeile sieht."""
+
+    def __init__(self, streams, name, share_on="db", typ="user", target=A, owner=BEN, parent=None, role="view"):
+        self.name, self.owner, self.streams = name, owner, streams
+        self.title = "Zeile " + name
+        q("DELETE FROM task_source WHERE uid=?", (A,))       # die Zeile nennt so nur diese Quelle
+        self.folder = note(owner, "Ordner " + name, parent)
+        self.db = database(owner, "Liste " + name, self.folder)
+        self.shared = self.db if share_on == "db" else self.folder
+        share(self.shared, typ, target, role, owner)
+        subscribe(self.db)
+        row(owner, self.db, self.title)
+        self.sees = self.sichtbar()
+
+    def sichtbar(self):
+        """Steht diese Quelle in Annas Tageszeile? (Alle ihre Zeilen tragen den Namen der Szene.)"""
+        return f" {self.name}“" in line()
+
+    def run(self, fn, wait=2.0):
+        """fn ausfuehren -> (Ereignisse bei Anna, bei allen anderen mitlesenden Konten)."""
+        time.sleep(1.0)
+        marks = {u: len(s.ev) for u, s in self.streams.items()}
+        fn()
+        time.sleep(wait)
+        got = {u: [d for t_, d in s.ev[marks[u]:] if t_ == "ai.today.changed"] for u, s in self.streams.items()}
+        return got.pop(A), [d for v in got.values() for d in v]
+
+    def verloren(self, was, fn, wait=2.0):
+        assert self.sees, ("Zeile war vorher nicht sichtbar", self.name, line())
+        mine, others = self.run(fn, wait)
+        ok(f"{was}: genau einmal ai.today.changed", len(mine) == 1, mine)
+        ok(f"{was}: Ereignis traegt nur v, Eigentuemer und Unbeteiligte bekommen nichts",
+           all(set(d or {}) == {"v"} for d in mine) and not others, (mine, others))
+        ok(f"{was}: Zeile danach nicht mehr in der Tageszeile", not self.sichtbar(), line())
+
+    def schweigt(self, was):
+        mine, _ = self.run(lambda: row(self.owner, self.db, "Spaeter " + self.name), 1.5)
+        ok(f"{was}: spaetere Aenderung des Eigentuemers -> kein Ereignis", not mine, mine)
+
+
+def server():
+    prev = setup()
+    streams, adm = {}, Admin()
+    try:
+        for u in (A, BEN, CORA):
+            streams[u] = Stream(u)
+        # Unbeteiligte: Cora hat eine eigene geteilte Quelle desselben Eigentuemers, die von allem unberuehrt bleibt
+        cdb = database(BEN, "Liste Cora")
+        share(cdb, target=CORA)
+        subscribe(cdb, CORA)
+        row(BEN, cdb, "Zeile Cora")
+        ok("Unbeteiligte sieht ihre Zeile", "Zeile Cora" in line(CORA))
+
+        def szene(name, **kw):
+            return Szene(streams, name, **kw)
+
+        # --- Freigabe selbst --------------------------------------------------------------------------------------
+        s = szene("direkt")
+        s.verloren("Freigabe entfernt", lambda: unshare(s.shared))
+        s.schweigt("Freigabe entfernt")
+        share(s.shared)
+        ok("Zugriff zurueck: die Zeile steht wieder in der Tageszeile", s.sichtbar(), line())
+        s.verloren("Erneut entfernt", lambda: unshare(s.shared))
+
+        s = szene("doppelt", share_on="folder")
+        share(s.db)
+        mine, _ = s.run(lambda: unshare(s.folder))
+        ok("Eine von zwei Freigaben entfernt: kein Ereignis, Zeile bleibt", not mine and s.sichtbar(), mine)
+        s.verloren("Die zweite auch", lambda: unshare(s.db))
+
+        s = szene("rolle", role="edit")
+        mine, _ = s.run(lambda: share(s.shared, role="view"))
+        ok("Rolle herabgestuft: kein Ereignis, Zeile bleibt (Lesen reicht)", not mine and s.sichtbar(), mine)
+
+        # --- Gruppen (ueber den Admin-Bereich, wie im Betrieb) ----------------------------------------------------
+        def gruppe(name):
+            q("INSERT INTO groups (name, description, created) VALUES (?, '', 0)", (name,))
+            for u in (A, BEN):
+                q("INSERT INTO user_group (user_id, group_id) SELECT u.id, g.id FROM users u, groups g "
+                  "WHERE u.username=? AND g.name=?", (u, name))
+
+        gruppe("tz-austritt")
+        s = szene("austritt", typ="group", target="tz-austritt")
+        s.verloren("Austritt aus der Gruppe", lambda: adm.groups(A, [AI_GROUP]))
+        s.schweigt("Austritt aus der Gruppe")
+        adm.groups(A, [AI_GROUP, "tz-austritt"])
+        ok("Wieder in der Gruppe: die Zeile ist wieder da", s.sichtbar(), line())
+        s.verloren("Erneuter Austritt", lambda: adm.groups(A, [AI_GROUP]))
+
+        gruppe("tz-weg")
+        s = szene("gruppeweg", typ="group", target="tz-weg")
+        s.verloren("Gruppe geloescht", lambda: adm.drop_group("tz-weg"))
+        s.schweigt("Gruppe geloescht")
+
+        # --- Baum: verschieben, Papierkorb, Archiv, Vorlage -------------------------------------------------------
+        def move(nid, parent, owner=BEN):
+            st, d, _ = req("POST", f"/api/notes/{nid}/move", owner, {"parent_id": parent, "index": 0})
+            assert st == 200, ("verschieben", st, d)
+
+        s = szene("verschoben", share_on="folder")
+        s.verloren("Datenbank aus dem geteilten Ordner verschoben", lambda: move(s.db, None))
+        s.schweigt("Verschoben")
+        move(s.db, s.folder)
+        ok("Zurueckverschoben: die Zeile ist wieder da", s.sichtbar(), line())
+
+        s = szene("elternfeld", share_on="folder")
+        s.verloren("Verschoben ueber PATCH parent_id",
+                   lambda: req("PATCH", f"/api/notes/{s.db}", BEN, {"parent_id": None}))
+
+        aussen = note(BEN, "Geteilter Bereich")
+        share(aussen)
+        s = Szene(streams, "zwischen", share_on="folder", parent=aussen)
+        unshare(s.folder)
+        s.sees = s.sichtbar()
+        mine, _ = s.run(lambda: move(s.db, aussen))
+        ok("Innerhalb des geteilten Bereichs verschoben: kein Ereignis, Zeile bleibt", not mine and s.sichtbar(), mine)
+        s.verloren("Uebergeordnete Seite verschoben", lambda: move(s.db, None))
+
+        s = szene("papierkorb")
+        s.verloren("Datenbank im Papierkorb", lambda: req("DELETE", f"/api/notes/{s.db}", BEN))
+        mine, _ = s.run(lambda: req("DELETE", f"/api/trash/{s.db}", BEN))
+        ok("Danach endgueltig geloescht: kein zweites Ereignis", not mine, mine)
+
+        s = szene("ordnerweg", share_on="folder")
+        s.verloren("Geteilter Ordner im Papierkorb", lambda: req("DELETE", f"/api/notes/{s.folder}", BEN))
+        req("POST", f"/api/trash/{s.folder}/restore", BEN)
+        ok("Aus dem Papierkorb geholt: die Zeile ist wieder da", s.sichtbar(), line())
+
+        s = szene("archiv")
+        s.verloren("Datenbank archiviert", lambda: req("POST", f"/api/notes/{s.db}/archive", BEN, {"archived": True}))
+
+        s = szene("vorlage")
+        s.verloren("Datenbank als Vorlage markiert", lambda: req("PATCH", f"/api/notes/{s.db}", BEN, {"template": True}))
+
+        # --- Konten -----------------------------------------------------------------------------------------------
+        s = szene("gesperrt")
+        mine, _ = s.run(lambda: adm.groups(BEN, ["tz-austritt"], disabled=True))
+        ok("Konto des Eigentuemers gesperrt: die Freigabe gilt weiter - kein Ereignis", not mine and s.sichtbar(), mine)
+        adm.groups(BEN, ["tz-austritt"])
+
+        s = szene("kontoweg", owner=DORA)
+        s.verloren("Konto des Eigentuemers geloescht", lambda: adm.delete_user(DORA), 3.0)
+
+        # --- im Prozess: Widget-Push, Neuladen in einem Tab, Neustart ----------------------------------------------
+        from saga import ai_today, widget_push
+        time.sleep(5.6)                          # dieser Prozess: Einstellungen 5 s zwischengespeichert
+        s = szene("prozess")
+        mine_db = database(A, "Eigene Liste")
+        subscribe(mine_db)
+        row(A, mine_db, "Eigene Zeile")
+        ai_today._SEEN.clear()
+        ai_today.seed()
+        ok("Nach Neustart: sichtbare fremde Quellen gemerkt, eigene nicht",
+           s.db in ai_today._SEEN.get(A, {}) and mine_db not in ai_today._SEEN.get(A, {}) and BEN not in ai_today._SEEN,
+           ai_today._SEEN)
+        q("DELETE FROM note_share WHERE note_id=?", (s.db,))            # ohne Signal
+        ai_today.compute(A, "Europe/Berlin")
+        ok("Neuladen (ein Tab) nach dem Entzug vergisst die Quelle nicht", s.db in ai_today._SEEN.get(A, {}))
+        calls, orig = [], widget_push.mark
+        widget_push.mark = lambda c, uid, ids=(), today=False, every=False: calls.append((uid, today))
+        try:
+            first, second = ai_today.recheck(owners={BEN}), ai_today.recheck(owners={BEN})
+        finally:
+            widget_push.mark = orig
+        ok("Widget-Push genau einmal fuer Anna, zweite Pruefung still",
+           first.count(A) == 1 and A not in second and calls.count((A, True)) == 1 and CORA not in first, (first, second, calls))
+
+        ok("Unbeteiligte sieht ihre Zeile weiter", "Zeile Cora" in line(CORA))
+    finally:
+        for st_ in streams.values():
+            st_.close()
+        teardown(prev)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--setup"]:
+        setup()
+        from saga.core import local_ref
+        print(json.dumps({"an": A, "ben": BEN, "ziel": local_ref(A), "pw": PW, "heute": HEUTE}))
+    elif sys.argv[1:] == ["--teardown"]:
+        teardown()
+        print("{}")
+    else:
+        server()
+        print(f"\n{sum(K.res)}/{len(K.res)} " + ("ALLES GRUEN" if all(K.res) else "FEHLER"))
+        sys.exit(0 if all(K.res) else 1)

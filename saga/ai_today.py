@@ -21,6 +21,7 @@ import asyncio
 import hashlib
 import json
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -170,10 +171,16 @@ def _event_facts(events, loc):
     return out
 
 
-def _task_facts(c, uid, D, tz):
-    """Offene Aufgaben (Eingang + Aufgabenquellen, Rechte wie die Aufgabenliste) -> over / due."""
+def _task_facts(c, uid, D, tz, seen=None):
+    """Offene Aufgaben (Eingang + Aufgabenquellen, Rechte wie die Aufgabenliste) -> over / due.
+    seen (dict): bekommt {Datenbank: Eigentuemer} der fremden Quellen, die dabei sichtbar waren (4252)."""
     from saga import tasksrc
-    items, _src, _ppl = tasksrc.collect(c, uid, D, tz, clean=False, until=(D + timedelta(days=1)).isoformat())   # schlanker Weg
+    from saga.sharing import Access
+    acc = Access(c, uid)
+    items, src, _ppl = tasksrc.collect(c, uid, D, tz, acc=acc, clean=False,
+                                       until=(D + timedelta(days=1)).isoformat())                     # schlanker Weg
+    if seen is not None:
+        seen.update((s["db"], acc.owner(s["db"])) for s in src if not s["own"] and s["map"])
     d0 = D.isoformat()
     out = []
     for it in items:
@@ -194,10 +201,10 @@ def _task_facts(c, uid, D, tz):
     return out                           # Titel ungekuerzt; render/_short glaettet Leerraum
 
 
-def facts(c, uid, now, tz, events=None):
+def facts(c, uid, now, tz, events=None, seen=None):
     """Vorfilter ohne Modell: Fakten des Tages der Person (Zone tz) - Termine nur, wenn events (aus dem Speicher) da sind."""
     loc = datetime.fromtimestamp(now, tz)
-    return (_event_facts(events, loc) if events is not None else []) + _task_facts(c, uid, loc.date(), tz)
+    return (_event_facts(events, loc) if events is not None else []) + _task_facts(c, uid, loc.date(), tz, seen)
 
 
 # --- Text ---------------------------------------------------------------------------------------------------------
@@ -353,7 +360,9 @@ def compute(uid, tz=None, lang=None, now=None, conn=None):
     now = testclock.now() if now is None else now
     z = _zone(c, uid, tz)
     evs, n_ev = _events(uid, now, z, c)
-    fs = facts(c, uid, now, z, evs)
+    gen, seen = _GEN, {}
+    fs = facts(c, uid, now, z, evs, seen)
+    _remember(uid, seen, gen)
     return build(fs, now=now, tz=z, lang=lang or i18n.get_lang(), persona=ai_say.persona_for(uid, c), name=_name(uid, c),
                  st=_state(c, uid), quiet_until=ai_saga.quiet_until(uid, QUIET_WHERE, c), waiting_n=_n_waiting(c, uid),
                  pending=() if evs is not None else ("calendar",), events_n=n_ev)
@@ -431,24 +440,6 @@ def _on_note_saved(c, note_id=None, row=None, updated=None, **_):
         _after(c, u)
 
 
-def _on_share_removed(c, owner=None, note_id=None, target_type=None, target=None, **_):
-    """2564: wer durch das Entfernen dieser Freigabe eine abonnierte Quelle nicht mehr sieht, bekommt EINMAL Bescheid,
-    damit keine alte Zeile stehen bleibt (danach schweigt die Quelle, tasksrc.subscribers)."""
-    if target_type not in ("user", "group"):
-        return
-    from saga import tasksrc
-    from saga.sharing import Access, groups_of, note_chain
-    one = " AND s.uid=?" if target_type == "user" else ""
-    lost = set()
-    for u, db_id in c.execute("SELECT s.uid, s.db_id FROM task_source s JOIN note n ON n.id=s.db_id WHERE n.uid=?" + one,
-                              (owner, target) if one else (owner,)).fetchall():
-        if (u not in lost and note_id in note_chain(c, owner, db_id) and (one or target in groups_of(c, u))
-                and tasksrc._db_row(c, Access(c, u), db_id) is None):
-            lost.add(u)
-    for u in lost:
-        _after(c, u, widget=True)
-
-
 def _on_job_state(c, uid=None, old=None, new=None, **_):
     if (old in WAITING_STATES) != (new in WAITING_STATES):              # in/aus "Wartet auf dich"
         _after(c, uid, widget=True)
@@ -468,7 +459,6 @@ bus.on("task.created", _on_task)
 bus.on("task.completed", _on_task)
 bus.on("task.changed", _on_task)
 bus.on("note.saved", _on_note_saved)
-bus.on("share.removed", _on_share_removed)
 bus.on("job.state", _on_job_state)
 bus.on("job.created", _on_job_created)              # Anlegen feuert job.created (2270), kein job.state
 
@@ -479,6 +469,136 @@ def _hook_calendar():
 
 
 _hook_calendar()
+
+
+# --- Zugriff endet (4252) -----------------------------------------------------------------------------------------
+# Eine offene "Heute"-Seite zeigt die Zeile, die sie zuletzt geholt hat. Endet der Zugriff auf eine fremde Quelle (Freigabe
+# entfernt, Gruppe verlassen oder geloescht, verschoben, Papierkorb, Archiv, Vorlage, Konto des Eigentuemers geloescht,
+# Teilen abgeschaltet), bekommt die Person EINMAL ai.today.changed und das Heute-Widget einen stillen Push. Statt je Weg
+# eine Meldung: jedes Signal "Rechte koennen sich geaendert haben" (saga.live) laesst im Hintergrund pruefen, ob von den
+# zuletzt sichtbaren Quellen eine fehlt. Gemerkt nur im Speicher dieses Prozesses (nach einem Neustart: seed(); offene
+# Seiten laden beim Wiederverbinden ohnehin neu). Eigene Quellen zaehlen nicht.
+_SEEN = {}                           # uid -> {Datenbank: Eigentuemer}
+_DUE = {"owners": set(), "uids": set(), "all": False}
+_DUE_LOCK, _DUE_WAKE = threading.Lock(), threading.Event()
+_GEN, _WORKER = 0, None
+
+
+def _remember(uid, seen, gen):
+    """Nur ergaenzen - entfernt wird allein nach der Meldung (sonst verschluckt das Neuladen in EINEM Tab die Meldung an
+    die anderen). gen: kam waehrend des Rechnens ein Signal, wird die Person gleich noch einmal geprueft."""
+    if not seen:
+        return
+    with _DUE_LOCK:
+        _SEEN.setdefault(uid, {}).update(seen)
+        late = gen != _GEN
+    if late:
+        _later(uids={uid})
+
+
+def _later(owners=(), uids=(), all_=False):
+    global _GEN, _WORKER
+    with _DUE_LOCK:
+        _GEN += 1
+        _DUE["owners"].update(owners)
+        _DUE["uids"].update(uids)
+        _DUE["all"] = _DUE["all"] or all_
+        if _WORKER is None:
+            _WORKER = threading.Thread(target=_work, name="ai-today-access", daemon=True)
+            _WORKER.start()
+    _DUE_WAKE.set()
+
+
+def _access_signal(kind, p):
+    """saga.live.ACCESS_HOOK (Event-Schleife, nach dem Commit): nur vormerken."""
+    if kind == "groups.changed":
+        _later(uids=p.get("uids") or ())
+    elif kind == "account.deleted":
+        with _DUE_LOCK:
+            _SEEN.pop(p.get("uid"), None)
+        _later(owners=[p.get("uid")])
+    elif kind == "access.changed":
+        _later(all_=True)
+    elif kind == "shared.changed" or (kind == "notes.tree" and p.get("op") != "created"):
+        _later(owners=[p.get("owner")])
+
+
+def _work():
+    while True:
+        _DUE_WAKE.wait()
+        time.sleep(DEBOUNCE)                 # die Signale eines Vorgangs sammeln
+        with _DUE_LOCK:
+            owners, uids, all_ = _DUE["owners"], _DUE["uids"], _DUE["all"]
+            _DUE.update(owners=set(), uids=set(), all=False)
+            _DUE_WAKE.clear()
+        try:
+            recheck(owners, uids, all_)
+        except Exception as ex:  # noqa: BLE001 - der Faden darf nie sterben
+            print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
+
+
+def recheck(owners=(), uids=(), all_=False):
+    """Gemerkte Quellen der betroffenen Personen neu pruefen; wem eine fehlt, der erfaehrt es genau einmal. Nacheinander
+    in einem Faden (auch bei grossen Gruppen keine Flut von Rechnungen gleichzeitig). -> betroffene Konten."""
+    from saga import live, tasksrc, widget_push
+    from saga.sharing import Access
+    owners, uids = set(owners), set(uids)
+    with _DUE_LOCK:
+        todo = [(u, list(s)) for u, s in _SEEN.items() if all_ or u in uids or not owners.isdisjoint(s.values())]
+    told = []
+    for uid, dbs in todo:
+        try:
+            with _db() as c, c:
+                acc = Access(c, uid)
+                lost = [d for d in dbs if tasksrc._db_row(c, acc, d) is None]
+                if not lost:
+                    continue
+                widget_push.mark(c, uid, today=True)
+            with _DUE_LOCK:
+                left = _SEEN.get(uid, {})
+                for d in lost:
+                    left.pop(d, None)
+                if not left:
+                    _SEEN.pop(uid, None)
+            told.append(uid)
+            if live.is_online(uid):          # ohne Verbindung: die Seite laedt beim Wiederverbinden ohnehin neu
+                _send(uid)
+        except Exception as ex:  # noqa: BLE001 - ein Konto darf die uebrigen nicht aufhalten
+            print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
+    return told
+
+
+def seed():
+    """Nach einem Neustart: die fremden Quellen, die gerade sichtbar sind, gelten als gesehen (Widgets fragen selten)."""
+    from saga import tasksrc
+    from saga.sharing import Access
+    try:
+        with _db() as c:
+            rows = c.execute("SELECT s.uid, s.db_id, n.uid FROM task_source s JOIN note n ON n.id=s.db_id "
+                             "WHERE n.uid<>s.uid ORDER BY s.uid").fetchall()
+        by = {}
+        for uid, db_id, owner in rows:
+            by.setdefault(uid, {})[db_id] = owner
+        for uid, dbs in by.items():
+            gen = _GEN
+            with _db() as c:
+                acc = Access(c, uid)
+                seen = {d: o for d, o in dbs.items() if tasksrc._db_row(c, acc, d) is not None}
+            _remember(uid, seen, gen)
+    except Exception as ex:  # noqa: BLE001 - nur ein Hinweis-Dienst
+        print(f"ai_today: seed {type(ex).__name__}: {ex}", flush=True)
+
+
+def start():
+    threading.Thread(target=seed, name="ai-today-seed", daemon=True).start()
+
+
+def _hook_live():
+    from saga import live
+    live.ACCESS_HOOK = _access_signal
+
+
+_hook_live()
 
 
 # --- Schreiben ----------------------------------------------------------------------------------------------------

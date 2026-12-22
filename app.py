@@ -127,6 +127,7 @@ async def lifespan(_app):
     backups.start()                                          # verschluesselte Backups auf WebDAV/Nextcloud (2.3, Zeitplan)
     userbackup.start()                                       # persoenliche Backups je Konto (2.3, Zeitplan)
     tasksrc.start()                                          # 2.5 (Paket 7): taegliche Zusammenfassung task.due
+    ai_today.start()                                         # 4252: sichtbare Aufgabenquellen merken (Zugriffsende melden)
     raum_medien.start()                                      # 3051: gedaempfte Player nach einem Neustart zurueckstellen
     echo_sprache.start()                                     # 3256: Sprachverbindungen der Echo-Dots, Timer-Takt (3258)
     echo.start()                                             # 3254: Abgleich mit dem EchoMuse-Controller (leer ohne Einrichtung)

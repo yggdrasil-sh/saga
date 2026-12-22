@@ -92,6 +92,10 @@ FED_PRESENCE = None      # fn(uid, negative_id, editing, leave, name, block) -> 
 FED_WATCHERS = None      # fn(c, nid, me) -> [{username, name, editing, avatar, remote, block, color}] - fremde Personen auf der Seite (Abo)
 FED_FANOUT = None        # fn(kind, payload, anwesenheit) - im Thread nach jedem Seiten-Ereignis: an die Abos anderer Instanzen weitergeben
 COLLAB_HOOK = None       # fn(kind, payload) - 2.5 (P3 Stufe 2, saga.collab): Gruppen/Konto/Freigaben geaendert (in der Event-Schleife)
+# 4252 (saga.ai_today): fn(kind, payload) - in der Event-Schleife bei jedem Signal, nach dem sich Rechte geaendert haben
+# koennen; darf nur vormerken. "access.changed" (serverweit, z. B. Teilen abgeschaltet) geht nur an den Haken.
+ACCESS_HOOK = None
+ACCESS_KINDS = ("notes.tree", "shared.changed", "groups.changed", "account.deleted", "access.changed")
 # 2.4 (saga.chat_status): Online-Status. Online = mindestens eine Live-Verbindung; offline erst OFF_GRACE Sekunden nach der
 # letzten (Neuaufbau nach MAX_AGE, kurze Funkloecher flackern nicht). ONLINE(payload) im Thread -> [(uid, ereignis, daten)]
 ONLINE = None
@@ -256,6 +260,10 @@ async def _dispatch():
         try:
             if kind in ("groups.changed", "account.deleted", "shared.changed") and COLLAB_HOOK is not None:
                 COLLAB_HOOK(kind, payload)                    # 2.5 (P3 Stufe 2): Live-Abos (saga.collab) Rechte neu pruefen
+            if ACCESS_HOOK is not None and kind in ACCESS_KINDS:
+                ACCESS_HOOK(kind, payload)
+            if kind == "access.changed":
+                continue
             if kind == "account.deleted":
                 _drop_user(payload.get("uid"))
                 continue

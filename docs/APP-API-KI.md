@@ -710,7 +710,8 @@ zeigen `line.line.text` (iOS `privacySensitive()`), Klein und Sperrbildschirm **
 `ai.today.changed {v}` an die Person – bei `task.*`, Aufträgen in/aus „Wartet auf dich“ (bus `job.state`; neu angelegte
 Aufträge über `job.created`), wenn der Kalender fertig geladen ist und bei Ruhe/Schalter (auch von einem anderen Gerät).
 Clients entprellen 400 ms und laden neu, wenn `v` vom eigenen abweicht. Dazu stiller Widget-Push
-(`widget_push.mark(today=True)`) bei Aufgaben, neuen Aufträgen, Auftrags-Wechseln und Ruhe/Schalter.
+(`widget_push.mark(today=True)`) bei Aufgaben, neuen Aufträgen, Auftrags-Wechseln und Ruhe/Schalter. Endet der Zugriff auf
+eine fremde Aufgabenquelle (Freigabe, Gruppe, Verschieben, Papierkorb, Archiv, Vorlage, Konto gelöscht), kommen Ereignis und Widget-Push einmal an die betroffene Person (4252).
 
 ### 13.5 Berechnung und Texte
 
