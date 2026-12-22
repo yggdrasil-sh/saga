@@ -1,6 +1,7 @@
 // Bugs-DB 2540 - Ort "Saga": scheitert das Modell ohne ein Stueck Antwort, bleibt der Text der Person erhalten:
 // Blase + Fehler im Verlauf, Text wieder im Eingabefeld (erneut senden), nach dem Neuladen "Ohne Antwort" an der Frage.
 // Nach einer Teilantwort bleibt das Feld leer und die Frage unmarkiert.
+// 4289: in einem anderen Reiter geleert - die offene Auftragskarte bleibt.
 // Richtet sich selbst ein: tests/kollegin_einwilligung.py --browser-setup/--browser-teardown, Fake-Modell tests/fakeai.py
 // ("fake-500" = Fehler ohne Antwort, "fake-hang" mit Zeitlimit 5 s = Fehler nach Teilantwort).
 // Env: SAGA_BASE, BASE_URL (Saga-Domain), HK_FAKEAI_PORT (Standard 8955), PY (python).
@@ -160,6 +161,16 @@ const STATE = () => {                                  // nur was wirklich zu se
         await frueh(art, async () => { await frag('Hallo?'); await fertig(); }, async () => { await p.goto(BASE + '/saga');
           await p.getByRole('button', { name: 'Ja, ohne Ideen', exact: true }).click(); await bereit(); }), 'F:Hallo? | A', 'F:Hallo? | A');
     }
+    // --- 4289: in einem anderen Reiter geleert ---------------------------------------------------------------------------
+    const auftrag = async () => { if (await p.getAttribute('#sg-mode', 'aria-pressed') !== 'true') await p.click('#sg-mode');
+      await p.fill('#sg-ta', 'Erinnere mich Freitag an den Pavillon'); await p.press('#sg-ta', 'Enter');
+      return until(() => p.evaluate(() => !!document.querySelector('#sg-feed .sg-job .kj-plan .kj-go') && document.getElementById('sg-stop').hidden), 15000); };
+    setai("model='fake-plan'");
+    await leeren(); await open();
+    const plan = await auftrag(); await leeren(); await p.click('#sg-mode'); await frag('Wer bringt Salat?'); await fertig();
+    s = await p.evaluate(STATE);
+    ok('4289: anderswo geleert, nächste Frage bekommt dieselbe Nummer - die Auftragskarte bleibt', plan && s.folge === 'F:Erinnere mich Freitag an den Pavillon | A | F:Wer bringt Salat? | A'
+      && await p.evaluate(() => !!document.querySelector('#sg-feed .sg-job .kj-plan .kj-go')), [plan, s]);
     await open();
     // Codex: waehrend der Wartezeit geleert - die geloeschte Frage kommt nicht ins Eingabefeld zurueck
     let los; const warte = new Promise(r => { los = r; });

@@ -1388,6 +1388,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   hinter einem puffernden Proxy), sieht Saga nach offenen Aufträgen selbst nach: erst nach 10 Sekunden, dann immer seltener
   (höchstens alle 5 Minuten), nur bei sichtbarem Tab. Nach einer Unterbrechung steht ein anderswo zurückgenommener Auftrag
   nicht mehr als „Erledigt“ da.
+- **Ort „Saga“: nach „Gespräch leeren“ in einem anderen Reiter stimmt die Anzeige (4289).** Ein Auftrag, der auf dein OK
+  wartet, verschwindet nicht mehr mit der nächsten Frage.
 - **Kennenlernen-Karte: Text passt zu jeder Persona-Form (2529).** „Was genau rausgeht“ sagt jetzt „liest die KI nicht“
   statt „liest sie nicht“ (de, ru) – auch wenn die Persona auf „er“ oder „neutral“ steht.
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder

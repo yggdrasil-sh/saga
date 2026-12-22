@@ -296,7 +296,7 @@
     feed.appendChild(node); return node;
   };
 
-  var G = { run: null, turns: [], mode: 'ask', tab: 'talk', jobs: null, note: null, share: null };
+  var G = { run: null, kopien: [], turns: [], mode: 'ask', tab: 'talk', jobs: null, note: null, share: null };
   function shareLabel(host, title) {                 // "Geteilt: schule.example" (Titel nur, wenn es keinen Host gibt)
     return host ? T('Geteilt: {what}', { what: host }) : title ? T('Geteilt: {what}', { what: '„' + title + '“' }) : T('Geteilt');
   }
@@ -695,14 +695,15 @@
   }
   function meText(x) { var t = x && x.classList.contains('sg-me') && x.querySelector('.sg-me-t'); return t ? t.textContent : null; }
   // 4255: Antwort im Verlauf mit ihrer Zugnummer merken. Steht derselbe Zug schon da (der Verlauf kam zwischen Speichern und
-  // Ankunft der Antwort), geht die Kopie aus dem Verlauf samt ihrer Frage weg.
+  // Ankunft der Antwort), geht die Kopie aus dem Verlauf samt ihrer Frage weg. 4289: nur, was mergeFeed waehrend dieser
+  // Anfrage eingefuegt hat - nach "Gespraech leeren" in einem anderen Reiter beginnen die Nummern neu und treffen aeltere Karten.
   function numbered(node, n) {
     if (!n) return;
     node.dataset.n = n;
     var q = meText(node.previousElementSibling);
-    [].forEach.call($('sg-feed').querySelectorAll('[data-n="' + n + '"]'), function (x) {
+    G.kopien.forEach(function (x) {
       var me = x.previousElementSibling;
-      if (x === node || meText(me) === null || (meText(me) !== q && !me.classList.contains('sg-me-job'))) return;
+      if (x.dataset.n !== String(n) || meText(me) === null || (meText(me) !== q && !me.classList.contains('sg-me-job'))) return;
       me.remove(); x.remove();
     });
   }
@@ -730,7 +731,8 @@
     [].slice.call(feed.childNodes).forEach(function (x) { if (own.indexOf(x) < 0) x.remove(); });
     t.forEach(function (tn, i) {                       // spaetere Zuege (zweiter Reiter) stehen hinter der eigenen Karte
       if (i in hit) { at = Math.max(at, hit[i] + 1); return; }
-      feed.insertBefore(turnNode(tn), at ? (ps[at] ? ps[at].el : null) : own[0]);
+      var x = turnNode(tn); if (G.run) G.kopien.push(x);
+      feed.insertBefore(x, at ? (ps[at] ? ps[at].el : null) : own[0]);
     });
   }
   function keepLine(d) {
@@ -742,6 +744,7 @@
     k.appendChild(b); k.hidden = false;
   }
   function busy(on) {
+    G.kopien = [];
     $('sg-stop').hidden = !on; $('sg-send').disabled = on; $('sg-ta').readOnly = on; $('sg-mode').disabled = on;
     $('sg-status').textContent = on ? T('{name} denkt nach …', { name: P().name }) : '';
     $('sg-feed').setAttribute('aria-busy', on ? 'true' : 'false');
