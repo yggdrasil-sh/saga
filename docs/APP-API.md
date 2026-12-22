@@ -252,6 +252,12 @@ Rückfall-Karte, `data.blocks` wird ignoriert.
 **Anlegen** (Web; Apps später): neues Original = Block mit `blocks` und ohne bzw. mit selbst erzeugter `sid`
 (16 Zeichen `[A-Za-z0-9]`); Kopie = Block nur mit `sid` (braucht mindestens `view` auf A, sonst fällt er weg).
 API-Schlüssel mit `roots` legen ein Original ohne `sid` an, siehe `docs/API.md`.
+
+**Schachtelung.** Für die Grenze einer Seite (8 Ebenen) zählt nur, was die Seite selbst speichert – der eingesetzte
+Inhalt einer Kopie nicht (gelesen kann eine Seite deshalb bis 17 Ebenen tief sein). Beim Durchschreiben gilt die Grenze an
+der Stelle, an der das Original steht: Würde es damit zu tief, antwortet der `PATCH` mit 400 und Meldung, und **nichts**
+wird gespeichert (auch nicht die Seite selbst). Eingaben behalten und die Meldung zeigen.
+
 Synchronisierte Blöcke in synchronisierten Blöcken löst der Server auf. Verschieben des Originals (`blocks/move`) führt
 die Kopien nach. Liegt in einem synchronisierten Block ein Ausklappblock mit einem weiteren synchronisierten Block, gehört
 dieser beim Bearbeiten in der Kopie zum Inhalt des äußeren: die App schickt ihn mit allen Daten zurück, wie sie ihn gelesen
