@@ -7,13 +7,19 @@ UMG_FIRST_STEPS (Standard nein): Trigger, der jedem neuen Konto "Erste Schritte"
 das frische Konto w0-fs (SAGA_FS_USER, browser_leere_zustaende.js; Bugs-DB 2478). UMG_MFA_STRICT=1: strenge 2FA-Sperre
 (Server-Schalter mfa_strict, Bugs-DB 2777) an. UMG_EDITOR=editorjs|tiptap|choice: Admin editor.engine (3296).
 UMG_LIVE=1: notes.live an (3309; innen.sh setzt es fuer browser_tiptap_live.js).
-Aufruf: PYTHONPATH=. python tools/testumgebung/konten.py <datei>"""
+Aufruf: PYTHONPATH=. DBN=<name der Test-DB> python tools/testumgebung/konten.py <datei>
+DBN (setzt umgebung.sh) muss die verbundene Datenbank sein, sonst Abbruch, bevor etwas geschrieben wird (Bugs-DB 2480)."""
 import base64, json, os, shlex, sys
 from itsdangerous import TimestampSigner
 import auth, db
 from saga import core
 
-db.wait_ready(); db.init_schema()
+db.wait_ready()
+with db.connect() as c:                    # 2480: Schema, Konten, Trigger und Einstellungen nur in der DB des Laufs, nie in einer echten
+    DB_IST = c.execute("SELECT current_database()").fetchone()[0]
+if DB_IST != os.environ.get("DBN"):
+    sys.exit(f"konten.py: verbunden mit {DB_IST!r}, DBN={os.environ.get('DBN')!r} - nichts geaendert")
+db.init_schema()
 pw = os.environ["UMG_PW"]
 # 3296: Anzeigenamen wie im Teststapel der Editor-Reihen (docs/EDITOR-PM.md: CK = "Anna", CK2 = "Bert Test"; browser_tiptap_kern.js
 # tippt "@Bert" und erwartet <span ...>Bert Test</span>, browser_tiptap_live.js den Cursor-Namen "Anna";

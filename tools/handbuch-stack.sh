@@ -4,6 +4,7 @@
 #   tools/handbuch-stack.sh [--nur a06-02,b13-07,...]     ohne --nur: alle Bilder, die screens-handbuch.py kennt
 #   tools/handbuch-stack.sh --liste                       Bilder mit Welt (familie|verein) und Art (server|knoten)
 # Ergebnis: PNG unter $HB_OUT (Standard $HB_DIR/bilder), Log unter $UMG/log/<slot>/screens-handbuch.py.<UMG_NS><slot>-<welt>-<art>.log (eigener Name je Namensraum).
+#   Zwei Laeufe zugleich brauchen verschiedene HB_SLOT und getrennte HB_OUT, sonst ueberschreiben sich die PNG (2480).
 # Variablen: HB_SLOT (Slot der Testumgebung, Standard 6 -> Ports 9061..9069, Hilfsports 19061..19069), UMG_NS (Standard hb),
 #   UMG_DB (Standard saga_hb), UMG_BIN (gjallarhorn/saga-media fuer die Art knoten; ohne: wie im Image gebaut), HB_DIR (Arbeitsordner),
 #   HB_FONTS (Zusatzschriften; Noto Sans Runic fuer das Runensiegel wird beim ersten Lauf dorthin geladen), HB_PYLIB
@@ -17,7 +18,7 @@ case ${1:-} in
   --liste) exec python3 "$D/screens-handbuch.py" --liste ;;
   --nur) NUR=${2:?Namen}; shift 2 ;;
   "") ;;
-  *) sed -n 2,11p "$0"; exit 2 ;;
+  *) sed -n 2,12p "$0"; exit 2 ;;
 esac
 SLOT=${HB_SLOT:-6}
 HB_DIR=${HB_DIR:-/srv/saga-test/tmp/handbuch}

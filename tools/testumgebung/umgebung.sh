@@ -18,7 +18,7 @@
 #   den Server), UMG_PYX (zusaetzlicher PYTHONPATH der Reihe), UMG_HOSTS (weitere Zeilen fuer /etc/hosts des Laufs),
 #   UMG_HORN_NAME/UMG_HORN_CERT/UMG_HORN_KEY (Art knoten: Name und Zertifikat des eingebauten Knotens, Standard localhost und
 #   das Zertifikat der Test-CA), UMG_BACKUP=1 (Backups vor Migrationen an; versionen.py automatisch), UMG_CALDAV=0 (kein
-#   Radicale), UMG_FIRST_STEPS=frage ("Erste Schritte" nicht vorab beantworten; erste_schritte.py/browser_leere_zustaende.js/
+#   Radicale), UMG_FIRST_STEPS=frage ("Erste Schritte" nur fuer hk-test-*/um-* vorab beantworten; erste_schritte.py/browser_leere_zustaende.js/
 #   browser_kollegin_kennenlernen.js automatisch), UMG_SANDBOX=0 (ohne Sandbox-Modus; sonst SAGA_SANDBOX=1 fuer alle
 #   Saga-Prozesse des Laufs, Bugs-DB 2915), UMG_SANDBOX_ALLOW (SAGA_SANDBOX_ALLOW des Laufs), UMG_SERVER=0 (Arten server/sso/knoten: kein Server, nur Schema +
 #   Konten; push_relais_weg.py automatisch). Server-Variablen einzelner Reihen setzt innen.sh selbst (Liste dort

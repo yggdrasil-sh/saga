@@ -22,7 +22,7 @@ else
 fi
 echo "Sandbox: ${SAGA_SANDBOX:-aus}${SAGA_SANDBOX_ALLOW:+ (frei: $SAGA_SANDBOX_ALLOW)} (UMG_SANDBOX, UMG_SANDBOX_ALLOW)"
 RN=$(basename "$F")
-# Server-Variablen je Reihe (gehen an den Server UND an die Reihe; UMG_SENV kommt danach und gewinnt). Ohne sie warten
+# Server-Variablen je Reihe (gehen an den Server UND an die Reihe; UMG_SENV kommt danach und gewinnt nur am Server). Ohne sie warten
 # die Reihen zu lange bzw. startet der Server nicht (ki_web.py: SEARXNG_URL ohne SEARXNG_SECRET -> "fehlende Konfiguration").
 REIHE_ENV=()
 case $RN in
@@ -142,7 +142,7 @@ for i in $(seq 40); do python -c "import socket; socket.create_connection(('127.
 if [ "${UMG_CALDAV:-1}" = 1 ]; then
   # Radicale aus dem System-Python (nicht im venv; /usr/bin/radicale will den Benutzer radicale); anderes: UMG_RADICALE
   RAD=${UMG_RADICALE:-/usr/bin/python3 -m radicale}
-  if ${RAD% -m radicale} -c "import radicale" 2>/dev/null || [ -n "${UMG_RADICALE:-}" ]; then
+  if [ -n "${UMG_RADICALE:-}" ] || /usr/bin/python3 -c "import radicale" 2>/dev/null; then   # 2480: eigenen Befehl nicht proben, er liefe schon als Server
     mkdir -p $RUN/caldav/col; printf 'test:geheim-app-pw-123\n' > $RUN/caldav/users
     $RAD --server-hosts 127.0.0.1:5232 --storage-filesystem-folder $RUN/caldav/col --auth-type htpasswd \
       --auth-htpasswd-filename $RUN/caldav/users --auth-htpasswd-encryption plain > $RUN/caldav/radicale.log 2>&1 & PIDS+=($!)

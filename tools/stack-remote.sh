@@ -70,7 +70,7 @@ PY'
 # Testinstanz wie im Betrieb hinter saga-media (2.4, falls im Image; intern auf 8089 - 8079 hat die Hauptinstanz)
 X 'cd /tmp/hkapp && M=$(command -v saga-media >/dev/null && echo "saga-media --"); STATE_DIR=/tmp/hkstage CALDAV_ALLOW_HTTP=1 IMMICH_URL=http://127.0.0.1:18283 GRAVATAR_URL=http://127.0.0.1:18284/avatar/ SEARXNG_URL=http://127.0.0.1:18292 SEARXNG_SECRET=test-fake-searxng ICON_CDN=http://127.0.0.1:18310 SAGA_FAVICON_TEST_PUBLIC=127.0.0.2,127.0.0.3 PORT=8099 ADMIN_PORT=8098 HOST=127.0.0.1 ADMIN_HOST=127.0.0.1 MEDIA_INTERNAL_PORT=8089 \
    nohup $M python run.py > /tmp/hkstage/server.log 2>&1 & echo $! > /tmp/hkstage/pid; sleep 6'
-X "cd /tmp/hkapp/tests && export SESSION_SECRET=\$SECRET_KEY HK_RAD_PW=geheim-app-pw-123 STATE_DIR=/tmp/hkstage CALDAV_ALLOW_HTTP=1 \
+X "cd /tmp/hkapp/tests && export SESSION_SECRET=\$SECRET_KEY HK_RAD_PW=geheim-app-pw-123 HK_TEST_CALDAV=http://127.0.0.1:5232/ STATE_DIR=/tmp/hkstage CALDAV_ALLOW_HTTP=1 \
      PYTHONPATH=/tmp/hkapp/tests/pgshim:/tmp/hkapp:/tmp/kal/py:/data/.saga-test-py HK_TEST_BASE=http://127.0.0.1:8099 HK_TEST_ADMIN=http://127.0.0.1:8098 \
      HK_TEST_DB=/tmp/hkstage/test.db IMMICH_URL=http://127.0.0.1:18283 ICON_CDN=http://127.0.0.1:18310 HK_LDAP_ADMIN_PW=$LDAP_PW
    for t in $TESTS; do rm -rf /tmp/kal/col/collection-root/test; python -W ignore \$t.py > /tmp/hkstage/t-\$t.log 2>&1; tail -1 /tmp/hkstage/t-\$t.log; grep -E '^FAIL|Traceback|Error' /tmp/hkstage/t-\$t.log | head -8; done

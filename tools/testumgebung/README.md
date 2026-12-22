@@ -76,12 +76,14 @@ Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 
   anlegt (Trigger in der DB des Laufs, `konten.py`), sonst liegt der Dialog `.hk-ask` über Anruf-Knöpfen und
   Chat-Einrichtung (z. B. `page.click #ct-call-v` läuft in `browser_horn_knoten.js`/`browser_horn_pegel.js` ab). Nicht bei
   `erste_schritte.py`, `browser_leere_zustaende.js` und `browser_kollegin_kennenlernen.js` (prüfen den Dialog, Letztere
-  mit KI-Zeile „Marin kennenlernen“); von Hand aus mit `UMG_FIRST_STEPS=frage`.
+  mit KI-Zeile „Marin kennenlernen“); von Hand aus mit `UMG_FIRST_STEPS=frage`. Auch dann bleiben `hk-test-*` und `um-*` mit
+  „Nein“ beantwortet, gefragt werden `w0-fs` und Konten, die die Reihe anlegt.
 - **Medien im Testbrowser (3384):** Anruf-Reihen starten Chromium mit `MEDIEN_ARGS` aus `tests/lib/medien.js`
   (Fake-Kamera/-Mikrofon ohne Rückfrage, `--disable-audio-output`). Ohne Tonkarte nahm der Ton-Dienst sonst PulseAudio/ALSA
   (Standardgerät = PipeWire-Plugin ohne Server) und hing gelegentlich: `getUserMedia` kam im ganzen Browser nicht mehr
   zurück, `new AudioContext()` blockierte die Seite 20 s. Neue Anruf-Reihen bitte gleich mit `MEDIEN_ARGS`.
-- **Variablen je Reihe** setzt `innen.sh` selbst (an Server und Reihe; `UMG_SENV` gewinnt):
+- **Variablen je Reihe** setzt `innen.sh` selbst (an Server und Reihe; `UMG_SENV` gewinnt nur am Server, die Reihe sieht
+  weiter den Wert der Tabelle):
 
   | Reihe | Variablen |
   |---|---|

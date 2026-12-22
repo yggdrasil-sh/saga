@@ -98,8 +98,7 @@ def main():
     print("Module:", {m: run.get(m) for m in ("cdn64", "healthchecks")})
     if not (run.get("cdn64") and run.get("healthchecks")):
         fail("Module cdn64/healthchecks laufen nicht")
-    s, st = api("GET", "/status", key)
-    print("Node64 bereit:", s, (st or {}).get("version") if isinstance(st, dict) else "")
+    print("Node64 bereit:", api("GET", "/status", key)[0])          # 2480: 1.7.13 nennt dort keine Version
 
 
 if __name__ == "__main__":
