@@ -40,13 +40,16 @@ from contextvars import ContextVar
 
 from saga import actor, bus
 from saga.core import SECRET, t
-from saga.notes import MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, keep_base, _snapshot, _check_file_refs, datei_pruefen
+from saga.notes import MAX_NEST_GELESEN, _iter_blocks, base_of, SENT_KOPIE, ensure_ids, keep_base, _snapshot, _check_file_refs, datei_pruefen
 from saga.sharing import RANK, Access, mask_links, viewer
 
 SID_RE = re.compile(r"[A-Za-z0-9]{16}")
 _SID_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 CONTENT_MAX = 100_000                      # Zeichen JSON je synchronisiertem Inhalt (Zwischenspeicher)
 REFS_FIRE_MAX = 200                        # Live-Ereignisse an hoechstens so viele Seiten mit Kopien
+# 4311: synced_rev/src.rev ab SENT_MARKE ist keine Revision, sondern eine Zufallszahl, unter der die damals eingereichte
+# Fassung liegt (s. write_through). Immer unter 2^31: die Android-App liest ein 32-Bit-Int
+SENT_MARKE = 1 << 30
 
 
 _DARF = ContextVar("saga_synced_darf", default=None)     # None = keine Schranke (Web, Live, Foederation)
@@ -348,12 +351,10 @@ def after_save(c, plan, uid, rev, now, origin=None):
         c.execute("INSERT INTO synced_ref (sid, note_id) VALUES (?,?) ON CONFLICT DO NOTHING", (sid, nid))
     for sid in have - plan["copies"]:
         c.execute("DELETE FROM synced_ref WHERE sid=? AND note_id=?", (sid, nid))
-    res = {}
+    res, revs = {}, {}
     for sid, blocks, srev in plan["through"]:
-        res[sid] = write_through(c, uid, sid, blocks, srev, now, origin, skip=nid)
-    revs = dict(c.execute(f"SELECT b.sid, n.rev FROM synced_block b JOIN note n ON n.id=b.note_id WHERE b.sid IN ({','.join('?' * len(res))})",
-                          tuple(res)).fetchall()) if res else {}
-    plan["revs"] = {k: v for k, v in revs.items() if res.get(k) in ("ok", "merged")}    # nie fuer Originale ohne Zugriff
+        res[sid] = write_through(c, uid, sid, blocks, srev, now, origin, skip=nid, revs=revs)
+    plan["revs"] = revs                                  # nur bei ok/merged gesetzt: nie fuer Originale ohne Zugriff
     if changed:
         notify_refs(c, changed, uid, now, origin, skip=nid)
     return res
@@ -377,8 +378,114 @@ def _tiefe_ok(doc):
     return _json_depth_ok(doc)
 
 
-def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
-    """Bearbeiteten Inhalt einer Kopie in das Original schreiben (Stufe-1-Merge)."""
+def _nach_id(blocks):
+    return {b["id"]: b for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN) if isinstance(b.get("id"), str)}
+
+
+def _umbenennen(blocks, karte):
+    """Kopie der Blockliste mit den Block-IDs nach karte {alt: neu}."""
+    out = json.loads(json.dumps(blocks))
+    for b in list(_iter_blocks(out, grenze=MAX_NEST_GELESEN)):
+        if isinstance(b.get("id"), str) and b["id"] in karte:
+            b["id"] = karte[b["id"]]
+    return out
+
+
+def _traegt_kinder(b):
+    d = b.get("data") or {}
+    return isinstance(d.get("blocks"), list) or isinstance(d.get("cols"), list)
+
+
+def _eigen(b):
+    """Der Block ohne seine Kinder."""
+    return dict(b, data={k: v for k, v in (b.get("data") or {}).items() if k not in ("blocks", "cols")})
+
+
+def _nicht_mischbar(b, m, t):
+    """Beide Seiten haben den eigenen Inhalt des Blocks geaendert und er laesst sich nicht Feld fuer Feld zusammenfuehren:
+    die Art ist verschieden, oder er traegt Kinder und sein Inhalt kollidiert (ein Konfliktblock ohne Kinder reicht nicht).
+    Aenderungen nur an Kindern zaehlen nicht: die fuehrt merge_doc Block fuer Block zusammen. b=None (keine Basis, z. B.
+    geloescht und zurueckgeholt): verschiedene Fassungen nie mischen, beide behalten."""
+    from saga import merge
+    em, et = _eigen(m), _eigen(t)
+    if _canon(em) == _canon(et):
+        return False
+    if b is None:
+        return True
+    eb = _eigen(b)
+    if _canon(em) == _canon(eb) or _canon(et) == _canon(eb):
+        return False
+    if m.get("type") != t.get("type"):
+        return True
+    return (_traegt_kinder(m) or _traegt_kinder(t)) and merge._merge_block(eb, em, et, {"lost": []})[1] is not None
+
+
+def _aus_basis(blocks, weg):
+    """Bloecke mit den IDs in weg herausnehmen; ihre uebrigen Kinder ruecken an ihre Stelle."""
+    out = []
+    for b in blocks:
+        d = b.get("data") if isinstance(b, dict) else None
+        rest = []
+        if isinstance(d, dict):
+            for x in [d] + [col for col in d.get("cols") or [] if isinstance(col, dict)]:
+                if isinstance(x.get("blocks"), list):
+                    x["blocks"][:] = _aus_basis(x["blocks"], weg)
+                    rest += x["blocks"]
+        out += rest if isinstance(b, dict) and b.get("id") in weg else [b]
+    return out
+
+
+def _vermerk_angleichen(base, mine, theirs, ids):
+    """Den Konflikt-Vermerk der eigenen Fassungen kennt der Client nicht: er zaehlt nicht als fremde Aenderung (sonst
+    kaeme eine hier geloeschte Fassung wieder, und jede Umwandlung gaelte als Konflikt)."""
+    ft = _nach_id(theirs)
+    for blocks in (base, mine):
+        for bid, b in _nach_id(blocks).items():
+            h = (ft.get(bid, {}).get("tunes") or {}).get("hkconflict") if bid in ids else None
+            if h:
+                b["tunes"] = dict(b.get("tunes") or {}, hkconflict=h)
+
+
+def _abspalten(base, mine, theirs, stempel):
+    """4311: Nicht mischbare Bloecke - "theirs" bleibt unveraendert, die eigene Fassung kommt vollstaendig mit ihren Kindern
+    und neuen IDs als Konfliktfassung daneben (aendert base und mine). -> {ID in mine: neue ID}."""
+    neu = {}
+    for bid in list(_nach_id(mine)):
+        fb, fm, ft = _nach_id(base), _nach_id(mine), _nach_id(theirs)
+        if not (bid in fm and bid in ft and _nicht_mischbar(fb.get(bid), fm[bid], ft[bid])):
+            continue
+        ziel = fm[bid]
+        drin = set(_nach_id([ziel]))
+        ids = {x: new_sid()[:12] for x in [bid] + list(drin)}
+        # Aus der Basis gehen die Kinder, die in der eigenen Fassung bleiben oder ganz entfallen (dann gelten die von
+        # theirs als neu und bleiben). Kinder, die in mine anderswo weiterleben, behalten ihre Basis. Der Block selbst
+        # bleibt in der Basis: fuer merge_doc ist er hier geloescht und dort geaendert, theirs' Fassung bleibt also.
+        woanders = set(fm) - drin - {bid}
+        weg = (set(_nach_id([fb[bid]])) if bid in fb else set()) | drin
+        base[:] = _aus_basis(base, weg - woanders - {bid})
+        for x in list(_iter_blocks([ziel], grenze=MAX_NEST_GELESEN)):
+            if x.get("id") in ids:
+                x["id"] = ids[x["id"]]
+        ziel["tunes"] = dict(ziel.get("tunes") or {}, hkconflict=dict(stempel, of=bid))
+        neu.update(ids)
+    return neu
+
+
+def _eingereicht(c, a, sid, marke, by):
+    """4311: (Inhalt, den dieser Client zur markierten Zahl eingereicht hat, Karte {seine Block-ID: ID im Original}) - oder
+    (None, {}) (nicht mehr da, nie dagewesen, andere Person, andere Zahl): dann wird nichts geschrieben ("stale")."""
+    r = c.execute("SELECT sent, format FROM note_base WHERE note_id=? AND sent LIKE ? ORDER BY rev DESC LIMIT 1",
+                  (a, f'{SENT_KOPIE} [{int(marke)}, %')).fetchone()
+    k = json.loads(r[0]).get("hk_kopie") if r and r[1] == "blocks" else None
+    ob = _find(json.loads(ensure_ids(r[0], "blocks", a)), sid) if k and k[:3] == [marke, by, sid] else None
+    return (ob["data"]["blocks"], k[3]) if ob else (None, {})
+
+
+def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None, revs=None):
+    """Bearbeiteten Inhalt einer Kopie in das Original schreiben (Stufe-1-Merge). revs[sid] = neuer Stand fuer den Client
+    (src.rev). 4311: Der Client uebernimmt nur diese Zahl, nicht den Inhalt. Weicht das Ergebnis vom Eingereichten ab, legt
+    note_base die eingereichte Fassung zu dieser Revision ab und die Zahl ist markiert: beim naechsten Speichern ist jene
+    Fassung die Basis (wie base "sent" bei Seiten) - Fremdes bleibt, eigenes Weiterschreiben kollidiert nicht mit sich."""
     from saga import mentions, merge, nextcloud
     from saga.databases import sign_buttons
     from saga.sharing import names
@@ -416,23 +523,68 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
         mine = json.loads(restore_links(json.dumps({"blocks": theirs}, ensure_ascii=False), json.dumps({"blocks": mine}, ensure_ascii=False),
                                         viewer(acc), title_of(c, owner_a)))["blocks"]
     _innere(c, acc, a, uid, mine, theirs)
+    revs = {} if revs is None else revs
     if _canon(mine) == _canon(theirs):
+        revs[sid] = row[3]
         return "ok"
-    base = None
-    if srev == row[3]:
+    by = {"by": uid if is_remote(uid) else local_ref(uid), "name": names(c, [uid]).get(uid) or ""}
+    base, karte = None, {}
+    if srev >= SENT_MARKE:                               # 4311: zuerst - eine markierte Zahl ist nie "aktuell"
+        base, karte = _eingereicht(c, a, sid, srev, by["by"])
+    elif srev == row[3]:
         base = theirs                                    # seit dem Lesen unveraendert: einfach uebernehmen
     else:                                                # auch groesser: die Zahl stammt von einer frueheren Seite (4341)
         bs = base_of(c, a, srev)
         if bs and bs[2] == "blocks":
             ob = _find(json.loads(ensure_ids(bs[1], "blocks", a) or '{"blocks": []}'), sid)
             base = ob["data"]["blocks"] if ob else None
-    info = {"conflicts": [], "lost": []}
     if base is None:
         return "stale"                                   # Basis zu alt (nicht mehr in note_base): nichts ueberschreiben
-    else:
-        by = {"by": uid if is_remote(uid) else local_ref(uid), "name": names(c, [uid]).get(uid) or ""}
-        out, info = merge.merge_doc({"blocks": base}, {"blocks": mine}, {"blocks": theirs}, None, by, now)
-        merged = out["blocks"]
+    if _canon(mine) == _canon(base):                     # hier nichts geaendert: nichts schreiben, die Basis bleibt
+        revs[sid] = srev
+        return "ok"
+    # 4311: Hat der Client Bloecke, die im Original inzwischen als eigene Fassung neben einer fremden stehen, gelten seine
+    # IDs fuer diese Fassung. Nicht, wenn er sie selbst schon kennt (er hat den gelesenen Stand uebernommen)
+    bekannt = set(_nach_id(mine)) | set(_nach_id(base))
+    karte = {k: v for k, v in karte.items() if v not in bekannt}
+    m, b0 = _umbenennen(mine, karte), _umbenennen(base, karte)
+    _vermerk_angleichen(b0, m, theirs, set(karte.values()))
+    stempel = dict({k: v for k, v in by.items() if v}, at=round(float(now), 3))
+    abgespalten = _abspalten(b0, m, theirs, stempel)
+    out, info = merge.merge_doc({"blocks": b0}, {"blocks": m}, {"blocks": theirs}, None, by, now)
+    merged = out["blocks"]
+    # Karte fuer das naechste Speichern: abgespaltene Bloecke und neue Konfliktbloecke ohne Kinder
+    zurueck = {v: k for k, v in karte.items()}
+    for alt, neu in abgespalten.items():
+        karte[zurueck.get(alt, alt)] = neu
+    fm, fo = _nach_id(m), _nach_id(merged)
+    zurueck = {v: k for k, v in karte.items()}
+    for x in info["conflicts"]:
+        of = ((fo.get(x) or {}).get("tunes") or {}).get("hkconflict", {}).get("of")
+        if of in fm and not _traegt_kinder(fm[of]):
+            karte[zurueck.get(of, of)] = x
+    info["conflicts"] += [v for k, v in abgespalten.items() if v in fo and (fo[v].get("tunes") or {}).get("hkconflict")]
+    # IDs, die auf der Seite ausserhalb des Bereichs schon stehen (im Original herausgezogen, hier weiterbearbeitet),
+    # bekommen neue - sonst benennt jedes Lesen den inneren Block um und das Original waechst mit jedem Speichern
+    orig["data"]["blocks"] = []
+    aussen = set(_nach_id(doc.get("blocks") or []))
+    doppelt = {x: new_sid()[:12] for x in _nach_id(merged) if x in aussen}
+    if doppelt:
+        merged = _umbenennen(merged, doppelt)
+        zurueck = {v: k for k, v in karte.items()}
+        for alt, neu in doppelt.items():
+            karte[zurueck.get(alt, alt)] = neu
+        for x in _nach_id(merged).values():
+            h = (x.get("tunes") or {}).get("hkconflict")
+            if h and h.get("of") in doppelt:
+                x["tunes"]["hkconflict"] = dict(h, of=doppelt[h["of"]])
+    karte = {k: v for k, v in karte.items() if k in _nach_id(mine)}
+    sent, marke = None, row[3] + 1
+    if _canon(merged) != _canon(mine):                   # 4311: der Client zeigt weiter "mine"
+        marke = SENT_MARKE + secrets.randbelow(SENT_MARKE)
+        # nur der Block selbst: auf der ganzen Seite koennte eine ID doppelt stehen und wuerde beim Lesen umbenannt
+        nur = dict(orig, data=dict(orig["data"], blocks=mine))
+        sent = (row[0], json.dumps({"hk_kopie": [marke, by["by"], sid, karte], "blocks": [nur]}, ensure_ascii=False))
     orig["data"]["blocks"] = merged
     if not _tiefe_ok(doc):               # 4288: die Grenze gilt an der Stelle, an der das Original steht
         raise ValueError(t("Im Original wäre der synchronisierte Block damit zu tief verschachtelt."))
@@ -465,7 +617,8 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
     _snapshot(c, owner_a, a, row[:3], now, force=bool(info.get("conflicts") or info.get("lost")), author=row[5], by=uid)
     c.execute("UPDATE note SET body=?, rev=?, updated_by=?, updated_actor=?, updated=? WHERE id=? AND uid=?",
               (new_body, neu, uid, actor.note_actor(), now, a, owner_a))
-    keep_base(c, a, neu, row[0], new_body, "blocks", now, (row[3], row[0], row[1], row[2]))
+    keep_base(c, a, neu, row[0], new_body, "blocks", now, (row[3], row[0], row[1], row[2]), sent)
+    revs[sid] = neu if sent is None else marke
     mentions.sync(c, owner_a, a, row[1], new_body, uid)
     c.execute("UPDATE synced_block SET content=?, rev=?, updated=? WHERE sid=?",
               (json.dumps(merged, ensure_ascii=False)[:CONTENT_MAX], neu, now, sid))

@@ -134,6 +134,7 @@ def fix_block_ids(blocks, seed=None, seite_zuerst=False):
 
 
 BASE_KEEP, BASE_MAX = 86400, 30           # Basisstaende fuer das Zusammenfuehren: 24 h, hoechstens 30 je Seite
+SENT_KOPIE = '{"hk_kopie":'               # 4311: so beginnt ein "sent" aus synced.write_through (nur fuer Kopien)
 
 
 def keep_base(c, nid, rev, title, body, fmt, now, prev=None, sent=None):
@@ -160,7 +161,7 @@ def base_of(c, nid, rev, sent=False):
     r = c.execute("SELECT title, body, format, sent_title, sent FROM note_base WHERE note_id=? AND rev=?", (nid, rev)).fetchone()
     if not r:
         return None
-    return (r[3], r[4], r[2]) if sent and r[4] is not None else tuple(r[:3])
+    return (r[3], r[4], r[2]) if sent and r[4] is not None and not r[4].startswith(SENT_KOPIE) else tuple(r[:3])
 
 
 def ensure_ids(body, fmt, nid):

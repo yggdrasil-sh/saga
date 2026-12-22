@@ -1007,6 +1007,50 @@ def _conflict(c, uid, nid, rev):
     return JSONResponse({"error": "conflict", "rev": rev, "by": names(c, [by]).get(by) if by else None}, status_code=409)
 
 
+def _kopien_beiseite(mine, base_doc, theirs, bases):
+    """4290: Der Inhalt einer Kopie gehoert nicht zur Seite und wird nicht mit ihr zusammengefuehrt - das tut
+    synced.write_through gegen das Original. Aus der Basis (eingereichte Fassung: mit Inhalt, theirs: ohne - unveraenderte
+    Bloecke gaelten sonst als geloescht) und aus "bases" faellt er immer weg, aus "mine" nur bei Kopien, die theirs noch
+    hat (eine inzwischen entfernte Kopie holt das Zusammenfuehren samt Inhalt zurueck). -> {sid: (Bloecke, srev)}."""
+    eigene, kopien = set(), set()
+    for x in synced._synced(theirs):
+        (eigene if isinstance(x["data"].get("blocks"), list) else kopien).add(x["data"].get("sid"))
+    beiseite, drin = {}, set()
+    for x in synced._synced(mine):
+        d = x["data"]
+        sid = d.get("sid")
+        if sid in eigene or not isinstance(d.get("blocks"), list) or not (sid in kopien or "srev" in d):
+            continue
+        drin.update(k.get("id") for k in _iter_blocks(d["blocks"], grenze=MAX_NEST_GELESEN))
+        if sid in kopien and sid not in beiseite:
+            beiseite[sid] = (d.pop("blocks"), d.pop("srev", None))
+    for x in synced._synced(base_doc):
+        d = x["data"]
+        if d.get("sid") not in eigene and (d.get("sid") in kopien or "srev" in d):
+            d.pop("blocks", None)
+            d.pop("srev", None)
+    for bid in list(bases):
+        d = bases[bid].get("data")
+        if bid in drin:
+            del bases[bid]
+        elif bases[bid].get("type") == "synced" and isinstance(d, dict) and d.get("sid") not in eigene:
+            bases[bid] = dict(bases[bid], data={k: v for k, v in d.items() if k not in ("blocks", "srev")})
+    return beiseite
+
+
+def _kopien_zurueck(doc, beiseite):
+    """Nach dem Zusammenfuehren: Inhalt wieder einsetzen. Der Stand des Originals (srev) geht als src.rev weiter, weil die
+    zweite Bereinigung (clean_blocks) srev nur daraus uebernimmt."""
+    for x in synced._synced(doc):
+        d = x["data"]
+        if d.get("sid") in beiseite:
+            d["blocks"], d["srev"] = beiseite.pop(d["sid"])
+        if "srev" in d:
+            srev = d.pop("srev")
+            if srev is not None:
+                d["src"] = {"rev": srev}
+
+
 def _merge_req(c, uid, nid, b, old, want):
     """2.5 (P3 Stufe 1, saga.merge): PATCH mit merge: 1 und veralteter bzw. mit bases gemeldeter Basis -> (neues b, info)
     mit zusammengefuehrtem Inhalt/Titel, oder None (-> 409 wie bisher: Basis nicht mehr da, Text-Notiz, Unsinn).
@@ -1044,7 +1088,9 @@ def _merge_req(c, uid, nid, b, old, want):
                     if bid in cache[r]:
                         bases[bid] = cache[r][bid]
             by = {"by": uid if is_remote(uid) else local_ref(uid), "name": names(c, [uid]).get(uid) or ""}
+            beiseite = _kopien_beiseite(mine, base_doc, theirs, bases)
             doc, mi = merge.merge_doc(base_doc, mine, theirs, bases, by, time.time())
+            _kopien_zurueck(doc, beiseite)
             out["body"] = json.dumps(doc, ensure_ascii=False)
             info.update(mi)
             info["sent"] = mine_s

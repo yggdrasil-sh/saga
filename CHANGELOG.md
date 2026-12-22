@@ -1430,7 +1430,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Veröffentlichte Seiten mit synchronisierten Blöcken werden jetzt wie in der App aufgebaut:** Im Inhalt einer Kopie
   wird keine weitere Kopie eingesetzt.
 - **Web: Widgets in einer Kopie zeigen keine Werte eines Widgets der Seite mehr (4288).**
+- **Kopie bearbeiten, während die Seite anderswo geändert wurde (4290):** Die Bearbeitung kommt jetzt im Original an.
+  Wurde dort derselbe Block geändert, stehen beide Fassungen da. Vorher ging die eigene Eingabe verloren.
 - **Tief verschachtelte Kopien erscheinen auf veröffentlichten Seiten und bei Servern im Verbund mit ihrem Text (4302).**
+- **Weitertippen in einer Kopie setzt fremde Änderungen am Original nicht mehr zurück (4311).** Änderte jemand das
+  Original, während dessen Kopie offen war, konnte das nächste Speichern die Änderung ohne Hinweis überschreiben. Der
+  Schutz liegt auf dem Server und gilt auch für die Apps ohne Update; übernehmen sie nach gleichzeitigen Änderungen den
+  neuen Stand der Seite, kann dabei ein überzähliger Konfliktblock entstehen.
 - **API/MCP: Seiten mit tief verschachtelter Kopie eines synchronisierten Blocks (4283):** Schlüssel mit Seitenbeschränkung
   können solche Seiten lesen und bearbeiten, `get_widgets` antwortet für jeden Schlüssel; Anfügen (`append_markdown`,
   `append_to_page`) geht dort ebenfalls. Eingaben mit zu tiefer Verschachtelung werden weiter mit 400 abgelehnt.

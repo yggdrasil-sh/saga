@@ -245,8 +245,17 @@ Knopf „Original öffnen“ (`src.note`, Block `src.block`). `noaccess`: „�
 unverändertem `data.src` (mindestens `src.rev`) zurück. Der Server schreibt den Inhalt per Zusammenführen (Stufe 1) ins
 Original, wenn die Person dort `edit` hat und A nicht gesperrt ist; gespeichert wird in der Seite selbst nur `{sid}`.
 Antwort des `PATCH`: `"synced": {"<sid>": "ok"|"merged"|"denied"|"locked"|"gone"|"stale"}` und `"synced_rev":
-{"<sid>": R}` (neuer Stand von A → als `src.rev` übernehmen). `stale`/`denied`/`locked`: nichts übernommen – Seite neu
-laden. Rolle `view`/`comment`, gesperrt oder `gone`: Inhalt nur lesend zeigen. Ohne `sync1` (ältere Apps): Block als
+{"<sid>": R}` (→ als `src.rev` übernehmen). `R` ist ein **undurchsichtiger Wert**: unverändert zurückgeben, nicht
+vergleichen, nicht als Revision von A deuten (Ganzzahl; 64 Bit vorsehen, heute unter 2^31). Weicht das Original nach dem
+Speichern vom Eingereichten ab, merkt sich der Server die eingereichte Fassung unter `R` und nimmt sie beim nächsten
+Speichern als Basis: Die App darf ihren Inhalt weiter anzeigen, fremde Änderungen bleiben erhalten. Ist die Fassung nicht
+mehr da (Aufbewahrung 24 h, höchstens 30 Stände) oder stammt `R` von einer anderen Person: `stale`.
+**Ausnahme:** Übernimmt die App den `body` derselben Antwort (zusammengeführte Seite), gilt auch das `src.rev` aus diesem
+`body` – es dann nicht mit `synced_rev` überschreiben, denn die App zeigt jetzt den neuen Stand.
+
+`stale`/`denied`/`locked`: nichts übernommen – Seite neu laden.
+
+Rolle `view`/`comment`, gesperrt oder `gone`: Inhalt nur lesend zeigen. Ohne `sync1` (ältere Apps): Block als
 Rückfall-Karte, `data.blocks` wird ignoriert.
 
 **Anlegen** (Web; Apps später): neues Original = Block mit `blocks` und ohne bzw. mit selbst erzeugter `sid`
