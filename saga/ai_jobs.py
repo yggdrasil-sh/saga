@@ -278,6 +278,14 @@ SHARE_TITLE_MAX = 200
 SHARE_FROM = ("app", "web")
 _URL_OK = re.compile(r"https?://[^\s<>\"\\^`{|}\x00-\x1f\x7f]+", re.I)
 _SHARE_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# 4237: "schema://benutzer:passwort@" -> "schema://". Der Zugangsteil endet am letzten "@" vor dem ersten "/", "?", "#",
+# "\" oder Leerraum - "@" in Pfad oder Parametern und Mail-Adressen (ohne "://") bleiben. Linear: jeder Versuch endet am "/".
+_USERINFO = re.compile(r"([a-z][a-z0-9+.\-]{0,20}://)[^\s/?#\\<>\"]*@", re.I)
+
+
+def _ohne_zugang(s):
+    """Zugangsdaten aus jeder Adresse in s entfernen - vor dem Speichern und vor dem Modell (4237)."""
+    return _USERINFO.sub(r"\1", s)
 
 
 def _share_bad(code, msg=None):
@@ -310,7 +318,7 @@ def parse_shared(b, source):
         out[k] = v
     url = out.get("url")
     if url is not None:
-        url = url.strip()
+        url = _ohne_zugang(url.strip())
         if url and (not _URL_OK.fullmatch(url) or not ai_plan.share_host(url)):
             return None, _share_bad("shared")
         out["url"] = url or None
@@ -319,8 +327,8 @@ def parse_shared(b, source):
         fr = "app"
     if fr not in SHARE_FROM:
         return None, _share_bad("shared")
-    text = _SHARE_CTRL.sub(" ", out.get("text") or "").strip()
-    title = _SHARE_CTRL.sub(" ", out.get("title") or "").replace("\n", " ").strip()
+    text = _ohne_zugang(_SHARE_CTRL.sub(" ", out.get("text") or "")).strip()
+    title = _ohne_zugang(_SHARE_CTRL.sub(" ", out.get("title") or "").replace("\n", " ")).strip()
     if not text and not out.get("url"):
         return None, _share_bad("share_empty", t("Es wurde nichts geteilt."))
     return {"text": text, "url": out.get("url"), "title": title or None, "from": fr}, None

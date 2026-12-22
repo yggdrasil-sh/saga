@@ -31,7 +31,7 @@ import ki as K  # noqa: E402
 
 import auth  # noqa: E402
 from db import connect  # noqa: E402
-from saga import ai_act, ai_notify, ai_origin, ai_plan, ai_saga, apitok, i18n, jobs, testclock  # noqa: E402
+from saga import ai_act, ai_jobs, ai_notify, ai_origin, ai_plan, ai_saga, apitok, i18n, jobs, testclock  # noqa: E402
 
 A, B = "kt-anna", "kt-bert"
 VDIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vectors")
@@ -303,6 +303,39 @@ def part_frame_k7(cA):
     close_open()
 
 
+def part_zugang(cA):
+    """4237: Zugangsdaten in geteilten Adressen (user:passwort@) fallen beim Annehmen weg - in url, Text und Titel."""
+    harmlos = ("Mail an kurs@schule.example, https://video.example/@kanal/live, https://karte.example/maps/@52.5,13.4, "
+               "https://x.example/a?mail=a@b.example&page_token=abc&sort_key=title#teil@2, @anna https://y.example")
+    sh, err = ai_jobs.parse_shared({"shared": {
+        "url": "https://anna:Geheim-pw1@schule.example:8443/termine?page_token=abc&sort_key=title",
+        "text": "Siehehttps://bert:Geheim-pw2@verein.example/x und ftp://c:Geheim'pw3@datei.example, (https://d:Ge@heim-pw4@z.example) "
+                "https://Geheim-pw5@t.example\n" + harmlos,
+        "title": "Seite https://e:Geheim-pw6@titel.example"}}, "share")
+    ok("4237: url ohne Zugangsdaten, sonst unveraendert",
+       err is None and sh["url"] == "https://schule.example:8443/termine?page_token=abc&sort_key=title", sh)
+    ok("4237: Text und Titel ohne Zugangsdaten", err is None and "eheim" not in json.dumps(sh)
+       and "Siehehttps://verein.example/x und ftp://datei.example, (https://z.example) https://t.example" in sh["text"]
+       and sh["title"] == "Seite https://titel.example", sh)
+    ok("4237: Mail-Adressen, @ im Pfad und Parameter bleiben", err is None and sh["text"].endswith(harmlos), sh and sh["text"])
+    sh, err = ai_jobs.parse_shared({"shared": {"url": "https://anna:Geheim@"}}, "share")
+    ok("4237: nur Zugangsdaten ohne Host -> 400", sh is None and err is not None and err.status_code == 400, sh)
+    lang = "https://a.example/" + "a://" * 4000
+    t0 = time.monotonic()
+    ai_jobs.parse_shared({"shared": {"text": lang + "x:" * 1000}}, "share")
+    ok("4237: linear", time.monotonic() - t0 < 0.5, time.monotonic() - t0)
+    close_open()
+    st, ev, _ = K.sse("/api/ai/jobs", cA, {"text": "Mach daraus eine Aufgabe", "source": "share", "shared": {
+        "url": "https://anna:Geheim-pw7@schule.example/termine", "text": "https://bert:Geheim-pw8@verein.example/x"}})
+    p = K.get(ev, "plan") or {}
+    _sys, user, _path, _a = K.last()
+    ok("4237: ans Modell ohne Zugangsdaten, Adresse bleibt benutzbar",
+       st == 200 and "Geheim-pw" not in user + _sys and "https://schule.example/termine" in user and "https://verein.example/x" in user, user[-600:])
+    row = pg("SELECT plan FROM job WHERE id=?", (p.get("job") or 0,))
+    ok("4237: gespeichert ohne Zugangsdaten", bool(row) and "Geheim-pw" not in str(row[0][0]) and "schule.example/termine" in str(row[0][0]), row)
+    close_open()
+
+
 def part_breakout(cA):
     """Pruefer pr-kg-srv: Rahmen-Ausbruch aus dem geteilten Text (gefaelschte Endmarke in Varianten aus ai_frame), JSON-Typen,
     from null, Export "Meine Daten" mit plan.shared."""
@@ -486,6 +519,7 @@ def main():
         part_contract(cA)
         part_keys(cA)
         part_frame_k7(cA)
+        part_zugang(cA)
         part_breakout(cA)
         jid = part_rt16(cA)
         plan = part_edit(cA, jid) if jid else {}

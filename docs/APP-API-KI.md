@@ -761,7 +761,7 @@ POST /api/ai/jobs   (Sitzung + X-Saga: 1; Antwort text/event-stream wie Abschnit
 | `source` | `"share"` – Pflicht, sobald `shared` mitkommt. |
 | `shared` | Objekt; nur mit `source: "share"`. Ohne `aishare1` nie senden. |
 | `shared.text` | Geteilter Text, höchstens **20 000** Zeichen (angenommen). Ans Modell gehen höchstens **4 000** Zeichen, gekürzt mit „…“. Steuerzeichen außer Zeilenumbruch/Tab fallen weg. |
-| `shared.url` | Optional, nur `http://`/`https://`, höchstens 2 000 Zeichen, ohne Leerraum. **Der Server ruft die Adresse nie ab** – sie ist nur Text und liefert `host` für die Herkunft. Ein Host mit Umlauten oder anderen Nicht-ASCII-Zeichen erscheint wie in der Adresszeile als Punycode (`xn--…`); Bidi- und andere dort verbotene Zeichen im Host → `400 shared`. |
+| `shared.url` | Optional, nur `http://`/`https://`, höchstens 2 000 Zeichen, ohne Leerraum. **Der Server ruft die Adresse nie ab** – sie ist nur Text und liefert `host` für die Herkunft. Ein Host mit Umlauten oder anderen Nicht-ASCII-Zeichen erscheint wie in der Adresszeile als Punycode (`xn--…`); Bidi- und andere dort verbotene Zeichen im Host → `400 shared`. Zugangsdaten (`name:passwort@`) entfernt der Server aus jeder Adresse in `url`, `text` und `title`, bevor er etwas speichert oder an das Modell schickt; Parameter wie `?token=` bleiben, damit die Adresse benutzbar bleibt. |
 | `shared.title` | Optional, höchstens 200 Zeichen (Titel der geteilten Seite). |
 | `shared.from` | `"app"` (iOS, iPadOS, macOS, Android) oder `"web"` (PWA-Teilen-Ziel); fehlt oder `null` = `"app"`. |
 | `text` | Die **eigenen Worte** der Person („Was soll {Name} damit tun?“), optional, höchstens 1 000 Zeichen wie sonst. Leer = Systembitte „Kümmere dich darum.“ (Sprache der Anfrage). |
