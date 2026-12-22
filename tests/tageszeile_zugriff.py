@@ -448,6 +448,36 @@ def server():
         tasksrc.WATCH[1](A, {s.db: BEN}, tasksrc.WATCH[0]())
         ok("Spaeteres Lesen (neu abonniert) merkt sie wieder", s.db in ai_today._SEEN.get(A, {}), ai_today._SEEN)
 
+        # --- viele Abonnenten speichern: nacheinander, die eigene Aenderung sofort (4303, im Prozess) --------------
+        viele = [f"tz-q{i:02d}" for i in range(12)]
+        lk, laeuft, hoechst, kam = threading.Lock(), [0], [0], []
+
+        def langsam(uid):
+            with lk:
+                laeuft[0] += 1
+                hoechst[0] = max(hoechst[0], laeuft[0])
+            time.sleep(0.2)
+            with lk:
+                laeuft[0] -= 1
+                kam.append((uid, time.time()))
+
+        senden, abos = ai_today._send, tasksrc.subscribers
+        ai_today._send = langsam
+        tasksrc.subscribers = lambda c, db_id, event=None: viele + [A]
+        try:
+            t0 = time.time()
+            for n in range(3):
+                with connect() as c, c:
+                    ai_today._on_note_saved(c, note_id=s.db, row=1, updated=float(n), by=A)
+            time.sleep(5.0)
+        finally:
+            ai_today._send, tasksrc.subscribers = senden, abos
+        wer = [u for u, _ in kam]
+        ok("Viele Abonnenten: nacheinander (hoechstens Warteschlange + eigene Aenderung gleichzeitig)", hoechst[0] <= 2, hoechst)
+        ok("Schnelle Speicherfolge zusammengefasst: jede Person genau einmal", sorted(wer) == sorted(viele + [A]), wer)
+        eigen = next((t_ - t0 for u, t_ in kam if u == A), 99)
+        ok("Eigene Aenderung wartet nicht auf die Schlange", eigen < 1.2, eigen)
+
         # --- Datenbank weg waehrend der Pruefung (im Prozess) --------------------------------------------------------
         s = szene("stoerung")
         ai_today._SEEN.clear()

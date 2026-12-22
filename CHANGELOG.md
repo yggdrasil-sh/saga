@@ -1368,6 +1368,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Tageszeile bei viel genutzten Datenbanken (4303):** Speichert jemand einen Eintrag einer Datenbank, die viele als
+  Aufgabenquelle abonniert haben, werden deren Tageszeilen jetzt nacheinander berechnet. Vorher startete alles gleichzeitig;
+  der Server konnte dabei rund 15 Sekunden stocken, und viele bekamen keine Aktualisierung. Eigene Änderungen kommen
+  weiterhin sofort an.
 - **Tageszeile: keine alte Zeile mehr, wenn der Zugriff endet (4252):** Eine offene „Heute“-Seite lädt die Zeile jetzt auch
   dann neu, wenn du eine Gruppe verlässt, die Gruppe gelöscht wird, die Datenbank aus dem geteilten Ordner verschoben,
   in den Papierkorb gelegt, archiviert oder zur Vorlage gemacht wird oder das Konto der teilenden Person gelöscht wird. Ebenso, wenn das Teilen auf dem Server abgeschaltet wird.

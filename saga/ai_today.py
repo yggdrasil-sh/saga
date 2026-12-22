@@ -425,12 +425,18 @@ def _on_task(c, uid=None, **_):
     _after(c, uid)
 
 
-def _on_note_saved(c, note_id=None, row=None, updated=None, **_):
+def _on_note_saved(c, note_id=None, row=None, updated=None, by=None, **_):
     if row is None or note_id is None:
         return
     from saga import tasksrc
+    after = getattr(c, "after_commit", None)
     for u in tasksrc.subscribers(c, note_id, (row, updated) if updated is not None else None):
-        _after(c, u)
+        if u == by:                      # eigene Aenderung: sofort wie bisher
+            _after(c, u)
+        elif after is None:              # alle uebrigen nacheinander (4303: ein Faden je Konto leert den Pool)
+            _queue(u)
+        else:
+            after(lambda u=u: _queue(u))
 
 
 def _on_job_state(c, uid=None, old=None, new=None, **_):
@@ -478,6 +484,7 @@ _GEN, _WORKER = 0, None
 _TRIES = {}                          # uid -> gescheiterte Pruefungen in Folge
 _AGAIN, _TIMER = set(), None         # warten auf die Wiederholung; hoechstens EIN Zeitgeber
 _GONE = {}                           # (uid, Datenbank) -> Stand beim Abbestellen
+_SAVED = {}                          # uid -> None: wartet auf die Zeile nach fremdem Speichern (der Reihe nach, je einmal)
 
 
 def _remember(uid, seen, gen):
@@ -521,16 +528,30 @@ def _tell(uid):
 
 
 def _later(owners=(), uids=(), all_=False):
-    global _GEN, _WORKER
+    global _GEN
     with _DUE_LOCK:
         _GEN += 1
         _DUE["owners"].update(owners)
         _DUE["uids"].update(uids)
         _DUE["all"] = _DUE["all"] or all_
-        if _WORKER is None:
-            _WORKER = threading.Thread(target=_work, name="ai-today-access", daemon=True)
-            _WORKER.start()
+        _start()
     _DUE_WAKE.set()
+
+
+def _queue(uid):
+    """Nach dem Speichern eines anderen: die Zeile im Hintergrund-Faden rechnen; wer schon wartet, wartet nur einmal."""
+    with _DUE_LOCK:
+        _SAVED[uid] = None
+        _start()
+    _DUE_WAKE.set()
+
+
+def _start():
+    """Unter _DUE_LOCK."""
+    global _WORKER
+    if _WORKER is None:
+        _WORKER = threading.Thread(target=_work, name="ai-today-access", daemon=True)
+        _WORKER.start()
 
 
 def _access_signal(kind, p):
@@ -551,14 +572,29 @@ def _work():
     while True:
         _DUE_WAKE.wait()
         time.sleep(DEBOUNCE)                 # die Signale eines Vorgangs sammeln
-        with _DUE_LOCK:
-            owners, uids, all_ = _DUE["owners"], _DUE["uids"], _DUE["all"]
-            _DUE.update(owners=set(), uids=set(), all=False)
+        while _step():
+            pass
+
+
+def _step():
+    """Faellige Zugriffspruefung und hoechstens EINE Zeile nach Speichern - so wartet die Pruefung nie auf die ganze
+    Schlange. -> False, wenn nichts anlag."""
+    with _DUE_LOCK:
+        owners, uids, all_ = _DUE["owners"], _DUE["uids"], _DUE["all"]
+        _DUE.update(owners=set(), uids=set(), all=False)
+        uid = next(iter(_SAVED), None)
+        _SAVED.pop(uid, None)
+        if not (owners or uids or all_ or uid):
             _DUE_WAKE.clear()
-        try:
+            return False
+    try:
+        if owners or uids or all_:
             recheck(owners, uids, all_)
-        except Exception as ex:  # noqa: BLE001 - der Faden darf nie sterben
-            print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
+    except Exception as ex:  # noqa: BLE001 - der Faden darf nie sterben
+        print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
+    if uid:
+        _send(uid)                       # faengt eigene Fehler
+    return True
 
 
 def recheck(owners=(), uids=(), all_=False):
