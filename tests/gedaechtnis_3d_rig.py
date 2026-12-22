@@ -8,7 +8,8 @@ Bereich memory (recall ueber REST fuer den Live-Puls). Keine echten Daten.
   PYTHONPATH=tests/pgshim:. python tests/gedaechtnis_3d_rig.py setup <konto> <n> <fake-port>   -> JSON {db, core, ids, token}
   PYTHONPATH=tests/pgshim:. python tests/gedaechtnis_3d_rig.py hits <konto> <id>               -> JSON {hits, last}
   PYTHONPATH=tests/pgshim:. python tests/gedaechtnis_3d_rig.py clean <konto>
-Zustand in G3_STATE (Standard /tmp/gedaechtnis-3d-<konto>.json)."""
+Zustand in G3_STATE (Standard <STATE_DIR bzw. /tmp>/gedaechtnis-3d-<konto>.json; STATE_DIR ist je Slot eigen, 3901)."""
+import contextlib
 import json
 import os
 import random
@@ -35,7 +36,7 @@ PROPS = [{"name": "Inhalt", "type": "text"}, {"name": "Schlagworte", "type": "mu
 
 
 def _state(uid):
-    return os.environ.get("G3_STATE") or f"/tmp/gedaechtnis-3d-{uid}.json"
+    return os.environ.get("G3_STATE") or os.path.join(os.environ.get("STATE_DIR") or "/tmp", f"gedaechtnis-3d-{uid}.json")
 
 
 def _tok(uid):
@@ -169,7 +170,8 @@ def clean(uid, quiet=False):
             c.execute("DELETE FROM api_token WHERE id=? AND uid=?", (st["token_id"], uid))
     auth.save_setting("ai_embed", dict(auth.DEFAULTS["ai_embed"]))
     if st:
-        os.remove(_state(uid))
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(_state(uid))
     if not quiet:
         print("rig clean")
 
