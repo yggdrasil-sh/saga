@@ -4,7 +4,7 @@
 set -u
 D=$(cd "$(dirname "$0")" && pwd) SLOT=${1:-8}
 ALT=${UMG:-/srv/saga-test/tmp/umgebung}
-export UMG=$(mktemp -d "$(dirname "$ALT")/umg-selbst.XXXXXX") UMG_NS=umst UMG_DB=saga_umst UMG_SERVER=0
+export UMG=$(mktemp -d "$(dirname "$ALT")/umg-selbst.XXXXXX") UMG_NS=umst UMG_DB=saga_umst UMG_SERVER=0 UMG_CA_REST=172800
 trap 'rm -rf "$UMG"' EXIT
 [ -d "$ALT/pylib" ] && ln -s "$ALT/pylib" "$UMG/pylib"
 N=0 F=0
@@ -18,10 +18,10 @@ pruefe "fehlende Reihe: Exit 2" $RC 2
 pruefe "fehlende Reihe: Zeile rc=2, Art fehlt" "$(feld 2) $(feld 4)" "fehlt rc=2"
 pruefe "fehlende Reihe: nichts gestartet" "$(ls -d "$UMG/run/$SLOT" 2>/dev/null)" ""
 
-# Test-CA: laeuft gleich ab -> der naechste Lauf erneuert sie, die Schluessel bleiben
+# Test-CA: gilt nur noch einen Tag (Grenze hier: zwei) -> der naechste Lauf erneuert sie, die Schluessel bleiben
 mkdir -p "$UMG/ca" "$UMG/home"
-openssl req -x509 -newkey rsa:2048 -nodes -days 0 -subj "/CN=alt" -keyout "$UMG/ca/ca.key" -out "$UMG/ca/ca.pem" 2>/dev/null
-KEY=$(md5sum < "$UMG/ca/ca.key")
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=alt" -keyout "$UMG/ca/ca.key" -out "$UMG/ca/ca.pem" 2>/dev/null
+KEY=$(md5sum < "$UMG/ca/ca.key"); pruefe "alte Test-CA liegt bereit" "$([ -s "$UMG/ca/ca.key" ] && [ -s "$UMG/ca/ca.pem" ]; echo $?)" 0
 reihe gruen.py 'print("OK   eins")'
 pruefe "gruene Reihe: Exit 0" $RC 0
 pruefe "gruene Reihe: rc=0 ok=1" "$(feld 4) $(feld 5)" "rc=0 ok=1"
@@ -40,5 +40,5 @@ pruefe "ohne Pruefung: Exit 0, ok=leer" "$RC $(feld 5)" "0 ok=leer"
 pruefe "ohne Pruefung: Hinweis" "$(grep -c 'kein Beleg' <<< "$AUS")" 1
 reihe treiber.py '# treiber: andere.py'
 pruefe "Treiber: Exit 0, skip=1" "$RC $(feld 2) $(feld 7)" "0 treiber skip=1"
-pruefe "gueltige CA bleibt unveraendert" "$(md5sum "$UMG/ca/ca.pem" "$UMG/ca/srv.pem")" "$STAND"
+[ -n "$STAND" ] && pruefe "gueltige CA bleibt unveraendert" "$(md5sum "$UMG/ca/ca.pem" "$UMG/ca/srv.pem")" "$STAND"
 if [ $F = 0 ]; then echo "ALLES OK ($N Pruefungen)"; else echo "$F FEHLER"; exit 1; fi

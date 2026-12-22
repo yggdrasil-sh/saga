@@ -156,7 +156,7 @@ lauf() {
   case $(basename $F) in einport.py|horn_admin_eingebaut.py) bauen || echo "WARNUNG: ohne Binaries bauen diese Reihen selbst (go build)" ;; esac
   case $ART in knoten|fedknoten) bauen || { echo "ohne gjallarhorn/saga-media kein Lauf der Art $ART (UMG_BIN=$UMG_BIN)"; exit 2; } ;; esac
   # Test-CA abgelaufen (oder in der naechsten Stunde): jetzt erneuern, sonst scheitern alle Reihen mit TLS ohne klare Ursache
-  [ ! -f $UMG/ca/ca.pem ] || ca_frisch 3600 || ca_erneuern 3600
+  [ ! -f $UMG/ca/ca.pem ] || ca_frisch ${UMG_CA_REST:-3600} || ca_erneuern ${UMG_CA_REST:-3600}      # UMG_CA_REST: nur Selbsttest
   # Python-Reihen mit Browser brauchen Playwright aus UMG_PWLIB - auch ohne UMG_PYX von Hand
   case $F in *.py) [ -z "${UMG_PYX:-}" ] && grep -qE '^ *(from|import) playwright' "$TFP" && export UMG_PYX=$UMG_PWLIB ;; esac
   local RUN=$UMG/run/$SLOT LOG=$UMG/log/$SLOT/$NAME.log     # je Slot: dieselbe Reihe in zwei Slots ueberschreibt sich nicht (Bugs-DB 2810)

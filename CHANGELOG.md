@@ -1368,6 +1368,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Testumgebung meldet Fehler als Fehler (3748, nur für Entwickler).** `tools/testumgebung/umgebung.sh lauf` endete immer mit
+  Exit 0, auch bei roten oder gar nicht vorhandenen Reihen. Jetzt gilt der Code der Reihe, eine fehlende Reihe bricht sofort
+  mit 2 ab, und ein grüner Lauf ohne gezählte Prüfung steht als `ok=leer` in der Tabelle. Die Test-CA (bisher 30 Tage gültig)
+  erneuert sich selbst, bevor sie abläuft. Selbsttest: `tools/testumgebung/selbsttest.sh`.
 - **Verknüpfungen zum Papierkorb bleiben erhalten (4357).** Spalte umbenennen, Ansicht ändern oder eine Zeile speichern
   entfernte bisher Verknüpfungen zu Einträgen im Papierkorb; nach dem Wiederherstellen fehlte die eine Richtung.
 - **API/MCP: Schlüssel mit Seitenbeschränkung können Archiviertes zurückholen (4269).** Bisher ging nur Archivieren,
