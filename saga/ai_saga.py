@@ -424,7 +424,7 @@ def intro(uid, conn=None, cfg=None):
     host = h["host"] if h else ""
     details = [form("intro.e2e", t("Nicht Ende-zu-Ende verschlüsselt: Was du {name} schreibst, liest die KI auf {host} im Klartext.", name=name,
                                    host=host), name=name, host=host),
-               form("intro.what", t("Was genau rausgeht: deine Frage, die letzten Sätze dieses Gesprächs und Ausschnitte aus Seiten, Aufgaben und Terminen, die zur Frage passen – nur, was du selbst sehen darfst, und nur aus Quellen, die du eingeschaltet hast. Chats und Seiten von anderen Servern liest sie nicht.")),  # noqa: E501
+               form("intro.what", t("Was genau rausgeht: deine Frage, die letzten Sätze dieses Gesprächs und Ausschnitte aus Seiten, Aufgaben und Terminen, die zur Frage passen – nur, was du selbst sehen darfst, und nur aus Quellen, die du eingeschaltet hast. Chats und Seiten von anderen Servern liest die KI nicht.")),  # noqa: E501
                form("intro.home", _net_line(h)) if h and h["net"] == "home" else _net_line(h)]
     details.append(form("intro.withdraw", t("Widerrufen kannst du jederzeit unter Einstellungen › Assistent › Meine Daten. Dann erledigt {name} keine Aufträge mehr, bringt keine Ideen, und das Gespräch hier ist aus. Fragen an anderen Stellen, etwa „Frag deine Seiten“, gehen weiter an die KI – aber nur, wenn du sie stellst.", name=name), name=name))  # noqa: E501
     out = {"version": CONSENT_V, "host": host, "lines": lines, "details": details, "ideas_allowed": ideas_cap,

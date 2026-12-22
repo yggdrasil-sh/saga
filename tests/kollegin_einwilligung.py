@@ -479,6 +479,22 @@ def run():
     _s, sb = req("GET", "/api/ai/status", B)
     ok("2515: andere Person (du) bleibt beim Du", (sb.get("intro") or {}).get("bar", "").startswith("Was du hier schreibst")
        and "Widerrufen kannst du" in " ".join((sb.get("intro") or {}).get("details") or []), sb.get("intro"))
+    # Bugs-DB 2529: intro.what (Baustein und Systemtext) nennt "die KI", nicht "sie" - passt zu jeder Persona-Form
+    prev_per, bad = auth.settings(fresh=True).get("ai_persona"), []
+    SATZ = {"de": "Chats und Seiten von anderen Servern liest die KI nicht.", "es": "No lee chats ni páginas de otros servidores.",
+            "ru": "Чаты и страницы с других серверов ИИ не читает."}
+    for frm in ("sie", "er", "neutral"):
+        auth.save_setting("ai_persona", {"name": "Marin", "form": frm})
+        time.sleep(WAIT)
+        for u in (A, B):                                                # A gesiezt (Baustein), B geduzt (Systemtext)
+            for lg, satz in SATZ.items():
+                _s, sf = req("GET", "/api/ai/status", u, hdr={"Accept-Language": lg})
+                what = ((sf.get("intro") or {}).get("details") or ["", ""])[1]
+                if not what.endswith(satz) or (sf.get("style") or {}).get("form") != frm:
+                    bad.append((frm, u, lg, what[-90:], sf.get("style")))
+    auth.save_setting("ai_persona", prev_per or {})
+    time.sleep(WAIT)
+    ok("2529: Persona-Form sie/er/neutral - 'Was genau rausgeht' formneutral (de/es/ru, du und Sie)", not bad, bad)
     req("PUT", "/api/ai/prefs", A, {"lively": "sachlich"})
     st4, d4 = req("PUT", "/api/ai/prefs", A, {"dictation": "device"})
     raw = json.loads(q("SELECT v FROM user_kv WHERE uid=? AND k='ai_prefs'", (A,))[0][0])
