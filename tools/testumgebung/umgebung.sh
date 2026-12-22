@@ -58,6 +58,14 @@ ca_bauen() {   # ca_bauen <ordner>: alles fertig in <ordner>; vorhandene Schlues
     certutil -d sql:$T/nssdb -A -n saga-umg-test-ca -t "C,," -i $T/ca.pem
 }
 
+CA_DATEIEN="ca.key srv.key srv.ext srv.csr ca.srl srv.pem ca.pem"
+ca_tauschen() {   # ca_tauschen <ordner>
+  local F
+  if [ -e $UMG/home/.pki/nssdb ]; then mv $UMG/home/.pki/nssdb $1/nssdb.alt || return 1; fi
+  mv $1/nssdb $UMG/home/.pki/nssdb || return 1
+  for F in $CA_DATEIEN; do mv -f $1/$F $UMG/ca/$F || return 1; done
+}
+
 ca_erneuern() {   # ca_erneuern <sekunden>: neu, wenn etwas fehlt oder so bald ablaeuft. Erst fertig bauen, dann tauschen: geht
   mkdir -p $UMG/ca $UMG/home/.pki     # etwas schief, bleibt der alte Stand und der naechste Lauf versucht es wieder
   (
@@ -66,11 +74,14 @@ ca_erneuern() {   # ca_erneuern <sekunden>: neu, wenn etwas fehlt oder so bald a
     T=$(mktemp -d $UMG/ca/neu.XXXXXX) && [ -d "$T" ] || { echo "WARNUNG: Test-CA nicht erneuert (kein Arbeitsordner)"; exit 1; }
     trap 'rm -rf "$T"' EXIT
     ca_bauen $T || { echo "WARNUNG: Test-CA nicht erneuert, der alte Stand bleibt"; exit 1; }
-    # NSS-DB zuerst, ca.pem zuletzt: bricht es dazwischen ab, gilt der Stand als nicht frisch und wird neu gebaut. Gleiche
-    # Schluessel: alte und neue Zertifikate passen waehrend des Tauschs zueinander
-    if [ -e $UMG/home/.pki/nssdb ]; then mv $UMG/home/.pki/nssdb $T/nssdb.alt || exit 1; fi
-    mv $T/nssdb $UMG/home/.pki/nssdb || exit 1
-    for F in ca.key srv.key srv.ext srv.csr ca.srl srv.pem ca.pem; do mv -f $T/$F $UMG/ca/$F || exit 1; done
+    # Tauschen mit Ruecksicherung: scheitert ein Schritt, kommt der alte Stand zurueck. Gleiche Schluessel: alte und neue
+    # Zertifikate passen waehrend des Tauschs zueinander
+    mkdir $T/alt && cp -p $UMG/ca/*.* $T/alt/ 2>/dev/null
+    if ! ca_tauschen $T; then
+      for F in $CA_DATEIEN; do if [ -e $T/alt/$F ]; then cp -p $T/alt/$F $UMG/ca/$F; else rm -f $UMG/ca/$F; fi; done
+      if [ -d $T/nssdb.alt ]; then rm -rf $UMG/home/.pki/nssdb; mv $T/nssdb.alt $UMG/home/.pki/nssdb; fi
+      echo "WARNUNG: Test-CA nicht getauscht, der alte Stand bleibt"; exit 1
+    fi
     echo "Test-CA neu: $(openssl x509 -in $UMG/ca/ca.pem -noout -enddate)"
   ) 9> $UMG/ca/.lock
 }

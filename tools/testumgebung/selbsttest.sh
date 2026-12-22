@@ -37,8 +37,15 @@ PATH="$UMG/kaputt:$PATH" reihe gruen.py 'print("OK   eins")'
 pruefe "Erneuern scheitert: Warnung" "$(grep -c 'alte Stand bleibt' <<< "$AUS")" 1
 pruefe "Erneuern scheitert: nichts veraendert, nichts liegen geblieben" "$(summe) $(ls -d "$UMG"/ca/neu.* 2>/dev/null)" "$VOR "
 
+# Der Tausch scheitert mittendrin (mv verweigert srv.pem): alles kommt zurueck
+MV=$(command -v mv); rm "$UMG/kaputt/certutil"
+printf '#!/bin/sh\ncase "$*" in *srv.pem*) exit 1;; esac\nexec %s "$@"\n' "$MV" > "$UMG/kaputt/mv"; chmod 755 "$UMG/kaputt/mv"
+PATH="$UMG/kaputt:$PATH" lauf "$UMG/gruen.py"
+pruefe "Tausch scheitert: Warnung" "$(grep -c 'nicht getauscht' <<< "$AUS")" 1
+pruefe "Tausch scheitert: alter Stand zurueck, nichts liegen geblieben" "$(summe) $(ls -d "$UMG"/ca/neu.* 2>/dev/null)" "$VOR "
+
 # Drei gleichzeitig: genau einer erneuert
-for i in 1 2 3; do UMG_NS=umst$i UMG_DB=saga_umst$i "$D/umgebung.sh" lauf server $((SLOT-i)) "$UMG/gruen.py" > "$UMG/par$i" 2>&1 & done; wait
+for i in 1 2 3; do UMG_NS=umst$i UMG_DB=saga_umst$i "$D/umgebung.sh" lauf server $(((SLOT+i)%9)) "$UMG/gruen.py" > "$UMG/par$i" 2>&1 & done; wait
 pruefe "gleichzeitig: einmal erneuert" "$(cat "$UMG"/par? | grep -c '^Test-CA neu')" 1
 pruefe "gleichzeitig: alle gruen" "$(cat "$UMG"/par? | grep -c 'rc=0.ok=1.fail=0')" 3
 pruefe "CA und Serverzertifikat gelten ueber 300 Tage" "$(lange ca) $(lange srv)" "0 0"
