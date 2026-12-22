@@ -88,7 +88,8 @@ Web-Endpunkte (Sitzung + `X-Saga: 1`):
   `databases` = eigene Datenbanken (höchstens 200, zuletzt geändert zuerst) für die Auswahl.
   `status.error` (optional): letzter Fehler des Endpunkts beim Einbetten oder recall dieses Kontos (kurzer Klartext,
   ohne Adresse/Schlüssel), höchstens 1 h alt; verschwindet beim nächsten erfolgreichen Aufruf. Ein Einbett-Lauf, bei dem
-  der Endpunkt alles ablehnt (auch nur 1–2 Zeilen), setzt den Fehler und löscht keinen (3957).
+  der Endpunkt alles ablehnt, setzt den Fehler und löscht keinen (3957): bei 1–2 Zeilen erst, wenn er auch einen kurzen
+  Probetext ablehnt (höchstens eine Probe je Lauf) – ein einzelner untauglicher Text ist kein Endpunktfehler.
   `map`/`columns` enthalten auch `sensibel` (§2); `map` zusätzlich `schnappschuss` (Optionsname, nicht in `columns`).
   `snapshot` (2601): `option` = Optionsname aus `memory.map`; `found` = Spalte „Art“ ist da (Auswahl) **und** hat diese
   Option; `count`/`latest` = lebende Zeilen dieser Art (Anzahl, neueste Anlage in Server-Zeitzone) – ohne Bindung bzw.

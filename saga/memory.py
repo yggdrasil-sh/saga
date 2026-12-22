@@ -623,6 +623,11 @@ def _embed_http(texts, c, tmo):
     return (m / n).astype(np.float32)
 
 
+def abgelehnt_vom_endpunkt(ex):
+    """HTTP 400/413/422: der Endpunkt lehnt diesen Text ab (nicht: nicht erreichbar, Zeitlimit, 5xx, 401 ...)."""
+    return ex.code == "http" and str(ex) in ("400", "413", "422")
+
+
 def embed_tolerant(texts, c=None, timeout=None, abgelehnt=None):
     """3954: wie embed(), aber ein einzelnes Stueck, das der Endpunkt ablehnt (HTTP 400/413/422), blockiert nicht den Stapel:
     der Stapel wird halbiert, ein einzelnes Stueck auf EMBED_KUERZ Zeichen gekuerzt, scheitert auch das -> None.
@@ -635,8 +640,7 @@ def embed_tolerant(texts, c=None, timeout=None, abgelehnt=None):
     kuerz = [0]
     first = [None]
 
-    def lokal(ex):
-        return ex.code == "http" and str(ex) in ("400", "413", "422")
+    lokal = abgelehnt_vom_endpunkt
 
     def go(idx):
         try:
@@ -979,6 +983,7 @@ def _drop(c, uid, ids):
 _running = {}                    # uid -> Beginn eines Abgleichs
 _errors = {}                     # uid -> {"code", "at"}: letzter Fehler des Endpunkts (status.error, ohne Geheimnisse)
 ERROR_TTL = 3600
+PROBE_TEXT = "Saga"              # 3957: kurzer Text, den jeder funktionierende Endpunkt annimmt
 
 
 def _note_error(uid, ex):
@@ -1055,9 +1060,9 @@ def sync(uid, ids=None, log=None, c_embed=None):
                     break
                 gut = [(r, v) for r, v in zip(part, vecs) if v is not None]
                 if gut:
-                    _errors.pop(uid, None)          # 3957: erst ein gespeicherter Vektor loescht den gemeldeten Fehler
                     with _db() as c, c:
                         _upsert(c, uid, [(r[0], r[2], r[3]["abrufe"], r[3]["letzter_abruf"]) for r, _ in gut], model, np.asarray([v for _, v in gut]))
+                    _errors.pop(uid, None)          # 3957: erst ein gespeicherter Vektor loescht den gemeldeten Fehler
                 got_ids.extend(r[0] for r, _ in gut)
                 if kz or len(gut) < len(part):
                     print(f"gedaechtnis: Konto {_uh(uid)}: {len(gut)} eingebettet, {kz} gekuerzt, {len(part) - len(gut)} uebersprungen", flush=True)
@@ -1066,8 +1071,11 @@ def sync(uid, ids=None, log=None, c_embed=None):
                     msg = f"gedaechtnis: Konto {_uh(uid)}: {done}/{len(need)} eingebettet"
                     log(msg) if log is not None else print(msg, flush=True)
             else:
-                if abgelehnt and not got_ids:       # 3957: nichts eingebettet, alles abgelehnt -> sichtbar machen
-                    _note_error(uid, abgelehnt[0])
+                if abgelehnt and not got_ids:       # 3957: nichts eingebettet, alles abgelehnt
+                    try:                            # ein einzelner untauglicher Text ist kein Endpunktfehler: Probe
+                        embed([PROBE_TEXT], ec)
+                    except EmbedError as ex:
+                        _note_error(uid, ex)
         finally:
             _running.pop(uid, None)
     if got_ids and b.get("shadow"):                 # 2603: neue/geaenderte Vektoren -> Verknuepfungen "aehnlich"
@@ -2493,7 +2501,8 @@ def remember(uid, a, tok=None, weg=None):
                 sims = [z for z in allr if z[0] >= SIMILAR]
         except EmbedError as ex:
             print(f"gedaechtnis: Konto {_uh(uid)}: Einbetten neuer Erinnerung gescheitert ({ex.code})", flush=True)
-            _note_error(uid, ex)
+            if not abgelehnt_vom_endpunkt(ex):      # 3957: ein abgelehnter Text allein - der Abgleich prueft mit Probe
+                _note_error(uid, ex)
             schedule(uid, [nid], delay=30)
     else:
         with _db() as c:

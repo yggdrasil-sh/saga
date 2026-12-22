@@ -1371,7 +1371,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Gedächtnis: tröpfelnder Embedding-Endpunkt gibt seinen Platz nach der Frist frei (2586).** Schickte der Endpunkt alle
   paar Sekunden ein Byte, lief der Aufruf im Hintergrund weiter und konnte alle vier Plätze belegen.
 - **Gedächtnis: abgelehnte Einbettungen bei 1–2 Zeilen werden gemeldet (3957).** Ein Endpunkt, der alles ablehnt, blieb bei
-  kleinen Stapeln unsichtbar und löschte sogar einen schon angezeigten Fehler.
+  kleinen Stapeln unsichtbar und löschte sogar einen schon angezeigten Fehler. Ein einzelner untauglicher Text zählt nicht
+  als Endpunktfehler (Probe mit kurzem Text).
 - **Gedächtnis: Kleinigkeiten im Schattenmodus (2617).** Verknüpfungen zählen in `SAGA_MEMORY_CACHE_MB` und in der
   Admin-Statistik mit; die Spalte „Datum“ eines Schnappschusses nennt den Tag der Konto-Zeitzone wie der Titel.
 - **Gedächtnis: Doppel-Kandidaten ohne abgelöste Einträge (4066).** `get_page` zeigt jetzt `ersetzt`, `beleg_fuer` und

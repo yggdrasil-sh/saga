@@ -354,6 +354,38 @@ def p_kleiner_stapel():
     with contextlib.redirect_stdout(io.StringIO()):
         r = memory.sync(A, ids=[rid], c_embed=cfg("fake-embed"))
     ok("erfolgreicher Lauf loescht den Fehler", r["embedded"] == 1 and memory.last_error(A) is None, (r, memory.last_error(A)))
+    # ein einzelner dauerhaft abgelehnter Text ist kein Endpunktfehler (Probetext geht durch)
+    ec = cfg("fake-embed-413z")
+    auth.save_setting("ai_embed", ec)
+    memory.forget()
+    time.sleep(5.4)
+    memory._errors.clear()
+    lang = memory.remember(A, {"titel": "Zu lang", "inhalt": "wort " * 80, "art": "Erkenntnis", "wichtigkeit": 5}, TA)[1]["id"]
+    ok("remember mit abgelehntem Text: kein status.error", memory.last_error(A) is None, memory.last_error(A))
+    fake("/_reset", {})
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = memory.sync(A, ids=[lang], c_embed=ec)
+    ok("Abgleich nur mit dem abgelehnten Text: kein status.error", r["embedded"] == 0 and memory.last_error(A) is None,
+       (r, memory.last_error(A)))
+    auth.save_setting("ai_embed", cfg("fake-embed"))
+    memory.forget()
+    time.sleep(5.4)
+    # erst der gespeicherte Vektor loescht den Fehler: scheitert das Speichern, bleibt er
+    pg("DELETE FROM mem_vec WHERE uid=?", (A,))
+    memory._note_error(A, memory.EmbedError("unreachable"))
+    alt = memory._upsert
+
+    def kaputt(*a, **k):
+        raise RuntimeError("Speichern scheitert")
+    memory._upsert = kaputt
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            memory.sync(A, ids=[rid], c_embed=cfg("fake-embed"))
+    except RuntimeError:
+        pass
+    finally:
+        memory._upsert = alt
+    ok("Speichern gescheitert: Fehler bleibt stehen", memory.last_error(A) is not None)
     pg("DELETE FROM note WHERE id=? OR parent_id=?", (dbid, dbid))
 
 
