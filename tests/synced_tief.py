@@ -211,6 +211,31 @@ def merge_tiefe():
     ok("4288 merge: tiefer als erlaubt -> Fehler statt still abschneiden", zu)
 
 
+def lesewege():
+    """Veroeffentlichen, Foederation und Zusammenfuehren lassen den Inhalt tiefer Kopien nicht still weg."""
+    from saga import federation
+    na, sid = original(4, name="p")
+    nb = kopie_seite(sid, 5)
+    req("PUT", "/api/account/public-name", A, {"name": "sv" + secrets.token_hex(3)})
+    s, d = req("PUT", f"/api/notes/{nb}/publish", A, {})
+    s2, html = req("GET", sb.urllib.parse.urlparse(d.get("url") or "").path, None, raw=True)
+    ok(f"4288 veroeffentlicht: Inhalt der tiefen Kopie erscheint ({s}/{s2})", s2 == 200 and "innen" in html, (s, d))
+    body = get(nb, A)["body"]
+    out = federation._clean_remote_body(body, "blocks")
+    ok("4288 Foederation: Bereinigung fremder Seiten behaelt die tiefe Kopie", '"innen"' in out, out[:300])
+    out = federation._synced_in(out, 1, federation._synced_src(body))
+    ok("4288 Foederation: data.src der tiefen Kopie bleibt", '"src"' in body and '"src"' in out, out[:600])
+    # Gegenstelle ohne sync1: der eingesetzte Inhalt geht auch tief unten nicht mit
+    d = {"body": body, "format": "blocks"}
+    with connect() as c:
+        federation._ext_content(c, d, {})
+    ok("4288 Foederation: ohne sync1 kein Inhalt der tiefen Kopie", '"innen"' not in d["body"] and sid in d["body"], d["body"][:600])
+    tief_db = json.dumps({"blocks": tog(8, [{"id": "k", "type": "synced", "data": {"sid": sid, "blocks": tog(
+        6, [{"id": "db", "type": "database", "data": {"db": 5}}], "u")}}])})
+    out = federation._db_blocks(tief_db, 1, True)
+    ok("4288 Foederation: Datenbank-ID tief in einer Kopie wird umgesetzt", f'"db": {federation.ref(1, 5)}' in out, out[-300:])
+
+
 def cleanup():
     from saga.userdata import delete_user_data
     with connect() as c:
@@ -229,7 +254,7 @@ def main():
     auth.create_user(A, "Tief-Pass-1234", "Tina Tief")
     time.sleep(5.6)
     try:
-        for teil in (speichern, original_grenze, echte_tiefe, schluessel, merge_tiefe):
+        for teil in (speichern, original_grenze, echte_tiefe, schluessel, merge_tiefe, lesewege):
             try:
                 teil()
             except Exception:

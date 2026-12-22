@@ -35,7 +35,7 @@ from saga import avatars, bus, covers, dbcalc, i18n, mathml, nextcloud, page_wid
 from saga.core import (ASSET_V, BASE_URL, E, PUBLIC_HOSTS, TZ, _api_guard, _bad, _body, _json_load, seen_lang, server_lang, t, title,
                        tmpl, user_lang)
 from saga.files import _thumb, _thumb_mime, _thumb_w
-from saga.notes import FILES_DIR, MAX_NEST, PALETTE, STYLE_TYPES, _FILE_URL, _calc_value, _clean_views, _iter_blocks, note_chain
+from saga.notes import FILES_DIR, MAX_NEST, MAX_NEST_GELESEN, PALETTE, STYLE_TYPES, _FILE_URL, _calc_value, _clean_views, _iter_blocks, note_chain
 from saga.sharing import access, edit_shared
 
 router = APIRouter()
@@ -438,7 +438,7 @@ def _img_size(fid):
 
 
 def _blocks(ctx, blocks, depth=0):
-    if depth > MAX_NEST or not isinstance(blocks, list):
+    if depth > MAX_NEST_GELESEN or not isinstance(blocks, list):
         return ""
     out = []
     for b in blocks:

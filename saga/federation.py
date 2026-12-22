@@ -37,7 +37,7 @@ from db import clean_line, connect as _db, handle_verbindung
 from saga import avatars, bus, comments, covers, fed_dbx, fedsig, i18n, netguard, notify, pages, people, sandbox, sharing, siegel
 from saga.core import BASE_URL, E, HANDLE_RE, RESTORE_TEST, SECRET, STATE_DIR, _api_guard, _bad, _body, _session_user, local_ref, parse_json, resolve_ref, t, title
 from saga.files import _thumb, _thumb_mime, _thumb_w
-from saga.notes import BLOCK_ID_RE, FILE_MAX, FILES_DIR, _disposition, _iter_blocks
+from saga.notes import BLOCK_ID_RE, FILE_MAX, FILES_DIR, _disposition, _iter_blocks, MAX_NEST_GELESEN
 from saga.publish import NAME_RE, get_name
 from saga.sharing import ROLES, is_remote, remote_label
 from version import VERSION
@@ -1012,7 +1012,7 @@ def _ext_content(c, d, peer):
         if '"synced"' in body and not feature(peer, "sync1"):
             try:
                 doc = json.loads(body)
-                for b in _iter_blocks(doc.get("blocks") or []):
+                for b in _iter_blocks(doc.get("blocks") or [], grenze=MAX_NEST_GELESEN):
                     if b.get("type") == "synced" and isinstance(b.get("data"), dict):
                         b["data"] = {"sid": b["data"].get("sid")}
                 body = json.dumps(doc, ensure_ascii=False)
@@ -2684,9 +2684,9 @@ def _clean_remote_body(s, fmt):
     if fmt != "blocks":
         return s
     try:
-        body, _ = pages.clean_blocks(s, max(len(s), 1))
+        body, _ = pages.clean_blocks(s, max(len(s), 1), kopien=True)     # 4288: gelesener Stand mit eingesetzten Kopien
         doc = json.loads(body)
-        for b in _iter_blocks(doc["blocks"]):
+        for b in _iter_blocks(doc["blocks"], grenze=MAX_NEST_GELESEN):
             if b.get("type") in ("image", "attaches"):
                 f = b["data"].get("file") if isinstance(b.get("data"), dict) else None
                 if not isinstance(f, dict) or not _PIC.fullmatch(str(f.get("url") or "")):
@@ -2701,7 +2701,7 @@ def _synced_src(body):
     if not isinstance(body, str) or '"synced"' not in body:
         return {}
     try:
-        return {b.get("id"): b["data"]["src"] for b in _iter_blocks(json.loads(body).get("blocks") or [])
+        return {b.get("id"): b["data"]["src"] for b in _iter_blocks(json.loads(body).get("blocks") or [], grenze=MAX_NEST_GELESEN)
                 if b.get("type") == "synced" and isinstance(b.get("data"), dict) and isinstance(b["data"].get("src"), dict)
                 and isinstance(b.get("id"), str)}
     except (ValueError, AttributeError, TypeError, RecursionError):
@@ -2713,7 +2713,7 @@ def _synced_in(body, pid, src_in=None):
     Felder; ohne src (Gegenstelle ohne sync1) bleibt nur die sid."""
     try:
         doc = json.loads(body)
-        for b in _iter_blocks(doc.get("blocks") or []):
+        for b in _iter_blocks(doc.get("blocks") or [], grenze=MAX_NEST_GELESEN):
             if b.get("type") != "synced" or not isinstance(b.get("data"), dict):
                 continue
             b["data"].pop("srev", None)               # Basis des Durchschreibens: hier wieder als src.rev
@@ -2756,7 +2756,7 @@ def _db_blocks(body, pid, inbound):
             return ref(pid, v) if _ok_rid(v) else None
         return unref(v)[1] if isinstance(v, int) and not isinstance(v, bool) and v < 0 and unref(v)[0] == pid else None
     try:
-        for b in _iter_blocks(doc.get("blocks") or []) if isinstance(doc, dict) else []:
+        for b in _iter_blocks(doc.get("blocks") or [], grenze=MAX_NEST_GELESEN) if isinstance(doc, dict) else []:
             if not isinstance(b.get("data"), dict):
                 continue
             if b.get("type") == "database":
