@@ -1370,7 +1370,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Behoben
 - **Ort „Saga“: Frage ohne Antwort zählt nicht mehr (2540).** Bricht das Modell ohne ein Stück Antwort ab, bleibt die
   eigene Frage sichtbar („Ohne Antwort“), zählt aber nicht für die 200 Fragen je 24 Stunden und geht nicht in den nächsten
-  Gesprächskontext. Im Web steht der Text wieder im Eingabefeld zum erneuten Senden. Keine Migration.
+  Gesprächskontext. Im Web steht der Text wieder im Eingabefeld zum erneuten Senden. Nach 100 solchen Fragen in 24 Stunden
+  ist bis zum nächsten Tag Schluss. Keine Migration.
 - **Ort „Saga“: Quellen und Links passen zusammen (2549).** `[n]` in Inline-Code (z. B. `arr[2]`) gilt nicht mehr als
   Beleg unter „aus:“; `[n]` in fett gesetztem Text ist im Web jetzt ein Link.
 - **Ort „Saga“: Chat-Knopf verdeckt „Senden“ nicht mehr (2550).** In schmalen Fenstern (auch bei 200 % Zoom) hält die
