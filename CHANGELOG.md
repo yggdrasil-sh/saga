@@ -2252,6 +2252,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.
 - **Kurztitel und Emoji (2534).** Eine Bitte mit zusammengesetztem Emoji (Familie, Beruf, Flagge) bekommt wieder „Als
   Aufgabe anlegen“; gekürzte Thai-Titel enden nicht mehr mit einem allein stehenden Vokal.
+- **KI im Chat erwähnt niemanden (4257).** Wiederholte die KI eine Erwähnung aus dem Chat, stand in ihrer Antwort beim
+  Genannten eine echte Erwähnung („Erwähnt dich“). Jetzt steht dort nur noch der Name als Text.
 - **Mitteilungen: Browser-Abos ohne Freigabe-Token (2554).** Token zum Freigeben und Rückgängigmachen gehen nur noch an
   App-Abos mit Gerät; der Browser hat diese Knöpfe nie gezeigt.
 

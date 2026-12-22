@@ -394,6 +394,18 @@ def has_links(text, wiki=True):
     return any(keep is None or keep(m) for rx, _fn, keep in _ADRESSEN for m in rx.finditer(adr))
 
 
+# Erwaehnungen im Chat (Bugs-DB 4257): "<@~kennung>" bzw. "<@~kennung@host>" - genau die Form, die Web und Apps als
+# "@Name" mit Hervorhebung zeichnen (static/chat.js TOKEN). Eine KI-Antwort erwaehnt niemanden: der Name steht als Text da.
+_ERWAEHNUNG = re.compile(r"<@(~[a-z2-7]{16}(?:@[a-z0-9.:\-]{1,260})?)>")
+
+
+def mentions_to_text(text, name):
+    """Erwaehnungs-Zeichen -> "@Name" als reiner Text; name(kennung) -> Anzeigename. Das "<" vor jedem uebrigen "@~" faellt
+    weg, damit auch aus Resten (verschachtelt, ein Name mit "<") kein neues Zeichen entsteht."""
+    s = _ERWAEHNUNG.sub(lambda m: "@" + str(name(m.group(1))), str(text or ""))
+    return re.sub(r"<+(?=@~)", "", s)
+
+
 # --- Suchbegriffe (RT-04): nur aus den Worten der Person ---------------------------------------------------------------
 _TOK = re.compile(r"[^\W_]{3,}", re.U)
 

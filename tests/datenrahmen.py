@@ -120,6 +120,16 @@ def main():
         ok(f"2527: bleibt {txt[:40]}", F.no_links(txt) == txt and not F.has_links(txt), F.no_links(txt))
     for v in ("203.0.113.7/::steal", "203.0.113.7/::1/x", "//evil.example(x)", "//evil.example.run/x"):
         ok(f"2527: weiter erkannt {v}", F.has_links(v), F.no_links(v))
+    # 4257: Erwaehnungs-Zeichen des Chats -> Name als Text; es entsteht nie ein neues Zeichen (Muster wie static/chat.js)
+    h1, h2 = "~abcdefghijklmnop", "~qrstuvwxyz234567"
+    namen = {h1: "Anna", h1 + "@b.example": "Bob (b.example)", h2: h1}          # h2: Konto ohne Namen heisst wie eine Kennung
+    client = re.compile(r"<@(~[a-z2-7]{16}(?:@[a-z0-9.:\-]{1,260})?)>")
+    for v, want in ((f"Frag <@{h1}>.", "Frag @Anna."), (f"<@{h1}@b.example>, bitte", "@Bob (b.example), bitte"),
+                    (f"<<@{h2}>>", f"@{h1}>"), (f"<@{h1}<@{h2}>>", None), (f"<@{h1}<@{h2}>x>", None), (f"<<<@{h1}", None)):
+        n = F.mentions_to_text(v, namen.get)
+        ok(f"4257: {v}", not client.search(n) and "<@~" not in n and (want is None or n == want), n)
+    for txt in ("a < b, <b>, <@anna>, x<@, mail@b.example", "Preis <5 @ Markt"):
+        ok(f"4257: bleibt {txt}", F.mentions_to_text(txt, namen.get) == txt, F.mentions_to_text(txt, namen.get))
     import time as _t2
     for name, txt in (("Verweise", "&#" * 20000 + "&amp;" * 5000 + "&#83;" * 3000), ("Sperrschrift", "s a g a " * 8000),
                       ("Prozent", "%5" * 20000), ("Schraegstriche", "//a." * 8000), ("IP", "1.1.1." * 8000), ("Marken", "saga_data " * 4000)):

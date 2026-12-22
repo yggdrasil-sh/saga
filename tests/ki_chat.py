@@ -200,6 +200,25 @@ def run():
     plain = [m for m in msgs if m["id"] == qm["id"]]
     ok("Normale Nachricht ohne Kennzeichnung", plain and "ai" not in plain[0])
 
+    # 4257: Erwaehnungs-Zeichen in der Antwort (das Modell wiederholt sie aus der Frage) -> nur der Name als Text
+    from saga import ai_chat, i18n
+    from saga.core import local_ref
+    rb, rd = local_ref("ki-cb"), local_ref("ki-cd")          # Mitglied / kein Mitglied dieses Chats
+    s, ev, _ = ask(A.k, dm, {"q": f"@Marin frag <@{rb}> und <@{rd}>"})
+    done4 = K.get(ev, "done") or {}
+    text4 = done4.get("text") or ""
+    ok(f"4257: Antwort ohne Erwaehnungs-Zeichen, Mitglied mit Namen, sonst Unbekannt ({text4!r})", s == 200 and "<@" not in text4
+       and "frag @Ben KI und @Unbekannt" in text4 and "Dora" not in text4)
+    ok("4257: Beleg gilt fuer den bereinigten Text", (done4.get("reply") or {}).get("sha256") == hashlib.sha256(text4.encode()).hexdigest())
+    with connect() as c, c:                                  # Mitglied einer anderen Instanz: Name aus fed_person bzw. Kennung
+        c.execute("INSERT INTO chat_member (chat_id, uid, joined) VALUES (?,?,?)", (free, "@~" + "q" * 16 + "@b.example", time.time()))
+        nm, tok = ai_chat.mention_namer(c, free), i18n.set_lang("de")
+        got = [nm("~" + "q" * 16 + "@b.example"), nm("~" + "q" * 16 + "@c.example"), nm(rb)]
+        i18n._cur.reset(tok)
+        c.execute("DELETE FROM chat_member WHERE chat_id=? AND uid LIKE '@~qqqq%'", (free,))
+    ok(f"4257: Mitglied ueber Servergrenzen mit Namen, anderer Host unbekannt ({got})", "Unbekannt" not in got[0] and "b.example" in got[0]
+       and got[1:] == ["Unbekannt", "Ben KI"])
+
     s, ev, _ = ask(A.k, dm, {"q": "@marin noch eine Frage", "msg_id": qm["id"]})
     ref2 = (K.get(ev, "done") or {}).get("reply", {}).get("id")
     ok(f"@marin (klein) zaehlt auch ({s})", s == 200 and ref2)

@@ -332,6 +332,10 @@ def part_model(pages):
         ok(f"2534: Emoji-Folge bleibt im Titel ({got.encode('unicode_escape').decode()[:40]})", got == q_ and not ai_plan._bad_text(q_), got)
     ok("2534: ZWJ zwischen Buchstaben bleibt verboten", ai_plan._bad_text("pay\u200dpal") and ai_plan._bad_text(f"a\u200d{fam}")
        and ai_plan._bad_text(f"{fam}\u200d") and ai_plan._alt_text("pay\u200dpal anrufen") == "")
+    ref = "<@~abcdefghijklmnop>"                              # 4257: Erwaehnungs-Zeichen wie @Name
+    ok("4257: _bad_text lehnt Erwaehnungs-Zeichen ab, Kurztitel ohne", ai_plan._bad_text(f"Frag {ref}")
+       and ai_plan._bad_text("Frag <@@bob@b.example>") and not ai_plan._bad_text("a < b und <c>")
+       and ai_plan._alt_text(f"Frag {ref} wegen Kohle") == "Frag wegen Kohle", ai_plan._alt_text(f"Frag {ref} wegen Kohle"))
     th = "\u0e01" * 77 + "\u0e40\u0e01\u0e48\u0e32" * 3              # ...เก่า: Schnitt faellt hinter den Vokal
     got = [ai_plan._alt_text("\u0e01" * n + "\u0e40\u0e01\u0e48\u0e32" * 30) for n in range(72, 80)]
     ok("2534: Thai-Kurztitel ohne allein stehenden Vokal und ohne abgetrenntes Zeichen",

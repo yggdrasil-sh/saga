@@ -59,7 +59,7 @@ SHARE_REF = "share"                  # Kennung in plan.reads ("Ich lese dafuer: 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WHEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?$")
-_MENTION = re.compile(r"(?<![\w.])@[\w.-]{2,}|[\w.+-]+@[\w-]+\.[\w.-]+")
+_MENTION = re.compile(r"<@[~@][^<>\s]{1,300}>|(?<![\w.])@[\w.-]{2,}|[\w.+-]+@[\w-]+\.[\w.-]+")
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
 _PH = re.compile(r"\{([a-z][a-z0-9_]{0,30})\}")
 # 2534: ZWJ zwischen zwei Bildzeichen gehoert zum Emoji (Familie, Berufe, Flaggen) - ueberall sonst bleibt er verboten
@@ -271,7 +271,7 @@ def ask_text(uid, question, material=(), lang=None):
 
 # --- Texte pruefen ------------------------------------------------------------------------------------------------
 def _bad_text(s, wiki=True):
-    """Adresse, Link, Bild, HTML, Seitenverweis [[…]], Erwaehnung/Mail-Adresse oder Steuer-/Richtungszeichen im Text?
+    """Adresse, Link, Bild, HTML, Seitenverweis [[…]], Erwaehnung (@Name, <@~…>)/Mail-Adresse oder Steuer-/Richtungszeichen im Text?
     (RT-20). Links ueber die gemeinsame Pruefung ai_frame.has_links (NFKC: auch Vollbreite, nackte Domains mit Pfad -
     Bugs-DB 2490/2504). wiki=False nur fuer JSON-Text (verschachtelte Listen "[[...]]"; die Texte darin prueft _bad_json)."""
     if not isinstance(s, str):

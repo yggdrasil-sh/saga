@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse
 
 import auth
 from db import connect as _db
-from saga import ai, ai_ctx, ai_frame, ai_md, ai_web, caps, chat
+from saga import ai, ai_ctx, ai_frame, ai_md, ai_web, caps, chat, chat_prefs, sharing
 from saga.core import _api_guard, _bad, _body, t, user_info
 
 router = APIRouter()
@@ -112,6 +112,27 @@ def with_sources(answer, srcs, notice=None):
     if notice:
         out += "\n\n(" + notice + ")"
     return out
+
+
+NAMES_MAX = 50                   # so viele verschiedene Erwaehnungen einer Antwort werden nachgeschlagen
+
+
+def mention_namer(c, chat_id):
+    """-> name(kennung) fuer ai_frame.mentions_to_text: Anzeigename, wenn die Kennung zu einem jetzigen Mitglied dieses
+    Chats gehoert (auch ueber Servergrenzen), sonst "Unbekannt" - so wie die Clients Erwaehnungen beschriften."""
+    seen = {}
+
+    def name(ref):
+        if ref not in seen:
+            if len(seen) >= NAMES_MAX:
+                return t("Unbekannt")
+            loc = chat_prefs.resolve(c, chat_id, [ref])
+            who = loc[0] if loc else "@" + ref
+            if not loc and not c.execute("SELECT 1 FROM chat_member WHERE chat_id=? AND uid=? AND left_at IS NULL", (chat_id, who)).fetchone():
+                who = None
+            seen[ref] = (sharing.names(c, [who]).get(who) if who else None) or t("Unbekannt")
+        return seen[ref]
+    return name
 
 
 def _history(v):
@@ -248,8 +269,10 @@ async def api_chat_ai_ask(cid: int, request: Request):
             return {"text": "", "read": cx.read}
         answer = with_sources(answer, w.get("sources"), w.get("notice"))
         rid = secrets.token_hex(16)
-        h = hashlib.sha256(answer.encode("utf-8")).hexdigest()
         with _db() as conn, conn:
+            # 4257: zuletzt, ueber den ganzen Text (auch Titel der Webquellen) - danach aendert nichts mehr die Antwort
+            answer = ai_frame.mentions_to_text(answer, mention_namer(conn, chat_id)).strip()
+            h = hashlib.sha256(answer.encode("utf-8")).hexdigest()
             conn.execute("DELETE FROM chat_ai_reply WHERE created<? AND msg_id IS NULL", (time.time() - REPLY_TTL,))
             conn.execute("INSERT INTO chat_ai_reply (id, chat_id, uid, created, q_msg, sha256) VALUES (?,?,?,?,?,?)",
                          (rid, chat_id, uid, time.time(), qmsg, h))
