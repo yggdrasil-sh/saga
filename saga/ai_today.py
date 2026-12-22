@@ -512,10 +512,13 @@ def _forget(uid, db_id):
     with _DUE_LOCK:
         _GEN += 1
         _GONE[uid, db_id] = _GEN
+        gemeldet = _LOST.get(uid, {}).pop(db_id, None) is not None
         left = _SEEN.get(uid, {})
-        left.pop(db_id, None)
+        sichtbar = left.pop(db_id, None) is not None
         if not left:
             _SEEN.pop(uid, None)
+    if gemeldet and not sichtbar:        # der Entzug wurde schon gemeldet - kein zweites Mal
+        return
     try:
         with _db() as c, c:
             widget_push.mark(c, uid, today=True)

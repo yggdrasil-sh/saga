@@ -83,11 +83,9 @@ def setup():
 def teardown():
     cleanup()
     if os.path.exists(SAVE):
-        try:
-            with open(SAVE) as f:
-                auth.save_setting("ai", json.load(f))
-        finally:
-            os.remove(SAVE)
+        with open(SAVE) as f:
+            auth.save_setting("ai", json.load(f))
+        os.remove(SAVE)                          # erst nach dem Zurueckschreiben - sonst ist die alte Konfiguration weg
 
 
 # --- Admin-Bereich ------------------------------------------------------------------------------------------------
@@ -460,6 +458,12 @@ def server():
             mine, _ = s.run(lambda: unshare(s.shared))
             ok(f"Abbestellt ({weg}), dann Entzug: kein Ereignis", not mine, mine)
 
+        s = szene("entzogen-abbestellt")
+        s.run(lambda: unshare(s.shared))
+        st = []
+        mine, _ = s.run(lambda: st.append(req("DELETE", f"/api/notes/{s.db}/tasksource", A)[0]))
+        ok("Schon entzogene Quelle abbestellen: kein zweites Ereignis", st == [200] and not mine, (st, mine))
+
         # --- Abbestellen (im Prozess): Widget-Push, laufendes Lesen --------------------------------------------------
         from saga import tasksrc
         s = szene("wettlauf")
@@ -551,6 +555,19 @@ def server():
     finally:
         for st_ in streams.values():
             st_.close()
+        schreiben = auth.save_setting
+
+        def kaputt(*a_, **k_):
+            raise RuntimeError("Zurueckschreiben scheitert (Test)")
+
+        auth.save_setting = kaputt
+        try:
+            teardown()
+        except RuntimeError:
+            pass
+        finally:
+            auth.save_setting = schreiben
+        ok("Zurueckschreiben scheitert: die Sicherung bleibt liegen", os.path.exists(SAVE))
         teardown()
         ai = auth.settings(fresh=True).get("ai") or {}
         # nie die Werte ausgeben (API-Schluessel) - nur die Namen abweichender Felder

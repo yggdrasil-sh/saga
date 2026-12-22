@@ -712,7 +712,7 @@ Aufträge über `job.created`), wenn der Kalender fertig geladen ist und bei Ruh
 Clients entprellen 400 ms und laden neu, wenn `v` vom eigenen abweicht. Dazu stiller Widget-Push
 (`widget_push.mark(today=True)`) bei Aufgaben, neuen Aufträgen, Auftrags-Wechseln und Ruhe/Schalter. Endet der Zugriff auf
 eine fremde Aufgabenquelle (Freigabe, Gruppe, Verschieben, Papierkorb, Archiv, Vorlage, Konto gelöscht, Teilen
-abgeschaltet), kommen Ereignis und Widget-Push einmal an die betroffene Person (4252). Ebenso, wenn ein so verlorener
+abgeschaltet), kommen Ereignis und Widget-Push einmal an die betroffene Person (4252). Auch das Abbestellen einer Quelle (`…/tasksource`) löst beides einmal aus. Ebenso, wenn ein so verlorener
 Zugriff zurückkommt oder die Fähigkeit `ai` endet (Gruppe, Einstellung im Admin-Bereich; 4307). Das Ereignis trägt dann ein leeres
 `v` (`""`): immer neu laden – die Antwort kann auch `enabled: false` sein, dann gehört die Zeile weg.
 
