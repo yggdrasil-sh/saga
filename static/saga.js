@@ -635,7 +635,7 @@
       if (!window.HKLive || !HKLive.state().poll) { pollStop(); return; }
       if (document.hidden) return;
       var list = G.tab === 'jobs' && G.jobs;
-      var sig = list ? G.jobs.pending() : openJobs().map(function (w) { return w.dataset.job + ':' + (w.dataset.state || ''); }).join();
+      var sig = list ? G.jobs.pending() : openJobs().map(function (w) { return w.dataset.job + ':' + (w.dataset.state || ''); }).sort().join();
       if (sig !== poll.sig) { poll.sig = sig; poll.wait = POLL_MIN; poll.at = Date.now() + POLL_MIN; }
       if (!sig || Date.now() < poll.at) return;
       poll.wait = Math.min(poll.wait * 2, POLL_MAX); poll.at = Date.now() + poll.wait;

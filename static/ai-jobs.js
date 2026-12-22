@@ -408,7 +408,7 @@
         if (sg === listSig && listEl.firstChild) return;   // unveraendert: nicht neu zeichnen (Fokus in der Liste bleibt)
         listSig = sg;
         offen = [].concat.apply([], d.groups.map(function (g) { return g.items; })).filter(function (it) { return ENDS.indexOf(it.state) < 0; })
-          .map(function (it) { return it.id + ':' + it.state; }).join();
+          .map(function (it) { return it.id + ':' + it.state; }).sort().join();
         listEl.textContent = '';
         var total = 0;
         d.groups.forEach(function (g) { total += g.items.length; });

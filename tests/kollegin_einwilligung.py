@@ -180,6 +180,7 @@ def main():
     cleanup()
     prev = dict(auth.settings(fresh=True).get("ai") or {})
     prev_fs = auth.settings(fresh=True).get("first_steps", True)
+    prev_per = auth.settings(fresh=True).get("ai_persona")
     proc = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(80):
@@ -192,7 +193,8 @@ def main():
         run()
     finally:
         proc.terminate()
-        auth.save_setting("ai", prev)
+        auth.save_setting("ai", prev)                  # samt Kontingent - auch nach einer Ausnahme mitten im Lauf
+        auth.save_setting("ai_persona", prev_per or {})
         auth.save_setting("first_steps", prev_fs)
         auth.settings(fresh=True)
         cleanup()
