@@ -890,7 +890,7 @@ def restore_blocks(c, tok, old_blocks, new_blocks):
         if b.get("type") == "widget" and isinstance(b.get("data"), dict):
             old.setdefault((alt_in.get(id(b)), b.get("id")), b)
     neu_in = _in_kopie(new_blocks, sids, MAX_NEST_GELESEN)
-    for b in _iter_blocks(new_blocks):
+    for b in _iter_blocks(new_blocks, grenze=MAX_NEST_GELESEN):      # 4288: auch im Inhalt tiefer Kopien
         d, bid = b.get("data"), b.get("id")
         if b.get("type") != "widget" or not isinstance(d, dict) or not isinstance(bid, str) or not bid:
             continue
@@ -1001,15 +1001,16 @@ def _ziel_refs(blocks, grenze=None, kopien=()):
     Wert als Text) ohne Index: Umsortieren innerhalb eines Blocks aendert nichts. Werte = die zu pruefenden IDs.
     3645: Abdruck = was am Bezug unveraendert sein muss, damit er allein ueber den alten Stand erlaubt bleibt (Widget: Art
     und inhaltsbestimmende cfg; eingebettete Datenbank: alle Felder; Knopf: Aktion, target und tpl als Paar).
-    4219: synchronisierte Bloecke als Feld "synced.sid" (Wert = sid). grenze: s. notes._iter_blocks.
+    4219: synchronisierte Bloecke als Feld "synced.sid" (Wert = sid). grenze: s. notes._iter_blocks, Standard auch fuer
+    Eingaben MAX_NEST_GELESEN (4288: Inhalt tiefer Kopien wird wie flacher geprueft; die Seite selbst begrenzt body_checks).
     kopien: sids der Kopien im bisherigen Stand; in deren Inhalt gehoert die sid mit zur Block-ID (_in_kopie)."""
-    from saga.notes import MAX_NEST, _iter_blocks
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
     out = []
 
     def leer(v):
         return v is None or v is False or v == "" or v == 0
-    drin = _in_kopie(blocks, kopien, grenze or MAX_NEST)
-    for b in _iter_blocks(blocks, grenze=grenze or MAX_NEST):
+    drin = _in_kopie(blocks, kopien, grenze or MAX_NEST_GELESEN)
+    for b in _iter_blocks(blocks, grenze=grenze or MAX_NEST_GELESEN):
         d, bid = b.get("data"), b.get("id") if isinstance(b.get("id"), str) else None
         if not isinstance(d, dict):
             continue
@@ -1050,10 +1051,10 @@ def _bezug_403():
 def typen_pruefen(blocks):
     """4219: Ein type, den die Bereinigung beim Speichern (clean_blocks) aendern wuerde, wird abgelehnt - geprueft und
     gespeichert werden so dieselben Bloecke."""
-    from saga.notes import _iter_blocks
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
     from saga.pages import _sanitize_value
     try:
-        for b in _iter_blocks(blocks):
+        for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN):     # 4288: auch im Inhalt tiefer Kopien
             if isinstance(b.get("type"), str) and _sanitize_value(b["type"], "type") != b["type"]:
                 raise Fail(400, t("ungültiger Block"))
     except ValueError as e:                             # zu tief verschachtelt: 400 wie ohne roots, nicht 500
@@ -1062,9 +1063,9 @@ def typen_pruefen(blocks):
 
 def quellen_zaehlen(blocks):
     """4225: "Anstehendes" hat hoechstens UP_DBS_MAX Quellen - ueber die API werden mehr abgelehnt statt gekuerzt."""
-    from saga.notes import _iter_blocks
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
     try:
-        for b in _iter_blocks(blocks):
+        for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN):
             d = b.get("data")
             cfg = d.get("cfg") if isinstance(d, dict) else None
             dbs = cfg.get("dbs") if isinstance(cfg, dict) else None
@@ -1077,8 +1078,8 @@ def quellen_zaehlen(blocks):
 def quellen_pruefen(c, tok, blocks):
     """3645: Widget-Quellen, die der Aufrufer selbst mitschickt (vor restore_blocks), muessen in den roots liegen - auch
     wenn sie so schon gespeichert sind (Lesen liefert fuer verborgene Quellen nur null, 3480). Die Antwort ist immer gleich."""
-    from saga.notes import _iter_blocks
-    for b in _iter_blocks(blocks):
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
+    for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN):
         d = b.get("data")
         if b.get("type") == "widget" and isinstance(d, dict):
             for _feld, v, _x in _cfg_quellen(d.get("cfg")):
@@ -1097,9 +1098,8 @@ def ziele_pruefen(c, tok, old_blocks, new_blocks):
     Wirft Fail(403), bevor etwas gespeichert wird. Ohne roots nichts zu pruefen."""
     if not _roots_lim(tok):
         return
-    from saga.notes import MAX_NEST_GELESEN
     sids = _kopie_sids(old_blocks)
-    alt = _ziel_refs(old_blocks, MAX_NEST_GELESEN, sids)    # 4283: bisheriger Stand mit eingesetzten Kopien; neu: MAX_NEST
+    alt = _ziel_refs(old_blocks, kopien=sids)
     stellen = {r[0] for r in alt}
     alt = {(r[0], r[1]) for r in alt}
     ok = {}

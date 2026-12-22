@@ -3052,6 +3052,7 @@
  "Im Inhalt gefunden": "Found in content",
  "Im Kalender anzeigen": "Show in calendar",
  "Im Kalender anzeigen: {name}": "Show in calendar: {name}",
+ "Im Original wäre der synchronisierte Block damit zu tief verschachtelt.": "This would nest the synced block too deeply in the original.",
  "Im Raum {raum} kenne ich keine Lichter.": "I don't know any lights in the room {raum}.",
  "Im Web": "Web",
  "Im Web suchen": "Search the web",

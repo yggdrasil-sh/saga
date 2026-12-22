@@ -26,6 +26,7 @@ from html import escape
 from html.parser import HTMLParser
 
 CONTAINERS = ("toggle", "synced")
+MAX_TIEFE = 17          # wie notes.MAX_NEST_GELESEN: Seite samt eingesetzter Kopien
 TEXT_KEYS = ("text", "title", "caption", "content", "message")
 PLAIN_TEXT_KEYS = ("code",)                # Klartext (kein HTML) - zeichenweise
 ATOMIC_KEYS = ("tex",)                     # nie zeichenweise mischen
@@ -341,7 +342,9 @@ def _flat(doc):
     nodes, lists, parent = {}, {"": []}, {}
 
     def walk(lst, key, depth):
-        if depth > 10 or not isinstance(lst, list):
+        if depth > MAX_TIEFE:                        # 4288: nie still abschneiden
+            raise ValueError("zu tief verschachtelt")
+        if not isinstance(lst, list):
             return
         for b in lst:
             if not isinstance(b, dict) or not isinstance(b.get("id"), str) or b["id"] in nodes:

@@ -38,7 +38,7 @@ from contextvars import ContextVar
 
 from saga import actor, bus
 from saga.core import t
-from saga.notes import _iter_blocks, base_of, ensure_ids, keep_base, _snapshot, _check_file_refs, datei_pruefen
+from saga.notes import MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, keep_base, _snapshot, _check_file_refs, datei_pruefen
 from saga.sharing import RANK, Access, mask_links, viewer
 
 SID_RE = re.compile(r"[A-Za-z0-9]{16}")
@@ -95,7 +95,8 @@ def _lists(blocks, depth=0):
 def _synced(doc):
     """Alle synced-Bloecke eines Dokuments (auch in Spalten/Ausklappbar) in Dokument-Reihenfolge."""
     try:
-        return [b for b in _iter_blocks(doc.get("blocks") or []) if b.get("type") == "synced" and isinstance(b.get("data"), dict)]
+        return [b for b in _iter_blocks(doc.get("blocks") or [], grenze=MAX_NEST_GELESEN)      # 4288: auch tief sitzende Kopien
+                if b.get("type") == "synced" and isinstance(b.get("data"), dict)]
     except (ValueError, RecursionError):
         return []
 
@@ -302,6 +303,17 @@ def _find(doc, sid):
     return None
 
 
+def _tiefe_ok(doc):
+    """Ganzes Dokument der Original-Seite noch speicherbar? (wie pages._tiefe_pruefen)"""
+    from saga.pages import _json_depth_ok
+    try:
+        for _ in _iter_blocks(doc.get("blocks") or []):
+            pass
+    except ValueError:
+        return False
+    return _json_depth_ok(doc)
+
+
 def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
     """Bearbeiteten Inhalt einer Kopie in das Original schreiben (Stufe-1-Merge)."""
     from saga import mentions, merge, nextcloud
@@ -358,12 +370,14 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
         by = {"by": uid if is_remote(uid) else local_ref(uid), "name": names(c, [uid]).get(uid) or ""}
         out, info = merge.merge_doc({"blocks": base}, {"blocks": mine}, {"blocks": theirs}, None, by, now)
         merged = out["blocks"]
+    orig["data"]["blocks"] = merged
+    if not _tiefe_ok(doc):               # 4288: die Grenze gilt an der Stelle, an der das Original steht
+        raise ValueError(t("Im Original wäre der synchronisierte Block damit zu tief verschachtelt."))
     try:
         datei_pruefen(c, owner_a, [json.dumps(merged, ensure_ascii=False)], [row[1]])     # 4220: Datei-Regel
         _check_file_refs(c, owner_a, merged)
     except ValueError as ex:
         raise ValueError(t("Bilder und Dateien im synchronisierten Block müssen dem Eigentümer des Originals gehören.")) from ex
-    orig["data"]["blocks"] = merged
     new_body = mentions.strip_foreign(c, owner_a, a, row[1], json.dumps(doc, ensure_ascii=False))
     if '"buttons"' in new_body or '"sig"' in new_body:
         new_body = sign_buttons(new_body, a, owner_a, uid, row[1])

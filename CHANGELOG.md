@@ -1412,6 +1412,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Seitenbeschränkung bekommen dabei kein 400 mehr wegen eines gleichzeitig eingefügten Bildes.
 - **API/MCP: Eintrags-Vorlage, die selbst eine Datenbank ist (4269):** Schlüssel mit Seitenbeschränkung legen darunter
   keine Einträge an, auch nicht aus einer inneren Vorlage.
+- **Seiten mit tief verschachtelter Kopie eines synchronisierten Blocks lassen sich wieder speichern (4288).** Für die
+  Schachtelungsgrenze zählt nur, was die Seite selbst speichert, nicht der eingesetzte Inhalt der Kopie. Vorher meldete
+  Saga „zu tief verschachtelt“, und das Getippte ging verloren.
+- **Bearbeiten in einer Kopie kann das Original nicht mehr zu tief machen (4288).** Stattdessen erscheint eine Meldung, und
+  nichts wird gespeichert. Vorher wurde das Original gespeichert und ließ sich danach nicht mehr richtig lesen.
 - **API/MCP: Seiten mit tief verschachtelter Kopie eines synchronisierten Blocks (4283):** Schlüssel mit Seitenbeschränkung
   können solche Seiten lesen und bearbeiten, `get_widgets` antwortet für jeden Schlüssel; Anfügen (`append_markdown`,
   `append_to_page`) geht dort ebenfalls. Eingaben mit zu tiefer Verschachtelung werden weiter mit 400 abgelehnt.

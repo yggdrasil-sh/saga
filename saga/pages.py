@@ -20,7 +20,7 @@ from saga.publish import published_via
 from saga.siteicons import ICON_RE, svc_icon_path
 from saga.comments import counts as comment_counts
 from saga.sharing import RANK, Access, access, is_remote, mask_links, names, person, restore_links, shared_ids, title_of, unread_notes, viewer
-from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed
+from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed
 
 router = APIRouter()
 
@@ -170,17 +170,23 @@ def _sanitize_value(v, key=None):
     return v
 
 
-def _json_depth_ok(obj, limit=MAX_JSON_DEPTH):
-    """Iterativ (ohne Rekursion) pruefen, dass JSON nicht absurd tief verschachtelt ist."""
-    stack = [(obj, 1)]
+def _json_depth_ok(obj, limit=MAX_JSON_DEPTH, kopien=False):
+    """Iterativ (ohne Rekursion) pruefen, dass JSON nicht absurd tief verschachtelt ist.
+    kopien=True (4288, Eingabe mit eingesetzten Kopien): die Blockliste eines synchronisierten Blocks zaehlt fuer sich -
+    nur einmal je Pfad, insgesamt also hoechstens doppelt so tief."""
+    stack = [(obj, 1, kopien)]
     while stack:
-        o, d = stack.pop()
+        o, d, neu = stack.pop()
         if d > limit:
             return False
         if isinstance(o, dict):
-            stack.extend((v, d + 1) for v in o.values())
+            data = o.get("data")
+            if neu and o.get("type") == "synced" and isinstance(data, dict) and isinstance(data.get("blocks"), list):
+                stack.append((data["blocks"], 1, False))
+                o = dict(o, data={k: v for k, v in data.items() if k != "blocks"})
+            stack.extend((v, d + 1, neu) for v in o.values())
         elif isinstance(o, list):
-            stack.extend((v, d + 1) for v in o)
+            stack.extend((v, d + 1, neu) for v in o)
     return True
 
 
@@ -188,14 +194,15 @@ class TooLarge(ValueError):
     """Seite zu gross -> HTTP 413."""
 
 
-def clean_blocks(raw, limit=NOTE_BLOCKS_MAX):
-    """JSON-String pruefen und bereinigen -> (json_string, plaintext). ValueError bei Unsinn."""
+def clean_blocks(raw, limit=NOTE_BLOCKS_MAX, kopien=False):
+    """JSON-String pruefen und bereinigen -> (json_string, plaintext). ValueError bei Unsinn.
+    kopien=True: nur fuer Eingaben, die danach durch body_checks laufen (dort die Grenze fuer das Gespeicherte)."""
     if len(raw) > limit:
         raise TooLarge(t("Seite zu groß"))
     d = json.loads(raw)
     if not isinstance(d, dict) or not isinstance(d.get("blocks"), list):
         raise ValueError(t("kein Block-Dokument"))
-    if not _json_depth_ok(d):
+    if not _json_depth_ok(d, kopien=kopien):
         raise ValueError(t("zu tief verschachtelt"))
     blocks = []
     for b in d["blocks"]:
@@ -545,7 +552,7 @@ def legacy_keep(old_body, new_body, caps):
         return new_body
     olds = {b.get("id"): b for b in _iter_blocks(od.get("blocks") or []) if isinstance(b.get("id"), str)}
     changed = False
-    for b in _iter_blocks(nd.get("blocks") or []):
+    for b in _iter_blocks(nd.get("blocks") or [], grenze=MAX_NEST_GELESEN):     # 4288: nd traegt den Inhalt der Kopien
         o = olds.get(b.get("id"))
         if not o or o.get("type") != b.get("type") or not isinstance(o.get("data"), dict) or not isinstance(b.get("data"), dict):
             continue
@@ -1020,7 +1027,7 @@ def _merge_req(c, uid, nid, b, old, want):
         base_doc = json.loads(ensure_ids(base[1], "blocks", nid))
         if "body" in b:
             raw = str(b["body"])
-            mine_s, _ = clean_blocks(raw, NOTE_BLOCKS_MAX + 64 * raw.count("/notes#"))
+            mine_s, _ = clean_blocks(raw, NOTE_BLOCKS_MAX + 64 * raw.count("/notes#"), kopien=True)
             if owner != uid:
                 mine_s = restore_links(base[1], mine_s, viewer(acc), title_of(c, owner))
             mine = json.loads(mine_s)
@@ -1032,7 +1039,8 @@ def _merge_req(c, uid, nid, b, old, want):
                         continue
                     if r not in cache:
                         x = base_of(c, nid, r, sent=True)
-                        cache[r] = {k.get("id"): k for k in _iter_blocks(json.loads(ensure_ids(x[1], "blocks", nid)).get("blocks") or [])} \
+                        cache[r] = {k.get("id"): k for k in _iter_blocks(json.loads(ensure_ids(x[1], "blocks", nid)).get("blocks") or [],
+                                                                         grenze=MAX_NEST_GELESEN)} \
                             if x and x[2] == "blocks" else {}
                     if bid in cache[r]:
                         bases[bid] = cache[r][bid]
@@ -1064,6 +1072,15 @@ def _merged_view(uid, nid):
     return {k: d[k] for k in ("body", "format", "title", "rev", "updated", "people") if k in d} if r.status_code == 200 else {}
 
 
+def _tiefe_pruefen(body):
+    """4288: Grenze fuer das, was wirklich gespeichert wird (Kopien sind hier schon ohne Inhalt, Originale zaehlen mit)."""
+    d = json.loads(body)
+    if not _json_depth_ok(d):
+        raise ValueError(t("zu tief verschachtelt"))
+    for _ in _iter_blocks(d["blocks"]):          # wirft ValueError
+        pass
+
+
 def body_checks(c, owner, nid, uid, old_body, old_fmt, body, caps, acc, trusted=False):
     """Pruefungen eines bereinigten Inhalts (clean_blocks) beim Speichern durch uid -> (inhalt, sync_plan). EINE Stelle
     fuer das Speichern ueber JSON (_note_update) und das gleichzeitige Bearbeiten (saga.collab: jedes Update wird vor dem
@@ -1073,12 +1090,14 @@ def body_checks(c, owner, nid, uid, old_body, old_fmt, body, caps, acc, trusted=
     ob = old_body if old_fmt == "blocks" else ""
     if trusted:
         body, sync_plan = synced.prepare(c, owner, nid, uid, ob, body, caps, acc)
+        _tiefe_pruefen(body)
         _check_file_refs(c, owner, json.loads(body)["blocks"])
         return body, sync_plan
     body = mentions.normalize(c, body)         # 2.5 (P6-5): Prinzipale dieser Instanz -> Handle
     body = mentions.strip_foreign(c, owner, nid, ob, body)
     # 2.5 (P6-6): Kopien synchronisierter Bloecke ohne Inhalt speichern, Durchschreiben ins Original vormerken
     body, sync_plan = synced.prepare(c, owner, nid, uid, ob, body, caps, acc)
+    _tiefe_pruefen(body)
     _check_file_refs(c, owner, json.loads(body)["blocks"])
     if '"buttons"' in body or '"sig"' in body:   # Schaltflaechen mit Vorlage: Signatur setzt nur der Server
         from saga.databases import sign_buttons
@@ -1345,12 +1364,12 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                     if role != "owner":
                         # verdeckte Verweistexte (Seiten ohne Zugriff) wieder einsetzen; die Laenge zaehlt erst danach
                         # (der Platzhalter kann laenger sein als der Titel - Spielraum je Verweis)
-                        body, _ = clean_blocks(raw, NOTE_BLOCKS_MAX + 64 * raw.count("/notes#"))
+                        body, _ = clean_blocks(raw, NOTE_BLOCKS_MAX + 64 * raw.count("/notes#"), kopien=True)
                         body = restore_links(old[1] if old[2] == "blocks" else "", body, viewer(acc), title_of(c, owner))
                         if len(body) > NOTE_BLOCKS_MAX:
                             raise TooLarge(t("Seite zu groß"))
                     else:
-                        body, _ = clean_blocks(raw)
+                        body, _ = clean_blocks(raw, kopien=True)
                     if old[2] == "blocks" and not trusted:     # 2.5 (P6-0): aeltere Clients verlieren keine neuen Formen/Spalten
                         body = legacy_keep(old[1], body, caps)
                     try:

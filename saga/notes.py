@@ -50,7 +50,9 @@ def note_limit_error(c, owner, parent):
 
 MAX_NEST, MAX_JSON_DEPTH = 8, 48
 # 4283: Grenze fuer GELESENE Staende (synced.expand): eine Kopie (Block bis Tiefe MAX_NEST) bringt den Inhalt ihres
-# Originals mit, der selbst bis MAX_NEST tief sein kann. Eingaben und gespeicherte Inhalte bleiben bei MAX_NEST.
+# Originals mit, der selbst bis MAX_NEST tief sein kann. Gespeicherte Inhalte bleiben bei MAX_NEST.
+# 4288: Dieselbe Grenze gilt fuer Eingaben, die solche Kopien zurueckschicken; gemessen wird erst, nachdem
+# synced.prepare den Inhalt der Kopien entfernt hat (pages.body_checks), am Original in synced.write_through.
 MAX_NEST_GELESEN = 2 * MAX_NEST + 1
 # Bloecke mit eigener Blockliste in data.blocks (eine Ebene, keine Spalten darin). 2.5 (P6-0): synchronisierter Block
 # (Original: {sid, blocks}, Kopie: {sid}) wie ein Toggle.
@@ -100,7 +102,7 @@ def fix_block_ids(blocks, seed=None, seite_zuerst=False):
 
     def walk(lst, path, depth):
         nonlocal changed
-        if depth > MAX_NEST or not isinstance(lst, list):
+        if depth > MAX_NEST_GELESEN or not isinstance(lst, list):   # 4288: auch der Inhalt tief sitzender Kopien
             return
         for i, b in enumerate(lst):
             if not isinstance(b, dict):

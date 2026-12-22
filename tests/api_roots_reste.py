@@ -269,12 +269,12 @@ def part_tief():
                 ok(f"{name} roots: Original ausserhalb bleibt Platzhalter", geheim not in txt + w + m + str(st2)
                    and [b["data"].get("src") for b in d["blocks"] if b.get("id") == "c2"] == [{"noaccess": True}], txt[:300])
 
-            # zurueckschreiben wie gelesen: eingesetzter Inhalt als Eingabe ist zu tief (400 wie ohne roots), sonst geht es
-            alt = body_of(P)
+            # zurueckschreiben wie gelesen: der eingesetzte Inhalt zaehlt nicht zur Tiefe der Seite (4288), auch tief
+            # unten aendert sich weder die Seite noch das Original (verborgene Quellen bleiben dort erhalten)
+            alt, alt_k = body_of(P), body_of(K)
             st, d2 = v1(tk, P, d["blocks"])
-            tief = aussen + innen + 1 > TIEFE_MAX
-            ok(f"{name} {wer}: PATCH mit eingesetztem Inhalt -> {'400, nichts geaendert' if tief else '200'}",
-               (nein(st, d2) and body_of(P) == alt) if tief else st == 200, (st, d2))
+            ok(f"{name} {wer}: PATCH mit eingesetztem Inhalt -> 200, Seite und Original unveraendert",
+               st == 200 and body_of(P) == alt and body_of(K) == alt_k, (st, d2))
             st, d2 = v1(tk, P, basis[:-1] + [para("neu " + wer, "e1")])
             ok(f"{name} {wer}: PATCH (Kopie nur mit sid)", st == 200 and "neu " + wer in body_of(P), (st, d2))
             st, d2 = call("POST", f"/api/v1/pages/{P}/blocks", {"block_id": "e1", "mode": "insert_after", "markdown": "dazu " + wer}, bearer=tk)
