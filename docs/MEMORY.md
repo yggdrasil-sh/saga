@@ -998,10 +998,35 @@ ist, gehört weiter mit `remember` ins Gedächtnis. Stufe 2 („Wegweiser“: Zu
   Seit 3986 (Filterversion 4) zusätzlich: genau `authorization` als Feldname (auch in JSON; `author`/`authority`,
   `Unauthorized`, `authorization_endpoint`, `requires_authorization` nicht), DSN ohne Schema (`user:…@tcp(host)/db`),
   `TOKEN=<Ziffern>` ab vier Ziffern (kürzere Zahlen gelten als Platzhalter; nur `tokens`/`*_tokens`/`max_tokens` gelten als
-  Zähler), Wiederherstellungscodes als Zifferngruppen, weiches Trennzeichen U+00AD im Namen. Cookie-, `curl -u`-, TOTP- und
-  YAML-Block-Regel sind bewusst wie in Version 3 (Erweiterungen für `sid="w"`, `-u name@domain:…`, `TOTP-Secret:`/2FA-Seeds,
-  Kommentar/Leerzeilen im YAML-Block: Folgeticket); „KeyboardInterrupt“ u. ä. gilt nicht mehr als Schlüssel-Kontext für Hex/UUID. Der Block steht gleich in
-  `saga/memory_geheim.py`, `tools/claude-code/saga_archiv.py` und `saga_hooks.py` (`tools/geheim-sync.py` überträgt ihn).
+  Zähler), Wiederherstellungscodes als Zifferngruppen, weiches Trennzeichen U+00AD im Namen; „KeyboardInterrupt“ u. ä. gilt nicht
+  mehr als Schlüssel-Kontext für Hex/UUID.
+  Seit 3992/3419 (Filterversion 5) zusätzlich. Die Muster der Version 4 laufen unverändert zuerst und vollständig; alles
+  Folgende läuft danach und schwärzt nur zusätzlich:
+  - **Befehlszeilen** über einen kleinen Zerleger (Anführungszeichen auch mehrfach maskiert, Zeilenfortsetzung, Pipe,
+    Heredoc) und eine Tabelle „Werkzeug, Option bzw. Position“: `curl -u name@domain:…` und `--oauth2-bearer`,
+    `ssh-keygen -N/-P`, `ipmitool -P`, `racadm -p`, `snmp* -c/-A/-X`, `keytool`/`jarsigner -*storepass/-*keypass`,
+    `redis-cli`/`valkey-cli -a`, `lftp -u u,…`, `http -a u:…`, `sendemail -xp`, `twine -p`, `openssl -pass… pass:"a b"`,
+    `--…password` direkt hinter Buchstaben (`--cipassword`); Positionsargumente von `rabbitmqctl add_user/change_password`,
+    `mosquitto_passwd -b`, `hass … change_password`, `rclone config create … pass`, `mc alias set`, `vault login`,
+    `npm config set …_authToken`, `aws configure set aws_secret_access_key` (Positionsargumente nur, wenn sie wie ein
+    Passwort aussehen: ab 10 Zeichen, zwei Zeichenklassen oder Sonderzeichen).
+  - **Standardeingabe:** `echo`/`printf`/`yes` in ein lesendes Kommando auch bei `sudo` mit Optionen samt Argument,
+    hinter `ssh host`, als Gruppe `(…; …) |`, als `<(echo …)` hinter einer Passwort-Option; Here-String und Heredoc (bei
+    `sudo -S` die erste Zeile, bei `passwd` zwei, bei `chpasswd` der Teil hinter `:` jeder Zeile).
+  - Im Zweifel (offenes Anführungszeichen, Ende einer JSON-Zeichenkette, mehr als 500 Zeichen) endet das Kommando.
+  - Cookie-Wert in Anführungszeichen (`sid="…"`, der erste je Kopfzeile) und hinter einer Zeilenfortsetzung; YAML-Block
+    mit Kommentar, Leerzeilen, Einzugsziffer (`|2`), als Listeneintrag; TOTP-/OTP-/2FA-/MFA-Seed
+    bzw. -Secret als Gruppen in Großbuchstaben, auch hinter einer alten Marke; `Passwort:` + nächste Zeile auch mit CRLF.
+
+  Der Block steht gleich in `saga/memory_geheim.py`, `tools/claude-code/saga_archiv.py` und `saga_hooks.py`
+  (`tools/geheim-sync.py` überträgt ihn). Grenzen (Folgeticket): kurze einfache Positionsargumente, weitere Werkzeuge,
+  Geheimnisse über zwei Blöcke verteilt, „… ist“ mit dem Wert in der nächsten Zeile. Wie bisher nimmt ein YAML-Block in
+  einem Listeneintrag auch tiefer eingerückte Geschwister-Schlüssel mit. Klebt Text direkt an einer schon vorhandenen
+  Ersatzmarke, verhält sich der Filter wie bisher (die Marke kann zerschnitten werden). In Einzelfällen (Wert klebt an der
+  nächsten Option, offene Anführungszeichen) schwärzt ein zweiter Lauf noch etwas dazu, gibt aber nie etwas frei.
+  **Nachfiltern holt den Altbestand nicht vollständig nach:** Wo ältere Versionen nur einen Teil ersetzt haben, fehlt
+  oft das Stichwort, an dem der Rest erkennbar wäre (z. B. bleibt in `TOTP-Secret: [GEHEIM:wert] ABCDEFGH` die kurze
+  Gruppe ohne Ziffer stehen, ebenso ein zweiter Cookie-Wert in Anführungszeichen).
 - Ausgaben von Dateien mit Zugangsdaten (`.env*`, `.netrc`, Schlüssel, `hooks.json` …) und von Passwort-Werkzeugen
   (`security … -w`, `bw get`, `pass`, `rbw get`, `secret-tool lookup`, `op read`, `vault kv get`, `kubectl get secret`,
   `gpg -d`, `age -d`, `sops -d`, `/run/secrets/`, `generate-access-token`, `pveum … token add`, NetBird

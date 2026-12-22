@@ -60,9 +60,10 @@ _DONE = threading.Event()                # Ausgabe beginnt: der Waechter beendet
 import base64 as _b64
 import math as _math
 import re as _re
+from bisect import bisect_right as _bisect
 from urllib.parse import quote as _quote, quote_plus as _quote_plus
 
-GEHEIM_VERSION = 4
+GEHEIM_VERSION = 5
 BEKANNT_MIN = 8                     # bekannte Werte erst ab so vielen Zeichen (kuerzere treffen zu viel Fliesstext)
 _I = _re.I
 
@@ -324,7 +325,7 @@ _HEX_HASHWORT = _re.compile(r"sha\d|sha-|\bsha\b|md5|blake|digest|commit|integri
 _DATEN = _re.compile(r"data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+", _I)
 # Werkzeugaufrufe, deren AUSGABE ganz ersetzt wird (Dateien mit Zugangsdaten, Schluesselbund, Umgebung)
 SENSIBLE_DATEI = _re.compile(r"(?:^|[\s/\"'=])(?:\.env(?:\.[\w.-]+)?|[\w.-]*\.(?:pem|key|p12|pfx|jks|keystore|kdbx)|id_(?:rsa|dsa|ecdsa|"
-                             r"ed25519)(?!\.pub)|[\w.-]*credentials[\w.-]*|[\w.-]*secrets?(?:\.[\w]+)?|\.netrc|\.pgpass|\.npmrc|"
+                             r"ed25519)(?!\.pub)|(?=[\w.-]*?credentials)(?=(?P<cr>[\w.-]*))(?P=cr)|[\w.-]*secrets?(?:\.[\w]+)?|\.netrc|\.pgpass|\.npmrc|"
                              r"\.pypirc|\.git-credentials|kubeconfig|\.kube/config|hooks\.json|htpasswd|shadow|token)"
                              r"(?=$|[\s\"';|&)])", _I)
 # Befehle, deren AUSGABE ganz ersetzt wird: (Pflichtwort fuer die Vorpruefung, Muster)
@@ -535,6 +536,558 @@ def _zurueck(orig, ascii_, erg):
     return "".join(out)
 
 
+# 3992: YAML-Blockkopf (auch Listeneintrag, Einzugsziffer, Kommentar); den Block dazu bestimmt _yaml_bloecke. Laeuft NACH
+# den Mustern; die haben einen Kopf mit Einzugsziffer (|2) als Wert ersetzt, dann steht dort die Marke
+_YAML_ANFANG = r"^(?P<ind>[ \t]{0,40})(?P<li>-[ \t]+)?" + NAME + r"[ \t]*:[ \t]*"
+_YAML_ENDE = r"[ \t]*(?:#[^\n]*)?\r?\n"
+YAML_KOPF = _re.compile(_YAML_ANFANG + r"[|>][+-]?\d?[+-]?" + _YAML_ENDE, _I | _re.M)
+YAML_KOPF_MARKE = _re.compile(_YAML_ANFANG + r"(?:[|>][+-]?\d?[+-]?|\[GEHEIM:wert\])" + _YAML_ENDE, _I | _re.M)
+_YAML_ZIFFER = _re.compile(r":[ \t]*[|>][+-]?\d")
+# 3992: TOTP-/OTP-/2FA-Schluessel mit Beschriftung: Base32-Gruppen in Grossbuchstaben (nie der Rest des Satzes), auch hinter
+# einer alten Marke
+TOTP = _re.compile(r"(?i:\b(?:totp|otp|2fa|mfa)[ _-]?(?:seed|secret|key|schl(?:ue|ü)ssel)[ \t]*:[ \t]*(?:\\{0,8}[\"'])?)"
+                   r"(?P<m>\[GEHEIM:[a-z]+\][ \t]{0,8}(?:\\{0,8}[\"'])?)?"
+                   r"(?P<v>[A-Z0-9]{4,128}(?:(?: {1,8}|-|\\{1,4}t)[A-Z0-9]{4,128}){0,31}(?:[ -][A-Z0-9]{1,3}(?=\\{0,8}[\"']))?)(?![A-Za-z0-9]|[ \t]*[:=\uff1a\uff1d])")   # nie ein Stichwort ("PASS:") mitnehmen
+
+
+# Der Treffer ist nur das Ende einer Ersatzmarke ("[GEHEIM:" + "wert]`,"): nicht zerschneiden (sonst aendert ein zweiter
+# Lauf den Text)
+_MARKENREST = _re.compile(r"[a-z]+\](?:\\+[nrt\"']|[^A-Za-z0-9\\])*\\*")
+
+
+def _markenrest(m, g):
+    return m.string.endswith("[GEHEIM:", 0, m.start(g)) and bool(_MARKENREST.fullmatch(m.group(g)))
+
+
+# --- Befehlszeilen (3419, 3992): ein kleiner Zerleger (Anfuehrungszeichen, Maskierung auch mehrfach, Zeilenfortsetzung,
+# Pipe, Heredoc) und darauf eine Tabelle "Werkzeug, Option bzw. Position -> geheim". Zerlegt wird ab dem Werkzeugnamen, denn
+# der Text davor ist beliebig (Prosa, JSON). Im Zweifel endet das Kommando (dann greifen nur die Muster). Ersetzt wird
+# ausschliesslich der Wert selbst.
+_BZ_MAX = 500                       # hoechstens so viele Zeichen je Kommando (Laufzeit linear)
+_BZ_WOERTER = 40
+# zwischen Woertern: Leerraum, Zeilenfortsetzung (roh oder JSON-maskiert: \\ \\ \\ n), JSON-Tabulator
+_BZ_LEER = _re.compile(r"(?:[ \t]+|\\\r?\n|(?<!\\)(?:\\{3}(?:r\\)?|\\{6}(?:r\\\\)?)n|(?<!\\)\\{1,4}t)+")
+_BZ_ENDE = _re.compile(r"\r?\n|(?<!\\)(?:\\{4}|\\{1,2})[rn]")          # Zeilenende, auch als JSON-Text
+_BZ_OP = _re.compile(r"\|\||&&|<<<|<<-?|<\(|>>|>&|[|;&<>()]")
+_BZ_STUECK = _re.compile(r"(?:[^\s\"'|;&<>()\\`]|&(?!&))+")
+_BZ_Q = _re.compile(r"\\{0,8}[\"']")
+_BZ_KURZ = _re.compile(r"-[A-Za-z]{1,6}")
+_BZ_WERKZEUG = _re.compile(
+    r"(?:(?<![A-Za-z0-9_.-])|(?<=\\n))(curl|sudo|doas|ssh-keygen|ipmitool|racadm|snmp(?:walk|get|bulkwalk|set|getnext|table)|"
+    r"keytool|jarsigner|redis-cli|valkey-cli|lftp|https?|sendemail|twine|openssl|rabbitmqctl|mosquitto_passwd|hass|rclone|mcli|"
+    r"mc|vault|p?npm|aws|echo|printf|yes|cat|passwd|chpasswd|smbpasswd|vncpasswd|mkpasswd|htpasswd|htdigest|kinit|"
+    r"cryptsetup|smbclient|wg|pass|zfs|pveum|gh|docker|podman|helm)(?=[ \t\\]|<<)")
+# Werkzeug -> {Option: was davon geheim ist: "" alles, ":" bzw. "," nach dem ersten Trenner, "pass:" nach diesem Vorsatz}
+_BZ_SNMP = {"-c": "", "-A": "", "-X": ""}
+_BZ_KEYTOOL = {"-" + q + a: "" for q in ("", "src", "dest") for a in ("storepass", "keypass")}
+_BZ_OPTIONEN = {
+    "curl": {"-u": ":", "--user": ":", "-U": ":", "--proxy-user": ":", "--oauth2-bearer": ""},
+    "ssh-keygen": {"-N": "", "-P": ""}, "ipmitool": {"-P": ""}, "racadm": {"-p": ""},
+    "snmpwalk": _BZ_SNMP, "snmpget": _BZ_SNMP, "snmpbulkwalk": _BZ_SNMP, "snmpset": _BZ_SNMP, "snmpgetnext": _BZ_SNMP,
+    "snmptable": _BZ_SNMP, "keytool": _BZ_KEYTOOL, "jarsigner": _BZ_KEYTOOL,
+    "redis-cli": {"-a": ""}, "valkey-cli": {"-a": ""}, "lftp": {"-u": ","}, "http": {"-a": ":", "--auth": ":"},
+    "https": {"-a": ":", "--auth": ":"}, "sendemail": {"-xp": ""}, "twine": {"-p": ""},
+    "openssl": {"-pass": "pass:", "-passin": "pass:", "-passout": "pass:"},
+}
+_BZ_BUENDEL = ("curl", "ssh-keygen")              # Kurzoptionen gebuendelt: curl -su X
+# Woerter, die an einer Wertstelle stehen koennen und keines sind (Prosa, Unterbefehle, SNMP-Vorgaben)
+_BZ_KEIN = {"-", "public", "private", "sets", "option", "flag", "is", "to", "for", "and", "or", "und", "oder", "setzt",
+            "ist", "change_password", "add_user", "login", "with", "mit", "y", "n"}
+_BZ_STDIN = {"passwd", "chpasswd", "smbpasswd", "vncpasswd", "mkpasswd", "kinit", "cryptsetup", "smbclient", "htdigest"}
+_BZ_STDIN2 = {("openssl", "passwd"), ("wg", "pubkey"), ("pass", "insert"), ("zfs", "load-key"), ("pveum", "passwd")}
+_BZ_STDIN_OPT = {"--password-stdin", "--passwd-on-stdin", "--passphrase-fd", "--with-token"}
+_BZ_MARKE_Q = _re.compile(r"\[GEHEIM:[a-z]+\]\\{0,8}[\"']")
+_BZ_LESER = _re.compile(r"sudo|doas|passwd|kinit|cryptsetup|smbclient|htdigest|pubkey|insert|load-key|--password-stdin|"
+                        r"--passwd-on-stdin|--passphrase-fd|--with-token")
+_BZ_PROZESS = _re.compile(r"-{1,2}[A-Za-z-]{0,30}(?:password|passwd|passphrase|passin|secret|token)[A-Za-z-]{0,30}"
+                          r"(?:[ \t]*=[ \t]*|[ \t]+)(?:file:)?<\($")
+
+
+def _bz_zu(s, i, q, grenze):
+    """Ende des zu q passenden schliessenden Anfuehrungszeichens (gleich viele Backslashes) in derselben Zeile, sonst None."""
+    p_ = s.find(q, i, grenze)
+    while p_ >= 0 and p_ > i and s[p_ - 1] == "\\":
+        p_ = s.find(q, p_ + 1, grenze)
+    if p_ < 0 or s.find("\n", i, p_) >= 0 or (q == "'" and s.find('","', i, p_) >= 0):
+        return None
+    return p_ + len(q)
+
+
+def _bz_wort(s, a, grenze):
+    """Ende des Worts ab a (a, wenn dort keines beginnt)."""
+    j = a
+    m = _BZ_Q.match(s, a)
+    if m:
+        e = _bz_zu(s, m.end(), m.group(0), grenze)
+        if e is None or s[m.end():m.end() + 1] in (",", "}", ":", "]"):     # Ende einer JSON-Zeichenkette
+            return a
+        j = e
+    while j < grenze:
+        m = _BZ_STUECK.match(s, j, grenze)
+        if m:
+            j = m.end()
+            continue
+        m = _BZ_Q.match(s, j)
+        if m:
+            if j > a and (s[j - 1] in "=:,%" or _BZ_KURZ.fullmatch(s, a, j)):       # pass:"a b", bob:'x', -p"x y"
+                e = _bz_zu(s, m.end(), m.group(0), grenze)
+                if e is not None:
+                    j = e
+                    continue
+            if len(m.group(0)) > 1 and s[m.end():m.end() + 1] not in ("", " ", "\t", "\r", "\n", ",", "}", "]"):
+                j = m.end()                                 # maskiertes Zeichen mitten im Wort (Mai\"x)
+                continue
+            break
+        if s[j] == "`":                                      # schliessender Backtick (Markdown, `...`) beendet das Wort
+            if s[j + 1:j + 2] in ("", " ", "\t", "\r", "\n", ".", ",", ";", ":", ")", "]", "}"):
+                break
+            j += 1
+            continue
+        if s[j] != "\\":
+            break
+        k = j + 1
+        while k < grenze and s[k] == "\\":
+            k += 1
+        if k >= grenze or s[k] in "nrt\r\n":                # \n, \t, Zeilenfortsetzung
+            break
+        j = k + 1                                           # \$ \& \Leerzeichen
+    return j
+
+
+def _bz_kommando(s, i, bis=None):
+    """Ein einfaches Kommando ab i -> (Woerter [(a, e)], Ende, Trenner). Umleitungen samt Ziel werden uebergangen."""
+    w, j, grenze, ziel = [], i, min(len(s), i + _BZ_MAX, len(s) if bis is None else bis), False
+    while j < grenze and len(w) < _BZ_WOERTER:
+        m = _BZ_LEER.match(s, j)
+        if m:
+            j = m.end()
+            continue
+        m = _BZ_ENDE.match(s, j)
+        if m:
+            return w, j, "\n"
+        m = _BZ_OP.match(s, j)
+        if m:
+            if m.group(0) in (">", ">>", ">&"):
+                j, ziel = m.end(), True
+                continue
+            return w, j, m.group(0)
+        e = _bz_wort(s, j, grenze)
+        if e <= j:
+            break
+        if not ziel:
+            w.append((j, e))
+        j, ziel = e, False
+    return w, j, ""
+
+
+def _bz_innen(s, a, e):
+    """Wert ohne umschliessende (auch maskierte) Anfuehrungszeichen."""
+    m = _BZ_Q.match(s, a, e)
+    if m and e - a >= 2 * len(m.group(0)) and s.endswith(m.group(0), a, e):
+        return a + len(m.group(0)), e - len(m.group(0))
+    return a, e
+
+
+def _bz_ok(v):
+    """Ist das an einer Wertstelle wirklich ein Wert (kein Verweis, keine Variable, kein Platzhalter)?"""
+    if _nur_marken(v.strip("\\\"')},;")):                 # schon geschwaerzt (ein Rest neben einer Marke zaehlt)
+        return False
+    # "<<<" im Wert oder Anfuehrungszeichen direkt hinter einer Marke: Grenzen unklar -> nichts anfassen
+    return (0 < len(v) <= 400 and "<<<" not in v and not _BZ_MARKE_Q.search(v) and not v.startswith(("$", "-", "@", "<", "\\\"$", "\"$"))
+            and not _ist_platzhalter(v) and not _VERWEIS.match(v) and v.casefold().rstrip(".!?:,") not in _BZ_KEIN | _KEIN_WERT)
+
+
+def _bz_wert(s, a, e, art, out):
+    a, e = _bz_innen(s, a, e)
+    if art in (":", ","):
+        p_ = s.find(art, a, e)
+        if p_ < 0:
+            return
+        a, e = _bz_innen(s, p_ + 1, e)
+    elif art == "pass:":
+        if not s.startswith(art, a, e):
+            return
+        a, e = _bz_innen(s, a + len(art), e)
+    if _bz_ok(s[a:e]):
+        out.append((a, e))
+
+
+def _bz_name(s, w):
+    a, e = _bz_innen(s, *w)
+    return s[a:e].rsplit("/", 1)[-1]
+
+
+def _bz_optionen(s, name, w, out):
+    tab = _BZ_OPTIONEN[name]
+    for i in range(1, len(w)):
+        a, e = w[i]
+        if s[a] != "-":
+            continue
+        t = s[a:e]
+        art = tab.get(t)
+        if art is None and name in _BZ_BUENDEL and _BZ_KURZ.fullmatch(t):
+            art = tab.get("-" + t[-1])
+        if art is not None:
+            if i + 1 < len(w):
+                _bz_wert(s, w[i + 1][0], w[i + 1][1], art, out)
+            continue
+        if t.startswith("--"):
+            p_ = t.find("=")
+            if p_ > 0 and t[:p_] in tab:
+                _bz_wert(s, a + p_ + 1, e, tab[t[:p_]], out)
+        elif len(t) > 2 and t[:2] in tab and t not in _BZ_KEYTOOL and not t.startswith("/-", 2):    # angehaengt: -PX, nicht "-N/-P"
+            _bz_wert(s, a + 2, e, tab[t[:2]], out)
+
+
+def _bz_stellen(s, name, w, out):
+    """Werte an fester Position."""
+    t = [s[a:e] for a, e in w]
+
+    def nach(i):                    # Positionsargumente (ohne Optionen) ab Wort i
+        return [x for x, v in zip(w[i:], t[i:]) if not v.startswith("-")]
+
+    def nimm(x):
+        a, e = _bz_innen(s, *x)
+        if _wie_geheim(s[a:e]):
+            _bz_wert(s, a, e, "", out)
+    ziel = None
+    if name in ("rabbitmqctl", "hass"):
+        for i, v in enumerate(t):
+            if v in (("change_password",) if name == "hass" else ("add_user", "change_password", "authenticate_user")):
+                ziel = nach(i + 1)[1:2]
+                break
+    elif name == "mosquitto_passwd" and any(v.startswith("-") and "b" in v for v in t):
+        ziel = nach(1)[2:3]
+    elif name == "rclone" and t[1:2] == ["config"] and t[2:3] in (["create"], ["update"]):
+        ziel = [w[i + 1] for i in range(3, len(w) - 1)
+                if t[i] in ("pass", "password", "password2", "client_secret", "secret_access_key", "token", "key")]
+    elif name in ("mc", "mcli"):
+        if t[1:3] == ["alias", "set"]:
+            ziel = nach(3)[3:4]
+        elif t[1:4] == ["config", "host", "add"]:
+            ziel = nach(4)[3:4]
+    elif name == "vault" and t[1:2] == ["login"]:
+        ziel = [x for x in nach(2)[:1] if "=" not in s[x[0]:x[1]] and x[1] - x[0] >= 8]
+    elif name in ("npm", "pnpm") and "set" in t[1:3]:
+        i = t.index("set", 1)
+        if i + 2 < len(w) and t[i + 1].strip("\"'").endswith(("_authToken", "_auth", "_password")):
+            ziel = [w[i + 2]]
+    elif name == "aws" and t[1:3] == ["configure", "set"] and len(w) > 4 and t[3].endswith(
+            ("aws_secret_access_key", "aws_session_token")):
+        ziel = [w[4]]
+    for x in ziel or ():
+        nimm(x)
+
+
+def _bz_liest(s, w):
+    """Liest dieses Kommando ein Passwort von der Standardeingabe? -> Anzahl Heredoc-Zeilen, die es als Passwort nimmt (0 =
+    nein). chpasswd: 99 (Zeilen benutzer:passwort)."""
+    t = [s[a:e] for a, e in w[:16]]
+    if any(v in _BZ_STDIN_OPT for v in t):
+        return 1
+    i, davor = 0, 0
+    while i < len(t):
+        n_ = _bz_name(s, w[i])
+        if n_ in ("sudo", "doas"):
+            i += 1
+            while i < len(t) and t[i].startswith("-"):
+                o = t[i]
+                i += 1
+                if o == "--stdin" or (not o.startswith("--") and "S" in o):
+                    davor = 1
+                if o[-1] in "ugpCDhrtTUR" and not o.startswith("--") or o in ("--user", "--group", "--prompt", "--host"):
+                    i += 1
+            continue
+        if n_ == "ssh":
+            i += 1
+            while i < len(t) and t[i].startswith("-"):
+                i += 2 if t[i] in ("-i", "-p", "-o", "-l", "-L", "-R", "-J", "-F") else 1
+            i += 1                                          # Rechnername
+            continue
+        if n_ in ("nohup", "time", "env", "exec", "then", "do", "{") or "=" in n_:
+            i += 1
+            continue
+        if n_ == "chpasswd":
+            return 99
+        if n_ in ("passwd", "smbpasswd"):
+            return davor + 2
+        if n_ in _BZ_STDIN or (i + 1 < len(t) and (n_, t[i + 1]) in _BZ_STDIN2):
+            return davor + 1
+        return davor
+    return davor
+
+
+def _bz_weiter(s, j):
+    """Naechstes Kommando hinter dem Trenner bei j (Zeilenumbruch hinter | ist erlaubt)."""
+    while True:
+        m = _BZ_LEER.match(s, j) or _BZ_ENDE.match(s, j)
+        if not m:
+            return _bz_kommando(s, j)
+        j = m.end()
+
+
+def _bz_an_leser(s, a, w, ende, tr):
+    """Geht die Ausgabe von echo/printf/yes (Kommando w ab a) an ein Kommando, das ein Passwort liest? Auch als Gruppe
+    (echo x; echo x) | passwd und als <(echo x) hinter einer Passwort-Option."""
+    if s.startswith("<(", max(0, a - 2)):
+        return bool(_BZ_PROZESS.search(s, max(0, a - 80), a))
+    if tr in (";", "&&", ")"):                              # Gruppe: nur mit offener Klammer davor in derselben Zeile
+        davor = s[max(0, a - 80):a].rsplit("\n", 1)[-1]
+        if davor.count("(") <= davor.count(")") and davor.count("{") <= davor.count("}"):
+            return False
+        for _ in range(4):
+            if tr not in (";", "&&", ")"):
+                break
+            if tr == ")":
+                j = ende + 1
+                w, ende, tr = _bz_kommando(s, j)
+                break
+            w, ende, tr = _bz_weiter(s, ende + len(tr))
+    for _ in range(3):
+        if tr != "|":
+            return False
+        w, ende, tr = _bz_weiter(s, ende + 1)
+        if _bz_liest(s, w):
+            return True
+    return False
+
+
+def _bz_heredoc(s, a, w, ende, tr, name, out):
+    """<<EOF an ein Kommando, das ein Passwort liest (auch cat <<EOF | sudo -S): die ersten Zeilen sind das Passwort."""
+    m = _BZ_LEER.match(s, ende + len(tr))
+    j = m.end() if m else ende + len(tr)
+    e = _bz_wort(s, j, min(len(s), j + 80))
+    wa, we = _bz_innen(s, j, e)
+    wort = s[wa:we].lstrip("\\")
+    if not wort:
+        return
+    if name == "cat":
+        _, ende2, tr2 = _bz_kommando(s, e)
+        if tr2 != "|":
+            return
+        w, ende2, tr2 = _bz_weiter(s, ende2 + 1)
+        zeilen = _bz_liest(s, w)
+    else:
+        zeilen = _bz_liest(s, w)
+        if s[max(0, a - 8):a].rstrip(" \t").endswith("|"):          # x | sudo -S tee f <<EOF: der Heredoc ist Inhalt
+            return
+        ende2 = e
+    if not zeilen:
+        return
+    nl = None
+    grenze = min(len(s), ende2 + _BZ_MAX)
+    while ende2 < grenze:                                           # Rest der Befehlszeile bis zum Zeilenende
+        nl = _BZ_ENDE.match(s, ende2)
+        if nl:
+            break
+        ende2 += 1
+    if not nl:
+        return
+    trenn, pos = nl.group(0), nl.end()
+    for _ in range(min(zeilen, 50)):
+        p_ = s.find(trenn, pos, pos + _BZ_MAX)
+        e_ = p_ if p_ >= 0 else min(len(s), pos + _BZ_MAX)
+        z = s[pos:e_].rstrip("\r")
+        if z.strip() == wort or z.startswith(wort + "\""):
+            return
+        x, y = pos + len(z) - len(z.lstrip()), pos + len(z.rstrip())
+        if zeilen == 99:
+            p2 = s.find(":", x, y)
+            x = p2 + 1 if p2 >= 0 else y
+        if _bz_ok(s[x:y]):
+            out.append((x, y))
+        if p_ < 0:
+            return
+        pos = p_ + len(trenn)
+
+
+def _bz_eingabe(s, a, name, w, ende, tr, out):
+    """Passwort ueber die Standardeingabe: echo/printf/yes | Leser, Leser <<< wert, Heredoc."""
+    if not s.startswith("<(", max(0, a - 2)) and not _BZ_LESER.search(s, a, a + 2 * _BZ_MAX):
+        return
+    if name in ("echo", "printf", "yes"):
+        if (tr in ("|", ";", "&&", ")")) and _bz_an_leser(s, a, w, ende, tr):
+            erst, vorher = True, len(out)
+            for x, y in w[1:]:
+                x, y = _bz_innen(s, x, y)
+                v = s[x:y]
+                if v.startswith("-"):
+                    continue
+                if name == "printf" and erst and "%" in v:
+                    erst = False
+                    continue
+                erst = False
+                while y - x > 2 and s[x:y].endswith(("\\n", "\\r")):
+                    y -= 2
+                    while y > x and s[y - 1] == "\\":
+                        y -= 1
+                p_ = s.find(":", x, y)
+                if p_ >= 0 and tr == "|" and "chpasswd" in s[ende:ende + 40]:
+                    x = p_ + 1
+                if _bz_ok(s[x:y]) and s[x:y] not in ("yes", "no"):
+                    out.append((x, y))
+            if len(out) - vorher > 1:
+                out[vorher:] = [(out[vorher][0], out[-1][1])]
+        return
+    if tr == "<<<":
+        zeilen = _bz_liest(s, w)
+        if zeilen:
+            m = _BZ_LEER.match(s, ende + 3)
+            j = m.end() if m else ende + 3
+            x, y = _bz_innen(s, j, _bz_wort(s, j, min(len(s), j + _BZ_MAX)))
+            if zeilen == 99:
+                p_ = s.find(":", x, y)
+                x = p_ + 1 if p_ >= 0 else y
+            if _bz_ok(s[x:y]):
+                out.append((x, y))
+    elif tr in ("<<", "<<-"):
+        _bz_heredoc(s, a, w, ende, tr, name, out)
+
+
+# --- Spaete Regeln (3992/3419): laufen mit den Befehlszeilen NACH allen Mustern und ersetzen nur zusaetzlich. Vor den
+# Mustern stuende eine Marke am Wertanfang, und die Muster liessen den Rest stehen
+# Cookie-Wert in Anfuehrungszeichen (sid="x", auch maskiert) und hinter einer Shell-Zeilenfortsetzung; den Kopf davor hat
+# die Cookie-Regel meist schon ersetzt. Werte nach RFC 6265 ohne Leerraum, Komma, Semikolon, Anfuehrungszeichen, Backslash
+_COOKIE_Q = _re.compile(r"\bcookie[ \t]*:[ \t]*(?:\[GEHEIM:header\]|[A-Za-z0-9_.-]{1,64}=)\\{0,8}(?P<q>[\"'])"
+                        r"(?P<v>[^\"'\\\s,;]{1,400})(?=\\{0,8}(?P=q))", _I)
+# Fortsetzung: gesucht im urspruenglichen Text (die Cookie-Regel nimmt den Backslash mit, danach waere sie nicht erkennbar)
+_COOKIE_F = _re.compile(r"\bcookie[ \t]*:[ \t]*[^\n\"' \t][^\n\"']{0,300}?;[ \t]*\\\r?\n[ \t]*"
+                        r"(?P<nv>[A-Za-z0-9_.-]{1,64}=(?P<v>[^\"'\\\s;,]{1,400}))", _I)
+# Passwort-Wort direkt hinter Buchstaben (qm set --cipassword X), nicht --nopassword, --askpassword ...
+_LANGOPT = _re.compile(r"(?<![\w-])--(?!(?:no|ask|skip|show|prompt|reset|change|forgot|has|use|with|allow|require|generate|gen|"
+                       r"store|without|remove|delete|disable|enable))[a-z]{1,20}(?:password|passwd|passphrase)"
+                       r"(?:=|[ \t]+(?!-))(?P<v>" + _ARG_EQ + r")", _I)
+# "Passwort:" mit dem Wert in der naechsten Zeile bei CRLF
+_ZEILE_CRLF = _re.compile(r"\b(?:passwort|kennwort|password|passphrase|pw|pass)[ \t]*:[ \t]*\r\n[ \t]*(?P<v>[^\s]{4,200})"
+                          r"(?=[ \t]*\r?$)", _I | _re.M)
+
+
+_NACH_LOGIN = _re.compile(r"(?i:zugangsdaten|zugang|login)[ \t]*:?[ \t]+$")
+_GEKLEBT = _re.compile(r"[|;&<>()]|\\+[nrt]")
+
+
+def _spaete_spannen(s, roh):
+    """Stellen der spaeten Regeln ausser den Befehlszeilen."""
+    out = []
+    low = s.lower()
+    for rx, tor in ((_COOKIE_Q, "cookie"), (_LANGOPT, "pass"), (_ZEILE_CRLF, "\r\n")):
+        if tor in low:
+            for m in rx.finditer(s):
+                a, e = _bz_innen(s, *m.span("v"))
+                if not s.startswith("[GEHEIM:", a) and _bz_ok(s[a:e]):
+                    out.append((a, e))
+    if "cookie" in low and "\\" in roh:
+        fortsetzungen = {(m.group("nv"), len(m.group("v"))) for m in _COOKIE_F.finditer(roh) if _bz_ok(m.group("v"))}
+        for nv, laenge in sorted(fortsetzungen)[:50]:               # begrenzt: Laufzeit
+            p_ = s.find(nv)
+            while p_ >= 0:
+                out.append((p_ + len(nv) - laenge, p_ + len(nv)))
+                p_ = s.find(nv, p_ + len(nv))
+    if any(w in low for w in ("totp", "otp", "2fa", "mfa")):
+        for m in TOTP.finditer(s):
+            v = m.group("v")
+            g = _re.split(r"[ -]+|\\+t", v)
+            if m.group("m") and m.group("m").rstrip().endswith(('"', "'")) and (
+                    len(g) < 2 or not _BZ_Q.match(s, m.end("v"))):      # [GEHEIM:wert]"GRUPPEN" nur als ganzer Rest
+                continue
+            if any(c.isdigit() for c in v) or len("".join(g)) >= 16 or (len(g) > 1 and all(len(x) == 4 for x in g)):
+                x = m.start("m") if m.group("m") and not m.group("m").rstrip().endswith(('"', "'")) else m.start("v")
+                out.append((x, m.end("v")))              # "[GEHEIM:wert] REST" wird eine Marke
+    return out
+
+
+def _bz_spannen(s, roh):
+    """Alle geheimen Stellen aus Befehlszeilen und spaeten Regeln in s: [(anfang, ende)], sortiert und ohne Ueberschneidung."""
+    out = _spaete_spannen(s, roh)
+    w, anfaenge, ende, tr = [], [], -1, ""
+    rest = 2 * len(s) + 4 * _BZ_MAX              # hoechstens so viel wird innerhalb schon zerlegter Woerter neu zerlegt
+    eingabe = "|" in s or "<<" in s or "<(" in s
+    for m in _BZ_WERKZEUG.finditer(s):
+        a, name = m.start(1), m.group(1)
+        opt = name in _BZ_OPTIONEN
+        pos = name in ("rabbitmqctl", "hass", "mosquitto_passwd", "rclone", "mc", "mcli", "vault", "npm", "pnpm", "aws")
+        if not (opt or pos or eingabe):
+            continue
+        # dasselbe Kommando nicht zweimal zerlegen (Laufzeit linear)
+        i = _bisect(anfaenge, a) - 1
+        drin = a < ende and i >= 0 and a < w[i][1]               # steht in einem schon zerlegten Wort
+        if drin and (w[i][0] == a or s[a - 1] == "/" or (s[a - 1] == "`" and w[i][0] == a - 1)) and (len(w) < _BZ_WOERTER or i < _BZ_WOERTER // 2):
+            teil, t_ende, t_tr = w[i:], ende, tr
+        elif drin and _BZ_Q.match(s, w[i][0]):                   # Befehl in Anfuehrungszeichen: hoechstens bis Wortende
+            teil, t_ende, t_tr = _bz_kommando(s, a, w[i][1])
+        elif drin and s[a - 1] not in "`={/":
+            continue
+        elif drin and rest <= 0:
+            continue
+        else:
+            w, ende, tr = _bz_kommando(s, a)
+            if drin:
+                rest -= ende - a + 1
+            anfaenge = [x for x, _ in w]
+            teil, t_ende, t_tr = w, ende, tr
+        if not teil:
+            continue
+        if opt:
+            _bz_optionen(s, name, teil, out)
+        elif pos:
+            _bz_stellen(s, name, teil, out)
+        if eingabe:
+            _bz_eingabe(s, a, name, teil, t_ende, t_tr, out)
+    fertig = []
+    for a, e in sorted(out):
+        k = s.rfind("[GEHEIM:", max(0, a - 24), a)
+        if k >= 0 and s.find("]", k, a) < 0:                    # Stelle mitten in einer Marke (Trenner ":")
+            continue
+        k = s.rfind("[GEHEIM:", max(0, e - 24), e)
+        if k >= a and s.find("]", k, e) < 0:
+            z = s.find("]", e, e + 24)
+            e = z + 1 if z >= 0 else e
+        if not fertig or a >= fertig[-1][1]:
+            fertig.append((a, e))
+        elif e > fertig[-1][1]:
+            fertig[-1] = (fertig[-1][0], e)
+    return fertig
+
+
+_YAML_SCHLUESSEL = _re.compile(r"[A-Za-z0-9_.-]{1,80}:(?:[ \t\r]|$)")
+
+
+def _yaml_bloecke(s, ziffer=False):
+    """password: | bzw. > samt eingerueckten Folgezeilen. Zum Block gehoert, was tiefer als die Kopfzeile steht (auch
+    entgegen der Einzugsziffer) - ausser dem Geschwister-Schluessel eines Listeneintrags ("  name: x" unter "- key: |").
+    Leerzeilen gehoeren dazu, wenn danach wieder so tief wie der Inhalt eingerueckt ist. -> (Text, Anzahl)."""
+    out, fertig, n = [], 0, 0
+    for m in (YAML_KOPF_MARKE if ziffer else YAML_KOPF).finditer(s):
+        if m.start() < fertig:
+            continue
+        boden = len(m.group("ind"))
+        spalte = boden + len(m.group("li") or "")
+        pos, bis, tief, leer = m.end(), None, None, False
+        while pos < len(s):
+            e = s.find("\n", pos)
+            e = len(s) if e < 0 else e
+            z = s[pos:e]
+            if z.strip():
+                einzug = len(z) - len(z.lstrip(" \t"))
+                if einzug <= boden or (leer and einzug < tief):
+                    break
+                if m.group("li") and einzug == spalte and _YAML_SCHLUESSEL.match(z, einzug):
+                    break
+                tief = einzug if tief is None else tief
+                bis = pos + len(z.rstrip("\r"))
+            elif bis is not None:
+                leer = True
+            pos = e + 1
+        if bis is None:
+            continue
+        v = s[m.end():bis].strip()
+        if not (_nur_marken(v) or _ist_platzhalter(v) or v.casefold() in _KEIN_WERT):
+            out += [s[fertig:m.end()], " " * tief + _marke("wert")]
+            n += 1
+            fertig = bis
+    return "".join(out) + s[fertig:], n
+
+
 def schwaerzen(text, bekannte=()):
     """text -> (geschwaerzter Text, Anzahl Schwaerzungen). bekannte = Werte, die der Server kennt (nur Server). Mit
     Vollbreite-Zeichen (ｐａｓｓｗｏｒｄ=...) wird die ASCII-Form geprueft (findet alles, was die Originalform findet, ein
@@ -569,6 +1122,8 @@ def _schwaerzen(text, bekannte):
                 return m.group(0)
             g = "v" if "v" in m.re.groupindex else 2
             v = m.group(g)
+            if _markenrest(m, g):
+                return m.group(0)
             vv = v.strip("\"'")
             if _VERWEIS.match(vv):          # openssl -pass env:VAR / file:pfad / fd:3 / stdin: kein Wert
                 return m.group(0)
@@ -589,6 +1144,7 @@ def _schwaerzen(text, bekannte):
 
     text = _UNSICHTBAR.sub("", text)        # Zeichen ohne Breite (zerreissen sonst Tokens) - unsichtbar, also kein Verlust
     text = _DATEN.sub("[Daten]", text)
+    roh = text
     # 1. bekannte Werte (laengste zuerst, damit ein Teilwert keinen laengeren zerreisst)
     for v in sorted({x for b in bekannte if isinstance(b, str) and len(b) >= BEKANNT_MIN for x in _varianten(b)}, key=len,
                     reverse=True):
@@ -639,7 +1195,7 @@ def _schwaerzen(text, bekannte):
     def wert(pruef, platz=True, kein=True):
         def f(m):
             v = m.group(2)
-            if (_nur_marken(v) or (platz and _ist_platzhalter(v)) or (kein and v.casefold().rstrip(".!?") in _KEIN_WERT)
+            if (_markenrest(m, 2) or _nur_marken(v) or (platz and _ist_platzhalter(v)) or (kein and v.casefold().rstrip(".!?") in _KEIN_WERT)
                     or not pruef(v)):
                 return m.group(0)
             n[0] += 1
@@ -762,6 +1318,23 @@ def _schwaerzen(text, bekannte):
         return _marke("entropie")
     text_ = text
     text = _KANDIDAT.sub(rest, text)
+
+    # 8. Zusaetze (3419/3992): YAML-Bloecke, Zerleger und Tabelle, spaete Regeln. ALLES Neue laeuft hier, nach der
+    # unveraenderten Kette davor, und ersetzt nur zusaetzlich
+    if "|" in roh or ">" in roh:
+        text, k = _yaml_bloecke(text, bool(_YAML_ZIFFER.search(roh)))
+        n[0] += k
+    spannen = _bz_spannen(text, roh)
+    if spannen:
+        teile, pos = [], 0
+        for a_, e_ in spannen:
+            teile += [text[pos:a_], _marke("wert")]
+            pos = e_
+            # "login [GEHEIM:wert]|cat": ein zweiter Lauf hielte "|cat" fuer den Wert hinter "[GEHEIM:" - Abstand lassen
+            if _NACH_LOGIN.search(text, max(0, a_ - 24), a_) and _GEKLEBT.match(text, e_):
+                teile.append(" ")
+        n[0] += len(spannen)
+        text = "".join(teile) + text[pos:]
     return text, n[0]
 # --- GEHEIM-ENDE ---
 

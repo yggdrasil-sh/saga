@@ -2322,6 +2322,15 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   App-Abos mit Gerät; der Browser hat diese Knöpfe nie gezeigt.
 
 ### Sicherheit
+- **Gedächtnis-Archiv: Geheimnisfilter erkennt mehr Befehlsformen (3992, 3419; Filterversion 5).** Statt weiterer Muster je
+  Befehl zerlegt ein kleiner gemeinsamer Zerleger die Befehlszeile (auch mehrfach maskiert) und eine Tabelle sagt, welche
+  Option bzw. Position geheim ist: `curl -u name@domain:…`, weitere Werkzeug-Optionen und Positionsargumente, `sudo` mit
+  Optionen, Heredoc, Gruppen und Here-Strings. Dazu Cookie in Anführungszeichen, YAML-Blöcke mit Kommentar/Leerzeilen/als
+  Listeneintrag und TOTP-/2FA-Seeds. Die bisherigen Muster laufen unverändert zuerst, alles Neue schwärzt nur
+  zusätzlich. Außerdem: die Prüfung auf sensible Quellen ist bei langen `credentials`-Folgen nicht
+  mehr quadratisch. Nach dem Update `saga_archiv.py`/`saga_hooks.py` auf den Rechnern erneuern (erst Server, dann
+  Clients); für den Bestand `python run.py gedaechtnis archiv-nachfiltern` (zuerst mit `--trocken`). Das Nachfiltern holt den Altbestand nicht
+  vollständig nach: Wo früher nur ein Teil ersetzt wurde, ist der Rest oft nicht mehr erkennbar.
 - **API/MCP: Strengere Datei-Regeln für Schlüssel mit Seitenbeschränkung (4220).** Ein Schlüssel mit `roots` setzt eine
   Datei nur auf eine Seite, wenn er sie selbst lesen darf oder sie frisch hochgeladen und noch nirgends benutzt ist;
   sonst 400 wie bei einer unbekannten Datei. Nextcloud-Dateien setzt er nicht neu ein und gibt sie nicht weiter frei (403).
