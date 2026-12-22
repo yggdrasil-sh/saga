@@ -407,13 +407,17 @@ def share_host(url):
     if not isinstance(url, str) or not url:
         return None
     try:
-        from urllib.parse import urlsplit
+        from urllib.parse import unquote, urlsplit
         # nicht .hostname: das schreibt schon vor UTS46 klein und ergibt z. B. bei griechischem Sigma eine andere Domain
         h = urlsplit(url).netloc.rpartition("@")[2]
-        h = h.partition("[")[2].partition("]")[0] if "[" in h else h.partition(":")[0]
+        ip6 = "[" in h
+        h = h.partition("[")[2].partition("]")[0] if ip6 else h.partition(":")[0]
     except ValueError:
         return None
-    if not h.isascii():
+    kodiert = "%" in h and not ip6                   # der Browser dekodiert %2E, %C3%BC ... vor UTS46
+    if kodiert:
+        h = unquote(h)
+    if kodiert or not h.isascii():
         h = _ascii_host(h)
     h = h.strip(".").lower()
     if h.startswith("www.") and h.count(".") >= 2:

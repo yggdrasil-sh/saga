@@ -121,6 +121,8 @@ async function swReady(p) {
         ['https://user:pw@stra\u00dfe.example:8443/', 'xn--strae-oqa.example'], ['https://i\u2764.ws/', 'xn--i-7iq.ws'],
         ['https://\u0915\u094d\u200d\u0937.example/', 'xn--11b2ezcw70k.example'],
         ['https://a\u202eb.example/', ''], ['https://pay\u200dpal.example/', ''], ['https://pay\u200cpal.example/', ''],
+        ['https://b\u00fccher%2Eexample/', 'xn--bcher-kva.example'], ['https://b%C3%BCcher.example/', 'xn--bcher-kva.example'],
+        ['https://a%zz.example/', ''], ['https://a%ff.example/', ''], ['https://a%2fb.example/', ''],
         ['https://\uff1cimg\uff1e.example/', ''], ['https://a\uff05b.example/', ''], ['https://\ud83d\udc68\u200d\ud83d\udc69.example/', '']];
       const got = await p.evaluate((hv) => hv.map((x) => HKSaga.hostOf(x[0])), HV);
       const py = JSON.parse(rig('hosts', JSON.stringify(HV.map((x) => x[0]))));

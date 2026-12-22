@@ -171,12 +171,16 @@ def part_texts(cA):
            # Originalschreibung an UTS46 (grosses Sigma wird nie zum Schluss-Sigma), IPv6 und Zugangsdaten mit "@"/":"
            "https://\u039f\u03a32.example/": "xn--2-rmbm.example", "https://a@b:c@[2001:DB8::2]/": "2001:db8::2",
            "https://i\u2764.ws/": "xn--i-7iq.ws",
+           # Prozentkodierung im Host: der Browser dekodiert vor UTS46
+           "https://b\u00fccher%2Eexample/": "xn--bcher-kva.example", "https://b%C3%BCcher.example/": "xn--bcher-kva.example",
+           "https://sch%75le.example/": "schule.example",
            "https://\u0915\u094d\u200d\u0937.example/": "xn--11b2ezcw70k.example"}
     got = {u: ai_plan.share_host(u) for u in idn}
     ok("share_host: IDN als Punycode, Darstellungsformen wie im Browser zusammengefuehrt", got == idn, ascii(got))
     boese = ["https://a\u202eb.example/", "https://\u2066schule.example/", "https://schule\u200e.example/", "https://a\ue000.example/",
              "https://\u00ad/", "https://a\u00a8.example/", "https://a\ud800.example/",
              "https://\uff1cimg\uff1e.example/", "https://a\uff05b.example/",                     # Vollbreite < > %
+             "https://a%zz.example/", "https://a%ff.example/", "https://a%2fb.example/", "https://a%00b.example/", "https://a%2525b.example/",
              "https://pay\u200dpal.example/", "https://pay\u200cpal.example/"]                    # Verbinder zwischen Buchstaben
     got = [ai_plan.share_host(u) for u in boese]
     ok("share_host: Bidi-/Format-/verbotene Zeichen im Host -> None", got == [None] * len(boese), ascii(got))
