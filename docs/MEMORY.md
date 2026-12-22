@@ -355,9 +355,12 @@ des Tokens, sonst 400 bzw. 403; nie die Kollegin; die Liste ist der **neue Stand
 Art unberührt; `update_row` darf auch nur diese Parameter ohne Eigenschaften bekommen). Eine Zeile kann sich nicht selbst ersetzen
 (400). Die Antwort nennt `ersetzt` bzw. `beleg_fuer`. Den bisherigen Stand zeigt MCP `get_page` (4066, nur eigene
 Gedächtnis-Zeilen, Token mit Bereich `memory`, das die gebundene Datenbank lesen darf – mit `roots` auf einzelne Zeilen
-also nicht): `ersetzt`?, `beleg_fuer`? und `ersetzt_durch`?. **Vorsicht:** Genannt werden nur lebende Zeilen. Wer die Liste
-ergänzt und mit `update_row` zurückschreibt, löscht damit die Beziehungen zu archivierten oder gelöschten Zeilen, die
-`get_page` nicht nennt. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
+also nicht): `ersetzt`?, `beleg_fuer`? und `ersetzt_durch`?. Genannt werden nur lebende Zeilen. **Verborgene Beziehungen
+bleiben (4258):** `update_row` ersetzt je angegebener Art nur die Beziehungen, die `get_page` nennt. Kanten zu archivierten,
+im Papierkorb liegenden oder aus der Datenbank verschobenen Zeilen bleiben stehen, auch bei `[]` – sie wirken erst wieder,
+wenn die Zeile zurückkommt, und lassen sich erst dann entfernen. Kanten zu endgültig gelöschten Seiten fallen beim nächsten
+Schreiben weg. Ohne Seitenbeschränkung (`roots`) nennt die Antwort die Zahl der behaltenen:
+`"verborgen_behalten": {"ersetzt"?: n, "beleg_fuer"?: n}`. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
 Papierkorb, archiviert, gelöscht) stören nicht – recall zählt nur lebende Zeilen.
 
 **recall:**
@@ -533,7 +536,7 @@ Stufe 3 (2601/2603):
 | `wake` (2601) | read | – | – |
 | `recall_used` (2603) | own (schreibt Zähler, 2679) | final | `ids` (array integer, 1–10) |
 | `shadow_report` (2603) | read | – | `tage`? (1–30, Std. 14), `stichproben`? (0–20, Std. 8), `stunden`? (1–72, geht vor `tage`, 2715) |
-| `update_row` (3123, Schema der Datenbank-Werkzeuge, Bereich `write:db`) | own | undo | zusätzlich `ersetzt`?, `beleg_fuer`? (array integer ≤ 20; nur Gedächtnis-Zeilen, Token mit `memory`; neuer Stand, `[]` entfernt) |
+| `update_row` (3123, Schema der Datenbank-Werkzeuge, Bereich `write:db`) | own | undo | zusätzlich `ersetzt`?, `beleg_fuer`? (array integer ≤ 20; nur Gedächtnis-Zeilen, Token mit `memory`; neuer Stand, `[]` entfernt; verborgene Beziehungen bleiben, §4.6) |
 | `recall_eval` (2816) | read | – | `database_id`, `limit`? (1–10, Std. 5), `gewichte`? (Objekt), `ohne_dauer`? (boolean) – siehe 14 |
 | `doppel_kandidaten` (3916) | read | – | `doppel_min`? (0,70–0,99, Std. 0,80), `limit`? (1–200, Std. 40), `details`? (boolean) – siehe 17 |
 | `doppel_urteil` (3916) | own (nur Urteilsspeicher) | final | `urteile`? (array `{a, b, urteil}`, 1–50; `urteil` = `kein_doppel` \| `ergaenzung` \| `spaeter`), `fertig`? (boolean) – siehe 17 |

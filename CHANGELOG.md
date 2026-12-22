@@ -1377,8 +1377,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Admin-Statistik mit; die Spalte „Datum“ eines Schnappschusses nennt den Tag der Konto-Zeitzone wie der Titel, ebenso das
   Standard-Datum von `remember`.
 - **Gedächtnis: Doppel-Kandidaten ohne abgelöste Einträge (4066).** `get_page` zeigt jetzt `ersetzt`, `beleg_fuer` und
-  `ersetzt_durch` (nur für Schlüssel, die die Gedächtnis-Datenbank lesen dürfen). Genannt werden nur lebende Zeilen: wer die
-  Liste mit `update_row` zurückschreibt, löscht Beziehungen zu archivierten oder gelöschten Zeilen.
+  `ersetzt_durch` (nur für Schlüssel, die die Gedächtnis-Datenbank lesen dürfen). Genannt werden nur lebende Zeilen.
+- **Gedächtnis: Zurückschreiben verliert keine verborgenen Beziehungen mehr (4258).** Wer `ersetzt` bzw. `beleg_fuer` mit
+  `update_row` neu setzt (auch mit `[]`), entfernt nur noch Beziehungen, die `get_page` auch nennt. Solche zu archivierten
+  oder im Papierkorb liegenden Erinnerungen bleiben und wirken wieder, wenn die Erinnerung zurückkommt. Die Antwort nennt
+  ihre Zahl (nicht bei Schlüsseln mit Seitenbeschränkung).
 - **Graph und Einstellungen (2621).** Der Schatten-Puls übersteht eine geänderte Einstellung, „Wird aufgebaut …“ bleibt
   nach langen Läufen nicht stehen, und gekappte Verknüpfungen erscheinen als „gekürzt“.
 - **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv

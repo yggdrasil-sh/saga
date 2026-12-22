@@ -480,6 +480,43 @@ def main():
         for von, nach in (("bz1b", "sens"), ("bz1b", "trash"), ("bz1b", "arch"), ("sens", "bz1a"), ("trash", "bz1a"), ("arch", "bz1a")):
             weg(R[von], R[nach])
 
+        # --- 4258: get_page lesen und mit update_row zurueckschreiben - verborgene Beziehungen bleiben -----------------
+        def kanten_von(k, art):
+            return {r[0] for r in pg("SELECT nach FROM mem_bezug WHERE uid=? AND von=? AND art=?", (A, R[k], art))}
+
+        def aendern(t_, nid, **felder_):
+            r_ = mcp(t_, "tools/call", {"name": "update_row", "arguments": {"id": nid, **felder_}})[1]["result"]
+            return (r_["isError"], json.loads(r_["content"][0]["text"]) if not r_["isError"] else r_["content"][0]["text"])
+        sw = ["mcp", "memory", "read:pages", "read:db", "write:db"]
+        verborgen = {R["arch"], R["trash"]}
+        for wer, roots in (("ohne roots", None), ("roots auf die Datenbank", [mem_a])):
+            tw = token(A, sw, roots)
+            pg("DELETE FROM mem_bezug WHERE uid=? AND von=?", (A, R["bz1b"]))
+            for art, ziele in (("ersetzt", ("bz1a", "arch", "trash")), ("belegt", ("bz3a", "arch"))):
+                for ziel in ziele:
+                    pg("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,?,?,?)", (R["bz1b"], R[ziel], art, A, time.time()))
+            pg("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,'ersetzt',?,?)", (R["bz1b"], orphan, A, time.time()))
+            gelesen = seite(tw, R["bz1b"])
+            err, r_ = aendern(tw, R["bz1b"], ersetzt=gelesen.get("ersetzt"))
+            ok(f"4258: {wer}: gelesene Liste zurueckschreiben - archivierte und geloeschte Ziele bleiben, endgueltig geloeschte fallen weg",
+               not err and kanten_von("bz1b", "ersetzt") == {R["bz1a"]} | verborgen, (err, r_, kanten_von("bz1b", "ersetzt")))
+            ok(f"4258: {wer}: nicht angegebene Art unberuehrt", kanten_von("bz1b", "belegt") == {R["bz3a"], R["arch"]},
+               kanten_von("bz1b", "belegt"))
+            if roots:
+                ok(f"4258: {wer}: Antwort verraet nichts ueber Verborgenes", not err and set(r_) <= {"ok", "ersetzt", "props_rev"}, r_)
+            else:
+                ok(f"4258: {wer}: Antwort nennt die Zahl der behaltenen", not err and r_.get("verborgen_behalten") == {"ersetzt": 2}, r_)
+            err, r_ = aendern(tw, R["bz1b"], ersetzt=[], beleg_fuer=[])
+            ok(f"4258: {wer}: [] entfernt alle sichtbaren, verborgene bleiben",
+               not err and kanten_von("bz1b", "ersetzt") == verborgen and kanten_von("bz1b", "belegt") == {R["arch"]},
+               (err, r_, kanten_von("bz1b", "ersetzt"), kanten_von("bz1b", "belegt")))
+            if not roots:
+                ok("4258: [] nennt die behaltenen je Art", not err and r_.get("verborgen_behalten") == {"ersetzt": 2, "beleg_fuer": 1}, r_)
+        err, r_ = aendern(token(A, sw), R["bz3b"], ersetzt=[])
+        ok("4258: ohne Verborgenes kein Hinweisfeld", not err and "verborgen_behalten" not in r_, r_)
+        pg("DELETE FROM mem_bezug WHERE uid=? AND von=?", (A, R["bz1b"]))
+        kante(R["bz1b"], R["bz1a"])            # Ausgangsstand fuer die folgenden Faelle wiederherstellen
+
         # --- REST und MCP ---------------------------------------------------------------------------------------------
         ta = token(A, ["memory"])
         st, r = req("GET", "/api/v1/memory/doppel?limit=3", bearer=ta)

@@ -2213,26 +2213,39 @@ def _bezug_pruefen(c, uid, dbid, ids, key, eigene=None):
                    "unknown_row")
 
 
-def _bezug_schreiben(uid, nid, ersetzt, beleg, leeren=False, now=None):
-    """Kanten nid -> ids anlegen (vorhandene bleiben). leeren: die Kanten dieser Art von nid zuerst entfernen (update_row:
-    die Liste ist der neue Stand, [] entfernt); None = diese Art unberuehrt. Erinnerungen selbst bleiben unveraendert."""
+def _bezug_schreiben(uid, nid, ersetzt, beleg, stand_db=None, now=None):
+    """Kanten nid -> ids anlegen (vorhandene bleiben); None = diese Art unberuehrt. Erinnerungen selbst bleiben unveraendert.
+    stand_db (update_row, ID der Gedaechtnis-Datenbank): die Liste ist der neue Stand, [] entfernt - aber nur unter dem,
+    was get_page nennt (lebende Zeilen dieser Datenbank). 4258: Kanten zu archivierten, geloeschten oder verschobenen
+    Zeilen bleiben (wer die gelesene Liste zurueckschreibt, verliert sie sonst still); Kanten zu endgueltig geloeschten
+    Seiten fallen dabei weg. -> {art: Zahl der behaltenen verborgenen Kanten} (nur Arten mit welchen)."""
     now = now or time.time()
+    behalten = {}
     with _db() as c, c:
-        for art, ids in ((mb.EDGE_ERSETZT, ersetzt), (mb.EDGE_BELEGT, beleg)):
+        for art, key, ids in ((mb.EDGE_ERSETZT, "ersetzt", ersetzt), (mb.EDGE_BELEGT, "beleg_fuer", beleg)):
             if ids is None:
                 continue
-            if leeren:
-                c.execute("DELETE FROM mem_bezug WHERE uid=? AND von=? AND art=?", (uid, nid, art))
+            if stand_db is not None:
+                alt = [r[0] for r in c.execute("SELECT nach FROM mem_bezug WHERE uid=? AND von=? AND art=?", (uid, nid, art)).fetchall()]
+                if alt:
+                    live = _live_ids(c, uid, stand_db, alt)
+                    da = {r[0] for r in c.execute("SELECT id FROM note WHERE id = ANY(?)", (alt,)).fetchall()}
+                    for x in alt:
+                        if x in live or x not in da:
+                            c.execute("DELETE FROM mem_bezug WHERE uid=? AND von=? AND nach=? AND art=?", (uid, nid, x, art))
+                    if da - live:
+                        behalten[key] = len(da - live)
             for i in ids:
                 c.execute("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
                           (nid, i, art, uid, now))
+    return behalten
 
 
 def bezug_lesen(tok, rid):
     """4066: Beziehungen einer Erinnerung fuer get_page -> {"ersetzt"?, "ersetzt_durch"?, "beleg_fuer"?} (IDs lebender Zeilen).
     Nur eigene Gedaechtnis-Zeilen und Token mit Bereich "memory", das die gebundene Datenbank lesen darf (wie recall; mit
-    roots auf nur einzelne Zeilen also nie), sonst {}. Archivierte und geloeschte Zeilen fehlen: wer die Liste so
-    zurueckschreibt (update_row ersetzt sie als Ganzes), entfernt die Beziehungen zu ihnen."""
+    roots auf nur einzelne Zeilen also nie), sonst {}. Archivierte und geloeschte Zeilen fehlen; update_row laesst die
+    Beziehungen zu ihnen stehen (4258, _bezug_schreiben)."""
     if not tok.has("memory"):
         return {}
     with _db() as c:
@@ -2273,13 +2286,18 @@ def bezug_vorbereiten(tok, rid, a):
 
 
 def bezug_setzen(tok, rid, ersetzt, beleg):
-    """Nach dem Aendern der Zeile: die geprueften Beziehungen als neuen Stand speichern -> Antwortteil fuer update_row."""
-    _bezug_schreiben(tok.uid, rid, ersetzt, beleg, leeren=True)
+    """Nach dem Aendern der Zeile: die geprueften Beziehungen als neuen Stand speichern -> Antwortteil fuer update_row.
+    "verborgen_behalten" (4258) nur ohne Seitenbeschraenkung: verschobene Ziele koennen ausserhalb der roots liegen."""
+    with _db() as c:
+        dbid = binding(tok.uid, c)["db"]
+    behalten = _bezug_schreiben(tok.uid, rid, ersetzt, beleg, stand_db=dbid or 0)
     out = {}
     if ersetzt is not None:
         out["ersetzt"] = ersetzt
     if beleg is not None:
         out["beleg_fuer"] = beleg
+    if behalten and tok.roots is None:
+        out["verborgen_behalten"] = behalten
     return out
 
 

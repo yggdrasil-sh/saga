@@ -310,8 +310,8 @@ oder Datei auf einer sichtbaren Seite, mit `roots` nur innerhalb der Bäume); ei
 
 Bei einer Erinnerung der eigenen Gedächtnis-Datenbank nennt `get_page` zusätzlich `ersetzt`, `beleg_fuer` und
 `ersetzt_durch` (Listen von IDs, nur vorhandene Beziehungen; Token mit Bereich `memory`, das die Datenbank lesen darf,
-[MEMORY.md](MEMORY.md) §4.6). Archivierte und gelöschte Zeilen fehlen darin: Weil `update_row` die Liste als Ganzes
-ersetzt, löscht das Zurückschreiben der gelesenen Liste die Beziehungen zu ihnen.
+[MEMORY.md](MEMORY.md) §4.6). Archivierte und gelöschte Zeilen fehlen darin; `update_row` lässt die Beziehungen zu
+ihnen stehen, die gelesene Liste lässt sich also gefahrlos ergänzt oder gekürzt zurückschreiben.
 
 **Bilder einfügen** (2.6): `upload_image` (Bereich `write:files`; Eingabe `filename`, `mime`, `data` = Base64, auch als
 `data:image/…;base64,…`, optional `page_id`) legt ein Bild wie der Web-Upload ab und liefert `{file, url: "/files/<id>",
