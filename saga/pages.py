@@ -1073,13 +1073,13 @@ def body_checks(c, owner, nid, uid, old_body, old_fmt, body, caps, acc, trusted=
     ob = old_body if old_fmt == "blocks" else ""
     if trusted:
         body, sync_plan = synced.prepare(c, owner, nid, uid, ob, body, caps, acc)
-        _check_file_refs(owner, json.loads(body)["blocks"])
+        _check_file_refs(c, owner, json.loads(body)["blocks"])
         return body, sync_plan
     body = mentions.normalize(c, body)         # 2.5 (P6-5): Prinzipale dieser Instanz -> Handle
     body = mentions.strip_foreign(c, owner, nid, ob, body)
     # 2.5 (P6-6): Kopien synchronisierter Bloecke ohne Inhalt speichern, Durchschreiben ins Original vormerken
     body, sync_plan = synced.prepare(c, owner, nid, uid, ob, body, caps, acc)
-    _check_file_refs(owner, json.loads(body)["blocks"])
+    _check_file_refs(c, owner, json.loads(body)["blocks"])
     if '"buttons"' in body or '"sig"' in body:   # Schaltflaechen mit Vorlage: Signatur setzt nur der Server
         from saga.databases import sign_buttons
         body = sign_buttons(body, nid, owner, uid, ob or None)

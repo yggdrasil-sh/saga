@@ -681,7 +681,7 @@ def clean_body(c, uid, blocks, report, path):
             blocks = blocks[: max(1, len(blocks) * 3 // 4)] if len(blocks) > 1 else []
             raw = json.dumps({"blocks": blocks}, ensure_ascii=False)
     body, _ = clean_blocks(raw)
-    _check_file_refs(uid, json.loads(body)["blocks"])
+    _check_file_refs(c, uid, json.loads(body)["blocks"])
     return body
 
 

@@ -529,8 +529,10 @@ FILE_QUOTA = int(E.get("ATTACH_QUOTA_MB", "500")) * 1024 * 1024
 _FILE_URL = re.compile(r"/files/([0-9a-f]{24})")
 
 
-def _check_file_refs(uid, blocks):
-    """Bild-/Datei-Bloecke duerfen nur auf EIGENE hochgeladene Dateien zeigen."""
+def _check_file_refs(c, uid, blocks):
+    """Bild-/Datei-Bloecke duerfen nur auf EIGENE hochgeladene Dateien zeigen. c: die Verbindung des Aufrufers - nie eine
+    zweite holen, waehrend er eine haelt (4326: bei vollem Pool warteten alle aufeinander). Eigene, noch offene Zeilen in
+    'file' zaehlen mit: sie werden mit demselben Speichern festgeschrieben oder gar nicht."""
     ids = set()
     for b in _iter_blocks(blocks):                        # auch in Spalten und Toggles
         if b.get("type") in ("image", "attaches"):
@@ -546,8 +548,7 @@ def _check_file_refs(uid, blocks):
                 if m:
                     ids.add(m.group(1))
     if ids:
-        with _db() as c:
-            own = {r[0] for r in c.execute(f"SELECT id FROM file WHERE uid=? AND id IN ({','.join('?' * len(ids))})", (uid, *ids))}
+        own = {r[0] for r in c.execute(f"SELECT id FROM file WHERE uid=? AND id IN ({','.join('?' * len(ids))})", (uid, *ids))}
         if ids - own:
             raise ValueError(t("unbekannte Datei"))
 

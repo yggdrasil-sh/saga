@@ -309,7 +309,7 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
         merged = out["blocks"]
     try:
         datei_pruefen(c, owner_a, [json.dumps(merged, ensure_ascii=False)], [row[1]])     # 4220: Datei-Regel
-        _check_file_refs(owner_a, merged)
+        _check_file_refs(c, owner_a, merged)
     except ValueError as ex:
         raise ValueError(t("Bilder und Dateien im synchronisierten Block müssen dem Eigentümer des Originals gehören.")) from ex
     orig["data"]["blocks"] = merged

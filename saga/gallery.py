@@ -372,7 +372,7 @@ def _body_json(c, owner, nid, blocks, ids, examples=True, wx=None):
             d["cfg"] = dict(cfg, **wx)
     raw = json.dumps({"blocks": bl}, ensure_ascii=False)
     body, _ = clean_blocks(raw)
-    _check_file_refs(owner, json.loads(body)["blocks"])
+    _check_file_refs(c, owner, json.loads(body)["blocks"])
     # Schaltflaechen mit Vorlage: Vorlage und Ziel sind eben in diesem Vorgang angelegt worden (Bundle erlaubt nur refs) -
     # darum signiert der Server sie fuer den Eigentuemer, auch wenn eine Person mit "Bearbeiten" unter seiner Seite anlegt
     if '"buttons"' in body:
