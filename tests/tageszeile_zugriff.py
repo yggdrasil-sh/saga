@@ -405,7 +405,15 @@ def server():
         ok("Erneuter Entzug danach: wieder genau einmal", len(mine) == 1, mine)
         share(s.shared)
         time.sleep(1.5)
-        for was, weg, her in (("Aus der KI-Gruppe", lambda: adm.groups(A, []), lambda: adm.groups(A, [AI_GROUP])),
+        # eine Gruppe, die NUR die KI gibt (an AI_GROUP selbst haengt seit "beides" noch eine Freigabe - das verdeckte es)
+        nur = "tz-nurki"
+        adm.ki_gruppen([AI_GROUP, nur])
+        adm.groups(A, [nur])
+        time.sleep(1.5)
+        ok("Die KI-Gruppe ist Ziel KEINER Seitenfreigabe",
+           not q("SELECT 1 FROM note_share WHERE target_type='group' AND target=?", (nur,)))
+        for was, weg, her in (("Aus der reinen KI-Gruppe", lambda: adm.groups(A, []), lambda: adm.groups(A, [nur])),
+                              ("Reine KI-Gruppe geloescht", lambda: adm.drop_group(nur), lambda: adm.groups(A, [AI_GROUP])),
                               ("Admin nimmt der Gruppe die KI", lambda: adm.ki_gruppen(["tz-niemand"]),
                                lambda: adm.ki_gruppen([AI_GROUP]))):
             assert s.sichtbar(), line()
@@ -415,6 +423,7 @@ def server():
             ok(f"{was}: Neuladen liefert enabled false", d == {"enabled": False}, d)
             her()
             time.sleep(1.5)
+        adm.ki_gruppen([AI_GROUP])
 
         # --- Quelle nur ueber das Widget gelesen (sources=1, nie die Tageszeile) --------------------------------------
         auth.create_user(EMIL, PW, "Emil")

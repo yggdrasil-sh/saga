@@ -95,7 +95,7 @@ COLLAB_HOOK = None       # fn(kind, payload) - 2.5 (P3 Stufe 2, saga.collab): Gr
 # 4252 (saga.ai_today): fn(kind, payload) - in der Event-Schleife bei jedem Signal, nach dem sich Rechte geaendert haben
 # koennen; darf nur vormerken. "access.changed" (serverweit, z. B. Teilen abgeschaltet) geht nur an den Haken.
 ACCESS_HOOK = None
-ACCESS_KINDS = ("notes.tree", "shared.changed", "groups.changed", "account.deleted", "access.changed")
+ACCESS_KINDS = ("notes.tree", "shared.changed", "groups.changed", "account.deleted", "access.changed", "access.groups")
 # 2.4 (saga.chat_status): Online-Status. Online = mindestens eine Live-Verbindung; offline erst OFF_GRACE Sekunden nach der
 # letzten (Neuaufbau nach MAX_AGE, kurze Funkloecher flackern nicht). ONLINE(payload) im Thread -> [(uid, ereignis, daten)]
 ONLINE = None
@@ -262,7 +262,7 @@ async def _dispatch():
                 COLLAB_HOOK(kind, payload)                    # 2.5 (P3 Stufe 2): Live-Abos (saga.collab) Rechte neu pruefen
             if ACCESS_HOOK is not None and kind in ACCESS_KINDS:
                 ACCESS_HOOK(kind, payload)
-            if kind == "access.changed":
+            if kind in ("access.changed", "access.groups"):      # nur fuer den Haken
                 continue
             if kind == "account.deleted":
                 _drop_user(payload.get("uid"))

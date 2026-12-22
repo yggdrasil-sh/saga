@@ -562,7 +562,7 @@ def _start():
 
 def _access_signal(kind, p):
     """saga.live.ACCESS_HOOK (Event-Schleife, nach dem Commit): nur vormerken."""
-    if kind == "groups.changed":
+    if kind in ("groups.changed", "access.groups"):
         _later(uids=p.get("uids") or ())
     elif kind == "account.deleted":
         with _DUE_LOCK:

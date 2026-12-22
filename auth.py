@@ -679,6 +679,8 @@ def groups_changed(c, usernames, groups):
         return
     if not c.execute(f"SELECT 1 FROM note_share WHERE target_type='group' AND target IN ({','.join('?' * len(groups))}) LIMIT 1",
                      tuple(groups)).fetchone():
+        from saga import bus                   # Gruppe z. B. nur fuer die KI: nur an den Zugriffs-Haken (4307) - kein
+        bus.emit_after(c, "access.groups", {"uids": usernames})     # groups.changed, das laedt den ganzen Baum neu
         return
     from saga import bus
     bus.emit_after(c, "groups.changed", {"uids": usernames, "groups": groups})
