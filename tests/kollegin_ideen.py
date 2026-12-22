@@ -401,6 +401,7 @@ def server():
             for t_ in ("job", "user_kv", "task", "app_token", "cal_account", "task_source", "note"):
                 c.execute(f"DELETE FROM {t_} WHERE uid LIKE 'kd-%'")
             c.execute("DELETE FROM users WHERE username LIKE 'kd-%'")
+            c.execute("DELETE FROM groups WHERE name LIKE 'kd-%'")
 
     def get(u=A, tz="Europe/Berlin", **kw):
         return req("GET", "/api/ai/today" + (f"?tz={tz}" if tz else ""), u, **kw)
@@ -621,19 +622,21 @@ def server():
         # 2564: nach dem Entzug kein Lebenszeichen mehr aus der fremden Datenbank (Live-Ereignis und stiller Widget-Push)
         from saga import widget_push
 
-        def widget_marks():
+        def widget_marks(db_id=None):
             calls, orig = [], widget_push.mark
             widget_push.mark = lambda c, uid, ids=(), today=False, every=False: calls.append((uid, today))
             try:
                 with connect() as c, c:
-                    widget_push._on_note_saved(c, note_id=bdb, owner=BEN, row=bdb)
+                    widget_push._on_note_saved(c, note_id=db_id or bdb, owner=BEN, row=bdb)
             finally:
                 widget_push.mark = orig
             return [u for u, today in calls if today]
 
-        def ben_row(title):
+        def ben_row(title, db_id=None):
             mark = len(sa.ev)
-            req("POST", "/api/notes", BEN, {"parent_id": bdb, "title": title, "props": {"d": "2026-07-07", "wer": [local_ref(BEN)]}})
+            st_, row_, _ = req("POST", "/api/notes", BEN, {"parent_id": db_id or bdb, "title": title,
+                                                          "props": {"d": "2026-07-07", "wer": [local_ref(BEN)]}})
+            assert st_ == 200 and (row_ or {}).get("id"), ("Zeile nicht angelegt", title, st_, row_)
             time.sleep(1.5)
             return [e for e in sa.ev[mark:] if e[0] == "ai.today.changed"]
 
@@ -649,6 +652,55 @@ def server():
            q("SELECT count(*) FROM task_source WHERE uid=? AND db_id=?", (A, bdb))[0][0] == 1)
         st, d, _ = get()
         ok("Freigabe entzogen: Zeile weg", d["counts"]["due"] == 1 and "Für Anna" not in json.dumps(d, ensure_ascii=False), d.get("counts"))
+
+        # 2564: wer ueber eine Gruppe oder ueber eine Seite darueber sehen darf, bekommt das Ereignis weiter
+        def quelle(title, parent=None):
+            nid = req("POST", "/api/notes", BEN, {"kind": "database", "title": title, "parent_id": parent})[1]["id"]
+            req("PATCH", f"/api/notes/{nid}", BEN, {"schema": {"props": [{"id": "ok", "name": "Erledigt", "type": "checkbox"},
+                                                                       {"id": "d", "name": "Datum", "type": "date"}],
+                                                             "views": [{"id": "a", "name": "A", "type": "table"}],
+                                                             "tasks": {"done": "ok", "due": "d"}}})
+            return nid
+
+        q("INSERT INTO groups (name, description, created) VALUES ('kd-team', '', 0)")
+        for u in (A, BEN):
+            q("INSERT INTO user_group (user_id, group_id) SELECT u.id, g.id FROM users u, groups g WHERE u.username=? AND g.name='kd-team'", (u,))
+        gdb = quelle("Ben Gruppe")
+        oben = req("POST", "/api/notes", BEN, {"title": "Ben Ordner"})[1]["id"]
+        edb = quelle("Ben geerbt", oben)
+        for nid, share_on, body in ((gdb, gdb, {"type": "group", "target": "kd-team"}), (edb, oben, {"type": "user", "target": local_ref(A)})):
+            was = "Gruppe" if nid == gdb else "geerbte Freigabe"
+            s1, r1, _ = req("PUT", f"/api/notes/{share_on}/shares", BEN, dict(body, role="view"))
+            s2, r2, _ = req("PUT", f"/api/notes/{nid}/tasksource", A, {})
+            ok(f"Quelle ueber {was} abonniert", s1 == 200 and s2 == 200, (s1, r1, s2, r2))
+            time.sleep(1.0)
+            ok(f"Zugriff ueber {was}: ai.today.changed kommt an", ben_row("ueber " + was, nid))
+            ok(f"Zugriff ueber {was}: Widget-Push fuer Anna", widget_marks(nid) == [A], widget_marks(nid))
+
+        # 2564: je Ereignis wird der Zugriff der Abonnenten einmal geprueft, Live-Ereignis und Widget-Push teilen das
+        from saga import ai_today, tasksrc
+        gesehen, echt, orig = [], tasksrc.Access, widget_push.mark
+
+        class Zaehler(echt):
+            def __init__(self, c, uid):
+                gesehen.append(uid)
+                super().__init__(c, uid)
+
+        tasksrc.Access, widget_push.mark = Zaehler, lambda *a, **k: None
+        try:
+            with connect() as c, c:
+                widget_push._on_note_saved(c, note_id=gdb, owner=BEN, row=1, updated=5.0)
+                ai_today._on_note_saved(c, note_id=gdb, row=1, updated=5.0)
+                einmal = list(gesehen)
+                ai_today._on_note_saved(c, note_id=gdb, row=1, updated=6.0)
+        finally:
+            tasksrc.Access, widget_push.mark = echt, orig
+        ok("Ein Ereignis: Zugriff je Abonnent nur einmal geprueft, naechstes Ereignis neu", einmal == [A] and gesehen == [A, A],
+           (einmal, gesehen))
+        for nid, share_on, body in ((gdb, gdb, {"type": "group", "target": "kd-team"}), (edb, oben, {"type": "user", "target": local_ref(A)})):
+            req("DELETE", f"/api/notes/{nid}/tasksource", A, {})
+            req("DELETE", f"/api/notes/{share_on}/shares", BEN, body)
+
         s, _x, _ = req("PUT", "/api/notes/-5/tasksource", A, {})
         ok(f"Fremder Server (negative ID) wird nie Quelle ({s})", s in (400, 404))
 

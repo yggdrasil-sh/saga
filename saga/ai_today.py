@@ -423,11 +423,11 @@ def _on_task(c, uid=None, **_):
     _after(c, uid)
 
 
-def _on_note_saved(c, note_id=None, row=None, **_):
+def _on_note_saved(c, note_id=None, row=None, updated=None, **_):
     if row is None or note_id is None:
         return
     from saga import tasksrc
-    for u in tasksrc.subscribers(c, note_id):
+    for u in tasksrc.subscribers(c, note_id, (row, updated) if updated is not None else None):
         _after(c, u)
 
 

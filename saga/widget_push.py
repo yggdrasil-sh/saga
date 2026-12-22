@@ -227,13 +227,13 @@ def _schedule(c, uid, e):
         c.after_commit(push.wake)
 
 
-def _on_note_saved(c, note_id=None, owner=None, row=None, **_):
+def _on_note_saved(c, note_id=None, owner=None, row=None, updated=None, **_):
     if not _local(owner) or note_id is None:
         return
     mark(c, owner, [note_id] + ([row] if row is not None else []))
     if row is not None:                   # Zeile einer Aufgabenquelle: Heute-Widget aller, die sie abonniert haben
         from saga import tasksrc
-        for u in tasksrc.subscribers(c, note_id):
+        for u in tasksrc.subscribers(c, note_id, (row, updated) if updated is not None else None):
             mark(c, u, today=True)
 
 

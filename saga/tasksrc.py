@@ -208,11 +208,19 @@ def subs(c, uid):
     return c.execute("SELECT db_id, scope FROM task_source WHERE uid=? ORDER BY added, db_id LIMIT ?", (uid, SRC_MAX)).fetchall()
 
 
-def subscribers(c, db_id):
+def subscribers(c, db_id, event=None):
     """Konten mit Abo auf die Quelle, die sie noch sehen duerfen (2564): nach einem Entzug bleibt das Abo bis zum naechsten
-    Laden der Aufgabenliste - bis dahin weder Live-Ereignis noch Widget-Push aus der fremden Datenbank."""
-    return [u for (u,) in c.execute("SELECT uid FROM task_source WHERE db_id=?", (db_id,)).fetchall()
-            if _db_row(c, Access(c, u), db_id) is not None]
+    Laden der Aufgabenliste - bis dahin weder Live-Ereignis noch Widget-Push aus der fremden Datenbank.
+    event: Kennung des Ereignisses (Zeile, Zeitstempel) - Live und Widget-Push teilen sich dann eine Pruefung (c.tx)."""
+    memo = c.tx.get("tasksrc.subs")
+    if event is not None and memo and memo[0] == (db_id, event):
+        return memo[1]
+    uids = [u for (u,) in c.execute("SELECT uid FROM task_source WHERE db_id=?", (db_id,)).fetchall()]
+    r = c.execute("SELECT 1 FROM note WHERE id=? AND kind='database' AND deleted_at IS NULL", (db_id,)).fetchone() if uids else None
+    out = [u for u in uids if Access(c, u).role(db_id)] if r else []
+    if event is not None:
+        c.tx["tasksrc.subs"] = ((db_id, event), out)
+    return out
 
 
 def _rows(c, owner, db_id, m, scope, me, until=None):
