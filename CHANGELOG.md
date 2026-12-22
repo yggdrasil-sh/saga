@@ -1371,6 +1371,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **LDAP: Anmeldung mit falschem Passwort zeigt die richtige Meldung (4301).** Statt „Verzeichnisdienst (LDAP) gerade
   nicht erreichbar“ heißt es „Benutzername oder Passwort falsch“. Ist das Verzeichnis oder das Dienstkonto gestört,
   bleibt die bisherige Meldung.
+- **Mitteilungen im Browser ließen sich nicht einschalten.** Saga füllte den Schlüssel des Servers falsch auf, der Browser
+  brach mit „InvalidCharacterError“ ab und es entstand kein Abo. Betroffen war jedes neue Einschalten, auch nach einem
+  Wechsel des Schlüssels. Test: `node tests/push_schluessel.js`.
 - **Gedächtnis-Archiv: Geheimnisfilter nachgeschärft (3986, Bestandsprüfung mit Codex).** Ausgaben von `archiv_lesen`/
   `archiv_sitzungen` (und im Chat-Import `read_conversation`) werden nie erneut abgelegt – sonst kam Inhalt einer sensiblen
   Sitzung über eine normale Sitzung zurück. Der Prompt-Hook (Version 4) schickt Eingaben nur noch geschwärzt, und der Server

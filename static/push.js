@@ -29,8 +29,9 @@
     var os = /Android/.test(u) ? 'Android' : /iPhone|iPad|iPod/.test(u) ? 'iOS' : /Mac OS X/.test(u) ? 'macOS' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : '';
     return os ? T('{browser} auf {os}', { browser: b, os: os }) : b;
   }
+  // base64url ohne Auffuellung -> Bytes. atob nimmt kein '=' zu viel: ein VAPID-Schluessel hat immer 87 Zeichen und braucht genau eines
   function keyBytes(s) {
-    var p = (s + '===='.slice((s.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/'), raw = atob(p), a = new Uint8Array(raw.length);
+    var p = (s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'), raw = atob(p), a = new Uint8Array(raw.length);
     for (var i = 0; i < raw.length; i++) a[i] = raw.charCodeAt(i);
     return a;
   }
