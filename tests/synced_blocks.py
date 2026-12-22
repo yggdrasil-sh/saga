@@ -498,7 +498,7 @@ def roots_schreiben():
                and orig() == o0 and reg() == r0 and synced_of(stored(nk))["data"] == {"sid": sid} and wort not in json.dumps(d), (s, d))
 
         # Original in den roots und Schluessel ohne roots: wie bisher
-        bl = [{"id": "k3", "type": "synced", "data": {"sid": sid_in, "src": {"rev": 10 ** 9}, "blocks": [P("q1", "Innen geaendert")]}}]
+        bl = [{"id": "k3", "type": "synced", "data": {"sid": sid_in, "src": {"rev": get(ni, A)["rev"]}, "blocks": [P("q1", "Innen geaendert")]}}]
         s, d = patch(nki, bl)
         ok(f"4219 Original in den roots: Durchschreiben ok ({s})", s == 200 and "Innen geaendert" in orig(ni) and "synced" not in d, (s, d))
         # Ausschneiden und Einfuegen innerhalb der roots: die neue Seite wird Heimat
@@ -523,7 +523,7 @@ def roots_schreiben():
         no2 = page(A, "4219 aussen 2", [{"id": "o2", "type": "synced", "data": {"blocks": [P("p2", "alt")]}}])
         sid2 = synced_of(stored(no2))["data"]["sid"]
         nk3 = kind("4219 Kopie 2", [{"id": "k4", "type": "synced", "data": {"sid": sid2}}])
-        s, d = patch(nk3, [{"id": "k4", "type": "synced", "data": {"sid": sid2, "src": {"rev": 10 ** 9}, "blocks": [P("p2", "neu ohne roots")]}}], ta)
+        s, d = patch(nk3, [{"id": "k4", "type": "synced", "data": {"sid": sid2, "src": {"rev": get(no2, A)["rev"]}, "blocks": [P("p2", "neu ohne roots")]}}], ta)
         ok(f"4219 Schluessel ohne roots: Durchschreiben wie bisher ({s})", s == 200 and "neu ohne roots" in orig(no2), (s, d))
     finally:
         auth.save_setting("api", keep_api or {})
