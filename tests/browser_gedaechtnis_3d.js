@@ -349,8 +349,41 @@ const wahlName = (p) => p.evaluate(() => {
   const H = window.HKMem3D, n = H.node(H.state().sel), e = [...document.querySelectorAll('#m3-labels .m3-lb')].find((x) => x.className === 'm3-lb' && x.offsetWidth && x.textContent === n.t);
   if (!e) return null;
   const r = e.getBoundingClientRect();
-  return { t: n.t, d: Math.round(Math.hypot(Math.max(r.left - n.x, 0, n.x - r.right), Math.max(r.top - n.y, 0, n.y - r.bottom))), breit: Math.round(r.width), voll: e.scrollWidth, punkte: getComputedStyle(e).textOverflow };
+  return { t: n.t, d: Math.round(Math.hypot(Math.max(r.left - n.x, 0, n.x - r.right), Math.max(r.top - n.y, 0, n.y - r.bottom))), breit: Math.round(r.width), mitte: Math.round((r.left + r.right) / 2 - n.x), voll: e.scrollWidth, punkte: getComputedStyle(e).textOverflow };
 });
+// Waehlt Sterne nacheinander und liest in jedem Bild maxWidth des Namens: gesetzt nur, wenn der Name wirklich schmaler werden muss.
+// ruhig: nur der Stand nach zwei Bildern (fuer "weniger Bewegung", dort springt die Kamera sofort ans Ziel); sonst das ganze Gleiten
+const ohneKuerzen = (p, anzahl, ruhig) => p.evaluate(async ([anzahl, ruhig]) => {
+  const H = window.HKMem3D, bild = () => new Promise((r) => requestAnimationFrame(r)), out = { sterne: 0, bilder: 0, gesetzt: 0, unnoetig: [] };
+  const N = H.ids().map(H.node).filter((n) => n.show), schritt = Math.max(1, Math.floor(N.length / anzahl));
+  for (let i = 0; i < N.length && out.sterne < anzahl; i += schritt) {
+    H.select(N[i].id); out.sterne++;
+    const e = [...document.querySelectorAll('#m3-labels .m3-lb')].find((x) => x.className === 'm3-lb' && x.textContent === N[i].t), t0 = performance.now();
+    if (ruhig) { await bild(); await bild(); }
+    do {
+      await bild(); out.bilder++;
+      const m = e.style.maxWidth; if (!m) continue;
+      out.gesetzt++;
+      e.style.maxWidth = ''; const voll = e.offsetWidth; e.style.maxWidth = m;
+      if (parseFloat(m) > voll - 0.5) out.unnoetig.push([N[i].t, m, voll]);
+    } while (!ruhig && H.state().running && performance.now() - t0 < 2500);
+  }
+  return out;
+}, [anzahl, ruhig]);
+async function resteGanz(br) {
+  const r = await mitProjekten(br, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const a = await ohneKuerzen(r, 150, true); INFO('1440x900, Ruhelage: ' + JSON.stringify(a).slice(0, 200));
+  ok('Fenster 1440x900: wo Platz ist, wird kein Name gekuerzt (150 Sterne, 4275)', a.sterne === 150 && a.gesetzt === 0, a);
+  await r.context().close();
+  const p = await mitProjekten(br, { viewport: { width: 1440, height: 900 } });
+  for (const [w, hh] of [[1440, 900], [1280, 720], [400, 300]]) {
+    await p.setViewportSize({ width: w, height: hh }); await sleep(300);
+    const b = await ohneKuerzen(p, 6, false); INFO(`${w}x${hh}, Gleiten: ` + JSON.stringify(b).slice(0, 200));
+    ok(`Fenster ${w}x${hh}: in keinem Bild des Gleitens unnoetig gekuerzt (4275)`, b.sterne === 6 && b.bilder > 30 && !b.unnoetig.length, b);
+  }
+  ok('Namen ganz: keine Seitenfehler', !r.errs.length && !p.errs.length, [r.errs, p.errs]);
+  await p.context().close();
+}
 async function resteName(br) {
   const p = await mitProjekten(br, { viewport: { width: 1031, height: 600 } }, P16);
   if (p.attrappe) INFO('kein WebGL in diesem Browser: Attrappe, Sterne unsichtbar');
@@ -375,9 +408,12 @@ async function resteName(br) {
       ok(name + ': beim Drehen im Bild, ohne Ueberdeckung, kein fremder Name am Ring (4275)', !S.length, S);
     }
   }
-  await p.setViewportSize({ width: 1280, height: 720 }); await nachBreite(p, true); await ruhe(p);
+  await p.setViewportSize({ width: 1031, height: 600 }); await nachBreite(p, true); await ruhe(p);
+  const y = await wahlName(p), wer = (await st(p)).sel;      // nur das Fenster wird breiter, keine neue Auswahl: dieselbe Beschriftung
+  await p.setViewportSize({ width: 1440, height: 800 }); await ruhe(p);
   const z = await wahlName(p);
-  ok('16 Projekte: nach dem Verbreitern hat der Name wieder die alte Breite (hoechstens 220 px, 4275)', z && z.breit >= Math.min(z.voll, 220) - 1, z);
+  ok('16 Projekte: Fenster verbreitern ohne neue Auswahl bringt die volle Breite zurueck (hoechstens 220 px), mittig ueber dem Stern (4275)', y && y.breit < 200 && z && (await st(p)).sel === wer
+    && z.breit >= Math.min(z.voll, 220) - 1 && Math.abs(z.mitte) <= 2, [y, z]);
   await p.click('#m3-col [data-c=art]');
   ok('16 Projekte: keine Seitenfehler', !p.errs.length, p.errs);
   await p.context().close();
@@ -493,6 +529,7 @@ async function resteRollen(br) {
 }
 async function reste4275(br) {
   await resteName(br);
+  await resteGanz(br);
   await resteTasten(br);
   await resteKlein(br);
   await resteLang(br);

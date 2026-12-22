@@ -334,7 +334,8 @@
         }
       }
       f.e.style.display = b ? '' : 'none';
-      if (wahl) f.e.style.maxWidth = b && b[2] - b[0] < w ? (b[2] - b[0]).toFixed(1) + 'px' : '';
+      // halbes Pixel Spielraum: (x + w) - x ist durch Rundung oft minimal kleiner als w, dann passt der Name aber ganz
+      if (wahl) f.e.style.maxWidth = b && b[2] - b[0] < w - 0.5 ? (b[2] - b[0]).toFixed(1) + 'px' : '';
       if (b) { f.e.style.left = b[0].toFixed(1) + 'px'; f.e.style.top = b[1].toFixed(1) + 'px'; boxes.push(b); }
       // am Auswahlring kein fremder Name: sieht sonst aus wie der des gewaehlten Sterns
       if (f.k === 'core' && sp) boxes.push([sp.x - ring, sp.y - ring, sp.x + ring, sp.y + ring]);

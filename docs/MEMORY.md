@@ -1230,7 +1230,7 @@ warm ~40 ms (aus dem Zwischenspeicher), Antwort ~190 KB vor gzip.
 - Die Zeichenschleife läuft nur, solange sich etwas bewegt (Drehen, Gleiten, Puls) und nie im verborgenen Tab.
 - Beschriftungen: nur ganz sichtbar und ohne Überdeckung, Vorrang gewählter Stern, Ich-Kern, Projekte bzw. Wolken, Ringe,
   meistgenutzte Sterne. Passt der Name des gewählten Sterns nicht in seine Nähe, wird er dort auf die freie Lücke gekürzt („…“),
-  statt weit weg zu stehen. Maße der Namen und Bedienfelder werden nur bei Änderungen gelesen, nicht je Bild.
+  statt weit weg zu stehen; ist die Lücke schmaler als 72 px, steht er ganz an der nächsten freien Stelle. Maße der Namen und Bedienfelder werden nur bei Änderungen gelesen, nicht je Bild.
 - Platz: maßgeblich ist die Breite der Ansicht (`@container m3`), nicht des Fensters. Schmal (≤ 760 px, auch am Rechner mit
   Seitenleiste und Chat): Details als Blatt unten (höchstens 42 %, „Seite öffnen“ bleibt stehen), Werkzeuge brechen mit der
   Maus um und rollen am Touchgerät seitlich, Legende nur ohne offenes Blatt. Niedrig (≤ 620 px): Werkzeuge einzeilig; ≤ 540 px:
