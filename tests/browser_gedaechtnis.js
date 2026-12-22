@@ -407,6 +407,24 @@ async function until(fn, ms) { const t0 = Date.now(); for (;;) { const v = await
   ok('Löschen: „✓ Spuren gelöscht“', !!await until(async () => /✓ Spuren gelöscht/.test(await msgOf()), 6000), await msgOf());
   const sh2 = (await api(p, 'GET', '/api/account/memory')).d.shadow, z3 = await z();
   ok('Server: 0 Spuren, Verknüpfungen bleiben, Modus bleibt an; Knopf weg', sh2.traces === 0 && sh2.links === links1 && sh2.on && / · 0 Spuren/.test(z3.sst) && z3.fgHid, [sh2, z3]);
+  // 2621: laeuft der Aufbau laenger als POLL_MAX, fragt die Seite (seltener) weiter. Zeit gestaucht: Wartezeiten ab 3 s -> 10 ms
+  const cl3 = await ctxFor({});
+  await cl3.addInitScript(() => { const st = window.setTimeout; window.setTimeout = function (f, ms) { return st.apply(window, [f, ms >= 3000 ? 10 : ms].concat([].slice.call(arguments, 2))); }; });
+  const p3 = await login(cl3);
+  let laeuft = true, abfragen = 0;
+  await p3.route('**/api/account/memory', async (rt) => {
+    if (rt.request().method() !== 'GET') return rt.continue();
+    const r = await rt.fetch(), d = await r.json(); abfragen++; d.shadow = Object.assign({}, d.shadow, { on: true, running: laeuft });
+    await rt.fulfill({ response: r, json: d });
+  });
+  await openSet(p3, 'memory');
+  await until(() => abfragen > 110, 60000);
+  laeuft = false;
+  const weg = await until(() => p3.evaluate(() => { const e = document.querySelector('.hk-mem-shadow-run'); return !!e && e.hidden; }), 8000);
+  ok('Nach POLL_MAX: „Wird aufgebaut …“ verschwindet, sobald der Server fertig ist', abfragen > 110 && weg, [abfragen, weg]);
+  await sleep(1000); const n1 = abfragen; await sleep(1500);
+  ok('danach wird nicht mehr nachgefragt', abfragen === n1, [n1, abfragen]);
+  await p3.unroute('**/api/account/memory'); await cl3.close();
   // aus
   await p.click('label[for=hk-mem-shadow]');
   ok('Ausschalten: „✓ Schattenmodus aus – Verknüpfungen und Spuren bleiben.“', !!await until(async () => /✓ Schattenmodus aus/.test(await msgOf()), 6000), await msgOf());

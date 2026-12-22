@@ -433,7 +433,9 @@
       if (!emb && !sr && shGrace <= 0) return;       // 2603: auch solange die Verknuepfungen aufgebaut werden
       if (!s.running && !sr) grace--;
       if (!sr && shGrace > 0) shGrace--;
-      if (++polls > POLL_MAX) { embedWait = false; updateState(); return; }
+      // 2621: laeuft es laut Server noch, nach POLL_MAX seltener weiterfragen (sonst bleibt „Wird aufgebaut …“ stehen)
+      var slow = ++polls > POLL_MAX;
+      if (slow) { embedWait = false; updateState(); if (!sr && !s.running) return; }
       poll = setTimeout(function () {
         if (!sec.isConnected) return;
         api('GET', '/api/account/memory').then(function (x) {
@@ -444,7 +446,7 @@
           if (same) { updateState(); updateShadow(); } else render();
           schedulePoll();
         }, function () {});
-      }, POLL_MS);
+      }, slow ? POLL_MS * 10 : POLL_MS);
     }
     load().then(function () { schedulePoll(); });
   }

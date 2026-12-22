@@ -196,7 +196,7 @@
     var R = Math.sqrt(g.nodes.length + 1) * 18, self = this;
     g.nodes.forEach(function (n, i) {
       var o = old[n.id];
-      if (o) { n.x = o.x; n.y = o.y; n.vx = o.vx; n.vy = o.vy; n.e = o.e; n.g = o.g; n.pz = o.pz; n.pr = o.pr; }
+      if (o) { n.x = o.x; n.y = o.y; n.vx = o.vx; n.vy = o.vy; n.e = o.e; n.g = o.g; n.pz = o.pz; n.pr = o.pr; n.sz = o.sz; n.sr = o.sr; }
       else { var a = i * 2.399963, rr = R * Math.sqrt((i + 0.5) / g.nodes.length); n.x = Math.cos(a) * rr; n.y = Math.sin(a) * rr; n.vx = 0; n.vy = 0; n.e = 0; n.g = 0; }
       if (n.id === self.focus && !o) { n.x = 0; n.y = 0; }
     });
@@ -931,7 +931,9 @@
       var nm = gph.nodes.length, mk = gph.edges.filter(function (e) { return e.k === 'm'; }).length, ed = gph.edges.length - mk;
       var counts = T('{n} {n:Seite|Seiten}', { n: nm }) + ' · ' + T('{n} {n:Verbindung|Verbindungen}', { n: ed })
         + (mk ? ' · ' + T('{n} {n:Verknüpfung|Verknüpfungen}', { n: mk }) : '');
-      stat.textContent = (loc ? '' : counts) + (DATA.truncated && !loc ? ' · ' + T('gekürzt') : '');
+      // 2621: auch gekappte Verknuepfungen (links_total) als „gekuerzt“ zeigen
+      var cut = DATA.truncated || !!(DATA.mem && (DATA.mem.links_total || 0) > (DATA.mem.links || []).length);
+      stat.textContent = (loc ? '' : counts) + (cut && !loc ? ' · ' + T('gekürzt') : '');
       if (loc) { stat.textContent = ''; stat.appendChild(el('b', null, title(S.id))); stat.appendChild(document.createTextNode(' · ' + counts)); }
       cv.setAttribute('aria-label', loc ? T('Lokaler Graph von „{name}“: {n} verbundene {n:Seite|Seiten}', { name: title(S.id), n: Math.max(0, nm - 1) })
         : T('Graph mit {n} Seiten und {m} Verbindungen. Mit der Suche eine Seite finden und mit Enter öffnen.', { n: nm, m: ed }));

@@ -226,6 +226,14 @@ let R = null;
     await sleep(2600);
     const st2 = await vs(p), b1 = await node(p, ROW.Basilikum);
     ok('Live-Ring endet (~1,2 s), danach ruhiger Ring, keine Dauerschleife', !b1.sz && !st2.npulse && !st2.raf && (await p.evaluate((id) => window.__ring(id, 3, 'teal'), ROW.Basilikum)) > 0.15, [b1, st2]);
+    // 2621: eine Einstellung waehrenddessen (Neuaufbau mit keep) bricht Puls und ruhigen Ring nicht ab
+    const kp = await p.evaluate((id) => {
+      const v = HKGraph.current().view, a = v.byId(id), t = performance.now(), cb = [...document.querySelectorAll('.gr-full label')].find((l) => l.textContent.includes('Verknüpfungen (Schattenmodus)')).querySelector('input');
+      const alt = [a.sz, a.sr]; a.sz = t; a.sr = t + 4000; cb.dispatchEvent(new Event('change', { bubbles: true }));
+      const b = v.byId(id), r = { neu: a !== b, sz: b.sz === t, sr: b.sr === t + 4000 }; b.sz = alt[0]; b.sr = alt[1]; return r;
+    }, ROW.Basilikum);
+    ok('Neuaufbau durch eine Einstellung behaelt Schatten-Puls und ruhigen Ring', kp.neu && kp.sz && kp.sr, kp);
+    await settled(p);
     // --- Schalter ------------------------------------------------------------------------------------------------------------
     await p.evaluate(() => { const v = HKGraph.current().view; v.user(); v.fit(true); }); await sleep(200);
     await panelOpen(p);
@@ -294,6 +302,15 @@ let R = null;
     ok('keine Seitenfehler (dunkel)', !d.errs.length, d.errs);
     await d.context().close();
     await p.context().close();
+    // --- 2621: mehr Verknuepfungen als geliefert -> Kopfzeile „gekuerzt“ -----------------------------------------------------
+    const g = await session(br, { serviceWorkers: 'block' });
+    await openGraph(g);
+    const s0 = await g.textContent('.gr-stat');
+    await g.route('**/api/graph', async (rt) => { const r = await rt.fetch(), d = await r.json(); d.mem.links_total = d.mem.links.length + 5; await rt.fulfill({ response: r, json: d }); });
+    await openGraph(g);
+    const s1 = await g.textContent('.gr-stat');
+    ok('Kopfzeile: gekappte Verknüpfungen zeigen „gekürzt“, sonst nicht', !/gekürzt/.test(s0) && /gekürzt/.test(s1), [s0, s1]);
+    await g.context().close();
     // --- Schattenmodus aus: keine Schalter, keine Kanten, keine Ringe ------------------------------------------------------
     const R2 = rig('setup', '--aus');
     ok('Rig: Schattenmodus aus', R2 && R2.shadow === false, R2);
