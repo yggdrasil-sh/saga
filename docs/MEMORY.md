@@ -360,7 +360,8 @@ bleiben (4258):** `update_row` ersetzt je angegebener Art nur die Beziehungen, d
 im Papierkorb liegenden oder aus der Datenbank verschobenen Zeilen bleiben stehen, auch bei `[]` – sie wirken erst wieder,
 wenn die Zeile zurückkommt, und lassen sich erst dann entfernen. Kanten zu endgültig gelöschten Seiten fallen beim nächsten
 Schreiben weg. Ohne Seitenbeschränkung (`roots`) nennt die Antwort die Zahl der behaltenen:
-`"verborgen_behalten": {"ersetzt"?: n, "beleg_fuer"?: n}`. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
+`"verborgen_behalten": {"ersetzt"?: n, "beleg_fuer"?: n}`. Kommen dadurch mehr als 20 Beziehungen einer Art zusammen, nimmt
+`update_row` auch die längere Liste an, solange sie nur schon gespeicherte IDs enthält. Beim Löschen eines Kontos gehen die Kanten mit; verwaiste Kanten (Zeile im
 Papierkorb, archiviert, gelöscht) stören nicht – recall zählt nur lebende Zeilen.
 
 **recall:**

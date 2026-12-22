@@ -512,6 +512,20 @@ def main():
                (err, r_, kanten_von("bz1b", "ersetzt"), kanten_von("bz1b", "belegt")))
             if not roots:
                 ok("4258: [] nennt die behaltenen je Art", not err and r_.get("verborgen_behalten") == {"ersetzt": 2, "beleg_fuer": 1}, r_)
+        viele = [R[k + x] for k in ("p1", "p2", "p3", "p4", "near", "j1", "j2", "j3", "bz2", "bz3", "bz4") for x in "ab"]
+        pg("DELETE FROM mem_bezug WHERE uid=? AND von=?", (A, R["bz1b"]))
+        for x in viele[:21]:
+            pg("INSERT INTO mem_bezug (von, nach, art, uid, angelegt) VALUES (?,?,'ersetzt',?,?)", (R["bz1b"], x, A, time.time()))
+        gelesen = seite(token(A, sw), R["bz1b"]).get("ersetzt")
+        err, r_ = aendern(token(A, sw), R["bz1b"], ersetzt=gelesen)
+        ok("4258: mehr als 20 gespeicherte Beziehungen lassen sich unveraendert zurueckschreiben",
+           not err and len(gelesen) == 21 and kanten_von("bz1b", "ersetzt") == set(viele[:21]), (err, r_, len(gelesen)))
+        for liste, was in ((gelesen[:20] + [viele[21]], "eine neue ID"), (gelesen + gelesen, "doppelte IDs"), (gelesen + ["x"], "Text")):
+            err, r_ = aendern(token(A, sw), R["bz1b"], ersetzt=liste)
+            ok(f"4258: mehr als 20 mit {was}: abgelehnt, Stand bleibt",
+               err and kanten_von("bz1b", "ersetzt") == set(viele[:21]), (err, r_))
+        err, r_ = aendern(token(A, sw), R["bz1b"], beleg_fuer=gelesen)
+        ok("4258: 21 IDs der anderen Art: abgelehnt", err and not kanten_von("bz1b", "belegt"), (err, r_))
         err, r_ = aendern(token(A, sw), R["bz3b"], ersetzt=[])
         ok("4258: ohne Verborgenes kein Hinweisfeld", not err and "verborgen_behalten" not in r_, r_)
         pg("DELETE FROM mem_bezug WHERE uid=? AND von=?", (A, R["bz1b"]))

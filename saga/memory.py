@@ -2189,14 +2189,16 @@ def kanal_text(tok, weg):
 
 
 # --- 3123: Beziehungen ersetzt / belegt schreiben (remember, update_row) ---------------------------------------------
-def _bezug_ids(a, key):
-    """Parameter ersetzt / beleg_fuer -> Liste eindeutiger IDs, None = nicht angegeben ([] = leeren/keine)."""
+def _bezug_ids(a, key, vorhanden=()):
+    """Parameter ersetzt / beleg_fuer -> Liste eindeutiger IDs, None = nicht angegeben ([] = leeren/keine). Hoechstens
+    EDGE_MAX; mehr nur, wenn alle schon so gespeichert sind (4258: zurueckgeholte Zeilen, gelesene Liste zurueckschreiben)."""
     v = a.get(key)
     if v is None:
         return None
     if isinstance(v, int) and not isinstance(v, bool):
         v = [v]
-    if not isinstance(v, list) or len(v) > mb.EDGE_MAX or not all(isinstance(x, int) and not isinstance(x, bool) and 0 < x < 2 ** 63 for x in v):
+    if not isinstance(v, list) or not all(isinstance(x, int) and not isinstance(x, bool) and 0 < x < 2 ** 63 for x in v) \
+            or len(v) > mb.EDGE_MAX and not (set(v) <= set(vorhanden) and len(v) == len(set(v))):
         raise Fail(400, t("ungültige Angabe") + f" ({key})")
     return list(dict.fromkeys(v))
 
@@ -2273,7 +2275,6 @@ def bezug_vorbereiten(tok, rid, a):
     Nur fuer Zeilen der eigenen Gedaechtnis-Datenbank und Token mit Bereich "memory"."""
     if not tok.has("memory"):
         raise Fail(403, t("Dafür braucht der Token den Bereich „memory“ (Gedächtnis)."))
-    ersetzt, beleg = _bezug_ids(a, "ersetzt"), _bezug_ids(a, "beleg_fuer")
     with _db() as c:
         b = binding(tok.uid, c)
         if not b["db"]:
@@ -2281,6 +2282,10 @@ def bezug_vorbereiten(tok, rid, a):
         _check(c, tok, tok.uid, b["db"], "edit")
         if not _live_ids(c, tok.uid, b["db"], [rid]):
             raise Fail(400, t("„id“ ist keine Erinnerung der Gedächtnis-Datenbank."))
+        alt = {mb.EDGE_ERSETZT: set(), mb.EDGE_BELEGT: set()}
+        for nach, art in c.execute("SELECT nach, art FROM mem_bezug WHERE uid=? AND von=?", (tok.uid, rid)).fetchall():
+            alt.setdefault(art, set()).add(nach)
+        ersetzt, beleg = _bezug_ids(a, "ersetzt", alt[mb.EDGE_ERSETZT]), _bezug_ids(a, "beleg_fuer", alt[mb.EDGE_BELEGT])
         _bezug_pruefen(c, tok.uid, b["db"], ersetzt, "ersetzt", rid)
         _bezug_pruefen(c, tok.uid, b["db"], beleg, "beleg_fuer", rid)
     return ersetzt, beleg
