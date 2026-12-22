@@ -89,6 +89,26 @@ async function laden(p) {
       ok(name + ': eingeklappte Leisten stehen vor side.js/notes.js fest', y.side === (st['hk-pg-side'] === '0') && y.rail === (st['hk-rail'] !== '0'), y);
       await ctx.close();
     }
+
+    // Fehlerwege: schlaegt eine Anfrage fehl (HTTP 500 oder Netz weg), bleibt keine Reservierung stehen (keine Leerzeile)
+    const VP = { width: 390, height: 844 };
+    for (const [teil, muster] of [['ai', '**/api/ai/status*'], ['cal', '**/api/settings/calendars*'], ['recent', '**/api/notes']]) {
+      for (const art of ['HTTP 500', 'Netz weg']) {
+        const { ctx, p } = await login(br, cfg, teil === 'cal' ? { width: 1440, height: 900 } : VP, recent);
+        await laden(p);
+        const vorher = await p.evaluate((n) => ((JSON.parse(localStorage.getItem('hk-heute-platz') || '{}').p) || {})[n], teil);
+        await p.route(muster, (r) => (art === 'Netz weg' ? r.abort() : r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' })));
+        await laden(p);
+        const z = await p.evaluate((n) => {
+          const e = document.getElementById({ ai: 'hz-ai', cal: 'rail-cal', recent: 'hz-recent' }[n]);
+          return { res: document.documentElement.classList.contains('hz-platz-' + n), hoch: e.getClientRects().length ? Math.round(e.getBoundingClientRect().height) : 0,
+            min: getComputedStyle(e).minHeight, leer: n === 'ai' && getComputedStyle(e).display !== 'none' };
+        }, teil);
+        ok(teil + ', ' + art + ': Reservierung losgelassen, keine Leerflaeche', vorher > 0 && !z.res && !z.leer && (z.min === '0px' || z.min === 'auto'), { vorher, z });
+        await ctx.close();
+      }
+    }
+
   } finally {
     await br.close();
     if (!E.KEEP) py('--teardown');

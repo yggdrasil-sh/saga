@@ -757,5 +757,5 @@
     if (!d || !d.enabled) { document.dispatchEvent(new CustomEvent('hk-ai')); return; }   // 2724: "Heute" gibt den Platz frei
     A.st = d; headBtn(); paintHead(); askPh();
     document.dispatchEvent(new CustomEvent('hk-ai'));               // "Heute": Schnellaktion "Frage …"
-  }).catch(function () { /* kein Assistent */ });
+  }).catch(function () { if (window.HKPlatz) HKPlatz.frei('ai'); });      // kein Assistent: "Heute" haelt keine Leerzeile
 })();

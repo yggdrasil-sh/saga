@@ -1373,7 +1373,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Entzogene Aufgabenquelle meldet nichts mehr (2564).** Wer eine abonnierte Datenbank nicht mehr sehen darf, bekommt bei
   Änderungen darin weder `ai.today.changed` noch den stillen Widget-Push – auch wenn das Abo noch nicht aufgeräumt ist.
 - **„Heute“: Termine-Block und Knopf „Frage …“ verschieben nichts mehr (2724).** Beide halten beim Neuladen ihren
-  zuletzt gemessenen Platz frei, bis sie geladen sind.
+  zuletzt gemessenen Platz frei, bis sie geladen sind (schlägt die Abfrage fehl, bleibt keine Leerzeile).
 - **„Heute“ springt beim Laden nicht mehr (2548).** Eingeklappte Seiten- und Aufgabenleiste stehen jetzt schon vor dem
   ersten Bild fest (`static/heute-boot.js`), und „Weitermachen“ hält beim Neuladen seine zuletzt gemessene Höhe frei.
 - **Gedächtnis als Raum: Name bleibt beim gewählten Stern (4275).** Mit vielen Projekten und wenig Breite stand ein langer
