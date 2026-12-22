@@ -305,11 +305,13 @@ def part_done(cA):
        CAN_P in (d.get("t2") or "") and d.get("b") == "report", d)
     ok("Knoepfe undo + quiet", [a["a"] for a in m.get("actions") or []] == ["undo", "quiet"], m.get("actions"))
     ok("Urgency normal", g is not None and g[2].get("Urgency") == "normal", g and g[2])
+    # 4261: die Token je Abo entstehen bei der Zustellung - erst lesen, wenn alle drei Abos mit actions beliefert sind
+    gu, gb = [wait_for(x, lambda m: m.get("job") == jid, n0) for x in ("u1", "b1")]
+    ok("erledigt auch an u1 und b1 zugestellt", gu is not None and gb is not None)
     with connect() as c:
         toks = c.execute("SELECT action, sub_id, plan_v, used_at FROM ai_act_token WHERE job_id=? ORDER BY action", (jid,)).fetchall()
     ok("Token in der DB: je Abo mit actions je Knopf, nur Hash", sorted({r[0] for r in toks}) == ["quiet", "undo"] and
        {r[1] for r in toks} == {SUBS["w1"], SUBS["u1"], SUBS["b1"]} and all(r[3] is None for r in toks), toks)
-    gb = wait_for("b1", lambda m: m.get("job") == jid, 0)
     ok("2554: Browser-Abo bekommt nie undo (nur quiet)", gb is not None and [a["a"] for a in gb[1].get("actions") or []] == ["quiet"]
        and {r[0] for r in toks if r[1] == SUBS["b1"]} == {"quiet"}, (gb and gb[1], toks))
     b = [x for x in bell(cA) if x.get("job") == jid]
@@ -364,6 +366,12 @@ def part_outside(cA):
     ok("Auftrag von aussen (thunderbird) -> needs_you mit approve + later", m.get("kind") == "job.needs_you" and
        [a["a"] for a in m.get("actions") or []] == ["approve", "later"] and (m.get("detail") or {}).get("b") == "plan" and
        m["detail"].get("t2") == VEC["texts"]["de"]["t2"]["needs.plan"], m)
+    gb = wait_for("b1", lambda m: m.get("job") == jid, n0)    # 2554/4261: approve nie an ein Browser-Abo, auch kein Token
+    with connect() as c:
+        ta = {tuple(r) for r in c.execute("SELECT action, sub_id FROM ai_act_token WHERE job_id=?", (jid,)).fetchall()}
+    ok("2554: Browser-Abo bekommt nie approve (nur later), App-Abo schon", gb is not None
+       and [a["a"] for a in gb[1].get("actions") or []] == ["later"] and {a for a, s in ta if s == SUBS["b1"]} == {"later"}
+       and ("approve", SUBS["w1"]) in ta, (gb and gb[1], ta))
     with connect() as c:
         exp = c.execute("SELECT MAX(expires) FROM ai_act_token WHERE job_id=?", (jid,)).fetchone()[0]
     ok("Token 'braucht dich' gilt bis zur Frist", exp is not None and abs(exp - (jobs.now() + 7200)) < 120, exp)

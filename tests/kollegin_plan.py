@@ -327,11 +327,15 @@ def part_model(pages):
     # 2534: ZWJ-Emoji verhindern "Als Aufgabe anlegen" nicht; Thai-Kurztitel endet nicht mit vorangestelltem Vokal
     fam = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
     for q_ in (f"Kuchen fuer {fam} backen", "\U0001f469\U0001f3fd\u200d\U0001f4bb anrufen", "\U0001f3f3\ufe0f\u200d\U0001f308 Flagge kaufen",
-               "\u2764\ufe0f\u200d\U0001f525 Karte schreiben"):
+               "\u2764\ufe0f\u200d\U0001f525 Karte schreiben", "\U0001f408\u200d\u2b1b Futter kaufen",      # 4261: schwarze Katze, Kopf-Emoji
+               "\U0001f642\u200d\u2194\ufe0f Ben fragen", "\U0001f642\u200d\u2195\ufe0f Ben fragen"):
         got = ai_plan._alt_text(q_)
         ok(f"2534: Emoji-Folge bleibt im Titel ({got.encode('unicode_escape').decode()[:40]})", got == q_ and not ai_plan._bad_text(q_), got)
     ok("2534: ZWJ zwischen Buchstaben bleibt verboten", ai_plan._bad_text("pay\u200dpal") and ai_plan._bad_text(f"a\u200d{fam}")
-       and ai_plan._bad_text(f"{fam}\u200d") and ai_plan._alt_text("pay\u200dpal anrufen") == "")
+       and ai_plan._bad_text(f"{fam}\u200d") and ai_plan._bad_text("a\u200d\u2194b") and ai_plan._bad_text("\u2194\u200da") and ai_plan._alt_text("pay\u200dpal anrufen") == "")
+    hand = "\U0001f44b\U0001f3fd"                             # 4261: Kuerzen trennt den Hautton nicht vom Emoji
+    got = [ai_plan._alt_text("\u0e01" * n + hand * 60) for n in (70, 71)]
+    ok("4261: gekuerzter Titel endet mit ganzem Emoji", all(x.endswith(hand + "\u2026") and len(x) <= ai_plan.ALT_TITLE for x in got), got)
     ref = "<@~abcdefghijklmnop>"                              # 4257: Erwaehnungs-Zeichen wie @Name
     ok("4257: _bad_text lehnt Erwaehnungs-Zeichen ab, Kurztitel ohne", ai_plan._bad_text(f"Frag {ref}")
        and ai_plan._bad_text("Frag <@@bob@b.example>") and not ai_plan._bad_text("a < b und <c>")

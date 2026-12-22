@@ -2251,7 +2251,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **KI-Datenrahmen: Erkennung der Markierung vereinheitlicht (2532).** Normale Texte bleiben unverändert.
 - **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.
 - **Kurztitel und Emoji (2534).** Eine Bitte mit zusammengesetztem Emoji (Familie, Beruf, Flagge) bekommt wieder „Als
-  Aufgabe anlegen“; gekürzte Thai-Titel enden nicht mehr mit einem allein stehenden Vokal.
+  Aufgabe anlegen“, auch mit schwarzer Katze oder nickendem Kopf (4261); gekürzte Thai-Titel enden nicht mehr mit einem allein stehenden Vokal.
 - **KI im Heimnetz: Sperrfilter ist kein Umzug (2533).** Antwortet ein DNS-Filter (Pi-hole, AdGuard) für den Namen des
   Modell-Endpunkts mit `0.0.0.0` oder `::`, meldet Saga das jetzt so, statt „liegt jetzt im Internet“. Gesendet wird
   weiterhin nichts, aber niemand muss deshalb neu einwilligen.

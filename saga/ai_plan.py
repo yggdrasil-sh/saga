@@ -64,7 +64,9 @@ _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
 _PH = re.compile(r"\{([a-z][a-z0-9_]{0,30})\}")
 # 2534: ZWJ zwischen zwei Bildzeichen gehoert zum Emoji (Familie, Berufe, Flaggen) - ueberall sonst bleibt er verboten
 _EMOJI = "\u2300-\u27bf\U0001f000-\U0001faff"
-_EMOJI_ZWJ = re.compile(f"(?<=[{_EMOJI}\ufe0f])\u200d(?=[{_EMOJI}])")
+# 4261: nach dem ZWJ auch Pfeile und das schwarze Quadrat (Kopfnicken/-schuetteln, schwarze Katze, schwarzer Vogel)
+_EMOJI_ZWJ = re.compile(f"(?<=[{_EMOJI}\ufe0f])\u200d(?=[{_EMOJI}\u2194\u2195\u2b1b])")
+_HAUTTON = "\U0001f3fb\U0001f3fc\U0001f3fd\U0001f3fe\U0001f3ff"
 
 # Angaben je Werkzeug, die ein Plan setzen darf (Teilmenge des Eingabeschemas) und welche davon Text sind (Pruefer RT-20)
 TEXT_FIELDS = {"text": 200, "title": 200, "summary": 200, "location": 200, "description": 1000, "markdown": 2000, "query": 200,
@@ -953,7 +955,7 @@ def _alt_text(q):
         if sp >= ALT_TITLE // 2:
             cut = cut[:sp]
         else:                                       # 2534: ohne Leerzeichen (Thai) nie mitten in einem Zeichen schneiden
-            while cut and (unicodedata.category(s[len(cut)]).startswith("M") or s[len(cut)] == "\u200d" or cut[-1] == "\u200d"):
+            while cut and (unicodedata.category(s[len(cut)]).startswith("M") or s[len(cut)] in "\u200d" + _HAUTTON or cut[-1] == "\u200d"):
                 cut = cut[:-1]
             cut = cut.rstrip(_VORVOKALE)
         s = cut.rstrip(" ,;:–-") + "…"
