@@ -55,7 +55,7 @@
   <button type="button" class="btn hk-user" id="hk-user" data-name="{{ name }}" data-avatar="{{ me_avatar or '' }}" data-admin="{{ acct.admin_url }}" aria-haspopup="menu" title="{{ _("Benutzermenü") }}" aria-label="{{ _("Benutzermenü") }}: {{ name }}">👤 <span class="hk-user-n">{{ name }}</span> ▾</button>
 </header>
 {# 2546: rail-on schon im HTML (Standard: Leiste an) - sonst setzt notes.js die Klasse nach dem ersten Bild und die
-   mittige Spalte springt; eingeklappte Leiste (hk-rail=0) nimmt notes.js wie bisher weg #}
+   mittige Spalte springt; eingeklappte Leiste (hk-rail=0) nimmt static/heute-boot.js schon vor dem ersten Bild weg (2548) #}
 {% include "_side.html" %}
 <main id="heute" class="hz" tabindex="-1">
   <h1 class="sr-only">{{ _("Heute") }}</h1>

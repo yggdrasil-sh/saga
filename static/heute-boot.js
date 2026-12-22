@@ -10,15 +10,24 @@
   'use strict';
   var root = document.documentElement, KEY = 'hk-heute-platz';
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function load() { try { var m = JSON.parse(read(KEY) || 'null'); return m && m.w === window.innerWidth && m.p ? m.p : {}; } catch (e) { return {}; } }
+  var MAX = { recent: 2000, cal: 2000, ai: 600 };          // Grenze je Teil in px
+  function load() {                                        // nur endliche Zahlen in Grenzen - der Speicher ist nicht vertrauenswuerdig
+    var out = {};
+    try {
+      var m = JSON.parse(read(KEY) || 'null');
+      if (m && m.w === window.innerWidth && m.p) Object.keys(MAX).forEach(function (n) {
+        var v = m.p[n];
+        if (typeof v === 'number' && v > 0 && v < MAX[n]) out[n] = v;
+      });
+    } catch (e) { /* kaputt: nichts reservieren */ }
+    return out;
+  }
+  function frei(name) { root.classList.remove('hz-platz-' + name); root.style.removeProperty('--hz-platz-' + name); }
   if (read('hk-pg-side') === '0') document.body.classList.add('side-hidden');
   if (read('hk-rail') === '0') document.body.classList.remove('rail-on');
-  function frei(name) { root.classList.remove('hz-platz-' + name); root.style.removeProperty('--hz-platz-' + name); }
   var saved = load();
-  ['recent', 'cal', 'ai'].forEach(function (n) {
-    var v = saved[n];
-    if (!(v > 0 && v < 2000)) return;
-    root.style.setProperty('--hz-platz-' + n, v + 'px'); root.classList.add('hz-platz-' + n);
+  Object.keys(saved).forEach(function (n) {
+    root.style.setProperty('--hz-platz-' + n, saved[n] + 'px'); root.classList.add('hz-platz-' + n);
   });
   window.HKPlatz = {
     frei: frei,

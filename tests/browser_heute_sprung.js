@@ -109,6 +109,32 @@ async function laden(p) {
       }
     }
 
+    // Gemerkte Werte streng pruefen: nur endliche Zahlen in Grenzen, Unfug im Speicher wirft nichts
+    {
+      const { ctx, p } = await login(br, cfg, VP, recent);
+      for (const u of ['**/static/app.js*', '**/static/calendar.js*', '**/static/ai.js*']) await p.route(u, (r) => r.fulfill({ contentType: 'application/javascript', body: '' }));
+      await p.goto(BASE + '/dashboard');
+      const lies = async (roh) => {
+        await p.evaluate((s) => localStorage.setItem('hk-heute-platz', s), roh);
+        const n = errs.length;
+        await p.goto(BASE + '/dashboard'); await p.waitForLoadState('load');
+        const k = await p.evaluate(() => ['recent', 'cal', 'ai'].filter((x) => document.documentElement.classList.contains('hz-platz-' + x)));
+        return { k: k.join(), neu: errs.slice(n) };
+      };
+      const w = VP.width;
+      for (const [name, roh, soll] of [
+        ['Objekt mit toString', '{"w":' + w + ',"p":{"recent":{"toString":0},"cal":{"valueOf":0,"toString":0},"ai":120}}', 'ai'],
+        ['Text, Liste, Wahrheitswert', '{"w":' + w + ',"p":{"recent":"50","cal":[50],"ai":true}}', ''],
+        ['unendlich, negativ, zu gross', '{"w":' + w + ',"p":{"recent":1e999,"cal":-5,"ai":100000}}', ''],
+        ['p ist keine Sammlung', '{"w":' + w + ',"p":"recent"}', ''],
+        ['kaputtes JSON', '{', ''],
+        ['gute Zahlen', '{"w":' + w + ',"p":{"recent":200,"cal":300,"ai":120}}', 'recent,cal,ai'],
+      ]) {
+        const r = await lies(roh);
+        ok('Speicher ' + name + ': nur gute Zahlen reserviert, kein Fehler', r.k === soll && !r.neu.length, r);
+      }
+      await ctx.close();
+    }
   } finally {
     await br.close();
     if (!E.KEEP) py('--teardown');
