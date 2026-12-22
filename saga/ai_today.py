@@ -431,6 +431,24 @@ def _on_note_saved(c, note_id=None, row=None, updated=None, **_):
         _after(c, u)
 
 
+def _on_share_removed(c, owner=None, note_id=None, target_type=None, target=None, **_):
+    """2564: wer durch das Entfernen dieser Freigabe eine abonnierte Quelle nicht mehr sieht, bekommt EINMAL Bescheid,
+    damit keine alte Zeile stehen bleibt (danach schweigt die Quelle, tasksrc.subscribers)."""
+    if target_type not in ("user", "group"):
+        return
+    from saga import tasksrc
+    from saga.sharing import Access, groups_of, note_chain
+    one = " AND s.uid=?" if target_type == "user" else ""
+    lost = set()
+    for u, db_id in c.execute("SELECT s.uid, s.db_id FROM task_source s JOIN note n ON n.id=s.db_id WHERE n.uid=?" + one,
+                              (owner, target) if one else (owner,)).fetchall():
+        if (u not in lost and note_id in note_chain(c, owner, db_id) and (one or target in groups_of(c, u))
+                and tasksrc._db_row(c, Access(c, u), db_id) is None):
+            lost.add(u)
+    for u in lost:
+        _after(c, u, widget=True)
+
+
 def _on_job_state(c, uid=None, old=None, new=None, **_):
     if (old in WAITING_STATES) != (new in WAITING_STATES):              # in/aus "Wartet auf dich"
         _after(c, uid, widget=True)
@@ -450,6 +468,7 @@ bus.on("task.created", _on_task)
 bus.on("task.completed", _on_task)
 bus.on("task.changed", _on_task)
 bus.on("note.saved", _on_note_saved)
+bus.on("share.removed", _on_share_removed)
 bus.on("job.state", _on_job_state)
 bus.on("job.created", _on_job_created)              # Anlegen feuert job.created (2270), kein job.state
 

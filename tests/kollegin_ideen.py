@@ -643,8 +643,20 @@ def server():
         time.sleep(1.0)
         ok("Mit Freigabe: Aenderung des Eigentuemers -> ai.today.changed", ben_row("Vor dem Entzug"))
         ok("Mit Freigabe: Widget-Push auch fuer Anna", widget_marks() == [A], widget_marks())
-        req("DELETE", f"/api/notes/{bdb}/shares", BEN, {"type": "user", "target": local_ref(A)})
+        def entzug(share_on, body):
+            mark = len(sa.ev)
+            s_, r_, _ = req("DELETE", f"/api/notes/{share_on}/shares", BEN, body)
+            assert s_ == 200, ("Freigabe nicht entfernt", share_on, s_, r_)
+            time.sleep(1.5)
+            return [e for e in sa.ev[mark:] if e[0] == "ai.today.changed"]
+
+        andere = req("POST", "/api/notes", BEN, {"title": "Ohne Quelle"})[1]["id"]
+        req("PUT", f"/api/notes/{andere}/shares", BEN, {"type": "user", "target": local_ref(A), "role": "view"})
         time.sleep(1.0)
+        ev = entzug(andere, {"type": "user", "target": local_ref(A)})
+        ok("Entzug einer Seite ohne Aufgabenquelle: kein ai.today.changed", not ev, ev)
+        ev = entzug(bdb, {"type": "user", "target": local_ref(A)})
+        ok("Entzug der Quelle: genau einmal ai.today.changed (offene Seite laedt neu)", len(ev) == 1, ev)
         ev = ben_row("Nach dem Entzug")
         ok("Freigabe entzogen: Aenderung des Eigentuemers -> kein ai.today.changed", not ev, ev)
         ok("Freigabe entzogen: kein Widget-Push mehr fuer Anna", widget_marks() == [], widget_marks())
@@ -697,9 +709,17 @@ def server():
             tasksrc.Access, widget_push.mark = echt, orig
         ok("Ein Ereignis: Zugriff je Abonnent nur einmal geprueft, naechstes Ereignis neu", einmal == [A] and gesehen == [A, A],
            (einmal, gesehen))
-        for nid, share_on, body in ((gdb, gdb, {"type": "group", "target": "kd-team"}), (edb, oben, {"type": "user", "target": local_ref(A)})):
+        # doppelter Weg: solange noch eine Freigabe traegt, kein Entzugs-Ereignis
+        req("PUT", f"/api/notes/{gdb}/shares", BEN, {"type": "user", "target": local_ref(A), "role": "view"})
+        time.sleep(1.0)
+        ev = entzug(gdb, {"type": "user", "target": local_ref(A)})
+        ok("Eine von zwei Freigaben entfernt: kein ai.today.changed", not ev, ev)
+        for nid, share_on, body, was in ((gdb, gdb, {"type": "group", "target": "kd-team"}, "Gruppen-Freigabe"),
+                                         (edb, oben, {"type": "user", "target": local_ref(A)}, "geerbte Freigabe")):
+            ev = entzug(share_on, body)
+            ok(f"{was} entfernt: genau einmal ai.today.changed", len(ev) == 1, ev)
+            ok(f"{was} entfernt: danach schweigt die Quelle", not ben_row("danach " + was, nid))
             req("DELETE", f"/api/notes/{nid}/tasksource", A, {})
-            req("DELETE", f"/api/notes/{share_on}/shares", BEN, body)
 
         s, _x, _ = req("PUT", "/api/notes/-5/tasksource", A, {})
         ok(f"Fremder Server (negative ID) wird nie Quelle ({s})", s in (400, 404))

@@ -1371,7 +1371,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Tageszeile am Handy (2565):** Der Trenner „·“ steht nicht mehr allein am rechten Rand, wenn ein Teil umbricht; er
   gehört jetzt zum folgenden Teil. Doku ergänzt, wann die Tageszeile bei sehr großen Aufgabenquellen mehr nennt als die Liste.
 - **Entzogene Aufgabenquelle meldet nichts mehr (2564).** Wer eine abonnierte Datenbank nicht mehr sehen darf, bekommt bei
-  Änderungen darin weder `ai.today.changed` noch den stillen Widget-Push – auch wenn das Abo noch nicht aufgeräumt ist.
+  Änderungen darin weder `ai.today.changed` noch den stillen Widget-Push – auch wenn das Abo noch nicht aufgeräumt ist. Beim Entfernen der Freigabe kommt genau einmal ein
+  Ereignis, damit auf „Heute“ und im Widget keine alte Zeile stehen bleibt.
 - **„Heute“: Termine-Block und Knopf „Frage …“ verschieben nichts mehr (2724).** Beide halten beim Neuladen ihren
   zuletzt gemessenen Platz frei, bis sie geladen sind (schlägt die Abfrage fehl, bleibt keine Leerzeile).
 - **„Heute“ springt beim Laden nicht mehr (2548).** Eingeklappte Seiten- und Aufgabenleiste stehen jetzt schon vor dem
