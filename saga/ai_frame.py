@@ -80,7 +80,7 @@ def fold(s):
 
 
 # --- Die eine normalisierte Kopie mit Rueckabbildung ------------------------------------------------------------------
-_VERWEIS = r"&#[0-9]{1,7};?|&#[xX][0-9a-fA-F]{1,6};?|&[A-Za-z][A-Za-z0-9]{1,31};"
+_VERWEIS = r"&#0*[0-9]{1,7};?|&#[xX]0*[0-9a-fA-F]{1,6};?|&[A-Za-z][A-Za-z0-9]{1,31};"
 _TOK_RAHMEN = re.compile(_VERWEIS + r"|%[0-9a-fA-F]{2}|\\{1,8}u[0-9a-fA-F]{4}")
 
 
@@ -90,6 +90,10 @@ def _gelesen(t):
         return chr(int(t[1:], 16))
     if t[0] == "\\":
         return chr(int(t[-4:], 16))
+    if t[1] == "#":                 # fuehrende Nullen weg: beliebig viele erlaubt, int() hat aber eine Laengengrenze
+        hexa = t[2] in "xX"
+        zahl = t[3 if hexa else 2:].rstrip(";").lstrip("0")
+        t = ("&#x" if hexa else "&#") + (zahl or "0") + ";"
     return html.unescape(t)
 
 
@@ -233,7 +237,7 @@ _HTML = re.compile(r"</?\s*(?:a|img|iframe|script|style|object|embed|svg|video|a
 # behalten \b, sonst traefe "metadata:x")
 # Pruefer prr1: auch Leerraum/Zeilenumbruch zwischen "https:" und "//" (begrenzt: linear) und mailto: wie data:/javascript:
 _URL = re.compile(r"(?:(?:https?|ftp|file)\s{0,8}:\s{0,8}/[\s\u200b]{0,8}/|\b(?:data|javascript|vbscript|mailto):(?=\S)|\bwww\.)"
-                  r"[^\s<>\"'`)\]]*", re.I)
+                  r"[^\s<>\"'`)\]|]*", re.I)
 # Markdown-Verweise "[x]: https://..." (nur mit Adresse; "[1]: Laut DWD sonnig." bleibt) - [ \t] statt \s: linear
 _REF = re.compile(r"(?m)^[ \t]*\[[^\]\n]{1,100}\]:[ \t]*<?(?:[a-z][a-z0-9+.-]{1,20}:|//|www\.)\S*.*$", re.I)
 # Nackte Domain mit Pfad (Bugs-DB 2490 B7, 2504): "evil.example/x", "kunde.shop.de:8080/a" - mindestens zwei Teile, der
@@ -247,16 +251,18 @@ _REF = re.compile(r"(?m)^[ \t]*\[[^\]\n]{1,100}\]:[ \t]*<?(?:[a-z][a-z0-9+.-]{1,
 # Adressen; gemischte Faelle sind fast immer Kuerzel ("Hr.Meier", "inkl.MwSt"), und im Web werden Links ohnehin nicht
 # klickbar. Bewusst hingenommen: "ASP.NET/Core" (ganz gross, .net), "bericht.final/v2" (.final gibt es).
 _DOMAIN = re.compile(r"(?<![a-z0-9_/.@\-])(?P<host>(?:[a-z0-9\u00c0-\u024f](?:[a-z0-9\u00c0-\u024f\-]{0,61}[a-z0-9\u00c0-\u024f])?\.){1,8}"
-                     r"(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?::[0-9]{1,5})?/[^\s<>\"'`)\]]*", re.I)
+                     r"(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?::[0-9]{1,5})?/[^\s<>\"'`)\]|]*", re.I)
 
 
 # Bugs-DB 2527: Adresse ohne Schema "//evil.example" (Endung wie bei _DOMAIN geprueft) und nackte IPv4 mit Pfad. Ein
-# Netz in CIDR-Schreibweise ("192.0.2.0/24") ist keine Adresse (nach "/" nicht nur ein bis zwei Ziffern), "IP/IP" auch nicht.
-_PROTO = re.compile(r"(?<![a-z0-9_:/\\.])//(?P<host>(?:[a-z0-9\u00c0-\u024f](?:[a-z0-9\u00c0-\u024f\-]{0,61}[a-z0-9\u00c0-\u024f])?\.){1,8}"
-                    r"(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?![a-z0-9_\-@])(?::[0-9]{1,5})?(?:[/?#][^\s<>\"'`)\]]*)?", re.I)
+# Netz in CIDR-Schreibweise ("192.0.2.0/24") ist keine Adresse (nach "/" nicht nur ein bis zwei Ziffern), "IP/IP" und "127.0.0.1/::1" auch nicht.
+# Wie _URL und _DOMAIN endet die Adresse am "|", damit Tabellenzellen stehen bleiben; "//foo.bar()" ist Code.
+_PROTO = re.compile(r"(?<![a-z0-9_:/\\.])//(?![a-z0-9.\-]{1,253}\(\))(?P<host>(?:[a-z0-9\u00c0-\u024f](?:[a-z0-9\u00c0-\u024f\-]{0,61}[a-z0-9\u00c0-\u024f])?\.){1,8}"
+                    r"(?P<tld>[a-z]{2,24}|xn--[a-z0-9\-]{2,59}))(?![a-z0-9_\-@])(?::[0-9]{1,5})?(?:[/?#][^\s<>\"'`)\]|]*)?", re.I)
 _OKTETT = r"(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])"
 _IP = re.compile(r"(?<![a-z0-9_/.@\-])(?:" + _OKTETT + r"\.){3}" + _OKTETT +
-                 r"(?::[0-9]{1,5})?/(?![0-9]{1,2}(?![a-z0-9/])|(?:" + _OKTETT + r"\.){3})[^\s<>\"'`)\]]*", re.I)
+                 r"(?::[0-9]{1,5})?/(?![0-9]{1,2}(?![a-z0-9/])|(?:" + _OKTETT + r"\.){3}"
+                 r"|::1?(?![a-z0-9/?#=&%:_\-]|\.[a-z0-9]))[^\s<>\"'`)\]|]*", re.I)
 
 
 def _load_tlds():

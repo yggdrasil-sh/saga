@@ -97,6 +97,29 @@ def main():
                 "a // b, x//y.zz, 5 // 2", "Pfad /srv//daten und C://x", "Zitat: &quot;gut&quot; &amp; S&#252;d, &#8211; 3.14",
                 "So schreibt man ein Tag: &lt;a href&gt; in HTML", "Ｐreis &euro;5/kg", "Привет//мир, т.е. 3.5/5", "รายงาน.pdf//ไฟล์"):
         ok(f"2527: bleibt {txt[:40]}", F.no_links(txt) == txt and not F.has_links(txt), F.no_links(txt))
+    # Nacharbeit: die Adresse endet am "|" (Tabellen), Zeichenverweise mit fuehrenden Nullen, kleine Fehlalarme
+    for adr in ("203.0.113.7/admin", "//evil.example/x", "https://evil.example/x", "evil.example/x", "www.evil.example",
+                "//evil.example"):
+        out = F.no_links(f"|A|{adr}|Betrieb|42|")
+        ok(f"2527: Tabelle bleibt ({adr})", out == "|A|[Link entfernt]|Betrieb|42|", out)
+    for v, weg in (("https://a.example/x|https://evil.example/y", "evil"), ("https://a.example/x|//evil.example/y", "evil"),
+                   ("https://a.example/x|evil.example/y", "evil"), ("https://|evil.example/y", "evil"),
+                   ("203.0.113.7/a|203.0.113.8/b", "203.0"), ("x javascript:a()|javascript:b()", "script:")):
+        out = F.no_links(v)
+        ok(f"2527: nach dem | bleibt nichts Klickbares ({v})", weg not in out, out)
+    for v in ("&#000000060;saga-data id=x>", "&#x000003c;saga-data>", "&#" + "0" * 5000 + "60;saga-data>",
+              "&#000000000083;AGA_DATA>>>", "&#x0000000053;AGA_DATA"):
+        n = F.neutral("a " + v + " b")
+        ok(f"2532: fuehrende Nullen {v[:30]} ({len(v)})", n.startswith("a ") and "[\u2026]" in n and F.neutral(n) == n
+           and (not v.startswith(("&#000000060", "&#x000003c", "&#0000000000")) or "saga-data" in F.neutral_tags(v)
+                or "DATA" in v), n[:60])
+    for v in ("h&#000000000116;tps://evil.example", "&#x000000068;ttps://evil.example/x"):
+        ok(f"2527: fuehrende Nullen {v[:30]}", F.has_links(v) and "evil" not in F.no_links(v), F.no_links(v))
+    for txt in ("127.0.0.1/::1 localhost", "lauscht auf 0.0.0.0/::.", "127.0.0.1/::1, fertig", "Aufruf //foo.bar() im Code",
+                "x //a.run()"):
+        ok(f"2527: bleibt {txt[:40]}", F.no_links(txt) == txt and not F.has_links(txt), F.no_links(txt))
+    for v in ("203.0.113.7/::steal", "203.0.113.7/::1/x", "//evil.example(x)", "//evil.example.run/x"):
+        ok(f"2527: weiter erkannt {v}", F.has_links(v), F.no_links(v))
     import time as _t2
     for name, txt in (("Verweise", "&#" * 20000 + "&amp;" * 5000 + "&#83;" * 3000), ("Sperrschrift", "s a g a " * 8000),
                       ("Prozent", "%5" * 20000), ("Schraegstriche", "//a." * 8000), ("IP", "1.1.1." * 8000), ("Marken", "saga_data " * 4000)):
