@@ -35,6 +35,7 @@ PW = "tz-Passwort-4252!"
 A, BEN, CORA, DORA, ADM, EMIL = "tz-anna", "tz-ben", "tz-cora", "tz-dora", "tz-adm", "tz-emil"
 AI_GROUP = "tz-ki"
 HEUTE = datetime.now(ZoneInfo("Europe/Berlin")).date().isoformat()
+SAVE = os.path.join(os.environ.get("STATE_DIR") or "/tmp", "tz-ai-save.json")
 
 
 def q(sql, args=()):
@@ -60,7 +61,10 @@ def cleanup():
 def setup():
     db.wait_ready()
     cleanup()
-    prev = auth.settings(fresh=True).get("ai")
+    prev = auth.settings(fresh=True).get("ai") or {}
+    if not os.path.exists(SAVE):                # auch fuer --teardown (eigener Aufruf des Browser-Tests)
+        with open(SAVE, "w") as f:
+            json.dump(prev, f)
     for u in (A, BEN, CORA, DORA):
         auth.create_user(u, PW, u.replace("tz-", "").title())
     auth.create_user(ADM, PW, "Tz Admin", is_admin=True)
@@ -74,10 +78,12 @@ def setup():
     return prev
 
 
-def teardown(prev=None):
+def teardown():
     cleanup()
-    if prev is not None:
-        auth.save_setting("ai", prev)
+    if os.path.exists(SAVE):
+        with open(SAVE) as f:
+            auth.save_setting("ai", json.load(f))
+        os.remove(SAVE)
 
 
 # --- Admin-Bereich ------------------------------------------------------------------------------------------------
@@ -452,7 +458,9 @@ def server():
     finally:
         for st_ in streams.values():
             st_.close()
-        teardown(prev)
+        teardown()
+        ai = auth.settings(fresh=True).get("ai") or {}
+        ok("Aufraeumen stellt die urspruengliche KI-Konfiguration wieder her", ai == prev, (ai, prev))
 
 
 if __name__ == "__main__":
