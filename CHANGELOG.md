@@ -1368,6 +1368,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder
+  Doppelgänger-Buchstaben) erscheint wie in der Adresszeile als Punycode (`xn--…`). Bidi- und andere dort verbotene Zeichen
+  im Host werden beim Teilen abgelehnt (`400 shared`).
 - **Tageszeile: Zugriff zurück und KI aus (4307):** Eine offene „Heute“-Seite zeigt die Zeile ohne Neuladen wieder,
   wenn ein verlorener Zugriff zurückkommt, und blendet sie aus, wenn dein Konto die KI nicht mehr nutzen darf.
 - **Tageszeile bei viel genutzten Datenbanken (4303):** Speichert jemand einen Eintrag einer Datenbank, die viele als

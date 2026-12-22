@@ -32,6 +32,8 @@ import json
 import re
 from datetime import date, datetime, timedelta
 
+import idna
+
 import auth
 from db import connect as _db
 from saga import ai, ai_ctx, ai_frame, ai_units, i18n, jobs, tools
@@ -381,8 +383,21 @@ def share_request():
     return t("Kümmere dich darum.")
 
 
+def _ascii_host(h):
+    """2598: Host mit Nicht-ASCII-Zeichen so, wie ihn die Adresszeile zeigt: UTS46 wie im Browser, dann Punycode je Label -
+    Doppelgaenger-Buchstaben bleiben so erkennbar. Bidi- und andere verbotene Zeichen -> "" (Adresse ungueltig)."""
+    try:
+        h = idna.uts46_remap(h, std3_rules=False)
+    except idna.IDNAError:
+        return ""
+    if any(c.isspace() for c in h):                  # z. B. U+00A8 -> Leerzeichen + Akzent
+        return ""
+    return ".".join(x if x.isascii() else "xn--" + x.encode("punycode").decode("ascii") for x in h.split("."))
+
+
 def share_host(url):
-    """Host einer geteilten Adresse fuer die Herkunft: klein, ohne www., ohne Port und Zugangsdaten -> str oder None."""
+    """Host einer geteilten Adresse fuer die Herkunft: klein, ohne www., ohne Port und Zugangsdaten, IDN als Punycode
+    -> str oder None."""
     if not isinstance(url, str) or not url:
         return None
     try:
@@ -390,6 +405,8 @@ def share_host(url):
         h = urlsplit(url).hostname or ""
     except ValueError:
         return None
+    if not h.isascii():
+        h = _ascii_host(h)
     h = h.strip(".").lower()
     if h.startswith("www.") and h.count(".") >= 2:
         h = h[4:]

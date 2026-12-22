@@ -163,6 +163,17 @@ def part_texts(cA):
     ok("share_host: klein, ohne www., Port, Zugangsdaten",
        ai_plan.share_host("https://user:pw@WWW.Schule.Example:8443/x") == "schule.example" and ai_plan.share_host("https://www.example/x") == "www.example"
        and ai_plan.share_host("") is None and ai_plan.share_host("https:///x") is None)
+    # 2598: Host in "Angeregt durch" wie in der Adresszeile (Punycode), Bidi-/Formatzeichen abgelehnt
+    idn = {"https://\u0430pple.example/x": "xn--pple-43d.example", "https://www.B\u00fccher.example:8443/x": "xn--bcher-kva.example",
+           "https://user:pw@stra\u00dfe.example/": "xn--strae-oqa.example", "https://schu\u00adle.example/": "schule.example",
+           "https://\uff45xample\u3002example/": "example.example", "https://[2001:db8::1]:8080/x": "2001:db8::1",
+           "https://mein_nas.example/": "mein_nas.example"}
+    got = {u: ai_plan.share_host(u) for u in idn}
+    ok("share_host: IDN als Punycode, Darstellungsformen wie im Browser zusammengefuehrt", got == idn, ascii(got))
+    boese = ["https://a\u202eb.example/", "https://\u2066schule.example/", "https://schule\u200e.example/", "https://a\ue000.example/",
+             "https://\u00ad/", "https://a\u00a8.example/", "https://a\ud800.example/"]
+    got = [ai_plan.share_host(u) for u in boese]
+    ok("share_host: Bidi-/Format-/verbotene Zeichen im Host -> None", got == [None] * len(boese), ascii(got))
     for sal in ("du", "sie"):
         K.req("PUT", "/api/ai/prefs", cA, {"salutation": sal})
         for lang in LANGS:
@@ -306,7 +317,7 @@ def part_breakout(cA):
     bad = {"url bool": {"url": True}, "url zahl": {"url": 5}, "url data:": {"url": "data:text/html,x"},
            "url file:": {"url": "file:///etc/passwd"}, "url ohne host": {"url": "https://:80/"}, "url steuerzeichen": {"url": "https://a.example/\x01"},
            "titel liste": {"text": "y", "title": ["a"]}, "from zahl": {"text": "y", "from": 5}, "from objekt": {"text": "y", "from": {}},
-           "text objekt": {"text": {"a": 1}}}
+           "text objekt": {"text": {"a": 1}}, "url bidi im host": {"url": "https://a\u202eb.example/"}}
     got = {}
     for n, sh in bad.items():
         st, ev, _ = K.sse("/api/ai/jobs", cA, {"text": "x", "source": "share", "shared": sh})

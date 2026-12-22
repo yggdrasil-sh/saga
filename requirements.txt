@@ -3,6 +3,7 @@ uvicorn[standard]>=0.30
 websockets>=15            # 3254: WS /api/events des EchoMuse-Controllers (saga/echo.py, websockets.asyncio.client mit proxy=None) - kam bisher nur ueber uvicorn[standard]
 authlib>=1.3
 httpx>=0.27
+idna>=3.4                   # 2598: Hostname wie in der Adresszeile (UTS46), bringt httpx ohnehin mit
 itsdangerous>=2.2
 jinja2>=3.1
 ldap3>=2.9
