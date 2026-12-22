@@ -761,8 +761,11 @@ def p_leistung_lang():
             worte = memory.keywords(frage)
             ids = MA._stichwort_ids(c, worte, 0, worte, "uid=?", [U], NOW, False)
             wem = {r[0] for r in c.execute("SELECT DISTINCT uid FROM mem_archiv WHERE id = ANY(?)", (ids,)).fetchall()}
-            ok("4007 Kandidaten: hoechstens K_KW und nur aus dem eigenen Konto", len(ids) == MA.K_KW and wem == {U}, (len(ids), wem))
-            ok("4007 Kandidaten: Filter gilt vor dem Kappen", MA._stichwort_ids(c, worte, 0, worte, "uid=? AND nr=?", [U, 1], NOW, False) == [ids[0]], ids[:3])
+            ok("4007 Kandidaten: hoechstens K_KW_MAX und nur aus dem eigenen Konto", len(ids) == MA.K_KW_MAX and wem == {U}, (len(ids), wem))
+            hinten = c.execute("SELECT id, nr FROM mem_archiv WHERE uid=? AND NOT id = ANY(?) AND tsv @@ plainto_tsquery('simple', ?) LIMIT 1",
+                               (U, ids, worte[-1])).fetchone()           # trifft, liegt aber hinter der Grenze
+            ok("4007 Kandidaten: Filter gilt vor dem Kappen",
+               MA._stichwort_ids(c, worte, 0, worte, "uid=? AND nr=?", [U, hinten[1]], NOW, False) == [hinten[0]], tuple(hinten))
             an = [c.execute(f"SHOW {x}").fetchone()[0] for x in ("enable_seqscan", "enable_indexscan")]
             ok("4007 Planer-Schalter nach der Abfrage wieder an", an == ["on", "on"], an)
         # Pruefer: 120 Stuecke mit zwei von drei seltenen Worten (kein Treffer nach bewerten) duerfen den einen Treffer nicht verdraengen
@@ -775,6 +778,14 @@ def p_leistung_lang():
                           + [(V, sid, "claude-code", "", 99, 0, NOW - 60, "ziel", "node3 kranich laterne", "ziel", NOW)])
         out = MA.suche(V, "node1 node2 node3 kranich laterne", None, None, 5)
         ok("4007 Nicht-Treffer verdraengen keinen Treffer aus der Vorauswahl", [x["nr"] for x in out] == [99], out)
+        # Pruefer 2: der Index zerlegt pg_dump in zwei Worte - 120 Stuecke mit "pg dump" (kein Treffer) vor dem einen Treffer
+        with db.connect() as c, c:
+            c.executemany("INSERT INTO mem_archiv (uid, sitzung_id, kanal, projekt, nr, teil, zeit, paar_hash, text, text_hash, angelegt) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                          [(V, sid, "claude-code", "", 300 + i, 0, NOW - 60, f"p{i}", f"pg dump Lauf{i}", f"pt{i}", NOW) for i in range(120)]
+                          + [(V, sid, "claude-code", "", 299, 0, NOW - 60, "ziel2", "backup restore", "ziel2", NOW)])
+        out = MA.suche(V, "pg_dump backup restore", None, None, 5)
+        ok("4007 zerlegte Stichworte verdraengen keinen Treffer (weitere Runde)", [x["nr"] for x in out] == [299], out)
     finally:
         for u in (U, V):
             pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
