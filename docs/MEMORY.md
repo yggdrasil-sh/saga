@@ -1228,7 +1228,10 @@ warm ~40 ms (aus dem Zwischenspeicher), Antwort ~190 KB vor gzip.
   nachgerechnet, danach sinken sie näher als vorher zurück. `prefers-reduced-motion`: kein Drehen, kein Aufsteigen, kein
   Atmen, statt Puls ein ruhiger Ring (~4 s) ohne Animationsschleife.
 - Die Zeichenschleife läuft nur, solange sich etwas bewegt (Drehen, Gleiten, Puls) und nie im verborgenen Tab.
-- Handy (≤ 760 px): Legende aus, Details als Blatt unten (höchstens 42 %), Auswahl rückt über das Blatt, Kamera passt
+- Platz: maßgeblich ist die Breite der Ansicht (`@container m3`), nicht des Fensters. Schmal (≤ 760 px, auch am Rechner mit
+  Seitenleiste und Chat): Details als Blatt unten (höchstens 42 %, „Seite öffnen“ bleibt stehen), Werkzeuge brechen mit der
+  Maus um und rollen am Touchgerät seitlich, Legende nur ohne offenes Blatt. Breiter beginnt das Detailfeld unter den Werkzeugen.
+- Handy (Fenster ≤ 760 px): Legende aus, Auswahl rückt über das Blatt, Kamera passt
   die Schalen in die schmale Seite, zwei Finger zoomen, Ziele ≥ 44 px, Tab-Leiste bleibt erreichbar.
 - Ohne WebGL: freundlicher Hinweis mit Link zum Graphen.
 

@@ -6,6 +6,8 @@
 // echtem recall (Treffer steigen zum Kern, Zaehler +1, sinken naeher zurueck), Schleife schlaeft ohne Bewegung,
 // prefers-reduced-motion (kein Drehen, kein Aufsteigen, ruhiger Ring), Handy-Breite (Legende aus, Seitenleiste als Blatt
 // <= 42 %, Tab-Leiste erreichbar, Zwei-Finger-Zoom), grobe Bildrate mit 1 000 Sternen. Ohne Seitenfehler.
+// Wenig Platz (3900; allein mit G3_NUR=platz): Fenster 1180/1280/1440 mit Seitenleiste und Chat, 1100 ohne Chat,
+// Handy - Knoepfe per elementFromPoint.
 // Testdaten: tests/gedaechtnis_3d_rig.py (erfunden), Fake-Embeddings: tests/fakeai.py (startet diese Reihe selbst).
 //   SAGA_BASE=... SAGA_USER=... SAGA_PASS=... SAGA_USER2=... SAGA_PASS2=... [SHOTS=/ordner] [G3_N=1000] node tests/browser_gedaechtnis_3d.js
 'use strict';
@@ -65,16 +67,114 @@ const target = (p) => p.evaluate(() => {
   return best && s ? best : null;
 });
 
+// --- wenig Platz (3900) --------------------------------------------------------------------------------------
+// Knoepfe: Mitte und beide Enden muessen den Knopf treffen. rollen: vorher in den sichtbaren Teil der Leiste schieben (Handy: wischen)
+const knoepfe = (p, sel, rollen) => p.evaluate(([sel, rollen]) => {
+  const out = { n: 0, zu: [] };
+  document.querySelectorAll(sel).forEach((e) => {
+    if (!e.offsetWidth || getComputedStyle(e).visibility === 'hidden') return;
+    out.n++;
+    if (rollen) e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = e.getBoundingClientRect(), y = r.top + r.height / 2;
+    const frei = [r.left + 4, r.left + r.width / 2, r.right - 4].every((x) => { const c = document.elementFromPoint(x, y); return c && (c === e || e.contains(c)); });
+    if (!frei) out.zu.push(e.textContent);
+  });
+  return out;
+}, [sel, !!rollen]);
+// ein Stern ohne Abrufe (gehoert nicht zu den vier immer beschrifteten) direkt neben dem meistgenutzten: dessen Name stand sonst am Ring
+const leise = (p) => p.evaluate(() => {
+  const H = window.HKMem3D, N = H.ids().map(H.node).filter((n) => n.show), top = N.reduce((a, b) => (b.abr > a.abr ? b : a));
+  const d = (n) => Math.hypot(n.pos[0] - top.pos[0], n.pos[1] - top.pos[1], n.pos[2] - top.pos[2]);
+  const n = N.filter((x) => x.abr === 0).reduce((a, b) => (d(b) < d(a) ? b : a));
+  H.select(n.id); return n.id;
+});
+async function platz(br) {
+  const p = await session(br, E.SAGA_USER, E.SAGA_PASS, { viewport: { width: 1100, height: 800 } });
+  await openRaum(p); await still(p);
+  for (const [w, chat] of [[1100, false], [1180, true], [1280, true], [1440, true]]) {
+    const name = `Fenster ${w}${chat ? ' mit Chat' : ''}`;
+    await p.setViewportSize({ width: w, height: 800 }); await sleep(300);
+    if (chat && !(await p.evaluate(() => document.body.classList.contains('cd-open')))) { await p.click('.cd-btn'); await sleep(600); }
+    await p.evaluate(() => window.HKMem3D.select(null));
+    await until(async () => !(await st(p)).running, 8000);
+    const leg = await knoepfe(p, '#m3-legend button', true);
+    ok(name + ': ohne Auswahl ist die Legende (Filter) da und bedienbar (3900)', leg.n >= 5 && !leg.zu.length, leg);
+    await leise(p); await sleep(300);
+    await until(async () => !(await st(p)).running, 8000);
+    const g = await p.evaluate(() => { const m = document.getElementById('m3').getBoundingClientRect(), sd = document.querySelector('.pages-side').getBoundingClientRect();
+      const cs = getComputedStyle(document.getElementById('m3'));
+      return { w: Math.round(m.width), innen: parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), eng: getComputedStyle(document.getElementById('m3-sub')).display === 'none', side: sd.width > 200 && sd.left >= 0, chat: document.body.classList.contains('cd-open') }; });
+    ok(name + ': Aufbau wie im Ticket (Seitenleiste offen, Stern gewaehlt)', g.side && g.chat === chat && (await st(p)).side, g);
+    ok(name + `: kompaktes Layout genau bis 760 px Ansicht (${g.w}), kein geerbter Innenabstand (3900)`, g.innen === 0 && g.eng === (g.w <= 760), g);
+    const t = await knoepfe(p, '#m3-tools button');
+    ok(name + ` (Ansicht ${g.w}): alle Werkzeugknoepfe erreichbar, ohne zu rollen (3900)`, t.n >= 7 && !t.zu.length, t);
+    const l2 = await knoepfe(p, '#m3-legend button, #m3-go, #m3-q, #m3-side .m3-x', true);
+    ok(name + ': Detailfeld verdeckt nichts Bedienbares (3900)', l2.n >= 3 && !l2.zu.length, l2);
+    const h1 = await p.evaluate(() => { const h = document.getElementById('m3-title'), r = document.createRange(); r.selectNodeContents(h);
+      return { text: r.getBoundingClientRect().right, box: h.closest('.m3-brand').getBoundingClientRect().right }; });
+    ok(name + ': Titel nicht abgeschnitten (3900)', h1.text <= h1.box, h1);
+    await shot(p, 'platz-' + w);
+  }
+  // Kosten: beim Drehen mit offenem Detailfeld liest die Schleife keine Layout-Masse je Bild
+  await p.evaluate(() => document.getElementById('m3-spin').click()); await sleep(2500);
+  const mass = await p.evaluate(async () => {
+    let n = 0; const alt = [];
+    [[HTMLElement.prototype, ['offsetWidth', 'offsetHeight', 'offsetLeft', 'offsetTop']], [Element.prototype, ['clientWidth', 'clientHeight', 'scrollWidth']]].forEach(([o, ks]) => ks.forEach((k) => {
+      const d = Object.getOwnPropertyDescriptor(o, k); alt.push([o, k, d]); Object.defineProperty(o, k, Object.assign({}, d, { get() { n++; return d.get.call(this); } })); }));
+    const g = Element.prototype.getBoundingClientRect; Element.prototype.getBoundingClientRect = function () { n++; return g.call(this); };
+    const f0 = window.HKMem3D.state().frames; await new Promise((r) => setTimeout(r, 2500));
+    const f = window.HKMem3D.state().frames - f0;
+    alt.forEach(([o, k, d]) => Object.defineProperty(o, k, d)); Element.prototype.getBoundingClientRect = g;
+    return { bilder: f, messungen: n };
+  });
+  ok('Drehen mit Detailfeld: keine Layout-Messung je Bild', mass.bilder > 5 && mass.messungen < mass.bilder / 2, mass);
+  ok('wenig Platz: keine Seitenfehler', !p.errs.length, p.errs);
+  await p.context().close();
+
+  const h = await session(br, E.SAGA_USER, E.SAGA_PASS, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await openRaum(h); await still(h);
+  await shot(h, 'platz-handy');
+  await leise(h); await sleep(300);
+  await until(async () => !(await st(h)).running, 8000);
+  const maske = () => h.evaluate(() => { const c = getComputedStyle(document.getElementById('m3-tools')); return c.maskImage || c.webkitMaskImage || 'none'; });
+  await h.evaluate(() => { document.getElementById('m3-tools').scrollLeft = 0; }); await sleep(200);
+  const m0 = await maske();
+  const op = await knoepfe(h, '#m3-side .m3-open, #m3-side .m3-x, #m3-go');
+  ok('Handy: "Seite öffnen", Schliessen und Suchen erreichbar, ohne zu rollen (3900)', op.n === 3 && !op.zu.length, op);
+  await shot(h, 'platz-handy-auswahl');
+  await h.evaluate(() => { document.getElementById('m3-side').scrollTop = 9999; }); await sleep(200);
+  const rest = await h.evaluate(() => { const l = [...document.querySelectorAll('#m3-side .m3-lk, #m3-side .m3-chip')].pop().getBoundingClientRect(), o = document.querySelector('#m3-side .m3-open').getBoundingClientRect();
+    return { unten: Math.round(l.bottom), knopf: Math.round(o.top) }; });
+  ok('Handy: ganz gerollt liegt "Seite öffnen" nicht auf dem Inhalt (3900)', rest.unten <= rest.knopf + 1, rest);
+  await shot(h, 'platz-handy-auswahl-unten');
+  await h.evaluate(() => window.HKMem3D.select('core')); await sleep(300);
+  await until(async () => !(await st(h)).running, 8000);
+  const ok1 = await knoepfe(h, '#m3-side .m3-open');
+  ok('Handy: Ich-Kern, "Seite öffnen" erreichbar (3900)', ok1.n === 1 && !ok1.zu.length, ok1);
+  await shot(h, 'platz-handy-kern');
+  await leise(h); await sleep(300);
+  await until(async () => !(await st(h)).running, 8000);
+  const ht = await knoepfe(h, '#m3-tools button', true);
+  ok('Handy: alle Werkzeugknoepfe durch Wischen erreichbar (3900)', ht.n >= 7 && !ht.zu.length, ht);
+  await h.evaluate(() => { document.getElementById('m3-tools').scrollLeft = 9999; }); await sleep(200);
+  ok('Handy: Verlauf am Rand zeigt weitere Werkzeuge an, am Ende der Leiste nicht mehr (3900)', m0 !== 'none' && (await maske()) === 'none', [m0, await maske()]);
+  ok('Handy, wenig Platz: keine Seitenfehler', !h.errs.length, h.errs);
+  await h.context().close();
+}
+
 (async () => {
   const fake = spawn('python', ['tests/fakeai.py', String(FPORT)], { stdio: 'ignore' });
   const br = await PW.chromium.launch();
   let R = null;
-  try {
+  ablauf: try {
     await sleep(600);
     const t0 = Date.now();
     R = rig('setup', E.SAGA_USER, String(NROWS), String(FPORT));
     INFO(`Testdaten: ${NROWS} erfundene Erinnerungen in ${((Date.now() - t0) / 1000).toFixed(1)} s angelegt`);
     await sleep(5600);                                     // Einstellungen (Embeddings) sind im Server 5 s zwischengespeichert
+
+    await platz(br);
+    if (E.G3_NUR === 'platz') break ablauf;
 
     // --- zweites Konto ohne Gedaechtnis -------------------------------------------------------------------------------
     if (E.SAGA_USER2) {

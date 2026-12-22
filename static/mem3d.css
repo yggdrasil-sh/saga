@@ -4,13 +4,15 @@
 body.mem3d-page{overflow:hidden}
 .m3{--m3-bg:#05080d;--m3-panel:rgba(11,17,26,.82);--m3-line:rgba(150,175,200,.16);--m3-ink:#e8eef5;--m3-mut:#93a2b4;--m3-acc:#3ee0a1;
   color-scheme:dark;position:fixed;top:0;right:0;bottom:0;left:0;z-index:1;overflow:hidden;color:var(--m3-ink);
+  container:m3/inline-size;               /* 3900: kompaktes Layout nach der Breite der Ansicht (@container unten), nicht des Fensters */
   max-width:none;padding:0;               /* 3895: #m3 ist ein <main> - die globale Regel main{max-width:1200px} (style.css) nicht erben */
   background:radial-gradient(ellipse at 50% 45%,#0c1a20 0%,#070c12 45%,var(--m3-bg) 100%);
   font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .m3:focus{outline:none}
 /* 3895: offenes Chat-Panel (chatdock.js, rechts 400 px) ueberdeckt die Ansicht sonst; wie style.css bei den anderen Seiten
-   erst ab 1180 px, darunter liegt das Panel wie ueberall ueber dem Inhalt. Die Zeichenflaeche passt sich per ResizeObserver an. */
-@media (min-width:1180px){body.cd-open.has-side:not(.embed)>.m3{right:400px}}
+   erst ab 1180 px, darunter liegt das Panel wie ueberall ueber dem Inhalt. Die Zeichenflaeche passt sich per ResizeObserver an.
+   padding-right:0 gegen dieselbe Regel in style.css (>main): @container misst die Breite ohne Innenabstand (3900). */
+@media (min-width:1180px){body.cd-open.has-side:not(.embed)>.m3{right:400px;padding-right:0}}
 @media (min-width:761px){
   /* Platz fuer die Seitenleiste: style.css (body.has-side>main) verschiebt per margin-left, auch beim Einklappen */
   body.mem3d-page.side-hidden:not(.embed) .m3-top{left:3.6rem}
@@ -44,7 +46,7 @@ body.mem3d-page{overflow:hidden}
 .m3-top{position:absolute;top:14px;left:14px;right:14px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;
   pointer-events:none;z-index:4}
 .m3-top>*{pointer-events:auto}
-.m3-brand{padding:12px 16px;max-width:22rem}
+.m3-brand{padding:12px 16px;max-width:22rem;flex:none}
 .m3-brand h1{margin:0;font-size:22px;line-height:1.1;font-weight:700;color:var(--m3-ink)}
 .m3-brand p{margin:2px 0 0;color:var(--m3-mut);font-size:13px}
 .m3-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:6px}
@@ -56,7 +58,8 @@ body.mem3d-page{overflow:hidden}
 .m3-seg button:hover,.m3-tg:hover{color:#fff}
 
 /* Legende = Filter */
-.m3-legend{position:absolute;left:14px;bottom:96px;display:flex;flex-direction:column;gap:4px;padding:10px;z-index:4;max-height:calc(100% - 200px);overflow:auto}
+.m3-legend{position:absolute;left:14px;bottom:96px;display:flex;flex-direction:column;gap:4px;padding:10px;z-index:4;
+  max-height:calc(100% - 128px - var(--m3-th,72px));overflow:auto}
 .m3-legend b{font-size:12px;color:var(--m3-mut);font-weight:600;padding:0 6px 2px}
 .m3-lg{display:flex;align-items:center;gap:8px;border:0;background:none;padding:5px 8px;border-radius:8px;font-size:13px;text-align:left;min-height:32px}
 .m3-lg i,.m3-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
@@ -64,8 +67,8 @@ body.mem3d-page{overflow:hidden}
 .m3-lg[aria-pressed=false]{opacity:.35}
 .m3-lg:hover{background:rgba(255,255,255,.05)}
 
-/* Seitenleiste (Details) */
-.m3-side{position:absolute;right:14px;top:84px;bottom:96px;width:340px;padding:18px;overflow:auto;z-index:4;transition:transform .25s,opacity .25s}
+/* Seitenleiste (Details); --m3-th = Unterkante der Werkzeuge (mem3d.js messen, 3900: die Leiste kann umbrechen) */
+.m3-side{position:absolute;right:14px;top:calc(var(--m3-th,72px) + 12px);bottom:96px;width:340px;padding:18px;overflow:auto;z-index:4;transition:transform .25s,opacity .25s}
 .m3-side.off{transform:translateX(24px);opacity:0;pointer-events:none;visibility:hidden}
 .m3-side .m3-x{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:10px;background:rgba(255,255,255,.05);font-size:18px;color:var(--m3-ink)}
 .m3-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.06);margin:0 4px 4px 0}
@@ -106,24 +109,35 @@ body.mem3d-page{overflow:hidden}
 .m3-empty a,.m3-empty button{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:11px;border:0;background:var(--m3-acc);
   color:#04130c;font-weight:700;text-decoration:none}
 
-/* Handy: Legende aus, Details als Feld unten (hoechstens 42 %), Ziele >= 44 px */
-@media (max-width:760px){
-  .m3-legend{display:none}
+/* Schmale Ansicht (Handy, oder Fenster mit Seitenleiste und Chat, 3900): Details als Feld unten (hoechstens 42 %), Ziele >= 44 px */
+@container m3 (max-width:760px){
   .m3-brand p{display:none}
-  .m3-brand{padding:0 12px;flex:none;min-height:54px;display:flex;align-items:center}
+  .m3-brand{padding:0 12px;min-height:54px;display:flex;align-items:center}
   .m3-brand h1{font-size:16px}
   .m3-top{top:8px;left:8px;right:8px;gap:6px;align-items:stretch}
   .m3-tools{flex:1;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:4px;scrollbar-width:none;overscroll-behavior-x:contain}
   .m3-tools::-webkit-scrollbar{display:none}
+  .m3-tools.mehr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}
   .m3-seg{flex:none}
   .m3-seg button,.m3-tg{min-height:44px;padding:8px 10px;font-size:13px;white-space:nowrap;flex:none}
-  .m3-side{left:10px;right:10px;width:auto;top:auto;bottom:76px;max-height:42%}
+  .m3-side{left:10px;right:10px;width:auto;top:auto;bottom:76px;max-height:min(42%,calc(100% - 88px - var(--m3-th,62px)));padding-bottom:0;scroll-padding-bottom:66px}
+  .m3-side::after{content:"";display:block;height:12px}
   .m3-side.off{transform:translateY(24px)}
+  .m3-side .m3-open{position:sticky;bottom:10px;display:flex;justify-content:center;min-height:44px;margin-bottom:0;background:#0d1a20;
+    box-shadow:0 -8px 12px 4px #0b111a,0 10px 0 0 #0b111a}
+  .m3-side .m3-open:hover{background:#12302a}
   .m3-find{bottom:10px}
   .m3-hint{bottom:70px}
   .m3-lk{min-height:44px}
   .m3-side .m3-x{width:44px;height:44px;top:6px;right:6px}
 }
+/* Mit der Maus laesst sich die Leiste schlecht seitlich rollen: dort umbrechen, alles bleibt sichtbar */
+@media (pointer:fine){
+  @container m3 (max-width:760px){.m3-tools{flex-wrap:wrap}.m3-top{align-items:flex-start}}
+}
+/* Legende: am Handy aus; in der schmalen Ansicht daneben nur, solange das Detailfeld unten zu ist */
+@media (max-width:760px){.m3-legend{display:none}}
+@container m3 (max-width:760px){.m3-legend:has(~ .m3-side:not(.off)){display:none}}
 @media (prefers-reduced-motion:reduce){
   .m3 *,.m3 *::before,.m3 *::after{transition:none!important;animation:none!important}
 }

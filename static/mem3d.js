@@ -19,7 +19,8 @@
   var cv = $('m3-cv'), lab = $('m3-labels'), tip = $('m3-tip'), side = $('m3-side'), leg = $('m3-legend'), hint = $('m3-hint');
   var empty = $('m3-empty'), sub = $('m3-sub');
   var RMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
-  var NARROW = window.matchMedia ? matchMedia('(max-width: 760px)') : { matches: false };
+  var NARROW = window.matchMedia ? matchMedia('(max-width: 760px)') : { matches: false };       // Fenster: Handy mit Kopfzeile und Tab-Leiste
+  function schmal() { return W <= 760; }                    // Ansicht: kompaktes Layout (3900, @container m3 in mem3d.css)
   var RM = !!RMq.matches;
   var R1 = 5, R2 = 13, DAY = 86400, RISE = 6000, PULSE = 1600, RM_RING = 4000, BEAM = 9000, FOV = 55 * Math.PI / 180;
   var KEY = 'saga-mem3d';
@@ -60,7 +61,7 @@
   function serverNow() { return Date.now() / 1000 + SKEW; }
   function baseR() {                                         // so weit weg, dass die aeussere Schale in die schmale Seite passt
     var fit = (R2 + 1) / (Math.tan(FOV / 2) * Math.min(1, W / H));
-    return Math.max(NARROW.matches ? 36 : 30, Math.min(70, fit));
+    return Math.max(schmal() ? 36 : 30, Math.min(70, fit));
   }
 
   // Bewusstheit wie der Server (saga/memory_space.py bewusstheit, docs/MEMORY.md 16.2) - fuer das Nachfuehren nach einem recall
@@ -306,7 +307,7 @@
     return b;
   }
   function renderSide() {
-    side.textContent = '';
+    side.textContent = ''; mess = true;
     if (!D) { side.classList.add('off'); return; }
     if (sel === 'core') {
       side.appendChild(closeBtn());
@@ -406,7 +407,7 @@
     });
     sch.forEach(function (id) { pulse(byId[id], 300, true); });
     lastRecall = { res: res }; rmLater();
-    if (!sel && res.length) { lastFind = null; goal.tgt = [0, 0, 0]; goal.R = NARROW.matches ? 30 : 24; }
+    if (!sel && res.length) { lastFind = null; goal.tgt = [0, 0, 0]; goal.R = schmal() ? 30 : 24; }
     renderLabels(); renderSide(); wake();
   }
   document.addEventListener('hk-live', function (e) {
@@ -426,7 +427,7 @@
       lastFind = { q: q, res: res }; lastRecall = null; sel = null;
       res.forEach(function (x, i) { pulse(x[0], i * 140); beams.push({ n: x[0], t0: t }); });
       rmLater();
-      goal.tgt = [0, 0, 0]; goal.R = NARROW.matches ? 30 : 24;
+      goal.tgt = [0, 0, 0]; goal.R = schmal() ? 30 : 24;
       renderSide(); wake();
     }, function (err) {
       go.disabled = false;
@@ -538,10 +539,23 @@
     M = mul(mul(T_, P), lookAt(eye(), view.tgt));
   }
   function sideShift() {
-    if (side.classList.contains('off')) return [0, 0];
-    if (NARROW.matches) return [0, Math.min(0.55, (side.offsetHeight + 20) / H)];
-    return [-Math.min(0.45, (side.offsetWidth + 28) / W), 0];
+    if (!sideB) return [0, 0];
+    if (schmal()) return [0, Math.min(0.55, 1 - (toolB + sideB[1]) / H)];          // Mitte zwischen Werkzeugen und Detailfeld
+    return [-Math.min(0.45, (sideB[2] - sideB[0] + 28) / W), 0];
   }
+  // Lage der Bedienfelder: nur messen, wenn sich etwas geaendert hat (mess), nie in jedem Bild
+  var mess = true, sideB = null, toolB = 72, tools = $('m3-tools');
+  function lage(e, dx, dy) { return e.offsetWidth ? [e.offsetLeft + dx, e.offsetTop + dy, e.offsetLeft + dx + e.offsetWidth, e.offsetTop + dy + e.offsetHeight] : null; }
+  function mehr() { tools.classList.toggle('mehr', tools.scrollLeft + tools.clientWidth < tools.scrollWidth - 4); }
+  function messen() {
+    mess = false;
+    var top = tools.parentNode;
+    toolB = top.offsetTop + tools.offsetTop + tools.offsetHeight;
+    root.style.setProperty('--m3-th', toolB + 'px');
+    mehr();
+    sideB = side.classList.contains('off') ? null : lage(side, 0, 0);
+  }
+  tools.addEventListener('scroll', mehr, { passive: true });
   function proj(p) {                                         // Welt -> CSS-Pixel im Bereich (oder null: hinter der Kamera)
     if (!M) return null;
     var x = M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], y = M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13];
@@ -559,7 +573,7 @@
     }
     W = Math.max(1, root.clientWidth); H = Math.max(1, root.clientHeight); DPR = Math.min(2, window.devicePixelRatio || 1);
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-    KPX = H / (2 * Math.tan(FOV / 2));
+    KPX = H / (2 * Math.tan(FOV / 2)); mess = true;
     if (!fitted && W > 1) { goal.R = view.R = baseR(); fitted = true; }
     camera(); wake();
   }
@@ -599,6 +613,7 @@
   }
   function frame(t) {
     var dt = Math.min(100, Math.max(0, t - lastT)); lastT = t; frames++;
+    if (mess) messen();
     var busy = step(t, dt);
     draw(t); placeLabels();
     if (busy && !document.hidden) requestAnimationFrame(frame); else running = false;
@@ -755,7 +770,11 @@
   });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) wake(); });
   if (RMq.addEventListener) RMq.addEventListener('change', function () { RM = !!RMq.matches; spin = spinPref && !RM; renderTools(); wake(); });
-  if (window.ResizeObserver) new ResizeObserver(function () { resize(); }).observe(root); else window.addEventListener('resize', resize);
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () { resize(); }).observe(root);
+    var ro = new ResizeObserver(function () { mess = true; wake(); });
+    [tools, tools.parentNode, side, leg, hint].forEach(function (e) { ro.observe(e); });
+  } else window.addEventListener('resize', resize);
   if (NARROW.addEventListener) NARROW.addEventListener('change', function () { fitted = false; resize(); });
   resize();
   window.addEventListener('load', resize);                  // Tab-Leiste (_tabbar.html) steht erst nach diesem Skript im Dokument

@@ -1368,6 +1368,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis als Raum: alles erreichbar, auch bei wenig Platz (3900).** Mit offener Seitenleiste und offenem Chat lag das
+  Detailfeld über den Werkzeugen und der Legende, der Titel war abgeschnitten. Die Ansicht richtet sich jetzt nach ihrer
+  eigenen Breite statt nach der des Fensters: Schmal erscheinen die Details als Blatt unten, und das Detailfeld beginnt immer
+  unter den Werkzeugen. „Seite öffnen“ bleibt im Blatt stehen, am Handy zeigt ein Verlauf weitere Werkzeuge an.
 - **Gedächtnis: tröpfelnder Embedding-Endpunkt gibt seinen Platz nach der Frist frei (2586).** Schickte der Endpunkt alle
   paar Sekunden ein Byte, lief der Aufruf im Hintergrund weiter und konnte alle vier Plätze belegen. Auch Namensauflösung
   und Verbindungsaufbau bekommen nur noch die Restzeit der Frist (4258).
