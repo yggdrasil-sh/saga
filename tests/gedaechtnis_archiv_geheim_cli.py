@@ -396,17 +396,18 @@ def rueckschritte(cl):
             ok(f"Marke bleibt Stufe {k}: {t!r}", G.schwaerzen(e_) == (e_, 0), G.schwaerzen(e_)[0])
     # Codex 2: Wert ohne ASCII-Buchstaben direkt hinter einer Marke ist kein Satzzeichen
     aws = "AKIA" + "A" * 16
-    for wert in ("\u51ac\u65e5\u6a59\u5b50", "\u043f\u0430\u0440\u043e\u043b\u044c", "\u00c4\u00d6\u00dc\u00df"):
-        out = G.schwaerzen(f"curl -u {aws}:{wert} https://example.invalid")[0]
+    for wert in ("\u51ac\u65e5\u6a59\u5b50", "\u043f\u0430\u0440\u043e\u043b\u044c", "\u00c4\u00d6\u00dc\u00df", "++//==++", "\U0001f98a\U0001f319\U0001f98a", "%%##++"):
+        out = G.schwaerzen(f"curl -u '{aws}:{wert}' https://example.invalid")[0]
         ok(f"Wert ohne ASCII hinter einer Marke faellt ({ascii(wert)})", wert not in out, out)
     # Codex 2: an der Laengengrenze des Zerlegers nie einen halben Wert ersetzen (der Server erkennt ihn sonst nicht mehr)
     halb = []
-    for n in range(380, 520):
-        for opt in ("-u eva@example.invalid:", "--oauth2-bearer "):
-            t = f"curl https://example.invalid/{'a' * n} {opt}Farn8KieselMoos37Wald"
-            out = G.schwaerzen(t)[0]
-            if ("Moos37Wald" in out and "Farn8KieselMoos37Wald" not in out) or G.schwaerzen(out)[0] != out:
-                halb.append((n, opt, out[-60:]))
+    for mitte in ("", "\\", "\\ ", "&", "`", "\\$", "\\\""):
+        wert = f"Farn8Kiesel{mitte}Moos37Wald"
+        for n in range(380, 520):
+            for opt in ("-u eva@example.invalid:", "--oauth2-bearer "):
+                out = G.schwaerzen(f"curl https://example.invalid/{'a' * n} {opt}{wert}")[0]
+                if ("Moos37Wald" in out and wert not in out) or G.schwaerzen(out)[0] != out:
+                    halb.append((n, opt, mitte, out[-60:]))
     ok("Laengengrenze: Wert ganz oder gar nicht ersetzt, zweiter Lauf gleich", not halb, halb[:3])
     lang = "Farn8Kiesel" * 40
     out = G.schwaerzen("Cookie: theme=x; \\\nlang=" + lang)[0]

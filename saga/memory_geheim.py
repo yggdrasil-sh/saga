@@ -507,7 +507,7 @@ TOTP = _re.compile(r"(?i:\b(?:totp|otp|2fa|mfa)[ _-]?(?:seed|secret|key|schl(?:u
 
 # Der Treffer ist nur das Ende einer Ersatzmarke ("[GEHEIM:" + "wert]`,"): nicht zerschneiden (sonst aendert ein zweiter
 # Lauf den Text)
-_MARKENREST = _re.compile(r"[a-z]+\](?:\\+[nrt\"']|[^\w\\])*\\*")
+_MARKENREST = _re.compile(r"[a-z]+\](?:\\+[nrt\"']|[`\"',.;!?)\]}]){0,8}\\*")       # nur schliessende Zeichen, nie ":X"
 
 
 def _markenrest(m, g):
@@ -520,7 +520,6 @@ def _markenrest(m, g):
 # ausschliesslich der Wert selbst.
 _BZ_MAX = 500                       # hoechstens so viele Zeichen je Kommando (Laufzeit linear)
 _BZ_WOERTER = 40
-_BZ_TRENNER = ("", " ", "\t", "\r", "\n", ";", "|", "&", "<", ">", "(", ")", '"', "'", "`")
 # zwischen Woertern: Leerraum, Zeilenfortsetzung (roh oder JSON-maskiert: \\ \\ \\ n), JSON-Tabulator
 _BZ_LEER = _re.compile(r"(?:[ \t]+|\\\r?\n|(?<!\\)(?:\\{3}(?:r\\)?|\\{6}(?:r\\\\)?)n|(?<!\\)\\{1,4}t)+")
 _BZ_ENDE = _re.compile(r"\r?\n|(?<!\\)(?:\\{4}|\\{1,2})[rn]")          # Zeilenende, auch als JSON-Text
@@ -612,7 +611,8 @@ def _bz_wort(s, a, grenze):
 
 def _bz_kommando(s, i, bis=None):
     """Ein einfaches Kommando ab i -> (Woerter [(a, e)], Ende, Trenner). Umleitungen samt Ziel werden uebergangen."""
-    w, j, grenze, ziel = [], i, min(len(s), i + _BZ_MAX, len(s) if bis is None else bis), False
+    schluss = len(s) if bis is None else min(len(s), bis)
+    w, j, grenze, ziel = [], i, min(schluss, i + _BZ_MAX), False
     while j < grenze and len(w) < _BZ_WOERTER:
         m = _BZ_LEER.match(s, j)
         if m:
@@ -628,7 +628,7 @@ def _bz_kommando(s, i, bis=None):
                 continue
             return w, j, m.group(0)
         e = _bz_wort(s, j, grenze)
-        if e <= j or (e >= grenze and grenze == i + _BZ_MAX and s[e:e + 1] not in _BZ_TRENNER):
+        if e <= j or (grenze < schluss and _bz_wort(s, j, min(schluss, grenze + _BZ_MAX)) != e):
             break                                            # an der Laengengrenze abgeschnitten: nie einen halben Wert ersetzen
         if not ziel:
             w.append((j, e))
