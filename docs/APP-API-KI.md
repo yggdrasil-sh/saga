@@ -718,6 +718,9 @@ Clients entprellen 400 ms und laden neu, wenn `v` vom eigenen abweicht. Dazu sti
   übermorgen in Serverzeit, gefiltert auf den Tag der Person in `tz`); Aufgaben aus Eingang und Aufgabenquellen mit den
   Rechten der Aufgabenliste (`assigned` nur eigene Zeilen, keine Quellen anderer Server); Aufträge in `wartet_ok` und
   `wartet_dich`. Seiten kommen erst mit „Ideen“.
+- **Sehr große Aufgabenquellen:** Die Tageszeile liest nur fällige Zeilen, die Aufgabenliste alle offenen. Beide hören je
+  Quelle bei 500 Treffern auf (und lesen höchstens 5000 Zeilen). Bei einer Quelle mit mehr offenen Zeilen kann die
+  Tageszeile deshalb eine Aufgabe nennen, die in der gekürzten Liste fehlt (dieselbe Quelle, gleiche Rechte).
 - **Auswahl:** nächster Termin mit Uhrzeit, der noch nicht vorbei ist (ganztägige nur, wenn keiner mit Uhrzeit kommt);
   wichtigste überfällige Aufgabe (Priorität, dann Fälligkeit); wichtigste heute fällige; ab 18:00 ohne weiteren Termin
   heute der erste Termin von morgen (`tomorrow`). Höchstens drei Teile, sonst fällt der mit der niedrigsten Priorität weg.

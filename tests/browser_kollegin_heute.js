@@ -329,6 +329,24 @@ async function breite(br, cfg, pre) {
       await M.ctx.close();
     }
 
+    // 2565: 390 px, erster Teil bricht um - der Trenner "·" haengt am folgenden Teil, steht nie allein am rechten Rand
+    {
+      const M = await login(br, cfg.an, cfg.pw, { viewport: { width: 390, height: 844 }, theme: 'light' });
+      const lang = JSON.parse(JSON.stringify(caseOf('normal').response));
+      lang.line.parts[0].text = 'Heute 14:00 Zahnarzt und anschliessend noch Elternabend in der Schule'; lang.v = 'bbbbbbbbbbbb';
+      await mock(M.p, 200, lang); await heute(M.p);
+      const seps = await M.p.evaluate(() => [...document.querySelectorAll('#hz-kurz .hz-kurz-pi')].map((it) => {
+        const s = it.querySelector('.hz-kurz-sep'), b = it.querySelector('.hz-kurz-p'), r = b.getBoundingClientRect();
+        if (!s) return null;
+        const q = s.getBoundingClientRect();
+        return { vor: q.right <= r.left + 1, zeile: q.top < r.bottom && q.bottom > r.top, hidden: s.getAttribute('aria-hidden') };
+      }));
+      ok('390 px: Trenner steht vor dem folgenden Teil in dessen Zeile, der erste Teil hat keinen',
+        seps.length >= 2 && seps[0] === null && seps.slice(1).every((x) => x && x.vor && x.zeile && x.hidden === 'true'), seps);
+      await shot(M.p, 'trenner-mobil');
+      await M.ctx.close();
+    }
+
     // ================= 3b. 2546: breit mittig =================
     await breite(br, cfg, 'nachher');
 

@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Tageszeile am Handy (2565):** Der Trenner „·“ steht nicht mehr allein am rechten Rand, wenn ein Teil umbricht; er
+  gehört jetzt zum folgenden Teil. Doku ergänzt, wann die Tageszeile bei sehr großen Aufgabenquellen mehr nennt als die Liste.
 - **Entzogene Aufgabenquelle meldet nichts mehr (2564).** Wer eine abonnierte Datenbank nicht mehr sehen darf, bekommt bei
   Änderungen darin weder `ai.today.changed` noch den stillen Widget-Push – auch wenn das Abo noch nicht aufgeräumt ist.
 - **„Heute“: Termine-Block und Knopf „Frage …“ verschieben nichts mehr (2724).** Beide halten beim Neuladen ihren
