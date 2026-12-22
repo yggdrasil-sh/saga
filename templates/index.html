@@ -24,6 +24,8 @@
 <link rel="stylesheet" href="/static/raumdisplay-settings.css?v={{ v }}">
 </head>
 <body class="has-side heute-page rail-on{% if today_view == 'regal' %} hz-regal{% endif %}" data-v="{{ v }}"{% if search_enabled %} data-web="1"{% endif %}>
+{# 2548/2724: gemerkte Leisten und Plaetze vor dem ersten Bild #}
+<script src="/static/heute-boot.js?v={{ v }}"></script>
 {% macro tile(s, cat) -%}
 <div class="tw{% if s.own %} own{% endif %}" data-g="{{ s.key }}" data-q="{{ (s.name ~ ' ' ~ s.host ~ ' ' ~ cat)|lower }}"{% if s.own %} data-bm="{{ s.id }}"{% endif %}>
   <a class="tile" href="{{ s.url }}" target="_blank" rel="noopener">

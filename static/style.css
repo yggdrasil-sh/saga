@@ -3338,6 +3338,8 @@ body.heute-page .cats .tw:hover .num,body.heute-page .cats.kbd .num{opacity:1}
 body.heute-page .cats .star{top:50%;transform:translateY(-50%);right:.35rem}
 body.heute-page .cats .bm-edit{top:50%;bottom:auto;transform:translateY(-50%);right:1.55rem}
 body.heute-page .cats .tw.own:hover .num{opacity:0}
+/* 2548: Platz fuer spaet geladene Teile (static/heute-boot.js, nur bis der Teil gefuellt ist) */
+html.hz-platz-recent .hz-recent{min-height:var(--hz-platz-recent)}
 body.heute-page .bm-add-row{gap:.8rem;align-items:center;margin-top:.9rem}
 /* UX-13: Schnellfeld rechts - kurzer Platzhalter, schmalere Quellen-Auswahl */
 body.heute-page .rail-add .tsrc-target{max-width:6.2rem}

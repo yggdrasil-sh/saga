@@ -83,6 +83,7 @@
       if (on && !e.firstChild) e.appendChild(HK.empty({ small: true, text: T('Hier erscheinen die Seiten, die du zuletzt geöffnet hast.'),
         action: { label: T('Neue Seite'), href: '/notes?new=1' } }));   // 2031: leerer Zustand mit naechstem Schritt
       e.hidden = !on; box.hidden = on;
+      if (window.HKPlatz) HKPlatz.fertig('recent', $('hz-recent'));   // 2548: Platz freigeben, Hoehe merken
     }
     if (!ids.length) { empty(true); share([]); return; }
     HK.api('GET', '/api/notes').then(function (d) {

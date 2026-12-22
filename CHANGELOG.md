@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **„Heute“ springt beim Laden nicht mehr (2548).** Eingeklappte Seiten- und Aufgabenleiste stehen jetzt schon vor dem
+  ersten Bild fest (`static/heute-boot.js`), und „Weitermachen“ hält beim Neuladen seine zuletzt gemessene Höhe frei.
 - **Gedächtnis als Raum: Name bleibt beim gewählten Stern (4275).** Mit vielen Projekten und wenig Breite stand ein langer
   Name weit weg über der Legende. Jetzt wird er am Stern auf den freien Platz gekürzt; ganz steht er im Detailfeld.
 - **Gedächtnis als Raum: Werkzeuge mit der Tastatur ganz sichtbar (4275).** In der einzeiligen Leiste blieb ein Knopf nach
