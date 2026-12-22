@@ -1370,7 +1370,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 ### Behoben
 - **Tageszeile: keine alte Zeile mehr, wenn der Zugriff endet (4252):** Eine offene „Heute“-Seite lädt die Zeile jetzt auch
   dann neu, wenn du eine Gruppe verlässt, die Gruppe gelöscht wird, die Datenbank aus dem geteilten Ordner verschoben,
-  in den Papierkorb gelegt, archiviert oder zur Vorlage gemacht wird oder das Konto der teilenden Person gelöscht wird.
+  in den Papierkorb gelegt, archiviert oder zur Vorlage gemacht wird oder das Konto der teilenden Person gelöscht wird. Ebenso, wenn das Teilen auf dem Server abgeschaltet wird.
 - **Tageszeile am Handy (2565):** Der Trenner „·“ steht nicht mehr allein am rechten Rand, wenn ein Teil umbricht; er
   gehört jetzt zum folgenden Teil. Doku ergänzt, wann die Tageszeile bei sehr großen Aufgabenquellen mehr nennt als die Liste.
 - **Entzogene Aufgabenquelle meldet nichts mehr (2564).** Wer eine abonnierte Datenbank nicht mehr sehen darf, bekommt bei

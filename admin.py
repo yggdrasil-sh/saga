@@ -30,7 +30,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import app as hk
 import auth
 from db import clean_line, connect as _db
-from saga import ai, appver, avatars, backups, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, raum, sandbox, sharing, userbackup, weather
+from saga import ai, appver, avatars, backups, bus, calls, chat, chat_grp, cloudflare, covers, diagstore, federation, horn, horn_ops, i18n, live, mfa, mfa_gate, netmap, publish, push, push_relay, push_stream, raum, sandbox, sharing, userbackup, weather
 from saga.core import HSTS, RESTORE_TEST, TZ, BodyLimit, LangMiddleware, SecHeaders, install_lang_ui, lang_switch_response
 from saga.i18n import t
 from version import MFA_STRICT_MIN_APP, MIN_APP, REPO, VERSION, VERSION_LABEL, channel, newer
@@ -846,6 +846,7 @@ async def settings_post(request: Request):
         _flash(request, t("Wetter: {err}", err=auth.key_moved_msg()), "err")
         return _go("/settings")
     old_prefix = auth.settings().get("group_prefix")
+    old_share = bool(auth.settings().get("share_enabled", True))
     home = int(f.get("public_home") or 0) if str(f.get("public_home") or "0").isdigit() else 0
     if home and not any(p["note_id"] == home and p["live"] for p in publish.all_published()):
         home = 0                                          # nur veroeffentlichte, erreichbare Seiten
@@ -866,6 +867,8 @@ async def settings_post(request: Request):
                  ("gallery_enabled", _on(f, "gallery_enabled")),
                  ("update_check", _on(f, "update_check")), ("default_lang", i18n.norm(f.get("default_lang")))):
         auth.save_setting(k, v)
+    if old_share != _on(f, "share_enabled"):
+        bus.emit("access.changed", {})                    # 4252: Teilen an/aus - offene "Heute"-Seiten (saga.live)
     wx = {}                                                 # 2.5 Paket 4: Wetter-Widget (Open-Meteo)
     for k in ("base_url", "geo_url"):
         wx[k], err = weather.check_url(_s(f, "weather_" + k, 300))

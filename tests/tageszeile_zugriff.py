@@ -8,10 +8,12 @@ Aufruf (saga-test): PYTHONPATH=tests/pgshim:. python tests/tageszeile_zugriff.py
 --setup / --teardown: Konten fuer tests/browser_tageszeile_zugriff.js anlegen bzw. entfernen."""
 import base64
 import hashlib
+import html
 import http.client
 import importlib.util
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -114,6 +116,29 @@ class Admin:
 
     def delete_user(self, u):
         return self.call(f"/users/{auth.get_user(u)['id']}", [("action", "delete"), ("confirm", u)])[0]
+
+    def sharing(self, on):
+        """Einstellungen wie ein Browser absenden, nur der Schalter "Teilen" geaendert."""
+        page = self.call("/settings")[1]
+        fm = next(m.group(0) for m in re.finditer(r'<form[^>]*method="post"[^>]*>.*?</form>', page, re.S)
+                  if 'name="share_enabled"' in m.group(0))
+        fields = []
+        for m in re.finditer(r'<input([^>]*)>', fm):
+            a = dict(re.findall(r'(\w+)="([^"]*)"', m.group(1)))
+            if not a.get("name") or a["name"] in ("csrf", "share_enabled") or a.get("type") == "password":
+                continue
+            if a.get("type") in ("checkbox", "radio"):
+                if "checked" in m.group(1):
+                    fields.append((a["name"], a.get("value", "1")))
+            else:
+                fields.append((a["name"], html.unescape(a.get("value", ""))))
+        for m in re.finditer(r'<select[^>]*name="([^"]+)"[^>]*>(.*?)</select>', fm, re.S):
+            sel = re.search(r'<option value="([^"]*)"[^>]*selected', m.group(2))
+            if sel:
+                fields.append((m.group(1), html.unescape(sel.group(1))))
+        for m in re.finditer(r'<textarea[^>]*name="([^"]+)"[^>]*>(.*?)</textarea>', fm, re.S):
+            fields.append((m.group(1), html.unescape(m.group(2))))
+        return self.call("/settings", fields + ([("share_enabled", "1")] if on else []))[0]
 
 
 # --- Ablaeufe -----------------------------------------------------------------------------------------------------
@@ -303,9 +328,24 @@ def server():
         s = szene("kontoweg", owner=DORA)
         s.verloren("Konto des Eigentuemers geloescht", lambda: adm.delete_user(DORA), 3.0)
 
+        # --- Teilen serverweit aus --------------------------------------------------------------------------------
+        s = szene("teilenaus")
+        try:
+            time.sleep(1.0)                      # Ereignisse vom Anlegen erst durchlassen
+            marks = {u: len(st_.ev) for u, st_ in streams.items()}
+            ok("Admin: Teilen abschalten", adm.sharing(False) == 200 and not auth.settings(fresh=True)["share_enabled"])
+            time.sleep(2.0)
+            got = {u: len([1 for t_, _ in st_.ev[marks[u]:] if t_ == "ai.today.changed"]) for u, st_ in streams.items()}
+            ok("Teilen abgeschaltet: jede betroffene Person genau einmal (Anna, Cora), der Eigentuemer nicht",
+               got == {A: 1, BEN: 0, CORA: 1}, got)
+            ok("Teilen abgeschaltet: Zeile weg", not s.sichtbar())
+        finally:
+            adm.sharing(True)
+        ok("Teilen wieder an: die Zeile ist wieder da", s.sichtbar() and "Zeile Cora" in line(CORA), line())
+
         # --- im Prozess: Widget-Push, Neuladen in einem Tab, Neustart ----------------------------------------------
         from saga import ai_today, widget_push
-        time.sleep(5.6)                          # dieser Prozess: Einstellungen 5 s zwischengespeichert
+        time.sleep(5.6)                          # dieser Prozess: Einstellungen (Teilen wieder an) 5 s zwischengespeichert
         s = szene("prozess")
         mine_db = database(A, "Eigene Liste")
         subscribe(mine_db)
