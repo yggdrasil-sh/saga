@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis: tröpfelnder Embedding-Endpunkt gibt seinen Platz nach der Frist frei (2586).** Schickte der Endpunkt alle
+  paar Sekunden ein Byte, lief der Aufruf im Hintergrund weiter und konnte alle vier Plätze belegen.
 - **Gedächtnis: `recall` mit Archiv wieder schnell (4007):** Fand `recall` keine starke Erinnerung und suchte im Archiv
   weiter, dauerte das bei einem Archiv aus etwa 15 000 Stücken 0,6 bis 6 Sekunden, je mehr Wörter die Frage hatte. Die
   Stichwortsuche fragt jetzt den Volltext-Index, statt die gespeicherten Suchvektoren aller Treffer zu lesen. Gemessen:

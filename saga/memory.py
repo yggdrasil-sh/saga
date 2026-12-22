@@ -555,7 +555,7 @@ EMBED_WORKERS = 4                # gleichzeitige Aufrufe des Endpunkts (alle Kon
 def embed(texts, c=None, timeout=None):
     """Texte -> float32-Matrix (n x dim, Zeilen Laenge 1). EmbedError bei jedem Problem. timeout = GESAMTFRIST in s
     (Verbindung, Senden, Antwort zusammen; httpx begrenzt nur je Lesevorgang): der Aufruf laeuft in einem eigenen Thread,
-    nach der Frist -> EmbedError("timeout"); der Thread endet spaetestens mit dem httpx-Zeitlimit (= Frist)."""
+    nach der Frist -> EmbedError("timeout"); der Thread endet spaetestens eine Frist nach seinem Beginn (netguard.frist)."""
     import concurrent.futures
     c = c if c is not None else ecfg()
     if not configured(c):
@@ -591,8 +591,10 @@ def _embed_http(texts, c, tmo):
             body["keep_alive"] = int(ka) if ka.lstrip("-").isdigit() else ka
     else:
         url, body = base + "/embeddings", {"model": c["model"], "input": list(texts)}
+    from saga.netguard import frist
     try:
-        r = _client(c).post(url, json=body, headers=h, timeout=httpx.Timeout(tmo, connect=min(tmo, 5.0)))
+        with frist(tmo):             # 2586: auch ein troepfelnder Endpunkt gibt den Platz nach der Frist frei
+            r = _client(c).post(url, json=body, headers=h, timeout=httpx.Timeout(tmo, connect=min(tmo, 5.0)))
     except httpx.TimeoutException:
         raise EmbedError("timeout")
     except httpx.HTTPError as ex:

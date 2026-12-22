@@ -571,7 +571,9 @@ Bindung → 409 `not_bound`; `shadow: true` ohne Datenbank → 409 `not_bound`.
 - Leistung (Messung `tests/gedaechtnis.py`): Suche + Bewertung ≤ 150 ms bei 5 000 Erinnerungen (1024 Dim.) **ohne**
   die Zeit des Endpunkts; diese steht getrennt in `ms.embed` (warm über LAN ~80 ms).
 - Endpunkt: jeder Aufruf hat eine **Gesamtfrist** (recall: `query_timeout_ms` für die Frage, die Restzeit für bis zu 8
-  nachzuholende Zeilen; Hintergrund: `timeout` je Stapel); höchstens 4 Aufrufe gleichzeitig. Während des Aufrufs hält
+  nachzuholende Zeilen; Hintergrund: `timeout` je Stapel); höchstens 4 Aufrufe gleichzeitig. Die Frist gilt auch im Thread
+  des Aufrufs (2586: jeder Lese- und Schreibvorgang bekommt nur die Restzeit, auch beim Antwortkopf) – ein tröpfelnder
+  Endpunkt belegt seinen Platz nicht darüber hinaus. Während des Aufrufs hält
   recall keine Datenbank-Verbindung und keine Transaktion.
 - Zwischenspeicher im Prozess: Vektoren aller Konten zusammen höchstens `SAGA_MEMORY_CACHE_MB` (Standard 256 MB ≈ ein
   Dutzend Gedächtnisse mit 5 000 Einträgen), verdrängt wird das am längsten unbenutzte Konto (danach einmal Nachladen,

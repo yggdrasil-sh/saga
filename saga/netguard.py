@@ -7,11 +7,13 @@ jede Adresse geprueft und genau mit der gepruefften IP verbunden ("Pinning"). TL
 gegen den Namen aus der URL. Keine Abhaengigkeit von anderen Saga-Modulen (hkcal nutzt es ebenfalls).
 """
 import concurrent.futures
+import contextlib
 from saga import sandbox
 import ipaddress
 import os
 import socket
 import threading
+import time
 
 import httpcore
 import httpx
@@ -166,6 +168,53 @@ def lookup(host, port=None, timeout=None, **kw):
 RESTORE_READ_METHODS = frozenset(("GET", "HEAD", "PROPFIND"))
 
 
+# 2586: Gesamtfrist je Anfrage. Das Zeitlimit von httpx gilt je Lese- bzw. Schreibvorgang - eine Gegenstelle, die alle paar
+# Sekunden ein Byte schickt, haelt den Thread sonst beliebig lange. Innerhalb von frist() bekommt jede NEU aufgebaute
+# Verbindung dieses Threads eine Huelle, die jedes Zeitlimit auf die Restzeit kuerzt (also auch Antwortkopf und TLS).
+# Nur fuer Clients nutzen, die ausschliesslich innerhalb von frist() anfragen (saga.memory._client).
+_frist = threading.local()
+
+
+@contextlib.contextmanager
+def frist(sek):
+    alt = getattr(_frist, "bis", None)
+    _frist.bis = time.monotonic() + sek
+    try:
+        yield
+    finally:
+        _frist.bis = alt
+
+
+def _rest(timeout, fehler):
+    bis = getattr(_frist, "bis", None)
+    if bis is None:
+        return timeout
+    rest = bis - time.monotonic()
+    if rest <= 0:
+        raise fehler("Gesamtfrist abgelaufen")
+    return rest if timeout is None else min(timeout, rest)
+
+
+class _FristStream(httpcore.NetworkStream):
+    def __init__(self, inner):
+        self.inner = inner
+
+    def read(self, max_bytes, timeout=None):
+        return self.inner.read(max_bytes, _rest(timeout, httpcore.ReadTimeout))
+
+    def write(self, buffer, timeout=None):
+        self.inner.write(buffer, _rest(timeout, httpcore.WriteTimeout))
+
+    def close(self):
+        self.inner.close()
+
+    def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+        return _FristStream(self.inner.start_tls(ssl_context, server_hostname, _rest(timeout, httpcore.ConnectTimeout)))
+
+    def get_extra_info(self, info):
+        return self.inner.get_extra_info(info)
+
+
 class GuardBackend(httpcore.SyncBackend):
     """ip_ok(ip, host, port) -> bool. Alle Adressen des Namens muessen erlaubt sein; verbunden wird mit der ersten.
     restore_hosts: Hosts, die trotz SAGA_RESTORE_TEST erreichbar bleiben (nur der lesende Backup-Client setzt sie)."""
@@ -198,7 +247,8 @@ class GuardBackend(httpcore.SyncBackend):
         last = None
         for ip in ips[:3]:                                # wie create_connection: naechste Adresse, wenn eine nicht antwortet
             try:
-                return super().connect_tcp(ip, port, *args, **kw)
+                st = super().connect_tcp(ip, port, *args, **kw)
+                return st if getattr(_frist, "bis", None) is None else _FristStream(st)
             except httpcore.ConnectError as ex:
                 last = ex
         raise last

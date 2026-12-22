@@ -1,4 +1,4 @@
-"""Einbetten bei abgelehnten Stuecken (3954): Ollama antwortet 413, wenn ein Text nicht in EINEN Batch passt (num_batch).
+"""Einbetten bei abgelehnten Stuecken (3954), Frist bei troepfelndem Endpunkt (2586): Ollama antwortet 413, wenn ein Text nicht in EINEN Batch passt (num_batch).
 
 Prueft (alles synthetisch, Fake-Ollama tests/fakeai.py auf MEM_FAKE_PORT, Test-Konten hk-test-a/-b):
 - _embed_http (Ollama) schickt options num_ctx/num_batch 8192; der OpenAI-Weg bleibt ohne options.
@@ -14,8 +14,10 @@ import contextlib
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -250,11 +252,87 @@ def p_memvec():
     pg("DELETE FROM note WHERE id=?", (dbid,))
 
 
+def troepfel(teil):
+    """Endpunkt, der alle 0,2 s ein Byte schickt - im Antwortkopf bzw. im Antworttext. -> (port, stop)."""
+    srv = socket.create_server(("127.0.0.1", 0))
+    ende = threading.Event()
+
+    def bedienen(c):
+        try:
+            c.recv(65536)
+            if teil == "kopf":
+                c.sendall(b"HTTP/1.1 200 OK\r\nX-Lang: ")
+            else:
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n")
+            for _ in range(60):                      # hoechstens 12 s
+                if ende.wait(0.2):
+                    break
+                c.sendall(b"a")
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+    def annehmen():
+        while not ende.is_set():
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=bedienen, args=(c,), daemon=True).start()
+    threading.Thread(target=annehmen, daemon=True).start()
+
+    def stop():
+        ende.set()
+        srv.close()
+    return srv.getsockname()[1], stop
+
+
+def p_frist():
+    """2586: ein troepfelnder Endpunkt belegt einen Platz nur bis zur Frist."""
+    for teil in ("kopf", "text"):
+        port, stop = troepfel(teil)
+        ec = cfg("fake-embed", "openai", url=f"http://127.0.0.1:{port}/v1")
+        try:
+            t0 = time.monotonic()
+            try:
+                memory._embed_http(["hallo"], ec, 1.0)
+                code = "ok"
+            except memory.EmbedError as ex:
+                code = ex.code
+            d = time.monotonic() - t0
+            ok(f"troepfelnder {teil}: der Aufruf selbst endet an der Frist (timeout)", code == "timeout" and d < 2.5, (code, round(d, 2)))
+            # alle 4 Plaetze belegen, danach muss ein guter Endpunkt wieder durchkommen
+            fehler = []
+
+            def einer():
+                try:
+                    memory.embed(["x"], ec, timeout=1.0)
+                except memory.EmbedError as ex:
+                    fehler.append(ex.code)
+            ts = [threading.Thread(target=einer) for _ in range(memory.EMBED_WORKERS)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            time.sleep(0.5)
+            try:
+                memory.embed(["x"], cfg("fake-embed", "openai"), timeout=2.0)
+                frei = True
+            except memory.EmbedError as ex:
+                frei = ex.code
+            ok(f"troepfelnder {teil}: nach der Frist sind die Plaetze wieder frei", fehler == ["timeout"] * 4 and frei is True, (fehler, frei))
+        finally:
+            stop()
+    memory._embed_http(["hallo"], cfg("fake-embed", "openai"), 5.0)
+    ok("normaler Endpunkt danach unveraendert", True)
+
+
 def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         time.sleep(1.0)
-        for p in (p_options, p_archiv, p_ausfall, p_memvec):
+        for p in (p_options, p_archiv, p_ausfall, p_memvec, p_frist):
             try:
                 p()
             except Exception as ex:  # noqa: BLE001
