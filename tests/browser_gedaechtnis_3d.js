@@ -465,11 +465,38 @@ async function resteLang(br) {
     await p.context().close();
   }
 }
+// gerolltes Detailfeld: andere Auswahl beginnt oben, dieselbe Auswahl neu gezeichnet bleibt stehen
+async function resteRollen(br) {
+  for (const [w, hh, handy] of [[1440, 700], [390, 844, true]]) {
+    const p = await mitProjekten(br, { viewport: { width: w, height: hh }, hasTouch: !!handy, isMobile: !!handy });
+    const oben = () => p.evaluate(() => Math.round(document.getElementById('m3-side').scrollTop));
+    const rollen = async () => { await sleep(150); await p.evaluate(() => { document.getElementById('m3-side').scrollTop = 150; }); await sleep(100); return oben(); };
+    const name = `Detailfeld ${w}x${hh}`;
+    await p.evaluate(() => { const H = window.HKMem3D, N = H.ids().map(H.node).filter((n) => n.show).sort((a, b) => b.abr - a.abr || a.id - b.id); H.select(N[0].id); });
+    const v1 = await rollen(), s1 = (await st(p)).sel;
+    await p.evaluate(() => document.querySelector('#m3-side .m3-lk').click()); await ruhe(p);
+    ok(name + ': "Verknüpft mit" zeigt den naechsten Stern von oben (4275)', v1 > 60 && (await st(p)).sel !== s1 && await oben() === 0, [v1, await oben()]);
+    const v2 = await rollen(); await p.evaluate(() => document.querySelector('#m3-col [data-c=gef]').click()); await sleep(200);
+    ok(name + ': Faerbung umschalten laesst die Stelle stehen (4275)', v2 > 60 && await oben() === v2, [v2, await oben()]);
+    const s2 = (await st(p)).sel; await p.evaluate(() => window.HKMem3D.reload()); await sleep(800);
+    ok(name + ': Neuladen der Daten laesst Auswahl und Stelle stehen (4275)', (await st(p)).sel === s2 && await oben() === v2, [v2, await oben()]);
+    await p.evaluate(() => document.querySelector('#m3-col [data-c=art]').click());
+    await rollen(); await p.evaluate(() => window.HKMem3D.select('core')); await sleep(200);
+    ok(name + ': Ich-Kern beginnt oben (4275)', await oben() === 0, await oben());
+    await p.evaluate((id) => window.HKMem3D.select(id), s1); await rollen();
+    await p.fill('#m3-q', 'Laterne im Turm'); await p.evaluate(() => document.getElementById('m3-go').click());
+    await until(async () => (await st(p)).find, 6000); await sleep(200);
+    ok(name + ': Suche beginnt oben (4275)', (await st(p)).find && await oben() === 0, await oben());
+    ok(name + ': keine Seitenfehler', !p.errs.length, p.errs);
+    await p.context().close();
+  }
+}
 async function reste4275(br) {
   await resteName(br);
   await resteTasten(br);
   await resteKlein(br);
   await resteLang(br);
+  await resteRollen(br);
 }
 
 (async () => {

@@ -351,7 +351,15 @@
     if (right != null) b.appendChild(el('span', 'm3-lk-n', right));
     return b;
   }
+  // Anderer Inhalt (Stern, Kern, Suche, Abruf) beginnt oben (4275); neu gezeichnet mit demselben Inhalt (Filter, Abruf, Neuladen) bleibt die Stelle
+  var gezeigt = null;
   function renderSide() {
+    fillSide();
+    var neu = sel === 'core' ? 'core' : sel ? sel.id : lastFind || lastRecall;
+    if (neu !== gezeigt) side.scrollTop = 0;
+    gezeigt = neu;
+  }
+  function fillSide() {
     side.textContent = ''; mess = true;
     if (!D) { side.classList.add('off'); return; }
     if (sel === 'core') {

@@ -1376,6 +1376,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   320 px Breite nur 30 px breit, und lange Namen am Stern fehlten. Die Suche steht dort jetzt in voller Breite darunter.
 - **Gedächtnis als Raum: lange Wörter bleiben im Detailfeld (4275).** Projektnamen, Titel und Adressen ohne Leerzeichen brechen
   jetzt um, statt aus der Marke und dem Feld zu laufen.
+- **Gedächtnis als Raum: Details beginnen wieder oben (4275).** Wer im gerollten Detailfeld etwas anderes wählte, landete
+  mitten im neuen Eintrag.
 - **Gedächtnis als Raum: Projekt- und Ringnamen besser lesbar (3906).** „Bewusst“, „Unterbewusst“ und die Projektnamen sind
   heller und weich dunkel hinterlegt, auch über hellen Sternhaufen.
 - **Gedächtnis als Raum: Beschriftungen nicht mehr am Rand abgeschnitten und ohne Überlappung (3888, 3906).** Namen am Rand
