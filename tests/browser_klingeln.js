@@ -91,12 +91,25 @@ const diagB = q => q.evaluate(async () => {
            call: window.HKCalls ? window.HKCalls.state() : null, hold, active: act };
 }).catch(e => 'diag: ' + e);
 
+// 3694: was liegt am Klickpunkt eines Knopfs (Mitte)? Zeigt, wer den Zeiger abfaengt, wenn ein Klick nicht ankommt: Element,
+// Anruffenster mit Meldung und Knoepfen, offene Dialoge, pointer-events, laufende Animationen
+const klickziel = (q, sel) => q.evaluate(sel => {
+  const nm = x => x ? x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') + [...x.classList].map(c => '.' + c).join('') : null;
+  const k = document.querySelector(sel); if (!k) return { fehlt: sel };
+  const r = k.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, oben = document.elementFromPoint(x, y), w = document.querySelector('.cl-win');
+  return { punkt: [Math.round(x), Math.round(y)], oben: nm(oben), kette: (() => { const l = []; for (let e = oben; e && l.length < 6; e = e.parentElement) l.push(nm(e)); return l; })(),
+           trifft: !!(oben && k.contains(oben)), zeiger: getComputedStyle(k).pointerEvents,
+           fenster: w && { cls: nm(w), z: getComputedStyle(w).zIndex, meldung: (w.querySelector('.cl-status') || {}).textContent, knoepfe: [...w.querySelectorAll('.cl-ctl button')].map(b => b.textContent.trim() || b.getAttribute('aria-label')) },
+           dialoge: [...document.querySelectorAll('dialog[open], [role=dialog], .hk-modal')].filter(d => d.offsetParent || getComputedStyle(d).position === 'fixed').map(nm),
+           animationen: document.getAnimations().filter(n => n.playState === 'running').map(n => nm(n.effect && n.effect.target)).slice(0, 10) };
+}, sel).catch(e => 'klickziel: ' + e);
+
 (async () => {
   const origin = new URL(BASE).origin;
   const browser = await chromium.launch({ channel: E.PW_CHANNEL || 'chrome', headless: true,
     args: [...(E.CHROME_LOG ? ['--enable-logging=stderr', '--v=0'] : []), ...MEDIEN_ARGS, '--unsafely-treat-insecure-origin-as-secure=' + origin,
            '--autoplay-policy=no-user-gesture-required'] });
-  const U1 = E.SAGA_USER, U2 = E.SAGA_USER2, N = +(E.RUNDEN || 6);
+  const U1 = E.SAGA_USER, U2 = E.SAGA_USER2, N = +(E.RUNDEN || 6), miss = [], ende = [];
   try {
     const a = await session(browser, U1, E.SAGA_PASS), b = await session(browser, U2, E.SAGA_PASS2);
     PAGES.A = a; PAGES.B = b;
@@ -105,7 +118,7 @@ const diagB = q => q.evaluate(async () => {
     // Live-Kanal von B beim Aufbau kuenstlich verzoegern: so kommt der Anruf sicher in der Luecke zwischen dem Laden der
     // Seite und dem ersten hello an (Testrunde: Jonas laedt /chats, Lena ruft gleich danach an)
     await b.route('**/api/events*', async r => { await sleep(2500); r.continue().catch(() => {}); });
-    const miss = [], times = [], gap = [], durs = [];
+    const times = [], gap = [], durs = [];
     // Ablauf je Runde: B laedt /chats (jede zweite Runde unmittelbar vor dem Anruf - der Anruf kommt, bevor der Live-Kanal
     // steht), A ruft an, B muss klingeln; dann abwechselnd: B lehnt ab / A legt auf / B nimmt an und A legt auf
     for (let i = 0; i < N; i++) {
@@ -165,7 +178,13 @@ const diagB = q => q.evaluate(async () => {
     await a.click('.cl-ctl .cl-red').catch(e => console.log('  Auflegen: ' + e));
     const t2 = Date.now();
     ok('W04: Neu geladen + aufgelegt -> Klingeln endet bald (< 10 s)', await until(async () => !(await b.isVisible('.cl-ring')), 10000), Date.now() - t2);
-  } catch (e) { ok('Ablauf ohne Ausnahme', false, String(e && e.stack || e).slice(0, 600)); }
+  } catch (e) {
+    // am Ende ausgeben (browser_v3.py zeigt nur die letzten 4000 Zeichen)
+    if (PAGES.A) { ende.push('  Klickziel #ct-call-v bei A: ' + JSON.stringify(await klickziel(PAGES.A, '#ct-call-v'))); await shot(PAGES.A, 'ausnahme-A').catch(() => {}); }
+    if (miss.length) ende.push('  Bis dahin ohne Klingeln: ' + JSON.stringify(miss.map(m => ({ runde: m.runde, anrufer: m.anrufer }))));
+    if (miss.length) console.log('  Zustand dabei: ' + JSON.stringify(miss));
+    ok('Ablauf ohne Ausnahme', false, String(e && e.stack || e).slice(0, 600));
+  }
   finally { await browser.close(); }
   // 3372: bei Rot die Anruf-Zeilen des Server-Logs (SAGA_SERVER_LOG setzt die Testumgebung)
   if (res.some(x => !x) && E.SAGA_SERVER_LOG && fs.existsSync(E.SAGA_SERVER_LOG)) {
@@ -173,6 +192,7 @@ const diagB = q => q.evaluate(async () => {
     console.log('  Server-Log (Anrufe, letzte 80):\n    ' + ls.slice(-80).join('\n    '));
   }
   if (res.some(x => !x)) for (const [nm, pg] of Object.entries(PAGES)) if (pg && pg.hkLog) console.log('  Seitenverlauf ' + nm + ' (letzte 60):\n    ' + pg.hkLog.slice(-60).join('\n    '));
+  if (ende.length) console.log(ende.join('\n'));
   const n = res.filter(Boolean).length;
   console.log(`\nBROWSER-KLINGELN ${n}/${res.length} - ` + (n === res.length ? 'ALLES GRUEN' : 'FEHLER'));
   process.exit(n === res.length ? 0 : 1);
