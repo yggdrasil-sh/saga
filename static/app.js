@@ -62,14 +62,15 @@
   if ($('hz-event')) $('hz-event').addEventListener('click', newEvent);
   if ($('hz-ai')) $('hz-ai').addEventListener('click', askAI);
   // KI-Assistent (static/ai.js) an/aus: Knopf "Frage Marin" nur, wenn er an ist
-  function aiBtn() {
+  function aiBtn(known) {
     var b = $('hz-ai'); if (!b) return;
     var st = window.HKAI && HKAI.state && HKAI.state();
     b.hidden = !st;
     if (st) $('hz-ai-t').textContent = T('Frage {name}', { name: (st.persona && st.persona.name) || T('Saga KI') });
+    if (known && window.HKPlatz) HKPlatz.fertig('ai', b, true);      // 2724: Status da - Platz freigeben, Breite merken
   }
-  document.addEventListener('hk-ai', aiBtn);
-  aiBtn();
+  document.addEventListener('hk-ai', function () { aiBtn(true); });
+  aiBtn(!!(window.HKAI && HKAI.state && HKAI.state()));
 
   // --- Weitermachen: zuletzt geoeffnete Seiten (wie bisher "Zuletzt" in der Seitenleiste: localStorage hk-pg-recent,
   //     gepflegt von static/pages.js, abgeglichen mit /api/notes) ---------------------------------------------------

@@ -205,11 +205,11 @@
         var add = document.getElementById('rail-cal-add');
         if (add) add.hidden = !accs.length;
         if (!accs.length) {                       // 2031: nichts verbunden - sagen, was hier erscheint, und wohin es geht
-          if (!window.HKSettings || !HK.empty) { box.hidden = true; heute(0); return null; }
+          if (!window.HKSettings || !HK.empty) { box.hidden = true; heute(0); frei(); return null; }
           box.hidden = false; list.textContent = ''; cnt.textContent = '';
           list.appendChild(HK.empty({ small: true, cls: 'rc-empty', text: T('Termine aus deinen Kalendern erscheinen hier – für heute und morgen.'),
             action: { label: T('Kalender verbinden'), run: function () { HKSettings.open('calendar'); } } }));
-          heute(0); return null;
+          heute(0); frei(); return null;
         }
         var t0 = new Date(); t0 = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate());
         return load(t0, addDays(t0, 2), fresh).then(function (d) {
@@ -233,9 +233,11 @@
           cnt.textContent = n ? String(n) : '';
           heute((map[ymd(t0)] || []).length);
           if (d.errors.length) list.appendChild(el('div', 'rc-err', '⚠ ' + d.errors.map(function (x) { return x.error; }).join(' · ')));
+          frei();
         });
-      }).catch(function () { box.hidden = true; });
+      }).catch(function () { box.hidden = true; frei(); });
     }
+    function frei() { if (window.HKPlatz) HKPlatz.fertig('cal', box); }   // 2548: Platz freigeben, Hoehe merken
     function heute(n) {                                  // "Heute" (static/app.js): Termine heute fuer die Lagezeile
       (window.HKHeute = window.HKHeute || {}).events = n; document.dispatchEvent(new CustomEvent('hk-heute'));
     }

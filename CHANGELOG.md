@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **„Heute“: Termine-Block und Knopf „Frage …“ verschieben nichts mehr (2724).** Beide halten beim Neuladen ihren
+  zuletzt gemessenen Platz frei, bis sie geladen sind.
 - **„Heute“ springt beim Laden nicht mehr (2548).** Eingeklappte Seiten- und Aufgabenleiste stehen jetzt schon vor dem
   ersten Bild fest (`static/heute-boot.js`), und „Weitermachen“ hält beim Neuladen seine zuletzt gemessene Höhe frei.
 - **Gedächtnis als Raum: Name bleibt beim gewählten Stern (4275).** Mit vielen Projekten und wenig Breite stand ein langer

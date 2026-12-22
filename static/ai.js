@@ -754,7 +754,7 @@
   };
 
   api('GET', '/api/ai/status').then(function (d) {
-    if (!d || !d.enabled) return;
+    if (!d || !d.enabled) { document.dispatchEvent(new CustomEvent('hk-ai')); return; }   // 2724: "Heute" gibt den Platz frei
     A.st = d; headBtn(); paintHead(); askPh();
     document.dispatchEvent(new CustomEvent('hk-ai'));               // "Heute": Schnellaktion "Frage …"
   }).catch(function () { /* kein Assistent */ });

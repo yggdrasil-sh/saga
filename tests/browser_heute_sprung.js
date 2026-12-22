@@ -74,6 +74,8 @@ async function laden(p) {
       const m = await laden(p);
       console.log('     ' + name + ': CLS ' + m.cls + ' ' + JSON.stringify(m.ls));
       ok(name + ': CLS beim Neuladen < 0,05', m.cls < 0.05, m);
+      // 2724: Termine-Block und Knopf "Frage ..." halten ihren Platz - nichts verschiebt die Aufgabenleiste, Gesamtwert < 0,02
+      ok(name + ': Aufgabenleiste springt nicht, CLS gesamt < 0,02', m.cls < 0.02 && !/rail-(head|add|list)/.test(JSON.stringify(m.ls)), m);
       const z = await p.evaluate(() => ({ cards: document.querySelectorAll('#hz-cards .hz-card').length, ai: !document.getElementById('hz-ai').hidden,
         side: document.body.classList.contains('side-hidden'), rail: document.body.classList.contains('rail-on') }));
       ok(name + ': Inhalt da (4 Karten, Frage-Knopf), Leisten wie gemerkt', z.cards === 4 && z.ai && z.side === (st['hk-pg-side'] === '0') && z.rail === (st['hk-rail'] !== '0'), z);
