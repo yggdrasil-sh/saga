@@ -292,7 +292,9 @@ canal en directo sin retraso, también tras minutos de silencio; la conexión pu
 31 minutos de reposo; subida de 9 MB; una llamada por el túnel; sin probar: Docker en lugar de Podman, Let's Encrypt,
 bloqueo por país y listas de bloqueo, `node64.proxy.network`). Node64 también puede crear el host de proxy él mismo a
 partir de etiquetas de Docker (datos extra del contenedor): plantilla en `docker-compose.yml`, servicio `saga`; en esos
-hosts WebSockets también queda activado (probado con 1.7.13).
+hosts WebSockets también queda activado (probado con 1.7.13). Si más tarde eliminas el contenedor, el host se queda en
+Node64 y solo se puede borrar cuando la lectura de etiquetas de Docker (PROXY64 → Docker) está desactivada (observado
+con 1.7.13).
 
 ¿Saga detrás de CGNAT/DS-Lite (sin IPv4 pública propia)? **CDN64** de ipv64.net hace accesible Node64 sin abrir puertos;
 necesita una cuenta de ipv64 y no está probado con Saga. Para más capacidad en llamadas de grupo grandes se añade un

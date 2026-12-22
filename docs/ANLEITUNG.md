@@ -313,7 +313,9 @@ Zeitlimits und Upload-Grenze kann man so lassen (geprüft mit Node64 1.7.13 unte
 auch nach Minuten Ruhe; Push-Verbindung der Android-App nach 31 Minuten Ruhe noch offen; Upload 9 MB; Anruf über den
 Tunnel; nicht geprüft: Docker statt Podman, Let's Encrypt, Ländersperre und Blocklisten, `node64.proxy.network`). Node64
 kann den Proxy-Host auch selbst aus Docker-Labels (Zusatzangaben am Container) anlegen: Vorlage in der
-`docker-compose.yml` beim Dienst `saga`; WebSockets sind bei solchen Hosts ebenfalls an (geprüft mit 1.7.13).
+`docker-compose.yml` beim Dienst `saga`; WebSockets sind bei solchen Hosts ebenfalls an (geprüft mit 1.7.13). Entfernst
+du den Container später, bleibt der Host in Node64 stehen und lässt sich erst löschen, wenn „Docker-Labels auswerten“
+(PROXY64 → Docker) ausgeschaltet ist (beobachtet mit 1.7.13).
 
 Saga steht hinter CGNAT/DS-Lite (keine eigene öffentliche IPv4)? **CDN64** von ipv64.net macht Node64 ohne
 Portfreigabe erreichbar – das braucht ein ipv64-Konto und ist mit Saga nicht getestet. Mehr Leistung für große

@@ -285,7 +285,8 @@ delay, even after minutes of silence; the Android app's push connection still op
 call through the tunnel; not tested: Docker instead of Podman, Let's Encrypt, country block and blocklists,
 `node64.proxy.network`). Node64 can also create the proxy host itself from Docker labels (extra metadata on the
 container): see the template in `docker-compose.yml` at the `saga` service; such hosts get WebSockets on as well (tested
-with 1.7.13).
+with 1.7.13). If you remove the container later, the host stays in Node64 and can only be deleted once reading Docker
+labels (PROXY64 → Docker) is turned off (observed with 1.7.13).
 
 Saga behind CGNAT/DS-Lite (no public IPv4 of your own)? ipv64.net's **CDN64** makes Node64 reachable without port
 forwarding – it needs an ipv64 account and is not tested with Saga. For more capacity in large group calls, add a
