@@ -132,7 +132,7 @@ const klickziel = (q, sel) => q.evaluate(sel => {
       const t0 = Date.now();
       await a.click('#ct-call-v');
       const rang = await until(() => b.isVisible('.cl-ring'), 15000);
-      const st = await a.evaluate(() => { const s = document.querySelector('.cl-win .cl-st, .cl-win'); return s ? s.textContent.slice(0, 80) : ''; });
+      const st = await a.evaluate(() => { const s = document.querySelector('.cl-win .cl-status') || document.querySelector('.cl-win'); return s ? s.textContent.slice(0, 80) : ''; });
       times.push(rang ? Date.now() - t0 : -1);
       if (!rang) {
         const m = { runde: i + 1, reload, anrufer: st, b: await diagB(b), a: await diagB(a) }; miss.push(m); await shot(b, 'klingeln-' + (i + 1) + '-fehlt');
@@ -150,6 +150,10 @@ const klickziel = (q, sel) => q.evaluate(sel => {
         await sleep(1500); const d1 = [await dsec(a), await dsec(b)]; await sleep(3000); const d2 = [await dsec(a), await dsec(b)];
         durs.push({ d1, d2 });
         await a.click('.cl-ctl .cl-red').catch(() => {});
+      } else if (await a.isVisible('.cl-win.cl-done .cl-ctl .cl-pill')) {
+        // 3694: gescheiterter Anruf (z. B. Bremse des Servers) - das Fenster mit der Meldung bleibt ueber der ganzen Seite, bis die
+        // Person es schliesst; ohne das traf der naechste Klick auf #ct-call-v das Fenster. Als Fehler zaehlt die Runde trotzdem (miss).
+        await a.click('.cl-win.cl-done .cl-ctl .cl-pill', { timeout: 4000 }).catch(() => {});   // "Schliessen"
       } else await a.click('.cl-ctl .cl-red').catch(() => {});
       await until(() => a.evaluate(() => !window.HKCalls.state()), 10000);
       await until(async () => !(await b.isVisible('.cl-ring')) && await b.evaluate(() => !window.HKCalls.state()), 10000);
@@ -181,7 +185,6 @@ const klickziel = (q, sel) => q.evaluate(sel => {
   } catch (e) {
     // am Ende ausgeben (browser_v3.py zeigt nur die letzten 4000 Zeichen)
     if (PAGES.A) { ende.push('  Klickziel #ct-call-v bei A: ' + JSON.stringify(await klickziel(PAGES.A, '#ct-call-v'))); await shot(PAGES.A, 'ausnahme-A').catch(() => {}); }
-    if (miss.length) ende.push('  Bis dahin ohne Klingeln: ' + JSON.stringify(miss.map(m => ({ runde: m.runde, anrufer: m.anrufer }))));
     if (miss.length) console.log('  Zustand dabei: ' + JSON.stringify(miss));
     ok('Ablauf ohne Ausnahme', false, String(e && e.stack || e).slice(0, 600));
   }
@@ -192,6 +195,7 @@ const klickziel = (q, sel) => q.evaluate(sel => {
     console.log('  Server-Log (Anrufe, letzte 80):\n    ' + ls.slice(-80).join('\n    '));
   }
   if (res.some(x => !x)) for (const [nm, pg] of Object.entries(PAGES)) if (pg && pg.hkLog) console.log('  Seitenverlauf ' + nm + ' (letzte 60):\n    ' + pg.hkLog.slice(-60).join('\n    '));
+  if (miss.length) ende.push('  Ohne Klingeln, Meldung beim Anrufer: ' + JSON.stringify(miss.map(m => ({ runde: m.runde, anrufer: m.anrufer }))));
   if (ende.length) console.log(ende.join('\n'));
   const n = res.filter(Boolean).length;
   console.log(`\nBROWSER-KLINGELN ${n}/${res.length} - ` + (n === res.length ? 'ALLES GRUEN' : 'FEHLER'));
