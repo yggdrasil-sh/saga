@@ -129,7 +129,7 @@ Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 
   Stand: `UMG_BIN=<ordner>` mit `gjallarhorn` und `saga-media`.
 - Ports je Slot: Server `9001+10·slot` (Admin +1, saga-media intern +2, Knoten +3, Föderation +4…+9), Hilfsports
   `19001+10·slot` (Gravatar-Attrappe +3). Feste Ports der Reihen (8080, 389, 8094–8097 …) gibt es nur im Namensraum.
-- `einrichten`: Test-CA unter `$UMG/ca/` (nur Test-Schlüssel, 30 Tage), NSS-DB in `$UMG/home` (Chromium vertraut der
+- `einrichten`: Test-CA unter `$UMG/ca/` (nur Test-Schlüssel, 365 Tage), NSS-DB in `$UMG/home` (Chromium vertraut der
   CA nur mit `HOME=$UMG/home`), ldaptor/twisted unter `$UMG/pylib`, `calls.js` aus E0 (`cfac8b11`) und v2.3.0 (voller
   Klon nötig), Ton-Datei, gjallarhorn/saga-media aus dem Worktree (`$UMG/bin-<rev>`); prüft `age`
   (`UMG_GOBIN`), Python-Playwright (`UMG_PWLIB`) und `pg_trgm` (Paket `postgresql16-contrib`).
