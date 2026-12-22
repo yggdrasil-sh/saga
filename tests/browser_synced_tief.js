@@ -88,12 +88,27 @@ function tog(n, inner, pre) {
   const wa = await mk('TS4288 Widget Original', [{ id: 'o', type: 'synced', data: { blocks: [kz(d2, 'Im Original')] } }]);
   const wsid = (await get(wa))[0].data.sid;
   const wb = await mk('TS4288 Widget Kopie', [P('oben', 'Seite'), kz(d7, 'Der Seite'), { id: 'k', type: 'synced', data: { sid: wsid } }]);
+  // auch nicht kurz: jeden Stand der Kopie mitschreiben (beim Aufbau wird ein Widget vor dem Einhaengen gezeichnet)
+  await ctx.addInitScript(() => { window.__falsch = []; new MutationObserver(() => { document.querySelectorAll('.hk-sync.copy .wg-blk').forEach((w) => { if (/(^|\D)7(\D|$)/.test(w.textContent)) window.__falsch.push(w.textContent); }); }).observe(document, { subtree: true, childList: true, characterData: true }); });
   await open(wb); await sleep(2500);
   const lesen = () => p.evaluate(() => Array.from(document.querySelectorAll('#pg-editor .wg-blk')).map((w) => ({ copy: !!w.closest('.hk-sync.copy'), text: w.innerText.replace(/\s+/g, ' ') })));
   const wv = await lesen();
   const seite = wv.find((x) => !x.copy), kopie = wv.find((x) => x.copy);
   ok('Widget der Seite zeigt seinen Wert', !!seite && /7/.test(seite.text), wv);
   ok('Widget in der Kopie zeigt nicht den Wert des Seiten-Widgets', !!kopie && !/7/.test(kopie.text), wv);
+  const kurz = await p.evaluate(() => window.__falsch.slice(0, 2));
+  ok('auch nicht kurz waehrend des Aufbaus', kurz.length === 0, kurz);
+
+  // dasselbe beim Aufklappen: in Editor.js entsteht der Inhalt eines Ausklappblocks erst dann, die Werte sind da schon geladen
+  const za = await mk('TS4288 Widget Original zu', [{ id: 'o', type: 'synced', data: { blocks: [{ id: 'zu', type: 'toggle', data: { title: 'Zu', open: false, blocks: [kz(d2, 'Aufgeklappt')] } }] } }]);
+  const zsid = (await get(za))[0].data.sid;
+  const zb = await mk('TS4288 Widget Kopie zu', [P('oben', 'Seite'), kz(d7, 'Der Seite'), { id: 'k', type: 'synced', data: { sid: zsid } }]);
+  await open(zb); await sleep(2500);
+  await p.evaluate(() => { window.__falsch.length = 0; });
+  await p.click('#pg-editor .hk-sync.copy .tgl-btn, #pg-editor .hk-sync.copy [aria-label="Auf- oder zuklappen"]');
+  await sleep(2500);
+  const auf = await p.evaluate(() => ({ falsch: window.__falsch.slice(0, 2), da: document.querySelectorAll('#pg-editor .hk-sync.copy .wg-blk').length }));
+  ok('beim Aufklappen: Widget da, nie mit dem Wert der Seite', auf.da > 0 && auf.falsch.length === 0, auf);
 
   ok('keine Seitenfehler', errs.length === 0, errs.slice(0, 5));
   for (const id of made.reverse()) await api('DELETE', '/api/notes/' + id).catch(() => {});
