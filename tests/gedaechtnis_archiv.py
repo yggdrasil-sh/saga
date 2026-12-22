@@ -794,6 +794,8 @@ def p_leistung_lang():
                           + [(V, sid, "claude-code", "", 499, 0, NOW - 86400, "ziel3", "server backup fehlercode", "ziel3", NOW)])
         out = MA.suche(V, "server backup fehler", None, None, 3)
         ok("4007 bester Treffer steht vorn, auch wenn der Index ihn hinter 100 frischere stellt", out and out[0]["nr"] == 499, out)
+        out = MA.suche(V, "node3\x00 kranich laterne", None, None, 3)          # Pruefer 4: MCP reicht NUL aus JSON durch
+        ok("4007 NUL-Zeichen in der Frage: Suche laeuft weiter", out and out[0]["nr"] == 99, out)
     finally:
         for u in (U, V):
             pg("DELETE FROM mem_archiv WHERE uid=?", (u,))

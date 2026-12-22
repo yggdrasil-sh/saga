@@ -27,7 +27,7 @@ import numpy as np
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from db import connect as _db
+from db import clean_str, connect as _db
 from saga import memory_geheim as G
 from saga.api_v1 import Fail
 from saga.core import TZ, _body, t
@@ -1013,7 +1013,7 @@ def _stichwort_ids(c, worte, n_rare, kws, where, fa, now, mit_vek, w=None, k=K_K
     rows = c.execute("WITH t AS MATERIALIZED (SELECT m.id AS aid, bit_or(1::bigint << (w.i - 1)::int) AS b FROM unnest(?::text[]) "
                      "WITH ORDINALITY AS w(t, i) JOIN mem_archiv m ON m.tsv @@ plainto_tsquery('simple', w.t) GROUP BY m.id) "
                      f"SELECT id, t.b, GREATEST(zeit, COALESCE(last_hit, 0)) FROM t JOIN mem_archiv ON id = t.aid WHERE {where}",
-                     [worte] + fa).fetchall()
+                     [[clean_str(x) for x in worte]] + fa).fetchall()       # db bereinigt nur einzelne Texte (NUL aus MCP)
     for x in ("enable_seqscan", "enable_indexscan", "jit"):
         c.execute(f"SET LOCAL {x} = DEFAULT")
     if not rows:
