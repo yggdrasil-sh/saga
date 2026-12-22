@@ -1441,7 +1441,8 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
             print(f"notes: Seite {nid} {'gesperrt' if b['locked'] else 'entsperrt'} ({src})", flush=True)
         # Live-Kanal (1.4): wer die Seite gerade offen hat, laedt still neu bzw. bekommt einen Hinweis (nach dem Commit)
         # meta: weder Inhalt noch Titel (Eigenschaften, Symbol, Ort ...) - rev bleibt, Web zieht still nach
-        bus.fire("note.saved", c, note_id=nid, owner=owner, rev=old[3] + (1 if content else 0), by=by_, updated=now, origin=origin,
+        stand = (sync_plan or {}).get("rev") or old[3] + (1 if content else 0)    # 4341: ein zugezogenes Original hebt sie an
+        bus.fire("note.saved", c, note_id=nid, owner=owner, rev=stand, by=by_, updated=now, origin=origin,
                  meta=not content)
         if any(k in b for k in ("props", "title", "icon", "cover", "cover_pos")):
             # Datenbank-Zeile: auch an Betrachter der Tabelle (BUG-049); Titelbild = Kartenbild der Galerie (Bug 2122)
@@ -1469,7 +1470,7 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                 or ("title" in b and _title_in(b["title"]) != old[0])):
             tree_changed(c, owner, [nid], "moved" if "parent_id" in b else "updated", origin, before=moved_from)
         rc = row_calc(c, owner, uid, nid) if ("props" in b or "title" in b) else None      # 2.5: Formeln/Rollups der Zeile
-    out = {"ok": True, "updated": now, "rev": old[3] + (1 if content else 0)}
+    out = {"ok": True, "updated": now, "rev": stand}
     if row_changed is not None:               # Bugs-DB 2351: nur bei Zeilen mit Eigenschaften im Aufruf (neue Antwortfeld, additiv)
         out["props_rev"] = old[6] + (1 if props_bump else 0)
     if rc is not None:

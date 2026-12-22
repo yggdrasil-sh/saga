@@ -261,11 +261,41 @@ def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
     return json.dumps(doc, ensure_ascii=False), plan
 
 
+def heimat_rev(c, rev, sids, nid):
+    """4341: Revisionen sind je Seite gezaehlt, der Client merkt sich nur die Zahl (src.rev). Wechselt ein Original die
+    Seite, muss die neue Heimat ueber jeder Zahl liegen, die an der alten ausgegeben wurde - sonst gaelte ein alter Stand
+    als aktuell und ueberschriebe Fremdes. -> Revision, die die neue Seite mindestens braucht (rev oder mehr)."""
+    for sid in sids:
+        r = c.execute("SELECT s.note_id, s.rev, n.rev FROM synced_block s LEFT JOIN note n ON n.id=s.note_id WHERE s.sid=?", (sid,)).fetchone()
+        if r and r[0] != nid:
+            rev = max(rev, r[1] + 1, (r[2] or 0) + 1)
+    return rev
+
+
+def _basis_anderswo(c, sid, srev):
+    """4341: Inhalt des Originals zur Revision srev auf der Seite, auf der es damals stand (vor einem Umzug), oder None.
+    Dient nur als Basis des Zusammenfuehrens, nichts davon wird angezeigt."""
+    for nid, body in c.execute("SELECT note_id, body FROM note_base WHERE rev=? AND format='blocks' AND body LIKE ? LIMIT 20",
+                               (srev, f"%{sid}%")).fetchall():
+        try:
+            ob = _find(json.loads(ensure_ids(body, "blocks", nid)), sid)
+        except ValueError:
+            continue
+        if ob:
+            return ob["data"]["blocks"]
+    return None
+
+
 def after_save(c, plan, uid, rev, now, origin=None):
     """Nach dem UPDATE der Seite: Tabellen nachfuehren, Durchschreiben ausfuehren, Seiten mit Kopien benachrichtigen.
     -> {sid: Ergebnis} fuer die Antwort (nur Durchschreiben: "ok" | "merged" | "denied" | "locked" | "gone" | "stale")."""
     nid, owner = plan["nid"], plan["owner"]
     changed = []
+    neu = heimat_rev(c, rev, plan["originals"], nid)     # 4341: Original kommt von einer anderen Seite
+    if neu != rev:
+        c.execute("UPDATE note SET rev=? WHERE id=? AND uid=?", (neu, nid, owner))
+        c.execute("UPDATE note_base SET rev=? WHERE note_id=? AND rev=?", (neu, nid, rev))
+        rev = plan["rev"] = neu
     for sid, (bid, blocks) in plan["originals"].items():
         content = json.dumps(blocks, ensure_ascii=False)
         r = c.execute("SELECT content, note_id, gone_at FROM synced_block WHERE sid=?", (sid,)).fetchone()
@@ -356,13 +386,15 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
     if _canon(mine) == _canon(theirs):
         return "ok"
     base = None
-    if srev >= row[3]:
+    if srev == row[3]:
         base = theirs                                    # seit dem Lesen unveraendert: einfach uebernehmen
-    else:
+    else:                                                # auch groesser: die Zahl stammt von einer frueheren Seite (4341)
         bs = base_of(c, a, srev)
         if bs and bs[2] == "blocks":
             ob = _find(json.loads(ensure_ids(bs[1], "blocks", a) or '{"blocks": []}'), sid)
             base = ob["data"]["blocks"] if ob else None
+        if base is None:
+            base = _basis_anderswo(c, sid, srev)
     info = {"conflicts": [], "lost": []}
     if base is None:
         return "stale"                                   # Basis zu alt (nicht mehr in note_base): nichts ueberschreiben

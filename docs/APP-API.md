@@ -287,6 +287,9 @@ Speichervorgänge). Ob ein Server das kann: `/api/version` → `features` enthä
 | `at` | `"end"` (Standard) oder `"start"` – oberste Ebene des Ziels |
 
 Antwort `200`: `{"ok": true, "rev_a", "rev_b", "ids": [IDs im Ziel], "renamed": {alt: neu}, "files_copied", "unsigned", "comments", "updated"}`.
+Die Revisionen sind die neuen Stände, nicht immer „alt + 1“: Wandert das Original eines synchronisierten Blocks mit, liegt
+`rev_b` auch über der Revision von `a`. Dasselbe gilt für die `rev` in der Antwort eines `PATCH`, mit dem eine Seite die neue
+Heimat eines Originals wird. Immer die gemeldete Zahl übernehmen.
 
 - **Rechte**: Rolle `edit` (oder Eigentümer) auf **beiden** Seiten, sonst 403 bzw. 404 (kein Zugriff). Gesperrte Seite → 423;
   Datenbank als Ziel, Text-Notizen, `a == to` → 400; unbekannte ID oder `after` → 404.

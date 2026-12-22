@@ -316,15 +316,19 @@ def _move(c, uid, a, b, ids, after, at, rev_a, rev_b, origin, made):
     if len(body_b) > NOTE_BLOCKS_MAX:
         raise _Stop(_err(t("Seite zu groß"), 413))
     now = time.time()
-    for nid, owner, r, body in ((a, owner_a, ra, body_a), (b, owner_b, rb, body_b)):
+    # 4341: wandert ein Original mit, liegt die Zielseite danach ueber jeder an der Quelle ausgegebenen Zahl
+    new_a = ra[3] + 1
+    wandert = any(x.get("type") == "synced" and isinstance((x.get("data") or {}).get("blocks"), list) for x in _iter_blocks(moved))
+    new_b = max(rb[3], ra[3] if wandert else 0) + 1
+    for nid, owner, r, body, new in ((a, owner_a, ra, body_a, new_a), (b, owner_b, rb, body_b, new_b)):
         _snapshot(c, owner, nid, r[:3], now, force=True, author=r[5], by=uid)
-        c.execute("UPDATE note SET body=?, rev=rev+1, updated_by=?, updated_actor=?, updated=? WHERE id=? AND uid=?",
-                  (body, uid, actor.note_actor(), now, nid, owner))
-        keep_base(c, nid, r[3] + 1, r[0], body, "blocks", now, (r[3], r[0], r[1], r[2]))
+        c.execute("UPDATE note SET body=?, rev=?, updated_by=?, updated_actor=?, updated=? WHERE id=? AND uid=?",
+                  (body, new, uid, actor.note_actor(), now, nid, owner))
+        keep_base(c, nid, new, r[0], body, "blocks", now, (r[3], r[0], r[1], r[2]))
     # 2.5 (P6-5/P6-6): Erwaehnungen still nachfuehren (Verschieben benachrichtigt nicht), synchronisierte Originale/Kopien
     for nid, owner, r, body in ((a, owner_a, ra, body_a), (b, owner_b, rb, body_b)):
         mentions.sync(c, owner, nid, r[1], body, uid, silent=True)
-    synced.moved(c, a, b, owner_b, moved, rb[3] + 1, now)
+    synced.moved(c, a, b, owner_b, moved, new_b, now)
     # Kommentare: Unterhaltungen an den verschobenen Bloecken (Antworten tragen dieselbe block_id) wandern mit
     moved_ids = [x for x in old_ids if isinstance(x, str)]
     n_comments = 0
@@ -334,8 +338,8 @@ def _move(c, uid, a, b, ids, after, at, rev_a, rev_b, origin, made):
                                   (a, *part_ids)).fetchall():
             c.execute("UPDATE note_comment SET note_id=?, owner_uid=?, block_id=? WHERE id=?", (b, owner_b, ren.get(old, old), cid))
             n_comments += 1
-    for nid, owner, r in ((a, owner_a, ra), (b, owner_b, rb)):
-        bus.fire("note.saved", c, note_id=nid, owner=owner, rev=r[3] + 1, by=uid, updated=now, origin=origin)
+    for nid, owner, new in ((a, owner_a, new_a), (b, owner_b, new_b)):
+        bus.fire("note.saved", c, note_id=nid, owner=owner, rev=new, by=uid, updated=now, origin=origin)
         bus.fire("page.content", c, owner=owner, note_id=nid, by=uid)      # 2.5: Webhooks page/row.updated auf beiden Seiten
-    return JSONResponse({"ok": True, "rev_a": ra[3] + 1, "rev_b": rb[3] + 1, "ids": [ren.get(x, x) for x in ids if x in set(old_ids)],
+    return JSONResponse({"ok": True, "rev_a": new_a, "rev_b": new_b, "ids": [ren.get(x, x) for x in ids if x in set(old_ids)],
                          "renamed": ren, "files_copied": copied, "unsigned": unsigned, "comments": n_comments, "updated": now})
