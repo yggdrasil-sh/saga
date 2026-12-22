@@ -720,6 +720,33 @@ def dns_case(ai_saga):
     cur = auth.settings(fresh=True)["ai"]
     ok(f"2494: gemischte DNS-Antwort (privat + oeffentlich) -> abgelehnt, Hinweis internet, Einwilligung neu ({err})",
        "im Internet statt im Heimnetz" in err and ai_saga.endpoint_net(cur) == "internet" and ai_saga.consent(D)["state"] == "stale", err)
+    # 4b) 2533: Sperrfilter-Antwort (0.0.0.0, ::, Doku-Netze) - nie verbinden, eigene Meldung, Einwilligung bleibt gueltig
+    setai(pinned=["10.20.30.40"], left_home=None)
+    for ip in ("0.0.0.0", "::", "::ffff:0.0.0.0", "192.0.2.7", "198.51.100.7", "203.0.113.7", "2001:db8::7"):
+        chk = sai.ip_checker(auth.settings(fresh=True)["ai"])
+        err = model(ip)
+        cur = auth.settings(fresh=True)["ai"]
+        ok(f"2533: {ip}: nicht verbunden, Meldung nennt den DNS-Filter, keine Markierung, Einwilligung gilt ({err[:60]})",
+           not chk(ip, EP_HOST, 443) and "DNS-Filter" in err and "nichts gesendet" in err and "im Internet" not in err
+           and not cur.get("left_home") and ai_saga.endpoint_net(cur) == "home" and ai_saga.consent(D)["state"] == "granted",
+           (err, cur.get("left_home"), ai_saga.consent(D)))
+    for ip in ("100.64.0.7", "8.8.8.8"):                  # CGNAT/VPN und oeffentlich: wie bisher Rueckfall auf "im Internet"
+        setai(pinned=["10.20.30.40"], left_home=None)
+        err = model(ip)
+        cur = auth.settings(fresh=True)["ai"]
+        ok(f"2533: {ip} wie bisher: abgelehnt, 'im Internet', Einwilligung neu", "im Internet statt im Heimnetz" in err
+           and ai_saga.endpoint_net(cur) == "internet" and ai_saga.consent(D)["state"] == "stale", (err, cur.get("left_home")))
+    err = model("0.0.0.0")
+    ok("2533: Sperrfilter-Antwort hebt eine echte Markierung nicht auf", "im Internet statt im Heimnetz" in err
+       and ai_saga.consent(D)["state"] == "stale", err)
+    alt = {"url": f"https://{EP_HOST}/v1", "pinned": ["10.20.30.40"], "ip": "0.0.0.0", "at": 1.0}
+    setai(pinned=["10.20.30.40"], left_home=alt)
+    cur = auth.settings(fresh=True)["ai"]
+    chk = sai.ip_checker(cur)
+    ok("2533: fruehere Markierung wegen 0.0.0.0 zaehlt nicht mehr (Einwilligung gilt wieder), Sperre gilt weiter",
+       ai_saga.endpoint_net(cur) == "home" and ai_saga.consent(D)["state"] == "granted" and not chk("0.0.0.0", EP_HOST, 443)
+       and not chk("8.8.8.8", EP_HOST, 443) and ai_saga.endpoint_net(auth.settings(fresh=True)["ai"]) == "internet",
+       auth.settings(fresh=True)["ai"].get("left_home"))
     # 5) Festgehalten gemischt (privat + oeffentlich) = schon "internet": wie bisher (oeffentlich + festgehalten erlaubt)
     setai(pinned=["10.20.30.40", "8.8.4.4"], left_home=None)
     chk = sai.ip_checker(auth.settings(fresh=True)["ai"])

@@ -1506,6 +1506,7 @@
  "Der Modell-Endpunkt liegt jetzt im Internet statt im Heimnetz – es wurde nichts gesendet. Bitte im Admin-Bereich prüfen und neu speichern.": "ตอนนี้เอนด์พอยต์ของโมเดลอยู่บนอินเทอร์เน็ตแทนเครือข่ายภายในบ้าน – ไม่ได้ส่งอะไรออกไป โปรดตรวจสอบในส่วนผู้ดูแลระบบแล้วบันทึกอีกครั้ง",
  "Der Modell-Endpunkt meldet einen Fehler.": "เอนด์พอยต์ของโมเดลแจ้งข้อผิดพลาด",
  "Der Name des Controllers lässt sich nicht auflösen.": "ไม่สามารถแปลงชื่อของตัวควบคุมได้",
+ "Der Name des Modell-Endpunkts führt gerade zu keiner gültigen Adresse, vielleicht blockt ihn ein DNS-Filter – es wurde nichts gesendet. Bitte DNS und Sperrlisten prüfen.": "ตอนนี้ชื่อเอนด์พอยต์ของโมเดลไม่ได้นำไปยังที่อยู่ที่ใช้ได้ อาจถูกตัวกรอง DNS บล็อกไว้ – ไม่ได้ส่งอะไรออกไป โปรดตรวจสอบ DNS และรายการบล็อก",
  "Der Name enthält keine erlaubten Zeichen. Erlaubt: Buchstaben, Ziffern, Leerzeichen, Punkt, Bindestrich, Apostroph.": "ชื่อไม่มีอักขระที่อนุญาต อนุญาต: ตัวอักษร ตัวเลข ช่องว่าง จุด ขีดกลาง อะพอสทรอฟี",
  "Der Name ist zu lang (höchstens {n} Zeichen).": "ชื่อยาวเกินไป (ไม่เกิน {n} ตัวอักษร)",
  "Der Name lässt sich nicht auflösen.": "ไม่สามารถแปลงชื่อได้",

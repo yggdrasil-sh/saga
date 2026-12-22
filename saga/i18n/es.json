@@ -1506,6 +1506,7 @@
  "Der Modell-Endpunkt liegt jetzt im Internet statt im Heimnetz – es wurde nichts gesendet. Bitte im Admin-Bereich prüfen und neu speichern.": "El endpoint del modelo está ahora en internet en lugar de en tu red doméstica: no se envió nada. Revísalo en el área de administración y vuelve a guardar.",
  "Der Modell-Endpunkt meldet einen Fehler.": "El endpoint del modelo informa de un error.",
  "Der Name des Controllers lässt sich nicht auflösen.": "No se puede resolver el nombre del controlador.",
+ "Der Name des Modell-Endpunkts führt gerade zu keiner gültigen Adresse, vielleicht blockt ihn ein DNS-Filter – es wurde nichts gesendet. Bitte DNS und Sperrlisten prüfen.": "El nombre del endpoint del modelo no lleva ahora a ninguna dirección válida; quizá lo bloquea un filtro DNS. No se envió nada. Conviene revisar el DNS y las listas de bloqueo.",
  "Der Name enthält keine erlaubten Zeichen. Erlaubt: Buchstaben, Ziffern, Leerzeichen, Punkt, Bindestrich, Apostroph.": "El nombre no contiene caracteres permitidos. Permitidos: letras, dígitos, espacios, punto, guion, apóstrofo.",
  "Der Name ist zu lang (höchstens {n} Zeichen).": "El nombre es demasiado largo (máximo {n} caracteres).",
  "Der Name lässt sich nicht auflösen.": "No se puede resolver el nombre.",

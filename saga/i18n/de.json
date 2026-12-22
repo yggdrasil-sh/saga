@@ -1506,6 +1506,7 @@
  "Der Modell-Endpunkt liegt jetzt im Internet statt im Heimnetz – es wurde nichts gesendet. Bitte im Admin-Bereich prüfen und neu speichern.": "Der Modell-Endpunkt liegt jetzt im Internet statt im Heimnetz – es wurde nichts gesendet. Bitte im Admin-Bereich prüfen und neu speichern.",
  "Der Modell-Endpunkt meldet einen Fehler.": "Der Modell-Endpunkt meldet einen Fehler.",
  "Der Name des Controllers lässt sich nicht auflösen.": "Der Name des Controllers lässt sich nicht auflösen.",
+ "Der Name des Modell-Endpunkts führt gerade zu keiner gültigen Adresse, vielleicht blockt ihn ein DNS-Filter – es wurde nichts gesendet. Bitte DNS und Sperrlisten prüfen.": "Der Name des Modell-Endpunkts führt gerade zu keiner gültigen Adresse, vielleicht blockt ihn ein DNS-Filter – es wurde nichts gesendet. Bitte DNS und Sperrlisten prüfen.",
  "Der Name enthält keine erlaubten Zeichen. Erlaubt: Buchstaben, Ziffern, Leerzeichen, Punkt, Bindestrich, Apostroph.": "Der Name enthält keine erlaubten Zeichen. Erlaubt: Buchstaben, Ziffern, Leerzeichen, Punkt, Bindestrich, Apostroph.",
  "Der Name ist zu lang (höchstens {n} Zeichen).": "Der Name ist zu lang (höchstens {n} Zeichen).",
  "Der Name lässt sich nicht auflösen.": "Der Name lässt sich nicht auflösen.",

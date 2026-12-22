@@ -823,6 +823,10 @@ def part_endpoint_errors():
                                    "api_key": "", "pinned": ["127.0.0.1"]})
     c0 = memory.ecfg()
     ok("vorher: where home", memory.where(c0) == "home", memory.where(c0))
+    allowed = memory.ip_checker(c0)("0.0.0.0", "mem-heim.example", 8905)
+    c1 = auth.settings(fresh=True)["ai_embed"]
+    ok("2533: Sperrfilter-Antwort: Verbindung verweigert, aber where bleibt home", allowed is False and "left_home" not in c1
+       and memory.where(c1) == "home", (allowed, c1.get("left_home")))
     allowed = memory.ip_checker(c0)("8.8.8.8", "mem-heim.example", 8905)
     c1 = auth.settings(fresh=True)["ai_embed"]
     ok("Heimnetz-Name loest oeffentlich auf: Verbindung verweigert, left_home markiert, where internet",

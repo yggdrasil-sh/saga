@@ -165,6 +165,24 @@ def _private(ip):
     return any(a.version == n.version and a in n for n in _HOME_NETS)
 
 
+# Bugs-DB 2533: Antworten, hinter denen kein Rechner im Internet steht - Sperrfilter (0.0.0.0, ::) und Beispielnetze aus
+# Dokumentation. Verbunden wird damit nie (ip_checker); es heisst nur nicht, dass der Endpunkt umgezogen ist.
+# 100.64.0.0/10 gehoert nicht dazu: dort gibt es echte Rechner (CGNAT, VPN-Netze).
+_LEERE_NETZE = tuple(ipaddress.ip_network(n) for n in ("0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",
+                                                       "::/128", "2001:db8::/32"))
+
+
+def leere_adresse(ip):
+    """Nicht erreichbare Antwort eines Sperrfilters bzw. Doku-Netz (kein Umzug ins Internet)?"""
+    try:
+        a = ipaddress.ip_address(str(ip).split("%")[0].strip("[]"))
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return any(a.version == n.version and a in n for n in _LEERE_NETZE)
+
+
 def provider_of(hostname):
     h = (hostname or "").lower().rstrip(".")
     for dom, name, cc in KNOWN:
@@ -188,9 +206,11 @@ def _pins(c):
 def left_home(c):
     """Bugs-DB 2494: Hat der Name des Endpunkts (beim Speichern nur private IPs) beim Verbinden oeffentlich aufgeloest?
     -> die Markierung {ip, at} aus mark_left_home, sonst None. Gilt nur fuer genau diese Adresse und diese festgehaltenen
-    IPs - Neu-Speichern im Admin-Bereich (neu aufgeloest, neu festgehalten) entfernt sie."""
+    IPs - Neu-Speichern im Admin-Bereich (neu aufgeloest, neu festgehalten) entfernt sie. Eine fruehere Markierung wegen
+    einer Sperrfilter-Antwort (2533) zaehlt nicht."""
     m = c.get("left_home") if isinstance(c, dict) else None
-    if not isinstance(m, dict) or m.get("url") != c.get("url") or sorted(m.get("pinned") or []) != sorted(_pins(c)):
+    if not isinstance(m, dict) or m.get("url") != c.get("url") or sorted(m.get("pinned") or []) != sorted(_pins(c)) \
+            or leere_adresse(m.get("ip")):
         return None
     return m
 
@@ -205,7 +225,7 @@ def mark_left_home(c, ip, key="ai"):
     festgehaltene IPs gleich) - ein Verbindungstest mit ungespeicherten Werten aendert nichts.
     key: Einstellung (2.6, Bugs-DB 2581: "ai_embed" fuer den Embedding-Endpunkt des Gedaechtnisses, saga/memory.py)."""
     import auth
-    if left_home(c):
+    if left_home(c) or leere_adresse(ip):                  # 2533: Sperrfilter-Antwort - verweigert, aber kein Umzug
         return
     try:
         with _db() as cc, cc:

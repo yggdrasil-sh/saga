@@ -86,17 +86,17 @@ def part_a():
     put_ai(json.dumps(cfg))
     with connect() as h:
         h.execute("UPDATE setting SET v=v WHERE k='ai'")       # offene Transaktion haelt die Zeile
-        sec, r, hung = timed(lambda: ai_saga.mark_left_home(dict(cfg), "203.0.113.9"), h)
+        sec, r, hung = timed(lambda: ai_saga.mark_left_home(dict(cfg), "8.8.8.8"), h)
         ok(f"A1: mark_left_home gibt bei gesperrter Einstellung nach {sec:.1f} s auf (< {FAST:.0f} s, Sperr-Frist)",
            not hung and sec < FAST and r is None, (sec, repr(r)))
         h.rollback()
     st = json.loads(setting_ai() or "{}")
     ok("A2: dabei nichts markiert", "left_home" not in st, st)
     ok("A3: niemand wartet mehr auf eine Sperre", not waiting(), waiting())
-    sec, r, hung = timed(lambda: ai_saga.mark_left_home(dict(cfg), "203.0.113.9"), None)
+    sec, r, hung = timed(lambda: ai_saga.mark_left_home(dict(cfg), "8.8.8.8"), None)
     st = json.loads(setting_ai() or "{}")
     ok("A4: ohne Sperre markiert wie bisher (left_home mit der oeffentlichen IP)",
-       not hung and (st.get("left_home") or {}).get("ip") == "203.0.113.9", (sec, repr(r), st))
+       not hung and (st.get("left_home") or {}).get("ip") == "8.8.8.8", (sec, repr(r), st))
 
 
 def part_b():

@@ -43,7 +43,8 @@ RESTORE_TEST = os.environ.get("SAGA_RESTORE_TEST", "").strip().lower() in ("1", 
 
 
 class Blocked(httpcore.ConnectError):
-    """Ziel-Adresse nicht erlaubt (intern ohne Freigabe)."""
+    """Ziel-Adresse nicht erlaubt (intern ohne Freigabe). ip: die abgelehnte Adresse, falls bekannt."""
+    ip = None
 
 
 class Reserviert(Blocked):
@@ -239,7 +240,9 @@ class GuardBackend(httpcore.SyncBackend):
             if not self.reserviert_ok and reserviert(ip, port):
                 raise Reserviert(f"Ziel {host}:{port} ist fuer einen Saga-Dienst reserviert")
             if not self.ip_ok(ip, host, port):
-                raise Blocked(f"Ziel {host} ({ip}) nicht freigegeben")
+                ex = Blocked(f"Ziel {host} ({ip}) nicht freigegeben")
+                ex.ip = ip
+                raise ex
             if ip not in ips:
                 ips.append(ip)
         if not ips:
