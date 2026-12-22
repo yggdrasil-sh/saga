@@ -324,6 +324,19 @@ def part_model(pages):
              "https://shop.example/kohle bestellen, bitte bis Freitag": "Bestellen, bitte bis Freitag"}
     got = {q_: ai_plan._alt_text(q_) for q_ in cases}
     ok(f"2509: _alt_text Faelle ({got})", got == cases, got)
+    # 2534: ZWJ-Emoji verhindern "Als Aufgabe anlegen" nicht; Thai-Kurztitel endet nicht mit vorangestelltem Vokal
+    fam = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    for q_ in (f"Kuchen fuer {fam} backen", "\U0001f469\U0001f3fd\u200d\U0001f4bb anrufen", "\U0001f3f3\ufe0f\u200d\U0001f308 Flagge kaufen",
+               "\u2764\ufe0f\u200d\U0001f525 Karte schreiben"):
+        got = ai_plan._alt_text(q_)
+        ok(f"2534: Emoji-Folge bleibt im Titel ({got.encode('unicode_escape').decode()[:40]})", got == q_ and not ai_plan._bad_text(q_), got)
+    ok("2534: ZWJ zwischen Buchstaben bleibt verboten", ai_plan._bad_text("pay\u200dpal") and ai_plan._bad_text(f"a\u200d{fam}")
+       and ai_plan._bad_text(f"{fam}\u200d") and ai_plan._alt_text("pay\u200dpal anrufen") == "")
+    th = "\u0e01" * 77 + "\u0e40\u0e01\u0e48\u0e32" * 3              # ...เก่า: Schnitt faellt hinter den Vokal
+    got = [ai_plan._alt_text("\u0e01" * n + "\u0e40\u0e01\u0e48\u0e32" * 30) for n in range(72, 80)]
+    ok("2534: Thai-Kurztitel ohne allein stehenden Vokal und ohne abgetrenntes Zeichen",
+       all(x.endswith("\u2026") and len(x) <= ai_plan.ALT_TITLE and x[-2] not in "\u0e40\u0e41\u0e42\u0e43\u0e44" for x in got)
+       and all(("\u0e01" * n + "\u0e40\u0e01\u0e48\u0e32" * 30)[len(x) - 1] not in "\u0e48\u0e31\u0e34" for n, x in zip(range(72, 80), got)), got)
     r = plan(A, "", recipe={"id": "x", "steps": []})
     ok("RT-21: Rezept-Objekt vom Client -> 400", r["type"] == "error" and r["status"] == 400)
     dup = K.page(cA, "Sommerfest", "Zweite Seite Sommerfest mit Grillkohle.")

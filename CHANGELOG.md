@@ -2249,6 +2249,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Titel fällt beim Annehmen weg – vor dem Speichern und vor dem Modell. Parameter in der Adresse bleiben.
 - **KI-Datenrahmen: Erkennung der Markierung vereinheitlicht (2532).** Normale Texte bleiben unverändert.
 - **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.
+- **Kurztitel und Emoji (2534).** Eine Bitte mit zusammengesetztem Emoji (Familie, Beruf, Flagge) bekommt wieder „Als
+  Aufgabe anlegen“; gekürzte Thai-Titel enden nicht mehr mit einem allein stehenden Vokal.
 
 ### Sicherheit
 - **API/MCP: Strengere Datei-Regeln für Schlüssel mit Seitenbeschränkung (4220).** Ein Schlüssel mit `roots` setzt eine

@@ -30,6 +30,7 @@ neutraler Systemtext.
 Tests: tests/kollegin_plan.py (mit tests/fakeai.py), Messung tools/perf/kollegin_auftraege.py."""
 import json
 import re
+import unicodedata
 from datetime import date, datetime, timedelta
 
 import idna
@@ -61,6 +62,9 @@ _WHEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?$")
 _MENTION = re.compile(r"(?<![\w.])@[\w.-]{2,}|[\w.+-]+@[\w-]+\.[\w.-]+")
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
 _PH = re.compile(r"\{([a-z][a-z0-9_]{0,30})\}")
+# 2534: ZWJ zwischen zwei Bildzeichen gehoert zum Emoji (Familie, Berufe, Flaggen) - ueberall sonst bleibt er verboten
+_EMOJI = "\u2300-\u27bf\U0001f000-\U0001faff"
+_EMOJI_ZWJ = re.compile(f"(?<=[{_EMOJI}\ufe0f])\u200d(?=[{_EMOJI}])")
 
 # Angaben je Werkzeug, die ein Plan setzen darf (Teilmenge des Eingabeschemas) und welche davon Text sind (Pruefer RT-20)
 TEXT_FIELDS = {"text": 200, "title": 200, "summary": 200, "location": 200, "description": 1000, "markdown": 2000, "query": 200,
@@ -272,7 +276,7 @@ def _bad_text(s, wiki=True):
     Bugs-DB 2490/2504). wiki=False nur fuer JSON-Text (verschachtelte Listen "[[...]]"; die Texte darin prueft _bad_json)."""
     if not isinstance(s, str):
         return True
-    if _CTRL.search(s.replace("\n", " ").replace("\t", " ")):
+    if _CTRL.search(_EMOJI_ZWJ.sub("", s).replace("\n", " ").replace("\t", " ")):
         return True
     if ai_frame.has_links(s, wiki=wiki):
         return True
@@ -899,6 +903,8 @@ def _refuse(zug, reason, alt_text=None, uid=None, **extra):
 
 
 ALT_TITLE = 80
+# Thai/Lao-Vokale, die VOR ihrem Konsonanten stehen - allein vor dem "…" waeren sie ein Bruchstueck
+_VORVOKALE = "".join(map(chr, (*range(0x0E40, 0x0E45), *range(0x0EC0, 0x0EC5))))
 _ALT_HELLO = re.compile(r"^(?:(?:hey|hallo|hi|hola|bitte|please|por favor)\s+)?([^\s,:]{2,40})\s*[,:]\s+(\S.*)$", re.I)
 _ALT_END = re.compile(r"[!?;.](?=\s+\S)")
 # Kein Satzende nach gaengigen Abkuerzungen (de/en/es, klein, ohne Punkt) und nie nach einem einzelnen Buchstaben ("z. B.",
@@ -944,7 +950,13 @@ def _alt_text(q):
     if len(s) > ALT_TITLE:
         cut = s[:ALT_TITLE - 1]
         sp = cut.rfind(" ")
-        s = (cut[:sp] if sp >= ALT_TITLE // 2 else cut).rstrip(" ,;:–-") + "…"
+        if sp >= ALT_TITLE // 2:
+            cut = cut[:sp]
+        else:                                       # 2534: ohne Leerzeichen (Thai) nie mitten in einem Zeichen schneiden
+            while cut and (unicodedata.category(s[len(cut)]).startswith("M") or s[len(cut)] == "\u200d" or cut[-1] == "\u200d"):
+                cut = cut[:-1]
+            cut = cut.rstrip(_VORVOKALE)
+        s = cut.rstrip(" ,;:–-") + "…"
     return s if s and not _bad_text(s) else ""
 
 
