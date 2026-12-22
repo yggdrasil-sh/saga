@@ -1368,6 +1368,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **LDAP: Anmeldung mit falschem Passwort zeigt die richtige Meldung (4301).** Statt „Verzeichnisdienst (LDAP) gerade
+  nicht erreichbar“ heißt es „Benutzername oder Passwort falsch“. Ist das Verzeichnis oder das Dienstkonto gestört,
+  bleibt die bisherige Meldung.
 - **Gedächtnis-Archiv: Geheimnisfilter nachgeschärft (3986, Bestandsprüfung mit Codex).** Ausgaben von `archiv_lesen`/
   `archiv_sitzungen` (und im Chat-Import `read_conversation`) werden nie erneut abgelegt – sonst kam Inhalt einer sensiblen
   Sitzung über eine normale Sitzung zurück. Der Prompt-Hook (Version 4) schickt Eingaben nur noch geschwärzt, und der Server

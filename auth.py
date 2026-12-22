@@ -809,14 +809,41 @@ def _ldap_server(cfg):
     return Server(url, use_ssl=use_ssl, tls=tls, connect_timeout=6, get_info="NO_INFO")
 
 
-def _ldap_bind(cfg, dn, pw):
-    from ldap3 import AUTO_BIND_NO_TLS, AUTO_BIND_TLS_BEFORE_BIND, Connection
-    srv = _ldap_server(cfg)
-    starttls = cfg.get("starttls") and not cfg["url"].lower().startswith("ldaps://")
+def _ldap_starttls(cfg):
+    return bool(cfg.get("starttls")) and not cfg["url"].lower().startswith("ldaps://")
+
+
+def _ldap_conn(cfg, dn, pw, auto_bind):
+    from ldap3 import Connection
     # Bugs-DB 2649: keinen Referrals folgen - ldap3 bindet sonst mit Dienstkonto bzw. Benutzer-Passwort an jedem
     # verwiesenen Host (auch ohne TLS), z. B. nach einer im Admin-Formular geaenderten Suchbasis
-    return Connection(srv, dn, pw, auto_bind=AUTO_BIND_TLS_BEFORE_BIND if starttls else AUTO_BIND_NO_TLS, auto_referrals=False,
-                      receive_timeout=10, raise_exceptions=False)
+    return Connection(_ldap_server(cfg), dn, pw, auto_bind=auto_bind, auto_referrals=False, receive_timeout=10,
+                      raise_exceptions=False)
+
+
+def _ldap_bind(cfg, dn, pw):
+    from ldap3 import AUTO_BIND_NO_TLS, AUTO_BIND_TLS_BEFORE_BIND
+    return _ldap_conn(cfg, dn, pw, AUTO_BIND_TLS_BEFORE_BIND if _ldap_starttls(cfg) else AUTO_BIND_NO_TLS)
+
+
+def _ldap_password_ok(cfg, dn, pw):
+    """Anmeldung ALS BENUTZER. False nur beim Ergebniscode invalidCredentials (49; Active Directory meldet damit auch
+    abgelaufene und gesperrte Konten). Alles andere ist ein Verzeichnisfehler (Ausnahme). Ohne auto_bind, weil dessen
+    Ausnahme den Ergebniscode nicht mitgibt."""
+    from ldap3 import AUTO_BIND_NONE
+    from ldap3.core.results import RESULT_INVALID_CREDENTIALS
+    c = _ldap_conn(cfg, dn, pw, AUTO_BIND_NONE)
+    try:
+        c.open(read_server_info=False)
+        if _ldap_starttls(cfg) and not c.start_tls(read_server_info=False):      # wie auto_bind: erst TLS, dann Passwort
+            raise RuntimeError(f"StartTLS: {c.last_error}")
+        if c.bind(read_server_info=False):
+            return True
+        if c.result.get("result") != RESULT_INVALID_CREDENTIALS:
+            raise RuntimeError(f"bind: {c.result.get('description')}")
+        return False
+    finally:
+        c.unbind()
 
 
 def _service_conn(cfg):
@@ -926,10 +953,7 @@ def ldap_login(username, password):
         dn = e.entry_dn
         name, mail = _attr(e, cfg["attr_name"]), _attr(e, cfg["attr_mail"])
         photo = _ldap_photo(e) if _ldap_photo_on() else None
-    uc = _ldap_bind(cfg, dn, password)
-    ok = uc.bound
-    uc.unbind()
-    if not ok:
+    if not _ldap_password_ok(cfg, dn, password):
         return None, None
     user, err = _ext_user(username, "ldap", dn, name, mail, groups, cfg)
     if user and _ldap_photo_on():
