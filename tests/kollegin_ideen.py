@@ -734,6 +734,7 @@ def server():
             ok(f"{was} entfernt: genau einmal ai.today.changed", len(ev) == 1, ev)
             ok(f"{was} entfernt: danach schweigt die Quelle", not ben_row("danach " + was, nid))
             req("DELETE", f"/api/notes/{nid}/tasksource", A, {})
+            time.sleep(1.0)                                  # 4252: auch Abbestellen meldet einmal - nicht mitzaehlen
 
         s, _x, _ = req("PUT", "/api/notes/-5/tasksource", A, {})
         ok(f"Fremder Server (negative ID) wird nie Quelle ({s})", s in (400, 404))

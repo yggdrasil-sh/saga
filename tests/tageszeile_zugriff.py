@@ -15,7 +15,9 @@ import json
 import os
 import re
 import secrets
+import stat
 import sys
+import threading
 import time
 import urllib.parse
 from datetime import datetime
@@ -62,8 +64,8 @@ def setup():
     db.wait_ready()
     cleanup()
     prev = auth.settings(fresh=True).get("ai") or {}
-    if not os.path.exists(SAVE):                # auch fuer --teardown (eigener Aufruf des Browser-Tests)
-        with open(SAVE, "w") as f:
+    if not os.path.exists(SAVE):                # auch fuer --teardown (eigener Aufruf des Browser-Tests); kann einen
+        with os.fdopen(os.open(SAVE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:     # API-Schluessel enthalten
             json.dump(prev, f)
     for u in (A, BEN, CORA, DORA):
         auth.create_user(u, PW, u.replace("tz-", "").title())
@@ -81,9 +83,11 @@ def setup():
 def teardown():
     cleanup()
     if os.path.exists(SAVE):
-        with open(SAVE) as f:
-            auth.save_setting("ai", json.load(f))
-        os.remove(SAVE)
+        try:
+            with open(SAVE) as f:
+                auth.save_setting("ai", json.load(f))
+        finally:
+            os.remove(SAVE)
 
 
 # --- Admin-Bereich ------------------------------------------------------------------------------------------------
@@ -233,6 +237,8 @@ class Szene:
 
 def server():
     prev = setup()
+    mode = stat.S_IMODE(os.stat(SAVE).st_mode)
+    ok("Gesicherte KI-Konfiguration nur fuer den Eigentuemer lesbar (0600)", mode == 0o600, oct(mode))
     streams, adm = {}, Admin()
     try:
         for u in (A, BEN, CORA):
@@ -469,6 +475,15 @@ def server():
             ai_today.recheck(uids={A})
             time.sleep(3.0)
             ok("Pruefung scheitert dauernd: drei Wiederholungen, dann Ruhe (kein Kreisen)", n[0] == 4, n)
+            ai_today._SEEN.setdefault(A, {})[s.db] = 0
+            n[0], ai_today.RETRY_PAUSES = 0, (0.6, 0.6, 0.6)
+            for _ in range(3):                          # ueberlappende Signale, waehrend die Datenbank weg ist
+                ai_today.recheck(uids={A})
+            warten = [t_ for t_ in threading.enumerate() if isinstance(t_, threading.Timer)
+                      and t_.function.__module__ == ai_today.__name__ and t_.is_alive()]
+            ok("Ueberlappende Signale: nur ein ausstehender Zeitgeber", len(warten) == 1, len(warten))
+            time.sleep(5.0)
+            ok("... und die drei Wiederholungen bleiben erhalten (3 Signale + 3)", n[0] == 6, n)
         finally:
             tasksrc._db_row, widget_push.mark, ai_today.RETRY_PAUSES = echt, orig, pausen
             ai_today._SEEN.clear()
@@ -479,7 +494,10 @@ def server():
             st_.close()
         teardown()
         ai = auth.settings(fresh=True).get("ai") or {}
-        ok("Aufraeumen stellt die urspruengliche KI-Konfiguration wieder her", ai == prev, (ai, prev))
+        # nie die Werte ausgeben (API-Schluessel) - nur die Namen abweichender Felder
+        ok("Aufraeumen stellt die urspruengliche KI-Konfiguration wieder her", ai == prev,
+           sorted(k for k in set(ai) | set(prev) if ai.get(k) != prev.get(k)))
+        ok("Gesicherte KI-Konfiguration danach geloescht", not os.path.exists(SAVE))
 
 
 if __name__ == "__main__":

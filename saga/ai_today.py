@@ -476,6 +476,7 @@ _DUE = {"owners": set(), "uids": set(), "all": False}
 _DUE_LOCK, _DUE_WAKE = threading.Lock(), threading.Event()
 _GEN, _WORKER = 0, None
 _TRIES = {}                          # uid -> gescheiterte Pruefungen in Folge
+_AGAIN, _TIMER = set(), None         # warten auf die Wiederholung; hoechstens EIN Zeitgeber
 _GONE = {}                           # (uid, Datenbank) -> Stand beim Abbestellen
 
 
@@ -596,20 +597,31 @@ def recheck(owners=(), uids=(), all_=False):
 
 def _retry(failed):
     """Gescheiterte Konten nach einer Pause erneut vormerken - hoechstens len(RETRY_PAUSES) Mal, danach erst wieder beim
-    naechsten Signal. Ein Zeitgeber je Durchlauf, nicht je Konto."""
-    again, pause = set(), 0.0
-    for uid in failed:
-        n = _TRIES.get(uid, 0)
-        if n < len(RETRY_PAUSES):
-            _TRIES[uid] = n + 1
-            again.add(uid)
-            pause = max(pause, RETRY_PAUSES[n])
-        else:
-            _TRIES.pop(uid, None)
-    if again:
-        tm = threading.Timer(pause, _later, kwargs={"uids": again})
-        tm.daemon = True
-        tm.start()
+    naechsten Signal. Insgesamt hoechstens ein Zeitgeber; wer schon wartet, verbraucht keinen weiteren Versuch."""
+    global _TIMER
+    with _DUE_LOCK:
+        pause = 0.0
+        for uid in set(failed) - _AGAIN:
+            n = _TRIES.get(uid, 0)
+            if n < len(RETRY_PAUSES):
+                _TRIES[uid] = n + 1
+                _AGAIN.add(uid)
+                pause = max(pause, RETRY_PAUSES[n])
+            else:
+                _TRIES.pop(uid, None)
+        if _AGAIN and _TIMER is None:
+            _TIMER = threading.Timer(pause, _again)
+            _TIMER.daemon = True
+            _TIMER.start()
+
+
+def _again():
+    global _TIMER
+    with _DUE_LOCK:
+        uids = set(_AGAIN)
+        _AGAIN.clear()
+        _TIMER = None
+    _later(uids=uids)
 
 
 def seed():
