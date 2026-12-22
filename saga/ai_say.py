@@ -134,10 +134,10 @@ def norm_persona(p, lang="en"):
             "address": ad, "level": lev, "big": bool(p.get("big")), "tone": clean_tone(p.get("tone"))}
 
 
-def admin_persona():
-    """Admin-Persona (setting ai_persona): {name, tone, form, lively, salutation} - fehlende Felder = Standard."""
+def admin_persona(p=None):
+    """Admin-Persona (setting ai_persona bzw. p): {name, tone, form, lively, salutation} - fehlende Felder = Standard."""
     import auth
-    p = dict(auth.settings().get("ai_persona") or {})
+    p = dict(p if p is not None else auth.settings().get("ai_persona") or {})
     return {"name": p.get("name") or "", "tone": p.get("tone") or "",
             "form": p.get("form") if p.get("form") in FORM_NAMES else DEFAULT["form"],
             "lively": p.get("lively") if p.get("lively") in LIVELY else DEFAULT["lively"],

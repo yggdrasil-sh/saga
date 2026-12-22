@@ -36,7 +36,7 @@ ist das Bild einen Tag cachebar. 404 = kein Bild (Symbol zeigen).
 ### Live-Ereignis `ai.persona.changed`
 
 Über `/api/events` an die verbundenen Konten, die die KI nutzen dürfen (Gruppen des Assistenten) bzw. bis zur Änderung
-nutzen durften, wenn der Admin Name/Bild ändert, die KI bzw. „KI in Chats“ ein- oder ausschaltet oder die Gruppen
+nutzen durften, wenn der Admin Name/Bild oder Form/Lebhaftigkeit/Anrede (Status `style`, `intro`) ändert, die KI bzw. „KI in Chats“ ein- oder ausschaltet oder die Gruppen
 ändert:
 
 ```

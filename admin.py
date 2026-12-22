@@ -2463,9 +2463,13 @@ async def ai_persona_post(request: Request):
     extra = {"form": f.get("form") if f.get("form") in say.FORM_NAMES else keep["form"],
              "lively": f.get("lively") if f.get("lively") in say.LIVELY else keep["lively"],
              "salutation": f.get("salutation") if f.get("salutation") in say.ADDRESS else keep["salutation"]}
-    auth.save_setting("ai_persona", {"name": name, "tone": tone, **extra})
+    new = {"name": name, "tone": tone, **extra}
+    auth.save_setting("ai_persona", new)
     img = await run_in_threadpool(ai.set_avatar, enc) if enc else False
-    if not img and (old.get("name") or "") != name:       # Bild geaendert: set_avatar hat das Ereignis schon geschickt
+
+    def shown(p):                                         # was Clients sehen (Status: persona, style, intro) - ohne Tonfall
+        return {k: v for k, v in say.admin_persona(p).items() if k != "tone"}
+    if not img and shown(old) != shown(new):              # Bild geaendert: set_avatar hat das Ereignis schon geschickt
         with _db() as c, c:
             ai.announce_persona(c)
     print(f"admin: {me['username']} speichert Persona der KI (Name={'eigener' if name else 'Standard'}, "

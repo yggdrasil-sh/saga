@@ -189,6 +189,23 @@ def run():
     d = persona(A)[1]
     ok(f"API: Name Marin ({d})", d.get("name") == "Marin" and d.get("custom_name") is True)
     ok("Eigener Name gilt in jeder Sprache", persona(A, "en")[1].get("name") == "Marin")
+    # 2490 F2: Anrede/Form/Lebhaftigkeit ohne neuen Namen -> Ereignis; unveraendert oder nur Tonfall -> keins
+    base = {"name": "Marin", "tone": tone, "form": "sie", "lively": "warm", "salutation": "du", "action": "save"}
+    admin_mp(adm, "/settings/ai/persona", base)
+    time.sleep(1)
+    for k, v in (("salutation", "sie"), ("lively", "sachlich"), ("form", "neutral")):
+        m = len(ev.ev)
+        admin_mp(adm, "/settings/ai/persona", dict(base, **{k: v}))
+        ok(f"2490: nur {k} geaendert -> ai.persona.changed", auth.settings(fresh=True)["ai_persona"][k] == v
+           and ev.wait("ai.persona.changed", m, lambda x: x.get("name") == "Marin") is not None)
+        admin_mp(adm, "/settings/ai/persona", base)
+        time.sleep(1)
+    m = len(ev.ev)
+    admin_mp(adm, "/settings/ai/persona", base)
+    admin_mp(adm, "/settings/ai/persona", dict(base, tone="Anders"))
+    ok("2490: gleiche Werte bzw. nur Tonfall -> kein Ereignis", ev.wait("ai.persona.changed", m, timeout=2.5) is None)
+    admin_mp(adm, "/settings/ai/persona", base)
+    time.sleep(WAIT)
     s, html = adm.go("/settings/ai")
     ok("Admin-Seite zeigt die Persona", s == 200 and 'id="persona"' in html and "Marin" in html and "Freundlich und knapp" in html)
 
