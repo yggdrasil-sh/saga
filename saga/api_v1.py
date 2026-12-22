@@ -626,8 +626,11 @@ def blocks_edit(tok, nid, fn, rev=None, keep_version=False, own_rev=None):
     if res.pop("unchanged", False):
         return 200, dict(res, ok=True, rev=cur.get("rev"))
     if vorher is not None:                              # 3629: jeder Schreibweg ueber Bloecke (Widget, Knopf, Einbetten, Block ersetzen)
-        with _db() as c:
-            ziele_pruefen(c, tok, vorher, blocks)
+        try:
+            with _db() as c:
+                ziele_pruefen(c, tok, vorher, blocks)
+        except ValueError as e:                         # 4262: zu tief verschachtelt - 400 wie ohne roots, nicht 500
+            raise Fail(400, user_error(e, t("ungültige Angabe")))
     blockedit.strip_view(blocks)
     body = json.dumps({"blocks": blocks}, ensure_ascii=False)
     try:

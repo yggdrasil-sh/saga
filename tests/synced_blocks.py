@@ -466,6 +466,18 @@ def roots_schreiben():
             tief = [{"id": f"tt{i}", "type": "toggle", "data": {"title": "t", "blocks": tief}}]
         s, d = patch(nk2, tief)
         ok(f"4219 PATCH: zu tief verschachtelt -> 400 wie ohne roots ({s})", s == 400, (s, d))
+        # 4262: Block einfuegen, der die Schachtelung zu tief macht -> 400 mit und ohne roots
+        tief = [P("x", "unten")]
+        for i in range(8):
+            tief = [{"id": f"tt{i}", "type": "toggle", "data": {"title": "t", "blocks": tief}}]
+        s, d = patch(nk2, tief)
+        ok(f"4262: acht Ebenen sind erlaubt ({s})", s == 200, (s, d))
+        n0, antw = orig(nk2), []
+        for h in (tr, ta):
+            antw.append(req("POST", f"/api/v1/pages/{nk2}/blocks", None, {
+                "block_id": "x", "mode": "insert_after", "markdown": "<details><summary>neu</summary>\n\nText\n\n</details>"}, hdr=h))
+        ok(f"4262: zu tief eingefuegt -> 400, mit und ohne roots gleich, nichts gespeichert ({antw[0][0]}, {antw[1][0]})",
+           antw[0][0] == 400 and antw[0] == antw[1] and orig(nk2) == n0, antw)
         s, d = patch(nk2, [{"id": "zt", "type": "toggle", "data": {"title": "t", "blocks": [
             {"id": "zn", "type": "&#" + "9" * 5000 + ";", "data": {}}]}}])
         ok(f"4219 PATCH: unlesbarer Blocktyp -> 400 ohne interne Meldung ({s})", s == 400 and "digits" not in json.dumps(d), (s, str(d)[:200]))

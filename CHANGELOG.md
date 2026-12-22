@@ -2118,6 +2118,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Sitzungen und Schlüssel ohne `roots` verhalten sich wie bisher.
 - **API/MCP: Schlüssel mit Seitenbeschränkung können Eintrags-Vorlagen eigener Datenbanken füllen und ändern (4256).**
   Bisher kam „not found“. Vorlagen gehören zum Baum ihrer Datenbank.
+- **API: Zu tief verschachtelte Blöcke einfügen gibt mit jedem Schlüssel 400 (4262).** Mit Seitenbeschränkung kam 500.
 - **API/MCP: Mehr als fünf Quellen im Widget „Anstehendes“ werden abgelehnt statt still gekürzt (4225).**
 - **API/MCP: Synchronisierte Blöcke und Schlüssel mit Seitenbeschränkung (4219).** Liegt das Original außerhalb der `roots`,
   bleibt eine vorhandene Kopie beim Zurückschreiben erhalten, ihr geänderter Inhalt wird aber nicht übernommen; `PATCH`
