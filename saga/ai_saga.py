@@ -1021,10 +1021,23 @@ async def api_thread_clear(request: Request):
 _CITE = re.compile(r"\[([0-9]{1,2}(?:\s*[,;]\s*[0-9]{1,2})*)\]")   # wie die [n]-Links in static/saga.js
 
 
+_MARK = re.compile(r"\*\*[^*\n]+\*\*|`[^`\n]+`|" + _CITE.pattern)        # dieselben Teile wie inline() in static/saga.js
+
+
+def _cites(line):
+    """2549: [n]-Gruppen einer Zeile, die das Web verlinkt - in Fett ja, in Inline-Code (z. B. `arr[2]`) nicht."""
+    for m in _MARK.finditer(line):
+        x = m.group(0)
+        if x.startswith("**"):
+            yield from _cites(x[2:-2])
+        elif x.startswith("["):
+            yield x[1:-1]
+
+
 def cited_sources(text, origins):
     """Bugs-DB 2542: nur die Quellen, die die Antwort mit [n] belegt (Reihenfolge wie gelesen) - ohne Beleg, z. B. bei
     "nichts gefunden", keine. Was gelesen wurde, steht weiter im Kontext-Ausweis (read)."""
-    nums = {int(x) for m in _CITE.finditer(text or "") for x in re.split(r"\s*[,;]\s*", m.group(1))}
+    nums = {int(x) for line in (text or "").split("\n") for g in _cites(line) for x in re.split(r"\s*[,;]\s*", g)}
     return [s for s in origins or [] if s.get("n") in nums]
 
 

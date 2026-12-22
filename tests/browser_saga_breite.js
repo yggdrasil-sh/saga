@@ -159,6 +159,21 @@ const same = (a, b) => a && b && Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b
     await api(p, 'PUT', '/api/account/lang', { lang: 'de' });
     await p.reload(); await openSaga(p);
 
+    // ---------- 2549: [n] in Fett verlinkt, in Inline-Code nicht (wie cited_sources am Server) ----------
+    await p.route('**/api/ai/thread', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ history: true, keep: null, turns: [
+      { n: 1, role: 'ai', zug: 'answer', text: '**Am Freitag [1]** steht `arr[2]` und **`x[2]`**.', created: 1, read: [],
+        fields: { sources: [{ n: 1, id: 11, title: 'Eins' }, { n: 2, id: 12, title: 'Zwei' }] } }] }) }));
+    await p.reload(); await openSaga(p);
+    const md = await p.evaluate(() => { const a = document.querySelector('#sg-feed .sg-ai .sg-answer'); if (!a) return null;
+      return { text: a.textContent, bold: [].slice.call(a.querySelectorAll('strong a.ai-cite')).map(x => x.getAttribute('href')),
+        links: a.querySelectorAll('a.ai-cite').length, code: [].slice.call(a.querySelectorAll('code')).map(x => x.textContent),
+        inCode: a.querySelectorAll('code a').length }; });
+    ok('2549: [1] in Fett ist ein Link, [2] in Inline-Code bleibt Text, Sternchen sind weg',
+      md && md.text === 'Am Freitag [1] steht arr[2] und x[2].' && md.bold.join() === '/notes#11' && md.links === 1 && md.inCode === 0
+      && md.code.join() === 'arr[2],x[2]', md);
+    await p.unroute('**/api/ai/thread');
+    await p.reload(); await openSaga(p);
+
     // ---------- 2541: Lage der Spalte ----------
     const cpl = await p.evaluate(() => { const a = document.querySelector('#sg-feed .sg-ai .sg-answer'); if (!a) return null;
       const s = document.createElement('span'); s.style.whiteSpace = 'nowrap';

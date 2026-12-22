@@ -200,7 +200,7 @@
           else p.appendChild(document.createTextNode('[' + n + ']'));
         });
       } else if (x.charAt(0) === '`') p.appendChild(el('code', null, x.slice(1, -1)));
-      else p.appendChild(el('strong', null, x.slice(2, -2)));
+      else { var st = el('strong'); inline(st, x.slice(2, -2), byN); p.appendChild(st); }   // 2549: [n] auch in Fett
       last = re.lastIndex;
     }
     if (last < s.length) p.appendChild(document.createTextNode(s.slice(last)));

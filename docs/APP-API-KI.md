@@ -481,7 +481,7 @@ Anrede `/api/ai/status` neu laden.
   `zug: "no_match"` bleiben lesbar.
   Quellen (2542): das erste `sources` nennt alle gelesenen Seiten (für die `[n]`-Links beim Streamen); direkt vor
   `done` kommt ein zweites `sources` mit nur den belegten (`[n]` in der Antwort, ohne Beleg – etwa „nichts gefunden“ –
-  leer) und ersetzt das erste. Der gespeicherte Zug (`fields.sources`) enthält nur die belegten; was gelesen wurde,
+  leer) und ersetzt das erste. `[n]` in Inline-Code zählt nicht als Beleg, `[n]` in Fett schon (2549). Der gespeicherte Zug (`fields.sources`) enthält nur die belegten; was gelesen wurde,
   steht weiter in `done.read`/`read`. Clients zeigen höchstens drei Quellen und den Rest hinter „{n} weitere“.
 - `DELETE /api/ai/thread` → `{deleted}` (Gespräch leeren).
 - Kein E2E-Chat: eigene Tabellen `ai_thread`/`ai_turn`, nie in `/api/chats`. Apps zeigen den Ort als eigenen Tab bzw.

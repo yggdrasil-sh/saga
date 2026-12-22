@@ -44,6 +44,13 @@ def unit():
     ok("cited_sources: [2][9] -> nur 2 (9 nicht gelesen)", f("A [2][9].") == [2])
     ok("cited_sources: ohne Marken (nichts gefunden) -> leer", f("Dazu habe ich nichts gefunden.") == [] and f("") == [] and f(None) == [])
     ok("cited_sources: keine Verwechslung mit Zahlen/Links ([123], [x])", f("Seite [123] und [x] und 2026") == [])
+    # 2549: wie die Links in static/saga.js - Inline-Code ist kein Beleg, Fett schon
+    ok("2549: [n] in Inline-Code ist kein Beleg", f("Der Zugriff `arr[2]` steht in [1].") == [1],
+       f("Der Zugriff `arr[2]` steht in [1]."))
+    ok("2549: [n] in Fett ist ein Beleg (Web verlinkt dort auch)", f("**[2]** und **am Freitag [3]**") == [2, 3])
+    ok("2549: Code in Fett ist kein Beleg, ein einzelner Backtick oeffnet keinen Code",
+       f("**siehe `x[4]`** und ` allein [5]") == [5], f("**siehe `x[4]`** und ` allein [5]"))
+    ok("2549: Code endet am Zeilenende (je Zeile wie im Web)", f("a ` b\n[1] c ` d") == [1], f("a ` b\n[1] c ` d"))
 
 
 def ask(model, q):
