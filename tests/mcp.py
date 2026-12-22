@@ -946,6 +946,156 @@ try:
        and {b["id"]: b for b in blocks_of(DASH)}["zz3629h"]["data"]["cfg"].get("db") == D, (st, raw[:200]))
     curt = call("GET", f"/api/v1/pages/{DASH}", bearer=TW)[1]          # aufraeumen: die Bloecke dieses Abschnitts wieder entfernen
     call("PATCH", f"/api/v1/pages/{DASH}", bearer=TW, b={"blocks": [b for b in curt["blocks"] if b.get("id") not in (EB, BB, "zz3629f", "zz3629h")], "rev": curt["rev"]})
+    # 3645: ein Bezug ausserhalb der roots, der nur ueber den alten Stand erlaubt ist, bleibt nur, wenn Widget-Art und
+    # inhaltsbestimmende cfg unveraendert sind (kosmetisch: title, size, style, accent, cfg.fmt); ausdruecklich gesendete
+    # verborgene Widget-IDs werden immer abgelehnt (kein 409/403/200-Orakel); Knoepfe: (action, target, tpl) als Paar
+    P36 = call("POST", "/api/notes", A, {"title": "MCP 3645", "parent_id": DASH})[1]["id"]
+    E36 = call("POST", "/api/notes", A, {"title": "MCP 3645 Zweit-DB", "kind": "database", "parent_id": R})[1]["id"]
+    tpls = {}
+    for base in (D, E36):
+        tpls[base] = call("POST", "/api/notes", A, {"parent_id": base, "title": f"3645 Vorlage {base}"})[1]["id"]
+        call("PATCH", f"/api/notes/{tpls[base]}", A, {"template": True})
+    DD36 = next(q["id"] for q in call("GET", f"/api/notes/{D}", A)[1]["schema"]["props"] if q["type"] == "date")
+
+    def add36(tok, kind, **kw):
+        return jbody(tool(tok, "add_widget", page_id=P36, kind=kind, **kw)[1]).get("block_id")
+    MX = add36(TW, "metric", title="Zahl", cfg={"db": D})
+    QX = add36(TW, "quote", cfg={"db": D, "prop": "title"})
+    CX = add36(TW, "chart", cfg={"db": D, "type": "bar", "x": "title"})
+    UX = add36(TW, "upcoming", cfg={"tasks": False, "cal": False, "dbs": [{"db": D, "date": DD36}]})
+    b1 = tool(TW, "add_button", page_id=P36, label="Eins", action="db", target=D, template=tpls[D])
+    BX = jbody(b1[1]).get("block_id")
+    b2 = tool(TW, "add_button", page_id=P36, block_id=BX, label="Zwei", action="db", target=E36, template=tpls[E36])
+    ok("3645 Vorbereitung: Widgets und zwei Vorlagen-Knoepfe mit Quellen ausserhalb", bool(MX and QX and CX and UX and BX and not b1[0] and not b2[0]),
+       (MX, QX, CX, UX, b1[1][:200], b2[1][:200]))
+
+    def stand36():
+        return json.dumps(blocks_of(P36), sort_keys=True), call("GET", f"/api/v1/pages/{P36}", bearer=TRS)[1]["rev"]
+
+    def patch36(bid, change, tok=TRS, rev_off=0):
+        cur = call("GET", f"/api/v1/pages/{P36}", bearer=tok)[1]
+        nb = json.loads(json.dumps(cur["blocks"]))
+        change(next(b for b in nb if b["id"] == bid)["data"])
+        st, _, raw = call("PATCH", f"/api/v1/pages/{P36}", bearer=tok, b={"blocks": nb, "rev": cur["rev"] + rev_off})
+        return st, raw
+
+    def cfgset(**kw):
+        return lambda d: d["cfg"].update(kw)
+
+    def art(kind, cfg):
+        return lambda d: d.update(kind=kind, cfg=cfg)
+
+    def abgelehnt(name, bid, change, ohne_id=True):           # ohne_id: die verborgene ID darf nicht in der Antwort stehen
+        s = stand36()
+        st, raw = patch36(bid, change)
+        ok(f"3645 PATCH {name} -> 403, nichts gespeichert", st == 403 and stand36() == s and not (ohne_id and str(D) in raw), (st, raw[:300]))
+
+    abgelehnt("Art metric -> quote mit geratener Quelle", MX, art("quote", {"src": "db", "db": D, "prop": "title"}), ohne_id=False)
+    abgelehnt("Art metric -> chart mit geratener Quelle", MX, art("chart", {"db": D, "type": "bar", "x": "title"}), ohne_id=False)
+    abgelehnt("db null, andere Rechenart", MX, cfgset(agg="sum", prop=DD36))
+    abgelehnt("db null, andere Ansicht", MX, cfgset(view="gibtsnicht"))
+    abgelehnt("db null, Zielwert", MX, cfgset(goal=5))
+    abgelehnt("Zitat db null, andere Eigenschaft", QX, cfgset(prop=DD36))
+    abgelehnt("Diagramm db null, andere Art", CX, cfgset(type="pie"))
+    abgelehnt("Anstehendes db null, mehr Tage", UX, cfgset(days=14))
+    abgelehnt("Anstehendes db null, Eintrag nur mine", UX, lambda d: d["cfg"]["dbs"][0].update(mine=True))
+    abgelehnt("Knoepfe: Vorlagen ueber Kreuz", BX, lambda d: (d["buttons"][0].update(tpl=tpls[E36]), d["buttons"][1].update(tpl=tpls[D])), ohne_id=False)
+    abgelehnt("Knoepfe: Ziele samt Aktion umgestellt", BX, lambda d: d["buttons"][0].update(action="page", tpl=None), ohne_id=False)
+
+    # Orakel: richtig und falsch geratene Widget-Quelle -> dieselbe Antwort, mit aktuellem und mit veraltetem rev
+    for off, wie in ((0, "aktuelles rev"), (-1, "veraltetes rev")):
+        s = stand36()
+        r_ok = patch36(MX, cfgset(db=D), rev_off=off)
+        r_no = patch36(MX, cfgset(db=D + 100000), rev_off=off)
+        ok(f"3645 Orakel ({wie}): richtig und falsch geraten gleich (403), nichts gespeichert",
+           r_ok[0] == r_no[0] == 403 and r_ok[1].replace(str(D), "N") == r_no[1].replace(str(D + 100000), "N") and stand36() == s, (r_ok, r_no))
+        r_ok = patch36(UX, lambda d: d["cfg"]["dbs"][0].update(db=D), rev_off=off)
+        r_mix = patch36(UX, lambda d: d["cfg"]["dbs"].append({"db": D, "date": DD36}), rev_off=off)
+        ok(f"3645 Orakel ({wie}): dbs-Eintrag mit geratener Quelle, auch neben dem null-Eintrag -> 403", r_ok[0] == r_mix[0] == 403 and stand36() == s, (r_ok, r_mix))
+    s = stand36()
+    r = patch36(MX, lambda d: None, rev_off=-1)
+    ok("3645 veraltetes rev, unveraendert zurueckgeschrieben -> 409 wie bisher", r[0] == 409 and stand36() == s, r)
+    u1 = tool(TRS, "update_widget", page_id=P36, block_id=MX, cfg={"db": D})
+    u2 = tool(TRS, "update_widget", page_id=P36, block_id=MX, cfg={"db": D + 100000})
+    ok("3645 MCP update_widget: richtig und falsch geraten gleich", u1[0] is True and u2[0] is True and u1[1] == u2[1] and stand36() == s, (u1[1], u2[1]))
+    u1 = tool(TRS, "update_widget", page_id=P36, block_id=UX, cfg={"dbs": [{"db": None, "date": DD36}, {"db": D, "date": DD36}]})
+    ok("3645 MCP update_widget: geratene Quelle neben dem null-Eintrag -> Fehler", u1[0] is True and stand36() == s, u1[1][:300])
+
+    # nur blocks_edit prueft: update_widget ohne db in cfg (Quelle bleibt aus dem Gespeicherten, api_struct loest sie nicht auf)
+    for bid, kw, name in ((MX, {"cfg": {"goal": 5}}, "Zielwert"), (QX, {"cfg": {"prop": DD36}}, "Eigenschaft"),
+                          (CX, {"cfg": {"type": "pie"}}, "Diagrammart"), (UX, {"cfg": {"days": 14}}, "Tage")):
+        u = tool(TRS, "update_widget", page_id=P36, block_id=bid, **kw)
+        ok(f"3645 MCP update_widget {name} bei verborgener Quelle -> forbidden ohne ID, nichts gespeichert",
+           u[0] is True and u[1].startswith("forbidden") and str(D) not in u[1] and stand36() == s, u[1][:300])
+    u = tool(TRS, "update_button", page_id=P36, block_id=BX, index=0, label="Neu")
+    ok("3645 MCP update_button mit verborgenem Ziel bleibt abgelehnt", u[0] is True and stand36() == s, u[1][:300])
+
+    # Kosmetik bleibt erlaubt, die Quelle bleibt gespeichert
+    def quellen36():
+        bb = {b["id"]: b for b in blocks_of(P36)}
+        return (bb[MX]["data"]["cfg"].get("db"), bb[QX]["data"]["cfg"].get("db"), bb[CX]["data"]["cfg"].get("db"),
+                [x["db"] for x in bb[UX]["data"]["cfg"]["dbs"]], [(x["target"], x["tpl"]) for x in bb[BX]["data"]["buttons"]])
+    q0 = quellen36()
+    for bid in (MX, QX, CX, UX):
+        u = tool(TRS, "update_widget", page_id=P36, block_id=bid, title="Neu", size="l", style="plain", accent="blue")
+        d36 = {b["id"]: b for b in blocks_of(P36)}[bid]["data"]
+        ok(f"3645 MCP update_widget Titel/Groesse/Stil/Farbe ({d36['kind']}) -> ok, Quelle bleibt",
+           not u[0] and d36.get("title") == "Neu" and d36.get("size") == "l" and quellen36() == q0 and f'"db": {D}' not in u[1], u[1][:300])
+    u = tool(TRS, "update_widget", page_id=P36, block_id=MX, cfg={"fmt": "eur"})
+    ok("3645 MCP update_widget Zahlenformat -> ok", not u[0] and {b["id"]: b for b in blocks_of(P36)}[MX]["data"]["cfg"]["fmt"] == "eur" and quellen36() == q0, u[1][:300])
+    gm = {w["block_id"]: w for w in jbody(tool(TRS, "get_widgets", page_id=P36)[1]).get("widgets") or []}
+    u = tool(TRS, "update_widget", page_id=P36, block_id=MX, cfg=gm[MX]["cfg"], title="Gelesen")
+    ok("3645 MCP update_widget mit gelesenem cfg und neuem Titel -> ok", not u[0] and quellen36() == q0, u[1][:300])
+    st, raw = patch36(MX, lambda d: (d.update(title="Per PATCH", accent="red"), d["cfg"].update(fmt="pct")))
+    ok("3645 REST PATCH nur Titel/Farbe/Format -> 200, Quelle bleibt", st == 200 and quellen36() == q0, (st, raw[:300]))
+    st, raw = patch36(MX, lambda d: (d["cfg"].pop("prop", None), d["cfg"].pop("view", None)))
+    ok("3645 REST PATCH ohne Standardfelder (gespeichert dasselbe) -> 200", st == 200 and quellen36() == q0, (st, raw[:300]))
+    st, raw = patch36(BX, lambda d: (d["buttons"].reverse(), d["buttons"][0].update(label="Umbenannt")))
+    ok("3645 REST PATCH Knoepfe umsortiert und umbenannt -> 200", st == 200 and quellen36()[4] == q0[4][::-1], (st, raw[:300]))
+    # 3645 Pruefer: eingebettete Datenbank ausserhalb - Ansicht, Filter und Spalten bestimmen, was eine veroeffentlichte Seite
+    # zeigt; ohne sie stuenden ausgefilterte Zeilen (bzw. ohne hide_title der Name) oeffentlich da.
+    sicht = [{"id": "vx36", "name": "Auswahl", "type": "table", "filters": [], "hidden": [DD36], "sorts": [], "widths": {DD36: 180.0}}]
+    cur = call("GET", f"/api/v1/pages/{P36}", bearer=TW)[1]
+    st, _, raw = call("PATCH", f"/api/v1/pages/{P36}", bearer=TW, b={"rev": cur["rev"], "blocks": cur["blocks"]
+                      + [{"id": "em36", "type": "database", "data": {"db": D, "view": "vx36", "views": sicht, "hide_title": True}}]})
+    ok("3645 Vorbereitung: eingebettete Datenbank mit eigener Ansicht", st == 200, (st, raw[:300]))
+    s = stand36()
+    for name, aendern in (("ohne Ansichten", lambda d: (d.pop("views"), d.pop("view"))),
+                          ("Spalte eingeblendet", lambda d: d["views"][0].update(hidden=[])),
+                          ("Titel eingeblendet", lambda d: d.pop("hide_title")), ("andere Ansicht", lambda d: d.update(view="xx"))):
+        st, raw = patch36("em36", aendern)
+        ok(f"3645 eingebettete Datenbank ausserhalb: {name} -> 403, nichts gespeichert", st == 403 and stand36() == s, (st, raw[:300]))
+    st, raw = patch36("em36", lambda d: d["views"][0].update(widths={DD36: 180}))          # wie JavaScript
+    ok("3645 eingebettete Datenbank ausserhalb: unveraendert -> 200", st == 200, (st, raw[:200]))
+    # 3645 Pruefer: zwei verborgene Quellen, die sich nur in "mine" unterscheiden, umsortieren
+    U2 = add36(TW, "upcoming", cfg={"tasks": False, "cal": False, "dbs": [{"db": D, "date": DD36}, {"db": E36, "date": DD36, "mine": True}]})
+
+    def dbs36():
+        return {b["id"]: b for b in blocks_of(P36)}[U2]["data"]["cfg"]["dbs"]
+    from saga import api_v1 as V1                     # Zuordnung ohne Server: gleiche Ansicht und Datum, mine verschieden
+    sicht_alt, V1.ziel_sichtbar = V1.ziel_sichtbar, lambda c, tok, v: False
+    try:
+        class _T:
+            roots = [1]
+        neu36 = {"dbs": [{"db": None, "date": "d", "mine": True}, {"db": None, "date": "d"}]}
+        V1.restore_cfg(None, _T(), {"dbs": [{"db": 7, "date": "d"}, {"db": 8, "date": "d", "mine": True}]}, neu36)
+        ok("3645 umsortierte Quellen finden ueber mine zu ihrer Datenbank zurueck", [x["db"] for x in neu36["dbs"]] == [8, 7], neu36)
+    finally:
+        V1.ziel_sichtbar = sicht_alt
+    s2 = dbs36()
+    ok("3645 Vorbereitung: zwei verborgene Quellen, eine mit mine", [bool(x.get("mine")) for x in s2] == [False, True], s2)
+    st, raw = patch36(U2, lambda d: None)
+    ok("3645 zwei verborgene Quellen unveraendert zurueckgeschrieben -> 200, Zuordnung bleibt", st == 200 and dbs36() == s2, (st, raw[:300]))
+    st, raw = patch36(U2, lambda d: d["cfg"]["dbs"].reverse())
+    ok("3645 REST PATCH zwei verborgene Quellen umsortiert -> 200, jede behaelt ihr mine", st == 200 and dbs36() == s2[::-1], (st, raw[:300]))
+    # Codex 2: der geleerte Eintrag fiel ueber MCP still weg (REST: 403)
+    s = stand36()
+    u = tool(TRS, "update_widget", page_id=P36, block_id=UX, cfg={"dbs": [{"db": None, "date": ""}]})
+    ok("3645 MCP update_widget: verborgene Quelle mit leerem Datum -> forbidden, Quelle bleibt", u[0] is True and "forbidden" in u[1] and stand36() == s, u[1][:300])
+    # Codex 2: JavaScript schickt 180.0 als 180 zurueck
+    ok("3645 Abdruck: 180.0 und 180 gleich, 180.5 und true nicht",
+       V1._abdruck_text({"w": [180.0]}) == V1._abdruck_text({"w": [180]}) != V1._abdruck_text({"w": [180.5]})
+       and V1._abdruck_text([1]) != V1._abdruck_text([True]))
     err, txt, _ = tool(T, "add_widget", page_id=DASH, kind="upcoming", cfg={"tasks": False, "cal": False, "dbs": [{"db": NDB, "date": "Fällig"}]})
     WU = jbody(txt).get("block_id")
     gw3 = {w["block_id"]: w for w in jbody(tool(TWP, "get_widgets", page_id=DASH)[1]).get("widgets") or []}

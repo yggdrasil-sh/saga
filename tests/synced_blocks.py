@@ -362,6 +362,168 @@ def run():
        and len([x for x in st if x["type"] == "synced"]) == 1 and r and r[0] is None, (st, r))
 
 
+def roots_schreiben():
+    """4219: Schluessel mit roots schreiben nur ins Original durch, wenn dessen Seite in den roots liegt (PATCH, POST, MCP);
+    sie koennen ein Original ausserhalb weder uebernehmen noch neu auf eine eigene Seite kopieren."""
+    keep_api = auth.settings(fresh=True).get("api")
+    auth.save_setting("api", {"enabled": True, "mcp": True, "rate": 1000, "rate_write": 1000})
+    time.sleep(5.6)                                                       # der Server liest Einstellungen hoechstens alle 5 s neu (sonst 429)
+    try:
+        wort = "Aussenwort-" + secrets.token_hex(4)
+        no = page(A, "4219 aussen", [{"id": "o1", "type": "synced", "data": {"blocks": [P("p1", wort)]}}])
+        sid = synced_of(stored(no))["data"]["sid"]
+        nr = page(A, "4219 Wurzel", [P("r", "Wurzel")])
+        kind = lambda t, bl: _kind(nr, t, bl)                              # noqa: E731
+        nk = kind("4219 Kopie", [{"id": "k1", "type": "synced", "data": {"sid": sid}}, {"id": "t1", "type": "paragraph", "data": {"text": "daneben"}}])
+        nk2 = kind("4219 leer", [P("l", "leer")])
+        ni = kind("4219 innen", [{"id": "i1", "type": "synced", "data": {"blocks": [P("q1", "Innen")]}}])
+        sid_in = synced_of(stored(ni))["data"]["sid"]
+        nki = kind("4219 Kopie innen", [{"id": "k3", "type": "synced", "data": {"sid": sid_in}}])
+        s, d = req("POST", "/api/account/api-tokens", A, {"name": "sy-4219", "scopes": ["read:pages", "write:pages", "mcp"], "roots": [nr]})
+        tr = {"Authorization": "Bearer " + d["token"]}
+        s, d = req("POST", "/api/account/api-tokens", A, {"name": "sy-4219-alles", "scopes": ["read:pages", "write:pages"]})
+        ta = {"Authorization": "Bearer " + d["token"]}
+
+        def orig(n=no):
+            return json.dumps(stored(n), ensure_ascii=False)
+
+        def reg():
+            with connect() as c:
+                return tuple(c.execute("SELECT note_id, gone_at IS NULL, content FROM synced_block WHERE sid=?", (sid,)).fetchone())
+
+        def refs():
+            with connect() as c:
+                return sorted(r[0] for r in c.execute("SELECT note_id FROM synced_ref WHERE sid=?", (sid,)).fetchall())
+
+        def kopie(text):
+            return {"id": "k1", "type": "synced", "data": {"sid": sid, "src": {"rev": 10 ** 9}, "blocks": [P("p1", text)]}}
+
+        def patch(n, bl, hdr=tr):
+            s, g = req("GET", f"/api/v1/pages/{n}", None, hdr=hdr)
+            return req("PATCH", f"/api/v1/pages/{n}", None, {"rev": g["rev"], "blocks": bl}, hdr=hdr)
+
+        o0, r0, ref0 = orig(), reg(), refs()
+        rest = {"id": "t1", "type": "paragraph", "data": {"text": "daneben"}}
+        s, d = patch(nk, [kopie("UEBERSCHRIEBEN"), rest])
+        ok(f"4219 PATCH: Original ausserhalb der roots bleibt ({s})", s == 200 and orig() == o0 and reg() == r0, (s, d, orig()))
+        ok("4219 PATCH: Antwort synced denied, ohne Inhalt und Seiten-ID", d.get("synced") == {sid: "denied"} and wort not in json.dumps(d), d)
+        ok("4219 PATCH: Kopie bleibt als {sid} mit Verweis, Rest der Seite gespeichert", synced_of(stored(nk))["data"] == {"sid": sid}
+           and "daneben" in orig(nk) and refs() == ref0, stored(nk))
+        s2, d2 = patch(nk, [kopie(wort), rest])
+        ok("4219 PATCH mit richtig geratenem Inhalt: dieselbe Antwort (kein Vergleichs-Orakel)", s2 == s and d2.get("synced") == d.get("synced"), d2)
+
+        # Fund B: eine sid, deren Original ausserhalb liegt, darf nur dort stehen bleiben, wo sie schon stand - sonst wuerde
+        # eine veroeffentlichte Seite im Baum des Schluessels den verborgenen Inhalt zeigen
+        falsch = "Z" * 16
+        ref = lambda x, bid="n1": {"id": bid, "type": "synced", "data": {"sid": x}}                  # noqa: E731
+        req("PUT", "/api/account/public-name", A, {"name": "sy" + secrets.token_hex(3)})
+        s, d = req("PUT", f"/api/notes/{nk2}/publish", A, {})
+        pfad = urllib.parse.urlparse(d.get("url") or "").path
+        oeffentlich = lambda: req("GET", pfad, None, raw=True)                                       # noqa: E731
+        ok("4219 Vorbereitung: Seite in den roots veroeffentlicht", oeffentlich()[0] == 200 and wort not in oeffentlich()[1], d)
+        n0 = orig(nk2)
+
+        def abgelehnt(name, bl_ok, bl_no):
+            a1 = patch(nk2, bl_ok + [P("l", "leer")])
+            a2 = patch(nk2, bl_no + [P("l", "leer")])
+            ok(f"4219 {name}: 403, nichts gespeichert, nichts oeffentlich", a1[0] == 403 and orig(nk2) == n0 and refs() == ref0
+               and wort not in oeffentlich()[1], (a1, orig(nk2)))
+            ok(f"4219 {name}: richtig und falsch geraten gleich", a1 == a2 and sid not in json.dumps(a1), (a1, a2))
+
+        abgelehnt("neue Kopie", [ref(sid)], [ref(falsch)])
+        abgelehnt("sid mit Markup", [ref("<div></div>" + sid)], [ref("<div></div>" + falsch)])     # Markup, das beim Speichern wegfaellt
+        abgelehnt("Kopie mit Inhalt", [{"id": "n1", "type": "synced", "data": {"sid": sid, "blocks": [P("p1", "x")]}}],
+                  [{"id": "n1", "type": "synced", "data": {"sid": falsch, "blocks": [P("p1", "x")]}}])
+        abgelehnt("Kopie in Ausklappblock", [{"id": "tg", "type": "toggle", "data": {"title": "t", "blocks": [ref(sid)]}}],
+                  [{"id": "tg", "type": "toggle", "data": {"title": "t", "blocks": [ref(falsch)]}}])
+        a1 = req("POST", "/api/v1/pages", None, {"parent_id": nr, "title": "4219 neu", "blocks": [kopie("PER POST")]}, hdr=tr)
+        a2 = req("POST", "/api/v1/pages", None, {"parent_id": nr, "title": "4219 neu", "blocks": [ref(falsch, "k1")]}, hdr=tr)
+        ok("4219 POST: 403, Original bleibt, richtig und falsch geraten gleich", a1[0] == 403 and a1 == a2 and orig() == o0
+           and reg() == r0 and refs() == ref0, (a1, a2, orig()))
+        s, d = patch(nk, [ref(sid, "anders"), rest])
+        ok(f"4219 PATCH: dieselbe sid an anderem Block -> 403 ({s})", s == 403 and synced_of(stored(nk))["id"] == "k1", (s, d))
+        s, d = patch(nk, [{"id": "tg", "type": "toggle", "data": {"title": "t", "blocks": [ref(sid, "k1")]}}, rest])
+        ok(f"4219 PATCH: vorhandene Kopie in einen Ausklappblock schieben bleibt erlaubt ({s})", s == 200 and sid in orig(nk), (s, d))
+        patch(nk, [ref(sid, "k1"), rest])
+        s, d = patch(nk2, [{"id": "n2", "type": "synced", "data": {"blocks": [P("e", "eigenes Original")]}}, P("l", "leer")])
+        ok(f"4219 PATCH: neues Original ohne sid anlegen bleibt erlaubt ({s})", s == 200 and len(synced_of(stored(nk2))["data"]["sid"]) == 16, (s, d))
+        s, d = patch(nk2, [ref(sid_in), P("l", "leer")])
+        ok(f"4219 PATCH: Kopie eines Originals in den roots bleibt erlaubt ({s})", s == 200 and synced_of(stored(nk2))["data"] == {"sid": sid_in}, (s, d))
+        patch(nk2, [P("l", "leer")])
+
+        # Pruefer: type mit Markup wird beim Speichern bereinigt - die Pruefung muss dasselbe sehen
+        for typ, dat in (("synced", {"sid": sid}), ("database", {"db": no}), ("widget", {"kind": "metric", "cfg": {"db": no, "agg": "count"}})):
+            n0 = orig(nk2)
+            for huelle in ({"id": "tm", "type": "toggle", "data": {"title": "t", "blocks": [{"id": "nm", "type": "<div></div>" + typ, "data": dat}]}},
+                           {"id": "tm", "type": "columns", "data": {"cols": [{"blocks": [{"id": "nm", "type": typ + "<div></div>", "data": dat}]}, {"blocks": []}]}}):
+                s, d = patch(nk2, [huelle])
+                ok(f"4219 PATCH: {typ} mit Markup im type ({huelle['type']}) -> 400, nichts gespeichert", s == 400 and orig(nk2) == n0, (s, d))
+        s, d = req("POST", "/api/v1/pages", None, {"title": "4219 Markup", "parent_id": nr, "blocks": [
+            {"id": "tm", "type": "toggle", "data": {"title": "t", "blocks": [{"id": "nm", "type": "<div></div>database", "data": {"db": no}}]}}]}, hdr=tr)
+        ok(f"4219 POST: Markup im type -> 400 ({s})", s == 400, (s, d))
+        tief = [P("x", "unten")]
+        for i in range(12):
+            tief = [{"id": f"tt{i}", "type": "toggle", "data": {"title": "t", "blocks": tief}}]
+        s, d = patch(nk2, tief)
+        ok(f"4219 PATCH: zu tief verschachtelt -> 400 wie ohne roots ({s})", s == 400, (s, d))
+        s, d = patch(nk2, [{"id": "zt", "type": "toggle", "data": {"title": "t", "blocks": [
+            {"id": "zn", "type": "&#" + "9" * 5000 + ";", "data": {}}]}}])
+        ok(f"4219 PATCH: unlesbarer Blocktyp -> 400 ohne interne Meldung ({s})", s == 400 and "digits" not in json.dumps(d), (s, str(d)[:200]))
+        # Pruefer: Kopie im Web entfernt, der Schluessel schreibt mit alter rev -> 409 (neu lesen), nicht 403
+        s, g = req("GET", f"/api/v1/pages/{nk}", None, hdr=tr)
+        s, d = req("PATCH", f"/api/v1/pages/{nk}", None, {"rev": g["rev"] - 1, "blocks": [ref(sid, "k9"), rest]}, hdr=tr)
+        s2, d2 = req("PATCH", f"/api/v1/pages/{nk}", None, {"rev": g["rev"] - 1, "blocks": [ref("A" * 16, "k9"), rest]}, hdr=tr)
+        ok(f"4219 PATCH: veraltete rev -> 409, richtig und falsch geraten gleich ({s})", s == s2 == 409 and d == d2, (s, d, s2, d2))
+
+        mcp = {"MCP-Protocol-Version": "2025-06-18", "Accept": "application/json, text/event-stream"}
+        for name, args in (("append_to_page", {"id": nk, "markdown": "angehaengt"}),
+                           ("update_block", {"id": nk, "block_id": "t1", "markdown": "geaendert"})):
+            o0, r0 = orig(), reg()                                        # je Aufruf neu: MCP allein betrachtet
+            s, d = req("POST", "/mcp", None, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}},
+                       hdr=dict(tr, **mcp))
+            ok(f"4219 MCP {name}: Original bleibt, Kopie bleibt, Antwort ohne Inhalt ({s})", s == 200 and "error" not in d and "result" in d
+               and not d["result"].get("isError") and args["markdown"] in orig(nk)
+               and orig() == o0 and reg() == r0 and synced_of(stored(nk))["data"] == {"sid": sid} and wort not in json.dumps(d), (s, d))
+
+        # Original in den roots und Schluessel ohne roots: wie bisher
+        bl = [{"id": "k3", "type": "synced", "data": {"sid": sid_in, "src": {"rev": 10 ** 9}, "blocks": [P("q1", "Innen geaendert")]}}]
+        s, d = patch(nki, bl)
+        ok(f"4219 Original in den roots: Durchschreiben ok ({s})", s == 200 and "Innen geaendert" in orig(ni) and "synced" not in d, (s, d))
+        # Ausschneiden und Einfuegen innerhalb der roots: die neue Seite wird Heimat
+        patch(ni, [P("w", "weg")])
+        s, d = patch(nk2, [{"id": "m1", "type": "synced", "data": {"sid": sid_in, "blocks": [P("q1", "umgezogen")]}}])
+        with connect() as c:
+            r = c.execute("SELECT note_id, gone_at FROM synced_block WHERE sid=?", (sid_in,)).fetchone()
+        ok(f"4219 Original innerhalb der roots umziehen ({s})", r[0] == nk2 and r[1] is None and "umgezogen" in orig(nk2), (tuple(r), orig(nk2)))
+
+        # Original ausserhalb ist weg (ausgeschnitten): der Schluessel mit roots uebernimmt es nicht
+        s, g = req("GET", f"/api/notes/{no}", A)
+        save(no, [P("o", "leer")], A, rev=g["rev"], hdr=SYNC)
+        r0 = reg()
+        ok("4219 Vorbereitung: Original ausserhalb als weg vermerkt", r0[0] == no and not r0[1], r0)
+        s, d = patch(nk, [kopie("UEBERNOMMEN"), rest])
+        ok(f"4219 PATCH: weggefallenes Original ausserhalb wird nicht uebernommen ({s})", s == 200 and reg() == r0
+           and synced_of(stored(nk))["data"] == {"sid": sid} and wort not in json.dumps(d), (s, d, reg()))
+        s, d = req("POST", "/api/v1/pages", None, {"parent_id": nr, "title": "4219 neu 2", "blocks": [kopie("PER POST")]}, hdr=tr)
+        ok(f"4219 POST: weggefallenes Original ausserhalb wird nicht uebernommen ({s})", s == 403 and reg() == r0, (s, d, reg()))
+
+        # Gegenprobe: ein Schluessel ohne roots schreibt weiter durch
+        no2 = page(A, "4219 aussen 2", [{"id": "o2", "type": "synced", "data": {"blocks": [P("p2", "alt")]}}])
+        sid2 = synced_of(stored(no2))["data"]["sid"]
+        nk3 = kind("4219 Kopie 2", [{"id": "k4", "type": "synced", "data": {"sid": sid2}}])
+        s, d = patch(nk3, [{"id": "k4", "type": "synced", "data": {"sid": sid2, "src": {"rev": 10 ** 9}, "blocks": [P("p2", "neu ohne roots")]}}], ta)
+        ok(f"4219 Schluessel ohne roots: Durchschreiben wie bisher ({s})", s == 200 and "neu ohne roots" in orig(no2), (s, d))
+    finally:
+        auth.save_setting("api", keep_api or {})
+
+
+def _kind(parent, title, bl):
+    n = page(A, title, bl)
+    s, d = req("POST", f"/api/notes/{n}/move", A, {"parent_id": parent})
+    assert s == 200, (s, d)
+    return n
+
+
 def scan():
     hits = []
     for who, what, txt in SEEN:
@@ -395,6 +557,7 @@ def main():
     time.sleep(5.6)
     try:
         run()
+        roots_schreiben()
     except Exception:
         import traceback
         traceback.print_exc()
