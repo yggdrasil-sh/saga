@@ -167,7 +167,10 @@ def part_texts(cA):
     idn = {"https://\u0430pple.example/x": "xn--pple-43d.example", "https://www.B\u00fccher.example:8443/x": "xn--bcher-kva.example",
            "https://user:pw@stra\u00dfe.example/": "xn--strae-oqa.example", "https://schu\u00adle.example/": "schule.example",
            "https://\uff45xample\u3002example/": "example.example", "https://[2001:db8::1]:8080/x": "2001:db8::1",
-           "https://mein_nas.example/": "mein_nas.example"}
+           "https://mein_nas.example/": "mein_nas.example",
+           # Originalschreibung an UTS46 (grosses Sigma wird nie zum Schluss-Sigma), IPv6 und Zugangsdaten mit "@"/":"
+           "https://\u039f\u03a32.example/": "xn--2-rmbm.example", "https://a@b:c@[2001:DB8::2]/": "2001:db8::2",
+           "https://i\u2764.ws/": "xn--i-7iq.ws"}
     got = {u: ai_plan.share_host(u) for u in idn}
     ok("share_host: IDN als Punycode, Darstellungsformen wie im Browser zusammengefuehrt", got == idn, ascii(got))
     boese = ["https://a\u202eb.example/", "https://\u2066schule.example/", "https://schule\u200e.example/", "https://a\ue000.example/",

@@ -405,7 +405,9 @@ def share_host(url):
         return None
     try:
         from urllib.parse import urlsplit
-        h = urlsplit(url).hostname or ""
+        # nicht .hostname: das schreibt schon vor UTS46 klein und ergibt z. B. bei griechischem Sigma eine andere Domain
+        h = urlsplit(url).netloc.rpartition("@")[2]
+        h = h.partition("[")[2].partition("]")[0] if "[" in h else h.partition(":")[0]
     except ValueError:
         return None
     if not h.isascii():
