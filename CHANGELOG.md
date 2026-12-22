@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Entzogene Aufgabenquelle meldet nichts mehr (2564).** Wer eine abonnierte Datenbank nicht mehr sehen darf, bekommt bei
+  Änderungen darin weder `ai.today.changed` noch den stillen Widget-Push – auch wenn das Abo noch nicht aufgeräumt ist.
 - **„Heute“: Termine-Block und Knopf „Frage …“ verschieben nichts mehr (2724).** Beide halten beim Neuladen ihren
   zuletzt gemessenen Platz frei, bis sie geladen sind.
 - **„Heute“ springt beim Laden nicht mehr (2548).** Eingeklappte Seiten- und Aufgabenleiste stehen jetzt schon vor dem

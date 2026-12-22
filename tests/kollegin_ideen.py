@@ -618,7 +618,35 @@ def server():
         ok(f"Geteilte Quelle ('{(sub or {}).get('scope')}'): nur die zugewiesene Zeile zaehlt mit",
            s == 200 and (sub or {}).get("scope") == "assigned" and d["counts"]["due"] == 2, (sub, d.get("counts")))
         ok("Kanarien von Ben (Zeile, Eingang) nie bei Anna", "Kanarie" not in json.dumps(d, ensure_ascii=False))
+        # 2564: nach dem Entzug kein Lebenszeichen mehr aus der fremden Datenbank (Live-Ereignis und stiller Widget-Push)
+        from saga import widget_push
+
+        def widget_marks():
+            calls, orig = [], widget_push.mark
+            widget_push.mark = lambda c, uid, ids=(), today=False, every=False: calls.append((uid, today))
+            try:
+                with connect() as c, c:
+                    widget_push._on_note_saved(c, note_id=bdb, owner=BEN, row=bdb)
+            finally:
+                widget_push.mark = orig
+            return [u for u, today in calls if today]
+
+        def ben_row(title):
+            mark = len(sa.ev)
+            req("POST", "/api/notes", BEN, {"parent_id": bdb, "title": title, "props": {"d": "2026-07-07", "wer": [local_ref(BEN)]}})
+            time.sleep(1.5)
+            return [e for e in sa.ev[mark:] if e[0] == "ai.today.changed"]
+
+        time.sleep(1.0)
+        ok("Mit Freigabe: Aenderung des Eigentuemers -> ai.today.changed", ben_row("Vor dem Entzug"))
+        ok("Mit Freigabe: Widget-Push auch fuer Anna", widget_marks() == [A], widget_marks())
         req("DELETE", f"/api/notes/{bdb}/shares", BEN, {"type": "user", "target": local_ref(A)})
+        time.sleep(1.0)
+        ev = ben_row("Nach dem Entzug")
+        ok("Freigabe entzogen: Aenderung des Eigentuemers -> kein ai.today.changed", not ev, ev)
+        ok("Freigabe entzogen: kein Widget-Push mehr fuer Anna", widget_marks() == [], widget_marks())
+        ok("Abo besteht dabei noch (Aufraeumen wie bisher durch die Aufgabenliste)",
+           q("SELECT count(*) FROM task_source WHERE uid=? AND db_id=?", (A, bdb))[0][0] == 1)
         st, d, _ = get()
         ok("Freigabe entzogen: Zeile weg", d["counts"]["due"] == 1 and "Für Anna" not in json.dumps(d, ensure_ascii=False), d.get("counts"))
         s, _x, _ = req("PUT", "/api/notes/-5/tasksource", A, {})
@@ -657,7 +685,7 @@ def server():
         ok("Ereignis nur an die Person selbst (Ben bekommt nichts)", not [e for e in sb.ev[mark_b:] if e[0] == "ai.today.changed"])
 
         # --- G. Stiller Widget-Push (im Prozess) ---------------------------------------------------------------------------
-        from saga import ai_today, widget_push
+        from saga import ai_today
         calls, orig = [], widget_push.mark
         widget_push.mark = lambda c, uid, ids=(), today=False, every=False: calls.append((uid, today))
         try:

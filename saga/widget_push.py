@@ -232,7 +232,8 @@ def _on_note_saved(c, note_id=None, owner=None, row=None, **_):
         return
     mark(c, owner, [note_id] + ([row] if row is not None else []))
     if row is not None:                   # Zeile einer Aufgabenquelle: Heute-Widget aller, die sie abonniert haben
-        for (u,) in c.execute("SELECT uid FROM task_source WHERE db_id=?", (note_id,)).fetchall():
+        from saga import tasksrc
+        for u in tasksrc.subscribers(c, note_id):
             mark(c, u, today=True)
 
 

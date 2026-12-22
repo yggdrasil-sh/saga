@@ -426,7 +426,8 @@ def _on_task(c, uid=None, **_):
 def _on_note_saved(c, note_id=None, row=None, **_):
     if row is None or note_id is None:
         return
-    for (u,) in c.execute("SELECT uid FROM task_source WHERE db_id=?", (note_id,)).fetchall():
+    from saga import tasksrc
+    for u in tasksrc.subscribers(c, note_id):
         _after(c, u)
 
 

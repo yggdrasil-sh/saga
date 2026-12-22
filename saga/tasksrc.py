@@ -208,6 +208,13 @@ def subs(c, uid):
     return c.execute("SELECT db_id, scope FROM task_source WHERE uid=? ORDER BY added, db_id LIMIT ?", (uid, SRC_MAX)).fetchall()
 
 
+def subscribers(c, db_id):
+    """Konten mit Abo auf die Quelle, die sie noch sehen duerfen (2564): nach einem Entzug bleibt das Abo bis zum naechsten
+    Laden der Aufgabenliste - bis dahin weder Live-Ereignis noch Widget-Push aus der fremden Datenbank."""
+    return [u for (u,) in c.execute("SELECT uid FROM task_source WHERE db_id=?", (db_id,)).fetchall()
+            if _db_row(c, Access(c, u), db_id) is not None]
+
+
 def _rows(c, owner, db_id, m, scope, me, until=None):
     """Aktive Zeilen der Quelle (nicht geloescht/archiviert, keine Vorlagen); 'assigned': nur mit me in der Personen-Spalte.
     until (2.6 K-D 2271, Tageszeile): nur Zeilen mit Faelligkeit, deren Beginn <= until (JJJJ-MM-TT) - und statt aller
