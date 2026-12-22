@@ -76,7 +76,10 @@ ca_erneuern() {   # ca_erneuern <sekunden>: neu, wenn etwas fehlt oder so bald a
     ca_bauen $T || { echo "WARNUNG: Test-CA nicht erneuert, der alte Stand bleibt"; exit 1; }
     # Tauschen mit Ruecksicherung: scheitert ein Schritt, kommt der alte Stand zurueck. Gleiche Schluessel: alte und neue
     # Zertifikate passen waehrend des Tauschs zueinander
-    mkdir $T/alt && cp -p $UMG/ca/*.* $T/alt/ 2>/dev/null
+    mkdir $T/alt || exit 1
+    for F in $CA_DATEIEN; do
+      if [ -e $UMG/ca/$F ] && ! cp -p $UMG/ca/$F $T/alt/$F; then echo "WARNUNG: Test-CA nicht getauscht, Sicherung von $F scheiterte"; exit 1; fi
+    done
     if ! ca_tauschen $T; then
       for F in $CA_DATEIEN; do if [ -e $T/alt/$F ]; then cp -p $T/alt/$F $UMG/ca/$F; else rm -f $UMG/ca/$F; fi; done
       if [ -d $T/nssdb.alt ]; then rm -rf $UMG/home/.pki/nssdb; mv $T/nssdb.alt $UMG/home/.pki/nssdb; fi

@@ -37,9 +37,9 @@ PATH="$UMG/kaputt:$PATH" reihe gruen.py 'print("OK   eins")'
 pruefe "Erneuern scheitert: Warnung" "$(grep -c 'alte Stand bleibt' <<< "$AUS")" 1
 pruefe "Erneuern scheitert: nichts veraendert, nichts liegen geblieben" "$(summe) $(ls -d "$UMG"/ca/neu.* 2>/dev/null)" "$VOR "
 
-# Der Tausch scheitert mittendrin (mv verweigert srv.pem): alles kommt zurueck
+# Der Tausch scheitert mittendrin (mv verweigert ca.pem, den letzten Schritt): alles kommt zurueck
 MV=$(command -v mv); rm "$UMG/kaputt/certutil"
-printf '#!/bin/sh\ncase "$*" in *srv.pem*) exit 1;; esac\nexec %s "$@"\n' "$MV" > "$UMG/kaputt/mv"; chmod 755 "$UMG/kaputt/mv"
+printf '#!/bin/sh\ncase "$*" in */ca.pem) exit 1;; esac\nexec %s "$@"\n' "$MV" > "$UMG/kaputt/mv"; chmod 755 "$UMG/kaputt/mv"
 PATH="$UMG/kaputt:$PATH" lauf "$UMG/gruen.py"
 pruefe "Tausch scheitert: Warnung" "$(grep -c 'nicht getauscht' <<< "$AUS")" 1
 pruefe "Tausch scheitert: alter Stand zurueck, nichts liegen geblieben" "$(summe) $(ls -d "$UMG"/ca/neu.* 2>/dev/null)" "$VOR "
