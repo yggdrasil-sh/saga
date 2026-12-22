@@ -218,9 +218,9 @@ let R = null;
     ok('REST recall: 200, ms.schatten, Basilikum kein Basis-Treffer', rc.s === 200 && rc.d.ms && typeof rc.d.ms.schatten === 'number' && !rc.d.treffer.some((x) => x.id === ROW.Basilikum), rc);
     const ev = await until(() => p.evaluate(() => (window.__live || []).filter((x) => x.type === 'memory.recalled').pop()), 5000);
     ok('Ereignis memory.recalled mit schatten (Basilikum)', ev && ev.data && (ev.data.schatten || []).indexOf(R.schatten_id) >= 0, ev);
-    const lv = await until(async () => { const z = await node(p, ROW.Basilikum); return z.sz ? z : null; }, 4000);
-    const st1 = await vs(p);
-    ok('Live: Schattenring dehnt sich aus (Animation laeuft), Zaehler +1 ohne Neuladen', lv && lv.sz > 0 && lv.sh === b0.sh + 1 && st1.npulse > 0 && st1.raf, [b0, lv, st1]);
+    // 3781: Puls und Zaehlung des Bildes in EINEM Aufruf abwarten - sz steht schon vor dem ersten Bild, npulse erst danach
+    const lv = await until(() => p.evaluate((id) => { const v = HKGraph.current().view, n = v.byId(id); return n.sz && v.npulse > 0 && v.raf ? { sz: n.sz, sh: n.sh, npulse: v.npulse } : null; }, ROW.Basilikum), 4000);
+    ok('Live: Schattenring dehnt sich aus (Animation laeuft), Zaehler +1 ohne Neuladen', lv && lv.sh === b0.sh + 1, [b0, lv, await node(p, ROW.Basilikum), await vs(p)]);
     await p.evaluate((id) => window.__camNode(id, 2.2), ROW.Basilikum); await sleep(250);
     await shot(p, 'graph-schatten-live');
     await sleep(2600);
