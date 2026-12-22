@@ -36,37 +36,42 @@ export UMG_NS=${UMG_NS:-um} UMG_DB=${UMG_DB:-saga_umg}
 E0_REF=${UMG_E0_REF:-cfac8b11}       # Spitze von feature/24-e0 (Merge ff6e4282); calls.js = 07fbfe53 "2.4 E0 Web"
 PGSOCK=${UMG_PGSOCK:-/tmp/.s.PGSQL.55432}
 
-ca_frisch() {   # ca_frisch <sekunden>: CA und Serverzertifikat sind da und noch mindestens so lange gueltig
+ca_frisch() {   # ca_frisch <sekunden>: CA, Serverzertifikat und NSS-DB sind da, die Zertifikate noch mindestens so lange gueltig
   local C; for C in ca srv; do openssl x509 -in $UMG/ca/$C.pem -noout -checkend "$1" > /dev/null 2>&1 || return 1; done
+  [ -s $UMG/home/.pki/nssdb/cert9.db ]
 }
 
-ca_erneuern() {   # ca_erneuern <sekunden>: Test-CA, Serverzertifikat und NSS-DB neu, wenn sie fehlen oder so bald ablaufen
-  mkdir -p $UMG/ca $UMG/home/.pki
+ca_bauen() {   # ca_bauen <ordner>: alles fertig in <ordner>; vorhandene Schluessel bleiben, damit schon ausgestellte Zertifikate
+  local T=$1 K       # (tools/handbuch-stack.sh) weiter gelten. Nur Test-Schluessel fuer localhost/ldap.test/mockoidc, nie im Repo.
+  for K in ca srv; do
+    if [ -s $UMG/ca/$K.key ]; then cp $UMG/ca/$K.key $T/$K.key; else openssl genrsa -out $T/$K.key 2048 2>/dev/null; fi || return 1
+  done
+  printf 'subjectAltName=DNS:localhost,DNS:ldap.test,DNS:mockoidc,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > $T/srv.ext
+  openssl req -x509 -new -key $T/ca.key -days 365 -subj "/CN=Saga Testumgebung CA (nur Test)" -out $T/ca.pem \
+      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null &&
+    openssl req -new -key $T/srv.key -subj "/CN=localhost" -out $T/srv.csr 2>/dev/null &&
+    openssl x509 -req -in $T/srv.csr -CA $T/ca.pem -CAkey $T/ca.key -CAserial $T/ca.srl -CAcreateserial -days 365 -extfile $T/srv.ext \
+      -out $T/srv.pem 2>/dev/null &&
+    openssl verify -CAfile $T/ca.pem $T/srv.pem > /dev/null 2>&1 && chmod 600 $T/*.key || return 1
+  # Chromium (Playwright) vertraut der Test-CA nur ueber die NSS-DB im HOME des Laufs (HOME=$UMG/home), nicht systemweit
+  mkdir $T/nssdb && certutil -d sql:$T/nssdb -N --empty-password &&
+    certutil -d sql:$T/nssdb -A -n saga-umg-test-ca -t "C,," -i $T/ca.pem
+}
+
+ca_erneuern() {   # ca_erneuern <sekunden>: neu, wenn etwas fehlt oder so bald ablaeuft. Erst fertig bauen, dann tauschen: geht
+  mkdir -p $UMG/ca $UMG/home/.pki     # etwas schief, bleibt der alte Stand und der naechste Lauf versucht es wieder
   (
     flock 9
-    if ! ca_frisch "$1"; then
-      # Nur Test-Schluessel, nur fuer localhost/ldap.test/mockoidc - liegt nie im Repo. Vorhandene Schluessel bleiben: schon
-      # ausgestellte Zertifikate (tools/handbuch-stack.sh) gelten so auch nach dem Erneuern. Erst fertig bauen, dann tauschen.
-      T=$(mktemp -d $UMG/ca/neu.XXXXXX) || exit 1
-      for K in ca srv; do
-        [ -s $UMG/ca/$K.key ] && cp $UMG/ca/$K.key $T/$K.key || openssl genrsa -out $T/$K.key 2048 2>/dev/null
-      done
-      printf 'subjectAltName=DNS:localhost,DNS:ldap.test,DNS:mockoidc,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > $T/srv.ext
-      openssl req -x509 -new -key $T/ca.key -days 365 -subj "/CN=Saga Testumgebung CA (nur Test)" -out $T/ca.pem \
-          -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null &&
-        openssl req -new -key $T/srv.key -subj "/CN=localhost" -out $T/srv.csr 2>/dev/null &&
-        openssl x509 -req -in $T/srv.csr -CA $T/ca.pem -CAkey $T/ca.key -CAserial $T/ca.srl -CAcreateserial -days 365 -extfile $T/srv.ext \
-          -out $T/srv.pem 2>/dev/null && chmod 600 $T/*.key && mv -f $T/* $UMG/ca/ || { echo "WARNUNG: Test-CA nicht erneuert"; rm -rf $T; exit 1; }
-      rmdir $T
-      rm -f $UMG/home/.pki/nssdb/cert9.db        # Chromium soll der neuen CA vertrauen
-      echo "Test-CA neu: $(openssl x509 -in $UMG/ca/ca.pem -noout -enddate)"
-    fi
-    # Chromium (Playwright) vertraut der Test-CA nur ueber die NSS-DB im HOME des Laufs (HOME=$UMG/home), nicht systemweit
-    if [ ! -f $UMG/home/.pki/nssdb/cert9.db ]; then
-      N=$(mktemp -d $UMG/home/.pki/neu.XXXXXX) &&
-        certutil -d sql:$N -N --empty-password && certutil -d sql:$N -A -n saga-umg-test-ca -t "C,," -i $UMG/ca/ca.pem &&
-        chmod 755 $N && rm -rf $UMG/home/.pki/nssdb && mv $N $UMG/home/.pki/nssdb || { echo "WARNUNG: NSS-DB nicht erneuert"; exit 1; }
-    fi
+    ca_frisch "$1" && exit 0          # ein anderer Slot war schneller
+    T=$(mktemp -d $UMG/ca/neu.XXXXXX) && [ -d "$T" ] || { echo "WARNUNG: Test-CA nicht erneuert (kein Arbeitsordner)"; exit 1; }
+    trap 'rm -rf "$T"' EXIT
+    ca_bauen $T || { echo "WARNUNG: Test-CA nicht erneuert, der alte Stand bleibt"; exit 1; }
+    # NSS-DB zuerst, ca.pem zuletzt: bricht es dazwischen ab, gilt der Stand als nicht frisch und wird neu gebaut. Gleiche
+    # Schluessel: alte und neue Zertifikate passen waehrend des Tauschs zueinander
+    if [ -e $UMG/home/.pki/nssdb ]; then mv $UMG/home/.pki/nssdb $T/nssdb.alt || exit 1; fi
+    mv $T/nssdb $UMG/home/.pki/nssdb || exit 1
+    for F in ca.key srv.key srv.ext srv.csr ca.srl srv.pem ca.pem; do mv -f $T/$F $UMG/ca/$F || exit 1; done
+    echo "Test-CA neu: $(openssl x509 -in $UMG/ca/ca.pem -noout -enddate)"
   ) 9> $UMG/ca/.lock
 }
 
