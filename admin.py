@@ -2101,6 +2101,7 @@ async def ai_post(request: Request):
             or (cur.get("caps") or {}) != v["caps"]:
         with _db() as c, c:
             ai.announce_persona(c, before=cur)
+        bus.emit("access.changed", {})                        # 4307: offene "Heute"-Seiten, wenn "ai" damit endet
     _flash(request, t("Einstellungen für den KI-Assistenten gespeichert."))
     return _go("/settings/ai")
 

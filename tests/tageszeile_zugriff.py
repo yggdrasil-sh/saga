@@ -127,15 +127,22 @@ class Admin:
     def delete_user(self, u):
         return self.call(f"/users/{auth.get_user(u)['id']}", [("action", "delete"), ("confirm", u)])[0]
 
+    def ki_gruppen(self, names):
+        """Admin -> KI-Assistent wie ein Browser absenden, nur "Nur fuer diese Gruppen" geaendert."""
+        return self.formular("/settings/ai", 'name="quota"', "groups", ", ".join(names))
+
     def sharing(self, on):
         """Einstellungen wie ein Browser absenden, nur der Schalter "Teilen" geaendert."""
-        page = self.call("/settings")[1]
+        return self.formular("/settings", 'name="share_enabled"', "share_enabled", "1" if on else None)
+
+    def formular(self, path, marker, name, value):
+        page = self.call(path)[1]
         fm = next(m.group(0) for m in re.finditer(r'<form[^>]*method="post"[^>]*>.*?</form>', page, re.S)
-                  if 'name="share_enabled"' in m.group(0))
+                  if marker in m.group(0))
         fields = []
         for m in re.finditer(r'<input([^>]*)>', fm):
             a = dict(re.findall(r'(\w+)="([^"]*)"', m.group(1)))
-            if not a.get("name") or a["name"] in ("csrf", "share_enabled") or a.get("type") == "password":
+            if not a.get("name") or a["name"] in ("csrf", name) or a.get("type") == "password":
                 continue
             if a.get("type") in ("checkbox", "radio"):
                 if "checked" in m.group(1):
@@ -148,7 +155,8 @@ class Admin:
                 fields.append((m.group(1), html.unescape(sel.group(1))))
         for m in re.finditer(r'<textarea[^>]*name="([^"]+)"[^>]*>(.*?)</textarea>', fm, re.S):
             fields.append((m.group(1), html.unescape(m.group(2))))
-        return self.call("/settings", fields + ([("share_enabled", "1")] if on else []))[0]
+        fields = [f for f in fields if f[0] != name]
+        return self.call(path, fields + ([(name, value)] if value is not None else []))[0]
 
 
 # --- Ablaeufe -----------------------------------------------------------------------------------------------------
@@ -388,6 +396,27 @@ def server():
         d = req("GET", "/api/ai/today", A)[1]
         ok("... und das Neuladen liefert nichts mehr (enabled false)", d == {"enabled": False}, d)
         adm.groups(A, [AI_GROUP])
+
+        # --- 4307: Zugriff kommt zurueck; nur "ai" endet -------------------------------------------------------------
+        s = szene("zurueck")
+        s.run(lambda: unshare(s.shared))
+        mine, _ = s.run(lambda: share(s.shared))
+        ok("Zugriff kommt zurueck: genau einmal ai.today.changed", mine == [{"v": ""}], mine)
+        ok("... und die Zeile steht wieder da", s.sichtbar(), line())
+        mine, _ = s.run(lambda: unshare(s.shared))
+        ok("Erneuter Entzug danach: wieder genau einmal", len(mine) == 1, mine)
+        share(s.shared)
+        time.sleep(1.5)
+        for was, weg, her in (("Aus der KI-Gruppe", lambda: adm.groups(A, []), lambda: adm.groups(A, [AI_GROUP])),
+                              ("Admin nimmt der Gruppe die KI", lambda: adm.ki_gruppen(["tz-niemand"]),
+                               lambda: adm.ki_gruppen([AI_GROUP]))):
+            assert s.sichtbar(), line()
+            mine, _ = s.run(weg)
+            d = req("GET", "/api/ai/today", A)[1]
+            ok(f"{was}: genau einmal ai.today.changed", mine == [{"v": ""}], mine)
+            ok(f"{was}: Neuladen liefert enabled false", d == {"enabled": False}, d)
+            her()
+            time.sleep(1.5)
 
         # --- Quelle nur ueber das Widget gelesen (sources=1, nie die Tageszeile) --------------------------------------
         auth.create_user(EMIL, PW, "Emil")

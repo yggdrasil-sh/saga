@@ -62,8 +62,7 @@ const kurz = (p) => p.evaluate(() => { const b = document.getElementById('hz-kur
     ok('Eigentuemer: Zeile unveraendert, keine neue Anfrage', (await kurz(ben)) === benVorher && benGets === 0, { benGets, vorher: benVorher, jetzt: await kurz(ben) });
 
     await api(ben, 'POST', `/api/notes/${db}/move`, { parent_id: folder, index: 0 });
-    await heute(anna);
-    ok('Zurueck im geteilten Ordner: die Zeile steht wieder da', await until(async () => /Geteilter Kuchen/.test(await kurz(anna))), await kurz(anna));
+    ok('Zurueck im geteilten Ordner: die Zeile steht ohne Neuladen wieder da', await until(async () => /Geteilter Kuchen/.test(await kurz(anna)), 8000), await kurz(anna));
 
     await api(ben, 'DELETE', `/api/notes/${db}`);
     ok('Papierkorb: die Zeile verschwindet ohne Neuladen', await until(async () => !/Geteilter Kuchen/.test(await kurz(anna)), 8000), await kurz(anna));

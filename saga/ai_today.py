@@ -351,6 +351,7 @@ def compute(uid, tz=None, lang=None, now=None, conn=None):
     c = conn
     if not caps.can(uid, "ai", c):
         return {"enabled": False}
+    _AI.add(uid)
     from saga import ai_saga, ai_say, i18n
     now = testclock.now() if now is None else now
     z = _zone(c, uid, tz)
@@ -470,7 +471,7 @@ def _hook_calendar():
 _hook_calendar()
 
 
-# --- Zugriff endet (4252) -----------------------------------------------------------------------------------------
+# --- Zugriff endet (4252), kommt zurueck, "ai" endet (4307) -------------------------------------------------------
 # Eine offene "Heute"-Seite zeigt die Zeile, die sie zuletzt geholt hat. Endet der Zugriff auf eine fremde Quelle (Freigabe
 # entfernt, Gruppe verlassen oder geloescht, verschoben, Papierkorb, Archiv, Vorlage, Konto des Eigentuemers geloescht,
 # Teilen abgeschaltet), bekommt die Person EINMAL ai.today.changed und das Heute-Widget einen stillen Push. Statt je Weg
@@ -484,6 +485,8 @@ _GEN, _WORKER = 0, None
 _TRIES = {}                          # uid -> gescheiterte Pruefungen in Folge
 _AGAIN, _TIMER = set(), None         # warten auf die Wiederholung; hoechstens EIN Zeitgeber
 _GONE = {}                           # (uid, Datenbank) -> Stand beim Abbestellen
+_LOST = {}                           # uid -> {Datenbank: Eigentuemer}: als weg gemeldet - kommt sie zurueck, einmal melden
+_AI = set()                          # Konten, die eine Zeile bekommen haben - endet "ai", einmal melden (4307)
 _SAVED = {}                          # uid -> None: wartet auf die Zeile nach fremdem Speichern (der Reihe nach, je einmal)
 
 
@@ -561,6 +564,8 @@ def _access_signal(kind, p):
     elif kind == "account.deleted":
         with _DUE_LOCK:
             _SEEN.pop(p.get("uid"), None)
+            _LOST.pop(p.get("uid"), None)
+            _AI.discard(p.get("uid"))
         _later(owners=[p.get("uid")])
     elif kind == "access.changed":
         _later(all_=True)
@@ -598,30 +603,45 @@ def _step():
 
 
 def recheck(owners=(), uids=(), all_=False):
-    """Gemerkte Quellen der betroffenen Personen neu pruefen; wem eine fehlt, der erfaehrt es genau einmal. Nacheinander
-    in einem Faden (auch bei grossen Gruppen keine Flut von Rechnungen gleichzeitig). -> betroffene Konten."""
+    """Gemerkte Quellen der betroffenen Personen neu pruefen; wem eine fehlt oder wieder da ist oder wer "ai" verloren
+    hat, der erfaehrt es genau einmal. Nacheinander in einem Faden (auch bei grossen Gruppen keine Flut von Rechnungen
+    gleichzeitig). -> benachrichtigte Konten."""
     from saga import tasksrc, widget_push
     from saga.sharing import Access
     owners, uids = set(owners), set(uids)
     with _DUE_LOCK:
-        todo = [(u, list(s)) for u, s in _SEEN.items() if all_ or u in uids or not owners.isdisjoint(s.values())]
+        todo = {u for m in (_SEEN, _LOST) for u, s in m.items() if all_ or u in uids or not owners.isdisjoint(s.values())}
+        todo |= set(_AI) if all_ else uids & _AI
     told, failed = [], set()
-    for uid, dbs in todo:
+    for uid in sorted(todo):
         try:
+            with _DUE_LOCK:
+                dbs, gone = list(_SEEN.get(uid, {})), dict(_LOST.get(uid, {}))
             with _db() as c, c:
+                aus = uid in _AI and not caps.can(uid, "ai", c)
                 acc = Access(c, uid)
-                lost = [d for d in dbs if tasksrc._db_row(c, acc, d) is None]
-                if lost:
+                da = {d: tasksrc._db_row(c, acc, d) is not None for d in {*dbs, *gone}}
+                lost = [d for d in dbs if not da[d]]
+                back = [d for d in gone if da[d] and c.execute("SELECT 1 FROM task_source WHERE uid=? AND db_id=?",
+                                                               (uid, d)).fetchone()]
+                if lost or back or aus:
                     widget_push.mark(c, uid, today=True)
             _TRIES.pop(uid, None)
-            if not lost:
+            if not (lost or back or aus):
                 continue
             with _DUE_LOCK:
-                left = _SEEN.get(uid, {})
+                seen, weg = _SEEN.setdefault(uid, {}), _LOST.setdefault(uid, {})
                 for d in lost:
-                    left.pop(d, None)
-                if not left:
-                    _SEEN.pop(uid, None)
+                    if d in seen:
+                        weg[d] = seen.pop(d)
+                for d in back:
+                    if d in weg:
+                        seen[d] = weg.pop(d)
+                for m in (_SEEN, _LOST):
+                    if not m[uid]:
+                        del m[uid]
+                if aus:
+                    _AI.discard(uid)
             told.append(uid)
             _tell(uid)
         except Exception as ex:  # noqa: BLE001 - ein Konto darf die uebrigen nicht aufhalten

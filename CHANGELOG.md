@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Tageszeile: Zugriff zurück und KI aus (4307):** Eine offene „Heute“-Seite zeigt die Zeile ohne Neuladen wieder,
+  wenn ein verlorener Zugriff zurückkommt, und blendet sie aus, wenn dein Konto die KI nicht mehr nutzen darf.
 - **Tageszeile bei viel genutzten Datenbanken (4303):** Speichert jemand einen Eintrag einer Datenbank, die viele als
   Aufgabenquelle abonniert haben, werden deren Tageszeilen jetzt nacheinander berechnet. Vorher startete alles gleichzeitig;
   der Server konnte dabei rund 15 Sekunden stocken, und viele bekamen keine Aktualisierung. Eigene Änderungen kommen
