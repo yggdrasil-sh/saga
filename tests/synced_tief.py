@@ -103,12 +103,11 @@ def speichern():
         bl, rev = gelesen(nb)
         s0, d0 = save(nb, bl + [P("neu", "von woanders")], A, rev=rev, hdr=SYNC)
         leaf([bl[1]])["data"]["text"] = "nach dem Zusammenfuehren"
-        a0 = row(na)
         s, d = save(nb, bl + [P("meins", "meins")], A, rev=rev, hdr=SYNC, merge=True)
-        ok(f"4288 {n}+{m}: merge: 1 -> 200, beide Bloecke, Kopie ohne Inhalt, nichts still ({s0}/{s})",
+        ok(f"4288 {n}+{m}: merge: 1 -> 200, beide Bloecke, Kopie-Bearbeitung im Original ({s0}/{s})",
            s0 == 200 and s == 200 and {"neu", "meins"} <= {b["id"] for b in stored(nb)} and '"nach dem' not in row(nb)[1]
-           and (d.get("synced") or {}).get(sid) == "stale" and row(na) == a0, (s, d.get("synced"), stored(na)))
-
+           and d.get("synced") == {sid: "ok"} and leaf(stored(na))["data"]["text"] == "nach dem Zusammenfuehren",
+           (s, d.get("synced"), stored(na)))
 
 def original_grenze():
     # Original selbst tief (p Ebenen), Kopie oben: in der Kopie weitere Ausklappbloecke anlegen
@@ -272,6 +271,23 @@ def lesewege():
         6, [{"id": "db", "type": "database", "data": {"db": 5}}], "u")}}])})
     out = federation._db_blocks(tief_db, 1, True)
     ok("4288 Foederation: Datenbank-ID tief in einer Kopie wird umgesetzt", f'"db": {federation.ref(1, 5)}' in out, out[-300:])
+
+
+
+def merge_tiefe():
+    """Die Zusammenfuehrung schneidet nichts still ab."""
+    from saga import merge
+
+    def doc(n, text):
+        return {"blocks": tog(n, [{"id": "m", "type": "paragraph", "data": {"text": text}}])}
+    out, _ = merge.merge_doc(doc(16, "a"), doc(16, "b"), doc(16, "a"))
+    ok("4288 merge: 16 Ebenen bleiben vollstaendig", leaf(out["blocks"])["data"]["text"] == "b", out)
+    try:
+        merge.merge_doc(doc(20, "a"), doc(20, "b"), doc(20, "a"))
+        zu = False
+    except ValueError:
+        zu = True
+    ok("4288 merge: tiefer als erlaubt -> Fehler statt still abschneiden", zu)
 
 
 def cleanup():
