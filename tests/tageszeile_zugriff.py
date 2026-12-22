@@ -367,6 +367,16 @@ def server():
         ok("Widget-Push genau einmal fuer Anna, zweite Pruefung still",
            first.count(A) == 1 and A not in second and calls.count((A, True)) == 1 and CORA not in first, (first, second, calls))
 
+        # --- dieselbe Gruppe gibt Zugriff UND die Faehigkeit "ai" --------------------------------------------------
+        q("INSERT INTO user_group (user_id, group_id) SELECT u.id, g.id FROM users u, groups g WHERE u.username=? AND g.name=?",
+          (BEN, AI_GROUP))
+        s = szene("beides", typ="group", target=AI_GROUP)
+        mine, _ = s.run(lambda: adm.groups(A, []))
+        ok("Austritt nimmt Zugriff und KI zugleich: genau einmal ai.today.changed, ohne Inhalt", mine == [{"v": ""}], mine)
+        d = req("GET", "/api/ai/today", A)[1]
+        ok("... und das Neuladen liefert nichts mehr (enabled false)", d == {"enabled": False}, d)
+        adm.groups(A, [AI_GROUP])
+
         ok("Unbeteiligte sieht ihre Zeile weiter", "Zeile Cora" in line(CORA))
     finally:
         for st_ in streams.values():
@@ -379,6 +389,12 @@ if __name__ == "__main__":
         setup()
         from saga.core import local_ref
         print(json.dumps({"an": A, "ben": BEN, "ziel": local_ref(A), "pw": PW, "heute": HEUTE}))
+    elif sys.argv[1:] == ["--gruppe"]:          # Ben darf an die KI-Gruppe teilen (beide Mitglieder)
+        q("INSERT INTO user_group (user_id, group_id) SELECT u.id, g.id FROM users u, groups g WHERE u.username=? AND g.name=?",
+          (BEN, AI_GROUP))
+        print(json.dumps({"gruppe": AI_GROUP}))
+    elif sys.argv[1:] == ["--austritt"]:        # Anna verliert die Gruppe: Zugriff und KI zugleich
+        print(json.dumps({"status": Admin().groups(A, [])}))
     elif sys.argv[1:] == ["--teardown"]:
         teardown()
         print("{}")

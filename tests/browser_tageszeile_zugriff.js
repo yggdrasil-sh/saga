@@ -67,6 +67,18 @@ const kurz = (p) => p.evaluate(() => { const b = document.getElementById('hz-kur
 
     await api(ben, 'DELETE', `/api/notes/${db}`);
     ok('Papierkorb: die Zeile verschwindet ohne Neuladen', await until(async () => !/Geteilter Kuchen/.test(await kurz(anna)), 8000), await kurz(anna));
+    // dieselbe Gruppe gibt Zugriff und KI: nach dem Austritt muss die Zeile trotzdem weg
+    const gruppe = py('--gruppe').gruppe;
+    const db2 = (await api(ben, 'POST', '/api/notes', { title: 'Liste Gruppe', kind: 'database' })).id;
+    await api(ben, 'PATCH', `/api/notes/${db2}`, { schema: { props: [{ id: 'ok', name: 'Erledigt', type: 'checkbox' }, { id: 'd', name: 'Datum', type: 'date' }],
+      views: [{ id: 'a', name: 'A', type: 'table' }], tasks: { done: 'ok', due: 'd' } } });
+    await api(ben, 'POST', '/api/notes', { title: 'Gruppen-Torte', parent_id: db2, props: { d: cfg.heute } });
+    await api(ben, 'PUT', `/api/notes/${db2}/shares`, { type: 'group', target: gruppe, role: 'view' });
+    await api(anna, 'PUT', `/api/notes/${db2}/tasksource`, { scope: 'all' });
+    await heute(anna);
+    ok('Anna sieht die Zeile ueber die Gruppe', await until(async () => /Gruppen-Torte/.test(await kurz(anna))), await kurz(anna));
+    py('--austritt');
+    ok('Gruppe (Zugriff und KI) verlassen: die Zeile verschwindet ohne Neuladen', await until(async () => !/Gruppen-Torte/.test(await kurz(anna)), 8000), await kurz(anna));
     ok('keine Skriptfehler', !errs.length, errs);
   } finally {
     await br.close();

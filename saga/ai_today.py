@@ -540,7 +540,7 @@ def _work():
 def recheck(owners=(), uids=(), all_=False):
     """Gemerkte Quellen der betroffenen Personen neu pruefen; wem eine fehlt, der erfaehrt es genau einmal. Nacheinander
     in einem Faden (auch bei grossen Gruppen keine Flut von Rechnungen gleichzeitig). -> betroffene Konten."""
-    from saga import live, tasksrc, widget_push
+    from saga import tasksrc, widget_push
     from saga.sharing import Access
     owners, uids = set(owners), set(uids)
     with _DUE_LOCK:
@@ -561,8 +561,9 @@ def recheck(owners=(), uids=(), all_=False):
                 if not left:
                     _SEEN.pop(uid, None)
             told.append(uid)
-            if live.is_online(uid):          # ohne Verbindung: die Seite laedt beim Wiederverbinden ohnehin neu
-                _send(uid)
+            # Ohne zu rechnen und ohne v: endet mit dem Zugriff auch die Faehigkeit "ai" (dieselbe Gruppe gab beides),
+            # haette compute() nichts mehr zu melden - der Client laedt neu und raeumt die Zeile weg
+            bus.emit("direct", {"uids": [uid], "typ": "ai.today.changed", "data": {"v": ""}})
         except Exception as ex:  # noqa: BLE001 - ein Konto darf die uebrigen nicht aufhalten
             print(f"ai_today: recheck {type(ex).__name__}: {ex}", flush=True)
     return told
