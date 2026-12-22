@@ -13,7 +13,6 @@ from contextvars import ContextVar
 from datetime import date
 from html import unescape as html_unescape
 from urllib.parse import quote, urlparse
-from db import connect as _db
 from saga.core import E, SECRET, STATE_DIR, _json_load, t
 from saga import testclock
 
