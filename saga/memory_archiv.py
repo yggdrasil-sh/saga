@@ -994,36 +994,40 @@ def bewerten(text, rel, rare, kws, bezug, now, mit_vek, w=None):
     return tor, s, {"rel": rel, "kw": kw, "fresh": fresh}
 
 
-def _stichwort_ids(c, worte, n_rare, kws, where, fa, k=K_KW):
-    """Kandidaten aus dem Volltext -> hoechstens k ids, beste Abdeckung zuerst (4007). worte = seltene Stichworte (die ersten
-    n_rare) und Stichworte der Frage.
+def _stichwort_ids(c, worte, n_rare, kws, where, fa, now, mit_vek, w=None, k=K_KW):
+    """Kandidaten aus dem Volltext -> hoechstens k ids, beste zuerst (4007). worte = seltene Stichworte (die ersten n_rare)
+    und Stichworte der Frage; where/fa = Konto, Filter, Grabstein und Marke.
 
-    Nur der GIN-Index sagt, welches Wort in welchem Stueck steht: tsv wird dabei nie gelesen. Frueher sortierte ts_rank_cd alle
-    Treffer; das entpackte je Stueck den ausgelagerten tsvector, und der Planer nahm dazu einen Seq-Scan (er kennt die Kosten
-    des Entpackens nicht) - Sekunden je Frage, wachsend mit Archiv und Zahl der Worte. Deshalb hier die Planer-Schalter, nur in
-    dieser Transaktion und nur fuer diese eine Abfrage (jit: die kuenstlich hohen Kosten wuerden sonst jedes Mal uebersetzt).
-    Rang wie in bewerten: groesserer Anteil der gefundenen Worte (seltene bzw. alle), dann Summe der Wortseltenheit, dann neuer."""
+    Welches Wort in welchem Stueck steht, sagt der GIN-Index; tsv selbst wird dafuer nicht gelesen. Frueher sortierte
+    ts_rank_cd alle Treffer; das entpackte je Stueck den ausgelagerten tsvector, und der Planer nahm dazu einen Seq-Scan (er
+    kennt die Kosten des Entpackens nicht) - Sekunden je Frage, wachsend mit Archiv und Zahl der Worte. Deshalb hier die
+    Planer-Schalter, nur in dieser Transaktion und nur fuer diese eine Abfrage (jit: die kuenstlich hohen Kosten wuerden
+    sonst jedes Mal uebersetzt), und die Wortsuche ohne uid (sonst waehlte der Planer den uid-Index und laese tsv doch); das
+    Konto filtert der aeussere Teil derselben Abfrage.
+    Rang wie der Stichwort-Teil von bewerten: zuerst, was dessen Schwelle (kw_tor) erreicht, dann Anteil der Worte mal
+    Frische, dann Summe der Wortseltenheit, dann neuer. So verdraengen Stuecke, die kein Treffer sein koennen, keinen Treffer."""
+    w = w or A_W
     for x in ("enable_seqscan", "enable_indexscan", "jit"):
         c.execute(f"SET LOCAL {x} = off")
-    rows = c.execute("SELECT m.id, bit_or(1::bigint << (w.i - 1)::int) FROM unnest(?::text[]) WITH ORDINALITY AS w(t, i) "
-                     "JOIN mem_archiv m ON m.tsv @@ plainto_tsquery('simple', w.t) GROUP BY m.id", (worte,)).fetchall()
+    rows = c.execute("WITH t AS MATERIALIZED (SELECT m.id AS aid, bit_or(1::bigint << (w.i - 1)::int) AS b FROM unnest(?::text[]) "
+                     "WITH ORDINALITY AS w(t, i) JOIN mem_archiv m ON m.tsv @@ plainto_tsquery('simple', w.t) GROUP BY m.id) "
+                     f"SELECT id, t.b, GREATEST(zeit, COALESCE(last_hit, 0)) FROM t JOIN mem_archiv ON id = t.aid WHERE {where}",
+                     [worte] + fa).fetchall()
     for x in ("enable_seqscan", "enable_indexscan", "jit"):
         c.execute(f"SET LOCAL {x} = DEFAULT")
-    if not rows:
-        return []
-    masken = dict(rows)                  # der Volltext-Index kennt kein Konto: erst hier uid, Filter, Grabstein und Marke
-    ids = [r[0] for r in c.execute(f"SELECT id FROM mem_archiv WHERE {where} AND id = ANY(?)", fa + [list(masken)]).fetchall()]
-    if len(ids) <= k:
-        return ids
-    ids = np.array(ids, dtype=np.int64)
-    m = np.array([masken[i] for i in ids.tolist()], dtype=np.int64)
+    if len(rows) <= k:
+        return [r[0] for r in rows]
+    ids = np.array([r[0] for r in rows], dtype=np.int64)
+    m = np.array([r[1] for r in rows], dtype=np.int64)
+    alter = np.maximum(0.0, now - np.array([r[2] for r in rows], dtype=np.float64))
     da = ((m[:, None] >> np.arange(len(worte))) & 1).astype(np.float64)          # Stueck x Wort
+    null = np.zeros(len(ids))
+    exakt = da[:, :n_rare].mean(axis=1) if n_rare else null
+    anteil = da[:, [worte.index(x) for x in kws]].mean(axis=1) if kws else null
+    tor = (exakt >= 1.0) | ((len(kws) >= 2) & (anteil >= (w["kw_min"] if mit_vek else w["kw_min_ohne_vektor"]) - 1e-9))
+    s = np.maximum(exakt, anteil) * (w["fresh_basis"] + (1 - w["fresh_basis"]) * 0.5 ** (alter / (w["half_life_days"] * 86400)))
     idf = np.log1p(len(ids) / (1.0 + da.sum(axis=0)))
-    kwi = [worte.index(x) for x in kws]
-    anteil = da[:, kwi].mean(axis=1) if kwi else np.zeros(len(ids))
-    if n_rare:
-        anteil = np.maximum(anteil, da[:, :n_rare].mean(axis=1))
-    return ids[np.lexsort((-ids, -(da @ idf), -anteil))[:k]].tolist()
+    return ids[np.lexsort((-ids, -(da @ idf), -s, ~tor))[:k]].tolist()
 
 
 def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None, bis=None, projekt=None, now=None, voll=False,
@@ -1065,7 +1069,7 @@ def suche(uid, text, qv=None, model=None, limit=AUTO_MAX, kanal=None, seit=None,
             hat_vek = len(ids) > 0
             cand.update(E.vorauswahl(ids, mat, qv, K_BIN, None if mit_sensiblen else sens))
         if worte:
-            cand.update(_stichwort_ids(c, worte, len(rare), kws, where, fa))
+            cand.update(_stichwort_ids(c, worte, len(rare), kws, where, fa, now, hat_vek, w))
         if not cand:
             return []
         rows = c.execute(f"SELECT id, sitzung_id, kanal, projekt, nr, teil, zeit, text, sensibel, last_hit, text_hash, vec, model, "

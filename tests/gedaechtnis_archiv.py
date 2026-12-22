@@ -740,23 +740,41 @@ def p_leistung_lang():
             c.execute("ANALYZE mem_archiv")
             c.commit()
         frage = ziel + " " + " ".join(haeufig[:12])
-        ts = []
-        for _ in range(3):
-            t0 = time.perf_counter()
-            MA.suche(U, " ".join(haeufig) + " Kranich", None, None, 5)
-            ts.append((time.perf_counter() - t0) * 1000)
-        ts.sort()
-        ok(f"4007 Leistung: {N} lange Stuecke, 15 Worte, Median {ts[1]:.0f} ms (<= 400)", ts[1] <= 400, ts)
+        # Vergleich mit dem frueheren SQL in derselben Datenbank statt fester Millisekunden (jede Maschine misst anders)
+        w15 = haeufig + ["kranich"]
+        tq = " || ".join(["plainto_tsquery('simple', ?)"] * len(w15))
+        neu, alt = [], []
+        with db.connect() as c:
+            for _ in range(3):
+                t0 = time.perf_counter()
+                MA._stichwort_ids(c, w15, 0, w15, "uid=?", [U], NOW, False)
+                t1 = time.perf_counter()
+                c.execute(f"SELECT id FROM mem_archiv WHERE uid=? AND tsv @@ ({tq}) ORDER BY ts_rank_cd(tsv, ({tq}), 32) DESC, id DESC LIMIT 100",
+                          [U] + w15 + w15).fetchall()
+                neu.append((t1 - t0) * 1000)
+                alt.append((time.perf_counter() - t1) * 1000)
+        neu, alt = sorted(neu)[1], sorted(alt)[1]
+        ok(f"4007 Leistung: {N} lange Stuecke, 15 Worte: {neu:.0f} ms statt {alt:.0f} ms (hoechstens die Haelfte)", neu <= alt / 2, (neu, alt))
         out = MA.suche(U, ziel + " " + " ".join(haeufig[:3]), None, None, 5)
         ok("4007 Stueck mit allen Worten steht vorn, obwohl Tausende einzelne Worte treffen", out and out[0]["nr"] == 1, out)
         with db.connect() as c:
             worte = memory.keywords(frage)
-            ids = MA._stichwort_ids(c, worte, 0, worte, "uid=?", [U])
+            ids = MA._stichwort_ids(c, worte, 0, worte, "uid=?", [U], NOW, False)
             wem = {r[0] for r in c.execute("SELECT DISTINCT uid FROM mem_archiv WHERE id = ANY(?)", (ids,)).fetchall()}
             ok("4007 Kandidaten: hoechstens K_KW und nur aus dem eigenen Konto", len(ids) == MA.K_KW and wem == {U}, (len(ids), wem))
-            ok("4007 Kandidaten: Filter gilt vor dem Kappen", MA._stichwort_ids(c, worte, 0, worte, "uid=? AND nr=?", [U, 1]) == [ids[0]], ids[:3])
+            ok("4007 Kandidaten: Filter gilt vor dem Kappen", MA._stichwort_ids(c, worte, 0, worte, "uid=? AND nr=?", [U, 1], NOW, False) == [ids[0]], ids[:3])
             an = [c.execute(f"SHOW {x}").fetchone()[0] for x in ("enable_seqscan", "enable_indexscan")]
             ok("4007 Planer-Schalter nach der Abfrage wieder an", an == ["on", "on"], an)
+        # Pruefer: 120 Stuecke mit zwei von drei seltenen Worten (kein Treffer nach bewerten) duerfen den einen Treffer nicht verdraengen
+        with db.connect() as c, c:
+            sid = c.execute("INSERT INTO mem_archiv_sitzung (uid, kanal, sitzung, beginn, ende, angelegt, geaendert) VALUES (?,?,?,?,?,?,?) RETURNING id",
+                            (V, "claude-code", "tor", NOW, NOW, NOW, NOW)).fetchone()[0]
+            c.executemany("INSERT INTO mem_archiv (uid, sitzung_id, kanal, projekt, nr, teil, zeit, paar_hash, text, text_hash, angelegt) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                          [(V, sid, "claude-code", "", 100 + i, 0, NOW - 60, f"n{i}", f"node1 node2 Lauf{i}", f"nt{i}", NOW) for i in range(120)]
+                          + [(V, sid, "claude-code", "", 99, 0, NOW - 60, "ziel", "node3 kranich laterne", "ziel", NOW)])
+        out = MA.suche(V, "node1 node2 node3 kranich laterne", None, None, 5)
+        ok("4007 Nicht-Treffer verdraengen keinen Treffer aus der Vorauswahl", [x["nr"] for x in out] == [99], out)
     finally:
         for u in (U, V):
             pg("DELETE FROM mem_archiv WHERE uid=?", (u,))
