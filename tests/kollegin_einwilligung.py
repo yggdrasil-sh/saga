@@ -579,12 +579,19 @@ def run():
     alt, n0 = ai_saga.turns_today(B, True), fcount()
     ok("2540: gescheiterte Fragen werden getrennt gezaehlt", alt == 2, alt)
     tid = q("SELECT thread_id FROM ai_turn WHERE uid=? AND role='me' LIMIT 1", (B,))[0][0]
-    q("INSERT INTO ai_turn (thread_id, uid, n, role, text, created, fields) SELECT ?, ?, 9000+g, 'me', 'gescheitert', ?, "
-      "CAST('{\"failed\": true}' AS JSONB) FROM generate_series(1, 98) g", (tid, B, time.time()))
+    with connect() as c, c:                                             # q() schreibt nicht fest
+        c.execute("INSERT INTO ai_turn (thread_id, uid, n, role, text, created, fields) SELECT ?, ?, 9000+g, 'me', 'gescheitert', ?, "
+                  "CAST('{\"failed\": true}' AS JSONB) FROM generate_series(1, 97) g", (tid, B, time.time()))
+    s_, r_ = sse("/api/ai/thread", B, {"q": "Nummer hundert"})
+    ok("2540: 99 gescheiterte Fragen -> die naechste geht noch", ai_saga.turns_today(B, True) == 99 and get(r_, "done") is not None, (s_, r_))
+    with connect() as c, c:
+        c.execute("UPDATE ai_turn SET fields=CAST('{\"failed\": true}' AS JSONB) WHERE uid=? AND text='Nummer hundert'", (B,))
+    n0 = fcount()
     s_, r_ = req("POST", "/api/ai/thread", B, {"q": "Noch eine?"})[:2]
     ok("2540: 100 gescheiterte Fragen je 24 h -> 429, nichts geht ans Modell", s_ == 429 and fcount() == n0 and not mine(B, "Noch eine?"),
        (s_, r_, fcount(), n0))
-    q("DELETE FROM ai_turn WHERE uid=? AND text='gescheitert'", (B,))
+    with connect() as c, c:
+        c.execute("DELETE FROM ai_turn WHERE uid=? AND text IN ('gescheitert', 'Nummer hundert')", (B,))
     ta = ai_saga.thread_task(A, "Hello, what can you do?")
     ok("2538: thread_task: Sie-Anrede aus den Einstellungen; Auftrags-Schalter in der Sprache der Frage nur, wenn Auftraege an",
        "Address the person formally" in ta and (("«As a job»" in ta) == bool(ai_plan.jobs_on(A))) and "pages, tasks and appointments" in ta, ta)

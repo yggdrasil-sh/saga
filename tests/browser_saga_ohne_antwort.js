@@ -63,6 +63,21 @@ const STATE = () => {
     await open();
     s = await p.evaluate(STATE);
     ok('2540: Frage mit Teilantwort ist nicht markiert', s.mine.length === 2 && s.mine[1].t === 'Und das Fest?' && s.mine[1].mark === '', s);
+    // Codex: der Verlauf laedt langsam und zeichnet nach dem Absenden neu - der Text kommt trotzdem zurueck
+    let los1, los2; const w1 = new Promise(r => { los1 = r; }), w2 = new Promise(r => { los2 = r; });
+    const lahm = (rt) => rt.request().method() === 'POST' ? w2.then(() => rt.abort()) : w1.then(() => rt.continue());
+    await p.route('**/api/ai/thread', lahm);
+    await p.goto(BASE + '/saga');
+    if (await until(() => p.evaluate(() => { const t = document.getElementById('sg-ta'); return !!t && t.offsetParent !== null && !document.getElementById('sg-ask').hidden; }), 8000)) {
+      await p.fill('#sg-ta', 'Sehr früh gefragt'); await p.press('#sg-ta', 'Enter');
+      await until(() => p.evaluate(() => !document.getElementById('sg-stop').hidden), 5000);
+      los1(); await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== ''), 8000);
+      los2(); await until(() => p.evaluate(() => document.getElementById('sg-stop').hidden), 8000);
+      s = await p.evaluate(STATE);
+      ok('2540: Verlauf kommt nach dem Absenden - Text steht nach dem Fehler wieder im Feld', s.val === 'Sehr früh gefragt', s);
+    } else ok('2540: Eingabe vor dem Laden des Verlaufs benutzbar', false);
+    await p.unroute('**/api/ai/thread', lahm);
+    await open();
     // Codex: waehrend der Wartezeit geleert - die geloeschte Frage kommt nicht ins Eingabefeld zurueck
     let los; const warte = new Promise(r => { los = r; });
     const spaet = (rt) => rt.request().method() === 'POST' ? warte.then(() => rt.abort()) : rt.continue();

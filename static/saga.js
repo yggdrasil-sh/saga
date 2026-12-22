@@ -677,7 +677,7 @@
     if (!q || G.run) return;
     var feed = $('sg-feed'), e = $('sg-empty'); if (e) e.remove();
     feed.appendChild(turnNode({ role: 'me', text: q }));
-    var dictated = DI.dictated;                        // 2540: kommt bei einem Fehler mit dem Text zurueck
+    var dictated = DI.dictated, leer = G.leer;         // 2540: Text kommt bei einem Fehler zurueck, ausser nach "Gespraech leeren"
     ta.value = ''; DI.dictated = false;                // /api/ai/thread hat kein input (15.5) - diktierte Fragen wie getippte
     var card = el('article', 'sg-card sg-ai sg-live'); card.appendChild(head(24));
     var body = el('div', 'sg-answer'); card.appendChild(body); feed.appendChild(card);
@@ -699,7 +699,7 @@
       if (err && err.name === 'AbortError') { card.classList.add('sg-stopped'); return; }
       var p = el('p', 'sg-err', err.message); p.setAttribute('role', 'alert');
       card.appendChild(p); card.classList.remove('sg-live');
-      if (!text && !ta.value && card.isConnected) { ta.value = q; DI.dictated = dictated; }   // 2540: zum erneuten Senden, nicht nach "Gespraech leeren"
+      if (!text && !ta.value && leer === G.leer) { ta.value = q; DI.dictated = dictated; }   // 2540: zum erneuten Senden
       if (err.status === 403 && err.data && err.data.consent === 'needed') S.load().then(page);
     }).then(function () { G.run = null; busy(false); try { ta.focus({ preventScroll: true }); } catch (x) { ta.focus(); } });
   }
@@ -711,7 +711,7 @@
           HK.ask({ title: T('Gespräch leeren?'), text: T('Alle Beiträge dieses Gesprächs werden gelöscht.'), ok: T('Leeren'), danger: true })
             .then(function (yes) {
               if (!yes) return;
-              api('DELETE', '/api/ai/thread').then(function () { G.turns = []; renderFeed(); }).catch(function (e) { HK.toast(e.message); });
+              api('DELETE', '/api/ai/thread').then(function () { G.turns = []; G.leer = (G.leer || 0) + 1; renderFeed(); }).catch(function (e) { HK.toast(e.message); });
             });
         }, { ic: 'trash' }));
         m.appendChild(HK.menuItem(T('Einstellungen › Assistent'), openSettings, { ic: 'settings' }));
