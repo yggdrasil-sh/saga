@@ -213,12 +213,15 @@ def main():
     try:
         th = threading.Thread(target=auth.settings, name="st4-lader", daemon=True)
         th.start()
-        gelesen.wait(10)
+        ueberlappt = gelesen.wait(10)              # der Lader steht mitten im Laden ...
         auth.save_setting("st4_marke", "gespeichert")
         weiter.set()
         th.join(10)
     finally:
+        weiter.set()
         auth._dec = echt
+    ok("... dabei wirklich ueberlappt (Lader angehalten, danach beendet)", ueberlappt and not th.is_alive(),
+       (ueberlappt, th.is_alive()))
     jetzt = auth.settings().get("st4_marke")
     ok("Speichern waehrend eines Ladens: danach gilt der gespeicherte Stand", jetzt == "gespeichert", jetzt)
 
@@ -253,12 +256,18 @@ def main():
     ok("... ohne Inhalte (kein Meldungstext, kein Konto, keine Seite)",
        bool(zeilen) and "geheim" not in zeilen[0] and "st4" not in zeilen[0], zeilen)
 
+
+
+def aufraeumen():
     with connect() as c, c:
         c.execute("DELETE FROM setting WHERE k='st4_marke'")
     cleanup()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:                                    # auch bei Abbruch: Konten und Marke nicht liegen lassen
+        aufraeumen()
     print(f"\n{sum(res)}/{len(res)} " + ("ALLES GRUEN" if all(res) else "FEHLER"))
     sys.exit(0 if all(res) else 1)
