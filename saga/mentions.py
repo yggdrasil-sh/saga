@@ -31,7 +31,7 @@ import time
 from db import connect as _db
 from saga import bus, notify, people
 from saga.core import HANDLE_RE, local_ref, resolve_ref, t
-from saga.notes import _iter_blocks
+from saga.notes import MAX_NEST_GELESEN, _iter_blocks
 from saga.sharing import is_remote, names, remote_label, sub_upto, upto
 
 DELAY = float(os.environ.get("SAGA_MENTION_DELAY", "20"))       # Sekunden bis zur Mitteilung (Tests kuerzer)
@@ -63,7 +63,7 @@ def refs_in(body, fmt="blocks"):
         return {}
     try:
         doc = json.loads(body)
-        blocks = list(_iter_blocks(doc.get("blocks") or []))
+        blocks = list(_iter_blocks(doc.get("blocks") or [], grenze=MAX_NEST_GELESEN))    # 4283: auch note_get
     except (ValueError, AttributeError, RecursionError):
         return {}
     out = {}

@@ -841,17 +841,24 @@ def widgets_get(tok, nid, tz=None):
     params = {"tz": tz} if tz else {}
     if tz is not None and not page_widgets.tz_ok(tz):
         raise Fail(400, t("Unbekannte Zeitzone"))
-    vals = _relay(page_widgets.page_widgets(tok.uid, int(nid), params)).get("widgets") or {}
+    gerechnet = {}
+    vals = _relay(page_widgets.page_widgets(tok.uid, int(nid), params, quellen=gerechnet)).get("widgets") or {}
     out = []
-    from saga.notes import _iter_blocks
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
     with _db() as c:
-        for b in _iter_blocks(pg.get("blocks") or []):
+        bloecke = list(_iter_blocks(pg.get("blocks") or [], grenze=MAX_NEST_GELESEN))
+        eingesetzt = {id(x) for s in bloecke if blockedit.is_copy(s) and isinstance(s.get("data"), dict)
+                      for x in _iter_blocks(s["data"].get("blocks"), grenze=MAX_NEST_GELESEN)}
+        for b in bloecke:
             if b.get("type") != "widget" or not isinstance(b.get("data"), dict):
                 continue
             d = b["data"]
             cfg = d.get("cfg") if isinstance(d.get("cfg"), dict) else {}
             e = {"block_id": b.get("id"), "kind": d.get("kind"), "title": d.get("title") or "", "cfg": mask_cfg(c, tok, cfg)}
-            w = vals.get(b.get("id"))
+            # ein Wert steht nur bei genau dem Widget, aus dessen Art und cfg er berechnet wurde - geprueft wird dieselbe cfg
+            von = gerechnet.get(b.get("id"))
+            eigen = id(b) not in eingesetzt and von is not None and (von.get("kind"), von.get("cfg")) == (d.get("kind"), d.get("cfg"))
+            w = vals.get(b.get("id")) if eigen else None
             allowed = True
             if d.get("kind") == "upcoming":         # Aufgaben/Termine der Person: nur ohne roots und mit den Bereichen
                 allowed = tok.roots is None and (cfg.get("tasks") is False or tok.has("read:tasks")) and (

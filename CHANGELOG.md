@@ -1377,6 +1377,20 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Der Chat-Import ordnet Werkzeugergebnisse ohne id nicht mehr geraten zu (mehrdeutig → kein Bezug, strengste Entscheidung),
   und `python run.py gedaechtnis archiv-nachfiltern` bringt bereits Abgelegtes auf den neuen Filterstand (Echo-Kopien im
   Bestand erkennt es nicht, siehe docs/MEMORY.md).
+- **API/MCP: `get_widgets`:** Jeder Wert steht nur bei genau dem Widget, aus dessen Einstellungen er berechnet wurde.
+- **API/MCP: Widgets zurückschreiben:** Eine leer gelassene Quelle wird nur aus genau demselben Block ergänzt.
+- **API/MCP mit Seitenbeschränkung: Bezüge beim Speichern:** Widget-Quellen, eingebettete Datenbanken, Knopf-Ziele und synchronisierte Blöcke, die der Schlüssel nicht lesen darf, bleiben nach dem Speichern nur dort, wo sie schon standen. Zeilen aus Vorlagen mit solchen Bezügen legt er nicht an.
+- **API/MCP mit Seitenbeschränkung: Personen:** `get_page` nennt nur Personen aus dem sichtbaren Inhalt.
+- **API/MCP: gleichzeitiges Umbenennen:** Umbenennen einer neuen Unterseite und Verschieben von Blöcken stören sich nicht mehr.
+- **Vorlagen mit gelöschten Dateien (4269):** Eine neue Seite bzw. Zeile aus der Vorlage übernimmt Bild- und
+  Datei-Blöcke ohne vorhandene Datei nicht mehr und lässt sich danach normal speichern.
+- **API/MCP: Titel ändern oder Unterseite anlegen, während die Elternseite gespeichert wird (4269):** Schlüssel mit
+  Seitenbeschränkung bekommen dabei kein 400 mehr wegen eines gleichzeitig eingefügten Bildes.
+- **API/MCP: Eintrags-Vorlage, die selbst eine Datenbank ist (4269):** Schlüssel mit Seitenbeschränkung legen darunter
+  keine Einträge an, auch nicht aus einer inneren Vorlage.
+- **API/MCP: Seiten mit tief verschachtelter Kopie eines synchronisierten Blocks (4283):** Schlüssel mit Seitenbeschränkung
+  können solche Seiten lesen und bearbeiten, `get_widgets` antwortet für jeden Schlüssel; Anfügen (`append_markdown`,
+  `append_to_page`) geht dort ebenfalls. Eingaben mit zu tiefer Verschachtelung werden weiter mit 400 abgelehnt.
 - **Gedächtnis: Schattenmodus lernt „gemeinsam“-Kanten durch bloßes Auftauchen nur aus verschiedenen Fragen (3984).**
   Eine solche Kante entsteht erst, wenn ein Paar in Spuren aus mindestens drei verschiedenen Fragen auftaucht; dieselbe,
   wiederholte Frage zählt einmal. Kanten aus gemeldeter Nutzung (`recall_used`) bleiben unverändert.
@@ -2116,6 +2130,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Datei nur auf eine Seite, wenn er sie selbst lesen darf oder sie frisch hochgeladen und noch nirgends benutzt ist;
   sonst 400 wie bei einer unbekannten Datei. Nextcloud-Dateien setzt er nicht neu ein und gibt sie nicht weiter frei (403).
   Sitzungen und Schlüssel ohne `roots` verhalten sich wie bisher.
+- **API/MCP: Anlegen aus einer Eintrags-Vorlage (4269):** Bei Schlüsseln mit Seitenbeschränkung zählen nur Dateien aus
+  Inhalt, Eigenschaften, Symbol und Titelbild der Vorlage zur neuen Zeile, nicht Adressen aus ihrem Titel oder Schema.
 - **API/MCP: Schlüssel mit Seitenbeschränkung können Eintrags-Vorlagen eigener Datenbanken füllen und ändern (4256).**
   Bisher kam „not found“. Vorlagen gehören zum Baum ihrer Datenbank.
 - **API: Zu tief verschachtelte Blöcke einfügen gibt mit jedem Schlüssel 400 (4262).** Mit Seitenbeschränkung kam 500.

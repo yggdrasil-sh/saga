@@ -206,7 +206,9 @@ def clean_blocks(raw, limit=NOTE_BLOCKS_MAX):
             nb["tunes"] = b["tunes"]
         blocks.append(nb)
     blocks = _clean_design(_flatten_nested_columns(blocks))
-    fix_block_ids(blocks)                     # 2.5 (P3-E1): eindeutige ids fuer ALLE Bloecke (Merge, Kommentare, Widgets)
+    # 2.5 (P3-E1): eindeutige ids fuer ALLE Bloecke (Merge, Kommentare, Widgets). Schluessel mit roots schicken eingesetzte
+    # Inhalte mit: die Bloecke der Seite behalten dann ihre IDs
+    fix_block_ids(blocks, seite_zuerst=dateien_gesperrt())
     doc = {"time": d.get("time"), "version": d.get("version"), "blocks": blocks}
     return json.dumps(doc, ensure_ascii=False), blocks_text(blocks)
 
@@ -905,6 +907,8 @@ def note_create(uid, b, origin=None):
                     datei_pruefen(c, owner, [props])
                 except (ValueError, TypeError) as ex:
                     return _bad(user_error(ex, t("ungültige Werte")))
+        if parent and dateien_gesperrt() and sublink.wanted(b):   # 4269: wie in _note_update (sublink.link schreibt sie mit)
+            c.execute("SELECT 1 FROM note WHERE id=? AND uid=? AND kind='page' FOR UPDATE", (parent, owner))
         cur = c.execute("INSERT INTO note (uid, title, body, format, icon, parent_id, sort, tags, kind, schema, props, cover, cover_pos, "
                         "created, updated, updated_by, created_by, updated_actor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (owner, title, json.dumps({"blocks": []}), "blocks", icon, parent, now,
@@ -1105,7 +1109,13 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
         # 2.5 (P3): Titel/Inhalt - Zeile bis zum Ende der Transaktion sperren: gleichzeitige Speichervorgaenge derselben
         # Seite laufen nacheinander, der zweite sieht den neuen Stand und fuehrt zusammen (statt 409 aus dem Wettlauf)
         # Bugs-DB 2351: auch bei Eigenschaften (props_rev der Antwort muss zum geschriebenen Stand passen)
-        lock = " FOR UPDATE" if ("body" in b or "title" in b or "props" in b) else ""
+        # Schluessel mit roots: vor JEDEM Schreiben, auch Symbol oder Tags - die Schreibwache vergleicht mit dem Stand beim
+        # ersten Schreiben, der sonst aelter sein kann als der, den eine gleichzeitige Speicherung gerade bestaetigt
+        lock = " FOR UPDATE" if ("body" in b or "title" in b or "props" in b or dateien_gesperrt()) else ""
+        # 4269: ein neuer Titel kann die Elternseite mitschreiben (sublink.retitle). Fuer Schluessel mit roots beide VOR dem
+        # ersten Schreiben sperren: die Schreibwache (api_v1._datei_wache) vergleicht so mit dem juengsten Stand
+        if "title" in b and dateien_gesperrt():
+            sublink.vorsperren(c, owner, nid, b.get("title"))
         old = c.execute("SELECT title, body, format, rev, locked, updated_by, props_rev FROM note WHERE id=? AND uid=? AND deleted_at IS NULL" + lock,
                         (nid, owner)).fetchone()
         if not old:

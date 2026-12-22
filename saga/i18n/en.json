@@ -1889,6 +1889,7 @@
  "Dieser Server": "This server",
  "Dieser Token darf auf die Datenbank {n} nicht verweisen – sie liegt außerhalb seiner freigegebenen Seitenbäume.": "This token may not reference database {n} – it is outside its allowed page trees.",
  "Dieser Token darf diesen synchronisierten Block nicht einsetzen: Sein Original liegt außerhalb der freigegebenen Seitenbäume.": "This token may not insert this synced block: its original is outside the allowed page trees.",
+ "Dieser Token darf diesen Verweis nicht speichern – sein Ziel liegt außerhalb seiner freigegebenen Seitenbäume.": "This token may not save this reference – its target is outside its allowed page trees.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen anlegen – bitte parent_id angeben.": "This token may only create pages inside its allowed page trees – please specify parent_id.",
  "Dieser Token darf nur in freigegebenen Seitenbäumen hochladen – bitte page_id angeben.": "This token may only upload into shared page trees – please specify page_id.",
  "Dieser Token gehört zu einem Home-Assistant-Administrator. Für den Dauerbetrieb einen eigenen HA-Benutzer ohne Admin-Rechte anlegen und dessen Token hier eintragen.": "This token belongs to a Home Assistant administrator. For long-term use, create a separate HA user without admin rights and enter its token here.",

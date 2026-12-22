@@ -50,14 +50,18 @@ def note_limit_error(c, owner, parent):
 
 
 MAX_NEST, MAX_JSON_DEPTH = 8, 48
+# 4283: Grenze fuer GELESENE Staende (synced.expand): eine Kopie (Block bis Tiefe MAX_NEST) bringt den Inhalt ihres
+# Originals mit, der selbst bis MAX_NEST tief sein kann. Eingaben und gespeicherte Inhalte bleiben bei MAX_NEST.
+MAX_NEST_GELESEN = 2 * MAX_NEST + 1
 # Bloecke mit eigener Blockliste in data.blocks (eine Ebene, keine Spalten darin). 2.5 (P6-0): synchronisierter Block
 # (Original: {sid, blocks}, Kopie: {sid}) wie ein Toggle.
 CONTAINERS = ("toggle", "synced")
 
 
-def _iter_blocks(blocks, depth=0):
-    """Alle Bloecke inkl. verschachtelter (Spalten, Toggles) - fuer Pruefungen, Export, Vorschau."""
-    if depth > MAX_NEST:
+def _iter_blocks(blocks, depth=0, grenze=MAX_NEST):
+    """Alle Bloecke inkl. verschachtelter (Spalten, Toggles) - fuer Pruefungen, Export, Vorschau. Tiefer als grenze:
+    ValueError (nie still auslassen). grenze=MAX_NEST_GELESEN nur fuer Staende mit eingesetzten Kopien (note_get)."""
+    if depth > grenze:
         raise ValueError(t("zu tief verschachtelt"))
     for b in blocks if isinstance(blocks, list) else []:
         if not isinstance(b, dict):
@@ -67,9 +71,9 @@ def _iter_blocks(blocks, depth=0):
         if b.get("type") == "columns":
             for col in d.get("cols") if isinstance(d.get("cols"), list) else []:
                 if isinstance(col, dict):
-                    yield from _iter_blocks(col.get("blocks"), depth + 1)
+                    yield from _iter_blocks(col.get("blocks"), depth + 1, grenze)
         elif b.get("type") in CONTAINERS:
-            yield from _iter_blocks(d.get("blocks"), depth + 1)
+            yield from _iter_blocks(d.get("blocks"), depth + 1, grenze)
 
 
 # --- Eindeutige Block-IDs (2.5, P3-E1) -----------------------------------------------------------------------------
@@ -89,9 +93,11 @@ def _new_block_id(seed=None, path=None):
     return "".join(_ID_CHARS[(h >> (6 * i)) % 62] for i in range(10))
 
 
-def fix_block_ids(blocks, seed=None):
-    """IDs aller Bloecke eindeutig machen (in place). -> True, wenn sich etwas geaendert hat."""
-    seen, changed = set(), False
+def fix_block_ids(blocks, seed=None, seite_zuerst=False):
+    """IDs aller Bloecke eindeutig machen (in place). -> True, wenn sich etwas geaendert hat.
+    seite_zuerst: bei gleichen IDs behaelt ein Block ausserhalb synchronisierter Bloecke seine ID, auch wenn der andere
+    weiter vorn in einem solchen steht."""
+    seen, changed, spaeter = set(), False, []
 
     def walk(lst, path, depth):
         nonlocal changed
@@ -114,10 +120,15 @@ def fix_block_ids(blocks, seed=None):
                 for ci, col in enumerate(d["cols"]):
                     if isinstance(col, dict):
                         walk(col.get("blocks"), f"{p}c{ci}", depth + 1)
+            elif b.get("type") == "synced" and spaeter is not None and seite_zuerst:
+                spaeter.append((d.get("blocks"), f"{p}b", depth + 1))
             elif b.get("type") in CONTAINERS:
                 walk(d.get("blocks"), f"{p}b", depth + 1)
 
     walk(blocks, "", 0)
+    drin, spaeter = spaeter, None
+    for a in drin:
+        walk(*a)
     return changed
 
 

@@ -790,10 +790,11 @@ def _tz_param(params):
     return ZoneInfo(v), v
 
 
-def page_widgets(uid, nid, params, kinds2=True, sp=True):
+def page_widgets(uid, nid, params, kinds2=True, sp=True, quellen=None):
     """Werte aller vom Server gerechneten Widgets einer gespeicherten Seite (fuer Web/Apps und die Foederation).
     kinds2=False (Gegenstelle ohne widgets2): Arten aus KINDS2 fehlen in der Antwort (Clients: "nur auf dem Ursprungsserver").
-    sp=False (Gegenstelle ohne wsubpages1): Unterseiten fehlen in der Antwort."""
+    sp=False (Gegenstelle ohne wsubpages1): Unterseiten fehlen in der Antwort.
+    quellen (dict, optional): bekommt je Block-id das data, aus dem ihr Wert berechnet wird."""
     try:
         tz, tzn = _tz_param(params)
     except ValueError:
@@ -819,6 +820,8 @@ def page_widgets(uid, nid, params, kinds2=True, sp=True):
                 if not isinstance(bid, str) or not bid or bid in out:
                     continue
                 d = b["data"]
+                if quellen is not None:
+                    quellen[bid] = d
                 if not kinds2 and d.get("kind") in KINDS2:
                     continue
                 if i >= WIDGETS_MAX:

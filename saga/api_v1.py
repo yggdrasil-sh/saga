@@ -11,6 +11,7 @@ Die Funktionen unten (search, page_read, page_create, ...) nehmen (tok, ...) und
 dieselben auf, damit API und MCP-Server dieselben Regeln haben."""
 import base64
 import contextlib
+from collections import Counter
 import copy
 import hashlib
 import json
@@ -441,15 +442,22 @@ def page_read(tok, nid, fmt="blocks", mask=True):
             with _db() as c:
                 mask_blocks(c, tok, blocks)
         out["blocks"] = blocks                  # both (MCP get_page mit blocks: true): fuer die Gliederung
+    if out.get("people") and tok.roots is not None:     # nur Personen aus dem, was der Schluessel sieht
+        from saga import mentions
+        sichtbar = set(mentions.refs_in(json.dumps({"blocks": blocks}, ensure_ascii=False), "blocks"))
+        werte = json.dumps(out.get("properties") or {}, ensure_ascii=False)
+        out["people"] = {k: v for k, v in out["people"].items() if k in sichtbar or json.dumps(k, ensure_ascii=False) in werte}
+        if not out["people"]:
+            del out["people"]
     return 200, out
 
 
 def _synced_roots(c, tok, blocks):
     """2.5 (P6-6): Token mit roots - Kopien synchronisierter Bloecke, deren Original ausserhalb der freigegebenen Baeume
     liegt, nur als Platzhalter (wie ohne Zugriff: kein Inhalt, keine Seiten-ID)."""
-    from saga.notes import _iter_blocks
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
     acc = Access(c, tok.uid)
-    for b in _iter_blocks(blocks):
+    for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN):
         d = b.get("data") if b.get("type") == "synced" else None
         src = d.get("src") if isinstance(d, dict) and isinstance(d.get("src"), dict) else None
         if src is None or src.get("original") or src.get("note") is None:
@@ -535,7 +543,10 @@ def page_update(tok, nid, b, keep_version=False, md=None):
         cur = _relay(note_get(tok.uid, int(nid)))
         if cur.get("format") != "blocks":
             raise Fail(400, t("ungültige Angabe"))
-        blocks = (_json_load(cur.get("body"), {}).get("blocks") or []) + (md[1] if md else md_to_blocks(b["append_markdown"], files))
+        from saga import blockedit
+        blocks = _json_load(cur.get("body"), {}).get("blocks") or []
+        blockedit.strip_view(blocks)            # 4283: eingesetzte Kopien gehoeren nicht in die Eingabe (wie blocks_edit)
+        blocks += md[1] if md else md_to_blocks(b["append_markdown"], files)
         body = json.dumps({"blocks": blocks}, ensure_ascii=False)
         req.setdefault("rev", cur.get("rev"))           # dazwischen geaendert -> 409 statt still ueberschreiben
     if body is not None:
@@ -625,13 +636,13 @@ def blocks_edit(tok, nid, fn, rev=None, keep_version=False, own_rev=None):
         raise Fail(e.status, e.msg, extra={"candidates": e.cands} if e.cands else None)
     if res.pop("unchanged", False):
         return 200, dict(res, ok=True, rev=cur.get("rev"))
+    blockedit.strip_view(blocks)
     if vorher is not None:                              # 3629: jeder Schreibweg ueber Bloecke (Widget, Knopf, Einbetten, Block ersetzen)
         try:
             with _db() as c:
                 ziele_pruefen(c, tok, vorher, blocks)
         except ValueError as e:                         # 4262: zu tief verschachtelt - 400 wie ohne roots, nicht 500
             raise Fail(400, user_error(e, t("ungültige Angabe")))
-    blockedit.strip_view(blocks)
     body = json.dumps({"blocks": blocks}, ensure_ascii=False)
     try:
         try:
@@ -721,7 +732,7 @@ def _schranken(tok):
 def schranke(tok):
     """Kontext fuer alles, was ein Schluessel bzw. Auftrag schreibt. Mit roots: synchronisierte Bloecke erreichen nur
     Originale auf Seiten in seinen roots (4219, Schreiben), Dateien lassen sich nur neu setzen, wenn er sie lesen darf
-    (4220, datei_erlaubte). Ohne roots ohne Wirkung. Eingang fuer tools.call (MCP, Auftraege); Anfragen mit Token setzen
+    (4220, datei_erlaubte), Bezuege auf Datenbanken, Ziele und Originale ebenso (bezuege_pruefen). Ohne roots ohne Wirkung. Eingang fuer tools.call (MCP, Auftraege); Anfragen mit Token setzen
     dasselbe schon bei der Anmeldung (schranken_setzen)."""
     synchron, dateien, wache = _schranken(tok)
     if wache is None:
@@ -839,12 +850,29 @@ def mask_blocks(c, tok, blocks):
     """3480: Widget-Bloecke (auch verschachtelte) einer Seitenantwort: cfg per mask_cfg. Aendert die Liste an Ort und Stelle."""
     if not _roots_lim(tok):
         return blocks
-    from saga.notes import _iter_blocks
-    for b in _iter_blocks(blocks):
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
+    for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN):      # blocks = gelesener Stand
         d = b.get("data")
         if b.get("type") == "widget" and isinstance(d, dict) and isinstance(d.get("cfg"), dict):
             d["cfg"] = mask_cfg(c, tok, d["cfg"])
     return blocks
+
+
+def _kopie_sids(blocks):
+    """sids der Kopien synchronisierter Bloecke im gelesenen Stand einer Seite."""
+    from saga import blockedit
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
+    return {_sid_von(b["data"].get("sid")) for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN)
+            if blockedit.is_copy(b) and isinstance(b.get("data"), dict)} - {None}
+
+
+def _in_kopie(blocks, sids, grenze):
+    """{id(block): sid} fuer die Bloecke im eingesetzten Inhalt dieser Kopien. Block-IDs sind nur je Seite eindeutig: ein
+    Block dort und ein Block der Seite mit derselben ID sind verschiedene Stellen."""
+    from saga.notes import _iter_blocks
+    return {id(x): _sid_von(b["data"]["sid"]) for b in _iter_blocks(blocks, grenze=grenze)
+            if b.get("type") == "synced" and isinstance(b.get("data"), dict) and _sid_von(b["data"].get("sid")) in sids
+            for x in _iter_blocks(b["data"].get("blocks"), grenze=grenze)}
 
 
 def restore_blocks(c, tok, old_blocks, new_blocks):
@@ -852,13 +880,37 @@ def restore_blocks(c, tok, old_blocks, new_blocks):
     restore_cfg ergaenzen. new_blocks wird an Ort und Stelle geaendert."""
     if not _roots_lim(tok):
         return new_blocks
-    from saga.notes import _iter_blocks
-    old = {b.get("id"): b for b in _iter_blocks(old_blocks) if b.get("type") == "widget" and isinstance(b.get("data"), dict)}
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
+    kopien = _kopie_sids(old_blocks)
+    sids = _sids_mit_inhalt(old_blocks) | _sids_mit_inhalt(new_blocks)
+    originale = _sids_mit_inhalt(old_blocks) - kopien
+    alt_in = _in_kopie(old_blocks, sids, MAX_NEST_GELESEN)
+    old = {}
+    for b in _iter_blocks(old_blocks, grenze=MAX_NEST_GELESEN):
+        if b.get("type") == "widget" and isinstance(b.get("data"), dict):
+            old.setdefault((alt_in.get(id(b)), b.get("id")), b)
+    neu_in = _in_kopie(new_blocks, sids, MAX_NEST_GELESEN)
     for b in _iter_blocks(new_blocks):
-        d, o = b.get("data"), old.get(b.get("id"))
-        if b.get("type") == "widget" and isinstance(d, dict) and o is not None and b.get("id") and d.get("kind") == o["data"].get("kind"):
-            restore_cfg(c, tok, o["data"].get("cfg"), d.get("cfg"))
+        d, bid = b.get("data"), b.get("id")
+        if b.get("type") != "widget" or not isinstance(d, dict) or not isinstance(bid, str) or not bid:
+            continue
+        stellen = [(neu_in.get(id(b)), bid)]
+        # zwischen Seite und eigenem Original umgezogen: cfg behalten, ob das erlaubt ist, entscheidet die Schreibstelle
+        if stellen[0][0] is None:
+            stellen += [(s, bid) for s in originale]
+        elif stellen[0][0] in originale:
+            stellen.append((None, bid))
+        stelle = next((s for s in stellen if s in old and old[s]["data"].get("kind") == d.get("kind")), None)
+        if stelle is not None:                          # jeder bisherige Block ergaenzt hoechstens einen neuen
+            restore_cfg(c, tok, old.pop(stelle)["data"].get("cfg"), d.get("cfg"))
     return new_blocks
+
+
+def _sids_mit_inhalt(blocks):
+    """sids der synchronisierten Bloecke, die ihren Inhalt bei sich tragen."""
+    from saga.notes import MAX_NEST_GELESEN, _iter_blocks
+    return {_sid_von(b["data"].get("sid")) for b in _iter_blocks(blocks, grenze=MAX_NEST_GELESEN)
+            if b.get("type") == "synced" and isinstance(b.get("data"), dict) and isinstance(b["data"].get("blocks"), list)} - {None}
 
 
 # 3645: Felder eines Widgets, die nur die Darstellung betreffen (Erlaubnisliste - alles andere gilt als inhaltsbestimmend,
@@ -925,26 +977,44 @@ def _sid_von(v):
 
 
 def _sid_sichtbar(c, tok, sid):
-    """4219: liegt die Seite des Originals in den roots? Unbekannte sid zaehlt wie verborgen."""
+    """4219: liegt die Seite des Originals in den roots (Eintragsvorlagen zaehlen zum Baum ihrer Datenbank, 4256)?
+    Unbekannte sid zaehlt wie verborgen."""
     r = c.execute("SELECT note_id FROM synced_block WHERE sid=?", (sid,)).fetchone()
-    return bool(r) and ziel_sichtbar(c, tok, r[0])
+    if not r:
+        return False
+    if not _roots_lim(tok):
+        return True
+    o = Access(c, tok.uid).owner(r[0])
+    return bool(o) and in_roots(c, tok, o, r[0], vorlage=True)
 
 
-def _ziel_refs(blocks):
+def _datenbank_abdruck(rest):
+    """Felder einer eingebetteten Datenbank als Text, so bereinigt wie beim Speichern. Nicht bereinigbar -> eigener Wert."""
+    from saga.pages import _json_depth_ok, _sanitize_value
+    if not _json_depth_ok(rest):
+        return object()
+    return _abdruck_text(_sanitize_value(rest))
+
+
+def _ziel_refs(blocks, grenze=None, kopien=()):
     """3629: Alle Datenbank-/Ziel-Bezuege, die Bloecke tragen -> Liste (Stelle, Abdruck, Werte). Stelle = (Block-ID, Feld,
     Wert als Text) ohne Index: Umsortieren innerhalb eines Blocks aendert nichts. Werte = die zu pruefenden IDs.
     3645: Abdruck = was am Bezug unveraendert sein muss, damit er allein ueber den alten Stand erlaubt bleibt (Widget: Art
     und inhaltsbestimmende cfg; eingebettete Datenbank: alle Felder; Knopf: Aktion, target und tpl als Paar).
-    4219: synchronisierte Bloecke als Feld "synced.sid" (Wert = sid)."""
-    from saga.notes import _iter_blocks
+    4219: synchronisierte Bloecke als Feld "synced.sid" (Wert = sid). grenze: s. notes._iter_blocks.
+    kopien: sids der Kopien im bisherigen Stand; in deren Inhalt gehoert die sid mit zur Block-ID (_in_kopie)."""
+    from saga.notes import MAX_NEST, _iter_blocks
     out = []
 
     def leer(v):
         return v is None or v is False or v == "" or v == 0
-    for b in _iter_blocks(blocks):
+    drin = _in_kopie(blocks, kopien, grenze or MAX_NEST)
+    for b in _iter_blocks(blocks, grenze=grenze or MAX_NEST):
         d, bid = b.get("data"), b.get("id") if isinstance(b.get("id"), str) else None
         if not isinstance(d, dict):
             continue
+        if id(b) in drin:
+            bid = (drin[id(b)], bid)
         if b.get("type") == "widget":
             for feld, v, x in _cfg_quellen(d.get("cfg")):
                 v = str(v).strip()
@@ -956,7 +1026,7 @@ def _ziel_refs(blocks):
             v = str(d["db"]).strip()
             # Ansicht, Filter, Spalten und hide_title sind inhaltsbestimmend: alles bleibt fest
             rest = {k: x for k, x in d.items() if k != "db" and x not in (None, "", False, [], {})}
-            out.append(((bid, "data.db", v), _abdruck_text(rest), (v,)))
+            out.append(((bid, "data.db", v), _datenbank_abdruck(rest), (v,)))
         elif b.get("type") == "buttons":
             for x in d.get("buttons") if isinstance(d.get("buttons"), list) else []:
                 if not isinstance(x, dict):
@@ -970,6 +1040,11 @@ def _ziel_refs(blocks):
 def _verweis_403(v):
     return Fail(403, t("Dieser Token darf auf die Datenbank {n} nicht verweisen – sie liegt außerhalb seiner freigegebenen Seitenbäume.", n=str(v)[:20]),
                 "forbidden")
+
+
+def _bezug_403():
+    """Ablehnung fuer Werte, die nicht wortgleich vom Aufrufer stammen muessen (ergaenzt, aus Vorlagen): ohne ID."""
+    return Fail(403, t("Dieser Token darf diesen Verweis nicht speichern – sein Ziel liegt außerhalb seiner freigegebenen Seitenbäume."), "forbidden")
 
 
 def typen_pruefen(blocks):
@@ -1022,11 +1097,13 @@ def ziele_pruefen(c, tok, old_blocks, new_blocks):
     Wirft Fail(403), bevor etwas gespeichert wird. Ohne roots nichts zu pruefen."""
     if not _roots_lim(tok):
         return
-    alt = _ziel_refs(old_blocks)
+    from saga.notes import MAX_NEST_GELESEN
+    sids = _kopie_sids(old_blocks)
+    alt = _ziel_refs(old_blocks, MAX_NEST_GELESEN, sids)    # 4283: bisheriger Stand mit eingesetzten Kopien; neu: MAX_NEST
     stellen = {r[0] for r in alt}
     alt = {(r[0], r[1]) for r in alt}
     ok = {}
-    for stelle, abdruck, werte in _ziel_refs(new_blocks):
+    for stelle, abdruck, werte in _ziel_refs(new_blocks, kopien=sids):
         if (stelle, abdruck) in alt:
             continue
         for v in werte:
@@ -1040,7 +1117,7 @@ def ziele_pruefen(c, tok, old_blocks, new_blocks):
                            "forbidden")
             if stelle in stellen and stelle[1].startswith("cfg."):
                 raise _widget_quelle_403()
-            raise _verweis_403(v)
+            raise _bezug_403()
 
 
 def schema_out(s, tok=None, c=None):
@@ -1316,6 +1393,8 @@ def _template_pick(tpls, v):
 def row_create(tok, dbid, b):
     with _db() as c:
         owner, _ = _guard(c, tok, dbid, "edit")
+        if tok.roots is not None and not in_roots(c, tok, owner, int(dbid), write=True):    # 4269: unter Vorlagen nichts
+            raise Fail(404, "not found")                                                     # anlegen (wie page_create)
         if not c.execute("SELECT 1 FROM note WHERE id=? AND kind='database'", (int(dbid),)).fetchone():
             raise Fail(400, t("Seite ist keine Datenbank-Zeile"))
         tpl = _template_pick(templates_of(c, owner, dbid), b["template"]) if b.get("template") not in (None, "") else None
@@ -1614,6 +1693,7 @@ DATEI_FRISCH = 24 * 3600          # 4220: so lange gilt ein noch nirgends benutz
 
 _NOTIZ_SPALTEN = ("title", "body", "props", "icon", "cover", "schema")
 _NOTIZ_FELDER = "id, uid, deleted_at, body, props, icon, cover, title, schema"
+_WACHE_FELDER = _NOTIZ_FELDER + ", format"
 # von der laufenden Transaktion geschrieben (auch in Savepoints): age(xmin) <= 0 und noch laufend
 _SELBST = ("CASE WHEN age(xmin) <= 0 THEN txid_status(txid_current() - age(xmin)) = 'in progress' ELSE false END")
 
@@ -1701,36 +1781,138 @@ def aus_vorlage(tok, owner, tpl):
         return
     with _db() as c:
         r = c.execute(f"SELECT {_NOTIZ_FELDER} FROM note WHERE id=? AND uid=?", (tpl, owner)).fetchone()
-    vorher = _AUS_VORLAGE.set((owner, _refs(r[3:])) if r else None)
+    vorher = _AUS_VORLAGE.set((owner, _refs(r[3:7])) if r else None)     # wie datei_erlaubte: ohne Titel und Schema
     try:
         yield
     finally:
         _AUS_VORLAGE.reset(vorher)
 
 
+def _bezuege(r):
+    """Datenbank-/Ziel-Bezuege und sids eines gespeicherten Stands (Zeile _WACHE_FELDER) wie _ziel_refs. Im Inhalt eines
+    Originals gehoert dessen sid mit zur Stelle: dort erscheint ein Block auch auf den Seiten mit Kopien."""
+    from saga.notes import MAX_NEST_GELESEN, ensure_ids
+    if r[9] != "blocks" or not r[3]:
+        return []
+    try:
+        blocks = json.loads(ensure_ids(r[3], "blocks", r[0])).get("blocks") or []
+        return _ziel_refs(blocks, MAX_NEST_GELESEN, _sids_mit_inhalt(blocks))
+    except (AttributeError, RecursionError, json.JSONDecodeError):
+        return []
+    except ValueError as e:                                 # zu tief verschachtelt
+        raise Fail(400, user_error(e, t("ungültige Angabe")))
+
+
+def _originale(c, nid, merk):
+    """{sid: Bloecke} der Originale auf der Seite nid, je Pruefung einmal gelesen."""
+    if ("seite", nid) not in merk:
+        r = c.execute("SELECT body FROM note WHERE id=?", (nid,)).fetchone()
+        aus = {}
+        try:
+            for b in synced._synced(json.loads(r[0])) if r and r[0] else []:
+                if isinstance(b["data"].get("blocks"), list):
+                    aus.setdefault(b["data"].get("sid"), b["data"]["blocks"])
+        except (ValueError, TypeError, AttributeError):
+            pass
+        merk["seite", nid] = aus
+    return merk["seite", nid]
+
+
+def _sid_lesbar(c, tok, sid, gesehen, merk):
+    """Darf der Schluessel alles lesen, was das Original sid zeigt: seine Seite und jeden Bezug in seinem Inhalt (auch in
+    weiteren synchronisierten Bloecken darin)? Unbekannte sid wie verborgen."""
+    from saga.notes import MAX_NEST_GELESEN
+    if sid in gesehen:
+        return True
+    gesehen.add(sid)
+    if not _sid_sichtbar(c, tok, sid):
+        return False
+    nid, inhalt = c.execute("SELECT note_id, content FROM synced_block WHERE sid=?", (sid,)).fetchone()
+    try:
+        blocks = _originale(c, nid, merk).get(sid)
+        refs = _ziel_refs(blocks if blocks is not None else json.loads(inhalt or "[]"), MAX_NEST_GELESEN)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return False
+    return all(_sid_lesbar(c, tok, w[0], gesehen, merk) if s[1] == "synced.sid" else all(_ziel_gemerkt(c, tok, v, merk) for v in w)
+               for s, _a, w in refs)
+
+
+def _ziel_gemerkt(c, tok, v, merk):
+    if ("ziel", v) not in merk:
+        merk["ziel", v] = ziel_sichtbar(c, tok, v)
+    return merk["ziel", v]
+
+
+def bezuege_pruefen(c, tok, alt, neu, merk):
+    """Die Regel fuer Schluessel mit roots, an der Schreibstelle: alt/neu = Bezuege (_bezuege) EINER Seite vor und nach der
+    Transaktion. Ein Bezug auf etwas, das der Schluessel nicht lesen darf, bleibt nur dort, wo er schon stand: selber Block,
+    selbes Feld, selbe Art und Einstellung. Jeder bisherige Bezug deckt genau einen neuen; aus einem Original zurueck auf
+    die Seite darf er wandern, in eines hinein nicht. Sonst Fail(403) - fuer Verborgenes und Unbekanntes gleich.
+    merk: Zwischenspeicher EINER Pruefung (nach allen Schreibzugriffen der Transaktion), nie darueber hinaus."""
+    frei = Counter((s, a) for s, a, _w in alt)
+    stellen = {s for s, _a, _w in alt}
+    offen = []
+    for stelle, abdruck, werte in neu:
+        if frei[stelle, abdruck] > 0:
+            frei[stelle, abdruck] -= 1
+        else:
+            offen.append((stelle, abdruck, werte))
+    for stelle, abdruck, werte in offen:
+        if isinstance(stelle[0], tuple):
+            # Block-IDs sind je Seite eindeutig: gleicht eine ID aus eingesetztem Inhalt einer ID der Seite, vergibt das
+            # Speichern im Original eine neue. Selbes Original, selbes Feld, selbe Einstellung gilt darum als selbe Stelle
+            neu_id = next((k for k, n in frei.items() if n > 0 and k[1] == abdruck and isinstance(k[0][0], tuple)
+                           and k[0][0][0] == stelle[0][0] and k[0][1:] == stelle[1:]), None)
+            if neu_id is not None:
+                frei[neu_id] -= 1
+                continue
+        else:
+            aus = next((k for k, n in frei.items() if n > 0 and k[1] == abdruck and isinstance(k[0][0], tuple)
+                        and (k[0][0][1],) + k[0][1:] == stelle), None)
+            if aus is not None:
+                frei[aus] -= 1
+                continue
+        if stelle[1] == "synced.sid":
+            if merk.get(("sid", werte[0])) or _sid_lesbar(c, tok, werte[0], set(), merk):
+                merk["sid", werte[0]] = True
+                continue
+            raise Fail(403, t("Dieser Token darf diesen synchronisierten Block nicht einsetzen: Sein Original liegt außerhalb der freigegebenen Seitenbäume."),
+                       "forbidden")
+        for v in werte:
+            if not _ziel_gemerkt(c, tok, v, merk):
+                if stelle in stellen and stelle[1].startswith("cfg."):
+                    raise _widget_quelle_403()
+                raise _bezug_403()
+
+
 def _datei_wache(tok):
     """4220: die eigentliche Schranke (db.schreibwache): vor dem Commit jede in dieser Transaktion geschriebene Seite auf
     dem gespeicherten Stand pruefen - jede Datei-ID, die vorher nicht an dieser Seite stand, muss erlaubt sein. Beim ersten
     Schreiben wird nur eine Abfrage festgelegt (Stand davor); gelesen wird sie erst, wenn geschriebene Seiten Dateien
-    tragen, und nur fuer diese Seiten."""
+    tragen, und nur fuer diese Seiten. Ebenso die Bezuege im Inhalt (bezuege_pruefen)."""
     def wache(c):
         konten = _konten(c, tok)
-        davor = c.stand_davor(f"SELECT {_NOTIZ_FELDER} FROM note WHERE id = ANY("
+        davor = c.stand_davor(f"SELECT {_WACHE_FELDER} FROM note WHERE id = ANY("
                               "string_to_array(current_setting('saga.geschrieben', true), ',')::bigint[])")
 
         def pruefen():
-            jetzt = c.execute(f"SELECT {_NOTIZ_FELDER} FROM note WHERE uid = ANY(?) AND {_SELBST}", (konten,)).fetchall()
-            mit = [r for r in jetzt if _refs(r[3:])]
-            if not mit:
+            jetzt = c.execute(f"SELECT {_WACHE_FELDER} FROM note WHERE uid = ANY(?) AND {_SELBST}", (konten,)).fetchall()
+            mit = [r for r in jetzt if _refs(r[3:9])]
+            bezuege = {r[0]: b for r in jetzt for b in [_bezuege(r)] if b}
+            if not mit and not bezuege:
                 davor.close()
                 return
             c.execute("SELECT set_config('saga.geschrieben', ?, true)", (",".join(str(r[0]) for r in jetzt),))
             alt = davor.fetchall()
             davor.close()
-            hatte = {r[0]: _refs(r[3:]) for r in alt}
+            war = {r[0]: r for r in alt}
+            merk = {}
+            for nid, neue in bezuege.items():
+                bezuege_pruefen(c, tok, _bezuege(war[nid]) if nid in war else [], neue, merk)
+            hatte = {r[0]: _refs(r[3:9]) for r in alt}
             neu = {}
             for r in mit:
-                dazu = _refs(r[3:]) - hatte.get(r[0], set())
+                dazu = _refs(r[3:9]) - hatte.get(r[0], set())
                 if dazu:
                     neu.setdefault(r[1], set()).update(dazu)
             schon = c.tx.get("datei_erlaubt", set())

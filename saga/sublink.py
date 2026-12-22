@@ -172,6 +172,18 @@ def auto_text(child, icon, title, owner):
     return f'<a href="/notes#{int(child)}">{escape((icon + " " if icon else "") + label, quote=False)}</a>'
 
 
+def vorsperren(c, owner, child, new_title):
+    """Vor dem Sperren von child: schreibt retitle gleich die Elternseite, beide Zeilen in EINER Abfrage nach ID sperren
+    (Reihenfolge wie beim Verschieben von Bloecken). Sonst keine zusaetzliche Sperre."""
+    ch = c.execute("SELECT parent_id, created, title FROM note WHERE id=? AND uid=? AND deleted_at IS NULL", (child, owner)).fetchone()
+    neu = str(new_title or "").strip()
+    if not ch or not ch[0] or time.time() - (ch[1] or 0) > RETITLE_S or not neu or neu == (ch[2] or "").strip():
+        return
+    p = c.execute("SELECT body FROM note WHERE id=? AND uid=? AND kind='page' AND deleted_at IS NULL", (ch[0], owner)).fetchone()
+    if p and AUTO_UNTITLED in (p[0] or "") and _ref(child) in p[0]:
+        c.execute("SELECT id FROM note WHERE uid=? AND id IN (?,?) ORDER BY id FOR UPDATE", (owner, child, ch[0])).fetchall()
+
+
 def retitle(c, uid, child, old_title, new_title, origin=None):
     """Erster Titel (Entscheidung 18.11.): eine unbenannt angelegte Unterseite bekommt ihren Titel -> der automatische
     Verweis-Absatz in der Elternseite (ID "subu-...") wird auf "Symbol Titel" nachgezogen - nur, solange er noch genau

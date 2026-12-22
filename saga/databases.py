@@ -14,7 +14,7 @@ from saga import actor, covers, nextcloud, sublink
 from saga.core import SECRET, _api_guard, _bad, _body, _json_load, origin_of, t
 from saga.files import FILE_QUOTA, FILES_DIR, QuotaFull, copy_owned
 from saga.sharing import access, is_remote
-from saga.notes import NOTE_TITLE_MAX, note_limit_error, self_filters, _FILE_URL, _check_parent, _iter_blocks, _purge_ids, announce_row, tree_changed
+from saga.notes import CONTAINERS, NOTE_TITLE_MAX, note_limit_error, self_filters, _FILE_URL, _check_parent, _iter_blocks, _purge_ids, announce_row, tree_changed
 
 
 router = APIRouter()
@@ -115,6 +115,8 @@ def note_duplicate(uid, nid, b, origin=None):
                 body, icon, cover, props = _foreign_copy(c, owner, dst, uid, parent, body, r[4], icon, cover, props)
             except QuotaFull:
                 return JSONResponse({"error": t("Speicherplatz voll (max. {n} MB)", n=FILE_QUOTA // 1048576)}, status_code=507)
+        elif r[14] and r[4] == "blocks":
+            body = _ohne_geloeschte(c, owner, body)      # 4269: aus einer Vorlage
         cover_pos = r[9]
         # 2.5: neue Seite aus einer Vorlage ohne Titelbild -> zufaelliges Galerie-Bild (wie beim Anlegen; nicht fuer
         # Datenbank-Zeilen, Kopien von Vorlagen und Personen anderer Instanzen). Duplikate behalten ihr Titelbild bzw. keins.
@@ -151,6 +153,45 @@ def note_duplicate(uid, nid, b, origin=None):
         if entry:
             out.update(fresh=_fresh_mark(c, dst, uid, cur.lastrowid, now), placeholder=r[0] or "")
         return JSONResponse(out)
+
+
+def _ohne_geloeschte(c, owner, body):
+    """Inhalt einer Vorlage: Bild-/Datei-Bloecke und Vorschaubilder, deren Datei es bei owner nicht mehr gibt, weglassen
+    (auch in Spalten und Ausklappbar) - sonst lehnt jedes spaetere Speichern die neue Seite ab (notes._check_file_refs)."""
+    if "/files/" not in str(body or ""):
+        return body
+    doc = _json_load(body, {})
+    if not isinstance(doc, dict) or not isinstance(doc.get("blocks"), list):
+        return body
+    da = {r[0] for r in c.execute("SELECT id FROM file WHERE uid=? AND id = ANY(?)", (owner, sorted(set(_FILE_URL.findall(body))))).fetchall()}
+    weg = lambda u: (m := _FILE_URL.fullmatch(str(u or ""))) is not None and m.group(1) not in da     # noqa: E731
+    geaendert = False
+
+    def liste(blocks):
+        nonlocal geaendert
+        out = []
+        for b in blocks:
+            d = b.get("data") if isinstance(b, dict) and isinstance(b.get("data"), dict) else None
+            if d is None:
+                out.append(b)
+                continue
+            if b.get("type") in ("image", "attaches") and isinstance(d.get("file"), dict) and weg(d["file"].get("url")):
+                geaendert = True
+                continue
+            r = d.get("render")
+            if b.get("type") in ("math", "code") and isinstance(r, dict) and any(weg(r.get(k)) for k in ("png", "svg")):
+                d.pop("render")                          # das Web erzeugt die Vorschau neu
+                geaendert = True
+            if b.get("type") == "columns" and isinstance(d.get("cols"), list):
+                for col in d["cols"]:
+                    if isinstance(col, dict) and isinstance(col.get("blocks"), list):
+                        col["blocks"] = liste(col["blocks"])
+            elif b.get("type") in CONTAINERS and isinstance(d.get("blocks"), list):
+                d["blocks"] = liste(d["blocks"])
+            out.append(b)
+        return out
+    doc["blocks"] = liste(doc["blocks"])
+    return json.dumps(doc, ensure_ascii=False) if geaendert else body
 
 
 def _foreign_copy(c, src, dst, uid, parent, body, fmt, icon, cover, props):
