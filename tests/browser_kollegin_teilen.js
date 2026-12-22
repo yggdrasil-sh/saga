@@ -325,6 +325,20 @@ async function swReady(p) {
       ok('Anmeldung: next nur eigene Pfade mit schlichter Query, Tricks (//, \\\\, %2F, #, \\n, Host) -> /', !nb.length, nb); }
     await ctx3.close();
 
+    // --- 2605: Abmelden ueber die Seiten /logout und /security (Formular) leert saga-share wie das Menue ------------------
+    for (const [weg, knopf] of [['/logout', '#logout-go'], ['/security', '#security-page form.auth-foot button']]) {
+      const ctx4 = await br.newContext({ locale: 'de-DE', serviceWorkers: 'block' });      // ohne SW: nur die Seite selbst
+      const p4 = await login(ctx4);
+      await p4.goto(BASE + weg);
+      const vorher = await p4.evaluate(() => caches.open('saga-share').then((c) => c.put('/_share/' + 'ef'.repeat(16),
+        new Response(JSON.stringify({ title: 'Bleibt liegen', text: 'x', url: '', at: Date.now() })))).then(() => caches.keys()));
+      await Promise.all([p4.waitForURL(/\/login/, { timeout: 10000 }), p4.click(knopf)]);
+      const nachher = await until(() => p4.evaluate(() => caches.keys().then((ks) => ks.indexOf('saga-share') < 0)), 3000);
+      const raus = (await ctx4.request.get(BASE + '/saga', { maxRedirects: 0 })).status();
+      ok('Abmelden auf ' + weg + ': abgemeldet, Cache saga-share geleert', vorher.indexOf('saga-share') >= 0 && nachher && raus === 303, { vorher, nachher, raus });
+      await ctx4.close();
+    }
+
     // --- ohne ai_act / ohne KI: nur Seite und Aufgabe (F10) ------------------------------------------------------------
     rig('ai', JSON.stringify({ caps: { ai_act: ['kgw-keiner'] } })); await sleep(6000);
     await p.goto(BASE + '/saga');

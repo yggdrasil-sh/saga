@@ -1371,6 +1371,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder
   Doppelgänger-Buchstaben) erscheint wie in der Adresszeile als Punycode (`xn--…`). Bidi- und andere dort verbotene Zeichen
   im Host werden beim Teilen abgelehnt (`400 shared`).
+- **Teilen: nichts bleibt beim Abmelden liegen, nichts geht bei der 2FA-Einrichtung verloren (2605).** Auch das Abmelden
+  auf den Seiten `/logout` und `/security` löscht jetzt nicht abgeholtes Geteiltes aus dem Browser (bisher nur das Menü).
+  Wer angemeldet, aber noch ohne den verlangten zweiten Faktor etwas teilt, kommt nach der Einrichtung über „Weiter“ wieder
+  beim Geteilten an (solange es höchstens 10 Minuten alt ist).
 - **Tageszeile: Zugriff zurück und KI aus (4307):** Eine offene „Heute“-Seite zeigt die Zeile ohne Neuladen wieder,
   wenn ein verlorener Zugriff zurückkommt, und blendet sie aus, wenn dein Konto die KI nicht mehr nutzen darf.
 - **Tageszeile bei viel genutzten Datenbanken (4303):** Speichert jemand einen Eintrag einer Datenbank, die viele als

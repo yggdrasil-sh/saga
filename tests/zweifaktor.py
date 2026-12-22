@@ -378,6 +378,16 @@ def flows():
     ok("... Dashboard/Seiten fuehren zur Einrichtung", wn.req("GET", "/")[1] == "/security" and wn.req("GET", "/notes")[1] == "/security")
     s, _, html = wn.req("GET", "/security")
     ok("... Einrichtungsseite erklaert es", s == 200 and 'data-need="1"' in html and "verlangt" in html)
+    # 2605: angemeldet, noch ohne Faktor, dann etwas geteilt - "Weiter" fuehrt nach der Einrichtung zum Geteilten
+    sk = "5a" * 16
+    wt = client(); wt.post("/login", {"username": "zf-adm", "password": PW})
+    s, loc, _ = wt.req("GET", "/saga?share=" + sk)
+    s2, _, html = wt.req("GET", "/security")
+    ok(f"2605: Teilen vor der Einrichtung -> /security, Weiter behaelt den Schluessel ({s}, {loc})",
+       s == 303 and loc == "/security" and s2 == 200 and f'id="sec-next" href="/saga?share={sk}"' in html)
+    if not STRICT:                     # streng: die Sperre (mfa_gate) merkt sich immer die zuletzt aufgerufene Seite
+        wt.req("GET", "/saga?share=" + "zz" * 16); wt.req("GET", "/saga")
+        ok("2605: ... /saga ohne gueltigen Schluessel aendert das Ziel nicht", f'href="/saga?share={sk}"' in wt.req("GET", "/security")[2])
     # Bughunt 2 (Android): /security?user=<Anmeldename> aus der App - anderes Konto im Browser -> deutlicher Hinweis
     s, _, html = wn.req("GET", "/security?user=zf-andere")
     ok("?user= anderes Konto: Hinweis mit Abmelden-und-neu-anmelden", s == 200 and 'id="sec-other"' in html and "zf-andere" in html

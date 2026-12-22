@@ -878,6 +878,8 @@ def saga_page(request: Request):
     if not uid:                                  # 2275: der Schluessel ueberlebt die Anmeldung (Inhalt liegt im Browser)
         return RedirectResponse("/login?next=" + (quote("/saga?share=" + key, safe="") if key else "/saga"), status_code=303)
     if (go := mfa.setup_redirect(request, uid)) is not None:
+        if key:                                  # 2605: "Weiter" nach der Einrichtung fuehrt zum Geteilten
+            request.session["mfa_next"] = "/saga?share=" + key
         return go
     on = side_on(uid)
     if not on and not shared:                    # F10: geteilt wird auch ohne KI (nur Seite / Aufgabe)
