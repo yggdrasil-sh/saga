@@ -8,6 +8,8 @@ import os
 import re
 import secrets
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from html import unescape as html_unescape
 from urllib.parse import quote, urlparse
@@ -537,6 +539,44 @@ def _check_file_refs(uid, blocks):
             own = {r[0] for r in c.execute(f"SELECT id FROM file WHERE uid=? AND id IN ({','.join('?' * len(ids))})", (uid, *ids))}
         if ids - own:
             raise ValueError(t("unbekannte Datei"))
+
+
+# 4220: Datei-Regel fuer API-Schluessel bzw. Auftraege mit roots: eine Datei-Adresse darf nur neu gesetzt werden, wenn der
+# Schluessel die Datei selbst lesen darf. Gesetzt wird die Regel an den Eingaengen der Schluessel (api_v1.schranke).
+_DATEI_DARF = ContextVar("saga_datei_darf", default=None)     # None = keine Schranke (Web, Live, Foederation)
+
+
+@contextmanager
+def dateien_begrenzt(darf):
+    """darf(c, eigentuemer_der_seite, datei_ids) -> erlaubte IDs; gilt fuer alles, was im with-Block gespeichert wird."""
+    tok = _DATEI_DARF.set(darf)
+    try:
+        yield
+    finally:
+        _DATEI_DARF.reset(tok)
+
+
+def setze_dateigrenze(darf):
+    """Wie dateien_begrenzt, fuer den Rest des laufenden Kontexts (Token-Anmeldung)."""
+    _DATEI_DARF.set(darf)
+
+
+def dateien_gesperrt():
+    return _DATEI_DARF.get() is not None
+
+
+def datei_pruefen(c, owner, neu, alt=()):
+    """neu: Werte, die auf einer Seite von owner gespeichert werden sollen; alt: ihr bisheriger Stand (was dort schon steht,
+    bleibt erlaubt, auch an anderer Stelle). ValueError wie bei einer unbekannten Datei - fuer erfundene und fremde gleich.
+    Die Schranke selbst ist die Schreibwache vor dem Commit (api_v1._datei_wache), sie sieht den endgueltigen Stand. Diese
+    Vorab-Pruefung sorgt nur dafuer, dass erfundene und fremde IDs schon vor anderen Pruefungen gleich beantwortet werden."""
+    darf = _DATEI_DARF.get()
+    if darf is None:
+        return
+    bisher = {f for s in alt for f in _FILE_URL.findall(str(s or ""))}
+    fids = {f for s in neu for f in _FILE_URL.findall(str(s or ""))} - bisher
+    if fids and fids - darf(c, owner, fids):
+        raise ValueError(t("unbekannte Datei"))
 
 
 # --- Datenbanken (Notion-Stil) ------------------------------------------------------

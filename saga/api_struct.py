@@ -19,7 +19,7 @@ from datetime import date
 
 from db import connect as _db
 from saga import blockedit, i18n, page_widgets
-from saga.api_v1 import (Fail, _cfg_quellen, _guard, _roots_lim, mask_cfg, restore_cfg, ziel_sichtbar, _relay, _widget_quelle_403, _schema_of, _template_pick, blocks_edit, hidden_props, md_to_blocks, page_create,
+from saga.api_v1 import (Fail, _cfg_quellen, ganz, quellen_zaehlen, _guard, _roots_lim, mask_cfg, restore_cfg, ziel_sichtbar, _relay, _widget_quelle_403, _schema_of, _template_pick, blocks_edit, hidden_props, md_to_blocks, md_vorab, page_create,
                          page_update, schema_out, templates_of)
 from saga.apitok import in_roots
 from saga.core import account_lang, t, user_error
@@ -430,6 +430,20 @@ def database_create(tok, b):
     req = {"title": title, "parent_id": parent, "kind": "database"}
     if b.get("icon"):
         req["icon"] = b["icon"]
+    with ganz(tok):
+        dbid = _database_fuellen(tok, req, b, props, views_in, used, lang)
+    out = {"id": dbid}
+    if embed:
+        _, e = blocks_edit(tok, parent, lambda blocks: _insert(blocks, {"type": "database", "data": {"db": dbid}}, "end"))
+        out["embedded"] = {"page_id": int(parent), "block_id": e.get("block_id")}
+    with _db() as c:
+        owner = Access(c, tok.uid).owner(dbid)
+        out["schema"] = schema_out(_schema_of(c, owner, dbid), tok, c)
+    return 201, out
+
+
+def _database_fuellen(tok, req, b, props, views_in, used, lang):
+    """Datenbank anlegen und ihr Schema setzen -> ID."""
     _, d = page_create(tok, req)
     dbid = d["id"]
     try:
@@ -452,16 +466,10 @@ def database_create(tok, b):
             _save_schema(tok, dbid, new)
     except Fail:
         from saga.pages import note_trash
-        note_trash(tok.uid, dbid, "api")          # keine halbe Datenbank stehen lassen
+        if tok.roots is None:                     # keine halbe Datenbank stehen lassen (mit roots: ganz(tok))
+            note_trash(tok.uid, dbid, "api")
         raise
-    out = {"id": dbid}
-    if embed:
-        _, e = blocks_edit(tok, parent, lambda blocks: _insert(blocks, {"type": "database", "data": {"db": dbid}}, "end"))
-        out["embedded"] = {"page_id": int(parent), "block_id": e.get("block_id")}
-    with _db() as c:
-        owner = Access(c, tok.uid).owner(dbid)
-        out["schema"] = schema_out(_schema_of(c, owner, dbid), tok, c)
-    return 201, out
+    return dbid
 
 
 def schema_update(tok, dbid, b):
@@ -642,26 +650,30 @@ def _templates_apply(tok, dbid, plan):
     Aufruf neu angelegten Vorlagen wieder; schon geschriebene Aenderungen an bestehenden Vorlagen und am Schema bleiben."""
     from saga.pages import _Reply, _note_update, note_trash
     made = []
+    with _db() as c:
+        owner = Access(c, tok.uid).owner(dbid)
+    vorab = [md_vorab(tok, owner, x["req"]["markdown"]) if "markdown" in x["req"] else None for x in plan]    # vor ganz()
     try:
-        for x in plan:
-            req = dict(x["req"])
-            if x["nid"] is None:
-                c_req = {"parent_id": int(dbid), "title": req.pop("title")}
-                if "icon" in req:
-                    c_req["icon"] = req.pop("icon")
-                _, d = page_create(tok, c_req)
-                x["nid"] = d["id"]
-                made.append(d["id"])
-                try:
-                    _relay(_note_update(tok.uid, d["id"], {"template": True}, "api"))
-                except _Reply as r:
-                    _relay(r.resp)
-            if req:
-                # markdown ersetzt den Inhalt einer bestehenden Vorlage: bisherigen Stand immer als Version sichern (sonst
-                # greift die 5-Minuten-Drossel von notes._snapshot, Bugs-DB 2742)
-                page_update(tok, x["nid"], req, keep_version=x["nid"] not in made and "markdown" in req)
+        with ganz(tok):
+            for x, md in zip(plan, vorab):
+                req = dict(x["req"])
+                if x["nid"] is None:
+                    c_req = {"parent_id": int(dbid), "title": req.pop("title")}
+                    if "icon" in req:
+                        c_req["icon"] = req.pop("icon")
+                    _, d = page_create(tok, c_req)
+                    x["nid"] = d["id"]
+                    made.append(d["id"])
+                    try:
+                        _relay(_note_update(tok.uid, d["id"], {"template": True}, "api"))
+                    except _Reply as r:
+                        _relay(r.resp)
+                if req:
+                    # markdown ersetzt den Inhalt einer bestehenden Vorlage: bisherigen Stand immer als Version sichern (sonst
+                    # greift die 5-Minuten-Drossel von notes._snapshot, Bugs-DB 2742)
+                    page_update(tok, x["nid"], req, keep_version=x["nid"] not in made and "markdown" in req, md=md)
     except Fail:
-        for nid in made:
+        for nid in made if tok.roots is None else ():
             note_trash(tok.uid, nid, "api")
         raise
 
@@ -763,6 +775,7 @@ def widget_data(tok, a, base=None):
         raise Fail(400, t("„cfg“ muss ein Objekt sein."))
     cfg = dict(base.get("cfg") or {}) if base.get("kind") == kind else {}
     cfg.update(cfg_in or {})
+    quellen_zaehlen([{"type": "widget", "data": {"cfg": cfg_in or {}}}])     # 4225: ablehnen statt still kuerzen
     restored = []
     if _roots_lim(tok) and base.get("kind") == kind:      # 3480: gelesenes cfg (db: null) darf die verborgene Quelle nicht loeschen
         # 3645: selbst mitgeschickte Quellen ausserhalb der roots immer pruefen (nie ueber den gespeicherten Stand

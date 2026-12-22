@@ -43,7 +43,7 @@ from saga.backups import BackupError
 from saga.calendars import _admin_hosts
 from saga.core import E, HANDLE_RE, RESTORE_TEST, SECRET, STATE_DIR, _api_guard, _bad, _body, _json_load, _session_user, local_ref, resolve_ref, t
 from saga.files import FILE_MAX, _sniff_image, store_upload, upload_owner
-from saga.notes import _iter_blocks
+from saga.notes import _iter_blocks, dateien_gesperrt
 from saga.sharing import RANK, Access, access, is_remote
 
 router = APIRouter()
@@ -647,6 +647,7 @@ def check_body(uid, nid, old_body, old_fmt, new_body):
         for k in dict.fromkeys(keys):
             old.setdefault(k, []).append(od)
     prev = _flags(old_body, old_fmt)
+    begrenzt = dateien_gesperrt()          # 4220: Schluessel mit roots setzen/oeffnen keine Nextcloud-Dateien
     used = {}
     acct = None
     for b in blocks:
@@ -665,12 +666,16 @@ def check_body(uid, nid, old_body, old_fmt, new_body):
             if real:
                 d = b["data"] = dict(d, author=real)
         if sig_ok(nid, d) and not ({"author", "inst", "fileid", "sig"} - set(d)):
-            if d.get("author") != uid:                  # fremder Block aus einer frueheren Fassung: Schalter nie weiter als jetzt
+            if d.get("author") != uid or begrenzt:      # fremder Block aus einer frueheren Fassung: Schalter nie weiter als jetzt
                 b["data"] = _limit_flags(nid, d, prev)
             continue
         author = d.get("author")
         if author not in (None, uid) or is_remote(uid):
             raise Rejected(t("Nextcloud-Dateien anderer Personen lassen sich nicht einfügen oder ändern – nur Dateien aus deinem eigenen Nextcloud."))
+        if begrenzt:            # nur was die Seite schon zeigt, hoechstens mit denselben Schaltern; vor jeder Kontoabfrage
+            p, f = prev.get((uid, str(d.get("inst") or ""), str(d.get("fileid") or "")), (None, None))
+            if p is None or (d.get("public") is True and not p) or (d.get("fed") is True and not f):
+                raise Rejected(t("Ein auf Seitenbäume beschränkter Schlüssel kann keine Nextcloud-Datei neu einsetzen oder weiter freigeben."))
         if not enabled():
             raise Rejected(t("Nextcloud-Dateien sind auf diesem Server abgeschaltet."))
         acct = acct or account(uid)

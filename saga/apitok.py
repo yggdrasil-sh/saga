@@ -240,6 +240,9 @@ def use_account_lang(uid):
         i18n.set_lang(lang)
 
 
+NACH_ANMELDUNG = []      # fn(tok) nach erfolgreicher Anmeldung, noch im Kontext der Anfrage (saga.api_v1.schranken_setzen)
+
+
 def authed(request, write=False, scope=None, oauth=False):
     """Bearer-Token der Anfrage -> (Tok, None) oder (None, Fehlerantwort 401/403/429). scope: noetiger Bereich.
     oauth=True (nur saga/mcp.py): auch Zugriffstoken verbundener Apps (sgo_) annehmen - sie sind an /mcp gebunden
@@ -271,21 +274,35 @@ def authed(request, write=False, scope=None, oauth=False):
     wait = rate_check(tok, write)
     if wait:
         return None, _err("rate_limited", t("Zu viele Anfragen – bitte kurz warten."), 429, {"Retry-After": str(wait)})
+    for fn in NACH_ANMELDUNG:              # 4220: Schranken fuer roots gelten ab hier fuer die ganze Anfrage
+        fn(tok)
     mark_authed(request)
     return tok, None
 
 
 # --- Rechte je Seite ------------------------------------------------------------------------------------------------
-def in_roots(c, tok, owner, nid, write=False):
+def _vorlagen_kette(c, owner, nid):
+    """note_chain endet VOR Vorlagen (Teilen, Veroeffentlichen) - eine Eintrags-Vorlage liegt aber im Baum ihrer Datenbank:
+    [nid] + Kette der Datenbank, sonst []. Geloeschte/archivierte Vorlagen und Vorlagen ohne Datenbank bleiben draussen."""
+    r = c.execute("SELECT n.parent_id FROM note n JOIN note d ON d.id=n.parent_id AND d.uid=n.uid WHERE n.id=? AND n.uid=? "
+                  "AND n.is_template<>0 AND n.deleted_at IS NULL AND n.archived IS NULL AND d.kind='database'",
+                  (nid, owner)).fetchone()
+    kette = note_chain(c, owner, r[0]) if r else []
+    return [int(nid)] + kette if kette else []
+
+
+def in_roots(c, tok, owner, nid, write=False, vorlage=False):
     """Liegt Seite nid (von owner) in den roots des Tokens? roots None = ja; [] = nie (RT-27). Lesen (write=False)
     darf ein Token zusaetzlich in read_roots (saga.tools.JobTok: Ziel-Seiten + "Ich lese dafuer"); API-Tokens haben
-    keine read_roots - fuer sie gilt beim Lesen und Schreiben dasselbe."""
+    keine read_roots - fuer sie gilt beim Lesen und Schreiben dasselbe.
+    vorlage=True (4256): Eintrags-Vorlagen zaehlen zum Baum ihrer Datenbank (Seite lesen/aendern, ihre Dateien) - Suche,
+    Listen und Webhooks fragen ohne und bleiben wie bisher."""
     roots = tok.roots if write else getattr(tok, "read_roots", tok.roots)
     if roots is None:
         return True
     if not roots:
         return False
-    chain = note_chain(c, owner, nid)
+    chain = note_chain(c, owner, nid) or (_vorlagen_kette(c, owner, nid) if vorlage else [])
     return any(r in chain for r in roots)
 
 
@@ -300,7 +317,7 @@ def node_role(c, tok, nid, minimum="view", acc=None):
         return None, None, _err("not_found", "not found", 404)
     r = acc.role(nid)
     owner = acc.owner(nid) if r else None
-    if not r or not in_roots(c, tok, owner, nid, RANK[minimum] > RANK["view"]):
+    if not r or not in_roots(c, tok, owner, nid, RANK[minimum] > RANK["view"], vorlage=True):
         return None, None, _err("not_found", "not found", 404)
     if RANK[r] < RANK[minimum]:
         return owner, r, _err("forbidden", t("Dafür fehlt dir die Berechtigung."), 403)

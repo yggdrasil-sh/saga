@@ -100,6 +100,21 @@ Zurückschreiben erhalten, ihr geänderter Inhalt wird aber nicht ins Original �
 `"synced": {"<sid>": "denied"}`. Eine solche `sid` an anderer Stelle einzusetzen gibt `403`, ebenso eine unbekannte. Ein neues
 Original legt so ein Schlüssel ohne `sid` an, der Server vergibt sie.
 
+Dateien und Schlüssel mit `roots`: Eine Datei-Adresse (`/files/<id>`) – in Bild-, Anhang- oder Vorschau-Feldern, in Text
+und Links, als Symbol, im Titel oder in einer Datei-Eigenschaft – lässt sich nur neu setzen, wenn der Schlüssel die Datei
+selbst lesen darf (sie steht auf einer Seite in den `roots`) oder wenn sie in den letzten 24 Stunden hochgeladen wurde und
+noch auf keiner Seite, in keinem Papierkorb und in keiner Version steht (Bereich `read:files`/`write:files`). Was auf der
+Seite schon steht, bleibt erlaubt, auch an anderer Stelle. Ein Bild auf eine andere Seite umziehen heißt deshalb: erst auf B
+setzen, dann auf A entfernen. Sonst `400` („unbekannte Datei“) – für erfundene und fremde IDs
+gleich; beim Anlegen einer Seite, Zeile oder Datenbank bleibt dann nichts zurück. Nextcloud-Dateien setzt so ein Schlüssel nicht neu ein und öffnet ihre Schalter nicht (`403`); vorhandene Blöcke
+kann er verschieben, entfernen und enger stellen.
+
+Eintrags-Vorlagen gehören für Schlüssel mit `roots` zum Baum ihrer Datenbank. Lesen und ändern lassen sie sich nur in eigenen
+Datenbanken; in geteilten Datenbanken antwortet die API mit `404`. Zeilen aus einer Vorlage anlegen geht in beiden (Rolle
+„bearbeiten“), die Dateien der Vorlage kommen dabei mit.
+
+**Widgets:** „Anstehendes“ hat höchstens fünf Datenbank-Quellen (`cfg.dbs`); mehr lehnt die API mit `400` ab.
+
 Lesen liefert `{id, title, icon, kind, parent_id, created, updated, rev, tags, archived, locked, role, owner, updated_by,
 blocks | markdown}`, bei Datenbank-Einträgen zusätzlich `properties` (Werte nach Eigenschafts-ID) und `props_rev` (zählt nur Änderungen der
 Eigenschaften; `rev` bleibt Inhalt/Titel, die Kollegin prüft beides) und bei Datenbanken
@@ -138,7 +153,7 @@ dieselbe Umwandlung wie beim Export. Markdown-Eingaben (`markdown`, `append_mark
 die volle Adresse dieses Servers, wie `format=markdown` sie liefert – Bilder überstehen also Lesen und Zurückschreiben),
 der Alternativtext die Bildunterschrift. Die Datei muss dem Eigentümer der Zielseite gehören und für den Token sichtbar
 sein (Datei auf einer sichtbaren Seite; mit `read:files`/`write:files` auch eigene Dateien ohne Seitenbäume und frisch
-hochgeladene, die noch an keiner Seite stehen).
+hochgeladene, die noch an keiner Seite stehen – bei Schlüsseln mit `roots` gilt die Regel zu Dateien oben).
 `data:image/png|jpeg|webp|gif;base64,…` wird in den Dateispeicher übernommen (Bereich `write:files`, Inhalt muss zum
 Typ passen, kein SVG, Kontingent des Eigentümers). Praktisch begrenzt die Markdown-Grenze von 100 000 Zeichen solche
 Bilder auf etwa 70 KB je Aufruf – größere Bilder vorher hochladen (MCP `upload_image`, REST `POST /api/v1/files`).

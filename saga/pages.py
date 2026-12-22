@@ -20,7 +20,7 @@ from saga.publish import published_via
 from saga.siteicons import ICON_RE, svc_icon_path
 from saga.comments import counts as comment_counts
 from saga.sharing import RANK, Access, access, is_remote, mask_links, names, person, restore_links, shared_ids, title_of, unread_notes, viewer
-from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed
+from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed
 
 router = APIRouter()
 
@@ -879,6 +879,7 @@ def note_create(uid, b, origin=None):
             return _bad(lim, 409)
         try:
             parent = _check_parent(c, owner, None, b.get("parent_id"))
+            datei_pruefen(c, owner, [b.get("title"), b.get("icon")])     # 4220: Datei-Regel
             icon = _icon(b.get("icon"), c, owner)
             tags = _tags(b.get("tags"))
             title = _title_in(b.get("title"))
@@ -901,6 +902,7 @@ def note_create(uid, b, origin=None):
                                          **_val_checks(c, owner, uid, parent))
                     _self_rel_check(c, owner, _json_load(ps[0], {"props": []}), None, props)
                     props = json.dumps(props, ensure_ascii=False)
+                    datei_pruefen(c, owner, [props])
                 except (ValueError, TypeError) as ex:
                     return _bad(user_error(ex, t("ungültige Werte")))
         cur = c.execute("INSERT INTO note (uid, title, body, format, icon, parent_id, sort, tags, kind, schema, props, cover, cover_pos, "
@@ -1139,7 +1141,12 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
         foreign = content and not check_rev and bool(old[5]) and old[5] != uid
         atomic = check_rev or (content and bool(b.get("overwrite"))) or foreign
         shrink, srev, moved_from, relink = False, None, None, None
+        vorher = ()                             # 4220: bisheriger Stand, nur fuer Schluessel mit roots
+        if dateien_gesperrt():
+            vorher = c.execute("SELECT title, body, props, icon, cover FROM note WHERE id=? AND uid=?", (nid, owner)).fetchone()
         try:
+            # 4220: Datei-Regel (vor den uebrigen Pruefungen)
+            datei_pruefen(c, owner, [b.get(k) for k in ("title", "icon", "cover")], vorher)
             if "pinned" in b:
                 sets.append("pinned=?"); args.append(1 if b["pinned"] else 0)
             if "template" in b:
@@ -1299,6 +1306,7 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                 new_props = _clean_props(_json_load(ps[0], {"props": []}), b["props"], _json_load(ps[1], {}), check=_rel_check_for(c, owner, acc, role, _json_load(ps[1], {})),
                                          **_val_checks(c, owner, uid, nid))
                 _self_rel_check(c, owner, _json_load(ps[0], {"props": []}), nid, new_props)     # 2.5: keine Kreise/Selbstbezug
+                datei_pruefen(c, owner, [json.dumps(new_props, ensure_ascii=False)], vorher)    # 4220
                 _rel_sync(c, owner, _json_load(ps[0], {"props": []}), nid, _json_load(ps[1], {}), new_props, _may_edit(acc, role))
                 dbvals.assigned(c, owner, _json_load(ps[0], {"props": []}), nid, _json_load(ps[1], {}), new_props, uid)   # 2.5: db.assigned
                 sets.append("props=?"); args.append(json.dumps(new_props, ensure_ascii=False))
@@ -1347,6 +1355,7 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                         raise _Reply(_bad(t("Notiz zu lang (max. {n} Zeichen)", n=NOTE_BODY_MAX), 413))
                 else:
                     raise ValueError(t("unbekanntes Format"))
+                datei_pruefen(c, owner, [body], vorher)          # 4220
                 sets += ["body=?", "format=?"]; args += [body, fmt]
                 shrink = _shrinks(old[1], body, fmt)
             if "parent_id" in b:

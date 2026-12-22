@@ -38,7 +38,7 @@ from contextvars import ContextVar
 
 from saga import actor, bus
 from saga.core import t
-from saga.notes import _iter_blocks, base_of, ensure_ids, keep_base, _snapshot, _check_file_refs
+from saga.notes import _iter_blocks, base_of, ensure_ids, keep_base, _snapshot, _check_file_refs, datei_pruefen
 from saga.sharing import RANK, Access, mask_links, viewer
 
 SID_RE = re.compile(r"[A-Za-z0-9]{16}")
@@ -58,6 +58,11 @@ def begrenzt(darf):
         yield
     finally:
         _DARF.reset(tok)
+
+
+def setze_grenze(darf):
+    """Wie begrenzt, fuer den Rest des laufenden Kontexts (Token-Anmeldung)."""
+    _DARF.set(darf)
 
 
 def _darf(c, nid):
@@ -303,6 +308,7 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
         out, info = merge.merge_doc({"blocks": base}, {"blocks": mine}, {"blocks": theirs}, None, by, now)
         merged = out["blocks"]
     try:
+        datei_pruefen(c, owner_a, [json.dumps(merged, ensure_ascii=False)], [row[1]])     # 4220: Datei-Regel
         _check_file_refs(owner_a, merged)
     except ValueError as ex:
         raise ValueError(t("Bilder und Dateien im synchronisierten Block müssen dem Eigentümer des Originals gehören.")) from ex

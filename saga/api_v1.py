@@ -16,16 +16,19 @@ import hashlib
 import json
 import os
 import re
+import time
+from contextvars import ContextVar
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+import db
 from db import connect as _db
-from saga import md2blocks, page_widgets, synced
+from saga import apitok, md2blocks, page_widgets, synced
 from saga.apitok import authed, in_roots, node_role
 from saga.core import BASE_URL, REQUEST_MAX, _body, _json_load, local_ref, t, user_error
-from saga.notes import FILE_MAX, FILES_DIR
+from saga.notes import _FILE_URL, FILE_MAX, FILES_DIR, dateien_begrenzt, setze_dateigrenze
 from saga.sharing import Access
 
 router = APIRouter()
@@ -93,6 +96,9 @@ def md_to_blocks(md, files=None):
         raise Fail(400, t("ungültige Angabe"))
     if len(md) > MD_MAX:
         raise Fail(413, t("Seite zu groß"))
+
+    if files is not None:
+        files.vorab(md)
 
     def resolve(target, wiki):
         m = _PAGE_LINK.match((target or "").strip())
@@ -230,6 +236,7 @@ class MdFiles:
 
     def __init__(self, tok, owner):
         self.tok, self.owner = tok, owner
+        self.geprueft, self.erlaubt = set(), set()
         self.files, self.data, self.counts = {}, {}, {}
 
     def note(self, code):
@@ -255,8 +262,13 @@ class MdFiles:
         fs = tok.has("read:files") or tok.has("write:files")
         with _db() as c:
             r = c.execute("SELECT name, is_image, uid FROM file WHERE id=?", (fid,)).fetchone()
-            seen = bool(r) and (file_seen(c, tok, r[2], fid) or fs and (
-                (r[2] == tok.uid and tok.roots is None) or (r[2] == self.owner and not file_pages(c, r[2], fid))))
+            if tok.roots is not None:            # 4220: dieselbe Regel wie beim Speichern
+                if fid not in self.geprueft:
+                    self._pruefen(c, {fid})
+                seen = bool(r) and fid in self.erlaubt
+            else:
+                seen = bool(r) and (file_seen(c, tok, r[2], fid) or fs and (
+                    r[2] == tok.uid or (r[2] == self.owner and not file_pages(c, r[2], fid))))
         if not seen or not os.path.isfile(os.path.join(FILES_DIR, fid)):
             self.note("file_unknown")
         elif r[2] != self.owner:
@@ -265,6 +277,19 @@ class MdFiles:
             out = ("file", f"/files/{fid}", r[0], bool(r[1]))
         self.files[fid] = out
         return out
+
+    def vorab(self, md):
+        """4220: alle Datei-Adressen des Markdowns auf einmal pruefen - je Bild liefe die Suche ueber alle Seiten."""
+        if self.tok.roots is None:
+            return
+        neu = set(_FILE_URL.findall(md)) - self.geprueft
+        if neu:
+            with _db() as c:
+                self._pruefen(c, neu)
+
+    def _pruefen(self, c, fids):
+        self.geprueft |= fids
+        self.erlaubt |= datei_erlaubte(c, self.tok, self.owner, fids)
 
     def _data(self, v):
         key = hashlib.sha256(v.encode("utf-8", "replace")).hexdigest()
@@ -316,10 +341,17 @@ def blocks_to_markdown(blocks):
     return blocks_to_md(blocks or [], lambda h: BASE_URL + h if h.startswith("/") else h)
 
 
-def _body_in(b, files=None):
+def md_vorab(tok, owner, md):
+    """(MdFiles, Bloecke): Markdown samt data:-Bildern umwandeln, BEVOR eine gemeinsame Transaktion (ganz) beginnt - eine
+    gespeicherte Datei behaelt so ihre file-Zeile, auch wenn danach etwas scheitert (Kontingent, files_gc)."""
+    files = MdFiles(tok, owner)
+    return files, md_to_blocks(md, files)
+
+
+def _body_in(b, files=None, fertig=None):
     """Inhalt aus der Anfrage: markdown (Text) oder blocks (Liste) -> JSON-Text fuer pages oder None."""
     if b.get("markdown") is not None:
-        return json.dumps({"blocks": md_to_blocks(b["markdown"], files)}, ensure_ascii=False)
+        return json.dumps({"blocks": md_to_blocks(b["markdown"], files) if fertig is None else fertig}, ensure_ascii=False)
     if b.get("blocks") is not None:
         if not isinstance(b["blocks"], list):
             raise Fail(400, t("ungültige Angabe"))
@@ -436,12 +468,16 @@ def page_create(tok, b):
     if parent is not None:
         with _db() as c:
             owner, _ = _guard(c, tok, parent, "edit")
+            if tok.roots is not None and not in_roots(c, tok, owner, int(parent), write=True):    # unter Vorlagen nichts anlegen
+                raise Fail(404, "not found")
             if not tok.has("write:db") and c.execute("SELECT 1 FROM note WHERE id=? AND kind='database'", (int(parent),)).fetchone():
                 raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s="write:db"), "insufficient_scope")
     if b.get("properties") is not None and not tok.has("write:db"):
         raise Fail(403, t("Dem Token fehlt der Bereich „{s}“.", s="write:db"), "insufficient_scope")
     files = MdFiles(tok, owner)                         # 2.6 (Bugs-DB 2569): Bilder im Markdown
     body = _body_in(b, files)                           # vorher pruefen: kaputtes Markdown legt keine leere Seite an
+    if isinstance(b.get("blocks"), list):
+        quellen_zaehlen(b["blocks"])
     if isinstance(b.get("blocks"), list) and _roots_lim(tok):      # 3629: auch beim Anlegen keine Datenbank-IDs ausserhalb der roots
         with _db() as c:
             typen_pruefen(b["blocks"])
@@ -454,29 +490,34 @@ def page_create(tok, b):
         req["link"] = False
     if b.get("properties") is not None:
         req["props"] = props_in(tok, parent, b["properties"])
-    d = _relay(note_create(tok.uid, req, "api"))
-    nid = d["id"]
-    if body is not None:
-        try:
-            _relay(_note_update(tok.uid, nid, {"body": body, "format": "blocks"}, "api"))
-        except (_Reply, Fail) as ex:
-            note_trash(tok.uid, nid, "api")             # halbe Seite nicht stehen lassen (nur als Eigentuemer moeglich)
-            if isinstance(ex, Fail):
-                raise
-            _relay(ex.resp)
+    with ganz(tok):
+        d = _relay(note_create(tok.uid, req, "api"))
+        nid = d["id"]
+        if body is not None:
+            try:
+                _relay(_note_update(tok.uid, nid, {"body": body, "format": "blocks"}, "api"))
+            except (_Reply, Fail) as ex:
+                if tok.roots is None:                   # halbe Seite nicht stehen lassen (mit roots: ganz(tok) rollt zurueck)
+                    note_trash(tok.uid, nid, "api")
+                if isinstance(ex, Fail):
+                    raise
+                _relay(ex.resp)
     out = {"id": nid, "updated": d.get("updated")}
     if files.hints():
         out["notes"] = files.hints()
     return 201, out
 
 
-def page_update(tok, nid, b, keep_version=False):
-    """keep_version (Bugs-DB 2742): bisherigen Inhalt immer als Version sichern (pages._note_update)."""
+def page_update(tok, nid, b, keep_version=False, md=None):
+    """keep_version (Bugs-DB 2742): bisherigen Inhalt immer als Version sichern (pages._note_update).
+    md: md_vorab(...) fuer b.markdown bzw. b.append_markdown (Aufrufer, die in ganz() schreiben)."""
     from saga.pages import _Reply, _note_update, note_get
     with _db() as c:
         owner, role = _guard(c, tok, nid, "edit")
     req = {k: b[k] for k in ("title", "icon", "tags", "rev") if k in b}
-    files = MdFiles(tok, owner)                         # 2.6 (Bugs-DB 2569): Bilder im Markdown
+    files = md[0] if md else MdFiles(tok, owner)        # 2.6 (Bugs-DB 2569): Bilder im Markdown
+    if isinstance(b.get("blocks"), list):
+        quellen_zaehlen(b["blocks"])
     if isinstance(b.get("blocks"), list) and _roots_lim(tok):     # 3480: gelesene Widget-cfg (db: null) nicht zurueckschreiben
         cur0 = _relay(note_get(tok.uid, int(nid)))
         alt = _json_load(cur0.get("body"), {}).get("blocks") or [] if cur0.get("format") == "blocks" else []
@@ -489,12 +530,12 @@ def page_update(tok, nid, b, keep_version=False):
                 raise Fail(409, conflict_msg(tok, nid))
             restore_blocks(c, tok, alt, b["blocks"])
             ziele_pruefen(c, tok, alt, b["blocks"])     # 3629: neue/geaenderte Datenbank-IDs muessen in den roots liegen (vor dem Speichern)
-    body = _body_in(b, files)
+    body = _body_in(b, files, md[1] if md else None)
     if b.get("append_markdown") is not None:
         cur = _relay(note_get(tok.uid, int(nid)))
         if cur.get("format") != "blocks":
             raise Fail(400, t("ungültige Angabe"))
-        blocks = (_json_load(cur.get("body"), {}).get("blocks") or []) + md_to_blocks(b["append_markdown"], files)
+        blocks = (_json_load(cur.get("body"), {}).get("blocks") or []) + (md[1] if md else md_to_blocks(b["append_markdown"], files))
         body = json.dumps({"blocks": blocks}, ensure_ascii=False)
         req.setdefault("rev", cur.get("rev"))           # dazwischen geaendert -> 409 statt still ueberschreiben
     if body is not None:
@@ -663,16 +704,63 @@ def _parent_db(nid):
 
 
 # --- Datenbanken -------------------------------------------------------------------------------------------------
-def schranke(tok):
-    """4219: Kontext fuer alles, was ein Schluessel bzw. Auftrag schreibt - synchronisierte Bloecke erreichen nur Originale
-    auf Seiten in seinen roots (Schreiben). Ohne roots ohne Wirkung. Eingaenge: _run (REST) und tools.call (MCP, Auftraege)."""
+def _schranken(tok):
+    """(synchronisierte Bloecke, Dateien, Schreibwache) fuer einen Schluessel bzw. Auftrag; ohne roots nichts."""
     if tok.roots is None:
-        return contextlib.nullcontext()
+        return None, None, None
 
     def darf(c, nid):
         owner = Access(c, tok.uid).owner(nid)
-        return bool(owner) and in_roots(c, tok, owner, nid, write=True)
-    return synced.begrenzt(darf)
+        return bool(owner) and in_roots(c, tok, owner, nid, write=True, vorlage=True)
+    return darf, (lambda c, owner, fids: datei_erlaubte(c, tok, owner, fids)), _datei_wache(tok)
+
+
+def schranke(tok):
+    """Kontext fuer alles, was ein Schluessel bzw. Auftrag schreibt. Mit roots: synchronisierte Bloecke erreichen nur
+    Originale auf Seiten in seinen roots (4219, Schreiben), Dateien lassen sich nur neu setzen, wenn er sie lesen darf
+    (4220, datei_erlaubte). Ohne roots ohne Wirkung. Eingang fuer tools.call (MCP, Auftraege); Anfragen mit Token setzen
+    dasselbe schon bei der Anmeldung (schranken_setzen)."""
+    synchron, dateien, wache = _schranken(tok)
+    if wache is None:
+        return contextlib.nullcontext()
+
+    @contextlib.contextmanager
+    def alle():
+        with synced.begrenzt(synchron), dateien_begrenzt(dateien), db.schreibwache(wache):
+            yield
+    return alle()
+
+
+def schranken_setzen(tok):
+    """4220: an der Token-Anmeldung (apitok.authed) - gilt fuer die ganze Anfrage, auch fuer Schreibwege ausserhalb von
+    _run (Gedaechtnis u. a.). Neue Wege koennen sie so nicht vergessen."""
+    synchron, dateien, wache = _schranken(tok)
+    synced.setze_grenze(synchron)
+    setze_dateigrenze(dateien)
+    db.setze_schreibwache(wache)
+
+
+apitok.NACH_ANMELDUNG.append(schranken_setzen)
+
+
+class SchrankenNeu:
+    """ASGI: jede Anfrage beginnt ohne die Schranken einer Token-Anmeldung (Kontext-Kopien, s. saga.actor)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            synced.setze_grenze(None)
+            setze_dateigrenze(None)
+            db.setze_schreibwache(None)
+        await self.app(scope, receive, send)
+
+
+def ganz(tok):
+    """4220: Anlegen und Inhalt in EINER Transaktion (Schluessel mit roots) - lehnt eine Pruefung den Inhalt ab, bleiben
+    weder leere Seite noch Verweis in der Elternseite zurueck."""
+    return db.gemeinsam() if tok.roots is not None else contextlib.nullcontext()
 
 
 def _roots_lim(tok):
@@ -891,6 +979,20 @@ def typen_pruefen(blocks):
             if isinstance(b.get("type"), str) and _sanitize_value(b["type"], "type") != b["type"]:
                 raise Fail(400, t("ungültiger Block"))
     except ValueError as e:                             # zu tief verschachtelt: 400 wie ohne roots, nicht 500
+        raise Fail(400, user_error(e, t("ungültige Angabe")))
+
+
+def quellen_zaehlen(blocks):
+    """4225: "Anstehendes" hat hoechstens UP_DBS_MAX Quellen - ueber die API werden mehr abgelehnt statt gekuerzt."""
+    from saga.notes import _iter_blocks
+    try:
+        for b in _iter_blocks(blocks):
+            d = b.get("data")
+            cfg = d.get("cfg") if isinstance(d, dict) else None
+            dbs = cfg.get("dbs") if isinstance(cfg, dict) else None
+            if isinstance(dbs, list) and len(dbs) > page_widgets.UP_DBS_MAX:
+                raise Fail(400, t("Höchstens {n} Datenbank-Quellen je Widget.", n=page_widgets.UP_DBS_MAX))
+    except ValueError as e:
         raise Fail(400, user_error(e, t("ungültige Angabe")))
 
 
@@ -1223,19 +1325,21 @@ def row_create(tok, dbid, b):
     from saga.pages import note_trash
     if b.get("properties") is not None:
         props_in(tok, dbid, b["properties"])           # vorher pruefen: unbekannte Eigenschaft legt nichts an
-    if b.get("markdown"):
-        md_to_blocks(b["markdown"])
-    d = _relay(note_duplicate(tok.uid, tpl, {"parent_id": int(dbid), "title": b.get("title") or ""}, "api"))
-    nid = d["id"]
     upd = {k: b[k] for k in ("properties", "icon") if b.get(k) is not None}
+    md = None
     if b.get("markdown"):
         upd["append_markdown"] = b["markdown"]
-    if upd:
-        try:
-            page_update(tok, nid, upd)
-        except Fail:
-            note_trash(tok.uid, nid, "api")
-            raise
+        md = md_vorab(tok, owner, b["markdown"])       # vor ganz(): auch kaputtes Markdown legt so nichts an
+    with aus_vorlage(tok, owner, tpl), ganz(tok):
+        d = _relay(note_duplicate(tok.uid, tpl, {"parent_id": int(dbid), "title": b.get("title") or ""}, "api"))
+        nid = d["id"]
+        if upd:
+            try:
+                page_update(tok, nid, upd, md=md)
+            except Fail:
+                if tok.roots is None:
+                    note_trash(tok.uid, nid, "api")
+                raise
     return 201, {"id": nid, "updated": d.get("updated"), "template": tpl}
 
 
@@ -1499,7 +1603,143 @@ def file_seen(c, tok, owner, fid):
     else:
         vis = Access(c, tok.uid).tree(owner)
         pages = file_pages(c, owner, fid, within=vis) if vis else []
-    return any(in_roots(c, tok, owner, p) for p in pages)
+    return any(in_roots(c, tok, owner, p, vorlage=True) for p in pages)
+
+
+DATEI_FRISCH = 24 * 3600          # 4220: so lange gilt ein noch nirgends benutztes Bild als eben hochgeladen
+
+
+_NOTIZ_SPALTEN = ("title", "body", "props", "icon", "cover", "schema")
+_NOTIZ_FELDER = "id, uid, deleted_at, body, props, icon, cover, title, schema"
+# von der laufenden Transaktion geschrieben (auch in Savepoints): age(xmin) <= 0 und noch laufend
+_SELBST = ("CASE WHEN age(xmin) <= 0 THEN txid_status(txid_current() - age(xmin)) = 'in progress' ELSE false END")
+
+
+def _refs(werte):
+    return {f for v in werte for f in _FILE_URL.findall(str(v or ""))}
+
+
+def _konten(c, tok):
+    return sorted({tok.uid, *Access(c, tok.uid).owners()})
+
+
+def _muster(spalten, fids):
+    """(SQL, Werte): eine der spalten enthaelt eine der Datei-IDs (nur Hex-Ziffern, s. _FILE_URL) - in SQL gesucht, damit
+    nicht alle Texte geladen werden."""
+    if len(fids) <= 3:
+        teile = [(f"strpos({s}, ?) > 0", f"/files/{f}") for s in spalten for f in sorted(fids)]
+    else:
+        # viele IDs: an "/files/" zerlegen und die 24 Zeichen dahinter vergleichen (ein Ausdruck mit 200 Alternativen war
+        # je Aufruf ueber 1 s langsam)
+        teile = [(f"(strpos({s}, '/files/') > 0 AND EXISTS (SELECT 1 FROM unnest(string_to_array({s}, '/files/')) AS u(p) "
+                  "WHERE left(u.p, 24) = ANY(?)))", sorted(fids)) for s in spalten]
+    return "(" + " OR ".join(x for x, _ in teile) + ")", [w for _, w in teile]
+
+
+def datei_erlaubte(c, tok, owner, fids, vorher=None):
+    """Welche der Dateien fids darf dieser Schluessel mit roots auf eine Seite von owner setzen? Die er lesen darf (wie
+    file_seen) - oder eben erst hochgeladene (Datei-Bereich, Konto der Zielseite, noch in keiner Seite, keinem Papierkorb
+    und keiner Version): sonst liefe upload_image mit anschliessendem Einfuegen ins Leere.
+    vorher (Schreibwache): alte Fassungen der in der Transaktion geschriebenen Seiten (_NOTIZ_FELDER) - dann gilt der Stand
+    VOR der Transaktion: selbst Geschriebenes zaehlt nicht. Ohne vorher gilt der jetzige Stand (Vorab-Pruefung)."""
+    fids = set(fids)
+    if not fids:
+        return set()
+    wo_sql, werte = _muster(_NOTIZ_SPALTEN, fids)
+    sql = f"SELECT {_NOTIZ_FELDER} FROM note WHERE uid = ANY(?) AND {wo_sql}"
+    if vorher is not None:
+        sql += f" AND NOT ({_SELBST})"
+    zeilen = c.execute(sql, [_konten(c, tok), *werte]).fetchall() + list(vorher or ())
+    wo = {}
+    for r in zeilen:
+        for fid in _refs(r[3:7]) & fids:              # sichtbar = was wie in files.file_pages die Datei abrufbar macht
+            wo.setdefault(fid, []).append((r[1], r[2], r[0]))
+    baum, drin = {}, {}
+
+    def lesbar(konto, nid):
+        if nid not in drin:
+            if konto != tok.uid and konto not in baum:
+                baum[konto] = set(Access(c, tok.uid).tree(konto))
+            drin[nid] = (konto == tok.uid or nid in baum[konto]) and in_roots(c, tok, konto, nid, vorlage=True)
+        return drin[nid]
+
+    ok, frisch = set(), set()
+    seit = time.time() - DATEI_FRISCH
+    hochladen = tok.has("read:files") or tok.has("write:files")
+    for fid, konto, created in c.execute("SELECT id, uid, created FROM file WHERE id = ANY(?)", (sorted(fids),)).fetchall():
+        orte = wo.get(fid, [])
+        if any(k == konto and weg is None and lesbar(konto, n) for k, weg, n in orte):
+            ok.add(fid)
+        elif hochladen and konto == owner and created >= seit and not any(k == konto for k, _w, _n in orte):
+            frisch.add(fid)
+    if frisch:
+        wo_sql, werte = _muster(("body",), frisch)
+        sql = f"SELECT body FROM note_version WHERE uid=? AND {wo_sql}"
+        if vorher is not None:
+            sql += f" AND NOT ({_SELBST})"
+        for r in c.execute(sql, [owner, *werte]).fetchall():
+            frisch -= _refs(r)
+    erlaubt = ok | frisch
+    if "wache" not in c.tx:           # noch nichts geschrieben = Stand davor: die Schreibwache muss es nicht erneut suchen
+        c.tx.setdefault("datei_erlaubt", set()).update((owner, f) for f in erlaubt)
+    return erlaubt
+
+
+_AUS_VORLAGE = ContextVar("saga_aus_vorlage", default=None)      # (eigentuemer, datei_ids) der Vorlage, aus der gerade angelegt wird
+
+
+@contextlib.contextmanager
+def aus_vorlage(tok, owner, tpl):
+    """Was in der Vorlage steht, darf beim Anlegen einer Zeile aus ihr mitkommen - auch in einer geteilten Datenbank, deren
+    Vorlagen der Schluessel selbst nicht lesen kann. Gilt nur im with-Block; der Aufrufer hat 'edit' an der Datenbank und
+    die roots schon geprueft. Gelesen vor der gemeinsamen Transaktion."""
+    if tok.roots is None:
+        yield
+        return
+    with _db() as c:
+        r = c.execute(f"SELECT {_NOTIZ_FELDER} FROM note WHERE id=? AND uid=?", (tpl, owner)).fetchone()
+    vorher = _AUS_VORLAGE.set((owner, _refs(r[3:])) if r else None)
+    try:
+        yield
+    finally:
+        _AUS_VORLAGE.reset(vorher)
+
+
+def _datei_wache(tok):
+    """4220: die eigentliche Schranke (db.schreibwache): vor dem Commit jede in dieser Transaktion geschriebene Seite auf
+    dem gespeicherten Stand pruefen - jede Datei-ID, die vorher nicht an dieser Seite stand, muss erlaubt sein. Beim ersten
+    Schreiben wird nur eine Abfrage festgelegt (Stand davor); gelesen wird sie erst, wenn geschriebene Seiten Dateien
+    tragen, und nur fuer diese Seiten."""
+    def wache(c):
+        konten = _konten(c, tok)
+        davor = c.stand_davor(f"SELECT {_NOTIZ_FELDER} FROM note WHERE id = ANY("
+                              "string_to_array(current_setting('saga.geschrieben', true), ',')::bigint[])")
+
+        def pruefen():
+            jetzt = c.execute(f"SELECT {_NOTIZ_FELDER} FROM note WHERE uid = ANY(?) AND {_SELBST}", (konten,)).fetchall()
+            mit = [r for r in jetzt if _refs(r[3:])]
+            if not mit:
+                davor.close()
+                return
+            c.execute("SELECT set_config('saga.geschrieben', ?, true)", (",".join(str(r[0]) for r in jetzt),))
+            alt = davor.fetchall()
+            davor.close()
+            hatte = {r[0]: _refs(r[3:]) for r in alt}
+            neu = {}
+            for r in mit:
+                dazu = _refs(r[3:]) - hatte.get(r[0], set())
+                if dazu:
+                    neu.setdefault(r[1], set()).update(dazu)
+            schon = c.tx.get("datei_erlaubt", set())
+            vorlage = _AUS_VORLAGE.get()
+            for konto, fids in neu.items():
+                fids = {f for f in fids if (konto, f) not in schon}
+                if vorlage and konto == vorlage[0]:
+                    fids -= vorlage[1]
+                if fids - datei_erlaubte(c, tok, konto, fids, vorher=alt):
+                    raise Fail(400, t("unbekannte Datei"), "bad_request")
+        return pruefen
+    return wache
 
 
 def image_get(tok, fid):

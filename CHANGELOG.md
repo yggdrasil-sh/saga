@@ -2112,6 +2112,13 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Modellaufruf).
 
 ### Sicherheit
+- **API/MCP: Strengere Datei-Regeln für Schlüssel mit Seitenbeschränkung (4220).** Ein Schlüssel mit `roots` setzt eine
+  Datei nur auf eine Seite, wenn er sie selbst lesen darf oder sie frisch hochgeladen und noch nirgends benutzt ist;
+  sonst 400 wie bei einer unbekannten Datei. Nextcloud-Dateien setzt er nicht neu ein und gibt sie nicht weiter frei (403).
+  Sitzungen und Schlüssel ohne `roots` verhalten sich wie bisher.
+- **API/MCP: Schlüssel mit Seitenbeschränkung können Eintrags-Vorlagen eigener Datenbanken füllen und ändern (4256).**
+  Bisher kam „not found“. Vorlagen gehören zum Baum ihrer Datenbank.
+- **API/MCP: Mehr als fünf Quellen im Widget „Anstehendes“ werden abgelehnt statt still gekürzt (4225).**
 - **API/MCP: Synchronisierte Blöcke und Schlüssel mit Seitenbeschränkung (4219).** Liegt das Original außerhalb der `roots`,
   bleibt eine vorhandene Kopie beim Zurückschreiben erhalten, ihr geänderter Inhalt wird aber nicht übernommen; `PATCH`
   meldet dann `synced: {sid: "denied"}`. Neue synchronisierte Blöcke legt ein solcher Schlüssel ohne `sid` an.

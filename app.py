@@ -213,6 +213,7 @@ app.add_exception_handler(mfa_gate.SetupRequired, mfa_gate.handler)
 app.add_exception_handler(raum.Abgelehnt, raum.handler)
 # 2.5 (P3 Stufe 2): WebSocket /api/collab - innerhalb der SessionMiddleware (Cookie-Anmeldung), ohne FastAPI-Routing
 app.add_middleware(collab.Front)
+app.add_middleware(api_v1.SchrankenNeu)          # 4219/4220: Token-Schranken gelten nur fuer ihre eigene Anfrage
 app.add_middleware(LangMiddleware, session_key="uid")      # vor SessionMiddleware registriert = laeuft danach (kennt die Sitzung)
 app.add_middleware(
     SessionMiddleware,

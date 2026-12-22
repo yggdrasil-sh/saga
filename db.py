@@ -17,6 +17,7 @@ import re
 import threading
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal
 from functools import lru_cache
 
@@ -232,6 +233,57 @@ class Cursor:
         return iter(self.fetchall())
 
 
+# 4220: Schreibwache - wird je Transaktion vor dem ersten Schreiben in die Tabelle note gerufen (wache(c), merkt sich dort den
+# alten Stand) und liefert die Pruefung, die unmittelbar vor dem Commit laeuft (Ausnahme: Rollback). So gilt sie fuer jeden
+# Schreibweg, ohne dass er sie kennen muss. Gesetzt wird sie bei der Token-Anmeldung (saga.api_v1).
+_WACHE = ContextVar("saga_schreibwache", default=None)
+_GEMEINSAM = ContextVar("saga_db_gemeinsam", default=None)
+_NOTE_SCHREIBT = re.compile(r"\b(?:UPDATE|INSERT\s+(?:OR\s+\w+\s+)?INTO)\s+note\b", re.I)
+
+
+def setze_schreibwache(wache):
+    """Fuer den Rest des laufenden Kontexts (eine Anfrage)."""
+    _WACHE.set(wache)
+
+
+@contextmanager
+def schreibwache(wache):
+    tok = _WACHE.set(wache)
+    try:
+        yield
+    finally:
+        _WACHE.reset(tok)
+
+
+@contextmanager
+def gemeinsam():
+    """Alles im with-Block laeuft in EINER Transaktion: connect() liefert dieselbe Verbindung, inneres "with c:" wird zum
+    Savepoint, commit() wartet bis zum Ende. Verlaesst eine Ausnahme den Block, bleibt nichts zurueck."""
+    if _GEMEINSAM.get() is not None:
+        yield
+        return
+    with connect() as c:
+        c.gemeinsam = True
+        tok = _GEMEINSAM.set(c)
+        try:
+            yield
+        except BaseException:
+            c.gemeinsam = False
+            c.rollback()
+            raise
+        finally:
+            _GEMEINSAM.reset(tok)
+        c.gemeinsam = False
+        c.commit()
+
+
+def nicht_gemeinsam(was):
+    """Fuer alles, was ausserhalb der Datenbank etwas anlegt (Dateien): in gemeinsam() verboten - ein Rollback naehme die
+    Zeile mit und liesse die Datei ohne Zeile liegen (kein Kontingent, kein Aufraeumen). Vorher erledigen."""
+    if _GEMEINSAM.get() is not None:
+        raise RuntimeError(was + ": nicht innerhalb von db.gemeinsam()")
+
+
 class Conn:
     """sqlite3-aehnliche Verbindung. 'with c:' = Transaktion (commit bei Erfolg, sonst rollback)."""
 
@@ -240,6 +292,9 @@ class Conn:
         self._after = []
         self._before = []
         self.tx = {}                                  # Ablage fuer die laufende Transaktion (mit Commit/Rollback geleert)
+        self.gemeinsam = False                        # s. gemeinsam()
+        self._teile = []
+        self._nr = 0
 
     def after_commit(self, fn):
         """fn() nach dem naechsten erfolgreichen Commit aufrufen (Live-Ereignisse: erst senden, wenn die Aenderung
@@ -256,6 +311,7 @@ class Conn:
         q, skip, returning = translate(sql)
         if skip:
             raise _ddl_error(sql)
+        self._bewachen(sql)
         cur = self.pg.cursor()
         cur.execute(q, tuple(_arg(a) for a in args))
         if returning:
@@ -271,9 +327,25 @@ class Conn:
             raise _ddl_error(sql)
         if returning:
             q = q[: -len(" RETURNING id")]
+        self._bewachen(sql)
         cur = self.pg.cursor()
         cur.executemany(q, [tuple(_arg(a) for a in args) for args in seq])
         return Cursor(cur)
+
+    def stand_davor(self, sql):
+        """Abfrage jetzt festlegen, spaeter lesen (einmal, .fetchall(), dann .close()): ein Cursor sieht den Stand beim
+        Festlegen, auch nach spaeteren eigenen Schreibzugriffen. current_setting() im WHERE wird erst beim Lesen
+        ausgewertet - so lassen sich die gefragten Zeilen nachtraeglich bestimmen. Nur innerhalb der Transaktion."""
+        self._nr += 1
+        cur = self.pg.cursor(name=f"saga_davor_{self._nr}")
+        cur.execute(translate(sql)[0])
+        return cur
+
+    def _bewachen(self, sql):
+        wache = _WACHE.get()
+        if wache is not None and "wache" not in self.tx and _NOTE_SCHREIBT.search(sql):
+            self.before_commit(wache(self))
+            self.tx["wache"] = True                   # erst danach: scheitert das Merken, versucht es das naechste Schreiben neu
 
     @contextmanager
     def savepoint(self):
@@ -289,6 +361,8 @@ class Conn:
         cur.execute("RELEASE SAVEPOINT saga_sp")
 
     def commit(self):
+        if self.gemeinsam:
+            return
         if self.pg.info.transaction_status == psycopg.pq.TransactionStatus.INERROR:
             # Ein Fehler wurde abgefangen, die Transaktion ist aber kaputt: Postgres wuerde beim COMMIT still zurueckrollen
             # - dann darf der Aufrufer nicht "ok" melden (BUG-009)
@@ -318,9 +392,15 @@ class Conn:
         self.pg.rollback()
 
     def __enter__(self):
+        if self.gemeinsam:
+            teil = self.savepoint()
+            teil.__enter__()
+            self._teile.append(teil)
         return self
 
     def __exit__(self, et, ev, tb):
+        if self.gemeinsam:
+            return self._teile.pop().__exit__(et, ev, tb)
         if et is None:
             self.commit()
         else:
@@ -341,6 +421,10 @@ def _local_stamp():
 
 @contextmanager
 def connect():
+    geteilt = _GEMEINSAM.get()
+    if geteilt is not None:
+        yield geteilt
+        return
     with pool().connection() as pg:
         try:
             yield Conn(pg)

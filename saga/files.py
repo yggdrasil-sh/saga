@@ -8,6 +8,7 @@ import threading
 import time
 from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+import db
 from db import connect as _db
 from fastapi import APIRouter
 from saga.core import STATE_DIR, _api_guard, _bad, _body, _session_user, t
@@ -96,6 +97,7 @@ FED_COPY = None              # fn(uid, url, note) -> Antwort: Bild/Datei einer f
 def store_upload(owner, name, data, img, fed_by=None, fed_note=None, fed_quota=None):
     """Datei speichern (Quote des Eigentuemers; fed_by: fremde Person, die hochlaedt - zusaetzlich ihre eigene Grenze
     fed_quota). -> (antwort-dict, None) oder (None, fehlerantwort)."""
+    db.nicht_gemeinsam("files.store_upload")
     with _db() as c, c:
         c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", ("file:" + owner,))
         used = c.execute("SELECT COALESCE(SUM(size),0) FROM file WHERE uid=?", (owner,)).fetchone()[0]
@@ -260,6 +262,7 @@ def copy_owned(c, fid, src_owner, dst_owner):
     None (Datei fehlt bzw. gehoert nicht src_owner) | QuotaFull. Gleicher Eigentuemer: die ID selbst."""
     if src_owner == dst_owner:
         return fid
+    db.nicht_gemeinsam("files.copy_owned")
     r = c.execute("SELECT name, mime, size, is_image FROM file WHERE id=? AND uid=?", (fid, src_owner)).fetchone()
     if not r or not os.path.isfile(os.path.join(FILES_DIR, fid)):
         return None
