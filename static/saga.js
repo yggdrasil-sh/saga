@@ -275,7 +275,9 @@
       if (tn.fields && tn.fields.failed) me.appendChild(el('p', 'sg-me-shared', T('Ohne Antwort')));   // 2540
       return me;
     }
-    if (jobsOn() && (tn.zug === 'plan' && tn.job_id || tn.zug === 'ask' || tn.zug === 'refuse')) return jobTurn(tn);
+    if (jobsOn() && (tn.zug === 'plan' && tn.job_id || tn.zug === 'ask' || tn.zug === 'refuse')) {
+      var jt = jobTurn(tn); jt.dataset.n = tn.n || ''; return jt;
+    }
     var c = el('article', 'sg-card sg-ai');
     c.appendChild(head(24, tn.created ? timeOf(tn.created) : ''));
     var srcs = (tn.fields && tn.fields.sources) || [];
@@ -402,7 +404,7 @@
         var p = el('p', 'kj-err', (d && d.error) || T('Das hat nicht geklappt.')); p.setAttribute('role', 'alert'); node.appendChild(p);
         if (d && d.status === 403) S.load().then(function () { if (!consentOk()) page(); });
       }
-      wait.replaceWith(node);
+      wait.replaceWith(node); numbered(node, d && d.turn);
     });
     G.run.done.catch(function (err) {
       if (err && err.name === 'AbortError') { wait.classList.add('sg-stopped'); dots.textContent = T('Abgebrochen – nichts ist passiert.'); dots.classList.remove('kj-thinking'); return; }
@@ -691,6 +693,46 @@
     feed.textContent = ''; feed.hidden = false;
     G.turns.forEach(function (tn) { feed.appendChild(turnNode(tn)); });
   }
+  function meText(x) { var t = x && x.classList.contains('sg-me') && x.querySelector('.sg-me-t'); return t ? t.textContent : null; }
+  // 4255: Antwort im Verlauf mit ihrer Zugnummer merken. Steht derselbe Zug schon da (der Verlauf kam zwischen Speichern und
+  // Ankunft der Antwort), geht die Kopie aus dem Verlauf samt ihrer Frage weg.
+  function numbered(node, n) {
+    if (!n) return;
+    node.dataset.n = n;
+    var q = meText(node.previousElementSibling);
+    [].forEach.call($('sg-feed').querySelectorAll('[data-n="' + n + '"]'), function (x) {
+      var me = x.previousElementSibling;
+      if (x === node || meText(me) === null || (meText(me) !== q && !me.classList.contains('sg-me-job'))) return;
+      me.remove(); x.remove();
+    });
+  }
+  // 4255: spaet geladener Verlauf (t) um die eigenen Karten (own) herum; die bleiben unangetastet (Fokus, laufende Antwort).
+  // Was der Server von ihnen schon kennt, wird nicht noch einmal gezeichnet: beantwortete Fragen an der Zugnummer der Antwort,
+  // offene und gescheiterte am Text - und nur, wenn im Verlauf keine Antwort darauf folgt (sonst ist es eine aeltere Frage).
+  function mergeFeed(own, t) {
+    var feed = $('sg-feed'), ps = [], hit = {}, at = 0;
+    own.forEach(function (x) {
+      var q = meText(x), p = ps[ps.length - 1];
+      if (q !== null) ps.push({ el: x, q: q, n: 0, err: false });
+      else if (p) { p.n = +x.dataset.n || p.n; p.err = p.err || !!x.querySelector('.sg-err'); }
+    });
+    for (var k = ps.length - 1; k >= 0; k--) {
+      var p = ps[k], i = p.n ? t.length - 1 : -1;
+      while (i >= 0 && !(t[i].role === 'ai' && t[i].n === p.n)) i--;
+      if (i >= 0) hit[i] = k;
+      for (var j = (i < 0 ? t.length : i) - 1; j >= 0; j--) {
+        var x = t[j], nx = t[j + 1], same = x.text === p.q;
+        if (x.role !== 'me' || j in hit) continue;
+        if (i >= 0 ? same || (x.zug === 'job' && j === i - 1)
+          : same && !(nx && nx.role === 'ai') && (p.err || !(x.fields && x.fields.failed))) { hit[j] = k; break; }
+      }
+    }
+    [].slice.call(feed.childNodes).forEach(function (x) { if (own.indexOf(x) < 0) x.remove(); });
+    t.forEach(function (tn, i) {                       // spaetere Zuege (zweiter Reiter) stehen hinter der eigenen Karte
+      if (i in hit) { at = Math.max(at, hit[i] + 1); return; }
+      feed.insertBefore(turnNode(tn), at ? (ps[at] ? ps[at].el : null) : own[0]);
+    });
+  }
   function keepLine(d) {
     var k = $('sg-keep');
     k.textContent = '';
@@ -709,6 +751,7 @@
     var ta = $('sg-ta'), q = ta.value.trim();
     if (!q || G.run) return;
     var feed = $('sg-feed'), e = $('sg-empty'); if (e) e.remove();
+    feed.hidden = false;                               // 4255: vor dem Verlauf ist der Bereich noch verborgen
     feed.appendChild(turnNode({ role: 'me', text: q }));
     var dictated = DI.dictated, leer = G.leer;         // 2540: Text kommt bei einem Fehler zurueck, ausser nach "Gespraech leeren"
     ta.value = ''; DI.dictated = false;                // /api/ai/thread hat kein input (15.5) - diktierte Fragen wie getippte
@@ -724,7 +767,7 @@
       else if (ev === 'done') {
         var tn = { role: 'ai', n: d.turn, text: d.text || text, zug: d.no_match ? 'no_match' : 'answer', created: Date.now() / 1000,
                    read: d.read || [], fields: { sources: srcs } };
-        var node = turnNode(tn); card.replaceWith(node); G.turns.push({ role: 'me', text: q }, tn);
+        var node = turnNode(tn); card.replaceWith(node); numbered(node, d.turn); G.turns.push({ role: 'me', text: q }, tn);
         emit('saga:turn', { turn: tn, q: q });
       }
     });
@@ -811,19 +854,12 @@
     tab(jobsOn() && /[?&]tab=jobs\b/.test(location.search) ? 'jobs' : G.tab, false);
     jobFromUrl();
     noteFromUrl();
-    var feed = $('sg-feed'), alt = [].slice.call(feed.childNodes), n0 = G.turns.length, leer = G.leer;
+    var feed = $('sg-feed'), alt = [].slice.call(feed.childNodes), leer = G.leer;
     api('GET', '/api/ai/thread').then(function (d) {
-      // 4255: wer schon fragt, bevor der Verlauf da ist, behaelt seine Karten - der Verlauf kommt davor. Hat der Server die
-      // Frage schon mitgeliefert, zaehlt die Karte (sie zeigt Antwort bzw. Fehler).
+      // 4255: wer schon fragt, bevor der Verlauf da ist, behaelt seine Karten - der Verlauf kommt darum herum
       var own = [].filter.call(feed.childNodes, function (x) { return alt.indexOf(x) < 0 && x.id !== 'sg-empty'; });
-      var qs = own.map(function (x) { return x.querySelector('.sg-me-t'); }).filter(Boolean), t = leer === G.leer ? d.turns || [] : [];
-      for (var i = t.length - 1; qs.length && i >= 0 && i >= t.length - 2 * qs.length; i--)
-        if (t[i].role === 'me' && t[i].text === qs[0].textContent) { t = t.slice(0, i); break; }
-      G.turns = own.length ? t.concat(G.turns.slice(n0)) : t;
-      if (own.length) {                                // eigene Karten nicht anfassen (Fokus, laufende Antwort)
-        [].slice.call(feed.childNodes).forEach(function (x) { if (own.indexOf(x) < 0) x.remove(); });
-        t.forEach(function (tn) { feed.insertBefore(turnNode(tn), own[0]); });
-      } else renderFeed();
+      G.turns = leer === G.leer ? d.turns || [] : [];
+      if (own.length) mergeFeed(own, G.turns); else renderFeed();
       keepLine(d);
     }).catch(function (e) { HK.toast(e.message); });
   }

@@ -21,10 +21,13 @@ const setai = (kw) => execFileSync(PY, ['-c', 'import sys; sys.path.insert(0, sy
   { env: E, encoding: 'utf8' });
 const api = (p, m, u, b) => p.evaluate(([m, u, b]) => fetch(u, { method: m, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Saga': '1' },
   body: b ? JSON.stringify(b) : undefined }).then(r => r.text().then(t => { let d = null; try { d = JSON.parse(t); } catch (e) { d = t; } return { s: r.status, d }; })), [m, u, b]);
-const STATE = () => {
-  const mes = [].slice.call(document.querySelectorAll('#sg-feed .sg-me'));
+const STATE = () => {                                  // nur was wirklich zu sehen ist (nicht bloss im DOM steht)
+  const da = (x) => x.getClientRects().length > 0;
+  const mes = [].slice.call(document.querySelectorAll('#sg-feed .sg-me')).filter(da);
   return { val: document.getElementById('sg-ta').value, busy: !document.getElementById('sg-stop').hidden,
-    errs: document.querySelectorAll('#sg-feed .sg-err').length,
+    errs: [].slice.call(document.querySelectorAll('#sg-feed .sg-err')).filter(da).length,
+    folge: [].slice.call(document.querySelectorAll('#sg-feed > *')).filter(da).map(x => x.classList.contains('sg-me') ? 'F:' + x.querySelector('.sg-me-t').textContent
+      : x.id === 'sg-empty' ? 'leer' : x.querySelector('.sg-err') ? 'Fehler' : x.classList.contains('sg-live') ? 'läuft' : 'A').join(' | '),
     mine: mes.map(m => ({ t: (m.querySelector('.sg-me-t') || {}).textContent, mark: (m.querySelector('.sg-me-shared') || {}).textContent || '' })) };
 };
 
@@ -84,36 +87,78 @@ const STATE = () => {
       await p.fill('#sg-ta', 'Sehr früh gefragt'); await p.press('#sg-ta', 'Enter');
       await until(() => p.evaluate(() => !document.getElementById('sg-stop').hidden), 5000);
       await p.evaluate(() => { document.querySelector('#sg-feed .sg-live').id = 'alt-karte'; });
+      s = await p.evaluate(STATE);
+      ok('4255: … Frage und „denkt nach“ sind schon vor dem Verlauf zu sehen', s.folge === 'F:Sehr früh gefragt | läuft', s);
       los1(); const neu = await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== ''), 8000);
       los2(); await until(() => p.evaluate(() => document.getElementById('sg-stop').hidden), 8000);
       s = await p.evaluate(STATE);
       ok('2540: Verlauf kommt nach dem Absenden - Text steht nach dem Fehler wieder im Feld', neu && s.val === 'Sehr früh gefragt', [neu, s]);
       ok('4255: … die Karte mit dem Fehler bleibt unter dem Verlauf stehen', s.errs === 1 && s.mine.length === 3 && s.mine[2].t === 'Sehr früh gefragt'
-        && await p.evaluate(() => { const l = document.getElementById('alt-karte'); return !!l && l === document.getElementById('sg-feed').lastElementChild && !!l.querySelector('.sg-err'); }), s);
+        && await p.evaluate(() => { const l = document.getElementById('alt-karte'); return !!l && l === document.getElementById('sg-feed').lastElementChild && l.getClientRects().length > 0 && !!l.querySelector('.sg-err'); }), s);
     } else ok('2540: Eingabe vor dem Laden des Verlaufs benutzbar', false);
     await p.unroute('**/api/ai/thread', lahm);
-    // 4255: erfolgreiche Antwort, waehrend der Verlauf noch laedt - sie bleibt sichtbar, der Verlauf kommt davor, nichts doppelt.
-    // Einmal ist der Verlauf VOR der Frage gelesen (nur die Antwort haengt), einmal danach (enthaelt Frage und Antwort schon)
+    // 4255: gefragt, waehrend der Verlauf noch laedt. "vorher": der Server las den Verlauf VOR der Frage (nur die Antwort
+    // haengt), "nachher": erst danach (Frage und Antwort sind schon drin). Geprueft wird die sichtbare Reihenfolge.
+    const zu = () => { let auf; const tor = new Promise(r => { auf = r; }); return [tor, auf]; };
+    const bereit = () => until(() => p.evaluate(() => { const t = document.getElementById('sg-ta'); return !!t && t.offsetParent !== null && !document.getElementById('sg-ask').hidden; }), 8000);
+    const fertig = () => until(() => p.evaluate(() => document.getElementById('sg-stop').hidden), 15000);
+    const verlaufDa = () => until(() => p.evaluate(() => !document.getElementById('sg-keep').hidden && document.getElementById('sg-keep').textContent !== ''), 8000);
+    const frag = async (q) => { await p.fill('#sg-ta', q); await p.press('#sg-ta', 'Enter'); await until(() => p.evaluate(() => !document.getElementById('sg-stop').hidden), 3000); };
+    const leeren = () => api(p, 'DELETE', '/api/ai/thread');
+    const extern = (q) => p.evaluate((q) => fetch('/api/ai/thread', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Saga': '1' }, body: JSON.stringify({ q }) }).then(r => r.text()), q);
+    const frueh = async (art, tun, start) => {           // -> [Folge vor dem Verlauf, Folge danach]
+      const [tor, auf] = zu(); let gelesen; const da = new Promise(r => { gelesen = r; });
+      const halt = async (rt) => { if (rt.request().method() !== 'GET') return rt.fallback();
+        if (art === 'vorher') { const a = await rt.fetch(); gelesen(); await tor; return rt.fulfill({ response: a }); }
+        gelesen(); await tor; return rt.continue(); };
+      await p.route('**/api/ai/thread', halt);
+      if (start) await start(); else { await p.goto(BASE + '/saga'); await bereit(); }
+      await da; await tun();
+      const v = (await p.evaluate(STATE)).folge;
+      auf(); await verlaufDa(); await sleep(200);
+      const n = (await p.evaluate(STATE)).folge;
+      await p.unroute('**/api/ai/thread', halt);
+      return [v, n];
+    };
+    const soll = (name, ist, vor, nach) => ok('4255: ' + name, ist[0] === vor && ist[1] === nach, ist);
     setai("model='fake-nichts', timeout=10");
-    let vor = 2;
-    for (const [art, frage] of [['vorher gelesen', 'Wer bringt Salat?'], ['nachher gelesen', 'Wer bringt Brot?']]) {
-      let frei; const tor = new Promise(r => { frei = r; });
-      const spaeter = async (rt) => { if (rt.request().method() !== 'GET') return rt.continue();
-        if (art === 'vorher gelesen') { const a = await rt.fetch(); await tor; return rt.fulfill({ response: a }); }
-        await tor; return rt.continue(); };
-      await p.route('**/api/ai/thread', spaeter);
-      await p.goto(BASE + '/saga');
-      await until(() => p.evaluate(() => { const t = document.getElementById('sg-ta'); return !!t && t.offsetParent !== null && !document.getElementById('sg-ask').hidden; }), 8000);
-      await sleep(500);
-      await p.fill('#sg-ta', frage); await p.press('#sg-ta', 'Enter');
-      const da = await until(() => p.evaluate(() => { const c = document.querySelector('#sg-feed .sg-ai:not(.sg-live) .sg-answer'); return c && c.textContent; }), 15000);
-      frei(); await until(() => p.evaluate(() => document.getElementById('sg-keep').textContent !== ''), 8000);
-      s = await p.evaluate(STATE);
-      const letzte = await p.evaluate(() => { const l = document.getElementById('sg-feed').lastElementChild; return l.classList.contains('sg-ai') && (l.querySelector('.sg-answer') || {}).textContent; });
-      vor += 1;
-      ok('4255: Verlauf ' + art + ' - Antwort bleibt, Verlauf davor, nichts doppelt', /nichts gefunden/.test(da || '') && letzte === da
-        && s.mine.length === vor && s.mine[0].t === 'Wann ist der Elternabend?' && s.mine[vor - 1].t === frage, [da, letzte, vor, s]);
-      await p.unroute('**/api/ai/thread', spaeter);
+    for (const art of ['vorher', 'nachher']) {
+      await leeren(); await extern('Alt?');
+      soll(`Verlauf ${art} gelesen - Antwort sofort sichtbar, Verlauf davor, nichts doppelt`,
+        await frueh(art, async () => { await frag('Wer bringt Salat?'); await fertig(); }), 'F:Wer bringt Salat? | A', 'F:Alt? | A | F:Wer bringt Salat? | A');
+      await leeren(); await extern('Alt?');
+      soll(`Verlauf ${art} gelesen - dieselbe Frage wie zuletzt: beide Paare stehen da`,
+        await frueh(art, async () => { await frag('Alt?'); await fertig(); }), 'F:Alt? | A', 'F:Alt? | A | F:Alt? | A');
+      await leeren();
+      soll(`Verlauf ${art} gelesen - zweimal dieselbe Frage vor dem Laden: genau zwei Paare`,
+        await frueh(art, async () => { await frag('Doppelt?'); await fertig(); await frag('Doppelt?'); await fertig(); }), 'F:Doppelt? | A | F:Doppelt? | A', 'F:Doppelt? | A | F:Doppelt? | A');
+    }
+    await leeren(); await extern('Alt?');
+    soll('ein zweiter Reiter fragt dazwischen - eigene Frage einmal, die andere dahinter',
+      await frueh('nachher', async () => { await frag('Meine?'); await fertig(); await extern('Andere?'); }), 'F:Meine? | A', 'F:Alt? | A | F:Meine? | A | F:Andere? | A');
+    {                                                  // Server hat die Antwort gespeichert, sie ist aber noch unterwegs
+      await leeren();
+      const [tor, auf] = zu(); let fertigDort; const dort = new Promise(r => { fertigDort = r; });
+      const post = async (rt) => { if (rt.request().method() !== 'POST') return rt.fallback(); const a = await rt.fetch(); fertigDort(); await tor; return rt.fulfill({ response: a }); };
+      await p.route('**/api/ai/thread', post);
+      const ist = await frueh('nachher', async () => { await frag('Unterwegs?'); await dort; });
+      auf(); await fertig(); ist[1] = (await p.evaluate(STATE)).folge;
+      soll('Verlauf überholt die Antwort - danach steht sie genau einmal da', ist, 'F:Unterwegs? | läuft', 'F:Unterwegs? | A');
+      await p.unroute('**/api/ai/thread', post);
+    }
+    await leeren(); await extern('Alt?');
+    setai("model='fake-500'");
+    for (const art of ['vorher', 'nachher']) {
+      const alt = art === 'vorher' ? 'F:Alt? | A' : 'F:Alt? | A | F:Alt?';   // nachher: samt der ersten gescheiterten
+      soll(`Verlauf ${art} gelesen - gescheiterte Frage, vorher schon beantwortet: Antwort bleibt, Fehler darunter`,
+        await frueh(art, async () => { await frag('Alt?'); await fertig(); }), 'F:Alt? | Fehler', alt + ' | F:Alt? | Fehler');
+    }
+    setai("model='fake-nichts', timeout=10");
+    for (const art of ['vorher', 'nachher']) {           // allererste Frage gleich nach der Kennenlernen-Karte
+      await leeren(); await api(p, 'DELETE', '/api/ai/consent');
+      soll(`erste Frage nach der Kennenlernen-Karte (Verlauf ${art} gelesen) - Antwort sichtbar`,
+        await frueh(art, async () => { await frag('Hallo?'); await fertig(); }, async () => { await p.goto(BASE + '/saga');
+          await p.getByRole('button', { name: 'Ja, ohne Ideen', exact: true }).click(); await bereit(); }), 'F:Hallo? | A', 'F:Hallo? | A');
     }
     await open();
     // Codex: waehrend der Wartezeit geleert - die geloeschte Frage kommt nicht ins Eingabefeld zurueck
