@@ -331,6 +331,19 @@ async function swReady(p) {
       ok('Anmeldung: next nur eigene Pfade mit schlichter Query, Tricks (//, \\\\, %2F, #, \\n, Host) -> /', !nb.length, nb); }
     await ctx3.close();
 
+    // --- 2605: /login?bye=1 ("Abbrechen" beim zweiten Faktor, Rueckkehr vom SSO-Anbieter) leert saga-share ------------
+    { const ctx5 = await br.newContext({ locale: 'de-DE', serviceWorkers: 'block' });
+      const p5 = await ctx5.newPage();
+      const lege = () => p5.evaluate(() => caches.open('saga-share').then((c) => c.put('/_share/' + 'ab'.repeat(16), new Response('{}'))));
+      const da = () => p5.evaluate(() => caches.keys().then((ks) => ks.indexOf('saga-share') >= 0));
+      await p5.goto(BASE + '/login'); await lege();
+      await p5.goto(BASE + '/login?next=%2Fsaga'); await sleep(500);
+      const bleibt = await da();
+      await p5.goto(BASE + '/login?bye=1');
+      const weg = await until(async () => !(await da()), 3000);
+      ok('/login?bye=1 leert saga-share, die Anmeldeseite ohne bye=1 nicht', bleibt && weg, { bleibt, weg });
+      await ctx5.close(); }
+
     // --- 2605: Abmelden ueber die Seiten /logout und /security (Formular) leert saga-share wie das Menue ------------------
     for (const [weg, knopf] of [['/logout', '#logout-go'], ['/security', '#security-page form.auth-foot button']]) {
       const ctx4 = await br.newContext({ locale: 'de-DE', serviceWorkers: 'block' });      // ohne SW: nur die Seite selbst

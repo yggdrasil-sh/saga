@@ -1373,6 +1373,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   im Host werden beim Teilen abgelehnt (`400 shared`).
 - **Teilen: nichts bleibt beim Abmelden liegen, nichts geht bei der 2FA-Einrichtung verloren (2605).** Auch das Abmelden
   auf den Seiten `/logout` und `/security` löscht jetzt nicht abgeholtes Geteiltes aus dem Browser (bisher nur das Menü).
+  Dasselbe gilt für „Abbrechen“ beim zweiten Faktor und die Rückkehr vom SSO-Anbieter.
   Wer angemeldet, aber noch ohne den verlangten zweiten Faktor etwas teilt, kommt nach der Einrichtung über „Weiter“ wieder
   beim Geteilten an (solange es höchstens 10 Minuten alt ist).
 - **Tageszeile: Zugriff zurück und KI aus (4307):** Eine offene „Heute“-Seite zeigt die Zeile ohne Neuladen wieder,
