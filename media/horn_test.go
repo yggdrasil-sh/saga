@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -313,5 +314,100 @@ func TestHornStateNone(t *testing.T) {
 	}
 	if st := fs.last(); st.State != "none" || st.Reason != "nobin" {
 		t.Fatalf("%+v", st)
+	}
+}
+
+// 4224: Der Knoten bekommt nur HORN_*, PION_LOG_*/PIONS_LOG_* und die Namen in nodeEnvNames - am echten Kindprozess geprueft.
+func TestNodeEnviron(t *testing.T) {
+	dir := t.TempDir()
+	dump := filepath.Join(dir, "umgebung")
+	bin := filepath.Join(dir, "gjallarhorn")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nd=\"${0%/*}/umgebung\"\nenv > \"$d.neu\"\nmv \"$d.neu\" \"$d\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GJALLARHORN_BIN", bin)
+	t.Setenv("SAGA_HORN", "")
+	t.Setenv("HORN_PORT", "8443")
+	t.Setenv("HORN_LISTEN", "")
+	weg := []string{"SAGA_MEDIA_KEY", "SAGA_HORN_KEY", "SAGA_BEISPIEL", "IRGENDWAS_NEUES", "XHORN_NAME", "horn_name"}
+	for _, k := range weg {
+		t.Setenv(k, "nicht-fuer-den-knoten")
+	}
+	da := map[string]string{"HORN_NAME": "horn.example.org", "HORN_UDP": "1", "HORN_NOCH_UNBEKANNT": "x", "TZ": "Europe/Berlin",
+		"PION_LOG_WARN": "ice", "PIONS_LOG_INFO": "dtls",
+		"SSL_CERT_FILE": "/tmp/ca.pem", "HTTPS_PROXY": "http://proxy.example.org:3128", "no_proxy": "example.org", "GOMEMLIMIT": "1GiB"}
+	for k, v := range da {
+		t.Setenv(k, v)
+	}
+	t.Setenv("HORN_CTL_KEY", "nicht-fuer-den-knoten")
+	t.Setenv("HORN_MODE", "nicht-fuer-den-knoten")
+	t.Setenv("HORN_DEV", "nicht-fuer-den-knoten")
+	h, why := newHorn(&media{c: &config{internalPort: 1}, client: &http.Client{}}, "schluessel")
+	if h == nil {
+		t.Fatalf("newHorn: %s", why)
+	}
+	h.apply(true, "1")
+	defer h.stop(time.Second)
+	var b []byte
+	for i := 0; i < 500 && len(b) == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+		b, _ = os.ReadFile(dump)
+	}
+	if len(b) == 0 {
+		t.Fatal("Knoten-Attrappe hat ihre Umgebung nicht geschrieben")
+	}
+	got := map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if k, v, ok := strings.Cut(l, "="); ok {
+			got[k] = v
+			if v == "nicht-fuer-den-knoten" { // nur Namen melden: die Umgebung des Laufs gehoert nicht ins Testlog
+				t.Errorf("%s kommt beim Knoten an", k)
+			}
+		}
+	}
+	da["HORN_MODE"], da["HORN_CTL_KEY"], da["HORN_LISTEN"] = "node", "schluessel", ":8443"
+	for k, v := range da {
+		if got[k] != v {
+			t.Errorf("%s fehlt oder hat einen anderen Wert", k)
+		}
+	}
+}
+
+// Waechter: Liest der Knoten eine Variable, die nicht HORN_* heisst und nicht in nodeEnvNames steht, kaeme sie nie an.
+// Erkennt nur Namen, die woertlich im Aufruf stehen; im Image-Bau (nur media/ im Kontext) wird er uebersprungen.
+func TestNodeEnvNames(t *testing.T) {
+	root := filepath.Join("..", "gjallarhorn")
+	if _, err := os.Stat(root); err != nil {
+		t.Skip("gjallarhorn/ liegt nicht daneben")
+	}
+	re := regexp.MustCompile(`\b(?:Getenv|LookupEnv|env[A-Za-z]*)\(\s*"([A-Za-z_][A-Za-z0-9_]*)"`)
+	n := 0
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "e2e" || d.Name() == "tools") {
+			return filepath.SkipDir // Pruefstaende, laufen nie als eingebauter Knoten
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+			n++
+			if len(nodeEnviron([]string{m[1] + "=x"})) == 0 && m[1] != "HORN_CTL_KEY" && m[1] != "HORN_SAGA_CTL" && m[1] != "HORN_MODE" && m[1] != "HORN_DEV" {
+				t.Errorf("%s liest %s - der eingebaute Knoten bekommt die Variable nicht (HORN_* nennen oder nodeEnvNames)", p, m[1])
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 20 {
+		t.Fatalf("nur %d Fundstellen - Muster veraltet?", n)
 	}
 }

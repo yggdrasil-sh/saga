@@ -2245,6 +2245,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   unverändert.
 
 ### Geändert
+- **Eingebauter Anruf-Knoten: aufgeräumte Umgebung.** saga-media gibt dem Knoten nur noch `HORN_*` und die Variablen der
+  Laufzeit (`TZ`, `SSL_CERT_FILE`, `HTTPS_PROXY`, `GOMEMLIMIT`, `PION_LOG_*`, `PIONS_LOG_*` …) weiter. Alle Einstellungen
+  des Knotens wirken wie bisher.
 - **Raumdisplay: Licht per Sprache schneller bestätigt (3145):** Ein klarer An/Aus-Satz mit mehrdeutigem Ziel („Mach das Licht
   an“), bei dem die KI das Gerät wählt, wird nach dem Schalten ohne zweite Modellrunde bestätigt („Licht … ist an.“), wie im
   Schnellweg; danach hört das Display nicht weiter zu. Mehrere Aktionen, Umschalten oder Rollläden ergeben „Erledigt.“, ohne

@@ -1266,7 +1266,9 @@ n.Load()                                                    // Lastmeldung §2.6
 - **Eingebauter Knoten:** saga-media startet `gjallarhorn node`, solange das Feature-Flag `calls.horn` an ist
   (`media/horn.go`; mit `SAGA_TLS=1` immer, siehe „Ein Name, ein Port“). Umgebung: `HORN_MODE=node`, `HORN_LISTEN=:HORN_PORT` (Standard 8443), `HORN_DATA=STATE_DIR/horn`,
   `HORN_SAGA_CTL=ws://127.0.0.1:<intern>/api/horn/ctl` und das Geheimnis `HORN_CTL_KEY`. Weitere `HORN_*` (Name,
-  `HORN_PUBLIC_URL`, `HORN_TLS_*`, `HORN_UDP` …) reicht saga-media durch. Saga selbst bekommt nie UDP.
+  `HORN_PUBLIC_URL`, `HORN_TLS_*`, `HORN_UDP` …) reicht saga-media durch, dazu nur, was die Go-Laufzeit braucht
+  (Zertifikate, Ausgangs-Proxy, Zeitzone, `GO…`-Grenzen; Liste `nodeEnvNames`), und `PION_LOG_*`/`PIONS_LOG_*` zur
+  Fehlersuche. Saga selbst bekommt nie UDP.
   - UDP-Kandidat = öffentliche Adresse (`HORN_PUBLIC_IP` bzw. Adressen von `HORN_NAME`) + **lokaler** UDP-Port
     (`HORN_UDP_LISTEN`, sonst `HORN_PORT`). Hinter einer TLS-Durchreiche (Traefik `HostSNI`) kommt kein UDP an: den Port
     direkt mit gleicher Nummer veröffentlichen. Der Selbsttest (`udp_check` im `hello`: `ok`/`aus`/`fehlt`) steht in

@@ -25,7 +25,8 @@ import (
 // verbindet sich fuer die Steuerung ueber localhost mit Saga (ws://127.0.0.1:MEDIA_INTERNAL_PORT/api/horn/ctl, Kopf
 // X-Saga-Horn-Key = HORN_CTL_KEY, Python bekommt dasselbe als SAGA_HORN_KEY). Medienbytes laufen nur durch den Knoten,
 // nie durch saga-media oder Python. Weitere HORN_*-Variablen (HORN_NAME, HORN_PUBLIC_URL, HORN_TLS_*, HORN_UDP ...)
-// reicht saga-media unveraendert durch. SAGA_HORN=off: nie starten. Beim Abschalten des Flags bekommt er SIGTERM.
+// reicht saga-media unveraendert durch. Aus der uebrigen Umgebung bekommt der Knoten nur, was nodeEnviron zulaesst.
+// SAGA_HORN=off: nie starten. Beim Abschalten des Flags bekommt er SIGTERM.
 //
 // Zustand fuer den Admin-Bereich (2.5, horn-admin): saga-media meldet Saga per POST /internal/horn/state, ob der Knoten
 // laeuft bzw. warum nicht (kein Zertifikat/Name, Port belegt, sonstiger Abbruch mit gekuerzter letzter Fehlerzeile ohne
@@ -88,6 +89,33 @@ type hornState struct {
 	Einport *einportInfo `json:"einport,omitempty"`
 }
 
+// nodeEnvNames: was der Knoten ausser HORN_* aus der Umgebung braucht - Go-Laufzeit und Standardbibliothek (Zertifikate,
+// Ausgangs-Proxy, Zeitzone, Speichergrenzen). Alles andere bekommt er nicht (nodeEnviron).
+var nodeEnvNames = map[string]bool{
+	"PATH": true, "HOME": true, "TMPDIR": true, "TZ": true, "LANG": true, "LC_ALL": true,
+	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "http_proxy": true, "https_proxy": true, "no_proxy": true,
+	"GODEBUG": true, "GOGC": true, "GOMAXPROCS": true, "GOMEMLIMIT": true, "GOTRACEBACK": true,
+}
+
+// nodeEnviron: Umgebung des Knotens als Positivliste (4224) - HORN_*, nodeEnvNames und PION_LOG_*/PIONS_LOG_*
+// (Diagnose der Medien-Bibliothek). Neue Variablen des Knotens heissen HORN_*, dann kommen sie von selbst an (Waechter:
+// TestNodeEnvNames). Betriebsart und Steuerkanal legt saga-media fest.
+func nodeEnviron(all []string) []string {
+	env := []string{}
+	for _, kv := range all {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "HORN_CTL_KEY", "HORN_SAGA_CTL", "HORN_MODE", "HORN_DEV":
+			continue
+		}
+		if strings.HasPrefix(k, "HORN_") || strings.HasPrefix(k, "PION_LOG_") || strings.HasPrefix(k, "PIONS_LOG_") || nodeEnvNames[k] {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
 // newHorn -> nil und Grund, wenn der Knoten hier nie laufen soll (SAGA_HORN=off, Sandbox, kein Binaer, HORN_PORT ungueltig).
 func newHorn(m *media, key string) (*horn, string) {
 	if strings.EqualFold(os.Getenv("SAGA_HORN"), "off") {
@@ -114,15 +142,7 @@ func newHorn(m *media, key string) (*horn, string) {
 		logf("HORN_PORT: %v - eingebauter Knoten aus", err)
 		return nil, "portcfg"
 	}
-	env := []string{}
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		switch k {
-		case "SAGA_MEDIA_KEY", "SAGA_HORN_KEY", "HORN_CTL_KEY", "HORN_SAGA_CTL", "HORN_MODE", "HORN_DEV":
-			continue // Geheimnisse von Saga nie an den Knoten; Betriebsart legt saga-media fest
-		}
-		env = append(env, kv)
-	}
+	env := nodeEnviron(os.Environ())
 	set := func(k, v string) {
 		if os.Getenv(k) == "" {
 			env = append(env, k+"="+v)
