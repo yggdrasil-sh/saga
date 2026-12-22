@@ -1374,7 +1374,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   kleinen Stapeln unsichtbar und löschte sogar einen schon angezeigten Fehler. Ein einzelner untauglicher Text zählt nicht
   als Endpunktfehler (Probe mit kurzem Text).
 - **Gedächtnis: Kleinigkeiten im Schattenmodus (2617).** Verknüpfungen zählen in `SAGA_MEMORY_CACHE_MB` und in der
-  Admin-Statistik mit; die Spalte „Datum“ eines Schnappschusses nennt den Tag der Konto-Zeitzone wie der Titel.
+  Admin-Statistik mit; die Spalte „Datum“ eines Schnappschusses nennt den Tag der Konto-Zeitzone wie der Titel, ebenso das
+  Standard-Datum von `remember`.
 - **Gedächtnis: Doppel-Kandidaten ohne abgelöste Einträge (4066).** `get_page` zeigt jetzt `ersetzt`, `beleg_fuer` und
   `ersetzt_durch` (nur für Schlüssel, die die Gedächtnis-Datenbank lesen dürfen). Genannt werden nur lebende Zeilen: wer die
   Liste mit `update_row` zurückschreibt, löscht Beziehungen zu archivierten oder gelöschten Zeilen.

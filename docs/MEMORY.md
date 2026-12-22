@@ -472,7 +472,7 @@ Connector einmal trennen und neu verbinden. Alternativ ein `sga_`-Token mit `mcp
   {"id": 81, "eingebettet": true, "aehnlich": [{"id": 77, "titel": "…", "rel": 0.93}],
    "hinweis"?: "Vielleicht lieber eine dieser Erinnerungen ergänzen.", "ignoriert"?: ["valenz"]}
   ```
-  Datum Standard heute (Server-Zeitzone), Abrufe 0. `aehnlich` = vorhandene Zeilen mit `rel ≥ 0,90` (höchstens 5;
+  Datum Standard heute (Konto-Zeitzone), Abrufe 0. `aehnlich` = vorhandene Zeilen mit `rel ≥ 0,90` (höchstens 5;
   keine Zusammenführung). `ignoriert` = angegebene Felder ohne passende Spalte. Auswahl-Werte (Projekt, Art,
   Schlagworte) müssen als Option existieren – sonst **nichts angelegt**, 400 `unknown_option` mit
   `{"unbekannt": {"projekt": ["X"]}, "optionen": {"projekt": ["Saga", …]}}`.
@@ -729,8 +729,8 @@ ohne Vorzeichen); fehlt eine Zahl, fehlt ihr Teil in der Klammer, fehlen beide, 
 ≤ 1 200 Zeichen und ≤ 10 Zeilen (sonst gekürzt, s. o.). Texte und Grenzfälle: `tests/vectors/memory_nap.json`.
 
 Zeile: Titel `"<Optionsname> JJJJ-MM-TT HH:MM"` in der Konto-Zeitzone; `art` = Schnappschuss-Option, `inhalt` = Text,
-`valenz`/`erregung` zusätzlich in ihre Spalten (ohne Spalte → `ignoriert`), `projekt` optional, `datum` heute (Server-
-Zeitzone), `abrufe` 0, `schlagworte` = die Option „Nickerchen“ (in der Kontosprache, z. B. „Nap“, sonst deutsch), **nur
+`valenz`/`erregung` zusätzlich in ihre Spalten (ohne Spalte → `ignoriert`), `projekt` optional, `datum` heute (Konto-
+Zeitzone, aus derselben Zeitabfrage wie der Titel), `abrufe` 0, `schlagworte` = die Option „Nickerchen“ (in der Kontosprache, z. B. „Nap“, sonst deutsch), **nur
 wenn es sie schon gibt** (Auswahl-Spalte; nie angelegt, sonst leer – 2627). Wichtigkeit bleibt leer. Kein `aehnlich`, keine Verknüpfung; eingebettet wird im Hintergrund. Antwort 201
 `{"id", "titel", "zeilen", "zeichen", "ignoriert"?, "gekuerzt"?}`.
 

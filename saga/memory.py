@@ -2312,6 +2312,7 @@ def remember(uid, a, tok=None, weg=None):
         st = _db_state(c, uid, b["db"])
         if st is None:
             raise _db_gone()
+        zone = _acct(c, uid)[1]
         _bezug_pruefen(c, uid, b["db"], ersetzt_ids, "ersetzt")          # 3123: vor dem Anlegen
         _bezug_pruefen(c, uid, b["db"], beleg_ids, "beleg_fuer")
     cols, _info = columns(st[0], b["map"])
@@ -2373,7 +2374,7 @@ def remember(uid, a, tok=None, weg=None):
         if d is None:
             raise Fail(400, t("ungültiges Datum"))
     if cols.get("datum"):
-        props[cols["datum"]["id"]] = d or datetime.now(TZ).date().isoformat()
+        props[cols["datum"]["id"]] = d or datetime.now(zone).date().isoformat()     # Tag in der Konto-Zeitzone
     elif d is not None:
         ignored.append("datum")
     sv = a.get("sensibel")                       # 2603: Kontrollkaestchen "Sensibel"
@@ -2889,6 +2890,7 @@ def nap(uid, a, tok=None):
     for k in ("art", "inhalt"):
         if not cols.get(k):
             raise Fail(400, t("Die Gedächtnis-Datenbank hat keine passende Spalte „{name}“.", name=b["map"][k]), "missing_column")
+    now = time.time()                              # eine Zeitabfrage fuer "Datum" und Titel
     g, gekuerzt = nap_fit(f, lang)                 # 3730: Zu langes kuerzen statt ablehnen (Gesamtgrenze: feste Reihenfolge)
     txt = nap_text(g, lang)
     n_lines = txt.count("\n") + 1
@@ -2922,7 +2924,7 @@ def nap(uid, a, tok=None):
         else:
             ignored.append(k)
     if cols.get("datum"):
-        props[cols["datum"]["id"]] = datetime.now(zone).date().isoformat()     # 2617: Zone wie der Titel
+        props[cols["datum"]["id"]] = datetime.fromtimestamp(now, zone).date().isoformat()     # 2617: Zone wie der Titel
     if cols.get("abrufe"):
         props[cols["abrufe"]["id"]] = 0
     sw = cols.get("schlagworte")               # 2627: Schlagwort "Nickerchen" nur, wenn es die Option schon gibt (nie anlegen)
@@ -2935,7 +2937,7 @@ def nap(uid, a, tok=None):
     if unknown:
         raise Fail(400, t("Unbekannte Auswahl-Werte – Saga legt keine neuen an. Bitte einen vorhandenen Wert nehmen oder weglassen."),
                    "unknown_option", extra={"unbekannt": unknown, "optionen": options})
-    titel = nap_title(oname, time.time(), zone)
+    titel = nap_title(oname, now, zone)
     nid = _create_row(uid, b["db"], titel, props, tok, md, full)
     schedule(uid, [nid])
     print(f"gedaechtnis: Konto {_uh(uid)}: Nickerchen ({n_lines} Zeilen)", flush=True)

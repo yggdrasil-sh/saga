@@ -476,6 +476,42 @@ def part_zone():
        and str(hier) not in json.dumps(json.loads(props)), (title, props, tag))
 
 
+def part_zeit():
+    """"Datum" und Titel aus einer Zeitabfrage; remember nimmt als Standard den Tag der Konto-Zeitzone."""
+    import time as echt
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    fest = echt.time() - 10 * 86400
+
+    class Uhr:
+        def __getattr__(self, n):
+            return getattr(echt, n)
+
+        def time(self):
+            return fest
+    memory.time = Uhr()
+    try:
+        st, d = nap(A, {"stimmung": "x", "gedanke": "eine Zeit"})
+    finally:
+        memory.time = echt
+    title, props = pg("SELECT title, props FROM note WHERE id=?", (d["id"],))[0]
+    with db.connect() as c:
+        konto = memory._acct(c, A)[1]
+    tag = datetime.fromtimestamp(fest, konto).date().isoformat()
+    ok("Nickerchen: Datum und Titel aus derselben Zeitabfrage", st == 201 and tag in title and tag in props, (title, props, tag))
+    hier = datetime.now(memory.TZ).date()
+    zone = next(z for z in (ZoneInfo("Pacific/Kiritimati"), ZoneInfo("Etc/GMT+12")) if datetime.now(z).date() != hier)
+    alt = memory._acct
+    memory._acct = lambda c, uid: ("de", zone)
+    try:
+        st, d = memory.remember(A, {"titel": "Zeitzonen-Probe", "inhalt": "Standard-Datum", "art": "Fakt", "wichtigkeit": 3}, tok_obj(A))
+    finally:
+        memory._acct = alt
+    props = pg("SELECT props FROM note WHERE id=?", (d["id"],))[0][0]
+    ok("remember: Standard-Datum in der Konto-Zeitzone", st == 201 and str(datetime.now(zone).date()) in props
+       and str(hier) not in props, (d, props))
+
+
 def cleanup():
     from saga.userdata import delete_user_data
     for u in (A, B, S.get("cara"), S.get("dora"), *S.get("gl", [])):
@@ -489,7 +525,7 @@ def main():
             auth.create_user(u, "Gn-Pass-12345", u)
         score_.set_user_lang(A, "de")
         score_.set_user_lang(B, "de")
-        parts = [part_gleich] if os.environ.get("NAP_GLEICH_WRITE") else [part_gekuerzt, part_woertlich, part_sprachen, part_verdichten, part_zweites_konto, part_wake, part_zone, part_gleich]
+        parts = [part_gleich] if os.environ.get("NAP_GLEICH_WRITE") else [part_gekuerzt, part_woertlich, part_sprachen, part_verdichten, part_zweites_konto, part_wake, part_zone, part_zeit, part_gleich]
         for p in parts:
             try:
                 p()
