@@ -6,8 +6,8 @@
 // echtem recall (Treffer steigen zum Kern, Zaehler +1, sinken naeher zurueck), Schleife schlaeft ohne Bewegung,
 // prefers-reduced-motion (kein Drehen, kein Aufsteigen, ruhiger Ring), Handy-Breite (Legende aus, Seitenleiste als Blatt
 // <= 42 %, Tab-Leiste erreichbar, Zwei-Finger-Zoom), grobe Bildrate mit 1 000 Sternen. Ohne Seitenfehler.
-// Wenig Platz (3900; allein mit G3_NUR=platz): Fenster 1180/1280/1440 mit Seitenleiste und Chat, 1100 ohne Chat,
-// Handy - Knoepfe per elementFromPoint.
+// Wenig Platz (3888, 3900, 3906; allein mit G3_NUR=platz): Fenster 1180/1280/1440 mit Seitenleiste und Chat, 1100 ohne Chat,
+// Handy - Knoepfe per elementFromPoint, Beschriftungen gemessen (im Bild, ohne Ueberdeckung), Name am Auswahlring.
 // Testdaten: tests/gedaechtnis_3d_rig.py (erfunden), Fake-Embeddings: tests/fakeai.py (startet diese Reihe selbst).
 //   SAGA_BASE=... SAGA_USER=... SAGA_PASS=... SAGA_USER2=... SAGA_PASS2=... [SHOTS=/ordner] [G3_N=1000] node tests/browser_gedaechtnis_3d.js
 'use strict';
@@ -67,7 +67,7 @@ const target = (p) => p.evaluate(() => {
   return best && s ? best : null;
 });
 
-// --- wenig Platz (3900) --------------------------------------------------------------------------------------
+// --- wenig Platz (3888, 3900, 3906) --------------------------------------------------------------------------------------
 // Knoepfe: Mitte und beide Enden muessen den Knopf treffen. rollen: vorher in den sichtbaren Teil der Leiste schieben (Handy: wischen)
 const knoepfe = (p, sel, rollen) => p.evaluate(([sel, rollen]) => {
   const out = { n: 0, zu: [] };
@@ -81,6 +81,51 @@ const knoepfe = (p, sel, rollen) => p.evaluate(([sel, rollen]) => {
   });
   return out;
 }, [sel, !!rollen]);
+// Beschriftungen in einem Bild: ausserhalb, uebereinander, auf Kopf/Legende/Detailfeld/Suche; dazu Name und Abstand am Auswahlring
+const schrift = (p) => p.evaluate(() => {
+  const H = window.HKMem3D, m = document.getElementById('m3').getBoundingClientRect(), out = { raus: [], lap: [], zu: [], sec: 0, kern: false, kernFehlt: false };
+  const box = (e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.slice(0, 40), c: e.className, l: r.left, r: r.right, o: r.top, u: r.bottom }; };
+  const auf = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.u, b.u) - Math.max(a.o, b.o) > 1;
+  const L = [...document.querySelectorAll('#m3-labels .m3-lb')].filter((e) => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(box);
+  const F = [...document.querySelectorAll('.m3-brand, #m3-tools, #m3-legend, #m3-side:not(.off), #m3-findbox, #m3-hint')].filter((e) => e.offsetWidth).map(box);
+  L.forEach((a, i) => {
+    if (a.l < m.left - 0.6 || a.r > m.right + 0.6 || a.o < m.top - 0.6 || a.u > m.bottom + 0.6) out.raus.push(a.t);
+    L.slice(i + 1).forEach((b) => { if (auf(a, b)) out.lap.push([a.t, b.t]); });
+    F.forEach((b) => { if (auf(a, b)) out.zu.push([a.t, b.c]); });
+    if (/ sec/.test(a.c)) out.sec++;
+    if (/ core/.test(a.c)) out.kern = true;
+  });
+  const id = H.state().sel, n = id && id !== 'core' ? H.node(id) : null, k = H.core();
+  if (k && !out.kern) {                                    // Platz ueber oder unter dem Kern frei (nur der gewaehlte Stern geht vor)? Dann muss er beschriftet sein
+    const wahl = n && L.find((a) => !/ (sec|ring|core)/.test(a.c) && a.t === n.t.slice(0, 40));
+    out.kernFehlt = [-34, 4].some((d) => { const b = { l: k.x - 40, r: k.x + 40, o: k.y + d, u: k.y + d + 30 };
+      return b.l > m.left && b.r < m.right && b.o > m.top && b.u < m.bottom && !F.some((f) => auf(b, f)) && !(wahl && auf(b, wahl)); });
+  }
+  if (n) {
+    const weg = (a) => Math.hypot(Math.max(a.l - n.x, 0, n.x - a.r), Math.max(a.o - n.y, 0, n.y - a.u));
+    const st = L.filter((a) => !/ (sec|ring|core)/.test(a.c)).map((a) => ({ t: a.t, d: Math.round(weg(a)) })).sort((a, b) => a.d - b.d);
+    out.wahl = { soll: n.t.slice(0, 40), nah: st[0] || null, fremd: st.filter((x) => x.t !== n.t.slice(0, 40) && x.d < 24) };
+  }
+  return out;
+});
+// einmal ringsum: je Blickwinkel messen
+async function rundum(p, name, wahl) {
+  await p.evaluate(() => document.getElementById('m3-cv').focus());
+  const S = { raus: [], lap: [], zu: [], sec: 0, kern: 0, n: 0, wahl: [], fremd: [] };       // kern: Bilder mit Platz, aber ohne Ich-Kern
+  for (let i = 0; i < 13; i++) {
+    for (let k = 0; k < 4; k++) await p.keyboard.press('ArrowLeft');
+    await until(async () => !(await st(p)).running, 6000);
+    const x = await schrift(p); S.n++; S.sec += x.sec; S.kern += x.kernFehlt ? 1 : 0;
+    ['raus', 'lap', 'zu'].forEach((k) => x[k].forEach((v) => S[k].push(v)));
+    if (x.wahl) { if (!x.wahl.nah || x.wahl.nah.t !== x.wahl.soll || x.wahl.nah.d > 40) S.wahl.push(x.wahl); x.wahl.fremd.forEach((v) => S.fremd.push(v)); }
+  }
+  ok(name + ': keine Beschriftung ragt aus dem Bild (3888)', !S.raus.length, S.raus);
+  ok(name + ': Beschriftungen ueberdecken sich nicht (3906)', !S.lap.length, S.lap);
+  ok(name + ': Beschriftungen nicht auf Kopf, Legende, Detailfeld, Suche (3906)', !S.zu.length, S.zu);
+  ok(name + ': Ich-Kern immer beschriftet, wo Platz ist (3906)', !S.kern, [S.kern, S.n]);
+  if (wahl) ok(name + ': am Auswahlring steht der Name des gewaehlten Sterns, kein fremder (3906)', !S.wahl.length && !S.fremd.length, [S.wahl, S.fremd]);
+  else ok(name + ': im Schnitt mindestens 4 Projekte bzw. Wolken beschriftet', S.sec >= 4 * S.n, [S.sec, S.n]);
+}
 // ein Stern ohne Abrufe (gehoert nicht zu den vier immer beschrifteten) direkt neben dem meistgenutzten: dessen Name stand sonst am Ring
 const leise = (p) => p.evaluate(() => {
   const H = window.HKMem3D, N = H.ids().map(H.node).filter((n) => n.show), top = N.reduce((a, b) => (b.abr > a.abr ? b : a));
@@ -114,7 +159,16 @@ async function platz(br) {
       return { text: r.getBoundingClientRect().right, box: h.closest('.m3-brand').getBoundingClientRect().right }; });
     ok(name + ': Titel nicht abgeschnitten (3900)', h1.text <= h1.box, h1);
     await shot(p, 'platz-' + w);
+    await rundum(p, name, true);
   }
+  await p.evaluate(() => window.HKMem3D.select(null)); await until(async () => !(await st(p)).running, 8000);
+  await rundum(p, 'Ohne Auswahl');
+  await shot(p, 'platz-ohne-auswahl');
+  await p.click('#m3-lay [data-l=aehnlich]'); await until(async () => (await st(p)).layout === 'aehnlich', 3000); await sleep(500);
+  await until(async () => !(await st(p)).running, 12000);
+  await rundum(p, 'Nach Ähnlichkeit');
+  await shot(p, 'platz-aehnlich');
+  await p.click('#m3-lay [data-l=projekt]'); await leise(p); await sleep(500);
   // Kosten: beim Drehen mit offenem Detailfeld liest die Schleife keine Layout-Masse je Bild
   await p.evaluate(() => document.getElementById('m3-spin').click()); await sleep(2500);
   const mass = await p.evaluate(async () => {
@@ -133,6 +187,7 @@ async function platz(br) {
 
   const h = await session(br, E.SAGA_USER, E.SAGA_PASS, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await openRaum(h); await still(h);
+  await rundum(h, 'Handy');
   await shot(h, 'platz-handy');
   await leise(h); await sleep(300);
   await until(async () => !(await st(h)).running, 8000);
@@ -158,6 +213,7 @@ async function platz(br) {
   ok('Handy: alle Werkzeugknoepfe durch Wischen erreichbar (3900)', ht.n >= 7 && !ht.zu.length, ht);
   await h.evaluate(() => { document.getElementById('m3-tools').scrollLeft = 9999; }); await sleep(200);
   ok('Handy: Verlauf am Rand zeigt weitere Werkzeuge an, am Ende der Leiste nicht mehr (3900)', m0 !== 'none' && (await maske()) === 'none', [m0, await maske()]);
+  await rundum(h, 'Handy mit Auswahl', true);
   ok('Handy, wenig Platz: keine Seitenfehler', !h.errs.length, h.errs);
   await h.context().close();
 }

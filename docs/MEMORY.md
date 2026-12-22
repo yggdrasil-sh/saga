@@ -1228,6 +1228,8 @@ warm ~40 ms (aus dem Zwischenspeicher), Antwort ~190 KB vor gzip.
   nachgerechnet, danach sinken sie näher als vorher zurück. `prefers-reduced-motion`: kein Drehen, kein Aufsteigen, kein
   Atmen, statt Puls ein ruhiger Ring (~4 s) ohne Animationsschleife.
 - Die Zeichenschleife läuft nur, solange sich etwas bewegt (Drehen, Gleiten, Puls) und nie im verborgenen Tab.
+- Beschriftungen: nur ganz sichtbar und ohne Überdeckung, Vorrang gewählter Stern, Ich-Kern, Projekte bzw. Wolken, Ringe,
+  meistgenutzte Sterne. Maße der Namen und Bedienfelder werden nur bei Änderungen gelesen, nicht je Bild.
 - Platz: maßgeblich ist die Breite der Ansicht (`@container m3`), nicht des Fensters. Schmal (≤ 760 px, auch am Rechner mit
   Seitenleiste und Chat): Details als Blatt unten (höchstens 42 %, „Seite öffnen“ bleibt stehen), Werkzeuge brechen mit der
   Maus um und rollen am Touchgerät seitlich, Legende nur ohne offenes Blatt. Breiter beginnt das Detailfeld unter den Werkzeugen.

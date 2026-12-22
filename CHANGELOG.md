@@ -1368,6 +1368,10 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Gedächtnis als Raum: Beschriftungen vollständig und ohne Überlappung (3888, 3906).** Namen am Rand rücken ins Bild, statt
+  abgeschnitten zu werden, und liegen nicht mehr übereinander oder auf Kopf, Legende, Detailfeld und Suche; fehlt der Platz,
+  entfällt der weniger wichtige. Der gewählte Stern trägt jetzt immer zuerst seinen Namen – bisher fehlte er oft, und am
+  Auswahlring stand der eines Nachbarn.
 - **Gedächtnis als Raum: alles erreichbar, auch bei wenig Platz (3900).** Mit offener Seitenleiste und offenem Chat lag das
   Detailfeld über den Werkzeugen und der Legende, der Titel war abgeschnitten. Die Ansicht richtet sich jetzt nach ihrer
   eigenen Breite statt nach der des Fensters: Schmal erscheinen die Details als Blatt unten, und das Detailfeld beginnt immer
