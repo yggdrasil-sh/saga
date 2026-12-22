@@ -10,8 +10,9 @@ einer Zufallskennung je Anfrage:
 Die Kennung ist nicht vorhersagbar; der System-Prompt sagt, dass nur genau diese Markierungen zaehlen. Zusaetzlich wird
 jede Schreibweise des Markierungsworts im Inhalt entschaerft (neutral): auch mit Nullbreite-Zeichen, Vollbreite- oder
 Kleinform-Buchstaben (NFKC), anderen Binde-/Gedankenstrichen, weichem Trennstrich, Punkt/Doppelpunkt als Trenner und als
-Tag <saga-data (auch &lt;, \\u003c, %3c, aehnliche Klammern) - gesucht in einer gefalteten Kopie (NFKC + casefold je
-Zeichen) mit Rueckabbildung auf das Original. Vorher war der Marker fest und nur die genaue Schreibweise wurde entfernt
+Tag <saga-data (auch &lt;, \\u003c, %3c, aehnliche Klammern). Gesucht wird in EINER normalisierten Kopie (_skelett):
+Zeichenverweise (&#83; &lt;), %53 und \\u0053 gelesen, NFKC + casefold, Akzente und Unsichtbares weg, Doppelgaenger aus
+fremden Schriften und Kapitaelchen als ihr ASCII-Buchstabe (Bugs-DB 2532) - mit Rueckabbildung auf das Original. Vorher war der Marker fest und nur die genaue Schreibweise wurde entfernt
 (SAGA_DATA + U+200B + >>>, Vollbreite-S oder U+2011 kamen durch).
 
 Ausgabefilter (RT-03): no_links() entfernt Links, Bilder und HTML aus Text des Modells, der nach aussen geht (Chat-Antwort
@@ -20,6 +21,8 @@ dieselbe Pruefung fuer Aufrufer, die ablehnen (ai_plan); no_images() nur Bilder/
 Nachricht der Person enthalten. Nur Standardbibliothek; saga/mcp.py nutzt fold/neutral_tags von hier.
 Tests: tests/datenrahmen.py (jede Variante auf jedem KI-Weg).
 """
+import functools
+import html
 import os
 import re
 import secrets
@@ -28,15 +31,19 @@ import unicodedata
 # Unsichtbare/Steuer-Zeichen zwischen den Teilen (begrenzt: keine Rueckverfolgung ueber lange Leerraeume)
 GAP = r"[\s­᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]{0,16}"
 # Trenner zwischen "saga" und "data": Leerraum, Unterstrich, alle Striche, Punkt, Doppelpunkt, Unsichtbares
-_SEP = r"[\s\-_‐-―−﹣﹘⸺⸻­᠎​-‏⁠-⁤﻿.:·•]{0,8}"
+_TRENN = r"[\s\-_‐-―−﹣﹘⸺⸻­᠎​-‏⁠-⁤﻿.:·•]"
+_SEP = _TRENN + "{0,8}"
+# "saga data" am Stueck oder durchgehend gesperrt (S A G A D A T A - dann zwischen JEDEM Buchstaben ein Trenner,
+# sonst traefe "Sag a Data...")
+_NAME = ("(?:saga" + _SEP + "data|" + (_TRENN + "{1,3}").join("saga") + _SEP + (_TRENN + "{1,3}").join("data") + ")")
 _LT = (r"(?:<|〈|〈|⟨|‹|˂|ᐸ|❮|⧼|&lt;?|&#0{0,8}60;?|&#x0{0,8}3c;?|\\{1,8}u0{0,4}3c|"
        r"\\{1,8}x3c|%3c)")
 # Tag-Form (MCP-Rahmen): "<" + optional "/" + saga + Trenner + data
-TAG = re.compile(_LT + GAP + r"(?:[/⁄∕⧸\\]" + GAP + r")?saga" + _SEP + r"data")
+TAG = re.compile(_LT + GAP + r"(?:[/⁄∕⧸\\]" + GAP + r")?" + _NAME)
 # Markierungswort der KI-Wege: saga + Trenner + data als eigenes Wort (danach kein Buchstabe/keine Ziffer -
 # "Saga-Database" oder "Saga-Daten" bleiben), davor optional Klammern "<<<", danach optional Kennung und ">>>"
 _WORD = re.compile(r"(?:(?:<|〈|〈|⟨|‹|«|˂|❮|&lt;?)" + GAP + r"){0,6}"
-                   r"(?<![a-z0-9])saga" + _SEP + r"data(?![a-z0-9])"
+                   r"(?<![a-z0-9])" + _NAME + r"(?:(?=[0-9a-f]{12}(?![a-z0-9]))|(?![a-z0-9]))"
                    r"(?:" + GAP + r"[0-9a-f]{12}(?![a-z0-9]))?"
                    r"(?:" + GAP + r"(?:>|〉|〉|⟩|›|»|˃|❯|&gt;?)){0,6}")
 # Kennung vor dem Schlusswort ("3f9a... SAGA_DATA>>>") gehoert mit dazu
@@ -72,27 +79,101 @@ def fold(s):
     return "".join(out), idx
 
 
+# --- Die eine normalisierte Kopie mit Rueckabbildung ------------------------------------------------------------------
+_VERWEIS = r"&#[0-9]{1,7};?|&#[xX][0-9a-fA-F]{1,6};?|&[A-Za-z][A-Za-z0-9]{1,31};"
+_TOK_RAHMEN = re.compile(_VERWEIS + r"|%[0-9a-fA-F]{2}|\\{1,8}u[0-9a-fA-F]{4}")
+
+
+def _gelesen(t):
+    """Ein Zeichenverweis / %XX / \\uXXXX -> das gemeinte Zeichen (Unbekanntes bleibt, wie es ist)."""
+    if t[0] == "%":
+        return chr(int(t[1:], 16))
+    if t[0] == "\\":
+        return chr(int(t[-4:], 16))
+    return html.unescape(t)
+
+
+def _einheiten(s, tok):
+    """-> (Zeichen, Anfang, Ende im Original); tok: Schreibweisen, die als ein Zeichen gelesen werden."""
+    pos = 0
+    for m in tok.finditer(s) if tok else ():
+        d = _gelesen(m.group())
+        if d == m.group():
+            continue
+        for i in range(pos, m.start()):
+            yield s[i], i, i + 1
+        for c in d:
+            yield c, m.start(), m.end()
+        pos = m.end()
+    for i in range(pos, len(s)):
+        yield s[i], i, i + 1
+
+
+def _abbild(s, tok, form):
+    """-> (Kopie aus form(zeichen), [(anfang, ende) im Original] je Zeichen der Kopie)."""
+    out, idx = [], []
+    for ch, a, b in _einheiten(s, tok):
+        n = form(ch)
+        out.append(n)
+        idx.extend([(a, b)] * len(n))
+    return "".join(out), idx
+
+
+# Doppelgaenger der fuenf Buchstaben des Markers (Unicode-Konfusables, UTS 39: Kyrillisch, Griechisch, Cherokee, Lisu);
+# lateinische Abarten (Kapitaelchen, Haken, Striche) erkennt der Zeichenname. Die Menge ist durch das Wort begrenzt.
+_FREMD = {c: ziel for ziel, zeichen in (("s", "\u0455\u13da\ua4e2"), ("a", "\u0430\u03b1\u0251\u13aa\ua4ee"),
+                                        ("g", "\u050d\u13c0\ua4d6"), ("d", "\u0501\u13a0\ua4d3"),
+                                        ("t", "\u0442\u03c4\u13a2\ua4d4")) for c in zeichen}
+_LATEIN = re.compile(r"LATIN (?:(?:SMALL|CAPITAL) LETTER|LETTER SMALL CAPITAL)(?: SMALL CAPITAL| SCRIPT)? ([SAGDT])(?: WITH .*)?")
+
+
+def _aehnlich(c):
+    if c < "\x80":
+        return c
+    m = _LATEIN.fullmatch(unicodedata.name(c, ""))
+    return m.group(1).lower() if m else _FREMD.get(c, c)
+
+
+@functools.lru_cache(maxsize=4096)
+def _skelett_zeichen(ch):
+    return "".join(_aehnlich(c) for c in fold(ch)[0])
+
+
+def _skelett(s):
+    """-> (Vergleichsform fuer den Marker, Stellen im Original; None = gleiche Stellen)."""
+    if s.isascii() and not _TOK_RAHMEN.search(s):
+        return s.lower(), None
+    return _abbild(s, _TOK_RAHMEN, _skelett_zeichen)
+
+
+_TRENNLAUF = re.compile(_TRENN + "+")
+
+
+def _marker_moeglich(low):
+    return "sagadata" in _TRENNLAUF.sub("", low)
+
+
 def _spans(low, idx, rx):
     for m in rx.finditer(low):
         if idx is None:
             yield m.start(), m.end(), m
         else:
-            yield idx[m.start()], idx[m.end() - 1] + 1, m
+            yield idx[m.start()][0], idx[m.end() - 1][1], m
 
 
 def neutral_tags(s):
     """Jedes "<saga-data"/"</saga-data" (in jeder Schreibweise) -> "[saga-data"/"[/saga-data" (kein Tag mehr). Fuer MCP."""
     if not s:
         return s
-    low, idx = fold(s)
-    if "saga" not in low:
+    low, idx = _skelett(s)
+    if not _marker_moeglich(low):
         return s
     out, pos = [], 0
     for a, b, m in _spans(low, idx, TAG):
         if a < pos:
             continue
         out.append(s[pos:a])
-        out.append("[/saga-data" if re.search(r"[/⁄∕⧸\\]" + GAP + "saga", m.group(0)) else "[saga-data")
+        out.append("[/saga-data" if re.search(r"[/⁄∕⧸\\]" + GAP + "s", m.group(0)) else "[saga-data")
         pos = b
     out.append(s[pos:])
     return "".join(out)
@@ -104,8 +185,8 @@ def neutral(s, repl=MASK):
     s = str(s or "")
     if not s:
         return s
-    low, idx = fold(s)
-    if "saga" not in low:
+    low, idx = _skelett(s)
+    if not _marker_moeglich(low):
         return s
     hits = sorted([(a, b) for a, b, _m in _spans(low, idx, _WORD)] + [(a, b) for a, b, _m in _spans(low, idx, TAG)])
     out, pos = [], 0
