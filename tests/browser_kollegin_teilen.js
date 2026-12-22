@@ -126,7 +126,7 @@ async function swReady(p) {
         ['https://\uff1cimg\uff1e.example/', ''], ['https://a\uff05b.example/', ''], ['https://\ud83d\udc68\u200d\ud83d\udc69.example/', '']];
       const got = await p.evaluate((hv) => hv.map((x) => HKSaga.hostOf(x[0])), HV);
       const py = JSON.parse(rig('hosts', JSON.stringify(HV.map((x) => x[0]))));
-      const bad = HV.filter((x, i) => got[i] !== x[1] || ((x[1] || /[^\x00-\x7f]/.test(x[0])) && (py[i] || '') !== x[1]));
+      const bad = HV.filter((x, i) => got[i] !== x[1] || ((x[1] || /[^\x00-\x7f]|%/.test(x[0])) && (py[i] || '') !== x[1]));
       ok('Host-Anzeige wie der Server (ai_plan.share_host): www. nur vor einem weiteren Punkt, ohne Port/Zugang/Randpunkt', !bad.length, { bad, got, py }); }
 
     // --- Manifest -------------------------------------------------------------------------------------------------------
