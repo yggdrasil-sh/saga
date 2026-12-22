@@ -623,12 +623,13 @@ def _embed_http(texts, c, tmo):
     return (m / n).astype(np.float32)
 
 
-def embed_tolerant(texts, c=None, timeout=None):
+def embed_tolerant(texts, c=None, timeout=None, abgelehnt=None):
     """3954: wie embed(), aber ein einzelnes Stueck, das der Endpunkt ablehnt (HTTP 400/413/422), blockiert nicht den Stapel:
     der Stapel wird halbiert, ein einzelnes Stueck auf EMBED_KUERZ Zeichen gekuerzt, scheitert auch das -> None.
     -> (Liste: normierter Vektor oder None je Text, Anzahl gekuerzt). Netz-/Dienstfehler (unreachable, timeout, 5xx, 401 ...)
     gehen als EmbedError durch (nichts wird uebersprungen). Lehnt der Endpunkt jeden Text eines Stapels ab (>= 3), geht der
-    Fehler durch: dann liegt es am Endpunkt, nicht an den Stuecken."""
+    Fehler durch: dann liegt es am Endpunkt, nicht an den Stuecken. Bleibt ein kleinerer Stapel ganz ohne Vektor, steht
+    die Ablehnung in abgelehnt (3957)."""
     texts = list(texts)
     out = [None] * len(texts)
     kuerz = [0]
@@ -662,8 +663,11 @@ def embed_tolerant(texts, c=None, timeout=None):
             out[i] = v
 
     go(list(range(len(texts))))
-    if len(texts) >= 3 and all(v is None for v in out) and first[0] is not None:
-        raise first[0]
+    if all(v is None for v in out) and first[0] is not None:
+        if len(texts) >= 3:
+            raise first[0]
+        if abgelehnt is not None:
+            abgelehnt.append(first[0])
     return out, kuerz[0]
 
 
@@ -1031,15 +1035,15 @@ def sync(uid, ids=None, log=None, c_embed=None):
             dropped = len(gone)
     need = [r for r in live if have.get(r[0]) != (model, r[2])] if model else []
     done = failed = 0
-    got_ids = []
+    got_ids, abgelehnt = [], []
     if need:
         _running[uid] = time.time()
         try:
             for i in range(0, len(need), BATCH):
                 part = need[i:i + BATCH]
                 try:
-                    vecs, kz = embed_tolerant([r[1] for r in part], ec)      # 3954: ein abgelehntes Stueck blockiert nicht den Stapel
-                    _errors.pop(uid, None)
+                    # 3954: ein abgelehntes Stueck blockiert nicht den Stapel
+                    vecs, kz = embed_tolerant([r[1] for r in part], ec, abgelehnt=abgelehnt)
                 except EmbedError as ex:
                     _note_error(uid, ex)
                     failed += len(need) - i
@@ -1047,6 +1051,7 @@ def sync(uid, ids=None, log=None, c_embed=None):
                     break
                 gut = [(r, v) for r, v in zip(part, vecs) if v is not None]
                 if gut:
+                    _errors.pop(uid, None)          # 3957: erst ein gespeicherter Vektor loescht den gemeldeten Fehler
                     with _db() as c, c:
                         _upsert(c, uid, [(r[0], r[2], r[3]["abrufe"], r[3]["letzter_abruf"]) for r, _ in gut], model, np.asarray([v for _, v in gut]))
                 got_ids.extend(r[0] for r, _ in gut)
@@ -1056,6 +1061,9 @@ def sync(uid, ids=None, log=None, c_embed=None):
                 if (log is not None or len(need) > BATCH) and (done == len(need) or done % (BATCH * 10) == 0):
                     msg = f"gedaechtnis: Konto {_uh(uid)}: {done}/{len(need)} eingebettet"
                     log(msg) if log is not None else print(msg, flush=True)
+            else:
+                if abgelehnt and not got_ids:       # 3957: nichts eingebettet, alles abgelehnt -> sichtbar machen
+                    _note_error(uid, abgelehnt[0])
         finally:
             _running.pop(uid, None)
     if got_ids and b.get("shadow"):                 # 2603: neue/geaenderte Vektoren -> Verknuepfungen "aehnlich"

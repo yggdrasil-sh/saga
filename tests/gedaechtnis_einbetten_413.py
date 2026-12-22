@@ -1,4 +1,4 @@
-"""Einbetten bei abgelehnten Stuecken (3954), Frist bei troepfelndem Endpunkt (2586): Ollama antwortet 413, wenn ein Text nicht in EINEN Batch passt (num_batch).
+"""Einbetten bei abgelehnten Stuecken (3954), Frist bei troepfelndem Endpunkt (2586), kleiner Stapel (3957): Ollama antwortet 413, wenn ein Text nicht in EINEN Batch passt (num_batch).
 
 Prueft (alles synthetisch, Fake-Ollama tests/fakeai.py auf MEM_FAKE_PORT, Test-Konten hk-test-a/-b):
 - _embed_http (Ollama) schickt options num_ctx/num_batch 8192; der OpenAI-Weg bleibt ohne options.
@@ -328,11 +328,40 @@ def p_frist():
     ok("normaler Endpunkt danach unveraendert", True)
 
 
+def p_kleiner_stapel():
+    """3957: ein kleiner Stapel, der ganz abgelehnt wird, loescht keinen Fehler und meldet ihn."""
+    aufraeumen()
+    TA = apitok.Tok(10 ** 9 + 3957, A, "e3957", "sga_e3957", apitok.SCOPES, None, None)
+    auth.save_setting("ai_embed", cfg("fake-embed"))
+    memory.forget()
+    time.sleep(5.4)
+    props = [{"name": "Inhalt", "type": "text"}, {"name": "Art", "type": "select", "options": ["Erkenntnis"]},
+             {"name": "Wichtigkeit", "type": "number"}]
+    dbid = api_struct.database_create(TA, {"title": "Erinnerungen (Test 3957)", "properties": props})[1]["id"]
+    st, d = req("PUT", "/api/account/memory", {"db": dbid}, uid=A)
+    ok("Gedaechtnis gebunden", st == 200, (st, d))
+    rid = memory.remember(A, {"titel": "Eine Zeile", "inhalt": "Inhalt", "art": "Erkenntnis", "wichtigkeit": 5}, TA)[1]["id"]
+    time.sleep(6)                                    # Abgleich des Servers abwarten
+    pg("DELETE FROM mem_vec WHERE uid=?", (A,))
+    memory._errors.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = memory.sync(A, ids=[rid], c_embed=cfg("fake-embed-400"))
+    ok("1 Zeile, alles 400: status.error gesetzt", r["embedded"] == 0 and "400" in (memory.last_error(A) or ""), (r, memory.last_error(A)))
+    memory._note_error(A, memory.EmbedError("unreachable"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        memory.sync(A, ids=[rid], c_embed=cfg("fake-embed-400"))
+    ok("gemeldeter Fehler wird durch einen abgelehnten Lauf nicht geloescht", memory.last_error(A) is not None)
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = memory.sync(A, ids=[rid], c_embed=cfg("fake-embed"))
+    ok("erfolgreicher Lauf loescht den Fehler", r["embedded"] == 1 and memory.last_error(A) is None, (r, memory.last_error(A)))
+    pg("DELETE FROM note WHERE id=? OR parent_id=?", (dbid, dbid))
+
+
 def main():
     fk = subprocess.Popen([sys.executable, os.path.join(HERE, "fakeai.py"), str(FP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         time.sleep(1.0)
-        for p in (p_options, p_archiv, p_ausfall, p_memvec, p_frist):
+        for p in (p_options, p_archiv, p_ausfall, p_memvec, p_frist, p_kleiner_stapel):
             try:
                 p()
             except Exception as ex:  # noqa: BLE001
