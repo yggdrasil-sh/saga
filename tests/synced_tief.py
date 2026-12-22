@@ -237,20 +237,18 @@ def lesewege():
 
 
 def cleanup():
+    """Nur die in diesem Lauf angelegten Konten."""
     from saga.userdata import delete_user_data
-    with connect() as c:
-        us = [r[0] for r in c.execute("SELECT username FROM users WHERE username LIKE 'sv-%'").fetchall()]
-    for u in us:
+    for u in (A,):
         delete_user_data(u, drop_user=True)
-    with connect() as c, c:
-        c.execute("DELETE FROM note WHERE uid LIKE 'sv-%'")
-        c.execute("DELETE FROM synced_block WHERE owner LIKE 'sv-%'")
+        with connect() as c, c:
+            c.execute("DELETE FROM note WHERE uid=?", (u,))
+            c.execute("DELETE FROM synced_block WHERE owner=?", (u,))
 
 
 def main():
     from saga.i18n import set_lang
     set_lang("de")
-    cleanup()
     auth.create_user(A, "Tief-Pass-1234", "Tina Tief")
     time.sleep(5.6)
     try:
