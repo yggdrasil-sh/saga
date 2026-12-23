@@ -200,7 +200,8 @@ def nachbesserung():
              "https:boese", "//boese", "\\\\boese", "https:\\\\boese", "[x](https://boese.example/?u=", "http://nas",
              "<https://boese.example/?u= ")
     durch = [(k, v, z) for k, a in anfaenge.items() for v in fremd for z in zeichen
-             if F._anfang_passt("Klick " + v + z + a, a)]
+             if not (v[0] == "<" and z in "<>")               # beendet bzw. verwirft die <...>-Adresse selbst
+             and F._anfang_passt("Klick " + v + z + a, a)]
     durch += [(k, v, "") for v in ("evilö", "böse-ф", "x", "https:/", "https://", "http://") for k, a in anfaenge.items()
               if k in ("relativ", "ohne", "www") and (k == "relativ" or "//" not in v) and F._anfang_passt(v + a, a)
               and not (k == "relativ" and v == "x")]
