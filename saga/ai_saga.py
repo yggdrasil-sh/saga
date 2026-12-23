@@ -668,9 +668,9 @@ def _set_history(conn, uid, on):
         return
     conn.execute("DELETE FROM user_kv WHERE uid=? AND k='ai_history'", (uid,))
     conn.execute("DELETE FROM ai_history WHERE uid=?", (uid,))
-    _lock_thread(conn, uid)
-    conn.execute("DELETE FROM ai_turn WHERE uid=? AND created < ?", (uid, now - KEEP_OFF))
-    conn.execute("UPDATE ai_turn SET expires = created + ? WHERE uid=? AND expires IS NULL", (KEEP_OFF, uid))
+    if _lock_thread(conn, uid) is not None:           # ohne Zeile gibt es keine Zuege (und keine Sperre, die schuetzt)
+        conn.execute("DELETE FROM ai_turn WHERE uid=? AND created < ?", (uid, now - KEEP_OFF))
+        conn.execute("UPDATE ai_turn SET expires = created + ? WHERE uid=? AND expires IS NULL", (KEEP_OFF, uid))
 
 
 # --- Gespraech (ai_thread / ai_turn) ------------------------------------------------------------------------------
@@ -890,11 +890,14 @@ def cleanup(now=None):
     """Stuendlich (aus jobs.cleanup): abgelaufene Zuege, leere Gespraeche und Zeitpunkte aelter als 24 h weg -> Anzahl Zuege."""
     now = now if now is not None else time.time()
     with _db() as c, c:
-        c.execute("SELECT h.id FROM ai_thread h WHERE EXISTS (SELECT 1 FROM ai_turn t WHERE t.thread_id=h.id AND t.expires < ?) "
-                  "ORDER BY h.id FOR UPDATE OF h", (now,)).fetchall()
-        n = c.execute("DELETE FROM ai_turn WHERE expires IS NOT NULL AND expires < ?", (now,)).rowcount
-        c.execute("DELETE FROM ai_thread h WHERE h.updated < ? AND NOT EXISTS (SELECT 1 FROM ai_turn t WHERE t.thread_id=h.id)",
-                  (now - KEEP_OFF,))
+        # nur aus Gespraechen, die gerade niemand anfasst und die jetzt gesperrt sind; der Rest kommt beim naechsten Mal
+        ids = [r[0] for r in c.execute("SELECT h.id FROM ai_thread h WHERE h.updated < ? OR EXISTS (SELECT 1 FROM ai_turn t WHERE "
+                                       "t.thread_id=h.id AND t.expires < ?) FOR UPDATE OF h SKIP LOCKED", (now - KEEP_OFF, now)).fetchall()]
+        n = 0
+        for tid in ids:
+            n += c.execute("DELETE FROM ai_turn WHERE thread_id=? AND expires IS NOT NULL AND expires < ?", (tid, now)).rowcount
+            c.execute("DELETE FROM ai_thread h WHERE h.id=? AND h.updated < ? AND NOT EXISTS (SELECT 1 FROM ai_turn t WHERE "
+                      "t.thread_id=h.id)", (tid, now - KEEP_OFF))
         asks = c.execute("SELECT uid, v FROM user_kv WHERE k=?", (ASKS_KV,)).fetchall()
     for uid, v in asks:                                     # 4255: je Konto kurz sperren; ohne Rest geht der Eintrag weg
         if _asks(v, now) == _j(v):
@@ -998,10 +1001,12 @@ def delete_all(uid):
     Kontingent: ai_usage 7, ai_units 90 Tage; nur Zeitpunkte, fuer die Grenzen je 24 h: ai_asks, 4255). Gesendete
     Nachrichten bleiben bei den Empfaengern."""
     with _db() as c, c:
-        _lock_thread(c, uid)
+        tid = _lock_thread(c, uid)                    # ohne Zeile: nichts zu loeschen, eine neue Frage bleibt ganz
         nj = c.execute("DELETE FROM job WHERE uid=?", (uid,)).rowcount
-        nt = c.execute("DELETE FROM ai_turn WHERE uid=?", (uid,)).rowcount
-        c.execute("DELETE FROM ai_thread WHERE uid=?", (uid,))
+        nt = 0
+        if tid is not None:
+            nt = c.execute("DELETE FROM ai_turn WHERE thread_id=?", (tid,)).rowcount
+            c.execute("DELETE FROM ai_thread WHERE id=?", (tid,))
         nh = c.execute("DELETE FROM ai_history WHERE uid=?", (uid,)).rowcount
     return {"jobs": nj, "turns": nt, "history": nh}
 
@@ -1131,8 +1136,8 @@ async def api_thread_clear(request: Request):
 
     def run():
         with _db() as c, c:
-            _lock_thread(c, uid)
-            n = c.execute("DELETE FROM ai_turn WHERE uid=?", (uid,)).rowcount
+            tid = _lock_thread(c, uid)
+            n = 0 if tid is None else c.execute("DELETE FROM ai_turn WHERE thread_id=?", (tid,)).rowcount
         return JSONResponse({"deleted": n})
     return await asyncio.to_thread(run)
 
