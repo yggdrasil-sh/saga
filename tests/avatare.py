@@ -651,8 +651,8 @@ def federation():
     signiert abgeholt, neu kodiert, zwischengespeichert; Abruf hier nur angemeldet; beim Trennen weg."""
     import foederation as F
     from saga import fedsig
-    F.I["a"].update(db="saga_ava", state="/tmp/avtest-a")
-    F.I["b"].update(db="saga_avb", state="/tmp/avtest-b")
+    F.I["a"].update(db="saga_ava" + F.SLOT, state="/tmp/avtest-a" + F.SLOT)
+    F.I["b"].update(db="saga_avb" + F.SLOT, state="/tmp/avtest-b" + F.SLOT)
     HA, HB = F.I["a"]["host"], F.I["b"]["host"]
     try:
         for k in F.I:

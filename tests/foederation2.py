@@ -27,8 +27,8 @@ B_APP = os.environ.get("FED_B_APP") or APP
 COMPAT = B_APP != APP
 SFX = os.environ.get("FED_DB_SUFFIX", "")
 MEDIA_A = os.environ.get("FED_A_MEDIA", "")
-T.I["a"].update(port=8195, admin=8194, db="saga_f2a" + SFX, url="http://127.0.0.1:8195", host="127.0.0.1:8195", state="/tmp/fed2test-a" + SFX, allow="localhost:8197")
-T.I["b"].update(port=8197, admin=8196, db="saga_f2b" + SFX, url="http://localhost:8197", host="localhost:8197", state="/tmp/fed2test-b" + SFX, allow="127.0.0.1:8195")
+T.I["a"].update(port=8195, admin=8194, db="saga_f2a" + SFX + T.SLOT, url="http://127.0.0.1:8195", host="127.0.0.1:8195", state="/tmp/fed2test-a" + SFX + T.SLOT, allow="localhost:8197")
+T.I["b"].update(port=8197, admin=8196, db="saga_f2b" + SFX + T.SLOT, url="http://localhost:8197", host="localhost:8197", state="/tmp/fed2test-b" + SFX + T.SLOT, allow="127.0.0.1:8195")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 ok, hreq, api, sql, wait, jd = T.ok, T.hreq, T.api, None, T.wait, T.jd
 _env0 = T.env_of

@@ -31,10 +31,10 @@ import foederation_gruppen as FG  # noqa: E402  (connect, sys_lines)
 import chatlib as C  # noqa: E402
 from saga import fedsig  # noqa: E402
 
-T.I["a"].update(port=8595, admin=8594, db="saga_fba", url="http://127.0.0.1:8595", host="127.0.0.1:8595", state="/tmp/fedboese-a",
+T.I["a"].update(port=8595, admin=8594, db="saga_fba" + T.SLOT, url="http://127.0.0.1:8595", host="127.0.0.1:8595", state="/tmp/fedboese-a" + T.SLOT,
                 allow="localhost:8597, localhost:8599")
-T.I["b"].update(port=8597, admin=8596, db="saga_fbb", url="http://localhost:8597", host="localhost:8597", state="/tmp/fedboese-b", allow="127.0.0.1:8595")
-T.I["c"] = dict(T.I["b"], port=8599, admin=8598, db="saga_fbc", url="http://localhost:8599", host="localhost:8599", state="/tmp/fedboese-c",
+T.I["b"].update(port=8597, admin=8596, db="saga_fbb" + T.SLOT, url="http://localhost:8597", host="localhost:8597", state="/tmp/fedboese-b" + T.SLOT, allow="127.0.0.1:8595")
+T.I["c"] = dict(T.I["b"], port=8599, admin=8598, db="saga_fbc" + T.SLOT, url="http://localhost:8599", host="localhost:8599", state="/tmp/fedboese-c" + T.SLOT,
                 allow="127.0.0.1:8595", secret=secrets.token_hex(32))
 HA, HB, HC = T.I["a"]["host"], T.I["b"]["host"], T.I["c"]["host"]
 ok, hreq, wait, jd, sql = T.ok, T.hreq, T.wait, T.jd, T.sql

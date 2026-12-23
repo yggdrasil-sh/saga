@@ -20,9 +20,9 @@ import foederation2 as F2  # noqa: E402
 
 pa_, aa_, pb_, ab_ = (int(x) for x in os.environ.get("FEDTEIL_PORTS", "8395,8394,8397,8396").split(","))
 st_, db_ = os.environ.get("FEDTEIL_STATE", "/tmp/fedteil"), os.environ.get("FEDTEIL_DB", "saga_ft")
-T.I["a"].update(port=pa_, admin=aa_, db=db_ + "a", url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state=st_ + "-a",
+T.I["a"].update(port=pa_, admin=aa_, db=db_ + "a" + T.SLOT, url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state=st_ + "-a" + T.SLOT,
                 allow=f"localhost:{pb_}")
-T.I["b"].update(port=pb_, admin=ab_, db=db_ + "b", url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state=st_ + "-b",
+T.I["b"].update(port=pb_, admin=ab_, db=db_ + "b" + T.SLOT, url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state=st_ + "-b" + T.SLOT,
                 allow=f"127.0.0.1:{pa_}")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 ok, hreq, wait, jd, sql, api = T.ok, T.hreq, T.wait, T.jd, T.sql, T.api

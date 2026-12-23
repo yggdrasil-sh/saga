@@ -20,11 +20,15 @@ from saga import fedsig  # noqa: E402  (nur Signatur-Hilfen, ohne Saga-Konfigura
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 ADMIN_PW = "Fed-Admin-Pass-1234"
+# Testslot (umgebung.sh setzt DBN=saga_umg_<slot>): Postgres und /tmp teilen sich alle Slots. Datenbanken und Ordner der
+# Verbund-Reihen bekommen ihn als Anhang, sonst loescht eine Reihe der anderen die Datenbank weg (DROP ... WITH (FORCE)).
+# Ohne Testumgebung bleiben die Namen wie bisher. Jede Reihe, die I aendert, haengt SLOT an db und state.
+SLOT = "_" + os.environ["DBN"].removeprefix("saga_") if os.environ.get("DBN") else ""
 I = {
-    "a": {"port": 8095, "admin": 8094, "db": "saga_feda", "url": "http://127.0.0.1:8095", "host": "127.0.0.1:8095", "secret": secrets.token_hex(32),
-          "state": "/tmp/fedtest-a", "allow": "localhost:8097"},
-    "b": {"port": 8097, "admin": 8096, "db": "saga_fedb", "url": "http://localhost:8097", "host": "localhost:8097", "secret": secrets.token_hex(32),
-          "state": "/tmp/fedtest-b", "allow": "127.0.0.1:8095"},
+    "a": {"port": 8095, "admin": 8094, "db": "saga_feda" + SLOT, "url": "http://127.0.0.1:8095", "host": "127.0.0.1:8095", "secret": secrets.token_hex(32),
+          "state": "/tmp/fedtest-a" + SLOT, "allow": "localhost:8097"},
+    "b": {"port": 8097, "admin": 8096, "db": "saga_fedb" + SLOT, "url": "http://localhost:8097", "host": "localhost:8097", "secret": secrets.token_hex(32),
+          "state": "/tmp/fedtest-b" + SLOT, "allow": "127.0.0.1:8095"},
 }
 res = []
 procs = {}

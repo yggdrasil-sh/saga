@@ -21,9 +21,9 @@ import foederation as T  # noqa: E402
 import foederation2 as F2  # noqa: E402
 
 pa_, aa_, pb_, ab_, wx_ = (int(x) for x in os.environ.get("FEDWG2_PORTS", "8260,8261,8262,8263,8264").split(","))
-T.I["a"].update(port=pa_, admin=aa_, db="saga_fwg2a", url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state="/tmp/fedwg2-a",
+T.I["a"].update(port=pa_, admin=aa_, db="saga_fwg2a" + T.SLOT, url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state="/tmp/fedwg2-a" + T.SLOT,
                 allow=f"localhost:{pb_}, 127.0.0.1:{wx_}")
-T.I["b"].update(port=pb_, admin=ab_, db="saga_fwg2b", url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state="/tmp/fedwg2-b",
+T.I["b"].update(port=pb_, admin=ab_, db="saga_fwg2b" + T.SLOT, url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state="/tmp/fedwg2-b" + T.SLOT,
                 allow=f"127.0.0.1:{pa_}")
 api, sql = T.api, T.sql
 TODAY = date.today()

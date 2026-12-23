@@ -25,8 +25,8 @@ import chatlib as C  # noqa: E402
 from saga import fedsig  # noqa: E402
 
 B23 = os.environ.get("FED_B_23") == "1"
-T.I["a"].update(port=8395, admin=8394, db="saga_fva", url="http://127.0.0.1:8395", host="127.0.0.1:8395", state="/tmp/fedvid-a", allow="localhost:8397")
-T.I["b"].update(port=8397, admin=8396, db="saga_fvb", url="http://localhost:8397", host="localhost:8397", state="/tmp/fedvid-b", allow="127.0.0.1:8395")
+T.I["a"].update(port=8395, admin=8394, db="saga_fva" + T.SLOT, url="http://127.0.0.1:8395", host="127.0.0.1:8395", state="/tmp/fedvid-a" + T.SLOT, allow="localhost:8397")
+T.I["b"].update(port=8397, admin=8396, db="saga_fvb" + T.SLOT, url="http://localhost:8397", host="localhost:8397", state="/tmp/fedvid-b" + T.SLOT, allow="127.0.0.1:8395")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 ok, hreq, wait, jd, sql = T.ok, T.hreq, T.wait, T.jd, T.sql
 api, raw, User = FC.api, FC.raw, FC.User
@@ -41,7 +41,7 @@ def media_bin():
     if b:
         return b
     if shutil.which("go"):
-        out = "/tmp/fedvid-saga-media"
+        out = "/tmp/fedvid-saga-media" + T.SLOT
         r = subprocess.run(["go", "build", "-o", out, "."], cwd=os.path.join(T.APP, "media"), capture_output=True, text=True,
                            env=dict(os.environ, CGO_ENABLED="0"))
         if r.returncode == 0:

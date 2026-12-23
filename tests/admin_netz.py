@@ -45,8 +45,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat 
 from cryptography.x509.oid import NameOID  # noqa: E402
 from itsdangerous import TimestampSigner  # noqa: E402
 
-T.I["a"].update(port=8395, admin=8394, db="saga_netza", url="http://127.0.0.1:8395", host="127.0.0.1:8395", state="/tmp/netz-a", allow="localhost:8397")
-T.I["b"].update(port=8397, admin=8396, db="saga_netzb", url="http://localhost:8397", host="localhost:8397", state="/tmp/netz-b", allow="127.0.0.1:8395")
+T.I["a"].update(port=8395, admin=8394, db="saga_netza" + T.SLOT, url="http://127.0.0.1:8395", host="127.0.0.1:8395", state="/tmp/netz-a" + T.SLOT, allow="localhost:8397")
+T.I["b"].update(port=8397, admin=8396, db="saga_netzb" + T.SLOT, url="http://localhost:8397", host="localhost:8397", state="/tmp/netz-b" + T.SLOT, allow="127.0.0.1:8395")
 ok, wait, api, sql, hreq, jd = T.ok, T.wait, T.api, T.sql, T.hreq, T.jd
 APP = T.APP
 sys.path.insert(0, APP)

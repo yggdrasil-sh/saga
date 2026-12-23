@@ -28,10 +28,10 @@ import chatlib as C  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import horn_e2e_vectors as HV  # noqa: E402  (fkey pruefen)
 
-T.I["a"].update(port=8595, admin=8594, db="saga_fra", url="http://127.0.0.1:8595", host="127.0.0.1:8595", state="/tmp/fedraum-a",
+T.I["a"].update(port=8595, admin=8594, db="saga_fra" + T.SLOT, url="http://127.0.0.1:8595", host="127.0.0.1:8595", state="/tmp/fedraum-a" + T.SLOT,
                 allow="localhost:8597, localhost:8599")
-T.I["b"].update(port=8597, admin=8596, db="saga_frb", url="http://localhost:8597", host="localhost:8597", state="/tmp/fedraum-b", allow="127.0.0.1:8595")
-T.I["c"] = dict(T.I["b"], port=8599, admin=8598, db="saga_frc", url="http://localhost:8599", host="localhost:8599", state="/tmp/fedraum-c",
+T.I["b"].update(port=8597, admin=8596, db="saga_frb" + T.SLOT, url="http://localhost:8597", host="localhost:8597", state="/tmp/fedraum-b" + T.SLOT, allow="127.0.0.1:8595")
+T.I["c"] = dict(T.I["b"], port=8599, admin=8598, db="saga_frc" + T.SLOT, url="http://localhost:8599", host="localhost:8599", state="/tmp/fedraum-c" + T.SLOT,
                 allow="127.0.0.1:8595", secret=T.I["b"]["secret"][::-1])
 HA, HB, HC = T.I["a"]["host"], T.I["b"]["host"], T.I["c"]["host"]
 ok, hreq, wait, jd, sql = T.ok, T.hreq, T.wait, T.jd, T.sql

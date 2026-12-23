@@ -26,9 +26,9 @@ import foederation_horn as FH  # noqa: E402  (Instanzen, Verbinden, Einstellunge
 import chatlib as C  # noqa: E402
 
 T, F2 = FH.T, FH.F2
-T.I["a"].update(port=8795, admin=8794, db="saga_fhua", url="http://127.0.0.1:8795", host="127.0.0.1:8795", state="/tmp/fedhornueb-a",
+T.I["a"].update(port=8795, admin=8794, db="saga_fhua" + T.SLOT, url="http://127.0.0.1:8795", host="127.0.0.1:8795", state="/tmp/fedhornueb-a" + T.SLOT,
                 allow="localhost:8797")
-T.I["b"].update(port=8797, admin=8796, db="saga_fhub", url="http://localhost:8797", host="localhost:8797", state="/tmp/fedhornueb-b",
+T.I["b"].update(port=8797, admin=8796, db="saga_fhub" + T.SLOT, url="http://localhost:8797", host="localhost:8797", state="/tmp/fedhornueb-b" + T.SLOT,
                 allow="127.0.0.1:8795")
 ok, wait, sql = T.ok, T.wait, T.sql
 api, User = FH.api, FH.User

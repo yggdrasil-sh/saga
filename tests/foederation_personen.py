@@ -24,9 +24,9 @@ import foederation2 as F2  # noqa: E402
 
 pa_, aa_, pb_, ab_ = (int(x) for x in os.environ.get("FEDP_PORTS", "8250,8251,8252,8253").split(","))
 st_ = os.environ.get("FEDP_STATE", "/tmp/fedp")
-T.I["a"].update(port=pa_, admin=aa_, db="saga_fppa", url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state=st_ + "-a",
+T.I["a"].update(port=pa_, admin=aa_, db="saga_fppa" + T.SLOT, url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state=st_ + "-a" + T.SLOT,
                 allow=f"localhost:{pb_}")
-T.I["b"].update(port=pb_, admin=ab_, db="saga_fppb", url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state=st_ + "-b",
+T.I["b"].update(port=pb_, admin=ab_, db="saga_fppb" + T.SLOT, url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state=st_ + "-b" + T.SLOT,
                 allow=f"127.0.0.1:{pa_}")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 api, sql = T.api, T.sql

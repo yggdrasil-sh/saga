@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foederation as T  # noqa: E402
 import foederation2 as F2  # noqa: E402
 
-T.I["a"].update(port=8395, admin=8394, db="saga_fta", url="http://127.0.0.1:8395", host="127.0.0.1:8395", state="/tmp/fedhandle-a", allow="localhost:8397")
-T.I["b"].update(port=8397, admin=8396, db="saga_ftb", url="http://localhost:8397", host="localhost:8397", state="/tmp/fedhandle-b", allow="127.0.0.1:8395")
+T.I["a"].update(port=8395, admin=8394, db="saga_fta" + T.SLOT, url="http://127.0.0.1:8395", host="127.0.0.1:8395", state="/tmp/fedhandle-a" + T.SLOT, allow="localhost:8397")
+T.I["b"].update(port=8397, admin=8396, db="saga_ftb" + T.SLOT, url="http://localhost:8397", host="localhost:8397", state="/tmp/fedhandle-b" + T.SLOT, allow="127.0.0.1:8395")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 ok, wait, api = T.ok, T.wait, T.api
 

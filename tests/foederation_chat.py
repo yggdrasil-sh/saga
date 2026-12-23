@@ -19,8 +19,8 @@ import chatlib as C  # noqa: E402
 from saga import fedsig  # noqa: E402
 
 # FED_A_MEDIA / FED_DB_SUFFIX wie tests/foederation2.py (A hinter saga-media: Chat-Luecke ref&after durch dessen Weiterleitung)
-T.I["a"].update(port=8295, admin=8294, db="saga_fca" + F2.SFX, url="http://127.0.0.1:8295", host="127.0.0.1:8295", state="/tmp/fedchat-a" + F2.SFX, allow="localhost:8297")
-T.I["b"].update(port=8297, admin=8296, db="saga_fcb" + F2.SFX, url="http://localhost:8297", host="localhost:8297", state="/tmp/fedchat-b" + F2.SFX, allow="127.0.0.1:8295")
+T.I["a"].update(port=8295, admin=8294, db="saga_fca" + F2.SFX + T.SLOT, url="http://127.0.0.1:8295", host="127.0.0.1:8295", state="/tmp/fedchat-a" + F2.SFX + T.SLOT, allow="localhost:8297")
+T.I["b"].update(port=8297, admin=8296, db="saga_fcb" + F2.SFX + T.SLOT, url="http://localhost:8297", host="localhost:8297", state="/tmp/fedchat-b" + F2.SFX + T.SLOT, allow="127.0.0.1:8295")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 ok, hreq, wait, jd, sql, py = T.ok, T.hreq, T.wait, T.jd, T.sql, T.py
 # FED_B_23=1 (mit FED_B_APP = Saga 2.3): B kann Chats/Anrufe (calls2), kennt aber saga-call v3 auf dem Server nicht ->

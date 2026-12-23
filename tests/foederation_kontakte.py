@@ -17,11 +17,11 @@ import foederation_chat as FC  # noqa: E402  (App-Client User)
 
 PB, SX = int(os.environ.get("FK_PORT_BASE", "8620")), os.environ.get("FK_SUFFIX", "")
 PA, PB_, PC = PB + 1, PB + 3, PB + 5
-T.I["a"].update(port=PA, admin=PB, db="saga_fka" + SX, url=f"http://127.0.0.1:{PA}", host=f"127.0.0.1:{PA}", state="/tmp/fedkon-a" + SX,
+T.I["a"].update(port=PA, admin=PB, db="saga_fka" + SX + T.SLOT, url=f"http://127.0.0.1:{PA}", host=f"127.0.0.1:{PA}", state="/tmp/fedkon-a" + SX + T.SLOT,
                 allow=f"localhost:{PB_}, localhost:{PC}")
-T.I["b"].update(port=PB_, admin=PB + 2, db="saga_fkb" + SX, url=f"http://localhost:{PB_}", host=f"localhost:{PB_}", state="/tmp/fedkon-b" + SX,
+T.I["b"].update(port=PB_, admin=PB + 2, db="saga_fkb" + SX + T.SLOT, url=f"http://localhost:{PB_}", host=f"localhost:{PB_}", state="/tmp/fedkon-b" + SX + T.SLOT,
                 allow=f"127.0.0.1:{PA}")
-T.I["c"] = dict(T.I["b"], port=PC, admin=PB + 4, db="saga_fkc" + SX, url=f"http://localhost:{PC}", host=f"localhost:{PC}", state="/tmp/fedkon-c" + SX,
+T.I["c"] = dict(T.I["b"], port=PC, admin=PB + 4, db="saga_fkc" + SX + T.SLOT, url=f"http://localhost:{PC}", host=f"localhost:{PC}", state="/tmp/fedkon-c" + SX + T.SLOT,
                 allow=f"127.0.0.1:{PA}", secret=T.I["b"]["secret"][::-1])
 HA, HB, HC = T.I["a"]["host"], T.I["b"]["host"], T.I["c"]["host"]
 wait, sql = T.wait, T.sql

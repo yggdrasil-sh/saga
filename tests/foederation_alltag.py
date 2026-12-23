@@ -14,10 +14,10 @@ import foederation as T  # noqa: E402
 import foederation2 as F2  # noqa: E402
 import foederation_chat as FC  # noqa: E402  (App-Client User)
 
-T.I["a"].update(port=8641, admin=8640, db="saga_fala", url="http://127.0.0.1:8641", host="127.0.0.1:8641", state="/tmp/fedall-a",
+T.I["a"].update(port=8641, admin=8640, db="saga_fala" + T.SLOT, url="http://127.0.0.1:8641", host="127.0.0.1:8641", state="/tmp/fedall-a" + T.SLOT,
                 allow="localhost:8643, localhost:8645")
-T.I["b"].update(port=8643, admin=8642, db="saga_falb", url="http://localhost:8643", host="localhost:8643", state="/tmp/fedall-b", allow="127.0.0.1:8641")
-T.I["c"] = dict(T.I["b"], port=8645, admin=8644, db="saga_falc", url="http://localhost:8645", host="localhost:8645", state="/tmp/fedall-c",
+T.I["b"].update(port=8643, admin=8642, db="saga_falb" + T.SLOT, url="http://localhost:8643", host="localhost:8643", state="/tmp/fedall-b" + T.SLOT, allow="127.0.0.1:8641")
+T.I["c"] = dict(T.I["b"], port=8645, admin=8644, db="saga_falc" + T.SLOT, url="http://localhost:8645", host="localhost:8645", state="/tmp/fedall-c" + T.SLOT,
                 allow="127.0.0.1:8641", secret=T.I["b"]["secret"][::-1])
 HA, HB, HC = T.I["a"]["host"], T.I["b"]["host"], T.I["c"]["host"]
 wait, sql = T.wait, T.sql

@@ -29,9 +29,9 @@ APP = T.APP
 sys.path.insert(0, APP)
 from version import VERSION  # noqa: E402
 
-T.I["a"].update(port=8695, admin=8694, db="saga_fha", url="http://127.0.0.1:8695", host="127.0.0.1:8695", state="/tmp/fedhorn-a",
+T.I["a"].update(port=8695, admin=8694, db="saga_fha" + T.SLOT, url="http://127.0.0.1:8695", host="127.0.0.1:8695", state="/tmp/fedhorn-a" + T.SLOT,
                 allow="localhost:8697")
-T.I["b"].update(port=8697, admin=8696, db="saga_fhb", url="http://localhost:8697", host="localhost:8697", state="/tmp/fedhorn-b",
+T.I["b"].update(port=8697, admin=8696, db="saga_fhb" + T.SLOT, url="http://localhost:8697", host="localhost:8697", state="/tmp/fedhorn-b" + T.SLOT,
                 allow="127.0.0.1:8695, 127.0.0.1:8481")   # 8481: Knoten von A (Kaskade - interne Adresse nur mit Freigabe)
 ok, hreq, wait, jd, sql = T.ok, T.hreq, T.wait, T.jd, T.sql
 api, User = FC.api, FC.User

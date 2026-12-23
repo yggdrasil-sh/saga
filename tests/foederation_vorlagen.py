@@ -19,9 +19,9 @@ import foederation as T  # noqa: E402
 import foederation2 as F2  # noqa: E402
 
 pa_, aa_, pb_, ab_ = (int(x) for x in os.environ.get("FEDBTN_PORTS", "8490,8491,8492,8493").split(","))
-T.I["a"].update(port=pa_, admin=aa_, db="saga_fvta", url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state="/tmp/fedvorl-a",
+T.I["a"].update(port=pa_, admin=aa_, db="saga_fvta" + T.SLOT, url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state="/tmp/fedvorl-a" + T.SLOT,
                 allow=f"localhost:{pb_}")
-T.I["b"].update(port=pb_, admin=ab_, db="saga_fvtb", url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state="/tmp/fedvorl-b",
+T.I["b"].update(port=pb_, admin=ab_, db="saga_fvtb" + T.SLOT, url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state="/tmp/fedvorl-b" + T.SLOT,
                 allow=f"127.0.0.1:{pa_}")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 ok, api, sql = T.ok, T.api, T.sql

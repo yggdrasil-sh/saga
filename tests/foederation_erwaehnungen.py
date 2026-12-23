@@ -22,9 +22,9 @@ import foederation2 as F2  # noqa: E402
 
 pa_, aa_, pb_, ab_ = (int(x) for x in os.environ.get("FEDM_PORTS", "8350,8351,8352,8353").split(","))
 st_ = os.environ.get("FEDM_STATE", "/tmp/fedm")
-T.I["a"].update(port=pa_, admin=aa_, db="saga_fmea", url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state=st_ + "-a",
+T.I["a"].update(port=pa_, admin=aa_, db="saga_fmea" + T.SLOT, url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state=st_ + "-a" + T.SLOT,
                 allow=f"localhost:{pb_}")
-T.I["b"].update(port=pb_, admin=ab_, db="saga_fmeb", url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state=st_ + "-b",
+T.I["b"].update(port=pb_, admin=ab_, db="saga_fmeb" + T.SLOT, url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state=st_ + "-b" + T.SLOT,
                 allow=f"127.0.0.1:{pa_}")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 api, sql = T.api, T.sql

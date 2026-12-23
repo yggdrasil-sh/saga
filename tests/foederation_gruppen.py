@@ -24,10 +24,10 @@ import foederation2 as F2  # noqa: E402
 import foederation_chat as FC  # noqa: E402  (App-Client User)
 import chatlib as C  # noqa: E402
 
-T.I["a"].update(port=8495, admin=8494, db="saga_fga", url="http://127.0.0.1:8495", host="127.0.0.1:8495", state="/tmp/fedgrp-a",
+T.I["a"].update(port=8495, admin=8494, db="saga_fga" + T.SLOT, url="http://127.0.0.1:8495", host="127.0.0.1:8495", state="/tmp/fedgrp-a" + T.SLOT,
                 allow="localhost:8497, localhost:8499")
-T.I["b"].update(port=8497, admin=8496, db="saga_fgb", url="http://localhost:8497", host="localhost:8497", state="/tmp/fedgrp-b", allow="127.0.0.1:8495")
-T.I["c"] = dict(T.I["b"], port=8499, admin=8498, db="saga_fgc", url="http://localhost:8499", host="localhost:8499", state="/tmp/fedgrp-c",
+T.I["b"].update(port=8497, admin=8496, db="saga_fgb" + T.SLOT, url="http://localhost:8497", host="localhost:8497", state="/tmp/fedgrp-b" + T.SLOT, allow="127.0.0.1:8495")
+T.I["c"] = dict(T.I["b"], port=8499, admin=8498, db="saga_fgc" + T.SLOT, url="http://localhost:8499", host="localhost:8499", state="/tmp/fedgrp-c" + T.SLOT,
                 allow="127.0.0.1:8495", secret=T.I["b"]["secret"][::-1])
 HA, HB, HC = T.I["a"]["host"], T.I["b"]["host"], T.I["c"]["host"]
 ok, hreq, wait, jd, sql = T.ok, T.hreq, T.wait, T.jd, T.sql

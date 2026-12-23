@@ -25,11 +25,11 @@ import chatlib as C  # noqa: E402
 P0 = int(os.environ.get("ANRUF_ADD_FED_PORT", "8743"))
 ST = os.path.join(os.environ.get("STATE_DIR") or tempfile.gettempdir(), "fed-add")   # je Umgebung (Pruefer pruef-add F5)
 DBP = os.environ.get("ANRUF_ADD_FED_DB") or "saga_fadd"
-T.I["a"].update(port=P0, admin=P0 + 1, db=DBP + "_a", url=f"http://127.0.0.1:{P0}", host=f"127.0.0.1:{P0}", state=ST + "-a",
+T.I["a"].update(port=P0, admin=P0 + 1, db=DBP + "_a" + T.SLOT, url=f"http://127.0.0.1:{P0}", host=f"127.0.0.1:{P0}", state=ST + "-a",
                 allow=f"localhost:{P0 + 2}, localhost:{P0 + 4}")
-T.I["b"].update(port=P0 + 2, admin=P0 + 3, db=DBP + "_b", url=f"http://localhost:{P0 + 2}", host=f"localhost:{P0 + 2}",
+T.I["b"].update(port=P0 + 2, admin=P0 + 3, db=DBP + "_b" + T.SLOT, url=f"http://localhost:{P0 + 2}", host=f"localhost:{P0 + 2}",
                 state=ST + "-b", allow=f"127.0.0.1:{P0}")
-T.I["c"] = dict(T.I["b"], port=P0 + 4, admin=P0 + 5, db=DBP + "_c", url=f"http://localhost:{P0 + 4}", host=f"localhost:{P0 + 4}",
+T.I["c"] = dict(T.I["b"], port=P0 + 4, admin=P0 + 5, db=DBP + "_c" + T.SLOT, url=f"http://localhost:{P0 + 4}", host=f"localhost:{P0 + 4}",
                 state=ST + "-c", allow=f"127.0.0.1:{P0}", secret=T.I["b"]["secret"][::-1])
 HA, HB, HC = T.I["a"]["host"], T.I["b"]["host"], T.I["c"]["host"]
 ok, wait, sql = T.ok, T.wait, T.sql

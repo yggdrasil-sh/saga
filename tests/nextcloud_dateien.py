@@ -491,9 +491,9 @@ def part_unit():
 def part_fed():
     import foederation as T
     import foederation2 as F2
-    T.I["a"].update(port=8495, admin=8494, db="saga_nca", url="http://127.0.0.1:8495", host="127.0.0.1:8495", state=os.path.join(STATE, "ncfed-a"),
+    T.I["a"].update(port=8495, admin=8494, db="saga_nca" + T.SLOT, url="http://127.0.0.1:8495", host="127.0.0.1:8495", state=os.path.join(STATE, "ncfed-a"),
                     allow="localhost:8497")
-    T.I["b"].update(port=8497, admin=8496, db="saga_ncb", url="http://localhost:8497", host="localhost:8497", state=os.path.join(STATE, "ncfed-b"),
+    T.I["b"].update(port=8497, admin=8496, db="saga_ncb" + T.SLOT, url="http://localhost:8497", host="localhost:8497", state=os.path.join(STATE, "ncfed-b"),
                     allow="127.0.0.1:8495")
     T.res = res
     T.ok = ok

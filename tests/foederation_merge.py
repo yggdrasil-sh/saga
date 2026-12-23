@@ -18,9 +18,9 @@ import foederation2 as F2  # noqa: E402
 from foederation_teilen import Stream  # noqa: E402
 
 pa_, aa_, pb_, ab_ = (int(x) for x in os.environ.get("FEDMERGE_PORTS", "8370,8371,8372,8373").split(","))
-T.I["a"].update(port=pa_, admin=aa_, db="saga_fmga", url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state="/tmp/fedmerge-a",
+T.I["a"].update(port=pa_, admin=aa_, db="saga_fmga" + T.SLOT, url=f"http://127.0.0.1:{pa_}", host=f"127.0.0.1:{pa_}", state="/tmp/fedmerge-a" + T.SLOT,
                 allow=f"localhost:{pb_}")
-T.I["b"].update(port=pb_, admin=ab_, db="saga_fmgb", url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state="/tmp/fedmerge-b",
+T.I["b"].update(port=pb_, admin=ab_, db="saga_fmgb" + T.SLOT, url=f"http://localhost:{pb_}", host=f"localhost:{pb_}", state="/tmp/fedmerge-b" + T.SLOT,
                 allow=f"127.0.0.1:{pa_}")
 HA, HB = T.I["a"]["host"], T.I["b"]["host"]
 api, sql, wait = T.api, T.sql, T.wait

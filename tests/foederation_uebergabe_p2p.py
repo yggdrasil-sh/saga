@@ -12,9 +12,9 @@ import foederation_anrufe_raum as R  # noqa: E402  (Instanzen, Verbinden, Einste
 
 T = R.T
 T.I.pop("c", None)
-T.I["a"].update(port=8881, admin=8882, db="saga_uep2p_a", url="http://127.0.0.1:8881", host="127.0.0.1:8881", state="/tmp/uebergabe-p2p/st-a",
+T.I["a"].update(port=8881, admin=8882, db="saga_uep2p_a" + T.SLOT, url="http://127.0.0.1:8881", host="127.0.0.1:8881", state="/tmp/uebergabe-p2p/st-a" + T.SLOT,
                 allow="localhost:8883")
-T.I["b"].update(port=8883, admin=8884, db="saga_uep2p_b", url="http://localhost:8883", host="localhost:8883", state="/tmp/uebergabe-p2p/st-b",
+T.I["b"].update(port=8883, admin=8884, db="saga_uep2p_b" + T.SLOT, url="http://localhost:8883", host="localhost:8883", state="/tmp/uebergabe-p2p/st-b" + T.SLOT,
                 allow="127.0.0.1:8881")
 ok, wait, sql = T.ok, T.wait, T.sql
 
