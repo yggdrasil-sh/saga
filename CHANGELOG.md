@@ -1368,6 +1368,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Veröffentlichte Seiten bleiben auch bei vielen gleichzeitigen Aufrufen schnell (4347).**
 - **Speichern mit Bildern blockiert sich nicht mehr (4326).** Speicherten etwa ein Dutzend Personen oder Programme gleichzeitig
   Seiten mit Bildern oder Dateien, warteten alle Datenbankverbindungen rund 15 Sekunden aufeinander, und viele
   Speichervorgänge schlugen fehl.

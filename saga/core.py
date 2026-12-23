@@ -95,15 +95,23 @@ i18n.install(tmpl)
 _lang_cache = {}      # uid -> (zeit, sprache)
 
 
-def user_lang(uid):
-    """Im Konto gewaehlte Sprache ('' = automatisch). 60 s zwischengespeichert."""
+def _kv(uid, k, c=None):
+    """Wert aus user_kv (oder None). c: Verbindung des Aufrufers. Wer schon eine haelt, MUSS sie mitgeben: eine zweite aus
+    demselben Pool laesst bei vielen gleichzeitigen Aufrufen alle aufeinander warten (4326, 4347)."""
+    if c is None:
+        from db import connect
+        with connect() as c:
+            return _kv(uid, k, c)
+    r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (uid, k)).fetchone()
+    return r[0] if r else None
+
+
+def user_lang(uid, c=None):
+    """Im Konto gewaehlte Sprache ('' = automatisch). 60 s zwischengespeichert. c: s. _kv."""
     hit = _lang_cache.get(uid)
     if hit and time.time() - hit[0] < 60:
         return hit[1]
-    from db import connect
-    with connect() as c:
-        r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k='lang'", (uid,)).fetchone()
-    v = i18n.norm(r[0]) if r else ""
+    v = i18n.norm(_kv(uid, "lang", c))
     if len(_lang_cache) > 2000:
         _lang_cache.clear()
     _lang_cache[uid] = (time.time(), v)
@@ -178,16 +186,13 @@ def _std_keys():          # nie aufgerufen - nur damit tools/i18n.py die Schlues
 _seen_cache = {}      # uid -> (zeit, zuletzt gemerkte Sprache der Weboberflaeche)
 
 
-def seen_lang(uid):
+def seen_lang(uid, c=None):
     """Sprache, in der die Weboberflaeche dieses Kontos zuletzt angezeigt wurde (nur bei Konto-Sprache 'automatisch'
-    gemerkt, siehe remember_ui_lang); '' = unbekannt. 60 s zwischengespeichert."""
+    gemerkt, siehe remember_ui_lang); '' = unbekannt. 60 s zwischengespeichert. c: s. _kv."""
     hit = _seen_cache.get(uid)
     if hit and time.time() - hit[0] < 60:
         return hit[1]
-    from db import connect
-    with connect() as c:
-        r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k='lang_seen'", (uid,)).fetchone()
-    v = i18n.norm(r[0]) if r else ""
+    v = i18n.norm(_kv(uid, "lang_seen", c))
     if len(_seen_cache) > 2000:
         _seen_cache.clear()
     _seen_cache[uid] = (time.time(), v)

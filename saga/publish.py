@@ -1318,11 +1318,12 @@ def _common():
     return {"v": ASSET_V, "site": title(), "project_url": PROJECT_URL.get(lang, PROJECT_URL["en"])}
 
 
-def content_lang(uid):
+def content_lang(uid, c):
     """Sprache des Inhalts (lang am Artikel): Kontosprache des Besitzers, sonst Standard des Servers, sonst die zuletzt
-    gesehene Sprache seiner Weboberflaeche; unbekannt -> '' (dann gilt die Sprache des Besuchers)."""
+    gesehene Sprache seiner Weboberflaeche; unbekannt -> '' (dann gilt die Sprache des Besuchers).
+    c: Verbindung der Anfrage, s. core._kv."""
     try:
-        return user_lang(uid) or server_lang() or seen_lang(uid) or ""
+        return user_lang(uid, c) or server_lang() or seen_lang(uid, c) or ""
     except Exception:  # noqa: BLE001 - Datenbank gerade weg: ohne eigene Angabe
         return ""
 
@@ -1379,7 +1380,7 @@ def _page_response(request, ctx, row, home=False):
     canon = _canon_base(request) + (ctx.base if not home else "/")
     html = tmpl.get_template("public.html").render(mode="page", page=v, indexable=idx, home=home, canonical=canon,
                                                    login_url=BASE_URL + "/login", owner=ctx.name, owner_avatar=avatars.public_url(ctx.c, ctx.uid),
-                                                   content_lang=content_lang(ctx.uid), **_common())
+                                                   content_lang=content_lang(ctx.uid, ctx.c), **_common())
     if home:                                     # "/" ist fuer Angemeldete das Dashboard: nie aus einem Zwischenspeicher
         h = _headers(idx, _cache(request, "no-cache"))
         h["Vary"] = "Accept-Language, Cookie"
