@@ -205,6 +205,7 @@ KONTO_KV = {
     "mfa_reset": _K + "Protokoll",
     "app_widgets": _K + "Widget-Seiten je Geraet",
     "memory.*": _K + "Einstellungen und Zaehler des Gedaechtnisses",
+    "ai_asks": _K + "Zeitpunkte der Fragen (Grenzen je 24 h)",
     "ai_history": _K + "Schalter",
     "ai_prefs": _K + "Einstellungen",
     "ai_quiet": _K + "Einstellungen",

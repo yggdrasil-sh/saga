@@ -465,12 +465,16 @@ Anrede `/api/ai/status` neu laden.
 ### 11.3 Gespräch im Ort „Saga“ (K10)
 
 - `GET /api/ai/thread` → `{turns: [{n, role: "me"|"ai", zug, text, fields, read, job_id, created, expires}], history,
-  keep, consent}`. `keep` = 86400 (Verlauf aus: Züge laufen nach 24 h ab), `null` mit Verlauf (höchstens 200 Züge).
+  keep, consent}`. `keep` = 86400 (Verlauf aus: Züge laufen nach 24 h ab), `null` mit Verlauf (höchstens 200 Züge; ist es voll, gehen gescheiterte Fragen zuerst).
 - `POST /api/ai/thread {q, tasks?, calendar?}` → `text/event-stream` wie `/api/ai/ask` (`sources`, `status`, `delta`,
   `done`), `done.turn` = Nummer des KI-Zugs, `done.read` = Kontext-Ausweis. Die letzten 6 Züge der letzten 24 h gehen
   im Datenrahmen an das Modell (als zitierte Daten, nie als eigene `assistant`-Nachrichten – K7). Ohne Einwilligung
   **403** `{error, consent: "needed"}` – nichts geht ans Modell. Höchstens 200 eigene Fragen je 24 h (429); der eigene
   Zug wird erst nach bestandener Kontingent-Prüfung gespeichert.
+  Die Grenzen je 24 h zählen getrennt vom Gespräch (4255): `DELETE /api/ai/thread`, `POST /api/ai/mydata/delete` und das
+  Aufräumen des Verlaufs setzen sie nicht zurück. Gespeichert sind nur Zeitpunkte (`user_kv` `ai_asks`); älter als
+  24 h zählen sie nicht mehr und fallen beim stündlichen Aufräumen weg. `error` nennt Grund und Uhrzeit,
+  ab der es weitergeht – so anzeigen. `/api/ai/ask` hat keine Grenze je 24 h, dort gilt nur das Kontingent.
   Kontingent, Spur und Fehler wie bei `/api/ai/ask`. Keine Websuche (kommt später).
   Scheitert das Modell ohne ein Stück Antwort (`error` mit `partial: false`; eine Antwort nur aus Leerraum zählt auch so, 4255), bleibt der eigene Zug erhalten und bekommt
   `fields: {failed: true}` (2540): Er zählt nicht für die 200 Fragen (höchstens 100 solche je 24 h, danach 429), geht nicht in den Gesprächskontext, und das Web
@@ -508,10 +512,10 @@ Schlüssel bleiben stehen. `notify_content` und `dictation` werden gespeichert u
 
 - `GET /api/ai/mydata?format=json|md` → Datei (`Content-Disposition: attachment`): `{format: "saga-ai-export/1",
   exported_at, account, persona, endpoint, consent: [...], prefs, jobs: [{…, steps, events, changes, waits}], conversation,
-  history, counters: {requests, units}}` bzw. dieselben Inhalte als Markdown. Nur eigene Daten, höchstens 500 Aufträge.
+  history, counters: {requests, units, questions_24h: {asked, failed}}}` bzw. dieselben Inhalte als Markdown. Nur eigene Daten, höchstens 500 Aufträge.
 - `POST /api/ai/mydata/delete {"confirm": true}` → `{ok, deleted: {jobs, turns, history}}`: löscht Aufträge (mit
   Schritten, Protokoll, Änderungen), Gespräch und Verlauf. Es bleiben: das Einwilligungs-Protokoll (Nachweis) und die
-  Tageszähler (nur Zahlen; 7 bzw. 90 Tage). Ohne `confirm: true` → 400.
+  Tageszähler (nur Zahlen; 7 bzw. 90 Tage) sowie die Zeitpunkte der Fragen der letzten 24 h (4255). Ohne `confirm: true` → 400.
 - Aufbewahrung (M11): Gespräch ohne Verlauf 24 h, Aufträge über `jobs.cleanup` (Klartext 30, Protokoll 90 Tage).
   Kontolöschung räumt `ai_consent`, `ai_thread`, `ai_turn` ab.
 - Web: Einstellungen › Assistent › „Meine Daten“ mit „Einwilligung widerrufen“, Export (JSON/Markdown), „Alles löschen“

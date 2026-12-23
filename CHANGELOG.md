@@ -1394,6 +1394,12 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   KI, ziehen Karte (auch auf „Heute“), Leiste, Kopf und Eingabefeld ohne Neuladen nach. Angefangener Text, eine laufende
   Antwort und offene Aufträge bleiben, wie sie sind. Schaltet der Admin die KI ab, zeigt der offene Ort nur noch den Hinweis
   dazu und nach dem Einschalten wieder das Gespräch.
+- **Ort „Saga“: Grenzen je 24 Stunden überstehen „Gespräch leeren“ (4255).** Die 200 Fragen und die 100 Fragen ohne Antwort
+  zählen jetzt getrennt vom Gespräch; gespeichert werden dafür nur Zeitpunkte, die nach 24 Stunden verfallen. Ist eine Grenze
+  erreicht, nennt die Meldung den Grund und die Uhrzeit, ab der es weitergeht. Ist ein gespeichertes Gespräch voll, gehen
+  zuerst die Fragen ohne Antwort. Die Zählung beginnt mit dem Update bei null. Keine Migration.
+- **Russische Glocke: kürzerer Knopf (4255).** „Прочитать все“ passt auf dem Handy mit Titel, Zahnrad und Schließen in
+  eine Zeile.
 - **Kennenlernen-Karte: Text passt zu jeder Persona-Form (2529).** „Was genau rausgeht“ sagt jetzt „liest die KI nicht“
   statt „liest sie nicht“ (de, ru) – auch wenn die Persona auf „er“ oder „neutral“ steht.
 - **Teilen: Host in „Angeregt durch“ täuscht nicht mehr (2598).** Ein Host mit Nicht-ASCII-Zeichen (Umlaut-Domain oder

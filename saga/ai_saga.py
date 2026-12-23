@@ -28,6 +28,7 @@ Gespraech (K10): ai_thread (je Person eines) + ai_turn (role me|ai). Kein E2E-Ch
   Verlauf an (ai.history_on): Zuege bleiben (hoechstens TURNS_MAX); Verlauf aus: expires = +24 h (Rueckbezuege),
   danach loescht cleanup() sie. Das Modell bekommt die letzten CONTEXT_TURNS Zuege der letzten 24 h als Gespraech.
   Kontext wie "Frag deine Seiten" ueber saga.ai_ctx (way "ask"), Kontingent/Spur wie dort (ai._gate, ai._respond).
+  Grenzen je 24 h: TURNS_DAY_MAX Fragen, FAILED_DAY_MAX ohne Antwort - eigene Zaehlung nur mit Zeitpunkten (user_kv ai_asks).
   Einhaengepunkt fuer Plan-Karte/Rueckmeldung (Rolle kb): ai_turn.zug/fields/job_id - siehe docs/APP-API-KI.md 9.4.
 
 Meine Daten (M7, Art. 15/17/20): GET /api/ai/mydata?format=json|md (Export: Einwilligungen, Einstellungen, Auftraege
@@ -49,6 +50,7 @@ Tests: tests/kollegin_einwilligung.py, tests/browser_kollegin_kennenlernen.js
 import asyncio
 import ipaddress
 import json
+import math
 import re
 import time
 import unicodedata
@@ -76,6 +78,7 @@ CONTEXT_TURNS = 6                # so viele fruehere Zuege gehen als Gespraech a
 TURN_TEXT_MAX = 1500             # Zeichen je frueherem Zug im Modell-Kontext
 FAILED_DAY_MAX = 100             # 2540: Fragen ohne Antwort (Modellfehler) je 24 h - zaehlen nicht oben mit, sind aber begrenzt
 TURNS_DAY_MAX = 200              # eigene Fragen je 24 h im Ort "Saga" (Obergrenze auch ohne Verlauf; Kontingent zaehlt zusaetzlich)
+ASKS_KV = "ai_asks"              # user_kv: Zeitpunkte der Fragen (4255), siehe _asks
 EXPORT_JOBS = 500                # Auftraege je Export (neueste zuerst)
 
 # Bekannte Anbieter (Host-Endung -> Name, Land als ISO-Code; None = je nach Region). Nur bei oeffentlicher Adresse.
@@ -679,11 +682,79 @@ def _thread(conn, uid, create=False):
     return conn.execute("SELECT id FROM ai_thread WHERE uid=?", (uid,)).fetchone()[0]
 
 
-def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None):
-    """Zug anlegen -> n. Ohne Verlauf mit Ablauf in 24 h; mit Verlauf hoechstens TURNS_MAX Zuege."""
+# Grenzen je 24 h (4255): getrennt vom Gespraech gezaehlt, damit "Gespraech leeren", "Alles loeschen" und das Aufraeumen des
+# Verlaufs sie nicht zuruecksetzen. user_kv "ai_asks" = {"q": [Zeitpunkte], "f": [Zeitpunkte der ohne Antwort gescheiterten]} -
+# nur Zeiten, kein Text, keine Kennungen. Fehlt der Eintrag (auch nach dem Umstieg), ist nichts verbraucht. Die Zeile wird
+# vor ai_thread/ai_turn gesperrt (Reihenfolge wie beim Loeschen des Kontos).
+class DayFull(Exception):
+    """args = (failed, until): welche Grenze erreicht ist und ab wann es weitergeht."""
+
+
+def _asks(raw, now):
+    d = _j(raw)
+    d = d if isinstance(d, dict) else {}
+    out = {}
+    for k, mx in (("q", TURNS_DAY_MAX), ("f", FAILED_DAY_MAX)):     # Zukunft (Uhr war verstellt) sperrt niemanden
+        v = d.get(k) if isinstance(d.get(k), list) else []
+        out[k] = sorted(x for x in v if isinstance(x, (int, float)) and now - KEEP_OFF < x <= now + 60)[-mx:]
+    return out
+
+
+def _asks_save(conn, uid, d):
+    if d["q"] or d["f"]:
+        conn.execute("UPDATE user_kv SET v=? WHERE uid=? AND k=?", (json.dumps(d), uid, ASKS_KV))
+    else:
+        conn.execute("DELETE FROM user_kv WHERE uid=? AND k=?", (uid, ASKS_KV))
+
+
+def _asks_read(conn, uid, now):
+    r = conn.execute("SELECT v FROM user_kv WHERE uid=? AND k=?", (uid, ASKS_KV)).fetchone()
+    return _asks(r[0] if r else None, now)
+
+
+def _day_full(d):
+    """-> None oder (failed, until): die Grenze, die am laengsten sperrt."""
+    full = [(d[k][-mx] + KEEP_OFF, k == "f") for k, mx in (("q", TURNS_DAY_MAX), ("f", FAILED_DAY_MAX)) if len(d[k]) >= mx]
+    return (max(full)[1], max(full)[0]) if full else None
+
+
+def day_full(uid):
+    with _db() as c:
+        return _day_full(_asks_read(c, uid, time.time()))
+
+
+def day_full_text(uid, failed, until):
+    """Warum gerade keine Frage geht und ab wann wieder (Zeitzone des Kontos)."""
+    from saga import ai_today, i18n, tasksrc
+    with _db() as c:
+        tz = tasksrc._acct_tz(c, uid, tasksrc.digest_cfg(c, uid))
+    at = datetime.fromtimestamp(math.ceil(until / 60) * 60, tz)     # aufgerundet: zur genannten Minute geht es wirklich
+    hm = ai_today.fmt_time(at.strftime("%H:%M"), i18n.get_lang())
+    today = at.date() == datetime.now(tz).date()
+    if failed:
+        return (t("{n} Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es heute ab {time}.", n=FAILED_DAY_MAX, time=hm)
+                if today else
+                t("{n} Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es morgen ab {time}.", n=FAILED_DAY_MAX, time=hm))
+    return (t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es heute ab {time}.", n=TURNS_DAY_MAX, time=hm)
+            if today else
+            t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es morgen ab {time}.", n=TURNS_DAY_MAX, time=hm))
+
+
+def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None, at=None):
+    """Zug anlegen -> n. Ohne Verlauf mit Ablauf in 24 h; mit Verlauf hoechstens TURNS_MAX Zuege (gescheiterte Fragen gehen
+    zuerst). Eigene Zuege zaehlen fuer die 24 h; at (Frage im Gespraech, fuer turn_failed) prueft dabei die Grenzen -> DayFull."""
     from saga import ai
-    now = time.time()
+    now = time.time() if at is None else at
     with _db() as c, c:
+        if role == "me":
+            raw = c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, ?, '{}') ON CONFLICT (uid, k) DO UPDATE SET v=user_kv.v "
+                            "RETURNING v", (uid, ASKS_KV)).fetchone()[0]     # legt an und sperrt: gleichzeitige Fragen warten
+            d = _asks(raw, now)
+            full = _day_full(d) if at is not None else None
+            if full:
+                raise DayFull(*full)
+            d["q"] = (d["q"] + [now])[-TURNS_DAY_MAX:]
+            _asks_save(c, uid, d)
         tid = _thread(c, uid, create=True)
         c.execute("SELECT id FROM ai_thread WHERE id=? FOR UPDATE", (tid,))
         n = (c.execute("SELECT MAX(n) FROM ai_turn WHERE thread_id=?", (tid,)).fetchone()[0] or 0) + 1
@@ -694,16 +765,24 @@ def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None):
                    json.dumps(list(read)) if read is not None else None, job_id, now, None if keep else now + KEEP_OFF))
         c.execute("UPDATE ai_thread SET updated=? WHERE id=?", (now, tid))
         if keep:
-            old = [r[0] for r in c.execute("SELECT id FROM ai_turn WHERE thread_id=? ORDER BY n DESC", (tid,)).fetchall()[TURNS_MAX:]]
-            if old:
-                c.executemany("DELETE FROM ai_turn WHERE id=?", [(i,) for i in old])
+            over = c.execute("SELECT COUNT(*) FROM ai_turn WHERE thread_id=?", (tid,)).fetchone()[0] - TURNS_MAX
+            if over > 0:                                    # 4255: gescheiterte Fragen verdraengen keine beantworteten
+                old = c.execute("SELECT id FROM ai_turn WHERE thread_id=? ORDER BY (role='me' AND COALESCE(fields->>'failed', '')"
+                                "='true') DESC, n LIMIT ?", (tid, over)).fetchall()
+                c.executemany("DELETE FROM ai_turn WHERE id=?", [(r[0],) for r in old])
     return n
 
 
-def turn_failed(uid, n, q):
+def turn_failed(uid, n, q, at):
     """Bugs-DB 2540: die Frage bekam wegen eines Modellfehlers keine Antwort. Sie bleibt lesbar (fields.failed), zaehlt aber
-    nicht fuer die 200 je 24 h und geht nicht in den Gespraechskontext."""
+    nicht fuer die 200 je 24 h (at: ihr Zeitpunkt aus add_turn), sondern fuer die 100, und geht nicht in den Gespraechskontext."""
     with _db() as c, c:
+        r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=? FOR UPDATE", (uid, ASKS_KV)).fetchone()
+        d = _asks(r[0] if r else None, time.time())
+        if at in d["q"]:                                    # Konto inzwischen geloescht: nichts neu anlegen
+            d["q"].remove(at)
+            d["f"] = sorted(d["f"] + [at])
+            _asks_save(c, uid, d)
         c.execute("UPDATE ai_turn SET fields=CAST(? AS JSONB) WHERE uid=? AND n=? AND role='me' AND text=?",
                   (json.dumps({"failed": True}), uid, n, q))
 
@@ -730,11 +809,9 @@ def turns(uid, conn=None, since=None):
 
 
 def turns_today(uid, failed=False):
-    """Eigene Fragen der letzten 24 h (auch ohne Verlauf gezaehlt, solange die Zuege noch da sind); failed: stattdessen die
-    ohne Antwort gescheiterten."""
+    """Eigene Fragen der letzten 24 h (auch nach dem Leeren des Gespraechs); failed: stattdessen die ohne Antwort gescheiterten."""
     with _db() as c:
-        return c.execute("SELECT COUNT(*) FROM ai_turn WHERE uid=? AND role='me' AND created > ? "
-                         "AND COALESCE(fields->>'failed', '') " + ("=" if failed else "<>") + " 'true'", (uid, time.time() - KEEP_OFF)).fetchone()[0]
+        return len(_asks_read(c, uid, time.time())["f" if failed else "q"])
 
 
 def conversation_data(uid):
@@ -788,12 +865,20 @@ def thread_messages(uid, q, ctx_text, extra):
 
 
 def cleanup(now=None):
-    """Stuendlich (aus jobs.cleanup): abgelaufene Zuege und leere Gespraeche weg -> Anzahl Zuege."""
+    """Stuendlich (aus jobs.cleanup): abgelaufene Zuege, leere Gespraeche und Zeitpunkte aelter als 24 h weg -> Anzahl Zuege."""
     now = now if now is not None else time.time()
     with _db() as c, c:
         n = c.execute("DELETE FROM ai_turn WHERE expires IS NOT NULL AND expires < ?", (now,)).rowcount
         c.execute("DELETE FROM ai_thread h WHERE h.updated < ? AND NOT EXISTS (SELECT 1 FROM ai_turn t WHERE t.thread_id=h.id)",
                   (now - KEEP_OFF,))
+        asks = c.execute("SELECT uid, v FROM user_kv WHERE k=?", (ASKS_KV,)).fetchall()
+    for uid, v in asks:                                     # 4255: je Konto kurz sperren; ohne Rest geht der Eintrag weg
+        if _asks(v, now) == _j(v):
+            continue
+        with _db() as c, c:
+            r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=? FOR UPDATE", (uid, ASKS_KV)).fetchone()
+            if r:
+                _asks_save(c, uid, _asks(r[0], now))
     return n
 
 
@@ -828,12 +913,14 @@ def export(uid):
         usage = [{"day": r[0], "n": r[1]} for r in c.execute("SELECT day, n FROM ai_usage WHERE uid=? ORDER BY day", (uid,)).fetchall()]
         units = [{"day": r[0], "pool": r[1], "units": r[2], "real_in": r[3], "real_out": r[4]} for r in
                  c.execute("SELECT day, pool, units, real_in, real_out FROM ai_units WHERE uid=? ORDER BY day, pool", (uid,)).fetchall()]
+        asks = _asks_read(c, uid, time.time())
         pv = _prefs_view(uid, c)
         conv = turns(uid, c)
     from saga import ai_today                                # 2.6 (K-D 2271): Tageszeile (Schalter, X, Ruhe)
     return {"format": "saga-ai-export/1", "exported_at": time.time(), "account": uid, "persona": ai.persona_name(),
             "endpoint": endpoint_hint(), "consent": cons, "prefs": pv, "jobs": jobs_out, "conversation": conv,
-            "history": hist, "counters": {"requests": usage, "units": units}, "today": ai_today.export(uid)}
+            "history": hist, "counters": {"requests": usage, "units": units,
+                                         "questions_24h": {"asked": asks["q"], "failed": asks["f"]}}, "today": ai_today.export(uid)}
 
 
 def _ts(v):
@@ -870,6 +957,9 @@ def export_md(d):
     out += [f"## {t('Zähler')}", ""]
     out += [f"- {u['day']}: {u['n']}" for u in d["counters"]["requests"]] or ["–"]
     out += [f"- {u['day']} {u['pool']}: {u['units']}" for u in d["counters"]["units"]]
+    q24 = d["counters"]["questions_24h"]
+    for name, v in ((t("Fragen im Gespräch, letzte 24 Stunden"), q24["asked"]), (t("Fragen ohne Antwort, eigens gezählt"), q24["failed"])):
+        out.append(f"- {name}: {len(v)}" + (f" ({', '.join(_ts(x) for x in v)})" if v else ""))
     td = d.get("today") or {}                                # 2.6 (K-D 2271)
     out += ["", f"## {t('Tageszeile')}", "", f"- {t('an') if td.get('on', True) else t('aus')}"]
     if td.get("quiet_until"):
@@ -880,8 +970,9 @@ def export_md(d):
 
 def delete_all(uid):
     """Alles loeschen (M7): Auftraege samt Schritten/Protokoll/Aenderungen (CASCADE), Gespraech, Verlauf -> Anzahlen.
-    Bleiben: das Einwilligungs-Protokoll (Nachweis fuer den Admin, Art. 7 Abs. 1) und die Tageszaehler (nur Zahlen, fuer
-    das Kontingent; ai_usage 7, ai_units 90 Tage). Gesendete Nachrichten bleiben bei den Empfaengern."""
+    Bleiben: das Einwilligungs-Protokoll (Nachweis fuer den Admin, Art. 7 Abs. 1) und die Zaehler (nur Zahlen, fuer das
+    Kontingent: ai_usage 7, ai_units 90 Tage; nur Zeitpunkte, fuer die Grenzen je 24 h: ai_asks, 4255). Gesendete
+    Nachrichten bleiben bei den Empfaengern."""
     with _db() as c, c:
         nj = c.execute("DELETE FROM job WHERE uid=?", (uid,)).rowcount
         nt = c.execute("DELETE FROM ai_turn WHERE uid=?", (uid,)).rowcount
@@ -1062,9 +1153,9 @@ async def api_thread_ask(request: Request):
         return _noai()
     if not await asyncio.to_thread(consent_ok, uid):        # K19: vor der Einwilligung geht nichts ans Modell
         return consent_needed()
-    if (await asyncio.to_thread(turns_today, uid) >= TURNS_DAY_MAX
-            or await asyncio.to_thread(turns_today, uid, True) >= FAILED_DAY_MAX):
-        return _bad(t("Für heute ist das Gespräch voll – morgen geht es weiter."), 429)
+    full = await asyncio.to_thread(day_full, uid)
+    if full:
+        return _bad(await asyncio.to_thread(day_full_text, uid, *full), 429)
     c, err = await ai._gate(uid)
     if err is not None:
         return err
@@ -1081,7 +1172,13 @@ async def api_thread_ask(request: Request):
         if left == -1:
             ai._release(uid)
             return _bad(t("Dein Tageskontingent für den Assistenten ist aufgebraucht."), 429)
-        mine = await asyncio.to_thread(add_turn, uid, "me", q)  # erst nach bestandener Kontingent-Pruefung
+        at = time.time()
+        try:
+            mine = await asyncio.to_thread(add_turn, uid, "me", q, at=at)  # erst nach bestandener Kontingent-Pruefung
+        except DayFull as ex:                               # die letzte freie Frage ging eben an einen anderen Prozess
+            await asyncio.to_thread(ai._refund, uid)
+            ai._release(uid)
+            return _bad(await asyncio.to_thread(day_full_text, uid, *ex.args), 429)
         rid = ai.frame_rid(msgs)
 
         def finish(answer):
@@ -1097,7 +1194,7 @@ async def api_thread_ask(request: Request):
                                        fields={"sources": [{"n": s["n"], "id": s["id"], "title": s.get("title")} for s in cited]})
             return out
         return ai._respond(uid, c, msgs, [ai._fmt("sources", {"sources": cx.origins})], finish, left, quota,
-                           failed=lambda: turn_failed(uid, mine, q))
+                           failed=lambda: turn_failed(uid, mine, q, at))
     except BaseException:
         ai._release(uid)
         raise
