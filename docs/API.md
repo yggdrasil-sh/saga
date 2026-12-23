@@ -121,8 +121,13 @@ Archivieren und Zurückholen mit `roots`: Zurückholen geht nur für eigene Seit
 (mit ihren Unterseiten, die zugleich archiviert wurden). Ist eine Seite darüber noch archiviert, sodass die Seite
 danach unsichtbar bliebe oder nach oben gehängt werden müsste, antwortet die API mit `409` und ändert nichts.
 Archivierte Seiten tauchen in der Suche und in Seitenlisten nicht auf; die ID muss bekannt sein (die Abfrage einer
-Datenbank nennt auch archivierte Zeilen, öffnen lassen sie sich nicht). Seiten im Papierkorb bleiben
-für Schlüssel nicht erreichbar.
+Datenbank nennt wie die Tabelle im Web auch archivierte Zeilen, gekennzeichnet mit `"archived": true`; öffnen und ändern
+lassen sie sich nicht). Seiten im Papierkorb bleiben für Schlüssel nicht erreichbar.
+
+Relationen mit `roots` folgen derselben Regel wie für Personen im Web: Neu verknüpft wird nur, was der Schlüssel lesen
+darf (andere IDs fallen still weg, wie unbekannte; bestehende Verknüpfungen bleiben). Bei zweiseitigen Relationen wird die
+Gegenseite nur in Zeilen nachgezogen, die der Schlüssel ändern darf. Eine zweiseitige Kopplung mit einer Datenbank, die er
+nicht ändern darf, lässt sich nicht anlegen oder lösen (`403`).
 
 **Widgets:** „Anstehendes“ hat höchstens fünf Datenbank-Quellen (`cfg.dbs`); mehr lehnt die API mit `400` ab.
 

@@ -1023,6 +1023,37 @@ def _schema_stamp(old, new, uid):
     return new
 
 
+# 4348: Relationen fuer API-Schluessel bzw. Auftraege mit roots - dieselbe Regel wie im Web fuer Personen: neu verknuepft
+# wird nur, was man sehen darf, die Gegenseite nur in Zeilen nachgezogen, die man bearbeiten darf. Gesetzt an den Eingaengen
+# der Schluessel (api_v1.schranke).
+_ZEILE_DARF = ContextVar("saga_zeile_darf", default=None)     # None = keine Schranke (Web, Live, Foederation)
+
+
+@contextmanager
+def zeilen_begrenzt(darf):
+    """darf(c, zeile, schreiben) -> bool; gilt fuer alle Relationen, die im with-Block gespeichert werden."""
+    tok = _ZEILE_DARF.set(darf)
+    try:
+        yield
+    finally:
+        _ZEILE_DARF.reset(tok)
+
+
+def setze_zeilengrenze(darf):
+    """Wie zeilen_begrenzt, fuer den Rest des laufenden Kontexts (Token-Anmeldung)."""
+    _ZEILE_DARF.set(darf)
+
+
+def zeile_sichtbar(c, nid):
+    darf = _ZEILE_DARF.get()
+    return darf is None or darf(c, nid, False)
+
+
+def zeile_schreibbar(c, nid):
+    darf = _ZEILE_DARF.get()
+    return darf is None or darf(c, nid, True)
+
+
 def _rel_check(c, uid):
     """Pruefer fuer Relationen: nur eigene, aktive Eintraege, die wirklich in der Ziel-Datenbank liegen."""
     def check(target, ids):
@@ -1069,12 +1100,12 @@ def _rel_sync(c, uid, schema, row_id, old_props, new_props, may=None):
             continue
         old, new = set(old_props.get(p["id"]) or []), set(new_props.get(p["id"]) or [])
         for tid in new - old:
-            if may is None or may(tid):
+            if (may is None or may(tid)) and zeile_schreibbar(c, tid):
                 if p.get("role") == "children":     # nur bei Selbst-Relationen gesetzt
                     _rel_reparent(c, uid, p, tid, row_id)
                 _rel_mirror_set(c, uid, p["target"], tid, p["pair"], row_id, True)
         for tid in old - new:
-            if may is None or may(tid):
+            if (may is None or may(tid)) and zeile_schreibbar(c, tid):
                 _rel_mirror_set(c, uid, p["target"], tid, p["pair"], row_id, False)
 
 
@@ -1087,7 +1118,8 @@ def _rel_reparent(c, uid, p, child, new_parent):
     for old in cur:
         if old != new_parent:
             _rel_mirror_set(c, uid, p["target"], child, p["pair"], old, False)
-            _rel_mirror_set(c, uid, p["target"], old, p["id"], child, False)
+            if zeile_schreibbar(c, old):                                        # 4348
+                _rel_mirror_set(c, uid, p["target"], old, p["id"], child, False)
 
 
 SUB_DEPTH_MAX = 10

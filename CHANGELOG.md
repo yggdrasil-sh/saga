@@ -1371,6 +1371,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **API/MCP: Schlüssel mit Seitenbeschränkung können Archiviertes zurückholen (4269).** Bisher ging nur Archivieren,
   Zurückholen gab `404`. Jetzt geht es für eigene Seiten innerhalb der freigegebenen Seitenbäume. Müsste die Seite dafür
   nach oben gehängt werden oder bliebe sie unsichtbar, weil darüber noch Archiviertes liegt, antwortet die API mit `409`.
+- **API/MCP: Relationen bei Schlüsseln mit Seitenbeschränkung wie im Web (4348).** Neu verknüpft wird nur, was der
+  Schlüssel lesen darf; die Gegenseite einer zweiseitigen Relation wird nur in Zeilen nachgezogen, die er ändern darf.
+  Die Abfrage einer Datenbank kennzeichnet archivierte Zeilen mit `"archived": true`.
 - **API/MCP: Zeilen von Vorlagen-Datenbanken lassen sich öffnen (4269).** Die Abfrage zeigte sie, das Öffnen gab `404`.
   Sie sind für Schlüssel mit Seitenbeschränkung nur lesbar.
 - **Nach dem Löschen eines Kontos entsteht kein Gespräch mehr neu (4353).** Lief beim Löschen noch eine Frage oder ein

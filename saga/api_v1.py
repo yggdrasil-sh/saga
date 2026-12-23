@@ -29,7 +29,8 @@ from db import connect as _db
 from saga import apitok, md2blocks, page_widgets, synced
 from saga.apitok import archiviert_in_roots, authed, in_roots, node_role
 from saga.core import BASE_URL, REQUEST_MAX, _bad, _body, _json_load, local_ref, t, user_error
-from saga.notes import _FILE_URL, FILE_MAX, FILES_DIR, dateien_begrenzt, note_chain, setze_dateigrenze
+from saga.notes import (_FILE_URL, FILE_MAX, FILES_DIR, dateien_begrenzt, note_chain, setze_dateigrenze, setze_zeilengrenze,
+                        zeilen_begrenzt)
 from saga.sharing import Access
 
 router = APIRouter()
@@ -754,26 +755,27 @@ def _parent_db(nid):
 def _schranken(tok):
     """(synchronisierte Bloecke, Dateien, Schreibwache) fuer einen Schluessel bzw. Auftrag; ohne roots nichts."""
     if tok.roots is None:
-        return None, None, None
+        return None, None, None, None
 
-    def darf(c, nid):
+    def zeile(c, nid, schreiben=True):
         owner = Access(c, tok.uid).owner(nid)
-        return bool(owner) and in_roots(c, tok, owner, nid, write=True, vorlage=True)
-    return darf, (lambda c, owner, fids: datei_erlaubte(c, tok, owner, fids)), _datei_wache(tok)
+        return bool(owner) and in_roots(c, tok, owner, nid, write=schreiben, vorlage=True)
+    return (lambda c, nid: zeile(c, nid)), (lambda c, owner, fids: datei_erlaubte(c, tok, owner, fids)), _datei_wache(tok), zeile
 
 
 def schranke(tok):
     """Kontext fuer alles, was ein Schluessel bzw. Auftrag schreibt. Mit roots: synchronisierte Bloecke erreichen nur
     Originale auf Seiten in seinen roots (4219, Schreiben), Dateien lassen sich nur neu setzen, wenn er sie lesen darf
-    (4220, datei_erlaubte), Bezuege auf Datenbanken, Ziele und Originale ebenso (bezuege_pruefen). Ohne roots ohne Wirkung. Eingang fuer tools.call (MCP, Auftraege); Anfragen mit Token setzen
+    (4220, datei_erlaubte), Bezuege auf Datenbanken, Ziele und Originale ebenso (bezuege_pruefen), Relationen nach der
+    Web-Regel (4348). Ohne roots ohne Wirkung. Eingang fuer tools.call (MCP, Auftraege); Anfragen mit Token setzen
     dasselbe schon bei der Anmeldung (schranken_setzen)."""
-    synchron, dateien, wache = _schranken(tok)
+    synchron, dateien, wache, zeilen = _schranken(tok)
     if wache is None:
         return contextlib.nullcontext()
 
     @contextlib.contextmanager
     def alle():
-        with synced.begrenzt(synchron), dateien_begrenzt(dateien), db.schreibwache(wache):
+        with synced.begrenzt(synchron), dateien_begrenzt(dateien), zeilen_begrenzt(zeilen), db.schreibwache(wache):
             yield
     return alle()
 
@@ -781,9 +783,10 @@ def schranke(tok):
 def schranken_setzen(tok):
     """4220: an der Token-Anmeldung (apitok.authed) - gilt fuer die ganze Anfrage, auch fuer Schreibwege ausserhalb von
     _run (Gedaechtnis u. a.). Neue Wege koennen sie so nicht vergessen."""
-    synchron, dateien, wache = _schranken(tok)
+    synchron, dateien, wache, zeilen = _schranken(tok)
     synced.setze_grenze(synchron)
     setze_dateigrenze(dateien)
+    setze_zeilengrenze(zeilen)
     db.setze_schreibwache(wache)
 
 
@@ -800,6 +803,7 @@ class SchrankenNeu:
         if scope["type"] == "http":
             synced.setze_grenze(None)
             setze_dateigrenze(None)
+            setze_zeilengrenze(None)
             db.setze_schreibwache(None)
         await self.app(scope, receive, send)
 
@@ -1395,7 +1399,11 @@ def database_query(tok, dbid, b):
         if isinstance(b.get(k), str) and b[k]:
             params[k] = b[k][:500]
     d = _relay(db_rows(tok.uid, int(dbid), params))
-    out = {"rows": [row_out(d.get("schema") or schema, r, hide) for r in d.get("rows") or []], "total": d.get("total"),
+    with _db() as c:                  # 4348: archivierte Zeilen stehen wie in der Web-Tabelle dabei - und sind erkennbar
+        ids = [r["id"] for r in d.get("rows") or []]
+        archiv = {r[0] for r in c.execute("SELECT id FROM note WHERE id = ANY(?) AND archived IS NOT NULL", (ids,)).fetchall()}
+    out = {"rows": [dict(row_out(d.get("schema") or schema, r, hide), **({"archived": True} if r["id"] in archiv else {}))
+                    for r in d.get("rows") or []], "total": d.get("total"),
            "matched": d.get("matched"), "offset": offset, "limit": limit}
     if d.get("people"):
         out["people"] = {k: {"name": v.get("name"), "remote": bool(v.get("remote"))} for k, v in d["people"].items()}

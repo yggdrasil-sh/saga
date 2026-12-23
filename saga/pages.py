@@ -20,7 +20,7 @@ from saga.publish import published_via
 from saga.siteicons import ICON_RE, svc_icon_path
 from saga.comments import counts as comment_counts
 from saga.sharing import RANK, Access, access, is_remote, mask_links, names, person, restore_links, shared_ids, title_of, unread_notes, viewer
-from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed
+from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed, zeile_schreibbar, zeile_sichtbar
 
 router = APIRouter()
 
@@ -635,10 +635,10 @@ def _rel_check_for(c, owner, acc, role, old_props=None):
     nur solche, die sie selbst sehen duerfen (keine IDs aus nicht geteilten Datenbanken). Schon verknuepfte Eintraege
     bleiben erhalten, auch wenn die bearbeitende Person sie nicht sieht."""
     base = _rel_check(c, owner)
-    if role == "owner":
-        return base
     keep = {x for v in (old_props or {}).values() if isinstance(v, list) for x in v if isinstance(x, int)}
-    return lambda target, ids: {i for i in base(target, ids) if i in keep or acc.role(i)}
+    # 4348: ein Schluessel mit roots verknuepft neu nur, was er sehen darf (wie unten eine Person, die nicht Eigentuemer ist)
+    return lambda target, ids: {i for i in base(target, ids)
+                                if i in keep or ((role == "owner" or acc.role(i)) and zeile_sichtbar(c, i))}
 
 
 def _val_checks(c, owner, uid, nid):
@@ -1288,6 +1288,12 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                     """Relation anlegen/koppeln/entkoppeln schreibt in die Ziel-Datenbank: Nicht-Eigentuemer brauchen dort 'edit'."""
                     if role != "owner" and RANK.get(acc.role(target), 0) < RANK["edit"]:
                         raise _Reply(_bad(t("Diese Relation kann nur der Eigentümer ändern."), 403))
+
+                def gegen_ok(target):
+                    """4348: die Gegenspalte entsteht/verschwindet samt Werten in der Ziel-Datenbank."""
+                    rel_ok(target)
+                    if not zeile_schreibbar(c, target):
+                        raise _Reply(_bad(t("Dafür fehlt dir die Berechtigung."), 403))
                 for rp in new_schema["props"]:          # Relation nur auf eigene, aktive Datenbanken
                     if rp["type"] == "relation" and old_rel.get(rp["id"]) != rp["target"]:
                         rel_ok(rp["target"])
@@ -1344,14 +1350,14 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                     if was_self:                                 # war Selbst-Relation: Gegenspalte hier entfernen
                         new_schema["props"] = [x for x in new_schema["props"] if x["id"] != prev["pair"]]
                     if prev.get("pair") and prev.get("target") != rp["target"] and not was_self:      # Ziel gewechselt: alte Gegenspalte entfernen
-                        rel_ok(prev["target"])
+                        gegen_ok(prev["target"])
                         _rel_unlink(c, owner, nid, prev["target"], prev["pair"], True)
                     want = raw_by.get(rp["id"], {}).get("two_way")
                     if want is True and not rp.get("pair") and rp["target"] != nid:
-                        rel_ok(rp["target"])
+                        gegen_ok(rp["target"])
                         rp["pair"] = _rel_link(c, owner, nid, my_title, rp, actor=uid)
                     elif want is False and rp.get("pair"):
-                        rel_ok(rp["target"])
+                        gegen_ok(rp["target"])
                         _rel_unlink(c, owner, nid, rp["target"], rp.pop("pair"), True)
                 new_ids = {p["id"] for p in new_schema["props"]}
                 for p_ in new_schema["props"]:                  # Selbst-Relation: Gegenspalte geloescht -> hier nur entkoppeln
@@ -1362,7 +1368,7 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                     if prev.get("target") == nid:
                         continue                                                  # Selbst-Relation: oben erledigt
                     if k not in new_ids and prev.get("type") == "relation" and prev.get("pair"):
-                        rel_ok(prev["target"])
+                        gegen_ok(prev["target"])
                         _rel_unlink(c, owner, nid, prev["target"], prev["pair"], False)
                 parents = {x["id"] for x in new_schema["props"] if x["type"] == "relation" and x.get("role") == "parent"}
                 for v_ in new_schema.get("views") or []:        # Unteraufgaben-Ansicht nur mit (noch) gekoppelter Eltern-Spalte
