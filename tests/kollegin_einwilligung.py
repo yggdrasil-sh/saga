@@ -820,6 +820,14 @@ def grenzen_case(ai_saga):
     [x.start() for x in th]
     [x.join() for x in th]
     ok("4255: acht gleichzeitige Fragen ohne Eintrag -> alle acht gezaehlt", aus == ["ok"] * 8 and len(asks(G)["q"]) == 8, (aus, asks(G)))
+    # Auftrag (Knopf der Absage, ohne Modell): steht im Gespraech, zaehlt aber nicht als Frage und geht auch bei voller Grenze
+    from saga import ai_jobs
+    voll = [time.time() - 50] * MQ
+    set_asks(G, voll)
+    req("DELETE", "/api/ai/thread", G)
+    ai_jobs.to_thread(G, "Milch kaufen", None, "aufgabe", {"type": "plan", "title": "Milch", "job": None})
+    ok("4255: Auftrag im Gespraech zaehlt nicht als Frage, die Grenze bremst ihn nicht",
+       asks(G) == {"q": voll, "f": []} and len(q("SELECT 1 FROM ai_turn WHERE uid=?", (G,))) == 2, (len(asks(G)["q"]), asks(G)["q"][-1:]))
     # Aufraeumen
     neu = time.time()
     set_asks(G, [neu - 90000, neu - 5], [neu - 90000])
