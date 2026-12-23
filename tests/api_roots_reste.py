@@ -382,9 +382,14 @@ def part_vorlagen():
 
 def waehrend_web_speichert(nid, blocks, fn):
     """Die Seite nid wird gerade gespeichert (Transaktion offen), waehrend fn() laeuft; danach wird sie bestaetigt."""
+    return waehrend("UPDATE note SET body=?, rev=rev+1 WHERE id=?", (json.dumps({"blocks": blocks}), nid), fn)
+
+
+def waehrend(sql, args, fn):
+    """fn() laeuft, waehrend sql in einer offenen Transaktion steht; bestaetigt wird, sobald fn() an der Zeilensperre wartet."""
     out = {}
     with db.connect() as c:
-        c.execute("UPDATE note SET body=?, rev=rev+1 WHERE id=?", (json.dumps({"blocks": blocks}), nid))
+        c.execute(sql, args)
         t = threading.Thread(target=lambda: out.setdefault("r", fn()))
         t.start()
         wartet, bis = False, time.time() + 30
@@ -470,13 +475,24 @@ def part_zurueck():
     web_arch(E)
     st, d = arch(T, K, False)
     ok("Elternseite noch archiviert -> 409, nichts nach oben gehaengt",
-       nein(st, d, 409, d.get("code")) and stand(K) == (True, E, False) and stand(K1)[0], (st, d))
+       nein(st, d, 409, "conflict") and stand(K) == (True, E, False) and stand(K1)[0], (st, d))
     st, d = arch(T, K1, False)
     ok("... auch zwei Ebenen darunter", st == 409 and stand(K1) == (True, K, False), (st, d))
     err, m = tool(T, "archive_page", id=K, archived=False)
     ok("... MCP ebenso", err is True and stand(K) == (True, E, False), m)
     st, d = arch(T, E, False)
     ok("erst die Elternseite: alles wieder da", st == 200 and d.get("count") == 3 and not stand(K1)[0], (st, d))
+
+    E2 = page("Eltern gleichzeitig", R)
+    K2 = page("Kind gleichzeitig", E2)
+    wartet, r = waehrend("UPDATE note SET archived=? WHERE id IN (?, ?)", (time.time(), E2, K2), lambda: arch(T, K2, False))
+    ok("Elternseite wird waehrend des Zurueckholens archiviert -> 409, nichts nach oben gehaengt",
+       wartet and r and r[0] == 409 and stand(K2) == (True, E2, False), (wartet, r, stand(K2)))
+    W2 = page("gleichzeitig verschoben", R)
+    web_arch(W2)
+    wartet, r = waehrend("UPDATE note SET parent_id=? WHERE id=?", (O, W2), lambda: arch(T, W2, False))
+    ok("waehrend des Zurueckholens hinausverschoben -> 404, bleibt archiviert",
+       wartet and r and r[0] == 404 and stand(W2) == (True, O, False), (wartet, r, stand(W2)))
 
     OP = page("oben aussen", O)
     RR = page("eigene Wurzel", OP)
@@ -578,6 +594,13 @@ def part_zeilen():
                        ("archive_page", {"id": Z}), ("trash_page", {"id": Z})):
         err, m = tool(T, name, **args)
         ok(f"nur lesend: MCP {name} -> not_found, nichts geaendert", mcp_nein(err, m, "not_found") and bild() == vorher, m)
+    TV = token("4269 zeilen vorlage", SCOPES, [VDB])
+    st, d = call("GET", f"/api/v1/pages/{Z}", bearer=TV)
+    st2, d2 = v1(TV, Z, title="neu")
+    ok("Vorlagen-Datenbank selbst als root: Zeile lesbar, nicht aenderbar", (st, st2) == (200, 404) and bild() == vorher, (st, st2, d2))
+    TZ = token("4269 zeilen selbst", SCOPES, [Z])
+    st, d = v1(TZ, Z, title=wort + " neu")
+    ok("genau diese Zeile als root: ausdruecklich freigegeben, aenderbar", st == 200 and bild()[0][0][0] == wort + " neu", (st, d))
     web_arch(Z)
     st, d = arch(T, Z, False)
     ok("archivierte Vorlagen-Zeile: Zurueckholen -> 404 (nur lesend)", st == 404 and stand(Z)[0], (st, d))
