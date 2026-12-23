@@ -2251,8 +2251,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Token in Adressen gehen nicht an das KI-Modell (4237).** Geheime Werte hinter `?` oder `#` (etwa `token`, `key`,
   `sig`, `code`, `password`, vorsignierte Adressen, lange Zufallswerte) ersetzt Saga vor jeder Anfrage an das Modell
   durch einen Platzhalter; der Rest der Adresse bleibt lesbar. Gespeichertes ändert sich nicht, und in der Antwort steht
-  wieder die echte Adresse – nur dort, wo dieselbe Adresse beginnt. Baut das Modell sie um, wird die Antwort verworfen;
-  ein gekappter oder veränderter Vorschlag lässt sich nicht zum Ersetzen übernehmen. Schnittstellen für
+  wieder die echte Adresse – nur dort, wo dieselbe Adresse beginnt. Baut das Modell sie um, wird die Antwort verworfen.
+  „Verbessern“ und „Übersetzen“ bieten „Ersetzen“ für einen Block mit solchen Werten nur an, wenn der Vorschlag genau
+  dieselben Adressen enthält; bei gekappten Antworten und gekürzten Blöcken wird gar nichts ersetzt. Schnittstellen für
   eigene Programme (API, MCP) liefern Inhalte unverändert.
 - **KI-Datenrahmen: Erkennung der Markierung vereinheitlicht (2532).** Normale Texte bleiben unverändert.
 - **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.

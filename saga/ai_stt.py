@@ -629,6 +629,7 @@ async def durchreichen(request, uid, lang, c, tag="", pruefe=None, dev=None, pro
     letzte Pruefung des Aufrufers mit der frischen Einstellung direkt vor dem Senden (Raumdisplay: Ziel noch das
     bestaetigte, Pruefer 2972; ausserdem Faehigkeit ai und Diktat-nur-auf-dem-Geraet des Besitzers, 2990). Darf
     ein Coroutine-Ergebnis liefern. prompt (3109, nur Raumgeraete): Hinweis an den Dienst (send), siehe nur_hinweis."""
+    prompt = ai_frame.ohne_werte(prompt) if prompt else ""      # 4237: nur_hinweis vergleicht mit dem Gesendeten
     fmt = CTYPES.get((request.headers.get("content-type") or "").split(";")[0].strip().lower())
     if fmt is None:
         return _err(400, "format")
@@ -718,6 +719,7 @@ async def aus_bytes(uid, data, fmt, lang, c, tag="", pruefe=None, dev=None, prom
     ESPHome-Verbindung, nicht als HTTP-Koerper) -> (status, dict) mit {text, dur, lang, cut} bzw. {code, ...}. Dieselben
     Grenzen je uid/Server und je Geraet (take/free), check_audio, blocked_now, pruefe direkt vor dem Senden, send,
     clean_text, Messwert. Ton und Text nie im Log; der Puffer wird am Ende ueberschrieben."""
+    prompt = ai_frame.ohne_werte(prompt) if prompt else ""      # 4237
     if fmt not in ("wav", "ogg"):
         return 400, {"code": "format"}
     if len(data) > MAX_BYTES:

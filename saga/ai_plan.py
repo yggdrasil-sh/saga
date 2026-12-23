@@ -966,7 +966,8 @@ def _ask_model(uid, c, msgs, schema, emit_status, stop):
     """Ein Modellaufruf (Pool job) -> (text, lines?). schema None = Zeilenformat."""
     buf = []
     ai.stream_metered(uid, "job", c, msgs, buf.append, stop, max_tokens=PLAN_TOKENS,
-                      status=(lambda s: emit_status({"thinking": True})) if emit_status else None, schema=schema)
+                      status=(lambda s: emit_status({"thinking": True})) if emit_status else None, schema=schema,
+                      json_antwort=True)        # parse() liest JSON auch beim Rueckfall ohne Schema
     return "".join(buf)
 
 
@@ -1367,12 +1368,12 @@ def selftest(c=None):
             for attempt in range(2):
                 buf = []
                 try:
-                    ai.stream_model(c, msgs, buf.append, max_tokens=PLAN_TOKENS, schema=schema)
+                    ai.stream_model(c, msgs, buf.append, max_tokens=PLAN_TOKENS, schema=schema, json_antwort=True)
                 except ai.SchemaUnsupported:
                     lines, schema = True, None
                     msgs = messages(mode, case["q"], cx, cands, rs, lines=True)
                     try:
-                        ai.stream_model(c, msgs, buf.append, max_tokens=PLAN_TOKENS)
+                        ai.stream_model(c, msgs, buf.append, max_tokens=PLAN_TOKENS, json_antwort=True)
                         ai.no_schema(c)
                     except ai.AIError:
                         break

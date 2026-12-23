@@ -561,12 +561,15 @@ def chunks(fmt, body, size=CHUNK, head=()):
     """Auszuege einer Seite: Bloecke zusammengefasst bis etwa size Zeichen; head = Bloecke davor (Eigenschaften)."""
     cur = ""
     for s in list(head) + _block_texts(fmt, body):
-        while len(s) > size * 2:                           # sehr lange Bloecke teilen
+        while len(s) > size * 2:                           # sehr lange Bloecke teilen, nie in einer Adresse (4237)
             if cur:
                 yield cur
                 cur = ""
-            yield s[:size]
-            s = s[size:]
+            ende, weiter = ai_frame.schnitt(s, size)
+            yield s[:ende]
+            s = s[weiter:]
+        if not s:
+            continue
         if cur and len(cur) + len(s) + 1 > size:
             yield cur
             cur = ""
@@ -1726,7 +1729,8 @@ def no_schema(c):
     _NO_SCHEMA.add(_mkey(c))
 
 
-def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=None, schema=None, einsetzen=True):
+def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=None, schema=None, einsetzen=True,
+                 json_antwort=False):
     """Synchron (im Thread): sichtbare Antwort Stueck fuer Stueck an emit(text); status('thinking') einmal, sobald das
     Modell nachdenkt. stop() -> True bricht ab. -> {'cut': bool} (Antwort abgeschnitten). Wirft AIError.
     Zeitlimits: bis zum ersten Stueck und zwischen zwei Stuecken wait_limit, insgesamt total_limit.
@@ -1738,11 +1742,12 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
     der Aufrufer mit no_schema(), wenn es ohne Schema klappt).
     4237: Geheime Werte in Adressen verlassen Saga nicht - die Anfrage geht mit Platzhaltern hinaus, emit() bekommt die
     echten Werte zurueck (ai_frame.Verbergen/Restorer). Baut das Modell eine solche Adresse um: AIError.
-    einsetzen=False: die Antwort bleibt mit Platzhaltern (sie geht nach aussen, z. B. als Suchanfrage)."""
+    einsetzen=False: die Antwort bleibt mit Platzhaltern (sie geht nach aussen, z. B. als Suchanfrage).
+    json_antwort=True: der Aufrufer liest JSON, auch ohne schema (nur dann trennen Zeichenketten-Grenzen Adressen)."""
     stop = stop or (lambda: False)
     verb = ai_frame.Verbergen()
     messages = verb.mask_messages(messages)
-    zurueck = ai_frame.Restorer(verb, t("[verborgen]"), schema is not None) if verb.werte and einsetzen else None
+    zurueck = ai_frame.Restorer(verb, t("[verborgen]"), json_antwort or schema is not None) if verb.werte and einsetzen else None
     umgebaut = t("Die KI hat eine Adresse mit verborgenem Wert verändert. Ihre Antwort wurde verworfen – bitte noch einmal versuchen.")
     prov, base = c.get("provider"), (c.get("url") or "").rstrip("/")
     if prov == "ollama":
@@ -1928,7 +1933,7 @@ def _usage(n_in, n_out):
 
 
 def stream_metered(uid, pool, c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=None, res=None, job_running=False,
-                   schema=None, einsetzen=True):
+                   schema=None, einsetzen=True, json_antwort=False):
     """stream_model mit Einheiten (2.6 K-A5, saga/ai_units.py): vorher schaetzen und im Pool belegen, nachher abrechnen
     (Zeichen/4, ohne Antwort 0, echte Tokens nur als Messwert). Pool ask misst nur - Fehler der Messung stoeren die Antwort
     nie. job/idea: res vom Aufrufer (ai_units.reserve) oder hier belegt; kein Platz im Tagespool -> ai_units.NoBudget."""
@@ -1950,7 +1955,8 @@ def stream_metered(uid, pool, c, messages, emit, stop=None, max_tokens=MAX_TOKEN
         emit(s)
     r = None
     try:
-        r = stream_model(c, messages, out, stop, max_tokens=max_tokens, status=status, schema=schema, einsetzen=einsetzen)
+        r = stream_model(c, messages, out, stop, max_tokens=max_tokens, status=status, schema=schema, einsetzen=einsetzen,
+                         json_antwort=json_antwort)
         return r
     finally:
         u = (r or {}).get("usage") or {}
@@ -2523,10 +2529,9 @@ async def api_ai_page(nid: int, request: Request):
         budget = max(1000, min(50000, int(c.get("context") or 8000)))
         truncated = len(text) > budget
         if truncated and action in ("summarize", "tasks"):  # lange Seite: Anfang und Ende (dort stehen oft Ergebnisse)
-            head = int(budget * 0.7)
-            text = text[:head] + "\n[…]\n" + text[-(budget - head - 5):]
-        else:
-            text = text[:budget]
+            text = ai_frame.anfang_und_ende(text, budget)    # 4237: keine angeschnittene Adresse
+        elif truncated:
+            text = text[:ai_frame.schnitt(text, budget)[0]]
         quota = int(c.get("quota") or 0)
         left = await asyncio.to_thread(_take_quota, uid, quota)
     except BaseException:
@@ -2551,7 +2556,8 @@ async def api_ai_page(nid: int, request: Request):
             if clean != answer:                            # Einleitung des Modells weglassen (Kopieren/Einfuegen)
                 out["text"] = clean
             out["blocks"] = [{"id": p[0], "type": p[1], "replaceable": p[1] in TEXT_TYPES} for p in picked]
-            out["segments"] = segs if len(segs) == len(picked) and all(              # 4237: kein Token geht verloren
+            # ein gekuerzter Block ersetzt nichts (der Rest ginge verloren); 4237: Adressen mit Token bleiben genau
+            out["segments"] = segs if not truncated and len(segs) == len(picked) and all(
                 ai_frame.gleiche_werte(p[2], s) for p, s in zip(picked, segs)) else None
         return out
     return _respond(uid, c, page_messages(action, title, text, target, bool(pairs)), [_fmt("sources", {"sources": src1})],

@@ -22,6 +22,7 @@ Nachricht der Person enthalten. Nur Standardbibliothek; saga/mcp.py nutzt fold/n
 Geheime Werte in Adressen (4237): Verbergen/Restorer, angewendet in saga.ai.stream_model.
 Tests: tests/datenrahmen.py (jede Variante auf jedem KI-Weg).
 """
+import bisect
 import functools
 import html
 import os
@@ -261,13 +262,42 @@ def _adressen(s):
             yield m.start() + a.start(), m.end()
 
 
+def adresse_bei(adr, i):
+    """(von, bis) aus adr (= list(_adressen(text))), in deren Innerem ein Schnitt bei i laege, sonst None."""
+    k = bisect.bisect_left(adr, (i, 0)) - 1
+    return adr[k] if k >= 0 and adr[k][1] > i else None
+
+
+def schnitt(s, size, adr=None):
+    """Stelle zum Kuerzen oder Teilen bei hoechstens size Zeichen -> (ende, weiter): nie so, dass ein Rest einer Adresse
+    ohne ihren Anfang an das Modell geht (dort erkennt Verbergen den Wert nicht mehr). Vor die Adresse schneiden; beginnt
+    das Stueck mit ihr, sie ganz lassen (bis _ADRESSE_GANZ), sonst den Rest des Laufs weglassen."""
+    a = adresse_bei(list(_adressen(s)) if adr is None else adr, size)
+    if not a:
+        return size, size
+    von, bis = a
+    if von > 0:
+        return von, von
+    return (bis, bis) if bis <= _ADRESSE_GANZ else (size, bis)
+
+
+def anfang_und_ende(s, budget):
+    """Lange Seite zum Zusammenfassen: Anfang und Ende, beide ohne angeschnittene Adresse."""
+    adr = list(_adressen(s))
+    kopf = int(budget * 0.7)
+    ende = len(s) - (budget - kopf - 5)
+    a, b = adresse_bei(adr, kopf), adresse_bei(adr, ende)
+    return s[:a[0] if a else kopf] + "\n[…]\n" + s[b[1] if b else ende:]
+
+
 def _erst(adr):
     """Stelle des ersten "?" bzw. "#" - nur dahinter gibt es Werte ("https://host&token=x" ist Teil des Rechnernamens)."""
     return min(i for i in (adr.find("?"), adr.find("#")) if i >= 0)
 
 
 _TEIL = re.compile(r"(?P<sep>&amp;|[?#&])(?P<teil>(?:(?!&amp;)[^?#&])*)")
-_SATZZEICHEN = ".,;:!?)]}*~>…"
+_SATZZEICHEN = ".,;:!?)]}*~>…“”«。，）—"
+_ADRESSE_GANZ = 4000        # so lang darf ein Stueck werden, damit eine Adresse darin ganz bleibt
 # Namen, deren Wert immer geheim ist / erst ab 6 Zeichen mit Ziffer oder Grossbuchstabe (?code=de, ?key=title bleiben)
 _IMMER = re.compile(r"(?:.*(?:token|secret|passw(?:or)?d|passwort|kennwort|signature)|.*(?:_key|_sig)|apikey|api_?secret|authkey|pwd|passwd|sig|jwt|"
                     r"hmac|pw|sessionid|session_id|phpsessid|jsessionid|awsaccesskeyid|googleaccessid|x_amz_credential|x_goog_credential)")
@@ -342,17 +372,17 @@ class Verbergen:
             self.werte[ph] = wert
         return ph
 
-    def _adresse(self, adr):
+    def _adresse(self, adr, zeichen=_SATZZEICHEN):
         out, pos, neu = [], 0, ""
         for i, t in enumerate(_TEIL.finditer(adr, _erst(adr))):
             if i >= _TEILE_MAX:                              # Rest am Stueck: Aufwand und Speicher bleiben begrenzt
                 start = t.start("teil")
-                v = adr[start:].rstrip(_SATZZEICHEN)
+                v = adr[start:].rstrip(zeichen)
                 geheim = bool(v) and not _PH_RX.fullmatch(v)
             else:
                 k, gleich, v = t.group("teil").partition("=")
                 start = t.start("teil") + (len(k) + 1 if gleich else 0)
-                v = (v if gleich else k).rstrip(_SATZZEICHEN)
+                v = (v if gleich else k).rstrip(zeichen)
                 # ohne "=": nur ein langer Zufallswert als ganzes Fragment bzw. Abfrage (Schluessel hinter "#")
                 geheim = _geheim(k, v) if gleich else (t.group("sep") in "?#" and _zufall(v))
             if geheim:
@@ -372,7 +402,8 @@ class Verbergen:
         out, pos = [], 0
         for von, bis in _adressen(s):
             out.append(s[pos:von])
-            out.append(self._adresse(s[von:bis]))
+            # "_Adresse_" (kursiv): der Unterstrich gehoert nur dann nicht zum Wert - Token duerfen auf "_" enden
+            out.append(self._adresse(s[von:bis], _SATZZEICHEN + ("_" if s[von - 1:von] == "_" else "")))
             pos = bis
         return "".join(out) + s[pos:]
 
@@ -410,16 +441,39 @@ def _anfang_passt(vorher, anfang, json_antwort=False):
     return False
 
 
+def _maskiert(s, i):
+    """Steht vor s[i] eine ungerade Zahl "\\"?"""
+    n = 0
+    while i - n > 0 and s[i - n - 1] == "\\":
+        n += 1
+    return n % 2 == 1
+
+
+def _offene_klammer(s):
+    """Stelle des letzten "<", hinter dem weder ">" noch eine Leerzeile folgt (ein Zeilenumbruch allein beendet ein
+    "<...>"-Ziel nicht; "\\<" und "\\>" zaehlen nicht), sonst -1. Ueber den ganzen Text, nicht nur das Fenster."""
+    offen = s.rfind("<")
+    while offen >= 0 and _maskiert(s, offen):
+        offen = s.rfind("<", 0, offen)
+    if offen < 0:
+        return -1
+    zu = s.find(">", offen)
+    while zu >= 0 and _maskiert(s, zu):
+        zu = s.find(">", zu + 1)
+    return -1 if zu >= 0 or re.compile(r"\n[ \t\r]*\n").search(s, offen) else offen
+
+
 def _davor_frei(davor, anfang, original, json_antwort, ergaenzt=True):
     voll = "://" in anfang
     fenster = davor[-_FENSTER:]
-    trenner = r"[ \t\r\n]" + (r'|(?<!\\)"|\\[nrt]' if json_antwort else "")       # JSON: Zeichenketten-Grenzen
+    # JSON: Zeichenketten-Grenzen - nur mit gerader Zahl "\" vor dem Anfuehrungszeichen bzw. ungerader vor n/r/t
+    trenner = r"[ \t\r\n]" + (r'|(?<!\\)(?:\\\\)*(?:"|\\[nrt])' if json_antwort else "")
     teile = re.split(trenner, fenster)
     if len(teile) == 1 and len(davor) > _FENSTER:
         return False                                         # Anfang des Laufs nicht zu sehen
     lauf = teile[-1]
-    offen = fenster.rfind("<")                               # "<https://fremd/?u= https://...>": Leerraum in <...>
-    if offen >= 0 and not re.search(r"[>\n]", fenster[offen:]) and re.search(r"[./\\?]", fenster[offen:len(fenster) - len(lauf)]):
+    offen = _offene_klammer(davor)                           # "<https://fremd/?u= https://...>": Leerraum in <...>
+    if offen >= 0 and re.search(r"[./\\?]", davor[offen:len(davor) - len(lauf)]):
         return False
     if not voll and ergaenzt and not anfang.startswith("/"):
         lauf = re.sub(r"https?:$" if anfang.startswith("//") else r"(?:https?:)?//$", "", lauf, flags=re.I)
@@ -438,12 +492,37 @@ def _davor_frei(davor, anfang, original, json_antwort, ergaenzt=True):
     return lauf[-1] in _OEFFNET and (lauf[-1] not in _EMPHASE or set(lauf) <= _OEFFNET)
 
 
+def _ganze_adressen(maskiert):
+    """Alle Adressen eines maskierten Textes zum Vergleich: ohne "https://", "&amp;" als "&", ohne Satzzeichen am Ende.
+    Steht im selben Lauf etwas davor, das zur Adresse gehoeren koennte, bleibt es dabei."""
+    out = []
+    for m in _LAUF.finditer(maskiert.replace("&amp;", "&")):
+        lauf = m.group()
+        a = _ANFANG.search(lauf)
+        if not a and _PH not in lauf:
+            continue
+        if a:
+            davor = unicodedata.normalize("NFKC", lauf[:a.start()])
+            text = davor[:-2] if davor.endswith("](") else davor            # "[Linktext](Adresse)"
+            if davor.endswith("]("):
+                harmlos = not _SPERRT.search(text)
+            else:                                        # oeffnende Zeichen; vor "schema://" auch Text ohne Leerraum (CJK)
+                harmlos = all(c in _OEFFNET or ("://" in a.group() and not c.isascii()) for c in davor)
+            if harmlos:
+                lauf = lauf[a.start():]
+        lauf = re.sub(r"^https://", "", lauf, flags=re.I).rstrip(_SATZZEICHEN)
+        out.append(lauf[:-1].rstrip(_SATZZEICHEN) if lauf.endswith("_") and m.group().startswith("_") else lauf)
+    return sorted(out)
+
+
 def gleiche_werte(vorher, nachher):
-    """Kommt jeder geheime Wert aus vorher gleich oft wieder in nachher vor (und keiner dazu)? Fuer Vorschlaege, die den
-    Text ersetzen (Verbessern, Uebersetzen)."""
+    """Darf nachher den Text vorher ersetzen (Verbessern, Uebersetzen)? Jeder geheime Wert kommt gleich oft vor und keiner
+    dazu. Enthaelt vorher verborgene Werte, muessen ausserdem genau dieselben vollstaendigen Adressen in nachher stehen -
+    keine fremde, geaenderte, fehlende oder zusaetzliche. Damit muss hier keine Schreibweise einzeln bekannt sein."""
     v = Verbergen()
     a, b = v.mask(vorher), v.mask(nachher)
-    return sorted(_PH_RX.findall(a)) == sorted(_PH_RX.findall(b))
+    werte = sorted(_PH_RX.findall(a))
+    return werte == sorted(_PH_RX.findall(b)) and (not werte or _ganze_adressen(a) == _ganze_adressen(b))
 
 
 def ohne_werte(s):
@@ -480,9 +559,8 @@ class Restorer:
             if len(hexa) < 8 and ende == len(roh):
                 break                                        # noch nicht vollstaendig
             ph = roh[i:ende]
-            js = self.json or roh.lstrip().startswith(("{", "```json"))
             vorher = roh[:i].replace("&amp;", "&").replace("\\/", "/")
-            if any(_anfang_passt(vorher, a, js) for a in self.v.anfang.get(ph, ())):
+            if any(_anfang_passt(vorher, a, self.json) for a in self.v.anfang.get(ph, ())):
                 out.append(self.v.werte[ph])
             else:
                 lauf = re.split(r"\s", vorher)[-1]
