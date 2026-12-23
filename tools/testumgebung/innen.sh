@@ -27,6 +27,8 @@ RN=$(basename "$F")
 REIHE_ENV=()
 case $RN in
   erwaehnungen.py) REIHE_ENV=(SAGA_MENTION_DELAY=1) ;;
+  # 4345: Server meldet jede verschachtelte Pool-Verbindung in seinem Protokoll (die Reihe prueft es)
+  pool_rest.py)    REIHE_ENV=(SAGA_DB_WACHE=1) ;;
   collab.py|browser_tiptap_live.js) REIHE_ENV=(COLLAB_MAT_DELAY=0.5 COLLAB_COMPACT_IDLE=3) ;;   # 3309: Live-Reihe wartet nur 1,2-1,5 s auf die Materialisierung
   ki_web.py)       REIHE_ENV=(SEARXNG_URL=http://127.0.0.1:18292 SEARXNG_SECRET=umg-nur-test-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')) ;;
   # 3299: Schnellsuche im Web - die Reihe startet die SearXNG-Attrappe selbst (HK_FAKESEARX_PORT)

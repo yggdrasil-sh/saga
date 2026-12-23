@@ -202,11 +202,12 @@ def main():
     marke("vorher")
     auth._settings_cache["t"] = time.time() - 6
     echt, gelesen, weiter = auth._dec, threading.Event(), threading.Event()
+    fortgesetzt = []
 
     def bremse(v):
         if threading.current_thread().name == "st4-lader":
             gelesen.set()
-            weiter.wait(10)
+            fortgesetzt.append(weiter.wait(10))     # False = nach 10 s von selbst weiter: nicht ueberlappt
         return echt(v)
 
     auth._dec = bremse
@@ -220,8 +221,8 @@ def main():
     finally:
         weiter.set()
         auth._dec = echt
-    ok("... dabei wirklich ueberlappt (Lader angehalten, danach beendet)", ueberlappt and not th.is_alive(),
-       (ueberlappt, th.is_alive()))
+    ok("... dabei wirklich ueberlappt (Lader angehalten, erst nach dem Speichern weiter, danach beendet)",
+       ueberlappt and fortgesetzt and all(fortgesetzt) and not th.is_alive(), (ueberlappt, fortgesetzt, th.is_alive()))
     jetzt = auth.settings().get("st4_marke")
     ok("Speichern waehrend eines Ladens: danach gilt der gespeicherte Stand", jetzt == "gespeichert", jetzt)
 

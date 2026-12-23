@@ -80,6 +80,7 @@ Slot wird nie angefasst (die Reihe geht an einen anderen Arbeiter). Exit-Code 0 
   | Reihe | Variablen |
   |---|---|
   | `erwaehnungen.py` | `SAGA_MENTION_DELAY=1` |
+  | `pool_rest.py` | `SAGA_DB_WACHE=1`: der Server meldet in seinem Protokoll (`DB-WACHE: …`) jede Pool-Verbindung, die ein Faden holt, während er schon eine hält. Als `SAGA_DB_WACHE=<Datei>` auch für einen ganzen Lauf nutzbar (`gesamt.sh`); ohne die Variable ändert sich nichts |
   | `collab.py`, `browser_tiptap_live.js` | `COLLAB_MAT_DELAY=0.5 COLLAB_COMPACT_IDLE=3` |
   | `ki_web.py` | `SEARXNG_URL=http://127.0.0.1:18292` (Attrappe der Reihe) und ein Test-`SEARXNG_SECRET` – ohne Secret startet der Server nicht |
   | `webhooks.py` | `SAGA_WEBHOOK_DEBOUNCE=1 SAGA_WEBHOOK_RETRY_SCALE=0.02` |

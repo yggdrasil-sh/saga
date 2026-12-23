@@ -204,6 +204,28 @@ def speicherwege(url):
 
     weg("Galerie-Vorlage: Inhalt pruefen", vorlage)
 
+    # Bild in einem synchronisierten Block, ueber eine KOPIE geaendert: die Pruefung laeuft beim Durchschreiben (synced.py)
+    def seite(titel, bloecke):
+        n = req("POST", "/api/notes", BEN, {"title": titel})[1]["id"]
+        st, d = req("PATCH", f"/api/notes/{n}", BEN, {"format": "blocks", "body": json.dumps({"blocks": bloecke})})
+        assert st == 200, (st, d)
+        return n
+
+    quelle = seite("pz quelle", [{"id": "s1", "type": "synced", "data": {"blocks": blocks("orig", url)}}])
+    with connect() as c:
+        sid = json.loads(c.execute("SELECT body FROM note WHERE id=?", (quelle,)).fetchone()[0])["blocks"][0]["data"]["sid"]
+    kopie = seite("pz kopie", [{"id": "k1", "type": "synced", "data": {"sid": sid}}])
+
+    def durchschreiben():
+        inhalt = [{"id": "k1", "type": "synced", "data": {"sid": sid, "blocks": blocks("ueber die Kopie", url)}}]
+        out = pages._note_update(BEN, kopie, {"format": "blocks", "body": json.dumps({"blocks": inhalt})})
+        assert getattr(out, "status_code", 200) == 200, out.body
+
+    weg("Bild ueber eine synchronisierte Kopie speichern", durchschreiben)
+    with connect() as c:
+        neu = c.execute("SELECT body FROM note WHERE id=?", (quelle,)).fetchone()[0]
+    ok("... und wirklich ins Original durchgeschrieben", "ueber die Kopie" in neu, neu[:200])
+
 
 def datei_regel(url):
     """Die Pruefung sieht jetzt auch die offene Transaktion des Aufrufers - lockerer darf sie dadurch nicht sein."""
@@ -236,16 +258,18 @@ def datei_regel(url):
 def main():
     db.wait_ready()
     cleanup()
-    for u in (BEN, ANNA):
-        auth.create_user(u, "pz-Passwort-4326!", u)
-    url = hochladen(BEN)
-    echter_server(url)
-    speicherwege(url)
     try:
-        datei_regel(url)
-    except Exception as ex:  # noqa: BLE001
-        ok("Datei-Regel geprueft", False, f"{type(ex).__name__}: {ex}")
-    cleanup()
+        for u in (BEN, ANNA):
+            auth.create_user(u, "pz-Passwort-4326!", u)
+        url = hochladen(BEN)
+        echter_server(url)
+        speicherwege(url)
+        try:
+            datei_regel(url)
+        except Exception as ex:  # noqa: BLE001
+            ok("Datei-Regel geprueft", False, f"{type(ex).__name__}: {ex}")
+    finally:                                    # auch bei Abbruch: nichts liegen lassen
+        cleanup()
 
 
 if __name__ == "__main__":
