@@ -1368,6 +1368,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Verknüpfungen zum Papierkorb bleiben erhalten (4357).** Spalte umbenennen, Ansicht ändern oder eine Zeile speichern
+  entfernte bisher Verknüpfungen zu Einträgen im Papierkorb; nach dem Wiederherstellen fehlte die eine Richtung.
 - **API/MCP: Schlüssel mit Seitenbeschränkung können Archiviertes zurückholen (4269).** Bisher ging nur Archivieren,
   Zurückholen gab `404`. Jetzt geht es für eigene Seiten innerhalb der freigegebenen Seitenbäume. Müsste die Seite dafür
   nach oben gehängt werden oder bliebe sie unsichtbar, weil darüber noch Archiviertes liegt, antwortet die API mit `409`.
