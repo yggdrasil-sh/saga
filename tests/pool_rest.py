@@ -4,7 +4,8 @@ laesst bei vollem Pool (12) alle 15 s aufeinander warten.
 A) echter Server: 40 gleichzeitige Anfragen je Weg, jede von einem eigenen Konto (kalte Zwischenspeicher) - gemessen.
 B) echter Server mit der Wache (SAGA_DB_WACHE=1, innen.sh setzt sie fuer diese Reihe): alle Routen einmal mit Anmeldung
    und vorhandenen Daten aufrufen - das Protokoll des Servers meldet keine zweite Verbindung.
-C) im Prozess: voller Pool beim ersten eigenen Handle; ein gescheitertes Laden der Titelbild-Galerie bleibt nicht liegen.
+C) im Prozess: voller Pool beim ersten eigenen Handle (er bleibt, auch wenn der Aufrufer nur liest);
+   ein gescheitertes Laden der Titelbild-Galerie bleibt nicht liegen.
 
 Braucht einen Server (HK_TEST_BASE, SESSION_SECRET) und Postgres. Konten pr-*, raeumt auf.
 Aufruf (saga-test): umgebung.sh lauf server <slot> pool_rest.py"""
@@ -212,14 +213,34 @@ def im_prozess():
     u = konten("hd", 1)[0]
     with voller_pool(frei=1):
         t0 = time.time()
-        with connect() as c, c:                        # der letzte Platz
+        with connect() as c:                           # der letzte Platz; der Aufrufer liest nur (wie federation._proxy)
             h = federation.own_handle(c, u)
         dauer = time.time() - t0
-    ok("Voller Pool, erster eigener Handle: ohne langes Warten, in der Transaktion des Aufrufers angelegt",
-       bool(h) and dauer < 5, (h, round(dauer, 2)))
+    ok("Voller Pool, erster eigener Handle: ohne langes Warten", bool(h) and dauer < 5, (h, round(dauer, 2)))
     with connect() as c:
         r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (u,)).fetchone()
-    ok("... und gespeichert", r and r[0] == h, r)
+    ok("... und gespeichert, obwohl der Aufrufer nichts festschreibt", r and r[0] == h, (h, r and r[0]))
+
+    viele, erhalten = konten("hs", 30), {}
+
+    def lesend(x):
+        try:
+            with connect() as c:
+                erhalten[x] = federation.own_handle(c, x)
+                time.sleep(0.05)                       # haelt die Verbindung weiter, schreibt nichts fest
+        except Exception as ex:  # noqa: BLE001
+            erhalten[x] = type(ex).__name__
+    t0 = time.time()
+    faeden = [threading.Thread(target=lesend, args=(x,)) for x in viele]
+    for f in faeden:
+        f.start()
+    for f in faeden:
+        f.join()
+    dauer = time.time() - t0
+    with connect() as c:
+        da = dict(tuple(x) for x in c.execute("SELECT uid, handle FROM fed_handle WHERE uid = ANY(?)", (viele,)).fetchall())
+    falsch = [x for x in viele if da.get(x) != erhalten.get(x)]
+    ok("30 erste Handles gleichzeitig, Aufrufer liest nur: alle bleiben", not falsch and dauer < 8, (len(falsch), round(dauer, 2)))
 
     a, b = konten("kn", 2)
     knapp("BookOrbit-Sammelseite anlegen (Sperre)", lambda: bookorbit_pages._home(a, "de"))
