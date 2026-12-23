@@ -60,7 +60,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 import auth
 from db import connect as _db
 from saga import ai_ctx, ai_frame, ai_say, ai_units, ai_web, avatars, bus, caps, dbcalc, i18n, netguard
-from saga.core import CA_FILE, E, TZ, _api_guard, _bad, _body, konto_da, t
+from saga.core import CA_FILE, E, TZ, _api_guard, _bad, _body, konto_da, konto_id, t
 from saga.netguard import Blocked, guarded_client, is_public
 from saga.notes import _calc_value, _iter_blocks, blocks_text
 from saga.sharing import RANK, Access, access, groups_of, is_remote, mask_links, names, viewer
@@ -326,10 +326,10 @@ def history_on(c, uid):
     return bool(r and r[0] == "1")
 
 
-def _save_history(uid, question, answer, sources, opts, web=None, rid=None, ctx=None):
+def _save_history(uid, question, answer, sources, opts, web=None, rid=None, ctx=None, kid=None):
     """ctx (2.6 K-A4): Kontext-Ausweis - seine Kennungen (read) kommen mit in den Eintrag (ai_ctx.record)."""
     with _db() as c, c:
-        if not konto_da(c, uid) or not history_on(c, uid):
+        if not konto_da(c, uid, kid) or not history_on(c, uid):
             return None
         meta = {"ids": [s["id"] for s in sources], "opts": opts}
         if web:                                            # Webquellen (2.1): Titel und Adresse, Nummern nach den Seiten
@@ -2297,6 +2297,7 @@ async def api_ai_ask(request: Request):
         return _bad(t("Bitte eine Frage eingeben."))
     if len(q) > Q_MAX:
         return _bad(t("Die Frage ist zu lang (höchstens {n} Zeichen).", n=Q_MAX))
+    kid = await asyncio.to_thread(konto_id, uid)
     c, err = await _gate(uid)
     if err is not None:
         return err
@@ -2344,7 +2345,7 @@ async def api_ai_ask(request: Request):
             if answer and clean != answer.strip():              # K-T 2265: Anzeige wie im Verlauf (ohne Marker/Kennung)
                 out["text"] = clean
             hid = _save_history(uid, q, clean, srcs, {"tasks": "tasks" in cx.sources, "calendar": "calendar" in cx.sources, "web": bool(w.get("sources"))},
-                                web=w.get("sources"), rid=st.get("rid"), ctx=cx) if clean else None
+                                web=w.get("sources"), rid=st.get("rid"), ctx=cx, kid=kid) if clean else None
             if hid:
                 out["history_id"] = hid
             if w.get("sources"):
@@ -2782,8 +2783,6 @@ async def api_ai_settings(request: Request):
                 if on:
                     conn.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, 'ai_history', '1')", (uid,))
                 else:
-                    conn.execute("DELETE FROM user_kv WHERE uid=? AND k='ai_history'", (uid,))
-                    conn.execute("DELETE FROM ai_history WHERE uid=?", (uid,))
                     from saga import ai_saga                       # 2.6 K-I: Gespraech im Ort "Saga" nur noch 24 h
                     ai_saga._set_history(conn, uid, False)
                 out["history"] = on

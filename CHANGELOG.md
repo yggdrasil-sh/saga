@@ -1369,8 +1369,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 
 ### Behoben
 - **Nach dem Löschen eines Kontos entsteht kein Gespräch mehr neu (4353).** Lief beim Löschen noch eine Frage oder ein
-  Auftrag, legte Saga Gespräch und Zähler gleich wieder an. Gleichzeitiges Leeren, „Alles löschen“ und Fragen führen nicht
-  mehr zu Fehlern. Eine nach Mitternacht zurückgegebene Frage zählt auf den Tag, an dem sie gebucht wurde, und kurz vor
+  Auftrag, legte Saga Gespräch und Zähler gleich wieder an. Wird der Name sofort neu vergeben, landet die alte Antwort nicht
+  im neuen Konto. Gleichzeitiges Leeren, „Alles löschen“, Abschalten des Verlaufs und Fragen führen nicht mehr zu Fehlern. Eine nach Mitternacht zurückgegebene Frage zählt auf den Tag, an dem sie gebucht wurde, und kurz vor
   Mitternacht nennt die Grenz-Meldung richtig „übermorgen“.
 - **Ort „Saga“: Frage ohne Antwort zählt nicht mehr (2540).** Bricht das Modell ohne ein Stück Antwort ab, bleibt die
   eigene Frage sichtbar („Ohne Antwort“), zählt aber nicht für die 200 Fragen je 24 Stunden und geht nicht in den nächsten

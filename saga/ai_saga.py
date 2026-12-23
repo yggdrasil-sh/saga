@@ -62,7 +62,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from db import connect as _db
 from saga import ai_ctx, caps
-from saga.core import TZ, _api_guard, _bad, _body, konto_da, t
+from saga.core import TZ, _api_guard, _bad, _body, konto_da, konto_id, t
 from saga.netguard import is_public
 
 router = APIRouter()
@@ -666,9 +666,10 @@ def _set_history(conn, uid, on):
     if on:
         conn.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, 'ai_history', '1')", (uid,))
         return
+    tid = _lock_thread(conn, uid)                     # zuerst, wie delete_all
     conn.execute("DELETE FROM user_kv WHERE uid=? AND k='ai_history'", (uid,))
     conn.execute("DELETE FROM ai_history WHERE uid=?", (uid,))
-    if _lock_thread(conn, uid) is not None:           # ohne Zeile gibt es keine Zuege (und keine Sperre, die schuetzt)
+    if tid is not None:           # ohne Zeile gibt es keine Zuege (und keine Sperre, die schuetzt)
         conn.execute("DELETE FROM ai_turn WHERE uid=? AND created < ?", (uid, now - KEEP_OFF))
         conn.execute("UPDATE ai_turn SET expires = created + ? WHERE uid=? AND expires IS NULL", (KEEP_OFF, uid))
 
@@ -758,7 +759,7 @@ def day_full_text(uid, failed, until):
     return t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es übermorgen ab {time}.", n=n, time=hm)
 
 
-def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None, at=None):
+def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None, at=None, kid=None):
     """Zug anlegen -> n. Ohne Verlauf mit Ablauf in 24 h; mit Verlauf hoechstens TURNS_MAX Zuege (gescheiterte Fragen gehen
     zuerst). at (Zeitpunkt, fuer turn_failed): Frage im Gespraech - prueft die Grenzen je 24 h (-> DayFull) und zaehlt dafuer.
     Bitten um einen Auftrag (ohne at) bremst die Grenze nie, also verbrauchen sie auch nichts davon.
@@ -766,7 +767,7 @@ def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None, 
     from saga import ai
     now = time.time() if at is None else at
     with _db() as c, c:
-        if not konto_da(c, uid):
+        if not konto_da(c, uid, kid):
             return None
         if role == "me" and at is not None:
             raw = c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, ?, '{}') ON CONFLICT (uid, k) DO UPDATE SET v=user_kv.v "
@@ -1001,6 +1002,8 @@ def delete_all(uid):
     Kontingent: ai_usage 7, ai_units 90 Tage; nur Zeitpunkte, fuer die Grenzen je 24 h: ai_asks, 4255). Gesendete
     Nachrichten bleiben bei den Empfaengern."""
     with _db() as c, c:
+        if not konto_da(c, uid):                      # das Loeschen des Kontos nimmt alles mit
+            return {"jobs": 0, "turns": 0, "history": 0}
         tid = _lock_thread(c, uid)                    # ohne Zeile: nichts zu loeschen, eine neue Frage bleibt ganz
         nj = c.execute("DELETE FROM job WHERE uid=?", (uid,)).rowcount
         nt = 0
@@ -1187,6 +1190,7 @@ async def api_thread_ask(request: Request):
     full = await asyncio.to_thread(day_full, uid)
     if full:
         return _bad(await asyncio.to_thread(day_full_text, uid, *full), 429)
+    kid = await asyncio.to_thread(konto_id, uid)
     c, err = await ai._gate(uid)
     if err is not None:
         return err
@@ -1199,15 +1203,16 @@ async def api_thread_ask(request: Request):
         # Bugs-DB 2538 (Weg A): auch ohne Treffer und ohne frueheren Zug ans Modell - ein "Hi" bekommt eine Antwort der
         # Kollegin statt "nichts gefunden" (das bleibt bei "Frag deine Seiten"); Kontingent zaehlt wie bei jedem Zug
         msgs, _nprev = await asyncio.to_thread(thread_messages, uid, q, cx.text, cx.extra)   # vor dem neuen Zug
+        day = ai._today()
         left = await asyncio.to_thread(ai._take_quota, uid, quota)
         if left == -1:
             ai._release(uid)
             return _bad(t("Dein Tageskontingent für den Assistenten ist aufgebraucht."), 429)
         at = time.time()
         try:
-            mine = await asyncio.to_thread(add_turn, uid, "me", q, at=at)  # erst nach bestandener Kontingent-Pruefung
+            mine = await asyncio.to_thread(add_turn, uid, "me", q, at=at, kid=kid)  # erst nach bestandener Kontingent-Pruefung
         except DayFull as ex:                               # die letzte freie Frage ging eben an einen anderen Prozess
-            await asyncio.to_thread(ai._refund, uid)
+            await asyncio.to_thread(ai._refund, uid, day)
             ai._release(uid)
             return _bad(await asyncio.to_thread(day_full_text, uid, *ex.args), 429)
         rid = ai.frame_rid(msgs)
@@ -1221,7 +1226,7 @@ async def api_thread_ask(request: Request):
             out["sources"] = cited
             if clean:
                 from saga import ai_frame
-                n = add_turn(uid, "ai", ai_frame.no_images(clean), zug="answer", read=cx.read,
+                n = add_turn(uid, "ai", ai_frame.no_images(clean), zug="answer", read=cx.read, kid=kid,
                              fields={"sources": [{"n": s["n"], "id": s["id"], "title": s.get("title")} for s in cited]})
                 if n:
                     out["turn"] = n

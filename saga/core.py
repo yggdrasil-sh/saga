@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from fastapi.responses import JSONResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 import auth
-from db import clean_str
+from db import clean_str, connect as _db
 from saga import i18n
 
 t = i18n.t                     # fuer die Bereiche: from saga.core import t
@@ -908,14 +908,22 @@ def form_site_ok(request, base=None):
 KONTO_SPERRE = 4353
 
 
-def konto_da(c, uid):
+def konto_id(uid):
+    """Nummer des Kontos (users.id) beim Start einer Anfrage - fuer konto_da(kid=): Name neu vergeben -> andere Nummer."""
+    with _db() as c:
+        r = c.execute("SELECT id FROM users WHERE username=?", (uid,)).fetchone()
+    return r[0] if r else 0
+
+
+def konto_da(c, uid, kid=None):
     """4353: Darf in dieser Transaktion noch etwas fuer das Konto angelegt werden? Die EINE Regel fuer alles, was nach dem
     Ende einer Anfrage schreibt (laufende Frage, Auftrag, Zaehler). Wer True bekommt, haelt bis zum Commit eine geteilte
     Sperre, auf die das Loeschen des Kontos (userdata.delete_user_data) wartet; laeuft das Loeschen schon oder ist das
     Konto weg -> False. Wartet nie, kann also nichts verklemmen. Vor anderen Sperren aufrufen, wo es geht."""
     if not c.execute("SELECT pg_try_advisory_xact_lock_shared(?, hashtext(?))", (KONTO_SPERRE, uid)).fetchone()[0]:
         return False
-    return c.execute("SELECT 1 FROM users WHERE username=?", (uid,)).fetchone() is not None
+    r = c.execute("SELECT id FROM users WHERE username=?", (uid,)).fetchone()
+    return r is not None and (kid is None or r[0] == kid)
 
 
 def _api_guard(request):

@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 import auth
 from db import connect as _db
 from saga import ai, ai_ctx, ai_frame, ai_md, ai_web, caps, chat, chat_prefs, sharing
-from saga.core import _api_guard, _bad, _body, t, user_info
+from saga.core import _api_guard, _bad, _body, konto_da, konto_id, t, user_info
 
 router = APIRouter()
 
@@ -234,6 +234,7 @@ async def api_chat_ai_ask(cid: int, request: Request):
     cx = await asyncio.to_thread(ai_ctx.select, uid, q, way="chat", budget=CTX_CHARS, want={"chat": True},
                                  chat_id=chat_id, history=hist)   # 2.6 K-A4: Verlauf nur ueber den Kontext-Ausweis
     hist = cx.history
+    kid = await asyncio.to_thread(konto_id, uid)
     c, err = await ai._gate(uid)
     if err is not None:
         return err
@@ -274,6 +275,8 @@ async def api_chat_ai_ask(cid: int, request: Request):
             # 4257: zuletzt, ueber den ganzen Text (auch Titel der Webquellen) - danach aendert nichts mehr die Antwort
             answer = ai_frame.mentions_to_text(answer, mention_namer(conn, chat_id)).strip()
             h = hashlib.sha256(answer.encode("utf-8")).hexdigest()
+            if not konto_da(conn, uid, kid):              # Konto inzwischen geloescht: kein Beleg, nichts zu senden
+                return {"text": answer, "read": cx.read}
             conn.execute("DELETE FROM chat_ai_reply WHERE created<? AND msg_id IS NULL", (time.time() - REPLY_TTL,))
             conn.execute("INSERT INTO chat_ai_reply (id, chat_id, uid, created, q_msg, sha256) VALUES (?,?,?,?,?,?)",
                          (rid, chat_id, uid, time.time(), qmsg, h))
