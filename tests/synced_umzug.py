@@ -232,6 +232,43 @@ def duplikat_gesperrt():
         ok(f"4341 {name}: die Eingabe daneben ist da", "von mir" in json.dumps(stored(nd)), stored(nd))
 
 
+def duplikat_neu_eingefuegt():
+    """Wie oben, aber das Original bleibt weg und im Duplikat steht derselbe Block inzwischen als neue Kopie (andere ID)."""
+    na, nb, nk, sid = aufbau("neu eingefuegt")
+    nd = req("POST", f"/api/notes/{na}/duplicate", A, {})[1]["id"]
+    speichern(na, lambda bl, _: synced_of(bl)["data"]["blocks"].append(P("i3", "SPAETER")))
+    speichern(na, lambda bl, _: bl.remove(synced_of(bl)))
+    t = Reiter(nd, sid, "nur rev")
+    t.kopie().pop("blocks", None)
+    speichern(nd, lambda bl, _: bl.remove(synced_of(bl)))         # erst weg, dann als Kopie neu eingefuegt
+    speichern(nd, lambda bl, _: bl.append({"id": "k2", "type": "synced", "data": {"sid": sid}}))
+    t.bl.append(P("x8", "von mir"))
+    s, e = req("PATCH", f"/api/notes/{nd}", A, {"body": json.dumps({"blocks": t.bl}), "format": "blocks", "rev": t.rev,
+                                               "merge": 1}, hdr=SYNC)
+    ist = [x for x in stored(nd) if x["type"] == "synced"]
+    with connect() as c:
+        r = c.execute("SELECT note_id, gone_at, content FROM synced_block WHERE sid=?", (sid,)).fetchone()
+    ok("4341 neu eingefuegte Kopie: alter Inhalt wird nicht zum Original", s == 200 and [x["id"] for x in ist] == ["k2"]
+       and "blocks" not in ist[0]["data"] and r[0] == na and r[1] is not None and "SPAETER" in r[2], (s, e, ist, tuple(r)))
+    ok("4341 neu eingefuegte Kopie: die Eingabe daneben ist da", "von mir" in json.dumps(stored(nd)), stored(nd))
+
+
+def innen_nur_noch_kopie():
+    """Gesperrter aeusserer Block mit einem synchronisierten Block darin; der innere ist inzwischen nur noch eine Kopie."""
+    from saga import pages
+    innen = {"id": "in", "type": "synced", "data": {"sid": "b" * 16, "blocks": [P("y1", "ALT")]}}
+
+    def doc(kind, rest):
+        return {"blocks": [{"id": "au", "type": "synced", "data": {"sid": "a" * 16, "blocks": [
+            {"id": "kl", "type": "toggle", "data": {"title": "x", "blocks": [kind]}}]}}, P("p1", rest)]}
+    base = doc(json.loads(json.dumps(innen)), "eins")
+    theirs = doc({"id": "in", "type": "synced", "data": {"sid": "b" * 16}}, "eins")
+    mine = {"blocks": [{"id": "au", "type": "synced", "data": {"sid": "a" * 16, "srev": 3}}, P("p1", "eins neu")]}
+    beiseite = pages._kopien_beiseite(mine, base, theirs, {})
+    ok("4341 innerer Block nur noch Kopie: sein alter Inhalt kommt nicht zurueck, der aeussere bleibt", not beiseite
+       and "ALT" not in json.dumps(mine) and mine["blocks"][0] == base["blocks"][0] == theirs["blocks"][0], (beiseite, mine, base))
+
+
 def main():
     from saga.i18n import set_lang
     set_lang("de")
@@ -241,6 +278,8 @@ def main():
         faelle()
         duplikat()
         duplikat_gesperrt()
+        duplikat_neu_eingefuegt()
+        innen_nur_noch_kopie()
     except Exception:
         import traceback
         traceback.print_exc()
