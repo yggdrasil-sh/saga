@@ -286,8 +286,8 @@ def gemeinsam():
 
 @contextmanager
 def einstellungen_verbindung():
-    """Zum Lesen der Einstellungen (auth.settings): eine eigene Verbindung ausserhalb des Pools. Nachgeladen wird naemlich
-    auch, waehrend der Aufrufer schon eine Pool-Verbindung haelt - eine zweite aus demselben Pool liesse bei vollem Pool
+    """Zum Lesen der Einstellungen (auth.settings) und der Titelbild-Galerie (covers, 4347): eine eigene Verbindung
+    ausserhalb des Pools. Nachgeladen wird naemlich auch, waehrend der Aufrufer schon eine Pool-Verbindung haelt - eine zweite aus demselben Pool liesse bei vollem Pool
     alle aufeinander warten (4323). Wer hier wartet, wartet nur auf ein kurzes Laden, das sonst nichts braucht.
     In gemeinsam() wie connect(): die gemeinsame Verbindung (eigene Aenderungen sichtbar)."""
     global _neben

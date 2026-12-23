@@ -22,7 +22,7 @@ import time
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-from db import clean_line, connect as _db
+from db import clean_line, connect as _db, einstellungen_verbindung
 from saga import i18n
 from saga.core import HERE, STATE_DIR, _api_guard, _bad, _body, t
 
@@ -93,8 +93,9 @@ def invalidate():
 
 
 def _rows():
+    """Ueber die Nebenverbindung (4347): geladen wird auch, waehrend der Aufrufer schon eine Pool-Verbindung haelt."""
     try:
-        with _db() as c:
+        with einstellungen_verbindung() as c:
             return c.execute("SELECT id, builtin, hidden, deleted, title, artist, date, source, url, grp, pos, created "
                              "FROM cover_gallery ORDER BY created, id").fetchall()
     except Exception as ex:  # noqa: BLE001 - Tabelle fehlt (alte Datenbank) o. a.: nur die mitgelieferten
