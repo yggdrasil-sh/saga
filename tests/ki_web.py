@@ -293,6 +293,9 @@ def run():
     s, ev, _ = K.ask(A, "Bitte suche: injektion test")
     ok(f"Bang und Markierung aus der Suchanfrage entfernt ({[x['q'] for x in SEEN]})", [x["q"] for x in SEEN] == ["foo bar"])
     SEEN.clear()
+    K.ask(A, "tokenfrage https://example.test/a?token=Erfunden123abc")
+    ok(f"4237: Suchanfrage mit Platzhalter wird verworfen, der echte Wert geht nicht hinaus ({[x['q'] for x in SEEN]})", not SEEN)
+    SEEN.clear()
     K.ask(A, "langfrage bitte")
     ok("Zu lange Suchanfrage: keine Suche", not SEEN)
 

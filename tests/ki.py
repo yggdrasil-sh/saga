@@ -435,6 +435,13 @@ def run():
        "Erfunden123abc" not in gesendet and "https://example.test/datei?id=7&token=VERBORGEN-" in gesendet and "&lang=de" in gesendet)
     ok(f"... der Vorschlag traegt die echte Adresse ({seg!r})", adr in seg and "VERBORGEN" not in seg)
     ok("... die gespeicherte Seite ist unveraendert", adr in req("GET", f"/api/notes/{pt}", A)[1]["body"].replace("&amp;", "&"))
+    davor = auth.settings(fresh=True)["ai"].get("model")
+    for modell, was in (("fake-kuerzt", "Platzhalter veraendert"), ("fake-length", "Antwort gekappt")):
+        setai(model=modell)
+        s, ev, _ = sse(f"/api/ai/page/{pt}", A, {"action": "improve", "blocks": ["b0"]})
+        dn = get(ev, "done")
+        ok(f"4237 {was}: kein Vorschlag zum Ersetzen ({dn and dn.get('segments')})", dn is not None and dn.get("segments") is None)
+    setai(model=davor)
     # --- Aufgaben/Zeilen/Auswahl (Buch-Zeile mit llama3.1:8b: Fakten statt Aufgaben) -------------------------------
     setai(model="fake-facts")
     req("PUT", "/api/account/lang", A, {"lang": "de"})                 # Meldungen unten auf Deutsch

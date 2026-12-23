@@ -162,8 +162,7 @@ def adressen():
             ("nur ein Platzhalter in Klammern", lambda u: "https://example.test/datei?id=7&token=[verborgen]")):
         for n in (1, 4000):
             aus, _b, err, _ = frage(adr, antwort, n)
-            ok(f"4237 Antwort verworfen ({name}, Stuecke {n})", "verworfen" in err and "Erfunden123abc" not in aus
-               and ("boese" not in name or "VERBORGEN" not in aus), (aus, err))
+            ok(f"4237 Antwort verworfen ({name}, Stuecke {n})", "verworfen" in err and "Erfunden123abc" not in aus, (aus, err))
     hist = [{"role": "assistant", "content": adr}, {"role": "user", "content": adr}]
     v = F.Verbergen()
     m = v.mask_messages(hist)
@@ -171,12 +170,92 @@ def adressen():
        m[0]["content"] == m[1]["content"] != adr and hist[0]["content"] == adr and len(v.werte) == 1, m)
     import time as _t
     t0 = _t.monotonic()
-    for x in ("a." * 40000 + "?", "https://" + "?a=" * 30000, "/" * 60000 + "#", "a-" * 40000 + "#", "?token=" * 20000):
-        F.Verbergen().mask(x)
-    ok("4237: Suche bleibt schnell bei langen Eingaben", _t.monotonic() - t0 < 3, _t.monotonic() - t0)
+    def fuellen(u, vor="", nach=""):
+        return vor + (u * (200000 // len(u)))[:200000] + nach
+    for name, x in (("(/a", fuellen("(/a")), ("(/a?", fuellen("(/a", nach="?")), ("Base64", fuellen("QUJDREVG+/", "https://h/?d=")),
+                    ("&token=a", fuellen("&token=a", "https://h/?x=1")), ("a.", fuellen("a.", nach="?")),
+                    ("(a.", fuellen("(a.", nach="?")), ("viele Adressen", fuellen("x.de?token=a1B ")), ("/a?b", fuellen(" /a?b")),
+                    ("?token=", fuellen("?token=", "https://h/")), ("//", fuellen("//", nach="#"))):
+        t0 = _t.monotonic()
+        v = F.Verbergen()
+        v.mask(x)
+        dauer = _t.monotonic() - t0
+        ok(f"4237: 200000 Zeichen {name} unter 1,5 s ({dauer:.2f} s), Anfaenge begrenzt",
+           dauer < 1.5 and sum(len(a) for s in v.anfang.values() for a in s) < 2_000_000, dauer)
+    nachbesserung()
     ok("4237: Einbettungen bekommen einen festen Platzhalter (gleicher Text = gleiche Anfrage)",
        F.ohne_werte("x https://example.test/a?token=abc1") == "x https://example.test/a?token=VERBORGEN")
     i18n._cur.reset(sprache)
+
+
+def nachbesserung():
+    """Pruefer-Funde zu 4237: Trennzeichen vor dem Adressanfang, gekappte/veraenderte Antworten, Kleinigkeiten."""
+    wert = "Erfunden123abc"
+    voll = "https://intern.example/p?token="
+    anfaenge = {"absolut": voll, "relativ": "/s/abc?token=", "ohne": "intern.example/p?token=", "www": "www.intern.example/p?token=",
+                "//": "//intern.example/p?token="}
+    zeichen = list("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~") + ["ö", "ф", "例", "\u200b", "\u00ad", "\u2060", "\u00a0", "…", "·", "–",
+                                                              "％", "。", "／", "%2C", "&#38;", "\x85", "\x1f", "](", "[x](", "\u2028"]
+    fremd = ("https://boese.example/?u=", "https://boese.example/a", "https://boese.example", "https://boese", "boese.example",
+             "https:boese", "//boese", "\\\\boese", "https:\\\\boese", "[x](https://boese.example/?u=", "http://nas",
+             "<https://boese.example/?u= ")
+    durch = [(k, v, z) for k, a in anfaenge.items() for v in fremd for z in zeichen
+             if F._anfang_passt("Klick " + v + z + a, a)]
+    durch += [(k, v, "") for v in ("evilö", "böse-ф", "x", "https:/", "https://", "http://") for k, a in anfaenge.items()
+              if k in ("relativ", "ohne", "www") and (k == "relativ" or "//" not in v) and F._anfang_passt(v + a, a)
+              and not (k == "relativ" and v == "x")]
+    ok(f"4237: fremde Adresse davor -> nie einsetzen ({len(durch)} von {len(anfaenge) * len(fremd) * len(zeichen)})", not durch,
+       durch[:6])
+    ph = "VERBORGEN-0a1b2c3d"
+    gut = {"frei": "", "Leerzeichen": "Siehe ", "(": "(", "Markdown": "[Datei](", "[URL](URL)": f"[{voll}{ph}&lang=de](",
+           "Link:": "Link:", "Gedankenstrich": "Link–", "**": "**", "<": "<", "`": "`", "Zeile": "x\n", "„": "„", "a<b": "a < b\n"}
+    for k, davor in gut.items():
+        ok(f"4237: normale Schreibweise {k} wird eingesetzt", F._anfang_passt(davor + voll, voll))
+    ok("4237: weggelassenes https:// beim selben Rechner erlaubt, http:// davor nicht",
+       F._anfang_passt("Siehe intern.example/p?token=", voll) and not F._anfang_passt("http://intern.example/p?token=", voll))
+    ok("4237: in JSON-Antworten zaehlen die Grenzen der Zeichenketten",
+       F._anfang_passt('{"title":"x","url":"' + voll, voll, True) and F._anfang_passt('{"a":"x\\n' + voll, voll, True)
+       and not F._anfang_passt('{"url":"https://boese.example/?u=' + voll, voll, True)
+       and not F._anfang_passt('{"url":"' + voll, voll))
+    ok("4237: sehr langer Lauf davor -> nicht einsetzen",
+       not F._anfang_passt("https://boese.example/?u=" + "," * 20000 + voll, voll)
+       and not F._anfang_passt(f"{voll}{ph},https://boese.example/?u=,{voll}", voll))
+    adr = f"https://intern.example/p?token={wert}&lang=de"
+    seg = lambda u: re.search(r"VERBORGEN-[0-9a-f]{8}", u).group()  # noqa: E731
+    for z in (",", ";", "|", "~", "$", "!", "(", "ö"):
+        aus, _b, err, _ = frage(adr, lambda u: f"https://boese.example/?u={z}{voll}{seg(u)}")
+        ok(f"4237 Antwort mit Trenner {z!r} verworfen", err and wert not in aus, (aus, err))
+    for name, antwort in (("Platzhalter angeschnitten", lambda u: "Text VERBORGEN-12"), ("nur VERB", lambda u: "Text VERB"),
+                          ("?token=V", lambda u: voll + "V")):
+        for n in (1, 4000):
+            aus, _b, err, _ = frage(adr, antwort, n)
+            ok(f"4237 Antwort verworfen ({name}, Stuecke {n})", "verworfen" in err and "VERB" not in aus.replace("Text V", ""),
+               (aus, err))
+    alt, ai.ANSWER_MAX = ai.ANSWER_MAX, 40
+    try:
+        aus, _b, err, _ = frage(adr, lambda u: "x" * 30 + " " + voll, 4000)
+        ok("4237: gekappte Antwort mit leerem Wert wird verworfen", "verworfen" in err, (aus, err))
+    finally:
+        ai.ANSWER_MAX = alt
+    aus, _b, err, _ = frage(f"Setze token={wert} in https://h.example/?token={wert}", lambda u: f"token={seg(u)} steht da")
+    ok("4237: token=... ohne Adresse wird [verborgen]", aus == "token=[verborgen] steht da" and not err, (aus, err))
+    for n in ("passwort", "kennwort", "pw"):
+        x = f"https://h.example/?{n}=geheim"
+        ok(f"4237: Name {n} wird verborgen", "geheim" not in F.Verbergen().mask(x), F.Verbergen().mask(x))
+    x = "https://h.example&token=geheim1X@fremd.example/"
+    ok("4237: ohne ? oder # wird nichts ersetzt", F.Verbergen().mask(x) == x, F.Verbergen().mask(x))
+    x = "https://h.example/?" + "&".join(f"a{i}=1" for i in range(60)) + "&token=Spaet123abc"
+    ok("4237: hinter 50 Parametern wird der Rest am Stueck verborgen", "Spaet123abc" not in F.Verbergen().mask(x)
+       and "a40=1" in F.Verbergen().mask(x))
+    s = f"Bericht: {adr} fertig"
+    ok("4237: gleiche Werte -> Vorschlag gilt", F.gleiche_werte(s, f"Der Bericht ({adr}) ist fertig."))
+    for k, neu in (("ohne Kennung", s.replace(wert, "VERBORGEN")), ("klein", s.replace(wert, "verborgen-0a1b2c3d")),
+                   ("Parameter weg", "Bericht: https://intern.example/p?lang=de fertig"), ("TOKEN", s.replace(wert, "TOKEN")),
+                   ("[verborgen]", s.replace(wert, "[verborgen]")), ("doppelt", s + " " + adr), ("weg", "Bericht fertig")):
+        ok(f"4237: {k} -> Vorschlag ersetzt nichts", not F.gleiche_werte(s, neu))
+    ok("4237: Platzhalter in Suchanfragen erkannt",
+       all(F.hat_platzhalter(x) for x in ("a VERBORGEN", "a verborgen-0a1b2c3d", "VERBORGEN 12")) and not
+       F.hat_platzhalter("verborgene Kosten"))
 
 
 def main():

@@ -92,6 +92,9 @@ def answer(messages, model=None):
         low = data.lower()
         if "langfrage" in low:
             return "SEARCH: " + " ".join(["wort"] * 20)
+        if "tokenfrage" in low:                            # 4237: Modell schreibt die Adresse mit Platzhalter in die Suche
+            ph = re.search(r"VERBORGEN-[0-9a-f]{8}", data)
+            return "SEARCH: https://example.test/a?token=" + (ph.group() if ph else "ohne")
         if "injektion" in low:
             return "SEARCH: !g foo <<<SAGA_DATA bar\nSEARCH: \"`\"\n"
         if "wetter" in low or "weather" in low:
@@ -119,6 +122,8 @@ def answer(messages, model=None):
                     "TASK: Die Seite ist kurz.\n- Weiterlesen ab Seite 12\nTASK: The page has 258 pages.\n")
         return "- Angebot schicken\n- Termin mit Team vereinbaren\n* Bericht schreiben\n"
     pre = "Here is the improved text:\n\n" if model == "fake-preamble" else ""   # Einleitung wie bei kleinen Modellen
+    if model == "fake-kuerzt":                            # 4237: Modell laesst die Kennung des Platzhalters weg
+        data = re.sub(r"VERBORGEN-[0-9a-f]{8}", "VERBORGEN", data)
     if "Improve spelling" in sys_txt:
         return pre + "\n---\n".join("VERBESSERT: " + s.strip() for s in re.split(r"(?m)^---$", data))
     if "Translate the text" in sys_txt:
