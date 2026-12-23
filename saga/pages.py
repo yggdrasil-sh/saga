@@ -1016,14 +1016,14 @@ def _kopien_beiseite(mine, base_doc, theirs, bases):
     weder Loeschen noch Aendern (4341): Liegt der Inhalt heute noch in diesem Block, gilt er als unveraendert; sonst faellt
     er aus der Basis. So kommt nie ein alter Stand zurueck - auch nicht bei synchronisierten Bloecken in seinem Inhalt."""
     basis = {x.get("id"): x for x in synced._synced(base_doc)}
-    hier = {x.get("id") for x in synced._synced(theirs) if isinstance(x["data"].get("blocks"), list)}
+    hier = {(x.get("id"), x["data"].get("sid")) for x in synced._synced(theirs) if isinstance(x["data"].get("blocks"), list)}
     for x in list(synced._synced(mine)):
         d, alt = x["data"], basis.get(x.get("id"))
         if alt is None or alt["data"].get("sid") != d.get("sid") or not isinstance(alt["data"].get("blocks"), list) \
                 or isinstance(d.get("blocks"), list):
             continue
         for k in list(synced._synced({"blocks": [alt]})):
-            if k.get("id") not in hier:
+            if (k.get("id"), k["data"].get("sid")) not in hier:
                 k["data"].pop("blocks", None)
                 k["data"].pop("srev", None)
         if isinstance(alt["data"].get("blocks"), list):
