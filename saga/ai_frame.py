@@ -238,15 +238,39 @@ class Frame:
 _PH = "VERBORGEN-"
 _PH_RX = re.compile(_PH + r"[0-9a-f]{8}")
 _WERT_ENDE = r"\s<>\"'`|\\"
-_ADR_GEHEIM = re.compile(
-    r"(?:(?<![a-z0-9+.\-])[a-z][a-z0-9+.\-]{0,30}://|(?<![:/])//|(?<![a-z0-9.])www\.)[^\s<>\"'`|\\]+"
-    r"|(?<![a-z0-9_@.\-/])(?:[a-z0-9\-]{1,63}\.){1,8}[a-z]{2,24}(?::[0-9]{1,5})?(?:/[^\s<>\"'`|\\?#]*)?[?#][^\s<>\"'`|\\]+"
-    r"|(?<![a-z0-9_./\-])/[a-z0-9_\-][^\s<>\"'`|\\?#]*[?#][^\s<>\"'`|\\]+", re.I)
+# Adressen werden je Lauf ohne Leerraum gesucht und nur, wenn darin "?" oder "#" steht - so bleibt die Suche linear
+# (vorher probierte jeder "/" den Rest des Laufs durch: 49 000 Zeichen hielten den Server sekundenlang an).
+_LAUF = re.compile(r"[^" + _WERT_ENDE + r"]+")
+_ANFANG = re.compile(
+    r"(?<![a-z0-9+.\-])[a-z][a-z0-9+.\-]{0,30}://|(?<![:/])//|(?<![a-z0-9.])www\."
+    r"|(?<![a-z0-9_@.\-/])(?:[a-z0-9\-]{1,63}\.){1,8}[a-z]{2,24}(?::[0-9]{1,5})?(?=[/?#])"
+    r"|(?<![a-z0-9_./\-])/(?=[a-z0-9_\-])", re.I)
+_TEILE_MAX = 50             # Parameter je Adresse einzeln; was danach kommt, wird als EIN Wert verborgen
+
+
+def _adressen(s):
+    """(von, bis) jeder Adresse mit Abfrageteil oder Fragment."""
+    for m in _LAUF.finditer(s):
+        lauf = m.group()
+        q = max(lauf.rfind("?"), lauf.rfind("#"))
+        # ohne "name=wert" und zu kurz fuer einen Zufallswert: nichts zu verbergen (spart den Aufwand je Lauf)
+        if q < 0 or (len(lauf) < 33 and "=" not in lauf):
+            continue
+        a = _ANFANG.search(lauf)
+        if a and a.start() < q:
+            yield m.start() + a.start(), m.end()
+
+
+def _erst(adr):
+    """Stelle des ersten "?" bzw. "#" - nur dahinter gibt es Werte ("https://host&token=x" ist Teil des Rechnernamens)."""
+    return min(i for i in (adr.find("?"), adr.find("#")) if i >= 0)
+
+
 _TEIL = re.compile(r"(?P<sep>&amp;|[?#&])(?P<teil>(?:(?!&amp;)[^?#&])*)")
 _SATZZEICHEN = ".,;:!?)]}*~>…"
 # Namen, deren Wert immer geheim ist / erst ab 6 Zeichen mit Ziffer oder Grossbuchstabe (?code=de, ?key=title bleiben)
-_IMMER = re.compile(r"(?:.*(?:token|secret|passw(?:or)?d|signature)|.*(?:_key|_sig)|apikey|api_?secret|authkey|pwd|passwd|sig|jwt|"
-                    r"hmac|sessionid|session_id|phpsessid|jsessionid|awsaccesskeyid|googleaccessid|x_amz_credential|x_goog_credential)")
+_IMMER = re.compile(r"(?:.*(?:token|secret|passw(?:or)?d|passwort|kennwort|signature)|.*(?:_key|_sig)|apikey|api_?secret|authkey|pwd|passwd|sig|jwt|"
+                    r"hmac|pw|sessionid|session_id|phpsessid|jsessionid|awsaccesskeyid|googleaccessid|x_amz_credential|x_goog_credential)")
 _OFT = frozenset(("key", "code", "sid", "pass", "auth", "authorization", "session", "ticket", "otp", "sas", "secret_id"))
 _HARMLOS = re.compile(r"(?:id|v|q|page|lang|list|t|utm_.*)")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -277,14 +301,22 @@ def _geheim(name, wert, tiefe=0):
         return len(wert) >= 6 and any(c.isdigit() or c.isupper() for c in wert)
     if tiefe < 2 and "%" in wert:                               # ?to=https%3A%2F%2F...%3Ftoken%3D...
         innen = urllib.parse.unquote(wert)
-        for a in _ADR_GEHEIM.finditer(innen):
-            for m in _TEIL.finditer(a.group()):
+        for von, bis in _adressen(innen):
+            adr = innen[von:bis]
+            for i, m in enumerate(_TEIL.finditer(adr, _erst(adr))):
+                if i >= _TEILE_MAX:
+                    return True
                 k, gleich, v = m.group("teil").partition("=")
                 if gleich and _geheim(k, v.rstrip(_SATZZEICHEN), tiefe + 1):
                     return True
     if wert.startswith("eyJ") and len(wert) >= 32:              # JWT, unter jedem Namen
         return True
     return not _HARMLOS.fullmatch(n) and "://" not in urllib.parse.unquote(wert) and _zufall(wert)
+
+
+def hat_platzhalter(s):
+    """Steht in s ein Platzhalter oder ein Rest davon? (Suchanfragen damit werden verworfen.)"""
+    return bool(re.search(r"VERBORGEN|(?i:verborgen)[\W_]*[0-9a-fA-F]{4}", s))
 
 
 class Veraendert(Exception):
@@ -310,28 +342,39 @@ class Verbergen:
             self.werte[ph] = wert
         return ph
 
-    def _adresse(self, m):
-        adr = m.group(0)
+    def _adresse(self, adr):
         out, pos, neu = [], 0, ""
-        for t in _TEIL.finditer(adr):
-            k, gleich, v = t.group("teil").partition("=")
-            start = t.start("teil") + (len(k) + 1 if gleich else 0)
-            v = (v if gleich else k).rstrip(_SATZZEICHEN)
-            # ohne "=": nur ein langer Zufallswert als ganzes Fragment bzw. Abfrage (Schluessel hinter "#")
-            if not (_geheim(k, v) if gleich else (t.group("sep") in "?#" and _zufall(v))):
-                continue
-            neu += adr[pos:start]
-            ph = self._platzhalter(v)
-            self.anfang.setdefault(ph, set()).add(neu.replace("&amp;", "&"))
-            neu += ph
-            pos = start + len(v)
+        for i, t in enumerate(_TEIL.finditer(adr, _erst(adr))):
+            if i >= _TEILE_MAX:                              # Rest am Stueck: Aufwand und Speicher bleiben begrenzt
+                start = t.start("teil")
+                v = adr[start:].rstrip(_SATZZEICHEN)
+                geheim = bool(v) and not _PH_RX.fullmatch(v)
+            else:
+                k, gleich, v = t.group("teil").partition("=")
+                start = t.start("teil") + (len(k) + 1 if gleich else 0)
+                v = (v if gleich else k).rstrip(_SATZZEICHEN)
+                # ohne "=": nur ein langer Zufallswert als ganzes Fragment bzw. Abfrage (Schluessel hinter "#")
+                geheim = _geheim(k, v) if gleich else (t.group("sep") in "?#" and _zufall(v))
+            if geheim:
+                neu += adr[pos:start]
+                ph = self._platzhalter(v)
+                self.anfang.setdefault(ph, set()).add(neu.replace("&amp;", "&"))
+                neu += ph
+                pos = start + len(v)
+            if i >= _TEILE_MAX:
+                break
         out.append(neu + adr[pos:])
         return "".join(out)
 
     def mask(self, s):
         if "?" not in s and "#" not in s:
             return s
-        return _ADR_GEHEIM.sub(self._adresse, s)
+        out, pos = [], 0
+        for von, bis in _adressen(s):
+            out.append(s[pos:von])
+            out.append(self._adresse(s[von:bis]))
+            pos = bis
+        return "".join(out) + s[pos:]
 
     def mask_messages(self, messages):
         """Kopie der Anfrage mit verborgenen Werten (die uebergebene Liste bleibt, wie sie ist)."""
@@ -345,19 +388,62 @@ class Verbergen:
         return out
 
 
-_ANSCHLUSS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-/@?=&#%_:+")
+# Positivregel fuer das Zuruecksetzen ("im Zweifel nicht einsetzen"): Im zusammenhaengenden Text vor dem Adressanfang
+# darf nichts stehen, womit schon eine andere Adresse beginnen koennte. Eine Liste verbotener Nachbarzeichen liess die
+# meisten Trennzeichen durch ("https://fremd/?u=,https://...").
+_SPERRT = re.compile(r"[./\\?=&%@#:]")
+_OEFFNET = frozenset("([{<\"'`*_~|„“‚‘«»>")
+_EMPHASE = frozenset("*_~|>")
+_FENSTER = 8000
 _ABGEKUERZT = re.compile(r"…|\.\.\.|\[|<|\*{2,}|•|x{3,}|X{3,}|(?=[\s)\"'`]|$)")
+_ANGEFANGEN = re.compile(r"(?:VERB(?:O(?:R(?:G(?:E(?:N(?:-[0-9a-f]{0,7})?)?)?)?)?)?)$")
 
 
-def _anfang_passt(vorher, anfang):
-    """Endet vorher mit diesem Adressanfang (bei Anfaengen ohne Schema auch mit ergaenztem http/https), und beginnt die
-    Adresse dort wirklich - nicht als Teil einer anderen ("boese.example/?u=https://...")?"""
-    if not vorher.endswith(anfang):
+def _anfang_passt(vorher, anfang, json_antwort=False):
+    """Darf hinter vorher (Antwort bis zum Platzhalter) der echte Wert stehen, weil dort genau dieser Adressanfang steht
+    und die Adresse dort beginnt? Ein weggelassenes "https://" beim selben Rechner ist erlaubt."""
+    if vorher.endswith(anfang):
+        return _davor_frei(vorher[:len(vorher) - len(anfang)], anfang, anfang, json_antwort)
+    kurz = anfang[8:] if anfang.startswith("https://") else ""
+    if kurz and vorher.endswith(kurz):                       # hier kein Schema abschneiden: "http://" waere ein Abstieg
+        return _davor_frei(vorher[:len(vorher) - len(kurz)], kurz, anfang, json_antwort, ergaenzt=False)
+    return False
+
+
+def _davor_frei(davor, anfang, original, json_antwort, ergaenzt=True):
+    voll = "://" in anfang
+    fenster = davor[-_FENSTER:]
+    trenner = r"[ \t\r\n]" + (r'|(?<!\\)"|\\[nrt]' if json_antwort else "")       # JSON: Zeichenketten-Grenzen
+    teile = re.split(trenner, fenster)
+    if len(teile) == 1 and len(davor) > _FENSTER:
+        return False                                         # Anfang des Laufs nicht zu sehen
+    lauf = teile[-1]
+    offen = fenster.rfind("<")                               # "<https://fremd/?u= https://...>": Leerraum in <...>
+    if offen >= 0 and not re.search(r"[>\n]", fenster[offen:]) and re.search(r"[./\\?]", fenster[offen:len(fenster) - len(lauf)]):
         return False
-    rest = vorher[:len(vorher) - len(anfang)]
-    if "://" not in anfang:
-        rest = re.sub(r"(?:https?:)?//$", "", rest, flags=re.I)
-    return not rest or rest[-1] not in _ANSCHLUSS
+    if not voll and ergaenzt and not anfang.startswith("/"):
+        lauf = re.sub(r"https?:$" if anfang.startswith("//") else r"(?:https?:)?//$", "", lauf, flags=re.I)
+    # [URL](dieselbe URL): der Linktext ist genau diese Adresse, davor nur oeffnende Zeichen
+    m = re.fullmatch(r"(.*?)\[(?:https?://)?" + re.escape(re.sub(r"^https?://", "", original)) + _PH_RX.pattern
+                     + r"(?:&[\w.\-%+=]*)*\]\(", lauf)
+    if m and set(m.group(1)) <= _OEFFNET:
+        return True
+    n = unicodedata.normalize("NFKC", lauf).replace("。", ".")
+    if voll and n.endswith(":"):                             # "Link:https://..."
+        n = n[:-1]
+    if _SPERRT.search(n):
+        return False
+    if voll or not lauf:
+        return True
+    return lauf[-1] in _OEFFNET and (lauf[-1] not in _EMPHASE or set(lauf) <= _OEFFNET)
+
+
+def gleiche_werte(vorher, nachher):
+    """Kommt jeder geheime Wert aus vorher gleich oft wieder in nachher vor (und keiner dazu)? Fuer Vorschlaege, die den
+    Text ersetzen (Verbessern, Uebersetzen)."""
+    v = Verbergen()
+    a, b = v.mask(vorher), v.mask(nachher)
+    return sorted(_PH_RX.findall(a)) == sorted(_PH_RX.findall(b))
 
 
 def ohne_werte(s):
@@ -369,8 +455,8 @@ class Restorer:
     """Antwort des Modells Stueck fuer Stueck: Platzhalter -> echter Wert. Haelt nur zurueck, was noch ein Platzhalter
     werden kann. maske = Text fuer einen Platzhalter ausserhalb jeder Adresse (Fliesstext)."""
 
-    def __init__(self, v, maske):
-        self.v, self.maske = v, maske
+    def __init__(self, v, maske, json_antwort=False):
+        self.v, self.maske, self.json = v, maske, json_antwort
         self.reset()
 
     def reset(self):
@@ -394,23 +480,29 @@ class Restorer:
             if len(hexa) < 8 and ende == len(roh):
                 break                                        # noch nicht vollstaendig
             ph = roh[i:ende]
-            vorher = roh[max(0, i - 4000):i].replace("&amp;", "&").replace("\\/", "/")
-            if any(_anfang_passt(vorher, a) for a in self.v.anfang.get(ph, ())):
+            js = self.json or roh.lstrip().startswith(("{", "```json"))
+            vorher = roh[:i].replace("&amp;", "&").replace("\\/", "/")
+            if any(_anfang_passt(vorher, a, js) for a in self.v.anfang.get(ph, ())):
                 out.append(self.v.werte[ph])
             else:
-                lauf = re.search(r"\S*$", vorher).group()
-                if "://" in lauf or "=" in lauf or re.search(r"[./].*[?#]", lauf):
+                lauf = re.split(r"\s", vorher)[-1]
+                if re.search(r"://|[?#&]", lauf):            # sieht nach Adresse aus; "token=..." allein wird [verborgen]
                     raise Veraendert()
                 out.append(self.maske)
             self.pos = ende
         return "".join(out)
 
     def finish(self):
-        """Ende einer vollstaendigen Antwort: Rest ausgeben; abgekuerzte oder leere Werte hinter einem Adressanfang
-        ("?token=..." ) gelten als veraendert."""
+        """Ende der Antwort (auch einer gekappten): Rest ausgeben; angeschnittene Platzhalter sowie abgekuerzte oder leere
+        Werte hinter einem Adressanfang ("?token=..." ) gelten als veraendert."""
         rest = self.roh[self.pos:]
         self.pos = len(self.roh)
         text = self.roh.replace("&amp;", "&").replace("\\/", "/")
+        if _ANGEFANGEN.search(text):
+            raise Veraendert()
+        for n in range(1, 4):                                # "?token=V": zu kurz fuer oben, hinter einem Anfang eindeutig
+            if text.endswith(_PH[:n]) and any(text[:-n].endswith(a) for s in self.v.anfang.values() for a in s):
+                raise Veraendert()
         for anfaenge in self.v.anfang.values():
             for a in anfaenge:
                 i = text.find(a)

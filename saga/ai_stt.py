@@ -38,7 +38,7 @@ from fastapi.responses import JSONResponse
 
 import auth
 from db import connect as _db
-from saga import netguard, testclock
+from saga import ai_frame, netguard, testclock
 from saga.core import _api_guard, _bad
 from saga.i18n import t
 
@@ -483,7 +483,7 @@ def _post(c, data, fmt, lang, tmo, prompt=""):
     files = {"file": ("audio." + fmt, data, "audio/ogg" if fmt == "ogg" else "audio/wav")}
     form = {"model": str(c.get("model") or ""), "language": lang, "response_format": "json", "temperature": "0"}
     if prompt:
-        form["prompt"] = prompt[:PROMPT_MAX]
+        form["prompt"] = ai_frame.ohne_werte(prompt)[:PROMPT_MAX]             # 4237
     try:
         cl = netguard.guarded_client(ip_ok(c), transport_kw={"verify": _verify()}, follow_redirects=False,
                                      event_hooks={"request": [_hook(c)]},

@@ -1371,7 +1371,7 @@ def web_step(uid, c, q, emit, stop, context="", start=1, quota=0, own=""):
         return out
     txt = []
     try:
-        stream_metered(uid, "ask", c, web_decide_messages(q, context), txt.append, stop, max_tokens=300)
+        stream_metered(uid, "ask", c, web_decide_messages(q, context), txt.append, stop, max_tokens=300, einsetzen=False)
     except AIError:
         print("ai-web: Entscheidung fehlgeschlagen", flush=True)
         return out
@@ -1380,7 +1380,7 @@ def web_step(uid, c, q, emit, stop, context="", start=1, quota=0, own=""):
     dropped = []
 
     def own_words(x):
-        bad = ai_frame.query_from_context(x, q, context, own)
+        bad = ai_frame.hat_platzhalter(x) or ai_frame.query_from_context(x, q, context, own)    # 4237
         if bad:
             dropped.append(x)
         return not bad
@@ -1726,7 +1726,7 @@ def no_schema(c):
     _NO_SCHEMA.add(_mkey(c))
 
 
-def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=None, schema=None):
+def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=None, schema=None, einsetzen=True):
     """Synchron (im Thread): sichtbare Antwort Stueck fuer Stueck an emit(text); status('thinking') einmal, sobald das
     Modell nachdenkt. stop() -> True bricht ab. -> {'cut': bool} (Antwort abgeschnitten). Wirft AIError.
     Zeitlimits: bis zum ersten Stueck und zwischen zwei Stuecken wait_limit, insgesamt total_limit.
@@ -1737,11 +1737,12 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
     response_format json_schema. Lehnt der Endpunkt das ab (400/422), kommt SchemaUnsupported (nicht gemerkt: das tut
     der Aufrufer mit no_schema(), wenn es ohne Schema klappt).
     4237: Geheime Werte in Adressen verlassen Saga nicht - die Anfrage geht mit Platzhaltern hinaus, emit() bekommt die
-    echten Werte zurueck (ai_frame.Verbergen/Restorer). Baut das Modell eine solche Adresse um: AIError."""
+    echten Werte zurueck (ai_frame.Verbergen/Restorer). Baut das Modell eine solche Adresse um: AIError.
+    einsetzen=False: die Antwort bleibt mit Platzhaltern (sie geht nach aussen, z. B. als Suchanfrage)."""
     stop = stop or (lambda: False)
     verb = ai_frame.Verbergen()
     messages = verb.mask_messages(messages)
-    zurueck = ai_frame.Restorer(verb, t("[verborgen]")) if verb.werte else None
+    zurueck = ai_frame.Restorer(verb, t("[verborgen]"), schema is not None) if verb.werte and einsetzen else None
     umgebaut = t("Die KI hat eine Adresse mit verborgenem Wert verändert. Ihre Antwort wurde verworfen – bitte noch einmal versuchen.")
     prov, base = c.get("provider"), (c.get("url") or "").rstrip("/")
     if prov == "ollama":
@@ -1841,6 +1842,10 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
                         if flt.thinking:
                             think()
                         if st["n"] > ANSWER_MAX:
+                            if zurueck:                    # auch die gekappte Antwort pruefen
+                                rest = zurueck.finish()
+                                if rest:
+                                    emit(rest)
                             return {"cut": True}
                     if done:
                         break
@@ -1848,7 +1853,7 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
         if flt.assumed:                                    # angenommene Denkphase kam nicht: Modell ohne Vorlage-<think>
             _THINK_OPEN.pop(mkey, None)
         out(flt.flush())
-        if zurueck and not stop() and st["finish"] != "length":      # abgebrochen/gekappt: Angefangenes faellt weg
+        if zurueck and not stop():
             rest = zurueck.finish()
             if rest:
                 emit(rest)
@@ -1923,7 +1928,7 @@ def _usage(n_in, n_out):
 
 
 def stream_metered(uid, pool, c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=None, res=None, job_running=False,
-                   schema=None):
+                   schema=None, einsetzen=True):
     """stream_model mit Einheiten (2.6 K-A5, saga/ai_units.py): vorher schaetzen und im Pool belegen, nachher abrechnen
     (Zeichen/4, ohne Antwort 0, echte Tokens nur als Messwert). Pool ask misst nur - Fehler der Messung stoeren die Antwort
     nie. job/idea: res vom Aufrufer (ai_units.reserve) oder hier belegt; kein Platz im Tagespool -> ai_units.NoBudget."""
@@ -1945,7 +1950,7 @@ def stream_metered(uid, pool, c, messages, emit, stop=None, max_tokens=MAX_TOKEN
         emit(s)
     r = None
     try:
-        r = stream_model(c, messages, out, stop, max_tokens=max_tokens, status=status, schema=schema)
+        r = stream_model(c, messages, out, stop, max_tokens=max_tokens, status=status, schema=schema, einsetzen=einsetzen)
         return r
     finally:
         u = (r or {}).get("usage") or {}
@@ -2132,6 +2137,8 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None):
                         yield _fmt("sources", {"sources": extra.pop("sources")})
                     if val and val.get("cut"):
                         extra = dict(extra or {}, cut=True)
+                        if "segments" in extra:                             # 4237: Gekapptes ersetzt nichts
+                            extra["segments"] = None
                     out = {"quota_left": quota_left}
                     out.update(extra or {})
                     out.update((val or {}).get("extra") or {})
@@ -2544,7 +2551,8 @@ async def api_ai_page(nid: int, request: Request):
             if clean != answer:                            # Einleitung des Modells weglassen (Kopieren/Einfuegen)
                 out["text"] = clean
             out["blocks"] = [{"id": p[0], "type": p[1], "replaceable": p[1] in TEXT_TYPES} for p in picked]
-            out["segments"] = segs if len(segs) == len(picked) else None
+            out["segments"] = segs if len(segs) == len(picked) and all(              # 4237: kein Token geht verloren
+                ai_frame.gleiche_werte(p[2], s) for p, s in zip(picked, segs)) else None
         return out
     return _respond(uid, c, page_messages(action, title, text, target, bool(pairs)), [_fmt("sources", {"sources": src1})],
                     finish, left, quota)
