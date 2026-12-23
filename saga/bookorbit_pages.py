@@ -1011,9 +1011,9 @@ def _newest_first(uid, hid):
     zuerst). Stehen sie noch genau in Anlege-Reihenfolge (nie selbst umsortiert), tauschen sie die Plaetze in umgekehrter
     Reihenfolge - eigene Seiten dazwischen behalten ihren Platz. Sonst bleibt alles, wie es ist."""
     from saga.pages import note_move
+    sib = _siblings(uid, hid)                     # vor dem Block: holt selbst eine Verbindung (4345)
     with _db() as c:
         books = set(_pages_of(c, uid).values())
-        sib = _siblings(uid, hid)
         mine = [x for x in sib if x in books]
         made = dict(c.execute("SELECT id, created FROM note WHERE id = ANY(?)", (mine,)).fetchall()) if mine else {}
     if len(mine) < 2 or not _untouched(mine, lambda x: (made.get(x) or 0, x)):
