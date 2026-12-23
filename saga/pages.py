@@ -1012,16 +1012,23 @@ def _kopien_beiseite(mine, base_doc, theirs, bases):
     synced.write_through gegen das Original. Aus der Basis (eingereichte Fassung: mit Inhalt, theirs: ohne - unveraenderte
     Bloecke gaelten sonst als geloescht) und aus "bases" faellt er immer weg, aus "mine" nur bei Kopien, die theirs noch
     hat (eine inzwischen entfernte Kopie holt das Zusammenfuehren samt Inhalt zurueck). -> {sid: (Bloecke, srev)}.
-    Wer das Original nicht sehen darf, bekommt nur einen Platzhalter und schickt {sid} ohne Inhalt: Liegt der Inhalt auf
-    dieser Seite, ist das kein Loeschen (4341). Ist der Block inzwischen nur noch eine Kopie, wird nichts eingesetzt."""
-    basis = {x.get("id"): x["data"] for x in synced._synced(base_doc)}
-    heute = {x.get("id"): x["data"] for x in synced._synced(theirs)}
-    for x in synced._synced(mine):
-        d, vorher = x["data"], basis.get(x.get("id")) or {}
-        if d.get("sid") == vorher.get("sid") and isinstance(vorher.get("blocks"), list) and not isinstance(d.get("blocks"), list) \
-                and isinstance(heute.get(x.get("id"), vorher).get("blocks"), list):
-            d["blocks"] = json.loads(json.dumps(vorher["blocks"]))
-            d.pop("srev", None)                          # niemand hat ihn bearbeitet: nie ins Original durchschreiben
+    Einen Inhalt, den der Editor nicht anzeigt (kein Zugriff, gesperrt), schickt er nicht mit ({sid} ohne blocks). Das ist
+    weder Loeschen noch Aendern (4341): Liegt der Inhalt heute noch in diesem Block, gilt er als unveraendert; sonst faellt
+    er aus der Basis. So kommt nie ein alter Stand zurueck - auch nicht bei synchronisierten Bloecken in seinem Inhalt."""
+    basis = {x.get("id"): x for x in synced._synced(base_doc)}
+    hier = {x.get("id") for x in synced._synced(theirs) if isinstance(x["data"].get("blocks"), list)}
+    for x in list(synced._synced(mine)):
+        d, alt = x["data"], basis.get(x.get("id"))
+        if alt is None or alt["data"].get("sid") != d.get("sid") or not isinstance(alt["data"].get("blocks"), list) \
+                or isinstance(d.get("blocks"), list):
+            continue
+        for k in list(synced._synced({"blocks": [alt]})):
+            if k.get("id") not in hier:
+                k["data"].pop("blocks", None)
+                k["data"].pop("srev", None)
+        if isinstance(alt["data"].get("blocks"), list):
+            d["blocks"] = json.loads(json.dumps(alt["data"]["blocks"]))
+        d.pop("srev", None)                              # niemand hat ihn bearbeitet: nie ins Original durchschreiben
     eigene, kopien = set(), set()
     for x in synced._synced(theirs):
         (eigene if isinstance(x["data"].get("blocks"), list) else kopien).add(x["data"].get("sid"))
