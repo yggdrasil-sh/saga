@@ -1011,7 +1011,14 @@ def _kopien_beiseite(mine, base_doc, theirs, bases):
     """4290: Der Inhalt einer Kopie gehoert nicht zur Seite und wird nicht mit ihr zusammengefuehrt - das tut
     synced.write_through gegen das Original. Aus der Basis (eingereichte Fassung: mit Inhalt, theirs: ohne - unveraenderte
     Bloecke gaelten sonst als geloescht) und aus "bases" faellt er immer weg, aus "mine" nur bei Kopien, die theirs noch
-    hat (eine inzwischen entfernte Kopie holt das Zusammenfuehren samt Inhalt zurueck). -> {sid: (Bloecke, srev)}."""
+    hat (eine inzwischen entfernte Kopie holt das Zusammenfuehren samt Inhalt zurueck). -> {sid: (Bloecke, srev)}.
+    Wer das Original nicht sehen darf, bekommt nur einen Platzhalter und schickt {sid} ohne Inhalt: Liegt der Inhalt auf
+    dieser Seite, ist das kein Loeschen (4341)."""
+    basis = {x.get("id"): x["data"] for x in synced._synced(base_doc)}
+    for x in synced._synced(mine):
+        d, vorher = x["data"], basis.get(x.get("id")) or {}
+        if d.get("sid") == vorher.get("sid") and isinstance(vorher.get("blocks"), list) and not isinstance(d.get("blocks"), list):
+            d["blocks"] = json.loads(json.dumps(vorher["blocks"]))
     eigene, kopien = set(), set()
     for x in synced._synced(theirs):
         (eigene if isinstance(x["data"].get("blocks"), list) else kopien).add(x["data"].get("sid"))
