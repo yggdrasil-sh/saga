@@ -11,7 +11,7 @@ from db import connect
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ki as K  # noqa: E402
 
-from saga import ai_saga  # noqa: E402
+from saga import ai, ai_saga  # noqa: E402
 from saga.userdata import delete_user_data  # noqa: E402
 
 U = "kgw-a"
@@ -28,6 +28,14 @@ def fragen():
     mine = ai_saga.add_turn(U, "me", "Frage", at=time.time() - 0.001)
     ai_saga.add_turn(U, "ai", "Antwort", zug="answer")
     ai_saga.turn_failed(U, mine, "Frage", 0.0)
+    ai._save_history(U, "Frage", "Antwort", [], {})       # "Frag deine Seiten": Verlauf aus und "Alles loeschen" raeumen beide hier
+
+
+def verlauf_aus_einstellungen():
+    for an in (False, True):
+        s = K.req("PUT", "/api/ai/settings", K.ck(U), {"history": an})[0]
+        if s != 200:
+            raise RuntimeError(f"HTTP {s}")
 
 
 def leeren():
@@ -59,6 +67,8 @@ def runde(name, tue, bis, pause=0.0):
 def main():
     delete_user_data(U, True)
     auth.create_user(U, K.PW, "Wettlauf")
+    prev = dict(auth.settings(fresh=True)["ai"])
+    K.setai(enabled=True, provider="openai", url=K.FAKE + "/v1", model="fake", pinned=["127.0.0.1"], quota=0, history=True, groups=[])
     alt_max, ai_saga.TURNS_MAX = ai_saga.TURNS_MAX, 6            # auch das Verdraengen alter Zuege laeuft mit
     try:
         with connect() as c, c:
@@ -68,6 +78,8 @@ def main():
         jobs = [("Frage", fragen, 0)] * 6 + [("Leeren", leeren, 0.01), ("Leeren2", leeren, 0.013),
                                              ("Alles loeschen", lambda: ai_saga.delete_all(U), 0.017),
                                              ("Verlauf aus", verlauf_aus, 0.02),
+                                             ("Verlauf aus (Einstellungen)", verlauf_aus_einstellungen, 0.015),
+                                             ("Alles loeschen2", lambda: ai_saga.delete_all(U), 0.011),
                                              ("Aufraeumen", lambda: ai_saga.cleanup(time.time() + 25 * 3600), 0.03)]
         th = [threading.Thread(target=runde, args=(n, f, bis, p)) for n, f, p in jobs]
         for x in th:
@@ -76,6 +88,7 @@ def main():
             x.join()
     finally:
         ai_saga.TURNS_MAX = alt_max
+        auth.save_setting("ai", prev)
         delete_user_data(U, True)
     print("Laeufe:", dict(laeufe), flush=True)
     for k, v in fehler.most_common():

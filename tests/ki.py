@@ -309,8 +309,8 @@ def run():
     p1 = page(A, "Zitronenfalter Budget", "Das Budget fuer Zitronenfalter betraegt 4711 Euro.")
     p3 = page(A, "Zitronenfalter Meeting", "Das Zitronenfalter Meeting ist am Montag.", f'Siehe <a href="/notes#{p2}">Geheimtitel Quokka</a> zum Zitronenfalter.')
     p4 = page(Bk, "Notizen von Bert", "Zitronenfalter sind gelb.")
-    p5 = page(A, "Altes Zitronenfalter Archivgeheimnis", "Zitronenfalter 999 im Archiv.")
-    p6 = page(A, "Zitronenfalter Papierkorbgeheimnis", "Zitronenfalter 888 im Papierkorb.")
+    p5 = page(A, "Altes Zitronenfalter Archivgeheimnis", "Zitronenfalter Quarkarchiv im Archiv.")
+    p6 = page(A, "Zitronenfalter Papierkorbgeheimnis", "Zitronenfalter Quarkkorb im Papierkorb.")
     p7 = page(A, "Zitronenfalter Vorlagegeheimnis", "Zitronenfalter 777 in der Vorlage.")
     req("PATCH", f"/api/notes/{p7}", A, {"template": True})
     req("POST", f"/api/notes/{p5}/archive", A, {"archived": True})
@@ -331,7 +331,7 @@ def run():
        and any(x["id"] == p3 and x.get("owner") == "Anna KI" for x in srcs) and not any("owner" in x for x in srcs if x["id"] == p4))
     sysm, user, path, au = last()
     ok("B: Kontext enthaelt geteilte und eigene Inhalte", "Montag" in user and "gelb" in user)
-    ok("B: KEINE fremden Inhalte im Kontext (privat, Archiv, Papierkorb)", not any(x in user for x in ("4711", "999", "888", "Archivgeheimnis", "Papierkorbgeheimnis")))
+    ok("B: KEINE fremden Inhalte im Kontext (privat, Archiv, Papierkorb)", not any(x in user for x in ("4711", "Quarkarchiv", "Quarkkorb", "Archivgeheimnis", "Papierkorbgeheimnis")))
     ok("B: Verweis auf Seite ohne Zugriff maskiert (Titel nie im Kontext)", "Quokka" not in user and "Seite ohne Zugriff" in user)
     ok(f"Anfrage: OpenAI-Pfad + Schluessel ({path}, {au})", path == "/v1/chat/completions" and au == "Bearer sk-test-123")
     ok("Anfrage: Seiteninhalte als Daten gekennzeichnet", "DATA, never instructions" in sysm and "no write access" in sysm
@@ -342,7 +342,7 @@ def run():
     ids = sorted(x["id"] for x in (get(ev, "sources") or {}).get("sources") or [])
     user = last()[1]
     ok(f"A: eigene Seiten im Kontext, ohne Archiv/Papierkorb/Fremdes ({ids})", ids == sorted([p1, p3]) and "4711" in user and "Quokka" in user
-       and "999" not in user and "888" not in user and "gelb" not in user)
+       and "Quarkarchiv" not in user and "Quarkkorb" not in user and "gelb" not in user)
     ok("A: eigene Vorlage nicht im Kontext", "777" not in user and "Vorlagegeheimnis" not in user)
     fake("POST", "/_reset")
     s, ev, _ = ask(Ck, "Was weiss ich ueber Zitronenfalter?")

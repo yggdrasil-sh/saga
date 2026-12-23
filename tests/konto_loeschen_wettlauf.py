@@ -53,8 +53,14 @@ def konto(u):
     return K.ck(u)
 
 
-def waehrend(name, u, cookie, path, body):
-    """Anfrage starten, mitten in der Modellantwort das Konto loeschen, Antwort abwarten, Reste zaehlen."""
+def gespraech(uid):
+    with connect() as c:
+        return {t: c.execute(f"SELECT COUNT(*) FROM {t} WHERE uid=?", (uid,)).fetchone()[0] for t in ("ai_turn", "ai_history")}
+
+
+def waehrend(name, u, cookie, path, body, neu=False):
+    """Anfrage starten, mitten in der Modellantwort das Konto loeschen, Antwort abwarten, Reste zaehlen.
+    neu: der Name wird sofort wieder vergeben - im neuen Konto darf nichts vom alten stehen."""
     antwort = []
     th = threading.Thread(target=lambda: antwort.append(K.sse(path, cookie, body)), daemon=True)
     K.fake("POST", "/_reset")
@@ -65,9 +71,17 @@ def waehrend(name, u, cookie, path, body):
         time.sleep(0.1)
     lief = bool(K.lastbody()) and th.is_alive()
     delete_user_data(u, True)
+    if neu:
+        konto(u)
     th.join(60)
     time.sleep(1)
     s, ev = antwort[0][:2] if antwort else (None, None)
+    if path != "/api/ai/jobs":
+        ok(f"{name}: der Strom endet ordentlich", s == 200 and ev and ev[-1][0] in ("done", "error"), (s, str(ev)[-200:]))
+    if neu:
+        r = gespraech(u)
+        ok(f"{name}: Name neu vergeben -> das neue Konto ist leer {r}", lief and not any(r.values()), (lief, s, str(ev)[-200:], r))
+        return
     r = reste(u)
     ok(f"{name}: Konto waehrend der Antwort geloescht -> keine neuen Zeilen {r}", lief and not r, (lief, s, str(ev)[-200:], r))
 
@@ -178,6 +192,11 @@ def run():
     ck = konto(u)
     nid = K.page(ck, "Zitronenfalter", "Der Zitronenfalter fliegt am Montag.")
     waehrend("Seiten-Hilfe", u, ck, f"/api/ai/page/{nid}", {"action": "summarize"})
+    waehrend("Gespraech, gleicher Name", "kw-h", konto("kw-h"), "/api/ai/thread", {"q": "Was steht an?"}, neu=True)
+    u = "kw-i"
+    ck = konto(u)
+    K.page(ck, "Zitronenfalter", "Der Zitronenfalter fliegt am Montag.")
+    waehrend("Frag deine Seiten, gleicher Name", u, ck, "/api/ai/ask", {"q": "Zitronenfalter?"}, neu=True)
     waehrend("Auftrag planen", "kw-d", konto("kw-d"), "/api/ai/jobs", {"text": "Lege die Aufgabe Milch kaufen an", "thread": True})
 
 
@@ -196,7 +215,7 @@ def main():
     finally:
         proc.terminate()
         auth.save_setting("ai", prev)
-        for u in ("kw-a", "kw-b", "kw-c", "kw-d", "kw-e", "kw-f", "kw-g"):
+        for u in ("kw-a", "kw-b", "kw-c", "kw-d", "kw-e", "kw-f", "kw-g", "kw-h", "kw-i"):
             delete_user_data(u, True)
     print(f"\nKonto loeschen {sum(res)}/{len(res)}", "- ALLES GRUEN" if all(res) and res else "- FEHLER")
     sys.exit(0 if all(res) and res else 1)

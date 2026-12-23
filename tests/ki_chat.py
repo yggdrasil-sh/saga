@@ -5,7 +5,7 @@ nur mit Nutzungsrecht und Kontingent, Grenzen fuer den Verlauf, Rate-Limit; Prom
 als DATEN, aber keine Seiten; der Server speichert weder Frage noch Antwort (nur SHA-256 als Beleg) und schreibt nichts
 davon ins Log; Senden der Antwort mit Beleg (einmalig, nur der Fragende), Kennzeichnung ai={ref, sha256, by} fuer alle
 Mitglieder, Hash passt zum entschluesselten Text; Kontoloeschung. Wegwerf-Konten ki-c*; raeumt auf."""
-import json, os, socket, subprocess, sys, time
+import json, os, socket, subprocess, sys, threading, time
 import auth
 from db import connect
 
@@ -326,6 +326,7 @@ def run():
     s2 = ask(B.k, dm, {"q": "@Marin hallo"})[0]
     ok(f"Wieder verboten: fragen -> 403 ({s}, {s2})", s == 200 and s2 == 403 and CT.req("GET", f"/api/chats/{dm}", B.k)[1]["chat"]["ai"] is False)
     setai(chat=False)
+    konto_weg_waehrend_der_antwort(A)
     s, d, _ = ask(A.k, free, {"q": "@Marin hallo"})
     ok(f"Server-Schalter wieder aus: 403 trotz Freigabe im Chat ({s})", s == 403)
 
@@ -344,6 +345,35 @@ def run():
     mark = mm[0].get("ai") if mm else None
     ok(f"... Kennzeichnung bleibt gueltig, ohne Person ({mark})", mm and mm[0]["sender"] is None and mark is not None
        and mark["by"] is None and mark["ref"] and len(mark["sha256"]) == 64)
+
+
+def konto_weg_waehrend_der_antwort(A):
+    """4353: Das Konto der fragenden Person wird geloescht, waehrend das Modell noch antwortet: kein Beleg, Strom endet."""
+    from saga.userdata import delete_user_data
+    setai(chat=True, model="fake-slow", timeout=30)
+    for u, art in (("ki-ce", "Gruppe"), ("ki-cf", "Direkt-Chat")):
+        auth.create_user(u, CT.PW, "Weg KI")
+        P = CT.Person(u)
+        body = {"kind": "free", "members": [u, "ki-cc"]} if art == "Gruppe" else {"kind": "dm", "user": u}
+        cid = CT.req("POST", "/api/chats", A.k, body)[1]["chat"]["id"]
+        s = CT.req("PUT", f"/api/chats/{cid}/ai", A.k, {"allowed": True})[0]
+        K.fake("POST", "/_reset")
+        aus = []
+        th = threading.Thread(target=lambda k=P.k, i=cid, a=aus: a.append(ask(k, i, {"q": "@Marin hallo"})), daemon=True)
+        th.start()
+        for _ in range(100):
+            if K.lastbody():
+                break
+            time.sleep(0.1)
+        lief = bool(K.lastbody()) and th.is_alive()
+        delete_user_data(u, True)
+        th.join(60)
+        with connect() as c:
+            n = c.execute("SELECT COUNT(*) FROM chat_ai_reply WHERE uid=?", (u,)).fetchone()[0]
+        ev = aus[0][1] if aus else None
+        ok(f"{art}: Konto waehrend der Antwort geloescht -> kein Beleg, Strom endet ordentlich ({s}, {lief}, {n}, {str(ev)[-80:]})",
+           s == 200 and lief and n == 0 and isinstance(ev, list) and ev and ev[-1][0] in ("done", "error"))
+    setai(chat=False, model="fake", timeout=10)
 
 
 if __name__ == "__main__":
