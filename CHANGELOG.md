@@ -2304,8 +2304,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   weiterhin nichts, aber niemand muss deshalb neu einwilligen.
 - **Spanisch: Hinweis auf das Heimnetz ohne Anrede (2629).** In gesiezten Sätzen stand „en tu red doméstica“.
 - **Persona der KI: neue Form, Lebhaftigkeit oder Anrede wird gemeldet (2490).** Offene Seiten und Apps erfahren davon
-  jetzt wie von einem neuen Namen oder Bild. Im Web steht die neue Anrede im Ort „Saga“ und auf der Kennenlernen-Karte
-  unter „Heute“ nach dem nächsten Laden der Seite.
+  jetzt wie von einem neuen Namen oder Bild.
 - **KI im Chat erwähnt niemanden (4257).** Wiederholte die KI eine Erwähnung aus dem Chat, stand in ihrer Antwort beim
   Genannten eine echte Erwähnung („Erwähnt dich“). Jetzt steht dort nur noch der Name als Text.
 - **Mitteilungen: Browser-Abos ohne Freigabe-Token (2554).** Token zum Freigeben und Rückgängigmachen gehen nur noch an
