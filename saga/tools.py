@@ -868,7 +868,8 @@ def _dispatch(tok, name, a):
         b["offset"] = _int(a, "offset", False) or 0
         _, d = api_v1.database_query(tok, _int(a, "id"), b)
         # 2732: icon je Zeile (fehlende Symbole finden ohne get_page je Eintrag)
-        rows = [{"id": r["id"], "title": r["title"], "icon": r["icon"], "properties": r["properties"]} for r in d["rows"]]
+        rows = [dict({"id": r["id"], "title": r["title"], "icon": r["icon"], "properties": r["properties"]},
+                     **({"archived": True} if r.get("archived") else {})) for r in d["rows"]]
         out = {"rows": rows, "matched": d.get("matched"), "offset": d["offset"]}
         if d.get("people"):
             out["people"] = d["people"]
