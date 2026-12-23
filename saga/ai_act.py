@@ -132,7 +132,8 @@ def _run(c, uid, job_id, action, j, again):
     if action == "approve":
         if state != "wartet_ok":
             return _err(409, "state", t("Dieser Auftrag wartet nicht mehr auf dein OK."), job_id, state=state)
-        steps = c.execute("SELECT klass, undo_class, client FROM job_step WHERE job_id=?", (job_id,)).fetchall()
+        with _db() if c is None else contextlib.nullcontext(c) as c2:     # c is None: act() haelt nichts (4345)
+            steps = c2.execute("SELECT klass, undo_class, client FROM job_step WHERE job_id=?", (job_id,)).fetchall()
         if not steps or any(k not in ("read", "own") or cl or (k == "own" and u != "undo") for k, u, cl in steps):
             return _err(409, "open", t("Das geht nur in Saga selbst."), job_id)
         if not ai_saga.consent_ok(uid):
