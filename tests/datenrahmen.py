@@ -130,6 +130,8 @@ def frage(inhalt, antwort, n=5):
 
 
 def adressen():
+    from saga import i18n
+    sprache = i18n.set_lang("de")
     for x in HARMLOS:
         ok(f"4237 harmlos bleibt: {x[:60]}", F.Verbergen().mask(x) == x, F.Verbergen().mask(x))
     for x, wert in GEHEIM:
@@ -172,6 +174,9 @@ def adressen():
     for x in ("a." * 40000 + "?", "https://" + "?a=" * 30000, "/" * 60000 + "#", "a-" * 40000 + "#", "?token=" * 20000):
         F.Verbergen().mask(x)
     ok("4237: Suche bleibt schnell bei langen Eingaben", _t.monotonic() - t0 < 3, _t.monotonic() - t0)
+    ok("4237: Einbettungen bekommen einen festen Platzhalter (gleicher Text = gleiche Anfrage)",
+       F.ohne_werte("x https://example.test/a?token=abc1") == "x https://example.test/a?token=VERBORGEN")
+    i18n._cur.reset(sprache)
 
 
 def main():
