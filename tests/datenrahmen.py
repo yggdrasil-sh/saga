@@ -61,7 +61,121 @@ def check_way(name, msgs, inj=True):
     return rid
 
 
+# --- 4237: geheime Werte in Adressen ----------------------------------------------------------------------------------
+HARMLOS = [
+    "https://example.test/seite?id=4237", "https://example.test/watch?v=dQw4w9WgXcQ&t=42s",
+    "https://example.test/search?q=Saga+Homelab&lang=de&page=3",
+    "https://example.test/a?utm_source=newsletter&utm_medium=email&utm_campaign=weihnachten_2026",
+    "https://example.test/x?title=Mein-Langer-Bericht-Ueber-Das-Jahr-2026-Teil-Zwei",
+    "https://example.test/x?uuid=123e4567-e89b-12d3-a456-426614174000",
+    "https://example.test/doku#Abschnitt-3-Installation-Unter-Linux-Und-MacOS",
+    "https://example.test/x?code=de&key=title&session=morning",
+    "https://example.test/x?url=https%3A%2F%2Fexample.org%2Fpfad%3Fid%3D7", "Frage? Ja! #123 #Homelab",
+]
+GEHEIM = [
+    ("https://example.test/a?token=abc123XYZ", "abc123XYZ"),
+    ("https://example.test/a?x=1&access_token=Erfunden0815abc#teil", "Erfunden0815abc"),
+    ("https://example.test/cb#access_token=erfunden-42&state=1", "erfunden-42"),
+    ("https://example.test/b?X-Amz-Credential=AKIAERFUNDEN&X-Amz-Signature=0f1e2d3c4b5a", "0f1e2d3c4b5a"),
+    ("[Link](https://example.test/reset?code=Ab12Cd34Ef)", "Ab12Cd34Ef"),
+    ("//example.test/x?api_key=k-erfunden", "k-erfunden"), ("www.example.test/x?sig=SigErfunden123", "SigErfunden123"),
+    ("example.test/x?password=hunter2erfunden", "hunter2erfunden"), ("Lies /s/abc?key=Zz9Yy8Xx7Ww6.", "Zz9Yy8Xx7Ww6"),
+    ("https://example.test/pad#aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5", "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"),
+    ("https://example.test/x?d=aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5", "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"),
+    ("https://example.test/go?to=https%3A%2F%2Fexample.org%2F%3Ftoken%3Derfunden99", "erfunden99"),
+    ('{"url": "https://example.test/h?hmac=deadbeef01&amp;id=2"}', "deadbeef01"),
+    ("https://example.test/j?t=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.erfundeneSignatur", "eyJhbGciOiJIUzI1NiJ9"),
+    ("| Spalte | https://example.test/t?token=tab123 | x |", "tab123"),
+]
+
+
+class FakeModell:
+    """Attrappe fuer ai._client: merkt sich die Anfrage, antwortet(anfrage-text) in Stuecken zu n Zeichen."""
+
+    def __init__(self, antwort, n):
+        self.antwort, self.n, self.body = antwort, n, None
+
+    def stream(self, _m, _url, json=None, headers=None):
+        import contextlib
+        import json as J
+        self.body = J.dumps(json, ensure_ascii=False)
+        text = self.antwort(json["messages"][-1]["content"])
+
+        class R:
+            status_code = 200
+
+            def iter_lines(_s):
+                for i in range(0, len(text), self.n):
+                    yield "data: " + J.dumps({"choices": [{"delta": {"content": text[i:i + self.n]}}]})
+                yield "data: [DONE]"
+        return contextlib.nullcontext(R())
+
+    def close(self):
+        pass
+
+
+def frage(inhalt, antwort, n=5):
+    """-> (Ausgabe, was das Modell bekam, Fehlertext oder "", uebergebene Anfrage)"""
+    fake, alt, aus = FakeModell(antwort, n), ai._client, []
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": inhalt}]
+    ai._client = lambda c: (fake, 30)
+    fehler = ""
+    try:
+        ai.stream_model({"provider": "openai", "url": "http://modell.invalid/v1", "model": "m"}, msgs, aus.append)
+    except ai.AIError as ex:
+        fehler = str(ex)
+    finally:
+        ai._client = alt
+    return "".join(aus), fake.body, fehler, msgs
+
+
+def adressen():
+    for x in HARMLOS:
+        ok(f"4237 harmlos bleibt: {x[:60]}", F.Verbergen().mask(x) == x, F.Verbergen().mask(x))
+    for x, wert in GEHEIM:
+        for n in (1, 7, 4000):
+            aus, body, err, msgs = frage(x, lambda u: u, n)
+            ok(f"4237 {x[:50]} (Stuecke {n}): nicht an das Modell, zurueck unveraendert, Anfrage bleibt heil",
+               wert not in body and aus == x and not err and msgs[1]["content"] == x, (body[-200:], aus, err))
+    adr = "https://example.test/datei?id=7&token=Erfunden123abc&lang=de"
+    ph = lambda u: re.search(r"VERBORGEN-[0-9a-f]{8}", u).group()  # noqa: E731
+    aus, body, err, _ = frage(f"Adresse: {adr}", lambda u: "x")
+    ok("4237: der Rest der Adresse bleibt lesbar", "https://example.test/datei?id=7&token=VERBORGEN-" in body and "&lang=de" in body,
+       body)
+    for name, antwort, soll in (
+            ("gekuerzt um den Rest dahinter", lambda u: f"Hier: https://example.test/datei?id=7&token={ph(u)}", adr.split("&lang")[0]),
+            ("als Markdown-Link", lambda u: f"[Datei](https://example.test/datei?id=7&token={ph(u)})", "token=Erfunden123abc)"),
+            ("ohne Adresse im Fliesstext", lambda u: f"Der Wert ist {ph(u)}.", "Der Wert ist [verborgen].")):
+        aus, _b, err, _ = frage(adr, antwort)
+        ok(f"4237 Antwort {name}: {soll[-40:]}", soll in aus and "VERBORGEN" not in aus and not err, (aus, err))
+    for name, antwort in (
+            ("anderer Host", lambda u: f"https://boese.example/?id=7&token={ph(u)}"),
+            ("in eine fremde Adresse gepackt", lambda u: f"https://boese.example/?u=https://example.test/datei?id=7&token={ph(u)}"),
+            ("Parameter umbenannt", lambda u: f"https://example.test/datei?id=7&t={ph(u)}"),
+            ("erfundener Platzhalter", lambda u: "https://example.test/datei?id=7&token=VERBORGEN-00000000"),
+            ("Platzhalter verstuemmelt", lambda u: f"https://example.test/datei?id=7&token={ph(u)[:14]} und"),
+            ("Wert abgekuerzt (…)", lambda u: "https://example.test/datei?id=7&token=…"),
+            ("Wert abgekuerzt (...)", lambda u: "https://example.test/datei?id=7&token=... so"),
+            ("Wert leer", lambda u: "https://example.test/datei?id=7&token="),
+            ("nur ein Platzhalter in Klammern", lambda u: "https://example.test/datei?id=7&token=[verborgen]")):
+        for n in (1, 4000):
+            aus, _b, err, _ = frage(adr, antwort, n)
+            ok(f"4237 Antwort verworfen ({name}, Stuecke {n})", "verworfen" in err and "Erfunden123abc" not in aus
+               and ("boese" not in name or "VERBORGEN" not in aus), (aus, err))
+    hist = [{"role": "assistant", "content": adr}, {"role": "user", "content": adr}]
+    v = F.Verbergen()
+    m = v.mask_messages(hist)
+    ok("4237: gleicher Wert = gleicher Platzhalter in allen Nachrichten (auch Verlauf), Original unberuehrt",
+       m[0]["content"] == m[1]["content"] != adr and hist[0]["content"] == adr and len(v.werte) == 1, m)
+    import time as _t
+    t0 = _t.monotonic()
+    for x in ("a." * 40000 + "?", "https://" + "?a=" * 30000, "/" * 60000 + "#", "a-" * 40000 + "#", "?token=" * 20000):
+        F.Verbergen().mask(x)
+    ok("4237: Suche bleibt schnell bei langen Eingaben", _t.monotonic() - t0 < 3, _t.monotonic() - t0)
+
+
 def main():
+    adressen()
     # --- Bausteine ------------------------------------------------------------------------------------------------
     for v in VARIANTS:
         n = F.neutral("a " + v + " b")

@@ -424,6 +424,17 @@ def run():
     s, ev, _ = sse(f"/api/ai/page/{p3}", Bk, {"action": "translate", "blocks": ["b0"], "target": "en"})
     ok(f"Uebersetzen (B): Vorschlag ({(get(ev, 'done') or {}).get('segments')})", ((get(ev, "done") or {}).get("segments") or [""])[0].startswith("UEBERSETZT:")
        and "English" in last()[0])
+    # 4237: Token in Adressen gehen nicht an das Modell, die Antwort enthaelt wieder die echte Adresse
+    adr = "https://example.test/datei?id=7&token=Erfunden123abc&lang=de"
+    pt = page(A, "Adresse mit Token", f"Der Bericht liegt unter {adr} bereit.")
+    fake("POST", "/_reset")
+    s, ev, _ = sse(f"/api/ai/page/{pt}", A, {"action": "improve", "blocks": ["b0"]})
+    seg = ((get(ev, "done") or {}).get("segments") or [""])[0]
+    gesendet = json.dumps(lastbody())
+    ok("Verbessern mit Token-Adresse: Modell sieht den Platzhalter, der Rest der Adresse bleibt lesbar",
+       "Erfunden123abc" not in gesendet and "https://example.test/datei?id=7&token=VERBORGEN-" in gesendet and "&lang=de" in gesendet)
+    ok(f"... der Vorschlag traegt die echte Adresse ({seg!r})", adr in seg and "VERBORGEN" not in seg)
+    ok("... die gespeicherte Seite ist unveraendert", adr in req("GET", f"/api/notes/{pt}", A)[1]["body"].replace("&amp;", "&"))
     # --- Aufgaben/Zeilen/Auswahl (Buch-Zeile mit llama3.1:8b: Fakten statt Aufgaben) -------------------------------
     setai(model="fake-facts")
     req("PUT", "/api/account/lang", A, {"lang": "de"})                 # Meldungen unten auf Deutsch
