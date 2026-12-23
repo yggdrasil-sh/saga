@@ -107,10 +107,18 @@ def texte(nid):
     return [x["data"].get("text") for x in synced_of(stored(nid))["data"]["blocks"]]
 
 
-def pruefen(name, t, wo, fremd):
+def pruefen(name, t, wo, fremd, basis=False):
+    """Stand von vor dem Umzug: gemeldet, nichts ueberschrieben; neu geladen geht es weiter. basis: das Original liegt
+    wieder auf der Seite, von der der Stand stammt - dort gibt es seine Basis, es wird zusammengefuehrt."""
     s = t.tippen("i1", "eins von mir")
+    if basis:
+        ok(f"4341 {name}: zurueck am alten Ort zusammengefuehrt ({s})", s == "ok" and texte(wo) == ["eins von mir", fremd], (s, texte(wo)))
+        return
     ist = texte(wo)
-    ok(f"4341 {name}: fremde Aenderung bleibt, eigene kommt an ({s})", ist == ["eins von mir", fremd], (s, ist))
+    ok(f"4341 {name}: stale, fremde Aenderung bleibt ({s})", s == "stale" and ist == ["eins", fremd], (s, ist))
+    s = Reiter(t.nid, t.sid, "nur rev").tippen("i1", "eins von mir")
+    ist = texte(wo)
+    ok(f"4341 {name}: neu geladen kommt die Eingabe an ({s})", s == "ok" and ist == ["eins von mir", fremd], (s, ist))
 
 
 def faelle():
@@ -143,16 +151,16 @@ def faelle():
             aendern(nb, "i2", "zwei in B")
             umziehen(nb, na)
             aendern(na, "i2", "zwei zurueck")
-            pruefen(n + ", Stand von vor dem Umzug", erster, na, "zwei zurueck")
+            pruefen(n + ", Stand von vor dem Umzug", erster, na, "zwei zurueck", basis=True)
 
-        # derselbe Block: beide Fassungen
+        # derselbe Block
         n = f"{weg}, derselbe Block"
         na, nb, nk, sid = aufbau(n)
         t = Reiter(nk, sid, "nur rev")
         umziehen(na, nb)
         aendern(nb, "i1", "fremd")
         s = t.tippen("i1", "meins")
-        ok(f"4341 {n}: beide Fassungen ({s})", {"fremd", "meins"} <= set(texte(nb)), (s, texte(nb)))
+        ok(f"4341 {n}: stale, fremder Text bleibt ({s})", s == "stale" and texte(nb) == ["fremd", "zwei"], (s, texte(nb)))
 
     # Basis nicht mehr da: nichts ueberschreiben
     na, nb, nk, sid = aufbau("Basis weg")
@@ -171,13 +179,42 @@ def faelle():
     ok("4341 anderer Block: Zielseite zaehlt um eins", s == 200 and d["rev_b"] == vorher + 1 == rev(nb), (s, d, vorher))
 
 
+def duplikat():
+    """Der Text liegt noch auf einer anderen Seite: dort wird er ein eigener Block, Original und Kopien bleiben."""
+    na, nb, nk, sid = aufbau("Duplikat")
+    s, d = req("POST", f"/api/notes/{na}/duplicate", A, {})
+    nd = d["id"]
+    ok("4341 Duplikat: traegt sid mit Inhalt", s == 200 and synced_of(stored(nd))["data"].get("sid") == sid, stored(nd))
+    alter_reiter = get(nd, A)
+    speichern(na, lambda bl, _: synced_of(bl)["data"]["blocks"].append(P("i3", "spaeter")))
+    weg = json.loads(json.dumps(synced_of(stored(na))))
+    speichern(na, lambda bl, _: bl.remove(synced_of(bl)))
+    speichern(nd, lambda bl, _: bl.append(P("z", "weiter")))
+    neu = synced_of(stored(nd))["data"]["sid"]
+    ok("4341 Duplikat: eigener Block mit dem Text", neu != sid and texte(nd) == ["eins", "zwei", "spaeter"], (neu, texte(nd)))
+    with connect() as c:
+        r = c.execute("SELECT note_id, gone_at FROM synced_block WHERE sid=?", (sid,)).fetchone()
+    ok("4341 Duplikat: Original bleibt bei seiner Seite, Kopie zeigt den letzten Inhalt", r[0] == na and r[1] is not None
+       and "spaeter" in get(nk, A)["body"], tuple(r))
+    bl = blocks(alter_reiter)                                    # Reiter von vor der Umbenennung speichert nochmal
+    synced_of(bl)["data"]["blocks"][0]["data"]["text"] = "eins im Duplikat"
+    s, d = save(nd, bl, A, rev=alter_reiter["rev"], hdr=SYNC, merge=True)
+    sids = [x["data"]["sid"] for x in stored(nd) if x["type"] == "synced"]
+    ok(f"4341 Duplikat, alter Reiter: derselbe eigene Block, nichts doppelt ({s})", s == 200 and sids == [neu]
+       and "eins im Duplikat" in json.dumps(stored(nd)), (s, sids, stored(nd)))
+    speichern(na, lambda bl, _: bl.append(weg))
+    ok("4341 Duplikat: wieder eingefuegt ist es das alte Original", texte(na) == ["eins", "zwei", "spaeter"]
+       and synced_of(stored(na))["data"]["sid"] == sid, stored(na))
+
+
 def main():
     from saga.i18n import set_lang
     set_lang("de")
-    auth.create_user(A, "Umzug-Pass-1234", "Ulla Umzug")
-    time.sleep(5.6)
     try:
+        auth.create_user(A, "Umzug-Pass-1234", "Ulla Umzug")
+        time.sleep(5.6)
         faelle()
+        duplikat()
     except Exception:
         import traceback
         traceback.print_exc()

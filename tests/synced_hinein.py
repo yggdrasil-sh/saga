@@ -118,8 +118,11 @@ def altbestand():
     ok("4341 Altbestand: A sieht den fremden Block zunaechst nicht", "ALTBESTAND" not in got, got)
     a_speichert(na)
     ok("4341 Altbestand: A behaelt den Text beim Speichern", "ALTBESTAND" in text(na), stored(na))
-    e = eintrag(s4)
-    ok("4341 Altbestand: Eintragung geht auf A ueber", e[:3] == (na, A, None) and "ALTBESTAND" in get(na, A)["body"], (e, na))
+    e, neu = eintrag(s4), synced_of(stored(na), s1)["data"]["blocks"]
+    sid = [x for x in alle(neu) if x.get("type") == "synced"][0]["data"]["sid"]
+    e2 = eintrag(sid)
+    ok("4341 Altbestand: A fuehrt ein eigenes Original, B's Eintragung bleibt", sid != s4 and e[:2] == (nb, B) and e[2]
+       and e2[:3] == (na, A, None) and "ALTBESTAND" in get(na, A)["body"], (sid, e, e2))
 
 
 def aneignen():
@@ -156,11 +159,11 @@ def main():
     from saga.i18n import set_lang
     set_lang("de")
     keep = auth.settings(fresh=True).get("share_enabled")
-    auth.save_setting("share_enabled", True)
-    for u, n in ((A, "Hanna"), (B, "Boris"), (C, "Cem")):
-        auth.create_user(u, "Hinein-Pass-1234", n + " Hinein")
-    time.sleep(5.6)
     try:
+        auth.save_setting("share_enabled", True)
+        for u, n in ((A, "Hanna"), (B, "Boris"), (C, "Cem")):
+            auth.create_user(u, "Hinein-Pass-1234", n + " Hinein")
+        time.sleep(5.6)
         for teil in (hinein, altbestand, aneignen, neu_innen):
             try:
                 teil()
