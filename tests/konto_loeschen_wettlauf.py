@@ -1,6 +1,7 @@
 """4353: Nach dem Loeschen eines Kontos entsteht durch laufende Fragen und Auftraege nichts mehr fuer dieses Konto.
 
 Das Konto wird geloescht, waehrend das (Fake-)Modell noch antwortet; danach zaehlt jede Tabelle mit einer Konto-Spalte."""
+import asyncio
 import json
 import os
 import socket
@@ -8,6 +9,8 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta
+from datetime import time as dtime
 
 import auth
 from db import connect
@@ -15,7 +18,7 @@ from db import connect
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ki as K  # noqa: E402
 
-from saga import ai_saga  # noqa: E402
+from saga import actor, ai, ai_saga, ai_units, i18n, jobs  # noqa: E402
 from saga.userdata import delete_user_data  # noqa: E402
 
 res = []
@@ -69,7 +72,101 @@ def waehrend(name, u, cookie, path, body):
     ok(f"{name}: Konto waehrend der Antwort geloescht -> keine neuen Zeilen {r}", lief and not r, (lief, s, str(ev)[-200:], r))
 
 
+SPERRE = 4353                                     # saga.core.KONTO_SPERRE: Loeschen exklusiv, Schreiber geteilt
+
+
+def laeuft_gerade_das_loeschen():
+    """Waehrend das Loeschen laeuft (exklusive Sperre gehalten), legt kein Schreiber etwas an."""
+    u = "kw-e"
+    konto(u)
+    with connect() as c, c:
+        c.execute("DELETE FROM user_kv WHERE uid=?", (u,))
+        c.execute("DELETE FROM ai_consent WHERE uid=?", (u,))
+    jid = jobs.create(u, "ai", title="x", steps=[{"tool": "create_task", "klass": "create", "undo_class": "trash", "args": {"text": "x"}}])
+    with connect() as c, c:
+        c.execute("UPDATE job SET state='laeuft' WHERE id=?", (jid,))
+        c.execute("UPDATE job_step SET state='laeuft', idem_key='kw-idem' WHERE job_id=?", (jid,))
+    vorher = reste(u)
+    with connect() as sperre, sperre:
+        sperre.execute("SELECT pg_advisory_xact_lock(?, hashtext(?))", (SPERRE, u))
+        n = ai_saga.add_turn(u, "me", "Frage", at=time.time())
+        ai._take_quota(u, 5)
+        ai_units.reserve(u, "ask", 10)
+        ai_units.measure(u, "stt", 5)
+        a = actor.Actor("service", "svc:kollegin", on_behalf_of=u, job_id=jid, step=0, idem="kw-idem", attempt="kw")
+        name = next(iter(jobs.STAMP_TARGETS))
+        try:
+            with connect() as c, c:
+                jobs._stamp(c, name, a, {jobs.STAMP_TARGETS[name][1]: 4353001})
+            schritt = "geschrieben"
+        except jobs.StepTaken:
+            schritt = "abgelehnt"
+    nachher = reste(u)
+    with connect() as c:
+        wirkung = c.execute("SELECT COUNT(*) FROM job_change WHERE job_id=?", (jid,)).fetchone()[0]
+    ok("waehrend des Loeschens: kein Zug, kein Zaehler, keine Einheiten", n is None and nachher == vorher, (n, vorher, nachher))
+    ok(f"waehrend des Loeschens: ein laufender Auftragsschritt schreibt nicht ({schritt})", schritt == "abgelehnt" and not wirkung)
+    delete_user_data(u, True)
+
+
+def loeschen_wartet_auf_schreiber():
+    u = "kw-f"
+    konto(u)
+    th = threading.Thread(target=delete_user_data, args=(u, True), daemon=True)
+    with connect() as c, c:
+        c.execute("SELECT pg_advisory_xact_lock_shared(?, hashtext(?))", (SPERRE, u))
+        th.start()
+        th.join(3)
+        wartet = th.is_alive()
+        c.execute("INSERT INTO ai_usage (uid, day, n) VALUES (?, '2031-01-01', 1)", (u,))
+    th.join(60)
+    r = reste(u)
+    ok(f"Loeschen wartet auf einen laufenden Schreiber und nimmt dessen Zeile mit {r}", wartet and not th.is_alive() and not r,
+       (wartet, r))
+
+
+def rueckgabe_und_uebermorgen():
+    u = "kw-g"
+    konto(u)
+    echt_heute, echt_modell = ai._today, ai.stream_metered
+
+    def kaputt(*a, **k):
+        raise ai.AIError("Modell aus")
+
+    async def lauf():
+        ai._today = lambda: "2031-03-01"
+        ai._take_quota(u, 10)
+        antwort = ai._respond(u, ai.cfg(), [{"role": "user", "content": "x"}], [], None, 9, quota=10)
+        ai._today = lambda: "2031-03-02"                 # Mitternacht liegt zwischen Buchen und Scheitern
+        ai._take_quota(u, 10)
+        async for _x in antwort.body_iterator:
+            pass
+    ai.stream_metered = kaputt
+    try:
+        asyncio.run(lauf())
+    finally:
+        ai._today, ai.stream_metered = echt_heute, echt_modell
+    with connect() as c:
+        tage = dict((r[0], r[1]) for r in c.execute("SELECT day, n FROM ai_usage WHERE uid=?", (u,)).fetchall())
+    ok(f"Rueckgabe nach Mitternacht trifft den gebuchten Tag {tage}", tage == {"2031-03-01": 0, "2031-03-02": 1}, tage)
+
+    i18n.set_lang("de")
+    with connect() as c:
+        from saga import tasksrc
+        tz = tasksrc._acct_tz(c, u, tasksrc.digest_cfg(c, u))
+    heute = datetime.now(tz).date()
+    for tage_weiter, wort in ((1, "morgen"), (2, "übermorgen")):
+        ziel = datetime.combine(heute + timedelta(days=tage_weiter), dtime(0, 0) if tage_weiter == 2 else dtime(12, 0), tz)
+        until = ziel.timestamp() - (20 if tage_weiter == 2 else 0)      # aufgerundet: Mitternacht zu uebermorgen
+        text = ai_saga.day_full_text(u, False, until)
+        ok(f"Grenze: '{wort}' ({text})", f" {wort} ab" in text)
+    delete_user_data(u, True)
+
+
 def run():
+    laeuft_gerade_das_loeschen()
+    loeschen_wartet_auf_schreiber()
+    rueckgabe_und_uebermorgen()
     K.setai(enabled=True, provider="openai", url=K.FAKE + "/v1", model="fake-slow", pinned=["127.0.0.1"], quota=50,
             history=True, groups=[], timeout=30, context=8000)
     waehrend("Gespraech", "kw-a", konto("kw-a"), "/api/ai/thread", {"q": "Was steht an?"})
@@ -99,7 +196,7 @@ def main():
     finally:
         proc.terminate()
         auth.save_setting("ai", prev)
-        for u in ("kw-a", "kw-b", "kw-c", "kw-d"):
+        for u in ("kw-a", "kw-b", "kw-c", "kw-d", "kw-e", "kw-f", "kw-g"):
             delete_user_data(u, True)
     print(f"\nKonto loeschen {sum(res)}/{len(res)}", "- ALLES GRUEN" if all(res) and res else "- FEHLER")
     sys.exit(0 if all(res) and res else 1)
