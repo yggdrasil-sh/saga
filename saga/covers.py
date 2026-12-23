@@ -84,12 +84,14 @@ BUILTIN_IDS = frozenset(c["id"] for c in BUILTIN)
 _lock = threading.Lock()
 _state = None                             # id -> Eintrag (mitgelieferte mit Admin-Aenderungen + hochgeladene)
 _order = []                               # IDs in Anzeige-Reihenfolge
+_gen = 0                                  # zaehlt invalidate(): ein vorher begonnenes Laden legt seinen Stand nicht mehr ab
 
 
 def invalidate():
-    global _state
+    global _state, _gen
     with _lock:
         _state = None
+        _gen += 1
 
 
 def _rows():
@@ -108,6 +110,7 @@ def _entries():
     with _lock:
         if _state is not None:
             return _state, _order
+        gen = _gen
     st, order = {}, []
     for c in BUILTIN:
         st[c["id"]] = dict(c, hidden=False, deleted=False, title="")
@@ -128,7 +131,8 @@ def _entries():
                        "url": r[8] or "", "group": r[9] or "", "pos": _pos(r[10]), "created": r[11]}
             order.append(cid)
     with _lock:
-        _state, _order = st, order
+        if gen == _gen:
+            _state, _order = st, order
     return st, order
 
 

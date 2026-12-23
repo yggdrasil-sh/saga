@@ -124,12 +124,15 @@ def _fernet():
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(("hk-nextcloud|" + SECRET).encode()).digest()))
 
 
-def account(uid):
-    """-> {uid, server, login, dav_user, password, created, used} oder None."""
+def account(uid, c=None):
+    """-> {uid, server, login, dav_user, password, created, used} oder None. c: Verbindung des Aufrufers - wer schon eine
+    haelt, gibt sie mit (4347)."""
     if not uid or is_remote(uid):
         return None
-    with _db() as c:
-        r = c.execute("SELECT server, login, dav_user, secret, created, used FROM nc_account WHERE uid=?", (uid,)).fetchone()
+    if c is None:
+        with _db() as c:
+            return account(uid, c)
+    r = c.execute("SELECT server, login, dav_user, secret, created, used FROM nc_account WHERE uid=?", (uid,)).fetchone()
     if not r:
         return None
     try:
@@ -831,7 +834,7 @@ def _author_acct(c, nid, d):
         return None
     if RANK.get(Access(c, author).role(nid), 0) < RANK["edit"]:
         return None
-    acct = account(author)
+    acct = account(author, c)
     if not acct or acct["server"] != str(d.get("inst") or "").rstrip("/"):
         return None
     return acct
