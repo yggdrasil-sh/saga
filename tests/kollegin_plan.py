@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ki as K  # noqa: E402
 
 import auth  # noqa: E402
+import db  # noqa: E402
+import psycopg  # noqa: E402
 from db import connect  # noqa: E402
 from saga import ai, ai_jobs, ai_plan, ai_task, apitok, bus, i18n, jobs, testclock  # noqa: E402
 
@@ -889,9 +891,10 @@ def part_restore_lock(pages):
 
     def probe(c, *a, **kw):
         try:
-            with connect() as c2, c2:
+            # wirklich eine andere Verbindung (connect() gaebe in db.gemeinsam() die des Aufrufers zurueck)
+            with psycopg.connect(db.DATABASE_URL) as c2:
                 c2.execute("SET LOCAL lock_timeout = '300ms'")
-                c2.execute("UPDATE note SET updated=updated WHERE id=?", (fest,))
+                c2.execute("UPDATE note SET updated=updated WHERE id=%s", (fest,))
             seen["locked"] = False
         except Exception as ex:  # noqa: BLE001 - erwartet: Sperre nicht frei
             seen["locked"] = type(ex).__name__
