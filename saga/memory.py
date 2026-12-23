@@ -48,7 +48,7 @@ from starlette.concurrency import run_in_threadpool
 
 import auth
 from db import connect as _db
-from saga import api_v1, bus
+from saga import ai_frame, api_v1, bus
 from saga import memory_bezug as mb
 from saga.api_v1 import Fail
 from saga.core import CA_FILE, TZ, _api_guard, _body, _json_load, t
@@ -581,6 +581,7 @@ def _embed_http(texts, c, tmo):
     h = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Saga"}
     if c.get("api_key"):
         h["Authorization"] = "Bearer " + c["api_key"]
+    texts = [ai_frame.ohne_werte(x) for x in texts]               # 4237: Token in Adressen gehen an kein Modell
     if c.get("provider") == "ollama":
         url, body = base + "/api/embed", {"model": c["model"], "input": list(texts), "truncate": True}
         # 3954: Ollama laesst den Text sonst nicht in EINEN Batch (num_batch klein) und antwortet 413 trotz truncate;

@@ -2248,6 +2248,11 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Teilen: Zugangsdaten in Adressen werden entfernt (4237).** `name:passwort@` in der geteilten Adresse, im Text und im
   Titel fällt beim Annehmen weg – vor dem Speichern und vor dem Modell. Parameter in der Adresse und Namen ohne Passwort außerhalb von Web-Adressen
   (`ssh://git@host`) bleiben.
+- **Token in Adressen gehen nicht an das KI-Modell (4237).** Geheime Werte hinter `?` oder `#` (etwa `token`, `key`,
+  `sig`, `code`, `password`, vorsignierte Adressen, lange Zufallswerte) ersetzt Saga vor jeder Anfrage an das Modell
+  durch einen Platzhalter; der Rest der Adresse bleibt lesbar. Gespeichertes ändert sich nicht, und in der Antwort steht
+  wieder die echte Adresse. Baut das Modell eine solche Adresse um, wird die Antwort verworfen. Schnittstellen für
+  eigene Programme (API, MCP) liefern Inhalte unverändert.
 - **KI-Datenrahmen: Erkennung der Markierung vereinheitlicht (2532).** Normale Texte bleiben unverändert.
 - **Link-Filter in KI-Texten: Erkennung von Adressen vereinheitlicht (2527).** Netze wie `192.0.2.0/24` bleiben.
 - **Kurztitel und Emoji (2534).** Eine Bitte mit zusammengesetztem Emoji (Familie, Beruf, Flagge) bekommt wieder „Als

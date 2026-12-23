@@ -1595,6 +1595,9 @@ Si el asistente está activado, la vista de páginas muestra arriba **Pregunta a
 el administrador, p. ej. «Pregunta a Marin») con su foto de perfil. Funciona con un modelo de lenguaje que
 configura el administrador (p. ej. Ollama en tu propia red). **Todo lo que le das al asistente – tu pregunta y los
 fragmentos de páginas correspondientes – se envía a ese endpoint**; su dirección aparece abajo en el panel lateral.
+Los valores secretos en direcciones (como `?token=…` o firmas) se sustituyen por un marcador; en la respuesta vuelve a
+aparecer la dirección real. Se reconocen por nombre y patrón y no es una garantía: los tokens en la ruta de una
+dirección y los secretos en el texto se envían como antes.
 
 - **Pregunta a tus páginas:** Saga busca en las páginas que *tú* puedes ver (las tuyas y las compartidas contigo; no la
   papelera ni el archivo), envía los fragmentos más adecuados y muestra la respuesta mientras se escribe. Los números

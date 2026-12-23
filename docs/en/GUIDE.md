@@ -1536,6 +1536,9 @@ When the assistant is turned on, the pages view shows **Ask Saga AI** at the top
 “Ask Marin”) with its profile picture. It works with a language model the
 admin sets up (e.g. Ollama on your own network). **Everything you give the assistant – your question and the matching
 excerpts from pages – is sent to this endpoint**; its address is shown at the bottom of the side panel.
+Secret values in addresses (such as `?token=…` or signatures) are replaced by a placeholder; the answer shows the real
+address again. This relies on names and patterns and is no guarantee – tokens in the path of an address and secrets in
+running text are sent as before.
 
 - **Ask your pages:** Saga searches the pages *you* are allowed to see (your own and those shared with you; not trash or
   archive), sends the best-matching excerpts along and shows the answer as it is written. The numbers **[1]**, **[2]**

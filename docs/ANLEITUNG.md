@@ -1797,6 +1797,9 @@ Ist der Assistent eingeschaltet, steht auf der Seiten-Ansicht oben **Frage Saga 
 vergeben hat, z. B. „Frage Marin“) mit seinem Profilbild. Er arbeitet mit einem Sprachmodell,
 das der Admin einträgt (z. B. Ollama im eigenen Netz). **Alles, was du dem Assistenten gibst – deine Frage und die dazu
 passenden Ausschnitte aus Seiten –, geht an diesen Endpunkt**; die Adresse steht unten in der Seitenleiste.
+Geheime Werte in Adressen (etwa `?token=…` oder Signaturen) ersetzt Saga dabei durch einen Platzhalter; in der Antwort
+steht wieder die echte Adresse. Das ist eine Erkennung nach Namen und Muster, keine Garantie – Token im Pfad einer
+Adresse und Geheimnisse im Fließtext gehen wie bisher mit.
 
 - **Frag deine Seiten:** Saga sucht in den Seiten, die *du* sehen darfst (eigene und mit dir geteilte; Papierkorb und
   Archiv nicht), schickt die passendsten Abschnitte mit und zeigt die Antwort Wort für Wort. Die Zahlen **[1]**, **[2]**

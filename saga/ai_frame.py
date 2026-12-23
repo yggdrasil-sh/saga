@@ -19,6 +19,7 @@ Ausgabefilter (RT-03): no_links() entfernt Links, Bilder und HTML aus Text des M
 an andere), auch Vollbreite-URLs, nackte Domains mit Pfad und Seitenverweise [[…]] (Bugs-DB 2490/2504); has_links() ist
 dieselbe Pruefung fuer Aufrufer, die ablehnen (ai_plan); no_images() nur Bilder/HTML (Antwort fuer die Person selbst, Verlauf). Suchbegriffe (RT-04): query_from_context() erkennt Suchanfragen, die Woerter aus dem Verlauf statt aus der
 Nachricht der Person enthalten. Nur Standardbibliothek; saga/mcp.py nutzt fold/neutral_tags von hier.
+Geheime Werte in Adressen (4237): Verbergen/Restorer, angewendet in saga.ai.stream_model.
 Tests: tests/datenrahmen.py (jede Variante auf jedem KI-Weg).
 """
 import functools
@@ -27,6 +28,7 @@ import os
 import re
 import secrets
 import unicodedata
+import urllib.parse
 
 # Unsichtbare/Steuer-Zeichen zwischen den Teilen (begrenzt: keine Rueckverfolgung ueber lange Leerraeume)
 GAP = r"[\s­᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]{0,16}"
@@ -225,6 +227,199 @@ class Frame:
     def wrap(self, data):
         """Material einrahmen - der Inhalt wird hier noch einmal entschaerft (auch wenn der Aufrufer es vergessen hat)."""
         return f"{self.a}\n{neutral(data)}\n{self.b}"
+
+
+# --- Geheime Werte in Adressen (Bugs-DB 4237) ---------------------------------------------------------------------------
+# Token, Schluessel und Signaturen in Abfrageteil und Fragment gehen nicht an das Modell: je Anfrage steht dort ein
+# Platzhalter VERBORGEN-xxxxxxxx (saga.ai.stream_model - die EINE Stelle, durch die jede Anfrage geht). Gespeichert wird
+# nichts anderes. Schreibt das Modell den Platzhalter hinter demselben Adressanfang wieder hin, setzt Restorer den echten
+# Wert ein; steht er in einer anderen Adresse (anderer Host, umgebaut, abgekuerzt), wird die Antwort verworfen - nie eine
+# kaputte Adresse und nie ein geheimer Wert an ein neues Ziel.
+_PH = "VERBORGEN-"
+_PH_RX = re.compile(_PH + r"[0-9a-f]{8}")
+_WERT_ENDE = r"\s<>\"'`|\\"
+_ADR_GEHEIM = re.compile(
+    r"(?:(?<![a-z0-9+.\-])[a-z][a-z0-9+.\-]{0,30}://|(?<![:/])//|(?<![a-z0-9.])www\.)[^\s<>\"'`|\\]+"
+    r"|(?<![a-z0-9_@.\-/])(?:[a-z0-9\-]{1,63}\.){1,8}[a-z]{2,24}(?::[0-9]{1,5})?(?:/[^\s<>\"'`|\\?#]*)?[?#][^\s<>\"'`|\\]+"
+    r"|(?<![a-z0-9_./\-])/[a-z0-9_\-][^\s<>\"'`|\\?#]*[?#][^\s<>\"'`|\\]+", re.I)
+_TEIL = re.compile(r"(?P<sep>&amp;|[?#&])(?P<teil>(?:(?!&amp;)[^?#&])*)")
+_SATZZEICHEN = ".,;:!?)]}*~>…"
+# Namen, deren Wert immer geheim ist / erst ab 6 Zeichen mit Ziffer oder Grossbuchstabe (?code=de, ?key=title bleiben)
+_IMMER = re.compile(r"(?:.*(?:token|secret|passw(?:or)?d|signature)|.*(?:_key|_sig)|apikey|api_?secret|authkey|pwd|passwd|sig|jwt|"
+                    r"hmac|sessionid|session_id|phpsessid|jsessionid|awsaccesskeyid|googleaccessid|x_amz_credential|x_goog_credential)")
+_OFT = frozenset(("key", "code", "sid", "pass", "auth", "authorization", "session", "ticket", "otp", "sas", "secret_id"))
+_HARMLOS = re.compile(r"(?:id|v|q|page|lang|list|t|utm_.*)")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+
+
+def _zufall(w):
+    """Auffaellig langer Zufallswert? Mit Bedacht: mindestens 32 Zeichen ohne Woerter - JWT, lange Hexfolge oder haeufiger
+    Wechsel zwischen Gross, klein und Ziffer (Kurztitel "Mein-Bericht-2026" wechseln selten)."""
+    if len(w) < 32 or _UUID.fullmatch(w) or not re.fullmatch(r"[A-Za-z0-9_\-.~+/=,%]+", w):
+        return False
+    if all(re.fullmatch(r"[A-Z]?[a-z]+|[A-Z]+|[0-9]+", teil) for teil in re.split(r"[-_.+ ,]+", w) if teil):
+        return False
+    if re.fullmatch(r"[0-9a-fA-F]+", w):
+        return any(c.isdigit() for c in w) and any(c.isalpha() for c in w)
+    kl = [("A" if c.isupper() else "a" if c.islower() else "0") for c in w if c.isalnum()]
+    if len(set(kl)) < 3:
+        return False
+    return sum(a != b for a, b in zip(kl, kl[1:])) >= 0.35 * len(kl)
+
+
+def _geheim(name, wert, tiefe=0):
+    n = urllib.parse.unquote(name).strip().lower().replace("-", "_")
+    if not wert or _PH_RX.fullmatch(wert):
+        return False
+    if _IMMER.fullmatch(n):
+        return True
+    if n in _OFT:
+        return len(wert) >= 6 and any(c.isdigit() or c.isupper() for c in wert)
+    if tiefe < 2 and "%" in wert:                               # ?to=https%3A%2F%2F...%3Ftoken%3D...
+        innen = urllib.parse.unquote(wert)
+        for a in _ADR_GEHEIM.finditer(innen):
+            for m in _TEIL.finditer(a.group()):
+                k, gleich, v = m.group("teil").partition("=")
+                if gleich and _geheim(k, v.rstrip(_SATZZEICHEN), tiefe + 1):
+                    return True
+    if wert.startswith("eyJ") and len(wert) >= 32:              # JWT, unter jedem Namen
+        return True
+    return not _HARMLOS.fullmatch(n) and "://" not in urllib.parse.unquote(wert) and _zufall(wert)
+
+
+class Veraendert(Exception):
+    """Das Modell hat eine Adresse mit verborgenem Wert umgebaut - die Antwort darf nicht uebernommen werden."""
+
+
+class Verbergen:
+    """Je Anfrage: mask() ersetzt geheime Werte durch Platzhalter, gleiche Werte durch denselben."""
+
+    def __init__(self, fest=None):
+        self.fest = fest                # fester Platzhalter ohne Rueckweg (Einbettungen: gleicher Text = gleiche Anfrage)
+        self.werte = {}                 # Platzhalter -> Wert
+        self.anfang = {}                # Platzhalter -> Adressanfaenge (mit Platzhaltern davor), hinter denen er stand
+        self._ph = {}                   # Wert -> Platzhalter
+        self.gesehen = []               # maskierte Texte (Pruefung auf abgekuerzte Werte)
+
+    def _platzhalter(self, wert):
+        if self.fest:
+            return self.fest
+        ph = self._ph.get(wert)
+        if ph is None:
+            ph = self._ph[wert] = _PH + secrets.token_hex(4)
+            self.werte[ph] = wert
+        return ph
+
+    def _adresse(self, m):
+        adr = m.group(0)
+        out, pos, neu = [], 0, ""
+        for t in _TEIL.finditer(adr):
+            k, gleich, v = t.group("teil").partition("=")
+            start = t.start("teil") + (len(k) + 1 if gleich else 0)
+            v = (v if gleich else k).rstrip(_SATZZEICHEN)
+            # ohne "=": nur ein langer Zufallswert als ganzes Fragment bzw. Abfrage (Schluessel hinter "#")
+            if not (_geheim(k, v) if gleich else (t.group("sep") in "?#" and _zufall(v))):
+                continue
+            neu += adr[pos:start]
+            ph = self._platzhalter(v)
+            self.anfang.setdefault(ph, set()).add(neu.replace("&amp;", "&"))
+            neu += ph
+            pos = start + len(v)
+        out.append(neu + adr[pos:])
+        return "".join(out)
+
+    def mask(self, s):
+        if "?" not in s and "#" not in s:
+            return s
+        return _ADR_GEHEIM.sub(self._adresse, s)
+
+    def mask_messages(self, messages):
+        """Kopie der Anfrage mit verborgenen Werten (die uebergebene Liste bleibt, wie sie ist)."""
+        out = []
+        for m in messages:
+            c = m.get("content")
+            if isinstance(c, str):
+                m = dict(m, content=self.mask(c))
+                self.gesehen.append(m["content"])
+            out.append(m)
+        return out
+
+
+_ANSCHLUSS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-/@?=&#%_:+")
+_ABGEKUERZT = re.compile(r"…|\.\.\.|\[|<|\*{2,}|•|x{3,}|X{3,}|(?=[\s)\"'`]|$)")
+
+
+def _anfang_passt(vorher, anfang):
+    """Endet vorher mit diesem Adressanfang (bei Anfaengen ohne Schema auch mit ergaenztem http/https), und beginnt die
+    Adresse dort wirklich - nicht als Teil einer anderen ("boese.example/?u=https://...")?"""
+    if not vorher.endswith(anfang):
+        return False
+    rest = vorher[:len(vorher) - len(anfang)]
+    if "://" not in anfang:
+        rest = re.sub(r"(?:https?:)?//$", "", rest, flags=re.I)
+    return not rest or rest[-1] not in _ANSCHLUSS
+
+
+def ohne_werte(s):
+    """Geheime Werte in Adressen ersatzlos verbergen - fuer Anfragen, deren Antwort keinen Text enthaelt (Einbettungen)."""
+    return Verbergen(_PH.rstrip("-")).mask(s)
+
+
+class Restorer:
+    """Antwort des Modells Stueck fuer Stueck: Platzhalter -> echter Wert. Haelt nur zurueck, was noch ein Platzhalter
+    werden kann. maske = Text fuer einen Platzhalter ausserhalb jeder Adresse (Fliesstext)."""
+
+    def __init__(self, v, maske):
+        self.v, self.maske = v, maske
+        self.reset()
+
+    def reset(self):
+        self.roh, self.pos = "", 0
+
+    def feed(self, s):
+        self.roh += s
+        roh, out = self.roh, []
+        while True:
+            i = roh.find(_PH, self.pos)
+            if i < 0:
+                halt = next((n for n in range(len(_PH) - 1, 0, -1) if roh.endswith(_PH[:n])), 0)
+                ende = max(self.pos, len(roh) - halt)
+                out.append(roh[self.pos:ende])
+                self.pos = ende
+                break
+            out.append(roh[self.pos:i])
+            self.pos = i
+            hexa = re.match(r"[0-9a-f]{0,8}", roh[i + len(_PH):i + len(_PH) + 8]).group()
+            ende = i + len(_PH) + len(hexa)
+            if len(hexa) < 8 and ende == len(roh):
+                break                                        # noch nicht vollstaendig
+            ph = roh[i:ende]
+            vorher = roh[max(0, i - 4000):i].replace("&amp;", "&").replace("\\/", "/")
+            if any(_anfang_passt(vorher, a) for a in self.v.anfang.get(ph, ())):
+                out.append(self.v.werte[ph])
+            else:
+                lauf = re.search(r"\S*$", vorher).group()
+                if "://" in lauf or "=" in lauf or re.search(r"[./].*[?#]", lauf):
+                    raise Veraendert()
+                out.append(self.maske)
+            self.pos = ende
+        return "".join(out)
+
+    def finish(self):
+        """Ende einer vollstaendigen Antwort: Rest ausgeben; abgekuerzte oder leere Werte hinter einem Adressanfang
+        ("?token=..." ) gelten als veraendert."""
+        rest = self.roh[self.pos:]
+        self.pos = len(self.roh)
+        text = self.roh.replace("&amp;", "&").replace("\\/", "/")
+        for anfaenge in self.v.anfang.values():
+            for a in anfaenge:
+                i = text.find(a)
+                while i >= 0:
+                    m = _ABGEKUERZT.match(text, i + len(a))
+                    if m and not any(a + m.group() + text[m.end():m.end() + 1] in g for g in self.v.gesehen):
+                        raise Veraendert()
+                    i = text.find(a, i + 1)
+        return rest
 
 
 # --- Ausgabefilter (RT-03): keine Links, Bilder, HTML in Text, der nach aussen geht ------------------------------------

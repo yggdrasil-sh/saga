@@ -1735,8 +1735,14 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
     merkt Saga sich das wie bei temperature und fragt ohne).
     2.6 K-B: schema (JSON-Schema als dict) = Antwort als JSON nach diesem Schema - Ollama "format", OpenAI-kompatibel
     response_format json_schema. Lehnt der Endpunkt das ab (400/422), kommt SchemaUnsupported (nicht gemerkt: das tut
-    der Aufrufer mit no_schema(), wenn es ohne Schema klappt)."""
+    der Aufrufer mit no_schema(), wenn es ohne Schema klappt).
+    4237: Geheime Werte in Adressen verlassen Saga nicht - die Anfrage geht mit Platzhaltern hinaus, emit() bekommt die
+    echten Werte zurueck (ai_frame.Verbergen/Restorer). Baut das Modell eine solche Adresse um: AIError."""
     stop = stop or (lambda: False)
+    verb = ai_frame.Verbergen()
+    messages = verb.mask_messages(messages)
+    zurueck = ai_frame.Restorer(verb, t("[verborgen]")) if verb.werte else None
+    umgebaut = t("Die KI hat eine Adresse mit verborgenem Wert verändert. Ihre Antwort wurde verworfen – bitte noch einmal versuchen.")
     prov, base = c.get("provider"), (c.get("url") or "").rstrip("/")
     if prov == "ollama":
         url, body = base + "/api/chat", {"model": c.get("model"), "messages": messages, "stream": True, "think": False,
@@ -1771,7 +1777,10 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
     def out(s):
         if s:
             st["n"] += len(s)
-            emit(s)
+            if zurueck:
+                s = zurueck.feed(s)
+            if s:
+                emit(s)
     try:
         for _attempt in range(3):                          # jede Anpassung hoechstens einmal (Schluessel fliegt raus)
             with cl.stream("POST", url, json=body, headers=_headers(c)) as r:
@@ -1822,6 +1831,8 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
                         txt = flt.feed(piece)
                         if flt.reset:                      # '</think>' ohne Anfang: Gezeigtes war Denkphase
                             flt.reset, st["n"] = False, 0
+                            if zurueck:
+                                zurueck.reset()
                             if status:
                                 status("reset")
                         if flt.orphan and mkey not in _THINK_OPEN:
@@ -1837,6 +1848,12 @@ def stream_model(c, messages, emit, stop=None, max_tokens=MAX_TOKENS, status=Non
         if flt.assumed:                                    # angenommene Denkphase kam nicht: Modell ohne Vorlage-<think>
             _THINK_OPEN.pop(mkey, None)
         out(flt.flush())
+        if zurueck and not stop() and st["finish"] != "length":      # abgebrochen/gekappt: Angefangenes faellt weg
+            rest = zurueck.finish()
+            if rest:
+                emit(rest)
+    except ai_frame.Veraendert:
+        raise AIError(umgebaut)
     except AIError:
         raise
     except httpx.TimeoutException:
