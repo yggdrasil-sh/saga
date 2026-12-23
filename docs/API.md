@@ -114,12 +114,14 @@ Datenbanken; in geteilten Datenbanken antwortet die API mit `404`. Zeilen aus ei
 „bearbeiten“), die Dateien der Vorlage kommen dabei mit.
 
 Ist eine Eintrags-Vorlage selbst eine Datenbank, lassen sich ihre Zeilen abfragen und öffnen (samt Kommentaren und
-Dateien), aber nicht ändern, kommentieren, archivieren oder löschen (`404`).
+Dateien), aber nicht ändern, kommentieren, archivieren oder löschen (`404`). Ausnahme: Steht genau diese Zeile selbst in den
+`roots`, gilt sie als ausdrücklich freigegeben und lässt sich auch ändern.
 
 Archivieren und Zurückholen mit `roots`: Zurückholen geht nur für eigene Seiten, die jetzt in den `roots` liegen
 (mit ihren Unterseiten, die zugleich archiviert wurden). Ist eine Seite darüber noch archiviert, sodass die Seite
 danach unsichtbar bliebe oder nach oben gehängt werden müsste, antwortet die API mit `409` und ändert nichts.
-Archivierte Seiten tauchen in Suche und Listen nicht auf; die ID muss bekannt sein. Seiten im Papierkorb bleiben
+Archivierte Seiten tauchen in der Suche und in Seitenlisten nicht auf; die ID muss bekannt sein (die Abfrage einer
+Datenbank nennt auch archivierte Zeilen, öffnen lassen sie sich nicht). Seiten im Papierkorb bleiben
 für Schlüssel nicht erreichbar.
 
 **Widgets:** „Anstehendes“ hat höchstens fünf Datenbank-Quellen (`cfg.dbs`); mehr lehnt die API mit `400` ab.

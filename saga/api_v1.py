@@ -730,13 +730,14 @@ def _zurueck_pruefen(tok):
 
 def page_archive(tok, nid, on=True):
     from saga.pages import note_archive
-    nid, pruefe = int(nid), None
+    nid = int(nid)
+    # immer mitgeben, auch wenn die Seite hier noch aktiv ist: sie kann bis zur Transaktion von note_archive archiviert werden
+    pruefe = _zurueck_pruefen(tok) if not on and tok.roots is not None else None
     with _db() as c:
-        if not on and tok.roots is not None and 0 < nid < 2 ** 63 and c.execute(
+        # archiviert ist fuer node_role wie nicht vorhanden - dann entscheidet allein pruefe
+        if not (pruefe and 0 < nid < 2 ** 63 and c.execute(
                 "SELECT 1 FROM note WHERE id=? AND uid=? AND deleted_at IS NULL AND archived IS NOT NULL",
-                (nid, tok.uid)).fetchone():
-            pruefe = _zurueck_pruefen(tok)          # archiviert ist fuer node_role wie nicht vorhanden
-        else:
+                (nid, tok.uid)).fetchone()):
             _guard_weg(c, tok, nid)
     d = _relay(note_archive(tok.uid, nid, bool(on), "api", pruefe=pruefe))
     return 200, {"ok": True, "archived": bool(on), "count": d.get("archived", d.get("restored", 0))}
