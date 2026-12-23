@@ -14,8 +14,10 @@ from saga import sandbox as _sandbox  # 2915: Sandbox-Sperre auch fuer Werkzeuge
 import atexit
 import os
 import re
+import sys
 import threading
 import time
+import traceback
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import Decimal
@@ -54,7 +56,49 @@ def pool():
         if _pool is None:
             _pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=int(os.environ.get("DB_POOL", "12")),
                                    kwargs={"autocommit": False}, open=True, timeout=15)
+            if os.environ.get("SAGA_DB_WACHE"):
+                _pool_wache(_pool, os.environ["SAGA_DB_WACHE"])
         return _pool
+
+
+def _pool_wache(p, ziel):
+    """Nur fuer Tests (SAGA_DB_WACHE=1 oder =<Datei>, 4345): meldet jede Pool-Verbindung, die ein Faden holt, waehrend er
+    schon eine haelt - je Aufrufweg einmal, mit dem Weg der gehaltenen. Aendert nichts am Verhalten."""
+    get, put = p.getconn, p.putconn
+    stand, halter, gemeldet = threading.local(), {}, set()
+
+    def weg():
+        root = os.path.dirname(os.path.abspath(__file__)) + os.sep
+        w = [f"{f.filename[len(root):]}:{f.name}:{f.lineno}" for f in traceback.extract_stack()[:-2]
+             if f.filename.startswith(root) and f.filename != os.path.abspath(__file__) and f.name != "__call__"]
+        return " > ".join(w[-8:]) or "?"
+
+    def getconn(*a, **k):
+        c = get(*a, **k)
+        offen = getattr(stand, "offen", None)
+        if offen is None:
+            offen = stand.offen = []
+        # nur, was dieser Faden wirklich noch haelt (ein anderer kann sie zurueckgegeben und neu geholt haben)
+        offen[:] = [(k, m) for k, m in offen if halter.get(k, (None, ""))[0] is m]
+        neu = weg()
+        if offen:
+            zeile = f"DB-WACHE: {neu}  || haelt: {halter[offen[0][0]][1]}"
+            if zeile not in gemeldet:
+                gemeldet.add(zeile)
+                print(zeile, file=sys.stderr, flush=True)
+                if ziel != "1":
+                    with open(ziel, "a", encoding="utf-8") as f:
+                        f.write(zeile + "\n")
+        marke = object()
+        halter[id(c)] = (marke, neu)
+        offen.append((id(c), marke))
+        return c
+
+    def putconn(c, *a, **k):
+        halter.pop(id(c), None)                    # auch wenn ein anderer Faden sie zurueckgibt
+        put(c, *a, **k)
+
+    p.getconn, p.putconn = getconn, putconn
 
 
 @atexit.register
