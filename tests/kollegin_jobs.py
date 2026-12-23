@@ -561,7 +561,7 @@ def part_pause():
     adv(700)
     ok("danach kein Takt fuer sie (Frist laeuft ins Leere), 0 Modellaufrufe",
        jobs.run_once() == 0 and KT.fake("GET", "/_count")["n"] == 0)
-    jobs.consent_ok, orig = (lambda uid: False), jobs.consent_ok
+    jobs.consent_ok, orig = (lambda uid, c=None: False), jobs.consent_ok
     try:
         ok("Fortsetzen: wieder laeuft", jobs.resume(ids[0], A) and jobs.state_of(ids[0])["state"] == "laeuft")
         KT.CALLS["wait"] = 0
