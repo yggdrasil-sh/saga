@@ -268,11 +268,15 @@ def nachbesserung2():
             f"&X-Amz-Signature={sig}")
     a, t = kurz + "&expires=9", f"https://intern.example/p?token={wert}"
     for name, alt, neu, soll in (
-            ("gleich", f"x {a} y", f"z {a}.", True), ("&amp;", a.replace("&", "&amp;"), a, True), ("ohne https", a, a[8:], True),
+            ("gleich", f"x {a} y", f"z {a}.", True), ("&amp; statt &", a, a.replace("&", "&amp;"), False), ("ohne https", a, a[8:], True),
             ("Punkt", t, t + ".", True), ("fett", t, f"**{t}**", True), ("kursiv _", t, f"_{t}_", True),
             ("deutsche Anfuehrung", t, f"„{t}“", True), ("japanisch", t, f"詳細は{t}。", True), ("chinesisch （）", t, f"（{t}）", True),
             ("Markdown-Text uebersetzt", f"[die Datei]({t})", f"[the file]({t})", True),
             ("Token mit _ am Ende", f"x {t}_ y", f"z {t}_", True), ("_ am Ende verloren", f"x {t}_ y", f"z {t}", False),
+            ("spanisch «»", t, f"«{t}»", True), ("in Klammern", t, f"(siehe {t})", True), ("Doppelpunkt davor", t, f"Link:{t}", True),
+            ("Schraegstrich im Text", f"5 Euro im Monat: {t}", f"5 €/Monat: {t}", True),
+            *((f"Endzeichen {z} verloren", f"x {t}{z} y", f"z {t}", False) for z in "~*)]}"),
+            *((f"Endzeichen {z} bleibt", f"x {t}{z} y", f"z {t}{z}", True) for z in "~*)]}"),
             ("Nachbar-Parameter weg", a, kurz, False), ("Nachbar-Parameter geaendert", a, kurz + "&expires=8", False),
             ("Rechner anders", t, t.replace("intern", "boese"), False), ("http statt https", t, "http" + t[5:], False),
             ("zusaetzliche Adresse", t, f"{t} und https://boese.example/a", False),
@@ -281,6 +285,21 @@ def nachbesserung2():
             ("Markdown mit Adresse als Linktext", t, f"[https://boese.example]({t})", False)):
         ok(f"4237 Ersetzen {name}: {soll}", F.gleiche_werte(alt, neu) is soll, (alt, neu))
     ok("4237: ohne verborgene Werte wie bisher", F.gleiche_werte("siehe https://a.example/x", "siehe https://b.example/y"))
+
+    # Auszuege: Adressen nur einmal je Block suchen (vorher bei jedem Schnitt neu: 200000 Zeichen brauchten Sekunden)
+    import time as _t
+    rufe, alt = [], F._adressen
+    F._adressen = lambda x, *a, **k: (rufe.append(len(x)), alt(x, *a, **k))[1]
+    try:
+        for name, x in (("Text", "Ein ganz normaler Satz. " * 8100), ("Adressen", f"Siehe {kurz} dort. " * 3000)):
+            rufe.clear()
+            t0 = _t.monotonic()
+            teile = list(ai.chunks("text", x))
+            dauer = _t.monotonic() - t0
+            ok(f"4237 Auszuege {name}: eine Suche je Block ({dauer:.2f} s), nichts verloren",
+               len(rufe) == 1 and "".join(teile) == x.strip() and len(teile) > 50, (len(rufe), len(teile), dauer))
+    finally:
+        F._adressen = alt
 
     # JSON-Modus nur vom Aufrufer; Backslashes gerade/ungerade
     ph = lambda u: re.search(r"VERBORGEN-[0-9a-f]{8}", u).group()  # noqa: E731
