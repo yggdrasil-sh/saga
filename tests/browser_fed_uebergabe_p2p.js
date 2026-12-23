@@ -36,7 +36,7 @@ async function session(base, user, name) {
   await p.waitForTimeout(800);
   return p;
 }
-const RKF = u => path.join(os.tmpdir(), 'saga-uep2p-rk-' + u + '.txt');
+const RKF = u => path.join(os.tmpdir(), 'saga-uep2p-rk-' + (process.env.DBN || 'einzeln') + '-' + u + '.txt');
 async function chatKeys(q, user) {
   await q.goto(q.__base + '/chats'); await q.waitForTimeout(2500);
   if (await q.$('.ct-setup-go')) {
