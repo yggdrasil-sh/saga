@@ -2780,11 +2780,9 @@ async def api_ai_settings(request: Request):
         out = {}
         with _db() as conn, conn:
             if touch_hist:
-                if on:
-                    conn.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, 'ai_history', '1')", (uid,))
-                else:
-                    from saga import ai_saga                       # 2.6 K-I: Gespraech im Ort "Saga" nur noch 24 h
-                    ai_saga._set_history(conn, uid, False)
+                from saga import ai_saga                           # 2.6 K-I: aus = Gespraech im Ort "Saga" nur noch 24 h
+                if not ai_saga._set_history(conn, uid, on):
+                    return _bad(t("Das hat nicht geklappt – nichts wurde geändert."), 409)
                 out["history"] = on
             if srcs is not None:
                 out["sources"] = ai_ctx.set_prefs(uid, srcs, conn)

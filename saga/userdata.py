@@ -48,6 +48,7 @@ def delete_user_data(uid, drop_user=False):
     with _db() as c, c:
         # 4353: zuerst warten, bis laufende Schreiber fertig sind; neue lehnt core.konto_da bis zum Commit ab
         c.execute("SELECT pg_advisory_xact_lock(?, hashtext(?))", (KONTO_SPERRE, uid))
+        c.execute("SELECT 1 FROM ai_thread WHERE uid=? FOR UPDATE", (uid,))      # vor den Zuegen, wie ai_saga.cleanup
         fids = [r[0] for r in c.execute("SELECT id FROM file WHERE uid=?", (uid,)).fetchall()]
         pub = c.execute("SELECT name FROM public_name WHERE uid=?", (uid,)).fetchone()
         # Foederation (saga.federation): andere Instanzen erfahren es, Freigaben dorthin/von dort enden, Name gesperrt

@@ -578,11 +578,12 @@ def prefs_put(uid, b, conn):
             return _bad(t("Ideen sind für dich nicht freigeschaltet."), 403)
     if b.get("history") and not c.get("history", True):
         return _bad(t("Der Verlauf ist auf diesem Server abgeschaltet."), 409)
+    # zuerst: lehnt es ab, ist noch nichts geschrieben; Gespraech vor user_kv gesperrt wie ueberall
+    if "history" in b and not _set_history(conn, uid, b["history"]):
+        return _bad(t("Das hat nicht geklappt – nichts wurde geändert."), 409)
     _set_prefs(conn, uid, {k: b[k] for k in PREF_VALUES if k in b})
     if "sources" in b:
         ai_ctx.set_prefs(uid, b["sources"], conn)
-    if "history" in b:
-        _set_history(conn, uid, b["history"])
     if "notify_quiet_until" in b:                     # 2270 K-C: null = "Wieder an"
         set_quiet(uid, "push", b["notify_quiet_until"], conn)
     return None
@@ -663,15 +664,18 @@ def next_local(hour, tz=None, now=None):
 def _set_history(conn, uid, on):
     """Verlauf an/aus (wie PUT /api/ai/settings): aus = gespeicherter Verlauf weg, Gespraech nur noch 24 h."""
     now = time.time()
+    if not konto_da(conn, uid):                       # Konto wird gerade geloescht: nichts anfassen, nichts anlegen
+        return False
     if on:
         conn.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, 'ai_history', '1')", (uid,))
-        return
+        return True
     tid = _lock_thread(conn, uid)                     # zuerst, wie delete_all
     conn.execute("DELETE FROM user_kv WHERE uid=? AND k='ai_history'", (uid,))
     conn.execute("DELETE FROM ai_history WHERE uid=?", (uid,))
     if tid is not None:           # ohne Zeile gibt es keine Zuege (und keine Sperre, die schuetzt)
         conn.execute("DELETE FROM ai_turn WHERE uid=? AND created < ?", (uid, now - KEEP_OFF))
         conn.execute("UPDATE ai_turn SET expires = created + ? WHERE uid=? AND expires IS NULL", (KEEP_OFF, uid))
+    return True
 
 
 # --- Gespraech (ai_thread / ai_turn) ------------------------------------------------------------------------------
@@ -799,6 +803,8 @@ def turn_failed(uid, n, q, at):
     """Bugs-DB 2540: die Frage bekam wegen eines Modellfehlers keine Antwort. Sie bleibt lesbar (fields.failed), zaehlt aber
     nicht fuer die 200 je 24 h (at: ihr Zeitpunkt aus add_turn), sondern fuer die 100, und geht nicht in den Gespraechskontext."""
     with _db() as c, c:
+        if not konto_da(c, uid):
+            return
         r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=? FOR UPDATE", (uid, ASKS_KV)).fetchone()
         _lock_thread(c, uid)
         d = _asks(r[0] if r else None, time.time())
@@ -1002,8 +1008,8 @@ def delete_all(uid):
     Kontingent: ai_usage 7, ai_units 90 Tage; nur Zeitpunkte, fuer die Grenzen je 24 h: ai_asks, 4255). Gesendete
     Nachrichten bleiben bei den Empfaengern."""
     with _db() as c, c:
-        if not konto_da(c, uid):                      # das Loeschen des Kontos nimmt alles mit
-            return {"jobs": 0, "turns": 0, "history": 0}
+        if not konto_da(c, uid):                      # Konto wird gerade geloescht (oder das scheitert noch)
+            return None
         tid = _lock_thread(c, uid)                    # ohne Zeile: nichts zu loeschen, eine neue Frage bleibt ganz
         nj = c.execute("DELETE FROM job WHERE uid=?", (uid,)).rowcount
         nt = 0
@@ -1139,6 +1145,8 @@ async def api_thread_clear(request: Request):
 
     def run():
         with _db() as c, c:
+            if not konto_da(c, uid):
+                return _bad(t("Das hat nicht geklappt – nichts wurde geändert."), 409)
             tid = _lock_thread(c, uid)
             n = 0 if tid is None else c.execute("DELETE FROM ai_turn WHERE thread_id=?", (tid,)).rowcount
         return JSONResponse({"deleted": n})
@@ -1263,6 +1271,8 @@ async def api_mydata_delete(request: Request):
     if b.get("confirm") is not True:
         return _bad(t("Bitte bestätigen."))
     n = await asyncio.to_thread(delete_all, uid)
+    if n is None:
+        return _bad(t("Das hat nicht geklappt – nichts wurde geändert."), 409)
     print(f"ai: Meine Daten geloescht (Auftraege {n['jobs']}, Zuege {n['turns']}, Verlauf {n['history']})", flush=True)
     return JSONResponse({"ok": True, "deleted": n})
 
