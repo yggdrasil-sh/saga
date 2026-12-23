@@ -62,7 +62,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from db import connect as _db
 from saga import ai_ctx, caps
-from saga.core import TZ, _api_guard, _bad, _body, t
+from saga.core import TZ, _api_guard, _bad, _body, konto_da, t
 from saga.netguard import is_public
 
 router = APIRouter()
@@ -668,6 +668,7 @@ def _set_history(conn, uid, on):
         return
     conn.execute("DELETE FROM user_kv WHERE uid=? AND k='ai_history'", (uid,))
     conn.execute("DELETE FROM ai_history WHERE uid=?", (uid,))
+    _lock_thread(conn, uid)
     conn.execute("DELETE FROM ai_turn WHERE uid=? AND created < ?", (uid, now - KEEP_OFF))
     conn.execute("UPDATE ai_turn SET expires = created + ? WHERE uid=? AND expires IS NULL", (KEEP_OFF, uid))
 
@@ -679,7 +680,18 @@ def _thread(conn, uid, create=False):
         return r[0] if r else None
     now = time.time()
     conn.execute("INSERT INTO ai_thread (uid, created, updated) VALUES (?, ?, ?) ON CONFLICT (uid) DO NOTHING", (uid, now, now))
-    return conn.execute("SELECT id FROM ai_thread WHERE uid=?", (uid,)).fetchone()[0]
+    r = conn.execute("SELECT id FROM ai_thread WHERE uid=?", (uid,)).fetchone()
+    return r[0] if r else None
+
+
+def _lock_thread(conn, uid, create=False):
+    """4353: Wer Zuege schreibt oder loescht, sperrt ZUERST die Zeile in ai_thread (sonst Verklemmungen und Zuege ohne
+    Gespraech) -> id oder None. create: wurde sie beim Warten geloescht, neu anlegen."""
+    while True:
+        r = conn.execute("SELECT id FROM ai_thread WHERE uid=? FOR UPDATE", (uid,)).fetchone()
+        if r or not create:
+            return r[0] if r else None
+        _thread(conn, uid, create=True)
 
 
 # Grenzen je 24 h (4255): getrennt vom Gespraech gezaehlt, damit "Gespraech leeren", "Alles loeschen" und das Aufraeumen des
@@ -730,23 +742,32 @@ def day_full_text(uid, failed, until):
         tz = tasksrc._acct_tz(c, uid, tasksrc.digest_cfg(c, uid))
     at = datetime.fromtimestamp(math.ceil(until / 60) * 60, tz)     # aufgerundet: zur genannten Minute geht es wirklich
     hm = ai_today.fmt_time(at.strftime("%H:%M"), i18n.get_lang())
-    today = at.date() == datetime.now(tz).date()
+    days = (at.date() - datetime.now(tz).date()).days               # 4353: kurz vor Mitternacht auch uebermorgen
     if failed:
-        return (t("{n} Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es heute ab {time}.", n=FAILED_DAY_MAX, time=hm)
-                if today else
-                t("{n} Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es morgen ab {time}.", n=FAILED_DAY_MAX, time=hm))
-    return (t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es heute ab {time}.", n=TURNS_DAY_MAX, time=hm)
-            if today else
-            t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es morgen ab {time}.", n=TURNS_DAY_MAX, time=hm))
+        n = FAILED_DAY_MAX
+        if days <= 0:
+            return t("{n} Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es heute ab {time}.", n=n, time=hm)
+        if days == 1:
+            return t("{n} Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es morgen ab {time}.", n=n, time=hm)
+        return t("{n} Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es übermorgen ab {time}.", n=n, time=hm)
+    n = TURNS_DAY_MAX
+    if days <= 0:
+        return t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es heute ab {time}.", n=n, time=hm)
+    if days == 1:
+        return t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es morgen ab {time}.", n=n, time=hm)
+    return t("{n} Fragen in 24 Stunden sind die Grenze. Weiter geht es übermorgen ab {time}.", n=n, time=hm)
 
 
 def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None, at=None):
     """Zug anlegen -> n. Ohne Verlauf mit Ablauf in 24 h; mit Verlauf hoechstens TURNS_MAX Zuege (gescheiterte Fragen gehen
     zuerst). at (Zeitpunkt, fuer turn_failed): Frage im Gespraech - prueft die Grenzen je 24 h (-> DayFull) und zaehlt dafuer.
-    Bitten um einen Auftrag (ohne at) bremst die Grenze nie, also verbrauchen sie auch nichts davon."""
+    Bitten um einen Auftrag (ohne at) bremst die Grenze nie, also verbrauchen sie auch nichts davon.
+    4353: Konto inzwischen geloescht -> nichts angelegt, None."""
     from saga import ai
     now = time.time() if at is None else at
     with _db() as c, c:
+        if not konto_da(c, uid):
+            return None
         if role == "me" and at is not None:
             raw = c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, ?, '{}') ON CONFLICT (uid, k) DO UPDATE SET v=user_kv.v "
                             "RETURNING v", (uid, ASKS_KV)).fetchone()[0]     # legt an und sperrt: gleichzeitige Fragen warten
@@ -756,8 +777,7 @@ def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None, 
                 raise DayFull(*full)
             d["q"] = (d["q"] + [now])[-TURNS_DAY_MAX:]
             _asks_save(c, uid, d)
-        tid = _thread(c, uid, create=True)
-        c.execute("SELECT id FROM ai_thread WHERE id=? FOR UPDATE", (tid,))
+        tid = _lock_thread(c, uid, create=True)
         n = (c.execute("SELECT MAX(n) FROM ai_turn WHERE thread_id=?", (tid,)).fetchone()[0] or 0) + 1
         keep = ai.history_on(c, uid)
         c.execute("INSERT INTO ai_turn (thread_id, uid, n, role, zug, text, fields, read, job_id, created, expires) "
@@ -779,6 +799,7 @@ def turn_failed(uid, n, q, at):
     nicht fuer die 200 je 24 h (at: ihr Zeitpunkt aus add_turn), sondern fuer die 100, und geht nicht in den Gespraechskontext."""
     with _db() as c, c:
         r = c.execute("SELECT v FROM user_kv WHERE uid=? AND k=? FOR UPDATE", (uid, ASKS_KV)).fetchone()
+        _lock_thread(c, uid)
         d = _asks(r[0] if r else None, time.time())
         if at in d["q"]:                                    # Konto inzwischen geloescht: nichts neu anlegen
             d["q"].remove(at)
@@ -869,6 +890,8 @@ def cleanup(now=None):
     """Stuendlich (aus jobs.cleanup): abgelaufene Zuege, leere Gespraeche und Zeitpunkte aelter als 24 h weg -> Anzahl Zuege."""
     now = now if now is not None else time.time()
     with _db() as c, c:
+        c.execute("SELECT h.id FROM ai_thread h WHERE EXISTS (SELECT 1 FROM ai_turn t WHERE t.thread_id=h.id AND t.expires < ?) "
+                  "ORDER BY h.id FOR UPDATE OF h", (now,)).fetchall()
         n = c.execute("DELETE FROM ai_turn WHERE expires IS NOT NULL AND expires < ?", (now,)).rowcount
         c.execute("DELETE FROM ai_thread h WHERE h.updated < ? AND NOT EXISTS (SELECT 1 FROM ai_turn t WHERE t.thread_id=h.id)",
                   (now - KEEP_OFF,))
@@ -975,6 +998,7 @@ def delete_all(uid):
     Kontingent: ai_usage 7, ai_units 90 Tage; nur Zeitpunkte, fuer die Grenzen je 24 h: ai_asks, 4255). Gesendete
     Nachrichten bleiben bei den Empfaengern."""
     with _db() as c, c:
+        _lock_thread(c, uid)
         nj = c.execute("DELETE FROM job WHERE uid=?", (uid,)).rowcount
         nt = c.execute("DELETE FROM ai_turn WHERE uid=?", (uid,)).rowcount
         c.execute("DELETE FROM ai_thread WHERE uid=?", (uid,))
@@ -1107,6 +1131,7 @@ async def api_thread_clear(request: Request):
 
     def run():
         with _db() as c, c:
+            _lock_thread(c, uid)
             n = c.execute("DELETE FROM ai_turn WHERE uid=?", (uid,)).rowcount
         return JSONResponse({"deleted": n})
     return await asyncio.to_thread(run)
@@ -1191,8 +1216,10 @@ async def api_thread_ask(request: Request):
             out["sources"] = cited
             if clean:
                 from saga import ai_frame
-                out["turn"] = add_turn(uid, "ai", ai_frame.no_images(clean), zug="answer", read=cx.read,
-                                       fields={"sources": [{"n": s["n"], "id": s["id"], "title": s.get("title")} for s in cited]})
+                n = add_turn(uid, "ai", ai_frame.no_images(clean), zug="answer", read=cx.read,
+                             fields={"sources": [{"n": s["n"], "id": s["id"], "title": s.get("title")} for s in cited]})
+                if n:
+                    out["turn"] = n
             return out
         return ai._respond(uid, c, msgs, [ai._fmt("sources", {"sources": cx.origins})], finish, left, quota,
                            failed=lambda: turn_failed(uid, mine, q, at))

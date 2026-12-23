@@ -5,7 +5,7 @@ import os
 from db import connect as _db
 from saga import avatars, bus, chat, nextcloud, notify, push, userbackup
 from saga.calendars import _cal_cache_drop
-from saga.core import forget_device
+from saga.core import KONTO_SPERRE, forget_device
 from saga.files import _drop_thumbs
 from saga.notes import FILES_DIR
 from saga.sharing import delete_account, share_counts
@@ -46,6 +46,8 @@ def delete_user_data(uid, drop_user=False):
     from saga import bookorbit
     bookorbit.revoke_on_delete(uid)          # BookOrbit: Sitzung von Saga dort abmelden (beste Muehe)
     with _db() as c, c:
+        # 4353: zuerst warten, bis laufende Schreiber fertig sind; neue lehnt core.konto_da bis zum Commit ab
+        c.execute("SELECT pg_advisory_xact_lock(?, hashtext(?))", (KONTO_SPERRE, uid))
         fids = [r[0] for r in c.execute("SELECT id FROM file WHERE uid=?", (uid,)).fetchall()]
         pub = c.execute("SELECT name FROM public_name WHERE uid=?", (uid,)).fetchone()
         # Foederation (saga.federation): andere Instanzen erfahren es, Freigaben dorthin/von dort enden, Name gesperrt

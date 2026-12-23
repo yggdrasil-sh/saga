@@ -41,7 +41,7 @@ from datetime import date, datetime, timedelta
 import auth
 from db import connect as _db
 from saga import testclock
-from saga.core import E, TZ
+from saga.core import E, TZ, konto_da
 
 PER_REQUEST = 4000                                   # Einheiten je Anfrage des Kontingents (Tagesbudget = quota x 4000)
 PCT = {"ask": 60, "job": 30, "idea": 10}             # feste Aufteilung in Prozent (ganzzahlig gerechnet)
@@ -116,7 +116,7 @@ def next_day(t=None):
 
 
 def _ensure(c, uid, day, pool):
-    if c.execute("INSERT INTO ai_units (uid, day, pool, units, real_in, real_out) VALUES (?, ?, ?, 0, 0, 0) "
+    if konto_da(c, uid) and c.execute("INSERT INTO ai_units (uid, day, pool, units, real_in, real_out) VALUES (?, ?, ?, 0, 0, 0) "
                  "ON CONFLICT (uid, day, pool) DO NOTHING", (uid, day, pool)).rowcount:
         old = (date.fromisoformat(day) - timedelta(days=KEEP_DAYS)).isoformat()      # einmal am Tag: alte Zeilen weg
         c.execute("DELETE FROM ai_units WHERE uid=? AND day<?", (uid, old))

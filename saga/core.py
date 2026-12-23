@@ -905,6 +905,19 @@ def form_site_ok(request, base=None):
     return True
 
 
+KONTO_SPERRE = 4353
+
+
+def konto_da(c, uid):
+    """4353: Darf in dieser Transaktion noch etwas fuer das Konto angelegt werden? Die EINE Regel fuer alles, was nach dem
+    Ende einer Anfrage schreibt (laufende Frage, Auftrag, Zaehler). Wer True bekommt, haelt bis zum Commit eine geteilte
+    Sperre, auf die das Loeschen des Kontos (userdata.delete_user_data) wartet; laeuft das Loeschen schon oder ist das
+    Konto weg -> False. Wartet nie, kann also nichts verklemmen. Vor anderen Sperren aufrufen, wo es geht."""
+    if not c.execute("SELECT pg_try_advisory_xact_lock_shared(?, hashtext(?))", (KONTO_SPERRE, uid)).fetchone()[0]:
+        return False
+    return c.execute("SELECT 1 FROM users WHERE username=?", (uid,)).fetchone() is not None
+
+
 def _api_guard(request):
     """Session + Custom-Header (erzwingt CORS-Preflight -> kein Cross-Site-Request)."""
     if request.headers.get("x-saga") != "1" and request.headers.get("x-hlidskjalf") != "1":   # x-hlidskjalf: aeltere Apps

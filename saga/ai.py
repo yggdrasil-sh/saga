@@ -60,7 +60,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 import auth
 from db import connect as _db
 from saga import ai_ctx, ai_frame, ai_say, ai_units, ai_web, avatars, bus, caps, dbcalc, i18n, netguard
-from saga.core import CA_FILE, E, TZ, _api_guard, _bad, _body, t
+from saga.core import CA_FILE, E, TZ, _api_guard, _bad, _body, konto_da, t
 from saga.netguard import Blocked, guarded_client, is_public
 from saga.notes import _calc_value, _iter_blocks, blocks_text
 from saga.sharing import RANK, Access, access, groups_of, is_remote, mask_links, names, viewer
@@ -307,9 +307,12 @@ def _take_quota(uid, quota):
     """Eine Anfrage verbuchen -> verbleibend (None = unbegrenzt) oder -1, wenn das Kontingent erschoepft ist."""
     day = _today()
     with _db() as c, c:
+        da = konto_da(c, uid)                              # 4353: geloeschtes Konto bekommt keinen Zaehler mehr
         n = used_today(c, uid)
         if quota and n >= quota:
             return -1
+        if not da:
+            return None if not quota else max(0, quota - n - 1)
         c.execute("INSERT INTO ai_usage (uid, day, n) VALUES (?, ?, 1) ON CONFLICT (uid, day) DO UPDATE SET n = ai_usage.n + 1", (uid, day))
         if n == 0:                                         # einmal am Tag: alte Zaehler weg
             c.execute("DELETE FROM ai_usage WHERE uid=? AND day<?", (uid, (date.fromisoformat(day) - timedelta(days=7)).isoformat()))
@@ -326,7 +329,7 @@ def history_on(c, uid):
 def _save_history(uid, question, answer, sources, opts, web=None, rid=None, ctx=None):
     """ctx (2.6 K-A4): Kontext-Ausweis - seine Kennungen (read) kommen mit in den Eintrag (ai_ctx.record)."""
     with _db() as c, c:
-        if not history_on(c, uid):
+        if not konto_da(c, uid) or not history_on(c, uid):
             return None
         meta = {"ids": [s["id"] for s in sources], "opts": opts}
         if web:                                            # Webquellen (2.1): Titel und Adresse, Nummern nach den Seiten
@@ -1397,6 +1400,7 @@ def web_step(uid, c, q, emit, stop, context="", start=1, quota=0, own=""):
     if not ai_web.rate_ok(uid):
         out["notice"] = t("Zu viele Websuchen in kurzer Zeit – diese Antwort kommt ohne Websuche.")
         return out
+    day = _today()
     left = _take_quota(uid, quota)                         # eine Websuche zaehlt als weitere Anfrage
     if left == -1:
         out["notice"] = t("Dein Tageskontingent reicht nicht mehr für eine Websuche – Antwort ohne Websuche.")
@@ -1408,7 +1412,7 @@ def web_step(uid, c, q, emit, stop, context="", start=1, quota=0, own=""):
         res = ai_web.run(queries, stop)
     except Exception as ex:  # noqa: BLE001 - SearXNG aus/Zeitlimit: Antwort ohne Webdaten
         print(f"ai-web: Suche fehlgeschlagen ({type(ex).__name__})", flush=True)
-        _refund(uid)                                       # fehlgeschlagene Suche zaehlt nicht
+        _refund(uid, day)                                  # fehlgeschlagene Suche zaehlt nicht
         if "quota_left" in out:
             out["quota_left"] = min(quota, out["quota_left"] + 1)
         out.update(failed=True, notice=t("Die Websuche ist gerade nicht erreichbar – Antwort ohne Webdaten."))
@@ -2056,10 +2060,11 @@ def _release(uid):
     ai_units.lane_free("ask", uid)
 
 
-def _refund(uid):
-    """Anfrage, die ohne ein einziges Stueck Antwort scheiterte (Endpunkt aus, Zeitlimit, Anmeldung): nicht zaehlen."""
+def _refund(uid, day=None):
+    """Anfrage, die ohne ein einziges Stueck Antwort scheiterte (Endpunkt aus, Zeitlimit, Anmeldung): nicht zaehlen.
+    day = Tag, auf den gebucht wurde (4353: nach Mitternacht sonst der neue Tag)."""
     with _db() as c, c:
-        c.execute("UPDATE ai_usage SET n = n - 1 WHERE uid=? AND day=? AND n > 0", (uid, _today()))
+        c.execute("UPDATE ai_usage SET n = n - 1 WHERE uid=? AND day=? AND n > 0", (uid, day or _today()))
 
 
 def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, failed=None):
@@ -2072,6 +2077,7 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, fa
     geht stattdessen vorher als zweites Ereignis 'sources' (ersetzt das vom Anfang - Clients ueberschreiben, 2542).
     failed() (2540): Fehler ohne ein einziges Stueck Antwort - vor dem Ereignis 'error' (nicht bei Abbruch durch Client).
     Eine Antwort nur aus Leerraum gilt als keine Antwort (4255)."""
+    booked = _today()                                      # direkt nach dem Buchen: eine Rueckgabe trifft diesen Tag
     loop = asyncio.get_running_loop()
     q = asyncio.Queue()
     halt = threading.Event()
@@ -2139,7 +2145,7 @@ def _respond(uid, c, messages, first, finish, quota_left, quota=0, prep=None, fa
                     yield _fmt("status", {"thinking": True})
                 elif kind == "err":
                     if blank and quota:                    # nichts bekommen: Anfrage nicht aufs Kontingent anrechnen
-                        await asyncio.to_thread(_refund, uid)
+                        await asyncio.to_thread(_refund, uid, booked)
                     left = await asyncio.to_thread(_quota_left, uid) if quota else None   # 4255: samt gebuchter Websuche
                     if blank and failed:
                         try:
@@ -2306,6 +2312,7 @@ async def api_ai_ask(request: Request):
         if not srcs and not extra and not web:             # nichts gefunden: kein Modellaufruf, kein Kontingent
             _release(uid)
             return await _no_match(uid, quota, q, read=cx.read)
+        day = _today()
         left = await asyncio.to_thread(_take_quota, uid, quota)
         if left == -1:
             _release(uid)
@@ -2319,7 +2326,7 @@ async def api_ai_ask(request: Request):
                 emit("sources", {"sources": srcs + w["sources"]})
             if not srcs and not extra and not w["sources"] and not w["failed"]:   # nichts gefunden: wie bisher ohne Modell
                 st["static"] = True
-                _refund(uid)                               # ohne Modell: zaehlt nicht (wie _no_match)
+                _refund(uid, day)                          # ohne Modell: zaehlt nicht (wie _no_match)
                 done = {"no_match": True, "quota_left": _quota_left(uid), "read": cx.read}
                 if w["notice"]:
                     done["notice"] = w["notice"]

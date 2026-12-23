@@ -61,7 +61,7 @@ from db import clean_line, connect as _db, gemeinsam
 from saga import bus, mfa_gate, testclock
 from saga.actor import SERVICES, Actor, acting
 from saga.ai_units import NoBudget, next_day
-from saga.core import RESTORE_TEST
+from saga.core import RESTORE_TEST, konto_da
 
 STATES = ("wartet_ok", "laeuft", "wartet_dich", "erledigt", "fehlgeschlagen", "abgebrochen", "zurueckgenommen")
 SUBS = ("wartet_frist", "wartet_ereignis", "antwort_da", "wartet_modell")
@@ -369,7 +369,7 @@ def create(uid, kind, *, source="saga", title="", plan=None, steps=(), due_at=No
     t = now()
     with acting(None), _db() as c, c:
         c.execute("SELECT pg_advisory_xact_lock(2266, hashtext(?))", (uid,))     # 50 gleichzeitig: Zaehlen + Anlegen am Stueck
-        u = c.execute("SELECT disabled FROM users WHERE username=?", (uid,)).fetchone()
+        u = konto_da(c, uid) and c.execute("SELECT disabled FROM users WHERE username=?", (uid,)).fetchone()
         if not u or u[0]:
             raise ValueError("Konto nicht vorhanden oder gesperrt")
         n = c.execute("SELECT COUNT(*) FROM job WHERE uid=? AND state IN ('wartet_ok','laeuft','wartet_dich')", (uid,)).fetchone()[0]
@@ -540,6 +540,8 @@ def _stamp(c, name, a, data):
         return
     if a.job_id is None or a.step is None:
         raise StepTaken("Schreiben unter Schritt-Schluessel ohne Auftrag")
+    if a.on_behalf_of and not konto_da(c, a.on_behalf_of):    # 4353: das Konto wird gerade geloescht
+        raise StepTaken("Konto wird geloescht")
     r = c.execute("SELECT s.state, j.state FROM job_step s JOIN job j ON j.id=s.job_id WHERE s.idem_key=? AND s.job_id=? AND s.n=? "
                   "FOR UPDATE OF s", (a.idem, a.job_id, a.step)).fetchone()
     if not r or r[0] != "laeuft" or r[1] != "laeuft":
