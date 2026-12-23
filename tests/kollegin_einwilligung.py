@@ -18,6 +18,7 @@ Prueft (Server, laufende Instanz unter HK_TEST_BASE + Fake-Modell tests/fakeai.p
 - Meine Daten (M7, RT-35): Export JSON/Markdown vollstaendig (Einwilligungen, Gespraech, Auftraege mit Schritten/
   Protokoll, Verlauf, Zaehler) und nur eigene Daten; Loeschen nur mit Bestaetigung, entfernt Auftraege/Gespraech/
   Verlauf, laesst das Einwilligungs-Protokoll und andere Personen; Kontoloeschung raeumt ai_consent/ai_thread/ai_turn.
+- Grenzen je 24 h (4255): ueberstehen Leeren und Loeschen, nur Zeitpunkte, Meldung mit Uhrzeit, gleichzeitige Fragen.
 - Erste Schritte (2031): ohne KI genau die bisherigen Punkte, mit KI zusaetzlich "ai", erledigt mit der Einwilligung.
 - Seitenleiste: /dashboard und /saga mit Eintrag "Saga" nur mit Faehigkeit ai; /saga ohne KI -> /dashboard.
 Wegwerf-Konten kw-*; stellt die KI-Einstellung wieder her.
@@ -163,6 +164,17 @@ def setai(wait=True, **kw):
 def q(sql, args=()):
     with connect() as c:
         return c.execute(sql, args).fetchall()
+
+
+def asks(u):
+    """Zaehlung der Fragen je 24 h (4255): user_kv 'ai_asks' {q, f} - nur Zeitpunkte."""
+    r = q("SELECT v FROM user_kv WHERE uid=? AND k='ai_asks'", (u,))
+    return json.loads(r[0][0]) if r else {"q": [], "f": []}
+
+
+def set_asks(u, qs, fs=()):
+    with connect() as c, c:
+        c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, 'ai_asks', ?)", (u, json.dumps({"q": list(qs), "f": list(fs)})))
 
 
 def cleanup():
@@ -423,15 +435,12 @@ def run():
     ok("Kontingent leer -> 429, eigener Zug NICHT gespeichert",
        st == 429 and len(q("SELECT 1 FROM ai_turn WHERE uid=? AND role='me'", (A,))) == n_me, (st, d))
     setai(quota=50)
-    with connect() as c, c:
-        tid = c.execute("SELECT id FROM ai_thread WHERE uid=?", (A,)).fetchone()[0]
-        c.executemany("INSERT INTO ai_turn (thread_id, uid, n, role, text, created, expires) VALUES (?,?,?,?,?,?,?)",
-                      [(tid, A, 10000 + i, "me", "x", time.time(), time.time() + 86400) for i in range(ai_saga.TURNS_DAY_MAX)])
+    alt = asks(A)
+    set_asks(A, [time.time() - 60] * ai_saga.TURNS_DAY_MAX)
     n0 = fcount()
     st, d = sse("/api/ai/thread", A, {"q": "Wann fliegt der Zitronenfalter?"})
     ok(f"ohne Verlauf: hoechstens {ai_saga.TURNS_DAY_MAX} eigene Fragen je 24 h -> 429, kein Modellaufruf", st == 429 and fcount() == n0, (st, d))
-    with connect() as c, c:
-        c.execute("DELETE FROM ai_turn WHERE uid=? AND n >= 10000", (A,))
+    set_asks(A, alt["q"], alt["f"])
 
     # --- Planen/Freigeben nur mit Einwilligung (K-B /api/ai/jobs) ------------------------------------------------------
     from saga import ai_plan
@@ -603,21 +612,17 @@ def run():
        mine(B, "Doch nicht"))
     setai(model="fake", timeout=10)
     alt, n0 = ai_saga.turns_today(B, True), fcount()
-    ok("2540: gescheiterte Fragen werden getrennt gezaehlt", alt == 2, alt)
-    tid = q("SELECT thread_id FROM ai_turn WHERE uid=? AND role='me' LIMIT 1", (B,))[0][0]
-    with connect() as c, c:                                             # q() schreibt nicht fest
-        c.execute("INSERT INTO ai_turn (thread_id, uid, n, role, text, created, fields) SELECT ?, ?, 9000+g, 'me', 'gescheitert', ?, "
-                  "CAST('{\"failed\": true}' AS JSONB) FROM generate_series(1, 97) g", (tid, B, time.time()))
+    ok("2540: gescheiterte Fragen werden getrennt gezaehlt (4255: auch die aus dem Gespraech geloeschte)", alt == 3, alt)
+    vor = asks(B)
+    set_asks(B, vor["q"], vor["f"] + [time.time()] * 96)
     s_, r_ = sse("/api/ai/thread", B, {"q": "Nummer hundert"})
     ok("2540: 99 gescheiterte Fragen -> die naechste geht noch", ai_saga.turns_today(B, True) == 99 and get(r_, "done") is not None, (s_, r_))
-    with connect() as c, c:
-        c.execute("UPDATE ai_turn SET fields=CAST('{\"failed\": true}' AS JSONB) WHERE uid=? AND text='Nummer hundert'", (B,))
+    set_asks(B, vor["q"], vor["f"] + [time.time()] * 97)
     n0 = fcount()
     s_, r_ = req("POST", "/api/ai/thread", B, {"q": "Noch eine?"})[:2]
     ok("2540: 100 gescheiterte Fragen je 24 h -> 429, nichts geht ans Modell", s_ == 429 and fcount() == n0 and not mine(B, "Noch eine?"),
        (s_, r_, fcount(), n0))
-    with connect() as c, c:
-        c.execute("DELETE FROM ai_turn WHERE uid=? AND text IN ('gescheitert', 'Nummer hundert')", (B,))
+    set_asks(B, vor["q"], vor["f"])
     ta = ai_saga.thread_task(A, "Hello, what can you do?")
     ok("2538: thread_task: Sie-Anrede aus den Einstellungen; Auftrags-Schalter in der Sprache der Frage nur, wenn Auftraege an",
        "Address the person formally" in ta and (("«As a job»" in ta) == bool(ai_plan.jobs_on(A))) and "pages, tasks and appointments" in ta, ta)
@@ -666,6 +671,7 @@ def run():
     setai(url=FAKE + "/v1", pinned=["127.0.0.1"])
     ok("zurueck zum alten Endpunkt -> wieder granted", ai_saga.consent(A)["state"] == "granted")
 
+    grenzen_case(ai_saga)
     dns_case(ai_saga)
     setai(url=FAKE + "/v1", pinned=["127.0.0.1"], left_home=None)
 
@@ -717,6 +723,143 @@ def run():
        not q("SELECT 1 FROM ai_consent WHERE uid=?", (B,)) and not q("SELECT 1 FROM ai_thread WHERE uid=?", (B,))
        and not q("SELECT 1 FROM ai_turn WHERE uid=?", (B,)) and q("SELECT 1 FROM ai_consent WHERE uid=?", (A,)))
     ok("Faehigkeit: caps.can(kw-kind, ai) mit Familie", caps.can(KID, "ai"))
+
+
+# --- 4255: Grenzen je 24 h unabhaengig vom Gespraech -----------------------------------------------------------------------
+def grenzen_case(ai_saga):
+    import threading
+    from datetime import datetime
+    from saga import geheimnisse, i18n, userdata
+    G, MQ, MF = "kw-grenze", ai_saga.TURNS_DAY_MAX, ai_saga.FAILED_DAY_MAX
+    auth.create_user(G, PW, G)
+    auth.set_user_groups(auth.get_user(G)["id"], ["kw-familie"])
+    setai(url=FAKE + "/v1", pinned=["127.0.0.1"], model="fake", quota=0, timeout=10, history=True)
+    req("POST", "/api/ai/consent", G, {"answer": "no_ideas", "version": ai_saga.CONSENT_V, "host": HN()})
+
+    def frage(text):
+        st, ev = sse("/api/ai/thread", G, {"q": text})
+        return st, (get(ev, "done") is not None if st == 200 else (ev or {}).get("error") or "")
+
+    # Umstieg: volles altes Gespraech, noch keine Zaehlung -> nicht gesperrt
+    with connect() as c, c:
+        tid = ai_saga._thread(c, G, create=True)
+        c.executemany("INSERT INTO ai_turn (thread_id, uid, n, role, text, created, expires) VALUES (?,?,?,?,?,?,?)",
+                      [(tid, G, i + 1, "me", "alt", time.time() - 60, time.time() + 86400) for i in range(MQ)])
+    ok("4255: Umstieg - Konto mit 200 alten Fragen im Gespraech ist nicht gesperrt", frage("Geheime Frage eins")[0] == 200)
+    v = asks(G)
+    ok("4255: gespeichert sind nur Zeitpunkte (kein Text, keine Kennung)", sorted(v) == ["f", "q"] and len(v["q"]) == 1 and v["f"] == []
+       and abs(v["q"][0] - time.time()) < 60, v)
+    # "Gespraech leeren" setzt nichts zurueck
+    jetzt = time.time()
+    set_asks(G, [jetzt - 86400 + 3600] + [jetzt - 60] * (MQ - 2))
+    ok("4255: 199 Fragen - die 200. geht noch", frage("Nummer zweihundert") == (200, True))
+    s1, _d = req("DELETE", "/api/ai/thread", G)
+    n0 = fcount()
+    st, err = frage("Nach dem Leeren?")
+    ok("4255: 'Gespraech leeren' setzt die 200 je 24 h nicht zurueck -> 429, nichts ans Modell, kein Zug",
+       s1 == 200 and st == 429 and fcount() == n0 and not q("SELECT 1 FROM ai_turn WHERE uid=?", (G,)), (s1, st, err))
+    from saga import tasksrc
+    with connect() as c:
+        tz = tasksrc._acct_tz(c, G, tasksrc.digest_cfg(c, G))
+    frei = datetime.fromtimestamp(-(-(jetzt + 3600) // 60) * 60, tz)
+    soll = f"200 Fragen in 24 Stunden sind die Grenze. Weiter geht es {'heute' if frei.date() == datetime.now(tz).date() else 'morgen'} ab {frei:%H:%M}."
+    ok(f"4255: die Meldung nennt Grund und Uhrzeit ({soll})", err == soll, err)
+    st, d = req("POST", "/api/ai/mydata/delete", G, {"confirm": True})
+    ok("4255: 'Alles loeschen' setzt sie auch nicht zurueck", st == 200 and frage("Nach dem Loeschen?")[0] == 429)
+    v = asks(G)
+    set_asks(G, [jetzt - 86401] + sorted(v.get("q") or [jetzt] * MQ)[1:])
+    ok("4255: die aelteste Frage ist ueber 24 h her -> genau eine geht wieder", frage("Wieder frei?") == (200, True) and frage("Noch eine?")[0] == 429)
+    # gescheiterte
+    set_asks(G, [], [jetzt - 60] * (MF - 1))
+    setai(model="fake-500")
+    st, _e = frage("Scheitert")
+    v = asks(G)
+    ok("4255: gescheiterte Frage wechselt zu den gescheiterten", st == 200 and len(v.get("f", [])) == MF and v.get("q") == [], (st, v.get("q")))
+    req("DELETE", "/api/ai/thread", G)
+    n0 = fcount()
+    st, err = frage("Und jetzt?")
+    ok("4255: auch die 100 ohne Antwort ueberstehen das Leeren; eigene Meldung", st == 429 and fcount() == n0
+       and err.startswith("100 Fragen ohne Antwort in 24 Stunden sind die Grenze. Weiter geht es "), (st, err))
+    setai(model="fake")
+    set_asks(G, [jetzt + 90000] * MQ)
+    ok("4255: Zeitpunkte in der Zukunft (Uhr war verstellt) sperren nicht", frage("Zukunft?") == (200, True))
+    st, d = req("GET", "/api/ai/mydata?format=json", G)
+    st2, md, _h = req("GET", "/api/ai/mydata?format=md", G, raw=True)
+    ok("4255: Export nennt die Zeitpunkte (JSON und Markdown)", d["counters"].get("questions_24h") == {"asked": asks(G)["q"], "failed": []}
+       and len(asks(G)["q"]) == 1 and "- Fragen im Gespräch, letzte 24 Stunden: 1 (" in md, d["counters"])
+    # im Leeren gescheitert: zaehlt trotzdem als gescheitert, der neue Zug mit derselben Nummer bleibt unberuehrt
+    set_asks(G, [])
+    req("DELETE", "/api/ai/thread", G)
+    at = time.time()
+    n1 = ai_saga.add_turn(G, "me", "laeuft", at=at)
+    req("DELETE", "/api/ai/thread", G)
+    ai_saga.turn_failed(G, n1, "laeuft", at)
+    ok("4255: waehrend der Antwort geleert, dann gescheitert -> zaehlt bei den gescheiterten", asks(G) == {"q": [], "f": [at]}, asks(G))
+    # gleichzeitig: eine freie Frage, acht Anfragen (jede mit eigener Verbindung, wie zwei Prozesse)
+    set_asks(G, [jetzt] * (MQ - 1))
+    aus, start = [], threading.Barrier(8)
+
+    def eine(i):
+        start.wait()
+        try:
+            ai_saga.add_turn(G, "me", f"gleichzeitig {i}", at=time.time())
+            aus.append("ok")
+        except ai_saga.DayFull:
+            aus.append("voll")
+        except Exception as ex:  # noqa: BLE001
+            aus.append(type(ex).__name__)
+    th = [threading.Thread(target=eine, args=(i,)) for i in range(8)]
+    [x.start() for x in th]
+    [x.join() for x in th]
+    ok("4255: acht gleichzeitige Fragen, eine frei -> genau eine geht durch", sorted(aus) == ["ok"] + ["voll"] * 7 and len(asks(G)["q"]) == MQ, aus)
+    with connect() as c, c:
+        c.execute("DELETE FROM user_kv WHERE uid=? AND k='ai_asks'", (G,))
+    start = threading.Barrier(8)
+    aus.clear()
+    th = [threading.Thread(target=eine, args=(i,)) for i in range(8)]
+    [x.start() for x in th]
+    [x.join() for x in th]
+    ok("4255: acht gleichzeitige Fragen ohne Eintrag -> alle acht gezaehlt", aus == ["ok"] * 8 and len(asks(G)["q"]) == 8, (aus, asks(G)))
+    # Aufraeumen
+    neu = time.time()
+    set_asks(G, [neu - 90000, neu - 5], [neu - 90000])
+    set_asks(OFF, [neu - 90000], [neu - 90000])
+    ai_saga.cleanup()
+    ok("4255: stuendliches Aufraeumen - Zeitpunkte ueber 24 h weg, leerer Eintrag ganz", asks(G) == {"q": [neu - 5], "f": []}
+       and not q("SELECT 1 FROM user_kv WHERE uid=? AND k='ai_asks'", (OFF,)), asks(G))
+    # Punkt 5: volles Gespraech mit Verlauf - gescheiterte Fragen gehen zuerst
+    req("PUT", "/api/ai/prefs", G, {"history": True})
+    req("DELETE", "/api/ai/thread", G)
+    with connect() as c, c:
+        tid = ai_saga._thread(c, G, create=True)
+        c.executemany("INSERT INTO ai_turn (thread_id, uid, n, role, text, created, fields) VALUES (?,?,?,?,?,?,CAST(? AS JSONB))",
+                      [(tid, G, i + 1, "me", "x", time.time(), json.dumps({"failed": True}) if i in (150, 151) else None) for i in range(ai_saga.TURNS_MAX)])
+    ai_saga.add_turn(G, "ai", "neu")
+    ai_saga.add_turn(G, "ai", "neu")
+    a1 = [r[0] for r in q("SELECT n FROM ai_turn WHERE uid=? ORDER BY n", (G,))]
+    ai_saga.add_turn(G, "ai", "neu")
+    a2 = [r[0] for r in q("SELECT n FROM ai_turn WHERE uid=? ORDER BY n", (G,))]
+    ok("4255: volles Gespraech - zuerst gehen gescheiterte Fragen, danach die aeltesten Zuege", len(a1) == len(a2) == ai_saga.TURNS_MAX
+       and a1[0] == 1 and 151 not in a1 and 152 not in a1 and a2[0] == 2, (len(a1), a1[:3], a2[:3]))
+    # Meldung in allen Sprachen, Uhrzeit wie im Kalender
+    bis, fehlt = time.time() + 30, []
+    for lang in ("de", "en", "es", "ru", "th"):
+        tok = i18n.set_lang(lang)
+        try:
+            for f, u in ((False, bis), (False, bis + 86340), (True, bis), (True, bis + 86340)):
+                x = ai_saga.day_full_text(G, f, u)
+                if ("100" if f else "200") not in x or not re.search(r"\d\d:\d\d", x) or re.search(r"[{}|]", x) or ("M" in x[-4:]) != (lang == "en") \
+                        or (lang != "de" and "Fragen" in x):
+                    fehlt.append((lang, x))
+        finally:
+            i18n._cur.reset(tok)
+    ok("4255: Meldung in fuenf Sprachen mit Zahl und Uhrzeit", not fehlt, fehlt)
+    ok("4255: Eintrag im Verzeichnis der Geheimnisse (kein Geheimnis)", str(geheimnisse.KONTO_KV.get("ai_asks", "")).startswith("kein Geheimnis"))
+    at = time.time()
+    n1 = ai_saga.add_turn(G, "me", "laeuft noch", at=at)
+    userdata.delete_user_data(G)
+    ai_saga.turn_failed(G, n1, "laeuft noch", at)
+    ok("4255: Konto geloescht - Zeitpunkte weg, eine noch laufende Frage legt nichts neu an", not q("SELECT 1 FROM user_kv WHERE uid=?", (G,)))
 
 
 # --- 2494: Heimnetz-Endpunkt loest spaeter oeffentlich auf (in-process, DNS-Attrappe ueber socket.getaddrinfo) ----------

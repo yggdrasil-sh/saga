@@ -95,6 +95,17 @@ const R = []; const ok = (n, c, x) => { R.push(!!c); console.log((c ? 'OK  ' : '
     const ru = await p.$$eval('.lv-item .lv-text', l => l.map(b => b.textContent));
     ok('4255: Russisch mit richtiger Mehrzahl, keine Vorlage sichtbar', ru.length >= 4 && !ru.some(t => /[{}|]/.test(t))
       && ['3 новых сообщения', '5 пропущенных видеозвонков', '4 новых комментария'].every(w => ru.some(t => t.includes(w))), ru);
+    // 4255 Punkt 6: kurzer russischer Knopf - Kopf bei 390 px in einer Zeile, bei 200 % Schrift nichts abgeschnitten
+    const TEXT = () => ['.lv-title-h', '.lv-allread'].map(s => { const e = document.querySelector('#lv-panel ' + s); return [e.textContent, e.scrollWidth - e.clientWidth <= 1]; });
+    for (const [w, h, fs] of [[390, 844, ''], [360, 740, ''], [390, 844, '200%'], [1360, 860, '200%']]) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.evaluate(f => { document.documentElement.style.fontSize = f; }, fs); await p.waitForTimeout(400);
+      const k = await p.evaluate(KOPF), tx = await p.evaluate(TEXT);
+      ok('4255: Russisch, ' + w + ' px' + (fs ? ', 200 % Schrift - nichts abgeschnitten' : ' - Glockenkopf in einer Zeile'),
+        (fs || k.zeile) && k.over <= 1 && k.raus <= 0 && tx.every(t => t[1]) && tx[1][0] === 'Прочитать все', [k, tx]);
+      if (E.SHOT) await p.screenshot({ path: E.SHOT.replace(/\.png$/, '-ru-' + w + (fs ? '-200' : '') + '.png') });
+    }
+    await p.evaluate(() => { document.documentElement.style.fontSize = ''; }); await p.setViewportSize({ width: 1360, height: 860 });
     await p.evaluate(() => HK.api('PUT', '/api/account/lang', { lang: 'de' }));
     ok('keine Skriptfehler', !errs.length, errs);
   } finally {

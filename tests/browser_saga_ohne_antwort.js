@@ -2,6 +2,7 @@
 // Blase + Fehler im Verlauf, Text wieder im Eingabefeld (erneut senden), nach dem Neuladen "Ohne Antwort" an der Frage.
 // Nach einer Teilantwort bleibt das Feld leer und die Frage unmarkiert.
 // 4289: in einem anderen Reiter geleert - die offene Auftragskarte bleibt.
+// 4255: Grenze je 24 h uebersteht "Gespräch leeren", die Meldung nennt die Uhrzeit.
 // 4291: neue Anrede/neuer Name der KI (ai.persona.changed) ohne Neuladen in Karte (Heute, Saga), Leiste, Kopf und Feld;
 // KI im Admin-Bereich aus und wieder an, waehrend der Ort offen ist.
 // Richtet sich selbst ein: tests/kollegin_einwilligung.py --browser-setup/--browser-teardown, Fake-Modell tests/fakeai.py
@@ -283,6 +284,19 @@ const STATE = () => {                                  // nur was wirklich zu se
     s = await p.evaluate(STATE);
     ok('2540: geleertes Gespräch - die Frage kommt nach dem Fehler nicht zurück', s.val === '' && !s.mine.length && !s.busy, s);
     await p.unroute('**/api/ai/thread', spaet);
+    // --- 4255: Grenze je 24 h - Meldung mit Uhrzeit, "Gespräch leeren" setzt sie nicht zurueck ----------------------------
+    execFileSync(PY, ['-c', `import sys, time; sys.path.insert(0, sys.argv[1]); import kollegin_einwilligung as k
+k.set_asks(k.BA, [time.time() - 3600] * 200)`, HERE], { env: E, encoding: 'utf8' });
+    const GRENZE = /^200 Fragen in 24 Stunden sind die Grenze\. Weiter geht es (heute|morgen) ab \d\d:\d\d\.$/;
+    const voll = async (q) => { await ask(q); const x = await p.evaluate(STATE);
+      return [x.val, x.busy, await p.evaluate(() => { const l = document.querySelectorAll('#sg-feed .sg-err'); return l.length ? l[l.length - 1].textContent : ''; })]; };
+    const g1 = await voll('Noch eine Frage?');
+    await p.click('#sg-more'); await p.getByText('Gespräch leeren', { exact: true }).first().click();
+    await p.getByRole('button', { name: 'Leeren', exact: true }).click();
+    await until(() => p.evaluate(() => !document.querySelectorAll('#sg-feed .sg-me').length), 8000);
+    const g2 = await voll('Und jetzt?');
+    ok('4255: 200 Fragen in 24 h - Meldung mit Uhrzeit, Text bleibt im Feld, auch nach „Gespräch leeren“', GRENZE.test(g1[2]) && g1[0] === 'Noch eine Frage?' && !g1[1]
+      && GRENZE.test(g2[2]) && g2[0] === 'Und jetzt?', [g1, g2]);
     ok('keine Skriptfehler', errs.length === 0, errs);
   } catch (e) {
     ok('Ausnahme', false, String(e && e.stack || e));
