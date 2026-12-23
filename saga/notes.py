@@ -1390,7 +1390,7 @@ def _clean_props(schema, raw, base=None, check=None, people=None, files=None, tr
                 if len(ids) + len(bleibt) > 50:                     # bleibt gibt es nur mit sicht
                     raise ValueError(t("Zu viele Einträge in einer Relation (höchstens {n})", n=50))
                 ids += bleibt
-                if bleibt and set(ids) == set(alt):                 # nur umsortiert: Unsichtbares behaelt seinen Platz
+                if (bleibt or sicht and not spalte) and set(ids) == set(alt):   # nur umsortiert: Unsichtbares behaelt seinen Platz
                     ids = alt
             if p.get("role") == "parent":           # 2.5: Unteraufgabe hat hoechstens einen Elterneintrag
                 ids = ids[:1]
