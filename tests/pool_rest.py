@@ -122,6 +122,8 @@ def last():
     for x, n in zip(u, seiten):
         assert req("PATCH", f"/api/notes/{n}", x, widget)[0] == 200
     schub("Seite mit Widget 'Anstehendes'", [lambda x=x, n=n: req("GET", f"/api/notes/{n}/widgets", x)[0] for x, n in zip(u, seiten)])
+    u = konten("ch", N)
+    schub("Chat-Liste, erster eigener Handle", [lambda u=u: req("GET", "/api/chats", u)[0] for u in u])
     u = konten("st", N)
     schub("Eigener Status", [lambda u=u: req("PUT", "/api/account/status", u, {"state": "busy"})[0] for u in u])
 
@@ -188,9 +190,23 @@ def voller_pool(frei=1):
             h.__exit__(None, None, None)
 
 
+def knapp(name, fn):
+    """fn bei genau einem freien Platz: wer zwei braucht, haengt 15 s."""
+    with voller_pool(frei=1):
+        t0 = time.time()
+        try:
+            fn()
+            fehler = ""
+        except Exception as ex:  # noqa: BLE001
+            fehler = f"{type(ex).__name__}: {ex}"
+        dauer = time.time() - t0
+    print(f"MESS {name}: ein freier Platz, {dauer:.2f} s {fehler}", flush=True)
+    ok(f"{name}: kommt mit einer Verbindung aus", dauer < 8 and not fehler, (round(dauer, 2), fehler))
+
+
 def im_prozess():
     """Teil C."""
-    from saga import covers, federation
+    from saga import bookorbit_pages, covers, federation, firststeps
     u = konten("hd", 1)[0]
     with voller_pool(frei=1):
         t0 = time.time()
@@ -202,6 +218,16 @@ def im_prozess():
     with connect() as c:
         r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (u,)).fetchone()
     ok("... und gespeichert", r and r[0] == h, r)
+
+    a, b = konten("kn", 2)
+    knapp("BookOrbit-Sammelseite anlegen (Sperre)", lambda: bookorbit_pages._home(a, "de"))
+    knapp("Erste Schritte abhaken (Sperre)", lambda: firststeps.sync(b))
+    with db.sperre("pr-aussen"), db.sperre("pr-innen"):
+        pass
+    with connect() as c, c:
+        frei = c.execute("SELECT pg_try_advisory_xact_lock(hashtext('pr-aussen')), "
+                         "pg_try_advisory_xact_lock(hashtext('pr-innen'))").fetchone()
+    ok("Verschachtelte Sperren danach wieder frei", frei[0] and frei[1], tuple(frei))
 
     cid = covers.BUILTIN[0]["id"]
     with connect() as c, c:
