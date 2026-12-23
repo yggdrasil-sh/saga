@@ -1386,8 +1386,11 @@ def _clean_props(schema, raw, base=None, check=None, people=None, files=None, tr
                     if any(not sicht(x) and not (spalte and x in alt) for x in ids) or set(neu) - check(p.get("target"), neu):
                         raise ValueError(t("Unbekannter Eintrag in einer Relation"))
                 ok = check(p.get("target"), ids, alt)
-                ids = [x for x in ids if x in ok and x not in bleibt][:50 - len(bleibt)] + bleibt
-                if sicht and set(ids) == set(alt):                  # nur umsortiert: nichts schreiben (verriete sonst etwas)
+                ids = [x for x in ids if x in ok and x not in bleibt]
+                if len(ids) + len(bleibt) > 50:                     # bleibt gibt es nur mit sicht
+                    raise ValueError(t("Zu viele Einträge in einer Relation (höchstens {n})", n=50))
+                ids += bleibt
+                if bleibt and set(ids) == set(alt):                 # nur umsortiert: Unsichtbares behaelt seinen Platz
                     ids = alt
             if p.get("role") == "parent":           # 2.5: Unteraufgabe hat hoechstens einen Elterneintrag
                 ids = ids[:1]

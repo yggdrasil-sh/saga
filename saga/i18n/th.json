@@ -6286,6 +6286,7 @@
  "Zu viele eingebettete Bilder in einem Aufruf (höchstens {n}).": "รูปที่ฝังมากเกินไปในการเรียกครั้งเดียว (สูงสุด {n})",
  "Zu viele Einträge für ein Widget": "รายการมากเกินไปสำหรับวิดเจ็ต",
  "Zu viele Einträge im ZIP (höchstens {n}).": "รายการใน ZIP มากเกินไป (สูงสุด {n})",
+ "Zu viele Einträge in einer Relation (höchstens {n})": "มีรายการในความสัมพันธ์มากเกินไป (สูงสุด {n})",
  "Zu viele Fehlversuche – bitte in 15 Minuten erneut versuchen.": "ลองผิดพลาดหลายครั้งเกินไป – โปรดลองใหม่ในอีก 15 นาที",
  "Zu viele Fehlversuche – bitte in einigen Minuten erneut versuchen.": "ลองผิดหลายครั้งเกินไป – โปรดลองอีกครั้งในอีกไม่กี่นาที",
  "Zu viele Fehlversuche – bitte in {n} Minuten erneut versuchen.": "พยายามผิดหลายครั้งเกินไป – โปรดลองอีกครั้งใน {n} นาที",

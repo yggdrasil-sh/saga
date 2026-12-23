@@ -6286,6 +6286,7 @@
  "Zu viele eingebettete Bilder in einem Aufruf (höchstens {n}).": "Too many embedded images in one call (at most {n}).",
  "Zu viele Einträge für ein Widget": "Too many entries for a widget",
  "Zu viele Einträge im ZIP (höchstens {n}).": "Too many entries in the ZIP (at most {n}).",
+ "Zu viele Einträge in einer Relation (höchstens {n})": "Too many entries in a relation (at most {n})",
  "Zu viele Fehlversuche – bitte in 15 Minuten erneut versuchen.": "Too many failed attempts – please try again in 15 minutes.",
  "Zu viele Fehlversuche – bitte in einigen Minuten erneut versuchen.": "Too many failed attempts – please try again in a few minutes.",
  "Zu viele Fehlversuche – bitte in {n} Minuten erneut versuchen.": "Too many failed attempts – please try again in {n} minutes.",

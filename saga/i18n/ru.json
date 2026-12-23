@@ -6286,6 +6286,7 @@
  "Zu viele eingebettete Bilder in einem Aufruf (höchstens {n}).": "Слишком много встроенных изображений в одном вызове (не более {n}).",
  "Zu viele Einträge für ein Widget": "Слишком много записей для виджета",
  "Zu viele Einträge im ZIP (höchstens {n}).": "Слишком много элементов в ZIP (не более {n}).",
+ "Zu viele Einträge in einer Relation (höchstens {n})": "Слишком много записей в связи (не более {n})",
  "Zu viele Fehlversuche – bitte in 15 Minuten erneut versuchen.": "Слишком много неудачных попыток – попробуй снова через 15 минут.",
  "Zu viele Fehlversuche – bitte in einigen Minuten erneut versuchen.": "Слишком много неудачных попыток – повторите через несколько минут.",
  "Zu viele Fehlversuche – bitte in {n} Minuten erneut versuchen.": "Слишком много неудачных попыток – повторите через {n} мин.",

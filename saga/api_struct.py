@@ -545,10 +545,10 @@ def schema_update(tok, dbid, b):
         did += [x["did"] for x in tpl_plan]
     if not did:
         raise Fail(400, t("nichts zu ändern"))
-    if schema_dirty:
-        _save_schema(tok, dbid, new)               # srev aus dem gelesenen Stand: fremde neue Spalten bleiben (BUG-001)
     if tpl_plan:
-        _templates_apply(tok, dbid, tpl_plan)
+        _templates_apply(tok, dbid, tpl_plan, new if schema_dirty else None)
+    elif schema_dirty:
+        _save_schema(tok, dbid, new)               # srev aus dem gelesenen Stand: fremde neue Spalten bleiben (BUG-001)
     with _db() as c:
         out = {"id": int(dbid), "done": did, "schema": schema_out(_schema_of(c, owner, int(dbid)), tok, c)}
         if tpl_plan is not None:
@@ -645,9 +645,10 @@ def _templates_plan(owner, dbid, role, schema, hide, b):
     return plan
 
 
-def _templates_apply(tok, dbid, plan):
-    """Plan schreiben wie das Web. Scheitert dabei etwas (z. B. ein Personen-Wert, eine Grenze), verwirft das die in diesem
-    Aufruf neu angelegten Vorlagen wieder; schon geschriebene Aenderungen an bestehenden Vorlagen und am Schema bleiben."""
+def _templates_apply(tok, dbid, plan, schema=None):
+    """Plan schreiben wie das Web, davor das geaenderte Schema (falls angegeben). Scheitert dabei etwas (z. B. ein
+    Personen-Wert, eine Grenze), bleibt bei Schluesseln mit roots nichts davon zurueck (ganz). Ohne roots werden die in
+    diesem Aufruf neu angelegten Vorlagen verworfen; Aenderungen an bestehenden Vorlagen und am Schema bleiben."""
     from saga.pages import _Reply, _note_update, note_trash
     made = []
     with _db() as c:
@@ -655,6 +656,8 @@ def _templates_apply(tok, dbid, plan):
     vorab = [md_vorab(tok, owner, x["req"]["markdown"]) if "markdown" in x["req"] else None for x in plan]    # vor ganz()
     try:
         with ganz(tok):
+            if schema is not None:
+                _save_schema(tok, dbid, schema)    # srev aus dem gelesenen Stand: fremde neue Spalten bleiben (BUG-001)
             for x, md in zip(plan, vorab):
                 req = dict(x["req"])
                 if x["nid"] is None:
