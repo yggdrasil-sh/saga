@@ -216,8 +216,11 @@ def speicherwege(url):
         sid = json.loads(c.execute("SELECT body FROM note WHERE id=?", (quelle,)).fetchone()[0])["blocks"][0]["data"]["sid"]
     kopie = seite("pz kopie", [{"id": "k1", "type": "synced", "data": {"sid": sid}}])
 
+    gelesen = req("GET", f"/api/notes/{kopie}", BEN)[1]
+    inhalt = json.loads(gelesen["body"])["blocks"]                 # Kopie mit Inhalt und src.rev des Originals
+    inhalt[0]["data"]["blocks"] = blocks("ueber die Kopie", url)
+
     def durchschreiben():
-        inhalt = [{"id": "k1", "type": "synced", "data": {"sid": sid, "blocks": blocks("ueber die Kopie", url)}}]
         out = pages._note_update(BEN, kopie, {"format": "blocks", "body": json.dumps({"blocks": inhalt})})
         assert getattr(out, "status_code", 200) == 200, out.body
 

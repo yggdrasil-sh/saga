@@ -139,8 +139,17 @@ def alle_routen():
     req("POST", "/api/tasks", u, {"text": "rt"})
     req("POST", "/api/first-steps", u, {"answer": "yes"})
     werte = {"nid": nid, "note_id": nid, "id": nid, "pid": nid, "dbid": dbid, "db": dbid, "rid": zeile}
+
+    def flach(routen):                                   # neuere FastAPI: eingebundene Router erst auf Nachfrage
+        for r in routen:
+            sub = getattr(r, "original_router", None)
+            if sub is not None:
+                yield from flach(sub.routes)
+            else:
+                yield r
+
     wege = []
-    for r in app.routes:
+    for r in flach(app.routes):
         for m in sorted(getattr(r, "methods", None) or ()):
             p = r.path
             if m in ("HEAD", "OPTIONS") or re.search(r"stream|events|/ws|logout|poll", p):
