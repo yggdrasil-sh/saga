@@ -207,6 +207,31 @@ def duplikat():
        and synced_of(stored(na))["data"]["sid"] == sid, stored(na))
 
 
+def duplikat_gesperrt():
+    """Offener Reiter mit einem Duplikat, dessen Original gerade ausgeschnitten ist: der Block ist gesperrt, der Editor
+    schickt ihn ohne Inhalt, aber mit src.rev. Kommt das Original zurueck, darf der alte Inhalt nicht hinein."""
+    for zwischen in ("Titel", "Absatz", None):
+        name = f"gesperrtes Duplikat, dazwischen {zwischen}"
+        na, nb, nk, sid = aufbau(name)
+        nd = req("POST", f"/api/notes/{na}/duplicate", A, {})[1]["id"]
+        speichern(na, lambda bl, _: synced_of(bl)["data"]["blocks"].append(P("i3", "SPAETER")))
+        weg = json.loads(json.dumps(synced_of(stored(na))))
+        speichern(na, lambda bl, _: bl.remove(synced_of(bl)))
+        t = Reiter(nd, sid, "nur rev")
+        t.kopie().pop("blocks", None)
+        speichern(na, lambda bl, _: bl.append(weg))
+        if zwischen == "Titel":
+            s, d = req("PATCH", f"/api/notes/{nd}", A, {"title": "Neuer Titel", "rev": rev(nd)}, hdr=SYNC)
+            assert s == 200, (s, d)
+        elif zwischen:
+            speichern(nd, lambda bl, _: bl.append(P("x9", "anderswo")))
+        t.bl.append(P("x8", "von mir"))
+        s, d = req("PATCH", f"/api/notes/{nd}", A, {"body": json.dumps({"blocks": t.bl}), "format": "blocks", "rev": t.rev,
+                                                   "merge": 1}, hdr=SYNC)
+        ok(f"4341 {name}: Original behaelt den neueren Text", s == 200 and texte(na) == ["eins", "zwei", "SPAETER"], (s, d, texte(na)))
+        ok(f"4341 {name}: die Eingabe daneben ist da", "von mir" in json.dumps(stored(nd)), stored(nd))
+
+
 def main():
     from saga.i18n import set_lang
     set_lang("de")
@@ -215,6 +240,7 @@ def main():
         time.sleep(5.6)
         faelle()
         duplikat()
+        duplikat_gesperrt()
     except Exception:
         import traceback
         traceback.print_exc()
