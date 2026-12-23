@@ -115,12 +115,69 @@ def laeuft_gerade_das_loeschen():
             schritt = "geschrieben"
         except jobs.StepTaken:
             schritt = "abgelehnt"
+        ck = K.ck(u)
+        codes = (K.req("DELETE", "/api/ai/thread", ck)[0], K.req("PUT", "/api/ai/prefs", ck, {"history": False, "sources": {"tasks": False}})[0])
+        alles = ai_saga.delete_all(u)
     nachher = reste(u)
     with connect() as c:
         wirkung = c.execute("SELECT COUNT(*) FROM job_change WHERE job_id=?", (jid,)).fetchone()[0]
     ok("waehrend des Loeschens: kein Zug, kein Zaehler, keine Einheiten", n is None and nachher == vorher, (n, vorher, nachher))
     ok(f"waehrend des Loeschens: ein laufender Auftragsschritt schreibt nicht ({schritt})", schritt == "abgelehnt" and not wirkung)
+    ok(f"waehrend des Loeschens: Leeren, Verlauf aus und Alles loeschen melden, dass nichts geschah ({codes}, {alles})",
+       codes == (409, 409) and alles is None)
     delete_user_data(u, True)
+
+
+def loeschen_unter_last():
+    """Das Loeschen scheitert nie an Verlauf an/aus, Leeren, gescheiterten Fragen oder dem Aufraeumen."""
+    u, halt, fehler, mal = "kw-j", threading.Event(), [], 0
+
+    def verlauf(an):
+        with connect() as c, c:
+            ai_saga._set_history(c, u, an)
+
+    def leeren():
+        K.req("DELETE", "/api/ai/thread", K.ck(u))
+
+    def frage():
+        at = time.time()
+        n = ai_saga.add_turn(u, "me", "Frage", at=at)
+        ai._save_history(u, "Frage", "Antwort", [], {})
+        if n:
+            ai_saga.turn_failed(u, n, "Frage", at)
+
+    def runde(f):
+        while not halt.is_set():
+            try:
+                f()
+            except Exception as ex:  # noqa: BLE001 - es zaehlt nur, ob etwas verklemmt
+                if "eadlock" in type(ex).__name__:
+                    fehler.append(f"{f.__name__}: {type(ex).__name__}")
+            time.sleep(0.002)
+    konto(u)
+    aus, an = (lambda: verlauf(False)), (lambda: verlauf(True))
+    th = [threading.Thread(target=runde, args=(f,), daemon=True) for f in
+          (aus, aus, an, leeren, frage, frage, frage, lambda: ai_saga.cleanup(time.time() + 25 * 3600))]
+    for x in th:
+        x.start()
+    bis = time.time() + 15
+    while time.time() < bis:
+        try:
+            delete_user_data(u, True)
+            mal += 1
+        except Exception as ex:  # noqa: BLE001
+            fehler.append(f"Loeschen: {type(ex).__name__}")
+        try:
+            konto(u)
+        except Exception as ex:  # noqa: BLE001
+            fehler.append(f"Anlegen: {type(ex).__name__}")
+        time.sleep(0.05)
+    halt.set()
+    for x in th:
+        x.join(30)
+    delete_user_data(u, True)
+    r = reste(u)
+    ok(f"Loeschen unter Last: {mal} Mal ohne Verklemmung, keine Reste {r}", mal > 10 and not fehler and not r, (mal, fehler[:6], len(fehler), r))
 
 
 def loeschen_wartet_auf_schreiber():
@@ -178,11 +235,12 @@ def rueckgabe_und_uebermorgen():
 
 
 def run():
-    laeuft_gerade_das_loeschen()
-    loeschen_wartet_auf_schreiber()
-    rueckgabe_und_uebermorgen()
     K.setai(enabled=True, provider="openai", url=K.FAKE + "/v1", model="fake-slow", pinned=["127.0.0.1"], quota=50,
             history=True, groups=[], timeout=30, context=8000)
+    laeuft_gerade_das_loeschen()
+    loeschen_wartet_auf_schreiber()
+    loeschen_unter_last()
+    rueckgabe_und_uebermorgen()
     waehrend("Gespraech", "kw-a", konto("kw-a"), "/api/ai/thread", {"q": "Was steht an?"})
     u = "kw-b"
     ck = konto(u)
@@ -215,7 +273,7 @@ def main():
     finally:
         proc.terminate()
         auth.save_setting("ai", prev)
-        for u in ("kw-a", "kw-b", "kw-c", "kw-d", "kw-e", "kw-f", "kw-g", "kw-h", "kw-i"):
+        for u in ("kw-a", "kw-b", "kw-c", "kw-d", "kw-e", "kw-f", "kw-g", "kw-h", "kw-i", "kw-j"):
             delete_user_data(u, True)
     print(f"\nKonto loeschen {sum(res)}/{len(res)}", "- ALLES GRUEN" if all(res) and res else "- FEHLER")
     sys.exit(0 if all(res) and res else 1)
