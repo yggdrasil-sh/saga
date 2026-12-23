@@ -253,6 +253,9 @@ def _drop_devices(c, uid, ids):
         c.execute("DELETE FROM app_token WHERE uid=? AND device_id=?", (uid, x))
         n += c.execute("DELETE FROM device_login WHERE id=? AND uid=?", (x, uid)).rowcount
         forget_device(uid, x)                     # dessen Sitzung endet sofort (BUG-002)
+    if n:
+        from saga import widget_push              # 2517: gemeldete Widgets des Geraets sofort vergessen
+        widget_push.drop_gone(c, uid)
     return n
 
 

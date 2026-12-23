@@ -1368,6 +1368,16 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
   Person lesen darf. Schnittstelle für die Apps: docs/APP-API-KI.md Abschnitt 11.7.
 
 ### Behoben
+- **Widget-Meldung der Apps (2517).** Nach dem Abmelden oder Entfernen eines Geräts wird dessen Widget-Eintrag sofort
+  gelöscht. Vorlagen werden nicht mehr gemerkt. Eine leere Meldung setzt die Stundengrenze der
+  Widget-Pushes nicht mehr zurück.
+- **Anmeldung verbundener Apps (OAuth) robuster bei viel Andrang (2778).** Wer angemeldet die Zustimmung öffnet, verliert
+  seine Anfrage nicht mehr durch fremde Anfragen ohne Anmeldung; diese sind zusätzlich je größerem Netz begrenzt
+  (`SAGA_OAUTH_ANON_PER_BIG`, Standard 200 je 10 Minuten). Angemeldete sind davon nicht betroffen.
+- **Diktat-Dienst: Gesamtfrist auch bei sehr langsamer Antwort (2633).** Antwortet der eingetragene Dienst nur
+  häppchenweise, wird der Aufruf nach der eingestellten Frist wirklich beendet und blockiert keine weiteren Diktate.
+  Dienste unter einem Namen mit Umlauten sind jetzt erreichbar; die Sperre der Metadaten-Adressen gilt für weitere
+  Schreibweisen.
 - **Testumgebung meldet Fehler als Fehler (3748, nur für Entwickler).** `tools/testumgebung/umgebung.sh lauf` endete immer mit
   Exit 0, auch bei roten oder gar nicht vorhandenen Reihen. Jetzt gilt der Code der Reihe, eine fehlende Reihe bricht sofort
   mit 2 ab, und ein grüner Lauf ohne gezählte Prüfung steht als `ok=leer` in der Tabelle. Die Test-CA (bisher 30 Tage gültig)

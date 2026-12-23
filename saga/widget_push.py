@@ -65,15 +65,30 @@ def _save(c, uid, reg):
         c.execute("DELETE FROM user_kv WHERE uid=? AND k=?", (uid, KV))
 
 
+def _leer(e, now):
+    """Eintrag ohne Widgets, dessen Pushes alle aelter als eine Stunde sind (die Stundengrenze braucht ihn nicht mehr)."""
+    if not isinstance(e, dict):
+        return True
+    return not e.get("p") and not e.get("t") and not any(isinstance(x, (int, float)) and now - x < 3600 for x in e.get("s") or ())
+
+
 def _prune(c, uid, reg):
-    """Geraete ohne Geraete-Anmeldung entfernen -> True, wenn sich etwas geaendert hat."""
+    """Geraete ohne Geraete-Anmeldung und ausgediente leere Eintraege entfernen -> True, wenn sich etwas geaendert hat."""
     if not reg:
         return False
     alive = {str(r[0]) for r in c.execute("SELECT id FROM device_login WHERE uid=?", (uid,)).fetchall()}
-    gone = [k for k in reg if k not in alive]
+    now = time.time()
+    gone = [k for k in reg if k not in alive or _leer(reg[k], now)]
     for k in gone:
         reg.pop(k, None)
     return bool(gone)
+
+
+def drop_gone(c, uid):
+    """Nach dem Loeschen von Geraete-Anmeldungen (gleiche Transaktion): deren Eintraege sofort entfernen."""
+    reg = _load(c, uid, lock=True)
+    if _prune(c, uid, reg):
+        _save(c, uid, reg)
 
 
 def _subs_of(c, uid, did):
@@ -104,8 +119,10 @@ def api_widgets_get(request: Request):
 
 @router.put("/api/app/widgets")
 async def api_widgets_put(request: Request):
-    """App meldet die Widgets auf dem Homescreen dieses Geraets: {pages: [seiten-ids], today: bool}. Nur eigene, nicht
-    geloeschte Seiten werden gemerkt (andere still weggelassen); leer + today false = Eintrag weg."""
+    """App meldet die Widgets auf dem Homescreen dieses Geraets: {pages: [seiten-ids], today: bool}. Gemerkt werden nur
+    eigene Seiten, die nicht geloescht und keine Vorlage sind (andere still weggelassen). Archivierte bleiben gemerkt:
+    die Apps melden nur bei geaenderter Liste, nach dem Zurueckholen kaeme sonst kein Push mehr.
+    Leer + today false = keine Widgets mehr; die geplanten Zeitpunkte der letzten Stunde bleiben fuer die Stundengrenze."""
     uid, did = push._who(request)
     if not uid:
         return _bad("unauthorized", 401)
@@ -122,17 +139,14 @@ async def api_widgets_put(request: Request):
         return _bad(t("Zu viele Versuche – bitte kurz warten."), 429)
     want = list(dict.fromkeys(pages))
     with _db() as c, c:
-        have = {r[0] for r in c.execute("SELECT id FROM note WHERE uid=? AND id = ANY(?) AND deleted_at IS NULL",
-                                        (uid, want)).fetchall()} if want else set()
+        have = {r[0] for r in c.execute("SELECT id FROM note WHERE uid=? AND id = ANY(?) AND deleted_at IS NULL "
+                                        "AND is_template=0", (uid, want)).fetchall()} if want else set()
         keep = [x for x in want if x in have][:PAGES_MAX]
         reg = _load(c, uid, lock=True)
+        e = reg.get(str(did)) if isinstance(reg.get(str(did)), dict) else {}
+        e.update({"p": keep, "t": 1 if today else 0, "at": round(time.time(), 1)})
+        reg[str(did)] = e
         _prune(c, uid, reg)
-        if not keep and not today:
-            reg.pop(str(did), None)
-        else:
-            e = reg.get(str(did)) if isinstance(reg.get(str(did)), dict) else {}
-            e.update({"p": keep, "t": 1 if today else 0, "at": round(time.time(), 1)})
-            reg[str(did)] = e
         _save(c, uid, reg)
         out = _entry_out(c, uid, did, reg.get(str(did)))
     return JSONResponse(dict(out, ok=True), headers={"Cache-Control": "no-store"})

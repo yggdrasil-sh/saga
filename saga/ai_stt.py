@@ -208,6 +208,19 @@ def blocked_now(c):
     return bool(ai_saga.left_home(c)) and not c.get("cloud")
 
 
+def _netzname(url):
+    """Host der Adresse in der Schreibweise, in der die Verbindung ihn sieht (IDNA, klein) -> str; "" = keiner. Der
+    Codec ist derselbe, mit dem beim Speichern aufgeloest und festgehalten wurde; liest httpx einen Namen anders, passt
+    er nicht und bleibt gesperrt."""
+    host = (urlparse(url or "").hostname or "").lower()
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return ""
+    return host
+
+
 def ip_ok(c):
     """ip_ok(ip, host, port) fuer netguard.GuardBackend. Nur der Host der Adresse; Metadaten-Adressen nie.
     cloud aus: nur festgehaltene, nicht oeffentliche IPs im eigenen Netz. cloud an: http nur wie ohne Cloud; https
@@ -216,13 +229,15 @@ def ip_ok(c):
     from saga import ai_saga
     from saga.netguard import is_public
     pu = urlparse(c.get("url") or "")
-    host, plain, cloud = (pu.hostname or "").lower(), pu.scheme == "http", bool(c.get("cloud"))
+    host, plain, cloud = _netzname(c.get("url")), pu.scheme == "http", bool(c.get("cloud"))
     pinned = {_ipn(x) for x in c.get("pinned") or []}
     home = ai_saga.home_ips(pinned) and not ai_saga.left_home(c)
 
     def ok(ip, h, _port):
         n = _ipn(ip) or str(ip)
         if not host or str(h or "").lower().strip("[]") != host.strip("[]") or n in METADATA:
+            return False
+        if netguard.ip_formen(ip) & METADATA:             # auch in IPv6 eingebettete IPv4-Schreibweisen
             return False
         inside = ai_saga.home_ips([n])
         if home and not inside:
@@ -236,11 +251,11 @@ def ip_ok(c):
 
 def _hook(c):
     """event_hook: nur http(s), ohne Zugangsdaten, nur der eingetragene Host (jeder Port) - auch bei 3xx nie weiter."""
-    host = (urlparse(c.get("url") or "").hostname or "").lower()
+    host = _netzname(c.get("url"))
 
     def check(req):
-        u = req.url
-        if u.scheme not in ("http", "https") or u.userinfo or (u.host or "").lower() != host:
+        u = req.url                                       # raw_host: wie auf der Leitung (u.host zeigt IDN entschluesselt)
+        if u.scheme not in ("http", "https") or u.userinfo or u.raw_host.decode("ascii").lower() != host:
             raise httpx.UnsupportedProtocol("nicht erlaubt")
     return check
 
@@ -491,7 +506,8 @@ def _post(c, data, fmt, lang, tmo, prompt=""):
     except RuntimeError:
         raise Fail("blocked")
     try:
-        with cl, cl.stream("POST", c["url"].rstrip("/") + PATH, data=form, files=files, headers=h) as r:
+        # Gesamtfrist auch im Arbeits-Thread: er endet selbst, auch wenn die Antwort nur haeppchenweise kommt
+        with netguard.frist(tmo), cl, cl.stream("POST", c["url"].rstrip("/") + PATH, data=form, files=files, headers=h) as r:
             if r.status_code != 200:
                 raise Fail("upstream", r.status_code)
             buf = bytearray()

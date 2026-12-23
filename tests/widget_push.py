@@ -19,7 +19,7 @@ import fakerelay as F  # noqa: E402  (Durchreicher, Fake-APNs, echtes Relais)
 import push as T  # noqa: E402  (tests/push.py: req, ck, UA, PW)
 import auth  # noqa: E402
 from db import connect  # noqa: E402
-from saga import push, push_relay, widget_push  # noqa: E402
+from saga import app_login, push, push_relay, userdata, widget_push  # noqa: E402
 from saga.core import _tok_hash  # noqa: E402
 
 GAP = int(os.environ.get("SAGA_WIDGET_PUSH_GAP") or 60)
@@ -385,7 +385,30 @@ def run(rel):
     s, d = T.req("PUT", "/api/app/widgets", None, {"pages": [], "today": False}, hdr=H4)
     with connect() as c:
         reg = json.loads(c.execute("SELECT v FROM user_kv WHERE uid='wp-a' AND k='app_widgets'").fetchone()[0])
-    ok(f"leere Meldung entfernt den Eintrag des Geraets ({sorted(reg)})", s == 200 and str(d4) not in reg)
+    e4 = reg.get(str(d4)) or {}
+    ok(f"leere Meldung: keine Widgets mehr, nur die Push-Zeitpunkte bleiben ({e4})",
+       s == 200 and d.get("pages") == [] and e4.get("p") == [] and e4.get("t") == 0 and e4.get("s"))
+    s, d = T.req("PUT", "/api/app/widgets", None, {"pages": [pg]}, hdr=H4)
+    with connect() as c:
+        reg = json.loads(c.execute("SELECT v FROM user_kv WHERE uid='wp-a' AND k='app_widgets'").fetchone()[0])
+    ok("... neue Meldung danach: Stundengrenze laeuft weiter", reg[str(d4)].get("s") == e4.get("s") and reg[str(d4)]["p"] == [pg])
+    s, d = T.req("PUT", "/api/app/widgets", None, {"pages": [pg, tpl, arch]}, hdr=H4)
+    ok(f"Vorlagen werden nicht gemerkt, archivierte Seiten bleiben ({d.get('pages')})", s == 200 and sorted(d.get("pages")) == sorted([pg, arch]))
+
+    # --- 5. Abmelden entfernt den Eintrag sofort (ohne neue Meldung) -----------------------------------------------------
+    def keys():
+        with connect() as c:
+            r = c.execute("SELECT v FROM user_kv WHERE uid='wp-a' AND k='app_widgets'").fetchone()
+        return sorted(json.loads(r[0])) if r else []
+    with connect() as c, c:
+        app_login._drop_devices(c, "wp-a", [d4])
+    ok(f"Geraet entfernt -> Eintrag sofort weg ({keys()})", str(d4) not in keys() and str(d2) in keys())
+    d6, H6 = device("wp-a", "Bleibt")
+    T.req("PUT", "/api/app/widgets", None, {"today": True}, hdr=H6)
+    userdata.revoke_user_logins("wp-a", keep_device=d6)
+    ok(f"ueberall abmelden ausser diesem Geraet -> nur dessen Eintrag bleibt ({keys()})", keys() == [str(d6)])
+    userdata.revoke_user_logins("wp-a")
+    ok(f"ueberall abmelden -> kein Eintrag mehr ({keys()})", keys() == [])
 
 
 if __name__ == "__main__":

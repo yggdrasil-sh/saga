@@ -4185,9 +4185,12 @@ GET /api/app/widgets   → {"pages": [812, 977], "today": true, "push": true}
 ```
 
 - `pages`: IDs der Seiten/Datenbanken, die ein Widget zeigt (Seiten-Karte: die Seite; Datenbank-/Unterseiten-Widget: die
-  Datenbank bzw. Elternseite), höchstens 64 gemerkt. Nur **eigene**, nicht gelöschte Seiten werden gemerkt, andere still
-  weggelassen (Antwort zeigt, was gilt). `today`: ein Heute-/Aufgaben-Widget (auch Sperrbildschirm) liegt auf dem Gerät.
-- `{"pages": [], "today": false}` = Gerät vergisst der Server. Mit der Geräte-Anmeldung verschwindet der Eintrag ebenfalls.
+  Datenbank bzw. Elternseite), höchstens 64 gemerkt. Nur **eigene** Seiten werden gemerkt (nicht gelöscht, keine
+  Vorlage), andere still weggelassen (Antwort zeigt, was gilt). `today`: ein Heute-/Aufgaben-Widget (auch
+  Sperrbildschirm) liegt auf dem Gerät.
+- `{"pages": [], "today": false}` = keine Widgets mehr, das Gerät bekommt keine Widget-Pushes. Der Server behält dabei nur
+  die Zeitpunkte der in der letzten Stunde geplanten Pushes, damit eine neue Meldung die Stundengrenze nicht zurücksetzt.
+  Endet die Geräte-Anmeldung (Abmelden, Gerät entfernen, überall abmelden), verschwindet der Eintrag sofort ganz.
 - `push`: dieses Gerät hat ein Abo mit `widgets` (sonst kommt nichts an – z. B. Mitteilungen aus).
 - Kein Ganzzahl-Array, IDs als Wahrheitswert, `today` kein Wahrheitswert, mehr als 256 Einträge → `400`; mehr als 30
   Meldungen je Minute → `429`. Gespeichert werden nur Kennungen (`user_kv` `app_widgets`), keine Titel.

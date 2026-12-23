@@ -75,6 +75,7 @@ PENDING_PER_UID = 20                        # offene Anfragen je angemeldetem Ko
 PENDING_FRESH = 60                          # juenger: wird bei vollem Speicher nie verdraengt (N3)
 ANON_PER_IP = int(os.environ.get("SAGA_OAUTH_ANON_PER_IP") or 30)   # GET /oauth/authorize ohne Anmeldung je IP (/64) und 10 min
 ANON_PER_NET = int(os.environ.get("SAGA_OAUTH_ANON_PER_NET") or 100)   # 2770: ... und je IPv6-/48 bzw. IPv4-/24 (viele /64 eines Angreifers zaehlen zusammen)
+ANON_PER_BIG = max(int(os.environ.get("SAGA_OAUTH_ANON_PER_BIG") or 200), ANON_PER_NET)   # 2778: ... und je IPv6-/32 bzw. IPv4-/16
 ANON_PENDING_MAX = 400                      # 2770: eigener, kleinerer Topf fuer offene Anfragen ohne Anmeldung - Anonyme verdraengen nie Angemeldete
 REFRESH_GRACE = 30                          # M1: Wiederholung desselben Refresh-Tokens kurz nach der Rotation ohne Sperre
 BIND_COOKIE = "saga_oab"                    # N3: offene Anfrage gehoert zu diesem Browser
@@ -87,7 +88,7 @@ LOOPBACK = ("localhost", "127.0.0.1", "[::1]", "::1")
 _lock = threading.Lock()
 _pending = {}                               # r -> Anfrage (Saga laeuft als EIN Prozess)
 _reg_hits = {}                              # Registrierungen je IP (/64) bzw. "*" (gleitende Stunde)
-_anon_hits = {}                             # GET /oauth/authorize ohne Anmeldung je IP (/64) und je Netz (/48, /24), 10 min
+_anon_hits = {}                             # GET /oauth/authorize ohne Anmeldung je IP (/64) und je Netz (/48, /24; /32, /16), 10 min
 _last_gc = [0.0]
 
 
@@ -248,6 +249,17 @@ def net_key(ip):
     return "n:" + str(ipaddress.ip_network(f"{a}/{48 if a.version == 6 else 24}", strict=False))
 
 
+def big_key(ip):
+    """2778: noch eine Stufe groeber: IPv6 je /32, IPv4 je /16 (eigener Vorsatz)."""
+    try:
+        a = ipaddress.ip_address(str(ip).split("%", 1)[0])
+    except ValueError:
+        return "g:" + str(ip)[:64]
+    if a.version == 6 and a.ipv4_mapped is not None:
+        a = a.ipv4_mapped
+    return "g:" + str(ipaddress.ip_network(f"{a}/{32 if a.version == 6 else 16}", strict=False))
+
+
 def _prune(hits, window, now, keep=("*",), limit=5000):
     """Alte Eintraege weg (nie die Schluessel in keep, M2); bleibt es zu voll, die am laengsten ruhigen IP-Schluessel."""
     if len(hits) <= limit:
@@ -279,7 +291,8 @@ def _rate_reg(ip):
 
 def _rate_anon(ip):
     with _lock:
-        return _rate(_anon_hits, ((ip_key(ip), ANON_PER_IP), (net_key(ip), ANON_PER_NET)), 600, time.time())
+        return _rate(_anon_hits, ((ip_key(ip), ANON_PER_IP), (net_key(ip), ANON_PER_NET), (big_key(ip), ANON_PER_BIG)),
+                     600, time.time())
 
 
 def register_client(b):
@@ -483,6 +496,25 @@ def oauth_authorize(request: Request):
     return resp
 
 
+def _own_room(uid):
+    """2500: je Konto begrenzt - Platz fuer EINE weitere eigene Anfrage; die eigenen aeltesten weichen, fremde nie.
+    Nur unter _lock."""
+    own = sorted((k for k, v in _pending.items() if v.get("uid") == uid), key=lambda k: _pending[k]["at"])
+    for k in own[:max(0, len(own) - PENDING_PER_UID + 1)]:
+        _pending.pop(k, None)
+
+
+def claim_pending(rid, uid):
+    """2778: ohne Anmeldung begonnene Anfrage, die ein angemeldetes Konto im selben Browser oeffnet, gehoert ab da zum
+    Konto - sie liegt nicht mehr im Topf der Anonymen und wird von dort aus nicht verdraengt."""
+    with _lock:
+        p = _pending.get(rid)
+        if p is None or p.get("uid"):
+            return
+        _own_room(uid)
+        p["uid"] = uid
+
+
 def add_pending(entry, now=None):
     """Offene Anfrage merken -> rid oder None (Speicher voll mit frischen Anfragen). N3: bei vollem Speicher weichen erst
     abgelaufene, dann die aeltesten nicht mehr frischen (> PENDING_FRESH) - nie eine frische."""
@@ -490,10 +522,8 @@ def add_pending(entry, now=None):
     rid = secrets.token_urlsafe(18)
     with _lock:
         uid = entry.get("uid")
-        if uid:                                   # 2500: je Konto begrenzt - ueberzaehlige eigene aelteste weichen, fremde nie
-            own = sorted((k for k, v in _pending.items() if v.get("uid") == uid), key=lambda k: _pending[k]["at"])
-            for k in own[:max(0, len(own) - PENDING_PER_UID + 1)]:
-                _pending.pop(k, None)
+        if uid:
+            _own_room(uid)
         if not uid:                               # 2770: Anonyme haben einen eigenen kleineren Topf (nie auf Kosten der Angemeldeten)
             anon = [k for k, v in _pending.items() if not v.get("uid")]
             if len(anon) >= ANON_PENDING_MAX:
@@ -541,6 +571,7 @@ def _consent(request, rid, err=None):
     uid = _session_user(request)
     if not uid:
         return RedirectResponse("/login?" + urlencode({"next": "/oauth/authorize?r=" + rid}), status_code=303)
+    claim_pending(rid, uid)
     cl = get_client(p["client_id"])
     back = p["redirect_uri"]
     if cl is None or not enabled():

@@ -303,6 +303,56 @@ def part_2770(cid, ch):
         oauth._pending.update(saved)
 
 
+def part_2778(cid, ch):
+    """2778: noch eine Stufe je IPv6-/32 bzw. IPv4-/16; eine ohne Anmeldung begonnene Anfrage gehoert zum Konto, sobald
+    es sie angemeldet im selben Browser oeffnet."""
+    ok("2778: big_key: IPv6 je /32, IPv4 je /16, gemappte IPv4 wie IPv4",
+       oauth.big_key("2001:db8:1::1") == oauth.big_key("2001:db8:ffff::2") != oauth.big_key("2001:db9::1")
+       and oauth.big_key("198.51.1.1") == oauth.big_key("198.51.200.2") != oauth.big_key("198.52.1.1")
+       and oauth.big_key("::ffff:198.51.100.9") == oauth.big_key("198.51.100.9"))
+    lim, per_net = oauth.ANON_PER_BIG, oauth.ANON_PER_NET
+    for name, adr, andere in (("IPv6-/32", lambda i: f"3fff:100:{i // per_net + 1:x}:{i % per_net + 1:x}::1", "3fff:101:1:1::1"),
+                              ("IPv4-/16", lambda i: f"100.64.{i // per_net}.{i % per_net + 1}", "100.65.0.1")):
+        got = [oauth._rate_anon(adr(i)) for i in range(lim + 1)]
+        ok(f"2778: {lim} Anfragen aus vielen Netzen eines {name}, dann gesperrt; ein anderes frei",
+           got[:lim] == [0] * lim and got[-1] > 0 and oauth._rate_anon(andere) == 0, got[-3:])
+    # Einheit: die uebernommene Anfrage ueberlebt den vollen Anonymen-Topf
+    saved, old_cap = dict(oauth._pending), oauth.ANON_PENDING_MAX
+    try:
+        oauth._pending.clear()
+        oauth.ANON_PENDING_MAX = 3
+        now = time.time()
+        meine = oauth.add_pending({"bind": "x", "uid": None}, now=now)
+        andere = oauth.add_pending({"bind": "x"}, now=now + 1)
+        oauth.claim_pending(meine, "wer-c")
+        for i in range(10):
+            oauth.add_pending({"bind": "x"}, now=now + (i + 1) * (oauth.PENDING_FRESH + 5))
+        ok("2778: uebernommene Anfrage bleibt, die nicht uebernommene wird verdraengt",
+           meine in oauth._pending and andere not in oauth._pending)
+        oauth.claim_pending(meine, "wer-d")
+        ok("2778: ein zweites Konto uebernimmt sie nicht", oauth._pending[meine].get("uid") == "wer-c")
+        for _ in range(oauth.PENDING_PER_UID):
+            oauth.add_pending({"bind": "x", "uid": "wer-e"}, now=now)
+        r = oauth.add_pending({"bind": "x"}, now=now + 10000)
+        oauth.claim_pending(r, "wer-e")
+        ok("2778: auch uebernommene zaehlen zur Grenze je Konto",
+           sum(1 for v in oauth._pending.values() if v.get("uid") == "wer-e") == oauth.PENDING_PER_UID and r in oauth._pending)
+    finally:
+        oauth.ANON_PENDING_MAX = old_cap
+        oauth._pending.clear()
+        oauth._pending.update(saved)
+    # am Server: ohne Sitzung begonnen, angemeldet geoeffnet -> zaehlt zum Konto (weicht dann dessen neueren)
+    j = Jar()
+    st, _, _, hd = req("GET", authorize_url(cid, ch), jar=j, headers={"X-Forwarded-For": "203.0.113.201"})
+    nxt = urllib.parse.parse_qs(urllib.parse.urlparse(hd.get("location") or "").query).get("next", [""])[0]
+    j.c = session(U, CSRF)
+    st1 = req("GET", nxt, jar=j)[0]
+    for _ in range(oauth.PENDING_PER_UID):
+        req("GET", authorize_url(cid, ch), jar=jar_for(U))
+    st2 = req("GET", nxt, jar=j)[0]
+    ok("2778: angemeldet geoeffnete Anfrage gehoert zum Konto", st == 303 and st1 == 200 and st2 == 400, (st, nxt, st1, st2))
+
+
 def jar_for(uid):
     return Jar(session(uid, CSRF))
 
@@ -1006,6 +1056,7 @@ def main():
         part_grace(cid)
         part_n3(cid)
         part_n4(cid)
+        part_2778(cid, pkce()[1])
         part_2500_2710(cid)
         part_errors(cid)
         part_revoke(cid)
