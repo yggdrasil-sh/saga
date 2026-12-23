@@ -102,7 +102,7 @@ def _rows():
                              "FROM cover_gallery ORDER BY created, id").fetchall()
     except Exception as ex:  # noqa: BLE001 - Tabelle fehlt (alte Datenbank) o. a.: nur die mitgelieferten
         print(f"saga: Titelbild-Galerie ohne Datenbank-Angaben: {type(ex).__name__}", flush=True)
-        return []
+        return None
 
 
 def _entries():
@@ -115,7 +115,8 @@ def _entries():
     for c in BUILTIN:
         st[c["id"]] = dict(c, hidden=False, deleted=False, title="")
         order.append(c["id"])
-    for r in _rows():
+    rows = _rows()
+    for r in rows or ():
         cid = r[0]
         if cid in st:                     # Admin-Aenderung an einem mitgelieferten Bild
             e = st[cid]
@@ -131,7 +132,7 @@ def _entries():
                        "url": r[8] or "", "group": r[9] or "", "pos": _pos(r[10]), "created": r[11]}
             order.append(cid)
     with _lock:
-        if gen == _gen:
+        if gen == _gen and rows is not None:  # gescheitert: beim naechsten Mal neu (sonst waeren Ausgeblendete wieder da)
             _state, _order = st, order
     return st, order
 

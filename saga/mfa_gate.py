@@ -155,19 +155,19 @@ def _active_now():
 _ok = {}                             # uid -> Zeitpunkt, zu dem das Konto einen Faktor hatte
 
 
-def pending(uid):
+def pending(uid, c=None):
     """Schalter an und die Richtlinie verlangt fuer uid einen zweiten Faktor, den das Konto noch nicht hat? (wie
     mfa.setup_needed, mit kurzem Gedaechtnis fuer "hat einen Faktor"; "keinen" wird nie gemerkt - nach der Einrichtung
     gilt sie sofort). Schalter aus: immer False."""
     if not uid or not strict():
         return False
-    info = user_info(uid)
+    info = user_info(uid, c=c)
     if not info or not mfa.required(info):
         return False
     now = time.time()
     if now - _ok.get(uid, 0) < OK_TTL:
         return False
-    if mfa.has_mfa(uid):
+    if mfa.has_mfa(uid, c=c):
         if len(_ok) > 5000:
             _ok.clear()
         _ok[uid] = now

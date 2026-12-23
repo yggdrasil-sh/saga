@@ -19,6 +19,7 @@
   Endpunkt des Absenders mit (leg) und laeuft sternfoermig: Geraet -> eigener Server -> fuehrender Server -> Server des
   Zielgeraets, synchron und ohne Ausgangskorb, versiegelt je Zielgeraet (kein Server liest etwas). Mit 2.3-Servern (nur
   calls2) bleibt alles 1:1 mit einem Geraet je Seite; Gruppenanrufe gibt es dann in dem Chat nicht."""
+import contextlib
 import json
 import threading
 import time
@@ -261,8 +262,8 @@ def signal(uid, call, dev, sig):
     return chat._no_store({"ok": True, "n": len(sig)})
 
 
-def alive(uid, call, dev=""):
-    with _db() as c:
+def alive(uid, call, dev="", c=None):
+    with _db() if c is None else contextlib.nullcontext(c) as c:
         mh = FC.my_handle(c, uid)
     body = {"op": "alive", "id": call["id"], "actor": mh}
     if dev:

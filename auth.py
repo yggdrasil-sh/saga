@@ -7,6 +7,7 @@ Grundsaetze
   (Schutz vor Kontouebernahme ueber den Identitaetsanbieter). Vom Admin vorab angelegte Konten mit
   Quelle "ldap"/"oidc" werden beim ersten Login verknuepft.
 """
+import contextlib
 import base64
 import copy
 import hashlib
@@ -465,9 +466,9 @@ def lock_of(username):
     return {"since": r[0], "until": r[1], "fails": r[2], "ips": r[3]}
 
 
-def locks():
+def locks(c=None):
     """Alle aktiven harten Sperren (Admin-Bereich): [{username, since, until, fails, ips}]"""
-    with _db() as c:
+    with _mit(c) as c:
         return [{"username": r[0], "since": r[1], "until": r[2], "fails": r[3], "ips": r[4]} for r in
                 c.execute("SELECT username, since, until, fails, ips FROM login_lock WHERE until>? ORDER BY since DESC", (time.time(),))]
 
@@ -595,8 +596,14 @@ def _user_dict(r):
     return dict(zip(keys, r))
 
 
-def get_user(username=None, uid=None):
-    with _db() as c:
+def _mit(c):
+    """with _mit(c) as c: die Verbindung des Aufrufers (unveraendert offen) oder eine eigene."""
+    return _db() if c is None else contextlib.nullcontext(c)
+
+
+def get_user(username=None, uid=None, c=None):
+    """c: Verbindung des Aufrufers - wer schon eine haelt, gibt sie mit (4345)."""
+    with _mit(c) as c:
         if uid is not None:
             r = c.execute(f"SELECT {USER_COLS} FROM users WHERE id=?", (uid,)).fetchone()
         else:
@@ -708,8 +715,8 @@ def set_ext_groups(user_id, names):
     _set_groups(user_id, fill)
 
 
-def groups_of(user_id):
-    with _db() as c:
+def groups_of(user_id, c=None):
+    with _mit(c) as c:
         loc = [r[0] for r in c.execute("SELECT g.name FROM user_group ug JOIN groups g ON g.id=ug.group_id WHERE ug.user_id=?", (user_id,))]
         ext = [r[0] for r in c.execute("SELECT name FROM user_ext_group WHERE user_id=?", (user_id,))]
     return set(loc), set(ext)
@@ -718,13 +725,15 @@ def groups_of(user_id):
 _ui_cache = {}
 
 
-def user_info(uid, fresh=False):
-    """Benutzer + Gruppen; None = unbekannt oder gesperrt. fresh=True (Anmeldung, App-Erneuerung): LDAP-Gruppen neu
+def user_info(uid, fresh=False, c=None):
+    """c: Verbindung des Aufrufers (4345). Was darueber gelesen wird, kommt nicht in den Zwischenspeicher: es kann eine noch
+    nicht bestaetigte Aenderung des Aufrufers enthalten.
+    Benutzer + Gruppen; None = unbekannt oder gesperrt. fresh=True (Anmeldung, App-Erneuerung): LDAP-Gruppen neu
     lesen und gesperrte LDAP-Konten sofort abweisen. Sonst CACHE_TTL Sekunden zwischengespeichert."""
     hit = _ui_cache.get(uid)
     if not fresh and hit and time.time() - hit[0] < CACHE_TTL:
         return hit[1]
-    u = get_user(uid)
+    u = get_user(uid, c=c)
     if not u or u["disabled"]:
         _ui_cache.pop(uid, None)
         return None
@@ -738,15 +747,16 @@ def user_info(uid, fresh=False):
         if not ok:
             _ui_cache.pop(uid, None)
             return None
-        u = get_user(uid)
-    loc, ext = groups_of(u["id"])
+        u = get_user(uid, c=c)
+    loc, ext = groups_of(u["id"], c)
     info = {"id": u["id"], "username": u["username"], "name": u["display_name"] or u["username"], "mail": u["email"],
             "source": u["source"], "is_admin": bool(u["is_admin"]), "groups": loc | ext, "local_groups": loc,
             "ext_groups": ext, "pw_changed": u["pw_changed"], "last_login": u["last_login"],
             "epoch": max(u["pw_changed"] or 0, u["logout_at"] or 0)}         # aeltere Sitzungen sind ungueltig
-    if len(_ui_cache) > 1000:
-        _ui_cache.clear()
-    _ui_cache[uid] = (time.time(), info)
+    if c is None:
+        if len(_ui_cache) > 1000:
+            _ui_cache.clear()
+        _ui_cache[uid] = (time.time(), info)
     return info
 
 

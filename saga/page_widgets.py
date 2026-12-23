@@ -503,7 +503,7 @@ def _upcoming(c, uid, cfg, today, tz, acc):
     if cfg.get("cal", True):
         from saga import calendars
         try:
-            evs, errs = calendars._cal_collect(uid, today, end)
+            evs, errs = calendars._cal_collect(uid, today, end, conn=c)
         except Exception:                                 # Kalender sind Beiwerk - Fehler zaehlen, Widget bleibt
             evs, errs = [], [1]
         errors += len(errs)
@@ -807,14 +807,14 @@ def page_widgets(uid, nid, params, kinds2=True, sp=True, quellen=None):
         r = c.execute("SELECT body, format FROM note WHERE id=? AND uid=? AND deleted_at IS NULL", (nid, owner)).fetchone()
         if not r:
             return _bad("not found", 404)
-        out = {}
+        out, spaeter = {}, []
+        today = datetime.now(tz or TZ).date()
         if r[1] == "blocks" and '"widget"' in (r[0] or ""):
             doc = _json_load(ensure_ids(r[0], r[1], nid), {})      # dieselben ids wie GET /api/notes/{id}
             try:
                 blocks = [b for b in _iter_blocks(doc.get("blocks") or []) if b.get("type") == "widget" and server_kind(b.get("data"))]
             except ValueError:
                 blocks = []
-            today = datetime.now(tz or TZ).date()
             for i, b in enumerate(blocks):
                 bid = b.get("id")
                 if not isinstance(bid, str) or not bid or bid in out:
@@ -833,7 +833,11 @@ def page_widgets(uid, nid, params, kinds2=True, sp=True, quellen=None):
                     continue
                 if not sp and d.get("kind") == "subpages":
                     continue
-                if d.get("kind") in ("upcoming", "weather", "reading", "subpages"):  # persoenlich bzw. eigener Zwischenspeicher
+                if d.get("kind") == "reading":                # nach dem Block: BookOrbit holt selbst Verbindungen (4345)
+                    out[bid] = None
+                    spaeter.append((bid, d))
+                    continue
+                if d.get("kind") in ("upcoming", "weather", "subpages"):  # persoenlich bzw. eigener Zwischenspeicher
                     out[bid] = compute(c, uid, bid, d, tz, acc, today=today, nid=nid)   # (weather, bookorbit); subpages: immer frisch
                     continue
                 if cfg.get("src") == "tasks":                 # fix27 E3: Aufgaben - klein, immer frisch gerechnet
@@ -849,6 +853,8 @@ def page_widgets(uid, nid, params, kinds2=True, sp=True, quellen=None):
                     ver = _db_ver(c, src_owner, cfg["db"])     # fix27 #3: Aenderung an der Quelle -> neu rechnen
                 key = (uid, nid, bid, json.dumps(d, sort_keys=True, ensure_ascii=False), tzn, today.isoformat(), ver)
                 out[bid] = _cached(key, lambda d=d, bid=bid: compute(c, uid, bid, d, tz, acc, today=today))
+    for bid, d in spaeter:
+        out[bid] = compute(None, uid, bid, d, tz, today=today)
     return JSONResponse({"widgets": out}, headers={"Cache-Control": "no-store"})
 
 
@@ -869,7 +875,9 @@ def preview(uid, nid, block, params):
         _, _, err = access(c, uid, nid, "edit", acc)
         if err is not None:
             return err
-        w = compute(c, uid, bid, d, tz, acc, nid=nid)
+        w = None if d.get("kind") == "reading" else compute(c, uid, bid, d, tz, acc, nid=nid)
+    if w is None:
+        w = compute(None, uid, bid, d, tz)       # BookOrbit: ohne gehaltene Verbindung (4345)
     return JSONResponse({"widget": w}, headers={"Cache-Control": "no-store"})
 
 
@@ -877,6 +885,8 @@ def value_for(uid, b, tz=None, nid=None):
     """W eines Blocks fuer den Markdown-Export (eigene Verbindung, Rechte von uid; nid = Seite, auf der er steht)."""
     if not isinstance(b, dict) or not server_kind(b.get("data")):
         return None
+    if b["data"].get("kind") == "reading":       # BookOrbit: ohne gehaltene Verbindung (4345)
+        return compute(None, uid, b.get("id") or "", b["data"], tz)
     with _db() as c:
         return compute(c, uid, b.get("id") or "", b["data"], tz, nid=nid)
 

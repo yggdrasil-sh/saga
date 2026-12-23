@@ -412,7 +412,7 @@ def database_create(tok, b):
     if parent is not None:                      # gespeicherte Namen in der Sprache des Eigentuemers (wie note_create)
         with _db() as c:
             _guard(c, tok, parent, "edit")
-            lang = account_lang(Access(c, tok.uid).owner(int(parent)) or tok.uid)
+            lang = account_lang(Access(c, tok.uid).owner(int(parent)) or tok.uid, c)
     if props_in is not None:                    # vorher pruefen: Fehler legen keine halbe Datenbank an
         props, names = [], set()
         for i, raw in enumerate(props_in):

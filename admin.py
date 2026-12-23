@@ -446,7 +446,7 @@ def home(request: Request):
                  "pages": n("SELECT COUNT(*) FROM note WHERE deleted_at IS NULL")}
         recent = c.execute("SELECT username, display_name, source, last_login FROM users WHERE last_login IS NOT NULL "
                            "ORDER BY last_login DESC LIMIT 8").fetchall()
-        locks = auth.locks()
+        locks = auth.locks(c)
         ids = {r[0]: r[1] for r in c.execute("SELECT username, id FROM users WHERE username IN (" + ",".join("?" * len(locks)) + ")",
                                              tuple(lk["username"] for lk in locks)).fetchall()} if locks else {}
     for lk in locks:

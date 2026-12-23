@@ -409,7 +409,7 @@ def _resolve(kind, p, aud, pres):
         if kind == "notification":
             uid = p["uid"]
             if uid in aud:
-                i18n.set_lang(account_lang(uid))             # 'text' in der Sprache des Empfaengers (eigener Thread-Kontext)
+                i18n.set_lang(account_lang(uid, c))             # 'text' in der Sprache des Empfaengers (eigener Thread-Kontext)
                 it = notify.item(c, uid, p["id"])
                 if it:
                     out.append((uid, "notification", {"item": it, "unread": notify.count_unread(c, uid),
@@ -427,7 +427,7 @@ def _resolve(kind, p, aud, pres):
         elif kind == "notification.changed":                 # 2.5: Eintrag geaendert/entfernt (geloeschte Chat-Nachricht)
             uid = p["uid"]
             if uid in aud:
-                i18n.set_lang(account_lang(uid))
+                i18n.set_lang(account_lang(uid, c))
                 it = None if p.get("removed") else notify.item(c, uid, p["id"])
                 out.append((uid, "notification.changed", {"id": p["id"], "item": it, "removed": it is None,
                                                           "group_key": p.get("group_key"), "unread": notify.count_unread(c, uid),
@@ -439,7 +439,7 @@ def _resolve(kind, p, aud, pres):
             nid, by, origin = p["id"], p.get("by"), p.get("origin")
             nms = {}                                         # Name ohne Anzeigenamen ("Unbekannte Person") in der
             def nm_for(u):                                   # Sprache des Empfaengers (Testlabor 2.11.: sonst englisch)
-                lg = account_lang(u)
+                lg = account_lang(u, c)
                 if lg not in nms:
                     tok = i18n.set_lang(lg)
                     try:

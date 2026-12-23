@@ -34,6 +34,7 @@ DATABASE_URL = _sandbox.env_dsn()[0]
 
 _pool = None
 _neben = None                         # 4323: Nebenverbindung nur fuer die Einstellungen (s. einstellungen_verbindung)
+_sperr = None                         # 4345: Verbindungen, die nur eine Sperre halten (s. sperre)
 _pool_lock = threading.Lock()
 
 # Tabellen mit Ganzzahl-Schluessel "id" -> INSERT liefert die neue id (cur.lastrowid)
@@ -63,7 +64,8 @@ def pool():
 
 def _pool_wache(p, ziel):
     """Nur fuer Tests (SAGA_DB_WACHE=1 oder =<Datei>, 4345): meldet jede Pool-Verbindung, die ein Faden holt, waehrend er
-    schon eine haelt - je Aufrufweg einmal, mit dem Weg der gehaltenen. Aendert nichts am Verhalten."""
+    schon eine haelt - je Aufrufweg einmal, mit dem Weg der gehaltenen. Befristetes Holen (connect(timeout=...)) wird nicht
+    gemeldet: es kann nicht zum Stau fuehren. Aendert nichts am Verhalten."""
     get, put = p.getconn, p.putconn
     stand, halter, gemeldet = threading.local(), {}, set()
 
@@ -81,7 +83,7 @@ def _pool_wache(p, ziel):
         # nur, was dieser Faden wirklich noch haelt (ein anderer kann sie zurueckgegeben und neu geholt haben)
         offen[:] = [(k, m) for k, m in offen if halter.get(k, (None, ""))[0] is m]
         neu = weg()
-        if offen:
+        if offen and k.get("timeout", a[0] if a else None) is None:
             zeile = f"DB-WACHE: {neu}  || haelt: {halter[offen[0][0]][1]}"
             if zeile not in gemeldet:
                 gemeldet.add(zeile)
@@ -103,11 +105,11 @@ def _pool_wache(p, ziel):
 
 @atexit.register
 def pools_schliessen():
-    """Beide Pools schliessen und vergessen - der naechste Zugriff oeffnet sie neu (Programmende; Tests, die die
+    """Alle Pools schliessen und vergessen - der naechste Zugriff oeffnet sie neu (Programmende; Tests, die die
     Datenbank wechseln)."""
-    global _pool, _neben
+    global _pool, _neben, _sperr
     with _pool_lock:
-        alt, _pool, _neben = (_pool, _neben), None, None
+        alt, _pool, _neben, _sperr = (_pool, _neben, _sperr), None, None, None
     for p in alt:
         if p is not None:
             p.close(timeout=2)
@@ -350,6 +352,43 @@ def einstellungen_verbindung():
                 pg.rollback()
 
 
+_sperr_lokal = threading.local()      # Sperr-Verbindung dieses Fadens (verschachtelte Sperren teilen sie sich)
+
+
+@contextmanager
+def sperre(name):
+    """Sperre ueber Prozesse und Faeden (pg_advisory_lock) fuer lange Ablaeufe, die selbst Pool-Verbindungen holen (4345):
+    die Sperre haelt eine Verbindung aus einem eigenen Pool, sonst warteten bei vollem Pool alle aufeinander. Nicht
+    betreten, waehrend man schon eine Pool-Verbindung haelt. Eine innere Sperre desselben Fadens nutzt dieselbe Verbindung -
+    sonst staute sich derselbe Fehler im Sperr-Pool. Wartet hoechstens 15 s auf einen freien Platz."""
+    global _sperr
+    aussen = getattr(_sperr_lokal, "pg", None)
+    if aussen is not None:
+        with _halte(aussen, name):
+            yield
+        return
+    with _pool_lock:
+        if _sperr is None:
+            _sperr = ConnectionPool(DATABASE_URL, min_size=0, max_size=int(os.environ.get("DB_POOL", "12")),
+                                    kwargs={"autocommit": True}, open=True, timeout=15)
+    with _sperr.connection() as pg:
+        _sperr_lokal.pg = pg
+        try:
+            with _halte(pg, name):
+                yield
+        finally:
+            _sperr_lokal.pg = None
+
+
+@contextmanager
+def _halte(pg, name):
+    pg.execute("SELECT pg_advisory_lock(hashtext(%s))", (name,))
+    try:
+        yield
+    finally:
+        pg.execute("SELECT pg_advisory_unlock(hashtext(%s))", (name,))
+
+
 def nicht_gemeinsam(was):
     """Fuer alles, was ausserhalb der Datenbank etwas anlegt (Dateien): in gemeinsam() verboten - ein Rollback naehme die
     Zeile mit und liesse die Datei ohne Zeile liegen (kein Kontingent, kein Aufraeumen). Vorher erledigen."""
@@ -493,12 +532,14 @@ def _local_stamp():
 
 
 @contextmanager
-def connect():
+def connect(timeout=None):
+    """timeout (Sekunden): hoechstens so lange auf einen freien Platz warten (dann PoolTimeout) - fuer Nebenarbeiten,
+    die auch ausfallen duerfen, waehrend der Aufrufer schon eine Verbindung haelt (4345)."""
     geteilt = _GEMEINSAM.get()
     if geteilt is not None:
         yield geteilt
         return
-    with pool().connection() as pg:
+    with pool().connection(timeout=timeout) as pg:
         try:
             yield Conn(pg)
         finally:

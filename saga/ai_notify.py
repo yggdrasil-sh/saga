@@ -14,6 +14,7 @@ Doppelt-Schutz: der Glocken-Eintrag merkt sich die letzte job_event-id (ev); der
 Beim Zustellen baut build() (Haken push.JOB_MESSAGE) je Abo die Nutzlast 3: neutraler title/body auf allen Wegen,
 Kennungen, detail (t1/t2) und Knoepfe mit Einmal-Token (saga.ai_act) nur auf echten E2E-Wegen (push.e2e_of) und nur mit
 Abo-caps detail/actions; detail nie bei notify_content "never"; approve/undo nur mit detail. Glocke: notify.RENDER."""
+import contextlib
 import time
 
 from db import connect as _db
@@ -120,10 +121,10 @@ def _approved_at(c, job_id):
     return r[0] if r else None
 
 
-def handle(job_id, uid, old, new):
+def handle(job_id, uid, old, new, c=None):
     """Nach dem Commit eines Wechsels (bzw. des Anlegens, old None): Glocke und Push in eigener Transaktion."""
     from saga import jobs
-    with _db() as c, c:
+    with _db() if c is None else contextlib.nullcontext(c) as c, c:    # c: nach dessen Commit noch gehalten (4345)
         j = c.execute("SELECT state, source FROM job WHERE id=? AND uid=? AND kind=?", (job_id, uid, KIND)).fetchone()
         if not j or j[0] != new:
             return                        # schon weiter (der naechste Wechsel meldet sich selbst) bzw. geloescht
@@ -158,12 +159,12 @@ def _safe(fn, *a):
 
 def _on_state(c, job_id=None, uid=None, kind=None, old=None, new=None, **_):
     if kind == KIND and job_id is not None and uid:
-        c.after_commit(lambda: _safe(handle, job_id, uid, old, new))
+        c.after_commit(lambda: _safe(handle, job_id, uid, old, new, c))
 
 
 def _on_created(c, job_id=None, uid=None, kind=None, source=None, **_):
     if kind == KIND and job_id is not None and uid and source not in LOCAL_SOURCES:
-        c.after_commit(lambda: _safe(handle, job_id, uid, None, "wartet_ok"))
+        c.after_commit(lambda: _safe(handle, job_id, uid, None, "wartet_ok", c))
 
 
 bus.on("job.state", _on_state)
@@ -281,7 +282,7 @@ def build(c, uid, kind, data, sub, lang, created, silent):
             if group == "needs" and job["due_at"]:
                 exp = max(now + 60, float(job["due_at"]))
             exp = min(exp, now + ACT_MAX)
-            toks = ai_act.issue(uid, jid, sub.get("id"), sub.get("device"), job["plan_v"], job["plan_hash"], acts, exp, again)
+            toks = ai_act.issue(uid, jid, sub.get("id"), sub.get("device"), job["plan_v"], job["plan_hash"], acts, exp, again, c=c)
             msg["actions"] = [{"a": a, "t": toks[a]} for a in acts]
     return msg
 

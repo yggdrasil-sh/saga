@@ -198,7 +198,7 @@ def _schedule(c, uid, e):
     if not devs:
         return
     srv = push.server()
-    info = auth.user_info(uid)
+    info = auth.user_info(uid, c=c)
     if not srv["enabled"] or info is None:
         return
     sids = push._route(c, push._subs(c, uid, info.get("epoch"), srv), push.WIDGET_KIND)

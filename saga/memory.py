@@ -2798,7 +2798,7 @@ def _acct(c, uid):
         z = ai_today._zone(c, uid, None)
     except Exception:  # noqa: BLE001 - Zeitzone unbekannt: Server-Zeitzone
         z = TZ
-    return account_lang(uid), z
+    return account_lang(uid, c), z
 
 
 def nap_title(oname, ts_, zone):

@@ -129,11 +129,11 @@ def now():
     return testclock.now()
 
 
-def consent_ok(uid):
+def consent_ok(uid, c=None):
     """Einwilligung der Person fuer die Kollegin (K-I 2269, saga/ai_saga.py): erteilt und fuer den jetzigen Endpunkt.
     Widerruf oder neuer Endpunkt -> False -> der naechste Schritt geht nach wartet_dich 'einwilligung' (RT-36)."""
     from saga import ai_saga                     # spaet: ai_saga importiert jobs erst beim Widerruf
-    return ai_saga.consent_ok(uid)
+    return ai_saga.consent_ok(uid, c)
 
 
 def group_of(state):
@@ -606,7 +606,7 @@ def _precheck(c, uid, klass):
         return "ai"
     if klass == "out" and not caps.can(uid, "ai_act", c):
         return "ai_act"
-    if not consent_ok(uid):
+    if not consent_ok(uid, c):
         return "einwilligung"
     return None
 

@@ -799,7 +799,7 @@ def digest_run(now=None):
                 c.execute("INSERT OR IGNORE INTO user_kv (uid, k, v) VALUES (?, 'task_due_sent', '')", (uid,))
                 if not c.execute("UPDATE user_kv SET v=? WHERE uid=? AND k='task_due_sent' AND v<>?", (day, uid, day)).rowcount:
                     continue
-                if auth.user_info(uid) is None:
+                if auth.user_info(uid, c=c) is None:
                     continue
                 due, over = digest_counts(c, uid, loc.date(), tz)
                 if due or over:

@@ -1,4 +1,5 @@
 """Externe Kalender (CalDAV: mailcow/SOGo, Nextcloud, Radicale ...) je Benutzer."""
+import contextlib
 import contextvars
 import hashlib
 import json
@@ -255,20 +256,31 @@ def api_cal_delete(aid: int, request: Request):
     return JSONResponse({"ok": True}) if n else _bad("not found", 404)
 
 
-def _cal_collect(uid, d0, d1, fresh=False, only=None):
+@contextlib.contextmanager
+def _mit(conn):
+    """Die Verbindung des Aufrufers (ein Fehler nimmt dessen Transaktion nicht mit) oder eine eigene."""
+    if conn is None:
+        with _db() as c:
+            yield c
+    else:
+        with conn.savepoint():
+            yield conn
+
+
+def _cal_collect(uid, d0, d1, fresh=False, only=None, conn=None):
     """Termine aller angezeigten Kalender des Benutzers in [d0, d1) - fuer Kalender-API und App-Widget.
     Kalender werden GLEICHZEITIG abgefragt (vorher nacheinander: ~4 s bei mailcow).
     only (Raumdisplay, Bugs-DB 2959): Menge {(zugang, kalender-adresse)} - genau diese Kalender, ob angezeigt oder nicht
-    (gleicher Zwischenspeicher)."""
+    (gleicher Zwischenspeicher). conn: Verbindung des Aufrufers - wer schon eine haelt, gibt sie mit (4345)."""
     start, end = d0.isoformat(), d1.isoformat()      # fuer den Cache-Schluessel
     t0, t1 = datetime.combine(d0, datetime.min.time(), TZ), datetime.combine(d1, datetime.min.time(), TZ)
-    with _db() as c:
+    with _mit(conn) as c:
         _cal_db(c)
         ids = [r[0] for r in c.execute("SELECT id FROM cal_account WHERE uid=? ORDER BY id", (uid,))]
     out, errors, jobs = [], [], []
     for aid in ids:
         try:
-            with _db() as c:
+            with _mit(conn) as c:
                 acc, pw = _cal_account(c, uid, aid)
         except (LookupError, hkcal.CalError) as ex:
             errors.append({"account": aid, "error": str(ex) or t("nicht lesbar")}); continue
@@ -360,13 +372,13 @@ def _warm(uid, d0, d1):
     threading.Thread(target=run, name="cal-warm", daemon=True).start()
 
 
-def cached(uid, d0, d1):
+def cached(uid, d0, d1, conn=None):
     """Termine aller angezeigten Kalender in [d0, d1) NUR aus dem Speicher (kein Netz in der Anfrage) -> (events, cold).
     cold: mindestens ein Kalender fehlt im Speicher (oder ist aelter als CAL_STALE_S) - dann laedt ein Hintergrund-Thread
     ueber _cal_collect nach (gleicher Schluessel wie Heute-Leiste/Widget) und ruft danach die Haken (on_loaded). Ist ein
     Nachladen fuer diesen Zeitraum vor weniger als CAL_CACHE_S fertig geworden (Kalender z. B. nicht erreichbar), gilt der
     Stand als bekannt (cold False, Termine soweit da). Ohne Kalender: ([], False)."""
-    with _db() as c:
+    with _mit(conn) as c:
         rows = c.execute("SELECT id, calendars FROM cal_account WHERE uid=? ORDER BY id", (uid,)).fetchall()
     start, end, now = d0.isoformat(), d1.isoformat(), time.time()
     out, cold = [], False

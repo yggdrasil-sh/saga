@@ -49,7 +49,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 import auth
-from db import connect as _db
+from db import connect as _db, einstellungen_verbindung
 from saga import bus, i18n, mfa_gate, netguard, notify, push_relay, push_stream, sandbox, testclock, user_status
 from saga.core import ASSET_V, BASE_URL, HERE, RESTORE_TEST, TZ, _api_guard, _bad, _body, _json_load, _tok_hash, account_lang, t, title
 from saga.netguard import Blocked, guarded_client, is_public
@@ -241,9 +241,12 @@ def vapid(_again=True):
     with _vapid_lock:
         if _vapid:
             return _vapid["key"], _vapid["pub"]
-        with _db() as c, c:
+        # 4345: gelesen wird ueber die Nebenverbindung - der erste Aufruf je Prozess kommt, waehrend der Aufrufer schon eine
+        # Pool-Verbindung haelt. Erzeugt (einmal je Installation) wird wie bisher ueber den Pool.
+        with einstellungen_verbindung() as c:
             r = c.execute("SELECT v FROM setting WHERE k='push_vapid'").fetchone()
-            if not r:
+        if not r:
+            with _db() as c, c:
                 key = ec.generate_private_key(ec.SECP256R1())
                 pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                         serialization.NoEncryption()).decode()
@@ -672,10 +675,10 @@ def enqueue(c, uid, kind, actor=None, ref=None, data=None, replaces=None, delay=
             return 0                      # route hold: zustellen (Glocke), aber keine Mitteilung
     elif not REACH(c, uid, None, kind).push:
         return 0                          # Sammelmeldung in einer Ruhezeit / neuem Nicht stoeren: nur Live, nie mitgezaehlt
-    info = auth.user_info(uid)
+    info = auth.user_info(uid, c=c)
     if info is None:
         return 0
-    if mfa_gate.pending(uid):
+    if mfa_gate.pending(uid, c):
         return 0                          # 2787 (Schalter mfa_strict): zweiter Faktor verlangt - keine Mitteilungen bis zur Einrichtung
     subs = _route(c, _subs(c, uid, info.get("epoch"), srv), kind)
     if not subs or c.execute("SELECT COUNT(*) FROM push_queue WHERE uid=?", (uid,)).fetchone()[0] >= QUEUE_MAX:
@@ -717,7 +720,7 @@ def enqueue_job_update(c, uid, job_id):
     srv = server()
     if not srv["enabled"] or not prefs(c, uid)["cats"].get("jobs", True):
         return 0
-    info = auth.user_info(uid)
+    info = auth.user_info(uid, c=c)
     if info is None:
         return 0
     sids = _route(c, _subs(c, uid, info.get("epoch"), srv), JOB_UPDATE)
@@ -824,7 +827,7 @@ def enqueue_update(c, uid, kind, chat, removed=False):
     srv = server()
     if not srv["enabled"] or not prefs(c, uid)["cats"].get(KIND_CAT[kind], True):
         return 0
-    info = auth.user_info(uid)
+    info = auth.user_info(uid, c=c)
     if info is None:
         return 0
     sids = _route(c, _subs(c, uid, info.get("epoch"), srv), kind)
@@ -964,7 +967,7 @@ def message(c, uid, kind, ref=None, actor=None, data=None, sub_kind="webpush", h
     Anrufe nur mit chat_call.hold IS NULL.
     2.6 (2270): sub = sub_info(...) des Abos (Weg, caps, Geraet) - fuer job.* (JOB_MESSAGE); ohne sub aus sub_kind/has_keys."""
     names = with_names(prefs(c, uid), sub_kind, has_keys)
-    lang = lang if lang in i18n.LANGS else account_lang(uid)
+    lang = lang if lang in i18n.LANGS else account_lang(uid, c)
     silent = None
     if kind not in (UPDATE_KIND, "test", WIDGET_KIND, JOB_UPDATE) and kind not in RING_KINDS:
         rc = REACH(c, uid, actor, kind)   # auch status.digest (Bugs-DB 2365: Beschaeftigt "ohne Ton" -> silent)
@@ -1380,7 +1383,7 @@ def run_once(limit=20):
             with _db() as c:
                 row = c.execute(f"SELECT {SUB_COLS}, lang, caps, device_id FROM push_sub WHERE id=? AND uid=?", (sid, uid)).fetchone()
                 sub = tuple(row[:8]) if row else None
-                if sub and mfa_gate.pending(uid):
+                if sub and mfa_gate.pending(uid, c):
                     sub = None            # 2787: vorgemerkt, bevor die Pflicht galt - verwerfen (auch nichts an alte Abos)
                 msg = message(c, uid, kind, ref, actor, _json_load(data, {}), sub[2], bool(sub[4]), created, lang=row[8],
                               sub=sub_info(row) if kind in JOB_KINDS or kind == JOB_UPDATE else None) if sub else None
@@ -1532,7 +1535,7 @@ def _state(c, uid, did=None):
                        # 2.6 (2262, docs/PUSH-RELAY.md 5.1): Ende-zu-Ende fuer Apple, Bundles mit Weg, Zustand des Relais
                        "apns_e2e": 1, "apns_topics": topics, "apns_relay": relay,
                        "payload": PAYLOAD_JOB, "sub_caps": list(SUB_CAPS)},   # 2.5: Abo-Felder lang/caps; 2270: Nutzlast 3
-            "settings": prefs(c, uid), "categories": [k for k in CATS if k != "admin" or (auth.user_info(uid) or {}).get("is_admin")],
+            "settings": prefs(c, uid), "categories": [k for k in CATS if k != "admin" or (auth.user_info(uid, c=c) or {}).get("is_admin")],
             "kinds": CATS,
             "devices": _devices(c, uid, did), "limit": SUB_MAX}
 

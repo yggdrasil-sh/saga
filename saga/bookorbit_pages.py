@@ -51,7 +51,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from db import connect as _db
+from db import connect as _db, sperre
 from saga import bookorbit as bo
 from saga.core import E, _api_guard, _bad, _body, account_lang, t
 from saga import i18n
@@ -884,8 +884,7 @@ def _home(uid, lang, make=True):
     Einmalig: Buchseiten, die noch auf oberster Ebene liegen, wandern hinein. Danach Liste der Buchseiten nachziehen."""
     from saga.api_v1 import _relay
     from saga.pages import note_move
-    with _db() as lk, lk:
-        lk.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (f"bo-home:{uid}",))
+    with sperre(f"bo-home:{uid}"):            # eigene Verbindung: dazwischen wird aus dem Pool geholt (4345)
         with _db() as c:
             v = _home_get(c, uid)
             hid = v["page"] if _page_ok(c, uid, v["page"]) else None
@@ -1115,10 +1114,9 @@ def build(uid, book_id=None, parent_id=None, page_id=None):
         toc, alias = _soft(_toc, uid, book_id) or ([], {})
         base = link[0]
         # Sperre ueber Prozesse hinweg (je Konto und Buch): Zuordnung lesen, Seiten anlegen, zusammenfuehren und Zuordnung
-        # schreiben laufen nacheinander - zwei gleichzeitige Aufrufe legen nie zwei Seiten an. Die Sperre haelt die offene
-        # Transaktion dieser eigenen Verbindung bis zum Ende des Blocks (Muster wie saga/contacts.py).
-        with _db() as lk, lk:
-            lk.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (f"bo:{uid}:{book_id}",))
+        # schreiben laufen nacheinander - zwei gleichzeitige Aufrufe legen nie zwei Seiten an. Die Sperre haelt eine
+        # Verbindung ausserhalb des Pools bis zum Ende des Blocks (db.sperre, 4345).
+        with sperre(f"bo:{uid}:{book_id}"):
             try:
                 res = _build_locked(uid, book_id, parent_id, book, anns, bms, toc, alias, base, lang)
             except Fail:

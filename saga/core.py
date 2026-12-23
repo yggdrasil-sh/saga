@@ -1,4 +1,5 @@
 """Grundlagen fuer alle Bereiche: Konfiguration, Vorlagen, Sitzung, Anfrage-Hilfen."""
+import contextlib
 import asyncio
 import hashlib
 import hmac
@@ -218,17 +219,20 @@ def remember_ui_lang(uid, request):
         pass
 
 
-def account_lang(uid):
-    """Sprache fuer gespeicherte Standardnamen: Konto-Sprache > Server-Standard > zuletzt gesehene Sprache der
+def account_lang(uid, conn=None):
+    """conn: Verbindung des Aufrufers - wer schon eine haelt, gibt sie mit (4345).
+    Sprache fuer gespeicherte Standardnamen: Konto-Sprache > Server-Standard > zuletzt gesehene Sprache der
     Weboberflaeche (Konto 'automatisch') > Sprache der Anfrage."""
     try:
-        return user_lang(uid) or server_lang() or seen_lang(uid) or i18n.get_lang()
+        sp = getattr(conn, "savepoint", None)      # ein Fehler darf die Transaktion des Aufrufers nicht mitnehmen
+        with sp() if sp else contextlib.nullcontext():
+            return user_lang(uid, conn) or server_lang() or seen_lang(uid, conn) or i18n.get_lang()
     except Exception:  # noqa: BLE001 - Datenbank gerade weg
         return i18n.get_lang()
 
 
-def t_account(uid, key, **params):
-    return i18n.t_lang(account_lang(uid), key, **params)
+def t_account(uid, key, conn=None, **params):
+    return i18n.t_lang(account_lang(uid, conn), key, **params)
 
 
 def std_name(s):

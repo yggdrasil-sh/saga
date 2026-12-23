@@ -2188,9 +2188,9 @@ async def api_alive(cid: str, request: Request):
             else:
                 _seen(c, call, uid, dev if leg else "", now)
             if call.get("lead") is not None and FED is not None and call["kind"] == "group":
-                FED.alive(uid, call, dev)                  # Gruppe: Lebenszeichen an den fuehrenden Server
+                FED.alive(uid, call, dev, c=c)                  # Gruppe: Lebenszeichen an den fuehrenden Server
             elif call["peer_id"] and FED is not None:
-                FED.alive(uid, call, dev)                  # 2.3: Lebenszeichen auch an die andere Instanz (verwerfbar)
+                FED.alive(uid, call, dev, c=c)                  # 2.3: Lebenszeichen auch an die andere Instanz (verwerfbar)
         return chat._no_store(out)
 
 

@@ -19,6 +19,7 @@ stehen nie im Zustand (wie lokal); zusaetzlich leert der Eigentuemer jeden Verwe
 
 Faehigkeit: "collab1-<SCHEMA_HASH>" (gleiches Dokumentmodell, Schema-Version und -Hash) - gemeldet nur, solange der
 Admin-Schalter notes.live an ist. Nur wenn beide Seiten sie melden (und live), gibt es Stufe 2; sonst Stufe 1 (merge1)."""
+import contextlib
 import asyncio
 import base64
 import json
@@ -894,10 +895,10 @@ def _checked(relay, u):
         raise
 
 
-def _apply_remote(relay, upd):
+def _apply_remote(relay, upd, c=None):
     """Im Thread (unter relay.lock): Update des Eigentuemers (seine Form) -> Doc des Heims. -> (diff, luecke?)
     _Unsafe, wenn der neue Zustand die Pruefung des Heims nicht einhaelt (dann bleibt das Doc unveraendert)."""
-    with _db() as c:
+    with _db() if c is None else contextlib.nullcontext(c) as c:
         u = _xform(upd, relay.map.into(c), relay.keys, lambda: relay.doc.get_update())
     if u is None:
         return None, True
@@ -933,7 +934,7 @@ def live_in(c, peer, it):
         if kind == collab.T_UPDATE and parts:
             try:
                 with relay.lock:
-                    diff, gap = _apply_remote(relay, parts[0])
+                    diff, gap = _apply_remote(relay, parts[0], c)
             except _Unsafe:
                 _in_loop(_close, relay, "federated")
                 return []

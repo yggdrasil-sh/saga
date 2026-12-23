@@ -890,7 +890,7 @@ def note_create(uid, b, origin=None):
         except (ValueError, TypeError):
             return _bad(t("ungültige Angabe"))
         kind = "database" if b.get("kind") == "database" else "page"
-        schema = json.dumps(_default_schema(account_lang(owner)), ensure_ascii=False) if kind == "database" else None
+        schema = json.dumps(_default_schema(account_lang(owner, c)), ensure_ascii=False) if kind == "database" else None
         try:
             cover, cover_pos = _new_cover(c, uid, owner, parent, b)
         except ValueError as ex:

@@ -696,8 +696,8 @@ def _issue(c, gid, uid, name, scopes, now, parent=None):
     return {"access_token": acc, "token_type": "Bearer", "expires_in": ACCESS_TTL, "refresh_token": ref, "scope": " ".join(scopes)}
 
 
-def _user_ok(uid):
-    info = user_info(uid)
+def _user_ok(uid, c=None):
+    info = user_info(uid, c=c)
     return bool(info) and apitok.allowed_for(info)
 
 
@@ -736,9 +736,9 @@ def token_code(cl, f):
             why = ("invalid_grant", "PKCE verification failed")
         elif not resource_ok(f.get("resource")):
             why = ("invalid_target", "resource must be " + RESOURCE)
-        elif not _user_ok(g[0]):
+        elif not _user_ok(g[0], c):
             why = ("invalid_grant", "account not allowed")
-        elif mfa.setup_needed(g[0]):              # 2710: Richtlinie zwischen Zustimmung und Tausch eingeschaltet (nur lesend, eigene Verbindung)
+        elif mfa.setup_needed(g[0], c):           # 2710: Richtlinie zwischen Zustimmung und Tausch eingeschaltet (nur lesend)
             why = ("invalid_grant", "two-factor setup required")
         if why:
             _revoke_grant(c, gid, "code_failed", now)

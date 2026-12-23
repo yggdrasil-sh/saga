@@ -31,6 +31,7 @@ Person show_call an hat UND beide den Online-Status zeigen (sonst der Status dar
 chat.status {username, status} an die Abos (dasselbe Abo wie chat.presence). Ueber Servergrenzen (Faehigkeit userstatus1,
 beide Seiten): Feld st {s, until?, call?} in den Antworten auf 'online' und in 'online.ev' - nur die Werte von
 user_status.shown_parts() ohne Text; Ausnahmelisten verlassen den Server nie; eingehend zaehlen nur s/until/call."""
+import contextlib
 import math
 import threading
 import time
@@ -199,11 +200,11 @@ def take(uid, ch, m, rc):
         if rem:
             with _lock:
                 _fedpend[(cid, uid)] = rem
-        c.after_commit(lambda: _schedule(cid, uid))
+        c.after_commit(lambda: _schedule(cid, uid, c))
     return "ok"
 
 
-def _schedule(cid, reader):
+def _schedule(cid, reader, c=None):
     """Versand buendeln: der erste sofort, weitere innerhalb von GAP Sekunden gesammelt danach."""
     with _lock:
         p = _pend.get(cid)
@@ -221,10 +222,10 @@ def _schedule(cid, reader):
         tm.daemon = True
         tm.start()
     else:
-        _flush(cid)
+        _flush(cid, c)
 
 
-def _flush(cid):
+def _flush(cid, c=None):
     with _lock:
         readers = _pend.pop(cid, set())
         _last[cid] = time.monotonic()
@@ -232,7 +233,7 @@ def _flush(cid):
     if not readers:
         return
     try:
-        with _db() as c, c:
+        with _db() if c is None else contextlib.nullcontext(c) as c, c:
             ch = chat._load(c, cid)
             if not ch:
                 return
@@ -380,7 +381,7 @@ def _take_in(c, ch, reader, keys):
     loc = {u: v for u, v in loc.items() if states.get(u) == "ok"}     # Anfrage noch offen: nichts zeigen
     if _store(c, ch["id"], reader, loc):
         cid = ch["id"]
-        c.after_commit(lambda: _schedule(cid, reader))
+        c.after_commit(lambda: _schedule(cid, reader, c))
 
 
 def _ev_receipt(c, peer, ev):
@@ -664,13 +665,13 @@ def _hide(uid):
         _push(pid, [{"h": h, "hidden": True}])
 
 
-def status_changed(uid):
+def status_changed(uid, c=None):
     """2029-4: eigener Status bzw. "im Anruf" eines Kontos hier geaendert -> Abos hier (Live chat.status, je Konto mit oder
     ohne "im Anruf") und andere Server mit userstatus1 (online.ev mit st, ohne Text). Fehler: naechstes Abo holt den Stand."""
     if not uid or sharing.is_remote(uid):
         return
     try:
-        with _db() as c:
+        with _db() if c is None else contextlib.nullcontext(c) as c, c:   # c: s. _on_shown (4345)
             p = US.shown_parts(c, uid)
             t_on = is_on(c, uid, KV_ONLINE)
             # Pruefer: nur verteilen, was sich fuer andere sichtbar geaendert hat - sonst verriete schon der Zeitpunkt eines
@@ -718,7 +719,7 @@ def _on_shown(c, uid):
     if c is None:
         status_changed(uid)
     else:
-        c.after_commit(lambda: status_changed(uid))
+        c.after_commit(lambda: status_changed(uid, c))
 
 
 def on_call_change(c, uid, in_call=None):

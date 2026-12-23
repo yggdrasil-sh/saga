@@ -150,7 +150,7 @@ def _link(c, uid, parent, child, after, origin, acc):
     blocks = doc["blocks"]
     if _has_ref(row[3], blocks, child) or _has_subpages(blocks):
         return False
-    text = auto_text(child, ch[1], ch[0], row[0])
+    text = auto_text(c, child, ch[1], ch[0], row[0])
     ids = {b.get("id") for b in _iter_blocks(blocks)}
     pre = AUTO_UNTITLED if not (ch[0] or "").strip() else AUTO_ID
     bid = pre + _new_block_id()[:8]
@@ -164,11 +164,11 @@ def _link(c, uid, parent, child, after, origin, acc):
     return _write(c, uid, parent, row, doc, time.time(), origin)
 
 
-def auto_text(child, icon, title, owner):
+def auto_text(c, child, icon, title, owner):
     """Text des automatischen Verweis-Absatzes: <a href="/notes#ID">Symbol Titel</a> (Text-Symbol, leer = "Unbenannt"
     in der Sprache des Eigentuemers)."""
     icon = icon if isinstance(icon, str) and _TEXT_ICON.fullmatch(icon or "") else ""
-    label = (title or "").strip() or t_lang(account_lang(owner), "Unbenannt")
+    label = (title or "").strip() or t_lang(account_lang(owner, c), "Unbenannt")
     return f'<a href="/notes#{int(child)}">{escape((icon + " " if icon else "") + label, quote=False)}</a>'
 
 
@@ -214,13 +214,13 @@ def _retitle(c, uid, child, old_title, new_title, origin):
     doc = json.loads(ensure_ids(row[3], "blocks", parent) or '{"blocks": []}')
     if not isinstance(doc, dict) or not isinstance(doc.get("blocks"), list):
         return False
-    before = {auto_text(child, ic, old_title, row[0]) for ic in (ch[1], "")}
+    before = {auto_text(c, child, ic, old_title, row[0]) for ic in (ch[1], "")}
     hit = 0
     for b in _iter_blocks(doc["blocks"]):
         d = b.get("data") if isinstance(b.get("data"), dict) else None
         if (b.get("type") == "paragraph" and d is not None and str(b.get("id") or "").startswith(AUTO_UNTITLED)
                 and d.get("text") in before):
-            d["text"] = auto_text(child, ch[1], new_title, row[0])
+            d["text"] = auto_text(c, child, ch[1], new_title, row[0])
             hit += 1
     return bool(hit) and _write(c, uid, parent, row, doc, time.time(), origin)
 

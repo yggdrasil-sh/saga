@@ -13,6 +13,7 @@ Wiederherstellungscodes.
 Bausteine fuer web_auth (Anmeldung), chat (Neu beginnen), admin (Admin-Anmeldung, Zuruecksetzen), dashboard
 (Einrichtung verlangt) und die Endpunkte der Einstellungen (Konto -> Anmeldung & Sicherheit).
 """
+import contextlib
 import base64
 import hashlib
 import hmac
@@ -128,16 +129,16 @@ def supported(u):
     return bool(u) and u.get("source") in ("local", "ldap")
 
 
-def factors(uid):
-    with _db() as c:
+def factors(uid, c=None):
+    with _db() if c is None else contextlib.nullcontext(c) as c:
         pk = c.execute("SELECT COUNT(*) FROM mfa_passkey WHERE uid=?", (uid,)).fetchone()[0]
         tp = c.execute("SELECT confirmed FROM mfa_totp WHERE uid=?", (uid,)).fetchone()
         rc = c.execute("SELECT COUNT(*) FROM mfa_recovery WHERE uid=? AND used_at IS NULL", (uid,)).fetchone()[0]
     return {"passkeys": pk, "totp": bool(tp and tp[0]), "recovery": rc}
 
 
-def has_mfa(uid, f=None):
-    f = f or factors(uid)
+def has_mfa(uid, f=None, c=None):
+    f = f or factors(uid, c)
     return bool(f["passkeys"] or f["totp"])
 
 
@@ -154,10 +155,11 @@ def required(info):
     return r == "all" or (r == "admins" and bool(info.get("is_admin")))
 
 
-def setup_needed(uid):
-    """Verlangt die Richtlinie einen Faktor, den das Konto noch nicht hat? (neue App-Anmeldungen, Admin-Bereich)"""
-    info = user_info(uid)
-    return bool(info) and required(info) and not has_mfa(uid)
+def setup_needed(uid, c=None):
+    """Verlangt die Richtlinie einen Faktor, den das Konto noch nicht hat? (neue App-Anmeldungen, Admin-Bereich)
+    c: Verbindung des Aufrufers (4345)."""
+    info = user_info(uid, c=c)
+    return bool(info) and required(info) and not has_mfa(uid, c=c)
 
 
 def oidc_mfa_ok(claims, pol=None):

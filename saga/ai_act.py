@@ -9,6 +9,7 @@ act() prueft in fester Reihenfolge (nur 200 verbraucht den Token, unter FOR UPDA
   Schluessel (403 key) -> Auftrag des Kontos (404) -> Faehigkeit ai (403 cap) -> reserviert/open -> Token (410 gone|used|
   expired) -> Geraet (403 device) -> pv/Planstand (409 stale) -> Zustand (409 state) -> Aktion (409 changed|open) -> 200.
 Zeit aus testclock (jobs.now)."""
+import contextlib
 import hashlib
 import secrets
 import time
@@ -35,10 +36,11 @@ def tok_hash(tok):
     return hashlib.sha256(str(tok).encode()).hexdigest()
 
 
-def issue(uid, job_id, sub_id, device, plan_v, plan_hash, actions, expires, again=0):
-    """Je Aktion ein Token -> {aktion: token}. Eigene Transaktion (sofort fest)."""
+def issue(uid, job_id, sub_id, device, plan_v, plan_hash, actions, expires, again=0, c=None):
+    """Je Aktion ein Token -> {aktion: token}. Eigene Transaktion (sofort fest). c: Verbindung des Aufrufers (4345), in der
+    noch nichts Unbestaetigtes steht - sie wird bestaetigt."""
     out, n = {}, now()
-    with _db() as c, c:
+    with _db() if c is None else contextlib.nullcontext(c) as c, c:
         for a in actions:
             tok = secrets.token_urlsafe(18)
             c.execute("INSERT INTO ai_act_token (hash, uid, job_id, sub_id, device, plan_v, plan_hash, action, again, expires, created) "

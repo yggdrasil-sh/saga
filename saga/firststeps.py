@@ -26,7 +26,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 import auth
-from db import connect as _db
+from db import connect as _db, gemeinsam
 from saga.core import _api_guard, _bad, _body, t
 
 router = APIRouter()
@@ -49,7 +49,8 @@ def _ai_on(uid):
         return False
     try:
         from saga import caps
-        return caps.can(uid, "ai")
+        with _db() as c, c:                     # in gemeinsam(): Savepoint - ein Fehler nimmt den Rest nicht mit
+            return caps.can(uid, "ai", c)
     except Exception:  # noqa: BLE001 - KI-Einstellung kaputt: Liste ohne KI-Punkt
         return False
 
@@ -115,8 +116,9 @@ def done_keys(c, uid, page=None):
     from saga import avatars
     out = set()
     try:
-        if avatars.has_image(uid):                   # nur ein vorhandenes Bild zaehlt, nicht ein noch zu holendes (SSO)
-            out.add("avatar")
+        with _db() as c2, c2:                        # wie in _ai_on
+            if avatars.has_image(uid):               # nur ein vorhandenes Bild zaehlt, nicht ein noch zu holendes (SSO)
+                out.add("avatar")
     except Exception:  # noqa: BLE001 - Profilbild-Quelle nicht erreichbar: dann eben nicht abgehakt
         pass
     if _chat_on() and c.execute("SELECT 1 FROM chat_identity WHERE uid=?", (uid,)).fetchone():
@@ -170,8 +172,9 @@ def create_page(uid):
 
 def sync(uid):
     """Neu Erledigtes auf der Seite abhaken. -> Liste der Punkte [{key, done}] (auch ohne Seite)."""
-    with _db() as lk, lk:
-        _lock(lk, uid)
+    # gemeinsam(): Abhaken und Lesen laufen auf der Verbindung, die die Sperre haelt - nie eine zweite (4345)
+    with gemeinsam(), _db() as c:
+        _lock(c, uid)
         return _sync(uid)
 
 
@@ -248,7 +251,7 @@ async def api_first_steps_answer(request: Request):
                 v["state"] = v.get("state") or "no"       # wer schon eine Seite hat, behaelt sie
                 _save(c, uid, v)
             return {"ok": True}
-        with _db() as lk, lk:
+        with gemeinsam(), _db() as lk:          # s. sync()
             _lock(lk, uid)
             with _db() as c:
                 v = _load(c, uid) or {}

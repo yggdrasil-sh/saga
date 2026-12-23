@@ -92,7 +92,7 @@ def _inbox(c, uid):
         return int(r[0])
     now = time.time()
     nid = c.execute("INSERT INTO note (uid, title, body, format, icon, parent_id, sort, created, updated) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (uid, t_account(uid, "Eingang"), json.dumps({"blocks": []}), "blocks", "📥", None, now, now, now)).lastrowid
+                    (uid, t_account(uid, "Eingang", conn=c), json.dumps({"blocks": []}), "blocks", "📥", None, now, now, now)).lastrowid
     c.execute("INSERT OR REPLACE INTO user_kv (uid, k, v) VALUES (?, 'inbox', ?)", (uid, str(nid)))
     tree_changed(c, uid, [nid], "created")
     return nid

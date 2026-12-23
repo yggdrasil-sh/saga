@@ -460,7 +460,7 @@ def own_handle(c, uid):
     Er aendert sich nie (auch nicht mit dem oeffentlichen Namen) - an ihn binden sich die Chat-Schluessel (saga-chat/v2).
     Bugs-DB 2695: ein neuer Handle entsteht in einer eigenen kurzen Transaktion (_handle_durable) - viele Aufrufer lesen
     nur und rollen am Ende zurueck, sonst verfiele er und beim naechsten Mal kaeme ein anderer. Klappt das nicht (Sperre
-    nach HANDLE_LOCK_WAIT, Pool voll nach bis zu 15 s Wartezeit des Pools), wie bisher in der Transaktion des Aufrufers.
+    nach HANDLE_LOCK_WAIT, Pool voll nach HANDLE_POOL_WAIT), wie bisher in der Transaktion des Aufrufers.
     Nur unter READ COMMITTED aufrufen: unter REPEATABLE READ saehe c den neuen Handle nicht, und der Rueckfall-Insert
     braeche mit einem Serialisierungsfehler ab."""
     r = c.execute("SELECT handle FROM fed_handle WHERE uid=?", (uid,)).fetchone()
@@ -487,7 +487,9 @@ def _handle_durable(uid):
     """Handle in eigener Transaktion anlegen und bestaetigen -> True, sonst False. Bugs-DB 2638: haelt eine andere offene
     Transaktion die Zeile, hoechstens HANDLE_LOCK_WAIT warten."""
     try:
-        with _db() as c2, c2:
+        # 4345: der Aufrufer haelt schon eine Verbindung - nur kurz auf eine zweite warten (bei vollem Pool sofort in seiner
+        # Transaktion anlegen, statt dass alle 15 s aufeinander warten)
+        with _db(timeout=HANDLE_POOL_WAIT) as c2, c2:
             c2.execute(f"SET LOCAL lock_timeout = '{HANDLE_LOCK_WAIT}'")
             _make_handle(c2, uid)
         return True
@@ -2541,6 +2543,7 @@ def _unavailable():
 
 
 HANDLE_LOCK_WAIT = "2s"              # _home_actor: so lange hoechstens auf eine Sperre in fed_handle warten (Bugs-DB 2638)
+HANDLE_POOL_WAIT = 0.5                # s: Warten auf eine zweite Pool-Verbindung dafuer (4345)
 
 
 def _home_actor(c, uid, peer_id):

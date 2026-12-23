@@ -76,7 +76,7 @@ def _prune():
     if 0 <= now - _PRUNED[0] < 3600:
         return
     _PRUNED[0] = now
-    with _db() as c, c:
+    with _db(timeout=0.5) as c, c:        # 4345: zweite Verbindung - nie lange warten, sonst beim naechsten Mal
         c.execute(f"SET LOCAL lock_timeout = '{LOCK_WAIT}'")
         r = c.execute("WITH d AS (DELETE FROM note_tseq WHERE (uid, id) IN (SELECT uid, id FROM note_tseq WHERE gone=1 AND at < ? "
                       "FOR UPDATE SKIP LOCKED) RETURNING xid) SELECT max(xid) FROM d",

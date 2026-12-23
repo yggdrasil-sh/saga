@@ -2410,6 +2410,24 @@ async def api_send(cid: int, request: Request):
     return _no_store({"ok": True, "seq": seq, "created": now, "expires_at": now + eff if eff else None})
 
 
+def _delete_one(c, uid, ch, m, mem, mid):
+    """api_msg_delete fuer das hiesige Format, in der Transaktion von c."""
+    mem = _fresh(c, ch, mem)                 # Seiten-/Gruppen-Chat: gerade Entzogene bekommen nichts mehr (BUG-088)
+    r = c.execute("SELECT seq, sender_uid FROM chat_msg WHERE id=? AND chat_id=? AND kind='msg'", (mid, ch["id"])).fetchone()
+    if not r:
+        return _bad("not found", 404)
+    if r[1] != uid:
+        if GRP is not None:                  # 2.5 (moddel1): Admin/Seiten-Eigentuemer/Saga-Admin -> Grabstein
+            return GRP.mod_delete(c, uid, ch, m, mid)
+        return _bad(t("Nur eigene Nachrichten lassen sich löschen."), 403)
+    fids = [x[0] for x in c.execute("SELECT id FROM chat_file WHERE msg_seq=?", (r[0],))]
+    c.execute("DELETE FROM chat_file WHERE msg_seq=?", (r[0],))
+    c.execute("DELETE FROM chat_ai_reply WHERE msg_id=?", (mid,))     # Beleg einer KI-Antwort geht mit (2.1)
+    c.execute("DELETE FROM chat_msg WHERE seq=?", (r[0],))
+    _rm_blobs(c, fids)
+    _direct(c, mem, "chat.deleted", {"chat_id": ch["id"], "id": mid, "seq": r[0]})
+    return _no_store({"ok": True})
+
 @router.delete("/api/chats/{cid}/messages/{mid}")
 def api_msg_delete(cid: int, mid: str, request: Request):
     """Eigene Nachricht fuer alle loeschen: Ciphertext, Schluessel und Anhaenge weg."""
@@ -2420,24 +2438,9 @@ def api_msg_delete(cid: int, mid: str, request: Request):
         ch, m, mem, err = _chat_for(c, uid, cid, do_sync=False)
         if err:
             return err
-        if hfmt(ch):
-            c.rollback()
-            return FED.delete_msg(uid, ch, mid, mod=True)     # 2.5 (moddel1): Admins auch fremde
-        mem = _fresh(c, ch, mem)                 # Seiten-/Gruppen-Chat: gerade Entzogene bekommen nichts mehr (BUG-088)
-        r = c.execute("SELECT seq, sender_uid FROM chat_msg WHERE id=? AND chat_id=? AND kind='msg'", (mid, ch["id"])).fetchone()
-        if not r:
-            return _bad("not found", 404)
-        if r[1] != uid:
-            if GRP is not None:                  # 2.5 (moddel1): Admin/Seiten-Eigentuemer/Saga-Admin -> Grabstein
-                return GRP.mod_delete(c, uid, ch, m, mid)
-            return _bad(t("Nur eigene Nachrichten lassen sich löschen."), 403)
-        fids = [x[0] for x in c.execute("SELECT id FROM chat_file WHERE msg_seq=?", (r[0],))]
-        c.execute("DELETE FROM chat_file WHERE msg_seq=?", (r[0],))
-        c.execute("DELETE FROM chat_ai_reply WHERE msg_id=?", (mid,))     # Beleg einer KI-Antwort geht mit (2.1)
-        c.execute("DELETE FROM chat_msg WHERE seq=?", (r[0],))
-        _rm_blobs(c, fids)
-        _direct(c, mem, "chat.deleted", {"chat_id": ch["id"], "id": mid, "seq": r[0]})
-    return _no_store({"ok": True})
+        if not hfmt(ch):
+            return _delete_one(c, uid, ch, m, mem, mid)
+    return FED.delete_msg(uid, ch, mid, mod=True)        # 2.5 (moddel1): Admins auch fremde; ohne zweite Verbindung (4345)
 
 
 # --- Mehrfachauswahl (2.5): mehrere eigene Nachrichten fuer alle loeschen, Nachrichten nur fuer mich ausblenden ------

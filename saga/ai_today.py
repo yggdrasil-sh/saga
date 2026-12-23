@@ -320,20 +320,20 @@ def build(fs, *, now, tz, lang, persona, name, st=None, quiet_until=None, waitin
 _PENDING = {}                        # uid -> Zeitpunkt: Antwort ohne Kalender geliefert, Nachladen laeuft
 
 
-def _name(uid):
+def _name(uid, c=None):
     import auth
-    return (str((auth.user_info(uid) or {}).get("name") or uid).split() or [uid])[0]
+    return (str((auth.user_info(uid, c=c) or {}).get("name") or uid).split() or [uid])[0]
 
 
 def _n_waiting(c, uid):
     return c.execute("SELECT count(*) FROM job WHERE uid=? AND state IN (?, ?)", (uid, *WAITING_STATES)).fetchone()[0] or 0
 
 
-def _events(uid, now, tz):
+def _events(uid, now, tz, c=None):
     """-> (events | None, n_heute | None). Schluessel wie Heute-Leiste und Widget: (heute, heute+2) in Serverzeit."""
     from saga import calendars
     d0 = datetime.fromtimestamp(now, TZ).date()
-    evs, cold = calendars.cached(uid, d0, d0 + timedelta(days=2))
+    evs, cold = calendars.cached(uid, d0, d0 + timedelta(days=2), conn=c)
     if cold:
         _PENDING[uid] = now
         return None, None
@@ -352,9 +352,9 @@ def compute(uid, tz=None, lang=None, now=None, conn=None):
     from saga import ai_saga, ai_say, i18n
     now = testclock.now() if now is None else now
     z = _zone(c, uid, tz)
-    evs, n_ev = _events(uid, now, z)
+    evs, n_ev = _events(uid, now, z, c)
     fs = facts(c, uid, now, z, evs)
-    return build(fs, now=now, tz=z, lang=lang or i18n.get_lang(), persona=ai_say.persona_for(uid, c), name=_name(uid),
+    return build(fs, now=now, tz=z, lang=lang or i18n.get_lang(), persona=ai_say.persona_for(uid, c), name=_name(uid, c),
                  st=_state(c, uid), quiet_until=ai_saga.quiet_until(uid, QUIET_WHERE, c), waiting_n=_n_waiting(c, uid),
                  pending=() if evs is not None else ("calendar",), events_n=n_ev)
 
