@@ -85,6 +85,7 @@
  "90 Tage": "90 วัน",
  "<b>Achtung, Datenverlust:</b> Solange noch Apps ohne Unterstützung im Einsatz sind ({who}), gehen beim Einschalten der strengen Sperre Daten verloren. Android verliert bei der Neuanmeldung die Chat-Schlüssel – ohne Wiederherstellungsschlüssel ist der Verlauf weg. Alle Apps verwerfen nicht gesendete Offline-Änderungen.": "<b>คำเตือน ข้อมูลอาจสูญหาย:</b> ขณะที่ยังใช้แอปที่ไม่รองรับอยู่ ({who}) การเปิดการล็อกเข้มงวดจะทำให้ข้อมูลสูญหาย Android จะสูญเสียคีย์แชตเมื่อลงชื่อเข้าใช้ใหม่ หากไม่มีคีย์กู้คืน ประวัติจะหายไป แอปทั้งหมดจะทิ้งการเปลี่ยนแปลงแบบออฟไลน์ที่ยังไม่ได้ส่ง",
  "<kurzname>": "<ชื่อย่อ>",
+ "Unbekannter Eintrag in einer Relation": "มีรายการที่ไม่รู้จักในความสัมพันธ์",
  "[Anhang nicht weitergeleitet]": "[ไม่ได้ส่งต่อไฟล์แนบ]",
  "[Bild]": "[รูปภาพ]",
  "[Datei: {name}]": "[ไฟล์: {name}]",

@@ -124,10 +124,11 @@ Archivierte Seiten tauchen in der Suche und in Seitenlisten nicht auf; die ID mu
 Datenbank nennt wie die Tabelle im Web auch archivierte Zeilen, gekennzeichnet mit `"archived": true`; öffnen und ändern
 lassen sie sich nicht). Seiten im Papierkorb bleiben für Schlüssel nicht erreichbar.
 
-Relationen mit `roots` folgen derselben Regel wie für Personen im Web: Neu verknüpft wird nur, was der Schlüssel lesen
-darf (andere IDs fallen still weg, wie unbekannte; bestehende Verknüpfungen bleiben). Bei zweiseitigen Relationen wird die
-Gegenseite nur in Zeilen nachgezogen, die der Schlüssel ändern darf. Eine zweiseitige Kopplung mit einer Datenbank, die er
-nicht ändern darf, lässt sich nicht anlegen oder lösen (`403`).
+Relationen mit `roots`: Neu verknüpfen lässt sich nur, was der Schlüssel lesen darf – eine andere oder unbekannte ID
+ergibt `400` („Unbekannter Eintrag in einer Relation“), und nichts wird gespeichert. Bestehende Verknüpfungen zu
+Einträgen, die der Schlüssel nicht sieht, bleiben beim Ersetzen oder Leeren erhalten. Bei zweiseitigen Relationen wird
+die Gegenseite nur in Zeilen nachgezogen, die der Schlüssel ändern darf. Eine zweiseitige Kopplung mit einer Datenbank,
+die er nicht ändern darf, lässt sich nicht anlegen oder lösen (`403`). Für Aufträge der KI-Kollegin gilt das nicht.
 
 **Widgets:** „Anstehendes“ hat höchstens fünf Datenbank-Quellen (`cfg.dbs`); mehr lehnt die API mit `400` ab.
 

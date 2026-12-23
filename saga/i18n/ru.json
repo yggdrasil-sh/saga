@@ -85,6 +85,7 @@
  "90 Tage": "90 дней",
  "<b>Achtung, Datenverlust:</b> Solange noch Apps ohne Unterstützung im Einsatz sind ({who}), gehen beim Einschalten der strengen Sperre Daten verloren. Android verliert bei der Neuanmeldung die Chat-Schlüssel – ohne Wiederherstellungsschlüssel ist der Verlauf weg. Alle Apps verwerfen nicht gesendete Offline-Änderungen.": "<b>Внимание, потеря данных:</b> Пока ещё используются приложения без поддержки ({who}), включение строгой блокировки приводит к потере данных. Android теряет ключи чата при повторном входе: без ключа восстановления история пропадает. Все приложения отбрасывают неотправленные изменения, сделанные офлайн.",
  "<kurzname>": "<короткое_имя>",
+ "Unbekannter Eintrag in einer Relation": "Неизвестная запись в связи",
  "[Anhang nicht weitergeleitet]": "[Вложение не переслано]",
  "[Bild]": "[Изображение]",
  "[Datei: {name}]": "[Файл: {name}]",

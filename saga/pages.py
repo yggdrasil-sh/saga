@@ -20,7 +20,7 @@ from saga.publish import published_via
 from saga.siteicons import ICON_RE, svc_icon_path
 from saga.comments import counts as comment_counts
 from saga.sharing import RANK, Access, access, is_remote, mask_links, names, person, restore_links, shared_ids, title_of, unread_notes, viewer
-from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed, zeile_schreibbar, zeile_sichtbar
+from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed, zeile_schreibbar, zeile_sichtbar, zeilen_eingeschraenkt
 
 router = APIRouter()
 
@@ -630,15 +630,17 @@ def _may_edit(acc, role):
     return lambda rid: RANK.get(acc.role(rid), 0) >= RANK["edit"]
 
 
-def _rel_check_for(c, owner, acc, role, old_props=None):
+def _rel_check_for(c, owner, acc, role):
     """Relationen: nur Eintraege, die es in der Ziel-Datenbank des Eigentuemers gibt - fuer Nicht-Eigentuemer zusaetzlich
-    nur solche, die sie selbst sehen duerfen (keine IDs aus nicht geteilten Datenbanken). Schon verknuepfte Eintraege
-    bleiben erhalten, auch wenn die bearbeitende Person sie nicht sieht."""
+    nur solche, die sie selbst sehen duerfen (keine IDs aus nicht geteilten Datenbanken). Schon in DIESER Spalte (alt)
+    verknuepfte Eintraege bleiben erhalten, auch wenn die bearbeitende Person sie nicht sieht."""
     base = _rel_check(c, owner)
-    keep = {x for v in (old_props or {}).values() if isinstance(v, list) for x in v if isinstance(x, int)}
-    # 4348: ein Schluessel mit roots verknuepft neu nur, was er sehen darf (wie unten eine Person, die nicht Eigentuemer ist)
-    return lambda target, ids: {i for i in base(target, ids)
-                                if i in keep or ((role == "owner" or acc.role(i)) and zeile_sichtbar(c, i))}
+
+    def check(target, ids, alt=()):
+        return {i for i in base(target, ids) if i in alt or ((role == "owner" or acc.role(i)) and zeile_sichtbar(c, i))}
+    if zeilen_eingeschraenkt():                             # 4348: Schluessel mit roots, s. notes._clean_props
+        check.sichtbar = lambda nid: zeile_sichtbar(c, nid)
+    return check
 
 
 def _val_checks(c, owner, uid, nid):
@@ -1400,7 +1402,7 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                                "WHERE n.id=? AND n.uid=? AND d.kind='database'", (nid, owner)).fetchone()
                 if not ps:
                     raise ValueError(t("Seite ist keine Datenbank-Zeile"))
-                new_props = _clean_props(_json_load(ps[0], {"props": []}), b["props"], _json_load(ps[1], {}), check=_rel_check_for(c, owner, acc, role, _json_load(ps[1], {})),
+                new_props = _clean_props(_json_load(ps[0], {"props": []}), b["props"], _json_load(ps[1], {}), check=_rel_check_for(c, owner, acc, role),
                                          **_val_checks(c, owner, uid, nid))
                 _self_rel_check(c, owner, _json_load(ps[0], {"props": []}), nid, new_props)     # 2.5: keine Kreise/Selbstbezug
                 datei_pruefen(c, owner, [json.dumps(new_props, ensure_ascii=False)], vorher)    # 4220

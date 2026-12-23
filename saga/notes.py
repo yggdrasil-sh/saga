@@ -1023,9 +1023,10 @@ def _schema_stamp(old, new, uid):
     return new
 
 
-# 4348: Relationen fuer API-Schluessel bzw. Auftraege mit roots - dieselbe Regel wie im Web fuer Personen: neu verknuepft
-# wird nur, was man sehen darf, die Gegenseite nur in Zeilen nachgezogen, die man bearbeiten darf. Gesetzt an den Eingaengen
-# der Schluessel (api_v1.schranke).
+# 4348: Relationen fuer API-/MCP-Schluessel mit roots - wie im Web fuer Personen: neu verknuepft wird nur, was der
+# Schluessel sehen darf, die Gegenseite nur in Zeilen nachgezogen, die er bearbeiten darf; was er nicht sieht, loescht er
+# nicht. Auftraege der KI-Kollegin sind ausgenommen (die Person hat den Plan freigegeben). Gesetzt an den Eingaengen der
+# Schluessel (api_v1.schranke).
 _ZEILE_DARF = ContextVar("saga_zeile_darf", default=None)     # None = keine Schranke (Web, Live, Foederation)
 
 
@@ -1044,6 +1045,10 @@ def setze_zeilengrenze(darf):
     _ZEILE_DARF.set(darf)
 
 
+def zeilen_eingeschraenkt():
+    return _ZEILE_DARF.get() is not None
+
+
 def zeile_sichtbar(c, nid):
     darf = _ZEILE_DARF.get()
     return darf is None or darf(c, nid, False)
@@ -1056,7 +1061,7 @@ def zeile_schreibbar(c, nid):
 
 def _rel_check(c, uid):
     """Pruefer fuer Relationen: nur eigene, aktive Eintraege, die wirklich in der Ziel-Datenbank liegen."""
-    def check(target, ids):
+    def check(target, ids, alt=()):
         if not target or not ids:
             return set()
         return {r[0] for r in c.execute(
@@ -1334,9 +1339,12 @@ def _clean_props(schema, raw, base=None, check=None, people=None, files=None, tr
         if typ in AUTO_TYPES or typ == "calc" or typ in FX_TYPES:   # automatisch/berechnet - nie gespeichert, nicht faelschbar
             out.pop(pid, None)
             continue
+        sicht = getattr(check, "sichtbar", None) if typ == "relation" else None     # 4348: nur Schluessel mit roots
         if v in (None, "", []):
-            out.pop(pid, None)
-            continue
+            if not sicht:
+                out.pop(pid, None)
+                continue
+            v = []                                                                  # Unsichtbares bleibt trotzdem
         if typ == "text":
             v = str(v)[:2000]
         elif typ == "number":
@@ -1366,8 +1374,21 @@ def _clean_props(schema, raw, base=None, check=None, people=None, files=None, tr
             if any(not 0 < x < 2 ** 63 for x in ids):   # passt nicht in SQLite -> sonst OverflowError (500)
                 raise ValueError(t("ungültige Eintrags-ID"))
             if check is not None:                   # fremde/erfundene IDs still verwerfen
-                ok = check(p.get("target"), ids)
-                ids = [x for x in ids if x in ok]
+                alt = [x for x in (base or {}).get(pid) or [] if isinstance(x, int) and not isinstance(x, bool)]
+                bleibt = []
+                if sicht:
+                    # Was der Schluessel nicht sieht, loescht er nicht (wie restore_cfg, 3480). Neu gesetzte unsichtbare
+                    # oder erfundene IDs: derselbe Fehler. In einer verborgenen Spalte zaehlt auch ein schon gesetzter
+                    # Wert als neu - sonst liesse sich erraten, was dort steht.
+                    bleibt = [x for x in alt if not sicht(x)]
+                    spalte = sicht(p.get("target"))
+                    neu = [x for x in ids if x not in alt and sicht(x)]
+                    if any(not sicht(x) and not (spalte and x in alt) for x in ids) or set(neu) - check(p.get("target"), neu):
+                        raise ValueError(t("Unbekannter Eintrag in einer Relation"))
+                ok = check(p.get("target"), ids, alt)
+                ids = [x for x in ids if x in ok and x not in bleibt][:50 - len(bleibt)] + bleibt
+                if sicht and set(ids) == set(alt):                  # nur umsortiert: nichts schreiben (verriete sonst etwas)
+                    ids = alt
             if p.get("role") == "parent":           # 2.5: Unteraufgabe hat hoechstens einen Elterneintrag
                 ids = ids[:1]
             if not ids:

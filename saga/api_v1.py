@@ -760,7 +760,12 @@ def _schranken(tok):
     def zeile(c, nid, schreiben=True):
         owner = Access(c, tok.uid).owner(nid)
         return bool(owner) and in_roots(c, tok, owner, nid, write=schreiben, vorlage=True)
-    return (lambda c, nid: zeile(c, nid)), (lambda c, owner, fids: datei_erlaubte(c, tok, owner, fids)), _datei_wache(tok), zeile
+
+    def relation(c, nid, schreiben):    # 4348: Archiviertes in den eigenen Baeumen zaehlt bei Relationen mit
+        owner = Access(c, tok.uid).owner(nid)
+        return bool(owner) and (zeile(c, nid, schreiben) or archiviert_in_roots(c, tok, owner, nid))
+    zeilen = None if isinstance(tok, apitok.JobTok) else relation     # Auftraege: Plan ist freigegeben, wie bisher
+    return zeile, (lambda c, owner, fids: datei_erlaubte(c, tok, owner, fids)), _datei_wache(tok), zeilen
 
 
 def schranke(tok):
