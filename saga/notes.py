@@ -1210,7 +1210,8 @@ def _rel_link(c, uid, nid, title, rp, actor=None):
     c.execute("UPDATE note SET schema=? WHERE id=? AND uid=?", (json.dumps(ts, ensure_ascii=False), rp["target"], uid))
     for row_id, pr in c.execute("SELECT id, props FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL", (uid, nid)).fetchall():
         for tid in _json_load(pr, {}).get(rp["id"]) or []:
-            _rel_mirror_set(c, uid, rp["target"], tid, mid, row_id, True)
+            if zeile_schreibbar(c, tid):                                       # 4348
+                _rel_mirror_set(c, uid, rp["target"], tid, mid, row_id, True)
     return mid
 
 
