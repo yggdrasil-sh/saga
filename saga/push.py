@@ -1517,6 +1517,15 @@ def _devices(c, uid, did=None):
     return out
 
 
+def _vapid_vorab():
+    """VAPID-Schluessel laden bzw. erzeugen, BEVOR eine Verbindung gehalten wird (4345: beim ersten Mal wird geschrieben)."""
+    try:
+        if server()["webpush"]:
+            vapid()
+    except Exception as ex:  # noqa: BLE001 - _state meldet und kommt ohne aus
+        print(f"push: VAPID: {type(ex).__name__}: {ex}", flush=True)
+
+
 def _state(c, uid, did=None):
     srv = server()
     try:
@@ -1546,6 +1555,7 @@ def api_push(request: Request):
     uid, did = _who(request)
     if not uid:
         return _bad("unauthorized", 401)
+    _vapid_vorab()
     with _db() as c:
         return JSONResponse(_state(c, uid, did), headers={"Cache-Control": "no-store"})
 
@@ -1559,6 +1569,7 @@ async def api_push_settings(request: Request):
     b = await _body(request)
     if not b or any(k not in ("cats", "names", "quiet") for k in b):
         return _bad(t("ungültige Angabe"))
+    _vapid_vorab()
     with _db() as c, c:
         p = prefs(c, uid)
         cats = b.get("cats", {})
