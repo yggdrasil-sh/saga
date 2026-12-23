@@ -416,8 +416,10 @@ class Restorer:
                 i = text.find(a)
                 while i >= 0:
                     m = _ABGEKUERZT.match(text, i + len(a))
-                    if m and not any(a + m.group() + text[m.end():m.end() + 1] in g for g in self.v.gesehen):
-                        raise Veraendert()
+                    if m:                               # stand genau das so schon in der Anfrage?
+                        weiter = m.group() + text[m.end():m.end() + 1]
+                        if not any(a + weiter in g if weiter else g.endswith(a) for g in self.v.gesehen):
+                            raise Veraendert()
                     i = text.find(a, i + 1)
         return rest
 
