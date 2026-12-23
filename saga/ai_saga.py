@@ -742,15 +742,16 @@ def day_full_text(uid, failed, until):
 
 def add_turn(uid, role, text, *, zug=None, fields=None, read=None, job_id=None, at=None):
     """Zug anlegen -> n. Ohne Verlauf mit Ablauf in 24 h; mit Verlauf hoechstens TURNS_MAX Zuege (gescheiterte Fragen gehen
-    zuerst). Eigene Zuege zaehlen fuer die 24 h; at (Frage im Gespraech, fuer turn_failed) prueft dabei die Grenzen -> DayFull."""
+    zuerst). at (Zeitpunkt, fuer turn_failed): Frage im Gespraech - prueft die Grenzen je 24 h (-> DayFull) und zaehlt dafuer.
+    Bitten um einen Auftrag (ohne at) bremst die Grenze nie, also verbrauchen sie auch nichts davon."""
     from saga import ai
     now = time.time() if at is None else at
     with _db() as c, c:
-        if role == "me":
+        if role == "me" and at is not None:
             raw = c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, ?, '{}') ON CONFLICT (uid, k) DO UPDATE SET v=user_kv.v "
                             "RETURNING v", (uid, ASKS_KV)).fetchone()[0]     # legt an und sperrt: gleichzeitige Fragen warten
             d = _asks(raw, now)
-            full = _day_full(d) if at is not None else None
+            full = _day_full(d)
             if full:
                 raise DayFull(*full)
             d["q"] = (d["q"] + [now])[-TURNS_DAY_MAX:]

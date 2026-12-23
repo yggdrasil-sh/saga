@@ -1397,7 +1397,8 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Ort „Saga“: Grenzen je 24 Stunden überstehen „Gespräch leeren“ (4255).** Die 200 Fragen und die 100 Fragen ohne Antwort
   zählen jetzt getrennt vom Gespräch; gespeichert werden dafür nur Zeitpunkte, die nach 24 Stunden verfallen. Ist eine Grenze
   erreicht, nennt die Meldung den Grund und die Uhrzeit, ab der es weitergeht. Ist ein gespeichertes Gespräch voll, gehen
-  zuerst die Fragen ohne Antwort. Die Zählung beginnt mit dem Update bei null. Keine Migration.
+  zuerst die Fragen ohne Antwort. Aufträge zählen nicht als Frage. Die Zählung beginnt mit dem Update bei null. Keine
+  Migration.
 - **Russische Glocke: kürzerer Knopf (4255).** „Прочитать все“ passt auf dem Handy mit Titel, Zahnrad und Schließen in
   eine Zeile.
 - **Kennenlernen-Karte: Text passt zu jeder Persona-Form (2529).** „Was genau rausgeht“ sagt jetzt „liest die KI nicht“
