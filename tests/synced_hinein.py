@@ -125,6 +125,57 @@ def altbestand():
        and e2[:3] == (na, A, None) and "ALTBESTAND" in get(na, A)["body"], (sid, e, e2))
 
 
+def platzhalter():
+    """Der Inhalt liegt auf der Seite von B, das Original gehoert A und ist ausgeschnitten: B und C sehen nur "kein
+    Zugriff" und schicken {sid} ohne Inhalt. Zwei offene Reiter, der zweite auf altem Stand - der Text bleibt."""
+    for erster, zweiter in ((B, B), (B, C), (A, B), (B, A), (A, C)):
+        name = "+".join({A: "A", B: "B", C: "C"}[u] for u in (erster, zweiter))
+        s7 = secrets.token_hex(8)
+        na = page(f"4341 Platzhalter {name} A", [S("o7", s7, [P("y1", "NICHT GELOESCHT"), P("y2", "zweiter Absatz")])], A)
+        nb = page(f"4341 Platzhalter {name} Team", [P("p1", "eins"), P("p2", "zwei")], B)
+        for u in (A, C):
+            s, d = req("PUT", f"/api/notes/{nb}/shares", B, {"type": "user", "target": handle(u), "role": "edit"})
+            assert s == 200, (s, d)
+        d = {"blocks": stored(nb) + [S("o7", s7, [P("y1", "NICHT GELOESCHT"), P("y2", "zweiter Absatz")])]}
+        with connect() as c, c:
+            c.execute("UPDATE note SET body=? WHERE id=?", (json.dumps(d), nb))
+            c.execute("DELETE FROM note_base WHERE note_id=?", (nb,))     # Basis ist dann der gespeicherte Stand
+        speichern(na, A, lambda bl: bl.remove(synced_of(bl, s7)))
+        vorher = eintrag(s7)
+
+        def reiter(u):
+            g = get(nb, u)
+            bl = blocks(g)
+            x = synced_of(bl, s7)
+            if u != A:
+                ok(f"4341 Platzhalter {name}: ohne Zugriff kein Inhalt", x and not x["data"].get("blocks"), x)
+                x["data"] = {"sid": s7}                  # so schickt ihn der Web-Editor
+            return bl, g["rev"]
+
+        def tippen(u, r, bid, neu):
+            next(x for x in r[0] if x["id"] == bid)["data"]["text"] = neu
+            s, e = req("PATCH", f"/api/notes/{nb}", u, {"body": json.dumps({"blocks": r[0]}), "format": "blocks", "rev": r[1],
+                                                       "merge": 1}, hdr=SYNC)
+            assert s == 200, (s, e)
+        r1, r2 = reiter(erster), reiter(zweiter)
+        tippen(erster, r1, "p1", "eins neu")
+        tippen(zweiter, r2, "p2", "zwei neu")
+        t = text(nb)
+        ok(f"4341 Platzhalter {name}: Text und beide Eingaben sind da", t.count("NICHT GELOESCHT") == 1
+           and all(x in t for x in ("zweiter Absatz", "eins neu", "zwei neu")), stored(nb))
+        ok(f"4341 Platzhalter {name}: die Eintragung von A bleibt", eintrag(s7)[:2] == vorher[:2], (vorher, eintrag(s7)))
+        r1, r2 = reiter_neu(nb, B), reiter_neu(nb, B)
+        tippen(B, r1, "p1", "eins noch einmal")
+        r2[0][:] = [x for x in r2[0] if x["type"] != "synced"]
+        tippen(B, r2, "p2", "zwei noch einmal")
+        ok(f"4341 Platzhalter {name}: den ganzen Block bewusst loeschen geht weiter", "NICHT GELOESCHT" not in text(nb), stored(nb))
+
+
+def reiter_neu(nid, u):
+    g = get(nid, u)
+    return blocks(g), g["rev"]
+
+
 def aneignen():
     for weg in ("vorhanden", "ausgeschnitten"):
         s5 = secrets.token_hex(8)
@@ -164,7 +215,7 @@ def main():
         for u, n in ((A, "Hanna"), (B, "Boris"), (C, "Cem")):
             auth.create_user(u, "Hinein-Pass-1234", n + " Hinein")
         time.sleep(5.6)
-        for teil in (hinein, altbestand, aneignen, neu_innen):
+        for teil in (hinein, altbestand, platzhalter, aneignen, neu_innen):
             try:
                 teil()
             except Exception:
