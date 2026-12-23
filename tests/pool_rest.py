@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 
 from itsdangerous import TimestampSigner
@@ -199,6 +200,7 @@ def knapp(name, fn):
             fehler = ""
         except Exception as ex:  # noqa: BLE001
             fehler = f"{type(ex).__name__}: {ex}"
+            traceback.print_exc()
         dauer = time.time() - t0
     print(f"MESS {name}: ein freier Platz, {dauer:.2f} s {fehler}", flush=True)
     ok(f"{name}: kommt mit einer Verbindung aus", dauer < 8 and not fehler, (round(dauer, 2), fehler))
