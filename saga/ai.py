@@ -561,13 +561,15 @@ def chunks(fmt, body, size=CHUNK, head=()):
     """Auszuege einer Seite: Bloecke zusammengefasst bis etwa size Zeichen; head = Bloecke davor (Eigenschaften)."""
     cur = ""
     for s in list(head) + _block_texts(fmt, body):
-        while len(s) > size * 2:                           # sehr lange Bloecke teilen, nie in einer Adresse (4237)
+        ab, adr = 0, list(ai_frame._adressen(s)) if len(s) > size * 2 else ()   # Adressen nur einmal je Block suchen
+        while len(s) - ab > size * 2:                      # sehr lange Bloecke teilen, nie in einer Adresse (4237)
             if cur:
                 yield cur
                 cur = ""
-            ende, weiter = ai_frame.schnitt(s, size)
-            yield s[:ende]
-            s = s[weiter:]
+            ende, weiter = ai_frame.schnitt(s, size, adr, ab)
+            yield s[ab:ende]
+            ab = weiter
+        s = s[ab:]
         if not s:
             continue
         if cur and len(cur) + len(s) + 1 > size:

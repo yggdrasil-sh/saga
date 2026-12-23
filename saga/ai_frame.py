@@ -268,17 +268,18 @@ def adresse_bei(adr, i):
     return adr[k] if k >= 0 and adr[k][1] > i else None
 
 
-def schnitt(s, size, adr=None):
+def schnitt(s, size, adr=None, ab=0):
     """Stelle zum Kuerzen oder Teilen bei hoechstens size Zeichen -> (ende, weiter): nie so, dass ein Rest einer Adresse
     ohne ihren Anfang an das Modell geht (dort erkennt Verbergen den Wert nicht mehr). Vor die Adresse schneiden; beginnt
     das Stueck mit ihr, sie ganz lassen (bis _ADRESSE_GANZ), sonst den Rest des Laufs weglassen."""
+    size += ab
     a = adresse_bei(list(_adressen(s)) if adr is None else adr, size)
     if not a:
         return size, size
     von, bis = a
-    if von > 0:
+    if von > ab:
         return von, von
-    return (bis, bis) if bis <= _ADRESSE_GANZ else (size, bis)
+    return (bis, bis) if bis - ab <= _ADRESSE_GANZ else (size, bis)
 
 
 def anfang_und_ende(s, budget):
@@ -296,7 +297,17 @@ def _erst(adr):
 
 
 _TEIL = re.compile(r"(?P<sep>&amp;|[?#&])(?P<teil>(?:(?!&amp;)[^?#&])*)")
-_SATZZEICHEN = ".,;:!?)]}*~>…“”«。，）—"
+_SATZZEICHEN = ".,;:!?…“”‘’«»„。，、：；！？）」』》】—–·"
+_PAAR = {"(": ")", "[": "]", "{": "}", "*": "*", "_": "_", "~": "~"}
+
+
+def _ende(lauf, text):
+    """Zeichen, die am Ende nicht zur Adresse gehoeren: Satzzeichen, dazu ")", "]", "}", "*", "_", "~" nur, wenn sie davor
+    geoeffnet wurden - sonst koennte der Wert selbst darauf enden. lauf = was ohne Leerraum direkt vor der Adresse steht,
+    text = die Zeichen davor ("(siehe https://...)" oeffnet die Klammer schon vor einem Leerzeichen)."""
+    return _SATZZEICHEN + "".join(z for a, z in _PAAR.items() if a in lauf[-200:] or (a == "(" and a in text[-200:]))
+
+
 _ADRESSE_GANZ = 4000        # so lang darf ein Stueck werden, damit eine Adresse darin ganz bleibt
 # Namen, deren Wert immer geheim ist / erst ab 6 Zeichen mit Ziffer oder Grossbuchstabe (?code=de, ?key=title bleiben)
 _IMMER = re.compile(r"(?:.*(?:token|secret|passw(?:or)?d|passwort|kennwort|signature)|.*(?:_key|_sig)|apikey|api_?secret|authkey|pwd|passwd|sig|jwt|"
@@ -402,8 +413,8 @@ class Verbergen:
         out, pos = [], 0
         for von, bis in _adressen(s):
             out.append(s[pos:von])
-            # "_Adresse_" (kursiv): der Unterstrich gehoert nur dann nicht zum Wert - Token duerfen auf "_" enden
-            out.append(self._adresse(s[von:bis], _SATZZEICHEN + ("_" if s[von - 1:von] == "_" else "")))
+            lauf = re.split(r"\s", s[max(pos, von - 200):von])[-1]
+            out.append(self._adresse(s[von:bis], _ende(lauf, s[max(0, von - 200):von])))
             pos = bis
         return "".join(out) + s[pos:]
 
@@ -493,25 +504,26 @@ def _davor_frei(davor, anfang, original, json_antwort, ergaenzt=True):
 
 
 def _ganze_adressen(maskiert):
-    """Alle Adressen eines maskierten Textes zum Vergleich: ohne "https://", "&amp;" als "&", ohne Satzzeichen am Ende.
+    """Alle Adressen eines maskierten Textes zum Vergleich: ohne "https://", ohne Satzzeichen am Ende.
     Steht im selben Lauf etwas davor, das zur Adresse gehoeren koennte, bleibt es dabei."""
     out = []
-    for m in _LAUF.finditer(maskiert.replace("&amp;", "&")):
+    for m in _LAUF.finditer(maskiert):
         lauf = m.group()
         a = _ANFANG.search(lauf)
-        if not a and _PH not in lauf:
+        if _PH not in lauf and (not a or (a.group() == "/" and not re.search(r"[?#]", lauf))):
             continue
+        zeichen = _ende(lauf[:a.start()], maskiert[max(0, m.start() - 200):m.start()]) if a else _SATZZEICHEN + ")]}*_~"
         if a:
             davor = unicodedata.normalize("NFKC", lauf[:a.start()])
             text = davor[:-2] if davor.endswith("](") else davor            # "[Linktext](Adresse)"
             if davor.endswith("]("):
                 harmlos = not _SPERRT.search(text)
             else:                                        # oeffnende Zeichen; vor "schema://" auch Text ohne Leerraum (CJK)
-                harmlos = all(c in _OEFFNET or ("://" in a.group() and not c.isascii()) for c in davor)
+                harmlos = not _SPERRT.search(davor[:-1] if davor.endswith(":") else davor) if "://" in a.group() \
+                    else all(c in _OEFFNET for c in davor)
             if harmlos:
                 lauf = lauf[a.start():]
-        lauf = re.sub(r"^https://", "", lauf, flags=re.I).rstrip(_SATZZEICHEN)
-        out.append(lauf[:-1].rstrip(_SATZZEICHEN) if lauf.endswith("_") and m.group().startswith("_") else lauf)
+        out.append(re.sub(r"^https://", "", lauf, flags=re.I).rstrip(zeichen))
     return sorted(out)
 
 
