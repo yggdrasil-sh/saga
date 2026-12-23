@@ -29,6 +29,8 @@ Rechte beim Anlegen: eine NEUE Kopie (sid stand vorher nicht in der Seite) brauc
 der Block weg. Veroeffentlichen (publish_blocks): Inhalt nur, wenn A demselben Konto gehoert oder selbst veroeffentlicht ist.
 Foederation: Kopien nur auf Seiten derselben Instanz (sids gelten je Server); fremde Betrachter bekommen den Inhalt nach
 ihren Rechten auf A (note_get mit dem Prinzipal). Gegenstellen ohne sync1 sehen eine Rueckfall-Karte."""
+import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -37,7 +39,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from saga import actor, bus
-from saga.core import t
+from saga.core import SECRET, t
 from saga.notes import MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, keep_base, _snapshot, _check_file_refs, datei_pruefen
 from saga.sharing import RANK, Access, mask_links, viewer
 
@@ -72,6 +74,12 @@ def _darf(c, nid):
 
 def new_sid():
     return "".join(secrets.choice(_SID_CHARS) for _ in range(16))
+
+
+def _eigene_sid(nid, sid):
+    """4341: sid, unter der die Seite nid ihren Inhalt von sid selbst weiterfuehrt - fest je (Seite, sid), nicht zu raten."""
+    h = hmac.new(SECRET.encode(), f"saga-synced-eigen/v1:{nid}:{sid}".encode(), hashlib.sha256).digest()
+    return "".join(_SID_CHARS[x % len(_SID_CHARS)] for x in h[:16])
 
 
 def _lists(blocks, depth=0):
@@ -180,6 +188,42 @@ def _canon(v):
 
 
 # --- Speichern ---------------------------------------------------------------------------------------------------------
+def _abtrennen(c, nid, old_body, blocks):
+    """4341: Inhalt, den die Seite nid gespeichert hat, dessen Original aber woanders eingetragen ist und dort fehlt
+    (Duplikat, zurueckgeholte Fassung, eingespieltes Backup, Altbestand), bleibt hier als EIGENES Original mit neuer sid
+    (aendert blocks). Niemand verliert etwas und niemand uebernimmt etwas - wer das Original auf seiner Seite wieder
+    einfuegt, hat es zurueck. Schickt ein noch offener Reiter die alte sid, trifft er dasselbe eigene Original."""
+    try:
+        alt = _originale(json.loads(old_body)["blocks"]) if old_body else {}
+    except (ValueError, KeyError, TypeError):
+        return
+    if not alt:
+        return
+    hier = {b["data"].get("sid") for b in blocks if isinstance(b["data"].get("sid"), str)}
+    for b in blocks:
+        d = b["data"]
+        sid = d.get("sid")
+        if not (isinstance(sid, str) and SID_RE.fullmatch(sid)):
+            continue
+        neu = _eigene_sid(nid, sid)
+        if sid in alt:
+            r = c.execute("SELECT note_id, gone_at FROM synced_block WHERE sid=? FOR UPDATE", (sid,)).fetchone()
+            if not r or r[0] == nid or r[1] is None or not _darf(c, r[0]):
+                continue
+            r = c.execute("SELECT note_id FROM synced_block WHERE sid=?", (neu,)).fetchone()
+            if r and r[0] != nid:                            # inzwischen weitergezogen
+                neu = new_sid()
+            quelle = sid
+        elif neu in alt and neu not in hier:                 # alter Reiter
+            quelle = neu
+        else:
+            continue
+        d["sid"] = neu
+        d.pop("srev", None)
+        if not isinstance(d.get("blocks"), list):
+            d["blocks"] = json.loads(json.dumps(alt[quelle]["data"]["blocks"]))
+
+
 def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
     """Vor dem Schreiben von body in nid (pages._note_update, Format blocks): Kopien auf {sid} reduzieren, neue Originale
     registrieren, Durchschreiben vormerken. -> (neuer body, plan). plan wird nach dem UPDATE an after_save gegeben."""
@@ -191,6 +235,7 @@ def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
     _flatten_nested(doc)
     old_sids = set(sids_in(old_body))
     blocks = _synced(doc)
+    _abtrennen(c, nid, old_body, blocks)
     rows = {}
     sids = sorted({b["data"].get("sid") for b in blocks if isinstance(b["data"].get("sid"), str) and SID_RE.fullmatch(b["data"]["sid"])})
     if sids:
@@ -198,21 +243,6 @@ def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
                                                f"({','.join('?' * len(sids))}) FOR UPDATE", tuple(sids)).fetchall()}
     drop, seen_orig, seen_any = set(), set(), set()
     drin = set()                                         # 4330: Bloecke im Inhalt einer Kopie gehoeren zu deren Inhalt
-    # 4341: Original, das hier MIT Inhalt gespeichert ist, aber noch auf der Seite eingetragen ist, von der es stammt (dort
-    # ausgeschnitten): der Inhalt bleibt hier, auch wenn diese Person die alte Seite nicht sehen darf und ihn deshalb
-    # nicht zurueckschickt - die Eintragung geht auf diese Seite ueber
-    behalten = set()
-    try:
-        alt = _originale(json.loads(old_body)["blocks"]) if old_sids else {}
-    except (ValueError, KeyError, TypeError):
-        alt = {}
-    for b in blocks:
-        d = b["data"]
-        r = rows.get(d.get("sid")) if isinstance(d.get("sid"), str) else None
-        if r is not None and d.get("sid") in alt and r[1] != nid and r[4] is not None:
-            behalten.add(d["sid"])
-            if not isinstance(d.get("blocks"), list):
-                d["blocks"] = json.loads(json.dumps(alt[d["sid"]]["data"]["blocks"]))
     # Bloecke mit Inhalt zuerst: steht eine Kopie derselben sid VOR dem Original, faellt die Kopie weg, nicht das Original
     for b in sorted(blocks, key=lambda x: not isinstance(x["data"].get("blocks"), list)):
         if id(b) in drin:
@@ -250,8 +280,8 @@ def prepare(c, owner, nid, uid, old_body, body, caps, acc=None):
             seen_orig.add(sid)                           # Original dieser Seite
             plan["originals"][sid] = (b.get("id") or "", d["blocks"])
             continue
-        if r_gone is not None and has and sid not in seen_orig and (
-                sid in behalten or "sync1" in caps and _uebernehmbar(c, acc, uid, r_owner, r_nid, r_gone)):
+        if r_gone is not None and has and sid not in seen_orig and "sync1" in caps and _uebernehmbar(
+                c, acc, uid, r_owner, r_nid, r_gone):
             seen_orig.add(sid)                           # Original war weg (z. B. ausgeschnitten): diese Seite wird seine Heimat
             plan["originals"][sid] = (b.get("id") or "", d["blocks"])
             continue
@@ -287,20 +317,6 @@ def heimat_rev(c, rev, sids, nid):
         if r and r[0] != nid:
             rev = max(rev, r[1] + 1, (r[2] or 0) + 1)
     return rev
-
-
-def _basis_anderswo(c, sid, srev):
-    """4341: Inhalt des Originals zur Revision srev auf der Seite, auf der es damals stand (vor einem Umzug), oder None.
-    Dient nur als Basis des Zusammenfuehrens, nichts davon wird angezeigt."""
-    for nid, body in c.execute("SELECT note_id, body FROM note_base WHERE rev=? AND format='blocks' AND body LIKE ? LIMIT 20",
-                               (srev, f"%{sid}%")).fetchall():
-        try:
-            ob = _find(json.loads(ensure_ids(body, "blocks", nid)), sid)
-        except ValueError:
-            continue
-        if ob:
-            return ob["data"]["blocks"]
-    return None
 
 
 def after_save(c, plan, uid, rev, now, origin=None):
@@ -410,8 +426,6 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
         if bs and bs[2] == "blocks":
             ob = _find(json.loads(ensure_ids(bs[1], "blocks", a) or '{"blocks": []}'), sid)
             base = ob["data"]["blocks"] if ob else None
-        if base is None:
-            base = _basis_anderswo(c, sid, srev)
     info = {"conflicts": [], "lost": []}
     if base is None:
         return "stale"                                   # Basis zu alt (nicht mehr in note_base): nichts ueberschreiben
@@ -445,7 +459,7 @@ def write_through(c, uid, sid, blocks, srev, now, origin=None, skip=None):
         elif r2[1] == a:
             if s2 not in vorher or vorher[s2]["data"]["blocks"] != x["data"]["blocks"]:
                 eintragen[s2] = x
-        elif _uebernehmbar(c, acc, uid, *r2):
+        elif s2 not in vorher and _uebernehmbar(c, acc, uid, *r2):     # nur neu hereingekommen
             eintragen[s2] = x
     neu = heimat_rev(c, row[3] + 1, eintragen, a)        # 4341: zugezogenes Original hebt die Revision an
     _snapshot(c, owner_a, a, row[:3], now, force=bool(info.get("conflicts") or info.get("lost")), author=row[5], by=uid)
