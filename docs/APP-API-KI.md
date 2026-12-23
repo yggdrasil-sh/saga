@@ -475,7 +475,8 @@ Anrede `/api/ai/status` neu laden.
   Aufräumen des Verlaufs setzen sie nicht zurück. Gespeichert sind nur Zeitpunkte (`user_kv` `ai_asks`); älter als
   24 h zählen sie nicht mehr und fallen beim stündlichen Aufräumen weg. `error` nennt Grund und Uhrzeit,
   ab der es weitergeht – so anzeigen. `/api/ai/ask` hat keine Grenze je 24 h, dort gilt nur das Kontingent.
-  Bitten um einen Auftrag (`POST /api/ai/jobs` mit `thread`) zählen nicht als Frage.
+  Bitten um einen Auftrag (`POST /api/ai/jobs` mit `thread`) zählen nicht als Frage, für sie gilt das Tagesbudget für
+  Aufträge.
   Kontingent, Spur und Fehler wie bei `/api/ai/ask`. Keine Websuche (kommt später).
   Scheitert das Modell ohne ein Stück Antwort (`error` mit `partial: false`; eine Antwort nur aus Leerraum zählt auch so, 4255), bleibt der eigene Zug erhalten und bekommt
   `fields: {failed: true}` (2540): Er zählt nicht für die 200 Fragen (höchstens 100 solche je 24 h, danach 429), geht nicht in den Gesprächskontext, und das Web
