@@ -1371,8 +1371,9 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Weitere 15-Sekunden-Staus bei vielen gleichzeitigen Anfragen behoben (4345).** Etwa bei „Erste Schritte“, beim
   Übernehmen aus BookOrbit, bei Mitteilungen, Statuswechseln und Widgets konnten alle Datenbankverbindungen aufeinander
   warten.
-- **Titelbild-Galerie: ausgeblendete Bilder bleiben ausgeblendet (4345).** War die Datenbank beim Laden einmal nicht
-  erreichbar, erschienen ausgeblendete Bilder wieder, bis die Galerie geändert oder Saga neu gestartet wurde.
+- **Titelbild-Galerie: ausgeblendete Bilder kommen nach einem Datenbankfehler nicht mehr dauerhaft zurück (4345).** War
+  die Datenbank beim Laden einmal nicht erreichbar, erschienen sie wieder, bis die Galerie geändert oder Saga neu
+  gestartet wurde.
 - **Veröffentlichte Seiten bleiben auch bei vielen gleichzeitigen Aufrufen schnell (4347).**
 - **Speichern mit Bildern blockiert sich nicht mehr (4326).** Speicherten etwa ein Dutzend Personen oder Programme gleichzeitig
   Seiten mit Bildern oder Dateien, warteten alle Datenbankverbindungen rund 15 Sekunden aufeinander, und viele

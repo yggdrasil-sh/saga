@@ -35,6 +35,7 @@ DATABASE_URL = _sandbox.env_dsn()[0]
 _pool = None
 _neben = None                         # 4323: Nebenverbindung nur fuer die Einstellungen (s. einstellungen_verbindung)
 _sperr = None                         # 4345: Verbindungen, die nur eine Sperre halten (s. sperre)
+_handle = None                        # 4345: neue Handles (s. handle_verbindung)
 _pool_lock = threading.Lock()
 
 # Tabellen mit Ganzzahl-Schluessel "id" -> INSERT liefert die neue id (cur.lastrowid)
@@ -107,9 +108,9 @@ def _pool_wache(p, ziel):
 def pools_schliessen():
     """Alle Pools schliessen und vergessen - der naechste Zugriff oeffnet sie neu (Programmende; Tests, die die
     Datenbank wechseln)."""
-    global _pool, _neben, _sperr
+    global _pool, _neben, _sperr, _handle
     with _pool_lock:
-        alt, _pool, _neben, _sperr = (_pool, _neben, _sperr), None, None, None
+        alt, _pool, _neben, _sperr, _handle = (_pool, _neben, _sperr, _handle), None, None, None, None
     for p in alt:
         if p is not None:
             p.close(timeout=2)
@@ -345,6 +346,27 @@ def einstellungen_verbindung():
         if _neben is None:
             _neben = ConnectionPool(DATABASE_URL, min_size=1, max_size=1, kwargs={"autocommit": False}, open=True, timeout=15)
     with _neben.connection() as pg:
+        try:
+            yield Conn(pg)
+        finally:
+            if pg.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                pg.rollback()
+
+
+@contextmanager
+def handle_verbindung():
+    """Zum Anlegen eines Handles (federation._handle_durable, 4345): eigene Verbindung ausserhalb des Pools. Der Aufrufer
+    haelt schon eine und liest oft nur - in seiner Transaktion verfiele der neue Handle, waere aber schon an die andere
+    Instanz gemeldet. Eigener Pool, weil hier bis zu 2 s auf eine Zeilensperre gewartet wird. In gemeinsam() wie connect()."""
+    global _handle
+    geteilt = _GEMEINSAM.get()
+    if geteilt is not None:
+        yield geteilt
+        return
+    with _pool_lock:
+        if _handle is None:
+            _handle = ConnectionPool(DATABASE_URL, min_size=0, max_size=2, kwargs={"autocommit": False}, open=True, timeout=15)
+    with _handle.connection() as pg:
         try:
             yield Conn(pg)
         finally:
