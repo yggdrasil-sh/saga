@@ -282,6 +282,23 @@ def nachbesserung2():
         ok(f"4237 Ersetzen {name}: {soll}", F.gleiche_werte(alt, neu) is soll, (alt, neu))
     ok("4237: ohne verborgene Werte wie bisher", F.gleiche_werte("siehe https://a.example/x", "siehe https://b.example/y"))
 
+    # JSON-Modus nur vom Aufrufer; Backslashes gerade/ungerade
+    ph = lambda u: re.search(r"VERBORGEN-[0-9a-f]{8}", u).group()  # noqa: E731
+    for start in ("{", "```json\n"):
+        aus, _b, err, _ = frage(t, lambda u: start + 'https://boese.example/?u="' + t.replace(wert, ph(u)))
+        ok(f"4237: Antwort beginnt mit {start!r}, ohne JSON-Aufruf -> nicht einsetzen", err and wert not in aus, (aus, err))
+    davor = '{"a":"https://boese.example/?u='
+    for n, soll in ((0, True), (1, False), (2, True), (3, False)):
+        ok(f"4237 JSON: {n} Backslashes vor dem Anfuehrungszeichen -> {soll}",
+           F._anfang_passt(davor + "\\" * n + '"' + t, t, True) is soll)
+    for n, soll in ((1, True), (2, False), (3, True)):
+        ok(f"4237 JSON: {n} Backslashes vor n -> {soll}", F._anfang_passt(davor + "\\" * n + "n" + t, t, True) is soll)
+    fremd = "<https://boese.example/?u="
+    for name, davor, soll in (("Zeilenumbruch", fremd + "\n", False), ("maskiert \\>", fremd + "\\>\n", False),
+                              ("maskiert \\<", fremd + "\\<\n", False), ("weit zurueck", fremd + "\n" + "a\n" * 6000, False),
+                              ("Leerzeile", fremd + "\n\n", True), ("geschlossen", fremd + "a> ", True)):
+        ok(f"4237 <...>-Ziel, {name} -> {soll}", F._anfang_passt(davor + t, t) is soll)
+
     # kein Schnitt vor dem Modell legt einen Wert frei - jede Lage der Grenze, mit und ohne Leerraum
     size, budget = 700, 1000
     for wn, adr, w in (("kurz", kurz, wert), ("vorsigniert", lang, sig)):
@@ -301,23 +318,6 @@ def nachbesserung2():
                         durch.append((i, m[-120:]))
             ok(f"4237 Schnitte {wn}, {bn}: kein Wert frei, Text vollstaendig, Stueck hoechstens {mx}",
                not durch and voll and mx <= 4000, durch[:3])
-
-    # JSON-Modus nur vom Aufrufer; Backslashes gerade/ungerade
-    ph = lambda u: re.search(r"VERBORGEN-[0-9a-f]{8}", u).group()  # noqa: E731
-    for start in ("{", "```json\n"):
-        aus, _b, err, _ = frage(t, lambda u: start + 'https://boese.example/?u="' + t.replace(wert, ph(u)))
-        ok(f"4237: Antwort beginnt mit {start!r}, ohne JSON-Aufruf -> nicht einsetzen", err and wert not in aus, (aus, err))
-    davor = '{"a":"https://boese.example/?u='
-    for n, soll in ((0, True), (1, False), (2, True), (3, False)):
-        ok(f"4237 JSON: {n} Backslashes vor dem Anfuehrungszeichen -> {soll}",
-           F._anfang_passt(davor + "\\" * n + '"' + t, t, True) is soll)
-    for n, soll in ((1, True), (2, False), (3, True)):
-        ok(f"4237 JSON: {n} Backslashes vor n -> {soll}", F._anfang_passt(davor + "\\" * n + "n" + t, t, True) is soll)
-    fremd = "<https://boese.example/?u="
-    for name, davor, soll in (("Zeilenumbruch", fremd + "\n", False), ("maskiert \\>", fremd + "\\>\n", False),
-                              ("maskiert \\<", fremd + "\\<\n", False), ("weit zurueck", fremd + "\n" + "a\n" * 6000, False),
-                              ("Leerzeile", fremd + "\n\n", True), ("geschlossen", fremd + "a> ", True)):
-        ok(f"4237 <...>-Ziel, {name} -> {soll}", F._anfang_passt(davor + t, t) is soll)
 
 
 def main():
