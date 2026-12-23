@@ -82,7 +82,7 @@ def laeuft_gerade_das_loeschen():
     with connect() as c, c:
         c.execute("DELETE FROM user_kv WHERE uid=?", (u,))
         c.execute("DELETE FROM ai_consent WHERE uid=?", (u,))
-    jid = jobs.create(u, "ai", title="x", steps=[{"tool": "create_task", "klass": "create", "undo_class": "trash", "args": {"text": "x"}}])
+    jid = jobs.create(u, "ai", title="x", steps=[{"tool": "create_task", "klass": "own", "undo_class": "undo", "args": {"text": "x"}}])
     with connect() as c, c:
         c.execute("UPDATE job SET state='laeuft' WHERE id=?", (jid,))
         c.execute("UPDATE job_step SET state='laeuft', idem_key='kw-idem' WHERE job_id=?", (jid,))

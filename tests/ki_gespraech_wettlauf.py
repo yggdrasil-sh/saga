@@ -52,7 +52,7 @@ def runde(name, tue, bis, pause=0.0):
             with connect() as c, c:
                 c.execute("DELETE FROM user_kv WHERE uid=? AND k='ai_asks'", (U,))
         except Exception as ex:  # noqa: BLE001 - genau das wird gezaehlt
-            fehler[f"{name}: {type(ex).__name__}: {str(ex).splitlines()[0][:80]}"] += 1
+            fehler[f"{name}: {type(ex).__name__}: {' | '.join(str(ex).splitlines())[:400]}"] += 1
         time.sleep(pause)
 
 
