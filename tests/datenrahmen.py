@@ -183,6 +183,7 @@ def adressen():
         ok(f"4237: 200000 Zeichen {name} unter 1,5 s ({dauer:.2f} s), Anfaenge begrenzt",
            dauer < 1.5 and sum(len(a) for s in v.anfang.values() for a in s) < 2_000_000, dauer)
     nachbesserung()
+    nachbesserung2()
     ok("4237: Einbettungen bekommen einen festen Platzhalter (gleicher Text = gleiche Anfrage)",
        F.ohne_werte("x https://example.test/a?token=abc1") == "x https://example.test/a?token=VERBORGEN")
     i18n._cur.reset(sprache)
@@ -257,6 +258,66 @@ def nachbesserung():
     ok("4237: Platzhalter in Suchanfragen erkannt",
        all(F.hat_platzhalter(x) for x in ("a VERBORGEN", "a verborgen-0a1b2c3d", "VERBORGEN 12")) and not
        F.hat_platzhalter("verborgene Kosten"))
+
+
+def nachbesserung2():
+    """Zweite Pruefrunde zu 4237: ganze Adressen beim Ersetzen, Schnitte vor dem Modell, JSON-Modus, <...>-Ziele."""
+    wert, sig = "Erfunden123abcXYZ", "0a1B2c3D4e5F" * 5
+    kurz = f"https://intern.example/p?id=7&token={wert}"
+    lang = ("https://intern.example/ablage/bericht.pdf?X-Amz-Algorithm=AWS4&X-Amz-Date=20261223T010000Z&X-Amz-Expires=900"
+            f"&X-Amz-Signature={sig}")
+    a, t = kurz + "&expires=9", f"https://intern.example/p?token={wert}"
+    for name, alt, neu, soll in (
+            ("gleich", f"x {a} y", f"z {a}.", True), ("&amp;", a.replace("&", "&amp;"), a, True), ("ohne https", a, a[8:], True),
+            ("Punkt", t, t + ".", True), ("fett", t, f"**{t}**", True), ("kursiv _", t, f"_{t}_", True),
+            ("deutsche Anfuehrung", t, f"„{t}“", True), ("japanisch", t, f"詳細は{t}。", True), ("chinesisch （）", t, f"（{t}）", True),
+            ("Markdown-Text uebersetzt", f"[die Datei]({t})", f"[the file]({t})", True),
+            ("Token mit _ am Ende", f"x {t}_ y", f"z {t}_", True), ("_ am Ende verloren", f"x {t}_ y", f"z {t}", False),
+            ("Nachbar-Parameter weg", a, kurz, False), ("Nachbar-Parameter geaendert", a, kurz + "&expires=8", False),
+            ("Rechner anders", t, t.replace("intern", "boese"), False), ("http statt https", t, "http" + t[5:], False),
+            ("zusaetzliche Adresse", t, f"{t} und https://boese.example/a", False),
+            ("in {...} gepackt", t, "https://boese.example/{" + t, False), ("in <...> gepackt", t, f"<https://boese.example/?u= {t}>", False),
+            ("fremde Adresse ohne Schema davor", t[8:], "boese。" + t[8:], False),
+            ("Markdown mit Adresse als Linktext", t, f"[https://boese.example]({t})", False)):
+        ok(f"4237 Ersetzen {name}: {soll}", F.gleiche_werte(alt, neu) is soll, (alt, neu))
+    ok("4237: ohne verborgene Werte wie bisher", F.gleiche_werte("siehe https://a.example/x", "siehe https://b.example/y"))
+
+    # kein Schnitt vor dem Modell legt einen Wert frei - jede Lage der Grenze, mit und ohne Leerraum
+    size, budget = 700, 1000
+    for wn, adr, w in (("kurz", kurz, wert), ("vorsigniert", lang, sig)):
+        for bn, bau in (("Leerraum", lambda i: "wort " * 130 + "x" * i + " " + adr + " " + "wort " * 300),
+                        ("ohne Leerraum", lambda i: "字" * (600 + i) + adr + " " + "wort " * 300),
+                        ("viele", lambda i: "x" * i + " " + (adr + " ") * 60), ("klebend", lambda i: "x" * i + " " + (adr + ",") * 60)):
+            teile = [w[k:k + 8] for k in range(len(w) - 7)]
+            durch, voll, mx = [], True, 0
+            for i in range(0, 760, 3):
+                s = bau(i)
+                stuecke = list(ai.chunks("md", s, size=size))
+                mx = max(mx, max(map(len, stuecke)))
+                voll = voll and (bn == "klebend" or "".join(stuecke) == s.strip())
+                for x in stuecke + [F.anfang_und_ende(s, budget), s[:F.schnitt(s, budget)[0]]]:
+                    m = F.Verbergen().mask(x)
+                    if any(z in m for z in teile):
+                        durch.append((i, m[-120:]))
+            ok(f"4237 Schnitte {wn}, {bn}: kein Wert frei, Text vollstaendig, Stueck hoechstens {mx}",
+               not durch and voll and mx <= 4000, durch[:3])
+
+    # JSON-Modus nur vom Aufrufer; Backslashes gerade/ungerade
+    ph = lambda u: re.search(r"VERBORGEN-[0-9a-f]{8}", u).group()  # noqa: E731
+    for start in ("{", "```json\n"):
+        aus, _b, err, _ = frage(t, lambda u: start + 'https://boese.example/?u="' + t.replace(wert, ph(u)))
+        ok(f"4237: Antwort beginnt mit {start!r}, ohne JSON-Aufruf -> nicht einsetzen", err and wert not in aus, (aus, err))
+    davor = '{"a":"https://boese.example/?u='
+    for n, soll in ((0, True), (1, False), (2, True), (3, False)):
+        ok(f"4237 JSON: {n} Backslashes vor dem Anfuehrungszeichen -> {soll}",
+           F._anfang_passt(davor + "\\" * n + '"' + t, t, True) is soll)
+    for n, soll in ((1, True), (2, False), (3, True)):
+        ok(f"4237 JSON: {n} Backslashes vor n -> {soll}", F._anfang_passt(davor + "\\" * n + "n" + t, t, True) is soll)
+    fremd = "<https://boese.example/?u="
+    for name, davor, soll in (("Zeilenumbruch", fremd + "\n", False), ("maskiert \\>", fremd + "\\>\n", False),
+                              ("maskiert \\<", fremd + "\\<\n", False), ("weit zurueck", fremd + "\n" + "a\n" * 6000, False),
+                              ("Leerzeile", fremd + "\n\n", True), ("geschlossen", fremd + "a> ", True)):
+        ok(f"4237 <...>-Ziel, {name} -> {soll}", F._anfang_passt(davor + t, t) is soll)
 
 
 def main():

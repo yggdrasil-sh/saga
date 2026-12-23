@@ -14,6 +14,7 @@ Verhalten nach Modellname:
   fake-reason    Denkphase im eigenen Feld (OpenAI delta.reasoning_content, Ollama message.thinking), dann Antwort
   fake-empty     keine Antwort (nur Ende)
   fake-length    Antwort, dann finish_reason/done_reason "length"
+  fake-kappt     die gewoehnliche Antwort (mit Platzhaltern), aber finish_reason "length" (4237)
   fake-drip      6 Stuecke im Abstand von 2 s (insgesamt laenger als ein Zeitlimit von 5 s)
   fake-nothink   Ollama: 400, wenn die Anfrage 'think' enthaelt (wie Modelle ohne Denk-Schalter)
   fake-usage     (2.6 K-A5) echte Token-Zahlen: OpenAI zum Schluss ein Stueck {choices: [], usage} - nur mit
@@ -467,7 +468,7 @@ class H(BaseHTTPRequestHandler):
                 if model == "fake-hang" and i == 0:
                     time.sleep(8)
                 time.sleep(0.02)
-            reason = "length" if model == "fake-length" else "stop"
+            reason = "length" if model in ("fake-length", "fake-kappt") else "stop"
             n_in = sum(len(str(m.get("content") or "").split()) for m in body.get("messages") or []) + 7
             n_out = len("".join(parts).split()) + 3
             if ollama:

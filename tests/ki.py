@@ -436,12 +436,20 @@ def run():
     ok(f"... der Vorschlag traegt die echte Adresse ({seg!r})", adr in seg and "VERBORGEN" not in seg)
     ok("... die gespeicherte Seite ist unveraendert", adr in req("GET", f"/api/notes/{pt}", A)[1]["body"].replace("&amp;", "&"))
     davor = auth.settings(fresh=True)["ai"].get("model")
-    for modell, was in (("fake-kuerzt", "Platzhalter veraendert"), ("fake-length", "Antwort gekappt")):
+    for modell, was in (("fake-kuerzt", "Platzhalter veraendert"), ("fake-kappt", "Antwort gekappt")):
         setai(model=modell)
         s, ev, _ = sse(f"/api/ai/page/{pt}", A, {"action": "improve", "blocks": ["b0"]})
         dn = get(ev, "done")
         ok(f"4237 {was}: kein Vorschlag zum Ersetzen ({dn and dn.get('segments')})", dn is not None and dn.get("segments") is None)
     setai(model=davor)
+    ctx = auth.settings(fresh=True)["ai"].get("context")
+    pl = page(A, "Sehr langer Block", "wort " * 400)
+    setai(context=1000)
+    s, ev, _ = sse(f"/api/ai/page/{pl}", A, {"action": "improve", "blocks": ["b0"]})
+    dn = get(ev, "done") or {}
+    ok(f"4237: gekuerzter Block -> kein Vorschlag zum Ersetzen ({dn.get('truncated')}, {str(dn.get('segments'))[:40]})",
+       dn.get("truncated") is True and dn.get("segments") is None)
+    setai(context=ctx)
     # --- Aufgaben/Zeilen/Auswahl (Buch-Zeile mit llama3.1:8b: Fakten statt Aufgaben) -------------------------------
     setai(model="fake-facts")
     req("PUT", "/api/account/lang", A, {"lang": "de"})                 # Meldungen unten auf Deutsch

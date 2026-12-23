@@ -921,6 +921,13 @@ def part_hinweis_3109(did, tok):
         urlget_json(WURL + "/_text", {"text": hw_de})
         st8, dd8 = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", "de", ai_stt.cfg(), tag=" test", prompt=hw_de))
         ok(f"Echo-Weg: Antwort = ganzer Hinweis -> leerer Text ({st8}, {dd8})", st8 == 200 and dd8.get("text") == "", dd8)
+        # 4237: Hinweis mit Adresse und Token - verglichen wird mit dem, was wirklich gesendet wurde
+        ph = "Liste https://intern.example/p?token=Erfunden123abc Milch Butter Quark Nudeln Reis"
+        gesendet = ph.replace("Erfunden123abc", "VERBORGEN")
+        urlget_json(WURL + "/_text", {"text": gesendet})
+        st9, dd9 = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", "de", ai_stt.cfg(), tag=" test", prompt=ph))
+        ok(f"4237 Echo eines Hinweises mit verborgenem Wert -> leerer Text ({st9}, {dd9.get('text')!r})",
+           st9 == 200 and dd9.get("text") == "" and wlast().get("prompt") == gesendet, (dd9, wlast().get("prompt")))
         # Echo-Weg (aus_bytes) reicht prompt ebenso durch (im Prozess); Web-Diktat ohne Feld
         setstt()
         st, dd = asyncio.run(ai_stt.aus_bytes(B, wav(), "wav", "de", ai_stt.cfg(), tag=" test", prompt="Spülmittel, Milch."))
