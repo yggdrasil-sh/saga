@@ -23,7 +23,7 @@ import json
 import time
 import types
 
-from db import connect as _db
+from db import connect as _db, gemeinsam
 from saga import jobs
 from saga.core import t
 
@@ -354,7 +354,8 @@ def undo_one(job_id, uid, cid):
         return 200, {"ok": True, "already": True}
     jv = {"id": job_id, "uid": uid, "kind": j[1]}
     try:
-        with _db() as c, c:
+        # gemeinsam(): die Ruecknahme (Seite, Zeile ...) laeuft auf derselben Verbindung - nie eine zweite (4345)
+        with gemeinsam(), _db() as c, c:
             if c.execute("SELECT undone_at FROM job_change WHERE id=? FOR UPDATE", (cid,)).fetchone()[0] is not None:
                 return 200, {"ok": True, "already": True}
             with acting(Actor("service", "svc:kollegin", on_behalf_of=uid, job_id=job_id)):

@@ -1235,7 +1235,7 @@ def _import_memory(c, uid, data, nmap, made):
     for k, v in rows.items():
         c.execute("INSERT INTO user_kv (uid, k, v) VALUES (?, ?, ?) ON CONFLICT (uid, k) DO NOTHING", (uid, k, v))
     dbid = ids["memory.db"]
-    c.after_commit(lambda: memory.bind_restored(uid, dbid))
+    c.after_commit(lambda: memory.bind_restored(uid, dbid, c))
     return True
 
 

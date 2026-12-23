@@ -438,7 +438,7 @@ def _hook_ok(c, h):
     cf = conf()
     if not cf.get("webhooks"):
         return "disabled"
-    if not apitok.allowed_for(user_info(h["uid"]), cf):
+    if not apitok.allowed_for(user_info(h["uid"], c=c), cf):
         return "account"
     if h["token_id"] is not None and not _token_ok(c, h["token_id"]):
         c.execute("UPDATE webhook SET active=0, last_error='token revoked' WHERE id=?", (h["id"],))
@@ -492,7 +492,7 @@ def deliver(did):
     with _db() as c, c:
         why = None if h["active"] else "inactive"
         why = why or _hook_ok(c, h)
-        if not why and mfa_gate.pending(h["uid"]):
+        if not why and mfa_gate.pending(h["uid"], c):
             # 2787: zurueckhalten, nicht verwerfen - kein Versuch, kein Fehler; nach der Einrichtung geht es weiter
             # 2794: aber nicht unbegrenzt - zu alte und ueberzaehlige (aelteste zuerst) enden als dropped, sichtbar im Protokoll
             if now - d[7] > MFA_HOLD_MAX_AGE:

@@ -15,6 +15,7 @@ nur angenommen und nicht schreibgeschuetzt. Format der Reaktionen: saga/chat_v3.
   kein Ungelesen. Ueber Servergrenzen: Auftrag 'edit' an das Heim, Ereignis 'chat.msg.edit' (Kette des Chats, ohne fseq).
 - Sprachnachrichten: ein Anhang (saga-file/v2, Ogg/Opus) mit voice/dur/wf im verschluesselten Inhalt - fuer den Server ein
   normaler Anhang. Hier nur die Grenzen fuer die Clients (GET /api/chat/me: limits.voice_*)."""
+import contextlib
 import threading
 import time
 
@@ -155,11 +156,11 @@ def _upsert(c, ch, seq, mid, r):
     if n:
         item = dict(r, id=mid)
         cid = ch["id"]
-        c.after_commit(lambda: _schedule(cid, item))
+        c.after_commit(lambda: _schedule(cid, item, c))
     return bool(n)
 
 
-def _schedule(cid, item):
+def _schedule(cid, item, c=None):
     with _lock:
         p = _pend.get(cid)
         if p is not None:
@@ -176,17 +177,17 @@ def _schedule(cid, item):
         tm.daemon = True
         tm.start()
     else:
-        _flush(cid)
+        _flush(cid, c)
 
 
-def _flush(cid):
+def _flush(cid, c=None):
     with _lock:
         items = _pend.pop(cid, [])
         _last[cid] = time.monotonic()
     if not items:
         return
     try:
-        with _db() as c:
+        with _db() if c is None else contextlib.nullcontext(c) as c, c:   # c: nach dessen Commit noch gehalten (4345)
             uids = FC.local_members(c, cid)
         by = {}
         for it in items:                           # je Person und Nachricht nur die neueste

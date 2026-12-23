@@ -201,7 +201,7 @@ async def api_chat_ai_ask(cid: int, request: Request):
                 return err, None
             if not conn.execute("SELECT 1 FROM chat_ai WHERE chat_id=?", (ch["id"],)).fetchone():
                 return _bad(t("Die KI ist in diesem Chat nicht erlaubt."), 403), None
-            nm = auth.get_user(uid) or {}
+            nm = auth.get_user(uid, c=conn) or {}
             return None, (ch["id"], nm.get("name") or uid)
     err, info = await asyncio.to_thread(check)
     if err is not None:

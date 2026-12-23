@@ -45,6 +45,7 @@ Kalender gerade nicht antwortet. Fehler eines Kalenders kippen den Zustand nicht
 Datenschutz: keine Listentexte, Termine oder Tokens in Logs (Fehler nur mit Typ). Rate-Limit je Display fuer
 schreibende Aufrufe (RATE_N je Minute, RATE_H je Stunde; Schutz gegen Schleifen) -> 429 raum_zu_viele; eigenes
 Lese-Limit fuer /zustand (LESEN_N je Minute, 429 mit Retry-After), Lesen zaehlt beim Schreib-Limit nicht mit."""
+import contextlib
 import json
 import re
 import secrets
@@ -209,7 +210,7 @@ def _offen(c, owner, db_id, m, n):
         return out
 
 
-def _luecke_ab(dev, pid, owner):
+def _luecke_ab(dev, pid, owner, c=None):
     """3063: Hatte das Display eine Luecke (einstellungen["luecke_seit"] = letztes Lebenszeichen davor, von raum.gesehen
     gemerkt) und wurde die Seite seither geaendert? -> Aenderungszeit der Seite (note.updated), sonst None. Mehr als die
     Seitenzeit gibt es nicht (kein Zeitstempel je Punkt); das verschiebt nur spaeter, nie frueher."""
@@ -217,12 +218,12 @@ def _luecke_ab(dev, pid, owner):
     vorher = e.get("luecke_seit")
     if isinstance(vorher, bool) or not isinstance(vorher, (int, float)) or owner is None:
         return None
-    with _db() as c:
+    with _db() if c is None else contextlib.nullcontext(c) as c:
         r = c.execute("SELECT updated FROM note WHERE id=? AND uid=?", (pid, owner)).fetchone()
     return r[0] if r and isinstance(r[0], (int, float)) and r[0] > vorher else None
 
 
-def _erledigt(dev, pid, alle, freigegeben, owner=None):
+def _erledigt(dev, pid, alle, freigegeben, owner=None, c=None):
     """Abgehakte Punkte einer Seite, die das Display noch zeigt (raum_seiten, Nachtrag 3044): nie in "eintraege"/"gruppen"
     (aeltere Displays zeigen jeden Eintrag dort als offen), sondern in "erledigt" mit Restzeit. Der Zeitpunkt wird
     beobachtet und nur bei einer Aenderung gespeichert."""
@@ -230,13 +231,13 @@ def _erledigt(dev, pid, alle, freigegeben, owner=None):
     jetzt = time.time()
     ids = [p["id"] for p in alle if p["erledigt"]]
     alt = raum_seiten.seit_lesen(e, pid)
-    luecke = _luecke_ab(dev, pid, owner) if alt else None
+    luecke = _luecke_ab(dev, pid, owner, c) if alt else None
     seit = raum_seiten.seit_abgleich(alt, ids, jetzt, luecke)
     stale = isinstance(e.get("erledigt_seit"), dict) and any(k not in {str(i) for i in freigegeben} for k in e["erledigt_seit"])
     # 3060: Beginn der Beobachtung fehlt (erster Blick oder Stand vor 3060) -> mit schreiben (raum_aufraeumen braucht ihn)
     beob = raum_seiten.beob_lesen(e, pid)
     if seit != alt or stale or beob is None or (luecke is not None and beob < luecke):
-        seit = raum_seiten.seit_speichern(dev["id"], pid, ids, jetzt, freigegeben, luecke)
+        seit = raum_seiten.seit_speichern(dev["id"], pid, ids, jetzt, freigegeben, luecke, c)
     return raum_seiten.erledigt_sichtbar(alle, seit, raum_seiten.erledigt_min(e), jetzt)
 
 
@@ -271,7 +272,7 @@ def _listen_zustand(dev):
                 print(f"raum: Seite im Zustand {type(ex).__name__}", flush=True)
                 continue
             try:
-                erl = _erledigt(dev, pid, alle, fr["seiten"], owner)
+                erl = _erledigt(dev, pid, alle, fr["seiten"], owner, c)
                 gezeigt.add(str(pid))
             except Exception as ex:  # noqa: BLE001 - die Anzeige erledigter Punkte kippt die offenen Punkte nicht
                 print(f"raum: erledigt im Zustand {type(ex).__name__}", flush=True)

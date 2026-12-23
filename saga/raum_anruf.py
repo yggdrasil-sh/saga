@@ -354,17 +354,17 @@ def bestaetigen(uid, bid, b, ip):
         r, err = _offen(c, uid, bid, now)
         if err:
             if err[0] != 409:
-                auth.note_fail(uid, ip, AREA)
+                auth.note_fail(uid, ip, AREA, c)
             return err
         ident = _ident_pub(c, uid)
         if not ident:
             return 409, {"error": t("Chats sind für dieses Konto noch nicht eingerichtet."), "code": "raum_keine_identitaet"}
         if not _gueltig(ident_pub, ident):
-            auth.note_fail(uid, ip, AREA)
+            auth.note_fail(uid, ip, AREA, c)
             return 409, {"error": t("Der Identitätsschlüssel passt nicht zu deinem Konto. Chats öffnen und neu versuchen."),
                          "code": "raum_identitaet"}
         if not verify(ident_pub, cert, cert_msg(uid, r[3], r[5], r[4])):
-            auth.note_fail(uid, ip, AREA)
+            auth.note_fail(uid, ip, AREA, c)
             return 400, {"error": t("Ungültige Signatur."), "code": "raum_signatur"}
         cert_n, ident_n, mac_n = (base64.b64encode(b64d(x)).decode() for x in (cert, ident_pub, mac))
         n = c.execute("UPDATE raum_anruf_bestaetigung SET state='bestaetigt', cert=?, mac=? WHERE id=? AND state='offen'",

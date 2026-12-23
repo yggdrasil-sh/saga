@@ -24,6 +24,7 @@ REST /api/v1/memory/{core,recall,remember} (Bereich "memory"), Web /api/account/
 Stufe 3 (Bugs-DB 2601/2603, Feature memory2, docs/MEMORY.md 11-13): Nickerchen (nap: Schnappschuss-Zeile mit Art-Option
 "Schnappschuss", wake: Aufwachen), Ausschluss der Schnappschuesse aus recall/aehnlich (vor CAND_MAX), Spalte "Sensibel",
 Schattenmodus Phase 1 (saga/memory_shadow.py: Verknuepfungen mem_link, Spuren mem_trace - recall-Antworten unveraendert)."""
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -321,11 +322,11 @@ def required_of(v):
     return [f for f in REMEMBER_HINT if f in v]
 
 
-def _load_bound():
+def _load_bound(c=None):
     if _bound_loaded[0]:
         return
     try:
-        with _db() as c:
+        with _db() if c is None else contextlib.nullcontext(c) as c:
             rows = c.execute("SELECT uid, v FROM user_kv WHERE k='memory.db'").fetchall()
     except Exception:  # noqa: BLE001 - Datenbank (noch) nicht da
         return
@@ -4150,15 +4151,15 @@ def account_setup(uid):
     return 200, account_view(uid)
 
 
-def bind_restored(uid, dbid):
+def bind_restored(uid, dbid, c=None):
     """Persoenliches Backup hat eine Bindung eingespielt (saga.userbackup._import_memory): Zuhoerer + Abgleich (+ Nachziehen
     der Verknuepfungen, wenn memory.shadow mitkam - Links/Spuren selbst gehen nicht mit, 2603)."""
-    _load_bound()
+    _load_bound(c)
     with _bound_lock:
         _bound[uid] = dbid
     forget(uid)
     schedule(uid, whole=True, delay=1)
-    with _db() as c:
+    with _db() if c is None else contextlib.nullcontext(c) as c, c:   # c: nach dessen Commit noch gehalten (4345)
         on = shadow_since(c, uid) is not None
     if on:
         from saga import memory_shadow

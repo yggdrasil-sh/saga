@@ -48,6 +48,7 @@ einen neu abgehakten Punkt - er erscheint noch einmal fuer die Dauer.
 Blick; Eintraege von vor 3060 bekommen "ab jetzt") - Punkte mit Wert 0 gelten fuer saga.raum_aufraeumen erst ab diesem
 Zeitpunkt als abgehakt. Er faellt mit dem Eintrag weg. Die Ablage "Aus ... entfernt" (user_kv raum.ablage.<id>) ist nie
 freigebbar (quelle)."""
+import contextlib
 import hashlib
 import html
 import json
@@ -289,13 +290,13 @@ def beob_lesen(e, pid):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
 
 
-def seit_speichern(did, pid, ids, jetzt, freigegeben, luecke_ab=None):
+def seit_speichern(did, pid, ids, jetzt, freigegeben, luecke_ab=None, c=None):
     """Eintrag der Seite neu berechnen und nur bei Aenderung schreiben (eine Zeile gesperrt: gleichzeitige /zustand
     desselben Displays gehen nicht verloren, andere Schluessel bleiben - jsonb in einer Anweisung). Eintraege von
     Seiten ohne Freigabe fallen weg. -> der gueltige Eintrag.
     3060: dazu einstellungen["erledigt_beob"][seite] = Beginn der Beobachtung (erster Blick; fehlt er bei einem schon
     vorhandenen Eintrag - Stand vor 3060 -, gilt ab jetzt). Er faellt mit dem Eintrag weg (seit_vergessen, ohne Freigabe)."""
-    with _db() as c, c:
+    with _db() if c is None else contextlib.nullcontext(c) as c, c:   # c: wird mit festgeschrieben (4345)
         r = c.execute("SELECT einstellungen FROM raum_device WHERE id=? FOR UPDATE", (did,)).fetchone()
         if not r:
             return {}

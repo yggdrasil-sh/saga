@@ -11,6 +11,7 @@ push_relay_state), Zustellung (send) mit Schutzschalter. Signiert wird mit saga.
 Adresse: Umgebung SAGA_PUSH_RELAY_URL, sonst DEFAULT_URL (leer = aus, bis der Betreiber feststeht); "off" schaltet ab.
 http nur fuer Loopback und nur ueber die Umgebung (Tests). Testwiederherstellung (SAGA_RESTORE_TEST): nie.
 Admin: Schalter push.relay (Standard an). Dieses Modul importiert saga.push NICHT (push nutzt es)."""
+import contextlib
 import base64
 import hashlib
 import ipaddress
@@ -152,25 +153,26 @@ def well_known():
 
 
 # --- Zustand -----------------------------------------------------------------------------------------------------------
-def state():
-    """{state, since, last_err, last_ok, topics, limits, stage, checked, alerted} - leer, solange nie benutzt."""
-    with _db() as c:
+def state(c=None):
+    """c: Verbindung des Aufrufers (4345).
+    {state, since, last_err, last_ok, topics, limits, stage, checked, alerted} - leer, solange nie benutzt."""
+    with _db() if c is None else contextlib.nullcontext(c) as c:
         return _read(c, STATE_K)
 
 
-def usable_for(topic):
+def usable_for(topic, c=None):
     """Kann ein Abo mit diesem Topic ueber das Relais laufen? (Relais an; Topic bekannt oder die Liste noch unbekannt.)"""
     if not topic or not enabled():
         return False
-    topics = state().get("topics")
+    topics = state(c).get("topics")
     return not isinstance(topics, list) or topic in topics
 
 
-def public_state():
+def public_state(c=None):
     """Fuer /api/push (server.apns_relay): {state, topics} oder None (Relais aus)."""
     if not enabled():
         return None
-    s = state()
+    s = state(c)
     return {"state": s.get("state") if s.get("state") in STATES else "ok", "topics": s.get("topics") if isinstance(s.get("topics"), list) else []}
 
 

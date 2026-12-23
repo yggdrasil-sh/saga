@@ -535,7 +535,7 @@ def page_update(tok, nid, b, keep_version=False, md=None):
             # veraltete rev: 409 vor den uebrigen Pruefungen (4219: eine inzwischen im Web entfernte Kopie gaebe sonst 403,
             # und der Client laese nie neu) - fuer jeden Inhalt gleich
             if type(b.get("rev")) is int and b["rev"] != cur0.get("rev"):
-                raise Fail(409, conflict_msg(tok, nid))
+                raise Fail(409, conflict_msg(tok, nid, c))
             restore_blocks(c, tok, alt, b["blocks"])
             ziele_pruefen(c, tok, alt, b["blocks"])     # 3629: neue/geaenderte Datenbank-IDs muessen in den roots liegen (vor dem Speichern)
     body = _body_in(b, files, md[1] if md else None)
@@ -591,16 +591,16 @@ def props_rev_of(nid):
     return r[0] if r else None
 
 
-def page_rev(tok, nid):
+def page_rev(tok, nid, c=None):
     """Aktuelle Revision (fuer verstaendliche Konflikt-Meldungen)."""
-    with _db() as c:
+    with _db() if c is None else contextlib.nullcontext(c) as c:
         _guard(c, tok, nid, "view")
         r = c.execute("SELECT rev FROM note WHERE id=? AND deleted_at IS NULL", (int(nid),)).fetchone()
     return r[0] if r else None
 
 
-def conflict_msg(tok, nid):
-    return t("Seite wurde inzwischen geändert (rev {rev}) – bitte neu lesen (get_page) und erneut versuchen.", rev=page_rev(tok, nid))
+def conflict_msg(tok, nid, c=None):
+    return t("Seite wurde inzwischen geändert (rev {rev}) – bitte neu lesen (get_page) und erneut versuchen.", rev=page_rev(tok, nid, c))
 
 
 def blocks_edit(tok, nid, fn, rev=None, keep_version=False, own_rev=None):

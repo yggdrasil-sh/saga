@@ -1084,7 +1084,7 @@ def body_checks(c, owner, nid, uid, old_body, old_fmt, body, caps, acc, trusted=
         from saga.databases import sign_buttons
         body = sign_buttons(body, nid, owner, uid, ob or None)
     if '"nextcloud"' in body:                  # Nextcloud-Bloecke: author/sig setzt nur der Server (saga/nextcloud.py)
-        body = nextcloud.check_body(uid, nid, old_body, old_fmt, body)
+        body = nextcloud.check_body(uid, nid, old_body, old_fmt, body, c=c)
     return body, sync_plan
 
 

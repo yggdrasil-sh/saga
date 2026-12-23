@@ -14,7 +14,7 @@ import hashlib
 import secrets
 import time
 
-from db import connect as _db
+from db import connect as _db, sperre
 from saga import ai_plan, ai_saga, ai_undo, caps, jobs, push, testclock
 from saga.core import t
 
@@ -92,9 +92,12 @@ def act(uid, key, device, job_id, action, atok, pv):
         return _err(409, "open", t("Das geht nur in Saga selbst."), job_id)
     if not isinstance(atok, str) or not 16 <= len(atok) <= 64:
         return _err(410, "gone", _hint())
-    with _db() as c, c:
-        r = c.execute("SELECT uid, job_id, sub_id, device, plan_v, plan_hash, action, again, expires, used_at FROM ai_act_token "
-                      "WHERE hash=? FOR UPDATE", (tok_hash(atok),)).fetchone()
+    # 4345: freigeben und zuruecknehmen holen selbst Verbindungen (und warten auf den Worker). Statt einer Zeilensperre haelt
+    # db.sperre zwei Tipps auf denselben Knopf nacheinander - dabei haelt der Aufruf keine Pool-Verbindung.
+    with sperre("ai-act:" + tok_hash(atok)):
+        with _db() as c:
+            r = c.execute("SELECT uid, job_id, sub_id, device, plan_v, plan_hash, action, again, expires, used_at FROM ai_act_token "
+                          "WHERE hash=?", (tok_hash(atok),)).fetchone()
         if not r or r[0] != uid or r[1] != job_id or r[6] != action:
             return _err(410, "gone", _hint())
         if r[9] is not None:
@@ -108,11 +111,19 @@ def act(uid, key, device, job_id, action, atok, pv):
                 return _err(403, "device", t("Dieser Knopf gehört zu einem anderen Gerät."))
         if pv != r[4] or j[1] != r[4] or j[2] != r[5]:
             return _err(409, "stale", t("Der Plan hat sich inzwischen geändert – bitte noch einmal ansehen."), job_id, plan_v=j[1])
-        st, body = _run(c, uid, job_id, action, j, r[7])
-        if st == 200:
-            c.execute("UPDATE ai_act_token SET used_at=? WHERE hash=?", (now(), tok_hash(atok)))
-        else:
-            c.rollback()
+        benutzt = "UPDATE ai_act_token SET used_at=? WHERE hash=?"
+        if action in ("approve", "undo"):
+            st, body = _run(None, uid, job_id, action, j, r[7])
+            if st == 200:
+                with _db() as c, c:
+                    c.execute(benutzt, (now(), tok_hash(atok)))
+        else:                                             # schreibt selbst: zusammen mit dem Verbrauch des Knopfs
+            with _db() as c, c:
+                st, body = _run(c, uid, job_id, action, j, r[7])
+                if st == 200:
+                    c.execute(benutzt, (now(), tok_hash(atok)))
+                else:
+                    c.rollback()
         return st, body
 
 

@@ -57,7 +57,7 @@ import traceback
 import uuid
 from dataclasses import dataclass, field
 
-from db import clean_line, connect as _db
+from db import clean_line, connect as _db, gemeinsam
 from saga import bus, mfa_gate, testclock
 from saga.actor import SERVICES, Actor, acting
 from saga.ai_units import NoBudget, next_day
@@ -823,25 +823,23 @@ def _compensate(j, t):
     for i, (cid, sn, target) in enumerate(todo):
         if i:
             _crash("mid_compensate")             # nach der ersten Ruecknahme (tests/kollegin_fehler.py)
-        with _db() as c, c:
-            if c.execute("SELECT undone_at FROM job_change WHERE id=? FOR UPDATE", (cid,)).fetchone()[0] is not None:
-                continue
-            if not _mine(c, j):
-                c.rollback()
-                return None
-            try:
+        try:
+            with gemeinsam(), _db() as c, c:     # wie ai_undo.undo_one: alles auf einer Verbindung (4345)
+                if c.execute("SELECT undone_at FROM job_change WHERE id=? FOR UPDATE", (cid,)).fetchone()[0] is not None:
+                    continue
+                if not _mine(c, j):
+                    return None
                 with acting(Actor("service", j.actor, on_behalf_of=j.uid, job_id=j.id)):
                     comp(c, j.view(), {"id": cid, "step": sn, "target": target})
-            except UndoConflict as ex:               # K-B: Ziel seitdem geaendert - nicht ueberschreiben, Auftrag bleibt erledigt
-                c.rollback()
-                with _db() as c2, c2:
-                    if _mine(c2, j):
-                        c2.execute("UPDATE job SET undo_at=NULL, next_at=NULL, lease_until=NULL, updated=? WHERE id=?", (now(), j.id))
-                        _event(c2, j.id, "undo", now(), change=cid, target=target, conflict=_code(ex.why))
-                        _live(c2, j.id)
-                return None
-            c.execute("UPDATE job_change SET undone_at=? WHERE id=?", (now(), cid))
-            _event(c, j.id, "undo", now(), change=cid, target=target)
+                c.execute("UPDATE job_change SET undone_at=? WHERE id=?", (now(), cid))
+                _event(c, j.id, "undo", now(), change=cid, target=target)
+        except UndoConflict as ex:               # K-B: Ziel seitdem geaendert - nicht ueberschreiben, Auftrag bleibt erledigt
+            with _db() as c, c:
+                if _mine(c, j):
+                    c.execute("UPDATE job SET undo_at=NULL, next_at=NULL, lease_until=NULL, updated=? WHERE id=?", (now(), j.id))
+                    _event(c, j.id, "undo", now(), change=cid, target=target, conflict=_code(ex.why))
+                    _live(c, j.id)
+            return None
     with _db() as c, c:
         if _mine(c, j) and _to(c, j.id, "erledigt", "zurueckgenommen", now(), reason="person"):
             return "undone"

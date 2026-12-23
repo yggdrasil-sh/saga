@@ -542,9 +542,10 @@ def too_many(username, ip, area=""):
     return fail_wait(username, ip, area)
 
 
-def note_fail(username, ip, area=""):
+def note_fail(username, ip, area="", c=None):
+    """c: Verbindung des Aufrufers (4345) - sie wird mit festgeschrieben."""
     now = time.time()
-    with _db() as c, c:
+    with _mit(c) as c, c:
         for k in _fail_keys(username, ip, area):
             c.execute("INSERT INTO login_fail (key, ts) VALUES (?,?)", (k, now))
         if area != "":

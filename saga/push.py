@@ -345,14 +345,14 @@ def e2e_direct():
     return bool((auth.settings().get("push") or {}).get("apns_e2e_direct", False))
 
 
-def _apns_route(p256dh, auth_s, topic, cfg=None):
+def _apns_route(p256dh, auth_s, topic, cfg=None, c=None):
     """2.6 (2262, docs/PUSH-RELAY.md 5.4): Weg eines APNs-Abos -> "direct" | "relay" | None.
     (1) eigener Schluessel bereit und (topic leer oder = eigenes Bundle) -> direkt; (2) sonst Relais an, Abo mit Schluesseln
     und topic beim Relais -> Relais; (3) sonst None (nicht zustellbar - Abos ohne Schluessel nie ueber das Relais)."""
     cfg = cfg or apns_cfg()
     if cfg["ready"] and (not topic or topic == cfg.get("bundle_id")):
         return "direct"
-    if p256dh and auth_s and topic and push_relay.usable_for(topic):
+    if p256dh and auth_s and topic and push_relay.usable_for(topic, c):
         return "relay"
     return None
 
@@ -480,7 +480,7 @@ def _subs(c, uid, epoch, srv):
     cfg = apns_cfg() if any(r[1] in ("apns", "apns-voip") for r in rows) else None
     # 2.6 (2262): APNs-Abos nur mit Weg (eigener Schluessel bzw. Relais) - Apps 2.5 ohne Schluessel an einem Server ohne
     # eigenen Schluessel bekommen nichts (statt Fehler zu sammeln); die Geraeteliste zeigt den Hinweis
-    return [r[0] for r in rows if srv.get(r[1]) and (r[1] not in ("apns", "apns-voip") or _apns_route(r[2], r[3], r[4], cfg))]
+    return [r[0] for r in rows if srv.get(r[1]) and (r[1] not in ("apns", "apns-voip") or _apns_route(r[2], r[3], r[4], cfg, c))]
 
 
 RING_KINDS = ("call", "call.group")   # klingelnde Anrufe (1:1 direkt bzw. ueber Knoten/Gruppe) - die einzigen Arten fuer VoIP
@@ -522,7 +522,7 @@ def _sandbox_keep(c, sids):
     rows = c.execute(f"SELECT {SUB_COLS} FROM push_sub WHERE id IN ({','.join('?' * len(sids))})", tuple(sids)).fetchall()
     keep = set()
     for r in rows:
-        tgt = _sandbox_target(tuple(r))
+        tgt = _sandbox_target(tuple(r), c)
         # nur die eigene Push-Verbindung ist wirklich lokal; APNs ohne Weg (None) bleibt gesperrt - der Weg kann bis zum
         # Zustellen wiederkommen (Relais wieder an), dann ginge der Auftrag nach einem Start ohne Sandbox hinaus (Pruefer)
         if r[2] == "stream" or (tgt is not None and sandbox.url_ok(tgt, "push")):
@@ -937,7 +937,7 @@ def digest_text(dg):
     return DIGEST_TEXT["body"](out)
 
 
-def e2e_of(kind, p256dh=None, auth_s=None, topic=None, cfg=None):
+def e2e_of(kind, p256dh=None, auth_s=None, topic=None, cfg=None, c=None):
     """2.6 (2270): kommt eine Mitteilung an dieses Abo WIRKLICH Ende-zu-Ende verschluesselt an? Web Push und stream immer,
     UnifiedPush nur mit Schluesseln, APNs nur mit Schluesseln UND (Relais oder eigener Weg mit push.apns_e2e_direct) -
     genau wie send()/_send_apns. ntfy, VoIP: nie (VoIP bekommt ohnehin keine job.*)."""
@@ -948,16 +948,16 @@ def e2e_of(kind, p256dh=None, auth_s=None, topic=None, cfg=None):
     if kind == "apns":
         if not (p256dh and auth_s):
             return False
-        route = _apns_route(p256dh, auth_s, topic, cfg)
+        route = _apns_route(p256dh, auth_s, topic, cfg, c)
         return route == "relay" or (route == "direct" and e2e_direct())
     return False
 
 
-def sub_info(row):
+def sub_info(row, c=None):
     """Zeile (id, uid, kind, endpoint, p256dh, auth, secret, topic, lang, caps, device_id) -> dict fuer JOB_MESSAGE."""
     sid, _uid, kind, _ep, p256dh, auth_s, _sec, topic, lang, caps, device = row
     return {"id": sid, "kind": kind, "caps": tuple(x for x in (caps or "").split(",") if x), "device": device, "lang": lang,
-            "e2e": e2e_of(kind, p256dh, auth_s, topic)}
+            "e2e": e2e_of(kind, p256dh, auth_s, topic, c=c)}
 
 
 def message(c, uid, kind, ref=None, actor=None, data=None, sub_kind="webpush", has_keys=True, created=None, lang=None, sub=None):
@@ -1116,7 +1116,7 @@ def _ntfy_split(url):
     return f"{pu.scheme}://{pu.netloc}{base}", topic
 
 
-def _sandbox_target(sub):
+def _sandbox_target(sub, c=None):
     """2915: Adresse, an die eine Mitteilung fuer dieses Abo ginge (None = nur lokal: eigene Push-Verbindung der App bzw.
     APNs ohne Weg). Gleiche Wegwahl wie _send_apns."""
     sid, uid, kind, endpoint, p256dh, auth_s, secret, *more = sub
@@ -1124,7 +1124,7 @@ def _sandbox_target(sub):
         return None
     if kind in ("apns", "apns-voip"):
         cfg = apns_cfg()
-        route = _apns_route(p256dh, auth_s, more[0] if more else None, cfg)
+        route = _apns_route(p256dh, auth_s, more[0] if more else None, cfg, c)
         if route == "relay":
             return push_relay.url() or ""
         if route == "direct":
@@ -1386,7 +1386,7 @@ def run_once(limit=20):
                 if sub and mfa_gate.pending(uid, c):
                     sub = None            # 2787: vorgemerkt, bevor die Pflicht galt - verwerfen (auch nichts an alte Abos)
                 msg = message(c, uid, kind, ref, actor, _json_load(data, {}), sub[2], bool(sub[4]), created, lang=row[8],
-                              sub=sub_info(row) if kind in JOB_KINDS or kind == JOB_UPDATE else None) if sub else None
+                              sub=sub_info(row, c) if kind in JOB_KINDS or kind == JOB_UPDATE else None) if sub else None
             verdict, detail = send(sub, msg) if msg else ("drop", "")
         except Exception as ex:  # noqa: BLE001 - ein kaputter Auftrag haelt die Warteschlange nicht auf
             print(f"push: Auftrag {jid}: {type(ex).__name__}: {ex}", flush=True)
@@ -1508,7 +1508,7 @@ def _devices(c, uid, did=None):
         if r[1] in ("apns", "apns-voip"):
             # 2.6 (2262): Weg (direct | relay | None = nicht zustellbar) und ob Ende-zu-Ende; ohne Weg und ohne Schluessel
             # ist es eine alte App an einem Server ohne eigenen APNs-Schluessel -> Hinweis "App aktualisieren"
-            via = _apns_route(r[9], r[10], r[11], cfg) if on else None
+            via = _apns_route(r[9], r[10], r[11], cfg, c) if on else None
             d["via"] = via
             d["e2e"] = bool(r[9] and r[10]) and (via == "relay" or (via == "direct" and e2e_direct()))
             if not via:
@@ -1535,7 +1535,7 @@ def _state(c, uid, did=None):
         pub = None
     a = apns_cfg()
     own = srv["enabled"] and a["ready"]                  # server.apns: wie bis 2.5 nur der eigene Schluessel
-    relay = push_relay.public_state() if srv["enabled"] else None
+    relay = push_relay.public_state(c) if srv["enabled"] else None
     topics = ([a["bundle_id"]] if own else []) + [x for x in (relay or {}).get("topics") or [] if not (own and x == a["bundle_id"])]
     return {"server": {"enabled": srv["enabled"], "webpush": srv["webpush"] and bool(pub), "vapid_public": pub,
                        "ntfy": srv["ntfy"], "unifiedpush": srv["unifiedpush"], "apns": own,

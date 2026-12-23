@@ -625,7 +625,7 @@ class Rejected(ValueError):
         self.status = status
 
 
-def check_body(uid, nid, old_body, old_fmt, new_body):
+def check_body(uid, nid, old_body, old_fmt, new_body, c=None):
     """Beim Speichern (pages._note_update): Nextcloud-Bloecke pruefen -> neuer Inhalt (JSON). Rejected bei Faelschung.
     - gueltig signiert fuer diese Seite: bleibt (jede Person darf speichern; Schalter nur der Autor - sonst ungueltig)
     - bestehender Block (gleiche Daten wie im gespeicherten Stand): bleibt unveraendert (gespeicherte Daten werden
@@ -681,7 +681,7 @@ def check_body(uid, nid, old_body, old_fmt, new_body):
                 raise Rejected(t("Ein auf Seitenbäume beschränkter Schlüssel kann keine Nextcloud-Datei neu einsetzen oder weiter freigeben."))
         if not enabled():
             raise Rejected(t("Nextcloud-Dateien sind auf diesem Server abgeschaltet."))
-        acct = acct or account(uid)
+        acct = acct or account(uid, c)
         if not acct:
             raise Rejected(t("Nextcloud nicht verbunden (Einstellungen → Verbundene Dienste → Nextcloud)."), 409)
         fid = str(d.get("fileid") or "")
