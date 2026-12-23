@@ -20,7 +20,7 @@ from saga.publish import published_via
 from saga.siteicons import ICON_RE, svc_icon_path
 from saga.comments import counts as comment_counts
 from saga.sharing import RANK, Access, access, is_remote, mask_links, names, person, restore_links, shared_ids, title_of, unread_notes, viewer
-from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed, zeile_schreibbar, zeile_sichtbar, zeilen_eingeschraenkt
+from saga.notes import REL_ROLES, clean_tasks_map, _self_rel_backfill, _self_rel_check, formula_check, BLOCK_ID_RE, CONTAINERS, MAX_JSON_DEPTH, MAX_NEST_GELESEN, _iter_blocks, base_of, ensure_ids, fix_block_ids, keep_base, NOTE_BODY_MAX, PALETTE, STYLE_TYPES, note_chain, note_limit_error, NOTE_META_COLS, NOTE_TITLE_MAX, _FILE_URL, _check_file_refs, datei_pruefen, dateien_gesperrt, _check_parent, _clean_props, _clean_schema, _default_schema, _note_meta, _note_text, _purge_old, _rel_check, _rel_link, _rel_sync, _rel_unlink, _schema_merge, announce_row, announce_shared, announce_tree, _schema_srev, _schema_stamp, _snapshot, blocks_text, share_targets, tree_changed, zeile_schreibbar, zeile_sichtbar, zeilen_eingeschraenkt, spalte_verborgen
 
 router = APIRouter()
 
@@ -637,9 +637,10 @@ def _rel_check_for(c, owner, acc, role):
     base = _rel_check(c, owner)
 
     def check(target, ids, alt=()):
-        return {i for i in base(target, ids) if i in alt or ((role == "owner" or acc.role(i)) and zeile_sichtbar(c, i))}
+        return {i for i in base(target, ids, alt) if i in alt or ((role == "owner" or acc.role(i)) and zeile_sichtbar(c, i))}
     if zeilen_eingeschraenkt():                             # 4348: Schluessel mit roots, s. notes._clean_props
         check.sichtbar = lambda nid: zeile_sichtbar(c, nid)
+        check.verborgen = lambda target: spalte_verborgen(c, target)
     return check
 
 
@@ -1390,7 +1391,8 @@ def _note_update(uid, nid, b, origin=None, caps=CLIENT_CAPS, editor=None, truste
                         if pr and pr["type"] == "multi_select" and isinstance(v, list):
                             v = [x for x in v if x in {o["id"] for o in pr.get("options", [])}]
                         try:
-                            keep.update(_clean_props(new_schema, {k: v}, check=_rel_check(c, owner), trusted=True))   # Relation: nur IDs aus dem (neuen) Ziel
+                            alt = {k: v} if pr and pr["type"] == "relation" else None     # 4357: Papierkorb bleibt verknuepft
+                            keep.update(_clean_props(new_schema, {k: v}, alt, check=_rel_check(c, owner), trusted=True))   # Relation: nur IDs aus dem (neuen) Ziel
                         except (ValueError, TypeError):
                             pass
                     if keep != old_p:

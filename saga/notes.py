@@ -1049,6 +1049,12 @@ def zeilen_eingeschraenkt():
     return _ZEILE_DARF.get() is not None
 
 
+def spalte_verborgen(c, target):
+    """4357: Liest der Schluessel Relationen auf diese Ziel-Datenbank nicht (wie api_v1.hidden_props)?"""
+    f = getattr(_ZEILE_DARF.get(), "verborgen", None)
+    return bool(f) and f(c, target)
+
+
 def zeile_sichtbar(c, nid):
     darf = _ZEILE_DARF.get()
     return darf is None or darf(c, nid, False)
@@ -1060,13 +1066,16 @@ def zeile_schreibbar(c, nid):
 
 
 def _rel_check(c, uid):
-    """Pruefer fuer Relationen: nur eigene, aktive Eintraege, die wirklich in der Ziel-Datenbank liegen."""
+    """Pruefer fuer Relationen: nur eigene Eintraege, die wirklich in der Ziel-Datenbank liegen - neu nur aktive. Was in
+    der Spalte schon stand (alt), bleibt auch im Papierkorb verknuepft, sonst fehlte es nach dem Wiederherstellen (4357)."""
     def check(target, ids, alt=()):
         if not target or not ids:
             return set()
+        alt = [x for x in ids if x in alt]
+        papierkorb = f" OR id IN ({','.join('?' * len(alt))})" if alt else ""
         return {r[0] for r in c.execute(
-            f"SELECT id FROM note WHERE uid=? AND parent_id=? AND deleted_at IS NULL AND id IN ({','.join('?' * len(ids))})",
-            (uid, target, *ids))}
+            f"SELECT id FROM note WHERE uid=? AND parent_id=? AND (deleted_at IS NULL{papierkorb}) "
+            f"AND id IN ({','.join('?' * len(ids))})", (uid, target, *alt, *ids))}
     return check
 
 
@@ -1076,8 +1085,10 @@ def _db_schema(c, uid, dbid):
 
 
 def _rel_mirror_set(c, uid, target_db, row_id, pid, other_id, add):
-    """In Zeile row_id (muss in target_db liegen) die Relation pid um other_id ergaenzen bzw. davon loesen."""
-    r = c.execute("SELECT props FROM note WHERE id=? AND uid=? AND parent_id=? AND deleted_at IS NULL", (row_id, uid, target_db)).fetchone()
+    """In Zeile row_id (muss in target_db liegen) die Relation pid um other_id ergaenzen bzw. davon loesen. Geloest wird
+    auch in Zeilen im Papierkorb (4357), ergaenzt nur in aktiven."""
+    aktiv = " AND deleted_at IS NULL" if add else ""
+    r = c.execute(f"SELECT props FROM note WHERE id=? AND uid=? AND parent_id=?{aktiv}", (row_id, uid, target_db)).fetchone()
     if not r:
         return
     props = _json_load(r[0], {})
@@ -1382,6 +1393,9 @@ def _clean_props(schema, raw, base=None, check=None, people=None, files=None, tr
                     # Wert als neu - sonst liesse sich erraten, was dort steht.
                     bleibt = [x for x in alt if not sicht(x)]
                     spalte = sicht(p.get("target"))
+                    verborgen = getattr(check, "verborgen", None)
+                    if verborgen and verborgen(p.get("target")):    # 4357: Spalte liest der Schluessel nicht: Bestand bleibt
+                        bleibt = alt
                     neu = [x for x in ids if x not in alt and sicht(x)]
                     if any(not sicht(x) and not (spalte and x in alt) for x in ids) or set(neu) - check(p.get("target"), neu):
                         raise ValueError(t("Unbekannter Eintrag in einer Relation"))
@@ -1393,6 +1407,9 @@ def _clean_props(schema, raw, base=None, check=None, people=None, files=None, tr
                 if (bleibt or sicht and not spalte) and set(ids) == set(alt):   # nur umsortiert: Unsichtbares behaelt seinen Platz
                     ids = alt
             if p.get("role") == "parent":           # 2.5: Unteraufgabe hat hoechstens einen Elterneintrag
+                if len(ids) > 1 and check is not None:     # 4357: ein aktiver geht dem im Papierkorb vor
+                    aktiv = check(p.get("target"), ids)
+                    ids = sorted(ids, key=lambda x: x not in aktiv)
                 ids = ids[:1]
             if not ids:
                 out.pop(pid, None)
