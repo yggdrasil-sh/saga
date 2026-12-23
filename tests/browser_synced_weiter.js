@@ -7,7 +7,6 @@ const PW = require(process.env.PLAYWRIGHT || 'playwright');
 const D = require('./lib/editor_dom');
 const BASE = process.env.HK_TEST_BASE, CK = process.env.CK;
 const res = []; function ok(n, c, i) { res.push(!!c); console.log((c ? 'OK  ' : 'FAIL') + ' ' + n + (c ? '' : ' -> ' + JSON.stringify(i))); }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = JSON.stringify;
 const P = (id, text) => ({ id, type: 'paragraph', data: { text } });
 (async () => {
@@ -16,18 +15,19 @@ const P = (id, text) => ({ id, type: 'paragraph', data: { text } });
   await ctx.addCookies([{ name: 'saga', value: CK, domain: new URL(BASE).hostname, path: '/' }]);
   const p = await ctx.newPage(), errs = [], bad = [];
   p.on('pageerror', (e) => errs.push(e.message));
-  const alle = [];
-  p.on('response', (r) => { if (r.request().method() === 'PATCH' && /\/api\/notes\/\d+$/.test(r.url())) { alle.push(r.status()); if (r.status() >= 400) bad.push(r.status()); } });
-  await p.goto(BASE + '/notes'); await sleep(800);
+  p.on('response', (r) => { if (r.url().includes('/api/') && r.status() >= 400) bad.push([r.status(), r.request().method(), r.url().replace(BASE, '')]); });
+  await p.goto(BASE + '/notes'); await p.waitForFunction(() => window.HK && HK.api);
   await D.useEditor(p);
   const api = (m, u, b) => p.evaluate(([m, u, b]) => HK.api(m, u, b), [m, u, b]);
   const made = [];
   const mk = async (title, blocks) => { const id = (await api('POST', '/api/notes', { title })).id; made.push(id); if (blocks) await api('PATCH', '/api/notes/' + id, { body: J({ blocks }), format: 'blocks' }); return id; };
   const get = async (id) => JSON.parse((await api('GET', '/api/notes/' + id)).body || '{}').blocks || [];
   const find = (l, id) => { for (const b of l || []) { if (b.id === id) return b; const x = find((b.data || {}).blocks, id); if (x) return x; } return null; };
+  try {
   async function open(id) {
     await p.goto(BASE + '/notes#' + id); await p.reload();
-    await p.waitForSelector(D.block('oben'), { timeout: 15000 }); await sleep(1200);
+    await p.waitForSelector(D.block('oben'), { timeout: 15000 });
+    await p.waitForSelector(D.block('innen'), { timeout: 15000 }); await p.waitForLoadState('networkidle');
   }
 
   // Die Meldung ueber fremde Aenderungen kommt nicht (bzw. noch nicht) an: der Editor zeigt weiter seinen Stand
@@ -43,7 +43,11 @@ const P = (id, text) => ({ id, type: 'paragraph', data: { text } });
     bl[0].data.blocks.find((x) => x.id === id).data.text = text;
     await api('PATCH', '/api/notes/' + na, { body: J({ blocks: bl }), format: 'blocks', rev: d.rev });
   };
-  const weiter = async (s) => { await D.typeEnd(p, 'innen', s); await sleep(2500); };
+  const weiter = async (s) => {                     // tippen und auf das Speichern der Kopie-Seite warten
+    const antwort = p.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/notes/' + nb), { timeout: 15000 });
+    await D.typeEnd(p, 'innen', s);
+    await (await antwort).finished(); await p.waitForLoadState('networkidle'); await p.evaluate(() => new Promise((r) => setTimeout(r, 0)));
+  };
   await open(nb);
   await fremd('dazu', 'fremd 1');
   await weiter(' a');
@@ -67,6 +71,8 @@ const P = (id, text) => ({ id, type: 'paragraph', data: { text } });
   ok('nach dem Neuladen: beide Fassungen sichtbar', (await p.innerText('#pg-editor')).includes('eins abcd von B') && (await p.innerText('#pg-editor')).includes('eins abcdefg'), t);
 
   ok('keine Seitenfehler', errs.length === 0, errs);
+  ok('keine HTTP-Fehler', bad.length === 0, bad);
+  } catch (e) { ok('Abbruch', false, e.stack || e.message); }
   for (const id of made) { await api('DELETE', '/api/notes/' + id).catch(() => null); }
   await br.close();
   const good = res.filter(Boolean).length;

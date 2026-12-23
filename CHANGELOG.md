@@ -1436,7 +1436,7 @@ Gjallarhorn ab Werk an, Proxy unverändert, Rückweg nur über das Backup; Engli
 - **Weitertippen in einer Kopie setzt fremde Änderungen am Original nicht mehr zurück (4311).** Änderte jemand das
   Original, während dessen Kopie offen war, konnte das nächste Speichern die Änderung ohne Hinweis überschreiben. Der
   Schutz liegt auf dem Server und gilt auch für die Apps ohne Update; übernehmen sie nach gleichzeitigen Änderungen den
-  neuen Stand der Seite, kann dabei ein überzähliger Konfliktblock entstehen.
+  neuen Stand der Seite, kann dabei ein überzähliger Konfliktblock entstehen, in seltenen Fällen vermischen sich Texte.
 - **API/MCP: Seiten mit tief verschachtelter Kopie eines synchronisierten Blocks (4283):** Schlüssel mit Seitenbeschränkung
   können solche Seiten lesen und bearbeiten, `get_widgets` antwortet für jeden Schlüssel; Anfügen (`append_markdown`,
   `append_to_page`) geht dort ebenfalls. Eingaben mit zu tiefer Verschachtelung werden weiter mit 400 abgelehnt.

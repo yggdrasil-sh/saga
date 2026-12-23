@@ -2,6 +2,7 @@
 // neben und in der Kopie tippen - der innere Text bleibt im Original. Nur Tiptap. Umgebung wie browser_synced_tief.js.
 'use strict';
 const PW = require(process.env.PLAYWRIGHT || 'playwright');
+process.env.SAGA_EDITOR = 'tiptap';    // nur Tiptap, muss vor editor_dom gesetzt sein
 const D = require(process.cwd() + '/tests/lib/editor_dom');
 const BASE = process.env.HK_TEST_BASE, CK = process.env.CK;
 const J = JSON.stringify, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -55,6 +56,6 @@ const ok = (name, c, info) => { n++; if (c) gut++; console.log((c ? 'OK  ' : 'FA
   } catch (e) { ok('Abbruch', false, e.stack || e.message); }
   for (const id of made.reverse()) await o('DELETE', '/api/notes/' + id).catch(() => {});
   await br.close();
-  console.log(`\nBROWSER_SYNCED_INNEN ${gut}/${n}` + (gut === n ? ' - ALLES GRUEN' : ' - FEHLER'));
+  console.log(`\nBROWSER_SYNCED_INNEN ${gut}/${n} (tiptap)` + (gut === n ? ' - ALLES GRUEN' : ' - FEHLER'));
   process.exit(gut === n ? 0 : 1);
 })().catch((e) => { console.log('FAIL Abbruch', e.stack || e.message); process.exit(1); });

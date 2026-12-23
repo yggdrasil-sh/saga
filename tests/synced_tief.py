@@ -274,22 +274,6 @@ def lesewege():
 
 
 
-def merge_tiefe():
-    """Die Zusammenfuehrung schneidet nichts still ab."""
-    from saga import merge
-
-    def doc(n, text):
-        return {"blocks": tog(n, [{"id": "m", "type": "paragraph", "data": {"text": text}}])}
-    out, _ = merge.merge_doc(doc(16, "a"), doc(16, "b"), doc(16, "a"))
-    ok("4288 merge: 16 Ebenen bleiben vollstaendig", leaf(out["blocks"])["data"]["text"] == "b", out)
-    try:
-        merge.merge_doc(doc(20, "a"), doc(20, "b"), doc(20, "a"))
-        zu = False
-    except ValueError:
-        zu = True
-    ok("4288 merge: tiefer als erlaubt -> Fehler statt still abschneiden", zu)
-
-
 def cleanup():
     """Nur die in diesem Lauf angelegten Konten."""
     from saga.userdata import delete_user_data

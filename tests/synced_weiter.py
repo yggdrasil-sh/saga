@@ -414,6 +414,24 @@ def basis_weg_und_fremde_zahl():
         ok(f"4311 {name}: stale, nichts ueberschrieben ({s})", s == (200, "stale") and texte(na) == ["eins a", "fremd"], (s, texte(na)))
 
 
+def markiert_nach_umzug():
+    """Die markierte Zahl gilt nur auf der Seite, auf der sie vergeben wurde - nach einem Umzug wird nicht gesucht."""
+    na, sid, nb = aufbau("Umzug")
+    nc = page("4311 Umzug Ziel", [P("z", "Ziel")])
+    t = Reiter(nb, sid)
+    original_aendern(na, "i2", "fremd")
+    t.tippen("i1", "eins a")
+    ok("4311 Umzug: markierte Zahl", t.marke() >= 1 << 30, t.marke())
+    s, d = req("POST", f"/api/notes/{na}/blocks/move", A,
+               {"ids": [synced_of(stored(na))["id"]], "to": nc, "rev_a": get(na, A)["rev"]})
+    assert s == 200, (s, d)
+    vorher = texte(nc)
+    s = t.tippen("i1", "eins ab")
+    ok(f"4311 Umzug, markierte Zahl: stale, nichts ueberschrieben ({s})", s == (200, "stale") and texte(nc) == vorher, (s, texte(nc)))
+    s = Reiter(nb, sid).tippen("i1", "eins ab")
+    ok(f"4311 Umzug: neu geladen geht es weiter ({s})", s == (200, "ok") and texte(nc) == ["eins ab", "fremd"], (s, texte(nc)))
+
+
 def cleanup():
     """Nur die in diesem Lauf angelegten Konten."""
     from saga.userdata import delete_user_data
@@ -434,7 +452,7 @@ def main():
     time.sleep(5.6)
     try:
         for teil in (anderer_absatz, selber_absatz, umwandeln, zwei_reiter, basis_weg_und_fremde_zahl,
-                     aufgeloest_mit_fremdem_kind, zurueckgeholt, herausgezogen):
+                     aufgeloest_mit_fremdem_kind, zurueckgeholt, herausgezogen, markiert_nach_umzug):
             try:
                 teil()
             except Exception:
